@@ -16,6 +16,14 @@
 
 namespace Cbl::Demo::Asset
 {
+/// 一个节点的绑定姿势 TRS 分量。
+struct NodeTrs
+{
+    Math::Vec3 Translation{0.0F, 0.0F, 0.0F};
+    Math::Quat Rotation{};
+    Math::Vec3 Scale{1.0F, 1.0F, 1.0F};
+};
+
 /// 动画通道作用的变换分量。
 enum class EAnimationPath : uint8_t
 {
@@ -71,9 +79,7 @@ struct GltfAsset
     std::vector<Math::Mat4> NodeLocalTransforms;
 
     /// 每个节点的绑定姿势 TRS 分解；动画求值在此之上覆盖。
-    std::vector<Math::Vec3> NodeTranslations;
-    std::vector<Math::Quat> NodeRotations;
-    std::vector<Math::Vec3> NodeScales;
+    std::vector<NodeTrs> NodeTransforms;
 
     /// 每个节点的父节点索引，根节点为 -1。
     std::vector<int32_t> NodeParents;

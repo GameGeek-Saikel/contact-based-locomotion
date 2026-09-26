@@ -8,8 +8,6 @@
 #include <Asset/GltfAsset.h>
 
 #include <Math/Types.h>
-#include <Math/Types.h>
-#include <Math/Types.h>
 
 #include <cstdint>
 #include <vector>
@@ -53,6 +51,18 @@ public:
     [[nodiscard]] const std::vector<Math::Mat4>& GetNodeGlobals() const noexcept;
 
 private:
+    /// 复位到绑定姿势。
+    void ResetToBindPose() noexcept;
+
+    /// 把当前动画的全部通道采样到节点 TRS 上。
+    void ApplyCurrentClip() noexcept;
+
+    /// 由节点 TRS 组合局部矩阵，并解算全部节点的全局矩阵。
+    void ResolveAllGlobals() noexcept;
+
+    /// 由全局矩阵与逆绑定矩阵产出关节矩阵。
+    void BuildJointMatrices(std::vector<Math::Mat4>& OutJointMatrices) noexcept;
+
     /// 解析单个节点的全局变换，结果记忆化以避免重复遍历。
     [[nodiscard]] Math::Mat4 ResolveGlobal(int32_t InNode) noexcept;
 
@@ -60,9 +70,7 @@ private:
     int32_t ClipIndex{-1};
     float Time{0.0F};
 
-    std::vector<Math::Vec3> Translations;
-    std::vector<Math::Quat> Rotations;
-    std::vector<Math::Vec3> Scales;
+    std::vector<Asset::NodeTrs> Nodes;
     std::vector<Math::Mat4> Locals;
     std::vector<Math::Mat4> Globals;
     std::vector<uint8_t> Resolved;

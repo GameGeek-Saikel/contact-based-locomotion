@@ -11,30 +11,40 @@ namespace Cbl::Demo::Animation
 {
 namespace
 {
-/// 在关键帧时间序列上定位区间与插值系数。
-void FindKeyframe(
-    const std::vector<float>& InTimes, float InTime, size_t& OutLower, size_t& OutUpper, float& OutAlpha) noexcept
+/// 一次采样的关键帧区间与插值系数。
+struct KeyframeSpan
 {
-    OutLower = 0;
-    OutUpper = 0;
-    OutAlpha = 0.0F;
+    size_t Lower{0};
+    size_t Upper{0};
+    float Alpha{0.0F};
+};
+
+/// 线性插值。
+[[nodiscard]] float Lerp(float InFrom, float InTo, float InAlpha) noexcept
+{
+    return InFrom + ((InTo - InFrom) * InAlpha);
+}
+
+/// 在关键帧时间序列上定位区间与插值系数。
+[[nodiscard]] KeyframeSpan FindKeyframe(const std::vector<float>& InTimes, float InTime) noexcept
+{
+    KeyframeSpan Span{};
 
     if (InTimes.empty())
     {
-        return;
+        return Span;
     }
 
     if (InTime <= InTimes.front())
     {
-        OutUpper = 0;
-        return;
+        return Span;
     }
 
     if (InTime >= InTimes.back())
     {
-        OutLower = InTimes.size() - 1;
-        OutUpper = OutLower;
-        return;
+        Span.Lower = InTimes.size() - 1;
+        Span.Upper = Span.Lower;
+        return Span;
     }
 
     // 关键帧数量有限，用二分定位足够。
@@ -53,17 +63,74 @@ void FindKeyframe(
         }
     }
 
-    OutLower = Low;
-    OutUpper = High;
+    Span.Lower = Low;
+    Span.Upper = High;
 
-    const float Span{InTimes[High] - InTimes[Low]};
-    OutAlpha = (Span > 0.0F) ? ((InTime - InTimes[Low]) / Span) : 0.0F;
+    const float Duration{InTimes[High] - InTimes[Low]};
+    Span.Alpha = (Duration > 0.0F) ? ((InTime - InTimes[Low]) / Duration) : 0.0F;
+    return Span;
 }
 
-/// 线性插值。
-[[nodiscard]] float Lerp(float InFrom, float InTo, float InAlpha) noexcept
+/// 取一条通道在指定关键帧上的某个分量。
+[[nodiscard]] float ComponentAt(
+    const Asset::AnimationChannel& InChannel, size_t InKey, size_t InComponent) noexcept
 {
-    return InFrom + ((InTo - InFrom) * InAlpha);
+    return InChannel.Values[(InKey * static_cast<size_t>(InChannel.ComponentCount)) + InComponent];
+}
+
+/// 采样三分量通道（平移或缩放）。
+[[nodiscard]] Math::Vec3 SampleVector3(
+    const Asset::AnimationChannel& InChannel, const KeyframeSpan& InSpan) noexcept
+{
+    return Math::Vec3{
+        Lerp(ComponentAt(InChannel, InSpan.Lower, 0U), ComponentAt(InChannel, InSpan.Upper, 0U), InSpan.Alpha),
+        Lerp(ComponentAt(InChannel, InSpan.Lower, 1U), ComponentAt(InChannel, InSpan.Upper, 1U), InSpan.Alpha),
+        Lerp(ComponentAt(InChannel, InSpan.Lower, 2U), ComponentAt(InChannel, InSpan.Upper, 2U), InSpan.Alpha)};
+}
+
+/// 采样旋转通道；glTF 的分量次序为 (x, y, z, w)。
+[[nodiscard]] Math::Quat SampleRotation(
+    const Asset::AnimationChannel& InChannel, const KeyframeSpan& InSpan) noexcept
+{
+    const Math::Quat From{Math::FromXyzw(
+        ComponentAt(InChannel, InSpan.Lower, 0U),
+        ComponentAt(InChannel, InSpan.Lower, 1U),
+        ComponentAt(InChannel, InSpan.Lower, 2U),
+        ComponentAt(InChannel, InSpan.Lower, 3U))};
+
+    const Math::Quat To{Math::FromXyzw(
+        ComponentAt(InChannel, InSpan.Upper, 0U),
+        ComponentAt(InChannel, InSpan.Upper, 1U),
+        ComponentAt(InChannel, InSpan.Upper, 2U),
+        ComponentAt(InChannel, InSpan.Upper, 3U))};
+
+    return Math::SafeSlerp(From, To, InSpan.Alpha);
+}
+
+/// 采样一条通道并写入对应的 TRS 分量。
+void ApplyChannel(const Asset::AnimationChannel& InChannel, float InTime, Asset::NodeTrs& OutTrs) noexcept
+{
+    if ((InChannel.ComponentCount <= 0) || InChannel.Times.empty())
+    {
+        return;
+    }
+
+    const KeyframeSpan Span{FindKeyframe(InChannel.Times, InTime)};
+
+    switch (InChannel.Path)
+    {
+        case Asset::EAnimationPath::Translation:
+            OutTrs.Translation = SampleVector3(InChannel, Span);
+            break;
+
+        case Asset::EAnimationPath::Rotation:
+            OutTrs.Rotation = SampleRotation(InChannel, Span);
+            break;
+
+        case Asset::EAnimationPath::Scale:
+            OutTrs.Scale = SampleVector3(InChannel, Span);
+            break;
+    }
 }
 }  // namespace
 
@@ -72,9 +139,7 @@ void AnimationPlayer::Initialize(const Asset::GltfAsset& InAsset) noexcept
     BoundAsset = &InAsset;
 
     const size_t NodeCount{InAsset.NodeLocalTransforms.size()};
-    Translations = InAsset.NodeTranslations;
-    Rotations = InAsset.NodeRotations;
-    Scales = InAsset.NodeScales;
+    Nodes = InAsset.NodeTransforms;
     Locals.assign(NodeCount, Math::Identity());
     Globals.assign(NodeCount, Math::Identity());
     Resolved.assign(NodeCount, 0U);
@@ -147,11 +212,70 @@ Math::Mat4 AnimationPlayer::ResolveGlobal(int32_t InNode) noexcept
     Resolved[Node] = 1U;
 
     const int32_t Parent{BoundAsset->NodeParents[Node]};
-    const Math::Mat4 Result{
-        (Parent >= 0) ? (ResolveGlobal(Parent) * Locals[Node]) : Locals[Node]};
+    const Math::Mat4 Result{(Parent >= 0) ? (ResolveGlobal(Parent) * Locals[Node]) : Locals[Node]};
 
     Globals[Node] = Result;
     return Result;
+}
+
+void AnimationPlayer::ResetToBindPose() noexcept
+{
+    Nodes = BoundAsset->NodeTransforms;
+}
+
+void AnimationPlayer::ApplyCurrentClip() noexcept
+{
+    if ((ClipIndex < 0) || (ClipIndex >= static_cast<int32_t>(BoundAsset->Animations.size())))
+    {
+        return;
+    }
+
+    const Asset::AnimationClip& Clip{BoundAsset->Animations[static_cast<size_t>(ClipIndex)]};
+    for (const Asset::AnimationChannel& Channel : Clip.Channels)
+    {
+        if ((Channel.TargetNode < 0) || (Channel.TargetNode >= static_cast<int32_t>(Nodes.size())))
+        {
+            continue;
+        }
+
+        ApplyChannel(Channel, Time, Nodes[static_cast<size_t>(Channel.TargetNode)]);
+    }
+}
+
+void AnimationPlayer::ResolveAllGlobals() noexcept
+{
+    for (size_t Node{0}; Node < Nodes.size(); ++Node)
+    {
+        Locals[Node] = Math::ComposeTrs(Nodes[Node].Translation, Nodes[Node].Rotation, Nodes[Node].Scale);
+        Resolved[Node] = 0U;
+    }
+
+    for (size_t Node{0}; Node < Nodes.size(); ++Node)
+    {
+        (void)ResolveGlobal(static_cast<int32_t>(Node));
+    }
+}
+
+void AnimationPlayer::BuildJointMatrices(std::vector<Math::Mat4>& OutJointMatrices) noexcept
+{
+    const size_t JointCount{BoundAsset->Skin.JointNodes.size()};
+    OutJointMatrices.resize(JointCount);
+
+    const Math::Mat4 MeshInverse{
+        (BoundAsset->MeshNodeIndex >= 0) && (BoundAsset->MeshNodeIndex < static_cast<int32_t>(Globals.size()))
+            ? glm::inverse(Globals[static_cast<size_t>(BoundAsset->MeshNodeIndex)])
+            : Math::Identity()};
+
+    for (size_t Joint{0}; Joint < JointCount; ++Joint)
+    {
+        const int32_t JointNode{BoundAsset->Skin.JointNodes[Joint]};
+        const Math::Mat4 JointGlobal{
+            ((JointNode >= 0) && (JointNode < static_cast<int32_t>(Globals.size())))
+                ? Globals[static_cast<size_t>(JointNode)]
+                : Math::Identity()};
+
+        OutJointMatrices[Joint] = MeshInverse * JointGlobal * BoundAsset->Skin.InverseBindMatrices[Joint];
+    }
 }
 
 void AnimationPlayer::Evaluate(std::vector<Math::Mat4>& OutJointMatrices) noexcept
@@ -161,106 +285,9 @@ void AnimationPlayer::Evaluate(std::vector<Math::Mat4>& OutJointMatrices) noexce
         return;
     }
 
-    const Asset::GltfAsset& Asset{*BoundAsset};
-
-    // ===== 1) 复位到绑定姿势 =====
-    Translations = Asset.NodeTranslations;
-    Rotations = Asset.NodeRotations;
-    Scales = Asset.NodeScales;
-
-    const size_t NodeCount{Translations.size()};
-
-    // ===== 2) 用当前动画通道覆盖 =====
-    if ((ClipIndex >= 0) && (ClipIndex < static_cast<int32_t>(Asset.Animations.size())))
-    {
-        const Asset::AnimationClip& Clip{Asset.Animations[static_cast<size_t>(ClipIndex)]};
-
-        for (const Asset::AnimationChannel& Channel : Clip.Channels)
-        {
-            if ((Channel.TargetNode < 0) || (Channel.TargetNode >= static_cast<int32_t>(NodeCount)) ||
-                (Channel.ComponentCount <= 0) || Channel.Times.empty())
-            {
-                continue;
-            }
-
-            size_t Lower{0};
-            size_t Upper{0};
-            float Alpha{0.0F};
-            FindKeyframe(Channel.Times, Time, Lower, Upper, Alpha);
-
-            const size_t Components{static_cast<size_t>(Channel.ComponentCount)};
-            const size_t Node{static_cast<size_t>(Channel.TargetNode)};
-
-            const auto ComponentAt = [&Channel, Components](size_t InKey, size_t InComponent) -> float
-            {
-                return Channel.Values[(InKey * Components) + InComponent];
-            };
-
-            switch (Channel.Path)
-            {
-                case Asset::EAnimationPath::Translation:
-                    Translations[Node] = Math::Vec3{
-                        Lerp(ComponentAt(Lower, 0U), ComponentAt(Upper, 0U), Alpha),
-                        Lerp(ComponentAt(Lower, 1U), ComponentAt(Upper, 1U), Alpha),
-                        Lerp(ComponentAt(Lower, 2U), ComponentAt(Upper, 2U), Alpha)};
-                    break;
-
-                case Asset::EAnimationPath::Rotation:
-                {
-                    const Math::Quat From{Math::FromXyzw(
-                        ComponentAt(Lower, 0U),
-                        ComponentAt(Lower, 1U),
-                        ComponentAt(Lower, 2U),
-                        ComponentAt(Lower, 3U))};
-                    const Math::Quat To{Math::FromXyzw(
-                        ComponentAt(Upper, 0U),
-                        ComponentAt(Upper, 1U),
-                        ComponentAt(Upper, 2U),
-                        ComponentAt(Upper, 3U))};
-                    Rotations[Node] = Math::SafeSlerp(From, To, Alpha);
-                    break;
-                }
-
-                case Asset::EAnimationPath::Scale:
-                    Scales[Node] = Math::Vec3{
-                        Lerp(ComponentAt(Lower, 0U), ComponentAt(Upper, 0U), Alpha),
-                        Lerp(ComponentAt(Lower, 1U), ComponentAt(Upper, 1U), Alpha),
-                        Lerp(ComponentAt(Lower, 2U), ComponentAt(Upper, 2U), Alpha)};
-                    break;
-            }
-        }
-    }
-
-    // ===== 3) 组合局部变换并解算全局变换 =====
-    for (size_t Node{0}; Node < NodeCount; ++Node)
-    {
-        Locals[Node] = Math::ComposeTrs(Translations[Node], Rotations[Node], Scales[Node]);
-        Resolved[Node] = 0U;
-    }
-
-    for (size_t Node{0}; Node < NodeCount; ++Node)
-    {
-        (void)ResolveGlobal(static_cast<int32_t>(Node));
-    }
-
-    // ===== 4) 关节矩阵 = 网格节点全局逆 × 关节全局 × 逆绑定矩阵 =====
-    const size_t JointCount{Asset.Skin.JointNodes.size()};
-    OutJointMatrices.resize(JointCount);
-
-    const Math::Mat4 MeshInverse{
-        (Asset.MeshNodeIndex >= 0) && (Asset.MeshNodeIndex < static_cast<int32_t>(Globals.size()))
-            ? glm::inverse(Globals[static_cast<size_t>(Asset.MeshNodeIndex)])
-            : Math::Identity()};
-
-    for (size_t Joint{0}; Joint < JointCount; ++Joint)
-    {
-        const int32_t JointNode{Asset.Skin.JointNodes[Joint]};
-        const Math::Mat4 JointGlobal{
-            ((JointNode >= 0) && (JointNode < static_cast<int32_t>(Globals.size())))
-                ? Globals[static_cast<size_t>(JointNode)]
-                : Math::Identity()};
-
-        OutJointMatrices[Joint] = MeshInverse * JointGlobal * Asset.Skin.InverseBindMatrices[Joint];
-    }
+    ResetToBindPose();
+    ApplyCurrentClip();
+    ResolveAllGlobals();
+    BuildJointMatrices(OutJointMatrices);
 }
 }  // namespace Cbl::Demo::Animation

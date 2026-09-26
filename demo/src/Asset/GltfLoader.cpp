@@ -111,14 +111,63 @@ Math::Vec3 BaseColorOf(const cgltf_material* InMaterial) noexcept
 }
 
 /// 把单个图元展开进顶点与索引数组。
-bool AppendPrimitive(const cgltf_data& InData, const cgltf_primitive& InPrimitive, GltfAsset& InOutAsset)
+/// 一个图元读取出的全部属性数据。
+struct PrimitiveAttributes
 {
-    if (InPrimitive.type != cgltf_primitive_type_triangles)
+    std::vector<float> Positions;
+    std::vector<float> Normals;
+    std::vector<float> JointIndices;
+    std::vector<float> JointWeights;
+    Math::Vec3 Color{1.0F, 1.0F, 1.0F};
+    size_t VertexCount{0};
+};
+
+/// 可选的图元属性种类。
+enum class EPrimitiveAttribute : uint8_t
+{
+    Normals = 0,
+    JointIndices = 1,
+    JointWeights = 2,
+};
+
+/// 读取一个可选属性；该属性不存在时返回 true 且不改动输出。
+[[nodiscard]] bool ReadOptionalAttribute(
+    const cgltf_primitive& InPrimitive, EPrimitiveAttribute InAttribute, PrimitiveAttributes& OutAttributes)
+{
+    cgltf_attribute_type Type{cgltf_attribute_type_normal};
+    int32_t ComponentCount{3};
+    std::vector<float>* Target{&OutAttributes.Normals};
+
+    switch (InAttribute)
     {
-        std::fprintf(stderr, "GltfLoader: 跳过非三角图元。\n");
+        case EPrimitiveAttribute::Normals:
+            break;
+
+        case EPrimitiveAttribute::JointIndices:
+            Type = cgltf_attribute_type_joints;
+            ComponentCount = 4;
+            Target = &OutAttributes.JointIndices;
+            break;
+
+        case EPrimitiveAttribute::JointWeights:
+            Type = cgltf_attribute_type_weights;
+            ComponentCount = 4;
+            Target = &OutAttributes.JointWeights;
+            break;
+    }
+
+    const cgltf_accessor* Accessor{cgltf_find_accessor(&InPrimitive, Type, 0)};
+    if (Accessor == nullptr)
+    {
         return true;
     }
 
+    return ReadAccessorFloats(Accessor, ComponentCount, *Target);
+}
+
+/// 读取一个图元的全部属性；缺少 POSITION 视为失败。
+[[nodiscard]] bool ReadPrimitiveAttributes(const cgltf_primitive& InPrimitive, PrimitiveAttributes& OutAttributes)
+{
     const cgltf_accessor* PositionAccessor{cgltf_find_accessor(&InPrimitive, cgltf_attribute_type_position, 0)};
     if (PositionAccessor == nullptr)
     {
@@ -126,102 +175,129 @@ bool AppendPrimitive(const cgltf_data& InData, const cgltf_primitive& InPrimitiv
         return false;
     }
 
-    std::vector<float> Positions;
-    if (!ReadAccessorFloats(PositionAccessor, 3, Positions))
+    if (!ReadAccessorFloats(PositionAccessor, 3, OutAttributes.Positions))
     {
         std::fprintf(stderr, "GltfLoader: 读取 POSITION 失败。\n");
         return false;
     }
 
-    std::vector<float> Normals;
-    const cgltf_accessor* NormalAccessor{cgltf_find_accessor(&InPrimitive, cgltf_attribute_type_normal, 0)};
-    if (NormalAccessor != nullptr)
+    OutAttributes.VertexCount = static_cast<size_t>(PositionAccessor->count);
+    OutAttributes.Color = BaseColorOf(InPrimitive.material);
+
+    return ReadOptionalAttribute(InPrimitive, EPrimitiveAttribute::Normals, OutAttributes) &&
+           ReadOptionalAttribute(InPrimitive, EPrimitiveAttribute::JointIndices, OutAttributes) &&
+           ReadOptionalAttribute(InPrimitive, EPrimitiveAttribute::JointWeights, OutAttributes);
+}
+
+/// 读取并归一化关节权重，避免资产里的取整误差导致蒙皮缩放。
+void ApplyJointWeights(const PrimitiveAttributes& InAttributes, size_t InVertex, SkinnedVertex& InOutVertex)
+{
+    if (((InVertex * 4) + 3) >= InAttributes.JointWeights.size())
     {
-        ReadAccessorFloats(NormalAccessor, 3, Normals);
+        return;
     }
 
-    std::vector<float> JointIndices;
-    const cgltf_accessor* JointAccessor{cgltf_find_accessor(&InPrimitive, cgltf_attribute_type_joints, 0)};
-    if (JointAccessor != nullptr)
+    float WeightSum{0.0F};
+    for (int32_t Component{0}; Component < 4; ++Component)
     {
-        ReadAccessorFloats(JointAccessor, 4, JointIndices);
+        const float Weight{InAttributes.JointWeights[(InVertex * 4) + static_cast<size_t>(Component)]};
+        InOutVertex.JointWeights[Component] = Weight;
+        WeightSum += Weight;
     }
 
-    std::vector<float> JointWeights;
-    const cgltf_accessor* WeightAccessor{cgltf_find_accessor(&InPrimitive, cgltf_attribute_type_weights, 0)};
-    if (WeightAccessor != nullptr)
+    if (WeightSum <= 0.0F)
     {
-        ReadAccessorFloats(WeightAccessor, 4, JointWeights);
+        return;
     }
 
-    const Math::Vec3 Color{BaseColorOf(InPrimitive.material)};
-    const size_t VertexCount{static_cast<size_t>(PositionAccessor->count)};
+    for (float& Weight : InOutVertex.JointWeights)
+    {
+        Weight /= WeightSum;
+    }
+}
+
+/// 由属性数据组装单个蒙皮顶点。
+[[nodiscard]] SkinnedVertex MakeSkinnedVertex(const PrimitiveAttributes& InAttributes, size_t InVertex)
+{
+    SkinnedVertex Result{};
+    Result.Position = Math::Vec3{
+        InAttributes.Positions[(InVertex * 3) + 0],
+        InAttributes.Positions[(InVertex * 3) + 1],
+        InAttributes.Positions[(InVertex * 3) + 2]};
+    Result.Color = InAttributes.Color;
+
+    if (((InVertex * 3) + 2) < InAttributes.Normals.size())
+    {
+        Result.Normal = Math::Vec3{
+            InAttributes.Normals[(InVertex * 3) + 0],
+            InAttributes.Normals[(InVertex * 3) + 1],
+            InAttributes.Normals[(InVertex * 3) + 2]};
+    }
+
+    if (((InVertex * 4) + 3) < InAttributes.JointIndices.size())
+    {
+        for (int32_t Component{0}; Component < 4; ++Component)
+        {
+            Result.JointIndices[Component] = InAttributes.JointIndices[(InVertex * 4) + static_cast<size_t>(Component)];
+        }
+    }
+
+    ApplyJointWeights(InAttributes, InVertex, Result);
+    return Result;
+}
+
+/// 一次图元索引写入所需的参数。
+struct PrimitiveAppendRequest
+{
+    const cgltf_primitive* Primitive{nullptr};
+    size_t VertexCount{0};
+    uint32_t BaseVertex{0};
+};
+
+/// 写入图元索引；没有索引缓冲时按顶点顺序生成。
+void AppendPrimitiveIndices(const PrimitiveAppendRequest& InRequest, GltfAsset& InOutAsset)
+{
+    const bool bHasIndices{InRequest.Primitive->indices != nullptr};
+    const size_t IndexCount{
+        bHasIndices ? static_cast<size_t>(InRequest.Primitive->indices->count) : InRequest.VertexCount};
+
+    InOutAsset.Indices.reserve(InOutAsset.Indices.size() + IndexCount);
+    for (size_t Index{0}; Index < IndexCount; ++Index)
+    {
+        const uint32_t LocalIndex{
+            bHasIndices ? static_cast<uint32_t>(
+                              cgltf_accessor_read_index(InRequest.Primitive->indices, static_cast<cgltf_size>(Index)))
+                        : static_cast<uint32_t>(Index)};
+
+        InOutAsset.Indices.push_back(InRequest.BaseVertex + LocalIndex);
+    }
+}
+
+/// 把一个已经确认是三角图元的图元展开进资产。
+bool AppendPrimitive(const cgltf_primitive& InPrimitive, GltfAsset& InOutAsset)
+{
+    if (InPrimitive.type != cgltf_primitive_type_triangles)
+    {
+        std::fprintf(stderr, "GltfLoader: 跳过非三角图元。\n");
+        return true;
+    }
+
+    PrimitiveAttributes Attributes{};
+    if (!ReadPrimitiveAttributes(InPrimitive, Attributes))
+    {
+        return false;
+    }
+
     const uint32_t BaseVertex{static_cast<uint32_t>(InOutAsset.Vertices.size())};
+    InOutAsset.Vertices.reserve(InOutAsset.Vertices.size() + Attributes.VertexCount);
 
-    InOutAsset.Vertices.reserve(InOutAsset.Vertices.size() + VertexCount);
-    for (size_t Vertex{0}; Vertex < VertexCount; ++Vertex)
+    for (size_t Vertex{0}; Vertex < Attributes.VertexCount; ++Vertex)
     {
-        SkinnedVertex Loaded{};
-        Loaded.Position = Math::Vec3{
-            Positions[(Vertex * 3) + 0], Positions[(Vertex * 3) + 1], Positions[(Vertex * 3) + 2]};
-        Loaded.Color = Color;
-
-        if (((Vertex * 3) + 2) < Normals.size())
-        {
-            Loaded.Normal = Math::Vec3{Normals[(Vertex * 3) + 0], Normals[(Vertex * 3) + 1], Normals[(Vertex * 3) + 2]};
-        }
-
-        if (((Vertex * 4) + 3) < JointIndices.size())
-        {
-            for (int32_t Component{0}; Component < 4; ++Component)
-            {
-                Loaded.JointIndices[Component] = JointIndices[(Vertex * 4) + static_cast<size_t>(Component)];
-            }
-        }
-
-        if (((Vertex * 4) + 3) < JointWeights.size())
-        {
-            float WeightSum{0.0F};
-            for (int32_t Component{0}; Component < 4; ++Component)
-            {
-                const float Weight{JointWeights[(Vertex * 4) + static_cast<size_t>(Component)]};
-                Loaded.JointWeights[Component] = Weight;
-                WeightSum += Weight;
-            }
-
-            // 归一化权重，避免资产里的取整误差导致蒙皮缩放。
-            if (WeightSum > 0.0F)
-            {
-                for (float& Weight : Loaded.JointWeights)
-                {
-                    Weight /= WeightSum;
-                }
-            }
-        }
-
-        InOutAsset.Vertices.push_back(Loaded);
+        InOutAsset.Vertices.push_back(MakeSkinnedVertex(Attributes, Vertex));
     }
 
-    if (InPrimitive.indices != nullptr)
-    {
-        const size_t IndexCount{static_cast<size_t>(InPrimitive.indices->count)};
-        InOutAsset.Indices.reserve(InOutAsset.Indices.size() + IndexCount);
-        for (size_t Index{0}; Index < IndexCount; ++Index)
-        {
-            const cgltf_size LocalIndex{cgltf_accessor_read_index(InPrimitive.indices, static_cast<cgltf_size>(Index))};
-            InOutAsset.Indices.push_back(BaseVertex + static_cast<uint32_t>(LocalIndex));
-        }
-    }
-    else
-    {
-        InOutAsset.Indices.reserve(InOutAsset.Indices.size() + VertexCount);
-        for (size_t Index{0}; Index < VertexCount; ++Index)
-        {
-            InOutAsset.Indices.push_back(BaseVertex + static_cast<uint32_t>(Index));
-        }
-    }
-
-    (void)InData;
+    const PrimitiveAppendRequest Request{&InPrimitive, Attributes.VertexCount, BaseVertex};
+    AppendPrimitiveIndices(Request, InOutAsset);
     return true;
 }
 
@@ -306,7 +382,7 @@ bool LoadMesh(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
 
     for (cgltf_size PrimitiveIndex{0}; PrimitiveIndex < MeshNode->mesh->primitives_count; ++PrimitiveIndex)
     {
-        if (!AppendPrimitive(InData, MeshNode->mesh->primitives[PrimitiveIndex], InOutAsset))
+        if (!AppendPrimitive(MeshNode->mesh->primitives[PrimitiveIndex], InOutAsset))
         {
             return false;
         }
@@ -315,18 +391,10 @@ bool LoadMesh(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
     return true;
 }
 
-/// 一个节点的绑定姿势 TRS。
-struct NodeTransform
-{
-    Math::Vec3 Translation{0.0F, 0.0F, 0.0F};
-    Math::Quat Rotation{};
-    Math::Vec3 Scale{1.0F, 1.0F, 1.0F};
-};
-
 /// 读取单个节点的 TRS：优先矩阵分解，否则用节点自带的分量。
-[[nodiscard]] NodeTransform ReadNodeTransform(const cgltf_node& InNode, size_t InNodeIndex) noexcept
+[[nodiscard]] NodeTrs ReadNodeTransform(const cgltf_node& InNode, size_t InNodeIndex) noexcept
 {
-    NodeTransform Result{};
+    NodeTrs Result{};
 
     if (InNode.has_matrix)
     {
@@ -361,19 +429,15 @@ void LoadNodeHierarchy(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
     InOutAsset.NodeLocalTransforms.resize(NodeCount, Math::Identity());
     InOutAsset.NodeParents.assign(NodeCount, -1);
     InOutAsset.NodeNames.resize(NodeCount);
-    InOutAsset.NodeTranslations.assign(NodeCount, Math::Vec3{0.0F, 0.0F, 0.0F});
-    InOutAsset.NodeRotations.assign(NodeCount, Math::Quat{});
-    InOutAsset.NodeScales.assign(NodeCount, Math::Vec3{1.0F, 1.0F, 1.0F});
+    InOutAsset.NodeTransforms.assign(NodeCount, NodeTrs{});
 
     for (size_t NodeIndex{0}; NodeIndex < NodeCount; ++NodeIndex)
     {
         const cgltf_node& Source{InData.nodes[NodeIndex]};
         InOutAsset.NodeNames[NodeIndex] = (Source.name != nullptr) ? Source.name : "";
 
-        const NodeTransform Transform{ReadNodeTransform(Source, NodeIndex)};
-        InOutAsset.NodeTranslations[NodeIndex] = Transform.Translation;
-        InOutAsset.NodeRotations[NodeIndex] = Transform.Rotation;
-        InOutAsset.NodeScales[NodeIndex] = Transform.Scale;
+        const NodeTrs Transform{ReadNodeTransform(Source, NodeIndex)};
+        InOutAsset.NodeTransforms[NodeIndex] = Transform;
         InOutAsset.NodeLocalTransforms[NodeIndex] =
             Math::ComposeTrs(Transform.Translation, Transform.Rotation, Transform.Scale);
 
