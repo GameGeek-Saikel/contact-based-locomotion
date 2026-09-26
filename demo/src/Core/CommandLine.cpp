@@ -5,6 +5,7 @@
 
 #include <Core/CommandLine.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -50,7 +51,323 @@ void PrintUsage()
 }
 }  // namespace
 
-/// 解析命令行；遇到 --help 或非法参数返回 false。
+namespace
+{
+/// 一个参数的解析结果。
+enum class EParseOutcome : uint8_t
+{
+    /// 本解析器不认得该参数，交给下一个。
+    NotHandled = 0,
+
+    /// 已消费该参数。
+    Handled = 1,
+
+    /// 参数非法，应中止解析。
+    Failed = 2,
+};
+
+/// 解析游标：当前参数位置与上下文。
+struct ParseCursor
+{
+    int32_t Index{1};
+    int32_t Argc{0};
+    char** Argv{nullptr};
+    const char* Argument{nullptr};
+};
+
+/// 取下一个参数作为取值；缺失时打印错误并返回 nullptr。
+[[nodiscard]] const char* TakeValue(ParseCursor& InOutCursor)
+{
+    if ((InOutCursor.Index + 1) >= InOutCursor.Argc)
+    {
+        std::fprintf(stderr, "%s 缺少参数。\n", InOutCursor.Argument);
+        return nullptr;
+    }
+
+    ++InOutCursor.Index;
+    return InOutCursor.Argv[InOutCursor.Index];
+}
+
+/// 解析 --debug 的逗号分隔列表。
+void ParseDebugList(const char* InList, Debug::DebugViewOptions& OutOptions)
+{
+    const std::string List{InList};
+    size_t Start{0};
+
+    while (Start <= List.size())
+    {
+        const size_t Comma{List.find(',', Start)};
+        const size_t Length{(Comma == std::string::npos) ? std::string::npos : (Comma - Start)};
+        const std::string Token{List.substr(Start, Length)};
+        const bool bAll{Token == "all"};
+
+        OutOptions.bDrawSkeleton = OutOptions.bDrawSkeleton || bAll || (Token == "skeleton");
+        OutOptions.bDrawJoints = OutOptions.bDrawJoints || bAll || (Token == "joints");
+        OutOptions.bDrawAxes = OutOptions.bDrawAxes || bAll || (Token == "axes");
+        OutOptions.bDrawProbes = OutOptions.bDrawProbes || bAll || (Token == "probes");
+        OutOptions.bDrawTrails = OutOptions.bDrawTrails || bAll || (Token == "trails");
+
+        if (Comma == std::string::npos)
+        {
+            break;
+        }
+        Start = Comma + 1;
+    }
+}
+
+/// 处理不带取值的开关。
+[[nodiscard]] EParseOutcome ParseFlag(const char* InArgument, CommandLine& OutCommandLine)
+{
+    if (std::strcmp(InArgument, "--hidden") == 0)
+    {
+        OutCommandLine.bHidden = true;
+        return EParseOutcome::Handled;
+    }
+    if (std::strcmp(InArgument, "--no-vsync") == 0)
+    {
+        OutCommandLine.bNoVSync = true;
+        return EParseOutcome::Handled;
+    }
+    if (std::strcmp(InArgument, "--list-anims") == 0)
+    {
+        OutCommandLine.bListAnimations = true;
+        return EParseOutcome::Handled;
+    }
+    if (std::strcmp(InArgument, "--invert-y") == 0)
+    {
+        OutCommandLine.bInvertY = true;
+        return EParseOutcome::Handled;
+    }
+    if (std::strcmp(InArgument, "--debug-depth-test") == 0)
+    {
+        OutCommandLine.bDebugDepthTest = true;
+        return EParseOutcome::Handled;
+    }
+    if (std::strcmp(InArgument, "--no-debug") == 0)
+    {
+        OutCommandLine.bDebugEnabled = false;
+        return EParseOutcome::Handled;
+    }
+
+    return EParseOutcome::NotHandled;
+}
+
+/// 处理 --debug。
+[[nodiscard]] EParseOutcome ParseDebugOption(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
+{
+    if (std::strcmp(InOutCursor.Argument, "--debug") != 0)
+    {
+        return EParseOutcome::NotHandled;
+    }
+
+    const char* Value{TakeValue(InOutCursor)};
+    if (Value == nullptr)
+    {
+        return EParseOutcome::Failed;
+    }
+
+    OutCommandLine.bDebugEnabled = true;
+    OutCommandLine.DebugOptions = Debug::DebugViewOptions{false, false, false, false, false};
+    ParseDebugList(Value, OutCommandLine.DebugOptions);
+    return EParseOutcome::Handled;
+}
+
+/// 处理 --gl。
+[[nodiscard]] EParseOutcome ParseGlVersion(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
+{
+    if (std::strcmp(InOutCursor.Argument, "--gl") != 0)
+    {
+        return EParseOutcome::NotHandled;
+    }
+
+    const char* Value{TakeValue(InOutCursor)};
+    if (Value == nullptr)
+    {
+        return EParseOutcome::Failed;
+    }
+
+    if (std::strcmp(Value, "auto") == 0)
+    {
+        OutCommandLine.GlMajor = 0;
+        OutCommandLine.GlMinor = 0;
+        return EParseOutcome::Handled;
+    }
+
+    int32_t Major{0};
+    int32_t Minor{0};
+    if (std::sscanf(Value, "%d.%d", &Major, &Minor) != 2)
+    {
+        std::fprintf(stderr, "--gl 需要形如 3.3 或 auto 的参数。\n");
+        return EParseOutcome::Failed;
+    }
+
+    OutCommandLine.GlMajor = Major;
+    OutCommandLine.GlMinor = Minor;
+    return EParseOutcome::Handled;
+}
+
+/// 处理取字符串值的选项。
+[[nodiscard]] EParseOutcome ParseStringOption(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
+{
+    const char* Argument{InOutCursor.Argument};
+
+    const bool bIsModel{std::strcmp(Argument, "--model") == 0};
+    const bool bIsAnim{std::strcmp(Argument, "--anim") == 0};
+    const bool bIsScreenshot{std::strcmp(Argument, "--screenshot") == 0};
+    const bool bIsCameraMode{std::strcmp(Argument, "--camera-mode") == 0};
+
+    if (!(bIsModel || bIsAnim || bIsScreenshot || bIsCameraMode))
+    {
+        return EParseOutcome::NotHandled;
+    }
+
+    const char* Value{TakeValue(InOutCursor)};
+    if (Value == nullptr)
+    {
+        return EParseOutcome::Failed;
+    }
+
+    if (bIsModel)
+    {
+        OutCommandLine.ModelPath = Value;
+        return EParseOutcome::Handled;
+    }
+
+    if (bIsScreenshot)
+    {
+        OutCommandLine.ScreenshotPath = Value;
+        return EParseOutcome::Handled;
+    }
+
+    if (bIsAnim)
+    {
+        OutCommandLine.AnimationName = (std::strcmp(Value, "none") == 0) ? nullptr : Value;
+        return EParseOutcome::Handled;
+    }
+
+    if (std::strcmp(Value, "fly") == 0)
+    {
+        OutCommandLine.CameraMode = Scene::ECameraMode::Fly;
+        return EParseOutcome::Handled;
+    }
+
+    if (std::strcmp(Value, "orbit") == 0)
+    {
+        OutCommandLine.CameraMode = Scene::ECameraMode::Orbit;
+        return EParseOutcome::Handled;
+    }
+
+    std::fprintf(stderr, "--camera-mode 只接受 orbit 或 fly。\n");
+    return EParseOutcome::Failed;
+}
+
+/// 处理取浮点值的选项。
+[[nodiscard]] EParseOutcome ParseFloatOption(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
+{
+    const char* Argument{InOutCursor.Argument};
+
+    float* Target{nullptr};
+    if (std::strcmp(Argument, "--anim-speed") == 0)
+    {
+        Target = &OutCommandLine.AnimationSpeed;
+    }
+    else if (std::strcmp(Argument, "--cam-distance") == 0)
+    {
+        Target = &OutCommandLine.CameraDistance;
+    }
+    else if (std::strcmp(Argument, "--look-sensitivity") == 0)
+    {
+        Target = &OutCommandLine.LookSensitivityDegrees;
+    }
+    else if (std::strcmp(Argument, "--pan-sensitivity") == 0)
+    {
+        Target = &OutCommandLine.PanSensitivity;
+    }
+    else
+    {
+        return EParseOutcome::NotHandled;
+    }
+
+    const char* Value{TakeValue(InOutCursor)};
+    if (Value == nullptr)
+    {
+        return EParseOutcome::Failed;
+    }
+
+    *Target = static_cast<float>(std::atof(Value));
+    return EParseOutcome::Handled;
+}
+
+/// 处理取整数值的选项。
+[[nodiscard]] EParseOutcome ParseIntegerOption(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
+{
+    const char* Argument{InOutCursor.Argument};
+
+    int32_t* Target{nullptr};
+    if (std::strcmp(Argument, "--width") == 0)
+    {
+        Target = &OutCommandLine.Width;
+    }
+    else if (std::strcmp(Argument, "--height") == 0)
+    {
+        Target = &OutCommandLine.Height;
+    }
+    else if (std::strcmp(Argument, "--frames") == 0)
+    {
+        Target = &OutCommandLine.FrameLimit;
+    }
+    else
+    {
+        return EParseOutcome::NotHandled;
+    }
+
+    const char* Value{TakeValue(InOutCursor)};
+    if (Value == nullptr)
+    {
+        return EParseOutcome::Failed;
+    }
+
+    *Target = static_cast<int32_t>(std::strtol(Value, nullptr, 10));
+    return EParseOutcome::Handled;
+}
+
+/// 依次尝试各个解析器。
+[[nodiscard]] EParseOutcome TryParseArgument(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
+{
+    const EParseOutcome FlagOutcome{ParseFlag(InOutCursor.Argument, OutCommandLine)};
+    if (FlagOutcome != EParseOutcome::NotHandled)
+    {
+        return FlagOutcome;
+    }
+
+    const EParseOutcome DebugOutcome{ParseDebugOption(InOutCursor, OutCommandLine)};
+    if (DebugOutcome != EParseOutcome::NotHandled)
+    {
+        return DebugOutcome;
+    }
+
+    const EParseOutcome GlOutcome{ParseGlVersion(InOutCursor, OutCommandLine)};
+    if (GlOutcome != EParseOutcome::NotHandled)
+    {
+        return GlOutcome;
+    }
+
+    const EParseOutcome StringOutcome{ParseStringOption(InOutCursor, OutCommandLine)};
+    if (StringOutcome != EParseOutcome::NotHandled)
+    {
+        return StringOutcome;
+    }
+
+    const EParseOutcome FloatOutcome{ParseFloatOption(InOutCursor, OutCommandLine)};
+    if (FloatOutcome != EParseOutcome::NotHandled)
+    {
+        return FloatOutcome;
+    }
+
+    return ParseIntegerOption(InOutCursor, OutCommandLine);
+}
+}  // namespace
+
 bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
 {
     for (int32_t Index{1}; Index < InArgc; ++Index)
@@ -63,201 +380,21 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
             return false;
         }
 
-        if (std::strcmp(Argument, "--hidden") == 0)
+        ParseCursor Cursor{};
+        Cursor.Index = Index;
+        Cursor.Argc = InArgc;
+        Cursor.Argv = InArgv;
+        Cursor.Argument = Argument;
+
+        const EParseOutcome Outcome{TryParseArgument(Cursor, OutCommandLine)};
+        if (Outcome == EParseOutcome::Failed)
         {
-            OutCommandLine.bHidden = true;
-            continue;
-        }
-
-        if (std::strcmp(Argument, "--no-vsync") == 0)
-        {
-            OutCommandLine.bNoVSync = true;
-            continue;
-        }
-
-        if (std::strcmp(Argument, "--list-anims") == 0)
-        {
-            OutCommandLine.bListAnimations = true;
-            continue;
-        }
-
-        if (std::strcmp(Argument, "--invert-y") == 0)
-        {
-            OutCommandLine.bInvertY = true;
-            continue;
-        }
-
-        if (std::strcmp(Argument, "--debug-depth-test") == 0)
-        {
-            OutCommandLine.bDebugDepthTest = true;
-            continue;
-        }
-
-        if (std::strcmp(Argument, "--no-debug") == 0)
-        {
-            OutCommandLine.bDebugEnabled = false;
-            continue;
-        }
-
-        if (std::strcmp(Argument, "--debug") == 0)
-        {
-            if ((Index + 1) >= InArgc)
-            {
-                std::fprintf(stderr, "--debug 需要一个逗号分隔的列表。\n");
-                return false;
-            }
-
-            const std::string List{InArgv[Index + 1]};
-            ++Index;
-
-            OutCommandLine.bDebugEnabled = true;
-            OutCommandLine.DebugOptions = Debug::DebugViewOptions{false, false, false, false, false};
-
-            size_t Start{0};
-            while (Start <= List.size())
-            {
-                const size_t Comma{List.find(',', Start)};
-                const size_t Length{(Comma == std::string::npos) ? std::string::npos : (Comma - Start)};
-                const std::string Token{List.substr(Start, Length)};
-
-                if ((Token == "skeleton") || (Token == "all"))
-                {
-                    OutCommandLine.DebugOptions.bDrawSkeleton = true;
-                }
-                if ((Token == "joints") || (Token == "all"))
-                {
-                    OutCommandLine.DebugOptions.bDrawJoints = true;
-                }
-                if ((Token == "axes") || (Token == "all"))
-                {
-                    OutCommandLine.DebugOptions.bDrawAxes = true;
-                }
-                if ((Token == "probes") || (Token == "all"))
-                {
-                    OutCommandLine.DebugOptions.bDrawProbes = true;
-                }
-                if ((Token == "trails") || (Token == "all"))
-                {
-                    OutCommandLine.DebugOptions.bDrawTrails = true;
-                }
-
-                if (Comma == std::string::npos)
-                {
-                    break;
-                }
-                Start = Comma + 1;
-            }
-            continue;
-        }
-
-        if (std::strcmp(Argument, "--gl") == 0)
-        {
-            if ((Index + 1) < InArgc)
-            {
-                if (std::strcmp(InArgv[Index + 1], "auto") == 0)
-                {
-                    OutCommandLine.GlMajor = 0;
-                    OutCommandLine.GlMinor = 0;
-                    ++Index;
-                    continue;
-                }
-
-                int32_t Major{0};
-                int32_t Minor{0};
-                if (std::sscanf(InArgv[Index + 1], "%d.%d", &Major, &Minor) == 2)
-                {
-                    OutCommandLine.GlMajor = Major;
-                    OutCommandLine.GlMinor = Minor;
-                    ++Index;
-                    continue;
-                }
-            }
-            std::fprintf(stderr, "--gl 需要形如 3.3 或 auto 的参数。\n");
             return false;
         }
 
-        const bool bIsModel{std::strcmp(Argument, "--model") == 0};
-        const bool bIsAnim{std::strcmp(Argument, "--anim") == 0};
-        const bool bIsScreenshot{std::strcmp(Argument, "--screenshot") == 0};
-        const bool bIsAnimSpeed{std::strcmp(Argument, "--anim-speed") == 0};
-        const bool bIsCameraDistance{std::strcmp(Argument, "--cam-distance") == 0};
-        const bool bIsLookSensitivity{std::strcmp(Argument, "--look-sensitivity") == 0};
-        const bool bIsPanSensitivity{std::strcmp(Argument, "--pan-sensitivity") == 0};
-        const bool bIsCameraMode{std::strcmp(Argument, "--camera-mode") == 0};
-
-        if (bIsModel || bIsAnim || bIsScreenshot || bIsAnimSpeed || bIsCameraDistance || bIsLookSensitivity ||
-            bIsPanSensitivity || bIsCameraMode)
+        if (Outcome == EParseOutcome::Handled)
         {
-            if ((Index + 1) >= InArgc)
-            {
-                std::fprintf(stderr, "%s 缺少参数。\n", Argument);
-                return false;
-            }
-
-            const char* Value{InArgv[Index + 1]};
-            ++Index;
-
-            if (bIsModel)
-            {
-                OutCommandLine.ModelPath = Value;
-            }
-            else if (bIsAnim)
-            {
-                OutCommandLine.AnimationName = (std::strcmp(Value, "none") == 0) ? nullptr : Value;
-            }
-            else if (bIsScreenshot)
-            {
-                OutCommandLine.ScreenshotPath = Value;
-            }
-            else if (bIsAnimSpeed)
-            {
-                OutCommandLine.AnimationSpeed = static_cast<float>(std::atof(Value));
-            }
-            else if (bIsCameraDistance)
-            {
-                OutCommandLine.CameraDistance = static_cast<float>(std::atof(Value));
-            }
-            else if (bIsLookSensitivity)
-            {
-                OutCommandLine.LookSensitivityDegrees = static_cast<float>(std::atof(Value));
-            }
-            else if (bIsPanSensitivity)
-            {
-                OutCommandLine.PanSensitivity = static_cast<float>(std::atof(Value));
-            }
-            else if (std::strcmp(Value, "fly") == 0)
-            {
-                OutCommandLine.CameraMode = Scene::ECameraMode::Fly;
-            }
-            else if (std::strcmp(Value, "orbit") != 0)
-            {
-                std::fprintf(stderr, "--camera-mode 只接受 orbit 或 fly。\n");
-                return false;
-            }
-            continue;
-        }
-
-        const bool bIsWidth{std::strcmp(Argument, "--width") == 0};
-        const bool bIsHeight{std::strcmp(Argument, "--height") == 0};
-        const bool bIsFrames{std::strcmp(Argument, "--frames") == 0};
-
-        if ((bIsWidth || bIsHeight || bIsFrames) && ((Index + 1) < InArgc))
-        {
-            const int32_t Value{static_cast<int32_t>(std::strtol(InArgv[Index + 1], nullptr, 10))};
-            ++Index;
-
-            if (bIsWidth)
-            {
-                OutCommandLine.Width = Value;
-            }
-            else if (bIsHeight)
-            {
-                OutCommandLine.Height = Value;
-            }
-            else
-            {
-                OutCommandLine.FrameLimit = Value;
-            }
+            Index = Cursor.Index;
             continue;
         }
 
@@ -265,6 +402,7 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
         PrintUsage();
         return false;
     }
+
     return true;
 }
 }  // namespace Cbl::Demo::Core

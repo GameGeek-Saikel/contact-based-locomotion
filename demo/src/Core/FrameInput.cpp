@@ -5,6 +5,7 @@
 
 #include <Core/FrameInput.h>
 
+#include <cstdint>
 #include <cstdio>
 
 namespace Cbl::Demo::Core
@@ -29,6 +30,167 @@ void SetMouseCaptured(InputContext& InOutContext, bool bInCaptured) noexcept
 }
 }  // namespace
 
+namespace
+{
+/// 键盘事件的解析结果。
+enum class EKeyOutcome : uint8_t
+{
+    /// 已处理，继续运行。
+    Handled = 0,
+
+    /// 请求退出。
+    QuitRequested = 1,
+};
+
+/// 取得某个按键对应的移动状态位；无对应时返回 nullptr。
+[[nodiscard]] bool* FindMoveState(InputContext& InOutContext, SDL_Keycode InKey) noexcept
+{
+    struct Binding
+    {
+        SDL_Keycode Key{0};
+        bool* State{nullptr};
+    };
+
+    const Binding Bindings[]{
+        {SDLK_W, &InOutContext.bMoveForward},
+        {SDLK_S, &InOutContext.bMoveBackward},
+        {SDLK_A, &InOutContext.bMoveLeft},
+        {SDLK_D, &InOutContext.bMoveRight},
+        {SDLK_E, &InOutContext.bMoveUp},
+        {SDLK_Q, &InOutContext.bMoveDown},
+        {SDLK_LSHIFT, &InOutContext.bSprint},
+        {SDLK_RSHIFT, &InOutContext.bSprint},
+    };
+
+    for (const Binding& Entry : Bindings)
+    {
+        if (Entry.Key == InKey)
+        {
+            return Entry.State;
+        }
+    }
+    return nullptr;
+}
+
+/// 处理键盘按下/抬起。
+[[nodiscard]] EKeyOutcome HandleKeyEvent(
+    InputContext& InOutContext, const SDL_KeyboardEvent& InEvent, bool bPressed)
+{
+    if (InEvent.key == SDLK_ESCAPE)
+    {
+        return bPressed ? EKeyOutcome::QuitRequested : EKeyOutcome::Handled;
+    }
+
+    if (InEvent.key == SDLK_F)
+    {
+        if (bPressed)
+        {
+            (void)InOutContext.Camera->ToggleMode();
+            std::printf("相机模式: %s\n", InOutContext.Camera->GetModeName());
+        }
+        return EKeyOutcome::Handled;
+    }
+
+    if (bool* State{FindMoveState(InOutContext, InEvent.key)}; State != nullptr)
+    {
+        *State = bPressed;
+    }
+
+    return EKeyOutcome::Handled;
+}
+
+/// 处理鼠标按键按下/抬起。
+void HandleMouseButton(InputContext& InOutContext, const SDL_MouseButtonEvent& InEvent, bool bPressed)
+{
+    if ((InEvent.button == SDL_BUTTON_LEFT) || (InEvent.button == SDL_BUTTON_RIGHT))
+    {
+        InOutContext.bOrbiting = bPressed;
+    }
+    else if (InEvent.button == SDL_BUTTON_MIDDLE)
+    {
+        InOutContext.bPanning = bPressed;
+    }
+
+    // 只要还有键按着就保持捕获，全部松开才交还光标。
+    SetMouseCaptured(InOutContext, InOutContext.bOrbiting || InOutContext.bPanning);
+}
+
+/// 处理鼠标移动：拖动时旋转或平移。
+void HandleMouseMotion(InputContext& InOutContext, const SDL_MouseMotionEvent& InEvent, int32_t InViewportHeight)
+{
+    Scene::Camera& Camera{*InOutContext.Camera};
+
+    if (InOutContext.bOrbiting)
+    {
+        const float YawDelta{-InEvent.xrel * InOutContext.LookSensitivityRadians};
+        const float PitchSign{InOutContext.bInvertY ? 1.0F : -1.0F};
+        const float PitchDelta{PitchSign * InEvent.yrel * InOutContext.LookSensitivityRadians};
+
+        if (Camera.GetMode() == Scene::ECameraMode::Fly)
+        {
+            Camera.Look(YawDelta, PitchDelta);
+        }
+        else
+        {
+            Camera.Orbit(YawDelta, PitchDelta);
+        }
+        return;
+    }
+
+    if (InOutContext.bPanning && (Camera.GetMode() == Scene::ECameraMode::Orbit))
+    {
+        Camera.PanPixels(InEvent.xrel, InEvent.yrel, InViewportHeight, InOutContext.PanSensitivity);
+    }
+}
+
+/// 处理滚轮：轨道模式缩放，自由模式调速。
+void HandleMouseWheel(InputContext& InOutContext, const SDL_MouseWheelEvent& InEvent)
+{
+    constexpr float ZoomBase{1.12F};
+    const float Scale{InEvent.y > 0.0F ? (1.0F / ZoomBase) : ZoomBase};
+
+    Scene::Camera& Camera{*InOutContext.Camera};
+    Camera.Zoom(Scale);
+
+    // 自由模式下滚轮调的是飞行速度，回报当前值便于判断快慢。
+    if (Camera.GetMode() == Scene::ECameraMode::Fly)
+    {
+        std::printf("飞行速度: %.1f m/s\n", static_cast<double>(Camera.GetMoveSpeed()));
+    }
+}
+
+/// 处理一条鼠标事件；HUD 占用鼠标时忽略，避免拖到面板上时相机跟着动。
+void HandleMouseEvent(InputContext& InOutContext, const SDL_Event& InEvent, int32_t InViewportHeight)
+{
+    if (InOutContext.bUiCapturesMouse)
+    {
+        return;
+    }
+
+    switch (InEvent.type)
+    {
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            HandleMouseButton(InOutContext, InEvent.button, true);
+            break;
+
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+            HandleMouseButton(InOutContext, InEvent.button, false);
+            break;
+
+        case SDL_EVENT_MOUSE_MOTION:
+            HandleMouseMotion(InOutContext, InEvent.motion, InViewportHeight);
+            break;
+
+        case SDL_EVENT_MOUSE_WHEEL:
+            HandleMouseWheel(InOutContext, InEvent.wheel);
+            break;
+
+        default:
+            break;
+    }
+}
+}  // namespace
+
 /// 处理一帧事件；请求退出时返回 false。
 ///
 /// @param InViewportHeight 当前绘制区域高度，用于把像素位移换算成世界位移。
@@ -39,8 +201,6 @@ bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
         return true;
     }
 
-    Scene::Camera& Camera{*InOutContext.Camera};
-
     SDL_Event Event{};
     while (SDL_PollEvent(&Event))
     {
@@ -49,146 +209,25 @@ bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
             InOutContext.Overlay->ProcessEvent(Event);
         }
 
-        switch (Event.type)
+        if (Event.type == SDL_EVENT_QUIT)
         {
-            case SDL_EVENT_QUIT:
-                return false;
-
-            case SDL_EVENT_KEY_DOWN:
-            case SDL_EVENT_KEY_UP:
-            {
-                const bool bPressed{Event.type == SDL_EVENT_KEY_DOWN};
-
-                switch (Event.key.key)
-                {
-                    case SDLK_ESCAPE:
-                        if (bPressed)
-                        {
-                            return false;
-                        }
-                        break;
-
-                    case SDLK_F:
-                        if (bPressed)
-                        {
-                            (void)Camera.ToggleMode();
-                            std::printf("相机模式: %s\n", Camera.GetModeName());
-                        }
-                        break;
-
-                    case SDLK_W:
-                        InOutContext.bMoveForward = bPressed;
-                        break;
-                    case SDLK_S:
-                        InOutContext.bMoveBackward = bPressed;
-                        break;
-                    case SDLK_A:
-                        InOutContext.bMoveLeft = bPressed;
-                        break;
-                    case SDLK_D:
-                        InOutContext.bMoveRight = bPressed;
-                        break;
-                    case SDLK_E:
-                        InOutContext.bMoveUp = bPressed;
-                        break;
-                    case SDLK_Q:
-                        InOutContext.bMoveDown = bPressed;
-                        break;
-                    case SDLK_LSHIFT:
-                    case SDLK_RSHIFT:
-                        InOutContext.bSprint = bPressed;
-                        break;
-
-                    default:
-                        break;
-                }
-                break;
-            }
-
-            case SDL_EVENT_MOUSE_BUTTON_DOWN:
-                if (InOutContext.bUiCapturesMouse)
-                {
-                    break;
-                }
-
-                if ((Event.button.button == SDL_BUTTON_LEFT) || (Event.button.button == SDL_BUTTON_RIGHT))
-                {
-                    InOutContext.bOrbiting = true;
-                }
-                else if (Event.button.button == SDL_BUTTON_MIDDLE)
-                {
-                    InOutContext.bPanning = true;
-                }
-                SetMouseCaptured(InOutContext, true);
-                break;
-
-            case SDL_EVENT_MOUSE_BUTTON_UP:
-                if ((Event.button.button == SDL_BUTTON_LEFT) || (Event.button.button == SDL_BUTTON_RIGHT))
-                {
-                    InOutContext.bOrbiting = false;
-                }
-                else if (Event.button.button == SDL_BUTTON_MIDDLE)
-                {
-                    InOutContext.bPanning = false;
-                }
-
-                if (!InOutContext.bOrbiting && !InOutContext.bPanning)
-                {
-                    SetMouseCaptured(InOutContext, false);
-                }
-                break;
-
-            case SDL_EVENT_MOUSE_MOTION:
-                if (InOutContext.bUiCapturesMouse)
-                {
-                    break;
-                }
-
-                if (InOutContext.bOrbiting)
-                {
-                    const float YawDelta{-Event.motion.xrel * InOutContext.LookSensitivityRadians};
-                    const float PitchSign{InOutContext.bInvertY ? 1.0F : -1.0F};
-                    const float PitchDelta{PitchSign * Event.motion.yrel * InOutContext.LookSensitivityRadians};
-
-                    if (Camera.GetMode() == Scene::ECameraMode::Fly)
-                    {
-                        Camera.Look(YawDelta, PitchDelta);
-                    }
-                    else
-                    {
-                        Camera.Orbit(YawDelta, PitchDelta);
-                    }
-                }
-                else if (InOutContext.bPanning && (Camera.GetMode() == Scene::ECameraMode::Orbit))
-                {
-                    Camera.PanPixels(
-                        Event.motion.xrel, Event.motion.yrel, InViewportHeight, InOutContext.PanSensitivity);
-                }
-                break;
-
-            case SDL_EVENT_MOUSE_WHEEL:
-            {
-                if (InOutContext.bUiCapturesMouse)
-                {
-                    break;
-                }
-
-                constexpr float ZoomBase{1.12F};
-                const float Scale{Event.wheel.y > 0.0F ? (1.0F / ZoomBase) : ZoomBase};
-                Camera.Zoom(Scale);
-
-                // 自由模式下滚轮调的是飞行速度，回报当前值便于判断快慢。
-                if (Camera.GetMode() == Scene::ECameraMode::Fly)
-                {
-                    std::printf("飞行速度: %.1f m/s\n", static_cast<double>(Camera.GetMoveSpeed()));
-                }
-                break;
-            }
-
-            default:
-                break;
+            return false;
         }
+
+        // 键盘事件不受 HUD 占用影响，否则面板一开就没法退出。
+        if ((Event.type == SDL_EVENT_KEY_DOWN) || (Event.type == SDL_EVENT_KEY_UP))
+        {
+            const bool bPressed{Event.type == SDL_EVENT_KEY_DOWN};
+            if (HandleKeyEvent(InOutContext, Event.key, bPressed) == EKeyOutcome::QuitRequested)
+            {
+                return false;
+            }
+            continue;
+        }
+
+        HandleMouseEvent(InOutContext, Event, InViewportHeight);
     }
+
     return true;
 }
 
