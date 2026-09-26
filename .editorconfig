@@ -1,0 +1,32 @@
+# Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
+#
+# @file .editorconfig
+# @brief 跨编辑器的基础排版约定，与《C++ 开发手册》2.9 节一致。
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+
+[*.{h,hpp,c,cc,cpp,cxx,inl}]
+indent_size = 4
+max_line_length = 120
+
+[*.{cmake,txt}]
+indent_size = 4
+
+[CMakeLists.txt]
+indent_size = 4
+
+[*.{json,yml,yaml}]
+indent_size = 2
+
+[*.{md,markdown}]
+trim_trailing_whitespace = false
+
+[*.ps1]
+indent_size = 4
