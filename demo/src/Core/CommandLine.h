@@ -79,12 +79,12 @@ namespace Cbl::Demo::Core
     };
 
     /**
- * 解析命令行；遇到 --help 或非法参数返回 false。
- *
- * @param InArgc          参数个数。
- * @param InArgv          参数数组。
- * @param OutCommandLine  解析结果。
- * @return 可以继续运行返回 true；显示帮助或参数非法返回 false。
- */
+     * 解析命令行；遇到 --help 或非法参数返回 false。
+     *
+     * @param InArgc          参数个数。
+     * @param InArgv          参数数组。
+     * @param OutCommandLine  解析结果。
+     * @return 可以继续运行返回 true；显示帮助或参数非法返回 false。
+     */
     [[nodiscard]] bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine);
 }  // namespace Cbl::Demo::Core

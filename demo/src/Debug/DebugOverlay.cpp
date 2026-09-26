@@ -37,10 +37,10 @@ namespace
     };
 
     /**
- * 尝试加载系统中文字体。
- *
- * @return 成功加载返回 true；全部候选都不存在时返回 false，此时 HUD 只能显示 ASCII。
- */
+     * 尝试加载系统中文字体。
+     *
+     * @return 成功加载返回 true；全部候选都不存在时返回 false，此时 HUD 只能显示 ASCII。
+     */
     bool LoadCjkFont() noexcept
     {
         ImGuiIO& Io{ImGui::GetIO()};

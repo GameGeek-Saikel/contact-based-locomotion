@@ -19,14 +19,14 @@
 namespace Cbl::Demo::Animation
 {
     /**
- * 单个角色的骨骼动画求值器。
- *
- * 每帧在绑定姿势之上覆盖当前动画的通道，自根向下解出节点全局变换，
- * 再与逆绑定矩阵相乘得到可直接上传的关节矩阵。
- *
- * @note 不持有资产所有权；资产必须在播放器生命周期内保持有效。
- * @note 本类不是线程安全的，只在主线程使用。
- */
+     * 单个角色的骨骼动画求值器。
+     *
+     * 每帧在绑定姿势之上覆盖当前动画的通道，自根向下解出节点全局变换，
+     * 再与逆绑定矩阵相乘得到可直接上传的关节矩阵。
+     *
+     * @note 不持有资产所有权；资产必须在播放器生命周期内保持有效。
+     * @note 本类不是线程安全的，只在主线程使用。
+     */
     class AnimationPlayer
     {
     public:
@@ -43,10 +43,10 @@ namespace Cbl::Demo::Animation
         void Advance(float InDeltaSeconds) noexcept;
 
         /**
-     * 求值当前姿势并写出关节矩阵。
-     *
-     * @param OutJointMatrices 关节矩阵，顺序与 GltfAsset::Skin::JointNodes 一致。
-     */
+         * 求值当前姿势并写出关节矩阵。
+         *
+         * @param OutJointMatrices 关节矩阵，顺序与 GltfAsset::Skin::JointNodes 一致。
+         */
         void Evaluate(std::vector<Math::Mat4>& OutJointMatrices) noexcept;
 
         /** @return 当前播放时间，单位秒。 */

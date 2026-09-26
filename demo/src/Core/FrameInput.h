@@ -54,20 +54,20 @@ namespace Cbl::Demo::Core
     };
 
     /**
- * 处理一帧事件；请求退出时返回 false。
- *
- * 拖动期间会开启相对鼠标模式捕获光标，否则光标一旦碰到屏幕边缘旋转就会中断。
- *
- * @param InViewportHeight 当前绘制区域高度，用于把像素位移换算成世界位移。
- */
+     * 处理一帧事件；请求退出时返回 false。
+     *
+     * 拖动期间会开启相对鼠标模式捕获光标，否则光标一旦碰到屏幕边缘旋转就会中断。
+     *
+     * @param InViewportHeight 当前绘制区域高度，用于把像素位移换算成世界位移。
+     */
     [[nodiscard]] bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight);
 
     /**
- * 按当帧按键推进自由相机的飞行。
- *
- * 位移必须按帧步长施加，因此不能放在事件循环里。
- *
- * @param InDeltaSeconds 本帧步长，单位秒。
- */
+     * 按当帧按键推进自由相机的飞行。
+     *
+     * 位移必须按帧步长施加，因此不能放在事件循环里。
+     *
+     * @param InDeltaSeconds 本帧步长，单位秒。
+     */
     void UpdateFlyMovement(InputContext& InOutContext, float InDeltaSeconds);
 }  // namespace Cbl::Demo::Core

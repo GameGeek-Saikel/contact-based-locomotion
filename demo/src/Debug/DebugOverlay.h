@@ -60,10 +60,10 @@ namespace Cbl::Demo::Debug
     };
 
     /**
- * 拥有 ImGui 上下文与两个后端。
- *
- * @note 本类不是线程安全的，只在主线程使用。
- */
+     * 拥有 ImGui 上下文与两个后端。
+     *
+     * @note 本类不是线程安全的，只在主线程使用。
+     */
     class DebugOverlay
     {
     public:
@@ -76,12 +76,12 @@ namespace Cbl::Demo::Debug
         DebugOverlay& operator=(DebugOverlay&&) = delete;
 
         /**
-     * 初始化 ImGui 上下文与 SDL3 / OpenGL3 后端。
-     *
-     * @param InWindow    已创建的 SDL 窗口。
-     * @param InGlContext 已创建的 OpenGL 上下文（不透明指针）。
-     * @return 成功返回 true。
-     */
+         * 初始化 ImGui 上下文与 SDL3 / OpenGL3 后端。
+         *
+         * @param InWindow    已创建的 SDL 窗口。
+         * @param InGlContext 已创建的 OpenGL 上下文（不透明指针）。
+         * @return 成功返回 true。
+         */
         [[nodiscard]] bool Initialize(SDL_Window* InWindow, void* InGlContext) noexcept;
 
         /** 释放 ImGui 资源。 */

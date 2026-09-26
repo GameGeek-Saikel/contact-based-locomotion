@@ -57,10 +57,10 @@ namespace Cbl::Demo::Debug
     };
 
     /**
- * 生成角色相关的调试图元。
- *
- * @note 不持有资产所有权；资产必须在视图生命周期内保持有效。
- */
+     * 生成角色相关的调试图元。
+     *
+     * @note 不持有资产所有权；资产必须在视图生命周期内保持有效。
+     */
     class CharacterDebugView
     {
     public:

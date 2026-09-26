@@ -18,11 +18,11 @@
 namespace Cbl::Demo::Render
 {
     /**
- * 由顶点与片段源码编译链接而成的着色器程序。
- *
- * uniform 位置带缓存：glGetUniformLocation 是字符串查询，
- * 若每帧调用会成为可观的开销。
- */
+     * 由顶点与片段源码编译链接而成的着色器程序。
+     *
+     * uniform 位置带缓存：glGetUniformLocation 是字符串查询，
+     * 若每帧调用会成为可观的开销。
+     */
     class Shader
     {
     public:
@@ -35,12 +35,12 @@ namespace Cbl::Demo::Render
         Shader& operator=(Shader&&) = delete;
 
         /**
-     * 编译并链接着色器；失败时把日志写入 stderr。
-     *
-     * @param InVertexSource   顶点着色器源码。
-     * @param InFragmentSource 片段着色器源码。
-     * @return 成功返回 true。
-     */
+         * 编译并链接着色器；失败时把日志写入 stderr。
+         *
+         * @param InVertexSource   顶点着色器源码。
+         * @param InFragmentSource 片段着色器源码。
+         * @return 成功返回 true。
+         */
         [[nodiscard]] bool Build(const char* InVertexSource, const char* InFragmentSource) noexcept;
 
         /** 绑定该程序。 */
@@ -56,12 +56,12 @@ namespace Cbl::Demo::Render
         void SetVector3(const char* InName, float InX, float InY, float InZ) const noexcept;
 
         /**
-     * 上传定长 mat4 数组 uniform。
-     *
-     * @param InName  数组名，取首元素位置。
-     * @param InCount 元素个数。
-     * @param InData  连续的 16 * InCount 个浮点。
-     */
+         * 上传定长 mat4 数组 uniform。
+         *
+         * @param InName  数组名，取首元素位置。
+         * @param InCount 元素个数。
+         * @param InData  连续的 16 * InCount 个浮点。
+         */
         void SetMatrix4Array(const char* InName, int32_t InCount, const float* InData) const noexcept;
 
     private:

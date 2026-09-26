@@ -349,10 +349,10 @@ namespace
     }
 
     /**
- * 请求截图时把当前后台缓冲写成 PNG。
- *
- * @return 成功或无需截图返回 true。
- */
+     * 请求截图时把当前后台缓冲写成 PNG。
+     *
+     * @return 成功或无需截图返回 true。
+     */
     [[nodiscard]] bool CaptureIfRequested(DemoContext& InOutContext, const CommandLine& InOptions, bool bIsFinalFrame)
     {
         if (!bIsFinalFrame || (InOptions.ScreenshotPath == nullptr))
@@ -371,10 +371,10 @@ namespace
     }
 
     /**
- * 处理一帧：事件、仿真、绘制、截图。
- *
- * @return 应继续运行返回 true。
- */
+     * 处理一帧：事件、仿真、绘制、截图。
+     *
+     * @return 应继续运行返回 true。
+     */
     bool RunFrame(DemoContext& InOutContext, const CommandLine& InOptions, bool bQuitRequested)
     {
         SDL_GetWindowSizeInPixels(
@@ -413,10 +413,10 @@ namespace
     }
 
     /**
- * 输出退出前统计，并校验 OpenGL 错误。
- *
- * @return 进程退出码。
- */
+     * 输出退出前统计，并校验 OpenGL 错误。
+     *
+     * @return 进程退出码。
+     */
     int32_t FinishRun(DemoContext& InOutContext)
     {
         InOutContext.Overlay.Shutdown();

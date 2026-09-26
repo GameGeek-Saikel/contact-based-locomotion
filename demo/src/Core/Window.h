@@ -39,10 +39,10 @@ namespace Cbl::Demo::Core
     };
 
     /**
- * 拥有 SDL 窗口与 OpenGL 上下文的不可拷贝对象。
- *
- * 构造失败时对象仍可存在，用 IsValid() 判断；不抛异常（手册 5.1）。
- */
+     * 拥有 SDL 窗口与 OpenGL 上下文的不可拷贝对象。
+     *
+     * 构造失败时对象仍可存在，用 IsValid() 判断；不抛异常（手册 5.1）。
+     */
     class Window
     {
     public:

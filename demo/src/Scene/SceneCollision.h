@@ -29,9 +29,9 @@ namespace Cbl::Demo::Scene
     };
 
     /**
- * @param InMaterial 材质枚举。
- * @return 材质名，用于日志与调试输出。
- */
+     * @param InMaterial 材质枚举。
+     * @return 材质名，用于日志与调试输出。
+     */
     [[nodiscard]] const char* ToString(ESurfaceMaterial InMaterial) noexcept;
 
     /** 一次射线查询的结果。 */
@@ -47,11 +47,11 @@ namespace Cbl::Demo::Scene
     };
 
     /**
- * 由水平地面分区与轴对齐盒体构成的最小碰撞场景。
- *
- * 只服务于本 Demo 的探针可视化，不追求通用性；
- * 后续接入 CBL 的接触层时会替换为真正的空间查询结构。
- */
+     * 由水平地面分区与轴对齐盒体构成的最小碰撞场景。
+     *
+     * 只服务于本 Demo 的探针可视化，不追求通用性；
+     * 后续接入 CBL 的接触层时会替换为真正的空间查询结构。
+     */
     class SceneCollision
     {
     public:
@@ -63,12 +63,12 @@ namespace Cbl::Demo::Scene
         void AddBox(const Math::Vec3& InMin, const Math::Vec3& InMax, ESurfaceMaterial InMaterial);
 
         /**
-     * 自 InOrigin 沿 -Y 方向投射射线，取最近命中。
-     *
-     * @param InOrigin      射线起点。
-     * @param InMaxDistance 最大距离，单位 m。
-     * @return 命中信息；未命中时 SurfaceHit::bHit 为 false。
-     */
+         * 自 InOrigin 沿 -Y 方向投射射线，取最近命中。
+         *
+         * @param InOrigin      射线起点。
+         * @param InMaxDistance 最大距离，单位 m。
+         * @return 命中信息；未命中时 SurfaceHit::bHit 为 false。
+         */
         [[nodiscard]] SurfaceHit RaycastDown(const Math::Vec3& InOrigin, float InMaxDistance) const noexcept;
 
         /** @return 已注册的盒体数量。 */

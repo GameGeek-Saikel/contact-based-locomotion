@@ -72,11 +72,11 @@ namespace Cbl::Demo::Math
     }
 
     /**
- * 由 glTF 的分量次序 (x, y, z, w) 构造四元数。
- *
- * glm 的构造函数参数次序是 (w, x, y, z)，与 glTF 相反；直接传会静默错位，
- * 因此统一走这个具名入口。
- */
+     * 由 glTF 的分量次序 (x, y, z, w) 构造四元数。
+     *
+     * glm 的构造函数参数次序是 (w, x, y, z)，与 glTF 相反；直接传会静默错位，
+     * 因此统一走这个具名入口。
+     */
     [[nodiscard]] inline Quat FromXyzw(float InX, float InY, float InZ, float InW) noexcept
     {
         return Quat{InW, InX, InY, InZ};
@@ -103,14 +103,14 @@ namespace Cbl::Demo::Math
     }
 
     /**
- * 把仿射矩阵分解为平移、旋转与缩放。
- *
- * @param InMatrix       待分解矩阵。
- * @param OutTranslation 平移分量。
- * @param OutRotation    旋转分量。
- * @param OutScale       缩放分量。
- * @return 分解成功返回 true；矩阵退化时返回 false 且不修改输出。
- */
+     * 把仿射矩阵分解为平移、旋转与缩放。
+     *
+     * @param InMatrix       待分解矩阵。
+     * @param OutTranslation 平移分量。
+     * @param OutRotation    旋转分量。
+     * @param OutScale       缩放分量。
+     * @return 分解成功返回 true；矩阵退化时返回 false 且不修改输出。
+     */
     [[nodiscard]] inline bool DecomposeTrs(const Mat4& InMatrix,
                                            Vec3& OutTranslation,
                                            Quat& OutRotation,

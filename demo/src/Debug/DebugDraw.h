@@ -30,10 +30,10 @@ namespace Cbl::Demo::Debug
     static_assert(sizeof(DebugVertex) == 24U, "调试顶点必须紧凑");
 
     /**
- * 累积式线段绘制器。
- *
- * @note 本类不是线程安全的，只在渲染线程使用。
- */
+     * 累积式线段绘制器。
+     *
+     * @note 本类不是线程安全的，只在渲染线程使用。
+     */
     class DebugDraw
     {
     public:

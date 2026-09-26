@@ -19,12 +19,12 @@
 namespace Cbl::Demo::Render
 {
     /**
- * 由相机与绘制区域尺寸构造观察投影矩阵。
- *
- * @param InCamera 观察相机。
- * @param InWidth  绘制区域宽度，单位像素。
- * @param InHeight 绘制区域高度，单位像素。
- */
+     * 由相机与绘制区域尺寸构造观察投影矩阵。
+     *
+     * @param InCamera 观察相机。
+     * @param InWidth  绘制区域宽度，单位像素。
+     * @param InHeight 绘制区域高度，单位像素。
+     */
     [[nodiscard]] Math::Mat4 MakeViewProjection(const Scene::Camera& InCamera,
                                                 int32_t InWidth,
                                                 int32_t InHeight) noexcept;

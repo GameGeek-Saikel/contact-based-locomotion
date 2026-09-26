@@ -20,11 +20,11 @@ namespace
     using Camera = Cbl::Demo::Scene::Camera;
 
     /**
- * 开启或关闭相对鼠标模式。
- *
- * 拖动期间必须捕获光标：否则光标一旦碰到窗口或屏幕边缘旋转就会中断，
- * 手感会退化成触摸屏式的有限拖动。
- */
+     * 开启或关闭相对鼠标模式。
+     *
+     * 拖动期间必须捕获光标：否则光标一旦碰到窗口或屏幕边缘旋转就会中断，
+     * 手感会退化成触摸屏式的有限拖动。
+     */
     void SetMouseCaptured(InputContext& InOutContext, bool bInCaptured) noexcept
     {
         if (InOutContext.WindowHandle == nullptr)
@@ -201,10 +201,10 @@ namespace Cbl::Demo::Core
 {
 
     /**
- * 处理一帧事件；请求退出时返回 false。
- *
- * @param InViewportHeight 当前绘制区域高度，用于把像素位移换算成世界位移。
- */
+     * 处理一帧事件；请求退出时返回 false。
+     *
+     * @param InViewportHeight 当前绘制区域高度，用于把像素位移换算成世界位移。
+     */
     bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
     {
         if (InOutContext.Camera == nullptr)
@@ -243,12 +243,12 @@ namespace Cbl::Demo::Core
     }
 
     /**
- * 按当帧按键推进自由相机的飞行。
- *
- * 位移必须按帧步长施加，因此不能放在事件循环里。
- *
- * @param InDeltaSeconds 本帧步长，单位秒。
- */
+     * 按当帧按键推进自由相机的飞行。
+     *
+     * 位移必须按帧步长施加，因此不能放在事件循环里。
+     *
+     * @param InDeltaSeconds 本帧步长，单位秒。
+     */
     void UpdateFlyMovement(InputContext& InOutContext, float InDeltaSeconds)
     {
         if ((InOutContext.Camera == nullptr) || (InOutContext.Camera->GetMode() != Scene::ECameraMode::Fly))

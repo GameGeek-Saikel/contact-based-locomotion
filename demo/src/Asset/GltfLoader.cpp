@@ -89,9 +89,8 @@ namespace
     }
 
     /**
- * 把单个图元展开进顶点与索引数组。
- * 一个图元读取出的全部属性数据。
- */
+     * 一个图元读取出的全部属性数据。
+     */
     struct PrimitiveAttributes
     {
         std::vector<float> Positions;
