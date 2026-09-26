@@ -17,21 +17,22 @@
 #include <optional>
 #include <type_traits>
 
+namespace
+{
+    /** 纯数据块，用于验证数据导向架构要求的紧凑布局。 */
+    struct SampleDataBlock
+    {
+        double Position[3]{0.0, 0.0, 0.0};
+        double Speed{0.0};
+        int32_t Flags{0};
+    };
+
+    static_assert(std::is_trivially_copyable_v<SampleDataBlock>, "数据块必须可平凡复制，以支持快照与回滚");
+    static_assert(std::is_trivially_destructible_v<SampleDataBlock>, "数据块必须可平凡析构");
+}  // namespace
+
 namespace Cbl::Tests
 {
-    namespace
-    {
-        /** 纯数据块，用于验证数据导向架构要求的紧凑布局。 */
-        struct SampleDataBlock
-        {
-            double Position[3]{0.0, 0.0, 0.0};
-            double Speed{0.0};
-            int32_t Flags{0};
-        };
-
-        static_assert(std::is_trivially_copyable_v<SampleDataBlock>, "数据块必须可平凡复制，以支持快照与回滚");
-        static_assert(std::is_trivially_destructible_v<SampleDataBlock>, "数据块必须可平凡析构");
-    }  // namespace
 
     // 手册 2.1：以 ISO/IEC 14882:2020 为准。MSVC 需 /Zc:__cplusplus 才会报告 202002L。
     TEST(Framework, LanguageStandardIsCxx20)
