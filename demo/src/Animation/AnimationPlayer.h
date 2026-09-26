@@ -52,6 +52,9 @@ public:
     /// @return 当前动画时长，单位秒。
     [[nodiscard]] float GetDuration() const noexcept;
 
+    /// @return 最近一次 Evaluate 解出的全部节点全局变换，索引与资产节点一致。
+    [[nodiscard]] const std::vector<Math::Mat4>& GetNodeGlobals() const noexcept;
+
 private:
     /// 解析单个节点的全局变换，结果记忆化以避免重复遍历。
     [[nodiscard]] Math::Mat4 ResolveGlobal(int32_t InNode) noexcept;

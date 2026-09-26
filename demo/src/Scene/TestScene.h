@@ -6,16 +6,18 @@
 #pragma once
 
 #include <Render/Mesh.h>
+#include <Scene/SceneCollision.h>
 
 namespace Cbl::Demo::Scene
 {
 /// 程序化构建的测试场景。
 ///
-/// 几何在世界空间一次性烘焙成形，分为实心面片与网格线两份，便于分别绘制。
+/// 几何在世界空间一次性烘焙成形，分为实心面片与网格线两份；
+/// 同时登记一份最小碰撞表示，供脚部探针等调试查询使用。
 class TestScene
 {
 public:
-    /// 构建全部场景几何。
+    /// 构建全部场景几何与碰撞表示。
     void Build();
 
     /// @return 实心几何（GL_TRIANGLES）。
@@ -24,8 +26,12 @@ public:
     /// @return 线几何（GL_LINES）。
     [[nodiscard]] const Render::MeshData& GetLineGeometry() const noexcept;
 
+    /// @return 供探针查询使用的碰撞表示。
+    [[nodiscard]] const SceneCollision& GetCollision() const noexcept;
+
 private:
     Render::MeshData SolidGeometry;
     Render::MeshData LineGeometry;
+    SceneCollision Collision;
 };
 }  // namespace Cbl::Demo::Scene

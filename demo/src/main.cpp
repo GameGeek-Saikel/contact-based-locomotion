@@ -6,6 +6,8 @@
 #include <Animation/AnimationPlayer.h>
 #include <Asset/GltfLoader.h>
 #include <Core/Window.h>
+#include <Debug/CharacterDebugView.h>
+#include <Debug/DebugDraw.h>
 #include <Gl/GlApi.h>
 #include <Render/ImageWriter.h>
 #include <Render/SceneRenderer.h>
@@ -31,6 +33,7 @@
 namespace Animation = Cbl::Demo::Animation;
 namespace Asset = Cbl::Demo::Asset;
 namespace Core = Cbl::Demo::Core;
+namespace Debug = Cbl::Demo::Debug;
 namespace Gl = Cbl::Demo::Gl;
 namespace Math = Cbl::Demo::Math;
 namespace Render = Cbl::Demo::Render;
@@ -81,6 +84,15 @@ struct CommandLine
 
     /// 观察距离；<= 0 表示用默认值。
     float CameraDistance{-1.0F};
+
+    /// 是否绘制调试可视化。
+    bool bDebugEnabled{true};
+
+    /// 调试可视化的显示项。
+    Debug::DebugViewOptions DebugOptions{};
+
+    /// 调试图元是否参与深度测试；默认关闭，使骨架与探针始终可见。
+    bool bDebugDepthTest{false};
 };
 
 void PrintUsage()
@@ -99,6 +111,9 @@ void PrintUsage()
         "  --anim <名称>       指定初始动画，默认 Walk_Loop；none 表示绑定姿势\n"
         "  --anim-speed <倍数> 动画播放倍速，默认 1.0\n"
         "  --cam-distance <n>  观察距离，默认 9\n"
+        "  --debug <列表>      调试可视化开关，逗号分隔：skeleton,joints,axes,probes,trails,all\n"
+        "  --no-debug          关闭全部调试可视化\n"
+        "  --debug-depth-test  让调试图元参与深度测试（默认画在最上层）\n"
         "  --list-anims        列出模型中的全部动画后退出\n"
         "  --help              显示本帮助\n"
         "\n"
@@ -133,6 +148,68 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
         if (std::strcmp(Argument, "--list-anims") == 0)
         {
             OutCommandLine.bListAnimations = true;
+            continue;
+        }
+
+        if (std::strcmp(Argument, "--debug-depth-test") == 0)
+        {
+            OutCommandLine.bDebugDepthTest = true;
+            continue;
+        }
+
+        if (std::strcmp(Argument, "--no-debug") == 0)
+        {
+            OutCommandLine.bDebugEnabled = false;
+            continue;
+        }
+
+        if (std::strcmp(Argument, "--debug") == 0)
+        {
+            if ((Index + 1) >= InArgc)
+            {
+                std::fprintf(stderr, "--debug 需要一个逗号分隔的列表。\n");
+                return false;
+            }
+
+            const std::string List{InArgv[Index + 1]};
+            ++Index;
+
+            OutCommandLine.bDebugEnabled = true;
+            OutCommandLine.DebugOptions = Debug::DebugViewOptions{false, false, false, false, false};
+
+            size_t Start{0};
+            while (Start <= List.size())
+            {
+                const size_t Comma{List.find(',', Start)};
+                const std::string Token{List.substr(Start, (Comma == std::string::npos) ? std::string::npos : (Comma - Start))};
+
+                if ((Token == "skeleton") || (Token == "all"))
+                {
+                    OutCommandLine.DebugOptions.bDrawSkeleton = true;
+                }
+                if ((Token == "joints") || (Token == "all"))
+                {
+                    OutCommandLine.DebugOptions.bDrawJoints = true;
+                }
+                if ((Token == "axes") || (Token == "all"))
+                {
+                    OutCommandLine.DebugOptions.bDrawAxes = true;
+                }
+                if ((Token == "probes") || (Token == "all"))
+                {
+                    OutCommandLine.DebugOptions.bDrawProbes = true;
+                }
+                if ((Token == "trails") || (Token == "all"))
+                {
+                    OutCommandLine.DebugOptions.bDrawTrails = true;
+                }
+
+                if (Comma == std::string::npos)
+                {
+                    break;
+                }
+                Start = Comma + 1;
+            }
             continue;
         }
 
@@ -425,6 +502,23 @@ int main(int argc, char** argv)
         std::fprintf(stderr, "警告: 模型加载失败（%s），本次运行只渲染静态场景。\n", ModelPath.c_str());
     }
 
+    Debug::DebugDraw DebugRenderer{};
+    if (!DebugRenderer.Initialize())
+    {
+        std::fprintf(stderr, "调试绘制器初始化失败。\n");
+        return 1;
+    }
+
+    // 调试图元默认不参与深度测试：骨架被角色网格包住，只有画在最上层才可读。
+    DebugRenderer.SetDepthTestEnabled(Options.bDebugDepthTest);
+
+    Debug::CharacterDebugView DebugView{};
+    if (bCharacterReady)
+    {
+        DebugView.Initialize(Character);
+        DebugView.SetOptions(Options.DebugOptions);
+    }
+
     Scene::OrbitCamera Camera{};
     if (Options.CameraDistance > 0.0F)
     {
@@ -460,10 +554,23 @@ int main(int argc, char** argv)
         SDL_GetWindowSizeInPixels(Window.GetHandle(), &DrawableWidth, &DrawableHeight);
         Renderer.Render(Camera, DrawableWidth, DrawableHeight);
 
+        const Math::Mat4 ViewProjection{Render::MakeViewProjection(Camera, DrawableWidth, DrawableHeight)};
+
         if (bCharacterReady)
         {
-            SkinnedCharacter.Render(
-                Math::Identity(), Render::MakeViewProjection(Camera, DrawableWidth, DrawableHeight));
+            SkinnedCharacter.Render(Math::Identity(), ViewProjection);
+        }
+
+        if (bCharacterReady && Options.bDebugEnabled)
+        {
+            Debug::EmitInput DebugInput{};
+            DebugInput.NodeGlobals = &Player.GetNodeGlobals();
+            DebugInput.Collision = &TestScene.GetCollision();
+            DebugInput.DeltaSeconds = DeltaSeconds;
+
+            DebugRenderer.BeginFrame();
+            DebugView.Emit(DebugRenderer, DebugInput);
+            DebugRenderer.Submit(ViewProjection);
         }
 
         ++RenderedFrames;
@@ -493,6 +600,32 @@ int main(int argc, char** argv)
     {
         std::fprintf(stderr, "存在未清除的 OpenGL 错误码: 0x%04X\n", static_cast<unsigned int>(Error));
         return 1;
+    }
+
+    if (bCharacterReady && Options.bDebugEnabled)
+    {
+        const Debug::FootProbe& LeftProbe{DebugView.GetLeftProbe()};
+        const Debug::FootProbe& RightProbe{DebugView.GetRightProbe()};
+
+        const auto Describe = [](const Debug::FootProbe& InProbe, char* OutBuffer, size_t InSize)
+        {
+            if (InProbe.bHit)
+            {
+                std::snprintf(
+                    OutBuffer, InSize, "命中 %s，离地 %.3f m", Scene::ToString(InProbe.Material), static_cast<double>(InProbe.Clearance));
+            }
+            else
+            {
+                std::snprintf(OutBuffer, InSize, "未命中");
+            }
+        };
+
+        char LeftText[96]{};
+        char RightText[96]{};
+        Describe(LeftProbe, LeftText, sizeof(LeftText));
+        Describe(RightProbe, RightText, sizeof(RightText));
+        std::printf("足端探针: 左 %s；右 %s\n", LeftText, RightText);
+        std::printf("调试图元: %zu 个顶点\n", DebugRenderer.GetVertexCount());
     }
 
     std::printf("已渲染 %d 帧，OpenGL 错误检查通过。\n", RenderedFrames);

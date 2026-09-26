@@ -33,6 +33,8 @@ add_executable(CBLDemo
     src/Animation/AnimationPlayer.cpp
     src/Asset/GltfLoader.cpp
     src/Core/Window.cpp
+    src/Debug/CharacterDebugView.cpp
+    src/Debug/DebugDraw.cpp
     src/Gl/GlApi.cpp
     src/Math/Mat4.cpp
     src/Render/ImageWriter.cpp
@@ -42,6 +44,7 @@ add_executable(CBLDemo
     src/Render/Shader.cpp
     src/Render/SkinnedModel.cpp
     src/Scene/Camera.cpp
+    src/Scene/SceneCollision.cpp
     src/Scene/TestScene.cpp
 )
 

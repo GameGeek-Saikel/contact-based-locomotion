@@ -37,6 +37,23 @@ int32_t GltfAsset::FindAnimation(const char* InName) const noexcept
     return -1;
 }
 
+int32_t GltfAsset::FindNode(const char* InName) const noexcept
+{
+    if (InName == nullptr)
+    {
+        return -1;
+    }
+
+    for (size_t Index{0}; Index < NodeNames.size(); ++Index)
+    {
+        if (NodeNames[Index] == InName)
+        {
+            return static_cast<int32_t>(Index);
+        }
+    }
+    return -1;
+}
+
 namespace
 {
 /// 读取访问器为浮点数组；失败返回 false。
@@ -303,6 +320,12 @@ bool LoadGltf(const char* InFilePath, GltfAsset& OutAsset) noexcept
     const size_t NodeCount{static_cast<size_t>(Data->nodes_count)};
     OutAsset.NodeLocalTransforms.resize(NodeCount, Math::Identity());
     OutAsset.NodeParents.assign(NodeCount, -1);
+
+    OutAsset.NodeNames.resize(NodeCount);
+    for (size_t NodeIndex{0}; NodeIndex < NodeCount; ++NodeIndex)
+    {
+        OutAsset.NodeNames[NodeIndex] = (Data->nodes[NodeIndex].name != nullptr) ? Data->nodes[NodeIndex].name : "";
+    }
 
     OutAsset.NodeTranslations.assign(NodeCount, Math::Vec3{0.0F, 0.0F, 0.0F});
     OutAsset.NodeRotations.assign(NodeCount, Math::Quat{});

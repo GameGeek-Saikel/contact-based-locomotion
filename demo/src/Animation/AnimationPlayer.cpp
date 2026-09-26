@@ -128,6 +128,11 @@ float AnimationPlayer::GetDuration() const noexcept
     return BoundAsset->Animations[static_cast<size_t>(ClipIndex)].Duration;
 }
 
+const std::vector<Math::Mat4>& AnimationPlayer::GetNodeGlobals() const noexcept
+{
+    return Globals;
+}
+
 Math::Mat4 AnimationPlayer::ResolveGlobal(int32_t InNode) noexcept
 {
     if ((InNode < 0) || (InNode >= static_cast<int32_t>(Globals.size())))

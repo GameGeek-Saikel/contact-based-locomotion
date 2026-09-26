@@ -78,6 +78,9 @@ struct GltfAsset
     /// 每个节点的父节点索引，根节点为 -1。
     std::vector<int32_t> NodeParents;
 
+    /// 每个节点的名字，可能为空串。
+    std::vector<std::string> NodeNames;
+
     /// 挂载蒙皮网格的节点索引，用于剔除网格自身的世界变换。
     int32_t MeshNodeIndex{-1};
 
@@ -94,5 +97,9 @@ struct GltfAsset
     /// @param InName 动画名。
     /// @return 匹配的动画索引；找不到返回 -1。
     [[nodiscard]] int32_t FindAnimation(const char* InName) const noexcept;
+
+    /// @param InName 节点名。
+    /// @return 匹配的节点索引；找不到返回 -1。
+    [[nodiscard]] int32_t FindNode(const char* InName) const noexcept;
 };
 }  // namespace Cbl::Demo::Asset

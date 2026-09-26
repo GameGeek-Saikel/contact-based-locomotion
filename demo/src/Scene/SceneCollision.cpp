@@ -1,0 +1,84 @@
+// Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
+//
+// @file SceneCollision.cpp
+// @brief 测试场景最小碰撞表示的实现。
+
+#include <Scene/SceneCollision.h>
+
+namespace Cbl::Demo::Scene
+{
+const char* ToString(ESurfaceMaterial InMaterial) noexcept
+{
+    switch (InMaterial)
+    {
+        case ESurfaceMaterial::Asphalt:
+            return "混凝土/沥青";
+        case ESurfaceMaterial::WetGrass:
+            return "湿滑草地";
+        case ESurfaceMaterial::Sand:
+            return "沙地";
+        case ESurfaceMaterial::Ice:
+            return "冰面";
+        case ESurfaceMaterial::Structure:
+            return "结构体";
+        case ESurfaceMaterial::Obstacle:
+            return "障碍";
+    }
+    return "未知";
+}
+
+void SceneCollision::AddGroundRegion(
+    float InMinX, float InMaxX, float InMinZ, float InMaxZ, float InHeight, ESurfaceMaterial InMaterial)
+{
+    GroundRegions.push_back(GroundRegion{InMinX, InMaxX, InMinZ, InMaxZ, InHeight, InMaterial});
+}
+
+void SceneCollision::AddBox(const Math::Vec3& InMin, const Math::Vec3& InMax, ESurfaceMaterial InMaterial)
+{
+    Boxes.push_back(Box{InMin, InMax, InMaterial});
+}
+
+SurfaceHit SceneCollision::RaycastDown(const Math::Vec3& InOrigin, float InMaxDistance) const noexcept
+{
+    SurfaceHit Best{};
+    float BestDistance{InMaxDistance};
+
+    const auto Consider = [&Best, &BestDistance, &InOrigin](float InDistance, float InHeight, ESurfaceMaterial InMaterial)
+    {
+        if ((InDistance >= 0.0F) && (InDistance < BestDistance))
+        {
+            BestDistance = InDistance;
+            Best.bHit = true;
+            Best.Distance = InDistance;
+            Best.Point = Math::Vec3{InOrigin.X, InHeight, InOrigin.Z};
+            Best.Normal = Math::Vec3{0.0F, 1.0F, 0.0F};
+            Best.Material = InMaterial;
+        }
+    };
+
+    for (const GroundRegion& Region : GroundRegions)
+    {
+        if ((InOrigin.X >= Region.MinX) && (InOrigin.X <= Region.MaxX) && (InOrigin.Z >= Region.MinZ) &&
+            (InOrigin.Z <= Region.MaxZ))
+        {
+            Consider(InOrigin.Y - Region.Height, Region.Height, Region.Material);
+        }
+    }
+
+    for (const Box& Candidate : Boxes)
+    {
+        if ((InOrigin.X >= Candidate.Min.X) && (InOrigin.X <= Candidate.Max.X) && (InOrigin.Z >= Candidate.Min.Z) &&
+            (InOrigin.Z <= Candidate.Max.Z))
+        {
+            Consider(InOrigin.Y - Candidate.Max.Y, Candidate.Max.Y, Candidate.Material);
+        }
+    }
+
+    return Best;
+}
+
+size_t SceneCollision::GetBoxCount() const noexcept
+{
+    return Boxes.size();
+}
+}  // namespace Cbl::Demo::Scene
