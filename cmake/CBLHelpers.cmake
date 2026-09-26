@@ -92,3 +92,45 @@ function(cbl_link_googletest InTarget)
     include(GoogleTest)
     gtest_discover_tests(${InTarget})
 endfunction()
+
+#[[ 头文件自包含检查（手册 2.2.1）
+
+    为目录下每个头文件生成一个「只包含它」的探针源文件并编译，
+    用来验证头文件不依赖任何额外的包含顺序或前置声明。
+
+    @param InTarget         生成的 OBJECT 目标名。
+    @param InHeaderRoot     头文件根目录，探针以该目录为包含根。
+    @param InSettingsTarget 承载包含目录与编译定义的接口目标。
+#]]
+function(cbl_add_header_self_containment_check InTarget InHeaderRoot InSettingsTarget)
+    file(GLOB_RECURSE headers CONFIGURE_DEPENDS "${InHeaderRoot}/*.h")
+    if(NOT headers)
+        message(WARNING "cbl_add_header_self_containment_check: ${InHeaderRoot} 下没有头文件。")
+        return()
+    endif()
+
+    set(probe_dir "${CMAKE_CURRENT_BINARY_DIR}/${InTarget}")
+    file(MAKE_DIRECTORY "${probe_dir}")
+
+    set(probes "")
+    foreach(header IN LISTS headers)
+        file(RELATIVE_PATH relative "${InHeaderRoot}" "${header}")
+        string(REPLACE "/" "_" probe_name "${relative}")
+        string(REPLACE "." "_" probe_name "${probe_name}")
+        set(probe "${probe_dir}/probe_${probe_name}.cpp")
+        file(WRITE "${probe}" "#include <${relative}>\n")
+
+        # 探针是配置期生成的，编译器不会为它记录头文件依赖，
+        # 因此显式声明 OBJECT_DEPENDS，否则改动头文件不会触发重新检查。
+        set_source_files_properties("${probe}" PROPERTIES OBJECT_DEPENDS "${header}")
+
+        list(APPEND probes "${probe}")
+    endforeach()
+
+    add_library(${InTarget} OBJECT ${probes})
+    cbl_apply_host_settings(${InTarget})
+    target_link_libraries(${InTarget} PRIVATE ${InSettingsTarget})
+
+    list(LENGTH probes probe_count)
+    message(STATUS "头文件自包含检查: ${InTarget} 覆盖 ${probe_count} 个头文件")
+endfunction()

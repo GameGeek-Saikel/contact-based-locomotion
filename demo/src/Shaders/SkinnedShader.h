@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstdint>
+
 namespace Cbl::Demo::Shaders
 {
     // 允许的最大关节数，须与 SkinnedModel 的 uniform 数组长度一致。

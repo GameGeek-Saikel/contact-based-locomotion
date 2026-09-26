@@ -98,32 +98,41 @@ target_include_directories(CBLImGui
 )
 target_link_libraries(CBLImGui PUBLIC SDL3::SDL3)
 
-cbl_apply_host_settings(CBLDemo)
+# Demo 的包含目录与编译定义收敛到一个接口目标，供可执行文件与检查目标共用。
+add_library(CBLDemoSettings INTERFACE)
 
 # 使用标准 C 运行库接口（std::fopen 等）而非 MSVC 专有安全版本。
-target_compile_definitions(CBLDemo PRIVATE _CRT_SECURE_NO_WARNINGS)
-
 # 资产目录由构建系统注入，避免依赖进程工作目录。
-target_compile_definitions(CBLDemo PRIVATE CBL_DEMO_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
-
-target_include_directories(CBLDemo
-    PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${cgltf_SOURCE_DIR}
-        ${stb_SOURCE_DIR}
-)
-
 # glm 默认构造不初始化；手册 3.13.2 要求对象始终初始化。
-target_compile_definitions(CBLDemo PRIVATE GLM_FORCE_CTOR_INIT GLM_ENABLE_EXPERIMENTAL)
-
-target_link_libraries(CBLDemo
-    PRIVATE
-        SDL3::SDL3
-        glm::glm
-        CBLGlad
-        CBLImGui
+target_compile_definitions(CBLDemoSettings INTERFACE
+    _CRT_SECURE_NO_WARNINGS
+    CBL_DEMO_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
+    GLM_FORCE_CTOR_INIT
+    GLM_ENABLE_EXPERIMENTAL
 )
+
+target_include_directories(CBLDemoSettings INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${cgltf_SOURCE_DIR}
+    ${stb_SOURCE_DIR}
+)
+
+target_link_libraries(CBLDemoSettings INTERFACE
+    SDL3::SDL3
+    glm::glm
+    CBLGlad
+    CBLImGui
+)
+
+cbl_apply_host_settings(CBLDemo)
+target_link_libraries(CBLDemo PRIVATE CBLDemoSettings)
 
 if(WIN32)
     target_link_libraries(CBLDemo PRIVATE opengl32)
+endif()
+
+# 手册 2.2.1：头文件必须能单独包含并通过编译。
+if(CBL_CHECK_HEADER_SELF_CONTAINMENT)
+    cbl_add_header_self_containment_check(
+        CBLDemoHeaderProbes "${CMAKE_CURRENT_SOURCE_DIR}/src" CBLDemoSettings)
 endif()

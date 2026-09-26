@@ -11,6 +11,7 @@
         "CMAKE_CXX_STANDARD": "20",
         "CBL_BUILD_TESTS": "ON",
         "CBL_WARNINGS_AS_ERRORS": "ON",
+        "CBL_CHECK_HEADER_SELF_CONTAINMENT": "ON",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     },

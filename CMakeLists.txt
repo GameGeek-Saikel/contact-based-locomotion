@@ -34,6 +34,8 @@ option(CBL_WARNINGS_AS_ERRORS "把编译器警告视为错误（手册 8.8）" O
 option(CBL_DISABLE_EXCEPTIONS "在库目标上关闭 C++ 异常（手册 5.1）" ON)
 option(CBL_BUILD_TESTS "构建测试" ON)
 option(CBL_BUILD_DEMO "构建 3D 测试场景 Demo" ON)
+option(CBL_CHECK_HEADER_SELF_CONTAINMENT
+    "为每个头文件生成只包含它的探针源文件并编译（手册 2.2.1）" OFF)
 
 # ===== 第三方依赖地址 =====
 # 默认使用 HTTPS；受限网络下可用 scripts/build.ps1 -SshGit 切到 SSH 地址。

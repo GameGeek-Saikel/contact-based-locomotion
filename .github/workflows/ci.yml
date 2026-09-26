@@ -9,7 +9,7 @@ name: CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, dev ]
   pull_request:
   workflow_dispatch:
 
@@ -54,6 +54,11 @@ jobs:
           -DCBL_BUILD_DEMO=ON
           -DCBL_BUILD_TESTS=ON
           -DCBL_WARNINGS_AS_ERRORS=ON
+          -DCBL_CHECK_HEADER_SELF_CONTAINMENT=ON
 
       - name: Build
         run: cmake --build build/ci --config RelWithDebInfo
+
+      # 头文件自包含由 CBLDemoHeaderProbes 目标在构建期验证。
+      - name: Test
+        run: ctest --test-dir build/ci --output-on-failure -C RelWithDebInfo
