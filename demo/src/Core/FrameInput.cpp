@@ -128,19 +128,23 @@ namespace
 
         if (InOutContext.bOrbiting)
         {
-            const float YawDelta{-InEvent.xrel * InOutContext.LookSensitivityRadians};
-            const float PitchSign{InOutContext.bInvertY ? 1.0F : -1.0F};
+            // 鼠标相对位移按屏幕坐标惯例：xrel 向右为正、yrel 向下为正。
+            // SDL 在相对模式下直接透传平台原始增量，符号与此一致；可参见 SDL
+            // 自带的 testrelative.c，它把 xrel / yrel 直接加到屏幕坐标上。
+            const float YawDelta{InEvent.xrel * InOutContext.LookSensitivityRadians};
+            const float PitchSign{InOutContext.bInvertY ? -1.0F : 1.0F};
             const float PitchDelta{PitchSign * InEvent.yrel * InOutContext.LookSensitivityRadians};
 
             if (Camera.GetMode() == Scene::ECameraMode::Fly)
             {
-                // 轨道俯仰是眼睛相对注视点的高度角（正为眼高、视线朝下），
-                // 自由俯仰是视线自身的仰角（正为朝上）。同一段鼠标位移要让
-                // 视线转向同一侧，两者必须取相反的符号。
+                // 自由俯仰是视线自身的仰角（正为朝上）；鼠标向下（yrel > 0）
+                // 应让视线朝下，因此取反号。
                 Camera.Look(YawDelta, -PitchDelta);
             }
             else
             {
+                // 轨道俯仰是眼睛相对注视点的高度角（正为眼高、视线朝下），
+                // 与「鼠标向下为正」同向。
                 Camera.Orbit(YawDelta, PitchDelta);
             }
             return;
