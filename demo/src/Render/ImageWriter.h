@@ -17,7 +17,7 @@
 
 namespace Cbl::Demo::Render
 {
-/**
+    /**
  * 把 8 位 RGB 像素写成 PNG 文件。
  *
  * 输入行序与 OpenGL 一致（自下而上）；写出时会翻转为 PNG 的自上而下顺序，
@@ -29,9 +29,8 @@ namespace Cbl::Demo::Render
  * @param InPixels   像素数据，按行优先、每像素 3 字节（R,G,B），自下而上。
  * @return 写入成功返回 true。
  */
-[[nodiscard]] bool WritePngRgb(
-    const char* InFilePath,
-    int32_t InWidth,
-    int32_t InHeight,
-    const std::vector<uint8_t>& InPixels) noexcept;
+    [[nodiscard]] bool WritePngRgb(const char* InFilePath,
+                                   int32_t InWidth,
+                                   int32_t InHeight,
+                                   const std::vector<uint8_t>& InPixels) noexcept;
 }  // namespace Cbl::Demo::Render

@@ -13,46 +13,47 @@
 
 // stb 是第三方单头库：整体屏蔽其告警，避免污染本项目的 /W4 /WX 警告门禁。
 #if defined(_MSC_VER)
-#  pragma warning(push, 0)
+#pragma warning(push, 0)
 #endif
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
 #if defined(_MSC_VER)
-#  pragma warning(pop)
+#pragma warning(pop)
 #endif
 
 namespace Cbl::Demo::Render
 {
-bool WritePngRgb(
-    const char* InFilePath, int32_t InWidth, int32_t InHeight, const std::vector<uint8_t>& InPixels) noexcept
-{
-    if ((InFilePath == nullptr) || (InWidth <= 0) || (InHeight <= 0))
+    bool WritePngRgb(const char* InFilePath,
+                     int32_t InWidth,
+                     int32_t InHeight,
+                     const std::vector<uint8_t>& InPixels) noexcept
     {
-        std::fprintf(stderr, "WritePngRgb 收到非法参数。\n");
-        return false;
+        if ((InFilePath == nullptr) || (InWidth <= 0) || (InHeight <= 0))
+        {
+            std::fprintf(stderr, "WritePngRgb 收到非法参数。\n");
+            return false;
+        }
+
+        const size_t ExpectedBytes{static_cast<size_t>(InWidth) * static_cast<size_t>(InHeight) * 3U};
+        if (InPixels.size() < ExpectedBytes)
+        {
+            std::fprintf(
+                stderr, "WritePngRgb 像素数据不足：需要 %zu 字节，实际 %zu 字节。\n", ExpectedBytes, InPixels.size());
+            return false;
+        }
+
+        // OpenGL 的帧缓冲自下而上，PNG 自上而下；交由 stb 翻转。
+        stbi_flip_vertically_on_write(1);
+        const int32_t Result{stbi_write_png(InFilePath, InWidth, InHeight, 3, InPixels.data(), InWidth * 3)};
+        stbi_flip_vertically_on_write(0);
+
+        if (Result == 0)
+        {
+            std::fprintf(stderr, "PNG 写入失败: %s\n", InFilePath);
+            return false;
+        }
+
+        std::printf("已写出截图: %s (%dx%d)\n", InFilePath, InWidth, InHeight);
+        return true;
     }
-
-    const size_t ExpectedBytes{static_cast<size_t>(InWidth) * static_cast<size_t>(InHeight) * 3U};
-    if (InPixels.size() < ExpectedBytes)
-    {
-        std::fprintf(
-            stderr, "WritePngRgb 像素数据不足：需要 %zu 字节，实际 %zu 字节。\n", ExpectedBytes, InPixels.size());
-        return false;
-    }
-
-    // OpenGL 的帧缓冲自下而上，PNG 自上而下；交由 stb 翻转。
-    stbi_flip_vertically_on_write(1);
-    const int32_t Result{
-        stbi_write_png(InFilePath, InWidth, InHeight, 3, InPixels.data(), InWidth * 3)};
-    stbi_flip_vertically_on_write(0);
-
-    if (Result == 0)
-    {
-        std::fprintf(stderr, "PNG 写入失败: %s\n", InFilePath);
-        return false;
-    }
-
-    std::printf("已写出截图: %s (%dx%d)\n", InFilePath, InWidth, InHeight);
-    return true;
-}
 }  // namespace Cbl::Demo::Render

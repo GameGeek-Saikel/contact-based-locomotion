@@ -26,6 +26,9 @@ ReflowComments: false
 # 手册 2.9.19：public/protected/private 不缩进。
 AccessModifierOffset: -4
 
+# 手册的命名空间收尾示例写作 "}  // namespace X"（两个空格）。
+SpacesBeforeTrailingComments: 2
+
 # 手册 2.9.7：Allman 大括号。
 BreakBeforeBraces: Allman
 
@@ -54,6 +57,9 @@ AllowShortCaseLabelsOnASingleLine: false
 PackConstructorInitializers: Never
 BreakConstructorInitializers: BeforeColon
 
+# 长签名优先在左括号后断行，避免返回类型与函数名被拆散。
+PenaltyReturnTypeOnItsOwnLine: 1000
+
 # 参数不紧凑堆叠，便于审查。
 BinPackArguments: false
 BinPackParameters: false
@@ -64,7 +70,7 @@ IndentCaseLabels: true
 IndentCaseBlocks: false
 
 # 包含顺序由人工按手册 2.2.6 维护，格式化器不重排。
-SortIncludes: CaseSensitive
+SortIncludes: Never
 IncludeBlocks: Preserve
 
 # 手册 2.9.26：模板尖括号内不留空格。

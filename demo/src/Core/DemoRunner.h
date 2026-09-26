@@ -15,11 +15,11 @@
 
 namespace Cbl::Demo::Core
 {
-/**
+    /**
  * 按命令行参数建立并运行测试场景。
  *
  * @param InOptions 命令行参数。
  * @return 进程退出码；0 表示成功。
  */
-[[nodiscard]] int32_t RunDemo(const CommandLine& InOptions);
+    [[nodiscard]] int32_t RunDemo(const CommandLine& InOptions);
 }  // namespace Cbl::Demo::Core

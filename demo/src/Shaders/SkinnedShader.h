@@ -11,11 +11,11 @@
 
 namespace Cbl::Demo::Shaders
 {
-// 允许的最大关节数，须与 SkinnedModel 的 uniform 数组长度一致。
-inline constexpr int32_t MaxSkinJoints = 128;
+    // 允许的最大关节数，须与 SkinnedModel 的 uniform 数组长度一致。
+    inline constexpr int32_t MaxSkinJoints = 128;
 
-/** 顶点着色器：最多 4 关节线性混合蒙皮。 */
-inline constexpr const char* SkinnedVertexSource = R"glsl(
+    /** 顶点着色器：最多 4 关节线性混合蒙皮。 */
+    inline constexpr const char* SkinnedVertexSource = R"glsl(
 #version 330 core
 
 layout(location = 0) in vec3 Position;
@@ -48,8 +48,8 @@ void main()
 }
 )glsl";
 
-/** 片段着色器：与静态场景一致的单方向光漫反射。 */
-inline constexpr const char* SkinnedFragmentSource = R"glsl(
+    /** 片段着色器：与静态场景一致的单方向光漫反射。 */
+    inline constexpr const char* SkinnedFragmentSource = R"glsl(
 #version 330 core
 
 in vec3 SurfaceNormal;
