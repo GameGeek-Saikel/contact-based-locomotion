@@ -68,7 +68,11 @@ void DrawContactRow(const char* InLabel, bool bInContact, const char* InSurface,
 {
     if (bInContact)
     {
-        ImGui::Text("%s: 接触 %s，离地 %.3f m", InLabel, InSurface != nullptr ? InSurface : "?", static_cast<double>(InClearance));
+        ImGui::Text(
+            "%s: 接触 %s，离地 %.3f m",
+            InLabel,
+            InSurface != nullptr ? InSurface : "?",
+            static_cast<double>(InClearance));
         return;
     }
 
@@ -150,7 +154,11 @@ void DebugOverlay::BeginFrame(const OverlayState& InState) noexcept
         ImGui::Text("OpenGL %d.%d core", InState.GlMajor, InState.GlMinor);
         ImGui::Text("Renderer: %s", InState.RendererName != nullptr ? InState.RendererName : "?");
         ImGui::Text("驱动版本: %s", InState.GlVersion != nullptr ? InState.GlVersion : "?");
-        ImGui::Text("帧: %d   %.1f FPS (%.2f ms)", InState.RenderedFrames, static_cast<double>(InState.FramesPerSecond), static_cast<double>(InState.FrameMilliseconds));
+        ImGui::Text(
+            "帧: %d   %.1f FPS (%.2f ms)",
+            InState.RenderedFrames,
+            static_cast<double>(InState.FramesPerSecond),
+            static_cast<double>(InState.FrameMilliseconds));
 
         ImGui::SeparatorText("相机");
         ImGui::Text("模式: %s（F 切换）", InState.CameraModeName != nullptr ? InState.CameraModeName : "?");

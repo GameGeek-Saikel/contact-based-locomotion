@@ -12,7 +12,8 @@ namespace Cbl::Demo::Animation
 namespace
 {
 /// 在关键帧时间序列上定位区间与插值系数。
-void FindKeyframe(const std::vector<float>& InTimes, float InTime, size_t& OutLower, size_t& OutUpper, float& OutAlpha) noexcept
+void FindKeyframe(
+    const std::vector<float>& InTimes, float InTime, size_t& OutLower, size_t& OutUpper, float& OutAlpha) noexcept
 {
     OutLower = 0;
     OutUpper = 0;
@@ -116,7 +117,8 @@ float AnimationPlayer::GetTime() const noexcept
 
 float AnimationPlayer::GetDuration() const noexcept
 {
-    if ((BoundAsset == nullptr) || (ClipIndex < 0) || (ClipIndex >= static_cast<int32_t>(BoundAsset->Animations.size())))
+    if ((BoundAsset == nullptr) || (ClipIndex < 0) ||
+        (ClipIndex >= static_cast<int32_t>(BoundAsset->Animations.size())))
     {
         return 0.0F;
     }
@@ -206,9 +208,15 @@ void AnimationPlayer::Evaluate(std::vector<Math::Mat4>& OutJointMatrices) noexce
                 case Asset::EAnimationPath::Rotation:
                 {
                     const Math::Quat From{Math::FromXyzw(
-                        ComponentAt(Lower, 0U), ComponentAt(Lower, 1U), ComponentAt(Lower, 2U), ComponentAt(Lower, 3U))};
+                        ComponentAt(Lower, 0U),
+                        ComponentAt(Lower, 1U),
+                        ComponentAt(Lower, 2U),
+                        ComponentAt(Lower, 3U))};
                     const Math::Quat To{Math::FromXyzw(
-                        ComponentAt(Upper, 0U), ComponentAt(Upper, 1U), ComponentAt(Upper, 2U), ComponentAt(Upper, 3U))};
+                        ComponentAt(Upper, 0U),
+                        ComponentAt(Upper, 1U),
+                        ComponentAt(Upper, 2U),
+                        ComponentAt(Upper, 3U))};
                     Rotations[Node] = Math::SafeSlerp(From, To, Alpha);
                     break;
                 }

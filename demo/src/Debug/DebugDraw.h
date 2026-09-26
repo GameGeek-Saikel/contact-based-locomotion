@@ -59,7 +59,8 @@ public:
     void AddAxes(const Math::Mat4& InTransform, float InLength) noexcept;
 
     /// 画一个从 InFrom 指向 InTo 的箭头。
-    void AddArrow(const Math::Vec3& InFrom, const Math::Vec3& InTo, const Math::Vec3& InColor, float InHeadSize) noexcept;
+    void AddArrow(
+        const Math::Vec3& InFrom, const Math::Vec3& InTo, const Math::Vec3& InColor, float InHeadSize) noexcept;
 
     /// 上传并绘制本帧累积的全部线段。
     void Submit(const Math::Mat4& InViewProjection) noexcept;

@@ -84,7 +84,8 @@ private:
 
     void UpdateProbe(FootProbe& OutProbe, int32_t InNode, const EmitInput& InInput) noexcept;
     void PushTrail(std::vector<Math::Vec3>& InOutTrail, const Math::Vec3& InPoint) noexcept;
-    void EmitTrail(DebugDraw& InOutDraw, const std::vector<Math::Vec3>& InTrail, const Math::Vec3& InColor) const noexcept;
+    void EmitTrail(
+        DebugDraw& InOutDraw, const std::vector<Math::Vec3>& InTrail, const Math::Vec3& InColor) const noexcept;
 
     const Asset::GltfAsset* AssetPtr{nullptr};
     DebugViewOptions ViewOptions{};

@@ -25,20 +25,23 @@ constexpr float GroundHalfSize{20.0F};
 constexpr float ZoneHalfDepth{5.0F};
 constexpr float GroundLineHeight{0.012F};
 
-/// 同时写入渲染几何与碰撞表示的盒体。
-void AddCollidableBox(
-    Render::MeshData& InOutMesh,
-    SceneCollision& InOutCollision,
-    const Math::Vec3& InCenter,
-    const Math::Vec3& InHalfExtents,
-    const Math::Vec3& InColor,
-    ESurfaceMaterial InMaterial)
+/// 一个同时进入渲染几何与碰撞表示的盒体。
+struct BoxSpec
 {
-    Render::AddBox(InOutMesh, InCenter, InHalfExtents, InColor);
+    Math::Vec3 Center{};
+    Math::Vec3 HalfExtents{};
+    Math::Vec3 Color{};
+    ESurfaceMaterial Material{ESurfaceMaterial::Obstacle};
+};
+
+/// 按规格写入渲染几何与碰撞表示。
+void AddCollidableBox(Render::MeshData& InOutMesh, SceneCollision& InOutCollision, const BoxSpec& InSpec)
+{
+    Render::AddBox(InOutMesh, InSpec.Center, InSpec.HalfExtents, InSpec.Color);
     InOutCollision.AddBox(
-        Math::Vec3{InCenter.x - InHalfExtents.x, InCenter.y - InHalfExtents.y, InCenter.z - InHalfExtents.z},
-        Math::Vec3{InCenter.x + InHalfExtents.x, InCenter.y + InHalfExtents.y, InCenter.z + InHalfExtents.z},
-        InMaterial);
+        InSpec.Center - InSpec.HalfExtents,
+        InSpec.Center + InSpec.HalfExtents,
+        InSpec.Material);
 }
 }  // namespace
 
@@ -102,16 +105,21 @@ void TestScene::Build()
     }
 
     // ===== 低矮障碍：跨越测试用的矮墙与立柱 =====
-    AddCollidableBox(SolidGeometry, Collision, {-4.0F, 0.25F, -3.0F}, {2.5F, 0.25F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle);
-    AddCollidableBox(SolidGeometry, Collision, {0.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle);
-    AddCollidableBox(SolidGeometry, Collision, {2.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle);
-    AddCollidableBox(SolidGeometry, Collision, {4.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle);
+    const BoxSpec Obstacles[]{
+        {{-4.0F, 0.25F, -3.0F}, {2.5F, 0.25F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
+        {{0.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
+        {{2.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
+        {{4.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
+        // 高台：落地吸收与落差测试
+        {{-9.0F, 0.60F, 12.0F}, {3.0F, 0.60F, 3.0F}, ColorStructure, ESurfaceMaterial::Structure},
+        // 窄梁：平衡约束测试
+        {{9.5F, 0.25F, -6.0F}, {0.3F, 0.25F, 5.0F}, ColorObstacle, ESurfaceMaterial::Obstacle},
+    };
 
-    // ===== 高台：落地吸收与落差测试 =====
-    AddCollidableBox(SolidGeometry, Collision, {-9.0F, 0.60F, 12.0F}, {3.0F, 0.60F, 3.0F}, ColorStructure, ESurfaceMaterial::Structure);
-
-    // ===== 窄梁：平衡约束测试 =====
-    AddCollidableBox(SolidGeometry, Collision, {9.5F, 0.25F, -6.0F}, {0.3F, 0.25F, 5.0F}, ColorObstacle, ESurfaceMaterial::Obstacle);
+    for (const BoxSpec& Obstacle : Obstacles)
+    {
+        AddCollidableBox(SolidGeometry, Collision, Obstacle);
+    }
 }
 
 const Render::MeshData& TestScene::GetSolidGeometry() const noexcept

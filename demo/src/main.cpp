@@ -311,7 +311,8 @@ int main(int argc, char** argv)
         OverlayState.AnimationName = Options.AnimationName;
         OverlayState.AnimationTime = Player.GetTime();
         OverlayState.AnimationDuration = Player.GetDuration();
-        OverlayState.FramesPerSecond = (SmoothedFrameMilliseconds > 0.0F) ? (1000.0F / SmoothedFrameMilliseconds) : 0.0F;
+        OverlayState.FramesPerSecond =
+            (SmoothedFrameMilliseconds > 0.0F) ? (1000.0F / SmoothedFrameMilliseconds) : 0.0F;
         OverlayState.FrameMilliseconds = SmoothedFrameMilliseconds;
         OverlayState.RenderedFrames = RenderedFrames;
         OverlayState.bLeftFootContact = DebugView.GetLeftProbe().bHit;

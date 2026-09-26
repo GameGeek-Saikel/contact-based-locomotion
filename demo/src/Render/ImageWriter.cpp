@@ -19,7 +19,8 @@
 
 namespace Cbl::Demo::Render
 {
-bool WritePngRgb(const char* InFilePath, int32_t InWidth, int32_t InHeight, const std::vector<uint8_t>& InPixels) noexcept
+bool WritePngRgb(
+    const char* InFilePath, int32_t InWidth, int32_t InHeight, const std::vector<uint8_t>& InPixels) noexcept
 {
     if ((InFilePath == nullptr) || (InWidth <= 0) || (InHeight <= 0))
     {

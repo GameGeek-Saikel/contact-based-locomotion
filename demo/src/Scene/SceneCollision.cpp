@@ -43,7 +43,8 @@ SurfaceHit SceneCollision::RaycastDown(const Math::Vec3& InOrigin, float InMaxDi
     SurfaceHit Best{};
     float BestDistance{InMaxDistance};
 
-    const auto Consider = [&Best, &BestDistance, &InOrigin](float InDistance, float InHeight, ESurfaceMaterial InMaterial)
+    const auto Consider = [&Best, &BestDistance, &InOrigin](
+                               float InDistance, float InHeight, ESurfaceMaterial InMaterial)
     {
         if ((InDistance >= 0.0F) && (InDistance < BestDistance))
         {

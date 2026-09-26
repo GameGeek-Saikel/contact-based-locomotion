@@ -162,7 +162,8 @@ bool AppendPrimitive(const cgltf_data& InData, const cgltf_primitive& InPrimitiv
     for (size_t Vertex{0}; Vertex < VertexCount; ++Vertex)
     {
         SkinnedVertex Loaded{};
-        Loaded.Position = Math::Vec3{Positions[(Vertex * 3) + 0], Positions[(Vertex * 3) + 1], Positions[(Vertex * 3) + 2]};
+        Loaded.Position = Math::Vec3{
+            Positions[(Vertex * 3) + 0], Positions[(Vertex * 3) + 1], Positions[(Vertex * 3) + 2]};
         Loaded.Color = Color;
 
         if (((Vertex * 3) + 2) < Normals.size())
@@ -349,7 +350,8 @@ bool LoadGltf(const char* InFilePath, GltfAsset& OutAsset) noexcept
             }
             if (Source.has_rotation)
             {
-                Rotation = Math::FromXyzw(Source.rotation[0], Source.rotation[1], Source.rotation[2], Source.rotation[3]);
+                Rotation = Math::FromXyzw(
+                    Source.rotation[0], Source.rotation[1], Source.rotation[2], Source.rotation[3]);
             }
             if (Source.has_scale)
             {

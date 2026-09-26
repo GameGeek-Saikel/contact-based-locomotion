@@ -21,7 +21,8 @@ constexpr uint32_t ColorOffset{static_cast<uint32_t>(offsetof(DebugVertex, Color
 void BuildBasis(const Math::Vec3& InNormal, Math::Vec3& OutTangent, Math::Vec3& OutBitangent) noexcept
 {
     const Math::Vec3 Normal{Math::SafeNormalize(InNormal)};
-    const Math::Vec3 Reference{(std::fabs(Normal.y) < 0.9F) ? Math::Vec3{0.0F, 1.0F, 0.0F} : Math::Vec3{1.0F, 0.0F, 0.0F}};
+    const Math::Vec3 Reference{
+        (std::fabs(Normal.y) < 0.9F) ? Math::Vec3{0.0F, 1.0F, 0.0F} : Math::Vec3{1.0F, 0.0F, 0.0F}};
 
     OutTangent = Math::SafeNormalize(glm::cross(Reference, Normal));
     OutBitangent = glm::cross(Normal, OutTangent);
@@ -84,9 +85,13 @@ void DebugDraw::AddLine(const Math::Vec3& InFrom, const Math::Vec3& InTo, const 
 
 void DebugDraw::AddCross(const Math::Vec3& InPosition, float InSize, const Math::Vec3& InColor) noexcept
 {
-    AddLine({InPosition.x - InSize, InPosition.y, InPosition.z}, {InPosition.x + InSize, InPosition.y, InPosition.z}, InColor);
-    AddLine({InPosition.x, InPosition.y - InSize, InPosition.z}, {InPosition.x, InPosition.y + InSize, InPosition.z}, InColor);
-    AddLine({InPosition.x, InPosition.y, InPosition.z - InSize}, {InPosition.x, InPosition.y, InPosition.z + InSize}, InColor);
+    const Math::Vec3 ExtentX{InSize, 0.0F, 0.0F};
+    const Math::Vec3 ExtentY{0.0F, InSize, 0.0F};
+    const Math::Vec3 ExtentZ{0.0F, 0.0F, InSize};
+
+    AddLine(InPosition - ExtentX, InPosition + ExtentX, InColor);
+    AddLine(InPosition - ExtentY, InPosition + ExtentY, InColor);
+    AddLine(InPosition - ExtentZ, InPosition + ExtentZ, InColor);
 }
 
 void DebugDraw::AddAxes(const Math::Mat4& InTransform, float InLength) noexcept
@@ -103,7 +108,8 @@ void DebugDraw::AddAxes(const Math::Mat4& InTransform, float InLength) noexcept
     AddLine(Origin, Origin + (Math::SafeNormalize(AxisZ) * InLength), {0.30F, 0.45F, 0.95F});
 }
 
-void DebugDraw::AddArrow(const Math::Vec3& InFrom, const Math::Vec3& InTo, const Math::Vec3& InColor, float InHeadSize) noexcept
+void DebugDraw::AddArrow(
+    const Math::Vec3& InFrom, const Math::Vec3& InTo, const Math::Vec3& InColor, float InHeadSize) noexcept
 {
     AddLine(InFrom, InTo, InColor);
 

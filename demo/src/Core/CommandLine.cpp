@@ -117,7 +117,8 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
             while (Start <= List.size())
             {
                 const size_t Comma{List.find(',', Start)};
-                const std::string Token{List.substr(Start, (Comma == std::string::npos) ? std::string::npos : (Comma - Start))};
+                const size_t Length{(Comma == std::string::npos) ? std::string::npos : (Comma - Start)};
+                const std::string Token{List.substr(Start, Length)};
 
                 if ((Token == "skeleton") || (Token == "all"))
                 {
