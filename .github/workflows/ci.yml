@@ -1,0 +1,57 @@
+# Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
+#
+# @file ci.yml
+# @brief 持续集成：跨平台构建与测试，并在 Windows 上验证 Demo 可编译。
+
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  tests:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest, macos-latest ]
+    steps:
+      - uses: actions/checkout@v4
+
+      # 只用测试与框架目标，避免在无 GPU 的托管运行器上拉取渲染依赖。
+      - name: Configure
+        run: >
+          cmake -S . -B build/ci
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCBL_BUILD_DEMO=OFF
+          -DCBL_BUILD_TESTS=ON
+          -DCBL_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build build/ci --config RelWithDebInfo
+
+      - name: Test
+        run: ctest --test-dir build/ci --output-on-failure -C RelWithDebInfo
+
+  demo:
+    # Demo 只做编译验证：GitHub 托管运行器没有 GPU，无法创建 OpenGL 3.3 core 上下文，
+    # 因此这里不执行 Demo，实机运行请在本地进行。
+    name: Compile demo (windows-latest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: >
+          cmake -S . -B build/ci
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DCBL_BUILD_DEMO=ON
+          -DCBL_BUILD_TESTS=ON
+          -DCBL_WARNINGS_AS_ERRORS=ON
+
+      - name: Build
+        run: cmake --build build/ci --config RelWithDebInfo

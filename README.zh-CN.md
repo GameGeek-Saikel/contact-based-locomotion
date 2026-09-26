@@ -1,0 +1,243 @@
+<h1 align="center">Contact-Based Locomotion（CBL）</h1>
+
+<p align="center">
+  <img src="docs/assets/debug-view.png" alt="CBL 测试场景：骨架与足端接触探针" width="100%"/>
+</p>
+
+<p align="center">
+  <a href="./README.md">English</a>
+  &nbsp;·&nbsp;
+  <strong>简体中文</strong>
+</p>
+
+<p align="center">
+  <img alt="language" src="https://img.shields.io/badge/language-C%2B%2B20-blue"/>
+  <img alt="license" src="https://img.shields.io/badge/license-MIT-green"/>
+  <img alt="graphics" src="https://img.shields.io/badge/renderer-OpenGL%203.3%20core-orange"/>
+  <img alt="status" src="https://img.shields.io/badge/kernel-not%20implemented%20yet-lightgrey"/>
+</p>
+
+CBL 是一套引擎无关的 3D 游戏移动内核，建立在一套显式流水线上：
+**状态 → 意图 → 冲量 → 接触门控 → 积分**。
+位移权（Authority）是一等对象，具备显式的授予、回收与叠加操作；每帧的线动量归属、角动量归属、
+发力权与预算归属，都从 `AuthorityGrant` 读取。内核不依赖任何引擎，也完全不触碰图形 API ——
+`core/` 被要求在不含引擎的环境下编译并跑完全部测试。
+
+本仓库当前包含**规范文档**、**C++20 工程框架**，以及用于观测移动行为的**3D 测试场景**。
+移动内核本身尚未实现（见[当前进度](#当前进度)）。
+
+## 文档
+
+| 文档 | 内容 |
+|---|---|
+| [`CBL架构实现规范.md`](./CBL架构实现规范.md) | 完整规范：分层、数据结构、算法、时序、预算与验收标准 |
+
+## 当前进度
+
+| 阶段 | 交付物 | 状态 |
+|---|---|---|
+| — | 规范文档 | 已完成 |
+| — | 工程框架、编码规范门禁、单元测试台 | 已完成 |
+| — | 3D 测试场景（地形、角色、动画、调试可视化） | 已完成 |
+| M0 | `core/` 内核 + 无引擎测试台 | **未开始** |
+| M1 | 宿主接入（单后端）、A-1～A-4 实测 | 未开始 |
+| M2 | 动画接口（四类感知量）+ 脚滑 CI 指标 | 未开始 |
+| M3 | 非人形垂直切片（六足） | 未开始 |
+| M4 | LDF schema + 烘焙/编辑工具 | 未开始 |
+
+## 架构
+
+```
+输入  →  意图         Input / IntentResolver
+              ↓ MotionIntent
+          状态权威     状态层仲裁 → AuthorityGrant
+              ↓ AuthorityGrant
+          冲量求解     冲量 → 接触门控 → 预算 → 积分 → collide-and-slide
+              ↓ MomentumState + ContactSet
+          动画耦合     接收四类感知量，回吐 AnimGaitState（延迟 1 tick）
+```
+
+| 模块 | 职责 |
+|---|---|
+| `InputCapture` | 采样、去噪、时间戳、设备归一化 |
+| `IntentResolver` | 归并、量化、参照系变换、缓冲 |
+| `StateAuthority` | 状态层、仲裁、权限授予 |
+| `ImpulseSolver` | 冲量、门控、预算、积分、扫掠 |
+| `ContactSystem` | 探针、去抖、快照、力加总 |
+| `AnimationCoupling` | 感知量输入、`AnimGaitState` 输出 |
+| `DataLayer` | `LDF` 移动描述包（只读查询） |
+
+## 仓库结构
+
+```
+core/          引擎无关内核（尚未实现）
+data/          LDF schema 与烘焙工具（尚未实现）
+host/          unreal / unity / custom 适配层（尚未实现）
+debug/         探针视图与回放（尚未实现）
+demo/          3D 测试场景：SDL3 + OpenGL 3.3 core + cgltf
+  assets/      CC0 角色资产与动画库
+  src/
+    Animation/ 骨骼动画求值
+    Asset/     glTF 2.0 加载为 CPU 侧资产数据
+    Core/      SDL3 窗口与 GL 上下文
+    Debug/     即时模式调试线绘制器、角色调试视图
+    Gl/        OpenGL 入口点加载层与常量补齐
+    Math/      向量、四元数、4x4 矩阵
+    Render/    网格、着色器、几何构建、蒙皮模型、PNG 写出
+    Scene/     轨道相机、测试场景、场景碰撞
+    Shaders/   GLSL 源码
+test/          框架与工具链健全性测试
+cmake/         共享 CMake 辅助函数与包配置
+docs/          文档资源
+tools/         构建脚本
+```
+
+## 构建
+
+### 环境要求
+
+| 项 | 说明 |
+|---|---|
+| CMake | 3.24 或更高 |
+| C++ 编译器 | C++20；已验证 MSVC 19.51+，GCC/Clang 预期可用 |
+| Ninja | 可选，但预设使用它 |
+| GPU | OpenGL 3.3 core（可通过 `--gl` 提到 4.6）；参考机器支持 Vulkan 1.4 |
+| 网络 | 配置阶段需要一次，用于拉取依赖 |
+
+第三方依赖在配置阶段拉取，因此首次配置需要几分钟：
+**SDL3**（窗口、输入、GL 上下文）、**GoogleTest**（仅测试）、**cgltf**（glTF 解析）。
+内核本身没有任何第三方依赖。
+
+### Windows（已验证）
+
+参考机器的工具链装在 Visual Studio BuildTools 内、不在 `PATH` 上，
+因此 `tools/build.ps1` 会先导入 `vcvars64` 环境再驱动 CMake：
+
+```powershell
+pwsh -File tools/build.ps1 -Action All -Preset relwithdebinfo
+```
+
+若网络无法访问 GitHub 的 HTTPS，可改走 SSH 拉取依赖：
+
+```powershell
+pwsh -File tools/build.ps1 -Action All -SshGit
+```
+
+### 手动 CMake
+
+```bash
+cmake -S . -B build/out/dev -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build/out/dev
+ctest --test-dir build/out/dev --output-on-failure
+```
+
+### 配置项
+
+| 配置项 | 默认值 | 含义 |
+|---|---|---|
+| `CBL_WARNINGS_AS_ERRORS` | `ON` | 把编译器警告提升为错误 |
+| `CBL_DISABLE_EXCEPTIONS` | `ON` | 内核目标关闭 C++ 异常 |
+| `CBL_BUILD_TESTS` | `ON` | 构建测试 |
+| `CBL_BUILD_DEMO` | `ON` | 构建 3D 测试场景 |
+| `CBL_SDL3_REPOSITORY` / `CBL_SDL3_TAG` | HTTPS / `release-3.4.16` | SDL3 源 |
+| `CBL_GOOGLETEST_REPOSITORY` / `CBL_GOOGLETEST_TAG` | HTTPS / `v1.18.0` | GoogleTest 源 |
+| `CBL_CGLTF_REPOSITORY` / `CBL_CGLTF_TAG` | HTTPS / `v1.15` | cgltf 源 |
+
+## 运行测试场景
+
+```bash
+build/out/dev/demo/CBLDemo.exe
+```
+
+按住鼠标左键拖动旋转视角，滚轮缩放，`Esc` 退出。
+
+| 参数 | 含义 |
+|---|---|
+| `--width` / `--height` | 窗口尺寸（默认 1280x720） |
+| `--frames <n>` | 渲染 n 帧后退出；`0` 表示持续运行 |
+| `--hidden` | 以隐藏窗口运行（无人值守冒烟验证） |
+| `--no-vsync` | 关闭垂直同步 |
+| `--screenshot <路径>` | 退出前把最后一帧写成 PNG |
+| `--gl <主>.<次>` | 指定 GL 版本；默认 `3.3`；`auto` 表示自 4.6 向下回退 |
+| `--model <路径>` | 载入其它 glTF/GLB 模型 |
+| `--anim <名称>` | 初始动画（默认 `Walk_Loop`）；`none` 保持绑定姿势 |
+| `--anim-speed <倍数>` | 动画播放倍速 |
+| `--list-anims` | 列出模型内全部动画后退出 |
+| `--cam-distance <n>` | 观察距离（默认 9） |
+| `--debug <列表>` | 调试可视化，逗号分隔：`skeleton,joints,axes,probes,trails,all` |
+| `--no-debug` | 关闭全部调试可视化 |
+| `--debug-depth-test` | 让调试图元参与深度测试（默认画在最上层） |
+
+示例——无人值守抓取一帧动画画面：
+
+```bash
+build/out/dev/demo/CBLDemo.exe --frames 50 --hidden --no-vsync --cam-distance 3.4 --screenshot shot.png
+```
+
+## 3D 测试场景
+
+场景全部程序化生成，用途是让后续阶段能真正检验移动行为：
+
+| 地形 | 用途 |
+|---|---|
+| 四种材质分区（沥青 / 湿滑草地 / 沙地 / 冰面） | 地形牵引混合 α、材质响应（规范 §6.3、§9.6） |
+| 6 级台阶 | 抬步与逐脚地面判定（规范 §9.7） |
+| 斜坡 | 斜坡处理与顺坡重力分量 |
+| 矮墙与立柱 | 跨越与障碍规避 |
+| 高台 | 落地吸收与落差（规范 §12.1） |
+| 窄梁 | 平衡约束（规范 §9.12） |
+
+场景同时登记了一份最小碰撞表示（地面分区 + 轴对齐盒体），
+使足端探针能够向下投射射线并回报命中点、法线与表面材质。
+
+## 调试可视化
+
+角色调试视图是动画接口（规范 §13.1）的观测面：足端探针对应逐脚接触标志，
+探针命中点即着力点，探测到的平面即逐脚地面平面；
+足端轨迹则是脚滑健康度指标（规范 §13.6）的雏形。
+
+| 元素 | 说明 |
+|---|---|
+| 骨架 | 65 段骨骼，青色，跟随动画姿态 |
+| 关节 | 65 个黄色十字 |
+| 姿态轴 | 可选，只画在关键节点（`root`、`pelvis`、`spine_03`、`Head`、`ball_l/r`） |
+| 足端探针 | 自 `ball_l`/`ball_r` 向下 0.8 m 射线；命中点十字、按材质着色的射线与法线箭头；未命中画红线 |
+| 足端轨迹 | 每足 360 点环形缓冲（约 6 秒 @60fps） |
+
+## 测试
+
+```bash
+ctest --test-dir build/out/dev --output-on-failure
+```
+
+当前测试覆盖工具链与编码规范门禁：C++20 语言级别、固定宽度整数尺寸、紧凑数据块布局、
+以 `std::optional` 作为可恢复错误通道，以及带显式底层类型的强类型枚举。
+
+## 编码规范
+
+C++ 代码遵循项目《C++ 开发手册》，其中与引擎无关的章节对 `core/` 具有约束力：
+
+| 规则 | 设定 |
+|---|---|
+| 语言标准 | ISO/IEC 14882:2020（C++20），不用 C++23、不用编译器扩展、不用 Modules |
+| 异常 | 不使用；错误通过返回值、错误码或 `std::optional` 传递 |
+| RTTI | 默认避免 |
+| 命名 | 类型/函数/变量/成员/常量/命名空间/文件名统一 `PascalCase`；接口 `I`、枚举 `E`、模板 `T` 前缀；布尔 `b` 前缀；参数 `In`/`Out`/`InOut` 前缀 |
+| 格式化 | 4 空格、禁止 Tab、120 列、Allman 大括号，已提供 `.clang-format` |
+| 警告 | 全部编译器警告视为错误（`/W4 /WX`、`-Wall -Wextra -Wpedantic -Werror`） |
+| 布局 | 热数据块为纯 `struct`，并以 `static_assert` 固化大小、对齐与可平凡复制性 |
+
+手册未覆盖 CMake、测试、CI、git 工作流与 ECS，这些由本仓库自行定义。
+
+## 第三方
+
+| 依赖 | 作用 | 许可证 |
+|---|---|---|
+| [SDL3](https://github.com/libsdl-org/SDL) | 窗口、输入、OpenGL 上下文 | Zlib |
+| [cgltf](https://github.com/jkuhlmann/cgltf) | glTF 2.0 解析 | MIT |
+| [GoogleTest](https://github.com/google/googletest) | 测试框架（仅测试） | BSD-3-Clause |
+| [Universal Animation Library](https://quaternius.com) | `demo/assets/` 内的角色与 43 条动画 | CC0 1.0 |
+
+## 许可证
+
+[MIT](./LICENSE) © 2026 Saikel-Orado-Liu aka GameGeek-Saikel
