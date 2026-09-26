@@ -16,9 +16,8 @@ namespace
     namespace Math = Cbl::Demo::Math;
     namespace Render = Cbl::Demo::Render;
 
-    using Cbl::Demo::Render::AddBox;
-    using Cbl::Demo::Scene::ESurfaceMaterial;
-    using Cbl::Demo::Scene::SceneCollision;
+    using ESurfaceMaterial = Cbl::Demo::Scene::ESurfaceMaterial;
+    using SceneCollision = Cbl::Demo::Scene::SceneCollision;
 
     // 地面材质分区配色，对应规范 §6.3 的材质响应表。
     constexpr Math::Vec3 ColorAsphalt{0.54F, 0.55F, 0.57F};
@@ -53,7 +52,6 @@ namespace
 
 namespace Cbl::Demo::Scene
 {
-
     void TestScene::BuildGround()
     {
         // 地面沿 Z 分为四种材质带，供牵引混合与材质响应测试使用。

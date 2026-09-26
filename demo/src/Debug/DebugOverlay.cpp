@@ -20,7 +20,7 @@
 
 namespace
 {
-    using Cbl::Demo::Debug::OverlayState;
+    using OverlayState = Cbl::Demo::Debug::OverlayState;
 
     // HUD 面板的初始位置与尺寸。
     constexpr float PanelWidth{340.0F};

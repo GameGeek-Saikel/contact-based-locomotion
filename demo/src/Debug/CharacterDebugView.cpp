@@ -16,8 +16,8 @@ namespace
     namespace Math = Cbl::Demo::Math;
     namespace Scene = Cbl::Demo::Scene;
 
-    using Cbl::Demo::Debug::DebugDraw;
-    using Cbl::Demo::Debug::FootProbe;
+    using DebugDraw = Cbl::Demo::Debug::DebugDraw;
+    using FootProbe = Cbl::Demo::Debug::FootProbe;
 
     /** 材质对应的探针配色，与场景地面分区一致。 */
     [[nodiscard]] Math::Vec3 ColorOfMaterial(Scene::ESurfaceMaterial InMaterial) noexcept

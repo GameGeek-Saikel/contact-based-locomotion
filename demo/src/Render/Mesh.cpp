@@ -15,8 +15,8 @@
 
 namespace
 {
-    using Cbl::Demo::Render::VertexAttribute;
-    using Cbl::Demo::Render::VertexLayout;
+    using VertexAttribute = Cbl::Demo::Render::VertexAttribute;
+    using VertexLayout = Cbl::Demo::Render::VertexLayout;
 
     /** 把字节偏移转成 GL 需要的指针形式。 */
     [[nodiscard]] const void* ToOffsetPointer(uint32_t InOffset) noexcept

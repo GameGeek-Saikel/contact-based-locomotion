@@ -45,16 +45,14 @@ namespace
     namespace Debug = Cbl::Demo::Debug;
     namespace Animation = Cbl::Demo::Animation;
 
-    using Cbl::Demo::Core::CaptureScreenshot;
-    using Cbl::Demo::Core::CommandLine;
-    using Cbl::Demo::Core::InputContext;
-    using Cbl::Demo::Core::PumpEvents;
-    using Cbl::Demo::Core::UpdateFlyMovement;
-    using Cbl::Demo::Core::Window;
-    using Cbl::Demo::Core::WindowConfig;
-    using Cbl::Demo::Debug::OverlayState;
-    using Cbl::Demo::Render::SceneRenderer;
-    using Cbl::Demo::Scene::Camera;
+    using CommandLine = Cbl::Demo::Core::CommandLine;
+    using InputContext = Cbl::Demo::Core::InputContext;
+    using Window = Cbl::Demo::Core::Window;
+    using WindowConfig = Cbl::Demo::Core::WindowConfig;
+    using OverlayState = Cbl::Demo::Debug::OverlayState;
+    using SceneRenderer = Cbl::Demo::Render::SceneRenderer;
+    using Camera = Cbl::Demo::Scene::Camera;
+    namespace Core = Cbl::Demo::Core;
 
     // 默认模型路径（相对资产目录）。
     constexpr const char* DefaultModelRelativePath = "/UniversalAnimationLibrary/UAL1_Standard.glb";
@@ -363,7 +361,7 @@ namespace
         }
 
         // 必须在 SwapBuffers 之前读回：交换之后后台缓冲的内容不再有定义。
-        if (!CaptureScreenshot(InOptions.ScreenshotPath, InOutContext.DrawableWidth, InOutContext.DrawableHeight))
+        if (!Core::CaptureScreenshot(InOptions.ScreenshotPath, InOutContext.DrawableWidth, InOutContext.DrawableHeight))
         {
             std::fprintf(stderr, "截图失败。\n");
             return false;
@@ -384,10 +382,10 @@ namespace
 
         // HUD 上一帧是否占用鼠标，决定本帧事件要不要交给相机。
         InOutContext.Input.bUiCapturesMouse = InOutContext.Overlay.WantsMouseCapture();
-        const bool bRunning{!bQuitRequested && PumpEvents(InOutContext.Input, InOutContext.DrawableHeight)};
+        const bool bRunning{!bQuitRequested && Core::PumpEvents(InOutContext.Input, InOutContext.DrawableHeight)};
 
         const float DeltaSeconds{AdvanceTiming(InOutContext)};
-        UpdateFlyMovement(InOutContext.Input, DeltaSeconds);
+        Core::UpdateFlyMovement(InOutContext.Input, DeltaSeconds);
 
         Debug::OverlayState OverlayState{};
         BuildOverlayState(InOutContext, InOptions, OverlayState);

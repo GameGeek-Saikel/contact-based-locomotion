@@ -18,7 +18,7 @@ namespace
 {
     namespace Math = Cbl::Demo::Math;
 
-    using Cbl::Demo::Debug::DebugVertex;
+    using DebugVertex = Cbl::Demo::Debug::DebugVertex;
 
     constexpr int32_t VertexStride{static_cast<int32_t>(sizeof(DebugVertex))};
     constexpr uint32_t ColorOffset{static_cast<uint32_t>(offsetof(DebugVertex, Color))};

@@ -20,7 +20,7 @@ namespace
     namespace Scene = Cbl::Demo::Scene;
     namespace Debug = Cbl::Demo::Debug;
 
-    using Cbl::Demo::Core::CommandLine;
+    using CommandLine = Cbl::Demo::Core::CommandLine;
 
     void PrintUsage()
     {

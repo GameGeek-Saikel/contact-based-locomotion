@@ -16,8 +16,8 @@ namespace
 {
     namespace Scene = Cbl::Demo::Scene;
 
-    using Cbl::Demo::Core::InputContext;
-    using Cbl::Demo::Scene::Camera;
+    using InputContext = Cbl::Demo::Core::InputContext;
+    using Camera = Cbl::Demo::Scene::Camera;
 
     /**
  * 开启或关闭相对鼠标模式。

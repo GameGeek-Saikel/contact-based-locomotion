@@ -26,12 +26,12 @@ namespace
 {
     namespace Math = Cbl::Demo::Math;
 
-    using Cbl::Demo::Asset::AnimationChannel;
-    using Cbl::Demo::Asset::AnimationClip;
-    using Cbl::Demo::Asset::EAnimationPath;
-    using Cbl::Demo::Asset::GltfAsset;
-    using Cbl::Demo::Asset::NodeTrs;
-    using Cbl::Demo::Asset::SkinnedVertex;
+    using AnimationChannel = Cbl::Demo::Asset::AnimationChannel;
+    using AnimationClip = Cbl::Demo::Asset::AnimationClip;
+    using EAnimationPath = Cbl::Demo::Asset::EAnimationPath;
+    using GltfAsset = Cbl::Demo::Asset::GltfAsset;
+    using NodeTrs = Cbl::Demo::Asset::NodeTrs;
+    using SkinnedVertex = Cbl::Demo::Asset::SkinnedVertex;
 
     /** 读取访问器为浮点数组；失败返回 false。 */
     bool ReadAccessorFloats(const cgltf_accessor* InAccessor, int32_t InComponentCount, std::vector<float>& OutValues)
