@@ -43,6 +43,9 @@ public:
     /// @param OutJointMatrices 关节矩阵，顺序与 GltfAsset::Skin::JointNodes 一致。
     void Evaluate(std::vector<Math::Mat4>& OutJointMatrices) noexcept;
 
+    /// @return 当前播放时间，单位秒。
+    [[nodiscard]] float GetTime() const noexcept;
+
     /// @return 当前动画时长，单位秒。
     [[nodiscard]] float GetDuration() const noexcept;
 

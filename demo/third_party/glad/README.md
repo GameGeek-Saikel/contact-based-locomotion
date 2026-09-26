@@ -1,6 +1,6 @@
 # glad
 
-OpenGL 加载器，由 [glad](https://github.com/Dav1dde/glad) 2.0.8 生成。
+OpenGL 加载器，由 PyPI 上的 [glad](https://pypi.org/project/glad/) 0.1.36 生成（glad 的经典生成器）。
 
 - 生成命令：`python -m glad --api gl=3.3 --profile core --reproducible --out-path <out> --generator c`
 - 生成时使用的规范：glad 包内置的 `gl.xml`（`--reproducible`，不依赖网络）

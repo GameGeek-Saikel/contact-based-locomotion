@@ -44,6 +44,11 @@ bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
     SDL_Event Event{};
     while (SDL_PollEvent(&Event))
     {
+        if (InOutContext.Overlay != nullptr)
+        {
+            InOutContext.Overlay->ProcessEvent(Event);
+        }
+
         switch (Event.type)
         {
             case SDL_EVENT_QUIT:
@@ -101,6 +106,11 @@ bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
             }
 
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                if (InOutContext.bUiCapturesMouse)
+                {
+                    break;
+                }
+
                 if ((Event.button.button == SDL_BUTTON_LEFT) || (Event.button.button == SDL_BUTTON_RIGHT))
                 {
                     InOutContext.bOrbiting = true;
@@ -129,6 +139,11 @@ bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
                 break;
 
             case SDL_EVENT_MOUSE_MOTION:
+                if (InOutContext.bUiCapturesMouse)
+                {
+                    break;
+                }
+
                 if (InOutContext.bOrbiting)
                 {
                     const float YawDelta{-Event.motion.xrel * InOutContext.LookSensitivityRadians};
@@ -153,6 +168,11 @@ bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
 
             case SDL_EVENT_MOUSE_WHEEL:
             {
+                if (InOutContext.bUiCapturesMouse)
+                {
+                    break;
+                }
+
                 constexpr float ZoomBase{1.12F};
                 const float Scale{Event.wheel.y > 0.0F ? (1.0F / ZoomBase) : ZoomBase};
                 Camera.Zoom(Scale);

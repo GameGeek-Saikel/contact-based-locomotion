@@ -43,6 +43,8 @@ set(CBL_GLM_REPOSITORY "https://github.com/g-truc/glm.git" CACHE STRING "glm 仓
 set(CBL_GLM_TAG "1.0.3" CACHE STRING "glm 版本标签")
 set(CBL_STB_REPOSITORY "https://github.com/nothings/stb.git" CACHE STRING "stb 仓库地址")
 set(CBL_STB_TAG "2c980bb59875b0d32144a71867fbdebb2f77cd20" CACHE STRING "stb 提交")
+set(CBL_IMGUI_REPOSITORY "https://github.com/ocornut/imgui.git" CACHE STRING "Dear ImGui 仓库地址")
+set(CBL_IMGUI_TAG "v1.92.9b" CACHE STRING "Dear ImGui 版本标签")
 set(CBL_CGLTF_REPOSITORY "https://github.com/jkuhlmann/cgltf.git" CACHE STRING "cgltf 仓库地址")
 set(CBL_CGLTF_TAG "v1.15" CACHE STRING "cgltf 版本标签")
 

@@ -44,7 +44,14 @@ FetchContent_Declare(glm
     GIT_SHALLOW    TRUE
 )
 
-FetchContent_MakeAvailable(SDL3 cgltf glm stb)
+# ===== Dear ImGui（调试 HUD）=====
+FetchContent_Declare(imgui
+    GIT_REPOSITORY ${CBL_IMGUI_REPOSITORY}
+    GIT_TAG        ${CBL_IMGUI_TAG}
+    GIT_SHALLOW    TRUE
+)
+
+FetchContent_MakeAvailable(SDL3 cgltf glm stb imgui)
 
 add_executable(CBLDemo
     src/main.cpp
@@ -56,6 +63,7 @@ add_executable(CBLDemo
     src/Core/Window.cpp
     src/Debug/CharacterDebugView.cpp
     src/Debug/DebugDraw.cpp
+    src/Debug/DebugOverlay.cpp
     src/Render/ImageWriter.cpp
     src/Render/Mesh.cpp
     src/Render/MeshBuilder.cpp
@@ -70,6 +78,22 @@ add_executable(CBLDemo
 # ===== glad（OpenGL 加载器；生成产物已纳入版本控制，构建无需 Python）=====
 add_library(CBLGlad STATIC third_party/glad/src/glad.c)
 target_include_directories(CBLGlad PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include)
+
+# ImGui 为第三方源码，不套用本项目的警告门禁。
+add_library(CBLImGui STATIC
+    ${imgui_SOURCE_DIR}/imgui.cpp
+    ${imgui_SOURCE_DIR}/imgui_draw.cpp
+    ${imgui_SOURCE_DIR}/imgui_tables.cpp
+    ${imgui_SOURCE_DIR}/imgui_widgets.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_sdl3.cpp
+    ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
+)
+
+target_include_directories(CBLImGui
+    PUBLIC ${imgui_SOURCE_DIR}
+    PUBLIC ${imgui_SOURCE_DIR}/backends
+)
+target_link_libraries(CBLImGui PUBLIC SDL3::SDL3)
 
 cbl_apply_host_settings(CBLDemo)
 
@@ -94,6 +118,7 @@ target_link_libraries(CBLDemo
         SDL3::SDL3
         glm::glm
         CBLGlad
+        CBLImGui
 )
 
 if(WIN32)

@@ -109,6 +109,11 @@ void AnimationPlayer::Advance(float InDeltaSeconds) noexcept
     SetTime(Time + InDeltaSeconds);
 }
 
+float AnimationPlayer::GetTime() const noexcept
+{
+    return Time;
+}
+
 float AnimationPlayer::GetDuration() const noexcept
 {
     if ((BoundAsset == nullptr) || (ClipIndex < 0) || (ClipIndex >= static_cast<int32_t>(BoundAsset->Animations.size())))

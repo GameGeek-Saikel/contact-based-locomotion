@@ -272,6 +272,7 @@ C++ 代码遵循项目《C++ 开发手册》，其中与引擎无关的章节对
 | [cgltf](https://github.com/jkuhlmann/cgltf) | glTF 2.0 解析 | MIT |
 | [stb](https://github.com/nothings/stb) | PNG 编码（`stb_image_write`） | MIT / Unlicense |
 | [glad](https://github.com/Dav1dde/glad) | OpenGL 入口点加载（生成产物已入库） | MIT |
+| [Dear ImGui](https://github.com/ocornut/imgui) | 调试 HUD 面板 | MIT |
 | [cgltf](https://github.com/jkuhlmann/cgltf) | glTF 2.0 解析 | MIT |
 | [GoogleTest](https://github.com/google/googletest) | 测试框架（仅测试） | BSD-3-Clause |
 | [Universal Animation Library](https://quaternius.com) | `demo/assets/` 内的角色与 43 条动画 | CC0 1.0 |

@@ -106,6 +106,7 @@ if ($SshGit)
     $ExtraArgs += '-DCBL_CGLTF_REPOSITORY=git@github.com:jkuhlmann/cgltf.git'
     $ExtraArgs += '-DCBL_GLM_REPOSITORY=git@github.com:g-truc/glm.git'
     $ExtraArgs += '-DCBL_STB_REPOSITORY=git@github.com:nothings/stb.git'
+    $ExtraArgs += '-DCBL_IMGUI_REPOSITORY=git@github.com:ocornut/imgui.git'
 }
 
 Push-Location $RepoRoot

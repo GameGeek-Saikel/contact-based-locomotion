@@ -180,6 +180,11 @@ Math::Mat4 Camera::GetProjectionMatrix(float InAspectRatio) const noexcept
     return glm::perspective(VerticalFovDegrees * DegreesToRadians, SafeAspect, NearPlane, FarPlane);
 }
 
+float Camera::GetDistance() const noexcept
+{
+    return Distance;
+}
+
 float Camera::GetMoveSpeed() const noexcept
 {
     return MoveSpeed;

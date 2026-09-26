@@ -15,6 +15,7 @@
 #include <Core/Screenshot.h>
 #include <Core/Window.h>
 #include <Debug/CharacterDebugView.h>
+#include <Debug/DebugOverlay.h>
 #include <Debug/DebugDraw.h>
 #include <glad/glad.h>
 #include <Render/SceneRenderer.h>
@@ -219,6 +220,14 @@ int main(int argc, char** argv)
         return 1;
     }
 
+    // ===== 调试 HUD =====
+    Debug::DebugOverlay Overlay{};
+    if (!Overlay.Initialize(Window.GetHandle(), SDL_GL_GetCurrentContext()))
+    {
+        std::fprintf(stderr, "调试 HUD 初始化失败。\n");
+        return 1;
+    }
+
     // ===== 角色渲染与调试可视化 =====
     Render::SkinnedModel SkinnedCharacter{};
     if (bAssetLoaded)
@@ -255,6 +264,7 @@ int main(int argc, char** argv)
     Core::InputContext Input{};
     Input.Camera = &Camera;
     Input.WindowHandle = Window.GetHandle();
+    Input.Overlay = &Overlay;
     Input.LookSensitivityRadians = Options.LookSensitivityDegrees * DegreesToRadians;
     Input.PanSensitivity = Options.PanSensitivity;
     Input.bInvertY = Options.bInvertY;
@@ -268,11 +278,15 @@ int main(int argc, char** argv)
 
     const uint64_t CounterFrequency{SDL_GetPerformanceFrequency()};
     uint64_t PreviousCounter{SDL_GetPerformanceCounter()};
+    float SmoothedFrameMilliseconds{0.0F};
 
     bool bRunning{true};
     while (bRunning)
     {
         SDL_GetWindowSizeInPixels(Window.GetHandle(), &DrawableWidth, &DrawableHeight);
+
+        // HUD 上一帧是否占用鼠标，决定本帧事件要不要交给相机。
+        Input.bUiCapturesMouse = Overlay.WantsMouseCapture();
         bRunning = Core::PumpEvents(Input, DrawableHeight);
 
         const uint64_t CurrentCounter{SDL_GetPerformanceCounter()};
@@ -282,6 +296,33 @@ int main(int argc, char** argv)
 
         const float DeltaSeconds{ElapsedSeconds > MaxFrameDeltaSeconds ? MaxFrameDeltaSeconds : ElapsedSeconds};
         Core::UpdateFlyMovement(Input, DeltaSeconds);
+
+        SmoothedFrameMilliseconds = (SmoothedFrameMilliseconds * 0.9F) + ((ElapsedSeconds * 1000.0F) * 0.1F);
+
+        // ===== HUD 内容（先构建，本帧的开关即可生效）=====
+        Debug::OverlayState OverlayState{};
+        OverlayState.GlVersion = Version != nullptr ? reinterpret_cast<const char*>(Version) : "?";
+        OverlayState.RendererName = RendererName != nullptr ? reinterpret_cast<const char*>(RendererName) : "?";
+        OverlayState.GlMajor = Window.GetGlMajor();
+        OverlayState.GlMinor = Window.GetGlMinor();
+        OverlayState.CameraModeName = Camera.GetModeName();
+        OverlayState.CameraDistance = Camera.GetDistance();
+        OverlayState.CameraMoveSpeed = Camera.GetMoveSpeed();
+        OverlayState.AnimationName = Options.AnimationName;
+        OverlayState.AnimationTime = Player.GetTime();
+        OverlayState.AnimationDuration = Player.GetDuration();
+        OverlayState.FramesPerSecond = (SmoothedFrameMilliseconds > 0.0F) ? (1000.0F / SmoothedFrameMilliseconds) : 0.0F;
+        OverlayState.FrameMilliseconds = SmoothedFrameMilliseconds;
+        OverlayState.RenderedFrames = RenderedFrames;
+        OverlayState.bLeftFootContact = DebugView.GetLeftProbe().bHit;
+        OverlayState.bRightFootContact = DebugView.GetRightProbe().bHit;
+        OverlayState.LeftSurface = Scene::ToString(DebugView.GetLeftProbe().Material);
+        OverlayState.RightSurface = Scene::ToString(DebugView.GetRightProbe().Material);
+        OverlayState.LeftClearance = DebugView.GetLeftProbe().Clearance;
+        OverlayState.RightClearance = DebugView.GetRightProbe().Clearance;
+        Overlay.BeginFrame(OverlayState);
+
+        glPolygonMode(GL_FRONT_AND_BACK, Overlay.GetToggles().bDrawWireframe ? GL_LINE : GL_FILL);
 
         if (bAssetLoaded)
         {
@@ -319,6 +360,9 @@ int main(int argc, char** argv)
         const bool bIsFinalFrame{
             ((Options.FrameLimit > 0) && (RenderedFrames >= Options.FrameLimit)) || !bRunning};
 
+        // HUD 的绘制数据在这里才真正提交到后台缓冲，因此必须早于截图。
+        Overlay.EndFrame(DrawableWidth, DrawableHeight);
+
         // 必须在 SwapBuffers 之前读回：交换之后后台缓冲的内容不再有定义。
         if (bIsFinalFrame && (Options.ScreenshotPath != nullptr))
         {
@@ -336,6 +380,8 @@ int main(int argc, char** argv)
             break;
         }
     }
+
+    Overlay.Shutdown();
 
     if (bAssetLoaded && Options.bDebugEnabled)
     {

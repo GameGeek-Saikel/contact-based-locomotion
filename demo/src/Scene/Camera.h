@@ -86,6 +86,9 @@ public:
     /// @return 投影矩阵。
     [[nodiscard]] Math::Mat4 GetProjectionMatrix(float InAspectRatio) const noexcept;
 
+    /// @return 当前轨道观察距离，单位 m。
+    [[nodiscard]] float GetDistance() const noexcept;
+
     /// @return 当前飞行速度，单位 m/s。
     [[nodiscard]] float GetMoveSpeed() const noexcept;
 

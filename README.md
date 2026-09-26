@@ -280,6 +280,7 @@ repository instead.
 | [cgltf](https://github.com/jkuhlmann/cgltf) | glTF 2.0 parsing | MIT |
 | [stb](https://github.com/nothings/stb) | PNG encoding (`stb_image_write`) | MIT / Unlicense |
 | [glad](https://github.com/Dav1dde/glad) | OpenGL entry-point loading (generated, vendored) | MIT |
+| [Dear ImGui](https://github.com/ocornut/imgui) | Debug HUD overlay | MIT |
 | [cgltf](https://github.com/jkuhlmann/cgltf) | glTF 2.0 parsing | MIT |
 | [GoogleTest](https://github.com/google/googletest) | Test framework (tests only) | BSD-3-Clause |
 | [Universal Animation Library](https://quaternius.com) | Character and 43 animations in `demo/assets/` | CC0 1.0 |

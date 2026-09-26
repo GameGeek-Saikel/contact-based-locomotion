@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <Debug/DebugOverlay.h>
 #include <Scene/Camera.h>
 
 #include <SDL3/SDL.h>
@@ -18,6 +19,12 @@ struct InputContext
 {
     Scene::Camera* Camera{nullptr};
     SDL_Window* WindowHandle{nullptr};
+
+    /// 调试 HUD；为空时不分发事件。
+    Debug::DebugOverlay* Overlay{nullptr};
+
+    /// 本帧鼠标是否被 HUD 占用；占用时不交给相机。
+    bool bUiCapturesMouse{false};
 
     /// 旋转灵敏度，单位弧度/像素。
     float LookSensitivityRadians{0.0061F};
