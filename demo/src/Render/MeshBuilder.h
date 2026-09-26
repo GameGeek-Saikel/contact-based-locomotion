@@ -5,22 +5,13 @@
 
 #pragma once
 
-#include <Math/Vec3.h>
+#include <Math/Types.h>
 #include <Render/Mesh.h>
 
 #include <cstdint>
 
 namespace Cbl::Demo::Render
 {
-/// 追加一个三角形，顶点按逆时针缠绕（从正面看）。
-void AddTriangle(
-    MeshData& InOutMesh,
-    const Math::Vec3& InP0,
-    const Math::Vec3& InP1,
-    const Math::Vec3& InP2,
-    const Math::Vec3& InNormal,
-    const Math::Vec3& InColor);
-
 /// 追加一个四边形，按 (P0,P1,P2,P3) 逆时针缠绕。
 void AddQuad(
     MeshData& InOutMesh,

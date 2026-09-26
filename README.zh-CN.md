@@ -272,6 +272,10 @@ C++ 代码遵循项目《C++ 开发手册》，其中与引擎无关的章节对
 | [GoogleTest](https://github.com/google/googletest) | 测试框架（仅测试） | BSD-3-Clause |
 | [Universal Animation Library](https://quaternius.com) | `demo/assets/` 内的角色与 43 条动画 | CC0 1.0 |
 
+## 第三方许可
+
+各依赖的完整版权声明与许可文本见 [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md)。
+
 ## 许可证
 
 [MIT](./LICENSE) © 2026 Saikel-Orado-Liu aka GameGeek-Saikel

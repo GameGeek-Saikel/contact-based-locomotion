@@ -280,6 +280,10 @@ repository instead.
 | [GoogleTest](https://github.com/google/googletest) | Test framework (tests only) | BSD-3-Clause |
 | [Universal Animation Library](https://quaternius.com) | Character and 43 animations in `demo/assets/` | CC0 1.0 |
 
+## Third-party
+
+See [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) for the full copyright notices and license texts of every dependency.
+
 ## License
 
 [MIT](./LICENSE) © 2026 Saikel-Orado-Liu aka GameGeek-Saikel

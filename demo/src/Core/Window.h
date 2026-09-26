@@ -54,12 +54,6 @@ public:
     /// @return 底层 SDL 窗口句柄，可能为空。
     [[nodiscard]] SDL_Window* GetHandle() const noexcept;
 
-    /// @return 可绘制区域的宽度，单位像素。
-    [[nodiscard]] int32_t GetWidth() const noexcept;
-
-    /// @return 可绘制区域的高度，单位像素。
-    [[nodiscard]] int32_t GetHeight() const noexcept;
-
     /// @return 实际取得的 OpenGL 主版本。
     [[nodiscard]] int32_t GetGlMajor() const noexcept;
 
@@ -75,8 +69,6 @@ private:
 
     SDL_Window* Handle{nullptr};
     SDL_GLContext Context{nullptr};
-    int32_t Width{0};
-    int32_t Height{0};
     int32_t GlMajor{0};
     int32_t GlMinor{0};
 };

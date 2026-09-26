@@ -36,8 +36,8 @@ void AddCollidableBox(
 {
     Render::AddBox(InOutMesh, InCenter, InHalfExtents, InColor);
     InOutCollision.AddBox(
-        Math::Vec3{InCenter.X - InHalfExtents.X, InCenter.Y - InHalfExtents.Y, InCenter.Z - InHalfExtents.Z},
-        Math::Vec3{InCenter.X + InHalfExtents.X, InCenter.Y + InHalfExtents.Y, InCenter.Z + InHalfExtents.Z},
+        Math::Vec3{InCenter.x - InHalfExtents.x, InCenter.y - InHalfExtents.y, InCenter.z - InHalfExtents.z},
+        Math::Vec3{InCenter.x + InHalfExtents.x, InCenter.y + InHalfExtents.y, InCenter.z + InHalfExtents.z},
         InMaterial);
 }
 }  // namespace

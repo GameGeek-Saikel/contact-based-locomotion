@@ -8,7 +8,6 @@
 #include <Gl/GlApi.h>
 #include <Shaders/DebugShader.h>
 
-#include <cmath>
 #include <cstddef>
 
 namespace Cbl::Demo::Debug
@@ -21,11 +20,11 @@ constexpr uint32_t ColorOffset{static_cast<uint32_t>(offsetof(DebugVertex, Color
 /// 由法线构造一组正交基。
 void BuildBasis(const Math::Vec3& InNormal, Math::Vec3& OutTangent, Math::Vec3& OutBitangent) noexcept
 {
-    const Math::Vec3 Normal{Math::Normalize(InNormal)};
-    const Math::Vec3 Reference{(std::fabs(Normal.Y) < 0.9F) ? Math::Vec3{0.0F, 1.0F, 0.0F} : Math::Vec3{1.0F, 0.0F, 0.0F}};
+    const Math::Vec3 Normal{Math::SafeNormalize(InNormal)};
+    const Math::Vec3 Reference{(std::fabs(Normal.y) < 0.9F) ? Math::Vec3{0.0F, 1.0F, 0.0F} : Math::Vec3{1.0F, 0.0F, 0.0F}};
 
-    OutTangent = Math::Normalize(Math::Cross(Reference, Normal));
-    OutBitangent = Math::Cross(Normal, OutTangent);
+    OutTangent = Math::SafeNormalize(glm::cross(Reference, Normal));
+    OutBitangent = glm::cross(Normal, OutTangent);
 }
 }  // namespace
 
@@ -85,29 +84,30 @@ void DebugDraw::AddLine(const Math::Vec3& InFrom, const Math::Vec3& InTo, const 
 
 void DebugDraw::AddCross(const Math::Vec3& InPosition, float InSize, const Math::Vec3& InColor) noexcept
 {
-    AddLine({InPosition.X - InSize, InPosition.Y, InPosition.Z}, {InPosition.X + InSize, InPosition.Y, InPosition.Z}, InColor);
-    AddLine({InPosition.X, InPosition.Y - InSize, InPosition.Z}, {InPosition.X, InPosition.Y + InSize, InPosition.Z}, InColor);
-    AddLine({InPosition.X, InPosition.Y, InPosition.Z - InSize}, {InPosition.X, InPosition.Y, InPosition.Z + InSize}, InColor);
+    AddLine({InPosition.x - InSize, InPosition.y, InPosition.z}, {InPosition.x + InSize, InPosition.y, InPosition.z}, InColor);
+    AddLine({InPosition.x, InPosition.y - InSize, InPosition.z}, {InPosition.x, InPosition.y + InSize, InPosition.z}, InColor);
+    AddLine({InPosition.x, InPosition.y, InPosition.z - InSize}, {InPosition.x, InPosition.y, InPosition.z + InSize}, InColor);
 }
 
 void DebugDraw::AddAxes(const Math::Mat4& InTransform, float InLength) noexcept
 {
-    const Math::Vec3 Origin{InTransform.Data[12], InTransform.Data[13], InTransform.Data[14]};
+    // glm 为列主序：第 3 列是平移，第 0/1/2 列是三个基向量。
+    const Math::Vec3 Origin{InTransform[3]};
 
-    const Math::Vec3 AxisX{InTransform.Data[0], InTransform.Data[1], InTransform.Data[2]};
-    const Math::Vec3 AxisY{InTransform.Data[4], InTransform.Data[5], InTransform.Data[6]};
-    const Math::Vec3 AxisZ{InTransform.Data[8], InTransform.Data[9], InTransform.Data[10]};
+    const Math::Vec3 AxisX{InTransform[0]};
+    const Math::Vec3 AxisY{InTransform[1]};
+    const Math::Vec3 AxisZ{InTransform[2]};
 
-    AddLine(Origin, Origin + (Math::Normalize(AxisX) * InLength), {0.90F, 0.25F, 0.25F});
-    AddLine(Origin, Origin + (Math::Normalize(AxisY) * InLength), {0.25F, 0.90F, 0.25F});
-    AddLine(Origin, Origin + (Math::Normalize(AxisZ) * InLength), {0.30F, 0.45F, 0.95F});
+    AddLine(Origin, Origin + (Math::SafeNormalize(AxisX) * InLength), {0.90F, 0.25F, 0.25F});
+    AddLine(Origin, Origin + (Math::SafeNormalize(AxisY) * InLength), {0.25F, 0.90F, 0.25F});
+    AddLine(Origin, Origin + (Math::SafeNormalize(AxisZ) * InLength), {0.30F, 0.45F, 0.95F});
 }
 
 void DebugDraw::AddArrow(const Math::Vec3& InFrom, const Math::Vec3& InTo, const Math::Vec3& InColor, float InHeadSize) noexcept
 {
     AddLine(InFrom, InTo, InColor);
 
-    const Math::Vec3 Direction{Math::Normalize(InTo - InFrom)};
+    const Math::Vec3 Direction{Math::SafeNormalize(InTo - InFrom)};
     Math::Vec3 Tangent{};
     Math::Vec3 Bitangent{};
     BuildBasis(Direction, Tangent, Bitangent);
@@ -117,58 +117,6 @@ void DebugDraw::AddArrow(const Math::Vec3& InFrom, const Math::Vec3& InTo, const
     AddLine(InTo, Base - (Tangent * (InHeadSize * 0.5F)), InColor);
     AddLine(InTo, Base + (Bitangent * (InHeadSize * 0.5F)), InColor);
     AddLine(InTo, Base - (Bitangent * (InHeadSize * 0.5F)), InColor);
-}
-
-void DebugDraw::AddCircle(
-    const Math::Vec3& InCenter,
-    const Math::Vec3& InNormal,
-    float InRadius,
-    const Math::Vec3& InColor,
-    int32_t InSegments) noexcept
-{
-    if (InSegments < 3)
-    {
-        return;
-    }
-
-    Math::Vec3 Tangent{};
-    Math::Vec3 Bitangent{};
-    BuildBasis(InNormal, Tangent, Bitangent);
-
-    constexpr float TwoPi{6.2831853F};
-    Math::Vec3 Previous{InCenter + (Tangent * InRadius)};
-
-    for (int32_t Segment{1}; Segment <= InSegments; ++Segment)
-    {
-        const float Angle{TwoPi * static_cast<float>(Segment) / static_cast<float>(InSegments)};
-        const Math::Vec3 Current{
-            InCenter + (Tangent * (std::cos(Angle) * InRadius)) + (Bitangent * (std::sin(Angle) * InRadius))};
-        AddLine(Previous, Current, InColor);
-        Previous = Current;
-    }
-}
-
-void DebugDraw::AddAabb(const Math::Vec3& InMin, const Math::Vec3& InMax, const Math::Vec3& InColor) noexcept
-{
-    const Math::Vec3 Corners[8]{
-        {InMin.X, InMin.Y, InMin.Z},
-        {InMax.X, InMin.Y, InMin.Z},
-        {InMax.X, InMax.Y, InMin.Z},
-        {InMin.X, InMax.Y, InMin.Z},
-        {InMin.X, InMin.Y, InMax.Z},
-        {InMax.X, InMin.Y, InMax.Z},
-        {InMax.X, InMax.Y, InMax.Z},
-        {InMin.X, InMax.Y, InMax.Z}};
-
-    constexpr int32_t Edges[12][2]{
-        {0, 1}, {1, 2}, {2, 3}, {3, 0},
-        {4, 5}, {5, 6}, {6, 7}, {7, 4},
-        {0, 4}, {1, 5}, {2, 6}, {3, 7}};
-
-    for (const auto& Edge : Edges)
-    {
-        AddLine(Corners[Edge[0]], Corners[Edge[1]], InColor);
-    }
 }
 
 void DebugDraw::Submit(const Math::Mat4& InViewProjection) noexcept

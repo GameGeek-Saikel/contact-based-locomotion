@@ -5,13 +5,18 @@
 
 #pragma once
 
-#include <Math/Mat4.h>
+#include <Math/Types.h>
 
 #include <cstdint>
+#include <string>
+#include <unordered_map>
 
 namespace Cbl::Demo::Render
 {
 /// 由顶点与片段源码编译链接而成的着色器程序。
+///
+/// uniform 位置带缓存：glGetUniformLocation 是字符串查询，
+/// 若每帧调用会成为可观的开销。
 class Shader
 {
 public:
@@ -53,6 +58,12 @@ private:
     /// 编译单个着色器阶段；失败返回 0。
     [[nodiscard]] static uint32_t CompileStage(uint32_t InStage, const char* InSource) noexcept;
 
+    /// 取 uniform 位置，命中缓存则直接返回。
+    [[nodiscard]] int32_t FindUniform(const char* InName) const noexcept;
+
     uint32_t Program{0};
+
+    /// uniform 位置缓存；mutable 以支持在 const 上传函数中惰性填充。
+    mutable std::unordered_map<std::string, int32_t> UniformLocations;
 };
 }  // namespace Cbl::Demo::Render

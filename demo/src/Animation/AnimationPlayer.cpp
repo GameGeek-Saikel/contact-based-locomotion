@@ -109,16 +109,6 @@ void AnimationPlayer::Advance(float InDeltaSeconds) noexcept
     SetTime(Time + InDeltaSeconds);
 }
 
-int32_t AnimationPlayer::GetClipIndex() const noexcept
-{
-    return ClipIndex;
-}
-
-float AnimationPlayer::GetTime() const noexcept
-{
-    return Time;
-}
-
 float AnimationPlayer::GetDuration() const noexcept
 {
     if ((BoundAsset == nullptr) || (ClipIndex < 0) || (ClipIndex >= static_cast<int32_t>(BoundAsset->Animations.size())))
@@ -151,7 +141,7 @@ Math::Mat4 AnimationPlayer::ResolveGlobal(int32_t InNode) noexcept
 
     const int32_t Parent{BoundAsset->NodeParents[Node]};
     const Math::Mat4 Result{
-        (Parent >= 0) ? Math::Multiply(ResolveGlobal(Parent), Locals[Node]) : Locals[Node]};
+        (Parent >= 0) ? (ResolveGlobal(Parent) * Locals[Node]) : Locals[Node]};
 
     Globals[Node] = Result;
     return Result;
@@ -210,11 +200,11 @@ void AnimationPlayer::Evaluate(std::vector<Math::Mat4>& OutJointMatrices) noexce
 
                 case Asset::EAnimationPath::Rotation:
                 {
-                    const Math::Quat From{
-                        ComponentAt(Lower, 0U), ComponentAt(Lower, 1U), ComponentAt(Lower, 2U), ComponentAt(Lower, 3U)};
-                    const Math::Quat To{
-                        ComponentAt(Upper, 0U), ComponentAt(Upper, 1U), ComponentAt(Upper, 2U), ComponentAt(Upper, 3U)};
-                    Rotations[Node] = Math::Slerp(From, To, Alpha);
+                    const Math::Quat From{Math::FromXyzw(
+                        ComponentAt(Lower, 0U), ComponentAt(Lower, 1U), ComponentAt(Lower, 2U), ComponentAt(Lower, 3U))};
+                    const Math::Quat To{Math::FromXyzw(
+                        ComponentAt(Upper, 0U), ComponentAt(Upper, 1U), ComponentAt(Upper, 2U), ComponentAt(Upper, 3U))};
+                    Rotations[Node] = Math::SafeSlerp(From, To, Alpha);
                     break;
                 }
 
@@ -231,7 +221,7 @@ void AnimationPlayer::Evaluate(std::vector<Math::Mat4>& OutJointMatrices) noexce
     // ===== 3) 组合局部变换并解算全局变换 =====
     for (size_t Node{0}; Node < NodeCount; ++Node)
     {
-        Locals[Node] = Math::FromTrs(Translations[Node], Rotations[Node], Scales[Node]);
+        Locals[Node] = Math::ComposeTrs(Translations[Node], Rotations[Node], Scales[Node]);
         Resolved[Node] = 0U;
     }
 
@@ -246,7 +236,7 @@ void AnimationPlayer::Evaluate(std::vector<Math::Mat4>& OutJointMatrices) noexce
 
     const Math::Mat4 MeshInverse{
         (Asset.MeshNodeIndex >= 0) && (Asset.MeshNodeIndex < static_cast<int32_t>(Globals.size()))
-            ? Math::Inverse(Globals[static_cast<size_t>(Asset.MeshNodeIndex)])
+            ? glm::inverse(Globals[static_cast<size_t>(Asset.MeshNodeIndex)])
             : Math::Identity()};
 
     for (size_t Joint{0}; Joint < JointCount; ++Joint)
@@ -257,8 +247,7 @@ void AnimationPlayer::Evaluate(std::vector<Math::Mat4>& OutJointMatrices) noexce
                 ? Globals[static_cast<size_t>(JointNode)]
                 : Math::Identity()};
 
-        OutJointMatrices[Joint] = Math::Multiply(
-            Math::Multiply(MeshInverse, JointGlobal), Asset.Skin.InverseBindMatrices[Joint]);
+        OutJointMatrices[Joint] = MeshInverse * JointGlobal * Asset.Skin.InverseBindMatrices[Joint];
     }
 }
 }  // namespace Cbl::Demo::Animation

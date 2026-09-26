@@ -39,6 +39,10 @@ set(CBL_GOOGLETEST_REPOSITORY "https://github.com/google/googletest.git" CACHE S
 set(CBL_GOOGLETEST_TAG "v1.18.0" CACHE STRING "GoogleTest 版本标签")
 set(CBL_SDL3_REPOSITORY "https://github.com/libsdl-org/SDL.git" CACHE STRING "SDL3 仓库地址")
 set(CBL_SDL3_TAG "release-3.4.16" CACHE STRING "SDL3 版本标签")
+set(CBL_GLM_REPOSITORY "https://github.com/g-truc/glm.git" CACHE STRING "glm 仓库地址")
+set(CBL_GLM_TAG "1.0.3" CACHE STRING "glm 版本标签")
+set(CBL_STB_REPOSITORY "https://github.com/nothings/stb.git" CACHE STRING "stb 仓库地址")
+set(CBL_STB_TAG "2c980bb59875b0d32144a71867fbdebb2f77cd20" CACHE STRING "stb 提交")
 set(CBL_CGLTF_REPOSITORY "https://github.com/jkuhlmann/cgltf.git" CACHE STRING "cgltf 仓库地址")
 set(CBL_CGLTF_TAG "v1.15" CACHE STRING "cgltf 版本标签")
 

@@ -7,8 +7,8 @@
 
 #include <Asset/SkinnedVertex.h>
 
-#include <Math/Mat4.h>
-#include <Math/Vec3.h>
+#include <Math/Types.h>
+#include <Math/Types.h>
 
 #include <cstdint>
 #include <string>

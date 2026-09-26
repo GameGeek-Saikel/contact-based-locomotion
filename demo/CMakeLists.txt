@@ -26,17 +26,30 @@ FetchContent_Declare(cgltf
     GIT_SHALLOW    TRUE
 )
 
-FetchContent_MakeAvailable(SDL3 cgltf)
+# ===== glm（数学，header-only）=====
+set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(GLM_BUILD_LIBRARY OFF CACHE BOOL "" FORCE)
+set(GLM_BUILD_INSTALL OFF CACHE BOOL "" FORCE)
+
+FetchContent_Declare(glm
+    GIT_REPOSITORY ${CBL_GLM_REPOSITORY}
+    GIT_TAG        ${CBL_GLM_TAG}
+    GIT_SHALLOW    TRUE
+)
+
+FetchContent_MakeAvailable(SDL3 cgltf glm)
 
 add_executable(CBLDemo
     src/main.cpp
     src/Animation/AnimationPlayer.cpp
     src/Asset/GltfLoader.cpp
+    src/Core/CommandLine.cpp
+    src/Core/FrameInput.cpp
+    src/Core/Screenshot.cpp
     src/Core/Window.cpp
     src/Debug/CharacterDebugView.cpp
     src/Debug/DebugDraw.cpp
     src/Gl/GlApi.cpp
-    src/Math/Mat4.cpp
     src/Render/ImageWriter.cpp
     src/Render/Mesh.cpp
     src/Render/MeshBuilder.cpp
@@ -62,9 +75,13 @@ target_include_directories(CBLDemo
         ${cgltf_SOURCE_DIR}
 )
 
+# glm 默认构造不初始化；手册 3.13.2 要求对象始终初始化。
+target_compile_definitions(CBLDemo PRIVATE GLM_FORCE_CTOR_INIT GLM_ENABLE_EXPERIMENTAL)
+
 target_link_libraries(CBLDemo
     PRIVATE
         SDL3::SDL3
+        glm::glm
 )
 
 if(WIN32)

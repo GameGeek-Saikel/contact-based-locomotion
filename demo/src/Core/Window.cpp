@@ -108,8 +108,6 @@ Window::Window(const WindowConfig& InConfig)
 
     SDL_GL_SetSwapInterval(InConfig.bVSync ? 1 : 0);
 
-    Width = InConfig.Width;
-    Height = InConfig.Height;
 }
 
 Window::~Window()
@@ -137,16 +135,6 @@ bool Window::IsValid() const noexcept
 SDL_Window* Window::GetHandle() const noexcept
 {
     return Handle;
-}
-
-int32_t Window::GetWidth() const noexcept
-{
-    return Width;
-}
-
-int32_t Window::GetHeight() const noexcept
-{
-    return Height;
 }
 
 int32_t Window::GetGlMajor() const noexcept

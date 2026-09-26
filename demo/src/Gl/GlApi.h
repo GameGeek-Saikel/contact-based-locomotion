@@ -5,7 +5,7 @@
 //
 // Windows 的 <GL/gl.h> 只暴露 OpenGL 1.1，1.5 以上的入口点必须在运行时取得。
 // 这里用一张 X 宏表集中声明、定义并加载全部所需入口点，避免函数指针与
-// 加载代码三处不同步。
+// 加载代码三处不同步。表中只列本项目实际调用的入口点。
 
 #pragma once
 
@@ -39,6 +39,8 @@ using Intptr = std::ptrdiff_t;
 using Char = char;
 
 /// 全量入口点表：Ret 返回类型，Name 去掉 gl 前缀的名字，Args 形参表。
+///
+/// 这份表同时驱动声明、定义与加载三处，因此新增入口点只需在此追加一行。
 #define CBL_GL_FUNCTION_LIST(X)                                                                          \
     X(void, Clear, (GLbitfield Mask))                                                                    \
     X(void, ClearColor, (GLfloat Red, GLfloat Green, GLfloat Blue, GLfloat Alpha))                       \
@@ -48,13 +50,8 @@ using Char = char;
     X(void, DepthFunc, (GLenum Function))                                                                \
     X(void, CullFace, (GLenum Mode))                                                                     \
     X(void, FrontFace, (GLenum Mode))                                                                    \
-    X(void, BlendFunc, (GLenum SourceFactor, GLenum DestinationFactor))                                   \
-    X(void, PolygonMode, (GLenum Face, GLenum Mode))                                                      \
-    X(void, Finish, (void))                                                                              \
     X(GLenum, GetError, (void))                                                                          \
     X(const GLubyte*, GetString, (GLenum Name))                                                          \
-    X(void, GetIntegerv, (GLenum Name, GLint* OutData))                                                   \
-    X(void, GetFloatv, (GLenum Name, GLfloat* OutData))                                                   \
     X(void, PixelStorei, (GLenum Name, GLint Value))                                                      \
     X(void, ReadPixels,                                                                                   \
       (GLint X, GLint Y, GLsizei Width, GLsizei Height, GLenum Format, GLenum Type, void* Pixels))         \
@@ -73,11 +70,7 @@ using Char = char;
     X(void, DeleteProgram, (GLuint Program))                                                             \
     X(void, UseProgram, (GLuint Program))                                                                \
     X(GLint, GetUniformLocation, (GLuint Program, const Char* Name))                                      \
-    X(void, Uniform1i, (GLint Location, GLint Value))                                                     \
-    X(void, Uniform1f, (GLint Location, GLfloat Value))                                                   \
     X(void, Uniform3fv, (GLint Location, GLsizei Count, const GLfloat* Value))                             \
-    X(void, Uniform4fv, (GLint Location, GLsizei Count, const GLfloat* Value))                             \
-    X(void, UniformMatrix3fv, (GLint Location, GLsizei Count, GLboolean Transpose, const GLfloat* Value))  \
     X(void, UniformMatrix4fv, (GLint Location, GLsizei Count, GLboolean Transpose, const GLfloat* Value))  \
     X(void, GenBuffers, (GLsizei Count, GLuint* OutBuffers))                                              \
     X(void, BindBuffer, (GLenum Target, GLuint Buffer))                                                   \
@@ -88,20 +81,10 @@ using Char = char;
     X(void, BindVertexArray, (GLuint Array))                                                              \
     X(void, DeleteVertexArrays, (GLsizei Count, const GLuint* Arrays))                                    \
     X(void, EnableVertexAttribArray, (GLuint Index))                                                       \
-    X(void, DisableVertexAttribArray, (GLuint Index))                                                      \
     X(void, VertexAttribPointer,                                                                          \
       (GLuint Index, GLint Size, GLenum Type, GLboolean Normalized, GLsizei Stride, const void* Pointer))  \
     X(void, DrawElements, (GLenum Mode, GLsizei Count, GLenum Type, const void* Indices))                  \
-    X(void, DrawArrays, (GLenum Mode, GLint First, GLsizei Count))                                         \
-    X(void, GenTextures, (GLsizei Count, GLuint* OutTextures))                                            \
-    X(void, DeleteTextures, (GLsizei Count, const GLuint* Textures))                                       \
-    X(void, BindTexture, (GLenum Target, GLuint Texture))                                                  \
-    X(void, ActiveTexture, (GLenum Texture))                                                               \
-    X(void, TexImage2D,                                                                                    \
-      (GLenum Target, GLint Level, GLint InternalFormat, GLsizei Width, GLsizei Height, GLint Border,       \
-       GLenum Format, GLenum Type, const void* Pixels))                                                    \
-    X(void, TexParameteri, (GLenum Target, GLenum Name, GLint Value))                                      \
-    X(void, GenerateMipmap, (GLenum Target))
+    X(void, DrawArrays, (GLenum Mode, GLint First, GLsizei Count))
 
 #define CBL_DECLARE_GL_FUNCTION(Ret, Name, Args) extern Ret(CBL_GL_API* Gl##Name) Args;
 CBL_GL_FUNCTION_LIST(CBL_DECLARE_GL_FUNCTION)

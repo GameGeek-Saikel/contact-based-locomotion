@@ -5,7 +5,8 @@
 
 #pragma once
 
-#include <Math/Vec3.h>
+#include <Math/Types.h>
+#include <Render/VertexLayout.h>
 
 #include <cstddef>
 #include <type_traits>
@@ -31,4 +32,28 @@ struct SkinnedVertex
 
 static_assert(std::is_trivially_copyable_v<SkinnedVertex>, "蒙皮顶点必须可平凡复制以支持批量上传");
 static_assert(sizeof(SkinnedVertex) == 68U, "蒙皮顶点必须紧凑，避免隐式填充");
+
+/// 属性位置索引，须与蒙皮着色器中的 layout 限定符一致。
+inline constexpr uint32_t SkinnedAttributePosition{0};
+inline constexpr uint32_t SkinnedAttributeNormal{1};
+inline constexpr uint32_t SkinnedAttributeColor{2};
+inline constexpr uint32_t SkinnedAttributeJointIndices{3};
+inline constexpr uint32_t SkinnedAttributeJointWeights{4};
+
+/// @return 蒙皮顶点的属性布局。
+[[nodiscard]] inline Render::VertexLayout GetSkinnedVertexLayout() noexcept
+{
+    using Render::VertexAttribute;
+    using Render::VertexLayout;
+
+    static constexpr VertexAttribute Attributes[]{
+        {SkinnedAttributePosition, 3, static_cast<uint32_t>(offsetof(SkinnedVertex, Position))},
+        {SkinnedAttributeNormal, 3, static_cast<uint32_t>(offsetof(SkinnedVertex, Normal))},
+        {SkinnedAttributeColor, 3, static_cast<uint32_t>(offsetof(SkinnedVertex, Color))},
+        {SkinnedAttributeJointIndices, 4, static_cast<uint32_t>(offsetof(SkinnedVertex, JointIndices))},
+        {SkinnedAttributeJointWeights, 4, static_cast<uint32_t>(offsetof(SkinnedVertex, JointWeights))},
+    };
+
+    return VertexLayout{static_cast<int32_t>(sizeof(SkinnedVertex)), Attributes, 5U};
+}
 }  // namespace Cbl::Demo::Asset

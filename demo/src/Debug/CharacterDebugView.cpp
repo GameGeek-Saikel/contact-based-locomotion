@@ -35,7 +35,7 @@ namespace
 /// 从变换矩阵中取出平移分量。
 [[nodiscard]] Math::Vec3 TranslationOf(const Math::Mat4& InMatrix) noexcept
 {
-    return Math::Vec3{InMatrix.Data[12], InMatrix.Data[13], InMatrix.Data[14]};
+    return Math::Vec3{InMatrix[3]};
 }
 
 constexpr Math::Vec3 SkeletonColor{0.30F, 0.75F, 0.95F};
@@ -137,7 +137,7 @@ void CharacterDebugView::UpdateProbe(FootProbe& OutProbe, int32_t InNode, const 
         OutProbe.Point = Hit.Point;
         OutProbe.Normal = Hit.Normal;
         OutProbe.Material = Hit.Material;
-        OutProbe.Clearance = OutProbe.Origin.Y - Hit.Point.Y;
+        OutProbe.Clearance = OutProbe.Origin.y - Hit.Point.y;
     }
 }
 
@@ -229,7 +229,7 @@ void CharacterDebugView::Emit(DebugDraw& InOutDraw, const EmitInput& InInput) no
             {
                 InOutDraw.AddLine(
                     InProbe.Origin,
-                    Math::Vec3{InProbe.Origin.X, InProbe.Origin.Y - ProbeDistance, InProbe.Origin.Z},
+                    Math::Vec3{InProbe.Origin.x, InProbe.Origin.y - ProbeDistance, InProbe.Origin.z},
                     MissColor);
             }
         };
@@ -263,10 +263,5 @@ const FootProbe& CharacterDebugView::GetLeftProbe() const noexcept
 const FootProbe& CharacterDebugView::GetRightProbe() const noexcept
 {
     return RightProbe;
-}
-
-bool CharacterDebugView::IsInitialized() const noexcept
-{
-    return AssetPtr != nullptr;
 }
 }  // namespace Cbl::Demo::Debug

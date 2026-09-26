@@ -87,12 +87,7 @@ bool ReadAccessorFloats(const cgltf_accessor* InAccessor, int32_t InComponentCou
 /// 把 cgltf 的 16 个 float 转成本项目的列主序矩阵。
 Math::Mat4 ToMat4(const cgltf_float* InValues) noexcept
 {
-    Math::Mat4 Result{};
-    for (int32_t Index{0}; Index < 16; ++Index)
-    {
-        Result.Data[Index] = InValues[Index];
-    }
-    return Result;
+    return glm::make_mat4(InValues);
 }
 
 /// 取节点局部变换（含 TRS 组合）。
@@ -253,7 +248,7 @@ Math::Mat4 GlobalTransformOf(
     const Math::Mat4 Local{InLocals[static_cast<size_t>(InNode)]};
     const int32_t Parent{InParents[static_cast<size_t>(InNode)]};
     const Math::Mat4 Result{
-        Parent >= 0 ? Math::Multiply(GlobalTransformOf(Parent, InLocals, InParents, InOutCache, InOutResolved), Local)
+        Parent >= 0 ? (GlobalTransformOf(Parent, InLocals, InParents, InOutCache, InOutResolved) * Local)
                     : Local};
 
     InOutCache[static_cast<size_t>(InNode)] = Result;
@@ -341,7 +336,10 @@ bool LoadGltf(const char* InFilePath, GltfAsset& OutAsset) noexcept
 
         if (Source.has_matrix)
         {
-            Math::DecomposeTrs(LocalTransformOf(Source), Translation, Rotation, Scale);
+            if (!Math::DecomposeTrs(LocalTransformOf(Source), Translation, Rotation, Scale))
+            {
+                std::fprintf(stderr, "GltfLoader: 节点 %zu 的矩阵无法分解，改用默认 TRS。\n", NodeIndex);
+            }
         }
         else
         {
@@ -351,7 +349,7 @@ bool LoadGltf(const char* InFilePath, GltfAsset& OutAsset) noexcept
             }
             if (Source.has_rotation)
             {
-                Rotation = Math::Quat{Source.rotation[0], Source.rotation[1], Source.rotation[2], Source.rotation[3]};
+                Rotation = Math::FromXyzw(Source.rotation[0], Source.rotation[1], Source.rotation[2], Source.rotation[3]);
             }
             if (Source.has_scale)
             {
@@ -362,7 +360,7 @@ bool LoadGltf(const char* InFilePath, GltfAsset& OutAsset) noexcept
         OutAsset.NodeTranslations[NodeIndex] = Translation;
         OutAsset.NodeRotations[NodeIndex] = Rotation;
         OutAsset.NodeScales[NodeIndex] = Scale;
-        OutAsset.NodeLocalTransforms[NodeIndex] = Math::FromTrs(Translation, Rotation, Scale);
+        OutAsset.NodeLocalTransforms[NodeIndex] = Math::ComposeTrs(Translation, Rotation, Scale);
 
         for (cgltf_size ChildIndex{0}; ChildIndex < Data->nodes[NodeIndex].children_count; ++ChildIndex)
         {
@@ -466,13 +464,13 @@ bool LoadGltf(const char* InFilePath, GltfAsset& OutAsset) noexcept
         OutAsset.BoundsMax = OutAsset.Vertices[0].Position;
         for (const SkinnedVertex& Vertex : OutAsset.Vertices)
         {
-            OutAsset.BoundsMin.X = Vertex.Position.X < OutAsset.BoundsMin.X ? Vertex.Position.X : OutAsset.BoundsMin.X;
-            OutAsset.BoundsMin.Y = Vertex.Position.Y < OutAsset.BoundsMin.Y ? Vertex.Position.Y : OutAsset.BoundsMin.Y;
-            OutAsset.BoundsMin.Z = Vertex.Position.Z < OutAsset.BoundsMin.Z ? Vertex.Position.Z : OutAsset.BoundsMin.Z;
+            OutAsset.BoundsMin.x = Vertex.Position.x < OutAsset.BoundsMin.x ? Vertex.Position.x : OutAsset.BoundsMin.x;
+            OutAsset.BoundsMin.y = Vertex.Position.y < OutAsset.BoundsMin.y ? Vertex.Position.y : OutAsset.BoundsMin.y;
+            OutAsset.BoundsMin.z = Vertex.Position.z < OutAsset.BoundsMin.z ? Vertex.Position.z : OutAsset.BoundsMin.z;
 
-            OutAsset.BoundsMax.X = Vertex.Position.X > OutAsset.BoundsMax.X ? Vertex.Position.X : OutAsset.BoundsMax.X;
-            OutAsset.BoundsMax.Y = Vertex.Position.Y > OutAsset.BoundsMax.Y ? Vertex.Position.Y : OutAsset.BoundsMax.Y;
-            OutAsset.BoundsMax.Z = Vertex.Position.Z > OutAsset.BoundsMax.Z ? Vertex.Position.Z : OutAsset.BoundsMax.Z;
+            OutAsset.BoundsMax.x = Vertex.Position.x > OutAsset.BoundsMax.x ? Vertex.Position.x : OutAsset.BoundsMax.x;
+            OutAsset.BoundsMax.y = Vertex.Position.y > OutAsset.BoundsMax.y ? Vertex.Position.y : OutAsset.BoundsMax.y;
+            OutAsset.BoundsMax.z = Vertex.Position.z > OutAsset.BoundsMax.z ? Vertex.Position.z : OutAsset.BoundsMax.z;
         }
     }
 
@@ -485,12 +483,12 @@ bool LoadGltf(const char* InFilePath, GltfAsset& OutAsset) noexcept
         OutAsset.Animations.size());
     std::printf(
         "GltfLoader: 包围盒 min=(%.3f, %.3f, %.3f) max=(%.3f, %.3f, %.3f)\n",
-        static_cast<double>(OutAsset.BoundsMin.X),
-        static_cast<double>(OutAsset.BoundsMin.Y),
-        static_cast<double>(OutAsset.BoundsMin.Z),
-        static_cast<double>(OutAsset.BoundsMax.X),
-        static_cast<double>(OutAsset.BoundsMax.Y),
-        static_cast<double>(OutAsset.BoundsMax.Z));
+        static_cast<double>(OutAsset.BoundsMin.x),
+        static_cast<double>(OutAsset.BoundsMin.y),
+        static_cast<double>(OutAsset.BoundsMin.z),
+        static_cast<double>(OutAsset.BoundsMax.x),
+        static_cast<double>(OutAsset.BoundsMax.y),
+        static_cast<double>(OutAsset.BoundsMax.z));
 
     cgltf_free(Data);
     return true;

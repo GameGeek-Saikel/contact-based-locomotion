@@ -39,9 +39,6 @@ public:
     /// 绘制一帧。
     void Render(const Scene::Camera& InCamera, int32_t InWidth, int32_t InHeight) noexcept;
 
-    /// @return 是否已完成初始化。
-    [[nodiscard]] bool IsReady() const noexcept;
-
 private:
     Shader SurfaceShader;
     Mesh SolidMesh;

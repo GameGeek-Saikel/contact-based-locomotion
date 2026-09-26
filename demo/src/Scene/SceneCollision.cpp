@@ -50,7 +50,7 @@ SurfaceHit SceneCollision::RaycastDown(const Math::Vec3& InOrigin, float InMaxDi
             BestDistance = InDistance;
             Best.bHit = true;
             Best.Distance = InDistance;
-            Best.Point = Math::Vec3{InOrigin.X, InHeight, InOrigin.Z};
+            Best.Point = Math::Vec3{InOrigin.x, InHeight, InOrigin.z};
             Best.Normal = Math::Vec3{0.0F, 1.0F, 0.0F};
             Best.Material = InMaterial;
         }
@@ -58,19 +58,19 @@ SurfaceHit SceneCollision::RaycastDown(const Math::Vec3& InOrigin, float InMaxDi
 
     for (const GroundRegion& Region : GroundRegions)
     {
-        if ((InOrigin.X >= Region.MinX) && (InOrigin.X <= Region.MaxX) && (InOrigin.Z >= Region.MinZ) &&
-            (InOrigin.Z <= Region.MaxZ))
+        if ((InOrigin.x >= Region.MinX) && (InOrigin.x <= Region.MaxX) && (InOrigin.z >= Region.MinZ) &&
+            (InOrigin.z <= Region.MaxZ))
         {
-            Consider(InOrigin.Y - Region.Height, Region.Height, Region.Material);
+            Consider(InOrigin.y - Region.Height, Region.Height, Region.Material);
         }
     }
 
     for (const Box& Candidate : Boxes)
     {
-        if ((InOrigin.X >= Candidate.Min.X) && (InOrigin.X <= Candidate.Max.X) && (InOrigin.Z >= Candidate.Min.Z) &&
-            (InOrigin.Z <= Candidate.Max.Z))
+        if ((InOrigin.x >= Candidate.Min.x) && (InOrigin.x <= Candidate.Max.x) && (InOrigin.z >= Candidate.Min.z) &&
+            (InOrigin.z <= Candidate.Max.z))
         {
-            Consider(InOrigin.Y - Candidate.Max.Y, Candidate.Max.Y, Candidate.Material);
+            Consider(InOrigin.y - Candidate.Max.y, Candidate.Max.y, Candidate.Material);
         }
     }
 

@@ -7,7 +7,7 @@
 
 #include <Asset/GltfAsset.h>
 #include <Debug/DebugDraw.h>
-#include <Math/Mat4.h>
+#include <Math/Types.h>
 #include <Scene/SceneCollision.h>
 
 #include <cstdint>
@@ -74,9 +74,6 @@ public:
 
     /// @return 右足探针结果。
     [[nodiscard]] const FootProbe& GetRightProbe() const noexcept;
-
-    /// @return 是否已完成初始化。
-    [[nodiscard]] bool IsInitialized() const noexcept;
 
 private:
     /// 单个足端的探针探测距离，单位 m。

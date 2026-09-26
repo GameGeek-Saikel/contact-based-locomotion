@@ -1,0 +1,148 @@
+# 第三方组件与许可
+
+本项目采用 MIT 许可（见 [LICENSE](./LICENSE)）。下列第三方组件随本项目一同使用或分发，
+各自的版权声明与许可文本如下。
+
+> **结论：不存在许可证污染。** 下列组件全部为**宽松许可（permissive）**——MIT、BSD-3-Clause、
+> Zlib、CC0。其中没有任何 copyleft 许可（GPL / LGPL / AGPL / SSPL），因此不会要求本项目
+> 以相同许可开源其自身代码。MIT、BSD 与 Zlib 均要求保留版权声明与许可文本，故本文件随分发提供。
+
+## 组件清单
+
+| 组件 | 版本 | 许可证 | 版权 | 用途 | 分发形式 |
+|---|---|---|---|---|---|
+| [OpenGL Mathematics (glm)](https://github.com/g-truc/glm) | 1.0.3 | MIT（双许可之选项） | © 2005–2026 G-Truc Creation | 向量、矩阵、四元数数学 | 配置期拉取；头文件编译进二进制 |
+| [cgltf](https://github.com/jkuhlmann/cgltf) | v1.15 | MIT | © 2018–2021 Johannes Kuhlmann | glTF 2.0 解析 | 配置期拉取；编译进二进制 |
+| [SDL 3](https://github.com/libsdl-org/SDL) | 3.4.16 | Zlib | © 1997–2026 Sam Lantinga | 窗口、输入、OpenGL 上下文 | 配置期拉取；静态链接进二进制 |
+| [GoogleTest](https://github.com/google/googletest) | 1.18.0 | BSD-3-Clause | © 2008 Google Inc. | 单元测试 | 配置期拉取；仅测试目标，不进发布产物 |
+| [Universal Animation Library](https://quaternius.com) | — | CC0 1.0 | Quaternius | 角色模型与 43 条动画 | 随仓库分发（`demo/assets/`） |
+
+## 需要留意的四点
+
+1. **glm 为双许可**（Happy Bunny License 或 MIT）。本项目选择 **MIT** 分支；Happy Bunny 中
+   关于军事用途的表述属请求性质，选择 MIT 时不受其约束。
+2. **BSD-3-Clause（GoogleTest）的「禁止背书」条款**：不得以 Google 的名义为本项目做推广。
+3. **Zlib（SDL 3）**：若分发**修改过的** SDL 3，必须标明已修改且不得冒充官方版本。
+   本项目未修改 SDL 3，分发的即为官方上游版本。
+4. **CC0 1.0（Universal Animation Library）**：属公共领域奉献，法律上无需署名；
+   本项目仍志愿署名作者 Quaternius。
+
+## 许可证全文
+
+### MIT —— glm
+
+Copyright (c) 2005 - G-Truc Creation
+
+Copyright (c) 2005 - G-Truc Creation
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+### MIT —— cgltf
+
+Copyright (c) 2018-2021 Johannes Kuhlmann
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+### Zlib —— SDL 3
+
+Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
+  
+This software is provided 'as-is', without any express or implied
+warranty.  In no event will the authors be held liable for any damages
+arising from the use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it
+freely, subject to the following restrictions:
+  
+1. The origin of this software must not be misrepresented; you must not
+   claim that you wrote the original software. If you use this software
+   in a product, an acknowledgment in the product documentation would be
+   appreciated but is not required. 
+2. Altered source versions must be plainly marked as such, and must not be
+   misrepresented as being the original software.
+3. This notice may not be removed or altered from any source distribution.
+
+### BSD-3-Clause —— GoogleTest
+
+Copyright 2008, Google Inc.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+    * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+    * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+### CC0 1.0 Universal —— Universal Animation Library
+
+Creative Commons Legal Code
+
+CC0 1.0 Universal
+
+    CREATIVE COMMONS CORPORATION IS NOT A LAW FIRM AND DOES NOT PROVIDE
+    LEGAL SERVICES. COPYING, DISTRIBUTING, OR OTHERWISE USING THIS WORK
+    DOES NOT CREATE AN ATTORNEY-CLIENT RELATIONSHIP.
+
+Statement of Purpose
+
+The laws of most jurisdictions throughout the world automatically confer
+exclusive Copyright and Related Rights (defined below) upon the creator and
+subsequent owner(s) of an original work of authorship and/or a database.
+
+Certain owners wish to permanently relinquish those rights to a Work for the
+purpose of contributing to a commons of creative, cultural and scientific
+works ("Commons") that the public can reliably and without fear of later
+claims of infringement build upon, modify, incorporate in other works, reuse
+and redistribute as freely as possible in any form whatsoever and for any
+purposes, including without limitation commercial purposes.
+
+To the greatest extent permitted by, but not in contravention of, applicable
+law, Affirmer hereby overtly, fully, permanently, irrevocably and
+unconditionally waives, abandons, and surrenders all of Affirmer's Copyright
+and Related Rights and associated claims and causes of action, whether now
+known or unknown, in the Work.
+
+完整法律文本见 <https://creativecommons.org/publicdomain/zero/1.0/legalcode>。
+
+---

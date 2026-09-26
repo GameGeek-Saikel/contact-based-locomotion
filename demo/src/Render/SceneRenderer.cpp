@@ -29,7 +29,7 @@ Math::Mat4 MakeViewProjection(const Scene::Camera& InCamera, int32_t InWidth, in
     const int32_t SafeHeight{InHeight > 0 ? InHeight : 1};
     const float AspectRatio{static_cast<float>(SafeWidth) / static_cast<float>(SafeHeight)};
 
-    return Math::Multiply(InCamera.GetProjectionMatrix(AspectRatio), InCamera.GetViewMatrix());
+    return InCamera.GetProjectionMatrix(AspectRatio) * InCamera.GetViewMatrix();
 }
 
 bool SceneRenderer::Initialize(const Scene::TestScene& InScene) noexcept
@@ -69,10 +69,5 @@ void SceneRenderer::Render(const Scene::Camera& InCamera, int32_t InWidth, int32
 
     SolidMesh.Draw();
     LineMesh.Draw();
-}
-
-bool SceneRenderer::IsReady() const noexcept
-{
-    return SurfaceShader.IsValid() && SolidMesh.IsValid() && LineMesh.IsValid();
 }
 }  // namespace Cbl::Demo::Render

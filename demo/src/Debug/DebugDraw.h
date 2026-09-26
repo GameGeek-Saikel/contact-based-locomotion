@@ -8,8 +8,8 @@
 
 #pragma once
 
-#include <Math/Mat4.h>
-#include <Math/Vec3.h>
+#include <Math/Types.h>
+#include <Math/Types.h>
 #include <Render/Shader.h>
 
 #include <cstdint>
@@ -60,17 +60,6 @@ public:
 
     /// 画一个从 InFrom 指向 InTo 的箭头。
     void AddArrow(const Math::Vec3& InFrom, const Math::Vec3& InTo, const Math::Vec3& InColor, float InHeadSize) noexcept;
-
-    /// 画一个圆。
-    void AddCircle(
-        const Math::Vec3& InCenter,
-        const Math::Vec3& InNormal,
-        float InRadius,
-        const Math::Vec3& InColor,
-        int32_t InSegments) noexcept;
-
-    /// 画一个轴对齐包围盒的十二条棱。
-    void AddAabb(const Math::Vec3& InMin, const Math::Vec3& InMax, const Math::Vec3& InColor) noexcept;
 
     /// 上传并绘制本帧累积的全部线段。
     void Submit(const Math::Mat4& InViewProjection) noexcept;

@@ -9,25 +9,6 @@
 
 namespace Cbl::Demo::Render
 {
-void AddTriangle(
-    MeshData& InOutMesh,
-    const Math::Vec3& InP0,
-    const Math::Vec3& InP1,
-    const Math::Vec3& InP2,
-    const Math::Vec3& InNormal,
-    const Math::Vec3& InColor)
-{
-    const uint32_t Base{static_cast<uint32_t>(InOutMesh.Vertices.size())};
-
-    InOutMesh.Vertices.push_back(Vertex{InP0, InNormal, InColor});
-    InOutMesh.Vertices.push_back(Vertex{InP1, InNormal, InColor});
-    InOutMesh.Vertices.push_back(Vertex{InP2, InNormal, InColor});
-
-    InOutMesh.Indices.push_back(Base);
-    InOutMesh.Indices.push_back(Base + 1U);
-    InOutMesh.Indices.push_back(Base + 2U);
-}
-
 void AddQuad(
     MeshData& InOutMesh,
     const Math::Vec3& InP0,
@@ -59,12 +40,12 @@ void AddBox(
     const Math::Vec3& InHalfExtents,
     const Math::Vec3& InColor)
 {
-    const float MinX{InCenter.X - InHalfExtents.X};
-    const float MaxX{InCenter.X + InHalfExtents.X};
-    const float MinY{InCenter.Y - InHalfExtents.Y};
-    const float MaxY{InCenter.Y + InHalfExtents.Y};
-    const float MinZ{InCenter.Z - InHalfExtents.Z};
-    const float MaxZ{InCenter.Z + InHalfExtents.Z};
+    const float MinX{InCenter.x - InHalfExtents.x};
+    const float MaxX{InCenter.x + InHalfExtents.x};
+    const float MinY{InCenter.y - InHalfExtents.y};
+    const float MaxY{InCenter.y + InHalfExtents.y};
+    const float MinZ{InCenter.z - InHalfExtents.z};
+    const float MaxZ{InCenter.z + InHalfExtents.z};
 
     const Math::Vec3 Up{0.0F, 1.0F, 0.0F};
     const Math::Vec3 Down{0.0F, -1.0F, 0.0F};
@@ -88,11 +69,11 @@ void AddGroundPatch(
     float InHalfSizeZ,
     const Math::Vec3& InColor)
 {
-    const float MinX{InCenter.X - InHalfSizeX};
-    const float MaxX{InCenter.X + InHalfSizeX};
-    const float MinZ{InCenter.Z - InHalfSizeZ};
-    const float MaxZ{InCenter.Z + InHalfSizeZ};
-    const float Height{InCenter.Y};
+    const float MinX{InCenter.x - InHalfSizeX};
+    const float MaxX{InCenter.x + InHalfSizeX};
+    const float MinZ{InCenter.z - InHalfSizeZ};
+    const float MaxZ{InCenter.z + InHalfSizeZ};
+    const float Height{InCenter.y};
 
     AddQuad(
         InOutMesh,
@@ -118,7 +99,7 @@ void AddRamp(
 
     const Math::Vec3 SlopeEdgeX{InEndX - InStartX, InEndY - InStartY, 0.0F};
     const Math::Vec3 SlopeEdgeZ{0.0F, 0.0F, Z1 - Z0};
-    const Math::Vec3 SlopeNormal{Math::Normalize(Math::Cross(SlopeEdgeZ, SlopeEdgeX))};
+    const Math::Vec3 SlopeNormal{Math::SafeNormalize(glm::cross(SlopeEdgeZ, SlopeEdgeX))};
 
     AddQuad(
         InOutMesh,

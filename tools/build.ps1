@@ -104,6 +104,8 @@ if ($SshGit)
     $ExtraArgs += '-DCBL_GOOGLETEST_REPOSITORY=git@github.com:google/googletest.git'
     $ExtraArgs += '-DCBL_SDL3_REPOSITORY=git@github.com:libsdl-org/SDL.git'
     $ExtraArgs += '-DCBL_CGLTF_REPOSITORY=git@github.com:jkuhlmann/cgltf.git'
+    $ExtraArgs += '-DCBL_GLM_REPOSITORY=git@github.com:g-truc/glm.git'
+    $ExtraArgs += '-DCBL_STB_REPOSITORY=git@github.com:nothings/stb.git'
 }
 
 Push-Location $RepoRoot

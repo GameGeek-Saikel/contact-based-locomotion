@@ -7,9 +7,9 @@
 
 #include <Asset/GltfAsset.h>
 
-#include <Math/Mat4.h>
-#include <Math/Quat.h>
-#include <Math/Vec3.h>
+#include <Math/Types.h>
+#include <Math/Types.h>
+#include <Math/Types.h>
 
 #include <cstdint>
 #include <vector>
@@ -42,12 +42,6 @@ public:
     ///
     /// @param OutJointMatrices 关节矩阵，顺序与 GltfAsset::Skin::JointNodes 一致。
     void Evaluate(std::vector<Math::Mat4>& OutJointMatrices) noexcept;
-
-    /// @return 当前动画索引；-1 表示绑定姿势。
-    [[nodiscard]] int32_t GetClipIndex() const noexcept;
-
-    /// @return 当前播放时间，单位秒。
-    [[nodiscard]] float GetTime() const noexcept;
 
     /// @return 当前动画时长，单位秒。
     [[nodiscard]] float GetDuration() const noexcept;

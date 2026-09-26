@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include <Math/Vec3.h>
+#include <Math/Types.h>
 
 #include <cstddef>
 #include <cstdint>

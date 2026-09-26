@@ -93,8 +93,8 @@ void Camera::PanPixels(
     const float WorldDeltaY{InDeltaYPixels * WorldPerPixel * InSensitivity};
 
     const Math::Vec3 Forward{GetForwardDirection()};
-    const Math::Vec3 Right{Math::Normalize(Math::Cross(Forward, Math::Vec3{0.0F, 1.0F, 0.0F}))};
-    const Math::Vec3 Up{Math::Cross(Right, Forward)};
+    const Math::Vec3 Right{Math::SafeNormalize(glm::cross(Forward, Math::Vec3{0.0F, 1.0F, 0.0F}))};
+    const Math::Vec3 Up{glm::cross(Right, Forward)};
 
     // 场景跟随光标移动，因此注视点朝光标位移的反方向走。
     Target = Target + (Right * -WorldDeltaX) + (Up * WorldDeltaY);
@@ -108,8 +108,8 @@ void Camera::Fly(float InForward, float InRight, float InUp, float InDeltaSecond
     }
 
     const Math::Vec3 Forward{GetForwardDirection()};
-    const Math::Vec3 Right{Math::Normalize(Math::Cross(Forward, Math::Vec3{0.0F, 1.0F, 0.0F}))};
-    const Math::Vec3 Up{Math::Cross(Right, Forward)};
+    const Math::Vec3 Right{Math::SafeNormalize(glm::cross(Forward, Math::Vec3{0.0F, 1.0F, 0.0F}))};
+    const Math::Vec3 Up{glm::cross(Right, Forward)};
 
     const float Step{MoveSpeed * InDeltaSeconds};
     FlyPosition = FlyPosition + (Forward * (InForward * Step)) + (Right * (InRight * Step)) + (Up * (InUp * Step));
@@ -165,24 +165,19 @@ Math::Vec3 Camera::GetForwardDirection() const noexcept
         return DirectionFromAngles(FlyYawRadians, FlyPitchRadians);
     }
 
-    return Math::Normalize(Target - GetEyePosition());
+    return Math::SafeNormalize(Target - GetEyePosition());
 }
 
 Math::Mat4 Camera::GetViewMatrix() const noexcept
 {
     const Math::Vec3 Eye{GetEyePosition()};
-    return Math::LookAt(Eye, Eye + GetForwardDirection(), {0.0F, 1.0F, 0.0F});
+    return glm::lookAt(Eye, Eye + GetForwardDirection(), {0.0F, 1.0F, 0.0F});
 }
 
 Math::Mat4 Camera::GetProjectionMatrix(float InAspectRatio) const noexcept
 {
     const float SafeAspect{InAspectRatio > 0.0F ? InAspectRatio : 1.0F};
-    return Math::Perspective(VerticalFovDegrees * DegreesToRadians, SafeAspect, NearPlane, FarPlane);
-}
-
-float Camera::GetDistance() const noexcept
-{
-    return Distance;
+    return glm::perspective(VerticalFovDegrees * DegreesToRadians, SafeAspect, NearPlane, FarPlane);
 }
 
 float Camera::GetMoveSpeed() const noexcept

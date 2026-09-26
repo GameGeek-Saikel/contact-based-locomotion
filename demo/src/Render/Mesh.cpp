@@ -13,10 +13,11 @@ namespace Cbl::Demo::Render
 {
 namespace
 {
-/// 顶点属性的位置索引，须与着色器中的 layout 限定符一致。
-constexpr uint32_t AttributePosition{0};
-constexpr uint32_t AttributeNormal{1};
-constexpr uint32_t AttributeColor{2};
+/// 把字节偏移转成 GL 需要的指针形式。
+[[nodiscard]] const void* ToOffsetPointer(uint32_t InOffset) noexcept
+{
+    return reinterpret_cast<const void*>(static_cast<uintptr_t>(InOffset));
+}
 }  // namespace
 
 void MeshData::Reset() noexcept
@@ -43,6 +44,54 @@ Mesh::~Mesh()
     }
 }
 
+bool Mesh::Upload(const MeshUploadDesc& InDesc) noexcept
+{
+    if ((InDesc.Vertices == nullptr) || (InDesc.VertexBytes == 0U) || (InDesc.IndexCount == 0U) ||
+        (InDesc.Layout.Attributes == nullptr))
+    {
+        std::fprintf(stderr, "Mesh::Upload 收到无效描述。\n");
+        return false;
+    }
+
+    PrimitiveMode = InDesc.PrimitiveMode;
+    IndexCount = static_cast<int32_t>(InDesc.IndexCount);
+
+    Gl::GlGenVertexArrays(1, &VertexArray);
+    Gl::GlBindVertexArray(VertexArray);
+
+    Gl::GlGenBuffers(1, &VertexBuffer);
+    Gl::GlBindBuffer(GL_ARRAY_BUFFER, VertexBuffer);
+    Gl::GlBufferData(GL_ARRAY_BUFFER, static_cast<Gl::Sizeiptr>(InDesc.VertexBytes), InDesc.Vertices, GL_STATIC_DRAW);
+
+    // 属性设置只写一次，静态与蒙皮顶点共用这条路径。
+    for (size_t Index{0}; Index < InDesc.Layout.AttributeCount; ++Index)
+    {
+        const VertexAttribute& Attribute{InDesc.Layout.Attributes[Index]};
+        Gl::GlEnableVertexAttribArray(Attribute.Index);
+        Gl::GlVertexAttribPointer(
+            Attribute.Index,
+            Attribute.ComponentCount,
+            GL_FLOAT,
+            GL_FALSE,
+            InDesc.Layout.Stride,
+            ToOffsetPointer(Attribute.ByteOffset));
+    }
+
+    if (InDesc.Indices != nullptr)
+    {
+        Gl::GlGenBuffers(1, &IndexBuffer);
+        Gl::GlBindBuffer(GL_ELEMENT_ARRAY_BUFFER, IndexBuffer);
+        Gl::GlBufferData(
+            GL_ELEMENT_ARRAY_BUFFER,
+            static_cast<Gl::Sizeiptr>(InDesc.IndexCount * sizeof(uint32_t)),
+            InDesc.Indices,
+            GL_STATIC_DRAW);
+    }
+
+    Gl::GlBindVertexArray(0);
+    return true;
+}
+
 bool Mesh::Upload(const MeshData& InData, uint32_t InPrimitiveMode) noexcept
 {
     if (InData.Vertices.empty() || InData.Indices.empty())
@@ -51,45 +100,15 @@ bool Mesh::Upload(const MeshData& InData, uint32_t InPrimitiveMode) noexcept
         return false;
     }
 
-    PrimitiveMode = InPrimitiveMode;
-    IndexCount = static_cast<int32_t>(InData.Indices.size());
+    MeshUploadDesc Desc{};
+    Desc.Vertices = InData.Vertices.data();
+    Desc.VertexBytes = InData.Vertices.size() * sizeof(Vertex);
+    Desc.Indices = InData.Indices.data();
+    Desc.IndexCount = InData.Indices.size();
+    Desc.Layout = GetStaticVertexLayout();
+    Desc.PrimitiveMode = InPrimitiveMode;
 
-    Gl::GlGenVertexArrays(1, &VertexArray);
-    Gl::GlBindVertexArray(VertexArray);
-
-    Gl::GlGenBuffers(1, &VertexBuffer);
-    Gl::GlBindBuffer(GL_ARRAY_BUFFER, VertexBuffer);
-    Gl::GlBufferData(
-        GL_ARRAY_BUFFER,
-        static_cast<Gl::Sizeiptr>(InData.Vertices.size() * sizeof(Vertex)),
-        InData.Vertices.data(),
-        GL_STATIC_DRAW);
-
-    Gl::GlGenBuffers(1, &IndexBuffer);
-    Gl::GlBindBuffer(GL_ELEMENT_ARRAY_BUFFER, IndexBuffer);
-    Gl::GlBufferData(
-        GL_ELEMENT_ARRAY_BUFFER,
-        static_cast<Gl::Sizeiptr>(InData.Indices.size() * sizeof(uint32_t)),
-        InData.Indices.data(),
-        GL_STATIC_DRAW);
-
-    constexpr int32_t Stride{static_cast<int32_t>(sizeof(Vertex))};
-    constexpr uint32_t NormalOffset{static_cast<uint32_t>(offsetof(Vertex, Normal))};
-    constexpr uint32_t ColorOffset{static_cast<uint32_t>(offsetof(Vertex, Color))};
-
-    Gl::GlEnableVertexAttribArray(AttributePosition);
-    Gl::GlVertexAttribPointer(AttributePosition, 3, GL_FLOAT, GL_FALSE, Stride, nullptr);
-
-    Gl::GlEnableVertexAttribArray(AttributeNormal);
-    Gl::GlVertexAttribPointer(
-        AttributeNormal, 3, GL_FLOAT, GL_FALSE, Stride, reinterpret_cast<const void*>(static_cast<uintptr_t>(NormalOffset)));
-
-    Gl::GlEnableVertexAttribArray(AttributeColor);
-    Gl::GlVertexAttribPointer(
-        AttributeColor, 3, GL_FLOAT, GL_FALSE, Stride, reinterpret_cast<const void*>(static_cast<uintptr_t>(ColorOffset)));
-
-    Gl::GlBindVertexArray(0);
-    return true;
+    return Upload(Desc);
 }
 
 void Mesh::Draw() const noexcept
@@ -107,5 +126,10 @@ void Mesh::Draw() const noexcept
 bool Mesh::IsValid() const noexcept
 {
     return VertexArray != 0;
+}
+
+int32_t Mesh::GetIndexCount() const noexcept
+{
+    return IndexCount;
 }
 }  // namespace Cbl::Demo::Render

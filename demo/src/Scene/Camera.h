@@ -5,8 +5,8 @@
 
 #pragma once
 
-#include <Math/Mat4.h>
-#include <Math/Vec3.h>
+#include <Math/Types.h>
+#include <Math/Types.h>
 
 #include <cstdint>
 
@@ -85,9 +85,6 @@ public:
     /// @param InAspectRatio 宽高比，必须为正。
     /// @return 投影矩阵。
     [[nodiscard]] Math::Mat4 GetProjectionMatrix(float InAspectRatio) const noexcept;
-
-    /// @return 当前轨道观察距离。
-    [[nodiscard]] float GetDistance() const noexcept;
 
     /// @return 当前飞行速度，单位 m/s。
     [[nodiscard]] float GetMoveSpeed() const noexcept;

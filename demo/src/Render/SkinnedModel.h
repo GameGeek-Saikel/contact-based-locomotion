@@ -7,7 +7,8 @@
 
 #include <Asset/GltfAsset.h>
 
-#include <Math/Mat4.h>
+#include <Math/Types.h>
+#include <Render/Mesh.h>
 #include <Render/Shader.h>
 
 #include <cstdint>
@@ -16,11 +17,13 @@
 namespace Cbl::Demo::Render
 {
 /// 拥有蒙皮网格缓冲与蒙皮着色器的绘制对象。
+///
+/// 缓冲与属性设置复用 Mesh，本类只负责蒙皮着色器与关节矩阵上传。
 class SkinnedModel
 {
 public:
     SkinnedModel() = default;
-    ~SkinnedModel();
+    ~SkinnedModel() = default;
 
     SkinnedModel(const SkinnedModel&) = delete;
     SkinnedModel& operator=(const SkinnedModel&) = delete;
@@ -35,25 +38,15 @@ public:
 
     /// 绘制。
     ///
-    /// @param InModel            角色在世界空间的变换。
-    /// @param InViewProjection   观察投影矩阵。
+    /// @param InModel          角色在世界空间的变换。
+    /// @param InViewProjection 观察投影矩阵。
     void Render(const Math::Mat4& InModel, const Math::Mat4& InViewProjection) noexcept;
 
     /// @return 资源是否就绪。
     [[nodiscard]] bool IsReady() const noexcept;
 
 private:
-    /// 顶点属性位置索引，须与着色器中的 layout 限定符一致。
-    static constexpr uint32_t AttributePosition{0};
-    static constexpr uint32_t AttributeNormal{1};
-    static constexpr uint32_t AttributeColor{2};
-    static constexpr uint32_t AttributeJointIndices{3};
-    static constexpr uint32_t AttributeJointWeights{4};
-
     Shader Program;
-    uint32_t VertexArray{0};
-    uint32_t VertexBuffer{0};
-    uint32_t IndexBuffer{0};
-    int32_t IndexCount{0};
+    Mesh SkinMesh;
 };
 }  // namespace Cbl::Demo::Render
