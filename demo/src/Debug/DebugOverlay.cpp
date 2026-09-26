@@ -1,4 +1,6 @@
-// Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
 //
 // @file DebugOverlay.cpp
 // @brief 调试 HUD 的实现。
@@ -141,6 +143,10 @@ bool DebugOverlay::Initialize(SDL_Window* InWindow, void* InGlContext) noexcept
         std::fprintf(stderr, "DebugOverlay: ImGui::CreateContext 失败。\n");
         return false;
     }
+
+    // 关闭 imgui.ini 持久化：默认它会写到进程当前工作目录，落地位置随启动方式变化。
+    // HUD 只有一个固定窗口，布局持久化的收益有限，因此直接关闭。
+    ImGui::GetIO().IniFilename = nullptr;
 
     ImGui::StyleColorsDark();
     (void)LoadCjkFont();

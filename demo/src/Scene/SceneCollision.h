@@ -1,4 +1,6 @@
-// Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
 //
 // @file SceneCollision.h
 // @brief 测试场景的最小碰撞表示，供脚部探针等调试查询使用。

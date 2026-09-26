@@ -1,4 +1,6 @@
-// Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
 //
 // @file MeshBuilder.h
 // @brief 程序化几何构建：把盒体、平面、斜坡、台阶与网格线写入 MeshData。

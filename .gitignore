@@ -60,7 +60,8 @@ Desktop.ini
 .DS_Store
 
 # ===== 第三方运行时状态 =====
-# Dear ImGui 的窗口布局，因机器与使用习惯而异
+# Dear ImGui 的窗口布局。程序已关闭该持久化（见 DebugOverlay::Initialize），
+# 这里保留规则以防历史产物或未来重新启用时被误提交。
 imgui.ini
 
 # ===== 本项目：烘焙产物 / 本地采集数据 =====

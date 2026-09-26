@@ -1,4 +1,6 @@
-// Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
 //
 // @file TestScene.h
 // @brief 测试用 3D 场景：材质分区地面、台阶、斜坡与障碍。

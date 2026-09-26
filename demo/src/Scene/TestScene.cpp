@@ -1,4 +1,6 @@
-// Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
 //
 // @file TestScene.cpp
 // @brief 测试场景几何与碰撞的构建。

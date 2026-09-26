@@ -1,3 +1,7 @@
+# CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+# SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+# SPDX-License-Identifier: MIT
+
 <#
 .SYNOPSIS
     注入 Visual Studio 工具链环境并驱动 CMake 配置、构建与测试。
