@@ -147,11 +147,28 @@ ctest --test-dir build/out/dev --output-on-failure
 
 ## Running the test scene
 
+Build first (see [Building](#building)), then launch the executable directly:
+
 ```bash
 build/out/dev/demo/CBLDemo.exe
 ```
 
-Hold the left mouse button to orbit, use the wheel to zoom, press `Esc` to quit.
+or use the convenience launcher, which forwards any extra arguments and prints a clear hint when the
+demo has not been built yet:
+
+```cmd
+tools\run-demo.cmd
+tools\run-demo.cmd --anim Sprint_Loop --cam-distance 4
+```
+
+The executable embeds its asset directory at build time, so it can be started from any working
+directory. SDL3 is linked statically, so no extra runtime DLL is required beyond the MSVC runtime.
+
+**Controls:** hold the left mouse button to orbit, use the wheel to zoom, press `Esc` to quit.
+
+**Animations worth trying:** `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, `Crouch_Fwd_Loop`,
+`Jump_Start`, `Jump_Loop`, `Jump_Land`, `Roll`, `Swim_Fwd_Loop`, `Dance_Loop`.
+Run `--list-anims` to see all 43.
 
 | Flag | Meaning |
 |---|---|

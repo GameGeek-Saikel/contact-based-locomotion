@@ -145,11 +145,27 @@ ctest --test-dir build/out/dev --output-on-failure
 
 ## 运行测试场景
 
+先完成构建（见[构建](#构建)），然后直接启动可执行文件：
+
 ```bash
 build/out/dev/demo/CBLDemo.exe
 ```
 
-按住鼠标左键拖动旋转视角，滚轮缩放，`Esc` 退出。
+或使用便捷启动脚本，它会转发额外参数，并在 Demo 尚未构建时给出明确提示：
+
+```cmd
+tools\run-demo.cmd
+tools\run-demo.cmd --anim Sprint_Loop --cam-distance 4
+```
+
+可执行文件在构建期就把资产目录写死进去，因此可以从任意工作目录启动。
+SDL3 采用静态链接，除 MSVC 运行库外不需要额外的运行时 DLL。
+
+**操作：** 按住鼠标左键拖动旋转视角，滚轮缩放，`Esc` 退出。
+
+**值得一试的动画：** `Walk_Loop`、`Jog_Fwd_Loop`、`Sprint_Loop`、`Crouch_Fwd_Loop`、
+`Jump_Start`、`Jump_Loop`、`Jump_Land`、`Roll`、`Swim_Fwd_Loop`、`Dance_Loop`。
+执行 `--list-anims` 可查看全部 43 条。
 
 | 参数 | 含义 |
 |---|---|
