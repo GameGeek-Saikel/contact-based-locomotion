@@ -257,41 +257,43 @@ Math::Mat4 GlobalTransformOf(
 }
 }  // namespace
 
-bool LoadGltf(const char* InFilePath, GltfAsset& OutAsset) noexcept
+namespace
 {
-    if (InFilePath == nullptr)
-    {
-        return false;
-    }
-
+/// 解析 glTF 文件并加载缓冲；失败时返回 nullptr 且不保留资源。
+[[nodiscard]] cgltf_data* ParseGltf(const char* InFilePath) noexcept
+{
     cgltf_options Options{};
     cgltf_data* Data{nullptr};
 
-    cgltf_result Result{cgltf_parse_file(&Options, InFilePath, &Data)};
-    if (Result != cgltf_result_success)
+    const cgltf_result ParseResult{cgltf_parse_file(&Options, InFilePath, &Data)};
+    if (ParseResult != cgltf_result_success)
     {
-        std::fprintf(stderr, "GltfLoader: 解析 %s 失败（错误码 %d）。\n", InFilePath, static_cast<int32_t>(Result));
-        return false;
+        std::fprintf(
+            stderr, "GltfLoader: 解析 %s 失败（错误码 %d）。\n", InFilePath, static_cast<int32_t>(ParseResult));
+        return nullptr;
     }
 
-    Result = cgltf_load_buffers(&Options, Data, InFilePath);
-    if (Result != cgltf_result_success)
+    const cgltf_result BufferResult{cgltf_load_buffers(&Options, Data, InFilePath)};
+    if (BufferResult != cgltf_result_success)
     {
-        std::fprintf(stderr, "GltfLoader: 加载缓冲失败（错误码 %d）。\n", static_cast<int32_t>(Result));
+        std::fprintf(stderr, "GltfLoader: 加载缓冲失败（错误码 %d）。\n", static_cast<int32_t>(BufferResult));
         cgltf_free(Data);
-        return false;
+        return nullptr;
     }
 
-    OutAsset = GltfAsset{};
+    return Data;
+}
 
-    // ===== 网格 =====
+/// 找到带网格的节点并把它的全部图元展开进资产。
+bool LoadMesh(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
+{
     const cgltf_node* MeshNode{nullptr};
-    for (cgltf_size NodeIndex{0}; NodeIndex < Data->nodes_count; ++NodeIndex)
+    for (cgltf_size NodeIndex{0}; NodeIndex < InData.nodes_count; ++NodeIndex)
     {
-        if (Data->nodes[NodeIndex].mesh != nullptr)
+        if (InData.nodes[NodeIndex].mesh != nullptr)
         {
-            MeshNode = &Data->nodes[NodeIndex];
-            OutAsset.MeshNodeIndex = static_cast<int32_t>(NodeIndex);
+            MeshNode = &InData.nodes[NodeIndex];
+            InOutAsset.MeshNodeIndex = static_cast<int32_t>(NodeIndex);
             break;
         }
     }
@@ -299,151 +301,173 @@ bool LoadGltf(const char* InFilePath, GltfAsset& OutAsset) noexcept
     if ((MeshNode == nullptr) || (MeshNode->mesh == nullptr))
     {
         std::fprintf(stderr, "GltfLoader: 找不到带网格的节点。\n");
-        cgltf_free(Data);
         return false;
     }
 
     for (cgltf_size PrimitiveIndex{0}; PrimitiveIndex < MeshNode->mesh->primitives_count; ++PrimitiveIndex)
     {
-        if (!AppendPrimitive(*Data, MeshNode->mesh->primitives[PrimitiveIndex], OutAsset))
+        if (!AppendPrimitive(InData, MeshNode->mesh->primitives[PrimitiveIndex], InOutAsset))
         {
-            cgltf_free(Data);
             return false;
         }
     }
 
-    // ===== 节点层级 =====
-    const size_t NodeCount{static_cast<size_t>(Data->nodes_count)};
-    OutAsset.NodeLocalTransforms.resize(NodeCount, Math::Identity());
-    OutAsset.NodeParents.assign(NodeCount, -1);
+    return true;
+}
 
-    OutAsset.NodeNames.resize(NodeCount);
-    for (size_t NodeIndex{0}; NodeIndex < NodeCount; ++NodeIndex)
+/// 一个节点的绑定姿势 TRS。
+struct NodeTransform
+{
+    Math::Vec3 Translation{0.0F, 0.0F, 0.0F};
+    Math::Quat Rotation{};
+    Math::Vec3 Scale{1.0F, 1.0F, 1.0F};
+};
+
+/// 读取单个节点的 TRS：优先矩阵分解，否则用节点自带的分量。
+[[nodiscard]] NodeTransform ReadNodeTransform(const cgltf_node& InNode, size_t InNodeIndex) noexcept
+{
+    NodeTransform Result{};
+
+    if (InNode.has_matrix)
     {
-        OutAsset.NodeNames[NodeIndex] = (Data->nodes[NodeIndex].name != nullptr) ? Data->nodes[NodeIndex].name : "";
+        if (!Math::DecomposeTrs(LocalTransformOf(InNode), Result.Translation, Result.Rotation, Result.Scale))
+        {
+            std::fprintf(stderr, "GltfLoader: 节点 %zu 的矩阵无法分解，改用默认 TRS。\n", InNodeIndex);
+        }
+        return Result;
     }
 
-    OutAsset.NodeTranslations.assign(NodeCount, Math::Vec3{0.0F, 0.0F, 0.0F});
-    OutAsset.NodeRotations.assign(NodeCount, Math::Quat{});
-    OutAsset.NodeScales.assign(NodeCount, Math::Vec3{1.0F, 1.0F, 1.0F});
+    if (InNode.has_translation)
+    {
+        Result.Translation = Math::Vec3{InNode.translation[0], InNode.translation[1], InNode.translation[2]};
+    }
+    if (InNode.has_rotation)
+    {
+        Result.Rotation = Math::FromXyzw(InNode.rotation[0], InNode.rotation[1], InNode.rotation[2], InNode.rotation[3]);
+    }
+    if (InNode.has_scale)
+    {
+        Result.Scale = Math::Vec3{InNode.scale[0], InNode.scale[1], InNode.scale[2]};
+    }
+
+    return Result;
+}
+
+/// 读取节点名、父子关系与绑定姿势 TRS。
+void LoadNodeHierarchy(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
+{
+    const size_t NodeCount{static_cast<size_t>(InData.nodes_count)};
+
+    InOutAsset.NodeLocalTransforms.resize(NodeCount, Math::Identity());
+    InOutAsset.NodeParents.assign(NodeCount, -1);
+    InOutAsset.NodeNames.resize(NodeCount);
+    InOutAsset.NodeTranslations.assign(NodeCount, Math::Vec3{0.0F, 0.0F, 0.0F});
+    InOutAsset.NodeRotations.assign(NodeCount, Math::Quat{});
+    InOutAsset.NodeScales.assign(NodeCount, Math::Vec3{1.0F, 1.0F, 1.0F});
 
     for (size_t NodeIndex{0}; NodeIndex < NodeCount; ++NodeIndex)
     {
-        const cgltf_node& Source{Data->nodes[NodeIndex]};
+        const cgltf_node& Source{InData.nodes[NodeIndex]};
+        InOutAsset.NodeNames[NodeIndex] = (Source.name != nullptr) ? Source.name : "";
 
-        Math::Vec3 Translation{0.0F, 0.0F, 0.0F};
-        Math::Quat Rotation{};
-        Math::Vec3 Scale{1.0F, 1.0F, 1.0F};
+        const NodeTransform Transform{ReadNodeTransform(Source, NodeIndex)};
+        InOutAsset.NodeTranslations[NodeIndex] = Transform.Translation;
+        InOutAsset.NodeRotations[NodeIndex] = Transform.Rotation;
+        InOutAsset.NodeScales[NodeIndex] = Transform.Scale;
+        InOutAsset.NodeLocalTransforms[NodeIndex] =
+            Math::ComposeTrs(Transform.Translation, Transform.Rotation, Transform.Scale);
 
-        if (Source.has_matrix)
+        for (cgltf_size ChildIndex{0}; ChildIndex < Source.children_count; ++ChildIndex)
         {
-            if (!Math::DecomposeTrs(LocalTransformOf(Source), Translation, Rotation, Scale))
-            {
-                std::fprintf(stderr, "GltfLoader: 节点 %zu 的矩阵无法分解，改用默认 TRS。\n", NodeIndex);
-            }
-        }
-        else
-        {
-            if (Source.has_translation)
-            {
-                Translation = Math::Vec3{Source.translation[0], Source.translation[1], Source.translation[2]};
-            }
-            if (Source.has_rotation)
-            {
-                Rotation = Math::FromXyzw(
-                    Source.rotation[0], Source.rotation[1], Source.rotation[2], Source.rotation[3]);
-            }
-            if (Source.has_scale)
-            {
-                Scale = Math::Vec3{Source.scale[0], Source.scale[1], Source.scale[2]};
-            }
-        }
-
-        OutAsset.NodeTranslations[NodeIndex] = Translation;
-        OutAsset.NodeRotations[NodeIndex] = Rotation;
-        OutAsset.NodeScales[NodeIndex] = Scale;
-        OutAsset.NodeLocalTransforms[NodeIndex] = Math::ComposeTrs(Translation, Rotation, Scale);
-
-        for (cgltf_size ChildIndex{0}; ChildIndex < Data->nodes[NodeIndex].children_count; ++ChildIndex)
-        {
-            const cgltf_node* Child{Data->nodes[NodeIndex].children[ChildIndex]};
-            const cgltf_size ChildOrdinal{static_cast<cgltf_size>(Child - Data->nodes)};
-            OutAsset.NodeParents[static_cast<size_t>(ChildOrdinal)] = static_cast<int32_t>(NodeIndex);
+            const cgltf_node* Child{Source.children[ChildIndex]};
+            InOutAsset.NodeParents[static_cast<size_t>(Child - InData.nodes)] = static_cast<int32_t>(NodeIndex);
         }
     }
+}
 
-    // ===== 骨架 =====
-    const cgltf_skin* Skin{MeshNode->skin};
+/// 读取骨架的关节列表与逆绑定矩阵。
+bool LoadSkeleton(const cgltf_data& InData, const cgltf_node& InMeshNode, GltfAsset& InOutAsset) noexcept
+{
+    const cgltf_skin* Skin{InMeshNode.skin};
     if (Skin == nullptr)
     {
         std::fprintf(stderr, "GltfLoader: 网格没有绑定骨架。\n");
-        cgltf_free(Data);
         return false;
     }
 
     const size_t JointCount{static_cast<size_t>(Skin->joints_count)};
-    OutAsset.Skin.JointNodes.resize(JointCount, -1);
-    OutAsset.Skin.InverseBindMatrices.assign(JointCount, Math::Identity());
-
-    // 逆绑定矩阵按 MAT4 逐元素读取。
-    if (Skin->inverse_bind_matrices != nullptr)
-    {
-        for (size_t Joint{0}; Joint < JointCount; ++Joint)
-        {
-            cgltf_float Values[16]{};
-            if (cgltf_accessor_read_float(
-                    Skin->inverse_bind_matrices, static_cast<cgltf_size>(Joint), Values, 16) != 0)
-            {
-                OutAsset.Skin.InverseBindMatrices[Joint] = ToMat4(Values);
-            }
-        }
-    }
+    InOutAsset.Skin.JointNodes.resize(JointCount, -1);
+    InOutAsset.Skin.InverseBindMatrices.assign(JointCount, Math::Identity());
 
     for (size_t Joint{0}; Joint < JointCount; ++Joint)
     {
-        OutAsset.Skin.JointNodes[Joint] = static_cast<int32_t>(Skin->joints[Joint] - Data->nodes);
+        InOutAsset.Skin.JointNodes[Joint] = static_cast<int32_t>(Skin->joints[Joint] - InData.nodes);
+
+        if (Skin->inverse_bind_matrices == nullptr)
+        {
+            continue;
+        }
+
+        cgltf_float Values[16]{};
+        if (cgltf_accessor_read_float(Skin->inverse_bind_matrices, static_cast<cgltf_size>(Joint), Values, 16) != 0)
+        {
+            InOutAsset.Skin.InverseBindMatrices[Joint] = ToMat4(Values);
+        }
     }
 
-    // ===== 动画 =====
-    OutAsset.Animations.reserve(static_cast<size_t>(Data->animations_count));
-    for (cgltf_size AnimationIndex{0}; AnimationIndex < Data->animations_count; ++AnimationIndex)
+    return true;
+}
+
+/// 把一条动画通道转成 AnimationChannel；不受支持的通道返回 false。
+[[nodiscard]] bool BuildAnimationChannel(
+    const cgltf_data& InData, const cgltf_animation_channel& InSource, AnimationChannel& OutChannel) noexcept
+{
+    if ((InSource.target_node == nullptr) || (InSource.sampler == nullptr))
     {
-        const cgltf_animation& Source{Data->animations[AnimationIndex]};
+        return false;
+    }
+
+    switch (InSource.target_path)
+    {
+        case cgltf_animation_path_type_translation:
+            OutChannel.Path = EAnimationPath::Translation;
+            OutChannel.ComponentCount = 3;
+            break;
+        case cgltf_animation_path_type_rotation:
+            OutChannel.Path = EAnimationPath::Rotation;
+            OutChannel.ComponentCount = 4;
+            break;
+        case cgltf_animation_path_type_scale:
+            OutChannel.Path = EAnimationPath::Scale;
+            OutChannel.ComponentCount = 3;
+            break;
+        default:
+            return false;
+    }
+
+    OutChannel.TargetNode = static_cast<int32_t>(InSource.target_node - InData.nodes);
+
+    return ReadAccessorFloats(InSource.sampler->input, 1, OutChannel.Times) &&
+           ReadAccessorFloats(InSource.sampler->output, OutChannel.ComponentCount, OutChannel.Values);
+}
+
+/// 读取全部动画。
+void LoadAnimations(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
+{
+    InOutAsset.Animations.reserve(static_cast<size_t>(InData.animations_count));
+
+    for (cgltf_size AnimationIndex{0}; AnimationIndex < InData.animations_count; ++AnimationIndex)
+    {
+        const cgltf_animation& Source{InData.animations[AnimationIndex]};
+
         AnimationClip Clip{};
         Clip.Name = (Source.name != nullptr) ? Source.name : "";
-
         Clip.Channels.reserve(static_cast<size_t>(Source.channels_count));
+
         for (cgltf_size ChannelIndex{0}; ChannelIndex < Source.channels_count; ++ChannelIndex)
         {
-            const cgltf_animation_channel& SourceChannel{Source.channels[ChannelIndex]};
-            if ((SourceChannel.target_node == nullptr) || (SourceChannel.sampler == nullptr))
-            {
-                continue;
-            }
-
             AnimationChannel Channel{};
-            Channel.TargetNode = static_cast<int32_t>(SourceChannel.target_node - Data->nodes);
-
-            switch (SourceChannel.target_path)
-            {
-                case cgltf_animation_path_type_translation:
-                    Channel.Path = EAnimationPath::Translation;
-                    Channel.ComponentCount = 3;
-                    break;
-                case cgltf_animation_path_type_rotation:
-                    Channel.Path = EAnimationPath::Rotation;
-                    Channel.ComponentCount = 4;
-                    break;
-                case cgltf_animation_path_type_scale:
-                    Channel.Path = EAnimationPath::Scale;
-                    Channel.ComponentCount = 3;
-                    break;
-                default:
-                    continue;
-            }
-
-            if (!ReadAccessorFloats(SourceChannel.sampler->input, 1, Channel.Times) ||
-                !ReadAccessorFloats(SourceChannel.sampler->output, Channel.ComponentCount, Channel.Values))
+            if (!BuildAnimationChannel(InData, Source.channels[ChannelIndex], Channel))
             {
                 continue;
             }
@@ -456,43 +480,87 @@ bool LoadGltf(const char* InFilePath, GltfAsset& OutAsset) noexcept
             Clip.Channels.push_back(Channel);
         }
 
-        OutAsset.Animations.push_back(Clip);
+        InOutAsset.Animations.push_back(Clip);
     }
+}
 
-    // ===== 包围盒 =====
-    if (!OutAsset.Vertices.empty())
+/// 计算顶点位置的轴对齐包围盒。
+void ComputeBounds(GltfAsset& InOutAsset) noexcept
+{
+    if (InOutAsset.Vertices.empty())
     {
-        OutAsset.BoundsMin = OutAsset.Vertices[0].Position;
-        OutAsset.BoundsMax = OutAsset.Vertices[0].Position;
-        for (const SkinnedVertex& Vertex : OutAsset.Vertices)
-        {
-            OutAsset.BoundsMin.x = Vertex.Position.x < OutAsset.BoundsMin.x ? Vertex.Position.x : OutAsset.BoundsMin.x;
-            OutAsset.BoundsMin.y = Vertex.Position.y < OutAsset.BoundsMin.y ? Vertex.Position.y : OutAsset.BoundsMin.y;
-            OutAsset.BoundsMin.z = Vertex.Position.z < OutAsset.BoundsMin.z ? Vertex.Position.z : OutAsset.BoundsMin.z;
-
-            OutAsset.BoundsMax.x = Vertex.Position.x > OutAsset.BoundsMax.x ? Vertex.Position.x : OutAsset.BoundsMax.x;
-            OutAsset.BoundsMax.y = Vertex.Position.y > OutAsset.BoundsMax.y ? Vertex.Position.y : OutAsset.BoundsMax.y;
-            OutAsset.BoundsMax.z = Vertex.Position.z > OutAsset.BoundsMax.z ? Vertex.Position.z : OutAsset.BoundsMax.z;
-        }
+        return;
     }
 
+    InOutAsset.BoundsMin = InOutAsset.Vertices[0].Position;
+    InOutAsset.BoundsMax = InOutAsset.Vertices[0].Position;
+
+    for (const SkinnedVertex& Vertex : InOutAsset.Vertices)
+    {
+        InOutAsset.BoundsMin = glm::min(InOutAsset.BoundsMin, Vertex.Position);
+        InOutAsset.BoundsMax = glm::max(InOutAsset.BoundsMax, Vertex.Position);
+    }
+}
+
+/// 打印资产摘要。
+void PrintAssetSummary(const GltfAsset& InAsset)
+{
     std::printf(
         "GltfLoader: %zu 顶点 / %zu 索引 / %zu 节点 / %zu 关节 / %zu 动画\n",
-        OutAsset.Vertices.size(),
-        OutAsset.Indices.size(),
-        OutAsset.NodeLocalTransforms.size(),
-        OutAsset.Skin.JointNodes.size(),
-        OutAsset.Animations.size());
+        InAsset.Vertices.size(),
+        InAsset.Indices.size(),
+        InAsset.NodeLocalTransforms.size(),
+        InAsset.Skin.JointNodes.size(),
+        InAsset.Animations.size());
     std::printf(
         "GltfLoader: 包围盒 min=(%.3f, %.3f, %.3f) max=(%.3f, %.3f, %.3f)\n",
-        static_cast<double>(OutAsset.BoundsMin.x),
-        static_cast<double>(OutAsset.BoundsMin.y),
-        static_cast<double>(OutAsset.BoundsMin.z),
-        static_cast<double>(OutAsset.BoundsMax.x),
-        static_cast<double>(OutAsset.BoundsMax.y),
-        static_cast<double>(OutAsset.BoundsMax.z));
+        static_cast<double>(InAsset.BoundsMin.x),
+        static_cast<double>(InAsset.BoundsMin.y),
+        static_cast<double>(InAsset.BoundsMin.z),
+        static_cast<double>(InAsset.BoundsMax.x),
+        static_cast<double>(InAsset.BoundsMax.y),
+        static_cast<double>(InAsset.BoundsMax.z));
+}
+
+/// 把已解析的 glTF 数据转成资产。
+[[nodiscard]] bool BuildAssetFromData(const cgltf_data& InData, GltfAsset& OutAsset) noexcept
+{
+    if (!LoadMesh(InData, OutAsset))
+    {
+        return false;
+    }
+
+    LoadNodeHierarchy(InData, OutAsset);
+
+    if (!LoadSkeleton(InData, InData.nodes[static_cast<size_t>(OutAsset.MeshNodeIndex)], OutAsset))
+    {
+        return false;
+    }
+
+    LoadAnimations(InData, OutAsset);
+    ComputeBounds(OutAsset);
+    PrintAssetSummary(OutAsset);
+    return true;
+}
+}  // namespace
+
+bool LoadGltf(const char* InFilePath, GltfAsset& OutAsset) noexcept
+{
+    if (InFilePath == nullptr)
+    {
+        return false;
+    }
+
+    cgltf_data* Data{ParseGltf(InFilePath)};
+    if (Data == nullptr)
+    {
+        return false;
+    }
+
+    OutAsset = GltfAsset{};
+    const bool bLoaded{BuildAssetFromData(*Data, OutAsset)};
 
     cgltf_free(Data);
-    return true;
+    return bLoaded;
 }
 }  // namespace Cbl::Demo::Asset

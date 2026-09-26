@@ -58,6 +58,7 @@ add_executable(CBLDemo
     src/Animation/AnimationPlayer.cpp
     src/Asset/GltfLoader.cpp
     src/Core/CommandLine.cpp
+    src/Core/DemoRunner.cpp
     src/Core/FrameInput.cpp
     src/Core/Screenshot.cpp
     src/Core/Window.cpp
