@@ -18,6 +18,23 @@ namespace
 {
     return reinterpret_cast<const void*>(static_cast<uintptr_t>(InOffset));
 }
+
+/// 按布局启用并配置顶点属性数组。
+void ConfigureVertexAttributes(const VertexLayout& InLayout) noexcept
+{
+    for (size_t Index{0}; Index < InLayout.AttributeCount; ++Index)
+    {
+        const VertexAttribute& Attribute{InLayout.Attributes[Index]};
+        glEnableVertexAttribArray(Attribute.Index);
+        glVertexAttribPointer(
+            Attribute.Index,
+            Attribute.ComponentCount,
+            GL_FLOAT,
+            GL_FALSE,
+            InLayout.Stride,
+            ToOffsetPointer(Attribute.ByteOffset));
+    }
+}
 }  // namespace
 
 void MeshData::Reset() noexcept
@@ -64,18 +81,7 @@ bool Mesh::Upload(const MeshUploadDesc& InDesc) noexcept
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(InDesc.VertexBytes), InDesc.Vertices, GL_STATIC_DRAW);
 
     // 属性设置只写一次，静态与蒙皮顶点共用这条路径。
-    for (size_t Index{0}; Index < InDesc.Layout.AttributeCount; ++Index)
-    {
-        const VertexAttribute& Attribute{InDesc.Layout.Attributes[Index]};
-        glEnableVertexAttribArray(Attribute.Index);
-        glVertexAttribPointer(
-            Attribute.Index,
-            Attribute.ComponentCount,
-            GL_FLOAT,
-            GL_FALSE,
-            InDesc.Layout.Stride,
-            ToOffsetPointer(Attribute.ByteOffset));
-    }
+    ConfigureVertexAttributes(InDesc.Layout);
 
     if (InDesc.Indices != nullptr)
     {

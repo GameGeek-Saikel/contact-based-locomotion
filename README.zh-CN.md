@@ -79,13 +79,14 @@ demo/          3D 测试场景：SDL3 + OpenGL 3.3 core + cgltf
   src/
     Animation/ 骨骼动画求值
     Asset/     glTF 2.0 加载为 CPU 侧资产数据
-    Core/      SDL3 窗口与 GL 上下文
-    Debug/     即时模式调试线绘制器、角色调试视图
-    Gl/        OpenGL 入口点加载层与常量补齐
-    Math/      向量、四元数、4x4 矩阵
-    Render/    网格、着色器、几何构建、蒙皮模型、PNG 写出
-    Scene/     轨道相机、测试场景、场景碰撞
+    Core/      命令行、SDL3 窗口、帧输入、截图、Demo 装配与主循环
+    Debug/     即时模式线绘制器、角色调试视图、ImGui HUD
+    Math/      基于 glm 的向量/四元数/矩阵别名
+    Render/    网格、顶点布局、着色器、蒙皮模型、PNG 写出
+    Scene/     相机、测试场景、场景碰撞
     Shaders/   GLSL 源码
+  third_party/
+    glad/      生成的 OpenGL 加载器（已入库，构建无需 Python）
 test/          框架与工具链健全性测试
 cmake/         共享 CMake 辅助函数与包配置
 docs/          文档资源

@@ -78,6 +78,48 @@ void DrawContactRow(const char* InLabel, bool bInContact, const char* InSurface,
 
     ImGui::Text("%s: 未接触", InLabel);
 }
+
+/// 画后端与帧率分区。
+void DrawBackendSection(const OverlayState& InState)
+{
+    ImGui::Text("OpenGL %d.%d core", InState.GlMajor, InState.GlMinor);
+    ImGui::Text("Renderer: %s", InState.RendererName != nullptr ? InState.RendererName : "?");
+    ImGui::Text("驱动版本: %s", InState.GlVersion != nullptr ? InState.GlVersion : "?");
+    ImGui::Text(
+        "帧: %d   %.1f FPS (%.2f ms)",
+        InState.RenderedFrames,
+        static_cast<double>(InState.FramesPerSecond),
+        static_cast<double>(InState.FrameMilliseconds));
+}
+
+/// 画相机分区。
+void DrawCameraSection(const OverlayState& InState)
+{
+    ImGui::SeparatorText("相机");
+    ImGui::Text("模式: %s（F 切换）", InState.CameraModeName != nullptr ? InState.CameraModeName : "?");
+    ImGui::Text("观察距离: %.2f m", static_cast<double>(InState.CameraDistance));
+    ImGui::Text("飞行速度: %.1f m/s", static_cast<double>(InState.CameraMoveSpeed));
+}
+
+/// 画动画分区。
+void DrawAnimationSection(const OverlayState& InState)
+{
+    ImGui::SeparatorText("动画");
+    ImGui::Text("片段: %s", InState.AnimationName != nullptr ? InState.AnimationName : "（绑定姿势）");
+
+    if (InState.AnimationDuration > 0.0F)
+    {
+        ImGui::ProgressBar(InState.AnimationTime / InState.AnimationDuration, ImVec2(-1.0F, 0.0F));
+    }
+}
+
+/// 画足端探针分区。
+void DrawProbeSection(const OverlayState& InState)
+{
+    ImGui::SeparatorText("足端探针");
+    DrawContactRow("左足", InState.bLeftFootContact, InState.LeftSurface, InState.LeftClearance);
+    DrawContactRow("右足", InState.bRightFootContact, InState.RightSurface, InState.RightClearance);
+}
 }  // namespace
 
 DebugOverlay::~DebugOverlay()
@@ -151,30 +193,10 @@ void DebugOverlay::BeginFrame(const OverlayState& InState) noexcept
 
     if (ImGui::Begin("CBL 测试场景"))
     {
-        ImGui::Text("OpenGL %d.%d core", InState.GlMajor, InState.GlMinor);
-        ImGui::Text("Renderer: %s", InState.RendererName != nullptr ? InState.RendererName : "?");
-        ImGui::Text("驱动版本: %s", InState.GlVersion != nullptr ? InState.GlVersion : "?");
-        ImGui::Text(
-            "帧: %d   %.1f FPS (%.2f ms)",
-            InState.RenderedFrames,
-            static_cast<double>(InState.FramesPerSecond),
-            static_cast<double>(InState.FrameMilliseconds));
-
-        ImGui::SeparatorText("相机");
-        ImGui::Text("模式: %s（F 切换）", InState.CameraModeName != nullptr ? InState.CameraModeName : "?");
-        ImGui::Text("观察距离: %.2f m", static_cast<double>(InState.CameraDistance));
-        ImGui::Text("飞行速度: %.1f m/s", static_cast<double>(InState.CameraMoveSpeed));
-
-        ImGui::SeparatorText("动画");
-        ImGui::Text("片段: %s", InState.AnimationName != nullptr ? InState.AnimationName : "（绑定姿势）");
-        if (InState.AnimationDuration > 0.0F)
-        {
-            ImGui::ProgressBar(InState.AnimationTime / InState.AnimationDuration, ImVec2(-1.0F, 0.0F));
-        }
-
-        ImGui::SeparatorText("足端探针");
-        DrawContactRow("左足", InState.bLeftFootContact, InState.LeftSurface, InState.LeftClearance);
-        DrawContactRow("右足", InState.bRightFootContact, InState.RightSurface, InState.RightClearance);
+        DrawBackendSection(InState);
+        DrawCameraSection(InState);
+        DrawAnimationSection(InState);
+        DrawProbeSection(InState);
 
         ImGui::SeparatorText("显示");
         ImGui::Checkbox("线框模式", &Toggles.bDrawWireframe);

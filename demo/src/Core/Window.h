@@ -67,6 +67,12 @@ private:
     /// 用指定版本尝试创建窗口与上下文；成功返回 true。
     [[nodiscard]] bool TryCreateWithVersion(int32_t InMajor, int32_t InMinor, const WindowConfig& InConfig) noexcept;
 
+    /// 按命令行版本或候选表创建上下文；成功返回 true。
+    [[nodiscard]] bool CreateContextWithFallback(const WindowConfig& InConfig) noexcept;
+
+    /// 切换上下文、加载 OpenGL 入口点并设置交换间隔。
+    void FinalizeContext(const WindowConfig& InConfig) noexcept;
+
     SDL_Window* Handle{nullptr};
     SDL_GLContext Context{nullptr};
     int32_t GlMajor{0};

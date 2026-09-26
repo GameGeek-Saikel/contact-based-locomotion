@@ -411,7 +411,8 @@ bool LoadMesh(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
     }
     if (InNode.has_rotation)
     {
-        Result.Rotation = Math::FromXyzw(InNode.rotation[0], InNode.rotation[1], InNode.rotation[2], InNode.rotation[3]);
+        Result.Rotation =
+            Math::FromXyzw(InNode.rotation[0], InNode.rotation[1], InNode.rotation[2], InNode.rotation[3]);
     }
     if (InNode.has_scale)
     {

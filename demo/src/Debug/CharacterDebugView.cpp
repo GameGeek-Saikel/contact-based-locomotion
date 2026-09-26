@@ -38,20 +38,41 @@ namespace
     return Math::Vec3{InMatrix[3]};
 }
 
+/// 单个足端的探针探测距离，单位 m。
+constexpr float ProbeDistance{0.8F};
+
 constexpr Math::Vec3 SkeletonColor{0.30F, 0.75F, 0.95F};
 constexpr Math::Vec3 JointColor{0.95F, 0.85F, 0.30F};
 constexpr Math::Vec3 MissColor{0.95F, 0.25F, 0.25F};
 constexpr Math::Vec3 LeftTrailColor{0.95F, 0.45F, 0.20F};
 constexpr Math::Vec3 RightTrailColor{0.25F, 0.70F, 0.95F};
+
+/// 画出一只足端的探针结果。
+void DrawProbe(DebugDraw& InOutDraw, const FootProbe& InProbe) noexcept
+{
+    if (!InProbe.bHit)
+    {
+        InOutDraw.AddLine(
+            InProbe.Origin,
+            Math::Vec3{InProbe.Origin.x, InProbe.Origin.y - ProbeDistance, InProbe.Origin.z},
+            MissColor);
+        return;
+    }
+
+    const Math::Vec3 MaterialColor{ColorOfMaterial(InProbe.Material)};
+
+    // 射线本体：由足端指向命中点；再补命中点十字与地面法线。
+    InOutDraw.AddLine(InProbe.Origin, InProbe.Point, MaterialColor);
+    InOutDraw.AddCross(InProbe.Point, 0.03F, MaterialColor);
+    InOutDraw.AddArrow(InProbe.Point, InProbe.Point + (InProbe.Normal * 0.25F), MaterialColor, 0.05F);
+}
+
+
 }  // namespace
 
-void CharacterDebugView::Initialize(const Asset::GltfAsset& InAsset) noexcept
+void CharacterDebugView::BuildBoneSegments(const Asset::GltfAsset& InAsset) noexcept
 {
-    AssetPtr = &InAsset;
-
     BoneSegments.clear();
-    JointNodes = InAsset.Skin.JointNodes;
-    AxisNodes.clear();
 
     for (const int32_t JointNode : JointNodes)
     {
@@ -66,7 +87,10 @@ void CharacterDebugView::Initialize(const Asset::GltfAsset& InAsset) noexcept
             BoneSegments.emplace_back(Parent, JointNode);
         }
     }
+}
 
+void CharacterDebugView::ResolveDisplayNodes(const Asset::GltfAsset& InAsset) noexcept
+{
     // 探针优先取足尖（ball），没有则退回踝部（foot）。
     const int32_t LeftBall{InAsset.FindNode("ball_l")};
     const int32_t RightBall{InAsset.FindNode("ball_r")};
@@ -74,6 +98,7 @@ void CharacterDebugView::Initialize(const Asset::GltfAsset& InAsset) noexcept
     RightProbeNode = (RightBall >= 0) ? RightBall : InAsset.FindNode("foot_r");
 
     // 姿态轴只画在少量关键节点上，避免画面被淹没。
+    AxisNodes.clear();
     for (const char* Name : {"root", "pelvis", "spine_03", "Head", "ball_l", "ball_r"})
     {
         const int32_t Node{InAsset.FindNode(Name)};
@@ -82,7 +107,15 @@ void CharacterDebugView::Initialize(const Asset::GltfAsset& InAsset) noexcept
             AxisNodes.push_back(Node);
         }
     }
+}
 
+void CharacterDebugView::Initialize(const Asset::GltfAsset& InAsset) noexcept
+{
+    AssetPtr = &InAsset;
+    JointNodes = InAsset.Skin.JointNodes;
+
+    BuildBoneSegments(InAsset);
+    ResolveDisplayNodes(InAsset);
     ResetTrails();
 
     std::printf(
@@ -150,10 +183,90 @@ void CharacterDebugView::EmitTrail(
     }
 }
 
+void CharacterDebugView::EmitBones(
+    DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept
+{
+    for (const auto& Segment : BoneSegments)
+    {
+        const int32_t Parent{Segment.first};
+        const int32_t Child{Segment.second};
+
+        if ((Parent < 0) || (Parent >= static_cast<int32_t>(InGlobals.size())) || (Child < 0) ||
+            (Child >= static_cast<int32_t>(InGlobals.size())))
+        {
+            continue;
+        }
+
+        InOutDraw.AddLine(
+            TranslationOf(InGlobals[static_cast<size_t>(Parent)]),
+            TranslationOf(InGlobals[static_cast<size_t>(Child)]),
+            SkeletonColor);
+    }
+}
+
+void CharacterDebugView::EmitJoints(
+    DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept
+{
+    for (const int32_t Joint : JointNodes)
+    {
+        if ((Joint < 0) || (Joint >= static_cast<int32_t>(InGlobals.size())))
+        {
+            continue;
+        }
+
+        InOutDraw.AddCross(TranslationOf(InGlobals[static_cast<size_t>(Joint)]), 0.02F, JointColor);
+    }
+}
+
+void CharacterDebugView::EmitAxes(DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept
+{
+    for (const int32_t Node : AxisNodes)
+    {
+        if ((Node < 0) || (Node >= static_cast<int32_t>(InGlobals.size())))
+        {
+            continue;
+        }
+
+        InOutDraw.AddAxes(InGlobals[static_cast<size_t>(Node)], 0.12F);
+    }
+}
+
+void CharacterDebugView::EmitProbes(DebugDraw& InOutDraw, const EmitInput& InInput) noexcept
+{
+    UpdateProbe(LeftProbe, LeftProbeNode, InInput);
+    UpdateProbe(RightProbe, RightProbeNode, InInput);
+
+    if (!ViewOptions.bDrawProbes)
+    {
+        return;
+    }
+
+    DrawProbe(InOutDraw, LeftProbe);
+    DrawProbe(InOutDraw, RightProbe);
+}
+
+void CharacterDebugView::EmitTrails(DebugDraw& InOutDraw) noexcept
+{
+    if (!ViewOptions.bDrawTrails)
+    {
+        return;
+    }
+
+    if (LeftProbe.bHit)
+    {
+        PushTrail(LeftTrail, LeftProbe.Point);
+    }
+    if (RightProbe.bHit)
+    {
+        PushTrail(RightTrail, RightProbe.Point);
+    }
+
+    EmitTrail(InOutDraw, LeftTrail, LeftTrailColor);
+    EmitTrail(InOutDraw, RightTrail, RightTrailColor);
+}
+
 void CharacterDebugView::Emit(DebugDraw& InOutDraw, const EmitInput& InInput) noexcept
 {
-    (void)InInput.DeltaSeconds;
-
     if ((AssetPtr == nullptr) || (InInput.NodeGlobals == nullptr))
     {
         return;
@@ -161,98 +274,23 @@ void CharacterDebugView::Emit(DebugDraw& InOutDraw, const EmitInput& InInput) no
 
     const std::vector<Math::Mat4>& Globals{*InInput.NodeGlobals};
 
-    // ===== 骨架 =====
     if (ViewOptions.bDrawSkeleton)
     {
-        for (const auto& Segment : BoneSegments)
-        {
-            const int32_t Parent{Segment.first};
-            const int32_t Child{Segment.second};
-
-            if ((Parent < 0) || (Parent >= static_cast<int32_t>(Globals.size())) || (Child < 0) ||
-                (Child >= static_cast<int32_t>(Globals.size())))
-            {
-                continue;
-            }
-
-            InOutDraw.AddLine(
-                TranslationOf(Globals[static_cast<size_t>(Parent)]),
-                TranslationOf(Globals[static_cast<size_t>(Child)]),
-                SkeletonColor);
-        }
+        EmitBones(InOutDraw, Globals);
     }
 
     if (ViewOptions.bDrawJoints)
     {
-        for (const int32_t Joint : JointNodes)
-        {
-            if ((Joint < 0) || (Joint >= static_cast<int32_t>(Globals.size())))
-            {
-                continue;
-            }
-
-            InOutDraw.AddCross(TranslationOf(Globals[static_cast<size_t>(Joint)]), 0.02F, JointColor);
-        }
+        EmitJoints(InOutDraw, Globals);
     }
 
     if (ViewOptions.bDrawAxes)
     {
-        for (const int32_t Node : AxisNodes)
-        {
-            if ((Node < 0) || (Node >= static_cast<int32_t>(Globals.size())))
-            {
-                continue;
-            }
-
-            InOutDraw.AddAxes(Globals[static_cast<size_t>(Node)], 0.12F);
-        }
+        EmitAxes(InOutDraw, Globals);
     }
 
-    // ===== 足端探针 =====
-    UpdateProbe(LeftProbe, LeftProbeNode, InInput);
-    UpdateProbe(RightProbe, RightProbeNode, InInput);
-
-    if (ViewOptions.bDrawProbes)
-    {
-        const auto DrawProbe = [&InOutDraw](const FootProbe& InProbe)
-        {
-            if (InProbe.bHit)
-            {
-                const Math::Vec3 MaterialColor{ColorOfMaterial(InProbe.Material)};
-
-                // 射线本体：由足端指向命中点。
-                InOutDraw.AddLine(InProbe.Origin, InProbe.Point, MaterialColor);
-                InOutDraw.AddCross(InProbe.Point, 0.03F, MaterialColor);
-                InOutDraw.AddArrow(InProbe.Point, InProbe.Point + (InProbe.Normal * 0.25F), MaterialColor, 0.05F);
-            }
-            else
-            {
-                InOutDraw.AddLine(
-                    InProbe.Origin,
-                    Math::Vec3{InProbe.Origin.x, InProbe.Origin.y - ProbeDistance, InProbe.Origin.z},
-                    MissColor);
-            }
-        };
-
-        DrawProbe(LeftProbe);
-        DrawProbe(RightProbe);
-    }
-
-    // ===== 足端轨迹 =====
-    if (ViewOptions.bDrawTrails)
-    {
-        if (LeftProbe.bHit)
-        {
-            PushTrail(LeftTrail, LeftProbe.Point);
-        }
-        if (RightProbe.bHit)
-        {
-            PushTrail(RightTrail, RightProbe.Point);
-        }
-
-        EmitTrail(InOutDraw, LeftTrail, LeftTrailColor);
-        EmitTrail(InOutDraw, RightTrail, RightTrailColor);
-    }
+    EmitProbes(InOutDraw, InInput);
+    EmitTrails(InOutDraw);
 }
 
 const FootProbe& CharacterDebugView::GetLeftProbe() const noexcept

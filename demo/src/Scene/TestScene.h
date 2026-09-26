@@ -30,6 +30,18 @@ public:
     [[nodiscard]] const SceneCollision& GetCollision() const noexcept;
 
 private:
+    /// 构建四种材质分区的地面与网格线。
+    void BuildGround();
+
+    /// 构建 6 级台阶。
+    void BuildStairs();
+
+    /// 构建斜坡。
+    void BuildRamp();
+
+    /// 构建矮墙、立柱、高台与窄梁。
+    void BuildObstacles();
+
     Render::MeshData SolidGeometry;
     Render::MeshData LineGeometry;
     SceneCollision Collision;

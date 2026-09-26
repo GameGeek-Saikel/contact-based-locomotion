@@ -45,18 +45,14 @@ void AddCollidableBox(Render::MeshData& InOutMesh, SceneCollision& InOutCollisio
 }
 }  // namespace
 
-void TestScene::Build()
+void TestScene::BuildGround()
 {
-    SolidGeometry.Reset();
-    LineGeometry.Reset();
-    Collision = SceneCollision{};
-
-    // ===== 地面：沿 Z 分为四种材质带，供牵引混合与材质响应测试使用 =====
+    // 地面沿 Z 分为四种材质带，供牵引混合与材质响应测试使用。
     struct ZoneDefinition
     {
-        float CenterZ;
-        ESurfaceMaterial Material;
-        Math::Vec3 Color;
+        float CenterZ{0.0F};
+        ESurfaceMaterial Material{ESurfaceMaterial::Asphalt};
+        Math::Vec3 Color{};
     };
 
     const ZoneDefinition Zones[4]{
@@ -78,35 +74,57 @@ void TestScene::Build()
     }
 
     Render::AddGridLines(LineGeometry, GroundHalfSize, 1.0F, GroundLineHeight, ColorGrid);
+}
 
-    // ===== 台阶：6 级、每级 0.18 m 抬升 =====
-    Render::AddStairs(SolidGeometry, -14.0F, 4.0F, 6, 0.45F, 0.18F, 2.4F, ColorStructure);
-    for (int32_t Step{0}; Step < 6; ++Step)
+void TestScene::BuildStairs()
+{
+    // 6 级台阶，每级进深 0.45 m、抬升 0.18 m。
+    constexpr int32_t StepCount{6};
+    constexpr float StepDepth{0.45F};
+    constexpr float Rise{0.18F};
+
+    Render::AddStairs(SolidGeometry, -14.0F, 4.0F, StepCount, StepDepth, Rise, 2.4F, ColorStructure);
+
+    for (int32_t Step{0}; Step < StepCount; ++Step)
     {
-        const float Height{static_cast<float>(Step + 1) * 0.18F};
-        const float CenterX{-14.0F + (static_cast<float>(Step) * 0.45F) + 0.225F};
+        const float Height{static_cast<float>(Step + 1) * Rise};
+        const float CenterX{-14.0F + (static_cast<float>(Step) * StepDepth) + (StepDepth * 0.5F)};
         Collision.AddBox(
-            Math::Vec3{CenterX - 0.225F, 0.0F, 4.0F - 2.4F},
-            Math::Vec3{CenterX + 0.225F, Height, 4.0F + 2.4F},
+            Math::Vec3{CenterX - (StepDepth * 0.5F), 0.0F, 4.0F - 2.4F},
+            Math::Vec3{CenterX + (StepDepth * 0.5F), Height, 4.0F + 2.4F},
             ESurfaceMaterial::Structure);
     }
+}
 
-    // ===== 斜坡：以若干分段盒体近似，便于探针查询 =====
-    Render::AddRamp(SolidGeometry, 6.0F, 14.0F, 2.4F, 0.0F, 1.4F, ColorStructure);
+void TestScene::BuildRamp()
+{
+    // 以若干分段盒体近似斜坡，便于探针查询。
     constexpr int32_t RampSegments{8};
+    constexpr float StartX{6.0F};
+    constexpr float EndX{14.0F};
+    constexpr float EndHeight{1.4F};
+    constexpr float HalfWidth{2.4F};
+
+    Render::AddRamp(SolidGeometry, StartX, EndX, HalfWidth, 0.0F, EndHeight, ColorStructure);
+
+    const float SegmentDepth{(EndX - StartX) / static_cast<float>(RampSegments)};
     for (int32_t Segment{0}; Segment < RampSegments; ++Segment)
     {
-        const float StartX{6.0F + (static_cast<float>(Segment) * 1.0F)};
-        const float Height{1.4F * static_cast<float>(Segment + 1) / static_cast<float>(RampSegments)};
+        const float SegmentStartX{StartX + (static_cast<float>(Segment) * SegmentDepth)};
+        const float Height{EndHeight * static_cast<float>(Segment + 1) / static_cast<float>(RampSegments)};
         Collision.AddBox(
-            Math::Vec3{StartX, 0.0F, -2.4F},
-            Math::Vec3{StartX + 1.0F, Height, 2.4F},
+            Math::Vec3{SegmentStartX, 0.0F, -HalfWidth},
+            Math::Vec3{SegmentStartX + SegmentDepth, Height, HalfWidth},
             ESurfaceMaterial::Structure);
     }
+}
 
-    // ===== 低矮障碍：跨越测试用的矮墙与立柱 =====
+void TestScene::BuildObstacles()
+{
     const BoxSpec Obstacles[]{
+        // 矮墙：跨越测试
         {{-4.0F, 0.25F, -3.0F}, {2.5F, 0.25F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
+        // 立柱群
         {{0.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
         {{2.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
         {{4.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
@@ -120,6 +138,18 @@ void TestScene::Build()
     {
         AddCollidableBox(SolidGeometry, Collision, Obstacle);
     }
+}
+
+void TestScene::Build()
+{
+    SolidGeometry.Reset();
+    LineGeometry.Reset();
+    Collision = SceneCollision{};
+
+    BuildGround();
+    BuildStairs();
+    BuildRamp();
+    BuildObstacles();
 }
 
 const Render::MeshData& TestScene::GetSolidGeometry() const noexcept

@@ -302,6 +302,59 @@ void DrawFrame(DemoContext& InOutContext, const CommandLine& InOptions, float In
     }
 }
 
+/// 推进计时并返回本帧步长；同时更新平滑帧时。
+[[nodiscard]] float AdvanceTiming(DemoContext& InOutContext) noexcept
+{
+    const uint64_t CurrentCounter{SDL_GetPerformanceCounter()};
+    const float ElapsedSeconds{static_cast<float>(
+        static_cast<double>(CurrentCounter - InOutContext.PreviousCounter) /
+        static_cast<double>(InOutContext.CounterFrequency))};
+    InOutContext.PreviousCounter = CurrentCounter;
+
+    InOutContext.SmoothedFrameMilliseconds =
+        (InOutContext.SmoothedFrameMilliseconds * 0.9F) + ((ElapsedSeconds * 1000.0F) * 0.1F);
+
+    return (ElapsedSeconds > MaxFrameDeltaSeconds) ? MaxFrameDeltaSeconds : ElapsedSeconds;
+}
+
+/// 推进动画求值并上传关节矩阵。
+void StepSimulation(DemoContext& InOutContext, const CommandLine& InOptions, float InDeltaSeconds) noexcept
+{
+    if (!InOutContext.bAssetLoaded)
+    {
+        return;
+    }
+
+    InOutContext.Player.Advance(InDeltaSeconds * InOptions.AnimationSpeed);
+    InOutContext.Player.Evaluate(InOutContext.JointMatrices);
+
+    if (InOutContext.CharacterModel.IsReady())
+    {
+        InOutContext.CharacterModel.SetJointMatrices(InOutContext.JointMatrices);
+    }
+}
+
+/// 请求截图时把当前后台缓冲写成 PNG。
+///
+/// @return 成功或无需截图返回 true。
+[[nodiscard]] bool CaptureIfRequested(
+    DemoContext& InOutContext, const CommandLine& InOptions, bool bIsFinalFrame)
+{
+    if (!bIsFinalFrame || (InOptions.ScreenshotPath == nullptr))
+    {
+        return true;
+    }
+
+    // 必须在 SwapBuffers 之前读回：交换之后后台缓冲的内容不再有定义。
+    if (!CaptureScreenshot(InOptions.ScreenshotPath, InOutContext.DrawableWidth, InOutContext.DrawableHeight))
+    {
+        std::fprintf(stderr, "截图失败。\n");
+        return false;
+    }
+
+    return true;
+}
+
 /// 处理一帧：事件、仿真、绘制、截图。
 ///
 /// @return 应继续运行返回 true。
@@ -312,18 +365,10 @@ bool RunFrame(DemoContext& InOutContext, const CommandLine& InOptions, bool bQui
 
     // HUD 上一帧是否占用鼠标，决定本帧事件要不要交给相机。
     InOutContext.Input.bUiCapturesMouse = InOutContext.Overlay.WantsMouseCapture();
-    bool bRunning{!bQuitRequested && PumpEvents(InOutContext.Input, InOutContext.DrawableHeight)};
+    const bool bRunning{!bQuitRequested && PumpEvents(InOutContext.Input, InOutContext.DrawableHeight)};
 
-    const uint64_t CurrentCounter{SDL_GetPerformanceCounter()};
-    const float ElapsedSeconds{static_cast<float>(
-        static_cast<double>(CurrentCounter - InOutContext.PreviousCounter) /
-        static_cast<double>(InOutContext.CounterFrequency))};
-    InOutContext.PreviousCounter = CurrentCounter;
-
-    const float DeltaSeconds{ElapsedSeconds > MaxFrameDeltaSeconds ? MaxFrameDeltaSeconds : ElapsedSeconds};
+    const float DeltaSeconds{AdvanceTiming(InOutContext)};
     UpdateFlyMovement(InOutContext.Input, DeltaSeconds);
-    InOutContext.SmoothedFrameMilliseconds =
-        (InOutContext.SmoothedFrameMilliseconds * 0.9F) + ((ElapsedSeconds * 1000.0F) * 0.1F);
 
     Debug::OverlayState OverlayState{};
     BuildOverlayState(InOutContext, InOptions, OverlayState);
@@ -331,17 +376,7 @@ bool RunFrame(DemoContext& InOutContext, const CommandLine& InOptions, bool bQui
 
     glPolygonMode(GL_FRONT_AND_BACK, InOutContext.Overlay.GetToggles().bDrawWireframe ? GL_LINE : GL_FILL);
 
-    if (InOutContext.bAssetLoaded)
-    {
-        InOutContext.Player.Advance(DeltaSeconds * InOptions.AnimationSpeed);
-        InOutContext.Player.Evaluate(InOutContext.JointMatrices);
-
-        if (InOutContext.CharacterModel.IsReady())
-        {
-            InOutContext.CharacterModel.SetJointMatrices(InOutContext.JointMatrices);
-        }
-    }
-
+    StepSimulation(InOutContext, InOptions, DeltaSeconds);
     DrawFrame(InOutContext, InOptions, DeltaSeconds);
     ++InOutContext.RenderedFrames;
 
@@ -351,14 +386,9 @@ bool RunFrame(DemoContext& InOutContext, const CommandLine& InOptions, bool bQui
     // HUD 的绘制数据在这里才真正提交到后台缓冲，因此必须早于截图。
     InOutContext.Overlay.EndFrame(InOutContext.DrawableWidth, InOutContext.DrawableHeight);
 
-    // 必须在 SwapBuffers 之前读回：交换之后后台缓冲的内容不再有定义。
-    if (bIsFinalFrame && (InOptions.ScreenshotPath != nullptr))
+    if (!CaptureIfRequested(InOutContext, InOptions, bIsFinalFrame))
     {
-        if (!CaptureScreenshot(InOptions.ScreenshotPath, InOutContext.DrawableWidth, InOutContext.DrawableHeight))
-        {
-            std::fprintf(stderr, "截图失败。\n");
-            return false;
-        }
+        return false;
     }
 
     InOutContext.WindowHandle->SwapBuffers();
@@ -383,6 +413,19 @@ int32_t FinishRun(DemoContext& InOutContext)
     return 0;
 }
 }  // namespace
+
+/// 建立后端并跑完主循环。
+void RunMainLoop(const CommandLine& InOptions, DemoContext& InOutContext)
+{
+    InOutContext.CounterFrequency = SDL_GetPerformanceFrequency();
+    InOutContext.PreviousCounter = SDL_GetPerformanceCounter();
+    InOutContext.DrawableWidth = InOptions.Width;
+    InOutContext.DrawableHeight = InOptions.Height;
+
+    while (RunFrame(InOutContext, InOptions, false))
+    {
+    }
+}
 
 int32_t RunDemo(const CommandLine& InOptions)
 {
@@ -420,16 +463,7 @@ int32_t RunDemo(const CommandLine& InOptions)
         return 1;
     }
 
-    // ===== 主循环 =====
-    Context.CounterFrequency = SDL_GetPerformanceFrequency();
-    Context.PreviousCounter = SDL_GetPerformanceCounter();
-    Context.DrawableWidth = InOptions.Width;
-    Context.DrawableHeight = InOptions.Height;
-
-    while (RunFrame(Context, InOptions, false))
-    {
-    }
-
+    RunMainLoop(InOptions, Context);
     return FinishRun(Context);
 }
 }  // namespace Cbl::Demo::Core

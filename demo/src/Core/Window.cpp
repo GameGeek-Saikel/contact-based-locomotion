@@ -71,6 +71,42 @@ bool Window::TryCreateWithVersion(int32_t InMajor, int32_t InMinor, const Window
     return true;
 }
 
+bool Window::CreateContextWithFallback(const WindowConfig& InConfig) noexcept
+{
+    if (InConfig.GlMajor > 0)
+    {
+        return TryCreateWithVersion(InConfig.GlMajor, InConfig.GlMinor, InConfig);
+    }
+
+    for (const GlVersionCandidate& Candidate : FallbackVersions)
+    {
+        if (TryCreateWithVersion(Candidate.Major, Candidate.Minor, InConfig))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void Window::FinalizeContext(const WindowConfig& InConfig) noexcept
+{
+    if (!SDL_GL_MakeCurrent(Handle, Context))
+    {
+        std::fprintf(stderr, "SDL_GL_MakeCurrent 失败: %s\n", SDL_GetError());
+        return;
+    }
+
+    // 加载 OpenGL 入口点：Windows 的 opengl32 只导出 1.1 符号，其余须运行时取得。
+    bGlLoaded = gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress)) != 0;
+    if (!bGlLoaded)
+    {
+        std::fprintf(stderr, "gladLoadGLLoader 失败，无法取得所需的 OpenGL 入口点。\n");
+    }
+
+    SDL_GL_SetSwapInterval(InConfig.bVSync ? 1 : 0);
+}
+
 Window::Window(const WindowConfig& InConfig)
 {
     if (!SDL_Init(SDL_INIT_VIDEO))
@@ -79,45 +115,13 @@ Window::Window(const WindowConfig& InConfig)
         return;
     }
 
-    bool bCreated{false};
-    if (InConfig.GlMajor > 0)
-    {
-        bCreated = TryCreateWithVersion(InConfig.GlMajor, InConfig.GlMinor, InConfig);
-    }
-    else
-    {
-        for (const GlVersionCandidate& Candidate : FallbackVersions)
-        {
-            if (TryCreateWithVersion(Candidate.Major, Candidate.Minor, InConfig))
-            {
-                bCreated = true;
-                break;
-            }
-        }
-    }
-
-    if (!bCreated)
+    if (!CreateContextWithFallback(InConfig))
     {
         std::fprintf(stderr, "无法创建 OpenGL core 上下文: %s\n", SDL_GetError());
         return;
     }
 
-    if (!SDL_GL_MakeCurrent(Handle, Context))
-    {
-        std::fprintf(stderr, "SDL_GL_MakeCurrent 失败: %s\n", SDL_GetError());
-        return;
-    }
-
-    // 加载 OpenGL 入口点：Windows 的 opengl32 只导出 1.1 符号，其余须运行时取得。
-    const int32_t GladVersion{gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress))};
-    bGlLoaded = GladVersion != 0;
-    if (!bGlLoaded)
-    {
-        std::fprintf(stderr, "gladLoadGLLoader 失败，无法取得所需的 OpenGL 入口点。\n");
-    }
-
-    SDL_GL_SetSwapInterval(InConfig.bVSync ? 1 : 0);
-
+    FinalizeContext(InConfig);
 }
 
 Window::~Window()

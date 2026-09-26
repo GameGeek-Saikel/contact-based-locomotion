@@ -81,13 +81,14 @@ demo/          3D test scene: SDL3 + OpenGL 3.3 core + cgltf
   src/
     Animation/ skeletal animation evaluation
     Asset/     glTF 2.0 loading into CPU-side asset data
-    Core/      SDL3 window and GL context
-    Debug/     immediate-mode debug line renderer, character debug view
-    Gl/        OpenGL entry-point loader and constants
-    Math/      vectors, quaternions, 4x4 matrices
-    Render/    meshes, shaders, mesh builders, skinned model, PNG writer
-    Scene/     orbit camera, test scene, scene collision, camera
+    Core/      command line, SDL3 window, frame input, screenshot, demo runner
+    Debug/     immediate-mode line renderer, character view, ImGui HUD
+    Math/      glm-backed vector/quaternion/matrix aliases
+    Render/    meshes, vertex layouts, shaders, skinned model, PNG writer
+    Scene/     camera, test scene, scene collision
     Shaders/   GLSL sources
+  third_party/
+    glad/      generated OpenGL loader (vendored, no Python needed to build)
 test/          framework and toolchain sanity tests
 cmake/         shared CMake helpers and package config
 docs/          documentation assets

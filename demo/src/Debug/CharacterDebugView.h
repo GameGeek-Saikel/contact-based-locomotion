@@ -76,11 +76,29 @@ public:
     [[nodiscard]] const FootProbe& GetRightProbe() const noexcept;
 
 private:
-    /// 单个足端的探针探测距离，单位 m。
-    static constexpr float ProbeDistance{0.8F};
-
     /// 足端轨迹的保留点数，约 6 秒 @60fps。
     static constexpr size_t TrailCapacity{360};
+
+    /// 由关节父子关系构造骨骼段列表。
+    void BuildBoneSegments(const Asset::GltfAsset& InAsset) noexcept;
+
+    /// 解析足端探针与姿态轴所用的节点。
+    void ResolveDisplayNodes(const Asset::GltfAsset& InAsset) noexcept;
+
+    /// 画出骨骼连线。
+    void EmitBones(DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept;
+
+    /// 画出关节点。
+    void EmitJoints(DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept;
+
+    /// 画出关键节点的姿态轴。
+    void EmitAxes(DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept;
+
+    /// 探测并画出足端探针。
+    void EmitProbes(DebugDraw& InOutDraw, const EmitInput& InInput) noexcept;
+
+    /// 累积并画出足端轨迹。
+    void EmitTrails(DebugDraw& InOutDraw) noexcept;
 
     void UpdateProbe(FootProbe& OutProbe, int32_t InNode, const EmitInput& InInput) noexcept;
     void PushTrail(std::vector<Math::Vec3>& InOutTrail, const Math::Vec3& InPoint) noexcept;
