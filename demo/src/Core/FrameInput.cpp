@@ -134,7 +134,10 @@ namespace
 
             if (Camera.GetMode() == Scene::ECameraMode::Fly)
             {
-                Camera.Look(YawDelta, PitchDelta);
+                // 轨道俯仰是眼睛相对注视点的高度角（正为眼高、视线朝下），
+                // 自由俯仰是视线自身的仰角（正为朝上）。同一段鼠标位移要让
+                // 视线转向同一侧，两者必须取相反的符号。
+                Camera.Look(YawDelta, -PitchDelta);
             }
             else
             {
