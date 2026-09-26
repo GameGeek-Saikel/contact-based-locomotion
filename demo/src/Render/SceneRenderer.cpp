@@ -5,7 +5,7 @@
 
 #include <Render/SceneRenderer.h>
 
-#include <Gl/GlApi.h>
+#include <glad/glad.h>
 #include <Shaders/SceneShader.h>
 
 namespace Cbl::Demo::Render
@@ -57,9 +57,9 @@ void SceneRenderer::Render(const Scene::Camera& InCamera, int32_t InWidth, int32
     const int32_t SafeWidth{InWidth > 0 ? InWidth : 1};
     const int32_t SafeHeight{InHeight > 0 ? InHeight : 1};
 
-    Gl::GlViewport(0, 0, SafeWidth, SafeHeight);
-    Gl::GlClearColor(BackgroundRed, BackgroundGreen, BackgroundBlue, 1.0F);
-    Gl::GlClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glViewport(0, 0, SafeWidth, SafeHeight);
+    glClearColor(BackgroundRed, BackgroundGreen, BackgroundBlue, 1.0F);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     const Math::Mat4 ViewProjection{MakeViewProjection(InCamera, SafeWidth, SafeHeight)};
 

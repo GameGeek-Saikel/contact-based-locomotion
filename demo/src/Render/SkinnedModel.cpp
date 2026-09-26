@@ -5,7 +5,7 @@
 
 #include <Render/SkinnedModel.h>
 
-#include <Gl/GlApi.h>
+#include <glad/glad.h>
 #include <Shaders/SkinnedShader.h>
 
 #include <cstdio>

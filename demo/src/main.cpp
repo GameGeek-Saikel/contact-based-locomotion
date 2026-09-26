@@ -16,7 +16,7 @@
 #include <Core/Window.h>
 #include <Debug/CharacterDebugView.h>
 #include <Debug/DebugDraw.h>
-#include <Gl/GlApi.h>
+#include <glad/glad.h>
 #include <Render/SceneRenderer.h>
 #include <Render/SkinnedModel.h>
 #include <Scene/Camera.h>
@@ -39,7 +39,6 @@ namespace Animation = Cbl::Demo::Animation;
 namespace Asset = Cbl::Demo::Asset;
 namespace Core = Cbl::Demo::Core;
 namespace Debug = Cbl::Demo::Debug;
-namespace Gl = Cbl::Demo::Gl;
 namespace Math = Cbl::Demo::Math;
 namespace Render = Cbl::Demo::Render;
 namespace Scene = Cbl::Demo::Scene;
@@ -182,32 +181,26 @@ int main(int argc, char** argv)
     Core::Window Window{WindowOptions};
     if (!Window.IsValid())
     {
-        std::fprintf(stderr, "窗口或 OpenGL 上下文创建失败。\n");
-        return 1;
-    }
-
-    if (!Gl::LoadGlFunctions())
-    {
-        std::fprintf(stderr, "OpenGL 入口点加载失败。\n");
+        std::fprintf(stderr, "窗口、OpenGL 上下文或入口点初始化失败。\n");
         return 1;
     }
 
     std::printf("请求的上下文: %s\n", Options.GlMajor > 0 ? "指定版本" : "自动（自 4.6 向下回退）");
     std::printf("实际上下文版本: %d.%d core\n", Window.GetGlMajor(), Window.GetGlMinor());
 
-    const GLubyte* Version{Gl::GlGetString(GL_VERSION)};
-    const GLubyte* RendererName{Gl::GlGetString(GL_RENDERER)};
+    const GLubyte* Version{glGetString(GL_VERSION)};
+    const GLubyte* RendererName{glGetString(GL_RENDERER)};
     std::printf("OpenGL: %s\n", Version != nullptr ? reinterpret_cast<const char*>(Version) : "<未知>");
     std::printf(
         "Renderer: %s\n", RendererName != nullptr ? reinterpret_cast<const char*>(RendererName) : "<未知>");
     std::printf(
         "操作: 左键/右键拖动 = 旋转（捕获光标）；中键拖动 = 平移；滚轮 = 缩放；F = 切换相机模式；Esc = 退出\n");
 
-    Gl::GlEnable(GL_DEPTH_TEST);
-    Gl::GlDepthFunc(GL_LESS);
-    Gl::GlEnable(GL_CULL_FACE);
-    Gl::GlCullFace(GL_BACK);
-    Gl::GlFrontFace(GL_CCW);
+    glEnable(GL_DEPTH_TEST);
+    glDepthFunc(GL_LESS);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glFrontFace(GL_CCW);
 
     // ===== 静态场景 =====
     Scene::TestScene TestScene{};
@@ -349,7 +342,7 @@ int main(int argc, char** argv)
         ReportProbes(DebugView, DebugRenderer);
     }
 
-    const GLenum Error{Gl::GlGetError()};
+    const GLenum Error{glGetError()};
     if (Error != GL_NO_ERROR)
     {
         std::fprintf(stderr, "存在未清除的 OpenGL 错误码: 0x%04X\n", static_cast<unsigned int>(Error));

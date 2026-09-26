@@ -276,6 +276,10 @@ repository instead.
 | Dependency | Role | License |
 |---|---|---|
 | [SDL3](https://github.com/libsdl-org/SDL) | Window, input, OpenGL context | Zlib |
+| [glm](https://github.com/g-truc/glm) | Vector, matrix and quaternion math | MIT |
+| [cgltf](https://github.com/jkuhlmann/cgltf) | glTF 2.0 parsing | MIT |
+| [stb](https://github.com/nothings/stb) | PNG encoding (`stb_image_write`) | MIT / Unlicense |
+| [glad](https://github.com/Dav1dde/glad) | OpenGL entry-point loading (generated, vendored) | MIT |
 | [cgltf](https://github.com/jkuhlmann/cgltf) | glTF 2.0 parsing | MIT |
 | [GoogleTest](https://github.com/google/googletest) | Test framework (tests only) | BSD-3-Clause |
 | [Universal Animation Library](https://quaternius.com) | Character and 43 animations in `demo/assets/` | CC0 1.0 |

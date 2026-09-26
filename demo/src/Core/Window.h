@@ -48,7 +48,7 @@ public:
     Window(Window&&) = delete;
     Window& operator=(Window&&) = delete;
 
-    /// @return 窗口与上下文均已就绪时返回 true。
+    /// @return 窗口、上下文与 OpenGL 入口点均已就绪时返回 true。
     [[nodiscard]] bool IsValid() const noexcept;
 
     /// @return 底层 SDL 窗口句柄，可能为空。
@@ -71,5 +71,6 @@ private:
     SDL_GLContext Context{nullptr};
     int32_t GlMajor{0};
     int32_t GlMinor{0};
+    bool bGlLoaded{false};
 };
 }  // namespace Cbl::Demo::Core

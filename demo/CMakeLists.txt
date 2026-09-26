@@ -26,6 +26,13 @@ FetchContent_Declare(cgltf
     GIT_SHALLOW    TRUE
 )
 
+# ===== stb（单头文件工具库，此处只用 stb_image_write）=====
+FetchContent_Declare(stb
+    GIT_REPOSITORY ${CBL_STB_REPOSITORY}
+    GIT_TAG        ${CBL_STB_TAG}
+    GIT_SHALLOW    FALSE
+)
+
 # ===== glm（数学，header-only）=====
 set(GLM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(GLM_BUILD_LIBRARY OFF CACHE BOOL "" FORCE)
@@ -37,7 +44,7 @@ FetchContent_Declare(glm
     GIT_SHALLOW    TRUE
 )
 
-FetchContent_MakeAvailable(SDL3 cgltf glm)
+FetchContent_MakeAvailable(SDL3 cgltf glm stb)
 
 add_executable(CBLDemo
     src/main.cpp
@@ -49,7 +56,6 @@ add_executable(CBLDemo
     src/Core/Window.cpp
     src/Debug/CharacterDebugView.cpp
     src/Debug/DebugDraw.cpp
-    src/Gl/GlApi.cpp
     src/Render/ImageWriter.cpp
     src/Render/Mesh.cpp
     src/Render/MeshBuilder.cpp
@@ -60,6 +66,10 @@ add_executable(CBLDemo
     src/Scene/SceneCollision.cpp
     src/Scene/TestScene.cpp
 )
+
+# ===== glad（OpenGL 加载器；生成产物已纳入版本控制，构建无需 Python）=====
+add_library(CBLGlad STATIC third_party/glad/src/glad.c)
+target_include_directories(CBLGlad PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/glad/include)
 
 cbl_apply_host_settings(CBLDemo)
 
@@ -73,6 +83,7 @@ target_include_directories(CBLDemo
     PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${cgltf_SOURCE_DIR}
+        ${stb_SOURCE_DIR}
 )
 
 # glm 默认构造不初始化；手册 3.13.2 要求对象始终初始化。
@@ -82,6 +93,7 @@ target_link_libraries(CBLDemo
     PRIVATE
         SDL3::SDL3
         glm::glm
+        CBLGlad
 )
 
 if(WIN32)

@@ -11,7 +11,7 @@ project(CBL
     VERSION 0.1.0
     DESCRIPTION "Contact-Based Locomotion (engine-agnostic core + 3D test scene)"
     HOMEPAGE_URL "https://github.com/Saikel-Orado-Liu/contact-based-locomotion"
-    LANGUAGES CXX
+    LANGUAGES C CXX
 )
 
 # ===== 全局语言设置 =====

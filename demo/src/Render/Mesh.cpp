@@ -5,7 +5,7 @@
 
 #include <Render/Mesh.h>
 
-#include <Gl/GlApi.h>
+#include <glad/glad.h>
 
 #include <cstdio>
 
@@ -30,17 +30,17 @@ Mesh::~Mesh()
 {
     if (IndexBuffer != 0)
     {
-        Gl::GlDeleteBuffers(1, &IndexBuffer);
+        glDeleteBuffers(1, &IndexBuffer);
     }
 
     if (VertexBuffer != 0)
     {
-        Gl::GlDeleteBuffers(1, &VertexBuffer);
+        glDeleteBuffers(1, &VertexBuffer);
     }
 
     if (VertexArray != 0)
     {
-        Gl::GlDeleteVertexArrays(1, &VertexArray);
+        glDeleteVertexArrays(1, &VertexArray);
     }
 }
 
@@ -56,19 +56,19 @@ bool Mesh::Upload(const MeshUploadDesc& InDesc) noexcept
     PrimitiveMode = InDesc.PrimitiveMode;
     IndexCount = static_cast<int32_t>(InDesc.IndexCount);
 
-    Gl::GlGenVertexArrays(1, &VertexArray);
-    Gl::GlBindVertexArray(VertexArray);
+    glGenVertexArrays(1, &VertexArray);
+    glBindVertexArray(VertexArray);
 
-    Gl::GlGenBuffers(1, &VertexBuffer);
-    Gl::GlBindBuffer(GL_ARRAY_BUFFER, VertexBuffer);
-    Gl::GlBufferData(GL_ARRAY_BUFFER, static_cast<Gl::Sizeiptr>(InDesc.VertexBytes), InDesc.Vertices, GL_STATIC_DRAW);
+    glGenBuffers(1, &VertexBuffer);
+    glBindBuffer(GL_ARRAY_BUFFER, VertexBuffer);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(InDesc.VertexBytes), InDesc.Vertices, GL_STATIC_DRAW);
 
     // 属性设置只写一次，静态与蒙皮顶点共用这条路径。
     for (size_t Index{0}; Index < InDesc.Layout.AttributeCount; ++Index)
     {
         const VertexAttribute& Attribute{InDesc.Layout.Attributes[Index]};
-        Gl::GlEnableVertexAttribArray(Attribute.Index);
-        Gl::GlVertexAttribPointer(
+        glEnableVertexAttribArray(Attribute.Index);
+        glVertexAttribPointer(
             Attribute.Index,
             Attribute.ComponentCount,
             GL_FLOAT,
@@ -79,16 +79,16 @@ bool Mesh::Upload(const MeshUploadDesc& InDesc) noexcept
 
     if (InDesc.Indices != nullptr)
     {
-        Gl::GlGenBuffers(1, &IndexBuffer);
-        Gl::GlBindBuffer(GL_ELEMENT_ARRAY_BUFFER, IndexBuffer);
-        Gl::GlBufferData(
+        glGenBuffers(1, &IndexBuffer);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, IndexBuffer);
+        glBufferData(
             GL_ELEMENT_ARRAY_BUFFER,
-            static_cast<Gl::Sizeiptr>(InDesc.IndexCount * sizeof(uint32_t)),
+            static_cast<GLsizeiptr>(InDesc.IndexCount * sizeof(uint32_t)),
             InDesc.Indices,
             GL_STATIC_DRAW);
     }
 
-    Gl::GlBindVertexArray(0);
+    glBindVertexArray(0);
     return true;
 }
 
@@ -118,9 +118,9 @@ void Mesh::Draw() const noexcept
         return;
     }
 
-    Gl::GlBindVertexArray(VertexArray);
-    Gl::GlDrawElements(PrimitiveMode, IndexCount, GL_UNSIGNED_INT, nullptr);
-    Gl::GlBindVertexArray(0);
+    glBindVertexArray(VertexArray);
+    glDrawElements(PrimitiveMode, IndexCount, GL_UNSIGNED_INT, nullptr);
+    glBindVertexArray(0);
 }
 
 bool Mesh::IsValid() const noexcept

@@ -5,6 +5,8 @@
 
 #include <Core/Window.h>
 
+#include <glad/glad.h>
+
 #include <cstdio>
 
 namespace Cbl::Demo::Core
@@ -106,6 +108,14 @@ Window::Window(const WindowConfig& InConfig)
         return;
     }
 
+    // 加载 OpenGL 入口点：Windows 的 opengl32 只导出 1.1 符号，其余须运行时取得。
+    const int32_t GladVersion{gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress))};
+    bGlLoaded = GladVersion != 0;
+    if (!bGlLoaded)
+    {
+        std::fprintf(stderr, "gladLoadGLLoader 失败，无法取得所需的 OpenGL 入口点。\n");
+    }
+
     SDL_GL_SetSwapInterval(InConfig.bVSync ? 1 : 0);
 
 }
@@ -129,7 +139,7 @@ Window::~Window()
 
 bool Window::IsValid() const noexcept
 {
-    return (Handle != nullptr) && (Context != nullptr);
+    return (Handle != nullptr) && (Context != nullptr) && bGlLoaded;
 }
 
 SDL_Window* Window::GetHandle() const noexcept

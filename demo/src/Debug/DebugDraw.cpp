@@ -5,7 +5,7 @@
 
 #include <Debug/DebugDraw.h>
 
-#include <Gl/GlApi.h>
+#include <glad/glad.h>
 #include <Shaders/DebugShader.h>
 
 #include <cstddef>
@@ -32,12 +32,12 @@ DebugDraw::~DebugDraw()
 {
     if (VertexBuffer != 0)
     {
-        Gl::GlDeleteBuffers(1, &VertexBuffer);
+        glDeleteBuffers(1, &VertexBuffer);
     }
 
     if (VertexArray != 0)
     {
-        Gl::GlDeleteVertexArrays(1, &VertexArray);
+        glDeleteVertexArrays(1, &VertexArray);
     }
 }
 
@@ -48,21 +48,21 @@ bool DebugDraw::Initialize() noexcept
         return false;
     }
 
-    Gl::GlGenVertexArrays(1, &VertexArray);
-    Gl::GlBindVertexArray(VertexArray);
+    glGenVertexArrays(1, &VertexArray);
+    glBindVertexArray(VertexArray);
 
-    Gl::GlGenBuffers(1, &VertexBuffer);
-    Gl::GlBindBuffer(GL_ARRAY_BUFFER, VertexBuffer);
+    glGenBuffers(1, &VertexBuffer);
+    glBindBuffer(GL_ARRAY_BUFFER, VertexBuffer);
 
-    Gl::GlEnableVertexAttribArray(AttributePosition);
-    Gl::GlVertexAttribPointer(AttributePosition, 3, GL_FLOAT, GL_FALSE, VertexStride, nullptr);
+    glEnableVertexAttribArray(AttributePosition);
+    glVertexAttribPointer(AttributePosition, 3, GL_FLOAT, GL_FALSE, VertexStride, nullptr);
 
-    Gl::GlEnableVertexAttribArray(AttributeColor);
-    Gl::GlVertexAttribPointer(
+    glEnableVertexAttribArray(AttributeColor);
+    glVertexAttribPointer(
         AttributeColor, 3, GL_FLOAT, GL_FALSE, VertexStride,
         reinterpret_cast<const void*>(static_cast<uintptr_t>(ColorOffset)));
 
-    Gl::GlBindVertexArray(0);
+    glBindVertexArray(0);
     return true;
 }
 
@@ -128,36 +128,36 @@ void DebugDraw::Submit(const Math::Mat4& InViewProjection) noexcept
 
     const size_t RequiredBytes{Vertices.size() * sizeof(DebugVertex)};
 
-    Gl::GlBindVertexArray(VertexArray);
-    Gl::GlBindBuffer(GL_ARRAY_BUFFER, VertexBuffer);
+    glBindVertexArray(VertexArray);
+    glBindBuffer(GL_ARRAY_BUFFER, VertexBuffer);
 
     // 缓冲增长时重新分配，否则原地覆盖以避免同步等待。
     if (RequiredBytes > BufferCapacity)
     {
-        Gl::GlBufferData(GL_ARRAY_BUFFER, static_cast<Gl::Sizeiptr>(RequiredBytes), Vertices.data(), GL_DYNAMIC_DRAW);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(RequiredBytes), Vertices.data(), GL_DYNAMIC_DRAW);
         BufferCapacity = RequiredBytes;
     }
     else
     {
-        Gl::GlBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<Gl::Sizeiptr>(RequiredBytes), Vertices.data());
+        glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(RequiredBytes), Vertices.data());
     }
 
     if (bDepthTestEnabled)
     {
-        Gl::GlEnable(GL_DEPTH_TEST);
+        glEnable(GL_DEPTH_TEST);
     }
     else
     {
-        Gl::GlDisable(GL_DEPTH_TEST);
+        glDisable(GL_DEPTH_TEST);
     }
 
     Program.Use();
     Program.SetMatrix4("ViewProjection", InViewProjection);
 
-    Gl::GlDrawArrays(GL_LINES, 0, static_cast<GLsizei>(Vertices.size()));
+    glDrawArrays(GL_LINES, 0, static_cast<GLsizei>(Vertices.size()));
 
-    Gl::GlBindVertexArray(0);
-    Gl::GlEnable(GL_DEPTH_TEST);
+    glBindVertexArray(0);
+    glEnable(GL_DEPTH_TEST);
 }
 
 size_t DebugDraw::GetVertexCount() const noexcept
