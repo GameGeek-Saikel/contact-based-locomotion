@@ -27,14 +27,38 @@ param(
     [ValidateSet('Configure', 'Build', 'Test', 'All', 'Clean')]
     [string]$Action = 'All',
 
-    [ValidateSet('debug', 'release', 'relwithdebinfo')]
-    [string]$Preset = 'relwithdebinfo',
+    [ValidateSet('dev', 'debug', 'release')]
+    [string]$Preset = 'dev',
 
     [switch]$SshGit
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+# 让 git 与 ssh 永不进入交互。
+#
+# 依赖由 FetchContent 在配置阶段拉取；一旦 git 索要凭据、或 ssh 索要主机密钥
+# 确认与口令，它会停下来等人输入，而 CMake 会因此无限期挂住——表现为配置阶段
+# 没有任何输出。设成非交互后，网络不通会立刻报错而不是卡住。
+$env:GIT_TERMINAL_PROMPT = '0'
+$env:GIT_SSH_COMMAND = 'ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20'
+
+# 传输速率低于 1 KB/s 持续 10 秒即中止。被拦截的连接能完成握手却不再有数据，
+# 这道限制把「无限期挂住」变成「十秒后报错」。
+$env:GIT_CONFIG_COUNT = '2'
+$env:GIT_CONFIG_KEY_0 = 'http.lowSpeedLimit'
+$env:GIT_CONFIG_VALUE_0 = '1000'
+$env:GIT_CONFIG_KEY_1 = 'http.lowSpeedTime'
+$env:GIT_CONFIG_VALUE_1 = '10'
+
+# 受限网络下的提示。只在尚未配置、确实要联网拉取依赖时才打印，
+# 否则每次构建都出现一句与当前操作无关的警告。
+$PresetDir = Join-Path (Join-Path (Split-Path -Parent $PSScriptRoot) 'build/out') $Preset
+if ((-not $SshGit) -and (-not (Test-Path (Join-Path $PresetDir 'CMakeCache.txt'))))
+{
+    Write-Host '提示: 首次配置需要联网拉取依赖。若 GitHub 的 HTTPS 不可达，请加 -SshGit。'
+}
 
 function Find-VcVars64
 {
@@ -81,6 +105,31 @@ function Import-VcVarsEnvironment([string]$InVcVars)
     }
 }
 
+function Test-HttpsReachable([string]$InUrl, [int]$InTimeoutMs)
+{
+    # 走一次真实的 HTTPS 请求。
+    #
+    # 只测 TCP 连通是不够的：被拦截的网络常常能完成三次握手，却在 TLS 或传输
+    # 阶段停住——那正是 git 挂起的地方。HttpClient 的 Timeout 能真正按时间中断。
+    $Handler = [System.Net.Http.HttpClientHandler]::new()
+    $Client = [System.Net.Http.HttpClient]::new($Handler)
+    $Client.Timeout = [TimeSpan]::FromMilliseconds($InTimeoutMs)
+    try
+    {
+        $Response = $Client.GetAsync($InUrl).GetAwaiter().GetResult()
+        return $Response.IsSuccessStatusCode
+    }
+    catch
+    {
+        return $false
+    }
+    finally
+    {
+        $Client.Dispose()
+        $Handler.Dispose()
+    }
+}
+
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $BuildRoot = Join-Path $RepoRoot 'build/out'
 
@@ -118,9 +167,33 @@ try
 {
     if ($Action -in @('Configure', 'All'))
     {
+        # 预检 GitHub 的 HTTPS 可达性。
+        #
+        # 不可达时 git 不会报错，而是停在 TCP 连接上无限期等待，表现为配置阶段
+        # 毫无输出地卡住。这里先用 3 秒超时探一次，把「挂住」变成「立刻报错」。
+        if (-not $SshGit -and -not (Test-HttpsReachable 'https://github.com' 5000))
+        {
+            throw '无法连接 github.com:443。本机 HTTPS 到 GitHub 不可达，请改用 -SshGit 通过 SSH 拉取依赖。'
+        }
+
         Write-Host '===== CONFIGURE ====='
-        & cmake --preset $Preset @ExtraArgs
-        if ($LASTEXITCODE -ne 0) { throw 'CMake 配置失败。' }
+
+        # 依赖拉取串行化。
+        #
+        # FetchContent 会把每个依赖交给一个独立的子构建，而子构建又由 ninja 并行
+        # 驱动。并发打开多个到 GitHub 的 SSH 连接会触发对端限流，表现为所有 clone
+        # 都停在零字节上不动。把并行度压到 1 后依赖会逐个拉取。
+        $PreviousParallel = $env:CMAKE_BUILD_PARALLEL_LEVEL
+        $env:CMAKE_BUILD_PARALLEL_LEVEL = '1'
+        try
+        {
+            & cmake --preset $Preset @ExtraArgs
+            if ($LASTEXITCODE -ne 0) { throw 'CMake 配置失败。' }
+        }
+        finally
+        {
+            $env:CMAKE_BUILD_PARALLEL_LEVEL = $PreviousParallel
+        }
     }
 
     if ($Action -in @('Build', 'All'))

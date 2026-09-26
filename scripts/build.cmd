@@ -12,4 +12,14 @@ rem All arguments are forwarded to build.ps1, for example:
 rem   scripts\build.cmd -Action All -SshGit
 setlocal
 pwsh -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" %*
-exit /b %errorlevel%
+if errorlevel 1 (
+  rem Keep the console open so the error can be read when launched by double click.
+  rem Callers that show their own message set CBL_NO_PAUSE first.
+  if not defined CBL_NO_PAUSE (
+    echo.
+    echo Build failed. Press any key to close this window...
+    pause >nul
+  )
+  exit /b 1
+)
+exit /b 0

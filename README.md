@@ -130,18 +130,23 @@ applies to that process only and changes no machine-wide setting. To call the sc
 pwsh -ExecutionPolicy Bypass -File scripts/build.ps1 -Action All
 ```
 
-If HTTPS access to GitHub is blocked on your network, fetch the dependencies over SSH instead:
+If HTTPS access to GitHub is blocked on your network, fetch the dependencies over SSH instead.
+This matters most for the **first** configure, which is the only step that touches the network:
 
 ```cmd
 scripts\build.cmd -Action All -SshGit
 ```
 
+Git is configured to fail rather than wait: a transfer slower than 1 KB/s for ten seconds is
+aborted, so an unreachable host reports an error instead of appearing to freeze. The repository
+URLs chosen here are stored in `CMakeCache.txt` and reused by later builds.
+
 ### Manual CMake
 
 ```bash
-cmake --preset relwithdebinfo
-cmake --build --preset relwithdebinfo
-ctest --preset relwithdebinfo
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev
 ```
 
 ### Options
@@ -165,12 +170,16 @@ ctest --preset relwithdebinfo
 Build first (see [Building](#building)), then launch the executable directly:
 
 ```bash
-build/out/relwithdebinfo/demo/CBLDemo.exe
+build/out/dev/demo/CBLDemo.exe
 ```
 
-or use the convenience launcher, which builds first and then forwards any extra arguments. Building
-first is deliberate: it removes the trap of silently launching a stale executable after a source
-change.
+or use the convenience launcher. It rebuilds first — an incremental build is quick, and doing so
+removes the trap of silently launching a stale executable after a source change.
+
+`run-demo.cmd` deliberately does **not** configure: configuring downloads the dependencies, and a
+multi-minute download hidden behind a double click looks like a freeze. Configure once
+(`scripts\build.cmd -Action All -SshGit`), then the launcher only has to build. If the build
+directory is still unconfigured it says so and keeps the window open.
 
 ```cmd
 scripts\run-demo.cmd

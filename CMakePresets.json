@@ -1,13 +1,18 @@
 {
   "version": 6,
-  "cmakeMinimumRequired": { "major": 3, "minor": 24, "patch": 0 },
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
   "configurePresets": [
     {
-      "name": "base",
-      "hidden": true,
+      "name": "dev",
+      "displayName": "Dev (RelWithDebInfo)",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/out/${presetName}",
+      "binaryDir": "${sourceDir}/build/out/dev",
       "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_CXX_STANDARD": "20",
         "CBL_BUILD_TESTS": "ON",
         "CBL_WARNINGS_AS_ERRORS": "ON",
@@ -17,43 +22,34 @@
     },
     {
       "name": "debug",
-      "inherits": "base",
-      "displayName": "Debug",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+      "inherits": "dev",
+      "displayName": "Dev (Debug)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
     },
     {
       "name": "release",
-      "inherits": "base",
-      "displayName": "Release",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
-    },
-    {
-      "name": "relwithdebinfo",
-      "inherits": "base",
-      "displayName": "RelWithDebInfo",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+      "inherits": "dev",
+      "displayName": "Dev (Release)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
     }
   ],
   "buildPresets": [
-    { "name": "debug", "configurePreset": "debug" },
-    { "name": "release", "configurePreset": "release" },
-    { "name": "relwithdebinfo", "configurePreset": "relwithdebinfo" }
+    {
+      "name": "dev",
+      "configurePreset": "dev"
+    }
   ],
   "testPresets": [
     {
-      "name": "debug",
-      "configurePreset": "debug",
-      "output": { "outputOnFailure": true }
-    },
-    {
-      "name": "release",
-      "configurePreset": "release",
-      "output": { "outputOnFailure": true }
-    },
-    {
-      "name": "relwithdebinfo",
-      "configurePreset": "relwithdebinfo",
-      "output": { "outputOnFailure": true }
+      "name": "dev",
+      "configurePreset": "dev",
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }

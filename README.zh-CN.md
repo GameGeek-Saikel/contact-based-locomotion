@@ -128,18 +128,22 @@ scripts\build.cmd -Action All
 pwsh -ExecutionPolicy Bypass -File scripts/build.ps1 -Action All
 ```
 
-若网络无法访问 GitHub 的 HTTPS，可改走 SSH 拉取依赖：
+若网络无法访问 GitHub 的 HTTPS，可改走 SSH 拉取依赖。这一点对**首次**配置尤其重要，因为只有
+配置阶段需要联网：
 
 ```cmd
 scripts\build.cmd -Action All -SshGit
 ```
 
+git 已配置为「失败而非等待」：传输速率低于 1 KB/s 持续十秒即中止，因此主机不可达会直接报错，
+而不是看起来像卡死。这里选定的仓库地址会存进 `CMakeCache.txt`，后续构建直接复用。
+
 ### 手动 CMake
 
 ```bash
-cmake --preset relwithdebinfo
-cmake --build --preset relwithdebinfo
-ctest --preset relwithdebinfo
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev
 ```
 
 ### 配置项
@@ -163,11 +167,15 @@ ctest --preset relwithdebinfo
 先完成构建（见[构建](#构建)），然后直接启动可执行文件：
 
 ```bash
-build/out/relwithdebinfo/demo/CBLDemo.exe
+build/out/dev/demo/CBLDemo.exe
 ```
 
 或使用便捷启动脚本——它会**先构建再启动**，并转发额外参数。之所以先构建，是为了避免源文件
 改动后仍静默启动旧可执行文件。
+
+`run-demo.cmd` **刻意不做配置**：配置阶段要下载依赖，把一次数分钟的下载藏在双击之后看起来
+就像卡死。请先配置一次（`scripts\build.cmd -Action All -SshGit`），之后启动脚本只负责构建。
+若构建目录尚未配置，它会明确说明并让窗口保持打开。
 
 ```cmd
 scripts\run-demo.cmd
