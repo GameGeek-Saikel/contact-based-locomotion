@@ -31,12 +31,16 @@ list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 option(CBL_WARNINGS_AS_ERRORS "把编译器警告视为错误（手册 8.8）" ON)
 option(CBL_DISABLE_EXCEPTIONS "在库目标上关闭 C++ 异常（手册 5.1）" ON)
 option(CBL_BUILD_TESTS "构建测试" ON)
-option(CBL_BUILD_DEMO "构建 3D 测试场景 Demo" OFF)
+option(CBL_BUILD_DEMO "构建 3D 测试场景 Demo" ON)
 
 # ===== 第三方依赖地址 =====
 # 默认使用 HTTPS；受限网络下可用 tools/build.ps1 -SshGit 切到 SSH 地址。
 set(CBL_GOOGLETEST_REPOSITORY "https://github.com/google/googletest.git" CACHE STRING "GoogleTest 仓库地址")
 set(CBL_GOOGLETEST_TAG "v1.18.0" CACHE STRING "GoogleTest 版本标签")
+set(CBL_SDL3_REPOSITORY "https://github.com/libsdl-org/SDL.git" CACHE STRING "SDL3 仓库地址")
+set(CBL_SDL3_TAG "release-3.4.16" CACHE STRING "SDL3 版本标签")
+set(CBL_CGLTF_REPOSITORY "https://github.com/jkuhlmann/cgltf.git" CACHE STRING "cgltf 仓库地址")
+set(CBL_CGLTF_TAG "v1.15" CACHE STRING "cgltf 版本标签")
 
 # 手册 5.1：库目标不使用 C++ 异常。此处移除平台默认的 /EHsc，改由各目标显式声明异常模型，
 # 既让库真正关闭异常，又避免 /EHsc 与 /EHs-c- 并存时产生 D9025 覆盖警告。
