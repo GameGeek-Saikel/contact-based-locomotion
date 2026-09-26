@@ -103,7 +103,7 @@ tools/         build script
 | CMake | 3.24 or newer |
 | C++ compiler | C++20; MSVC 19.51+ verified, GCC/Clang expected to work |
 | Ninja | Optional but used by the presets |
-| GPU | OpenGL 3.3 core (4.6 optional via `--gl`); Vulkan 1.4 present on the reference machine |
+| GPU driver | OpenGL 3.3 core; 4.6 is requested with `--gl auto` and falls back to 3.3 |
 | Network | Needed once, to fetch dependencies at configure time |
 
 Third-party dependencies are fetched at configure time, so the first configure takes a few minutes:
