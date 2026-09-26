@@ -14,42 +14,43 @@
 #include <cstdio>
 #include <vector>
 
+namespace
+{
+    /** 读取并输出着色器编译/链接日志。 */
+    void ReportLog(uint32_t InObject, bool bIsProgram, const char* InStageName)
+    {
+        int32_t LogLength{0};
+        if (bIsProgram)
+        {
+            glGetProgramiv(InObject, GL_INFO_LOG_LENGTH, &LogLength);
+        }
+        else
+        {
+            glGetShaderiv(InObject, GL_INFO_LOG_LENGTH, &LogLength);
+        }
+
+        if (LogLength <= 1)
+        {
+            std::fprintf(stderr, "%s 失败，但未提供日志。\n", InStageName);
+            return;
+        }
+
+        std::vector<GLchar> Log(static_cast<size_t>(LogLength), '\0');
+        if (bIsProgram)
+        {
+            glGetProgramInfoLog(InObject, LogLength, nullptr, Log.data());
+        }
+        else
+        {
+            glGetShaderInfoLog(InObject, LogLength, nullptr, Log.data());
+        }
+
+        std::fprintf(stderr, "%s 失败:\n%s\n", InStageName, Log.data());
+    }
+}  // namespace
+
 namespace Cbl::Demo::Render
 {
-    namespace
-    {
-        /** 读取并输出着色器编译/链接日志。 */
-        void ReportLog(uint32_t InObject, bool bIsProgram, const char* InStageName)
-        {
-            int32_t LogLength{0};
-            if (bIsProgram)
-            {
-                glGetProgramiv(InObject, GL_INFO_LOG_LENGTH, &LogLength);
-            }
-            else
-            {
-                glGetShaderiv(InObject, GL_INFO_LOG_LENGTH, &LogLength);
-            }
-
-            if (LogLength <= 1)
-            {
-                std::fprintf(stderr, "%s 失败，但未提供日志。\n", InStageName);
-                return;
-            }
-
-            std::vector<GLchar> Log(static_cast<size_t>(LogLength), '\0');
-            if (bIsProgram)
-            {
-                glGetProgramInfoLog(InObject, LogLength, nullptr, Log.data());
-            }
-            else
-            {
-                glGetShaderInfoLog(InObject, LogLength, nullptr, Log.data());
-            }
-
-            std::fprintf(stderr, "%s 失败:\n%s\n", InStageName, Log.data());
-        }
-    }  // namespace
 
     Shader::~Shader()
     {

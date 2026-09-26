@@ -14,24 +14,29 @@
 
 #include <cstddef>
 
+namespace
+{
+    namespace Math = Cbl::Demo::Math;
+
+    using Cbl::Demo::Debug::DebugVertex;
+
+    constexpr int32_t VertexStride{static_cast<int32_t>(sizeof(DebugVertex))};
+    constexpr uint32_t ColorOffset{static_cast<uint32_t>(offsetof(DebugVertex, Color))};
+
+    /** 由法线构造一组正交基。 */
+    void BuildBasis(const Math::Vec3& InNormal, Math::Vec3& OutTangent, Math::Vec3& OutBitangent) noexcept
+    {
+        const Math::Vec3 Normal{Math::SafeNormalize(InNormal)};
+        const Math::Vec3 Reference{(std::fabs(Normal.y) < 0.9F) ? Math::Vec3{0.0F, 1.0F, 0.0F}
+                                                                : Math::Vec3{1.0F, 0.0F, 0.0F}};
+
+        OutTangent = Math::SafeNormalize(glm::cross(Reference, Normal));
+        OutBitangent = glm::cross(Normal, OutTangent);
+    }
+}  // namespace
+
 namespace Cbl::Demo::Debug
 {
-    namespace
-    {
-        constexpr int32_t VertexStride{static_cast<int32_t>(sizeof(DebugVertex))};
-        constexpr uint32_t ColorOffset{static_cast<uint32_t>(offsetof(DebugVertex, Color))};
-
-        /** 由法线构造一组正交基。 */
-        void BuildBasis(const Math::Vec3& InNormal, Math::Vec3& OutTangent, Math::Vec3& OutBitangent) noexcept
-        {
-            const Math::Vec3 Normal{Math::SafeNormalize(InNormal)};
-            const Math::Vec3 Reference{(std::fabs(Normal.y) < 0.9F) ? Math::Vec3{0.0F, 1.0F, 0.0F}
-                                                                    : Math::Vec3{1.0F, 0.0F, 0.0F}};
-
-            OutTangent = Math::SafeNormalize(glm::cross(Reference, Normal));
-            OutBitangent = glm::cross(Normal, OutTangent);
-        }
-    }  // namespace
 
     DebugDraw::~DebugDraw()
     {

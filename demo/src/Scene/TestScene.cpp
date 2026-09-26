@@ -11,41 +11,48 @@
 
 #include <Render/MeshBuilder.h>
 
+namespace
+{
+    namespace Math = Cbl::Demo::Math;
+    namespace Render = Cbl::Demo::Render;
+
+    using Cbl::Demo::Render::AddBox;
+    using Cbl::Demo::Scene::ESurfaceMaterial;
+    using Cbl::Demo::Scene::SceneCollision;
+
+    // 地面材质分区配色，对应规范 §6.3 的材质响应表。
+    constexpr Math::Vec3 ColorAsphalt{0.54F, 0.55F, 0.57F};
+    constexpr Math::Vec3 ColorWetGrass{0.17F, 0.34F, 0.19F};
+    constexpr Math::Vec3 ColorSand{0.74F, 0.66F, 0.43F};
+    constexpr Math::Vec3 ColorIce{0.70F, 0.83F, 0.90F};
+
+    constexpr Math::Vec3 ColorStructure{0.62F, 0.60F, 0.56F};
+    constexpr Math::Vec3 ColorObstacle{0.45F, 0.40F, 0.38F};
+    constexpr Math::Vec3 ColorGrid{0.30F, 0.32F, 0.34F};
+
+    constexpr float GroundHalfSize{20.0F};
+    constexpr float ZoneHalfDepth{5.0F};
+    constexpr float GroundLineHeight{0.012F};
+
+    /** 一个同时进入渲染几何与碰撞表示的盒体。 */
+    struct BoxSpec
+    {
+        Math::Vec3 Center{};
+        Math::Vec3 HalfExtents{};
+        Math::Vec3 Color{};
+        ESurfaceMaterial Material{ESurfaceMaterial::Obstacle};
+    };
+
+    /** 按规格写入渲染几何与碰撞表示。 */
+    void AddCollidableBox(Render::MeshData& InOutMesh, SceneCollision& InOutCollision, const BoxSpec& InSpec)
+    {
+        Render::AddBox(InOutMesh, InSpec.Center, InSpec.HalfExtents, InSpec.Color);
+        InOutCollision.AddBox(InSpec.Center - InSpec.HalfExtents, InSpec.Center + InSpec.HalfExtents, InSpec.Material);
+    }
+}  // namespace
+
 namespace Cbl::Demo::Scene
 {
-    namespace
-    {
-        // 地面材质分区配色，对应规范 §6.3 的材质响应表。
-        constexpr Math::Vec3 ColorAsphalt{0.54F, 0.55F, 0.57F};
-        constexpr Math::Vec3 ColorWetGrass{0.17F, 0.34F, 0.19F};
-        constexpr Math::Vec3 ColorSand{0.74F, 0.66F, 0.43F};
-        constexpr Math::Vec3 ColorIce{0.70F, 0.83F, 0.90F};
-
-        constexpr Math::Vec3 ColorStructure{0.62F, 0.60F, 0.56F};
-        constexpr Math::Vec3 ColorObstacle{0.45F, 0.40F, 0.38F};
-        constexpr Math::Vec3 ColorGrid{0.30F, 0.32F, 0.34F};
-
-        constexpr float GroundHalfSize{20.0F};
-        constexpr float ZoneHalfDepth{5.0F};
-        constexpr float GroundLineHeight{0.012F};
-
-        /** 一个同时进入渲染几何与碰撞表示的盒体。 */
-        struct BoxSpec
-        {
-            Math::Vec3 Center{};
-            Math::Vec3 HalfExtents{};
-            Math::Vec3 Color{};
-            ESurfaceMaterial Material{ESurfaceMaterial::Obstacle};
-        };
-
-        /** 按规格写入渲染几何与碰撞表示。 */
-        void AddCollidableBox(Render::MeshData& InOutMesh, SceneCollision& InOutCollision, const BoxSpec& InSpec)
-        {
-            Render::AddBox(InOutMesh, InSpec.Center, InSpec.HalfExtents, InSpec.Color);
-            InOutCollision.AddBox(
-                InSpec.Center - InSpec.HalfExtents, InSpec.Center + InSpec.HalfExtents, InSpec.Material);
-        }
-    }  // namespace
 
     void TestScene::BuildGround()
     {

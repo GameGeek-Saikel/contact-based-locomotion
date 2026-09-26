@@ -11,66 +11,73 @@
 
 #include <cstdio>
 
+namespace
+{
+    namespace Math = Cbl::Demo::Math;
+    namespace Scene = Cbl::Demo::Scene;
+
+    using Cbl::Demo::Debug::DebugDraw;
+    using Cbl::Demo::Debug::FootProbe;
+
+    /** 材质对应的探针配色，与场景地面分区一致。 */
+    [[nodiscard]] Math::Vec3 ColorOfMaterial(Scene::ESurfaceMaterial InMaterial) noexcept
+    {
+        switch (InMaterial)
+        {
+            case Scene::ESurfaceMaterial::Asphalt:
+                return Math::Vec3{0.70F, 0.72F, 0.75F};
+            case Scene::ESurfaceMaterial::WetGrass:
+                return Math::Vec3{0.30F, 0.85F, 0.35F};
+            case Scene::ESurfaceMaterial::Sand:
+                return Math::Vec3{0.95F, 0.85F, 0.35F};
+            case Scene::ESurfaceMaterial::Ice:
+                return Math::Vec3{0.45F, 0.85F, 0.95F};
+            case Scene::ESurfaceMaterial::Structure:
+                return Math::Vec3{0.85F, 0.82F, 0.70F};
+            case Scene::ESurfaceMaterial::Obstacle:
+                return Math::Vec3{0.85F, 0.55F, 0.35F};
+        }
+        return Math::Vec3{1.0F, 1.0F, 1.0F};
+    }
+
+    /** 从变换矩阵中取出平移分量。 */
+    [[nodiscard]] Math::Vec3 TranslationOf(const Math::Mat4& InMatrix) noexcept
+    {
+        return Math::Vec3{InMatrix[3]};
+    }
+
+    // 单个足端的探针探测距离，单位 m。
+    constexpr float ProbeDistance{0.8F};
+
+    constexpr Math::Vec3 SkeletonColor{0.30F, 0.75F, 0.95F};
+    constexpr Math::Vec3 JointColor{0.95F, 0.85F, 0.30F};
+    constexpr Math::Vec3 MissColor{0.95F, 0.25F, 0.25F};
+    constexpr Math::Vec3 LeftTrailColor{0.95F, 0.45F, 0.20F};
+    constexpr Math::Vec3 RightTrailColor{0.25F, 0.70F, 0.95F};
+
+    /** 画出一只足端的探针结果。 */
+    void DrawProbe(DebugDraw& InOutDraw, const FootProbe& InProbe) noexcept
+    {
+        if (!InProbe.bHit)
+        {
+            InOutDraw.AddLine(InProbe.Origin,
+                              Math::Vec3{InProbe.Origin.x, InProbe.Origin.y - ProbeDistance, InProbe.Origin.z},
+                              MissColor);
+            return;
+        }
+
+        const Math::Vec3 MaterialColor{ColorOfMaterial(InProbe.Material)};
+
+        // 射线本体：由足端指向命中点；再补命中点十字与地面法线。
+        InOutDraw.AddLine(InProbe.Origin, InProbe.Point, MaterialColor);
+        InOutDraw.AddCross(InProbe.Point, 0.03F, MaterialColor);
+        InOutDraw.AddArrow(InProbe.Point, InProbe.Point + (InProbe.Normal * 0.25F), MaterialColor, 0.05F);
+    }
+
+}  // namespace
+
 namespace Cbl::Demo::Debug
 {
-    namespace
-    {
-        /** 材质对应的探针配色，与场景地面分区一致。 */
-        [[nodiscard]] Math::Vec3 ColorOfMaterial(Scene::ESurfaceMaterial InMaterial) noexcept
-        {
-            switch (InMaterial)
-            {
-                case Scene::ESurfaceMaterial::Asphalt:
-                    return Math::Vec3{0.70F, 0.72F, 0.75F};
-                case Scene::ESurfaceMaterial::WetGrass:
-                    return Math::Vec3{0.30F, 0.85F, 0.35F};
-                case Scene::ESurfaceMaterial::Sand:
-                    return Math::Vec3{0.95F, 0.85F, 0.35F};
-                case Scene::ESurfaceMaterial::Ice:
-                    return Math::Vec3{0.45F, 0.85F, 0.95F};
-                case Scene::ESurfaceMaterial::Structure:
-                    return Math::Vec3{0.85F, 0.82F, 0.70F};
-                case Scene::ESurfaceMaterial::Obstacle:
-                    return Math::Vec3{0.85F, 0.55F, 0.35F};
-            }
-            return Math::Vec3{1.0F, 1.0F, 1.0F};
-        }
-
-        /** 从变换矩阵中取出平移分量。 */
-        [[nodiscard]] Math::Vec3 TranslationOf(const Math::Mat4& InMatrix) noexcept
-        {
-            return Math::Vec3{InMatrix[3]};
-        }
-
-        // 单个足端的探针探测距离，单位 m。
-        constexpr float ProbeDistance{0.8F};
-
-        constexpr Math::Vec3 SkeletonColor{0.30F, 0.75F, 0.95F};
-        constexpr Math::Vec3 JointColor{0.95F, 0.85F, 0.30F};
-        constexpr Math::Vec3 MissColor{0.95F, 0.25F, 0.25F};
-        constexpr Math::Vec3 LeftTrailColor{0.95F, 0.45F, 0.20F};
-        constexpr Math::Vec3 RightTrailColor{0.25F, 0.70F, 0.95F};
-
-        /** 画出一只足端的探针结果。 */
-        void DrawProbe(DebugDraw& InOutDraw, const FootProbe& InProbe) noexcept
-        {
-            if (!InProbe.bHit)
-            {
-                InOutDraw.AddLine(InProbe.Origin,
-                                  Math::Vec3{InProbe.Origin.x, InProbe.Origin.y - ProbeDistance, InProbe.Origin.z},
-                                  MissColor);
-                return;
-            }
-
-            const Math::Vec3 MaterialColor{ColorOfMaterial(InProbe.Material)};
-
-            // 射线本体：由足端指向命中点；再补命中点十字与地面法线。
-            InOutDraw.AddLine(InProbe.Origin, InProbe.Point, MaterialColor);
-            InOutDraw.AddCross(InProbe.Point, 0.03F, MaterialColor);
-            InOutDraw.AddArrow(InProbe.Point, InProbe.Point + (InProbe.Normal * 0.25F), MaterialColor, 0.05F);
-        }
-
-    }  // namespace
 
     void CharacterDebugView::BuildBoneSegments(const Asset::GltfAsset& InAsset) noexcept
     {

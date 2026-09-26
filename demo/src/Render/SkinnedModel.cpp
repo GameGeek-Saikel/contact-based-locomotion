@@ -14,15 +14,16 @@
 
 #include <cstdio>
 
+namespace
+{
+    // 方向光方向，与静态场景保持一致。
+    constexpr float LightX{0.42F};
+    constexpr float LightY{-0.78F};
+    constexpr float LightZ{0.46F};
+}  // namespace
+
 namespace Cbl::Demo::Render
 {
-    namespace
-    {
-        // 方向光方向，与静态场景保持一致。
-        constexpr float LightX{0.42F};
-        constexpr float LightY{-0.78F};
-        constexpr float LightZ{0.46F};
-    }  // namespace
 
     bool SkinnedModel::Initialize(const Asset::GltfAsset& InAsset) noexcept
     {

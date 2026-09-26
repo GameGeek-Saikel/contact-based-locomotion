@@ -12,27 +12,30 @@
 #include <algorithm>
 #include <cmath>
 
+namespace
+{
+    namespace Math = Cbl::Demo::Math;
+
+    constexpr float MinDistance{1.5F};
+    constexpr float MaxDistance{180.0F};
+    constexpr float MinPitch{-1.5533F};
+    constexpr float MaxPitch{1.5533F};
+    constexpr float DegreesToRadians{0.017453292F};
+    constexpr float Pi{3.14159265F};
+    constexpr float MinMoveSpeed{0.5F};
+    constexpr float MaxMoveSpeed{200.0F};
+
+    /** 由偏航角与俯仰角构造单位方向向量（Y 轴向上）。 */
+    [[nodiscard]] Math::Vec3 DirectionFromAngles(float InYawRadians, float InPitchRadians) noexcept
+    {
+        const float CosPitch{std::cos(InPitchRadians)};
+        return Math::Vec3{
+            CosPitch * std::cos(InYawRadians), std::sin(InPitchRadians), CosPitch * std::sin(InYawRadians)};
+    }
+}  // namespace
+
 namespace Cbl::Demo::Scene
 {
-    namespace
-    {
-        constexpr float MinDistance{1.5F};
-        constexpr float MaxDistance{180.0F};
-        constexpr float MinPitch{-1.5533F};
-        constexpr float MaxPitch{1.5533F};
-        constexpr float DegreesToRadians{0.017453292F};
-        constexpr float Pi{3.14159265F};
-        constexpr float MinMoveSpeed{0.5F};
-        constexpr float MaxMoveSpeed{200.0F};
-
-        /** 由偏航角与俯仰角构造单位方向向量（Y 轴向上）。 */
-        [[nodiscard]] Math::Vec3 DirectionFromAngles(float InYawRadians, float InPitchRadians) noexcept
-        {
-            const float CosPitch{std::cos(InPitchRadians)};
-            return Math::Vec3{
-                CosPitch * std::cos(InYawRadians), std::sin(InPitchRadians), CosPitch * std::sin(InYawRadians)};
-        }
-    }  // namespace
 
     void Camera::SetMode(ECameraMode InMode) noexcept
     {

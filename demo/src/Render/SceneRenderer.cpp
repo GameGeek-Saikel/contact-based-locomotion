@@ -12,20 +12,21 @@
 #include <glad/glad.h>
 #include <Shaders/SceneShader.h>
 
+namespace
+{
+    // 方向光方向，指向场景内部。
+    constexpr float LightX{0.42F};
+    constexpr float LightY{-0.78F};
+    constexpr float LightZ{0.46F};
+
+    // 背景色。
+    constexpr float BackgroundRed{0.09F};
+    constexpr float BackgroundGreen{0.10F};
+    constexpr float BackgroundBlue{0.12F};
+}  // namespace
+
 namespace Cbl::Demo::Render
 {
-    namespace
-    {
-        // 方向光方向，指向场景内部。
-        constexpr float LightX{0.42F};
-        constexpr float LightY{-0.78F};
-        constexpr float LightZ{0.46F};
-
-        // 背景色。
-        constexpr float BackgroundRed{0.09F};
-        constexpr float BackgroundGreen{0.10F};
-        constexpr float BackgroundBlue{0.12F};
-    }  // namespace
 
     Math::Mat4 MakeViewProjection(const Scene::Camera& InCamera, int32_t InWidth, int32_t InHeight) noexcept
     {

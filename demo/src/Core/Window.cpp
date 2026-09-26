@@ -13,30 +13,31 @@
 
 #include <cstdio>
 
-namespace Cbl::Demo::Core
+namespace
 {
-    namespace
-    {
-        /**
+    /**
  * OpenGL 版本候选表：从高到低尝试，取第一个能创建成功的组合。
  *
  * 4.6 是本机可用的最高版本；向下保留 3.3 作为跨平台保底
  * （macOS 的 OpenGL 上限为 4.1，部分核显与虚拟机只保证 3.3）。
  */
-        struct GlVersionCandidate
-        {
-            int32_t Major;
-            int32_t Minor;
-        };
+    struct GlVersionCandidate
+    {
+        int32_t Major;
+        int32_t Minor;
+    };
 
-        constexpr GlVersionCandidate FallbackVersions[]{
-            {4, 6},
-            {4, 5},
-            {4, 3},
-            {4, 1},
-            {3, 3},
-        };
-    }  // namespace
+    constexpr GlVersionCandidate FallbackVersions[]{
+        {4, 6},
+        {4, 5},
+        {4, 3},
+        {4, 1},
+        {3, 3},
+    };
+}  // namespace
+
+namespace Cbl::Demo::Core
+{
 
     bool Window::TryCreateWithVersion(int32_t InMajor, int32_t InMinor, const WindowConfig& InConfig) noexcept
     {

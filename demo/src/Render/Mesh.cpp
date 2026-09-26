@@ -13,32 +13,36 @@
 
 #include <cstdio>
 
+namespace
+{
+    using Cbl::Demo::Render::VertexAttribute;
+    using Cbl::Demo::Render::VertexLayout;
+
+    /** 把字节偏移转成 GL 需要的指针形式。 */
+    [[nodiscard]] const void* ToOffsetPointer(uint32_t InOffset) noexcept
+    {
+        return reinterpret_cast<const void*>(static_cast<uintptr_t>(InOffset));
+    }
+
+    /** 按布局启用并配置顶点属性数组。 */
+    void ConfigureVertexAttributes(const VertexLayout& InLayout) noexcept
+    {
+        for (size_t Index{0}; Index < InLayout.AttributeCount; ++Index)
+        {
+            const VertexAttribute& Attribute{InLayout.Attributes[Index]};
+            glEnableVertexAttribArray(Attribute.Index);
+            glVertexAttribPointer(Attribute.Index,
+                                  Attribute.ComponentCount,
+                                  GL_FLOAT,
+                                  GL_FALSE,
+                                  InLayout.Stride,
+                                  ToOffsetPointer(Attribute.ByteOffset));
+        }
+    }
+}  // namespace
+
 namespace Cbl::Demo::Render
 {
-    namespace
-    {
-        /** 把字节偏移转成 GL 需要的指针形式。 */
-        [[nodiscard]] const void* ToOffsetPointer(uint32_t InOffset) noexcept
-        {
-            return reinterpret_cast<const void*>(static_cast<uintptr_t>(InOffset));
-        }
-
-        /** 按布局启用并配置顶点属性数组。 */
-        void ConfigureVertexAttributes(const VertexLayout& InLayout) noexcept
-        {
-            for (size_t Index{0}; Index < InLayout.AttributeCount; ++Index)
-            {
-                const VertexAttribute& Attribute{InLayout.Attributes[Index]};
-                glEnableVertexAttribArray(Attribute.Index);
-                glVertexAttribPointer(Attribute.Index,
-                                      Attribute.ComponentCount,
-                                      GL_FLOAT,
-                                      GL_FALSE,
-                                      InLayout.Stride,
-                                      ToOffsetPointer(Attribute.ByteOffset));
-            }
-        }
-    }  // namespace
 
     void MeshData::Reset() noexcept
     {

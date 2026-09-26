@@ -11,131 +11,133 @@
 
 #include <cmath>
 
-namespace Cbl::Demo::Animation
+namespace
 {
-    namespace
+    namespace Math = Cbl::Demo::Math;
+    namespace Asset = Cbl::Demo::Asset;
+
+    /** 一次采样的关键帧区间与插值系数。 */
+    struct KeyframeSpan
     {
-        /** 一次采样的关键帧区间与插值系数。 */
-        struct KeyframeSpan
+        size_t Lower{0};
+        size_t Upper{0};
+        float Alpha{0.0F};
+    };
+
+    /** 线性插值。 */
+    [[nodiscard]] float Lerp(float InFrom, float InTo, float InAlpha) noexcept
+    {
+        return InFrom + ((InTo - InFrom) * InAlpha);
+    }
+
+    /** 在关键帧时间序列上定位区间与插值系数。 */
+    [[nodiscard]] KeyframeSpan FindKeyframe(const std::vector<float>& InTimes, float InTime) noexcept
+    {
+        KeyframeSpan Span{};
+
+        if (InTimes.empty())
         {
-            size_t Lower{0};
-            size_t Upper{0};
-            float Alpha{0.0F};
-        };
-
-        /** 线性插值。 */
-        [[nodiscard]] float Lerp(float InFrom, float InTo, float InAlpha) noexcept
-        {
-            return InFrom + ((InTo - InFrom) * InAlpha);
-        }
-
-        /** 在关键帧时间序列上定位区间与插值系数。 */
-        [[nodiscard]] KeyframeSpan FindKeyframe(const std::vector<float>& InTimes, float InTime) noexcept
-        {
-            KeyframeSpan Span{};
-
-            if (InTimes.empty())
-            {
-                return Span;
-            }
-
-            if (InTime <= InTimes.front())
-            {
-                return Span;
-            }
-
-            if (InTime >= InTimes.back())
-            {
-                Span.Lower = InTimes.size() - 1;
-                Span.Upper = Span.Lower;
-                return Span;
-            }
-
-            // 关键帧数量有限，用二分定位足够。
-            size_t Low{0};
-            size_t High{InTimes.size() - 1};
-            while ((High - Low) > 1)
-            {
-                const size_t Middle{(Low + High) / 2};
-                if (InTimes[Middle] <= InTime)
-                {
-                    Low = Middle;
-                }
-                else
-                {
-                    High = Middle;
-                }
-            }
-
-            Span.Lower = Low;
-            Span.Upper = High;
-
-            const float Duration{InTimes[High] - InTimes[Low]};
-            Span.Alpha = (Duration > 0.0F) ? ((InTime - InTimes[Low]) / Duration) : 0.0F;
             return Span;
         }
 
-        /** 取一条通道在指定关键帧上的某个分量。 */
-        [[nodiscard]] float ComponentAt(const Asset::AnimationChannel& InChannel,
-                                        size_t InKey,
-                                        size_t InComponent) noexcept
+        if (InTime <= InTimes.front())
         {
-            return InChannel.Values[(InKey * static_cast<size_t>(InChannel.ComponentCount)) + InComponent];
+            return Span;
         }
 
-        /** 采样三分量通道（平移或缩放）。 */
-        [[nodiscard]] Math::Vec3 SampleVector3(const Asset::AnimationChannel& InChannel,
-                                               const KeyframeSpan& InSpan) noexcept
+        if (InTime >= InTimes.back())
         {
-            return Math::Vec3{
-                Lerp(ComponentAt(InChannel, InSpan.Lower, 0U), ComponentAt(InChannel, InSpan.Upper, 0U), InSpan.Alpha),
-                Lerp(ComponentAt(InChannel, InSpan.Lower, 1U), ComponentAt(InChannel, InSpan.Upper, 1U), InSpan.Alpha),
-                Lerp(ComponentAt(InChannel, InSpan.Lower, 2U), ComponentAt(InChannel, InSpan.Upper, 2U), InSpan.Alpha)};
+            Span.Lower = InTimes.size() - 1;
+            Span.Upper = Span.Lower;
+            return Span;
         }
 
-        /** 采样旋转通道；glTF 的分量次序为 (x, y, z, w)。 */
-        [[nodiscard]] Math::Quat SampleRotation(const Asset::AnimationChannel& InChannel,
-                                                const KeyframeSpan& InSpan) noexcept
+        // 关键帧数量有限，用二分定位足够。
+        size_t Low{0};
+        size_t High{InTimes.size() - 1};
+        while ((High - Low) > 1)
         {
-            const Math::Quat From{Math::FromXyzw(ComponentAt(InChannel, InSpan.Lower, 0U),
-                                                 ComponentAt(InChannel, InSpan.Lower, 1U),
-                                                 ComponentAt(InChannel, InSpan.Lower, 2U),
-                                                 ComponentAt(InChannel, InSpan.Lower, 3U))};
-
-            const Math::Quat To{Math::FromXyzw(ComponentAt(InChannel, InSpan.Upper, 0U),
-                                               ComponentAt(InChannel, InSpan.Upper, 1U),
-                                               ComponentAt(InChannel, InSpan.Upper, 2U),
-                                               ComponentAt(InChannel, InSpan.Upper, 3U))};
-
-            return Math::SafeSlerp(From, To, InSpan.Alpha);
-        }
-
-        /** 采样一条通道并写入对应的 TRS 分量。 */
-        void ApplyChannel(const Asset::AnimationChannel& InChannel, float InTime, Asset::NodeTrs& OutTrs) noexcept
-        {
-            if ((InChannel.ComponentCount <= 0) || InChannel.Times.empty())
+            const size_t Middle{(Low + High) / 2};
+            if (InTimes[Middle] <= InTime)
             {
-                return;
+                Low = Middle;
             }
-
-            const KeyframeSpan Span{FindKeyframe(InChannel.Times, InTime)};
-
-            switch (InChannel.Path)
+            else
             {
-                case Asset::EAnimationPath::Translation:
-                    OutTrs.Translation = SampleVector3(InChannel, Span);
-                    break;
-
-                case Asset::EAnimationPath::Rotation:
-                    OutTrs.Rotation = SampleRotation(InChannel, Span);
-                    break;
-
-                case Asset::EAnimationPath::Scale:
-                    OutTrs.Scale = SampleVector3(InChannel, Span);
-                    break;
+                High = Middle;
             }
         }
-    }  // namespace
+
+        Span.Lower = Low;
+        Span.Upper = High;
+
+        const float Duration{InTimes[High] - InTimes[Low]};
+        Span.Alpha = (Duration > 0.0F) ? ((InTime - InTimes[Low]) / Duration) : 0.0F;
+        return Span;
+    }
+
+    /** 取一条通道在指定关键帧上的某个分量。 */
+    [[nodiscard]] float ComponentAt(const Asset::AnimationChannel& InChannel, size_t InKey, size_t InComponent) noexcept
+    {
+        return InChannel.Values[(InKey * static_cast<size_t>(InChannel.ComponentCount)) + InComponent];
+    }
+
+    /** 采样三分量通道（平移或缩放）。 */
+    [[nodiscard]] Math::Vec3 SampleVector3(const Asset::AnimationChannel& InChannel,
+                                           const KeyframeSpan& InSpan) noexcept
+    {
+        return Math::Vec3{
+            Lerp(ComponentAt(InChannel, InSpan.Lower, 0U), ComponentAt(InChannel, InSpan.Upper, 0U), InSpan.Alpha),
+            Lerp(ComponentAt(InChannel, InSpan.Lower, 1U), ComponentAt(InChannel, InSpan.Upper, 1U), InSpan.Alpha),
+            Lerp(ComponentAt(InChannel, InSpan.Lower, 2U), ComponentAt(InChannel, InSpan.Upper, 2U), InSpan.Alpha)};
+    }
+
+    /** 采样旋转通道；glTF 的分量次序为 (x, y, z, w)。 */
+    [[nodiscard]] Math::Quat SampleRotation(const Asset::AnimationChannel& InChannel,
+                                            const KeyframeSpan& InSpan) noexcept
+    {
+        const Math::Quat From{Math::FromXyzw(ComponentAt(InChannel, InSpan.Lower, 0U),
+                                             ComponentAt(InChannel, InSpan.Lower, 1U),
+                                             ComponentAt(InChannel, InSpan.Lower, 2U),
+                                             ComponentAt(InChannel, InSpan.Lower, 3U))};
+
+        const Math::Quat To{Math::FromXyzw(ComponentAt(InChannel, InSpan.Upper, 0U),
+                                           ComponentAt(InChannel, InSpan.Upper, 1U),
+                                           ComponentAt(InChannel, InSpan.Upper, 2U),
+                                           ComponentAt(InChannel, InSpan.Upper, 3U))};
+
+        return Math::SafeSlerp(From, To, InSpan.Alpha);
+    }
+
+    /** 采样一条通道并写入对应的 TRS 分量。 */
+    void ApplyChannel(const Asset::AnimationChannel& InChannel, float InTime, Asset::NodeTrs& OutTrs) noexcept
+    {
+        if ((InChannel.ComponentCount <= 0) || InChannel.Times.empty())
+        {
+            return;
+        }
+
+        const KeyframeSpan Span{FindKeyframe(InChannel.Times, InTime)};
+
+        switch (InChannel.Path)
+        {
+            case Asset::EAnimationPath::Translation:
+                OutTrs.Translation = SampleVector3(InChannel, Span);
+                break;
+
+            case Asset::EAnimationPath::Rotation:
+                OutTrs.Rotation = SampleRotation(InChannel, Span);
+                break;
+
+            case Asset::EAnimationPath::Scale:
+                OutTrs.Scale = SampleVector3(InChannel, Span);
+                break;
+        }
+    }
+}  // namespace
+
+namespace Cbl::Demo::Animation
+{
 
     void AnimationPlayer::Initialize(const Asset::GltfAsset& InAsset) noexcept
     {
