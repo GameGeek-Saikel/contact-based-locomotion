@@ -17,6 +17,10 @@
 *.ogg    binary
 *.zip    binary
 
+# Windows 批处理文件必须保持 CRLF，否则 cmd 的标签与跳转可能解析失败
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
 # 结构化文本仍按 LF 归一
 *.gltf   text eol=lf
 *.json   text eol=lf
