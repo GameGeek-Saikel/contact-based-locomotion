@@ -42,6 +42,13 @@ public:
     /// 上传三维向量 uniform。
     void SetVector3(const char* InName, float InX, float InY, float InZ) const noexcept;
 
+    /// 上传定长 mat4 数组 uniform。
+    ///
+    /// @param InName  数组名，取首元素位置。
+    /// @param InCount 元素个数。
+    /// @param InData  连续的 16 * InCount 个浮点。
+    void SetMatrix4Array(const char* InName, int32_t InCount, const float* InData) const noexcept;
+
 private:
     /// 编译单个着色器阶段；失败返回 0。
     [[nodiscard]] static uint32_t CompileStage(uint32_t InStage, const char* InSource) noexcept;

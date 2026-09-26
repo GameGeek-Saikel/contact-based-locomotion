@@ -137,4 +137,18 @@ void Shader::SetVector3(const char* InName, float InX, float InY, float InZ) con
         Gl::GlUniform3fv(Location, 1, Values);
     }
 }
+
+void Shader::SetMatrix4Array(const char* InName, int32_t InCount, const float* InData) const noexcept
+{
+    if ((InCount <= 0) || (InData == nullptr))
+    {
+        return;
+    }
+
+    const int32_t Location{Gl::GlGetUniformLocation(Program, InName)};
+    if (Location >= 0)
+    {
+        Gl::GlUniformMatrix4fv(Location, InCount, GL_FALSE, InData);
+    }
+}
 }  // namespace Cbl::Demo::Render

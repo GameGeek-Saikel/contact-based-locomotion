@@ -25,6 +25,9 @@ public:
     /// 平移注视点。
     void MoveTarget(const Math::Vec3& InDelta) noexcept;
 
+    /// 直接设置观察距离，内部会钳制到合法范围。
+    void SetDistance(float InDistance) noexcept;
+
     /// @return 相机在世界空间中的位置。
     [[nodiscard]] Math::Vec3 GetEyePosition() const noexcept;
 
@@ -36,10 +39,10 @@ public:
     [[nodiscard]] Math::Mat4 GetProjectionMatrix(float InAspectRatio) const noexcept;
 
 private:
-    Math::Vec3 Target{0.0F, 1.0F, 0.0F};
-    float Distance{18.0F};
+    Math::Vec3 Target{0.0F, 0.95F, 0.0F};
+    float Distance{9.0F};
     float YawRadians{0.85F};
-    float PitchRadians{0.42F};
+    float PitchRadians{0.32F};
     float VerticalFovDegrees{50.0F};
     float NearPlane{0.1F};
     float FarPlane{400.0F};

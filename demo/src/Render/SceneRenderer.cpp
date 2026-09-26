@@ -23,6 +23,15 @@ constexpr float BackgroundGreen{0.10F};
 constexpr float BackgroundBlue{0.12F};
 }  // namespace
 
+Math::Mat4 MakeViewProjection(const Scene::OrbitCamera& InCamera, int32_t InWidth, int32_t InHeight) noexcept
+{
+    const int32_t SafeWidth{InWidth > 0 ? InWidth : 1};
+    const int32_t SafeHeight{InHeight > 0 ? InHeight : 1};
+    const float AspectRatio{static_cast<float>(SafeWidth) / static_cast<float>(SafeHeight)};
+
+    return Math::Multiply(InCamera.GetProjectionMatrix(AspectRatio), InCamera.GetViewMatrix());
+}
+
 bool SceneRenderer::Initialize(const Scene::TestScene& InScene) noexcept
 {
     if (!SurfaceShader.Build(Shaders::SceneVertexSource, Shaders::SceneFragmentSource))
@@ -52,9 +61,7 @@ void SceneRenderer::Render(const Scene::OrbitCamera& InCamera, int32_t InWidth, 
     Gl::GlClearColor(BackgroundRed, BackgroundGreen, BackgroundBlue, 1.0F);
     Gl::GlClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    const float AspectRatio{static_cast<float>(SafeWidth) / static_cast<float>(SafeHeight)};
-    const Math::Mat4 ViewProjection{
-        Math::Multiply(InCamera.GetProjectionMatrix(AspectRatio), InCamera.GetViewMatrix())};
+    const Math::Mat4 ViewProjection{MakeViewProjection(InCamera, SafeWidth, SafeHeight)};
 
     SurfaceShader.Use();
     SurfaceShader.SetMatrix4("ViewProjection", ViewProjection);

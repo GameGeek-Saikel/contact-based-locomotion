@@ -40,6 +40,16 @@ void OrbitCamera::MoveTarget(const Math::Vec3& InDelta) noexcept
     Target = Target + InDelta;
 }
 
+void OrbitCamera::SetDistance(float InDistance) noexcept
+{
+    if (!(InDistance > 0.0F))
+    {
+        return;
+    }
+
+    Distance = std::clamp(InDistance, MinDistance, MaxDistance);
+}
+
 Math::Vec3 OrbitCamera::GetEyePosition() const noexcept
 {
     const float CosPitch{std::cos(PitchRadians)};

@@ -1,7 +1,7 @@
 # Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
 #
 # @file demo/CMakeLists.txt
-# @brief 3D 测试场景 Demo：SDL3 + OpenGL 3.3 core + cgltf。
+# @brief 3D 测试场景 Demo：SDL3 + OpenGL + cgltf。
 
 include(FetchContent)
 
@@ -30,6 +30,8 @@ FetchContent_MakeAvailable(SDL3 cgltf)
 
 add_executable(CBLDemo
     src/main.cpp
+    src/Animation/AnimationPlayer.cpp
+    src/Asset/GltfLoader.cpp
     src/Core/Window.cpp
     src/Gl/GlApi.cpp
     src/Math/Mat4.cpp
@@ -38,6 +40,7 @@ add_executable(CBLDemo
     src/Render/MeshBuilder.cpp
     src/Render/SceneRenderer.cpp
     src/Render/Shader.cpp
+    src/Render/SkinnedModel.cpp
     src/Scene/Camera.cpp
     src/Scene/TestScene.cpp
 )
@@ -46,6 +49,9 @@ cbl_apply_host_settings(CBLDemo)
 
 # 使用标准 C 运行库接口（std::fopen 等）而非 MSVC 专有安全版本。
 target_compile_definitions(CBLDemo PRIVATE _CRT_SECURE_NO_WARNINGS)
+
+# 资产目录由构建系统注入，避免依赖进程工作目录。
+target_compile_definitions(CBLDemo PRIVATE CBL_DEMO_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
 
 target_include_directories(CBLDemo
     PRIVATE

@@ -3,10 +3,13 @@
 // @file main.cpp
 // @brief 3D 测试场景 Demo 的入口。
 
+#include <Animation/AnimationPlayer.h>
+#include <Asset/GltfLoader.h>
 #include <Core/Window.h>
 #include <Gl/GlApi.h>
 #include <Render/ImageWriter.h>
 #include <Render/SceneRenderer.h>
+#include <Render/SkinnedModel.h>
 #include <Scene/Camera.h>
 #include <Scene/TestScene.h>
 
@@ -16,9 +19,17 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
+// 资产目录由构建系统注入，保证不依赖进程工作目录。
+#ifndef CBL_DEMO_ASSET_DIR
+#  define CBL_DEMO_ASSET_DIR "assets"
+#endif
+
 // 头文件把各模块放在 Cbl::Demo 的子命名空间下，此处取短别名便于调用点阅读。
+namespace Animation = Cbl::Demo::Animation;
+namespace Asset = Cbl::Demo::Asset;
 namespace Core = Cbl::Demo::Core;
 namespace Gl = Cbl::Demo::Gl;
 namespace Math = Cbl::Demo::Math;
@@ -27,6 +38,13 @@ namespace Scene = Cbl::Demo::Scene;
 
 namespace
 {
+/// 默认模型与默认动画。
+constexpr const char* DefaultModelRelativePath = "/UniversalAnimationLibrary/UAL1_Standard.glb";
+constexpr const char* DefaultAnimationName = "Walk_Loop";
+
+/// 单帧最大步长，避免窗口拖动后动画跳变。
+constexpr float MaxFrameDeltaSeconds = 0.1F;
+
 /// 命令行参数。
 struct CommandLine
 {
@@ -44,6 +62,25 @@ struct CommandLine
 
     /// 非空时在退出前把最后一帧写成 PNG。
     const char* ScreenshotPath{nullptr};
+
+    /// 请求的 OpenGL 主/次版本；主版本为 0 表示按候选表自动回退。
+    int32_t GlMajor{3};
+    int32_t GlMinor{3};
+
+    /// 模型路径；为空时使用资产目录下的默认模型。
+    const char* ModelPath{nullptr};
+
+    /// 初始动画名；为空表示绑定姿势。
+    const char* AnimationName{DefaultAnimationName};
+
+    /// 动画播放倍速。
+    float AnimationSpeed{1.0F};
+
+    /// 仅列出模型内的动画后退出。
+    bool bListAnimations{false};
+
+    /// 观察距离；<= 0 表示用默认值。
+    float CameraDistance{-1.0F};
 };
 
 void PrintUsage()
@@ -51,13 +88,19 @@ void PrintUsage()
     std::printf(
         "CBLDemo - CBL 3D test scene\n"
         "用法: CBLDemo [选项]\n"
-        "  --width <n>        窗口宽度，默认 1280\n"
-        "  --height <n>       窗口高度，默认 720\n"
-        "  --frames <n>       渲染 n 帧后退出，0 表示持续运行\n"
-        "  --hidden           以隐藏窗口运行\n"
-        "  --no-vsync         关闭垂直同步\n"
+        "  --width <n>         窗口宽度，默认 1280\n"
+        "  --height <n>        窗口高度，默认 720\n"
+        "  --frames <n>        渲染 n 帧后退出，0 表示持续运行\n"
+        "  --hidden            以隐藏窗口运行\n"
+        "  --no-vsync          关闭垂直同步\n"
         "  --screenshot <路径> 退出前把最后一帧写成 PNG\n"
-        "  --help             显示本帮助\n"
+        "  --gl <主>.<次>      指定 OpenGL 版本，默认 3.3；auto 表示自 4.6 向下回退\n"
+        "  --model <路径>      指定 glTF/GLB 模型，默认用资产目录内的 UAL1_Standard.glb\n"
+        "  --anim <名称>       指定初始动画，默认 Walk_Loop；none 表示绑定姿势\n"
+        "  --anim-speed <倍数> 动画播放倍速，默认 1.0\n"
+        "  --cam-distance <n>  观察距离，默认 9\n"
+        "  --list-anims        列出模型中的全部动画后退出\n"
+        "  --help              显示本帮助\n"
         "\n"
         "交互: 按住鼠标左键拖动旋转视角，滚轮缩放，Esc 退出。\n");
 }
@@ -87,16 +130,76 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
             continue;
         }
 
-        if (std::strcmp(Argument, "--screenshot") == 0)
+        if (std::strcmp(Argument, "--list-anims") == 0)
+        {
+            OutCommandLine.bListAnimations = true;
+            continue;
+        }
+
+        if (std::strcmp(Argument, "--gl") == 0)
         {
             if ((Index + 1) < InArgc)
             {
-                OutCommandLine.ScreenshotPath = InArgv[Index + 1];
-                ++Index;
-                continue;
+                if (std::strcmp(InArgv[Index + 1], "auto") == 0)
+                {
+                    OutCommandLine.GlMajor = 0;
+                    OutCommandLine.GlMinor = 0;
+                    ++Index;
+                    continue;
+                }
+
+                int32_t Major{0};
+                int32_t Minor{0};
+                if (std::sscanf(InArgv[Index + 1], "%d.%d", &Major, &Minor) == 2)
+                {
+                    OutCommandLine.GlMajor = Major;
+                    OutCommandLine.GlMinor = Minor;
+                    ++Index;
+                    continue;
+                }
             }
-            std::fprintf(stderr, "--screenshot 需要一个路径参数。\n");
+            std::fprintf(stderr, "--gl 需要形如 3.3 或 auto 的参数。\n");
             return false;
+        }
+
+        const bool bIsModel{std::strcmp(Argument, "--model") == 0};
+        const bool bIsAnim{std::strcmp(Argument, "--anim") == 0};
+        const bool bIsScreenshot{std::strcmp(Argument, "--screenshot") == 0};
+        const bool bIsAnimSpeed{std::strcmp(Argument, "--anim-speed") == 0};
+        const bool bIsCameraDistance{std::strcmp(Argument, "--cam-distance") == 0};
+
+        if (bIsModel || bIsAnim || bIsScreenshot || bIsAnimSpeed || bIsCameraDistance)
+        {
+            if ((Index + 1) >= InArgc)
+            {
+                std::fprintf(stderr, "%s 缺少参数。\n", Argument);
+                return false;
+            }
+
+            const char* Value{InArgv[Index + 1]};
+            ++Index;
+
+            if (bIsModel)
+            {
+                OutCommandLine.ModelPath = Value;
+            }
+            else if (bIsAnim)
+            {
+                OutCommandLine.AnimationName = (std::strcmp(Value, "none") == 0) ? nullptr : Value;
+            }
+            else if (bIsScreenshot)
+            {
+                OutCommandLine.ScreenshotPath = Value;
+            }
+            else if (bIsAnimSpeed)
+            {
+                OutCommandLine.AnimationSpeed = static_cast<float>(std::atof(Value));
+            }
+            else
+            {
+                OutCommandLine.CameraDistance = static_cast<float>(std::atof(Value));
+            }
+            continue;
         }
 
         const bool bIsWidth{std::strcmp(Argument, "--width") == 0};
@@ -226,6 +329,8 @@ int main(int argc, char** argv)
     WindowOptions.Height = Options.Height;
     WindowOptions.bHidden = Options.bHidden;
     WindowOptions.bVSync = !Options.bNoVSync;
+    WindowOptions.GlMajor = Options.GlMajor;
+    WindowOptions.GlMinor = Options.GlMinor;
 
     Core::Window Window{WindowOptions};
     if (!Window.IsValid())
@@ -236,9 +341,12 @@ int main(int argc, char** argv)
 
     if (!Gl::LoadGlFunctions())
     {
-        std::fprintf(stderr, "OpenGL 3.3 core 入口点加载失败，请确认驱动支持该版本。\n");
+        std::fprintf(stderr, "OpenGL 入口点加载失败。\n");
         return 1;
     }
+
+    std::printf("请求的上下文: %s\n", Options.GlMajor > 0 ? "指定版本" : "自动（自 4.6 向下回退）");
+    std::printf("实际上下文版本: %d.%d core\n", Window.GetGlMajor(), Window.GetGlMinor());
 
     const GLubyte* Version{Gl::GlGetString(GL_VERSION)};
     const GLubyte* RendererName{Gl::GlGetString(GL_RENDERER)};
@@ -251,6 +359,7 @@ int main(int argc, char** argv)
     Gl::GlCullFace(GL_BACK);
     Gl::GlFrontFace(GL_CCW);
 
+    // ===== 静态场景 =====
     Scene::TestScene TestScene{};
     TestScene.Build();
     std::printf(
@@ -262,23 +371,101 @@ int main(int argc, char** argv)
     Render::SceneRenderer Renderer{};
     if (!Renderer.Initialize(TestScene))
     {
-        std::fprintf(stderr, "渲染器初始化失败。\n");
+        std::fprintf(stderr, "场景渲染器初始化失败。\n");
         return 1;
     }
 
+    // ===== 骨骼动画角色 =====
+    const std::string ModelPath{
+        (Options.ModelPath != nullptr) ? Options.ModelPath : (std::string(CBL_DEMO_ASSET_DIR) + DefaultModelRelativePath)};
+
+    Asset::GltfAsset Character{};
+    Animation::AnimationPlayer Player{};
+    Render::SkinnedModel SkinnedCharacter{};
+    std::vector<Math::Mat4> JointMatrices;
+    bool bCharacterReady{false};
+
+    if (Asset::LoadGltf(ModelPath.c_str(), Character))
+    {
+        if (Options.bListAnimations)
+        {
+            std::printf("模型内 %zu 个动画:\n", Character.Animations.size());
+            for (const Asset::AnimationClip& Clip : Character.Animations)
+            {
+                std::printf("  %-28s 时长 %.3f s，%zu 通道\n", Clip.Name.c_str(), static_cast<double>(Clip.Duration), Clip.Channels.size());
+            }
+            return 0;
+        }
+
+        Player.Initialize(Character);
+        if (Options.AnimationName != nullptr)
+        {
+            const int32_t ClipIndex{Character.FindAnimation(Options.AnimationName)};
+            if (ClipIndex >= 0)
+            {
+                Player.SetClip(ClipIndex);
+                std::printf(
+                    "动画: %s（时长 %.3f s）\n",
+                    Options.AnimationName,
+                    static_cast<double>(Player.GetDuration()));
+            }
+            else
+            {
+                std::fprintf(stderr, "警告: 找不到动画 \"%s\"，改用绑定姿势。可用 --list-anims 查看。\n", Options.AnimationName);
+            }
+        }
+
+        if (SkinnedCharacter.Initialize(Character))
+        {
+            bCharacterReady = true;
+        }
+    }
+    else
+    {
+        std::fprintf(stderr, "警告: 模型加载失败（%s），本次运行只渲染静态场景。\n", ModelPath.c_str());
+    }
+
     Scene::OrbitCamera Camera{};
+    if (Options.CameraDistance > 0.0F)
+    {
+        Camera.SetDistance(Options.CameraDistance);
+    }
+
     bool bOrbiting{false};
     int32_t RenderedFrames{0};
     int32_t DrawableWidth{Options.Width};
     int32_t DrawableHeight{Options.Height};
+
+    const uint64_t CounterFrequency{SDL_GetPerformanceFrequency()};
+    uint64_t PreviousCounter{SDL_GetPerformanceCounter()};
 
     bool bRunning{true};
     while (bRunning)
     {
         bRunning = PumpEvents(Camera, bOrbiting);
 
+        const uint64_t CurrentCounter{SDL_GetPerformanceCounter()};
+        const float ElapsedSeconds{static_cast<float>(
+            static_cast<double>(CurrentCounter - PreviousCounter) / static_cast<double>(CounterFrequency))};
+        PreviousCounter = CurrentCounter;
+        const float DeltaSeconds{ElapsedSeconds > MaxFrameDeltaSeconds ? MaxFrameDeltaSeconds : ElapsedSeconds};
+
+        if (bCharacterReady)
+        {
+            Player.Advance(DeltaSeconds * Options.AnimationSpeed);
+            Player.Evaluate(JointMatrices);
+            SkinnedCharacter.SetJointMatrices(JointMatrices);
+        }
+
         SDL_GetWindowSizeInPixels(Window.GetHandle(), &DrawableWidth, &DrawableHeight);
         Renderer.Render(Camera, DrawableWidth, DrawableHeight);
+
+        if (bCharacterReady)
+        {
+            SkinnedCharacter.Render(
+                Math::Identity(), Render::MakeViewProjection(Camera, DrawableWidth, DrawableHeight));
+        }
+
         ++RenderedFrames;
 
         const bool bIsFinalFrame{((Options.FrameLimit > 0) && (RenderedFrames >= Options.FrameLimit)) || !bRunning};
