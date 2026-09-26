@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file Camera.cpp
-// @brief 场景相机的实现。
+
+/**
+ * @file Camera.cpp
+ * @brief 场景相机的实现。
+ */
 
 #include <Scene/Camera.h>
 
@@ -23,7 +25,7 @@ constexpr float Pi{3.14159265F};
 constexpr float MinMoveSpeed{0.5F};
 constexpr float MaxMoveSpeed{200.0F};
 
-/// 由偏航角与俯仰角构造单位方向向量（Y 轴向上）。
+/** 由偏航角与俯仰角构造单位方向向量（Y 轴向上）。 */
 [[nodiscard]] Math::Vec3 DirectionFromAngles(float InYawRadians, float InPitchRadians) noexcept
 {
     const float CosPitch{std::cos(InPitchRadians)};

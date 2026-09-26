@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file FrameInput.cpp
-// @brief 每帧输入处理的实现。
+
+/**
+ * @file FrameInput.cpp
+ * @brief 每帧输入处理的实现。
+ */
 
 #include <Core/FrameInput.h>
 
@@ -14,10 +16,12 @@ namespace Cbl::Demo::Core
 {
 namespace
 {
-/// 开启或关闭相对鼠标模式。
-///
-/// 拖动期间必须捕获光标：否则光标一旦碰到窗口或屏幕边缘旋转就会中断，
-/// 手感会退化成触摸屏式的有限拖动。
+/**
+ * 开启或关闭相对鼠标模式。
+ *
+ * 拖动期间必须捕获光标：否则光标一旦碰到窗口或屏幕边缘旋转就会中断，
+ * 手感会退化成触摸屏式的有限拖动。
+ */
 void SetMouseCaptured(InputContext& InOutContext, bool bInCaptured) noexcept
 {
     if (InOutContext.WindowHandle == nullptr)
@@ -34,17 +38,17 @@ void SetMouseCaptured(InputContext& InOutContext, bool bInCaptured) noexcept
 
 namespace
 {
-/// 键盘事件的解析结果。
+/** 键盘事件的解析结果。 */
 enum class EKeyOutcome : uint8_t
 {
-    /// 已处理，继续运行。
+    // 已处理，继续运行。
     Handled = 0,
 
-    /// 请求退出。
+    // 请求退出。
     QuitRequested = 1,
 };
 
-/// 取得某个按键对应的移动状态位；无对应时返回 nullptr。
+/** 取得某个按键对应的移动状态位；无对应时返回 nullptr。 */
 [[nodiscard]] bool* FindMoveState(InputContext& InOutContext, SDL_Keycode InKey) noexcept
 {
     struct Binding
@@ -74,7 +78,7 @@ enum class EKeyOutcome : uint8_t
     return nullptr;
 }
 
-/// 处理键盘按下/抬起。
+/** 处理键盘按下/抬起。 */
 [[nodiscard]] EKeyOutcome HandleKeyEvent(
     InputContext& InOutContext, const SDL_KeyboardEvent& InEvent, bool bPressed)
 {
@@ -101,7 +105,7 @@ enum class EKeyOutcome : uint8_t
     return EKeyOutcome::Handled;
 }
 
-/// 处理鼠标按键按下/抬起。
+/** 处理鼠标按键按下/抬起。 */
 void HandleMouseButton(InputContext& InOutContext, const SDL_MouseButtonEvent& InEvent, bool bPressed)
 {
     if ((InEvent.button == SDL_BUTTON_LEFT) || (InEvent.button == SDL_BUTTON_RIGHT))
@@ -117,7 +121,7 @@ void HandleMouseButton(InputContext& InOutContext, const SDL_MouseButtonEvent& I
     SetMouseCaptured(InOutContext, InOutContext.bOrbiting || InOutContext.bPanning);
 }
 
-/// 处理鼠标移动：拖动时旋转或平移。
+/** 处理鼠标移动：拖动时旋转或平移。 */
 void HandleMouseMotion(InputContext& InOutContext, const SDL_MouseMotionEvent& InEvent, int32_t InViewportHeight)
 {
     Scene::Camera& Camera{*InOutContext.Camera};
@@ -145,7 +149,7 @@ void HandleMouseMotion(InputContext& InOutContext, const SDL_MouseMotionEvent& I
     }
 }
 
-/// 处理滚轮：轨道模式缩放，自由模式调速。
+/** 处理滚轮：轨道模式缩放，自由模式调速。 */
 void HandleMouseWheel(InputContext& InOutContext, const SDL_MouseWheelEvent& InEvent)
 {
     constexpr float ZoomBase{1.12F};
@@ -161,7 +165,7 @@ void HandleMouseWheel(InputContext& InOutContext, const SDL_MouseWheelEvent& InE
     }
 }
 
-/// 处理一条鼠标事件；HUD 占用鼠标时忽略，避免拖到面板上时相机跟着动。
+/** 处理一条鼠标事件；HUD 占用鼠标时忽略，避免拖到面板上时相机跟着动。 */
 void HandleMouseEvent(InputContext& InOutContext, const SDL_Event& InEvent, int32_t InViewportHeight)
 {
     if (InOutContext.bUiCapturesMouse)
@@ -193,9 +197,11 @@ void HandleMouseEvent(InputContext& InOutContext, const SDL_Event& InEvent, int3
 }
 }  // namespace
 
-/// 处理一帧事件；请求退出时返回 false。
-///
-/// @param InViewportHeight 当前绘制区域高度，用于把像素位移换算成世界位移。
+/**
+ * 处理一帧事件；请求退出时返回 false。
+ *
+ * @param InViewportHeight 当前绘制区域高度，用于把像素位移换算成世界位移。
+ */
 bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
 {
     if (InOutContext.Camera == nullptr)
@@ -233,11 +239,13 @@ bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
     return true;
 }
 
-/// 按当帧按键推进自由相机的飞行。
-///
-/// 位移必须按帧步长施加，因此不能放在事件循环里。
-///
-/// @param InDeltaSeconds 本帧步长，单位秒。
+/**
+ * 按当帧按键推进自由相机的飞行。
+ *
+ * 位移必须按帧步长施加，因此不能放在事件循环里。
+ *
+ * @param InDeltaSeconds 本帧步长，单位秒。
+ */
 void UpdateFlyMovement(InputContext& InOutContext, float InDeltaSeconds)
 {
     if ((InOutContext.Camera == nullptr) || (InOutContext.Camera->GetMode() != Scene::ECameraMode::Fly))

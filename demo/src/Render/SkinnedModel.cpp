@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file SkinnedModel.cpp
-// @brief 骨骼蒙皮网格的实现。
+
+/**
+ * @file SkinnedModel.cpp
+ * @brief 骨骼蒙皮网格的实现。
+ */
 
 #include <Render/SkinnedModel.h>
 
@@ -16,7 +18,7 @@ namespace Cbl::Demo::Render
 {
 namespace
 {
-/// 方向光方向，与静态场景保持一致。
+// 方向光方向，与静态场景保持一致。
 constexpr float LightX{0.42F};
 constexpr float LightY{-0.78F};
 constexpr float LightZ{0.46F};

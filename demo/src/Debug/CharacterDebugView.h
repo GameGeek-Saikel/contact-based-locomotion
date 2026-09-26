@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file CharacterDebugView.h
-// @brief 角色调试视图：骨架、足端探针与足端轨迹。
+
+/**
+ * @file CharacterDebugView.h
+ * @brief 角色调试视图：骨架、足端探针与足端轨迹。
+ */
 
 #pragma once
 
@@ -18,7 +20,7 @@
 
 namespace Cbl::Demo::Debug
 {
-/// 单个足端的探针结果。
+/** 单个足端的探针结果。 */
 struct FootProbe
 {
     bool bHit{false};
@@ -27,24 +29,24 @@ struct FootProbe
     Math::Vec3 Normal{0.0F, 1.0F, 0.0F};
     Scene::ESurfaceMaterial Material{Scene::ESurfaceMaterial::Asphalt};
 
-    /// 足端到命中面的高度差，单位 m。
+    // 足端到命中面的高度差，单位 m。
     float Clearance{0.0F};
 };
 
-/// 一帧的调试输入。
+/** 一帧的调试输入。 */
 struct EmitInput
 {
-    /// 全部节点的全局变换，索引与资产节点一致。
+    // 全部节点的全局变换，索引与资产节点一致。
     const std::vector<Math::Mat4>* NodeGlobals{nullptr};
 
-    /// 场景碰撞表示，用于足端探针。
+    // 场景碰撞表示，用于足端探针。
     const Scene::SceneCollision* Collision{nullptr};
 
-    /// 本帧步长，单位秒。
+    // 本帧步长，单位秒。
     float DeltaSeconds{0.0F};
 };
 
-/// 角色调试视图的显示开关。
+/** 角色调试视图的显示开关。 */
 struct DebugViewOptions
 {
     bool bDrawSkeleton{true};
@@ -54,52 +56,54 @@ struct DebugViewOptions
     bool bDrawTrails{true};
 };
 
-/// 生成角色相关的调试图元。
-///
-/// @note 不持有资产所有权；资产必须在视图生命周期内保持有效。
+/**
+ * 生成角色相关的调试图元。
+ *
+ * @note 不持有资产所有权；资产必须在视图生命周期内保持有效。
+ */
 class CharacterDebugView
 {
 public:
     void Initialize(const Asset::GltfAsset& InAsset) noexcept;
 
-    /// 设置显示开关。
+    /** 设置显示开关。 */
     void SetOptions(const DebugViewOptions& InOptions) noexcept;
 
-    /// 清空足端轨迹。
+    /** 清空足端轨迹。 */
     void ResetTrails() noexcept;
 
-    /// 生成当前帧的调试图元。
+    /** 生成当前帧的调试图元。 */
     void Emit(DebugDraw& InOutDraw, const EmitInput& InInput) noexcept;
 
-    /// @return 左足探针结果。
+    /** @return 左足探针结果。 */
     [[nodiscard]] const FootProbe& GetLeftProbe() const noexcept;
 
-    /// @return 右足探针结果。
+    /** @return 右足探针结果。 */
     [[nodiscard]] const FootProbe& GetRightProbe() const noexcept;
 
 private:
-    /// 足端轨迹的保留点数，约 6 秒 @60fps。
+    // 足端轨迹的保留点数，约 6 秒 @60fps。
     static constexpr size_t TrailCapacity{360};
 
-    /// 由关节父子关系构造骨骼段列表。
+    /** 由关节父子关系构造骨骼段列表。 */
     void BuildBoneSegments(const Asset::GltfAsset& InAsset) noexcept;
 
-    /// 解析足端探针与姿态轴所用的节点。
+    /** 解析足端探针与姿态轴所用的节点。 */
     void ResolveDisplayNodes(const Asset::GltfAsset& InAsset) noexcept;
 
-    /// 画出骨骼连线。
+    /** 画出骨骼连线。 */
     void EmitBones(DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept;
 
-    /// 画出关节点。
+    /** 画出关节点。 */
     void EmitJoints(DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept;
 
-    /// 画出关键节点的姿态轴。
+    /** 画出关键节点的姿态轴。 */
     void EmitAxes(DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept;
 
-    /// 探测并画出足端探针。
+    /** 探测并画出足端探针。 */
     void EmitProbes(DebugDraw& InOutDraw, const EmitInput& InInput) noexcept;
 
-    /// 累积并画出足端轨迹。
+    /** 累积并画出足端轨迹。 */
     void EmitTrails(DebugDraw& InOutDraw) noexcept;
 
     void UpdateProbe(FootProbe& OutProbe, int32_t InNode, const EmitInput& InInput) noexcept;

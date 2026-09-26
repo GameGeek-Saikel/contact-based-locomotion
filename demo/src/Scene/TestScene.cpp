@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file TestScene.cpp
-// @brief 测试场景几何与碰撞的构建。
+
+/**
+ * @file TestScene.cpp
+ * @brief 测试场景几何与碰撞的构建。
+ */
 
 #include <Scene/TestScene.h>
 
@@ -27,7 +29,7 @@ constexpr float GroundHalfSize{20.0F};
 constexpr float ZoneHalfDepth{5.0F};
 constexpr float GroundLineHeight{0.012F};
 
-/// 一个同时进入渲染几何与碰撞表示的盒体。
+/** 一个同时进入渲染几何与碰撞表示的盒体。 */
 struct BoxSpec
 {
     Math::Vec3 Center{};
@@ -36,7 +38,7 @@ struct BoxSpec
     ESurfaceMaterial Material{ESurfaceMaterial::Obstacle};
 };
 
-/// 按规格写入渲染几何与碰撞表示。
+/** 按规格写入渲染几何与碰撞表示。 */
 void AddCollidableBox(Render::MeshData& InOutMesh, SceneCollision& InOutCollision, const BoxSpec& InSpec)
 {
     Render::AddBox(InOutMesh, InSpec.Center, InSpec.HalfExtents, InSpec.Color);

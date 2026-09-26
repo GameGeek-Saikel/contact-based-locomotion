@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file SceneRenderer.cpp
-// @brief 测试场景渲染器的实现。
+
+/**
+ * @file SceneRenderer.cpp
+ * @brief 测试场景渲染器的实现。
+ */
 
 #include <Render/SceneRenderer.h>
 
@@ -14,12 +16,12 @@ namespace Cbl::Demo::Render
 {
 namespace
 {
-/// 方向光方向，指向场景内部。
+// 方向光方向，指向场景内部。
 constexpr float LightX{0.42F};
 constexpr float LightY{-0.78F};
 constexpr float LightZ{0.46F};
 
-/// 背景色。
+// 背景色。
 constexpr float BackgroundRed{0.09F};
 constexpr float BackgroundGreen{0.10F};
 constexpr float BackgroundBlue{0.12F};

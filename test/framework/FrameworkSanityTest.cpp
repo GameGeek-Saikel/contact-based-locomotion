@@ -1,12 +1,14 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file FrameworkSanityTest.cpp
-// @brief 工程框架健全性检查。
-//
-// 本文件不测试任何 locomotion 逻辑，只固定工具链与规范门禁：
-// 语言标准、固定宽度类型、可平凡复制数据布局，以及不使用异常时的错误通道。
+
+/**
+ * @file FrameworkSanityTest.cpp
+ * @brief 工程框架健全性检查。
+ *
+ * 本文件不测试任何 locomotion 逻辑，只固定工具链与规范门禁：
+ * 语言标准、固定宽度类型、可平凡复制数据布局，以及不使用异常时的错误通道。
+ */
 
 #include <gtest/gtest.h>
 
@@ -19,7 +21,7 @@ namespace Cbl::Tests
 {
 namespace
 {
-/// 纯数据块，用于验证数据导向架构要求的紧凑布局。
+/** 纯数据块，用于验证数据导向架构要求的紧凑布局。 */
 struct SampleDataBlock
 {
     double Position[3]{0.0, 0.0, 0.0};

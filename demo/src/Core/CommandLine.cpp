@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file CommandLine.cpp
-// @brief 命令行解析的实现。
+
+/**
+ * @file CommandLine.cpp
+ * @brief 命令行解析的实现。
+ */
 
 #include <Core/CommandLine.h>
 
@@ -55,20 +57,20 @@ void PrintUsage()
 
 namespace
 {
-/// 一个参数的解析结果。
+/** 一个参数的解析结果。 */
 enum class EParseOutcome : uint8_t
 {
-    /// 本解析器不认得该参数，交给下一个。
+    // 本解析器不认得该参数，交给下一个。
     NotHandled = 0,
 
-    /// 已消费该参数。
+    // 已消费该参数。
     Handled = 1,
 
-    /// 参数非法，应中止解析。
+    // 参数非法，应中止解析。
     Failed = 2,
 };
 
-/// 解析游标：当前参数位置与上下文。
+/** 解析游标：当前参数位置与上下文。 */
 struct ParseCursor
 {
     int32_t Index{1};
@@ -77,7 +79,7 @@ struct ParseCursor
     const char* Argument{nullptr};
 };
 
-/// 取下一个参数作为取值；缺失时打印错误并返回 nullptr。
+/** 取下一个参数作为取值；缺失时打印错误并返回 nullptr。 */
 [[nodiscard]] const char* TakeValue(ParseCursor& InOutCursor)
 {
     if ((InOutCursor.Index + 1) >= InOutCursor.Argc)
@@ -90,7 +92,7 @@ struct ParseCursor
     return InOutCursor.Argv[InOutCursor.Index];
 }
 
-/// 解析 --debug 的逗号分隔列表。
+/** 解析 --debug 的逗号分隔列表。 */
 void ParseDebugList(const char* InList, Debug::DebugViewOptions& OutOptions)
 {
     const std::string List{InList};
@@ -117,7 +119,7 @@ void ParseDebugList(const char* InList, Debug::DebugViewOptions& OutOptions)
     }
 }
 
-/// 处理不带取值的开关。
+/** 处理不带取值的开关。 */
 [[nodiscard]] EParseOutcome ParseFlag(const char* InArgument, CommandLine& OutCommandLine)
 {
     if (std::strcmp(InArgument, "--hidden") == 0)
@@ -154,7 +156,7 @@ void ParseDebugList(const char* InList, Debug::DebugViewOptions& OutOptions)
     return EParseOutcome::NotHandled;
 }
 
-/// 处理 --debug。
+/** 处理 --debug。 */
 [[nodiscard]] EParseOutcome ParseDebugOption(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
 {
     if (std::strcmp(InOutCursor.Argument, "--debug") != 0)
@@ -174,7 +176,7 @@ void ParseDebugList(const char* InList, Debug::DebugViewOptions& OutOptions)
     return EParseOutcome::Handled;
 }
 
-/// 处理 --gl。
+/** 处理 --gl。 */
 [[nodiscard]] EParseOutcome ParseGlVersion(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
 {
     if (std::strcmp(InOutCursor.Argument, "--gl") != 0)
@@ -208,7 +210,7 @@ void ParseDebugList(const char* InList, Debug::DebugViewOptions& OutOptions)
     return EParseOutcome::Handled;
 }
 
-/// 处理取字符串值的选项。
+/** 处理取字符串值的选项。 */
 [[nodiscard]] EParseOutcome ParseStringOption(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
 {
     const char* Argument{InOutCursor.Argument};
@@ -263,7 +265,7 @@ void ParseDebugList(const char* InList, Debug::DebugViewOptions& OutOptions)
     return EParseOutcome::Failed;
 }
 
-/// 处理取浮点值的选项。
+/** 处理取浮点值的选项。 */
 [[nodiscard]] EParseOutcome ParseFloatOption(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
 {
     const char* Argument{InOutCursor.Argument};
@@ -300,7 +302,7 @@ void ParseDebugList(const char* InList, Debug::DebugViewOptions& OutOptions)
     return EParseOutcome::Handled;
 }
 
-/// 处理取整数值的选项。
+/** 处理取整数值的选项。 */
 [[nodiscard]] EParseOutcome ParseIntegerOption(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
 {
     const char* Argument{InOutCursor.Argument};
@@ -333,7 +335,7 @@ void ParseDebugList(const char* InList, Debug::DebugViewOptions& OutOptions)
     return EParseOutcome::Handled;
 }
 
-/// 依次尝试各个解析器。
+/** 依次尝试各个解析器。 */
 [[nodiscard]] EParseOutcome TryParseArgument(ParseCursor& InOutCursor, CommandLine& OutCommandLine)
 {
     const EParseOutcome FlagOutcome{ParseFlag(InOutCursor.Argument, OutCommandLine)};

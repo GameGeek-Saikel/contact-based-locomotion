@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file CharacterDebugView.cpp
-// @brief 角色调试视图的实现。
+
+/**
+ * @file CharacterDebugView.cpp
+ * @brief 角色调试视图的实现。
+ */
 
 #include <Debug/CharacterDebugView.h>
 
@@ -13,7 +15,7 @@ namespace Cbl::Demo::Debug
 {
 namespace
 {
-/// 材质对应的探针配色，与场景地面分区一致。
+/** 材质对应的探针配色，与场景地面分区一致。 */
 [[nodiscard]] Math::Vec3 ColorOfMaterial(Scene::ESurfaceMaterial InMaterial) noexcept
 {
     switch (InMaterial)
@@ -34,13 +36,13 @@ namespace
     return Math::Vec3{1.0F, 1.0F, 1.0F};
 }
 
-/// 从变换矩阵中取出平移分量。
+/** 从变换矩阵中取出平移分量。 */
 [[nodiscard]] Math::Vec3 TranslationOf(const Math::Mat4& InMatrix) noexcept
 {
     return Math::Vec3{InMatrix[3]};
 }
 
-/// 单个足端的探针探测距离，单位 m。
+// 单个足端的探针探测距离，单位 m。
 constexpr float ProbeDistance{0.8F};
 
 constexpr Math::Vec3 SkeletonColor{0.30F, 0.75F, 0.95F};
@@ -49,7 +51,7 @@ constexpr Math::Vec3 MissColor{0.95F, 0.25F, 0.25F};
 constexpr Math::Vec3 LeftTrailColor{0.95F, 0.45F, 0.20F};
 constexpr Math::Vec3 RightTrailColor{0.25F, 0.70F, 0.95F};
 
-/// 画出一只足端的探针结果。
+/** 画出一只足端的探针结果。 */
 void DrawProbe(DebugDraw& InOutDraw, const FootProbe& InProbe) noexcept
 {
     if (!InProbe.bHit)

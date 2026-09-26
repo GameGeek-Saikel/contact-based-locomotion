@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file GltfLoader.cpp
-// @brief cgltf 到 GltfAsset 的转换实现。
+
+/**
+ * @file GltfLoader.cpp
+ * @brief cgltf 到 GltfAsset 的转换实现。
+ */
 
 #include <Asset/GltfLoader.h>
 
@@ -58,7 +60,7 @@ int32_t GltfAsset::FindNode(const char* InName) const noexcept
 
 namespace
 {
-/// 读取访问器为浮点数组；失败返回 false。
+/** 读取访问器为浮点数组；失败返回 false。 */
 bool ReadAccessorFloats(const cgltf_accessor* InAccessor, int32_t InComponentCount, std::vector<float>& OutValues)
 {
     if ((InAccessor == nullptr) || (InComponentCount <= 0))
@@ -86,13 +88,13 @@ bool ReadAccessorFloats(const cgltf_accessor* InAccessor, int32_t InComponentCou
     return true;
 }
 
-/// 把 cgltf 的 16 个 float 转成本项目的列主序矩阵。
+/** 把 cgltf 的 16 个 float 转成本项目的列主序矩阵。 */
 Math::Mat4 ToMat4(const cgltf_float* InValues) noexcept
 {
     return glm::make_mat4(InValues);
 }
 
-/// 取节点局部变换（含 TRS 组合）。
+/** 取节点局部变换（含 TRS 组合）。 */
 Math::Mat4 LocalTransformOf(const cgltf_node& InNode) noexcept
 {
     cgltf_float Values[16]{};
@@ -100,7 +102,7 @@ Math::Mat4 LocalTransformOf(const cgltf_node& InNode) noexcept
     return ToMat4(Values);
 }
 
-/// 把材质基色写入顶点色；无材质时用中性灰。
+/** 把材质基色写入顶点色；无材质时用中性灰。 */
 Math::Vec3 BaseColorOf(const cgltf_material* InMaterial) noexcept
 {
     if ((InMaterial == nullptr) || !InMaterial->has_pbr_metallic_roughness)
@@ -112,8 +114,10 @@ Math::Vec3 BaseColorOf(const cgltf_material* InMaterial) noexcept
     return Math::Vec3{Pbr.base_color_factor[0], Pbr.base_color_factor[1], Pbr.base_color_factor[2]};
 }
 
-/// 把单个图元展开进顶点与索引数组。
-/// 一个图元读取出的全部属性数据。
+/**
+ * 把单个图元展开进顶点与索引数组。
+ * 一个图元读取出的全部属性数据。
+ */
 struct PrimitiveAttributes
 {
     std::vector<float> Positions;
@@ -124,7 +128,7 @@ struct PrimitiveAttributes
     size_t VertexCount{0};
 };
 
-/// 可选的图元属性种类。
+/** 可选的图元属性种类。 */
 enum class EPrimitiveAttribute : uint8_t
 {
     Normals = 0,
@@ -132,7 +136,7 @@ enum class EPrimitiveAttribute : uint8_t
     JointWeights = 2,
 };
 
-/// 读取一个可选属性；该属性不存在时返回 true 且不改动输出。
+/** 读取一个可选属性；该属性不存在时返回 true 且不改动输出。 */
 [[nodiscard]] bool ReadOptionalAttribute(
     const cgltf_primitive& InPrimitive, EPrimitiveAttribute InAttribute, PrimitiveAttributes& OutAttributes)
 {
@@ -167,7 +171,7 @@ enum class EPrimitiveAttribute : uint8_t
     return ReadAccessorFloats(Accessor, ComponentCount, *Target);
 }
 
-/// 读取一个图元的全部属性；缺少 POSITION 视为失败。
+/** 读取一个图元的全部属性；缺少 POSITION 视为失败。 */
 [[nodiscard]] bool ReadPrimitiveAttributes(const cgltf_primitive& InPrimitive, PrimitiveAttributes& OutAttributes)
 {
     const cgltf_accessor* PositionAccessor{cgltf_find_accessor(&InPrimitive, cgltf_attribute_type_position, 0)};
@@ -191,7 +195,7 @@ enum class EPrimitiveAttribute : uint8_t
            ReadOptionalAttribute(InPrimitive, EPrimitiveAttribute::JointWeights, OutAttributes);
 }
 
-/// 读取并归一化关节权重，避免资产里的取整误差导致蒙皮缩放。
+/** 读取并归一化关节权重，避免资产里的取整误差导致蒙皮缩放。 */
 void ApplyJointWeights(const PrimitiveAttributes& InAttributes, size_t InVertex, SkinnedVertex& InOutVertex)
 {
     if (((InVertex * 4) + 3) >= InAttributes.JointWeights.size())
@@ -218,7 +222,7 @@ void ApplyJointWeights(const PrimitiveAttributes& InAttributes, size_t InVertex,
     }
 }
 
-/// 由属性数据组装单个蒙皮顶点。
+/** 由属性数据组装单个蒙皮顶点。 */
 [[nodiscard]] SkinnedVertex MakeSkinnedVertex(const PrimitiveAttributes& InAttributes, size_t InVertex)
 {
     SkinnedVertex Result{};
@@ -248,7 +252,7 @@ void ApplyJointWeights(const PrimitiveAttributes& InAttributes, size_t InVertex,
     return Result;
 }
 
-/// 一次图元索引写入所需的参数。
+/** 一次图元索引写入所需的参数。 */
 struct PrimitiveAppendRequest
 {
     const cgltf_primitive* Primitive{nullptr};
@@ -256,7 +260,7 @@ struct PrimitiveAppendRequest
     uint32_t BaseVertex{0};
 };
 
-/// 写入图元索引；没有索引缓冲时按顶点顺序生成。
+/** 写入图元索引；没有索引缓冲时按顶点顺序生成。 */
 void AppendPrimitiveIndices(const PrimitiveAppendRequest& InRequest, GltfAsset& InOutAsset)
 {
     const bool bHasIndices{InRequest.Primitive->indices != nullptr};
@@ -275,7 +279,7 @@ void AppendPrimitiveIndices(const PrimitiveAppendRequest& InRequest, GltfAsset& 
     }
 }
 
-/// 把一个已经确认是三角图元的图元展开进资产。
+/** 把一个已经确认是三角图元的图元展开进资产。 */
 bool AppendPrimitive(const cgltf_primitive& InPrimitive, GltfAsset& InOutAsset)
 {
     if (InPrimitive.type != cgltf_primitive_type_triangles)
@@ -303,7 +307,7 @@ bool AppendPrimitive(const cgltf_primitive& InPrimitive, GltfAsset& InOutAsset)
     return true;
 }
 
-/// 依据关节与父节点表计算节点全局变换。
+/** 依据关节与父节点表计算节点全局变换。 */
 Math::Mat4 GlobalTransformOf(
     int32_t InNode,
     const std::vector<Math::Mat4>& InLocals,
@@ -337,7 +341,7 @@ Math::Mat4 GlobalTransformOf(
 
 namespace
 {
-/// 解析 glTF 文件并加载缓冲；失败时返回 nullptr 且不保留资源。
+/** 解析 glTF 文件并加载缓冲；失败时返回 nullptr 且不保留资源。 */
 [[nodiscard]] cgltf_data* ParseGltf(const char* InFilePath) noexcept
 {
     cgltf_options Options{};
@@ -362,7 +366,7 @@ namespace
     return Data;
 }
 
-/// 找到带网格的节点并把它的全部图元展开进资产。
+/** 找到带网格的节点并把它的全部图元展开进资产。 */
 bool LoadMesh(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
 {
     const cgltf_node* MeshNode{nullptr};
@@ -393,7 +397,7 @@ bool LoadMesh(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
     return true;
 }
 
-/// 读取单个节点的 TRS：优先矩阵分解，否则用节点自带的分量。
+/** 读取单个节点的 TRS：优先矩阵分解，否则用节点自带的分量。 */
 [[nodiscard]] NodeTrs ReadNodeTransform(const cgltf_node& InNode, size_t InNodeIndex) noexcept
 {
     NodeTrs Result{};
@@ -424,7 +428,7 @@ bool LoadMesh(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
     return Result;
 }
 
-/// 读取节点名、父子关系与绑定姿势 TRS。
+/** 读取节点名、父子关系与绑定姿势 TRS。 */
 void LoadNodeHierarchy(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
 {
     const size_t NodeCount{static_cast<size_t>(InData.nodes_count)};
@@ -452,7 +456,7 @@ void LoadNodeHierarchy(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
     }
 }
 
-/// 读取骨架的关节列表与逆绑定矩阵。
+/** 读取骨架的关节列表与逆绑定矩阵。 */
 bool LoadSkeleton(const cgltf_data& InData, const cgltf_node& InMeshNode, GltfAsset& InOutAsset) noexcept
 {
     const cgltf_skin* Skin{InMeshNode.skin};
@@ -485,7 +489,7 @@ bool LoadSkeleton(const cgltf_data& InData, const cgltf_node& InMeshNode, GltfAs
     return true;
 }
 
-/// 把一条动画通道转成 AnimationChannel；不受支持的通道返回 false。
+/** 把一条动画通道转成 AnimationChannel；不受支持的通道返回 false。 */
 [[nodiscard]] bool BuildAnimationChannel(
     const cgltf_data& InData, const cgltf_animation_channel& InSource, AnimationChannel& OutChannel) noexcept
 {
@@ -518,7 +522,7 @@ bool LoadSkeleton(const cgltf_data& InData, const cgltf_node& InMeshNode, GltfAs
            ReadAccessorFloats(InSource.sampler->output, OutChannel.ComponentCount, OutChannel.Values);
 }
 
-/// 读取全部动画。
+/** 读取全部动画。 */
 void LoadAnimations(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
 {
     InOutAsset.Animations.reserve(static_cast<size_t>(InData.animations_count));
@@ -551,7 +555,7 @@ void LoadAnimations(const cgltf_data& InData, GltfAsset& InOutAsset) noexcept
     }
 }
 
-/// 计算顶点位置的轴对齐包围盒。
+/** 计算顶点位置的轴对齐包围盒。 */
 void ComputeBounds(GltfAsset& InOutAsset) noexcept
 {
     if (InOutAsset.Vertices.empty())
@@ -569,7 +573,7 @@ void ComputeBounds(GltfAsset& InOutAsset) noexcept
     }
 }
 
-/// 打印资产摘要。
+/** 打印资产摘要。 */
 void PrintAssetSummary(const GltfAsset& InAsset)
 {
     std::printf(
@@ -589,7 +593,7 @@ void PrintAssetSummary(const GltfAsset& InAsset)
         static_cast<double>(InAsset.BoundsMax.z));
 }
 
-/// 把已解析的 glTF 数据转成资产。
+/** 把已解析的 glTF 数据转成资产。 */
 [[nodiscard]] bool BuildAssetFromData(const cgltf_data& InData, GltfAsset& OutAsset) noexcept
 {
     if (!LoadMesh(InData, OutAsset))

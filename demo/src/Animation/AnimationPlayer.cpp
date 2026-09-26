@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file AnimationPlayer.cpp
-// @brief 骨骼动画求值的实现。
+
+/**
+ * @file AnimationPlayer.cpp
+ * @brief 骨骼动画求值的实现。
+ */
 
 #include <Animation/AnimationPlayer.h>
 
@@ -13,7 +15,7 @@ namespace Cbl::Demo::Animation
 {
 namespace
 {
-/// 一次采样的关键帧区间与插值系数。
+/** 一次采样的关键帧区间与插值系数。 */
 struct KeyframeSpan
 {
     size_t Lower{0};
@@ -21,13 +23,13 @@ struct KeyframeSpan
     float Alpha{0.0F};
 };
 
-/// 线性插值。
+/** 线性插值。 */
 [[nodiscard]] float Lerp(float InFrom, float InTo, float InAlpha) noexcept
 {
     return InFrom + ((InTo - InFrom) * InAlpha);
 }
 
-/// 在关键帧时间序列上定位区间与插值系数。
+/** 在关键帧时间序列上定位区间与插值系数。 */
 [[nodiscard]] KeyframeSpan FindKeyframe(const std::vector<float>& InTimes, float InTime) noexcept
 {
     KeyframeSpan Span{};
@@ -73,14 +75,14 @@ struct KeyframeSpan
     return Span;
 }
 
-/// 取一条通道在指定关键帧上的某个分量。
+/** 取一条通道在指定关键帧上的某个分量。 */
 [[nodiscard]] float ComponentAt(
     const Asset::AnimationChannel& InChannel, size_t InKey, size_t InComponent) noexcept
 {
     return InChannel.Values[(InKey * static_cast<size_t>(InChannel.ComponentCount)) + InComponent];
 }
 
-/// 采样三分量通道（平移或缩放）。
+/** 采样三分量通道（平移或缩放）。 */
 [[nodiscard]] Math::Vec3 SampleVector3(
     const Asset::AnimationChannel& InChannel, const KeyframeSpan& InSpan) noexcept
 {
@@ -90,7 +92,7 @@ struct KeyframeSpan
         Lerp(ComponentAt(InChannel, InSpan.Lower, 2U), ComponentAt(InChannel, InSpan.Upper, 2U), InSpan.Alpha)};
 }
 
-/// 采样旋转通道；glTF 的分量次序为 (x, y, z, w)。
+/** 采样旋转通道；glTF 的分量次序为 (x, y, z, w)。 */
 [[nodiscard]] Math::Quat SampleRotation(
     const Asset::AnimationChannel& InChannel, const KeyframeSpan& InSpan) noexcept
 {
@@ -109,7 +111,7 @@ struct KeyframeSpan
     return Math::SafeSlerp(From, To, InSpan.Alpha);
 }
 
-/// 采样一条通道并写入对应的 TRS 分量。
+/** 采样一条通道并写入对应的 TRS 分量。 */
 void ApplyChannel(const Asset::AnimationChannel& InChannel, float InTime, Asset::NodeTrs& OutTrs) noexcept
 {
     if ((InChannel.ComponentCount <= 0) || InChannel.Times.empty())

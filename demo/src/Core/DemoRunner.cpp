@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file DemoRunner.cpp
-// @brief 测试场景的装配、主循环与收尾。
+
+/**
+ * @file DemoRunner.cpp
+ * @brief 测试场景的装配、主循环与收尾。
+ */
 
 #include <Core/DemoRunner.h>
 
@@ -38,16 +40,16 @@ namespace Cbl::Demo::Core
 {
 namespace
 {
-/// 默认模型路径（相对资产目录）。
+// 默认模型路径（相对资产目录）。
 constexpr const char* DefaultModelRelativePath = "/UniversalAnimationLibrary/UAL1_Standard.glb";
 
-/// 单帧最大步长，避免窗口拖动后动画跳变。
+// 单帧最大步长，避免窗口拖动后动画跳变。
 constexpr float MaxFrameDeltaSeconds = 0.1F;
 
-/// 度到弧度的换算系数。
+// 度到弧度的换算系数。
 constexpr float DegreesToRadians{0.017453292F};
 
-/// 一次运行所需的全部子系统与状态。
+/** 一次运行所需的全部子系统与状态。 */
 struct DemoContext
 {
     // ===== 由装配阶段填入 =====
@@ -80,7 +82,7 @@ struct DemoContext
     const char* RendererName{"?"};
 };
 
-/// 解析模型路径：命令行优先，否则用构建期注入的资产目录。
+/** 解析模型路径：命令行优先，否则用构建期注入的资产目录。 */
 [[nodiscard]] std::string ResolveModelPath(const CommandLine& InOptions)
 {
     if (InOptions.ModelPath != nullptr)
@@ -90,7 +92,7 @@ struct DemoContext
     return std::string{CBL_DEMO_ASSET_DIR} + DefaultModelRelativePath;
 }
 
-/// 加载角色资产并绑定动画求值器。只读文件，不触碰 OpenGL。
+/** 加载角色资产并绑定动画求值器。只读文件，不触碰 OpenGL。 */
 bool LoadCharacterAsset(const CommandLine& InOptions, DemoContext& InOutContext)
 {
     const std::string ModelPath{ResolveModelPath(InOptions)};
@@ -105,7 +107,7 @@ bool LoadCharacterAsset(const CommandLine& InOptions, DemoContext& InOutContext)
     return true;
 }
 
-/// 选择初始动画。
+/** 选择初始动画。 */
 void SelectAnimation(DemoContext& InOutContext, const char* InName)
 {
     if (InName == nullptr)
@@ -124,7 +126,7 @@ void SelectAnimation(DemoContext& InOutContext, const char* InName)
     std::printf("动画: %s（时长 %.3f s）\n", InName, static_cast<double>(InOutContext.Player.GetDuration()));
 }
 
-/// 列出资产内的全部动画。
+/** 列出资产内的全部动画。 */
 void ListAnimations(const Asset::GltfAsset& InAsset)
 {
     std::printf("模型内 %zu 个动画:\n", InAsset.Animations.size());
@@ -138,7 +140,7 @@ void ListAnimations(const Asset::GltfAsset& InAsset)
     }
 }
 
-/// 由命令行构造窗口参数。
+/** 由命令行构造窗口参数。 */
 [[nodiscard]] WindowConfig MakeWindowConfig(const CommandLine& InOptions)
 {
     WindowConfig Result{};
@@ -151,7 +153,7 @@ void ListAnimations(const Asset::GltfAsset& InAsset)
     return Result;
 }
 
-/// 打印后端与操作说明。
+/** 打印后端与操作说明。 */
 void PrintBackendInfo(const DemoContext& InContext, const CommandLine& InOptions)
 {
     std::printf("请求的上下文: %s\n", InOptions.GlMajor > 0 ? "指定版本" : "自动（自 4.6 向下回退）");
@@ -163,7 +165,7 @@ void PrintBackendInfo(const DemoContext& InContext, const CommandLine& InOptions
         "操作: 左键/右键拖动 = 旋转（捕获光标）；中键拖动 = 平移；滚轮 = 缩放；F = 切换相机模式；Esc = 退出\n");
 }
 
-/// 建立窗口与 OpenGL 上下文，并加载入口点。
+/** 建立窗口与 OpenGL 上下文，并加载入口点。 */
 bool CreateWindow(const CommandLine& InOptions, DemoContext& InOutContext)
 {
     InOutContext.WindowHandle.emplace(MakeWindowConfig(InOptions));
@@ -186,7 +188,7 @@ bool CreateWindow(const CommandLine& InOptions, DemoContext& InOutContext)
     return true;
 }
 
-/// 建立静态场景、角色与调试图层。
+/** 建立静态场景、角色与调试图层。 */
 bool CreateRenderers(const CommandLine& InOptions, DemoContext& InOutContext)
 {
     InOutContext.Scene.Build();
@@ -226,7 +228,7 @@ bool CreateRenderers(const CommandLine& InOptions, DemoContext& InOutContext)
     return true;
 }
 
-/// 建立调试 HUD、相机与输入上下文。
+/** 建立调试 HUD、相机与输入上下文。 */
 bool CreateOverlayAndInput(const CommandLine& InOptions, DemoContext& InOutContext)
 {
     if (!InOutContext.Overlay.Initialize(
@@ -252,7 +254,7 @@ bool CreateOverlayAndInput(const CommandLine& InOptions, DemoContext& InOutConte
     return true;
 }
 
-/// 汇总本帧 HUD 需要展示的数据。
+/** 汇总本帧 HUD 需要展示的数据。 */
 void BuildOverlayState(const DemoContext& InContext, const CommandLine& InOptions, Debug::OverlayState& OutState)
 {
     OutState.GlVersion = InContext.GlVersion;
@@ -277,7 +279,7 @@ void BuildOverlayState(const DemoContext& InContext, const CommandLine& InOption
     OutState.RightClearance = InContext.DebugView.GetRightProbe().Clearance;
 }
 
-/// 绘制本帧的场景、角色、调试图元与 HUD。
+/** 绘制本帧的场景、角色、调试图元与 HUD。 */
 void DrawFrame(DemoContext& InOutContext, const CommandLine& InOptions, float InDeltaSeconds)
 {
     InOutContext.SceneRenderer.Render(
@@ -304,7 +306,7 @@ void DrawFrame(DemoContext& InOutContext, const CommandLine& InOptions, float In
     }
 }
 
-/// 推进计时并返回本帧步长；同时更新平滑帧时。
+/** 推进计时并返回本帧步长；同时更新平滑帧时。 */
 [[nodiscard]] float AdvanceTiming(DemoContext& InOutContext) noexcept
 {
     const uint64_t CurrentCounter{SDL_GetPerformanceCounter()};
@@ -319,7 +321,7 @@ void DrawFrame(DemoContext& InOutContext, const CommandLine& InOptions, float In
     return (ElapsedSeconds > MaxFrameDeltaSeconds) ? MaxFrameDeltaSeconds : ElapsedSeconds;
 }
 
-/// 推进动画求值并上传关节矩阵。
+/** 推进动画求值并上传关节矩阵。 */
 void StepSimulation(DemoContext& InOutContext, const CommandLine& InOptions, float InDeltaSeconds) noexcept
 {
     if (!InOutContext.bAssetLoaded)
@@ -336,9 +338,11 @@ void StepSimulation(DemoContext& InOutContext, const CommandLine& InOptions, flo
     }
 }
 
-/// 请求截图时把当前后台缓冲写成 PNG。
-///
-/// @return 成功或无需截图返回 true。
+/**
+ * 请求截图时把当前后台缓冲写成 PNG。
+ *
+ * @return 成功或无需截图返回 true。
+ */
 [[nodiscard]] bool CaptureIfRequested(
     DemoContext& InOutContext, const CommandLine& InOptions, bool bIsFinalFrame)
 {
@@ -357,9 +361,11 @@ void StepSimulation(DemoContext& InOutContext, const CommandLine& InOptions, flo
     return true;
 }
 
-/// 处理一帧：事件、仿真、绘制、截图。
-///
-/// @return 应继续运行返回 true。
+/**
+ * 处理一帧：事件、仿真、绘制、截图。
+ *
+ * @return 应继续运行返回 true。
+ */
 bool RunFrame(DemoContext& InOutContext, const CommandLine& InOptions, bool bQuitRequested)
 {
     SDL_GetWindowSizeInPixels(
@@ -397,9 +403,11 @@ bool RunFrame(DemoContext& InOutContext, const CommandLine& InOptions, bool bQui
     return !bIsFinalFrame;
 }
 
-/// 输出退出前统计，并校验 OpenGL 错误。
-///
-/// @return 进程退出码。
+/**
+ * 输出退出前统计，并校验 OpenGL 错误。
+ *
+ * @return 进程退出码。
+ */
 int32_t FinishRun(DemoContext& InOutContext)
 {
     InOutContext.Overlay.Shutdown();
@@ -416,7 +424,7 @@ int32_t FinishRun(DemoContext& InOutContext)
 }
 }  // namespace
 
-/// 建立后端并跑完主循环。
+/** 建立后端并跑完主循环。 */
 void RunMainLoop(const CommandLine& InOptions, DemoContext& InOutContext)
 {
     InOutContext.CounterFrequency = SDL_GetPerformanceFrequency();

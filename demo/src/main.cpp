@@ -1,11 +1,13 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file main.cpp
-// @brief 3D 测试场景 Demo 的入口。
-//
-// 装配与主循环在 Core/DemoRunner 中；命令行解析在 Core/CommandLine 中。
+
+/**
+ * @file main.cpp
+ * @brief 3D 测试场景 Demo 的入口。
+ *
+ * 装配与主循环在 Core/DemoRunner 中；命令行解析在 Core/CommandLine 中。
+ */
 
 #include <Core/CommandLine.h>
 #include <Core/DemoRunner.h>

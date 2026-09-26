@@ -1,18 +1,20 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file SkinnedShader.h
-// @brief GPU 骨骼蒙皮着色器的 GLSL 源码。
+
+/**
+ * @file SkinnedShader.h
+ * @brief GPU 骨骼蒙皮着色器的 GLSL 源码。
+ */
 
 #pragma once
 
 namespace Cbl::Demo::Shaders
 {
-/// 允许的最大关节数，须与 SkinnedModel 的 uniform 数组长度一致。
+// 允许的最大关节数，须与 SkinnedModel 的 uniform 数组长度一致。
 inline constexpr int32_t MaxSkinJoints = 128;
 
-/// 顶点着色器：最多 4 关节线性混合蒙皮。
+/** 顶点着色器：最多 4 关节线性混合蒙皮。 */
 inline constexpr const char* SkinnedVertexSource = R"glsl(
 #version 330 core
 
@@ -46,7 +48,7 @@ void main()
 }
 )glsl";
 
-/// 片段着色器：与静态场景一致的单方向光漫反射。
+/** 片段着色器：与静态场景一致的单方向光漫反射。 */
 inline constexpr const char* SkinnedFragmentSource = R"glsl(
 #version 330 core
 

@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file Mesh.cpp
-// @brief GPU 网格的实现。
+
+/**
+ * @file Mesh.cpp
+ * @brief GPU 网格的实现。
+ */
 
 #include <Render/Mesh.h>
 
@@ -15,13 +17,13 @@ namespace Cbl::Demo::Render
 {
 namespace
 {
-/// 把字节偏移转成 GL 需要的指针形式。
+/** 把字节偏移转成 GL 需要的指针形式。 */
 [[nodiscard]] const void* ToOffsetPointer(uint32_t InOffset) noexcept
 {
     return reinterpret_cast<const void*>(static_cast<uintptr_t>(InOffset));
 }
 
-/// 按布局启用并配置顶点属性数组。
+/** 按布局启用并配置顶点属性数组。 */
 void ConfigureVertexAttributes(const VertexLayout& InLayout) noexcept
 {
     for (size_t Index{0}; Index < InLayout.AttributeCount; ++Index)

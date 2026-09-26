@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file Screenshot.cpp
-// @brief 截图的实现。
+
+/**
+ * @file Screenshot.cpp
+ * @brief 截图的实现。
+ */
 
 #include <Core/Screenshot.h>
 

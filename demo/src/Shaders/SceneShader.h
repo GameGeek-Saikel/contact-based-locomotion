@@ -1,15 +1,17 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file SceneShader.h
-// @brief 静态场景着色器的 GLSL 源码。
+
+/**
+ * @file SceneShader.h
+ * @brief 静态场景着色器的 GLSL 源码。
+ */
 
 #pragma once
 
 namespace Cbl::Demo::Shaders
 {
-/// 顶点着色器：位置、法线、颜色与观察投影矩阵。
+/** 顶点着色器：位置、法线、颜色与观察投影矩阵。 */
 inline constexpr const char* SceneVertexSource = R"glsl(
 #version 330 core
 
@@ -30,7 +32,7 @@ void main()
 }
 )glsl";
 
-/// 片段着色器：单方向光漫反射加环境项。
+/** 片段着色器：单方向光漫反射加环境项。 */
 inline constexpr const char* SceneFragmentSource = R"glsl(
 #version 330 core
 

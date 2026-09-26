@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file Window.cpp
-// @brief SDL3 窗口与 OpenGL 上下文的实现。
+
+/**
+ * @file Window.cpp
+ * @brief SDL3 窗口与 OpenGL 上下文的实现。
+ */
 
 #include <Core/Window.h>
 
@@ -15,10 +17,12 @@ namespace Cbl::Demo::Core
 {
 namespace
 {
-/// OpenGL 版本候选表：从高到低尝试，取第一个能创建成功的组合。
-///
-/// 4.6 是本机可用的最高版本；向下保留 3.3 作为跨平台保底
-/// （macOS 的 OpenGL 上限为 4.1，部分核显与虚拟机只保证 3.3）。
+/**
+ * OpenGL 版本候选表：从高到低尝试，取第一个能创建成功的组合。
+ *
+ * 4.6 是本机可用的最高版本；向下保留 3.3 作为跨平台保底
+ * （macOS 的 OpenGL 上限为 4.1，部分核显与虚拟机只保证 3.3）。
+ */
 struct GlVersionCandidate
 {
     int32_t Major;

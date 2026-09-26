@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file MeshBuilder.cpp
-// @brief 程序化几何构建的实现。
+
+/**
+ * @file MeshBuilder.cpp
+ * @brief 程序化几何构建的实现。
+ */
 
 #include <Render/MeshBuilder.h>
 

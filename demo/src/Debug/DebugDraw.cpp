@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file DebugDraw.cpp
-// @brief 即时模式调试线绘制器的实现。
+
+/**
+ * @file DebugDraw.cpp
+ * @brief 即时模式调试线绘制器的实现。
+ */
 
 #include <Debug/DebugDraw.h>
 
@@ -19,7 +21,7 @@ namespace
 constexpr int32_t VertexStride{static_cast<int32_t>(sizeof(DebugVertex))};
 constexpr uint32_t ColorOffset{static_cast<uint32_t>(offsetof(DebugVertex, Color))};
 
-/// 由法线构造一组正交基。
+/** 由法线构造一组正交基。 */
 void BuildBasis(const Math::Vec3& InNormal, Math::Vec3& OutTangent, Math::Vec3& OutBitangent) noexcept
 {
     const Math::Vec3 Normal{Math::SafeNormalize(InNormal)};

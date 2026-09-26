@@ -18,6 +18,11 @@ ContinuationIndentWidth: 4
 # 手册 2.9.1：每行至多 120 字符（软限制）。
 ColumnLimit: 120
 
+# 禁止自动重排注释：clang-format 按字符数而非显示宽度计算，
+# 中文注释的实际显示宽度是字符数的两倍，重排会破坏手工换行；
+# 且 /** */ 文档块的行结构（空行分段、@param 对齐）有意义。
+ReflowComments: false
+
 # 手册 2.9.19：public/protected/private 不缩进。
 AccessModifierOffset: -4
 

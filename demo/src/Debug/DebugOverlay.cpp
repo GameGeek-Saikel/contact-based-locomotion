@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file DebugOverlay.cpp
-// @brief 调试 HUD 的实现。
+
+/**
+ * @file DebugOverlay.cpp
+ * @brief 调试 HUD 的实现。
+ */
 
 #include <Debug/DebugOverlay.h>
 
@@ -20,23 +22,25 @@ namespace Cbl::Demo::Debug
 {
 namespace
 {
-/// HUD 面板的初始位置与尺寸。
+// HUD 面板的初始位置与尺寸。
 constexpr float PanelWidth{340.0F};
 
-/// 字号，单位像素。
+// 字号，单位像素。
 constexpr float FontSizePixels{16.0F};
 
-/// 候选中文字体：ImGui 内置字体只有 ASCII 字形，中文需要显式加载。
-/// ImGui 1.92 起字体按需加载字形，因此无需预设码点范围。
+// 候选中文字体：ImGui 内置字体只有 ASCII 字形，中文需要显式加载。
+// ImGui 1.92 起字体按需加载字形，因此无需预设码点范围。
 constexpr const char* CjkFontCandidates[]{
     "C:/Windows/Fonts/msyh.ttc",
     "C:/Windows/Fonts/simhei.ttf",
     "C:/Windows/Fonts/simsun.ttc",
 };
 
-/// 尝试加载系统中文字体。
-///
-/// @return 成功加载返回 true；全部候选都不存在时返回 false，此时 HUD 只能显示 ASCII。
+/**
+ * 尝试加载系统中文字体。
+ *
+ * @return 成功加载返回 true；全部候选都不存在时返回 false，此时 HUD 只能显示 ASCII。
+ */
 bool LoadCjkFont() noexcept
 {
     ImGuiIO& Io{ImGui::GetIO()};
@@ -65,7 +69,7 @@ bool LoadCjkFont() noexcept
     return false;
 }
 
-/// 把布尔值渲染成中文标签。
+/** 把布尔值渲染成中文标签。 */
 void DrawContactRow(const char* InLabel, bool bInContact, const char* InSurface, float InClearance)
 {
     if (bInContact)
@@ -81,7 +85,7 @@ void DrawContactRow(const char* InLabel, bool bInContact, const char* InSurface,
     ImGui::Text("%s: 未接触", InLabel);
 }
 
-/// 画后端与帧率分区。
+/** 画后端与帧率分区。 */
 void DrawBackendSection(const OverlayState& InState)
 {
     ImGui::Text("OpenGL %d.%d core", InState.GlMajor, InState.GlMinor);
@@ -94,7 +98,7 @@ void DrawBackendSection(const OverlayState& InState)
         static_cast<double>(InState.FrameMilliseconds));
 }
 
-/// 画相机分区。
+/** 画相机分区。 */
 void DrawCameraSection(const OverlayState& InState)
 {
     ImGui::SeparatorText("相机");
@@ -103,7 +107,7 @@ void DrawCameraSection(const OverlayState& InState)
     ImGui::Text("飞行速度: %.1f m/s", static_cast<double>(InState.CameraMoveSpeed));
 }
 
-/// 画动画分区。
+/** 画动画分区。 */
 void DrawAnimationSection(const OverlayState& InState)
 {
     ImGui::SeparatorText("动画");
@@ -115,7 +119,7 @@ void DrawAnimationSection(const OverlayState& InState)
     }
 }
 
-/// 画足端探针分区。
+/** 画足端探针分区。 */
 void DrawProbeSection(const OverlayState& InState)
 {
     ImGui::SeparatorText("足端探针");

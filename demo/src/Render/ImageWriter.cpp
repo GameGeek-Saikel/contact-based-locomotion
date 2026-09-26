@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file ImageWriter.cpp
-// @brief PNG 写出的实现。
+
+/**
+ * @file ImageWriter.cpp
+ * @brief PNG 写出的实现。
+ */
 
 #include <Render/ImageWriter.h>
 

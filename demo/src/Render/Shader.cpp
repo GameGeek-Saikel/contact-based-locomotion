@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file Shader.cpp
-// @brief GLSL 着色器程序的实现。
+
+/**
+ * @file Shader.cpp
+ * @brief GLSL 着色器程序的实现。
+ */
 
 #include <Render/Shader.h>
 
@@ -16,7 +18,7 @@ namespace Cbl::Demo::Render
 {
 namespace
 {
-/// 读取并输出着色器编译/链接日志。
+/** 读取并输出着色器编译/链接日志。 */
 void ReportLog(uint32_t InObject, bool bIsProgram, const char* InStageName)
 {
     int32_t LogLength{0};

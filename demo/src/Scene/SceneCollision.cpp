@@ -1,9 +1,11 @@
 // CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
-//
-// @file SceneCollision.cpp
-// @brief 测试场景最小碰撞表示的实现。
+
+/**
+ * @file SceneCollision.cpp
+ * @brief 测试场景最小碰撞表示的实现。
+ */
 
 #include <Scene/SceneCollision.h>
 
