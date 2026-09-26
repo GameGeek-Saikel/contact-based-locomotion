@@ -7,5 +7,5 @@ add_executable(CBLFrameworkTests
     framework/FrameworkSanityTest.cpp
 )
 
-cbl_apply_test_settings(CBLFrameworkTests)
+cbl_apply_host_settings(CBLFrameworkTests)
 cbl_link_googletest(CBLFrameworkTests)

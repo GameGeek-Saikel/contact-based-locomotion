@@ -2,23 +2,28 @@
 //
 // @file main.cpp
 // @brief 3D 测试场景 Demo 的入口。
-//
-// 当前阶段只搭建窗口、OpenGL 上下文与入口点加载层，用于验证渲染管线可用；
-// 场景内容、glTF 资产加载与骨骼蒙皮随后接入。
 
 #include <Core/Window.h>
 #include <Gl/GlApi.h>
+#include <Render/ImageWriter.h>
+#include <Render/SceneRenderer.h>
+#include <Scene/Camera.h>
+#include <Scene/TestScene.h>
 
 #include <SDL3/SDL.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <cstdint>
+#include <vector>
 
-// 头文件把窗口与 GL 入口点分别放在 Cbl::Demo 的子命名空间下，此处取短别名便于调用点阅读。
+// 头文件把各模块放在 Cbl::Demo 的子命名空间下，此处取短别名便于调用点阅读。
 namespace Core = Cbl::Demo::Core;
 namespace Gl = Cbl::Demo::Gl;
+namespace Math = Cbl::Demo::Math;
+namespace Render = Cbl::Demo::Render;
+namespace Scene = Cbl::Demo::Scene;
 
 namespace
 {
@@ -36,6 +41,9 @@ struct CommandLine
 
     /// 关闭垂直同步。
     bool bNoVSync{false};
+
+    /// 非空时在退出前把最后一帧写成 PNG。
+    const char* ScreenshotPath{nullptr};
 };
 
 void PrintUsage()
@@ -43,15 +51,18 @@ void PrintUsage()
     std::printf(
         "CBLDemo - CBL 3D test scene\n"
         "用法: CBLDemo [选项]\n"
-        "  --width <n>    窗口宽度，默认 1280\n"
-        "  --height <n>   窗口高度，默认 720\n"
-        "  --frames <n>   渲染 n 帧后退出，0 表示持续运行\n"
-        "  --hidden       以隐藏窗口运行（无窗口界面）\n"
-        "  --no-vsync     关闭垂直同步\n"
-        "  --help         显示本帮助\n");
+        "  --width <n>        窗口宽度，默认 1280\n"
+        "  --height <n>       窗口高度，默认 720\n"
+        "  --frames <n>       渲染 n 帧后退出，0 表示持续运行\n"
+        "  --hidden           以隐藏窗口运行\n"
+        "  --no-vsync         关闭垂直同步\n"
+        "  --screenshot <路径> 退出前把最后一帧写成 PNG\n"
+        "  --help             显示本帮助\n"
+        "\n"
+        "交互: 按住鼠标左键拖动旋转视角，滚轮缩放，Esc 退出。\n");
 }
 
-/// 解析命令行；遇到 --help 返回 false。
+/// 解析命令行；遇到 --help 或非法参数返回 false。
 bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
 {
     for (int32_t Index{1}; Index < InArgc; ++Index)
@@ -74,6 +85,18 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
         {
             OutCommandLine.bNoVSync = true;
             continue;
+        }
+
+        if (std::strcmp(Argument, "--screenshot") == 0)
+        {
+            if ((Index + 1) < InArgc)
+            {
+                OutCommandLine.ScreenshotPath = InArgv[Index + 1];
+                ++Index;
+                continue;
+            }
+            std::fprintf(stderr, "--screenshot 需要一个路径参数。\n");
+            return false;
         }
 
         const bool bIsWidth{std::strcmp(Argument, "--width") == 0};
@@ -107,23 +130,86 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
     return true;
 }
 
-/// 处理一帧事件；请求退出时返回 false。
-bool PumpEvents()
+/// 处理一帧事件；请求退出时返回 false，并回填相机交互。
+bool PumpEvents(Scene::OrbitCamera& InOutCamera, bool& InOutOrbiting)
 {
     SDL_Event Event{};
     while (SDL_PollEvent(&Event))
     {
-        if (Event.type == SDL_EVENT_QUIT)
+        switch (Event.type)
         {
-            return false;
-        }
+            case SDL_EVENT_QUIT:
+                return false;
 
-        if (Event.type == SDL_EVENT_KEY_DOWN && Event.key.key == SDLK_ESCAPE)
-        {
-            return false;
+            case SDL_EVENT_KEY_DOWN:
+                if (Event.key.key == SDLK_ESCAPE)
+                {
+                    return false;
+                }
+                break;
+
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                if (Event.button.button == SDL_BUTTON_LEFT)
+                {
+                    InOutOrbiting = true;
+                }
+                break;
+
+            case SDL_EVENT_MOUSE_BUTTON_UP:
+                if (Event.button.button == SDL_BUTTON_LEFT)
+                {
+                    InOutOrbiting = false;
+                }
+                break;
+
+            case SDL_EVENT_MOUSE_MOTION:
+                if (InOutOrbiting)
+                {
+                    constexpr float OrbitSensitivity{0.006F};
+                    InOutCamera.Orbit(
+                        -Event.motion.xrel * OrbitSensitivity,
+                        -Event.motion.yrel * OrbitSensitivity);
+                }
+                break;
+
+            case SDL_EVENT_MOUSE_WHEEL:
+            {
+                constexpr float ZoomBase{1.12F};
+                const float Scale{Event.wheel.y > 0.0F ? (1.0F / ZoomBase) : ZoomBase};
+                InOutCamera.Zoom(Scale);
+                break;
+            }
+
+            default:
+                break;
         }
     }
     return true;
+}
+
+/// 从当前帧缓冲读回像素并写成 PNG；行序翻转以匹配图片自上而下的存储约定。
+bool CaptureScreenshot(const char* InPath, int32_t InWidth, int32_t InHeight)
+{
+    if ((InWidth <= 0) || (InHeight <= 0))
+    {
+        return false;
+    }
+
+    const size_t RowBytes{static_cast<size_t>(InWidth) * 3U};
+    std::vector<uint8_t> Flipped(static_cast<size_t>(InHeight) * RowBytes);
+
+    Gl::GlPixelStorei(GL_PACK_ALIGNMENT, 1);
+    Gl::GlReadPixels(0, 0, InWidth, InHeight, GL_RGB, GL_UNSIGNED_BYTE, Flipped.data());
+
+    std::vector<uint8_t> TopDown(Flipped.size());
+    for (int32_t Row{0}; Row < InHeight; ++Row)
+    {
+        const size_t SourceOffset{static_cast<size_t>(InHeight - 1 - Row) * RowBytes};
+        const size_t TargetOffset{static_cast<size_t>(Row) * RowBytes};
+        std::memcpy(TopDown.data() + TargetOffset, Flipped.data() + SourceOffset, RowBytes);
+    }
+
+    return Render::WritePngRgb(InPath, InWidth, InHeight, TopDown);
 }
 }  // namespace
 
@@ -155,9 +241,9 @@ int main(int argc, char** argv)
     }
 
     const GLubyte* Version{Gl::GlGetString(GL_VERSION)};
-    const GLubyte* Renderer{Gl::GlGetString(GL_RENDERER)};
+    const GLubyte* RendererName{Gl::GlGetString(GL_RENDERER)};
     std::printf("OpenGL: %s\n", Version != nullptr ? reinterpret_cast<const char*>(Version) : "<未知>");
-    std::printf("Renderer: %s\n", Renderer != nullptr ? reinterpret_cast<const char*>(Renderer) : "<未知>");
+    std::printf("Renderer: %s\n", RendererName != nullptr ? reinterpret_cast<const char*>(RendererName) : "<未知>");
 
     Gl::GlEnable(GL_DEPTH_TEST);
     Gl::GlDepthFunc(GL_LESS);
@@ -165,24 +251,51 @@ int main(int argc, char** argv)
     Gl::GlCullFace(GL_BACK);
     Gl::GlFrontFace(GL_CCW);
 
+    Scene::TestScene TestScene{};
+    TestScene.Build();
+    std::printf(
+        "场景几何: %zu 顶点 / %zu 三角索引；网格线: %zu 顶点\n",
+        TestScene.GetSolidGeometry().Vertices.size(),
+        TestScene.GetSolidGeometry().Indices.size(),
+        TestScene.GetLineGeometry().Vertices.size());
+
+    Render::SceneRenderer Renderer{};
+    if (!Renderer.Initialize(TestScene))
+    {
+        std::fprintf(stderr, "渲染器初始化失败。\n");
+        return 1;
+    }
+
+    Scene::OrbitCamera Camera{};
+    bool bOrbiting{false};
     int32_t RenderedFrames{0};
+    int32_t DrawableWidth{Options.Width};
+    int32_t DrawableHeight{Options.Height};
+
     bool bRunning{true};
     while (bRunning)
     {
-        bRunning = PumpEvents();
+        bRunning = PumpEvents(Camera, bOrbiting);
 
-        int32_t DrawableWidth{Window.GetWidth()};
-        int32_t DrawableHeight{Window.GetHeight()};
         SDL_GetWindowSizeInPixels(Window.GetHandle(), &DrawableWidth, &DrawableHeight);
-
-        Gl::GlViewport(0, 0, DrawableWidth, DrawableHeight);
-        Gl::GlClearColor(0.09F, 0.10F, 0.12F, 1.0F);
-        Gl::GlClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-
-        Window.SwapBuffers();
+        Renderer.Render(Camera, DrawableWidth, DrawableHeight);
         ++RenderedFrames;
 
-        if ((Options.FrameLimit > 0) && (RenderedFrames >= Options.FrameLimit))
+        const bool bIsFinalFrame{((Options.FrameLimit > 0) && (RenderedFrames >= Options.FrameLimit)) || !bRunning};
+
+        // 必须在 SwapBuffers 之前读回：交换之后后台缓冲的内容不再有定义。
+        if (bIsFinalFrame && (Options.ScreenshotPath != nullptr))
+        {
+            if (!CaptureScreenshot(Options.ScreenshotPath, DrawableWidth, DrawableHeight))
+            {
+                std::fprintf(stderr, "截图失败。\n");
+                return 1;
+            }
+        }
+
+        Window.SwapBuffers();
+
+        if (bIsFinalFrame)
         {
             break;
         }

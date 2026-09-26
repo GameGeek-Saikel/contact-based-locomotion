@@ -1,0 +1,51 @@
+// Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
+//
+// @file Shader.h
+// @brief GLSL 着色器程序的 RAII 封装。
+
+#pragma once
+
+#include <Math/Mat4.h>
+
+#include <cstdint>
+
+namespace Cbl::Demo::Render
+{
+/// 由顶点与片段源码编译链接而成的着色器程序。
+class Shader
+{
+public:
+    Shader() = default;
+    ~Shader();
+
+    Shader(const Shader&) = delete;
+    Shader& operator=(const Shader&) = delete;
+    Shader(Shader&&) = delete;
+    Shader& operator=(Shader&&) = delete;
+
+    /// 编译并链接着色器；失败时把日志写入 stderr。
+    ///
+    /// @param InVertexSource   顶点着色器源码。
+    /// @param InFragmentSource 片段着色器源码。
+    /// @return 成功返回 true。
+    [[nodiscard]] bool Build(const char* InVertexSource, const char* InFragmentSource) noexcept;
+
+    /// 绑定该程序。
+    void Use() const noexcept;
+
+    /// @return 是否已成功链接。
+    [[nodiscard]] bool IsValid() const noexcept;
+
+    /// 上传 4x4 矩阵 uniform。
+    void SetMatrix4(const char* InName, const Math::Mat4& InValue) const noexcept;
+
+    /// 上传三维向量 uniform。
+    void SetVector3(const char* InName, float InX, float InY, float InZ) const noexcept;
+
+private:
+    /// 编译单个着色器阶段；失败返回 0。
+    [[nodiscard]] static uint32_t CompileStage(uint32_t InStage, const char* InSource) noexcept;
+
+    uint32_t Program{0};
+};
+}  // namespace Cbl::Demo::Render

@@ -43,10 +43,13 @@ function(cbl_apply_library_settings InTarget)
     endif()
 endfunction()
 
-# 测试目标设置：警告门禁 + 保留异常模型（GoogleTest 依赖异常）。
+# 宿主侧目标设置：警告门禁 + 保留异常模型。
+#
+# 测试、Demo 与工具属于宿主侧，标准库与 GoogleTest 需要异常展开语义；
+# 只有内核库目标按手册 5.1 关闭异常。
 #
 # @param InTarget 目标名。
-function(cbl_apply_test_settings InTarget)
+function(cbl_apply_host_settings InTarget)
     cbl_apply_base_settings(${InTarget})
 
     if(MSVC)

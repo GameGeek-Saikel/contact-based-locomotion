@@ -2,8 +2,6 @@
 #
 # @file demo/CMakeLists.txt
 # @brief 3D 测试场景 Demo：SDL3 + OpenGL 3.3 core + cgltf。
-#
-# 依赖规则（规范 §16.3）：Demo 位于宿主侧，只消费底层公开能力，不反向污染库目标。
 
 include(FetchContent)
 
@@ -34,9 +32,20 @@ add_executable(CBLDemo
     src/main.cpp
     src/Core/Window.cpp
     src/Gl/GlApi.cpp
+    src/Math/Mat4.cpp
+    src/Render/ImageWriter.cpp
+    src/Render/Mesh.cpp
+    src/Render/MeshBuilder.cpp
+    src/Render/SceneRenderer.cpp
+    src/Render/Shader.cpp
+    src/Scene/Camera.cpp
+    src/Scene/TestScene.cpp
 )
 
-cbl_apply_base_settings(CBLDemo)
+cbl_apply_host_settings(CBLDemo)
+
+# 使用标准 C 运行库接口（std::fopen 等）而非 MSVC 专有安全版本。
+target_compile_definitions(CBLDemo PRIVATE _CRT_SECURE_NO_WARNINGS)
 
 target_include_directories(CBLDemo
     PRIVATE
