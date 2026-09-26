@@ -118,22 +118,30 @@ vendored in-tree, so building needs no Python. The kernel itself has no third-pa
 The reference machine keeps its toolchain inside Visual Studio BuildTools, which is not on `PATH`,
 so `scripts/build.ps1` imports the `vcvars64` environment before driving CMake:
 
-```powershell
-pwsh -File scripts/build.ps1 -Action All -Preset relwithdebinfo
+```cmd
+scripts\build.cmd -Action All
 ```
 
-If HTTPS access to GitHub is blocked on your network, dependencies can be fetched over SSH instead:
+`build.cmd` is a thin wrapper that invokes PowerShell with `-ExecutionPolicy Bypass`; some machines
+set the policy to `AllSigned`, which would otherwise refuse to load the unsigned script. The override
+applies to that process only and changes no machine-wide setting. To call the script directly:
 
 ```powershell
-pwsh -File scripts/build.ps1 -Action All -SshGit
+pwsh -ExecutionPolicy Bypass -File scripts/build.ps1 -Action All
+```
+
+If HTTPS access to GitHub is blocked on your network, fetch the dependencies over SSH instead:
+
+```cmd
+scripts\build.cmd -Action All -SshGit
 ```
 
 ### Manual CMake
 
 ```bash
-cmake -S . -B build/out/dev -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build/out/dev
-ctest --test-dir build/out/dev --output-on-failure
+cmake --preset relwithdebinfo
+cmake --build --preset relwithdebinfo
+ctest --preset relwithdebinfo
 ```
 
 ### Options
@@ -147,17 +155,22 @@ ctest --test-dir build/out/dev --output-on-failure
 | `CBL_SDL3_REPOSITORY` / `CBL_SDL3_TAG` | HTTPS / `release-3.4.16` | SDL3 source |
 | `CBL_GOOGLETEST_REPOSITORY` / `CBL_GOOGLETEST_TAG` | HTTPS / `v1.18.0` | GoogleTest source |
 | `CBL_CGLTF_REPOSITORY` / `CBL_CGLTF_TAG` | HTTPS / `v1.15` | cgltf source |
+| `CBL_GLM_REPOSITORY` / `CBL_GLM_TAG` | HTTPS / `1.0.3` | glm source |
+| `CBL_STB_REPOSITORY` / `CBL_STB_TAG` | HTTPS / pinned commit | stb source |
+| `CBL_IMGUI_REPOSITORY` / `CBL_IMGUI_TAG` | HTTPS / `v1.92.9b` | Dear ImGui source |
+| `CBL_CHECK_HEADER_SELF_CONTAINMENT` | `ON` in presets | Compile every header standalone (manual 2.2.1) |
 
 ## Running the test scene
 
 Build first (see [Building](#building)), then launch the executable directly:
 
 ```bash
-build/out/dev/demo/CBLDemo.exe
+build/out/relwithdebinfo/demo/CBLDemo.exe
 ```
 
-or use the convenience launcher, which forwards any extra arguments and prints a clear hint when the
-demo has not been built yet:
+or use the convenience launcher, which builds first and then forwards any extra arguments. Building
+first is deliberate: it removes the trap of silently launching a stale executable after a source
+change.
 
 ```cmd
 scripts\run-demo.cmd

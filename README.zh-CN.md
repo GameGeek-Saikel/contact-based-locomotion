@@ -116,22 +116,30 @@ tools/         预留给独立的工具程序
 参考机器的工具链装在 Visual Studio BuildTools 内、不在 `PATH` 上，
 因此 `scripts/build.ps1` 会先导入 `vcvars64` 环境再驱动 CMake：
 
+```cmd
+scripts\build.cmd -Action All
+```
+
+`build.cmd` 是个薄包装，用 `-ExecutionPolicy Bypass` 调用 PowerShell——部分机器的执行策略为
+`AllSigned`，会拒绝加载未签名的脚本。该覆盖只作用于这一次进程，不改变系统级策略。
+要直接调用 PowerShell 脚本：
+
 ```powershell
-pwsh -File scripts/build.ps1 -Action All -Preset relwithdebinfo
+pwsh -ExecutionPolicy Bypass -File scripts/build.ps1 -Action All
 ```
 
 若网络无法访问 GitHub 的 HTTPS，可改走 SSH 拉取依赖：
 
-```powershell
-pwsh -File scripts/build.ps1 -Action All -SshGit
+```cmd
+scripts\build.cmd -Action All -SshGit
 ```
 
 ### 手动 CMake
 
 ```bash
-cmake -S . -B build/out/dev -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build/out/dev
-ctest --test-dir build/out/dev --output-on-failure
+cmake --preset relwithdebinfo
+cmake --build --preset relwithdebinfo
+ctest --preset relwithdebinfo
 ```
 
 ### 配置项
@@ -145,16 +153,21 @@ ctest --test-dir build/out/dev --output-on-failure
 | `CBL_SDL3_REPOSITORY` / `CBL_SDL3_TAG` | HTTPS / `release-3.4.16` | SDL3 源 |
 | `CBL_GOOGLETEST_REPOSITORY` / `CBL_GOOGLETEST_TAG` | HTTPS / `v1.18.0` | GoogleTest 源 |
 | `CBL_CGLTF_REPOSITORY` / `CBL_CGLTF_TAG` | HTTPS / `v1.15` | cgltf 源 |
+| `CBL_GLM_REPOSITORY` / `CBL_GLM_TAG` | HTTPS / `1.0.3` | glm 源 |
+| `CBL_STB_REPOSITORY` / `CBL_STB_TAG` | HTTPS / 固定提交 | stb 源 |
+| `CBL_IMGUI_REPOSITORY` / `CBL_IMGUI_TAG` | HTTPS / `v1.92.9b` | Dear ImGui 源 |
+| `CBL_CHECK_HEADER_SELF_CONTAINMENT` | 预设中为 `ON` | 逐个单独编译头文件（手册 2.2.1） |
 
 ## 运行测试场景
 
 先完成构建（见[构建](#构建)），然后直接启动可执行文件：
 
 ```bash
-build/out/dev/demo/CBLDemo.exe
+build/out/relwithdebinfo/demo/CBLDemo.exe
 ```
 
-或使用便捷启动脚本，它会转发额外参数，并在 Demo 尚未构建时给出明确提示：
+或使用便捷启动脚本——它会**先构建再启动**，并转发额外参数。之所以先构建，是为了避免源文件
+改动后仍静默启动旧可执行文件。
 
 ```cmd
 scripts\run-demo.cmd
