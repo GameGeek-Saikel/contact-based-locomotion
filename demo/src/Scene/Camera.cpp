@@ -1,7 +1,7 @@
 // Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
 //
 // @file Camera.cpp
-// @brief 轨道相机的实现。
+// @brief 场景相机的实现。
 
 #include <Scene/Camera.h>
 
@@ -17,15 +17,66 @@ constexpr float MaxDistance{180.0F};
 constexpr float MinPitch{-1.5533F};
 constexpr float MaxPitch{1.5533F};
 constexpr float DegreesToRadians{0.017453292F};
+constexpr float Pi{3.14159265F};
+constexpr float MinMoveSpeed{0.5F};
+constexpr float MaxMoveSpeed{200.0F};
+
+/// 由偏航角与俯仰角构造单位方向向量（Y 轴向上）。
+[[nodiscard]] Math::Vec3 DirectionFromAngles(float InYawRadians, float InPitchRadians) noexcept
+{
+    const float CosPitch{std::cos(InPitchRadians)};
+    return Math::Vec3{CosPitch * std::cos(InYawRadians), std::sin(InPitchRadians), CosPitch * std::sin(InYawRadians)};
+}
 }  // namespace
 
-void OrbitCamera::Orbit(float InDeltaYawRadians, float InDeltaPitchRadians) noexcept
+void Camera::SetMode(ECameraMode InMode) noexcept
+{
+    Mode = InMode;
+}
+
+ECameraMode Camera::GetMode() const noexcept
+{
+    return Mode;
+}
+
+const char* Camera::GetModeName() const noexcept
+{
+    return (Mode == ECameraMode::Orbit) ? "轨道" : "自由";
+}
+
+ECameraMode Camera::ToggleMode() noexcept
+{
+    if (Mode == ECameraMode::Orbit)
+    {
+        // 自由相机继承当前眼位与视线方向，避免切换瞬间画面跳变。
+        // 轨道俯仰角描述的是眼睛相对目标的高度角，与视线俯仰符号相反；
+        // 视线方向与眼睛方位相反，因此偏航要转半圈。
+        FlyPosition = GetEyePosition();
+        FlyYawRadians = YawRadians + Pi;
+        FlyPitchRadians = -PitchRadians;
+        Mode = ECameraMode::Fly;
+    }
+    else
+    {
+        Mode = ECameraMode::Orbit;
+    }
+
+    return Mode;
+}
+
+void Camera::Orbit(float InDeltaYawRadians, float InDeltaPitchRadians) noexcept
 {
     YawRadians += InDeltaYawRadians;
     PitchRadians = std::clamp(PitchRadians + InDeltaPitchRadians, MinPitch, MaxPitch);
 }
 
-void OrbitCamera::PanPixels(
+void Camera::Look(float InDeltaYawRadians, float InDeltaPitchRadians) noexcept
+{
+    FlyYawRadians += InDeltaYawRadians;
+    FlyPitchRadians = std::clamp(FlyPitchRadians + InDeltaPitchRadians, MinPitch, MaxPitch);
+}
+
+void Camera::PanPixels(
     float InDeltaXPixels, float InDeltaYPixels, int32_t InViewportHeight, float InSensitivity) noexcept
 {
     if (InViewportHeight <= 0)
@@ -41,7 +92,7 @@ void OrbitCamera::PanPixels(
     const float WorldDeltaX{InDeltaXPixels * WorldPerPixel * InSensitivity};
     const float WorldDeltaY{InDeltaYPixels * WorldPerPixel * InSensitivity};
 
-    const Math::Vec3 Forward{Math::Normalize(Target - GetEyePosition())};
+    const Math::Vec3 Forward{GetForwardDirection()};
     const Math::Vec3 Right{Math::Normalize(Math::Cross(Forward, Math::Vec3{0.0F, 1.0F, 0.0F}))};
     const Math::Vec3 Up{Math::Cross(Right, Forward)};
 
@@ -49,17 +100,39 @@ void OrbitCamera::PanPixels(
     Target = Target + (Right * -WorldDeltaX) + (Up * WorldDeltaY);
 }
 
-void OrbitCamera::Zoom(float InDistanceScale) noexcept
+void Camera::Fly(float InForward, float InRight, float InUp, float InDeltaSeconds) noexcept
 {
-    if (!(InDistanceScale > 0.0F))
+    if (!(InDeltaSeconds > 0.0F))
     {
         return;
     }
 
-    Distance = std::clamp(Distance * InDistanceScale, MinDistance, MaxDistance);
+    const Math::Vec3 Forward{GetForwardDirection()};
+    const Math::Vec3 Right{Math::Normalize(Math::Cross(Forward, Math::Vec3{0.0F, 1.0F, 0.0F}))};
+    const Math::Vec3 Up{Math::Cross(Right, Forward)};
+
+    const float Step{MoveSpeed * InDeltaSeconds};
+    FlyPosition = FlyPosition + (Forward * (InForward * Step)) + (Right * (InRight * Step)) + (Up * (InUp * Step));
 }
 
-void OrbitCamera::SetDistance(float InDistance) noexcept
+void Camera::Zoom(float InScale) noexcept
+{
+    if (!(InScale > 0.0F))
+    {
+        return;
+    }
+
+    if (Mode == ECameraMode::Orbit)
+    {
+        Distance = std::clamp(Distance * InScale, MinDistance, MaxDistance);
+        return;
+    }
+
+    // 自由模式下滚轮调节飞行速度：向上滚变快。
+    MoveSpeed = std::clamp(MoveSpeed / InScale, MinMoveSpeed, MaxMoveSpeed);
+}
+
+void Camera::SetDistance(float InDistance) noexcept
 {
     if (!(InDistance > 0.0F))
     {
@@ -69,13 +142,13 @@ void OrbitCamera::SetDistance(float InDistance) noexcept
     Distance = std::clamp(InDistance, MinDistance, MaxDistance);
 }
 
-void OrbitCamera::MoveTarget(const Math::Vec3& InDelta) noexcept
+Math::Vec3 Camera::GetEyePosition() const noexcept
 {
-    Target = Target + InDelta;
-}
+    if (Mode == ECameraMode::Fly)
+    {
+        return FlyPosition;
+    }
 
-Math::Vec3 OrbitCamera::GetEyePosition() const noexcept
-{
     const float CosPitch{std::cos(PitchRadians)};
     const Math::Vec3 Offset{
         Distance * CosPitch * std::cos(YawRadians),
@@ -85,19 +158,35 @@ Math::Vec3 OrbitCamera::GetEyePosition() const noexcept
     return Target + Offset;
 }
 
-Math::Mat4 OrbitCamera::GetViewMatrix() const noexcept
+Math::Vec3 Camera::GetForwardDirection() const noexcept
 {
-    return Math::LookAt(GetEyePosition(), Target, {0.0F, 1.0F, 0.0F});
+    if (Mode == ECameraMode::Fly)
+    {
+        return DirectionFromAngles(FlyYawRadians, FlyPitchRadians);
+    }
+
+    return Math::Normalize(Target - GetEyePosition());
 }
 
-Math::Mat4 OrbitCamera::GetProjectionMatrix(float InAspectRatio) const noexcept
+Math::Mat4 Camera::GetViewMatrix() const noexcept
+{
+    const Math::Vec3 Eye{GetEyePosition()};
+    return Math::LookAt(Eye, Eye + GetForwardDirection(), {0.0F, 1.0F, 0.0F});
+}
+
+Math::Mat4 Camera::GetProjectionMatrix(float InAspectRatio) const noexcept
 {
     const float SafeAspect{InAspectRatio > 0.0F ? InAspectRatio : 1.0F};
     return Math::Perspective(VerticalFovDegrees * DegreesToRadians, SafeAspect, NearPlane, FarPlane);
 }
 
-float OrbitCamera::GetDistance() const noexcept
+float Camera::GetDistance() const noexcept
 {
     return Distance;
+}
+
+float Camera::GetMoveSpeed() const noexcept
+{
+    return MoveSpeed;
 }
 }  // namespace Cbl::Demo::Scene

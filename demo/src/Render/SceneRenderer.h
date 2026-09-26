@@ -19,7 +19,7 @@ namespace Cbl::Demo::Render
 /// @param InCamera 观察相机。
 /// @param InWidth  绘制区域宽度，单位像素。
 /// @param InHeight 绘制区域高度，单位像素。
-[[nodiscard]] Math::Mat4 MakeViewProjection(const Scene::OrbitCamera& InCamera, int32_t InWidth, int32_t InHeight) noexcept;
+[[nodiscard]] Math::Mat4 MakeViewProjection(const Scene::Camera& InCamera, int32_t InWidth, int32_t InHeight) noexcept;
 
 /// 拥有场景着色器与 GPU 网格的渲染器。
 class SceneRenderer
@@ -37,7 +37,7 @@ public:
     [[nodiscard]] bool Initialize(const Scene::TestScene& InScene) noexcept;
 
     /// 绘制一帧。
-    void Render(const Scene::OrbitCamera& InCamera, int32_t InWidth, int32_t InHeight) noexcept;
+    void Render(const Scene::Camera& InCamera, int32_t InWidth, int32_t InHeight) noexcept;
 
     /// @return 是否已完成初始化。
     [[nodiscard]] bool IsReady() const noexcept;

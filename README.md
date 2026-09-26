@@ -164,7 +164,22 @@ tools\run-demo.cmd --anim Sprint_Loop --cam-distance 4
 The executable embeds its asset directory at build time, so it can be started from any working
 directory. SDL3 is linked statically, so no extra runtime DLL is required beyond the MSVC runtime.
 
-**Controls:** hold the left or right mouse button and drag to orbit — the cursor is captured while dragging, so rotation is unbounded; hold the middle button and drag to pan; use the wheel to zoom; press `Esc` to quit. The feel can be tuned with `--look-sensitivity`, `--pan-sensitivity` and `--invert-y`.
+**Controls**
+
+| Input | Orbit mode (default) | Fly mode |
+|---|---|---|
+| Left / right mouse drag | Orbit around the target — the cursor is captured, so rotation is unbounded | Free look |
+| Middle mouse drag | Pan the target | — |
+| Wheel | Zoom | Adjust flight speed |
+| `W` / `A` / `S` / `D` | — | Forward / left / back / right |
+| `Q` / `E` | — | Down / up |
+| `Shift` | — | Sprint (3x) |
+| `F` | Switch to fly mode | Switch to orbit mode |
+| `Esc` | Quit | Quit |
+
+Switching to fly mode inherits the current eye position and view direction, so the image never jumps;
+switching back restores the previous orbit framing. The feel can be tuned with `--look-sensitivity`,
+`--pan-sensitivity` and `--invert-y`.
 
 **Animations worth trying:** `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, `Crouch_Fwd_Loop`,
 `Jump_Start`, `Jump_Loop`, `Jump_Land`, `Roll`, `Swim_Fwd_Loop`, `Dance_Loop`.
@@ -186,6 +201,7 @@ Run `--list-anims` to see all 43.
 | `--look-sensitivity <deg/px>` | Orbit sensitivity (default 0.35) |
 | `--pan-sensitivity <factor>` | Middle-button pan sensitivity (default 1.0) |
 | `--invert-y` | Invert the vertical orbit direction |
+| `--camera-mode <orbit\|fly>` | Initial camera mode (default `orbit`) |
 | `--debug <list>` | Debug visuals, comma separated: `skeleton,joints,axes,probes,trails,all` |
 | `--no-debug` | Disable all debug visuals |
 | `--debug-depth-test` | Let debug primitives participate in depth testing (default: drawn on top) |

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 游戏极客工作室. All Rights Reserved.
 //
 // @file Camera.h
-// @brief 供测试场景观察使用的轨道相机。
+// @brief 测试场景相机：轨道模式与自由飞行模式。
 
 #pragma once
 
@@ -12,39 +12,72 @@
 
 namespace Cbl::Demo::Scene
 {
-/// 绕注视点旋转、可推拉与平移的轨道相机。
+/// 相机工作模式。
+enum class ECameraMode : uint8_t
+{
+    /// 轨道模式：相机始终对准注视点，拖动即绕其旋转。观察角色时最方便。
+    Orbit = 0,
+
+    /// 自由模式：相机拥有独立位置，可自由转头并用按键飞行。
+    Fly = 1,
+};
+
+/// 场景相机。
+///
+/// 两种模式各有一套独立状态：进入自由模式时以当前轨道视角为起点，保证画面连续；
+/// 切回轨道模式时恢复原来的构图。因此按 F 来回切换不会丢失视角。
 ///
 /// @note 本类不是线程安全的；只在主线程使用。
-class OrbitCamera
+class Camera
 {
 public:
-    /// 绕注视点旋转。
+    /// 直接设置模式，不做视角过渡。
+    void SetMode(ECameraMode InMode) noexcept;
+
+    /// @return 当前模式。
+    [[nodiscard]] ECameraMode GetMode() const noexcept;
+
+    /// @return 当前模式名，用于日志。
+    [[nodiscard]] const char* GetModeName() const noexcept;
+
+    /// 切换模式。
     ///
-    /// @param InDeltaYawRadians   偏航增量，单位弧度。
-    /// @param InDeltaPitchRadians 俯仰增量，内部会钳制到 (-89°, 89°)。
+    /// 轨道 → 自由：自由相机继承当前眼位与视线方向，画面不跳变。
+    /// 自由 → 轨道：恢复此前的轨道构图。
+    ///
+    /// @return 切换后的模式。
+    [[nodiscard]] ECameraMode ToggleMode() noexcept;
+
+    /// 绕注视点旋转（轨道模式）。
     void Orbit(float InDeltaYawRadians, float InDeltaPitchRadians) noexcept;
 
-    /// 在相机自身的屏幕平面内平移注视点。
+    /// 在屏幕平面内平移注视点（轨道模式）。
     ///
     /// 像素位移按当前距离与垂直视场角换算成世界位移，因此推拉后手感一致。
-    ///
-    /// @param InDeltaXPixels    水平像素位移，向右为正。
-    /// @param InDeltaYPixels    垂直像素位移，向下为正（屏幕坐标系）。
-    /// @param InViewportHeight  绘制区域高度，单位像素。
-    /// @param InSensitivity     额外倍率。
     void PanPixels(float InDeltaXPixels, float InDeltaYPixels, int32_t InViewportHeight, float InSensitivity) noexcept;
 
-    /// 沿视线推拉；InDistanceScale 必须为正。
-    void Zoom(float InDistanceScale) noexcept;
+    /// 原地转头（自由模式）。
+    void Look(float InDeltaYawRadians, float InDeltaPitchRadians) noexcept;
 
-    /// 直接设置观察距离，内部会钳制到合法范围。
+    /// 沿相机自身基向量飞行（自由模式）。
+    ///
+    /// @param InForward     前后分量，正为前进。
+    /// @param InRight       左右分量，正为向右。
+    /// @param InUp          升降分量，正为上升。
+    /// @param InDeltaSeconds 步长，单位秒。
+    void Fly(float InForward, float InRight, float InUp, float InDeltaSeconds) noexcept;
+
+    /// 轨道模式调整观察距离；自由模式调整飞行速度。
+    void Zoom(float InScale) noexcept;
+
+    /// 设置轨道观察距离，内部钳制到合法范围。
     void SetDistance(float InDistance) noexcept;
-
-    /// 平移注视点。
-    void MoveTarget(const Math::Vec3& InDelta) noexcept;
 
     /// @return 相机在世界空间中的位置。
     [[nodiscard]] Math::Vec3 GetEyePosition() const noexcept;
+
+    /// @return 视线方向，单位向量。
+    [[nodiscard]] Math::Vec3 GetForwardDirection() const noexcept;
 
     /// @return 视图矩阵。
     [[nodiscard]] Math::Mat4 GetViewMatrix() const noexcept;
@@ -53,14 +86,25 @@ public:
     /// @return 投影矩阵。
     [[nodiscard]] Math::Mat4 GetProjectionMatrix(float InAspectRatio) const noexcept;
 
-    /// @return 当前观察距离。
+    /// @return 当前轨道观察距离。
     [[nodiscard]] float GetDistance() const noexcept;
 
+    /// @return 当前飞行速度，单位 m/s。
+    [[nodiscard]] float GetMoveSpeed() const noexcept;
+
 private:
+    ECameraMode Mode{ECameraMode::Orbit};
+
     Math::Vec3 Target{0.0F, 0.95F, 0.0F};
     float Distance{9.0F};
     float YawRadians{0.85F};
     float PitchRadians{0.32F};
+
+    Math::Vec3 FlyPosition{0.0F, 1.5F, 8.0F};
+    float FlyYawRadians{0.85F};
+    float FlyPitchRadians{0.0F};
+    float MoveSpeed{6.0F};
+
     float VerticalFovDegrees{50.0F};
     float NearPlane{0.1F};
     float FarPlane{400.0F};

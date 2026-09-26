@@ -23,7 +23,7 @@ constexpr float BackgroundGreen{0.10F};
 constexpr float BackgroundBlue{0.12F};
 }  // namespace
 
-Math::Mat4 MakeViewProjection(const Scene::OrbitCamera& InCamera, int32_t InWidth, int32_t InHeight) noexcept
+Math::Mat4 MakeViewProjection(const Scene::Camera& InCamera, int32_t InWidth, int32_t InHeight) noexcept
 {
     const int32_t SafeWidth{InWidth > 0 ? InWidth : 1};
     const int32_t SafeHeight{InHeight > 0 ? InHeight : 1};
@@ -52,7 +52,7 @@ bool SceneRenderer::Initialize(const Scene::TestScene& InScene) noexcept
     return true;
 }
 
-void SceneRenderer::Render(const Scene::OrbitCamera& InCamera, int32_t InWidth, int32_t InHeight) noexcept
+void SceneRenderer::Render(const Scene::Camera& InCamera, int32_t InWidth, int32_t InHeight) noexcept
 {
     const int32_t SafeWidth{InWidth > 0 ? InWidth : 1};
     const int32_t SafeHeight{InHeight > 0 ? InHeight : 1};

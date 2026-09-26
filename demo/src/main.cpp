@@ -94,6 +94,9 @@ struct CommandLine
     /// 是否反转垂直方向。
     bool bInvertY{false};
 
+    /// 初始相机模式。
+    Scene::ECameraMode CameraMode{Scene::ECameraMode::Orbit};
+
     /// 是否绘制调试可视化。
     bool bDebugEnabled{true};
 
@@ -123,6 +126,7 @@ void PrintUsage()
         "  --look-sensitivity <度/像素> 旋转灵敏度，默认 0.35\n"
         "  --pan-sensitivity <倍率>     中键平移灵敏度，默认 1.0\n"
         "  --invert-y          反转垂直旋转方向\n"
+        "  --camera-mode <orbit|fly> 初始相机模式，默认 orbit\n"
         "  --debug <列表>      调试可视化开关，逗号分隔：skeleton,joints,axes,probes,trails,all\n"
         "  --no-debug          关闭全部调试可视化\n"
         "  --debug-depth-test  让调试图元参与深度测试（默认画在最上层）\n"
@@ -130,8 +134,12 @@ void PrintUsage()
         "  --help              显示本帮助\n"
         "\n"
         "\n"
-        "交互: 左键或右键拖动 = 旋转视角（拖动期间捕获光标，可无限旋转）\n"
-        "      中键拖动 = 平移；滚轮 = 缩放；Esc = 退出\n");
+        "\n"
+        "交互: 左键/右键拖动 = 旋转（拖动期间捕获光标，旋转无上限）\n"
+        "      中键拖动 = 平移（轨道模式）；滚轮 = 缩放 / 调速\n"
+        "      F = 切换轨道 / 自由相机\n"
+        "      自由模式: W/A/S/D 平移，Q/E 升降，Shift 加速，滚轮调速\n"
+        "      Esc = 退出\n");
 }
 
 /// 解析命令行；遇到 --help 或非法参数返回 false。
@@ -266,9 +274,10 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
         const bool bIsCameraDistance{std::strcmp(Argument, "--cam-distance") == 0};
         const bool bIsLookSensitivity{std::strcmp(Argument, "--look-sensitivity") == 0};
         const bool bIsPanSensitivity{std::strcmp(Argument, "--pan-sensitivity") == 0};
+        const bool bIsCameraMode{std::strcmp(Argument, "--camera-mode") == 0};
 
         if (bIsModel || bIsAnim || bIsScreenshot || bIsAnimSpeed || bIsCameraDistance || bIsLookSensitivity ||
-            bIsPanSensitivity)
+            bIsPanSensitivity || bIsCameraMode)
         {
             if ((Index + 1) >= InArgc)
             {
@@ -303,9 +312,18 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
             {
                 OutCommandLine.LookSensitivityDegrees = static_cast<float>(std::atof(Value));
             }
-            else
+            else if (bIsPanSensitivity)
             {
                 OutCommandLine.PanSensitivity = static_cast<float>(std::atof(Value));
+            }
+            else if (std::strcmp(Value, "fly") == 0)
+            {
+                OutCommandLine.CameraMode = Scene::ECameraMode::Fly;
+            }
+            else if (std::strcmp(Value, "orbit") != 0)
+            {
+                std::fprintf(stderr, "--camera-mode 只接受 orbit 或 fly。\n");
+                return false;
             }
             continue;
         }
@@ -344,7 +362,7 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
 /// 输入处理所需的上下文，跨帧保持。
 struct InputContext
 {
-    Scene::OrbitCamera* Camera{nullptr};
+    Scene::Camera* Camera{nullptr};
     SDL_Window* WindowHandle{nullptr};
 
     /// 旋转灵敏度，单位弧度/像素。
@@ -356,8 +374,18 @@ struct InputContext
     /// 是否反转垂直方向。
     bool bInvertY{false};
 
+    /// 鼠标拖动状态。
     bool bOrbiting{false};
     bool bPanning{false};
+
+    /// 自由模式的按键状态。
+    bool bMoveForward{false};
+    bool bMoveBackward{false};
+    bool bMoveLeft{false};
+    bool bMoveRight{false};
+    bool bMoveUp{false};
+    bool bMoveDown{false};
+    bool bSprint{false};
 };
 
 /// 开启或关闭相对鼠标模式。
@@ -387,7 +415,7 @@ bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
         return true;
     }
 
-    Scene::OrbitCamera& Camera{*InOutContext.Camera};
+    Scene::Camera& Camera{*InOutContext.Camera};
 
     SDL_Event Event{};
     while (SDL_PollEvent(&Event))
@@ -398,11 +426,55 @@ bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
                 return false;
 
             case SDL_EVENT_KEY_DOWN:
-                if (Event.key.key == SDLK_ESCAPE)
+            case SDL_EVENT_KEY_UP:
+            {
+                const bool bPressed{Event.type == SDL_EVENT_KEY_DOWN};
+
+                switch (Event.key.key)
                 {
-                    return false;
+                    case SDLK_ESCAPE:
+                        if (bPressed)
+                        {
+                            return false;
+                        }
+                        break;
+
+                    case SDLK_F:
+                        if (bPressed)
+                        {
+                            (void)Camera.ToggleMode();
+                            std::printf("相机模式: %s\n", Camera.GetModeName());
+                        }
+                        break;
+
+                    case SDLK_W:
+                        InOutContext.bMoveForward = bPressed;
+                        break;
+                    case SDLK_S:
+                        InOutContext.bMoveBackward = bPressed;
+                        break;
+                    case SDLK_A:
+                        InOutContext.bMoveLeft = bPressed;
+                        break;
+                    case SDLK_D:
+                        InOutContext.bMoveRight = bPressed;
+                        break;
+                    case SDLK_E:
+                        InOutContext.bMoveUp = bPressed;
+                        break;
+                    case SDLK_Q:
+                        InOutContext.bMoveDown = bPressed;
+                        break;
+                    case SDLK_LSHIFT:
+                    case SDLK_RSHIFT:
+                        InOutContext.bSprint = bPressed;
+                        break;
+
+                    default:
+                        break;
                 }
                 break;
+            }
 
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
                 if ((Event.button.button == SDL_BUTTON_LEFT) || (Event.button.button == SDL_BUTTON_RIGHT))
@@ -435,12 +507,20 @@ bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
             case SDL_EVENT_MOUSE_MOTION:
                 if (InOutContext.bOrbiting)
                 {
+                    const float YawDelta{-Event.motion.xrel * InOutContext.LookSensitivityRadians};
                     const float PitchSign{InOutContext.bInvertY ? 1.0F : -1.0F};
-                    Camera.Orbit(
-                        -Event.motion.xrel * InOutContext.LookSensitivityRadians,
-                        PitchSign * Event.motion.yrel * InOutContext.LookSensitivityRadians);
+                    const float PitchDelta{PitchSign * Event.motion.yrel * InOutContext.LookSensitivityRadians};
+
+                    if (Camera.GetMode() == Scene::ECameraMode::Fly)
+                    {
+                        Camera.Look(YawDelta, PitchDelta);
+                    }
+                    else
+                    {
+                        Camera.Orbit(YawDelta, PitchDelta);
+                    }
                 }
-                else if (InOutContext.bPanning)
+                else if (InOutContext.bPanning && (Camera.GetMode() == Scene::ECameraMode::Orbit))
                 {
                     Camera.PanPixels(
                         Event.motion.xrel, Event.motion.yrel, InViewportHeight, InOutContext.PanSensitivity);
@@ -460,6 +540,26 @@ bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
         }
     }
     return true;
+}
+
+/// 按当帧按键推进自由相机的飞行。
+///
+/// 位移必须按帧步长施加，因此不能放在事件循环里。
+///
+/// @param InDeltaSeconds 本帧步长，单位秒。
+void UpdateFlyMovement(InputContext& InOutContext, float InDeltaSeconds)
+{
+    if ((InOutContext.Camera == nullptr) || (InOutContext.Camera->GetMode() != Scene::ECameraMode::Fly))
+    {
+        return;
+    }
+
+    const float Forward{(InOutContext.bMoveForward ? 1.0F : 0.0F) - (InOutContext.bMoveBackward ? 1.0F : 0.0F)};
+    const float Right{(InOutContext.bMoveRight ? 1.0F : 0.0F) - (InOutContext.bMoveLeft ? 1.0F : 0.0F)};
+    const float Up{(InOutContext.bMoveUp ? 1.0F : 0.0F) - (InOutContext.bMoveDown ? 1.0F : 0.0F)};
+    const float Sprint{InOutContext.bSprint ? 3.0F : 1.0F};
+
+    InOutContext.Camera->Fly(Forward * Sprint, Right * Sprint, Up * Sprint, InDeltaSeconds);
 }
 
 /// 从当前帧缓冲读回像素并写成 PNG；行序翻转以匹配图片自上而下的存储约定。
@@ -524,7 +624,7 @@ int main(int argc, char** argv)
     const GLubyte* RendererName{Gl::GlGetString(GL_RENDERER)};
     std::printf("OpenGL: %s\n", Version != nullptr ? reinterpret_cast<const char*>(Version) : "<未知>");
     std::printf("Renderer: %s\n", RendererName != nullptr ? reinterpret_cast<const char*>(RendererName) : "<未知>");
-    std::printf("操作: 左键/右键拖动 = 旋转（捕获光标）；中键拖动 = 平移；滚轮 = 缩放；Esc = 退出\n");
+    std::printf("操作: 左键/右键拖动 = 旋转（捕获光标）；中键拖动 = 平移；滚轮 = 缩放；F = 切换相机模式；Esc = 退出\n");
 
     Gl::GlEnable(GL_DEPTH_TEST);
     Gl::GlDepthFunc(GL_LESS);
@@ -615,11 +715,14 @@ int main(int argc, char** argv)
         DebugView.SetOptions(Options.DebugOptions);
     }
 
-    Scene::OrbitCamera Camera{};
+    Scene::Camera Camera{};
     if (Options.CameraDistance > 0.0F)
     {
         Camera.SetDistance(Options.CameraDistance);
     }
+
+    Camera.SetMode(Options.CameraMode);
+    std::printf("相机模式: %s\n", Camera.GetModeName());
 
     InputContext Input{};
     Input.Camera = &Camera;
@@ -646,6 +749,8 @@ int main(int argc, char** argv)
             static_cast<double>(CurrentCounter - PreviousCounter) / static_cast<double>(CounterFrequency))};
         PreviousCounter = CurrentCounter;
         const float DeltaSeconds{ElapsedSeconds > MaxFrameDeltaSeconds ? MaxFrameDeltaSeconds : ElapsedSeconds};
+
+        UpdateFlyMovement(Input, DeltaSeconds);
 
         if (bCharacterReady)
         {
