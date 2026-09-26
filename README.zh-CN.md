@@ -90,7 +90,8 @@ demo/          3D 测试场景：SDL3 + OpenGL 3.3 core + cgltf
 test/          框架与工具链健全性测试
 cmake/         共享 CMake 辅助函数与包配置
 docs/          文档资源
-tools/         构建脚本
+scripts/       构建与运行脚本
+tools/         预留给独立的工具程序
 ```
 
 ## 构建
@@ -106,22 +107,23 @@ tools/         构建脚本
 | 网络 | 配置阶段需要一次，用于拉取依赖 |
 
 第三方依赖在配置阶段拉取，因此首次配置需要几分钟：
-**SDL3**（窗口、输入、GL 上下文）、**GoogleTest**（仅测试）、**cgltf**（glTF 解析）。
-内核本身没有任何第三方依赖。
+**SDL3**（窗口、输入、GL 上下文）、**glm**（数学）、**cgltf**（glTF 解析）、**stb**（PNG 编码）、
+**Dear ImGui**（调试 HUD）、**GoogleTest**（仅测试）。**glad**（OpenGL 加载器）是生成产物但已入库，
+因此构建不需要 Python。内核本身没有任何第三方依赖。
 
 ### Windows（已验证）
 
 参考机器的工具链装在 Visual Studio BuildTools 内、不在 `PATH` 上，
-因此 `tools/build.ps1` 会先导入 `vcvars64` 环境再驱动 CMake：
+因此 `scripts/build.ps1` 会先导入 `vcvars64` 环境再驱动 CMake：
 
 ```powershell
-pwsh -File tools/build.ps1 -Action All -Preset relwithdebinfo
+pwsh -File scripts/build.ps1 -Action All -Preset relwithdebinfo
 ```
 
 若网络无法访问 GitHub 的 HTTPS，可改走 SSH 拉取依赖：
 
 ```powershell
-pwsh -File tools/build.ps1 -Action All -SshGit
+pwsh -File scripts/build.ps1 -Action All -SshGit
 ```
 
 ### 手动 CMake
@@ -155,8 +157,8 @@ build/out/dev/demo/CBLDemo.exe
 或使用便捷启动脚本，它会转发额外参数，并在 Demo 尚未构建时给出明确提示：
 
 ```cmd
-tools\run-demo.cmd
-tools\run-demo.cmd --anim Sprint_Loop --cam-distance 4
+scripts\run-demo.cmd
+scripts\run-demo.cmd --anim Sprint_Loop --cam-distance 4
 ```
 
 可执行文件在构建期就把资产目录写死进去，因此可以从任意工作目录启动。

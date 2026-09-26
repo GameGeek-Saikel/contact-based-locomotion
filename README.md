@@ -92,7 +92,8 @@ demo/          3D test scene: SDL3 + OpenGL 3.3 core + cgltf
 test/          framework and toolchain sanity tests
 cmake/         shared CMake helpers and package config
 docs/          documentation assets
-tools/         build script
+scripts/       build and run wrappers
+tools/         reserved for standalone tool programs
 ```
 
 ## Building
@@ -108,22 +109,23 @@ tools/         build script
 | Network | Needed once, to fetch dependencies at configure time |
 
 Third-party dependencies are fetched at configure time, so the first configure takes a few minutes:
-**SDL3** (windowing, input, GL context), **GoogleTest** (tests only), **cgltf** (glTF parsing).
-The kernel itself has no third-party dependency.
+**SDL3** (windowing, input, GL context), **glm** (math), **cgltf** (glTF parsing), **stb** (PNG encoding),
+**Dear ImGui** (debug HUD) and **GoogleTest** (tests only). The **glad** OpenGL loader is generated but
+vendored in-tree, so building needs no Python. The kernel itself has no third-party dependency.
 
 ### Windows (verified)
 
 The reference machine keeps its toolchain inside Visual Studio BuildTools, which is not on `PATH`,
-so `tools/build.ps1` imports the `vcvars64` environment before driving CMake:
+so `scripts/build.ps1` imports the `vcvars64` environment before driving CMake:
 
 ```powershell
-pwsh -File tools/build.ps1 -Action All -Preset relwithdebinfo
+pwsh -File scripts/build.ps1 -Action All -Preset relwithdebinfo
 ```
 
 If HTTPS access to GitHub is blocked on your network, dependencies can be fetched over SSH instead:
 
 ```powershell
-pwsh -File tools/build.ps1 -Action All -SshGit
+pwsh -File scripts/build.ps1 -Action All -SshGit
 ```
 
 ### Manual CMake
@@ -158,8 +160,8 @@ or use the convenience launcher, which forwards any extra arguments and prints a
 demo has not been built yet:
 
 ```cmd
-tools\run-demo.cmd
-tools\run-demo.cmd --anim Sprint_Loop --cam-distance 4
+scripts\run-demo.cmd
+scripts\run-demo.cmd --anim Sprint_Loop --cam-distance 4
 ```
 
 The executable embeds its asset directory at build time, so it can be started from any working

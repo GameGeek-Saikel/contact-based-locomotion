@@ -13,7 +13,7 @@ if not exist "%DEMO%" (
   echo   %DEMO%
   echo.
   echo Build it first, for example:
-  echo   pwsh -File tools/build.ps1 -Action All -SshGit
+  echo   pwsh -File scripts/build.ps1 -Action All -SshGit
   exit /b 1
 )
 rem Pin the working directory so runtime files never land in the caller's folder.

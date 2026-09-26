@@ -36,7 +36,7 @@ option(CBL_BUILD_TESTS "构建测试" ON)
 option(CBL_BUILD_DEMO "构建 3D 测试场景 Demo" ON)
 
 # ===== 第三方依赖地址 =====
-# 默认使用 HTTPS；受限网络下可用 tools/build.ps1 -SshGit 切到 SSH 地址。
+# 默认使用 HTTPS；受限网络下可用 scripts/build.ps1 -SshGit 切到 SSH 地址。
 set(CBL_GOOGLETEST_REPOSITORY "https://github.com/google/googletest.git" CACHE STRING "GoogleTest 仓库地址")
 set(CBL_GOOGLETEST_TAG "v1.18.0" CACHE STRING "GoogleTest 版本标签")
 set(CBL_SDL3_REPOSITORY "https://github.com/libsdl-org/SDL.git" CACHE STRING "SDL3 仓库地址")

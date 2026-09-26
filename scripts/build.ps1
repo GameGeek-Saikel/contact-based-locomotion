@@ -20,7 +20,7 @@
     受限网络下把第三方依赖地址切到 SSH（本机 HTTPS 到 GitHub 被重置）。
 
 .EXAMPLE
-    pwsh -File tools/build.ps1 -Action All -SshGit
+    pwsh -File scripts/build.ps1 -Action All -SshGit
 #>
 [CmdletBinding()]
 param(
