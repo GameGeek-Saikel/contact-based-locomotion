@@ -85,6 +85,15 @@ struct CommandLine
     /// 观察距离；<= 0 表示用默认值。
     float CameraDistance{-1.0F};
 
+    /// 旋转灵敏度，单位度/像素。
+    float LookSensitivityDegrees{0.35F};
+
+    /// 平移灵敏度倍率。
+    float PanSensitivity{1.0F};
+
+    /// 是否反转垂直方向。
+    bool bInvertY{false};
+
     /// 是否绘制调试可视化。
     bool bDebugEnabled{true};
 
@@ -111,13 +120,18 @@ void PrintUsage()
         "  --anim <名称>       指定初始动画，默认 Walk_Loop；none 表示绑定姿势\n"
         "  --anim-speed <倍数> 动画播放倍速，默认 1.0\n"
         "  --cam-distance <n>  观察距离，默认 9\n"
+        "  --look-sensitivity <度/像素> 旋转灵敏度，默认 0.35\n"
+        "  --pan-sensitivity <倍率>     中键平移灵敏度，默认 1.0\n"
+        "  --invert-y          反转垂直旋转方向\n"
         "  --debug <列表>      调试可视化开关，逗号分隔：skeleton,joints,axes,probes,trails,all\n"
         "  --no-debug          关闭全部调试可视化\n"
         "  --debug-depth-test  让调试图元参与深度测试（默认画在最上层）\n"
         "  --list-anims        列出模型中的全部动画后退出\n"
         "  --help              显示本帮助\n"
         "\n"
-        "交互: 按住鼠标左键拖动旋转视角，滚轮缩放，Esc 退出。\n");
+        "\n"
+        "交互: 左键或右键拖动 = 旋转视角（拖动期间捕获光标，可无限旋转）\n"
+        "      中键拖动 = 平移；滚轮 = 缩放；Esc = 退出\n");
 }
 
 /// 解析命令行；遇到 --help 或非法参数返回 false。
@@ -148,6 +162,12 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
         if (std::strcmp(Argument, "--list-anims") == 0)
         {
             OutCommandLine.bListAnimations = true;
+            continue;
+        }
+
+        if (std::strcmp(Argument, "--invert-y") == 0)
+        {
+            OutCommandLine.bInvertY = true;
             continue;
         }
 
@@ -244,8 +264,11 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
         const bool bIsScreenshot{std::strcmp(Argument, "--screenshot") == 0};
         const bool bIsAnimSpeed{std::strcmp(Argument, "--anim-speed") == 0};
         const bool bIsCameraDistance{std::strcmp(Argument, "--cam-distance") == 0};
+        const bool bIsLookSensitivity{std::strcmp(Argument, "--look-sensitivity") == 0};
+        const bool bIsPanSensitivity{std::strcmp(Argument, "--pan-sensitivity") == 0};
 
-        if (bIsModel || bIsAnim || bIsScreenshot || bIsAnimSpeed || bIsCameraDistance)
+        if (bIsModel || bIsAnim || bIsScreenshot || bIsAnimSpeed || bIsCameraDistance || bIsLookSensitivity ||
+            bIsPanSensitivity)
         {
             if ((Index + 1) >= InArgc)
             {
@@ -272,9 +295,17 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
             {
                 OutCommandLine.AnimationSpeed = static_cast<float>(std::atof(Value));
             }
-            else
+            else if (bIsCameraDistance)
             {
                 OutCommandLine.CameraDistance = static_cast<float>(std::atof(Value));
+            }
+            else if (bIsLookSensitivity)
+            {
+                OutCommandLine.LookSensitivityDegrees = static_cast<float>(std::atof(Value));
+            }
+            else
+            {
+                OutCommandLine.PanSensitivity = static_cast<float>(std::atof(Value));
             }
             continue;
         }
@@ -310,9 +341,54 @@ bool ParseCommandLine(int InArgc, char** InArgv, CommandLine& OutCommandLine)
     return true;
 }
 
-/// 处理一帧事件；请求退出时返回 false，并回填相机交互。
-bool PumpEvents(Scene::OrbitCamera& InOutCamera, bool& InOutOrbiting)
+/// 输入处理所需的上下文，跨帧保持。
+struct InputContext
 {
+    Scene::OrbitCamera* Camera{nullptr};
+    SDL_Window* WindowHandle{nullptr};
+
+    /// 旋转灵敏度，单位弧度/像素。
+    float LookSensitivityRadians{0.0061F};
+
+    /// 平移灵敏度倍率。
+    float PanSensitivity{1.0F};
+
+    /// 是否反转垂直方向。
+    bool bInvertY{false};
+
+    bool bOrbiting{false};
+    bool bPanning{false};
+};
+
+/// 开启或关闭相对鼠标模式。
+///
+/// 拖动期间必须捕获光标：否则光标一旦碰到窗口或屏幕边缘旋转就会中断，
+/// 手感会退化成触摸屏式的有限拖动。
+void SetMouseCaptured(InputContext& InOutContext, bool bInCaptured) noexcept
+{
+    if (InOutContext.WindowHandle == nullptr)
+    {
+        return;
+    }
+
+    if (!SDL_SetWindowRelativeMouseMode(InOutContext.WindowHandle, bInCaptured))
+    {
+        std::fprintf(stderr, "SDL_SetWindowRelativeMouseMode 失败: %s\n", SDL_GetError());
+    }
+}
+
+/// 处理一帧事件；请求退出时返回 false。
+///
+/// @param InViewportHeight 当前绘制区域高度，用于把像素位移换算成世界位移。
+bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
+{
+    if (InOutContext.Camera == nullptr)
+    {
+        return true;
+    }
+
+    Scene::OrbitCamera& Camera{*InOutContext.Camera};
+
     SDL_Event Event{};
     while (SDL_PollEvent(&Event))
     {
@@ -329,26 +405,45 @@ bool PumpEvents(Scene::OrbitCamera& InOutCamera, bool& InOutOrbiting)
                 break;
 
             case SDL_EVENT_MOUSE_BUTTON_DOWN:
-                if (Event.button.button == SDL_BUTTON_LEFT)
+                if ((Event.button.button == SDL_BUTTON_LEFT) || (Event.button.button == SDL_BUTTON_RIGHT))
                 {
-                    InOutOrbiting = true;
+                    InOutContext.bOrbiting = true;
                 }
+                else if (Event.button.button == SDL_BUTTON_MIDDLE)
+                {
+                    InOutContext.bPanning = true;
+                }
+                SetMouseCaptured(InOutContext, true);
                 break;
 
             case SDL_EVENT_MOUSE_BUTTON_UP:
-                if (Event.button.button == SDL_BUTTON_LEFT)
+                if ((Event.button.button == SDL_BUTTON_LEFT) || (Event.button.button == SDL_BUTTON_RIGHT))
                 {
-                    InOutOrbiting = false;
+                    InOutContext.bOrbiting = false;
+                }
+                else if (Event.button.button == SDL_BUTTON_MIDDLE)
+                {
+                    InOutContext.bPanning = false;
+                }
+
+                if (!InOutContext.bOrbiting && !InOutContext.bPanning)
+                {
+                    SetMouseCaptured(InOutContext, false);
                 }
                 break;
 
             case SDL_EVENT_MOUSE_MOTION:
-                if (InOutOrbiting)
+                if (InOutContext.bOrbiting)
                 {
-                    constexpr float OrbitSensitivity{0.006F};
-                    InOutCamera.Orbit(
-                        -Event.motion.xrel * OrbitSensitivity,
-                        -Event.motion.yrel * OrbitSensitivity);
+                    const float PitchSign{InOutContext.bInvertY ? 1.0F : -1.0F};
+                    Camera.Orbit(
+                        -Event.motion.xrel * InOutContext.LookSensitivityRadians,
+                        PitchSign * Event.motion.yrel * InOutContext.LookSensitivityRadians);
+                }
+                else if (InOutContext.bPanning)
+                {
+                    Camera.PanPixels(
+                        Event.motion.xrel, Event.motion.yrel, InViewportHeight, InOutContext.PanSensitivity);
                 }
                 break;
 
@@ -356,7 +451,7 @@ bool PumpEvents(Scene::OrbitCamera& InOutCamera, bool& InOutOrbiting)
             {
                 constexpr float ZoomBase{1.12F};
                 const float Scale{Event.wheel.y > 0.0F ? (1.0F / ZoomBase) : ZoomBase};
-                InOutCamera.Zoom(Scale);
+                Camera.Zoom(Scale);
                 break;
             }
 
@@ -429,6 +524,7 @@ int main(int argc, char** argv)
     const GLubyte* RendererName{Gl::GlGetString(GL_RENDERER)};
     std::printf("OpenGL: %s\n", Version != nullptr ? reinterpret_cast<const char*>(Version) : "<未知>");
     std::printf("Renderer: %s\n", RendererName != nullptr ? reinterpret_cast<const char*>(RendererName) : "<未知>");
+    std::printf("操作: 左键/右键拖动 = 旋转（捕获光标）；中键拖动 = 平移；滚轮 = 缩放；Esc = 退出\n");
 
     Gl::GlEnable(GL_DEPTH_TEST);
     Gl::GlDepthFunc(GL_LESS);
@@ -525,7 +621,13 @@ int main(int argc, char** argv)
         Camera.SetDistance(Options.CameraDistance);
     }
 
-    bool bOrbiting{false};
+    InputContext Input{};
+    Input.Camera = &Camera;
+    Input.WindowHandle = Window.GetHandle();
+    Input.LookSensitivityRadians = Options.LookSensitivityDegrees * 0.017453292F;
+    Input.PanSensitivity = Options.PanSensitivity;
+    Input.bInvertY = Options.bInvertY;
+
     int32_t RenderedFrames{0};
     int32_t DrawableWidth{Options.Width};
     int32_t DrawableHeight{Options.Height};
@@ -536,7 +638,8 @@ int main(int argc, char** argv)
     bool bRunning{true};
     while (bRunning)
     {
-        bRunning = PumpEvents(Camera, bOrbiting);
+        SDL_GetWindowSizeInPixels(Window.GetHandle(), &DrawableWidth, &DrawableHeight);
+        bRunning = PumpEvents(Input, DrawableHeight);
 
         const uint64_t CurrentCounter{SDL_GetPerformanceCounter()};
         const float ElapsedSeconds{static_cast<float>(
@@ -551,7 +654,6 @@ int main(int argc, char** argv)
             SkinnedCharacter.SetJointMatrices(JointMatrices);
         }
 
-        SDL_GetWindowSizeInPixels(Window.GetHandle(), &DrawableWidth, &DrawableHeight);
         Renderer.Render(Camera, DrawableWidth, DrawableHeight);
 
         const Math::Mat4 ViewProjection{Render::MakeViewProjection(Camera, DrawableWidth, DrawableHeight)};

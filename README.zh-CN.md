@@ -161,7 +161,7 @@ tools\run-demo.cmd --anim Sprint_Loop --cam-distance 4
 可执行文件在构建期就把资产目录写死进去，因此可以从任意工作目录启动。
 SDL3 采用静态链接，除 MSVC 运行库外不需要额外的运行时 DLL。
 
-**操作：** 按住鼠标左键拖动旋转视角，滚轮缩放，`Esc` 退出。
+**操作：** 按住左键或右键拖动旋转视角——拖动期间会**捕获光标**，因此旋转不受屏幕边缘限制；按住中键拖动平移；滚轮缩放；`Esc` 退出。手感可用 `--look-sensitivity`、`--pan-sensitivity`、`--invert-y` 调整。
 
 **值得一试的动画：** `Walk_Loop`、`Jog_Fwd_Loop`、`Sprint_Loop`、`Crouch_Fwd_Loop`、
 `Jump_Start`、`Jump_Loop`、`Jump_Land`、`Roll`、`Swim_Fwd_Loop`、`Dance_Loop`。
@@ -180,6 +180,9 @@ SDL3 采用静态链接，除 MSVC 运行库外不需要额外的运行时 DLL�
 | `--anim-speed <倍数>` | 动画播放倍速 |
 | `--list-anims` | 列出模型内全部动画后退出 |
 | `--cam-distance <n>` | 观察距离（默认 9） |
+| `--look-sensitivity <度/像素>` | 旋转灵敏度（默认 0.35） |
+| `--pan-sensitivity <倍率>` | 中键平移灵敏度（默认 1.0） |
+| `--invert-y` | 反转垂直旋转方向 |
 | `--debug <列表>` | 调试可视化，逗号分隔：`skeleton,joints,axes,probes,trails,all` |
 | `--no-debug` | 关闭全部调试可视化 |
 | `--debug-depth-test` | 让调试图元参与深度测试（默认画在最上层） |

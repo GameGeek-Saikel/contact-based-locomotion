@@ -25,6 +25,30 @@ void OrbitCamera::Orbit(float InDeltaYawRadians, float InDeltaPitchRadians) noex
     PitchRadians = std::clamp(PitchRadians + InDeltaPitchRadians, MinPitch, MaxPitch);
 }
 
+void OrbitCamera::PanPixels(
+    float InDeltaXPixels, float InDeltaYPixels, int32_t InViewportHeight, float InSensitivity) noexcept
+{
+    if (InViewportHeight <= 0)
+    {
+        return;
+    }
+
+    // 目标距离处，一个像素对应的世界长度。
+    const float WorldPerPixel{
+        (2.0F * Distance * std::tan(VerticalFovDegrees * DegreesToRadians * 0.5F)) /
+        static_cast<float>(InViewportHeight)};
+
+    const float WorldDeltaX{InDeltaXPixels * WorldPerPixel * InSensitivity};
+    const float WorldDeltaY{InDeltaYPixels * WorldPerPixel * InSensitivity};
+
+    const Math::Vec3 Forward{Math::Normalize(Target - GetEyePosition())};
+    const Math::Vec3 Right{Math::Normalize(Math::Cross(Forward, Math::Vec3{0.0F, 1.0F, 0.0F}))};
+    const Math::Vec3 Up{Math::Cross(Right, Forward)};
+
+    // 场景跟随光标移动，因此注视点朝光标位移的反方向走。
+    Target = Target + (Right * -WorldDeltaX) + (Up * WorldDeltaY);
+}
+
 void OrbitCamera::Zoom(float InDistanceScale) noexcept
 {
     if (!(InDistanceScale > 0.0F))
@@ -35,11 +59,6 @@ void OrbitCamera::Zoom(float InDistanceScale) noexcept
     Distance = std::clamp(Distance * InDistanceScale, MinDistance, MaxDistance);
 }
 
-void OrbitCamera::MoveTarget(const Math::Vec3& InDelta) noexcept
-{
-    Target = Target + InDelta;
-}
-
 void OrbitCamera::SetDistance(float InDistance) noexcept
 {
     if (!(InDistance > 0.0F))
@@ -48,6 +67,11 @@ void OrbitCamera::SetDistance(float InDistance) noexcept
     }
 
     Distance = std::clamp(InDistance, MinDistance, MaxDistance);
+}
+
+void OrbitCamera::MoveTarget(const Math::Vec3& InDelta) noexcept
+{
+    Target = Target + InDelta;
 }
 
 Math::Vec3 OrbitCamera::GetEyePosition() const noexcept
@@ -70,5 +94,10 @@ Math::Mat4 OrbitCamera::GetProjectionMatrix(float InAspectRatio) const noexcept
 {
     const float SafeAspect{InAspectRatio > 0.0F ? InAspectRatio : 1.0F};
     return Math::Perspective(VerticalFovDegrees * DegreesToRadians, SafeAspect, NearPlane, FarPlane);
+}
+
+float OrbitCamera::GetDistance() const noexcept
+{
+    return Distance;
 }
 }  // namespace Cbl::Demo::Scene

@@ -164,7 +164,7 @@ tools\run-demo.cmd --anim Sprint_Loop --cam-distance 4
 The executable embeds its asset directory at build time, so it can be started from any working
 directory. SDL3 is linked statically, so no extra runtime DLL is required beyond the MSVC runtime.
 
-**Controls:** hold the left mouse button to orbit, use the wheel to zoom, press `Esc` to quit.
+**Controls:** hold the left or right mouse button and drag to orbit — the cursor is captured while dragging, so rotation is unbounded; hold the middle button and drag to pan; use the wheel to zoom; press `Esc` to quit. The feel can be tuned with `--look-sensitivity`, `--pan-sensitivity` and `--invert-y`.
 
 **Animations worth trying:** `Walk_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, `Crouch_Fwd_Loop`,
 `Jump_Start`, `Jump_Loop`, `Jump_Land`, `Roll`, `Swim_Fwd_Loop`, `Dance_Loop`.
@@ -183,6 +183,9 @@ Run `--list-anims` to see all 43.
 | `--anim-speed <x>` | Animation playback rate |
 | `--list-anims` | List every animation in the model and exit |
 | `--cam-distance <n>` | Camera distance (default 9) |
+| `--look-sensitivity <deg/px>` | Orbit sensitivity (default 0.35) |
+| `--pan-sensitivity <factor>` | Middle-button pan sensitivity (default 1.0) |
+| `--invert-y` | Invert the vertical orbit direction |
 | `--debug <list>` | Debug visuals, comma separated: `skeleton,joints,axes,probes,trails,all` |
 | `--no-debug` | Disable all debug visuals |
 | `--debug-depth-test` | Let debug primitives participate in depth testing (default: drawn on top) |
