@@ -1,0 +1,12 @@
+# CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+# SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+# SPDX-License-Identifier: MIT
+#
+# @file CBLConfig.cmake.in
+# @brief CBL 包配置模板，供宿主与后续阶段以 find_package(CBL) 消费。
+
+@PACKAGE_INIT@
+
+include("${CMAKE_CURRENT_LIST_DIR}/CBLTargets.cmake")
+
+check_required_components(CBL)

@@ -39,6 +39,10 @@ jobs:
       - name: Test
         run: ctest --test-dir build/ci --output-on-failure -C RelWithDebInfo
 
+      # 定点路径全程整数，黄金向量必须在三个系统上逐位一致——这是跨平台一致性的外部证据。
+      - name: Fixed-point golden vectors (${{ matrix.os }})
+        run: ctest --test-dir build/ci -R FixedGoldenVector --output-on-failure -C RelWithDebInfo
+
   demo:
     # Demo 只做编译验证：GitHub 托管运行器没有 GPU，无法创建 OpenGL 3.3 core 上下文，
     # 因此这里不执行 Demo，实机运行请在本地进行。
@@ -62,3 +66,49 @@ jobs:
       # 头文件自包含由 CBLDemoHeaderProbes 目标在构建期验证。
       - name: Test
         run: ctest --test-dir build/ci --output-on-failure -C RelWithDebInfo
+  format:
+    # 格式化的权威配置是仓库根目录的 .clang-format；版本必须唯一，否则同一个文件
+    # 在不同版本下会得到不同排版结果。因此 CI 与本地统一用 PyPI 的 22.1.0
+    # （LLVM 官方预编译二进制的 wheel 分发，版本可精确 pin），不使用 IDE 内置副本。
+    name: clang-format gate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install pinned clang-format
+        run: pip install clang-format==22.1.0
+
+      - name: Check formatting
+        run: |
+          mapfile -t files < <(git ls-files '*.h' '*.hpp' '*.cpp')
+          clang-format --version
+          echo "files: ${#files[@]}"
+          clang-format --dry-run --Werror "${files[@]}"
+
+  sanitizers:
+    # 内核测试在 ASan + UBSan 下跑一遍：内存错误与未定义行为交给工具判定。
+    # 内核自身关闭异常；宿主侧测试目标仍保留异常模型。
+    name: ASan + UBSan (kernel tests)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure
+        run: >
+          cmake -S . -B build/ci-asan
+          -DCMAKE_BUILD_TYPE=Debug
+          -DCBL_BUILD_DEMO=OFF
+          -DCBL_BUILD_TESTS=ON
+          -DCBL_WARNINGS_AS_ERRORS=ON
+          -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer -g"
+          -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build
+        run: cmake --build build/ci-asan
+
+      - name: Test
+        run: ctest --test-dir build/ci-asan --output-on-failure

@@ -134,3 +134,56 @@ function(cbl_add_header_self_containment_check InTarget InHeaderRoot InSettingsT
     list(LENGTH probes probe_count)
     message(STATUS "头文件自包含检查: ${InTarget} 覆盖 ${probe_count} 个头文件")
 endfunction()
+
+# 内核目标设置：警告门禁 + 关闭异常 + 关闭 RTTI + 浮点纪律。
+#
+# 手册 5.1 / 5.2：内核不使用 C++ 异常与 RTTI。
+# 浮点纪律：FMA 收缩是跨平台结果不一致的头号来源，因此显式关闭收缩与快速数学，
+# 只保留 IEEE-754 的逐操作语义。
+#
+# @param InTarget 目标名。
+function(cbl_apply_kernel_settings InTarget)
+    cbl_apply_library_settings(${InTarget})
+
+    if(CBL_DISABLE_RTTI)
+        if(MSVC)
+            target_compile_options(${InTarget} PRIVATE /GR-)
+        else()
+            target_compile_options(${InTarget} PRIVATE -fno-rtti)
+        endif()
+    endif()
+
+    if(CBL_STRICT_FP)
+        if(MSVC)
+            target_compile_options(${InTarget} PRIVATE /fp:precise)
+        else()
+            target_compile_options(${InTarget} PRIVATE -ffp-contract=off -fno-fast-math)
+        endif()
+    endif()
+endfunction()
+
+# 内核约束门禁：校验链接依赖落在白名单内，并注册静态检查测试。
+#
+# 白名单只有经认证的第三方实现（CNL、xxHash）与内核自身的设置目标；
+# 其他依赖必须先进入 docs/ReuseAndDependencies.md 的白名单。
+#
+# @param InTarget 内核目标名。
+function(cbl_add_kernel_constraint_check InTarget)
+    get_target_property(KernelLinks ${InTarget} LINK_LIBRARIES)
+    if(KernelLinks)
+        foreach(KernelLink IN LISTS KernelLinks)
+            if(NOT KernelLink MATCHES "^(CBLKernelSettings|CBL::Cnl|CBL::XxHash|CBL_Cnl|CBL_XxHash)$")
+                message(FATAL_ERROR "内核目标 ${InTarget} 引入了白名单之外的依赖: ${KernelLink}")
+            endif()
+        endforeach()
+    endif()
+
+    if(CBL_BUILD_TESTS)
+        add_test(NAME KernelConstraints
+            COMMAND "${CMAKE_COMMAND}"
+                "-DCBL_KERNEL_ROOT=${CMAKE_CURRENT_SOURCE_DIR}"
+                -P "${CMAKE_SOURCE_DIR}/cmake/CheckKernelConstraints.cmake"
+        )
+        set_tests_properties(KernelConstraints PROPERTIES LABELS "kernel;constraints")
+    endif()
+endfunction()

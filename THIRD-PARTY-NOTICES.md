@@ -19,6 +19,8 @@
 | [glad](https://github.com/Dav1dde/glad) | 0.1.36 生成 | MIT | © 2013–2022 David Herberth | OpenGL 入口点加载 | **生成产物纳入版本控制**（`demo/third_party/glad/`） |
 | [Dear ImGui](https://github.com/ocornut/imgui) | v1.92.9b | MIT | © 2014–2025 Omar Cornut | 调试 HUD | 配置期拉取；编译进二进制 |
 | [Universal Animation Library](https://quaternius.com) | — | CC0 1.0 | Quaternius | 角色模型与 43 条动画 | 随仓库分发（`demo/assets/`） |
+| [CNL（Compositional Numeric Library）](https://github.com/johnmcfarlane/cnl) | 7b6172f | Boost Software License 1.0 | © John McFarlane | 内核的定标整数与量化算术 | **源码纳入版本控制**（`third_party/cnl/`） |
+| [xxHash](https://github.com/Cyan4973/xxHash) | 0.8.4（680bf46） | BSD-2-Clause | © 2012–2021 Yann Collet | 内核的稳定状态哈希（XXH64） | **源码纳入版本控制**（`third_party/xxHash/`） |
 
 ## 需要留意的四点
 
@@ -32,6 +34,11 @@
 5. **stb 为 MIT / Unlicense 双许可**：本项目选择 **MIT** 分支以与其他依赖保持一致。
 6. **glad 的生成产物已纳入版本控制**（`demo/third_party/glad/`），因此构建与 CI 不需要 Python。
    生成命令记录在 `demo/third_party/glad/README.md`，可复现。
+7. **CNL 与 xxHash 的源码同样纳入版本控制**（`third_party/cnl/`、`third_party/xxHash/`），
+   因此内核构建与 CI 完全不需要联网。两者的许可全文随源码分发：
+   `third_party/cnl/LICENSE_1_0.txt`（Boost 1.0）与 `third_party/xxHash/LICENSE.txt`（BSD-2-Clause）。
+8. **Boost Software License 1.0 不要求把许可全文复制到二进制分发物中**，但要求保留版权与许可声明；
+   `third_party/` 下的许可文件即满足该要求。BSD-2-Clause 同理。
 
 ## 许可证全文
 

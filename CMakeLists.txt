@@ -36,6 +36,11 @@ option(CBL_BUILD_TESTS "构建测试" ON)
 option(CBL_BUILD_DEMO "构建 3D 测试场景 Demo" ON)
 option(CBL_CHECK_HEADER_SELF_CONTAINMENT
     "为每个头文件生成只包含它的探针源文件并编译（手册 2.2.1）" OFF)
+option(CBL_BUILD_KERNEL "构建引擎无关内核库（CBLKernel）" ON)
+option(CBL_BUILD_BENCH "构建内核微基准（CBLKernelBench，需要 CBL_BUILD_KERNEL）" OFF)
+option(CBL_INSTALL "导出 CBL 的 CMake 包配置，供宿主 find_package(CBL) 消费" ON)
+option(CBL_DISABLE_RTTI "在内核目标上关闭 RTTI（手册 5.2）" ON)
+option(CBL_STRICT_FP "在内核目标上钉死浮点纪律：关闭 FMA 收缩与快速数学" ON)
 
 # ===== 第三方依赖地址 =====
 # 默认使用 HTTPS；受限网络下可用 scripts/build.ps1 -SshGit 切到 SSH 地址。
@@ -59,12 +64,25 @@ if(MSVC AND CBL_DISABLE_EXCEPTIONS)
 endif()
 
 include(CBLHelpers)
+include(CBLDependencies)
 
+# enable_testing 必须在 core 之前：内核会把静态约束检查注册成一条测试。
 if(CBL_BUILD_TESTS)
     enable_testing()
+endif()
+
+if(CBL_BUILD_KERNEL)
+    add_subdirectory(core)
+endif()
+
+if(CBL_BUILD_TESTS)
     add_subdirectory(test)
 endif()
 
 if(CBL_BUILD_DEMO)
     add_subdirectory(demo)
+endif()
+
+if(CBL_BUILD_BENCH)
+    add_subdirectory(bench)
 endif()
