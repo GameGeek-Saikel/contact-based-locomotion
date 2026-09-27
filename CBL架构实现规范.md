@@ -116,7 +116,7 @@
    5.3 计算接触预算 ContactBudget
    5.4 计算 J_int = Σ J_k  (逐接触点, 受执行器上限 + 摩擦锥)
    5.5 能量预算投影 (ΔE ≤ P·dt)
-   5.6 积分 (半隐式欧拉)
+   5.6 积分 (逐项精确分解：① 瞬时冲量 ② 持续加速度 ③ 隐式阻尼；位移用梯形)
    5.7 collide-and-slide 位移
    5.8 应用 TeleportEvent (置位 + 终点校验 + 重钳制)
    5.9 角动量更新 (AngularAuthority != None)
@@ -165,7 +165,16 @@
 
 ### 6.1 冲量积分
 
-$$\mathbf{v} \leftarrow \mathbf{v} + \frac{\mathbf{J}_{medium} + \mathbf{J}_{forced} + \mathbf{J}_{int}}{m}, \qquad \mathbf{p} \leftarrow \mathbf{p} + \mathbf{v}\,dt + \mathbf{p}_{teleport}$$
+$$\mathbf{v}_1 = \mathbf{v}_0 + (\mathbf{J}_{int} + \mathbf{J}_{forced})/m,\qquad
+\mathbf{v}_2 = \frac{\mathbf{v}_1 + \mathbf{a}_{medium}\,dt}{1 + k_{medium}\,dt},\qquad
+\mathbf{p} \leftarrow \mathbf{p} + \tfrac{1}{2}\bigl(\mathbf{v}_1 + \mathbf{v}_2\bigr)dt + \mathbf{p}_{teleport}$$
+
+其中 $\mathbf{J}_{int},\mathbf{J}_{forced}$ 是**瞬时冲量**（$\Delta\mathbf{v} = \mathbf{J}/m$，**不乘 $dt$**）、
+$\mathbf{a}_{medium}$ 是**持续加速度**（重力、浮力等与速度无关项）、$k_{medium}$ 是**线性阻尼率**。
+三者的离散原式不同：瞬时冲量贡献整步位移 $\Delta\mathbf{v}\,dt$，持续加速度贡献 $\tfrac12\mathbf{a}\,dt^2$，
+阻尼用隐式因子 $1/(1+k\,dt)$ 保证无条件稳定。**必须分开**：把重力也并进 $\mathbf{J}$ 并整步用
+$\mathbf{p} \leftarrow \mathbf{p} + \mathbf{v}\,dt$，会引入 $\tfrac12\mathbf{a}\,dt^2$ 的一阶误差
+（正比于 $dt$，即随物理更新率变化）。
 
 | 项 | 来源 | 受预算限制 | 账本归属 |
 |---|---|---|---|
@@ -210,7 +219,12 @@ else:
     a_t = -mu_k * N * v̂_t / m
 ```
 
-**数值稳定性**：半隐式欧拉 + 隐式阻力
+**数值稳定性**：速度用隐式因子 $1/(1+k\,dt)$（无条件稳定）+ 位置梯形（velocity Verlet）
+
+> 与最初条文的差异：位置积分由半隐式欧拉的 $p \mathrel{+}= v_{new}\,dt$ 改为
+> $p \mathrel{+}= \tfrac{1}{2}(v_{old}+v_{new})\,dt$。恒定加速度下新形式**解析精确**，
+> 因此自由落体与跳跃弧线的结果**与物理更新率无关**，而旧形式的结果线性依赖 $dt$
+> （60 Hz 与 240 Hz 会给出不同跳跃高度）。§7.3 的偏差表随之作废，见 §16.6。
 
 $$v \leftarrow \frac{v}{1 + k\,dt}$$
 
@@ -347,13 +361,18 @@ alpha = clamp(alpha, 0, 1)
 
 ### 7.3 积分器精度
 
-自由落体 10 s，$dt=1/60$，半隐式欧拉：
+位置积分采用**逐项精确分解**（见 §16.6）：两类力解析精确，误差只剩量化与"事件时刻"。
 
-| 项 | 数值（自由落体 10 s, dt=1/60） |
+| 项 | 数值（10 s，任意物理率 40–240 Hz） |
 |---|---|
-| 解析解 | 490.5000 m |
-| 数值解 | 491.3175 m |
-| 误差 | 0.8175 m（0.1667%） |
+| 持续加速度（重力） | **解析精确**：490.5000 m（浮点 0 量子差异；定点 ≤ 1 量子） |
+| 步首瞬时冲量 | **离散精确**：$\Delta p = (J/m)\,dt$，无 $\tfrac12\Delta v\,dt$ 残余 |
+| 线性阻尼 | 二阶、无条件稳定（$k\,dt = 10^3$ 不发散） |
+| 事件时刻（步内 τ 按因果约定落在步首） | **≤ $\|\Delta v\|\,dt$**（唯一与更新率有关的项） |
+| 量化 | 位置 ≤ $q_p/2 = 1.22\times10^{-4}$ m，速度 ≤ $q_v/2 = 7.6\times10^{-6}$ m/s |
+
+> 旧口径（半隐式欧拉 $\mathbf{p} \leftarrow \mathbf{p} + \mathbf{v}\,dt$）的自由落体偏差 0.8175 m 已作废：
+> 那是"把持续加速度当整步力施加"的一阶误差。
 
 ### 7.4 守恒账本
 
@@ -1245,7 +1264,10 @@ $$\text{健康度} = \frac{\text{代码累计位移}}{\text{动画距离曲线�
 
 | # | 指标 | 单位 | 测量覆盖要求 |
 |---|---|---|---|
-| A-1 | 每次移动 CPU 耗时 | ms / 次 / 角色 | 统计「每次移动」的实际调用次数（含物理子步） |
+| A-1 | 每次移动 CPU 耗时 | ms / 次 / 角色 | 统计「每次移动」的实际调用次数（含物理步） |
+
+**测量工具**：`bench/`（配置 `-DCBL_BUILD_BENCH=ON`）给出单步成本、AoS 批量吞吐（含等效带宽）、
+多线程扩展性与"线程数不改变结果"的位一致性判定；M0-A 的实测数字见 `docs/TestingAndAcceptance.md`。
 | A-2 | 碰撞查询与扫掠次数 | 次 / 帧 / 角色 | 平地与复杂地形分别测量 |
 | A-3 | 每 tick 分配与状态写入量 | B / tick / 角色 | 位移层与动画层分别统计 |
 | A-4 | 接触探针次数 + 力加总耗时 | 次 + ms / 帧 | 常规路径与 slide / climb / 多足路径分别测量（后者为常规路径的 2–3 倍） |
@@ -1555,6 +1577,23 @@ CBL/
   test/
 ```
 
+**M0-A 已实现的落地布局**（与上面的规划树对应关系；规划树中 `authority/`、`contact/`、
+`constraint/`、`locomotion/`、`data/`、`host/`、`debug/` 属于 M0-B 及以后）：
+
+```
+core/include/cbl/        core/src/
+  fixed/     量化、量子表、定点原语       fixed/
+  state/     规范化状态与状态算子         state/
+  numeric/   工位层（浮点 + 定点）        numeric/
+  impulse/   介质、能量预算、两条积分器    impulse/
+  consistency/ 哈希、快照、回放帧、黄金向量 consistency/
+  ecs/       ECS 接入契约（组件/系统表）   ecs/
+  input/     输入快照
+  time/      提交率（TickConfig）、物理率与闭式调度（StepSchedule）、时钟（TickClock）
+test/       gtest 验收（112 条 ctest）
+bench/      微基准（CBL_BUILD_BENCH=ON）：单步成本、AoS 吞吐、多线程扩展性
+```
+
 ### 16.3 依赖规则
 
 ```
@@ -1570,7 +1609,7 @@ core   ✗→ data 的运行时可变部分
 ### 16.4 内核公开 API
 
 ```
-StepResult Step(StateIn, GrantIn, SnapshotIn, Config, dt)
+StepResult Step(StateIn, GrantIn, SnapshotIn, Config, dt)   // 目标签名；当前实现为 Step(const StepInput&) -> StepResult（GrantIn / SnapshotIn 属 M0-B）
 ProjectEnergy(J, v, m, P_budget, dt) -> J'
 QuantizeState(state, qSpeed) -> state
 RelockDown(state) -> state
@@ -1582,6 +1621,51 @@ Distribute(a_desired, thrustPoints, cones, B_eff) -> J_k[]
 ApplyForcedMomentum(state, forced[], ledger) -> state
 ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
 ```
+
+### 16.5 ECS 接入契约（由本仓库定义）
+
+`core/` 不实现 ECS：实体、原型、查询与调度由各宿主引擎独立实现。内核只交付三样东西：
+
+- 组件契约表 `ComponentSchema`：编号、名字、字节大小、对齐、可平凡复制、标准布局、单位；
+- 系统契约表 `SystemTable`：阶段（`Input` / `Intent` / `Authority` / `Impulse` / `Contact` / `Animation`）、
+  显式顺序键 `OrderKey`、读写位掩码、确定性标记。执行顺序 = 按 `(Stage, OrderKey)` 排序，
+  **与注册顺序无关**；
+- 一致性套件：与存储、调度无关的纯函数 + 固定输入 + 期望状态哈希；宿主把数据喂进自己的
+  ECS 后必须得到相同结果。
+
+`EComponentId` 只允许在 `Count` 之前追加：编号是回放文件与宿主映射表的版本依据。
+详见 `docs/ECSIntegration.md`。
+
+### 16.6 数值与 tick 率补充（由本仓库定义）
+
+- 规范化状态为定标整数，量子见附录 A；换算规则与误差预算见 `docs/NumericAndConsistency.md`。
+- 求解器提供浮点与定点两条路径：`impulse/Integrator.h`（浮点工位层）与
+  `impulse/FixedIntegrator.h`（定点工位层，状态演算全程整数）。**跨平台逐位一致由定点路径承担**：
+  定点路径的中间量在 64 位内闭合、只用整数与饱和舍入，浮点仅出现在每 tick 的配置项入口与
+  规范化状态边界；浮点路径只承诺同一二进制可复现。§5.3 的「跨编译器与跨平台的逐 bit 一致」
+  因此改由定点路径承诺，回归锁为 `FixedGoldenVectorTest`，跨三系统的 CI 比对待接入。
+- 两条路径吃同一份规范化状态与量子，产出同一份 `MomentumState`；实测同输入 10 秒后
+  规范化位置完全一致（差值 0 个量子）。
+- **物理更新率与状态提交率分离**（本节新增，取代「tick 率即物理率」的旧口径）：
+  - 物理更新率 `PhysicsConfig::StepsPerSecond` 决定积分步长 $dt = 1/P$，**恒定且可配**（默认 60 Hz，
+    竞技档 90–120 Hz，建议下限 40 Hz）；跨 tick 率、跨平台、跨渲染帧率都不变。
+  - 状态提交率 `TickConfig::TicksPerSecond` 只决定多久采样/提交一次状态（20 / 60 / 64 / 128 tps）。
+  - 调度为闭式整数函数 `steps(k) = floor((k+1)P/T) − floor(kP/T)`：无累加器、无浮点、长程不漂移，
+    相同总时长在不同提交率下得到相同的物理步数与相同轨迹。
+  - 位置积分采用梯形（Verlet）形式后，恒定加速度下解析精确，因此**更新率不改变移动效果**
+    （仅在物理率低于约 40 Hz 时，离散冲量与接触开始主导误差）。
+  - 积分的**逐项精确分解**（内核唯一公式，见 `core/src/impulse/Integrator.cpp`）：
+    `v1 = v0 + J/m` → `v2 = (v1 + a·dt)/(1 + k·dt)` → `p1 = p0 + ½(v1 + v2)·dt`。
+    对"持续加速度"与"步首瞬时冲量"是解析精确的；对线性阻尼二阶且无条件稳定。
+  - 唯一仍与更新率有关的是**事件时刻**：步内事件按因果约定（floor）落在步首，位移误差
+    **≤ |Δv|·dt**（一整步；就近取整会破坏因果，只对"已知时刻的脚本事件"可选）。
+    接触可借 M0-B 的扫掠把事件时刻精确到 τ；脚本事件保持步首约定并计入 §7.3 的误差预算。
+  - `StepResult` / `FixedStepResult` 提供 `EffectiveVelocity = (p1 − p0)/dt`：接触扫掠与投影必须与
+    位置推进共用同一个速度，否则二者会差 ½·a·dt（表现为贴墙/落地时刻偏差）。
+- 内核依赖白名单（CNL 定标算术、xxHash 稳定哈希）是对 §16.3「`core` 不依赖第三方」的修订，
+  依据「有经认证的实现就不自研」的复用策略；见 `docs/ReuseAndDependencies.md`。
+- `RelockDown` 只作用于速率与角速度：位置向下重锁会产生每周期 `q_p/2` 的单向漂移
+  （10 秒约 1.22 mm），因此内核禁止对位置重锁。
 
 ---
 

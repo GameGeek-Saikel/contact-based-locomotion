@@ -1,0 +1,111 @@
+# 内核测试与验收
+
+## 1. 运行方式
+
+```powershell
+# 配置 + 构建 + 测试（自动导入 MSVC 环境；构建目录已缓存依赖，不需要联网）
+pwsh -ExecutionPolicy Bypass -File scripts/build.ps1 -Action All
+
+# 只跑测试
+ctest --test-dir build/out/dev --output-on-failure
+```
+
+固定 60 Hz 物理率（四档提交率同值）的黄金向量、回放、回滚与误差预算都在 `CBLKernelTests` 里；`KernelConstraints`
+是一条 `cmake -P` 静态检查，覆盖禁用构造与文件头约定。
+
+## 2. 测试清单（截至 M0-A：112 条 = 内核 105 + 框架 6 + KernelConstraints 1）
+
+| 套件 | 文件 | 覆盖 |
+|---|---|---|
+| `KernelDependencies` | `test/framework/KernelDependencyTest.cpp` | CNL 定标标量可平凡复制、值语义、量化往返；XXH64 确定性与区分度 |
+| `Quantization` / `Quanta` | `test/fixed/QuantizationTest.cpp` | 舍入到最近、反量化逐位无损、往返幂等、非有限与越界饱和、残差上界、向下重锁不向上取整、规范 §7.2 表、死区公式 |
+| `CanonicalState` | `test/state/CanonicalStateTest.cpp` | 48 字节布局、速度 = 速率 × 方向、限速与不变量修复、方向归一化（含退化回退）、重锁周期与「不动位置」 |
+| `TickConfig` / `TickClock` | `test/time/TickClockTest.cpp` | 四档预设与 `std::ratio` 一致、有理步长、10^6 tick 无漂移、重锁边界、复位 |
+| `EnergyBudget` | `test/impulse/EnergyBudgetTest.cpp` | 预算内放行、超预算恰好用尽、缩放系数 ∈ [0,1]、刹车超预算归零、非正质量透传 |
+| `Integrator` | `test/impulse/IntegratorTest.cpp` | 梯形（Verlet）位置积分、**更新率无关性（40–240 Hz）**、提交率无关性、残差有界、死区消除、方向单位化、非正质量不变、隐式阻尼 |
+| `StepSchedule` | `test/time/StepScheduleTest.cpp` | 闭式调度不漂移、提交率不改变物理步数、允许 0 步 tick、非法率安全 |
+| `IntegratorTerms` | `test/impulse/IntegratorTermsTest.cpp` | 三类力的精确离散原式（持续加速度解析精确且与更新率无关、步首冲量取整步位移、隐式阻尼二阶且无条件稳定）、事件时刻界 ≤ \|Δv\|·dt、EffectiveVelocity 与位置推进自洽 |
+| `FixedMath` | `test/fixed/FixedMathTest.cpp` | 乘除舍入到最近、溢出饱和、移位舍入/向下取整、整数平方根、边界换算与非有限输入 |
+| `FixedIntegrator` | `test/impulse/FixedIntegratorTest.cpp` | 定点闭式解（四档）、残差有界、死区消除、**与浮点路径分歧 < 1 个量子**、逐位可复现、非正质量不变 |
+| `FixedGoldenVector` | `test/consistency/FixedGoldenVectorTest.cpp` | 定点路径黄金哈希（提交率无关：同总时长下相同；跨平台逐位一致的回归锁） |
+| `ComponentSchema` | `test/ecs/ComponentSchemaTest.cpp` | 契约表自洽、编号只追加、布局与冻结尺寸一致、访问位互斥 |
+| `SystemTable` | `test/ecs/SystemTableTest.cpp` | 自洽性、查找、重复顺序键/未知组件/非确定性被拒、注册顺序无关、Impulse 阶段顺序 |
+| `ConformanceKit` | `test/ecs/ConformanceKitTest.cpp` | AoS / 紧凑字节 / 分块三种存储形状结果逐位一致；重复脚本确定性 |
+| `Replay` | `test/consistency/ReplayTest.cpp` | 重复运行哈希序列一致、交错 == 串行、回放帧字节往返与容量校验 |
+| `Rollback` | `test/consistency/RollbackTest.cpp` | 快照 → 前进 → 回滚 → 重放逐位一致 |
+| `TickRateMatrix` | `test/consistency/TickRateMatrixTest.cpp` | 提交率与调用分组都不改变轨迹、每物理步能量账本 |
+| `NoSpeedGain` | `test/consistency/NoSpeedGainTest.cpp` | 无授权发力时速度不增益也不额外损失；随机冲量下动能增量 ≤ 累计预算 |
+| `GoldenVector` | `test/consistency/GoldenVectorTest.cpp` | 四档提交率折叠哈希回归锁（同总时长下同值） |
+| `Framework` | `test/framework/FrameworkSanityTest.cpp` | C++20、固定宽度类型、紧凑数据块、`std::optional` 错误通道、`enum class` 底层类型 |
+| `KernelConstraints` | `cmake/CheckKernelConstraints.cmake` | 禁用异常 / RTTI / 长双精度 / C 风格转换 / `using namespace` / 随机源 / 挂钟 / 超越函数 / 非标准扩展；文件头与 `#pragma once`；依赖白名单 |
+
+### 2.1 误差预算实测（`ErrorBudgetTest` 打印，60 Hz 物理率）
+
+| 观测量 | 实测 | 模型 / 上界 | 结论 |
+|---|---|---|---|
+| 位置残差峰值 | 1.218247e-04 m | q_p/2 = 1.2207e-04 m | 与设计一致（≤ 半个位置量子） |
+| 速度残差峰值 | 7.467262e-04 m/s | q_v/2 + v·√3·q_dir/2（该轮加速到约 25 m/s） | 与速率相关的上界内 |
+| 无授权发力速度损失（残差路径） | 0.000183 m/s（0.003%） | 一次方向重建误差 = v/32768 | 只损失一次，之后不再累积 |
+| 无授权发力速度损失（清空残差的朴素路径） | 0.109860 m/s（1.83%） | 6.0·(1 − (32767/32768)^600) = 0.108865 | 每个物理步掉一份方向重建损失，10 秒累计 1.83% |
+| 死区阈值（物理 60 Hz） | 0.0146484375 m/s | q_p·R | 与公式一致 |
+| 0.5 cm/s 位移（残差路径，2 秒） | 0.010010 m | 0.010000 m | 死区被残差填平 |
+| 0.5 cm/s 位移（朴素路径，2 秒） | 0.000000 m | 0（每个物理步增量 8.34e-05 m < q_p/2） | 死区确实存在 |
+| 自由落体（40/60/90/120/240 Hz 物理率） | 浮点全部 = 490.500000000 m（**0 量子差异**）；定点 490.500000/490.500000/490.500244/490.499756/490.500244 m（≤ 1 量子） | 解析解 490.5 m：Verlet 下**与更新率无关** |
+| 自由落体偏差（仅剩量化） | −5.68e-14 m | ≈ 0 |
+| 逐项精确性（持续加速度 / 步首冲量 / 阻尼） | 解析解 490.500000000 m；冲量 Δp = 0.083251953 m（量子化内）；k·dt=16.667 时速率 = 1/(1+k·dt) 精确 | 三类力各自的离散原式 |
+| 事件时刻误差（事件 0.51375 s，Δv = 6 m/s） | 0.0825 m @40 tps（界 0.15）/ 0.0075 m @240 tps（界 0.025） | ≤ \|Δv\|·dt（因果约定） |
+| 定点 vs 浮点分歧（同物理冲量、20 秒） | 0.000244141 m = **1 个位置量子** | 纯量化差异 |
+| 黄金哈希（10 秒、物理 60 Hz） | 浮点 `0x62BE2DC2B4AA4CA5`；定点 `0xC38368E3FC9F236D`（**四档提交率同值**） | 提交率不改变物理 | 每档都在一个位置量子内 |
+| 随机游走 σ（N=600） | 1.074405e-04（20000 次蒙特卡洛） | q·√(N/12) = 1.078959e-04 | 偏差 0.4% |
+| 规范 §7.2 随机游走列 / 教科书公式 | 0.5478 | — | 规范该列是教科书公式的约 0.548 倍，差异已量化 |
+| 定点位置残差峰值 | 2047（工位单位，量子 = 4096） | q_p/2 | 正好半个位置量子 |
+| 定点死区（0.5 cm/s × 2 秒） | 0.010010 m | 0.010000 m | 死区同样被残差填平 |
+| **定点 vs 浮点 10 秒差异** | **0.000000000 m（0 个量子）** | — | 同输入下两条路径的规范化位置完全一致 |
+
+## 3. 验收矩阵（规范条款 → 现状）
+
+| 条款 | 判据 | 现状 |
+|---|---|---|
+| §5.2 D1 | `Step` 无全局状态读写 | ✅ 静态检查 + 纯函数测试 |
+| §5.2 D2 | 同一输入序列重复产出相同状态序列 | ✅ N=100 折叠哈希一致 |
+| §5.2 D3 | 渲染帧率 / 调用分组变化不影响位移 | ✅ 调用分组无关测试（内核不含渲染概念） |
+| §5.2 D4 | 仲裁结果与注册顺序无关 | ✅ 系统表排序测试 |
+| §5.2 D5 | `core/` 可无引擎编译 | ✅ 内核不链接任何引擎或第三方运行时（白名单断言） |
+| §7.1 | 能量预算投影 | ✅ 恰好用尽 / 刹车归零 |
+| §7.2 | 量化表 | ✅ 最坏全偏置 = tick 数 × 量子；随机游走列差异已记录 |
+| §7.3 | 积分器精度 | ✅ 解析解 490.5 m（Verlet；规范 §7.3 的 491.3175 m 是旧半隐式欧拉口径，已修订） |
+| §7.5 / S6 | 搜索器攻击 | ⚠️ 裁剪版（无授权不加速 + 账本上界）；完整搜索属 M0-B |
+| §12.1 / S2 | 连跳三档数值 | ⬜ 需要权威仲裁与落地吸收，属 M0-B |
+| §13.6 / S3 | 脚滑指标进 CI | ⬜ 动画接口属 M2 |
+| §14 / S7 | 性能预算 A-1～A-4 | ⬜ 属 M1 宿主接入 |
+| 更新率不改变移动效果 | `IntegratorTest` / `FixedIntegratorTest` 的更新率无关性 | ✅ 物理率 40/60/90/120/240 Hz 下 10 秒自由落体位置差 ≤ 1 个位置量子 |
+| 提交率不改变物理 | `TickRateMatrixTest` / `StepScheduleTest` | ✅ 20/60/64/128 tps 同总时长得到相同物理步数与相同状态哈希 |
+| 跨平台逐位一致 | 定点路径黄金向量 + 三系统比对 | ✅ 定点路径由构造保证逐位一致（状态演算全整数）；三系统 CI 比对待接入 |
+
+## 4. CI 门禁
+
+`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 112 条测试，其中额外显式跑了一步
+**Fixed-point golden vectors**：定点路径全程整数，黄金向量在 ubuntu / windows / macos 上必须逐位一致，
+这就是跨平台一致性的外部证据（日志里会打印四档提交率的哈希；同总时长下四者相等）。
+
+| 作业 | 内容 | 状态 |
+|---|---|---|
+| `tests` | 三系统构建 + ctest（含定点黄金向量显式步骤） | ✅ 已接入 |
+| `format` | `pip install clang-format==22.1.0` + `git ls-files '*.h' '*.hpp' '*.cpp'`（当前 106 个文件）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
+| `sanitizers` | ubuntu + `-fsanitize=address,undefined` 跑内核测试 | ✅ 已接入（首次运行确认） |
+
+**格式化门禁的版本纪律**：权威配置是仓库根目录的 `.clang-format`，而不同 clang-format 版本会给出
+不同排版结果，因此**全项目统一使用 PyPI 的 clang-format 22.1.0**（LLVM 官方预编译二进制以 wheel
+形式分发，版本可精确 pin）：`pip install clang-format==22.1.0`。CI 的 `format` 作业与本地
+`scripts/format-check.ps1` 都只用这一份；脚本找不到、或版本不是 22.x 时会直接报错，
+**不再回退到任何 IDE 内置副本**（仓库里也不再保留这类引用）。
+
+**定点左移的处理**：`FixedIntegrator` 里把规范化位置放大到工位刻度时用**乘法**而不是带符号左移。
+C++20 已把负值左移定义为乘 2 的幂，但 UBSan 的 `shift-base` 检查仍会报负值左移；改用乘法后
+该门禁不再有这类噪声。
+
+## 5. 变更流程
+
+1. 任何影响数值路径的改动都会让 `GoldenVector` 失败：先确认是有意的数值变更，再更新期望值并在提交信息中说明。
+2. 新增系统必须同时更新 `SystemTable`（顺序键唯一）与本文档的系统清单。
+3. 新增依赖必须先进入 `ReuseAndDependencies.md` 的白名单，否则配置期就会失败。

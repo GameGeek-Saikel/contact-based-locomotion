@@ -14,7 +14,7 @@
   <img alt="language" src="https://img.shields.io/badge/language-C%2B%2B20-blue"/>
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green"/>
   <img alt="graphics" src="https://img.shields.io/badge/renderer-OpenGL%203.3%20core-orange"/>
-  <img alt="status" src="https://img.shields.io/badge/kernel-not%20implemented%20yet-lightgrey"/>
+  <img alt="status" src="https://img.shields.io/badge/kernel-M0--A%20data%20architecture-brightgreen"/>
 </p>
 
 CBL is an engine-agnostic locomotion core for 3D games, built on one explicit pipeline:
@@ -25,14 +25,19 @@ ownership is read from an `AuthorityGrant`. The kernel has no engine dependency 
 graphics API — `core/` is required to compile and pass its whole test suite with no engine present.
 
 This repository currently holds the **specification**, the **C++20 build framework**, and a
-**3D test scene** used to observe locomotion behaviour. The locomotion kernel itself is not
-implemented yet (see [Status](#status)).
+**3D test scene** used to observe locomotion behaviour. The kernel's M0-A data architecture is
+implemented; M0-B has not started (see [Status](#status)).
 
 ## Documentation
 
 | Document | Contents |
 |---|---|
 | [`CBL架构实现规范.md`](./CBL架构实现规范.md) | The specification: layering, data structures, algorithms, timing, budgets, acceptance criteria (Chinese) |
+| [`docs/KernelDataArchitecture.md`](./docs/KernelDataArchitecture.md) | M0-A kernel data architecture: layers, invariants, module map, deferred interfaces |
+| [`docs/NumericAndConsistency.md`](./docs/NumericAndConsistency.md) | Quantisation, error budget, physics vs submission rates, floating-point discipline, industry practice |
+| [`docs/ECSIntegration.md`](./docs/ECSIntegration.md) | Component/system contracts and per-engine ECS mapping |
+| [`docs/ReuseAndDependencies.md`](./docs/ReuseAndDependencies.md) | Dependency whitelist, self-authored registry, third-party defect policy |
+| [`docs/TestingAndAcceptance.md`](./docs/TestingAndAcceptance.md) | Test taxonomy, acceptance matrix, CI gates |
 
 ## Status
 
@@ -41,7 +46,8 @@ implemented yet (see [Status](#status)).
 | — | Specification | Complete |
 | — | Build framework, coding-standard gates, unit-test harness | Complete |
 | — | 3D test scene (terrain, character, animation, debug view) | Complete |
-| M0 | `core/` kernel + engine-free test bench | **Not started** |
+| M0-A | Kernel data architecture: quantised canonical state, constant physics-rate scheduling, Verlet integrator, ECS contracts, consistency suite | **Complete** |
+| M0-B | Kernel rest: authority arbitration, contact/probes, thrust distribution, collide-and-slide | Not started |
 | M1 | Host integration (single backend), A-1–A-4 measurements | Not started |
 | M2 | Animation interface (four sensory quantities) + foot-slide CI metric | Not started |
 | M3 | Non-humanoid vertical slice (hexapod) | Not started |
@@ -72,7 +78,10 @@ Input  →  Intent       Input / IntentResolver
 ## Repository layout
 
 ```
-core/          engine-agnostic kernel (not implemented yet)
+core/          engine-agnostic kernel (M0-A data architecture implemented)
+  include/     public headers: fixed, numeric, state, time, impulse, consistency, ecs, input
+  src/         non-inline implementations
+third_party/   vendored kernel dependencies (CNL fixed-point, xxHash)
 data/          LDF schema and bake tooling (not implemented yet)
 host/          unreal / unity / custom adapters (not implemented yet)
 debug/         probe view and replay (not implemented yet)
@@ -111,7 +120,9 @@ tools/         reserved for standalone tool programs
 Third-party dependencies are fetched at configure time, so the first configure takes a few minutes:
 **SDL3** (windowing, input, GL context), **glm** (math), **cgltf** (glTF parsing), **stb** (PNG encoding),
 **Dear ImGui** (debug HUD) and **GoogleTest** (tests only). The **glad** OpenGL loader is generated but
-vendored in-tree, so building needs no Python. The kernel itself has no third-party dependency.
+vendored in-tree, so building needs no Python. The kernel itself depends only on two whitelisted third
+parties — **CNL** (fixed-point arithmetic) and **xxHash** (hashing) — whose sources are vendored
+in-tree, so building the kernel needs no network.
 
 ### Windows (verified)
 
@@ -164,6 +175,10 @@ ctest --preset dev
 | `CBL_STB_REPOSITORY` / `CBL_STB_TAG` | HTTPS / pinned commit | stb source |
 | `CBL_IMGUI_REPOSITORY` / `CBL_IMGUI_TAG` | HTTPS / `v1.92.9b` | Dear ImGui source |
 | `CBL_CHECK_HEADER_SELF_CONTAINMENT` | `ON` in presets | Compile every header standalone (manual 2.2.1) |
+| `CBL_BUILD_KERNEL` | `ON` | Build the engine-agnostic kernel library (`CBLKernel`) |
+| `CBL_INSTALL` | `ON` | Export a CMake package config so hosts can `find_package(CBL)` |
+| `CBL_DISABLE_RTTI` | `ON` | Disable RTTI on kernel targets (manual 5.2) |
+| `CBL_STRICT_FP` | `ON` | Pin floating-point discipline: no FMA contraction, no fast-math |
 
 ## Running the test scene
 
@@ -274,9 +289,15 @@ probed plane is the per-foot ground plane. Foot trails are the seed of the foot-
 ctest --test-dir build/out/dev --output-on-failure
 ```
 
-The current suite covers toolchain and coding-standard gates: C++20 language level, fixed-width
-integer sizes, compact data-block layout, `std::optional` as the recoverable-error channel, and
-scoped enums with explicit underlying types.
+The suite has two halves. The framework half covers toolchain and coding-standard gates: C++20
+language level, fixed-width integer sizes, compact data-block layout, `std::optional` as the
+recoverable-error channel, and scoped enums with explicit underlying types. The kernel half
+(`CBLKernelTests`, 105 cases) covers quantisation and its error bounds, canonical-state invariants,
+constant-physics-rate scheduling (configurable 40–240 Hz, tick-rate independent), energy-budget projection, a term-wise exact decomposition (impulse / sustained acceleration / implicit damping) with a trapezoidal position update
+against the closed-form free-fall solution, component/system contracts, storage-agnostic
+conformance, replay/rollback determinism, and a golden-vector regression lock. `KernelConstraints`
+is a `cmake -P` static check for banned constructs plus the dependency whitelist, and
+`scripts/format-check.ps1` runs the clang-format gate against the pinned PyPI build (`pip install clang-format==22.1.0`).
 
 ## Coding standard
 
@@ -306,11 +327,10 @@ repository instead.
 | [stb](https://github.com/nothings/stb) | PNG encoding (`stb_image_write`) | MIT / Unlicense |
 | [glad](https://github.com/Dav1dde/glad) | OpenGL entry-point loading (generated, vendored) | MIT |
 | [Dear ImGui](https://github.com/ocornut/imgui) | Debug HUD overlay | MIT |
-| [cgltf](https://github.com/jkuhlmann/cgltf) | glTF 2.0 parsing | MIT |
+| [CNL (Compositional Numeric Library)](https://github.com/johnmcfarlane/cnl) | Kernel fixed-point and quantised arithmetic | Boost 1.0 |
+| [xxHash](https://github.com/Cyan4973/xxHash) | Kernel stable state hashing (XXH64) | BSD-2-Clause |
 | [GoogleTest](https://github.com/google/googletest) | Test framework (tests only) | BSD-3-Clause |
 | [Universal Animation Library](https://quaternius.com) | Character and 43 animations in `demo/assets/` | CC0 1.0 |
-
-## Third-party
 
 See [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) for the full copyright notices and license texts of every dependency.
 
