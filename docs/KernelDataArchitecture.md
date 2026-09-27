@@ -10,6 +10,8 @@
 
 ```
 宿主 ECS 查询
+      ↓ ProbeRequestBatch（按探针批量，宿主在自家物理世界里查询）
+CollisionSnapshot（宿主写、内核只读：扁平热/冷池 + 每 actor 索引，两级确定性截断）
       ↓ CanonicalState（值语义，48 字节）
 导入工位层  →  ① 瞬时冲量  ② 持续加速度  ③ 隐式阻尼  →  梯形位移（逐项精确分解）
       ↓ 量化回写 + 残差回灌 + 周期重锁
@@ -50,10 +52,17 @@ core/include/cbl/
                 SystemDescriptor.h   系统契约（阶段、顺序键、读写集合）
                 SystemTable.h/.cpp   契约表与校验
   input/        InputSnapshot.h      8 字节量化输入快照
+  contact/      ContactTypes.h       接触枚举、热/冷分区与量子（穿透 1/2^24 m、法线 Q0.15、τ 1/2^20）
+                CollisionSnapshot.h  扁平接触池 + 每 actor 索引（默认 64 actor/512 接触）、两级确定性溢出、顺序无关内容哈希
+                ProbeRequest.h       宿主 broadphase 的 SoA 探针请求批次
+                HostConvention.h     带符号轴置换 + 有理尺度：Unity / Godot / Unreal 精确换算
+                SupportPolicy.h      支撑判定策略（去抖 2 帧、迟滞 2 cm、台阶高、皮肤）
 ```
 
 依赖方向：`ecs` → `state` / `input`；`impulse` → `state` / `time` / `numeric` / `fixed`；
-`consistency` → `state`；`fixed` / `numeric` 不依赖上层。内核不依赖 `demo/`、图形、文件系统或挂钟。
+`consistency` → `state`；`contact` → `fixed`（只复用既有量子）/ `consistency`（内容哈希走既有 XXH64 通道）；
+`fixed` / `numeric` 不依赖上层。
+内核不依赖 `demo/`、图形、文件系统或挂钟，也不依赖任何几何/物理库。
 
 ## 4. 不变量
 

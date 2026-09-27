@@ -1,0 +1,126 @@
+# 宿主接入规范：接触契约（M0-B / B1）
+
+内核**不做几何查询**（零几何依赖）。宿主在自己的物理世界里执行 broadphase / narrowphase，
+把结果整理成定容的 `CollisionSnapshot`；内核只读该快照（规范 §5.1 A5）。本文件规定这三件
+交付物的契约与坐标约定；接触的去抖、预算、力加总与调试属后续交付（B6）。
+
+## 1. 三件交付物
+
+| 交付物 | 位置 | 作用 |
+|---|---|---|
+| 接触契约 | `cbl/contact/ContactTypes.h`、`cbl/contact/CollisionSnapshot.h` | 热/冷分区的定标整数布局、**扁平接触池 + 每 actor 索引**、两级确定性溢出与校验 |
+| 查询请求 | `cbl/contact/ProbeRequest.h` | 宿主 broadphase 的输入：SoA 探针批次（形状、半径、本步与上一步位置、Overlap/Sweep） |
+| 坐标约定 | `cbl/contact/HostConvention.h`、`cbl/contact/SupportPolicy.h` | 带符号轴置换 + 有理尺度、伪向量方向语义、支撑判定默认值 |
+
+### 1.1 快照的存储组织
+
+旧口径「每 actor 预留 32 条接触」会让快照固定占 64 × 2312 B = **148 KB**，而多数 actor
+每帧只有 1–4 条接触，浪费 10–30× 带宽。现在改为**两个连续池 + 一张每 actor 索引**：
+
+```text
+ActorContactIndex ActorIndex[MaxActors];   // 16 B/actor：FirstContact + ContactCount + Flags
+ContactHot        HotPool[MaxContacts];    // 聚合阶段只走这里
+ContactCold       ColdPool[MaxContacts];   // 与热区同索引配对
+```
+
+- 同一 actor 的接触在两个池里都是一段**连续区间**，不同 actor 的区间互不重叠；
+  两个远 actor 交替写入也各自保持连续（写入器负责维护）。
+- 快照是编译期模板：`CollisionSnapshotT<MaxActors, MaxContacts>`，默认别名
+  `CollisionSnapshot = CollisionSnapshotT<64, 512>`（**37,928 B**，比旧值小 3.9×）。
+- 宿主用 `GetSnapshotBytesFor(capacity)` 精确算内存；双缓冲时 ×2。
+
+| 规模 | 池大小 | 字节数 |
+|---|---|---|
+| 64 actor × 8 条 | 512 | 37,928 B（默认） |
+| 256 actor × 8 条 | 2,048 | 151,592 B |
+| 1024 actor × 8 条 | 8,192 | 606,248 B |
+| 256 actor（默认池） | 512 | 41,000 B |
+| 1024 actor（默认池） | 512 | 53,288 B |
+
+若必须把默认压进 32 KB：72 B/条 ⇒ 512 条光池就 36,864 B，32 KB 内最多约 432 条
+（`CollisionSnapshotT<64, 432>` = 32,168 B）。默认取 512 是为了同时覆盖
+「64 actor 各 8 条」与「16 actor 各 32 条」两个目标场景。
+
+### 1.2 内容哈希与写入顺序
+
+段起点按 actor **首次写入顺序**前缀式分配，因此**原始布局字节会随写入顺序变化**（允许）；
+Unity DOTS 与 Unreal Mass 的查询天然分块/多线程乱序写入，这一点无法避免。
+
+`ComputeContentHash(snapshot, seed = 0)` 给出**与写入顺序无关**的内容哈希，口径是：
+
+1. 前缀折叠 `SchemaVersion` / `ActorCount` / `ContactCount` / `Tick`（不含 `ContentHash` 自身）；
+2. 按 **actorId 升序**遍历有效 actor，逐 actor 折叠 `(actorId, count)`；
+3. 每个 actor 的接触**按 `ContactKey` 升序**折叠规范小端字节（热区 22 B + 冷区 44 B，
+   不含 `Reserved` 对齐填充）；
+4. **禁止**直接对整块池字节做哈希——那是布局哈希，会随写入顺序变化。
+
+结论：*布局字节可以随写入顺序变（允许）；`ContentHash` 与内核求解结果都不随写入顺序变（保证）*。
+内核只依赖每个 actor 的接触集合，池里段的位置对语义无影响。需要**字节级规范化日志**的宿主
+（M1 接触日志）要么按 actorId 升序写入，要么等 B6 的 `FinalizeSnapshot` 规范化步骤。
+
+## 2. 接入步骤
+
+1. **选约定**：按引擎选 `MakeUnityConvention()` / `MakeGodotConvention()` /
+   `MakeUnrealConvention()`，或在启动期用 `ValidateConvention()` 自检自定义的 `AxisMap`
+   （合法置换、`|det| = 1`、up 轴落到内核 Z、尺度为正）。
+2. **选容量**：默认 `CollisionSnapshot` 即可；更大世界用 `CollisionSnapshotT<A, C>`，
+   内存用 `GetSnapshotBytesFor(A, C)` 精确计算。
+3. **凑批次**：把本 tick 需要查询的探针（`DefaultMaxActors × MaxProbesPerActor` 以内）写成
+   `ProbeRequestBatch`：位置与半径是 1/2^24 定标整数，送入前经 `TransformPositionToKernel`
+   （向量用 `TransformVectorToKernel`，角量用 `TransformPseudoVectorToKernel`）。
+4. **跑查询**：宿主在自己的物理世界执行 `Overlap`（只在本步末端）或 `Sweep`
+   （从 `PreviousPosition` 到 `Position`，回填 `Tau`）。所有位置都应带 `contactOffset`
+   对应的皮肤距离，查询结果不要穿过 CCD 的连续检测。
+5. **回填快照**：每条接触用 `PushActorContact(snapshot, actor, hot, cold)` 写入——
+   它负责段增长、段内全序与两级溢出，返回 `EContactPushResult`：
+   `Added` / `Replaced`（actor 内满，替换段尾最浅）/ `Rejected`（actor 内满且新接触更浅）/
+   `PoolFull`（全局池满，确定性拒绝）/ `InvalidActor`。
+   段起点由首次写入顺序决定；**并发查询的宿主建议「分块查询 → 各自暂存 → 按 actorId 升序提交」**，
+   这只是性能/日志建议，**不是正确性要求**——`ComputeContentHash` 与内核结果已与写入顺序无关。
+6. **复用缓冲区**：一帧结束后用 `ResetSnapshot(snapshot)` 只清「头 + 已用索引/池区间」，
+   成本 O(已用 actor + 已用接触)，而不是 O(整个快照)。
+7. **交给内核**：求解层读取时先用 `ValidateSnapshot()` 校验版本、计数与段区间；用
+   `GetActorContacts(snapshot, actor)` 取 `{Hot, Cold, Count}` 连续段视图，越界返回
+   `nullptr` / 空段，不抛异常。聚合阶段只遍历热区。
+8. **回归**：空快照必须对既有 `Impulse::Step` 零扰动
+   （`ContactContract.EmptySnapshotDoesNotPerturbImpulseStep`）。
+
+## 3. HostConvention 三引擎映射表
+
+内核坐标系恒为**右手系、Z 向上**（重力沿 −Z）。`AxisMap` 的定义是
+`kernel_i = sign(AxisMap[i]) * host_{|AxisMap[i]|−1}`：
+
+| 引擎 | `EUpAxis` | `EHandedness` | `AxisMap` | 位置（内核 ← 宿主） | `det` | 尺度 |
+|---|---|---|---|---|---|---|
+| Unity | Y | Left | `{1, 3, 2}` | `(x, y, z) = (hx, hz, hy)` | −1（镜像） | 1/1 |
+| Godot | Y | Right | `{1, −3, 2}` | `(x, y, z) = (hx, −hz, hy)` | +1（保手性） | 1/1 |
+| Unreal | Z | Left | `{1, −2, 3}` | `(x, y, z) = (hx, −hy, hz)` | −1（镜像） | 1/100（1 uu = 1 cm） |
+| 内核自身 | Z | Right | `{1, 2, 3}` | 恒等 | +1 | 1/1 |
+
+- 左手宿主必须给镜像置换（`det = −1`），右手宿主必须保手性（`det = +1`）；
+  `ValidateConvention()` 会把这条和 up 轴落点一起校验。
+- 度量换算全程整数：先轴置换（精确），再有理性缩放。除不尽时**舍入到最近、半数远离零**，
+  并饱和到 int64。Unreal 的 1 uu = 1/100 m 下，25 uu 的整数倍可精确往返。
+- **普通向量 vs 伪向量**：位置、速度、位移差按轴置换 + 尺度换算；角速度、角冲量、力矩是
+  伪向量（轴向量），在镜像（`det = −1`）下**额外乘 det 符号**。即「普通向量按轴置换；
+  伪向量（角量）额外乘 det」。漏掉这一步会让 Unity / Unreal 的转向与 Godot 相反，
+  表现为「接入即出碰撞问题」。
+
+## 4. 常见坑列表
+
+| # | 坑 | 说明 | 状态 |
+|---|---|---|---|
+| 1 | `contactOffset` / `restOffset` | 查询半径与皮肤厚度的关系（`MakeSkinWidthForRadius` 取半径 10%） | B6 补齐 |
+| 2 | CCD | 高速旋转/移动下的连续检测与扫掠 τ 的对齐 | B6 补齐 |
+| 3 | trigger vs solid | 触发器不产生接触、不参与支撑 | B6 补齐 |
+| 4 | one-way | 单向面只在 `ESurfaceFlag::OneWay` 与法线侧产生接触 | B6 补齐 |
+| 5 | layer / channel | 宿主 layer 掩码决定查询能命中哪些几何 | B6 补齐 |
+| 6 | kinematic vs dynamic | 运动学表面要给表面速度（`ContactCold::SurfaceVelocity*`） | B6 补齐 |
+| 7 | 引擎胶囊半径与 skin | 引擎胶囊半径 + skin 与内核探针半径的换算 | B6 补齐 |
+| 8 | 宿主查询需批量化 | 逐探针单独查询会打断缓存与 job 批处理；必须凑 `ProbeRequestBatch` | B6 补齐 |
+
+## 5. 探针与去抖（B6 补齐）
+
+## 6. 接触预算与力加总（B6 补齐）
+
+## 7. 调试与可视化（B6 补齐）

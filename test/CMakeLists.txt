@@ -15,6 +15,7 @@ cbl_link_googletest(CBLFrameworkTests)
 # 内核测试：依赖可用性、数据架构、误差预算与一致性（后续阶段继续扩充）。
 if(CBL_BUILD_KERNEL)
     add_executable(CBLKernelTests
+        contact/ContactContractTest.cpp
         consistency/ErrorBudgetTest.cpp
         consistency/FixedGoldenVectorTest.cpp
         consistency/GoldenVectorTest.cpp

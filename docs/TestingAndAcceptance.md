@@ -13,7 +13,7 @@ ctest --test-dir build/out/dev --output-on-failure
 固定 60 Hz 物理率（四档提交率同值）的黄金向量、回放、回滚与误差预算都在 `CBLKernelTests` 里；`KernelConstraints`
 是一条 `cmake -P` 静态检查，覆盖禁用构造与文件头约定。
 
-## 2. 测试清单（截至 M0-A：112 条 = 内核 105 + 框架 6 + KernelConstraints 1）
+## 2. 测试清单（截至 M0-B/B1：147 条 = 内核 140 + 框架 6 + KernelConstraints 1）
 
 | 套件 | 文件 | 覆盖 |
 |---|---|---|
@@ -31,6 +31,7 @@ ctest --test-dir build/out/dev --output-on-failure
 | `ComponentSchema` | `test/ecs/ComponentSchemaTest.cpp` | 契约表自洽、编号只追加、布局与冻结尺寸一致、访问位互斥 |
 | `SystemTable` | `test/ecs/SystemTableTest.cpp` | 自洽性、查找、重复顺序键/未知组件/非确定性被拒、注册顺序无关、Impulse 阶段顺序 |
 | `ConformanceKit` | `test/ecs/ConformanceKitTest.cpp` | AoS / 紧凑字节 / 分块三种存储形状结果逐位一致；重复脚本确定性 |
+| `ContactContract` | `test/contact/ContactContractTest.cpp` | 布局冻结与 `GetSnapshotBytesFor` 容量换算、四类量子边界与饱和、扁平热/冷池的段连续性与缓存局部性、两级确定性溢出（actor 内满 KeepDeepest / 全局池满拒绝）、`ResetSnapshot` 只清已用范围、**与写入顺序无关的 `ContentHash`（升序/降序/交错/分块乱序）**、宿主约定与伪向量 det 方向一致性、空快照对 `Impulse::Step` 零扰动、快照校验与容量边界 |
 | `Replay` | `test/consistency/ReplayTest.cpp` | 重复运行哈希序列一致、交错 == 串行、回放帧字节往返与容量校验 |
 | `Rollback` | `test/consistency/RollbackTest.cpp` | 快照 → 前进 → 回滚 → 重放逐位一致 |
 | `TickRateMatrix` | `test/consistency/TickRateMatrixTest.cpp` | 提交率与调用分组都不改变轨迹、每物理步能量账本 |
@@ -84,14 +85,14 @@ ctest --test-dir build/out/dev --output-on-failure
 
 ## 4. CI 门禁
 
-`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 112 条测试，其中额外显式跑了一步
+`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 147 条测试，其中额外显式跑了一步
 **Fixed-point golden vectors**：定点路径全程整数，黄金向量在 ubuntu / windows / macos 上必须逐位一致，
 这就是跨平台一致性的外部证据（日志里会打印四档提交率的哈希；同总时长下四者相等）。
 
 | 作业 | 内容 | 状态 |
 |---|---|---|
 | `tests` | 三系统构建 + ctest（含定点黄金向量显式步骤） | ✅ 已接入 |
-| `format` | `pip install clang-format==22.1.0` + `git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench'`（当前 106 个文件；**第三方源码不参与**）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
+| `format` | `pip install clang-format==22.1.0` + `git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench'`（当前 112 个文件；**第三方源码不参与**）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
 | `sanitizers` | ubuntu + `-fsanitize=address,undefined` 跑内核测试 | ✅ 已接入（首次运行确认） |
 
 **格式化门禁的版本纪律**：权威配置是仓库根目录的 `.clang-format`，而不同 clang-format 版本会给出

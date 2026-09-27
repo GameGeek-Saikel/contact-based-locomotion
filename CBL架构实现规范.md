@@ -1589,6 +1589,7 @@ core/include/cbl/        core/src/
   consistency/ 哈希、快照、回放帧、黄金向量 consistency/
   ecs/       ECS 接入契约（组件/系统表）   ecs/
   input/     输入快照
+  contact/   接触契约（快照、探针请求、宿主坐标约定、支撑策略）
   time/      提交率（TickConfig）、物理率与闭式调度（StepSchedule）、时钟（TickClock）
 test/       gtest 验收（112 条 ctest）
 bench/      微基准（CBL_BUILD_BENCH=ON）：单步成本、AoS 吞吐、多线程扩展性

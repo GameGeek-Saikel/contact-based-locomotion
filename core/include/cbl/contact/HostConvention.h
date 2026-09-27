@@ -1,0 +1,482 @@
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file HostConvention.h
+ * @brief 宿主坐标约定：带符号轴置换 + 有理尺度，以及精确的定点换算（规范 §16.2 contact/）。
+ *
+ * 内核坐标系恒为**右手系、Z 向上**（与既有内核及测试场景一致：重力沿 −Z）。宿主把
+ * 自己的坐标送到内核前，必须经过一次「轴置换 + 手性修正 + 度量换算」。前两者用
+ * @ref HostConvention::AxisMap 表达：
+ * @code
+ *   kernel_i = sign(AxisMap[i]) * host_{|AxisMap[i]| - 1}
+ * @endcode
+ * 取值 ±1/±2/±3 分别指向宿主的 X/Y/Z 分量；@c AxisMap 必须是一个合法置换（每个
+ * |值| 恰好出现一次），其行列式 det = ±1：右手宿主用 det = +1（保手性），左手宿主
+ * 用 det = −1（镜像一次转成右手内核系）。@ref EUpAxis 与 @ref EHandedness 是声明性
+ * 元数据，@ref ValidateConvention 用它交叉校验 @c AxisMap，防止「轴对了但手性写反」。
+ *
+ * 度量换算用有理数 @c ScaleNumerator / @c ScaleDenominator：1 宿主单位 = Num/Den 米。
+ * Unreal 的 1 uu = 0.01 m ⇒ 1/100；Unity / Godot 的 1 单位 = 1 m ⇒ 1/1。换算全程整数，
+ * **不引入浮点**：先轴置换（精确），再有理性缩放；除不尽时舍入到最近、半数远离零，
+ * 并饱和到 int64。换算的输入输出都是 1/2^24 的定标整数（宿主单位与米同刻度）。
+ *
+ * **向量 vs 伪向量**：位置、速度、力矩臂这类普通向量按轴置换 + 尺度换算；角速度、角冲量、
+ * 力矩这类**伪向量（轴向量）**在镜像变换（det = −1）下还要额外乘 det 符号，否则左右手
+ * 宿主的转向会相反。@ref TransformPseudoVectorToKernel / @ref TransformPseudoVectorToHost
+ * 承担这一步。
+ */
+
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <type_traits>
+
+namespace Cbl::Kernel::Contact
+{
+    /** 宿主 up 轴；内核恒为 Z 上。 */
+    enum class EUpAxis : std::uint8_t
+    {
+        /** Z 轴向上（Unreal、多数 CAD/仿真后端）。 */
+        Z = 0,
+
+        /** Y 轴向上（Unity、Godot）。 */
+        Y = 1,
+    };
+
+    /** 宿主手性。 */
+    enum class EHandedness : std::uint8_t
+    {
+        /** 右手系：AxisMap 必须保手性（det = +1）。 */
+        Right = 0,
+
+        /** 左手系：AxisMap 必须镜像一次（det = −1）。 */
+        Left = 1,
+    };
+
+    /** 宿主坐标约定。 */
+    struct HostConvention
+    {
+        /**
+         * 带符号轴置换：@c kernel_i = sign(AxisMap[i]) * host_{|AxisMap[i]|−1}。
+         * 默认恒等（内核坐标系本身）。
+         */
+        std::int8_t AxisMap[3]{1, 2, 3};
+
+        /** 声明性 up 轴；校验 AxisMap 的 up 分量是否落到内核 Z。 */
+        EUpAxis Up{EUpAxis::Z};
+
+        /** 声明性手性；校验 AxisMap 的行列式符号。 */
+        EHandedness Handedness{EHandedness::Right};
+
+        /** 尺度分子：1 宿主单位 = Num/Den 米。 */
+        std::int32_t ScaleNumerator{1};
+
+        /** 尺度分母：恒为正。 */
+        std::int32_t ScaleDenominator{1};
+    };
+
+    /** @note 实测 16 字节、4 字节对齐。 */
+    static_assert(sizeof(HostConvention) == 16U, "宿主约定必须是 16 字节（3 + 1 + 1 + 填充 + 2×int32）");
+    static_assert(alignof(HostConvention) == 4U, "宿主约定按 4 字节对齐");
+    static_assert(offsetof(HostConvention, AxisMap) == 0U, "字段序被冻结：AxisMap 位于第 0 字节");
+    static_assert(offsetof(HostConvention, Up) == 3U, "字段序被冻结：Up 位于第 3 字节");
+    static_assert(offsetof(HostConvention, Handedness) == 4U, "字段序被冻结：Handedness 位于第 4 字节");
+    static_assert(offsetof(HostConvention, ScaleNumerator) == 8U, "字段序被冻结：ScaleNumerator 位于第 8 字节");
+    static_assert(offsetof(HostConvention, ScaleDenominator) == 12U, "字段序被冻结：ScaleDenominator 位于第 12 字节");
+    static_assert(std::is_trivially_copyable_v<HostConvention>, "宿主约定必须可平凡复制");
+    static_assert(std::is_standard_layout_v<HostConvention>, "宿主约定必须是标准布局");
+
+    /** 定标三分量；输入输出都是 1/2^24 定标整数。 */
+    struct RawVector3
+    {
+        /** X 分量。 */
+        std::int64_t X{0};
+
+        /** Y 分量。 */
+        std::int64_t Y{0};
+
+        /** Z 分量。 */
+        std::int64_t Z{0};
+    };
+
+    static_assert(sizeof(RawVector3) == 24U, "定标三分量必须是 24 字节");
+    static_assert(alignof(RawVector3) == 8U, "定标三分量按 8 字节对齐");
+    static_assert(std::is_trivially_copyable_v<RawVector3>, "定标三分量必须可平凡复制");
+
+    /** 宿主约定校验错误码。 */
+    enum class EHostConventionError : std::uint32_t
+    {
+        /** 通过。 */
+        None = 0U,
+
+        /** AxisMap 不是合法带符号置换（分量越界或重复）。 */
+        InvalidAxisMap = 1U,
+
+        /** up 轴没有映射到内核 up 轴（Z）。 */
+        UpAxisMismatch = 2U,
+
+        /** AxisMap 的行列式符号与声明的 Handedness 不符。 */
+        HandednessMismatch = 3U,
+
+        /** 尺度分子或分母非正。 */
+        InvalidScale = 4U,
+    };
+
+    /** @return 分量幅值（1..3）；越界时返回 0。 */
+    [[nodiscard]] constexpr std::int32_t GetAxisMagnitude(std::int8_t InAxis) noexcept
+    {
+        if (InAxis == 0)
+        {
+            return 0;
+        }
+        return InAxis < 0 ? -static_cast<std::int32_t>(InAxis) : static_cast<std::int32_t>(InAxis);
+    }
+
+    /**
+     * @brief 分量幅值转 0 基下标。
+     *
+     * 非法约定（@ref ValidateConvention 未通过）下退化为下标 0，避免越界读；结果无意义，
+     * 但不会触发 UB。变换函数因此可以安全地被宿主在启动期试探性调用。
+     */
+    [[nodiscard]] constexpr std::int32_t GetAxisIndex(std::int8_t InAxis) noexcept
+    {
+        const std::int32_t index{GetAxisMagnitude(InAxis) - 1};
+        return (index < 0) || (index > 2) ? 0 : index;
+    }
+
+    /**
+     * @brief 轴置换的行列式，取值 ±1（非法置换时结果无意义）。
+     *
+     * 行列式 =（置换奇偶性）×（各分量符号之积）。右手宿主应得 +1、左手 −1。
+     */
+    [[nodiscard]] constexpr std::int32_t GetAxisDeterminant(const HostConvention& InConvention) noexcept
+    {
+        std::int32_t permutation[3]{0, 0, 0};
+        std::int32_t sign{1};
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const std::int8_t value{InConvention.AxisMap[axis]};
+            permutation[axis] = GetAxisMagnitude(value) - 1;
+            if (value < 0)
+            {
+                sign = -sign;
+            }
+        }
+
+        std::int32_t inversions{0};
+        for (int left = 0; left < 3; ++left)
+        {
+            for (int right = left + 1; right < 3; ++right)
+            {
+                if (permutation[left] > permutation[right])
+                {
+                    ++inversions;
+                }
+            }
+        }
+        const std::int32_t parity{(inversions % 2) == 0 ? 1 : -1};
+        return sign * parity;
+    }
+
+    /**
+     * @brief 校验约定的轴置换、up 轴、手性与尺度。
+     *
+     * 校验顺序：AxisMap 合法性 → up 轴落点 → 手性符号 → 尺度。
+     *
+     * @param InConvention 待校验约定。
+     * @return 首个不满足的规则；全部满足时返回 @c EHostConventionError::None。
+     */
+    [[nodiscard]] constexpr EHostConventionError ValidateConvention(const HostConvention& InConvention) noexcept
+    {
+        bool seen[3]{false, false, false};
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const std::int32_t magnitude{GetAxisMagnitude(InConvention.AxisMap[axis])};
+            if ((magnitude < 1) || (magnitude > 3))
+            {
+                return EHostConventionError::InvalidAxisMap;
+            }
+            if (seen[magnitude - 1])
+            {
+                return EHostConventionError::InvalidAxisMap;
+            }
+            seen[magnitude - 1] = true;
+        }
+
+        const std::int32_t upIndex{InConvention.Up == EUpAxis::Z ? 2 : 1};
+        if ((GetAxisMagnitude(InConvention.AxisMap[2]) - 1) != upIndex)
+        {
+            return EHostConventionError::UpAxisMismatch;
+        }
+
+        const std::int32_t expected{InConvention.Handedness == EHandedness::Right ? 1 : -1};
+        if (GetAxisDeterminant(InConvention) != expected)
+        {
+            return EHostConventionError::HandednessMismatch;
+        }
+
+        if ((InConvention.ScaleNumerator <= 0) || (InConvention.ScaleDenominator <= 0))
+        {
+            return EHostConventionError::InvalidScale;
+        }
+        return EHostConventionError::None;
+    }
+
+    /** @return 饱和取反；INT64 最小值取反饱和到最大值而不是回绕。 */
+    [[nodiscard]] constexpr std::int64_t NegateSaturated(std::int64_t InValue) noexcept
+    {
+        return InValue == std::numeric_limits<std::int64_t>::lowest() ? std::numeric_limits<std::int64_t>::max()
+                                                                      : -InValue;
+    }
+
+    /**
+     * @brief 有理缩放：原始值 × Num/Den，舍入到最近（半数远离零），饱和到 int64。
+     *
+     * 全程无符号幅值运算，先整除再处理余数，避免溢出；分子分母非正时返回 0。
+     *
+     * @param InRaw 待缩放值。
+     * @param InNumerator 分子，恒正。
+     * @param InDenominator 分母，恒正。
+     * @return 缩放后的值。
+     */
+    [[nodiscard]] constexpr std::int64_t ScaleRawNearest(std::int64_t InRaw,
+                                                         std::int32_t InNumerator,
+                                                         std::int32_t InDenominator) noexcept
+    {
+        if ((InNumerator <= 0) || (InDenominator <= 0))
+        {
+            return 0;
+        }
+
+        const bool negative{InRaw < 0};
+        const std::uint64_t magnitude{negative ? (0ULL - static_cast<std::uint64_t>(InRaw))
+                                               : static_cast<std::uint64_t>(InRaw)};
+        const std::uint64_t numerator{static_cast<std::uint64_t>(InNumerator)};
+        const std::uint64_t denominator{static_cast<std::uint64_t>(InDenominator)};
+
+        const std::uint64_t quotient{magnitude / denominator};
+        const std::uint64_t remainder{magnitude % denominator};
+        const std::uint64_t saturated{negative ? 0x8000000000000000ULL : 0x7FFFFFFFFFFFFFFFULL};
+        if (quotient > (0xFFFFFFFFFFFFFFFFULL / numerator))
+        {
+            return negative ? std::numeric_limits<std::int64_t>::lowest() : std::numeric_limits<std::int64_t>::max();
+        }
+
+        const std::uint64_t whole{quotient * numerator};
+        // remainder < denominator ≤ 2^31−1，numerator ≤ 2^31−1 ⇒ 乘积 < 2^62，不会溢出。
+        const std::uint64_t tailNumerator{remainder * numerator};
+        std::uint64_t rounded{tailNumerator / denominator};
+        const std::uint64_t residual{tailNumerator % denominator};
+        if (residual >= (denominator - residual))
+        {
+            // 半数远离零：余数达到半个分母时向上取整。
+            ++rounded;
+        }
+
+        if (whole > (0xFFFFFFFFFFFFFFFFULL - rounded))
+        {
+            return negative ? std::numeric_limits<std::int64_t>::lowest() : std::numeric_limits<std::int64_t>::max();
+        }
+
+        const std::uint64_t result{whole + rounded};
+        const std::uint64_t clamped{result > saturated ? saturated : result};
+        return negative ? static_cast<std::int64_t>(0ULL - clamped) : static_cast<std::int64_t>(clamped);
+    }
+
+    /** @return 三分量各自有理缩放。 */
+    [[nodiscard]] constexpr RawVector3 ScaleRaw3(const RawVector3& InValue,
+                                                 std::int32_t InNumerator,
+                                                 std::int32_t InDenominator) noexcept
+    {
+        RawVector3 scaled{};
+        scaled.X = ScaleRawNearest(InValue.X, InNumerator, InDenominator);
+        scaled.Y = ScaleRawNearest(InValue.Y, InNumerator, InDenominator);
+        scaled.Z = ScaleRawNearest(InValue.Z, InNumerator, InDenominator);
+        return scaled;
+    }
+
+    /** @return 按 AxisMap 把宿主分量置换到内核系（不含缩放与手性符号以外的修正）。 */
+    [[nodiscard]] constexpr RawVector3 SwizzleToKernel(const HostConvention& InConvention,
+                                                       const RawVector3& InHost) noexcept
+    {
+        const std::int64_t input[3]{InHost.X, InHost.Y, InHost.Z};
+        std::int64_t output[3]{0, 0, 0};
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const std::int8_t value{InConvention.AxisMap[axis]};
+            const std::int64_t component{input[GetAxisIndex(value)]};
+            output[axis] = value < 0 ? NegateSaturated(component) : component;
+        }
+
+        RawVector3 kernel{};
+        kernel.X = output[0];
+        kernel.Y = output[1];
+        kernel.Z = output[2];
+        return kernel;
+    }
+
+    /** @return 按 AxisMap 的逆把内核分量置换回宿主系。 */
+    [[nodiscard]] constexpr RawVector3 SwizzleToHost(const HostConvention& InConvention,
+                                                     const RawVector3& InKernel) noexcept
+    {
+        const std::int64_t input[3]{InKernel.X, InKernel.Y, InKernel.Z};
+        std::int64_t output[3]{0, 0, 0};
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            const std::int8_t value{InConvention.AxisMap[axis]};
+            output[GetAxisIndex(value)] = value < 0 ? NegateSaturated(input[axis]) : input[axis];
+        }
+
+        RawVector3 host{};
+        host.X = output[0];
+        host.Y = output[1];
+        host.Z = output[2];
+        return host;
+    }
+
+    /**
+     * @brief 宿主位置（1/2^24 宿主单位）→ 内核位置（1/2^24 m）。
+     *
+     * 轴置换精确无误差；有理性缩放除不尽时舍入到最近、半数远离零。
+     */
+    [[nodiscard]] constexpr RawVector3 TransformPositionToKernel(const HostConvention& InConvention,
+                                                                 std::int64_t InHostX,
+                                                                 std::int64_t InHostY,
+                                                                 std::int64_t InHostZ) noexcept
+    {
+        RawVector3 host{};
+        host.X = InHostX;
+        host.Y = InHostY;
+        host.Z = InHostZ;
+        return ScaleRaw3(
+            SwizzleToKernel(InConvention, host), InConvention.ScaleNumerator, InConvention.ScaleDenominator);
+    }
+
+    /**
+     * @brief 宿主向量 → 内核向量（不含平移，故与位置换算同式）。
+     *
+     * 分量不重归一化：向量语义（速度、位移差）必须与位置保持同一线性映射。
+     */
+    [[nodiscard]] constexpr RawVector3 TransformVectorToKernel(const HostConvention& InConvention,
+                                                               std::int64_t InHostX,
+                                                               std::int64_t InHostY,
+                                                               std::int64_t InHostZ) noexcept
+    {
+        return TransformPositionToKernel(InConvention, InHostX, InHostY, InHostZ);
+    }
+
+    /**
+     * @brief 内核位置（1/2^24 m）→ 宿主位置（1/2^24 宿主单位）。
+     *
+     * 先按 Den/Num 缩放，再做轴置换的逆；除不尽时同样舍入到最近、半数远离零。
+     */
+    [[nodiscard]] constexpr RawVector3 TransformPositionToHost(const HostConvention& InConvention,
+                                                               std::int64_t InKernelX,
+                                                               std::int64_t InKernelY,
+                                                               std::int64_t InKernelZ) noexcept
+    {
+        RawVector3 kernel{};
+        kernel.X = InKernelX;
+        kernel.Y = InKernelY;
+        kernel.Z = InKernelZ;
+        return SwizzleToHost(InConvention,
+                             ScaleRaw3(kernel, InConvention.ScaleDenominator, InConvention.ScaleNumerator));
+    }
+
+    /** @return 内核向量 → 宿主向量（不含平移，故与位置换算同式）。 */
+    [[nodiscard]] constexpr RawVector3 TransformVectorToHost(const HostConvention& InConvention,
+                                                             std::int64_t InKernelX,
+                                                             std::int64_t InKernelY,
+                                                             std::int64_t InKernelZ) noexcept
+    {
+        return TransformPositionToHost(InConvention, InKernelX, InKernelY, InKernelZ);
+    }
+
+    /**
+     * @brief 宿主伪向量（角速度 / 角冲量 / 力矩）→ 内核伪向量。
+     *
+     * 在普通向量换算的基础上额外乘 AxisMap 的行列式：镜像（det = −1）下伪向量相对
+     * 向量多一次符号翻转，保证「绕宿主 up 轴的正向旋转」在三个约定下都映到内核 +Z。
+     *
+     * @note 角速度是无量纲量；若宿主长度刻度不是 1:1，请为它单独使用尺度 1/1 的约定，
+     *       或按物理量纲自行分离长度尺度（力矩、角冲量才需要长度尺度）。
+     */
+    [[nodiscard]] constexpr RawVector3 TransformPseudoVectorToKernel(const HostConvention& InConvention,
+                                                                     std::int64_t InHostX,
+                                                                     std::int64_t InHostY,
+                                                                     std::int64_t InHostZ) noexcept
+    {
+        RawVector3 host{};
+        host.X = InHostX;
+        host.Y = InHostY;
+        host.Z = InHostZ;
+        RawVector3 kernel{SwizzleToKernel(InConvention, host)};
+        if (GetAxisDeterminant(InConvention) < 0)
+        {
+            kernel.X = NegateSaturated(kernel.X);
+            kernel.Y = NegateSaturated(kernel.Y);
+            kernel.Z = NegateSaturated(kernel.Z);
+        }
+        return ScaleRaw3(kernel, InConvention.ScaleNumerator, InConvention.ScaleDenominator);
+    }
+
+    /** @return 内核伪向量 → 宿主伪向量；同样额外乘行列式符号。 */
+    [[nodiscard]] constexpr RawVector3 TransformPseudoVectorToHost(const HostConvention& InConvention,
+                                                                   std::int64_t InKernelX,
+                                                                   std::int64_t InKernelY,
+                                                                   std::int64_t InKernelZ) noexcept
+    {
+        RawVector3 kernel{};
+        kernel.X = InKernelX;
+        kernel.Y = InKernelY;
+        kernel.Z = InKernelZ;
+        if (GetAxisDeterminant(InConvention) < 0)
+        {
+            kernel.X = NegateSaturated(kernel.X);
+            kernel.Y = NegateSaturated(kernel.Y);
+            kernel.Z = NegateSaturated(kernel.Z);
+        }
+        return SwizzleToHost(InConvention,
+                             ScaleRaw3(kernel, InConvention.ScaleDenominator, InConvention.ScaleNumerator));
+    }
+
+    /**
+     * @brief Unity 约定：Y 上、左手系、1 单位 = 1 m。
+     *
+     * AxisMap {1, 3, 2} ⇒ 内核 (x, y, z) = 宿主 (x, z, y)，det = −1。
+     */
+    [[nodiscard]] constexpr HostConvention MakeUnityConvention() noexcept
+    {
+        return HostConvention{{1, 3, 2}, EUpAxis::Y, EHandedness::Left, 1, 1};
+    }
+
+    /**
+     * @brief Godot 约定：Y 上、右手系、1 单位 = 1 m。
+     *
+     * AxisMap {1, −3, 2} ⇒ 内核 (x, y, z) = 宿主 (x, −z, y)，det = +1。
+     */
+    [[nodiscard]] constexpr HostConvention MakeGodotConvention() noexcept
+    {
+        return HostConvention{{1, -3, 2}, EUpAxis::Y, EHandedness::Right, 1, 1};
+    }
+
+    /**
+     * @brief Unreal 约定：Z 上、左手系、1 uu = 1 cm（1/100 m）。
+     *
+     * AxisMap {1, −2, 3} ⇒ 内核 (x, y, z) = 宿主 (x, −y, z)，det = −1。
+     */
+    [[nodiscard]] constexpr HostConvention MakeUnrealConvention() noexcept
+    {
+        return HostConvention{{1, -2, 3}, EUpAxis::Z, EHandedness::Left, 1, 100};
+    }
+
+    /** @return 内核自身约定：恒等轴置换、Z 上、右手系、1 m。 */
+    [[nodiscard]] constexpr HostConvention MakeKernelConvention() noexcept
+    {
+        return HostConvention{{1, 2, 3}, EUpAxis::Z, EHandedness::Right, 1, 1};
+    }
+}  // namespace Cbl::Kernel::Contact
