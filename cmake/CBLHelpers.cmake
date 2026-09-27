@@ -186,19 +186,19 @@ function(cbl_add_kernel_constraint_check InTarget)
         )
         set_tests_properties(KernelConstraints PROPERTIES LABELS "kernel;constraints")
 
-        # 死常量扫描：本地可执行的"未使用 constexpr"守卫（详见 scripts/lint-dead-constants.ps1）。
-        # 本机只有 MSVC，GCC/clang 只跑 CI；这条与 KernelConstraints 一起把"本地过、CI 炸"的
-        # 静态盲区前移。CI 三个系统的 runner 都自带 pwsh。
+        # 源码模式扫描：本地可执行的静态守卫清单（[[nodiscard]] void、死常量，见
+        # scripts/lint-source-patterns.ps1）。本机只有 MSVC，GCC/clang 只跑 CI；这条与
+        # KernelConstraints 一起把"本地过、CI 炸"的静态盲区前移。CI 三个系统的 runner 都自带 pwsh。
         find_program(CBL_PWSH_EXECUTABLE NAMES pwsh powershell)
         if(CBL_PWSH_EXECUTABLE)
-            add_test(NAME DeadConstants
+            add_test(NAME SourcePatterns
                 COMMAND "${CBL_PWSH_EXECUTABLE}" -NoProfile
-                    -File "${CMAKE_SOURCE_DIR}/scripts/lint-dead-constants.ps1"
+                    -File "${CMAKE_SOURCE_DIR}/scripts/lint-source-patterns.ps1"
                     -Root "${CMAKE_SOURCE_DIR}"
             )
-            set_tests_properties(DeadConstants PROPERTIES LABELS "kernel;constraints")
+            set_tests_properties(SourcePatterns PROPERTIES LABELS "kernel;constraints")
         else()
-            message(WARNING "未找到 pwsh/powershell：DeadConstants 死常量门禁未注册。")
+            message(WARNING "未找到 pwsh/powershell：SourcePatterns 源码模式门禁未注册。")
         endif()
     endif()
 endfunction()

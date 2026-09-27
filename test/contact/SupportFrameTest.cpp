@@ -75,8 +75,8 @@ namespace Cbl::Kernel::Tests
             return std::memcmp(&InLeft, &InRight, sizeof(SupportFrame)) == 0;
         }
 
-        /** @return 反量化并归一化后的法线方向（测试侧浮点，仅用于几何断言）。 */
-        [[nodiscard]] void DequantizeNormal(const ContactHot& InHot, double& OutX, double& OutY, double& OutZ) noexcept
+        /** 反量化并归一化后的法线方向（测试侧浮点，仅用于几何断言）；结果由出参回写。 */
+        void DequantizeNormal(const ContactHot& InHot, double& OutX, double& OutY, double& OutZ) noexcept
         {
             OutX = Contact::DequantizeNormalAxis(InHot.NormalX);
             OutY = Contact::DequantizeNormalAxis(InHot.NormalY);
@@ -90,8 +90,8 @@ namespace Cbl::Kernel::Tests
             }
         }
 
-        /** @return 帧法线（反量化并归一化）。 */
-        [[nodiscard]] void FrameNormal(const SupportFrame& InFrame, double& OutX, double& OutY, double& OutZ) noexcept
+        /** 帧法线（反量化并归一化）；结果由出参回写。 */
+        void FrameNormal(const SupportFrame& InFrame, double& OutX, double& OutY, double& OutZ) noexcept
         {
             OutX = static_cast<double>(InFrame.NormalX) * Contact::NormalQuantum;
             OutY = static_cast<double>(InFrame.NormalY) * Contact::NormalQuantum;
@@ -105,8 +105,8 @@ namespace Cbl::Kernel::Tests
             }
         }
 
-        /** @return 单位化后的生成器法线。 */
-        [[nodiscard]] void UnitNormalOf(const ContactHot& InHot, double& OutX, double& OutY, double& OutZ) noexcept
+        /** 单位化后的生成器法线；结果由出参回写。 */
+        void UnitNormalOf(const ContactHot& InHot, double& OutX, double& OutY, double& OutZ) noexcept
         {
             DequantizeNormal(InHot, OutX, OutY, OutZ);
         }

@@ -11,9 +11,9 @@ ctest --test-dir build/out/dev --output-on-failure
 ```
 
 固定 60 Hz 物理率（四档提交率同值）的黄金向量、回放、回滚与误差预算都在 `CBLKernelTests` 里；`KernelConstraints`
-是一条 `cmake -P` 静态检查，覆盖禁用构造与文件头约定；`DeadConstants` 是一条 PowerShell 死常量扫描。
+是一条 `cmake -P` 静态检查，覆盖禁用构造与文件头约定；`SourcePatterns` 是一条 PowerShell 源码模式扫描（`[[nodiscard]] void`、死常量）。
 
-## 2. 测试清单（截至 M0-B/B4：221 条 = 内核 213 + 框架 6 + KernelConstraints 1 + DeadConstants 1）
+## 2. 测试清单（截至 M0-B/B4：221 条 = 内核 213 + 框架 6 + KernelConstraints 1 + SourcePatterns 1）
 
 | 套件 | 文件 | 覆盖 |
 |---|---|---|
@@ -42,7 +42,7 @@ ctest --test-dir build/out/dev --output-on-failure
 | `GoldenVector` | `test/consistency/GoldenVectorTest.cpp` | 四档提交率折叠哈希回归锁（同总时长下同值） |
 | `Framework` | `test/framework/FrameworkSanityTest.cpp` | C++20、固定宽度类型、紧凑数据块、`std::optional` 错误通道、`enum class` 底层类型 |
 | `KernelConstraints` | `cmake/CheckKernelConstraints.cmake` | 禁用异常 / RTTI / 长双精度 / C 风格转换 / `using namespace` / 随机源 / 挂钟 / 超越函数 / 非标准扩展；**`std::numeric_limits` 不得出现在比较表达式中**（GCC `-Werror=type-limits` 盲区，合法饱和检查用 `// CBL-ALLOW:` 豁免）；文件头与 `#pragma once`；依赖白名单 |
-| `DeadConstants` | `scripts/lint-dead-constants.ps1` | 死常量扫描：`core/`、`test/`、`bench/`、`demo/src/` 下定义了但全树未使用的 `constexpr` 常量（只报可疑项、不自动删；公共契约常量用 `// CBL-ALLOW:` 豁免） |
+| `SourcePatterns` | `scripts/lint-source-patterns.ps1` | 源码模式扫描（可扩展规则清单）：`[[nodiscard]]` 应用于 `void` 返回类型（GCC `-Werror=attributes` / clang `-Wignored-attributes` 盲区），以及 `core/`、`test/`、`bench/`、`demo/src/` 下定义了但全树未使用的 `constexpr` 常量；只报不删，行内 `// CBL-ALLOW:` 与 `-Allow <正则>` 均可豁免 |
 
 ### 2.1 误差预算实测（`ErrorBudgetTest` 打印，60 Hz 物理率）
 
@@ -92,7 +92,7 @@ ctest --test-dir build/out/dev --output-on-failure
 
 ## 4. CI 门禁
 
-`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 221 条测试（内核 213 + 框架 6 + `KernelConstraints` 1 + `DeadConstants` 1），其中额外显式跑了一步
+`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 221 条测试（内核 213 + 框架 6 + `KernelConstraints` 1 + `SourcePatterns` 1），其中额外显式跑了一步
 **Fixed-point golden vectors**：定点路径全程整数，黄金向量在 ubuntu / windows / macos 上必须逐位一致，
 这就是跨平台一致性的外部证据（日志里会打印四档提交率的哈希；同总时长下四者相等）。
 
