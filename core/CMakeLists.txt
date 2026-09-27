@@ -6,6 +6,7 @@
 # @brief 引擎无关内核库：规范化状态、量化、时间、积分与 ECS 契约。
 
 add_library(CBLKernel STATIC
+    src/authority/AuthorityGrant.cpp
     src/consistency/HashBytes.cpp
     src/consistency/StateHash.cpp
     src/ecs/SystemTable.cpp

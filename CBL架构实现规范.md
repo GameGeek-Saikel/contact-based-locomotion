@@ -1589,6 +1589,7 @@ core/include/cbl/        core/src/
   consistency/ 哈希、快照、回放帧、黄金向量 consistency/
   ecs/       ECS 接入契约（组件/系统表）   ecs/
   input/     输入快照
+  authority/ 权威授权（AuthorityGrant、四条仲裁规则、确定性仲裁）
   contact/   接触契约（快照、探针请求、宿主坐标约定、支撑策略）
   time/      提交率（TickConfig）、物理率与闭式调度（StepSchedule）、时钟（TickClock）
 test/       gtest 验收（112 条 ctest）
@@ -1667,6 +1668,8 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
   依据「有经认证的实现就不自研」的复用策略；见 `docs/ReuseAndDependencies.md`。
 - `RelockDown` 只作用于速率与角速度：位置向下重锁会产生每周期 `q_p/2` 的单向漂移
   （10 秒约 1.22 mm），因此内核禁止对位置重锁。
+- §15.1 的 `linearOwner` / `angularOwner` 需要显式 `None`（纯旋转 act、纯速度帽 act），本仓库以 `EOwnerKind::None` 承担该语义，待规范补写。
+- §15.1 需要显式 `budgetScope`（`Own` / `SharedAir` / `VMaxOnly` / `None`）来表达 §8.1 的 `budget: shared(P_air) | own(P) | v_max_only`，本仓库已落地为 `EOwnerBudget`，待规范补写。
 
 ---
 

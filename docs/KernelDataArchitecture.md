@@ -3,8 +3,8 @@
 ## 1. 定位
 
 `core/` 是引擎无关的位移内核。M0-A 只交付**数据架构层**：规范化状态、量化与误差反馈、
-有理数 tick、最小动力学闭环、稳定哈希与回放帧、以及 ECS 接入契约。接触、权威仲裁、
-牵引与运动模式属于 M0-B 及之后。
+有理数 tick、最小动力学闭环、稳定哈希与回放帧、以及 ECS 接入契约。接触契约（M0-B/B1）
+与权威仲裁（M0-B/B2）已随后落地；牵引与运动模式属于 M0-B 及之后。
 
 ## 2. 分层与数据流
 
@@ -40,6 +40,7 @@ core/include/cbl/
   time/         TickConfig.h         状态提交率（20/60/64/128 tps）与有理步长
                 StepSchedule.h/.cpp  物理更新率与闭式整数调度（恒定 dt，不漂移）
                 TickClock.h/.cpp     提交 tick 与物理步计数（不读挂钟）
+  authority/    AuthorityGrant.h/.cpp 位移权威授权、四条仲裁规则、确定性仲裁
   impulse/      MediumResponse.h     介质参数
                 EnergyBudget.h/.cpp  能量预算投影（规范 §7.1）
                 Integrator.h/.cpp    单 tick 求解（浮点工位层）
@@ -61,7 +62,9 @@ core/include/cbl/
 
 依赖方向：`ecs` → `state` / `input`；`impulse` → `state` / `time` / `numeric` / `fixed`；
 `consistency` → `state`；`contact` → `fixed`（只复用既有量子）/ `consistency`（内容哈希走既有 XXH64 通道）；
-`fixed` / `numeric` 不依赖上层。
+`authority` → `state` / `contact`（门控语义复用 `EContactKind`）/ `fixed`（复用既有量子），且**禁止反向**
+（`state` / `contact` 不依赖 `authority`）；B2 实际只包含 `contact` 与 `fixed`，`state` 的 `MovementMode` /
+`StateSet` 接入属后续步骤。`fixed` / `numeric` 不依赖上层。
 内核不依赖 `demo/`、图形、文件系统或挂钟，也不依赖任何几何/物理库。
 
 ## 4. 不变量
@@ -81,7 +84,8 @@ core/include/cbl/
 | 阶段 | 本阶段系统 | 状态 |
 |---|---|---|
 | Input | `MergeInputSnapshot` | 契约已定义；归并实现属 M0-B |
-| Intent / Authority / Contact / Animation | — | M0-B / M2 |
+| Intent / Contact / Animation | — | M0-B / M2 |
+| Authority | 契约与仲裁（`authority/AuthorityGrant.h` 的 `Authority::Arbitrate`） | 已实现；未注册 ECS 系统、未接入 `Impulse::Step` |
 | Impulse | `ProjectEnergyBudget`(10) → `IntegrateMomentum`(20) → `RelockQuantizedState`(30) | 已实现 |
 
 阶段内按 `OrderKey` 串行；整表校验（唯一顺序键、合法编号、写集合 ⊆ 组件表、必须确定性）
@@ -89,7 +93,10 @@ core/include/cbl/
 
 ## 6. M0-B 预留接口位
 
-- `authority/`：`AuthorityGrant` 与四条仲裁规则（规范 §10.3）；`MotionIntent`（§15.1）。
+- `authority/`：规范 §10.3 四条裁决规则（排序键 / 合成模式 / `budgetScope` 预算与 `vMax` /
+  高优先级取消发力）与 §10.2 四项输入一致性校验已完成（M0-B/B2）；`MotionIntent`（§15.1）与
+  接入 `Impulse::Step` 属后续步骤；§15.1 的 `budgetScope` 与 `EOwnerKind::None` 是已批准扩展，
+  待规范 §16.6 补写。
 - `contact/`：`SubBody`、探针与去抖、`ContactBudget`、力加总；优先复用 Jolt（MIT）的
   `CharacterVirtual` 或引擎自带的查询接口，而不是自研 collide-and-slide。
 - `constraint/` / `locomotion/`：转向曲线、介质表、`LocomotionPattern`、`TractionBlend`。
