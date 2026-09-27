@@ -1670,6 +1670,10 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
   （10 秒约 1.22 mm），因此内核禁止对位置重锁。
 - §15.1 的 `linearOwner` / `angularOwner` 需要显式 `None`（纯旋转 act、纯速度帽 act），本仓库以 `EOwnerKind::None` 承担该语义，待规范补写。
 - §15.1 需要显式 `budgetScope`（`Own` / `SharedAir` / `VMaxOnly` / `None`）来表达 §8.1 的 `budget: shared(P_air) | own(P) | v_max_only`，本仓库已落地为 `EOwnerBudget`，待规范补写。
+- §9.4 / §9.14 需要 B3 的支撑帧语义（`SupportFrame`）：聚合法线、参与接触数、坡度余弦、牵引基（`TractionBasis`）与支撑多边形由 `core/include/cbl/contact/SupportFrame.h` 定义，本层不做 `N_k` 分配（属 B5），待规范补写。
+- §9.4 需要接触聚合的权重公式：`d_k = clamp(Penetration_k, 0, SkinWidth)`、`raw_k = d_k + 1`、`Normal = MulDivRound(Σ raw_k·n_k, 1, Σ raw_k)`，严格凸组合保证聚合法线落在接触法线锥内，待规范补写。
+- §9.7 需要 `SupportQuality` 的四值判定谓词（`Unsupported` / `Dynamic` / `Stable` / `Marginal`，判定优先序同此）与无状态迟滞语义（`Confirmed` / `Retained`，`HysteresisSteps` 本层上限为 2），待规范补写。
+- §6.1 / §15.2 需要材质摩擦表与 OneWay 门控的宿主义务：`ContactCold::Material` 索引到 Q0.15 摩擦系数（缺失时 `μ ≡ 1.0` 中性占位），`OneWay` 需要角色速度做相对速度门控、缺失时保守剔除，待规范补写。
 
 ---
 
