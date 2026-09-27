@@ -39,7 +39,6 @@ namespace Cbl::Kernel::Tests
     namespace
     {
         constexpr double Mass{80.0};
-        constexpr double Gravity{9.81};
         constexpr std::uint32_t PhysicsStepsPerSecond{60U};
         constexpr double Seconds{10.0};
 
