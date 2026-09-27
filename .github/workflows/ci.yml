@@ -84,9 +84,12 @@ jobs:
 
       - name: Check formatting
         run: |
-          mapfile -t files < <(git ls-files '*.h' '*.hpp' '*.cpp')
+          # 口径与 scripts/format-check.ps1 的 Paths 一致：只检查本仓自研源码。
+          # 第三方源码（third_party/、demo/third_party/）是上游代码，原样保留、不参与格式化。
+          mapfile -t files < <(git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench' | grep -E '\.(h|hpp|cpp)$')
           clang-format --version
           echo "files: ${#files[@]}"
+          if [ "${#files[@]}" -lt 50 ]; then echo "格式化文件集异常（${#files[@]}），请检查 pathspec"; exit 1; fi
           clang-format --dry-run --Werror "${files[@]}"
 
   sanitizers:

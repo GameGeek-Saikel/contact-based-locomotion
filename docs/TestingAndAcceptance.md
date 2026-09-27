@@ -91,7 +91,7 @@ ctest --test-dir build/out/dev --output-on-failure
 | 作业 | 内容 | 状态 |
 |---|---|---|
 | `tests` | 三系统构建 + ctest（含定点黄金向量显式步骤） | ✅ 已接入 |
-| `format` | `pip install clang-format==22.1.0` + `git ls-files '*.h' '*.hpp' '*.cpp'`（当前 106 个文件）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
+| `format` | `pip install clang-format==22.1.0` + `git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench'`（当前 106 个文件；**第三方源码不参与**）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
 | `sanitizers` | ubuntu + `-fsanitize=address,undefined` 跑内核测试 | ✅ 已接入（首次运行确认） |
 
 **格式化门禁的版本纪律**：权威配置是仓库根目录的 `.clang-format`，而不同 clang-format 版本会给出
