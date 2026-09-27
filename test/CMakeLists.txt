@@ -17,6 +17,7 @@ if(CBL_BUILD_KERNEL)
     add_executable(CBLKernelTests
         authority/AuthorityArbitrationTest.cpp
         contact/ContactContractTest.cpp
+        contact/SlideTest.cpp
         contact/SupportFrameTest.cpp
         consistency/ErrorBudgetTest.cpp
         consistency/FixedGoldenVectorTest.cpp

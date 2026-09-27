@@ -7,6 +7,7 @@
 
 add_library(CBLKernel STATIC
     src/authority/AuthorityGrant.cpp
+    src/contact/Slide.cpp
     src/contact/SupportFrame.cpp
     src/consistency/HashBytes.cpp
     src/consistency/StateHash.cpp

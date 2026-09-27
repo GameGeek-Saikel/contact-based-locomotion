@@ -13,7 +13,7 @@ ctest --test-dir build/out/dev --output-on-failure
 固定 60 Hz 物理率（四档提交率同值）的黄金向量、回放、回滚与误差预算都在 `CBLKernelTests` 里；`KernelConstraints`
 是一条 `cmake -P` 静态检查，覆盖禁用构造与文件头约定。
 
-## 2. 测试清单（截至 M0-B/B2：167 条 = 内核 160 + 框架 6 + KernelConstraints 1）
+## 2. 测试清单（截至 M0-B/B4：216 条 = 内核 209 + 框架 6 + KernelConstraints 1）
 
 | 套件 | 文件 | 覆盖 |
 |---|---|---|
@@ -33,6 +33,8 @@ ctest --test-dir build/out/dev --output-on-failure
 | `AuthorityArbitration` | `test/authority/AuthorityArbitrationTest.cpp` | 授权布局（44 B，含 `budgetScope`）与量化往返（功率 1/1024 W、速率 1/65536 m/s、时间轴 1/2^20 s）；**§10.3 四条裁决规则**：排序键 (priority 降序, actId 升序) 与平局、四种合成模式的声明与透传、`Own`/`SharedAir`/`VMaxOnly`/`None` 预算与 `vMax` 归属、**高优先级取消低优先级发力授权（输出只留一个 `Own`）**；四项输入一致性校验正反例（线/角归属唯一、门控匹配、`Own` 预算唯一）；**5 种输入顺序输出折叠哈希逐位一致**（规范 §5.2 D4）；非法输入（空指针、计数越界、缓冲不足、actId 重复、预算与归属不匹配、非法归属/合成/门控/预算域/相位）；priority 极端值不拒绝只置诊断位；单次遍历探针 `InputTouches == 候选数`；两次运行哈希一致 |
 | `ConformanceKit` | `test/ecs/ConformanceKitTest.cpp` | AoS / 紧凑字节 / 分块三种存储形状结果逐位一致；重复脚本确定性 |
 | `ContactContract` | `test/contact/ContactContractTest.cpp` | 布局冻结与 `GetSnapshotBytesFor` 容量换算、四类量子边界与饱和、扁平热/冷池的段连续性与缓存局部性、两级确定性溢出（actor 内满 KeepDeepest / 全局池满拒绝）、`ResetSnapshot` 只清已用范围、**与写入顺序无关的 `ContentHash`（升序/降序/交错/分块乱序）**、宿主约定与伪向量 det 方向一致性、空快照对 `Impulse::Step` 零扰动、快照校验与容量边界 |
+| `SupportFrame` | `test/contact/SupportFrameTest.cpp` | 布局冻结、N11 聚合法线不越锥（平面输入逐位等于法线）、N12 可解释可回放、N14 微法线噪声稳定、N15 坡度滑落与 `OneWay` 相对速度门控、支撑多边形顶点/面积、迟滞进入/退出与无状态两帧上限、输入顺序置换逐位一致、动态支撑的支撑质量与牵引基 |
+| `Slide` | `test/contact/SlideTest.cpp` | 布局冻结；无命中直行；单面投影与双面楔形两次滑动；**τ 语义**（命中在 1/4 ⇒ 前半段按 τ、后半段按 1−τ，逐位数值断言）；**薄墙 + 8 m/s @60 Hz（13.3 cm/帧）无隧穿**（停在墙前并记录裁剪）；台阶 `MaxStepHeight` 内抬升一次、超限回退沿斜面滑走；去穿透 ≤ `MaxRecoverySpeed·dt` 有界收敛不超调；同一命中序列逐位一致；`MaxSlides` 边界（0/1/越容量钳制）与超限裁剪 + `SlideLimitReached`；**扫掠次数 == 账本计数（A-2）**；`TeleportEvent` 置位 / 重钳制 / 拒绝 / `speedPolicy` 保持或清零 |
 | `Replay` | `test/consistency/ReplayTest.cpp` | 重复运行哈希序列一致、交错 == 串行、回放帧字节往返与容量校验 |
 | `Rollback` | `test/consistency/RollbackTest.cpp` | 快照 → 前进 → 回滚 → 重放逐位一致 |
 | `TickRateMatrix` | `test/consistency/TickRateMatrixTest.cpp` | 提交率与调用分组都不改变轨迹、每物理步能量账本 |
@@ -73,6 +75,9 @@ ctest --test-dir build/out/dev --output-on-failure
 | §5.2 D3 | 渲染帧率 / 调用分组变化不影响位移 | ✅ 调用分组无关测试（内核不含渲染概念） |
 | §5.2 D4 | 仲裁结果与注册顺序无关 | ✅ 系统表排序测试 + `AuthorityArbitration` 5 种输入顺序哈希比对 |
 | §5.2 D5 | `core/` 可无引擎编译 | ✅ 内核不链接任何引擎或第三方运行时（白名单断言） |
+| §4 步骤 5.7 | collide-and-slide 位移（宿主扫掠 + 状态机） | ✅ 无命中直行、单面/双面投影滑行、τ 子步、薄墙无隧穿、`MaxSlides` 超限有界裁剪（`SlideTest`） |
+| §4 步骤 5.8 | `TeleportEvent` 置位 + 终点校验 + 重钳制 | ✅ 宿主给出终点结论，内核确定性应用；`Blocked` 不静默传送、`Reset` 规范化回写（`SlideTest`） |
+| §14.1 A-2 | 碰撞查询与扫掠次数可测 | ✅ `DisplacementLedger::SweepCount` 恒等于宿主扫掠次数，`SlideTest` 实测一致 |
 | §7.1 | 能量预算投影 | ✅ 恰好用尽 / 刹车归零 |
 | §7.2 | 量化表 | ✅ 最坏全偏置 = tick 数 × 量子；随机游走列差异已记录 |
 | §7.3 | 积分器精度 | ✅ 解析解 490.5 m（Verlet；规范 §7.3 的 491.3175 m 是旧半隐式欧拉口径，已修订） |
@@ -86,14 +91,14 @@ ctest --test-dir build/out/dev --output-on-failure
 
 ## 4. CI 门禁
 
-`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 167 条测试，其中额外显式跑了一步
+`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 216 条测试（内核 209 + 框架 6 + `KernelConstraints` 1），其中额外显式跑了一步
 **Fixed-point golden vectors**：定点路径全程整数，黄金向量在 ubuntu / windows / macos 上必须逐位一致，
 这就是跨平台一致性的外部证据（日志里会打印四档提交率的哈希；同总时长下四者相等）。
 
 | 作业 | 内容 | 状态 |
 |---|---|---|
 | `tests` | 三系统构建 + ctest（含定点黄金向量显式步骤） | ✅ 已接入 |
-| `format` | `pip install clang-format==22.1.0` + `git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench'`（当前 115 个文件；**第三方源码不参与**）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
+| `format` | `pip install clang-format==22.1.0` + `git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench'`（当前 122 个文件；**第三方源码不参与**）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
 | `sanitizers` | ubuntu + `-fsanitize=address,undefined` 跑内核测试 | ✅ 已接入（首次运行确认） |
 
 **格式化门禁的版本纪律**：权威配置是仓库根目录的 `.clang-format`，而不同 clang-format 版本会给出

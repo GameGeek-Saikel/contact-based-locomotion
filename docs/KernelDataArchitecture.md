@@ -3,8 +3,9 @@
 ## 1. 定位
 
 `core/` 是引擎无关的位移内核。M0-A 只交付**数据架构层**：规范化状态、量化与误差反馈、
-有理数 tick、最小动力学闭环、稳定哈希与回放帧、以及 ECS 接入契约。接触契约（M0-B/B1）
-与权威仲裁（M0-B/B2）已随后落地；牵引与运动模式属于 M0-B 及之后。
+有理数 tick、最小动力学闭环、稳定哈希与回放帧、以及 ECS 接入契约。接触契约（M0-B/B1）、
+权威仲裁（M0-B/B2）、接触聚合与支撑判定（M0-B/B3）、包含层 collide-and-slide 与 `TeleportEvent`
+（M0-B/B4）已随后落地；牵引预算 `N_k`、材质表与运动模式属于 M0-B 及之后。
 
 ## 2. 分层与数据流
 
@@ -14,7 +15,9 @@
 CollisionSnapshot（宿主写、内核只读：扁平热/冷池 + 每 actor 索引，两级确定性截断）
       ↓ CanonicalState（值语义，48 字节）
 导入工位层  →  ① 瞬时冲量  ② 持续加速度  ③ 隐式阻尼  →  梯形位移（逐项精确分解）
-      ↓ 量化回写 + 残差回灌 + 周期重锁
+      ↓ EffectiveVelocity × dt（本 tick 期望位移）
+扫掠状态机（SlideCommand → 宿主扫掠 → SweepHit → ContinueSlide，τ 子步 + 投影 + 台阶 + 去穿透）
+      ↓ 位移账本 + 超限裁剪诊断          ↓ TeleportEvent（置位 + 终点校验结论 + 重钳制 + speedPolicy）
 CanonicalState + WorkingState
       ↓
 哈希 / 回放帧 / 黄金向量
@@ -58,10 +61,14 @@ core/include/cbl/
                 ProbeRequest.h       宿主 broadphase 的 SoA 探针请求批次
                 HostConvention.h     带符号轴置换 + 有理尺度：Unity / Godot / Unreal 精确换算
                 SupportPolicy.h      支撑判定策略（去抖 2 帧、迟滞 2 cm、台阶高、皮肤）
+                SupportFrame.h/.cpp  接触聚合与支撑判定（聚合法线、支撑多边形、迟滞、牵引基；B3）
+                Slide.h/.cpp         collide-and-slide 状态机、位移账本、TeleportEvent（B4）
 ```
 
 依赖方向：`ecs` → `state` / `input`；`impulse` → `state` / `time` / `numeric` / `fixed`；
 `consistency` → `state`；`contact` → `fixed`（只复用既有量子）/ `consistency`（内容哈希走既有 XXH64 通道）；
+`contact/Slide` 另依赖 `state`（`TeleportEvent` 的规范化状态与规范化回写）与 `time`（恒定物理步长 `TickDelta`，
+把去穿透速率折算成每 tick 位移）；
 `authority` → `state` / `contact`（门控语义复用 `EContactKind`）/ `fixed`（复用既有量子），且**禁止反向**
 （`state` / `contact` 不依赖 `authority`）；B2 实际只包含 `contact` 与 `fixed`，`state` 的 `MovementMode` /
 `StateSet` 接入属后续步骤。`fixed` / `numeric` 不依赖上层。
@@ -97,8 +104,11 @@ core/include/cbl/
   高优先级取消发力）与 §10.2 四项输入一致性校验已完成（M0-B/B2）；`MotionIntent`（§15.1）与
   接入 `Impulse::Step` 属后续步骤；§15.1 的 `budgetScope` 与 `EOwnerKind::None` 是已批准扩展，
   待规范 §16.6 补写。
-- `contact/`：`SubBody`、探针与去抖、`ContactBudget`、力加总；优先复用 Jolt（MIT）的
-  `CharacterVirtual` 或引擎自带的查询接口，而不是自研 collide-and-slide。
+- `contact/`：`SubBody` 与探针批次、去抖、`ContactBudget` 与 `N_k` 分配（B5）、力加总。包含层
+  collide-and-slide 已落地为**状态机 + 位移账本**（B4，`contact/Slide.h`）：几何扫掠仍由宿主完成，
+  内核只做 τ 子步、投影、台阶与有界去穿透；优先复用 Jolt（MIT）的 `CharacterVirtual` 或引擎自带的查询接口
+  作为宿主扫掠实现。
 - `constraint/` / `locomotion/`：转向曲线、介质表、`LocomotionPattern`、`TractionBlend`。
-- `DisplacementLedger` / `TeleportEvent` / `ForcedMomentum`：账本数据（规范 §12.2）。
+- `DisplacementLedger` / `TeleportEvent` 已随 B4 落地（`contact/Slide.h`，规范 §12.2 / §4 步骤 5.7–5.8）；
+  `ForcedMomentum` 与账本登记仍属后续步骤。
 - ~~定点工位层~~：已完成（`impulse/FixedIntegrator.h`）；剩下的是把定点黄金向量接到三系统 CI 比对。

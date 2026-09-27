@@ -1674,6 +1674,19 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
 - §9.4 需要接触聚合的权重公式：`d_k = clamp(Penetration_k, 0, SkinWidth)`、`raw_k = d_k + 1`、`Normal = MulDivRound(Σ raw_k·n_k, 1, Σ raw_k)`，严格凸组合保证聚合法线落在接触法线锥内，待规范补写。
 - §9.7 需要 `SupportQuality` 的四值判定谓词（`Unsupported` / `Dynamic` / `Stable` / `Marginal`，判定优先序同此）与无状态迟滞语义（`Confirmed` / `Retained`，`HysteresisSteps` 本层上限为 2），待规范补写。
 - §6.1 / §15.2 需要材质摩擦表与 OneWay 门控的宿主义务：`ContactCold::Material` 索引到 Q0.15 摩擦系数（缺失时 `μ ≡ 1.0` 中性占位），`OneWay` 需要角色速度做相对速度门控、缺失时保守剔除，待规范补写。
+- **B3 遗留（本层补充）**：多帧去抖（`HysteresisSteps > 2`）可由宿主传入 ≤ 4 份历史快照实现——
+  内核按 `ContactKey` 在历史中回看即可，**无需引入持久状态**；当前 `AggregateSupport` 只吃「当前 + 上一份」两帧。
+- §4 步骤 5.7 / §15.2 需要包含层滑动的宿主契约（已落地于 `core/include/cbl/contact/Slide.h`）：内核不做几何，
+  以 `SlideCommand`（from/to）下发扫掠，宿主回 `SweepHit`（命中、Q0.15 法线、τ、命中点、穿透），状态机
+  `ContinueSlide` 完成 τ 子步、法线投影、台阶重试与有界去穿透；`DisplacementLedger::SweepCount` 就是 §14.1 A-2 的扫掠计数。
+- §4 步骤 5.7 的 `SlideConfig` 需要**恒定物理步长** `Time::TickDelta Delta`（`PhysicsConfig::StepsPerSecond` 的倒数，
+  **不是**提交率 tick 的时长），把 `MaxRecoverySpeed` 折算成每 tick 去穿透位移 `MaxRecoverySpeed·dt`；待规范补写该字段。
+- §4 步骤 5.7 的台阶判定由本仓库定义为 **45° 硬几何规则**：命中法线水平分量不小于垂直分量
+  （`2·(n·u)² ≤ |n|²·|u|²`）且 `MaxStepHeight > 0` 时沿 up 抬升**一次**并重试；该阈值与 `SupportPolicy::MaxSlopeCosRaw` 无关
+  （后者判定「能否站立」，不是「能否抬升」），待规范补写。
+- §4 步骤 5.8 / §16.4 的 `ApplyTeleport(state, TeleportEvent, world)` 需要几何世界，与内核零几何冲突：本仓库改为
+  宿主预查询终点并把结论（`Clear` / `Clamped` + `ClampedTo` / `Blocked`）写入事件，内核只做确定性应用
+  （`Blocked` 绝不静默传送、`Reset` 走一遍规范化回写），待规范补写。
 
 ---
 
