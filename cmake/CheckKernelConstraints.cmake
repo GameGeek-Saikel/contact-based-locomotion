@@ -86,6 +86,25 @@ foreach(source IN LISTS kernel_sources)
             list(APPEND violations "${source}: 命中禁用模式 ${pattern}")
         endif()
     endforeach()
+
+    # 额外规则：std::numeric_limits 不允许出现在比较表达式里（<、>、<=、>=）。
+    #
+    # 理由：这类比较极易"因类型范围而恒真/恒假"，GCC 用 -Werror=type-limits 直接拒绝编译，
+    # 而 MSVC 不报——属于"本地过、CI 炸"的典型盲区。与 lowest()/max() 的相等判断不受影响。
+    # 合法的饱和/溢出检查请在那一行写 "// CBL-ALLOW: <理由>" 豁免。
+    string(REPLACE "\n" ";" code_lines_list "${code}")
+    foreach(code_line IN LISTS code_lines_list)
+        if(NOT code_line MATCHES "std::numeric_limits")
+            continue()
+        endif()
+        # 先剥掉模板实参（两遍以覆盖一层嵌套），剩下的 < > 才可能是比较运算符。
+        string(REGEX REPLACE "[A-Za-z_][A-Za-z_0-9:]*[ \\t]*<[^<>]*>" "" stripped "${code_line}")
+        string(REGEX REPLACE "[A-Za-z_][A-Za-z_0-9:]*[ \\t]*<[^<>]*>" "" stripped "${stripped}")
+        if(stripped MATCHES "[^<>=!-][<>]=?([^<>=]|$)")
+            string(STRIP "${code_line}" pretty)
+            list(APPEND violations "${source}: std::numeric_limits 出现在比较表达式中：${pretty}")
+        endif()
+    endforeach()
 endforeach()
 
 if(violations)

@@ -185,5 +185,20 @@ function(cbl_add_kernel_constraint_check InTarget)
                 -P "${CMAKE_SOURCE_DIR}/cmake/CheckKernelConstraints.cmake"
         )
         set_tests_properties(KernelConstraints PROPERTIES LABELS "kernel;constraints")
+
+        # 死常量扫描：本地可执行的"未使用 constexpr"守卫（详见 scripts/lint-dead-constants.ps1）。
+        # 本机只有 MSVC，GCC/clang 只跑 CI；这条与 KernelConstraints 一起把"本地过、CI 炸"的
+        # 静态盲区前移。CI 三个系统的 runner 都自带 pwsh。
+        find_program(CBL_PWSH_EXECUTABLE NAMES pwsh powershell)
+        if(CBL_PWSH_EXECUTABLE)
+            add_test(NAME DeadConstants
+                COMMAND "${CBL_PWSH_EXECUTABLE}" -NoProfile
+                    -File "${CMAKE_SOURCE_DIR}/scripts/lint-dead-constants.ps1"
+                    -Root "${CMAKE_SOURCE_DIR}"
+            )
+            set_tests_properties(DeadConstants PROPERTIES LABELS "kernel;constraints")
+        else()
+            message(WARNING "未找到 pwsh/powershell：DeadConstants 死常量门禁未注册。")
+        endif()
     endif()
 endfunction()

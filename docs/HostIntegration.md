@@ -43,20 +43,21 @@ ContactCold       ColdPool[MaxContacts];   // 与热区同索引配对
 
 ### 1.2 内容哈希与写入顺序
 
-段起点按 actor **首次写入顺序**前缀式分配，因此**原始布局字节会随写入顺序变化**（允许）；
-Unity DOTS 与 Unreal Mass 的查询天然分块/多线程乱序写入，这一点无法避免。
+池段**恒按 actorId 升序排列**：新 actor 的段插到它的 id 序位置、后续段整体后移。因此给定同一
+逻辑内容，**整快照的每一个字节都与写入顺序无关**——Unity DOTS 与 Unreal Mass 那样分块/多线程/乱序
+写入也能得到逐位相同的快照。代价是"后插入的 actor id 更小"时需要移动后续段；**按 actorId 升序提交
+是零移动的常见快路径**（纯性能建议，不是正确性要求）。
 
-`ComputeContentHash(snapshot, seed = 0)` 给出**与写入顺序无关**的内容哈希，口径是：
+`ComputeContentHash(snapshot, seed = 0)` 另外提供**与内存布局解耦**的内容摘要，口径是：
 
 1. 前缀折叠 `SchemaVersion` / `ActorCount` / `ContactCount` / `Tick`（不含 `ContentHash` 自身）；
 2. 按 **actorId 升序**遍历有效 actor，逐 actor 折叠 `(actorId, count)`；
 3. 每个 actor 的接触**按 `ContactKey` 升序**折叠规范小端字节（热区 22 B + 冷区 44 B，
    不含 `Reserved` 对齐填充）；
-4. **禁止**直接对整块池字节做哈希——那是布局哈希，会随写入顺序变化。
+4. **禁止**直接对整块池字节做哈希——那是布局哈希，跨容量或跨结构体会变。
 
-结论：*布局字节可以随写入顺序变（允许）；`ContentHash` 与内核求解结果都不随写入顺序变（保证）*。
-内核只依赖每个 actor 的接触集合，池里段的位置对语义无影响。需要**字节级规范化日志**的宿主
-（M1 接触日志）要么按 actorId 升序写入，要么等 B6 的 `FinalizeSnapshot` 规范化步骤。
+结论：`ContentHash` 与内核求解结果都不随写入顺序变；由于池段本身也已按 actorId 规范化，**整快照字节
+同样顺序无关**，M1 接触日志可以直接做字节级比对。
 
 ## 2. 接入步骤
 
@@ -75,8 +76,9 @@ Unity DOTS 与 Unreal Mass 的查询天然分块/多线程乱序写入，这一�
    它负责段增长、段内全序与两级溢出，返回 `EContactPushResult`：
    `Added` / `Replaced`（actor 内满，替换段尾最浅）/ `Rejected`（actor 内满且新接触更浅）/
    `PoolFull`（全局池满，确定性拒绝）/ `InvalidActor`。
-   段起点由首次写入顺序决定；**并发查询的宿主建议「分块查询 → 各自暂存 → 按 actorId 升序提交」**，
-   这只是性能/日志建议，**不是正确性要求**——`ComputeContentHash` 与内核结果已与写入顺序无关。
+   **并发查询的宿主建议「分块查询 → 各自暂存 → 按 actorId 升序提交」**：池段恒按 actorId 规范化，
+   升序提交可避免后续段后移。这只是性能建议，**不是正确性要求**——快照字节、`ContentHash` 与内核结果
+   都已与写入顺序无关。
 6. **复用缓冲区**：一帧结束后用 `ResetSnapshot(snapshot)` 只清「头 + 已用索引/池区间」，
    成本 O(已用 actor + 已用接触)，而不是 O(整个快照)。
 7. **交给内核**：求解层读取时先用 `ValidateSnapshot()` 校验版本、计数与段区间；用

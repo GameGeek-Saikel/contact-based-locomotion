@@ -299,9 +299,9 @@ namespace Cbl::Kernel::Authority
     inline constexpr std::size_t MaxArbitrationCandidates{32U};
 
     /** 推荐优先级档位（规范 §11.6 的 LOW / NORMAL / HIGH；规范未给具体数值，本层给出推荐值）。 */
-    inline constexpr std::int32_t PriorityLow{-1};
-    inline constexpr std::int32_t PriorityNormal{0};
-    inline constexpr std::int32_t PriorityHigh{1};
+    inline constexpr std::int32_t PriorityLow{-1};    // CBL-ALLOW: 仲裁优先级档位契约常量，宿主/仲裁层引用
+    inline constexpr std::int32_t PriorityNormal{0};  // CBL-ALLOW: 仲裁优先级档位契约常量，宿主/仲裁层引用
+    inline constexpr std::int32_t PriorityHigh{1};    // CBL-ALLOW: 仲裁优先级档位契约常量，宿主/仲裁层引用
 
     /**
      * 推荐档位区间；区间外只置 @ref EAuthorityDiagnostic::PriorityOutOfBand 诊断位，
@@ -311,7 +311,7 @@ namespace Cbl::Kernel::Authority
     inline constexpr std::int32_t PriorityBandHighest{32767};
 
     /** 时间轴：1/2^20 s（已批准；规范 §15.1 未给刻度）。 */
-    inline constexpr int TimelineFractionBits{20};
+    inline constexpr int TimelineFractionBits{20};  // CBL-ALLOW: 时间轴分数量子契约常量
     inline constexpr double TimelineScale{1048576.0};
     inline constexpr double TimelineQuantum{1.0 / 1048576.0};
 

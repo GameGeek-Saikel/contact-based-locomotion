@@ -49,7 +49,7 @@ namespace Cbl::Kernel::Fixed
         const std::uint64_t divisor{static_cast<std::uint64_t>(InDenominator)};
 
         // 乘积溢出时饱和：先做除法判定，避免未定义的乘法。
-        if (magnitude_value > (std::numeric_limits<std::uint64_t>::max() / magnitude_numerator))
+        if (magnitude_value > (std::numeric_limits<std::uint64_t>::max() / magnitude_numerator))  // CBL-ALLOW: 溢出检查
         {
             return Saturate(bNegative);
         }

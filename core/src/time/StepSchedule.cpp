@@ -40,7 +40,7 @@ namespace Cbl::Kernel::Time
         const std::uint64_t current{(InTickIndex * physics) / tick};
         const std::uint64_t steps{next - current};
 
-        if (steps > static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()))
+        if (steps > static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max()))  // CBL-ALLOW: 饱和，非恒真
         {
             return std::numeric_limits<std::uint32_t>::max();
         }

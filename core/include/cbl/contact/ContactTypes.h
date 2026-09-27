@@ -112,7 +112,7 @@ namespace Cbl::Kernel::Contact
     };
 
     /** 穿透深度：1/2^24 m，与工位层位置同刻度。 */
-    inline constexpr int PenetrationFractionBits{24};
+    inline constexpr int PenetrationFractionBits{24};  // CBL-ALLOW: 量子契约常量，宿主换算引用
     inline constexpr double PenetrationScale{16777216.0};
     inline constexpr double PenetrationQuantum{1.0 / 16777216.0};
 
@@ -122,12 +122,12 @@ namespace Cbl::Kernel::Contact
     inline constexpr double TauQuantum{1.0 / 1048576.0};
 
     /** 法线单轴：Q0.15，复用方向刻度 @c Fixed::DirectionFractionBits。 */
-    inline constexpr int NormalFractionBits{Fixed::DirectionFractionBits};
+    inline constexpr int NormalFractionBits{Fixed::DirectionFractionBits};  // CBL-ALLOW: 量子契约常量，宿主换算引用
     inline constexpr double NormalScale{Fixed::DirectionScale};
     inline constexpr double NormalQuantum{Fixed::DirectionQuantum};
 
     /** 表面速度：1/2^16 m/s，复用速率刻度 @c Fixed::SpeedFractionBits。 */
-    inline constexpr int SurfaceVelocityFractionBits{Fixed::SpeedFractionBits};
+    inline constexpr int SurfaceVelocityFractionBits{Fixed::SpeedFractionBits};  // CBL-ALLOW: 量子契约常量
     inline constexpr double SurfaceVelocityScale{Fixed::SpeedScale};
     inline constexpr double SurfaceVelocityQuantum{Fixed::SpeedQuantum};
 

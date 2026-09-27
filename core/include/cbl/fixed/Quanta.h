@@ -19,7 +19,7 @@ namespace Cbl::Kernel::Fixed
 {
     /** 位置：1/4096 m。 */
     inline constexpr int PositionFractionBits{12};
-    inline constexpr double PositionScale{4096.0};
+    inline constexpr double PositionScale{4096.0};  // CBL-ALLOW: 量子契约常量，宿主换算引用
     inline constexpr double PositionQuantum{1.0 / 4096.0};
 
     /** 速率：1/65536 m/s。 */
@@ -43,7 +43,7 @@ namespace Cbl::Kernel::Fixed
 
     /** 冲量：1/65536 kg·m/s。 */
     inline constexpr int ImpulseFractionBits{16};
-    inline constexpr double ImpulseScale{65536.0};
+    inline constexpr double ImpulseScale{65536.0};  // CBL-ALLOW: 量子契约常量，宿主换算引用
     inline constexpr double ImpulseQuantum{1.0 / 65536.0};
 
     /** 功率：1/1024 W。 */

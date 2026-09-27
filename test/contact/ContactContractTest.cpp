@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <new>
 #include <type_traits>
 
 namespace Cbl::Kernel::Tests
@@ -148,13 +149,13 @@ namespace Cbl::Kernel::Tests
 
         EXPECT_EQ(sizeof(CollisionSnapshot), 37928U);
         EXPECT_EQ(alignof(CollisionSnapshot), 8U);
-        EXPECT_EQ(offsetof(CollisionSnapshot, SchemaVersion), 0U);
-        EXPECT_EQ(offsetof(CollisionSnapshot, ContentHash), 8U);
-        EXPECT_EQ(offsetof(CollisionSnapshot, Tick), 16U);
-        EXPECT_EQ(offsetof(CollisionSnapshot, ActorCount), 24U);
-        EXPECT_EQ(offsetof(CollisionSnapshot, Flags), 28U);
-        EXPECT_EQ(offsetof(CollisionSnapshot, ContactCount), 32U);
-        EXPECT_EQ(offsetof(CollisionSnapshot, Reserved), 36U);
+        EXPECT_EQ(offsetof(CollisionSnapshot, ContentHash), 0U);
+        EXPECT_EQ(offsetof(CollisionSnapshot, Tick), 8U);
+        EXPECT_EQ(offsetof(CollisionSnapshot, SchemaVersion), 16U);
+        EXPECT_EQ(offsetof(CollisionSnapshot, ActorCount), 20U);
+        EXPECT_EQ(offsetof(CollisionSnapshot, Flags), 24U);
+        EXPECT_EQ(offsetof(CollisionSnapshot, ContactCount), 28U);
+        EXPECT_EQ(offsetof(CollisionSnapshot, Reserved), 32U);
         EXPECT_EQ(offsetof(CollisionSnapshot, ActorIndex), 40U);
         EXPECT_EQ(offsetof(CollisionSnapshot, HotPool), 1064U);
         EXPECT_EQ(offsetof(CollisionSnapshot, ColdPool), 13352U);
@@ -253,6 +254,70 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(Contact::QuantizeTau(inf), std::numeric_limits<std::uint32_t>::max());
         EXPECT_EQ(Contact::QuantizeContactPosition(nan), 0LL);
         EXPECT_EQ(Contact::QuantizeContactPosition(inf), std::numeric_limits<std::int64_t>::max());
+    }
+
+    TEST(ContactContract, SnapshotBytesAreFullyDetermined)
+    {
+        // 先证明：两种不同的"垃圾背景"下，同一输入必须给出逐位相同的快照。
+        // 若结构体存在未初始化填充，背景字节会保留下来，这条断言在 MSVC 上也会红。
+        using SmallSnapshot = CollisionSnapshotT<8U, 10U>;
+
+        alignas(SmallSnapshot) std::uint8_t garbageA[sizeof(SmallSnapshot)];
+        alignas(SmallSnapshot) std::uint8_t garbageB[sizeof(SmallSnapshot)];
+        std::memset(garbageA, 0xCD, sizeof(garbageA));
+        std::memset(garbageB, 0xAB, sizeof(garbageB));
+
+        SmallSnapshot* first{new (garbageA) SmallSnapshot{}};
+        SmallSnapshot* second{new (garbageB) SmallSnapshot{}};
+        for (std::uint32_t actor = 0U; actor < 5U; ++actor)
+        {
+            for (std::uint32_t index = 0U; index < 2U; ++index)
+            {
+                static_cast<void>(PushOne(*first, actor, 100, index, index));
+                static_cast<void>(PushOne(*second, actor, 100, index, index));
+            }
+        }
+
+        EXPECT_EQ(std::memcmp(first, second, sizeof(SmallSnapshot)), 0);
+        first->~SmallSnapshot();
+        second->~SmallSnapshot();
+    }
+
+    TEST(ContactContract, SnapshotUnusedTailAndReservedAreZero)
+    {
+        // 垃圾背景下的"未用池尾 / 未用索引 / Reserved 全零"断言：测的是真行为，不是"恰好是零"。
+        using SmallSnapshot = CollisionSnapshotT<8U, 10U>;
+        alignas(SmallSnapshot) std::uint8_t storage[sizeof(SmallSnapshot)];
+        std::memset(storage, 0xCD, sizeof(storage));
+        SmallSnapshot* snapshot{new (storage) SmallSnapshot{}};
+
+        for (std::uint32_t actor = 0U; actor < 3U; ++actor)
+        {
+            for (std::uint32_t index = 0U; index < 2U; ++index)
+            {
+                static_cast<void>(PushOne(*snapshot, actor, 100, index, index));
+            }
+        }
+        ASSERT_EQ(snapshot->ActorCount, 3U);
+        ASSERT_EQ(snapshot->ContactCount, 6U);
+
+        EXPECT_EQ(snapshot->Reserved, 0U);
+        EXPECT_EQ(snapshot->ContentHash, 0U);
+        EXPECT_EQ(snapshot->Tick, 0U);
+
+        const ActorContactIndex zeroIndex{};
+        for (std::uint32_t actor = snapshot->ActorCount; actor < 8U; ++actor)
+        {
+            EXPECT_EQ(std::memcmp(&snapshot->ActorIndex[actor], &zeroIndex, sizeof(ActorContactIndex)), 0) << actor;
+        }
+        const ContactHot zeroHot{};
+        const ContactCold zeroCold{};
+        for (std::uint32_t contact = snapshot->ContactCount; contact < 10U; ++contact)
+        {
+            EXPECT_EQ(std::memcmp(&snapshot->HotPool[contact], &zeroHot, sizeof(ContactHot)), 0) << contact;
+            EXPECT_EQ(std::memcmp(&snapshot->ColdPool[contact], &zeroCold, sizeof(ContactCold)), 0) << contact;
+        }
+        snapshot->~SmallSnapshot();
     }
 
     TEST(ContactContract, ActorContactSegmentsAreContiguous)
@@ -463,6 +528,35 @@ namespace Cbl::Kernel::Tests
         EXPECT_TRUE(SnapshotsAreBitIdentical(snapshot, repeated));
     }
 
+    TEST(ContactContract, PoolFullWriteOrderIsBitIdentical)
+    {
+        // 顺序无关性扩展到字节级：池满情形下，"先写 A 组再写 B 组"与反过来必须 memcmp 相同。
+        using SmallSnapshot = CollisionSnapshotT<8U, 10U>;
+        const auto fill = [](const std::uint32_t* InActorOrder)
+        {
+            SmallSnapshot snapshot{};
+            for (std::uint32_t slot = 0U; slot < 5U; ++slot)
+            {
+                for (std::uint32_t index = 0U; index < 2U; ++index)
+                {
+                    static_cast<void>(PushOne(snapshot, InActorOrder[slot], 100, index, index));
+                }
+            }
+            return snapshot;
+        };
+
+        const std::uint32_t ascending[]{0U, 1U, 2U, 3U, 4U};
+        const std::uint32_t descending[]{4U, 3U, 2U, 1U, 0U};
+        const std::uint32_t interleaved[]{2U, 0U, 4U, 1U, 3U};
+        const SmallSnapshot byAscending{fill(ascending)};
+        const SmallSnapshot byDescending{fill(descending)};
+        const SmallSnapshot byInterleaved{fill(interleaved)};
+
+        EXPECT_EQ(byAscending.ContactCount, 10U);
+        EXPECT_TRUE(SnapshotsAreBitIdentical(byAscending, byDescending));
+        EXPECT_TRUE(SnapshotsAreBitIdentical(byAscending, byInterleaved));
+    }
+
     TEST(ContactContract, PoolFullStillAllowsInPlaceReplacement)
     {
         using SmallSnapshot = CollisionSnapshotT<4U, 12U>;
@@ -553,8 +647,9 @@ namespace Cbl::Kernel::Tests
         WriteLogicalContent(byDescending, descending, 8U);
         WriteLogicalContent(byInterleaved, interleaved, 8U);
 
-        // 原始布局字节确实不同（段起点随写入顺序变化）——这正是内容哈希要绕开的东西。
-        EXPECT_FALSE(SnapshotsAreBitIdentical(byAscending, byDescending));
+        // 池段按 actorId 规范化 ⇒ 连原始布局字节都与写入顺序无关（比内容哈希更强的保证）。
+        EXPECT_TRUE(SnapshotsAreBitIdentical(byAscending, byDescending));
+        EXPECT_TRUE(SnapshotsAreBitIdentical(byAscending, byInterleaved));
 
         const std::uint64_t hashAscending{Contact::ComputeContentHash(byAscending)};
         const std::uint64_t hashDescending{Contact::ComputeContentHash(byDescending)};
@@ -608,7 +703,8 @@ namespace Cbl::Kernel::Tests
         const CollisionSnapshot chunkedShuffled{write(shuffled)};
         const CollisionSnapshot chunkedReversed{write(reversed)};
 
-        EXPECT_FALSE(SnapshotsAreBitIdentical(chunkedNatural, chunkedShuffled));
+        EXPECT_TRUE(SnapshotsAreBitIdentical(chunkedNatural, chunkedShuffled));
+        EXPECT_TRUE(SnapshotsAreBitIdentical(chunkedNatural, chunkedReversed));
         const std::uint64_t expected{Contact::ComputeContentHash(chunkedNatural)};
         EXPECT_EQ(Contact::ComputeContentHash(chunkedShuffled), expected);
         EXPECT_EQ(Contact::ComputeContentHash(chunkedReversed), expected);
@@ -917,9 +1013,25 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(policy.MaxRecoverySpeed, 67108864);
 
         EXPECT_EQ(policy.MaxStepHeight, 5033165U);
-        EXPECT_GT(policy.MaxStepHeight, static_cast<std::uint32_t>(std::numeric_limits<std::uint16_t>::max()));
         EXPECT_NEAR(Contact::DequantizeContactPosition(static_cast<std::int64_t>(policy.MaxStepHeight)), 0.3, 1.0e-5);
         EXPECT_EQ(Contact::MakeSkinWidthForRadius(5033165), 503316);
+    }
+
+    TEST(ContactContract, SupportPolicyStepHeightRejectsUint16)
+    {
+        // 运行期回归守卫（替代原先会被 GCC -Wtype-limits 拒绝的 static_assert 比较）：
+        // 0.3 m 与 1.0 m 量化后写进字段再读回；若 MaxStepHeight 退回 uint16，赋值会截断，这里立刻红。
+        const std::int64_t threeTenths{Contact::QuantizeContactPosition(0.3)};
+        const std::int64_t oneMeter{Contact::QuantizeContactPosition(1.0)};
+        EXPECT_EQ(threeTenths, 5033165LL);
+        EXPECT_EQ(oneMeter, 16777216LL);
+
+        SupportPolicy policy{};
+        policy.MaxStepHeight = static_cast<std::uint32_t>(threeTenths);
+        EXPECT_EQ(policy.MaxStepHeight, 5033165U);
+        policy.MaxStepHeight = static_cast<std::uint32_t>(oneMeter);
+        EXPECT_EQ(policy.MaxStepHeight, 16777216U);
+        EXPECT_EQ(sizeof(policy.MaxStepHeight), sizeof(std::uint32_t));
     }
 
     TEST(ContactContract, ProbeBatchCapacityAndShape)

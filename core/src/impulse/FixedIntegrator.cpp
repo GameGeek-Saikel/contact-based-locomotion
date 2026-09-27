@@ -198,7 +198,7 @@ namespace Cbl::Kernel::Impulse
         {
             speed_raw = 0;
         }
-        if (speed_raw > static_cast<std::int64_t>(std::numeric_limits<std::int32_t>::max()))
+        if (speed_raw > static_cast<std::int64_t>(std::numeric_limits<std::int32_t>::max()))  // CBL-ALLOW: 饱和，非恒真
         {
             speed_raw = std::numeric_limits<std::int32_t>::max();
         }

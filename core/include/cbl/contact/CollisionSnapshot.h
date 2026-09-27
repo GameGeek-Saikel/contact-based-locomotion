@@ -27,20 +27,25 @@
  *   - **全局池满**：新接触无处安放时**确定性拒绝**——不覆盖已写入的、不越界，只置
  *     @c ESnapshotFlag::Truncated。后续写入同样被拒绝，直到 @ref ResetSnapshot。
  *
- * **写入顺序与确定性**：池段的**起点由 actor 首次写入的顺序决定**（前缀式分配）；同一
- * actor 的接触集合与写入顺序无关（段内始终维持全序）。要得到跨运行逐位相同的快照，
- * 宿主应按确定性顺序（推荐 actor 升序）写入；先写入的 actor 段在前。
+ * **写入顺序与确定性**：池段**恒按 actorId 升序排列**——新 actor 的段插到其 id 序位置，后续段
+ * 整体后移。因此给定同一逻辑内容，快照的**每一个字节都与写入顺序无关**：分块、多线程、乱序提交
+ * 的宿主也能得到逐位相同的快照。代价是"后插入的 actor id 更小"时需要移动后续段；按 actorId 升序
+ * 写入是零移动的常见快路径。
+ *
+ * **无隐式填充**：头部（8+8+4+4+4+4+8 = 40）、索引（16×A）、热池（24×C）、冷池（48×C）全部自然
+ * 对齐且首尾相接，任何容量实例都没有填充字节。因此 @c CollisionSnapshot{} 与默认构造都会把
+ * **每一个字节**写定：「同一输入 ⇒ 逐位相同快照」对任意写入顺序与任意栈背景都成立。回归锁是
+ * @c ContactContract.SnapshotBytesAreFullyDetermined 与 @c SnapshotUnusedTailAndReservedAreZero
+ * （先把缓冲区填成 0xCD / 0xAB 再构造，任何未初始化字节都会让 memcmp 失败）。
  *
  * **空快照**：@ref IsEmpty 只看 @c ActorCount，O(1)；@c CollisionSnapshot{} 是合法空快照。
  * @ref ResetSnapshot 只清「头 + 已用到的索引/池区间」，成本 O(已用 actor + 已用接触)，
  * 而不是 O(整个快照)。
  *
- * **写入顺序与内容哈希**：池段的**原始布局字节会随写入顺序变化**（这是允许的：分块/多线程
- * 宿主本就乱序写入）。@ref ComputeContentHash 给出**与写入顺序无关**的内容哈希：按 actorId
- * 升序、每 actor 的接触按 @ref ContactKey 升序折叠规范字节，因此「谁先写」不影响哈希，也不同
- * 于对整块池字节做哈希。内核求解结果只依赖每个 actor 的接触集合，同样与写入顺序无关。需要
- * 字节级规范化日志的宿主（M1 接触日志）要么按 actorId 升序写入，要么等 B6 的
- * @c FinalizeSnapshot 规范化步骤。
+ * **内容哈希**：@ref ComputeContentHash 按 actorId 升序、每 actor 的接触按 @ref ContactKey 升序
+ * 折叠规范字节，给出与写入顺序无关的稳定摘要（**不是**对整块池字节做哈希）。由于池段本身也已按
+ * actorId 规范化，整快照字节同样是顺序无关的；@c ComputeContentHash 供 M1 接触日志与回放做独立
+ * 校验（不依赖内存布局）。
  *
  * @note 内核不解析 NaN，也不校验量化域：越界与非法值在宿主查询层拦截；
  *       @ref ValidateSnapshot 只检查版本、计数与段区间。
@@ -61,7 +66,7 @@ namespace Cbl::Kernel::Contact
     inline constexpr std::uint32_t MaxProbesPerActor{8U};
 
     /** 单个探针每帧的最大接触数。 */
-    inline constexpr std::uint32_t MaxContactsPerProbe{8U};
+    inline constexpr std::uint32_t MaxContactsPerProbe{8U};  // CBL-ALLOW: 接触容量契约常量（说明要求保留）
 
     /** 单个角色每帧的最大接触数（actor 内溢出的保留上限）。 */
     inline constexpr std::uint32_t MaxContactsPerActor{32U};
@@ -218,14 +223,14 @@ namespace Cbl::Kernel::Contact
         static_assert(MaxActorsT >= 1U, "快照容量至少要有 1 个 actor");
         static_assert(MaxContactsT >= 1U, "快照容量至少要有 1 条接触");
 
-        /** schema 版本，恒等于 @ref CollisionSnapshotSchemaVersion。 */
-        std::uint32_t SchemaVersion{CollisionSnapshotSchemaVersion};
-
         /** 内容哈希；用 @ref ComputeContentHash 计算（与写入顺序无关），内核只透传不解释。 */
         std::uint64_t ContentHash{0U};
 
         /** 本快照对应的提交 tick。 */
         std::uint64_t Tick{0U};
+
+        /** schema 版本，恒等于 @ref CollisionSnapshotSchemaVersion。 */
+        std::uint32_t SchemaVersion{CollisionSnapshotSchemaVersion};
 
         /** 有效角色索引数，取值 [0, MaxActorsT]。 */
         std::uint32_t ActorCount{0U};
@@ -236,8 +241,8 @@ namespace Cbl::Kernel::Contact
         /** 两个池中已使用的接触数，取值 [0, MaxContactsT]。 */
         std::uint32_t ContactCount{0U};
 
-        /** 显式保留字段：把索引数组顶到 8 字节边界，避免隐式填充。 */
-        std::uint32_t Reserved{0U};
+        /** 显式保留字段：把头部补齐到 40 字节，消除 SchemaVersion 与 ContentHash 之间的隐式填充。 */
+        std::uint64_t Reserved{0U};
 
         /** 每 actor 的接触段索引；只有前 @c ActorCount 个有效。 */
         ActorContactIndex ActorIndex[MaxActorsT]{};
@@ -257,13 +262,16 @@ namespace Cbl::Kernel::Contact
                   "默认容量（64 actor / 512 接触）必须是 37,928 字节");
     static_assert(sizeof(CollisionSnapshot) == 37928U, "默认快照必须是 37,928 字节");
     static_assert(alignof(CollisionSnapshot) == 8U, "快照按 8 字节对齐（冷区含 int64）");
-    static_assert(offsetof(CollisionSnapshot, SchemaVersion) == 0U, "字段序被冻结：SchemaVersion 位于第 0 字节");
-    static_assert(offsetof(CollisionSnapshot, ContentHash) == 8U, "字段序被冻结：ContentHash 位于第 8 字节");
-    static_assert(offsetof(CollisionSnapshot, Tick) == 16U, "字段序被冻结：Tick 位于第 16 字节");
-    static_assert(offsetof(CollisionSnapshot, ActorCount) == 24U, "字段序被冻结：ActorCount 位于第 24 字节");
-    static_assert(offsetof(CollisionSnapshot, Flags) == 28U, "字段序被冻结：Flags 位于第 28 字节");
-    static_assert(offsetof(CollisionSnapshot, ContactCount) == 32U, "字段序被冻结：ContactCount 位于第 32 字节");
-    static_assert(offsetof(CollisionSnapshot, Reserved) == 36U, "字段序被冻结：Reserved 位于第 36 字节");
+    static_assert(offsetof(CollisionSnapshot, ContentHash) == 0U, "字段序被冻结：ContentHash 位于第 0 字节");
+    static_assert(offsetof(CollisionSnapshot, Tick) == 8U, "字段序被冻结：Tick 位于第 8 字节");
+    static_assert(offsetof(CollisionSnapshot, SchemaVersion) == 16U, "字段序被冻结：SchemaVersion 位于第 16 字节");
+    static_assert(offsetof(CollisionSnapshot, ActorCount) == 20U, "字段序被冻结：ActorCount 位于第 20 字节");
+    static_assert(offsetof(CollisionSnapshot, Flags) == 24U, "字段序被冻结：Flags 位于第 24 字节");
+    static_assert(offsetof(CollisionSnapshot, ContactCount) == 28U, "字段序被冻结：ContactCount 位于第 28 字节");
+    static_assert(offsetof(CollisionSnapshot, Reserved) == 32U, "字段序被冻结：Reserved 位于第 32 字节");
+    static_assert(offsetof(CollisionSnapshot, Reserved) + sizeof(std::uint64_t) ==
+                      offsetof(CollisionSnapshot, ActorIndex),
+                  "头部无隐式填充：Reserved 之后立刻是 ActorIndex");
     static_assert(offsetof(CollisionSnapshot, ActorIndex) == 40U, "字段序被冻结：ActorIndex 位于第 40 字节");
     static_assert(offsetof(CollisionSnapshot, HotPool) == 1064U, "字段序被冻结：HotPool 位于第 1064 字节");
     static_assert(offsetof(CollisionSnapshot, ColdPool) == 13352U, "字段序被冻结：ColdPool 位于第 13352 字节");
@@ -509,8 +517,9 @@ namespace Cbl::Kernel::Contact
     /**
      * @brief 按 KeepDeepest 策略把一条接触写入某 actor 的连续段。
      *
-     * 段内始终维持全序；段未满时插入并推进池游标，段满时就地替换段尾最浅的一条；
-     * 全局池满时确定性拒绝（不覆盖、不越界）。插入点之后的 actor 段整体后移一位。
+     * 段内始终维持全序；池段**恒按 actorId 升序排列**（新 actor 的段插到 id 序位置），因此
+     * 最终字节与写入顺序无关。段未满时插入并推进池游标，段满时就地替换段尾最浅的一条；
+     * 全局池满时确定性拒绝（不覆盖、不越界、不产生未初始化字节）。插入点之后的所有段整体后移。
      *
      * @param InOutSnapshot 目标快照。
      * @param InActorIndex 角色下标；越界返回 @c EContactPushResult::InvalidActor。
@@ -533,18 +542,35 @@ namespace Cbl::Kernel::Contact
         const std::uint32_t capacity{GetActorContactCapacity(MaxContactsT)};
         ActorContactIndex& index{InOutSnapshot.ActorIndex[InActorIndex]};
         const std::uint32_t count{index.ContactCount < capacity ? index.ContactCount : capacity};
-        const std::uint32_t first{count == 0U ? InOutSnapshot.ContactCount : index.FirstContact};
+        const bool newSegment{count == 0U};
 
-        // 段内全序插入位次。
-        std::uint32_t position{first};
-        while ((position < (first + count)) && !IsContactBefore(InHot, InOutSnapshot.HotPool[position]))
+        // 插入位次：已有段取段内全序位置；新段取 actorId 序位置（保证布局与写入顺序无关）。
+        std::uint32_t position{InOutSnapshot.ContactCount};
+        if (newSegment)
         {
-            ++position;
+            for (std::uint32_t other = 0U; other < MaxActorsT; ++other)
+            {
+                const ActorContactIndex& candidate{InOutSnapshot.ActorIndex[other]};
+                if ((other > InActorIndex) && (candidate.ContactCount > 0U) && (candidate.FirstContact < position))
+                {
+                    position = candidate.FirstContact;
+                }
+            }
+        }
+        else
+        {
+            position = index.FirstContact;
+            while ((position < (index.FirstContact + count)) &&
+                   !IsContactBefore(InHot, InOutSnapshot.HotPool[position]))
+            {
+                ++position;
+            }
         }
 
         if (count >= capacity)
         {
             // actor 段已满：就地替换，不占用新的池槽（全局池满时也能工作）。
+            const std::uint32_t first{index.FirstContact};
             if (position >= (first + count))
             {
                 index.Flags = WithFlag(index.Flags, ESnapshotFlag::Truncated);
@@ -565,7 +591,7 @@ namespace Cbl::Kernel::Contact
 
         if (InOutSnapshot.ContactCount >= MaxContactsT)
         {
-            // 全局池满：确定性拒绝，不覆盖任何已写入接触。
+            // 全局池满：确定性拒绝，不覆盖任何已写入接触，也不写任何字节。
             InOutSnapshot.Flags = WithFlag(InOutSnapshot.Flags, ESnapshotFlag::Truncated);
             return EContactPushResult::PoolFull;
         }
@@ -577,22 +603,22 @@ namespace Cbl::Kernel::Contact
             InOutSnapshot.ColdPool[slot] = InOutSnapshot.ColdPool[slot - 1U];
         }
         // 段起点在插入点之后的 actor 顺延一位。
-        for (std::uint32_t actor = 0U; actor < MaxActorsT; ++actor)
+        for (std::uint32_t other = 0U; other < MaxActorsT; ++other)
         {
-            if (actor == InActorIndex)
+            if (other == InActorIndex)
             {
                 continue;
             }
-            ActorContactIndex& other{InOutSnapshot.ActorIndex[actor]};
-            if ((other.ContactCount > 0U) && (other.FirstContact >= position))
+            ActorContactIndex& candidate{InOutSnapshot.ActorIndex[other]};
+            if ((candidate.ContactCount > 0U) && (candidate.FirstContact >= position))
             {
-                ++other.FirstContact;
+                ++candidate.FirstContact;
             }
         }
 
         InOutSnapshot.HotPool[position] = InHot;
         InOutSnapshot.ColdPool[position] = InCold;
-        if (count == 0U)
+        if (newSegment)
         {
             index.FirstContact = position;
         }

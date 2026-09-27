@@ -21,7 +21,7 @@
 namespace Cbl::Kernel::Fixed
 {
     /** 工位层位置刻度指数：1/2^24 m。 */
-    inline constexpr std::uint32_t PositionWorkFractionBits{24U};
+    inline constexpr std::uint32_t PositionWorkFractionBits{24U};  // CBL-ALLOW: 工位层量子契约常量
 
     /** 工位层速度刻度指数：1/2^24 m/s。 */
     inline constexpr std::uint32_t VelocityWorkFractionBits{24U};

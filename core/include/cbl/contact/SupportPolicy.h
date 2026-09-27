@@ -25,7 +25,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <type_traits>
 
 namespace Cbl::Kernel::Contact
@@ -75,11 +74,12 @@ namespace Cbl::Kernel::Contact
     static_assert(offsetof(SupportPolicy, MaxRecoverySpeed) == 20U, "字段序被冻结：MaxRecoverySpeed 位于第 20 字节");
     static_assert(std::is_trivially_copyable_v<SupportPolicy>, "支撑策略必须可平凡复制");
     static_assert(std::is_standard_layout_v<SupportPolicy>, "支撑策略必须是标准布局");
-    // 这两条断言把「原始说明的 uint16 量程缺陷」钉在编译期：0.3 m 与 1.0 m 的台阶高都装不进 uint16。
-    static_assert(5033165U > static_cast<std::uint32_t>(std::numeric_limits<std::uint16_t>::max()),
-                  "0.3 m 台阶高（raw 5,033,165）装不进 uint16，MaxStepHeight 必须是 uint32");
-    static_assert(16777216U > static_cast<std::uint32_t>(std::numeric_limits<std::uint16_t>::max()),
-                  "1.0 m 台阶高（raw 16,777,216）装不进 uint16，MaxStepHeight 必须是 uint32");
+    // 量程说明（**不要**写成 static_assert 比较）：0.3 m ⇒ raw = 5,033,165；1.0 m ⇒ raw = 16,777,216，
+    // 二者都远超 uint16 上限 65,535。这类"因类型范围恒真"的比较会被 GCC 的 -Werror=type-limits 直接
+    // 拒绝编译（MSVC 不报，属于"本地过、CI 炸"），因此类型守卫改成 sizeof 断言 + 运行期读回：
+    static_assert(sizeof(SupportPolicy::MaxStepHeight) == sizeof(std::uint32_t),
+                  "MaxStepHeight 必须是 uint32：uint16 在 1/2^24 m 刻度下量程只有 ≈3.9 mm");
+    // 运行期回归守卫见 ContactContract.SupportPolicyStepHeightRejectsUint16（量化 0.3/1.0 m → 写入 → 读回）。
 
     /** @return 探针半径对应的皮肤厚度（半径的 10%，整数除法）。 */
     [[nodiscard]] constexpr std::int32_t MakeSkinWidthForRadius(std::int32_t InRadiusRaw) noexcept
