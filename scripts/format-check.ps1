@@ -7,28 +7,29 @@
     对仓库里的 C++ 源码执行 clang-format 门禁（手册 2.9）。
 
 .DESCRIPTION
-    格式化的权威配置是仓库根目录的 .clang-format；基准可执行文件固定为 PyPI 的
-    clang-format 22.1.0（LLVM 官方预编译二进制以 wheel 形式分发，因此版本可精确 pin）。
+    格式化的权威配置是仓库根目录的 .clang-format；基准可执行文件固定为本机 LLVM 的
+    clang-format 23.1.2——与 clang 编译门禁 scripts/build-clang.ps1 用的是同一套 LLVM。
 
     为什么不用 IDE 内置副本：不同 clang-format 版本会给出不同排版结果，门禁的基准必须唯一。
-    因此本脚本只从 PATH 与 pip 安装位置查找，找不到就报错并给出安装命令。
+    因此本脚本只从显式路径、$env:CBL_CLANG_ROOT、默认 LLVM 安装目录与 PATH 查找，
+    找不到就报错并给出安装 LLVM 的指引。PyPI 的 clang-format wheel 已经弃用：23.1.2 没有
+    对应的 PyPI 版本，CI 侧另行处理（见 .github/workflows/ci.yml 的 format 作业）。
 
     默认只检查不改动；加 -Fix 才就地格式化。
 
 .PARAMETER ClangFormat
-    clang-format 可执行文件路径；省略时依次找 PATH 与 pip 安装位置。
+    clang-format 可执行文件路径；省略时依次找 $env:CBL_CLANG_ROOT\bin、D:\Program\LLVM\bin 与 PATH。
 
 .PARAMETER Fix
     就地格式化，而不是只做检查。
 
 .PARAMETER AllowAnyVersion
-    允许非 22.x 的 clang-format（仅用于临时排查；默认严格按固定版本）。
+    允许非 23.1.2 的 clang-format（仅用于临时排查；默认严格按固定版本）。
 
 .PARAMETER Paths
     需要检查的目录，默认 core/include、core/src、test、demo/src、bench。
 
 .EXAMPLE
-    pip install clang-format==22.1.0
     pwsh -File scripts/format-check.ps1
     pwsh -File scripts/format-check.ps1 -Fix
 #>
@@ -47,10 +48,10 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # 门禁基准版本：与 .github/workflows/ci.yml 的 format 作业保持一致。
-$PinnedVersion = '22.1.0'
-$PinnedMajor = '22.'
+$PinnedVersion = '23.1.2'
+$DefaultClangRoot = 'D:\Program\LLVM'
 
-# 依次尝试：显式参数 → PATH → pip 安装位置（Windows 的 Store Python 与常规 Python 两种布局）。
+# 依次尝试：显式参数 → $env:CBL_CLANG_ROOT → 默认 LLVM 安装目录 → PATH。
 function Resolve-ClangFormat
 {
     if ($ClangFormat)
@@ -62,31 +63,34 @@ function Resolve-ClangFormat
         return $ClangFormat
     }
 
+    $Roots = @()
+    if ($env:CBL_CLANG_ROOT)
+    {
+        $Roots += $env:CBL_CLANG_ROOT
+    }
+    $Roots += $DefaultClangRoot
+
+    foreach ($Root in $Roots)
+    {
+        if (-not $Root)
+        {
+            continue
+        }
+        $Candidate = Join-Path $Root 'bin\clang-format.exe'
+        if (Test-Path $Candidate)
+        {
+            return $Candidate
+        }
+    }
+
     $OnPath = Get-Command 'clang-format' -ErrorAction SilentlyContinue
     if ($OnPath)
     {
         return $OnPath.Source
     }
 
-    $PipRoots = @(
-        (Join-Path $env:LOCALAPPDATA 'Packages'),
-        (Join-Path $env:APPDATA 'Python'),
-        (Join-Path $env:LOCALAPPDATA 'Programs\Python')
-    )
-    foreach ($PipRoot in $PipRoots)
-    {
-        if (Test-Path $PipRoot)
-        {
-            $Found = Get-ChildItem -Path $PipRoot -Recurse -Filter 'clang-format.exe' -ErrorAction SilentlyContinue |
-                Select-Object -First 1 -ExpandProperty FullName
-            if ($Found)
-            {
-                return $Found
-            }
-        }
-    }
-
-    throw "未找到 clang-format。请先安装固定版本：pip install clang-format==$PinnedVersion"
+    throw ("未找到 clang-format {0}。请安装 LLVM {0}（其 bin\clang-format.exe 即门禁基准），" -f $PinnedVersion) +
+        '把安装根目录设为 $env:CBL_CLANG_ROOT（默认回退 D:\Program\LLVM），或用 -ClangFormat 显式指定。'
 }
 
 $Tool = Resolve-ClangFormat
@@ -94,9 +98,9 @@ $VersionText = (& $Tool --version) -join ' '
 Write-Host "clang-format: $Tool"
 Write-Host "版本: $VersionText"
 
-if ((-not $AllowAnyVersion) -and ($VersionText -notmatch [regex]::Escape($PinnedMajor)))
+if ((-not $AllowAnyVersion) -and ($VersionText -notmatch [regex]::Escape($PinnedVersion)))
 {
-    throw "clang-format 版本不匹配：门禁基准是 $PinnedVersion，当前是 $VersionText。请 pip install clang-format==$PinnedVersion，或用 -AllowAnyVersion 临时绕过。"
+    throw "clang-format 版本不匹配：门禁基准是 LLVM $PinnedVersion，当前是 $VersionText。请改用 LLVM $PinnedVersion 自带的 clang-format（-ClangFormat 或 CBL_CLANG_ROOT），或用 -AllowAnyVersion 临时绕过。"
 }
 
 $Files = @()

@@ -287,7 +287,7 @@ ctest --test-dir build/out/dev --output-on-failure
 恒定物理率调度（可配 40–240 Hz，更新率不改变轨迹）、能量预算投影、逐项精确分解（瞬时冲量 / 持续加速度 / 隐式阻尼）+ 梯形位移、
 组件与系统契约、存储无关一致性、回放 / 回滚确定性，以及黄金向量回归锁。
 `KernelConstraints` 是一条 `cmake -P` 静态检查，覆盖禁用构造与依赖白名单；
-`scripts/format-check.ps1` 跑 clang-format 门禁（基准版本：PyPI 的 clang-format 22.1.0，`pip install clang-format==22.1.0`）。
+`scripts/format-check.ps1` 跑 clang-format 门禁（基准版本：本机 LLVM 的 clang-format 23.1.2；CI 固定 PyPI `clang-format==23.1.1`，已验证二者对本仓输出逐字节相同）。
 
 ## 编码规范
 

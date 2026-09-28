@@ -14,8 +14,9 @@
       * scripts/build.ps1       MSVC 门禁：/W4 /WX，跑全部测试与两个黄金哈希。
       * scripts/build-clang.ps1 clang 门禁：clang-cl + GNU 风格严格集，覆盖 core/、test/、bench/。
 
-    为什么需要单独一道：本机常年只有 MSVC，GCC/clang 只在 CI 上跑，于是反复出现
-    「本地全绿、CI 红」的结构性盲区（历史上三次红里两次出在 test/、一次在 core/）。
+    为什么需要单独一道：本机历史上长期只有 MSVC，GCC/clang 只在 CI 上跑，于是反复出现
+    「本地全绿、CI 红」的结构性盲区（历史上三次红里两次出在 test/、一次在 core/）；
+    本机补上 LLVM 23.1.2 后，这道门禁才得以下沉到本地。
     这道门禁把 GNU 严格集搬到本地：-Wall -Wextra -Wpedantic 以及
     -Wunused-const-variable / -Wignored-attributes / -Wattributes / -Wtautological-compare，
     另加 -Wtype-limits——它就是 GCC 侧 -Wextra 里的那条，也是 KernelConstraints 一直想堵的
@@ -35,8 +36,8 @@
          交给 cbl_apply_base_settings 逐目标追加 /WX——既等价 -Werror，又只作用于 CBL 目标、
          不会污染 CMake 探针与第三方。
 
-    格式化门禁不在这里：仓库的格式化基准固定为 PyPI clang-format 22.1.0
-    （见 scripts/format-check.ps1 与 CI 的 format 作业），不要用本机 LLVM 自带的 23.1.2 取代它。
+    格式化门禁不在这里：仓库的格式化基准就是本机 LLVM 23.1.2 自带的 clang-format
+    （见 scripts/format-check.ps1 与 CI 的 format 作业），与这里的 clang-cl 编译门禁共用同一套 LLVM。
 
 .PARAMETER ClangRoot
     LLVM 安装根目录（其下有 bin\clang-cl.exe）。默认取环境变量 CBL_CLANG_ROOT，

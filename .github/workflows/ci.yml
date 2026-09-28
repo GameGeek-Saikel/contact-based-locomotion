@@ -68,8 +68,10 @@ jobs:
         run: ctest --test-dir build/ci --output-on-failure -C RelWithDebInfo
   format:
     # 格式化的权威配置是仓库根目录的 .clang-format；版本必须唯一，否则同一个文件
-    # 在不同版本下会得到不同排版结果。因此 CI 与本地统一用 PyPI 的 22.1.0
-    # （LLVM 官方预编译二进制的 wheel 分发，版本可精确 pin），不使用 IDE 内置副本。
+    # 在不同版本下会得到不同排版结果。本地基准是 LLVM 23.1.2 自带的 clang-format
+    # （scripts/format-check.ps1），而 PyPI 只有 23.1.1、没有 23.1.2，因此 CI 固定
+    # PyPI 的 clang-format==23.1.1。已本地验证：对当前 123 个受检文件，23.1.1 与
+    # 23.1.2 的 -output-replacements-xml 与完整排版输出均逐字节相同（SHA256 一致）。
     name: clang-format gate
     runs-on: ubuntu-latest
     steps:
@@ -80,11 +82,12 @@ jobs:
           python-version: '3.12'
 
       - name: Install pinned clang-format
-        run: pip install clang-format==22.1.0
+        # PyPI 无 23.1.2；23.1.1 与本机 LLVM 23.1.2 对本仓输出逐字节相同（见本 job 注释）。
+        run: pip install clang-format==23.1.1
 
       - name: Check formatting
         run: |
-          # 口径与 scripts/format-check.ps1 的 Paths 一致：只检查本仓自研源码。
+          # 口径与 scripts/format-check.ps1 的 Paths 一致：只检查本仓自研源码（当前 123 个）。
           # 第三方源码（third_party/、demo/third_party/）是上游代码，原样保留、不参与格式化。
           mapfile -t files < <(git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench' | grep -E '\.(h|hpp|cpp)$')
           clang-format --version

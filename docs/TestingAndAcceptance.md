@@ -9,6 +9,9 @@ pwsh -ExecutionPolicy Bypass -File scripts/build.ps1 -Action All
 # clang 门禁：与 CI 的 GCC/clang 同口径的 GNU 严格集，覆盖 core/ + test/ + bench/
 pwsh -ExecutionPolicy Bypass -File scripts/build-clang.ps1 -Action All
 
+# 格式化门禁：本机 LLVM 23.1.2 自带的 clang-format（不接受其它版本）
+pwsh -ExecutionPolicy Bypass -File scripts/format-check.ps1
+
 # 只跑测试
 ctest --test-dir build/out/dev --output-on-failure
 ```
@@ -104,14 +107,15 @@ ctest --test-dir build/out/dev --output-on-failure
 | 作业 | 内容 | 状态 |
 |---|---|---|
 | `tests` | 三系统构建 + ctest（含定点黄金向量显式步骤） | ✅ 已接入 |
-| `format` | `pip install clang-format==22.1.0` + `git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench'`（当前 122 个文件；**第三方源码不参与**）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
+| `format` | clang-format 23.1.2（CI 固定 PyPI `clang-format==23.1.1`；PyPI 无 23.1.2，已本地验证二者对本仓输出逐字节相同）+ `git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench'`（当前 123 个文件；**第三方源码不参与**）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
 | `sanitizers` | ubuntu + `-fsanitize=address,undefined` 跑内核测试 | ✅ 已接入（首次运行确认） |
 
 ### 4.1 本地双编译器门禁
 
-CI 的 `tests` 作业在 ubuntu / windows / macos 上分别用 GCC、clang 与 MSVC 构建，而本机常年只有
-MSVC，于是「本地 MSVC 全绿、CI 的 GCC/clang 变红」反复出现（历史上三次里两次出在 `test/`、一次在
-`core/`）。因此本地现在有两条并行门禁，**推送前两条都要跑**：
+CI 的 `tests` 作业在 ubuntu / windows / macos 上分别用 GCC、clang 与 MSVC 构建，而本机历史上长期
+只有 MSVC，于是「本地 MSVC 全绿、CI 的 GCC/clang 变红」反复出现（历史上三次里两次出在 `test/`、
+一次在 `core/`）；本机补上 LLVM 23.1.2 之后 clang 门禁得以下沉到本地。因此本地现在有两条编译
+门禁，再加上 §4 的格式化门禁，**推送前三条都要跑**：
 
 | 门禁 | 命令 | 编译器 / 告警口径 | 构建目录与覆盖 |
 |---|---|---|---|
@@ -145,11 +149,13 @@ VS 自带的 `-T ClangCL` 工具集，未安装时退回 **Ninja + 显式 `-DCMA
 新发现的所有告警/错误（按 CBL 目标与第三方分开；没有就说「0 条新告警」）。
 
 **格式化门禁的版本纪律**：权威配置是仓库根目录的 `.clang-format`，而不同 clang-format 版本会给出
-不同排版结果，因此**全项目统一使用 PyPI 的 clang-format 22.1.0**（LLVM 官方预编译二进制以 wheel
-形式分发，版本可精确 pin）：`pip install clang-format==22.1.0`。CI 的 `format` 作业与本地
-`scripts/format-check.ps1` 都只用这一份；脚本找不到、或版本不是 22.x 时会直接报错，
-**不再回退到任何 IDE 内置副本**（仓库里也不再保留这类引用）。本机 LLVM（如 `D:\Program\LLVM`）自带的
-`clang-format.exe` 是 23.1.2，只服务于上面的 clang 编译门禁，**不得**拿它跑格式化门禁。
+不同排版结果，因此**全项目统一使用本机 LLVM 的 clang-format 23.1.2**（默认 `D:\Program\LLVM`，
+可用 `-ClangFormat` 或 `$env:CBL_CLANG_ROOT` 指定）：`pwsh -File scripts/format-check.ps1`。
+CI 的 `format` 作业与本地共用同一版本基线：本地取 LLVM 23.1.2 的 `clang-format.exe`，CI 取
+PyPI 的 `clang-format==23.1.1`（PyPI 没有 23.1.2 的 wheel）；已本地验证 23.1.1 与 23.1.2 对
+当前 123 个受检文件的输出（`-output-replacements-xml` 与完整排版）逐字节相同。脚本找不到、
+或版本不是 23.1.2 时会直接报错，**不再回退到任何 IDE 内置副本**，也不再使用 pip 安装的
+clang-format。
 
 **定点左移的处理**：`FixedIntegrator` 里把规范化位置放大到工位刻度时用**乘法**而不是带符号左移。
 C++20 已把负值左移定义为乘 2 的幂，但 UBSan 的 `shift-base` 检查仍会报负值左移；改用乘法后

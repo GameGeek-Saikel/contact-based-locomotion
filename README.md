@@ -297,7 +297,7 @@ constant-physics-rate scheduling (configurable 40–240 Hz, tick-rate independen
 against the closed-form free-fall solution, component/system contracts, storage-agnostic
 conformance, replay/rollback determinism, and a golden-vector regression lock. `KernelConstraints`
 is a `cmake -P` static check for banned constructs plus the dependency whitelist, and
-`scripts/format-check.ps1` runs the clang-format gate against the pinned PyPI build (`pip install clang-format==22.1.0`).
+`scripts/format-check.ps1` runs the clang-format gate against the local LLVM 23.1.2 build; CI pins PyPI `clang-format==23.1.1`, verified byte-identical to 23.1.2 on this repository.
 
 ## Coding standard
 
