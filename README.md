@@ -115,7 +115,6 @@ Bench/         kernel micro-benchmarks (CBL_BUILD_BENCH=ON)
 CMake/         shared CMake helpers and package config
 Docs/          documentation set and assets
 Scripts/       build and run wrappers
-Tools/         reserved for standalone tool programs
 Build/         build output (not under version control)
 host/          (planned) unreal / unity / custom real-engine adapters
 data/          (planned) LDF schema and bake tooling

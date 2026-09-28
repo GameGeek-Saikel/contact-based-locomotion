@@ -19,6 +19,11 @@ CI 的 `tests` 作业在 ubuntu / windows / macos 上分别用 GCC、clang 与 M
 | clang | `pwsh -File Scripts/build-clang.ps1 -Action All` | `clang-cl` + GNU 严格集 | `Build/out/clang`，`Cbl/` + `Test/` + `Bench/` + `Demo/` |
 | 格式化 | `pwsh -File Scripts/format-check.ps1` | clang-format 23.1.2（版本必须精确匹配） | `Cbl`、`Test`、`Demo/src`、`Demo/Host`、`Bench` |
 
+受检文件集由三处共同定义——`Scripts/format-check.ps1`、`Scripts/lint-source-patterns.ps1` 与
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 的 format 作业，各自持有一份「目录清单 +
+扩展名清单」，**三处必须逐字一致**。CI 的 format 作业会逐目录、逐扩展名断言，改动一处而漏掉另外
+两处就会出现「本地过、CI 炸」的盲区，因此同步是硬要求。
+
 ### 1.1 clang 门禁
 
 `Scripts/build-clang.ps1` 与本机 LLVM **23.1.2**（默认 `D:\Program\LLVM`，可用 `-ClangRoot` 或环境变量

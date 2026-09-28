@@ -1492,7 +1492,7 @@ Demo/             参考宿主 + 3D 测试场景（SDL3 + OpenGL 3.3 core）
   Host/Geometry/  参考几何适配器（CBL::HostGeometry），不参与安装
 Test/             gtest 验收套件（套件清单与用例数见 Docs/Testing.md）
 Bench/            微基准（CBL_BUILD_BENCH=ON）：单步成本、AoS 吞吐、多线程扩展性
-CMake/ Scripts/ Tools/ Docs/             工程脚手架与文档
+CMake/ Scripts/ Docs/                    工程脚手架与文档
 ```
 
 命名空间：`Cbl::Kernel::{Math, Physics, Contacts, Locomotion, Replay, Ecs, Time, Abi}`，

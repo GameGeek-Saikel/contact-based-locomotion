@@ -108,7 +108,6 @@ Bench/         内核微基准（CBL_BUILD_BENCH=ON）
 CMake/         共享 CMake 辅助函数与包配置
 Docs/          文档集与文档资源
 Scripts/       构建与运行脚本
-Tools/         预留给独立的工具程序
 Build/         构建产物（不进版本控制）
 host/          （规划中）unreal / unity / custom 真实引擎适配层
 data/          （规划中）LDF schema 与烘焙工具
