@@ -43,6 +43,12 @@
  * 只有值成员（配置副本、向量、计数器、账本），不含指针、引用或任何外部世界。同一 (state, hit) 序列必然
  * 得到逐位相同的状态，D2 与回放自动成立。
  *
+ * **无隐式填充（逐位可比契约）**：所有类型的对齐空洞都由显式 @c Reserved 字段吸收，因此「同一内容 ⇒ 逐位
+ * 相同字节」不依赖具体编译器（N10 可回放 / M1 接触日志 / 黄金哈希的口径）。@ref SlideState 的起始空洞由
+ * @ref SlideState::Reserved2、尾部空洞由 @ref SlideState::Reserved1 吸收；@ref SweepHit::Reserved1 吸收把
+ * @c Tau 对齐到偏移 12 的空洞；@ref SlideCommand / @ref SlideResult / @ref TeleportEvent 的尾空洞同理。
+ * `test/contact/PodPaddingTest.cpp` 用 0xCD / 0xAB 垃圾背景的 @c memcmp 枚举守卫这一点。
+ *
  * **TeleportEvent（规范 §4 步骤 5.8）**：@ref ApplyTeleport 独立于滑动，纯函数。终点校验所需的几何同样由
  * 宿主完成：事件用 @ref ETeleportEndpoint 携带宿主的校验结论（Clear / Clamped / Blocked）与重钳制终点
  * @c ClampedTo；本层负责置位、选择重钳制终点、拒绝以及 @c speedPolicy 的保持 / 清零。
@@ -287,11 +293,14 @@ namespace Cbl::Kernel::Contact
         /** 显式保留字段。 */
         std::uint8_t Reserved0{0U};
 
-        /** 显式保留字段：避免隐式尾填充。 */
+        /** 显式保留字段：占据 58-59 字节。 */
         std::uint16_t Reserved1{0U};
+
+        /** 显式保留字段：占据 60-63 字节，吸收 8 字节对齐所需的隐式尾填充。 */
+        std::uint32_t Reserved2{0U};
     };
 
-    /** @note 实测 64 字节、8 字节对齐。 */
+    /** @note 实测 64 字节、8 字节对齐、无隐式填充（尾填充由 @c Reserved2 吸收）。 */
     static_assert(sizeof(SlideCommand) == 64U, "扫掠命令必须是 64 字节");
     static_assert(alignof(SlideCommand) == 8U, "扫掠命令按 8 字节对齐");
     static_assert(offsetof(SlideCommand, From) == 0U, "字段序被冻结：From 位于第 0 字节");
@@ -299,6 +308,10 @@ namespace Cbl::Kernel::Contact
     static_assert(offsetof(SlideCommand, SweepIndex) == 48U, "字段序被冻结：SweepIndex 位于第 48 字节");
     static_assert(offsetof(SlideCommand, RemainingTau) == 52U, "字段序被冻结：RemainingTau 位于第 52 字节");
     static_assert(offsetof(SlideCommand, Phase) == 56U, "字段序被冻结：Phase 位于第 56 字节");
+    static_assert(offsetof(SlideCommand, Reserved1) == 58U, "字段序被冻结：Reserved1 位于第 58 字节");
+    static_assert(offsetof(SlideCommand, Reserved2) == 60U, "字段序被冻结：Reserved2 位于第 60 字节");
+    static_assert(offsetof(SlideCommand, Reserved2) + sizeof(SlideCommand::Reserved2) == sizeof(SlideCommand),
+                  "尾填充必须被 Reserved2 吸收：Reserved2 必须结束在对象末尾");
     static_assert(std::is_trivially_copyable_v<SlideCommand>, "扫掠命令必须可平凡复制");
     static_assert(std::is_standard_layout_v<SlideCommand>, "扫掠命令必须是标准布局");
 
@@ -325,8 +338,8 @@ namespace Cbl::Kernel::Contact
         /** 命中法线 Z，Q0.15。 */
         std::int16_t NormalZ{0};
 
-        /** 显式保留字段。 */
-        std::int16_t Reserved1{0};
+        /** 显式保留字段：占据 8-11 字节，吸收把 Tau 对齐到偏移 12 所需的隐式填充。 */
+        std::int32_t Reserved1{0};
 
         /** 命中处的步内分数 τ，1/2^20；未命中时忽略。 */
         std::uint32_t Tau{0U};
@@ -346,6 +359,9 @@ namespace Cbl::Kernel::Contact
     static_assert(alignof(SweepHit) == 8U, "扫掠命中按 8 字节对齐");
     static_assert(offsetof(SweepHit, HasHit) == 0U, "字段序被冻结：HasHit 位于第 0 字节");
     static_assert(offsetof(SweepHit, NormalX) == 2U, "字段序被冻结：NormalX 位于第 2 字节");
+    static_assert(offsetof(SweepHit, Reserved1) == 8U, "字段序被冻结：Reserved1 位于第 8 字节");
+    static_assert(offsetof(SweepHit, Reserved1) + sizeof(SweepHit::Reserved1) == offsetof(SweepHit, Tau),
+                  "Reserved1 必须正好吸收 Tau 之前的隐式填充（8-11）");
     static_assert(offsetof(SweepHit, Tau) == 12U, "字段序被冻结：Tau 位于第 12 字节");
     static_assert(offsetof(SweepHit, Penetration) == 16U, "字段序被冻结：Penetration 位于第 16 字节");
     static_assert(offsetof(SweepHit, HitPoint) == 24U, "字段序被冻结：HitPoint 位于第 24 字节");
@@ -463,6 +479,9 @@ namespace Cbl::Kernel::Contact
         /** 配置副本；@ref ContinueSlide 从它取皮肤、上限、台阶与去穿透速率。 */
         SlideConfig Config{};
 
+        /** 显式保留字段：占据 36-39 字节，吸收把 Start 对齐到偏移 40 所需的隐式填充。 */
+        std::uint32_t Reserved2{0U};
+
         /** 本 tick 起始位置（净位移的基准），1/2^24 m。 */
         RawVector3 Start{};
 
@@ -505,14 +524,15 @@ namespace Cbl::Kernel::Contact
         /** 诊断标志位，取值见 @ref ESlideFlag。 */
         std::uint32_t Flags{0U};
 
-        /** 显式保留字段：避免隐式尾填充。 */
-        std::uint32_t Reserved1{0U};
+        /** 显式保留字段：占据 1000-1007 字节，吸收 8 字节对齐所需的隐式尾填充。 */
+        std::uint64_t Reserved1{0U};
     };
 
-    /** @note 实测 1008 字节、8 字节对齐。 */
+    /** @note 实测 1008 字节、8 字节对齐、无隐式填充（首尾填充分别由 Reserved2 / Reserved1 吸收）。 */
     static_assert(sizeof(SlideState) == 1008U, "滑动状态必须是 1008 字节");
     static_assert(alignof(SlideState) == 8U, "滑动状态按 8 字节对齐");
     static_assert(offsetof(SlideState, Config) == 0U, "字段序被冻结：Config 位于第 0 字节");
+    static_assert(offsetof(SlideState, Reserved2) == 36U, "字段序被冻结：Reserved2 位于第 36 字节");
     static_assert(offsetof(SlideState, Start) == 40U, "字段序被冻结：Start 位于第 40 字节");
     static_assert(offsetof(SlideState, Position) == 64U, "字段序被冻结：Position 位于第 64 字节");
     static_assert(offsetof(SlideState, Remaining) == 88U, "字段序被冻结：Remaining 位于第 88 字节");
@@ -526,6 +546,9 @@ namespace Cbl::Kernel::Contact
     static_assert(offsetof(SlideState, Phase) == 992U, "字段序被冻结：Phase 位于第 992 字节");
     static_assert(offsetof(SlideState, StepAttempted) == 993U, "字段序被冻结：StepAttempted 位于第 993 字节");
     static_assert(offsetof(SlideState, Flags) == 996U, "字段序被冻结：Flags 位于第 996 字节");
+    static_assert(offsetof(SlideState, Reserved1) == 1000U, "字段序被冻结：Reserved1 位于第 1000 字节");
+    static_assert(offsetof(SlideState, Reserved1) + sizeof(SlideState::Reserved1) == sizeof(SlideState),
+                  "尾填充必须被 Reserved1 吸收：Reserved1 必须结束在对象末尾");
     static_assert(std::is_trivially_copyable_v<SlideState>, "滑动状态必须可平凡复制");
     static_assert(std::is_standard_layout_v<SlideState>, "滑动状态必须是标准布局");
 
@@ -561,11 +584,14 @@ namespace Cbl::Kernel::Contact
         /** 显式保留字段。 */
         std::uint8_t Reserved0{0U};
 
-        /** 显式保留字段：避免隐式尾填充。 */
+        /** 显式保留字段：占据 146-147 字节。 */
         std::uint16_t Reserved1{0U};
+
+        /** 显式保留字段：占据 148-151 字节，吸收 8 字节对齐所需的隐式尾填充。 */
+        std::uint32_t Reserved2{0U};
     };
 
-    /** @note 实测 152 字节、8 字节对齐。 */
+    /** @note 实测 152 字节、8 字节对齐、无隐式填充（尾填充由 @c Reserved2 吸收）。 */
     static_assert(sizeof(SlideResult) == 152U, "滑动结果必须是 152 字节");
     static_assert(alignof(SlideResult) == 8U, "滑动结果按 8 字节对齐");
     static_assert(offsetof(SlideResult, Position) == 0U, "字段序被冻结：Position 位于第 0 字节");
@@ -575,6 +601,11 @@ namespace Cbl::Kernel::Contact
     static_assert(offsetof(SlideResult, SweepCount) == 136U, "字段序被冻结：SweepCount 位于第 136 字节");
     static_assert(offsetof(SlideResult, Flags) == 140U, "字段序被冻结：Flags 位于第 140 字节");
     static_assert(offsetof(SlideResult, Done) == 144U, "字段序被冻结：Done 位于第 144 字节");
+    static_assert(offsetof(SlideResult, Reserved0) == 145U, "字段序被冻结：Reserved0 位于第 145 字节");
+    static_assert(offsetof(SlideResult, Reserved1) == 146U, "字段序被冻结：Reserved1 位于第 146 字节");
+    static_assert(offsetof(SlideResult, Reserved2) == 148U, "字段序被冻结：Reserved2 位于第 148 字节");
+    static_assert(offsetof(SlideResult, Reserved2) + sizeof(SlideResult::Reserved2) == sizeof(SlideResult),
+                  "尾填充必须被 Reserved2 吸收：Reserved2 必须结束在对象末尾");
     static_assert(std::is_trivially_copyable_v<SlideResult>, "滑动结果必须可平凡复制");
     static_assert(std::is_standard_layout_v<SlideResult>, "滑动结果必须是标准布局");
 
@@ -615,11 +646,14 @@ namespace Cbl::Kernel::Contact
         /** 显式保留字段。 */
         std::uint8_t Reserved0{0U};
 
-        /** 显式保留字段：避免隐式尾填充。 */
+        /** 显式保留字段：占据 90-91 字节。 */
         std::uint16_t Reserved1{0U};
+
+        /** 显式保留字段：占据 92-95 字节，吸收 8 字节对齐所需的隐式尾填充。 */
+        std::uint32_t Reserved2{0U};
     };
 
-    /** @note 实测 96 字节、8 字节对齐。 */
+    /** @note 实测 96 字节、8 字节对齐、无隐式填充（尾填充由 @c Reserved2 吸收）。 */
     static_assert(sizeof(TeleportEvent) == 96U, "传送事件必须是 96 字节");
     static_assert(alignof(TeleportEvent) == 8U, "传送事件按 8 字节对齐");
     static_assert(offsetof(TeleportEvent, Tick) == 0U, "字段序被冻结：Tick 位于第 0 字节");
@@ -629,6 +663,9 @@ namespace Cbl::Kernel::Contact
     static_assert(offsetof(TeleportEvent, SpeedPolicy) == 80U, "字段序被冻结：SpeedPolicy 位于第 80 字节");
     static_assert(offsetof(TeleportEvent, Cause) == 84U, "字段序被冻结：Cause 位于第 84 字节");
     static_assert(offsetof(TeleportEvent, Endpoint) == 88U, "字段序被冻结：Endpoint 位于第 88 字节");
+    static_assert(offsetof(TeleportEvent, Reserved2) == 92U, "字段序被冻结：Reserved2 位于第 92 字节");
+    static_assert(offsetof(TeleportEvent, Reserved2) + sizeof(TeleportEvent::Reserved2) == sizeof(TeleportEvent),
+                  "尾填充必须被 Reserved2 吸收：Reserved2 必须结束在对象末尾");
     static_assert(std::is_trivially_copyable_v<TeleportEvent>, "传送事件必须可平凡复制");
     static_assert(std::is_standard_layout_v<TeleportEvent>, "传送事件必须是标准布局");
 
