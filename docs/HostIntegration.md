@@ -305,7 +305,7 @@ Step(&Input, &Result);   // Unreal 的 1 uu = 1 cm，送入前按 HostConvention
 | 材质 | `SetMaterialFriction` | Q0.15 摩擦表，索引 = `ContactCold::Material` |
 | 探测批 → 快照 | `FillSnapshotFromProbeBatch` | 末端重叠 + 扫掠补写；经 `PushActorContact` 两级溢出；置 `HasStableIds` |
 | 扫掠 → SweepHit | `SweepSphere` / `SweepCapsule` | 解析球扫掠（AABB / 球 / 三角面命中）+ 三角掠边细分回退 |
-| 支撑上下文 | `MakeSupportContext` | 内核 +Z（Up 全 0 ⇒ 内核回退到精确 +Z）、角色速度、材质摩擦表指针 |
+| 支撑上下文 | `MakeSupportContext` | 内核 +Z（**Up 全 0 表示内核约定的精确 +Z**，Q0.15 无法表示 1.0；见规范 §16.6）、角色速度、材质摩擦表指针 |
 | 移动平台 | `GetPrimitiveSurfaceVelocity` | 返回 m/s，便于断言「被带走」 |
 | 宿主约定入口 | `AddHostBox` / `AddHostSphere` / `AddHostCapsule` / `AddHostMesh` + `AddHostMeshTriangle` | 接受 1/2^24 宿主单位的位置与 1/2^24 宿主单位/秒的表面速度 |
 | 端到端示例 | `MakeReferenceCharacterConfig` / `StepReferenceCharacter` | 探针 → 快照 → 支撑 → `StepWithContacts` → §4 5.7 容纳扫掠；输出位置 / 速度 / `Grounded` |
@@ -349,7 +349,9 @@ for each actor:
 顺序即契约：
 
 1. 位置是 1/2^24 m 的定标整数，送入前必须过 `TransformPositionToKernel`；
-2. 查询半径含 contactOffset（皮肤），否则静置时探针会「刚好擦不到」地面，接触每帧丢失；
+2. 查询半径含 contactOffset（皮肤）：**查询半径 = 物理半径 + skin、扫掠半径 = 物理半径 − skin**
+   （`Slide` 在首次触达处**再加**一次 `SkinWidth`，两者相抵后物理球恰好停在表面，而查询球在下一帧仍
+   与表面重叠，接触才不会每帧丢失）。三者关系已记入规范 §16.6 待补；
 3. 接触键：有稳定几何编号时用 `ContactKey{ProbeIndex, PrimitiveId}`；没有时用
    `MakeFallbackPrimitiveId` 对量化位置折叠（参考适配器在扫掠补写路径就是这么做的）；
 4. 法线指向角色（自由侧）、Q0.15；穿透 1/2^24 m；τ 用 `QuantizeTau`；
@@ -388,7 +390,8 @@ SweepHit Sweep(from, to, shape):
 - 更关键的是：已在下落的身体不会被这个冲量拉回（它每 tick 只移除 `g·dt` 的速度），
   因此「无穿透」的位置层保证只能来自 §4 步骤 5.7 的容纳扫掠（每 tick ≤ `MaxRecoverySpeed·dt` 的去穿透）。
 
-参考角色因此两件事都做：B5 管速度（接触冲量），B4 管位置（collide-and-slide）。宿主接入时不要只做 B5。
+参考角色因此两件事都做：B5 管速度（接触冲量），B4 管位置（collide-and-slide）。宿主接入时不要只做 B5，
+否则角色会以恒定速度下坠并从地面下方穿出。该「宿主必须实现/调用扫掠层」的接入前提已记入规范 §16.6 待补。
 
 ---
 
@@ -512,6 +515,9 @@ tick 的时长。Unity `FixedUpdate` 50 Hz、Godot 60 Hz、Unreal substep ~1/60 
 
 `test/host/` 把能端到端验的不变量都验了；其余有意留在单元层，理由是不经过宿主几何查询的路径
 端到端跑一遍只是重复已经逐位锁定的结论，反而掩盖真正的失败定位点。
+
+**规范归属**：N1–N21 目前只存在于计划中，尚未在规范正文或附录给出定义；该补写请求已记入
+规范 §16.6 待补，本节的覆盖清单就是给它准备的对齐依据。
 
 | 不变量 | 端到端（`test/host`） | 说明 |
 |---|---|---|
