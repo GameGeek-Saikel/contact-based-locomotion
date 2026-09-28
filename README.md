@@ -14,44 +14,77 @@
   <img alt="language" src="https://img.shields.io/badge/language-C%2B%2B20-blue"/>
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green"/>
   <img alt="graphics" src="https://img.shields.io/badge/renderer-OpenGL%203.3%20core-orange"/>
-  <img alt="status" src="https://img.shields.io/badge/kernel-M0--A%20data%20architecture-brightgreen"/>
+  <img alt="status" src="https://img.shields.io/badge/kernel-M0%20complete-brightgreen"/>
 </p>
 
-CBL is an engine-agnostic locomotion core for 3D games, built on one explicit pipeline:
-**state → intent → impulse → contact gating → integration**.
-Displacement authority is a first-class object with explicit grant, revoke and stack operations;
-every frame's linear momentum ownership, angular momentum ownership, thrust authority and budget
-ownership is read from an `AuthorityGrant`. The kernel has no engine dependency and never touches a
-graphics API — `core/` is required to compile and pass its whole test suite with no engine present.
+> **Scope**: the repository front page: what CBL is, real status, documentation entry points, build and run instructions, coding standard and third-party licences.
+> **Authority**: explanatory — status and numbers are authoritative in [docs/Testing.md](docs/Testing.md) and [docs/Roadmap.md](docs/Roadmap.md).
+> **Status**: the M0 kernel is complete and has passed its exit gate; M1–M4 have not started.
+> **Last verified**: 2026-09-28 against the working tree (commit c051f74).
+> **Related**: documentation entry [docs/00-index.md](docs/00-index.md), glossary [docs/Glossary.md](docs/Glossary.md).
+> **Maintenance**: this page is an entry point and index only; it never duplicates numbers that change with the code.
 
-This repository currently holds the **specification**, the **C++20 build framework**, and a
-**3D test scene** used to observe locomotion behaviour. The kernel's M0-A data architecture is
-implemented; M0-B has not started (see [Status](#status)).
+**On this page**: five-minute orientation · status · documentation · architecture · repository layout · building · running the test scene · the 3D test scene · debug visualisation · testing · coding standard · third-party · licence
 
-## Documentation
+CBL is an engine-agnostic locomotion kernel for 3D games, built on one explicit pipeline:
+**state → intent → impulse → contact gating → integration**. Displacement authority is a
+first-class object with explicit grant, revoke and stack operations, and every frame's linear
+momentum ownership, angular momentum ownership, thrust authority and budget ownership is read
+from an `AuthorityGrant`. The kernel has no engine dependency and never touches a graphics API:
+`core/` must compile and pass its whole test suite with no engine present.
 
-| Document | Contents |
-|---|---|
-| [`CBL架构实现规范.md`](./CBL架构实现规范.md) | The specification: layering, data structures, algorithms, timing, budgets, acceptance criteria (Chinese) |
-| [`docs/KernelDataArchitecture.md`](./docs/KernelDataArchitecture.md) | M0-A kernel data architecture: layers, invariants, module map, deferred interfaces |
-| [`docs/NumericAndConsistency.md`](./docs/NumericAndConsistency.md) | Quantisation, error budget, physics vs submission rates, floating-point discipline, industry practice |
-| [`docs/ECSIntegration.md`](./docs/ECSIntegration.md) | Component/system contracts and per-engine ECS mapping |
-| [`docs/ReuseAndDependencies.md`](./docs/ReuseAndDependencies.md) | Dependency whitelist, self-authored registry, third-party defect policy |
-| [`docs/TestingAndAcceptance.md`](./docs/TestingAndAcceptance.md) | Test taxonomy, acceptance matrix, CI gates |
+The repository holds the **specification**, the **C++20 build framework**, the **engine-agnostic
+kernel**, a **reference host geometry adapter**, and a **3D test scene** used to observe locomotion
+behaviour. The M0 kernel is complete and has passed its exit gate; M1–M4 have not started
+(see [Status](#status)).
+
+## Five-minute orientation
+
+1. **What works today**: the quantised canonical state, the constant physics-rate scheduler, the
+   float and fixed-point integrators, authority arbitration, the contact contract, support
+   aggregation, contact budgets, impulse solving, peer coupling, collide-and-slide, the stable
+   C ABI, and a reference geometry adapter — all covered by a passing test suite.
+2. **Build and test** (Windows, verified): `scripts\build.cmd -Action All`.
+3. **Watch it run**: `scripts\run-demo.cmd` opens the 3D test scene.
+4. **Read next**: [`docs/00-index.md`](./docs/00-index.md) picks a reading route; the
+   [glossary](./docs/Glossary.md) explains every abbreviation used below.
 
 ## Status
 
 | Phase | Deliverable | State |
 |---|---|---|
-| — | Specification | Complete |
-| — | Build framework, coding-standard gates, unit-test harness | Complete |
+| — | Specification and documentation set | Complete |
+| — | Build framework, coding-standard gates, test harness, CI | Complete |
 | — | 3D test scene (terrain, character, animation, debug view) | Complete |
-| M0-A | Kernel data architecture: quantised canonical state, constant physics-rate scheduling, Verlet integrator, ECS contracts, consistency suite | **Complete** |
-| M0-B | Kernel rest: authority arbitration, contact/probes, thrust distribution, collide-and-slide | Not started |
+| M0 | Engine-agnostic kernel: quantised state, constant physics rate, float + fixed-point integrators, ECS contracts, authority arbitration, contact contract, support aggregation, contact budget, impulse solving, peer coupling, collide-and-slide, C ABI, reference geometry adapter, acceptance suite | **Complete** (exit gate passed) |
 | M1 | Host integration (single backend), A-1–A-4 measurements | Not started |
 | M2 | Animation interface (four sensory quantities) + foot-slide CI metric | Not started |
 | M3 | Non-humanoid vertical slice (hexapod) | Not started |
 | M4 | LDF schema + bake/edit tooling | Not started |
+
+The exact test count, the acceptance evidence and the open exit criteria live in
+[`docs/Testing.md`](./docs/Testing.md) and [`docs/Roadmap.md`](./docs/Roadmap.md) — this page does
+not duplicate numbers that change with the code.
+
+## Documentation
+
+| Document | Contents | Authority |
+|---|---|---|
+| [`CBL架构实现规范.md`](./CBL架构实现规范.md) | The specification: layering, data structures, algorithms, timing, budgets, acceptance (Chinese) | **Normative** |
+| [`docs/00-index.md`](./docs/00-index.md) | Reading routes, authority level of each document, “I want to do X → read Y” | Explanatory |
+| [`docs/Glossary.md`](./docs/Glossary.md) | Terms, abbreviations and quantity symbols | Binding on wording |
+| [`docs/KernelArchitecture.md`](./docs/KernelArchitecture.md) | Module map (new `Math/Physics/Contacts/Locomotion/Replay/Ecs/Time/Abi` layout), dependency direction, invariants, per-stage status | Explanatory |
+| [`docs/NumericModel.md`](./docs/NumericModel.md) | Quanta, three-layer representation, error model, float vs fixed promises | Explanatory |
+| [`docs/EcsContract.md`](./docs/EcsContract.md) | The three ECS deliverables and the hard rules | Binding |
+| [`docs/Dependencies.md`](./docs/Dependencies.md) | Dependency whitelist, standardised replacements, self-authored register, defect policy | Binding |
+| [`docs/HostIntegration.md`](./docs/HostIntegration.md) | Snapshot contract, integration steps, reference adapter, per-engine conventions, pitfalls | Explanatory |
+| [`docs/CAbi.md`](./docs/CAbi.md) | Stable C ABI: self-checks, error codes, binding examples, layout locking | Binding |
+| [`docs/Testing.md`](./docs/Testing.md) | How to run, suite list with case counts, acceptance matrix, measured error budget, CI jobs | Explanatory |
+| [`docs/BuildGates.md`](./docs/BuildGates.md) | Local clang-cl gate, format gate, sanitizer gate, known traps | Explanatory |
+| [`docs/ImplementationNotes.md`](./docs/ImplementationNotes.md) | Decisions frozen where the spec is silent, and retracted figures | Record |
+| [`docs/Roadmap.md`](./docs/Roadmap.md) | Phase exit criteria, spec clauses still to be written, open questions | Plan |
+| [`docs/PerformanceBudget.md`](./docs/PerformanceBudget.md) | Host-side animation/memory budgets and the measurement method | Explanatory |
+| [`docs/research/IndustryPractice.md`](./docs/research/IndustryPractice.md) | Industry practice and reference values (explicitly non-normative) | Reference |
 
 ## Architecture
 
@@ -75,18 +108,31 @@ Input  →  Intent       Input / IntentResolver
 | `AnimationCoupling` | Sensory input, `AnimGaitState` output |
 | `DataLayer` | `LDF` locomotion description packages (read-only queries) |
 
+This is the **specification-level** decomposition. The code decomposition is the eight kernel
+modules listed under [Repository layout](#repository-layout); the mapping between the two is in
+[`docs/KernelArchitecture.md`](./docs/KernelArchitecture.md).
+
 ## Repository layout
 
 ```
-core/          engine-agnostic kernel (M0-A data architecture implemented)
-  include/     public headers: fixed, numeric, state, time, impulse, consistency, ecs, input
-  src/         non-inline implementations
-third_party/   vendored kernel dependencies (CNL fixed-point, xxHash)
-data/          LDF schema and bake tooling (not implemented yet)
-host/          unreal / unity / custom adapters (not implemented yet)
-debug/         probe view and replay (not implemented yet)
+core/          engine-agnostic kernel (M0 complete, no engine dependency)
+  include/cbl/ public headers, eight PascalCase modules:
+    Math/      quanta, quantisation, fixed-point arithmetic, scalar aliases
+    Physics/   canonical state, state ops, working state, medium, energy budget, integrators
+    Contacts/  contact contract, snapshot, probe requests, host conventions, support frame,
+               contact budget, impulse solving, peer coupling, collide-and-slide
+    Locomotion/ authority grants and arbitration, input snapshot
+    Replay/    stable hashing, state hash, replay frames
+    Ecs/       component and system contracts
+    Time/      tick config, physics-rate scheduling, tick clock
+    Abi/       stable C ABI facade
+  src/         non-inline implementations, same module names
+host/geometry/ reference host adapter: probes and sweeps without GPU or third-party code
+host/          (planned) unreal / unity / custom adapters
+data/          (planned) LDF schema and bake tooling
+debug/         (planned) probe view and replay
 demo/          3D test scene: SDL3 + OpenGL 3.3 core + cgltf
-  assets/      CC0 character asset and animation library
+  assets/      CC0 character asset and animation library (43 animations, 65 joints)
   src/
     Animation/ skeletal animation evaluation
     Asset/     glTF 2.0 loading into CPU-side asset data
@@ -98,12 +144,17 @@ demo/          3D test scene: SDL3 + OpenGL 3.3 core + cgltf
     Shaders/   GLSL sources
   third_party/
     glad/      generated OpenGL loader (vendored, no Python needed to build)
-test/          framework and toolchain sanity tests
+third_party/   vendored kernel dependencies (CNL fixed-point, xxHash)
+test/          test suites (case counts in docs/Testing.md)
+bench/         kernel micro-benchmarks (CBL_BUILD_BENCH=ON)
 cmake/         shared CMake helpers and package config
-docs/          documentation assets
+docs/          documentation set and assets
 scripts/       build and run wrappers
 tools/         reserved for standalone tool programs
 ```
+
+`data/`, `debug/` and the real-engine adapters under `host/` **do not exist yet** and are marked
+planned; `host/geometry` is real and is used by the tests and benchmarks.
 
 ## Building
 
@@ -111,18 +162,18 @@ tools/         reserved for standalone tool programs
 
 | Requirement | Notes |
 |---|---|
-| CMake | 3.24 or newer |
+| CMake | 3.24 or newer. `CMakePresets.json` uses schema version 5, whose floor is 3.24, so it matches the `cmake_minimum_required` in the root `CMakeLists.txt` |
 | C++ compiler | C++20; MSVC 19.51+ verified, GCC/Clang expected to work |
 | Ninja | Optional but used by the presets |
 | GPU driver | OpenGL 3.3 core; 4.6 is requested with `--gl auto` and falls back to 3.3 |
-| Network | Needed once, to fetch dependencies at configure time |
+| Network | Needed once, to fetch the demo dependencies at configure time |
 
 Third-party dependencies are fetched at configure time, so the first configure takes a few minutes:
-**SDL3** (windowing, input, GL context), **glm** (math), **cgltf** (glTF parsing), **stb** (PNG encoding),
-**Dear ImGui** (debug HUD) and **GoogleTest** (tests only). The **glad** OpenGL loader is generated but
-vendored in-tree, so building needs no Python. The kernel itself depends only on two whitelisted third
-parties — **CNL** (fixed-point arithmetic) and **xxHash** (hashing) — whose sources are vendored
-in-tree, so building the kernel needs no network.
+**SDL3** (windowing, input, GL context), **glm** (math), **cgltf** (glTF parsing), **stb** (PNG
+encoding), **Dear ImGui** (debug HUD) and **GoogleTest** (tests only). The **glad** OpenGL loader is
+generated but vendored in-tree, so building needs no Python. The kernel itself depends only on two
+whitelisted third parties — **CNL** (fixed-point arithmetic) and **xxHash** (hashing) — whose sources
+are vendored in-tree, so building the kernel needs no network.
 
 ### Windows (verified)
 
@@ -148,9 +199,9 @@ This matters most for the **first** configure, which is the only step that touch
 scripts\build.cmd -Action All -SshGit
 ```
 
-Git is configured to fail rather than wait: a transfer slower than 1 KB/s for ten seconds is
-aborted, so an unreachable host reports an error instead of appearing to freeze. The repository
-URLs chosen here are stored in `CMakeCache.txt` and reused by later builds.
+Git is configured to fail rather than wait: a transfer slower than 1 KB/s for ten seconds is aborted,
+so an unreachable host reports an error instead of appearing to freeze. The repository URLs chosen
+here are stored in `CMakeCache.txt` and reused by later builds.
 
 ### Manual CMake
 
@@ -166,19 +217,20 @@ ctest --preset dev
 |---|---|---|
 | `CBL_WARNINGS_AS_ERRORS` | `ON` | Promote all compiler warnings to errors |
 | `CBL_DISABLE_EXCEPTIONS` | `ON` | Compile the kernel without C++ exceptions |
-| `CBL_BUILD_TESTS` | `ON` | Build the test suite |
+| `CBL_BUILD_TESTS` | `ON` | Build the test suites |
 | `CBL_BUILD_DEMO` | `ON` | Build the 3D test scene |
+| `CBL_BUILD_KERNEL` | `ON` | Build the engine-agnostic kernel library (`CBLKernel`) |
+| `CBL_BUILD_BENCH` | `OFF` | Build the kernel micro-benchmarks (`CBLKernelBench`, needs `CBL_BUILD_KERNEL`) and register the contact-load smoke test |
+| `CBL_CHECK_HEADER_SELF_CONTAINMENT` | `ON` in presets | Compile every public header standalone (manual 2.2.1) |
+| `CBL_INSTALL` | `ON` | Export a CMake package config so hosts can `find_package(CBL)` |
+| `CBL_DISABLE_RTTI` | `ON` | Disable RTTI on kernel targets (manual 5.2) |
+| `CBL_STRICT_FP` | `ON` | Pin floating-point discipline: no FMA contraction, no fast-math |
 | `CBL_SDL3_REPOSITORY` / `CBL_SDL3_TAG` | HTTPS / `release-3.4.16` | SDL3 source |
 | `CBL_GOOGLETEST_REPOSITORY` / `CBL_GOOGLETEST_TAG` | HTTPS / `v1.18.0` | GoogleTest source |
 | `CBL_CGLTF_REPOSITORY` / `CBL_CGLTF_TAG` | HTTPS / `v1.15` | cgltf source |
 | `CBL_GLM_REPOSITORY` / `CBL_GLM_TAG` | HTTPS / `1.0.3` | glm source |
 | `CBL_STB_REPOSITORY` / `CBL_STB_TAG` | HTTPS / pinned commit | stb source |
 | `CBL_IMGUI_REPOSITORY` / `CBL_IMGUI_TAG` | HTTPS / `v1.92.9b` | Dear ImGui source |
-| `CBL_CHECK_HEADER_SELF_CONTAINMENT` | `ON` in presets | Compile every header standalone (manual 2.2.1) |
-| `CBL_BUILD_KERNEL` | `ON` | Build the engine-agnostic kernel library (`CBLKernel`) |
-| `CBL_INSTALL` | `ON` | Export a CMake package config so hosts can `find_package(CBL)` |
-| `CBL_DISABLE_RTTI` | `ON` | Disable RTTI on kernel targets (manual 5.2) |
-| `CBL_STRICT_FP` | `ON` | Pin floating-point discipline: no FMA contraction, no fast-math |
 
 ## Running the test scene
 
@@ -204,7 +256,7 @@ scripts\run-demo.cmd --anim Sprint_Loop --cam-distance 4
 The executable embeds its asset directory at build time, so it can be started from any working
 directory. SDL3 is linked statically, so no extra runtime DLL is required beyond the MSVC runtime.
 
-**Controls**
+### Controls
 
 | Input | Orbit mode (default) | Fly mode |
 |---|---|---|
@@ -268,7 +320,7 @@ The scene is built procedurally and exists to exercise locomotion behaviour unde
 The scene also registers a minimal collision representation (ground regions plus axis-aligned boxes)
 so that foot probes can ray-cast downwards and report the hit point, normal and surface material.
 
-## Debug visualization
+## Debug visualisation
 
 The character debug view is the observation surface for the animation interface (spec §13.1):
 foot probes correspond to per-foot contact flags, the probe hit point is the planted point, and the
@@ -289,15 +341,17 @@ probed plane is the per-foot ground plane. Foot trails are the seed of the foot-
 ctest --test-dir build/out/dev --output-on-failure
 ```
 
-The suite has two halves. The framework half covers toolchain and coding-standard gates: C++20
-language level, fixed-width integer sizes, compact data-block layout, `std::optional` as the
-recoverable-error channel, and scoped enums with explicit underlying types. The kernel half
-(`CBLKernelTests`, 105 cases) covers quantisation and its error bounds, canonical-state invariants,
-constant-physics-rate scheduling (configurable 40–240 Hz, tick-rate independent), energy-budget projection, a term-wise exact decomposition (impulse / sustained acceleration / implicit damping) with a trapezoidal position update
-against the closed-form free-fall solution, component/system contracts, storage-agnostic
-conformance, replay/rollback determinism, and a golden-vector regression lock. `KernelConstraints`
-is a `cmake -P` static check for banned constructs plus the dependency whitelist, and
-`scripts/format-check.ps1` runs the clang-format gate against the local LLVM 23.1.2 build; CI pins PyPI `clang-format==23.1.1`, verified byte-identical to 23.1.2 on this repository.
+The suites cover the toolchain and coding-standard gates (C++20 language level, fixed-width integer
+sizes, compact data-block layout, `std::optional` as the recoverable-error channel, scoped enums with
+explicit underlying types) and the whole kernel: quantisation and its error bounds, canonical-state
+invariants, constant physics-rate scheduling, energy-budget projection, a term-wise exact
+decomposition with a trapezoidal position update against the closed-form free-fall solution,
+component/system contracts, storage-agnostic conformance, replay/rollback determinism, host-level
+end-to-end consistency, and golden-vector regression locks.
+
+**Case counts, the acceptance matrix and the measured error budget live in
+[`docs/Testing.md`](./docs/Testing.md)**, together with the CI jobs. The local gates (MSVC, clang-cl,
+clang-format, sanitizers) and their traps are in [`docs/BuildGates.md`](./docs/BuildGates.md).
 
 ## Coding standard
 
@@ -313,6 +367,7 @@ C++ code follows the project's `C++ 开发手册`, whose engine-independent chap
 | Formatting | 4 spaces, no tabs, 120 columns, Allman braces, `.clang-format` provided |
 | Warnings | All compiler warnings are errors (`/W4 /WX`, `-Wall -Wextra -Wpedantic -Werror`) |
 | Layout | Hot data blocks are plain `struct`s with `static_assert`s on size, alignment and trivial copyability |
+| Wording | No industry jargon in comments or documents (manual 2.8.2); a space between Chinese and Latin text or digits (manual 2.8.3); see [`docs/Glossary.md`](./docs/Glossary.md) |
 
 The manual does not cover CMake, testing, CI, git workflow or ECS; those are defined by this
 repository instead.
@@ -327,12 +382,14 @@ repository instead.
 | [stb](https://github.com/nothings/stb) | PNG encoding (`stb_image_write`) | MIT / Unlicense |
 | [glad](https://github.com/Dav1dde/glad) | OpenGL entry-point loading (generated, vendored) | MIT |
 | [Dear ImGui](https://github.com/ocornut/imgui) | Debug HUD overlay | MIT |
-| [CNL (Compositional Numeric Library)](https://github.com/johnmcfarlane/cnl) | Kernel fixed-point and quantised arithmetic | Boost 1.0 |
-| [xxHash](https://github.com/Cyan4973/xxHash) | Kernel stable state hashing (XXH64) | BSD-2-Clause |
+| [CNL (Compositional Numeric Library)](https://github.com/johnmcfarlane/cnl) | Kernel fixed-point and quantised arithmetic (vendored) | Boost 1.0 |
+| [xxHash](https://github.com/Cyan4973/xxHash) | Kernel stable state hashing (XXH64, vendored) | BSD-2-Clause |
 | [GoogleTest](https://github.com/google/googletest) | Test framework (tests only) | BSD-3-Clause |
 | [Universal Animation Library](https://quaternius.com) | Character and 43 animations in `demo/assets/` | CC0 1.0 |
 
-See [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) for the full copyright notices and license texts of every dependency.
+See [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) for the full copyright notices and license
+texts of every dependency. The kernel's dependency whitelist and defect policy are in
+[`docs/Dependencies.md`](./docs/Dependencies.md).
 
 ## License
 

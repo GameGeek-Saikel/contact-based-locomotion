@@ -1,11 +1,22 @@
 # CBL 架构与实现规范
 
-> **CBL = Contact-Based Locomotion（基于接触的移动）**
-> **LDF = Locomotion Description Format（移动描述格式）**
+> **适用范围**：CBL 内核（`core/`）的架构、数据契约、算法、时序、预算与验收标准；与引擎无关，执行平台覆盖 UE5 / Unity / 自研。
+> **权威性**：规范性——本仓库唯一的规范文档。其余文档只做解释、记录或汇总，与本文冲突时以本文为准。
+> **状态**：M0 内核已通过退出门槛验收（§18）；M1–M4 的边界与未决项见 [docs/Roadmap.md](docs/Roadmap.md)。
+> **最后核对**：2026-09-28，对照工作树（commit c051f74）。
+> **相关文档**：文档入口 [docs/00-index.md](docs/00-index.md)、术语 [docs/Glossary.md](docs/Glossary.md)、实现留痕 [docs/ImplementationNotes.md](docs/ImplementationNotes.md)。
+> **维护约定**：规范只写「必须怎样」；实现在规范沉默处的选择写进 ImplementationNotes，尚未定稿的写进 Roadmap，度量数字只写在 [docs/Testing.md](docs/Testing.md)。
 
-**本文内容**：分层、数据结构、算法、时序、预算与验收标准。
+**CBL** = Contact-Based Locomotion（基于接触的移动）；**LDF** = Locomotion Description Format（移动描述格式）。
 
-**适用范围**：核心规格与引擎无关；执行平台覆盖 UE5 / Unity / 自研。
+## 本章导航
+
+- 第一部分 · 架构：§1 核心命题、§2 三层流水线、§3 命名契约、§4 单帧执行顺序、§5 客户端一致性。
+- 第二部分 · 核心规格：§6 动量内核、§7 能量预算、§8 `ImpulseProfile`、§9 接触与牵引、§10 权威与仲裁、§11 输入、§12 前后摇时间轴。
+- 第三部分 · 动画与性能：§13 动画接口、§14 性能预算。
+- 第四部分 · 数据与实现：§15 数据结构、§16 模块分解。
+- 第五部分 · 交付：§17 阶段划分、§18 验收标准、附录 A。
+- 实现中固化、规范尚未写清的语义：见 [docs/ImplementationNotes.md](docs/ImplementationNotes.md)；待办与待补条款：见 [docs/Roadmap.md](docs/Roadmap.md)。
 
 ---
 
@@ -224,7 +235,7 @@ else:
 > 与最初条文的差异：位置积分由半隐式欧拉的 $p \mathrel{+}= v_{new}\,dt$ 改为
 > $p \mathrel{+}= \tfrac{1}{2}(v_{old}+v_{new})\,dt$。恒定加速度下新形式**解析精确**，
 > 因此自由落体与跳跃弧线的结果**与物理更新率无关**，而旧形式的结果线性依赖 $dt$
-> （60 Hz 与 240 Hz 会给出不同跳跃高度）。§7.3 的偏差表随之作废，见 §16.6。
+> （60 Hz 与 240 Hz 会给出不同跳跃高度）。§7.3 的偏差表随之作废，见 [docs/ImplementationNotes.md](docs/ImplementationNotes.md) §14.2。
 
 $$v \leftarrow \frac{v}{1 + k\,dt}$$
 
@@ -399,7 +410,7 @@ assert max_gain < ε        // ε = 1e-3 m/s over 60 s
 
 新增技能与状态进入主分支前通过该测试。
 
-## 8. `ImpulseProfile`：统一原语
+## 8. `ImpulseProfile`：统一构造
 
 ### 8.1 字段规格
 
@@ -419,7 +430,7 @@ ImpulseProfile {
 }
 ```
 
-### 8.2 蓄力原语
+### 8.2 蓄力操作
 
 按住 = 蓄能，松开 = 释放。冲量在释放时刻一次性施加。
 
@@ -520,8 +531,6 @@ $$F_{max} \approx \frac{m\,v_{target}}{t_{attain}}$$
 | 0.30 s | 1600 N | 2.04 g |
 | 0.68 s | 706 N | 0.90 g |
 | 1.00 s | 480 N | 0.61 g |
-
----
 
 ---
 
@@ -711,7 +720,7 @@ $$\mathbf{J}_{int} = \sum_{k} \mathbf{J}_k, \qquad \boldsymbol{\tau}_{int} = \su
 | 接触数 C | 方法 | 成本 |
 |---|---|---|
 | C ≤ 3 | 直接加总 + 逐点锥投影（贪心，O(C)） | < 0.005 ms |
-| C ≥ 4 | 接触 QP（最小二乘 + 锥约束） | 0.05–0.20 ms；20 Hz 下采样后 0.017–0.067 ms |
+| C ≥ 4 | 接触 QP（二次规划，Quadratic Programming；最小二乘 + 锥约束） | 0.05–0.20 ms；20 Hz 下采样后 0.017–0.067 ms |
 
 **分派顺序**：
 
@@ -952,7 +961,7 @@ e_pose 持续超阈值 → L2 降低该角色的 BalanceConstraint 或切薄耦�
 
 ### 10.5 移动技能清单
 
-| 技能类型 | 原语映射 |
+| 技能类型 | 技能映射 |
 |---|---|
 | 滑铲 | `postureModifier` + 摩擦系数覆盖 + 方向约束 + 更换 `ContainmentProxy` |
 | 冲刺（Dash） | `ImpulseProfile{ holdMode: Instant, t_max: 1 tick, cooldown }`，走 $\mathbf{J}_{int}$ |
@@ -1270,12 +1279,13 @@ $$\text{健康度} = \frac{\text{代码累计位移}}{\text{动画距离曲线�
 | # | 指标 | 单位 | 测量覆盖要求 |
 |---|---|---|---|
 | A-1 | 每次移动 CPU 耗时 | ms / 次 / 角色 | 统计「每次移动」的实际调用次数（含物理步） |
-
-**测量工具**：`bench/`（配置 `-DCBL_BUILD_BENCH=ON`）给出单步成本、AoS 批量吞吐（含等效带宽）、
-多线程扩展性与"线程数不改变结果"的位一致性判定；M0-A 的实测数字见 `docs/TestingAndAcceptance.md`。
 | A-2 | 碰撞查询与扫掠次数 | 次 / 帧 / 角色 | 平地与复杂地形分别测量 |
 | A-3 | 每 tick 分配与状态写入量 | B / tick / 角色 | 位移层与动画层分别统计 |
 | A-4 | 接触探针次数 + 力加总耗时 | 次 + ms / 帧 | 常规路径与 slide / climb / 多足路径分别测量（后者为常规路径的 2–3 倍） |
+
+**测量工具**：`bench/`（配置 `-DCBL_BUILD_BENCH=ON`）给出单步成本、AoS（结构体数组，Array of Structs）批量吞吐（含等效带宽）、
+多线程扩展性与「线程数不改变结果」的位一致性判定。测量方法与宿主侧预算见
+[docs/PerformanceBudget.md](docs/PerformanceBudget.md)，实测数字见 [docs/Testing.md](docs/Testing.md)。
 
 ### 14.2 位移层预算
 
@@ -1327,97 +1337,9 @@ $$\text{健康度} = \frac{\text{代码累计位移}}{\text{动画距离曲线�
 
 **并行化**：位移求解按角色独立并行，满足固定迭代顺序、无共享状态、`CollisionSnapshot` 只读三项条件。
 
-### 14.3 动画层预算
-
-| 项 | 每角色成本 |
-|---|---|
-| PoseDriver | 0.21 ms |
-| ControlRig（稳态） | 0.08 ms |
-| 姿态选择 | 0.008 ms |
-| 每角色 worker 总开销 | 0.43–0.50 ms |
-
-PoseDriver + ControlRig 约占单角色总量 68%。
-
-**优化优先级**：Event Graph 逻辑 → PoseDriver → ControlRig → Budget Allocator → Skeletal Mesh Merge → ACL → 检索频率
-
-**预算分配器参数**：
-
-| 参数 | 默认值 |
-|---|---|
-| `a.Budget.BudgetMs` | 1.0 ms |
-| 平台分级（ViewDistanceQuality 0/1/2/3） | 1.0 / 1.5 / 2.0 / 2.5 ms |
-| `a.Budget.InitialEstimatedWorkUnitTime` | 0.08 ms |
-| `a.Budget.MaxTickRate` | 10 |
-| `a.Budget.InterpolationMaxRate` | 6 |
-| `a.Budget.MaxInterpolatedComponents` | 16 |
-| `a.Budget.MaxTickedOffsreen` | 4 |
-| `BudgetFactorBeforeReduceWork` / `Aggressive` / `Emergency` | 1.5 / 2.0 / 2.5 |
-
-默认 1.0 ms ÷ 0.08 ms/组件 ≈ 12 个角色。
-
-**降本工具配置**：
-
-| 工具 | 配置 |
-|---|---|
-| Animation Sharing | 静止角色每帧产生 primitive transform 更新开销，随角色数线性累积；按需启用 |
-| URO | 注册 ABA 时 URO 被禁用 |
-| 模块化角色 | Leader Pose = GT Min / RT High；Copy Pose = Min–Medium / High；Skeletal Mesh Merge = Medium–High / Low–Medium |
-
-### 14.4 内存与压缩预算
-
-**本系统占用**：
-
-| 项 | 数值（本系统占用） |
-|---|---|
-| 每角色配置（曲线 + profile） | KB 量级 |
-| `LocomotionPattern` / `ThrustPointSet` | 每个角色一套，同类角色共享 |
-| `MediumResponse` 表 | 全局共享 |
-
-**动画侧参照**（属于宿主）：
-
-| 项 | 数值 |
-|---|---|
-| 大型动画数据库（极端量级） | 590 MB |
-| 学得的姿态表示压缩后 | 17 MB；16-bit 量化后 8.5 MB（约 70×） |
-
-**动画数据压缩**：
-
-| 数据集 | ACL v2.1.0 | UE 5.2 内置 | 提升 |
-|---|---|---|---|
-| CMU（2534 clips / 9h49m） | 65.66 MB（21.77:1） | 99.74 MB（14.33:1） | −34% |
-| Paragon（6558 clips / 7h00m） | 181.25 MB（23.59:1） | 391.66 MB（10.92:1） | 约 −54% |
-
-**解压耗时**（冷 cache，`decompress_pose` 中位数）：44 骨骼 0.910 µs；71 骨骼 2.304 µs；551 骨骼 28.837 µs。
-
-**Distance Matching 的压缩冲突**：需要运行时随机读取曲线 → 采用 `Uniform Indexable` 压缩，压缩率相应下降（§13.5）。
-
-### 14.5 测量方法
-
-**工具链**：
-
-| 工具 | 测量对象 |
-|---|---|
-| `stat unit` | Frame / Game / Draw / GPU 瓶颈定位 |
-| `stat physics` | 物理求解器耗时 |
-| Unreal Insights | Game Thread 上的 movement tick 与物理 task 时序 |
-| 自建计数器 | 探针次数、扫掠次数、力加总耗时、重锁次数 |
-
-**控制变量**：
-
-| 变量 | 影响 |
-|---|---|
-| 同屏角色数 | 位移成本随角色数线性累积 |
-| 几何复杂度 | 决定 A-2 扫掠次数 |
-| GPU-bound 状态 | 掩盖 CPU 成本 |
-**优化优先级**：
-**优化优先级**：
-
-| 维度 | 项 | 成本 | 收益 |
-|---|---|---|---|
-| 输入 | 输入缓冲 + 土狼时间 | 1–2 人日 | 直接决定操作响应 |
-| 位移 | 分级 LOD（P0–P3） | 3–5 人日 | 同屏角色数从 8 提到 64 |
-| 动画 | 减少程序化姿态处理器数量 | 视项目 | 最大单项收益 |
-| 动画 | 扩大原始动画覆盖度 | 视项目 | 降低实时修正比例 |
+**已移出的内容**：动画层预算、内存与压缩预算、测量方法三节（Unreal 侧数据与工具链）已移出规范，见
+[docs/PerformanceBudget.md](docs/PerformanceBudget.md)。§14.2 的 P0–P3 分级与位移层增量仍是
+§17（M1）与 §18（S7）的验收依据。
 
 ---
 
@@ -1559,6 +1481,8 @@ LdfDocument {
 
 ### 16.2 目录结构
 
+**目标布局**（M4 及以后；`data/`、`host/{unreal,unity,custom}`、`debug/` 当前尚未创建）：
+
 ```
 CBL/
   core/
@@ -1582,24 +1506,32 @@ CBL/
   test/
 ```
 
-**M0-A 已实现的落地布局**（与上面的规划树对应关系；规划树中 `authority/`、`contact/`、
-`constraint/`、`locomotion/`、`data/`、`host/`、`debug/` 属于 M0-B 及以后）：
+**已落地布局**（模块名即命名空间名；宿主适配器独立于 Demo，见 §16.3）：
 
 ```
-core/include/cbl/        core/src/
-  fixed/     量化、量子表、定点原语       fixed/
-  state/     规范化状态与状态算子         state/
-  numeric/   工位层（浮点 + 定点）        numeric/
-  impulse/   介质、能量预算、两条积分器    impulse/
-  consistency/ 哈希、快照、回放帧、黄金向量 consistency/
-  ecs/       ECS 接入契约（组件/系统表）   ecs/
-  input/     输入快照
-  authority/ 权威授权（AuthorityGrant、四条仲裁规则、确定性仲裁）
-  contact/   接触契约（快照、探针请求、宿主坐标约定、支撑策略）
-  time/      提交率（TickConfig）、物理率与闭式调度（StepSchedule）、时钟（TickClock）
-test/       gtest 验收（112 条 ctest）
-bench/      微基准（CBL_BUILD_BENCH=ON）：单步成本、AoS 吞吐、多线程扩展性
+core/
+  include/cbl/                      src/
+    Math/       量子表、量化、定点基本操作、标量别名          Math/
+    Physics/    规范化状态与状态算子、工位层、介质、
+                能量预算、浮点与定点两条积分器                Physics/
+    Contacts/   接触契约、快照、探针请求、宿主坐标约定、
+                支撑帧、接触预算、冲量求解、对等耦合、
+                包含层 collide-and-slide                      Contacts/
+    Locomotion/ 权威授权与四条仲裁规则、输入快照              Locomotion/
+    Replay/     稳定哈希、状态哈希、回放帧                    Replay/
+    Ecs/        ECS（实体-组件-系统）接入契约（组件编号与系统表）  Ecs/
+    Time/       提交率、物理率、闭式调度与时钟                Time/
+    Abi/        稳定 C ABI（应用二进制接口）门面                Abi/
+host/geometry/   参考几何适配器（CBL::HostGeometry；Demo、宿主一致性套件与基准共用）
+demo/            3D 测试场景（SDL3 + OpenGL 3.3 core）
+test/            gtest 验收套件（套件清单与用例数见 docs/Testing.md）
+bench/           微基准（CBL_BUILD_BENCH=ON）：单步成本、AoS 吞吐、多线程扩展性
 ```
+
+命名空间：`Cbl::Kernel::{Math, Physics, Contacts, Locomotion, Replay, Ecs, Time, Abi}`，
+宿主适配器为 `Cbl::Host::Geometry`。目录名与命名空间段一一对应；头文件路径形如
+`<cbl/Contacts/Solve.h>`（`core/include` 与 `core/src` 的模块目录同名）。
+**模块目录是稳定契约，具体头文件名不是**：同一模块内的头文件允许拆分或合并。
 
 ### 16.3 依赖规则
 
@@ -1611,7 +1543,9 @@ core   ✗→ host
 core   ✗→ data 的运行时可变部分
 ```
 
-`core/` 在无引擎环境下编译，并跑完全部内核测试。
+`core/` 在无引擎环境下编译，并跑完全部内核测试。模块**内部**的依赖方向与禁止反向的边，
+由契约测试 `test/framework/KernelDependencyTest.cpp` 与静态检查共同守住，逐条列在
+[docs/KernelArchitecture.md](docs/KernelArchitecture.md)。
 
 ### 16.4 内核公开 API
 
@@ -1641,118 +1575,29 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
   ECS 后必须得到相同结果。
 
 `EComponentId` 只允许在 `Count` 之前追加：编号是回放文件与宿主映射表的版本依据。
-详见 `docs/ECSIntegration.md`。
+详见 [docs/EcsContract.md](docs/EcsContract.md)。
 
-### 16.6 数值与 tick 率补充（由本仓库定义）
+### 16.6 实现侧补充与留痕（由本仓库定义）
 
-- 规范化状态为定标整数，量子见附录 A；换算规则与误差预算见 `docs/NumericAndConsistency.md`。
-- 求解器提供浮点与定点两条路径：`impulse/Integrator.h`（浮点工位层）与
-  `impulse/FixedIntegrator.h`（定点工位层，状态演算全程整数）。**跨平台逐位一致由定点路径承担**：
-  定点路径的中间量在 64 位内闭合、只用整数与饱和舍入，浮点仅出现在每 tick 的配置项入口与
-  规范化状态边界；浮点路径只承诺同一二进制可复现。§5.3 的「跨编译器与跨平台的逐 bit 一致」
-  因此改由定点路径承诺，回归锁为 `FixedGoldenVectorTest`，跨三系统的 CI 比对待接入。
-- 两条路径吃同一份规范化状态与量子，产出同一份 `MomentumState`；实测同输入 10 秒后
-  规范化位置完全一致（差值 0 个量子）。
-- **物理更新率与状态提交率分离**（本节新增，取代「tick 率即物理率」的旧口径）：
-  - 物理更新率 `PhysicsConfig::StepsPerSecond` 决定积分步长 $dt = 1/P$，**恒定且可配**（默认 60 Hz，
-    竞技档 90–120 Hz，建议下限 40 Hz）；跨 tick 率、跨平台、跨渲染帧率都不变。
-  - 状态提交率 `TickConfig::TicksPerSecond` 只决定多久采样/提交一次状态（20 / 60 / 64 / 128 tps）。
-  - 调度为闭式整数函数 `steps(k) = floor((k+1)P/T) − floor(kP/T)`：无累加器、无浮点、长程不漂移，
-    相同总时长在不同提交率下得到相同的物理步数与相同轨迹。
-  - 位置积分采用梯形（Verlet）形式后，恒定加速度下解析精确，因此**更新率不改变移动效果**
-    （仅在物理率低于约 40 Hz 时，离散冲量与接触开始主导误差）。
-  - 积分的**逐项精确分解**（内核唯一公式，见 `core/src/impulse/Integrator.cpp`）：
-    `v1 = v0 + J/m` → `v2 = (v1 + a·dt)/(1 + k·dt)` → `p1 = p0 + ½(v1 + v2)·dt`。
-    对"持续加速度"与"步首瞬时冲量"是解析精确的；对线性阻尼二阶且无条件稳定。
-  - 唯一仍与更新率有关的是**事件时刻**：步内事件按因果约定（floor）落在步首，位移误差
-    **≤ |Δv|·dt**（一整步；就近取整会破坏因果，只对"已知时刻的脚本事件"可选）。
-    接触可借 M0-B 的扫掠把事件时刻精确到 τ；脚本事件保持步首约定并计入 §7.3 的误差预算。
-  - `StepResult` / `FixedStepResult` 提供 `EffectiveVelocity = (p1 − p0)/dt`：接触扫掠与投影必须与
-    位置推进共用同一个速度，否则二者会差 ½·a·dt（表现为贴墙/落地时刻偏差）。
+规范正文未写清、而实现已经冻结的语义，全部记在 [docs/ImplementationNotes.md](docs/ImplementationNotes.md)：
+数值与 tick 率、接触预算与冲量求解、宿主接入前提、C ABI 设计决定。正文只保留五条结论：
+
+- 求解器提供浮点与定点两条路径：跨平台逐位一致由定点路径承担（状态演算全程整数），
+  浮点路径只承诺同一二进制内可复现。§5.3 的「跨编译器与跨平台的逐 bit 一致」据此改由定点路径承诺。
+- **物理更新率与状态提交率分离**：物理率决定积分步长 $dt = 1/P$（默认 60 Hz，建议下限 40 Hz），
+  提交率（20 / 60 / 64 / 128 tps，ticks per second）只决定多久采样一次状态；调度是闭式整数函数
+  `steps(k) = floor((k+1)P/T) − floor(kP/T)`，无累加器、无浮点、长程不漂移。
+- 积分的**逐项精确分解**（内核唯一公式）：`v1 = v0 + J/m` → `v2 = (v1 + a·dt)/(1 + k·dt)` →
+  `p1 = p0 + ½(v1 + v2)·dt`；对「持续加速度」与「步首瞬时冲量」解析精确，对线性阻尼二阶且无条件稳定。
+  `StepResult` / `FixedStepResult` 的 `EffectiveVelocity = (p1 − p0)/dt` 必须与位置推进共用同一个速度，
+  否则接触扫掠与投影会与位置推进差 ½·a·dt。
+- 位置积分采用梯形（Verlet）形式，恒定加速度下解析精确，因此**更新率不改变移动效果**；
+  唯一仍与更新率有关的是事件时刻（步内事件按因果约定落在步首，位移误差 ≤ `|Δv|·dt`）。
 - 内核依赖白名单（CNL 定标算术、xxHash 稳定哈希）是对 §16.3「`core` 不依赖第三方」的修订，
-  依据「有经认证的实现就不自研」的复用策略；见 `docs/ReuseAndDependencies.md`。
-- `RelockDown` 只作用于速率与角速度：位置向下重锁会产生每周期 `q_p/2` 的单向漂移
-  （10 秒约 1.22 mm），因此内核禁止对位置重锁。
-- §15.1 的 `linearOwner` / `angularOwner` 需要显式 `None`（纯旋转 act、纯速度帽 act），本仓库以 `EOwnerKind::None` 承担该语义，待规范补写。
-- §15.1 需要显式 `budgetScope`（`Own` / `SharedAir` / `VMaxOnly` / `None`）来表达 §8.1 的 `budget: shared(P_air) | own(P) | v_max_only`，本仓库已落地为 `EOwnerBudget`，待规范补写。
-- §9.4 / §9.14 需要 B3 的支撑帧语义（`SupportFrame`）：聚合法线、参与接触数、坡度余弦、牵引基（`TractionBasis`）与支撑多边形由 `core/include/cbl/contact/SupportFrame.h` 定义，本层不做 `N_k` 分配（属 B5），待规范补写。
-- §9.4 需要接触聚合的权重公式：`d_k = clamp(Penetration_k, 0, SkinWidth)`、`raw_k = d_k + 1`、`Normal = MulDivRound(Σ raw_k·n_k, 1, Σ raw_k)`，严格凸组合保证聚合法线落在接触法线锥内，待规范补写。
-- §9.7 需要 `SupportQuality` 的四值判定谓词（`Unsupported` / `Dynamic` / `Stable` / `Marginal`，判定优先序同此）与无状态迟滞语义（`Confirmed` / `Retained`，`HysteresisSteps` 本层上限为 2），待规范补写。
-- §6.1 / §15.2 需要材质摩擦表与 OneWay 门控的宿主义务：`ContactCold::Material` 索引到 Q0.15 摩擦系数（缺失时 `μ ≡ 1.0` 中性占位），`OneWay` 需要角色速度做相对速度门控、缺失时保守剔除，待规范补写。
-- **B3 遗留（本层补充）**：多帧去抖（`HysteresisSteps > 2`）可由宿主传入 ≤ 4 份历史快照实现——
-  内核按 `ContactKey` 在历史中回看即可，**无需引入持久状态**；当前 `AggregateSupport` 只吃「当前 + 上一份」两帧。
-- §4 步骤 5.7 / §15.2 需要包含层滑动的宿主契约（已落地于 `core/include/cbl/contact/Slide.h`）：内核不做几何，
-  以 `SlideCommand`（from/to）下发扫掠，宿主回 `SweepHit`（命中、Q0.15 法线、τ、命中点、穿透），状态机
-  `ContinueSlide` 完成 τ 子步、法线投影、台阶重试与有界去穿透；`DisplacementLedger::SweepCount` 就是 §14.1 A-2 的扫掠计数。
-- §4 步骤 5.7 的 `SlideConfig` 需要**恒定物理步长** `Time::TickDelta Delta`（`PhysicsConfig::StepsPerSecond` 的倒数，
-  **不是**提交率 tick 的时长），把 `MaxRecoverySpeed` 折算成每 tick 去穿透位移 `MaxRecoverySpeed·dt`；待规范补写该字段。
-- §4 步骤 5.7 的台阶判定由本仓库定义为 **45° 硬几何规则**：命中法线水平分量不小于垂直分量
-  （`2·(n·u)² ≤ |n|²·|u|²`）且 `MaxStepHeight > 0` 时沿 up 抬升**一次**并重试；该阈值与 `SupportPolicy::MaxSlopeCosRaw` 无关
-  （后者判定「能否站立」，不是「能否抬升」），待规范补写。
-- §4 步骤 5.8 / §16.4 的 `ApplyTeleport(state, TeleportEvent, world)` 需要几何世界，与内核零几何冲突：本仓库改为
-  宿主预查询终点并把结论（`Clear` / `Clamped` + `ClampedTo` / `Blocked`）写入事件，内核只做确定性应用
-  （`Blocked` 绝不静默传送、`Reset` 走一遍规范化回写），待规范补写。
-- **B5 补充（接触预算 / 冲量求解 / 对等耦合）**：
-  - §9.4 未给**力量子**：本仓库取 1/1024 N（`ContactBudget.h` 的 `ForceFractionBits = 10`），
-    换算只发生在每 tick 的配置入口，分配本身全程整数。待规范补写。
-  - §9.4 的**迟滞**语义由本仓库定义为「参与集的变化需要两帧确认」（与 §9.7 的去抖 2 帧同口径，
-    由 `HysteresisSteps` 控制，≤1 即关闭），且**不引入持久状态**（上一帧接触段由调用方传入）。待规范补写。
-  - §9.4 的两种法向力模型语义在实现中写死为：`StaticallyDeterminate` **每点承担全重**（`N_total = C·m·g`）、
-    `LoadShare` **按份额分摊**（`N_total = m·g`，余数按 `ContactKey` 升序补给前 r 个点使 Σ 严格相等）。待规范确认。
-  - §9.4 / §9.9 的**摩擦锥量纲**必须写清是**力还是冲量**：§9.4 的 `N_k` 是力（`m·g`），§9.9 却写作
-    `|J_t| ≤ μ·N_k`（力与冲量混用）。本仓库统一按**冲量口径**实现：`Jn_k ≤ N_k·dt` 且 `|Jt_k| ≤ μ_k·Jn_k`
-    （即 `μ_k·N_k·dt`）。请勿再按 `|J_t| ≤ μ·N_k`（力）实现。待规范澄清。
-  - §9.4 的 `perPoint` 未含表面速度；求解层需要它来做相对速度摩擦，因此按 `ContactKey` 回查
-    `ContactCold::SurfaceVelocity`。§9.9 的 `J_k` 还需要**执行器上限表**（§9.2 的 `SubBody::F_max`），
-    本仓库以 `ThrustLimit{ProbeIndex, MaxForceNewtons}` 由调用方给出，**上限 ≤ 0 表示不限**。待规范补写。
-  - §9.9 的 C ≥ 4 **接触 QP**（附录 B4 的下采样率）本层未实现：`SolveContacts` 是 §9.9 表 C ≤ 3 一栏的
-    O(C) 直接加总 + 逐点锥投影，C 较大时仍是同一确定性路径；QP 与下采样率仍待定。
-  - **§7.1 需明确「功率预算只约束主动发力，不约束接触 / 支撑反力」**：约束反力做的是非穿透约束，不消耗角色
-    功率预算；把法向支撑按 α 缩放甚至归零会让角色掉穿地面（破坏 N1 无穿透），制动分支同理只能吃掉主动通道。
-    本仓库已把接触求解拆成 **`JActive`（grant 授权冲量，过 §7.1，含制动优先）** 与 **`JPassive`（法向 + 摩擦
-    约束反力，只受 `Jn ≥ 0`、`|Jt| ≤ μ·Jn`、执行器上限）**，两者之和交给不投影的 `Impulse::StepAuthorized`
-    （与 `Step` 除投影外逐位相同）。待规范补写该条。
-  - §15.2 的 `ContactWrench { J, T }` 未给力矩的参考点：本仓库由调用方以 `ContactSolveConfig::ComX/Y/Z`
-    给出质心，`T = Σ r_k × J_k` 绕该点。
-  - §16.3 的依赖方向据此修订：`contact/ImpulseSolve` 依赖 `impulse`（`ProjectEnergy` / `Step` /
-    `StepAuthorized`）与 `authority`（`AuthorityGrant::GateMask` 门控）；`ContactBudget` / `PeerCoupling`
-    不含这两条边。门控语义为「没有已仲裁且开启的 grant ⇒ **主动通道**不发力（无授权不加速），被动支撑照常」。
-    待规范补写。
-  - 计划 §3 的 **D13 / N19–N21**（对等耦合三档）在规范正文中未出现：本仓库把「位置外推」落成
-    `PeerBodyCorrection` 的预测位置与失效误差，以及 `|v_rel|·dt + skin` 的推测边距（内核零几何，
-    几何留在宿主）；修正只作用于位置、结果类型不含任何速度字段。待规范补写该层的正式条款。
-  - `SupportPolicy`（`Reaction` 与 `MaxSlopeCosRaw` 之间）与 `SupportContext`（尾部 4 字节）原有
-    **隐式对齐空洞**，由 B5 的 `PodPadding` 守卫发现；已补显式 `Reserved` 字段吸收，布局与尺寸不变。
-- **B6b 补充（参考几何适配器 / 宿主一致性）**：
-  - §4 步骤 5.7 的**容纳扫掠（位置层）是非穿透的唯一保证**；§9.4 的 `N_k` 只是**力预算**，求解层取
-    `Jn = N_k·dt`，**不做法向速度自适应恢复**，因此不能把下落中的身体拉回。宿主必须实现/调用扫掠层：
-    只做接触冲量层（B5）的接入会让角色以恒定速度穿地。待规范补写该「宿主必须实现/调用扫掠层」的接入前提。
-  - §9.3 / §4 步骤 5.7 的 `contactOffset` 与半径关系未给：静置时要有接触，须
-    **查询半径 = 物理半径 + skin**、**扫掠半径 = 物理半径 − skin**——因为 `Slide` 在首次触达处**再加**一次
-    `SkinWidth`（`contactOffset` / 物理半径 / 扫掠半径三者的关系请规范明确）。
-  - §9.14 / §15.2 的 `SupportContext::UpX/Y/Z` 需明确接口语义：**Up 全 0 表示内核约定的精确 +Z**
-    （Q0.15 无法表示 1.0；写 `UpZ = 32767` 会让**恰好 45°** 的聚合坡度余弦从 23170 掉到 23169
-    而被误判 `SlopeRejected`）。待规范补写该语义。
-  - 计划 §3 的 **N1–N21 不变量**在规范正文与附录中均未给出定义：请规范正式给出各条目的判据，
-    端到端与单元层各自的覆盖范围见 `docs/HostIntegration.md` §13。待规范补写。
-- **B7 补充（M0 退出门槛验收）**：
-  - §7.5 / §18 S6 的 `max_gain < 1e-3 m/s over 60 s` 与 §9.4 的**力量子 1/1024 N** 不兼容于轻角色：
-    支撑法向力被量化而介质重力不被量化，残余加速度 ≤ `0.5/(1024·m)` m/s²，60 秒累计 ≤ `0.0293/m` m/s，
-    worst-case 需要 `m > 29.3 kg`；实测 0.1 / 1 / 5 / 10 / 20 / 29 / 80 / 1e5 kg 的 60 秒漂移依次为
-    0.267 / 0.0258 / 2.34e-3 / 2.34e-3 / 5.86e-4 / 4.85e-4 / 1.46e-4 / 0 m/s。请规范明确：细分力量子、
-    让支撑力与重力共用同一量化入口，或把 S6 阈值写成质量相关；超出 0.1–1e5 kg 量程（如 1e6 kg）时
-    m·g 还会超过力量子 int32 上界而饱和（实测 10 秒 77.13 m/s）。待规范补写。
-  - §7.1 / §4 步骤 5.5 的**非有限冲量语义**由本仓库定义（B7 修复）：速度、主动冲量、质量、步长、预算
-    或执行器上限的任一分量出现 NaN / Inf 时，`ProjectEnergy` / `GetEnergyDelta` 一律返回零，`SolveContacts`
-    置 `EContactSolveFlag::NonFiniteRejected` 并撤销主动通道——整条输入被拒绝，绝不透传进工位层
-    （与 §7.2 量化层「非有限饱和」同精神）。请规范据此补写正式条款。
-  - §9.4 的**配重模型方向感知**由本仓库定义（B7 修复）：`N_k` 是「每点承担体重」的静态配重，只有朝向
-    参考 up 的法线（`dot(n, up) > 0`，up 全零回退内核 +Z）参与分配；背向 up（天花板 / 缝隙朝下）与水平
-    （竖直墙）的法线被剔除并置 `EBudgetFlag::NormalRejected`，被动通道不再沿错误方向注入 `m·g`。门控
-    只看方向符号，任何正向场景（平地 / 斜坡 / 台阶 / 移动平台）的分配逐位不变。请规范据此补写正式条款。
-  - §7.5 的约束「无外部冲量」与 §18 S6 攻击面「表面速度朝角色方向注入」的关系未写清：动态表面的摩擦
-    做功属 §7.4 的 `ΣW_ext`，实测增益有界于表面速度本身（1 m/s 表面速度 ⇒ 1.000 m/s 水平增益）。
-    本仓库把 S6 的 `max_gain` 判据限定在静止支撑面上。待规范澄清。
+  依据「有经认证的实现就不自研」的复用策略；见 [docs/Dependencies.md](docs/Dependencies.md)。
+
+尚未在规范正文给出正式条款的条目（原「待规范补写」清单）、附录 B 的待定项与 M0–M4 的
+退出门槛清单，集中在 [docs/Roadmap.md](docs/Roadmap.md)。
 
 ---
 
@@ -1814,17 +1659,4 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
 | 动画 | 距离比报警阈值 | ±5% |
 | 动画 | 接触快照对齐 | 位移 tick 边界 |
 
-# 附录 B · 待定项
-
-| # | 待定项 |
-|---|---|
-| B1 | 键鼠玩家空中 A/D 的反馈形态：仅动画反馈，或给极小 `SteeringAuthority` |
-| B2 | 定点内核的适用范围：全路径，或仅竞技路径 |
-| B3 | 姿态稳定契约的收敛策略：动画侧主导，或物理侧主导 |
-| B4 | 接触 QP 的下采样率取值 |
-| B5 | LDF schema 的版本演进策略 |
-| B6 | 前摇默认档位取值 |
-| B7 | 移动技巧的说明文档层级 |
-| B8 | 跳跃 $t_{max}$ 的项目默认值：0 或 0.1 s |
-| B9 | 搜索器攻击测试的搜索算法与预算 |
-| B10 | `alpha` 在非玩家角色上的默认取值 |
+**附录 B · 待定项**已移出规范正文，见 [docs/Roadmap.md](docs/Roadmap.md)。

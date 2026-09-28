@@ -14,42 +14,73 @@
   <img alt="language" src="https://img.shields.io/badge/language-C%2B%2B20-blue"/>
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green"/>
   <img alt="graphics" src="https://img.shields.io/badge/renderer-OpenGL%203.3%20core-orange"/>
-  <img alt="status" src="https://img.shields.io/badge/kernel-M0--A%20data%20architecture-brightgreen"/>
+  <img alt="status" src="https://img.shields.io/badge/kernel-M0%20complete-brightgreen"/>
 </p>
 
+> **适用范围**：仓库门面：项目定位、当前进度、文档入口、构建与运行方式、编码规范与第三方许可。
+> **权威性**：说明性——状态与数字以 [docs/Testing.md](docs/Testing.md) 与 [docs/Roadmap.md](docs/Roadmap.md) 为准。
+> **状态**：内核 M0 已完成并通过退出门槛；M1–M4 未开始。
+> **最后核对**：2026-09-28，对照工作树（commit c051f74）。
+> **相关文档**：文档入口 [docs/00-index.md](docs/00-index.md)、术语 [docs/Glossary.md](docs/Glossary.md)。
+> **维护约定**：本页只做入口与索引，不复制会随代码变化的数字。
+
+**本页导航**：五分钟上手 · 当前进度 · 文档 · 架构 · 仓库结构 · 构建 · 运行测试场景 · 3D 测试场景 · 调试可视化 · 测试 · 编码规范 · 第三方 · 许可证
+
 CBL 是一套引擎无关的 3D 游戏移动内核，建立在一套显式流水线上：
-**状态 → 意图 → 冲量 → 接触门控 → 积分**。
-位移权（Authority）是一等对象，具备显式的授予、回收与叠加操作；每帧的线动量归属、角动量归属、
-发力权与预算归属，都从 `AuthorityGrant` 读取。内核不依赖任何引擎，也完全不触碰图形 API ——
-`core/` 被要求在不含引擎的环境下编译并跑完全部测试。
+**状态 → 意图 → 冲量 → 接触门控 → 积分**。位移权（Authority）是一等对象，具备显式的授予、回收与
+叠加操作；每帧的线动量归属、角动量归属、发力权与预算归属，都从 `AuthorityGrant` 读取。
+内核不依赖任何引擎，也完全不触碰图形 API：`core/` 必须在不含引擎的环境下编译并跑完全部测试。
 
-本仓库当前包含**规范文档**、**C++20 工程框架**，以及用于观测移动行为的**3D 测试场景**。
-内核 M0-A 数据架构已实现，M0-B 尚未开始（见[当前进度](#当前进度)）。
+本仓库包含**规范文档**、**C++20 工程框架**、**引擎无关内核**、**参考宿主几何适配器**，
+以及用于观测移动行为的 **3D 测试场景**。内核 M0 已完成并通过退出门槛；M1–M4 尚未开始
+（见[当前进度](#当前进度)）。
 
-## 文档
+## 五分钟上手
 
-| 文档 | 内容 |
-|---|---|
-| [`CBL架构实现规范.md`](./CBL架构实现规范.md) | 完整规范：分层、数据结构、算法、时序、预算与验收标准 |
-| [`docs/KernelDataArchitecture.md`](./docs/KernelDataArchitecture.md) | M0-A 内核数据架构：分层、不变量、模块图与预留接口 |
-| [`docs/NumericAndConsistency.md`](./docs/NumericAndConsistency.md) | 量子与误差预算、物理率与提交率分离、浮点纪律、业界做法 |
-| [`docs/ECSIntegration.md`](./docs/ECSIntegration.md) | 组件 / 系统契约与各引擎 ECS 映射 |
-| [`docs/ReuseAndDependencies.md`](./docs/ReuseAndDependencies.md) | 依赖白名单、自研点登记、依赖缺陷政策 |
-| [`docs/TestingAndAcceptance.md`](./docs/TestingAndAcceptance.md) | 测试清单、验收矩阵、CI 门禁 |
+1. **今天已经能跑什么**：定标量化的规范化状态、恒定物理率调度、浮点与定点两条积分器、
+   权威仲裁、接触契约、支撑聚合、接触预算、冲量求解、对等耦合、collide-and-slide、
+   稳定 C ABI，以及参考几何适配器——全部有通过的测试覆盖。
+2. **构建并测试**（Windows，已验证）：`scripts\build.cmd -Action All`。
+3. **看它动起来**：`scripts\run-demo.cmd` 打开 3D 测试场景。
+4. **接下来读什么**：[`docs/00-index.md`](./docs/00-index.md) 提供阅读路线；
+   [术语表](./docs/Glossary.md) 解释下文出现的每个缩写。
 
 ## 当前进度
 
 | 阶段 | 交付物 | 状态 |
 |---|---|---|
-| — | 规范文档 | 已完成 |
-| — | 工程框架、编码规范门禁、单元测试台 | 已完成 |
+| — | 规范与文档集 | 已完成 |
+| — | 工程框架、编码规范门禁、测试台、CI | 已完成 |
 | — | 3D 测试场景（地形、角色、动画、调试可视化） | 已完成 |
-| M0-A | 内核数据架构：规范化状态与量化、恒定物理率调度、Verlet 积分器、ECS 契约、一致性测试台 | **已完成** |
-| M0-B | 内核其余部分：权威仲裁、接触探针、发力分配、collide-and-slide | 未开始 |
+| M0 | 引擎无关内核：量化状态、恒定物理率、浮点与定点积分器、ECS 契约、权威仲裁、接触契约、支撑聚合、接触预算、冲量求解、对等耦合、collide-and-slide、C ABI、参考几何适配器、验收套件 | **已完成**（退出门槛通过） |
 | M1 | 宿主接入（单后端）、A-1～A-4 实测 | 未开始 |
 | M2 | 动画接口（四类感知量）+ 脚滑 CI 指标 | 未开始 |
 | M3 | 非人形垂直切片（六足） | 未开始 |
-| M4 | LDF schema + 烘焙/编辑工具 | 未开始 |
+| M4 | LDF schema + 烘焙 / 编辑工具 | 未开始 |
+
+确切的用例条数、验收证据与尚未达成的退出门槛条目写在
+[`docs/Testing.md`](./docs/Testing.md) 与 [`docs/Roadmap.md`](./docs/Roadmap.md)；
+本页不复制会随代码变化的数字。
+
+## 文档
+
+| 文档 | 内容 | 权威级别 |
+|---|---|---|
+| [`CBL架构实现规范.md`](./CBL架构实现规范.md) | 完整规范：分层、数据结构、算法、时序、预算与验收标准 | **规范性** |
+| [`docs/00-index.md`](./docs/00-index.md) | 阅读路线、各文档的权威级别、「我想做 X → 读 Y」 | 说明性 |
+| [`docs/Glossary.md`](./docs/Glossary.md) | 术语、缩写与量符号 | 约束写法 |
+| [`docs/KernelArchitecture.md`](./docs/KernelArchitecture.md) | 模块图（新的 `Math/Physics/Contacts/Locomotion/Replay/Ecs/Time/Abi` 布局）、依赖方向、不变量、分阶段状态 | 说明性 |
+| [`docs/NumericModel.md`](./docs/NumericModel.md) | 量子、三层表示、误差模型、浮点与定点各自的承诺 | 说明性 |
+| [`docs/EcsContract.md`](./docs/EcsContract.md) | ECS 三件交付物与硬规则 | 约束性 |
+| [`docs/Dependencies.md`](./docs/Dependencies.md) | 依赖白名单、标准化替代、自研点登记、缺陷政策 | 约束性 |
+| [`docs/HostIntegration.md`](./docs/HostIntegration.md) | 快照契约、接入步骤、参考适配器、三引擎约定、常见坑 | 说明性 |
+| [`docs/CAbi.md`](./docs/CAbi.md) | 稳定 C ABI：自检、错误码、绑定示例、布局冻结方式 | 约束性 |
+| [`docs/Testing.md`](./docs/Testing.md) | 运行方式、套件与用例数、验收矩阵、误差预算实测、CI 作业 | 说明性 |
+| [`docs/BuildGates.md`](./docs/BuildGates.md) | 本地 clang-cl 门禁、格式化门禁、消毒器门禁与已知坑 | 说明性 |
+| [`docs/ImplementationNotes.md`](./docs/ImplementationNotes.md) | 「规范沉默、实现已定」的决定与被修正的历史口径 | 记录性 |
+| [`docs/Roadmap.md`](./docs/Roadmap.md) | 阶段退出门槛、规范待补条款、未决问题 | 计划性 |
+| [`docs/PerformanceBudget.md`](./docs/PerformanceBudget.md) | 宿主侧动画 / 内存预算与测量方法 | 说明性 |
+| [`docs/research/IndustryPractice.md`](./docs/research/IndustryPractice.md) | 业界做法与参考值（明确非规范性） | 参考性 |
 
 ## 架构
 
@@ -73,35 +104,52 @@ CBL 是一套引擎无关的 3D 游戏移动内核，建立在一套显式流水
 | `AnimationCoupling` | 感知量输入、`AnimGaitState` 输出 |
 | `DataLayer` | `LDF` 移动描述包（只读查询） |
 
+这是**规范层面**的分解；代码层面是下面仓库结构里的八个内核模块，两者的对应关系见
+[`docs/KernelArchitecture.md`](./docs/KernelArchitecture.md)。
+
 ## 仓库结构
 
 ```
-core/          引擎无关内核（M0-A 数据架构已实现）
-  include/     公开头：fixed、numeric、state、time、impulse、consistency、ecs、input
-  src/         非内联实现
-third_party/   内核依赖源码（CNL 定点、xxHash）
-data/          LDF schema 与烘焙工具（尚未实现）
-host/          unreal / unity / custom 适配层（尚未实现）
-debug/         探针视图与回放（尚未实现）
+core/          引擎无关内核（M0 已完成，无引擎依赖）
+  include/cbl/ 公开头，八个帕斯卡命名模块：
+    Math/      量子表、量化、定点算术、标量别名
+    Physics/   规范化状态与状态算子、工位层、介质、能量预算、两条积分器
+    Contacts/  接触契约、快照、探针请求、宿主坐标约定、支撑帧、
+               接触预算、冲量求解、对等耦合、collide-and-slide
+    Locomotion/ 权威授权与仲裁、输入快照
+    Replay/    稳定哈希、状态哈希、回放帧
+    Ecs/       组件与系统契约
+    Time/      提交率配置、物理率调度、tick 时钟
+    Abi/       稳定 C ABI 门面
+  src/         非内联实现，模块目录同名
+host/geometry/ 参考宿主适配器：无 GPU、无第三方的探测与扫掠
+host/          （规划中）unreal / unity / custom 适配层
+data/          （规划中）LDF schema 与烘焙工具
+debug/         （规划中）探针视图与回放
 demo/          3D 测试场景：SDL3 + OpenGL 3.3 core + cgltf
-  assets/      CC0 角色资产与动画库
+  assets/      CC0 角色资产与动画库（43 条动画、65 个关节）
   src/
     Animation/ 骨骼动画求值
     Asset/     glTF 2.0 加载为 CPU 侧资产数据
     Core/      命令行、SDL3 窗口、帧输入、截图、Demo 装配与主循环
     Debug/     即时模式线绘制器、角色调试视图、ImGui HUD
-    Math/      基于 glm 的向量/四元数/矩阵别名
+    Math/      基于 glm 的向量 / 四元数 / 矩阵别名
     Render/    网格、顶点布局、着色器、蒙皮模型、PNG 写出
     Scene/     相机、测试场景、场景碰撞
     Shaders/   GLSL 源码
   third_party/
     glad/      生成的 OpenGL 加载器（已入库，构建无需 Python）
-test/          框架与工具链健全性测试
+third_party/   内核依赖源码（CNL 定点、xxHash）
+test/          测试套件（用例数见 docs/Testing.md）
+bench/         内核微基准（CBL_BUILD_BENCH=ON）
 cmake/         共享 CMake 辅助函数与包配置
-docs/          文档资源
+docs/          文档集与文档资源
 scripts/       构建与运行脚本
 tools/         预留给独立的工具程序
 ```
+
+`data/`、`debug/` 与 `host/` 下的真实引擎适配层**当前尚不存在**，已标注为规划中；
+`host/geometry` 是真实存在的，测试与基准都在用它。
 
 ## 构建
 
@@ -109,16 +157,17 @@ tools/         预留给独立的工具程序
 
 | 项 | 说明 |
 |---|---|
-| CMake | 3.24 或更高 |
+| CMake | 3.24 或更高。`CMakePresets.json` 用 schema 版本 5，其下限正是 3.24，与根 `CMakeLists.txt` 的 `cmake_minimum_required` 一致 |
 | C++ 编译器 | C++20；已验证 MSVC 19.51+，GCC/Clang 预期可用 |
 | Ninja | 可选，但预设使用它 |
 | GPU 驱动 | 支持 OpenGL 3.3 core；用 `--gl auto` 会请求 4.6 并在失败时回退到 3.3 |
-| 网络 | 配置阶段需要一次，用于拉取依赖 |
+| 网络 | 配置阶段需要一次，用于拉取 Demo 依赖 |
 
-第三方依赖在配置阶段拉取，因此首次配置需要几分钟：
+Demo 的第三方依赖在配置阶段拉取，因此首次配置需要几分钟：
 **SDL3**（窗口、输入、GL 上下文）、**glm**（数学）、**cgltf**（glTF 解析）、**stb**（PNG 编码）、
 **Dear ImGui**（调试 HUD）、**GoogleTest**（仅测试）。**glad**（OpenGL 加载器）是生成产物但已入库，
-因此构建不需要 Python。内核本身只依赖两个白名单第三方（CNL 定标算术、xxHash 哈希），源码已入库，构建无需联网。
+因此构建不需要 Python。内核本身只依赖两个白名单第三方（**CNL** 定标算术、**xxHash** 哈希），
+源码已入库，构建内核无需联网。
 
 ### Windows（已验证）
 
@@ -161,19 +210,20 @@ ctest --preset dev
 |---|---|---|
 | `CBL_WARNINGS_AS_ERRORS` | `ON` | 把编译器警告提升为错误 |
 | `CBL_DISABLE_EXCEPTIONS` | `ON` | 内核目标关闭 C++ 异常 |
-| `CBL_BUILD_TESTS` | `ON` | 构建测试 |
+| `CBL_BUILD_TESTS` | `ON` | 构建测试套件 |
 | `CBL_BUILD_DEMO` | `ON` | 构建 3D 测试场景 |
+| `CBL_BUILD_KERNEL` | `ON` | 构建引擎无关内核库（`CBLKernel`） |
+| `CBL_BUILD_BENCH` | `OFF` | 构建内核微基准（`CBLKernelBench`，需要 `CBL_BUILD_KERNEL`）并注册接触负载 smoke 测试 |
+| `CBL_CHECK_HEADER_SELF_CONTAINMENT` | 预设中为 `ON` | 逐个单独编译公开头文件（手册 2.2.1） |
+| `CBL_INSTALL` | `ON` | 导出 CMake 包配置，供宿主 `find_package(CBL)` |
+| `CBL_DISABLE_RTTI` | `ON` | 在内核目标上关闭 RTTI（手册 5.2） |
+| `CBL_STRICT_FP` | `ON` | 钉死浮点纪律：关闭 FMA 收缩与快速数学 |
 | `CBL_SDL3_REPOSITORY` / `CBL_SDL3_TAG` | HTTPS / `release-3.4.16` | SDL3 源 |
 | `CBL_GOOGLETEST_REPOSITORY` / `CBL_GOOGLETEST_TAG` | HTTPS / `v1.18.0` | GoogleTest 源 |
 | `CBL_CGLTF_REPOSITORY` / `CBL_CGLTF_TAG` | HTTPS / `v1.15` | cgltf 源 |
 | `CBL_GLM_REPOSITORY` / `CBL_GLM_TAG` | HTTPS / `1.0.3` | glm 源 |
 | `CBL_STB_REPOSITORY` / `CBL_STB_TAG` | HTTPS / 固定提交 | stb 源 |
 | `CBL_IMGUI_REPOSITORY` / `CBL_IMGUI_TAG` | HTTPS / `v1.92.9b` | Dear ImGui 源 |
-| `CBL_CHECK_HEADER_SELF_CONTAINMENT` | 预设中为 `ON` | 逐个单独编译头文件（手册 2.2.1） |
-| `CBL_BUILD_KERNEL` | `ON` | 构建引擎无关内核库（`CBLKernel`） |
-| `CBL_INSTALL` | `ON` | 导出 CMake 包配置，供宿主 `find_package(CBL)` |
-| `CBL_DISABLE_RTTI` | `ON` | 在内核目标上关闭 RTTI（手册 5.2） |
-| `CBL_STRICT_FP` | `ON` | 钉死浮点纪律：关闭 FMA 收缩与快速数学 |
 
 ## 运行测试场景
 
@@ -198,7 +248,7 @@ scripts\run-demo.cmd --anim Sprint_Loop --cam-distance 4
 可执行文件在构建期就把资产目录写死进去，因此可以从任意工作目录启动。
 SDL3 采用静态链接，除 MSVC 运行库外不需要额外的运行时 DLL。
 
-**操作**
+### 操作
 
 | 输入 | 轨道模式（默认） | 自由模式 |
 |---|---|---|
@@ -281,13 +331,14 @@ build/out/dev/demo/CBLDemo.exe --frames 50 --hidden --no-vsync --cam-distance 3.
 ctest --test-dir build/out/dev --output-on-failure
 ```
 
-测试分两半。框架部分固定工具链与编码规范门禁：C++20 语言级别、固定宽度整数尺寸、
-紧凑数据块布局、以 `std::optional` 作为可恢复错误通道、带显式底层类型的强类型枚举。
-内核部分（`CBLKernelTests`，105 条）覆盖量化与误差上界、规范化状态不变量、
-恒定物理率调度（可配 40–240 Hz，更新率不改变轨迹）、能量预算投影、逐项精确分解（瞬时冲量 / 持续加速度 / 隐式阻尼）+ 梯形位移、
-组件与系统契约、存储无关一致性、回放 / 回滚确定性，以及黄金向量回归锁。
-`KernelConstraints` 是一条 `cmake -P` 静态检查，覆盖禁用构造与依赖白名单；
-`scripts/format-check.ps1` 跑 clang-format 门禁（基准版本：本机 LLVM 的 clang-format 23.1.2；CI 固定 PyPI `clang-format==23.1.1`，已验证二者对本仓输出逐字节相同）。
+测试分两半。一半是工具链与编码规范门禁（C++20 语言级别、固定宽度整数尺寸、紧凑数据块布局、
+以 `std::optional` 作为可恢复错误通道、带显式底层类型的强类型枚举）；另一半覆盖整个内核：
+量化与误差上界、规范化状态不变量、恒定物理率调度、能量预算投影、逐项精确分解 + 梯形位移、
+组件与系统契约、存储无关一致性、回放 / 回滚确定性、宿主侧端到端一致性，以及黄金向量回归锁。
+
+**用例条数、验收矩阵与误差预算实测都在 [`docs/Testing.md`](./docs/Testing.md)**，
+CI 作业清单也在那里。本地门禁（MSVC、clang-cl、clang-format、消毒器）与已知坑见
+[`docs/BuildGates.md`](./docs/BuildGates.md)。
 
 ## 编码规范
 
@@ -298,10 +349,11 @@ C++ 代码遵循项目《C++ 开发手册》，其中与引擎无关的章节对
 | 语言标准 | ISO/IEC 14882:2020（C++20），不用 C++23、不用编译器扩展、不用 Modules |
 | 异常 | 不使用；错误通过返回值、错误码或 `std::optional` 传递 |
 | RTTI | 默认避免 |
-| 命名 | 类型/函数/变量/成员/常量/命名空间/文件名统一 `PascalCase`；接口 `I`、枚举 `E`、模板 `T` 前缀；布尔 `b` 前缀；参数 `In`/`Out`/`InOut` 前缀 |
+| 命名 | 类型 / 函数 / 变量 / 成员 / 常量 / 命名空间 / 文件名统一 `PascalCase`；接口 `I`、枚举 `E`、模板 `T` 前缀；布尔 `b` 前缀；参数 `In`/`Out`/`InOut` 前缀 |
 | 格式化 | 4 空格、禁止 Tab、120 列、Allman 大括号，已提供 `.clang-format` |
 | 警告 | 全部编译器警告视为错误（`/W4 /WX`、`-Wall -Wextra -Wpedantic -Werror`） |
 | 布局 | 热数据块为纯 `struct`，并以 `static_assert` 固化大小、对齐与可平凡复制性 |
+| 用词 | 注释与文档不使用行业黑话（手册 2.8.2）；中文与英文、数字之间加空格（手册 2.8.3），见 [`docs/Glossary.md`](./docs/Glossary.md) |
 
 手册未覆盖 CMake、测试、CI、git 工作流与 ECS，这些由本仓库自行定义。
 
@@ -315,13 +367,13 @@ C++ 代码遵循项目《C++ 开发手册》，其中与引擎无关的章节对
 | [stb](https://github.com/nothings/stb) | PNG 编码（`stb_image_write`） | MIT / Unlicense |
 | [glad](https://github.com/Dav1dde/glad) | OpenGL 入口点加载（生成产物已入库） | MIT |
 | [Dear ImGui](https://github.com/ocornut/imgui) | 调试 HUD 面板 | MIT |
-| [cgltf](https://github.com/jkuhlmann/cgltf) | glTF 2.0 解析 | MIT |
+| [CNL（Compositional Numeric Library）](https://github.com/johnmcfarlane/cnl) | 内核定标整数与量化算术（已入库） | Boost 1.0 |
+| [xxHash](https://github.com/Cyan4973/xxHash) | 内核稳定状态哈希（XXH64，已入库） | BSD-2-Clause |
 | [GoogleTest](https://github.com/google/googletest) | 测试框架（仅测试） | BSD-3-Clause |
 | [Universal Animation Library](https://quaternius.com) | `demo/assets/` 内的角色与 43 条动画 | CC0 1.0 |
 
-## 第三方许可
-
 各依赖的完整版权声明与许可文本见 [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md)。
+内核的依赖白名单与缺陷政策见 [`docs/Dependencies.md`](./docs/Dependencies.md)。
 
 ## 许可证
 
