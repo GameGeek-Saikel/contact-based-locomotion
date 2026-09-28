@@ -66,10 +66,9 @@ CBL 是一套引擎无关的 3D 游戏移动内核，建立在一套显式流水
 | [`Docs/CAbi.md`](./Docs/CAbi.md) | 稳定 C ABI：自检、错误码、绑定示例、布局契约 | 约束性 |
 | [`Docs/Testing.md`](./Docs/Testing.md) | 运行方式、套件清单、验收矩阵、误差预算实测、CI 作业 | 说明性 |
 | [`Docs/BuildGates.md`](./Docs/BuildGates.md) | 本地 clang-cl 门禁、格式化门禁、消毒器门禁与已知坑 | 说明性 |
-| [`Docs/ImplementationNotes.md`](./Docs/ImplementationNotes.md) | 「规范沉默、实现已定」的决定与被修正的历史口径 | 记录性 |
+| [`Docs/ImplementationNotes.md`](./Docs/ImplementationNotes.md) | 「规范沉默、实现已定」且被测试锁定的语义 | 约束性 |
 | [`Docs/Roadmap.md`](./Docs/Roadmap.md) | 阶段退出门槛、规范待补条款、未决问题 | 计划性 |
 | [`Docs/PerformanceBudget.md`](./Docs/PerformanceBudget.md) | 宿主侧动画 / 内存预算与测量方法 | 说明性 |
-| [`Docs/Research/IndustryPractice.md`](./Docs/Research/IndustryPractice.md) | 业界做法与参考值（明确非规范性） | 参考性 |
 
 ## 架构
 
@@ -200,8 +199,7 @@ ctest --preset dev
 Build/out/dev/Demo/CBLDemo.exe
 ```
 
-或使用便捷启动脚本——它会**先构建再启动**，并转发额外参数。之所以先构建，是为了避免源文件
-改动后仍静默启动旧可执行文件。
+或使用便捷启动脚本：它会**先构建再启动**，并转发额外参数，避免源文件改动后仍启动旧的可执行文件。
 
 `run-demo.cmd` **刻意不做配置**：配置阶段要下载依赖，把一次数分钟的下载藏在双击之后看起来
 就像卡死。请先配置一次（`Scripts\build.cmd -Action All -SshGit`），之后启动脚本只负责构建。

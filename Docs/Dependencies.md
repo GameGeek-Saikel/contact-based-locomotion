@@ -67,19 +67,18 @@ AGPL / SSPL），不会要求本项目以相同许可开源自身代码。保留
 | 规范化状态的字段划分与量子（位置 int64、速率 int32、方向 Q0.15） | 没有库定义「速率与方向分离」的状态表示；这是规范 §6.2 的约定 | 量子取自规范附录 A；`static_assert` 冻结 48 字节布局；黄金向量回归锁 |
 | 误差反馈残差（工位层残差回灌） | 库提供算术，不提供积分策略；噪声整形是算法而不是库 | 结构极简（位置 3 + 速度 3 个残差），配死区与偏差测试 |
 | 状态哈希的字段序与折叠方式 | 哈希库给算法不给契约 | 显式字段序 + 小端（格式版本号尚未引入） |
-| 回放帧格式 | 无通用标准（Quake demo、Factorio replay 均为私有格式） | 24 字节定长帧、显式小端、字节往返测试 |
+| 回放帧格式 | 无通用标准 | 24 字节定长帧、显式小端、字节往返测试 |
 | 整数方向归一化（整数平方根 + 整数舍入） | 库（含 CNL）未提供「方向归一化」；浮点实现会破坏定点路径的逐位可复现性 | 全程整数，测试断言模长误差 ≤ 2 个量子 |
 | 定点工位层算术基本操作（`MulDivRound` / `MulShiftRound` / `ShiftRightRound` / `ShiftRightFloor` / `IntegerSqrt` / `FromScaledDouble`） | CNL 的 128 位类型建立在 `__int128` 上（MSVC 没有该扩展），而内核的刻度选择（位置与速度都是 2^-24）让所有中间量在 64 位内闭合，无需宽整数 | 语义与 `Cbl/Math/Quantization.h` 一致（舍入到最近、远离零、溢出饱和），逐条单测覆盖 |
 
-**算法参考的许可边界**：Quake 3 / Source 的碰撞滑动实现是 GPL 或私有许可，
-**只能参考算法、不能抄代码**。需要直接依赖时优先 Jolt Physics（MIT）。
+**算法参考的许可边界**：碰撞与滑动的公开实现多为 GPL 或私有许可，**只能参考算法、不能抄代码**。
 
 ## 4. 已记录的偏离
 
 - **工位层不用 CNL 弹性类型**：`elastic_scaled_integer` 从状态量子放大到更细刻度时会自动扩位，
   「63 位工位 + 12 位刻度」得到 75 位需求并触发 CNL 的 `set_digits` 静态断言。改用显式定标的
   `scaled_integer<int64_t, power<-24>>`（位置与速度同为 2^-24）；保护位来自刻度差而非弹性位数
-  （位置 12 位、速度 8 位）。理由与影响见 [ImplementationNotes.md](ImplementationNotes.md)。
+  （位置 12 位、速度 8 位）。见 [ImplementationNotes.md](ImplementationNotes.md) §13。
 - **定点路径跨平台比对已在 CI**：`GoldenVector.ScriptedHashesAreStable` 在 ubuntu / windows / macos
   上比对同一硬编码哈希，因此「跨平台逐位一致」不再是仅靠构造论证的承诺。
 

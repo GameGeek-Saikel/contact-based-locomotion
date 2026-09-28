@@ -4,7 +4,7 @@
 > **权威性**：约束性——术语用法的唯一依据；与规范正文冲突时以规范为准，并回来修正本表。
 > **状态**：随文档集同步；本表只解释含义，不记录实现进度，也不复制会漂移的数字。
 > **最后核对**：2026-09-28，逐条对照工作树代码与 [CBL架构实现规范.md](../CBL架构实现规范.md)。
-> **相关文档**：数值口径见 [NumericModel.md](NumericModel.md)；实现留痕见 [ImplementationNotes.md](ImplementationNotes.md)；文档入口见 [00-index.md](00-index.md)。
+> **相关文档**：数值口径见 [NumericModel.md](NumericModel.md)；实现冻结语义见 [ImplementationNotes.md](ImplementationNotes.md)；文档入口见 [00-index.md](00-index.md)。
 > **维护约定**：新术语先在本表登记再使用；「常见写法」是被接受的写法，不强制改名。
 
 ## 1. 缩写与专名
@@ -47,7 +47,7 @@
 | q_p | PositionQuantum | — | 位置量子 1/4096 m | 全部量子与死区公式见规范附录 A 与 [NumericModel.md](NumericModel.md) |
 | q_v | SpeedQuantum | — | 速率量子 1/65536 m/s | 同上 |
 | dt | DeltaTime | — | 物理步长 = 1 / `StepsPerSecond`（默认 1/60 s） | 不是提交 tick 的时长；两者混用会破坏「更新率不改变移动效果」 |
-| skin width | SkinWidth / contactOffset | Offset | 皮肤距离：查询半径 = 物理半径 + skin，扫掠半径 = 物理半径 − skin | 三者关系目前只在 [ImplementationNotes.md](ImplementationNotes.md) 留痕 |
+| skin width | SkinWidth / contactOffset | Offset | 皮肤距离：查询半径 = 物理半径 + skin，扫掠半径 = 物理半径 − skin | 三者关系见 [ImplementationNotes.md](ImplementationNotes.md) §3 |
 | hysteresis | Hysteresis | Hysteresis | 迟滞：参与集或支撑状态的变化需连续两帧确认（`HysteresisSteps ≥ 2`），取 1 即关闭 | 内核不为此引入持久状态，上一帧接触由调用方传入 |
 | Q0.15 | Q0.15 | — | 15 位小数的定点格式：raw / 2^15 ∈ [−1, 1) | 方向与摩擦系数用它；1.0 不可表示，这是「Up 全零表示 +Z」的根因 |
 

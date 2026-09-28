@@ -121,10 +121,5 @@ Math, Time → （无内核内依赖）
 | Contact | `Contacts::BuildContactBudget`(10) → `Contacts::SolveContacts`(20) → `Contacts::StepWithContacts`(30) | 已实现；**未**注册为 ECS 系统 |
 | Impulse | `ProjectEnergyBudget`(10) → `IntegrateMomentum`(20) → `RelockQuantizedState`(30) | 已实现 |
 
-分步交付的落地情况：M0 的 **B1–B8 已全部落地**——B1 接触契约、B2 权威授权与仲裁、B3 支撑判定与
-支撑帧、B4 包含层 collide-and-slide、B5 接触预算与冲量求解、B6a C ABI 门面、B6b 参考几何适配器与
-宿主一致性套件、B7 M0 退出门槛验收、B8 定点工位层与跨平台黄金向量。各步的内容与证据不再在此
-展开，分步索引见 [Roadmap.md](Roadmap.md) 附录，验收证据见 [Testing.md](Testing.md) §4。
-
 尚未实现的内核能力（`LocomotionPattern`、`TractionBlend`、介质与转向曲线表、`ForcedMomentum` 账本登记、
 接触 QP 与下采样）不在本文展开，清单见 [Roadmap.md](Roadmap.md)。

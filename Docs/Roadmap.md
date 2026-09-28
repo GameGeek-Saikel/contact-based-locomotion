@@ -1,11 +1,10 @@
 # 路线图与待办
 
 > **适用范围**：全仓库唯一的未完成事项清单：阶段门槛、规范待补条款、待定项与未决技术问题。
-> **权威性**：计划性——主体只列**未完成**的事；附录保留 M0 分步交付（B1–B8）的落地索引，
-> 实现留痕仍以 [ImplementationNotes.md](ImplementationNotes.md) 为准。
+> **权威性**：计划性——只列**未完成**的事。
 > **状态**：M0 已完成；M1–M4 未开始，条目按「能独立验收」的粒度排列。
-> **最后核对**：2026-09-28，条目来自规范旧 §16.6 的待补清单与附录 B，已去除其中已完成的部分。
-> **相关文档**：阶段验收现状 [Testing.md](Testing.md)、实现留痕 [ImplementationNotes.md](ImplementationNotes.md)、文档入口 [00-index.md](00-index.md)。
+> **最后核对**：2026-09-28。
+> **相关文档**：阶段验收现状 [Testing.md](Testing.md)、实现冻结语义 [ImplementationNotes.md](ImplementationNotes.md)、文档入口 [00-index.md](00-index.md)。
 > **维护约定**：完成一项就把该条从本文删除，并把结果写进规范正文或 [ImplementationNotes.md](ImplementationNotes.md)。
 
 ## 1. 阶段与退出门槛
@@ -35,7 +34,7 @@
 - [ ] §4 步骤 5.7 的 `SlideConfig` 需要「恒定物理步长」字段（`StepsPerSecond` 的倒数，不是提交率 tick 的时长）。
 - [ ] §4 步骤 5.7 / §16.4 的 `ApplyTeleport` 需要写明「宿主给终点结论、内核只做确定性应用」。
 - [ ] §7.2 的「无偏随机游走」列口径（N = 600）需要写进正文，替换旧的 N = 180 口径。
-- [ ] §7.3 的积分器精度需要按梯形（Verlet）口径重写（旧的 491.3175 m 已撤回）。
+- [ ] §7.3 的积分器精度需要按梯形（Verlet）口径重写。
 
 ### 接触、预算与求解
 
@@ -64,7 +63,7 @@
 - [ ] 开发计划 §3 的 **N1–N21 不变量**需要在规范正文或附录给出定义；覆盖清单见 [HostIntegration.md](HostIntegration.md) §7。
 - [ ] 开发计划 §3 的 **D13 / N19–N21**（对等耦合三档）需要正式条款：位置可推演、速度不可。
 
-## 3. 待定项（原规范附录 B，自规范正文移出）
+## 3. 待定项
 
 | # | 待定项 |
 |---|---|
@@ -99,19 +98,4 @@
 | `data/`（LDF schema 与烘焙）、`host/{unreal,unity,custom}`、`debug/`（探针视图与回放） | M4 | 目录尚未创建，规范 §16.2 已标为规划布局 |
 | 真实引擎宿主 Backend | M1 | 参考适配器（`Demo/Host/Geometry`）已可运行，但只覆盖无引擎的参考几何 |
 
-## 附录 · M0 分步交付（B1–B8，已全部落地）
 
-本附录只作索引，避免 [KernelArchitecture.md](KernelArchitecture.md) 变成开发流水账；每步的实现留痕与
-验收证据分别见 [ImplementationNotes.md](ImplementationNotes.md) 与 [Testing.md](Testing.md) §4。
-
-| 步 | 内容 | 状态 |
-|---|---|---|
-| B1 | 接触契约：快照布局、两级溢出、内容哈希与写入顺序无关 | 已落地 |
-| B2 | 权威授权与仲裁：四条裁决规则、合成模式、预算归属 | 已落地 |
-| B3 | 支撑判定与支撑帧：聚合法线、支撑多边形、迟滞、牵引基 | 已落地 |
-| B4 | 包含层 collide-and-slide：τ 子步、台阶、去穿透、`TeleportEvent` | 已落地 |
-| B5 | 接触预算、冲量求解（`JActive` / `JPassive`）、对等耦合三档 | 已落地 |
-| B6a | 稳定 C ABI 门面 | 已落地，见 [CAbi.md](CAbi.md) |
-| B6b | 参考几何适配器、三引擎约定映射、宿主一致性套件 | 已落地，见 [HostIntegration.md](HostIntegration.md) |
-| B7 | M0 退出门槛验收（搜索器攻击、连跳三档、D1–D5） | 已落地，见 [Testing.md](Testing.md) §4 |
-| B8 | 定点工位层与跨平台黄金向量 | 已落地：定点路径 + 黄金向量；CI 在三个系统上比对同一哈希 |

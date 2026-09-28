@@ -152,8 +152,8 @@ Step(&Input, &Result);   // Unreal 的 1 uu = 1 cm，送入前按 HostConvention
 ## 8. 布局与常量的契约
 
 镜像类型的尺寸 / 偏移如何被 `static_assert` 冻结、垃圾背景填充守卫如何证明无隐式填充、
-快照如何做「同地址、两种视图」的零拷贝，属于实现侧留痕，见
-[ImplementationNotes.md](ImplementationNotes.md) §16；本节只列绑定方需要知道的契约。
+快照如何做「同地址、两种视图」的零拷贝，属于实现冻结语义，见
+[ImplementationNotes.md](ImplementationNotes.md) §15；本节只列绑定方需要知道的契约。
 
 | 机制 | 做法 |
 |---|---|

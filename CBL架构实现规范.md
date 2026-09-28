@@ -4,7 +4,7 @@
 > **权威性**：规范性——本仓库唯一的规范文档。其余文档只做解释、记录或汇总，与本文冲突时以本文为准。
 > **状态**：M0 内核已通过退出门槛验收（§18）；M1–M4 的边界与未决项见 [Docs/Roadmap.md](Docs/Roadmap.md)。
 > **核对基准**：以工作树为准。
-> **相关文档**：文档入口 [Docs/00-index.md](Docs/00-index.md)、术语 [Docs/Glossary.md](Docs/Glossary.md)、实现留痕 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)。
+> **相关文档**：文档入口 [Docs/00-index.md](Docs/00-index.md)、术语 [Docs/Glossary.md](Docs/Glossary.md)、实现冻结语义 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)。
 > **维护约定**：规范只写「必须怎样」；实现在规范沉默处的选择写进 ImplementationNotes，尚未定稿的写进 Roadmap，实测度量只写在 [Docs/Testing.md](Docs/Testing.md)；预算与阈值仍是本文条款。
 
 **CBL** = Contact-Based Locomotion（基于接触的移动）；**LDF** = Locomotion Description Format（移动描述格式）。
@@ -39,7 +39,7 @@
 **第四部分 · 数据契约与实现**
 
 - §15 补充数据结构：§15.1 状态与权威、§15.2 接触与牵引、§15.3 配置数据、§15.4 LDF 移动描述格式
-- §16 模块分解：§16.1 模块边界、§16.2 目录结构、§16.3 依赖规则、§16.4 内核公开 API、§16.5 ECS 接入契约、§16.6 实现侧补充与留痕
+- §16 模块分解：§16.1 模块边界、§16.2 目录结构、§16.3 依赖规则、§16.4 内核公开 API、§16.5 ECS 接入契约、§16.6 实现侧补充与冻结语义
 
 **第五部分 · 交付与验收**
 
@@ -263,7 +263,7 @@ else:
 
 **数值稳定性**：速度**必须**用隐式因子 $1/(1+k\,dt)$（无条件稳定），位置**必须**用梯形（velocity Verlet）
 $\mathbf{p} \leftarrow \mathbf{p} + \tfrac{1}{2}(\mathbf{v}_1+\mathbf{v}_2)\,dt$（见上式）。恒定加速度下该形式解析精确，
-因此自由落体与跳跃弧线**不得**随物理更新率变化。历史口径与修订记录见 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md) §14.2。
+因此自由落体与跳跃弧线**不得**随物理更新率变化。
 
 $$v \leftarrow \frac{v}{1 + k\,dt}$$
 
@@ -377,7 +377,7 @@ alpha = clamp(alpha, 0, 1)
 | 1/4096 | 0.146 m/s | 2.44% | 1.73e-3 |
 | 1/65536（默认） | 0.0092 m/s | 0.153% | 1.08e-4 |
 
-> **$\sigma$ 只用于尺度估计，不作为界**：有界性验收看「最坏全偏置」列与残差回灌，不用 $\sigma$。历史口径与修订记录见 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)。
+> **$\sigma$ 只用于尺度估计，不作为界**：有界性验收看「最坏全偏置」列与残差回灌，不用 $\sigma$。
 
 | 项 | 配置 |
 |---|---|
@@ -396,8 +396,6 @@ alpha = clamp(alpha, 0, 1)
 | 线性阻尼 | 二阶、无条件稳定（$k\,dt = 10^3$ 不发散） |
 | 事件时刻（步内 τ 按因果约定落在步首） | **≤ $\|\Delta v\|\,dt$**（唯一与更新率有关的项） |
 | 量化 | 位置 ≤ $q_p/2 = 1.22\times10^{-4}$ m，速度 ≤ $q_v/2 = 7.6\times10^{-6}$ m/s |
-
-> 历史口径与修订记录见 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md) §14.2。
 
 ### 7.4 守恒账本
 
@@ -1302,7 +1300,7 @@ $$\text{健康度} = \frac{\text{代码累计位移}}{\text{动画距离曲线�
 
 **并行化**：位移求解按角色独立并行，满足固定迭代顺序、无共享状态、`CollisionSnapshot` 只读三项条件。
 
-**已移出的内容**：动画层预算、内存与压缩预算、测量方法三节（Unreal 侧数据与工具链）已移出规范，见
+**不在本文的内容**：动画层预算、内存与压缩预算、测量方法见
 [Docs/PerformanceBudget.md](Docs/PerformanceBudget.md)。§14.2 的 P0–P3 分级与位移层增量仍是
 §17（M1）与 §18（S7）的验收依据。
 
@@ -1559,7 +1557,7 @@ C ABI 的 16 个入口：`cbl_get_abi_version`、`cbl_check_abi_version`、`cbl_
 `ComponentId` 只允许在 `Count` 之前追加：编号是回放文件与宿主映射表的版本依据。
 详见 [Docs/EcsContract.md](Docs/EcsContract.md)。
 
-### 16.6 实现侧补充与留痕（由本仓库定义）
+### 16.6 实现侧补充与冻结语义（由本仓库定义）
 
 规范正文未写清、而实现已经冻结的语义，全部记在 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)：
 数值与更新率、接触预算与冲量求解、宿主接入前提、C ABI 设计决定。正文只保留六条结论：
@@ -1577,10 +1575,10 @@ C ABI 的 16 个入口：`cbl_get_abi_version`、`cbl_check_abi_version`、`cbl_
   唯一仍与更新率有关的是事件时刻（步内事件按因果约定落在步首，位移误差 ≤ `|Δv|·dt`）。
 - 内核依赖白名单（CNL 定标算术、xxHash 稳定哈希）是对 §16.3「`core` 不依赖第三方」的修订，
   依据「有经认证的实现就不自研」的复用策略；见 [Docs/Dependencies.md](Docs/Dependencies.md)。
-- **未实现的旧口径入口**（不属于 §16.4 的公开 API）：`ProbeContacts(bones, probes, world)`、`ContactSensor`、`BlendTraction`、`SumWrench`、`Distribute`、`ApplyForcedMomentum`、`QuantizeState`、旧名 `BuildBudget`（现名 `Contacts::BuildContactBudget`）。内核**不做**几何查询：宿主把探针查询写成 `Contacts::ProbeRequestBatch`，在自家物理世界中执行 Overlap / Sweep，再把结果写回 `CollisionSnapshot`，内核只读快照（§5.1 A5）。强制动量不设独立入口，随 `StepInput::Impulse` 进入积分。`Contacts::ApplyTeleport` 已实现，但签名不含 `world`：终点结论由宿主写入 `TeleportEvent::Endpoint`。落实项见 [Docs/Roadmap.md](Docs/Roadmap.md)。
+- **不属于 §16.4 公开 API 的名称**：`ProbeContacts(bones, probes, world)`、`ContactSensor`、`BlendTraction`、`SumWrench`、`Distribute`、`ApplyForcedMomentum`、`QuantizeState`、`BuildBudget`（现名 `Contacts::BuildContactBudget`）。内核**不做**几何查询：宿主把探针查询写成 `Contacts::ProbeRequestBatch`，在自家物理世界中执行 Overlap / Sweep，再把结果写回 `CollisionSnapshot`，内核只读快照（§5.1 A5）。强制动量不设独立入口，随 `StepInput::Impulse` 进入积分。`Contacts::ApplyTeleport` 已实现，但签名不含 `world`：终点结论由宿主写入 `TeleportEvent::Endpoint`。落实项见 [Docs/Roadmap.md](Docs/Roadmap.md)。
 
-尚未在规范正文给出正式条款的条目（原「待规范补写」清单）、附录 B 的待定项与 M0–M4 的
-退出门槛清单，集中在 [Docs/Roadmap.md](Docs/Roadmap.md)。
+尚未在规范正文给出正式条款的条目、待定项与 M0–M4 的退出门槛清单，集中在
+[Docs/Roadmap.md](Docs/Roadmap.md)。
 
 ---
 
@@ -1642,4 +1640,4 @@ C ABI 的 16 个入口：`cbl_get_abi_version`、`cbl_check_abi_version`、`cbl_
 | 动画 | 距离比报警阈值 | ±5% |
 | 动画 | 接触快照对齐 | 位移 tick 边界 |
 
-**附录 B · 待定项**已移出规范正文，见 [Docs/Roadmap.md](Docs/Roadmap.md)。
+**待定项**见 [Docs/Roadmap.md](Docs/Roadmap.md) §3。

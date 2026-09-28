@@ -4,7 +4,7 @@
 > **权威性**：说明性——量子与默认值是规范条款（[CBL架构实现规范.md](../CBL架构实现规范.md) 附录 A、§7.2），本文只解释与推导。
 > **状态**：与 M0 实现一致；本文不含实测数字，实测一律见 [Testing.md](Testing.md)。
 > **最后核对**：2026-09-28，逐条对照 `Cbl/Math/` 与 `Cbl/Core/Physics/`。
-> **相关文档**：模块与依赖 [KernelArchitecture.md](KernelArchitecture.md)、数值留痕 [ImplementationNotes.md](ImplementationNotes.md)、业界参照 [Research/IndustryPractice.md](Research/IndustryPractice.md)。
+> **相关文档**：模块与依赖 [KernelArchitecture.md](KernelArchitecture.md)、数值冻结语义 [ImplementationNotes.md](ImplementationNotes.md)。
 > **维护约定**：公式与推导写在这里；观测量、阈值与实测表写在 [Testing.md](Testing.md)，两处不复制。
 
 ## 1. 量子表（2 的幂，已冻结）
@@ -124,13 +124,12 @@ steps(k) = floor((k + 1) · P / T) − floor(k · P / T)
 所以自由落体、跳跃弧线、冲量段的轨迹与物理更新率无关；量化误差也与更新率无关（量子恒定）。
 
 **例外（已知边界）**：物理率过低（约 < 40 Hz）时，离散施加的冲量与接触 / 门控开始主导误差，
-轨迹会出现可感知差异。这也是建议下限 40 Hz、默认 60 Hz 的原因。
+轨迹会出现可感知差异。
 
 **事件时刻（唯一残留项）**：步内发生的事件（冲量、落点）按**因果约定**（floor）落在步首，
 因此位移误差 `≤ |Δv|·dt`——是**一整步**而不是 dt/2：就近取整虽能把误差减半，
 却会让事件早于发生时刻生效，破坏因果。接触由扫掠把 τ 精确到几何求交结果；
-脚本事件保持步首约定并计入误差预算。业界更新率参照值见
-[Research/IndustryPractice.md](Research/IndustryPractice.md)。
+脚本事件保持步首约定并计入误差预算。
 
 ## 7. 一致性测试（判据与测试名）
 

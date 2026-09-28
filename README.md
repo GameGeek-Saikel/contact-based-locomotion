@@ -71,10 +71,9 @@ numbers that change with the code.
 | [`Docs/CAbi.md`](./Docs/CAbi.md) | Stable C ABI: self-checks, error codes, binding examples, contract for layout | Binding |
 | [`Docs/Testing.md`](./Docs/Testing.md) | How to run, suite list, acceptance matrix, measured error budget, CI jobs | Explanatory |
 | [`Docs/BuildGates.md`](./Docs/BuildGates.md) | Local clang-cl gate, format gate, sanitizer gate, known traps | Explanatory |
-| [`Docs/ImplementationNotes.md`](./Docs/ImplementationNotes.md) | Decisions frozen where the spec is silent, and retracted figures | Record |
+| [`Docs/ImplementationNotes.md`](./Docs/ImplementationNotes.md) | Semantics frozen where the spec is silent, locked by tests | Binding |
 | [`Docs/Roadmap.md`](./Docs/Roadmap.md) | Phase exit criteria, spec clauses still to be written, open questions | Plan |
 | [`Docs/PerformanceBudget.md`](./Docs/PerformanceBudget.md) | Host-side animation/memory budgets and the measurement method | Explanatory |
-| [`Docs/Research/IndustryPractice.md`](./Docs/Research/IndustryPractice.md) | Industry practice and reference values (explicitly non-normative) | Reference |
 
 ## Architecture
 

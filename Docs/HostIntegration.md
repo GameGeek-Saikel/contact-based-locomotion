@@ -33,8 +33,8 @@
 
 ### 1.1 快照的存储组织
 
-旧口径「每 actor 预留 32 条接触」会让快照固定占 64 × 2312 B = **148 KB**，而多数 actor 每帧只有
-1–4 条接触，浪费 10–30× 带宽。现在改为**两个连续池 + 一张每 actor 索引**：
+若「每 actor 预留 32 条接触」，快照会固定占 64 × 2312 B = **148 KB**，而多数 actor 每帧只有
+1–4 条接触，浪费 10–30× 带宽。因此采用**两个连续池 + 一张每 actor 索引**：
 
 ```text
 ActorContactIndex ActorIndex[MaxActors];   // 16 B/actor：FirstContact + ContactCount + Flags
@@ -216,7 +216,7 @@ SweepHit Sweep(from, to, shape):
 ### 3.6 关键结论：N_k 是「力预算」
 
 端到端跑通参考角色时确认了一条规范未写清、但行为已冻结的语义：`N_k` 是力预算，而不是按法向
-速度自适应的约束力。决定的完整理由与后果见 [ImplementationNotes.md](ImplementationNotes.md) §2。
+速度自适应的约束力。后果见 [ImplementationNotes.md](ImplementationNotes.md) §2。
 
 对接宿主只有一条结论：接触冲量只管速度，位置层无穿透由 §4 步骤 5.7 的容纳扫掠保证。
 两件事都要做——只做前者，角色会匀速下坠并从地面下方穿出。

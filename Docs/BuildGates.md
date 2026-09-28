@@ -9,9 +9,8 @@
 
 ## 1. 为什么本地要两条编译门禁
 
-CI 的 `tests` 作业在 ubuntu / windows / macos 上分别用 GCC、clang 与 MSVC 构建，而本机历史上长期只有 MSVC，
-于是「本地 MSVC 全绿、CI 的 GCC/clang 变红」反复出现（历史上三次里两次出在 `Test/`、一次在 `Cbl/`）。
-本机补上 LLVM 23.1.2 之后，clang 门禁得以下沉到本地。因此**推送前三条都要跑**：
+CI 的 `tests` 作业在 ubuntu / windows / macos 上分别用 GCC、clang 与 MSVC 构建；只跑本机 MSVC 会漏掉
+GCC / clang 才能发现的问题，因此 clang 门禁也在本地跑。**推送前三条都要跑**：
 
 | 门禁 | 命令 | 编译器 / 告警口径 | 构建目录与覆盖 |
 |---|---|---|---|
