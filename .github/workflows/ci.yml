@@ -4,6 +4,16 @@
 #
 # @file ci.yml
 # @brief 持续集成：跨平台构建与测试，并在 Windows 上验证 Demo 可编译。
+#
+# 计费纪律（Actions 预算 2000 分钟/月；倍率 Linux 1× / Windows 2× / macOS 10×）：
+#   1. 纯文档改动不触发任何作业（on.push/pull_request.paths-ignore）。
+#   2. 连续推送取消上一次（concurrency.cancel-in-progress），预算只花在最后一次。
+#   3. macOS 计费 10×，只在 PR / main / 每周 / 手动时跑；跨平台位一致性日常由定点黄金向量
+#      在 Linux 与 Windows 上守住，macOS 负责周期性复证。
+#   4. Windows 的 Demo 编译验证并入 tests 矩阵的 Windows 项，取消原先独立的 demo 作业
+#      （它重复跑了同一份全量测试）。Demo 未编译通过会直接让该项失败，覆盖不变。
+#   5. sanitizers 只在 PR / main / 每周 / 手动时跑（Debug 全量构建最贵）。
+# 修改本文件后请核对：Scripts/format-check.ps1、Scripts/lint-source-patterns.ps1 的路径与扩展名清单。
 
 # 动作版本按 Node 24 运行时要求维护（2026-07 最新：checkout v7.0.1、setup-python v7.0.0；
 # 使用滚动大版本标签 v7 以自动获得补丁，避免 Node 20 弃用告警）。
@@ -12,34 +22,56 @@ name: CI
 on:
   push:
     branches: [ main, dev ]
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+      - '.gitattributes'
+      - '.gitignore'
   pull_request:
+    paths-ignore:
+      - '**/*.md'
+      - 'LICENSE'
+      - '.gitattributes'
+      - '.gitignore'
+  schedule:
+    # 每周日 03:00 UTC：完整矩阵（含 macOS 与 sanitizers），作为周期性外部证据。
+    - cron: '0 3 * * 0'
   workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   tests:
     name: Build and test (${{ matrix.os }})
+    # 日常推送只跑 Linux(1×) 与 Windows(2×)；macOS(10×) 交给 cross-platform 作业。
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-24.04, windows-latest, macos-latest ]
+        os: [ ubuntu-24.04, windows-latest ]
     steps:
       - uses: actions/checkout@v7
 
       # 只用测试与框架目标，避免在无 GPU 的托管运行器上拉取渲染依赖。
       #
       # 关掉 Demo 不等于关掉适配器：宿主参考几何适配器在 Demo/Host/Geometry，由 CBL_BUILD_KERNEL
-      # （默认 ON）门控，Test/Host 与验收套件都要链接它，因此这里的 CBL_BUILD_DEMO=OFF
+      # （默认 ON）门控，Test/Host 与验收套件都要链接它，因此 CBL_BUILD_DEMO=OFF
       # 不会绕过它。CBL_BUILD_BENCH=ON 让基准目标也进入编译与冒烟测试，
       # 否则 Bench/ 在 CI 上无人编译，只能靠本地门禁发现腐烂。
+      #
+      # Windows 上同时打开 Demo 与头文件自包含探针，取代原先独立的 demo 作业（省下一份
+      # Windows 全量作业 = 约 16 计费分钟/次推送）。
       - name: Configure
         run: >
           cmake -S . -B Build/ci
           -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          -DCBL_BUILD_DEMO=OFF
+          -DCBL_BUILD_DEMO=${{ runner.os == 'Windows' && 'ON' || 'OFF' }}
           -DCBL_BUILD_TESTS=ON
           -DCBL_BUILD_BENCH=ON
           -DCBL_WARNINGS_AS_ERRORS=ON
+          -DCBL_CHECK_HEADER_SELF_CONTAINMENT=${{ runner.os == 'Windows' && 'ON' || 'OFF' }}
 
       - name: Build
         run: cmake --build Build/ci --config RelWithDebInfo
@@ -60,9 +92,8 @@ jobs:
       - name: Test
         run: ctest --test-dir Build/ci --output-on-failure -C RelWithDebInfo
 
-      # 定点路径全程整数，黄金向量必须在三个系统上逐位一致——这是跨平台一致性的外部证据。
-      # 黄金向量合并成一个 TYPED_TEST 套件（gtest 侧套件名 GoldenVector/FloatingPoint 与
-      # GoldenVector/FixedPoint）后，ctest 注册出来的定点用例名带上类型后缀，形如
+      # 定点路径全程整数，黄金向量必须在各系统上逐位一致——这是跨平台一致性的外部证据。
+      # 黄金向量合并成一个 TYPED_TEST 套件后，ctest 注册出来的定点用例名带上类型后缀，形如
       #   GoldenVector.ScriptedHashesAreStable<Cbl::Tests::TFixedStepper>
       # 因此过滤键是类型后缀。先断言确实选到了用例：ctest -R 选不到任何用例时既不报错也不是
       # 失败，这一步会静默变成空跑，跨平台证据随之消失。
@@ -73,11 +104,12 @@ jobs:
           grep -q 'GoldenVector.*TFixedStepper' golden-list.txt || { echo "未选到定点黄金向量"; exit 1; }
           ctest --test-dir Build/ci -R 'GoldenVector.*TFixedStepper' --output-on-failure -C RelWithDebInfo
 
-  demo:
-    # Demo 只做编译验证：GitHub 托管运行器没有 GPU，无法创建 OpenGL 3.3 core 上下文，
-    # 因此这里不执行 Demo，实机运行请在本地进行。
-    name: Compile demo (windows-latest)
-    runs-on: windows-latest
+  cross-platform:
+    # macOS 计费 10×。跨平台位一致性由定点黄金向量保证，日常推送无需每次都花 10 倍预算复证；
+    # 这里负责 PR、main、每周与手动触发的周期性复证。同一份配置，覆盖与 tests 一致。
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    name: Build and test (macos-latest)
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
 
@@ -85,18 +117,27 @@ jobs:
         run: >
           cmake -S . -B Build/ci
           -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          -DCBL_BUILD_DEMO=ON
+          -DCBL_BUILD_DEMO=OFF
           -DCBL_BUILD_TESTS=ON
+          -DCBL_BUILD_BENCH=ON
           -DCBL_WARNINGS_AS_ERRORS=ON
-          -DCBL_CHECK_HEADER_SELF_CONTAINMENT=ON
 
       - name: Build
         run: cmake --build Build/ci --config RelWithDebInfo
 
-      # 头文件自包含由 CBLDemoHeaderProbes 目标在构建期验证。
       - name: Test
         run: ctest --test-dir Build/ci --output-on-failure -C RelWithDebInfo
+
+      - name: Fixed-point golden vectors (macos-latest)
+        shell: bash
+        run: |
+          ctest --test-dir Build/ci -N -C RelWithDebInfo -R 'GoldenVector.*TFixedStepper' | tee golden-list.txt
+          grep -q 'GoldenVector.*TFixedStepper' golden-list.txt || { echo "未选到定点黄金向量"; exit 1; }
+          ctest --test-dir Build/ci -R 'GoldenVector.*TFixedStepper' --output-on-failure -C RelWithDebInfo
+
   format:
+    # 格式化门禁很便宜（1× 且只需秒级），但纯文档改动已被 paths-ignore 拦在作业之外。
+    #
     # 格式化的权威配置是仓库根目录的 .clang-format；版本必须唯一，否则同一个文件
     # 在不同版本下会得到不同排版结果。本地基准是 LLVM 23.1.2 自带的 clang-format
     # （Scripts/format-check.ps1），而 PyPI 只有 23.1.1、没有 23.1.2，因此 CI 固定
@@ -142,6 +183,8 @@ jobs:
     # 行为交给工具判定。内核自身关闭异常；宿主侧目标仍保留异常模型。
     # Demo/Host/Geometry 由 CBL_BUILD_KERNEL 门控，CBL_BUILD_DEMO=OFF 不影响它。
     # 基准不在这里跑：ASan 会污染计时，它的编译覆盖由 tests 作业负责。
+    # 计费纪律：Debug 全量构建是除 macOS 外最贵的一项，日常推送不跑，只在 PR/main/每周/手动时跑。
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     name: ASan + UBSan (kernel tests)
     runs-on: ubuntu-24.04
     steps:
