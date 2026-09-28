@@ -16,7 +16,7 @@ CI 的 `tests` 作业在 ubuntu / windows / macos 上分别用 GCC、clang 与 M
 | 门禁 | 命令 | 编译器 / 告警口径 | 构建目录与覆盖 |
 |---|---|---|---|
 | MSVC | `pwsh -File Scripts/build.ps1 -Action All` | MSVC `/W4 /WX` | `Build/out/dev`，全部测试 + 两个黄金哈希 |
-| clang | `pwsh -File Scripts/build-clang.ps1 -Action All` | `clang-cl` + GNU 严格集 | `Build/out/clang`，`Cbl/` + `Test/` + `Bench/` |
+| clang | `pwsh -File Scripts/build-clang.ps1 -Action All` | `clang-cl` + GNU 严格集 | `Build/out/clang`，`Cbl/` + `Test/` + `Bench/` + `Demo/` |
 | 格式化 | `pwsh -File Scripts/format-check.ps1` | clang-format 23.1.2（版本必须精确匹配） | `Cbl`、`Test`、`Demo/src`、`Demo/Host`、`Bench` |
 
 ### 1.1 clang 门禁
@@ -25,8 +25,9 @@ CI 的 `tests` 作业在 ubuntu / windows / macos 上分别用 GCC、clang 与 M
 `CBL_CLANG_ROOT` 指定，PATH 上没有它）配合使用：它复用 `build.ps1` 的 vcvars64 环境导入，
 优先尝试 VS 自带的 `-T ClangCL` 工具集，未安装时退回 **Ninja + 显式 `-DCMAKE_C/CXX_COMPILER=<root>/bin/clang-cl.exe`**。
 
-配置固定为 `-DCBL_BUILD_DEMO=OFF -DCBL_BUILD_TESTS=ON -DCBL_BUILD_BENCH=ON`（Demo 需要自己的第三方与 GPU，
-门禁只覆盖 core + test + bench），并把 GNU 严格集显式加进 `CMAKE_C/CXX_FLAGS`：
+配置固定为 `-DCBL_BUILD_DEMO=ON -DCBL_BUILD_TESTS=ON -DCBL_BUILD_BENCH=ON`。Demo 只编译、不运行——
+门禁与托管运行器都没有 GPU 上下文，而告警产生在编译期，因此 Demo 必须参与本门禁。运行时另有 MSVC 侧
+与 CI 的 `Compile demo` 作业覆盖。GNU 严格集显式加进 `CMAKE_C/CXX_FLAGS`：
 
 ```text
 -Wall -Wextra -Wpedantic -Wunused-const-variable -Wignored-attributes -Wattributes

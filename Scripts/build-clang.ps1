@@ -256,10 +256,10 @@ function Get-DiagnosticClass([string]$InLine)
     # 编译诊断行形如：<路径>(行,列): error|warning: <文本> [-Wxxx]
     # 按路径把 CBL 自研源码与第三方 / 生成代码分开：门禁只对前者负责。
     #
-    # 判定顺序不能颠倒：先排掉第三方与生成代码（_deps、third_party——含 Demo/ThirdParty/glad），
-    # 再把自研目录归入 Cbl。Demo/src 同样是自研源码：本门禁固定以 CBL_BUILD_DEMO=OFF 配置
-    # （Demo 需要 SDL 与 OpenGL），正常情况下不会出现它的诊断；一旦有人打开 Demo 重跑这道门禁，
-    # Demo/src 的告警必须计入门禁，而不是落进「其他」里被无声忽略。
+    # 判定顺序不能颠倒：先排掉第三方与生成代码（_deps、ThirdParty——含 Demo/ThirdParty/glad），
+    # 再把自研目录归入 Cbl。Demo/src 与 Demo/Host 同样是自研源码：本门禁以 CBL_BUILD_DEMO=ON
+    # 配置（Demo 只编译不运行，编译期才是它产生告警的阶段），它们的告警必须计入门禁，
+    # 而不是落进「其他」里被无声忽略。
     $Normalized = $InLine -replace '/', '\'
     if (($Normalized -match '\\_deps\\') -or ($Normalized -match '\\ThirdParty\\'))
     {
@@ -456,10 +456,10 @@ try
     {
         if (-not (Test-Path (Join-Path $BuildDirFull 'CMakeCache.txt')))
         {
-            Write-Host '提示: 首次配置需要联网拉取 GoogleTest。若 HTTPS 到 GitHub 不可达，先用 MSVC 侧依赖缓存或改走 SSH。'
+            Write-Host '提示: 首次配置需要联网拉取 GoogleTest 与 Demo 依赖（SDL3、glm、cgltf、stb、ImGui）。若 HTTPS 到 GitHub 不可达，先用 MSVC 侧依赖缓存或改走 SSH。'
             if (-not (Test-HttpsReachable 'https://github.com' 5000))
             {
-                throw '无法连接 github.com:443。本机 HTTPS 到 GitHub 不可达，而 clang 构建目录首次配置需要拉取 GoogleTest。'
+                throw '无法连接 github.com:443。本机 HTTPS 到 GitHub 不可达，而 clang 构建目录首次配置需要拉取 GoogleTest 与 Demo 依赖。'
             }
         }
 
@@ -469,7 +469,7 @@ try
             '-DCMAKE_BUILD_TYPE=RelWithDebInfo',
             ('-DCMAKE_C_FLAGS=' + $EffectiveFlags),
             ('-DCMAKE_CXX_FLAGS=' + $EffectiveFlags),
-            '-DCBL_BUILD_DEMO=OFF',
+            '-DCBL_BUILD_DEMO=ON',
             '-DCBL_BUILD_TESTS=ON',
             '-DCBL_BUILD_BENCH=ON',
             '-DCBL_WARNINGS_AS_ERRORS=ON',

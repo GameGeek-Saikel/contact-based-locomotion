@@ -5,7 +5,7 @@
 # @file Demo/Host/Geometry/CMakeLists.txt
 # @brief 参考几何适配器：无 GPU、无第三方，供 Demo、宿主一致性套件与基准共用。
 #
-# 独立于 CBL_BUILD_DEMO 的原因：clang 门禁与 CI 的 tests 作业都用 -DCBL_BUILD_DEMO=OFF
+# 独立于 CBL_BUILD_DEMO 的原因：CI 的 tests 作业与 sanitizers 作业都用 -DCBL_BUILD_DEMO=OFF
 # （Demo 需要 SDL 与 OpenGL），而 Test/Host、Test/Acceptance 与 bench 必须在**不构建 Demo**
 # 的前提下拿到同一份适配器。它由 CBL_BUILD_KERNEL 门控，因为它依赖内核的接触契约。
 
