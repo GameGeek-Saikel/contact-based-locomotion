@@ -16,7 +16,6 @@ namespace
     namespace Math = Cbl::Demo::Math;
     namespace Asset = Cbl::Demo::Asset;
 
-    /** 一次采样的关键帧区间与插值系数。 */
     struct KeyframeSpan
     {
         size_t Lower{0};
@@ -24,13 +23,11 @@ namespace
         float Alpha{0.0F};
     };
 
-    /** 线性插值。 */
     [[nodiscard]] float Lerp(float InFrom, float InTo, float InAlpha) noexcept
     {
         return InFrom + ((InTo - InFrom) * InAlpha);
     }
 
-    /** 在关键帧时间序列上定位区间与插值系数。 */
     [[nodiscard]] KeyframeSpan FindKeyframe(const std::vector<float>& InTimes, float InTime) noexcept
     {
         KeyframeSpan Span{};
@@ -52,7 +49,6 @@ namespace
             return Span;
         }
 
-        // 关键帧数量有限，用二分定位足够。
         size_t Low{0};
         size_t High{InTimes.size() - 1};
         while ((High - Low) > 1)
@@ -76,13 +72,11 @@ namespace
         return Span;
     }
 
-    /** 取一条通道在指定关键帧上的某个分量。 */
     [[nodiscard]] float ComponentAt(const Asset::AnimationChannel& InChannel, size_t InKey, size_t InComponent) noexcept
     {
         return InChannel.Values[(InKey * static_cast<size_t>(InChannel.ComponentCount)) + InComponent];
     }
 
-    /** 采样三分量通道（平移或缩放）。 */
     [[nodiscard]] Math::Vec3 SampleVector3(const Asset::AnimationChannel& InChannel,
                                            const KeyframeSpan& InSpan) noexcept
     {
@@ -109,7 +103,6 @@ namespace
         return Math::SafeSlerp(From, To, InSpan.Alpha);
     }
 
-    /** 采样一条通道并写入对应的 TRS 分量。 */
     void ApplyChannel(const Asset::AnimationChannel& InChannel, float InTime, Asset::NodeTrs& OutTrs) noexcept
     {
         if ((InChannel.ComponentCount <= 0) || InChannel.Times.empty())
@@ -121,15 +114,15 @@ namespace
 
         switch (InChannel.Path)
         {
-            case Asset::EAnimationPath::Translation:
+            case Asset::AnimationPath::Translation:
                 OutTrs.Translation = SampleVector3(InChannel, Span);
                 break;
 
-            case Asset::EAnimationPath::Rotation:
+            case Asset::AnimationPath::Rotation:
                 OutTrs.Rotation = SampleRotation(InChannel, Span);
                 break;
 
-            case Asset::EAnimationPath::Scale:
+            case Asset::AnimationPath::Scale:
                 OutTrs.Scale = SampleVector3(InChannel, Span);
                 break;
         }

@@ -5,9 +5,6 @@
 /**
  * @file DebugOverlay.h
  * @brief 基于 Dear ImGui 的调试 HUD。
- *
- * Dear ImGui（MIT）按手册 415–438 行的「第三方库封装」要求包在本命名空间之后：
- * 其余代码只见 OverlayState 与 DebugOverlay，不直接依赖 ImGui 的拼写。
  */
 
 #pragma once
@@ -42,8 +39,8 @@ namespace Cbl::Demo::Debug
         float FrameMilliseconds{0.0F};
 
         // 足端探针。
-        bool bLeftFootContact{false};
-        bool bRightFootContact{false};
+        bool LeftFootContact{false};
+        bool RightFootContact{false};
         const char* LeftSurface{nullptr};
         const char* RightSurface{nullptr};
         float LeftClearance{0.0F};
@@ -56,7 +53,7 @@ namespace Cbl::Demo::Debug
     /** 调试 HUD 的显示开关，由 HUD 内部复选框写入。 */
     struct OverlayToggles
     {
-        bool bDrawWireframe{false};
+        bool DrawWireframe{false};
     };
 
     /**
@@ -78,13 +75,10 @@ namespace Cbl::Demo::Debug
         /**
          * 初始化 ImGui 上下文与 SDL3 / OpenGL3 后端。
          *
-         * @param InWindow    已创建的 SDL 窗口。
-         * @param InGlContext 已创建的 OpenGL 上下文（不透明指针）。
-         * @return 成功返回 true。
+         * @param InGlContext 已创建的 OpenGL 上下文，以不透明指针传入。
          */
         [[nodiscard]] bool Initialize(SDL_Window* InWindow, void* InGlContext) noexcept;
 
-        /** 释放 ImGui 资源。 */
         void Shutdown() noexcept;
 
         /** 把 SDL 事件转交给 HUD，使面板可交互。 */
@@ -96,7 +90,6 @@ namespace Cbl::Demo::Debug
         /** 结束帧并提交绘制数据。 */
         void EndFrame(int32_t InWidth, int32_t InHeight) noexcept;
 
-        /** @return 是否已就绪。 */
         [[nodiscard]] bool IsReady() const noexcept;
 
         /** @return 鼠标是否正被 HUD 占用；占用时不应把鼠标事件交给相机。 */
@@ -106,7 +99,7 @@ namespace Cbl::Demo::Debug
         [[nodiscard]] const OverlayToggles& GetToggles() const noexcept;
 
     private:
-        bool bReady{false};
+        bool Ready{false};
         OverlayToggles Toggles{};
     };
 }  // namespace Cbl::Demo::Debug

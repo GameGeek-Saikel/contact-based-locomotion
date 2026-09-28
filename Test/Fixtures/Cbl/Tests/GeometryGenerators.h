@@ -4,15 +4,11 @@
 
 /**
  * @file GeometryGenerators.h
- * @brief 恶意几何场景生成器：只生成接触列表，不构造真几何（M0-B / B3 测试专用）。
+ * @brief 恶意几何场景生成器：只产接触列表，不构造真几何。
  *
- * 内核禁止清单只约束 Cbl/，因此这里允许用 sin/cos/sqrt 做**场景生成**；生成器本身不参与内核
- * 判定。四个生成器都只吐 @ref ContactList（热/冷配对数组），并且**确定性**：给定种子/相位/ tick，
- * 逐位相同。随机数统一走 @ref TDeterministicRng（同种子 ⇒ 同数列），禁止 std::random 与 std::rand。
- *
- * 为什么这些场景是「恶意」的：脊状坡面的法线随位置高频变化（考验聚合法线的锥内性与稳定性）；
- * 石子场的法线近似随机并带 ±epsilon 噪声（考验 N14 不产生净加速）；移动支撑面同时平移与下沉
- * （考验 N13 动态支撑语义）；多层支撑给出同 key 不同高度的接触（供后续 N21 使用）。
+ * 各场景针对的输入：脊状坡面法线高频变化（聚合法线的锥内性）、石子场法线带 ±epsilon 噪声
+ * （是否产生净加速）、移动支撑同时平移与下沉（动态支撑语义）、多层支撑同 key 不同高度。
+ * 给定种子 / 相位 / tick 时逐位可复现。
  */
 
 #pragma once
@@ -29,48 +25,38 @@ namespace Cbl::Tests
 {
     using Contacts::ContactCold;
     using Contacts::ContactHot;
-    using Contacts::ESurfaceFlag;
+    using Contacts::SurfaceFlag;
 
-    /** 生成器的固定容量；超过容量时确定性截断。 */
+    /** 生成器容量；超出时确定性截断。 */
     inline constexpr std::uint32_t GeneratorCapacity{16U};
 
     /**
-     * @brief 去穿透速率上限 4 m/s 的原始值（1/2^24 m/s 刻度）。
+     * @brief 去穿透速率上限 4 m/s 的原始值，1/2^24 m/s 刻度。
      *
-     * 规范 §9.9 与 §12.1 的口径常数：滑动配置、对等耦合与接触求解的「每步最多回收多少穿透」
-     * 都取它。测试里此前在四个文件各写一遍字面量 67108864，改一处口径就会漏掉其余三处。
+     * 滑动配置、对等耦合与接触求解共用这一口径；各写一遍字面量会导致改一处漏三处。
      */
     inline constexpr std::int32_t RecoverySpeed4MpsRaw{1 << 26};
 
-    /** 圆周率字面量；测试侧允许浮点场景生成。 */
     inline constexpr double Pi{3.14159265358979323846};
 
-    /** @ref ESurfaceFlag::SupportCapable 的位掩码。 */
-    inline constexpr std::uint16_t FlagSupportCapable{static_cast<std::uint16_t>(ESurfaceFlag::SupportCapable)};
+    inline constexpr std::uint16_t FlagSupportCapable{static_cast<std::uint16_t>(SurfaceFlag::SupportCapable)};
 
-    /** @ref ESurfaceFlag::Dynamic 的位掩码。 */
-    inline constexpr std::uint16_t FlagDynamic{static_cast<std::uint16_t>(ESurfaceFlag::Dynamic)};
+    inline constexpr std::uint16_t FlagDynamic{static_cast<std::uint16_t>(SurfaceFlag::Dynamic)};
 
-    /** @ref ESurfaceFlag::OneWay 的位掩码。 */
-    inline constexpr std::uint16_t FlagOneWay{static_cast<std::uint16_t>(ESurfaceFlag::OneWay)};
+    inline constexpr std::uint16_t FlagOneWay{static_cast<std::uint16_t>(SurfaceFlag::OneWay)};
 
-    /** @ref ESurfaceFlag::Slippery 的位掩码。 */
-    inline constexpr std::uint16_t FlagSlippery{static_cast<std::uint16_t>(ESurfaceFlag::Slippery)};
+    inline constexpr std::uint16_t FlagSlippery{static_cast<std::uint16_t>(SurfaceFlag::Slippery)};
 
     /** 一组配对的接触：热区与冷区按同一索引配对。 */
     struct ContactList
     {
-        /** 热区接触。 */
         ContactHot Hot[GeneratorCapacity]{};
 
-        /** 冷区接触。 */
         ContactCold Cold[GeneratorCapacity]{};
 
-        /** 有效条数，取值 [0, @ref GeneratorCapacity]。 */
         std::uint32_t Count{0U};
     };
 
-    /** @return 以给定单位方向构造的热区接触。 */
     [[nodiscard]] inline ContactHot MakeGeneratorHot(double InNormalX,
                                                      double InNormalY,
                                                      double InNormalZ,
@@ -88,7 +74,7 @@ namespace Cbl::Tests
         return hot;
     }
 
-    /** @return 以米、m/s 与标志位构造的冷区接触。 */
+    /** @return 由米与 m/s 输入构造的冷区接触（内部量化）。 */
     [[nodiscard]] inline ContactCold MakeGeneratorCold(double InPointX,
                                                        double InPointY,
                                                        double InPointZ,
@@ -127,14 +113,9 @@ namespace Cbl::Tests
     }
 
     /**
-     * @brief 平面支撑：全部接触共用同一个法线（用于「平面输入 ⇒ 聚合法线精确等于平面法线」）。
+     * @brief 平面支撑：全部接触共用同一个法线。
      *
-     * @param InNormalX 平面法线 X（单位向量）。
-     * @param InNormalY 平面法线 Y。
-     * @param InNormalZ 平面法线 Z。
-     * @param InCount 接触数。
-     * @param InPenetration 穿透深度，1/2^24 m。
-     * @return 接触列表。
+     * @p InPenetration 单位 1/2^24 m。
      */
     [[nodiscard]] inline ContactList MakeFlatPlane(double InNormalX,
                                                    double InNormalY,
@@ -156,13 +137,9 @@ namespace Cbl::Tests
     }
 
     /**
-     * @brief 正弦脊斜面：法线随位置高频变化，但保留一个主方向（约 20 度的基础坡）。
+     * @brief 正弦脊斜面：法线随位置高频变化，但保留约 20 度的基础坡。
      *
-     * @param InPhase 相位；逐 tick 递进即可得到「同场景不同噪声」的序列。
-     * @param InCount 接触数。
-     * @param InAmplitudeRadians 脊的角振幅。
-     * @param InBasePenetration 基准穿透深度，1/2^24 m。
-     * @return 接触列表。
+     * @p InBasePenetration 单位 1/2^24 m。
      */
     [[nodiscard]] inline ContactList MakeRidgedSlope(double InPhase,
                                                      std::uint32_t InCount,
@@ -196,15 +173,10 @@ namespace Cbl::Tests
     }
 
     /**
-     * @brief 泊松分布石子场：抖动网格上的半球凸起，法线近似随机并带 ±epsilon 噪声。
+     * @brief 石子场：抖动网格上的半球凸起，法线近似随机并带 ±epsilon 噪声。
      *
-     * 分布用「网格 + 确定性抖动」近似泊松盘（蓝噪声），不是真泊松过程；这是测试场景，够用。
-     *
-     * @param InSeed 布局与几何种子。
-     * @param InCount 接触数。
-     * @param InEpsilon 法线分量的 ±epsilon 噪声幅度（0 表示无噪声）。
-     * @param InNoiseSeed 噪声种子；同 InSeed 不同 InNoiseSeed 得到「同集合、仅噪声不同」的对照。
-     * @return 接触列表。
+     * 用「网格 + 确定性抖动」近似泊松盘，不是真泊松过程；同 @p InSeed 配不同 @p InNoiseSeed
+     * 得到同集合、仅噪声不同的对照。
      */
     [[nodiscard]] inline ContactList MakePebbleField(std::uint64_t InSeed,
                                                      std::uint32_t InCount,
@@ -247,13 +219,7 @@ namespace Cbl::Tests
     /**
      * @brief 可平移 / 下沉的支撑面：法线恒为 +Z，表面速度非零，穿透随 tick 增加。
      *
-     * @param InVelocityX 表面速度 X，1/2^16 m/s。
-     * @param InVelocityY 表面速度 Y，1/2^16 m/s。
-     * @param InVelocityZ 表面速度 Z，1/2^16 m/s。
-     * @param InSinkRate 每 tick 下沉的穿透增量，1/2^24 m。
-     * @param InTick tick 序号。
-     * @param InCount 接触数。
-     * @return 接触列表。
+     * @p InVelocityX/Y/Z 单位 1/2^16 m/s；@p InSinkRate 是每 tick 的穿透增量，单位 1/2^24 m。
      */
     [[nodiscard]] inline ContactList MakeMovingSupport(std::int32_t InVelocityX,
                                                        std::int32_t InVelocityY,
@@ -285,12 +251,9 @@ namespace Cbl::Tests
     }
 
     /**
-     * @brief 多层支撑：按奇偶索引放在两个高度的水平面上（供后续 N21 的多层场景使用）。
+     * @brief 多层支撑：按奇偶索引放在两个高度上。
      *
-     * @param InCount 接触数。
-     * @param InLayerHeight 层间距，1/2^24 m。
-     * @param InPenetration 基准穿透深度，1/2^24 m。
-     * @return 接触列表。
+     * @p InLayerHeight 与 @p InPenetration 单位 1/2^24 m。
      */
     [[nodiscard]] inline ContactList MakeStackedSupport(std::uint32_t InCount,
                                                         std::int32_t InLayerHeight,

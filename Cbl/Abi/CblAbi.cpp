@@ -4,29 +4,7 @@
 
 /**
  * @file CblAbi.cpp
- * @brief C ABI 门面的纯转发实现（M0-B / B6a）。
- *
- * **三层结构**：
- *   1. 布局冻结：下面的 @c static_assert 逐类型、逐字段校验 @c CblXxx 与内核 @c Xxx 的
- *      @c sizeof / @c alignof / @c offsetof 对应关系。任一侧漂移都在编译期炸，绝不静默错位。
- *   2. 边界信封：@c CblStepInput / @c CblStepResult / @c CblContactSolveInput /
- *      @c CblContactSolveResult / @c CblArbitrationReport 首字段是 @c struct_size；@c LoadEnvelope /
- *      @c StoreEnvelope 先校验 @c struct_size，再用 @c std::bit_cast（读侧）或对字节缓冲的 @c memcpy
- *      （写侧）搬运定长载荷（小结构体，无分配）。信封载荷的字段偏移与内核结构体逐一对齐，因此逐位
- *      搬运得到的就是合法内核对象；@c bit_cast 在编译期强制双方「可平凡复制且尺寸相同」。
- *   3. 逐函数转发：校验指针/计数/容量 → 映射到内核 POD → 调用既有纯函数 → 回填。
- *
- * **快照的零拷贝映射**：默认容量快照 37,928 B，且 @c cbl_push_actor_contact 是**逐接触**调用，
- * 每次 @c memcpy 整块会浪费大量带宽，因此 @c AsKernelSnapshot 用「同一地址、两种视图」重解释。
- * 前提是上面的 @c static_assert 已把两个类型的大小/对齐/全部偏移钉死为逐位一致，且
- * @c CblCollisionSnapshot **必须保持标准布局、无指针、无虚函数**。按标准，通过「另一种类型的左值」
- * 访问对象落在严格别名规则之外（只有 @c char / @c std::byte 例外），在 @c -O2 下理论上可被误优化；
- * 因此内核目标在非 MSVC 上显式以 @c -fno-strict-aliasing 编译（见 @c CMake/CBLHelpers.cmake 的
- * @c cbl_apply_kernel_settings）；MSVC 不做同类别名优化，无需对应开关。回归锁是
- * @c Test/Capi/CblAbiTest.cpp 里的 @c memcmp==0 断言。
- *
- * **无全局状态、无分配、无异常**：本文件不定义任何可变的静态/线程局部对象，不调用任何分配，
- * 不抛异常，也不读写任何超越函数的数学库（沿用内核硬约束）。
+ * @brief C ABI 门面的纯转发实现：校验、映射到内核 POD、调用内核纯函数、回填。
  */
 
 #include <Cbl/Abi/CblAbi.h>
@@ -77,23 +55,25 @@ namespace
     using KernelLocomotionTimeline = Cbl::Kernel::Locomotion::LocomotionTimeline;
     using KernelAuthorityGrant = Cbl::Kernel::Locomotion::AuthorityGrant;
     using KernelArbitrationReport = Cbl::Kernel::Locomotion::ArbitrationReport;
-    using KernelAuthorityError = Cbl::Kernel::Locomotion::EAuthorityError;
+    using KernelAuthorityError = Cbl::Kernel::Locomotion::AuthorityError;
 
     constexpr std::size_t AbiHeaderBytes{sizeof(std::size_t)};
 
-    /** @return @c inStructure 的 @c struct_size 是否不小于期望尺寸（信封自检）。 */
+    /** @return @c struct_size 是否不小于期望尺寸；更大者接受，以兼容只追加字段的调用方。 */
     [[nodiscard]] bool HasPayload(const void* inStructure, std::size_t inExpectedSize) noexcept
     {
+        if (inStructure == nullptr)
+        {
+            return false;
+        }
         return *static_cast<const std::size_t*>(inStructure) >= inExpectedSize;
     }
 
-    /** @return 信封载荷区首地址（跳过 @c struct_size 头部）。 */
     [[nodiscard]] const unsigned char* PayloadOf(const void* inStructure) noexcept
     {
         return static_cast<const unsigned char*>(inStructure) + AbiHeaderBytes;
     }
 
-    /** @return 信封载荷区首地址（可写）。 */
     [[nodiscard]] unsigned char* PayloadOf(void* inStructure) noexcept
     {
         return static_cast<unsigned char*>(inStructure) + AbiHeaderBytes;
@@ -102,49 +82,51 @@ namespace
     /**
      * @brief 从信封载荷区按位读出内核对象。
      *
-     * 这里**不用** @c memcpy 写内核对象：内核 POD 带默认成员初始化器，默认构造非平凡，GCC 的
-     * @c -Wclass-memaccess 会拒绝把裸内存函数用在类类型目标上（MSVC / clang-cl 不报，属 CI 盲区）。
-     * @c std::bit_cast 是 C++20 的非裸内存转换，语义等价于逐位复制，但在**编译期**强制
-     * 「源与目标都可平凡复制且尺寸相同」——把前提从注释里的声称变成编译器约束。
+     * 不用 @c memcpy 写内核对象：内核 POD 带默认成员初始化器，GCC 的 @c -Wclass-memaccess 会拒绝把
+     * 裸内存函数用在类类型目标上（MSVC / clang-cl 不报，属 CI 盲区）。@c std::bit_cast 语义等价，
+     * 但额外在编译期强制「双方可平凡复制且尺寸相同」。
      */
-    template<class TKernel, class TAbi> [[nodiscard]] TKernel ReadPayload(const TAbi* inAbi) noexcept
+    template<class KernelType, class AbiType> [[nodiscard]] KernelType ReadPayload(const AbiType* inAbi) noexcept
     {
-        static_assert(std::is_trivially_copyable_v<TKernel>, "内核 POD 必须可平凡复制");
-        static_assert(std::is_trivially_copyable_v<TAbi>, "ABI 信封必须可平凡复制");
-        static_assert(sizeof(TKernel) + sizeof(std::size_t) == sizeof(TAbi), "信封载荷必须与内核结构体等长");
-        std::array<unsigned char, sizeof(TKernel)> bytes{};
+        static_assert(std::is_trivially_copyable_v<KernelType>, "内核 POD 必须可平凡复制");
+        static_assert(std::is_trivially_copyable_v<AbiType>, "ABI 信封必须可平凡复制");
+        static_assert(sizeof(KernelType) + sizeof(std::size_t) == sizeof(AbiType), "信封载荷必须与内核结构体等长");
+        std::array<unsigned char, sizeof(KernelType)> bytes{};
         // 目标是 unsigned char 数组（不是类类型），裸内存读取不会触发 -Wclass-memaccess。
-        std::memcpy(bytes.data(), PayloadOf(inAbi), sizeof(TKernel));
-        return std::bit_cast<TKernel>(bytes);
+        std::memcpy(bytes.data(), PayloadOf(inAbi), sizeof(KernelType));
+        return std::bit_cast<KernelType>(bytes);
     }
 
     /** @brief 校验输入信封尺寸并按位读出内核 POD；尺寸不符返回 false。 */
-    template<class TKernel, class TAbi> [[nodiscard]] bool LoadEnvelope(const TAbi* inAbi, TKernel& outKernel) noexcept
+    template<class KernelType, class AbiType>
+    [[nodiscard]] bool LoadEnvelope(const AbiType* inAbi, KernelType& outKernel) noexcept
     {
-        if (!HasPayload(inAbi, sizeof(TAbi)))
+        if (!HasPayload(inAbi, sizeof(AbiType)))
         {
             return false;
         }
-        outKernel = ReadPayload<TKernel>(inAbi);
+        outKernel = ReadPayload<KernelType>(inAbi);
         return true;
     }
 
     /** @brief 校验输出信封尺寸并把内核 POD 搬回；调用方已先行校验过输出尺寸。 */
-    template<class TKernel, class TAbi> void StoreEnvelope(const TKernel& inKernel, TAbi* outAbi) noexcept
+    template<class KernelType, class AbiType> void StoreEnvelope(const KernelType& inKernel, AbiType* outAbi) noexcept
     {
-        static_assert(std::is_trivially_copyable_v<TKernel>, "内核 POD 必须可平凡复制");
-        static_assert(std::is_trivially_copyable_v<TAbi>, "ABI 信封必须可平凡复制");
+        static_assert(std::is_trivially_copyable_v<KernelType>, "内核 POD 必须可平凡复制");
+        static_assert(std::is_trivially_copyable_v<AbiType>, "ABI 信封必须可平凡复制");
         // 目标是 unsigned char 指向的载荷区（不是类类型对象），不会触发 -Wclass-memaccess。
-        std::memcpy(PayloadOf(outAbi), &inKernel, sizeof(TKernel));
-        outAbi->struct_size = sizeof(TAbi);
+        std::memcpy(PayloadOf(outAbi), &inKernel, sizeof(KernelType));
+        outAbi->struct_size = sizeof(AbiType);
     }
 
     /**
      * @brief 快照的零拷贝内核视图；布局由下面的 @c static_assert 逐字段冻结。
      *
+     * 不走整块 @c memcpy：@c cbl_push_actor_contact 是逐接触调用，每次复制 37,928 B 会浪费带宽。
+     *
      * @warning 这是「同一地址、两种视图」的重解释：只有 @c CblCollisionSnapshot 与内核快照逐位一致、
      *          且保持标准布局/无指针/无虚函数时才成立，并由非 MSVC 的 @c -fno-strict-aliasing 兜底
-     *          （见 @c CMake/CBLHelpers.cmake）。**不要**给 @c CblCollisionSnapshot 加成员函数或指针。
+     *          （见 @c CMake/CBLHelpers.cmake）。不要给 @c CblCollisionSnapshot 加成员函数或指针。
      */
     [[nodiscard]] KernelSnapshot& AsKernelSnapshot(CblCollisionSnapshot& inSnapshot) noexcept
     {
@@ -157,25 +139,23 @@ namespace
         return reinterpret_cast<const KernelSnapshot&>(inSnapshot);
     }
 
-    /** @brief 把内核状态码映射为 ABI 状态码。 */
-    [[nodiscard]] ECblStatus MapStatus(KernelAuthorityError InError) noexcept
+    [[nodiscard]] CblStatus MapStatus(KernelAuthorityError InError) noexcept
     {
         switch (InError)
         {
             case KernelAuthorityError::None:
-                return ECblStatus_Ok;
+                return CblStatus_Ok;
             case KernelAuthorityError::NullInput:
-                return ECblStatus_NullArgument;
+                return CblStatus_NullArgument;
             case KernelAuthorityError::CountOverflow:
-                return ECblStatus_CountOutOfRange;
+                return CblStatus_CountOutOfRange;
             case KernelAuthorityError::BufferTooSmall:
-                return ECblStatus_BufferTooSmall;
+                return CblStatus_BufferTooSmall;
             default:
-                return ECblStatus_InvalidArgument;
+                return CblStatus_InvalidArgument;
         }
     }
 
-    /** @brief 校验必要条件：指针非空。 */
     [[nodiscard]] bool IsNull(const void* InPointer) noexcept
     {
         return InPointer == nullptr;
@@ -186,32 +166,32 @@ namespace
      *
      * @param out_report 可空；非空时额外回填内核报告。
      */
-    [[nodiscard]] ECblStatus ArbitrateCore(const CblAuthorityGrant* in_candidates,
-                                           uint32_t in_count,
-                                           CblAuthorityGrant* out_sorted,
-                                           uint32_t in_capacity,
-                                           uint32_t* out_count,
-                                           CblArbitrationReport* out_report) noexcept
+    [[nodiscard]] CblStatus ArbitrateCore(const CblAuthorityGrant* in_candidates,
+                                          uint32_t in_count,
+                                          CblAuthorityGrant* out_sorted,
+                                          uint32_t in_capacity,
+                                          uint32_t* out_count,
+                                          CblArbitrationReport* out_report) noexcept
     {
         if (IsNull(out_count))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
         if ((in_count > 0U) && (IsNull(in_candidates) || IsNull(out_sorted)))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
         if (in_count > CBL_MAX_ARBITRATION_CANDIDATES)
         {
-            return ECblStatus_CountOutOfRange;
+            return CblStatus_CountOutOfRange;
         }
         if (in_count > in_capacity)
         {
-            return ECblStatus_BufferTooSmall;
+            return CblStatus_BufferTooSmall;
         }
         if ((out_report != nullptr) && (!HasPayload(out_report, sizeof(CblArbitrationReport))))
         {
-            return ECblStatus_StructSizeMismatch;
+            return CblStatus_StructSizeMismatch;
         }
 
         KernelArbitrationReport report{};
@@ -592,8 +572,8 @@ CBL_ASSERT_ENVELOPE_FIELD(CblArbitrationReport, KernelArbitrationReport, FirstEr
 #undef CBL_ASSERT_ENVELOPE_FIELD
 
 /* ===== ABI 常量与枚举锁 =====
-   上面的布局断言冻结了结构体，但常量与枚举字面量此前没有任何约束：内核改了量子、容量或
-   枚举取值，C 侧不会编译失败，只会在运行期静默错位。下面两节把两侧绑在一起。 */
+   布局断言只覆盖结构体；常量、量子与枚举取值若漂移，C 侧不会编译失败，只会在运行期静默错位。
+   下面两节把两侧绑在一起。 */
 #define CBL_ASSERT_CONSTANT(CConstant, KernelValue)                                                                    \
     static_assert((CConstant) == (KernelValue), #CConstant " 必须与内核常量一致")
 
@@ -616,122 +596,122 @@ CBL_ASSERT_CONSTANT(CBL_TIMELINE_SCALE, Cbl::Kernel::Locomotion::TimelineScale);
 
 #undef CBL_ASSERT_CONSTANT
 
-/* 枚举镜像：结构体漂移会让编译失败，枚举漂移此前只会在运行期错位。 */
 #define CBL_ASSERT_ENUM(CMirror, KernelEnum, Enumerator)                                                               \
     static_assert(static_cast<long long>(CMirror) == static_cast<long long>(KernelEnum::Enumerator),                   \
                   #CMirror " 必须与内核枚举 " #Enumerator " 一致")
 
-CBL_ASSERT_ENUM(ECblContactKind_FootToe, Cbl::Kernel::Contacts::EContactKind, FootToe);
-CBL_ASSERT_ENUM(ECblContactKind_FootHeel, Cbl::Kernel::Contacts::EContactKind, FootHeel);
-CBL_ASSERT_ENUM(ECblContactKind_Hand, Cbl::Kernel::Contacts::EContactKind, Hand);
-CBL_ASSERT_ENUM(ECblContactKind_Knee, Cbl::Kernel::Contacts::EContactKind, Knee);
-CBL_ASSERT_ENUM(ECblContactKind_Hip, Cbl::Kernel::Contacts::EContactKind, Hip);
-CBL_ASSERT_ENUM(ECblContactKind_Tail, Cbl::Kernel::Contacts::EContactKind, Tail);
-CBL_ASSERT_ENUM(ECblContactKind_Anchor, Cbl::Kernel::Contacts::EContactKind, Anchor);
-CBL_ASSERT_ENUM(ECblContactKind_Water, Cbl::Kernel::Contacts::EContactKind, Water);
-CBL_ASSERT_ENUM(ECblContactKind_Wall, Cbl::Kernel::Contacts::EContactKind, Wall);
-CBL_ASSERT_ENUM(ECblContactKind_OneWay, Cbl::Kernel::Contacts::EContactKind, OneWay);
+CBL_ASSERT_ENUM(CblContactKind_FootToe, Cbl::Kernel::Contacts::ContactKind, FootToe);
+CBL_ASSERT_ENUM(CblContactKind_FootHeel, Cbl::Kernel::Contacts::ContactKind, FootHeel);
+CBL_ASSERT_ENUM(CblContactKind_Hand, Cbl::Kernel::Contacts::ContactKind, Hand);
+CBL_ASSERT_ENUM(CblContactKind_Knee, Cbl::Kernel::Contacts::ContactKind, Knee);
+CBL_ASSERT_ENUM(CblContactKind_Hip, Cbl::Kernel::Contacts::ContactKind, Hip);
+CBL_ASSERT_ENUM(CblContactKind_Tail, Cbl::Kernel::Contacts::ContactKind, Tail);
+CBL_ASSERT_ENUM(CblContactKind_Anchor, Cbl::Kernel::Contacts::ContactKind, Anchor);
+CBL_ASSERT_ENUM(CblContactKind_Water, Cbl::Kernel::Contacts::ContactKind, Water);
+CBL_ASSERT_ENUM(CblContactKind_Wall, Cbl::Kernel::Contacts::ContactKind, Wall);
+CBL_ASSERT_ENUM(CblContactKind_OneWay, Cbl::Kernel::Contacts::ContactKind, OneWay);
 
-CBL_ASSERT_ENUM(ECblSurfaceFlag_None, Cbl::Kernel::Contacts::ESurfaceFlag, None);
-CBL_ASSERT_ENUM(ECblSurfaceFlag_OneWay, Cbl::Kernel::Contacts::ESurfaceFlag, OneWay);
-CBL_ASSERT_ENUM(ECblSurfaceFlag_Dynamic, Cbl::Kernel::Contacts::ESurfaceFlag, Dynamic);
-CBL_ASSERT_ENUM(ECblSurfaceFlag_Slippery, Cbl::Kernel::Contacts::ESurfaceFlag, Slippery);
-CBL_ASSERT_ENUM(ECblSurfaceFlag_SupportCapable, Cbl::Kernel::Contacts::ESurfaceFlag, SupportCapable);
+CBL_ASSERT_ENUM(CblSurfaceFlag_None, Cbl::Kernel::Contacts::SurfaceFlag, None);
+CBL_ASSERT_ENUM(CblSurfaceFlag_OneWay, Cbl::Kernel::Contacts::SurfaceFlag, OneWay);
+CBL_ASSERT_ENUM(CblSurfaceFlag_Dynamic, Cbl::Kernel::Contacts::SurfaceFlag, Dynamic);
+CBL_ASSERT_ENUM(CblSurfaceFlag_Slippery, Cbl::Kernel::Contacts::SurfaceFlag, Slippery);
+CBL_ASSERT_ENUM(CblSurfaceFlag_SupportCapable, Cbl::Kernel::Contacts::SurfaceFlag, SupportCapable);
 
-CBL_ASSERT_ENUM(ECblSupportReaction_None, Cbl::Kernel::Contacts::ESupportReaction, None);
-CBL_ASSERT_ENUM(ECblSupportReaction_Impulse, Cbl::Kernel::Contacts::ESupportReaction, Impulse);
+CBL_ASSERT_ENUM(CblSupportReaction_None, Cbl::Kernel::Contacts::SupportReaction, None);
+CBL_ASSERT_ENUM(CblSupportReaction_Impulse, Cbl::Kernel::Contacts::SupportReaction, Impulse);
 
-CBL_ASSERT_ENUM(ECblSupportQuality_Unsupported, Cbl::Kernel::Contacts::ESupportQuality, Unsupported);
-CBL_ASSERT_ENUM(ECblSupportQuality_Dynamic, Cbl::Kernel::Contacts::ESupportQuality, Dynamic);
-CBL_ASSERT_ENUM(ECblSupportQuality_Stable, Cbl::Kernel::Contacts::ESupportQuality, Stable);
-CBL_ASSERT_ENUM(ECblSupportQuality_Marginal, Cbl::Kernel::Contacts::ESupportQuality, Marginal);
+CBL_ASSERT_ENUM(CblSupportQuality_Unsupported, Cbl::Kernel::Contacts::SupportQuality, Unsupported);
+CBL_ASSERT_ENUM(CblSupportQuality_Dynamic, Cbl::Kernel::Contacts::SupportQuality, Dynamic);
+CBL_ASSERT_ENUM(CblSupportQuality_Stable, Cbl::Kernel::Contacts::SupportQuality, Stable);
+CBL_ASSERT_ENUM(CblSupportQuality_Marginal, Cbl::Kernel::Contacts::SupportQuality, Marginal);
 
-CBL_ASSERT_ENUM(ECblSupportFlag_None, Cbl::Kernel::Contacts::ESupportFlag, None);
-CBL_ASSERT_ENUM(ECblSupportFlag_ConeClamped, Cbl::Kernel::Contacts::ESupportFlag, ConeClamped);
-CBL_ASSERT_ENUM(ECblSupportFlag_Retained, Cbl::Kernel::Contacts::ESupportFlag, Retained);
-CBL_ASSERT_ENUM(ECblSupportFlag_OneWayGated, Cbl::Kernel::Contacts::ESupportFlag, OneWayGated);
-CBL_ASSERT_ENUM(ECblSupportFlag_SlopeRejected, Cbl::Kernel::Contacts::ESupportFlag, SlopeRejected);
-CBL_ASSERT_ENUM(ECblSupportFlag_DynamicSurface, Cbl::Kernel::Contacts::ESupportFlag, DynamicSurface);
-CBL_ASSERT_ENUM(ECblSupportFlag_Slippery, Cbl::Kernel::Contacts::ESupportFlag, Slippery);
-CBL_ASSERT_ENUM(ECblSupportFlag_NotSupportCapable, Cbl::Kernel::Contacts::ESupportFlag, NotSupportCapable);
-CBL_ASSERT_ENUM(ECblSupportFlag_PolygonDegenerate, Cbl::Kernel::Contacts::ESupportFlag, PolygonDegenerate);
-CBL_ASSERT_ENUM(ECblSupportFlag_HysteresisStepsClamped, Cbl::Kernel::Contacts::ESupportFlag, HysteresisStepsClamped);
-CBL_ASSERT_ENUM(ECblSupportFlag_IdentityFriction, Cbl::Kernel::Contacts::ESupportFlag, IdentityFriction);
-CBL_ASSERT_ENUM(ECblSupportFlag_MissingActorVelocity, Cbl::Kernel::Contacts::ESupportFlag, MissingActorVelocity);
+CBL_ASSERT_ENUM(CblSupportFlag_None, Cbl::Kernel::Contacts::SupportFlag, None);
+CBL_ASSERT_ENUM(CblSupportFlag_ConeClamped, Cbl::Kernel::Contacts::SupportFlag, ConeClamped);
+CBL_ASSERT_ENUM(CblSupportFlag_Retained, Cbl::Kernel::Contacts::SupportFlag, Retained);
+CBL_ASSERT_ENUM(CblSupportFlag_OneWayGated, Cbl::Kernel::Contacts::SupportFlag, OneWayGated);
+CBL_ASSERT_ENUM(CblSupportFlag_SlopeRejected, Cbl::Kernel::Contacts::SupportFlag, SlopeRejected);
+CBL_ASSERT_ENUM(CblSupportFlag_DynamicSurface, Cbl::Kernel::Contacts::SupportFlag, DynamicSurface);
+CBL_ASSERT_ENUM(CblSupportFlag_Slippery, Cbl::Kernel::Contacts::SupportFlag, Slippery);
+CBL_ASSERT_ENUM(CblSupportFlag_NotSupportCapable, Cbl::Kernel::Contacts::SupportFlag, NotSupportCapable);
+CBL_ASSERT_ENUM(CblSupportFlag_PolygonDegenerate, Cbl::Kernel::Contacts::SupportFlag, PolygonDegenerate);
+CBL_ASSERT_ENUM(CblSupportFlag_HysteresisStepsClamped, Cbl::Kernel::Contacts::SupportFlag, HysteresisStepsClamped);
+CBL_ASSERT_ENUM(CblSupportFlag_IdentityFriction, Cbl::Kernel::Contacts::SupportFlag, IdentityFriction);
+CBL_ASSERT_ENUM(CblSupportFlag_MissingActorVelocity, Cbl::Kernel::Contacts::SupportFlag, MissingActorVelocity);
 
-CBL_ASSERT_ENUM(ECblBudgetModel_StaticallyDeterminate, Cbl::Kernel::Contacts::EBudgetModel, StaticallyDeterminate);
-CBL_ASSERT_ENUM(ECblBudgetModel_LoadShare, Cbl::Kernel::Contacts::EBudgetModel, LoadShare);
+CBL_ASSERT_ENUM(CblBudgetModel_StaticallyDeterminate, Cbl::Kernel::Contacts::BudgetModel, StaticallyDeterminate);
+CBL_ASSERT_ENUM(CblBudgetModel_LoadShare, Cbl::Kernel::Contacts::BudgetModel, LoadShare);
 
-CBL_ASSERT_ENUM(ECblBudgetFlag_None, Cbl::Kernel::Contacts::EBudgetFlag, None);
-CBL_ASSERT_ENUM(ECblBudgetFlag_IdentityFriction, Cbl::Kernel::Contacts::EBudgetFlag, IdentityFriction);
-CBL_ASSERT_ENUM(ECblBudgetFlag_MissingActorVelocity, Cbl::Kernel::Contacts::EBudgetFlag, MissingActorVelocity);
-CBL_ASSERT_ENUM(ECblBudgetFlag_OneWayGated, Cbl::Kernel::Contacts::EBudgetFlag, OneWayGated);
-CBL_ASSERT_ENUM(ECblBudgetFlag_HysteresisDeferred, Cbl::Kernel::Contacts::EBudgetFlag, HysteresisDeferred);
-CBL_ASSERT_ENUM(ECblBudgetFlag_TractionOverBudget, Cbl::Kernel::Contacts::EBudgetFlag, TractionOverBudget);
-CBL_ASSERT_ENUM(ECblBudgetFlag_InvalidModel, Cbl::Kernel::Contacts::EBudgetFlag, InvalidModel);
-CBL_ASSERT_ENUM(ECblBudgetFlag_NoParticipants, Cbl::Kernel::Contacts::EBudgetFlag, NoParticipants);
-CBL_ASSERT_ENUM(ECblBudgetFlag_NotSupportCapable, Cbl::Kernel::Contacts::EBudgetFlag, NotSupportCapable);
-CBL_ASSERT_ENUM(ECblBudgetFlag_NormalRejected, Cbl::Kernel::Contacts::EBudgetFlag, NormalRejected);
+CBL_ASSERT_ENUM(CblBudgetFlag_None, Cbl::Kernel::Contacts::BudgetFlag, None);
+CBL_ASSERT_ENUM(CblBudgetFlag_IdentityFriction, Cbl::Kernel::Contacts::BudgetFlag, IdentityFriction);
+CBL_ASSERT_ENUM(CblBudgetFlag_MissingActorVelocity, Cbl::Kernel::Contacts::BudgetFlag, MissingActorVelocity);
+CBL_ASSERT_ENUM(CblBudgetFlag_OneWayGated, Cbl::Kernel::Contacts::BudgetFlag, OneWayGated);
+CBL_ASSERT_ENUM(CblBudgetFlag_HysteresisDeferred, Cbl::Kernel::Contacts::BudgetFlag, HysteresisDeferred);
+CBL_ASSERT_ENUM(CblBudgetFlag_TractionOverBudget, Cbl::Kernel::Contacts::BudgetFlag, TractionOverBudget);
+CBL_ASSERT_ENUM(CblBudgetFlag_InvalidModel, Cbl::Kernel::Contacts::BudgetFlag, InvalidModel);
+CBL_ASSERT_ENUM(CblBudgetFlag_NoParticipants, Cbl::Kernel::Contacts::BudgetFlag, NoParticipants);
+CBL_ASSERT_ENUM(CblBudgetFlag_NotSupportCapable, Cbl::Kernel::Contacts::BudgetFlag, NotSupportCapable);
+CBL_ASSERT_ENUM(CblBudgetFlag_NormalRejected, Cbl::Kernel::Contacts::BudgetFlag, NormalRejected);
 
-CBL_ASSERT_ENUM(ECblContactSolveFlag_None, Cbl::Kernel::Contacts::EContactSolveFlag, None);
-CBL_ASSERT_ENUM(ECblContactSolveFlag_NoContacts, Cbl::Kernel::Contacts::EContactSolveFlag, NoContacts);
-CBL_ASSERT_ENUM(ECblContactSolveFlag_NoParticipants, Cbl::Kernel::Contacts::EContactSolveFlag, NoParticipants);
-CBL_ASSERT_ENUM(ECblContactSolveFlag_FrictionSaturated, Cbl::Kernel::Contacts::EContactSolveFlag, FrictionSaturated);
-CBL_ASSERT_ENUM(ECblContactSolveFlag_ActuatorSaturated, Cbl::Kernel::Contacts::EContactSolveFlag, ActuatorSaturated);
-CBL_ASSERT_ENUM(ECblContactSolveFlag_EnergyProjected, Cbl::Kernel::Contacts::EContactSolveFlag, EnergyProjected);
-CBL_ASSERT_ENUM(ECblContactSolveFlag_GateClosed, Cbl::Kernel::Contacts::EContactSolveFlag, GateClosed);
-CBL_ASSERT_ENUM(ECblContactSolveFlag_NoSupportFrame, Cbl::Kernel::Contacts::EContactSolveFlag, NoSupportFrame);
-CBL_ASSERT_ENUM(ECblContactSolveFlag_NonFiniteRejected, Cbl::Kernel::Contacts::EContactSolveFlag, NonFiniteRejected);
+CBL_ASSERT_ENUM(CblContactSolveFlag_None, Cbl::Kernel::Contacts::ContactSolveFlag, None);
+CBL_ASSERT_ENUM(CblContactSolveFlag_NoContacts, Cbl::Kernel::Contacts::ContactSolveFlag, NoContacts);
+CBL_ASSERT_ENUM(CblContactSolveFlag_NoParticipants, Cbl::Kernel::Contacts::ContactSolveFlag, NoParticipants);
+CBL_ASSERT_ENUM(CblContactSolveFlag_FrictionSaturated, Cbl::Kernel::Contacts::ContactSolveFlag, FrictionSaturated);
+CBL_ASSERT_ENUM(CblContactSolveFlag_ActuatorSaturated, Cbl::Kernel::Contacts::ContactSolveFlag, ActuatorSaturated);
+CBL_ASSERT_ENUM(CblContactSolveFlag_EnergyProjected, Cbl::Kernel::Contacts::ContactSolveFlag, EnergyProjected);
+CBL_ASSERT_ENUM(CblContactSolveFlag_GateClosed, Cbl::Kernel::Contacts::ContactSolveFlag, GateClosed);
+CBL_ASSERT_ENUM(CblContactSolveFlag_NoSupportFrame, Cbl::Kernel::Contacts::ContactSolveFlag, NoSupportFrame);
+CBL_ASSERT_ENUM(CblContactSolveFlag_NonFiniteRejected, Cbl::Kernel::Contacts::ContactSolveFlag, NonFiniteRejected);
 
-CBL_ASSERT_ENUM(ECblSnapshotFlag_None, Cbl::Kernel::Contacts::ESnapshotFlag, None);
-CBL_ASSERT_ENUM(ECblSnapshotFlag_Truncated, Cbl::Kernel::Contacts::ESnapshotFlag, Truncated);
-CBL_ASSERT_ENUM(ECblSnapshotFlag_HasStableIds, Cbl::Kernel::Contacts::ESnapshotFlag, HasStableIds);
+CBL_ASSERT_ENUM(CblSnapshotFlag_None, Cbl::Kernel::Contacts::SnapshotFlag, None);
+CBL_ASSERT_ENUM(CblSnapshotFlag_Truncated, Cbl::Kernel::Contacts::SnapshotFlag, Truncated);
+CBL_ASSERT_ENUM(CblSnapshotFlag_HasStableIds, Cbl::Kernel::Contacts::SnapshotFlag, HasStableIds);
+CBL_ASSERT_ENUM(CblSnapshotFlag_CorruptIndex, Cbl::Kernel::Contacts::SnapshotFlag, CorruptIndex);
 
-CBL_ASSERT_ENUM(ECblOwnerKind_None, Cbl::Kernel::Locomotion::EOwnerKind, None);
-CBL_ASSERT_ENUM(ECblOwnerKind_ActId, Cbl::Kernel::Locomotion::EOwnerKind, ActId);
-CBL_ASSERT_ENUM(ECblOwnerKind_Player, Cbl::Kernel::Locomotion::EOwnerKind, Player);
-CBL_ASSERT_ENUM(ECblOwnerKind_AI, Cbl::Kernel::Locomotion::EOwnerKind, AI);
-CBL_ASSERT_ENUM(ECblOwnerKind_External, Cbl::Kernel::Locomotion::EOwnerKind, External);
+CBL_ASSERT_ENUM(CblOwnerKind_None, Cbl::Kernel::Locomotion::OwnerKind, None);
+CBL_ASSERT_ENUM(CblOwnerKind_ActId, Cbl::Kernel::Locomotion::OwnerKind, ActId);
+CBL_ASSERT_ENUM(CblOwnerKind_Player, Cbl::Kernel::Locomotion::OwnerKind, Player);
+CBL_ASSERT_ENUM(CblOwnerKind_AI, Cbl::Kernel::Locomotion::OwnerKind, AI);
+CBL_ASSERT_ENUM(CblOwnerKind_External, Cbl::Kernel::Locomotion::OwnerKind, External);
 
-CBL_ASSERT_ENUM(ECblAccumulateMode_Override, Cbl::Kernel::Locomotion::EAccumulateMode, Override);
-CBL_ASSERT_ENUM(ECblAccumulateMode_Additive, Cbl::Kernel::Locomotion::EAccumulateMode, Additive);
-CBL_ASSERT_ENUM(ECblAccumulateMode_Set, Cbl::Kernel::Locomotion::EAccumulateMode, Set);
-CBL_ASSERT_ENUM(ECblAccumulateMode_Ignore, Cbl::Kernel::Locomotion::EAccumulateMode, Ignore);
+CBL_ASSERT_ENUM(CblAccumulateMode_Override, Cbl::Kernel::Locomotion::AccumulateMode, Override);
+CBL_ASSERT_ENUM(CblAccumulateMode_Additive, Cbl::Kernel::Locomotion::AccumulateMode, Additive);
+CBL_ASSERT_ENUM(CblAccumulateMode_Set, Cbl::Kernel::Locomotion::AccumulateMode, Set);
+CBL_ASSERT_ENUM(CblAccumulateMode_Ignore, Cbl::Kernel::Locomotion::AccumulateMode, Ignore);
 
-CBL_ASSERT_ENUM(ECblOwnerBudget_Own, Cbl::Kernel::Locomotion::EOwnerBudget, Own);
-CBL_ASSERT_ENUM(ECblOwnerBudget_SharedAir, Cbl::Kernel::Locomotion::EOwnerBudget, SharedAir);
-CBL_ASSERT_ENUM(ECblOwnerBudget_VMaxOnly, Cbl::Kernel::Locomotion::EOwnerBudget, VMaxOnly);
-CBL_ASSERT_ENUM(ECblOwnerBudget_None, Cbl::Kernel::Locomotion::EOwnerBudget, None);
+CBL_ASSERT_ENUM(CblOwnerBudget_Own, Cbl::Kernel::Locomotion::OwnerBudget, Own);
+CBL_ASSERT_ENUM(CblOwnerBudget_SharedAir, Cbl::Kernel::Locomotion::OwnerBudget, SharedAir);
+CBL_ASSERT_ENUM(CblOwnerBudget_VMaxOnly, Cbl::Kernel::Locomotion::OwnerBudget, VMaxOnly);
+CBL_ASSERT_ENUM(CblOwnerBudget_None, Cbl::Kernel::Locomotion::OwnerBudget, None);
 
-CBL_ASSERT_ENUM(ECblGateKind_Respect, Cbl::Kernel::Locomotion::EGateKind, Respect);
-CBL_ASSERT_ENUM(ECblGateKind_Always, Cbl::Kernel::Locomotion::EGateKind, Always);
+CBL_ASSERT_ENUM(CblGateKind_Respect, Cbl::Kernel::Locomotion::GateKind, Respect);
+CBL_ASSERT_ENUM(CblGateKind_Always, Cbl::Kernel::Locomotion::GateKind, Always);
 
-CBL_ASSERT_ENUM(ECblTimelinePhase_Windup, Cbl::Kernel::Locomotion::ETimelinePhase, Windup);
-CBL_ASSERT_ENUM(ECblTimelinePhase_Impulse, Cbl::Kernel::Locomotion::ETimelinePhase, Impulse);
-CBL_ASSERT_ENUM(ECblTimelinePhase_Sustain, Cbl::Kernel::Locomotion::ETimelinePhase, Sustain);
-CBL_ASSERT_ENUM(ECblTimelinePhase_Recovery, Cbl::Kernel::Locomotion::ETimelinePhase, Recovery);
+CBL_ASSERT_ENUM(CblTimelinePhase_Windup, Cbl::Kernel::Locomotion::TimelinePhase, Windup);
+CBL_ASSERT_ENUM(CblTimelinePhase_Impulse, Cbl::Kernel::Locomotion::TimelinePhase, Impulse);
+CBL_ASSERT_ENUM(CblTimelinePhase_Sustain, Cbl::Kernel::Locomotion::TimelinePhase, Sustain);
+CBL_ASSERT_ENUM(CblTimelinePhase_Recovery, Cbl::Kernel::Locomotion::TimelinePhase, Recovery);
 
-CBL_ASSERT_ENUM(ECblAuthorityFlag_None, Cbl::Kernel::Locomotion::EAuthorityFlag, None);
-CBL_ASSERT_ENUM(ECblAuthorityFlag_HasTimeline, Cbl::Kernel::Locomotion::EAuthorityFlag, HasTimeline);
+CBL_ASSERT_ENUM(CblAuthorityFlag_None, Cbl::Kernel::Locomotion::AuthorityFlag, None);
+CBL_ASSERT_ENUM(CblAuthorityFlag_HasTimeline, Cbl::Kernel::Locomotion::AuthorityFlag, HasTimeline);
 
-CBL_ASSERT_ENUM(ECblAuthorityConflict_None, Cbl::Kernel::Locomotion::EAuthorityConflict, None);
-CBL_ASSERT_ENUM(ECblAuthorityConflict_DuplicateActId, Cbl::Kernel::Locomotion::EAuthorityConflict, DuplicateActId);
-CBL_ASSERT_ENUM(ECblAuthorityConflict_DuplicateLinearOwner,
-                Cbl::Kernel::Locomotion::EAuthorityConflict,
+CBL_ASSERT_ENUM(CblAuthorityConflict_None, Cbl::Kernel::Locomotion::AuthorityConflict, None);
+CBL_ASSERT_ENUM(CblAuthorityConflict_DuplicateActId, Cbl::Kernel::Locomotion::AuthorityConflict, DuplicateActId);
+CBL_ASSERT_ENUM(CblAuthorityConflict_DuplicateLinearOwner,
+                Cbl::Kernel::Locomotion::AuthorityConflict,
                 DuplicateLinearOwner);
-CBL_ASSERT_ENUM(ECblAuthorityConflict_RejectedInvalid, Cbl::Kernel::Locomotion::EAuthorityConflict, RejectedInvalid);
-CBL_ASSERT_ENUM(ECblAuthorityConflict_ThrustCancelled, Cbl::Kernel::Locomotion::EAuthorityConflict, ThrustCancelled);
+CBL_ASSERT_ENUM(CblAuthorityConflict_RejectedInvalid, Cbl::Kernel::Locomotion::AuthorityConflict, RejectedInvalid);
+CBL_ASSERT_ENUM(CblAuthorityConflict_ThrustCancelled, Cbl::Kernel::Locomotion::AuthorityConflict, ThrustCancelled);
 
-CBL_ASSERT_ENUM(ECblAuthorityDiagnostic_None, Cbl::Kernel::Locomotion::EAuthorityDiagnostic, None);
-CBL_ASSERT_ENUM(ECblAuthorityDiagnostic_PriorityOutOfBand,
-                Cbl::Kernel::Locomotion::EAuthorityDiagnostic,
+CBL_ASSERT_ENUM(CblAuthorityDiagnostic_None, Cbl::Kernel::Locomotion::AuthorityDiagnostic, None);
+CBL_ASSERT_ENUM(CblAuthorityDiagnostic_PriorityOutOfBand,
+                Cbl::Kernel::Locomotion::AuthorityDiagnostic,
                 PriorityOutOfBand);
 
-CBL_ASSERT_ENUM(ECblPushResult_Added, Cbl::Kernel::Contacts::EContactPushResult, Added);
-CBL_ASSERT_ENUM(ECblPushResult_Replaced, Cbl::Kernel::Contacts::EContactPushResult, Replaced);
-CBL_ASSERT_ENUM(ECblPushResult_Rejected, Cbl::Kernel::Contacts::EContactPushResult, Rejected);
-CBL_ASSERT_ENUM(ECblPushResult_PoolFull, Cbl::Kernel::Contacts::EContactPushResult, PoolFull);
-CBL_ASSERT_ENUM(ECblPushResult_InvalidActor, Cbl::Kernel::Contacts::EContactPushResult, InvalidActor);
+CBL_ASSERT_ENUM(CblPushResult_Added, Cbl::Kernel::Contacts::ContactPushResult, Added);
+CBL_ASSERT_ENUM(CblPushResult_Replaced, Cbl::Kernel::Contacts::ContactPushResult, Replaced);
+CBL_ASSERT_ENUM(CblPushResult_Rejected, Cbl::Kernel::Contacts::ContactPushResult, Rejected);
+CBL_ASSERT_ENUM(CblPushResult_PoolFull, Cbl::Kernel::Contacts::ContactPushResult, PoolFull);
+CBL_ASSERT_ENUM(CblPushResult_InvalidActor, Cbl::Kernel::Contacts::ContactPushResult, InvalidActor);
 
 #undef CBL_ASSERT_ENUM
 
@@ -744,83 +724,83 @@ extern "C"
         return CBL_ABI_VERSION_CURRENT;
     }
 
-    ECblStatus CBL_CALL cbl_check_abi_version(uint32_t in_host_abi_version)
+    CblStatus CBL_CALL cbl_check_abi_version(uint32_t in_host_abi_version)
     {
         const uint32_t hostMajor{in_host_abi_version >> 16U};
         if (hostMajor != static_cast<uint32_t>(CBL_ABI_VERSION_MAJOR))
         {
-            return ECblStatus_AbiVersionMismatch;
+            return CblStatus_AbiVersionMismatch;
         }
-        return ECblStatus_Ok;
+        return CblStatus_Ok;
     }
 
     uint32_t CBL_CALL cbl_get_struct_size(uint32_t in_kind)
     {
-        switch (static_cast<ECblStructKind>(in_kind))
+        switch (static_cast<CblStructKind>(in_kind))
         {
-            case ECblStructKind_CanonicalState:
+            case CblStructKind_CanonicalState:
                 return static_cast<uint32_t>(sizeof(CblCanonicalState));
-            case ECblStructKind_WorkingState:
+            case CblStructKind_WorkingState:
                 return static_cast<uint32_t>(sizeof(CblWorkingState));
-            case ECblStructKind_VelocityVector:
+            case CblStructKind_VelocityVector:
                 return static_cast<uint32_t>(sizeof(CblVelocityVector));
-            case ECblStructKind_ImpulseVector:
+            case CblStructKind_ImpulseVector:
                 return static_cast<uint32_t>(sizeof(CblImpulseVector));
-            case ECblStructKind_MediumResponse:
+            case CblStructKind_MediumResponse:
                 return static_cast<uint32_t>(sizeof(CblMediumResponse));
-            case ECblStructKind_TickDelta:
+            case CblStructKind_TickDelta:
                 return static_cast<uint32_t>(sizeof(CblTickDelta));
-            case ECblStructKind_StepInput:
+            case CblStructKind_StepInput:
                 return static_cast<uint32_t>(sizeof(CblStepInput));
-            case ECblStructKind_StepResult:
+            case CblStructKind_StepResult:
                 return static_cast<uint32_t>(sizeof(CblStepResult));
-            case ECblStructKind_ContactKey:
+            case CblStructKind_ContactKey:
                 return static_cast<uint32_t>(sizeof(CblContactKey));
-            case ECblStructKind_ContactHot:
+            case CblStructKind_ContactHot:
                 return static_cast<uint32_t>(sizeof(CblContactHot));
-            case ECblStructKind_ContactCold:
+            case CblStructKind_ContactCold:
                 return static_cast<uint32_t>(sizeof(CblContactCold));
-            case ECblStructKind_ActorContactIndex:
+            case CblStructKind_ActorContactIndex:
                 return static_cast<uint32_t>(sizeof(CblActorContactIndex));
-            case ECblStructKind_SnapshotCapacity:
+            case CblStructKind_SnapshotCapacity:
                 return static_cast<uint32_t>(sizeof(CblSnapshotCapacity));
-            case ECblStructKind_CollisionSnapshot:
+            case CblStructKind_CollisionSnapshot:
                 return static_cast<uint32_t>(sizeof(CblCollisionSnapshot));
-            case ECblStructKind_TractionBasis:
+            case CblStructKind_TractionBasis:
                 return static_cast<uint32_t>(sizeof(CblTractionBasis));
-            case ECblStructKind_SupportFrame:
+            case CblStructKind_SupportFrame:
                 return static_cast<uint32_t>(sizeof(CblSupportFrame));
-            case ECblStructKind_SupportPolicy:
+            case CblStructKind_SupportPolicy:
                 return static_cast<uint32_t>(sizeof(CblSupportPolicy));
-            case ECblStructKind_SupportContext:
+            case CblStructKind_SupportContext:
                 return static_cast<uint32_t>(sizeof(CblSupportContext));
-            case ECblStructKind_LocomotionTimeline:
+            case CblStructKind_LocomotionTimeline:
                 return static_cast<uint32_t>(sizeof(CblLocomotionTimeline));
-            case ECblStructKind_AuthorityGrant:
+            case CblStructKind_AuthorityGrant:
                 return static_cast<uint32_t>(sizeof(CblAuthorityGrant));
-            case ECblStructKind_ArbitrationReport:
+            case CblStructKind_ArbitrationReport:
                 return static_cast<uint32_t>(sizeof(CblArbitrationReport));
-            case ECblStructKind_BudgetPoint:
+            case CblStructKind_BudgetPoint:
                 return static_cast<uint32_t>(sizeof(CblBudgetPoint));
-            case ECblStructKind_TractionAccount:
+            case CblStructKind_TractionAccount:
                 return static_cast<uint32_t>(sizeof(CblTractionAccount));
-            case ECblStructKind_ContactBudget:
+            case CblStructKind_ContactBudget:
                 return static_cast<uint32_t>(sizeof(CblContactBudget));
-            case ECblStructKind_ContactBudgetConfig:
+            case CblStructKind_ContactBudgetConfig:
                 return static_cast<uint32_t>(sizeof(CblContactBudgetConfig));
-            case ECblStructKind_ThrustLimit:
+            case CblStructKind_ThrustLimit:
                 return static_cast<uint32_t>(sizeof(CblThrustLimit));
-            case ECblStructKind_ContactSolveConfig:
+            case CblStructKind_ContactSolveConfig:
                 return static_cast<uint32_t>(sizeof(CblContactSolveConfig));
-            case ECblStructKind_ContactWrench:
+            case CblStructKind_ContactWrench:
                 return static_cast<uint32_t>(sizeof(CblContactWrench));
-            case ECblStructKind_ContactLedger:
+            case CblStructKind_ContactLedger:
                 return static_cast<uint32_t>(sizeof(CblContactLedger));
-            case ECblStructKind_ContactSolveInput:
+            case CblStructKind_ContactSolveInput:
                 return static_cast<uint32_t>(sizeof(CblContactSolveInput));
-            case ECblStructKind_ContactSolveResult:
+            case CblStructKind_ContactSolveResult:
                 return static_cast<uint32_t>(sizeof(CblContactSolveResult));
-            case ECblStructKind_Count:
+            case CblStructKind_Count:
             default:
                 return 0U;
         }
@@ -828,8 +808,7 @@ extern "C"
 
     uint64_t CBL_CALL cbl_snapshot_bytes(uint32_t in_max_actors, uint32_t in_max_contacts)
     {
-        // 纯查询：按容量算出 CollisionSnapshotT<A, C> 的字节数，不涉及任何指针重解释。
-        // 容量为 0 时快照不可用（内核模板也有同样的静态断言），返回 0 而不是一个假尺寸。
+        // 容量为 0 时快照不可用（内核模板同样静态断言拒绝），返回 0 而非假尺寸。
         if ((in_max_actors == 0U) || (in_max_contacts == 0U))
         {
             return 0U;
@@ -842,121 +821,121 @@ extern "C"
         return static_cast<uint64_t>(sizeof(CblCollisionSnapshot));
     }
 
-    ECblStatus CBL_CALL cbl_step(const CblStepInput* in_input, CblStepResult* out_result)
+    CblStatus CBL_CALL cbl_step(const CblStepInput* in_input, CblStepResult* out_result)
     {
         if (IsNull(in_input) || IsNull(out_result))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
         KernelStepInput input{};
         if (!LoadEnvelope(in_input, input))
         {
-            return ECblStatus_StructSizeMismatch;
+            return CblStatus_StructSizeMismatch;
         }
         if (!HasPayload(out_result, sizeof(CblStepResult)))
         {
-            return ECblStatus_StructSizeMismatch;
+            return CblStatus_StructSizeMismatch;
         }
         const KernelStepResult result{Cbl::Kernel::Physics::Step(input)};
         StoreEnvelope(result, out_result);
-        return ECblStatus_Ok;
+        return CblStatus_Ok;
     }
 
-    ECblStatus CBL_CALL cbl_step_authorized(const CblStepInput* in_input, CblStepResult* out_result)
+    CblStatus CBL_CALL cbl_step_authorized(const CblStepInput* in_input, CblStepResult* out_result)
     {
         if (IsNull(in_input) || IsNull(out_result))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
         KernelStepInput input{};
         if (!LoadEnvelope(in_input, input))
         {
-            return ECblStatus_StructSizeMismatch;
+            return CblStatus_StructSizeMismatch;
         }
         if (!HasPayload(out_result, sizeof(CblStepResult)))
         {
-            return ECblStatus_StructSizeMismatch;
+            return CblStatus_StructSizeMismatch;
         }
         const KernelStepResult result{Cbl::Kernel::Physics::StepAuthorized(input)};
         StoreEnvelope(result, out_result);
-        return ECblStatus_Ok;
+        return CblStatus_Ok;
     }
 
-    ECblStatus CBL_CALL cbl_step_with_contacts(const CblStepInput* in_step,
-                                               const CblContactSolveInput* in_solve,
-                                               CblStepResult* out_result)
+    CblStatus CBL_CALL cbl_step_with_contacts(const CblStepInput* in_step,
+                                              const CblContactSolveInput* in_solve,
+                                              CblStepResult* out_result)
     {
         if (IsNull(in_step) || IsNull(in_solve) || IsNull(out_result))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
         KernelStepInput step{};
         if (!LoadEnvelope(in_step, step))
         {
-            return ECblStatus_StructSizeMismatch;
+            return CblStatus_StructSizeMismatch;
         }
         KernelContactSolveInput solve{};
         if (!LoadEnvelope(in_solve, solve))
         {
-            return ECblStatus_StructSizeMismatch;
+            return CblStatus_StructSizeMismatch;
         }
         if (!HasPayload(out_result, sizeof(CblStepResult)))
         {
-            return ECblStatus_StructSizeMismatch;
+            return CblStatus_StructSizeMismatch;
         }
         const KernelStepResult result{Cbl::Kernel::Contacts::StepWithContacts(step, solve)};
         StoreEnvelope(result, out_result);
-        return ECblStatus_Ok;
+        return CblStatus_Ok;
     }
 
-    ECblStatus CBL_CALL cbl_solve_contacts(const CblContactSolveInput* in_input, CblContactSolveResult* out_result)
+    CblStatus CBL_CALL cbl_solve_contacts(const CblContactSolveInput* in_input, CblContactSolveResult* out_result)
     {
         if (IsNull(in_input) || IsNull(out_result))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
         KernelContactSolveInput input{};
         if (!LoadEnvelope(in_input, input))
         {
-            return ECblStatus_StructSizeMismatch;
+            return CblStatus_StructSizeMismatch;
         }
         if (!HasPayload(out_result, sizeof(CblContactSolveResult)))
         {
-            return ECblStatus_StructSizeMismatch;
+            return CblStatus_StructSizeMismatch;
         }
         const KernelContactSolveResult result{Cbl::Kernel::Contacts::SolveContacts(input)};
         StoreEnvelope(result, out_result);
-        return ECblStatus_Ok;
+        return CblStatus_Ok;
     }
 
-    ECblStatus CBL_CALL cbl_aggregate_support(const CblContactHot* in_current_hot,
-                                              const CblContactCold* in_current_cold,
-                                              uint32_t in_current_count,
-                                              const CblContactHot* in_previous_hot,
-                                              const CblContactCold* in_previous_cold,
-                                              uint32_t in_previous_count,
-                                              const CblSupportPolicy* in_policy,
-                                              const CblSupportContext* in_context,
-                                              CblSupportFrame* out_frame)
+    CblStatus CBL_CALL cbl_aggregate_support(const CblContactHot* in_current_hot,
+                                             const CblContactCold* in_current_cold,
+                                             uint32_t in_current_count,
+                                             const CblContactHot* in_previous_hot,
+                                             const CblContactCold* in_previous_cold,
+                                             uint32_t in_previous_count,
+                                             const CblSupportPolicy* in_policy,
+                                             const CblSupportContext* in_context,
+                                             CblSupportFrame* out_frame)
     {
         if (IsNull(in_policy) || IsNull(out_frame))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
         if ((in_current_count > CBL_MAX_SUPPORT_CONTACTS) || (in_previous_count > CBL_MAX_SUPPORT_CONTACTS))
         {
-            return ECblStatus_CountOutOfRange;
+            return CblStatus_CountOutOfRange;
         }
         if ((in_current_count > 0U) && (IsNull(in_current_hot) || IsNull(in_current_cold)))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
         if ((in_previous_count > 0U) && (IsNull(in_previous_hot) || IsNull(in_previous_cold)))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
 
-        // bit_cast 而非 memcpy：内核 POD 默认构造非平凡，GCC -Wclass-memaccess 会拒绝类类型目标。
+        // 同 ReadPayload：bit_cast 而非 memcpy，避开 GCC 的 -Wclass-memaccess。
         const KernelSupportPolicy policy{std::bit_cast<KernelSupportPolicy>(*in_policy)};
         const KernelSupportContext context{in_context != nullptr ? std::bit_cast<KernelSupportContext>(*in_context)
                                                                  : KernelSupportContext{}};
@@ -971,32 +950,32 @@ extern "C"
 
         KernelSupportFrame frame{};
         // Grounded 已写入 frame，返回值只是便于分支；这里刻意忽略。
-        const bool grounded{Cbl::Kernel::Contacts::AggregateSupport(current, previous, policy, frame, context)};
-        (void)grounded;
+        const bool Grounded{Cbl::Kernel::Contacts::AggregateSupport(current, previous, policy, frame, context)};
+        (void)Grounded;
         // bit_cast 而非 memcpy：目标虽是 ABI 镜像（可平凡复制），统一走 bit_cast 消除裸内存写入。
         *out_frame = std::bit_cast<CblSupportFrame>(frame);
-        return ECblStatus_Ok;
+        return CblStatus_Ok;
     }
 
-    ECblStatus CBL_CALL cbl_arbitrate(const CblAuthorityGrant* in_candidates,
-                                      uint32_t in_count,
-                                      CblAuthorityGrant* out_sorted,
-                                      uint32_t in_capacity,
-                                      uint32_t* out_count)
+    CblStatus CBL_CALL cbl_arbitrate(const CblAuthorityGrant* in_candidates,
+                                     uint32_t in_count,
+                                     CblAuthorityGrant* out_sorted,
+                                     uint32_t in_capacity,
+                                     uint32_t* out_count)
     {
         return ArbitrateCore(in_candidates, in_count, out_sorted, in_capacity, out_count, nullptr);
     }
 
-    ECblStatus CBL_CALL cbl_arbitrate_ex(const CblAuthorityGrant* in_candidates,
-                                         uint32_t in_count,
-                                         CblAuthorityGrant* out_sorted,
-                                         uint32_t in_capacity,
-                                         uint32_t* out_count,
-                                         CblArbitrationReport* out_report)
+    CblStatus CBL_CALL cbl_arbitrate_ex(const CblAuthorityGrant* in_candidates,
+                                        uint32_t in_count,
+                                        CblAuthorityGrant* out_sorted,
+                                        uint32_t in_capacity,
+                                        uint32_t* out_count,
+                                        CblArbitrationReport* out_report)
     {
         if (IsNull(out_report))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
         return ArbitrateCore(in_candidates, in_count, out_sorted, in_capacity, out_count, out_report);
     }
@@ -1007,7 +986,7 @@ extern "C"
         {
             return 0U;
         }
-        // bit_cast 而非 memcpy：内核 POD 默认构造非平凡，GCC -Wclass-memaccess 会拒绝类类型目标。
+        // 同 ReadPayload：bit_cast 而非 memcpy，避开 GCC 的 -Wclass-memaccess。
         const KernelCanonicalState state{std::bit_cast<KernelCanonicalState>(*in_state)};
         return Cbl::Kernel::Replay::HashState(state, in_seed);
     }
@@ -1021,41 +1000,41 @@ extern "C"
         return Cbl::Kernel::Contacts::ComputeContentHash(AsKernelSnapshot(*in_snapshot), in_seed);
     }
 
-    ECblStatus CBL_CALL cbl_reset_snapshot(CblCollisionSnapshot* in_out_snapshot)
+    CblStatus CBL_CALL cbl_reset_snapshot(CblCollisionSnapshot* in_out_snapshot)
     {
         if (IsNull(in_out_snapshot))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
         Cbl::Kernel::Contacts::ResetSnapshot(AsKernelSnapshot(*in_out_snapshot));
-        return ECblStatus_Ok;
+        return CblStatus_Ok;
     }
 
-    ECblStatus CBL_CALL cbl_push_actor_contact(CblCollisionSnapshot* in_out_snapshot,
-                                               uint32_t in_actor_index,
-                                               const CblContactHot* in_hot,
-                                               const CblContactCold* in_cold,
-                                               ECblPushResult* out_push_result)
+    CblStatus CBL_CALL cbl_push_actor_contact(CblCollisionSnapshot* in_out_snapshot,
+                                              uint32_t in_actor_index,
+                                              const CblContactHot* in_hot,
+                                              const CblContactCold* in_cold,
+                                              CblPushResult* out_push_result)
     {
         if (IsNull(in_out_snapshot) || IsNull(in_hot) || IsNull(in_cold) || IsNull(out_push_result))
         {
-            return ECblStatus_NullArgument;
+            return CblStatus_NullArgument;
         }
         // 下标按快照的编译期容量判定：CblCollisionSnapshot 的 ActorIndex 数组就是
         // CBL_DEFAULT_MAX_ACTORS 项，两者的相等关系由本文件的静态断言锁住。
         if (in_actor_index >= static_cast<uint32_t>(CBL_DEFAULT_MAX_ACTORS))
         {
-            *out_push_result = ECblPushResult_InvalidActor;
-            return ECblStatus_CountOutOfRange;
+            *out_push_result = CblPushResult_InvalidActor;
+            return CblStatus_CountOutOfRange;
         }
 
-        // bit_cast 而非 memcpy：内核 POD 默认构造非平凡，GCC -Wclass-memaccess 会拒绝类类型目标。
+        // 同 ReadPayload：bit_cast 而非 memcpy，避开 GCC 的 -Wclass-memaccess。
         const KernelContactHot hot{std::bit_cast<KernelContactHot>(*in_hot)};
         const KernelContactCold cold{std::bit_cast<KernelContactCold>(*in_cold)};
 
-        const Cbl::Kernel::Contacts::EContactPushResult result{
+        const Cbl::Kernel::Contacts::ContactPushResult result{
             Cbl::Kernel::Contacts::PushActorContact(AsKernelSnapshot(*in_out_snapshot), in_actor_index, hot, cold)};
-        *out_push_result = static_cast<ECblPushResult>(result);
-        return ECblStatus_Ok;
+        *out_push_result = static_cast<CblPushResult>(result);
+        return CblStatus_Ok;
     }
 }  // extern "C"

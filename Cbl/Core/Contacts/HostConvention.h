@@ -4,28 +4,10 @@
 
 /**
  * @file HostConvention.h
- * @brief 宿主坐标约定：带符号轴置换 + 有理尺度，以及精确的定点换算（规范 §16.2 contact/）。
+ * @brief 宿主坐标约定：带符号轴置换 + 有理尺度，以及精确的定点换算。
  *
- * 内核坐标系恒为**右手系、Z 向上**（与既有内核及测试场景一致：重力沿 −Z）。宿主把
- * 自己的坐标送到内核前，必须经过一次「轴置换 + 手性修正 + 度量换算」。前两者用
- * @ref HostConvention::AxisMap 表达：
- * @code
- *   kernel_i = sign(AxisMap[i]) * host_{|AxisMap[i]| - 1}
- * @endcode
- * 取值 ±1/±2/±3 分别指向宿主的 X/Y/Z 分量；@c AxisMap 必须是一个合法置换（每个
- * |值| 恰好出现一次），其行列式 det = ±1：右手宿主用 det = +1（保手性），左手宿主
- * 用 det = −1（镜像一次转成右手内核系）。@ref EUpAxis 与 @ref EHandedness 是声明性
- * 元数据，@ref ValidateConvention 用它交叉校验 @c AxisMap，防止「轴对了但手性写反」。
- *
- * 度量换算用有理数 @c ScaleNumerator / @c ScaleDenominator：1 宿主单位 = Num/Den 米。
- * Unreal 的 1 uu = 0.01 m ⇒ 1/100；Unity / Godot 的 1 单位 = 1 m ⇒ 1/1。换算全程整数，
- * **不引入浮点**：先轴置换（精确），再有理性缩放；除不尽时舍入到最近、半数远离零，
- * 并饱和到 int64。换算的输入输出都是 1/2^24 的定标整数（宿主单位与米同刻度）。
- *
- * **向量 vs 伪向量**：位置、速度、力矩臂这类普通向量按轴置换 + 尺度换算；角速度、角冲量、
- * 力矩这类**伪向量（轴向量）**在镜像变换（det = −1）下还要额外乘 det 符号，否则左右手
- * 宿主的转向会相反。@ref TransformPseudoVectorToKernel / @ref TransformPseudoVectorToHost
- * 承担这一步。
+ * 内核坐标系恒为右手系、Z 向上（重力沿 −Z）；宿主坐标送入前必须完成轴置换、手性修正与度量换算。
+ * 换算全程整数，不引入浮点；除不尽时舍入到最近、半数远离零并饱和到 int64。
  */
 
 #pragma once
@@ -39,8 +21,7 @@
 
 namespace Cbl::Kernel::Contacts
 {
-    /** 宿主 up 轴；内核恒为 Z 上。 */
-    enum class EUpAxis : std::uint8_t
+    enum class UpAxis : std::uint8_t
     {
         /** Z 轴向上（Unreal、多数 CAD/仿真后端）。 */
         Z = 0,
@@ -49,8 +30,7 @@ namespace Cbl::Kernel::Contacts
         Y = 1,
     };
 
-    /** 宿主手性。 */
-    enum class EHandedness : std::uint8_t
+    enum class Handedness : std::uint8_t
     {
         /** 右手系：AxisMap 必须保手性（det = +1）。 */
         Right = 0,
@@ -59,7 +39,6 @@ namespace Cbl::Kernel::Contacts
         Left = 1,
     };
 
-    /** 宿主坐标约定。 */
     struct HostConvention
     {
         /**
@@ -69,10 +48,10 @@ namespace Cbl::Kernel::Contacts
         std::int8_t AxisMap[3]{1, 2, 3};
 
         /** 声明性 up 轴；校验 AxisMap 的 up 分量是否落到内核 Z。 */
-        EUpAxis Up{EUpAxis::Z};
+        UpAxis Up{UpAxis::Z};
 
         /** 声明性手性；校验 AxisMap 的行列式符号。 */
-        EHandedness Handedness{EHandedness::Right};
+        Handedness Handedness{Handedness::Right};
 
         /** 尺度分子：1 宿主单位 = Num/Den 米。 */
         std::int32_t ScaleNumerator{1};
@@ -81,7 +60,6 @@ namespace Cbl::Kernel::Contacts
         std::int32_t ScaleDenominator{1};
     };
 
-    /** @note 实测 16 字节、4 字节对齐。 */
     static_assert(Math::HasSizeAndAlign<HostConvention, 16U, 4U>(),
                   "宿主约定必须是 16 字节（3 + 1 + 1 + 填充 + 2×int32），按 4 字节对齐");
     static_assert(offsetof(HostConvention, AxisMap) == 0U, "字段偏移被冻结");
@@ -104,10 +82,8 @@ namespace Cbl::Kernel::Contacts
     static_assert(Math::HasSizeAndAlign<RawVector3, 24U, 8U>(), "定标三分量必须是 24 字节，按 8 字节对齐");
     static_assert(Math::IsPodContract<RawVector3>(), "定标三分量必须可平凡复制且标准布局");
 
-    /** 宿主约定校验错误码。 */
-    enum class EHostConventionError : std::uint32_t
+    enum class HostConventionError : std::uint32_t
     {
-        /** 通过。 */
         None = 0U,
 
         /** AxisMap 不是合法带符号置换（分量越界或重复）。 */
@@ -184,43 +160,42 @@ namespace Cbl::Kernel::Contacts
      *
      * 校验顺序：AxisMap 合法性 → up 轴落点 → 手性符号 → 尺度。
      *
-     * @param InConvention 待校验约定。
-     * @return 首个不满足的规则；全部满足时返回 @c EHostConventionError::None。
+     * @return 首个不满足的规则；全部满足时返回 @c HostConventionError::None。
      */
-    [[nodiscard]] constexpr EHostConventionError ValidateConvention(const HostConvention& InConvention) noexcept
+    [[nodiscard]] constexpr HostConventionError ValidateConvention(const HostConvention& InConvention) noexcept
     {
-        bool seen[3]{false, false, false};
+        bool Seen[3]{false, false, false};
         for (int axis = 0; axis < 3; ++axis)
         {
             const std::int32_t magnitude{GetAxisMagnitude(InConvention.AxisMap[axis])};
             if ((magnitude < 1) || (magnitude > 3))
             {
-                return EHostConventionError::InvalidAxisMap;
+                return HostConventionError::InvalidAxisMap;
             }
-            if (seen[magnitude - 1])
+            if (Seen[magnitude - 1])
             {
-                return EHostConventionError::InvalidAxisMap;
+                return HostConventionError::InvalidAxisMap;
             }
-            seen[magnitude - 1] = true;
+            Seen[magnitude - 1] = true;
         }
 
-        const std::int32_t upIndex{InConvention.Up == EUpAxis::Z ? 2 : 1};
+        const std::int32_t upIndex{InConvention.Up == UpAxis::Z ? 2 : 1};
         if ((GetAxisMagnitude(InConvention.AxisMap[2]) - 1) != upIndex)
         {
-            return EHostConventionError::UpAxisMismatch;
+            return HostConventionError::UpAxisMismatch;
         }
 
-        const std::int32_t expected{InConvention.Handedness == EHandedness::Right ? 1 : -1};
+        const std::int32_t expected{InConvention.Handedness == Handedness::Right ? 1 : -1};
         if (GetAxisDeterminant(InConvention) != expected)
         {
-            return EHostConventionError::HandednessMismatch;
+            return HostConventionError::HandednessMismatch;
         }
 
         if ((InConvention.ScaleNumerator <= 0) || (InConvention.ScaleDenominator <= 0))
         {
-            return EHostConventionError::InvalidScale;
+            return HostConventionError::InvalidScale;
         }
-        return EHostConventionError::None;
+        return HostConventionError::None;
     }
 
     /** @return 饱和取反；INT64 最小值取反饱和到最大值而不是回绕。 */
@@ -234,11 +209,6 @@ namespace Cbl::Kernel::Contacts
      * @brief 有理缩放：原始值 × Num/Den，舍入到最近（半数远离零），饱和到 int64。
      *
      * 全程无符号幅值运算，先整除再处理余数，避免溢出；分子分母非正时返回 0。
-     *
-     * @param InRaw 待缩放值。
-     * @param InNumerator 分子，恒正。
-     * @param InDenominator 分母，恒正。
-     * @return 缩放后的值。
      */
     [[nodiscard]] constexpr std::int64_t ScaleRawNearest(std::int64_t InRaw,
                                                          std::int32_t InNumerator,
@@ -249,18 +219,18 @@ namespace Cbl::Kernel::Contacts
             return 0;
         }
 
-        const bool negative{InRaw < 0};
-        const std::uint64_t magnitude{negative ? (0ULL - static_cast<std::uint64_t>(InRaw))
+        const bool Negative{InRaw < 0};
+        const std::uint64_t magnitude{Negative ? (0ULL - static_cast<std::uint64_t>(InRaw))
                                                : static_cast<std::uint64_t>(InRaw)};
         const std::uint64_t numerator{static_cast<std::uint64_t>(InNumerator)};
         const std::uint64_t denominator{static_cast<std::uint64_t>(InDenominator)};
 
         const std::uint64_t quotient{magnitude / denominator};
         const std::uint64_t remainder{magnitude % denominator};
-        const std::uint64_t saturated{negative ? 0x8000000000000000ULL : 0x7FFFFFFFFFFFFFFFULL};
+        const std::uint64_t saturated{Negative ? 0x8000000000000000ULL : 0x7FFFFFFFFFFFFFFFULL};
         if (quotient > (0xFFFFFFFFFFFFFFFFULL / numerator))
         {
-            return negative ? std::numeric_limits<std::int64_t>::lowest() : std::numeric_limits<std::int64_t>::max();
+            return Negative ? std::numeric_limits<std::int64_t>::lowest() : std::numeric_limits<std::int64_t>::max();
         }
 
         const std::uint64_t whole{quotient * numerator};
@@ -276,22 +246,15 @@ namespace Cbl::Kernel::Contacts
 
         if (whole > (0xFFFFFFFFFFFFFFFFULL - rounded))
         {
-            return negative ? std::numeric_limits<std::int64_t>::lowest() : std::numeric_limits<std::int64_t>::max();
+            return Negative ? std::numeric_limits<std::int64_t>::lowest() : std::numeric_limits<std::int64_t>::max();
         }
 
         const std::uint64_t result{whole + rounded};
         const std::uint64_t clamped{result > saturated ? saturated : result};
-        return negative ? static_cast<std::int64_t>(0ULL - clamped) : static_cast<std::int64_t>(clamped);
+        return Negative ? static_cast<std::int64_t>(0ULL - clamped) : static_cast<std::int64_t>(clamped);
     }
 
-    /**
-     * @brief 三分量各自有理缩放。
-     *
-     * @param InValue 待缩放的向量，1/2^24 定标。
-     * @param InNumerator 分子，恒正。
-     * @param InDenominator 分母，恒正。
-     * @return 逐分量缩放后的向量。
-     */
+    /** @brief 三分量各自有理缩放；@c InNumerator / @c InDenominator 必须为正。 */
     [[nodiscard]] constexpr RawVector3 ScaleRaw3(const RawVector3& InValue,
                                                  std::int32_t InNumerator,
                                                  std::int32_t InDenominator) noexcept
@@ -306,9 +269,7 @@ namespace Cbl::Kernel::Contacts
     /**
      * @brief 按 AxisMap 把宿主分量置换到内核系。
      *
-     * @param InConvention 宿主坐标约定。
-     * @param InHost 宿主系向量。
-     * @return 内核系向量；只做轴置换与逐轴取反。
+     * @return 内核系向量；只做轴置换与逐轴取反，不缩放。
      */
     [[nodiscard]] constexpr RawVector3 SwizzleToKernel(const HostConvention& InConvention,
                                                        const RawVector3& InHost) noexcept
@@ -332,9 +293,7 @@ namespace Cbl::Kernel::Contacts
     /**
      * @brief 按 AxisMap 的逆把内核分量置换回宿主系。
      *
-     * @param InConvention 宿主坐标约定。
-     * @param InKernel 内核系向量。
-     * @return 宿主系向量；只做轴置换的逆与逐轴取反。
+     * @return 宿主系向量；只做轴置换的逆与逐轴取反，不缩放。
      */
     [[nodiscard]] constexpr RawVector3 SwizzleToHost(const HostConvention& InConvention,
                                                      const RawVector3& InKernel) noexcept
@@ -358,12 +317,6 @@ namespace Cbl::Kernel::Contacts
      * @brief 宿主位置（1/2^24 宿主单位）→ 内核位置（1/2^24 m）。
      *
      * 轴置换精确无误差；有理性缩放除不尽时舍入到最近、半数远离零。
-     *
-     * @param InConvention 宿主坐标约定。
-     * @param InHostX 宿主位置 X，1/2^24 宿主单位。
-     * @param InHostY 宿主位置 Y，1/2^24 宿主单位。
-     * @param InHostZ 宿主位置 Z，1/2^24 宿主单位。
-     * @return 内核位置，1/2^24 m。
      */
     [[nodiscard]] constexpr RawVector3 TransformPositionToKernel(const HostConvention& InConvention,
                                                                  std::int64_t InHostX,
@@ -382,12 +335,6 @@ namespace Cbl::Kernel::Contacts
      * @brief 宿主向量 → 内核向量（不含平移，故与位置换算同式）。
      *
      * 分量不重归一化：向量语义（速度、位移差）必须与位置保持同一线性映射。
-     *
-     * @param InConvention 宿主坐标约定。
-     * @param InHostX 宿主向量 X。
-     * @param InHostY 宿主向量 Y。
-     * @param InHostZ 宿主向量 Z。
-     * @return 内核向量。
      */
     [[nodiscard]] constexpr RawVector3 TransformVectorToKernel(const HostConvention& InConvention,
                                                                std::int64_t InHostX,
@@ -400,13 +347,7 @@ namespace Cbl::Kernel::Contacts
     /**
      * @brief 内核位置（1/2^24 m）→ 宿主位置（1/2^24 宿主单位）。
      *
-     * 先按 Den/Num 缩放，再做轴置换的逆；除不尽时同样舍入到最近、半数远离零。
-     *
-     * @param InConvention 宿主坐标约定。
-     * @param InKernelX 内核位置 X，1/2^24 m。
-     * @param InKernelY 内核位置 Y，1/2^24 m。
-     * @param InKernelZ 内核位置 Z，1/2^24 m。
-     * @return 宿主位置，1/2^24 宿主单位。
+     * 先按 Den/Num 缩放，再做轴置换的逆；除不尽时舍入到最近、半数远离零。
      */
     [[nodiscard]] constexpr RawVector3 TransformPositionToHost(const HostConvention& InConvention,
                                                                std::int64_t InKernelX,
@@ -423,12 +364,6 @@ namespace Cbl::Kernel::Contacts
 
     /**
      * @brief 内核向量 → 宿主向量（不含平移，故与位置换算同式）。
-     *
-     * @param InConvention 宿主坐标约定。
-     * @param InKernelX 内核向量 X。
-     * @param InKernelY 内核向量 Y。
-     * @param InKernelZ 内核向量 Z。
-     * @return 宿主向量。
      */
     [[nodiscard]] constexpr RawVector3 TransformVectorToHost(const HostConvention& InConvention,
                                                              std::int64_t InKernelX,
@@ -446,12 +381,6 @@ namespace Cbl::Kernel::Contacts
      *
      * @note 角速度是无量纲量；若宿主长度刻度不是 1:1，请为它单独使用尺度 1/1 的约定，
      *       或按物理量纲自行分离长度尺度（力矩、角冲量才需要长度尺度）。
-     *
-     * @param InConvention 宿主坐标约定。
-     * @param InHostX 宿主伪向量 X。
-     * @param InHostY 宿主伪向量 Y。
-     * @param InHostZ 宿主伪向量 Z。
-     * @return 内核伪向量。
      */
     [[nodiscard]] constexpr RawVector3 TransformPseudoVectorToKernel(const HostConvention& InConvention,
                                                                      std::int64_t InHostX,
@@ -474,12 +403,6 @@ namespace Cbl::Kernel::Contacts
 
     /**
      * @brief 内核伪向量 → 宿主伪向量；同样额外乘行列式符号。
-     *
-     * @param InConvention 宿主坐标约定。
-     * @param InKernelX 内核伪向量 X。
-     * @param InKernelY 内核伪向量 Y。
-     * @param InKernelZ 内核伪向量 Z。
-     * @return 宿主伪向量。
      */
     [[nodiscard]] constexpr RawVector3 TransformPseudoVectorToHost(const HostConvention& InConvention,
                                                                    std::int64_t InKernelX,
@@ -502,37 +425,31 @@ namespace Cbl::Kernel::Contacts
 
     /**
      * @brief Unity 约定：Y 上、左手系、1 单位 = 1 m。
-     *
-     * AxisMap {1, 3, 2} ⇒ 内核 (x, y, z) = 宿主 (x, z, y)，det = −1。
      */
     [[nodiscard]] constexpr HostConvention MakeUnityConvention() noexcept
     {
-        return HostConvention{{1, 3, 2}, EUpAxis::Y, EHandedness::Left, 1, 1};
+        return HostConvention{{1, 3, 2}, UpAxis::Y, Handedness::Left, 1, 1};
     }
 
     /**
      * @brief Godot 约定：Y 上、右手系、1 单位 = 1 m。
-     *
-     * AxisMap {1, −3, 2} ⇒ 内核 (x, y, z) = 宿主 (x, −z, y)，det = +1。
      */
     [[nodiscard]] constexpr HostConvention MakeGodotConvention() noexcept
     {
-        return HostConvention{{1, -3, 2}, EUpAxis::Y, EHandedness::Right, 1, 1};
+        return HostConvention{{1, -3, 2}, UpAxis::Y, Handedness::Right, 1, 1};
     }
 
     /**
      * @brief Unreal 约定：Z 上、左手系、1 uu = 1 cm（1/100 m）。
-     *
-     * AxisMap {1, −2, 3} ⇒ 内核 (x, y, z) = 宿主 (x, −y, z)，det = −1。
      */
     [[nodiscard]] constexpr HostConvention MakeUnrealConvention() noexcept
     {
-        return HostConvention{{1, -2, 3}, EUpAxis::Z, EHandedness::Left, 1, 100};
+        return HostConvention{{1, -2, 3}, UpAxis::Z, Handedness::Left, 1, 100};
     }
 
-    /** @return 内核自身约定：恒等轴置换、Z 上、右手系、1 m。 */
+    /** @return 内核自身约定。 */
     [[nodiscard]] constexpr HostConvention MakeKernelConvention() noexcept
     {
-        return HostConvention{{1, 2, 3}, EUpAxis::Z, EHandedness::Right, 1, 1};
+        return HostConvention{{1, 2, 3}, UpAxis::Z, Handedness::Right, 1, 1};
     }
 }  // namespace Cbl::Kernel::Contacts

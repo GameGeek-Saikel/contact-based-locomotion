@@ -11,7 +11,6 @@
 
 namespace Cbl::Demo::Shaders
 {
-    /** 顶点着色器：位置、法线、颜色与观察投影矩阵。 */
     inline constexpr const char* SceneVertexSource = R"glsl(
 #version 330 core
 
@@ -32,7 +31,6 @@ void main()
 }
 )glsl";
 
-    /** 片段着色器：单方向光漫反射加环境项。 */
     inline constexpr const char* SceneFragmentSource = R"glsl(
 #version 330 core
 

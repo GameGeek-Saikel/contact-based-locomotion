@@ -4,11 +4,7 @@
 
 /**
  * @file SupportFrameTest.cpp
- * @brief M0-B / B3 接触聚合与支撑判定的验收测试。
- *
- * 覆盖：布局冻结、N11 法线不越锥（含「平面输入 ⇒ 聚合法线精确等于平面法线」与「斜面不被 up 污染」）、
- * N12 可解释可回放、N14 微法线噪声稳定、N15 坡度滑落与 OneWay 门控、支撑多边形的顶点/面积、
- * 迟滞进入/退出与无状态上限、输入顺序置换与回放逐位一致、动态支撑的支撑质量与牵引基。
+ * @brief 接触聚合与支撑判定的验收测试。
  */
 
 #include <Cbl/Core/Replay/HashBytes.h>
@@ -33,26 +29,24 @@ namespace Cbl::Tests
     using Contacts::AggregateSupport;
     using Contacts::ContactCold;
     using Contacts::ContactHot;
-    using Contacts::ESupportFlag;
-    using Contacts::ESupportQuality;
-    using Contacts::ESurfaceFlag;
     using Contacts::HasSupportFlag;
     using Contacts::MaxSupportContacts;
     using Contacts::MaxSupportPolygonVertices;
     using Contacts::SupportContext;
+    using Contacts::SupportFlag;
     using Contacts::SupportFrame;
     using Contacts::SupportPolicy;
+    using Contacts::SupportQuality;
+    using Contacts::SurfaceFlag;
     using Contacts::TractionBasis;
 
     namespace
     {
-        /** @return 生成器列表的接触段视图。 */
         [[nodiscard]] ActorContacts View(const ContactList& InList) noexcept
         {
             return ActorContacts{InList.Hot, InList.Cold, InList.Count};
         }
 
-        /** @return 空接触段。 */
         [[nodiscard]] ActorContacts EmptyView() noexcept
         {
             return ActorContacts{nullptr, nullptr, 0U};
@@ -100,7 +94,6 @@ namespace Cbl::Tests
             }
         }
 
-        /** 单位化后的生成器法线；结果由出参回写。 */
         void UnitNormalOf(const ContactHot& InHot, double& OutX, double& OutY, double& OutZ) noexcept
         {
             DequantizeNormal(InHot, OutX, OutY, OutZ);
@@ -188,7 +181,7 @@ namespace Cbl::Tests
         static_assert(MaxSupportPolygonVertices == 8U);
         static_assert(MaxSupportContacts == 32U);
 
-        // 尺寸与对齐已由上面的 static_assert 在编译期证明，不再用运行期断言重复一遍。
+        // 尺寸与对齐已由 static_assert 证明，运行期只验证偏移。
         EXPECT_EQ(offsetof(SupportFrame, NormalX), 0U);
         EXPECT_EQ(offsetof(SupportFrame, NormalY), 2U);
         EXPECT_EQ(offsetof(SupportFrame, NormalZ), 4U);
@@ -222,7 +215,7 @@ namespace Cbl::Tests
         EXPECT_EQ(frame.Grounded, 0U);
         EXPECT_EQ(frame.ContactCount, 0U);
         EXPECT_EQ(frame.SupportContactCount, 0U);
-        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(ESupportQuality::Unsupported));
+        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(SupportQuality::Unsupported));
         EXPECT_EQ(frame.Flags, 0U);
         EXPECT_EQ(frame.PolygonVertexCount, 0U);
     }
@@ -238,7 +231,7 @@ namespace Cbl::Tests
         EXPECT_NE(frame.NormalZ, Contacts::QuantizeNormalAxis(1.0));
         EXPECT_EQ(frame.ContactCount, 4U);
         EXPECT_EQ(frame.SupportContactCount, 4U);
-        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(ESupportQuality::Stable));
+        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(SupportQuality::Stable));
         // up 取内核 +Z：坡度余弦应为 0.8 而不是 1.0，证明聚合法线没有被 up 污染。
         EXPECT_EQ(frame.MaxSlopeCosRaw, Contacts::QuantizeNormalAxis(0.8));
     }
@@ -353,7 +346,7 @@ namespace Cbl::Tests
         SupportFrame retained{};
         ASSERT_TRUE(AggregateSupport(EmptyView(), View(deep), policy, retained));
         EXPECT_EQ(retained.ContactCount, 3U);
-        EXPECT_TRUE(HasSupportFlag(retained.Flags, ESupportFlag::Retained));
+        EXPECT_TRUE(HasSupportFlag(retained.Flags, SupportFlag::Retained));
 
         SupportFrame released{};
         EXPECT_FALSE(AggregateSupport(EmptyView(), EmptyView(), policy, released));
@@ -366,7 +359,7 @@ namespace Cbl::Tests
         const ContactList shallow{MakeFlatPlane(0.0, 0.0, 1.0, 3U, policy.HysteresisDepth - 1)};
         SupportFrame frame{};
         EXPECT_FALSE(AggregateSupport(EmptyView(), View(shallow), policy, frame));
-        EXPECT_FALSE(HasSupportFlag(frame.Flags, ESupportFlag::Retained));
+        EXPECT_FALSE(HasSupportFlag(frame.Flags, SupportFlag::Retained));
     }
 
     TEST(SupportFrameContract, HysteresisStepsAboveTwoIsClampedWithDiagnostic)
@@ -377,11 +370,11 @@ namespace Cbl::Tests
 
         SupportFrame firstFrame{};
         EXPECT_FALSE(AggregateSupport(View(list), EmptyView(), policy, firstFrame));
-        EXPECT_TRUE(HasSupportFlag(firstFrame.Flags, ESupportFlag::HysteresisStepsClamped));
+        EXPECT_TRUE(HasSupportFlag(firstFrame.Flags, SupportFlag::HysteresisStepsClamped));
 
         SupportFrame secondFrame{};
         EXPECT_TRUE(AggregateSupport(View(list), View(list), policy, secondFrame));
-        EXPECT_TRUE(HasSupportFlag(secondFrame.Flags, ESupportFlag::HysteresisStepsClamped));
+        EXPECT_TRUE(HasSupportFlag(secondFrame.Flags, SupportFlag::HysteresisStepsClamped));
     }
 
     TEST(SupportFrameContract, SupportPolygonSquareHasFourVerticesAndUnitArea)
@@ -401,7 +394,7 @@ namespace Cbl::Tests
         EXPECT_EQ(frame.PolygonVertexCount, 4U);
         EXPECT_EQ(frame.PolygonAreaRaw, 1LL << 48);
         EXPECT_EQ(frame.OriginZ, 0LL);
-        EXPECT_FALSE(HasSupportFlag(frame.Flags, ESupportFlag::PolygonDegenerate));
+        EXPECT_FALSE(HasSupportFlag(frame.Flags, SupportFlag::PolygonDegenerate));
     }
 
     TEST(SupportFrameContract, SupportPolygonExcludesInteriorPoint)
@@ -456,7 +449,7 @@ namespace Cbl::Tests
         SupportFrame frame{};
         ASSERT_TRUE(AggregateSupport(View(list), View(list), DefaultPolicy(), frame));
         EXPECT_LT(frame.PolygonVertexCount, 3U);
-        EXPECT_TRUE(HasSupportFlag(frame.Flags, ESupportFlag::PolygonDegenerate));
+        EXPECT_TRUE(HasSupportFlag(frame.Flags, SupportFlag::PolygonDegenerate));
         EXPECT_EQ(frame.PolygonAreaRaw, 0LL);
     }
 
@@ -477,8 +470,8 @@ namespace Cbl::Tests
         ASSERT_TRUE(AggregateSupport(View(list), View(list), DefaultPolicy(), frame));
         EXPECT_EQ(frame.MaxSlopeCosRaw, Contacts::QuantizeNormalAxis(0.6));
         EXPECT_LT(frame.MaxSlopeCosRaw, DefaultPolicy().MaxSlopeCosRaw);
-        EXPECT_TRUE(HasSupportFlag(frame.Flags, ESupportFlag::SlopeRejected));
-        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(ESupportQuality::Marginal));
+        EXPECT_TRUE(HasSupportFlag(frame.Flags, SupportFlag::SlopeRejected));
+        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(SupportQuality::Marginal));
     }
 
     TEST(SupportFrameContract, GentleSlopeIsStable)
@@ -487,8 +480,8 @@ namespace Cbl::Tests
         SupportFrame frame{};
         ASSERT_TRUE(AggregateSupport(View(list), View(list), DefaultPolicy(), frame));
         EXPECT_GT(frame.MaxSlopeCosRaw, DefaultPolicy().MaxSlopeCosRaw);
-        EXPECT_FALSE(HasSupportFlag(frame.Flags, ESupportFlag::SlopeRejected));
-        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(ESupportQuality::Stable));
+        EXPECT_FALSE(HasSupportFlag(frame.Flags, SupportFlag::SlopeRejected));
+        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(SupportQuality::Stable));
     }
 
     TEST(SupportFrameContract, OneWayGateBlocksWhenActorApproaches)
@@ -502,8 +495,8 @@ namespace Cbl::Tests
         ASSERT_TRUE(AggregateSupport(View(list), View(list), DefaultPolicy(), frame, context));
         EXPECT_EQ(frame.ContactCount, 3U);
         EXPECT_EQ(frame.Grounded, 1U);
-        EXPECT_FALSE(HasSupportFlag(frame.Flags, ESupportFlag::OneWayGated));
-        EXPECT_FALSE(HasSupportFlag(frame.Flags, ESupportFlag::MissingActorVelocity));
+        EXPECT_FALSE(HasSupportFlag(frame.Flags, SupportFlag::OneWayGated));
+        EXPECT_FALSE(HasSupportFlag(frame.Flags, SupportFlag::MissingActorVelocity));
     }
 
     TEST(SupportFrameContract, OneWayGatePassesThroughWhenActorRecedes)
@@ -517,7 +510,7 @@ namespace Cbl::Tests
         EXPECT_FALSE(AggregateSupport(View(list), View(list), DefaultPolicy(), frame, context));
         EXPECT_EQ(frame.ContactCount, 0U);
         EXPECT_EQ(frame.Grounded, 0U);
-        EXPECT_TRUE(HasSupportFlag(frame.Flags, ESupportFlag::OneWayGated));
+        EXPECT_TRUE(HasSupportFlag(frame.Flags, SupportFlag::OneWayGated));
     }
 
     TEST(SupportFrameContract, OneWayWithoutActorVelocityIsConservativelyRejected)
@@ -525,7 +518,7 @@ namespace Cbl::Tests
         const ContactList list{MakeOneWayList(3U, 4194304)};
         SupportFrame frame{};
         EXPECT_FALSE(AggregateSupport(View(list), View(list), DefaultPolicy(), frame, SupportContext{}));
-        EXPECT_TRUE(HasSupportFlag(frame.Flags, ESupportFlag::MissingActorVelocity));
+        EXPECT_TRUE(HasSupportFlag(frame.Flags, SupportFlag::MissingActorVelocity));
         EXPECT_EQ(frame.ContactCount, 0U);
     }
 
@@ -545,7 +538,7 @@ namespace Cbl::Tests
         SupportFrame frame{};
         ASSERT_TRUE(AggregateSupport(View(moving), View(moving), DefaultPolicy(), frame, context));
         EXPECT_EQ(frame.ContactCount, 3U);
-        EXPECT_FALSE(HasSupportFlag(frame.Flags, ESupportFlag::OneWayGated));
+        EXPECT_FALSE(HasSupportFlag(frame.Flags, SupportFlag::OneWayGated));
     }
 
     TEST(SupportFrameContract, DynamicSupportHasDynamicQualityAndTractionBasis)
@@ -553,14 +546,14 @@ namespace Cbl::Tests
         const ContactList list{MakeMovingSupport(65536, 0, 0, 1000, 7U, 4U)};
         SupportFrame frame{};
         ASSERT_TRUE(AggregateSupport(View(list), View(list), DefaultPolicy(), frame));
-        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(ESupportQuality::Dynamic));
-        EXPECT_TRUE(HasSupportFlag(frame.Flags, ESupportFlag::DynamicSurface));
+        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(SupportQuality::Dynamic));
+        EXPECT_TRUE(HasSupportFlag(frame.Flags, SupportFlag::DynamicSurface));
         EXPECT_EQ(frame.Traction.ContactCount, 4U);
         EXPECT_EQ(frame.Traction.ParticipantCount, frame.ContactCount);
         EXPECT_GT(frame.Traction.SumWeightRaw, 0);
         EXPECT_GT(frame.Traction.SumFrictionWeightRaw, 0);
         // 没有材质表：mu 取中性占位并置诊断位。
-        EXPECT_TRUE(HasSupportFlag(frame.Flags, ESupportFlag::IdentityFriction));
+        EXPECT_TRUE(HasSupportFlag(frame.Flags, SupportFlag::IdentityFriction));
         EXPECT_NEAR(static_cast<double>(frame.Traction.SumWeightRaw) * Contacts::NormalQuantum, 1.0, 0.01);
     }
 
@@ -574,7 +567,7 @@ namespace Cbl::Tests
 
         SupportFrame identityFrame{};
         ASSERT_TRUE(AggregateSupport(View(list), View(list), DefaultPolicy(), identityFrame));
-        EXPECT_TRUE(HasSupportFlag(identityFrame.Flags, ESupportFlag::IdentityFriction));
+        EXPECT_TRUE(HasSupportFlag(identityFrame.Flags, SupportFlag::IdentityFriction));
 
         const std::uint16_t friction[2]{32767U, 8192U};
         SupportContext context{};
@@ -582,7 +575,7 @@ namespace Cbl::Tests
         context.MaterialFrictionCount = 2U;
         SupportFrame tableFrame{};
         ASSERT_TRUE(AggregateSupport(View(list), View(list), DefaultPolicy(), tableFrame, context));
-        EXPECT_FALSE(HasSupportFlag(tableFrame.Flags, ESupportFlag::IdentityFriction));
+        EXPECT_FALSE(HasSupportFlag(tableFrame.Flags, SupportFlag::IdentityFriction));
         EXPECT_EQ(tableFrame.Traction.SumWeightRaw, identityFrame.Traction.SumWeightRaw);
         EXPECT_LT(tableFrame.Traction.SumFrictionWeightRaw, identityFrame.Traction.SumFrictionWeightRaw);
         EXPECT_GT(tableFrame.Traction.SumFrictionWeightRaw, 0);
@@ -596,18 +589,18 @@ namespace Cbl::Tests
 
         SupportFrame frame{};
         ASSERT_TRUE(AggregateSupport(View(list), View(list), DefaultPolicy(), frame));
-        EXPECT_TRUE(HasSupportFlag(frame.Flags, ESupportFlag::Slippery));
-        EXPECT_TRUE(HasSupportFlag(frame.Flags, ESupportFlag::NotSupportCapable));
+        EXPECT_TRUE(HasSupportFlag(frame.Flags, SupportFlag::Slippery));
+        EXPECT_TRUE(HasSupportFlag(frame.Flags, SupportFlag::NotSupportCapable));
         EXPECT_EQ(frame.SupportContactCount, 3U);
         EXPECT_EQ(frame.ContactCount, 4U);
-        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(ESupportQuality::Stable));
+        EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(SupportQuality::Stable));
     }
 
     TEST(SupportFrameContract, SupportReactionIsPassedThroughUnchanged)
     {
         const ContactList list{MakeFlatPlane(0.0, 0.0, 1.0, 3U, 4194304)};
-        for (const Contacts::ESupportReaction reaction :
-             {Contacts::ESupportReaction::None, Contacts::ESupportReaction::Impulse})
+        for (const Contacts::SupportReaction reaction :
+             {Contacts::SupportReaction::None, Contacts::SupportReaction::Impulse})
         {
             SupportPolicy policy{DefaultPolicy()};
             policy.Reaction = reaction;
@@ -658,9 +651,9 @@ namespace Cbl::Tests
 
     TEST(SupportFrameContract, SingleSnapshotHysteresisBridgesExactlyOneDropoutFrame)
     {
-        // 只有一份历史快照，所以迟滞的**保证**是：进入需连续两帧、退出保留 1 帧；
+        // 只有一份历史快照，所以迟滞的保证是：进入需连续两帧、退出保留 1 帧；
         // 而「丢失 1 帧后的重新获取」需要再次连续两帧——单快照无法跨过丢失帧记住更早的确认。
-        // 这是本层明确的上限（ESupportFlag::HysteresisStepsClamped 已说明 >2 需多帧历史）。
+        // 这是本层明确的上限（SupportFlag::HysteresisStepsClamped 已说明 >2 需多帧历史）。
         const SupportPolicy policy{DefaultPolicy()};
         const ContactList present{MakeFlatPlane(0.0, 0.0, 1.0, 3U, 4194304)};
         const ContactList absent{};
@@ -684,8 +677,8 @@ namespace Cbl::Tests
             SupportFrame frame{};
             const bool grounded{AggregateSupport(View(*step.Current), View(*step.Previous), policy, frame)};
             EXPECT_EQ(grounded, step.ExpectedGrounded);
-            EXPECT_EQ(HasSupportFlag(frame.Flags, ESupportFlag::Retained), step.ExpectedRetained);
-            if (HasSupportFlag(frame.Flags, ESupportFlag::Retained))
+            EXPECT_EQ(HasSupportFlag(frame.Flags, SupportFlag::Retained), step.ExpectedRetained);
+            if (HasSupportFlag(frame.Flags, SupportFlag::Retained))
             {
                 ++retainedFrames;
             }

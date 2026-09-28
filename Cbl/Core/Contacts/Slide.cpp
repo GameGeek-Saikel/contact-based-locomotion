@@ -16,28 +16,29 @@
 #include <Cbl/Math/FixedMath.h>
 #include <Cbl/Math/Quanta.h>
 #include <Cbl/Core/Physics/StateOps.h>
+#include <Cbl/Core/Time/StepSchedule.h>
 
 namespace
 {
     using Cbl::Kernel::Contacts::DisplacementLedger;
-    using Cbl::Kernel::Contacts::ESlideFlag;
-    using Cbl::Kernel::Contacts::ESlidePhase;
-    using Cbl::Kernel::Contacts::ETeleportEndpoint;
-    using Cbl::Kernel::Contacts::ETeleportFlag;
-    using Cbl::Kernel::Contacts::ETeleportSpeedPolicy;
     using Cbl::Kernel::Contacts::FullTauRaw;
     using Cbl::Kernel::Contacts::MaxSlideIterations;
     using Cbl::Kernel::Contacts::RawVector3;
     using Cbl::Kernel::Contacts::ResolveTeleport;
     using Cbl::Kernel::Contacts::SlideCommand;
     using Cbl::Kernel::Contacts::SlideConfig;
+    using Cbl::Kernel::Contacts::SlideFlag;
     using Cbl::Kernel::Contacts::SlideLedgerCapacity;
     using Cbl::Kernel::Contacts::SlideLedgerEntry;
+    using Cbl::Kernel::Contacts::SlidePhase;
     using Cbl::Kernel::Contacts::SlideResult;
     using Cbl::Kernel::Contacts::SlideState;
     using Cbl::Kernel::Contacts::SweepHit;
+    using Cbl::Kernel::Contacts::TeleportEndpoint;
     using Cbl::Kernel::Contacts::TeleportEvent;
+    using Cbl::Kernel::Contacts::TeleportFlag;
     using Cbl::Kernel::Contacts::TeleportResult;
+    using Cbl::Kernel::Contacts::TeleportSpeedPolicy;
     using Cbl::Kernel::Contacts::Detail::NormalizeUnitQ15;
     using Cbl::Kernel::Math::DirectionUnitRaw;
     using Cbl::Kernel::Math::IntegerSqrt;
@@ -70,14 +71,12 @@ namespace
         return InLeft + InRight;
     }
 
-    /** @return 逐分量饱和加法。 */
     [[nodiscard]] RawVector3 AddVectors(const RawVector3& InLeft, const RawVector3& InRight) noexcept
     {
         return RawVector3{
             AddSaturated(InLeft.X, InRight.X), AddSaturated(InLeft.Y, InRight.Y), AddSaturated(InLeft.Z, InRight.Z)};
     }
 
-    /** @return 逐分量差。 */
     [[nodiscard]] RawVector3 SubtractVectors(const RawVector3& InLeft, const RawVector3& InRight) noexcept
     {
         return RawVector3{
@@ -113,22 +112,12 @@ namespace
         return static_cast<std::int64_t>(IntegerSqrt(squared));
     }
 
-    /** @return 向量是否为零。 */
     [[nodiscard]] bool IsZeroVector(const RawVector3& InValue) noexcept
     {
         return (InValue.X == 0) && (InValue.Y == 0) && (InValue.Z == 0);
     }
 
-    /**
-     * @brief 把一组 Q0.15 分量归一化为单位长度。
-     *
-     * 归一化本身与 @ref Cbl::Kernel::Contacts::Detail::NormalizeUnitQ15 共用同一份实现，
-     * 这里只做 @ref RawVector3 的装箱。
-     *
-     * @param InValue 待归一化的向量。
-     * @param OutUnit 单位向量；退化时不写入。
-     * @return 非退化时为 true；零向量返回 false 且不写输出。
-     */
+    /** @return 非退化时为 true；退化时 @p OutUnit 不被写入。 */
     [[nodiscard]] bool NormalizeQ15(const RawVector3& InValue, RawVector3& OutUnit) noexcept
     {
         return NormalizeUnitQ15(InValue.X, InValue.Y, InValue.Z, OutUnit.X, OutUnit.Y, OutUnit.Z);
@@ -204,46 +193,35 @@ namespace
         }
     }
 
-    /** 结束滑动：写净位移、汇总标志、清零剩余。 */
     void FinishSlide(SlideState& InOutState) noexcept
     {
         InOutState.Ledger.AppliedMagnitude = VectorMagnitude(SubtractVectors(InOutState.Position, InOutState.Start));
         InOutState.Ledger.Flags = InOutState.Flags;
-        InOutState.Phase = static_cast<std::uint8_t>(ESlidePhase::Done);
+        InOutState.Phase = static_cast<std::uint8_t>(SlidePhase::Done);
         InOutState.RemainingTau = 0U;
         InOutState.Remaining = RawVector3{};
     }
 
     /** 以「剩余位移被放弃」结束：记入裁剪量并追加一条终止账本记录。 */
-    void StopWithUnapplied(SlideState& InOutState, const RawVector3& InUnapplied, ESlideFlag InFlag) noexcept
+    void StopWithUnapplied(SlideState& InOutState, const RawVector3& InUnapplied, SlideFlag InFlag) noexcept
     {
         InOutState.Flags |= static_cast<std::uint32_t>(InFlag);
         if (!IsZeroVector(InUnapplied))
         {
             const std::int64_t magnitude{VectorMagnitude(InUnapplied)};
             InOutState.Ledger.ClippedMagnitude += magnitude;
-            InOutState.Flags |= static_cast<std::uint32_t>(ESlideFlag::Clipped);
+            InOutState.Flags |= static_cast<std::uint32_t>(SlideFlag::Clipped);
             SlideLedgerEntry entry{};
             entry.Requested = InUnapplied;
             entry.Tau = 0U;
-            entry.Flags = static_cast<std::uint32_t>(InFlag) | static_cast<std::uint32_t>(ESlideFlag::Clipped);
+            entry.Flags = static_cast<std::uint32_t>(InFlag) | static_cast<std::uint32_t>(SlideFlag::Clipped);
             entry.Clipped = magnitude;
             EmitLedgerEntry(InOutState, entry);
         }
         FinishSlide(InOutState);
     }
 
-    /**
-     * @brief 组装一次 @ref ContinueSlide 的结果。
-     *
-     * 结果字段的取值口径只在这里定义一次：位置与净位移来自状态，扫掠计数与标志位直接透传，
-     * @p InDone 决定是否再给出下一条命令。
-     *
-     * @param InState 当前滑动状态。
-     * @param InDone 1 表示本 tick 已结束（不再产生命令）；0 表示还要执行 @c Next。
-     * @param InUnapplied 被放弃的剩余位移（超限 / 退化法线），1/2^24 m；默认零向量。
-     * @return 结果。
-     */
+    /** @param InDone 1 表示本 tick 已结束；0 表示还要执行 @c Next。 */
     [[nodiscard]] SlideResult MakeResult(const SlideState& InState,
                                          std::uint8_t InDone,
                                          const RawVector3& InUnapplied = RawVector3{}) noexcept
@@ -265,13 +243,8 @@ namespace
     /**
      * @brief 按命中做一次滑动（消耗 τ、留皮肤、投影剩余），随后结束或给出下一条命令。
      *
-     * @param InOutState 状态。
-     * @param InHit 命中。
-     * @param InTau 已钳制的 τ。
-     * @param InEmitEntry 是否追加账本记录（台阶重试失败路径复用原命中时不追加）。
+     * @param InEmitEntry 是否追加账本记录（台阶重试失败复用原命中时不追加）。
      * @param InRecovered 本次命中已施加的去穿透量（记账用）。
-     * @param OutResult 结果。
-     * @return true 表示已结束。
      */
     [[nodiscard]] bool AdvanceAgainstHit(SlideState& InOutState,
                                          const SweepHit& InHit,
@@ -287,20 +260,20 @@ namespace
         entry.NormalY = InHit.NormalY;
         entry.NormalZ = InHit.NormalZ;
         entry.Recovered = InRecovered;
-        entry.Flags = static_cast<std::uint32_t>(ESlideFlag::Hit);
+        entry.Flags = static_cast<std::uint32_t>(SlideFlag::Hit);
 
         RawVector3 normal{};
         if (!ResolveHitNormal(InHit, normal))
         {
             InOutState.Flags |=
-                static_cast<std::uint32_t>(ESlideFlag::Hit) | static_cast<std::uint32_t>(ESlideFlag::DegenerateNormal);
+                static_cast<std::uint32_t>(SlideFlag::Hit) | static_cast<std::uint32_t>(SlideFlag::DegenerateNormal);
             if (InEmitEntry)
             {
-                entry.Flags |= static_cast<std::uint32_t>(ESlideFlag::DegenerateNormal);
+                entry.Flags |= static_cast<std::uint32_t>(SlideFlag::DegenerateNormal);
                 EmitLedgerEntry(InOutState, entry);
             }
             const RawVector3 unapplied{InOutState.Remaining};
-            StopWithUnapplied(InOutState, unapplied, ESlideFlag::DegenerateNormal);
+            StopWithUnapplied(InOutState, unapplied, SlideFlag::DegenerateNormal);
             OutResult = MakeResult(InOutState, 1U, unapplied);
             return true;
         }
@@ -334,9 +307,9 @@ namespace
         if (clipped > 0)
         {
             InOutState.Ledger.ClippedMagnitude += clipped;
-            InOutState.Flags |= static_cast<std::uint32_t>(ESlideFlag::Clipped);
+            InOutState.Flags |= static_cast<std::uint32_t>(SlideFlag::Clipped);
         }
-        InOutState.Flags |= static_cast<std::uint32_t>(ESlideFlag::Hit);
+        InOutState.Flags |= static_cast<std::uint32_t>(SlideFlag::Hit);
         if (InEmitEntry)
         {
             EmitLedgerEntry(InOutState, entry);
@@ -352,7 +325,7 @@ namespace
         if (InOutState.SweepCount >= maxSlides)
         {
             const RawVector3 unapplied{InOutState.Remaining};
-            StopWithUnapplied(InOutState, unapplied, ESlideFlag::SlideLimitReached);
+            StopWithUnapplied(InOutState, unapplied, SlideFlag::SlideLimitReached);
             OutResult = MakeResult(InOutState, 1U, unapplied);
             return true;
         }
@@ -368,10 +341,10 @@ namespace Cbl::Kernel::Contacts
     {
         SlideConfig config{};
         config.SkinWidth = InPolicy.SkinWidth;
-        config.MaxSlides = 4U;
+        config.MaxSlides = DefaultMaxSlides;
         config.MaxStepHeight = InPolicy.MaxStepHeight;
         config.MaxRecoverySpeed = InPolicy.MaxRecoverySpeed;
-        config.Delta = Time::TickDelta{1U, 60U, 0U};
+        config.Delta = Time::GetPhysicsDelta(Time::PhysicsConfig{});
         config.UpX = 0;
         config.UpY = 0;
         config.UpZ = 0;
@@ -391,7 +364,7 @@ namespace Cbl::Kernel::Contacts
         state.RemainingTau = FullTauRaw;
         state.RecoveryBudget = ResolveRecoveryBudget(InConfig);
         state.SweepCount = 0U;
-        state.Phase = static_cast<std::uint8_t>(ESlidePhase::Move);
+        state.Phase = static_cast<std::uint8_t>(SlidePhase::Move);
         state.StepAttempted = 0U;
         state.Flags = 0U;
         state.Ledger = DisplacementLedger{};
@@ -399,18 +372,18 @@ namespace Cbl::Kernel::Contacts
 
         if (InConfig.MaxSlides > MaxSlideIterations)
         {
-            state.Flags |= static_cast<std::uint32_t>(ESlideFlag::MaxSlidesClamped);
+            state.Flags |= static_cast<std::uint32_t>(SlideFlag::MaxSlidesClamped);
         }
 
         if (IsZeroVector(InDesiredDisplacement))
         {
-            state.Flags |= static_cast<std::uint32_t>(ESlideFlag::ZeroDisplacement);
+            state.Flags |= static_cast<std::uint32_t>(SlideFlag::ZeroDisplacement);
             FinishSlide(state);
             return state;
         }
         if (ResolveMaxSlides(InConfig) == 0U)
         {
-            StopWithUnapplied(state, InDesiredDisplacement, ESlideFlag::SlideLimitReached);
+            StopWithUnapplied(state, InDesiredDisplacement, SlideFlag::SlideLimitReached);
             return state;
         }
         return state;
@@ -422,7 +395,7 @@ namespace Cbl::Kernel::Contacts
         command.From = InState.Position;
         command.SweepIndex = InState.SweepCount;
         command.Phase = InState.Phase;
-        if (InState.Phase == static_cast<std::uint8_t>(ESlidePhase::Done))
+        if (InState.Phase == static_cast<std::uint8_t>(SlidePhase::Done))
         {
             command.To = InState.Position;
             command.RemainingTau = 0U;
@@ -443,13 +416,13 @@ namespace Cbl::Kernel::Contacts
 
     bool IsSlideDone(const SlideState& InState) noexcept
     {
-        return InState.Phase == static_cast<std::uint8_t>(ESlidePhase::Done);
+        return InState.Phase == static_cast<std::uint8_t>(SlidePhase::Done);
     }
 
     SlideResult ContinueSlide(SlideState& InOutState, const SweepHit& InHit) noexcept
     {
         SlideResult result{};
-        if (InOutState.Phase == static_cast<std::uint8_t>(ESlidePhase::Done))
+        if (InOutState.Phase == static_cast<std::uint8_t>(SlidePhase::Done))
         {
             result = MakeResult(InOutState, 1U);
             return result;
@@ -458,7 +431,7 @@ namespace Cbl::Kernel::Contacts
         const std::uint32_t maxSlides{ResolveMaxSlides(InOutState.Config)};
 
         // 台阶重试：消费本次扫掠，成功则接受抬升，失败则回退并按原命中滑走。
-        if (InOutState.Phase == static_cast<std::uint8_t>(ESlidePhase::StepRetry))
+        if (InOutState.Phase == static_cast<std::uint8_t>(SlidePhase::StepRetry))
         {
             ++InOutState.SweepCount;
             ++InOutState.Ledger.SweepCount;
@@ -470,27 +443,26 @@ namespace Cbl::Kernel::Contacts
             if (InHit.HasHit == 0U)
             {
                 retry.Applied = InOutState.Remaining;
-                retry.Flags = static_cast<std::uint32_t>(ESlideFlag::StepUp);
+                retry.Flags = static_cast<std::uint32_t>(SlideFlag::StepUp);
                 InOutState.Position = AddVectors(InOutState.Position, InOutState.Remaining);
                 InOutState.Remaining = RawVector3{};
-                InOutState.Flags |= static_cast<std::uint32_t>(ESlideFlag::StepUp);
+                InOutState.Flags |= static_cast<std::uint32_t>(SlideFlag::StepUp);
                 EmitLedgerEntry(InOutState, retry);
                 FinishSlide(InOutState);
                 result = MakeResult(InOutState, 1U);
                 return result;
             }
 
-            retry.Flags = static_cast<std::uint32_t>(ESlideFlag::StepRejected);
+            retry.Flags = static_cast<std::uint32_t>(SlideFlag::StepRejected);
             EmitLedgerEntry(InOutState, retry);
             InOutState.Position = InOutState.PreStepPosition;
-            InOutState.Flags |= static_cast<std::uint32_t>(ESlideFlag::StepRejected);
-            InOutState.Phase = static_cast<std::uint8_t>(ESlidePhase::Move);
+            InOutState.Flags |= static_cast<std::uint32_t>(SlideFlag::StepRejected);
+            InOutState.Phase = static_cast<std::uint8_t>(SlidePhase::Move);
             const SweepHit pending{InOutState.PendingHit};
             (void)AdvanceAgainstHit(InOutState, pending, ClampTau(pending.Tau), false, 0, result);
             return result;
         }
 
-        // 正常滑动：消费本次扫掠。
         ++InOutState.SweepCount;
         ++InOutState.Ledger.SweepCount;
         const std::uint32_t tau{ClampTau(InHit.Tau)};
@@ -521,12 +493,12 @@ namespace Cbl::Kernel::Contacts
                 InOutState.Position = AddVectors(InOutState.Position, ScaleVector(normal, recovered, DirectionUnitRaw));
             }
             InOutState.Ledger.RecoveredMagnitude += recovered;
-            InOutState.Flags |= static_cast<std::uint32_t>(ESlideFlag::PenetrationRecovered);
+            InOutState.Flags |= static_cast<std::uint32_t>(SlideFlag::PenetrationRecovered);
         }
 
-        const bool stepEligible{(InOutState.Config.MaxStepHeight > 0U) && (InOutState.StepAttempted == 0U) &&
+        const bool StepEligible{(InOutState.Config.MaxStepHeight > 0U) && (InOutState.StepAttempted == 0U) &&
                                 (InOutState.SweepCount < maxSlides) && IsStepEligibleNormal(InHit, InOutState.Up)};
-        if (stepEligible)
+        if (StepEligible)
         {
             // 记录抬升尝试：Applied 记抬升量，重试结果由下一条记录给出。
             SlideLedgerEntry entry{};
@@ -535,16 +507,16 @@ namespace Cbl::Kernel::Contacts
             entry.NormalX = InHit.NormalX;
             entry.NormalY = InHit.NormalY;
             entry.NormalZ = InHit.NormalZ;
-            entry.Flags = static_cast<std::uint32_t>(ESlideFlag::Hit);
+            entry.Flags = static_cast<std::uint32_t>(SlideFlag::Hit);
             entry.Recovered = recovered;
             entry.Applied = ScaleVector(
                 InOutState.Up, static_cast<std::int64_t>(InOutState.Config.MaxStepHeight), DirectionUnitRaw);
             EmitLedgerEntry(InOutState, entry);
-            InOutState.Flags |= static_cast<std::uint32_t>(ESlideFlag::Hit);
+            InOutState.Flags |= static_cast<std::uint32_t>(SlideFlag::Hit);
             InOutState.PendingHit = InHit;
             InOutState.PreStepPosition = InOutState.Position;
             InOutState.StepAttempted = 1U;
-            InOutState.Phase = static_cast<std::uint8_t>(ESlidePhase::StepRetry);
+            InOutState.Phase = static_cast<std::uint8_t>(SlidePhase::StepRetry);
             InOutState.Position = AddVectors(InOutState.Position, entry.Applied);
 
             result = MakeResult(InOutState, 0U);
@@ -569,43 +541,43 @@ namespace Cbl::Kernel::Contacts
         const std::int64_t rawZ{MulDivRound(positionZ, ContactToPositionDivisor, 1)};
         if ((rawX != InEvent.From.X) || (rawY != InEvent.From.Y) || (rawZ != InEvent.From.Z))
         {
-            result.Flags |= static_cast<std::uint32_t>(ETeleportFlag::FromMismatch);
+            result.Flags |= static_cast<std::uint32_t>(TeleportFlag::FromMismatch);
         }
 
         // 越界的终点结论按「不可达」处理：不认识的取值既不能当作 Clear（会静默传送），
         // 也不能当作 Clamped（会读到未初始化的 ClampedTo）。拒绝是唯一安全的分支。
         const std::uint8_t endpoint{InEvent.Endpoint};
-        const bool unknownEndpoint{endpoint > static_cast<std::uint8_t>(ETeleportEndpoint::Blocked)};
-        if (unknownEndpoint || (endpoint == static_cast<std::uint8_t>(ETeleportEndpoint::Blocked)))
+        const bool UnknownEndpoint{endpoint > static_cast<std::uint8_t>(TeleportEndpoint::Blocked)};
+        if (UnknownEndpoint || (endpoint == static_cast<std::uint8_t>(TeleportEndpoint::Blocked)))
         {
-            result.Flags |= static_cast<std::uint32_t>(ETeleportFlag::Rejected);
+            result.Flags |= static_cast<std::uint32_t>(TeleportFlag::Rejected);
             return result;
         }
 
-        const bool clamped{endpoint == static_cast<std::uint8_t>(ETeleportEndpoint::Clamped)};
-        const RawVector3 target{clamped ? InEvent.ClampedTo : InEvent.To};
+        const bool Clamped{endpoint == static_cast<std::uint8_t>(TeleportEndpoint::Clamped)};
+        const RawVector3 target{Clamped ? InEvent.ClampedTo : InEvent.To};
         result.State.PositionX =
             cnl::from_rep<Math::PositionScalar, std::int64_t>{}(MulDivRound(target.X, 1, ContactToPositionDivisor));
         result.State.PositionY =
             cnl::from_rep<Math::PositionScalar, std::int64_t>{}(MulDivRound(target.Y, 1, ContactToPositionDivisor));
         result.State.PositionZ =
             cnl::from_rep<Math::PositionScalar, std::int64_t>{}(MulDivRound(target.Z, 1, ContactToPositionDivisor));
-        result.Flags |= static_cast<std::uint32_t>(ETeleportFlag::Applied);
+        result.Flags |= static_cast<std::uint32_t>(TeleportFlag::Applied);
         result.Applied = 1U;
-        if (clamped)
+        if (Clamped)
         {
-            result.Flags |= static_cast<std::uint32_t>(ETeleportFlag::Clamped);
+            result.Flags |= static_cast<std::uint32_t>(TeleportFlag::Clamped);
         }
 
-        if (InEvent.SpeedPolicy == static_cast<std::uint32_t>(ETeleportSpeedPolicy::Reset))
+        if (InEvent.SpeedPolicy == static_cast<std::uint32_t>(TeleportSpeedPolicy::Reset))
         {
             result.State.Speed = Math::SpeedScalar{};
             result.State = Physics::NormalizeDirection(result.State);
-            result.Flags |= static_cast<std::uint32_t>(ETeleportFlag::SpeedReset);
+            result.Flags |= static_cast<std::uint32_t>(TeleportFlag::SpeedReset);
         }
         else
         {
-            result.Flags |= static_cast<std::uint32_t>(ETeleportFlag::SpeedKept);
+            result.Flags |= static_cast<std::uint32_t>(TeleportFlag::SpeedKept);
         }
         return result;
     }

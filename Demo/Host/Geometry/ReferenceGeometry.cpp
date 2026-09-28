@@ -6,10 +6,8 @@
  * @file ReferenceGeometry.cpp
  * @brief 参考几何适配器的实现：解析球扫掠、保守三角回退、探测批 → 快照与支撑上下文。
  *
- * 全部查询是**纯函数**：不分配、不抛异常、不读写全局量、不用超越函数（只用 @c std::sqrt 与
- * @c std::fabs 这类代数 / 绝对值运算）。中间量用 @c double，但运算顺序在源码里固定，因此同一
- * 机器上同一输入逐位相同；进入内核边界的量一律经内核给定的量化函数（Q0.15 法线、1/2^24 m 穿透与
- * 接触点、1/2^20 τ、1/2^16 m/s 表面速度）。
+ * 全部查询是纯函数：不分配、不抛异常、不读写全局量、不用超越函数。中间量用 @c double，但运算
+ * 顺序在源码里固定，因此同一机器上同一输入逐位相同；进入内核边界的量一律经内核的量化函数。
  */
 
 #include <Host/Geometry/ReferenceGeometry.h>
@@ -35,7 +33,7 @@ namespace Cbl::Host::Geometry
         /** 球对 AABB 的角点精化采样数。 */
         constexpr std::uint32_t AabbRefineSteps{32U};
 
-        /** 三角回退的细分数与二分迭代数。 */
+        /** 三角回退的二分迭代数。 */
         constexpr std::uint32_t TriangleBisectionSteps{24U};
 
         /** @return 原始定标长度（1/2^24 m）对应的米。 */
@@ -120,12 +118,12 @@ namespace Cbl::Host::Geometry
         /** @return 单位化向量；退化时返回零向量。 */
         [[nodiscard]] Vec3d Normalize(const Vec3d& InValue) noexcept
         {
-            const double length_squared{LengthSquared(InValue)};
-            if (!(length_squared > GeometryEpsilon))
+            const double SquaredLength{LengthSquared(InValue)};
+            if (!(SquaredLength > GeometryEpsilon))
             {
                 return Vec3d{};
             }
-            return Scale(InValue, 1.0 / std::sqrt(length_squared));
+            return Scale(InValue, 1.0 / std::sqrt(SquaredLength));
         }
 
         [[nodiscard]] double ClampDouble(double InValue, double InLow, double InHigh) noexcept
@@ -140,7 +138,6 @@ namespace Cbl::Host::Geometry
         /** 一次扫掠的中间结果（米与无量纲 τ）。 */
         struct SweepCandidate
         {
-            /** 是否命中。 */
             bool Hit{false};
 
             /** 步内分数 τ。 */
@@ -181,14 +178,14 @@ namespace Cbl::Host::Geometry
                                 ClampDouble(InCenter.Y, minimum.Y, maximum.Y),
                                 ClampDouble(InCenter.Z, minimum.Z, maximum.Z)};
             const Vec3d delta{Sub(InCenter, closest)};
-            const double distance_squared{LengthSquared(delta)};
-            if (distance_squared > (InRadius * InRadius))
+            const double DistanceSquared{LengthSquared(delta)};
+            if (DistanceSquared > (InRadius * InRadius))
             {
                 return false;
             }
-            if (distance_squared > GeometryEpsilon)
+            if (DistanceSquared > GeometryEpsilon)
             {
-                const double distance{std::sqrt(distance_squared)};
+                const double distance{std::sqrt(DistanceSquared)};
                 OutOverlap.Normal = Scale(delta, 1.0 / distance);
                 OutOverlap.Penetration = InRadius - distance;
                 OutOverlap.Point = closest;
@@ -202,34 +199,34 @@ namespace Cbl::Host::Geometry
                                        maximum.Y - InCenter.Y,
                                        InCenter.Z - minimum.Z,
                                        maximum.Z - InCenter.Z};
-            double best_distance{candidates[0]};
-            int best_axis{0};
-            double best_sign{-1.0};
+            double BestDistance{candidates[0]};
+            int BestAxis{0};
+            double BestSign{-1.0};
             for (int index = 1; index < 6; ++index)
             {
-                if (candidates[index] < best_distance)
+                if (candidates[index] < BestDistance)
                 {
-                    best_distance = candidates[index];
-                    best_axis = index / 2;
-                    best_sign = ((index % 2) == 0) ? -1.0 : 1.0;
+                    BestDistance = candidates[index];
+                    BestAxis = index / 2;
+                    BestSign = ((index % 2) == 0) ? -1.0 : 1.0;
                 }
             }
             Vec3d normal{};
-            if (best_axis == 0)
+            if (BestAxis == 0)
             {
-                normal.X = best_sign;
+                normal.X = BestSign;
             }
-            else if (best_axis == 1)
+            else if (BestAxis == 1)
             {
-                normal.Y = best_sign;
+                normal.Y = BestSign;
             }
             else
             {
-                normal.Z = best_sign;
+                normal.Z = BestSign;
             }
             OutOverlap.Normal = normal;
-            OutOverlap.Penetration = InRadius + best_distance;
-            OutOverlap.Point = Sub(InCenter, Scale(normal, best_distance));
+            OutOverlap.Penetration = InRadius + BestDistance;
+            OutOverlap.Point = Sub(InCenter, Scale(normal, BestDistance));
             return true;
         }
 
@@ -242,15 +239,15 @@ namespace Cbl::Host::Geometry
         {
             const Vec3d delta{Sub(InCenterA, InCenterB)};
             const double sum{InRadiusA + InRadiusB};
-            const double distance_squared{LengthSquared(delta)};
-            if (distance_squared > (sum * sum))
+            const double DistanceSquared{LengthSquared(delta)};
+            if (DistanceSquared > (sum * sum))
             {
                 return false;
             }
             double distance{0.0};
-            if (distance_squared > GeometryEpsilon)
+            if (DistanceSquared > GeometryEpsilon)
             {
-                distance = std::sqrt(distance_squared);
+                distance = std::sqrt(DistanceSquared);
                 OutOverlap.Normal = Scale(delta, 1.0 / distance);
             }
             else
@@ -271,11 +268,11 @@ namespace Cbl::Host::Geometry
                                                 SphereOverlap& OutOverlap) noexcept
         {
             const Vec3d direction{Sub(InB, InA)};
-            const double length_squared{LengthSquared(direction)};
+            const double SquaredLength{LengthSquared(direction)};
             const Vec3d closest{
-                (length_squared > GeometryEpsilon)
+                (SquaredLength > GeometryEpsilon)
                     ? Add(InA,
-                          Scale(direction, ClampDouble(Dot(Sub(InCenter, InA), direction) / length_squared, 0.0, 1.0)))
+                          Scale(direction, ClampDouble(Dot(Sub(InCenter, InA), direction) / SquaredLength, 0.0, 1.0)))
                     : InA};
             return SphereSphereOverlap(InCenter, InRadius, closest, InCapsuleRadius, OutOverlap);
         }
@@ -399,14 +396,14 @@ namespace Cbl::Host::Geometry
             const Vec3d closest{
                 ClosestPointOnTriangle(InCenter, ToVec(InTriangle.A), ToVec(InTriangle.B), ToVec(InTriangle.C))};
             const Vec3d delta{Sub(InCenter, closest)};
-            const double distance_squared{LengthSquared(delta)};
-            if (distance_squared > (InRadius * InRadius))
+            const double DistanceSquared{LengthSquared(delta)};
+            if (DistanceSquared > (InRadius * InRadius))
             {
                 return false;
             }
-            if (distance_squared > GeometryEpsilon)
+            if (DistanceSquared > GeometryEpsilon)
             {
-                const double distance{std::sqrt(distance_squared)};
+                const double distance{std::sqrt(DistanceSquared)};
                 OutOverlap.Normal = Scale(delta, 1.0 / distance);
                 OutOverlap.Penetration = InRadius - distance;
             }
@@ -477,33 +474,23 @@ namespace Cbl::Host::Geometry
         /** 命中基本操作的表面属性：扫掠补写的接触要靠它填上和重叠路径一样的冷区字段。 */
         struct SurfaceAttributes
         {
-            /** 稳定几何编号。 */
             std::uint32_t PrimitiveId{0U};
 
-            /** 材质编号。 */
             std::uint16_t Material{0U};
 
-            /** 表面标志位掩码。 */
             std::uint16_t Flags{0U};
 
-            /** 表面速度 X，1/2^16 m/s。 */
+            /** 表面速度，1/2^16 m/s。 */
             std::int32_t VelocityX{0};
 
-            /** 表面速度 Y，1/2^16 m/s。 */
             std::int32_t VelocityY{0};
 
-            /** 表面速度 Z，1/2^16 m/s。 */
             std::int32_t VelocityZ{0};
         };
 
-        /**
-         * @brief 从四种基本操作里取出表面属性。
-         *
-         * @param InPrimitive AABB / 球 / 胶囊 / 三角汤实例。
-         * @return 该基本操作的编号、材质、标志位与表面速度。
-         */
-        template<typename TPrimitive>
-        [[nodiscard]] SurfaceAttributes AttributesOf(const TPrimitive& InPrimitive) noexcept
+        /** @return 从基本操作取出编号、材质、标志位与表面速度，供扫掠补写接触使用。 */
+        template<typename PrimitiveType>
+        [[nodiscard]] SurfaceAttributes AttributesOf(const PrimitiveType& InPrimitive) noexcept
         {
             SurfaceAttributes attributes{};
             attributes.PrimitiveId = InPrimitive.Header.PrimitiveId;
@@ -518,10 +505,6 @@ namespace Cbl::Host::Geometry
         /**
          * @brief 找回拥有第 @p InTriangle 个三角形的三角汤实例的属性。
          *
-         * 三角形数组被所有实例共享，命中一个三角形后必须回溯到实例才能拿到材质与表面速度。
-         *
-         * @param InWorld 世界。
-         * @param InTriangle 三角形下标。
          * @return 拥有者的表面属性；无归属（下标越界）时返回全零属性。
          */
         [[nodiscard]] SurfaceAttributes TriangleOwnerAttributes(const ReferenceWorld& InWorld,
@@ -541,10 +524,8 @@ namespace Cbl::Host::Geometry
         /** 一次扫掠的完整结果：命中本身 + 被命中基本操作的表面属性。 */
         struct PrimitiveSweep
         {
-            /** 命中；未命中时 @c Candidate.Hit == false。 */
             SweepCandidate Candidate{};
 
-            /** 被命中的基本操作；未命中时无意义。 */
             SurfaceAttributes Surface{};
         };
 
@@ -632,28 +613,28 @@ namespace Cbl::Host::Geometry
                 return SweepCandidate{};
             }
 
-            const auto overlap_at = [&InBox, &InFrom, &direction, InRadius](double InT, SphereOverlap& Out) -> bool
+            const auto OverlapAt = [&InBox, &InFrom, &direction, InRadius](double InT, SphereOverlap& Out) -> bool
             { return SphereBoxOverlap(InBox, Add(InFrom, Scale(direction, InT)), InRadius, Out); };
 
-            const double clamped_enter{ClampDouble(enter, 0.0, 1.0)};
+            const double ClampedEnter{ClampDouble(enter, 0.0, 1.0)};
             SphereOverlap overlap{};
-            if (overlap_at(clamped_enter, overlap))
+            if (OverlapAt(ClampedEnter, overlap))
             {
-                return MakeSweepHit(overlap, clamped_enter);
+                return MakeSweepHit(overlap, ClampedEnter);
             }
 
             // 膨胀 AABB 的角点处可能「进入膨胀盒但尚未触到圆角」：细分 + 二分定位真正的首次接触。
-            const double span{leave - clamped_enter};
+            const double span{leave - ClampedEnter};
             if (!(span > GeometryEpsilon))
             {
                 return SweepCandidate{};
             }
-            double previous{clamped_enter};
+            double previous{ClampedEnter};
             for (std::uint32_t step = 1U; step <= AabbRefineSteps; ++step)
             {
-                const double t{clamped_enter +
+                const double t{ClampedEnter +
                                (span * static_cast<double>(step) / static_cast<double>(AabbRefineSteps))};
-                if (!overlap_at(t, overlap))
+                if (!OverlapAt(t, overlap))
                 {
                     previous = t;
                     continue;
@@ -663,7 +644,7 @@ namespace Cbl::Host::Geometry
                 for (std::uint32_t iteration = 0U; iteration < AabbRefineSteps; ++iteration)
                 {
                     const double middle{(low_t + high_t) * 0.5};
-                    if (overlap_at(middle, overlap))
+                    if (OverlapAt(middle, overlap))
                     {
                         high_t = middle;
                     }
@@ -672,13 +653,12 @@ namespace Cbl::Host::Geometry
                         low_t = middle;
                     }
                 }
-                (void)overlap_at(high_t, overlap);
+                (void)OverlapAt(high_t, overlap);
                 return MakeSweepHit(overlap, high_t);
             }
             return SweepCandidate{};
         }
 
-        /** 运动的点对静态球。 */
         [[nodiscard]] SweepCandidate SweepSphereSphere(const Vec3d& InCenter,
                                                        double InStaticRadius,
                                                        const Vec3d& InFrom,
@@ -686,10 +666,10 @@ namespace Cbl::Host::Geometry
                                                        double InRadius) noexcept
         {
             const double sum{InRadius + InStaticRadius};
-            const Vec3d from_relative{Sub(InFrom, InCenter)};
+            const Vec3d FromRelative{Sub(InFrom, InCenter)};
             const Vec3d direction{Sub(InTo, InFrom)};
             const double a{LengthSquared(direction)};
-            const double c{LengthSquared(from_relative) - (sum * sum)};
+            const double c{LengthSquared(FromRelative) - (sum * sum)};
 
             double t{0.0};
             if (!(c <= 0.0))
@@ -698,7 +678,7 @@ namespace Cbl::Host::Geometry
                 {
                     return SweepCandidate{};
                 }
-                const double b{2.0 * Dot(from_relative, direction)};
+                const double b{2.0 * Dot(FromRelative, direction)};
                 const double discriminant{(b * b) - (4.0 * a * c)};
                 if (discriminant < 0.0)
                 {
@@ -731,7 +711,7 @@ namespace Cbl::Host::Geometry
                                                               double InHigh) noexcept
         {
             const Vec3d direction{Sub(InTo, InFrom)};
-            const auto penetration_at = [&InTriangle, &InFrom, &direction, InRadius](double InT) -> double
+            const auto PenetrationAt = [&InTriangle, &InFrom, &direction, InRadius](double InT) -> double
             {
                 SphereOverlap overlap{};
                 if (!SphereTriangleOverlap(InTriangle, Add(InFrom, Scale(direction, InT)), InRadius, overlap))
@@ -742,7 +722,7 @@ namespace Cbl::Host::Geometry
             };
 
             double previous{InLow};
-            if (penetration_at(previous) >= 0.0)
+            if (PenetrationAt(previous) >= 0.0)
             {
                 SphereOverlap overlap{};
                 (void)SphereTriangleOverlap(InTriangle, Add(InFrom, Scale(direction, previous)), InRadius, overlap);
@@ -758,7 +738,7 @@ namespace Cbl::Host::Geometry
             {
                 const double t{InLow +
                                (span * static_cast<double>(step) / static_cast<double>(TriangleSubdivisionSteps))};
-                if (penetration_at(t) < 0.0)
+                if (PenetrationAt(t) < 0.0)
                 {
                     previous = t;
                     continue;
@@ -768,7 +748,7 @@ namespace Cbl::Host::Geometry
                 for (std::uint32_t iteration = 0U; iteration < TriangleBisectionSteps; ++iteration)
                 {
                     const double middle{(low_t + high_t) * 0.5};
-                    if (penetration_at(middle) < 0.0)
+                    if (PenetrationAt(middle) < 0.0)
                     {
                         low_t = middle;
                     }
@@ -791,45 +771,45 @@ namespace Cbl::Host::Geometry
                                                          double InRadius) noexcept
         {
             const Vec3d direction{Sub(InTo, InFrom)};
-            const Vec3d unit_normal{TriangleNormal(InTriangle)};
-            if (!(LengthSquared(unit_normal) > GeometryEpsilon))
+            const Vec3d UnitNormal{TriangleNormal(InTriangle)};
+            if (!(LengthSquared(UnitNormal) > GeometryEpsilon))
             {
                 return SweepCandidate{};
             }
             const Vec3d a{ToVec(InTriangle.A)};
-            const double offset{Dot(unit_normal, a)};
-            const double signed_from{Dot(unit_normal, InFrom) - offset};
-            const double signed_to{Dot(unit_normal, InTo) - offset};
-            const double denominator{signed_to - signed_from};
+            const double offset{Dot(UnitNormal, a)};
+            const double SignedFrom{Dot(UnitNormal, InFrom) - offset};
+            const double SignedTo{Dot(UnitNormal, InTo) - offset};
+            const double denominator{SignedTo - SignedFrom};
 
             if (std::fabs(denominator) > GeometryEpsilon)
             {
-                const double first{(InRadius - signed_from) / denominator};
-                const double second{(-InRadius - signed_from) / denominator};
+                const double first{(InRadius - SignedFrom) / denominator};
+                const double second{(-InRadius - SignedFrom) / denominator};
                 const double low{(first < second) ? first : second};
                 const double high{(first < second) ? second : first};
-                const double clamped_low{ClampDouble(low, 0.0, 1.0)};
-                const double clamped_high{ClampDouble(high, 0.0, 1.0)};
-                if (clamped_low > clamped_high)
+                const double ClampedLow{ClampDouble(low, 0.0, 1.0)};
+                const double ClampedHigh{ClampDouble(high, 0.0, 1.0)};
+                if (ClampedLow > ClampedHigh)
                 {
                     return SweepCandidate{};
                 }
-                const Vec3d point{Add(InFrom, Scale(direction, clamped_low))};
-                const double signed_point{Dot(unit_normal, point) - offset};
-                const Vec3d projection{Sub(point, Scale(unit_normal, signed_point))};
+                const Vec3d point{Add(InFrom, Scale(direction, ClampedLow))};
+                const double SignedPoint{Dot(UnitNormal, point) - offset};
+                const Vec3d projection{Sub(point, Scale(UnitNormal, SignedPoint))};
                 if (PointInTriangle(projection, ToVec(InTriangle.A), ToVec(InTriangle.B), ToVec(InTriangle.C)))
                 {
                     SphereOverlap overlap{};
-                    overlap.Normal = (signed_from >= 0.0) ? unit_normal : Scale(unit_normal, -1.0);
-                    overlap.Penetration = InRadius - std::fabs(signed_point);
+                    overlap.Normal = (SignedFrom >= 0.0) ? UnitNormal : Scale(UnitNormal, -1.0);
+                    overlap.Penetration = InRadius - std::fabs(SignedPoint);
                     overlap.Point = projection;
-                    return MakeSweepHit(overlap, clamped_low);
+                    return MakeSweepHit(overlap, ClampedLow);
                 }
-                return TriangleSubdivisionSweep(InTriangle, InFrom, InTo, InRadius, clamped_low, clamped_high);
+                return TriangleSubdivisionSweep(InTriangle, InFrom, InTo, InRadius, ClampedLow, ClampedHigh);
             }
 
             // 整段与平面平行：只有已在 ±r 平板内才可能掠过边 / 角。
-            if (std::fabs(signed_from) > InRadius)
+            if (std::fabs(SignedFrom) > InRadius)
             {
                 return SweepCandidate{};
             }
@@ -1142,9 +1122,9 @@ namespace Cbl::Host::Geometry
                                         capsule.Velocity.Z));
             }
         }
-        for (std::uint32_t mesh_index = 0U; mesh_index < InWorld.MeshCount; ++mesh_index)
+        for (std::uint32_t MeshIndex = 0U; MeshIndex < InWorld.MeshCount; ++MeshIndex)
         {
-            const RefMesh& mesh{InWorld.Meshes[mesh_index]};
+            const RefMesh& mesh{InWorld.Meshes[MeshIndex]};
             for (std::uint32_t triangle = 0U; triangle < mesh.TriangleCount; ++triangle)
             {
                 const RefTriangle& geometry{InWorld.Triangles[mesh.FirstTriangle + triangle]};
@@ -1174,14 +1154,14 @@ namespace Cbl::Host::Geometry
         {
             return;
         }
-        RefContactBuffer sample_buffer{};
+        RefContactBuffer SampleBuffer{};
         for (std::uint32_t sample = 0U; sample < CapsuleSampleCount; ++sample)
         {
             const KernelRaw3 center{CapsuleAxisSample(InA, InB, sample)};
-            OverlapSphere(InWorld, center, InRadius, sample_buffer);
-            for (std::uint32_t index = 0U; index < sample_buffer.Count; ++index)
+            OverlapSphere(InWorld, center, InRadius, SampleBuffer);
+            for (std::uint32_t index = 0U; index < SampleBuffer.Count; ++index)
             {
-                PushContact(OutContacts, sample_buffer.Contacts[index]);
+                PushContact(OutContacts, SampleBuffer.Contacts[index]);
             }
         }
     }
@@ -1220,23 +1200,23 @@ namespace Cbl::Host::Geometry
         const std::uint64_t tick{InOutSnapshot.Tick};
         Contacts::ResetSnapshot(InOutSnapshot);
         InOutSnapshot.Tick = tick;
-        InOutSnapshot.Flags = Contacts::WithFlag(InOutSnapshot.Flags, Contacts::ESnapshotFlag::HasStableIds);
+        InOutSnapshot.Flags = Contacts::WithFlag(InOutSnapshot.Flags, Contacts::SnapshotFlag::HasStableIds);
 
         RefContactBuffer contacts{};
         for (std::uint32_t request = 0U; request < InBatch.Count; ++request)
         {
             ++report.Requests;
-            if ((InBatch.Role[request] == Contacts::EProbeRole::Containment) || (InBatch.Radius[request] <= 0))
+            if ((InBatch.Role[request] == Contacts::ProbeRole::Containment) || (InBatch.Radius[request] <= 0))
             {
                 continue;
             }
             const KernelRaw3 position{
                 InBatch.PositionX[request], InBatch.PositionY[request], InBatch.PositionZ[request]};
-            if (InBatch.ShapeKind[request] == Contacts::EShapeKind::Capsule)
+            if (InBatch.ShapeKind[request] == Contacts::ShapeKind::Capsule)
             {
-                const std::int64_t half_height{InBatch.CapsuleHalfHeight[request]};
-                const KernelRaw3 a{position.X, position.Y, position.Z - half_height};
-                const KernelRaw3 b{position.X, position.Y, position.Z + half_height};
+                const std::int64_t HalfHeight{InBatch.CapsuleHalfHeight[request]};
+                const KernelRaw3 a{position.X, position.Y, position.Z - HalfHeight};
+                const KernelRaw3 b{position.X, position.Y, position.Z + HalfHeight};
                 OverlapCapsule(InWorld, a, b, InBatch.Radius[request], contacts);
             }
             else
@@ -1244,7 +1224,7 @@ namespace Cbl::Host::Geometry
                 OverlapSphere(InWorld, position, InBatch.Radius[request], contacts);
             }
 
-            if ((InBatch.QueryKind[request] == Contacts::EQueryKind::Sweep) && (contacts.Count == 0U))
+            if ((InBatch.QueryKind[request] == Contacts::QueryKind::Sweep) && (contacts.Count == 0U))
             {
                 // 末端重叠为空时，用本步起点 → 终点的解析扫掠补一条接触（薄墙 / 高速的关键路径）。
                 // 扫掠**按请求的形状**做：胶囊请求按球扫会漏掉轴线两端各约半个胶囊长度。
@@ -1252,14 +1232,14 @@ namespace Cbl::Host::Geometry
                                           InBatch.PreviousPositionY[request],
                                           InBatch.PreviousPositionZ[request]};
                 PrimitiveSweep swept{};
-                if (InBatch.ShapeKind[request] == Contacts::EShapeKind::Capsule)
+                if (InBatch.ShapeKind[request] == Contacts::ShapeKind::Capsule)
                 {
-                    const std::int64_t half_height{InBatch.CapsuleHalfHeight[request]};
+                    const std::int64_t HalfHeight{InBatch.CapsuleHalfHeight[request]};
                     swept = SweepCapsuleDetailed(InWorld,
-                                                 KernelRaw3{previous.X, previous.Y, previous.Z - half_height},
-                                                 KernelRaw3{previous.X, previous.Y, previous.Z + half_height},
-                                                 KernelRaw3{position.X, position.Y, position.Z - half_height},
-                                                 KernelRaw3{position.X, position.Y, position.Z + half_height},
+                                                 KernelRaw3{previous.X, previous.Y, previous.Z - HalfHeight},
+                                                 KernelRaw3{previous.X, previous.Y, previous.Z + HalfHeight},
+                                                 KernelRaw3{position.X, position.Y, position.Z - HalfHeight},
+                                                 KernelRaw3{position.X, position.Y, position.Z + HalfHeight},
                                                  InBatch.Radius[request]);
                 }
                 else
@@ -1295,7 +1275,7 @@ namespace Cbl::Host::Geometry
                 hot.NormalY = contact.NormalY;
                 hot.NormalZ = contact.NormalZ;
                 hot.Penetration = SaturateToInt32(contact.Penetration);
-                // 重叠查询发生在步末 ⇒ τ = 1.0；扫掠补写的接触亦取保守步末（见 Docs/HostIntegration.md）。
+                // 重叠查询发生在步末 ⇒ τ = 1.0；扫掠补写的接触亦取保守步末。
                 hot.Tau = 1U << Contacts::TauFractionBits;
 
                 Contacts::ContactCold cold{};
@@ -1308,10 +1288,9 @@ namespace Cbl::Host::Geometry
                 cold.Material = contact.Material;
                 cold.Flags = contact.Flags;
 
-                const Contacts::EContactPushResult result{
+                const Contacts::ContactPushResult result{
                     Contacts::PushActorContact(InOutSnapshot, InBatch.ActorId[request], hot, cold)};
-                if ((result == Contacts::EContactPushResult::Added) ||
-                    (result == Contacts::EContactPushResult::Replaced))
+                if ((result == Contacts::ContactPushResult::Added) || (result == Contacts::ContactPushResult::Replaced))
                 {
                     ++report.ContactsWritten;
                 }

@@ -4,18 +4,11 @@
 
 /**
  * @file ProbeRequest.h
- * @brief 宿主查询请求的 SoA 批次：宿主做自家 broadphase，结果写回 CollisionSnapshot。
+ * @brief 宿主查询请求的 SoA 批次；宿主做自家 broadphase，结果写回 @ref CollisionSnapshot。
  *
- * 内核**不做几何查询**（零几何依赖）：它既不知道引擎的碰撞世界，也不拥有任何形状或
- * 加速结构。宿主把本 tick 需要的探针查询整理成 @ref ProbeRequestBatch（每分量一条连续
- * 数组，结构体数组会导致跨存储的命中率下降），在自己的物理世界里执行 Overlap / Sweep，
- * 再把结果按 @ref CollisionSnapshot 的定容布局写回；内核只读快照（规范 §5.1 A5）。
- *
- * 位置与半径都是 1/2^24 m 的定标整数，与接触契约同刻度；扫掠查询同时给出本步起点与
- * 终点（@c Position 与 @c PreviousPosition），宿主据此选择 Sweep 或对端点做 Overlap。
- * 宿主坐标送入前必须经 @ref HostConvention 换算成内核系。
- *
- * @note 批次不拥有任何资源：调用方给出数组与 @c Count，内核不分配、不持有。
+ * 内核不做几何查询：宿主在自己的物理世界里执行 Overlap / Sweep，再把结果写回快照。
+ * 位置与半径都是 1/2^24 m 的定标整数，送入前必须经 @ref HostConvention 换算成内核系。
+ * 批次不拥有任何资源：内核只按调用方给出的数组与 @c Count 读取，不分配、不持有。
  */
 
 #pragma once
@@ -29,24 +22,21 @@
 
 namespace Cbl::Kernel::Contacts
 {
-    /** 单批最大探针数：@ref DefaultMaxActors × @ref MaxProbesPerActor。 */
     inline constexpr std::uint32_t MaxProbesPerBatch{DefaultMaxActors * MaxProbesPerActor};
 
-    /** 探针形状。 */
-    enum class EShapeKind : std::uint8_t
+    enum class ShapeKind : std::uint8_t
     {
-        /** 球：用 @c Radius。 */
+        /** 用 @c Radius。 */
         Sphere = 0,
 
-        /** 胶囊：用 @c Radius 与 @c CapsuleHalfHeight。 */
+        /** 用 @c Radius 与 @c CapsuleHalfHeight。 */
         Capsule = 1,
 
-        /** 盒：用 @c Radius 作为半边长（细则由宿主定义，本契约不细分三轴）。 */
+        /** 用 @c Radius 作为半边长；本契约不细分三轴。 */
         Box = 2,
     };
 
-    /** 查询类型。 */
-    enum class EQueryKind : std::uint8_t
+    enum class QueryKind : std::uint8_t
     {
         /** 重叠查询：只在本步末端位置做一次。 */
         Overlap = 0,
@@ -55,7 +45,7 @@ namespace Cbl::Kernel::Contacts
         Sweep = 1,
     };
 
-    /** 探针查询批次：每分量一条连续数组，@c Count 之前的元素有效。 */
+    /** @c Count 之前的元素有效。 */
     struct ProbeRequestBatch
     {
         /** 有效请求数，取值 [0, MaxProbesPerBatch]。 */
@@ -67,9 +57,9 @@ namespace Cbl::Kernel::Contacts
         /** 角色内探针序号，回填 @ref ContactKey::ProbeIndex。 */
         std::uint32_t ProbeIndex[MaxProbesPerBatch]{};
 
-        EProbeRole Role[MaxProbesPerBatch]{};
+        ProbeRole Role[MaxProbesPerBatch]{};
 
-        EShapeKind ShapeKind[MaxProbesPerBatch]{};
+        ShapeKind ShapeKind[MaxProbesPerBatch]{};
 
         /** 球/胶囊半径，1/2^24 m。 */
         std::int32_t Radius[MaxProbesPerBatch]{};
@@ -86,19 +76,18 @@ namespace Cbl::Kernel::Contacts
         /** 本步末端位置 Z，1/2^24 m。 */
         std::int64_t PositionZ[MaxProbesPerBatch]{};
 
-        /** 本步起点位置 X，1/2^24 m（供扫掠）。 */
+        /** 本步起点位置 X，1/2^24 m。 */
         std::int64_t PreviousPositionX[MaxProbesPerBatch]{};
 
-        /** 本步起点位置 Y，1/2^24 m（供扫掠）。 */
+        /** 本步起点位置 Y，1/2^24 m。 */
         std::int64_t PreviousPositionY[MaxProbesPerBatch]{};
 
-        /** 本步起点位置 Z，1/2^24 m（供扫掠）。 */
+        /** 本步起点位置 Z，1/2^24 m。 */
         std::int64_t PreviousPositionZ[MaxProbesPerBatch]{};
 
-        EQueryKind QueryKind[MaxProbesPerBatch]{};
+        QueryKind QueryKind[MaxProbesPerBatch]{};
     };
 
-    /** @note 实测 34312 字节、8 字节对齐；各数组顺序即字段序。 */
     static_assert(Math::HasSizeAndAlign<ProbeRequestBatch, 34312U, 8U>(),
                   "探针批次必须是 34312 字节（见字段序注释），按 8 字节对齐（含 int64 位置）");
     static_assert(offsetof(ProbeRequestBatch, Count) == 0U, "字段偏移被冻结");
@@ -108,13 +97,11 @@ namespace Cbl::Kernel::Contacts
     static_assert(offsetof(ProbeRequestBatch, QueryKind) == 33800U, "字段偏移被冻结");
     static_assert(Math::IsPodContract<ProbeRequestBatch>(), "探针批次必须可平凡复制且标准布局");
 
-    /** @return 批次计数是否在容量内。 */
     [[nodiscard]] inline bool IsProbeBatchValid(const ProbeRequestBatch& InBatch) noexcept
     {
         return InBatch.Count <= MaxProbesPerBatch;
     }
 
-    /** @return 批次是否为空；O(1)。 */
     [[nodiscard]] inline bool IsProbeBatchEmpty(const ProbeRequestBatch& InBatch) noexcept
     {
         return InBatch.Count == 0U;

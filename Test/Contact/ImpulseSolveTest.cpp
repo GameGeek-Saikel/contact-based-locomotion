@@ -4,11 +4,7 @@
 
 /**
  * @file ImpulseSolveTest.cpp
- * @brief M0-B / B5 接触冲量求解的验收测试（规范 §9.9、§7.1、§4 步骤 5.3–5.5）。
- *
- * 覆盖：布局冻结；摩擦锥恰好饱和；锥内摩擦抵消相对切向速度；执行器上限；能量预算投影（含
- * 制动分支优先）；力旋量 T 与 J 自洽；按 ContactKey 升序的确定性归约；移动平台表面速度语义；
- * 门控；StepWithContacts 的空接触回归锁。
+ * @brief 接触冲量求解的验收测试。
  */
 
 #include <Cbl/Core/Replay/HashBytes.h>
@@ -34,11 +30,11 @@ namespace Cbl::Tests
 {
     using Contacts::ContactLedger;
     using Contacts::ContactSolveConfig;
+    using Contacts::ContactSolveFlag;
     using Contacts::ContactSolveInput;
     using Contacts::ContactSolveResult;
     using Contacts::ContactWrench;
     using Contacts::DequantizeForceRaw;
-    using Contacts::EContactSolveFlag;
     using Contacts::HasContactSolveFlag;
     using Contacts::SolveContacts;
     using Contacts::StepWithContacts;
@@ -92,7 +88,6 @@ namespace Cbl::Tests
             return input;
         }
 
-        /** @return 80 kg 的规范化状态；速度由 @p InVelocity 给出。 */
         [[nodiscard]] CanonicalState MakeState(const VelocityVector& InVelocity) noexcept
         {
             Physics::CanonicalStateSpec spec{};
@@ -128,7 +123,7 @@ namespace Cbl::Tests
         EXPECT_EQ(offsetof(ContactSolveResult, JInt), 2184U);
     }
 
-    // 摩擦锥边界：切向需求远超锥上限时恰好饱和在 |J_t| = mu·Jn（规范 §9.9 约束 2）。
+    // 摩擦锥边界：切向需求远超锥上限时恰好饱和在 |J_t| = mu·Jn。
     TEST(ImpulseSolve, FrictionConeSaturatesExactlyAtMuN)
     {
         ContactList list{SingleFlatContact()};
@@ -136,14 +131,14 @@ namespace Cbl::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 1.0e6)};
         const ContactSolveResult solved{
             SolveContacts(MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{5.0, 0.0, 0.0}))};
 
         ASSERT_EQ(solved.Ledger.AppliedCount, 1U);
         ASSERT_EQ(solved.Budget.ParticipantCount, 1U);
         EXPECT_EQ(solved.Ledger.FrictionSaturatedCount, 1U);
-        EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, EContactSolveFlag::FrictionSaturated));
+        EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, ContactSolveFlag::FrictionSaturated));
         EXPECT_DOUBLE_EQ(solved.Ledger.ProjectedScale, 1.0);
 
         const double normalImpulse{DequantizeForceRaw(solved.Budget.Points[0].NormalForceRaw) /
@@ -163,17 +158,17 @@ namespace Cbl::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 1.0e6)};
         const ContactSolveResult solved{
             SolveContacts(MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{0.01, 0.0, 0.0}))};
 
         ASSERT_EQ(solved.Ledger.AppliedCount, 1U);
         EXPECT_EQ(solved.Ledger.FrictionSaturatedCount, 0U);
-        EXPECT_FALSE(HasContactSolveFlag(solved.Ledger.Flags, EContactSolveFlag::FrictionSaturated));
+        EXPECT_FALSE(HasContactSolveFlag(solved.Ledger.Flags, ContactSolveFlag::FrictionSaturated));
         EXPECT_NEAR(-solved.JInt.X, 80.0 * 0.01, 1.0e-12);
     }
 
-    // 执行器上限（规范 §9.2 SubBody::F_max）：|J_k| ≤ F_max·dt。
+    // 执行器上限：|J_k| ≤ F_max·dt。
     TEST(ImpulseSolve, ActuatorLimitCapsImpulse)
     {
         ContactList list{SingleFlatContact()};
@@ -181,7 +176,7 @@ namespace Cbl::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 1.0e6)};
         const ThrustLimit limits[1]{{0U, 0U, 100.0}};
 
         ContactSolveInput input{MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{})};
@@ -192,14 +187,14 @@ namespace Cbl::Tests
         const double cap{100.0 / static_cast<double>(HarnessStepsPerSecond)};
         ASSERT_EQ(solved.Ledger.AppliedCount, 1U);
         EXPECT_GT(solved.Ledger.ActuatorSaturatedCount, 0U);
-        EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, EContactSolveFlag::ActuatorSaturated));
+        EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, ContactSolveFlag::ActuatorSaturated));
         EXPECT_NEAR(solved.JInt.Z, cap, 1.0e-12);
         EXPECT_LE(std::sqrt((solved.JInt.X * solved.JInt.X) + (solved.JInt.Y * solved.JInt.Y) +
                             (solved.JInt.Z * solved.JInt.Z)),
                   cap + 1.0e-12);
     }
 
-    // 能量预算投影（规范 §7.1）：α 使主动通道的 ΔE(αJ) 恰好等于 P·dt；被动通道不受影响。
+    // 能量预算投影：α 使主动通道的 ΔE(αJ) 恰好等于 P·dt；被动通道不受影响。
     TEST(ImpulseSolve, EnergyProjectionScalesActiveImpulseToBudget)
     {
         ContactList list{SingleFlatContact()};
@@ -207,7 +202,7 @@ namespace Cbl::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 1.0)};
         ContactSolveInput input{MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{})};
         input.BaseImpulse = ImpulseVector{0.0, 0.0, 10.0};  // 主动通道：10 kg·m/s
         const ContactSolveResult solved{SolveContacts(input)};
@@ -215,7 +210,7 @@ namespace Cbl::Tests
         const double budget{config.PowerBudgetWatts * config.DeltaSeconds};
         ASSERT_LT(solved.Ledger.ProjectedScale, 1.0);
         ASSERT_GT(solved.Ledger.ProjectedScale, 0.0);
-        EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, EContactSolveFlag::EnergyProjected));
+        EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, ContactSolveFlag::EnergyProjected));
         EXPECT_NEAR(solved.Ledger.ProjectedScale, std::sqrt(2.0 * 80.0 * budget) / 10.0, 1.0e-12);
         EXPECT_NEAR(solved.Ledger.EnergyDeltaJoules, (10.0 * 10.0) / (2.0 * 80.0), 1.0e-12);
 
@@ -232,7 +227,7 @@ namespace Cbl::Tests
         EXPECT_NEAR(solved.Wrench.J.Z, solved.JActive.Z + solved.JPassive.Z, 0.0);
     }
 
-    // 制动分支优先（规范 §7.1）**只作用于主动通道**：被动支撑反力不受影响。
+    // 制动分支只作用于主动通道：被动支撑反力不受影响。
     TEST(ImpulseSolve, BrakingBranchOnlyAffectsActiveChannel)
     {
         ContactList list{SingleFlatContact()};
@@ -240,7 +235,7 @@ namespace Cbl::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 10.0)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 10.0)};
         ContactSolveInput input{MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{0.0, 0.0, -5.0})};
         input.BaseImpulse = ImpulseVector{0.0, 0.0, 10.0};  // 主动制动，与速度反向
         const ContactSolveResult solved{SolveContacts(input)};
@@ -249,7 +244,7 @@ namespace Cbl::Tests
         EXPECT_DOUBLE_EQ(solved.JActive.X, 0.0);
         EXPECT_DOUBLE_EQ(solved.JActive.Y, 0.0);
         EXPECT_DOUBLE_EQ(solved.JActive.Z, 0.0);
-        EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, EContactSolveFlag::EnergyProjected));
+        EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, ContactSolveFlag::EnergyProjected));
 
         const double normalImpulse{DequantizeForceRaw(solved.Budget.Points[0].NormalForceRaw) /
                                    static_cast<double>(HarnessStepsPerSecond)};
@@ -266,7 +261,7 @@ namespace Cbl::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 2.0)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 2.0)};
         ContactSolveInput input{MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{})};
         input.BaseImpulse = ImpulseVector{0.0, 0.0, 6.0};
         const ContactSolveResult solved{SolveContacts(input)};
@@ -297,13 +292,13 @@ namespace Cbl::Tests
         CollisionSnapshot snapshot{};
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 0.0)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 0.0)};
         const ContactSolveResult solved{
             SolveContacts(MakeSolve(snapshot, snapshot, nullptr, config, VelocityVector{}))};
 
         EXPECT_EQ(solved.Ledger.ActiveImpulse.Z, 0.0);
         EXPECT_DOUBLE_EQ(solved.Ledger.ProjectedScale, 0.0);
-        EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, EContactSolveFlag::GateClosed));
+        EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, ContactSolveFlag::GateClosed));
         ASSERT_EQ(solved.Budget.ParticipantCount, 1U);
 
         const double normalImpulse{DequantizeForceRaw(solved.Budget.Points[0].NormalForceRaw) /
@@ -325,7 +320,7 @@ namespace Cbl::Tests
         EXPECT_NEAR(supported.EffectiveVelocity.Z - freeFall.EffectiveVelocity.Z, normalImpulse / 80.0, 1.0e-9);
     }
 
-    // 力旋量自洽：T = Σ r_k × J_k，J = Σ J_k（规范 §15.2、§9.9）。
+    // 力旋量自洽：T = Σ r_k × J_k，J = Σ J_k。
     TEST(ImpulseSolve, WrenchTorqueIsConsistentWithImpulse)
     {
         ContactList list{};
@@ -338,7 +333,7 @@ namespace Cbl::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 1.0e6)};
         const ContactSolveResult solved{SolveContacts(MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{}))};
 
         ASSERT_EQ(solved.Ledger.AppliedCount, 2U);
@@ -369,7 +364,7 @@ namespace Cbl::Tests
         WriteSnapshotSegment(second, HarnessActor, shuffled);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 1.0e6)};
         const VelocityVector velocity{1.0, 2.0, 0.0};
         const ContactSolveResult a{SolveContacts(MakeSolve(first, first, &grant, config, velocity))};
         const ContactSolveResult b{SolveContacts(MakeSolve(second, second, &grant, config, velocity))};
@@ -382,7 +377,7 @@ namespace Cbl::Tests
         EXPECT_EQ(a.Ledger.AppliedCount, 3U);
     }
 
-    // 移动平台表面速度语义（规范 §9.16 的 N13/§9.4）：被平台带走，不吸附。
+    // 移动平台表面速度语义：被平台带走，不吸附。
     TEST(ImpulseSolve, SurfaceVelocityCarriesActorWithoutSticking)
     {
         ContactList list{};
@@ -393,7 +388,7 @@ namespace Cbl::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 1.0e6)};
 
         const ContactSolveResult carried{
             SolveContacts(MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{}))};
@@ -410,17 +405,17 @@ namespace Cbl::Tests
         EXPECT_LT(faster.JInt.X, 0.0);
     }
 
-    // 门控只作用于**主动通道**：没有已仲裁授权时主动发力为 0，被动支撑照常。
+    // 门控只作用于主动通道：没有已仲裁授权时主动发力为 0，被动支撑照常。
     TEST(ImpulseSolve, GrantsGateActiveThrustOnly)
     {
         ContactList list{SingleFlatContact()};
         CollisionSnapshot snapshot{};
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 1.0e6)};
         const ContactSolveResult closed{
             SolveContacts(MakeSolve(snapshot, snapshot, nullptr, config, VelocityVector{}))};
-        EXPECT_TRUE(HasContactSolveFlag(closed.Ledger.Flags, EContactSolveFlag::GateClosed));
+        EXPECT_TRUE(HasContactSolveFlag(closed.Ledger.Flags, ContactSolveFlag::GateClosed));
         EXPECT_DOUBLE_EQ(closed.Ledger.ActiveImpulse.Z, 0.0);
         EXPECT_DOUBLE_EQ(closed.Ledger.ProjectedScale, 0.0);
         EXPECT_GT(closed.JPassive.Z, 0.0);
@@ -430,12 +425,12 @@ namespace Cbl::Tests
         ContactSolveInput withActive{MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{})};
         withActive.BaseImpulse = ImpulseVector{0.0, 0.0, 10.0};
         const ContactSolveResult open{SolveContacts(withActive)};
-        EXPECT_FALSE(HasContactSolveFlag(open.Ledger.Flags, EContactSolveFlag::GateClosed));
+        EXPECT_FALSE(HasContactSolveFlag(open.Ledger.Flags, ContactSolveFlag::GateClosed));
         EXPECT_NEAR(open.JActive.Z, 10.0, 1.0e-12);
         EXPECT_GT(open.JPassive.Z, 0.0);
     }
 
-    // 回归锁：空接触路径（null 快照 / actor 无接触）与 Physics::Step 逐位相同。
+    // 空接触路径（null 快照 / actor 无接触）必须与 Physics::Step 逐位相同。
     TEST(ImpulseSolve, EmptyContactPathIsBitIdenticalToStep)
     {
         CollisionSnapshot emptyActor{};
@@ -443,7 +438,7 @@ namespace Cbl::Tests
         emptyActor.ActorCount = 1U;
 
         ContactSolveInput nullSnapshot{};
-        nullSnapshot.Config = MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 5000.0);
+        nullSnapshot.Config = MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 5000.0);
 
         ContactSolveInput noContacts{};
         noContacts.Snapshot = &emptyActor;

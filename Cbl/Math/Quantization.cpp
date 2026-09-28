@@ -15,10 +15,8 @@
 
 namespace
 {
-    // 把已经过 round/floor 的双精度结果安全地落到 int64。
-    //
-    // 直接对越界或非有限的 double 做 llround 是未定义行为，因此先在双精度域里
-    // 比较边界，只有严格落在开区间内才做转换；边界与特殊值各自显式返回。
+    // 对越界或非有限的 double 直接做 llround 是未定义行为，因此先在双精度域比较边界，
+    // 只有严格落在开区间内才转换；边界与特殊值各自显式返回。
     [[nodiscard]] std::int64_t ClampRoundedToRaw(double InRounded,
                                                  double InValue,
                                                  std::int64_t InMinRaw,
@@ -37,20 +35,19 @@ namespace
             return 0;
         }
 
-        const double min_raw{static_cast<double>(InMinRaw)};
-        const double max_raw{static_cast<double>(InMaxRaw)};
-        if (InRounded >= max_raw)
+        const double MinRaw{static_cast<double>(InMinRaw)};
+        const double MaxRaw{static_cast<double>(InMaxRaw)};
+        if (InRounded >= MaxRaw)
         {
             return InMaxRaw;
         }
-        if (InRounded <= min_raw)
+        if (InRounded <= MinRaw)
         {
             return InMinRaw;
         }
         return static_cast<std::int64_t>(InRounded);
     }
 
-    /** @return 同 QuantizeToRawBits，但向下取整（趋向负无穷）；只在本文件内使用。 */
     [[nodiscard]] std::int64_t RelockDownRawBits(double InValue,
                                                  double InScale,
                                                  std::int64_t InMinRaw,

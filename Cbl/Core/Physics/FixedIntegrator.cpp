@@ -4,7 +4,7 @@
 
 /**
  * @file FixedIntegrator.cpp
- * @brief 定点单 tick 求解的实现。
+ * @brief 定点恒定物理步求解的实现。
  */
 
 #include <Cbl/Core/Physics/FixedIntegrator.h>
@@ -53,22 +53,22 @@ namespace
     /** @return 三个分量的模长（2^-24 刻度），用归一化避免平方和溢出。 */
     [[nodiscard]] std::int64_t GetVelocityMagnitude(std::int64_t InX, std::int64_t InY, std::int64_t InZ) noexcept
     {
-        const std::uint64_t max_component{static_cast<std::uint64_t>(
+        const std::uint64_t MaxComponent{static_cast<std::uint64_t>(
             std::max(std::max(Cbl::Kernel::Math::Magnitude(InX), Cbl::Kernel::Math::Magnitude(InY)),
                      Cbl::Kernel::Math::Magnitude(InZ)))};
-        if (max_component == 0U)
+        if (MaxComponent == 0U)
         {
             return 0;
         }
 
-        const std::uint32_t width{static_cast<std::uint32_t>(std::bit_width(max_component))};
+        const std::uint32_t width{static_cast<std::uint32_t>(std::bit_width(MaxComponent))};
         const std::uint32_t shift{(width > SqrtNormalizeBits) ? (width - SqrtNormalizeBits) : 0U};
 
-        const std::int64_t scaled_x{ShiftRightRound(InX, shift)};
-        const std::int64_t scaled_y{ShiftRightRound(InY, shift)};
-        const std::int64_t scaled_z{ShiftRightRound(InZ, shift)};
+        const std::int64_t ScaledX{ShiftRightRound(InX, shift)};
+        const std::int64_t ScaledY{ShiftRightRound(InY, shift)};
+        const std::int64_t ScaledZ{ShiftRightRound(InZ, shift)};
         const std::uint64_t sum{
-            static_cast<std::uint64_t>((scaled_x * scaled_x) + (scaled_y * scaled_y) + (scaled_z * scaled_z))};
+            static_cast<std::uint64_t>((ScaledX * ScaledX) + (ScaledY * ScaledY) + (ScaledZ * ScaledZ))};
         const std::uint64_t magnitude{Cbl::Kernel::Math::IntegerSqrt(sum)};
         return static_cast<std::int64_t>(magnitude << shift);
     }
@@ -97,20 +97,20 @@ namespace Cbl::Kernel::Physics
 {
     void LoadFromCanonical(const Physics::CanonicalState& InState, Physics::FixedWorkingState& InOutWorking) noexcept
     {
-        const std::int64_t position_x{cnl::to_rep<Math::PositionScalar>{}(InState.PositionX)};
-        const std::int64_t position_y{cnl::to_rep<Math::PositionScalar>{}(InState.PositionY)};
-        const std::int64_t position_z{cnl::to_rep<Math::PositionScalar>{}(InState.PositionZ)};
-        InOutWorking.PositionX = (position_x * GuardScale) + InOutWorking.PositionResidualX;
-        InOutWorking.PositionY = (position_y * GuardScale) + InOutWorking.PositionResidualY;
-        InOutWorking.PositionZ = (position_z * GuardScale) + InOutWorking.PositionResidualZ;
+        const std::int64_t PositionX{cnl::to_rep<Math::PositionScalar>{}(InState.PositionX)};
+        const std::int64_t PositionY{cnl::to_rep<Math::PositionScalar>{}(InState.PositionY)};
+        const std::int64_t PositionZ{cnl::to_rep<Math::PositionScalar>{}(InState.PositionZ)};
+        InOutWorking.PositionX = (PositionX * GuardScale) + InOutWorking.PositionResidualX;
+        InOutWorking.PositionY = (PositionY * GuardScale) + InOutWorking.PositionResidualY;
+        InOutWorking.PositionZ = (PositionZ * GuardScale) + InOutWorking.PositionResidualZ;
 
         const std::int64_t speed{cnl::to_rep<Math::SpeedScalar>{}(InState.Speed)};
-        const std::int64_t direction_x{cnl::to_rep<Math::DirectionAxisScalar>{}(InState.DirectionX)};
-        const std::int64_t direction_y{cnl::to_rep<Math::DirectionAxisScalar>{}(InState.DirectionY)};
-        const std::int64_t direction_z{cnl::to_rep<Math::DirectionAxisScalar>{}(InState.DirectionZ)};
-        InOutWorking.VelocityX = ReconstructVelocity(speed, direction_x) + InOutWorking.VelocityResidualX;
-        InOutWorking.VelocityY = ReconstructVelocity(speed, direction_y) + InOutWorking.VelocityResidualY;
-        InOutWorking.VelocityZ = ReconstructVelocity(speed, direction_z) + InOutWorking.VelocityResidualZ;
+        const std::int64_t DirectionX{cnl::to_rep<Math::DirectionAxisScalar>{}(InState.DirectionX)};
+        const std::int64_t DirectionY{cnl::to_rep<Math::DirectionAxisScalar>{}(InState.DirectionY)};
+        const std::int64_t DirectionZ{cnl::to_rep<Math::DirectionAxisScalar>{}(InState.DirectionZ)};
+        InOutWorking.VelocityX = ReconstructVelocity(speed, DirectionX) + InOutWorking.VelocityResidualX;
+        InOutWorking.VelocityY = ReconstructVelocity(speed, DirectionY) + InOutWorking.VelocityResidualY;
+        InOutWorking.VelocityZ = ReconstructVelocity(speed, DirectionZ) + InOutWorking.VelocityResidualZ;
     }
 
     FixedStepResult FixedStep(const FixedStepInput& InInput) noexcept
@@ -119,8 +119,8 @@ namespace Cbl::Kernel::Physics
         result.State = InInput.State;
         result.Working = InInput.Working;
 
-        const std::uint32_t mass_gram{cnl::to_rep<Math::MassScalar>{}(InInput.State.MassGram)};
-        if ((mass_gram == 0U) || (InInput.Delta.Numerator == 0U) || (InInput.Delta.Denominator == 0U))
+        const std::uint32_t MassGram{cnl::to_rep<Math::MassScalar>{}(InInput.State.MassGram)};
+        if ((MassGram == 0U) || (InInput.Delta.Numerator == 0U) || (InInput.Delta.Denominator == 0U))
         {
             return result;
         }
@@ -130,50 +130,50 @@ namespace Cbl::Kernel::Physics
         Physics::FixedWorkingState& working{result.Working};
         LoadFromCanonical(InInput.State, working);
 
-        // 1) 已授权冲量：Δv_work = J_raw × 1000 × 2^(24-16) / mass_gram（瞬时速度增量，不乘 dt）。
-        constexpr std::int64_t impulse_scale{1000LL << (Math::VelocityWorkFractionBits - 16U)};
-        const std::int64_t impulse_x{cnl::to_rep<Math::ImpulseScalar>{}(Math::QuantizeImpulse(InInput.Impulse.X))};
-        const std::int64_t impulse_y{cnl::to_rep<Math::ImpulseScalar>{}(Math::QuantizeImpulse(InInput.Impulse.Y))};
-        const std::int64_t impulse_z{cnl::to_rep<Math::ImpulseScalar>{}(Math::QuantizeImpulse(InInput.Impulse.Z))};
-        working.VelocityX += MulDivRound(impulse_x, impulse_scale, static_cast<std::int64_t>(mass_gram));
-        working.VelocityY += MulDivRound(impulse_y, impulse_scale, static_cast<std::int64_t>(mass_gram));
-        working.VelocityZ += MulDivRound(impulse_z, impulse_scale, static_cast<std::int64_t>(mass_gram));
+        // 1) 已授权冲量：Δv_work = J_raw × 1000 × 2^(24-16) / MassGram（瞬时速度增量，不乘 dt）。
+        constexpr std::int64_t ImpulseScale{1000LL << (Math::VelocityWorkFractionBits - 16U)};
+        const std::int64_t ImpulseX{cnl::to_rep<Math::ImpulseScalar>{}(Math::QuantizeImpulse(InInput.Impulse.X))};
+        const std::int64_t ImpulseY{cnl::to_rep<Math::ImpulseScalar>{}(Math::QuantizeImpulse(InInput.Impulse.Y))};
+        const std::int64_t ImpulseZ{cnl::to_rep<Math::ImpulseScalar>{}(Math::QuantizeImpulse(InInput.Impulse.Z))};
+        working.VelocityX += MulDivRound(ImpulseX, ImpulseScale, static_cast<std::int64_t>(MassGram));
+        working.VelocityY += MulDivRound(ImpulseY, ImpulseScale, static_cast<std::int64_t>(MassGram));
+        working.VelocityZ += MulDivRound(ImpulseZ, ImpulseScale, static_cast<std::int64_t>(MassGram));
 
         // 位置积分的梯形起点：**冲量之后**的速度（冲量在步首瞬时生效）。
-        const std::int64_t velocity_after_impulse_x{working.VelocityX};
-        const std::int64_t velocity_after_impulse_y{working.VelocityY};
-        const std::int64_t velocity_after_impulse_z{working.VelocityZ};
+        const std::int64_t VelocityAfterImpulseX{working.VelocityX};
+        const std::int64_t VelocityAfterImpulseY{working.VelocityY};
+        const std::int64_t VelocityAfterImpulseZ{working.VelocityZ};
 
         // 2) 介质项：重力（沿 -Z）与隐式线性阻尼。
         if (InInput.Medium.Gravity != 0.0)
         {
             const std::int64_t gravity{Math::FromScaledDouble(InInput.Medium.Gravity, Math::VelocityWorkFractionBits)};
-            const std::int64_t sustained_delta_z{MulDivRound(gravity, numerator, denominator)};
-            working.VelocityZ -= sustained_delta_z;
+            const std::int64_t SustainedDeltaZ{MulDivRound(gravity, numerator, denominator)};
+            working.VelocityZ -= SustainedDeltaZ;
         }
 
         if ((InInput.Medium.LinearDamping > 0.0) && std::isfinite(InInput.Medium.LinearDamping))
         {
-            const double delta_seconds{static_cast<double>(numerator) / static_cast<double>(denominator)};
-            const double factor{1.0 / (1.0 + (InInput.Medium.LinearDamping * delta_seconds))};
-            const double scaled_factor{std::round(factor * static_cast<double>(1ULL << DampingFactorBits))};
-            const std::int64_t damping_factor{static_cast<std::int64_t>(scaled_factor)};
-            working.VelocityX = MulShiftRound(working.VelocityX, damping_factor, DampingFactorBits);
-            working.VelocityY = MulShiftRound(working.VelocityY, damping_factor, DampingFactorBits);
-            working.VelocityZ = MulShiftRound(working.VelocityZ, damping_factor, DampingFactorBits);
+            const double DeltaSeconds{static_cast<double>(numerator) / static_cast<double>(denominator)};
+            const double factor{1.0 / (1.0 + (InInput.Medium.LinearDamping * DeltaSeconds))};
+            const double ScaledFactor{std::round(factor * static_cast<double>(1ULL << DampingFactorBits))};
+            const std::int64_t DampingFactor{static_cast<std::int64_t>(ScaledFactor)};
+            working.VelocityX = MulShiftRound(working.VelocityX, DampingFactor, DampingFactorBits);
+            working.VelocityY = MulShiftRound(working.VelocityY, DampingFactor, DampingFactorBits);
+            working.VelocityZ = MulShiftRound(working.VelocityZ, DampingFactor, DampingFactorBits);
         }
 
         // 3) 位置积分：p += ½·(v_冲量后 + v_末)·dt。恒定加速度下解析精确，因此结果与
         //    物理更新率无关；分母乘 2 对应 (v_impulse + v_final) / 2。
-        const std::int64_t doubled_denominator{denominator * 2};
-        working.PositionX += MulDivRound(working.VelocityX + velocity_after_impulse_x, numerator, doubled_denominator);
-        working.PositionY += MulDivRound(working.VelocityY + velocity_after_impulse_y, numerator, doubled_denominator);
-        working.PositionZ += MulDivRound(working.VelocityZ + velocity_after_impulse_z, numerator, doubled_denominator);
+        const std::int64_t DoubledDenominator{denominator * 2};
+        working.PositionX += MulDivRound(working.VelocityX + VelocityAfterImpulseX, numerator, DoubledDenominator);
+        working.PositionY += MulDivRound(working.VelocityY + VelocityAfterImpulseY, numerator, DoubledDenominator);
+        working.PositionZ += MulDivRound(working.VelocityZ + VelocityAfterImpulseZ, numerator, DoubledDenominator);
 
         // 有效速度（工位单位）：(p1 − p0) / dt = ½·(v_冲量后 + v_末)，供接触扫掠与投影使用。
-        result.EffectiveVelocity.X = ShiftRightRound(working.VelocityX + velocity_after_impulse_x, 1U);
-        result.EffectiveVelocity.Y = ShiftRightRound(working.VelocityY + velocity_after_impulse_y, 1U);
-        result.EffectiveVelocity.Z = ShiftRightRound(working.VelocityZ + velocity_after_impulse_z, 1U);
+        result.EffectiveVelocity.X = ShiftRightRound(working.VelocityX + VelocityAfterImpulseX, 1U);
+        result.EffectiveVelocity.Y = ShiftRightRound(working.VelocityY + VelocityAfterImpulseY, 1U);
+        result.EffectiveVelocity.Z = ShiftRightRound(working.VelocityZ + VelocityAfterImpulseZ, 1U);
 
         // 4) 量化回写。
         result.State.PositionX =
@@ -184,22 +184,22 @@ namespace Cbl::Kernel::Physics
             cnl::from_rep<Math::PositionScalar, std::int64_t>{}(ShiftRightRound(working.PositionZ, PositionGuardBits));
 
         const std::int64_t magnitude{GetVelocityMagnitude(working.VelocityX, working.VelocityY, working.VelocityZ)};
-        std::int64_t speed_raw{ShiftRightRound(magnitude, Math::VelocityWorkFractionBits - 16U)};
+        std::int64_t SpeedRaw{ShiftRightRound(magnitude, Math::VelocityWorkFractionBits - 16U)};
 
         // 5) 周期重锁：只作用于速率（位置不动），且必须向下取整。
         if ((InInput.StepIndex % static_cast<std::uint64_t>(Math::RelockPeriodTicks)) == 0U)
         {
-            speed_raw = ShiftRightFloor(magnitude, Math::VelocityWorkFractionBits - 16U);
+            SpeedRaw = ShiftRightFloor(magnitude, Math::VelocityWorkFractionBits - 16U);
         }
-        if (speed_raw < 0)
+        if (SpeedRaw < 0)
         {
-            speed_raw = 0;
+            SpeedRaw = 0;
         }
-        if (speed_raw > static_cast<std::int64_t>(std::numeric_limits<std::int32_t>::max()))  // CBL-ALLOW: 饱和，非恒真
+        if (SpeedRaw > static_cast<std::int64_t>(std::numeric_limits<std::int32_t>::max()))  // CBL-ALLOW: 饱和，非恒真
         {
-            speed_raw = std::numeric_limits<std::int32_t>::max();
+            SpeedRaw = std::numeric_limits<std::int32_t>::max();
         }
-        result.State.Speed = cnl::from_rep<Math::SpeedScalar, std::int32_t>{}(static_cast<std::int32_t>(speed_raw));
+        result.State.Speed = cnl::from_rep<Math::SpeedScalar, std::int32_t>{}(static_cast<std::int32_t>(SpeedRaw));
 
         if (magnitude > 0)
         {
@@ -213,23 +213,23 @@ namespace Cbl::Kernel::Physics
         result.State = Physics::NormalizeDirection(result.State);
 
         // 6) 残差回灌：工位值与反量化后的规范化状态之差。
-        const std::int64_t written_position_x{cnl::to_rep<Math::PositionScalar>{}(result.State.PositionX)};
-        const std::int64_t written_position_y{cnl::to_rep<Math::PositionScalar>{}(result.State.PositionY)};
-        const std::int64_t written_position_z{cnl::to_rep<Math::PositionScalar>{}(result.State.PositionZ)};
-        working.PositionResidualX = working.PositionX - (written_position_x * GuardScale);
-        working.PositionResidualY = working.PositionY - (written_position_y * GuardScale);
-        working.PositionResidualZ = working.PositionZ - (written_position_z * GuardScale);
+        const std::int64_t WrittenPositionX{cnl::to_rep<Math::PositionScalar>{}(result.State.PositionX)};
+        const std::int64_t WrittenPositionY{cnl::to_rep<Math::PositionScalar>{}(result.State.PositionY)};
+        const std::int64_t WrittenPositionZ{cnl::to_rep<Math::PositionScalar>{}(result.State.PositionZ)};
+        working.PositionResidualX = working.PositionX - (WrittenPositionX * GuardScale);
+        working.PositionResidualY = working.PositionY - (WrittenPositionY * GuardScale);
+        working.PositionResidualZ = working.PositionZ - (WrittenPositionZ * GuardScale);
 
-        const std::int64_t written_speed{cnl::to_rep<Math::SpeedScalar>{}(result.State.Speed)};
+        const std::int64_t WrittenSpeed{cnl::to_rep<Math::SpeedScalar>{}(result.State.Speed)};
         working.VelocityResidualX =
             working.VelocityX -
-            ReconstructVelocity(written_speed, cnl::to_rep<Math::DirectionAxisScalar>{}(result.State.DirectionX));
+            ReconstructVelocity(WrittenSpeed, cnl::to_rep<Math::DirectionAxisScalar>{}(result.State.DirectionX));
         working.VelocityResidualY =
             working.VelocityY -
-            ReconstructVelocity(written_speed, cnl::to_rep<Math::DirectionAxisScalar>{}(result.State.DirectionY));
+            ReconstructVelocity(WrittenSpeed, cnl::to_rep<Math::DirectionAxisScalar>{}(result.State.DirectionY));
         working.VelocityResidualZ =
             working.VelocityZ -
-            ReconstructVelocity(written_speed, cnl::to_rep<Math::DirectionAxisScalar>{}(result.State.DirectionZ));
+            ReconstructVelocity(WrittenSpeed, cnl::to_rep<Math::DirectionAxisScalar>{}(result.State.DirectionZ));
         return result;
     }
 }  // namespace Cbl::Kernel::Physics

@@ -6,8 +6,7 @@
  * @file RollbackTest.cpp
  * @brief 回滚重放：给定同一批输入，从快照恢复后重新推进必须逐位一致。
  *
- * 这是「物理唯一性」的运行期证明：状态与工位层构成完备的模拟状态，没有隐藏的
- * 全局量；否则回滚后不可能重现同一条轨迹。
+ * 状态与工位层构成完备的模拟状态（没有隐藏全局量），否则回滚后无法重现同一条轨迹。
  */
 
 #include <Cbl/Core/Replay/StateHash.h>
@@ -33,10 +32,8 @@ namespace Cbl::Tests
 
     TEST(Rollback, RestoringSnapshotReproducesIdenticalTrajectory)
     {
-        /** 回滚点：从第 200 个物理步的快照恢复，单位物理步。 */
-        constexpr std::uint32_t rollback_at{200U};
+        constexpr std::uint32_t RollbackAt{200U};
 
-        /** 重放长度：回滚后重放的物理步数，单位物理步。 */
         constexpr std::uint32_t horizon{120U};
 
         CanonicalStateSpec spec{};
@@ -57,30 +54,29 @@ namespace Cbl::Tests
             impulses[index] = impulse;
         }
 
-        TStepper stepper{Physics::MakeCanonicalState(spec), MakeTickConfig60()};
-        for (std::uint32_t index = 0U; index < rollback_at; ++index)
+        StepperType stepper{Physics::MakeCanonicalState(spec), MakeTickConfig60()};
+        for (std::uint32_t index = 0U; index < RollbackAt; ++index)
         {
             stepper.AdvancePhysicsStep(ImpulseVector{}, MakeVacuumMedium(), 2000.0);
         }
 
-        const Physics::CanonicalState snapshot_state{stepper.GetState()};
-        const Physics::WorkingState snapshot_working{stepper.GetWorking()};
-        const std::uint64_t snapshot_step{stepper.GetPhysicsStep()};
-        const std::uint64_t snapshot_hash{stepper.GetStateHash()};
+        const Physics::CanonicalState SnapshotState{stepper.GetState()};
+        const Physics::WorkingState SnapshotWorking{stepper.GetWorking()};
+        const std::uint64_t SnapshotStep{stepper.GetPhysicsStep()};
+        const std::uint64_t SnapshotHash{stepper.GetStateHash()};
 
         for (const ImpulseVector& impulse : impulses)
         {
             stepper.AdvancePhysicsStep(impulse, MakeVacuumMedium(), 2000.0);
         }
-        const std::uint64_t forward_hash{stepper.GetStateHash()};
+        const std::uint64_t ForwardHash{stepper.GetStateHash()};
 
-        // 回滚到快照，再用同一批输入重放。
-        stepper.Restore(snapshot_state, snapshot_working, snapshot_step);
-        EXPECT_EQ(stepper.GetStateHash(), snapshot_hash);
+        stepper.Restore(SnapshotState, SnapshotWorking, SnapshotStep);
+        EXPECT_EQ(stepper.GetStateHash(), SnapshotHash);
         for (const ImpulseVector& impulse : impulses)
         {
             stepper.AdvancePhysicsStep(impulse, MakeVacuumMedium(), 2000.0);
         }
-        EXPECT_EQ(stepper.GetStateHash(), forward_hash);
+        EXPECT_EQ(stepper.GetStateHash(), ForwardHash);
     }
 }  // namespace Cbl::Tests

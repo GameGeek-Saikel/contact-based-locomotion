@@ -5,9 +5,6 @@
 /**
  * @file QuantizationTest.cpp
  * @brief 浮点与规范化定标整数换算的验收测试。
- *
- * 覆盖：舍入到最近（远离零）、反量化的逐位无损、往返幂等、非有限与越界输入、
- * 残差上界、向下重锁不得向上取整，以及规范 §7.2 的量化误差表与死区公式。
  */
 
 #include <Cbl/Math/Quanta.h>
@@ -23,10 +20,9 @@
 
 namespace Cbl::Tests
 {
-    /** @return 定标值的原始承载值。 */
-    template<class TScalar> [[nodiscard]] std::int64_t GetRaw(TScalar InValue) noexcept
+    template<class Scalar> [[nodiscard]] std::int64_t GetRaw(Scalar InValue) noexcept
     {
-        return static_cast<std::int64_t>(cnl::to_rep<TScalar>{}(InValue));
+        return static_cast<std::int64_t>(cnl::to_rep<Scalar>{}(InValue));
     }
 
     TEST(Quantization, RoundsToNearestWithHalfAwayFromZero)
@@ -106,8 +102,8 @@ namespace Cbl::Tests
         EXPECT_NEAR(Math::WorstCaseFullBias(Math::SpeedQuantum, ticks), 0.0092, 5.0e-5);
     }
 
-    // 无偏随机游走：教科书公式为 q·sqrt(N/12)。规范 §7.2 第三列与同一量子成
-    // 3.874 倍的正比关系（对应 q·sqrt(N/40)），与本函数相差 0.548 倍；
+    // 无偏随机游走取 q·sqrt(N/12)。NumericModel 记录的另一口径与同一量子成
+    // 3.874 倍的正比关系（对应 q·sqrt(N/40)），与本函数相差 0.548 倍，
     // 该差异在 Docs/NumericModel.md 中显式记录。
     TEST(Quanta, RandomWalkSigmaUsesUnbiasedFormula)
     {

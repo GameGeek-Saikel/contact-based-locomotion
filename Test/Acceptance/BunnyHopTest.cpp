@@ -4,20 +4,18 @@
 
 /**
  * @file BunnyHopTest.cpp
- * @brief M0 退出门槛验收（M0-B / B7）：§12.1 连跳三档数值复现与 20 / 60 / 64 / 128 tps 一致性。
+ * @brief 连跳三档数值复现与 20 / 60 / 64 / 128 tps 一致性。
  *
- * **输入时刻约定（结果可解释的前提）**：物理以恒定 60 Hz 推进（规范 §16.6），提交 tick 只是
- * 采样边界。脚本输入只在 **tick 边界**被采样；t 时刻请求的跳跃作用于「起始物理步 ≥ t·60 的
- * 第一个 tick 的起始物理步」，即
+ * 输入时刻约定（结果可解释的前提）：物理以恒定 60 Hz 推进，提交 tick 只是采样边界；脚本输入
+ * 只在 tick 边界被采样，请求的跳跃落在「起始物理步 ≥ t·60 的第一个 tick 的起始物理步」上：
  * @code
- *   jump_step = start_step(min{ k : floor(k·P/T) ≥ round(t·P) })，start_step(k) = floor(k·P/T)
+ *   JumpStep = StartStep(min{ k : floor(k·P/T) ≥ round(t·P) })，StartStep(k) = floor(k·P/T)
  * @endcode
- * 另一路对照（@c FixedPhysicalStep）把跳跃钉在**固定物理步**上，验证提交率不改变轨迹。
+ * 对照路径 @c FixedPhysicalStep 把跳跃钉在固定物理步上。
  *
- * **§12.1 模型**：@c v_out = (v_in − μ_eff·g·t_windup)·(1 − A_landing)，@c μ_eff·g = 6.18 m/s²。
- * 实测把 @c μ_eff·g 交给内核的接触摩擦实现（材质 Q0.15 = round(6.18/9.81·32768)），
- * 所以「实测保留率与模型偏差」检验的是内核摩擦是否真的给出 6.18 m/s² 的减速度，
- * 落地吸收 @c A_landing 由宿主按配方施加（规范 §12.1 的设计量，内核尚无该通道）。
+ * 模型：@c VOut = (VIn − μ_eff·g·TWindup)·(1 − A_landing)，@c μ_eff·g = 6.18 m/s²。实测把
+ * @c μ_eff·g 交给内核的接触摩擦实现，因此「实测保留率与模型偏差」检验的是内核摩擦是否真的
+ * 给出 6.18 m/s² 的减速度；落地吸收 @c A_landing 由宿主按配方施加（内核尚无该通道）。
  */
 
 #include <Cbl/Tests/AcceptanceSupport.h>
@@ -36,35 +34,27 @@ namespace Cbl::Tests
     {
         using namespace Acceptance;
 
-        /** §12.1 模型的有效地面摩擦加速度 μ_eff·g，单位 m/s²。 */
+        /** 模型的有效地面摩擦加速度 μ_eff·g，单位 m/s²。 */
         constexpr double BhopFrictionAcceleration{6.18};
 
-        /** 重力，单位 m/s²。 */
         constexpr double BhopGravity{9.81};
 
-        /** 连跳的设计输入速度 v_in，单位 m/s。 */
         constexpr double BhopInputSpeed{6.0};
 
-        /** 跳跃冲量对应的竖直速度，单位 m/s。 */
         constexpr double BhopJumpSpeed{4.0};
 
-        /** 角色质量，单位 kg。 */
         constexpr double BhopMass{80.0};
 
         /** 一次连跳实验的配置。 */
         struct TBhopTier
         {
-            /** 落地吸收率 A_landing。 */
             double Absorption;
 
-            /** 落地后到冲量相位的时长 t_windup，单位 s。 */
             double WindupSeconds;
 
-            /** 档位名。 */
             const char* Name;
         };
 
-        /** 三档配方（规范 §12.1 三档表）。 */
         constexpr TBhopTier BhopTiers[3U]{
             {0.8, 0.100, "no_bhop"},
             {0.3, 0.050, "limited"},
@@ -84,13 +74,11 @@ namespace Cbl::Tests
             /** 前摇结束、吸收之前的速度，单位 m/s。 */
             double SpeedBeforeAbsorption{0.0};
 
-            /** 吸收之后的速度，单位 m/s。 */
             double SpeedAfterAbsorption{0.0};
 
-            /** 实测保留率 = v_out / v_in。 */
+            /** 实测保留率 = VOut / VIn。 */
             double Retention{0.0};
 
-            /** 模型保留率。 */
             double ModelRetention{0.0};
 
             /** 保留率偏差，百分点。 */
@@ -100,19 +88,14 @@ namespace Cbl::Tests
             double MeasuredDeceleration{0.0};
         };
 
-        /** 搜索 tick 边界的上界：100000 个提交 tick 已远超本套件的脚本长度。 */
+        /** 搜索 tick 边界的上界；远超本套件的脚本长度。 */
         constexpr std::uint32_t MaxJumpSearchTicks{100000U};
 
         /**
          * @brief 触发跳跃的物理步；@p InTickSampled 为真时按 tick 边界向上取整。
          *
-         * 返回值是 @c std::optional 而不是「找不到时退回入参」：后者会让「tick 边界始终没找到」
+         * 返回值用 @c std::optional 而不是「找不到时退回入参」：后者会让「tick 边界始终没找到」
          * 伪装成一个正常的物理步编号，用例照常通过，掩盖掉采样约定没有真正生效这件事。
-         *
-         * @param InWindupSteps 前摇步数。
-         * @param InTicksPerSecond 提交率。
-         * @param InTickSampled 输入是否只在 tick 边界采样。
-         * @return 物理步编号；搜索上界内没有满足条件的 tick 边界时为 @c std::nullopt。
          */
         [[nodiscard]] std::optional<std::uint32_t> JumpStepFor(std::uint32_t InWindupSteps,
                                                                std::uint32_t InTicksPerSecond,
@@ -137,7 +120,7 @@ namespace Cbl::Tests
             return std::nullopt;
         }
 
-        /** 跑一档连跳：前摇摩擦 → 落地吸收；返回观测。 */
+        /** 跑一档连跳：前摇摩擦 → 落地吸收。 */
         [[nodiscard]] TBhopObservation RunBhopTier(const TBhopTier& InTier) noexcept
         {
             const HostGeometry::ReferenceWorld world{MakeFrictionGround(BhopFrictionRaw)};
@@ -146,43 +129,41 @@ namespace Cbl::Tests
                 HostGeometry::MakeReferenceCharacterConfig(BhopMass, ProbeRadiusRaw)};
             config.Support.HysteresisSteps = 1U;
 
-            const std::uint32_t windup_steps{static_cast<std::uint32_t>(std::llround(InTier.WindupSeconds * 60.0))};
-            const double input_speed{StateSpeedOf(character.State)};
-            for (std::uint32_t step = 0U; step < windup_steps; ++step)
+            const std::uint32_t WindupSteps{static_cast<std::uint32_t>(std::llround(InTier.WindupSeconds * 60.0))};
+            const double InputSpeed{StateSpeedOf(character.State)};
+            for (std::uint32_t step = 0U; step < WindupSteps; ++step)
             {
                 (void)HostGeometry::StepReferenceCharacter(
                     character, world, config, Physics::ImpulseVector{}, MakeAcceptanceGravity(), 0.0);
             }
 
             const Physics::VelocityVector velocity{Physics::GetVelocity(character.State)};
-            const double before_absorption{std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y))};
-            const double after_absorption{before_absorption * (1.0 - InTier.Absorption)};
-            const double model_before{input_speed - (BhopFrictionAcceleration * InTier.WindupSeconds)};
-            const double model_after{model_before * (1.0 - InTier.Absorption)};
+            const double BeforeAbsorption{std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y))};
+            const double AfterAbsorption{BeforeAbsorption * (1.0 - InTier.Absorption)};
+            const double ModelBefore{InputSpeed - (BhopFrictionAcceleration * InTier.WindupSeconds)};
+            const double ModelAfter{ModelBefore * (1.0 - InTier.Absorption)};
 
             TBhopObservation observation{};
-            observation.InputSpeed = input_speed;
-            observation.SpeedBeforeAbsorption = before_absorption;
-            observation.SpeedAfterAbsorption = after_absorption;
-            observation.Retention = after_absorption / input_speed;
-            observation.ModelRetention = model_after / input_speed;
+            observation.InputSpeed = InputSpeed;
+            observation.SpeedBeforeAbsorption = BeforeAbsorption;
+            observation.SpeedAfterAbsorption = AfterAbsorption;
+            observation.Retention = AfterAbsorption / InputSpeed;
+            observation.ModelRetention = ModelAfter / InputSpeed;
             observation.DeviationPoints = std::fabs(observation.Retention - observation.ModelRetention) * 100.0;
             observation.MeasuredDeceleration =
-                InTier.WindupSeconds > 0.0 ? ((input_speed - before_absorption) / InTier.WindupSeconds) : 0.0;
+                InTier.WindupSeconds > 0.0 ? ((InputSpeed - BeforeAbsorption) / InTier.WindupSeconds) : 0.0;
             return observation;
         }
 
-        /** 一次提交率实验的观测。 */
         struct TCommitObservation
         {
-            /** 提交率，tps。 */
             std::uint32_t TicksPerSecond{0U};
 
-            /** 跳跃实际施加的物理步；@c bJumpStepResolved 为假时该值无意义。 */
+            /** 跳跃实际施加的物理步；@c JumpStepResolved 为假时该值无意义。 */
             std::uint32_t JumpStep{0U};
 
             /** 是否找到了满足采样约定的 tick 边界；假即搜索上界内没找到，用例必须失败。 */
-            bool bJumpStepResolved{false};
+            bool JumpStepResolved{false};
 
             /** 起跳时水平速度，单位 m/s。 */
             double LaunchHorizontalSpeed{0.0};
@@ -194,14 +175,7 @@ namespace Cbl::Tests
             double FlightSeconds{0.0};
         };
 
-        /**
-         * @brief 在给定提交率下跑一次连跳，测量跳跃高度、周期与起跳水平速度。
-         *
-         * @param InTicksPerSecond 提交率。
-         * @param InTier 连跳档位。
-         * @param InTickSampled 输入是否只在 tick 边界采样。
-         * @return 观测。
-         */
+        /** @brief 在给定提交率下跑一次连跳，测量跳跃高度、周期与起跳水平速度。 */
         [[nodiscard]] TCommitObservation RunCommitRate(std::uint32_t InTicksPerSecond,
                                                        const TBhopTier& InTier,
                                                        bool InTickSampled) noexcept
@@ -215,25 +189,25 @@ namespace Cbl::Tests
             config.Grants = &grant;
             config.GrantCount = 1U;
 
-            const std::uint32_t windup_steps{static_cast<std::uint32_t>(std::llround(InTier.WindupSeconds * 60.0))};
-            const std::optional<std::uint32_t> jump_step{JumpStepFor(windup_steps, InTicksPerSecond, InTickSampled)};
+            const std::uint32_t WindupSteps{static_cast<std::uint32_t>(std::llround(InTier.WindupSeconds * 60.0))};
+            const std::optional<std::uint32_t> JumpStep{JumpStepFor(WindupSteps, InTicksPerSecond, InTickSampled)};
 
             TCommitObservation observation{};
             observation.TicksPerSecond = InTicksPerSecond;
-            observation.bJumpStepResolved = jump_step.has_value();
-            observation.JumpStep = jump_step.value_or(0U);
+            observation.JumpStepResolved = JumpStep.has_value();
+            observation.JumpStep = JumpStep.value_or(0U);
 
-            double launch_height{0.0};
-            double peak_height{-1.0e30};
-            std::uint32_t landed_step{0U};
+            double LaunchHeight{0.0};
+            double PeakHeight{-1.0e30};
+            std::uint32_t LandedStep{0U};
             bool launched{false};
             std::uint64_t tick{0U};
             std::uint32_t step{0U};
-            const std::uint32_t max_steps{400U};
-            while (step < max_steps)
+            const std::uint32_t MaxSteps{400U};
+            while (step < MaxSteps)
             {
-                const std::uint32_t steps_this_tick{Time::GetPhysicsStepsForTick(60U, InTicksPerSecond, tick)};
-                for (std::uint32_t index = 0U; index < steps_this_tick && step < max_steps; ++index)
+                const std::uint32_t StepsThisTick{Time::GetPhysicsStepsForTick(60U, InTicksPerSecond, tick)};
+                for (std::uint32_t index = 0U; index < StepsThisTick && step < MaxSteps; ++index)
                 {
                     Physics::ImpulseVector impulse{};
                     if (step == observation.JumpStep)
@@ -241,7 +215,7 @@ namespace Cbl::Tests
                         const Physics::VelocityVector velocity{Physics::GetVelocity(character.State)};
                         observation.LaunchHorizontalSpeed =
                             std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y));
-                        launch_height = Math::DequantizePosition(character.State.PositionZ);
+                        LaunchHeight = Math::DequantizePosition(character.State.PositionZ);
                         launched = true;
                         impulse.Z = BhopMass * BhopJumpSpeed;
                     }
@@ -251,13 +225,13 @@ namespace Cbl::Tests
                     const double height{Math::DequantizePosition(character.State.PositionZ)};
                     if (launched)
                     {
-                        if (height > peak_height)
+                        if (height > PeakHeight)
                         {
-                            peak_height = height;
+                            PeakHeight = height;
                         }
-                        if ((step > observation.JumpStep) && (landed_step == 0U) && (height <= launch_height))
+                        if ((step > observation.JumpStep) && (LandedStep == 0U) && (height <= LaunchHeight))
                         {
-                            landed_step = step;
+                            LandedStep = step;
                         }
                     }
                     ++step;
@@ -265,9 +239,9 @@ namespace Cbl::Tests
                 ++tick;
             }
 
-            observation.JumpHeight = peak_height - launch_height;
-            observation.FlightSeconds = landed_step > observation.JumpStep
-                                            ? (static_cast<double>(landed_step - observation.JumpStep) / 60.0)
+            observation.JumpHeight = PeakHeight - LaunchHeight;
+            observation.FlightSeconds = LandedStep > observation.JumpStep
+                                            ? (static_cast<double>(LandedStep - observation.JumpStep) / 60.0)
                                             : 0.0;
             return observation;
         }
@@ -297,15 +271,15 @@ namespace Cbl::Tests
     {
         const std::uint32_t rates[4U]{20U, 60U, 64U, 128U};
         const TBhopTier& tier{BhopTiers[2U]};
-        double min_height{1.0e30};
-        double max_height{-1.0e30};
-        double min_retention{1.0e30};
-        double max_retention{-1.0e30};
-        double reference_retention{0.0};
+        double MinHeight{1.0e30};
+        double MaxHeight{-1.0e30};
+        double MinRetention{1.0e30};
+        double MaxRetention{-1.0e30};
+        double ReferenceRetention{0.0};
         for (const std::uint32_t rate : rates)
         {
             const TCommitObservation observation{RunCommitRate(rate, tier, true)};
-            ASSERT_TRUE(observation.bJumpStepResolved) << "tps=" << rate;
+            ASSERT_TRUE(observation.JumpStepResolved) << "tps=" << rate;
             const double retention{observation.LaunchHorizontalSpeed / BhopInputSpeed};
             std::printf("BHOPRATE tps=%u jump_step=%u launch_horizontal=%.6f jump_height=%.6f flight_s=%.6f "
                         "retention=%.4f\n",
@@ -316,34 +290,33 @@ namespace Cbl::Tests
                         observation.FlightSeconds,
                         retention);
             EXPECT_GT(observation.JumpHeight, 0.5);
-            if (observation.JumpHeight < min_height)
+            if (observation.JumpHeight < MinHeight)
             {
-                min_height = observation.JumpHeight;
+                MinHeight = observation.JumpHeight;
             }
-            if (observation.JumpHeight > max_height)
+            if (observation.JumpHeight > MaxHeight)
             {
-                max_height = observation.JumpHeight;
+                MaxHeight = observation.JumpHeight;
             }
-            if (retention < min_retention)
+            if (retention < MinRetention)
             {
-                min_retention = retention;
+                MinRetention = retention;
             }
-            if (retention > max_retention)
+            if (retention > MaxRetention)
             {
-                max_retention = retention;
+                MaxRetention = retention;
             }
             if (rate == 60U)
             {
-                reference_retention = retention;
+                ReferenceRetention = retention;
             }
         }
-        const double height_spread{(max_height - min_height) / max_height * 100.0};
-        const double retention_spread{(max_retention - min_retention) / reference_retention * 100.0};
-        std::printf("BHOPRATE summary jump_height_spread_pct=%.6f retention_spread_pct=%.6f\n",
-                    height_spread,
-                    retention_spread);
-        EXPECT_LE(height_spread, 5.0);
-        EXPECT_LE(retention_spread, 5.0);
+        const double HeightSpread{(MaxHeight - MinHeight) / MaxHeight * 100.0};
+        const double RetentionSpread{(MaxRetention - MinRetention) / ReferenceRetention * 100.0};
+        std::printf(
+            "BHOPRATE summary jump_height_spread_pct=%.6f retention_spread_pct=%.6f\n", HeightSpread, RetentionSpread);
+        EXPECT_LE(HeightSpread, 5.0);
+        EXPECT_LE(RetentionSpread, 5.0);
     }
 
     TEST(BunnyHop, FixedPhysicalStepInputIsBitIdenticalAcrossSubmissionRates)
@@ -352,24 +325,24 @@ namespace Cbl::Tests
         // 四档的起跳水平速度逐位相同。
         const std::uint32_t rates[4U]{20U, 60U, 64U, 128U};
         const TBhopTier& tier{BhopTiers[2U]};
-        double first_speed{-1.0};
-        double first_height{-1.0};
+        double FirstSpeed{-1.0};
+        double FirstHeight{-1.0};
         for (const std::uint32_t rate : rates)
         {
             const TCommitObservation observation{RunCommitRate(rate, tier, false)};
-            ASSERT_TRUE(observation.bJumpStepResolved) << "tps=" << rate;
-            if (first_speed < 0.0)
+            ASSERT_TRUE(observation.JumpStepResolved) << "tps=" << rate;
+            if (FirstSpeed < 0.0)
             {
-                first_speed = observation.LaunchHorizontalSpeed;
-                first_height = observation.JumpHeight;
+                FirstSpeed = observation.LaunchHorizontalSpeed;
+                FirstHeight = observation.JumpHeight;
             }
             std::printf("BHOPFIXED tps=%u jump_step=%u launch_horizontal=%.9f jump_height=%.9f\n",
                         rate,
                         observation.JumpStep,
                         observation.LaunchHorizontalSpeed,
                         observation.JumpHeight);
-            EXPECT_DOUBLE_EQ(observation.LaunchHorizontalSpeed, first_speed);
-            EXPECT_DOUBLE_EQ(observation.JumpHeight, first_height);
+            EXPECT_DOUBLE_EQ(observation.LaunchHorizontalSpeed, FirstSpeed);
+            EXPECT_DOUBLE_EQ(observation.JumpHeight, FirstHeight);
         }
     }
 }  // namespace Cbl::Tests

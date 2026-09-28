@@ -33,7 +33,6 @@ namespace Cbl::Kernel::Time
             return 0U;
         }
 
-        // 全程 uint64 整数运算：无浮点、无累加器、无漂移。
         const std::uint64_t physics{static_cast<std::uint64_t>(InPhysicsStepsPerSecond)};
         const std::uint64_t tick{static_cast<std::uint64_t>(InTickStepsPerSecond)};
         const std::uint64_t next{((InTickIndex + 1U) * physics) / tick};

@@ -18,10 +18,9 @@ namespace
     constexpr std::int64_t Int64Max{std::numeric_limits<std::int64_t>::max()};
     constexpr std::int64_t Int64Min{std::numeric_limits<std::int64_t>::lowest()};
 
-    /** @return 按符号饱和到 int64 边界。 */
-    [[nodiscard]] std::int64_t Saturate(bool bNegative) noexcept
+    [[nodiscard]] std::int64_t Saturate(bool Negative) noexcept
     {
-        return bNegative ? Int64Min : Int64Max;
+        return Negative ? Int64Min : Int64Max;
     }
 }  // namespace
 
@@ -43,7 +42,7 @@ namespace Cbl::Kernel::Math
             return 0;
         }
 
-        const bool bNegative{(InValue < 0) != (InNumerator < 0)};
+        const bool Negative{(InValue < 0) != (InNumerator < 0)};
         const std::uint64_t magnitude_value{Magnitude(InValue)};
         const std::uint64_t magnitude_numerator{Magnitude(InNumerator)};
         const std::uint64_t divisor{static_cast<std::uint64_t>(InDenominator)};
@@ -51,7 +50,7 @@ namespace Cbl::Kernel::Math
         // 乘积溢出时饱和：先做除法判定，避免未定义的乘法。
         if (magnitude_value > (std::numeric_limits<std::uint64_t>::max() / magnitude_numerator))  // CBL-ALLOW: 溢出检查
         {
-            return Saturate(bNegative);
+            return Saturate(Negative);
         }
 
         const std::uint64_t product{magnitude_value * magnitude_numerator};
@@ -62,16 +61,16 @@ namespace Cbl::Kernel::Math
             ++quotient;
         }
 
-        const std::uint64_t limit{static_cast<std::uint64_t>(Int64Max) + (bNegative ? 1U : 0U)};
+        const std::uint64_t limit{static_cast<std::uint64_t>(Int64Max) + (Negative ? 1U : 0U)};
         if (quotient > limit)
         {
-            return Saturate(bNegative);
+            return Saturate(Negative);
         }
-        if (bNegative && (quotient == static_cast<std::uint64_t>(Int64Max) + 1U))
+        if (Negative && (quotient == static_cast<std::uint64_t>(Int64Max) + 1U))
         {
             return Int64Min;
         }
-        return bNegative ? -static_cast<std::int64_t>(quotient) : static_cast<std::int64_t>(quotient);
+        return Negative ? -static_cast<std::int64_t>(quotient) : static_cast<std::int64_t>(quotient);
     }
 
     std::int64_t MulShiftRound(std::int64_t InValue, std::int64_t InMultiplier, std::uint32_t InShift) noexcept

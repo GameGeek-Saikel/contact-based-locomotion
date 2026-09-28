@@ -4,7 +4,7 @@
 
 /**
  * @file StateHash.cpp
- * @brief 状态序列化与哈希的实现。
+ * @brief 状态与回放帧的序列化、反序列化与哈希实现。
  */
 
 #include <Cbl/Core/Replay/StateHash.h>
@@ -12,48 +12,17 @@
 #include <cstddef>
 #include <cstdint>
 
+#include <Cbl/Math/Detail/ByteOrder.h>
 #include <Cbl/Math/Scalars.h>
 #include <Cbl/Core/Replay/HashBytes.h>
 #include <Cbl/Core/Replay/ReplayFrame.h>
 
-namespace
-{
-    /** @return 有符号值的小端字节，按补码写出。 */
-    template<class TValue> [[nodiscard]] std::uint64_t ToUnsignedBits(TValue InValue) noexcept
-    {
-        return static_cast<std::uint64_t>(static_cast<std::make_unsigned_t<TValue>>(InValue));
-    }
-
-    /** 把低 InWidth 字节以小端写入。 */
-    void WriteLittleEndian(std::uint64_t InValue,
-                           std::uint32_t InWidth,
-                           std::uint8_t* OutBytes,
-                           std::size_t& InOutOffset) noexcept
-    {
-        for (std::uint32_t index = 0U; index < InWidth; ++index)
-        {
-            OutBytes[InOutOffset] = static_cast<std::uint8_t>((InValue >> (8U * index)) & 0xFFU);
-            ++InOutOffset;
-        }
-    }
-
-    /** 以小端读回 InWidth 字节。 */
-    [[nodiscard]] std::uint64_t ReadLittleEndian(const std::uint8_t* InBytes,
-                                                 std::uint32_t InWidth,
-                                                 std::size_t& InOutOffset) noexcept
-    {
-        std::uint64_t value{0U};
-        for (std::uint32_t index = 0U; index < InWidth; ++index)
-        {
-            value |= static_cast<std::uint64_t>(InBytes[InOutOffset]) << (8U * index);
-            ++InOutOffset;
-        }
-        return value;
-    }
-}  // namespace
-
 namespace Cbl::Kernel::Replay
 {
+    using Math::Detail::ReadLittleEndian;
+    using Math::Detail::ToUnsignedBits;
+    using Math::Detail::WriteLittleEndian;
+
     bool SerializeState(const Physics::CanonicalState& InState, std::uint8_t* OutBytes, std::size_t InCapacity) noexcept
     {
         if ((OutBytes == nullptr) || (InCapacity < StateSerializedSize))

@@ -4,22 +4,11 @@
 
 /**
  * @file WorkingState.h
- * @brief 工位层：tick 内的高精度工作值与**误差反馈残差**，浮点与定点两层在同一份契约里。
+ * @brief 工位层：物理步内的高精度工作值与误差反馈残差。
  *
- * 规范化状态是权威，但它的量子比工位层粗。如果每 tick 都直接从规范化状态重算，低速
- * 位移会被量子死区吞掉（60 tps 下 1.46 cm/s 以下不动），舍入偏置也会线性累积。
- *
- * 本模块用「反量化 + 残差回灌」解决：
- *   工位值 = 反量化(规范化状态) + 上一 tick 的残差
- *   规范化状态 = 量化(工位值)
- *   残差 = 工位值 − 反量化(规范化状态)
- * 残差因此恒有界（小于一个量子），偏置不累积，死区被跨 tick 的残差累积填平。
- *
- * @ref WorkingState 用 @c double 承载，@ref FixedWorkingState 用定标 @c int64 承载同一套语义：
- *   - 位置：1/2^24 m（规范化状态是 1/4096 m，多 12 位保护位）
- *   - 速度：2^-24 刻度承载，由 2^-31 量化的 speed×dir 重建后**右移** 7 位
- * 定点层全程只用整数与 FixedMath 的舍入/饱和基本操作，因此**跨平台逐位一致由构造保证**；
- * 浮点只出现在每 tick 的配置项入口（重力、阻尼、冲量）与规范化状态的边界换算上。
+ * 规范化状态的量子较粗，逐 tick 从它重算会把低速位移吞进量子死区，舍入偏置也会线性累积；
+ * 工位值 = 反量化(规范化状态) + 上次残差，残差 = 工位值 − 反量化(规范化状态)，恒小于一个量子，
+ * 因此偏置不累积。浮点与定点两层承载同一套语义。
  */
 
 #pragma once
@@ -50,9 +39,8 @@ namespace Cbl::Kernel::Physics
         /**
          * 速度残差 X，单位 m/s。
          *
-         * @note 速度残差的上界是「速率量化误差 + |v| × 方向量化误差」：方向是逐轴量化的，
-         *       速率越大，方向误差带来的速度残差越大（100 m/s 时约 2.6e-3 m/s）。关键是它
-         *       不随 tick 累积——每 tick 都由工位值重新导出，因此不会漂移。
+         * @note 上界是「速率量化误差 + |v| × 方向量化误差」：方向逐轴量化，速率越大残差越大
+         *       （100 m/s 时约 2.6e-3 m/s），但它每 tick 都由工位值重新导出，不随 tick 累积。
          */
         double VelocityResidualX{0.0};
 
@@ -63,7 +51,6 @@ namespace Cbl::Kernel::Physics
         double VelocityResidualZ{0.0};
     };
 
-    /** @return 速度模长，单位 m/s。 */
     [[nodiscard]] inline double GetSpeed(const WorkingState& InWorking) noexcept
     {
         return std::sqrt((InWorking.VelocityX * InWorking.VelocityX) + (InWorking.VelocityY * InWorking.VelocityY) +

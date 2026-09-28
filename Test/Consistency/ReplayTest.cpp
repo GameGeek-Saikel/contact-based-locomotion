@@ -4,8 +4,7 @@
 
 /**
  * @file ReplayTest.cpp
- * @brief 一致性的基础验收：重复运行逐位一致（规范 §5.2 D2）、交错运行等价于串行
- *        （§5.1 A1 纯函数），以及回放帧的字节往返。
+ * @brief 一致性的基础验收：重复运行逐位一致、交错运行等价于串行，以及回放帧的字节往返。
  */
 
 #include <Cbl/Core/Replay/ReplayFrame.h>
@@ -42,7 +41,6 @@ namespace Cbl::Tests
         constexpr std::uint32_t PhysicsStepCount{600U};
         constexpr double Mass{80.0};
 
-        /** @return 第 index 个实体的初始状态。 */
         [[nodiscard]] CanonicalState MakeInitialState(std::size_t InIndex)
         {
             CanonicalStateSpec spec{};
@@ -52,7 +50,6 @@ namespace Cbl::Tests
             return Physics::MakeCanonicalState(spec);
         }
 
-        /** @return 第 InPhysicsStep 个物理步的脚本冲量。 */
         [[nodiscard]] ImpulseVector MakeImpulse(std::uint32_t InPhysicsStep, std::size_t InIndex)
         {
             ImpulseVector impulse{};
@@ -68,14 +65,14 @@ namespace Cbl::Tests
     TEST(Replay, RepeatedRunsProduceIdenticalHashSequences)
     {
         const TickConfig config{MakeTickConfig60()};
-        constexpr std::size_t entity_count{8U};
+        constexpr std::size_t EntityCount{8U};
 
         std::array<std::vector<std::uint64_t>, 2U> sequences{};
         for (std::size_t run = 0U; run < sequences.size(); ++run)
         {
-            for (std::size_t index = 0U; index < entity_count; ++index)
+            for (std::size_t index = 0U; index < EntityCount; ++index)
             {
-                TStepper stepper{MakeInitialState(index), config};
+                StepperType stepper{MakeInitialState(index), config};
                 std::uint64_t seed{0U};
                 for (std::uint32_t tick = 0U; tick < PhysicsStepCount; ++tick)
                 {
@@ -89,9 +86,9 @@ namespace Cbl::Tests
 
         // 再跑一次第一组，确认不是偶然：同一输入必须逐位复现。
         std::vector<std::uint64_t> repeat{};
-        for (std::size_t index = 0U; index < entity_count; ++index)
+        for (std::size_t index = 0U; index < EntityCount; ++index)
         {
-            TStepper stepper{MakeInitialState(index), config};
+            StepperType stepper{MakeInitialState(index), config};
             std::uint64_t seed{0U};
             for (std::uint32_t tick = 0U; tick < PhysicsStepCount; ++tick)
             {
@@ -103,16 +100,16 @@ namespace Cbl::Tests
         EXPECT_EQ(sequences[0], repeat);
     }
 
-    // 规范 §5.1 A1：Step 是纯函数。交错推进多个实体必须与逐个推进等价。
+    // Step 是纯函数：交错推进多个实体必须与逐个推进等价。
     TEST(Replay, InterleavedEntitiesMatchSequentialRuns)
     {
         const TickConfig config{MakeTickConfig60()};
-        constexpr std::size_t entity_count{4U};
+        constexpr std::size_t EntityCount{4U};
 
-        std::array<std::uint64_t, entity_count> sequential{};
-        for (std::size_t index = 0U; index < entity_count; ++index)
+        std::array<std::uint64_t, EntityCount> sequential{};
+        for (std::size_t index = 0U; index < EntityCount; ++index)
         {
-            TStepper stepper{MakeInitialState(index), config};
+            StepperType stepper{MakeInitialState(index), config};
             for (std::uint32_t tick = 0U; tick < PhysicsStepCount; ++tick)
             {
                 stepper.AdvancePhysicsStep(MakeImpulse(tick, index), MakeVacuumMedium(), 2000.0);
@@ -120,18 +117,18 @@ namespace Cbl::Tests
             sequential[index] = stepper.GetStateHash();
         }
 
-        std::array<TStepper, entity_count> steppers{TStepper{MakeInitialState(0U), config},
-                                                    TStepper{MakeInitialState(1U), config},
-                                                    TStepper{MakeInitialState(2U), config},
-                                                    TStepper{MakeInitialState(3U), config}};
+        std::array<StepperType, EntityCount> steppers{StepperType{MakeInitialState(0U), config},
+                                                      StepperType{MakeInitialState(1U), config},
+                                                      StepperType{MakeInitialState(2U), config},
+                                                      StepperType{MakeInitialState(3U), config}};
         for (std::uint32_t tick = 0U; tick < PhysicsStepCount; ++tick)
         {
-            for (std::size_t index = 0U; index < entity_count; ++index)
+            for (std::size_t index = 0U; index < EntityCount; ++index)
             {
                 steppers[index].AdvancePhysicsStep(MakeImpulse(tick, index), MakeVacuumMedium(), 2000.0);
             }
         }
-        for (std::size_t index = 0U; index < entity_count; ++index)
+        for (std::size_t index = 0U; index < EntityCount; ++index)
         {
             EXPECT_EQ(steppers[index].GetStateHash(), sequential[index]);
         }
@@ -161,8 +158,8 @@ namespace Cbl::Tests
         EXPECT_EQ(restored.Input.Buttons, frame.Input.Buttons);
         EXPECT_EQ(restored.StateHash, frame.StateHash);
 
-        std::uint8_t too_small[4U]{};
-        EXPECT_FALSE(SerializeReplayFrame(frame, too_small, sizeof(too_small)));
+        std::uint8_t TooSmall[4U]{};
+        EXPECT_FALSE(SerializeReplayFrame(frame, TooSmall, sizeof(TooSmall)));
         EXPECT_FALSE(DeserializeReplayFrame(bytes, 4U, restored));
     }
 }  // namespace Cbl::Tests

@@ -22,7 +22,7 @@ namespace
 {
     using OverlayState = Cbl::Demo::Debug::OverlayState;
 
-    // HUD 面板的初始位置与尺寸。
+    // HUD 面板初始宽度，单位像素。
     constexpr float PanelWidth{340.0F};
 
     // 字号，单位像素。
@@ -37,8 +37,6 @@ namespace
     };
 
     /**
-     * 尝试加载系统中文字体。
-     *
      * @return 成功加载返回 true；全部候选都不存在时返回 false，此时 HUD 只能显示 ASCII。
      */
     bool LoadCjkFont() noexcept
@@ -69,10 +67,9 @@ namespace
         return false;
     }
 
-    /** 把布尔值渲染成中文标签。 */
-    void DrawContactRow(const char* InLabel, bool bInContact, const char* InSurface, float InClearance)
+    void DrawContactRow(const char* InLabel, bool InContact, const char* InSurface, float InClearance)
     {
-        if (bInContact)
+        if (InContact)
         {
             ImGui::Text("%s: 接触 %s，离地 %.3f m",
                         InLabel,
@@ -84,7 +81,6 @@ namespace
         ImGui::Text("%s: 未接触", InLabel);
     }
 
-    /** 画后端与帧率分区。 */
     void DrawBackendSection(const OverlayState& InState)
     {
         ImGui::Text("OpenGL %d.%d core", InState.GlMajor, InState.GlMinor);
@@ -96,7 +92,6 @@ namespace
                     static_cast<double>(InState.FrameMilliseconds));
     }
 
-    /** 画相机分区。 */
     void DrawCameraSection(const OverlayState& InState)
     {
         ImGui::SeparatorText("相机");
@@ -105,7 +100,6 @@ namespace
         ImGui::Text("飞行速度: %.1f m/s", static_cast<double>(InState.CameraMoveSpeed));
     }
 
-    /** 画动画分区。 */
     void DrawAnimationSection(const OverlayState& InState)
     {
         ImGui::SeparatorText("动画");
@@ -117,12 +111,11 @@ namespace
         }
     }
 
-    /** 画足端探针分区。 */
     void DrawProbeSection(const OverlayState& InState)
     {
         ImGui::SeparatorText("足端探针");
-        DrawContactRow("左足", InState.bLeftFootContact, InState.LeftSurface, InState.LeftClearance);
-        DrawContactRow("右足", InState.bRightFootContact, InState.RightSurface, InState.RightClearance);
+        DrawContactRow("左足", InState.LeftFootContact, InState.LeftSurface, InState.LeftClearance);
+        DrawContactRow("右足", InState.RightFootContact, InState.RightSurface, InState.RightClearance);
     }
 }  // namespace
 
@@ -149,8 +142,7 @@ namespace Cbl::Demo::Debug
             return false;
         }
 
-        // 关闭 imgui.ini 持久化：默认它会写到进程当前工作目录，落地位置随启动方式变化。
-        // HUD 只有一个固定窗口，布局持久化的收益有限，因此直接关闭。
+        // 关闭 imgui.ini 持久化：默认会写到进程当前工作目录，落地位置随启动方式变化。
         ImGui::GetIO().IniFilename = nullptr;
 
         ImGui::StyleColorsDark();
@@ -171,13 +163,13 @@ namespace Cbl::Demo::Debug
             return false;
         }
 
-        bReady = true;
+        Ready = true;
         return true;
     }
 
     void DebugOverlay::Shutdown() noexcept
     {
-        if (!bReady)
+        if (!Ready)
         {
             return;
         }
@@ -185,12 +177,12 @@ namespace Cbl::Demo::Debug
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
-        bReady = false;
+        Ready = false;
     }
 
     void DebugOverlay::BeginFrame(const OverlayState& InState) noexcept
     {
-        if (!bReady)
+        if (!Ready)
         {
             return;
         }
@@ -210,14 +202,14 @@ namespace Cbl::Demo::Debug
             DrawProbeSection(InState);
 
             ImGui::SeparatorText("显示");
-            ImGui::Checkbox("线框模式", &Toggles.bDrawWireframe);
+            ImGui::Checkbox("线框模式", &Toggles.DrawWireframe);
         }
         ImGui::End();
     }
 
     void DebugOverlay::EndFrame(int32_t InWidth, int32_t InHeight) noexcept
     {
-        if (!bReady)
+        if (!Ready)
         {
             return;
         }
@@ -230,7 +222,7 @@ namespace Cbl::Demo::Debug
 
     void DebugOverlay::ProcessEvent(const SDL_Event& InEvent) noexcept
     {
-        if (!bReady)
+        if (!Ready)
         {
             return;
         }
@@ -240,12 +232,12 @@ namespace Cbl::Demo::Debug
 
     bool DebugOverlay::IsReady() const noexcept
     {
-        return bReady;
+        return Ready;
     }
 
     bool DebugOverlay::WantsMouseCapture() const noexcept
     {
-        if (!bReady)
+        if (!Ready)
         {
             return false;
         }

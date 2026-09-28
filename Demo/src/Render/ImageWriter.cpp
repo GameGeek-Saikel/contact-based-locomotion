@@ -12,12 +12,23 @@
 #include <cstdio>
 
 // stb 是第三方单头库：整体屏蔽其告警，避免污染本项目的 /W4 /WX 警告门禁。
-#if defined(_MSC_VER)
+// clang-cl 同样定义 _MSC_VER，但 MSVC 的 warning(push, 0) 关不掉 GNU 风格的告警，因此必须再压一层。
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wmissing-field-initializers"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmissing-field-initializers"
+#elif defined(_MSC_VER)
 #pragma warning(push, 0)
 #endif
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #include <stb_image_write.h>
-#if defined(_MSC_VER)
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#elif defined(_MSC_VER)
 #pragma warning(pop)
 #endif
 

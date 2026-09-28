@@ -4,27 +4,10 @@
 
 /**
  * @file ReferenceCharacter.h
- * @brief 极简参考角色：把「适配器 + 内核 @c StepWithContacts」接成一条可跑的闭环（M0-B / B6b）。
+ * @brief 极简参考角色：把参考几何适配器与内核 @c StepWithContacts 接成一条可跑的闭环。
  *
- * 这是 Docs/HostIntegration.md 的**最小端到端示例**：一个球探针的人形，每物理步做
- * 「探针 → 快照 → 支撑帧 → @c SolveContacts → 积分」，不需要窗口、GPU 或任何第三方。
- * 它证明「宿主接入内核」是一条可运行的事实，而不仅是接口承诺：
- *
- * @code
- * Cbl::Host::Geometry::ReferenceWorld world{};
- * Cbl::Host::Geometry::AddBox(world, {0,0,0}, {RawMeters(10), RawMeters(10), 0}, 1, 0, SupportCapable);
- * Cbl::Host::Geometry::ReferenceCharacter character{};
- * character.State = Physics::MakeCanonicalState(spec);
- * const auto config = Cbl::Host::Geometry::MakeReferenceCharacterConfig(80.0, RawLength(3, 10));
- * for (int step = 0; step < 600; ++step)
- * {
- *     Cbl::Host::Geometry::StepReferenceCharacter(character, world, config, {}, medium, 1.0e9);
- * }
- * @endcode
- *
- * **截面的稳定性**：被动支撑通道（法向 + 摩擦约束反力）不经过 §7.1 的能量预算投影，所以即使
- * 没有授权发力，角色也不会掉穿地面（见 @c ImpulseSolve.h 的两通道口径）。主动冲量由调用方的
- * @c InBaseImpulse 给出，没有授权时整条通道为 0（「无授权不加速」）。
+ * 被动支撑通道不经过能量预算投影，因此无授权发力时角色也不会掉穿地面；主动通道完全由调用方
+ * 提供的 @c InBaseImpulse 驱动，无授权时该通道为 0。
  */
 
 #pragma once
@@ -42,22 +25,17 @@
 
 namespace Cbl::Host::Geometry
 {
-    /** 内核接触契约的命名空间别名。 */
     namespace Contacts = Cbl::Kernel::Contacts;
 
-    /** 内核权威/门控契约的命名空间别名。 */
     namespace Locomotion = Cbl::Kernel::Locomotion;
 
-    /** 内核状态与积分契约的命名空间别名。 */
     namespace Physics = Cbl::Kernel::Physics;
 
-    /** 内核量子与换算的命名空间别名。 */
     namespace Math = Cbl::Kernel::Math;
 
-    /** 内核时间契约的命名空间别名。 */
     namespace Time = Cbl::Kernel::Time;
 
-    /** 探针半径下限，1/2^24 m（1/1024 m ≈ 0.98 mm）。 */
+    /** 探针半径下限，1/2^24 m。 */
     inline constexpr std::int64_t MinProbeRadiusRaw{RawLength(1, 1024)};
 
     /** 探针半径上限：探测批的半径字段是 @c int32，更大的半径装不进去。 */
@@ -66,8 +44,8 @@ namespace Cbl::Host::Geometry
     /**
      * @brief 把探针半径饱和到 [@ref MinProbeRadiusRaw, @ref MaxProbeRadiusRaw]。
      *
-     * 半径非正是无意义的输入：内核把半径 ≤ 0 的探针当作「不产生接触」直接跳过，角色会**静默**
-     * 穿过地面。这里把它换成可见且确定的饱和值，并把收窄到 @c int32 的量程上限一并管住。
+     * 内核把半径 ≤ 0 的探针当作「不产生接触」直接跳过，角色会静默穿过地面，因此这里换成
+     * 可见且确定的饱和值。
      *
      * @param InRadiusRaw 探针半径，1/2^24 m。
      * @return 饱和之后的探针半径，1/2^24 m。
@@ -82,20 +60,17 @@ namespace Cbl::Host::Geometry
     }
 
     /**
-     * 扫掠半径下限，1/2^24 m（1/1024 m）。
+     * 扫掠半径下限，1/2^24 m。
      *
-     * @ref SweepSphere 把半径 ≤ 0 当作「未命中」，所以「物理半径 − 皮肤」一旦归零或为负，
-     * 容纳扫掠（§4 5.7）就会一路穿过去。下限保证扫掠体始终是可命中的正体积。
+     * @ref SweepSphere 把半径 ≤ 0 当作「未命中」，因此「物理半径 − 皮肤」归零或为负时扫掠会
+     * 一路穿过世界；下限保证扫掠体始终是可命中的正体积。
      */
     inline constexpr std::int64_t MinSweepRadiusRaw{RawLength(1, 1024)};
 
-    /** 参考角色的静态配置。 */
     struct ReferenceCharacterConfig
     {
-        /** 支撑策略（坡度、去抖、皮肤、台阶）。 */
         Contacts::SupportPolicy Support{};
 
-        /** 接触求解配置（质量、步长、功率预算、执行器上限）。 */
         Contacts::ContactSolveConfig Solve{};
 
         /** 恒定物理步长。 */
@@ -113,29 +88,22 @@ namespace Cbl::Host::Geometry
         /** 已仲裁的授权列表；空表示无授权（主动通道为 0，只留被动支撑）。 */
         const Locomotion::AuthorityGrant* Grants{nullptr};
 
-        /** 授权数量。 */
         std::uint32_t GrantCount{0U};
     };
 
-    /** 参考角色：值成员、零指针；快照双缓冲实现两帧迟滞。 */
+    /** 快照双缓冲实现两帧迟滞。 */
     struct ReferenceCharacter
     {
-        /** 规范化状态。 */
         Physics::CanonicalState State{};
 
-        /** 工位层与残差。 */
         Physics::WorkingState Working{};
 
-        /** 最近一次支撑帧。 */
         Contacts::SupportFrame Frame{};
 
-        /** 本步碰撞快照。 */
         Contacts::CollisionSnapshot Snapshot{};
 
-        /** 上一步碰撞快照（两帧迟滞）。 */
         Contacts::CollisionSnapshot PreviousSnapshot{};
 
-        /** 已推进的物理步数。 */
         std::uint64_t StepIndex{0U};
     };
 
@@ -154,9 +122,6 @@ namespace Cbl::Host::Geometry
     /**
      * @brief 推进一个恒定物理步：探测 → 快照 → 支撑帧 → @c StepWithContacts。
      *
-     * @param InOutCharacter 角色状态。
-     * @param InWorld 参考几何世界。
-     * @param InConfig 配置。
      * @param InBaseImpulse 已仲裁的主动冲量，kg·m/s；无授权时传零向量。
      * @param InMedium 介质（重力、阻尼）。
      * @param InPowerBudgetWatts 功率预算，单位 W。

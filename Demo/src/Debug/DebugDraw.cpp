@@ -23,7 +23,6 @@ namespace
     constexpr int32_t VertexStride{static_cast<int32_t>(sizeof(DebugVertex))};
     constexpr uint32_t ColorOffset{static_cast<uint32_t>(offsetof(DebugVertex, Color))};
 
-    /** 由法线构造一组正交基。 */
     void BuildBasis(const Math::Vec3& InNormal, Math::Vec3& OutTangent, Math::Vec3& OutBitangent) noexcept
     {
         const Math::Vec3 Normal{Math::SafeNormalize(InNormal)};
@@ -84,9 +83,9 @@ namespace Cbl::Demo::Debug
         Vertices.clear();
     }
 
-    void DebugDraw::SetDepthTestEnabled(bool bInEnabled) noexcept
+    void DebugDraw::SetDepthTestEnabled(bool InEnabled) noexcept
     {
-        bDepthTestEnabled = bInEnabled;
+        DepthTestEnabled = InEnabled;
     }
 
     void DebugDraw::AddLine(const Math::Vec3& InFrom, const Math::Vec3& InTo, const Math::Vec3& InColor) noexcept
@@ -162,7 +161,7 @@ namespace Cbl::Demo::Debug
             glBufferSubData(GL_ARRAY_BUFFER, 0, static_cast<GLsizeiptr>(RequiredBytes), Vertices.data());
         }
 
-        if (bDepthTestEnabled)
+        if (DepthTestEnabled)
         {
             glEnable(GL_DEPTH_TEST);
         }

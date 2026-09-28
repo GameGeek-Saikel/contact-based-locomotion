@@ -4,7 +4,7 @@
 
 /**
  * @file Budget.cpp
- * @brief 接触预算的实现：两帧迟滞的参与集、按模型的 @c N_k 分配与牵引记账（规范 §9.4）。
+ * @brief 接触预算的实现：两帧迟滞的参与集、按模型的 @c N_k 分配与牵引记账。
  */
 
 #include <Cbl/Core/Contacts/Budget.h>
@@ -12,36 +12,133 @@
 #include <cstdint>
 
 #include <Cbl/Core/Contacts/Detail/ContactMath.h>
+#include <Cbl/Math/Detail/Algorithm.h>
 #include <Cbl/Math/FixedMath.h>
 #include <Cbl/Math/Quanta.h>
 
 namespace
 {
+    using Cbl::Kernel::Contacts::BudgetFlag;
+    using Cbl::Kernel::Contacts::BudgetModel;
     using Cbl::Kernel::Contacts::BudgetPoint;
     using Cbl::Kernel::Contacts::ContactBudget;
     using Cbl::Kernel::Contacts::ContactCold;
     using Cbl::Kernel::Contacts::ContactHot;
     using Cbl::Kernel::Contacts::ContactKey;
-    using Cbl::Kernel::Contacts::EBudgetFlag;
-    using Cbl::Kernel::Contacts::EBudgetModel;
-    using Cbl::Kernel::Contacts::ESurfaceFlag;
     using Cbl::Kernel::Contacts::MaxBudgetPoints;
     using Cbl::Kernel::Contacts::MaxSupportedHysteresisSteps;
     using Cbl::Kernel::Contacts::SupportContext;
-    using Cbl::Kernel::Contacts::Detail::ClampToInt32;
+    using Cbl::Kernel::Contacts::SurfaceFlag;
     using Cbl::Kernel::Contacts::Detail::ContactKeyBefore;
-    using Cbl::Kernel::Contacts::Detail::EOneWayGate;
     using Cbl::Kernel::Contacts::Detail::EvaluateOneWayGate;
     using Cbl::Kernel::Contacts::Detail::HasSurfaceFlag;
-    using Cbl::Kernel::Contacts::Detail::InsertionSort;
     using Cbl::Kernel::Contacts::Detail::KeyPresentIn;
+    using Cbl::Kernel::Contacts::Detail::OneWayGate;
     using Cbl::Kernel::Contacts::Detail::OneWayGateInput;
     using Cbl::Kernel::Contacts::Detail::ResolveMaterialFriction;
+    using Cbl::Kernel::Math::Detail::ClampToInt32;
+    using Cbl::Kernel::Math::Detail::InsertionSort;
 
     /** @return 1/2^10 N 刻度下的 μ·N；μ 是 Q0.15。 */
     [[nodiscard]] std::int64_t FrictionForceOf(std::int32_t InNormalForceRaw, std::uint16_t InFrictionRaw) noexcept
     {
         return Cbl::Kernel::Math::MulShiftRound(InNormalForceRaw, InFrictionRaw, 15U);
+    }
+
+    /**
+     * @brief 判定一个接触点是否参与预算，并按判定结果累加诊断位。
+     *
+     * @param InUp 参考 up 的原始分量（非零，调用方已回退）。
+     * @return 参与预算返回 true。
+     */
+    [[nodiscard]] bool EvaluateBudgetGate(const ContactHot& InHot,
+                                          const ContactCold& InCold,
+                                          const std::int64_t (&InUp)[3],
+                                          std::uint32_t InHysteresisSteps,
+                                          const ContactHot* InPreviousHot,
+                                          std::uint32_t InPreviousCount,
+                                          const SupportContext& InContext,
+                                          std::uint32_t& InOutFlags) noexcept
+    {
+        const bool SupportCapable{HasSurfaceFlag(InCold, SurfaceFlag::SupportCapable)};
+        if (!SupportCapable)
+        {
+            InOutFlags |= static_cast<std::uint32_t>(BudgetFlag::NotSupportCapable);
+        }
+
+        const std::int64_t facing{(static_cast<std::int64_t>(InHot.NormalX) * InUp[0]) +
+                                  (static_cast<std::int64_t>(InHot.NormalY) * InUp[1]) +
+                                  (static_cast<std::int64_t>(InHot.NormalZ) * InUp[2])};
+        const bool FacesUp{facing > 0};
+        if (!FacesUp)
+        {
+            InOutFlags |= static_cast<std::uint32_t>(BudgetFlag::NormalRejected);
+        }
+
+        const OneWayGateInput gateInput{
+            InContext.ActorVelocityX, InContext.ActorVelocityY, InContext.ActorVelocityZ, InContext.HasActorVelocity};
+        bool OneWayOk{true};
+        switch (EvaluateOneWayGate(InHot, InCold, gateInput))
+        {
+            case OneWayGate::Gated:
+                InOutFlags |= static_cast<std::uint32_t>(BudgetFlag::OneWayGated);
+                OneWayOk = false;
+                break;
+            case OneWayGate::MissingActorVelocity:
+                InOutFlags |= static_cast<std::uint32_t>(BudgetFlag::MissingActorVelocity);
+                OneWayOk = false;
+                break;
+            case OneWayGate::Open:
+            default:
+                break;
+        }
+
+        const bool Confirmed{KeyPresentIn(InPreviousHot, InPreviousCount, InHot.Key)};
+        if (!Confirmed && (InHysteresisSteps > 1U))
+        {
+            InOutFlags |= static_cast<std::uint32_t>(BudgetFlag::HysteresisDeferred);
+        }
+        return SupportCapable && OneWayOk && FacesUp && (Confirmed || (InHysteresisSteps <= 1U));
+    }
+
+    /** 按模型把 @p InTotalForce 分给参与点；不参与的点保持 0。 */
+    void DistributeNormalForce(BudgetModel InModel,
+                               std::int64_t InTotalForce,
+                               std::uint32_t InParticipantCount,
+                               BudgetPoint* InOutPoints,
+                               std::uint32_t InCount) noexcept
+    {
+        if (InParticipantCount == 0U)
+        {
+            return;
+        }
+        if (InModel == BudgetModel::StaticallyDeterminate)
+        {
+            for (std::uint32_t index = 0U; index < InCount; ++index)
+            {
+                if (InOutPoints[index].GateOpen != 0U)
+                {
+                    InOutPoints[index].NormalForceRaw = ClampToInt32(InTotalForce);
+                }
+            }
+            return;
+        }
+        if (InModel == BudgetModel::LoadShare)
+        {
+            const std::int64_t quotient{InTotalForce / static_cast<std::int64_t>(InParticipantCount)};
+            const std::int64_t remainder{InTotalForce % static_cast<std::int64_t>(InParticipantCount)};
+            std::uint32_t rank{0U};
+            for (std::uint32_t index = 0U; index < InCount; ++index)
+            {
+                if (InOutPoints[index].GateOpen == 0U)
+                {
+                    continue;
+                }
+                const std::int64_t share{quotient + (static_cast<std::int64_t>(rank) < remainder ? 1 : 0)};
+                InOutPoints[index].NormalForceRaw = ClampToInt32(share);
+                ++rank;
+            }
+        }
     }
 }  // namespace
 
@@ -73,16 +170,12 @@ namespace Cbl::Kernel::Contacts
         }
         OutBudget.HasPrevious = previousCount > 0U ? 1U : 0U;
 
-        // 方向感知门控（F4 / 规范 §9.4）：N_k 是「每点承担体重」的静态配重，只有朝向参考 up 的
-        // 法线才可能承担体重。up 全零回退到内核约定的 +Z（与 AggregateSupport 同口径）。门控只看
-        // 方向符号（dot(n, up) > 0），因此对任何正向场景（平地 / 斜坡 / 台阶 / 移动平台，其法线都
-        // 有正的 up 分量）逐位无影响；只有朝下（天花板 / 缝隙）的法线被剔除。
-        std::int64_t upX{InInput.Context.UpX};
-        std::int64_t upY{InInput.Context.UpY};
-        std::int64_t upZ{InInput.Context.UpZ};
-        if ((upX == 0) && (upY == 0) && (upZ == 0))
+        // 方向门控：N_k 是「每点承担体重」的静态配重，只有朝向参考 up 的法线才承担体重；up 全零回退
+        // 到内核约定的 +Z。门控只看方向符号，对法线有正 up 分量的正向场景逐位无影响。
+        std::int64_t up[3]{InInput.Context.UpX, InInput.Context.UpY, InInput.Context.UpZ};
+        if ((up[0] == 0) && (up[1] == 0) && (up[2] == 0))
         {
-            upZ = Math::DirectionUnitRaw;
+            up[2] = Math::DirectionUnitRaw;
         }
 
         std::uint32_t flags{0U};
@@ -101,51 +194,15 @@ namespace Cbl::Kernel::Contacts
             point.FrictionRaw = ResolveMaterialFriction(InInput.Context.MaterialFrictionRaw,
                                                         InInput.Context.MaterialFrictionCount,
                                                         static_cast<std::uint8_t>(cold.Material),
-                                                        static_cast<std::uint32_t>(EBudgetFlag::IdentityFriction),
+                                                        static_cast<std::uint32_t>(BudgetFlag::IdentityFriction),
                                                         flags);
 
-            const bool supportCapable{HasSurfaceFlag(cold, ESurfaceFlag::SupportCapable)};
-            if (!supportCapable)
-            {
-                flags |= static_cast<std::uint32_t>(EBudgetFlag::NotSupportCapable);
-            }
-            const std::int64_t facing{(static_cast<std::int64_t>(hot.NormalX) * upX) +
-                                      (static_cast<std::int64_t>(hot.NormalY) * upY) +
-                                      (static_cast<std::int64_t>(hot.NormalZ) * upZ)};
-            const bool facesUp{facing > 0};
-            if (!facesUp)
-            {
-                flags |= static_cast<std::uint32_t>(EBudgetFlag::NormalRejected);
-            }
-            const OneWayGateInput gateInput{InInput.Context.ActorVelocityX,
-                                            InInput.Context.ActorVelocityY,
-                                            InInput.Context.ActorVelocityZ,
-                                            InInput.Context.HasActorVelocity};
-            bool oneWayOk{true};
-            switch (EvaluateOneWayGate(hot, cold, gateInput))
-            {
-                case EOneWayGate::Gated:
-                    flags |= static_cast<std::uint32_t>(EBudgetFlag::OneWayGated);
-                    oneWayOk = false;
-                    break;
-                case EOneWayGate::MissingActorVelocity:
-                    flags |= static_cast<std::uint32_t>(EBudgetFlag::MissingActorVelocity);
-                    oneWayOk = false;
-                    break;
-                case EOneWayGate::Open:
-                default:
-                    break;
-            }
-            const bool confirmed{KeyPresentIn(InInput.Previous.Hot, previousCount, hot.Key)};
-            if (!confirmed && (hysteresisSteps > 1U))
-            {
-                flags |= static_cast<std::uint32_t>(EBudgetFlag::HysteresisDeferred);
-            }
-            // 刻意比 AggregateSupport 多两道门：@c facesUp（F4 方向感知，配重只由朝向参考 up 的法线
-            // 承担）与 @c confirmed（去抖）。聚合层不承担体重分配，因此不需要这两条；差异是有意的，
-            // 不是两份实现漂移。共用的 @c OneWay 相对速度门控由 Detail::EvaluateOneWayGate 单点提供。
+            // 刻意比 AggregateSupport 多两道门：朝向参考 up 的法线、以及两帧去抖。聚合层不分配体重，不需要。
             point.GateOpen =
-                (supportCapable && oneWayOk && facesUp && (confirmed || (hysteresisSteps <= 1U))) ? 1U : 0U;
+                EvaluateBudgetGate(
+                    hot, cold, up, hysteresisSteps, InInput.Previous.Hot, previousCount, InInput.Context, flags)
+                    ? 1U
+                    : 0U;
         }
         OutBudget.PointCount = currentCount;
         InsertionSort(OutBudget.Points,
@@ -165,7 +222,7 @@ namespace Cbl::Kernel::Contacts
 
         std::int64_t totalForce{0};
         const double mass{InInput.Config.MassKilograms};
-        if ((mass > 0.0) && (participantCount > 0U) && (InInput.Config.Model < EBudgetModel::Count))
+        if ((mass > 0.0) && (participantCount > 0U) && (InInput.Config.Model < BudgetModel::Count))
         {
             totalForce = QuantizeForceRaw(mass * InInput.Config.Gravity);
             if (totalForce < 0)
@@ -173,42 +230,12 @@ namespace Cbl::Kernel::Contacts
                 totalForce = 0;
             }
         }
-        if (InInput.Config.Model >= EBudgetModel::Count)
+        if (InInput.Config.Model >= BudgetModel::Count)
         {
-            flags |= static_cast<std::uint32_t>(EBudgetFlag::InvalidModel);
+            flags |= static_cast<std::uint32_t>(BudgetFlag::InvalidModel);
         }
 
-        // 分配：StaticallyDeterminate 每点全重；LoadShare 平摊，余数按 key 升序补给前 r 个点。
-        if (participantCount > 0U)
-        {
-            const std::int64_t force{totalForce};
-            if (InInput.Config.Model == EBudgetModel::StaticallyDeterminate)
-            {
-                for (std::uint32_t index = 0U; index < currentCount; ++index)
-                {
-                    if (OutBudget.Points[index].GateOpen != 0U)
-                    {
-                        OutBudget.Points[index].NormalForceRaw = ClampToInt32(force);
-                    }
-                }
-            }
-            else if (InInput.Config.Model == EBudgetModel::LoadShare)
-            {
-                const std::int64_t quotient{force / static_cast<std::int64_t>(participantCount)};
-                const std::int64_t remainder{force % static_cast<std::int64_t>(participantCount)};
-                std::uint32_t rank{0U};
-                for (std::uint32_t index = 0U; index < currentCount; ++index)
-                {
-                    if (OutBudget.Points[index].GateOpen == 0U)
-                    {
-                        continue;
-                    }
-                    const std::int64_t share{quotient + (static_cast<std::int64_t>(rank) < remainder ? 1 : 0)};
-                    OutBudget.Points[index].NormalForceRaw = ClampToInt32(share);
-                    ++rank;
-                }
-            }
-        }
+        DistributeNormalForce(InInput.Config.Model, totalForce, participantCount, OutBudget.Points, currentCount);
 
         std::int64_t total{0};
         std::int64_t traction{0};
@@ -230,10 +257,10 @@ namespace Cbl::Kernel::Contacts
 
         if (participantCount == 0U)
         {
-            flags |= static_cast<std::uint32_t>(EBudgetFlag::NoParticipants);
+            flags |= static_cast<std::uint32_t>(BudgetFlag::NoParticipants);
         }
 
-        // 牵引消耗记账（规范 §9.4 表）。
+        // 牵引消耗记账。
         const double gravity{InInput.Config.Gravity};
         const std::int64_t accelerationRaw{
             QuantizeForceRaw(mass > 0.0 ? mass * InInput.Config.RequestedAcceleration : 0.0)};
@@ -252,7 +279,7 @@ namespace Cbl::Kernel::Contacts
         OutBudget.Traction.RemainingRaw = ClampToInt32(remaining);
         if (consumed > static_cast<std::int64_t>(OutBudget.Traction.AvailableRaw))
         {
-            flags |= static_cast<std::uint32_t>(EBudgetFlag::TractionOverBudget);
+            flags |= static_cast<std::uint32_t>(BudgetFlag::TractionOverBudget);
         }
         OutBudget.Traction.Flags = flags;
         OutBudget.Flags = flags;

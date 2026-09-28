@@ -6,26 +6,9 @@
  * @file Support.h
  * @brief 支撑判定与接触聚合：策略（@ref SupportPolicy）与聚合结果（@ref SupportFrame）。
  *
- * **策略**：反作用形式、坡度余弦、台阶高、皮肤厚度、去抖与去穿透（规范附录 A）。内核不做三角：
- * 坡度阈值以设计期给定的余弦 @c MaxSlopeCosRaw（Q0.15）表达，宿主或离线烘焙工具负责把角度换成
- * 余弦。所有长度都是 1/2^24 m 的定标整数，与接触契约同刻度；速率是 1/2^24 m/s。
- *
- * **聚合**：@ref AggregateSupport 把一份接触列表（含上一 tick 的列表）聚合成支撑帧，是纯函数、
- * 无持久状态。迟滞与去抖所需的「上一 tick」信息从双缓冲的上一份碰撞快照里按 @ref ContactKey 取，
- * 因此同一 (current, previous, policy, context) 必然给出逐位相同的 @ref SupportFrame。本层只给
- * 出 @c ContactBudget 分配所需的归一化法向份额，**不做**法向力分配，也不施加任何反作用。
- *
- * 关键判定（详见 @ref SupportFrame 与 @ref ESupportQuality 的成员注释）：
- *   - 聚合法线只由真实接触法线做严格凸组合，绝不掺入世界上方向（N11）；定点舍入越界时回退到
- *     最贴近的接触法线并置 @c ConeClamped；
- *   - 去抖帧数钳到 2（更大值需要多帧历史，会引入新的持久状态并污染回放确定性）；
- *   - @c OneWay 接触按**相对速度**门控，未提供角色速度时保守剔除（不要用 @c dot(SurfaceVelocity, n)
- *     近似，它会把「角色自己撞上去」误判为放行）；
- *   - 材质摩擦表缺失时 @c mu 取中性占位 1.0 并置 @c IdentityFriction，宿主必须用真实材质表覆盖。
- *
- * @warning **与原始说明的偏离（已获批准）**：@c SupportPolicy::MaxStepHeight 由 @c std::uint16_t 改为
- *          @c std::uint32_t。uint16 在 1/2^24 m 刻度下量程只有 65535/2^24 ≈ 3.9 mm，连一个脚趾台阶
- *          都表达不了（0.3 m ⇒ raw = 5,033,165；1.0 m ⇒ raw = 16,777,216）；改为 uint32 后量程 256 m。
+ * 内核不做三角：可站立坡度以设计期给定的余弦 @c MaxSlopeCosRaw（Q0.15）表达。
+ * 聚合是纯函数：同一 (current, previous, policy, context) 必然给出逐位相同的 @ref SupportFrame。
+ * 本层只给出 @c ContactBudget 分配所需的归一化法向份额，不分配法向力，也不施加反作用。
  */
 
 #pragma once
@@ -40,11 +23,34 @@
 
 namespace Cbl::Kernel::Contacts
 {
-    /** 支撑判定策略；逐角色配置。 */
+    // 设计期默认值：长度 1/2^24 m、速率 1/2^24 m/s、坡度余弦 Q0.15；逐个物理量只保留一份字面量。
+
+    /** 名义探针半径，1/2^24 m；0.3 m。默认皮肤厚度由它派生。 */
+    inline constexpr std::int32_t DefaultProbeRadiusRaw{5033165};
+
+    /** 可站立坡度 45° 的余弦，Q0.15，即 0.7071 × 2^15 的舍入值。 */
+    inline constexpr std::int16_t DefaultMaxSlopeCosRaw{23170};
+
+    /** 最大台阶高，1/2^24 m；0.3 m。 */
+    inline constexpr std::uint32_t DefaultMaxStepHeightRaw{5033165U};
+
+    /** 皮肤厚度，1/2^24 m；名义半径的 10%，约 3 cm。 */
+    inline constexpr std::int32_t DefaultSkinWidthRaw{503316};
+
+    inline constexpr std::uint32_t DefaultHysteresisSteps{2U};
+
+    /** 迟滞深度，1/2^24 m；2 cm。 */
+    inline constexpr std::int32_t DefaultHysteresisDepthRaw{335544};
+
+    /** 去穿透速率上限，1/2^24 m/s；4 m/s。 */
+    inline constexpr std::int32_t DefaultMaxRecoverySpeedRaw{67108864};
+
+    inline constexpr std::uint32_t DefaultMaxSlides{4U};
+
+    /** 逐角色配置。 */
     struct SupportPolicy
     {
-        /** 支撑反作用形式。 */
-        ESupportReaction Reaction{ESupportReaction::Impulse};
+        SupportReaction Reaction{SupportReaction::Impulse};
 
         /** 显式保留字段：占据 @c Reaction（1 字节）与 @c MaxSlopeCosRaw（2 字节对齐）之间的 1 字节对齐空洞。 */
         std::uint8_t Reserved0{0U};
@@ -53,29 +59,24 @@ namespace Cbl::Kernel::Contacts
          * 可站立坡度的最大余弦，Q0.15（设计期给定）。
          * 0.7071（45°）⇒ raw = 23170；1.0 无法精确表示，实际最大 32767（≈0.99997）。
          */
-        std::int16_t MaxSlopeCosRaw{23170};
+        std::int16_t MaxSlopeCosRaw{DefaultMaxSlopeCosRaw};
 
-        /**
-         * 最大台阶高，1/2^24 m。
-         *
-         * 样例：0.3 m ⇒ raw = 5,033,165；1.0 m ⇒ raw = 16,777,216。
-         */
-        std::uint32_t MaxStepHeight{5033165U};
+        /** 最大台阶高，1/2^24 m。 */
+        std::uint32_t MaxStepHeight{DefaultMaxStepHeightRaw};
 
         /** 皮肤厚度，1/2^24 m；默认取探针半径的 10%（见 @ref MakeSkinWidthForRadius）。 */
-        std::int32_t SkinWidth{503316};
+        std::int32_t SkinWidth{DefaultSkinWidthRaw};
 
-        /** 接触去抖帧数；默认 2（规范附录 A）。 */
-        std::uint32_t HysteresisSteps{2U};
+        /** 接触去抖帧数；本层上限为 @ref MaxSupportedHysteresisSteps。 */
+        std::uint32_t HysteresisSteps{DefaultHysteresisSteps};
 
-        /** 迟滞深度，1/2^24 m；默认 2 cm（规范附录 A）。 */
-        std::int32_t HysteresisDepth{335544};
+        /** 迟滞深度，1/2^24 m；2 cm。 */
+        std::int32_t HysteresisDepth{DefaultHysteresisDepthRaw};
 
-        /** 去穿透速率上限，1/2^24 m/s；默认 4 m/s（工程默认，规范未给）。 */
-        std::int32_t MaxRecoverySpeed{67108864};
+        /** 去穿透速率上限，1/2^24 m/s；4 m/s。 */
+        std::int32_t MaxRecoverySpeed{DefaultMaxRecoverySpeedRaw};
     };
 
-    /** @note 实测 24 字节、4 字节对齐；带 @c Reserved 的显式字段吸收了全部隐式填充。 */
     static_assert(Math::HasSizeAndAlign<SupportPolicy, 24U, 4U>(), "支撑策略必须是 24 字节，按 4 字节对齐");
     static_assert(offsetof(SupportPolicy, Reaction) == 0U, "字段偏移被冻结");
     static_assert(offsetof(SupportPolicy, Reserved0) == 1U, "字段偏移被冻结");
@@ -86,17 +87,14 @@ namespace Cbl::Kernel::Contacts
     static_assert(offsetof(SupportPolicy, HysteresisDepth) == 16U, "字段偏移被冻结");
     static_assert(offsetof(SupportPolicy, MaxRecoverySpeed) == 20U, "字段偏移被冻结");
     static_assert(Math::IsPodContract<SupportPolicy>(), "支撑策略必须可平凡复制且标准布局");
-    // 量程说明（**不要**写成 static_assert 比较）：0.3 m ⇒ raw = 5,033,165；1.0 m ⇒ raw = 16,777,216，
-    // 二者都远超 uint16 上限 65,535。这类"因类型范围恒真"的比较会被 GCC 的 -Werror=type-limits 直接
-    // 拒绝编译（MSVC 不报，属于"本地过、CI 炸"），因此类型守卫改成 sizeof 断言 + 运行期读回：
-    static_assert(sizeof(SupportPolicy::MaxStepHeight) == sizeof(std::uint32_t),
+    // 不能写成 static_assert 的范围比较：0.3 m 与 1.0 m 的 raw 都远超 uint16 上限，这类「因类型范围恒真」
+    // 的比较会被 GCC 的 -Werror=type-limits 直接拒绝编译（MSVC 不报），因此类型守卫改用类型断言。
+    static_assert(std::is_same_v<decltype(SupportPolicy::MaxStepHeight), std::uint32_t>,
                   "MaxStepHeight 必须是 uint32：uint16 在 1/2^24 m 刻度下量程只有 ≈3.9 mm");
-    // 运行期回归守卫见 ContactContract.SupportPolicyStepHeightRejectsUint16（量化 0.3/1.0 m → 写入 → 读回）。
 
     /**
      * @brief 探针半径对应的皮肤厚度（半径的 10%，整数除法）。
      *
-     * @param InRadiusRaw 探针半径，1/2^24 m。
      * @return 皮肤厚度，1/2^24 m。
      */
     [[nodiscard]] constexpr std::int32_t MakeSkinWidthForRadius(std::int32_t InRadiusRaw) noexcept
@@ -105,37 +103,29 @@ namespace Cbl::Kernel::Contacts
     }
 
     /**
-     * @brief 默认支撑策略：反作用冲量、2 帧去抖、2 cm 迟滞。
+     * @brief 默认支撑策略。
      *
-     * 皮肤厚度按名义探针半径 0.3 m（raw = 5,033,165）取 10% ⇒ 503,316（≈3 cm）；
-     * 实际使用时请用 @ref MakeSkinWidthForRadius 按真实半径覆盖。
-     *
-     * @return 默认策略。
+     * 皮肤厚度取名义探针半径的 10%；实际使用时应用 @ref MakeSkinWidthForRadius 按真实半径覆盖。
      */
     [[nodiscard]] constexpr SupportPolicy MakeDefaultSupportPolicy() noexcept
     {
         SupportPolicy policy{};
-        policy.Reaction = ESupportReaction::Impulse;
-        policy.MaxSlopeCosRaw = 23170;
-        policy.MaxStepHeight = 5033165U;
-        policy.SkinWidth = MakeSkinWidthForRadius(5033165);
-        policy.HysteresisSteps = 2U;
-        policy.HysteresisDepth = 335544;
-        policy.MaxRecoverySpeed = 67108864;
+        policy.Reaction = SupportReaction::Impulse;
+        policy.MaxSlopeCosRaw = DefaultMaxSlopeCosRaw;
+        policy.MaxStepHeight = DefaultMaxStepHeightRaw;
+        policy.SkinWidth = MakeSkinWidthForRadius(DefaultProbeRadiusRaw);
+        policy.HysteresisSteps = DefaultHysteresisSteps;
+        policy.HysteresisDepth = DefaultHysteresisDepthRaw;
+        policy.MaxRecoverySpeed = DefaultMaxRecoverySpeedRaw;
         return policy;
     }
 
-    /** 支撑多边形顶点上限（规范 §9.12 的 @c SupportPolygon 由本层给出几何）。 */
     inline constexpr std::uint32_t MaxSupportPolygonVertices{8U};
 
-    /** 单个 actor 参与聚合的接触上限，等于 @ref MaxContactsPerActor。 */
     inline constexpr std::uint32_t MaxSupportContacts{MaxContactsPerActor};
 
     /** 本层支持的最大去抖帧数；更大值需要多帧历史（新的持久状态）。 */
     inline constexpr std::uint32_t MaxSupportedHysteresisSteps{2U};
-
-    /** 中性摩擦系数：Q0.15 的 1.0（int16 无法表示 32768，取最大可表示值）。 */
-    inline constexpr std::uint16_t IdentityFrictionRaw{32767U};
 
     /**
      * 支撑质量；判定谓词优先级 Unsupported -> Dynamic -> Stable -> Marginal：
@@ -144,25 +134,19 @@ namespace Cbl::Kernel::Contacts
      *   - @c Stable：非动态的支撑接触数 ≥ 3，且 @c MaxSlopeCosRaw ≥ @c policy.MaxSlopeCosRaw；
      *   - @c Marginal：其余（1-2 个接触，或坡度超限但仍有接触）。
      */
-    enum class ESupportQuality : std::uint8_t
+    enum class SupportQuality : std::uint8_t
     {
-        /** 无通过门控的支撑接触。 */
         Unsupported = 0U,
 
-        /** 有支撑接触，但全部支撑来自动态表面。 */
         Dynamic = 1U,
 
-        /** ≥ 3 个非动态支撑接触，且坡度在策略允许范围内。 */
         Stable = 2U,
 
-        /** 其余：1-2 个接触，或坡度超限但仍有接触。 */
         Marginal = 3U,
     };
 
-    /** 支撑帧诊断标志位掩码。 */
-    enum class ESupportFlag : std::uint32_t
+    enum class SupportFlag : std::uint32_t
     {
-        /** 无标志。 */
         None = 0U,
 
         /** 聚合法线被兜底钳回接触锥（定点舍入越界）。 */
@@ -199,16 +183,15 @@ namespace Cbl::Kernel::Contacts
         MissingActorVelocity = 1024U,
     };
 
-    /** @return 标志位 @p InFlag 是否置位。 */
-    [[nodiscard]] constexpr bool HasSupportFlag(std::uint32_t InFlags, ESupportFlag InFlag) noexcept
+    [[nodiscard]] constexpr bool HasSupportFlag(std::uint32_t InFlags, SupportFlag InFlag) noexcept
     {
         return (InFlags & static_cast<std::uint32_t>(InFlag)) != 0U;
     }
 
     /**
-     * @brief 牵引基：B5 做 @c ContactBudget 法向力分配所需的量（规范 §9.4）。
+     * @brief 牵引基：@c ContactBudget 做法向力分配所需的量。
      *
-     * @c sum(mu_k * N_k) 在 B5 由本结构重建：@c N_k = N_total * w_k / sum(w_k)，因此
+     * @c sum(mu_k * N_k) 由本结构重建：@c N_k = N_total * w_k / sum(w_k)，因此
      * @c sum(mu_k * N_k) = N_total * sum(mu_k * w_k) / sum(w_k)。本层不分配 @c N_k。
      */
     struct TractionBasis
@@ -222,11 +205,10 @@ namespace Cbl::Kernel::Contacts
         /** 可牵引（@c SupportCapable 且通过门控）的接触数。 */
         std::uint32_t ContactCount{0U};
 
-        /** 参与聚合的接触数（含不可牵引者），便于 B5 交叉校验。 */
+        /** 参与聚合的接触数（含不可牵引者），便于交叉校验。 */
         std::uint32_t ParticipantCount{0U};
     };
 
-    /** @note 实测 16 字节、4 字节对齐。 */
     static_assert(Math::HasSizeAndAlign<TractionBasis, 16U, 4U>(), "牵引基必须是 16 字节，按 4 字节对齐");
     static_assert(offsetof(TractionBasis, SumWeightRaw) == 0U, "字段偏移被冻结");
     static_assert(offsetof(TractionBasis, SumFrictionWeightRaw) == 4U, "字段偏移被冻结");
@@ -235,13 +217,12 @@ namespace Cbl::Kernel::Contacts
     static_assert(Math::IsPodContract<TractionBasis>(), "牵引基必须可平凡复制且标准布局");
 
     /**
-     * @brief 支撑帧：一份接触列表的聚合结果（POD，布局被 static_assert 冻结）。
+     * @brief 支撑帧：一份接触列表的聚合结果。
      *
-     * 字段全部是定标整数：法线与切基 Q0.15，法向份额 Q0.15，摩擦份额 Q0.30，位置 1/2^24 m，
      * 多边形顶点是切平面内、相对 @ref OriginX/Y/Z 的 1/2^24 m 坐标。
      *
      * @note 每个 @c Reserved 字段都占据一处真实的隐式对齐空洞，因此「同一内容 ⇒ 逐位相同字节」
-     *       不依赖具体编译器；字段注释里各自标明了它吸收的是哪一处空洞。
+     *       不依赖具体编译器。
      */
     struct SupportFrame
     {
@@ -266,7 +247,7 @@ namespace Cbl::Kernel::Contacts
         /** 通过门控的 @c SupportCapable 接触数。 */
         std::uint32_t SupportContactCount{0U};
 
-        /** 诊断标志位掩码，取值见 @ref ESupportFlag。 */
+        /** 诊断标志位掩码，取值见 @ref SupportFlag。 */
         std::uint32_t Flags{0U};
 
         /** 切平面基向量 U 的 X 分量，Q0.15。 */
@@ -316,8 +297,8 @@ namespace Cbl::Kernel::Contacts
         /** 是否着地：去抖后仍有参与接触则为 1。 */
         std::uint8_t Grounded{0U};
 
-        /** 支撑质量，取值见 @ref ESupportQuality。 */
-        std::uint8_t SupportQuality{static_cast<std::uint8_t>(ESupportQuality::Unsupported)};
+        /** 支撑质量，取值见 @ref SupportQuality。 */
+        std::uint8_t SupportQuality{static_cast<std::uint8_t>(SupportQuality::Unsupported)};
 
         /** 支撑多边形顶点数，取值 [0, @ref MaxSupportPolygonVertices]。 */
         std::uint8_t PolygonVertexCount{0U};
@@ -329,7 +310,6 @@ namespace Cbl::Kernel::Contacts
         std::uint32_t Reserved3{0U};
     };
 
-    /** @note 实测 160 字节、8 字节对齐、无隐式填充。 */
     static_assert(Math::HasSizeAndAlign<SupportFrame, 160U, 8U>(),
                   "支撑帧必须是 160 字节，按 8 字节对齐（含 int64 与 8 字节成员）");
     static_assert(offsetof(SupportFrame, NormalX) == 0U, "字段偏移被冻结");
@@ -358,8 +338,7 @@ namespace Cbl::Kernel::Contacts
     /**
      * @brief 聚合的输入上下文：参考 up 轴、角色速度与可选材质摩擦表。
      *
-     * 全部字段都有中性默认：@c Up 全 0 时回退到**内核坐标约定**的 +Z（HostConvention.h 明写内核恒为
-     * 右手系、Z 向上，这是约定而不是「发明法线」）；没有角色速度时 @c OneWay 门控保守剔除。
+     * @c Up 全 0 时回退到内核约定的 +Z；没有角色速度时 @c OneWay 门控保守剔除。
      */
     struct SupportContext
     {
@@ -384,7 +363,6 @@ namespace Cbl::Kernel::Contacts
         /** 角色速度 Z，1/2^16 m/s。 */
         std::int32_t ActorVelocityZ{0};
 
-        /** 材质摩擦表条目数。 */
         std::uint32_t MaterialFrictionCount{0U};
 
         /** 材质摩擦表（索引 = @ref ContactCold::Material，值 Q0.15）；空表示 mu = 1.0（中性占位）。 */
@@ -403,7 +381,6 @@ namespace Cbl::Kernel::Contacts
         std::uint32_t Reserved4{0U};
     };
 
-    /** @note 实测 40 字节、8 字节对齐、无隐式填充。 */
     static_assert(sizeof(SupportContext) == 40U, "支撑上下文必须是 40 字节");
     static_assert(offsetof(SupportContext, MaterialFrictionCount) == 20U, "字段偏移被冻结");
     static_assert(offsetof(SupportContext, HasActorVelocity) == 32U, "字段偏移被冻结");
@@ -413,13 +390,9 @@ namespace Cbl::Kernel::Contacts
     /**
      * @brief 把一份接触列表（含上一 tick 的列表）聚合为支撑帧；纯函数、无持久状态。
      *
-     * @param InCurrent 本 tick 某 actor 的接触段（热/冷配对）。
-     * @param InPrevious 上一 tick 同一 actor 的接触段；用于迟滞与去抖，可为空段。
-     * @param InPolicy 支撑判定策略（坡度余弦、去抖帧数、迟滞深度、皮肤厚度、反作用）。
+     * @param InPrevious 上一 tick 同一 actor 的接触段；可为空段。
      * @param OutFrame 输出支撑帧；函数总会完整写入（空输入写全零帧）。
-     * @param InContext 参考 up 轴、角色速度与材质摩擦表；默认中性上下文。
-     * @return @c OutFrame.Grounded != 0，便于调用方直接分支。
-     * @note 结果与 @c InCurrent / @c InPrevious 内的接触顺序无关（内部按 @ref ContactKey 排序）。
+     * @note 结果与两侧接触在数组内的顺序无关（内部按 @ref ContactKey 排序）。
      * @note 迟滞 / 去抖的无状态语义：@c Confirmed 表示本帧存在且（上一帧按 @ref ContactKey 匹配到，
      *       或 @c HysteresisSteps ≤ 1）；@c Retained 表示仅上一帧存在且上一帧穿透 ≥ @c HysteresisDepth，
      *       最多保留 1 帧。首次调用（无上一 tick）⇒ 没有任何 @c Confirmed。
@@ -433,8 +406,6 @@ namespace Cbl::Kernel::Contacts
 
     /**
      * @brief 把支撑帧重置为全零帧（@c SupportQuality = Unsupported）。
-     *
-     * @param OutFrame 目标帧。
      */
     void ResetSupportFrame(SupportFrame& OutFrame) noexcept;
 }  // namespace Cbl::Kernel::Contacts

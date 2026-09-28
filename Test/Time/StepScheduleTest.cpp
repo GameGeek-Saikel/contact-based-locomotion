@@ -31,12 +31,12 @@ namespace Cbl::Tests
     // steps(k) = floor((k+1)·P/T) − floor(k·P/T)：逐 tick 累加必须等于闭式总数。
     TEST(StepSchedule, PerTickStepsSumToClosedFormTotal)
     {
-        const std::uint32_t physics_rates[]{Physics60, Physics90, Physics240};
-        const std::uint32_t tick_rates[]{20U, 60U, 64U, 128U};
+        const std::uint32_t PhysicsRates[]{Physics60, Physics90, Physics240};
+        const std::uint32_t TickRates[]{20U, 60U, 64U, 128U};
 
-        for (const std::uint32_t physics : physics_rates)
+        for (const std::uint32_t physics : PhysicsRates)
         {
-            for (const std::uint32_t tick : tick_rates)
+            for (const std::uint32_t tick : TickRates)
             {
                 std::uint64_t accumulated{0U};
                 for (std::uint64_t index = 0U; index < 2000U; ++index)
@@ -48,7 +48,7 @@ namespace Cbl::Tests
         }
     }
 
-    // 同一总时长，四档提交率得到相同的物理步数——这是「技巧可迁移」的根。
+    // 同一总时长下，四档提交率得到相同的物理步数。
     TEST(StepSchedule, SubmissionRateDoesNotChangeStepCount)
     {
         for (const std::uint32_t tick : {20U, 60U, 64U, 128U})
@@ -74,7 +74,7 @@ namespace Cbl::Tests
         EXPECT_EQ(accumulated, (100000ULL * static_cast<std::uint64_t>(Physics60)) / 64U);
     }
 
-    // 物理率低于提交率时，某些 tick 应当是 0 步：这正是"提交率不等于物理率"的体现。
+    // 物理率低于提交率时，某些 tick 为 0 步。
     TEST(StepSchedule, AllowsZeroStepTicksWhenSubmissionIsFaster)
     {
         EXPECT_EQ(GetPhysicsStepsForTick(Physics60, 128U, 0U), 0U);

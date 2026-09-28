@@ -4,14 +4,10 @@
 
 /**
  * @file HostHarness.h
- * @brief 宿主一致性套件（Test/Host）的场景构造：参考世界、角色步进与扫掠驱动。
+ * @brief 宿主一致性套件的场景构造：参考世界、角色步进与扫掠驱动。
  *
- * 只服务测试：把参考几何适配器（Demo/Host/Geometry）与内核拼成可断言的闭环。所有场景都用
- * 1/2^24 m 定标整数构造（助手在 @ref RawQuantities.h），坐标取 1/4 m 的整数倍——这样
- * Unreal 的 1 uu = 1/100 m 尺度（25 uu = 0.25 m）可以逐位往返，见 @ref ConventionConsistencyTest。
- *
- * 本文件只加「场景 + 适配器驱动」这一层：求解与物理步的装配在 @ref ContactSolveSupport.h，
- * 状态机驱动在 @ref SlideSupport.h。验收套件因此不必包含本文件。
+ * 场景坐标用 1/2^24 m 定标整数构造，且取 1/4 m 的整数倍——这样 Unreal 的 1 uu = 1/100 m
+ * 尺度（25 uu = 0.25 m）可以逐位往返。
  */
 
 #pragma once
@@ -35,10 +31,9 @@
 namespace Cbl::Tests
 {
     /**
-     * @return 一块水平地面：顶面 z = 0，覆盖 [-half, half]^2，可支撑。
+     * @return 一块水平地面：顶面 z = 0，覆盖 [-half, half]^2。
      *
-     * 前置条件：@p InHalfMeters 取整米（用 @ref RawMeters 的整米口径），
-     * 底面固定在 z = −1 m，因此角色不可能从下方绕进地面。
+     * @p InHalfMeters 取整米；底面固定在 z = −1 m，角色无法从下方绕进地面。
      */
     [[nodiscard]] inline HostGeometry::ReferenceWorld MakeFlatGround(std::int64_t InHalfMeters,
                                                                      std::uint32_t InPrimitiveId = 1U) noexcept
@@ -54,11 +49,10 @@ namespace Cbl::Tests
     }
 
     /**
-     * @brief 加一座从 @p InX0Meters 起、@p InRunMeters 水平 / @p InRiseMeters 竖直的斜坡。
+     * @brief 加一座从 @p InX0Meters 起、水平 @p InRunMeters / 竖直 @p InRiseMeters 的斜坡。
      *
-     * 平面 z = z0 + (rise/run)·(x − x0)，覆盖 x ∈ [x0, x0+run]、y ∈ [0, span]；
-     * 起点高度取 z0 = @p InX0Meters 米（不是 0）；法线 ∝ (−rise, 0, run)，
-     * 即坡度角 θ 满足 tanθ = rise/run。run = rise ⇒ 恰好 45°。
+     * 平面 z = z0 + (rise/run)·(x − x0)，其中起点高度 z0 取 @p InX0Meters 米（不是 0）；
+     * 法线 ∝ (−rise, 0, run)。run = rise ⇒ 恰好 45°。
      */
     [[nodiscard]] inline bool AddRamp(HostGeometry::ReferenceWorld& InOutWorld,
                                       std::int64_t InX0Meters,
@@ -87,7 +81,7 @@ namespace Cbl::Tests
         return first && second;
     }
 
-    /** @return 一个从 @p InX 起的水平台阶：顶面高度 @p InTopRaw，竖直立面在 @p InX。 */
+    /** @return 一个从 @p InX 米起的水平台阶：顶面高度 @p InTopRaw，单位 1/2^24 m。 */
     [[nodiscard]] inline bool AddStep(HostGeometry::ReferenceWorld& InOutWorld,
                                       std::int64_t InX,
                                       std::int64_t InTopRaw,
@@ -108,37 +102,25 @@ namespace Cbl::Tests
         Physics::VelocityVector FinalVelocity{};
 
         /**
-         * 最低的**状态**高度，单位 m（探针中心 = 状态高度 + @c ProbeOffset）。
+         * 最低的状态高度，单位 m（探针中心 = 状态高度 + @c ProbeOffset）。
          *
-         * 口径：@c min(入口状态高度, 运行期间每一步的状态高度)。零步运行时因此等于入口高度——
-         * 定义明确，调用方的比较不会退化成恒真。
+         * 口径：@c min(入口状态高度, 每一步的状态高度)——零步运行时因此等于入口高度。
          */
         double MinPositionZ{0.0};
 
         /** 运行期间水平速率峰值，单位 m/s。 */
         double MaxHorizontalSpeed{0.0};
 
-        /** 运行期间着地帧数。 */
         std::uint32_t GroundedFrames{0U};
 
-        /** 运行期间的物理步数。 */
         std::uint32_t Steps{0U};
     };
 
     /**
      * @brief 用参考世界推进一个角色若干物理步。
      *
-     * 前置条件：@p InConfig 的探针半径与传入场景一致（统一取 @ref ProbeRadiusRaw），
-     * 否则「世界里的探针」与「本函数查询用的探针」几何不同，结果无法解释。
-     *
-     * @param InOutCharacter 角色。
-     * @param InWorld 世界。
-     * @param InConfig 配置。
-     * @param InSteps 步数；为 0 时只汇总入口状态（见 @ref CharacterRunReport::MinPositionZ）。
-     * @param InBaseImpulse 每步的主动冲量（默认零：只留被动支撑）。
-     * @param InMedium 介质。
-     * @param InPowerBudgetWatts 功率预算。
-     * @return 可观测汇总。
+     * 前置条件：@p InConfig 的探针半径必须与传入场景一致（统一取 @ref ProbeRadiusRaw），
+     * 否则「世界里的探针」与查询用的探针几何不同，结果无法解释。@p InSteps 为 0 时只汇总入口状态。
      */
     [[nodiscard]] inline CharacterRunReport RunCharacter(
         HostGeometry::ReferenceCharacter& InOutCharacter,
@@ -152,7 +134,7 @@ namespace Cbl::Tests
         CharacterRunReport report{};
         report.Steps = InSteps;
         // 入口样本计入最低高度：否则零步运行会留下「未观测」的哨兵值，调用方的比较恒真。
-        double min_position_z{Math::DequantizePosition(InOutCharacter.State.PositionZ)};
+        double MinPositionZ{Math::DequantizePosition(InOutCharacter.State.PositionZ)};
         for (std::uint32_t step = 0U; step < InSteps; ++step)
         {
             (void)HostGeometry::StepReferenceCharacter(
@@ -164,25 +146,20 @@ namespace Cbl::Tests
                 report.MaxHorizontalSpeed = horizontal;
             }
             const double z{Math::DequantizePosition(InOutCharacter.State.PositionZ)};
-            if (z < min_position_z)
+            if (z < MinPositionZ)
             {
-                min_position_z = z;
+                MinPositionZ = z;
             }
             if (InOutCharacter.Frame.Grounded != 0U)
             {
                 ++report.GroundedFrames;
             }
         }
-        report.MinPositionZ = min_position_z;
+        report.MinPositionZ = MinPositionZ;
         report.FinalVelocity = Physics::GetVelocity(InOutCharacter.State);
         return report;
     }
 
-    /**
-     * @return 一个初速度为零、给定位置与质量的参考角色。
-     *
-     * 静置高度取 @ref ProbeRadiusRaw 反量化后的 0.3 m（探针恰好触地）。
-     */
     [[nodiscard]] inline HostGeometry::ReferenceCharacter MakeCharacterAt(double InX,
                                                                           double InY,
                                                                           double InZ,
@@ -201,13 +178,8 @@ namespace Cbl::Tests
     /**
      * @brief 用适配器的解析扫掠驱动内核 collide-and-slide 状态机。
      *
-     * @param InWorld 世界。
-     * @param InConfig 滑动配置。
-     * @param InStart 起点，1/2^24 m。
-     * @param InDisplacement 期望位移，1/2^24 m。
-     * @param InRadiusRaw 探针半径，1/2^24 m；前置条件是与 @ref InConfig 同源的
-     *        @ref ProbeRadiusRaw（该常量是向零截断值 5033164，重新推导 0.3 m 会得到别的数）。
-     * @return 滑动结果。
+     * @p InStart 与 @p InDisplacement 单位 1/2^24 m；@p InRadiusRaw 必须取 @ref ProbeRadiusRaw
+     * （向零截断值 5033164，重新推导 0.3 m 会得到别的数）。
      */
     [[nodiscard]] inline Contacts::SlideResult RunSlide(const HostGeometry::ReferenceWorld& InWorld,
                                                         const Contacts::SlideConfig& InConfig,
@@ -225,10 +197,10 @@ namespace Cbl::Tests
     }
 
     /** 把适配器产出的一条接触按内核契约写进快照（供支撑帧断言）。 */
-    [[nodiscard]] inline Contacts::EContactPushResult PushRefContact(Contacts::CollisionSnapshot& InOutSnapshot,
-                                                                     std::uint32_t InActor,
-                                                                     const HostGeometry::RefContact& InContact,
-                                                                     std::uint32_t InProbeIndex) noexcept
+    [[nodiscard]] inline Contacts::ContactPushResult PushRefContact(Contacts::CollisionSnapshot& InOutSnapshot,
+                                                                    std::uint32_t InActor,
+                                                                    const HostGeometry::RefContact& InContact,
+                                                                    std::uint32_t InProbeIndex) noexcept
     {
         Contacts::ContactHot hot{};
         hot.Key.ProbeIndex = InProbeIndex;
@@ -254,33 +226,24 @@ namespace Cbl::Tests
     /**
      * @brief 用单探针请求填充探测批（球 / 胶囊），其余分量清零。
      *
-     * 前置条件：半径与胶囊半高按 1/2^24 m 给出，且落在 @c int32 量程内——超出量程时
-     * @ref HostGeometry::SaturateToInt32 **饱和**而不是回绕（回绕会把大半径读成负值）。
-     * 场景里的探针半径统一取 @ref ProbeRadiusRaw（5033164，即向零截断后的 0.3 m）。
-     *
-     * @param OutBatch 输出批次；函数内先整体清零。
-     * @param InShape 探针形状；@c Capsule 会用到 @p InCapsuleHalfHeightRaw。
-     * @param InFrom 本步起点，1/2^24 m（写入 @c PreviousPosition）。
-     * @param InTo 本步末端，1/2^24 m（写入 @c Position）。
-     * @param InRadiusRaw 半径，1/2^24 m。
-     * @param InCapsuleHalfHeightRaw 胶囊半高，1/2^24 m；球忽略。
-     * @param InQueryKind 查询类型；@c Sweep 才会启用「起点 → 终点」的扫掠补写。
-     * @param InProbeIndex 探针下标；它会原样进入接触键，需要断言「下标确实被带下去」时传非零值。
+     * 前置条件：半径与胶囊半高按 1/2^24 m 给出且落在 @c int32 量程内——超出量程时
+     * @ref HostGeometry::SaturateToInt32 饱和而不是回绕（回绕会把大半径读成负值）。
+     * @p InFrom 与 @p InTo 分别写入 @c PreviousPosition 与 @c Position。
      */
     inline void FillSingleProbeRequest(HostGeometry::Contacts::ProbeRequestBatch& OutBatch,
-                                       HostGeometry::Contacts::EShapeKind InShape,
+                                       HostGeometry::Contacts::ShapeKind InShape,
                                        const HostGeometry::KernelRaw3& InFrom,
                                        const HostGeometry::KernelRaw3& InTo,
                                        std::int64_t InRadiusRaw,
                                        std::int64_t InCapsuleHalfHeightRaw,
-                                       HostGeometry::Contacts::EQueryKind InQueryKind,
+                                       HostGeometry::Contacts::QueryKind InQueryKind,
                                        std::uint32_t InProbeIndex = 0U) noexcept
     {
         OutBatch = HostGeometry::Contacts::ProbeRequestBatch{};
         OutBatch.Count = 1U;
         OutBatch.ActorId[0] = 0U;
         OutBatch.ProbeIndex[0] = InProbeIndex;
-        OutBatch.Role[0] = HostGeometry::Contacts::EProbeRole::ContactProbe;
+        OutBatch.Role[0] = HostGeometry::Contacts::ProbeRole::ContactProbe;
         OutBatch.ShapeKind[0] = InShape;
         OutBatch.Radius[0] = HostGeometry::SaturateToInt32(InRadiusRaw);
         OutBatch.CapsuleHalfHeight[0] = HostGeometry::SaturateToInt32(InCapsuleHalfHeightRaw);

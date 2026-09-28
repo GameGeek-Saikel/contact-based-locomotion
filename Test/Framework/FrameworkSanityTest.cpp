@@ -5,9 +5,6 @@
 /**
  * @file FrameworkSanityTest.cpp
  * @brief 工程框架健全性检查。
- *
- * 本文件不测试任何 locomotion 逻辑，只固定工具链与规范门禁：
- * 语言标准、固定宽度类型、可平凡复制数据布局，以及不使用异常时的错误通道。
  */
 
 #include <gtest/gtest.h>
@@ -19,7 +16,7 @@
 
 namespace
 {
-    /** 纯数据块，用于验证数据导向架构要求的紧凑布局。 */
+    /** 验证数据导向架构要求的紧凑布局。 */
     struct SampleDataBlock
     {
         double Position[3]{0.0, 0.0, 0.0};
@@ -34,13 +31,12 @@ namespace
 namespace Cbl::Tests
 {
 
-    // 手册 2.1：以 ISO/IEC 14882:2020 为准。MSVC 需 /Zc:__cplusplus 才会报告 202002L。
+    // 以 ISO/IEC 14882:2020 为准；MSVC 需 /Zc:__cplusplus 才会报告 202002L。
     TEST(Framework, LanguageStandardIsCxx20)
     {
         EXPECT_GE(__cplusplus, 202002L);
     }
 
-    // 手册 4.4：整数一律使用固定宽度类型，禁止平台相关的 int/long。
     TEST(Framework, FixedWidthIntegerTypesHaveExpectedSize)
     {
         EXPECT_EQ(sizeof(int8_t), 1U);
@@ -53,14 +49,13 @@ namespace Cbl::Tests
         EXPECT_EQ(sizeof(uint64_t), 8U);
     }
 
-    // 手册 4.5：浮点只用 float 与 double。
     TEST(Framework, FloatingPointTypesHaveExpectedSize)
     {
         EXPECT_EQ(sizeof(float), 4U);
         EXPECT_EQ(sizeof(double), 8U);
     }
 
-    // 数据导向约束：热数据块必须紧凑，以便按存储顺序连续遍历。
+    // 热数据块必须紧凑，便于按存储顺序连续遍历。
     TEST(Framework, DataBlockLayoutIsCompact)
     {
         EXPECT_EQ(sizeof(SampleDataBlock), 40U);
@@ -68,7 +63,7 @@ namespace Cbl::Tests
         EXPECT_EQ(alignof(SampleDataBlock), alignof(double));
     }
 
-    // 手册 5.1：不使用异常，可恢复错误走 std::optional 或返回值。
+    // 不使用异常；可恢复错误走 std::optional 或返回值。
     TEST(Framework, OptionalIsTheRecoverableErrorChannel)
     {
         const auto FindValue = [](int32_t InKey) -> std::optional<int32_t>
@@ -84,16 +79,15 @@ namespace Cbl::Tests
         EXPECT_FALSE(FindValue(8).has_value());
     }
 
-    // 手册 3.3：枚举一律使用 enum class 并显式指定底层类型。
     TEST(Framework, EnumClassHasExplicitUnderlyingType)
     {
-        enum class ESampleState : uint8_t
+        enum class SampleState : uint8_t
         {
             Idle = 0,
             Active = 1,
         };
 
-        static_assert(sizeof(ESampleState) == 1U, "枚举底层类型必须可控");
-        EXPECT_EQ(static_cast<uint8_t>(ESampleState::Active), 1U);
+        static_assert(sizeof(SampleState) == 1U, "枚举底层类型必须可控");
+        EXPECT_EQ(static_cast<uint8_t>(SampleState::Active), 1U);
     }
 }  // namespace Cbl::Tests

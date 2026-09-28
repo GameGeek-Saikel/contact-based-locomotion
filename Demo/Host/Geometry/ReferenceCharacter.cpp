@@ -36,7 +36,7 @@ namespace Cbl::Host::Geometry
         // 静默失效；饱和之后皮肤 = 半径 / 10 恒小于半径，扫掠半径不会退化。
         config.ProbeRadius = ClampProbeRadius(InProbeRadiusRaw);
         config.Support.SkinWidth = Contacts::MakeSkinWidthForRadius(SaturateToInt32(config.ProbeRadius));
-        config.Solve.Budget.Model = Contacts::EBudgetModel::LoadShare;
+        config.Solve.Budget.Model = Contacts::BudgetModel::LoadShare;
         config.Solve.Budget.MassKilograms = InMassKilograms;
         config.Solve.Budget.Gravity = 9.81;
         config.Solve.DeltaSeconds = 1.0 / 60.0;
@@ -44,7 +44,7 @@ namespace Cbl::Host::Geometry
         config.Solve.DefaultMaxForceNewtons = 0.0;
         config.Delta = Time::TickDelta{1U, 60U, 0U};
         config.ProbeOffset = Physics::VelocityVector{};
-        config.SurfaceFlags = static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable);
+        config.SurfaceFlags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
         return config;
     }
 
@@ -58,13 +58,13 @@ namespace Cbl::Host::Geometry
     KernelRaw3 GetCharacterProbeCenter(const ReferenceCharacter& InCharacter,
                                        const ReferenceCharacterConfig& InConfig) noexcept
     {
-        const std::int64_t offset_x{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.X)};
-        const std::int64_t offset_y{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.Y)};
-        const std::int64_t offset_z{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.Z)};
+        const std::int64_t OffsetX{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.X)};
+        const std::int64_t OffsetY{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.Y)};
+        const std::int64_t OffsetZ{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.Z)};
         KernelRaw3 center{};
-        center.X = PositionToContactRaw(InCharacter.State.PositionX) + offset_x;
-        center.Y = PositionToContactRaw(InCharacter.State.PositionY) + offset_y;
-        center.Z = PositionToContactRaw(InCharacter.State.PositionZ) + offset_z;
+        center.X = PositionToContactRaw(InCharacter.State.PositionX) + OffsetX;
+        center.Y = PositionToContactRaw(InCharacter.State.PositionY) + OffsetY;
+        center.Z = PositionToContactRaw(InCharacter.State.PositionZ) + OffsetZ;
         return center;
     }
 
@@ -81,36 +81,35 @@ namespace Cbl::Host::Geometry
                                                double InPowerBudgetWatts) noexcept
     {
         const KernelRaw3 center{GetCharacterProbeCenter(InOutCharacter, InConfig)};
-        const KernelRaw3 previous_center{center.X, center.Y, center.Z};
+        const KernelRaw3 PreviousCenter{center.X, center.Y, center.Z};
 
-        // 查询半径 = 物理半径 + contactOffset（皮肤）：静置时查询球比物理球多探出 @c SkinWidth，
-        // 扫掠把物理球停在表面后，下一帧探针仍与表面重叠（穿透 ≈ 皮肤），支撑接触因此常在——
-        // 这就是 §4 「所有位置都应带 contactOffset 对应的皮肤距离」的口径。
+        // 查询半径 = 物理半径 + 皮肤：扫掠把物理球停在表面后，多探出的 @c SkinWidth 让下一帧探针
+        // 仍与表面重叠（穿透 ≈ 皮肤），支撑接触因此常在。
         // 配置可能由调用方手工组装，所以两个半径都在这里再夹一次：半径非正会让内核把探针当成
         // 「无接触」直接跳过，角色悄无声息地穿地（见 @ref MinProbeRadiusRaw）。
-        const std::int64_t query_radius{ClampProbeRadius(InConfig.ProbeRadius + InConfig.Support.SkinWidth)};
+        const std::int64_t QueryRadius{ClampProbeRadius(InConfig.ProbeRadius + InConfig.Support.SkinWidth)};
 
         // 扫掠半径 = 物理半径 − 皮肤：@c Slide 在首次触达处**再加**一个 @c SkinWidth 的间隙，
         // 两者相抵后物理球恰好停在表面。差值 ≤ 0 时取 @ref MinSweepRadiusRaw：@c SweepSphere 把
         // 半径 ≤ 0 当作「未命中」，归零的扫掠半径会让容纳扫掠直接穿过世界。
-        const std::int64_t sweep_radius{InConfig.ProbeRadius - InConfig.Support.SkinWidth > MinSweepRadiusRaw
-                                            ? InConfig.ProbeRadius - InConfig.Support.SkinWidth
-                                            : MinSweepRadiusRaw};
+        const std::int64_t SweepRadius{InConfig.ProbeRadius - InConfig.Support.SkinWidth > MinSweepRadiusRaw
+                                           ? InConfig.ProbeRadius - InConfig.Support.SkinWidth
+                                           : MinSweepRadiusRaw};
 
         Contacts::ProbeRequestBatch batch{};
         batch.Count = 1U;
         batch.ActorId[0] = 0U;
         batch.ProbeIndex[0] = 0U;
-        batch.Role[0] = Contacts::EProbeRole::ContactProbe;
-        batch.ShapeKind[0] = Contacts::EShapeKind::Sphere;
-        batch.Radius[0] = SaturateToInt32(query_radius);
+        batch.Role[0] = Contacts::ProbeRole::ContactProbe;
+        batch.ShapeKind[0] = Contacts::ShapeKind::Sphere;
+        batch.Radius[0] = SaturateToInt32(QueryRadius);
         batch.PositionX[0] = center.X;
         batch.PositionY[0] = center.Y;
         batch.PositionZ[0] = center.Z;
-        batch.PreviousPositionX[0] = previous_center.X;
-        batch.PreviousPositionY[0] = previous_center.Y;
-        batch.PreviousPositionZ[0] = previous_center.Z;
-        batch.QueryKind[0] = Contacts::EQueryKind::Overlap;
+        batch.PreviousPositionX[0] = PreviousCenter.X;
+        batch.PreviousPositionY[0] = PreviousCenter.Y;
+        batch.PreviousPositionZ[0] = PreviousCenter.Z;
+        batch.QueryKind[0] = Contacts::QueryKind::Overlap;
 
         (void)FillSnapshotFromProbeBatch(InWorld, batch, InOutCharacter.Snapshot);
 
@@ -152,54 +151,53 @@ namespace Cbl::Host::Geometry
         InOutCharacter.State = result.State;
         InOutCharacter.Working = result.Working;
 
-        // §4 步骤 5.7：位置推进走 collide-and-slide（内核 @c Slide 状态机 + 宿主扫掠）。
-        // **这一步是无穿透的真正来源**：被动支撑冲量 N_k·dt 是「力预算」，它只按每步 m·g·dt
-        // 抵消重力的动量，不会按当前法向速度自适应，因此单靠 B5 无法把下落中的角色拉回地面；
-        // 位移层的去穿透（每 tick ≤ MaxRecoverySpeed·dt）才是位置层面的非穿透保证。
-        const KernelRaw3 end_center{GetCharacterProbeCenter(InOutCharacter, InConfig)};
-        const Contacts::SlideConfig slide_config{Contacts::MakeSlideConfigFromSupportPolicy(InConfig.Support)};
-        const KernelRaw3 displacement{end_center.X - center.X, end_center.Y - center.Y, end_center.Z - center.Z};
-        Contacts::SlideState slide_state{Contacts::MakeSlideState(slide_config, center, displacement)};
-        Contacts::SlideResult slide_result{};
-        if (Contacts::IsSlideDone(slide_state))
+        // 位置推进走 collide-and-slide（内核 @c Slide 状态机 + 宿主扫掠）。**这一步是无穿透的真正
+        // 来源**：被动支撑冲量 N·dt 只是力预算，按每步 m·g·dt 抵消重力动量，不会按当前法向速度
+        // 自适应；位移层的去穿透（每步 ≤ MaxRecoverySpeed·dt）才是位置层面的非穿透保证。
+        const KernelRaw3 EndCenter{GetCharacterProbeCenter(InOutCharacter, InConfig)};
+        const Contacts::SlideConfig SlideConfig{Contacts::MakeSlideConfigFromSupportPolicy(InConfig.Support)};
+        const KernelRaw3 displacement{EndCenter.X - center.X, EndCenter.Y - center.Y, EndCenter.Z - center.Z};
+        Contacts::SlideState SlideState{Contacts::MakeSlideState(SlideConfig, center, displacement)};
+        Contacts::SlideResult SlideResult{};
+        if (Contacts::IsSlideDone(SlideState))
         {
-            slide_result.Position = slide_state.Position;
-            slide_result.Displacement = displacement;
-            slide_result.SweepCount = slide_state.SweepCount;
-            slide_result.Flags = slide_state.Flags;
-            slide_result.Done = 1U;
+            SlideResult.Position = SlideState.Position;
+            SlideResult.Displacement = displacement;
+            SlideResult.SweepCount = SlideState.SweepCount;
+            SlideResult.Flags = SlideState.Flags;
+            SlideResult.Done = 1U;
         }
         else
         {
             for (;;)
             {
-                const Contacts::SlideCommand command{Contacts::GetNextSlideCommand(slide_state)};
-                const Contacts::SweepHit hit{SweepSphere(InWorld, command.From, command.To, sweep_radius)};
-                slide_result = Contacts::ContinueSlide(slide_state, hit);
-                if (slide_result.Done != 0U)
+                const Contacts::SlideCommand command{Contacts::GetNextSlideCommand(SlideState)};
+                const Contacts::SweepHit hit{SweepSphere(InWorld, command.From, command.To, SweepRadius)};
+                SlideResult = Contacts::ContinueSlide(SlideState, hit);
+                if (SlideResult.Done != 0U)
                 {
                     break;
                 }
             }
         }
 
-        if (slide_result.SweepCount > 0U)
+        if (SlideResult.SweepCount > 0U)
         {
-            const std::int64_t offset_x{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.X)};
-            const std::int64_t offset_y{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.Y)};
-            const std::int64_t offset_z{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.Z)};
+            const std::int64_t OffsetX{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.X)};
+            const std::int64_t OffsetY{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.Y)};
+            const std::int64_t OffsetZ{Contacts::QuantizeContactPosition(InConfig.ProbeOffset.Z)};
             InOutCharacter.State.PositionX = cnl::from_rep<Math::PositionScalar, std::int64_t>{}(
-                Contacts::ScaleRawNearest(slide_result.Position.X - offset_x, 1, PositionToContactScale));
+                Contacts::ScaleRawNearest(SlideResult.Position.X - OffsetX, 1, PositionToContactScale));
             InOutCharacter.State.PositionY = cnl::from_rep<Math::PositionScalar, std::int64_t>{}(
-                Contacts::ScaleRawNearest(slide_result.Position.Y - offset_y, 1, PositionToContactScale));
+                Contacts::ScaleRawNearest(SlideResult.Position.Y - OffsetY, 1, PositionToContactScale));
             InOutCharacter.State.PositionZ = cnl::from_rep<Math::PositionScalar, std::int64_t>{}(
-                Contacts::ScaleRawNearest(slide_result.Position.Z - offset_z, 1, PositionToContactScale));
+                Contacts::ScaleRawNearest(SlideResult.Position.Z - OffsetZ, 1, PositionToContactScale));
         }
 
         InOutCharacter.PreviousSnapshot = InOutCharacter.Snapshot;
         ++InOutCharacter.StepIndex;
-        Physics::StepResult final_result{result};
-        final_result.State = InOutCharacter.State;
-        return final_result;
+        Physics::StepResult FinalResult{result};
+        FinalResult.State = InOutCharacter.State;
+        return FinalResult;
     }
 }  // namespace Cbl::Host::Geometry

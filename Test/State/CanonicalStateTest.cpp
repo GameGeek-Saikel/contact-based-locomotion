@@ -28,7 +28,6 @@ namespace Cbl::Tests
     using Physics::RelockInput;
     using Physics::VelocityVector;
 
-    /** @return 构造一个带给定速度的行走状态。 */
     [[nodiscard]] CanonicalState MakeWalkingState(double InVx, double InVy, double InVz, double InMass)
     {
         CanonicalStateSpec spec{};
@@ -37,7 +36,6 @@ namespace Cbl::Tests
         return Physics::MakeCanonicalState(spec);
     }
 
-    /** @return 方向的实数模长。 */
     [[nodiscard]] double GetDirectionLength(const CanonicalState& InState)
     {
         return std::sqrt(static_cast<double>(Physics::GetDirectionLengthSquared(InState))) / Math::DirectionScale;
@@ -117,20 +115,20 @@ namespace Cbl::Tests
     TEST(CanonicalState, RelockDownOnlyFiresOnPeriodBoundary)
     {
         const CanonicalState state{MakeWalkingState(6.0, 0.0, 0.0, 80.0)};
-        const double working_speed{6.0 + (0.4 * Math::SpeedQuantum)};
+        const double WorkingSpeed{6.0 + (0.4 * Math::SpeedQuantum)};
 
-        RelockInput off_boundary{};
-        off_boundary.WorkingSpeed = working_speed;
-        off_boundary.WorkingYawRate = 0.0;
-        off_boundary.TickIndex = Math::RelockPeriodTicks - 1U;
-        const CanonicalState untouched{Physics::RelockDown(state, off_boundary)};
+        RelockInput OffBoundary{};
+        OffBoundary.WorkingSpeed = WorkingSpeed;
+        OffBoundary.WorkingYawRate = 0.0;
+        OffBoundary.TickIndex = Math::RelockPeriodTicks - 1U;
+        const CanonicalState untouched{Physics::RelockDown(state, OffBoundary)};
         EXPECT_EQ(cnl::to_rep<Math::SpeedScalar>{}(untouched.Speed), cnl::to_rep<Math::SpeedScalar>{}(state.Speed));
 
-        RelockInput on_boundary{off_boundary};
-        on_boundary.TickIndex = Math::RelockPeriodTicks;
-        const CanonicalState relocked{Physics::RelockDown(state, on_boundary)};
-        EXPECT_LE(Math::DequantizeSpeed(relocked.Speed), working_speed);
-        EXPECT_LT(working_speed - Math::DequantizeSpeed(relocked.Speed), Math::SpeedQuantum);
+        RelockInput OnBoundary{OffBoundary};
+        OnBoundary.TickIndex = Math::RelockPeriodTicks;
+        const CanonicalState relocked{Physics::RelockDown(state, OnBoundary)};
+        EXPECT_LE(Math::DequantizeSpeed(relocked.Speed), WorkingSpeed);
+        EXPECT_LT(WorkingSpeed - Math::DequantizeSpeed(relocked.Speed), Math::SpeedQuantum);
     }
 
     TEST(CanonicalState, RelockDownNeverTouchesPosition)

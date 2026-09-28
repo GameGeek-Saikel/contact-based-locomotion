@@ -24,7 +24,6 @@ namespace
         return reinterpret_cast<const void*>(static_cast<uintptr_t>(InOffset));
     }
 
-    /** 按布局启用并配置顶点属性数组。 */
     void ConfigureVertexAttributes(const VertexLayout& InLayout) noexcept
     {
         for (size_t Index{0}; Index < InLayout.AttributeCount; ++Index)
@@ -70,8 +69,8 @@ namespace Cbl::Demo::Render
 
     bool Mesh::Upload(const MeshUploadDesc& InDesc) noexcept
     {
-        if ((InDesc.Vertices == nullptr) || (InDesc.VertexBytes == 0U) || (InDesc.IndexCount == 0U) ||
-            (InDesc.Layout.Attributes == nullptr))
+        if ((InDesc.Vertices == nullptr) || (InDesc.VertexBytes == 0U) || (InDesc.Indices == nullptr) ||
+            (InDesc.IndexCount == 0U) || (InDesc.Layout.Attributes == nullptr))
         {
             std::fprintf(stderr, "Mesh::Upload 收到无效描述。\n");
             return false;
@@ -87,7 +86,6 @@ namespace Cbl::Demo::Render
         glBindBuffer(GL_ARRAY_BUFFER, VertexBuffer);
         glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(InDesc.VertexBytes), InDesc.Vertices, GL_STATIC_DRAW);
 
-        // 属性设置只写一次，静态与蒙皮顶点共用这条路径。
         ConfigureVertexAttributes(InDesc.Layout);
 
         if (InDesc.Indices != nullptr)

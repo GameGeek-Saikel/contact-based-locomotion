@@ -14,12 +14,7 @@
 
 namespace Cbl::Demo::Scene
 {
-    /**
-     * 程序化构建的测试场景。
-     *
-     * 几何在世界空间一次性烘焙成形，分为实心面片与网格线两份；
-     * 同时登记一份最小碰撞表示，供脚部探针等调试查询使用。
-     */
+    /** 程序化构建的测试场景。 */
     class TestScene
     {
     public:
@@ -42,7 +37,6 @@ namespace Cbl::Demo::Scene
         /** 构建 6 级台阶。 */
         void BuildStairs();
 
-        /** 构建斜坡。 */
         void BuildRamp();
 
         /** 构建矮墙、立柱、高台与窄梁。 */

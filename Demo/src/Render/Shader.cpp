@@ -16,11 +16,10 @@
 
 namespace
 {
-    /** 读取并输出着色器编译/链接日志。 */
-    void ReportLog(uint32_t InObject, bool bIsProgram, const char* InStageName)
+    void ReportLog(uint32_t InObject, bool IsProgram, const char* InStageName)
     {
         int32_t LogLength{0};
-        if (bIsProgram)
+        if (IsProgram)
         {
             glGetProgramiv(InObject, GL_INFO_LOG_LENGTH, &LogLength);
         }
@@ -36,7 +35,7 @@ namespace
         }
 
         std::vector<GLchar> Log(static_cast<size_t>(LogLength), '\0');
-        if (bIsProgram)
+        if (IsProgram)
         {
             glGetProgramInfoLog(InObject, LogLength, nullptr, Log.data());
         }

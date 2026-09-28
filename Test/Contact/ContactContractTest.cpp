@@ -4,12 +4,7 @@
 
 /**
  * @file ContactContractTest.cpp
- * @brief M0-B / B1 接触契约层的验收测试。
- *
- * 覆盖：布局冻结与容量换算、四类量子的边界与饱和、扁平池的段连续性/缓存局部性、
- * 两级溢出（actor 内满 / 全局池满）的确定性与写入顺序无关性、ResetSnapshot 的
- * 「只清已用范围」语义、宿主坐标约定（三预设往返、det 符号、伪向量方向一致性）、
- * key 回退、空快照对既有冲量步的零扰动回归锁、快照校验与容量边界、支撑策略默认值。
+ * @brief 接触契约层的验收测试。
  */
 
 #include <Cbl/Core/Replay/StateHash.h>
@@ -42,28 +37,27 @@ namespace Cbl::Tests
     using Contacts::CollisionSnapshotT;
     using Contacts::ContactCold;
     using Contacts::ContactHot;
+    using Contacts::ContactPushResult;
     using Contacts::DefaultMaxActors;
     using Contacts::DefaultMaxContacts;
-    using Contacts::EContactPushResult;
-    using Contacts::EHandedness;
-    using Contacts::EHostConventionError;
-    using Contacts::EProbeRole;
-    using Contacts::EQueryKind;
-    using Contacts::EShapeKind;
-    using Contacts::ESnapshotError;
-    using Contacts::ESnapshotFlag;
-    using Contacts::ESupportReaction;
-    using Contacts::EUpAxis;
+    using Contacts::Handedness;
     using Contacts::HostConvention;
+    using Contacts::HostConventionError;
     using Contacts::MaxContactsPerActor;
     using Contacts::MaxProbesPerBatch;
     using Contacts::ProbeRequestBatch;
+    using Contacts::ProbeRole;
+    using Contacts::QueryKind;
     using Contacts::RawVector3;
+    using Contacts::ShapeKind;
+    using Contacts::SnapshotError;
+    using Contacts::SnapshotFlag;
     using Contacts::SupportPolicy;
+    using Contacts::SupportReaction;
+    using Contacts::UpAxis;
 
     namespace
     {
-        /** @return 一条热区接触；穿透深度与键由参数给出。 */
         [[nodiscard]] ContactHot MakeHot(std::int32_t InPenetration,
                                          std::uint32_t InProbeIndex,
                                          std::uint32_t InPrimitiveId) noexcept
@@ -75,22 +69,20 @@ namespace Cbl::Tests
             return hot;
         }
 
-        /** @return 一条与热区配对的冷区接触。 */
         [[nodiscard]] ContactCold MakeCold(std::uint16_t InMaterial) noexcept
         {
             ContactCold cold{};
             cold.Material = InMaterial;
-            cold.Flags = static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable);
+            cold.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
             return cold;
         }
 
-        /** @return 以固定键与深度写入一条接触的结果。 */
-        template<class TSnapshot>
-        [[nodiscard]] EContactPushResult PushOne(TSnapshot& InOutSnapshot,
-                                                 std::uint32_t InActor,
-                                                 std::int32_t InDepth,
-                                                 std::uint32_t InProbe,
-                                                 std::uint32_t InPrimitive) noexcept
+        template<class SnapshotType>
+        [[nodiscard]] ContactPushResult PushOne(SnapshotType& InOutSnapshot,
+                                                std::uint32_t InActor,
+                                                std::int32_t InDepth,
+                                                std::uint32_t InProbe,
+                                                std::uint32_t InPrimitive) noexcept
         {
             return Contacts::PushActorContact(InOutSnapshot,
                                               InActor,
@@ -99,7 +91,7 @@ namespace Cbl::Tests
         }
 
         /** 写入一个 actor 的逻辑内容：条数与量化值只由 actor 决定，与写入顺序无关。 */
-        template<class TSnapshot> void WriteLogicalActor(TSnapshot& InOutSnapshot, std::uint32_t InActor) noexcept
+        template<class SnapshotType> void WriteLogicalActor(SnapshotType& InOutSnapshot, std::uint32_t InActor) noexcept
         {
             const std::uint32_t count{1U + (InActor % 3U)};
             for (std::uint32_t index = 0U; index < count; ++index)
@@ -113,9 +105,8 @@ namespace Cbl::Tests
             }
         }
 
-        /** 按给定的 actor 顺序写入 actor 0..7 的逻辑内容。 */
-        template<class TSnapshot>
-        void WriteLogicalContent(TSnapshot& InOutSnapshot,
+        template<class SnapshotType>
+        void WriteLogicalContent(SnapshotType& InOutSnapshot,
                                  const std::uint32_t* InOrder,
                                  std::size_t InOrderCount) noexcept
         {
@@ -325,7 +316,7 @@ namespace Cbl::Tests
             for (std::uint32_t index = 0U; index < 3U; ++index)
             {
                 EXPECT_EQ(PushOne(snapshot, actor, static_cast<std::int32_t>(100U + index), index, index),
-                          EContactPushResult::Added);
+                          ContactPushResult::Added);
             }
         }
 
@@ -348,7 +339,7 @@ namespace Cbl::Tests
         }
         EXPECT_EQ(total, snapshot.ContactCount);
         EXPECT_EQ(previousEnd, snapshot.HotPool + snapshot.ContactCount);
-        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), SnapshotError::None);
     }
 
     TEST(ContactContract, ActorFullRejectsShallowestAndKeepsDeepest)
@@ -357,15 +348,15 @@ namespace Cbl::Tests
         for (std::uint32_t index = 0U; index <= MaxContactsPerActor; ++index)
         {
             const std::int32_t depth{1000 - static_cast<std::int32_t>(index)};
-            const EContactPushResult result{PushOne(snapshot, 0U, depth, index, index)};
-            EXPECT_EQ(result, index < MaxContactsPerActor ? EContactPushResult::Added : EContactPushResult::Rejected);
+            const ContactPushResult result{PushOne(snapshot, 0U, depth, index, index)};
+            EXPECT_EQ(result, index < MaxContactsPerActor ? ContactPushResult::Added : ContactPushResult::Rejected);
         }
 
         const ActorContacts contacts{Contacts::GetActorContacts(snapshot, 0U)};
         ASSERT_NE(contacts.Hot, nullptr);
         EXPECT_EQ(contacts.Count, MaxContactsPerActor);
-        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, ESnapshotFlag::Truncated));
-        EXPECT_TRUE(Contacts::HasFlag(snapshot.ActorIndex[0].Flags, ESnapshotFlag::Truncated));
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, SnapshotFlag::Truncated));
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.ActorIndex[0].Flags, SnapshotFlag::Truncated));
         EXPECT_EQ(contacts.Hot[0].Penetration, 1000);
         EXPECT_EQ(contacts.Hot[MaxContactsPerActor - 1U].Penetration, 969);
 
@@ -383,11 +374,11 @@ namespace Cbl::Tests
         CollisionSnapshot snapshot{};
         for (std::uint32_t index = 0U; index < MaxContactsPerActor; ++index)
         {
-            EXPECT_EQ(PushOne(snapshot, 0U, static_cast<std::int32_t>(index), index, index), EContactPushResult::Added);
+            EXPECT_EQ(PushOne(snapshot, 0U, static_cast<std::int32_t>(index), index, index), ContactPushResult::Added);
         }
         EXPECT_EQ(snapshot.ContactCount, MaxContactsPerActor);
 
-        EXPECT_EQ(PushOne(snapshot, 0U, 100, 99U, 99U), EContactPushResult::Replaced);
+        EXPECT_EQ(PushOne(snapshot, 0U, 100, 99U, 99U), ContactPushResult::Replaced);
         const ActorContacts contacts{Contacts::GetActorContacts(snapshot, 0U)};
         ASSERT_NE(contacts.Hot, nullptr);
         EXPECT_EQ(contacts.Count, MaxContactsPerActor);
@@ -395,7 +386,20 @@ namespace Cbl::Tests
         EXPECT_EQ(contacts.Hot[0].Penetration, 100);
         EXPECT_EQ(contacts.Hot[1].Penetration, 31);
         EXPECT_EQ(contacts.Hot[MaxContactsPerActor - 1U].Penetration, 1);
-        EXPECT_TRUE(Contacts::HasFlag(snapshot.ActorIndex[0].Flags, ESnapshotFlag::Truncated));
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.ActorIndex[0].Flags, SnapshotFlag::Truncated));
+    }
+
+    // 段索引不自洽时必须按空段修复，但不得静默：置 CorruptIndex 供宿主发现。
+    TEST(ContactContract, CorruptActorIndexIsRepairedAndFlagged)
+    {
+        CollisionSnapshot snapshot{};
+        ASSERT_EQ(PushOne(snapshot, 0U, 100, 1U, 1U), ContactPushResult::Added);
+
+        snapshot.ActorIndex[0].ContactCount = snapshot.ContactCount + 1U;
+
+        EXPECT_EQ(PushOne(snapshot, 0U, 200, 2U, 2U), ContactPushResult::Added);
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, SnapshotFlag::CorruptIndex));
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.ActorIndex[0].Flags, SnapshotFlag::CorruptIndex));
     }
 
     TEST(ContactContract, EqualDepthKeepsSmallestKeysInAscendingOrder)
@@ -411,7 +415,7 @@ namespace Cbl::Tests
         const ActorContacts contacts{Contacts::GetActorContacts(snapshot, 0U)};
         ASSERT_NE(contacts.Hot, nullptr);
         EXPECT_EQ(contacts.Count, MaxContactsPerActor);
-        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, ESnapshotFlag::Truncated));
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, SnapshotFlag::Truncated));
         for (std::uint32_t index = 0U; index < contacts.Count; ++index)
         {
             EXPECT_EQ(contacts.Hot[index].Penetration, 500);
@@ -496,18 +500,18 @@ namespace Cbl::Tests
         {
             for (std::uint32_t index = 0U; index < 2U; ++index)
             {
-                EXPECT_EQ(PushOne(snapshot, actor, 100, index, index), EContactPushResult::Added);
+                EXPECT_EQ(PushOne(snapshot, actor, 100, index, index), ContactPushResult::Added);
             }
         }
         ASSERT_EQ(snapshot.ContactCount, 10U);
 
         const SmallSnapshot before{snapshot};
-        EXPECT_EQ(PushOne(snapshot, 5U, 999, 0U, 0U), EContactPushResult::PoolFull);
-        EXPECT_EQ(PushOne(snapshot, 3U, 999, 0U, 0U), EContactPushResult::PoolFull);
+        EXPECT_EQ(PushOne(snapshot, 5U, 999, 0U, 0U), ContactPushResult::PoolFull);
+        EXPECT_EQ(PushOne(snapshot, 3U, 999, 0U, 0U), ContactPushResult::PoolFull);
         EXPECT_EQ(snapshot.ContactCount, 10U);
         EXPECT_EQ(snapshot.ActorCount, 5U);
         EXPECT_EQ(snapshot.ActorIndex[5].ContactCount, 0U);
-        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, ESnapshotFlag::Truncated));
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, SnapshotFlag::Truncated));
         EXPECT_TRUE(AreBitIdentical(snapshot.HotPool, before.HotPool));
         EXPECT_TRUE(AreBitIdentical(snapshot.ColdPool, before.ColdPool));
 
@@ -559,14 +563,14 @@ namespace Cbl::Tests
         SmallSnapshot snapshot{};
         for (std::uint32_t index = 0U; index < 12U; ++index)
         {
-            EXPECT_EQ(PushOne(snapshot, 0U, static_cast<std::int32_t>(index), index, index), EContactPushResult::Added);
+            EXPECT_EQ(PushOne(snapshot, 0U, static_cast<std::int32_t>(index), index, index), ContactPushResult::Added);
         }
         ASSERT_EQ(snapshot.ContactCount, 12U);
 
-        EXPECT_EQ(PushOne(snapshot, 0U, 999, 90U, 90U), EContactPushResult::Replaced);
+        EXPECT_EQ(PushOne(snapshot, 0U, 999, 90U, 90U), ContactPushResult::Replaced);
         EXPECT_EQ(snapshot.ContactCount, 12U);
         EXPECT_EQ(Contacts::GetActorContacts(snapshot, 0U).Hot[0].Penetration, 999);
-        EXPECT_EQ(PushOne(snapshot, 1U, 999, 1U, 1U), EContactPushResult::PoolFull);
+        EXPECT_EQ(PushOne(snapshot, 1U, 999, 1U, 1U), ContactPushResult::PoolFull);
         EXPECT_EQ(snapshot.ActorIndex[1].ContactCount, 0U);
     }
 
@@ -576,9 +580,9 @@ namespace Cbl::Tests
         for (std::uint32_t round = 0U; round < 5U; ++round)
         {
             EXPECT_EQ(PushOne(snapshot, 0U, static_cast<std::int32_t>(1000U - round), round, round),
-                      EContactPushResult::Added);
+                      ContactPushResult::Added);
             EXPECT_EQ(PushOne(snapshot, 63U, static_cast<std::int32_t>(1000U - round), round, round),
-                      EContactPushResult::Added);
+                      ContactPushResult::Added);
         }
 
         const ActorContacts near{Contacts::GetActorContacts(snapshot, 0U)};
@@ -595,7 +599,7 @@ namespace Cbl::Tests
         EXPECT_GE(near.Cold, snapshot.ColdPool);
         EXPECT_LE(far.Cold + far.Count, snapshot.ColdPool + snapshot.ContactCount);
         EXPECT_EQ(near.Cold, snapshot.ColdPool + (near.Hot - snapshot.HotPool));
-        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), SnapshotError::None);
     }
 
     TEST(ContactContract, ResetSnapshotClearsUsedRangeOnly)
@@ -615,7 +619,7 @@ namespace Cbl::Tests
         EXPECT_EQ(reused.ActorCount, 0U);
         EXPECT_EQ(reused.ContactCount, 0U);
         EXPECT_EQ(reused.Flags, 0U);
-        EXPECT_EQ(Contacts::ValidateSnapshot(reused), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(reused), SnapshotError::None);
 
         // 重建同一批接触：逐位一致说明 Reset 把已用范围清干净了。
         for (std::uint32_t index = 0U; index < 10U; ++index)
@@ -627,7 +631,7 @@ namespace Cbl::Tests
 
         Contacts::ResetSnapshot(reused);
         EXPECT_TRUE(Contacts::IsEmpty(reused));
-        EXPECT_EQ(Contacts::ValidateSnapshot(reused), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(reused), SnapshotError::None);
     }
 
     TEST(ContactContract, ContentHashIsIndependentOfWriteOrder)
@@ -669,9 +673,9 @@ namespace Cbl::Tests
         input.PowerBudgetWatts = 1500.0;
         const std::uint64_t stateHash{Replay::HashState(Physics::Step(input).State, 0U)};
         EXPECT_EQ(stateHash, Replay::HashState(Physics::Step(input).State, 0U));
-        EXPECT_EQ(Contacts::ValidateSnapshot(byAscending), ESnapshotError::None);
-        EXPECT_EQ(Contacts::ValidateSnapshot(byDescending), ESnapshotError::None);
-        EXPECT_EQ(Contacts::ValidateSnapshot(byInterleaved), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(byAscending), SnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(byDescending), SnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(byInterleaved), SnapshotError::None);
     }
 
     TEST(ContactContract, ContentHashIsIndependentOfChunkedWriteOrder)
@@ -705,7 +709,7 @@ namespace Cbl::Tests
         EXPECT_EQ(Contacts::ComputeContentHash(chunkedShuffled), expected);
         EXPECT_EQ(Contacts::ComputeContentHash(chunkedReversed), expected);
         EXPECT_EQ(chunkedNatural.ActorCount, 64U);
-        EXPECT_EQ(Contacts::ValidateSnapshot(chunkedShuffled), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(chunkedShuffled), SnapshotError::None);
     }
 
     TEST(ContactContract, ContentHashDistinguishesDifferentContent)
@@ -749,10 +753,10 @@ namespace Cbl::Tests
 
     TEST(ContactContract, ConventionPresetsAreValid)
     {
-        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeUnityConvention()), EHostConventionError::None);
-        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeGodotConvention()), EHostConventionError::None);
-        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeUnrealConvention()), EHostConventionError::None);
-        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeKernelConvention()), EHostConventionError::None);
+        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeUnityConvention()), HostConventionError::None);
+        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeGodotConvention()), HostConventionError::None);
+        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeUnrealConvention()), HostConventionError::None);
+        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeKernelConvention()), HostConventionError::None);
     }
 
     TEST(ContactContract, ConventionDeterminantsMatchHandedness)
@@ -767,23 +771,23 @@ namespace Cbl::Tests
     {
         HostConvention duplicate{Contacts::MakeKernelConvention()};
         duplicate.AxisMap[1] = 1;
-        EXPECT_EQ(Contacts::ValidateConvention(duplicate), EHostConventionError::InvalidAxisMap);
+        EXPECT_EQ(Contacts::ValidateConvention(duplicate), HostConventionError::InvalidAxisMap);
 
         HostConvention outOfRange{Contacts::MakeKernelConvention()};
         outOfRange.AxisMap[2] = 4;
-        EXPECT_EQ(Contacts::ValidateConvention(outOfRange), EHostConventionError::InvalidAxisMap);
+        EXPECT_EQ(Contacts::ValidateConvention(outOfRange), HostConventionError::InvalidAxisMap);
 
         HostConvention upMismatch{Contacts::MakeKernelConvention()};
-        upMismatch.Up = EUpAxis::Y;
-        EXPECT_EQ(Contacts::ValidateConvention(upMismatch), EHostConventionError::UpAxisMismatch);
+        upMismatch.Up = UpAxis::Y;
+        EXPECT_EQ(Contacts::ValidateConvention(upMismatch), HostConventionError::UpAxisMismatch);
 
         HostConvention handednessMismatch{Contacts::MakeKernelConvention()};
-        handednessMismatch.Handedness = EHandedness::Left;
-        EXPECT_EQ(Contacts::ValidateConvention(handednessMismatch), EHostConventionError::HandednessMismatch);
+        handednessMismatch.Handedness = Handedness::Left;
+        EXPECT_EQ(Contacts::ValidateConvention(handednessMismatch), HostConventionError::HandednessMismatch);
 
         HostConvention zeroScale{Contacts::MakeKernelConvention()};
         zeroScale.ScaleDenominator = 0;
-        EXPECT_EQ(Contacts::ValidateConvention(zeroScale), EHostConventionError::InvalidScale);
+        EXPECT_EQ(Contacts::ValidateConvention(zeroScale), HostConventionError::InvalidScale);
     }
 
     TEST(ContactContract, UnityAndGodotRoundTripExactly)
@@ -849,8 +853,8 @@ namespace Cbl::Tests
 
         for (const Entry& entry : entries)
         {
-            const std::int32_t upIndex{entry.Convention.Up == EUpAxis::Z ? 2 : 1};
-            const std::int64_t sense{entry.Convention.Handedness == EHandedness::Right ? 1 : -1};
+            const std::int32_t upIndex{entry.Convention.Up == UpAxis::Z ? 2 : 1};
+            const std::int64_t sense{entry.Convention.Handedness == Handedness::Right ? 1 : -1};
             std::int64_t host[3]{0, 0, 0};
             host[upIndex] = sense * omega;
 
@@ -920,27 +924,27 @@ namespace Cbl::Tests
     TEST(ContactContract, ValidateSnapshotChecksVersionCountsAndRanges)
     {
         CollisionSnapshot snapshot{};
-        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), SnapshotError::None);
         EXPECT_TRUE(Contacts::IsEmpty(snapshot));
 
         snapshot.ActorCount = DefaultMaxActors + 1U;
-        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::ActorCountOutOfRange);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), SnapshotError::ActorCountOutOfRange);
 
         snapshot.ActorCount = 1U;
         snapshot.ContactCount = DefaultMaxContacts + 1U;
-        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::ContactCountOutOfRange);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), SnapshotError::ContactCountOutOfRange);
 
         snapshot.ContactCount = 0U;
         snapshot.ActorIndex[0].ContactCount = MaxContactsPerActor + 1U;
-        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::ActorContactOutOfRange);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), SnapshotError::ActorContactOutOfRange);
 
         snapshot.ActorIndex[0].ContactCount = 1U;
         snapshot.ActorIndex[0].FirstContact = 5U;
-        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::InvalidContactRange);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), SnapshotError::InvalidContactRange);
 
         snapshot.ActorIndex[0].ContactCount = 0U;
         snapshot.SchemaVersion = Contacts::CollisionSnapshotSchemaVersion + 1U;
-        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::UnsupportedVersion);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), SnapshotError::UnsupportedVersion);
     }
 
     TEST(ContactContract, SnapshotAccessorsBoundaryBehavior)
@@ -950,9 +954,9 @@ namespace Cbl::Tests
         EXPECT_EQ(Contacts::GetActorContacts(snapshot, 0U).Hot, nullptr);
         EXPECT_EQ(Contacts::GetActorContacts(snapshot, 0U).Count, 0U);
         EXPECT_EQ(Contacts::GetActorContactIndex(snapshot, DefaultMaxActors), nullptr);
-        EXPECT_EQ(PushOne(snapshot, DefaultMaxActors, 10, 1U, 2U), EContactPushResult::InvalidActor);
+        EXPECT_EQ(PushOne(snapshot, DefaultMaxActors, 10, 1U, 2U), ContactPushResult::InvalidActor);
 
-        EXPECT_EQ(PushOne(snapshot, 2U, 10, 1U, 2U), EContactPushResult::Added);
+        EXPECT_EQ(PushOne(snapshot, 2U, 10, 1U, 2U), ContactPushResult::Added);
         EXPECT_EQ(snapshot.ActorCount, 3U);
         const ActorContacts contacts{Contacts::GetActorContacts(snapshot, 2U)};
         ASSERT_NE(contacts.Hot, nullptr);
@@ -985,18 +989,17 @@ namespace Cbl::Tests
 
         const Physics::StepResult baseline{Physics::Step(input)};
 
-        // 空快照回归锁（规范 §9.9）：把**空快照真正喂给**带接触的物理步，
-        // 结果必须与不接接触的 @c Physics::Step 逐位相同。此前这里两侧都调 @c Physics::Step、
-        // 快照根本没进过任何函数，等于 f(x) == f(x)，恒真。
+        // 空快照必须真正喂给带接触的物理步，结果与不接接触的 Physics::Step 逐位相同；
+        // 两侧都调 Physics::Step 等于 f(x) == f(x)，测不出东西。
         CollisionSnapshot snapshot{};
         ASSERT_TRUE(Contacts::IsEmpty(snapshot));
-        ASSERT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::None);
-        const CollisionSnapshot empty_previous{};
+        ASSERT_EQ(Contacts::ValidateSnapshot(snapshot), SnapshotError::None);
+        const CollisionSnapshot EmptyPrevious{};
         const Contacts::ContactSolveInput solve{
             MakeSolveInput(snapshot,
-                           empty_previous,
+                           EmptyPrevious,
                            Physics::GetVelocity(input.State),
-                           MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, input.PowerBudgetWatts))};
+                           MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, input.PowerBudgetWatts))};
         const Physics::StepResult withSnapshot{Contacts::StepWithContacts(input, solve)};
 
         EXPECT_EQ(Replay::HashState(withSnapshot.State, 0U), Replay::HashState(baseline.State, 0U));
@@ -1009,7 +1012,7 @@ namespace Cbl::Tests
     TEST(ContactContract, DefaultSupportPolicyMatchesAppendix)
     {
         const SupportPolicy policy{Contacts::MakeDefaultSupportPolicy()};
-        EXPECT_EQ(policy.Reaction, ESupportReaction::Impulse);
+        EXPECT_EQ(policy.Reaction, SupportReaction::Impulse);
         EXPECT_EQ(policy.HysteresisSteps, 2U);
         EXPECT_EQ(policy.HysteresisDepth, 335544);
         EXPECT_NEAR(Contacts::DequantizeContactPosition(policy.HysteresisDepth), 0.02, 1.0e-6);
@@ -1024,8 +1027,8 @@ namespace Cbl::Tests
 
     TEST(ContactContract, SupportPolicyStepHeightRejectsUint16)
     {
-        // 运行期回归守卫（替代原先会被 GCC -Wtype-limits 拒绝的 static_assert 比较）：
-        // 0.3 m 与 1.0 m 量化后写进字段再读回；若 MaxStepHeight 退回 uint16，赋值会截断，这里立刻红。
+        // 用运行期赋值—读回验证 MaxStepHeight 的位宽：若它是 uint16，量化值写入会截断，这里立刻红
+        // （static_assert 里比较位宽会被 GCC -Wtype-limits 拒绝）。
         const std::int64_t threeTenths{Contacts::QuantizeContactPosition(0.3)};
         const std::int64_t oneMeter{Contacts::QuantizeContactPosition(1.0)};
         EXPECT_EQ(threeTenths, 5033165LL);
@@ -1053,16 +1056,16 @@ namespace Cbl::Tests
         batch.Count = 2U;
         batch.ActorId[0] = 11U;
         batch.ProbeIndex[1] = 3U;
-        batch.Role[0] = EProbeRole::ContactProbe;
-        batch.ShapeKind[1] = EShapeKind::Capsule;
-        batch.QueryKind[1] = EQueryKind::Sweep;
+        batch.Role[0] = ProbeRole::ContactProbe;
+        batch.ShapeKind[1] = ShapeKind::Capsule;
+        batch.QueryKind[1] = QueryKind::Sweep;
         batch.Radius[0] = 4194304;
         batch.CapsuleHalfHeight[1] = 8388608;
         batch.PositionX[1] = 16777216;
         batch.PreviousPositionX[1] = -16777216;
         EXPECT_EQ(batch.ActorId[0], 11U);
         EXPECT_EQ(batch.ProbeIndex[1], 3U);
-        EXPECT_EQ(batch.QueryKind[1], EQueryKind::Sweep);
+        EXPECT_EQ(batch.QueryKind[1], QueryKind::Sweep);
         EXPECT_EQ(batch.Radius[0], 4194304);
         EXPECT_EQ(batch.CapsuleHalfHeight[1], 8388608);
         EXPECT_EQ(batch.PositionX[1], 16777216);

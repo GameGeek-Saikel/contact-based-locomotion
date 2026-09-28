@@ -18,10 +18,8 @@
 namespace Cbl::Demo::Asset
 {
     /**
-     * 蒙皮顶点：位置、法线、颜色，加最多 4 个关节索引与权重。
-     *
      * 关节索引以 float 存储，便于用统一的浮点顶点属性上传；
-     * 本资产只有 65 个关节，远在 float 精确表示范围内。
+     * 关节数远在 float 精确表示范围内。
      */
     struct SkinnedVertex
     {
@@ -29,7 +27,6 @@ namespace Cbl::Demo::Asset
         Math::Vec3 Normal{0.0F, 1.0F, 0.0F};
         Math::Vec3 Color{1.0F, 1.0F, 1.0F};
 
-        // 影响该顶点的关节索引，见 GltfAsset::Skin。
         float JointIndices[4]{0.0F, 0.0F, 0.0F, 0.0F};
 
         // 对应关节的权重，四者之和为 1。
@@ -46,7 +43,6 @@ namespace Cbl::Demo::Asset
     inline constexpr uint32_t SkinnedAttributeJointIndices{3};
     inline constexpr uint32_t SkinnedAttributeJointWeights{4};
 
-    /** @return 蒙皮顶点的属性布局。 */
     [[nodiscard]] inline Render::VertexLayout GetSkinnedVertexLayout() noexcept
     {
         using Render::VertexAttribute;

@@ -18,8 +18,7 @@
 #pragma GCC diagnostic ignored "-Wpedantic"
 #endif
 
-// XXH_INLINE_ALL 让整个实现以 static inline 形式进入本编译单元，
-// 因此内核不需要单独链接 xxHash 的目标文件。包含后立即清理宏。
+// XXH_INLINE_ALL 让实现以 static inline 形式进入本编译单元，内核因此不必单独链接 xxHash 目标文件。
 #define XXH_INLINE_ALL 1
 #include <xxhash.h>
 #undef XXH_INLINE_ALL

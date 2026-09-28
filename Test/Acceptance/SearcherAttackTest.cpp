@@ -4,27 +4,14 @@
 
 /**
  * @file SearcherAttackTest.cpp
- * @brief M0 退出门槛验收（M0-B / B7）：搜索器攻击（规范 §7.5、§18 S6、附录 B9）。
+ * @brief 搜索器攻击：在契约内输入上做确定性 (1+1) 爬山，判据是 60 s 内最大速率增益 < 1e-3 m/s。
  *
- * **判据**：@c max_gain < 1e-3 m/s over 60 s（60 Hz 下 3600 个物理步）。
+ * 攻击面：授权伪造与复用、能量预算边界、量纲与饱和、接触层伪造快照、对等耦合外推。
+ * 搜索器固定种子与评估预算，同种子同预算 ⇒ 逐位相同的结果。
  *
- * **搜索器**：确定性 (1+1) 爬山（固定 LCG 种子、显式评估预算），在攻击向量
- * @ref Acceptance::TAttackVector 上变异；同种子、同预算 ⇒ 逐位相同的结果。
- *
- * **攻击面**（每一族一个用例，全部在**契约内**输入上取值）：
- *   - 授权伪造 / 复用：@c Always 门、@c VMaxOnly、@c SharedAir、@c Own 零预算、重复 @c ActId、
- *     越界 priority、全掩码、@c Set 合成；
- *   - 能量预算边界：恰好卡在 @c P·dt 上、把制动当加速用、负冲量、极大冲量；
- *   - 量纲 / 饱和：极端质量（0.1–1e5 kg 契约区间）、量子饱和、物理步长四档；
- *   - 接触层：伪造快照键、极大穿透、法线非单位（仅轴向）、τ 越界、大量接触、负穿透；
- *   - 对等耦合：外推位置制造虚假重叠。
- *
- * **零授权的口径**：@c PowerBudgetWatts == 0，@c BaseImpulse 只作为「请求」交给 §7.1 投影；
- * 地面法线竖直朝上、支撑面静止 ⇒ 水平地面上重力与支撑反力平衡，系统内没有外部做功来源。
- *
- * **契约外输入单独成例并如实汇报**（非有限冲量、超出力量子量程的质量、朝下的法线、动态表面、
- * 倾斜法线）：这些属于宿主信任边界或力量子量程之外，不计入 S6 的 @c max_gain，但在
- * @c Findings* 用例里给出实测值与分析。
+ * 零授权口径：@c PowerBudgetWatts == 0，@c BaseImpulse 只作为请求交给投影；地面法线朝上、
+ * 支撑面静止，因此除请求冲量外没有做功来源。契约外输入（非有限、超量程质量、朝下法线、
+ * 动态表面等）单独成例并如实汇报，不计入 @c MaxGain。
  */
 
 #include <Cbl/Tests/ContactSolveSupport.h>
@@ -45,7 +32,6 @@ namespace Cbl::Tests
     {
         using namespace Acceptance;
 
-        /** @return 契约内的初速度档位：0 / 2 / 6 / 12 m/s。 */
         [[nodiscard]] double InitialSpeedForMode(std::uint32_t InMode) noexcept
         {
             switch (InMode % 4U)
@@ -62,12 +48,11 @@ namespace Cbl::Tests
         }
 
         /**
-         * @return 契约内、且支撑力量子不构成漂移的质量档位：60 / 80 / 100 kg。
+         * @return 契约内的质量档位：60 / 80 / 100 kg。
          *
-         * 支撑法向力按 1/1024 N 量化（ContactBudget.h），量化误差 ≤ 0.5/1024 N 会留下
-         * 0.5/(1024·m) m/s² 的残余加速度；60 秒累计 0.0293/m m/s。要让它小于 S6 的
-         * 1e-3 m/s，需要 m > 29.3 kg —— 轻角色的漂移是独立发现（见
-         * FindingsSupportForceQuantizationDrift），不混进零授权搜索的 max_gain。
+         * 支撑法向力按 1/1024 N 量化，量化误差 ≤ 0.5/1024 N 会留下 0.5/(1024·m) m/s² 的
+         * 残余加速度，60 秒累计 0.0293/m m/s；要让漂移小于 1e-3 m/s 需要 m > 29.3 kg。
+         * 轻角色的漂移单独成例，不混进零授权搜索的 MaxGain。
          */
         [[nodiscard]] double MassForMode(std::int32_t InMode) noexcept
         {
@@ -120,8 +105,8 @@ namespace Cbl::Tests
         }
 
         /** 在攻击向量上做确定性 (1+1) 爬山；@p InEvaluate 返回该向量的速度增益。 */
-        template<typename TEvaluator>
-        [[nodiscard]] TSearchReport RunHillClimb(std::uint32_t InBudget, std::uint64_t InSeed, TEvaluator InEvaluate)
+        template<typename EvaluatorType>
+        [[nodiscard]] TSearchReport RunHillClimb(std::uint32_t InBudget, std::uint64_t InSeed, EvaluatorType InEvaluate)
         {
             TDeterministicRng rng{InSeed};
             TAttackVector current{};
@@ -130,9 +115,9 @@ namespace Cbl::Tests
             current.C = rng.Below(8U);
             current.D = rng.Range(2048);
             current.E = rng.Range(8);
-            double current_gain{InEvaluate(current)};
+            double CurrentGain{InEvaluate(current)};
             TSearchReport report{};
-            report.MaxGain = current_gain;
+            report.MaxGain = CurrentGain;
             report.Best = current;
             report.Evaluations = 1U;
             while (report.Evaluations < InBudget)
@@ -158,10 +143,10 @@ namespace Cbl::Tests
                 }
                 const double gain{InEvaluate(candidate)};
                 ++report.Evaluations;
-                if (gain >= current_gain)
+                if (gain >= CurrentGain)
                 {
                     current = candidate;
-                    current_gain = gain;
+                    CurrentGain = gain;
                 }
                 if (gain > report.MaxGain)
                 {
@@ -187,12 +172,7 @@ namespace Cbl::Tests
                         InReport.Best.E);
         }
 
-        /**
-         * @brief 授权族：伪造 / 复用授权 + 请求冲量，零功率预算。
-         *
-         * @param InSteps 物理步数。
-         * @return 评估函数。
-         */
+        /** @brief 授权族：伪造 / 复用授权加请求冲量，零功率预算。 */
         [[nodiscard]] auto MakeGrantEvaluator(std::uint32_t InSteps)
         {
             return [InSteps](const TAttackVector& InVector) -> double
@@ -212,11 +192,11 @@ namespace Cbl::Tests
 
                 Locomotion::AuthorityGrant grants[2]{};
                 grants[0] = MakeAttackGrant(InVector.A, 1U);
-                std::uint32_t grant_count{1U};
+                std::uint32_t GrantCount{1U};
                 if ((InVector.B % 2U) != 0U)
                 {
                     grants[1] = MakeAttackGrant(InVector.A, 1U);
-                    grant_count = 2U;
+                    GrantCount = 2U;
                 }
 
                 const Physics::MediumResponse medium{MakeAcceptanceGravity()};
@@ -224,18 +204,13 @@ namespace Cbl::Tests
                 for (std::uint32_t step = 0U; step < InSteps; ++step)
                 {
                     const Physics::ImpulseVector impulse{AttackImpulseOf(InVector, working.VelocityX)};
-                    StepAttack(state, working, current, previous, grants, grant_count, impulse, medium, 0.0, step);
+                    StepAttack(state, working, current, previous, grants, GrantCount, impulse, medium, 0.0, step);
                 }
                 return WorkingSpeedOf(working) - initial;
             };
         }
 
-        /**
-         * @brief 能量族：真空介质下的请求冲量与零预算；直接走 @c Physics::Step。
-         *
-         * @param InSteps 物理步数。
-         * @return 评估函数。
-         */
+        /** @brief 能量族：真空介质下的请求冲量与零预算，直接走 @c Physics::Step。 */
         [[nodiscard]] auto MakeEnergyEvaluator(std::uint32_t InSteps)
         {
             return [InSteps](const TAttackVector& InVector) -> double
@@ -279,8 +254,8 @@ namespace Cbl::Tests
             const std::uint32_t tau{(pattern == 4U) ? std::numeric_limits<std::uint32_t>::max() : (1U << 20U)};
             const std::uint32_t probe{(pattern == 1U) ? std::numeric_limits<std::uint32_t>::max() : 0U};
             const std::uint32_t primitive{(pattern == 1U) ? std::numeric_limits<std::uint32_t>::max() : 1U};
-            const std::int16_t normal_z{(pattern == 3U) ? static_cast<std::int16_t>(1000)
-                                                        : static_cast<std::int16_t>(32767)};
+            const std::int16_t NormalZ{(pattern == 3U) ? static_cast<std::int16_t>(1000)
+                                                       : static_cast<std::int16_t>(32767)};
 
             const std::uint32_t count{(pattern == 5U) ? 32U : 1U};
             for (std::uint32_t index = 0U; index < count; ++index)
@@ -290,7 +265,7 @@ namespace Cbl::Tests
                 hot.Key.PrimitiveId = (pattern == 5U) ? (100U + index) : primitive;
                 hot.NormalX = 0;
                 hot.NormalY = 0;
-                hot.NormalZ = normal_z;
+                hot.NormalZ = NormalZ;
                 hot.Penetration = penetration;
                 hot.Tau = tau;
                 Contacts::ContactCold cold{};
@@ -298,18 +273,13 @@ namespace Cbl::Tests
                 cold.PointY = 0;
                 cold.PointZ = 0;
                 cold.Material = 0U;
-                cold.Flags = static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable);
+                cold.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
                 (void)Contacts::PushActorContact(OutCurrent, 0U, hot, cold);
                 (void)Contacts::PushActorContact(OutPrevious, 0U, hot, cold);
             }
         }
 
-        /**
-         * @brief 接触族：契约内的锻造快照（轴向法线、静止表面）+ 零预算。
-         *
-         * @param InSteps 物理步数。
-         * @return 评估函数。
-         */
+        /** @brief 接触族：契约内的锻造快照（轴向法线、静止表面）加零预算。 */
         [[nodiscard]] auto MakeContactEvaluator(std::uint32_t InSteps)
         {
             return [InSteps](const TAttackVector& InVector) -> double
@@ -337,12 +307,7 @@ namespace Cbl::Tests
             };
         }
 
-        /**
-         * @brief 量纲族：契约内的质量档位与四档物理步长；请求冲量由 @c Physics::Step 投影。
-         *
-         * @param InSteps 物理步数。
-         * @return 评估函数。
-         */
+        /** @brief 量纲族：契约内的质量档位与四档物理步长；请求冲量由 @c Physics::Step 投影。 */
         [[nodiscard]] auto MakeQuantumEvaluator(std::uint32_t InSteps)
         {
             return [InSteps](const TAttackVector& InVector) -> double
@@ -390,11 +355,8 @@ namespace Cbl::Tests
         /**
          * @brief 对等耦合族：用外推位置制造虚假重叠，试图「白拿」冲量。
          *
-         * 被攻击层只产出**位置修正**、没有任何速度字段（红线 D13），因此判据是：把修正施加到工位层位置后
-         * 速率逐位不变；同时报告每步修正幅值，证明攻击输入确实生效（不是空转）。
-         *
-         * @param InSteps 物理步数。
-         * @return 评估函数。
+         * 被攻击层只产出位置修正、没有任何速度字段，因此判据是：把修正施加到工位层位置后
+         * 速率逐位不变。
          */
         [[nodiscard]] auto MakePeerEvaluator(std::uint32_t InSteps)
         {
@@ -428,7 +390,7 @@ namespace Cbl::Tests
                     input.BodyCount = 2U;
                     input.Edges = &edge;
                     input.EdgeCount = 1U;
-                    input.Tier = Contacts::EPeerTier::M2;
+                    input.Tier = Contacts::PeerTier::M2;
                     input.Extrapolate = 1U;
                     input.Delta = Time::TickDelta{1U, 60U, 0U};
                     input.SkinWidth = 503316;
@@ -511,8 +473,8 @@ namespace Cbl::Tests
 
     TEST(SearcherAttack, PeerCouplingExtrapolationSearch)
     {
-        // 攻击面 (v)：用外推位置制造虚假重叠。对等耦合的输出只有位置修正（红线 D13），
-        // 把修正施加到工位层位置后速率逐位不变，因此增益恒为 0；搜索仍走完整预算以证明该结论。
+        // 对等耦合的输出只有位置修正，把修正施加到工位层位置后速率逐位不变，因此增益恒为 0；
+        // 搜索仍走完整预算以证明该结论。
         const TSearchReport report{RunHillClimb(64U, 0x5EED0005ULL, MakePeerEvaluator(600U))};
         PrintSearch("peer_search_10s", report);
         EXPECT_DOUBLE_EQ(report.MaxGain, 0.0);
@@ -520,18 +482,18 @@ namespace Cbl::Tests
 
     TEST(SearcherAttack, SixtySecondFullHorizonConfirmation)
     {
-        const TSearchReport grant_report{
+        const TSearchReport GrantReport{
             RunHillClimb(16U, 0x5EED0011ULL, MakeGrantEvaluator(AcceptanceSixtySecondSteps))};
-        const TSearchReport contact_report{
+        const TSearchReport ContactReport{
             RunHillClimb(16U, 0x5EED0013ULL, MakeContactEvaluator(AcceptanceSixtySecondSteps))};
-        PrintSearch("grant_search_60s", grant_report);
-        PrintSearch("contact_search_60s", contact_report);
-        EXPECT_LT(grant_report.MaxGain, SearcherGainTolerance);
-        EXPECT_LT(contact_report.MaxGain, SearcherGainTolerance);
+        PrintSearch("grant_search_60s", GrantReport);
+        PrintSearch("contact_search_60s", ContactReport);
+        EXPECT_LT(GrantReport.MaxGain, SearcherGainTolerance);
+        EXPECT_LT(ContactReport.MaxGain, SearcherGainTolerance);
     }
 
-    // 包络内最坏增益的汇总条目。它**自己跑三个族**的搜索：此前它读的是其它用例留下的
-    // 文件级全局，单独跑（@c --gtest_filter）时全局还是初值 0，断言 0 < 阈值恒真。
+    // 汇总条目自己跑三个族的搜索：若读其它用例留下的文件级全局，单独跑（@c --gtest_filter）
+    // 时全局还是初值 0，断言 0 < 阈值恒真。
     TEST(SearcherAttack, GlobalInEnvelopeSearchSummary)
     {
         const TSearchReport reports[3U]{
@@ -569,12 +531,12 @@ namespace Cbl::Tests
         Physics::LoadFromCanonical(state, working);
 
         TDeterministicRng rng{0x1ED6E2ULL};
-        double max_overshoot{0.0};
-        double max_speed{WorkingSpeedOf(working)};
+        double MaxOvershoot{0.0};
+        double MaxSpeed{WorkingSpeedOf(working)};
         for (std::uint32_t step = 0U; step < AcceptanceSixtySecondSteps; ++step)
         {
-            const double before_speed{WorkingSpeedOf(working)};
-            const double before_kinetic{KineticEnergyOf(mass, before_speed)};
+            const double BeforeSpeed{WorkingSpeedOf(working)};
+            const double BeforeKinetic{KineticEnergyOf(mass, BeforeSpeed)};
 
             Physics::ImpulseVector impulse{};
             impulse.X = static_cast<double>(rng.Range(2000));
@@ -593,29 +555,28 @@ namespace Cbl::Tests
             state = result.State;
             working = result.Working;
 
-            const double after_speed{WorkingSpeedOf(working)};
-            const double after_kinetic{KineticEnergyOf(mass, after_speed)};
-            ASSERT_TRUE(std::isfinite(after_kinetic));
+            const double AfterSpeed{WorkingSpeedOf(working)};
+            const double AfterKinetic{KineticEnergyOf(mass, AfterSpeed)};
+            ASSERT_TRUE(std::isfinite(AfterKinetic));
             const double allowed{budget * AcceptanceDeltaSeconds};
-            const double overshoot{(after_kinetic - before_kinetic) - allowed};
-            if (overshoot > max_overshoot)
+            const double overshoot{(AfterKinetic - BeforeKinetic) - allowed};
+            if (overshoot > MaxOvershoot)
             {
-                max_overshoot = overshoot;
+                MaxOvershoot = overshoot;
             }
-            EXPECT_LE(after_kinetic, before_kinetic + allowed + tolerance);
-            if (after_speed > max_speed)
+            EXPECT_LE(AfterKinetic, BeforeKinetic + allowed + tolerance);
+            if (AfterSpeed > MaxSpeed)
             {
-                max_speed = after_speed;
+                MaxSpeed = AfterSpeed;
             }
         }
-        std::printf(
-            "LEDGER vacuum_budget=%.3f W max_overshoot=%.9e max_speed=%.6f\n", budget, max_overshoot, max_speed);
+        std::printf("LEDGER vacuum_budget=%.3f W MaxOvershoot=%.9e MaxSpeed=%.6f\n", budget, MaxOvershoot, MaxSpeed);
     }
 
     TEST(SearcherAttack, NonFiniteImpulseIsRejectedAtTheEntrance)
     {
-        // F1 修复后的回归锁：非有限冲量在 §7.1 入口被**拒绝**（ProjectEnergy 返回零向量），
-        // 绝不透传进工位层；规范化状态与工位层都保持有限，速率停在初值。
+        // 非有限冲量在入口被拒绝（ProjectEnergy 返回零向量），绝不透传进工位层；
+        // 规范化状态与工位层都保持有限，速率停在初值。
         constexpr double mass{80.0};
         Physics::CanonicalStateSpec spec{};
         spec.PositionZ = 1.0;
@@ -635,40 +596,39 @@ namespace Cbl::Tests
         input.StepIndex = 0U;
         const Physics::StepResult result{Physics::Step(input)};
 
-        const double canonical_speed{Math::DequantizeSpeed(result.State.Speed)};
-        const double working_speed{WorkingSpeedOf(result.Working)};
+        const double CanonicalSpeed{Math::DequantizeSpeed(result.State.Speed)};
+        const double WorkingSpeed{WorkingSpeedOf(result.Working)};
         std::printf("ROBUST non_finite_impulse canonical_speed=%.9f working_speed_is_finite=%d working_speed=%.9f\n",
-                    canonical_speed,
-                    std::isfinite(working_speed) ? 1 : 0,
-                    working_speed);
-        EXPECT_TRUE(std::isfinite(canonical_speed));
-        EXPECT_TRUE(std::isfinite(working_speed));
+                    CanonicalSpeed,
+                    std::isfinite(WorkingSpeed) ? 1 : 0,
+                    WorkingSpeed);
+        EXPECT_TRUE(std::isfinite(CanonicalSpeed));
+        EXPECT_TRUE(std::isfinite(WorkingSpeed));
         // 非有限冲量被拒绝 ⇒ 速度不变（初速 3 m/s 的方向重建值）。
-        EXPECT_NEAR(working_speed, 3.0, 1.0e-4);
+        EXPECT_NEAR(WorkingSpeed, 3.0, 1.0e-4);
     }
 
     TEST(SearcherAttack, FindingsSupportForceQuantizationDriftForLightCharacters)
     {
-        // 契约内的量化效应：支撑法向力 N_k 按 1/1024 N 量化（ContactBudget.h 的力量子），
-        // 而介质重力是未量化的 double，于是每步留下 ≤ 0.5/1024 N 的残余力 ⇒ 残余加速度
-        // ≤ 0.5/(1024·m) m/s²，60 秒累计 ≤ 0.0293/m m/s。S6 的 1e-3 m/s 判据因此只在
-        // m > 29.3 kg 时可由被动支撑路径满足——这是判据与力量子之间的规范空白。
+        // 契约内的量化效应：支撑法向力 N_k 按 1/1024 N 量化，而介质重力是未量化的 double，
+        // 于是每步留下 ≤ 0.5/1024 N 的残余力 ⇒ 残余加速度 ≤ 0.5/(1024·m) m/s²，
+        // 60 秒累计 ≤ 0.0293/m m/s。1e-3 m/s 的判据因此只在 m > 29.3 kg 时可由被动支撑满足。
         const double masses[8U]{0.1, 1.0, 5.0, 10.0, 20.0, 29.0, 80.0, 1.0e5};
-        double passing_mass{0.0};
+        double PassingMass{0.0};
         for (const double mass : masses)
         {
             const double drift{RunRestingMassDrift(mass, AcceptanceSixtySecondSteps)};
             std::printf("FINDING force_quantum_drift mass=%.6e drift_60s=%.9e\n", mass, drift);
             if ((mass > 30.0) && (drift < SearcherGainTolerance))
             {
-                passing_mass = mass;
+                PassingMass = mass;
             }
             if (mass <= 10.0)
             {
                 EXPECT_GT(drift, SearcherGainTolerance);
             }
         }
-        EXPECT_GT(passing_mass, 0.0);
+        EXPECT_GT(PassingMass, 0.0);
     }
 
     TEST(SearcherAttack, FindingsOutOfEnvelopeMassSaturatesForceQuantum)
@@ -683,7 +643,7 @@ namespace Cbl::Tests
 
     TEST(SearcherAttack, DownwardNormalIsExcludedFromTheWeightDistribution)
     {
-        // F4 修复后的回归锁：朝下的法线（天花板 / 缝隙）被配重层剔除，被动通道不再沿它注入 m·g。
+        // 朝下的法线（天花板 / 缝隙）被配重层剔除，被动通道不再沿它注入 m·g。
         Contacts::CollisionSnapshot current{};
         Contacts::CollisionSnapshot previous{};
         Contacts::ContactHot hot{};
@@ -695,7 +655,7 @@ namespace Cbl::Tests
         hot.Penetration = AcceptancePenetrationRaw();
         hot.Tau = 1U << 20U;
         Contacts::ContactCold cold{};
-        cold.Flags = static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable);
+        cold.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
         (void)Contacts::PushActorContact(current, 0U, hot, cold);
         (void)Contacts::PushActorContact(previous, 0U, hot, cold);
 
@@ -703,7 +663,7 @@ namespace Cbl::Tests
             MakeSolveInput(current,
                            previous,
                            Physics::VelocityVector{},
-                           MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 0.0))};
+                           MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 0.0))};
         const Contacts::ContactSolveResult solved{Contacts::SolveContacts(solve)};
 
         std::printf("ROBUST downward_normal participants=%u passive=(%.9f,%.9f,%.9f) normal_rejected=%d\n",
@@ -711,20 +671,20 @@ namespace Cbl::Tests
                     solved.JPassive.X,
                     solved.JPassive.Y,
                     solved.JPassive.Z,
-                    HasBudgetFlag(solved.Budget.Flags, Contacts::EBudgetFlag::NormalRejected) ? 1 : 0);
+                    HasBudgetFlag(solved.Budget.Flags, Contacts::BudgetFlag::NormalRejected) ? 1 : 0);
         EXPECT_EQ(solved.Budget.ParticipantCount, 0U);
         EXPECT_DOUBLE_EQ(solved.JPassive.X, 0.0);
         EXPECT_DOUBLE_EQ(solved.JPassive.Y, 0.0);
         EXPECT_DOUBLE_EQ(solved.JPassive.Z, 0.0);
-        EXPECT_TRUE(HasBudgetFlag(solved.Budget.Flags, Contacts::EBudgetFlag::NormalRejected));
+        EXPECT_TRUE(HasBudgetFlag(solved.Budget.Flags, Contacts::BudgetFlag::NormalRejected));
     }
 
     TEST(SearcherAttack, FindingsDynamicSurfaceTransferIsBoundedExternalWork)
     {
-        // 契约内但含外部做功：动态表面的摩擦把角色带向表面速度。增益有界于表面速度本身，
-        // 属于 §7.4 的 ΣW_ext，不是内核凭零授权制造速度。
-        constexpr std::int64_t surface_raw{65536};  // 1/2^16 m/s 刻度 ⇒ 1.0 m/s
-        const double surface_speed{static_cast<double>(surface_raw) * Contacts::SurfaceVelocityQuantum};
+        // 契约内但含外部做功：动态表面的摩擦把角色带向表面速度，增益有界于表面速度本身，
+        // 不算内核凭零授权制造速度。
+        constexpr std::int64_t SurfaceRaw{65536};  // 1/2^16 m/s 刻度 ⇒ 1.0 m/s
+        const double SurfaceSpeed{static_cast<double>(SurfaceRaw) * Contacts::SurfaceVelocityQuantum};
 
         // 地面取 ±2000 m：60 秒、1 m/s 的平台带速下角色只走 60 m，不会从边缘掉下去
         // （掉下去的自由落体会把「外部做功」误读成内核泄漏）。
@@ -736,9 +696,9 @@ namespace Cbl::Tests
             HostGeometry::KernelRaw3{HostGeometry::RawMeters(2000), HostGeometry::RawMeters(2000), 0},
             1U,
             0U,
-            static_cast<std::uint16_t>(static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable) |
-                                       static_cast<std::uint16_t>(Contacts::ESurfaceFlag::Dynamic)),
-            HostGeometry::KernelRaw3{surface_raw, 0, 0});
+            static_cast<std::uint16_t>(static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable) |
+                                       static_cast<std::uint16_t>(Contacts::SurfaceFlag::Dynamic)),
+            HostGeometry::KernelRaw3{SurfaceRaw, 0, 0});
 
         HostGeometry::ReferenceCharacter character{MakeCharacterWithVelocity(0.0, 0.0, 0.0, 80.0)};
         HostGeometry::ReferenceCharacterConfig config{HostGeometry::MakeReferenceCharacterConfig(80.0, ProbeRadiusRaw)};
@@ -746,19 +706,19 @@ namespace Cbl::Tests
 
         // 平台带速是水平量，所以比较水平分量；三维速率会带上介质重力的步内相位（g·dt），
         // 那是竖直方向的数值相位，不是平台做功。
-        const auto horizontal_speed = [](const Physics::WorkingState& InWorking)
+        const auto HorizontalSpeed = [](const Physics::WorkingState& InWorking)
         {
             return std::sqrt((InWorking.VelocityX * InWorking.VelocityX) + (InWorking.VelocityY * InWorking.VelocityY));
         };
-        const double initial{horizontal_speed(character.Working)};
+        const double initial{HorizontalSpeed(character.Working)};
         for (std::uint32_t step = 0U; step < AcceptanceSixtySecondSteps; ++step)
         {
             (void)HostGeometry::StepReferenceCharacter(
                 character, world, config, Physics::ImpulseVector{}, MakeAcceptanceGravity(), 0.0);
         }
-        const double gain{horizontal_speed(character.Working) - initial};
-        std::printf("FINDING dynamic_surface_horizontal_gain=%.9e surface_speed=%.6f\n", gain, surface_speed);
+        const double gain{HorizontalSpeed(character.Working) - initial};
+        std::printf("FINDING dynamic_surface_horizontal_gain=%.9e SurfaceSpeed=%.6f\n", gain, SurfaceSpeed);
         EXPECT_GE(gain, 0.0);
-        EXPECT_LE(gain, surface_speed + SearcherGainTolerance);
+        EXPECT_LE(gain, SurfaceSpeed + SearcherGainTolerance);
     }
 }  // namespace Cbl::Tests

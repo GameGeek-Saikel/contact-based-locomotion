@@ -11,7 +11,6 @@
 
 namespace Cbl::Demo::Shaders
 {
-    /** 顶点着色器：顶点自带颜色，只做观察投影。 */
     inline constexpr const char* DebugVertexSource = R"glsl(
 #version 330 core
 
@@ -29,7 +28,6 @@ void main()
 }
 )glsl";
 
-    /** 片段着色器：直接输出顶点色。 */
     inline constexpr const char* DebugFragmentSource = R"glsl(
 #version 330 core
 

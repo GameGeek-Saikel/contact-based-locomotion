@@ -5,10 +5,6 @@
 /**
  * @file Types.h
  * @brief 向量、四元数与矩阵类型。
- *
- * 数学实现使用 glm（MIT，header-only）。按手册 415–438 行的「第三方库封装」要求，
- * 这里把 glm 包在 Cbl::Demo::Math 之后：其余代码只见到本命名空间的类型别名与
- * 少数守卫函数，不直接依赖 glm 的拼写，也不用 using 指令（手册 452 行禁止）。
  */
 
 #pragma once
@@ -36,13 +32,11 @@ namespace Cbl::Demo::Math
     static_assert(std::is_trivially_copyable_v<Vec3>, "Vec3 必须可平凡复制以支持批量上传");
     static_assert(std::is_trivially_copyable_v<Mat4>, "Mat4 必须可平凡复制以支持批量上传");
 
-    /** @return 单位矩阵。 */
     [[nodiscard]] inline Mat4 Identity() noexcept
     {
         return Mat4{1.0F};
     }
 
-    /** @return 模长平方，避免开方。 */
     [[nodiscard]] inline float LengthSquared(const Vec3& InValue) noexcept
     {
         return glm::dot(InValue, InValue);
@@ -74,8 +68,7 @@ namespace Cbl::Demo::Math
     /**
      * 由 glTF 的分量次序 (x, y, z, w) 构造四元数。
      *
-     * glm 的构造函数参数次序是 (w, x, y, z)，与 glTF 相反；直接传会静默错位，
-     * 因此统一走这个具名入口。
+     * glm 构造函数的参数次序为 (w, x, y, z)，与 glTF 相反，直接传会静默错位。
      */
     [[nodiscard]] inline Quat FromXyzw(float InX, float InY, float InZ, float InW) noexcept
     {
@@ -93,7 +86,6 @@ namespace Cbl::Demo::Math
         return glm::normalize(glm::slerp(InFrom, End, InAlpha));
     }
 
-    /** 由平移、旋转与缩放合成变换矩阵。 */
     [[nodiscard]] inline Mat4 ComposeTrs(const Vec3& InTranslation,
                                          const Quat& InRotation,
                                          const Vec3& InScale) noexcept
@@ -103,13 +95,9 @@ namespace Cbl::Demo::Math
     }
 
     /**
-     * 把仿射矩阵分解为平移、旋转与缩放。
+     * 分解仿射变换矩阵。
      *
-     * @param InMatrix       待分解矩阵。
-     * @param OutTranslation 平移分量。
-     * @param OutRotation    旋转分量。
-     * @param OutScale       缩放分量。
-     * @return 分解成功返回 true；矩阵退化时返回 false 且不修改输出。
+     * @return 矩阵退化时返回 false，且不修改输出。
      */
     [[nodiscard]] inline bool DecomposeTrs(const Mat4& InMatrix,
                                            Vec3& OutTranslation,

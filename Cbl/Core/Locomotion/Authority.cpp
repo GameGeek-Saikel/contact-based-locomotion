@@ -4,7 +4,7 @@
 
 /**
  * @file Authority.cpp
- * @brief 仲裁四条规则（规范 §10.3）与四项输入一致性校验（规范 §10.2）的实现。
+ * @brief 仲裁四条规则与四项输入一致性校验的实现。
  */
 
 #include <Cbl/Core/Locomotion/Authority.h>
@@ -12,56 +12,51 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <Cbl/Core/Contacts/Detail/ContactMath.h>
+#include <Cbl/Math/Detail/Algorithm.h>
 
 namespace Cbl::Kernel::Locomotion
 {
     namespace
     {
-        using Contacts::Detail::InsertionSort;
+        using Math::Detail::InsertionSort;
 
-        /** @return 批量规则的公共入参检查结果（定义见下，仅供本文件的归属校验调用）。 */
-        [[nodiscard]] EAuthorityError CheckOwnershipArguments(const AuthorityGrant* InGrants,
-                                                              std::size_t InCount) noexcept;
+        [[nodiscard]] AuthorityError CheckOwnershipArguments(const AuthorityGrant* InGrants,
+                                                             std::size_t InCount) noexcept;
 
-        /** 授权结构里的归属字段（线动量或角动量）。 */
-        using TOwnerField = EOwnerKind AuthorityGrant::*;
+        using OwnerField = OwnerKind AuthorityGrant::*;
 
         /**
-         * @brief 某一归属字段的唯一性校验（规范 §10.2 的「求解顺序」问题）。
+         * @brief 某一归属字段的唯一性校验。
          *
-         * 两趟结构保证返回码与输入顺序无关：先逐条查类别与 @c ActId，再两两查归属冲突。
-         * 线动量与角动量两条规则的唯一差别就是比较哪个字段，因此共用这一份实现。
+         * 两趟结构（先逐条查类别与 @c ActId，再两两查归属冲突）保证返回码与输入顺序无关；
+         * 线动量与角动量两条规则只差比较哪个字段，因此共用这一份实现。
          *
-         * @param InGrants 授权数组首地址。
-         * @param InCount 授权数量。
-         * @param InField 要比较的归属字段。
          * @param InDuplicateError 发现重复归属时返回的错误码。
-         * @return 首个不满足的规则；全部满足时返回 @c EAuthorityError::None。
+         * @return 首个不满足的规则；全部满足时返回 @c AuthorityError::None。
          */
-        [[nodiscard]] EAuthorityError ValidateOwnershipField(const AuthorityGrant* InGrants,
-                                                             std::size_t InCount,
-                                                             TOwnerField InField,
-                                                             EAuthorityError InDuplicateError) noexcept
+        [[nodiscard]] AuthorityError ValidateOwnershipField(const AuthorityGrant* InGrants,
+                                                            std::size_t InCount,
+                                                            OwnerField InField,
+                                                            AuthorityError InDuplicateError) noexcept
         {
-            const EAuthorityError arguments{CheckOwnershipArguments(InGrants, InCount)};
-            if (arguments != EAuthorityError::None)
+            const AuthorityError arguments{CheckOwnershipArguments(InGrants, InCount)};
+            if (arguments != AuthorityError::None)
             {
                 return arguments;
             }
 
             for (std::size_t index = 0U; index < InCount; ++index)
             {
-                if (static_cast<std::uint8_t>(InGrants[index].*InField) >= static_cast<std::uint8_t>(EOwnerKind::Count))
+                if (static_cast<std::uint8_t>(InGrants[index].*InField) >= static_cast<std::uint8_t>(OwnerKind::Count))
                 {
-                    return EAuthorityError::InvalidOwnerKind;
+                    return AuthorityError::InvalidOwnerKind;
                 }
             }
             for (std::size_t index = 0U; index < InCount; ++index)
             {
-                if (((InGrants[index].*InField) == EOwnerKind::ActId) && (InGrants[index].ActId == 0U))
+                if (((InGrants[index].*InField) == OwnerKind::ActId) && (InGrants[index].ActId == 0U))
                 {
-                    return EAuthorityError::InvalidActId;
+                    return AuthorityError::InvalidActId;
                 }
             }
             for (std::size_t left = 0U; left < InCount; ++left)
@@ -77,53 +72,47 @@ namespace Cbl::Kernel::Locomotion
                     }
                 }
             }
-            return EAuthorityError::None;
+            return AuthorityError::None;
         }
 
-        /** @return 批量规则的公共入参检查结果。 */
-        [[nodiscard]] EAuthorityError CheckOwnershipArguments(const AuthorityGrant* InGrants,
-                                                              std::size_t InCount) noexcept
+        [[nodiscard]] AuthorityError CheckOwnershipArguments(const AuthorityGrant* InGrants,
+                                                             std::size_t InCount) noexcept
         {
             if ((InGrants == nullptr) && (InCount > 0U))
             {
-                return EAuthorityError::NullInput;
+                return AuthorityError::NullInput;
             }
             if (InCount > MaxArbitrationCandidates)
             {
-                return EAuthorityError::CountOverflow;
+                return AuthorityError::CountOverflow;
             }
-            return EAuthorityError::None;
+            return AuthorityError::None;
         }
 
         /**
-         * @brief 按预算归属校验功率预算（规范 §10.3 ③、§8.1）。
-         *
          * @c Own 必须为正（独占角色功率预算）；@c VMaxOnly 与 @c None 必须为 0（不施加功率）；
          * @c SharedAir 必须非负（从共享 P_air 池取用）。
-         *
-         * @param InGrant 待校验授权。
-         * @return 预算与归属匹配时返回 @c EAuthorityError::None。
          */
-        [[nodiscard]] EAuthorityError CheckBudget(const AuthorityGrant& InGrant) noexcept
+        [[nodiscard]] AuthorityError CheckBudget(const AuthorityGrant& InGrant) noexcept
         {
             switch (InGrant.BudgetScope)
             {
-                case EOwnerBudget::Own:
+                case OwnerBudget::Own:
                 {
-                    return (InGrant.BudgetPRaw > 0) ? EAuthorityError::None : EAuthorityError::InvalidBudget;
+                    return (InGrant.BudgetPRaw > 0) ? AuthorityError::None : AuthorityError::InvalidBudget;
                 }
-                case EOwnerBudget::SharedAir:
+                case OwnerBudget::SharedAir:
                 {
-                    return (InGrant.BudgetPRaw >= 0) ? EAuthorityError::None : EAuthorityError::InvalidBudget;
+                    return (InGrant.BudgetPRaw >= 0) ? AuthorityError::None : AuthorityError::InvalidBudget;
                 }
-                case EOwnerBudget::VMaxOnly:
-                case EOwnerBudget::None:
+                case OwnerBudget::VMaxOnly:
+                case OwnerBudget::None:
                 {
-                    return (InGrant.BudgetPRaw == 0) ? EAuthorityError::None : EAuthorityError::InvalidBudget;
+                    return (InGrant.BudgetPRaw == 0) ? AuthorityError::None : AuthorityError::InvalidBudget;
                 }
                 default:
                 {
-                    return EAuthorityError::InvalidBudgetScope;
+                    return AuthorityError::InvalidBudgetScope;
                 }
             }
         }
@@ -131,13 +120,8 @@ namespace Cbl::Kernel::Locomotion
         /**
          * @brief 候选与已保留集合之间的全部冲突位。
          *
-         * 只读已保留前缀，因此可以在一次线性扫描里同时收集多类冲突。预算冲突只在两侧都是
-         * @c Own 时成立：@c SharedAir 共享 P_air、@c VMaxOnly 与 @c None 不占预算。
-         *
-         * @param InKept 已保留授权数组。
-         * @param InKeptCount 已保留数量。
-         * @param InCandidate 待检查候选。
-         * @return 冲突位掩码。
+         * 只读已保留前缀，因此可在一次线性扫描里同时收集多类冲突；预算冲突只在两侧都是
+         * @c Own 时成立（@c SharedAir 共享 P_air，@c VMaxOnly 与 @c None 不占预算）。
          */
         [[nodiscard]] std::uint32_t FindConflictFlags(const AuthorityGrant* InKept,
                                                       std::size_t InKeptCount,
@@ -149,168 +133,167 @@ namespace Cbl::Kernel::Locomotion
                 const AuthorityGrant& other{InKept[index]};
                 if (other.ActId == InCandidate.ActId)
                 {
-                    conflicts = WithConflict(conflicts, EAuthorityConflict::DuplicateActId);
+                    conflicts = WithConflict(conflicts, AuthorityConflict::DuplicateActId);
                 }
                 if (IsSameOwner(other.LinearOwner, other.ActId, InCandidate.LinearOwner, InCandidate.ActId))
                 {
-                    conflicts = WithConflict(conflicts, EAuthorityConflict::DuplicateLinearOwner);
+                    conflicts = WithConflict(conflicts, AuthorityConflict::DuplicateLinearOwner);
                 }
                 if (IsSameOwner(other.AngularOwner, other.ActId, InCandidate.AngularOwner, InCandidate.ActId))
                 {
-                    conflicts = WithConflict(conflicts, EAuthorityConflict::DuplicateAngularOwner);
+                    conflicts = WithConflict(conflicts, AuthorityConflict::DuplicateAngularOwner);
                 }
-                if ((other.BudgetScope == EOwnerBudget::Own) && (InCandidate.BudgetScope == EOwnerBudget::Own) &&
+                if ((other.BudgetScope == OwnerBudget::Own) && (InCandidate.BudgetScope == OwnerBudget::Own) &&
                     IsSameOwner(other.LinearOwner, other.ActId, InCandidate.LinearOwner, InCandidate.ActId))
                 {
-                    conflicts = WithConflict(conflicts, EAuthorityConflict::DuplicateBudgetOwner);
+                    conflicts = WithConflict(conflicts, AuthorityConflict::DuplicateBudgetOwner);
                 }
             }
             return conflicts;
         }
     }  // namespace
 
-    EAuthorityError ValidateGrant(const AuthorityGrant& InGrant) noexcept
+    AuthorityError ValidateGrant(const AuthorityGrant& InGrant) noexcept
     {
         if (InGrant.ActId == 0U)
         {
-            return EAuthorityError::InvalidActId;
+            return AuthorityError::InvalidActId;
         }
-        if (static_cast<std::uint8_t>(InGrant.LinearOwner) >= static_cast<std::uint8_t>(EOwnerKind::Count))
+        if (static_cast<std::uint8_t>(InGrant.LinearOwner) >= static_cast<std::uint8_t>(OwnerKind::Count))
         {
-            return EAuthorityError::InvalidOwnerKind;
+            return AuthorityError::InvalidOwnerKind;
         }
-        if (static_cast<std::uint8_t>(InGrant.AngularOwner) >= static_cast<std::uint8_t>(EOwnerKind::Count))
+        if (static_cast<std::uint8_t>(InGrant.AngularOwner) >= static_cast<std::uint8_t>(OwnerKind::Count))
         {
-            return EAuthorityError::InvalidOwnerKind;
+            return AuthorityError::InvalidOwnerKind;
         }
-        if (static_cast<std::uint8_t>(InGrant.Accumulate) >= static_cast<std::uint8_t>(EAccumulateMode::Count))
+        if (static_cast<std::uint8_t>(InGrant.Accumulate) >= static_cast<std::uint8_t>(AccumulateMode::Count))
         {
-            return EAuthorityError::InvalidAccumulateMode;
+            return AuthorityError::InvalidAccumulateMode;
         }
 
-        const EAuthorityError gateError{ValidateGate(InGrant)};
-        if (gateError != EAuthorityError::None)
+        const AuthorityError gateError{ValidateGate(InGrant)};
+        if (gateError != AuthorityError::None)
         {
             return gateError;
         }
 
-        const EAuthorityError budgetError{CheckBudget(InGrant)};
-        if (budgetError != EAuthorityError::None)
+        const AuthorityError budgetError{CheckBudget(InGrant)};
+        if (budgetError != AuthorityError::None)
         {
             return budgetError;
         }
 
         if (InGrant.VMaxRaw < 0)
         {
-            return EAuthorityError::InvalidSpeedLimit;
+            return AuthorityError::InvalidSpeedLimit;
         }
-        if (HasAuthorityFlag(InGrant.Flags, EAuthorityFlag::HasTimeline))
+        if (HasAuthorityFlag(InGrant.Flags, AuthorityFlag::HasTimeline))
         {
             const LocomotionTimeline& timeline{InGrant.Timeline};
             if ((timeline.WindupRaw == 0U) && (timeline.ImpulseRaw == 0U) && (timeline.SustainRaw == 0U) &&
                 (timeline.RecoveryRaw == 0U))
             {
-                return EAuthorityError::InvalidTimeline;
+                return AuthorityError::InvalidTimeline;
             }
         }
-        return EAuthorityError::None;
+        return AuthorityError::None;
     }
 
-    EAuthorityError ValidateLinearOwnership(const AuthorityGrant* InGrants, std::size_t InCount) noexcept
+    AuthorityError ValidateLinearOwnership(const AuthorityGrant* InGrants, std::size_t InCount) noexcept
     {
         return ValidateOwnershipField(
-            InGrants, InCount, &AuthorityGrant::LinearOwner, EAuthorityError::DuplicateLinearOwner);
+            InGrants, InCount, &AuthorityGrant::LinearOwner, AuthorityError::DuplicateLinearOwner);
     }
 
-    EAuthorityError ValidateAngularOwnership(const AuthorityGrant* InGrants, std::size_t InCount) noexcept
+    AuthorityError ValidateAngularOwnership(const AuthorityGrant* InGrants, std::size_t InCount) noexcept
     {
         return ValidateOwnershipField(
-            InGrants, InCount, &AuthorityGrant::AngularOwner, EAuthorityError::DuplicateAngularOwner);
+            InGrants, InCount, &AuthorityGrant::AngularOwner, AuthorityError::DuplicateAngularOwner);
     }
 
-    EAuthorityError ValidateGate(const AuthorityGrant& InGrant) noexcept
+    AuthorityError ValidateGate(const AuthorityGrant& InGrant) noexcept
     {
-        if (static_cast<std::uint8_t>(InGrant.GateKind) >= static_cast<std::uint8_t>(EGateKind::Count))
+        if (static_cast<std::uint8_t>(InGrant.GateKind) >= static_cast<std::uint8_t>(GateKind::Count))
         {
-            return EAuthorityError::InvalidGateKind;
+            return AuthorityError::InvalidGateKind;
         }
-        if (InGrant.GateKind == EGateKind::Respect)
+        if (InGrant.GateKind == GateKind::Respect)
         {
             if (InGrant.GateMask == 0U)
             {
-                return EAuthorityError::InvalidContactGate;
+                return AuthorityError::InvalidContactGate;
             }
             if ((static_cast<std::uint32_t>(InGrant.GateMask) >> ContactKindCount) != 0U)
             {
-                return EAuthorityError::InvalidContactGate;
+                return AuthorityError::InvalidContactGate;
             }
         }
         if ((static_cast<std::uint32_t>(InGrant.PhaseMask) >> PhaseBitCount) != 0U)
         {
-            return EAuthorityError::InvalidPhaseMask;
+            return AuthorityError::InvalidPhaseMask;
         }
-        return EAuthorityError::None;
+        return AuthorityError::None;
     }
 
-    EAuthorityError EvaluateGate(const AuthorityGrant& InGrant,
-                                 EContactKind InContactKind,
-                                 ETimelinePhase InPhase,
-                                 bool& OutOpen) noexcept
+    AuthorityError EvaluateGate(const AuthorityGrant& InGrant,
+                                ContactKind InContactKind,
+                                TimelinePhase InPhase,
+                                bool& OutOpen) noexcept
     {
         OutOpen = false;
 
-        const EAuthorityError gateError{ValidateGate(InGrant)};
-        if (gateError != EAuthorityError::None)
+        const AuthorityError gateError{ValidateGate(InGrant)};
+        if (gateError != AuthorityError::None)
         {
             return gateError;
         }
         if (static_cast<std::uint8_t>(InContactKind) >= ContactKindCount)
         {
-            return EAuthorityError::InvalidContactKind;
+            return AuthorityError::InvalidContactKind;
         }
-        if (static_cast<std::uint8_t>(InPhase) >= static_cast<std::uint8_t>(ETimelinePhase::Count))
+        if (static_cast<std::uint8_t>(InPhase) >= static_cast<std::uint8_t>(TimelinePhase::Count))
         {
-            return EAuthorityError::InvalidTimelinePhase;
+            return AuthorityError::InvalidTimelinePhase;
         }
 
-        if (InGrant.GateKind == EGateKind::Always)
+        if (InGrant.GateKind == GateKind::Always)
         {
-            // 旁路两个掩码（规范 §8.1 的 always）。
             OutOpen = true;
-            return EAuthorityError::None;
+            return AuthorityError::None;
         }
 
-        const bool contactOpen{(InGrant.GateMask & ToContactGateBit(InContactKind)) != 0U};
-        const bool phaseOpen{(InGrant.PhaseMask == 0U) || ((InGrant.PhaseMask & ToPhaseBit(InPhase)) != 0U)};
-        OutOpen = contactOpen && phaseOpen;
-        return EAuthorityError::None;
+        const bool ContactOpen{(InGrant.GateMask & ToContactGateBit(InContactKind)) != 0U};
+        const bool PhaseOpen{(InGrant.PhaseMask == 0U) || ((InGrant.PhaseMask & ToPhaseBit(InPhase)) != 0U)};
+        OutOpen = ContactOpen && PhaseOpen;
+        return AuthorityError::None;
     }
 
-    EAuthorityError ValidateBudgetOwnership(const AuthorityGrant* InGrants, std::size_t InCount) noexcept
+    AuthorityError ValidateBudgetOwnership(const AuthorityGrant* InGrants, std::size_t InCount) noexcept
     {
-        const EAuthorityError arguments{CheckOwnershipArguments(InGrants, InCount)};
-        if (arguments != EAuthorityError::None)
+        const AuthorityError arguments{CheckOwnershipArguments(InGrants, InCount)};
+        if (arguments != AuthorityError::None)
         {
             return arguments;
         }
 
         for (std::size_t index = 0U; index < InCount; ++index)
         {
-            const EAuthorityError budgetError{CheckBudget(InGrants[index])};
-            if (budgetError != EAuthorityError::None)
+            const AuthorityError budgetError{CheckBudget(InGrants[index])};
+            if (budgetError != AuthorityError::None)
             {
                 return budgetError;
             }
         }
         for (std::size_t left = 0U; left < InCount; ++left)
         {
-            if (InGrants[left].BudgetScope != EOwnerBudget::Own)
+            if (InGrants[left].BudgetScope != OwnerBudget::Own)
             {
                 continue;
             }
             for (std::size_t right = left + 1U; right < InCount; ++right)
             {
-                if (InGrants[right].BudgetScope != EOwnerBudget::Own)
+                if (InGrants[right].BudgetScope != OwnerBudget::Own)
                 {
                     continue;
                 }
@@ -319,39 +302,39 @@ namespace Cbl::Kernel::Locomotion
                                 InGrants[right].LinearOwner,
                                 InGrants[right].ActId))
                 {
-                    return EAuthorityError::DuplicateBudgetOwner;
+                    return AuthorityError::DuplicateBudgetOwner;
                 }
             }
         }
-        return EAuthorityError::None;
+        return AuthorityError::None;
     }
 
-    EAuthorityError Arbitrate(const AuthorityGrant* InCandidates,
-                              std::size_t InCount,
-                              AuthorityGrant* OutSorted,
-                              std::size_t InCapacity,
-                              ArbitrationReport& OutReport) noexcept
+    AuthorityError Arbitrate(const AuthorityGrant* InCandidates,
+                             std::size_t InCount,
+                             AuthorityGrant* OutSorted,
+                             std::size_t InCapacity,
+                             ArbitrationReport& OutReport) noexcept
     {
         OutReport = ArbitrationReport{};
         OutReport.CandidateCount = InCount;
 
         if ((InCandidates == nullptr) && (InCount > 0U))
         {
-            return EAuthorityError::NullInput;
+            return AuthorityError::NullInput;
         }
         if (InCount > MaxArbitrationCandidates)
         {
-            return EAuthorityError::CountOverflow;
+            return AuthorityError::CountOverflow;
         }
         if ((InCount > 0U) && ((OutSorted == nullptr) || (InCapacity < InCount)))
         {
-            return EAuthorityError::BufferTooSmall;
+            return AuthorityError::BufferTooSmall;
         }
 
-        bool hasFirstError{false};
+        bool HasFirstError{false};
         AuthorityGrant firstErrorGrant{};
 
-        // §10.3 ① 单次遍历：候选数组只在这里被读取，读出后立即校验并前向追加。
+        // 单次遍历：候选数组只在这里被读取，读出后立即校验并前向追加。
         std::size_t validCount{0U};
         for (std::size_t index = 0U; index < InCount; ++index)
         {
@@ -360,16 +343,16 @@ namespace Cbl::Kernel::Locomotion
             if (!IsPriorityInBand(candidate.Priority))
             {
                 OutReport.DiagnosticFlags =
-                    WithDiagnostic(OutReport.DiagnosticFlags, EAuthorityDiagnostic::PriorityOutOfBand);
+                    WithDiagnostic(OutReport.DiagnosticFlags, AuthorityDiagnostic::PriorityOutOfBand);
             }
-            const EAuthorityError error{ValidateGrant(candidate)};
-            if (error != EAuthorityError::None)
+            const AuthorityError error{ValidateGrant(candidate)};
+            if (error != AuthorityError::None)
             {
                 ++OutReport.RejectedCount;
-                OutReport.ConflictFlags = WithConflict(OutReport.ConflictFlags, EAuthorityConflict::RejectedInvalid);
-                if ((!hasFirstError) || IsGrantBefore(candidate, firstErrorGrant))
+                OutReport.ConflictFlags = WithConflict(OutReport.ConflictFlags, AuthorityConflict::RejectedInvalid);
+                if ((!HasFirstError) || IsGrantBefore(candidate, firstErrorGrant))
                 {
-                    hasFirstError = true;
+                    HasFirstError = true;
                     firstErrorGrant = candidate;
                     OutReport.FirstError = error;
                 }
@@ -379,8 +362,8 @@ namespace Cbl::Kernel::Locomotion
             ++validCount;
         }
 
-        // §10.3 ① 排序只触碰输出缓冲，输入数组不再被读取。用稳定插入排序而不是 std::sort：
-        // 后者不稳定，会破坏「同键按规范字节序」的显式全序，从而让重复 actId 的保留规则依赖输入顺序。
+        // 排序只触碰输出缓冲，输入数组不再被读取。用稳定插入排序而不是 std::sort：后者不稳定，
+        // 会破坏「同键按序列化字节序」的显式全序，从而让重复 actId 的保留规则依赖输入顺序。
         InsertionSort(OutSorted,
                       validCount,
                       [](const AuthorityGrant& InLeft, const AuthorityGrant& InRight)
@@ -402,22 +385,21 @@ namespace Cbl::Kernel::Locomotion
             ++keptCount;
         }
 
-        // §10.3 ④：输出中至多保留一个 Own 发力授权（规范序最前者），其余撤销。
+        // 规则 ④：输出中至多保留一个 Own 发力授权（全序最前者），其余撤销。
         std::size_t authorizedCount{0U};
-        bool hasThrustHolder{false};
+        bool HasThrustHolder{false};
         for (std::size_t index = 0U; index < keptCount; ++index)
         {
             const AuthorityGrant candidate{OutSorted[index]};
-            if (candidate.BudgetScope == EOwnerBudget::Own)
+            if (candidate.BudgetScope == OwnerBudget::Own)
             {
-                if (hasThrustHolder)
+                if (HasThrustHolder)
                 {
-                    OutReport.ConflictFlags =
-                        WithConflict(OutReport.ConflictFlags, EAuthorityConflict::ThrustCancelled);
+                    OutReport.ConflictFlags = WithConflict(OutReport.ConflictFlags, AuthorityConflict::ThrustCancelled);
                     ++OutReport.RejectedCount;
                     continue;
                 }
-                hasThrustHolder = true;
+                HasThrustHolder = true;
             }
             OutSorted[authorizedCount] = candidate;
             ++authorizedCount;

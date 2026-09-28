@@ -4,19 +4,11 @@
 
 /**
  * @file ContactLoadBench.cpp
- * @brief 接触负载基准（M0-B / B6b）：N 探针 × M 接触 × 斜坡/阶梯扫掠的单 tick 成本、
- *        AoS 批吞吐与 1/2/4/8 线程扩展。
+ * @brief 接触负载基准：N 探针 × M 接触 × 斜坡/阶梯扫掠的单 tick 成本、AoS 批吞吐与 1/2/4/8 线程扩展。
  *
- * **为什么单独成文件**：@c KernelBench.cpp 测的是积分器本身（零几何），本文件测的是
- * Docs/HostIntegration.md 定义的三件交付物接在一起之后的**宿主侧接触负载**——参考适配器产快照、
- * 内核求解、再走一次容纳扫掠。两者混在一起会让「内核微秒级 vs 宿主查询毫秒级」的口径失真。
- *
- * **门槛纪律（防 flaky CI）**：规范 §14.2 的 P0 预算是每角色 ≤ 0.15 ms/tick。CI 机器噪声大、
- * 且不同 CPU 差一个数量级，因此本基准**永远打印实测数字**，默认**从不失败**；只有显式传入
- * @c --enforce-contact-gate 时才在「实测 > 3 × 预算」时返回非零。3× 是留给共享 CI 的
- * 噪声余量；把默认设为硬失败会把「机器慢」误报成「代码退化」，是典型的 flaky 来源。
- *
- * 输出：每行 "BENCH contact.*"。
+ * 测的是参考适配器产快照 → 内核求解 → 容纳扫掠连在一起后的宿主侧接触负载，与只测积分器的
+ * KernelBench 口径不同。默认只打印实测值；--enforce-contact-gate 下实测 > 3 × P0 预算
+ * 才返回非零（3× 为共享 CI 的噪声余量）。输出每行 "BENCH contact.*"。
  */
 
 #include <Host/Geometry/ReferenceCharacter.h>
@@ -48,32 +40,30 @@ namespace Cbl::Kernel::Bench
     {
         namespace Geometry = Cbl::Host::Geometry;
 
-        /** 规范 §14.2 的 P0 每角色预算，单位 ms/tick。 */
+        /** P0 每角色预算，单位 ms/tick。 */
         constexpr double P0BudgetMsPerActorTick{0.15};
 
         /** 硬失败倍率：只有显式开关打开时才使用。 */
         constexpr double EnforceFailFactor{3.0};
 
-        /** 每个角色的探针数（= @c MaxProbesPerActor）。 */
+        /** 每个角色的探针数，等于 MaxProbesPerActor。 */
         constexpr std::uint32_t ProbesPerActor{8U};
 
-        /** 每 tick 每个角色的容纳扫掠次数（A-2 指标）。 */
+        /** 每 tick 每个角色的容纳扫掠次数。 */
         constexpr std::uint32_t SweepsPerActorTick{4U};
 
         /** 探测/扫掠半径，1/2^24 m。 */
         constexpr std::int64_t ProbeRadiusRaw{2013266};  // 0.12 m
 
-        /** 皮肤，1/2^24 m。 */
+        /** 皮肤宽度，1/2^24 m。 */
         constexpr std::int32_t SkinWidthRaw{201326};
 
-        /** 测量轮数与预热轮数。 */
         constexpr std::uint32_t WarmupTicks{2U};
         constexpr std::uint32_t MeasureTicks{5U};
 
         /** 校验和汇：拴住所有被计时的调用，防止死代码消除。 */
-        volatile std::uint64_t g_contactSink{0U};
+        volatile std::uint64_t ContactSink{0U};
 
-        /** 一个基准角色的全部持久状态。 */
         struct BenchActor
         {
             Physics::CanonicalState State{};
@@ -92,7 +82,6 @@ namespace Cbl::Kernel::Bench
             std::int64_t Z;
         };
 
-        /** @return 固定探针布局。 */
         [[nodiscard]] const ProbeOffset* ProbeLayout() noexcept
         {
             static const ProbeOffset layout[ProbesPerActor]{
@@ -108,7 +97,6 @@ namespace Cbl::Kernel::Bench
             return layout;
         }
 
-        /** @return 带斜坡 / 阶梯 / 石子的参考世界。 */
         [[nodiscard]] Geometry::ReferenceWorld MakeContactWorld() noexcept
         {
             Geometry::ReferenceWorld world{};
@@ -117,10 +105,10 @@ namespace Cbl::Kernel::Bench
                                    Geometry::KernelRaw3{167772160, 167772160, 0},
                                    1U,
                                    0U,
-                                   static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
+                                   static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
             // 斜坡（三角汤）。
             const std::uint32_t mesh{
-                Geometry::AddMesh(world, 2U, 0U, static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable))};
+                Geometry::AddMesh(world, 2U, 0U, static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable))};
             (void)Geometry::AddMeshTriangle(world,
                                             mesh,
                                             Geometry::KernelRaw3{83886080, -41943040, 0},
@@ -140,7 +128,7 @@ namespace Cbl::Kernel::Bench
                                        Geometry::KernelRaw3{x + 16777216, 41943040, (step + 1) * 4194304},
                                        10U + step,
                                        0U,
-                                       static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
+                                       static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
             }
             // 石子场。
             for (std::uint32_t pebble = 0U; pebble < 8U; ++pebble)
@@ -151,7 +139,7 @@ namespace Cbl::Kernel::Bench
                                           2097152,
                                           100U + pebble,
                                           0U,
-                                          static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
+                                          static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
             }
             return world;
         }
@@ -194,8 +182,8 @@ namespace Cbl::Kernel::Bench
             {
                 batch.ActorId[probe] = 0U;
                 batch.ProbeIndex[probe] = probe;
-                batch.Role[probe] = Contacts::EProbeRole::ContactProbe;
-                batch.ShapeKind[probe] = Contacts::EShapeKind::Sphere;
+                batch.Role[probe] = Contacts::ProbeRole::ContactProbe;
+                batch.ShapeKind[probe] = Contacts::ShapeKind::Sphere;
                 batch.Radius[probe] = static_cast<std::int32_t>(ProbeRadiusRaw);
                 batch.PositionX[probe] = center.X + layout[probe].X;
                 batch.PositionY[probe] = center.Y + layout[probe].Y;
@@ -203,7 +191,7 @@ namespace Cbl::Kernel::Bench
                 batch.PreviousPositionX[probe] = batch.PositionX[probe];
                 batch.PreviousPositionY[probe] = batch.PositionY[probe];
                 batch.PreviousPositionZ[probe] = batch.PositionZ[probe];
-                batch.QueryKind[probe] = Contacts::EQueryKind::Overlap;
+                batch.QueryKind[probe] = Contacts::QueryKind::Overlap;
             }
             (void)Geometry::FillSnapshotFromProbeBatch(InWorld, batch, InOutActor.Current);
 
@@ -243,20 +231,20 @@ namespace Cbl::Kernel::Bench
             InOutActor.Previous = InOutActor.Current;
             ++InOutActor.StepIndex;
 
-            // A-2：容纳扫掠（斜坡 / 阶梯）。命中被折叠进汇，保证调用不会被优化掉。
-            const std::int64_t sweep_radius{ProbeRadiusRaw > SkinWidthRaw ? ProbeRadiusRaw - SkinWidthRaw : 1};
-            std::uint64_t sweep_sink{0U};
+            // 容纳扫掠（斜坡 / 阶梯）；命中被折叠进汇，保证调用不会被优化掉。
+            const std::int64_t SweepRadius{ProbeRadiusRaw > SkinWidthRaw ? ProbeRadiusRaw - SkinWidthRaw : 1};
+            std::uint64_t SweepSink{0U};
             for (std::uint32_t sweep = 0U; sweep < SweepsPerActorTick; ++sweep)
             {
                 const std::int64_t direction{(sweep % 2U) == 0U ? 1 : -1};
                 const Geometry::KernelRaw3 to{center.X + (direction * 1048576), center.Y, center.Z - 262144};
-                const Contacts::SweepHit hit{Geometry::SweepSphere(InWorld, center, to, sweep_radius)};
-                sweep_sink += (static_cast<std::uint64_t>(hit.HasHit) << sweep) + static_cast<std::uint64_t>(hit.Tau);
+                const Contacts::SweepHit hit{Geometry::SweepSphere(InWorld, center, to, SweepRadius)};
+                SweepSink += (static_cast<std::uint64_t>(hit.HasHit) << sweep) + static_cast<std::uint64_t>(hit.Tau);
             }
-            g_contactSink ^= sweep_sink + Replay::HashState(InOutActor.State, 0U);
+            ContactSink ^= SweepSink + Replay::HashState(InOutActor.State, 0U);
         }
 
-        /** 对 [begin, end) 区间连续推进 ticks 个 tick。 */
+        /** 对 [InBegin, InEnd) 区间连续推进 MeasureTicks 个 tick。 */
         void StepRange(std::vector<BenchActor>& InOutActors,
                        std::size_t InBegin,
                        std::size_t InEnd,
@@ -294,13 +282,13 @@ namespace Cbl::Kernel::Bench
                 {
                     std::uint64_t tick{0U};
                     StepRange(InOutActors, 0U, count, InWorld, InConfig, tick);
-                    return g_contactSink;
+                    return ContactSink;
                 }
-                const std::size_t thread_count{static_cast<std::size_t>(InThreads)};
-                const std::size_t chunk{(count + thread_count - 1U) / thread_count};
+                const std::size_t ThreadCount{static_cast<std::size_t>(InThreads)};
+                const std::size_t chunk{(count + ThreadCount - 1U) / ThreadCount};
                 std::vector<std::thread> workers;
-                workers.reserve(thread_count);
-                for (std::size_t index = 0U; index < thread_count; ++index)
+                workers.reserve(ThreadCount);
+                for (std::size_t index = 0U; index < ThreadCount; ++index)
                 {
                     const std::size_t begin{std::min(count, index * chunk)};
                     const std::size_t end{std::min(count, begin + chunk)};
@@ -318,13 +306,13 @@ namespace Cbl::Kernel::Bench
                 {
                     worker.join();
                 }
-                return g_contactSink;
+                return ContactSink;
             };
 
             for (std::uint32_t warmup = 0U; warmup < WarmupTicks; ++warmup)
             {
                 reset();
-                g_contactSink ^= body();
+                ContactSink ^= body();
             }
             std::vector<double> samples;
             samples.reserve(MeasureTicks);
@@ -335,7 +323,7 @@ namespace Cbl::Kernel::Bench
                 const std::uint64_t value{body()};
                 std::atomic_signal_fence(std::memory_order_seq_cst);
                 const std::chrono::steady_clock::time_point end{std::chrono::steady_clock::now()};
-                g_contactSink ^= value;
+                ContactSink ^= value;
                 samples.push_back(std::chrono::duration<double, std::nano>(end - start).count());
             }
             std::sort(samples.begin(), samples.end());
@@ -357,8 +345,7 @@ namespace Cbl::Kernel::Bench
     /**
      * @brief 接触负载基准。
      *
-     * @param InEnforce 是否启用硬门槛（实测 > 3× 预算时返回 1）；默认关闭以抗 CI 噪声。
-     * @return 基准退出码：默认恒为 0。
+     * @param InEnforce 启用硬门槛时，实测 > 3× 预算返回 1；默认关闭以抗 CI 噪声。
      */
     int RunContactLoadBench(bool InEnforce)
     {
@@ -373,59 +360,59 @@ namespace Cbl::Kernel::Bench
         std::printf("BENCH contact.enforce=only_when_flag_--enforce-contact-gate\n");
 
         // ===== 1) 单 tick 成本（64 角色，单线程）=====
-        constexpr std::size_t single_count{64U};
-        std::vector<BenchActor> single{MakeActors(single_count)};
-        const double single_ns{MeasureContactLoad(single, world, config, 1U)};
-        const double single_ms_per_actor_tick{
-            single_ns / (static_cast<double>(single_count) * static_cast<double>(MeasureTicks)) / 1.0e6};
-        std::printf("BENCH contact.n64.median_ms_per_actor_tick=%.6f\n", single_ms_per_actor_tick);
+        constexpr std::size_t SingleCount{64U};
+        std::vector<BenchActor> single{MakeActors(SingleCount)};
+        const double SingleNs{MeasureContactLoad(single, world, config, 1U)};
+        const double SingleMsPerActorTick{
+            SingleNs / (static_cast<double>(SingleCount) * static_cast<double>(MeasureTicks)) / 1.0e6};
+        std::printf("BENCH contact.n64.median_ms_per_actor_tick=%.6f\n", SingleMsPerActorTick);
         std::printf("BENCH contact.n64.ns_per_actor_tick=%.3f\n",
-                    single_ns / (static_cast<double>(single_count) * static_cast<double>(MeasureTicks)));
-        std::printf("BENCH contact.n64.ratio_to_p0=%.3f\n", single_ms_per_actor_tick / P0BudgetMsPerActorTick);
+                    SingleNs / (static_cast<double>(SingleCount) * static_cast<double>(MeasureTicks)));
+        std::printf("BENCH contact.n64.ratio_to_p0=%.3f\n", SingleMsPerActorTick / P0BudgetMsPerActorTick);
 
         // ===== 2) AoS 批吞吐 =====
-        const std::size_t batch_sizes[]{64U, 256U};
-        for (const std::size_t count : batch_sizes)
+        const std::size_t BatchSizes[]{64U, 256U};
+        for (const std::size_t count : BatchSizes)
         {
             std::vector<BenchActor> actors{MakeActors(count)};
             const double ns{MeasureContactLoad(actors, world, config, 1U)};
-            const double actor_ticks{static_cast<double>(count) * static_cast<double>(MeasureTicks)};
+            const double ActorTicks{static_cast<double>(count) * static_cast<double>(MeasureTicks)};
             std::printf("BENCH contact.aos.n%llu.ns_per_actor_tick=%.3f\n",
                         static_cast<unsigned long long>(count),
-                        ns / actor_ticks);
+                        ns / ActorTicks);
             std::printf("BENCH contact.aos.n%llu.actors_per_sec=%.1f\n",
                         static_cast<unsigned long long>(count),
-                        actor_ticks / (ns * 1.0e-9));
+                        ActorTicks / (ns * 1.0e-9));
         }
 
         // ===== 3) 1/2/4/8 线程扩展 + 逐位一致 =====
-        constexpr std::size_t thread_count_actors{256U};
-        const std::uint32_t thread_counts[]{1U, 2U, 4U, 8U};
-        std::vector<BenchActor> reference_actors{MakeActors(thread_count_actors)};
+        constexpr std::size_t ThreadCountActors{256U};
+        const std::uint32_t ThreadCounts[]{1U, 2U, 4U, 8U};
+        std::vector<BenchActor> ReferenceActors{MakeActors(ThreadCountActors)};
         {
             std::uint64_t tick{0U};
-            StepRange(reference_actors, 0U, reference_actors.size(), world, config, tick);
+            StepRange(ReferenceActors, 0U, ReferenceActors.size(), world, config, tick);
         }
-        const std::vector<std::uint64_t> reference_hashes{HashActors(reference_actors)};
-        double baseline_ns{0.0};
-        for (const std::uint32_t threads : thread_counts)
+        const std::vector<std::uint64_t> ReferenceHashes{HashActors(ReferenceActors)};
+        double BaselineNs{0.0};
+        for (const std::uint32_t threads : ThreadCounts)
         {
-            std::vector<BenchActor> actors{MakeActors(thread_count_actors)};
+            std::vector<BenchActor> actors{MakeActors(ThreadCountActors)};
             const double ns{MeasureContactLoad(actors, world, config, threads)};
             if (threads == 1U)
             {
-                baseline_ns = ns;
+                BaselineNs = ns;
             }
-            const double actor_ticks{static_cast<double>(thread_count_actors) * static_cast<double>(MeasureTicks)};
-            std::printf("BENCH contact.mt.threads%u.ns_per_actor_tick=%.3f\n", threads, ns / actor_ticks);
-            std::printf("BENCH contact.mt.threads%u.speedup=%.3f\n", threads, (ns > 0.0) ? (baseline_ns / ns) : 0.0);
+            const double ActorTicks{static_cast<double>(ThreadCountActors) * static_cast<double>(MeasureTicks)};
+            std::printf("BENCH contact.mt.threads%u.ns_per_actor_tick=%.3f\n", threads, ns / ActorTicks);
+            std::printf("BENCH contact.mt.threads%u.speedup=%.3f\n", threads, (ns > 0.0) ? (BaselineNs / ns) : 0.0);
 
-            std::vector<BenchActor> check{MakeActors(thread_count_actors)};
+            std::vector<BenchActor> check{MakeActors(ThreadCountActors)};
             {
-                const std::size_t thread_count{static_cast<std::size_t>(threads)};
-                const std::size_t chunk{(check.size() + thread_count - 1U) / thread_count};
+                const std::size_t ThreadCount{static_cast<std::size_t>(threads)};
+                const std::size_t chunk{(check.size() + ThreadCount - 1U) / ThreadCount};
                 std::vector<std::thread> workers;
-                for (std::size_t index = 0U; index < thread_count; ++index)
+                for (std::size_t index = 0U; index < ThreadCount; ++index)
                 {
                     const std::size_t begin{std::min(check.size(), index * chunk)};
                     const std::size_t end{std::min(check.size(), begin + chunk)};
@@ -446,19 +433,19 @@ namespace Cbl::Kernel::Bench
             }
             std::printf("BENCH contact.mt.threads%u.bit_exact=%s\n",
                         threads,
-                        HashActors(check) == reference_hashes ? "yes" : "no");
+                        HashActors(check) == ReferenceHashes ? "yes" : "no");
         }
 
         // ===== 4) 门槛判定 =====
         const bool enforce{InEnforce};
-        const bool over_budget{single_ms_per_actor_tick > (P0BudgetMsPerActorTick * EnforceFailFactor)};
+        const bool OverBudget{SingleMsPerActorTick > (P0BudgetMsPerActorTick * EnforceFailFactor)};
         std::printf("BENCH contact.gate.enforced=%s\n", enforce ? "yes" : "no");
-        std::printf("BENCH contact.gate.over_3x_budget=%s\n", over_budget ? "yes" : "no");
+        std::printf("BENCH contact.gate.over_3x_budget=%s\n", OverBudget ? "yes" : "no");
         std::printf("BENCH contact.summary ms_per_actor_tick=%.6f budget=%.4f over_3x=%s checksum=%llu\n",
-                    single_ms_per_actor_tick,
+                    SingleMsPerActorTick,
                     P0BudgetMsPerActorTick,
-                    over_budget ? "yes" : "no",
-                    static_cast<unsigned long long>(g_contactSink));
-        return (enforce && over_budget) ? 1 : 0;
+                    OverBudget ? "yes" : "no",
+                    static_cast<unsigned long long>(ContactSink));
+        return (enforce && OverBudget) ? 1 : 0;
     }
 }  // namespace Cbl::Kernel::Bench

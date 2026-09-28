@@ -19,13 +19,10 @@
 namespace Cbl::Demo::Animation
 {
     /**
-     * 单个角色的骨骼动画求值器。
-     *
-     * 每帧在绑定姿势之上覆盖当前动画的通道，自根向下解出节点全局变换，
-     * 再与逆绑定矩阵相乘得到可直接上传的关节矩阵。
+     * 每帧从绑定姿势重建，仅覆盖动画通道给出的 TRS 分量。
      *
      * @note 不持有资产所有权；资产必须在播放器生命周期内保持有效。
-     * @note 本类不是线程安全的，只在主线程使用。
+     * @note 非线程安全，只在主线程使用。
      */
     class AnimationPlayer
     {
@@ -59,16 +56,12 @@ namespace Cbl::Demo::Animation
         [[nodiscard]] const std::vector<Math::Mat4>& GetNodeGlobals() const noexcept;
 
     private:
-        /** 复位到绑定姿势。 */
         void ResetToBindPose() noexcept;
 
-        /** 把当前动画的全部通道采样到节点 TRS 上。 */
         void ApplyCurrentClip() noexcept;
 
-        /** 由节点 TRS 组合局部矩阵，并解算全部节点的全局矩阵。 */
         void ResolveAllGlobals() noexcept;
 
-        /** 由全局矩阵与逆绑定矩阵产出关节矩阵。 */
         void BuildJointMatrices(std::vector<Math::Mat4>& OutJointMatrices) noexcept;
 
         /** 解析单个节点的全局变换，结果记忆化以避免重复遍历。 */

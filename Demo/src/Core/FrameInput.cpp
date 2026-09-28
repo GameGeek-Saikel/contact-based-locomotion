@@ -19,31 +19,22 @@ namespace
     using InputContext = Cbl::Demo::Core::InputContext;
     using Camera = Cbl::Demo::Scene::Camera;
 
-    /**
-     * 开启或关闭相对鼠标模式。
-     *
-     * 拖动期间必须捕获光标：否则光标一旦碰到窗口或屏幕边缘旋转就会中断，
-     * 手感会退化成触摸屏式的有限拖动。
-     */
-    void SetMouseCaptured(InputContext& InOutContext, bool bInCaptured) noexcept
+    void SetMouseCaptured(InputContext& InOutContext, bool InCaptured) noexcept
     {
         if (InOutContext.WindowHandle == nullptr)
         {
             return;
         }
 
-        if (!SDL_SetWindowRelativeMouseMode(InOutContext.WindowHandle, bInCaptured))
+        if (!SDL_SetWindowRelativeMouseMode(InOutContext.WindowHandle, InCaptured))
         {
             std::fprintf(stderr, "SDL_SetWindowRelativeMouseMode 失败: %s\n", SDL_GetError());
         }
     }
-    /** 键盘事件的解析结果。 */
-    enum class EKeyOutcome : uint8_t
+    enum class KeyOutcome : uint8_t
     {
-        // 已处理，继续运行。
         Handled = 0,
 
-        // 请求退出。
         QuitRequested = 1,
     };
 
@@ -57,14 +48,14 @@ namespace
         };
 
         const Binding Bindings[]{
-            {SDLK_W, &InOutContext.bMoveForward},
-            {SDLK_S, &InOutContext.bMoveBackward},
-            {SDLK_A, &InOutContext.bMoveLeft},
-            {SDLK_D, &InOutContext.bMoveRight},
-            {SDLK_E, &InOutContext.bMoveUp},
-            {SDLK_Q, &InOutContext.bMoveDown},
-            {SDLK_LSHIFT, &InOutContext.bSprint},
-            {SDLK_RSHIFT, &InOutContext.bSprint},
+            {SDLK_W, &InOutContext.MoveForward},
+            {SDLK_S, &InOutContext.MoveBackward},
+            {SDLK_A, &InOutContext.MoveLeft},
+            {SDLK_D, &InOutContext.MoveRight},
+            {SDLK_E, &InOutContext.MoveUp},
+            {SDLK_Q, &InOutContext.MoveDown},
+            {SDLK_LSHIFT, &InOutContext.Sprint},
+            {SDLK_RSHIFT, &InOutContext.Sprint},
         };
 
         for (const Binding& Entry : Bindings)
@@ -77,65 +68,58 @@ namespace
         return nullptr;
     }
 
-    /** 处理键盘按下/抬起。 */
-    [[nodiscard]] EKeyOutcome HandleKeyEvent(InputContext& InOutContext,
-                                             const SDL_KeyboardEvent& InEvent,
-                                             bool bPressed)
+    [[nodiscard]] KeyOutcome HandleKeyEvent(InputContext& InOutContext, const SDL_KeyboardEvent& InEvent, bool Pressed)
     {
         if (InEvent.key == SDLK_ESCAPE)
         {
-            return bPressed ? EKeyOutcome::QuitRequested : EKeyOutcome::Handled;
+            return Pressed ? KeyOutcome::QuitRequested : KeyOutcome::Handled;
         }
 
         if (InEvent.key == SDLK_F)
         {
-            if (bPressed)
+            if (Pressed)
             {
                 (void)InOutContext.Camera->ToggleMode();
                 std::printf("相机模式: %s\n", InOutContext.Camera->GetModeName());
             }
-            return EKeyOutcome::Handled;
+            return KeyOutcome::Handled;
         }
 
         if (bool* State{FindMoveState(InOutContext, InEvent.key)}; State != nullptr)
         {
-            *State = bPressed;
+            *State = Pressed;
         }
 
-        return EKeyOutcome::Handled;
+        return KeyOutcome::Handled;
     }
 
-    /** 处理鼠标按键按下/抬起。 */
-    void HandleMouseButton(InputContext& InOutContext, const SDL_MouseButtonEvent& InEvent, bool bPressed)
+    void HandleMouseButton(InputContext& InOutContext, const SDL_MouseButtonEvent& InEvent, bool Pressed)
     {
         if ((InEvent.button == SDL_BUTTON_LEFT) || (InEvent.button == SDL_BUTTON_RIGHT))
         {
-            InOutContext.bOrbiting = bPressed;
+            InOutContext.Orbiting = Pressed;
         }
         else if (InEvent.button == SDL_BUTTON_MIDDLE)
         {
-            InOutContext.bPanning = bPressed;
+            InOutContext.Panning = Pressed;
         }
 
         // 只要还有键按着就保持捕获，全部松开才交还光标。
-        SetMouseCaptured(InOutContext, InOutContext.bOrbiting || InOutContext.bPanning);
+        SetMouseCaptured(InOutContext, InOutContext.Orbiting || InOutContext.Panning);
     }
 
-    /** 处理鼠标移动：拖动时旋转或平移。 */
     void HandleMouseMotion(InputContext& InOutContext, const SDL_MouseMotionEvent& InEvent, int32_t InViewportHeight)
     {
         Scene::Camera& Camera{*InOutContext.Camera};
 
-        if (InOutContext.bOrbiting)
+        if (InOutContext.Orbiting)
         {
-            // 鼠标相对位移按屏幕坐标惯例：xrel 向右为正、yrel 向下为正。
-            // SDL 在相对模式下直接透传平台原始增量，符号与此一致；可参见 SDL
-            // 自带的 testrelative.c，它把 xrel / yrel 直接加到屏幕坐标上。
+            // xrel 向右为正、yrel 向下为正（屏幕坐标惯例）。
             const float YawDelta{InEvent.xrel * InOutContext.LookSensitivityRadians};
-            const float PitchSign{InOutContext.bInvertY ? -1.0F : 1.0F};
+            const float PitchSign{InOutContext.InvertY ? -1.0F : 1.0F};
             const float PitchDelta{PitchSign * InEvent.yrel * InOutContext.LookSensitivityRadians};
 
-            if (Camera.GetMode() == Scene::ECameraMode::Fly)
+            if (Camera.GetMode() == Scene::CameraMode::Fly)
             {
                 // 自由俯仰是视线自身的仰角（正为朝上）；鼠标向下（yrel > 0）
                 // 应让视线朝下，因此取反号。
@@ -150,13 +134,13 @@ namespace
             return;
         }
 
-        if (InOutContext.bPanning && (Camera.GetMode() == Scene::ECameraMode::Orbit))
+        if (InOutContext.Panning && (Camera.GetMode() == Scene::CameraMode::Orbit))
         {
             Camera.PanPixels(InEvent.xrel, InEvent.yrel, InViewportHeight, InOutContext.PanSensitivity);
         }
     }
 
-    /** 处理滚轮：轨道模式缩放，自由模式调速。 */
+    /** 轨道模式缩放，自由模式调速。 */
     void HandleMouseWheel(InputContext& InOutContext, const SDL_MouseWheelEvent& InEvent)
     {
         constexpr float ZoomBase{1.12F};
@@ -166,7 +150,7 @@ namespace
         Camera.Zoom(Scale);
 
         // 自由模式下滚轮调的是飞行速度，回报当前值便于判断快慢。
-        if (Camera.GetMode() == Scene::ECameraMode::Fly)
+        if (Camera.GetMode() == Scene::CameraMode::Fly)
         {
             std::printf("飞行速度: %.1f m/s\n", static_cast<double>(Camera.GetMoveSpeed()));
         }
@@ -175,7 +159,7 @@ namespace
     /** 处理一条鼠标事件；HUD 占用鼠标时忽略，避免拖到面板上时相机跟着动。 */
     void HandleMouseEvent(InputContext& InOutContext, const SDL_Event& InEvent, int32_t InViewportHeight)
     {
-        if (InOutContext.bUiCapturesMouse)
+        if (InOutContext.UiCapturesMouse)
         {
             return;
         }
@@ -207,11 +191,6 @@ namespace
 namespace Cbl::Demo::Core
 {
 
-    /**
-     * 处理一帧事件；请求退出时返回 false。
-     *
-     * @param InViewportHeight 当前绘制区域高度，用于把像素位移换算成世界位移。
-     */
     bool PumpEvents(InputContext& InOutContext, int32_t InViewportHeight)
     {
         if (InOutContext.Camera == nullptr)
@@ -235,8 +214,8 @@ namespace Cbl::Demo::Core
             // 键盘事件不受 HUD 占用影响，否则面板一开就没法退出。
             if ((Event.type == SDL_EVENT_KEY_DOWN) || (Event.type == SDL_EVENT_KEY_UP))
             {
-                const bool bPressed{Event.type == SDL_EVENT_KEY_DOWN};
-                if (HandleKeyEvent(InOutContext, Event.key, bPressed) == EKeyOutcome::QuitRequested)
+                const bool Pressed{Event.type == SDL_EVENT_KEY_DOWN};
+                if (HandleKeyEvent(InOutContext, Event.key, Pressed) == KeyOutcome::QuitRequested)
                 {
                     return false;
                 }
@@ -249,24 +228,17 @@ namespace Cbl::Demo::Core
         return true;
     }
 
-    /**
-     * 按当帧按键推进自由相机的飞行。
-     *
-     * 位移必须按帧步长施加，因此不能放在事件循环里。
-     *
-     * @param InDeltaSeconds 本帧步长，单位秒。
-     */
     void UpdateFlyMovement(InputContext& InOutContext, float InDeltaSeconds)
     {
-        if ((InOutContext.Camera == nullptr) || (InOutContext.Camera->GetMode() != Scene::ECameraMode::Fly))
+        if ((InOutContext.Camera == nullptr) || (InOutContext.Camera->GetMode() != Scene::CameraMode::Fly))
         {
             return;
         }
 
-        const float Forward{(InOutContext.bMoveForward ? 1.0F : 0.0F) - (InOutContext.bMoveBackward ? 1.0F : 0.0F)};
-        const float Right{(InOutContext.bMoveRight ? 1.0F : 0.0F) - (InOutContext.bMoveLeft ? 1.0F : 0.0F)};
-        const float Up{(InOutContext.bMoveUp ? 1.0F : 0.0F) - (InOutContext.bMoveDown ? 1.0F : 0.0F)};
-        const float Sprint{InOutContext.bSprint ? 3.0F : 1.0F};
+        const float Forward{(InOutContext.MoveForward ? 1.0F : 0.0F) - (InOutContext.MoveBackward ? 1.0F : 0.0F)};
+        const float Right{(InOutContext.MoveRight ? 1.0F : 0.0F) - (InOutContext.MoveLeft ? 1.0F : 0.0F)};
+        const float Up{(InOutContext.MoveUp ? 1.0F : 0.0F) - (InOutContext.MoveDown ? 1.0F : 0.0F)};
+        const float Sprint{InOutContext.Sprint ? 3.0F : 1.0F};
 
         InOutContext.Camera->Fly(Forward * Sprint, Right * Sprint, Up * Sprint, InDeltaSeconds);
     }

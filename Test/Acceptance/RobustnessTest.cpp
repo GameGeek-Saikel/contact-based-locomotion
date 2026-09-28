@@ -4,15 +4,11 @@
 
 /**
  * @file RobustnessTest.cpp
- * @brief M0 退出门槛（M0-B / B7）：F1 与 F4 的健壮性回归锁。
+ * @brief 入口健壮性：非有限输入一律在入口拒绝，以及配重模型只认朝上的法线。
  *
- * **F1（非有限冲量）**：ProjectEnergy / GetEnergyDelta / SolveContacts 的入口对 NaN / Inf 一律
- * 拒绝——置零并置 @c EContactSolveFlag::NonFiniteRejected——绝不透传进工位层；既有无 NaN 路径
- * 逐位不变（finite -> nonfinite -> finite 复跑哈希一致，另有黄金向量与 ABI 哈希兜底）。
- *
- * **F4（法线朝向）**：@c N_k 是「每点承担体重」的静态配重，只有 @c dot(n, up) > 0 的法线参与分配；
- * 朝下（天花板 / 缝隙）与水平（竖直墙）法线被剔除并置 @c EBudgetFlag::NormalRejected，被动通道
- * 不再沿错误方向注入 @c m·g。任何正向场景（平地 / 斜坡 / 台阶）的分配逐位不变。
+ * 非有限冲量经投影后置零并置 @c ContactSolveFlag::NonFiniteRejected，绝不透传进工位层，
+ * 且不污染其后的有限步（复跑哈希一致）。配重只分配 @c dot(n, up) > 0 的接触，朝下与水平
+ * 法线被剔除并置 @c BudgetFlag::NormalRejected，不会沿错误方向注入 @c m·g。
  */
 
 #include <Cbl/Tests/AcceptanceSupport.h>
@@ -36,23 +32,19 @@ namespace Cbl::Tests
     {
         using namespace Acceptance;
 
-        /** 非有限字面量。 */
         constexpr double NotANumber{std::numeric_limits<double>::quiet_NaN()};
         constexpr double Infinity{std::numeric_limits<double>::infinity()};
 
-        /** @return 冲量三分量是否全为零。 */
         [[nodiscard]] bool IsZeroImpulse(const Physics::ImpulseVector& InImpulse) noexcept
         {
             return (InImpulse.X == 0.0) && (InImpulse.Y == 0.0) && (InImpulse.Z == 0.0);
         }
 
-        /** @return 冲量三分量是否全部有限。 */
         [[nodiscard]] bool IsFiniteImpulse(const Physics::ImpulseVector& InImpulse) noexcept
         {
             return std::isfinite(InImpulse.X) && std::isfinite(InImpulse.Y) && std::isfinite(InImpulse.Z);
         }
 
-        /** 把一条指定法线的接触写进快照的 actor 段。 */
         inline void PushNormalContact(Contacts::CollisionSnapshot& InOutSnapshot,
                                       std::int16_t InNormalX,
                                       std::int16_t InNormalY,
@@ -74,12 +66,7 @@ namespace Cbl::Tests
             (void)Contacts::PushActorContact(InOutSnapshot, 0U, hot, cold);
         }
 
-        /**
-         * @return 一条**零功率预算**的接触求解输入（纯被动通道，供鲁棒性污染用例）。
-         *
-         * 装配本身走测试替身的 @ref MakeSolveInput；这里只钉死本套件的配置口径，
-         * 不再抄一遍支撑帧与速度字段。
-         */
+        /** @return 一条零功率预算的接触求解输入（纯被动通道）。 */
         [[nodiscard]] Contacts::ContactSolveInput MakePassiveSolveInput(const Contacts::CollisionSnapshot& InCurrent,
                                                                         const Contacts::CollisionSnapshot& InPrevious,
                                                                         double InMassKilograms = 80.0) noexcept
@@ -87,10 +74,9 @@ namespace Cbl::Tests
             return MakeSolveInput(InCurrent,
                                   InPrevious,
                                   Physics::VelocityVector{},
-                                  MakeSolveConfig(InMassKilograms, Contacts::EBudgetModel::LoadShare, 0.0));
+                                  MakeSolveConfig(InMassKilograms, Contacts::BudgetModel::LoadShare, 0.0));
         }
 
-        /** @return 一个有限、可放行的能量投影输入。 */
         [[nodiscard]] Physics::EnergyBudgetInput MakeBudgetInput(const Physics::ImpulseVector& InImpulse,
                                                                  const Physics::VelocityVector& InVelocity,
                                                                  double InMass,
@@ -106,7 +92,7 @@ namespace Cbl::Tests
             return input;
         }
 
-        /** 跑一次「平地接触 + 零主动冲量」的物理步，返回状态哈希；供 F1 污染复跑对照。 */
+        /** 跑一次平地接触加零主动冲量的物理步，返回状态哈希；供污染复跑对照。 */
         [[nodiscard]] std::uint64_t RunFiniteContactScene(bool InWithNaNFirst) noexcept
         {
             Physics::CanonicalStateSpec spec{};
@@ -148,56 +134,54 @@ namespace Cbl::Tests
         }
     }  // namespace
 
-    // ===== F1：非有限输入在入口被拒绝 =====
-
     TEST(Robustness, F1ProjectEnergyRejectsEveryNonFiniteField)
     {
-        const Physics::ImpulseVector finite_impulse{10.0, 0.0, 0.0};
-        const Physics::VelocityVector finite_velocity{1.0, 0.0, 0.0};
+        const Physics::ImpulseVector FiniteImpulse{10.0, 0.0, 0.0};
+        const Physics::VelocityVector FiniteVelocity{1.0, 0.0, 0.0};
         const Physics::EnergyBudgetInput finite{
-            MakeBudgetInput(finite_impulse, finite_velocity, 80.0, 1000.0, AcceptanceDeltaSeconds)};
+            MakeBudgetInput(FiniteImpulse, FiniteVelocity, 80.0, 1000.0, AcceptanceDeltaSeconds)};
         EXPECT_FALSE(IsZeroImpulse(Physics::ProjectEnergy(finite)));
         EXPECT_TRUE(std::isfinite(Physics::GetEnergyDelta(finite)));
 
-        Physics::EnergyBudgetInput nan_x{finite};
-        nan_x.Impulse.X = NotANumber;
-        Physics::EnergyBudgetInput inf_y{finite};
-        inf_y.Impulse.Y = Infinity;
-        Physics::EnergyBudgetInput neg_inf_z{finite};
-        neg_inf_z.Impulse.Z = -Infinity;
-        Physics::EnergyBudgetInput nan_velocity{finite};
-        nan_velocity.Velocity.X = NotANumber;
-        Physics::EnergyBudgetInput inf_velocity{finite};
-        inf_velocity.Velocity.Z = Infinity;
-        Physics::EnergyBudgetInput inf_mass{finite};
-        inf_mass.MassKilograms = Infinity;
-        Physics::EnergyBudgetInput nan_mass{finite};
-        nan_mass.MassKilograms = NotANumber;
-        Physics::EnergyBudgetInput inf_budget{finite};
-        inf_budget.PowerBudgetWatts = Infinity;
-        Physics::EnergyBudgetInput inf_delta{finite};
-        inf_delta.DeltaSeconds = Infinity;
+        Physics::EnergyBudgetInput NanX{finite};
+        NanX.Impulse.X = NotANumber;
+        Physics::EnergyBudgetInput InfY{finite};
+        InfY.Impulse.Y = Infinity;
+        Physics::EnergyBudgetInput NegInfZ{finite};
+        NegInfZ.Impulse.Z = -Infinity;
+        Physics::EnergyBudgetInput NanVelocity{finite};
+        NanVelocity.Velocity.X = NotANumber;
+        Physics::EnergyBudgetInput InfVelocity{finite};
+        InfVelocity.Velocity.Z = Infinity;
+        Physics::EnergyBudgetInput InfMass{finite};
+        InfMass.MassKilograms = Infinity;
+        Physics::EnergyBudgetInput NanMass{finite};
+        NanMass.MassKilograms = NotANumber;
+        Physics::EnergyBudgetInput InfBudget{finite};
+        InfBudget.PowerBudgetWatts = Infinity;
+        Physics::EnergyBudgetInput InfDelta{finite};
+        InfDelta.DeltaSeconds = Infinity;
 
         // (J, v, m) 任一非有限：投影与能量增量都必须归零。
-        const Physics::EnergyBudgetInput state_cases[7U]{
-            nan_x, inf_y, neg_inf_z, nan_velocity, inf_velocity, inf_mass, nan_mass};
-        for (const Physics::EnergyBudgetInput& input : state_cases)
+        const Physics::EnergyBudgetInput StateCases[7U]{
+            NanX, InfY, NegInfZ, NanVelocity, InfVelocity, InfMass, NanMass};
+        for (const Physics::EnergyBudgetInput& input : StateCases)
         {
             EXPECT_TRUE(IsZeroImpulse(Physics::ProjectEnergy(input)));
             EXPECT_DOUBLE_EQ(Physics::GetEnergyDelta(input), 0.0);
         }
         // 预算 / 步长非有限：投影入口拒绝并置零；GetEnergyDelta 与它们无关，仍是有限值。
-        const Physics::EnergyBudgetInput budget_cases[2U]{inf_budget, inf_delta};
-        for (const Physics::EnergyBudgetInput& input : budget_cases)
+        const Physics::EnergyBudgetInput BudgetCases[2U]{InfBudget, InfDelta};
+        for (const Physics::EnergyBudgetInput& input : BudgetCases)
         {
             EXPECT_TRUE(IsZeroImpulse(Physics::ProjectEnergy(input)));
             EXPECT_TRUE(std::isfinite(Physics::GetEnergyDelta(input)));
         }
 
-        // 既有语义保留：非正但有限的质量仍然透传（不是非有限）。
-        Physics::EnergyBudgetInput zero_mass{finite};
-        zero_mass.MassKilograms = 0.0;
-        EXPECT_DOUBLE_EQ(Physics::ProjectEnergy(zero_mass).X, 10.0);
+        // 非正但有限的质量仍透传：过滤只针对非有限值。
+        Physics::EnergyBudgetInput ZeroMass{finite};
+        ZeroMass.MassKilograms = 0.0;
+        EXPECT_DOUBLE_EQ(Physics::ProjectEnergy(ZeroMass).X, 10.0);
     }
 
     TEST(Robustness, F1NonFiniteImpulseLeavesWorkingAndCanonicalStateFinite)
@@ -228,12 +212,12 @@ namespace Cbl::Tests
             EXPECT_TRUE(std::isfinite(Math::DequantizeSpeed(state.Speed)));
             EXPECT_TRUE(std::isfinite(WorkingSpeedOf(working)));
         }
-        const double final_speed{WorkingSpeedOf(working)};
+        const double FinalSpeed{WorkingSpeedOf(working)};
         std::printf("ROBUST f1_step initial=%.9f final=%.9f finite=%d\n",
                     initial,
-                    final_speed,
-                    std::isfinite(final_speed) ? 1 : 0);
-        EXPECT_NEAR(final_speed, initial, 1.0e-6);
+                    FinalSpeed,
+                    std::isfinite(FinalSpeed) ? 1 : 0);
+        EXPECT_NEAR(FinalSpeed, initial, 1.0e-6);
     }
 
     TEST(Robustness, F1SolveContactsFlagsAndFiniteForEveryNonFiniteField)
@@ -245,30 +229,30 @@ namespace Cbl::Tests
 
         const Contacts::ContactSolveInput finite{MakePassiveSolveInput(current, previous)};
         const Contacts::ContactSolveResult baseline{Contacts::SolveContacts(finite)};
-        EXPECT_FALSE(HasContactSolveFlag(baseline.Ledger.Flags, Contacts::EContactSolveFlag::NonFiniteRejected));
+        EXPECT_FALSE(HasContactSolveFlag(baseline.Ledger.Flags, Contacts::ContactSolveFlag::NonFiniteRejected));
         EXPECT_TRUE(std::isfinite(baseline.JInt.Z));
 
-        Contacts::ContactSolveInput nan_impulse{finite};
-        nan_impulse.BaseImpulse.X = NotANumber;
-        Contacts::ContactSolveInput inf_velocity{finite};
-        inf_velocity.Velocity.Y = Infinity;
-        Contacts::ContactSolveInput nan_delta{finite};
-        nan_delta.Config.DeltaSeconds = NotANumber;
-        Contacts::ContactSolveInput inf_power{finite};
-        inf_power.Config.PowerBudgetWatts = Infinity;
-        Contacts::ContactSolveInput inf_mass{finite};
-        inf_mass.Config.Budget.MassKilograms = Infinity;
-        Contacts::ContactSolveInput inf_force{finite};
-        inf_force.Config.DefaultMaxForceNewtons = Infinity;
-        Contacts::ContactSolveInput inf_com{finite};
-        inf_com.Config.ComZ = Infinity;
+        Contacts::ContactSolveInput NanImpulse{finite};
+        NanImpulse.BaseImpulse.X = NotANumber;
+        Contacts::ContactSolveInput InfVelocity{finite};
+        InfVelocity.Velocity.Y = Infinity;
+        Contacts::ContactSolveInput NanDelta{finite};
+        NanDelta.Config.DeltaSeconds = NotANumber;
+        Contacts::ContactSolveInput InfPower{finite};
+        InfPower.Config.PowerBudgetWatts = Infinity;
+        Contacts::ContactSolveInput InfMass{finite};
+        InfMass.Config.Budget.MassKilograms = Infinity;
+        Contacts::ContactSolveInput InfForce{finite};
+        InfForce.Config.DefaultMaxForceNewtons = Infinity;
+        Contacts::ContactSolveInput InfCom{finite};
+        InfCom.Config.ComZ = Infinity;
 
         const Contacts::ContactSolveInput cases[7U]{
-            nan_impulse, inf_velocity, nan_delta, inf_power, inf_mass, inf_force, inf_com};
+            NanImpulse, InfVelocity, NanDelta, InfPower, InfMass, InfForce, InfCom};
         for (const Contacts::ContactSolveInput& input : cases)
         {
             const Contacts::ContactSolveResult result{Contacts::SolveContacts(input)};
-            EXPECT_TRUE(HasContactSolveFlag(result.Ledger.Flags, Contacts::EContactSolveFlag::NonFiniteRejected));
+            EXPECT_TRUE(HasContactSolveFlag(result.Ledger.Flags, Contacts::ContactSolveFlag::NonFiniteRejected));
             EXPECT_TRUE(IsFiniteImpulse(result.JInt));
             EXPECT_TRUE(IsFiniteImpulse(result.JPassive));
             EXPECT_TRUE(IsFiniteImpulse(result.JActive));
@@ -295,7 +279,7 @@ namespace Cbl::Tests
         Contacts::ContactCold cold{};
         cold.SurfaceVelocityX = Contacts::QuantizeSurfaceVelocity(Infinity);
         cold.SurfaceVelocityY = Contacts::QuantizeSurfaceVelocity(-Infinity);
-        cold.Flags = static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable);
+        cold.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
         (void)Contacts::PushActorContact(current, 0U, hot, cold);
         (void)Contacts::PushActorContact(previous, 0U, hot, cold);
 
@@ -314,45 +298,42 @@ namespace Cbl::Tests
     TEST(Robustness, F1NonFiniteDoesNotPoisonSubsequentFiniteSteps)
     {
         const std::uint64_t clean{RunFiniteContactScene(false)};
-        const std::uint64_t after_poison{RunFiniteContactScene(true)};
+        const std::uint64_t AfterPoison{RunFiniteContactScene(true)};
         std::printf("ROBUST f1_replay clean=0x%016llX after_poison=0x%016llX\n",
                     static_cast<unsigned long long>(clean),
-                    static_cast<unsigned long long>(after_poison));
-        EXPECT_EQ(clean, after_poison);
+                    static_cast<unsigned long long>(AfterPoison));
+        EXPECT_EQ(clean, AfterPoison);
     }
-
-    // ===== F4：配重模型方向感知 =====
 
     TEST(Robustness, F4NarrowGapUsesOnlyTheUpwardContact)
     {
         Contacts::CollisionSnapshot current{};
         Contacts::CollisionSnapshot previous{};
-        PushNormalContact(current, 0, 0, 32767, 0U, static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
+        PushNormalContact(current, 0, 0, 32767, 0U, static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
         PushNormalContact(current,
                           0,
                           0,
                           static_cast<std::int16_t>(-32767),
                           1U,
-                          static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
-        PushNormalContact(
-            previous, 0, 0, 32767, 0U, static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
+                          static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
+        PushNormalContact(previous, 0, 0, 32767, 0U, static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
         PushNormalContact(previous,
                           0,
                           0,
                           static_cast<std::int16_t>(-32767),
                           1U,
-                          static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
+                          static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
 
         Contacts::ContactSolveInput input{MakePassiveSolveInput(current, previous)};
         const Contacts::ContactSolveResult result{Contacts::SolveContacts(input)};
         std::printf("ROBUST f4_narrow_gap participants=%u normal_rejected=%d passive_z=%.9f total_force=%.6f\n",
                     result.Budget.ParticipantCount,
-                    HasBudgetFlag(result.Budget.Flags, Contacts::EBudgetFlag::NormalRejected) ? 1 : 0,
+                    HasBudgetFlag(result.Budget.Flags, Contacts::BudgetFlag::NormalRejected) ? 1 : 0,
                     result.JPassive.Z,
                     Contacts::DequantizeForceRaw(result.Budget.TotalForceRaw));
         // 只有朝上的那个接触参与：C=1，N_total = m·g，被动冲量为纯 +Z。
         EXPECT_EQ(result.Budget.ParticipantCount, 1U);
-        EXPECT_TRUE(HasBudgetFlag(result.Budget.Flags, Contacts::EBudgetFlag::NormalRejected));
+        EXPECT_TRUE(HasBudgetFlag(result.Budget.Flags, Contacts::BudgetFlag::NormalRejected));
         EXPECT_NEAR(Contacts::DequantizeForceRaw(result.Budget.TotalForceRaw), 80.0 * 9.81, 0.1);
         EXPECT_GT(result.JPassive.Z, 0.0);
         EXPECT_DOUBLE_EQ(result.JPassive.X, 0.0);
@@ -370,21 +351,21 @@ namespace Cbl::Tests
         const Physics::CanonicalState initial{Physics::MakeCanonicalState(spec)};
 
         Contacts::CollisionSnapshot downward{};
-        Contacts::CollisionSnapshot downward_previous{};
+        Contacts::CollisionSnapshot DownwardPrevious{};
         PushNormalContact(downward,
                           0,
                           0,
                           static_cast<std::int16_t>(-32767),
                           0U,
-                          static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
-        PushNormalContact(downward_previous,
+                          static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
+        PushNormalContact(DownwardPrevious,
                           0,
                           0,
                           static_cast<std::int16_t>(-32767),
                           0U,
-                          static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
+                          static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
         const Contacts::CollisionSnapshot empty{};
-        const Contacts::CollisionSnapshot empty_previous{};
+        const Contacts::CollisionSnapshot EmptyPrevious{};
 
         auto run = [&](const Contacts::CollisionSnapshot& InCurrent, const Contacts::CollisionSnapshot& InPrevious)
         {
@@ -406,12 +387,12 @@ namespace Cbl::Tests
             return Replay::HashState(state, 0U);
         };
 
-        const std::uint64_t with_downward{run(downward, downward_previous)};
-        const std::uint64_t without_contact{run(empty, empty_previous)};
+        const std::uint64_t WithDownward{run(downward, DownwardPrevious)};
+        const std::uint64_t WithoutContact{run(empty, EmptyPrevious)};
         std::printf("ROBUST f4_downward_vs_none downward=0x%016llX none=0x%016llX\n",
-                    static_cast<unsigned long long>(with_downward),
-                    static_cast<unsigned long long>(without_contact));
-        EXPECT_EQ(with_downward, without_contact);
+                    static_cast<unsigned long long>(WithDownward),
+                    static_cast<unsigned long long>(WithoutContact));
+        EXPECT_EQ(WithDownward, WithoutContact);
     }
 
     TEST(Robustness, F4ForwardScenariosKeepExactWeightDistribution)
@@ -431,34 +412,34 @@ namespace Cbl::Tests
              "45deg"},
             {Contacts::QuantizeNormalAxis(0.5), 0, Contacts::QuantizeNormalAxis(0.8660254037844386), "30deg"},
         };
-        for (const TNormalCase& test_case : cases)
+        for (const TNormalCase& TestCase : cases)
         {
             Contacts::CollisionSnapshot current{};
             Contacts::CollisionSnapshot previous{};
             for (std::uint32_t index = 0U; index < 4U; ++index)
             {
                 PushNormalContact(current,
-                                  test_case.NormalX,
-                                  test_case.NormalY,
-                                  test_case.NormalZ,
+                                  TestCase.NormalX,
+                                  TestCase.NormalY,
+                                  TestCase.NormalZ,
                                   index,
-                                  static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
+                                  static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
                 PushNormalContact(previous,
-                                  test_case.NormalX,
-                                  test_case.NormalY,
-                                  test_case.NormalZ,
+                                  TestCase.NormalX,
+                                  TestCase.NormalY,
+                                  TestCase.NormalZ,
                                   index,
-                                  static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
+                                  static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
             }
             const Contacts::ContactSolveResult result{
                 Contacts::SolveContacts(MakePassiveSolveInput(current, previous))};
             std::printf("ROBUST f4_forward case=%s participants=%u total_force=%.6f normal_rejected=%d\n",
-                        test_case.Name,
+                        TestCase.Name,
                         result.Budget.ParticipantCount,
                         Contacts::DequantizeForceRaw(result.Budget.TotalForceRaw),
-                        HasBudgetFlag(result.Budget.Flags, Contacts::EBudgetFlag::NormalRejected) ? 1 : 0);
+                        HasBudgetFlag(result.Budget.Flags, Contacts::BudgetFlag::NormalRejected) ? 1 : 0);
             EXPECT_EQ(result.Budget.ParticipantCount, 4U);
-            EXPECT_FALSE(HasBudgetFlag(result.Budget.Flags, Contacts::EBudgetFlag::NormalRejected));
+            EXPECT_FALSE(HasBudgetFlag(result.Budget.Flags, Contacts::BudgetFlag::NormalRejected));
             // LoadShare：Σ N_k 严格等于 m·g（余数按 ContactKey 升序补给前 r 个点）。
             EXPECT_NEAR(Contacts::DequantizeForceRaw(result.Budget.TotalForceRaw), 80.0 * 9.81, 0.1);
         }
@@ -468,15 +449,14 @@ namespace Cbl::Tests
     {
         Contacts::CollisionSnapshot current{};
         Contacts::CollisionSnapshot previous{};
-        PushNormalContact(current, 32767, 0, 0, 0U, static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
-        PushNormalContact(
-            previous, 32767, 0, 0, 0U, static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
+        PushNormalContact(current, 32767, 0, 0, 0U, static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
+        PushNormalContact(previous, 32767, 0, 0, 0U, static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
         const Contacts::ContactSolveResult result{Contacts::SolveContacts(MakePassiveSolveInput(current, previous))};
         std::printf("ROBUST f4_wall participants=%u normal_rejected=%d\n",
                     result.Budget.ParticipantCount,
-                    HasBudgetFlag(result.Budget.Flags, Contacts::EBudgetFlag::NormalRejected) ? 1 : 0);
+                    HasBudgetFlag(result.Budget.Flags, Contacts::BudgetFlag::NormalRejected) ? 1 : 0);
         EXPECT_EQ(result.Budget.ParticipantCount, 0U);
-        EXPECT_TRUE(HasBudgetFlag(result.Budget.Flags, Contacts::EBudgetFlag::NormalRejected));
+        EXPECT_TRUE(HasBudgetFlag(result.Budget.Flags, Contacts::BudgetFlag::NormalRejected));
         EXPECT_DOUBLE_EQ(result.JPassive.Z, 0.0);
     }
 }  // namespace Cbl::Tests

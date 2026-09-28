@@ -39,18 +39,12 @@ namespace Cbl::Demo::Render
         /** 编译蒙皮着色器并上传顶点与索引。 */
         [[nodiscard]] bool Initialize(const Asset::GltfAsset& InAsset) noexcept;
 
-        /** 上传当前帧的关节矩阵。 */
+        /** 上传当前帧的关节矩阵；超出上限的关节被忽略。 */
         void SetJointMatrices(const std::vector<Math::Mat4>& InJointMatrices) noexcept;
 
-        /**
-         * 绘制。
-         *
-         * @param InModel          角色在世界空间的变换。
-         * @param InViewProjection 观察投影矩阵。
-         */
+        /** 用角色在世界空间的变换与观察投影矩阵绘制。 */
         void Render(const Math::Mat4& InModel, const Math::Mat4& InViewProjection) noexcept;
 
-        /** @return 资源是否就绪。 */
         [[nodiscard]] bool IsReady() const noexcept;
 
     private:

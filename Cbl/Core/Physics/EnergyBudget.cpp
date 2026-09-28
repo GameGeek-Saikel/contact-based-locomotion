@@ -4,7 +4,7 @@
 
 /**
  * @file EnergyBudget.cpp
- * @brief 能量预算投影的实现（规范 §7.1）。
+ * @brief 能量预算投影的实现。
  */
 
 #include <Cbl/Core/Physics/EnergyBudget.h>
@@ -13,32 +13,27 @@
 
 namespace
 {
-    /** @return 冲量与速度的点积。 */
     [[nodiscard]] double DotVelocity(const Cbl::Kernel::Physics::ImpulseVector& InImpulse,
                                      const Cbl::Kernel::Physics::VelocityVector& InVelocity) noexcept
     {
         return (InImpulse.X * InVelocity.X) + (InImpulse.Y * InVelocity.Y) + (InImpulse.Z * InVelocity.Z);
     }
 
-    /** @return 冲量三分量是否全部有限。 */
     [[nodiscard]] bool IsFiniteImpulse(const Cbl::Kernel::Physics::ImpulseVector& InImpulse) noexcept
     {
         return std::isfinite(InImpulse.X) && std::isfinite(InImpulse.Y) && std::isfinite(InImpulse.Z);
     }
 
-    /** @return 速度三分量是否全部有限。 */
     [[nodiscard]] bool IsFiniteVelocity(const Cbl::Kernel::Physics::VelocityVector& InVelocity) noexcept
     {
         return std::isfinite(InVelocity.X) && std::isfinite(InVelocity.Y) && std::isfinite(InVelocity.Z);
     }
 
-    /** @return 冲量模长平方。 */
     [[nodiscard]] double SquaredNorm(const Cbl::Kernel::Physics::ImpulseVector& InImpulse) noexcept
     {
         return (InImpulse.X * InImpulse.X) + (InImpulse.Y * InImpulse.Y) + (InImpulse.Z * InImpulse.Z);
     }
 
-    /** @return 速度模长平方。 */
     [[nodiscard]] double SquaredSpeed(const Cbl::Kernel::Physics::VelocityVector& InVelocity) noexcept
     {
         return (InVelocity.X * InVelocity.X) + (InVelocity.Y * InVelocity.Y) + (InVelocity.Z * InVelocity.Z);
@@ -64,8 +59,6 @@ namespace Cbl::Kernel::Physics
 
     ImpulseVector ProjectEnergy(const EnergyBudgetInput& InInput) noexcept
     {
-        // 非有限输入一律**拒绝并置零**：NaN / Inf 绝不透传进工位层。这与内核在量化层对非有限
-        // 输入的饱和惯例同口径（见 QuantizationTest 的 NonFiniteAndOutOfRangeInputsSaturate）：
         // 非有限不是物理量，比较与缩放都不可信，只能整条剔除。
         if (!IsFiniteImpulse(InInput.Impulse) || !IsFiniteVelocity(InInput.Velocity) ||
             !std::isfinite(InInput.MassKilograms) || !std::isfinite(InInput.PowerBudgetWatts) ||
@@ -74,42 +67,42 @@ namespace Cbl::Kernel::Physics
             return ImpulseVector{};
         }
 
-        // 非正质量时原样透传：冲量不是物理量，缩放它只会掩盖配置错误（既有语义，质量有限）。
+        // 质量非正时原样透传而非置零：属于配置错误，缩放冲量只会掩盖它（此处质量已确保有限）。
         if (!(InInput.MassKilograms > 0.0))
         {
             return InInput.Impulse;
         }
 
-        const double squared_impulse{SquaredNorm(InInput.Impulse)};
-        if (!(squared_impulse > 0.0))
+        const double SquaredImpulse{SquaredNorm(InInput.Impulse)};
+        if (!(SquaredImpulse > 0.0))
         {
             return InInput.Impulse;
         }
 
-        double budget_watt_seconds{InInput.PowerBudgetWatts * InInput.DeltaSeconds};
-        if (!(budget_watt_seconds > 0.0) || !std::isfinite(budget_watt_seconds))
+        double BudgetWattSeconds{InInput.PowerBudgetWatts * InInput.DeltaSeconds};
+        if (!(BudgetWattSeconds > 0.0) || !std::isfinite(BudgetWattSeconds))
         {
-            budget_watt_seconds = 0.0;
+            BudgetWattSeconds = 0.0;
         }
 
-        const double linear_term{DotVelocity(InInput.Impulse, InInput.Velocity)};
-        const double quadratic_term{squared_impulse / (2.0 * InInput.MassKilograms)};
+        const double LinearTerm{DotVelocity(InInput.Impulse, InInput.Velocity)};
+        const double QuadraticTerm{SquaredImpulse / (2.0 * InInput.MassKilograms)};
 
         // 刹车（J·v < 0）且动能已不小于本 tick 预算时，不允许用刹车换取功率。
         // 该规则优先于「预算内直接放行」：否则反向冲量会因为 ΔE 为负而整份生效。
-        const double kinetic_energy{0.5 * InInput.MassKilograms * SquaredSpeed(InInput.Velocity)};
-        if ((linear_term < 0.0) && (kinetic_energy >= budget_watt_seconds))
+        const double KineticEnergy{0.5 * InInput.MassKilograms * SquaredSpeed(InInput.Velocity)};
+        if ((LinearTerm < 0.0) && (KineticEnergy >= BudgetWattSeconds))
         {
             return ImpulseVector{};
         }
 
-        if ((linear_term + quadratic_term) <= budget_watt_seconds)
+        if ((LinearTerm + QuadraticTerm) <= BudgetWattSeconds)
         {
             return InInput.Impulse;
         }
 
-        const double discriminant{(linear_term * linear_term) + (4.0 * quadratic_term * budget_watt_seconds)};
-        double alpha{(-linear_term + std::sqrt(discriminant)) / (2.0 * quadratic_term)};
+        const double discriminant{(LinearTerm * LinearTerm) + (4.0 * QuadraticTerm * BudgetWattSeconds)};
+        double alpha{(-LinearTerm + std::sqrt(discriminant)) / (2.0 * QuadraticTerm)};
         if (!std::isfinite(alpha) || (alpha < 0.0))
         {
             alpha = 0.0;

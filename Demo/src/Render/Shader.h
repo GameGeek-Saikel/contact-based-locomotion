@@ -36,31 +36,23 @@ namespace Cbl::Demo::Render
 
         /**
          * 编译并链接着色器；失败时把日志写入 stderr。
-         *
-         * @param InVertexSource   顶点着色器源码。
-         * @param InFragmentSource 片段着色器源码。
-         * @return 成功返回 true。
          */
         [[nodiscard]] bool Build(const char* InVertexSource, const char* InFragmentSource) noexcept;
 
         /** 绑定该程序。 */
         void Use() const noexcept;
 
-        /** @return 是否已成功链接。 */
         [[nodiscard]] bool IsValid() const noexcept;
 
-        /** 上传 4x4 矩阵 uniform。 */
         void SetMatrix4(const char* InName, const Math::Mat4& InValue) const noexcept;
 
-        /** 上传三维向量 uniform。 */
         void SetVector3(const char* InName, float InX, float InY, float InZ) const noexcept;
 
         /**
          * 上传定长 mat4 数组 uniform。
          *
-         * @param InName  数组名，取首元素位置。
-         * @param InCount 元素个数。
-         * @param InData  连续的 16 * InCount 个浮点。
+         * @param InName 数组名，取首元素位置。
+         * @param InData 连续的 16 * InCount 个浮点。
          */
         void SetMatrix4Array(const char* InName, int32_t InCount, const float* InData) const noexcept;
 

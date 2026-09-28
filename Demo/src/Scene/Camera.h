@@ -16,12 +16,12 @@
 namespace Cbl::Demo::Scene
 {
     /** 相机工作模式。 */
-    enum class ECameraMode : uint8_t
+    enum class CameraMode : uint8_t
     {
-        // 轨道模式：相机始终对准注视点，拖动即绕其旋转。观察角色时最方便。
+        // 轨道模式：相机围绕注视点旋转，始终对准目标。
         Orbit = 0,
 
-        // 自由模式：相机拥有独立位置，可自由转头并用按键飞行。
+        // 自由模式：相机位置与朝向独立，可用按键飞行。
         Fly = 1,
     };
 
@@ -37,12 +37,10 @@ namespace Cbl::Demo::Scene
     {
     public:
         /** 直接设置模式，不做视角过渡。 */
-        void SetMode(ECameraMode InMode) noexcept;
+        void SetMode(CameraMode InMode) noexcept;
 
-        /** @return 当前模式。 */
-        [[nodiscard]] ECameraMode GetMode() const noexcept;
+        [[nodiscard]] CameraMode GetMode() const noexcept;
 
-        /** @return 当前模式名，用于日志。 */
         [[nodiscard]] const char* GetModeName() const noexcept;
 
         /**
@@ -53,7 +51,7 @@ namespace Cbl::Demo::Scene
          *
          * @return 切换后的模式。
          */
-        [[nodiscard]] ECameraMode ToggleMode() noexcept;
+        [[nodiscard]] CameraMode ToggleMode() noexcept;
 
         /** 绕注视点旋转（轨道模式）。 */
         void Orbit(float InDeltaYawRadians, float InDeltaPitchRadians) noexcept;
@@ -93,13 +91,9 @@ namespace Cbl::Demo::Scene
         /** @return 视线方向，单位向量。 */
         [[nodiscard]] Math::Vec3 GetForwardDirection() const noexcept;
 
-        /** @return 视图矩阵。 */
         [[nodiscard]] Math::Mat4 GetViewMatrix() const noexcept;
 
-        /**
-         * @param InAspectRatio 宽高比，必须为正。
-         * @return 投影矩阵。
-         */
+        /** @param InAspectRatio 宽高比；非正时按 1 处理。 */
         [[nodiscard]] Math::Mat4 GetProjectionMatrix(float InAspectRatio) const noexcept;
 
         /** @return 当前轨道观察距离，单位 m。 */
@@ -109,7 +103,7 @@ namespace Cbl::Demo::Scene
         [[nodiscard]] float GetMoveSpeed() const noexcept;
 
     private:
-        ECameraMode Mode{ECameraMode::Orbit};
+        CameraMode Mode{CameraMode::Orbit};
 
         Math::Vec3 Target{0.0F, 0.95F, 0.0F};
         float Distance{9.0F};

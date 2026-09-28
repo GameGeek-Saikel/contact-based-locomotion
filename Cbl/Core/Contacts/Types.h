@@ -3,24 +3,10 @@
 // SPDX-License-Identifier: MIT
 
 /**
- * @file ContactTypes.h
- * @brief 接触契约的枚举、热/冷分区与量化量子（规范 §5.1 A5、§16.2 contact/）。
+ * @file Types.h
+ * @brief 接触契约的枚举、热/冷分区与量化量子。
  *
- * 接触被切成两块：
- *   - **热区** @ref ContactHot：聚合阶段只碰它——键、法线、穿透深度、步内分数 τ；
- *   - **冷区** @ref ContactCold：世界坐标接触点、表面速度、材质与法线冲量。
- * 求解层逐 tick 遍历热区做加总与排序，冷区只在需要接触点/材质时按同一索引取出，
- * 因此缓存行上的热数据密度与冷数据体积互不牵制。
- *
- * 热区与冷区都只承载**定标整数**，量子集中在本文件（穿透 1/2^24 m、法线 Q0.15、
- * τ 1/2^20、表面速度 1/2^16 m/s），其中法线与表面速度直接复用 @c Fixed 的既有刻度，
- * 避免同一物理量出现两套量子。位置/穿透在 1/2^24 m 刻度下与工位层位置同刻度。
- *
- * 布局被 static_assert 冻结，实测尺寸见各断言：hot 24 字节、cold 48 字节。
- *
- * @note 该类型是纯数据（struct、无不变量），按手册 §2.4.5 允许公开成员；
- *       内核只读快照（规范 §5.1 A5），写入由宿主查询层完成。
-
+ * 热/冷拆分的理由：求解逐 tick 遍历热区做加总与排序，冷区只在需要接触点或材质时按同一索引取用。
  */
 
 #pragma once
@@ -36,74 +22,58 @@
 
 namespace Cbl::Kernel::Contacts
 {
-    /** 探针角色。 */
-    enum class EProbeRole : std::uint8_t
+    enum class ProbeRole : std::uint8_t
     {
-        /** 包含代理：只用于把角色包进宿主宽相，不产生接触。 */
+        /** 只用于把角色包进宿主宽相，不产生接触。 */
         Containment = 0,
 
-        /** 接触探针：脚掌、手等真正产生接触的探针。 */
+        /** 真正产生接触的探针。 */
         ContactProbe = 1,
 
-        /** 两者兼用。 */
         Both = 2,
     };
 
-    /** 接触点语义分类；宿主用它决定后续的去抖、预算与力加总。 */
-    enum class EContactKind : std::uint8_t
+    /** 宿主据此决定去抖、预算与力加总。 */
+    enum class ContactKind : std::uint8_t
     {
-        /** 脚尖。 */
         FootToe = 0,
 
-        /** 脚跟。 */
         FootHeel = 1,
 
-        /** 手。 */
         Hand = 2,
 
-        /** 膝。 */
         Knee = 3,
 
-        /** 髋。 */
         Hip = 4,
 
-        /** 尾。 */
         Tail = 5,
 
-        /** 锚点（攀爬）。 */
         Anchor = 6,
 
-        /** 水体表面。 */
         Water = 7,
 
-        /** 墙面。 */
         Wall = 8,
 
-        /** 单向平台。 */
         OneWay = 9,
     };
 
     /** 表面标志位掩码，写入 @ref ContactCold::Flags。 */
-    enum class ESurfaceFlag : std::uint16_t
+    enum class SurfaceFlag : std::uint16_t
     {
-        /** 无标志。 */
         None = 0U,
 
-        /** 单向面：只从一侧产生接触。 */
         OneWay = 1U,
 
         /** 动态表面（移动平台等）：表面速度非零。 */
         Dynamic = 2U,
 
-        /** 低摩擦表面。 */
         Slippery = 4U,
 
         /** 可承载：可参与支撑多边形与站立判定。 */
         SupportCapable = 8U,
     };
 
-    /** 支撑反作用形式。 */
-    enum class ESupportReaction : std::uint8_t
+    enum class SupportReaction : std::uint8_t
     {
         /** 只记录支撑，不施加冲量。 */
         None = 0,
@@ -114,13 +84,16 @@ namespace Cbl::Kernel::Contacts
 
     /** 穿透深度：1/2^24 m，与工位层位置同刻度。 */
     inline constexpr int PenetrationFractionBits{24};  // CBL-ALLOW: 量子契约常量，宿主换算引用
-    inline constexpr double PenetrationScale{16777216.0};
-    inline constexpr double PenetrationQuantum{1.0 / 16777216.0};
+    inline constexpr double PenetrationScale{static_cast<double>(std::uint64_t{1} << PenetrationFractionBits)};
+    inline constexpr double PenetrationQuantum{1.0 / PenetrationScale};
 
     /** 步内分数 τ：1/2^20（无量纲，定义域 [0, 1]）。 */
     inline constexpr int TauFractionBits{20};
-    inline constexpr double TauScale{1048576.0};
-    inline constexpr double TauQuantum{1.0 / 1048576.0};
+    inline constexpr double TauScale{static_cast<double>(std::uint64_t{1} << TauFractionBits)};
+    inline constexpr double TauQuantum{1.0 / TauScale};
+
+    /** 中性摩擦系数：Q0.15 的 1.0；int16 无法表示 32768，取最大可表示值。 */
+    inline constexpr std::uint16_t IdentityFrictionRaw{32767U};
 
     /** 法线单轴：Q0.15，复用方向刻度 @c Math::DirectionFractionBits。 */
     inline constexpr int NormalFractionBits{Math::DirectionFractionBits};  // CBL-ALLOW: 量子契约常量，宿主换算引用
@@ -135,10 +108,8 @@ namespace Cbl::Kernel::Contacts
     /**
      * @brief 接触键：宿主稳定 id，或量化位置的确定性回退。
      *
-     * @c ProbeIndex 是角色内探针序号；@c PrimitiveId 是宿主几何体的稳定编号。
-     * 宿主给不出稳定编号时（快照未置 @c ESnapshotFlag::HasStableIds），
-     * 用 @ref MakeFallbackPrimitiveId 对接触点的量化位置折叠出一个 32 位回退编号，
-     * 使同一接触在重放/回滚中保持同一键。
+     * 宿主给不出稳定编号时（快照未置 @c SnapshotFlag::HasStableIds），用 @ref MakeFallbackPrimitiveId
+     * 对接触点的量化位置折叠出 32 位回退编号，使同一接触在重放/回滚中保持同一键。
      */
     struct ContactKey
     {
@@ -161,9 +132,6 @@ namespace Cbl::Kernel::Contacts
      * 且同一位置必须在任何平台得到同一编号。不保证无冲突——回退编号只用于
      * 「同一接触跨帧稳定」的判定，冲突由接触点位置本身进一步区分。
      *
-     * @param InPointX 量化位置 X，1/2^24 m。
-     * @param InPointY 量化位置 Y，1/2^24 m。
-     * @param InPointZ 量化位置 Z，1/2^24 m。
      * @return 回退的 @c ContactKey::PrimitiveId。
      */
     [[nodiscard]] constexpr std::uint32_t MakeFallbackPrimitiveId(std::int64_t InPointX,
@@ -235,14 +203,13 @@ namespace Cbl::Kernel::Contacts
      *
      * τ 的定义域是 [0, 1]；负值与非有限值一律钳到 0，超出上界饱和。
      *
-     * @param InFraction 步内分数。
      * @return [0, 2^32−1] 的定标整数。
      */
     [[nodiscard]] inline std::uint32_t QuantizeTau(double InFraction) noexcept
     {
         if (!(InFraction > 0.0))
         {
-            // 负值与 NaN 都落到这里（NaN 与任何值比较均为 false）。
+            // 负值与 NaN 都落到这里。
             return 0U;
         }
         return static_cast<std::uint32_t>(
@@ -294,7 +261,6 @@ namespace Cbl::Kernel::Contacts
         std::uint32_t Tau{0U};
     };
 
-    /** @note 实测 24 字节、4 字节对齐、无隐式填充（对齐空洞由显式 @c Reserved 占据）。 */
     static_assert(Math::HasSizeAndAlign<ContactHot, 24U, 4U>(),
                   "热区接触必须是 24 字节，保证热数组的缓存密度，按 4 字节对齐");
     static_assert(offsetof(ContactHot, Key) == 0U, "字段偏移被冻结");
@@ -328,7 +294,7 @@ namespace Cbl::Kernel::Contacts
         /** 材质编号，由宿主材质表定义。 */
         std::uint16_t Material{0U};
 
-        /** 表面标志位掩码，取值见 @ref ESurfaceFlag。 */
+        /** 表面标志位掩码，取值见 @ref SurfaceFlag。 */
         std::uint16_t Flags{0U};
 
         /** 法线冲量，1/65536 kg·m/s；由求解层写回，宿主查询层恒置 0。 */
@@ -338,7 +304,6 @@ namespace Cbl::Kernel::Contacts
         std::int32_t Reserved{0};
     };
 
-    /** @note 实测 48 字节、8 字节对齐、无隐式填充。 */
     static_assert(Math::HasSizeAndAlign<ContactCold, 48U, 8U>(),
                   "冷区接触必须是 48 字节，保证冷数组步长可静态检查，按 8 字节对齐");
     static_assert(offsetof(ContactCold, PointX) == 0U, "字段偏移被冻结");

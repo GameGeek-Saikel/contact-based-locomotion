@@ -18,7 +18,7 @@
 
 namespace Cbl::Demo::Core
 {
-    /** 输入处理所需的上下文，跨帧保持。 */
+    /** 跨帧保持。 */
     struct InputContext
     {
         Scene::Camera* Camera{nullptr};
@@ -28,7 +28,7 @@ namespace Cbl::Demo::Core
         Debug::DebugOverlay* Overlay{nullptr};
 
         // 本帧鼠标是否被 HUD 占用；占用时不交给相机。
-        bool bUiCapturesMouse{false};
+        bool UiCapturesMouse{false};
 
         // 旋转灵敏度，单位弧度/像素。
         float LookSensitivityRadians{0.0061F};
@@ -36,21 +36,18 @@ namespace Cbl::Demo::Core
         // 平移灵敏度倍率。
         float PanSensitivity{1.0F};
 
-        // 是否反转垂直方向。
-        bool bInvertY{false};
+        bool InvertY{false};
 
-        // 鼠标拖动状态。
-        bool bOrbiting{false};
-        bool bPanning{false};
+        bool Orbiting{false};
+        bool Panning{false};
 
-        // 自由模式的按键状态。
-        bool bMoveForward{false};
-        bool bMoveBackward{false};
-        bool bMoveLeft{false};
-        bool bMoveRight{false};
-        bool bMoveUp{false};
-        bool bMoveDown{false};
-        bool bSprint{false};
+        bool MoveForward{false};
+        bool MoveBackward{false};
+        bool MoveLeft{false};
+        bool MoveRight{false};
+        bool MoveUp{false};
+        bool MoveDown{false};
+        bool Sprint{false};
     };
 
     /**

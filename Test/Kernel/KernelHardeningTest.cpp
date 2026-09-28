@@ -4,10 +4,9 @@
 
 /**
  * @file KernelHardeningTest.cpp
- * @brief 审计修复的回归锁：越界索引、除零、早退不变量、越界枚举与填充字段。
+ * @brief 边界与防御性路径测试：越界索引、除零、早退不变量、越界枚举与填充字段。
  *
- * 每条用例对应一处「修复前会静默给出错误结果、且不会让任何既有用例失败」的缺陷。
- * 断言的都是修复后的**确定性行为**，不是实现细节，因此重写实现不会让它们失效。
+ * 断言的是确定性行为而非实现细节，重写实现不应使这些用例失效。
  */
 
 #include <Cbl/Core/Contacts/Slide.h>
@@ -52,8 +51,7 @@ namespace Cbl::Tests
 
     TEST(KernelHardening, IntegerSquareRootHandlesTheTopOfTheRange)
     {
-        // 修复前：初值 (x + 1) / 2 在 x 取 uint64 上界时回绕成 0，
-        // 循环第一轮把 guess 置 0，下一轮的除法即除零（未定义行为）。
+        // 上界处初值 (x + 1) / 2 会回绕成 0，把 guess 置 0，下一轮的除法即除零。
         EXPECT_EQ(Math::IntegerSqrt(std::numeric_limits<std::uint64_t>::max()), 4294967295ULL);
         EXPECT_EQ(Math::IntegerSqrt(1ULL << 63U), 3037000499ULL);
         EXPECT_EQ(Math::IntegerSqrt(std::numeric_limits<std::uint64_t>::max() - 1U), 4294967295ULL);
@@ -65,11 +63,11 @@ namespace Cbl::Tests
     {
         Contacts::CollisionSnapshot snapshot{MakeEmptySnapshot()};
         snapshot.ActorCount = 1U;
-        // 起点极大 + 段长刚好补满：加法形式在 uint32 上回绕成 0，旧校验因此放行。
+        // 起点极大 + 段长刚好补满：加法形式在 uint32 上回绕成 0，必须按减法判定边界。
         snapshot.ActorIndex[0].FirstContact = 0xFFFFFFF8U;
         snapshot.ActorIndex[0].ContactCount = 8U;
 
-        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), Contacts::ESnapshotError::InvalidContactRange);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), Contacts::SnapshotError::InvalidContactRange);
         EXPECT_EQ(Contacts::GetActorContacts(snapshot, 0U).Count, 0U);
     }
 
@@ -80,14 +78,14 @@ namespace Cbl::Tests
         snapshot.ActorIndex[0].FirstContact = 0xFFFFFFF8U;
         snapshot.ActorIndex[0].ContactCount = 8U;
 
-        // 修复前这条写入会落到池外约 40 亿项处。修复后索引不可信，按空段重新分配。
-        const Contacts::EContactPushResult pushed{
+        // 索引不可信时必须按空段重新分配，否则写入会落到池外约 40 亿项处。
+        const Contacts::ContactPushResult pushed{
             Contacts::PushActorContact(snapshot, 0U, Contacts::ContactHot{}, Contacts::ContactCold{})};
 
-        EXPECT_EQ(pushed, Contacts::EContactPushResult::Added);
+        EXPECT_EQ(pushed, Contacts::ContactPushResult::Added);
         EXPECT_EQ(snapshot.ContactCount, 1U);
         EXPECT_LT(snapshot.ActorIndex[0].FirstContact, Contacts::DefaultMaxContacts);
-        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), Contacts::ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), Contacts::SnapshotError::None);
     }
 
     /* ===== 积分器：步长分母为 0 ===== */
@@ -97,7 +95,7 @@ namespace Cbl::Tests
         Physics::StepInput input{};
         input.State = MakeStateAt(1.0, 2.0, 3.0);
         input.Medium = Physics::MediumResponse{};
-        // 分母为 0：修复前这里是 1/0 = inf，经量化饱和后坐标跳到极值。
+        // 分母为 0：直接做 1/0 得到 inf，经量化饱和后坐标会跳到极值。
         input.Delta = Time::TickDelta{1U, 0U, 0U};
 
         const Physics::StepResult result{Physics::Step(input)};
@@ -116,8 +114,8 @@ namespace Cbl::Tests
     {
         Locomotion::AuthorityGrant grant{};
         grant.ActId = 1U;
-        grant.GateKind = Locomotion::EGateKind::Always;
-        grant.LinearOwner = Locomotion::EOwnerKind::ActId;
+        grant.GateKind = Locomotion::GateKind::Always;
+        grant.LinearOwner = Locomotion::OwnerKind::ActId;
 
         Contacts::ContactSolveInput input{};
         input.Snapshot = nullptr;
@@ -130,14 +128,14 @@ namespace Cbl::Tests
 
         const Contacts::ContactSolveResult result{Contacts::SolveContacts(input)};
 
-        // 先确认这条路径上主动通道确实是**非零**的，否则下面的恒等式是空断言。
+        // 先确认这条路径上主动通道确实非零，否则下面的恒等式是空断言。
         EXPECT_DOUBLE_EQ(result.JActive.X, 10.0);
         EXPECT_EQ(result.JInt.X, result.JActive.X + result.JPassive.X);
         EXPECT_EQ(result.JInt.Y, result.JActive.Y + result.JPassive.Y);
         EXPECT_EQ(result.JInt.Z, result.JActive.Z + result.JPassive.Z);
         EXPECT_EQ(result.Wrench.J.X, result.Wrench.JActive.X + result.Wrench.JPassive.X);
         EXPECT_EQ(result.Ledger.TotalImpulse.X, result.Ledger.ActiveImpulse.X + result.Ledger.PassiveImpulse.X);
-        EXPECT_TRUE(Contacts::HasContactSolveFlag(result.Ledger.Flags, Contacts::EContactSolveFlag::NoContacts));
+        EXPECT_TRUE(Contacts::HasContactSolveFlag(result.Ledger.Flags, Contacts::ContactSolveFlag::NoContacts));
     }
 
     /* ===== 传送：越界的终点结论 ===== */
@@ -149,12 +147,12 @@ namespace Cbl::Tests
         Contacts::TeleportEvent event{};
         event.From = Contacts::RawVector3{};
         event.To = Contacts::RawVector3{};
-        // 3 超出 ETeleportEndpoint 的取值域。修复前它落进 Clear 分支，被当作「终点无阻挡」直接置位。
+        // 3 超出 TeleportEndpoint 的取值域；若走 Clear 分支会被当作「终点无阻挡」直接置位。
         event.Endpoint = 3U;
 
         const Contacts::TeleportResult result{Contacts::ResolveTeleport(state, event)};
 
-        EXPECT_TRUE(Contacts::HasTeleportFlag(result.Flags, Contacts::ETeleportFlag::Rejected));
+        EXPECT_TRUE(Contacts::HasTeleportFlag(result.Flags, Contacts::TeleportFlag::Rejected));
         EXPECT_EQ(result.Applied, 0U);
         EXPECT_EQ(result.State.PositionX, state.PositionX);
         EXPECT_EQ(result.State.PositionY, state.PositionY);

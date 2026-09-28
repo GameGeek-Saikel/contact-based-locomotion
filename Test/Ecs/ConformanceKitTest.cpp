@@ -5,10 +5,6 @@
 /**
  * @file ConformanceKitTest.cpp
  * @brief 一致性套件：同一批系统与输入在三种宿主存储形状下必须逐位一致。
- *
- * 这是「各引擎独立实现 ECS」的可验证标准：内核不关心实体怎么存，只要求
- * 组件布局、量子与系统顺序符合契约；任何引擎把自己的 ECS 数据喂进来，
- * 都应得到与本套件相同的状态哈希序列。
  */
 
 #include <Cbl/Core/Replay/HashBytes.h>
@@ -42,7 +38,7 @@ namespace Cbl::Tests
         constexpr std::uint32_t ImpulseTick{100U};
         constexpr double Mass{80.0};
 
-        /** @return 第 index 个实体的初始状态；各实体初始速度与位置不同。 */
+        /** @return 第 InIndex 个实体的初始状态，各实体取值互异以保证哈希可区分。 */
         [[nodiscard]] CanonicalState MakeInitialState(std::size_t InIndex)
         {
             const double speed{0.5 + (0.25 * static_cast<double>(InIndex % 8U))};
@@ -55,7 +51,7 @@ namespace Cbl::Tests
             return Physics::MakeCanonicalState(spec);
         }
 
-        /** @return 第 index 个实体在第 tick 个 tick 的冲量。 */
+        /** 仅在第 ImpulseTick 个 tick 给一次冲量。 */
         [[nodiscard]] Physics::ImpulseVector MakeImpulse(std::size_t InIndex, std::uint32_t InTick)
         {
             Physics::ImpulseVector impulse{};
@@ -69,11 +65,9 @@ namespace Cbl::Tests
     }  // namespace
 
     /**
-     * @brief 在世界里跑同一段脚本，返回全部实体最终状态的哈希。
-     *
-     * @param InOutWorld 任意形状的宿主存储；提供 Load / Store / GetCount。
+     * @brief 在任意宿主存储形状上跑同一段脚本，返回全部实体最终状态的哈希。
      */
-    template<class TWorld> [[nodiscard]] std::uint64_t RunScript(TWorld& InOutWorld)
+    template<class WorldType> [[nodiscard]] std::uint64_t RunScript(WorldType& InOutWorld)
     {
         const std::size_t count{InOutWorld.GetCount()};
         std::vector<StepResult> results(count);
@@ -115,13 +109,13 @@ namespace Cbl::Tests
         TPackedWorld packed{EntityCount};
         TChunkedWorld chunked{EntityCount};
 
-        const std::uint64_t aos_hash{RunScript(aos)};
-        const std::uint64_t packed_hash{RunScript(packed)};
-        const std::uint64_t chunked_hash{RunScript(chunked)};
+        const std::uint64_t AosHash{RunScript(aos)};
+        const std::uint64_t PackedHash{RunScript(packed)};
+        const std::uint64_t ChunkedHash{RunScript(chunked)};
 
-        EXPECT_EQ(aos_hash, packed_hash);
-        EXPECT_EQ(aos_hash, chunked_hash);
-        EXPECT_NE(aos_hash, 0U);
+        EXPECT_EQ(AosHash, PackedHash);
+        EXPECT_EQ(AosHash, ChunkedHash);
+        EXPECT_NE(AosHash, 0U);
     }
 
     TEST(ConformanceKit, RepeatingTheScriptIsDeterministic)

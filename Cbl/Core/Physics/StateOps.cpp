@@ -13,20 +13,18 @@
 #include <cstdint>
 #include <limits>
 
+#include <Cbl/Math/Detail/Algorithm.h>
 #include <Cbl/Math/FixedMath.h>
 #include <Cbl/Math/Quanta.h>
 #include <Cbl/Math/Quantization.h>
 
 namespace
 {
-    /** 方向分量的合法区间：Q0.15 的 [-1, 1]。 */
-    constexpr std::int64_t DirectionMinRaw{-32768};
-    constexpr std::int64_t DirectionMaxRaw{32767};
+    using Cbl::Kernel::Math::Detail::ClampDirectionRaw;
 
     /** 方向退化时的回退值：正向的单位向量（+X），取 Q0.15 的最大可表示值。 */
     constexpr std::int16_t DirectionForwardRaw{32767};
 
-    /** 方向单轴的定标类型别名；匿名命名空间里用全限定名太长。 */
     using DirectionAxis = Cbl::Kernel::Math::DirectionAxisScalar;
 
     /** @return 舍入到最近、远离零的整数除法；分母必须为正。 */
@@ -39,21 +37,6 @@ namespace
         return -((-InNumerator + (InDenominator / 2)) / InDenominator);
     }
 
-    /** @return 把 64 位中间值夹到方向分量区间。 */
-    [[nodiscard]] std::int16_t ClampToDirectionRange(std::int64_t InValue) noexcept
-    {
-        if (InValue > DirectionMaxRaw)
-        {
-            return static_cast<std::int16_t>(DirectionMaxRaw);
-        }
-        if (InValue < DirectionMinRaw)
-        {
-            return static_cast<std::int16_t>(DirectionMinRaw);
-        }
-        return static_cast<std::int16_t>(InValue);
-    }
-
-    /** @return 方向是否退化为零向量。 */
     [[nodiscard]] bool IsDirectionDegenerate(const Cbl::Kernel::Physics::CanonicalState& InState) noexcept
     {
         return (InState.DirectionX == DirectionAxis{}) && (InState.DirectionY == DirectionAxis{}) &&
@@ -154,21 +137,21 @@ namespace Cbl::Kernel::Physics
 
         // 目标模长 32768（Q0.15 的单位长度）。len2 << 30 即 (len × 2^15)^2，
         // 其整数平方根就是「模长 × 32768」，用它做分母即可把分量缩放到单位长度。
-        const std::uint64_t length_squared{static_cast<std::uint64_t>((x * x) + (y * y) + (z * z))};
-        const std::uint64_t scaled_length{Math::IntegerSqrt(length_squared << 30U)};
-        if (scaled_length == 0U)
+        const std::uint64_t LengthSquared{static_cast<std::uint64_t>((x * x) + (y * y) + (z * z))};
+        const std::uint64_t ScaledLength{Math::IntegerSqrt(LengthSquared << 30U)};
+        if (ScaledLength == 0U)
         {
             return normalized;
         }
 
-        const std::int64_t divisor{static_cast<std::int64_t>(scaled_length)};
-        constexpr std::int64_t unit_squared{Math::DirectionUnitRaw * Math::DirectionUnitRaw};
+        const std::int64_t divisor{static_cast<std::int64_t>(ScaledLength)};
+        constexpr std::int64_t UnitSquared{Math::DirectionUnitRaw * Math::DirectionUnitRaw};
         normalized.DirectionX = cnl::from_rep<Math::DirectionAxisScalar, std::int16_t>{}(
-            ClampToDirectionRange(DivideRoundNearest(x * unit_squared, divisor)));
+            ClampDirectionRaw(DivideRoundNearest(x * UnitSquared, divisor)));
         normalized.DirectionY = cnl::from_rep<Math::DirectionAxisScalar, std::int16_t>{}(
-            ClampToDirectionRange(DivideRoundNearest(y * unit_squared, divisor)));
+            ClampDirectionRaw(DivideRoundNearest(y * UnitSquared, divisor)));
         normalized.DirectionZ = cnl::from_rep<Math::DirectionAxisScalar, std::int16_t>{}(
-            ClampToDirectionRange(DivideRoundNearest(z * unit_squared, divisor)));
+            ClampDirectionRaw(DivideRoundNearest(z * UnitSquared, divisor)));
         return normalized;
     }
 

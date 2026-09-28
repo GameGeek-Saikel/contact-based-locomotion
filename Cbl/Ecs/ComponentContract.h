@@ -4,17 +4,9 @@
 
 /**
  * @file ComponentContract.h
- * @brief 组件契约：编号、访问位掩码与契约表（编号 → 名字、字节布局、属性、单位）。
+ * @brief 组件契约：编号、访问位掩码与契约表。
  *
- * 内核不实现 ECS：实体、原型、查询与调度都由各引擎自己的 ECS 实现。这里只定义
- * **跨引擎稳定的契约**：组件编号、字节布局、系统访问集合。
- *
- * 编号只能追加，不能改写或重排：编号是回放文件与宿主映射表的版本依据。编号与契约表
- * 必须同步增长——只加编号不加条目，校验函数会静默放行一个没有布局声明的组件（下面的
- * @c static_assert 把这条约束钉在编译期）。
- *
- * 宿主 ECS 用这张表做映射与校验：Unity DOTS 的 IComponentData、Unreal Mass 的
- * FMassFragment、Godot 的自研组件都要满足同样的字节布局与可平凡复制要求。
+ * 内核不实现 ECS，只定义跨引擎稳定的组件编号与字节布局；编号只能追加，不能改写或重排——它是回放文件与宿主映射表的版本依据。
  */
 
 #pragma once
@@ -24,88 +16,73 @@
 #include <cstdint>
 #include <type_traits>
 
-#include <Cbl/Core/Locomotion/Input.h>
+#include <Cbl/Core/Locomotion/InputSnapshot.h>
 #include <Cbl/Core/Physics/CanonicalState.h>
 
 namespace Cbl::Kernel::Ecs
 {
-    /** 内核组件编号。 */
-    enum class EComponentId : std::uint16_t
+    enum class ComponentId : std::uint16_t
     {
-        /** 空值。 */
         None = 0,
 
-        /** 规范化位移状态（<Cbl/Core/Physics/CanonicalState.h>）。 */
         CanonicalState = 1,
 
-        /** 量化输入快照（<Cbl/Core/Locomotion/Input.h>）。 */
         InputSnapshot = 2,
 
         /** 哨兵：合法编号必须小于它。 */
         Count = 3,
     };
 
-    /** 组件访问位掩码类型。 */
-    using TAccessMask = std::uint64_t;
+    using AccessMask = std::uint64_t;
 
-    /** 访问掩码的位宽；组件编号必须落在它之内，否则无法表达访问集合。 */
+    /** 组件编号必须落在它之内，否则无法表达访问集合。 */
     inline constexpr std::uint16_t AccessMaskBits{64U};
 
-    static_assert(static_cast<std::uint16_t>(EComponentId::Count) <= AccessMaskBits,
-                  "组件编号数超过访问掩码位宽：新增编号前必须先加宽 TAccessMask");
+    static_assert(static_cast<std::uint16_t>(ComponentId::Count) <= AccessMaskBits,
+                  "组件编号数超过访问掩码位宽：新增编号前必须先加宽 AccessMask");
 
-    /**
-     * @brief 取组件编号对应的访问位。
-     *
-     * @param InComponent 组件编号。
-     * @return 该编号对应的位；编号越出掩码宽度时返回 0（移动这么多位是未定义行为）。
-     */
-    [[nodiscard]] constexpr TAccessMask ToAccessBit(EComponentId InComponent) noexcept
+    /** @return 编号越出掩码宽度时返回 0（移动这么多位是未定义行为）。 */
+    [[nodiscard]] constexpr AccessMask ToAccessBit(ComponentId InComponent) noexcept
     {
         const auto index{static_cast<std::uint16_t>(InComponent)};
         if (index >= AccessMaskBits)
         {
             return 0U;
         }
-        return static_cast<TAccessMask>(1) << index;
+        return static_cast<AccessMask>(1) << index;
     }
 
-    /** @return 两个访问掩码的并集。 */
-    [[nodiscard]] constexpr TAccessMask CombineAccess(TAccessMask InLhs, TAccessMask InRhs) noexcept
+    [[nodiscard]] constexpr AccessMask CombineAccess(AccessMask InLhs, AccessMask InRhs) noexcept
     {
         return InLhs | InRhs;
     }
 
-    /** 单个组件的契约。 */
     struct ComponentSchema
     {
-        EComponentId Id{EComponentId::None};
+        ComponentId Id{ComponentId::None};
 
-        /** 组件名（与类型名一致，供宿主注册与调试使用）。 */
+        /** 与类型名一致。 */
         const char* Name{""};
 
-        /** 字节大小。 */
         std::uint32_t SizeBytes{0U};
 
-        /** 对齐字节数。 */
         std::uint32_t AlignBytes{0U};
 
-        /** 是否可平凡复制（快照、回放与整块搬运的前提）。 */
-        bool bTriviallyCopyable{false};
+        /** 快照、回放与整块搬运的前提。 */
+        bool TriviallyCopyable{false};
 
-        /** 是否标准布局（按字段序序列化的前提）。 */
-        bool bStandardLayout{false};
+        /** 按字段序序列化的前提。 */
+        bool StandardLayout{false};
 
-        /** 是否可作为规范化序列化载荷（跨平台逐位一致）。 */
-        bool bCanonicalSerializable{false};
+        /** 跨平台逐位一致。 */
+        bool CanonicalSerializable{false};
 
-        /** 量子或单位说明。 */
         const char* Unit{""};
     };
 
-    /** 组件契约表；顺序与 EComponentId 一致。 */
+    /** 顺序与 ComponentId 一致。 */
     inline constexpr std::array<ComponentSchema, 2U> ComponentSchemas{{
-        ComponentSchema{EComponentId::CanonicalState,
+        ComponentSchema{ComponentId::CanonicalState,
                         "CanonicalState",
                         static_cast<std::uint32_t>(sizeof(Physics::CanonicalState)),
                         static_cast<std::uint32_t>(alignof(Physics::CanonicalState)),
@@ -113,7 +90,7 @@ namespace Cbl::Kernel::Ecs
                         std::is_standard_layout_v<Physics::CanonicalState>,
                         true,
                         "位置 1/4096 m，速率 1/65536 m/s，方向 Q0.15，角速度 1/65536 rad/s，质量 1 g"},
-        ComponentSchema{EComponentId::InputSnapshot,
+        ComponentSchema{ComponentId::InputSnapshot,
                         "InputSnapshot",
                         static_cast<std::uint32_t>(sizeof(Locomotion::InputSnapshot)),
                         static_cast<std::uint32_t>(alignof(Locomotion::InputSnapshot)),
@@ -123,15 +100,11 @@ namespace Cbl::Kernel::Ecs
                         "归一化轴 [-1,1]，蓄力 [0,1]，按键位掩码"},
     }};
 
-    /**
-     * @note 契约表必须覆盖每一个非 None 的编号：只加编号不加条目，校验函数会静默放行一个
-     *       没有布局声明的组件。None 是空值、Count 是哨兵，因此条目数应为 Count − 1。
-     */
-    static_assert(ComponentSchemas.size() == static_cast<std::size_t>(EComponentId::Count) - 1U,
+    /** 条目数应为 Count − 1：只加编号不加条目，校验函数会静默放行一个没有布局声明的组件。 */
+    static_assert(ComponentSchemas.size() == static_cast<std::size_t>(ComponentId::Count) - 1U,
                   "组件契约表必须为每个非 None 的组件编号登记一条");
 
-    /** 组件契约校验结果。 */
-    enum class EComponentSchemaError : std::uint32_t
+    enum class ComponentSchemaError : std::uint32_t
     {
         /** 通过。 */
         None = 0,
@@ -152,14 +125,8 @@ namespace Cbl::Kernel::Ecs
         EmptyLayout = 5,
     };
 
-    /**
-     * @brief 按编号查找组件契约。
-     *
-     * @param InId 组件编号。
-     * @return 组件契约；不存在（含 0 与哨兵）时返回空指针。
-     */
-    [[nodiscard]] const ComponentSchema* FindComponentSchema(EComponentId InId) noexcept;
+    /** @return 不存在（含 0 与哨兵）时返回空指针。 */
+    [[nodiscard]] const ComponentSchema* FindComponentSchema(ComponentId InId) noexcept;
 
-    /** @return 组件契约表是否自洽。 */
-    [[nodiscard]] EComponentSchemaError ValidateComponentSchemas() noexcept;
+    [[nodiscard]] ComponentSchemaError ValidateComponentSchemas() noexcept;
 }  // namespace Cbl::Kernel::Ecs

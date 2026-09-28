@@ -4,7 +4,7 @@
 
 /**
  * @file EnergyBudgetTest.cpp
- * @brief 能量预算投影（规范 §7.1）的验收测试。
+ * @brief 能量预算投影的验收测试。
  */
 
 #include <Cbl/Core/Physics/EnergyBudget.h>
@@ -67,10 +67,10 @@ namespace Cbl::Tests
     {
         const ImpulseVector impulse{3.0, -4.0, 0.0};
         const ImpulseVector projected{ProjectEnergy(MakeInput(impulse, 0.5))};
-        const double projected_norm{std::sqrt((projected.X * projected.X) + (projected.Y * projected.Y))};
-        const double impulse_norm{std::sqrt((impulse.X * impulse.X) + (impulse.Y * impulse.Y))};
-        EXPECT_GE(projected_norm, 0.0);
-        EXPECT_LE(projected_norm, impulse_norm);
+        const double ProjectedNorm{std::sqrt((projected.X * projected.X) + (projected.Y * projected.Y))};
+        const double ImpulseNorm{std::sqrt((impulse.X * impulse.X) + (impulse.Y * impulse.Y))};
+        EXPECT_GE(ProjectedNorm, 0.0);
+        EXPECT_LE(ProjectedNorm, ImpulseNorm);
     }
 
     TEST(EnergyBudget, BrakingBeyondBudgetCancelsTheImpulse)
@@ -93,13 +93,13 @@ namespace Cbl::Tests
     TEST(EnergyBudget, ZeroImpulseAndNonPositiveMassArePassThrough)
     {
         const ImpulseVector zero{0.0, 0.0, 0.0};
-        const ImpulseVector projected_zero{ProjectEnergy(MakeInput(zero, Budget))};
-        EXPECT_DOUBLE_EQ(projected_zero.X, 0.0);
+        const ImpulseVector ProjectedZero{ProjectEnergy(MakeInput(zero, Budget))};
+        EXPECT_DOUBLE_EQ(ProjectedZero.X, 0.0);
 
         EnergyBudgetInput invalid{MakeInput(ImpulseVector{10.0, 0.0, 0.0}, Budget)};
         invalid.MassKilograms = 0.0;
-        const ImpulseVector projected_invalid{ProjectEnergy(invalid)};
-        EXPECT_DOUBLE_EQ(projected_invalid.X, 10.0);
+        const ImpulseVector ProjectedInvalid{ProjectEnergy(invalid)};
+        EXPECT_DOUBLE_EQ(ProjectedInvalid.X, 10.0);
         EXPECT_DOUBLE_EQ(GetEnergyDelta(invalid), 0.0);
     }
 }  // namespace Cbl::Tests

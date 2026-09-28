@@ -4,10 +4,7 @@
 
 /**
  * @file ContactBudgetTest.cpp
- * @brief M0-B / B5 接触预算的验收测试（规范 §9.4）。
- *
- * 覆盖：布局冻结；两种模型的 N_k 分配与 Σ N_k 语义；两帧迟滞；F_traction = Σ μ_k·N_k；
- * OneWay 门控；牵引消耗记账；输入顺序置换逐位一致。
+ * @brief 接触预算的验收测试。
  */
 
 #include <Cbl/Core/Contacts/Budget.h>
@@ -27,14 +24,14 @@
 
 namespace Cbl::Tests
 {
+    using Contacts::BudgetFlag;
+    using Contacts::BudgetModel;
     using Contacts::BudgetPoint;
     using Contacts::BuildContactBudget;
     using Contacts::ContactBudget;
     using Contacts::ContactBudgetConfig;
     using Contacts::ContactBudgetInput;
     using Contacts::DequantizeForceRaw;
-    using Contacts::EBudgetFlag;
-    using Contacts::EBudgetModel;
     using Contacts::HasBudgetFlag;
     using Contacts::MaxBudgetPoints;
     using Contacts::QuantizeForceRaw;
@@ -44,28 +41,26 @@ namespace Cbl::Tests
 
     namespace
     {
-        /** 60 Hz 下的标准质量与重力。 */
+        /** 标准质量（kg）与重力（m/s²）。 */
         constexpr double StandardMass{80.0};
         constexpr double StandardGravity{9.81};
 
-        /** @return 三条水平支撑接触（法线 +Z、SupportCapable、材质 0）。 */
+        /** @return 法线 +Z、SupportCapable、材质 0 的水平接触段。 */
         [[nodiscard]] ContactList FlatContacts(std::uint32_t InCount) noexcept
         {
             return MakeFlatPlane(0.0, 0.0, 1.0, InCount, 2097152);
         }
 
-        /** @return 空段视图。 */
         [[nodiscard]] Contacts::ActorContacts EmptyContacts() noexcept
         {
             return Contacts::ActorContacts{nullptr, nullptr, 0U};
         }
 
-        /** @return 基于给定快照段的预算输入。 */
         [[nodiscard]] ContactBudgetInput MakeInput(const CollisionSnapshot& InCurrent,
                                                    const CollisionSnapshot& InPrevious,
                                                    const SupportPolicy& InPolicy,
                                                    const SupportContext& InContext,
-                                                   Contacts::EBudgetModel InModel) noexcept
+                                                   Contacts::BudgetModel InModel) noexcept
         {
             ContactBudgetInput input{};
             input.Current = Contacts::GetActorContacts(InCurrent, HarnessActor);
@@ -117,12 +112,11 @@ namespace Cbl::Tests
         const SupportPolicy policy{ImmediatePolicy()};
         const SupportContext context{NeutralContext()};
         ContactBudget budget{};
-        ASSERT_TRUE(
-            BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, EBudgetModel::LoadShare), budget));
+        ASSERT_TRUE(BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, BudgetModel::LoadShare), budget));
 
         const std::int32_t total{QuantizeForceRaw(StandardMass * StandardGravity)};
         EXPECT_EQ(budget.ParticipantCount, 3U);
-        EXPECT_EQ(budget.Model, EBudgetModel::LoadShare);
+        EXPECT_EQ(budget.Model, BudgetModel::LoadShare);
         EXPECT_EQ(budget.TotalForceRaw, total);
         EXPECT_EQ(budget.TotalForceRaw,
                   budget.Points[0].NormalForceRaw + budget.Points[1].NormalForceRaw + budget.Points[2].NormalForceRaw);
@@ -149,7 +143,7 @@ namespace Cbl::Tests
         const SupportContext context{NeutralContext()};
         ContactBudget budget{};
         ASSERT_TRUE(BuildContactBudget(
-            MakeInput(snapshot, snapshot, policy, context, EBudgetModel::StaticallyDeterminate), budget));
+            MakeInput(snapshot, snapshot, policy, context, BudgetModel::StaticallyDeterminate), budget));
 
         const std::int32_t perPoint{QuantizeForceRaw(StandardMass * StandardGravity)};
         EXPECT_EQ(budget.ParticipantCount, 4U);
@@ -161,7 +155,7 @@ namespace Cbl::Tests
         EXPECT_NEAR(DequantizeForceRaw(budget.Points[0].NormalForceRaw), 784.8, 1.0 / 1024.0);
     }
 
-    // 迟滞：参与集的变化需要两帧确认（规范 §9.7 的去抖 2 帧同口径）。
+    // 迟滞：参与集的变化需要两帧确认。
     TEST(ContactBudget, HysteresisRequiresTwoFrames)
     {
         ContactList current{FlatContacts(3U)};
@@ -173,10 +167,10 @@ namespace Cbl::Tests
         const SupportContext context{NeutralContext()};
 
         ContactBudget first{};
-        EXPECT_FALSE(BuildContactBudget(MakeInput(now, empty, policy, context, EBudgetModel::LoadShare), first));
+        EXPECT_FALSE(BuildContactBudget(MakeInput(now, empty, policy, context, BudgetModel::LoadShare), first));
         EXPECT_EQ(first.ParticipantCount, 0U);
-        EXPECT_TRUE(HasBudgetFlag(first.Flags, EBudgetFlag::HysteresisDeferred));
-        EXPECT_TRUE(HasBudgetFlag(first.Flags, EBudgetFlag::NoParticipants));
+        EXPECT_TRUE(HasBudgetFlag(first.Flags, BudgetFlag::HysteresisDeferred));
+        EXPECT_TRUE(HasBudgetFlag(first.Flags, BudgetFlag::NoParticipants));
 
         ContactList previous{};
         previous.Hot[0] = current.Hot[0];
@@ -188,9 +182,9 @@ namespace Cbl::Tests
         WriteSnapshotSegment(before, HarnessActor, previous);
 
         ContactBudget mixed{};
-        ASSERT_TRUE(BuildContactBudget(MakeInput(now, before, policy, context, EBudgetModel::LoadShare), mixed));
+        ASSERT_TRUE(BuildContactBudget(MakeInput(now, before, policy, context, BudgetModel::LoadShare), mixed));
         EXPECT_EQ(mixed.ParticipantCount, 2U);
-        EXPECT_TRUE(HasBudgetFlag(mixed.Flags, EBudgetFlag::HysteresisDeferred));
+        EXPECT_TRUE(HasBudgetFlag(mixed.Flags, BudgetFlag::HysteresisDeferred));
         EXPECT_EQ(mixed.Points[0].GateOpen, 1U);
         EXPECT_EQ(mixed.Points[1].GateOpen, 1U);
         EXPECT_EQ(mixed.Points[2].GateOpen, 0U);
@@ -198,9 +192,9 @@ namespace Cbl::Tests
         EXPECT_EQ(mixed.TotalForceRaw, QuantizeForceRaw(StandardMass * StandardGravity));
 
         ContactBudget settled{};
-        ASSERT_TRUE(BuildContactBudget(MakeInput(now, now, policy, context, EBudgetModel::LoadShare), settled));
+        ASSERT_TRUE(BuildContactBudget(MakeInput(now, now, policy, context, BudgetModel::LoadShare), settled));
         EXPECT_EQ(settled.ParticipantCount, 3U);
-        EXPECT_FALSE(HasBudgetFlag(settled.Flags, EBudgetFlag::HysteresisDeferred));
+        EXPECT_FALSE(HasBudgetFlag(settled.Flags, BudgetFlag::HysteresisDeferred));
     }
 
     // OneWay 门控按相对速度判定；未提供角色速度时保守剔除。
@@ -218,22 +212,22 @@ namespace Cbl::Tests
 
         ContactBudget noVelocity{};
         EXPECT_FALSE(
-            BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, EBudgetModel::LoadShare), noVelocity));
-        EXPECT_TRUE(HasBudgetFlag(noVelocity.Flags, EBudgetFlag::MissingActorVelocity));
+            BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, BudgetModel::LoadShare), noVelocity));
+        EXPECT_TRUE(HasBudgetFlag(noVelocity.Flags, BudgetFlag::MissingActorVelocity));
 
         context.HasActorVelocity = 1U;
         context.ActorVelocityZ = Contacts::QuantizeSurfaceVelocity(-2.0);
         ContactBudget approaching{};
         ASSERT_TRUE(
-            BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, EBudgetModel::LoadShare), approaching));
+            BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, BudgetModel::LoadShare), approaching));
         EXPECT_EQ(approaching.ParticipantCount, 1U);
-        EXPECT_FALSE(HasBudgetFlag(approaching.Flags, EBudgetFlag::OneWayGated));
+        EXPECT_FALSE(HasBudgetFlag(approaching.Flags, BudgetFlag::OneWayGated));
 
         context.ActorVelocityZ = Contacts::QuantizeSurfaceVelocity(2.0);
         ContactBudget leaving{};
         EXPECT_FALSE(
-            BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, EBudgetModel::LoadShare), leaving));
-        EXPECT_TRUE(HasBudgetFlag(leaving.Flags, EBudgetFlag::OneWayGated));
+            BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, BudgetModel::LoadShare), leaving));
+        EXPECT_TRUE(HasBudgetFlag(leaving.Flags, BudgetFlag::OneWayGated));
     }
 
     // F_traction = Σ μ_k·N_k；材质摩擦表缺失时取中性占位 mu = 1.0 并置诊断位。
@@ -248,16 +242,15 @@ namespace Cbl::Tests
 
         ContactBudget identity{};
         ASSERT_TRUE(
-            BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, EBudgetModel::LoadShare), identity));
-        EXPECT_TRUE(HasBudgetFlag(identity.Flags, EBudgetFlag::IdentityFriction));
+            BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, BudgetModel::LoadShare), identity));
+        EXPECT_TRUE(HasBudgetFlag(identity.Flags, BudgetFlag::IdentityFriction));
 
         const std::uint16_t halfFriction[1]{16384U};
         context.MaterialFrictionRaw = halfFriction;
         context.MaterialFrictionCount = 1U;
         ContactBudget halved{};
-        ASSERT_TRUE(
-            BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, EBudgetModel::LoadShare), halved));
-        EXPECT_FALSE(HasBudgetFlag(halved.Flags, EBudgetFlag::IdentityFriction));
+        ASSERT_TRUE(BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, BudgetModel::LoadShare), halved));
+        EXPECT_FALSE(HasBudgetFlag(halved.Flags, BudgetFlag::IdentityFriction));
 
         std::int64_t expected{0};
         for (std::uint32_t index = 0U; index < halved.PointCount; ++index)
@@ -271,14 +264,14 @@ namespace Cbl::Tests
         EXPECT_LT(halved.TractionForceRaw, identity.TractionForceRaw);
     }
 
-    // 牵引消耗记账（规范 §9.4 表）：F_acc / F_slope / F_lat / R_medium。
+    // 牵引消耗记账：F_acc / F_slope / F_lat / R_medium。
     TEST(ContactBudget, TractionAccountMatchesSpecFormulas)
     {
         ContactList list{FlatContacts(1U)};
         CollisionSnapshot snapshot{};
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
-        ContactBudgetConfig config{MakeBudgetConfig(StandardMass, EBudgetModel::LoadShare)};
+        ContactBudgetConfig config{MakeBudgetConfig(StandardMass, BudgetModel::LoadShare)};
         config.RequestedAcceleration = 2.0;
         config.SlopeSinTheta = 0.1;
         config.LateralAcceleration = 1.0;
@@ -306,13 +299,13 @@ namespace Cbl::Tests
         EXPECT_EQ(budget.Traction.ConsumedMediumRaw, medium);
         EXPECT_EQ(budget.Traction.ConsumedTotalRaw, consumed);
         EXPECT_EQ(budget.Traction.RemainingRaw, budget.Traction.AvailableRaw - consumed);
-        EXPECT_FALSE(HasBudgetFlag(budget.Flags, EBudgetFlag::TractionOverBudget));
+        EXPECT_FALSE(HasBudgetFlag(budget.Flags, BudgetFlag::TractionOverBudget));
 
         config.RequestedAcceleration = 100.0;
         input.Config = config;
         ContactBudget overdrawn{};
         ASSERT_TRUE(BuildContactBudget(input, overdrawn));
-        EXPECT_TRUE(HasBudgetFlag(overdrawn.Flags, EBudgetFlag::TractionOverBudget));
+        EXPECT_TRUE(HasBudgetFlag(overdrawn.Flags, BudgetFlag::TractionOverBudget));
         EXPECT_LT(overdrawn.Traction.RemainingRaw, 0);
     }
 
@@ -336,8 +329,8 @@ namespace Cbl::Tests
         ContactBudget budgetA{};
         ContactBudget budgetB{};
         ASSERT_TRUE(
-            BuildContactBudget(MakeInput(first, first, policy, context, EBudgetModel::StaticallyDeterminate), budgetA));
-        ASSERT_TRUE(BuildContactBudget(MakeInput(second, second, policy, context, EBudgetModel::StaticallyDeterminate),
+            BuildContactBudget(MakeInput(first, first, policy, context, BudgetModel::StaticallyDeterminate), budgetA));
+        ASSERT_TRUE(BuildContactBudget(MakeInput(second, second, policy, context, BudgetModel::StaticallyDeterminate),
                                        budgetB));
         EXPECT_TRUE(AreBitIdentical(budgetA, budgetB));
         EXPECT_EQ(budgetA.Points[0].Key.ProbeIndex, 0U);

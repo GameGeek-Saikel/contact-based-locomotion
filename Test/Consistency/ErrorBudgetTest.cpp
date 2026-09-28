@@ -5,13 +5,6 @@
 /**
  * @file ErrorBudgetTest.cpp
  * @brief 误差预算实测：量化误差、残差回灌、量子死区、随机游走公式与方向重建损失。
- *
- * 这些断言把 Docs/NumericModel.md 的误差表变成可执行的验收项：
- *   - 有残差时位置误差有界（≤ 数个位置量子），无残差时出现系统偏差（方向重建损失累积）；
- *   - 残差回灌消灭量子死区；
- *   - 自由落体的积分器偏差 ≈ 0，只剩量化（梯形积分下恒定加速度解析精确）；
- *   - 随机游走标准差的实测值与教科书公式 q·√(N/12) 一致；
- *   - 规范 §7.2 的随机游走列与教科书公式的 0.548 倍差异被显式量化。
  */
 
 #include <Cbl/Math/Quanta.h>
@@ -49,7 +42,7 @@ namespace Cbl::Tests
         constexpr double Delta{1.0 / static_cast<double>(PhysicsStepsPerSecond)};
 
         /** 清空残差，模拟「没有误差反馈」的朴素路径。 */
-        void ClearResiduals(TStepper& InOutStepper) noexcept
+        void ClearResiduals(StepperType& InOutStepper) noexcept
         {
             Physics::WorkingState working{InOutStepper.GetWorking()};
             working.PositionResidualX = 0.0;
@@ -66,12 +59,12 @@ namespace Cbl::Tests
     // 残差本身必须恒小于一个量子：这是「偏置不累积」的前提。
     TEST(ErrorBudget, ResidualsStayWithinOneQuantum)
     {
-        TStepper stepper{MakeMovingState(6.0), MakeTickConfig60()};
+        StepperType stepper{MakeMovingState(6.0), MakeTickConfig60()};
         Physics::MediumResponse medium{};
         medium.Gravity = Gravity;
 
-        double max_position_residual{0.0};
-        double max_velocity_residual{0.0};
+        double MaxPositionResidual{0.0};
+        double MaxVelocityResidual{0.0};
         for (std::uint32_t step = 0U; step < 600U; ++step)
         {
             ImpulseVector impulse{};
@@ -82,18 +75,17 @@ namespace Cbl::Tests
             }
             stepper.AdvancePhysicsStep(impulse, medium, 2000.0);
 
-            max_position_residual = std::max(max_position_residual, std::fabs(stepper.GetWorking().PositionResidualZ));
-            max_velocity_residual = std::max(max_velocity_residual, std::fabs(stepper.GetWorking().VelocityResidualZ));
+            MaxPositionResidual = std::max(MaxPositionResidual, std::fabs(stepper.GetWorking().PositionResidualZ));
+            MaxVelocityResidual = std::max(MaxVelocityResidual, std::fabs(stepper.GetWorking().VelocityResidualZ));
         }
 
-        std::printf(
-            "RESIDUAL max_position=%.6e m max_velocity=%.6e m/s\n", max_position_residual, max_velocity_residual);
-        EXPECT_LE(max_position_residual, Math::PositionQuantum);
+        std::printf("RESIDUAL max_position=%.6e m max_velocity=%.6e m/s\n", MaxPositionResidual, MaxVelocityResidual);
+        EXPECT_LE(MaxPositionResidual, Math::PositionQuantum);
 
         const double speed{Physics::GetSpeed(stepper.GetWorking())};
-        const double velocity_bound{Math::QuantizationErrorBound(Math::SpeedQuantum) +
-                                    (speed * 1.7320508 * Math::QuantizationErrorBound(Math::DirectionQuantum) * 1.1)};
-        EXPECT_LE(max_velocity_residual, velocity_bound);
+        const double VelocityBound{Math::QuantizationErrorBound(Math::SpeedQuantum) +
+                                   (speed * 1.7320508 * Math::QuantizationErrorBound(Math::DirectionQuantum) * 1.1)};
+        EXPECT_LE(MaxVelocityResidual, VelocityBound);
     }
 
     // 无重力、无冲量时：残差路径速度守恒；朴素路径因方向重建损失（|dir| = 32767/32768）
@@ -101,73 +93,72 @@ namespace Cbl::Tests
     TEST(ErrorBudget, ResidualFeedbackPreventsDirectionReconstructionLoss)
     {
         constexpr std::uint32_t steps{600U};
-        constexpr double initial_speed{6.0};
+        constexpr double InitialSpeed{6.0};
 
-        TStepper residual_path{MakeMovingState(initial_speed), MakeTickConfig60()};
-        TStepper naive_path{MakeMovingState(initial_speed), MakeTickConfig60()};
+        StepperType ResidualPath{MakeMovingState(InitialSpeed), MakeTickConfig60()};
+        StepperType NaivePath{MakeMovingState(InitialSpeed), MakeTickConfig60()};
 
         for (std::uint32_t step = 0U; step < steps; ++step)
         {
-            residual_path.AdvancePhysicsStep(ImpulseVector{}, MakeVacuumMedium(), 0.0);
-            naive_path.AdvancePhysicsStep(ImpulseVector{}, MakeVacuumMedium(), 0.0);
-            ClearResiduals(naive_path);
+            ResidualPath.AdvancePhysicsStep(ImpulseVector{}, MakeVacuumMedium(), 0.0);
+            NaivePath.AdvancePhysicsStep(ImpulseVector{}, MakeVacuumMedium(), 0.0);
+            ClearResiduals(NaivePath);
         }
 
-        const double residual_speed{Physics::GetSpeed(residual_path.GetWorking())};
-        const double naive_speed{Physics::GetSpeed(naive_path.GetWorking())};
+        const double ResidualSpeed{Physics::GetSpeed(ResidualPath.GetWorking())};
+        const double NaiveSpeed{Physics::GetSpeed(NaivePath.GetWorking())};
         // 每次「由量化方向重建速度」都会掉 |dir| 那一份，朴素路径每物理步掉一次。
-        const double expected_loss{initial_speed * (1.0 - std::pow(32767.0 / 32768.0, static_cast<double>(steps)))};
+        const double ExpectedLoss{InitialSpeed * (1.0 - std::pow(32767.0 / 32768.0, static_cast<double>(steps)))};
 
-        const double residual_loss{initial_speed - residual_speed};
-        const double naive_loss{initial_speed - naive_speed};
+        const double ResidualLoss{InitialSpeed - ResidualSpeed};
+        const double NaiveLoss{InitialSpeed - NaiveSpeed};
         std::printf("DIRECTION_LOSS initial=%.4f residual_loss=%.6f naive_loss=%.6f (model=%.6f) m/s\n",
-                    initial_speed,
-                    residual_loss,
-                    naive_loss,
-                    expected_loss);
+                    InitialSpeed,
+                    ResidualLoss,
+                    NaiveLoss,
+                    ExpectedLoss);
 
         // 残差路径：只损失「一次重建」的量级（首次由速度标量重建方向时就发生），此后不再累积。
-        EXPECT_LE(residual_loss, (initial_speed / 32768.0) * 1.01);
+        EXPECT_LE(ResidualLoss, (InitialSpeed / 32768.0) * 1.01);
         // 朴素路径：损失与方向重建损失模型同量级（每物理步掉 |dir| 那一份）。
-        EXPECT_GT(naive_loss, 0.5 * expected_loss);
-        EXPECT_LT(naive_loss, 2.0 * expected_loss);
-        EXPECT_GT(naive_loss, 50.0 * residual_loss);
+        EXPECT_GT(NaiveLoss, 0.5 * ExpectedLoss);
+        EXPECT_LT(NaiveLoss, 2.0 * ExpectedLoss);
+        EXPECT_GT(NaiveLoss, 50.0 * ResidualLoss);
     }
 
     // 量子死区：0.5 cm/s 远低于物理 60 Hz 的 1.46 cm/s 阈值。残差路径能推进，朴素路径完全不动。
     TEST(ErrorBudget, ResidualFeedbackRemovesDeadZone)
     {
         constexpr std::uint32_t ticks{120U};
-        constexpr double tiny_speed{0.005};
+        constexpr double TinySpeed{0.005};
 
-        TStepper residual_path{MakeMovingState(tiny_speed), MakeTickConfig60()};
-        TStepper naive_path{MakeMovingState(tiny_speed), MakeTickConfig60()};
+        StepperType ResidualPath{MakeMovingState(TinySpeed), MakeTickConfig60()};
+        StepperType NaivePath{MakeMovingState(TinySpeed), MakeTickConfig60()};
 
         for (std::uint32_t tick = 0U; tick < ticks; ++tick)
         {
-            residual_path.AdvanceTick(ImpulseVector{}, MakeVacuumMedium(), 0.0);
-            naive_path.AdvanceTick(ImpulseVector{}, MakeVacuumMedium(), 0.0);
-            ClearResiduals(naive_path);
+            ResidualPath.AdvanceTick(ImpulseVector{}, MakeVacuumMedium(), 0.0);
+            NaivePath.AdvanceTick(ImpulseVector{}, MakeVacuumMedium(), 0.0);
+            ClearResiduals(NaivePath);
         }
 
-        const double residual_position{Math::DequantizePosition(residual_path.GetState().PositionX)};
-        const double naive_position{Math::DequantizePosition(naive_path.GetState().PositionX)};
-        const double expected{tiny_speed * static_cast<double>(ticks) * Delta};
-        const double dead_zone{Math::DeadZoneSpeed(Math::PositionQuantum, PhysicsStepsPerSecond)};
+        const double ResidualPosition{Math::DequantizePosition(ResidualPath.GetState().PositionX)};
+        const double NaivePosition{Math::DequantizePosition(NaivePath.GetState().PositionX)};
+        const double expected{TinySpeed * static_cast<double>(ticks) * Delta};
+        const double DeadZone{Math::DeadZoneSpeed(Math::PositionQuantum, PhysicsStepsPerSecond)};
 
         std::printf("DEAD_ZONE threshold=%.6f residual=%.6f naive=%.6f expected=%.6f m\n",
-                    dead_zone,
-                    residual_position,
-                    naive_position,
+                    DeadZone,
+                    ResidualPosition,
+                    NaivePosition,
                     expected);
 
-        EXPECT_GT(dead_zone, tiny_speed);
-        EXPECT_NEAR(residual_position, expected, 3.0 * Math::PositionQuantum);
-        EXPECT_DOUBLE_EQ(naive_position, 0.0);
+        EXPECT_GT(DeadZone, TinySpeed);
+        EXPECT_NEAR(ResidualPosition, expected, 3.0 * Math::PositionQuantum);
+        EXPECT_DOUBLE_EQ(NaivePosition, 0.0);
     }
 
     // 自由落体：梯形积分下恒定加速度解析精确，残余偏差只剩位置量化（≤ 半个位置量子）。
-    // 旧口径的「偏差 = g·T·dt/2」属于半隐式欧拉，已随本次改造作废。
     TEST(ErrorBudget, FreeFallBiasIsOnlyQuantization)
     {
         constexpr double seconds{10.0};
@@ -176,7 +167,7 @@ namespace Cbl::Tests
 
         for (const std::uint32_t hz : rates)
         {
-            TStepper stepper{MakeRestState(), MakeTickConfig60(), PhysicsConfig{hz}};
+            StepperType stepper{MakeRestState(), MakeTickConfig60(), PhysicsConfig{hz}};
             Physics::MediumResponse medium{};
             medium.Gravity = Gravity;
             const std::uint32_t steps{hz * 10U};
@@ -185,15 +176,14 @@ namespace Cbl::Tests
                 stepper.AdvancePhysicsStep(ImpulseVector{}, medium, 0.0);
             }
 
-            const double actual_bias{std::fabs(Math::DequantizePosition(stepper.GetState().PositionZ)) - analytic};
+            const double ActualBias{std::fabs(Math::DequantizePosition(stepper.GetState().PositionZ)) - analytic};
             std::printf(
-                "FREE_FALL hz=%u bias=%.6e m (%.3f quanta)\n", hz, actual_bias, actual_bias / Math::PositionQuantum);
-            EXPECT_LE(std::fabs(actual_bias), Math::QuantizationErrorBound(Math::PositionQuantum));
+                "FREE_FALL hz=%u bias=%.6e m (%.3f quanta)\n", hz, ActualBias, ActualBias / Math::PositionQuantum);
+            EXPECT_LE(std::fabs(ActualBias), Math::QuantizationErrorBound(Math::PositionQuantum));
         }
     }
 
-    // 蒙特卡洛：N 个独立均匀舍入误差的累积标准差应等于 q·√(N/12)。
-    // 规范 §7.2 的「无偏随机游走」列约为该式的 0.548 倍，差异在此显式量化。
+    // 数值模型给出的 5.91e-5 约为该式的 0.548 倍，差异在此显式量化。
     TEST(ErrorBudget, MonteCarloRandomWalkMatchesFormula)
     {
         constexpr std::uint32_t ticks{600U};
@@ -202,7 +192,7 @@ namespace Cbl::Tests
 
         TDeterministicRng rng{0x2468ACE0U};
         double sum{0.0};
-        double sum_squares{0.0};
+        double SumSquares{0.0};
         for (std::uint32_t trial = 0U; trial < trials; ++trial)
         {
             double accumulated{0.0};
@@ -211,39 +201,37 @@ namespace Cbl::Tests
                 accumulated += (rng.NextUnit() - 0.5) * quantum;
             }
             sum += accumulated;
-            sum_squares += accumulated * accumulated;
+            SumSquares += accumulated * accumulated;
         }
 
         const double mean{sum / static_cast<double>(trials)};
-        const double variance{(sum_squares / static_cast<double>(trials)) - (mean * mean)};
-        const double measured_sigma{std::sqrt(variance)};
-        const double formula_sigma{Math::RandomWalkSigma(quantum, ticks)};
-        const double spec_ratio{5.91e-5 / formula_sigma};
+        const double variance{(SumSquares / static_cast<double>(trials)) - (mean * mean)};
+        const double MeasuredSigma{std::sqrt(variance)};
+        const double FormulaSigma{Math::RandomWalkSigma(quantum, ticks)};
+        const double SpecRatio{5.91e-5 / FormulaSigma};
 
         std::printf("RANDOM_WALK measured=%.6e formula=%.6e spectrum_spec_ratio=%.4f\n",
-                    measured_sigma,
-                    formula_sigma,
-                    spec_ratio);
+                    MeasuredSigma,
+                    FormulaSigma,
+                    SpecRatio);
 
-        EXPECT_NEAR(measured_sigma, formula_sigma, formula_sigma * 0.02);
-        // 规范 §7.2 的列与教科书公式的比例关系：约 0.548。
-        EXPECT_NEAR(spec_ratio, 0.548, 0.01);
+        EXPECT_NEAR(MeasuredSigma, FormulaSigma, FormulaSigma * 0.02);
+        EXPECT_NEAR(SpecRatio, 0.548, 0.01);
     }
 
     // 文档中的误差表：把关键数字固化为断言，防止数值路径悄悄漂移。
     TEST(ErrorBudget, DocumentedBoundsAreReproducible)
     {
         constexpr std::uint32_t ticks{600U};
-        const double speed_bias{Math::WorstCaseFullBias(Math::SpeedQuantum, ticks) * Delta};
-        const double direction_bias{6.0 * 1.7320508 * Math::QuantizationErrorBound(Math::DirectionQuantum) * 10.0};
-        const double dead_zone{Math::DeadZoneSpeed(Math::PositionQuantum, PhysicsStepsPerSecond)};
+        const double SpeedBias{Math::WorstCaseFullBias(Math::SpeedQuantum, ticks) * Delta};
+        const double DirectionBias{6.0 * 1.7320508 * Math::QuantizationErrorBound(Math::DirectionQuantum) * 10.0};
+        const double DeadZone{Math::DeadZoneSpeed(Math::PositionQuantum, PhysicsStepsPerSecond)};
 
-        std::printf(
-            "BOUNDS speed_bias=%.6f direction_bias=%.6f dead_zone=%.6f\n", speed_bias, direction_bias, dead_zone);
+        std::printf("BOUNDS SpeedBias=%.6f DirectionBias=%.6f DeadZone=%.6f\n", SpeedBias, DirectionBias, DeadZone);
 
-        EXPECT_NEAR(speed_bias, 1.526e-4, 1.0e-6);
-        EXPECT_NEAR(direction_bias, 1.585e-3, 1.0e-5);
-        EXPECT_NEAR(dead_zone, 0.0146484375, 1.0e-12);
+        EXPECT_NEAR(SpeedBias, 1.526e-4, 1.0e-6);
+        EXPECT_NEAR(DirectionBias, 1.585e-3, 1.0e-5);
+        EXPECT_NEAR(DeadZone, 0.0146484375, 1.0e-12);
         EXPECT_NEAR(Math::QuantizationErrorBound(Math::PositionQuantum), 1.2207e-4, 1.0e-8);
     }
 }  // namespace Cbl::Tests

@@ -4,7 +4,7 @@
 
 /**
  * @file SystemTableTest.cpp
- * @brief 系统契约表的验收测试：自洽性、确定性，以及与注册顺序无关（规范 §5.2 D4）。
+ * @brief 系统契约表的验收测试：自洽性、确定性，以及与注册顺序无关。
  */
 
 #include <Cbl/Ecs/SystemContract.h>
@@ -18,30 +18,30 @@
 
 namespace Cbl::Tests
 {
-    using Ecs::ESystemId;
-    using Ecs::ESystemTableError;
     using Ecs::SystemDescriptor;
+    using Ecs::SystemId;
     using Ecs::SystemTable;
+    using Ecs::SystemTableError;
     using Ecs::ValidateSystemTable;
     using Ecs::ValidateSystemTableEntries;
 
     TEST(SystemTable, TableIsSelfConsistent)
     {
-        EXPECT_EQ(ValidateSystemTable(), ESystemTableError::None);
+        EXPECT_EQ(ValidateSystemTable(), SystemTableError::None);
         for (const SystemDescriptor& descriptor : SystemTable)
         {
-            EXPECT_TRUE(descriptor.bDeterministic);
-            EXPECT_LT(static_cast<std::uint8_t>(descriptor.Stage), static_cast<std::uint8_t>(Ecs::EStage::Count));
+            EXPECT_TRUE(descriptor.Deterministic);
+            EXPECT_LT(static_cast<std::uint8_t>(descriptor.Stage), static_cast<std::uint8_t>(Ecs::Stage::Count));
         }
     }
 
     TEST(SystemTable, DescriptorLookupWorks)
     {
-        const SystemDescriptor* integrate{Ecs::FindSystemDescriptor(ESystemId::IntegrateMomentum)};
+        const SystemDescriptor* integrate{Ecs::FindSystemDescriptor(SystemId::IntegrateMomentum)};
         ASSERT_NE(integrate, nullptr);
-        EXPECT_EQ(integrate->Stage, Ecs::EStage::Impulse);
+        EXPECT_EQ(integrate->Stage, Ecs::Stage::Impulse);
         EXPECT_NE(integrate->Writes, 0U);
-        EXPECT_EQ(Ecs::FindSystemDescriptor(ESystemId::None), nullptr);
+        EXPECT_EQ(Ecs::FindSystemDescriptor(SystemId::None), nullptr);
     }
 
     TEST(SystemTable, DuplicateOrderKeyIsRejected)
@@ -49,25 +49,25 @@ namespace Cbl::Tests
         std::array<SystemDescriptor, 2U> entries{SystemTable[0], SystemTable[1]};
         entries[1].Stage = entries[0].Stage;
         entries[1].OrderKey = entries[0].OrderKey;
-        entries[1].Id = ESystemId::MergeInputSnapshot;
-        EXPECT_EQ(ValidateSystemTableEntries(entries.data(), entries.size()), ESystemTableError::DuplicateOrderKey);
+        entries[1].Id = SystemId::MergeInputSnapshot;
+        EXPECT_EQ(ValidateSystemTableEntries(entries.data(), entries.size()), SystemTableError::DuplicateOrderKey);
     }
 
     TEST(SystemTable, UnknownComponentIsRejected)
     {
         std::array<SystemDescriptor, 1U> entries{SystemTable[0]};
-        entries[0].Reads = static_cast<Ecs::TAccessMask>(1) << 40U;
-        EXPECT_EQ(ValidateSystemTableEntries(entries.data(), entries.size()), ESystemTableError::UnknownComponent);
+        entries[0].Reads = static_cast<Ecs::AccessMask>(1) << 40U;
+        EXPECT_EQ(ValidateSystemTableEntries(entries.data(), entries.size()), SystemTableError::UnknownComponent);
     }
 
     TEST(SystemTable, NonDeterministicSystemIsRejected)
     {
         std::array<SystemDescriptor, 1U> entries{SystemTable[0]};
-        entries[0].bDeterministic = false;
-        EXPECT_EQ(ValidateSystemTableEntries(entries.data(), entries.size()), ESystemTableError::NonDeterministic);
+        entries[0].Deterministic = false;
+        EXPECT_EQ(ValidateSystemTableEntries(entries.data(), entries.size()), SystemTableError::NonDeterministic);
     }
 
-    // 规范 §5.2 D4：执行顺序只由 (Stage, OrderKey) 决定，与注册顺序无关。
+    // 执行顺序只由 (Stage, OrderKey) 决定，与注册顺序无关。
     TEST(SystemTable, ScheduleIsIndependentOfRegistrationOrder)
     {
         const std::array<std::uint32_t, 4U> orders[]{std::array<std::uint32_t, 4U>{0U, 1U, 2U, 3U},
@@ -75,7 +75,7 @@ namespace Cbl::Tests
                                                      std::array<std::uint32_t, 4U>{1U, 3U, 0U, 2U},
                                                      std::array<std::uint32_t, 4U>{2U, 0U, 3U, 1U}};
 
-        std::array<ESystemId, 4U> expected{};
+        std::array<SystemId, 4U> expected{};
         std::array<SystemDescriptor, 4U> sorted{SystemTable};
         Ecs::SortBySchedule(sorted.data(), sorted.size());
         for (std::size_t index = 0U; index < sorted.size(); ++index)
@@ -95,28 +95,28 @@ namespace Cbl::Tests
             {
                 EXPECT_EQ(shuffled[index].Id, expected[index]);
             }
-            EXPECT_EQ(ValidateSystemTableEntries(shuffled.data(), shuffled.size()), ESystemTableError::None);
+            EXPECT_EQ(ValidateSystemTableEntries(shuffled.data(), shuffled.size()), SystemTableError::None);
         }
     }
 
-    // 应用层用到的规格：同为 Impulse 阶段的系统按 OrderKey 串行。
+    // Impulse 阶段的系统按 OrderKey 串行。
     TEST(SystemTable, ImpulseStageRunsInOrderKeySequence)
     {
-        std::array<SystemDescriptor, 3U> impulse_stage{};
+        std::array<SystemDescriptor, 3U> ImpulseStage{};
         std::size_t count{0U};
         for (const SystemDescriptor& descriptor : SystemTable)
         {
-            if (descriptor.Stage == Ecs::EStage::Impulse)
+            if (descriptor.Stage == Ecs::Stage::Impulse)
             {
-                impulse_stage[count] = descriptor;
+                ImpulseStage[count] = descriptor;
                 ++count;
             }
         }
         ASSERT_EQ(count, 3U);
-        EXPECT_LT(impulse_stage[0].OrderKey, impulse_stage[1].OrderKey);
-        EXPECT_LT(impulse_stage[1].OrderKey, impulse_stage[2].OrderKey);
-        EXPECT_EQ(impulse_stage[0].Id, ESystemId::ProjectEnergyBudget);
-        EXPECT_EQ(impulse_stage[1].Id, ESystemId::IntegrateMomentum);
-        EXPECT_EQ(impulse_stage[2].Id, ESystemId::RelockQuantizedState);
+        EXPECT_LT(ImpulseStage[0].OrderKey, ImpulseStage[1].OrderKey);
+        EXPECT_LT(ImpulseStage[1].OrderKey, ImpulseStage[2].OrderKey);
+        EXPECT_EQ(ImpulseStage[0].Id, SystemId::ProjectEnergyBudget);
+        EXPECT_EQ(ImpulseStage[1].Id, SystemId::IntegrateMomentum);
+        EXPECT_EQ(ImpulseStage[2].Id, SystemId::RelockQuantizedState);
     }
 }  // namespace Cbl::Tests

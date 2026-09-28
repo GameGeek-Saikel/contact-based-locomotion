@@ -4,18 +4,10 @@
 
 /**
  * @file IntegratorTest.cpp
- * @brief 单物理步求解的验收测试：浮点与定点两条工位路径用同一个模板体覆盖。
+ * @brief 单物理步求解的验收测试：浮点与定点两条工位路径共用同一模板体。
  *
- * 语义为**恒定物理率 + 梯形（velocity Verlet）位置积分**：
- *   - 物理步长恒为 1 / PhysicsStepsPerSecond，与提交率无关；
- *   - 恒定加速度下位置积分解析精确：10 秒自由落体 = ½·g·10² = 490.5 m；
- *   - 规范 §7.3 的 491.3175 m 是旧半隐式欧拉口径，已随本次改造作废；
- *   - 提交率只决定采样边界，不改变轨迹（专项测试断言）。
- *
- * 两条路径的差异只有三点，都在用例里显式写出而不是分两份文件：
- *   1. 定点路径没有能量预算参数（@ref AdvanceStepper 收敛该差异）；
- *   2. 定点残差以工位整数计、浮点残差以米计（容差按路径取，不用弱容差一起盖住）；
- *   3. 定点路径每个物理步对速度增量做一次整数舍入，位置偏差可达两个量子。
+ * 定点路径无能量预算参数，残差以工位整数计，且每个物理步对速度增量做一次整数舍入，
+ * 位置偏差可达两个量子；浮点残差以米计。
  */
 
 #include <Cbl/Math/Quanta.h>
@@ -68,10 +60,10 @@ namespace Cbl::Tests
         constexpr std::int64_t FixedPositionQuantumWork{1LL << 12};
 
         /** @return 在某物理率下按闭式调度跑 10 秒的折叠哈希（真空 + 给定功率预算）。 */
-        template<typename TStepper>
+        template<typename StepperType>
         [[nodiscard]] std::uint64_t RunTenSeconds(const TickConfig& InTick, const PhysicsConfig& InPhysics)
         {
-            TStepper stepper{MakeRestState(), InTick, InPhysics};
+            StepperType stepper{MakeRestState(), InTick, InPhysics};
             const std::uint64_t ticks{GetTickCountForSeconds(InTick.TicksPerSecond, ScriptSeconds)};
             return RunScheduledScript(stepper,
                                       ticks,
@@ -83,12 +75,12 @@ namespace Cbl::Tests
     }  // namespace
 
     /** 积分器套件的测试夹具：只承载类型参数（两条路径共用同一模板体）。 */
-    template<typename TStepper> class Integrator : public ::testing::Test
+    template<typename StepperType> class Integrator : public ::testing::Test
     {
     };
 
-    using TIntegratorTypes = ::testing::Types<TStepper, TFixedStepper>;
-    TYPED_TEST_SUITE(Integrator, TIntegratorTypes, TStepperTypeNames);
+    using IntegratorTypes = ::testing::Types<StepperType, TFixedStepper>;
+    TYPED_TEST_SUITE(Integrator, IntegratorTypes, TStepperTypeNames);
 
     // 恒定加速度下梯形积分解析精确：40/60/90/120/240 Hz 的 10 秒自由落体都是 490.5 m，
     // 且各更新率之间的位置差不超过该路径自身的舍入上限。
@@ -102,7 +94,7 @@ namespace Cbl::Tests
                                                                         : Math::PositionQuantum};
 
         double reference{0.0};
-        double max_difference{0.0};
+        double MaxDifference{0.0};
         bool first{true};
         for (const std::uint32_t hz : rates)
         {
@@ -124,14 +116,14 @@ namespace Cbl::Tests
             }
             else
             {
-                max_difference = std::max(max_difference, std::fabs(actual - reference));
+                MaxDifference = std::max(MaxDifference, std::fabs(actual - reference));
             }
         }
 
         std::printf("PHYSICS_FREE_FALL max_difference=%.3e m (%.3f quanta)\n",
-                    max_difference,
-                    max_difference / Math::PositionQuantum);
-        EXPECT_LE(max_difference, tolerance);
+                    MaxDifference,
+                    MaxDifference / Math::PositionQuantum);
+        EXPECT_LE(MaxDifference, tolerance);
     }
 
     // 残差有界且不累积：浮点按米判「小于一个位置量子」，定点按工位整数判「小于一个工位量子」。
@@ -142,39 +134,35 @@ namespace Cbl::Tests
 
         if constexpr (std::is_same_v<TypeParam, TFixedStepper>)
         {
-            std::int64_t max_position_residual{0};
+            std::int64_t MaxPositionResidual{0};
             for (std::uint32_t step = 0U; step < 600U; ++step)
             {
                 AdvanceStepper(stepper, MakeScriptImpulse(step, ScriptPeriod, 18.0, 6.0), medium, 0.0);
-                max_position_residual =
-                    std::max(max_position_residual, std::abs(stepper.GetWorking().PositionResidualZ));
+                MaxPositionResidual = std::max(MaxPositionResidual, std::abs(stepper.GetWorking().PositionResidualZ));
             }
             std::printf("FIXED_RESIDUAL position=%lld (quantum=%lld)\n",
-                        static_cast<long long>(max_position_residual),
+                        static_cast<long long>(MaxPositionResidual),
                         static_cast<long long>(FixedPositionQuantumWork));
-            EXPECT_LE(max_position_residual, FixedPositionQuantumWork);
+            EXPECT_LE(MaxPositionResidual, FixedPositionQuantumWork);
         }
         else
         {
-            double max_position_residual{0.0};
-            double max_velocity_residual{0.0};
+            double MaxPositionResidual{0.0};
+            double MaxVelocityResidual{0.0};
             for (std::uint32_t step = 0U; step < 600U; ++step)
             {
                 AdvanceStepper(stepper, MakeScriptImpulse(step, ScriptPeriod, 18.0, 6.0), medium, 1.0e9);
-                max_position_residual =
-                    std::max(max_position_residual, std::fabs(stepper.GetWorking().PositionResidualZ));
-                max_velocity_residual =
-                    std::max(max_velocity_residual, std::fabs(stepper.GetWorking().VelocityResidualZ));
+                MaxPositionResidual = std::max(MaxPositionResidual, std::fabs(stepper.GetWorking().PositionResidualZ));
+                MaxVelocityResidual = std::max(MaxVelocityResidual, std::fabs(stepper.GetWorking().VelocityResidualZ));
             }
 
             const double speed{Physics::GetSpeed(stepper.GetWorking())};
-            const double velocity_bound{
+            const double VelocityBound{
                 Math::QuantizationErrorBound(Math::SpeedQuantum) +
                 (speed * 1.7320508 * Math::QuantizationErrorBound(Math::DirectionQuantum) * 1.1)};
-            std::printf(
-                "PHYSICS_RESIDUAL position=%.3e velocity=%.3e m/s\n", max_position_residual, max_velocity_residual);
-            EXPECT_LE(max_position_residual, Math::PositionQuantum);
-            EXPECT_LE(max_velocity_residual, velocity_bound);
+            std::printf("PHYSICS_RESIDUAL position=%.3e velocity=%.3e m/s\n", MaxPositionResidual, MaxVelocityResidual);
+            EXPECT_LE(MaxPositionResidual, Math::PositionQuantum);
+            EXPECT_LE(MaxVelocityResidual, VelocityBound);
         }
     }
 
@@ -182,15 +170,15 @@ namespace Cbl::Tests
     TYPED_TEST(Integrator, RemovesQuantizationDeadZone)
     {
         constexpr std::uint32_t steps{120U};
-        constexpr double tiny_speed{0.005};
+        constexpr double TinySpeed{0.005};
 
-        TypeParam stepper{MakeMovingState(tiny_speed), MakeTickConfig60()};
+        TypeParam stepper{MakeMovingState(TinySpeed), MakeTickConfig60()};
         for (std::uint32_t step = 0U; step < steps; ++step)
         {
             AdvanceStepper(stepper, Physics::ImpulseVector{}, MakeVacuumMedium(), 0.0);
         }
 
-        const double expected{tiny_speed * static_cast<double>(steps) / 60.0};
+        const double expected{TinySpeed * static_cast<double>(steps) / 60.0};
         const double actual{Math::DequantizePosition(stepper.GetState().PositionX)};
         std::printf("PHYSICS_DEAD_ZONE actual=%.6f expected=%.6f m\n", actual, expected);
         EXPECT_NEAR(actual, expected, 4.0 * Math::PositionQuantum);
@@ -199,42 +187,42 @@ namespace Cbl::Tests
     // 非正质量：两条路径都必须原样返回入口状态（未被授权的通道不得凭空产生运动）。
     TYPED_TEST(Integrator, NonPositiveMassLeavesStateUnchanged)
     {
-        CanonicalState zero_mass{MakeRestState()};
-        zero_mass.MassGram = Math::MassScalar{};
+        CanonicalState ZeroMass{MakeRestState()};
+        ZeroMass.MassGram = Math::MassScalar{};
 
         if constexpr (std::is_same_v<TypeParam, TFixedStepper>)
         {
             Physics::FixedStepInput input{};
-            input.State = zero_mass;
+            input.State = ZeroMass;
             input.Medium = MakeGravityMedium(TestGravity);
             const Physics::FixedStepResult result{Physics::FixedStep(input)};
             EXPECT_EQ(cnl::to_rep<Math::PositionScalar>{}(result.State.PositionZ),
-                      cnl::to_rep<Math::PositionScalar>{}(zero_mass.PositionZ));
+                      cnl::to_rep<Math::PositionScalar>{}(ZeroMass.PositionZ));
             EXPECT_EQ(cnl::to_rep<Math::SpeedScalar>{}(result.State.Speed),
-                      cnl::to_rep<Math::SpeedScalar>{}(zero_mass.Speed));
+                      cnl::to_rep<Math::SpeedScalar>{}(ZeroMass.Speed));
         }
         else
         {
             StepInput input{};
-            input.State = zero_mass;
+            input.State = ZeroMass;
             input.Medium = MakeGravityMedium(TestGravity);
             const StepResult result{Step(input)};
             EXPECT_EQ(cnl::to_rep<Math::PositionScalar>{}(result.State.PositionZ),
-                      cnl::to_rep<Math::PositionScalar>{}(zero_mass.PositionZ));
+                      cnl::to_rep<Math::PositionScalar>{}(ZeroMass.PositionZ));
             EXPECT_EQ(cnl::to_rep<Math::SpeedScalar>{}(result.State.Speed),
-                      cnl::to_rep<Math::SpeedScalar>{}(zero_mass.Speed));
+                      cnl::to_rep<Math::SpeedScalar>{}(ZeroMass.Speed));
         }
     }
 
-    // 核心断言：提交率不改变轨迹。四档提交率、相同物理率、相同总时长 → 相同折叠哈希。
+    // 提交率不改变轨迹：四档提交率、相同物理率、相同总时长给出同一折叠哈希。
     TYPED_TEST(Integrator, SubmissionRateDoesNotChangeTrajectory)
     {
         const PhysicsConfig physics{60U};
-        const TickConfig submission_rates[]{
+        const TickConfig SubmissionRates[]{
             MakeTickConfig20(), MakeTickConfig60(), MakeTickConfig64(), MakeTickConfig128()};
 
-        const std::uint64_t reference{RunTenSeconds<TypeParam>(submission_rates[0U], physics)};
-        for (const TickConfig& tick : submission_rates)
+        const std::uint64_t reference{RunTenSeconds<TypeParam>(SubmissionRates[0U], physics)};
+        for (const TickConfig& tick : SubmissionRates)
         {
             EXPECT_EQ(RunTenSeconds<TypeParam>(tick, physics), reference);
         }
@@ -278,7 +266,7 @@ namespace Cbl::Tests
     {
         const MediumResponse medium{MakeGravityMedium(TestGravity)};
 
-        TStepper stepper{MakeRestState(), MakeTickConfig60(), PhysicsConfig{60U}};
+        StepperType stepper{MakeRestState(), MakeTickConfig60(), PhysicsConfig{60U}};
         for (std::uint32_t index = 0U; index < 600U; ++index)
         {
             stepper.AdvancePhysicsStep(Physics::ImpulseVector{}, medium, 0.0);
@@ -314,32 +302,32 @@ namespace Cbl::Tests
         const TickConfig config{MakeTickConfig60()};
         constexpr std::uint32_t steps{1200U};
 
-        TFixedStepper fixed_stepper{MakeRestState(), config};
-        TStepper float_stepper{MakeRestState(), config};
+        TFixedStepper FixedStepper{MakeRestState(), config};
+        StepperType FloatStepper{MakeRestState(), config};
         const MediumResponse medium{MakeGravityMedium(TestGravity)};
 
-        // 两条路径的单位口径已统一（冲量：Δv = J/m，不乘 dt），因此这里给**同一份输入**。
+        // 两条路径的单位口径已统一（冲量：Δv = J/m，不乘 dt），因此这里给同一份输入。
         // 浮点路径的 Step 内含能量预算投影，给足预算使投影原样放行，物理输入才真正一致。
-        constexpr double unrestricted_budget{1.0e9};
+        constexpr double UnrestrictedBudget{1.0e9};
         for (std::uint32_t step = 0U; step < steps; ++step)
         {
             const Physics::ImpulseVector impulse{MakeScriptImpulse(step, ScriptPeriod, 18.0, 6.0)};
-            fixed_stepper.AdvancePhysicsStep(impulse, medium);
-            float_stepper.AdvancePhysicsStep(impulse, medium, unrestricted_budget);
+            FixedStepper.AdvancePhysicsStep(impulse, medium);
+            FloatStepper.AdvancePhysicsStep(impulse, medium, UnrestrictedBudget);
         }
 
-        const double fixed_x{Math::DequantizePosition(fixed_stepper.GetState().PositionX)};
-        const double float_x{Math::DequantizePosition(float_stepper.GetState().PositionX)};
-        const double fixed_y{Math::DequantizePosition(fixed_stepper.GetState().PositionY)};
-        const double float_y{Math::DequantizePosition(float_stepper.GetState().PositionY)};
-        const double fixed_z{Math::DequantizePosition(fixed_stepper.GetState().PositionZ)};
-        const double float_z{Math::DequantizePosition(float_stepper.GetState().PositionZ)};
-        const double max_divergence{std::max(std::fabs(fixed_x - float_x),
-                                             std::max(std::fabs(fixed_y - float_y), std::fabs(fixed_z - float_z)))};
+        const double FixedX{Math::DequantizePosition(FixedStepper.GetState().PositionX)};
+        const double FloatX{Math::DequantizePosition(FloatStepper.GetState().PositionX)};
+        const double FixedY{Math::DequantizePosition(FixedStepper.GetState().PositionY)};
+        const double FloatY{Math::DequantizePosition(FloatStepper.GetState().PositionY)};
+        const double FixedZ{Math::DequantizePosition(FixedStepper.GetState().PositionZ)};
+        const double FloatZ{Math::DequantizePosition(FloatStepper.GetState().PositionZ)};
+        const double MaxDivergence{
+            std::max(std::fabs(FixedX - FloatX), std::max(std::fabs(FixedY - FloatY), std::fabs(FixedZ - FloatZ)))};
 
         std::printf(
-            "FIXED_DIVERGENCE max=%.9f m (%.3f quanta)\n", max_divergence, max_divergence / Math::PositionQuantum);
+            "FIXED_DIVERGENCE max=%.9f m (%.3f quanta)\n", MaxDivergence, MaxDivergence / Math::PositionQuantum);
         // 两条路径的差别只来自工位精度与舍入方式；实测 20 秒后仍小于四个位置量子。
-        EXPECT_LE(max_divergence, 4.0 * Math::PositionQuantum);
+        EXPECT_LE(MaxDivergence, 4.0 * Math::PositionQuantum);
     }
 }  // namespace Cbl::Tests

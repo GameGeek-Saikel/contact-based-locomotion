@@ -4,8 +4,7 @@
 
 /**
  * @file AuthorityArbitrationTest.cpp
- * @brief 权威仲裁验收测试：§10.3 四条裁决规则、四项输入一致性校验、排序键、顺序无关、
- *        非法输入与单次遍历（规范 §4 步骤 4、§5.2 D4、§10.2、§10.3、§15.1）。
+ * @brief 权威仲裁的验收测试：裁决规则、输入一致性校验、排序键与顺序无关性。
  */
 
 #include <Cbl/Core/Locomotion/Authority.h>
@@ -23,24 +22,21 @@
 
 namespace Cbl::Tests
 {
-    using Contacts::EContactKind;
+    using Contacts::ContactKind;
+    using Locomotion::AccumulateMode;
     using Locomotion::Arbitrate;
     using Locomotion::ArbitrationReport;
+    using Locomotion::AuthorityConflict;
+    using Locomotion::AuthorityDiagnostic;
+    using Locomotion::AuthorityError;
+    using Locomotion::AuthorityFlag;
     using Locomotion::AuthorityGrant;
     using Locomotion::ContactKindCount;
     using Locomotion::DequantizePowerRaw;
     using Locomotion::DequantizeTimelineRaw;
     using Locomotion::DequantizeVMaxRaw;
-    using Locomotion::EAccumulateMode;
-    using Locomotion::EAuthorityConflict;
-    using Locomotion::EAuthorityDiagnostic;
-    using Locomotion::EAuthorityError;
-    using Locomotion::EAuthorityFlag;
-    using Locomotion::EGateKind;
-    using Locomotion::EOwnerBudget;
-    using Locomotion::EOwnerKind;
-    using Locomotion::ETimelinePhase;
     using Locomotion::EvaluateGate;
+    using Locomotion::GateKind;
     using Locomotion::GrantSerializedSize;
     using Locomotion::HasConflict;
     using Locomotion::HasDiagnostic;
@@ -48,10 +44,13 @@ namespace Cbl::Tests
     using Locomotion::IsSameOwner;
     using Locomotion::LocomotionTimeline;
     using Locomotion::MaxArbitrationCandidates;
+    using Locomotion::OwnerBudget;
+    using Locomotion::OwnerKind;
     using Locomotion::QuantizePowerRaw;
     using Locomotion::QuantizeTimelineRaw;
     using Locomotion::QuantizeVMaxRaw;
     using Locomotion::SerializeGrant;
+    using Locomotion::TimelinePhase;
     using Locomotion::ToContactGateBit;
     using Locomotion::ToPhaseBit;
     using Locomotion::ValidateAngularOwnership;
@@ -67,8 +66,8 @@ namespace Cbl::Tests
         /**
          * @return 一条合法授权：ActId 归属、Always 门控、Override 合成、共享 P_air、1 W / 1 m/s。
          *
-         * 默认用 @c SharedAir 是为了让多 grant 的排序/冲突测试不被规范 §10.3 ④ 的
-         * 「单一 Own 发力授权」误伤；需要该规则的用例自行置 @c EOwnerBudget::Own。
+         * 默认 SharedAir 是为了让多 grant 的排序 / 冲突测试不被「单一 Own 发力授权」规则误伤；
+         * 需要该规则的用例自行置 OwnerBudget::Own。
          */
         AuthorityGrant MakeGrant(std::uint32_t InActId, std::int32_t InPriority)
         {
@@ -77,15 +76,14 @@ namespace Cbl::Tests
             grant.Priority = InPriority;
             grant.BudgetPRaw = 1024;
             grant.VMaxRaw = 65536;
-            grant.LinearOwner = EOwnerKind::ActId;
-            grant.AngularOwner = EOwnerKind::None;
-            grant.GateKind = EGateKind::Always;
-            grant.Accumulate = EAccumulateMode::Override;
-            grant.BudgetScope = EOwnerBudget::SharedAir;
+            grant.LinearOwner = OwnerKind::ActId;
+            grant.AngularOwner = OwnerKind::None;
+            grant.GateKind = GateKind::Always;
+            grant.Accumulate = AccumulateMode::Override;
+            grant.BudgetScope = OwnerBudget::SharedAir;
             return grant;
         }
 
-        /** @return 两条授权的规范字节是否逐位相同。 */
         bool SameGrant(const AuthorityGrant& InLeft, const AuthorityGrant& InRight)
         {
             std::uint8_t left[GrantSerializedSize]{};
@@ -117,13 +115,6 @@ namespace Cbl::Tests
 
         /**
          * @brief 按给定下标顺序喂入同一批候选，返回输出的折叠哈希。
-         *
-         * @tparam N 候选数。
-         * @param InCandidates 候选集合（顺序无关的真值）。
-         * @param InOrder 输入顺序。
-         * @param OutSorted 排序输出。
-         * @param OutReport 仲裁报告。
-         * @return 输出列表的折叠哈希。
          */
         template<std::size_t N>
         std::uint64_t ArbitrateInOrder(const std::array<AuthorityGrant, N>& InCandidates,
@@ -149,12 +140,12 @@ namespace Cbl::Tests
                                                       MakeGrant(5U, 20),
                                                       MakeGrant(2U, 50),
                                                       MakeGrant(4U, 20)};
-            candidates[2].LinearOwner = EOwnerKind::Player;  // 与 candidates[3] 抢线动量与 Own 预算
-            candidates[2].BudgetScope = EOwnerBudget::Own;
-            candidates[3].LinearOwner = EOwnerKind::Player;
-            candidates[3].BudgetScope = EOwnerBudget::Own;
-            candidates[4].AngularOwner = EOwnerKind::Player;  // 与 candidates[5] 抢角动量
-            candidates[5].AngularOwner = EOwnerKind::Player;
+            candidates[2].LinearOwner = OwnerKind::Player;  // 与 candidates[3] 抢线动量与 Own 预算
+            candidates[2].BudgetScope = OwnerBudget::Own;
+            candidates[3].LinearOwner = OwnerKind::Player;
+            candidates[3].BudgetScope = OwnerBudget::Own;
+            candidates[4].AngularOwner = OwnerKind::Player;  // 与 candidates[5] 抢角动量
+            candidates[5].AngularOwner = OwnerKind::Player;
             return candidates;
         }
 
@@ -234,14 +225,14 @@ namespace Cbl::Tests
         EXPECT_EQ(QuantizeTimelineRaw(-std::numeric_limits<double>::infinity()), 0U);
     }
 
-    // 规范 §10.3 ①：排序键 (priority 降序, actId 升序)，平局完全由 actId 决定。
+    // 排序键 (priority 降序, actId 升序)，平局完全由 actId 决定。
     TEST(AuthorityArbitration, SortKeyIsPriorityDescendingThenActIdAscending)
     {
         const std::array<AuthorityGrant, 6U> candidates{MakeTieSet()};
         std::array<AuthorityGrant, 6U> sorted{};
         ArbitrationReport report{};
         EXPECT_EQ(Arbitrate(candidates.data(), candidates.size(), sorted.data(), sorted.size(), report),
-                  EAuthorityError::None);
+                  AuthorityError::None);
         ASSERT_EQ(report.AcceptedCount, 6U);
         EXPECT_EQ(report.RejectedCount, 0U);
         EXPECT_EQ(report.DiagnosticFlags, 0U);
@@ -258,7 +249,7 @@ namespace Cbl::Tests
         }
     }
 
-    // 规范 §5.2 D4：仲裁结果与输入顺序（system 注册顺序）无关。
+    // 仲裁结果与输入顺序（system 注册顺序）无关。
     TEST(AuthorityArbitration, OutputIsIndependentOfInputOrder)
     {
         const std::array<AuthorityGrant, 6U> candidates{MakeConflictSet()};
@@ -276,12 +267,12 @@ namespace Cbl::Tests
 
         ASSERT_EQ(referenceReport.AcceptedCount, 4U);
         ASSERT_EQ(referenceReport.RejectedCount, 2U);
-        ASSERT_TRUE(HasConflict(referenceReport.ConflictFlags, EAuthorityConflict::DuplicateLinearOwner));
-        ASSERT_TRUE(HasConflict(referenceReport.ConflictFlags, EAuthorityConflict::DuplicateAngularOwner));
-        ASSERT_TRUE(HasConflict(referenceReport.ConflictFlags, EAuthorityConflict::DuplicateBudgetOwner));
-        EXPECT_FALSE(HasConflict(referenceReport.ConflictFlags, EAuthorityConflict::ThrustCancelled));
+        ASSERT_TRUE(HasConflict(referenceReport.ConflictFlags, AuthorityConflict::DuplicateLinearOwner));
+        ASSERT_TRUE(HasConflict(referenceReport.ConflictFlags, AuthorityConflict::DuplicateAngularOwner));
+        ASSERT_TRUE(HasConflict(referenceReport.ConflictFlags, AuthorityConflict::DuplicateBudgetOwner));
+        EXPECT_FALSE(HasConflict(referenceReport.ConflictFlags, AuthorityConflict::ThrustCancelled));
         EXPECT_EQ(referenceReport.DiagnosticFlags, 0U);
-        EXPECT_EQ(referenceReport.FirstError, EAuthorityError::None);
+        EXPECT_EQ(referenceReport.FirstError, AuthorityError::None);
 
         for (std::size_t order = 1U; order < orders.size(); ++order)
         {
@@ -310,7 +301,7 @@ namespace Cbl::Tests
                     referenceReport.DiagnosticFlags);
     }
 
-    // 规范 §10.3 ①：单次遍历——候选数组只被读一遍，排序只发生在输出缓冲上。
+    // 单次遍历：候选数组只被读一遍，排序只发生在输出缓冲上。
     TEST(AuthorityArbitration, SingleTraversalAndSortedness)
     {
         std::array<AuthorityGrant, 8U> candidates{MakeGrant(5U, 3),
@@ -324,7 +315,7 @@ namespace Cbl::Tests
         std::array<AuthorityGrant, 8U> sorted{};
         ArbitrationReport report{};
         EXPECT_EQ(Arbitrate(candidates.data(), candidates.size(), sorted.data(), sorted.size(), report),
-                  EAuthorityError::None);
+                  AuthorityError::None);
 
         EXPECT_EQ(report.InputTouches, candidates.size());
         EXPECT_EQ(report.CandidateCount, candidates.size());
@@ -344,50 +335,50 @@ namespace Cbl::Tests
         std::printf("ARBITRATION single-pass input touches = %zu / %zu\n", report.InputTouches, report.CandidateCount);
     }
 
-    // 规范 §10.3 ②：四种合成模式都必须显式声明；合法模式原样写入输出。
+    // 四种合成模式都必须显式声明；合法模式原样写入输出。
     TEST(AuthorityArbitration, AccumulateModesAreValidatedAndCarried)
     {
         std::array<AuthorityGrant, 4U> candidates{
             MakeGrant(1U, 4), MakeGrant(2U, 3), MakeGrant(3U, 2), MakeGrant(4U, 1)};
-        candidates[1].Accumulate = EAccumulateMode::Additive;
-        candidates[2].Accumulate = EAccumulateMode::Set;
-        candidates[3].Accumulate = EAccumulateMode::Ignore;
+        candidates[1].Accumulate = AccumulateMode::Additive;
+        candidates[2].Accumulate = AccumulateMode::Set;
+        candidates[3].Accumulate = AccumulateMode::Ignore;
         std::array<AuthorityGrant, 4U> sorted{};
         ArbitrationReport report{};
         EXPECT_EQ(Arbitrate(candidates.data(), candidates.size(), sorted.data(), sorted.size(), report),
-                  EAuthorityError::None);
+                  AuthorityError::None);
         ASSERT_EQ(report.AcceptedCount, 4U);
-        EXPECT_EQ(sorted[0].Accumulate, EAccumulateMode::Override);
-        EXPECT_EQ(sorted[1].Accumulate, EAccumulateMode::Additive);
-        EXPECT_EQ(sorted[2].Accumulate, EAccumulateMode::Set);
-        EXPECT_EQ(sorted[3].Accumulate, EAccumulateMode::Ignore);
+        EXPECT_EQ(sorted[0].Accumulate, AccumulateMode::Override);
+        EXPECT_EQ(sorted[1].Accumulate, AccumulateMode::Additive);
+        EXPECT_EQ(sorted[2].Accumulate, AccumulateMode::Set);
+        EXPECT_EQ(sorted[3].Accumulate, AccumulateMode::Ignore);
 
         std::array<AuthorityGrant, 2U> invalid{MakeGrant(1U, 2), MakeGrant(2U, 1)};
-        invalid[1].Accumulate = static_cast<EAccumulateMode>(99U);
+        invalid[1].Accumulate = static_cast<AccumulateMode>(99U);
         ArbitrationReport invalidReport{};
         EXPECT_EQ(Arbitrate(invalid.data(), invalid.size(), sorted.data(), sorted.size(), invalidReport),
-                  EAuthorityError::InvalidAccumulateMode);
+                  AuthorityError::InvalidAccumulateMode);
         EXPECT_EQ(invalidReport.AcceptedCount, 1U);
         EXPECT_EQ(invalidReport.RejectedCount, 1U);
-        EXPECT_TRUE(HasConflict(invalidReport.ConflictFlags, EAuthorityConflict::RejectedInvalid));
+        EXPECT_TRUE(HasConflict(invalidReport.ConflictFlags, AuthorityConflict::RejectedInvalid));
     }
 
-    // 规范 §10.3 ④：高优先级 act 取消低优先级的发力授权（输出中至多一个 Own）。
+    // 高优先级 act 取消低优先级的发力授权（输出中至多一个 Own）。
     TEST(AuthorityArbitration, HighPriorityCancelsLowerThrustAuthority)
     {
         std::array<AuthorityGrant, 3U> candidates{MakeGrant(1U, 10), MakeGrant(2U, 20), MakeGrant(3U, 30)};
         for (AuthorityGrant& grant : candidates)
         {
-            grant.BudgetScope = EOwnerBudget::Own;
+            grant.BudgetScope = OwnerBudget::Own;
         }
         std::array<AuthorityGrant, 3U> sorted{};
         ArbitrationReport report{};
         EXPECT_EQ(Arbitrate(candidates.data(), candidates.size(), sorted.data(), sorted.size(), report),
-                  EAuthorityError::None);
+                  AuthorityError::None);
         EXPECT_EQ(report.AcceptedCount, 1U);
         EXPECT_EQ(report.RejectedCount, 2U);
-        EXPECT_TRUE(HasConflict(report.ConflictFlags, EAuthorityConflict::ThrustCancelled));
-        EXPECT_EQ(report.FirstError, EAuthorityError::None);
+        EXPECT_TRUE(HasConflict(report.ConflictFlags, AuthorityConflict::ThrustCancelled));
+        EXPECT_EQ(report.FirstError, AuthorityError::None);
         ASSERT_EQ(report.AcceptedCount, 1U);
         EXPECT_EQ(sorted[0].ActId, 3U);
         EXPECT_EQ(sorted[0].Priority, 30);
@@ -397,43 +388,43 @@ namespace Cbl::Tests
         ArbitrationReport reversedReport{};
         EXPECT_EQ(
             Arbitrate(reversed.data(), reversed.size(), sortedReversed.data(), sortedReversed.size(), reversedReport),
-            EAuthorityError::None);
+            AuthorityError::None);
         EXPECT_EQ(reversedReport.AcceptedCount, 1U);
         EXPECT_EQ(reversedReport.RejectedCount, 2U);
-        EXPECT_TRUE(HasConflict(reversedReport.ConflictFlags, EAuthorityConflict::ThrustCancelled));
+        EXPECT_TRUE(HasConflict(reversedReport.ConflictFlags, AuthorityConflict::ThrustCancelled));
         EXPECT_TRUE(SameGrant(sorted[0], sortedReversed[0]));
     }
 
-    // 规范 §10.3 ③ / ④：SharedAir 与 VMaxOnly 不占角色 Own 预算，不被规则 ④ 撤销。
+    // SharedAir 与 VMaxOnly 不占角色 Own 预算，不被发力撤销规则波及。
     TEST(AuthorityArbitration, SharedAirAndVMaxOnlySurviveThrustCancellation)
     {
         std::array<AuthorityGrant, 4U> candidates{
             MakeGrant(1U, 50), MakeGrant(2U, 40), MakeGrant(3U, 30), MakeGrant(4U, 20)};
-        candidates[0].BudgetScope = EOwnerBudget::Own;
-        candidates[1].BudgetScope = EOwnerBudget::SharedAir;
-        candidates[2].BudgetScope = EOwnerBudget::VMaxOnly;
+        candidates[0].BudgetScope = OwnerBudget::Own;
+        candidates[1].BudgetScope = OwnerBudget::SharedAir;
+        candidates[2].BudgetScope = OwnerBudget::VMaxOnly;
         candidates[2].BudgetPRaw = 0;
-        candidates[3].BudgetScope = EOwnerBudget::Own;
+        candidates[3].BudgetScope = OwnerBudget::Own;
         std::array<AuthorityGrant, 4U> sorted{};
         ArbitrationReport report{};
         EXPECT_EQ(Arbitrate(candidates.data(), candidates.size(), sorted.data(), sorted.size(), report),
-                  EAuthorityError::None);
+                  AuthorityError::None);
         EXPECT_EQ(report.AcceptedCount, 3U);
         EXPECT_EQ(report.RejectedCount, 1U);
-        EXPECT_TRUE(HasConflict(report.ConflictFlags, EAuthorityConflict::ThrustCancelled));
+        EXPECT_TRUE(HasConflict(report.ConflictFlags, AuthorityConflict::ThrustCancelled));
         const std::array<std::uint32_t, 3U> expected{1U, 2U, 3U};
         for (std::size_t index = 0U; index < expected.size(); ++index)
         {
             EXPECT_EQ(sorted[index].ActId, expected[index]) << "位置 " << index;
         }
 
-        candidates[3].BudgetScope = EOwnerBudget::SharedAir;
+        candidates[3].BudgetScope = OwnerBudget::SharedAir;
         ArbitrationReport sharedReport{};
         EXPECT_EQ(Arbitrate(candidates.data(), candidates.size(), sorted.data(), sorted.size(), sharedReport),
-                  EAuthorityError::None);
+                  AuthorityError::None);
         EXPECT_EQ(sharedReport.AcceptedCount, 4U);
         EXPECT_EQ(sharedReport.RejectedCount, 0U);
-        EXPECT_FALSE(HasConflict(sharedReport.ConflictFlags, EAuthorityConflict::ThrustCancelled));
+        EXPECT_FALSE(HasConflict(sharedReport.ConflictFlags, AuthorityConflict::ThrustCancelled));
     }
 
     // 同一 actId 出现两次：保留 (priority 降序, 规范字节序) 更前者，并置冲突标志，不静默丢弃。
@@ -445,11 +436,11 @@ namespace Cbl::Tests
         std::array<AuthorityGrant, 2U> sorted{};
         ArbitrationReport report{};
         EXPECT_EQ(Arbitrate(candidates.data(), candidates.size(), sorted.data(), sorted.size(), report),
-                  EAuthorityError::None);
+                  AuthorityError::None);
         EXPECT_EQ(report.AcceptedCount, 1U);
         EXPECT_EQ(report.RejectedCount, 1U);
-        EXPECT_TRUE(HasConflict(report.ConflictFlags, EAuthorityConflict::DuplicateActId));
-        EXPECT_EQ(report.FirstError, EAuthorityError::None);
+        EXPECT_TRUE(HasConflict(report.ConflictFlags, AuthorityConflict::DuplicateActId));
+        EXPECT_EQ(report.FirstError, AuthorityError::None);
         ASSERT_EQ(report.AcceptedCount, 1U);
         EXPECT_EQ(sorted[0].ActId, 4U);
         EXPECT_EQ(sorted[0].Priority, 20);
@@ -460,7 +451,7 @@ namespace Cbl::Tests
         ArbitrationReport reversedReport{};
         EXPECT_EQ(
             Arbitrate(reversed.data(), reversed.size(), sortedReversed.data(), sortedReversed.size(), reversedReport),
-            EAuthorityError::None);
+            AuthorityError::None);
         EXPECT_TRUE(SameGrant(sorted[0], sortedReversed[0]));
         EXPECT_EQ(reversedReport.RejectedCount, report.RejectedCount);
     }
@@ -469,19 +460,19 @@ namespace Cbl::Tests
     TEST(AuthorityArbitration, ConflictingLinearOwnerKeepsCanonicalWinner)
     {
         std::array<AuthorityGrant, 2U> candidates{MakeGrant(1U, 5), MakeGrant(2U, 9)};
-        candidates[0].LinearOwner = EOwnerKind::Player;
-        candidates[0].BudgetScope = EOwnerBudget::Own;
-        candidates[1].LinearOwner = EOwnerKind::Player;
-        candidates[1].BudgetScope = EOwnerBudget::Own;
+        candidates[0].LinearOwner = OwnerKind::Player;
+        candidates[0].BudgetScope = OwnerBudget::Own;
+        candidates[1].LinearOwner = OwnerKind::Player;
+        candidates[1].BudgetScope = OwnerBudget::Own;
         std::array<AuthorityGrant, 2U> sorted{};
         ArbitrationReport report{};
         EXPECT_EQ(Arbitrate(candidates.data(), candidates.size(), sorted.data(), sorted.size(), report),
-                  EAuthorityError::None);
+                  AuthorityError::None);
         EXPECT_EQ(report.AcceptedCount, 1U);
         EXPECT_EQ(report.RejectedCount, 1U);
-        EXPECT_TRUE(HasConflict(report.ConflictFlags, EAuthorityConflict::DuplicateLinearOwner));
-        EXPECT_TRUE(HasConflict(report.ConflictFlags, EAuthorityConflict::DuplicateBudgetOwner));
-        EXPECT_EQ(report.FirstError, EAuthorityError::None);
+        EXPECT_TRUE(HasConflict(report.ConflictFlags, AuthorityConflict::DuplicateLinearOwner));
+        EXPECT_TRUE(HasConflict(report.ConflictFlags, AuthorityConflict::DuplicateBudgetOwner));
+        EXPECT_EQ(report.FirstError, AuthorityError::None);
         ASSERT_EQ(report.AcceptedCount, 1U);
         EXPECT_EQ(sorted[0].ActId, 2U);
         EXPECT_EQ(sorted[0].Priority, 9);
@@ -491,26 +482,26 @@ namespace Cbl::Tests
     {
         std::array<AuthorityGrant, 5U> candidates{
             MakeGrant(1U, 10), MakeGrant(2U, 9), MakeGrant(3U, 8), MakeGrant(4U, 7), MakeGrant(5U, 6)};
-        candidates[1].BudgetScope = EOwnerBudget::Own;
+        candidates[1].BudgetScope = OwnerBudget::Own;
         candidates[1].BudgetPRaw = 0;  // Own 预算必须为正
-        candidates[2].LinearOwner = static_cast<EOwnerKind>(99U);
+        candidates[2].LinearOwner = static_cast<OwnerKind>(99U);
         candidates[3].VMaxRaw = -1;
-        candidates[4].BudgetScope = static_cast<EOwnerBudget>(99U);
+        candidates[4].BudgetScope = static_cast<OwnerBudget>(99U);
         std::array<AuthorityGrant, 5U> sorted{};
         ArbitrationReport report{};
-        const EAuthorityError error{
+        const AuthorityError error{
             Arbitrate(candidates.data(), candidates.size(), sorted.data(), sorted.size(), report)};
-        EXPECT_EQ(error, EAuthorityError::InvalidBudget);
+        EXPECT_EQ(error, AuthorityError::InvalidBudget);
         EXPECT_EQ(report.AcceptedCount, 1U);
         EXPECT_EQ(report.RejectedCount, 4U);
         EXPECT_EQ(report.AcceptedCount + report.RejectedCount, candidates.size());
-        EXPECT_TRUE(HasConflict(report.ConflictFlags, EAuthorityConflict::RejectedInvalid));
-        // FirstError 取规范序最前的**校验**剔除项：priority 9 那条（InvalidBudget）。
-        EXPECT_EQ(report.FirstError, EAuthorityError::InvalidBudget);
+        EXPECT_TRUE(HasConflict(report.ConflictFlags, AuthorityConflict::RejectedInvalid));
+        // FirstError 取规范序最前的校验剔除项：priority 9 那条（InvalidBudget）。
+        EXPECT_EQ(report.FirstError, AuthorityError::InvalidBudget);
         EXPECT_EQ(sorted[0].ActId, 1U);
     }
 
-    // 规范口径：priority 是完整 int32，极端值不报错，只置推荐档位诊断位并照常排序。
+    // priority 是完整 int32，极端值不报错，只置推荐档位诊断位并照常排序。
     TEST(AuthorityArbitration, ExtremePriorityIsFlaggedNotRejected)
     {
         std::array<AuthorityGrant, 2U> candidates{MakeGrant(1U, std::numeric_limits<std::int32_t>::lowest()),
@@ -518,17 +509,17 @@ namespace Cbl::Tests
         std::array<AuthorityGrant, 2U> sorted{};
         ArbitrationReport report{};
         EXPECT_EQ(Arbitrate(candidates.data(), candidates.size(), sorted.data(), sorted.size(), report),
-                  EAuthorityError::None);
+                  AuthorityError::None);
         EXPECT_EQ(report.AcceptedCount, 2U);
         EXPECT_EQ(report.RejectedCount, 0U);
-        EXPECT_TRUE(HasDiagnostic(report.DiagnosticFlags, EAuthorityDiagnostic::PriorityOutOfBand));
-        EXPECT_EQ(report.FirstError, EAuthorityError::None);
+        EXPECT_TRUE(HasDiagnostic(report.DiagnosticFlags, AuthorityDiagnostic::PriorityOutOfBand));
+        EXPECT_EQ(report.FirstError, AuthorityError::None);
         ASSERT_EQ(report.AcceptedCount, 2U);
         EXPECT_EQ(sorted[0].ActId, 2U);
         EXPECT_EQ(sorted[1].ActId, 1U);
 
         AuthorityGrant extreme{MakeGrant(1U, std::numeric_limits<std::int32_t>::max())};
-        EXPECT_EQ(ValidateGrant(extreme), EAuthorityError::None);
+        EXPECT_EQ(ValidateGrant(extreme), AuthorityError::None);
     }
 
     TEST(AuthorityArbitration, CountAndBufferLimitsAreReported)
@@ -538,20 +529,20 @@ namespace Cbl::Tests
         std::array<AuthorityGrant, 4U> sorted{};
         ArbitrationReport report{};
 
-        EXPECT_EQ(Arbitrate(nullptr, 4U, sorted.data(), sorted.size(), report), EAuthorityError::NullInput);
-        EXPECT_EQ(Arbitrate(candidates.data(), 4U, nullptr, 0U, report), EAuthorityError::BufferTooSmall);
-        EXPECT_EQ(Arbitrate(candidates.data(), 4U, sorted.data(), 2U, report), EAuthorityError::BufferTooSmall);
+        EXPECT_EQ(Arbitrate(nullptr, 4U, sorted.data(), sorted.size(), report), AuthorityError::NullInput);
+        EXPECT_EQ(Arbitrate(candidates.data(), 4U, nullptr, 0U, report), AuthorityError::BufferTooSmall);
+        EXPECT_EQ(Arbitrate(candidates.data(), 4U, sorted.data(), 2U, report), AuthorityError::BufferTooSmall);
         EXPECT_EQ(Arbitrate(candidates.data(), MaxArbitrationCandidates + 1U, sorted.data(), sorted.size(), report),
-                  EAuthorityError::CountOverflow);
+                  AuthorityError::CountOverflow);
 
-        EXPECT_EQ(Arbitrate(nullptr, 0U, nullptr, 0U, report), EAuthorityError::None);
+        EXPECT_EQ(Arbitrate(nullptr, 0U, nullptr, 0U, report), AuthorityError::None);
         EXPECT_EQ(report.CandidateCount, 0U);
         EXPECT_EQ(report.AcceptedCount, 0U);
         EXPECT_EQ(report.RejectedCount, 0U);
         EXPECT_EQ(report.InputTouches, 0U);
         EXPECT_EQ(report.ConflictFlags, 0U);
         EXPECT_EQ(report.DiagnosticFlags, 0U);
-        EXPECT_EQ(report.FirstError, EAuthorityError::None);
+        EXPECT_EQ(report.FirstError, AuthorityError::None);
     }
 
     TEST(AuthorityArbitration, ArbitrationIsReplayableByHash)
@@ -577,201 +568,201 @@ namespace Cbl::Tests
     TEST(AuthorityRules, LinearOwnershipUniqueness)
     {
         std::array<AuthorityGrant, 2U> distinct{MakeGrant(1U, 0), MakeGrant(2U, 0)};
-        EXPECT_EQ(ValidateLinearOwnership(distinct.data(), distinct.size()), EAuthorityError::None);
+        EXPECT_EQ(ValidateLinearOwnership(distinct.data(), distinct.size()), AuthorityError::None);
 
         std::array<AuthorityGrant, 2U> noneOwners{MakeGrant(1U, 0), MakeGrant(2U, 0)};
-        noneOwners[0].LinearOwner = EOwnerKind::None;
-        noneOwners[1].LinearOwner = EOwnerKind::None;
-        EXPECT_EQ(ValidateLinearOwnership(noneOwners.data(), noneOwners.size()), EAuthorityError::None);
+        noneOwners[0].LinearOwner = OwnerKind::None;
+        noneOwners[1].LinearOwner = OwnerKind::None;
+        EXPECT_EQ(ValidateLinearOwnership(noneOwners.data(), noneOwners.size()), AuthorityError::None);
 
         std::array<AuthorityGrant, 2U> sharedPlayer{MakeGrant(1U, 0), MakeGrant(2U, 0)};
-        sharedPlayer[0].LinearOwner = EOwnerKind::Player;
-        sharedPlayer[1].LinearOwner = EOwnerKind::Player;
+        sharedPlayer[0].LinearOwner = OwnerKind::Player;
+        sharedPlayer[1].LinearOwner = OwnerKind::Player;
         EXPECT_EQ(ValidateLinearOwnership(sharedPlayer.data(), sharedPlayer.size()),
-                  EAuthorityError::DuplicateLinearOwner);
+                  AuthorityError::DuplicateLinearOwner);
 
         std::array<AuthorityGrant, 2U> sharedAct{MakeGrant(4U, 0), MakeGrant(4U, 1)};
-        EXPECT_EQ(ValidateLinearOwnership(sharedAct.data(), sharedAct.size()), EAuthorityError::DuplicateLinearOwner);
+        EXPECT_EQ(ValidateLinearOwnership(sharedAct.data(), sharedAct.size()), AuthorityError::DuplicateLinearOwner);
 
         std::array<AuthorityGrant, 1U> badKind{MakeGrant(1U, 0)};
-        badKind[0].LinearOwner = static_cast<EOwnerKind>(200U);
-        EXPECT_EQ(ValidateLinearOwnership(badKind.data(), badKind.size()), EAuthorityError::InvalidOwnerKind);
+        badKind[0].LinearOwner = static_cast<OwnerKind>(200U);
+        EXPECT_EQ(ValidateLinearOwnership(badKind.data(), badKind.size()), AuthorityError::InvalidOwnerKind);
 
         std::array<AuthorityGrant, 1U> zeroAct{MakeGrant(1U, 0)};
         zeroAct[0].ActId = 0U;
-        EXPECT_EQ(ValidateLinearOwnership(zeroAct.data(), zeroAct.size()), EAuthorityError::InvalidActId);
-        EXPECT_TRUE(IsSameOwner(EOwnerKind::AI, 1U, EOwnerKind::AI, 2U));
-        EXPECT_FALSE(IsSameOwner(EOwnerKind::None, 1U, EOwnerKind::None, 1U));
-        EXPECT_FALSE(IsSameOwner(EOwnerKind::ActId, 1U, EOwnerKind::ActId, 2U));
+        EXPECT_EQ(ValidateLinearOwnership(zeroAct.data(), zeroAct.size()), AuthorityError::InvalidActId);
+        EXPECT_TRUE(IsSameOwner(OwnerKind::AI, 1U, OwnerKind::AI, 2U));
+        EXPECT_FALSE(IsSameOwner(OwnerKind::None, 1U, OwnerKind::None, 1U));
+        EXPECT_FALSE(IsSameOwner(OwnerKind::ActId, 1U, OwnerKind::ActId, 2U));
     }
 
     TEST(AuthorityRules, AngularOwnershipUniqueness)
     {
         std::array<AuthorityGrant, 2U> distinct{MakeGrant(1U, 0), MakeGrant(2U, 0)};
-        distinct[0].AngularOwner = EOwnerKind::ActId;
-        distinct[1].AngularOwner = EOwnerKind::ActId;
-        EXPECT_EQ(ValidateAngularOwnership(distinct.data(), distinct.size()), EAuthorityError::None);
+        distinct[0].AngularOwner = OwnerKind::ActId;
+        distinct[1].AngularOwner = OwnerKind::ActId;
+        EXPECT_EQ(ValidateAngularOwnership(distinct.data(), distinct.size()), AuthorityError::None);
 
         std::array<AuthorityGrant, 2U> sharedAct{MakeGrant(4U, 0), MakeGrant(4U, 1)};
-        sharedAct[0].AngularOwner = EOwnerKind::ActId;
-        sharedAct[1].AngularOwner = EOwnerKind::ActId;
-        EXPECT_EQ(ValidateAngularOwnership(sharedAct.data(), sharedAct.size()), EAuthorityError::DuplicateAngularOwner);
+        sharedAct[0].AngularOwner = OwnerKind::ActId;
+        sharedAct[1].AngularOwner = OwnerKind::ActId;
+        EXPECT_EQ(ValidateAngularOwnership(sharedAct.data(), sharedAct.size()), AuthorityError::DuplicateAngularOwner);
 
         std::array<AuthorityGrant, 2U> sharedExternal{MakeGrant(1U, 0), MakeGrant(2U, 0)};
-        sharedExternal[0].AngularOwner = EOwnerKind::External;
-        sharedExternal[1].AngularOwner = EOwnerKind::External;
+        sharedExternal[0].AngularOwner = OwnerKind::External;
+        sharedExternal[1].AngularOwner = OwnerKind::External;
         EXPECT_EQ(ValidateAngularOwnership(sharedExternal.data(), sharedExternal.size()),
-                  EAuthorityError::DuplicateAngularOwner);
+                  AuthorityError::DuplicateAngularOwner);
 
         std::array<AuthorityGrant, 1U> badKind{MakeGrant(1U, 0)};
-        badKind[0].AngularOwner = EOwnerKind::Count;
-        EXPECT_EQ(ValidateAngularOwnership(badKind.data(), badKind.size()), EAuthorityError::InvalidOwnerKind);
+        badKind[0].AngularOwner = OwnerKind::Count;
+        EXPECT_EQ(ValidateAngularOwnership(badKind.data(), badKind.size()), AuthorityError::InvalidOwnerKind);
     }
 
     TEST(AuthorityRules, BudgetOwnershipUniqueness)
     {
         std::array<AuthorityGrant, 2U> distinctOwn{MakeGrant(1U, 0), MakeGrant(2U, 0)};
-        distinctOwn[0].BudgetScope = EOwnerBudget::Own;
-        distinctOwn[1].BudgetScope = EOwnerBudget::Own;
-        EXPECT_EQ(ValidateBudgetOwnership(distinctOwn.data(), distinctOwn.size()), EAuthorityError::None);
+        distinctOwn[0].BudgetScope = OwnerBudget::Own;
+        distinctOwn[1].BudgetScope = OwnerBudget::Own;
+        EXPECT_EQ(ValidateBudgetOwnership(distinctOwn.data(), distinctOwn.size()), AuthorityError::None);
 
         std::array<AuthorityGrant, 2U> sharedOwn{MakeGrant(1U, 0), MakeGrant(2U, 0)};
-        sharedOwn[0].LinearOwner = EOwnerKind::Player;
-        sharedOwn[0].BudgetScope = EOwnerBudget::Own;
-        sharedOwn[1].LinearOwner = EOwnerKind::Player;
-        sharedOwn[1].BudgetScope = EOwnerBudget::Own;
-        EXPECT_EQ(ValidateBudgetOwnership(sharedOwn.data(), sharedOwn.size()), EAuthorityError::DuplicateBudgetOwner);
+        sharedOwn[0].LinearOwner = OwnerKind::Player;
+        sharedOwn[0].BudgetScope = OwnerBudget::Own;
+        sharedOwn[1].LinearOwner = OwnerKind::Player;
+        sharedOwn[1].BudgetScope = OwnerBudget::Own;
+        EXPECT_EQ(ValidateBudgetOwnership(sharedOwn.data(), sharedOwn.size()), AuthorityError::DuplicateBudgetOwner);
 
         std::array<AuthorityGrant, 2U> sharedAir{MakeGrant(1U, 0), MakeGrant(2U, 0)};
-        sharedAir[0].LinearOwner = EOwnerKind::Player;
-        sharedAir[1].LinearOwner = EOwnerKind::Player;
-        EXPECT_EQ(ValidateBudgetOwnership(sharedAir.data(), sharedAir.size()), EAuthorityError::None);
+        sharedAir[0].LinearOwner = OwnerKind::Player;
+        sharedAir[1].LinearOwner = OwnerKind::Player;
+        EXPECT_EQ(ValidateBudgetOwnership(sharedAir.data(), sharedAir.size()), AuthorityError::None);
 
         std::array<AuthorityGrant, 1U> ownZero{MakeGrant(1U, 0)};
-        ownZero[0].BudgetScope = EOwnerBudget::Own;
+        ownZero[0].BudgetScope = OwnerBudget::Own;
         ownZero[0].BudgetPRaw = 0;
-        EXPECT_EQ(ValidateBudgetOwnership(ownZero.data(), ownZero.size()), EAuthorityError::InvalidBudget);
+        EXPECT_EQ(ValidateBudgetOwnership(ownZero.data(), ownZero.size()), AuthorityError::InvalidBudget);
 
         std::array<AuthorityGrant, 1U> vMaxOnly{MakeGrant(1U, 0)};
-        vMaxOnly[0].BudgetScope = EOwnerBudget::VMaxOnly;
+        vMaxOnly[0].BudgetScope = OwnerBudget::VMaxOnly;
         vMaxOnly[0].BudgetPRaw = 0;
-        EXPECT_EQ(ValidateBudgetOwnership(vMaxOnly.data(), vMaxOnly.size()), EAuthorityError::None);
+        EXPECT_EQ(ValidateBudgetOwnership(vMaxOnly.data(), vMaxOnly.size()), AuthorityError::None);
         vMaxOnly[0].BudgetPRaw = 1024;
-        EXPECT_EQ(ValidateBudgetOwnership(vMaxOnly.data(), vMaxOnly.size()), EAuthorityError::InvalidBudget);
+        EXPECT_EQ(ValidateBudgetOwnership(vMaxOnly.data(), vMaxOnly.size()), AuthorityError::InvalidBudget);
 
         std::array<AuthorityGrant, 1U> noBudget{MakeGrant(1U, 0)};
-        noBudget[0].BudgetScope = EOwnerBudget::None;
+        noBudget[0].BudgetScope = OwnerBudget::None;
         noBudget[0].BudgetPRaw = 0;
-        EXPECT_EQ(ValidateBudgetOwnership(noBudget.data(), noBudget.size()), EAuthorityError::None);
+        EXPECT_EQ(ValidateBudgetOwnership(noBudget.data(), noBudget.size()), AuthorityError::None);
         noBudget[0].BudgetPRaw = 1;
-        EXPECT_EQ(ValidateBudgetOwnership(noBudget.data(), noBudget.size()), EAuthorityError::InvalidBudget);
+        EXPECT_EQ(ValidateBudgetOwnership(noBudget.data(), noBudget.size()), AuthorityError::InvalidBudget);
 
         std::array<AuthorityGrant, 1U> badScope{MakeGrant(1U, 0)};
-        badScope[0].BudgetScope = static_cast<EOwnerBudget>(200U);
-        EXPECT_EQ(ValidateBudgetOwnership(badScope.data(), badScope.size()), EAuthorityError::InvalidBudgetScope);
+        badScope[0].BudgetScope = static_cast<OwnerBudget>(200U);
+        EXPECT_EQ(ValidateBudgetOwnership(badScope.data(), badScope.size()), AuthorityError::InvalidBudgetScope);
     }
 
     TEST(AuthorityRules, GateMatchesContactAndPhase)
     {
         AuthorityGrant grant{MakeGrant(1U, 0)};
-        grant.GateKind = EGateKind::Respect;
-        grant.GateMask = ToContactGateBit(EContactKind::FootToe) | ToContactGateBit(EContactKind::Anchor);
-        grant.PhaseMask = ToPhaseBit(ETimelinePhase::Impulse);
+        grant.GateKind = GateKind::Respect;
+        grant.GateMask = ToContactGateBit(ContactKind::FootToe) | ToContactGateBit(ContactKind::Anchor);
+        grant.PhaseMask = ToPhaseBit(TimelinePhase::Impulse);
         bool open{false};
 
-        EXPECT_EQ(EvaluateGate(grant, EContactKind::FootToe, ETimelinePhase::Impulse, open), EAuthorityError::None);
+        EXPECT_EQ(EvaluateGate(grant, ContactKind::FootToe, TimelinePhase::Impulse, open), AuthorityError::None);
         EXPECT_TRUE(open);
-        EXPECT_EQ(EvaluateGate(grant, EContactKind::Anchor, ETimelinePhase::Impulse, open), EAuthorityError::None);
+        EXPECT_EQ(EvaluateGate(grant, ContactKind::Anchor, TimelinePhase::Impulse, open), AuthorityError::None);
         EXPECT_TRUE(open);
-        EXPECT_EQ(EvaluateGate(grant, EContactKind::FootToe, ETimelinePhase::Windup, open), EAuthorityError::None);
+        EXPECT_EQ(EvaluateGate(grant, ContactKind::FootToe, TimelinePhase::Windup, open), AuthorityError::None);
         EXPECT_FALSE(open);
-        EXPECT_EQ(EvaluateGate(grant, EContactKind::Hand, ETimelinePhase::Impulse, open), EAuthorityError::None);
+        EXPECT_EQ(EvaluateGate(grant, ContactKind::Hand, TimelinePhase::Impulse, open), AuthorityError::None);
         EXPECT_FALSE(open);
 
         // PhaseMask 为 0 表示不限相位。
         grant.PhaseMask = 0U;
-        EXPECT_EQ(EvaluateGate(grant, EContactKind::FootToe, ETimelinePhase::Recovery, open), EAuthorityError::None);
+        EXPECT_EQ(EvaluateGate(grant, ContactKind::FootToe, TimelinePhase::Recovery, open), AuthorityError::None);
         EXPECT_TRUE(open);
 
         // Always 旁路两个掩码：接触不在掩码里、相位也不在掩码里，仍然恒开。
-        grant.GateKind = EGateKind::Always;
+        grant.GateKind = GateKind::Always;
         grant.GateMask = 0U;
-        grant.PhaseMask = ToPhaseBit(ETimelinePhase::Windup);
-        EXPECT_EQ(EvaluateGate(grant, EContactKind::Hand, ETimelinePhase::Recovery, open), EAuthorityError::None);
+        grant.PhaseMask = ToPhaseBit(TimelinePhase::Windup);
+        EXPECT_EQ(EvaluateGate(grant, ContactKind::Hand, TimelinePhase::Recovery, open), AuthorityError::None);
         EXPECT_TRUE(open);
 
-        EXPECT_EQ(EvaluateGate(grant, EContactKind::FootToe, static_cast<ETimelinePhase>(ETimelinePhase::Count), open),
-                  EAuthorityError::InvalidTimelinePhase);
+        EXPECT_EQ(EvaluateGate(grant, ContactKind::FootToe, static_cast<TimelinePhase>(TimelinePhase::Count), open),
+                  AuthorityError::InvalidTimelinePhase);
         EXPECT_FALSE(open);
-        EXPECT_EQ(EvaluateGate(grant, static_cast<EContactKind>(ContactKindCount), ETimelinePhase::Windup, open),
-                  EAuthorityError::InvalidContactKind);
+        EXPECT_EQ(EvaluateGate(grant, static_cast<ContactKind>(ContactKindCount), TimelinePhase::Windup, open),
+                  AuthorityError::InvalidContactKind);
 
-        grant.GateKind = EGateKind::Respect;
+        grant.GateKind = GateKind::Respect;
         grant.GateMask = 0U;
-        EXPECT_EQ(ValidateGate(grant), EAuthorityError::InvalidContactGate);
+        EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidContactGate);
         grant.GateMask = static_cast<std::uint16_t>(1U) << ContactKindCount;
-        EXPECT_EQ(ValidateGate(grant), EAuthorityError::InvalidContactGate);
-        grant.GateKind = EGateKind::Always;
+        EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidContactGate);
+        grant.GateKind = GateKind::Always;
         grant.PhaseMask = static_cast<std::uint8_t>(1U) << Locomotion::PhaseBitCount;
-        EXPECT_EQ(ValidateGate(grant), EAuthorityError::InvalidPhaseMask);
+        EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidPhaseMask);
         grant.PhaseMask = 0U;
-        grant.GateKind = static_cast<EGateKind>(9U);
-        EXPECT_EQ(ValidateGate(grant), EAuthorityError::InvalidGateKind);
+        grant.GateKind = static_cast<GateKind>(9U);
+        EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidGateKind);
     }
 
     TEST(AuthorityRules, GrantValidationRejectsIllegalFields)
     {
         AuthorityGrant grant{MakeGrant(1U, 0)};
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::None);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::None);
 
         grant.ActId = 0U;
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::InvalidActId);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidActId);
         grant.ActId = 1U;
 
-        grant.LinearOwner = static_cast<EOwnerKind>(255U);
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::InvalidOwnerKind);
-        grant.LinearOwner = EOwnerKind::ActId;
+        grant.LinearOwner = static_cast<OwnerKind>(255U);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidOwnerKind);
+        grant.LinearOwner = OwnerKind::ActId;
 
-        grant.Accumulate = static_cast<EAccumulateMode>(9U);
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::InvalidAccumulateMode);
-        grant.Accumulate = EAccumulateMode::Override;
+        grant.Accumulate = static_cast<AccumulateMode>(9U);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidAccumulateMode);
+        grant.Accumulate = AccumulateMode::Override;
 
-        grant.GateKind = static_cast<EGateKind>(9U);
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::InvalidGateKind);
-        grant.GateKind = EGateKind::Always;
+        grant.GateKind = static_cast<GateKind>(9U);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidGateKind);
+        grant.GateKind = GateKind::Always;
 
-        grant.BudgetScope = static_cast<EOwnerBudget>(9U);
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::InvalidBudgetScope);
+        grant.BudgetScope = static_cast<OwnerBudget>(9U);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidBudgetScope);
 
-        grant.BudgetScope = EOwnerBudget::Own;
+        grant.BudgetScope = OwnerBudget::Own;
         grant.BudgetPRaw = 0;
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::InvalidBudget);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidBudget);
         grant.BudgetPRaw = 1024;
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::None);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::None);
 
-        grant.BudgetScope = EOwnerBudget::VMaxOnly;
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::InvalidBudget);
+        grant.BudgetScope = OwnerBudget::VMaxOnly;
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidBudget);
         grant.BudgetPRaw = 0;
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::None);
-        grant.BudgetScope = EOwnerBudget::SharedAir;
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::None);
+        grant.BudgetScope = OwnerBudget::SharedAir;
         grant.BudgetPRaw = 1024;
 
         grant.VMaxRaw = -1;
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::InvalidSpeedLimit);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidSpeedLimit);
         grant.VMaxRaw = 65536;
 
-        grant.Flags = WithAuthorityFlag(grant.Flags, EAuthorityFlag::HasTimeline);
+        grant.Flags = WithAuthorityFlag(grant.Flags, AuthorityFlag::HasTimeline);
         grant.Timeline = LocomotionTimeline{};
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::InvalidTimeline);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidTimeline);
         grant.Timeline.ImpulseRaw = QuantizeTimelineRaw(0.1);
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::None);
-        EXPECT_TRUE(Locomotion::HasAuthorityFlag(grant.Flags, EAuthorityFlag::HasTimeline));
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::None);
+        EXPECT_TRUE(Locomotion::HasAuthorityFlag(grant.Flags, AuthorityFlag::HasTimeline));
 
         // priority 是完整 int32：极端值也不报错（只由 Arbitrate 置推荐档位诊断位）。
         grant.Priority = std::numeric_limits<std::int32_t>::lowest();
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::None);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::None);
         grant.Priority = std::numeric_limits<std::int32_t>::max();
-        EXPECT_EQ(ValidateGrant(grant), EAuthorityError::None);
+        EXPECT_EQ(ValidateGrant(grant), AuthorityError::None);
     }
 
     TEST(AuthorityRules, EmptyAndSingleBatchesAreValid)
@@ -779,20 +770,20 @@ namespace Cbl::Tests
         const std::array<AuthorityGrant, 1U> single{MakeGrant(3U, 2)};
         std::array<AuthorityGrant, 1U> sorted{};
         ArbitrationReport report{};
-        EXPECT_EQ(Arbitrate(single.data(), single.size(), sorted.data(), sorted.size(), report), EAuthorityError::None);
+        EXPECT_EQ(Arbitrate(single.data(), single.size(), sorted.data(), sorted.size(), report), AuthorityError::None);
         EXPECT_EQ(report.AcceptedCount, 1U);
         EXPECT_EQ(report.RejectedCount, 0U);
         EXPECT_EQ(report.InputTouches, 1U);
-        EXPECT_EQ(report.FirstError, EAuthorityError::None);
+        EXPECT_EQ(report.FirstError, AuthorityError::None);
         EXPECT_TRUE(SameGrant(sorted[0], single[0]));
 
-        EXPECT_EQ(ValidateLinearOwnership(nullptr, 0U), EAuthorityError::None);
-        EXPECT_EQ(ValidateAngularOwnership(nullptr, 0U), EAuthorityError::None);
-        EXPECT_EQ(ValidateBudgetOwnership(nullptr, 0U), EAuthorityError::None);
-        EXPECT_EQ(ValidateLinearOwnership(nullptr, 1U), EAuthorityError::NullInput);
+        EXPECT_EQ(ValidateLinearOwnership(nullptr, 0U), AuthorityError::None);
+        EXPECT_EQ(ValidateAngularOwnership(nullptr, 0U), AuthorityError::None);
+        EXPECT_EQ(ValidateBudgetOwnership(nullptr, 0U), AuthorityError::None);
+        EXPECT_EQ(ValidateLinearOwnership(nullptr, 1U), AuthorityError::NullInput);
 
         std::array<AuthorityGrant, 1U> empty{};
         empty[0] = MakeGrant(1U, 0);
-        EXPECT_EQ(ValidateLinearOwnership(empty.data(), MaxArbitrationCandidates + 1U), EAuthorityError::CountOverflow);
+        EXPECT_EQ(ValidateLinearOwnership(empty.data(), MaxArbitrationCandidates + 1U), AuthorityError::CountOverflow);
     }
 }  // namespace Cbl::Tests

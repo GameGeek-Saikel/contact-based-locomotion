@@ -4,7 +4,7 @@
 
 /**
  * @file Peer.cpp
- * @brief 对等耦合三档的实现：规范化边、对称分担、位置外推与失效检测（计划 §3 D13 / N19–N21）。
+ * @brief 对等耦合三档的实现：规范化边、对称分担、位置外推与失效检测。
  */
 
 #include <Cbl/Core/Contacts/Peer.h>
@@ -12,25 +12,29 @@
 #include <cstdint>
 
 #include <Cbl/Core/Contacts/Detail/ContactMath.h>
+#include <Cbl/Math/Detail/Algorithm.h>
 #include <Cbl/Math/FixedMath.h>
 
 namespace
 {
-    using Cbl::Kernel::Contacts::EPeerBodyFlag;
-    using Cbl::Kernel::Contacts::EPeerCouplingFlag;
-    using Cbl::Kernel::Contacts::EPeerEdgeFlag;
-    using Cbl::Kernel::Contacts::EPeerTier;
+    using Cbl::Kernel::Contacts::HasPeerBodyFlag;
     using Cbl::Kernel::Contacts::MaxPeerBodies;
     using Cbl::Kernel::Contacts::MaxPeerEdges;
     using Cbl::Kernel::Contacts::PeerBodyCorrection;
+    using Cbl::Kernel::Contacts::PeerBodyFlag;
     using Cbl::Kernel::Contacts::PeerBodyState;
+    using Cbl::Kernel::Contacts::PeerCouplingFlag;
     using Cbl::Kernel::Contacts::PeerCouplingInput;
     using Cbl::Kernel::Contacts::PeerCouplingResult;
     using Cbl::Kernel::Contacts::PeerEdge;
     using Cbl::Kernel::Contacts::PeerEdgeCorrection;
-    using Cbl::Kernel::Contacts::Detail::InsertionSort;
+    using Cbl::Kernel::Contacts::PeerEdgeFlag;
+    using Cbl::Kernel::Contacts::PeerTier;
+    using Cbl::Kernel::Math::Magnitude;
+    using Cbl::Kernel::Math::MulShiftRound;
+    using Cbl::Kernel::Math::ShiftRightRound;
+    using Cbl::Kernel::Math::Detail::InsertionSort;
 
-    /** Q0.15 的小数位数。 */
     constexpr std::uint32_t Q15Shift{15U};
 
     /** @return Q0.15 分量取反，INT16 最小值饱和到最大值而不是回绕。 */
@@ -131,72 +135,76 @@ namespace
         }
         return -1;
     }
-}  // namespace
 
-namespace Cbl::Kernel::Contacts
-{
-    PeerCouplingResult SolvePeerCoupling(const PeerCouplingInput& InInput) noexcept
+    /**
+     * @brief 归一化并按确定性全序排列 actor。
+     *
+     * @return 有效 actor 数；输入超出容量时置 @c PeerCouplingFlag::BodyOverflow。
+     */
+    [[nodiscard]] std::uint32_t NormalizeBodies(const PeerCouplingInput& InInput,
+                                                PeerBodyState (&OutBodies)[MaxPeerBodies],
+                                                std::uint32_t& InOutFlags) noexcept
     {
-        PeerCouplingResult result{};
-        std::uint32_t flags{0U};
-        const bool extrapolate{InInput.Extrapolate != 0U};
-        if (!extrapolate)
+        if (InInput.Bodies == nullptr)
         {
-            flags |= static_cast<std::uint32_t>(EPeerCouplingFlag::ExtrapolationDisabled);
+            return 0U;
         }
-
-        EPeerTier tier{InInput.Tier};
-        if (static_cast<std::uint8_t>(tier) >= static_cast<std::uint8_t>(EPeerTier::Count))
+        const std::uint32_t count{InInput.BodyCount < MaxPeerBodies ? InInput.BodyCount : MaxPeerBodies};
+        if (InInput.BodyCount > MaxPeerBodies)
         {
-            tier = EPeerTier::M1;
-            flags |= static_cast<std::uint32_t>(EPeerCouplingFlag::InvalidTier);
+            InOutFlags |= static_cast<std::uint32_t>(PeerCouplingFlag::BodyOverflow);
         }
-
-        const std::int64_t numerator{static_cast<std::int64_t>(InInput.Delta.Numerator)};
-        const std::int64_t denominator{static_cast<std::int64_t>(InInput.Delta.Denominator)};
-
-        // actor：按确定性全序排序，使结果与输入顺序、线程划分无关。
-        std::uint32_t bodyCount{0U};
-        if (InInput.Bodies != nullptr)
+        for (std::uint32_t index = 0U; index < count; ++index)
         {
-            bodyCount = InInput.BodyCount < MaxPeerBodies ? InInput.BodyCount : MaxPeerBodies;
-            if (InInput.BodyCount > MaxPeerBodies)
-            {
-                flags |= static_cast<std::uint32_t>(EPeerCouplingFlag::BodyOverflow);
-            }
+            OutBodies[index] = InInput.Bodies[index];
         }
-        PeerBodyState bodies[MaxPeerBodies]{};
-        for (std::uint32_t index = 0U; index < bodyCount; ++index)
-        {
-            bodies[index] = InInput.Bodies[index];
-        }
-        InsertionSort(bodies,
-                      bodyCount,
+        InsertionSort(OutBodies,
+                      count,
                       [](const PeerBodyState& InLeft, const PeerBodyState& InRight)
                       { return BodyBefore(InLeft, InRight); });
+        return count;
+    }
 
-        for (std::uint32_t index = 0U; index < bodyCount; ++index)
+    /** 求解过程中的只读上下文：输入、已排序 actor、档位与有理步长。 */
+    struct PeerSolveContext
+    {
+        const PeerCouplingInput* Input{nullptr};
+        const PeerBodyState* Bodies{nullptr};
+        PeerTier Tier{PeerTier::M1};
+        bool Extrapolate{false};
+        std::int64_t Numerator{0};
+        std::int64_t Denominator{1};
+    };
+
+    /** @brief 逐 actor 做位置外推与失效检测，结果写入 @p InOutResult。 */
+    void ExtrapolateBodies(const PeerBodyState (&InBodies)[MaxPeerBodies],
+                           std::uint32_t InBodyCount,
+                           const PeerSolveContext& InContext,
+                           PeerCouplingResult& InOutResult,
+                           std::uint32_t& InOutFlags) noexcept
+    {
+        for (std::uint32_t index = 0U; index < InBodyCount; ++index)
         {
-            const PeerBodyState& body{bodies[index]};
-            PeerBodyCorrection& correction{result.Bodies[index]};
+            const PeerBodyState& body{InBodies[index]};
+            PeerBodyCorrection& correction{InOutResult.Bodies[index]};
             correction.ActorId = body.ActorId;
 
             std::int64_t predictedX{body.PrevPositionX};
             std::int64_t predictedY{body.PrevPositionY};
             std::int64_t predictedZ{body.PrevPositionZ};
-            if (extrapolate)
+            if (InContext.Extrapolate)
             {
-                predictedX += AdvanceByDelta(body.PrevVelocityX, numerator, denominator);
-                predictedY += AdvanceByDelta(body.PrevVelocityY, numerator, denominator);
-                predictedZ += AdvanceByDelta(body.PrevVelocityZ, numerator, denominator);
+                predictedX += AdvanceByDelta(body.PrevVelocityX, InContext.Numerator, InContext.Denominator);
+                predictedY += AdvanceByDelta(body.PrevVelocityY, InContext.Numerator, InContext.Denominator);
+                predictedZ += AdvanceByDelta(body.PrevVelocityZ, InContext.Numerator, InContext.Denominator);
             }
             correction.PredictedX = predictedX;
             correction.PredictedY = predictedY;
             correction.PredictedZ = predictedZ;
 
-            const std::int64_t errorX{static_cast<std::int64_t>(Math::Magnitude(predictedX - body.ActualPositionX))};
-            const std::int64_t errorY{static_cast<std::int64_t>(Math::Magnitude(predictedY - body.ActualPositionY))};
-            const std::int64_t errorZ{static_cast<std::int64_t>(Math::Magnitude(predictedZ - body.ActualPositionZ))};
+            const std::int64_t errorX{static_cast<std::int64_t>(Magnitude(predictedX - body.ActualPositionX))};
+            const std::int64_t errorY{static_cast<std::int64_t>(Magnitude(predictedY - body.ActualPositionY))};
+            const std::int64_t errorZ{static_cast<std::int64_t>(Magnitude(predictedZ - body.ActualPositionZ))};
             std::int64_t error{errorX};
             if (errorY > error)
             {
@@ -207,29 +215,37 @@ namespace Cbl::Kernel::Contacts
                 error = errorZ;
             }
             correction.ExtrapolationError = error;
-            if ((InInput.FailureThreshold > 0) && (error > InInput.FailureThreshold))
+            if ((InContext.Input->FailureThreshold > 0) && (error > InContext.Input->FailureThreshold))
             {
-                correction.Flags |= static_cast<std::uint32_t>(EPeerBodyFlag::ExtrapolationFailed);
-                flags |= static_cast<std::uint32_t>(EPeerCouplingFlag::FailureDetected);
+                correction.Flags |= static_cast<std::uint32_t>(PeerBodyFlag::ExtrapolationFailed);
+                InOutFlags |= static_cast<std::uint32_t>(PeerCouplingFlag::FailureDetected);
             }
         }
-        result.BodyCount = bodyCount;
+        InOutResult.BodyCount = InBodyCount;
+    }
 
-        // 边：规范化为 (min id, max id) 并把法线定向，使 swap(A,B) 给出逐位相同的结果。
-        std::uint32_t edgeCount{0U};
-        if (InInput.Edges != nullptr)
+    /**
+     * @brief 归一化为 @c (min id, max id) 并把法线定向，使 swap(A, B) 逐位等价。
+     *
+     * @return 有效边数；输入超出容量时置 @c PeerCouplingFlag::EdgeOverflow。
+     */
+    [[nodiscard]] std::uint32_t NormalizeEdges(const PeerCouplingInput& InInput,
+                                               PeerEdge (&OutEdges)[MaxPeerEdges],
+                                               std::uint32_t& InOutFlags) noexcept
+    {
+        if (InInput.Edges == nullptr)
         {
-            edgeCount = InInput.EdgeCount < MaxPeerEdges ? InInput.EdgeCount : MaxPeerEdges;
-            if (InInput.EdgeCount > MaxPeerEdges)
-            {
-                flags |= static_cast<std::uint32_t>(EPeerCouplingFlag::EdgeOverflow);
-            }
+            return 0U;
         }
-        PeerEdge edges[MaxPeerEdges]{};
-        for (std::uint32_t index = 0U; index < edgeCount; ++index)
+        const std::uint32_t count{InInput.EdgeCount < MaxPeerEdges ? InInput.EdgeCount : MaxPeerEdges};
+        if (InInput.EdgeCount > MaxPeerEdges)
+        {
+            InOutFlags |= static_cast<std::uint32_t>(PeerCouplingFlag::EdgeOverflow);
+        }
+        for (std::uint32_t index = 0U; index < count; ++index)
         {
             const PeerEdge& input{InInput.Edges[index]};
-            PeerEdge& edge{edges[index]};
+            PeerEdge& edge{OutEdges[index]};
             if (input.ActorA <= input.ActorB)
             {
                 edge.ActorA = input.ActorA;
@@ -249,54 +265,77 @@ namespace Cbl::Kernel::Contacts
             edge.Separation = input.Separation;
             edge.Flags = input.Flags;
         }
-        InsertionSort(edges,
-                      edgeCount,
+        InsertionSort(OutEdges,
+                      count,
                       [](const PeerEdge& InLeft, const PeerEdge& InRight) { return EdgeBefore(InLeft, InRight); });
+        return count;
+    }
 
+    /**
+     * @brief 逐边求解位置修正并写入 @p InOutResult。
+     *
+     * M1 档冻结；其余档位按「真实重叠优先，否则推测性非穿透」求修正量，两半逐位互为相反数。
+     *
+     * @return 输出的边数。
+     */
+    [[nodiscard]] std::uint32_t ApplyEdgeCorrections(const PeerEdge (&InEdges)[MaxPeerEdges],
+                                                     std::uint32_t InEdgeCount,
+                                                     const PeerSolveContext& InContext,
+                                                     PeerCouplingResult& InOutResult,
+                                                     std::uint32_t& InOutFlags) noexcept
+    {
         std::uint32_t outputEdges{0U};
-        for (std::uint32_t index = 0U; index < edgeCount; ++index)
+        for (std::uint32_t index = 0U; index < InEdgeCount; ++index)
         {
-            const PeerEdge& edge{edges[index]};
-            PeerEdgeCorrection& correction{result.Edges[outputEdges]};
+            const PeerEdge& edge{InEdges[index]};
+            PeerEdgeCorrection& correction{InOutResult.Edges[outputEdges]};
             correction.ActorA = edge.ActorA;
             correction.ActorB = edge.ActorB;
             ++outputEdges;
 
-            const std::int32_t bodyA{FindBodyIndex(result, edge.ActorA)};
-            const std::int32_t bodyB{FindBodyIndex(result, edge.ActorB)};
-            if ((bodyA < 0) || (bodyB < 0))
+            // 自环没有可求解的相对运动，两半修正互相抵消却仍会占用边数；跳过并置诊断位。
+            if (edge.ActorA == edge.ActorB)
             {
-                correction.Flags |= static_cast<std::uint32_t>(EPeerEdgeFlag::MissingBody);
+                correction.Flags |= static_cast<std::uint32_t>(PeerEdgeFlag::SelfEdge);
+                InOutFlags |= static_cast<std::uint32_t>(PeerCouplingFlag::SelfEdge);
                 continue;
             }
 
-            std::uint32_t edgeFlags{edge.Flags & static_cast<std::uint32_t>(EPeerEdgeFlag::SameTick)};
-            const EPeerTier edgeTier{
-                ((tier == EPeerTier::M3) || ((edgeFlags & static_cast<std::uint32_t>(EPeerEdgeFlag::SameTick)) != 0U))
-                    ? EPeerTier::M3
-                    : tier};
-            std::int64_t amount{0};
-            if (edgeTier == EPeerTier::M1)
+            const std::int32_t bodyA{FindBodyIndex(InOutResult, edge.ActorA)};
+            const std::int32_t bodyB{FindBodyIndex(InOutResult, edge.ActorB)};
+            if ((bodyA < 0) || (bodyB < 0))
             {
-                edgeFlags |= static_cast<std::uint32_t>(EPeerEdgeFlag::Frozen);
+                correction.Flags |= static_cast<std::uint32_t>(PeerEdgeFlag::MissingBody);
+                continue;
+            }
+
+            std::uint32_t edgeFlags{edge.Flags & static_cast<std::uint32_t>(PeerEdgeFlag::SameTick)};
+            const PeerTier edgeTier{((InContext.Tier == PeerTier::M3) ||
+                                     ((edgeFlags & static_cast<std::uint32_t>(PeerEdgeFlag::SameTick)) != 0U))
+                                        ? PeerTier::M3
+                                        : InContext.Tier};
+            std::int64_t amount{0};
+            if (edgeTier == PeerTier::M1)
+            {
+                edgeFlags |= static_cast<std::uint32_t>(PeerEdgeFlag::Frozen);
             }
             else
             {
-                const bool conservative{
-                    HasPeerBodyFlag(result.Bodies[bodyA].Flags, EPeerBodyFlag::ExtrapolationFailed) ||
-                    HasPeerBodyFlag(result.Bodies[bodyB].Flags, EPeerBodyFlag::ExtrapolationFailed)};
-                if (conservative)
+                const bool Conservative{
+                    HasPeerBodyFlag(InOutResult.Bodies[bodyA].Flags, PeerBodyFlag::ExtrapolationFailed) ||
+                    HasPeerBodyFlag(InOutResult.Bodies[bodyB].Flags, PeerBodyFlag::ExtrapolationFailed)};
+                if (Conservative)
                 {
-                    edgeFlags |= static_cast<std::uint32_t>(EPeerEdgeFlag::Conservative);
+                    edgeFlags |= static_cast<std::uint32_t>(PeerEdgeFlag::Conservative);
                 }
                 if (edge.Separation < 0)
                 {
                     amount = -static_cast<std::int64_t>(edge.Separation);
                 }
-                else if (!conservative && extrapolate)
+                else if (!Conservative && InContext.Extrapolate)
                 {
-                    const PeerBodyState& bodyAState{bodies[static_cast<std::uint32_t>(bodyA)]};
-                    const PeerBodyState& bodyBState{bodies[static_cast<std::uint32_t>(bodyB)]};
+                    const PeerBodyState& bodyAState{InContext.Bodies[static_cast<std::uint32_t>(bodyA)]};
+                    const PeerBodyState& bodyBState{InContext.Bodies[static_cast<std::uint32_t>(bodyB)]};
                     const std::int64_t relativeX{static_cast<std::int64_t>(bodyAState.PrevVelocityX) -
                                                  bodyBState.PrevVelocityX};
                     const std::int64_t relativeY{static_cast<std::int64_t>(bodyAState.PrevVelocityY) -
@@ -307,21 +346,23 @@ namespace Cbl::Kernel::Contacts
                         -((relativeX * edge.NormalX) + (relativeY * edge.NormalY) + (relativeZ * edge.NormalZ))};
                     if (closing > 0)
                     {
-                        const std::int64_t closingSpeed{Cbl::Kernel::Math::ShiftRightRound(closing, Q15Shift)};
-                        const std::int64_t approach{AdvanceByDelta(closingSpeed, numerator, denominator)};
-                        const std::int64_t target{approach + static_cast<std::int64_t>(InInput.SkinWidth)};
+                        const std::int64_t closingSpeed{ShiftRightRound(closing, Q15Shift)};
+                        const std::int64_t approach{
+                            AdvanceByDelta(closingSpeed, InContext.Numerator, InContext.Denominator)};
+                        const std::int64_t target{approach + static_cast<std::int64_t>(InContext.Input->SkinWidth)};
                         if (target > edge.Separation)
                         {
                             amount = target - edge.Separation;
-                            edgeFlags |= static_cast<std::uint32_t>(EPeerEdgeFlag::Speculative);
+                            edgeFlags |= static_cast<std::uint32_t>(PeerEdgeFlag::Speculative);
                         }
                     }
                 }
             }
 
-            if ((amount > 0) && (edgeTier != EPeerTier::M1))
+            if ((amount > 0) && (edgeTier != PeerTier::M1))
             {
-                std::int64_t cap{AdvanceByDelta(InInput.MaxRecoverySpeed, numerator, denominator)};
+                std::int64_t cap{
+                    AdvanceByDelta(InContext.Input->MaxRecoverySpeed, InContext.Numerator, InContext.Denominator)};
                 if (cap < 0)
                 {
                     cap = 0;
@@ -330,32 +371,70 @@ namespace Cbl::Kernel::Contacts
                 {
                     amount = cap;
                 }
-                const std::int64_t half{Cbl::Kernel::Math::ShiftRightRound(amount, 1U)};
-                const std::int64_t correctionX{Cbl::Kernel::Math::MulShiftRound(half, edge.NormalX, Q15Shift)};
-                const std::int64_t correctionY{Cbl::Kernel::Math::MulShiftRound(half, edge.NormalY, Q15Shift)};
-                const std::int64_t correctionZ{Cbl::Kernel::Math::MulShiftRound(half, edge.NormalZ, Q15Shift)};
+                const std::int64_t half{ShiftRightRound(amount, 1U)};
+                const std::int64_t correctionX{MulShiftRound(half, edge.NormalX, Q15Shift)};
+                const std::int64_t correctionY{MulShiftRound(half, edge.NormalY, Q15Shift)};
+                const std::int64_t correctionZ{MulShiftRound(half, edge.NormalZ, Q15Shift)};
                 correction.CorrectionAX = correctionX;
                 correction.CorrectionAY = correctionY;
                 correction.CorrectionAZ = correctionZ;
                 correction.CorrectionBX = -correctionX;
                 correction.CorrectionBY = -correctionY;
                 correction.CorrectionBZ = -correctionZ;
-                result.Bodies[bodyA].CorrectionX += correctionX;
-                result.Bodies[bodyA].CorrectionY += correctionY;
-                result.Bodies[bodyA].CorrectionZ += correctionZ;
-                result.Bodies[bodyB].CorrectionX -= correctionX;
-                result.Bodies[bodyB].CorrectionY -= correctionY;
-                result.Bodies[bodyB].CorrectionZ -= correctionZ;
-                result.Bodies[bodyA].EdgeCount += 1U;
-                result.Bodies[bodyB].EdgeCount += 1U;
-                if ((edgeFlags & static_cast<std::uint32_t>(EPeerEdgeFlag::Speculative)) != 0U)
+                InOutResult.Bodies[bodyA].CorrectionX += correctionX;
+                InOutResult.Bodies[bodyA].CorrectionY += correctionY;
+                InOutResult.Bodies[bodyA].CorrectionZ += correctionZ;
+                InOutResult.Bodies[bodyB].CorrectionX -= correctionX;
+                InOutResult.Bodies[bodyB].CorrectionY -= correctionY;
+                InOutResult.Bodies[bodyB].CorrectionZ -= correctionZ;
+                InOutResult.Bodies[bodyA].EdgeCount += 1U;
+                InOutResult.Bodies[bodyB].EdgeCount += 1U;
+                if ((edgeFlags & static_cast<std::uint32_t>(PeerEdgeFlag::Speculative)) != 0U)
                 {
-                    flags |= static_cast<std::uint32_t>(EPeerCouplingFlag::Speculative);
+                    InOutFlags |= static_cast<std::uint32_t>(PeerCouplingFlag::Speculative);
                 }
             }
             correction.Flags = edgeFlags;
         }
-        result.EdgeCount = outputEdges;
+        return outputEdges;
+    }
+}  // namespace
+
+namespace Cbl::Kernel::Contacts
+{
+    PeerCouplingResult SolvePeerCoupling(const PeerCouplingInput& InInput) noexcept
+    {
+        PeerCouplingResult result{};
+        std::uint32_t flags{0U};
+        const bool Extrapolate{InInput.Extrapolate != 0U};
+        if (!Extrapolate)
+        {
+            flags |= static_cast<std::uint32_t>(PeerCouplingFlag::ExtrapolationDisabled);
+        }
+
+        PeerTier tier{InInput.Tier};
+        if (static_cast<std::uint8_t>(tier) >= static_cast<std::uint8_t>(PeerTier::Count))
+        {
+            tier = PeerTier::M1;
+            flags |= static_cast<std::uint32_t>(PeerCouplingFlag::InvalidTier);
+        }
+
+        PeerSolveContext context{};
+        context.Input = &InInput;
+        context.Tier = tier;
+        context.Extrapolate = Extrapolate;
+        context.Numerator = static_cast<std::int64_t>(InInput.Delta.Numerator);
+        context.Denominator = static_cast<std::int64_t>(InInput.Delta.Denominator);
+
+        PeerBodyState bodies[MaxPeerBodies]{};
+        const std::uint32_t bodyCount{NormalizeBodies(InInput, bodies, flags)};
+        context.Bodies = bodies;
+        ExtrapolateBodies(bodies, bodyCount, context, result, flags);
+
+        PeerEdge edges[MaxPeerEdges]{};
+        const std::uint32_t edgeCount{NormalizeEdges(InInput, edges, flags)};
+
+        result.EdgeCount = ApplyEdgeCorrections(edges, edgeCount, context, result, flags);
         result.Flags = flags;
         return result;
     }

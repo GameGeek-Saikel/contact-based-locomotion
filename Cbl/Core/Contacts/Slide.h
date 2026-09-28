@@ -4,35 +4,14 @@
 
 /**
  * @file Slide.h
- * @brief 包容层 collide-and-slide 状态机（规范 §4 步骤 5.7 / 5.8、§9.1、§9.3；M0-B / B4）。
+ * @brief 包含层 collide-and-slide 状态机。
  *
- * **零几何**：内核不持有形状、加速结构或世界指针，也不做任何几何查询。本层把「从 from 扫到 to」做成
- * 一条 @ref SlideCommand，宿主在自己的物理世界里扫掠并把 @ref SweepHit 交回来，本层据此推进。
+ * 内核零几何：本层把「从 from 扫到 to」做成一条扫掠命令，宿主在自己的物理世界里扫掠并交回命中。
+ * 剩余位移超过迭代上限或被退化法线截断时裁剪并记入账本，**绝不静默穿过**；台阶命中时沿 up 抬升并
+ * 重试一次（与「能否站立」的坡度判据无关）。
  *
- * **步内分数 τ**（1/2^20，[0,1]）：命中在 τ 处则本子步施加 @c Remaining×τ，剩余按 @c (1−τ) 继续，
- * 位移误差因此只受 Q0.15 法线与扫掠本身的精度限制（规范 §16.6 的步首 floor 口径在此降为几何精度）。
- * 每个子步都沿法线留出 @c SkinWidth；薄墙 + 高速下剩余位移被裁剪并记入账本，**绝不静默穿过**。
- *
- * **迭代上限**：@c SlideConfig::MaxSlides（默认 4）是本 tick 允许的宿主扫掠次数上限；超限时停止、
- * 记入账本并置 @c ESlideFlag::SlideLimitReached——有界失败，不是穿墙。
- *
- * **台阶（45° 硬规则）**：命中法线的水平分量不小于垂直分量（@c 2·(n·u)² ≤ |n|²·|u|²，等价于坡度
- * ≤ 45°，无三角函数）且 @c MaxStepHeight > 0 时沿 up 抬升并**重试一次**同向扫掠。该上界与
- * @c SupportPolicy::MaxSlopeCosRaw 无关（后者判「能否站立」）；抬升每次滑动最多一次，消耗同一份 τ。
- *
- * **去穿透**：@c SweepHit::Penetration > 0 时沿命中法线做每 tick 不超过 @c MaxRecoverySpeed·dt 的
- * 修正（dt 取自 @ref SlideConfig::Delta 的有理数，不引入浮点），深穿透在多 tick 内收敛且不超调。
- *
- * **零隐藏状态**：全部类型是 POD（布局被 @c static_assert 冻结），@ref SlideState 只有值成员，无指针、
- * 无引用、无外部世界；同一 (state, hit) 序列必然给出逐位相同的状态，回放与确定性自动成立。
- *
- * @note @ref ApplyTeleport（规范 §4 步骤 5.8）独立于滑动：终点校验由宿主给出结论
- *       （Clear / Clamped / Blocked），内核只负责置位、选择重钳制终点与速度策略。
- * @note 位移与位置是 1/2^24 m 的定标整数（@ref RawVector3，与 @ref ProbeRequest.h 的查询刻度一致）；
- *       法线 Q0.15；τ 1/2^20；@c MaxRecoverySpeed 为 1/2^24 m/s。与规范 §15.2 的接触刻度同源。
- * @note 本文件各结构体里的 @c Reserved* 字段都是显式保留字段，用来吸收对齐空洞，使「同一内容 ⇒
- *       逐位相同字节」不依赖编译器。注释里标出具体空洞（字节区间或相邻字段）的，说明它吸收的是哪一处；
- *       其余不再逐字段重复同一句话。
+ * @note 各结构体的 @c Reserved* 字段是显式保留字段，用来吸收对齐空洞，使「同一内容 ⇒ 逐位相同字节」
+ *       不依赖编译器。
  */
 #pragma once
 
@@ -52,8 +31,8 @@ namespace Cbl::Kernel::Contacts
     /**
      * 本层允许的最大宿主扫掠次数/tick（账本条目容量的依据）。
      *
-     * 规范 §14.2 的「额外扫掠形状（slide / climb 激活时）」按个位数预算，8 足够覆盖「4 次滑动 + 台阶重试」；
-     * 更大的 @c SlideConfig::MaxSlides 会被钳到本值并置 @c ESlideFlag::MaxSlidesClamped。
+     * 8 足够覆盖「4 次滑动 + 台阶重试」；更大的 @c SlideConfig::MaxSlides 会被钳到本值并置
+     * @c SlideFlag::MaxSlidesClamped。
      */
     inline constexpr std::uint32_t MaxSlideIterations{8U};
 
@@ -67,7 +46,7 @@ namespace Cbl::Kernel::Contacts
     inline constexpr std::int64_t ContactToPositionDivisor{4096};
 
     /** 滑动状态机阶段。 */
-    enum class ESlidePhase : std::uint8_t
+    enum class SlidePhase : std::uint8_t
     {
         /** 正常滑动：命令是「从当前位到当前位 + 剩余位移」的扫掠。 */
         Move = 0U,
@@ -80,9 +59,8 @@ namespace Cbl::Kernel::Contacts
     };
 
     /** 滑动诊断标志位掩码；结果与账本共用。 */
-    enum class ESlideFlag : std::uint32_t
+    enum class SlideFlag : std::uint32_t
     {
-        /** 无标志。 */
         None = 0U,
 
         /** 至少发生过一次命中。 */
@@ -113,14 +91,13 @@ namespace Cbl::Kernel::Contacts
         ZeroDisplacement = 256U,
     };
 
-    /** @return 标志位 @p InFlag 是否置位。 */
-    [[nodiscard]] constexpr bool HasSlideFlag(std::uint32_t InFlags, ESlideFlag InFlag) noexcept
+    [[nodiscard]] constexpr bool HasSlideFlag(std::uint32_t InFlags, SlideFlag InFlag) noexcept
     {
         return (InFlags & static_cast<std::uint32_t>(InFlag)) != 0U;
     }
 
-    /** 传送后的速度策略（规范 §15.1 @c TeleportEvent::speedPolicy）。 */
-    enum class ETeleportSpeedPolicy : std::uint32_t
+    /** 传送后的速度策略。 */
+    enum class TeleportSpeedPolicy : std::uint32_t
     {
         /** 保持速率与方向不变。 */
         Keep = 0U,
@@ -129,8 +106,8 @@ namespace Cbl::Kernel::Contacts
         Reset = 1U,
     };
 
-    /** 传送起因（规范 §15.1 @c TeleportEvent::cause）。 */
-    enum class ETeleportCause : std::uint32_t
+    /** 传送起因。 */
+    enum class TeleportCause : std::uint32_t
     {
         /** 技能位移。 */
         Skill = 0U,
@@ -143,7 +120,7 @@ namespace Cbl::Kernel::Contacts
     };
 
     /** 终点校验结论：由宿主在自己的物理世界里查询后写入事件。 */
-    enum class ETeleportEndpoint : std::uint8_t
+    enum class TeleportEndpoint : std::uint8_t
     {
         /** 终点无阻挡，直接置位到 @c TeleportEvent::To。 */
         Clear = 0U,
@@ -156,9 +133,8 @@ namespace Cbl::Kernel::Contacts
     };
 
     /** 传送结果标志位掩码。 */
-    enum class ETeleportFlag : std::uint32_t
+    enum class TeleportFlag : std::uint32_t
     {
-        /** 无标志。 */
         None = 0U,
 
         /** 已置位（Clear 或 Clamped）。 */
@@ -180,8 +156,7 @@ namespace Cbl::Kernel::Contacts
         FromMismatch = 32U,
     };
 
-    /** @return 标志位 @p InFlag 是否置位。 */
-    [[nodiscard]] constexpr bool HasTeleportFlag(std::uint32_t InFlags, ETeleportFlag InFlag) noexcept
+    [[nodiscard]] constexpr bool HasTeleportFlag(std::uint32_t InFlags, TeleportFlag InFlag) noexcept
     {
         return (InFlags & static_cast<std::uint32_t>(InFlag)) != 0U;
     }
@@ -189,31 +164,24 @@ namespace Cbl::Kernel::Contacts
     /**
      * @brief 滑动配置：从 @ref SupportPolicy 与物理步长装配，逐角色一份。
      *
-     * @warning **对任务字段列表的扩展（已获批准，待规范 §16.6 补写）**：去穿透的每 tick 上界是
-     *          @c MaxRecoverySpeed·dt，而 dt 不在任务给出的字段列表里（内核也不允许读挂钟），
-     *          因此这里显式加入 @ref Delta。@c Delta 必须是**恒定物理步长**（@c PhysicsConfig::StepsPerSecond
-     *          的倒数，默认 1/60 s），**不是提交率 tick 的时长**；否则每 tick 去穿透量会随提交率变化，
-     *          破坏 §16.6 的「更新率 / 提交率不改变移动效果」。
+     * @warning @c Delta 必须是**恒定物理步长**（@c PhysicsConfig::StepsPerSecond 的倒数，默认 1/60 s），
+     *          **不是提交率 tick 的时长**；否则每 tick 去穿透量会随提交率变化。
      */
     struct SlideConfig
     {
-        /** 皮肤厚度，1/2^24 m；命中后沿法线留出的间隙（规范 §9.3：半径的 10%）。 */
-        std::int32_t SkinWidth{503316};
+        /** 皮肤厚度，1/2^24 m；命中后沿法线留出的间隙。 */
+        std::int32_t SkinWidth{DefaultSkinWidthRaw};
 
-        /** 本 tick 允许的宿主扫掠次数上限；默认 4；超过 @ref MaxSlideIterations 会被钳制。 */
-        std::uint32_t MaxSlides{4U};
+        /** 本 tick 允许的宿主扫掠次数上限；超过 @ref MaxSlideIterations 会被钳制。 */
+        std::uint32_t MaxSlides{DefaultMaxSlides};
 
         /** 可抬升的台阶高，1/2^24 m；0 表示关闭台阶。样例：0.3 m ⇒ 5,033,165。 */
-        std::uint32_t MaxStepHeight{5033165U};
+        std::uint32_t MaxStepHeight{DefaultMaxStepHeightRaw};
 
         /** 去穿透速率上限，1/2^24 m/s；每 tick 修正量 ≤ @c MaxRecoverySpeed·@c Delta。 */
-        std::int32_t MaxRecoverySpeed{67108864};
+        std::int32_t MaxRecoverySpeed{DefaultMaxRecoverySpeedRaw};
 
-        /**
-         * 恒定物理步长 dt = Numerator / Denominator 秒；用于把去穿透速率折算成每 tick 位移。
-         *
-         * 必须取物理更新率的倒数（@c StepsPerSecond），**不得**填提交率 tick 的时长。
-         */
+        /** 恒定物理步长 dt = Numerator / Denominator 秒；用于把去穿透速率折算成每 tick 位移。 */
         Time::TickDelta Delta{};
 
         /** 参考 up 轴 X，Q0.15；UpX/UpY/UpZ 全 0 时回退到内核约定的 +Z（见 @ref HostConvention.h）。 */
@@ -228,7 +196,6 @@ namespace Cbl::Kernel::Contacts
         std::int16_t Reserved{0};
     };
 
-    /** @note 实测 36 字节、4 字节对齐、无隐式填充。 */
     static_assert(Math::HasSizeAndAlign<SlideConfig, 36U, 4U>(), "滑动配置必须是 36 字节，按 4 字节对齐");
     static_assert(offsetof(SlideConfig, SkinWidth) == 0U, "字段偏移被冻结");
     static_assert(offsetof(SlideConfig, MaxSlides) == 4U, "字段偏移被冻结");
@@ -243,7 +210,7 @@ namespace Cbl::Kernel::Contacts
     /**
      * @brief 一条扫掠命令：宿主请在自己的物理世界里从 @c From 扫到 @c To。
      *
-     * 命令不携带形状：形状是宿主 @c ContainmentProxy 的宿主义务（规范 §9.1 / §15.2），本层只描述轨迹。
+     * 命令不携带形状：形状是宿主 @c ContainmentProxy 的宿主义务，本层只描述轨迹。
      */
     struct SlideCommand
     {
@@ -259,7 +226,7 @@ namespace Cbl::Kernel::Contacts
         /** 本命令覆盖的剩余时间分数，1/2^20。 */
         std::uint32_t RemainingTau{0U};
 
-        /** 命令所处阶段，取值见 @ref ESlidePhase。 */
+        /** 命令所处阶段，取值见 @ref SlidePhase。 */
         std::uint8_t Phase{0U};
 
         std::uint8_t Reserved0{0U};
@@ -271,7 +238,6 @@ namespace Cbl::Kernel::Contacts
         std::uint32_t Reserved2{0U};
     };
 
-    /** @note 实测 64 字节、8 字节对齐、无隐式填充（尾填充由 @c Reserved2 吸收）。 */
     static_assert(Math::HasSizeAndAlign<SlideCommand, 64U, 8U>(), "扫掠命令必须是 64 字节，按 8 字节对齐");
     static_assert(offsetof(SlideCommand, From) == 0U, "字段偏移被冻结");
     static_assert(offsetof(SlideCommand, To) == 24U, "字段偏移被冻结");
@@ -321,7 +287,6 @@ namespace Cbl::Kernel::Contacts
         RawVector3 HitPoint{};
     };
 
-    /** @note 实测 48 字节、8 字节对齐、无隐式填充。 */
     static_assert(Math::HasSizeAndAlign<SweepHit, 48U, 8U>(), "扫掠命中必须是 48 字节，按 8 字节对齐");
     static_assert(offsetof(SweepHit, HasHit) == 0U, "字段偏移被冻结");
     static_assert(offsetof(SweepHit, NormalX) == 2U, "字段偏移被冻结");
@@ -356,7 +321,7 @@ namespace Cbl::Kernel::Contacts
         /** 命中处的步内分数 τ，1/2^20；未命中填 @ref FullTauRaw。 */
         std::uint32_t Tau{0U};
 
-        /** 本条记录的标志位，取值见 @ref ESlideFlag。 */
+        /** 本条记录的标志位，取值见 @ref SlideFlag。 */
         std::uint32_t Flags{0U};
 
         /** 本条命令被接触平面裁剪掉的位移量（非负），1/2^24 m。 */
@@ -366,7 +331,6 @@ namespace Cbl::Kernel::Contacts
         std::int64_t Recovered{0};
     };
 
-    /** @note 实测 80 字节、8 字节对齐、无隐式填充。 */
     static_assert(Math::HasSizeAndAlign<SlideLedgerEntry, 80U, 8U>(), "账本条目必须是 80 字节，按 8 字节对齐");
     static_assert(offsetof(SlideLedgerEntry, Requested) == 0U, "字段偏移被冻结");
     static_assert(offsetof(SlideLedgerEntry, Applied) == 24U, "字段偏移被冻结");
@@ -378,7 +342,7 @@ namespace Cbl::Kernel::Contacts
     static_assert(Math::IsPodContract<SlideLedgerEntry>(), "账本条目必须可平凡复制且标准布局");
 
     /**
-     * @brief 位移账本：逐次滑动记录 + 汇总；供 §14.1 A-2、回放对账与诊断。
+     * @brief 位移账本：逐次滑动记录 + 汇总。
      *
      * 汇总口径：@c RequestedMagnitude 是**本次滑动请求的初始位移模长**；@c AppliedMagnitude 是**结束时的
      * 净位移模长**；@c ClippedMagnitude 是各次投影裁剪与超限残留之和；@c RecoveredMagnitude 是去穿透总量。
@@ -406,13 +370,12 @@ namespace Cbl::Kernel::Contacts
         /** 去穿透位移总量，1/2^24 m。 */
         std::int64_t RecoveredMagnitude{0};
 
-        /** 汇总标志位，取值见 @ref ESlideFlag。 */
+        /** 汇总标志位，取值见 @ref SlideFlag。 */
         std::uint32_t Flags{0U};
 
         std::uint32_t Reserved{0U};
     };
 
-    /** @note 实测 768 字节、8 字节对齐。 */
     static_assert(Math::HasSizeAndAlign<DisplacementLedger, 768U, 8U>(), "位移账本必须是 768 字节，按 8 字节对齐");
     static_assert(offsetof(DisplacementLedger, EntryCount) == 720U, "字段偏移被冻结");
     static_assert(offsetof(DisplacementLedger, SweepCount) == 724U, "字段偏移被冻结");
@@ -466,7 +429,7 @@ namespace Cbl::Kernel::Contacts
         /** 已消费的宿主扫掠次数。 */
         std::uint32_t SweepCount{0U};
 
-        /** 当前阶段，取值见 @ref ESlidePhase。 */
+        /** 当前阶段，取值见 @ref SlidePhase。 */
         std::uint8_t Phase{0U};
 
         /** 本 tick 是否已尝试过台阶抬升（最多一次）。 */
@@ -474,14 +437,13 @@ namespace Cbl::Kernel::Contacts
 
         std::uint16_t Reserved0{0U};
 
-        /** 诊断标志位，取值见 @ref ESlideFlag。 */
+        /** 诊断标志位，取值见 @ref SlideFlag。 */
         std::uint32_t Flags{0U};
 
         /** 显式保留字段：占据 1000-1007 字节，吸收 8 字节对齐所需的隐式尾填充。 */
         std::uint64_t Reserved1{0U};
     };
 
-    /** @note 实测 1008 字节、8 字节对齐、无隐式填充（首尾填充分别由 Reserved2 / Reserved1 吸收）。 */
     static_assert(Math::HasSizeAndAlign<SlideState, 1008U, 8U>(), "滑动状态必须是 1008 字节，按 8 字节对齐");
     static_assert(offsetof(SlideState, Config) == 0U, "字段偏移被冻结");
     static_assert(offsetof(SlideState, Reserved2) == 36U, "字段偏移被冻结");
@@ -526,7 +488,7 @@ namespace Cbl::Kernel::Contacts
         /** 已消费的宿主扫掠次数。 */
         std::uint32_t SweepCount{0U};
 
-        /** 诊断标志位，取值见 @ref ESlideFlag。 */
+        /** 诊断标志位，取值见 @ref SlideFlag。 */
         std::uint32_t Flags{0U};
 
         /** 1 表示本 tick 滑动已结束；0 表示必须执行 @c Next 并再次调用 @ref ContinueSlide。 */
@@ -541,7 +503,6 @@ namespace Cbl::Kernel::Contacts
         std::uint32_t Reserved2{0U};
     };
 
-    /** @note 实测 152 字节、8 字节对齐、无隐式填充（尾填充由 @c Reserved2 吸收）。 */
     static_assert(Math::HasSizeAndAlign<SlideResult, 152U, 8U>(), "滑动结果必须是 152 字节，按 8 字节对齐");
     static_assert(offsetof(SlideResult, Position) == 0U, "字段偏移被冻结");
     static_assert(offsetof(SlideResult, Displacement) == 24U, "字段偏移被冻结");
@@ -558,15 +519,12 @@ namespace Cbl::Kernel::Contacts
     static_assert(Math::IsPodContract<SlideResult>(), "滑动结果必须可平凡复制且标准布局");
 
     /**
-     * @brief 传送事件（规范 §4 步骤 5.8 / §15.1）。
+     * @brief 传送事件。
      *
      * 位置是 1/2^24 m（宿主查询刻度）；内核在 @ref ApplyTeleport 里换算到规范化位置量子（1/4096 m）。
      *
-     * @warning **零几何下的终点校验（已获批准，待规范 §16.6 补写）**：规范 §16.4 的接口签名
-     *          @c ApplyTeleport(state, TeleportEvent, world) 需要几何世界，而内核禁止几何依赖。
-     *          因此终点校验结果由宿主预先查询并写入本事件：@ref ETeleportEndpoint::Clear 直接置位到 @c To，
-     *          @ref ETeleportEndpoint::Clamped 置位到宿主给出的 @c ClampedTo（内核不再二次插值），
-     *          @ref ETeleportEndpoint::Blocked 拒绝本次传送（保持原状态 + 置标志，供上层重试 / 取消）。
+     * @note 内核禁止几何依赖，终点校验结论由宿主预先查询并写入本事件；@ref TeleportEndpoint::Clamped 时
+     *       直接采用宿主给出的 @c ClampedTo，不再二次插值。
      */
     struct TeleportEvent
     {
@@ -582,13 +540,13 @@ namespace Cbl::Kernel::Contacts
         /** 宿主给出的重钳制终点，1/2^24 m；仅当 @c Endpoint == Clamped 时使用。 */
         RawVector3 ClampedTo{};
 
-        /** 速度策略，取值见 @ref ETeleportSpeedPolicy。 */
+        /** 速度策略，取值见 @ref TeleportSpeedPolicy。 */
         std::uint32_t SpeedPolicy{0U};
 
-        /** 传送起因，取值见 @ref ETeleportCause。 */
+        /** 传送起因，取值见 @ref TeleportCause。 */
         std::uint32_t Cause{0U};
 
-        /** 终点校验结论，取值见 @ref ETeleportEndpoint。 */
+        /** 终点校验结论，取值见 @ref TeleportEndpoint。 */
         std::uint8_t Endpoint{0U};
 
         std::uint8_t Reserved0{0U};
@@ -600,7 +558,6 @@ namespace Cbl::Kernel::Contacts
         std::uint32_t Reserved2{0U};
     };
 
-    /** @note 实测 96 字节、8 字节对齐、无隐式填充（尾填充由 @c Reserved2 吸收）。 */
     static_assert(Math::HasSizeAndAlign<TeleportEvent, 96U, 8U>(), "传送事件必须是 96 字节，按 8 字节对齐");
     static_assert(offsetof(TeleportEvent, Tick) == 0U, "字段偏移被冻结");
     static_assert(offsetof(TeleportEvent, From) == 8U, "字段偏移被冻结");
@@ -620,7 +577,7 @@ namespace Cbl::Kernel::Contacts
         /** 解算后的规范化状态；拒绝时与输入逐位相同。 */
         Physics::CanonicalState State{};
 
-        /** 诊断标志位，取值见 @ref ETeleportFlag。 */
+        /** 诊断标志位，取值见 @ref TeleportFlag。 */
         std::uint32_t Flags{0U};
 
         /** 1 表示状态被修改（@c Applied 或 @c SpeedReset）。 */
@@ -631,7 +588,6 @@ namespace Cbl::Kernel::Contacts
         std::uint16_t Reserved1{0U};
     };
 
-    /** @note 实测 56 字节、8 字节对齐。 */
     static_assert(Math::HasSizeAndAlign<TeleportResult, 56U, 8U>(), "传送结果必须是 56 字节，按 8 字节对齐");
     static_assert(offsetof(TeleportResult, State) == 0U, "字段偏移被冻结");
     static_assert(offsetof(TeleportResult, Flags) == 48U, "字段偏移被冻结");
@@ -639,19 +595,13 @@ namespace Cbl::Kernel::Contacts
     static_assert(Math::IsPodContract<TeleportResult>(), "传送结果必须可平凡复制且标准布局");
 
     /**
-     * @brief 装配滑动配置：皮肤 / 台阶 / 去穿透速率直接复用 @ref SupportPolicy，迭代上限默认 4、步长默认 1/60 s。
-     *
-     * @param InPolicy 支撑策略（§9）。
-     * @return 滑动配置。
+     * @brief 装配滑动配置：皮肤 / 台阶 / 去穿透速率复用 @ref SupportPolicy，迭代上限默认 4、步长默认 1/60 s。
      */
     [[nodiscard]] SlideConfig MakeSlideConfigFromSupportPolicy(const SupportPolicy& InPolicy) noexcept;
 
     /**
      * @brief 初始化本 tick 的滑动状态机。
      *
-     * @param InConfig 滑动配置。
-     * @param InStartPosition 本 tick 起始位置，1/2^24 m。
-     * @param InDesiredDisplacement 本 tick 期望位移（来自 @c EffectiveVelocity × dt），1/2^24 m。
      * @return 初始状态；@c MaxSlides == 0 或位移为零时直接进入 Done 并把全部位移记入裁剪量。
      */
     [[nodiscard]] SlideState MakeSlideState(const SlideConfig& InConfig,
@@ -660,42 +610,28 @@ namespace Cbl::Kernel::Contacts
 
     /**
      * @brief 取当前状态应发出的扫掠命令；状态已结束时返回零长度命令。
-     *
-     * @param InState 滑动状态。
-     * @return 扫掠命令。
      */
     [[nodiscard]] SlideCommand GetNextSlideCommand(const SlideState& InState) noexcept;
 
     /**
-     * @brief 计算第一条扫掠命令；与 @ref MakeSlideState + @ref GetNextSlideCommand 结果一致。
-     *
-     * @param InConfig 滑动配置。
-     * @param InStartPosition 本 tick 起始位置，1/2^24 m。
-     * @param InDesiredDisplacement 本 tick 期望位移，1/2^24 m。
-     * @return 第一条扫掠命令。
+     * @brief 计算第一条扫掠命令；等价于 @ref MakeSlideState 后取 @ref GetNextSlideCommand。
      */
     [[nodiscard]] SlideCommand BeginSlide(const SlideConfig& InConfig,
                                           const RawVector3& InStartPosition,
                                           const RawVector3& InDesiredDisplacement) noexcept;
 
     /**
-     * @brief 状态是否已结束。
-     *
-     * @param InState 滑动状态。
-     * @return 已结束（不再产生命令）返回 true。
+     * @brief 状态是否已结束（不再产生命令）。
      */
     [[nodiscard]] bool IsSlideDone(const SlideState& InState) noexcept;
 
     /**
      * @brief 用一次宿主扫掠结果推进状态机；纯整数、无异常、确定性。
      *
-     * 完整流程见文件头注释。函数会就地更新 @p InOutState（累加账本、推进位置、消耗扫掠计数），并返回
-     * 「下一条命令」或「已结束」。状态已结束时本函数是幂等的：不再改动账本，直接返回 Done。
+     * 函数就地更新 @p InOutState（累加账本、推进位置、消耗扫掠计数），并返回「下一条命令」或「已结束」。
+     * 状态已结束时幂等：不再改动账本，直接返回 Done。
      *
-     * @param InOutState 滑动状态；由 @ref MakeSlideState 初始化。
-     * @param InHit 宿主扫掠结果。
-     * @return 结果：@c Done == 1 表示结束，否则必须执行 @c Next 并再次调用。
-     * @pre @p InOutState 由 @ref MakeSlideState 构造；否则行为是「按当前字段推进」，不越界、不 UB。
+     * @pre @p InOutState 由 @ref MakeSlideState 构造；否则按当前字段推进，不越界、不 UB。
      */
     [[nodiscard]] SlideResult ContinueSlide(SlideState& InOutState, const SweepHit& InHit) noexcept;
 
@@ -703,19 +639,13 @@ namespace Cbl::Kernel::Contacts
      * @brief 解算一次传送：置位 + 终点校验结论 + 重钳制选择 + 速度策略。
      *
      * 纯函数；不读世界、不做几何查询。终点是否可通行由宿主在 @ref TeleportEvent::Endpoint 中给出。
-     *
-     * @param InState 传送前的规范化状态。
-     * @param InEvent 传送事件。
-     * @return 解算结果（新状态 + 标志）。
      */
     [[nodiscard]] TeleportResult ResolveTeleport(const Physics::CanonicalState& InState,
                                                  const TeleportEvent& InEvent) noexcept;
 
     /**
-     * @brief @ref ResolveTeleport 的状态视图（规范 §4 步骤 5.8 的「置位 + 终点校验 + 重钳制」）。
+     * @brief @ref ResolveTeleport 的状态视图。
      *
-     * @param InState 传送前的规范化状态。
-     * @param InEvent 传送事件。
      * @return 传送后的规范化状态；终点不可达时原样返回。
      */
     [[nodiscard]] Physics::CanonicalState ApplyTeleport(const Physics::CanonicalState& InState,

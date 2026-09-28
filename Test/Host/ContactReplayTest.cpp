@@ -4,12 +4,7 @@
 
 /**
  * @file ContactReplayTest.cpp
- * @brief M0-B / B6b 宿主一致性套件：**接触日志记录 / 回放**（N10）。
- *
- * 记录每步的「快照 + 输入」序列，重放时**不再做任何几何查询**、只喂回记录的快照，断言：
- *   - 状态哈希序列逐位一致；
- *   - 快照内容哈希（@c ComputeContentHash）与记录值一致；
- *   - 同一探针批在同一世界上重复产出的快照**逐字节相同**（适配器本身是确定性的）。
+ * @brief 接触日志记录 / 回放：重放只喂回记录的快照，不再做几何查询。
  */
 
 #include <Cbl/Tests/ContactSolveSupport.h>
@@ -30,7 +25,6 @@ namespace Cbl::Tests
 {
     namespace
     {
-        /** 一条记录：本步快照 + 上一步快照 + 输入 + 结果哈希。 */
         struct RecordedStep
         {
             Contacts::CollisionSnapshot Current{};
@@ -42,10 +36,7 @@ namespace Cbl::Tests
         };
 
         /**
-         * 用角色当前位置装配一个单探针批。
-         *
-         * 装配走测试替身的 @ref FillSingleProbeRequest（半径按 1/2^24 m 饱和收窄），
-         * 本函数只负责「角色位置 → 探针中心」这一步。
+         * @brief 用角色当前位置装配一个单探针批；半径经测试替身按 1/2^24 m 饱和收窄。
          */
         void BuildProbeBatch(const HostGeometry::ReferenceCharacter& InCharacter,
                              const HostGeometry::ReferenceCharacterConfig& InConfig,
@@ -53,12 +44,12 @@ namespace Cbl::Tests
         {
             const HostGeometry::KernelRaw3 center{GetCharacterProbeCenter(InCharacter, InConfig)};
             FillSingleProbeRequest(OutBatch,
-                                   Contacts::EShapeKind::Sphere,
+                                   Contacts::ShapeKind::Sphere,
                                    center,
                                    center,
                                    InConfig.ProbeRadius,
                                    0,
-                                   Contacts::EQueryKind::Overlap);
+                                   Contacts::QueryKind::Overlap);
         }
     }  // namespace
 
@@ -86,12 +77,12 @@ namespace Cbl::Tests
         std::vector<RecordedStep> log;
         log.reserve(90U);
 
-        Physics::CanonicalStateSpec initial_spec{};
-        initial_spec.PositionX = -6.0;
-        initial_spec.PositionY = 0.0;
-        initial_spec.PositionZ = 0.3;
-        initial_spec.MassKilograms = 80.0;
-        const Physics::CanonicalState initial_state{Physics::MakeCanonicalState(initial_spec)};
+        Physics::CanonicalStateSpec InitialSpec{};
+        InitialSpec.PositionX = -6.0;
+        InitialSpec.PositionY = 0.0;
+        InitialSpec.PositionZ = 0.3;
+        InitialSpec.MassKilograms = 80.0;
+        const Physics::CanonicalState InitialState{Physics::MakeCanonicalState(InitialSpec)};
 
         for (std::uint32_t step = 0U; step < 90U; ++step)
         {
@@ -122,7 +113,7 @@ namespace Cbl::Tests
         }
 
         // 重放：不碰世界、不做几何查询，只按记录的「快照 + 输入」重新跑内核。
-        Physics::CanonicalState state{initial_state};
+        Physics::CanonicalState state{InitialState};
         Physics::WorkingState working{};
         std::vector<std::uint64_t> replayed;
         replayed.reserve(log.size());
@@ -147,7 +138,6 @@ namespace Cbl::Tests
             replayed.push_back(Replay::HashState(state, 0U));
         }
 
-        // 序列完全一致。
         ASSERT_EQ(replayed.size(), log.size());
         for (std::size_t step = 0U; step < log.size(); ++step)
         {
@@ -166,8 +156,8 @@ namespace Cbl::Tests
         {
             batch.ActorId[index] = index;
             batch.ProbeIndex[index] = index;
-            batch.Role[index] = Contacts::EProbeRole::ContactProbe;
-            batch.ShapeKind[index] = Contacts::EShapeKind::Sphere;
+            batch.Role[index] = Contacts::ProbeRole::ContactProbe;
+            batch.ShapeKind[index] = Contacts::ShapeKind::Sphere;
             batch.Radius[index] = HostGeometry::SaturateToInt32(ProbeRadiusRaw);
             batch.PositionX[index] = RawMeters(static_cast<std::int64_t>(index) * 2);
             batch.PositionY[index] = 0;
@@ -175,7 +165,7 @@ namespace Cbl::Tests
             batch.PreviousPositionX[index] = batch.PositionX[index];
             batch.PreviousPositionY[index] = 0;
             batch.PreviousPositionZ[index] = RawQuarter(1);
-            batch.QueryKind[index] = Contacts::EQueryKind::Overlap;
+            batch.QueryKind[index] = Contacts::QueryKind::Overlap;
         }
 
         Contacts::CollisionSnapshot first{};

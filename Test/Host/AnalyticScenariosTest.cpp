@@ -4,14 +4,9 @@
 
 /**
  * @file AnalyticScenariosTest.cpp
- * @brief M0-B / B6b 宿主一致性套件：**解析场景**（每个场景都有闭式期望值）。
+ * @brief 解析场景测试：每个场景都有闭式期望值。
  *
- * 覆盖：平地、斜坡（含恰好 45° 边界与超限拒绝）、楼梯（MaxStepHeight 内 / 外）、
- * 深角（90° 内角）、薄墙 + 8 m/s 高速（不隧穿）、移动平台（匀速 / 加速）、
- * 天花板 / 悬垂（顶撞）、窄缝、碎块场。
- *
- * 期望值的来源都是闭式几何（距离 / τ / 法线），断言容差取一个量化量子：
- * 法线 2^−15、τ 2^−20、穿透与位置 2^−24。
+ * 期望值来自闭式几何（距离 / τ / 法线），断言容差取一个量化量子：法线 2^−15、τ 2^−20、穿透与位置 2^−24。
  */
 
 #include <Cbl/Tests/GeometryGenerators.h>
@@ -69,12 +64,12 @@ namespace Cbl::Tests
         // 以便下面断言「下标确实被带进了接触键」而不是断言默认值 0。
         Contacts::ProbeRequestBatch batch{};
         FillSingleProbeRequest(batch,
-                               Contacts::EShapeKind::Sphere,
+                               Contacts::ShapeKind::Sphere,
                                Raw3(0, 0, RawQuarter(1)),
                                Raw3(0, 0, RawQuarter(1)),
                                ProbeRadiusRaw,
                                0,
-                               Contacts::EQueryKind::Overlap,
+                               Contacts::QueryKind::Overlap,
                                3U);
 
         Contacts::CollisionSnapshot snapshot{};
@@ -82,7 +77,7 @@ namespace Cbl::Tests
 
         EXPECT_EQ(report.Requests, 1U);
         EXPECT_EQ(report.ContactsWritten, 1U);
-        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), Contacts::ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), Contacts::SnapshotError::None);
         EXPECT_EQ(snapshot.ContactCount, 1U);
         const Contacts::ActorContacts contacts{Contacts::GetActorContacts(snapshot, 0U)};
         ASSERT_EQ(contacts.Count, 1U);
@@ -90,7 +85,7 @@ namespace Cbl::Tests
         EXPECT_EQ(contacts.Hot[0].Key.PrimitiveId, 1U);
         EXPECT_EQ(contacts.Hot[0].Tau, 1U << Contacts::TauFractionBits);
         EXPECT_GT(contacts.Cold[0].Flags & FlagSupportCapable, 0U);
-        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, Contacts::ESnapshotFlag::HasStableIds));
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, Contacts::SnapshotFlag::HasStableIds));
     }
 
     TEST(HostAnalytic, FlatGroundSweepTauIsAnalytic)
@@ -119,18 +114,18 @@ namespace Cbl::Tests
         HostGeometry::RefContactBuffer contacts{};
         HostGeometry::OverlapSphere(world, Raw3(RawMeters(2), 0, RawMeters(2)), RawFraction(1, 10), contacts);
         ASSERT_EQ(contacts.Count, 1U);
-        const double inverse_root_two{1.0 / std::sqrt(2.0)};
-        EXPECT_NEAR(Contacts::DequantizeNormalAxis(contacts.Contacts[0].NormalX), -inverse_root_two, NormalTolerance);
-        EXPECT_NEAR(Contacts::DequantizeNormalAxis(contacts.Contacts[0].NormalZ), inverse_root_two, NormalTolerance);
+        const double InverseRootTwo{1.0 / std::sqrt(2.0)};
+        EXPECT_NEAR(Contacts::DequantizeNormalAxis(contacts.Contacts[0].NormalX), -InverseRootTwo, NormalTolerance);
+        EXPECT_NEAR(Contacts::DequantizeNormalAxis(contacts.Contacts[0].NormalZ), InverseRootTwo, NormalTolerance);
         EXPECT_NEAR(Contacts::DequantizePenetration(static_cast<std::int32_t>(contacts.Contacts[0].Penetration)),
                     0.1,
                     LengthTolerance);
 
-        // 恰好 45° 的聚合法线余弦 = 23170，与策略阈值相等 ⇒ **不得**判为应滑落。
+        // 恰好 45° 的聚合法线余弦 = 23170，与策略阈值相等，不得判为应滑落。
         const Contacts::SupportPolicy policy{Contacts::MakeDefaultSupportPolicy()};
         EXPECT_EQ(policy.MaxSlopeCosRaw, 23170);
         Contacts::CollisionSnapshot snapshot{};
-        ASSERT_EQ(PushRefContact(snapshot, 0U, contacts.Contacts[0], 0U), Contacts::EContactPushResult::Added);
+        ASSERT_EQ(PushRefContact(snapshot, 0U, contacts.Contacts[0], 0U), Contacts::ContactPushResult::Added);
         Contacts::SupportFrame frame{};
         const Contacts::SupportContext context{
             HostGeometry::MakeSupportContext(world, Physics::VelocityVector{}, true)};
@@ -138,15 +133,15 @@ namespace Cbl::Tests
         const Contacts::ActorContacts segment{Contacts::GetActorContacts(snapshot, 0U)};
         (void)Contacts::AggregateSupport(segment, segment, policy, frame, context);
         EXPECT_EQ(frame.MaxSlopeCosRaw, 23170);
-        EXPECT_FALSE(Contacts::HasSupportFlag(frame.Flags, Contacts::ESupportFlag::SlopeRejected));
+        EXPECT_FALSE(Contacts::HasSupportFlag(frame.Flags, Contacts::SupportFlag::SlopeRejected));
 
         // 扫掠命中法线同样等于坡面法线（解析面命中，不走细分回退）。
         const Contacts::SweepHit hit{HostGeometry::SweepSphere(
             world, Raw3(RawMeters(2), 0, RawMeters(3)), Raw3(RawMeters(2), 0, RawMeters(2)), RawFraction(1, 10))};
         ASSERT_EQ(hit.HasHit, 1U);
         const std::array<double, 3U> normal{NormalOf(hit)};
-        EXPECT_NEAR(normal[0], -inverse_root_two, NormalTolerance);
-        EXPECT_NEAR(normal[2], inverse_root_two, NormalTolerance);
+        EXPECT_NEAR(normal[0], -InverseRootTwo, NormalTolerance);
+        EXPECT_NEAR(normal[2], InverseRootTwo, NormalTolerance);
     }
 
     TEST(HostAnalytic, SteepRampIsSlopeRejected)
@@ -161,14 +156,14 @@ namespace Cbl::Tests
         const HostGeometry::ReferenceCharacterConfig config{
             HostGeometry::MakeReferenceCharacterConfig(80.0, RawFraction(1, 10))};
         Contacts::CollisionSnapshot snapshot{};
-        ASSERT_EQ(PushRefContact(snapshot, 0U, contacts.Contacts[0], 0U), Contacts::EContactPushResult::Added);
+        ASSERT_EQ(PushRefContact(snapshot, 0U, contacts.Contacts[0], 0U), Contacts::ContactPushResult::Added);
         Contacts::SupportFrame frame{};
         const Contacts::SupportContext context{
             HostGeometry::MakeSupportContext(world, Physics::VelocityVector{}, true)};
         const Contacts::ActorContacts segment{Contacts::GetActorContacts(snapshot, 0U)};
         (void)Contacts::AggregateSupport(segment, segment, config.Support, frame, context);
         EXPECT_LT(frame.MaxSlopeCosRaw, config.Support.MaxSlopeCosRaw);
-        EXPECT_TRUE(Contacts::HasSupportFlag(frame.Flags, Contacts::ESupportFlag::SlopeRejected));
+        EXPECT_TRUE(Contacts::HasSupportFlag(frame.Flags, Contacts::SupportFlag::SlopeRejected));
     }
 
     // ===== 楼梯：MaxStepHeight 内 / 外 =====
@@ -184,8 +179,8 @@ namespace Cbl::Tests
         const Contacts::SlideResult result{
             RunSlide(world, config, Raw3(0, 0, RawFraction(3, 10)), Raw3(RawMeters(4), 0, 0), ProbeRadiusRaw)};
 
-        EXPECT_TRUE(Contacts::HasSlideFlag(result.Flags, Contacts::ESlideFlag::StepUp));
-        EXPECT_FALSE(Contacts::HasSlideFlag(result.Flags, Contacts::ESlideFlag::StepRejected));
+        EXPECT_TRUE(Contacts::HasSlideFlag(result.Flags, Contacts::SlideFlag::StepUp));
+        EXPECT_FALSE(Contacts::HasSlideFlag(result.Flags, Contacts::SlideFlag::StepRejected));
         std::printf("HOSTSCENARIO stairs_in.final_x_measured=%.6f sweeps=%u\n",
                     Contacts::DequantizeContactPosition(result.Position.X),
                     static_cast<unsigned>(result.SweepCount));
@@ -203,8 +198,8 @@ namespace Cbl::Tests
         const Contacts::SlideResult result{
             RunSlide(world, config, Raw3(0, 0, RawFraction(3, 10)), Raw3(RawMeters(4), 0, 0), ProbeRadiusRaw)};
 
-        EXPECT_TRUE(Contacts::HasSlideFlag(result.Flags, Contacts::ESlideFlag::StepRejected));
-        EXPECT_FALSE(Contacts::HasSlideFlag(result.Flags, Contacts::ESlideFlag::StepUp));
+        EXPECT_TRUE(Contacts::HasSlideFlag(result.Flags, Contacts::SlideFlag::StepRejected));
+        EXPECT_FALSE(Contacts::HasSlideFlag(result.Flags, Contacts::SlideFlag::StepUp));
         // 回退后沿原始命中滑走：立面法线 (-1,0,0) 把剩余位移全裁掉。
         EXPECT_LT(Contacts::DequantizeContactPosition(result.Position.X), 1.8);
     }
@@ -236,11 +231,11 @@ namespace Cbl::Tests
             Contacts::MakeSlideConfigFromSupportPolicy(Contacts::MakeDefaultSupportPolicy())};
         const Contacts::SlideResult result{RunSlide(
             world, config, Raw3(RawMeters(1), 0, RawMeters(1)), Raw3(RawMeters(8), 0, 0), RawFraction(5, 100))};
-        const double final_x{Contacts::DequantizeContactPosition(result.Position.X)};
-        std::printf("HOSTSCENARIO thin_wall.final_x_measured=%.6f wall_x=2.000000\n", final_x);
-        EXPECT_LT(final_x, 1.96);
-        EXPECT_GT(final_x, 1.80);
-        EXPECT_TRUE(Contacts::HasSlideFlag(result.Flags, Contacts::ESlideFlag::Clipped));
+        const double FinalX{Contacts::DequantizeContactPosition(result.Position.X)};
+        std::printf("HOSTSCENARIO thin_wall.final_x_measured=%.6f wall_x=2.000000\n", FinalX);
+        EXPECT_LT(FinalX, 1.96);
+        EXPECT_GT(FinalX, 1.80);
+        EXPECT_TRUE(Contacts::HasSlideFlag(result.Flags, Contacts::SlideFlag::Clipped));
     }
 
     TEST(HostAnalytic, EightMetresPerSecondPerFrameDoesNotTunnel)
@@ -257,18 +252,18 @@ namespace Cbl::Tests
         // 每帧 8/60 m；60 帧共 8 m。若宿主只做末端重叠，0.133 m 的步长会直接跳过 0.02 m 薄墙。
         HostGeometry::KernelRaw3 position{RawMeters(1), 0, RawMeters(1)};
         const HostGeometry::KernelRaw3 step{RawFraction(8, 60), 0, 0};
-        double max_x{0.0};
+        double MaxX{0.0};
         for (std::uint32_t frame = 0U; frame < 60U; ++frame)
         {
             const Contacts::SlideResult result{RunSlide(world, config, position, step, RawFraction(5, 100))};
             position = result.Position;
             const double x{Contacts::DequantizeContactPosition(position.X)};
-            if (x > max_x)
+            if (x > MaxX)
             {
-                max_x = x;
+                MaxX = x;
             }
         }
-        EXPECT_LT(max_x, 2.0);
+        EXPECT_LT(MaxX, 2.0);
         EXPECT_NEAR(Contacts::DequantizeContactPosition(position.X), 1.92, 0.05);
     }
 
@@ -334,14 +329,14 @@ namespace Cbl::Tests
         const HostGeometry::ReferenceCharacterConfig config{
             HostGeometry::MakeReferenceCharacterConfig(80.0, ProbeRadiusRaw)};
         const Physics::MediumResponse medium{HostGeometry::MakeStandardGravity()};
-        const Physics::ImpulseVector no_impulse{};
+        const Physics::ImpulseVector NoImpulse{};
         HostGeometry::ReferenceCharacter character{MakeCharacterAt(0.0, 0.0, 0.3)};
         const double acceleration{1.0};  // 1 m/s²
-        double surface_velocity{0.0};
-        double final_velocity{0.0};
+        double SurfaceVelocity{0.0};
+        double FinalVelocity{0.0};
         for (std::uint32_t frame = 0U; frame < 30U; ++frame)
         {
-            surface_velocity = acceleration * static_cast<double>(frame + 1U) / 60.0;
+            SurfaceVelocity = acceleration * static_cast<double>(frame + 1U) / 60.0;
             HostGeometry::ReferenceWorld world{};
             ASSERT_TRUE(HostGeometry::AddBox(world,
                                              Raw3(-RawMeters(10), -RawMeters(10), -RawMeters(1)),
@@ -349,12 +344,12 @@ namespace Cbl::Tests
                                              1U,
                                              0U,
                                              static_cast<std::uint16_t>(FlagSupportCapable | FlagDynamic),
-                                             Raw3(static_cast<std::int64_t>(surface_velocity * 65536.0), 0, 0)));
-            (void)HostGeometry::StepReferenceCharacter(character, world, config, no_impulse, medium, 1.0e9);
-            final_velocity = Physics::GetVelocity(character.State).X;
+                                             Raw3(static_cast<std::int64_t>(SurfaceVelocity * 65536.0), 0, 0)));
+            (void)HostGeometry::StepReferenceCharacter(character, world, config, NoImpulse, medium, 1.0e9);
+            FinalVelocity = Physics::GetVelocity(character.State).X;
         }
         // 摩擦把角色带向表面速度；30 帧（0.5 s）足够追上 0.5 m/s。
-        EXPECT_NEAR(final_velocity, surface_velocity, 0.06);
+        EXPECT_NEAR(FinalVelocity, SurfaceVelocity, 0.06);
     }
 
     // ===== 天花板 / 悬垂 =====

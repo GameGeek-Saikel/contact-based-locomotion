@@ -4,13 +4,10 @@
 
 /**
  * @file TestSimulation.h
- * @brief 测试用的单实体步进器（浮点 / 定点各一）与脚本驱动，按**恒定物理率**推进。
+ * @brief 测试用的单实体步进器（浮点 / 定点各一）与脚本驱动，按恒定物理率推进。
  *
- * 语义分工：
- *   - \c AdvancePhysicsStep 推进一个恒定物理步（步长来自 GetPhysicsDelta，与提交率无关）；
- *   - \c AdvanceTick 按闭式调度跑该 tick 应当跑的物理步数，然后推进 tick 序号。
- * 因此「同一总时长、不同提交率」会得到完全相同的物理步序列；@ref RunScheduledScript
- * 把这个调度循环与「每物理步折叠一次状态哈希」固定成一条公共驱动，用例只提供冲量脚本。
+ * @c AdvanceTick 按闭式调度跑该 tick 应当跑的物理步数，物理步序列只由物理率与总时长决定，
+ * 因此「同一总时长、不同提交率」得到完全相同的物理步序列。
  */
 
 #pragma once
@@ -31,13 +28,10 @@
 
 namespace Cbl::Tests
 {
-    /** 测试默认质量，单位 kg。 */
     inline constexpr double TestMassKilograms{80.0};
 
-    /** 测试默认重力，单位 m/s²。 */
     inline constexpr double TestGravity{9.81};
 
-    /** @return 真空介质：无重力、无阻尼。 */
     [[nodiscard]] inline Physics::MediumResponse MakeVacuumMedium() noexcept
     {
         Physics::MediumResponse medium{};
@@ -45,7 +39,6 @@ namespace Cbl::Tests
         return medium;
     }
 
-    /** @return 只有重力的介质（默认 9.81 m/s²、无阻尼）。 */
     [[nodiscard]] inline Physics::MediumResponse MakeGravityMedium(double InGravity = 9.81) noexcept
     {
         Physics::MediumResponse medium{};
@@ -54,7 +47,6 @@ namespace Cbl::Tests
         return medium;
     }
 
-    /** @return 默认物理率（60 Hz）。 */
     [[nodiscard]] inline Time::PhysicsConfig MakeDefaultPhysics() noexcept
     {
         return Time::PhysicsConfig{Time::DefaultPhysicsStepsPerSecond};
@@ -63,8 +55,8 @@ namespace Cbl::Tests
     /**
      * @return 静止在原点、质量为 @p InMassKilograms 的规范化状态。
      *
-     * 不变式：位置、速度、偏航率与方向全为初始值——「静止」在这里是可断言的强语义，
-     * 不是「差不多没动」。需要非零初速时用 @ref MakeMovingState。
+     * 不变式：位置、速度、偏航率与方向全为初始值——「静止」是可断言的强语义。需要非零
+     * 初速时用 @ref MakeMovingState。
      */
     [[nodiscard]] inline Physics::CanonicalState MakeRestState(double InMassKilograms = TestMassKilograms) noexcept
     {
@@ -74,9 +66,9 @@ namespace Cbl::Tests
     }
 
     /**
-     * @return 以 @p InSpeed 沿 +X 起步、质量为 @p InMassKilograms 的规范化状态。
+     * @return 以 @p InSpeed 沿 +X 起步的规范化状态。
      *
-     * 注意：@c Speed 是标量、方向是逐轴 Q0.15，因此**重建**出来的速度略小于 @p InSpeed
+     * 注意：@c Speed 是标量、方向是逐轴 Q0.15，因此重建出来的速度略小于 @p InSpeed
      * （单位方向模长最大 32767/32768）。断言初速时必须用 @ref Physics::GetVelocity 的重建值。
      */
     [[nodiscard]] inline Physics::CanonicalState MakeMovingState(double InSpeed,
@@ -91,14 +83,8 @@ namespace Cbl::Tests
     /**
      * @brief 周期性脚本冲量：物理步编号能被 @p InPeriod 整除时给出 @c (InX, InZ)，其余步为零。
      *
-     * 不变式：冲量**只**由物理步编号决定，与提交 tick、提交率无关——这正是
-     * 「提交率不改变轨迹」的公共前提；任何把 tick 编号混进冲量的写法都会让该断言失效。
-     *
-     * @param InPhysicsStep 物理步编号（从 0 开始）。
-     * @param InPeriod 冲量周期，单位物理步；取 0 时每一步都给冲量。
-     * @param InX X 分量，单位 N·s。
-     * @param InZ Z 分量，单位 N·s。
-     * @return 该物理步的冲量。
+     * 不变式：冲量只由物理步编号决定，与提交 tick / 提交率无关；把 tick 编号混进冲量会让
+     * 「提交率不改变轨迹」的断言失效。@p InPeriod 取 0 时每一步都给冲量。
      */
     [[nodiscard]] inline Physics::ImpulseVector MakeScriptImpulse(std::uint64_t InPhysicsStep,
                                                                   std::uint64_t InPeriod,
@@ -115,19 +101,19 @@ namespace Cbl::Tests
     }
 
     /** 单实体步进器（浮点工位层）。 */
-    class TStepper
+    class StepperType
     {
     public:
-        TStepper(const Physics::CanonicalState& InInitial,
-                 const Time::TickConfig& InTick,
-                 const Time::PhysicsConfig& InPhysics = MakeDefaultPhysics()) noexcept
+        StepperType(const Physics::CanonicalState& InInitial,
+                    const Time::TickConfig& InTick,
+                    const Time::PhysicsConfig& InPhysics = MakeDefaultPhysics()) noexcept
             : State(InInitial),
               Tick(InTick),
               Physics(InPhysics)
         {
         }
 
-        /** 推进一个**恒定物理步**。 */
+        /** 推进一个恒定物理步。 */
         void AdvancePhysicsStep(const Physics::ImpulseVector& InImpulse,
                                 const Physics::MediumResponse& InMedium,
                                 double InPowerBudget) noexcept
@@ -147,7 +133,7 @@ namespace Cbl::Tests
             ++PhysicsStep;
         }
 
-        /** 推进一个提交 tick：按闭式调度跑该 tick 的物理步，然后 tick 序号 +1。 */
+        /** 推进一个提交 tick：按闭式调度跑该 tick 的物理步。 */
         void AdvanceTick(const Physics::ImpulseVector& InImpulse,
                          const Physics::MediumResponse& InMedium,
                          double InPowerBudget) noexcept
@@ -161,7 +147,6 @@ namespace Cbl::Tests
             ++TickIndex;
         }
 
-        /** 恢复到某个快照（回滚测试用）。 */
         void Restore(const Physics::CanonicalState& InState,
                      const Physics::WorkingState& InWorking,
                      std::uint64_t InPhysicsStep) noexcept
@@ -171,25 +156,19 @@ namespace Cbl::Tests
             PhysicsStep = InPhysicsStep;
         }
 
-        /** @return 当前规范化状态。 */
         [[nodiscard]] const Physics::CanonicalState& GetState() const noexcept { return State; }
 
-        /** @return 当前工位层。 */
         [[nodiscard]] const Physics::WorkingState& GetWorking() const noexcept { return Working; }
 
-        /** @return 已推进的物理步数。 */
         [[nodiscard]] std::uint64_t GetPhysicsStep() const noexcept { return PhysicsStep; }
 
-        /** @return 已推进的提交 tick 数。 */
         [[nodiscard]] std::uint64_t GetTickIndex() const noexcept { return TickIndex; }
 
-        /** @return 构造时给定的提交率配置。 */
         [[nodiscard]] const Time::TickConfig& GetTickConfig() const noexcept { return Tick; }
 
-        /** @return 构造时给定的物理率配置。 */
         [[nodiscard]] const Time::PhysicsConfig& GetPhysicsConfig() const noexcept { return Physics; }
 
-        /** @return 当前状态哈希（以 0 为种子）。 */
+        /** @return 当前状态哈希（种子 0）。 */
         [[nodiscard]] std::uint64_t GetStateHash() const noexcept { return Replay::HashState(State, 0U); }
 
     private:
@@ -217,7 +196,7 @@ namespace Cbl::Tests
         /**
          * @brief 推进一个恒定物理步。
          *
-         * 定点路径按 §7.1 只吃已授权冲量，没有能量预算字段，因此本函数不接 budget 参数。
+         * 定点路径只吃已授权冲量，没有能量预算字段，因此本函数不接 budget 参数。
          */
         void AdvancePhysicsStep(const Physics::ImpulseVector& InImpulse,
                                 const Physics::MediumResponse& InMedium) noexcept
@@ -236,7 +215,6 @@ namespace Cbl::Tests
             ++PhysicsStep;
         }
 
-        /** 推进一个提交 tick。 */
         void AdvanceTick(const Physics::ImpulseVector& InImpulse, const Physics::MediumResponse& InMedium) noexcept
         {
             const std::uint32_t steps{
@@ -248,25 +226,19 @@ namespace Cbl::Tests
             ++TickIndex;
         }
 
-        /** @return 当前规范化状态。 */
         [[nodiscard]] const Physics::CanonicalState& GetState() const noexcept { return State; }
 
-        /** @return 当前定点工位层。 */
         [[nodiscard]] const Physics::FixedWorkingState& GetWorking() const noexcept { return Working; }
 
-        /** @return 已推进的物理步数。 */
         [[nodiscard]] std::uint64_t GetPhysicsStep() const noexcept { return PhysicsStep; }
 
-        /** @return 已推进的提交 tick 数。 */
         [[nodiscard]] std::uint64_t GetTickIndex() const noexcept { return TickIndex; }
 
-        /** @return 构造时给定的提交率配置。 */
         [[nodiscard]] const Time::TickConfig& GetTickConfig() const noexcept { return Tick; }
 
-        /** @return 构造时给定的物理率配置。 */
         [[nodiscard]] const Time::PhysicsConfig& GetPhysicsConfig() const noexcept { return Physics; }
 
-        /** @return 当前状态哈希（以 0 为种子）。 */
+        /** @return 当前状态哈希（种子 0）。 */
         [[nodiscard]] std::uint64_t GetStateHash() const noexcept { return Replay::HashState(State, 0U); }
 
     private:
@@ -281,10 +253,10 @@ namespace Cbl::Tests
     /**
      * @brief 推进一个物理步：浮点路径吃能量预算，定点路径没有该字段。
      *
-     * 这是两条工位路径在测试侧**唯一**的调用差异；把差异收敛到这两个重载，
-     * 用例才能写成同一个模板体（@c TYPED_TEST）。
+     * 这是两条工位路径在测试侧唯一的调用差异；把差异收敛到这两个重载，用例才能写成同一个
+     * 模板体（@c TYPED_TEST）。
      */
-    inline void AdvanceStepper(TStepper& InOutStepper,
+    inline void AdvanceStepper(StepperType& InOutStepper,
                                const Physics::ImpulseVector& InImpulse,
                                const Physics::MediumResponse& InMedium,
                                double InPowerBudgetWatts) noexcept
@@ -292,7 +264,7 @@ namespace Cbl::Tests
         InOutStepper.AdvancePhysicsStep(InImpulse, InMedium, InPowerBudgetWatts);
     }
 
-    /** @copydoc AdvanceStepper(TStepper&, const Physics::ImpulseVector&, const Physics::MediumResponse&, double) */
+    /** @copydoc AdvanceStepper(StepperType&, const Physics::ImpulseVector&, const Physics::MediumResponse&, double) */
     inline void AdvanceStepper(TFixedStepper& InOutStepper,
                                const Physics::ImpulseVector& InImpulse,
                                const Physics::MediumResponse& InMedium,
@@ -304,24 +276,15 @@ namespace Cbl::Tests
     /**
      * @brief 按闭式调度推进提交 tick，并在每个物理步之后折叠一次状态哈希。
      *
-     * 不变式：每个 tick 只决定「要跑几个物理步」（@ref Time::GetPhysicsStepsForTick），
-     * 物理步序列本身只由物理率与总时长决定；因此同一总时长下不同提交率必须折叠出同一哈希。
-     *
-     * @tparam TStepper 步进器类型（@ref TStepper 或 @ref TFixedStepper）。
-     * @tparam TImpulseAt 可调用对象：@c std::uint64_t 物理步编号 → @ref Physics::ImpulseVector。
-     * @param InOutStepper 步进器，原地推进。
-     * @param InTickCount 要推进的提交 tick 数。
-     * @param InMedium 介质。
-     * @param InPowerBudgetWatts 能量预算；定点路径忽略。
-     * @param InImpulseAt 冲量脚本。
-     * @return 逐物理步折叠的状态哈希（种子 0）。
+     * 不变式：每个 tick 只决定要跑几个物理步，物理步序列本身只由物理率与总时长决定；
+     * 因此同一总时长下不同提交率必须折叠出同一哈希。
      */
-    template<typename TStepper, typename TImpulseAt>
-    [[nodiscard]] inline std::uint64_t RunScheduledScript(TStepper& InOutStepper,
+    template<typename StepperType, typename ImpulseAtType>
+    [[nodiscard]] inline std::uint64_t RunScheduledScript(StepperType& InOutStepper,
                                                           std::uint64_t InTickCount,
                                                           const Physics::MediumResponse& InMedium,
                                                           double InPowerBudgetWatts,
-                                                          TImpulseAt InImpulseAt) noexcept
+                                                          ImpulseAtType InImpulseAt) noexcept
     {
         std::uint64_t seed{0U};
         for (std::uint64_t tick = 0U; tick < InTickCount; ++tick)
@@ -341,15 +304,10 @@ namespace Cbl::Tests
     class TStepperTypeNames
     {
     public:
-        /**
-         * @tparam TStepper 步进器类型。
-         * @param InIndex 类型在类型列表中的下标；本生成器不依赖它。
-         * @return 该类型的短名。
-         */
-        template<typename TStepper> static std::string GetName(int InIndex)
+        template<typename StepperType> static std::string GetName(int InIndex)
         {
             (void)InIndex;
-            return std::is_same_v<TStepper, TFixedStepper> ? "FixedPoint" : "FloatingPoint";
+            return std::is_same_v<StepperType, TFixedStepper> ? "FixedPoint" : "FloatingPoint";
         }
     };
 }  // namespace Cbl::Tests

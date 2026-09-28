@@ -16,49 +16,49 @@
 
 namespace Cbl::Tests
 {
+    using Ecs::ComponentId;
+    using Ecs::ComponentSchemaError;
     using Ecs::ComponentSchemas;
-    using Ecs::EComponentId;
-    using Ecs::EComponentSchemaError;
     using Ecs::FindComponentSchema;
     using Ecs::ToAccessBit;
     using Ecs::ValidateComponentSchemas;
 
     TEST(ComponentSchema, TableIsSelfConsistent)
     {
-        EXPECT_EQ(ValidateComponentSchemas(), EComponentSchemaError::None);
+        EXPECT_EQ(ValidateComponentSchemas(), ComponentSchemaError::None);
         EXPECT_EQ(ComponentSchemas.size(), 2U);
     }
 
     TEST(ComponentSchema, IdsAreAppendOnlyAndOrdered)
     {
-        EXPECT_LT(static_cast<std::uint16_t>(EComponentId::CanonicalState),
-                  static_cast<std::uint16_t>(EComponentId::InputSnapshot));
-        EXPECT_LT(static_cast<std::uint16_t>(EComponentId::InputSnapshot),
-                  static_cast<std::uint16_t>(EComponentId::Count));
+        EXPECT_LT(static_cast<std::uint16_t>(ComponentId::CanonicalState),
+                  static_cast<std::uint16_t>(ComponentId::InputSnapshot));
+        EXPECT_LT(static_cast<std::uint16_t>(ComponentId::InputSnapshot),
+                  static_cast<std::uint16_t>(ComponentId::Count));
     }
 
     TEST(ComponentSchema, LayoutMatchesFrozenSizes)
     {
-        const Ecs::ComponentSchema* state{FindComponentSchema(EComponentId::CanonicalState)};
+        const Ecs::ComponentSchema* state{FindComponentSchema(ComponentId::CanonicalState)};
         ASSERT_NE(state, nullptr);
         EXPECT_EQ(state->SizeBytes, 48U);
         EXPECT_EQ(state->AlignBytes, 8U);
-        EXPECT_TRUE(state->bTriviallyCopyable);
-        EXPECT_TRUE(state->bStandardLayout);
-        EXPECT_TRUE(state->bCanonicalSerializable);
+        EXPECT_TRUE(state->TriviallyCopyable);
+        EXPECT_TRUE(state->StandardLayout);
+        EXPECT_TRUE(state->CanonicalSerializable);
 
-        const Ecs::ComponentSchema* input{FindComponentSchema(EComponentId::InputSnapshot)};
+        const Ecs::ComponentSchema* input{FindComponentSchema(ComponentId::InputSnapshot)};
         ASSERT_NE(input, nullptr);
         EXPECT_EQ(input->SizeBytes, 8U);
         EXPECT_EQ(input->AlignBytes, 2U);
 
-        EXPECT_EQ(FindComponentSchema(EComponentId::None), nullptr);
+        EXPECT_EQ(FindComponentSchema(ComponentId::None), nullptr);
     }
 
     TEST(ComponentSchema, AccessBitsAreDistinct)
     {
-        const Ecs::TAccessMask canonical{ToAccessBit(EComponentId::CanonicalState)};
-        const Ecs::TAccessMask input{ToAccessBit(EComponentId::InputSnapshot)};
+        const Ecs::AccessMask canonical{ToAccessBit(ComponentId::CanonicalState)};
+        const Ecs::AccessMask input{ToAccessBit(ComponentId::InputSnapshot)};
         EXPECT_NE(canonical, input);
         EXPECT_EQ(canonical & input, 0U);
     }

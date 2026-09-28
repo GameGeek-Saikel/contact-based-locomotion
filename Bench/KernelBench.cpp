@@ -6,20 +6,9 @@
  * @file KernelBench.cpp
  * @brief CBL 内核微基准：单步成本、AoS 批量吞吐、缓存等效带宽与多线程扩展性。
  *
- * 计时纪律：
- *   - 只用 std::chrono::steady_clock，不引入任何第三方基准框架；
- *   - 每轮把结果哈希累加进 volatile 汇 g_sink，并在计时区间收尾处插入
- *     std::atomic_signal_fence，防止编译器把整段演算判成可消除的死代码；
- *   - 单步成本测的是「组装输入 → 调用 → 写回」的依赖链延迟，不是无依赖吞吐；
- *   - 每项先预热再采多轮样本：**中位数**为主报值（抗偶发抢占），**最小值**为无干扰上界；
- *     吞吐与等效带宽均由中位数推导。轮数：单步 2 预热 + 15 测量，批量 1 + 5，多线程 1 + 3。
- *
- * 批量工作负载（600 步）：重力 9.81 m/s² + 线性阻尼 0.5 1/s + 每 45 步一次冲量
- * (12, -4, 6) kg·m/s；功率预算取 1e9 W，使冲量不被能量投影截断。
- * 等效带宽口径：每个实体每步「读一次 + 写一次」，即 2 × (sizeof(CanonicalState) + sizeof(Physics::WorkingState))；
- * 当前 = 2 × (48 + 96) = 288 字节。
- *
- * 输出：每行 "BENCH key=value"，结尾一行 "BENCH summary ..."。
+ * 单步成本测的是「组装输入 → 调用 → 写回」的依赖链延迟，不是无依赖吞吐。每项先预热再采多轮，
+ * 以中位数为准、最小值为无干扰上界。等效带宽按每实体每步读一次 + 写一次计（288 字节）。
+ * 输出每行 "BENCH key=value"，结尾一行 "BENCH summary ..."。
  */
 
 #include <Cbl/Core/Replay/StateHash.h>
@@ -61,27 +50,21 @@ namespace Cbl::Kernel::Bench
         using Physics::WorkingState;
         using Time::TickDelta;
 
-        /** 缓存行字节数。 */
         constexpr std::size_t CacheLineBytes{64U};
 
-        /** 批量吞吐的物理步数。 */
         constexpr std::uint32_t BatchStepCount{600U};
 
-        /** 单步成本依赖链的步数。 */
         constexpr std::uint32_t SingleStepIterations{2048U};
 
         /** 冲量周期，单位步。 */
         constexpr std::uint32_t ImpulsePeriod{45U};
 
-        /** 单步成本的预热 / 测量轮数。 */
         constexpr std::uint32_t SingleStepWarmupRounds{2U};
         constexpr std::uint32_t SingleStepMeasureRounds{15U};
 
-        /** 批量吞吐的预热 / 测量轮数。 */
         constexpr std::uint32_t BatchWarmupRounds{1U};
         constexpr std::uint32_t BatchMeasureRounds{5U};
 
-        /** 多线程扩展的预热 / 测量轮数。 */
         constexpr std::uint32_t ThreadWarmupRounds{1U};
         constexpr std::uint32_t ThreadMeasureRounds{3U};
 
@@ -94,13 +77,10 @@ namespace Cbl::Kernel::Bench
         /** 功率预算，单位 W；取大值使冲量不被能量投影截断。 */
         constexpr double PowerBudgetWatts{1.0e9};
 
-        /** 批量与多线程测试的实体规模。 */
         constexpr std::size_t BatchSizes[]{1U, 16U, 256U, 4096U, 65536U};
 
-        /** 多线程测试的线程数。 */
         constexpr std::uint32_t ThreadCounts[]{1U, 2U, 4U, 8U};
 
-        /** 多线程测试的实体规模。 */
         constexpr std::size_t ThreadSizes[]{4096U, 65536U};
 
         /**
@@ -109,38 +89,32 @@ namespace Cbl::Kernel::Bench
          * volatile 保证写入不被优化掉；配合 std::atomic_signal_fence，使「结果哈希」这条
          * 可观测依赖链一路拴住 Step / FixedStep 调用，编译器无法把整段演算删掉。
          */
-        volatile std::uint64_t g_sink{0U};
+        volatile std::uint64_t Sink{0U};
 
-        /** 多轮采样结果。 */
         struct Stats
         {
-            /** 样本中位数，单位 ns。 */
             double MedianNs{0.0};
 
-            /** 样本最小值，单位 ns。 */
             double MinNs{0.0};
         };
 
         /**
          * @brief 先预热再测量多轮，返回中位数与最小值。
          *
-         * @tparam TReset 复位回调类型（不计时）。
-         * @tparam TBody 计时体类型，返回一个用于拴住结果的哈希。
-         * @param InWarmupRounds 预热轮数。
          * @param InMeasureRounds 测量轮数，须为奇数。
          * @param InReset 每轮开始前调用，不计时。
-         * @param InBody 计时体。
+         * @tparam BodyType 计时体类型，须返回一个用于拴住结果的哈希。
          */
-        template<class TReset, class TBody>
+        template<class ResetType, class BodyType>
         [[nodiscard]] Stats TimeRounds(std::uint32_t InWarmupRounds,
                                        std::uint32_t InMeasureRounds,
-                                       TReset&& InReset,
-                                       TBody&& InBody)
+                                       ResetType&& InReset,
+                                       BodyType&& InBody)
         {
             for (std::uint32_t round = 0U; round < InWarmupRounds; ++round)
             {
                 InReset();
-                g_sink ^= static_cast<std::uint64_t>(InBody());
+                Sink ^= static_cast<std::uint64_t>(InBody());
             }
 
             std::vector<double> samples;
@@ -152,7 +126,7 @@ namespace Cbl::Kernel::Bench
                 const std::uint64_t value{static_cast<std::uint64_t>(InBody())};
                 std::atomic_signal_fence(std::memory_order_seq_cst);
                 const std::chrono::steady_clock::time_point end{std::chrono::steady_clock::now()};
-                g_sink ^= value;
+                Sink ^= value;
                 samples.push_back(std::chrono::duration<double, std::nano>(end - start).count());
             }
 
@@ -163,13 +137,11 @@ namespace Cbl::Kernel::Bench
             return stats;
         }
 
-        /** @return 60 Hz 物理步长（1/60 s）。 */
         [[nodiscard]] TickDelta MakePhysicsDelta() noexcept
         {
             return TickDelta{1U, 60U, 0U};
         }
 
-        /** @return 只含重力与可选线性阻尼的介质。 */
         [[nodiscard]] MediumResponse MakeMedium(double InDamping) noexcept
         {
             MediumResponse medium{};
@@ -178,7 +150,6 @@ namespace Cbl::Kernel::Bench
             return medium;
         }
 
-        /** @return 每 ImpulsePeriod 步一次的冲量，其余步为零。 */
         [[nodiscard]] ImpulseVector MakePeriodicImpulse(std::uint32_t InStep) noexcept
         {
             if ((InStep % ImpulsePeriod) == 0U)
@@ -191,10 +162,7 @@ namespace Cbl::Kernel::Bench
         /**
          * @brief 按实体序号构造确定性的初始状态。
          *
-         * 每个实体的初值都不同：多线程区间切分一旦出现边界错误，逐实体哈希比对必然暴露。
-         *
-         * @param InIndex 实体序号。
-         * @return 该实体的规范化初态。
+         * 各实体初值互异：多线程区间切分一旦出现边界错误，逐实体哈希比对必然暴露。
          */
         [[nodiscard]] CanonicalState MakeInitialState(std::size_t InIndex) noexcept
         {
@@ -210,7 +178,6 @@ namespace Cbl::Kernel::Bench
             return Physics::MakeCanonicalState(spec);
         }
 
-        /** @brief 填充全部实体的初始规范化状态。 */
         void FillInitialStates(std::vector<CanonicalState>& OutStates)
         {
             for (std::size_t index = 0U; index < OutStates.size(); ++index)
@@ -229,7 +196,6 @@ namespace Cbl::Kernel::Bench
             std::vector<WorkingState> Workings;
         };
 
-        /** @brief 把批量复位到给定初态与零工位层。 */
         void ResetBatch(Batch& InOutBatch, const std::vector<CanonicalState>& InInitial)
         {
             std::copy(InInitial.begin(), InInitial.end(), InOutBatch.States.begin());
@@ -239,7 +205,7 @@ namespace Cbl::Kernel::Bench
         /**
          * @brief 对 [InBegin, InEnd) 区间连续推进 BatchStepCount 步。
          *
-         * 区间互不重叠，函数只触碰自己区间内的元素，因此天然可被多线程并发调用。
+         * 只触碰自己区间内的元素，故区间互不重叠时可被多线程并发调用。
          */
         void StepRange(Batch& InOutBatch, std::size_t InBegin, std::size_t InEnd) noexcept
         {
@@ -271,9 +237,9 @@ namespace Cbl::Kernel::Bench
             {
                 checksum = Replay::HashState(InBatch.States[index], checksum);
                 const double probe{InBatch.Workings[index].VelocityZ};
-                std::uint64_t working_bits{0U};
-                std::memcpy(&working_bits, &probe, sizeof(working_bits));
-                checksum ^= working_bits;
+                std::uint64_t WorkingBits{0U};
+                std::memcpy(&WorkingBits, &probe, sizeof(WorkingBits));
+                checksum ^= WorkingBits;
             }
             return checksum;
         }
@@ -293,11 +259,11 @@ namespace Cbl::Kernel::Bench
                 return;
             }
 
-            const std::size_t thread_count{static_cast<std::size_t>(InThreads)};
-            const std::size_t chunk{(count + thread_count - 1U) / thread_count};
+            const std::size_t ThreadCount{static_cast<std::size_t>(InThreads)};
+            const std::size_t chunk{(count + ThreadCount - 1U) / ThreadCount};
             std::vector<std::thread> workers;
-            workers.reserve(thread_count);
-            for (std::size_t index = 0U; index < thread_count; ++index)
+            workers.reserve(ThreadCount);
+            for (std::size_t index = 0U; index < ThreadCount; ++index)
             {
                 const std::size_t begin{std::min(count, index * chunk)};
                 const std::size_t end{std::min(count, begin + chunk)};
@@ -312,20 +278,16 @@ namespace Cbl::Kernel::Bench
             }
         }
 
-        /** 单步成本的输入类别。 */
         struct SingleStepCase
         {
-            /** 输出键中的类别名。 */
             const char* Name;
 
             /** 线性阻尼，单位 1/s。 */
             double Damping;
 
-            /** 是否每 ImpulsePeriod 步施加一次冲量。 */
             bool PeriodicImpulse;
         };
 
-        /** @return 浮点路径依赖链跑完后的末态哈希。 */
         [[nodiscard]] std::uint64_t RunFloatStepChain(double InDamping, bool InPeriodicImpulse) noexcept
         {
             CanonicalState state{MakeInitialState(0U)};
@@ -348,7 +310,6 @@ namespace Cbl::Kernel::Bench
             return Replay::HashState(state, 0U);
         }
 
-        /** @return 定点路径依赖链跑完后的末态哈希。 */
         [[nodiscard]] std::uint64_t RunFixedStepChain(double InDamping, bool InPeriodicImpulse) noexcept
         {
             CanonicalState state{MakeInitialState(0U)};
@@ -370,23 +331,17 @@ namespace Cbl::Kernel::Bench
             return Replay::HashState(state, 0U);
         }
 
-        /** 一次 AoS 批量测量的结果。 */
         struct AosMeasurement
         {
-            /** 多轮时序样本，单位 ns。 */
             Stats Timing{};
 
-            /** 中位数推导的 ns/实体/步。 */
             double NsPerEntityStep{0.0};
 
-            /** 中位数推导的实体·步/秒。 */
             double EntityStepsPerSecond{0.0};
 
-            /** 中位数推导的等效内存带宽，单位 MB/s。 */
             double EffectiveBandwidthMbs{0.0};
         };
 
-        /** @brief 单线程测量一个 N 的批量吞吐。 */
         [[nodiscard]] AosMeasurement MeasureAos(std::size_t InCount, const std::vector<CanonicalState>& InInitial)
         {
             Batch batch;
@@ -403,17 +358,15 @@ namespace Cbl::Kernel::Bench
             AosMeasurement measurement{};
             measurement.Timing = TimeRounds(BatchWarmupRounds, BatchMeasureRounds, reset, body);
 
-            const double entity_steps{static_cast<double>(InCount) * static_cast<double>(BatchStepCount)};
+            const double EntitySteps{static_cast<double>(InCount) * static_cast<double>(BatchStepCount)};
             const double seconds{measurement.Timing.MedianNs * 1.0e-9};
-            measurement.NsPerEntityStep = measurement.Timing.MedianNs / entity_steps;
-            measurement.EntityStepsPerSecond = entity_steps / seconds;
-            const double bytes_per_entity_step{2.0 *
-                                               static_cast<double>(sizeof(CanonicalState) + sizeof(WorkingState))};
-            measurement.EffectiveBandwidthMbs = (bytes_per_entity_step * measurement.EntityStepsPerSecond) / 1.0e6;
+            measurement.NsPerEntityStep = measurement.Timing.MedianNs / EntitySteps;
+            measurement.EntityStepsPerSecond = EntitySteps / seconds;
+            const double BytesPerEntityStep{2.0 * static_cast<double>(sizeof(CanonicalState) + sizeof(WorkingState))};
+            measurement.EffectiveBandwidthMbs = (BytesPerEntityStep * measurement.EntityStepsPerSecond) / 1.0e6;
             return measurement;
         }
 
-        /** @brief 测量一个 (N, T) 组合的墙钟多轮时序。 */
         [[nodiscard]] Stats MeasureThreadTiming(std::size_t InCount,
                                                 const std::vector<CanonicalState>& InInitial,
                                                 std::uint32_t InThreads)
@@ -432,9 +385,7 @@ namespace Cbl::Kernel::Bench
         }
 
         /**
-         * @brief 用 InThreads 个线程跑完 600 步，并返回逐实体的规范化状态哈希。
-         *
-         * 用于多线程逐位一致校验：与单线程参考哈希逐元素比较。
+         * @brief 用 InThreads 个线程跑完 600 步，返回逐实体的规范化状态哈希，用于与单线程参考逐元素比较。
          */
         [[nodiscard]] std::vector<std::uint64_t> RunAndHash(std::size_t InCount,
                                                             const std::vector<CanonicalState>& InInitial,
@@ -483,18 +434,17 @@ namespace Cbl::Kernel::Bench
 
             // 规范化状态与浮点工位层各占一条独立数组：一个实体的切片各自独占若干条缓存行。
             // 相邻实体会共享边界行，因此这里是「每实体每步」的上界估算。
-            const std::size_t canonical_lines{(sizeof(CanonicalState) + CacheLineBytes - 1U) / CacheLineBytes};
-            const std::size_t working_lines{(sizeof(WorkingState) + CacheLineBytes - 1U) / CacheLineBytes};
-            const std::size_t unique_bytes{sizeof(CanonicalState) + sizeof(WorkingState)};
+            const std::size_t CanonicalLines{(sizeof(CanonicalState) + CacheLineBytes - 1U) / CacheLineBytes};
+            const std::size_t WorkingLines{(sizeof(WorkingState) + CacheLineBytes - 1U) / CacheLineBytes};
+            const std::size_t UniqueBytes{sizeof(CanonicalState) + sizeof(WorkingState)};
             std::printf("BENCH cacheline.bytes=%llu\n", static_cast<unsigned long long>(CacheLineBytes));
-            std::printf("BENCH cacheline.canonical_per_entity=%llu\n",
-                        static_cast<unsigned long long>(canonical_lines));
-            std::printf("BENCH cacheline.working_per_entity=%llu\n", static_cast<unsigned long long>(working_lines));
+            std::printf("BENCH cacheline.canonical_per_entity=%llu\n", static_cast<unsigned long long>(CanonicalLines));
+            std::printf("BENCH cacheline.working_per_entity=%llu\n", static_cast<unsigned long long>(WorkingLines));
             std::printf("BENCH cacheline.per_entity_per_step=%llu\n",
-                        static_cast<unsigned long long>(canonical_lines + working_lines));
-            std::printf("BENCH bytes.per_entity_per_step=%llu\n", static_cast<unsigned long long>(unique_bytes));
+                        static_cast<unsigned long long>(CanonicalLines + WorkingLines));
+            std::printf("BENCH bytes.per_entity_per_step=%llu\n", static_cast<unsigned long long>(UniqueBytes));
             std::printf("BENCH bytes.per_entity_per_step_readwrite=%llu\n",
-                        static_cast<unsigned long long>(2U * unique_bytes));
+                        static_cast<unsigned long long>(2U * UniqueBytes));
         }
     }  // namespace
 }  // namespace Cbl::Kernel::Bench
@@ -502,10 +452,9 @@ namespace Cbl::Kernel::Bench
 namespace Cbl::Kernel::Bench
 {
     /**
-     * @brief 接触负载基准（实现见 @c ContactLoadBench.cpp）。
+     * @brief 接触负载基准的入口（实现在 ContactLoadBench.cpp）。
      *
-     * @param InEnforce 是否启用硬门槛（实测 > 3× P0 预算时返回 1）。
-     * @return 默认恒为 0。
+     * @param InEnforce 启用硬门槛时，实测 > 3× P0 预算返回 1；否则恒为 0。
      */
     int RunContactLoadBench(bool InEnforce);
 }  // namespace Cbl::Kernel::Bench
@@ -514,71 +463,71 @@ int main(int argc, char** argv)
 {
     using namespace Cbl::Kernel::Bench;
 
-    bool contact_only{false};
-    bool enforce_contact_gate{false};
+    bool ContactOnly{false};
+    bool EnforceContactGate{false};
     for (int index = 1; index < argc; ++index)
     {
         if (std::strcmp(argv[index], "--contact-only") == 0)
         {
-            contact_only = true;
+            ContactOnly = true;
         }
         if (std::strcmp(argv[index], "--enforce-contact-gate") == 0)
         {
-            enforce_contact_gate = true;
+            EnforceContactGate = true;
         }
     }
 
-    const int contact_exit{RunContactLoadBench(enforce_contact_gate)};
-    if (contact_only)
+    const int ContactExit{RunContactLoadBench(EnforceContactGate)};
+    if (ContactOnly)
     {
-        return contact_exit;
+        return ContactExit;
     }
 
     PrintLayoutReport();
 
     // ===== 1) 单步成本：浮点与定点各三种输入 =====
-    const SingleStepCase step_cases[]{
+    const SingleStepCase StepCases[]{
         {"gravity", 0.0, false},
         {"gravity_damping", DampingRate, false},
         {"gravity_impulse45", 0.0, true},
     };
 
-    double float_gravity_ns{0.0};
-    double fixed_gravity_ns{0.0};
-    const auto no_reset = []() {};
-    for (const SingleStepCase& bench_case : step_cases)
+    double FloatGravityNs{0.0};
+    double FixedGravityNs{0.0};
+    const auto NoReset = []() {};
+    for (const SingleStepCase& BenchCase : StepCases)
     {
-        const auto float_body = [&bench_case]() -> std::uint64_t
-        { return RunFloatStepChain(bench_case.Damping, bench_case.PeriodicImpulse); };
-        const Stats float_stats{TimeRounds(SingleStepWarmupRounds, SingleStepMeasureRounds, no_reset, float_body)};
-        const double float_ns{float_stats.MedianNs / static_cast<double>(SingleStepIterations)};
-        std::printf("BENCH step.float.%s.median_ns_per_step=%.3f\n", bench_case.Name, float_ns);
+        const auto FloatBody = [&BenchCase]() -> std::uint64_t
+        { return RunFloatStepChain(BenchCase.Damping, BenchCase.PeriodicImpulse); };
+        const Stats FloatStats{TimeRounds(SingleStepWarmupRounds, SingleStepMeasureRounds, NoReset, FloatBody)};
+        const double FloatNs{FloatStats.MedianNs / static_cast<double>(SingleStepIterations)};
+        std::printf("BENCH step.float.%s.median_ns_per_step=%.3f\n", BenchCase.Name, FloatNs);
         std::printf("BENCH step.float.%s.min_ns_per_step=%.3f\n",
-                    bench_case.Name,
-                    float_stats.MinNs / static_cast<double>(SingleStepIterations));
+                    BenchCase.Name,
+                    FloatStats.MinNs / static_cast<double>(SingleStepIterations));
 
-        const auto fixed_body = [&bench_case]() -> std::uint64_t
-        { return RunFixedStepChain(bench_case.Damping, bench_case.PeriodicImpulse); };
-        const Stats fixed_stats{TimeRounds(SingleStepWarmupRounds, SingleStepMeasureRounds, no_reset, fixed_body)};
-        const double fixed_ns{fixed_stats.MedianNs / static_cast<double>(SingleStepIterations)};
-        std::printf("BENCH step.fixed.%s.median_ns_per_step=%.3f\n", bench_case.Name, fixed_ns);
+        const auto FixedBody = [&BenchCase]() -> std::uint64_t
+        { return RunFixedStepChain(BenchCase.Damping, BenchCase.PeriodicImpulse); };
+        const Stats FixedStats{TimeRounds(SingleStepWarmupRounds, SingleStepMeasureRounds, NoReset, FixedBody)};
+        const double FixedNs{FixedStats.MedianNs / static_cast<double>(SingleStepIterations)};
+        std::printf("BENCH step.fixed.%s.median_ns_per_step=%.3f\n", BenchCase.Name, FixedNs);
         std::printf("BENCH step.fixed.%s.min_ns_per_step=%.3f\n",
-                    bench_case.Name,
-                    fixed_stats.MinNs / static_cast<double>(SingleStepIterations));
+                    BenchCase.Name,
+                    FixedStats.MinNs / static_cast<double>(SingleStepIterations));
 
-        if (bench_case.Name[0] == 'g' && bench_case.Damping == 0.0 && !bench_case.PeriodicImpulse)
+        if (BenchCase.Name[0] == 'g' && BenchCase.Damping == 0.0 && !BenchCase.PeriodicImpulse)
         {
-            float_gravity_ns = float_ns;
-            fixed_gravity_ns = fixed_ns;
+            FloatGravityNs = FloatNs;
+            FixedGravityNs = FixedNs;
         }
     }
 
     // ===== 2) AoS 批量吞吐 =====
-    double aos_first_ns{0.0};
-    double aos_last_ns{0.0};
-    std::size_t aos_knee_n{0U};
-    double aos_knee_ratio{0.0};
-    double previous_ns{0.0};
+    double AosFirstNs{0.0};
+    double AosLastNs{0.0};
+    std::size_t AosKneeN{0U};
+    double AosKneeRatio{0.0};
+    double PreviousNs{0.0};
     for (const std::size_t count : BatchSizes)
     {
         std::vector<CanonicalState> initial(count);
@@ -606,52 +555,52 @@ int main(int argc, char** argv)
 
         if (count == BatchSizes[0])
         {
-            aos_first_ns = measurement.NsPerEntityStep;
+            AosFirstNs = measurement.NsPerEntityStep;
         }
-        aos_last_ns = measurement.NsPerEntityStep;
+        AosLastNs = measurement.NsPerEntityStep;
 
         // 缓存拐点判据：ns/实体/步 相对上一档 N 劣化超过 25% 的第一档。
-        if ((previous_ns > 0.0) && (aos_knee_n == 0U) && (measurement.NsPerEntityStep > (previous_ns * 1.25)))
+        if ((PreviousNs > 0.0) && (AosKneeN == 0U) && (measurement.NsPerEntityStep > (PreviousNs * 1.25)))
         {
-            aos_knee_n = count;
-            aos_knee_ratio = measurement.NsPerEntityStep / previous_ns;
+            AosKneeN = count;
+            AosKneeRatio = measurement.NsPerEntityStep / PreviousNs;
         }
-        previous_ns = measurement.NsPerEntityStep;
+        PreviousNs = measurement.NsPerEntityStep;
     }
-    std::printf("BENCH aos.knee_n=%llu\n", static_cast<unsigned long long>(aos_knee_n));
-    std::printf("BENCH aos.knee_ratio=%.3f\n", aos_knee_ratio);
+    std::printf("BENCH aos.knee_n=%llu\n", static_cast<unsigned long long>(AosKneeN));
+    std::printf("BENCH aos.knee_ratio=%.3f\n", AosKneeRatio);
 
     // ===== 3) 多线程扩展性 + 逐位一致 =====
-    bool bit_exact_all{true};
-    double mt_last_speedup_8{0.0};
+    bool BitExactAll{true};
+    double MtLastSpeedup8{0.0};
     for (const std::size_t count : ThreadSizes)
     {
         std::vector<CanonicalState> initial(count);
         FillInitialStates(initial);
 
         const std::vector<std::uint64_t> reference{RunAndHash(count, initial, 1U)};
-        const double entity_steps{static_cast<double>(count) * static_cast<double>(BatchStepCount)};
-        double baseline_ns{0.0};
-        bool count_exact{true};
+        const double EntitySteps{static_cast<double>(count) * static_cast<double>(BatchStepCount)};
+        double BaselineNs{0.0};
+        bool CountExact{true};
 
         for (const std::uint32_t threads : ThreadCounts)
         {
             const Stats stats{MeasureThreadTiming(count, initial, threads)};
-            const double ns_per_entity_step{stats.MedianNs / entity_steps};
+            const double NsPerEntityStep{stats.MedianNs / EntitySteps};
             if (threads == 1U)
             {
-                baseline_ns = ns_per_entity_step;
+                BaselineNs = NsPerEntityStep;
             }
-            const double speedup{(ns_per_entity_step > 0.0) ? (baseline_ns / ns_per_entity_step) : 0.0};
+            const double speedup{(NsPerEntityStep > 0.0) ? (BaselineNs / NsPerEntityStep) : 0.0};
 
             std::printf("BENCH mt.n%llu.threads%llu.median_ns_per_entity_step=%.6f\n",
                         static_cast<unsigned long long>(count),
                         static_cast<unsigned long long>(threads),
-                        ns_per_entity_step);
+                        NsPerEntityStep);
             std::printf("BENCH mt.n%llu.threads%llu.min_ns_per_entity_step=%.6f\n",
                         static_cast<unsigned long long>(count),
                         static_cast<unsigned long long>(threads),
-                        stats.MinNs / entity_steps);
+                        stats.MinNs / EntitySteps);
             std::printf("BENCH mt.n%llu.threads%llu.speedup=%.3f\n",
                         static_cast<unsigned long long>(count),
                         static_cast<unsigned long long>(threads),
@@ -659,7 +608,7 @@ int main(int argc, char** argv)
 
             const std::vector<std::uint64_t> hashes{RunAndHash(count, initial, threads)};
             const bool exact{hashes == reference};
-            count_exact = count_exact && exact;
+            CountExact = CountExact && exact;
             std::printf("BENCH mt.n%llu.threads%llu.bit_exact=%s\n",
                         static_cast<unsigned long long>(count),
                         static_cast<unsigned long long>(threads),
@@ -667,27 +616,26 @@ int main(int argc, char** argv)
 
             if ((count == ThreadSizes[1]) && (threads == 8U))
             {
-                mt_last_speedup_8 = speedup;
+                MtLastSpeedup8 = speedup;
             }
         }
 
-        std::printf(
-            "BENCH mt.n%llu.bit_exact=%s\n", static_cast<unsigned long long>(count), count_exact ? "yes" : "no");
-        bit_exact_all = bit_exact_all && count_exact;
+        std::printf("BENCH mt.n%llu.bit_exact=%s\n", static_cast<unsigned long long>(count), CountExact ? "yes" : "no");
+        BitExactAll = BitExactAll && CountExact;
     }
 
     // ===== 4) 一行汇总 =====
     std::printf("BENCH summary bit_exact=%s step_float_gravity_ns=%.3f step_fixed_gravity_ns=%.3f "
                 "aos_n1_ns=%.6f aos_n65536_ns=%.6f aos_knee_n=%llu aos_knee_ratio=%.3f "
                 "mt_n65536_speedup_8=%.3f checksum=%llu\n",
-                bit_exact_all ? "yes" : "no",
-                float_gravity_ns,
-                fixed_gravity_ns,
-                aos_first_ns,
-                aos_last_ns,
-                static_cast<unsigned long long>(aos_knee_n),
-                aos_knee_ratio,
-                mt_last_speedup_8,
-                static_cast<unsigned long long>(g_sink));
-    return contact_exit;
+                BitExactAll ? "yes" : "no",
+                FloatGravityNs,
+                FixedGravityNs,
+                AosFirstNs,
+                AosLastNs,
+                static_cast<unsigned long long>(AosKneeN),
+                AosKneeRatio,
+                MtLastSpeedup8,
+                static_cast<unsigned long long>(Sink));
+    return ContactExit;
 }

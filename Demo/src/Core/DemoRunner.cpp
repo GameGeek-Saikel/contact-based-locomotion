@@ -54,19 +54,16 @@ namespace
     using Camera = Cbl::Demo::Scene::Camera;
     namespace Core = Cbl::Demo::Core;
 
-    // 默认模型路径（相对资产目录）。
+    // 相对资产目录。
     constexpr const char* DefaultModelRelativePath = "/UniversalAnimationLibrary/UAL1_Standard.glb";
 
     // 单帧最大步长，避免窗口拖动后动画跳变。
     constexpr float MaxFrameDeltaSeconds = 0.1F;
 
-    // 度到弧度的换算系数。
     constexpr float DegreesToRadians{0.017453292F};
 
-    /** 一次运行所需的全部子系统与状态。 */
     struct DemoContext
     {
-        // ===== 由装配阶段填入 =====
         std::optional<Window> WindowHandle;
         Scene::TestScene Scene;
         Render::SceneRenderer SceneRenderer;
@@ -77,13 +74,11 @@ namespace
         Scene::Camera Camera;
         InputContext Input;
 
-        // ===== 角色资产 =====
         Asset::GltfAsset Asset;
         Animation::AnimationPlayer Player;
         std::vector<Math::Mat4> JointMatrices;
-        bool bAssetLoaded{false};
+        bool AssetLoaded{false};
 
-        // ===== 帧状态 =====
         int32_t RenderedFrames{0};
         int32_t DrawableWidth{0};
         int32_t DrawableHeight{0};
@@ -91,7 +86,7 @@ namespace
         uint64_t PreviousCounter{0};
         uint64_t CounterFrequency{1};
 
-        // ===== 后端信息，供 HUD 显示 =====
+        // 供 HUD 显示。
         const char* GlVersion{"?"};
         const char* RendererName{"?"};
     };
@@ -121,7 +116,6 @@ namespace
         return true;
     }
 
-    /** 选择初始动画。 */
     void SelectAnimation(DemoContext& InOutContext, const char* InName)
     {
         if (InName == nullptr)
@@ -140,7 +134,6 @@ namespace
         std::printf("动画: %s（时长 %.3f s）\n", InName, static_cast<double>(InOutContext.Player.GetDuration()));
     }
 
-    /** 列出资产内的全部动画。 */
     void ListAnimations(const Asset::GltfAsset& InAsset)
     {
         std::printf("模型内 %zu 个动画:\n", InAsset.Animations.size());
@@ -153,20 +146,18 @@ namespace
         }
     }
 
-    /** 由命令行构造窗口参数。 */
     [[nodiscard]] WindowConfig MakeWindowConfig(const CommandLine& InOptions)
     {
         WindowConfig Result{};
         Result.Width = InOptions.Width;
         Result.Height = InOptions.Height;
-        Result.bHidden = InOptions.bHidden;
-        Result.bVSync = !InOptions.bNoVSync;
+        Result.Hidden = InOptions.Hidden;
+        Result.VSync = !InOptions.NoVSync;
         Result.GlMajor = InOptions.GlMajor;
         Result.GlMinor = InOptions.GlMinor;
         return Result;
     }
 
-    /** 打印后端与操作说明。 */
     void PrintBackendInfo(const DemoContext& InContext, const CommandLine& InOptions)
     {
         std::printf("请求的上下文: %s\n", InOptions.GlMajor > 0 ? "指定版本" : "自动（自 4.6 向下回退）");
@@ -178,7 +169,6 @@ namespace
             "操作: 左键/右键拖动 = 旋转（捕获光标）；中键拖动 = 平移；滚轮 = 缩放；F = 切换相机模式；Esc = 退出\n");
     }
 
-    /** 建立窗口与 OpenGL 上下文，并加载入口点。 */
     bool CreateWindow(const CommandLine& InOptions, DemoContext& InOutContext)
     {
         InOutContext.WindowHandle.emplace(MakeWindowConfig(InOptions));
@@ -201,7 +191,6 @@ namespace
         return true;
     }
 
-    /** 建立静态场景、角色与调试图层。 */
     bool CreateRenderers(const CommandLine& InOptions, DemoContext& InOutContext)
     {
         InOutContext.Scene.Build();
@@ -217,7 +206,7 @@ namespace
             return false;
         }
 
-        if (InOutContext.bAssetLoaded)
+        if (InOutContext.AssetLoaded)
         {
             (void)InOutContext.CharacterModel.Initialize(InOutContext.Asset);
         }
@@ -229,9 +218,9 @@ namespace
         }
 
         // 调试图元默认不参与深度测试：骨架被角色网格包住，只有画在最上层才可读。
-        InOutContext.DebugDrawer.SetDepthTestEnabled(InOptions.bDebugDepthTest);
+        InOutContext.DebugDrawer.SetDepthTestEnabled(InOptions.DebugDepthTest);
 
-        if (InOutContext.bAssetLoaded)
+        if (InOutContext.AssetLoaded)
         {
             InOutContext.DebugView.Initialize(InOutContext.Asset);
             InOutContext.DebugView.SetOptions(InOptions.DebugOptions);
@@ -240,7 +229,6 @@ namespace
         return true;
     }
 
-    /** 建立调试 HUD、相机与输入上下文。 */
     bool CreateOverlayAndInput(const CommandLine& InOptions, DemoContext& InOutContext)
     {
         if (!InOutContext.Overlay.Initialize(InOutContext.WindowHandle->GetHandle(), SDL_GL_GetCurrentContext()))
@@ -261,11 +249,10 @@ namespace
         InOutContext.Input.Overlay = &InOutContext.Overlay;
         InOutContext.Input.LookSensitivityRadians = InOptions.LookSensitivityDegrees * DegreesToRadians;
         InOutContext.Input.PanSensitivity = InOptions.PanSensitivity;
-        InOutContext.Input.bInvertY = InOptions.bInvertY;
+        InOutContext.Input.InvertY = InOptions.InvertY;
         return true;
     }
 
-    /** 汇总本帧 HUD 需要展示的数据。 */
     void BuildOverlayState(const DemoContext& InContext, const CommandLine& InOptions, Debug::OverlayState& OutState)
     {
         OutState.GlVersion = InContext.GlVersion;
@@ -282,15 +269,14 @@ namespace
             (InContext.SmoothedFrameMilliseconds > 0.0F) ? (1000.0F / InContext.SmoothedFrameMilliseconds) : 0.0F;
         OutState.FrameMilliseconds = InContext.SmoothedFrameMilliseconds;
         OutState.RenderedFrames = InContext.RenderedFrames;
-        OutState.bLeftFootContact = InContext.DebugView.GetLeftProbe().bHit;
-        OutState.bRightFootContact = InContext.DebugView.GetRightProbe().bHit;
+        OutState.LeftFootContact = InContext.DebugView.GetLeftProbe().HasHit;
+        OutState.RightFootContact = InContext.DebugView.GetRightProbe().HasHit;
         OutState.LeftSurface = Scene::ToString(InContext.DebugView.GetLeftProbe().Material);
         OutState.RightSurface = Scene::ToString(InContext.DebugView.GetRightProbe().Material);
         OutState.LeftClearance = InContext.DebugView.GetLeftProbe().Clearance;
         OutState.RightClearance = InContext.DebugView.GetRightProbe().Clearance;
     }
 
-    /** 绘制本帧的场景、角色、调试图元与 HUD。 */
     void DrawFrame(DemoContext& InOutContext, const CommandLine& InOptions, float InDeltaSeconds)
     {
         InOutContext.SceneRenderer.Render(InOutContext.Camera, InOutContext.DrawableWidth, InOutContext.DrawableHeight);
@@ -303,7 +289,7 @@ namespace
             InOutContext.CharacterModel.Render(Math::Identity(), ViewProjection);
         }
 
-        if (InOutContext.bAssetLoaded && InOptions.bDebugEnabled)
+        if (InOutContext.AssetLoaded && InOptions.DebugEnabled)
         {
             Debug::EmitInput DebugInput{};
             DebugInput.NodeGlobals = &InOutContext.Player.GetNodeGlobals();
@@ -334,7 +320,7 @@ namespace
     /** 推进动画求值并上传关节矩阵。 */
     void StepSimulation(DemoContext& InOutContext, const CommandLine& InOptions, float InDeltaSeconds) noexcept
     {
-        if (!InOutContext.bAssetLoaded)
+        if (!InOutContext.AssetLoaded)
         {
             return;
         }
@@ -349,13 +335,13 @@ namespace
     }
 
     /**
-     * 请求截图时把当前后台缓冲写成 PNG。
+     * 把当前后台缓冲写成 PNG。
      *
      * @return 成功或无需截图返回 true。
      */
-    [[nodiscard]] bool CaptureIfRequested(DemoContext& InOutContext, const CommandLine& InOptions, bool bIsFinalFrame)
+    [[nodiscard]] bool CaptureIfRequested(DemoContext& InOutContext, const CommandLine& InOptions, bool IsFinalFrame)
     {
-        if (!bIsFinalFrame || (InOptions.ScreenshotPath == nullptr))
+        if (!IsFinalFrame || (InOptions.ScreenshotPath == nullptr))
         {
             return true;
         }
@@ -370,19 +356,15 @@ namespace
         return true;
     }
 
-    /**
-     * 处理一帧：事件、仿真、绘制、截图。
-     *
-     * @return 应继续运行返回 true。
-     */
-    bool RunFrame(DemoContext& InOutContext, const CommandLine& InOptions, bool bQuitRequested)
+    /** 依次处理事件、仿真、绘制与截图；返回是否继续运行。 */
+    bool RunFrame(DemoContext& InOutContext, const CommandLine& InOptions, bool QuitRequested)
     {
         SDL_GetWindowSizeInPixels(
             InOutContext.WindowHandle->GetHandle(), &InOutContext.DrawableWidth, &InOutContext.DrawableHeight);
 
         // HUD 上一帧是否占用鼠标，决定本帧事件要不要交给相机。
-        InOutContext.Input.bUiCapturesMouse = InOutContext.Overlay.WantsMouseCapture();
-        const bool bRunning{!bQuitRequested && Core::PumpEvents(InOutContext.Input, InOutContext.DrawableHeight)};
+        InOutContext.Input.UiCapturesMouse = InOutContext.Overlay.WantsMouseCapture();
+        const bool Running{!QuitRequested && Core::PumpEvents(InOutContext.Input, InOutContext.DrawableHeight)};
 
         const float DeltaSeconds{AdvanceTiming(InOutContext)};
         Core::UpdateFlyMovement(InOutContext.Input, DeltaSeconds);
@@ -391,32 +373,28 @@ namespace
         BuildOverlayState(InOutContext, InOptions, OverlayState);
         InOutContext.Overlay.BeginFrame(OverlayState);
 
-        glPolygonMode(GL_FRONT_AND_BACK, InOutContext.Overlay.GetToggles().bDrawWireframe ? GL_LINE : GL_FILL);
+        glPolygonMode(GL_FRONT_AND_BACK, InOutContext.Overlay.GetToggles().DrawWireframe ? GL_LINE : GL_FILL);
 
         StepSimulation(InOutContext, InOptions, DeltaSeconds);
         DrawFrame(InOutContext, InOptions, DeltaSeconds);
         ++InOutContext.RenderedFrames;
 
-        const bool bIsFinalFrame{
-            ((InOptions.FrameLimit > 0) && (InOutContext.RenderedFrames >= InOptions.FrameLimit)) || !bRunning};
+        const bool IsFinalFrame{((InOptions.FrameLimit > 0) && (InOutContext.RenderedFrames >= InOptions.FrameLimit)) ||
+                                !Running};
 
         // HUD 的绘制数据在这里才真正提交到后台缓冲，因此必须早于截图。
         InOutContext.Overlay.EndFrame(InOutContext.DrawableWidth, InOutContext.DrawableHeight);
 
-        if (!CaptureIfRequested(InOutContext, InOptions, bIsFinalFrame))
+        if (!CaptureIfRequested(InOutContext, InOptions, IsFinalFrame))
         {
             return false;
         }
 
         InOutContext.WindowHandle->SwapBuffers();
-        return !bIsFinalFrame;
+        return !IsFinalFrame;
     }
 
-    /**
-     * 输出退出前统计，并校验 OpenGL 错误。
-     *
-     * @return 进程退出码。
-     */
+    /** 输出退出前统计并校验 OpenGL 错误；返回进程退出码。 */
     int32_t FinishRun(DemoContext& InOutContext)
     {
         InOutContext.Overlay.Shutdown();
@@ -436,7 +414,6 @@ namespace
 namespace Cbl::Demo::Core
 {
 
-    /** 建立后端并跑完主循环。 */
     void RunMainLoop(const CommandLine& InOptions, DemoContext& InOutContext)
     {
         InOutContext.CounterFrequency = SDL_GetPerformanceFrequency();
@@ -454,20 +431,19 @@ namespace Cbl::Demo::Core
         DemoContext Context{};
 
         // ===== 角色资产（无需 OpenGL，因此可以在建窗之前完成）=====
-        Context.bAssetLoaded = LoadCharacterAsset(InOptions, Context);
+        Context.AssetLoaded = LoadCharacterAsset(InOptions, Context);
 
-        if (Context.bAssetLoaded && InOptions.bListAnimations)
+        if (Context.AssetLoaded && InOptions.ListAnimationsRequested)
         {
             ListAnimations(Context.Asset);
             return 0;
         }
 
-        if (Context.bAssetLoaded)
+        if (Context.AssetLoaded)
         {
             SelectAnimation(Context, InOptions.AnimationName);
         }
 
-        // ===== 后端装配 =====
         if (!CreateWindow(InOptions, Context))
         {
             return 1;

@@ -20,27 +20,27 @@ namespace
     using FootProbe = Cbl::Demo::Debug::FootProbe;
 
     /** 材质对应的探针配色，与场景地面分区一致。 */
-    [[nodiscard]] Math::Vec3 ColorOfMaterial(Scene::ESurfaceMaterial InMaterial) noexcept
+    [[nodiscard]] Math::Vec3 ColorOfMaterial(Scene::SurfaceMaterial InMaterial) noexcept
     {
         switch (InMaterial)
         {
-            case Scene::ESurfaceMaterial::Asphalt:
+            case Scene::SurfaceMaterial::Asphalt:
                 return Math::Vec3{0.70F, 0.72F, 0.75F};
-            case Scene::ESurfaceMaterial::WetGrass:
+            case Scene::SurfaceMaterial::WetGrass:
                 return Math::Vec3{0.30F, 0.85F, 0.35F};
-            case Scene::ESurfaceMaterial::Sand:
+            case Scene::SurfaceMaterial::Sand:
                 return Math::Vec3{0.95F, 0.85F, 0.35F};
-            case Scene::ESurfaceMaterial::Ice:
+            case Scene::SurfaceMaterial::Ice:
                 return Math::Vec3{0.45F, 0.85F, 0.95F};
-            case Scene::ESurfaceMaterial::Structure:
+            case Scene::SurfaceMaterial::Structure:
                 return Math::Vec3{0.85F, 0.82F, 0.70F};
-            case Scene::ESurfaceMaterial::Obstacle:
+            case Scene::SurfaceMaterial::Obstacle:
                 return Math::Vec3{0.85F, 0.55F, 0.35F};
         }
         return Math::Vec3{1.0F, 1.0F, 1.0F};
     }
 
-    /** 从变换矩阵中取出平移分量。 */
+    /** 取变换矩阵的平移分量（glm 列主序的第 3 列）。 */
     [[nodiscard]] Math::Vec3 TranslationOf(const Math::Mat4& InMatrix) noexcept
     {
         return Math::Vec3{InMatrix[3]};
@@ -55,10 +55,9 @@ namespace
     constexpr Math::Vec3 LeftTrailColor{0.95F, 0.45F, 0.20F};
     constexpr Math::Vec3 RightTrailColor{0.25F, 0.70F, 0.95F};
 
-    /** 画出一只足端的探针结果。 */
     void DrawProbe(DebugDraw& InOutDraw, const FootProbe& InProbe) noexcept
     {
-        if (!InProbe.bHit)
+        if (!InProbe.HasHit)
         {
             InOutDraw.AddLine(InProbe.Origin,
                               Math::Vec3{InProbe.Origin.x, InProbe.Origin.y - ProbeDistance, InProbe.Origin.z},
@@ -68,7 +67,6 @@ namespace
 
         const Math::Vec3 MaterialColor{ColorOfMaterial(InProbe.Material)};
 
-        // 射线本体：由足端指向命中点；再补命中点十字与地面法线。
         InOutDraw.AddLine(InProbe.Origin, InProbe.Point, MaterialColor);
         InOutDraw.AddCross(InProbe.Point, 0.03F, MaterialColor);
         InOutDraw.AddArrow(InProbe.Point, InProbe.Point + (InProbe.Normal * 0.25F), MaterialColor, 0.05F);
@@ -172,9 +170,9 @@ namespace Cbl::Demo::Debug
         }
 
         const Scene::SurfaceHit Hit{InInput.Collision->RaycastDown(OutProbe.Origin, ProbeDistance)};
-        if (Hit.bHit)
+        if (Hit.HasHit)
         {
-            OutProbe.bHit = true;
+            OutProbe.HasHit = true;
             OutProbe.Point = Hit.Point;
             OutProbe.Normal = Hit.Normal;
             OutProbe.Material = Hit.Material;
@@ -242,7 +240,7 @@ namespace Cbl::Demo::Debug
         UpdateProbe(LeftProbe, LeftProbeNode, InInput);
         UpdateProbe(RightProbe, RightProbeNode, InInput);
 
-        if (!ViewOptions.bDrawProbes)
+        if (!ViewOptions.DrawProbes)
         {
             return;
         }
@@ -253,16 +251,16 @@ namespace Cbl::Demo::Debug
 
     void CharacterDebugView::EmitTrails(DebugDraw& InOutDraw) noexcept
     {
-        if (!ViewOptions.bDrawTrails)
+        if (!ViewOptions.DrawTrails)
         {
             return;
         }
 
-        if (LeftProbe.bHit)
+        if (LeftProbe.HasHit)
         {
             PushTrail(LeftTrail, LeftProbe.Point);
         }
-        if (RightProbe.bHit)
+        if (RightProbe.HasHit)
         {
             PushTrail(RightTrail, RightProbe.Point);
         }
@@ -280,17 +278,17 @@ namespace Cbl::Demo::Debug
 
         const std::vector<Math::Mat4>& Globals{*InInput.NodeGlobals};
 
-        if (ViewOptions.bDrawSkeleton)
+        if (ViewOptions.DrawSkeleton)
         {
             EmitBones(InOutDraw, Globals);
         }
 
-        if (ViewOptions.bDrawJoints)
+        if (ViewOptions.DrawJoints)
         {
             EmitJoints(InOutDraw, Globals);
         }
 
-        if (ViewOptions.bDrawAxes)
+        if (ViewOptions.DrawAxes)
         {
             EmitAxes(InOutDraw, Globals);
         }

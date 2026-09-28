@@ -37,24 +37,24 @@ namespace
 namespace Cbl::Demo::Scene
 {
 
-    void Camera::SetMode(ECameraMode InMode) noexcept
+    void Camera::SetMode(CameraMode InMode) noexcept
     {
         Mode = InMode;
     }
 
-    ECameraMode Camera::GetMode() const noexcept
+    CameraMode Camera::GetMode() const noexcept
     {
         return Mode;
     }
 
     const char* Camera::GetModeName() const noexcept
     {
-        return (Mode == ECameraMode::Orbit) ? "轨道" : "自由";
+        return (Mode == CameraMode::Orbit) ? "轨道" : "自由";
     }
 
-    ECameraMode Camera::ToggleMode() noexcept
+    CameraMode Camera::ToggleMode() noexcept
     {
-        if (Mode == ECameraMode::Orbit)
+        if (Mode == CameraMode::Orbit)
         {
             // 自由相机继承当前眼位与视线方向，避免切换瞬间画面跳变。
             // 轨道俯仰角描述的是眼睛相对目标的高度角，与视线俯仰符号相反；
@@ -62,11 +62,11 @@ namespace Cbl::Demo::Scene
             FlyPosition = GetEyePosition();
             FlyYawRadians = YawRadians + Pi;
             FlyPitchRadians = -PitchRadians;
-            Mode = ECameraMode::Fly;
+            Mode = CameraMode::Fly;
         }
         else
         {
-            Mode = ECameraMode::Orbit;
+            Mode = CameraMode::Orbit;
         }
 
         return Mode;
@@ -131,7 +131,7 @@ namespace Cbl::Demo::Scene
             return;
         }
 
-        if (Mode == ECameraMode::Orbit)
+        if (Mode == CameraMode::Orbit)
         {
             Distance = std::clamp(Distance * InScale, MinDistance, MaxDistance);
             return;
@@ -153,7 +153,7 @@ namespace Cbl::Demo::Scene
 
     Math::Vec3 Camera::GetEyePosition() const noexcept
     {
-        if (Mode == ECameraMode::Fly)
+        if (Mode == CameraMode::Fly)
         {
             return FlyPosition;
         }
@@ -168,7 +168,7 @@ namespace Cbl::Demo::Scene
 
     Math::Vec3 Camera::GetForwardDirection() const noexcept
     {
-        if (Mode == ECameraMode::Fly)
+        if (Mode == CameraMode::Fly)
         {
             return DirectionFromAngles(FlyYawRadians, FlyPitchRadians);
         }

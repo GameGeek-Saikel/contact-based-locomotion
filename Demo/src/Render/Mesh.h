@@ -27,37 +27,27 @@ namespace Cbl::Demo::Render
         void Reset() noexcept;
     };
 
-    /**
-     * 一次网格上传所需的全部参数。
-     *
-     * 归组为结构体以满足手册 2.5「参数尽量少于 4 个」的设计约束，
-     * 并让不同顶点格式共用同一套 VAO/VBO 设置逻辑。
-     */
+    /** 一次网格上传的全部参数。 */
     struct MeshUploadDesc
     {
-        // 顶点数据起始地址。
         const void* Vertices{nullptr};
 
-        // 顶点数据总字节数。
         size_t VertexBytes{0};
 
-        // 索引数据起始地址；为空时按顺序绘制。
+        // 索引数据起始地址；为空时 Upload 直接拒绝：Draw 恒用 glDrawElements，没有索引缓冲会画错。
         const uint32_t* Indices{nullptr};
 
-        // 索引个数。
         size_t IndexCount{0};
 
-        // 顶点属性布局。
         VertexLayout Layout{};
 
-        // GL 图元模式，例如 GL_TRIANGLES 或 GL_LINES。
         uint32_t PrimitiveMode{0};
     };
 
     /**
      * GPU 侧的网格，拥有 VAO/VBO/EBO。
      *
-     * @note 不可拷贝；移动语义已删除，以保持 VAO / VBO / EBO 的资源标识唯一。
+     * @note 不可拷贝、不可移动，以保证 GL 对象句柄唯一。
      */
     class Mesh
     {
@@ -70,19 +60,18 @@ namespace Cbl::Demo::Render
         Mesh(Mesh&&) = delete;
         Mesh& operator=(Mesh&&) = delete;
 
-        /** 按给定描述上传网格；成功返回 true。 */
+        /**
+         * 每次调用都会新建 GL 对象并覆盖成员句柄；重复上传会泄漏上一次的 VAO/VBO/EBO。
+         */
         [[nodiscard]] bool Upload(const MeshUploadDesc& InDesc) noexcept;
 
-        /** 上传程序化几何的便捷重载。 */
+        /** 使用静态顶点布局上传程序化几何。 */
         [[nodiscard]] bool Upload(const MeshData& InData, uint32_t InPrimitiveMode) noexcept;
 
-        /** 绘制全部索引。 */
         void Draw() const noexcept;
 
-        /** @return 是否已成功上传。 */
         [[nodiscard]] bool IsValid() const noexcept;
 
-        /** @return 索引个数。 */
         [[nodiscard]] int32_t GetIndexCount() const noexcept;
 
     private:

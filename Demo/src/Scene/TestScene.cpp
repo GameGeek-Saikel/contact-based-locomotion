@@ -16,10 +16,9 @@ namespace
     namespace Math = Cbl::Demo::Math;
     namespace Render = Cbl::Demo::Render;
 
-    using ESurfaceMaterial = Cbl::Demo::Scene::ESurfaceMaterial;
+    using SurfaceMaterial = Cbl::Demo::Scene::SurfaceMaterial;
     using SceneCollision = Cbl::Demo::Scene::SceneCollision;
 
-    // 地面材质分区配色，对应规范 §6.3 的材质响应表。
     constexpr Math::Vec3 ColorAsphalt{0.54F, 0.55F, 0.57F};
     constexpr Math::Vec3 ColorWetGrass{0.17F, 0.34F, 0.19F};
     constexpr Math::Vec3 ColorSand{0.74F, 0.66F, 0.43F};
@@ -39,10 +38,9 @@ namespace
         Math::Vec3 Center{};
         Math::Vec3 HalfExtents{};
         Math::Vec3 Color{};
-        ESurfaceMaterial Material{ESurfaceMaterial::Obstacle};
+        SurfaceMaterial Material{SurfaceMaterial::Obstacle};
     };
 
-    /** 按规格写入渲染几何与碰撞表示。 */
     void AddCollidableBox(Render::MeshData& InOutMesh, SceneCollision& InOutCollision, const BoxSpec& InSpec)
     {
         Render::AddBox(InOutMesh, InSpec.Center, InSpec.HalfExtents, InSpec.Color);
@@ -58,14 +56,14 @@ namespace Cbl::Demo::Scene
         struct ZoneDefinition
         {
             float CenterZ{0.0F};
-            ESurfaceMaterial Material{ESurfaceMaterial::Asphalt};
+            SurfaceMaterial Material{SurfaceMaterial::Asphalt};
             Math::Vec3 Color{};
         };
 
-        const ZoneDefinition Zones[4]{{-15.0F, ESurfaceMaterial::Asphalt, ColorAsphalt},
-                                      {-5.0F, ESurfaceMaterial::WetGrass, ColorWetGrass},
-                                      {5.0F, ESurfaceMaterial::Sand, ColorSand},
-                                      {15.0F, ESurfaceMaterial::Ice, ColorIce}};
+        const ZoneDefinition Zones[4]{{-15.0F, SurfaceMaterial::Asphalt, ColorAsphalt},
+                                      {-5.0F, SurfaceMaterial::WetGrass, ColorWetGrass},
+                                      {5.0F, SurfaceMaterial::Sand, ColorSand},
+                                      {15.0F, SurfaceMaterial::Ice, ColorIce}};
 
         for (const ZoneDefinition& Zone : Zones)
         {
@@ -97,7 +95,7 @@ namespace Cbl::Demo::Scene
             const float CenterX{-14.0F + (static_cast<float>(Step) * StepDepth) + (StepDepth * 0.5F)};
             Collision.AddBox(Math::Vec3{CenterX - (StepDepth * 0.5F), 0.0F, 4.0F - 2.4F},
                              Math::Vec3{CenterX + (StepDepth * 0.5F), Height, 4.0F + 2.4F},
-                             ESurfaceMaterial::Structure);
+                             SurfaceMaterial::Structure);
         }
     }
 
@@ -119,7 +117,7 @@ namespace Cbl::Demo::Scene
             const float Height{EndHeight * static_cast<float>(Segment + 1) / static_cast<float>(RampSegments)};
             Collision.AddBox(Math::Vec3{SegmentStartX, 0.0F, -HalfWidth},
                              Math::Vec3{SegmentStartX + SegmentDepth, Height, HalfWidth},
-                             ESurfaceMaterial::Structure);
+                             SurfaceMaterial::Structure);
         }
     }
 
@@ -127,15 +125,15 @@ namespace Cbl::Demo::Scene
     {
         const BoxSpec Obstacles[]{
             // 矮墙：跨越测试
-            {{-4.0F, 0.25F, -3.0F}, {2.5F, 0.25F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
+            {{-4.0F, 0.25F, -3.0F}, {2.5F, 0.25F, 0.35F}, ColorObstacle, SurfaceMaterial::Obstacle},
             // 立柱群
-            {{0.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
-            {{2.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
-            {{4.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, ESurfaceMaterial::Obstacle},
+            {{0.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, SurfaceMaterial::Obstacle},
+            {{2.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, SurfaceMaterial::Obstacle},
+            {{4.0F, 0.80F, -9.0F}, {0.35F, 0.80F, 0.35F}, ColorObstacle, SurfaceMaterial::Obstacle},
             // 高台：落地吸收与落差测试
-            {{-9.0F, 0.60F, 12.0F}, {3.0F, 0.60F, 3.0F}, ColorStructure, ESurfaceMaterial::Structure},
+            {{-9.0F, 0.60F, 12.0F}, {3.0F, 0.60F, 3.0F}, ColorStructure, SurfaceMaterial::Structure},
             // 窄梁：平衡约束测试
-            {{9.5F, 0.25F, -6.0F}, {0.3F, 0.25F, 5.0F}, ColorObstacle, ESurfaceMaterial::Obstacle},
+            {{9.5F, 0.25F, -6.0F}, {0.3F, 0.25F, 5.0F}, ColorObstacle, SurfaceMaterial::Obstacle},
         };
 
         for (const BoxSpec& Obstacle : Obstacles)

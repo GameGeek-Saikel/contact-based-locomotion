@@ -4,11 +4,7 @@
 
 /**
  * @file PeerCouplingTest.cpp
- * @brief M0-B / B5 对等耦合三档的验收测试（计划 §3 D13 与 N19–N21）。
- *
- * 覆盖：布局冻结；M1 冻结位置；M2 对称分担且修正逐位互为相反数；swap(A,B) 与任意处理顺序
- * 逐位相同；位置外推开关不改变速度 / 不注入能量（N19）；推测性非穿透投影；高速对向下的误差
- * 有界与失效检测（N21）。
+ * @brief 对等耦合三档（M1 / M2 / M3）的验收测试。
  */
 
 #include <Cbl/Core/Contacts/Peer.h>
@@ -25,21 +21,21 @@
 
 namespace Cbl::Tests
 {
-    using Contacts::EPeerBodyFlag;
-    using Contacts::EPeerCouplingFlag;
-    using Contacts::EPeerEdgeFlag;
-    using Contacts::EPeerTier;
     using Contacts::HasPeerBodyFlag;
     using Contacts::HasPeerEdgeFlag;
     using Contacts::HasPeerFlag;
     using Contacts::MaxPeerBodies;
     using Contacts::MaxPeerEdges;
     using Contacts::PeerBodyCorrection;
+    using Contacts::PeerBodyFlag;
     using Contacts::PeerBodyState;
+    using Contacts::PeerCouplingFlag;
     using Contacts::PeerCouplingInput;
     using Contacts::PeerCouplingResult;
     using Contacts::PeerEdge;
     using Contacts::PeerEdgeCorrection;
+    using Contacts::PeerEdgeFlag;
+    using Contacts::PeerTier;
     using Contacts::SolvePeerCoupling;
 
     namespace
@@ -67,7 +63,7 @@ namespace Cbl::Tests
             return edge;
         }
 
-        /** @return 默认输入：外推开、M2、4 m/s 去穿透上限、无失效检测。 */
+        /** @return 默认输入：外推开启、M2、4 m/s 去穿透上限、无失效检测。 */
         [[nodiscard]] PeerCouplingInput MakeInput(const PeerBodyState* InBodies,
                                                   std::uint32_t InBodyCount,
                                                   const PeerEdge* InEdges,
@@ -78,7 +74,7 @@ namespace Cbl::Tests
             input.BodyCount = InBodyCount;
             input.Edges = InEdges;
             input.EdgeCount = InEdgeCount;
-            input.Tier = EPeerTier::M2;
+            input.Tier = PeerTier::M2;
             input.Extrapolate = 1U;
             input.Delta = Delta60();
             input.SkinWidth = 0;
@@ -122,11 +118,11 @@ namespace Cbl::Tests
         const PeerEdge edges[1]{MakeEdge(1U, 2U, 32767, -1000)};
 
         PeerCouplingInput input{MakeInput(bodies, 2U, edges, 1U)};
-        input.Tier = EPeerTier::M1;
+        input.Tier = PeerTier::M1;
         const PeerCouplingResult result{SolvePeerCoupling(input)};
 
         ASSERT_EQ(result.EdgeCount, 1U);
-        EXPECT_TRUE(HasPeerEdgeFlag(result.Edges[0].Flags, EPeerEdgeFlag::Frozen));
+        EXPECT_TRUE(HasPeerEdgeFlag(result.Edges[0].Flags, PeerEdgeFlag::Frozen));
         EXPECT_EQ(result.Edges[0].CorrectionAZ, 0);
         EXPECT_EQ(result.Bodies[0].CorrectionZ, 0);
         EXPECT_EQ(result.Bodies[1].CorrectionZ, 0);
@@ -154,7 +150,24 @@ namespace Cbl::Tests
         EXPECT_EQ(result.Bodies[1].CorrectionZ, -500);
         EXPECT_EQ(result.Bodies[0].EdgeCount, 1U);
         EXPECT_EQ(result.Bodies[1].EdgeCount, 1U);
-        EXPECT_FALSE(HasPeerFlag(result.Flags, EPeerCouplingFlag::Speculative));
+        EXPECT_FALSE(HasPeerFlag(result.Flags, PeerCouplingFlag::Speculative));
+    }
+
+    // 自环边没有可求解的相对运动：跳过并置诊断位，不产生任何修正，也不计入边数。
+    TEST(PeerCoupling, SelfEdgeIsSkippedAndFlagged)
+    {
+        PeerBodyState bodies[2]{};
+        bodies[0].ActorId = 1U;
+        bodies[1].ActorId = 2U;
+        const PeerEdge edges[1]{MakeEdge(1U, 1U, 32767, -1000)};
+
+        const PeerCouplingResult result{SolvePeerCoupling(MakeInput(bodies, 2U, edges, 1U))};
+
+        EXPECT_TRUE(HasPeerFlag(result.Flags, PeerCouplingFlag::SelfEdge));
+        ASSERT_EQ(result.EdgeCount, 1U);
+        EXPECT_TRUE(HasPeerEdgeFlag(result.Edges[0].Flags, PeerEdgeFlag::SelfEdge));
+        EXPECT_EQ(result.Bodies[0].CorrectionZ, 0);
+        EXPECT_EQ(result.Bodies[0].EdgeCount, 0U);
     }
 
     // swap(A,B)（含法线取反）给出逐位相同的结果。
@@ -199,7 +212,7 @@ namespace Cbl::Tests
         EXPECT_EQ(a.Bodies[3].CorrectionZ, -1000);
     }
 
-    // N19：位置外推只作用于位置；开关外推不改变速度、也不注入能量（红线 D13）。
+    // 位置外推只作用于位置；开关外推不改变速度、也不注入能量。
     TEST(PeerCoupling, N19ExtrapolationToggleDoesNotInjectEnergy)
     {
         PeerBodyState bodies[2]{};
@@ -229,14 +242,14 @@ namespace Cbl::Tests
         EXPECT_EQ(withExtrapolation.Bodies[0].PredictedX, 1398101);
         EXPECT_EQ(withoutExtrapolation.Bodies[0].PredictedX, 0);
         EXPECT_EQ(withExtrapolation.Bodies[0].ExtrapolationError, 0);
-        EXPECT_TRUE(HasPeerFlag(withoutExtrapolation.Flags, EPeerCouplingFlag::ExtrapolationDisabled));
-        EXPECT_FALSE(HasPeerFlag(withExtrapolation.Flags, EPeerCouplingFlag::ExtrapolationDisabled));
+        EXPECT_TRUE(HasPeerFlag(withoutExtrapolation.Flags, PeerCouplingFlag::ExtrapolationDisabled));
+        EXPECT_FALSE(HasPeerFlag(withExtrapolation.Flags, PeerCouplingFlag::ExtrapolationDisabled));
 
         // 纯重叠修正与速度无关，两次运行给出同一修正。
         EXPECT_EQ(withExtrapolation.Bodies[0].CorrectionZ, 500);
         EXPECT_EQ(withoutExtrapolation.Bodies[0].CorrectionZ, 500);
 
-        // D13：输入速度与位置修正相互独立 —— 调用后输入体逐位未变，速度平方和不变。
+        // 输入速度与位置修正相互独立：调用后输入体逐位未变，速度平方和不变。
         EXPECT_EQ(std::memcmp(bodies, before, sizeof(bodies)), 0);
         const std::int64_t speedSquaredA{static_cast<std::int64_t>(bodies[0].PrevVelocityX) * bodies[0].PrevVelocityX};
         const std::int64_t speedSquaredB{static_cast<std::int64_t>(before[0].PrevVelocityX) * before[0].PrevVelocityX};
@@ -257,19 +270,19 @@ namespace Cbl::Tests
         PeerCouplingInput speculative{MakeInput(bodies, 2U, edges, 1U)};
         const PeerCouplingResult projected{SolvePeerCoupling(speculative)};
         ASSERT_EQ(projected.EdgeCount, 1U);
-        EXPECT_TRUE(HasPeerEdgeFlag(projected.Edges[0].Flags, EPeerEdgeFlag::Speculative));
-        EXPECT_TRUE(HasPeerFlag(projected.Flags, EPeerCouplingFlag::Speculative));
+        EXPECT_TRUE(HasPeerEdgeFlag(projected.Edges[0].Flags, PeerEdgeFlag::Speculative));
+        EXPECT_TRUE(HasPeerFlag(projected.Flags, PeerCouplingFlag::Speculative));
         EXPECT_GT(projected.Bodies[0].CorrectionZ, 0);
         EXPECT_EQ(projected.Bodies[0].CorrectionZ, -projected.Bodies[1].CorrectionZ);
 
         PeerCouplingInput disabled{speculative};
         disabled.Extrapolate = 0U;
         const PeerCouplingResult plain{SolvePeerCoupling(disabled)};
-        EXPECT_FALSE(HasPeerEdgeFlag(plain.Edges[0].Flags, EPeerEdgeFlag::Speculative));
+        EXPECT_FALSE(HasPeerEdgeFlag(plain.Edges[0].Flags, PeerEdgeFlag::Speculative));
         EXPECT_EQ(plain.Bodies[0].CorrectionZ, 0);
     }
 
-    // N21：高速对向下外推误差有界；急停（实际位置偏离预测超过阈值）触发失效检测，
+    // 高速对向下外推误差有界；急停（实际位置偏离预测超过阈值）触发失效检测，
     // 该对退化为保守模式，且不影响其它对。
     TEST(PeerCoupling, FailureDetectionDegradesOnlyThatPair)
     {
@@ -290,18 +303,18 @@ namespace Cbl::Tests
 
         ASSERT_EQ(result.BodyCount, 4U);
         ASSERT_EQ(result.EdgeCount, 2U);
-        EXPECT_TRUE(HasPeerBodyFlag(result.Bodies[0].Flags, EPeerBodyFlag::ExtrapolationFailed));
+        EXPECT_TRUE(HasPeerBodyFlag(result.Bodies[0].Flags, PeerBodyFlag::ExtrapolationFailed));
         EXPECT_EQ(result.Bodies[0].ExtrapolationError, 1398101);
-        EXPECT_FALSE(HasPeerBodyFlag(result.Bodies[2].Flags, EPeerBodyFlag::ExtrapolationFailed));
-        EXPECT_TRUE(HasPeerFlag(result.Flags, EPeerCouplingFlag::FailureDetected));
+        EXPECT_FALSE(HasPeerBodyFlag(result.Bodies[2].Flags, PeerBodyFlag::ExtrapolationFailed));
+        EXPECT_TRUE(HasPeerFlag(result.Flags, PeerCouplingFlag::FailureDetected));
 
-        EXPECT_TRUE(HasPeerEdgeFlag(result.Edges[0].Flags, EPeerEdgeFlag::Conservative));
-        EXPECT_FALSE(HasPeerEdgeFlag(result.Edges[0].Flags, EPeerEdgeFlag::Speculative));
+        EXPECT_TRUE(HasPeerEdgeFlag(result.Edges[0].Flags, PeerEdgeFlag::Conservative));
+        EXPECT_FALSE(HasPeerEdgeFlag(result.Edges[0].Flags, PeerEdgeFlag::Speculative));
         EXPECT_EQ(result.Bodies[0].CorrectionZ, 500);  // 真实重叠仍然去穿透
         EXPECT_EQ(result.Bodies[1].CorrectionZ, -500);
 
-        EXPECT_FALSE(HasPeerEdgeFlag(result.Edges[1].Flags, EPeerEdgeFlag::Conservative));
-        EXPECT_TRUE(HasPeerEdgeFlag(result.Edges[1].Flags, EPeerEdgeFlag::Speculative));
+        EXPECT_FALSE(HasPeerEdgeFlag(result.Edges[1].Flags, PeerEdgeFlag::Conservative));
+        EXPECT_TRUE(HasPeerEdgeFlag(result.Edges[1].Flags, PeerEdgeFlag::Speculative));
         EXPECT_GT(result.Bodies[2].CorrectionZ, 0);
     }
 
@@ -319,15 +332,15 @@ namespace Cbl::Tests
         input.FailureThreshold = 1000;
         const PeerCouplingResult bounded{SolvePeerCoupling(input)};
         EXPECT_EQ(bounded.Bodies[0].ExtrapolationError, 500);
-        EXPECT_FALSE(HasPeerBodyFlag(bounded.Bodies[0].Flags, EPeerBodyFlag::ExtrapolationFailed));
-        EXPECT_FALSE(HasPeerFlag(bounded.Flags, EPeerCouplingFlag::FailureDetected));
+        EXPECT_FALSE(HasPeerBodyFlag(bounded.Bodies[0].Flags, PeerBodyFlag::ExtrapolationFailed));
+        EXPECT_FALSE(HasPeerFlag(bounded.Flags, PeerCouplingFlag::FailureDetected));
 
         bodies[0].ActualPositionX = 1398101 + 5000;  // 阈值外
         const PeerCouplingResult failed{SolvePeerCoupling(input)};
         EXPECT_EQ(failed.Bodies[0].ExtrapolationError, 5000);
-        EXPECT_TRUE(HasPeerBodyFlag(failed.Bodies[0].Flags, EPeerBodyFlag::ExtrapolationFailed));
-        EXPECT_TRUE(HasPeerFlag(failed.Flags, EPeerCouplingFlag::FailureDetected));
-        EXPECT_TRUE(HasPeerEdgeFlag(failed.Edges[0].Flags, EPeerEdgeFlag::Conservative));
+        EXPECT_TRUE(HasPeerBodyFlag(failed.Bodies[0].Flags, PeerBodyFlag::ExtrapolationFailed));
+        EXPECT_TRUE(HasPeerFlag(failed.Flags, PeerCouplingFlag::FailureDetected));
+        EXPECT_TRUE(HasPeerEdgeFlag(failed.Edges[0].Flags, PeerEdgeFlag::Conservative));
     }
 
     // M3：宿主声明的对走零延迟档（仍与处理顺序无关）。
@@ -337,19 +350,19 @@ namespace Cbl::Tests
         bodies[0].ActorId = 1U;
         bodies[1].ActorId = 2U;
         PeerEdge edges[1]{MakeEdge(1U, 2U, 32767, -400)};
-        edges[0].Flags = static_cast<std::uint32_t>(EPeerEdgeFlag::SameTick);
+        edges[0].Flags = static_cast<std::uint32_t>(PeerEdgeFlag::SameTick);
 
         PeerCouplingInput input{MakeInput(bodies, 2U, edges, 1U)};
-        input.Tier = EPeerTier::M2;
+        input.Tier = PeerTier::M2;
         const PeerCouplingResult result{SolvePeerCoupling(input)};
 
         ASSERT_EQ(result.EdgeCount, 1U);
-        EXPECT_TRUE(HasPeerEdgeFlag(result.Edges[0].Flags, EPeerEdgeFlag::SameTick));
+        EXPECT_TRUE(HasPeerEdgeFlag(result.Edges[0].Flags, PeerEdgeFlag::SameTick));
         EXPECT_EQ(result.Edges[0].CorrectionAZ, 200);
         EXPECT_EQ(result.Edges[0].CorrectionBZ, -200);
-        EXPECT_FALSE(HasPeerEdgeFlag(result.Edges[0].Flags, EPeerEdgeFlag::Frozen));
+        EXPECT_FALSE(HasPeerEdgeFlag(result.Edges[0].Flags, PeerEdgeFlag::Frozen));
 
-        input.Tier = EPeerTier::M3;
+        input.Tier = PeerTier::M3;
         const PeerCouplingResult whole{SolvePeerCoupling(input)};
         EXPECT_EQ(whole.Edges[0].CorrectionAZ, 200);
     }

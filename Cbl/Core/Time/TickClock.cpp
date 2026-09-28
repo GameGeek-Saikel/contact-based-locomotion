@@ -42,6 +42,10 @@ namespace Cbl::Kernel::Time
 
     TickDelta GetTickDelta(const TickConfig& InConfig) noexcept
     {
+        if (!IsValidTickConfig(InConfig))
+        {
+            return TickDelta{0U, 0U, 0U};
+        }
         return NormalizeTickDelta(TickDelta{1U, InConfig.TicksPerSecond, 0U});
     }
 

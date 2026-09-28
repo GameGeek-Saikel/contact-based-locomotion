@@ -5,9 +5,6 @@
 /**
  * @file KernelDependencyTest.cpp
  * @brief 内核依赖白名单的可用性门禁。
- *
- * 只验证「依赖可用且语义符合预期」：CNL 的定标整数、xxHash 的 XXH64 稳定性。
- * 量子语义与量化误差的完整验证在 Test/Fixed/ 下。
  */
 
 #include <Cbl/Core/Replay/HashBytes.h>
@@ -43,45 +40,44 @@ namespace Cbl::Tests
     // 量化与反量化的换算必须精确：反量化只是 2 的幂缩放，不产生舍入。
     TEST(KernelDependencies, CnlScaledScalarRoundTripsExactly)
     {
-        constexpr std::int32_t raw_quantum{7};
-        const Math::SpeedScalar quantized{cnl::from_rep<Math::SpeedScalar, std::int32_t>{}(raw_quantum)};
-        EXPECT_EQ(cnl::to_rep<Math::SpeedScalar>{}(quantized), raw_quantum);
+        constexpr std::int32_t RawQuantum{7};
+        const Math::SpeedScalar quantized{cnl::from_rep<Math::SpeedScalar, std::int32_t>{}(RawQuantum)};
+        EXPECT_EQ(cnl::to_rep<Math::SpeedScalar>{}(quantized), RawQuantum);
 
         constexpr double expected{7.0 / 65536.0};
         const double dequantized{static_cast<double>(cnl::to_rep<Math::SpeedScalar>{}(quantized)) / 65536.0};
         EXPECT_DOUBLE_EQ(dequantized, expected);
     }
 
-    // XXH64 必须是确定函数：同输入同种子恒定，不同输入不同。
     TEST(KernelDependencies, XxHashIsDeterministicAndDiscriminating)
     {
-        const std::uint64_t bytes_a[]{0x0102030405060708ULL, 0x1112131415161718ULL};
-        const std::uint64_t bytes_b[]{0x0102030405060708ULL, 0x1112131415161719ULL};
+        const std::uint64_t BytesA[]{0x0102030405060708ULL, 0x1112131415161718ULL};
+        const std::uint64_t BytesB[]{0x0102030405060708ULL, 0x1112131415161719ULL};
 
-        const std::uint64_t hash_a1{Replay::HashBytes(bytes_a, sizeof(bytes_a), 0U)};
-        const std::uint64_t hash_a2{Replay::HashBytes(bytes_a, sizeof(bytes_a), 0U)};
-        const std::uint64_t hash_b{Replay::HashBytes(bytes_b, sizeof(bytes_b), 0U)};
-        const std::uint64_t hash_a_other_seed{Replay::HashBytes(bytes_a, sizeof(bytes_a), 1U)};
+        const std::uint64_t HashA1{Replay::HashBytes(BytesA, sizeof(BytesA), 0U)};
+        const std::uint64_t HashA2{Replay::HashBytes(BytesA, sizeof(BytesA), 0U)};
+        const std::uint64_t HashB{Replay::HashBytes(BytesB, sizeof(BytesB), 0U)};
+        const std::uint64_t HashAOtherSeed{Replay::HashBytes(BytesA, sizeof(BytesA), 1U)};
 
-        EXPECT_EQ(hash_a1, hash_a2);
-        EXPECT_NE(hash_a1, hash_b);
-        EXPECT_NE(hash_a1, hash_a_other_seed);
+        EXPECT_EQ(HashA1, HashA2);
+        EXPECT_NE(HashA1, HashB);
+        EXPECT_NE(HashA1, HashAOtherSeed);
     }
 
-    // 空输入必须被定义为有效输入，且给出**记录在案的**哈希值：只比较两次调用的结果等于
-    // 比较一次调用与自己，任何值（包括未初始化内存读出来的值）都能通过。
-    // 0xEF46DB3751D8E999 是 XXH64 在「空输入 + 种子 0」下的公开标准值，换实现或换种子都会红。
+    // 空输入必须合法且结果与标准值一致：只比较两次调用等于自己比自己，
+    // 任何值（包括未初始化内存读出来的值）都能通过。0xEF46DB3751D8E999 是
+    // XXH64 在「空输入 + 种子 0」下的公开标准值，换实现或换种子都会红。
     TEST(KernelDependencies, XxHashAcceptsEmptyInput)
     {
-        constexpr std::uint64_t expected_empty_xxh64{0xEF46DB3751D8E999ULL};
-        EXPECT_EQ(Replay::HashBytes(nullptr, 0U, 0U), expected_empty_xxh64);
-        EXPECT_EQ(Replay::HashBytes("", 0U, 0U), expected_empty_xxh64);
+        constexpr std::uint64_t ExpectedEmptyXxh64{0xEF46DB3751D8E999ULL};
+        EXPECT_EQ(Replay::HashBytes(nullptr, 0U, 0U), ExpectedEmptyXxh64);
+        EXPECT_EQ(Replay::HashBytes("", 0U, 0U), ExpectedEmptyXxh64);
     }
 
-    // §5.2 D5 的可失败形式：内核测试二进制里不得出现引擎 / 图形库。
-    // 编译期判定而不是运行期：这些头文件一旦被包含就会定义对应的版本宏，此处立刻编译失败。
-    // 运行期无法观测「没链接某个库」，因此本用例是 D5 在测试侧能做到的最强形式；
-    // 链接层的白名单断言在 Test/CMakeLists.txt 的配置期检查里。
+    // 内核测试二进制里不得出现引擎 / 图形库头文件。编译期判定而非运行期：
+    // 这些头文件一旦被包含就会定义对应版本宏，此处立刻编译失败。运行期无法观测
+    // 「没链接某个库」，故这是测试侧能做到的最强形式；链接层白名单在
+    // Test/CMakeLists.txt 的配置期检查里。
     TEST(KernelDependencies, KernelTestBinaryHasNoEngineDependency)
     {
 #if defined(SDL_h_) || defined(SDL_H_) || defined(SDL3_SDL_H_) || defined(__glad_h_) || defined(GLAD_GL_H_) ||         \

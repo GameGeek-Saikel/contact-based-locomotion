@@ -16,7 +16,6 @@ namespace Cbl::Demo::Shaders
     // 允许的最大关节数，须与 SkinnedModel 的 uniform 数组长度一致。
     inline constexpr int32_t MaxSkinJoints = 128;
 
-    /** 顶点着色器：最多 4 关节线性混合蒙皮。 */
     inline constexpr const char* SkinnedVertexSource = R"glsl(
 #version 330 core
 

@@ -11,33 +11,33 @@
 
 namespace Cbl::Demo::Scene
 {
-    const char* ToString(ESurfaceMaterial InMaterial) noexcept
+    const char* ToString(SurfaceMaterial InMaterial) noexcept
     {
         switch (InMaterial)
         {
-            case ESurfaceMaterial::Asphalt:
+            case SurfaceMaterial::Asphalt:
                 return "混凝土/沥青";
-            case ESurfaceMaterial::WetGrass:
+            case SurfaceMaterial::WetGrass:
                 return "湿滑草地";
-            case ESurfaceMaterial::Sand:
+            case SurfaceMaterial::Sand:
                 return "沙地";
-            case ESurfaceMaterial::Ice:
+            case SurfaceMaterial::Ice:
                 return "冰面";
-            case ESurfaceMaterial::Structure:
+            case SurfaceMaterial::Structure:
                 return "结构体";
-            case ESurfaceMaterial::Obstacle:
+            case SurfaceMaterial::Obstacle:
                 return "障碍";
         }
         return "未知";
     }
 
     void SceneCollision::AddGroundRegion(
-        float InMinX, float InMaxX, float InMinZ, float InMaxZ, float InHeight, ESurfaceMaterial InMaterial)
+        float InMinX, float InMaxX, float InMinZ, float InMaxZ, float InHeight, SurfaceMaterial InMaterial)
     {
         GroundRegions.push_back(GroundRegion{InMinX, InMaxX, InMinZ, InMaxZ, InHeight, InMaterial});
     }
 
-    void SceneCollision::AddBox(const Math::Vec3& InMin, const Math::Vec3& InMax, ESurfaceMaterial InMaterial)
+    void SceneCollision::AddBox(const Math::Vec3& InMin, const Math::Vec3& InMax, SurfaceMaterial InMaterial)
     {
         Boxes.push_back(Box{InMin, InMax, InMaterial});
     }
@@ -48,12 +48,12 @@ namespace Cbl::Demo::Scene
         float BestDistance{InMaxDistance};
 
         const auto Consider =
-            [&Best, &BestDistance, &InOrigin](float InDistance, float InHeight, ESurfaceMaterial InMaterial)
+            [&Best, &BestDistance, &InOrigin](float InDistance, float InHeight, SurfaceMaterial InMaterial)
         {
             if ((InDistance >= 0.0F) && (InDistance < BestDistance))
             {
                 BestDistance = InDistance;
-                Best.bHit = true;
+                Best.HasHit = true;
                 Best.Distance = InDistance;
                 Best.Point = Math::Vec3{InOrigin.x, InHeight, InOrigin.z};
                 Best.Normal = Math::Vec3{0.0F, 1.0F, 0.0F};

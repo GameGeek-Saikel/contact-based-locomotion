@@ -17,11 +17,6 @@
 
 namespace Cbl::Demo::Render
 {
-    /**
-     * 静态几何顶点：位置、法线、颜色。
-     *
-     * 该格式按数据导向要求保持紧凑，供按存储顺序连续遍历与整体上传。
-     */
     struct Vertex
     {
         Math::Vec3 Position{};
@@ -37,7 +32,6 @@ namespace Cbl::Demo::Render
     inline constexpr uint32_t StaticAttributeNormal{1};
     inline constexpr uint32_t StaticAttributeColor{2};
 
-    /** @return 静态顶点的属性布局。 */
     [[nodiscard]] inline VertexLayout GetStaticVertexLayout() noexcept
     {
         static constexpr VertexAttribute Attributes[]{

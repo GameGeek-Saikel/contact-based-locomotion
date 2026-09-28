@@ -55,32 +55,32 @@ namespace Cbl::Tests
         EXPECT_EQ(submission.Numerator, 1U);
         EXPECT_EQ(submission.Denominator, 64U);
 
-        const TickDelta physics_60{GetPhysicsDelta(PhysicsConfig{60U})};
-        EXPECT_EQ(physics_60.Numerator, 1U);
-        EXPECT_EQ(physics_60.Denominator, 60U);
+        const TickDelta Physics60{GetPhysicsDelta(PhysicsConfig{60U})};
+        EXPECT_EQ(Physics60.Numerator, 1U);
+        EXPECT_EQ(Physics60.Denominator, 60U);
 
         // 物理步长与提交率无关：90 Hz 的物理率永远是 1/90。
-        const TickDelta physics_90{GetPhysicsDelta(PhysicsConfig{90U})};
-        EXPECT_EQ(physics_90.Numerator, 1U);
-        EXPECT_EQ(physics_90.Denominator, 90U);
+        const TickDelta Physics90{GetPhysicsDelta(PhysicsConfig{90U})};
+        EXPECT_EQ(Physics90.Numerator, 1U);
+        EXPECT_EQ(Physics90.Denominator, 90U);
     }
 
-    // 核心断言：相同总时长下，无论提交率是多少，物理步数完全相同。
+    // 相同总时长下，无论提交率是多少，物理步数完全相同。
     TEST(TickClock, SubmissionRateDoesNotChangePhysicsStepCount)
     {
-        const TickConfig submission_rates[]{
+        const TickConfig SubmissionRates[]{
             MakeTickConfig20(), MakeTickConfig60(), MakeTickConfig64(), MakeTickConfig128()};
 
-        for (const TickConfig& tick : submission_rates)
+        for (const TickConfig& tick : SubmissionRates)
         {
             TickClock clock{tick, PhysicsConfig{60U}};
             const std::uint64_t ticks{static_cast<std::uint64_t>(tick.TicksPerSecond) * 10U};
-            std::uint64_t advanced_steps{0U};
+            std::uint64_t AdvancedSteps{0U};
             for (std::uint64_t index = 0U; index < ticks; ++index)
             {
-                advanced_steps += clock.Advance();
+                AdvancedSteps += clock.Advance();
             }
-            EXPECT_EQ(advanced_steps, 600U);
+            EXPECT_EQ(AdvancedSteps, 600U);
             EXPECT_EQ(clock.GetPhysicsStepCount(), 600U);
             EXPECT_EQ(clock.GetTickIndex(), ticks);
         }
@@ -89,12 +89,12 @@ namespace Cbl::Tests
     TEST(TickClock, NinetyHertzPhysicsGivesNineHundredStepsPerTenSeconds)
     {
         TickClock clock{MakeTickConfig64(), PhysicsConfig{90U}};
-        std::uint64_t advanced_steps{0U};
+        std::uint64_t AdvancedSteps{0U};
         for (std::uint64_t index = 0U; index < 640U; ++index)
         {
-            advanced_steps += clock.Advance();
+            AdvancedSteps += clock.Advance();
         }
-        EXPECT_EQ(advanced_steps, 900U);
+        EXPECT_EQ(AdvancedSteps, 900U);
         EXPECT_EQ(clock.GetPhysicsStepCount(), 900U);
         EXPECT_EQ(clock.GetPhysicsDelta().Denominator, 90U);
     }
@@ -103,20 +103,19 @@ namespace Cbl::Tests
     {
         TickClock clock{MakeTickConfig20(), PhysicsConfig{60U}};
         const TickDelta delta{clock.GetPhysicsDelta()};
-        std::uint64_t advanced_steps{0U};
+        std::uint64_t AdvancedSteps{0U};
         for (std::uint64_t index = 0U; index < 200U; ++index)
         {
             EXPECT_EQ(clock.GetPhysicsStepsThisTick(), 3U);
-            advanced_steps += clock.Advance();
+            AdvancedSteps += clock.Advance();
         }
-        EXPECT_EQ(advanced_steps, 600U);
+        EXPECT_EQ(AdvancedSteps, 600U);
         EXPECT_EQ(delta.Numerator, 1U);
         EXPECT_EQ(delta.Denominator, 60U);
     }
 
-    // 重锁边界就是「物理步数是 RelockPeriodTicks 的整数倍」。用 20 tps × 60 Hz（每 tick 恒 3 步）
-    // 把计数直接推到边界两侧，逐条断言；不用嵌套 while + 取模去搜索边界（那种写法既绕又只能用
-    // 恒真的无符号比较收尾）。
+    // 重锁边界就是「物理步数是 RelockPeriodTicks 的整数倍」。用 20 tps × 60 Hz
+    //（每 tick 恒 3 步）把计数直接推到边界两侧，逐条断言。
     TEST(TickClock, RelockBoundaryFollowsPhysicsSteps)
     {
         constexpr std::uint32_t StepsPerTick{3U};
@@ -126,16 +125,15 @@ namespace Cbl::Tests
         // 0 步是边界（0 是任意周期的整数倍）。
         EXPECT_TRUE(clock.IsRelockBoundary());
 
-        const std::uint32_t boundary_ticks{Math::RelockPeriodTicks / StepsPerTick};
+        const std::uint32_t BoundaryTicks{Math::RelockPeriodTicks / StepsPerTick};
         // 边界前一个 tick：计数是 N − 3，不是 N 的整数倍。
-        for (std::uint32_t tick = 0U; tick < (boundary_ticks - 1U); ++tick)
+        for (std::uint32_t tick = 0U; tick < (BoundaryTicks - 1U); ++tick)
         {
             EXPECT_EQ(clock.Advance(), StepsPerTick);
         }
         EXPECT_EQ(clock.GetPhysicsStepCount(), Math::RelockPeriodTicks - StepsPerTick);
         EXPECT_FALSE(clock.IsRelockBoundary());
 
-        // 再推一个 tick 正好落在边界上。
         EXPECT_EQ(clock.Advance(), StepsPerTick);
         EXPECT_EQ(clock.GetPhysicsStepCount(), Math::RelockPeriodTicks);
         EXPECT_TRUE(clock.IsRelockBoundary());
@@ -161,9 +159,9 @@ namespace Cbl::Tests
     TEST(TickClock, ResetRestoresCounters)
     {
         TickClock clock{MakeTickConfig20(), PhysicsConfig{60U}};
-        const std::uint32_t first_steps{clock.Advance()};
-        const std::uint32_t second_steps{clock.Advance()};
-        EXPECT_EQ(first_steps + second_steps, 6U);
+        const std::uint32_t FirstSteps{clock.Advance()};
+        const std::uint32_t SecondSteps{clock.Advance()};
+        EXPECT_EQ(FirstSteps + SecondSteps, 6U);
         EXPECT_EQ(clock.GetTickIndex(), 2U);
         EXPECT_EQ(clock.GetPhysicsStepCount(), 6U);
 
