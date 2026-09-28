@@ -64,6 +64,18 @@ if(CBL_BUILD_KERNEL)
     cbl_apply_host_settings(CBLKernelTests)
     cbl_link_googletest(CBLKernelTests)
 
+    # M0 退出门槛验收套件（M0-B / B7）：搜索器攻击（§7.5 / S6）、§12.1 连跳三档与
+    # 20/60/64/128 tps 一致性、§18 的其余条目与 §5.2 D1–D5。独立目标，既有 300 条不受影响。
+    add_executable(CBLAcceptanceTests
+        acceptance/BunnyHopTest.cpp
+        acceptance/SearcherAttackTest.cpp
+        acceptance/SpecAcceptanceTest.cpp
+    )
+    target_include_directories(CBLAcceptanceTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(CBLAcceptanceTests PRIVATE CBL::Kernel CBLReferenceGeometry)
+    cbl_apply_host_settings(CBLAcceptanceTests)
+    cbl_link_googletest(CBLAcceptanceTests)
+
     # C ABI 纯 C 编译单元烟雾测试：必须由 C 编译器编译，证明 CblAbi.h 是合法 C。
     #
     # 单独小目标的原因：/permissive- 之类的 C++ 专属开关在 C 编译下会触发 MSVC 的
