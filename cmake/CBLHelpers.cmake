@@ -187,8 +187,8 @@ function(cbl_add_kernel_constraint_check InTarget)
         set_tests_properties(KernelConstraints PROPERTIES LABELS "kernel;constraints")
 
         # 源码模式扫描：本地可执行的静态守卫清单（[[nodiscard]] void、死常量，见
-        # scripts/lint-source-patterns.ps1）。本机只有 MSVC，GCC/clang 只跑 CI；这条与
-        # KernelConstraints 一起把"本地过、CI 炸"的静态盲区前移。CI 三个系统的 runner 都自带 pwsh。
+        # scripts/lint-source-patterns.ps1）。编译侧本地还有 scripts/build-clang.ps1（clang-cl + GNU 严格集）；
+        # 这条与 KernelConstraints 一起把"本地过、CI 炸"的静态盲区前移。CI 三个系统的 runner 都自带 pwsh。
         find_program(CBL_PWSH_EXECUTABLE NAMES pwsh powershell)
         if(CBL_PWSH_EXECUTABLE)
             add_test(NAME SourcePatterns

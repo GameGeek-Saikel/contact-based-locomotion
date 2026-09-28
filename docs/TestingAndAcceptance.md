@@ -3,8 +3,11 @@
 ## 1. 运行方式
 
 ```powershell
-# 配置 + 构建 + 测试（自动导入 MSVC 环境；构建目录已缓存依赖，不需要联网）
+# MSVC 门禁：配置 + 构建 + 测试（自动导入 MSVC 环境；构建目录已缓存依赖，不需要联网）
 pwsh -ExecutionPolicy Bypass -File scripts/build.ps1 -Action All
+
+# clang 门禁：与 CI 的 GCC/clang 同口径的 GNU 严格集，覆盖 core/ + test/ + bench/
+pwsh -ExecutionPolicy Bypass -File scripts/build-clang.ps1 -Action All
 
 # 只跑测试
 ctest --test-dir build/out/dev --output-on-failure
@@ -13,7 +16,7 @@ ctest --test-dir build/out/dev --output-on-failure
 固定 60 Hz 物理率（四档提交率同值）的黄金向量、回放、回滚与误差预算都在 `CBLKernelTests` 里；`KernelConstraints`
 是一条 `cmake -P` 静态检查，覆盖禁用构造与文件头约定；`SourcePatterns` 是一条 PowerShell 源码模式扫描（`[[nodiscard]] void`、死常量）。
 
-## 2. 测试清单（截至 M0-B/B4：221 条 = 内核 213 + 框架 6 + KernelConstraints 1 + SourcePatterns 1）
+## 2. 测试清单（截至 M0-B/B4：226 条 = 内核 218 + 框架 6 + KernelConstraints 1 + SourcePatterns 1）
 
 | 套件 | 文件 | 覆盖 |
 |---|---|---|
@@ -33,6 +36,7 @@ ctest --test-dir build/out/dev --output-on-failure
 | `AuthorityArbitration` | `test/authority/AuthorityArbitrationTest.cpp` | 授权布局（44 B，含 `budgetScope`）与量化往返（功率 1/1024 W、速率 1/65536 m/s、时间轴 1/2^20 s）；**§10.3 四条裁决规则**：排序键 (priority 降序, actId 升序) 与平局、四种合成模式的声明与透传、`Own`/`SharedAir`/`VMaxOnly`/`None` 预算与 `vMax` 归属、**高优先级取消低优先级发力授权（输出只留一个 `Own`）**；四项输入一致性校验正反例（线/角归属唯一、门控匹配、`Own` 预算唯一）；**5 种输入顺序输出折叠哈希逐位一致**（规范 §5.2 D4）；非法输入（空指针、计数越界、缓冲不足、actId 重复、预算与归属不匹配、非法归属/合成/门控/预算域/相位）；priority 极端值不拒绝只置诊断位；单次遍历探针 `InputTouches == 候选数`；两次运行哈希一致 |
 | `ConformanceKit` | `test/ecs/ConformanceKitTest.cpp` | AoS / 紧凑字节 / 分块三种存储形状结果逐位一致；重复脚本确定性 |
 | `ContactContract` | `test/contact/ContactContractTest.cpp` | 布局冻结与 `GetSnapshotBytesFor` 容量换算、四类量子边界与饱和、扁平热/冷池的段连续性与缓存局部性、两级确定性溢出（actor 内满 KeepDeepest / 全局池满拒绝）、`ResetSnapshot` 只清已用范围、**与写入顺序无关的 `ContentHash` 且池段按 actorId 规范化（升序/降序/交错/分块乱序逐位相同）**、**垃圾填充（0xCD/0xAB）下的整字节确定性**与未用池尾/Reserved 全零、`MaxStepHeight` 的 uint32 运行期回归守卫、宿主约定与伪向量 det 方向一致性、空快照对 `Impulse::Step` 零扰动、快照校验与容量边界 |
+| `PodPadding` | `test/contact/PodPaddingTest.cpp` | **垃圾背景（0xCD / 0xAB）填充守卫**：对 `SweepHit`/`SlideCommand`/`SlideConfig`/`SlideState`/`SlideResult`/`SlideLedgerEntry`/`DisplacementLedger`/`TeleportEvent`/`TeleportResult`/`SupportFrame`/`TractionBasis`/`ContactHot`/`ContactCold`/`ContactKey`/`ActorContactIndex`/`SnapshotCapacity`/`AuthorityGrant`/`LocomotionTimeline` 逐个用聚合初始化在垃圾背景上构造同一内容，断言 `memcmp == 0` 并打印首个差异偏移；同一内容 ⇒ 逐位相同字节的契约不再依赖编译器（clang-cl 23.1.2 曾暴露 `SweepHit`/`SlideState` 对齐空洞） |
 | `SupportFrame` | `test/contact/SupportFrameTest.cpp` | 布局冻结、N11 聚合法线不越锥（平面输入逐位等于法线）、N12 可解释可回放、N14 微法线噪声稳定、N15 坡度滑落与 `OneWay` 相对速度门控、支撑多边形顶点/面积、迟滞进入/退出与无状态两帧上限、输入顺序置换逐位一致、动态支撑的支撑质量与牵引基 |
 | `Slide` | `test/contact/SlideTest.cpp` | 布局冻结；无命中直行；单面投影与双面楔形两次滑动；**τ 语义**（命中在 1/4 ⇒ 前半段按 τ、后半段按 1−τ，逐位数值断言）；**薄墙 + 8 m/s @60 Hz（13.3 cm/帧）无隧穿**（停在墙前并记录裁剪）；台阶 `MaxStepHeight` 内抬升一次、超限回退沿斜面滑走；去穿透 ≤ `MaxRecoverySpeed·dt` 有界收敛不超调；同一命中序列逐位一致；`MaxSlides` 边界（0/1/越容量钳制）与超限裁剪 + `SlideLimitReached`；**扫掠次数 == 账本计数（A-2）**；`TeleportEvent` 置位 / 重钳制 / 拒绝 / `speedPolicy` 保持或清零 |
 | `Replay` | `test/consistency/ReplayTest.cpp` | 重复运行哈希序列一致、交错 == 串行、回放帧字节往返与容量校验 |
@@ -79,6 +83,7 @@ ctest --test-dir build/out/dev --output-on-failure
 | §4 步骤 5.7 | collide-and-slide 位移（宿主扫掠 + 状态机） | ✅ 无命中直行、单面/双面投影滑行、τ 子步、薄墙无隧穿、`MaxSlides` 超限有界裁剪（`SlideTest`） |
 | §4 步骤 5.8 | `TeleportEvent` 置位 + 终点校验 + 重钳制 | ✅ 宿主给出终点结论，内核确定性应用；`Blocked` 不静默传送、`Reset` 规范化回写（`SlideTest`） |
 | §14.1 A-2 | 碰撞查询与扫掠次数可测 | ✅ `DisplacementLedger::SweepCount` 恒等于宿主扫掠次数，`SlideTest` 实测一致 |
+| 逐位可比（N10 / M1 接触日志） | 同一内容 ⇒ 逐位相同字节（无隐式填充） | ✅ `PodPaddingTest` 垃圾背景 0xCD/0xAB 枚举 18 个 POD；`ContactContract` 对快照做整字节确定性；clang-cl 23.1.2 门禁 0 告警 |
 | §7.1 | 能量预算投影 | ✅ 恰好用尽 / 刹车归零 |
 | §7.2 | 量化表 | ✅ 最坏全偏置 = tick 数 × 量子；随机游走列差异已记录 |
 | §7.3 | 积分器精度 | ✅ 解析解 490.5 m（Verlet；规范 §7.3 的 491.3175 m 是旧半隐式欧拉口径，已修订） |
@@ -92,7 +97,7 @@ ctest --test-dir build/out/dev --output-on-failure
 
 ## 4. CI 门禁
 
-`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 221 条测试（内核 213 + 框架 6 + `KernelConstraints` 1 + `SourcePatterns` 1），其中额外显式跑了一步
+`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 226 条测试（内核 218 + 框架 6 + `KernelConstraints` 1 + `SourcePatterns` 1），其中额外显式跑了一步
 **Fixed-point golden vectors**：定点路径全程整数，黄金向量在 ubuntu / windows / macos 上必须逐位一致，
 这就是跨平台一致性的外部证据（日志里会打印四档提交率的哈希；同总时长下四者相等）。
 
@@ -102,11 +107,49 @@ ctest --test-dir build/out/dev --output-on-failure
 | `format` | `pip install clang-format==22.1.0` + `git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench'`（当前 122 个文件；**第三方源码不参与**）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
 | `sanitizers` | ubuntu + `-fsanitize=address,undefined` 跑内核测试 | ✅ 已接入（首次运行确认） |
 
+### 4.1 本地双编译器门禁
+
+CI 的 `tests` 作业在 ubuntu / windows / macos 上分别用 GCC、clang 与 MSVC 构建，而本机常年只有
+MSVC，于是「本地 MSVC 全绿、CI 的 GCC/clang 变红」反复出现（历史上三次里两次出在 `test/`、一次在
+`core/`）。因此本地现在有两条并行门禁，**推送前两条都要跑**：
+
+| 门禁 | 命令 | 编译器 / 告警口径 | 构建目录与覆盖 |
+|---|---|---|---|
+| MSVC | `pwsh -File scripts/build.ps1 -Action All` | MSVC `/W4 /WX` | `build/out/dev`，全部测试 + 两个黄金哈希 |
+| clang | `pwsh -File scripts/build-clang.ps1 -Action All` | `clang-cl` + GNU 严格集 | `build/out/clang`，`core/` + `test/` + `bench/` |
+
+`scripts/build-clang.ps1` 与本机 LLVM **23.1.2**（默认 `D:\Program\LLVM`，可用 `-ClangRoot` 或环境变量
+`CBL_CLANG_ROOT` 指定，PATH 上没有它）配合使用：它复用 `build.ps1` 的 vcvars64 环境导入，优先尝试
+VS 自带的 `-T ClangCL` 工具集，未安装时退回 **Ninja + 显式 `-DCMAKE_C/CXX_COMPILER=<root>/bin/clang-cl.exe`**
+（Ninja 从 VS 自带位置查找）。配置固定为 `-DCBL_BUILD_DEMO=OFF -DCBL_BUILD_TESTS=ON -DCBL_BUILD_BENCH=ON`
+（Demo 需要自己的第三方与 GPU，门禁只覆盖 core + test + bench），并把 GNU 严格集显式加进
+`CMAKE_C/CXX_FLAGS`：
+
+```text
+-Wall -Wextra -Wpedantic -Wunused-const-variable -Wignored-attributes -Wattributes
+-Wtautological-compare -Wtype-limits
+```
+
+其中 `-Wtype-limits` 是额外补上的一条：它对应 GCC `-Wextra` 里的同名检查、也就是
+`KernelConstraints` 一直想堵的「`std::numeric_limits` 参与比较」盲区；在 clang 里它映射成
+`-Wtautological-type-limit-compare`，而 `-Wtautological-compare` 与 GNU `-Wall` / `-Wextra`
+都**不**包含它（实测），因此必须单列。
+
+这些开关**同时作用于内核与测试目标**（历史红点正好分布在其中），并由 `CBL_WARNINGS_AS_ERRORS=ON`
+（clang-cl 的 `/WX` 即 `-Werror`）把 CBL 目标上的告警升级为错误。两个 clang-cl 的坑写进了脚本注释：
+`-Wall` 在 clang-cl 里等价 `/Wall`（= `-Weverything`），必须经 `-Xclang -Wall` 才是 GNU `-Wall`；
+`-Werror` 放进 `CMAKE_C/CXX_FLAGS` 会让 CMake 配置期的编译器特性探针误判
+（`no known features for CXX compiler`），因此由 `/WX` 逐目标提供。
+
+脚本结束时会打印 clang-cl 版本、生成器选择、配置/构建结果、`ctest` 总数与结果，以及本次 clang 构建
+新发现的所有告警/错误（按 CBL 目标与第三方分开；没有就说「0 条新告警」）。
+
 **格式化门禁的版本纪律**：权威配置是仓库根目录的 `.clang-format`，而不同 clang-format 版本会给出
 不同排版结果，因此**全项目统一使用 PyPI 的 clang-format 22.1.0**（LLVM 官方预编译二进制以 wheel
 形式分发，版本可精确 pin）：`pip install clang-format==22.1.0`。CI 的 `format` 作业与本地
 `scripts/format-check.ps1` 都只用这一份；脚本找不到、或版本不是 22.x 时会直接报错，
-**不再回退到任何 IDE 内置副本**（仓库里也不再保留这类引用）。
+**不再回退到任何 IDE 内置副本**（仓库里也不再保留这类引用）。本机 LLVM（如 `D:\Program\LLVM`）自带的
+`clang-format.exe` 是 23.1.2，只服务于上面的 clang 编译门禁，**不得**拿它跑格式化门禁。
 
 **定点左移的处理**：`FixedIntegrator` 里把规范化位置放大到工位刻度时用**乘法**而不是带符号左移。
 C++20 已把负值左移定义为乘 2 的幂，但 UBSan 的 `shift-base` 检查仍会报负值左移；改用乘法后

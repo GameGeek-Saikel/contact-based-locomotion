@@ -15,7 +15,7 @@
     定义本身）——那才是真正的死常量；"只在别的文件里被使用"的公共契约常量只作为信息列出，
     除非加 -IncludeSameFileOnly 把它也判为失败。
 
-    这是对"本地只有 MSVC、GCC/clang 只跑 CI"这一盲区的补充守卫：CI 红之前先在本地跑它。
+    这是对"MSVC 过、GCC/clang 才报"这一盲区的补充守卫（本地编译侧还有 scripts/build-clang.ps1）：CI 红之前先在本地跑它。
     只报可疑项，不自动删除。
 
 .PARAMETER Root
