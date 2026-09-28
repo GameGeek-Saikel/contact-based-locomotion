@@ -525,7 +525,7 @@ int main(int argc, char** argv)
     // ===== 2) AoS 批量吞吐 =====
     double AosFirstNs{0.0};
     double AosLastNs{0.0};
-    std::size_t AosKneeN{0U};
+    std::size_t AosKneeCount{0U};
     double AosKneeRatio{0.0};
     double PreviousNs{0.0};
     for (const std::size_t count : BatchSizes)
@@ -560,14 +560,14 @@ int main(int argc, char** argv)
         AosLastNs = measurement.NsPerEntityStep;
 
         // 缓存拐点判据：ns/实体/步 相对上一档 N 劣化超过 25% 的第一档。
-        if ((PreviousNs > 0.0) && (AosKneeN == 0U) && (measurement.NsPerEntityStep > (PreviousNs * 1.25)))
+        if ((PreviousNs > 0.0) && (AosKneeCount == 0U) && (measurement.NsPerEntityStep > (PreviousNs * 1.25)))
         {
-            AosKneeN = count;
+            AosKneeCount = count;
             AosKneeRatio = measurement.NsPerEntityStep / PreviousNs;
         }
         PreviousNs = measurement.NsPerEntityStep;
     }
-    std::printf("BENCH aos.knee_n=%llu\n", static_cast<unsigned long long>(AosKneeN));
+    std::printf("BENCH aos.knee_n=%llu\n", static_cast<unsigned long long>(AosKneeCount));
     std::printf("BENCH aos.knee_ratio=%.3f\n", AosKneeRatio);
 
     // ===== 3) 多线程扩展性 + 逐位一致 =====
@@ -633,7 +633,7 @@ int main(int argc, char** argv)
                 FixedGravityNs,
                 AosFirstNs,
                 AosLastNs,
-                static_cast<unsigned long long>(AosKneeN),
+                static_cast<unsigned long long>(AosKneeCount),
                 AosKneeRatio,
                 MtLastSpeedup8,
                 static_cast<unsigned long long>(Sink));

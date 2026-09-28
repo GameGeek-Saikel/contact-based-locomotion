@@ -91,7 +91,7 @@ namespace Cbl::Tests
             return input;
         }
 
-        /** @brief 把内核结构体逐字段搬到带 @c StructSize 头部的 ABI 信封（与门面同口径）。 */
+        /** @brief 把内核结构体逐字段搬到带 @c struct_size 头部的 ABI 信封（与门面同口径）。 */
         template<class AbiType, class KernelType>
         void FillEnvelope(AbiType& outAbi, const KernelType& inKernel) noexcept
         {
@@ -100,7 +100,7 @@ namespace Cbl::Tests
             std::memcpy(reinterpret_cast<unsigned char*>(&outAbi) + sizeof(std::size_t), &inKernel, sizeof(inKernel));
         }
 
-        /** @return ABI 信封载荷区首地址（跳过 @c StructSize）。 */
+        /** @return ABI 信封载荷区首地址（跳过 @c struct_size）。 */
         template<class AbiType> [[nodiscard]] const unsigned char* AbiPayload(const AbiType& inAbi) noexcept
         {
             return reinterpret_cast<const unsigned char*>(&inAbi) + sizeof(std::size_t);

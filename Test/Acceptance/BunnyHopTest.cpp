@@ -9,11 +9,11 @@
  * 输入时刻约定（结果可解释的前提）：物理以恒定 60 Hz 推进，提交 tick 只是采样边界；脚本输入
  * 只在 tick 边界被采样，请求的跳跃落在「起始物理步 ≥ t·60 的第一个 tick 的起始物理步」上：
  * @code
- *   JumpStep = StartStep(min{ k : floor(k·P/T) ≥ round(t·P) })，StartStep(k) = floor(k·P/T)
+ *   jump_step = start_step(min{ k : floor(k·P/T) ≥ round(t·P) })，start_step(k) = floor(k·P/T)
  * @endcode
  * 对照路径 @c FixedPhysicalStep 把跳跃钉在固定物理步上。
  *
- * 模型：@c VOut = (VIn − μ_eff·g·TWindup)·(1 − A_landing)，@c μ_eff·g = 6.18 m/s²。实测把
+ * 模型：@c v_out = (v_in − μ_eff·g·t_windup)·(1 − A_landing)，@c μ_eff·g = 6.18 m/s²。实测把
  * @c μ_eff·g 交给内核的接触摩擦实现，因此「实测保留率与模型偏差」检验的是内核摩擦是否真的
  * 给出 6.18 m/s² 的减速度；落地吸收 @c A_landing 由宿主按配方施加（内核尚无该通道）。
  */
@@ -76,7 +76,7 @@ namespace Cbl::Tests
 
             double SpeedAfterAbsorption{0.0};
 
-            /** 实测保留率 = VOut / VIn。 */
+            /** 实测保留率 = v_out / v_in。 */
             double Retention{0.0};
 
             double ModelRetention{0.0};
