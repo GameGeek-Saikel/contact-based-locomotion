@@ -17,7 +17,7 @@ CI 的 `tests` 作业在 ubuntu / windows / macos 上分别用 GCC、clang 与 M
 |---|---|---|---|
 | MSVC | `pwsh -File scripts/build.ps1 -Action All` | MSVC `/W4 /WX` | `build/out/dev`，全部测试 + 两个黄金哈希 |
 | clang | `pwsh -File scripts/build-clang.ps1 -Action All` | `clang-cl` + GNU 严格集 | `build/out/clang`，`core/` + `test/` + `bench/` |
-| 格式化 | `pwsh -File scripts/format-check.ps1` | clang-format 23.1.2（版本必须精确匹配） | `core/include`、`core/src`、`test`、`demo/src`、`host`、`bench` |
+| 格式化 | `pwsh -File scripts/format-check.ps1` | clang-format 23.1.2（版本必须精确匹配） | `core`、`test`、`demo/src`、`host`、`bench` |
 
 ### 1.1 clang 门禁
 
@@ -49,7 +49,7 @@ CI 的 `tests` 作业在 ubuntu / windows / macos 上分别用 GCC、clang 与 M
 
 CI 的 `format` 作业与本地共用同一基线：CI 取 PyPI 的 `clang-format==23.1.1`（PyPI 没有 23.1.2 的 wheel）；
 已本地验证 23.1.1 与 23.1.2 对当前受检文件的输出（`-output-replacements-xml` 与完整排版）逐字节相同。
-CI 用 `git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'host' 'bench'` 取文件集，
+CI 用 `git ls-files 'core' 'test' 'demo/src' 'host' 'bench'` 取文件集，
 **第三方源码（`third_party/`、`demo/third_party/`）不参与格式化**。受检文件数由脚本与 CI 各自打印，
 不在文档里写死——它会随代码增长。
 

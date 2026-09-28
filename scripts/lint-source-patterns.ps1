@@ -27,7 +27,7 @@
     仓库根目录；默认取脚本所在目录的上一级。
 
 .PARAMETER Paths
-    相对根目录的扫描目录，默认 core/include、core/src、test、demo/src、host、bench。
+    相对根目录的扫描目录，默认 core、test、demo/src、host、bench。
     这份目录清单与扩展名必须与 scripts/format-check.ps1 和 .github/workflows/ci.yml 的
     format 作业逐字一致，三处任一改动都要同步，否则会出现「本地过、CI 炸」的盲区。
 
@@ -51,7 +51,7 @@
 [CmdletBinding()]
 param(
     [string]$Root = (Split-Path -Parent $PSScriptRoot),
-    [string[]]$Paths = @('core/include', 'core/src', 'test', 'demo/src', 'host', 'bench'),
+    [string[]]$Paths = @('core', 'test', 'demo/src', 'host', 'bench'),
     [string[]]$Allow = @(),
     [string[]]$Rule = @(),
     [switch]$IncludeSameFileOnly,

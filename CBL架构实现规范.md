@@ -1510,18 +1510,18 @@ CBL/
 
 ```
 core/
-  include/cbl/                      src/
-    Math/       量子表、量化、定点基本操作、标量别名          Math/
+  cbl/          头文件与实现同目录：一个模块一个目录，.h 与 .cpp 并排
+    Math/       量子表、量化、定点基本操作、标量别名
     Physics/    规范化状态与状态算子、工位层、介质、
-                能量预算、浮点与定点两条积分器                Physics/
+                能量预算、浮点与定点两条积分器
     Contacts/   接触契约、快照、探针请求、宿主坐标约定、
                 支撑帧、接触预算、冲量求解、对等耦合、
-                包含层 collide-and-slide                      Contacts/
-    Locomotion/ 权威授权与四条仲裁规则、输入快照              Locomotion/
-    Replay/     稳定哈希、状态哈希、回放帧                    Replay/
-    Ecs/        ECS（实体-组件-系统）接入契约（组件编号与系统表）  Ecs/
-    Time/       提交率、物理率、闭式调度与时钟                Time/
-    Abi/        稳定 C ABI（应用二进制接口）门面                Abi/
+                包含层 collide-and-slide
+    Locomotion/ 权威授权与四条仲裁规则、输入快照
+    Replay/     稳定哈希、状态哈希、回放帧
+    Ecs/        ECS（实体-组件-系统）接入契约（组件编号与系统表）
+    Time/       提交率、物理率、闭式调度与时钟
+    Abi/        稳定 C ABI（应用二进制接口）门面
 host/geometry/   参考几何适配器（CBL::HostGeometry；Demo、宿主一致性套件与基准共用）
 demo/            3D 测试场景（SDL3 + OpenGL 3.3 core）
 test/            gtest 验收套件（套件清单与用例数见 docs/Testing.md）
@@ -1530,7 +1530,8 @@ bench/           微基准（CBL_BUILD_BENCH=ON）：单步成本、AoS 吞吐�
 
 命名空间：`Cbl::Kernel::{Math, Physics, Contacts, Locomotion, Replay, Ecs, Time, Abi}`，
 宿主适配器为 `Cbl::Host::Geometry`。目录名与命名空间段一一对应；头文件路径形如
-`<cbl/Contacts/Solve.h>`（`core/include` 与 `core/src` 的模块目录同名）。
+`<cbl/Contacts/Solve.h>`。构建期的包含根是 `core/`，安装期的包含根是 `<prefix>/include/`，
+两期写的是同一行 `#include`；头与实现同目录，因此搬走一个模块只需要移动一个目录。
 **模块目录是稳定契约，具体头文件名不是**：同一模块内的头文件允许拆分或合并。
 
 ### 16.3 依赖规则

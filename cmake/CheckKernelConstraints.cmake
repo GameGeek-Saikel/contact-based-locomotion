@@ -15,15 +15,16 @@ if(NOT DEFINED CBL_KERNEL_ROOT)
 endif()
 
 # 扩展名覆盖仓库实际使用的头文件与源文件：少列一个扩展名，那批文件就会整批逃过下面的检查。
+# 头与实现同在 cbl/ 下，因此一个根目录配多个扩展名即可覆盖全部内核源码。
 file(GLOB_RECURSE kernel_sources
-    "${CBL_KERNEL_ROOT}/include/*.h"
-    "${CBL_KERNEL_ROOT}/include/*.hpp"
-    "${CBL_KERNEL_ROOT}/include/*.hxx"
-    "${CBL_KERNEL_ROOT}/include/*.inl"
-    "${CBL_KERNEL_ROOT}/src/*.cpp"
-    "${CBL_KERNEL_ROOT}/src/*.cc"
-    "${CBL_KERNEL_ROOT}/src/*.cxx"
-    "${CBL_KERNEL_ROOT}/src/*.c")
+    "${CBL_KERNEL_ROOT}/cbl/*.h"
+    "${CBL_KERNEL_ROOT}/cbl/*.hpp"
+    "${CBL_KERNEL_ROOT}/cbl/*.hxx"
+    "${CBL_KERNEL_ROOT}/cbl/*.inl"
+    "${CBL_KERNEL_ROOT}/cbl/*.cpp"
+    "${CBL_KERNEL_ROOT}/cbl/*.cc"
+    "${CBL_KERNEL_ROOT}/cbl/*.cxx"
+    "${CBL_KERNEL_ROOT}/cbl/*.c")
 
 list(LENGTH kernel_sources source_count)
 if(source_count EQUAL 0)

@@ -116,7 +116,7 @@ modules listed under [Repository layout](#repository-layout); the mapping betwee
 
 ```
 core/          engine-agnostic kernel (M0 complete, no engine dependency)
-  include/cbl/ public headers, eight PascalCase modules:
+  cbl/         header next to its implementation, eight PascalCase modules:
     Math/      quanta, quantisation, fixed-point arithmetic, scalar aliases
     Physics/   canonical state, state ops, working state, medium, energy budget, integrators
     Contacts/  contact contract, snapshot, probe requests, host conventions, support frame,
@@ -126,8 +126,7 @@ core/          engine-agnostic kernel (M0 complete, no engine dependency)
     Ecs/       component and system contracts
     Time/      tick config, physics-rate scheduling, tick clock
     Abi/       stable C ABI facade
-  src/         non-inline implementations, same module names
-host/geometry/ reference host adapter: probes and sweeps without GPU or third-party code
+host/geometry/ reference host adapter, same layout (probes and sweeps, no GPU, no third party)
 host/          (planned) unreal / unity / custom adapters
 data/          (planned) LDF schema and bake tooling
 debug/         (planned) probe view and replay

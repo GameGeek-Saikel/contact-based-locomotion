@@ -14,21 +14,21 @@ if(NOT TARGET CBL::Kernel)
 endif()
 
 add_library(CBLHostGeometry STATIC
-    src/ReferenceCharacter.cpp
-    src/ReferenceGeometry.cpp
+    cbl/host/geometry/ReferenceCharacter.cpp
+    cbl/host/geometry/ReferenceGeometry.cpp
 )
 add_library(CBL::HostGeometry ALIAS CBLHostGeometry)
 set_target_properties(CBLHostGeometry PROPERTIES EXPORT_NAME HostGeometry)
 
 cbl_apply_host_settings(CBLHostGeometry)
-# 公开头在 include/ 下，消费者以 <cbl/host/geometry/...> 引用。
+# 头与实现同目录，包含根是本目录，消费者以 <cbl/host/geometry/...> 引用。
 target_include_directories(CBLHostGeometry PUBLIC
-    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>"
+    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
 )
 target_link_libraries(CBLHostGeometry PUBLIC CBL::Kernel)
 
 # 手册 2.2.1：每个公开头文件都要能单独包含并通过编译。
 if(CBL_CHECK_HEADER_SELF_CONTAINMENT)
     cbl_add_header_self_containment_check(
-        CBLHostGeometryHeaderProbes "${CMAKE_CURRENT_SOURCE_DIR}/include" CBLHostGeometry)
+        CBLHostGeometryHeaderProbes "${CMAKE_CURRENT_SOURCE_DIR}" CBLHostGeometry)
 endif()

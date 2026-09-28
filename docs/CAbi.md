@@ -3,7 +3,7 @@
 > **适用范围**：从 C#、GDScript、Rust 或任何非 C++ 语言调用内核时使用的稳定 C 二进制接口。
 > **权威性**：约束性——布局、错误码与版本规则是硬契约，改动必须提升版本号并回归 `CblAbi` 测试。
 > **状态**：M0（B6a）已落地；16 个 `cbl_*` 函数与 31 个镜像类型全部由测试锁定。
-> **最后核对**：2026-09-28，对照 `core/include/cbl/Abi/CblAbi.h`、`core/src/Abi/CblAbi.cpp` 与 `test/capi/`。
+> **最后核对**：2026-09-28，对照 `core/cbl/Abi/CblAbi.h`、`core/cbl/Abi/CblAbi.cpp` 与 `test/capi/`。
 > **相关文档**：宿主接线步骤 [HostIntegration.md](HostIntegration.md)、依赖与许可 [Dependencies.md](Dependencies.md)。
 > **维护约定**：新增导出函数必须同时补 `CBL_ABI_FUNCTIONS` 与本文的函数表；布局改动必须补 `static_assert` 并更新版本号。
 
@@ -15,8 +15,8 @@ C++ 没有稳定 ABI，Unity 的 `[DllImport]`、Godot GDExtension、Unreal 插�
 
 | 交付物 | 位置 | 作用 |
 |---|---|---|
-| C 头文件 | `core/include/cbl/Abi/CblAbi.h` | 合法 C11：POD（Plain Old Data，纯数据）镜像类型、`ECblStatus`、版本 / 尺寸自描述、16 个 `cbl_*` 函数 |
-| 转发实现 | `core/src/Abi/CblAbi.cpp` | 校验 `struct_size` / 指针 / 计数 → 映射到内核 POD → 调用既有纯函数 → 映射回 POD；`static_assert` 冻结布局 |
+| C 头文件 | `core/cbl/Abi/CblAbi.h` | 合法 C11：POD（Plain Old Data，纯数据）镜像类型、`ECblStatus`、版本 / 尺寸自描述、16 个 `cbl_*` 函数 |
+| 转发实现 | `core/cbl/Abi/CblAbi.cpp` | 校验 `struct_size` / 指针 / 计数 → 映射到内核 POD → 调用既有纯函数 → 映射回 POD；`static_assert` 冻结布局 |
 | C 编译单元 | `test/capi/cbl_abi_c_test.c` | 由 **C 编译器**编译的烟雾测试，证明头文件是合法 C |
 | 一致性回归 | `test/capi/CblAbiTest.cpp` | C ABI 与 C++ 逐位一致、错误码矩阵、快照 / 仲裁 / 符号清单（`SymbolTableIsComplete` 断言恰好 16 个符号） |
 

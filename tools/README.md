@@ -29,7 +29,7 @@
 
 `scripts/format-check.ps1`、`scripts/lint-source-patterns.ps1` 与
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 的 format 作业各自持有一份
-「目录清单 + 扩展名清单」，三处必须逐字一致（当前是 `core/include`、`core/src`、`test`、
-`demo/src`、`host`、`bench` 与 `.h`、`.hpp`、`.cpp`、`.c`）。改动其中任何一处都要同步
+「目录清单 + 扩展名清单」，三处必须逐字一致（当前是 `core`、`test`、`demo/src`、`host`、
+`bench` 与 `.h`、`.hpp`、`.cpp`、`.c`）。改动其中任何一处都要同步
 另外两处，否则会出现「本地过、CI 炸」的盲区：CI 的 format 作业会逐目录、逐扩展名断言，
 某一处漏掉时直接判定失败。
