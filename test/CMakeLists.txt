@@ -37,6 +37,11 @@ if(CBL_BUILD_KERNEL)
         fixed/FixedMathTest.cpp
         fixed/QuantizationTest.cpp
         framework/KernelDependencyTest.cpp
+        host/AdversarialGeometryTest.cpp
+        host/AnalyticScenariosTest.cpp
+        host/ContactReplayTest.cpp
+        host/ConventionConsistencyTest.cpp
+        host/InvariantEndToEndTest.cpp
         impulse/EnergyBudgetTest.cpp
         impulse/FixedIntegratorTest.cpp
         impulse/IntegratorTest.cpp
@@ -49,6 +54,13 @@ if(CBL_BUILD_KERNEL)
     # 测试替身世界（support/）走测试目录的包含根。
     target_include_directories(CBLKernelTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(CBLKernelTests PRIVATE CBL::Kernel)
+
+    # 宿主一致性套件（test/host）复用参考几何适配器（demo/src/Geometry）。
+    if(TARGET CBLReferenceGeometry)
+        target_link_libraries(CBLKernelTests PRIVATE CBLReferenceGeometry)
+    else()
+        message(FATAL_ERROR "test/host 需要 CBLReferenceGeometry（CBL_BUILD_KERNEL=ON）。")
+    endif()
     cbl_apply_host_settings(CBLKernelTests)
     cbl_link_googletest(CBLKernelTests)
 

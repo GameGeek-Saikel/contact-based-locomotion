@@ -19,7 +19,7 @@ ctest --test-dir build/out/dev --output-on-failure
 固定 60 Hz 物理率（四档提交率同值）的黄金向量、回放、回滚与误差预算都在 `CBLKernelTests` 里；`KernelConstraints`
 是一条 `cmake -P` 静态检查，覆盖禁用构造与文件头约定；`SourcePatterns` 是一条 PowerShell 源码模式扫描（`[[nodiscard]] void`、死常量）；`CBLCAbiCSmoke` 是由 **C 编译器**编译的纯 C 烟雾测试，证明 `cbl/capi/CblAbi.h` 是合法 C。
 
-## 2. 测试清单（截至 M0-B/B6a：271 条 = 内核 262 + 框架 6 + KernelConstraints 1 + SourcePatterns 1 + CBLCAbiCSmoke 1）
+## 2. 测试清单（截至 M0-B/B6b：300 条 = 内核 262 + 框架 6 + KernelConstraints 1 + SourcePatterns 1 + CBLCAbiCSmoke 1 + 宿主一致性 28 + 接触负载 smoke 1）
 
 | 套件 | 文件 | 覆盖 |
 |---|---|---|
@@ -53,6 +53,8 @@ ctest --test-dir build/out/dev --output-on-failure
 | `TickRateMatrix` | `test/consistency/TickRateMatrixTest.cpp` | 提交率与调用分组都不改变轨迹、每物理步能量账本 |
 | `NoSpeedGain` | `test/consistency/NoSpeedGainTest.cpp` | 无授权发力时速度不增益也不额外损失；随机冲量下动能增量 ≤ 累计预算 |
 | `GoldenVector` | `test/consistency/GoldenVectorTest.cpp` | 四档提交率折叠哈希回归锁（同总时长下同值） |
+| `HostConsistency` | `test/host/`（`AnalyticScenariosTest` / `AdversarialGeometryTest` / `InvariantEndToEndTest` / `ConventionConsistencyTest` / `ContactReplayTest`） | **B6b 追加**：参考几何适配器 + 内核的端到端宿主一致性套件。解析场景（平地 / 恰好 45° 斜坡边界与超限拒绝 / `MaxStepHeight` 内外台阶 / 薄墙 + 8 m/s **不隧穿** / 深角 / 移动平台（匀速 + 加速）/ 天花板顶撞 / 窄缝 / 碎块场）；恶意几何（正弦脊 / 泊松石子 / ±ε 噪声 / 平移下沉支撑 ⇒ 不产生净加速、不抖动、法线不越锥）；不变量端到端（N1 无穿透、N6 无授权不加速、能量预算上界、N19–N21 对称 / 顺序无关 / 外推开关 / 失效检测）；**三套坐标约定（Unity / Godot / Unreal）经适配器换算后内核系世界整块 `memcmp == 0` 且状态哈希逐位一致**（含伪向量 `det` 符号）；接触日志记录 / 回放哈希序列逐位一致（N10） |
+| `CBLKernelBenchContact` | `bench/ContactLoadBench.cpp` | **B6b 追加**：接触负载基准的 smoke。64 角色 × 8 探针 × 4 扫掠/角色/tick（斜坡 + 阶梯 + 碎石），打印单 tick ms / 角色、AoS 批吞吐、1/2/4/8 线程扩展与逐位一致；**默认从不失败**（仅 `--enforce-contact-gate` 且实测 > 3× P0 预算才返回非零），防止把机器噪声误报成退化 |
 | `Framework` | `test/framework/FrameworkSanityTest.cpp` | C++20、固定宽度类型、紧凑数据块、`std::optional` 错误通道、`enum class` 底层类型 |
 | `KernelConstraints` | `cmake/CheckKernelConstraints.cmake` | 禁用异常 / RTTI / 长双精度 / C 风格转换 / `using namespace` / 随机源 / 挂钟 / 超越函数 / 非标准扩展；**`std::numeric_limits` 不得出现在比较表达式中**（GCC `-Werror=type-limits` 盲区，合法饱和检查用 `// CBL-ALLOW:` 豁免）；文件头与 `#pragma once`；依赖白名单 |
 | `SourcePatterns` | `scripts/lint-source-patterns.ps1` | 源码模式扫描（可扩展规则清单）：`[[nodiscard]]` 应用于 `void` 返回类型（GCC `-Werror=attributes` / clang `-Wignored-attributes` 盲区），以及 `core/`、`test/`、`bench/`、`demo/src/` 下定义了但全树未使用的 `constexpr` 常量；只报不删，行内 `// CBL-ALLOW:` 与 `-Allow <正则>` 均可豁免 |
@@ -112,7 +114,7 @@ ctest --test-dir build/out/dev --output-on-failure
 
 ## 4. CI 门禁
 
-`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 260 条测试（内核 252 + 框架 6 + `KernelConstraints` 1 + `SourcePatterns` 1），其中额外显式跑了一步
+`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 299 条测试（内核 262 + 框架 6 + `KernelConstraints` 1 + `SourcePatterns` 1 + `CBLCAbiCSmoke` 1 + 宿主一致性 28；`CBL_BUILD_BENCH` 默认 OFF，因此接触负载 smoke 不在 CI 里注册），其中额外显式跑了一步
 **Fixed-point golden vectors**：定点路径全程整数，黄金向量在 ubuntu / windows / macos 上必须逐位一致，
 这就是跨平台一致性的外部证据（日志里会打印四档提交率的哈希；同总时长下四者相等）。
 
@@ -121,6 +123,11 @@ ctest --test-dir build/out/dev --output-on-failure
 | `tests` | 三系统构建 + ctest（含定点黄金向量显式步骤） | ✅ 已接入 |
 | `format` | clang-format 23.1.2（CI 固定 PyPI `clang-format==23.1.1`；PyPI 无 23.1.2，已本地验证二者对本仓输出逐字节相同）+ `git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench'`（当前 123 个文件；**第三方源码不参与**）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
 | `sanitizers` | ubuntu + `-fsanitize=address,undefined` 跑内核测试 | ✅ 已接入（首次运行确认） |
+
+**B6b 的接触负载 smoke**：`CBLKernelBenchContact`（`CBLKernelBench --contact-only`）在 `CBL_BUILD_BENCH=ON`
+的构建里注册，**默认恒返回 0**。规范 §14.2 的 P0 每角色预算是 0.15 ms/tick；本基准打印实测数字，
+只有显式 `--enforce-contact-gate` 时才在「实测 > 3× 预算」时失败。CI 机器噪声大、CPU 代差可达一个数量级，
+硬门槛会把「机器慢」误报成「代码退化」——因此它是一条**可容忍失败的 smoke**，而不是门禁。
 
 ### 4.1 本地双编译器门禁
 

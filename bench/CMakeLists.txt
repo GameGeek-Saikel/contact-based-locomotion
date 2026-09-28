@@ -11,9 +11,22 @@ if(NOT TARGET CBL::Kernel)
 endif()
 
 add_executable(CBLKernelBench
+    ContactLoadBench.cpp
     KernelBench.cpp
 )
 
 # 基准属于宿主侧工具：沿用现有 helper，保留异常模型（std::thread / std::vector）。
 cbl_apply_host_settings(CBLKernelBench)
 target_link_libraries(CBLKernelBench PRIVATE CBL::Kernel)
+
+# 接触负载基准复用参考几何适配器（demo/src/Geometry）。
+if(TARGET CBLReferenceGeometry)
+    target_link_libraries(CBLKernelBench PRIVATE CBLReferenceGeometry)
+else()
+    message(FATAL_ERROR "CBLKernelBench 需要 CBLReferenceGeometry（CBL_BUILD_KERNEL=ON）。")
+endif()
+
+# 接触负载 smoke：默认**从不失败**，只在显式 --enforce-contact-gate 且实测 > 3× 预算时返回非零。
+# 这是有意为之：CI 机器噪声大，硬门槛会把「机器慢」误报成「代码退化」。
+add_test(NAME CBLKernelBenchContact COMMAND CBLKernelBench --contact-only)
+set_tests_properties(CBLKernelBenchContact PROPERTIES LABELS "bench" TIMEOUT 600)

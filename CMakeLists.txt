@@ -73,6 +73,9 @@ endif()
 
 if(CBL_BUILD_KERNEL)
     add_subdirectory(core)
+
+    # 参考几何适配器（B6b）：独立于 CBL_BUILD_DEMO，供 Demo 与 test/host 共用。
+    add_subdirectory(demo/src/Geometry)
 endif()
 
 if(CBL_BUILD_TESTS)

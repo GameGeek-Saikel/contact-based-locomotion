@@ -500,9 +500,40 @@ namespace Cbl::Kernel::Bench
     }  // namespace
 }  // namespace Cbl::Kernel::Bench
 
-int main()
+namespace Cbl::Kernel::Bench
+{
+    /**
+     * @brief 接触负载基准（实现见 @c ContactLoadBench.cpp）。
+     *
+     * @param InEnforce 是否启用硬门槛（实测 > 3× P0 预算时返回 1）。
+     * @return 默认恒为 0。
+     */
+    int RunContactLoadBench(bool InEnforce);
+}  // namespace Cbl::Kernel::Bench
+
+int main(int argc, char** argv)
 {
     using namespace Cbl::Kernel::Bench;
+
+    bool contact_only{false};
+    bool enforce_contact_gate{false};
+    for (int index = 1; index < argc; ++index)
+    {
+        if (std::strcmp(argv[index], "--contact-only") == 0)
+        {
+            contact_only = true;
+        }
+        if (std::strcmp(argv[index], "--enforce-contact-gate") == 0)
+        {
+            enforce_contact_gate = true;
+        }
+    }
+
+    const int contact_exit{RunContactLoadBench(enforce_contact_gate)};
+    if (contact_only)
+    {
+        return contact_exit;
+    }
 
     PrintLayoutReport();
 
@@ -659,5 +690,5 @@ int main()
                 aos_knee_ratio,
                 mt_last_speedup_8,
                 static_cast<unsigned long long>(g_sink));
-    return 0;
+    return contact_exit;
 }

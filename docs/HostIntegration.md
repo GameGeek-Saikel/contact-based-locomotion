@@ -4,6 +4,9 @@
 把结果整理成定容的 `CollisionSnapshot`；内核只读该快照（规范 §5.1 A5）。本文件规定这三件
 交付物的契约与坐标约定；接触的去抖、预算、力加总与调试属后续交付（B6）。
 
+**B6b 追加**：§9 起给出一份**可运行的参考几何适配器**（`demo/src/Geometry/`）、三引擎接入映射表、
+常见失败模式与性能注记；§13 明确哪些不变量能端到端验、哪些只能留在单元层。
+
 ## 1. 三件交付物
 
 | 交付物 | 位置 | 作用 |
@@ -119,13 +122,22 @@ ContactCold       ColdPool[MaxContacts];   // 与热区同索引配对
 | 5 | layer / channel | 宿主 layer 掩码决定查询能命中哪些几何 | B6 补齐 |
 | 6 | kinematic vs dynamic | 运动学表面要给表面速度（`ContactCold::SurfaceVelocity*`） | B6 补齐 |
 | 7 | 引擎胶囊半径与 skin | 引擎胶囊半径 + skin 与内核探针半径的换算 | B6 补齐 |
-| 8 | 宿主查询需批量化 | 逐探针单独查询会打断缓存与 job 批处理；必须凑 `ProbeRequestBatch` | B6 补齐 |
+| 8 | 宿主查询需批量化 | 逐探针单独查询会打断缓存与 job 批处理；必须凑 `ProbeRequestBatch` | 见 §9–§13 |
 
-## 5. 探针与去抖（B6 补齐）
+## 5. 探针与去抖（见 §9.4、§11.4）
 
-## 6. 接触预算与力加总（B6 补齐）
+去抖由 `SupportPolicy::HysteresisSteps` 表达（默认 2 帧），聚合与预算共用同一份「上一帧快照」；
+参考适配器的端到端套件覆盖了「噪声不产生净加速」与「关闭迟滞后的锥内断言」。
 
-## 7. 调试与可视化（B6 补齐）
+## 6. 接触预算与力加总（见 §9.6、§13）
+
+`ContactBudget` 的法向力 `N_k` 是**力预算**（§9.4），`SolveContacts` 把它折成冲量 `N_k·dt`；
+它与 §4 5.7 的容纳扫掠是**位置与速度两条独立的保证**，只做前者会让下落中的角色穿出地面。
+
+## 7. 调试与可视化（见 §12）
+
+热/冷分区、64 B 对齐分段与线程数无关性见 §12；`test/host` 的每个场景都可直接打印
+位置 / 速度 / `Grounded` / 账本计数，Demo 侧只要把同一份世界喂给 `ReferenceWorld` 即可复用。
 
 ## 8. C ABI（B6a）
 
@@ -264,4 +276,261 @@ Step(&Input, &Result);   // Unreal 的 1 uu = 1 cm，送入前按 HostConvention
 - **快照零拷贝**：`capi` 对 `CblCollisionSnapshot` 做「同地址、两种视图」重解释以避免逐接触 38 KB 拷贝；布局由 `static_assert` 逐字段冻结，非 MSVC 内核目标以 `-fno-strict-aliasing` 兜底严格别名，回归锁是测试里的 `memcmp == 0`。
 - **错误码映射**：`Arbitrate` 的 `NullInput→NullArgument`、`CountOverflow→CountOutOfRange`、`BufferTooSmall→BufferTooSmall`、逐条校验拒绝→`InvalidArgument`（细节在 `cbl_arbitrate_ex` 的 `FirstError`）。
 - **额外两个函数**：`cbl_check_abi_version`（否则 `AbiVersionMismatch` 不可达）与 `cbl_arbitrate_ex`（暴露内核 `ArbitrationReport`：冲突位 / 剔除计数 / 首错）；`cbl_aggregate_support` 把内核的静默钳制变成显式 `CountOutOfRange`，把 precondition 显式化。
+
+---
+
+## 9. 参考几何适配器（M0-B / B6b 交付物 1）
+
+内核是零几何的：它只吃 `CollisionSnapshot`（宿主探针的产物）与 `SweepHit`（宿主扫掠的结果）。
+本节给出一份可运行的参考实现（`demo/src/Geometry/`），把本文档前八节的「宿主必须提供什么」从
+接口承诺变成可照抄的代码。它不含 GPU、SDL、glm 或任何第三方，单独成静态库 `CBLReferenceGeometry`，
+在 `-DCBL_BUILD_DEMO=OFF` 下也能被 `test/host` 使用。
+
+### 9.1 设计约束
+
+| 约束 | 口径 |
+|---|---|
+| 存储 | 全部 POD 定标整数（1/2^24 m、Q0.15、1/2^20 τ、1/2^16 m/s），定容数组，零分配、无异常 |
+| 查询数学 | 中间量用 `double`，运算顺序固定；无超越函数（只用 `sqrt` / `fabs` 这类代数运算） |
+| 坐标系 | 世界内部恒为内核系（右手、Z 上）；宿主系只在入口处经 `HostConvention` 换算 |
+| 无隐式填充 | `ReferenceWorld` / `RefContactBuffer` 的对齐空洞由显式 `Reserved` 吸收，可整块 `memcmp` |
+| 形状 | AABB、球、胶囊、三角汤（mesh） |
+| 容量 | 32 AABB / 16 球 / 16 胶囊 / 4 三角汤 / 64 三角形 / 16 材质；超容量返回 `false` 或确定性拒绝 |
+
+### 9.2 API 一览
+
+| 类别 | 入口 | 说明 |
+|---|---|---|
+| 建世界 | `AddBox` / `AddSphere` / `AddCapsule` / `AddMesh` + `AddMeshTriangle` | 内核系定标整数；`AddMesh` 返回实例下标，其后按序追加三角形 |
+| 材质 | `SetMaterialFriction` | Q0.15 摩擦表，索引 = `ContactCold::Material` |
+| 探测批 → 快照 | `FillSnapshotFromProbeBatch` | 末端重叠 + 扫掠补写；经 `PushActorContact` 两级溢出；置 `HasStableIds` |
+| 扫掠 → SweepHit | `SweepSphere` / `SweepCapsule` | 解析球扫掠（AABB / 球 / 三角面命中）+ 三角掠边细分回退 |
+| 支撑上下文 | `MakeSupportContext` | 内核 +Z（Up 全 0 ⇒ 内核回退到精确 +Z）、角色速度、材质摩擦表指针 |
+| 移动平台 | `GetPrimitiveSurfaceVelocity` | 返回 m/s，便于断言「被带走」 |
+| 宿主约定入口 | `AddHostBox` / `AddHostSphere` / `AddHostCapsule` / `AddHostMesh` + `AddHostMeshTriangle` | 接受 1/2^24 宿主单位的位置与 1/2^24 宿主单位/秒的表面速度 |
+| 端到端示例 | `MakeReferenceCharacterConfig` / `StepReferenceCharacter` | 探针 → 快照 → 支撑 → `StepWithContacts` → §4 5.7 容纳扫掠；输出位置 / 速度 / `Grounded` |
+
+单位提醒：内核系 `Add*` 的 `InSurfaceVelocity` 直接是 `ContactCold::SurfaceVelocity` 的量子
+1/2^16 m/s；`AddHost*` 的表面速度是 1/2^24 宿主单位/秒，先换算再降到 1/2^16。
+
+### 9.3 最短端到端示例
+
+```cpp
+ReferenceWorld world{};
+AddBox(world, {0, 0, -RawMeters(1)}, {RawMeters(10), RawMeters(10), 0}, /*id*/ 1, /*mat*/ 0,
+       static_cast<std::uint16_t>(ESurfaceFlag::SupportCapable));
+
+ReferenceCharacter character{};
+State::CanonicalStateSpec spec{};
+spec.PositionZ = 0.3;
+spec.MassKilograms = 80.0;
+character.State = State::MakeCanonicalState(spec);
+
+const ReferenceCharacterConfig config = MakeReferenceCharacterConfig(80.0, RawLength(3, 10));
+const Impulse::MediumResponse medium = MakeStandardGravity();
+for (int step = 0; step < 600; ++step)
+{
+    const Impulse::StepResult result =
+        StepReferenceCharacter(character, world, config, Impulse::ImpulseVector{}, medium, 1.0e9);
+    // result.State / result.EffectiveVelocity / character.Frame.Grounded 即宿主需要的输出。
+}
+```
+
+### 9.4 如何在自己的引擎里写「探测 → 快照」
+
+```text
+for each actor:
+    for each probe (<= MaxProbesPerActor):
+        request.ActorId / ProbeIndex / Role / ShapeKind / Radius / Position / QueryKind = ...
+    FillSnapshotFromProbeBatch(world, batch, snapshot)          // 你的 broadphase + narrowphase 在这里
+    // 或者：自己的查询 -> 自己调 PushActorContact(snapshot, actor, hot, cold)
+```
+
+顺序即契约：
+
+1. 位置是 1/2^24 m 的定标整数，送入前必须过 `TransformPositionToKernel`；
+2. 查询半径含 contactOffset（皮肤），否则静置时探针会「刚好擦不到」地面，接触每帧丢失；
+3. 接触键：有稳定几何编号时用 `ContactKey{ProbeIndex, PrimitiveId}`；没有时用
+   `MakeFallbackPrimitiveId` 对量化位置折叠（参考适配器在扫掠补写路径就是这么做的）；
+4. 法线指向角色（自由侧）、Q0.15；穿透 1/2^24 m；τ 用 `QuantizeTau`；
+5. 写入只经 `PushActorContact`：段增长、段内全序与两级溢出都在里面。
+
+### 9.5 如何在自己的引擎里写「扫掠 → SweepHit」
+
+```text
+SweepHit Sweep(from, to, shape):
+    1) 解析：把静态几何按形状半径 Minkowski 膨胀，做射线/平板或球-球二次求交，得到 tau 与法线
+    2) 面命中失败（掠边/掠角）：确定性细分回退（规范允许）
+    3) 回填 HasHit / Normal(Q0.15) / Tau(1/2^20) / Penetration(1/2^24) / HitPoint
+```
+
+参考适配器的误差口径（照抄时按自己的几何替换）：
+
+| 情形 | 算法 | 防隧穿 | 最坏误差 |
+|---|---|---|---|
+| 球 vs AABB | 膨胀平板 + 角点精化 | 完全（薄墙 0.02 m + 8 m/s 不穿） | 无（解析） |
+| 球 vs 球 | 二次求交 | 完全 | 无（解析） |
+| 球 vs 三角（面命中） | 平面 ±r 平板 + 面内判断 | 完全 | 无（解析） |
+| 球 vs 三角（掠边/掠角） | `TriangleSubdivisionSteps = 32` 段确定性细分 + 二分 | 区间内不穿 | 细分步长 = 平板区间 / 32 |
+| 胶囊 | 轴线采样 `CapsuleSampleCount = 9` 个球 | 采样间距级 | 相邻采样点间距 = 轴长 / 8 |
+
+没有解析扫掠的宿主：至少要实现「上一位置 → 本位置」的保守推进。绝不能用「末端位置做一次重叠」
+代替扫掠——0.02 m 薄墙在一帧 8 m/s（0.133 m）下会被直接跳过。
+
+### 9.6 关键发现：B5 的 N_k 是「力预算」，不是自适应约束
+
+端到端跑通参考角色时暴露出一条规范未写清、但行为已冻结的语义：`ContactBudget` 的 `N_k` 是
+规范 §9.4 的力（`LoadShare` 下 `ΣN_k = m·g`），`SolveContacts` 把被动法向冲量取成
+`Jn_k = N_k·dt`（受执行器上限与摩擦锥），它不按当前法向速度自适应。后果：
+
+- 静止站姿每 tick 得到 `+m·g·dt` 的向上冲量，与重力 `-m·g·dt` 的动量恰好抵消；
+- 但积分器的「步首冲量取整步位移」约定会让位置每 tick 多出 `½·g·dt²` 的净上移；
+- 更关键的是：已在下落的身体不会被这个冲量拉回（它每 tick 只移除 `g·dt` 的速度），
+  因此「无穿透」的位置层保证只能来自 §4 步骤 5.7 的容纳扫掠（每 tick ≤ `MaxRecoverySpeed·dt` 的去穿透）。
+
+参考角色因此两件事都做：B5 管速度（接触冲量），B4 管位置（collide-and-slide）。宿主接入时不要只做 B5。
+
+---
+
+## 10. 三引擎映射表（M0-B / B6b 交付物 4）
+
+内核坐标系恒为右手系、Z 向上（重力沿 −Z）。`kernel_i = sign(AxisMap[i]) · host_{|AxisMap[i]|−1}`。
+
+### 10.1 Unity（`MakeUnityConvention()`）
+
+| 项 | 值 / 做法 |
+|---|---|
+| 约定 | `AxisMap {1, 3, 2}`、`Up = Y`、`Left`、尺度 1/1；`det = −1`（镜像） |
+| 位置 | `(x, y, z)_kernel = (hx, hz, hy)` |
+| 单位 | 1 Unity 单位 = 1 m，直接送 1/2^24 定标整数 |
+| 探测 | `Physics.Raycast` / `Physics.SphereCast` / `Collider.Cast`（触发器用 `QueryTriggerInteraction.Ignore`） |
+| 时序 | `FixedUpdate` 默认 50 Hz；内核恒定物理率应设 60 Hz，或按闭式调度跑多个物理步 |
+| 伪向量 | 角速度 / 角冲量 / 力矩必须走 `TransformPseudoVectorToKernel`（镜像下额外乘 `det`） |
+| 移动平台 | 平台的 `GetPointVelocity` 写进 `ContactCold::SurfaceVelocity*` |
+
+### 10.2 Godot（`MakeGodotConvention()`）
+
+| 项 | 值 / 做法 |
+|---|---|
+| 约定 | `AxisMap {1, −3, 2}`、`Up = Y`、`Right`、尺度 1/1；`det = +1`（保手性） |
+| 位置 | `(x, y, z)_kernel = (hx, −hz, hy)` |
+| 单位 | 1 Godot 单位 = 1 m |
+| 探测 | `PhysicsDirectSpaceState3D` 的 `intersect_shape`（重叠）/ `cast_motion`（扫掠，安全/不安全比例正好对应 τ） |
+| 时序 | physics tick 默认 60 Hz，与内核默认物理率一致 |
+| 伪向量 | `det = +1`，伪向量与普通向量同式（不要多乘符号） |
+| 移动平台 | `AnimatableBody3D` / `CharacterBody3D` 的 `get_platform_velocity` 写进表面速度 |
+
+### 10.3 Unreal（`MakeUnrealConvention()`）
+
+| 项 | 值 / 做法 |
+|---|---|
+| 约定 | `AxisMap {1, −2, 3}`、`Up = Z`、`Left`、尺度 1/100（1 uu = 1 cm）；`det = −1` |
+| 位置 | `(x, y, z)_kernel = (hx, −hy, hz)`，单位换算 1/100 |
+| 单位 | 宿主位置以 1/2^24 uu 送入；25 uu 的整数倍（0.25 m）可精确往返 |
+| 探测 | `SweepSingleByChannel`（扫掠）/ `OverlapMulti`（重叠） |
+| 时序 | substep ≈ 1/60 s；`UCharacterMovementComponent` 的子步要与内核恒定物理率对齐（不要用渲染帧 dt） |
+| 伪向量 | `det = −1`，角量必须走伪向量换算 |
+| 移动平台 | `UPrimitiveComponent::GetPhysicsLinearVelocityAtPoint` 写进表面速度 |
+
+### 10.4 三引擎公共注意
+
+- 手性只用 `AxisMap` 表达：左手宿主必须给 `det = −1`、右手必须给 `det = +1`；
+  `ValidateConvention()` 在启动期交叉校验 up 轴落点与行列式符号。
+- 伪向量漏乘 `det` 的症状是「接入即出碰撞问题」：Unity / Unreal 的转向与 Godot 相反。
+- 同一逻辑场景在三种约定下必须得到逐位相同的内核系世界——`test/host/ConventionConsistencyTest`
+  就是这条回归锁（整块 `memcmp` + 状态哈希逐位一致）。
+- 角速度是无量纲量：宿主长度刻度不是 1:1 时，为它单独用尺度 1/1 的约定。
+
+---
+
+## 11. 常见坑与失败模式
+
+### 11.1 不做扫掠的宿主 ⇒ 确定性细分回退
+
+只做「末端重叠」的宿主在高速度下必然隧穿：0.02 m 薄墙 + 8 m/s @60 Hz = 0.133 m/帧，是墙厚的 6.7 倍。
+最小可行替代是确定性细分回退：把本步位移切成 K 段，逐段重叠并在首次命中处二分，K 与最坏误差 = 位移/K。
+参考适配器的三角掠边路径就是这样（K = 32），AABB / 球 / 三角面命中是解析的。
+
+### 11.2 引擎子步与内核恒定物理率的关系
+
+`SlideConfig::Delta` 必须是恒定物理步长（`PhysicsConfig::StepsPerSecond` 的倒数），不是提交率
+tick 的时长。Unity `FixedUpdate` 50 Hz、Godot 60 Hz、Unreal substep ~1/60 s 都只是宿主查询的节奏；
+总时长固定的前提下，内核应按闭式调度跑固定数量的物理步（`Time::GetPhysicsStepsForTick`），否则
+「更新率 / 提交率不改变移动效果」会被破坏。
+
+### 11.3 移动平台的表面速度
+
+运动学平台必须给 `ContactCold::SurfaceVelocityX/Y/Z`（1/2^16 m/s）并置 `ESurfaceFlag::Dynamic`；
+否则摩擦会把角色按「静止地面」处理，表现为站在平台上原地打滑。参考适配器把表面速度存在图元上，
+`FillSnapshotFromProbeBatch` 时回填，`MakeSupportContext` 负责角色速度。
+
+### 11.4 凹凸地面 / 碎石的法线抖动
+
+高频法线会被聚合法线放大成「净加速」与「抖动」。两条防线：聚合是严格正权重的凸组合
+（`raw_k = clamp(pen,0,SkinWidth)+1 > 0`，N11 的法线不越锥），以及两帧去抖（`HysteresisSteps`）。
+参考适配器的 `test/host/AdversarialGeometryTest` 把生成器的脊 / 石子 / ±ε 噪声推进到端到端，
+断言水平速率与单步位移有界。
+
+### 11.5 「同机一致」与「跨机一致」的边界
+
+- 同机一致（本仓库的回归锁）：约定换算是整数的，三种宿主表达会先变成逐位相同的内核系输入，再进入
+  同一段内核演算 ⇒ 结果逐位相同。适配器的查询数学用 `double`，但运算顺序固定，同一台机器可复现。
+- 跨机一致：内核定点路径（`FixedStep` / `FixedIntegrator`）由构造保证逐位一致；浮点路径与宿主
+  查询不保证跨编译器 / 跨 CPU 逐位一致。判据是：相同的量化接触输入 ⇒ 相同的内核输出。
+
+---
+
+## 12. 性能注记
+
+### 12.1 热 / 冷路径
+
+聚合阶段只遍历 `HotPool`（24 B/条），冷区（48 B/条）只在需要接触点 / 材质 / 表面速度时按同一索引取。
+默认快照 64 actor / 512 接触 = 37,928 B，实际工作集只与真实接触数成正比。
+
+### 12.2 64 字节对齐分区
+
+`CollisionSnapshotT` 的头 40 B + 索引 16×A + 热池 24×C + 冷池 48×C 首尾相接且无填充；热池 24 B 步长
+让一条缓存行装 2.67 条接触。按 actor 分块查询时，把每个 actor 的段对齐到 64 B 边界可减少伪共享。
+
+### 12.3 默认路径无跨 actor 归约 ⇒ 线程数无关
+
+`SolveContacts` / `StepWithContacts` 只读写调用方给的那一个 actor 的段；快照是只读的普通内存。
+因此「位移求解按角色独立并行」满足固定迭代顺序、无共享状态、快照只读三条，线程数不改变结果。接触负载
+基准（`CBLKernelBench --contact-only`）在 1/2/4/8 线程下逐角色状态哈希逐位一致。
+
+### 12.4 实测与门槛
+
+- 预算：规范 §14.2 的 P0 每角色 ≤ 0.15 ms/tick（含多形状扫掠 + 8 探针 + 仲裁 + 力加总）。
+- 基准：`bench/ContactLoadBench.cpp`（64 角色 × 8 探针 × 4 次扫掠/角色/tick，斜坡 + 阶梯 + 碎石）。
+- 门槛纪律：永远打印实测；默认从不失败，只有显式传入 `--enforce-contact-gate` 且实测 > 3× 预算 时
+  返回非零。CI 机器噪声大、CPU 代差可达一个数量级，默认硬失败会把「机器慢」误报成「代码退化」。
+- ctest 里注册为 `CBLKernelBenchContact`（`--contact-only`，可容忍失败的 smoke）。
+
+---
+
+## 13. 验证边界：N1–N21 端到端 vs 单元层
+
+`test/host/` 把能端到端验的不变量都验了；其余有意留在单元层，理由是不经过宿主几何查询的路径
+端到端跑一遍只是重复已经逐位锁定的结论，反而掩盖真正的失败定位点。
+
+| 不变量 | 端到端（`test/host`） | 说明 |
+|---|---|---|
+| N1 无穿透 | 是：`HostInvariant.N1NoPenetrationWhileStandingOnFlatGround` | 600 步静置，探针球心不低于地面（含 contactOffset） |
+| N6 无授权不加速 | 是：`HostInvariant.N6NoUnauthorisedHorizontalAcceleration` | 无 grant 时水平速率不增益 |
+| N10 可回放 | 是：`HostReplay.RecordedContactLogReplaysToIdenticalHashSequence` | 记录「快照 + 输入」重放，状态哈希序列逐位一致 |
+| N11 法线不越锥 | 是：`HostAdversarial.RidgedSlopeDoesNotAccelerateOrJitter` | 聚合法线 Z 落在本帧单位化接触法线 Z 的 [min, max] 内 |
+| N13 动态支撑 | 是：`HostAnalytic.MovingPlatformCarriesTheCharacter` 等 | 表面速度把角色带走 |
+| N14 微法线噪声 | 是：`HostAdversarial.PebbleFieldEpsilonNoiseIsLipschitzStable` | 无净加速、偏差有界 |
+| N15 不稳定支撑 | 是：`HostAnalytic.RampExactly45DegreesIsAccepted` / `SteepRampIsSlopeRejected` | 阈值两侧 |
+| N19–N21 对等耦合 | 部分：`HostInvariant.N19ToN21…` 用真实角色状态喂 `SolvePeerCoupling` 验对称 / 顺序无关 / 外推开关 / 失效检测；三档语义与误差上界在 `PeerCouplingTest` 单元层逐位锁定 | 多 actor 的网络级往返属宿主编排，不在本层 |
+| 能量预算 | 是：`HostInvariant.EnergyBudgetBoundsActiveChannelKineticEnergy` | 主动通道动能增量 ≤ Σ P·dt |
+| 快照段全序 / 溢出 | 否，单元层（`ContactContractTest`） | 与几何无关，端到端只是重复 |
+| 仲裁 §10.3 裁决 | 否，单元层（`AuthorityArbitrationTest`） | 同上 |
+| POD 逐字节 | 否，单元层（`PodPaddingTest`） | 同上 |
+| 定点舍入路径 | 否，单元层（`FixedGoldenVectorTest` / `ErrorBudgetTest`） | 端到端不引入新的舍入路径 |
+
+N11 的实现口径提醒：`AggregateSupport` 在 `HysteresisSteps ≥ 2` 时会把上一帧的接触（`Retained`）
+也纳入聚合，因此「聚合法线落在本帧接触锥内」只有在关闭迟滞（`HysteresisSteps = 1`）或把上一帧接触
+一并计入时才是精确断言——`HostAdversarial` 选择前者。
+
 
