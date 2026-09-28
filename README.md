@@ -17,14 +17,14 @@
   <img alt="status" src="https://img.shields.io/badge/kernel-M0%20complete-brightgreen"/>
 </p>
 
-> **Scope**: the repository front page: what CBL is, real status, documentation entry points, build and run instructions, coding standard and third-party licences.
+> **Scope**: the repository front page: what CBL is, real status, documentation entry points, build and run instructions.
 > **Authority**: explanatory — status and numbers are authoritative in [Docs/Testing.md](Docs/Testing.md) and [Docs/Roadmap.md](Docs/Roadmap.md).
 > **Status**: the M0 kernel is complete and has passed its exit gate; M1–M4 have not started.
 > **Last verified**: against the working tree.
 > **Related**: documentation entry [Docs/00-index.md](Docs/00-index.md), glossary [Docs/Glossary.md](Docs/Glossary.md).
 > **Maintenance**: this page is an entry point and index only; it never duplicates numbers that change with the code.
 
-**On this page**: five-minute orientation · status · documentation · architecture · repository layout · building · running the test scene · the 3D test scene · debug visualisation · testing · coding standard · third-party · licence
+**On this page**: five-minute orientation · status · documentation · architecture · repository layout · building · running the test scene · the 3D test scene · debug visualisation · testing · licence
 
 CBL is an engine-agnostic locomotion kernel for 3D games, built on one explicit pipeline:
 **state → intent → impulse → contact gating → integration**. Displacement authority is a
@@ -322,33 +322,6 @@ end-to-end consistency, and golden-vector regression locks.
 [`Docs/Testing.md`](./Docs/Testing.md)**; case counts are read from `ctest -N` rather than written
 down. The local gates (MSVC, clang-cl, clang-format, sanitizers) and their traps are in
 [`Docs/BuildGates.md`](./Docs/BuildGates.md).
-
-## Coding standard
-
-C++ code follows the project's `C++ 开发手册`, whose engine-independent chapters are binding for
-`Cbl/`: C++20 with no extensions or modules; no exceptions (errors travel as return values or
-`std::optional`) and no RTTI by default; `PascalCase` naming with **no type prefixes**
-(`I`/`E`/`T`/`b` are all rejected, per C++ Core Guidelines NL.5) and `In`/`Out`/`InOut` parameter
-prefixes; 4-space Allman formatting at 120 columns; all warnings as errors; and hot data blocks as
-plain `struct`s with `static_assert`s on size, alignment and trivial copyability. Comments and
-documents avoid industry jargon and put one space between Chinese and Latin text or digits.
-
-The full naming, wording and formatting rules are in [`Docs/Glossary.md`](./Docs/Glossary.md).
-The manual does not cover CMake, testing, CI, git workflow or ECS; those are defined by this
-repository instead (see [`Docs/BuildGates.md`](./Docs/BuildGates.md),
-[`Docs/Testing.md`](./Docs/Testing.md), [`Docs/EcsContract.md`](./Docs/EcsContract.md)).
-
-## Third-party
-
-The kernel has exactly two whitelisted dependencies, both fetched at configure time and pinned by tag
-or commit: **CNL** (fixed-point and quantised arithmetic, Boost 1.0) and **xxHash** (XXH64 state
-hashing, BSD-2-Clause). No third-party source is stored in this repository. The demo adds
-**SDL3**, **glm**, **cgltf**, **stb**, **glad**, **Dear ImGui** and, for tests only, **GoogleTest**;
-the character asset and its 43 animations come from the **Universal Animation Library** (CC0 1.0).
-
-The component inventory, their licences and the no-copyleft conclusion are in
-[`Docs/Dependencies.md`](./Docs/Dependencies.md), together with the kernel dependency whitelist and
-defect policy.
 
 ## License
 

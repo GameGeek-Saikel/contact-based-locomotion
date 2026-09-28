@@ -17,14 +17,14 @@
   <img alt="status" src="https://img.shields.io/badge/kernel-M0%20complete-brightgreen"/>
 </p>
 
-> **适用范围**：仓库门面：项目定位、当前进度、文档入口、构建与运行方式、编码规范与第三方许可。
+> **适用范围**：仓库门面：项目定位、当前进度、文档入口、构建与运行方式。
 > **权威性**：说明性——状态与数字以 [Docs/Testing.md](Docs/Testing.md) 与 [Docs/Roadmap.md](Docs/Roadmap.md) 为准。
 > **状态**：内核 M0 已完成并通过退出门槛；M1–M4 未开始。
 > **最后核对**：以工作树为准。
 > **相关文档**：文档入口 [Docs/00-index.md](Docs/00-index.md)、术语 [Docs/Glossary.md](Docs/Glossary.md)。
 > **维护约定**：本页只做入口与索引，不复制会随代码变化的数字。
 
-**本页导航**：五分钟上手 · 当前进度 · 文档 · 架构 · 仓库结构 · 构建 · 运行测试场景 · 3D 测试场景 · 调试可视化 · 测试 · 编码规范 · 第三方 · 许可证
+**本页导航**：五分钟上手 · 当前进度 · 文档 · 架构 · 仓库结构 · 构建 · 运行测试场景 · 3D 测试场景 · 调试可视化 · 测试 · 许可证
 
 CBL 是一套引擎无关的 3D 游戏移动内核，建立在一套显式流水线上：
 **状态 → 意图 → 冲量 → 接触门控 → 积分**。位移权（Authority）是一等对象，具备显式的授予、回收与
@@ -304,30 +304,6 @@ ctest --test-dir Build/out/dev --output-on-failure
 **套件清单、验收矩阵、误差预算实测与 CI 作业都在 [`Docs/Testing.md`](./Docs/Testing.md)**；
 用例条数请读 `ctest -N` 的输出，不写死在文档里。本地门禁（MSVC、clang-cl、clang-format、消毒器）
 与已知坑见 [`Docs/BuildGates.md`](./Docs/BuildGates.md)。
-
-## 编码规范
-
-C++ 代码遵循项目《C++ 开发手册》，其中与引擎无关的章节对 `Cbl/` 具有约束力：C++20，
-不用扩展与 Modules；不用异常（错误经返回值或 `std::optional` 传递）、默认不用 RTTI；
-`PascalCase` 命名、**不使用类型前缀**（`I`/`E`/`T`/`b` 一律禁止，依据 C++ Core Guidelines NL.5），
-参数用 `In`/`Out`/`InOut` 前缀；4 空格 Allman、120 列；全部警告视为错误；
-热数据块为纯 `struct` 并以 `static_assert` 固化大小、对齐与可平凡复制性。注释与文档不使用
-行业黑话，中文与英文、数字之间加空格。
-
-完整的命名、用词与格式化规则见 [`Docs/Glossary.md`](./Docs/Glossary.md)。手册未覆盖 CMake、
-测试、CI、git 工作流与 ECS，这些由本仓库自行定义（见
-[`Docs/BuildGates.md`](./Docs/BuildGates.md)、[`Docs/Testing.md`](./Docs/Testing.md)、
-[`Docs/EcsContract.md`](./Docs/EcsContract.md)）。
-
-## 第三方
-
-内核只有两个白名单依赖，均在配置期拉取、版本钉死：**CNL**（定标整数与量化算术，Boost 1.0）与
-**xxHash**（XXH64 状态哈希，BSD-2-Clause）。Demo 另用 **SDL3**、**glm**、**cgltf**、**stb**、
-**glad**、**Dear ImGui**，以及仅测试使用的 **GoogleTest**；角色资产与 43 条动画来自
-**Universal Animation Library**（CC0 1.0）。
-
-各依赖的清单、许可与「无 copyleft」结论见 [`Docs/Dependencies.md`](./Docs/Dependencies.md)，
-内核的依赖白名单与缺陷政策也在同一篇。
 
 ## 许可证
 
