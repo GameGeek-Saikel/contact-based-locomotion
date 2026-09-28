@@ -347,9 +347,9 @@ hashing, BSD-2-Clause). No third-party source is stored in this repository. The 
 **SDL3**, **glm**, **cgltf**, **stb**, **glad**, **Dear ImGui** and, for tests only, **GoogleTest**;
 the character asset and its 43 animations come from the **Universal Animation Library** (CC0 1.0).
 
-Full copyright notices and licence texts are in
-[`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md); the kernel dependency whitelist and defect
-policy are in [`Docs/Dependencies.md`](./Docs/Dependencies.md).
+The component inventory, their licences and the no-copyleft conclusion are in
+[`Docs/Dependencies.md`](./Docs/Dependencies.md), together with the kernel dependency whitelist and
+defect policy.
 
 ## License
 

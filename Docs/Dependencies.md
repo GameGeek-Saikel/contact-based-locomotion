@@ -4,7 +4,7 @@
 > **权威性**：约束性——依赖白名单由配置期静态检查强制执行，违反即配置失败。
 > **状态**：白名单当前只有 CNL 与 xxHash 两项，均在配置期拉取；变更流程见 §5。
 > **最后核对**：2026-09-29，对照 `CMake/CBLDependencies.cmake` 与 `CMake/CheckKernelConstraints.cmake`。
-> **相关文档**：内核依赖方向 [KernelArchitecture.md](KernelArchitecture.md)、第三方许可清单 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)。
+> **相关文档**：内核依赖方向 [KernelArchitecture.md](KernelArchitecture.md)。
 > **维护约定**：新增依赖必须先改本文第 1 节并通过检查，否则构建会被拒绝；偏离计划的选择记入 [ImplementationNotes.md](ImplementationNotes.md)。
 
 **复用顺序**：C++20 标准库 → 经认证的第三方库 → 参考实现（不能直接依赖则按算法重写并注明出处）→ 自研（必须登记理由）。
@@ -25,7 +25,30 @@
 **禁止源码入库**：任何第三方源码都不得复制进仓库，`ThirdParty/` 这类目录不允许重建。需要第三方
 代码时只有一种做法——声明依赖（仓库地址 + 钉死的版本），由构建系统在**构建树**里拉取。即便是
 本项目自己生成的代码（如 glad 的 OpenGL 加载器）也遵循同一条规矩：生成命令记录在
-[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)，产物只出现在构建树。
+`Demo/CMakeLists.txt`，产物只出现在构建树。
+
+### 1.1 Demo 与测试的第三方
+
+内核白名单之外，Demo 与测试还会用到下列组件。它们只编译进 Demo 或测试目标，不进内核；内核目标
+链接它们会被 `cbl_add_kernel_constraint_check` 拒绝。上游源码同样一律在配置期拉取，仓库不保存。
+
+| 组件 | 版本 | 许可 | 用途 |
+|---|---|---|---|
+| [SDL 3](https://github.com/libsdl-org/SDL) | `release-3.4.16` | Zlib | 窗口、输入、OpenGL 上下文 |
+| [glm](https://github.com/g-truc/glm) | `1.0.3` | MIT | 向量、矩阵、四元数 |
+| [cgltf](https://github.com/jkuhlmann/cgltf) | `v1.15` | MIT | glTF 2.0 解析 |
+| [stb](https://github.com/nothings/stb) | `2c980bb` | MIT / Unlicense（双许可） | PNG 写出（`stb_image_write`） |
+| [glad](https://github.com/Dav1dde/glad) | `v0.1.36`（生成器） | MIT（生成器与产物）+ Apache-2.0（Khronos 规范内容） | OpenGL 入口点加载 |
+| [Dear ImGui](https://github.com/ocornut/imgui) | `v1.92.9b` | MIT | 调试 HUD |
+| [GoogleTest](https://github.com/google/googletest) | `v1.18.0` | BSD-3-Clause | 单元测试，不进产物 |
+| [Universal Animation Library](https://quaternius.com) | — | CC0 1.0 | 角色模型与 43 条动画，随仓库分发于 `Demo/Assets/` |
+
+**全部为宽松许可**（MIT / BSD / Zlib / Boost 1.0 / Apache-2.0 / CC0），没有 copyleft（GPL / LGPL /
+AGPL / SSPL），不会要求本项目以相同许可开源自身代码。保留声明的方式有两条：
+
+- **内核侧**：安装树随 CNL 与 xxHash 的许可文件一并分发，见 `CMake/CBLDependencies.cmake`；
+- **发布二进制时**：任何包含上述代码的产物（例如静态链接了 SDL3 / glm / cgltf / stb / glad / ImGui 的
+  `CBLDemo.exe`）都必须随附对应的版权声明与许可文本。本仓库只分发本项目源码与 CC0 资产。
 
 ## 2. 标准化替代（已落实）
 

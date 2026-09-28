@@ -328,8 +328,8 @@ C++ 代码遵循项目《C++ 开发手册》，其中与引擎无关的章节对
 **glad**、**Dear ImGui**，以及仅测试使用的 **GoogleTest**；角色资产与 43 条动画来自
 **Universal Animation Library**（CC0 1.0）。
 
-各依赖的完整版权声明与许可文本见 [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md)；
-内核的依赖白名单与缺陷政策见 [`Docs/Dependencies.md`](./Docs/Dependencies.md)。
+各依赖的清单、许可与「无 copyleft」结论见 [`Docs/Dependencies.md`](./Docs/Dependencies.md)，
+内核的依赖白名单与缺陷政策也在同一篇。
 
 ## 许可证
 
