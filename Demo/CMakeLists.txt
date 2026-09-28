@@ -94,9 +94,12 @@ set(CBL_GLAD_OUT "${CMAKE_CURRENT_BINARY_DIR}/glad")
 set(CBL_GLAD_C "${CBL_GLAD_OUT}/src/glad.c")
 set(CBL_GLAD_H "${CBL_GLAD_OUT}/include/glad/glad.h")
 set(CBL_GLAD_KHR "${CBL_GLAD_OUT}/include/KHR/khrplatform.h")
+# PYTHONUTF8=1 不是保险措施，而是必需项：glad 0.1.36 以文本模式、且不指定编码打开自带的 gl.xml，
+# 而该文件带 UTF-8 BOM。在 ANSI 代码页不是 UTF-8 的 Windows（例如 CI runner 的 cp1252）上，BOM 会被
+# 解码成「ï»¿」，expat 随即在第 1 行第 1 列报 not well-formed。强制 UTF-8 模式后与本地结果逐字节一致。
 add_custom_command(
     OUTPUT "${CBL_GLAD_C}" "${CBL_GLAD_H}" "${CBL_GLAD_KHR}"
-    COMMAND ${CMAKE_COMMAND} -E env "PYTHONPATH=${glad_SOURCE_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E env "PYTHONPATH=${glad_SOURCE_DIR}" PYTHONUTF8=1
             "${Python3_EXECUTABLE}" -m glad
             --api gl=3.3 --profile core --reproducible
             --out-path "${CBL_GLAD_OUT}" --generator c
