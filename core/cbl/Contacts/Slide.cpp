@@ -7,15 +7,15 @@
  * @brief collide-and-slide 状态机与 TeleportEvent 的实现（纯整数、无分配、无异常）。
  */
 
-#include <cbl/Contacts/Slide.h>
+#include <Cbl/Contacts/Slide.h>
 
 #include <cstdint>
 #include <limits>
 
-#include <cbl/Contacts/Detail/ContactMath.h>
-#include <cbl/Math/FixedMath.h>
-#include <cbl/Math/Quanta.h>
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Contacts/Detail/ContactMath.h>
+#include <Cbl/Math/FixedMath.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Physics/StateOps.h>
 
 namespace
 {

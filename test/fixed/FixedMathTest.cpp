@@ -7,13 +7,13 @@
  * @brief 定点算术基本操作的验收测试：舍入方向、饱和、移位与整数平方根。
  */
 
-#include <cbl/Math/FixedMath.h>
+#include <Cbl/Math/FixedMath.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <limits>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

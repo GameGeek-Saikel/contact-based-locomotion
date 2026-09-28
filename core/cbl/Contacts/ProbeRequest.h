@@ -24,8 +24,8 @@
 #include <cstdint>
 #include <type_traits>
 
-#include <cbl/Contacts/Snapshot.h>
-#include <cbl/Math/Detail/PodTraits.h>
+#include <Cbl/Contacts/Snapshot.h>
+#include <Cbl/Math/Detail/PodTraits.h>
 
 namespace Cbl::Kernel::Contacts
 {

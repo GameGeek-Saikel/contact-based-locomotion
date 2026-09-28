@@ -40,7 +40,7 @@
 | 状态哈希的字段序与折叠方式 | 哈希库给算法不给契约 | 显式字段序 + 小端（格式版本号尚未引入） |
 | 回放帧格式 | 无通用标准（Quake demo、Factorio replay 均为私有格式） | 24 字节定长帧、显式小端、字节往返测试 |
 | 整数方向归一化（整数平方根 + 整数舍入） | 库（含 CNL）未提供「方向归一化」；浮点实现会破坏定点路径的逐位可复现性 | 全程整数，测试断言模长误差 ≤ 2 个量子 |
-| 定点工位层算术基本操作（`MulDivRound` / `MulShiftRound` / `ShiftRightRound` / `ShiftRightFloor` / `IntegerSqrt` / `FromScaledDouble`） | CNL 的 128 位类型建立在 `__int128` 上（MSVC 没有该扩展），而内核的刻度选择（位置与速度都是 2^-24）让所有中间量在 64 位内闭合，无需宽整数 | 语义与 `cbl/Math/Quantization.h` 一致（舍入到最近、远离零、溢出饱和），逐条单测覆盖 |
+| 定点工位层算术基本操作（`MulDivRound` / `MulShiftRound` / `ShiftRightRound` / `ShiftRightFloor` / `IntegerSqrt` / `FromScaledDouble`） | CNL 的 128 位类型建立在 `__int128` 上（MSVC 没有该扩展），而内核的刻度选择（位置与速度都是 2^-24）让所有中间量在 64 位内闭合，无需宽整数 | 语义与 `Cbl/Math/Quantization.h` 一致（舍入到最近、远离零、溢出饱和），逐条单测覆盖 |
 
 **算法参考的许可边界**：Quake 3 / Source 的碰撞滑动实现是 GPL 或私有许可，
 **只能参考算法、不能抄代码**。需要直接依赖时优先 Jolt Physics（MIT）。

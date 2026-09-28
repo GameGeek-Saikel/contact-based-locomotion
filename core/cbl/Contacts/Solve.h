@@ -47,15 +47,15 @@
 #include <cstdint>
 #include <type_traits>
 
-#include <cbl/Contacts/Budget.h>
-#include <cbl/Contacts/Snapshot.h>
-#include <cbl/Contacts/Support.h>
-#include <cbl/Contacts/Types.h>
-#include <cbl/Locomotion/Authority.h>
-#include <cbl/Physics/EnergyBudget.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Math/Detail/PodTraits.h>
+#include <Cbl/Contacts/Budget.h>
+#include <Cbl/Contacts/Snapshot.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Contacts/Types.h>
+#include <Cbl/Locomotion/Authority.h>
+#include <Cbl/Physics/EnergyBudget.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Math/Detail/PodTraits.h>
 
 namespace Cbl::Kernel::Contacts
 {

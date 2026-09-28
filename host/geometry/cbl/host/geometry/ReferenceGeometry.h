@@ -44,13 +44,13 @@
 
 #pragma once
 
-#include <cbl/Contacts/Snapshot.h>
-#include <cbl/Contacts/Types.h>
-#include <cbl/Contacts/HostConvention.h>
-#include <cbl/Contacts/ProbeRequest.h>
-#include <cbl/Contacts/Slide.h>
-#include <cbl/Contacts/Support.h>
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Contacts/Snapshot.h>
+#include <Cbl/Contacts/Types.h>
+#include <Cbl/Contacts/HostConvention.h>
+#include <Cbl/Contacts/ProbeRequest.h>
+#include <Cbl/Contacts/Slide.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Physics/StateOps.h>
 
 #include <cstddef>
 #include <cstdint>

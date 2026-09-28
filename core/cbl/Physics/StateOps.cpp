@@ -7,15 +7,15 @@
  * @brief 规范化状态操作的实现。
  */
 
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Physics/StateOps.h>
 
 #include <cmath>
 #include <cstdint>
 #include <limits>
 
-#include <cbl/Math/FixedMath.h>
-#include <cbl/Math/Quanta.h>
-#include <cbl/Math/Quantization.h>
+#include <Cbl/Math/FixedMath.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Math/Quantization.h>
 
 namespace
 {

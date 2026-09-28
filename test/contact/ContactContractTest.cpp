@@ -12,14 +12,14 @@
  * key 回退、空快照对既有冲量步的零扰动回归锁、快照校验与容量边界、支撑策略默认值。
  */
 
-#include <cbl/Replay/StateHash.h>
-#include <cbl/Contacts/Snapshot.h>
-#include <cbl/Contacts/Types.h>
-#include <cbl/Contacts/HostConvention.h>
-#include <cbl/Contacts/ProbeRequest.h>
-#include <cbl/Contacts/Support.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Replay/StateHash.h>
+#include <Cbl/Contacts/Snapshot.h>
+#include <Cbl/Contacts/Types.h>
+#include <Cbl/Contacts/HostConvention.h>
+#include <Cbl/Contacts/ProbeRequest.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/StateOps.h>
 
 #include <gtest/gtest.h>
 
@@ -30,9 +30,9 @@
 #include <limits>
 #include <new>
 #include <type_traits>
-#include <cbl/test/BitEquality.h>
-#include <cbl/test/ContactSolveSupport.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/BitEquality.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

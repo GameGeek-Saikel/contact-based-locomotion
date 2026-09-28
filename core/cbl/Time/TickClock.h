@@ -15,8 +15,8 @@
 
 #include <cstdint>
 
-#include <cbl/Time/StepSchedule.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Time/StepSchedule.h>
+#include <Cbl/Time/TickConfig.h>
 
 namespace Cbl::Kernel::Time
 {

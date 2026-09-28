@@ -32,7 +32,7 @@
 
 #include <cstddef>
 
-#include <cbl/Math/Detail/PodTraits.h>
+#include <Cbl/Math/Detail/PodTraits.h>
 #include <cstdint>
 #include <limits>
 #include <type_traits>

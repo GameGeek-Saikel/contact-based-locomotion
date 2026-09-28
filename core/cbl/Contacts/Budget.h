@@ -59,10 +59,10 @@
 #include <limits>
 #include <type_traits>
 
-#include <cbl/Contacts/Support.h>
-#include <cbl/Contacts/Types.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Math/Detail/PodTraits.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Contacts/Types.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Math/Detail/PodTraits.h>
 
 namespace Cbl::Kernel::Contacts
 {

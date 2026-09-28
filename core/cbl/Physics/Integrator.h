@@ -27,11 +27,11 @@
 
 #include <cstdint>
 
-#include <cbl/Physics/CanonicalState.h>
-#include <cbl/Physics/EnergyBudget.h>
-#include <cbl/Physics/Medium.h>
-#include <cbl/Physics/WorkingState.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Physics/CanonicalState.h>
+#include <Cbl/Physics/EnergyBudget.h>
+#include <Cbl/Physics/Medium.h>
+#include <Cbl/Physics/WorkingState.h>
+#include <Cbl/Time/TickConfig.h>
 
 namespace Cbl::Kernel::Physics
 {

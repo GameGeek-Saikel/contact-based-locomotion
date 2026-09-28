@@ -7,11 +7,11 @@
  * @brief 提交率配置与时钟的实现。
  */
 
-#include <cbl/Time/TickClock.h>
+#include <Cbl/Time/TickClock.h>
 
 #include <cstdint>
 
-#include <cbl/Math/Quanta.h>
+#include <Cbl/Math/Quanta.h>
 
 namespace Cbl::Kernel::Time
 {

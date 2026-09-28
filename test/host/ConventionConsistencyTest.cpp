@@ -15,17 +15,17 @@
  * 再进入同一段查询与同一段内核演算。
  */
 
-#include <cbl/test/ContactSolveSupport.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
 
-#include <cbl/test/HostHarness.h>
+#include <Cbl/Tests/HostHarness.h>
 
-#include <cbl/Replay/StateHash.h>
+#include <Cbl/Replay/StateHash.h>
 
 #include <gtest/gtest.h>
 
 #include <cstring>
 #include <cstdint>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

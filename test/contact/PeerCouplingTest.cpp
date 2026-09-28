@@ -11,7 +11,7 @@
  * 有界与失效检测（N21）。
  */
 
-#include <cbl/Contacts/Peer.h>
+#include <Cbl/Contacts/Peer.h>
 
 #include <gtest/gtest.h>
 
@@ -20,8 +20,8 @@
 #include <cstring>
 #include <type_traits>
 #include <utility>
-#include <cbl/test/BitEquality.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/BitEquality.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

@@ -8,11 +8,11 @@
  *        （§5.1 A1 纯函数），以及回放帧的字节往返。
  */
 
-#include <cbl/Replay/ReplayFrame.h>
-#include <cbl/Replay/StateHash.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Replay/ReplayFrame.h>
+#include <Cbl/Replay/StateHash.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
@@ -20,8 +20,8 @@
 #include <cstdint>
 #include <vector>
 
-#include <cbl/test/TestSimulation.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/TestSimulation.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

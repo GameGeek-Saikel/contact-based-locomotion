@@ -22,8 +22,8 @@
 #include <cstdint>
 #include <type_traits>
 
-#include <cbl/Math/Scalars.h>
-#include <cbl/Math/Detail/PodTraits.h>
+#include <Cbl/Math/Scalars.h>
+#include <Cbl/Math/Detail/PodTraits.h>
 
 namespace Cbl::Kernel::Physics
 {

@@ -27,9 +27,9 @@
  * @c Findings* 用例里给出实测值与分析。
  */
 
-#include <cbl/test/ContactSolveSupport.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
 
-#include <cbl/test/AcceptanceSupport.h>
+#include <Cbl/Tests/AcceptanceSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -37,7 +37,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

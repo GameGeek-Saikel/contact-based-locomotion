@@ -17,18 +17,18 @@
  * 查询，端到端跑一遍只是重复单元层已经逐位锁定的结论，反而掩盖真正的失败定位点。
  */
 
-#include <cbl/test/ContactSolveSupport.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
 
-#include <cbl/test/HostHarness.h>
+#include <Cbl/Tests/HostHarness.h>
 
-#include <cbl/Replay/StateHash.h>
-#include <cbl/Contacts/Peer.h>
+#include <Cbl/Replay/StateHash.h>
+#include <Cbl/Contacts/Peer.h>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <cstdint>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

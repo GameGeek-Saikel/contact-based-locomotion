@@ -7,12 +7,12 @@
  * @brief 组件契约表的验收测试。
  */
 
-#include <cbl/Ecs/ComponentContract.h>
+#include <Cbl/Ecs/ComponentContract.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

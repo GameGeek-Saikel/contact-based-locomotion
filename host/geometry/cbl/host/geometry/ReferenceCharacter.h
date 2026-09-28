@@ -29,14 +29,14 @@
 
 #pragma once
 
-#include <cbl/host/geometry/ReferenceGeometry.h>
+#include <Cbl/Host/Geometry/ReferenceGeometry.h>
 
-#include <cbl/Locomotion/Authority.h>
-#include <cbl/Contacts/Solve.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/Medium.h>
-#include <cbl/Physics/WorkingState.h>
-#include <cbl/Physics/CanonicalState.h>
+#include <Cbl/Locomotion/Authority.h>
+#include <Cbl/Contacts/Solve.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/Medium.h>
+#include <Cbl/Physics/WorkingState.h>
+#include <Cbl/Physics/CanonicalState.h>
 
 #include <cstdint>
 

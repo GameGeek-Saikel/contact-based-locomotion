@@ -7,7 +7,7 @@
  * @brief 能量预算投影的实现（规范 §7.1）。
  */
 
-#include <cbl/Physics/EnergyBudget.h>
+#include <Cbl/Physics/EnergyBudget.h>
 
 #include <cmath>
 

@@ -7,11 +7,11 @@
  * @brief 规范化状态与状态操作的不变量测试。
  */
 
-#include <cbl/Math/Quanta.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Math/Scalars.h>
-#include <cbl/Physics/CanonicalState.h>
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Math/Scalars.h>
+#include <Cbl/Physics/CanonicalState.h>
+#include <Cbl/Physics/StateOps.h>
 
 #include <gtest/gtest.h>
 
@@ -19,7 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

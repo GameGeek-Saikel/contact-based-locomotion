@@ -19,8 +19,8 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <cbl/Contacts/Types.h>
-#include <cbl/Math/FixedMath.h>
+#include <Cbl/Contacts/Types.h>
+#include <Cbl/Math/FixedMath.h>
 
 namespace Cbl::Kernel::Contacts::Detail
 {

@@ -7,11 +7,11 @@
  * @brief 组件契约与系统契约的校验实现。
  */
 
-#include <cbl/Ecs/ComponentContract.h>
+#include <Cbl/Ecs/ComponentContract.h>
 
 #include <cstdint>
 
-#include <cbl/Ecs/SystemContract.h>
+#include <Cbl/Ecs/SystemContract.h>
 
 namespace
 {

@@ -7,17 +7,17 @@
  * @brief 接触冲量求解的实现：预算 → 摩擦锥 / 执行器上限 → 能量预算投影 → 力旋量（规范 §9.9、§7.1）。
  */
 
-#include <cbl/Contacts/Solve.h>
+#include <Cbl/Contacts/Solve.h>
 
 #include <cmath>
 #include <cstdint>
 
-#include <cbl/Contacts/Detail/ContactMath.h>
-#include <cbl/Math/FixedMath.h>
-#include <cbl/Math/Quanta.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Physics/EnergyBudget.h>
-#include <cbl/Physics/Integrator.h>
+#include <Cbl/Contacts/Detail/ContactMath.h>
+#include <Cbl/Math/FixedMath.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Physics/EnergyBudget.h>
+#include <Cbl/Physics/Integrator.h>
 
 namespace
 {

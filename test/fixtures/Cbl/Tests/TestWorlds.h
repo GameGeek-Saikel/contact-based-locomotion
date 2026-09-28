@@ -17,9 +17,9 @@
 
 #pragma once
 
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
-#include <cbl/Physics/CanonicalState.h>
+#include <Cbl/Physics/CanonicalState.h>
 
 #include <array>
 #include <bit>

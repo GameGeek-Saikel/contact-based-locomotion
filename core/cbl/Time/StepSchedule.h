@@ -30,7 +30,7 @@
 
 #include <cstdint>
 
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Time/TickConfig.h>
 
 namespace Cbl::Kernel::Time
 {

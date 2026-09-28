@@ -18,7 +18,7 @@
 
 #pragma once
 
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Physics/StateOps.h>
 
 namespace Cbl::Kernel::Physics
 {

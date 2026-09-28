@@ -14,7 +14,7 @@
 
 | 最简写法 | 常见写法 | 原词 | 含义 | 使用说明 |
 |---|---|---|---|---|
-| CBL | CBL | Contact-Based Locomotion | 本项目名称：基于接触的移动内核 | 首次出现写全称；模块前缀为 `cbl/`、CMake 目标前缀 `CBL::` |
+| CBL | CBL | Contact-Based Locomotion | 本项目名称：基于接触的移动内核 | 首次出现写全称；模块前缀为 `Cbl/`、CMake 目标前缀 `CBL::` |
 | LDF | LDF | Locomotion Description Format | 移动描述格式（规范 §15.4）：Profile、曲线、材质表与运动模式构成的数据包 | 只读数据；烘焙与编辑工具属 M4 |
 | ECS | ECS | Entity-Component-System | 实体-组件-系统 | 内核**不实现** ECS，只交付契约，见 [EcsContract.md](EcsContract.md) |
 | ABI | ABI | Application Binary Interface | 二进制接口：类型布局、调用约定与导出符号 | 本仓库特指 C ABI 门面，见 [CAbi.md](CAbi.md) |

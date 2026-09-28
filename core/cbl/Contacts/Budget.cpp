@@ -7,13 +7,13 @@
  * @brief 接触预算的实现：两帧迟滞的参与集、按模型的 @c N_k 分配与牵引记账（规范 §9.4）。
  */
 
-#include <cbl/Contacts/Budget.h>
+#include <Cbl/Contacts/Budget.h>
 
 #include <cstdint>
 
-#include <cbl/Contacts/Detail/ContactMath.h>
-#include <cbl/Math/FixedMath.h>
-#include <cbl/Math/Quanta.h>
+#include <Cbl/Contacts/Detail/ContactMath.h>
+#include <Cbl/Math/FixedMath.h>
+#include <Cbl/Math/Quanta.h>
 
 namespace
 {

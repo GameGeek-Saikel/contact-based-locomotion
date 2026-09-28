@@ -26,7 +26,7 @@ add_library(CBL::Cnl ALIAS CBL_Cnl)
 set_target_properties(CBL_Cnl PROPERTIES EXPORT_NAME Cnl)
 target_include_directories(CBL_Cnl SYSTEM INTERFACE
     "$<BUILD_INTERFACE:${CBL_VENDOR_DIR}/cnl/include>"
-    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/cbl/vendor/cnl>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/Cbl/vendor/cnl>"
 )
 
 # xxHash：XXH64。内核只用它做状态哈希与回放校验，不使用 std::hash。
@@ -35,15 +35,15 @@ add_library(CBL::XxHash ALIAS CBL_XxHash)
 set_target_properties(CBL_XxHash PROPERTIES EXPORT_NAME XxHash)
 target_include_directories(CBL_XxHash SYSTEM INTERFACE
     "$<BUILD_INTERFACE:${CBL_VENDOR_DIR}/xxHash>"
-    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/cbl/vendor/xxHash>"
+    "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/Cbl/vendor/xxHash>"
 )
 
 # 依赖目标定义在本文件（顶层目录），安装规则必须与之同目录，因此放在这里。
 if(CBL_INSTALL)
     install(TARGETS CBL_Cnl CBL_XxHash EXPORT CBLTargets)
-    install(DIRECTORY "${CBL_VENDOR_DIR}/cnl/include/" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/cbl/vendor/cnl")
+    install(DIRECTORY "${CBL_VENDOR_DIR}/cnl/include/" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Cbl/vendor/cnl")
     install(FILES
         "${CBL_VENDOR_DIR}/xxHash/xxhash.h"
         "${CBL_VENDOR_DIR}/xxHash/xxh3.h"
-        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/cbl/vendor/xxHash")
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Cbl/vendor/xxHash")
 endif()

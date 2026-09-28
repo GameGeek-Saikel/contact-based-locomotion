@@ -25,28 +25,28 @@
 
 #pragma once
 
-#include <cbl/test/ContactSolveSupport.h>
-#include <cbl/test/DeterministicRng.h>
-#include <cbl/test/RawQuantities.h>
-#include <cbl/test/TestSimulation.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
+#include <Cbl/Tests/DeterministicRng.h>
+#include <Cbl/Tests/RawQuantities.h>
+#include <Cbl/Tests/TestSimulation.h>
 
-#include <cbl/host/geometry/ReferenceCharacter.h>
-#include <cbl/host/geometry/ReferenceGeometry.h>
+#include <Cbl/Host/Geometry/ReferenceCharacter.h>
+#include <Cbl/Host/Geometry/ReferenceGeometry.h>
 
-#include <cbl/Locomotion/Authority.h>
-#include <cbl/Contacts/Snapshot.h>
-#include <cbl/Contacts/Budget.h>
-#include <cbl/Contacts/Types.h>
-#include <cbl/Contacts/Solve.h>
-#include <cbl/Contacts/Peer.h>
-#include <cbl/Contacts/Support.h>
-#include <cbl/Math/Quanta.h>
-#include <cbl/Physics/EnergyBudget.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/Medium.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Time/StepSchedule.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Locomotion/Authority.h>
+#include <Cbl/Contacts/Snapshot.h>
+#include <Cbl/Contacts/Budget.h>
+#include <Cbl/Contacts/Types.h>
+#include <Cbl/Contacts/Solve.h>
+#include <Cbl/Contacts/Peer.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Physics/EnergyBudget.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/Medium.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Time/StepSchedule.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <cmath>
 #include <cstdint>

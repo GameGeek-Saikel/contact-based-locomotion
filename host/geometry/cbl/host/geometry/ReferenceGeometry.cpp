@@ -12,7 +12,7 @@
  * 接触点、1/2^20 τ、1/2^16 m/s 表面速度）。
  */
 
-#include <cbl/host/geometry/ReferenceGeometry.h>
+#include <Cbl/Host/Geometry/ReferenceGeometry.h>
 
 #include <cmath>
 #include <cstdint>

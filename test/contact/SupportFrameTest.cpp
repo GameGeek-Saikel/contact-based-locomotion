@@ -11,11 +11,11 @@
  * 迟滞进入/退出与无状态上限、输入顺序置换与回放逐位一致、动态支撑的支撑质量与牵引基。
  */
 
-#include <cbl/Replay/HashBytes.h>
-#include <cbl/Contacts/Types.h>
-#include <cbl/Contacts/Support.h>
+#include <Cbl/Replay/HashBytes.h>
+#include <Cbl/Contacts/Types.h>
+#include <Cbl/Contacts/Support.h>
 
-#include <cbl/test/GeometryGenerators.h>
+#include <Cbl/Tests/GeometryGenerators.h>
 
 #include <gtest/gtest.h>
 
@@ -24,8 +24,8 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
-#include <cbl/test/BitEquality.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/BitEquality.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

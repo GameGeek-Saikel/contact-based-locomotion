@@ -49,12 +49,12 @@ endfunction()
 # 内核测试：依赖可用性、数据架构、误差预算与一致性（后续阶段继续扩充）。
 if(CBL_BUILD_KERNEL)
     # ===== 测试替身（fixtures）=====
-    # 公共测试替身放在 test/fixtures/include 下，只暴露**一个**包含根，
-    # 因此所有消费者一律写 <cbl/test/...>，不再出现 <support/...>、<host/...>、
+    # 公共测试替身放在 test/fixtures 下，只暴露**一个**包含根，
+    # 因此所有消费者一律写 <Cbl/Tests/...>，不再出现 <support/...>、<host/...>、
     # <acceptance/...> 这类按目录编出来的假包名。
     add_library(CBLTestFixtures INTERFACE)
     add_library(CBL::TestFixtures ALIAS CBLTestFixtures)
-    target_include_directories(CBLTestFixtures INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/include")
+    target_include_directories(CBLTestFixtures INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
     target_link_libraries(CBLTestFixtures INTERFACE CBL::Kernel)
 
     add_executable(CBLKernelTests

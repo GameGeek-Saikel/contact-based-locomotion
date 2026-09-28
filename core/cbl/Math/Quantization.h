@@ -19,8 +19,8 @@
 #include <cstdint>
 #include <limits>
 
-#include <cbl/Math/Quanta.h>
-#include <cbl/Math/Scalars.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Math/Scalars.h>
 
 namespace Cbl::Kernel::Math
 {

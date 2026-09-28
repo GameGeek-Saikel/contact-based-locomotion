@@ -24,8 +24,8 @@
 #include <cstdint>
 #include <type_traits>
 
-#include <cbl/Locomotion/Input.h>
-#include <cbl/Physics/CanonicalState.h>
+#include <Cbl/Locomotion/Input.h>
+#include <Cbl/Physics/CanonicalState.h>
 
 namespace Cbl::Kernel::Ecs
 {

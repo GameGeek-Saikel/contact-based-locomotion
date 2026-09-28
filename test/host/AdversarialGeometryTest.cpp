@@ -11,19 +11,19 @@
  * 不产生净加速、不抖动、法线不越锥（N11 / N14 的端到端版本）。
  */
 
-#include <cbl/test/ContactSolveSupport.h>
-#include <cbl/test/GeometryGenerators.h>
-#include <cbl/test/TestSimulation.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
+#include <Cbl/Tests/GeometryGenerators.h>
+#include <Cbl/Tests/TestSimulation.h>
 
-#include <cbl/test/HostHarness.h>
+#include <Cbl/Tests/HostHarness.h>
 
-#include <cbl/Replay/StateHash.h>
+#include <Cbl/Replay/StateHash.h>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <cstdint>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

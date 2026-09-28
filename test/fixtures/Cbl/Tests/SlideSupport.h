@@ -17,9 +17,9 @@
 
 #pragma once
 
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
-#include <cbl/Contacts/Slide.h>
+#include <Cbl/Contacts/Slide.h>
 
 #include <cstdint>
 

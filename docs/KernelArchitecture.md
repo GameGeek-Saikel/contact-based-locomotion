@@ -3,7 +3,7 @@
 > **适用范围**：`core/`（引擎无关内核）与 `host/geometry`（参考几何适配器）的模块划分、依赖方向、不变量与实现进度。
 > **权威性**：说明性——解释现状；模块边界与不变量的**规范条款**在 [CBL架构实现规范.md](../CBL架构实现规范.md) §2、§16。
 > **状态**：M0 全部模块已落地并通过退出门槛（B1–B7）；未实现部分见 [Roadmap.md](Roadmap.md)。
-> **最后核对**：2026-09-28，逐条对照 `core/cbl/` 目录与 `test/framework/KernelDependencyTest.cpp`。
+> **最后核对**：2026-09-28，逐条对照 `core/Cbl/` 目录与 `test/framework/KernelDependencyTest.cpp`。
 > **相关文档**：数值口径 [NumericModel.md](NumericModel.md)、宿主接入 [HostIntegration.md](HostIntegration.md)、测试 [Testing.md](Testing.md)。
 > **维护约定**：模块目录变更是契约变更：先改规范 §16.2，再改代码，最后回来更新本文的依赖表。
 
@@ -44,7 +44,7 @@ Physics::CanonicalState + 工位层
 
 ## 3. 模块与依赖
 
-`core/cbl/` 下每个模块的**头文件与实现同目录**，目录名即命名空间段：
+`core/Cbl/` 下每个模块的**头文件与实现同目录**，目录名即命名空间段：
 
 | 模块 | 命名空间 | 内容 |
 |---|---|---|

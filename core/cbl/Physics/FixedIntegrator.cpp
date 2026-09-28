@@ -7,18 +7,18 @@
  * @brief 定点单 tick 求解的实现。
  */
 
-#include <cbl/Physics/FixedIntegrator.h>
+#include <Cbl/Physics/FixedIntegrator.h>
 
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <limits>
 
-#include <cbl/Math/FixedMath.h>
-#include <cbl/Math/Quanta.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Math/Scalars.h>
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Math/FixedMath.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Math/Scalars.h>
+#include <Cbl/Physics/StateOps.h>
 
 namespace
 {

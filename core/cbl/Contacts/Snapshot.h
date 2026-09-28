@@ -57,10 +57,10 @@
 #include <cstdint>
 #include <type_traits>
 
-#include <cbl/Contacts/Detail/ContactMath.h>
-#include <cbl/Contacts/Types.h>
-#include <cbl/Replay/HashBytes.h>
-#include <cbl/Math/Detail/PodTraits.h>
+#include <Cbl/Contacts/Detail/ContactMath.h>
+#include <Cbl/Contacts/Types.h>
+#include <Cbl/Replay/HashBytes.h>
+#include <Cbl/Math/Detail/PodTraits.h>
 
 namespace Cbl::Kernel::Contacts
 {

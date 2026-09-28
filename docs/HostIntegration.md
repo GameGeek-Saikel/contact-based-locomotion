@@ -3,7 +3,7 @@
 > **适用范围**：把内核接进宿主引擎时，宿主必须提供什么、按什么顺序接线、在哪里容易踩坑。
 > **权威性**：说明性——契约条款在 [CBL架构实现规范.md](../CBL架构实现规范.md) §9、§15.2；本文给可照抄的步骤与参考实现。
 > **状态**：参考几何适配器与宿主一致性套件已落地（M0 / B6b）；真实引擎接入属 M1，见 [Roadmap.md](Roadmap.md)。
-> **最后核对**：2026-09-28，对照 `host/geometry/`、`core/cbl/Contacts/` 与 `test/host/`。
+> **最后核对**：2026-09-28，对照 `host/geometry/`、`core/Cbl/Contacts/` 与 `test/host/`。
 > **相关文档**：C ABI 绑定 [CAbi.md](CAbi.md)、ECS 接线 [EcsContract.md](EcsContract.md)、性能预算 [PerformanceBudget.md](PerformanceBudget.md)。
 > **维护约定**：接入步骤与坑写在这里；跨平台/绑定的接口契约写在 CAbi.md；两处都不复制规范条款原文。
 
@@ -25,11 +25,11 @@
 
 | 交付物 | 位置 | 作用 |
 |---|---|---|
-| 接触契约 | `cbl/Contacts/Types.h`、`cbl/Contacts/Snapshot.h` | 热 / 冷分区的定标整数布局、**扁平接触池 + 每 actor 索引**、两级确定性溢出与校验 |
-| 查询请求 | `cbl/Contacts/ProbeRequest.h` | 宿主 broadphase 的输入：SoA（数组的结构体）探针批次（形状、半径、本步与上一步位置、Overlap / Sweep） |
-| 坐标约定与支撑策略 | `cbl/Contacts/HostConvention.h`、`cbl/Contacts/Support.h` | 带符号轴置换 + 有理尺度、伪向量方向语义、支撑判定默认值 |
+| 接触契约 | `Cbl/Contacts/Types.h`、`Cbl/Contacts/Snapshot.h` | 热 / 冷分区的定标整数布局、**扁平接触池 + 每 actor 索引**、两级确定性溢出与校验 |
+| 查询请求 | `Cbl/Contacts/ProbeRequest.h` | 宿主 broadphase 的输入：SoA（数组的结构体）探针批次（形状、半径、本步与上一步位置、Overlap / Sweep） |
+| 坐标约定与支撑策略 | `Cbl/Contacts/HostConvention.h`、`Cbl/Contacts/Support.h` | 带符号轴置换 + 有理尺度、伪向量方向语义、支撑判定默认值 |
 
-同一模块内的头文件可能拆分或合并，**模块目录才是稳定契约**；引用时优先写 `cbl/Contacts/`。
+同一模块内的头文件可能拆分或合并，**模块目录才是稳定契约**；引用时优先写 `Cbl/Contacts/`。
 
 ### 1.1 快照的存储组织
 

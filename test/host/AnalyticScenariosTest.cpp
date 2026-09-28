@@ -14,16 +14,16 @@
  * 法线 2^−15、τ 2^−20、穿透与位置 2^−24。
  */
 
-#include <cbl/test/GeometryGenerators.h>
-#include <cbl/test/ContactSolveSupport.h>
+#include <Cbl/Tests/GeometryGenerators.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
 
-#include <cbl/test/HostHarness.h>
+#include <Cbl/Tests/HostHarness.h>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <cstdint>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

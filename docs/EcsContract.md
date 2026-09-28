@@ -3,7 +3,7 @@
 > **适用范围**：宿主引擎侧 ECS（实体、原型、查询、调度）与内核的接缝。
 > **权威性**：约束性——对「宿主怎么接」有强制力；条款来源是 [CBL架构实现规范.md](../CBL架构实现规范.md) §16.5，冲突时以规范为准。
 > **状态**：契约与一致性套件已落地（M0）；宿主侧接入属 M1，见 [Roadmap.md](Roadmap.md)。
-> **最后核对**：2026-09-28，对照 `core/cbl/Ecs/` 与 `test/ecs/`。
+> **最后核对**：2026-09-28，对照 `core/Cbl/Ecs/` 与 `test/ecs/`。
 > **相关文档**：宿主坐标与快照写入 [HostIntegration.md](HostIntegration.md)、C 侧绑定 [CAbi.md](CAbi.md)。
 > **维护约定**：契约细节只在规范 §16.5 与本文件各写一次；引擎映射的**操作步骤**写给 HostIntegration。
 
@@ -13,8 +13,8 @@
 
 | 交付物 | 位置 | 作用 |
 |---|---|---|
-| 组件契约 | `cbl/Ecs/ComponentContract.h` | 编号 → 名字、字节大小、对齐、可平凡复制、标准布局、单位 |
-| 系统契约 | `cbl/Ecs/SystemContract.h` | 阶段、`OrderKey`、读写位掩码、确定性标记；`ValidateSystemTable()` 做自检 |
+| 组件契约 | `Cbl/Ecs/ComponentContract.h` | 编号 → 名字、字节大小、对齐、可平凡复制、标准布局、单位 |
+| 系统契约 | `Cbl/Ecs/SystemContract.h` | 阶段、`OrderKey`、读写位掩码、确定性标记；`ValidateSystemTable()` 做自检 |
 | 一致性套件 | `test/ecs/ConformanceKitTest.cpp` + `test/support/TestWorlds.h` | 同一批输入在 AoS（结构体数组）、紧凑字节、分块三种存储形状下必须逐位一致 |
 
 内核系统本身是与存储无关的纯函数：`Physics::Step(const StepInput&) -> StepResult`。

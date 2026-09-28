@@ -7,13 +7,13 @@
  * @brief 接触聚合与支撑判定的实现（无状态纯函数）。
  */
 
-#include <cbl/Contacts/Support.h>
+#include <Cbl/Contacts/Support.h>
 
 #include <cstdint>
 
-#include <cbl/Contacts/Detail/ContactMath.h>
-#include <cbl/Math/FixedMath.h>
-#include <cbl/Math/Quanta.h>
+#include <Cbl/Contacts/Detail/ContactMath.h>
+#include <Cbl/Math/FixedMath.h>
+#include <Cbl/Math/Quanta.h>
 
 namespace
 {

@@ -29,7 +29,7 @@
  * 不抛异常，也不读写任何超越函数的数学库（沿用内核硬约束）。
  */
 
-#include <cbl/Abi/CblAbi.h>
+#include <Cbl/Abi/CblAbi.h>
 
 #include <array>
 #include <bit>
@@ -37,12 +37,12 @@
 #include <cstring>
 #include <type_traits>
 
-#include <cbl/Contacts/Snapshot.h>
-#include <cbl/Contacts/Solve.h>
-#include <cbl/Contacts/Support.h>
-#include <cbl/Locomotion/Authority.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Replay/StateHash.h>
+#include <Cbl/Contacts/Snapshot.h>
+#include <Cbl/Contacts/Solve.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Locomotion/Authority.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Replay/StateHash.h>
 
 namespace
 {

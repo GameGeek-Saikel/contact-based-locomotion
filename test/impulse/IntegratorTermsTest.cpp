@@ -18,16 +18,16 @@
  * ⑤ 有效速度与位置推进自洽（供接触扫掠与投影共用）。
  */
 
-#include <cbl/Math/Quanta.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Physics/EnergyBudget.h>
-#include <cbl/Physics/FixedIntegrator.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/Medium.h>
-#include <cbl/Physics/WorkingState.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Time/StepSchedule.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Physics/EnergyBudget.h>
+#include <Cbl/Physics/FixedIntegrator.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/Medium.h>
+#include <Cbl/Physics/WorkingState.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Time/StepSchedule.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
@@ -35,8 +35,8 @@
 #include <cstdint>
 #include <cstdio>
 
-#include <cbl/test/TestSimulation.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/TestSimulation.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

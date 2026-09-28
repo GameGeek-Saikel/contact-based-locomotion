@@ -12,20 +12,20 @@
  *   2) 给定额度时，60 秒内动能增量不得超过累计功率预算（外加量化余量）。
  */
 
-#include <cbl/Math/Quanta.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <cstdint>
 
-#include <cbl/test/DeterministicRng.h>
-#include <cbl/test/TestSimulation.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/DeterministicRng.h>
+#include <Cbl/Tests/TestSimulation.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

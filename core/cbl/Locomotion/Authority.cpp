@@ -7,12 +7,12 @@
  * @brief 仲裁四条规则（规范 §10.3）与四项输入一致性校验（规范 §10.2）的实现。
  */
 
-#include <cbl/Locomotion/Authority.h>
+#include <Cbl/Locomotion/Authority.h>
 
 #include <cstddef>
 #include <cstdint>
 
-#include <cbl/Contacts/Detail/ContactMath.h>
+#include <Cbl/Contacts/Detail/ContactMath.h>
 
 namespace Cbl::Kernel::Locomotion
 {

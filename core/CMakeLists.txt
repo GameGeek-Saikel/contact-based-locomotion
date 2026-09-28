@@ -6,26 +6,26 @@
 # @brief 引擎无关内核库：规范化状态、量化、时间、积分与 ECS 契约。
 
 # 头文件与实现同目录：每个模块的 .h 与 .cpp 并排放置，搬走一个功能只需要移动一个目录。
-# 包含根是本源码目录（core/），因此构建期与安装期写的是同一行 #include <cbl/...>。
+# 包含根是本源码目录（core/），因此构建期与安装期写的是同一行 #include <Cbl/...>。
 add_library(CBLKernel STATIC
-    cbl/Abi/CblAbi.cpp
-    cbl/Contacts/Budget.cpp
-    cbl/Contacts/Peer.cpp
-    cbl/Contacts/Slide.cpp
-    cbl/Contacts/Solve.cpp
-    cbl/Contacts/Support.cpp
-    cbl/Ecs/SystemContract.cpp
-    cbl/Locomotion/Authority.cpp
-    cbl/Math/FixedMath.cpp
-    cbl/Math/Quantization.cpp
-    cbl/Physics/EnergyBudget.cpp
-    cbl/Physics/FixedIntegrator.cpp
-    cbl/Physics/Integrator.cpp
-    cbl/Physics/StateOps.cpp
-    cbl/Replay/HashBytes.cpp
-    cbl/Replay/StateHash.cpp
-    cbl/Time/StepSchedule.cpp
-    cbl/Time/TickClock.cpp
+    Cbl/Abi/CblAbi.cpp
+    Cbl/Contacts/Budget.cpp
+    Cbl/Contacts/Peer.cpp
+    Cbl/Contacts/Slide.cpp
+    Cbl/Contacts/Solve.cpp
+    Cbl/Contacts/Support.cpp
+    Cbl/Ecs/SystemContract.cpp
+    Cbl/Locomotion/Authority.cpp
+    Cbl/Math/FixedMath.cpp
+    Cbl/Math/Quantization.cpp
+    Cbl/Physics/EnergyBudget.cpp
+    Cbl/Physics/FixedIntegrator.cpp
+    Cbl/Physics/Integrator.cpp
+    Cbl/Physics/StateOps.cpp
+    Cbl/Replay/HashBytes.cpp
+    Cbl/Replay/StateHash.cpp
+    Cbl/Time/StepSchedule.cpp
+    Cbl/Time/TickClock.cpp
 )
 add_library(CBL::Kernel ALIAS CBLKernel)
 set_target_properties(CBLKernel PROPERTIES EXPORT_NAME Kernel)
@@ -62,8 +62,8 @@ if(CBL_INSTALL)
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     )
     # 头与实现同目录，因此这里必须只挑头文件：安装树里不应出现 .cpp。
-    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/cbl/"
-        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/cbl"
+    install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/Cbl/"
+        DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Cbl"
         FILES_MATCHING PATTERN "*.h"
         PATTERN "*.hpp"
         PATTERN "*.hxx"

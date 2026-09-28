@@ -7,13 +7,13 @@
  * @brief 恒定物理率的闭式调度验收：不漂移、不依赖调用时机、不受提交率影响。
  */
 
-#include <cbl/Time/StepSchedule.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Time/StepSchedule.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

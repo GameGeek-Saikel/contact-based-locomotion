@@ -7,14 +7,14 @@
  * @brief 系统契约表的验收测试：自洽性、确定性，以及与注册顺序无关（规范 §5.2 D4）。
  */
 
-#include <cbl/Ecs/SystemContract.h>
+#include <Cbl/Ecs/SystemContract.h>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

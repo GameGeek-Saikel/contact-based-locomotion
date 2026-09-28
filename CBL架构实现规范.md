@@ -1510,7 +1510,7 @@ CBL/
 
 ```
 core/
-  cbl/          头文件与实现同目录：一个模块一个目录，.h 与 .cpp 并排
+  Cbl/          头文件与实现同目录：一个模块一个目录，.h 与 .cpp 并排
     Math/       量子表、量化、定点基本操作、标量别名
     Physics/    规范化状态与状态算子、工位层、介质、
                 能量预算、浮点与定点两条积分器
@@ -1530,7 +1530,7 @@ bench/           微基准（CBL_BUILD_BENCH=ON）：单步成本、AoS 吞吐�
 
 命名空间：`Cbl::Kernel::{Math, Physics, Contacts, Locomotion, Replay, Ecs, Time, Abi}`，
 宿主适配器为 `Cbl::Host::Geometry`。目录名与命名空间段一一对应；头文件路径形如
-`<cbl/Contacts/Solve.h>`。构建期的包含根是 `core/`，安装期的包含根是 `<prefix>/include/`，
+`<Cbl/Contacts/Solve.h>`。构建期的包含根是 `core/`，安装期的包含根是 `<prefix>/include/`，
 两期写的是同一行 `#include`；头与实现同目录，因此搬走一个模块只需要移动一个目录。
 **模块目录是稳定契约，具体头文件名不是**：同一模块内的头文件允许拆分或合并。
 

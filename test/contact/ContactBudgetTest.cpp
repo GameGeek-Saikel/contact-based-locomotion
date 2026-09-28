@@ -10,11 +10,11 @@
  * OneWay 门控；牵引消耗记账；输入顺序置换逐位一致。
  */
 
-#include <cbl/Contacts/Budget.h>
-#include <cbl/Contacts/Types.h>
+#include <Cbl/Contacts/Budget.h>
+#include <Cbl/Contacts/Types.h>
 
-#include <cbl/test/ContactSolveSupport.h>
-#include <cbl/test/GeometryGenerators.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
+#include <Cbl/Tests/GeometryGenerators.h>
 
 #include <gtest/gtest.h>
 
@@ -22,8 +22,8 @@
 #include <cstring>
 #include <type_traits>
 #include <utility>
-#include <cbl/test/BitEquality.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/BitEquality.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

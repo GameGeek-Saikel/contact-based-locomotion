@@ -168,7 +168,7 @@ function(cbl_apply_kernel_settings InTarget)
         endif()
     endif()
 
-    # 严格别名：内核的 C ABI 门面（core/cbl/Abi/CblAbi.cpp）用布局冻结的零拷贝重解释
+    # 严格别名：内核的 C ABI 门面（core/Cbl/Abi/CblAbi.cpp）用布局冻结的零拷贝重解释
     # （CblCollisionSnapshot ↔ CollisionSnapshotT<64, 512>）以避免逐接触 38 KB 拷贝。
     # 按标准，通过「另一种类型的左值」访问对象落在严格别名规则之外（只有 char/byte 例外），
     # 在 -O2 + -fstrict-aliasing 下理论上可被误优化；显式关闭该优化把「理论上」变成「确定不动」。

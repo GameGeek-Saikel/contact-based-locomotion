@@ -19,19 +19,19 @@
  * 输出：每行 "BENCH contact.*"。
  */
 
-#include <cbl/host/geometry/ReferenceCharacter.h>
-#include <cbl/host/geometry/ReferenceGeometry.h>
+#include <Cbl/Host/Geometry/ReferenceCharacter.h>
+#include <Cbl/Host/Geometry/ReferenceGeometry.h>
 
-#include <cbl/Replay/StateHash.h>
-#include <cbl/Contacts/Snapshot.h>
-#include <cbl/Contacts/Solve.h>
-#include <cbl/Contacts/ProbeRequest.h>
-#include <cbl/Contacts/Slide.h>
-#include <cbl/Contacts/Support.h>
-#include <cbl/Physics/Medium.h>
-#include <cbl/Physics/WorkingState.h>
-#include <cbl/Physics/CanonicalState.h>
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Replay/StateHash.h>
+#include <Cbl/Contacts/Snapshot.h>
+#include <Cbl/Contacts/Solve.h>
+#include <Cbl/Contacts/ProbeRequest.h>
+#include <Cbl/Contacts/Slide.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Physics/Medium.h>
+#include <Cbl/Physics/WorkingState.h>
+#include <Cbl/Physics/CanonicalState.h>
+#include <Cbl/Physics/StateOps.h>
 
 #include <algorithm>
 #include <atomic>

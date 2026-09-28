@@ -15,7 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <cbl/Physics/CanonicalState.h>
+#include <Cbl/Physics/CanonicalState.h>
 
 namespace Cbl::Kernel::Replay
 {

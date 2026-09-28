@@ -11,14 +11,14 @@
  * 门控；StepWithContacts 的空接触回归锁。
  */
 
-#include <cbl/Replay/HashBytes.h>
-#include <cbl/Contacts/Solve.h>
-#include <cbl/Contacts/Support.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Replay/HashBytes.h>
+#include <Cbl/Contacts/Solve.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/StateOps.h>
 
-#include <cbl/test/ContactSolveSupport.h>
-#include <cbl/test/GeometryGenerators.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
+#include <Cbl/Tests/GeometryGenerators.h>
 
 #include <gtest/gtest.h>
 
@@ -27,8 +27,8 @@
 #include <cstring>
 #include <type_traits>
 #include <utility>
-#include <cbl/test/BitEquality.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/BitEquality.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

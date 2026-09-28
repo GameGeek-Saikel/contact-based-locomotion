@@ -40,12 +40,12 @@
 #include <cstdint>
 #include <type_traits>
 
-#include <cbl/Contacts/HostConvention.h>
-#include <cbl/Contacts/Support.h>
-#include <cbl/Contacts/Types.h>
-#include <cbl/Physics/CanonicalState.h>
-#include <cbl/Time/TickConfig.h>
-#include <cbl/Math/Detail/PodTraits.h>
+#include <Cbl/Contacts/HostConvention.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Contacts/Types.h>
+#include <Cbl/Physics/CanonicalState.h>
+#include <Cbl/Time/TickConfig.h>
+#include <Cbl/Math/Detail/PodTraits.h>
 
 namespace Cbl::Kernel::Contacts
 {

@@ -10,23 +10,23 @@
  * 断言的都是修复后的**确定性行为**，不是实现细节，因此重写实现不会让它们失效。
  */
 
-#include <cbl/Contacts/Slide.h>
-#include <cbl/Contacts/Snapshot.h>
-#include <cbl/Contacts/Solve.h>
-#include <cbl/Locomotion/Authority.h>
-#include <cbl/Math/FixedMath.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/Medium.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Replay/StateHash.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Contacts/Slide.h>
+#include <Cbl/Contacts/Snapshot.h>
+#include <Cbl/Contacts/Solve.h>
+#include <Cbl/Locomotion/Authority.h>
+#include <Cbl/Math/FixedMath.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/Medium.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Replay/StateHash.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

@@ -20,7 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include <cbl/Ecs/ComponentContract.h>
+#include <Cbl/Ecs/ComponentContract.h>
 
 namespace Cbl::Kernel::Ecs
 {

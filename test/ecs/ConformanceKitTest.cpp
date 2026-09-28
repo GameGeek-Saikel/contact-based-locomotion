@@ -11,20 +11,20 @@
  * 都应得到与本套件相同的状态哈希序列。
  */
 
-#include <cbl/Replay/HashBytes.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/WorkingState.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Time/StepSchedule.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Replay/HashBytes.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/WorkingState.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Time/StepSchedule.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <vector>
 
-#include <cbl/test/TestWorlds.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/TestWorlds.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

@@ -15,7 +15,7 @@
 
 #pragma once
 
-#include <cbl/host/geometry/ReferenceGeometry.h>
+#include <Cbl/Host/Geometry/ReferenceGeometry.h>
 
 #include <cstdint>
 

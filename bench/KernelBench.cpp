@@ -22,15 +22,15 @@
  * 输出：每行 "BENCH key=value"，结尾一行 "BENCH summary ..."。
  */
 
-#include <cbl/Replay/StateHash.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Physics/FixedIntegrator.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/Medium.h>
-#include <cbl/Physics/WorkingState.h>
-#include <cbl/Physics/CanonicalState.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Replay/StateHash.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Physics/FixedIntegrator.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/Medium.h>
+#include <Cbl/Physics/WorkingState.h>
+#include <Cbl/Physics/CanonicalState.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <algorithm>
 #include <atomic>

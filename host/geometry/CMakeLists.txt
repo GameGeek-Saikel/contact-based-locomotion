@@ -14,14 +14,14 @@ if(NOT TARGET CBL::Kernel)
 endif()
 
 add_library(CBLHostGeometry STATIC
-    cbl/host/geometry/ReferenceCharacter.cpp
-    cbl/host/geometry/ReferenceGeometry.cpp
+    Cbl/Host/Geometry/ReferenceCharacter.cpp
+    Cbl/Host/Geometry/ReferenceGeometry.cpp
 )
 add_library(CBL::HostGeometry ALIAS CBLHostGeometry)
 set_target_properties(CBLHostGeometry PROPERTIES EXPORT_NAME HostGeometry)
 
 cbl_apply_host_settings(CBLHostGeometry)
-# 头与实现同目录，包含根是本目录，消费者以 <cbl/host/geometry/...> 引用。
+# 头与实现同目录，包含根是本目录，消费者以 <Cbl/Host/Geometry/...> 引用。
 target_include_directories(CBLHostGeometry PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>"
 )

@@ -17,19 +17,19 @@
 
 #pragma once
 
-#include <cbl/test/GeometryGenerators.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/GeometryGenerators.h>
+#include <Cbl/Tests/KernelAliases.h>
 
-#include <cbl/Locomotion/Authority.h>
-#include <cbl/Contacts/Snapshot.h>
-#include <cbl/Contacts/Budget.h>
-#include <cbl/Contacts/Solve.h>
-#include <cbl/Contacts/Support.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Physics/WorkingState.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Locomotion/Authority.h>
+#include <Cbl/Contacts/Snapshot.h>
+#include <Cbl/Contacts/Budget.h>
+#include <Cbl/Contacts/Solve.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Physics/WorkingState.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <cstdint>
 

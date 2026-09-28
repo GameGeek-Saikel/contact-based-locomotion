@@ -8,21 +8,21 @@
  *        以及每个物理步的能量账本不超过 P·dt。
  */
 
-#include <cbl/Replay/StateHash.h>
-#include <cbl/Math/Quanta.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Time/StepSchedule.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Replay/StateHash.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Time/StepSchedule.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <vector>
 
-#include <cbl/test/TestSimulation.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/TestSimulation.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

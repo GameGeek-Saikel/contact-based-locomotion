@@ -10,13 +10,13 @@
  * 量子语义与量化误差的完整验证在 test/fixed/ 下。
  */
 
-#include <cbl/Replay/HashBytes.h>
-#include <cbl/Math/Scalars.h>
+#include <Cbl/Replay/HashBytes.h>
+#include <Cbl/Math/Scalars.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

@@ -7,13 +7,13 @@
  * @brief 恒定物理步求解的实现：能量预算 → 逐项精确分解 → 梯形位移 → 规范化回写与残差。
  */
 
-#include <cbl/Physics/Integrator.h>
+#include <Cbl/Physics/Integrator.h>
 
 #include <cmath>
 
-#include <cbl/Math/Quanta.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Physics/StateOps.h>
 
 namespace
 {

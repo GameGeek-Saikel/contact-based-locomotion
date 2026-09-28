@@ -7,7 +7,7 @@
  * @brief 量化的非内联实现。
  */
 
-#include <cbl/Math/Quantization.h>
+#include <Cbl/Math/Quantization.h>
 
 #include <cmath>
 #include <cstdint>

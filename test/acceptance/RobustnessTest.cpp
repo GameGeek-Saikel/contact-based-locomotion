@@ -15,12 +15,12 @@
  * 不再沿错误方向注入 @c m·g。任何正向场景（平地 / 斜坡 / 台阶）的分配逐位不变。
  */
 
-#include <cbl/test/AcceptanceSupport.h>
+#include <Cbl/Tests/AcceptanceSupport.h>
 
-#include <cbl/Replay/StateHash.h>
-#include <cbl/Contacts/Solve.h>
-#include <cbl/Physics/EnergyBudget.h>
-#include <cbl/Physics/Integrator.h>
+#include <Cbl/Replay/StateHash.h>
+#include <Cbl/Contacts/Solve.h>
+#include <Cbl/Physics/EnergyBudget.h>
+#include <Cbl/Physics/Integrator.h>
 
 #include <gtest/gtest.h>
 
@@ -28,7 +28,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

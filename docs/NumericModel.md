@@ -3,7 +3,7 @@
 > **适用范围**：`core/` 的量子选择、三层表示、误差模型，以及浮点与定点两条路径各自承诺什么。
 > **权威性**：说明性——量子与默认值是规范条款（[CBL架构实现规范.md](../CBL架构实现规范.md) 附录 A、§7.2），本文只解释与推导。
 > **状态**：与 M0 实现一致；本文不含实测数字，实测一律见 [Testing.md](Testing.md)。
-> **最后核对**：2026-09-28，逐条对照 `core/cbl/Math/` 与 `core/cbl/Physics/`。
+> **最后核对**：2026-09-28，逐条对照 `core/Cbl/Math/` 与 `core/Cbl/Physics/`。
 > **相关文档**：模块与依赖 [KernelArchitecture.md](KernelArchitecture.md)、数值留痕 [ImplementationNotes.md](ImplementationNotes.md)、业界参照 [research/IndustryPractice.md](research/IndustryPractice.md)。
 > **维护约定**：公式与推导写在这里；观测量、阈值与实测表写在 [Testing.md](Testing.md)，两处不复制。
 

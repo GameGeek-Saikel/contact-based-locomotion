@@ -16,17 +16,17 @@
 
 #pragma once
 
-#include <cbl/test/ContactSolveSupport.h>
-#include <cbl/test/RawQuantities.h>
-#include <cbl/test/SlideSupport.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
+#include <Cbl/Tests/RawQuantities.h>
+#include <Cbl/Tests/SlideSupport.h>
 
-#include <cbl/host/geometry/ReferenceCharacter.h>
-#include <cbl/host/geometry/ReferenceGeometry.h>
+#include <Cbl/Host/Geometry/ReferenceCharacter.h>
+#include <Cbl/Host/Geometry/ReferenceGeometry.h>
 
-#include <cbl/Contacts/Slide.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Physics/Medium.h>
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Contacts/Slide.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Physics/Medium.h>
+#include <Cbl/Physics/StateOps.h>
 
 #include <array>
 #include <cmath>

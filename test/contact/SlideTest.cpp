@@ -11,13 +11,13 @@
  * MaxSlides 边界、扫掠次数与账本一致（A-2），以及 Teleport 的置位 / 重钳制 / 拒绝 / speedPolicy。
  */
 
-#include <cbl/Replay/HashBytes.h>
-#include <cbl/Contacts/Slide.h>
-#include <cbl/Contacts/Support.h>
-#include <cbl/Physics/CanonicalState.h>
-#include <cbl/Physics/StateOps.h>
+#include <Cbl/Replay/HashBytes.h>
+#include <Cbl/Contacts/Slide.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Physics/CanonicalState.h>
+#include <Cbl/Physics/StateOps.h>
 
-#include <cbl/test/GeometryGenerators.h>
+#include <Cbl/Tests/GeometryGenerators.h>
 
 #include <gtest/gtest.h>
 
@@ -25,9 +25,9 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
-#include <cbl/test/BitEquality.h>
-#include <cbl/test/KernelAliases.h>
-#include <cbl/test/SlideSupport.h>
+#include <Cbl/Tests/BitEquality.h>
+#include <Cbl/Tests/KernelAliases.h>
+#include <Cbl/Tests/SlideSupport.h>
 
 namespace Cbl::Tests
 {

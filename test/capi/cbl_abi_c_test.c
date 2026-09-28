@@ -11,7 +11,7 @@
  * 任何一步失败以非零退出码结束，CMake/ctest 把它当成失败。
  */
 
-#include <cbl/Abi/CblAbi.h>
+#include <Cbl/Abi/CblAbi.h>
 
 #include <stdio.h>
 #include <string.h>

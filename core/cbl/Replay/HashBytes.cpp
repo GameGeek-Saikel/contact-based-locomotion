@@ -7,7 +7,7 @@
  * @brief 字节序列的 XXH64 实现。
  */
 
-#include <cbl/Replay/HashBytes.h>
+#include <Cbl/Replay/HashBytes.h>
 
 #if defined(_MSC_VER)
 #pragma warning(push, 0)

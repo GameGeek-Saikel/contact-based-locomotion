@@ -7,12 +7,12 @@
  * @brief 对等耦合三档的实现：规范化边、对称分担、位置外推与失效检测（计划 §3 D13 / N19–N21）。
  */
 
-#include <cbl/Contacts/Peer.h>
+#include <Cbl/Contacts/Peer.h>
 
 #include <cstdint>
 
-#include <cbl/Contacts/Detail/ContactMath.h>
-#include <cbl/Math/FixedMath.h>
+#include <Cbl/Contacts/Detail/ContactMath.h>
+#include <Cbl/Math/FixedMath.h>
 
 namespace
 {

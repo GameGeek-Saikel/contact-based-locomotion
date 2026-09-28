@@ -7,14 +7,14 @@
  * @brief 状态序列化与哈希的实现。
  */
 
-#include <cbl/Replay/StateHash.h>
+#include <Cbl/Replay/StateHash.h>
 
 #include <cstddef>
 #include <cstdint>
 
-#include <cbl/Math/Scalars.h>
-#include <cbl/Replay/HashBytes.h>
-#include <cbl/Replay/ReplayFrame.h>
+#include <Cbl/Math/Scalars.h>
+#include <Cbl/Replay/HashBytes.h>
+#include <Cbl/Replay/ReplayFrame.h>
 
 namespace
 {

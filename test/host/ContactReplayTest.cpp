@@ -12,19 +12,19 @@
  *   - 同一探针批在同一世界上重复产出的快照**逐字节相同**（适配器本身是确定性的）。
  */
 
-#include <cbl/test/ContactSolveSupport.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
 
-#include <cbl/test/HostHarness.h>
+#include <Cbl/Tests/HostHarness.h>
 
-#include <cbl/Replay/StateHash.h>
+#include <Cbl/Replay/StateHash.h>
 
 #include <gtest/gtest.h>
 
 #include <cstring>
 #include <cstdint>
 #include <vector>
-#include <cbl/test/BitEquality.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/BitEquality.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

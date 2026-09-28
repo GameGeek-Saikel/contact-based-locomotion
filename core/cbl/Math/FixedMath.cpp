@@ -7,7 +7,7 @@
  * @brief 定点算术基本操作的实现。
  */
 
-#include <cbl/Math/FixedMath.h>
+#include <Cbl/Math/FixedMath.h>
 
 #include <cmath>
 #include <cstdint>

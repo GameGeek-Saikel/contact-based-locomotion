@@ -17,10 +17,10 @@
 
 #pragma once
 
-#include <cbl/test/DeterministicRng.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/DeterministicRng.h>
+#include <Cbl/Tests/KernelAliases.h>
 
-#include <cbl/Contacts/Types.h>
+#include <Cbl/Contacts/Types.h>
 
 #include <cmath>
 #include <cstdint>

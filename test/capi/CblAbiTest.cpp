@@ -14,16 +14,16 @@
  *        - **符号清单**：@c CBL_ABI_FUNCTIONS 里的每个符号都能取到地址（声明/定义不一致会链接失败）。
  */
 
-#include <cbl/Locomotion/Authority.h>
-#include <cbl/Abi/CblAbi.h>
-#include <cbl/Replay/HashBytes.h>
-#include <cbl/Replay/StateHash.h>
-#include <cbl/Contacts/Snapshot.h>
-#include <cbl/Contacts/Solve.h>
-#include <cbl/Contacts/Support.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Locomotion/Authority.h>
+#include <Cbl/Abi/CblAbi.h>
+#include <Cbl/Replay/HashBytes.h>
+#include <Cbl/Replay/StateHash.h>
+#include <Cbl/Contacts/Snapshot.h>
+#include <Cbl/Contacts/Solve.h>
+#include <Cbl/Contacts/Support.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
@@ -32,9 +32,9 @@
 #include <cstdio>
 #include <cstring>
 
-#include <cbl/test/ContactSolveSupport.h>
-#include <cbl/test/GeometryGenerators.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/ContactSolveSupport.h>
+#include <Cbl/Tests/GeometryGenerators.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

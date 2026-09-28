@@ -7,15 +7,15 @@
  * @brief 提交率配置与时钟测试：提交率不影响物理步数，物理步长恒定。
  */
 
-#include <cbl/Math/Quanta.h>
-#include <cbl/Time/StepSchedule.h>
-#include <cbl/Time/TickClock.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Time/StepSchedule.h>
+#include <Cbl/Time/TickClock.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

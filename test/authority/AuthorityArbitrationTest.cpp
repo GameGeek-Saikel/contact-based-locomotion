@@ -8,9 +8,9 @@
  *        非法输入与单次遍历（规范 §4 步骤 4、§5.2 D4、§10.2、§10.3、§15.1）。
  */
 
-#include <cbl/Locomotion/Authority.h>
-#include <cbl/Replay/HashBytes.h>
-#include <cbl/Contacts/Types.h>
+#include <Cbl/Locomotion/Authority.h>
+#include <Cbl/Replay/HashBytes.h>
+#include <Cbl/Contacts/Types.h>
 
 #include <gtest/gtest.h>
 
@@ -19,7 +19,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

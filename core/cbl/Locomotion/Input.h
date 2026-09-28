@@ -14,7 +14,7 @@
 
 #include <cstdint>
 
-#include <cbl/Math/Detail/PodTraits.h>
+#include <Cbl/Math/Detail/PodTraits.h>
 #include <type_traits>
 
 namespace Cbl::Kernel::Locomotion

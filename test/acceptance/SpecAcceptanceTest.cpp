@@ -21,24 +21,24 @@
  *     图形库头文件），以及 test/CMakeLists.txt 的配置期链接白名单断言。
  */
 
-#include <cbl/test/AcceptanceSupport.h>
+#include <Cbl/Tests/AcceptanceSupport.h>
 
-#include <cbl/Locomotion/Authority.h>
-#include <cbl/Replay/HashBytes.h>
-#include <cbl/Replay/StateHash.h>
-#include <cbl/Contacts/Solve.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Time/StepSchedule.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Locomotion/Authority.h>
+#include <Cbl/Replay/HashBytes.h>
+#include <Cbl/Replay/StateHash.h>
+#include <Cbl/Contacts/Solve.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Time/StepSchedule.h>
+#include <Cbl/Time/TickConfig.h>
 
-#include <cbl/test/TestSimulation.h>
+#include <Cbl/Tests/TestSimulation.h>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

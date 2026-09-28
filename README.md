@@ -116,7 +116,7 @@ modules listed under [Repository layout](#repository-layout); the mapping betwee
 
 ```
 core/          engine-agnostic kernel (M0 complete, no engine dependency)
-  cbl/         header next to its implementation, eight PascalCase modules:
+  Cbl/         header next to its implementation, eight PascalCase modules:
     Math/      quanta, quantisation, fixed-point arithmetic, scalar aliases
     Physics/   canonical state, state ops, working state, medium, energy budget, integrators
     Contacts/  contact contract, snapshot, probe requests, host conventions, support frame,

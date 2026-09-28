@@ -20,7 +20,7 @@
  * 落地吸收 @c A_landing 由宿主按配方施加（规范 §12.1 的设计量，内核尚无该通道）。
  */
 
-#include <cbl/test/AcceptanceSupport.h>
+#include <Cbl/Tests/AcceptanceSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -28,7 +28,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <optional>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

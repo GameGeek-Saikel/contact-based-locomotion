@@ -14,13 +14,13 @@
  *   - 规范 §7.2 的随机游走列与教科书公式的 0.548 倍差异被显式量化。
  */
 
-#include <cbl/Math/Quanta.h>
-#include <cbl/Math/Quantization.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/WorkingState.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Time/StepSchedule.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Math/Quanta.h>
+#include <Cbl/Math/Quantization.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/WorkingState.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Time/StepSchedule.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
@@ -29,9 +29,9 @@
 #include <cstdint>
 #include <cstdio>
 
-#include <cbl/test/DeterministicRng.h>
-#include <cbl/test/TestSimulation.h>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/DeterministicRng.h>
+#include <Cbl/Tests/TestSimulation.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

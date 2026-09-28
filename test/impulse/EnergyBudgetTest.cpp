@@ -7,12 +7,12 @@
  * @brief 能量预算投影（规范 §7.1）的验收测试。
  */
 
-#include <cbl/Physics/EnergyBudget.h>
+#include <Cbl/Physics/EnergyBudget.h>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {

@@ -15,15 +15,15 @@
 
 #pragma once
 
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
-#include <cbl/Replay/StateHash.h>
-#include <cbl/Physics/FixedIntegrator.h>
-#include <cbl/Physics/Integrator.h>
-#include <cbl/Physics/CanonicalState.h>
-#include <cbl/Physics/StateOps.h>
-#include <cbl/Time/StepSchedule.h>
-#include <cbl/Time/TickConfig.h>
+#include <Cbl/Replay/StateHash.h>
+#include <Cbl/Physics/FixedIntegrator.h>
+#include <Cbl/Physics/Integrator.h>
+#include <Cbl/Physics/CanonicalState.h>
+#include <Cbl/Physics/StateOps.h>
+#include <Cbl/Time/StepSchedule.h>
+#include <Cbl/Time/TickConfig.h>
 
 #include <cstdint>
 #include <string>

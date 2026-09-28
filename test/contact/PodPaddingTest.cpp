@@ -23,15 +23,15 @@
  *       本用例在 MSVC 与 clang 上都能红（两边的 @c T{} 都保留垃圾背景，实测）。
  */
 
-#include <cbl/Locomotion/Authority.h>
-#include <cbl/Abi/CblAbi.h>
-#include <cbl/Contacts/Snapshot.h>
-#include <cbl/Contacts/Budget.h>
-#include <cbl/Contacts/Types.h>
-#include <cbl/Contacts/Solve.h>
-#include <cbl/Contacts/Peer.h>
-#include <cbl/Contacts/Slide.h>
-#include <cbl/Contacts/Support.h>
+#include <Cbl/Locomotion/Authority.h>
+#include <Cbl/Abi/CblAbi.h>
+#include <Cbl/Contacts/Snapshot.h>
+#include <Cbl/Contacts/Budget.h>
+#include <Cbl/Contacts/Types.h>
+#include <Cbl/Contacts/Solve.h>
+#include <Cbl/Contacts/Peer.h>
+#include <Cbl/Contacts/Slide.h>
+#include <Cbl/Contacts/Support.h>
 
 #include <gtest/gtest.h>
 
@@ -39,7 +39,7 @@
 #include <cstdint>
 #include <cstring>
 #include <new>
-#include <cbl/test/KernelAliases.h>
+#include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
 {
