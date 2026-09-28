@@ -2,7 +2,7 @@
 
 > **适用范围**：`Cbl/`（引擎无关内核）与 `Demo/Host/Geometry`（参考几何适配器）的模块划分、依赖方向、不变量与实现进度。
 > **权威性**：说明性——解释现状；模块边界与不变量的**规范条款**在 [CBL架构实现规范.md](../CBL架构实现规范.md) §2、§16。
-> **状态**：M0 全部模块已落地并通过退出门槛（B1–B7）；未实现部分见 [Roadmap.md](Roadmap.md)。
+> **状态**：M0 全部模块已落地并通过退出门槛（B1–B8）；未实现部分见 [Roadmap.md](Roadmap.md)。
 > **最后核对**：2026-09-28，逐条对照 `Cbl/` 目录与 `Test/Framework/KernelDependencyTest.cpp`。
 > **相关文档**：数值口径 [NumericModel.md](NumericModel.md)、宿主接入 [HostIntegration.md](HostIntegration.md)、测试 [Testing.md](Testing.md)。
 > **维护约定**：模块目录变更是契约变更：先改规范 §16.2，再改代码，最后回来更新本文的依赖表。
@@ -13,7 +13,7 @@
 也不做几何查询。宿主在自己的物理世界里完成 broadphase / narrowphase，把结果整理成
 `CollisionSnapshot` 交给内核；内核返回新的规范化状态与账本。
 
-内核的求解接口是纯函数：`Physics::Step(const StepInput&) -> StepResult`。**规范化状态是位移的唯一真值来源**，
+内核的求解接口是纯函数：`Physics::Step(const StepInput&) -> StepResult`。**规范化状态 `Physics::CanonicalState`（规范名 `MomentumState`）是位移的唯一真值来源**，
 没有就地修改接口，也没有全局可变状态。
 
 ## 2. 分层与数据流
@@ -44,18 +44,24 @@ Physics::CanonicalState + 工位层
 
 ## 3. 模块与依赖
 
-`Cbl/` 下每个模块的**头文件与实现同目录**，目录名即命名空间段：
+`Cbl/Core/` 下是认识「移动」的模块，`Cbl/Math/`、`Cbl/Ecs/`、`Cbl/Abi/` 与内核本体平级（规范 §16.2）；
+每个模块的**头文件与实现同目录**，目录名即命名空间段（`Core/` 只是目录分组，不进命名空间）：
 
 | 模块 | 命名空间 | 内容 |
 |---|---|---|
-| `Math/` | `Cbl::Kernel::Math` | 量子表与误差解析式、浮点 ↔ 定标整数转换、定点算术、标量别名 |
-| `Physics/` | `Cbl::Kernel::Physics` | 规范化状态与状态算子、浮点与定点工位层、介质参数、能量预算、两条积分器 |
-| `Contacts/` | `Cbl::Kernel::Contacts` | 接触契约与快照、探针请求、宿主坐标约定、支撑判定与支撑帧、接触预算、冲量求解、对等耦合、collide-and-slide |
-| `Locomotion/` | `Cbl::Kernel::Locomotion` | 位移权威授权与四条仲裁规则、输入快照 |
-| `Replay/` | `Cbl::Kernel::Replay` | XXH64 封装、显式字段序状态哈希、回放帧 |
-| `Ecs/` | `Cbl::Kernel::Ecs` | 组件编号与契约表、系统契约表与校验 |
-| `Time/` | `Cbl::Kernel::Time` | 提交率配置、物理率与闭式整数调度、tick 时钟 |
-| `Abi/` | `Cbl::Kernel::Abi`（对外为 C 符号） | 稳定 C ABI 门面，见 [CAbi.md](CAbi.md) |
+| `Cbl/Core/Contacts/` | `Cbl::Kernel::Contacts` | 接触契约与快照、探针请求、宿主坐标约定、支撑判定与支撑帧、接触预算、冲量求解、对等耦合、collide-and-slide |
+| `Cbl/Core/Locomotion/` | `Cbl::Kernel::Locomotion` | 位移权威授权与四条仲裁规则、输入快照 |
+| `Cbl/Core/Physics/` | `Cbl::Kernel::Physics` | 规范化状态与状态算子、浮点与定点工位层、介质参数、能量预算、两条积分器 |
+| `Cbl/Core/Replay/` | `Cbl::Kernel::Replay` | XXH64 封装、显式字段序状态哈希、回放帧 |
+| `Cbl/Core/Time/` | `Cbl::Kernel::Time` | 提交率配置、物理率与闭式整数调度、tick 时钟 |
+| `Cbl/Math/` | `Cbl::Kernel::Math` | 量子表与误差解析式、浮点 ↔ 定标整数转换、定点算术、标量别名 |
+| `Cbl/Ecs/` | `Cbl::Kernel::Ecs` | 组件编号与契约表、系统契约表与校验 |
+| `Cbl/Abi/` | `Cbl::Kernel::Abi`（对外为 C 符号） | 稳定 C ABI 门面，见 [CAbi.md](CAbi.md) |
+
+对外包含入口是 **`Cbl/Cbl.h`**（总入口头）：一行包含全部公开模块头，是 C++ 宿主唯一需要记住的包含路径。
+规范 §16.2 把模块目录定为稳定契约、把具体头文件名排除在契约之外，因此业务代码应包含 `Cbl/Cbl.h`，
+而不是逐个包含模块头；`Detail/` 下的内部头不属于契约。C ABI 消费者改为包含 `<Cbl/Abi/CblAbi.h>`
+（见 [CAbi.md](CAbi.md)），那是另一套二进制契约。
 
 `Demo/Host/Geometry/` 是宿主侧参考适配器（命名空间 `Cbl::Host::Geometry`，CMake 目标 `CBL::HostGeometry`），
 不含 GPU 与第三方，由 `CBL_BUILD_KERNEL` 门控，供 Demo、宿主一致性套件与基准共用。
@@ -63,13 +69,14 @@ Physics::CanonicalState + 工位层
 **依赖方向**（箭头指向被依赖方，禁止反向）：
 
 ```
-Abi        → Math / Physics / Contacts / Locomotion / Replay / Time / Ecs
-Contacts   → Math, Replay（内容哈希走既有 XXH64 通道）
+Abi        → Contacts/{Snapshot, Solve, Support}, Locomotion/Authority,
+             Physics/Integrator, Replay/StateHash
+Contacts   → Math, Replay（内容哈希走既有 XXH64 通道）, Time（迟滞与滑动的 tick 配置）
 Contacts/Solve → Physics（ProjectEnergy / Step / StepAuthorized）, Locomotion（AuthorityGrant::GateMask）
 Contacts/Slide → Physics（TeleportEvent 的规范化回写）, Time（恒定物理步长）
-Locomotion → Physics（门控语义复用 EContactKind）, Math
+Locomotion → Contacts（门控语义复用 ContactKind）, Math
 Ecs        → Physics / Locomotion（组件契约只引用它们的类型）
-Replay     → Physics
+Replay     → Physics / Locomotion（状态哈希与回放帧）
 Physics    → Math / Time
 Math, Time → （无内核内依赖）
 ```
@@ -82,10 +89,13 @@ Math, Time → （无内核内依赖）
 3. 内核整体不依赖 `Demo/`、图形、文件系统与挂钟；第三方只允许白名单内的 CNL 与 xxHash
    （见 [Dependencies.md](Dependencies.md)）。
 
-以上边由 `Test/Framework/KernelDependencyTest.cpp` 与配置期的静态检查共同守住；新增依赖边
-必须先改本节与规范 §16.3。
+如实说明自动检查的边界：配置期的静态约束检查只覆盖禁用构造、文件头约定与依赖白名单，
+`Test/Framework/KernelDependencyTest.cpp` 只验证 CNL / xxHash 可用、且测试二进制不含引擎头；
+**上述依赖方向目前没有自动检查**。新增依赖边必须先改本节与规范 §16.3，并靠评审保证不出现反向边。
 
 ## 4. 不变量
+
+本节编号 1–8 **只在本文件内部使用，不是规范条款编号**；对应条款见规范 §2、§5.2、§16。
 
 | # | 不变量 | 保障方式 |
 |---|---|---|
@@ -111,19 +121,10 @@ Math, Time → （无内核内依赖）
 | Contact | `Contacts::BuildContactBudget`(10) → `Contacts::SolveContacts`(20) → `Contacts::StepWithContacts`(30) | 已实现；**未**注册为 ECS 系统 |
 | Impulse | `ProjectEnergyBudget`(10) → `IntegrateMomentum`(20) → `RelockQuantizedState`(30) | 已实现 |
 
-分步交付的落地情况（B 编号沿用开发计划）：
-
-| 步 | 内容 | 状态 |
-|---|---|---|
-| B1 | 接触契约：快照布局、两级溢出、内容哈希与写入顺序无关 | 已落地 |
-| B2 | 权威授权与仲裁：四条裁决规则、合成模式、预算归属 | 已落地 |
-| B3 | 支撑判定与支撑帧：聚合法线、支撑多边形、迟滞、牵引基 | 已落地 |
-| B4 | 包含层 collide-and-slide：τ 子步、台阶、去穿透、`TeleportEvent` | 已落地 |
-| B5 | 接触预算、冲量求解（`JActive` / `JPassive`）、对等耦合三档 | 已落地 |
-| B6a | 稳定 C ABI 门面 | 已落地，见 [CAbi.md](CAbi.md) |
-| B6b | 参考几何适配器、三引擎约定映射、宿主一致性套件 | 已落地，见 [HostIntegration.md](HostIntegration.md) |
-| B7 | M0 退出门槛验收（搜索器攻击、连跳三档、D1–D5） | 已落地，见 [Testing.md](Testing.md) |
-| B8 | 定点工位层与跨平台黄金向量 | 已落地：定点路径 + 黄金向量；CI 在三个系统上比对同一哈希 |
+分步交付的落地情况：M0 的 **B1–B8 已全部落地**——B1 接触契约、B2 权威授权与仲裁、B3 支撑判定与
+支撑帧、B4 包含层 collide-and-slide、B5 接触预算与冲量求解、B6a C ABI 门面、B6b 参考几何适配器与
+宿主一致性套件、B7 M0 退出门槛验收、B8 定点工位层与跨平台黄金向量。各步的内容与证据不再在此
+展开，分步索引见 [Roadmap.md](Roadmap.md) 附录，验收证据见 [Testing.md](Testing.md) §4。
 
 尚未实现的内核能力（`LocomotionPattern`、`TractionBlend`、介质与转向曲线表、`ForcedMomentum` 账本登记、
 接触 QP 与下采样）不在本文展开，清单见 [Roadmap.md](Roadmap.md)。

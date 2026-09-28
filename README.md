@@ -20,7 +20,7 @@
 > **Scope**: the repository front page: what CBL is, real status, documentation entry points, build and run instructions, coding standard and third-party licences.
 > **Authority**: explanatory — status and numbers are authoritative in [Docs/Testing.md](Docs/Testing.md) and [Docs/Roadmap.md](Docs/Roadmap.md).
 > **Status**: the M0 kernel is complete and has passed its exit gate; M1–M4 have not started.
-> **Last verified**: 2026-09-28 against the working tree (commit c051f74).
+> **Last verified**: against the working tree.
 > **Related**: documentation entry [Docs/00-index.md](Docs/00-index.md), glossary [Docs/Glossary.md](Docs/Glossary.md).
 > **Maintenance**: this page is an entry point and index only; it never duplicates numbers that change with the code.
 
@@ -44,27 +44,17 @@ behaviour. The M0 kernel is complete and has passed its exit gate; M1–M4 have 
    float and fixed-point integrators, authority arbitration, the contact contract, support
    aggregation, contact budgets, impulse solving, peer coupling, collide-and-slide, the stable
    C ABI, and a reference geometry adapter — all covered by a passing test suite.
-2. **Build and test** (Windows, verified): `scripts\build.cmd -Action All`.
-3. **Watch it run**: `scripts\run-demo.cmd` opens the 3D test scene.
+2. **Build and test** (Windows, verified): `Scripts\build.cmd -Action All`.
+3. **Watch it run**: `Scripts\run-demo.cmd` opens the 3D test scene.
 4. **Read next**: [`Docs/00-index.md`](./Docs/00-index.md) picks a reading route; the
    [glossary](./Docs/Glossary.md) explains every abbreviation used below.
 
 ## Status
 
-| Phase | Deliverable | State |
-|---|---|---|
-| — | Specification and documentation set | Complete |
-| — | Build framework, coding-standard gates, test harness, CI | Complete |
-| — | 3D test scene (terrain, character, animation, debug view) | Complete |
-| M0 | Engine-agnostic kernel: quantised state, constant physics rate, float + fixed-point integrators, ECS contracts, authority arbitration, contact contract, support aggregation, contact budget, impulse solving, peer coupling, collide-and-slide, C ABI, reference geometry adapter, acceptance suite | **Complete** (exit gate passed) |
-| M1 | Host integration (single backend), A-1–A-4 measurements | Not started |
-| M2 | Animation interface (four sensory quantities) + foot-slide CI metric | Not started |
-| M3 | Non-humanoid vertical slice (hexapod) | Not started |
-| M4 | LDF schema + bake/edit tooling | Not started |
-
-The exact test count, the acceptance evidence and the open exit criteria live in
-[`Docs/Testing.md`](./Docs/Testing.md) and [`Docs/Roadmap.md`](./Docs/Roadmap.md) — this page does
-not duplicate numbers that change with the code.
+The M0 kernel is complete and has passed its exit gate; M1–M4 have not started. The phase table,
+exit criteria and open items live in [`Docs/Roadmap.md`](./Docs/Roadmap.md); the test evidence and
+every measured number live in [`Docs/Testing.md`](./Docs/Testing.md). This page does not duplicate
+numbers that change with the code.
 
 ## Documentation
 
@@ -72,14 +62,14 @@ not duplicate numbers that change with the code.
 |---|---|---|
 | [`CBL架构实现规范.md`](./CBL架构实现规范.md) | The specification: layering, data structures, algorithms, timing, budgets, acceptance (Chinese) | **Normative** |
 | [`Docs/00-index.md`](./Docs/00-index.md) | Reading routes, authority level of each document, “I want to do X → read Y” | Explanatory |
-| [`Docs/Glossary.md`](./Docs/Glossary.md) | Terms, abbreviations and quantity symbols | Binding on wording |
-| [`Docs/KernelArchitecture.md`](./Docs/KernelArchitecture.md) | Module map (new `Math/Physics/Contacts/Locomotion/Replay/Ecs/Time/Abi` layout), dependency direction, invariants, per-stage status | Explanatory |
+| [`Docs/Glossary.md`](./Docs/Glossary.md) | Terms, abbreviations and quantity symbols | Binding |
+| [`Docs/KernelArchitecture.md`](./Docs/KernelArchitecture.md) | Module map (`Cbl/Core/…` plus `Cbl/Math`, `Cbl/Ecs`, `Cbl/Abi`), dependency direction, invariants, per-stage status | Explanatory |
 | [`Docs/NumericModel.md`](./Docs/NumericModel.md) | Quanta, three-layer representation, error model, float vs fixed promises | Explanatory |
 | [`Docs/EcsContract.md`](./Docs/EcsContract.md) | The three ECS deliverables and the hard rules | Binding |
 | [`Docs/Dependencies.md`](./Docs/Dependencies.md) | Dependency whitelist, standardised replacements, self-authored register, defect policy | Binding |
 | [`Docs/HostIntegration.md`](./Docs/HostIntegration.md) | Snapshot contract, integration steps, reference adapter, per-engine conventions, pitfalls | Explanatory |
-| [`Docs/CAbi.md`](./Docs/CAbi.md) | Stable C ABI: self-checks, error codes, binding examples, layout locking | Binding |
-| [`Docs/Testing.md`](./Docs/Testing.md) | How to run, suite list with case counts, acceptance matrix, measured error budget, CI jobs | Explanatory |
+| [`Docs/CAbi.md`](./Docs/CAbi.md) | Stable C ABI: self-checks, error codes, binding examples, contract for layout | Binding |
+| [`Docs/Testing.md`](./Docs/Testing.md) | How to run, suite list, acceptance matrix, measured error budget, CI jobs | Explanatory |
 | [`Docs/BuildGates.md`](./Docs/BuildGates.md) | Local clang-cl gate, format gate, sanitizer gate, known traps | Explanatory |
 | [`Docs/ImplementationNotes.md`](./Docs/ImplementationNotes.md) | Decisions frozen where the spec is silent, and retracted figures | Record |
 | [`Docs/Roadmap.md`](./Docs/Roadmap.md) | Phase exit criteria, spec clauses still to be written, open questions | Plan |
@@ -88,29 +78,11 @@ not duplicate numbers that change with the code.
 
 ## Architecture
 
-```
-Input  →  Intent       Input / IntentResolver
-              ↓ MotionIntent
-          StateAuthority        state arbitration → AuthorityGrant
-              ↓ AuthorityGrant
-          ImpulseSolver         impulse → contact gating → budget → integration → collide-and-slide
-              ↓ MomentumState + ContactSet
-          AnimationCoupling     consumes four sensory quantities, returns AnimGaitState (1 tick delay)
-```
-
-| Module | Responsibility |
-|---|---|
-| `InputCapture` | Sampling, denoising, timestamps, device normalisation |
-| `IntentResolver` | Merge, quantise, frame transform, buffering |
-| `StateAuthority` | State layers, arbitration, authority grants |
-| `ImpulseSolver` | Impulse, gating, budget, integration, sweeps |
-| `ContactSystem` | Probes, debounce, snapshot, wrench summation |
-| `AnimationCoupling` | Sensory input, `AnimGaitState` output |
-| `DataLayer` | `LDF` locomotion description packages (read-only queries) |
-
-This is the **specification-level** decomposition. The code decomposition is the eight kernel
-modules listed under [Repository layout](#repository-layout); the mapping between the two is in
-[`Docs/KernelArchitecture.md`](./Docs/KernelArchitecture.md).
+The specification-level pipeline is **state → intent → impulse → contact gating → integration**;
+displacement authority is read from an `AuthorityGrant` each frame. The module map, dependency
+direction, invariants and per-stage status are in
+[`Docs/KernelArchitecture.md`](./Docs/KernelArchitecture.md); the normative decomposition is in
+spec §2.
 
 ## Repository layout
 
@@ -140,7 +112,7 @@ Demo/          reference host + 3D test scene: SDL3 + OpenGL 3.3 core + cgltf
     Shaders/   GLSL sources
   ThirdParty/
     glad/      generated OpenGL loader (vendored, no Python needed to build)
-Test/          test suites (case counts in Docs/Testing.md)
+Test/          test suites (suite list in Docs/Testing.md)
 Bench/         kernel micro-benchmarks (CBL_BUILD_BENCH=ON)
 CMake/         shared CMake helpers and package config
 Docs/          documentation set and assets
@@ -148,12 +120,12 @@ Scripts/       build and run wrappers
 Tools/         reserved for standalone tool programs
 ThirdParty/    vendored kernel dependencies (CNL fixed-point, xxHash), upstream layout kept as-is
 Build/         build output (not under version control)
-Host/          (planned) unreal / unity / custom real-engine adapters
-Data/          (planned) LDF schema and bake tooling
-Debug/         (planned) probe view and replay
+host/          (planned) unreal / unity / custom real-engine adapters
+data/          (planned) LDF schema and bake tooling
+debug/         (planned) probe view and replay
 ```
 
-The real-engine adapters and tooling under `Host/`, `Data/` and `Debug/` **do not exist yet** and
+The real-engine adapters and tooling under `host/`, `data/` and `debug/` **do not exist yet** and
 are marked planned. `Cbl/` is the library that gets installed and carries the ABI promise;
 `Demo/Host/Geometry` is the reference host implementation — it is not installed, but the tests
 and benchmarks are built on it.
@@ -183,7 +155,7 @@ The reference machine keeps its toolchain inside Visual Studio BuildTools, which
 so `Scripts/build.ps1` imports the `vcvars64` environment before driving CMake:
 
 ```cmd
-scripts\build.cmd -Action All
+Scripts\build.cmd -Action All
 ```
 
 `build.cmd` is a thin wrapper that invokes PowerShell with `-ExecutionPolicy Bypass`; some machines
@@ -198,7 +170,7 @@ If HTTPS access to GitHub is blocked on your network, fetch the dependencies ove
 This matters most for the **first** configure, which is the only step that touches the network:
 
 ```cmd
-scripts\build.cmd -Action All -SshGit
+Scripts\build.cmd -Action All -SshGit
 ```
 
 Git is configured to fail rather than wait: a transfer slower than 1 KB/s for ten seconds is aborted,
@@ -247,12 +219,12 @@ removes the trap of silently launching a stale executable after a source change.
 
 `run-demo.cmd` deliberately does **not** configure: configuring downloads the dependencies, and a
 multi-minute download hidden behind a double click looks like a freeze. Configure once
-(`scripts\build.cmd -Action All -SshGit`), then the launcher only has to build. If the build
+(`Scripts\build.cmd -Action All -SshGit`), then the launcher only has to build. If the build
 directory is still unconfigured it says so and keeps the window open.
 
 ```cmd
-scripts\run-demo.cmd
-scripts\run-demo.cmd --anim Sprint_Loop --cam-distance 4
+Scripts\run-demo.cmd
+Scripts\run-demo.cmd --anim Sprint_Loop --cam-distance 4
 ```
 
 The executable embeds its asset directory at build time, so it can be started from any working
@@ -351,47 +323,36 @@ decomposition with a trapezoidal position update against the closed-form free-fa
 component/system contracts, storage-agnostic conformance, replay/rollback determinism, host-level
 end-to-end consistency, and golden-vector regression locks.
 
-**Case counts, the acceptance matrix and the measured error budget live in
-[`Docs/Testing.md`](./Docs/Testing.md)**, together with the CI jobs. The local gates (MSVC, clang-cl,
-clang-format, sanitizers) and their traps are in [`Docs/BuildGates.md`](./Docs/BuildGates.md).
+**The suite list, acceptance matrix, measured error budget and CI jobs live in
+[`Docs/Testing.md`](./Docs/Testing.md)**; case counts are read from `ctest -N` rather than written
+down. The local gates (MSVC, clang-cl, clang-format, sanitizers) and their traps are in
+[`Docs/BuildGates.md`](./Docs/BuildGates.md).
 
 ## Coding standard
 
 C++ code follows the project's `C++ 开发手册`, whose engine-independent chapters are binding for
-`Cbl/`:
+`Cbl/`: C++20 with no extensions or modules; no exceptions (errors travel as return values or
+`std::optional`) and no RTTI by default; `PascalCase` naming with **no type prefixes**
+(`I`/`E`/`T`/`b` are all rejected, per C++ Core Guidelines NL.5) and `In`/`Out`/`InOut` parameter
+prefixes; 4-space Allman formatting at 120 columns; all warnings as errors; and hot data blocks as
+plain `struct`s with `static_assert`s on size, alignment and trivial copyability. Comments and
+documents avoid industry jargon and put one space between Chinese and Latin text or digits.
 
-| Rule | Setting |
-|---|---|
-| Language standard | ISO/IEC 14882:2020 (C++20), no C++23, no compiler extensions, no modules |
-| Exceptions | Not used; errors travel as return values, error codes or `std::optional` |
-| RTTI | Avoided by default |
-| Naming | `PascalCase` for types, functions, variables, members, constants, namespaces and files; `I`/`E`/`T` prefixes; `b` prefix for booleans; `In`/`Out`/`InOut` parameter prefixes |
-| Formatting | 4 spaces, no tabs, 120 columns, Allman braces, `.clang-format` provided |
-| Warnings | All compiler warnings are errors (`/W4 /WX`, `-Wall -Wextra -Wpedantic -Werror`) |
-| Layout | Hot data blocks are plain `struct`s with `static_assert`s on size, alignment and trivial copyability |
-| Wording | No industry jargon in comments or documents (manual 2.8.2); a space between Chinese and Latin text or digits (manual 2.8.3); see [`Docs/Glossary.md`](./Docs/Glossary.md) |
-
+The full naming, wording and formatting rules are in [`Docs/Glossary.md`](./Docs/Glossary.md).
 The manual does not cover CMake, testing, CI, git workflow or ECS; those are defined by this
-repository instead.
+repository instead (see [`Docs/BuildGates.md`](./Docs/BuildGates.md),
+[`Docs/Testing.md`](./Docs/Testing.md), [`Docs/EcsContract.md`](./Docs/EcsContract.md)).
 
 ## Third-party
 
-| Dependency | Role | License |
-|---|---|---|
-| [SDL3](https://github.com/libsdl-org/SDL) | Window, input, OpenGL context | Zlib |
-| [glm](https://github.com/g-truc/glm) | Vector, matrix and quaternion math | MIT |
-| [cgltf](https://github.com/jkuhlmann/cgltf) | glTF 2.0 parsing | MIT |
-| [stb](https://github.com/nothings/stb) | PNG encoding (`stb_image_write`) | MIT / Unlicense |
-| [glad](https://github.com/Dav1dde/glad) | OpenGL entry-point loading (generated, vendored) | MIT |
-| [Dear ImGui](https://github.com/ocornut/imgui) | Debug HUD overlay | MIT |
-| [CNL (Compositional Numeric Library)](https://github.com/johnmcfarlane/cnl) | Kernel fixed-point and quantised arithmetic (vendored) | Boost 1.0 |
-| [xxHash](https://github.com/Cyan4973/xxHash) | Kernel stable state hashing (XXH64, vendored) | BSD-2-Clause |
-| [GoogleTest](https://github.com/google/googletest) | Test framework (tests only) | BSD-3-Clause |
-| [Universal Animation Library](https://quaternius.com) | Character and 43 animations in `Demo/Assets/` | CC0 1.0 |
+The kernel has exactly two whitelisted dependencies, both vendored in-tree: **CNL** (fixed-point and
+quantised arithmetic, Boost 1.0) and **xxHash** (XXH64 state hashing, BSD-2-Clause). The demo adds
+**SDL3**, **glm**, **cgltf**, **stb**, **glad**, **Dear ImGui** and, for tests only, **GoogleTest**;
+the character asset and its 43 animations come from the **Universal Animation Library** (CC0 1.0).
 
-See [`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md) for the full copyright notices and license
-texts of every dependency. The kernel's dependency whitelist and defect policy are in
-[`Docs/Dependencies.md`](./Docs/Dependencies.md).
+Full copyright notices and licence texts are in
+[`THIRD-PARTY-NOTICES.md`](./THIRD-PARTY-NOTICES.md); the kernel dependency whitelist and defect
+policy are in [`Docs/Dependencies.md`](./Docs/Dependencies.md).
 
 ## License
 

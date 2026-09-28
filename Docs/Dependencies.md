@@ -51,7 +51,7 @@
   「63 位工位 + 12 位刻度」得到 75 位需求并触发 CNL 的 `set_digits` 静态断言。改用显式定标的
   `scaled_integer<int64_t, power<-24>>`（位置与速度同为 2^-24）；保护位来自刻度差而非弹性位数
   （位置 12 位、速度 8 位）。理由与影响见 [ImplementationNotes.md](ImplementationNotes.md)。
-- **定点路径跨平台比对已在 CI**：`FixedGoldenVector.ScriptedHashesAreBitExact` 在 ubuntu / windows / macos
+- **定点路径跨平台比对已在 CI**：`GoldenVector.ScriptedHashesAreStable` 在 ubuntu / windows / macos
   上比对同一硬编码哈希，因此「跨平台逐位一致」不再是仅靠构造论证的承诺。
 
 ## 5. 变更流程与依赖缺陷政策

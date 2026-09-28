@@ -2,7 +2,7 @@
 
 > **适用范围**：规范正文没有写、而实现已经冻结的语义选择，以及被修正 / 撤回的历史口径。
 > **权威性**：记录性——只记录已发生的事实与理由，不回改历史；新条款应先进规范正文。
-> **状态**：截至 M0 完成（B1–B7 全部落地）；未决问题不在这里，见 [Roadmap.md](Roadmap.md)。
+> **状态**：截至 M0 完成（B1–B8 全部落地）；未决问题不在这里，见 [Roadmap.md](Roadmap.md)。
 > **最后核对**：2026-09-28，逐条对照工作树代码与测试；每条都给出「决定 / 为什么 / 来源」。
 > **相关文档**：数值口径 [NumericModel.md](NumericModel.md)、ABI 决定 [CAbi.md](CAbi.md)、宿主接入 [HostIntegration.md](HostIntegration.md)。
 > **维护约定**：同类决定只写一次；规范补写正式条款后，把本条标记为「已进规范」而不是删除。
@@ -22,7 +22,7 @@
 - **为什么**：静态配重语义要求 `Σ N_k = m·g` 严格成立（便于逐位回归）；自适应恢复力会随速度变化，
   破坏这一等式，也会把「位置层无穿透」的职责从扫掠挪到冲量层。
 - **后果（必须记住）**：静止站姿靠 `+m·g·dt` 与重力抵消速度，但位置层的无穿透**只能**由容纳扫掠保证；
-  只做接触层不做扫掠的宿主会让角色匀速穿地。详见 [HostIntegration.md](HostIntegration.md) §3.6。
+  只做接触层不做扫掠的宿主会让角色匀速穿地。宿主侧的对接结论见 [HostIntegration.md](HostIntegration.md) §3.6。
 
 ## 3. contactOffset、物理半径与扫掠半径
 
@@ -35,7 +35,7 @@
 ## 4. 非有限输入一律拒绝
 
 - **决定**：速度、主动冲量、质量、步长、预算或执行器上限的任一分量出现 NaN / ±Inf 时，
-  `ProjectEnergy` / `GetEnergyDelta` 返回零，`SolveContacts` 置 `EContactSolveFlag::NonFiniteRejected`
+  `ProjectEnergy` / `GetEnergyDelta` 返回零，`SolveContacts` 置 `ContactSolveFlag::NonFiniteRejected`
   并撤销主动通道——**整条输入被拒绝**，绝不透传进工位层。
 - **为什么**：非有限值不是物理量，比较与缩放都不可信；量化层对非有限输入的既有惯例是饱和
   （`Quantization.NonFiniteAndOutOfRangeInputsSaturate`），冲量通道采用同精神但更严格的处理。
@@ -51,7 +51,7 @@
 ## 6. 配重模型方向感知
 
 - **决定**：`N_k` 分配只考虑朝向参考 up 的法线（`dot(n, up) > 0`，up 全零回退内核 +Z）；
-  背向 up（天花板、缝隙朝下）与水平（竖直墙）的法线被剔除并置 `EBudgetFlag::NormalRejected`。
+  背向 up（天花板、缝隙朝下）与水平（竖直墙）的法线被剔除并置 `BudgetFlag::NormalRejected`。
 - **为什么**：`N_k` 是「每点承担体重」的静态配重。按 `max(0, n·up)` 缩放会改变**每一个斜坡**的分配，
   与 `Σ N_k = m·g` 的精确等式冲突；只按方向符号剔除则对任何正向场景（平地 / 斜坡 / 台阶 / 移动平台）
   逐位无影响。
@@ -76,7 +76,7 @@
 ## 9. 迟滞 = 参与集两帧确认
 
 - **决定**：`HysteresisSteps ≥ 2` 时参与集的变化需要两帧确认，`≤ 1` 即关闭；
-  支撑帧层把上限钳到 2 并置 `ESupportFlag::HysteresisStepsClamped`。内核**不引入持久状态**，
+  支撑帧层把上限钳到 2 并置 `SupportFlag::HysteresisStepsClamped`。内核**不引入持久状态**，
   上一帧接触段由调用方传入。
 - **为什么**：多帧去抖会引入跨 tick 的持久状态，污染回放与回滚的确定性；两帧足以压住单帧抖动，
   更长窗口可由宿主传入 ≤ 4 份历史快照、由内核按 `ContactKey` 回看实现。
@@ -144,3 +144,15 @@
 - **为什么**：本机 HTTPS 到 GitHub 不可达、SSH 需要命名管道，入库让构建与 CI 都不需要联网；
   `std::hash` 的实现随标准库变化，不能作为回放与黄金向量的基准。
 - **来源**：M0-A；白名单与版本见 [Dependencies.md](Dependencies.md)。
+
+## 16. C ABI 的布局冻结与镜像零拷贝
+
+- **决定**：C ABI 的每个镜像类型都用 `static_assert` 冻结尺寸与关键字段偏移（`CblCanonicalState` 必须 48 B），
+  无隐式填充由垃圾背景填充守卫证明：镜像 / 信封在 0xCD / 0xAB 背景下逐位相同（含 5 个调用边界信封与
+  默认快照）；对 `CblCollisionSnapshot` 做「同地址、两种视图」的重解释以避免逐接触拷贝，
+  布局由 `static_assert` 逐字段冻结，非 MSVC 内核目标以 `-fno-strict-aliasing` 兜底严格别名，
+  回归锁是测试里的 `memcmp == 0`。
+- **为什么**：绑定方只保证「按字段对齐」是不够的，布局一旦漂移，C# / GDScript / Rust 侧的内存视图就会
+  读到错误字段；把尺寸、偏移与零填充固化成编译期错误，才能让 ABI 版本号之外还有第二道保险。
+- **来源**：B6a；`Test/Capi/CblAbiTest.cpp` 的一致性回归与 `PodPadding` 的填充守卫。面向绑定方的契约表见
+  [CAbi.md](CAbi.md) §8。

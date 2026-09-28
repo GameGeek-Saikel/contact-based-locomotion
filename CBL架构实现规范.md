@@ -3,20 +3,51 @@
 > **适用范围**：CBL 内核（`Cbl/`）的架构、数据契约、算法、时序、预算与验收标准；与引擎无关，执行平台覆盖 UE5 / Unity / 自研。
 > **权威性**：规范性——本仓库唯一的规范文档。其余文档只做解释、记录或汇总，与本文冲突时以本文为准。
 > **状态**：M0 内核已通过退出门槛验收（§18）；M1–M4 的边界与未决项见 [Docs/Roadmap.md](Docs/Roadmap.md)。
-> **最后核对**：2026-09-28，对照工作树（commit c051f74）。
+> **核对基准**：以工作树为准。
 > **相关文档**：文档入口 [Docs/00-index.md](Docs/00-index.md)、术语 [Docs/Glossary.md](Docs/Glossary.md)、实现留痕 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)。
-> **维护约定**：规范只写「必须怎样」；实现在规范沉默处的选择写进 ImplementationNotes，尚未定稿的写进 Roadmap，度量数字只写在 [Docs/Testing.md](Docs/Testing.md)。
+> **维护约定**：规范只写「必须怎样」；实现在规范沉默处的选择写进 ImplementationNotes，尚未定稿的写进 Roadmap，实测度量只写在 [Docs/Testing.md](Docs/Testing.md)；预算与阈值仍是本文条款。
 
 **CBL** = Contact-Based Locomotion（基于接触的移动）；**LDF** = Locomotion Description Format（移动描述格式）。
 
 ## 本章导航
 
-- 第一部分 · 架构：§1 核心命题、§2 三层流水线、§3 命名契约、§4 单帧执行顺序、§5 客户端一致性。
-- 第二部分 · 核心规格：§6 动量内核、§7 能量预算、§8 `ImpulseProfile`、§9 接触与牵引、§10 权威与仲裁、§11 输入、§12 前后摇时间轴。
-- 第三部分 · 动画与性能：§13 动画接口、§14 性能预算。
-- 第四部分 · 数据与实现：§15 数据结构、§16 模块分解。
-- 第五部分 · 交付：§17 阶段划分、§18 验收标准、附录 A。
-- 实现中固化、规范尚未写清的语义：见 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)；待办与待补条款：见 [Docs/Roadmap.md](Docs/Roadmap.md)。
+以下为两级索引：`§x` 为章，`§x.y` 为节。按标题文本检索即可，本索引不使用自动生成的锚点。
+
+**第一部分 · 架构**
+
+- §1 核心命题
+- §2 三层流水线：§2.1 模块边界、§2.2 数据流、§2.3 架构决策
+- §3 命名契约
+- §4 单帧执行顺序
+- §5 客户端一致性：§5.1 假设、§5.2 验收、§5.3 范围外项
+
+**第二部分 · 核心规格**
+
+- §6 动量内核：§6.1 冲量积分、§6.2 状态表示、§6.3 转向约束、§6.4 空中转向、§6.5 朝向转向
+- §7 能量预算：§7.1 投影式预算、§7.2 量化参数、§7.3 积分器精度、§7.4 守恒账本、§7.5 搜索器攻击测试
+- §8 `ImpulseProfile`：统一构造：§8.1 字段规格、§8.2 蓄力操作、§8.3 地面加速、§8.4 `holdMode` 三种蓄力曲线族、§8.5 设计换算公式
+- §9 接触、发力与牵引：§9.1 三层职责、§9.2 `SubBody` 规格、§9.3 包含层离散化、§9.4 接触预算 `ContactBudget`、§9.5 接触驱动型与无接触型、§9.6 地形牵引混合 `TractionBlend` α、§9.7 逐脚地面判定、§9.8 攀爬锚点、§9.9 力旋量加总与分配、§9.10 `LocomotionPattern`、§9.11 涌现式转向与角动量、§9.12 平衡约束、§9.13 设计数据入口、§9.14 姿态稳定契约
+- §10 状态权威与仲裁：§10.1 四层状态、§10.2 解析语义、§10.3 四条规则、§10.4 测试、§10.5 移动技能清单、§10.6 设计意图参数
+- §11 输入系统：§11.1 五段流水线、§11.2 设备归一化、§11.3 参照系、§11.4 空中与地面意图一致、§11.5 实现清单、§11.6 预输入与宽容窗口、§11.7 输入快照、§11.8 数字输入的动画前置要求
+- §12 移动前后摇时间轴：§12.1 连跳配方、§12.2 三类位移
+
+**第三部分 · 动画接口与性能预算**
+
+- §13 动画接口：§13.1 四类感知量、§13.2 耦合模式、§13.3 双向契约、§13.4 根运动策略、§13.5 Distance Matching 桥接、§13.6 脚滑健康度指标、§13.7 频率对齐
+- §14 性能预算：§14.1 四个独立指标、§14.2 位移层预算
+
+**第四部分 · 数据契约与实现**
+
+- §15 补充数据结构：§15.1 状态与权威、§15.2 接触与牵引、§15.3 配置数据、§15.4 LDF 移动描述格式
+- §16 模块分解：§16.1 模块边界、§16.2 目录结构、§16.3 依赖规则、§16.4 内核公开 API、§16.5 ECS 接入契约、§16.6 实现侧补充与留痕
+
+**第五部分 · 交付与验收**
+
+- §17 阶段划分
+- §18 验收标准
+- 附录 A · 设计参数默认值
+
+实现中固化、规范尚未写清的语义：见 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)；待办与待补条款：见 [Docs/Roadmap.md](Docs/Roadmap.md)。
 
 ---
 
@@ -76,8 +107,8 @@
 | # | 决策 |
 |---|---|
 | D1 | 位移求解器采用运动学 collide-and-slide，速度模型采用冲量模型 |
-| D2 | 接触层与包容层分离：接触层负责地面判定与发力，包容层负责阻挡 |
-| D3 | 包容层按状态离散化：`ContainmentProxy` 为按状态选定的固定形状组 |
+| D2 | 接触层与包含层分离：接触层负责地面判定与发力，包含层负责阻挡 |
+| D3 | 包含层按状态离散化：`ContainmentProxy` 为按状态选定的固定形状组 |
 | D4 | 动画回馈过量化快照，延迟 1 帧 |
 | D5 | 意图每 tick 计算；门控作用于权威 |
 | D6 | 多接触力旋量加总为可选模块，默认关闭 |
@@ -86,7 +117,7 @@
 
 | 类别 | 标识符 | 含义 |
 |---|---|---|
-| 状态 | `MomentumState` | `{ p, speed, dir, m, yawRate }`，唯一位移状态源 |
+| 状态 | `MomentumState` | `{ p, speed, dir, m, yawRate }`，唯一位移状态源；实现类型为 `Physics::CanonicalState` |
 | 状态 | `AngularAuthority` | `None \| YawOnly \| Full` |
 | 意图 | `MotionIntent` | `{ desiredDir, desiredSpeed, targetTrajectory, charge, flags, priority, timestamp, source }` |
 | 意图源 | `MotionIntentSource` | `Player \| AI \| Scripted \| Network` |
@@ -230,12 +261,9 @@ else:
     a_t = -mu_k * N * v̂_t / m
 ```
 
-**数值稳定性**：速度用隐式因子 $1/(1+k\,dt)$（无条件稳定）+ 位置梯形（velocity Verlet）
-
-> 与最初条文的差异：位置积分由半隐式欧拉的 $p \mathrel{+}= v_{new}\,dt$ 改为
-> $p \mathrel{+}= \tfrac{1}{2}(v_{old}+v_{new})\,dt$。恒定加速度下新形式**解析精确**，
-> 因此自由落体与跳跃弧线的结果**与物理更新率无关**，而旧形式的结果线性依赖 $dt$
-> （60 Hz 与 240 Hz 会给出不同跳跃高度）。§7.3 的偏差表随之作废，见 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md) §14.2。
+**数值稳定性**：速度**必须**用隐式因子 $1/(1+k\,dt)$（无条件稳定），位置**必须**用梯形（velocity Verlet）
+$\mathbf{p} \leftarrow \mathbf{p} + \tfrac{1}{2}(\mathbf{v}_1+\mathbf{v}_2)\,dt$（见上式）。恒定加速度下该形式解析精确，
+因此自由落体与跳跃弧线**不得**随物理更新率变化。历史口径与修订记录见 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md) §14.2。
 
 $$v \leftarrow \frac{v}{1 + k\,dt}$$
 
@@ -264,47 +292,32 @@ $$a_{lat,max}(v) = a_{lat,design}(v)\cdot m_{表面}\cdot m_{状态} + a_{pivot}
 
 $$\omega_{max}(v) = \mathrm{clamp}\!\left(\frac{a_{lat,max}(v)}{\max(|v|, v_{eps})},\; 0,\; \omega_{cap}\right)$$
 
-**参数档位表**：
+**转向参数表**（$a_{forward}$ / $a_{lat}$ 单位 m/s²，$m_{推进}$ / $m_{横移}$ 为无量纲乘子；到满速与 90° 转向按 v=6 m/s、写实默认档计）：
 
-| 档位 | $a_{forward}$ | 到满速（v=6） | $a_{lat}$ | 90° 转向 |
-|---|---|---|---|---|
-| 写实开放世界（沙地） | 6.0 | 1.000 s | 4.0 | 2.356 s |
-| 写实开放世界（玻璃） | 6.0 | 1.000 s | 1.2 | 7.854 s |
-| 写实默认 | 8.8 | 0.682 s | 8.8 | 1.071 s |
-| 主流第三人称 | 20 | 0.300 s | 20 | 0.471 s |
-| 竞技 | 57 | 0.105 s | 57 | 0.165 s |
-| 坦克 / Boss | 4.0 | 1.500 s | 1.5 | 6.283 s |
+| 类别 | 档位 / 材质 | 推进（$a_{forward}$ 或 $m_{推进}$） | 横移（$a_{lat}$ 或 $m_{横移}$） | 落地吸收附加 | 到满速（v=6） | 90° 转向 |
+|---|---|---|---|---|---|---|
+| 档位 | 写实开放世界（沙地） | 6.0 | 4.0 | — | 1.000 s | 2.356 s |
+| 档位 | 写实开放世界（玻璃） | 6.0 | 1.2 | — | 1.000 s | 7.854 s |
+| 档位 | 写实默认 | 8.8 | 8.8 | — | 0.682 s | 1.071 s |
+| 档位 | 主流第三人称 | 20 | 20 | — | 0.300 s | 0.471 s |
+| 档位 | 竞技 | 57 | 57 | — | 0.105 s | 0.165 s |
+| 档位 | 坦克 / Boss | 4.0 | 1.5 | — | 1.500 s | 6.283 s |
+| 材质 | 混凝土 / 沥青 | 1.00 | 1.00 | 0.00 | 0.682 s | 1.071 s |
+| 材质 | 湿滑草地 | 0.70 | 0.55 | 0.10 | 0.974 s | 1.947 s |
+| 材质 | 沙地 | 0.45 | 0.40 | 0.35 | 1.515 s | 2.677 s |
+| 材质 | 冰面 | 0.12 | 0.10 | 0.00 | 5.682 s | 10.710 s |
+| 材质 | 泥沼 | 0.30 | 0.25 | 0.60 | 2.273 s | 4.284 s |
 
-**材质响应表（四通道）**：
+**写实档转向量级与三档对照**（$a_{pivot}$=20 m/s²、$v_{pivot}$=1.5 m/s、$\omega_{cap}$=30 rad/s、$a_{lat,design}$=8.8；写实档含枢转项，竞技档恒定 40 m/s²，幻想档瞬时）：
 
-| 材质 | $m_{推进}$ | $m_{横移}$ | 落地吸收附加 | 前进加速时间 | 90° 转向 |
+| v (m/s) | $a_{lat,max}$ | $\omega_{max}$ | 写实 90° 耗时 | 竞技 90° 耗时 | 幻想 90° 耗时 |
 |---|---|---|---|---|---|
-| 混凝土 / 沥青 | 1.00 | 1.00 | 0.00 | 0.682 s | 1.071 s |
-| 湿滑草地 | 0.70 | 0.55 | 0.10 | 0.974 s | 1.947 s |
-| 沙地 | 0.45 | 0.40 | 0.35 | 1.515 s | 2.677 s |
-| 冰面 | 0.12 | 0.10 | 0.00 | 5.682 s | 10.710 s |
-| 泥沼 | 0.30 | 0.25 | 0.60 | 2.273 s | 4.284 s |
-
-**写实档转向量级**（$a_{pivot}$=20 m/s²、$v_{pivot}$=1.5 m/s、$\omega_{cap}$=30 rad/s、$a_{lat,design}$=8.8）：
-
-| v (m/s) | $a_{lat,max}$ | $\omega_{max}$ | 90° 耗时 |
-|---|---|---|---|
-| 0.5 | 23.16 | 30.00 rad/s (1719°/s) | 0.052 s（3 帧） |
-| 1.0 | 19.10 | 19.10 rad/s (1094°/s) | 0.082 s（4.9 帧） |
-| 1.5 | 16.19 | 10.79 rad/s (618°/s) | 0.146 s |
-| 3.0 | 11.54 | 3.85 rad/s (220°/s) | 0.409 s（24.5 帧） |
-| 6.0 | 9.20 | 1.53 rad/s (88°/s) | 1.025 s（61.5 帧） |
-| 12.0 | 8.84 | 0.74 rad/s (42°/s) | 2.133 s（128 帧） |
-
-**三档预设对照**（90° 转向耗时，秒）：
-
-| v (m/s) | 写实（含枢转） | 竞技（恒定 40 m/s²） | 幻想（瞬时） |
-|---|---|---|---|
-| 1 | 0.082 | 0.079 | 0.052 |
-| 3 | 0.409 | 0.118 | 0.052 |
-| 6 | 1.025 | 0.236 | 0.052 |
-| 12 | 2.133 | 0.471 | 0.052 |
-
+| 0.5 | 23.16 | 30.00 rad/s (1719°/s) | 0.052 s（3 帧） | — | 0.052 s |
+| 1.0 | 19.10 | 19.10 rad/s (1094°/s) | 0.082 s（4.9 帧） | 0.079 s | 0.052 s |
+| 1.5 | 16.19 | 10.79 rad/s (618°/s) | 0.146 s | — | 0.052 s |
+| 3.0 | 11.54 | 3.85 rad/s (220°/s) | 0.409 s（24.5 帧） | 0.118 s | 0.052 s |
+| 6.0 | 9.20 | 1.53 rad/s (88°/s) | 1.025 s（61.5 帧） | 0.236 s | 0.052 s |
+| 12.0 | 8.84 | 0.74 rad/s (42°/s) | 2.133 s（128 帧） | 0.471 s | 0.052 s |
 ### 6.4 空中转向
 
 | 档位 | 行为 | $\Delta E$ | 授权来源 |
@@ -364,10 +377,7 @@ alpha = clamp(alpha, 0, 1)
 | 1/4096 | 0.146 m/s | 2.44% | 1.73e-3 |
 | 1/65536（默认） | 0.0092 m/s | 0.153% | 1.08e-4 |
 
-> **本列的更正**：早期该列取 $N = 180$（3 秒）而非 $N = 600$（10 秒），与同表「最坏全偏置」列口径不一致
-> （比值 0.5478 $= \sqrt{180/600}$）。现按**实际情况**定稿：教科书公式 $\sigma = q\sqrt{N/12}$、$N = 600$，与实现及
-> 2 万次蒙特卡洛实测一致（实测 1.0744e-4 对公式 1.0790e-4，差 0.4%）。注意 $\sigma$ 只是**尺度不是界**——
-> 有界性验收看「最坏全偏置」列与残差回灌，不用 $\sigma$。
+> **$\sigma$ 只用于尺度估计，不作为界**：有界性验收看「最坏全偏置」列与残差回灌，不用 $\sigma$。历史口径与修订记录见 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)。
 
 | 项 | 配置 |
 |---|---|
@@ -387,8 +397,7 @@ alpha = clamp(alpha, 0, 1)
 | 事件时刻（步内 τ 按因果约定落在步首） | **≤ $\|\Delta v\|\,dt$**（唯一与更新率有关的项） |
 | 量化 | 位置 ≤ $q_p/2 = 1.22\times10^{-4}$ m，速度 ≤ $q_v/2 = 7.6\times10^{-6}$ m/s |
 
-> 旧口径（半隐式欧拉 $\mathbf{p} \leftarrow \mathbf{p} + \mathbf{v}\,dt$）的自由落体偏差 0.8175 m 已作废：
-> 那是"把持续加速度当整步力施加"的一阶误差。
+> 历史口径与修订记录见 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md) §14.2。
 
 ### 7.4 守恒账本
 
@@ -448,26 +457,16 @@ J_release = charge(t_hold) · J_max
 | $J_{max}$ | 满蓄力冲量 | 由目标高度反算 | — |
 | `release` | 释放后的速度处理 | `Keep` | `Keep \| Cut \| Decay` |
 
-**$t_{max}$ 档位表**：
+**$t_{max}$ 档位**：0 = 恒满蓄力，按下即最大跳跃；0.1 s = 点按即满蓄力（默认档）；0.2 s = 极短按略低，正常按即满；0.5–1.0 s = 需在原地按住才有最大高度；$\to \infty$ = 按住越久跳越高。
 
-| $t_{max}$ | 操作结果 |
-|---|---|
-| 0 | 恒满蓄力，按下即最大跳跃 |
-| 0.1 s | 点按即满蓄力（默认档） |
-| 0.2 s | 极短按略低，正常按即满 |
-| 0.5–1.0 s | 需在原地按住才有最大高度 |
-| $\to \infty$ | 按住越久跳越高 |
+**蓄力适用行为**（蓄能通道 → 释放内容）：
 
-**蓄力适用行为**：
-
-| 行为 | 蓄能通道 | 释放内容 |
-|---|---|---|
-| 跳跃 | 跳跃键 | 竖直冲量 |
-| 冲刺 / 突进 | 冲刺键 | 水平冲量 |
-| 蓄力扑击 / 突刺 | 攻击键 | 前向冲量 |
-| 攀爬跃起 | 跳跃键（挂边时） | 由锚点法线定向的冲量 |
-| 游泳分水 / 蹬壁 | 动作键 | 沿当前朝向的液体推力 |
-| 蓄力翻滚 / 弹射起步 | 移动键 | 摩擦系数临时覆盖 + 冲量 |
+- 跳跃：跳跃键 → 竖直冲量。
+- 冲刺 / 突进：冲刺键 → 水平冲量。
+- 蓄力扑击 / 突刺：攻击键 → 前向冲量。
+- 攀爬跃起：跳跃键（挂边时）→ 由锚点法线定向的冲量。
+- 游泳分水 / 蹬壁：动作键 → 沿当前朝向的液体推力。
+- 蓄力翻滚 / 弹射起步：移动键 → 摩擦系数临时覆盖 + 冲量。
 
 **换算式**（m=80 kg）：
 
@@ -480,20 +479,14 @@ $$\mathbf{J}_{z} = \int_0^{t_{hold}}\mathbf{F}(\tau)\,d\tau, \qquad v_z = \frac{
 | 2.0 m | 6.264 m/s | 0.639 s | 501.1 kg·m/s |
 | 3.0 m | 7.672 m/s | 0.782 s | 613.8 kg·m/s |
 
-| # | 实现要求（蓄力） |
-|---|---|
-| 1 | 蓄能期间位移按介质模型演化 |
-| 2 | 释放事件每 tick 触发一次，由 §11.7 的缓冲门控保证不丢 |
-| 3 | $t_{max} = 0$ 时按下即满蓄力并立即释放 |
-| 4 | `charge` 由本地计算 |
+**实现要求（蓄力）**：
 
-**三个时间常数**：
+1. 蓄能期间位移**必须**按介质模型演化。
+2. 释放事件**应**每 tick 触发一次，由 §11.7 的缓冲门控保证不丢。
+3. $t_{max} = 0$ 时按下即满蓄力并立即释放。
+4. `charge` 由本地计算。
 
-| 时间常数 | 归属 | 职责 |
-|---|---|---|
-| $t_{attain}$ | `ImpulseProfile` 力曲线 | 达到目标速度所需时长 |
-| $t_{max}$ | `ImpulseProfile` 蓄力窗口 | 蓄满所需时长 |
-| $t_{windup}$ | `LocomotionTimeline` | 发力起始时刻 |
+**三个时间常数**：$t_{attain}$（`ImpulseProfile` 力曲线）为达到目标速度所需时长；$t_{max}$（`ImpulseProfile` 蓄力窗口）为蓄满所需时长；$t_{windup}$（`LocomotionTimeline`）为发力起始时刻。
 
 ### 8.3 地面加速
 
@@ -507,19 +500,9 @@ $$\mathbf{F}(\mathbf{v}) = \mathrm{clamp}\!\Big(F_{max},\; \frac{m\,(\mathbf{v}_
 | `Ramp` | $\Delta v \propto$ 按住时长 | 由 $t_{max}$ 决定 | 键鼠推进、写实加速 |
 | `Latch` | 达阈值即锁定到 `v_target` | 点按即锁定 | 蓄力扑击 |
 
-**`Ramp` 下点按强度由 $t_{max}$ 决定**：
-
-| `holdMode: Ramp` | $t_{max}=0.1$ s | $t_{max}=0.5$ s | $t_{max}=\infty$ |
-|---|---|---|---|
-| 点按 100 ms 得到 | 100% 满蓄力 | 20% | 0% |
-
-**按住时长换算**（$F_{max}$=600 N，m=80 kg，`holdMode: Ramp`）：
-
-| 按住 | 17 ms | 50 ms | 167 ms | 333 ms |
-|---|---|---|---|---|
-| $\Delta v$ | 0.125 m/s | 0.375 m/s | 1.25 m/s | 2.50 m/s |
-
-**摩擦衰减（$\mu=0.9$）**：松手 0.1 s 损失 0.883 m/s（$\mu=0.3$ 时 0.294 m/s）。
+`Ramp` 的点按强度由 $t_{max}$ 决定：$t_{max}=0.1$ s 得 100% 满蓄力，$t_{max}=0.5$ s 得 20%，$t_{max}=\infty$ 得 0%。
+按住 17 / 50 / 167 / 333 ms 时 $\Delta v$ = 0.125 / 0.375 / 1.25 / 2.50 m/s（$F_{max}$=600 N，m=80 kg，`holdMode: Ramp`）。
+摩擦衰减（$\mu=0.9$）：松手 0.1 s 损失 0.883 m/s（$\mu=0.3$ 时 0.294 m/s）。
 
 ### 8.5 设计换算公式
 
@@ -541,7 +524,7 @@ $$F_{max} \approx \frac{m\,v_{target}}{t_{attain}}$$
 | 层 | 职责 | 机制 |
 |---|---|---|
 | 接触层 `ContactSensor` + `ThrustPoint` | 多接触判定、逐点发力、力加总 | 球 / 射线查询 |
-| 包容层 `ContainmentProxy` | 阻挡、去穿透 | 扫掠 + 递归滑动 |
+| 包含层 `ContainmentProxy` | 阻挡、去穿透 | 扫掠 + 递归滑动 |
 | 接触通道 `ContactChannel` | 动画侧接触相位 | 离线烘焙曲线 |
 
 ### 9.2 `SubBody` 规格
@@ -558,7 +541,7 @@ SubBody {
 }
 ```
 
-### 9.3 包容层离散化
+### 9.3 包含层离散化
 
 | 肢体运动速度 | 30 Hz 单帧位移 | 60 Hz 单帧位移 |
 |---|---|---|
@@ -595,14 +578,12 @@ ContactBudget {
 | `LoadShare` | 人形两足、飞行、水生 | $N_k = m g / C$ |
 | 攀爬 / 挂边 | 由锚点求解 | 由锚点反力给出 |
 
-**牵引消耗源**：
+**牵引消耗源**（即 §9.6 中 $B_{actual}$ 的构成）：
 
-| 来源 | 公式 |
-|---|---|
-| 主动加速 | $F_{acc} = m \cdot a_{requested}$ |
-| 顺坡重力分量 | $F_{slope} = m g \sin\theta$ |
-| 转向侧向力 | $F_{lat} = m \cdot a_{lat}$ |
-| 介质阻力 | $\mathbf{R}_{medium}$ |
+- 主动加速：$F_{acc} = m \cdot a_{requested}$。
+- 顺坡重力分量：$F_{slope} = m g \sin\theta$。
+- 转向侧向力：$F_{lat} = m \cdot a_{lat}$。
+- 介质阻力：$\mathbf{R}_{medium}$。
 
 ### 9.5 接触驱动型与无接触型
 
@@ -639,17 +620,11 @@ a_eff    = B_eff / m
 v(t)     = min( v_target, a_eff · t )                // 达到目标速度前的演化
 ```
 
-| α | 语义 | 结果 |
-|---|---|---|
-| **0** | 完全物理：牵引预算等于当前地形的地面反力 | 速度完全由地形与接触条件决定 |
-| 1 | 完全设计：牵引预算等于模式声明的设计值 | 速度按设计曲线演化，与地形差异无关 |
-| 0–1 | 混合 | 地形影响按比例保留 |
-
-**由 α 与地形比推出执行器倍数**：
+**$\alpha$ 的语义**：$\alpha = 0$ 为完全物理（牵引预算等于当前地形的地面反力，速度完全由地形与接触条件决定）；$\alpha = 1$ 为完全设计（牵引预算等于模式声明的设计值，速度按设计曲线演化，与地形差异无关）；$0 < \alpha < 1$ 为混合，地形影响按比例保留。
 
 $$\lambda(\alpha) = \frac{1}{1 - \alpha\,(1 - B_{actual}/B_{design})}$$
 
-**采用 α 的四类形态（演示参数，按项目标定）**：
+**采用 $\alpha$ 的形态（演示参数，按项目标定）**：
 
 | 形态 | 介质 | $\mu_{pattern}$ | $\mu_{actual}$ | 到满速 α=0 | α=0.5 | α=1 |
 |---|---|---|---|---|---|---|
@@ -660,15 +635,7 @@ $$\lambda(\alpha) = \frac{1}{1 - \alpha\,(1 - B_{actual}/B_{design})}$$
 | 六足 600 kg · 好地形 | 地面 | 0.80 | 0.75 | 0.68 s | 0.66 s | 0.64 s |
 | 六足 600 kg · 泥沼 | 地面 | 0.80 | 0.30 | 1.70 s | 0.93 s | 0.64 s |
 
-**配置项（每个 `LocomotionPattern`）**：
-
-| 字段 | 适用类型 | 作用 |
-|---|---|---|
-| `α` | 接触驱动型 | 地形牵引混合系数 |
-| `v_target` | 全部 | 设计速度上限 |
-| `mu_pattern` | 接触驱动型 | 模式声明的设计牵引系数 |
-| `F_max` / `P_max` | 全部 | 能力上限 |
-| `ρ` / `Cd` / `A` | 全部 | 介质与体型参数 |
+**配置项**：与 §9.10 的 `LocomotionPattern` 字段一致——`α` 与 `mu_pattern` 仅接触驱动型配置；`v_target`、`F_max` / `P_max`、`ρ` / `Cd` / `A` 为全部类型配置。
 
 **加载期校验（`LocomotionPattern` 与牵引）**：
 
@@ -1076,7 +1043,7 @@ InputSnapshot {
 
 | # | 快照规则 |
 |---|---|
-| 1 | 输入采样率与移动 tick 率解耦；采样归并成每 tick 一个快照 |
+| 1 | 输入采样率与移动提交率解耦；采样归并成每 tick 一个快照 |
 | 2 | 量化在归并时完成 |
 | 3 | 快照生成后保持不变，供回放读取 |
 
@@ -1177,8 +1144,6 @@ ClampSpeed(state, vMax); RelockDown(state);
 
 ---
 
----
-
 # 第三部分 · 动画接口与性能预算
 
 ## 13. 动画接口
@@ -1194,7 +1159,7 @@ CBL 对动画层的全部要求：
 | 3 | 着力点世界坐标 | 与位移做一致性校验 |
 | 4 | 质心投影 | 失稳判定（多足平衡约束） |
 
-四类量影响下一 tick，并经过 `CollisionSnapshot` 量化快照（§9.4、§9.13）。
+四类量影响下一 tick，并经过 `CollisionSnapshot` 量化快照（§9.13、§15.2）。
 
 姿态来源由宿主选定：状态机、混合空间、Motion Matching、程序化方案。
 
@@ -1481,7 +1446,7 @@ LdfDocument {
 
 ### 16.2 目录结构
 
-**目标布局**（M4 及以后；`data/`、`host/{unreal,unity,custom}`、`debug/` 当前尚未创建）：
+**目标布局（M4 及以后的设想，不是当前路径，不得作为 `#include`、文件路径或目录引用依据）**：`data/`、`host/{unreal,unity,custom}`、`debug/` 当前尚未创建；当前布局以紧随其后的「已落地布局」为唯一权威。
 
 ```
 CBL/
@@ -1506,15 +1471,16 @@ CBL/
   Test/
 ```
 
-**已落地布局**（宿主适配器与 Demo 同树，但由 `CBL_BUILD_KERNEL` 门控，见 §16.3）：
+**已落地布局（当前唯一权威版本）**：宿主适配器与 Demo 同树，由 `CBL_BUILD_KERNEL` 门控（见 §16.3）；`Core/` 是「移动本体」分组，`Math/`、`Ecs/`、`Abi/` 与它平级。
 
 ```
 Cbl/              引擎无关内核；构建期包含根是仓库根，安装期是 <prefix>/include/
+  Cbl.h           公开 API 总入口（伞形头）
   Core/           移动控制本体：认识「移动」这件事的模块
     Contacts/     接触契约、快照、探针请求、宿主坐标约定、
                   支撑帧、接触预算、冲量求解、对等耦合、
                   包含层 collide-and-slide
-    Locomotion/   权威授权与四条仲裁规则、输入快照
+    Locomotion/   权威授权与四条仲裁规则、输入快照（InputSnapshot.h）
     Physics/      规范化状态与状态算子、工位层、介质、
                   能量预算、浮点与定点两条积分器
     Replay/       稳定哈希、状态哈希、回放帧
@@ -1535,7 +1501,9 @@ CMake/ Scripts/ Tools/ Docs/ ThirdParty/   工程脚手架与第三方源码
 `Math/`、`Ecs/`、`Abi/` 是与内核本体平级的通用件。头文件路径形如
 `<Cbl/Core/Contacts/Solve.h>`。构建期的包含根是仓库根，安装期的包含根是 `<prefix>/include/`，
 两期写的是同一行 `#include`；头与实现同目录，因此搬走一个模块只需要移动一个目录。
-**模块目录是稳定契约，具体头文件名不是**：同一模块内的头文件允许拆分或合并。
+**模块目录是稳定契约，具体头文件名不是**：同一模块内的头文件允许拆分或合并。因此
+**C++ 宿主只包含 `<Cbl/Cbl.h>`**（伞形总入口，转包含全部公开头；`Detail/` 等内部头不属于契约），
+**C ABI 消费者只包含 `<Cbl/Abi/CblAbi.h>`**；业务代码不逐个包含模块头。
 
 ### 16.3 依赖规则
 
@@ -1553,19 +1521,29 @@ core   ✗→ data 的运行时可变部分
 
 ### 16.4 内核公开 API
 
-```
-StepResult Step(StateIn, GrantIn, SnapshotIn, Config, dt)   // 目标签名；当前实现为 Step(const StepInput&) -> StepResult（GrantIn / SnapshotIn 属 M0-B）
-ProjectEnergy(J, v, m, P_budget, dt) -> J'
-QuantizeState(state, qSpeed) -> state
-RelockDown(state) -> state
-ProbeContacts(bones, probes, world) -> ContactSet
-BuildBudget(contactSet, pattern) -> ContactBudget
-BlendTraction(B_design, B_actual, alpha) -> B_eff
-SumWrench(contactSet, thrustPoints, limits, B_eff) -> ContactWrench
-Distribute(a_desired, thrustPoints, cones, B_eff) -> J_k[]
-ApplyForcedMomentum(state, forced[], ledger) -> state
-ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
-```
+本节按实现状态列出内核公开入口；签名以头文件为准，命名空间为 `Cbl::Kernel::`。
+C++ 宿主统一包含 `<Cbl/Cbl.h>`（伞形总入口，见 §16.2）；C ABI 消费者包含 `<Cbl/Abi/CblAbi.h>`。
+
+| 入口 | 签名（简写） | 状态 |
+|---|---|---|
+| `Physics::Step` | `StepResult Step(const StepInput&)`（`<Cbl/Core/Physics/Integrator.h>`） | 已实现 |
+| `Physics::StepAuthorized` | `StepResult StepAuthorized(const StepInput&)`，不做能量预算投影（§7.1） | 已实现 |
+| `Physics::ProjectEnergy` | `ImpulseVector ProjectEnergy(const EnergyBudgetInput&)`（`EnergyBudget.h`，§7.1） | 已实现 |
+| `Contacts::AggregateSupport` | `bool AggregateSupport(const ActorContacts& current, const ActorContacts& previous, const SupportPolicy&, SupportFrame&, const SupportContext& = {})` | 已实现 |
+| `Contacts::BuildContactBudget` | `bool BuildContactBudget(const ContactBudgetInput&, ContactBudget&)`（§9.4、§4 步骤 5.3） | 已实现 |
+| `Contacts::SolveContacts` | `ContactSolveResult SolveContacts(const ContactSolveInput&)`（§9.9） | 已实现 |
+| `Contacts::StepWithContacts` | `Physics::StepResult StepWithContacts(const Physics::StepInput&, const ContactSolveInput&)` | 已实现 |
+| `Contacts::ApplyTeleport` | `Physics::CanonicalState ApplyTeleport(const Physics::CanonicalState&, const TeleportEvent&)`（§4 步骤 5.8；终点结论由宿主给出） | 已实现 |
+| `Locomotion::Arbitrate` | `AuthorityError Arbitrate(const AuthorityGrant* candidates, size_t count, AuthorityGrant* outSorted, size_t capacity, ArbitrationReport&)`（§10.3） | 已实现 |
+| `Replay::HashState` | `uint64_t HashState(const Physics::CanonicalState&, uint64_t seed)` | 已实现 |
+| `Replay::SerializeState` | `bool SerializeState(const Physics::CanonicalState&, uint8_t* out, size_t capacity)` | 已实现 |
+| `Math` 量化与重锁 | `QuantizePosition`、`QuantizeSpeed`、`QuantizeDirectionAxis`、`RelockDownSpeed`、`RelockDownYawRate`（`Math/Quantization.h`） | 已实现 |
+| `Time` 调度 | `TickClock`、`GetPhysicsStepsForTick`、`GetTotalPhysicsSteps`、`GetPhysicsDelta`（`Core/Time/`） | 已实现 |
+| C ABI | `cbl_*` 共 16 个（`Cbl/Abi/CblAbi.h`，契约见 [Docs/CAbi.md](Docs/CAbi.md)） | 已实现 |
+
+C ABI 的 16 个入口：`cbl_get_abi_version`、`cbl_check_abi_version`、`cbl_get_struct_size`、`cbl_snapshot_bytes`、`cbl_default_snapshot_bytes`、`cbl_step`、`cbl_step_authorized`、`cbl_step_with_contacts`、`cbl_solve_contacts`、`cbl_aggregate_support`、`cbl_arbitrate`、`cbl_arbitrate_ex`、`cbl_hash_state`、`cbl_hash_snapshot`、`cbl_reset_snapshot`、`cbl_push_actor_contact`。
+
+`Step(StateIn, GrantIn, SnapshotIn, Config, dt)` 是目标形态，不是当前签名：当前 `Physics::Step` 只接收 `const StepInput&`（含状态、工位层、步长、冲量与介质），授权与接触快照分别由 `Locomotion::Arbitrate` 与 `Contacts::SolveContacts` / `Contacts::StepWithContacts` 承担。未实现的名字见 §16.6。
 
 ### 16.5 ECS 接入契约（由本仓库定义）
 
@@ -1578,13 +1556,13 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
 - 一致性套件：与存储、调度无关的纯函数 + 固定输入 + 期望状态哈希；宿主把数据喂进自己的
   ECS 后必须得到相同结果。
 
-`EComponentId` 只允许在 `Count` 之前追加：编号是回放文件与宿主映射表的版本依据。
+`ComponentId` 只允许在 `Count` 之前追加：编号是回放文件与宿主映射表的版本依据。
 详见 [Docs/EcsContract.md](Docs/EcsContract.md)。
 
 ### 16.6 实现侧补充与留痕（由本仓库定义）
 
 规范正文未写清、而实现已经冻结的语义，全部记在 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)：
-数值与 tick 率、接触预算与冲量求解、宿主接入前提、C ABI 设计决定。正文只保留五条结论：
+数值与更新率、接触预算与冲量求解、宿主接入前提、C ABI 设计决定。正文只保留六条结论：
 
 - 求解器提供浮点与定点两条路径：跨平台逐位一致由定点路径承担（状态演算全程整数），
   浮点路径只承诺同一二进制内可复现。§5.3 的「跨编译器与跨平台的逐 bit 一致」据此改由定点路径承诺。
@@ -1599,6 +1577,7 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
   唯一仍与更新率有关的是事件时刻（步内事件按因果约定落在步首，位移误差 ≤ `|Δv|·dt`）。
 - 内核依赖白名单（CNL 定标算术、xxHash 稳定哈希）是对 §16.3「`core` 不依赖第三方」的修订，
   依据「有经认证的实现就不自研」的复用策略；见 [Docs/Dependencies.md](Docs/Dependencies.md)。
+- **未实现的旧口径入口**（不属于 §16.4 的公开 API）：`ProbeContacts(bones, probes, world)`、`ContactSensor`、`BlendTraction`、`SumWrench`、`Distribute`、`ApplyForcedMomentum`、`QuantizeState`、旧名 `BuildBudget`（现名 `Contacts::BuildContactBudget`）。内核**不做**几何查询：宿主把探针查询写成 `Contacts::ProbeRequestBatch`，在自家物理世界中执行 Overlap / Sweep，再把结果写回 `CollisionSnapshot`，内核只读快照（§5.1 A5）。强制动量不设独立入口，随 `StepInput::Impulse` 进入积分。`Contacts::ApplyTeleport` 已实现，但签名不含 `world`：终点结论由宿主写入 `TeleportEvent::Endpoint`。落实项见 [Docs/Roadmap.md](Docs/Roadmap.md)。
 
 尚未在规范正文给出正式条款的条目（原「待规范补写」清单）、附录 B 的待定项与 M0–M4 的
 退出门槛清单，集中在 [Docs/Roadmap.md](Docs/Roadmap.md)。
@@ -1617,7 +1596,7 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
 | M3 非人形切片 | 六足与指定多肢体垂直切片 | 同一数据格式、零分支代码；推腿转向为涌现；四条硬约束生效 |
 | M4 数据规范 | LDF schema + 烘焙工具 + 编辑工具 | 同一 LDF 源文件可烘焙为不同宿主的运行时表 |
 
-范围外项（跨机器一致性、定点化、网络同步与回滚）由对应层在 `Cbl/` 之上叠加。
+网络同步与回滚重放由网络层在 `Cbl/` 之上叠加，不在内核范围。跨平台与跨机器的逐位一致**不是**范围外项：定点路径已在内核内落地（`Core/Physics/FixedIntegrator.h`），由它承担 §5.3 的一致承诺；浮点路径只承诺同一二进制内可复现（§16.6）。
 
 ## 18. 验收标准
 

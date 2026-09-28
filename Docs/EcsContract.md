@@ -15,21 +15,21 @@
 |---|---|---|
 | 组件契约 | `Cbl/Ecs/ComponentContract.h` | 编号 → 名字、字节大小、对齐、可平凡复制、标准布局、单位 |
 | 系统契约 | `Cbl/Ecs/SystemContract.h` | 阶段、`OrderKey`、读写位掩码、确定性标记；`ValidateSystemTable()` 做自检 |
-| 一致性套件 | `Test/Ecs/ConformanceKitTest.cpp` + `Test/support/TestWorlds.h` | 同一批输入在 AoS（结构体数组）、紧凑字节、分块三种存储形状下必须逐位一致 |
+| 一致性套件 | `Test/Ecs/ConformanceKitTest.cpp` + `Test/Fixtures/Cbl/Tests/TestWorlds.h` | 同一批输入在 AoS（结构体数组）、紧凑字节、分块三种存储形状下必须逐位一致 |
 
 内核系统本身是与存储无关的纯函数：`Physics::Step(const StepInput&) -> StepResult`。
 宿主把自己的数据取出来、调用它、再写回去即可；内核不要求任何容器、资源标识符或原型形状。
 
 ## 2. 硬规则
 
-1. **组件编号只许追加**：`EComponentId` 只允许在 `Count` 之前追加，不得改写或重排——
+1. **组件编号只许追加**：`ComponentId` 只允许在 `Count` 之前追加，不得改写或重排——
    编号是回放文件与宿主映射表的版本依据。新增组件必须同时补 `ComponentSchemas` 条目并在宿主侧验证布局；
    删除编号需要提升回放格式版本号（回放格式尚无 version 字段，属 [Roadmap.md](Roadmap.md)）。
 2. **执行顺序 = 按 `(Stage, OrderKey)` 升序**，注册顺序不影响结果
    （测试 `SystemTable.ScheduleIsIndependentOfRegistrationOrder`）。
 3. **同阶段写 / 写重叠必须串行**：宿主按 `OrderKey` 串行执行；只有读写集合不冲突的系统才可并行。
 4. **每个系统都必须读或写至少一个组件**，避免无依赖的隐式顺序假设。
-5. **内核只接受确定性系统**：`bDeterministic = true`，否则 `ValidateSystemTable` 拒绝。
+5. **内核只接受确定性系统**：`Deterministic = true`，否则 `ValidateSystemTable` 拒绝。
 6. **启动期自检**：`Ecs::ValidateComponentSchemas()` 与 `Ecs::ValidateSystemTableEntries()` 必须在接线时调用一次。
 
 ## 3. 接入步骤
@@ -41,4 +41,4 @@
 
 各引擎的 ECS 映射（Unity DOTS 的 `IComponentData` / `ISystem`、Unreal Mass 的 `FMassFragment` /
 `FMassProcessor`、Godot 的自研节点、EnTT / flecs 的视图）与坐标换算一起写在
-[HostIntegration.md](HostIntegration.md) §10；本文件不再重复。
+[HostIntegration.md](HostIntegration.md) §4；本文件不再重复。

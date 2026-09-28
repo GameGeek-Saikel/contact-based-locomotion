@@ -4,7 +4,7 @@
 > **权威性**：说明性——量子与默认值是规范条款（[CBL架构实现规范.md](../CBL架构实现规范.md) 附录 A、§7.2），本文只解释与推导。
 > **状态**：与 M0 实现一致；本文不含实测数字，实测一律见 [Testing.md](Testing.md)。
 > **最后核对**：2026-09-28，逐条对照 `Cbl/Math/` 与 `Cbl/Core/Physics/`。
-> **相关文档**：模块与依赖 [KernelArchitecture.md](KernelArchitecture.md)、数值留痕 [ImplementationNotes.md](ImplementationNotes.md)、业界参照 [research/IndustryPractice.md](research/IndustryPractice.md)。
+> **相关文档**：模块与依赖 [KernelArchitecture.md](KernelArchitecture.md)、数值留痕 [ImplementationNotes.md](ImplementationNotes.md)、业界参照 [Research/IndustryPractice.md](Research/IndustryPractice.md)。
 > **维护约定**：公式与推导写在这里；观测量、阈值与实测表写在 [Testing.md](Testing.md)，两处不复制。
 
 ## 1. 量子表（2 的幂，已冻结）
@@ -31,7 +31,7 @@
 | 层 | 表示 | 用途 |
 |---|---|---|
 | 工位层 | `Physics::WorkingState`（double 位置 / 速度 + 6 个残差）或 `Physics::FixedWorkingState`（全整数） | tick 内计算，含误差反馈残差 |
-| 状态层 | `Physics::CanonicalState`（48 字节定标整数） | 权威位移状态、快照、回滚、网络、哈希 |
+| 状态层 | `Physics::CanonicalState`（48 字节定标整数；规范名 `MomentumState`） | 权威位移状态、快照、回滚、网络、哈希 |
 | 交换层 | 显式字段序 + 小端的 48 字节 | 回放帧、报文、黄金向量 |
 
 每 tick 只在 tick 边界回写一次状态层。交换层与内存布局解耦：序列化按字段显式写出小端字节，
@@ -81,7 +81,7 @@
   MSVC `/fp:precise`，GCC/Clang `-ffp-contract=off -fno-fast-math`；内核内不调用任何超越函数。
 - **浮点路径承诺**：同一二进制、同一平台内逐位可复现（回放、回滚、录像），对应规范 §5.2 D1–D4。
 - **定点路径承诺**：跨平台逐位一致由构造保证——状态演算全程整数，浮点只出现在每 tick 的配置项入口
-  （重力、阻尼、冲量用一次确定性换算）与规范化状态边界。回归锁是定点黄金向量（`FixedGoldenVector.ScriptedHashesAreBitExact`），
+  （重力、阻尼、冲量用一次确定性换算）与规范化状态边界。回归锁是定点黄金向量（`GoldenVector.ScriptedHashesAreStable`，CI 过滤键 `GoldenVector.*TFixedStepper`），
   CI 在 ubuntu / windows / macos 上各跑一次并与同一硬编码哈希比对，因此「跨平台逐位一致」有外部证据。
 
 ### 5.1 定点工位层的刻度选择
@@ -130,7 +130,7 @@ steps(k) = floor((k + 1) · P / T) − floor(k · P / T)
 因此位移误差 `≤ |Δv|·dt`——是**一整步**而不是 dt/2：就近取整虽能把误差减半，
 却会让事件早于发生时刻生效，破坏因果。接触由扫掠把 τ 精确到几何求交结果；
 脚本事件保持步首约定并计入误差预算。业界更新率参照值见
-[research/IndustryPractice.md](research/IndustryPractice.md)。
+[Research/IndustryPractice.md](Research/IndustryPractice.md)。
 
 ## 7. 一致性测试（判据与测试名）
 
@@ -144,7 +144,7 @@ steps(k) = floor((k + 1) · P / T) − floor(k · P / T)
 | 无全局状态（§5.2 D1） | 静态约束检查 + 上述纯函数测试 |
 | 每物理步能量账本 | `TickRateMatrix.EnergyLedgerNeverExceedsPerStepBudget` |
 | 无授权不增益 | `NoSpeedGain.WithoutAuthorizedForceSpeedIsBitIdentical` |
-| 残差填平死区 | `Integrator.ResidualFeedbackRemovesQuantizationDeadZone` |
+| 残差填平死区 | `ErrorBudget.ResidualFeedbackRemovesDeadZone` |
 | 数值回归锁 | `GoldenVector.ScriptedHashesAreStable`（四档提交率同值） |
 | 误差预算公式对照 | `Quanta.NormativeWorstCaseBiasMatchesSpec` |
 

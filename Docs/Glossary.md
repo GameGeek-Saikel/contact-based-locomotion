@@ -18,6 +18,9 @@
 | LDF | LDF | Locomotion Description Format | 移动描述格式（规范 §15.4）：Profile、曲线、材质表与运动模式构成的数据包 | 只读数据；烘焙与编辑工具属 M4 |
 | ECS | ECS | Entity-Component-System | 实体-组件-系统 | 内核**不实现** ECS，只交付契约，见 [EcsContract.md](EcsContract.md) |
 | ABI | ABI | Application Binary Interface | 二进制接口：类型布局、调用约定与导出符号 | 本仓库特指 C ABI 门面，见 [CAbi.md](CAbi.md) |
+| MomentumState | CanonicalState | Momentum state | 规范对权威位移状态的称呼；实现类型名为 `Physics::CanonicalState`（48 字节定标整数） | 规范正文写 `MomentumState`，代码与 Docs 写 `CanonicalState`，两者指同一对象 |
+| Locomotion | Locomotion | Locomotion | 位移权威授权与仲裁模块（规范 §10） | 位于 `Cbl/Core/Locomotion/`；提供 `AuthorityGrant` 与四条仲裁规则 |
+| AuthorityGrant | AuthorityGrant | Authority grant | 位移权威授权：线 / 角动量归属、发力权、预算归属与门控掩码 | 一等对象；布局与字段见规范 §15.1 与 [HostIntegration.md](HostIntegration.md) |
 | POD | POD | Plain Old Data | 无虚函数、可平凡复制、标准布局的纯数据 | 快照与 ABI 镜像必须是 POD，且不得有隐式填充 |
 | AoS | AoS | Array of Structs | 结构体数组：一个元素的所有字段连续存放 | 受测存储形状之一，另两种是紧凑字节与分块 |
 | SoA | SoA | Struct of Arrays | 数组的结构体：同名字段各自成数组 | 探针请求批次用 SoA |
@@ -26,7 +29,7 @@
 | tps | tps | ticks per second | 状态提交率：每秒提交多少个状态 tick（20 / 60 / 64 / 128） | 与物理率 Hz 是两件独立的事；不要写「tick 率」 |
 | Hz | Hz | Hertz | 物理更新率：每秒多少个物理步（40–240，默认 60） | 写「物理 60 Hz」，不要写「60 fps」 |
 | A-1 … A-4 | — | — | 规范 §14.1 的四个性能指标 | 引用时写明是哪一条，例如「A-2 = 扫掠次数」 |
-| N1 … N21 | — | — | 计划中的不变量编号（N1 无穿透、N6 无授权不加速等） | 正式定义尚未进规范正文；条目清单见 [Roadmap.md](Roadmap.md) |
+| N1 … N21 | — | — | 计划中的不变量编号（N1 无穿透、N6 无授权不加速等） | 正式定义尚未进规范正文；覆盖清单见 [HostIntegration.md](HostIntegration.md) §7 |
 | P0 … P3 | PriorityTier | — | 同屏角色分级：P0 玩家与近距、P1 场内 NPC、P2 远距、P3 远景人群 | 预算数字的唯一出处是规范 §14.2 |
 
 ## 2. 量与符号
@@ -82,8 +85,8 @@
 | 类别 | 写法 | 示例 |
 |---|---|---|
 | 类型、函数、变量、成员、常量、命名空间、文件名 | 帕斯卡命名法（PascalCase） | `CanonicalState`、`MakeCanonicalState()`、`Quanta.h` |
-| 接口 / 枚举 / 模板前缀 | `I` / `E` / `T` | `ISerializable`、`EContactKind`、`CollisionSnapshotT` |
-| 布尔变量 | `b` 前缀 | `bHasContact` |
+| 类型前缀 | **不使用**（`I` / `E` / `T` / `A` / `U` 一律禁止） | `ContactKind` 而不是 `EContactKind` |
+| 布尔变量 | 语义化命名，不加 `b` 前缀 | `HasContact`、`IsGrounded` |
 | 函数参数 | `In` / `Out` / `InOut` 前缀 | `InState`、`OutResult` |
 | 宏 | 全大写蛇形 + 项目前缀 | `CBL_ABI_VERSION_CURRENT` |
 | 缩略词 | 视为一个单词 | `StartRpc()` 而不是 `StartRPC()` |

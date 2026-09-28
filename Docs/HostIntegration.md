@@ -71,7 +71,7 @@ ContactCold       ColdPool[MaxContacts];   // 与热区同索引配对
 
 1. 前缀折叠 `SchemaVersion` / `ActorCount` / `ContactCount` / `Tick`（不含 `ContentHash` 自身）；
 2. 按 **actorId 升序**遍历有效 actor，逐 actor 折叠 `(actorId, count)`；
-3. 每个 actor 的接触**按 `ContactKey` 升序**折叠规范小端字节（热区 22 B + 冷区 44 B，
+3. 每个 actor 的接触**按 `ContactKey` 升序**折叠规范小端字节（热区 24 B + 冷区 48 B，
    不含 `Reserved` 对齐填充）；
 4. **禁止**直接对整块池字节做哈希——那是布局哈希，跨容量或跨结构体会变。
 
@@ -79,6 +79,11 @@ ContactCold       ColdPool[MaxContacts];   // 与热区同索引配对
 **整快照字节同样顺序无关**，M1 的接触日志可以直接做字节级比对。
 
 ## 2. 接入步骤
+
+C++ 宿主只需包含 `<Cbl/Cbl.h>`：它是内核公开 API 的总入口头，一行包含全部公开模块头。
+规范 §16.2 把「模块目录」定为稳定契约、把「具体头文件名」排除在契约之外，因此不要逐个包含模块头，
+也不要包含 `Detail/` 下的内部头。C ABI 消费者（C# / GDScript / Rust 绑定）改为包含
+`<Cbl/Abi/CblAbi.h>`，见 [CAbi.md](CAbi.md)。
 
 1. **选约定**：按引擎选 `MakeUnityConvention()` / `MakeGodotConvention()` / `MakeUnrealConvention()`，
    或在启动期用 `ValidateConvention()` 自检自定义的 `AxisMap`（合法置换、`|det| = 1`、up 轴落到内核 Z、尺度为正）。
@@ -91,7 +96,7 @@ ContactCold       ColdPool[MaxContacts];   // 与热区同索引配对
    （从 `PreviousPosition` 到 `Position`，回填 `Tau`）。所有位置都应带 `contactOffset` 对应的皮肤距离，
    查询结果不要穿过连续的碰撞检测。
 5. **回填快照**：每条接触用 `PushActorContact(snapshot, actor, hot, cold)` 写入——它负责段增长、
-   段内全序与两级溢出，返回 `EContactPushResult`：`Added` / `Replaced`（actor 内满，替换段尾最浅）/
+   段内全序与两级溢出，返回 `ContactPushResult`：`Added` / `Replaced`（actor 内满，替换段尾最浅）/
    `Rejected`（actor 内满且新接触更浅）/ `PoolFull`（全局池满，确定性拒绝）/ `InvalidActor`。
    **并发查询的宿主建议「分块查询 → 各自暂存 → 按 actorId 升序提交」**：池段恒按 actorId 规范化，
    升序提交可避免后续段后移——这只是性能建议，不是正确性要求。
@@ -144,7 +149,7 @@ ContactCold       ColdPool[MaxContacts];   // 与热区同索引配对
 ```cpp
 Cbl::Host::Geometry::ReferenceWorld world{};
 AddBox(world, {0, 0, -RawMeters(1)}, {RawMeters(10), RawMeters(10), 0}, /*id*/ 1, /*mat*/ 0,
-       static_cast<std::uint16_t>(ESurfaceFlag::SupportCapable));
+       static_cast<std::uint16_t>(SurfaceFlag::SupportCapable));
 
 Cbl::Host::Geometry::ReferenceCharacter character{};
 Physics::CanonicalStateSpec spec{};
@@ -208,19 +213,13 @@ SweepHit Sweep(from, to, shape):
 没有解析扫掠的宿主：至少要实现「上一位置 → 本位置」的保守推进。绝不能用「末端位置做一次重叠」
 代替扫掠——0.02 m 薄墙在一帧 8 m/s（0.133 m）下会被直接跳过。
 
-### 3.6 关键结论：N_k 是「力预算」，不是自适应约束
+### 3.6 关键结论：N_k 是「力预算」
 
-端到端跑通参考角色时暴露出一条规范未写清、但行为已冻结的语义：`ContactBudget` 的 `N_k` 是
-规范 §9.4 的力（`LoadShare` 下 `ΣN_k = m·g`），`SolveContacts` 把被动法向冲量取成
-`Jn_k = N_k·dt`（受执行器上限与摩擦锥），它不按当前法向速度自适应。后果：
+端到端跑通参考角色时确认了一条规范未写清、但行为已冻结的语义：`N_k` 是力预算，而不是按法向
+速度自适应的约束力。决定的完整理由与后果见 [ImplementationNotes.md](ImplementationNotes.md) §2。
 
-- 静止站姿每 tick 得到 `+m·g·dt` 的向上冲量，与重力 `-m·g·dt` 的动量恰好抵消；
-- 但积分器的「步首冲量取整步位移」约定会让位置每 tick 多出 `½·g·dt²` 的净上移；
-- 更关键的是：已在下落的身体不会被这个冲量拉回（它每 tick 只移除 `g·dt` 的速度），
-  因此「无穿透」的位置层保证只能来自 §4 步骤 5.7 的容纳扫掠（每 tick ≤ `MaxRecoverySpeed·dt` 的去穿透）。
-
-参考角色因此两件事都做：接触冲量管速度，collide-and-slide 管位置。宿主接入时不要只做前者，
-否则角色会以恒定速度下坠并从地面下方穿出。
+对接宿主只有一条结论：接触冲量只管速度，位置层无穿透由 §4 步骤 5.7 的容纳扫掠保证。
+两件事都要做——只做前者，角色会匀速下坠并从地面下方穿出。
 
 ## 4. 三引擎映射表
 
@@ -290,7 +289,7 @@ Unity `FixedUpdate` 50 Hz、Godot 60 Hz、Unreal substep ~1/60 s 都只是宿主
 
 ### 5.3 移动平台的表面速度
 
-运动学平台必须给 `ContactCold::SurfaceVelocityX/Y/Z`（1/2^16 m/s）并置 `ESurfaceFlag::Dynamic`；
+运动学平台必须给 `ContactCold::SurfaceVelocityX/Y/Z`（1/2^16 m/s）并置 `SurfaceFlag::Dynamic`；
 否则摩擦会把角色按「静止地面」处理，表现为站在平台上原地打滑。参考适配器把表面速度存在图元上，
 `FillSnapshotFromProbeBatch` 时回填，`MakeSupportContext` 负责角色速度。
 
@@ -327,14 +326,12 @@ Unity `FixedUpdate` 50 Hz、Godot 60 Hz、Unreal substep ~1/60 s 都只是宿主
 因此「位移求解按角色独立并行」满足固定迭代顺序、无共享状态、快照只读三条，线程数不改变结果。
 接触负载基准（`CBLKernelBench --contact-only`）在 1 / 2 / 4 / 8 线程下逐角色状态哈希逐位一致。
 
-### 6.4 实测与门槛纪律
+### 6.4 预算与基准
 
-- 预算：规范 §14.2 的 P0 每角色 ≤ 0.15 ms/tick（含多形状扫掠 + 8 探针 + 仲裁 + 力加总）。
+- 预算：位移层增量与 P0–P3 分级的唯一出处是规范 §14.2，本文不复制数字。
 - 基准：`Bench/ContactLoadBench.cpp`（64 角色 × 8 探针 × 4 次扫掠 / 角色 / tick，斜坡 + 阶梯 + 碎石）。
-- 门槛纪律：永远打印实测；默认从不失败，只有显式传入 `--enforce-contact-gate` 且实测 > 3× 预算时返回非零。
-  CI 机器噪声大、CPU 代差可达一个数量级，默认硬失败会把「机器慢」误报成「代码退化」。
-- ctest 里注册为 `CBLKernelBenchContact`（`--contact-only`，可容忍失败的 smoke）。
-- 宿主侧预算的完整口径与测量方法见 [PerformanceBudget.md](PerformanceBudget.md)。
+- ctest 里注册为 `CBLKernelBenchContact`（`--contact-only`，**默认恒返回 0**，可容忍失败的 smoke）。
+- 门槛纪律与宿主侧预算的完整口径、测量方法见 [PerformanceBudget.md](PerformanceBudget.md) §6。
 
 ## 7. 验证边界：N1–N21 端到端 vs 单元层
 
@@ -358,7 +355,7 @@ Unity `FixedUpdate` 50 Hz、Godot 60 Hz、Unreal substep ~1/60 s 都只是宿主
 | 快照段全序 / 溢出 | 否，单元层（`ContactContractTest`） | 与几何无关，端到端只是重复 |
 | 仲裁 §10.3 裁决 | 否，单元层（`AuthorityArbitrationTest`） | 同上 |
 | POD 逐字节 | 否，单元层（`PodPaddingTest`） | 同上 |
-| 定点舍入路径 | 否，单元层（`FixedGoldenVectorTest` / `ErrorBudgetTest`） | 端到端不引入新的舍入路径 |
+| 定点舍入路径 | 否，单元层（`IntegratorTest` 的定点类型化用例 / `ErrorBudgetTest`） | 端到端不引入新的舍入路径 |
 
 N11 的实现口径提醒：`AggregateSupport` 在 `HysteresisSteps ≥ 2` 时会把上一帧的接触（`Retained`）
 也纳入聚合，因此「聚合法线落在本帧接触锥内」只有在关闭迟滞（`HysteresisSteps = 1`）或把上一帧接触

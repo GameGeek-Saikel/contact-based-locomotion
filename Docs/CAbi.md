@@ -15,12 +15,15 @@ C++ 没有稳定 ABI，Unity 的 `[DllImport]`、Godot GDExtension、Unreal 插�
 
 | 交付物 | 位置 | 作用 |
 |---|---|---|
-| C 头文件 | `Cbl/Abi/CblAbi.h` | 合法 C11：POD（Plain Old Data，纯数据）镜像类型、`ECblStatus`、版本 / 尺寸自描述、16 个 `cbl_*` 函数 |
+| C 头文件 | `Cbl/Abi/CblAbi.h` | 合法 C11：POD（Plain Old Data，纯数据）镜像类型、`CblStatus`、版本 / 尺寸自描述、16 个 `cbl_*` 函数 |
 | 转发实现 | `Cbl/Abi/CblAbi.cpp` | 校验 `struct_size` / 指针 / 计数 → 映射到内核 POD → 调用既有纯函数 → 映射回 POD；`static_assert` 冻结布局 |
 | C 编译单元 | `Test/Capi/cbl_abi_c_test.c` | 由 **C 编译器**编译的烟雾测试，证明头文件是合法 C |
 | 一致性回归 | `Test/Capi/CblAbiTest.cpp` | C ABI 与 C++ 逐位一致、错误码矩阵、快照 / 仲裁 / 符号清单（`SymbolTableIsComplete` 断言恰好 16 个符号） |
 
 每个 `cbl_*` 只是既有纯函数的转发，**结果与 C++ 路径逐位一致**；不存在第二套物理。
+
+C++ 宿主不要走这层门面：公开 C++ API 的总入口是 `<Cbl/Cbl.h>`。本文件与 `CblAbi.h` 只服务
+非 C++ 消费者——它们包含 `<Cbl/Abi/CblAbi.h>`，那是稳定的二进制接口。
 
 ## 2. 版本与尺寸自检（启动期三步）
 
@@ -28,9 +31,9 @@ C++ 没有稳定 ABI，Unity 的 `[DllImport]`、Godot GDExtension、Unreal 插�
    `CBL_ABI_VERSION_*` 对照，或直接调用 `cbl_check_abi_version(CBL_ABI_VERSION_CURRENT)`。
    **主版本必须相同**；次版本与补丁号不参与拒绝，只追加的演进由 `struct_size` 兜底。
 2. **查 struct_size**：每个**调用边界**结构体首字段是 `size_t struct_size`（调用方填 `sizeof`），
-   库内校验 `struct_size >= 期望值`，不匹配返回 `ECblStatus_StructSizeMismatch`，
+   库内校验 `struct_size >= 期望值`，不匹配返回 `CblStatus_StructSizeMismatch`，
    **绝不按错误尺寸读取**。嵌套的镜像类型（如 `CblCanonicalState`）不带 `struct_size`，
-   尺寸用 `cbl_get_struct_size(kind)` 查询（`ECblStructKind` 共 31 个合法 kind）。
+   尺寸用 `cbl_get_struct_size(kind)` 查询（`CblStructKind` 共 31 个合法 kind）。
 3. **空接触回归**：用默认输入跑一次 `cbl_step`，把 `cbl_hash_state` 的结果与构建期发布的黄金常量对照；
    开发期可直接与 C++ `Physics::Step` 对拍。
 
@@ -42,9 +45,9 @@ static int cbl_startup_check(void)
 {
     CblStepInput input;
     CblStepResult result;
-    if (cbl_check_abi_version(CBL_ABI_VERSION_CURRENT) != ECblStatus_Ok) { return -1; }
-    if (cbl_get_struct_size(ECblStructKind_CanonicalState) != sizeof(CblCanonicalState)) { return -1; }
-    if (cbl_get_struct_size(ECblStructKind_ContactSolveInput) != sizeof(CblContactSolveInput)) { return -1; }
+    if (cbl_check_abi_version(CBL_ABI_VERSION_CURRENT) != CblStatus_Ok) { return -1; }
+    if (cbl_get_struct_size(CblStructKind_CanonicalState) != sizeof(CblCanonicalState)) { return -1; }
+    if (cbl_get_struct_size(CblStructKind_ContactSolveInput) != sizeof(CblContactSolveInput)) { return -1; }
 
     memset(&input, 0, sizeof(input));
     memset(&result, 0, sizeof(result));
@@ -53,7 +56,7 @@ static int cbl_startup_check(void)
     input.Delta.Numerator = 1U;
     input.Delta.Denominator = 60U;
     input.Medium.Gravity = 9.81;
-    if (cbl_step(&input, &result) != ECblStatus_Ok) { return -1; }
+    if (cbl_step(&input, &result) != CblStatus_Ok) { return -1; }
     return (cbl_hash_state(&result.State, 0U) == CBL_GOLDEN_EMPTY_STEP_HASH) ? 0 : -1;
 }
 ```
@@ -76,14 +79,14 @@ static int cbl_startup_check(void)
 
 | 返回码 | 触发条件 |
 |---|---|
-| `ECblStatus_Ok` | 成功 |
-| `ECblStatus_NullArgument` | 必需的指针为空（输入 / 输出 / 计数 / 结果指针） |
-| `ECblStatus_StructSizeMismatch` | `struct_size` 小于本库期望值 |
-| `ECblStatus_AbiVersionMismatch` | `cbl_check_abi_version` 的主版本不一致 |
-| `ECblStatus_CountOutOfRange` | 计数 / 下标超上限（仲裁 > 32、支撑接触 > 32、快照 actor 越界） |
-| `ECblStatus_BufferTooSmall` | 仲裁输出缓冲容量 < 候选数 |
-| `ECblStatus_InvalidArgument` | 内核逐条校验拒绝（细节看 `cbl_arbitrate_ex` 的 `FirstError`） |
-| `ECblStatus_InternalError` | 预留：不应发生 |
+| `CblStatus_Ok` | 成功 |
+| `CblStatus_NullArgument` | 必需的指针为空（输入 / 输出 / 计数 / 结果指针） |
+| `CblStatus_StructSizeMismatch` | `struct_size` 小于本库期望值 |
+| `CblStatus_AbiVersionMismatch` | `cbl_check_abi_version` 的主版本不一致 |
+| `CblStatus_CountOutOfRange` | 计数 / 下标超上限（仲裁 > 32、支撑接触 > 32、快照 actor 越界） |
+| `CblStatus_BufferTooSmall` | 仲裁输出缓冲容量 < 候选数 |
+| `CblStatus_InvalidArgument` | 内核逐条校验拒绝（细节看 `cbl_arbitrate_ex` 的 `FirstError`） |
+| `CblStatus_InternalError` | 预留：不应发生 |
 
 无错误通道的例外只有两个：`cbl_hash_state` / `cbl_hash_snapshot` 空指针返回 `0`，
 `cbl_get_struct_size` 未知 kind 返回 `0`。
@@ -122,7 +125,7 @@ internal static extern ulong cbl_hash_state(ref CblCanonicalState state, ulong s
 
 void StepCharacter(const CblStepInput& in, CblStepResult& out)
 {
-    if (cbl_step(&in, &out) != ECblStatus_Ok) { return; }
+    if (cbl_step(&in, &out) != CblStatus_Ok) { return; }
     // out.State.PositionX 等单位是 1/4096 m，送入引擎前除以 CBL_POSITION_SCALE。
 }
 ```
@@ -146,17 +149,18 @@ Step(&Input, &Result);   // Unreal 的 1 uu = 1 cm，送入前按 HostConvention
 - **池的物理写入顺序**：快照字节与 `ContentHash` 已与写入顺序无关，因此它不是 ABI 合约的一部分。
 - **函数指针回调**：当前没有宿主回调；内核不做几何查询，也不需要分配器回调。
 
-## 8. 布局与常量是怎么锁住的
+## 8. 布局与常量的契约
+
+镜像类型的尺寸 / 偏移如何被 `static_assert` 冻结、垃圾背景填充守卫如何证明无隐式填充、
+快照如何做「同地址、两种视图」的零拷贝，属于实现侧留痕，见
+[ImplementationNotes.md](ImplementationNotes.md) §16；本节只列绑定方需要知道的契约。
 
 | 机制 | 做法 |
 |---|---|
-| 尺寸与偏移 | 每个镜像类型都有 `static_assert` 冻结尺寸与关键字段偏移（`CblCanonicalState` 必须 48 B） |
-| 无隐式填充 | 垃圾背景填充守卫：31 个镜像 / 信封（含 5 个调用边界信封与 37,928 B 快照）在 0xCD / 0xAB 背景下逐位相同 |
 | `struct_size` 的作用域 | 只在调用边界信封（`CblStep{Input,Result}` / `CblContactSolve{Input,Result}` / `CblArbitrationReport`）；POD 镜像不带，用 `cbl_get_struct_size(kind)` 自检；校验用 `>=` 以接受更新的绑定 |
 | 快照 | 默认容量 `CblCollisionSnapshot` 与 `CollisionSnapshotT<64, 512>` 逐位一致，尺寸由 `cbl_snapshot_bytes` 给出，内容由 `SchemaVersion` 校验 |
 | 枚举字段 | C 枚举通常是 `int`，会破坏布局：镜像字段一律用固定宽度整数，值域枚举单独 `typedef` 供传值 |
 | 导出宏 | `CBL_API` 的 `visibility("default")` 只在非 Windows 且定义 `CBL_ABI_SHARED` 时展开（否则 clang-cl 报 `-Wignored-attributes` ⇒ `/WX` 失败）；默认静态库为空 |
-| 快照零拷贝 | 对 `CblCollisionSnapshot` 做「同地址、两种视图」重解释以避免逐接触 38 KB 拷贝；布局由 `static_assert` 逐字段冻结，非 MSVC 内核目标以 `-fno-strict-aliasing` 兜底严格别名，回归锁是测试里的 `memcmp == 0` |
 | 错误码映射 | `Arbitrate` 的 `NullInput→NullArgument`、`CountOverflow→CountOutOfRange`、`BufferTooSmall→BufferTooSmall`、逐条校验拒绝 → `InvalidArgument`（细节在 `cbl_arbitrate_ex` 的 `FirstError`） |
 | 版本 | ABI 0.1.0；`cbl_check_abi_version` 只要求主版本相同，次 / 补丁宽松，只追加的演进由 `struct_size` 兜底 |
 | 额外两个函数 | `cbl_check_abi_version`（否则 `AbiVersionMismatch` 不可达）与 `cbl_arbitrate_ex`（暴露内核 `ArbitrationReport`） |

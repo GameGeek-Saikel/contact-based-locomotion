@@ -4,7 +4,7 @@
 > **权威性**：说明性——门禁脚本是权威实现；本文只说明口径、版本基线与坑。
 > **状态**：三条本地门禁（MSVC、clang-cl、格式化）与 CI 的 sanitizers 作业均已接入。
 > **最后核对**：2026-09-28，对照 `Scripts/`、`.github/workflows/ci.yml` 与 `CMake/CBLHelpers.cmake`。
-> **相关文档**：测试与用例数 [Testing.md](Testing.md)、依赖白名单 [Dependencies.md](Dependencies.md)。
+> **相关文档**：测试与验收 [Testing.md](Testing.md)、依赖白名单 [Dependencies.md](Dependencies.md)。
 > **维护约定**：门禁版本基线（LLVM 版本、PyPI 包版本）变化时必须同时更新本文与脚本注释。
 
 ## 1. 为什么本地要两条编译门禁
