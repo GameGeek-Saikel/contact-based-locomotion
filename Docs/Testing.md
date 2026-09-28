@@ -20,10 +20,10 @@
 ## 1. 运行方式与数字口径
 
 ```powershell
-# MSVC 门禁：配置 + 构建 + 测试（自动导入 MSVC 环境；依赖已入库，不需要联网）
+# MSVC 门禁：配置 + 构建 + 测试（自动导入 MSVC 环境；首次配置会拉取依赖，需要联网）
 pwsh -ExecutionPolicy Bypass -File Scripts/build.ps1 -Action All
 
-# clang 门禁：与 CI 的 GCC/clang 同口径的 GNU 严格集，覆盖 Cbl/ + Test/ + Bench/
+# clang 门禁：与 CI 的 GCC/clang 同口径的 GNU 严格集，覆盖 Cbl/ + Test/ + Bench/ + Demo/（Demo 只编译）
 pwsh -ExecutionPolicy Bypass -File Scripts/build-clang.ps1 -Action All
 
 # 只跑测试（需要 CMake 官方发行版的 ctest 在 PATH 上）
