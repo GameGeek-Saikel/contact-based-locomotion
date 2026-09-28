@@ -1,0 +1,129 @@
+# 内核架构
+
+> **适用范围**：`Cbl/`（引擎无关内核）与 `Demo/Host/Geometry`（参考几何适配器）的模块划分、依赖方向、不变量与实现进度。
+> **权威性**：说明性——解释现状；模块边界与不变量的**规范条款**在 [CBL架构实现规范.md](../CBL架构实现规范.md) §2、§16。
+> **状态**：M0 全部模块已落地并通过退出门槛（B1–B7）；未实现部分见 [Roadmap.md](Roadmap.md)。
+> **最后核对**：2026-09-28，逐条对照 `Cbl/` 目录与 `Test/Framework/KernelDependencyTest.cpp`。
+> **相关文档**：数值口径 [NumericModel.md](NumericModel.md)、宿主接入 [HostIntegration.md](HostIntegration.md)、测试 [Testing.md](Testing.md)。
+> **维护约定**：模块目录变更是契约变更：先改规范 §16.2，再改代码，最后回来更新本文的依赖表。
+
+## 1. 定位
+
+`Cbl/` 是引擎无关的位移内核：只吃定标整数与值语义的 POD（Plain Old Data，纯数据），不依赖引擎、图形、文件系统、挂钟，
+也不做几何查询。宿主在自己的物理世界里完成 broadphase / narrowphase，把结果整理成
+`CollisionSnapshot` 交给内核；内核返回新的规范化状态与账本。
+
+内核的求解接口是纯函数：`Physics::Step(const StepInput&) -> StepResult`。**规范化状态是位移的唯一真值来源**，
+没有就地修改接口，也没有全局可变状态。
+
+## 2. 分层与数据流
+
+```
+宿主 ECS 查询
+      ↓ Contacts::ProbeRequestBatch（按探针批量，宿主在自家物理世界里查询）
+Contacts::CollisionSnapshot（宿主写、内核只读：扁平热 / 冷池 + 每 actor 索引，两级确定性截断）
+      ↓ Contacts::BuildContactBudget（规范 §9.4：参与集两帧迟滞 → 逐点 N_k、F_traction = Σ μ_k·N_k）
+      ↓ Contacts::SolveContacts（规范 §9.9）
+            主动通道 JActive：grant 授权冲量，过 Physics::ProjectEnergy（含制动优先）
+            被动通道 JPassive：法向 + 摩擦约束反力，不过功率预算
+      ↓ Contacts::ContactWrench（J/T 与两通道分量）/ ContactLedger（两通道、α、能量）
+      ↓ J_int = JActive + JPassive（恒按 ContactKey 升序归约）
+Physics::CanonicalState（值语义，48 字节）
+Physics::StepAuthorized（主动已投影、被动不投影；与 Step 除投影外逐位相同）
+      → 工位层 Physics::{WorkingState, FixedWorkingState}
+      → ① 瞬时冲量  ② 持续加速度  ③ 隐式阻尼  → 梯形位移（逐项精确分解）
+      ↓ EffectiveVelocity × dt（本 tick 期望位移）
+Contacts::Slide 扫掠状态机（SlideCommand → 宿主扫掠 → SweepHit → ContinueSlide：τ 子步 + 投影 + 台阶 + 去穿透）
+      ↓ DisplacementLedger + 超限裁剪诊断        ↓ TeleportEvent（置位 + 终点结论 + 重钳制 + speedPolicy）
+Physics::CanonicalState + 工位层
+      ↓ Replay::{StateHash, ReplayFrame} / 黄金向量
+```
+
+工位层只承载 tick 内的高精度值与残差；它是模拟状态的一部分，回滚时必须一起快照
+（`Rollback` 测试覆盖）。
+
+## 3. 模块与依赖
+
+`Cbl/` 下每个模块的**头文件与实现同目录**，目录名即命名空间段：
+
+| 模块 | 命名空间 | 内容 |
+|---|---|---|
+| `Math/` | `Cbl::Kernel::Math` | 量子表与误差解析式、浮点 ↔ 定标整数转换、定点算术、标量别名 |
+| `Physics/` | `Cbl::Kernel::Physics` | 规范化状态与状态算子、浮点与定点工位层、介质参数、能量预算、两条积分器 |
+| `Contacts/` | `Cbl::Kernel::Contacts` | 接触契约与快照、探针请求、宿主坐标约定、支撑判定与支撑帧、接触预算、冲量求解、对等耦合、collide-and-slide |
+| `Locomotion/` | `Cbl::Kernel::Locomotion` | 位移权威授权与四条仲裁规则、输入快照 |
+| `Replay/` | `Cbl::Kernel::Replay` | XXH64 封装、显式字段序状态哈希、回放帧 |
+| `Ecs/` | `Cbl::Kernel::Ecs` | 组件编号与契约表、系统契约表与校验 |
+| `Time/` | `Cbl::Kernel::Time` | 提交率配置、物理率与闭式整数调度、tick 时钟 |
+| `Abi/` | `Cbl::Kernel::Abi`（对外为 C 符号） | 稳定 C ABI 门面，见 [CAbi.md](CAbi.md) |
+
+`Demo/Host/Geometry/` 是宿主侧参考适配器（命名空间 `Cbl::Host::Geometry`，CMake 目标 `CBL::HostGeometry`），
+不含 GPU 与第三方，由 `CBL_BUILD_KERNEL` 门控，供 Demo、宿主一致性套件与基准共用。
+
+**依赖方向**（箭头指向被依赖方，禁止反向）：
+
+```
+Abi        → Math / Physics / Contacts / Locomotion / Replay / Time / Ecs
+Contacts   → Math, Replay（内容哈希走既有 XXH64 通道）
+Contacts/Solve → Physics（ProjectEnergy / Step / StepAuthorized）, Locomotion（AuthorityGrant::GateMask）
+Contacts/Slide → Physics（TeleportEvent 的规范化回写）, Time（恒定物理步长）
+Locomotion → Physics（门控语义复用 EContactKind）, Math
+Ecs        → Physics / Locomotion（组件契约只引用它们的类型）
+Replay     → Physics
+Physics    → Math / Time
+Math, Time → （无内核内依赖）
+```
+
+三条硬约束：
+
+1. `Abi/` 是最外层门面：任何内核核心模块都**不得** include `Abi/`；只有 `CblAbi.cpp` 允许对镜像类型
+   与内核类型做零拷贝布局重解释（非 MSVC 内核目标以 `-fno-strict-aliasing` 编译兜底）。
+2. `Math/` 与 `Time/` 不依赖上层模块；`Math/` 不依赖任何其它内核模块。
+3. 内核整体不依赖 `Demo/`、图形、文件系统与挂钟；第三方只允许白名单内的 CNL 与 xxHash
+   （见 [Dependencies.md](Dependencies.md)）。
+
+以上边由 `Test/Framework/KernelDependencyTest.cpp` 与配置期的静态检查共同守住；新增依赖边
+必须先改本节与规范 §16.3。
+
+## 4. 不变量
+
+| # | 不变量 | 保障方式 |
+|---|---|---|
+| 1 | 位移只有一个来源（`CanonicalState`） | 值语义 API + 无就地修改接口 + 无全局可变状态（静态检查） |
+| 2 | `CanonicalState` 恒为 48 字节、8 字节对齐、无隐式填充 | 显式保留字段 + `static_assert` + 偏移断言 |
+| 3 | 速率非负；方向退化时速度归零或回退 +X | `ClampSpeed` / `NormalizeDirection` 的契约与测试 |
+| 4 | 重锁只作用于速率与角速度 | `RelockDown` 的输入结构 + 专项测试 |
+| 5 | 求解是纯函数 | 交错运行 == 串行运行；回滚重放逐位一致 |
+| 6 | 交换格式与内存布局解耦 | 显式小端序列化 + 字节往返测试 |
+| 7 | 物理更新率恒定且可配；提交率与渲染帧率不改变轨迹 | 闭式整数调度 + 梯形（Verlet）位置积分（专项测试断言） |
+| 8 | 同一内容 ⇒ 逐位相同字节（POD 无隐式填充） | 垃圾背景填充守卫（`PodPadding`）+ 快照整字节确定性 |
+
+## 5. 执行阶段与实现状态
+
+阶段编号与顺序键由 `Ecs::SystemTable` 定义，执行顺序 = 按 `(Stage, OrderKey)` 升序，
+**与注册顺序无关**。当前表里登记了 4 条内核系统：
+
+| 阶段 | 已登记系统 | 状态 |
+|---|---|---|
+| Input | `MergeInputSnapshot`(10) | 契约已定义；归并实现属 M1 |
+| Intent / Animation | — | 属 M2 |
+| Authority | `Locomotion::Arbitrate`（§10.3 四条规则 + §10.2 一致性校验） | 已实现；**未**注册为 ECS 系统 |
+| Contact | `Contacts::BuildContactBudget`(10) → `Contacts::SolveContacts`(20) → `Contacts::StepWithContacts`(30) | 已实现；**未**注册为 ECS 系统 |
+| Impulse | `ProjectEnergyBudget`(10) → `IntegrateMomentum`(20) → `RelockQuantizedState`(30) | 已实现 |
+
+分步交付的落地情况（B 编号沿用开发计划）：
+
+| 步 | 内容 | 状态 |
+|---|---|---|
+| B1 | 接触契约：快照布局、两级溢出、内容哈希与写入顺序无关 | 已落地 |
+| B2 | 权威授权与仲裁：四条裁决规则、合成模式、预算归属 | 已落地 |
+| B3 | 支撑判定与支撑帧：聚合法线、支撑多边形、迟滞、牵引基 | 已落地 |
+| B4 | 包含层 collide-and-slide：τ 子步、台阶、去穿透、`TeleportEvent` | 已落地 |
+| B5 | 接触预算、冲量求解（`JActive` / `JPassive`）、对等耦合三档 | 已落地 |
+| B6a | 稳定 C ABI 门面 | 已落地，见 [CAbi.md](CAbi.md) |
+| B6b | 参考几何适配器、三引擎约定映射、宿主一致性套件 | 已落地，见 [HostIntegration.md](HostIntegration.md) |
+| B7 | M0 退出门槛验收（搜索器攻击、连跳三档、D1–D5） | 已落地，见 [Testing.md](Testing.md) |
+| B8 | 定点工位层与跨平台黄金向量 | 已落地：定点路径 + 黄金向量；CI 在三个系统上比对同一哈希 |
+
+尚未实现的内核能力（`LocomotionPattern`、`TractionBlend`、介质与转向曲线表、`ForcedMomentum` 账本登记、
+接触 QP 与下采样）不在本文展开，清单见 [Roadmap.md](Roadmap.md)。

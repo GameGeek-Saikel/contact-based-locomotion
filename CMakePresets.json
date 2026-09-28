@@ -10,7 +10,7 @@
       "name": "dev",
       "displayName": "Dev (RelWithDebInfo)",
       "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/out/dev",
+      "binaryDir": "${sourceDir}/Build/out/dev",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_CXX_STANDARD": "20",
@@ -24,7 +24,7 @@
       "name": "debug",
       "inherits": "dev",
       "displayName": "Dev (Debug)",
-      "binaryDir": "${sourceDir}/build/out/debug",
+      "binaryDir": "${sourceDir}/Build/out/debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
@@ -33,7 +33,7 @@
       "name": "release",
       "inherits": "dev",
       "displayName": "Dev (Release)",
-      "binaryDir": "${sourceDir}/build/out/release",
+      "binaryDir": "${sourceDir}/Build/out/release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }

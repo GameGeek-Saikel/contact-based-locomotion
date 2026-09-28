@@ -46,7 +46,7 @@ option(CBL_DISABLE_RTTI "在内核目标上关闭 RTTI（手册 5.2）" ON)
 option(CBL_STRICT_FP "在内核目标上钉死浮点纪律：关闭 FMA 收缩与快速数学" ON)
 
 # ===== 第三方依赖地址 =====
-# 默认使用 HTTPS；受限网络下可用 scripts/build.ps1 -SshGit 切到 SSH 地址。
+# 默认使用 HTTPS；受限网络下可用 Scripts/build.ps1 -SshGit 切到 SSH 地址。
 set(CBL_GOOGLETEST_REPOSITORY "https://github.com/google/googletest.git" CACHE STRING "GoogleTest 仓库地址")
 set(CBL_GOOGLETEST_TAG "v1.18.0" CACHE STRING "GoogleTest 版本标签")
 set(CBL_SDL3_REPOSITORY "https://github.com/libsdl-org/SDL.git" CACHE STRING "SDL3 仓库地址")
@@ -75,20 +75,21 @@ if(CBL_BUILD_TESTS)
 endif()
 
 if(CBL_BUILD_KERNEL)
-    add_subdirectory(core)
+    add_subdirectory(Cbl)
 
-    # 宿主参考几何适配器：独立于 CBL_BUILD_DEMO，供 Demo、宿主一致性套件与基准共用。
-    add_subdirectory(host/geometry)
+    # 宿主参考几何适配器：位于 Demo 下，但由 CBL_BUILD_KERNEL 而非 CBL_BUILD_DEMO 门控，
+    # 因为宿主一致性套件、验收套件与基准都要用它，而 CI 的 tests 作业是 CBL_BUILD_DEMO=OFF。
+    add_subdirectory(Demo/Host/Geometry)
 endif()
 
 if(CBL_BUILD_TESTS)
-    add_subdirectory(test)
+    add_subdirectory(Test)
 endif()
 
 if(CBL_BUILD_DEMO)
-    add_subdirectory(demo)
+    add_subdirectory(Demo)
 endif()
 
 if(CBL_BUILD_BENCH)
-    add_subdirectory(bench)
+    add_subdirectory(Bench)
 endif()

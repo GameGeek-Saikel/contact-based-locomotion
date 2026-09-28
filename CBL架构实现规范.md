@@ -1,11 +1,11 @@
 # CBL 架构与实现规范
 
-> **适用范围**：CBL 内核（`core/`）的架构、数据契约、算法、时序、预算与验收标准；与引擎无关，执行平台覆盖 UE5 / Unity / 自研。
+> **适用范围**：CBL 内核（`Cbl/`）的架构、数据契约、算法、时序、预算与验收标准；与引擎无关，执行平台覆盖 UE5 / Unity / 自研。
 > **权威性**：规范性——本仓库唯一的规范文档。其余文档只做解释、记录或汇总，与本文冲突时以本文为准。
-> **状态**：M0 内核已通过退出门槛验收（§18）；M1–M4 的边界与未决项见 [docs/Roadmap.md](docs/Roadmap.md)。
+> **状态**：M0 内核已通过退出门槛验收（§18）；M1–M4 的边界与未决项见 [Docs/Roadmap.md](Docs/Roadmap.md)。
 > **最后核对**：2026-09-28，对照工作树（commit c051f74）。
-> **相关文档**：文档入口 [docs/00-index.md](docs/00-index.md)、术语 [docs/Glossary.md](docs/Glossary.md)、实现留痕 [docs/ImplementationNotes.md](docs/ImplementationNotes.md)。
-> **维护约定**：规范只写「必须怎样」；实现在规范沉默处的选择写进 ImplementationNotes，尚未定稿的写进 Roadmap，度量数字只写在 [docs/Testing.md](docs/Testing.md)。
+> **相关文档**：文档入口 [Docs/00-index.md](Docs/00-index.md)、术语 [Docs/Glossary.md](Docs/Glossary.md)、实现留痕 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)。
+> **维护约定**：规范只写「必须怎样」；实现在规范沉默处的选择写进 ImplementationNotes，尚未定稿的写进 Roadmap，度量数字只写在 [Docs/Testing.md](Docs/Testing.md)。
 
 **CBL** = Contact-Based Locomotion（基于接触的移动）；**LDF** = Locomotion Description Format（移动描述格式）。
 
@@ -16,7 +16,7 @@
 - 第三部分 · 动画与性能：§13 动画接口、§14 性能预算。
 - 第四部分 · 数据与实现：§15 数据结构、§16 模块分解。
 - 第五部分 · 交付：§17 阶段划分、§18 验收标准、附录 A。
-- 实现中固化、规范尚未写清的语义：见 [docs/ImplementationNotes.md](docs/ImplementationNotes.md)；待办与待补条款：见 [docs/Roadmap.md](docs/Roadmap.md)。
+- 实现中固化、规范尚未写清的语义：见 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)；待办与待补条款：见 [Docs/Roadmap.md](Docs/Roadmap.md)。
 
 ---
 
@@ -158,7 +158,7 @@
 | D2 | 同一输入序列重复 N 次产出相同状态序列 |
 | D3 | 渲染帧率与画质设置变化时位移结果保持相同 |
 | D4 | 仲裁结果与 system 注册顺序无关 |
-| D5 | `core/` 可在无引擎环境编译并跑完全部内核测试 |
+| D5 | `Cbl/` 可在无引擎环境编译并跑完全部内核测试 |
 
 ### 5.3 范围外项
 
@@ -235,7 +235,7 @@ else:
 > 与最初条文的差异：位置积分由半隐式欧拉的 $p \mathrel{+}= v_{new}\,dt$ 改为
 > $p \mathrel{+}= \tfrac{1}{2}(v_{old}+v_{new})\,dt$。恒定加速度下新形式**解析精确**，
 > 因此自由落体与跳跃弧线的结果**与物理更新率无关**，而旧形式的结果线性依赖 $dt$
-> （60 Hz 与 240 Hz 会给出不同跳跃高度）。§7.3 的偏差表随之作废，见 [docs/ImplementationNotes.md](docs/ImplementationNotes.md) §14.2。
+> （60 Hz 与 240 Hz 会给出不同跳跃高度）。§7.3 的偏差表随之作废，见 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md) §14.2。
 
 $$v \leftarrow \frac{v}{1 + k\,dt}$$
 
@@ -1283,9 +1283,9 @@ $$\text{健康度} = \frac{\text{代码累计位移}}{\text{动画距离曲线�
 | A-3 | 每 tick 分配与状态写入量 | B / tick / 角色 | 位移层与动画层分别统计 |
 | A-4 | 接触探针次数 + 力加总耗时 | 次 + ms / 帧 | 常规路径与 slide / climb / 多足路径分别测量（后者为常规路径的 2–3 倍） |
 
-**测量工具**：`bench/`（配置 `-DCBL_BUILD_BENCH=ON`）给出单步成本、AoS（结构体数组，Array of Structs）批量吞吐（含等效带宽）、
+**测量工具**：`Bench/`（配置 `-DCBL_BUILD_BENCH=ON`）给出单步成本、AoS（结构体数组，Array of Structs）批量吞吐（含等效带宽）、
 多线程扩展性与「线程数不改变结果」的位一致性判定。测量方法与宿主侧预算见
-[docs/PerformanceBudget.md](docs/PerformanceBudget.md)，实测数字见 [docs/Testing.md](docs/Testing.md)。
+[Docs/PerformanceBudget.md](Docs/PerformanceBudget.md)，实测数字见 [Docs/Testing.md](Docs/Testing.md)。
 
 ### 14.2 位移层预算
 
@@ -1338,7 +1338,7 @@ $$\text{健康度} = \frac{\text{代码累计位移}}{\text{动画距离曲线�
 **并行化**：位移求解按角色独立并行，满足固定迭代顺序、无共享状态、`CollisionSnapshot` 只读三项条件。
 
 **已移出的内容**：动画层预算、内存与压缩预算、测量方法三节（Unreal 侧数据与工具链）已移出规范，见
-[docs/PerformanceBudget.md](docs/PerformanceBudget.md)。§14.2 的 P0–P3 分级与位移层增量仍是
+[Docs/PerformanceBudget.md](Docs/PerformanceBudget.md)。§14.2 的 P0–P3 分级与位移层增量仍是
 §17（M1）与 §18（S7）的验收依据。
 
 ---
@@ -1485,7 +1485,7 @@ LdfDocument {
 
 ```
 CBL/
-  core/
+  Cbl/
     fixed/         // 定点向量、量化、查表三角
     state/         // MomentumState, 量化, 重锁
     authority/     // 状态层, 仲裁, 四条规则
@@ -1503,34 +1503,37 @@ CBL/
   debug/
     probe_view/    // 逐脚探针可视化
     replay/        // 录制回放
-  test/
+  Test/
 ```
 
-**已落地布局**（模块名即命名空间名；宿主适配器独立于 Demo，见 §16.3）：
+**已落地布局**（宿主适配器与 Demo 同树，但由 `CBL_BUILD_KERNEL` 门控，见 §16.3）：
 
 ```
-core/
-  Cbl/          头文件与实现同目录：一个模块一个目录，.h 与 .cpp 并排
-    Math/       量子表、量化、定点基本操作、标量别名
-    Physics/    规范化状态与状态算子、工位层、介质、
-                能量预算、浮点与定点两条积分器
-    Contacts/   接触契约、快照、探针请求、宿主坐标约定、
-                支撑帧、接触预算、冲量求解、对等耦合、
-                包含层 collide-and-slide
-    Locomotion/ 权威授权与四条仲裁规则、输入快照
-    Replay/     稳定哈希、状态哈希、回放帧
-    Ecs/        ECS（实体-组件-系统）接入契约（组件编号与系统表）
-    Time/       提交率、物理率、闭式调度与时钟
-    Abi/        稳定 C ABI（应用二进制接口）门面
-host/geometry/   参考几何适配器（CBL::HostGeometry；Demo、宿主一致性套件与基准共用）
-demo/            3D 测试场景（SDL3 + OpenGL 3.3 core）
-test/            gtest 验收套件（套件清单与用例数见 docs/Testing.md）
-bench/           微基准（CBL_BUILD_BENCH=ON）：单步成本、AoS 吞吐、多线程扩展性
+Cbl/              引擎无关内核；构建期包含根是仓库根，安装期是 <prefix>/include/
+  Core/           移动控制本体：认识「移动」这件事的模块
+    Contacts/     接触契约、快照、探针请求、宿主坐标约定、
+                  支撑帧、接触预算、冲量求解、对等耦合、
+                  包含层 collide-and-slide
+    Locomotion/   权威授权与四条仲裁规则、输入快照
+    Physics/      规范化状态与状态算子、工位层、介质、
+                  能量预算、浮点与定点两条积分器
+    Replay/       稳定哈希、状态哈希、回放帧
+    Time/         提交率、物理率、闭式调度与时钟
+  Math/           通用数值，不认识「移动」：量子表、量化、定点基本操作、标量别名
+  Ecs/            ECS（实体-组件-系统）接入契约（组件编号与系统表）
+  Abi/            稳定 C ABI（应用二进制接口）门面
+Demo/             参考宿主 + 3D 测试场景（SDL3 + OpenGL 3.3 core）
+  Host/Geometry/  参考几何适配器（CBL::HostGeometry），不参与安装
+Test/             gtest 验收套件（套件清单与用例数见 Docs/Testing.md）
+Bench/            微基准（CBL_BUILD_BENCH=ON）：单步成本、AoS 吞吐、多线程扩展性
+CMake/ Scripts/ Tools/ Docs/ ThirdParty/   工程脚手架与第三方源码
 ```
 
 命名空间：`Cbl::Kernel::{Math, Physics, Contacts, Locomotion, Replay, Ecs, Time, Abi}`，
-宿主适配器为 `Cbl::Host::Geometry`。目录名与命名空间段一一对应；头文件路径形如
-`<Cbl/Contacts/Solve.h>`。构建期的包含根是 `core/`，安装期的包含根是 `<prefix>/include/`，
+宿主适配器为 `Cbl::Host::Geometry`。**`Core/` 只是目录上的分组，不是命名空间段**——
+`Cbl/Core/Contacts/` 里的类型仍然叫 `Cbl::Kernel::Contacts`；`Core/` 之下是认识「移动」的模块，
+`Math/`、`Ecs/`、`Abi/` 是与内核本体平级的通用件。头文件路径形如
+`<Cbl/Core/Contacts/Solve.h>`。构建期的包含根是仓库根，安装期的包含根是 `<prefix>/include/`，
 两期写的是同一行 `#include`；头与实现同目录，因此搬走一个模块只需要移动一个目录。
 **模块目录是稳定契约，具体头文件名不是**：同一模块内的头文件允许拆分或合并。
 
@@ -1544,9 +1547,9 @@ core   ✗→ host
 core   ✗→ data 的运行时可变部分
 ```
 
-`core/` 在无引擎环境下编译，并跑完全部内核测试。模块**内部**的依赖方向与禁止反向的边，
-由契约测试 `test/framework/KernelDependencyTest.cpp` 与静态检查共同守住，逐条列在
-[docs/KernelArchitecture.md](docs/KernelArchitecture.md)。
+`Cbl/` 在无引擎环境下编译，并跑完全部内核测试。模块**内部**的依赖方向与禁止反向的边，
+由契约测试 `Test/Framework/KernelDependencyTest.cpp` 与静态检查共同守住，逐条列在
+[Docs/KernelArchitecture.md](Docs/KernelArchitecture.md)。
 
 ### 16.4 内核公开 API
 
@@ -1566,7 +1569,7 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
 
 ### 16.5 ECS 接入契约（由本仓库定义）
 
-`core/` 不实现 ECS：实体、原型、查询与调度由各宿主引擎独立实现。内核只交付三样东西：
+`Cbl/` 不实现 ECS：实体、原型、查询与调度由各宿主引擎独立实现。内核只交付三样东西：
 
 - 组件契约表 `ComponentSchema`：编号、名字、字节大小、对齐、可平凡复制、标准布局、单位；
 - 系统契约表 `SystemTable`：阶段（`Input` / `Intent` / `Authority` / `Impulse` / `Contact` / `Animation`）、
@@ -1576,11 +1579,11 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
   ECS 后必须得到相同结果。
 
 `EComponentId` 只允许在 `Count` 之前追加：编号是回放文件与宿主映射表的版本依据。
-详见 [docs/EcsContract.md](docs/EcsContract.md)。
+详见 [Docs/EcsContract.md](Docs/EcsContract.md)。
 
 ### 16.6 实现侧补充与留痕（由本仓库定义）
 
-规范正文未写清、而实现已经冻结的语义，全部记在 [docs/ImplementationNotes.md](docs/ImplementationNotes.md)：
+规范正文未写清、而实现已经冻结的语义，全部记在 [Docs/ImplementationNotes.md](Docs/ImplementationNotes.md)：
 数值与 tick 率、接触预算与冲量求解、宿主接入前提、C ABI 设计决定。正文只保留五条结论：
 
 - 求解器提供浮点与定点两条路径：跨平台逐位一致由定点路径承担（状态演算全程整数），
@@ -1595,10 +1598,10 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
 - 位置积分采用梯形（Verlet）形式，恒定加速度下解析精确，因此**更新率不改变移动效果**；
   唯一仍与更新率有关的是事件时刻（步内事件按因果约定落在步首，位移误差 ≤ `|Δv|·dt`）。
 - 内核依赖白名单（CNL 定标算术、xxHash 稳定哈希）是对 §16.3「`core` 不依赖第三方」的修订，
-  依据「有经认证的实现就不自研」的复用策略；见 [docs/Dependencies.md](docs/Dependencies.md)。
+  依据「有经认证的实现就不自研」的复用策略；见 [Docs/Dependencies.md](Docs/Dependencies.md)。
 
 尚未在规范正文给出正式条款的条目（原「待规范补写」清单）、附录 B 的待定项与 M0–M4 的
-退出门槛清单，集中在 [docs/Roadmap.md](docs/Roadmap.md)。
+退出门槛清单，集中在 [Docs/Roadmap.md](Docs/Roadmap.md)。
 
 ---
 
@@ -1608,13 +1611,13 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
 
 | 阶段 | 交付物 | 退出门槛 |
 |---|---|---|
-| M0 内核 | `core/` 全模块 + 无引擎测试台 | 搜索器攻击测试通过；一致性 D1–D5 全过；三档连跳数值复现 |
+| M0 内核 | `Cbl/` 全模块 + 无引擎测试台 | 搜索器攻击测试通过；一致性 D1–D5 全过；三档连跳数值复现 |
 | M1 宿主接入 | 单宿主 Backend，替换速度模型，沿用现有动画 | 实机测出 A-1～A-4；位移层增量 ≤ +50% |
 | M2 接口对接 | 接通 §13.1 的四类感知量 + 脚滑 CI 指标 | 距离比指标报警生效；每角色总预算达标；P0–P3 分级生效 |
 | M3 非人形切片 | 六足与指定多肢体垂直切片 | 同一数据格式、零分支代码；推腿转向为涌现；四条硬约束生效 |
 | M4 数据规范 | LDF schema + 烘焙工具 + 编辑工具 | 同一 LDF 源文件可烘焙为不同宿主的运行时表 |
 
-范围外项（跨机器一致性、定点化、网络同步与回滚）由对应层在 `core/` 之上叠加。
+范围外项（跨机器一致性、定点化、网络同步与回滚）由对应层在 `Cbl/` 之上叠加。
 
 ## 18. 验收标准
 
@@ -1660,4 +1663,4 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
 | 动画 | 距离比报警阈值 | ±5% |
 | 动画 | 接触快照对齐 | 位移 tick 边界 |
 
-**附录 B · 待定项**已移出规范正文，见 [docs/Roadmap.md](docs/Roadmap.md)。
+**附录 B · 待定项**已移出规范正文，见 [Docs/Roadmap.md](Docs/Roadmap.md)。
