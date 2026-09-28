@@ -5,6 +5,8 @@
 # @file ci.yml
 # @brief 持续集成：跨平台构建与测试，并在 Windows 上验证 Demo 可编译。
 
+# 动作版本按 Node 24 运行时要求维护（2026-07 最新：checkout v7.0.1、setup-python v7.0.0；
+# 使用滚动大版本标签 v7 以自动获得补丁，避免 Node 20 弃用告警）。
 name: CI
 
 on:
@@ -22,7 +24,7 @@ jobs:
       matrix:
         os: [ ubuntu-latest, windows-latest, macos-latest ]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # 只用测试与框架目标，避免在无 GPU 的托管运行器上拉取渲染依赖。
       - name: Configure
@@ -49,7 +51,7 @@ jobs:
     name: Compile demo (windows-latest)
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Configure
         run: >
@@ -75,9 +77,9 @@ jobs:
     name: clang-format gate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -101,7 +103,7 @@ jobs:
     name: ASan + UBSan (kernel tests)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Configure
         run: >
