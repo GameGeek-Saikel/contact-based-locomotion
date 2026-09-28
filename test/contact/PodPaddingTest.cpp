@@ -24,6 +24,7 @@
  */
 
 #include <cbl/authority/AuthorityGrant.h>
+#include <cbl/capi/CblAbi.h>
 #include <cbl/contact/CollisionSnapshot.h>
 #include <cbl/contact/ContactBudget.h>
 #include <cbl/contact/ContactTypes.h>
@@ -169,5 +170,44 @@ namespace Cbl::Kernel::Tests
         ExpectNoImplicitPadding<Contact::PeerEdgeCorrection>("PeerEdgeCorrection");
         ExpectNoImplicitPadding<Contact::PeerBodyCorrection>("PeerBodyCorrection");
         ExpectNoImplicitPadding<Contact::PeerCouplingResult>("PeerCouplingResult");
+    }
+
+    // C ABI 门面（B6a）：镜像类型与调用边界信封都必须在垃圾背景下逐位相同。
+    //
+    // 信封（StepInput / StepResult / ContactSolveInput / ContactSolveResult / ArbitrationReport）首字段是
+    // struct_size，其后的载荷与内核结构体逐字段对齐；StepInput 的原生隐式对齐空洞由显式 Reserved0 吸收。
+    TEST(PodPadding, AbiTypes)
+    {
+        ExpectNoImplicitPadding<CblCanonicalState>("CblCanonicalState");
+        ExpectNoImplicitPadding<CblVelocityVector>("CblVelocityVector");
+        ExpectNoImplicitPadding<CblWorkingState>("CblWorkingState");
+        ExpectNoImplicitPadding<CblImpulseVector>("CblImpulseVector");
+        ExpectNoImplicitPadding<CblMediumResponse>("CblMediumResponse");
+        ExpectNoImplicitPadding<CblTickDelta>("CblTickDelta");
+        ExpectNoImplicitPadding<CblContactKey>("CblContactKey");
+        ExpectNoImplicitPadding<CblContactHot>("CblContactHot");
+        ExpectNoImplicitPadding<CblContactCold>("CblContactCold");
+        ExpectNoImplicitPadding<CblActorContactIndex>("CblActorContactIndex");
+        ExpectNoImplicitPadding<CblSnapshotCapacity>("CblSnapshotCapacity");
+        ExpectNoImplicitPadding<CblTractionBasis>("CblTractionBasis");
+        ExpectNoImplicitPadding<CblSupportFrame>("CblSupportFrame");
+        ExpectNoImplicitPadding<CblSupportPolicy>("CblSupportPolicy");
+        ExpectNoImplicitPadding<CblSupportContext>("CblSupportContext");
+        ExpectNoImplicitPadding<CblLocomotionTimeline>("CblLocomotionTimeline");
+        ExpectNoImplicitPadding<CblAuthorityGrant>("CblAuthorityGrant");
+        ExpectNoImplicitPadding<CblBudgetPoint>("CblBudgetPoint");
+        ExpectNoImplicitPadding<CblTractionAccount>("CblTractionAccount");
+        ExpectNoImplicitPadding<CblContactBudget>("CblContactBudget");
+        ExpectNoImplicitPadding<CblContactBudgetConfig>("CblContactBudgetConfig");
+        ExpectNoImplicitPadding<CblThrustLimit>("CblThrustLimit");
+        ExpectNoImplicitPadding<CblContactSolveConfig>("CblContactSolveConfig");
+        ExpectNoImplicitPadding<CblContactWrench>("CblContactWrench");
+        ExpectNoImplicitPadding<CblContactLedger>("CblContactLedger");
+        ExpectNoImplicitPadding<CblStepInput>("CblStepInput");
+        ExpectNoImplicitPadding<CblStepResult>("CblStepResult");
+        ExpectNoImplicitPadding<CblContactSolveInput>("CblContactSolveInput");
+        ExpectNoImplicitPadding<CblContactSolveResult>("CblContactSolveResult");
+        ExpectNoImplicitPadding<CblArbitrationReport>("CblArbitrationReport");
+        ExpectNoImplicitPadding<CblCollisionSnapshot>("CblCollisionSnapshot");
     }
 }  // namespace Cbl::Kernel::Tests

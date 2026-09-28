@@ -16,6 +16,7 @@ cbl_link_googletest(CBLFrameworkTests)
 if(CBL_BUILD_KERNEL)
     add_executable(CBLKernelTests
         authority/AuthorityArbitrationTest.cpp
+        capi/CblAbiTest.cpp
         contact/ContactBudgetTest.cpp
         contact/ContactContractTest.cpp
         contact/ImpulseSolveTest.cpp
@@ -50,4 +51,30 @@ if(CBL_BUILD_KERNEL)
     target_link_libraries(CBLKernelTests PRIVATE CBL::Kernel)
     cbl_apply_host_settings(CBLKernelTests)
     cbl_link_googletest(CBLKernelTests)
+
+    # C ABI 纯 C 编译单元烟雾测试：必须由 C 编译器编译，证明 CblAbi.h 是合法 C。
+    #
+    # 单独小目标的原因：/permissive- 之类的 C++ 专属开关在 C 编译下会触发 MSVC 的
+    # D9002 命令行告警（配合 /WX 直接失败），因此这里只加 C 侧需要的开关。
+    add_executable(CBLCAbiCSmoke capi/cbl_abi_c_test.c)
+    set_target_properties(CBLCAbiCSmoke PROPERTIES
+        C_STANDARD 11
+        C_STANDARD_REQUIRED ON
+        C_EXTENSIONS OFF
+        LINKER_LANGUAGE CXX
+    )
+    target_link_libraries(CBLCAbiCSmoke PRIVATE CBL::Kernel)
+    if(MSVC)
+        target_compile_options(CBLCAbiCSmoke PRIVATE /W4 /utf-8)
+        if(CBL_WARNINGS_AS_ERRORS)
+            target_compile_options(CBLCAbiCSmoke PRIVATE /WX)
+        endif()
+    else()
+        target_compile_options(CBLCAbiCSmoke PRIVATE -Wall -Wextra -Wpedantic)
+        if(CBL_WARNINGS_AS_ERRORS)
+            target_compile_options(CBLCAbiCSmoke PRIVATE -Werror)
+        endif()
+    endif()
+    add_test(NAME CBLCAbiCSmoke COMMAND CBLCAbiCSmoke)
+    set_tests_properties(CBLCAbiCSmoke PROPERTIES LABELS "kernel;capi")
 endif()

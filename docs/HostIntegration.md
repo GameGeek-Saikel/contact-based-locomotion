@@ -126,3 +126,130 @@ ContactCold       ColdPool[MaxContacts];   // 与热区同索引配对
 ## 6. 接触预算与力加总（B6 补齐）
 
 ## 7. 调试与可视化（B6 补齐）
+
+## 8. C ABI（B6a）
+
+内核是 C++ API（命名空间 `Cbl::Kernel::...`、模板化快照 `CollisionSnapshotT<A, C>`）。C++ 没有稳定 ABI，
+Unity `[DllImport]`、Godot GDExtension、Unreal 插件与 Rust 都绑不上。B6a 因此加了一层**薄薄的原生 C 门面**，
+不重写内核：
+
+| 交付物 | 位置 | 作用 |
+|---|---|---|
+| C 头文件 | `core/include/cbl/capi/CblAbi.h` | 合法 C11：POD 镜像类型、`ECblStatus`、版本/尺寸自描述、16 个 `cbl_*` 函数 |
+| 转发实现 | `core/src/capi/CblAbi.cpp` | 校验 `struct_size`/指针/计数 → 映射到内核 POD → 调用既有纯函数 → 映射回 POD；`static_assert` 冻结布局 |
+| C 编译单元 | `test/capi/cbl_abi_c_test.c` | 由 **C 编译器**编译的烟雾测试，证明头文件是合法 C |
+| 一致性回归 | `test/capi/CblAbiTest.cpp` | C ABI vs C++ 逐位一致、错误码矩阵、快照/仲裁/符号清单 |
+
+每个 `cbl_*` 只是既有纯函数的转发，**结果与 C++ 路径逐位一致**；不存在第二套物理。
+
+### 8.1 版本与尺寸自检（启动期三步）
+
+1. **查版本**：`cbl_get_abi_version()` 返回打包值 `(major<<16)|(minor<<8)|patch`；与绑定的
+   `CBL_ABI_VERSION_*` 对照，或直接 `cbl_check_abi_version(CBL_ABI_VERSION_CURRENT)`。**主版本必须相同**；
+   次版本/补丁号不参与拒绝，只追加的演进由 `struct_size` 兜底。
+2. **查 struct_size**：每个**调用边界**结构体首字段是 `size_t struct_size`（调用方填 `sizeof`），库内校验
+   `struct_size >= 期望值`，不匹配返回 `ECblStatus_StructSizeMismatch`，**绝不按错误尺寸读取**。
+   嵌套的镜像类型（如 `CblCanonicalState`）不带 `struct_size`，尺寸用 `cbl_get_struct_size(kind)` 查询。
+3. **空接触回归**：用默认输入跑一次 `cbl_step`，把 `cbl_hash_state` 的结果与构建期发布的黄金常量对照；
+   开发期可直接与 C++ `Impulse::Step` 对拍。
+
+```c
+#include <cbl/capi/CblAbi.h>
+#include <string.h>
+
+static int cbl_startup_check(void)
+{
+    CblStepInput input;
+    CblStepResult result;
+    if (cbl_check_abi_version(CBL_ABI_VERSION_CURRENT) != ECblStatus_Ok) { return -1; }
+    if (cbl_get_struct_size(ECblStructKind_CanonicalState) != sizeof(CblCanonicalState)) { return -1; }
+    if (cbl_get_struct_size(ECblStructKind_ContactSolveInput) != sizeof(CblContactSolveInput)) { return -1; }
+
+    memset(&input, 0, sizeof(input));
+    memset(&result, 0, sizeof(result));
+    input.struct_size = sizeof(input);
+    result.struct_size = sizeof(result);
+    input.Delta.Numerator = 1U;
+    input.Delta.Denominator = 60U;
+    input.Medium.Gravity = 9.81;
+    if (cbl_step(&input, &result) != ECblStatus_Ok) { return -1; }
+    return (cbl_hash_state(&result.State, 0U) == CBL_GOLDEN_EMPTY_STEP_HASH) ? 0 : -1;
+}
+```
+
+### 8.2 错误码表
+
+错误**只经返回值**传递（没有 `cbl_last_error()`、没有 errno 式全局）：
+
+| 返回码 | 触发条件 |
+|---|---|
+| `ECblStatus_Ok` | 成功 |
+| `ECblStatus_NullArgument` | 必需指针为空（输入/输出/计数/结果指针） |
+| `ECblStatus_StructSizeMismatch` | `struct_size` 小于本库期望值 |
+| `ECblStatus_AbiVersionMismatch` | `cbl_check_abi_version` 的主版本不一致 |
+| `ECblStatus_CountOutOfRange` | 计数/下标超上限（仲裁 > 32、支撑接触 > 32、快照 actor 越界） |
+| `ECblStatus_BufferTooSmall` | 仲裁输出缓冲容量 < 候选数 |
+| `ECblStatus_InvalidArgument` | 内核逐条校验拒绝（细节看 `cbl_arbitrate_ex` 的 `FirstError`） |
+| `ECblStatus_InternalError` | 预留：不应发生 |
+
+无错误通道的例外只有两个：`cbl_hash_state` / `cbl_hash_snapshot` 空指针返回 `0`，
+`cbl_get_struct_size` 未知 kind 返回 `0`。
+
+### 8.3 无全局状态
+
+ABI **不维护任何跨调用的可变状态**。因此内核对「无共享可变状态 ⇒ 线程安全、可并发」的价值原样保留：
+只要调用方不共享同一份输入/输出缓冲区，任意线程可以并发调用任意 `cbl_*` 函数。快照是宿主提供的普通内存，
+两个线程写同一份快照属于数据竞争，与内核无关。
+
+### 8.4 绑定示例
+
+**C#（Unity / .NET）**——结构体用 `[StructLayout(LayoutKind.Sequential)]` 逐字段对齐，函数用 `[DllImport]`：
+
+```csharp
+[StructLayout(LayoutKind.Sequential)]
+internal struct CblStepResult
+{
+    public UIntPtr struct_size;    // x64 上 8 字节
+    public CblCanonicalState State;
+    public CblWorkingState Working;
+    public CblVelocityVector EffectiveVelocity;
+}
+
+[DllImport("CBLKernel", CallingConvention = CallingConvention.Cdecl)]
+internal static extern int cbl_step(ref CblStepInput input, ref CblStepResult result);
+
+[DllImport("CBLKernel", CallingConvention = CallingConvention.Cdecl)]
+internal static extern ulong cbl_hash_state(ref CblCanonicalState state, ulong seed);
+```
+
+**Godot GDExtension（C++）**——GDExtension 的 C/C++ 代码可以直接包含 CblAbi.h 并调用，无需额外绑定层：
+
+```cpp
+#include <cbl/capi/CblAbi.h>
+
+void StepCharacter(const CblStepInput& in, CblStepResult& out)
+{
+    if (cbl_step(&in, &out) != ECblStatus_Ok) { return; }
+    // out.State.PositionX 等单位是 1/4096 m，送入引擎前除以 CBL_POSITION_SCALE。
+}
+```
+
+**Unreal 插件（C++）**——把内核编成静态库直接链接，或加载 DLL 后取同一组 `cbl_*` 导出：
+
+```cpp
+void* Handle = FPlatformProcess::GetDllHandle(TEXT("CBLKernel.dll"));
+using StepFn = int (*)(const CblStepInput*, CblStepResult*);
+StepFn Step = reinterpret_cast<StepFn>(FPlatformProcess::GetDllExport(Handle, TEXT("cbl_step")));
+CblStepResult Result{};
+Result.struct_size = sizeof(CblStepResult);
+Step(&Input, &Result);   // Unreal 的 1 uu = 1 cm，送入前按 HostConvention 换算
+```
+
+### 8.5 哪些东西不属于 ABI
+
+- **模板快照容量**：`CollisionSnapshotT<A, C>` 的任意实例化不是 ABI 的一部分；ABI 只固定默认容量别名
+  `CollisionSnapshotT<64, 512>`（`CblCollisionSnapshot`，37,928 B）。更大世界请以宿主侧容量自行分配，
+  或等待后续版本追加容量参数化的入口。
+- **内核内部类型与实现细节**：CNL 定标标量、`ActorContacts` 视图、算法中间量都不出现在 ABI 里。
+- **池的物理写入顺序**：快照字节与 `ContentHash` 已与写入顺序无关，因此它不是 ABI 合约的一部分。
+- **函数指针回调**：当前没有宿主回调；内核不做几何查询，也不需要分配器回调。
