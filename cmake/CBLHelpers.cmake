@@ -103,7 +103,14 @@ endfunction()
     @param InSettingsTarget 承载包含目录与编译定义的接口目标。
 #]]
 function(cbl_add_header_self_containment_check InTarget InHeaderRoot InSettingsTarget)
-    file(GLOB_RECURSE headers CONFIGURE_DEPENDS "${InHeaderRoot}/*.h")
+    # 扩展名必须与仓库实际使用的头文件一致：只 glob *.h 会让 .hpp/.inl/.hxx 悄悄逃过检查。
+    # file(GLOB_RECURSE) 接受多个模式，逐个列出比事后补漏可靠。
+    file(GLOB_RECURSE headers CONFIGURE_DEPENDS
+        "${InHeaderRoot}/*.h"
+        "${InHeaderRoot}/*.hpp"
+        "${InHeaderRoot}/*.hxx"
+        "${InHeaderRoot}/*.inl"
+    )
     if(NOT headers)
         message(WARNING "cbl_add_header_self_containment_check: ${InHeaderRoot} 下没有头文件。")
         return()
@@ -179,13 +186,44 @@ endfunction()
 # 白名单只有经认证的第三方实现（CNL、xxHash）与内核自身的设置目标；
 # 其他依赖必须先进入 docs/ReuseAndDependencies.md 的白名单。
 #
+# 只看目标自身的 LINK_LIBRARIES 不够：CBLKernelSettings 是 INTERFACE 目标，它 PUBLIC 传播出去的
+# 接口依赖（INTERFACE_LINK_LIBRARIES）同样会进最终链接。在设置目标上挂一个新的第三方依赖就能整条
+# 绕过白名单，因此这里沿 INTERFACE_LINK_LIBRARIES 做一次可达性遍历，把传递依赖一并校验。
+# 生成器表达式（$<...>）解析不出目标名，同样按白名单之外的依赖拒绝——宁可让人显式确认一次。
+#
 # @param InTarget 内核目标名。
 function(cbl_add_kernel_constraint_check InTarget)
     get_target_property(KernelLinks ${InTarget} LINK_LIBRARIES)
     if(KernelLinks)
-        foreach(KernelLink IN LISTS KernelLinks)
+        # 直接依赖与传递依赖分开记录：报错时能指出依赖是从哪条路进来的。
+        set(link_candidates "${KernelLinks}")
+        set(inherited_links "")
+        set(pending_links "${KernelLinks}")
+        while(pending_links)
+            list(POP_FRONT pending_links current_link)
+            if(NOT TARGET "${current_link}")
+                continue()
+            endif()
+            get_target_property(current_interface_links ${current_link} INTERFACE_LINK_LIBRARIES)
+            if(NOT current_interface_links)
+                continue()
+            endif()
+            foreach(interface_link IN LISTS current_interface_links)
+                if(NOT interface_link IN_LIST link_candidates)
+                    list(APPEND link_candidates "${interface_link}")
+                    list(APPEND inherited_links "${interface_link}")
+                    list(APPEND pending_links "${interface_link}")
+                endif()
+            endforeach()
+        endwhile()
+
+        foreach(KernelLink IN LISTS link_candidates)
             if(NOT KernelLink MATCHES "^(CBLKernelSettings|CBL::Cnl|CBL::XxHash|CBL_Cnl|CBL_XxHash)$")
-                message(FATAL_ERROR "内核目标 ${InTarget} 引入了白名单之外的依赖: ${KernelLink}")
+                if(KernelLink IN_LIST inherited_links)
+                    message(FATAL_ERROR "内核目标 ${InTarget} 的设置目标传递引入了白名单之外的依赖: ${KernelLink}")
+                else()
+                    message(FATAL_ERROR "内核目标 ${InTarget} 引入了白名单之外的依赖: ${KernelLink}")
+                endif()
             endif()
         endforeach()
     endif()
@@ -201,16 +239,20 @@ function(cbl_add_kernel_constraint_check InTarget)
         # 源码模式扫描：本地可执行的静态守卫清单（[[nodiscard]] void、死常量，见
         # scripts/lint-source-patterns.ps1）。编译侧本地还有 scripts/build-clang.ps1（clang-cl + GNU 严格集）；
         # 这条与 KernelConstraints 一起把"本地过、CI 炸"的静态盲区前移。CI 三个系统的 runner 都自带 pwsh。
+        #
+        # 找不到 PowerShell 时直接让配置失败：此前只打一条 WARNING 就跳过注册，门禁会无声消失、
+        # 测试却照样全绿——那正是这条门禁要堵的盲区。这与 KernelConstraints 在根未定义时报错同一口径。
+        # 确实不需要测试注册的机器用 -DCBL_BUILD_TESTS=OFF 关闭即可，不必留一个静默跳过的开关。
         find_program(CBL_PWSH_EXECUTABLE NAMES pwsh powershell)
-        if(CBL_PWSH_EXECUTABLE)
-            add_test(NAME SourcePatterns
-                COMMAND "${CBL_PWSH_EXECUTABLE}" -NoProfile
-                    -File "${CMAKE_SOURCE_DIR}/scripts/lint-source-patterns.ps1"
-                    -Root "${CMAKE_SOURCE_DIR}"
-            )
-            set_tests_properties(SourcePatterns PROPERTIES LABELS "kernel;constraints")
-        else()
-            message(WARNING "未找到 pwsh/powershell：SourcePatterns 源码模式门禁未注册。")
+        if(NOT CBL_PWSH_EXECUTABLE)
+            message(FATAL_ERROR "未找到 pwsh/powershell：SourcePatterns 源码模式门禁无法注册。"
+                " 请安装 PowerShell 7（pwsh），或用 -DCBL_BUILD_TESTS=OFF 关闭测试注册。")
         endif()
+        add_test(NAME SourcePatterns
+            COMMAND "${CBL_PWSH_EXECUTABLE}" -NoProfile
+                -File "${CMAKE_SOURCE_DIR}/scripts/lint-source-patterns.ps1"
+                -Root "${CMAKE_SOURCE_DIR}"
+        )
+        set_tests_properties(SourcePatterns PROPERTIES LABELS "kernel;constraints")
     endif()
 endfunction()

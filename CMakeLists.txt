@@ -7,6 +7,9 @@
 #
 # 当前阶段只搭工程框架与测试所需的 3D 场景，locomotion 内核尚未实现。
 
+# 3.24 是本工程对外声明的工具链下限（README 同口径），也是 CMakePresets.json 的 schema 版本下限：
+# presets 固定用 schema 版本 5（CMake 3.24 起支持），不用需要 CMake 3.25 的版本 6，
+# 两者一起改动才能保证声明的下限诚实。
 cmake_minimum_required(VERSION 3.24)
 
 project(CBL
@@ -74,8 +77,8 @@ endif()
 if(CBL_BUILD_KERNEL)
     add_subdirectory(core)
 
-    # 参考几何适配器（B6b）：独立于 CBL_BUILD_DEMO，供 Demo 与 test/host 共用。
-    add_subdirectory(demo/src/Geometry)
+    # 宿主参考几何适配器：独立于 CBL_BUILD_DEMO，供 Demo、宿主一致性套件与基准共用。
+    add_subdirectory(host/geometry)
 endif()
 
 if(CBL_BUILD_TESTS)

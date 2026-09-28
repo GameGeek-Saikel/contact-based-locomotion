@@ -5,8 +5,13 @@ rem SPDX-License-Identifier: MIT
 rem Build and then launch the CBL 3D test scene.
 rem Any extra arguments are forwarded to CBLDemo.exe.
 setlocal
-set "REPO_ROOT=%~dp0.."
-set "BUILD_DIR=%REPO_ROOT%\build\out\dev"
+rem Canonicalize: the messages and the launch working directory must show real paths,
+rem not "scripts\..\build\out\dev".
+for %%I in ("%~dp0..") do set "REPO_ROOT=%%~fI"
+rem This script drives the dev preset only. Its build directory and executable path come
+rem from CMakePresets.json ("dev" -> build/out/dev); debug and release live elsewhere.
+set "PRESET=dev"
+set "BUILD_DIR=%REPO_ROOT%\build\out\%PRESET%"
 
 rem Configure is deliberately NOT done here. It needs the network to fetch the
 rem third party dependencies, and hiding a multi minute download behind a
@@ -14,27 +19,34 @@ rem double click makes the window look frozen. Configure once, then this script
 rem only has to build.
 if not exist "%BUILD_DIR%\CMakeCache.txt" (
   echo.
-  echo This build directory is not configured yet:
+  echo The %PRESET% preset build directory is not configured yet:
   echo   %BUILD_DIR%
   echo.
-  echo Configure it once first:
-  echo   scripts\build.cmd -Action All -SshGit
+  echo Configure the %PRESET% preset once first:
+  echo   scripts\build.cmd -Action All
   echo.
-  echo Drop -SshGit if this machine can reach GitHub over HTTPS.
+  echo Add -SshGit if this machine cannot reach GitHub over HTTPS.
+  echo This script only drives the dev preset; debug and release build into
+  echo build\out\debug and build\out\release.
   goto :fail
 )
 
 rem Forward the network scheme used at configure time is unnecessary: the chosen
 rem repository URLs are stored in CMakeCache.txt.
 set CBL_NO_PAUSE=1
-call "%~dp0build.cmd" -Action Build
+call "%~dp0build.cmd" -Action Build -Preset %PRESET%
 if errorlevel 1 goto :fail
 
 set "DEMO=%BUILD_DIR%\demo\CBLDemo.exe"
 if not exist "%DEMO%" (
   echo.
-  echo Demo executable not found:
+  echo The %PRESET% preset built, but the demo executable is missing:
   echo   %DEMO%
+  echo.
+  echo The usual cause is that %PRESET% was configured with CBL_BUILD_DEMO=OFF.
+  echo Check the cache entry:
+  echo   findstr /B /C:"CBL_BUILD_DEMO:BOOL=ON" "%BUILD_DIR%\CMakeCache.txt"
+  echo If it prints nothing, reconfigure the %PRESET% preset with -DCBL_BUILD_DEMO=ON.
   goto :fail
 )
 

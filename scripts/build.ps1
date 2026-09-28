@@ -10,6 +10,11 @@
     本机 C++ 工具链安装在 Visual Studio BuildTools 内、不在 PATH 上，
     因此先由 vcvars64.bat 导入环境，再调用 CMake。
 
+    vcvars64.bat 按下列顺序查找：$env:CBL_VCVARS64（显式指定该文件的完整路径）→
+    vswhere 枚举出的所有 Visual Studio 安装 → D:\Program\Microsoft Visual Studio 与
+    %ProgramFiles%\Microsoft Visual Studio 两个回退目录。前面几步都不是本机专有的，
+    换机器时优先设 $env:CBL_VCVARS64，不必改脚本。
+
 .PARAMETER Action
     Configure / Build / Test / All / Clean。
 
@@ -62,6 +67,17 @@ if ((-not $SshGit) -and (-not (Test-Path (Join-Path $PresetDir 'CMakeCache.txt')
 
 function Find-VcVars64
 {
+    # 显式覆盖：$env:CBL_VCVARS64 指向 vcvars64.bat 时优先用它。
+    # 下面枚举的安装位置都是回退：换机器或装在非默认目录时，不必改脚本。
+    if ($env:CBL_VCVARS64)
+    {
+        if (-not (Test-Path -LiteralPath $env:CBL_VCVARS64))
+        {
+            throw "CBL_VCVARS64 指向的文件不存在：$env:CBL_VCVARS64"
+        }
+        return $env:CBL_VCVARS64
+    }
+
     $Vswhere = Join-Path (@($env:ProgramFiles, [Environment]::GetFolderPath('ProgramFilesX86')) | Where-Object { $_ } | Select-Object -First 1) 'Microsoft Visual Studio\Installer\vswhere.exe'
 
     $Candidates = @()

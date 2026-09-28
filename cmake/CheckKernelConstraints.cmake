@@ -14,9 +14,16 @@ if(NOT DEFINED CBL_KERNEL_ROOT)
     message(FATAL_ERROR "CBL_KERNEL_ROOT 未定义")
 endif()
 
+# 扩展名覆盖仓库实际使用的头文件与源文件：少列一个扩展名，那批文件就会整批逃过下面的检查。
 file(GLOB_RECURSE kernel_sources
     "${CBL_KERNEL_ROOT}/include/*.h"
-    "${CBL_KERNEL_ROOT}/src/*.cpp")
+    "${CBL_KERNEL_ROOT}/include/*.hpp"
+    "${CBL_KERNEL_ROOT}/include/*.hxx"
+    "${CBL_KERNEL_ROOT}/include/*.inl"
+    "${CBL_KERNEL_ROOT}/src/*.cpp"
+    "${CBL_KERNEL_ROOT}/src/*.cc"
+    "${CBL_KERNEL_ROOT}/src/*.cxx"
+    "${CBL_KERNEL_ROOT}/src/*.c")
 
 list(LENGTH kernel_sources source_count)
 if(source_count EQUAL 0)
@@ -61,7 +68,8 @@ foreach(source IN LISTS kernel_sources)
         list(APPEND violations "${source}: 缺少仓库文件头")
     endif()
 
-    if(source MATCHES "\\.h$")
+    # 头文件扩展名同样要全覆盖：漏掉的扩展名会连带跳过 #pragma once 检查。
+    if(source MATCHES "\\.(h|hpp|hxx|inl)$")
         if(NOT raw MATCHES "#pragma once")
             list(APPEND violations "${source}: 头文件缺少 #pragma once")
         endif()
@@ -97,7 +105,7 @@ foreach(source IN LISTS kernel_sources)
         if(NOT code_line MATCHES "std::numeric_limits")
             continue()
         endif()
-        # 先剥掉模板实参（两遍以覆盖一层嵌套），剩下的 < > 才可能是比较运算符。
+        # 先剥掉模板参数（两遍以覆盖一层嵌套），剩下的 < > 才可能是比较运算符。
         string(REGEX REPLACE "[A-Za-z_][A-Za-z_0-9:]*[ \\t]*<[^<>]*>" "" stripped "${code_line}")
         string(REGEX REPLACE "[A-Za-z_][A-Za-z_0-9:]*[ \\t]*<[^<>]*>" "" stripped "${stripped}")
         if(stripped MATCHES "[^<>=!-][<>]=?([^<>=]|$)")

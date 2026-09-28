@@ -27,23 +27,51 @@ jobs:
       - uses: actions/checkout@v7
 
       # 只用测试与框架目标，避免在无 GPU 的托管运行器上拉取渲染依赖。
+      #
+      # 关掉 Demo 不等于关掉适配器：宿主参考几何适配器在 host/geometry，由 CBL_BUILD_KERNEL
+      # （默认 ON）门控，test/host 与验收套件都要链接它，因此这里的 CBL_BUILD_DEMO=OFF
+      # 不会绕过它。CBL_BUILD_BENCH=ON 让基准目标也进入编译与冒烟测试，
+      # 否则 bench/ 在 CI 上无人编译，只能靠本地门禁发现腐烂。
       - name: Configure
         run: >
           cmake -S . -B build/ci
           -DCMAKE_BUILD_TYPE=RelWithDebInfo
           -DCBL_BUILD_DEMO=OFF
           -DCBL_BUILD_TESTS=ON
+          -DCBL_BUILD_BENCH=ON
           -DCBL_WARNINGS_AS_ERRORS=ON
 
       - name: Build
         run: cmake --build build/ci --config RelWithDebInfo
 
+      # 门禁存在性断言：适配器（host/geometry）、验收套件与基准都必须真的进入测试清单。
+      # 它们只由开关与默认值门控，改动一处就可能整块消失，而构建与测试照样全绿。
+      - name: Assert gates are registered
+        shell: bash
+        run: |
+          ctest --test-dir build/ci -N -C RelWithDebInfo > ctest-list.txt
+          for name in KernelConstraints SourcePatterns CBLCAbiCSmoke CBLKernelBenchContact \
+                      HostAdversarial HostAnalytic HostReplay HostConvention HostInvariant \
+                      BunnyHop Robustness SearcherAttack SpecAcceptance GoldenVector; do
+            grep -q "$name" ctest-list.txt || { echo "缺少测试：$name"; exit 1; }
+          done
+          echo "门禁测试清单完整。"
+
       - name: Test
         run: ctest --test-dir build/ci --output-on-failure -C RelWithDebInfo
 
       # 定点路径全程整数，黄金向量必须在三个系统上逐位一致——这是跨平台一致性的外部证据。
+      # 黄金向量合并成一个 TYPED_TEST 套件（gtest 侧套件名 GoldenVector/FloatingPoint 与
+      # GoldenVector/FixedPoint）后，ctest 注册出来的定点用例名带上类型后缀，形如
+      #   GoldenVector.ScriptedHashesAreStable<Cbl::Tests::TFixedStepper>
+      # 因此过滤键是类型后缀。先断言确实选到了用例：ctest -R 选不到任何用例时既不报错也不是
+      # 失败，这一步会静默变成空跑，跨平台证据随之消失。
       - name: Fixed-point golden vectors (${{ matrix.os }})
-        run: ctest --test-dir build/ci -R FixedGoldenVector --output-on-failure -C RelWithDebInfo
+        shell: bash
+        run: |
+          ctest --test-dir build/ci -N -C RelWithDebInfo -R 'GoldenVector.*TFixedStepper' | tee golden-list.txt
+          grep -q 'GoldenVector.*TFixedStepper' golden-list.txt || { echo "未选到定点黄金向量"; exit 1; }
+          ctest --test-dir build/ci -R 'GoldenVector.*TFixedStepper' --output-on-failure -C RelWithDebInfo
 
   demo:
     # Demo 只做编译验证：GitHub 托管运行器没有 GPU，无法创建 OpenGL 3.3 core 上下文，
@@ -72,8 +100,9 @@ jobs:
     # 格式化的权威配置是仓库根目录的 .clang-format；版本必须唯一，否则同一个文件
     # 在不同版本下会得到不同排版结果。本地基准是 LLVM 23.1.2 自带的 clang-format
     # （scripts/format-check.ps1），而 PyPI 只有 23.1.1、没有 23.1.2，因此 CI 固定
-    # PyPI 的 clang-format==23.1.1。已本地验证：对当前 123 个受检文件，23.1.1 与
-    # 23.1.2 的 -output-replacements-xml 与完整排版输出均逐字节相同（SHA256 一致）。
+    # PyPI 的 clang-format==23.1.1。已本地验证：对当时受检的 123 个文件，23.1.1 与
+    # 23.1.2 的 -output-replacements-xml 与完整排版输出均逐字节相同（SHA256 一致）；
+    # 受检文件集此后随重构变化，重构完成后请按同一方法复核新增文件。
     name: clang-format gate
     runs-on: ubuntu-24.04
     steps:
@@ -89,17 +118,30 @@ jobs:
 
       - name: Check formatting
         run: |
-          # 口径与 scripts/format-check.ps1 的 Paths 一致：只检查本仓自研源码（当前 123 个）。
+          # 目录清单与扩展名清单必须与 scripts/format-check.ps1、scripts/lint-source-patterns.ps1
+          # 逐字一致（三处任一改动都要同步）：只检查本仓自研源码（重构期间约 150 个）。
           # 第三方源码（third_party/、demo/third_party/）是上游代码，原样保留、不参与格式化。
-          mapfile -t files < <(git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'bench' | grep -E '\.(h|hpp|cpp)$')
+          mapfile -t files < <(git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'host' 'bench' | grep -E '\.(h|hpp|cpp|c)$')
+          # 逐项断言而不是只看一个总数门槛：漏掉整块目录或某个扩展名时总数仍可能过线，门禁却已有盲区。
+          # 目录不在仓库里（尚未加入或已删除）时不判断，避免把「布局变了」误报成「格式化失败」。
+          for dir in core/include core/src test demo/src host bench; do
+            [ -d "$dir" ] || continue
+            printf '%s\n' "${files[@]}" | grep -q "^${dir}/" || { echo "pathspec 未覆盖目录：${dir}"; exit 1; }
+          done
+          # 同理，只要求「仓库里确实存在的扩展名」被选中；.hpp 目前没有文件，不作要求。
+          for ext in h hpp cpp c; do
+            git ls-files 'core/include' 'core/src' 'test' 'demo/src' 'host' 'bench' | grep -q "\.${ext}$" || continue
+            printf '%s\n' "${files[@]}" | grep -q "\.${ext}$" || { echo "扩展名清单缺少：.${ext}"; exit 1; }
+          done
           clang-format --version
           echo "files: ${#files[@]}"
-          if [ "${#files[@]}" -lt 50 ]; then echo "格式化文件集异常（${#files[@]}），请检查 pathspec"; exit 1; fi
           clang-format --dry-run --Werror "${files[@]}"
 
   sanitizers:
-    # 内核测试在 ASan + UBSan 下跑一遍：内存错误与未定义行为交给工具判定。
-    # 内核自身关闭异常；宿主侧测试目标仍保留异常模型。
+    # 全套测试（内核 + 宿主适配器 + 验收套件）在 ASan + UBSan 下跑一遍：内存错误与未定义
+    # 行为交给工具判定。内核自身关闭异常；宿主侧目标仍保留异常模型。
+    # host/geometry 由 CBL_BUILD_KERNEL 门控，CBL_BUILD_DEMO=OFF 不影响它。
+    # 基准不在这里跑：ASan 会污染计时，它的编译覆盖由 tests 作业负责。
     name: ASan + UBSan (kernel tests)
     runs-on: ubuntu-24.04
     steps:

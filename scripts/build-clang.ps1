@@ -12,7 +12,7 @@
 
     分工：
       * scripts/build.ps1       MSVC 门禁：/W4 /WX，跑全部测试与两个黄金哈希。
-      * scripts/build-clang.ps1 clang 门禁：clang-cl + GNU 风格严格集，覆盖 core/、test/、bench/。
+      * scripts/build-clang.ps1 clang 门禁：clang-cl + GNU 风格严格集，覆盖 core/、test/、bench/、host/ 与 demo/src。
 
     为什么需要单独一道：本机历史上长期只有 MSVC，GCC/clang 只在 CI 上跑，于是反复出现
     「本地全绿、CI 红」的结构性盲区（历史上三次红里两次出在 test/、一次在 core/）；
@@ -40,8 +40,12 @@
     （见 scripts/format-check.ps1 与 CI 的 format 作业），与这里的 clang-cl 编译门禁共用同一套 LLVM。
 
 .PARAMETER ClangRoot
-    LLVM 安装根目录（其下有 bin\clang-cl.exe）。默认取环境变量 CBL_CLANG_ROOT，
-    再退回 D:\Program\LLVM。
+    LLVM 安装根目录（其下有 bin\clang-cl.exe）。依次取 -ClangRoot 参数、环境变量
+    CBL_CLANG_ROOT，最后退回本机回退目录 D:\Program\LLVM；换机器时设 CBL_CLANG_ROOT 即可。
+
+    工具链里的 vcvars64.bat 同样可覆盖：$env:CBL_VCVARS64 指向它时优先使用，
+    否则由 vswhere 枚举 Visual Studio 安装，再退回 D:\Program\Microsoft Visual Studio
+    与 %ProgramFiles%\Microsoft Visual Studio。
 
 .PARAMETER Action
     Configure / Build / Test / All，与 scripts/build.ps1 同名同义。
@@ -103,6 +107,17 @@ $StrictWarningFlags = @(
 
 function Find-VcVars64
 {
+    # 显式覆盖：$env:CBL_VCVARS64 指向 vcvars64.bat 时优先用它。
+    # 下面枚举的安装位置都是回退：换机器或装在非默认目录时，不必改脚本。
+    if ($env:CBL_VCVARS64)
+    {
+        if (-not (Test-Path -LiteralPath $env:CBL_VCVARS64))
+        {
+            throw "CBL_VCVARS64 指向的文件不存在：$env:CBL_VCVARS64"
+        }
+        return $env:CBL_VCVARS64
+    }
+
     $Vswhere = Join-Path (@($env:ProgramFiles, [Environment]::GetFolderPath('ProgramFilesX86')) | Where-Object { $_ } | Select-Object -First 1) 'Microsoft Visual Studio\Installer\vswhere.exe'
 
     $Candidates = @()
@@ -240,12 +255,19 @@ function Get-DiagnosticClass([string]$InLine)
 {
     # 编译诊断行形如：<路径>(行,列): error|warning: <文本> [-Wxxx]
     # 按路径把 CBL 自研源码与第三方 / 生成代码分开：门禁只对前者负责。
+    #
+    # 判定顺序不能颠倒：先排掉第三方与生成代码（_deps、third_party——含 demo/third_party/glad），
+    # 再把自研目录归入 Cbl。demo/src 同样是自研源码：本门禁固定以 CBL_BUILD_DEMO=OFF 配置
+    # （Demo 需要 SDL 与 OpenGL），正常情况下不会出现它的诊断；一旦有人打开 Demo 重跑这道门禁，
+    # demo/src 的告警必须计入门禁，而不是落进「其他」里被无声忽略。
     $Normalized = $InLine -replace '/', '\'
     if (($Normalized -match '\\_deps\\') -or ($Normalized -match '\\third_party\\'))
     {
         return 'ThirdParty'
     }
-    if (($Normalized -match '\\core\\') -or ($Normalized -match '\\test\\') -or ($Normalized -match '\\bench\\'))
+    if (($Normalized -match '\\core\\') -or ($Normalized -match '\\test\\') -or
+        ($Normalized -match '\\bench\\') -or ($Normalized -match '\\host\\') -or
+        ($Normalized -match '\\demo\\src\\'))
     {
         return 'Cbl'
     }
@@ -287,7 +309,7 @@ function Show-Diagnostics([string]$InTitle, [object[]]$InDiagnostics)
 
     Write-Host ''
     Write-Host ('===== ' + $InTitle + ' =====')
-    Write-Host ('  CBL 目标（core/、test/、bench/）新发现告警/错误：' + $Cbl.Count + ' 条')
+    Write-Host ('  CBL 目标（core/、test/、bench/、host/、demo/src）新发现告警/错误：' + $Cbl.Count + ' 条')
     foreach ($Item in $Cbl)
     {
         Write-Host ('    ' + $Item.Text)

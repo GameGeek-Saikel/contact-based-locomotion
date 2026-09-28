@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 5,
   "cmakeMinimumRequired": {
     "major": 3,
     "minor": 24,
@@ -24,6 +24,7 @@
       "name": "debug",
       "inherits": "dev",
       "displayName": "Dev (Debug)",
+      "binaryDir": "${sourceDir}/build/out/debug",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
@@ -32,6 +33,7 @@
       "name": "release",
       "inherits": "dev",
       "displayName": "Dev (Release)",
+      "binaryDir": "${sourceDir}/build/out/release",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release"
       }
@@ -41,6 +43,16 @@
     {
       "name": "dev",
       "configurePreset": "dev"
+    },
+    {
+      "name": "debug",
+      "inherits": "dev",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "release",
+      "inherits": "dev",
+      "configurePreset": "release"
     }
   ],
   "testPresets": [
@@ -50,6 +62,16 @@
       "output": {
         "outputOnFailure": true
       }
+    },
+    {
+      "name": "debug",
+      "inherits": "dev",
+      "configurePreset": "debug"
+    },
+    {
+      "name": "release",
+      "inherits": "dev",
+      "configurePreset": "release"
     }
   ]
 }

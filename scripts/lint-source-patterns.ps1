@@ -27,7 +27,9 @@
     仓库根目录；默认取脚本所在目录的上一级。
 
 .PARAMETER Paths
-    相对根目录的扫描目录，默认 core、test、bench、demo/src。
+    相对根目录的扫描目录，默认 core/include、core/src、test、demo/src、host、bench。
+    这份目录清单与扩展名必须与 scripts/format-check.ps1 和 .github/workflows/ci.yml 的
+    format 作业逐字一致，三处任一改动都要同步，否则会出现「本地过、CI 炸」的盲区。
 
 .PARAMETER Allow
     正则白名单，按「相对路径:行号:消息」匹配，命中即跳过（可多次传入）。
@@ -49,7 +51,7 @@
 [CmdletBinding()]
 param(
     [string]$Root = (Split-Path -Parent $PSScriptRoot),
-    [string[]]$Paths = @('core', 'test', 'bench', 'demo/src'),
+    [string[]]$Paths = @('core/include', 'core/src', 'test', 'demo/src', 'host', 'bench'),
     [string[]]$Allow = @(),
     [string[]]$Rule = @(),
     [switch]$IncludeSameFileOnly,
@@ -96,8 +98,10 @@ if ($SelectedRules.Count -eq 0)
     throw ('没有匹配的规则：{0}。用 -ListRules 查看可用规则。' -f ($Rule -join ', '))
 }
 
-# 收集扫描文件。
-$Extensions = @('.h', '.hpp', '.cpp')
+# 收集扫描文件。扩展名与目录清单与另外两处逐字一致：
+#   * scripts/format-check.ps1 的 $Paths 与扩展名过滤；
+#   * .github/workflows/ci.yml 的 format 作业（git ls-files 的 pathspec 与 grep 的扩展名）。
+$Extensions = @('.h', '.hpp', '.cpp', '.c')
 $Files = New-Object System.Collections.Generic.List[string]
 foreach ($ScanPath in $Paths)
 {

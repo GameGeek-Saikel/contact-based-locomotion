@@ -27,7 +27,9 @@
     允许非 23.1.2 的 clang-format（仅用于临时排查；默认严格按固定版本）。
 
 .PARAMETER Paths
-    需要检查的目录，默认 core/include、core/src、test、demo/src、bench。
+    需要检查的目录（相对仓库根解析），默认 core/include、core/src、test、demo/src、host、bench。
+    这份目录清单与扩展名必须与 scripts/lint-source-patterns.ps1 和 .github/workflows/ci.yml 的
+    format 作业逐字一致，三处任一改动都要同步，否则会出现「本地过、CI 炸」的盲区。
 
 .EXAMPLE
     pwsh -File scripts/format-check.ps1
@@ -41,7 +43,7 @@ param(
 
     [switch]$AllowAnyVersion,
 
-    [string[]]$Paths = @('core/include', 'core/src', 'test', 'demo/src', 'bench')
+    [string[]]$Paths = @('core/include', 'core/src', 'test', 'demo/src', 'host', 'bench')
 )
 
 Set-StrictMode -Version Latest
@@ -49,6 +51,10 @@ $ErrorActionPreference = 'Stop'
 
 # 门禁基准版本：与 .github/workflows/ci.yml 的 format 作业保持一致。
 $PinnedVersion = '23.1.2'
+
+# 本机专用的回退安装目录。它不是唯一入口：解析顺序为
+# -ClangFormat 参数 → $env:CBL_CLANG_ROOT → 本常量 → PATH 上的 clang-format。
+# 换机器时设 $env:CBL_CLANG_ROOT 即可，不需要改脚本。
 $DefaultClangRoot = 'D:\Program\LLVM'
 
 # 依次尝试：显式参数 → $env:CBL_CLANG_ROOT → 默认 LLVM 安装目录 → PATH。
@@ -103,15 +109,30 @@ if ((-not $AllowAnyVersion) -and ($VersionText -notmatch [regex]::Escape($Pinned
     throw "clang-format 版本不匹配：门禁基准是 LLVM $PinnedVersion，当前是 $VersionText。请改用 LLVM $PinnedVersion 自带的 clang-format（-ClangFormat 或 CBL_CLANG_ROOT），或用 -AllowAnyVersion 临时绕过。"
 }
 
+# 受检文件集：目录按仓库根解析，扩展名与另外两处保持同一份清单——
+#   * scripts/lint-source-patterns.ps1 的 $Paths 与 $Extensions；
+#   * .github/workflows/ci.yml 的 format 作业（git ls-files 的 pathspec 与 grep 的扩展名）。
+# 按仓库根解析而不是按当前目录，三处才会指向同一批文件。
+$RepoRoot = Split-Path -Parent $PSScriptRoot
+
 $Files = @()
 foreach ($Path in $Paths)
 {
-    if (Test-Path $Path)
+    if ([System.IO.Path]::IsPathRooted($Path))
     {
-        $Files += Get-ChildItem -Path $Path -Recurse -File |
-            Where-Object { $_.Extension -in '.h', '.hpp', '.cpp' } |
-            Select-Object -ExpandProperty FullName
+        $Full = $Path
     }
+    else
+    {
+        $Full = Join-Path $RepoRoot $Path
+    }
+    if (-not (Test-Path $Full))
+    {
+        continue
+    }
+    $Files += Get-ChildItem -Path $Full -Recurse -File |
+        Where-Object { $_.Extension -in '.h', '.hpp', '.cpp', '.c' } |
+        Select-Object -ExpandProperty FullName
 }
 
 if (-not $Files)
