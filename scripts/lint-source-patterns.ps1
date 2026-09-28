@@ -18,7 +18,7 @@
        而 MSVC 只给一条可能被忽略的提示。判定会跳过 [[...]] 之后的 inline/static/constexpr 等
        说明符，并区分 void、void* 与 void (*)()。
     2. DeadConstants  定义了但全树从未使用的 constexpr 常量。
-       依据：GCC/clang 的 -Wunused-const-variable。原实现见 scripts/lint-dead-constants.ps1，
+       依据：GCC/clang 的 -Wunused-const-variable（本脚本已取代并删除了早期的独立死常量扫描脚本），
        本脚本接管该规则并保留其 -IncludeSameFileOnly 严格模式。
 
     只报不删；命中任何违规以退出码 1 结束。新增规则只需在规则注册表与主循环里各加一项。
