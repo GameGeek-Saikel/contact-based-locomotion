@@ -7,15 +7,16 @@
  * @brief 系统契约表的验收测试：自洽性、确定性，以及与注册顺序无关（规范 §5.2 D4）。
  */
 
-#include <cbl/ecs/SystemTable.h>
+#include <cbl/Ecs/SystemContract.h>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
     using Ecs::ESystemId;
     using Ecs::ESystemTableError;
@@ -118,4 +119,4 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(impulse_stage[1].Id, ESystemId::IntegrateMomentum);
         EXPECT_EQ(impulse_stage[2].Id, ESystemId::RelockQuantizedState);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

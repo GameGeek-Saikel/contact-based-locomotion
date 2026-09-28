@@ -13,10 +13,10 @@
 
 #pragma once
 
-#include <cbl/time/StepSchedule.h>
-#include <cbl/time/TickConfig.h>
-
 #include <cstdint>
+
+#include <cbl/Time/StepSchedule.h>
+#include <cbl/Time/TickConfig.h>
 
 namespace Cbl::Kernel::Time
 {
@@ -27,13 +27,23 @@ namespace Cbl::Kernel::Time
         /** 默认 60 tps 提交率 + 60 Hz 物理率。 */
         TickClock() noexcept = default;
 
-        /** 以提交率与物理率起步。 */
+        /**
+         * @brief 以提交率与物理率起步。
+         *
+         * @param InTick 提交率配置。
+         * @param InPhysics 物理率配置；默认 60 Hz。
+         */
         explicit TickClock(const TickConfig& InTick, const PhysicsConfig& InPhysics = PhysicsConfig{}) noexcept;
 
-        /** 复位到 tick 0 与物理步 0，保留配置。 */
+        /** @brief 复位到 tick 0 与物理步 0，保留配置。 */
         void Reset() noexcept;
 
-        /** 以新配置复位。 */
+        /**
+         * @brief 以新配置复位。
+         *
+         * @param InTick 新的提交率配置。
+         * @param InPhysics 新的物理率配置。
+         */
         void Reset(const TickConfig& InTick, const PhysicsConfig& InPhysics) noexcept;
 
         /**

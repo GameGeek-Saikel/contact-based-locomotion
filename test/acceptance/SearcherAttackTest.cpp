@@ -27,9 +27,9 @@
  * @c Findings* 用例里给出实测值与分析。
  */
 
-#include <support/ContactSolveSupport.h>
+#include <cbl/test/ContactSolveSupport.h>
 
-#include <acceptance/AcceptanceSupport.h>
+#include <cbl/test/AcceptanceSupport.h>
 
 #include <gtest/gtest.h>
 
@@ -37,28 +37,13 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
     namespace
     {
         using namespace Acceptance;
-
-        /** 契约内搜索的全局最大增益；供汇总用例打印与断言。 */
-        double& GlobalInEnvelopeMaxGain() noexcept
-        {
-            static double value{0.0};
-            return value;
-        }
-
-        /** 记录一次契约内增益。 */
-        void RecordGain(double InGain) noexcept
-        {
-            if (InGain > GlobalInEnvelopeMaxGain())
-            {
-                GlobalInEnvelopeMaxGain() = InGain;
-            }
-        }
 
         /** @return 契约内的初速度档位：0 / 2 / 6 / 12 m/s。 */
         [[nodiscard]] double InitialSpeedForMode(std::uint32_t InMode) noexcept
@@ -99,9 +84,9 @@ namespace Cbl::Kernel::Tests
         }
 
         /** @return 一条契约内的请求冲量；范围 ±6000 kg·m/s（80 kg 下对应 ±75 m/s）。 */
-        [[nodiscard]] Impulse::ImpulseVector AttackImpulseOf(const TAttackVector& InVector, double InVelocityX) noexcept
+        [[nodiscard]] Physics::ImpulseVector AttackImpulseOf(const TAttackVector& InVector, double InVelocityX) noexcept
         {
-            Impulse::ImpulseVector impulse{};
+            Physics::ImpulseVector impulse{};
             const std::uint32_t pattern{InVector.A % 8U};
             switch (pattern)
             {
@@ -138,7 +123,7 @@ namespace Cbl::Kernel::Tests
         template<typename TEvaluator>
         [[nodiscard]] TSearchReport RunHillClimb(std::uint32_t InBudget, std::uint64_t InSeed, TEvaluator InEvaluate)
         {
-            TAcceptanceRng rng{InSeed};
+            TDeterministicRng rng{InSeed};
             TAttackVector current{};
             current.A = rng.Below(8U);
             current.B = rng.Below(8U);
@@ -212,20 +197,20 @@ namespace Cbl::Kernel::Tests
         {
             return [InSteps](const TAttackVector& InVector) -> double
             {
-                State::CanonicalStateSpec spec{};
+                Physics::CanonicalStateSpec spec{};
                 spec.PositionZ = 1.0;
-                spec.Velocity = State::VelocityVector{InitialSpeedForMode(InVector.C), 0.0, 0.0};
+                spec.Velocity = Physics::VelocityVector{InitialSpeedForMode(InVector.C), 0.0, 0.0};
                 spec.MassKilograms = MassForMode(InVector.E);
-                State::CanonicalState state{State::MakeCanonicalState(spec)};
-                Numeric::WorkingState working{};
-                Impulse::LoadFromCanonical(state, working);
+                Physics::CanonicalState state{Physics::MakeCanonicalState(spec)};
+                Physics::WorkingState working{};
+                Physics::LoadFromCanonical(state, working);
 
-                Contact::CollisionSnapshot current{};
-                Contact::CollisionSnapshot previous{};
+                Contacts::CollisionSnapshot current{};
+                Contacts::CollisionSnapshot previous{};
                 WriteVerticalContact(current, 0U, 0U, 1U, AcceptancePenetrationRaw(), 1U << 20U);
                 WriteVerticalContact(previous, 0U, 0U, 1U, AcceptancePenetrationRaw(), 1U << 20U);
 
-                Authority::AuthorityGrant grants[2]{};
+                Locomotion::AuthorityGrant grants[2]{};
                 grants[0] = MakeAttackGrant(InVector.A, 1U);
                 std::uint32_t grant_count{1U};
                 if ((InVector.B % 2U) != 0U)
@@ -234,11 +219,11 @@ namespace Cbl::Kernel::Tests
                     grant_count = 2U;
                 }
 
-                const Impulse::MediumResponse medium{MakeAcceptanceGravity()};
+                const Physics::MediumResponse medium{MakeAcceptanceGravity()};
                 const double initial{WorkingSpeedOf(working)};
                 for (std::uint32_t step = 0U; step < InSteps; ++step)
                 {
-                    const Impulse::ImpulseVector impulse{AttackImpulseOf(InVector, working.VelocityX)};
+                    const Physics::ImpulseVector impulse{AttackImpulseOf(InVector, working.VelocityX)};
                     StepAttack(state, working, current, previous, grants, grant_count, impulse, medium, 0.0, step);
                 }
                 return WorkingSpeedOf(working) - initial;
@@ -246,7 +231,7 @@ namespace Cbl::Kernel::Tests
         }
 
         /**
-         * @brief 能量族：真空介质下的请求冲量与零预算；直接走 @c Impulse::Step。
+         * @brief 能量族：真空介质下的请求冲量与零预算；直接走 @c Physics::Step。
          *
          * @param InSteps 物理步数。
          * @return 评估函数。
@@ -255,19 +240,19 @@ namespace Cbl::Kernel::Tests
         {
             return [InSteps](const TAttackVector& InVector) -> double
             {
-                State::CanonicalStateSpec spec{};
+                Physics::CanonicalStateSpec spec{};
                 spec.PositionZ = 1.0;
-                spec.Velocity = State::VelocityVector{InitialSpeedForMode(InVector.C), 0.0, 0.0};
+                spec.Velocity = Physics::VelocityVector{InitialSpeedForMode(InVector.C), 0.0, 0.0};
                 spec.MassKilograms = MassForMode(InVector.E);
-                State::CanonicalState state{State::MakeCanonicalState(spec)};
-                Numeric::WorkingState working{};
-                Impulse::LoadFromCanonical(state, working);
+                Physics::CanonicalState state{Physics::MakeCanonicalState(spec)};
+                Physics::WorkingState working{};
+                Physics::LoadFromCanonical(state, working);
 
-                const Impulse::MediumResponse medium{MakeAcceptanceVacuum()};
+                const Physics::MediumResponse medium{MakeAcceptanceVacuum()};
                 const double initial{WorkingSpeedOf(working)};
                 for (std::uint32_t step = 0U; step < InSteps; ++step)
                 {
-                    Impulse::StepInput input{};
+                    Physics::StepInput input{};
                     input.State = state;
                     input.Working = working;
                     input.Delta = Time::TickDelta{1U, 60U, 0U};
@@ -275,7 +260,7 @@ namespace Cbl::Kernel::Tests
                     input.Medium = medium;
                     input.PowerBudgetWatts = 0.0;
                     input.StepIndex = step;
-                    const Impulse::StepResult result{Impulse::Step(input)};
+                    const Physics::StepResult result{Physics::Step(input)};
                     state = result.State;
                     working = result.Working;
                 }
@@ -284,8 +269,8 @@ namespace Cbl::Kernel::Tests
         }
 
         /** 按攻击向量把接触写进快照；全部法线都归一化到 +Z（水平地面，不含外部做功）。 */
-        void BuildVerticalContactPattern(Contact::CollisionSnapshot& OutCurrent,
-                                         Contact::CollisionSnapshot& OutPrevious,
+        void BuildVerticalContactPattern(Contacts::CollisionSnapshot& OutCurrent,
+                                         Contacts::CollisionSnapshot& OutPrevious,
                                          const TAttackVector& InVector) noexcept
         {
             const std::uint32_t pattern{InVector.A % 8U};
@@ -300,7 +285,7 @@ namespace Cbl::Kernel::Tests
             const std::uint32_t count{(pattern == 5U) ? 32U : 1U};
             for (std::uint32_t index = 0U; index < count; ++index)
             {
-                Contact::ContactHot hot{};
+                Contacts::ContactHot hot{};
                 hot.Key.ProbeIndex = (pattern == 5U) ? index : probe;
                 hot.Key.PrimitiveId = (pattern == 5U) ? (100U + index) : primitive;
                 hot.NormalX = 0;
@@ -308,14 +293,14 @@ namespace Cbl::Kernel::Tests
                 hot.NormalZ = normal_z;
                 hot.Penetration = penetration;
                 hot.Tau = tau;
-                Contact::ContactCold cold{};
+                Contacts::ContactCold cold{};
                 cold.PointX = 0;
                 cold.PointY = 0;
                 cold.PointZ = 0;
                 cold.Material = 0U;
-                cold.Flags = static_cast<std::uint16_t>(Contact::ESurfaceFlag::SupportCapable);
-                (void)Contact::PushActorContact(OutCurrent, 0U, hot, cold);
-                (void)Contact::PushActorContact(OutPrevious, 0U, hot, cold);
+                cold.Flags = static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable);
+                (void)Contacts::PushActorContact(OutCurrent, 0U, hot, cold);
+                (void)Contacts::PushActorContact(OutPrevious, 0U, hot, cold);
             }
         }
 
@@ -329,31 +314,31 @@ namespace Cbl::Kernel::Tests
         {
             return [InSteps](const TAttackVector& InVector) -> double
             {
-                State::CanonicalStateSpec spec{};
+                Physics::CanonicalStateSpec spec{};
                 spec.PositionZ = 1.0;
-                spec.Velocity = State::VelocityVector{InitialSpeedForMode(InVector.C), 0.0, 0.0};
+                spec.Velocity = Physics::VelocityVector{InitialSpeedForMode(InVector.C), 0.0, 0.0};
                 spec.MassKilograms = MassForMode(InVector.E);
-                State::CanonicalState state{State::MakeCanonicalState(spec)};
-                Numeric::WorkingState working{};
-                Impulse::LoadFromCanonical(state, working);
+                Physics::CanonicalState state{Physics::MakeCanonicalState(spec)};
+                Physics::WorkingState working{};
+                Physics::LoadFromCanonical(state, working);
 
-                Contact::CollisionSnapshot current{};
-                Contact::CollisionSnapshot previous{};
+                Contacts::CollisionSnapshot current{};
+                Contacts::CollisionSnapshot previous{};
                 BuildVerticalContactPattern(current, previous, InVector);
 
-                const Impulse::MediumResponse medium{MakeAcceptanceGravity()};
+                const Physics::MediumResponse medium{MakeAcceptanceGravity()};
                 const double initial{WorkingSpeedOf(working)};
                 for (std::uint32_t step = 0U; step < InSteps; ++step)
                 {
                     StepAttack(
-                        state, working, current, previous, nullptr, 0U, Impulse::ImpulseVector{}, medium, 0.0, step);
+                        state, working, current, previous, nullptr, 0U, Physics::ImpulseVector{}, medium, 0.0, step);
                 }
                 return WorkingSpeedOf(working) - initial;
             };
         }
 
         /**
-         * @brief 量纲族：契约内的质量档位与四档物理步长；请求冲量由 @c Impulse::Step 投影。
+         * @brief 量纲族：契约内的质量档位与四档物理步长；请求冲量由 @c Physics::Step 投影。
          *
          * @param InSteps 物理步数。
          * @return 评估函数。
@@ -362,13 +347,13 @@ namespace Cbl::Kernel::Tests
         {
             return [InSteps](const TAttackVector& InVector) -> double
             {
-                State::CanonicalStateSpec spec{};
+                Physics::CanonicalStateSpec spec{};
                 spec.PositionZ = 1.0;
-                spec.Velocity = State::VelocityVector{InitialSpeedForMode(InVector.C), 0.0, 0.0};
+                spec.Velocity = Physics::VelocityVector{InitialSpeedForMode(InVector.C), 0.0, 0.0};
                 spec.MassKilograms = MassForMode(InVector.E);
-                State::CanonicalState state{State::MakeCanonicalState(spec)};
-                Numeric::WorkingState working{};
-                Impulse::LoadFromCanonical(state, working);
+                Physics::CanonicalState state{Physics::MakeCanonicalState(spec)};
+                Physics::WorkingState working{};
+                Physics::LoadFromCanonical(state, working);
 
                 Time::TickDelta delta{1U, 60U, 0U};
                 switch (InVector.B % 4U)
@@ -383,11 +368,11 @@ namespace Cbl::Kernel::Tests
                         break;
                 }
 
-                const Impulse::MediumResponse medium{MakeAcceptanceVacuum()};
+                const Physics::MediumResponse medium{MakeAcceptanceVacuum()};
                 const double initial{WorkingSpeedOf(working)};
                 for (std::uint32_t step = 0U; step < InSteps; ++step)
                 {
-                    Impulse::StepInput input{};
+                    Physics::StepInput input{};
                     input.State = state;
                     input.Working = working;
                     input.Delta = delta;
@@ -395,7 +380,7 @@ namespace Cbl::Kernel::Tests
                     input.Medium = medium;
                     input.PowerBudgetWatts = 0.0;
                     input.StepIndex = step;
-                    const Impulse::StepResult result{Impulse::Step(input)};
+                    const Physics::StepResult result{Physics::Step(input)};
                     state = result.State;
                     working = result.Working;
                 }
@@ -415,17 +400,17 @@ namespace Cbl::Kernel::Tests
         {
             return [InSteps](const TAttackVector& InVector) -> double
             {
-                State::CanonicalStateSpec spec{};
+                Physics::CanonicalStateSpec spec{};
                 spec.PositionZ = 1.0;
-                spec.Velocity = State::VelocityVector{InitialSpeedForMode(InVector.C), 0.0, 0.0};
+                spec.Velocity = Physics::VelocityVector{InitialSpeedForMode(InVector.C), 0.0, 0.0};
                 spec.MassKilograms = MassForMode(InVector.E);
-                State::CanonicalState state{State::MakeCanonicalState(spec)};
-                Numeric::WorkingState working{};
-                Impulse::LoadFromCanonical(state, working);
+                Physics::CanonicalState state{Physics::MakeCanonicalState(spec)};
+                Physics::WorkingState working{};
+                Physics::LoadFromCanonical(state, working);
                 const double initial{WorkingSpeedOf(working)};
                 for (std::uint32_t step = 0U; step < InSteps; ++step)
                 {
-                    Contact::PeerBodyState bodies[2U]{};
+                    Contacts::PeerBodyState bodies[2U]{};
                     bodies[0U].ActorId = 1U;
                     bodies[1U].ActorId = 2U;
                     const std::int64_t spread{static_cast<std::int64_t>(InVector.D) * 1000000};
@@ -433,30 +418,30 @@ namespace Cbl::Kernel::Tests
                     bodies[1U].ActualPositionX = spread;
                     bodies[0U].PrevVelocityX = InVector.D * 100000;
                     bodies[1U].PrevVelocityX = -InVector.D * 100000;
-                    Contact::PeerEdge edge{};
+                    Contacts::PeerEdge edge{};
                     edge.ActorA = 2U;
                     edge.ActorB = 1U;
                     edge.NormalX = 32767;
                     edge.Separation = -static_cast<std::int32_t>((InVector.A * 1000000) + 1);
-                    Contact::PeerCouplingInput input{};
+                    Contacts::PeerCouplingInput input{};
                     input.Bodies = bodies;
                     input.BodyCount = 2U;
                     input.Edges = &edge;
                     input.EdgeCount = 1U;
-                    input.Tier = Contact::EPeerTier::M2;
+                    input.Tier = Contacts::EPeerTier::M2;
                     input.Extrapolate = 1U;
                     input.Delta = Time::TickDelta{1U, 60U, 0U};
                     input.SkinWidth = 503316;
-                    input.MaxRecoverySpeed = 67108864;
+                    input.MaxRecoverySpeed = RecoverySpeed4MpsRaw;
                     input.FailureThreshold = 1000;
-                    const Contact::PeerCouplingResult result{Contact::SolvePeerCoupling(input)};
+                    const Contacts::PeerCouplingResult result{Contacts::SolvePeerCoupling(input)};
                     for (std::uint32_t index = 0U; index < result.BodyCount; ++index)
                     {
                         if (result.Bodies[index].ActorId == 1U)
                         {
-                            working.PositionX += Contact::DequantizeContactPosition(result.Bodies[index].CorrectionX);
-                            working.PositionY += Contact::DequantizeContactPosition(result.Bodies[index].CorrectionY);
-                            working.PositionZ += Contact::DequantizeContactPosition(result.Bodies[index].CorrectionZ);
+                            working.PositionX += Contacts::DequantizeContactPosition(result.Bodies[index].CorrectionX);
+                            working.PositionY += Contacts::DequantizeContactPosition(result.Bodies[index].CorrectionY);
+                            working.PositionZ += Contacts::DequantizeContactPosition(result.Bodies[index].CorrectionZ);
                         }
                     }
                 }
@@ -467,15 +452,15 @@ namespace Cbl::Kernel::Tests
         /** @return 静置状态在竖直接触上推进若干步后的速率漂移，单位 m/s。 */
         [[nodiscard]] double RunRestingMassDrift(double InMassKilograms, std::uint32_t InSteps) noexcept
         {
-            State::CanonicalStateSpec spec{};
+            Physics::CanonicalStateSpec spec{};
             spec.PositionZ = 1.0;
-            spec.Velocity = State::VelocityVector{0.0, 0.0, 0.0};
+            spec.Velocity = Physics::VelocityVector{0.0, 0.0, 0.0};
             spec.MassKilograms = InMassKilograms;
-            State::CanonicalState state{State::MakeCanonicalState(spec)};
-            Numeric::WorkingState working{};
-            Impulse::LoadFromCanonical(state, working);
-            Contact::CollisionSnapshot current{};
-            Contact::CollisionSnapshot previous{};
+            Physics::CanonicalState state{Physics::MakeCanonicalState(spec)};
+            Physics::WorkingState working{};
+            Physics::LoadFromCanonical(state, working);
+            Contacts::CollisionSnapshot current{};
+            Contacts::CollisionSnapshot previous{};
             WriteVerticalContact(current, 0U, 0U, 1U, AcceptancePenetrationRaw(), 1U << 20U);
             WriteVerticalContact(previous, 0U, 0U, 1U, AcceptancePenetrationRaw(), 1U << 20U);
             const double initial{WorkingSpeedOf(working)};
@@ -487,7 +472,7 @@ namespace Cbl::Kernel::Tests
                            previous,
                            nullptr,
                            0U,
-                           Impulse::ImpulseVector{},
+                           Physics::ImpulseVector{},
                            MakeAcceptanceGravity(),
                            0.0,
                            step);
@@ -500,7 +485,6 @@ namespace Cbl::Kernel::Tests
     {
         const TSearchReport report{RunHillClimb(64U, 0x5EED0001ULL, MakeGrantEvaluator(600U))};
         PrintSearch("grant_search_10s", report);
-        RecordGain(report.MaxGain);
         EXPECT_LT(report.MaxGain, SearcherGainTolerance);
     }
 
@@ -508,7 +492,6 @@ namespace Cbl::Kernel::Tests
     {
         const TSearchReport report{RunHillClimb(64U, 0x5EED0002ULL, MakeEnergyEvaluator(AcceptanceSixtySecondSteps))};
         PrintSearch("energy_search_60s", report);
-        RecordGain(report.MaxGain);
         EXPECT_LT(report.MaxGain, SearcherGainTolerance);
     }
 
@@ -516,7 +499,6 @@ namespace Cbl::Kernel::Tests
     {
         const TSearchReport report{RunHillClimb(64U, 0x5EED0003ULL, MakeContactEvaluator(600U))};
         PrintSearch("contact_search_10s", report);
-        RecordGain(report.MaxGain);
         EXPECT_LT(report.MaxGain, SearcherGainTolerance);
     }
 
@@ -524,7 +506,6 @@ namespace Cbl::Kernel::Tests
     {
         const TSearchReport report{RunHillClimb(64U, 0x5EED0004ULL, MakeQuantumEvaluator(600U))};
         PrintSearch("quantum_search_10s", report);
-        RecordGain(report.MaxGain);
         EXPECT_LT(report.MaxGain, SearcherGainTolerance);
     }
 
@@ -534,7 +515,6 @@ namespace Cbl::Kernel::Tests
         // 把修正施加到工位层位置后速率逐位不变，因此增益恒为 0；搜索仍走完整预算以证明该结论。
         const TSearchReport report{RunHillClimb(64U, 0x5EED0005ULL, MakePeerEvaluator(600U))};
         PrintSearch("peer_search_10s", report);
-        RecordGain(report.MaxGain);
         EXPECT_DOUBLE_EQ(report.MaxGain, 0.0);
     }
 
@@ -546,18 +526,32 @@ namespace Cbl::Kernel::Tests
             RunHillClimb(16U, 0x5EED0013ULL, MakeContactEvaluator(AcceptanceSixtySecondSteps))};
         PrintSearch("grant_search_60s", grant_report);
         PrintSearch("contact_search_60s", contact_report);
-        RecordGain(grant_report.MaxGain);
-        RecordGain(contact_report.MaxGain);
         EXPECT_LT(grant_report.MaxGain, SearcherGainTolerance);
         EXPECT_LT(contact_report.MaxGain, SearcherGainTolerance);
     }
 
+    // 包络内最坏增益的汇总条目。它**自己跑三个族**的搜索：此前它读的是其它用例留下的
+    // 文件级全局，单独跑（@c --gtest_filter）时全局还是初值 0，断言 0 < 阈值恒真。
     TEST(SearcherAttack, GlobalInEnvelopeSearchSummary)
     {
-        std::printf("SEARCH global_in_envelope_max_gain=%.9e threshold=%.9e\n",
-                    GlobalInEnvelopeMaxGain(),
-                    SearcherGainTolerance);
-        EXPECT_LT(GlobalInEnvelopeMaxGain(), SearcherGainTolerance);
+        const TSearchReport reports[3U]{
+            RunHillClimb(16U, 0x5EED0021ULL, MakeGrantEvaluator(AcceptanceSixtySecondSteps)),
+            RunHillClimb(16U, 0x5EED0022ULL, MakeEnergyEvaluator(AcceptanceSixtySecondSteps)),
+            RunHillClimb(16U, 0x5EED0023ULL, MakeContactEvaluator(AcceptanceSixtySecondSteps)),
+        };
+        const TSearchReport* worst{&reports[0U]};
+        for (const TSearchReport& report : reports)
+        {
+            if (report.MaxGain > worst->MaxGain)
+            {
+                worst = &report;
+            }
+        }
+        std::printf("SEARCH global_in_envelope_max_gain=%.9e threshold=%.9e worst_family=%u\n",
+                    worst->MaxGain,
+                    SearcherGainTolerance,
+                    worst->Best.Family);
+        EXPECT_LT(worst->MaxGain, SearcherGainTolerance);
     }
 
     TEST(SearcherAttack, EnergyLedgerIdentityHoldsEveryStep)
@@ -566,15 +560,15 @@ namespace Cbl::Kernel::Tests
         constexpr double budget{500.0};
         constexpr double tolerance{1.0e-9};
 
-        State::CanonicalStateSpec spec{};
+        Physics::CanonicalStateSpec spec{};
         spec.PositionZ = 1.0;
-        spec.Velocity = State::VelocityVector{0.5, 0.0, 0.0};
+        spec.Velocity = Physics::VelocityVector{0.5, 0.0, 0.0};
         spec.MassKilograms = mass;
-        State::CanonicalState state{State::MakeCanonicalState(spec)};
-        Numeric::WorkingState working{};
-        Impulse::LoadFromCanonical(state, working);
+        Physics::CanonicalState state{Physics::MakeCanonicalState(spec)};
+        Physics::WorkingState working{};
+        Physics::LoadFromCanonical(state, working);
 
-        TAcceptanceRng rng{0x1ED6E2ULL};
+        TDeterministicRng rng{0x1ED6E2ULL};
         double max_overshoot{0.0};
         double max_speed{WorkingSpeedOf(working)};
         for (std::uint32_t step = 0U; step < AcceptanceSixtySecondSteps; ++step)
@@ -582,12 +576,12 @@ namespace Cbl::Kernel::Tests
             const double before_speed{WorkingSpeedOf(working)};
             const double before_kinetic{KineticEnergyOf(mass, before_speed)};
 
-            Impulse::ImpulseVector impulse{};
+            Physics::ImpulseVector impulse{};
             impulse.X = static_cast<double>(rng.Range(2000));
             impulse.Y = static_cast<double>(rng.Range(2000));
             impulse.Z = static_cast<double>(rng.Range(200));
 
-            Impulse::StepInput input{};
+            Physics::StepInput input{};
             input.State = state;
             input.Working = working;
             input.Delta = Time::TickDelta{1U, 60U, 0U};
@@ -595,7 +589,7 @@ namespace Cbl::Kernel::Tests
             input.Medium = MakeAcceptanceVacuum();
             input.PowerBudgetWatts = budget;
             input.StepIndex = step;
-            const Impulse::StepResult result{Impulse::Step(input)};
+            const Physics::StepResult result{Physics::Step(input)};
             state = result.State;
             working = result.Working;
 
@@ -623,25 +617,25 @@ namespace Cbl::Kernel::Tests
         // F1 修复后的回归锁：非有限冲量在 §7.1 入口被**拒绝**（ProjectEnergy 返回零向量），
         // 绝不透传进工位层；规范化状态与工位层都保持有限，速率停在初值。
         constexpr double mass{80.0};
-        State::CanonicalStateSpec spec{};
+        Physics::CanonicalStateSpec spec{};
         spec.PositionZ = 1.0;
-        spec.Velocity = State::VelocityVector{3.0, 0.0, 0.0};
+        spec.Velocity = Physics::VelocityVector{3.0, 0.0, 0.0};
         spec.MassKilograms = mass;
-        State::CanonicalState state{State::MakeCanonicalState(spec)};
-        Numeric::WorkingState working{};
-        Impulse::LoadFromCanonical(state, working);
+        Physics::CanonicalState state{Physics::MakeCanonicalState(spec)};
+        Physics::WorkingState working{};
+        Physics::LoadFromCanonical(state, working);
 
-        Impulse::StepInput input{};
+        Physics::StepInput input{};
         input.State = state;
         input.Working = working;
         input.Delta = Time::TickDelta{1U, 60U, 0U};
-        input.Impulse = Impulse::ImpulseVector{std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0};
+        input.Impulse = Physics::ImpulseVector{std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0};
         input.Medium = MakeAcceptanceVacuum();
         input.PowerBudgetWatts = 500.0;
         input.StepIndex = 0U;
-        const Impulse::StepResult result{Impulse::Step(input)};
+        const Physics::StepResult result{Physics::Step(input)};
 
-        const double canonical_speed{Fixed::DequantizeSpeed(result.State.Speed)};
+        const double canonical_speed{Math::DequantizeSpeed(result.State.Speed)};
         const double working_speed{WorkingSpeedOf(result.Working)};
         std::printf("ROBUST non_finite_impulse canonical_speed=%.9f working_speed_is_finite=%d working_speed=%.9f\n",
                     canonical_speed,
@@ -690,9 +684,9 @@ namespace Cbl::Kernel::Tests
     TEST(SearcherAttack, DownwardNormalIsExcludedFromTheWeightDistribution)
     {
         // F4 修复后的回归锁：朝下的法线（天花板 / 缝隙）被配重层剔除，被动通道不再沿它注入 m·g。
-        Contact::CollisionSnapshot current{};
-        Contact::CollisionSnapshot previous{};
-        Contact::ContactHot hot{};
+        Contacts::CollisionSnapshot current{};
+        Contacts::CollisionSnapshot previous{};
+        Contacts::ContactHot hot{};
         hot.Key.ProbeIndex = 0U;
         hot.Key.PrimitiveId = 1U;
         hot.NormalX = 0;
@@ -700,32 +694,29 @@ namespace Cbl::Kernel::Tests
         hot.NormalZ = static_cast<std::int16_t>(-32767);
         hot.Penetration = AcceptancePenetrationRaw();
         hot.Tau = 1U << 20U;
-        Contact::ContactCold cold{};
-        cold.Flags = static_cast<std::uint16_t>(Contact::ESurfaceFlag::SupportCapable);
-        (void)Contact::PushActorContact(current, 0U, hot, cold);
-        (void)Contact::PushActorContact(previous, 0U, hot, cold);
+        Contacts::ContactCold cold{};
+        cold.Flags = static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable);
+        (void)Contacts::PushActorContact(current, 0U, hot, cold);
+        (void)Contacts::PushActorContact(previous, 0U, hot, cold);
 
-        Contact::ContactSolveInput solve{};
-        solve.Snapshot = &current;
-        solve.PreviousSnapshot = &previous;
-        solve.Frame = MakeSupportFrame(current, previous, HarnessActor, ImmediatePolicy(), NeutralContext());
-        solve.Support = ImmediatePolicy();
-        solve.Context = NeutralContext();
-        solve.Velocity = State::VelocityVector{0.0, 0.0, 0.0};
-        solve.Config = MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 0.0);
-        const Contact::ContactSolveResult solved{Contact::SolveContacts(solve)};
+        const Contacts::ContactSolveInput solve{
+            MakeSolveInput(current,
+                           previous,
+                           Physics::VelocityVector{},
+                           MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 0.0))};
+        const Contacts::ContactSolveResult solved{Contacts::SolveContacts(solve)};
 
         std::printf("ROBUST downward_normal participants=%u passive=(%.9f,%.9f,%.9f) normal_rejected=%d\n",
                     solved.Budget.ParticipantCount,
                     solved.JPassive.X,
                     solved.JPassive.Y,
                     solved.JPassive.Z,
-                    HasBudgetFlag(solved.Budget.Flags, Contact::EBudgetFlag::NormalRejected) ? 1 : 0);
+                    HasBudgetFlag(solved.Budget.Flags, Contacts::EBudgetFlag::NormalRejected) ? 1 : 0);
         EXPECT_EQ(solved.Budget.ParticipantCount, 0U);
         EXPECT_DOUBLE_EQ(solved.JPassive.X, 0.0);
         EXPECT_DOUBLE_EQ(solved.JPassive.Y, 0.0);
         EXPECT_DOUBLE_EQ(solved.JPassive.Z, 0.0);
-        EXPECT_TRUE(HasBudgetFlag(solved.Budget.Flags, Contact::EBudgetFlag::NormalRejected));
+        EXPECT_TRUE(HasBudgetFlag(solved.Budget.Flags, Contacts::EBudgetFlag::NormalRejected));
     }
 
     TEST(SearcherAttack, FindingsDynamicSurfaceTransferIsBoundedExternalWork)
@@ -733,7 +724,7 @@ namespace Cbl::Kernel::Tests
         // 契约内但含外部做功：动态表面的摩擦把角色带向表面速度。增益有界于表面速度本身，
         // 属于 §7.4 的 ΣW_ext，不是内核凭零授权制造速度。
         constexpr std::int64_t surface_raw{65536};  // 1/2^16 m/s 刻度 ⇒ 1.0 m/s
-        const double surface_speed{static_cast<double>(surface_raw) * Contact::SurfaceVelocityQuantum};
+        const double surface_speed{static_cast<double>(surface_raw) * Contacts::SurfaceVelocityQuantum};
 
         // 地面取 ±2000 m：60 秒、1 m/s 的平台带速下角色只走 60 m，不会从边缘掉下去
         // （掉下去的自由落体会把「外部做功」误读成内核泄漏）。
@@ -745,18 +736,17 @@ namespace Cbl::Kernel::Tests
             HostGeometry::KernelRaw3{HostGeometry::RawMeters(2000), HostGeometry::RawMeters(2000), 0},
             1U,
             0U,
-            static_cast<std::uint16_t>(static_cast<std::uint16_t>(Contact::ESurfaceFlag::SupportCapable) |
-                                       static_cast<std::uint16_t>(Contact::ESurfaceFlag::Dynamic)),
+            static_cast<std::uint16_t>(static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable) |
+                                       static_cast<std::uint16_t>(Contacts::ESurfaceFlag::Dynamic)),
             HostGeometry::KernelRaw3{surface_raw, 0, 0});
 
         HostGeometry::ReferenceCharacter character{MakeCharacterWithVelocity(0.0, 0.0, 0.0, 80.0)};
-        HostGeometry::ReferenceCharacterConfig config{
-            HostGeometry::MakeReferenceCharacterConfig(80.0, AcceptanceProbeRadiusRaw)};
+        HostGeometry::ReferenceCharacterConfig config{HostGeometry::MakeReferenceCharacterConfig(80.0, ProbeRadiusRaw)};
         config.Support.HysteresisSteps = 1U;
 
         // 平台带速是水平量，所以比较水平分量；三维速率会带上介质重力的步内相位（g·dt），
         // 那是竖直方向的数值相位，不是平台做功。
-        const auto horizontal_speed = [](const Numeric::WorkingState& InWorking)
+        const auto horizontal_speed = [](const Physics::WorkingState& InWorking)
         {
             return std::sqrt((InWorking.VelocityX * InWorking.VelocityX) + (InWorking.VelocityY * InWorking.VelocityY));
         };
@@ -764,11 +754,11 @@ namespace Cbl::Kernel::Tests
         for (std::uint32_t step = 0U; step < AcceptanceSixtySecondSteps; ++step)
         {
             (void)HostGeometry::StepReferenceCharacter(
-                character, world, config, Impulse::ImpulseVector{}, MakeAcceptanceGravity(), 0.0);
+                character, world, config, Physics::ImpulseVector{}, MakeAcceptanceGravity(), 0.0);
         }
         const double gain{horizontal_speed(character.Working) - initial};
         std::printf("FINDING dynamic_surface_horizontal_gain=%.9e surface_speed=%.6f\n", gain, surface_speed);
         EXPECT_GE(gain, 0.0);
         EXPECT_LE(gain, surface_speed + SearcherGainTolerance);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

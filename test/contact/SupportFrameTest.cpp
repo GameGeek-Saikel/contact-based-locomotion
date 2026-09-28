@@ -11,12 +11,11 @@
  * 迟滞进入/退出与无状态上限、输入顺序置换与回放逐位一致、动态支撑的支撑质量与牵引基。
  */
 
-#include <cbl/consistency/HashBytes.h>
-#include <cbl/contact/ContactTypes.h>
-#include <cbl/contact/SupportFrame.h>
-#include <cbl/contact/SupportPolicy.h>
+#include <cbl/Replay/HashBytes.h>
+#include <cbl/Contacts/Types.h>
+#include <cbl/Contacts/Support.h>
 
-#include <support/GeometryGenerators.h>
+#include <cbl/test/GeometryGenerators.h>
 
 #include <gtest/gtest.h>
 
@@ -25,23 +24,25 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <cbl/test/BitEquality.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Contact::ActorContacts;
-    using Contact::AggregateSupport;
-    using Contact::ContactCold;
-    using Contact::ContactHot;
-    using Contact::ESupportFlag;
-    using Contact::ESupportQuality;
-    using Contact::ESurfaceFlag;
-    using Contact::HasSupportFlag;
-    using Contact::MaxSupportContacts;
-    using Contact::MaxSupportPolygonVertices;
-    using Contact::SupportContext;
-    using Contact::SupportFrame;
-    using Contact::SupportPolicy;
-    using Contact::TractionBasis;
+    using Contacts::ActorContacts;
+    using Contacts::AggregateSupport;
+    using Contacts::ContactCold;
+    using Contacts::ContactHot;
+    using Contacts::ESupportFlag;
+    using Contacts::ESupportQuality;
+    using Contacts::ESurfaceFlag;
+    using Contacts::HasSupportFlag;
+    using Contacts::MaxSupportContacts;
+    using Contacts::MaxSupportPolygonVertices;
+    using Contacts::SupportContext;
+    using Contacts::SupportFrame;
+    using Contacts::SupportPolicy;
+    using Contacts::TractionBasis;
 
     namespace
     {
@@ -60,27 +61,21 @@ namespace Cbl::Kernel::Tests
         /** @return 默认策略（2 帧去抖、2 cm 迟滞、45 度坡、皮肤厚 0.03 m）。 */
         [[nodiscard]] SupportPolicy DefaultPolicy() noexcept
         {
-            return Contact::MakeDefaultSupportPolicy();
+            return Contacts::MakeDefaultSupportPolicy();
         }
 
         /** @return 帧的字节哈希，用于逐位比较。 */
         [[nodiscard]] std::uint64_t HashFrame(const SupportFrame& InFrame) noexcept
         {
-            return Consistency::HashBytes(&InFrame, sizeof(SupportFrame), 0U);
-        }
-
-        /** @return 两个帧是否逐位相同（含显式保留字段，无隐式填充）。 */
-        [[nodiscard]] bool FramesAreBitIdentical(const SupportFrame& InLeft, const SupportFrame& InRight) noexcept
-        {
-            return std::memcmp(&InLeft, &InRight, sizeof(SupportFrame)) == 0;
+            return Replay::HashBytes(&InFrame, sizeof(SupportFrame), 0U);
         }
 
         /** 反量化并归一化后的法线方向（测试侧浮点，仅用于几何断言）；结果由出参回写。 */
         void DequantizeNormal(const ContactHot& InHot, double& OutX, double& OutY, double& OutZ) noexcept
         {
-            OutX = Contact::DequantizeNormalAxis(InHot.NormalX);
-            OutY = Contact::DequantizeNormalAxis(InHot.NormalY);
-            OutZ = Contact::DequantizeNormalAxis(InHot.NormalZ);
+            OutX = Contacts::DequantizeNormalAxis(InHot.NormalX);
+            OutY = Contacts::DequantizeNormalAxis(InHot.NormalY);
+            OutZ = Contacts::DequantizeNormalAxis(InHot.NormalZ);
             const double length{std::sqrt((OutX * OutX) + (OutY * OutY) + (OutZ * OutZ))};
             if (length > 0.0)
             {
@@ -93,9 +88,9 @@ namespace Cbl::Kernel::Tests
         /** 帧法线（反量化并归一化）；结果由出参回写。 */
         void FrameNormal(const SupportFrame& InFrame, double& OutX, double& OutY, double& OutZ) noexcept
         {
-            OutX = static_cast<double>(InFrame.NormalX) * Contact::NormalQuantum;
-            OutY = static_cast<double>(InFrame.NormalY) * Contact::NormalQuantum;
-            OutZ = static_cast<double>(InFrame.NormalZ) * Contact::NormalQuantum;
+            OutX = static_cast<double>(InFrame.NormalX) * Contacts::NormalQuantum;
+            OutY = static_cast<double>(InFrame.NormalY) * Contacts::NormalQuantum;
+            OutZ = static_cast<double>(InFrame.NormalZ) * Contacts::NormalQuantum;
             const double length{std::sqrt((OutX * OutX) + (OutY * OutY) + (OutZ * OutZ))};
             if (length > 0.0)
             {
@@ -193,8 +188,7 @@ namespace Cbl::Kernel::Tests
         static_assert(MaxSupportPolygonVertices == 8U);
         static_assert(MaxSupportContacts == 32U);
 
-        EXPECT_EQ(sizeof(SupportFrame), 160U);
-        EXPECT_EQ(alignof(SupportFrame), 8U);
+        // 尺寸与对齐已由上面的 static_assert 在编译期证明，不再用运行期断言重复一遍。
         EXPECT_EQ(offsetof(SupportFrame, NormalX), 0U);
         EXPECT_EQ(offsetof(SupportFrame, NormalY), 2U);
         EXPECT_EQ(offsetof(SupportFrame, NormalZ), 4U);
@@ -217,7 +211,6 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(offsetof(SupportFrame, PolygonVertexCount), 154U);
         EXPECT_EQ(offsetof(SupportFrame, Reaction), 155U);
         EXPECT_EQ(offsetof(SupportFrame, Reserved3), 156U);
-        EXPECT_EQ(sizeof(TractionBasis), 16U);
         EXPECT_EQ(offsetof(TractionBasis, SumFrictionWeightRaw), 4U);
     }
 
@@ -239,15 +232,15 @@ namespace Cbl::Kernel::Tests
         const ContactList list{MakeFlatPlane(0.6, 0.0, 0.8, 4U, 4194304)};
         SupportFrame frame{};
         ASSERT_TRUE(AggregateSupport(View(list), View(list), DefaultPolicy(), frame));
-        EXPECT_EQ(frame.NormalX, Contact::QuantizeNormalAxis(0.6));
+        EXPECT_EQ(frame.NormalX, Contacts::QuantizeNormalAxis(0.6));
         EXPECT_EQ(frame.NormalY, 0);
-        EXPECT_EQ(frame.NormalZ, Contact::QuantizeNormalAxis(0.8));
-        EXPECT_NE(frame.NormalZ, Contact::QuantizeNormalAxis(1.0));
+        EXPECT_EQ(frame.NormalZ, Contacts::QuantizeNormalAxis(0.8));
+        EXPECT_NE(frame.NormalZ, Contacts::QuantizeNormalAxis(1.0));
         EXPECT_EQ(frame.ContactCount, 4U);
         EXPECT_EQ(frame.SupportContactCount, 4U);
         EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(ESupportQuality::Stable));
         // up 取内核 +Z：坡度余弦应为 0.8 而不是 1.0，证明聚合法线没有被 up 污染。
-        EXPECT_EQ(frame.MaxSlopeCosRaw, Contact::QuantizeNormalAxis(0.8));
+        EXPECT_EQ(frame.MaxSlopeCosRaw, Contacts::QuantizeNormalAxis(0.8));
     }
 
     TEST(SupportFrameContract, AggregateNormalStaysInsideContactCone)
@@ -482,7 +475,7 @@ namespace Cbl::Kernel::Tests
         const ContactList list{MakeFlatPlane(0.8, 0.0, 0.6, 4U, 4194304)};
         SupportFrame frame{};
         ASSERT_TRUE(AggregateSupport(View(list), View(list), DefaultPolicy(), frame));
-        EXPECT_EQ(frame.MaxSlopeCosRaw, Contact::QuantizeNormalAxis(0.6));
+        EXPECT_EQ(frame.MaxSlopeCosRaw, Contacts::QuantizeNormalAxis(0.6));
         EXPECT_LT(frame.MaxSlopeCosRaw, DefaultPolicy().MaxSlopeCosRaw);
         EXPECT_TRUE(HasSupportFlag(frame.Flags, ESupportFlag::SlopeRejected));
         EXPECT_EQ(static_cast<int>(frame.SupportQuality), static_cast<int>(ESupportQuality::Marginal));
@@ -568,7 +561,7 @@ namespace Cbl::Kernel::Tests
         EXPECT_GT(frame.Traction.SumFrictionWeightRaw, 0);
         // 没有材质表：mu 取中性占位并置诊断位。
         EXPECT_TRUE(HasSupportFlag(frame.Flags, ESupportFlag::IdentityFriction));
-        EXPECT_NEAR(static_cast<double>(frame.Traction.SumWeightRaw) * Contact::NormalQuantum, 1.0, 0.01);
+        EXPECT_NEAR(static_cast<double>(frame.Traction.SumWeightRaw) * Contacts::NormalQuantum, 1.0, 0.01);
     }
 
     TEST(SupportFrameContract, MaterialFrictionTableFeedsTractionBasis)
@@ -613,8 +606,8 @@ namespace Cbl::Kernel::Tests
     TEST(SupportFrameContract, SupportReactionIsPassedThroughUnchanged)
     {
         const ContactList list{MakeFlatPlane(0.0, 0.0, 1.0, 3U, 4194304)};
-        for (const Contact::ESupportReaction reaction :
-             {Contact::ESupportReaction::None, Contact::ESupportReaction::Impulse})
+        for (const Contacts::ESupportReaction reaction :
+             {Contacts::ESupportReaction::None, Contacts::ESupportReaction::Impulse})
         {
             SupportPolicy policy{DefaultPolicy()};
             policy.Reaction = reaction;
@@ -643,7 +636,7 @@ namespace Cbl::Kernel::Tests
             }
             SupportFrame frame{};
             ASSERT_TRUE(AggregateSupport(View(permuted), View(permuted), DefaultPolicy(), frame));
-            EXPECT_TRUE(FramesAreBitIdentical(reference, frame)) << "stride=" << stride;
+            EXPECT_TRUE(AreBitIdentical(reference, frame)) << "stride=" << stride;
             EXPECT_EQ(HashFrame(frame), HashFrame(reference)) << "stride=" << stride;
         }
         std::printf("SUPPORT_FRAME_HASH permuted reference = 0x%016llX\n",
@@ -658,7 +651,7 @@ namespace Cbl::Kernel::Tests
         SupportFrame second{};
         ASSERT_TRUE(AggregateSupport(View(current), View(previous), DefaultPolicy(), first));
         ASSERT_TRUE(AggregateSupport(View(current), View(previous), DefaultPolicy(), second));
-        EXPECT_TRUE(FramesAreBitIdentical(first, second));
+        EXPECT_TRUE(AreBitIdentical(first, second));
         EXPECT_EQ(HashFrame(first), HashFrame(second));
         std::printf("SUPPORT_FRAME_HASH replay = 0x%016llX\n", static_cast<unsigned long long>(HashFrame(first)));
     }
@@ -700,4 +693,4 @@ namespace Cbl::Kernel::Tests
         std::printf("SUPPORT_HYSTERESIS retained frames = %u\n", static_cast<unsigned>(retainedFrames));
         EXPECT_EQ(retainedFrames, 1U);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

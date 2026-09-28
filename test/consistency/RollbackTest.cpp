@@ -10,24 +10,25 @@
  * 全局量；否则回滚后不可能重现同一条轨迹。
  */
 
-#include <cbl/consistency/StateHash.h>
-#include <cbl/impulse/Integrator.h>
-#include <cbl/state/StateOps.h>
-#include <cbl/time/TickConfig.h>
+#include <cbl/Replay/StateHash.h>
+#include <cbl/Physics/Integrator.h>
+#include <cbl/Physics/StateOps.h>
+#include <cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <vector>
 
-#include <support/TestSimulation.h>
+#include <cbl/test/TestSimulation.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Impulse::ImpulseVector;
-    using Impulse::MediumResponse;
-    using State::CanonicalStateSpec;
-    using State::VelocityVector;
+    using Physics::CanonicalStateSpec;
+    using Physics::ImpulseVector;
+    using Physics::MediumResponse;
+    using Physics::VelocityVector;
     using Time::MakeTickConfig60;
 
     TEST(Rollback, RestoringSnapshotReproducesIdenticalTrajectory)
@@ -56,14 +57,14 @@ namespace Cbl::Kernel::Tests
             impulses[index] = impulse;
         }
 
-        TStepper stepper{State::MakeCanonicalState(spec), MakeTickConfig60()};
+        TStepper stepper{Physics::MakeCanonicalState(spec), MakeTickConfig60()};
         for (std::uint32_t index = 0U; index < rollback_at; ++index)
         {
             stepper.AdvancePhysicsStep(ImpulseVector{}, MakeVacuumMedium(), 2000.0);
         }
 
-        const State::CanonicalState snapshot_state{stepper.GetState()};
-        const Numeric::WorkingState snapshot_working{stepper.GetWorking()};
+        const Physics::CanonicalState snapshot_state{stepper.GetState()};
+        const Physics::WorkingState snapshot_working{stepper.GetWorking()};
         const std::uint64_t snapshot_step{stepper.GetPhysicsStep()};
         const std::uint64_t snapshot_hash{stepper.GetStateHash()};
 
@@ -82,4 +83,4 @@ namespace Cbl::Kernel::Tests
         }
         EXPECT_EQ(stepper.GetStateHash(), forward_hash);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

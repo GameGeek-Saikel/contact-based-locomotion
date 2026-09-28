@@ -7,13 +7,14 @@
  * @brief 组件契约表的验收测试。
  */
 
-#include <cbl/ecs/ComponentSchema.h>
+#include <cbl/Ecs/ComponentContract.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
     using Ecs::ComponentSchemas;
     using Ecs::EComponentId;
@@ -61,4 +62,4 @@ namespace Cbl::Kernel::Tests
         EXPECT_NE(canonical, input);
         EXPECT_EQ(canonical & input, 0U);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

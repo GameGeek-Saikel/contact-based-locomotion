@@ -7,14 +7,15 @@
  * @brief 恒定物理率的闭式调度验收：不漂移、不依赖调用时机、不受提交率影响。
  */
 
-#include <cbl/time/StepSchedule.h>
-#include <cbl/time/TickConfig.h>
+#include <cbl/Time/StepSchedule.h>
+#include <cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
     using Time::GetPhysicsStepsForTick;
     using Time::GetTickCountForSeconds;
@@ -79,7 +80,6 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(GetPhysicsStepsForTick(Physics60, 128U, 0U), 0U);
         EXPECT_EQ(GetPhysicsStepsForTick(Physics60, 128U, 1U), 0U);
         EXPECT_EQ(GetPhysicsStepsForTick(Physics60, 128U, 2U), 1U);
-        EXPECT_LE(GetTotalPhysicsSteps(Physics60, 128U, 1280U), 600U);
         EXPECT_EQ(GetTotalPhysicsSteps(Physics60, 128U, 1280U), 600U);
     }
 
@@ -108,4 +108,4 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(GetTickCountForSeconds(60U, 0.0), 0U);
         EXPECT_EQ(GetTickCountForSeconds(60U, -1.0), 0U);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

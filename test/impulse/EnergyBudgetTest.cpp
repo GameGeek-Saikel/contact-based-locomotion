@@ -7,19 +7,20 @@
  * @brief 能量预算投影（规范 §7.1）的验收测试。
  */
 
-#include <cbl/impulse/EnergyBudget.h>
+#include <cbl/Physics/EnergyBudget.h>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Impulse::EnergyBudgetInput;
-    using Impulse::GetEnergyDelta;
-    using Impulse::ImpulseVector;
-    using Impulse::ProjectEnergy;
-    using State::VelocityVector;
+    using Physics::EnergyBudgetInput;
+    using Physics::GetEnergyDelta;
+    using Physics::ImpulseVector;
+    using Physics::ProjectEnergy;
+    using Physics::VelocityVector;
 
     namespace
     {
@@ -101,4 +102,4 @@ namespace Cbl::Kernel::Tests
         EXPECT_DOUBLE_EQ(projected_invalid.X, 10.0);
         EXPECT_DOUBLE_EQ(GetEnergyDelta(invalid), 0.0);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

@@ -11,14 +11,14 @@
  * 门控；StepWithContacts 的空接触回归锁。
  */
 
-#include <cbl/consistency/HashBytes.h>
-#include <cbl/contact/ImpulseSolve.h>
-#include <cbl/contact/SupportPolicy.h>
-#include <cbl/impulse/Integrator.h>
-#include <cbl/state/StateOps.h>
+#include <cbl/Replay/HashBytes.h>
+#include <cbl/Contacts/Solve.h>
+#include <cbl/Contacts/Support.h>
+#include <cbl/Physics/Integrator.h>
+#include <cbl/Physics/StateOps.h>
 
-#include <support/ContactSolveSupport.h>
-#include <support/GeometryGenerators.h>
+#include <cbl/test/ContactSolveSupport.h>
+#include <cbl/test/GeometryGenerators.h>
 
 #include <gtest/gtest.h>
 
@@ -27,29 +27,31 @@
 #include <cstring>
 #include <type_traits>
 #include <utility>
+#include <cbl/test/BitEquality.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Authority::AuthorityGrant;
-    using Contact::ContactLedger;
-    using Contact::ContactSolveConfig;
-    using Contact::ContactSolveInput;
-    using Contact::ContactSolveResult;
-    using Contact::ContactWrench;
-    using Contact::DequantizeForceRaw;
-    using Contact::EContactSolveFlag;
-    using Contact::HasContactSolveFlag;
-    using Contact::SolveContacts;
-    using Contact::StepWithContacts;
-    using Contact::SupportContext;
-    using Contact::SupportPolicy;
-    using Contact::ThrustLimit;
-    using Impulse::ImpulseVector;
-    using Impulse::Step;
-    using Impulse::StepInput;
-    using Impulse::StepResult;
-    using State::CanonicalState;
-    using State::VelocityVector;
+    using Contacts::ContactLedger;
+    using Contacts::ContactSolveConfig;
+    using Contacts::ContactSolveInput;
+    using Contacts::ContactSolveResult;
+    using Contacts::ContactWrench;
+    using Contacts::DequantizeForceRaw;
+    using Contacts::EContactSolveFlag;
+    using Contacts::HasContactSolveFlag;
+    using Contacts::SolveContacts;
+    using Contacts::StepWithContacts;
+    using Contacts::SupportContext;
+    using Contacts::SupportPolicy;
+    using Contacts::ThrustLimit;
+    using Locomotion::AuthorityGrant;
+    using Physics::CanonicalState;
+    using Physics::ImpulseVector;
+    using Physics::Step;
+    using Physics::StepInput;
+    using Physics::StepResult;
+    using Physics::VelocityVector;
 
     namespace
     {
@@ -90,20 +92,13 @@ namespace Cbl::Kernel::Tests
             return input;
         }
 
-        /** @return 两个结果是否逐位相同。 */
-        [[nodiscard]] bool ResultsAreBitIdentical(const ContactSolveResult& InLeft,
-                                                  const ContactSolveResult& InRight) noexcept
-        {
-            return std::memcmp(&InLeft, &InRight, sizeof(ContactSolveResult)) == 0;
-        }
-
         /** @return 80 kg 的规范化状态；速度由 @p InVelocity 给出。 */
         [[nodiscard]] CanonicalState MakeState(const VelocityVector& InVelocity) noexcept
         {
-            State::CanonicalStateSpec spec{};
+            Physics::CanonicalStateSpec spec{};
             spec.Velocity = InVelocity;
             spec.MassKilograms = 80.0;
-            return State::MakeCanonicalState(spec);
+            return Physics::MakeCanonicalState(spec);
         }
     }  // namespace
 
@@ -141,7 +136,7 @@ namespace Cbl::Kernel::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
         const ContactSolveResult solved{
             SolveContacts(MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{5.0, 0.0, 0.0}))};
 
@@ -168,7 +163,7 @@ namespace Cbl::Kernel::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
         const ContactSolveResult solved{
             SolveContacts(MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{0.01, 0.0, 0.0}))};
 
@@ -186,7 +181,7 @@ namespace Cbl::Kernel::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
         const ThrustLimit limits[1]{{0U, 0U, 100.0}};
 
         ContactSolveInput input{MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{})};
@@ -212,7 +207,7 @@ namespace Cbl::Kernel::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 1.0)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0)};
         ContactSolveInput input{MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{})};
         input.BaseImpulse = ImpulseVector{0.0, 0.0, 10.0};  // 主动通道：10 kg·m/s
         const ContactSolveResult solved{SolveContacts(input)};
@@ -224,11 +219,11 @@ namespace Cbl::Kernel::Tests
         EXPECT_NEAR(solved.Ledger.ProjectedScale, std::sqrt(2.0 * 80.0 * budget) / 10.0, 1.0e-12);
         EXPECT_NEAR(solved.Ledger.EnergyDeltaJoules, (10.0 * 10.0) / (2.0 * 80.0), 1.0e-12);
 
-        Impulse::EnergyBudgetInput activeEnergy{};
+        Physics::EnergyBudgetInput activeEnergy{};
         activeEnergy.Velocity = VelocityVector{};
         activeEnergy.MassKilograms = 80.0;
         activeEnergy.Impulse = solved.JActive;
-        EXPECT_NEAR(Impulse::GetEnergyDelta(activeEnergy), budget, 1.0e-12);
+        EXPECT_NEAR(Physics::GetEnergyDelta(activeEnergy), budget, 1.0e-12);
 
         // 被动支撑冲量照原样保留（不受 α 影响）。
         const double normalImpulse{DequantizeForceRaw(solved.Budget.Points[0].NormalForceRaw) /
@@ -245,7 +240,7 @@ namespace Cbl::Kernel::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 10.0)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 10.0)};
         ContactSolveInput input{MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{0.0, 0.0, -5.0})};
         input.BaseImpulse = ImpulseVector{0.0, 0.0, 10.0};  // 主动制动，与速度反向
         const ContactSolveResult solved{SolveContacts(input)};
@@ -271,7 +266,7 @@ namespace Cbl::Kernel::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 2.0)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 2.0)};
         ContactSolveInput input{MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{})};
         input.BaseImpulse = ImpulseVector{0.0, 0.0, 6.0};
         const ContactSolveResult solved{SolveContacts(input)};
@@ -285,11 +280,11 @@ namespace Cbl::Kernel::Tests
         EXPECT_DOUBLE_EQ(solved.Ledger.PassiveImpulse.Z, solved.JPassive.Z);
         EXPECT_DOUBLE_EQ(solved.Ledger.EnergyDeltaJoules, (6.0 * 6.0) / (2.0 * 80.0));
 
-        Impulse::EnergyBudgetInput activeEnergy{};
+        Physics::EnergyBudgetInput activeEnergy{};
         activeEnergy.Velocity = VelocityVector{};
         activeEnergy.MassKilograms = 80.0;
         activeEnergy.Impulse = solved.JActive;
-        EXPECT_LE(Impulse::GetEnergyDelta(activeEnergy), (config.PowerBudgetWatts * config.DeltaSeconds) + 1.0e-12);
+        EXPECT_LE(Physics::GetEnergyDelta(activeEnergy), (config.PowerBudgetWatts * config.DeltaSeconds) + 1.0e-12);
 
         // 被动通道的 ΔE 明显超出主动预算，却仍被完整保留。
         EXPECT_GT(solved.Ledger.PassiveEnergyDeltaJoules, config.PowerBudgetWatts * config.DeltaSeconds);
@@ -302,7 +297,7 @@ namespace Cbl::Kernel::Tests
         CollisionSnapshot snapshot{};
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 0.0)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 0.0)};
         const ContactSolveResult solved{
             SolveContacts(MakeSolve(snapshot, snapshot, nullptr, config, VelocityVector{}))};
 
@@ -343,7 +338,7 @@ namespace Cbl::Kernel::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
         const ContactSolveResult solved{SolveContacts(MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{}))};
 
         ASSERT_EQ(solved.Ledger.AppliedCount, 2U);
@@ -374,13 +369,13 @@ namespace Cbl::Kernel::Tests
         WriteSnapshotSegment(second, HarnessActor, shuffled);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
         const VelocityVector velocity{1.0, 2.0, 0.0};
         const ContactSolveResult a{SolveContacts(MakeSolve(first, first, &grant, config, velocity))};
         const ContactSolveResult b{SolveContacts(MakeSolve(second, second, &grant, config, velocity))};
 
-        EXPECT_TRUE(ResultsAreBitIdentical(a, b));
-        EXPECT_EQ(Consistency::HashBytes(&a, sizeof(a), 0U), Consistency::HashBytes(&b, sizeof(b), 0U));
+        EXPECT_TRUE(AreBitIdentical(a, b));
+        EXPECT_EQ(Replay::HashBytes(&a, sizeof(a), 0U), Replay::HashBytes(&b, sizeof(b), 0U));
         EXPECT_EQ(a.Budget.Points[0].Key.ProbeIndex, 0U);
         EXPECT_EQ(a.Budget.Points[1].Key.ProbeIndex, 1U);
         EXPECT_EQ(a.Budget.Points[2].Key.ProbeIndex, 2U);
@@ -398,7 +393,7 @@ namespace Cbl::Kernel::Tests
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
         const AuthorityGrant grant{AlwaysGrant()};
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
 
         const ContactSolveResult carried{
             SolveContacts(MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{}))};
@@ -422,7 +417,7 @@ namespace Cbl::Kernel::Tests
         CollisionSnapshot snapshot{};
         WriteSnapshotSegment(snapshot, HarnessActor, list);
 
-        const ContactSolveConfig config{MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 1.0e6)};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 1.0e6)};
         const ContactSolveResult closed{
             SolveContacts(MakeSolve(snapshot, snapshot, nullptr, config, VelocityVector{}))};
         EXPECT_TRUE(HasContactSolveFlag(closed.Ledger.Flags, EContactSolveFlag::GateClosed));
@@ -440,15 +435,15 @@ namespace Cbl::Kernel::Tests
         EXPECT_GT(open.JPassive.Z, 0.0);
     }
 
-    // 回归锁：空接触路径（null 快照 / actor 无接触）与 Impulse::Step 逐位相同。
+    // 回归锁：空接触路径（null 快照 / actor 无接触）与 Physics::Step 逐位相同。
     TEST(ImpulseSolve, EmptyContactPathIsBitIdenticalToStep)
     {
         CollisionSnapshot emptyActor{};
-        emptyActor.SchemaVersion = Contact::CollisionSnapshotSchemaVersion;
+        emptyActor.SchemaVersion = Contacts::CollisionSnapshotSchemaVersion;
         emptyActor.ActorCount = 1U;
 
         ContactSolveInput nullSnapshot{};
-        nullSnapshot.Config = MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 5000.0);
+        nullSnapshot.Config = MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 5000.0);
 
         ContactSolveInput noContacts{};
         noContacts.Snapshot = &emptyActor;
@@ -458,7 +453,7 @@ namespace Cbl::Kernel::Tests
         for (int scenario = 0; scenario < 2; ++scenario)
         {
             CanonicalState state{MakeState(VelocityVector{0.0, 0.0, 0.0})};
-            Numeric::WorkingState working{};
+            Physics::WorkingState working{};
             std::uint64_t stepHash{0U};
             std::uint64_t contactHash{0U};
             for (std::uint32_t stepIndex = 0U; stepIndex < 30U; ++stepIndex)
@@ -472,14 +467,14 @@ namespace Cbl::Kernel::Tests
                 input.StepIndex = stepIndex;
                 const StepResult reference{Step(input)};
                 const StepResult withContacts{StepWithContacts(input, *scenarios[scenario])};
-                ASSERT_EQ(std::memcmp(&reference, &withContacts, sizeof(StepResult)), 0)
+                ASSERT_TRUE(AreBitIdentical(reference, withContacts))
                     << "scenario=" << scenario << " step=" << stepIndex;
                 state = reference.State;
                 working = reference.Working;
-                stepHash = Consistency::HashBytes(&reference.State, sizeof(reference.State), stepHash);
-                contactHash = Consistency::HashBytes(&withContacts.State, sizeof(withContacts.State), contactHash);
+                stepHash = Replay::HashBytes(&reference.State, sizeof(reference.State), stepHash);
+                contactHash = Replay::HashBytes(&withContacts.State, sizeof(withContacts.State), contactHash);
             }
             EXPECT_EQ(stepHash, contactHash);
         }
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

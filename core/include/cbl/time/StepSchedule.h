@@ -28,9 +28,9 @@
 
 #pragma once
 
-#include <cbl/time/TickConfig.h>
-
 #include <cstdint>
+
+#include <cbl/Time/TickConfig.h>
 
 namespace Cbl::Kernel::Time
 {
@@ -50,7 +50,12 @@ namespace Cbl::Kernel::Time
         return InConfig.StepsPerSecond >= 1U;
     }
 
-    /** @return 恒定物理步长（1 / StepsPerSecond）。 */
+    /**
+     * @brief 恒定物理步长。
+     *
+     * @param InConfig 物理配置。
+     * @return 1 / StepsPerSecond，以有理数给出；配置非法时按默认物理率折算。
+     */
     [[nodiscard]] TickDelta GetPhysicsDelta(const PhysicsConfig& InConfig) noexcept;
 
     /**
@@ -68,6 +73,9 @@ namespace Cbl::Kernel::Time
     /**
      * @brief 前 InTickCount 个 tick 累计的物理步数。
      *
+     * @param InPhysicsStepsPerSecond 物理刷新率 P，必须 ≥ 1。
+     * @param InTickStepsPerSecond 提交率 T，必须 ≥ 1。
+     * @param InTickCount tick 数量。
      * @return floor(InTickCount × P / T)；参数非法时返回 0。
      */
     [[nodiscard]] std::uint64_t GetTotalPhysicsSteps(std::uint32_t InPhysicsStepsPerSecond,

@@ -8,25 +8,26 @@
  *        以及每个物理步的能量账本不超过 P·dt。
  */
 
-#include <cbl/consistency/StateHash.h>
-#include <cbl/fixed/Quanta.h>
-#include <cbl/fixed/Quantization.h>
-#include <cbl/impulse/Integrator.h>
-#include <cbl/state/StateOps.h>
-#include <cbl/time/StepSchedule.h>
-#include <cbl/time/TickConfig.h>
+#include <cbl/Replay/StateHash.h>
+#include <cbl/Math/Quanta.h>
+#include <cbl/Math/Quantization.h>
+#include <cbl/Physics/Integrator.h>
+#include <cbl/Physics/StateOps.h>
+#include <cbl/Time/StepSchedule.h>
+#include <cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <vector>
 
-#include <support/TestSimulation.h>
+#include <cbl/test/TestSimulation.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Impulse::ImpulseVector;
-    using State::CanonicalStateSpec;
+    using Physics::CanonicalStateSpec;
+    using Physics::ImpulseVector;
     using Time::GetPhysicsStepsForTick;
     using Time::GetTickCountForSeconds;
     using Time::MakeTickConfig128;
@@ -38,47 +39,25 @@ namespace Cbl::Kernel::Tests
 
     namespace
     {
-        constexpr double Mass{80.0};
         constexpr std::uint32_t PhysicsStepsPerSecond{60U};
         constexpr double Seconds{10.0};
 
-        /** @return 与分组顺序无关的脚本冲量（只与物理步有关）。 */
-        [[nodiscard]] ImpulseVector MakeImpulse(std::uint64_t InPhysicsStep)
-        {
-            ImpulseVector impulse{};
-            if ((InPhysicsStep % 90U) == 0U)
-            {
-                impulse.X = 20.0;
-                impulse.Z = 4.0;
-            }
-            return impulse;
-        }
+        /** 本套件的脚本冲量：每 90 个物理步给一次 (20, 0, 4) N·s。 */
+        constexpr std::uint64_t ScriptPeriod{90U};
 
-        /** @return 静止起步的状态。 */
-        [[nodiscard]] State::CanonicalState MakeRestState()
+        /** @return 该物理步的脚本冲量（只与物理步编号有关，与提交率无关）。 */
+        [[nodiscard]] ImpulseVector MakeImpulse(std::uint64_t InPhysicsStep) noexcept
         {
-            CanonicalStateSpec spec{};
-            spec.MassKilograms = Mass;
-            return State::MakeCanonicalState(spec);
+            return MakeScriptImpulse(InPhysicsStep, ScriptPeriod, 20.0, 4.0);
         }
 
         /** @return 给定提交率下跑 10 秒物理的折叠哈希（每个物理步折叠一次）。 */
         [[nodiscard]] std::uint64_t RunTenSeconds(const TickConfig& InTick)
         {
-            const PhysicsConfig physics{PhysicsStepsPerSecond};
-            TStepper stepper{MakeRestState(), InTick, physics};
+            TStepper stepper{MakeRestState(), InTick, PhysicsConfig{PhysicsStepsPerSecond}};
             const std::uint64_t ticks{GetTickCountForSeconds(InTick.TicksPerSecond, Seconds)};
-            std::uint64_t seed{0U};
-            for (std::uint64_t tick = 0U; tick < ticks; ++tick)
-            {
-                const std::uint32_t steps{GetPhysicsStepsForTick(PhysicsStepsPerSecond, InTick.TicksPerSecond, tick)};
-                for (std::uint32_t index = 0U; index < steps; ++index)
-                {
-                    stepper.AdvancePhysicsStep(MakeImpulse(stepper.GetPhysicsStep()), MakeVacuumMedium(), 2000.0);
-                    seed = Consistency::HashState(stepper.GetState(), seed);
-                }
-            }
-            return seed;
+            return RunScheduledScript(
+                stepper, ticks, MakeVacuumMedium(), 2000.0, [](std::uint64_t InStep) { return MakeImpulse(InStep); });
         }
     }  // namespace
 
@@ -135,14 +114,14 @@ namespace Cbl::Kernel::Tests
         TStepper stepper{MakeRestState(), config, physics};
         for (std::uint32_t step = 0U; step < 600U; ++step)
         {
-            const double speed_before{Fixed::DequantizeSpeed(stepper.GetState().Speed)};
-            const double kinetic_before{0.5 * Mass * speed_before * speed_before};
+            const double speed_before{Math::DequantizeSpeed(stepper.GetState().Speed)};
+            const double kinetic_before{0.5 * TestMassKilograms * speed_before * speed_before};
             stepper.AdvancePhysicsStep(MakeImpulse(step), MakeVacuumMedium(), budget);
-            const double speed_after{Fixed::DequantizeSpeed(stepper.GetState().Speed)};
-            const double kinetic_after{0.5 * Mass * speed_after * speed_after};
+            const double speed_after{Math::DequantizeSpeed(stepper.GetState().Speed)};
+            const double kinetic_after{0.5 * TestMassKilograms * speed_after * speed_after};
 
-            const double allowed{(budget * delta) + (Mass * speed_after * Fixed::SpeedQuantum * 4.0)};
+            const double allowed{(budget * delta) + (TestMassKilograms * speed_after * Math::SpeedQuantum * 4.0)};
             EXPECT_LE(kinetic_after - kinetic_before, allowed);
         }
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

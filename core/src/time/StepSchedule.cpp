@@ -7,7 +7,7 @@
  * @brief 恒定物理步长与闭式调度表的实现。
  */
 
-#include <cbl/time/StepSchedule.h>
+#include <cbl/Time/StepSchedule.h>
 
 #include <cmath>
 #include <cstdint>

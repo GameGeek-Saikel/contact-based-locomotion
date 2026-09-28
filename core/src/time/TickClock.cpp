@@ -7,11 +7,11 @@
  * @brief 提交率配置与时钟的实现。
  */
 
-#include <cbl/time/TickClock.h>
-
-#include <cbl/fixed/Quanta.h>
+#include <cbl/Time/TickClock.h>
 
 #include <cstdint>
+
+#include <cbl/Math/Quanta.h>
 
 namespace Cbl::Kernel::Time
 {
@@ -105,6 +105,6 @@ namespace Cbl::Kernel::Time
 
     bool TickClock::IsRelockBoundary() const noexcept
     {
-        return (PhysicsSteps % static_cast<std::uint64_t>(Fixed::RelockPeriodTicks)) == 0U;
+        return (PhysicsSteps % static_cast<std::uint64_t>(Math::RelockPeriodTicks)) == 0U;
     }
 }  // namespace Cbl::Kernel::Time

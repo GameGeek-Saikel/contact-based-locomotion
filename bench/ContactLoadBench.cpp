@@ -19,19 +19,19 @@
  * 输出：每行 "BENCH contact.*"。
  */
 
-#include <Geometry/ReferenceCharacter.h>
-#include <Geometry/ReferenceGeometry.h>
+#include <cbl/host/geometry/ReferenceCharacter.h>
+#include <cbl/host/geometry/ReferenceGeometry.h>
 
-#include <cbl/consistency/StateHash.h>
-#include <cbl/contact/CollisionSnapshot.h>
-#include <cbl/contact/ImpulseSolve.h>
-#include <cbl/contact/ProbeRequest.h>
-#include <cbl/contact/Slide.h>
-#include <cbl/contact/SupportFrame.h>
-#include <cbl/impulse/MediumResponse.h>
-#include <cbl/numeric/WorkingState.h>
-#include <cbl/state/CanonicalState.h>
-#include <cbl/state/StateOps.h>
+#include <cbl/Replay/StateHash.h>
+#include <cbl/Contacts/Snapshot.h>
+#include <cbl/Contacts/Solve.h>
+#include <cbl/Contacts/ProbeRequest.h>
+#include <cbl/Contacts/Slide.h>
+#include <cbl/Contacts/Support.h>
+#include <cbl/Physics/Medium.h>
+#include <cbl/Physics/WorkingState.h>
+#include <cbl/Physics/CanonicalState.h>
+#include <cbl/Physics/StateOps.h>
 
 #include <algorithm>
 #include <atomic>
@@ -46,12 +46,7 @@ namespace Cbl::Kernel::Bench
 {
     namespace
     {
-        namespace Geometry = Cbl::Demo::Geometry;
-        namespace Contact = Cbl::Kernel::Contact;
-        namespace State = Cbl::Kernel::State;
-        namespace Impulse = Cbl::Kernel::Impulse;
-        namespace Numeric = Cbl::Kernel::Numeric;
-        namespace Time = Cbl::Kernel::Time;
+        namespace Geometry = Cbl::Host::Geometry;
 
         /** 规范 §14.2 的 P0 每角色预算，单位 ms/tick。 */
         constexpr double P0BudgetMsPerActorTick{0.15};
@@ -81,11 +76,11 @@ namespace Cbl::Kernel::Bench
         /** 一个基准角色的全部持久状态。 */
         struct BenchActor
         {
-            State::CanonicalState State{};
-            Numeric::WorkingState Working{};
-            Contact::SupportFrame Frame{};
-            Contact::CollisionSnapshot Current{};
-            Contact::CollisionSnapshot Previous{};
+            Physics::CanonicalState State{};
+            Physics::WorkingState Working{};
+            Contacts::SupportFrame Frame{};
+            Contacts::CollisionSnapshot Current{};
+            Contacts::CollisionSnapshot Previous{};
             std::uint64_t StepIndex{0U};
         };
 
@@ -122,10 +117,10 @@ namespace Cbl::Kernel::Bench
                                    Geometry::KernelRaw3{167772160, 167772160, 0},
                                    1U,
                                    0U,
-                                   static_cast<std::uint16_t>(Contact::ESurfaceFlag::SupportCapable));
+                                   static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
             // 斜坡（三角汤）。
             const std::uint32_t mesh{
-                Geometry::AddMesh(world, 2U, 0U, static_cast<std::uint16_t>(Contact::ESurfaceFlag::SupportCapable))};
+                Geometry::AddMesh(world, 2U, 0U, static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable))};
             (void)Geometry::AddMeshTriangle(world,
                                             mesh,
                                             Geometry::KernelRaw3{83886080, -41943040, 0},
@@ -145,7 +140,7 @@ namespace Cbl::Kernel::Bench
                                        Geometry::KernelRaw3{x + 16777216, 41943040, (step + 1) * 4194304},
                                        10U + step,
                                        0U,
-                                       static_cast<std::uint16_t>(Contact::ESurfaceFlag::SupportCapable));
+                                       static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
             }
             // 石子场。
             for (std::uint32_t pebble = 0U; pebble < 8U; ++pebble)
@@ -156,7 +151,7 @@ namespace Cbl::Kernel::Bench
                                           2097152,
                                           100U + pebble,
                                           0U,
-                                          static_cast<std::uint16_t>(Contact::ESurfaceFlag::SupportCapable));
+                                          static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable));
             }
             return world;
         }
@@ -167,12 +162,12 @@ namespace Cbl::Kernel::Bench
             std::vector<BenchActor> actors(InCount);
             for (std::size_t index = 0U; index < InCount; ++index)
             {
-                State::CanonicalStateSpec spec{};
+                Physics::CanonicalStateSpec spec{};
                 spec.PositionX = -8.0 + (1.0 * static_cast<double>(index % 17U));
                 spec.PositionY = -4.0 + (1.0 * static_cast<double>((index / 17U) % 9U));
                 spec.PositionZ = 0.35;
                 spec.MassKilograms = 80.0;
-                actors[index].State = State::MakeCanonicalState(spec);
+                actors[index].State = Physics::MakeCanonicalState(spec);
             }
             return actors;
         }
@@ -181,9 +176,9 @@ namespace Cbl::Kernel::Bench
         [[nodiscard]] Geometry::KernelRaw3 StateCenter(const BenchActor& InActor) noexcept
         {
             constexpr std::int64_t scale{4096};
-            return Geometry::KernelRaw3{cnl::to_rep<Numeric::PositionScalar>{}(InActor.State.PositionX) * scale,
-                                        cnl::to_rep<Numeric::PositionScalar>{}(InActor.State.PositionY) * scale,
-                                        cnl::to_rep<Numeric::PositionScalar>{}(InActor.State.PositionZ) * scale};
+            return Geometry::KernelRaw3{cnl::to_rep<Math::PositionScalar>{}(InActor.State.PositionX) * scale,
+                                        cnl::to_rep<Math::PositionScalar>{}(InActor.State.PositionY) * scale,
+                                        cnl::to_rep<Math::PositionScalar>{}(InActor.State.PositionZ) * scale};
         }
 
         /** 推进一个角色的一个物理步：8 探针批 → 快照 → 支撑 → 求解 → 积分 → 4 次扫掠。 */
@@ -193,14 +188,14 @@ namespace Cbl::Kernel::Bench
         {
             const Geometry::KernelRaw3 center{StateCenter(InOutActor)};
             const ProbeOffset* layout{ProbeLayout()};
-            Contact::ProbeRequestBatch batch{};
+            Contacts::ProbeRequestBatch batch{};
             batch.Count = ProbesPerActor;
             for (std::uint32_t probe = 0U; probe < ProbesPerActor; ++probe)
             {
                 batch.ActorId[probe] = 0U;
                 batch.ProbeIndex[probe] = probe;
-                batch.Role[probe] = Contact::EProbeRole::ContactProbe;
-                batch.ShapeKind[probe] = Contact::EShapeKind::Sphere;
+                batch.Role[probe] = Contacts::EProbeRole::ContactProbe;
+                batch.ShapeKind[probe] = Contacts::EShapeKind::Sphere;
                 batch.Radius[probe] = static_cast<std::int32_t>(ProbeRadiusRaw);
                 batch.PositionX[probe] = center.X + layout[probe].X;
                 batch.PositionY[probe] = center.Y + layout[probe].Y;
@@ -208,22 +203,22 @@ namespace Cbl::Kernel::Bench
                 batch.PreviousPositionX[probe] = batch.PositionX[probe];
                 batch.PreviousPositionY[probe] = batch.PositionY[probe];
                 batch.PreviousPositionZ[probe] = batch.PositionZ[probe];
-                batch.QueryKind[probe] = Contact::EQueryKind::Overlap;
+                batch.QueryKind[probe] = Contacts::EQueryKind::Overlap;
             }
             (void)Geometry::FillSnapshotFromProbeBatch(InWorld, batch, InOutActor.Current);
 
-            const State::VelocityVector velocity{State::GetVelocity(InOutActor.State)};
-            const Contact::SupportContext context{Geometry::MakeSupportContext(InWorld, velocity, true)};
-            Contact::SupportFrame frame{};
-            const bool grounded{Contact::AggregateSupport(Contact::GetActorContacts(InOutActor.Current, 0U),
-                                                          Contact::GetActorContacts(InOutActor.Previous, 0U),
-                                                          InConfig.Support,
-                                                          frame,
-                                                          context)};
+            const Physics::VelocityVector velocity{Physics::GetVelocity(InOutActor.State)};
+            const Contacts::SupportContext context{Geometry::MakeSupportContext(InWorld, velocity, true)};
+            Contacts::SupportFrame frame{};
+            const bool grounded{Contacts::AggregateSupport(Contacts::GetActorContacts(InOutActor.Current, 0U),
+                                                           Contacts::GetActorContacts(InOutActor.Previous, 0U),
+                                                           InConfig.Support,
+                                                           frame,
+                                                           context)};
             frame.Grounded = grounded ? 1U : 0U;
             InOutActor.Frame = frame;
 
-            Contact::ContactSolveInput solve{};
+            Contacts::ContactSolveInput solve{};
             solve.Snapshot = &InOutActor.Current;
             solve.PreviousSnapshot = &InOutActor.Previous;
             solve.ActorIndex = 0U;
@@ -234,15 +229,15 @@ namespace Cbl::Kernel::Bench
             solve.Velocity = velocity;
             solve.Config = InConfig.Solve;
 
-            Impulse::StepInput step{};
+            Physics::StepInput step{};
             step.State = InOutActor.State;
             step.Working = InOutActor.Working;
             step.Delta = Time::TickDelta{1U, 60U, 0U};
-            step.Medium = Impulse::MediumResponse{};
+            step.Medium = Physics::MediumResponse{};
             step.PowerBudgetWatts = 1.0e9;
             step.StepIndex = InOutActor.StepIndex;
 
-            const Impulse::StepResult result{Contact::StepWithContacts(step, solve)};
+            const Physics::StepResult result{Contacts::StepWithContacts(step, solve)};
             InOutActor.State = result.State;
             InOutActor.Working = result.Working;
             InOutActor.Previous = InOutActor.Current;
@@ -255,10 +250,10 @@ namespace Cbl::Kernel::Bench
             {
                 const std::int64_t direction{(sweep % 2U) == 0U ? 1 : -1};
                 const Geometry::KernelRaw3 to{center.X + (direction * 1048576), center.Y, center.Z - 262144};
-                const Contact::SweepHit hit{Geometry::SweepSphere(InWorld, center, to, sweep_radius)};
+                const Contacts::SweepHit hit{Geometry::SweepSphere(InWorld, center, to, sweep_radius)};
                 sweep_sink += (static_cast<std::uint64_t>(hit.HasHit) << sweep) + static_cast<std::uint64_t>(hit.Tau);
             }
-            g_contactSink ^= sweep_sink + Consistency::HashState(InOutActor.State, 0U);
+            g_contactSink ^= sweep_sink + Replay::HashState(InOutActor.State, 0U);
         }
 
         /** 对 [begin, end) 区间连续推进 ticks 个 tick。 */
@@ -289,7 +284,7 @@ namespace Cbl::Kernel::Bench
             {
                 for (BenchActor& actor : InOutActors)
                 {
-                    actor.Previous = Contact::CollisionSnapshot{};
+                    actor.Previous = Contacts::CollisionSnapshot{};
                 }
             };
             const auto body = [&InOutActors, &InWorld, &InConfig, InThreads]() -> std::uint64_t
@@ -353,7 +348,7 @@ namespace Cbl::Kernel::Bench
             std::vector<std::uint64_t> hashes(InActors.size());
             for (std::size_t index = 0U; index < InActors.size(); ++index)
             {
-                hashes[index] = Consistency::HashState(InActors[index].State, 0U);
+                hashes[index] = Replay::HashState(InActors[index].State, 0U);
             }
             return hashes;
         }

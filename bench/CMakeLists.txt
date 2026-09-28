@@ -19,11 +19,11 @@ add_executable(CBLKernelBench
 cbl_apply_host_settings(CBLKernelBench)
 target_link_libraries(CBLKernelBench PRIVATE CBL::Kernel)
 
-# 接触负载基准复用参考几何适配器（demo/src/Geometry）。
-if(TARGET CBLReferenceGeometry)
-    target_link_libraries(CBLKernelBench PRIVATE CBLReferenceGeometry)
+# 接触负载基准复用宿主参考几何适配器（host/geometry）。
+if(TARGET CBL::HostGeometry)
+    target_link_libraries(CBLKernelBench PRIVATE CBL::HostGeometry)
 else()
-    message(FATAL_ERROR "CBLKernelBench 需要 CBLReferenceGeometry（CBL_BUILD_KERNEL=ON）。")
+    message(FATAL_ERROR "CBLKernelBench 需要 CBL::HostGeometry（CBL_BUILD_KERNEL=ON）。")
 endif()
 
 # 接触负载 smoke：默认**从不失败**，只在显式 --enforce-contact-gate 且实测 > 3× 预算时返回非零。

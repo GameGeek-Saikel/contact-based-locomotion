@@ -10,17 +10,18 @@
  * 残差上界、向下重锁不得向上取整，以及规范 §7.2 的量化误差表与死区公式。
  */
 
-#include <cbl/fixed/Quanta.h>
-#include <cbl/fixed/Quantization.h>
-#include <cbl/numeric/Cnl.h>
+#include <cbl/Math/Quanta.h>
+#include <cbl/Math/Quantization.h>
+#include <cbl/Math/Scalars.h>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
     /** @return 定标值的原始承载值。 */
     template<class TScalar> [[nodiscard]] std::int64_t GetRaw(TScalar InValue) noexcept
@@ -30,10 +31,10 @@ namespace Cbl::Kernel::Tests
 
     TEST(Quantization, RoundsToNearestWithHalfAwayFromZero)
     {
-        EXPECT_EQ(GetRaw(Fixed::QuantizeSpeed(0.5 * Fixed::SpeedQuantum)), 1);
-        EXPECT_EQ(GetRaw(Fixed::QuantizeSpeed(0.49 * Fixed::SpeedQuantum)), 0);
-        EXPECT_EQ(GetRaw(Fixed::QuantizeSpeed(-0.5 * Fixed::SpeedQuantum)), -1);
-        EXPECT_EQ(GetRaw(Fixed::QuantizeSpeed(-0.49 * Fixed::SpeedQuantum)), 0);
+        EXPECT_EQ(GetRaw(Math::QuantizeSpeed(0.5 * Math::SpeedQuantum)), 1);
+        EXPECT_EQ(GetRaw(Math::QuantizeSpeed(0.49 * Math::SpeedQuantum)), 0);
+        EXPECT_EQ(GetRaw(Math::QuantizeSpeed(-0.5 * Math::SpeedQuantum)), -1);
+        EXPECT_EQ(GetRaw(Math::QuantizeSpeed(-0.49 * Math::SpeedQuantum)), 0);
     }
 
     TEST(Quantization, DequantizeIsBitExact)
@@ -41,8 +42,8 @@ namespace Cbl::Kernel::Tests
         const std::int32_t raws[]{0, 1, -1, 4096, -123456789, 2147483647};
         for (const std::int32_t raw : raws)
         {
-            const Numeric::SpeedScalar value{cnl::from_rep<Numeric::SpeedScalar, std::int32_t>{}(raw)};
-            EXPECT_EQ(Fixed::DequantizeSpeed(value), static_cast<double>(raw) * Fixed::SpeedQuantum);
+            const Math::SpeedScalar value{cnl::from_rep<Math::SpeedScalar, std::int32_t>{}(raw)};
+            EXPECT_EQ(Math::DequantizeSpeed(value), static_cast<double>(raw) * Math::SpeedQuantum);
         }
     }
 
@@ -51,22 +52,22 @@ namespace Cbl::Kernel::Tests
         const double values[]{0.0, 1.5, -1.5, 1.0e-3, -1.0e-3, 7.25, -7.25, 1.0e6};
         for (const double value : values)
         {
-            const Numeric::SpeedScalar quantized{Fixed::QuantizeSpeed(value)};
-            const Numeric::SpeedScalar requantized{Fixed::QuantizeSpeed(Fixed::DequantizeSpeed(quantized))};
+            const Math::SpeedScalar quantized{Math::QuantizeSpeed(value)};
+            const Math::SpeedScalar requantized{Math::QuantizeSpeed(Math::DequantizeSpeed(quantized))};
             EXPECT_EQ(GetRaw(requantized), GetRaw(quantized));
         }
     }
 
     TEST(Quantization, NonFiniteAndOutOfRangeInputsSaturate)
     {
-        EXPECT_EQ(GetRaw(Fixed::QuantizeSpeed(std::numeric_limits<double>::quiet_NaN())), 0);
-        EXPECT_EQ(GetRaw(Fixed::QuantizeSpeed(std::numeric_limits<double>::infinity())),
+        EXPECT_EQ(GetRaw(Math::QuantizeSpeed(std::numeric_limits<double>::quiet_NaN())), 0);
+        EXPECT_EQ(GetRaw(Math::QuantizeSpeed(std::numeric_limits<double>::infinity())),
                   std::numeric_limits<std::int32_t>::max());
-        EXPECT_EQ(GetRaw(Fixed::QuantizeSpeed(-std::numeric_limits<double>::infinity())),
+        EXPECT_EQ(GetRaw(Math::QuantizeSpeed(-std::numeric_limits<double>::infinity())),
                   std::numeric_limits<std::int32_t>::lowest());
-        EXPECT_EQ(GetRaw(Fixed::QuantizeSpeed(1.0e30)), std::numeric_limits<std::int32_t>::max());
-        EXPECT_EQ(GetRaw(Fixed::QuantizeSpeed(-1.0e30)), std::numeric_limits<std::int32_t>::lowest());
-        EXPECT_EQ(GetRaw(Fixed::QuantizePosition(1.0e300)), std::numeric_limits<std::int64_t>::max());
+        EXPECT_EQ(GetRaw(Math::QuantizeSpeed(1.0e30)), std::numeric_limits<std::int32_t>::max());
+        EXPECT_EQ(GetRaw(Math::QuantizeSpeed(-1.0e30)), std::numeric_limits<std::int32_t>::lowest());
+        EXPECT_EQ(GetRaw(Math::QuantizePosition(1.0e300)), std::numeric_limits<std::int64_t>::max());
     }
 
     TEST(Quantization, ResidualStaysWithinHalfQuantum)
@@ -74,35 +75,35 @@ namespace Cbl::Kernel::Tests
         const double values[]{0.0, 0.5, -0.5, 1.0e-5, -1.0e-5, 123.456, -123.456};
         for (const double value : values)
         {
-            const double residual{Fixed::GetSpeedResidual(value, Fixed::QuantizeSpeed(value))};
-            EXPECT_LE(std::fabs(residual), Fixed::QuantizationErrorBound(Fixed::SpeedQuantum));
+            const double residual{Math::GetSpeedResidual(value, Math::QuantizeSpeed(value))};
+            EXPECT_LE(std::fabs(residual), Math::QuantizationErrorBound(Math::SpeedQuantum));
         }
     }
 
     TEST(Quantization, RelockDownNeverRoundsUp)
     {
-        const double values[]{0.0, 1.4 * Fixed::SpeedQuantum, -1.4 * Fixed::SpeedQuantum, 7.9, -7.9, 1.0e-9, -1.0e-9};
+        const double values[]{0.0, 1.4 * Math::SpeedQuantum, -1.4 * Math::SpeedQuantum, 7.9, -7.9, 1.0e-9, -1.0e-9};
         for (const double value : values)
         {
-            const double locked{Fixed::DequantizeSpeed(Fixed::RelockDownSpeed(value))};
+            const double locked{Math::DequantizeSpeed(Math::RelockDownSpeed(value))};
             EXPECT_LE(locked, value);
-            EXPECT_LT(value - locked, Fixed::SpeedQuantum);
+            EXPECT_LT(value - locked, Math::SpeedQuantum);
         }
     }
 
     TEST(Quantization, DirectionAxisCoversUnitRange)
     {
-        EXPECT_EQ(GetRaw(Fixed::QuantizeDirectionAxis(1.0)), 32767);
-        EXPECT_EQ(GetRaw(Fixed::QuantizeDirectionAxis(-1.0)), -32768);
-        EXPECT_DOUBLE_EQ(Fixed::DequantizeDirectionAxis(Fixed::QuantizeDirectionAxis(-1.0)), -1.0);
+        EXPECT_EQ(GetRaw(Math::QuantizeDirectionAxis(1.0)), 32767);
+        EXPECT_EQ(GetRaw(Math::QuantizeDirectionAxis(-1.0)), -32768);
+        EXPECT_DOUBLE_EQ(Math::DequantizeDirectionAxis(Math::QuantizeDirectionAxis(-1.0)), -1.0);
     }
 
     TEST(Quanta, NormativeWorstCaseBiasMatchesSpec)
     {
         constexpr std::uint32_t ticks{600};
-        EXPECT_NEAR(Fixed::WorstCaseFullBias(1.0 / 1024.0, ticks), 0.586, 5.0e-4);
-        EXPECT_NEAR(Fixed::WorstCaseFullBias(1.0 / 4096.0, ticks), 0.146, 5.0e-4);
-        EXPECT_NEAR(Fixed::WorstCaseFullBias(Fixed::SpeedQuantum, ticks), 0.0092, 5.0e-5);
+        EXPECT_NEAR(Math::WorstCaseFullBias(1.0 / 1024.0, ticks), 0.586, 5.0e-4);
+        EXPECT_NEAR(Math::WorstCaseFullBias(1.0 / 4096.0, ticks), 0.146, 5.0e-4);
+        EXPECT_NEAR(Math::WorstCaseFullBias(Math::SpeedQuantum, ticks), 0.0092, 5.0e-5);
     }
 
     // 无偏随机游走：教科书公式为 q·sqrt(N/12)。规范 §7.2 第三列与同一量子成
@@ -111,20 +112,20 @@ namespace Cbl::Kernel::Tests
     TEST(Quanta, RandomWalkSigmaUsesUnbiasedFormula)
     {
         constexpr std::uint32_t ticks{600};
-        EXPECT_NEAR(Fixed::RandomWalkSigma(Fixed::SpeedQuantum, ticks), 1.0789e-4, 1.0e-8);
-        EXPECT_NEAR(Fixed::RandomWalkSigma(Fixed::SpeedQuantum, ticks) / Fixed::SpeedQuantum, 7.0711, 1.0e-3);
+        EXPECT_NEAR(Math::RandomWalkSigma(Math::SpeedQuantum, ticks), 1.0789e-4, 1.0e-8);
+        EXPECT_NEAR(Math::RandomWalkSigma(Math::SpeedQuantum, ticks) / Math::SpeedQuantum, 7.0711, 1.0e-3);
     }
 
     TEST(Quanta, DeadZoneSpeedFollowsPhysicsRate)
     {
-        EXPECT_NEAR(Fixed::DeadZoneSpeed(Fixed::PositionQuantum, 60U), 0.0146484375, 1.0e-12);
-        EXPECT_NEAR(Fixed::DeadZoneSpeed(Fixed::PositionQuantum, 20U), 0.0048828125, 1.0e-12);
+        EXPECT_NEAR(Math::DeadZoneSpeed(Math::PositionQuantum, 60U), 0.0146484375, 1.0e-12);
+        EXPECT_NEAR(Math::DeadZoneSpeed(Math::PositionQuantum, 20U), 0.0048828125, 1.0e-12);
     }
 
     TEST(Quanta, ErrorBoundsFollowQuantum)
     {
-        EXPECT_DOUBLE_EQ(Fixed::QuantizationErrorBound(Fixed::SpeedQuantum), Fixed::SpeedQuantum / 2.0);
-        EXPECT_NEAR(Fixed::QuantizationErrorRms(Fixed::SpeedQuantum) / Fixed::SpeedQuantum, 0.288675, 1.0e-6);
-        EXPECT_NEAR(Fixed::SquareRoot(2.0), 1.4142135623730951, 1.0e-12);
+        EXPECT_DOUBLE_EQ(Math::QuantizationErrorBound(Math::SpeedQuantum), Math::SpeedQuantum / 2.0);
+        EXPECT_NEAR(Math::QuantizationErrorRms(Math::SpeedQuantum) / Math::SpeedQuantum, 0.288675, 1.0e-6);
+        EXPECT_NEAR(Math::SquareRoot(2.0), 1.4142135623730951, 1.0e-12);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

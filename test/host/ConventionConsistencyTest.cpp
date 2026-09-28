@@ -15,18 +15,19 @@
  * 再进入同一段查询与同一段内核演算。
  */
 
-#include <support/ContactSolveSupport.h>
+#include <cbl/test/ContactSolveSupport.h>
 
-#include <host/HostHarness.h>
+#include <cbl/test/HostHarness.h>
 
-#include <cbl/consistency/StateHash.h>
+#include <cbl/Replay/StateHash.h>
 
 #include <gtest/gtest.h>
 
 #include <cstring>
 #include <cstdint>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
     namespace
     {
@@ -38,45 +39,47 @@ namespace Cbl::Kernel::Tests
                                        Raw3(RawMeters(10), RawMeters(10), 0),
                                        1U,
                                        0U,
-                                       SupportCapableBit);
-            (void)AddRamp(InOutWorld, 0, 4, 4, 4, 3U, SupportCapableBit);
+                                       FlagSupportCapable);
+            (void)AddRamp(InOutWorld, 0, 4, 4, 4, 3U, FlagSupportCapable);
             (void)HostGeometry::AddSphere(
-                InOutWorld, Raw3(-RawMeters(3), 0, RawQuarter(1)), RawQuarter(1), 4U, 0U, SupportCapableBit);
+                InOutWorld, Raw3(-RawMeters(3), 0, RawQuarter(1)), RawQuarter(1), 4U, 0U, FlagSupportCapable);
             (void)HostGeometry::AddCapsule(InOutWorld,
                                            Raw3(0, -RawMeters(4), 0),
                                            Raw3(0, -RawMeters(4), RawMeters(1)),
                                            RawFraction(1, 5),
                                            5U,
                                            0U,
-                                           SupportCapableBit);
+                                           FlagSupportCapable);
             (void)HostGeometry::AddBox(InOutWorld,
                                        Raw3(RawMeters(6), -RawMeters(2), -RawMeters(1)),
                                        Raw3(RawMeters(7), -RawMeters(1), 0),
                                        6U,
                                        0U,
-                                       static_cast<std::uint16_t>(SupportCapableBit | DynamicBit),
+                                       static_cast<std::uint16_t>(FlagSupportCapable | FlagDynamic),
                                        Raw3(16384, 0, 0));
         }
 
         /** 用宿主约定把同一个逻辑场景构造到宿主系再换算回内核系。 */
         void AddSceneHost(HostGeometry::ReferenceWorld& InOutWorld,
-                          const Contact::HostConvention& InConvention) noexcept
+                          const Contacts::HostConvention& InConvention) noexcept
         {
             const auto to_host = [&InConvention](const HostGeometry::KernelRaw3& InKernel)
             {
-                const Contact::RawVector3 host{
-                    Contact::TransformPositionToHost(InConvention, InKernel.X, InKernel.Y, InKernel.Z)};
+                const Contacts::RawVector3 host{
+                    Contacts::TransformPositionToHost(InConvention, InKernel.X, InKernel.Y, InKernel.Z)};
                 return HostGeometry::KernelRaw3{host.X, host.Y, host.Z};
             };
-            const auto velocity_to_host = [&InConvention](const HostGeometry::KernelRaw3& InKernelQuantum16)
+            // 内核量子（1/2^16 m/s）→ 宿主入口要求的 1/2^24 宿主单位/秒：恰好 ×256，
+            // 再按约定换轴；宿主入口自己会把这 256 倍除回去，往返因此逐位无损。
+            const auto velocity_to_host = [&InConvention](const HostGeometry::KernelSurfaceVelocity& InKernelQuantum16)
             {
-                const Contact::RawVector3 host{Contact::TransformVectorToHost(
+                const Contacts::RawVector3 host{Contacts::TransformVectorToHost(
                     InConvention, InKernelQuantum16.X * 256, InKernelQuantum16.Y * 256, InKernelQuantum16.Z * 256)};
-                return HostGeometry::KernelRaw3{host.X, host.Y, host.Z};
+                return HostGeometry::MakeHostSurfaceVelocity(host.X, host.Y, host.Z);
             };
             const auto radius_to_host = [&InConvention](std::int64_t InKernelRaw)
             {
-                return Contact::ScaleRawNearest(
+                return Contacts::ScaleRawNearest(
                     InKernelRaw, InConvention.ScaleDenominator, InConvention.ScaleNumerator);
             };
 
@@ -84,7 +87,7 @@ namespace Cbl::Kernel::Tests
                                      const HostGeometry::KernelRaw3& InMax,
                                      std::uint32_t InId,
                                      std::uint16_t InFlags,
-                                     const HostGeometry::KernelRaw3& InVelocity16)
+                                     const HostGeometry::KernelSurfaceVelocity& InVelocity16)
             {
                 HostGeometry::HostBoxRequest request{};
                 request.Min = to_host(InMin);
@@ -98,10 +101,10 @@ namespace Cbl::Kernel::Tests
             (void)add_box(Raw3(-RawMeters(10), -RawMeters(10), -RawMeters(1)),
                           Raw3(RawMeters(10), RawMeters(10), 0),
                           1U,
-                          SupportCapableBit,
+                          FlagSupportCapable,
                           Raw3(0, 0, 0));
 
-            const std::uint32_t mesh{HostGeometry::AddHostMesh(InOutWorld, InConvention, 3U, 0U, SupportCapableBit)};
+            const std::uint32_t mesh{HostGeometry::AddHostMesh(InOutWorld, InConvention, 3U, 0U, FlagSupportCapable)};
             struct Vertex
             {
                 std::int64_t X, Y, Z;
@@ -129,7 +132,7 @@ namespace Cbl::Kernel::Tests
             sphere.Center = to_host(Raw3(-RawMeters(3), 0, RawQuarter(1)));
             sphere.Radius = radius_to_host(RawQuarter(1));
             sphere.PrimitiveId = 4U;
-            sphere.Flags = SupportCapableBit;
+            sphere.Flags = FlagSupportCapable;
             (void)HostGeometry::AddHostSphere(InOutWorld, InConvention, sphere);
 
             HostGeometry::HostCapsuleRequest capsule{};
@@ -137,13 +140,13 @@ namespace Cbl::Kernel::Tests
             capsule.B = to_host(Raw3(0, -RawMeters(4), RawMeters(1)));
             capsule.Radius = radius_to_host(RawFraction(1, 5));
             capsule.PrimitiveId = 5U;
-            capsule.Flags = SupportCapableBit;
+            capsule.Flags = FlagSupportCapable;
             (void)HostGeometry::AddHostCapsule(InOutWorld, InConvention, capsule);
 
             (void)add_box(Raw3(RawMeters(6), -RawMeters(2), -RawMeters(1)),
                           Raw3(RawMeters(7), -RawMeters(1), 0),
                           6U,
-                          static_cast<std::uint16_t>(SupportCapableBit | DynamicBit),
+                          static_cast<std::uint16_t>(FlagSupportCapable | FlagDynamic),
                           Raw3(16384, 0, 0));
         }
 
@@ -152,33 +155,35 @@ namespace Cbl::Kernel::Tests
         {
             HostGeometry::ReferenceCharacter character{MakeCharacterAt(-3.0, 0.0, 0.3)};
             const HostGeometry::ReferenceCharacterConfig config{
-                HostGeometry::MakeReferenceCharacterConfig(80.0, DefaultProbeRadiusRaw)};
+                HostGeometry::MakeReferenceCharacterConfig(80.0, ProbeRadiusRaw)};
             (void)RunCharacter(character, InWorld, config, 30U);
-            return Consistency::HashState(character.State, 0U);
+            return Replay::HashState(character.State, 0U);
         }
     }  // namespace
 
     TEST(HostConvention, PseudoVectorGetsExtraDeterminantSign)
     {
-        const Contact::HostConvention conventions[3]{
-            Contact::MakeUnityConvention(), Contact::MakeGodotConvention(), Contact::MakeUnrealConvention()};
-        const std::int64_t host_up[3][3]{{0, 65536, 0}, {0, 65536, 0}, {0, 0, 65536}};  // 绕宿主 up 的 +1 rad/s
+        const Contacts::HostConvention conventions[3]{
+            Contacts::MakeUnityConvention(), Contacts::MakeGodotConvention(), Contacts::MakeUnrealConvention()};
+        // 三个约定各自的宿主 up 轴方向（1/2^24 定标整数；绝对值无关紧要，断言只比较
+        // 普通向量与伪向量之间的关系）。
+        const std::int64_t host_up[3][3]{{0, 65536, 0}, {0, 65536, 0}, {0, 0, 65536}};
         for (int index = 0; index < 3; ++index)
         {
-            const Contact::HostConvention& convention{conventions[index]};
-            ASSERT_EQ(Contact::ValidateConvention(convention), Contact::EHostConventionError::None);
+            const Contacts::HostConvention& convention{conventions[index]};
+            ASSERT_EQ(Contacts::ValidateConvention(convention), Contacts::EHostConventionError::None);
 
             // 普通向量：三种约定都把宿主 up 映到内核 +Z。
-            const Contact::RawVector3 ordinary{
-                Contact::TransformVectorToKernel(convention, host_up[index][0], host_up[index][1], host_up[index][2])};
+            const Contacts::RawVector3 ordinary{
+                Contacts::TransformVectorToKernel(convention, host_up[index][0], host_up[index][1], host_up[index][2])};
             EXPECT_EQ(ordinary.X, 0);
             EXPECT_EQ(ordinary.Y, 0);
             EXPECT_GT(ordinary.Z, 0);
 
             // 伪向量：镜像（det = −1）额外翻转一次符号。
-            const Contact::RawVector3 pseudo{Contact::TransformPseudoVectorToKernel(
+            const Contacts::RawVector3 pseudo{Contacts::TransformPseudoVectorToKernel(
                 convention, host_up[index][0], host_up[index][1], host_up[index][2])};
-            const std::int32_t determinant{Contact::GetAxisDeterminant(convention)};
+            const std::int32_t determinant{Contacts::GetAxisDeterminant(convention)};
             EXPECT_EQ(pseudo.X, 0);
             EXPECT_EQ(pseudo.Y, 0);
             EXPECT_EQ(pseudo.Z, determinant * ordinary.Z);
@@ -192,23 +197,23 @@ namespace Cbl::Kernel::Tests
         const std::uint64_t reference_hash{RunScenarioHash(reference)};
         std::printf("HOSTCONV kernel_reference_state_hash=%016llx\n", static_cast<unsigned long long>(reference_hash));
 
-        const Contact::HostConvention conventions[3]{
-            Contact::MakeUnityConvention(), Contact::MakeGodotConvention(), Contact::MakeUnrealConvention()};
-        for (const Contact::HostConvention& convention : conventions)
+        const Contacts::HostConvention conventions[3]{
+            Contacts::MakeUnityConvention(), Contacts::MakeGodotConvention(), Contacts::MakeUnrealConvention()};
+        for (const Contacts::HostConvention& convention : conventions)
         {
-            ASSERT_EQ(Contact::ValidateConvention(convention), Contact::EHostConventionError::None);
+            ASSERT_EQ(Contacts::ValidateConvention(convention), Contacts::EHostConventionError::None);
 
             HostGeometry::ReferenceWorld reconstructed{};
             AddSceneHost(reconstructed, convention);
 
             // ① 内核系世界逐位相同。
             EXPECT_EQ(std::memcmp(&reference, &reconstructed, sizeof(HostGeometry::ReferenceWorld)), 0)
-                << "约定 det=" << Contact::GetAxisDeterminant(convention);
+                << "约定 det=" << Contacts::GetAxisDeterminant(convention);
 
             // ② 内核结果逐位相同。
             const std::uint64_t convention_hash{RunScenarioHash(reconstructed)};
             std::printf("HOSTCONV det=%d convention_state_hash=%016llx\n",
-                        Contact::GetAxisDeterminant(convention),
+                        Contacts::GetAxisDeterminant(convention),
                         static_cast<unsigned long long>(convention_hash));
             EXPECT_EQ(convention_hash, reference_hash);
         }
@@ -216,26 +221,26 @@ namespace Cbl::Kernel::Tests
 
     TEST(HostConvention, OrdinaryVectorRoundTripIsLossless)
     {
-        const Contact::HostConvention conventions[3]{
-            Contact::MakeUnityConvention(), Contact::MakeGodotConvention(), Contact::MakeUnrealConvention()};
+        const Contacts::HostConvention conventions[3]{
+            Contacts::MakeUnityConvention(), Contacts::MakeGodotConvention(), Contacts::MakeUnrealConvention()};
         const std::int64_t samples[4][3]{
             {RawMeters(3), -RawMeters(2), RawQuarter(1)},
             {-RawQuarter(3), RawMeters(5), 0},
             {RawFraction(7, 4), RawFraction(1, 2), -RawMeters(9)},
             {0, 0, 0},
         };
-        for (const Contact::HostConvention& convention : conventions)
+        for (const Contacts::HostConvention& convention : conventions)
         {
             for (const auto& sample : samples)
             {
-                const Contact::RawVector3 host{
-                    Contact::TransformPositionToHost(convention, sample[0], sample[1], sample[2])};
-                const Contact::RawVector3 kernel{
-                    Contact::TransformPositionToKernel(convention, host.X, host.Y, host.Z)};
+                const Contacts::RawVector3 host{
+                    Contacts::TransformPositionToHost(convention, sample[0], sample[1], sample[2])};
+                const Contacts::RawVector3 kernel{
+                    Contacts::TransformPositionToKernel(convention, host.X, host.Y, host.Z)};
                 EXPECT_EQ(kernel.X, sample[0]);
                 EXPECT_EQ(kernel.Y, sample[1]);
                 EXPECT_EQ(kernel.Z, sample[2]);
             }
         }
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

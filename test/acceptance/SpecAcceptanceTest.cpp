@@ -9,27 +9,38 @@
  *
  * 逐条给出：条目编号 → 方法 → 实测 → 阈值 → 结论。确属 M1 / M2 / M3 的条目（S4 / S7、
  * S3 的动画侧、S6 的宿主侧）**明确标注不在 M0 范围**并写出理由，不伪造测量。
+ *
+ * 两条不在本文件里立用例的门槛，记录在此以免被误认为遗忘：
+ *   - **S7（位移层增量 ≤ +50%）**：规范 §18 S7 要求复现 §14.2 的测量，其基线是宿主物理
+ *     （PhysX / Chaos / UE）的每次移动耗时；M0 无宿主，无法测量该比值，属 §17 的 M1，
+ *     工具是 @c bench/（@c CBLKernelBenchContact）。原先那条只 @c printf + @c SUCCEED()
+ *     的空用例已删除——它没有任何可失败的断言。
+ *   - **D5（core/ 可在无引擎环境编译并跑完内核测试）**：这是一条**构建事实**，运行期断言
+ *     只能写成同义反复。它的可失败形式在 @c test/framework/KernelDependencyTest.cpp 的
+ *     @c KernelTestBinaryHasNoEngineDependency（编译期：内核测试二进制里不得出现引擎 /
+ *     图形库头文件），以及 test/CMakeLists.txt 的配置期链接白名单断言。
  */
 
-#include <acceptance/AcceptanceSupport.h>
+#include <cbl/test/AcceptanceSupport.h>
 
-#include <cbl/authority/AuthorityGrant.h>
-#include <cbl/consistency/HashBytes.h>
-#include <cbl/consistency/StateHash.h>
-#include <cbl/contact/ImpulseSolve.h>
-#include <cbl/impulse/Integrator.h>
-#include <cbl/time/StepSchedule.h>
-#include <cbl/time/TickConfig.h>
+#include <cbl/Locomotion/Authority.h>
+#include <cbl/Replay/HashBytes.h>
+#include <cbl/Replay/StateHash.h>
+#include <cbl/Contacts/Solve.h>
+#include <cbl/Physics/Integrator.h>
+#include <cbl/Time/StepSchedule.h>
+#include <cbl/Time/TickConfig.h>
 
-#include <support/TestSimulation.h>
+#include <cbl/test/TestSimulation.h>
 
 #include <gtest/gtest.h>
 
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
     namespace
     {
@@ -57,10 +68,10 @@ namespace Cbl::Kernel::Tests
         }
 
         /** S1 用的「六足」预算：静定模型、每点全重。 */
-        [[nodiscard]] Contact::ContactSolveConfig MakeHexapodConfig(double InMassKilograms) noexcept
+        [[nodiscard]] Contacts::ContactSolveConfig MakeHexapodConfig(double InMassKilograms) noexcept
         {
-            Contact::ContactSolveConfig config{};
-            config.Budget.Model = Contact::EBudgetModel::StaticallyDeterminate;
+            Contacts::ContactSolveConfig config{};
+            config.Budget.Model = Contacts::EBudgetModel::StaticallyDeterminate;
             config.Budget.MassKilograms = InMassKilograms;
             config.Budget.Gravity = 9.81;
             config.DeltaSeconds = AcceptanceDeltaSeconds;
@@ -77,32 +88,27 @@ namespace Cbl::Kernel::Tests
         // 可执行代理：用**同一组内核类型与同一个函数**（SolveContacts）跑两个数据完全不同的角色——
         // 人形（LoadShare、1 个接触点）与六足（StaticallyDeterminate、6 个接触点）——
         // 二者只差数据，不差代码路径。
-        auto solve = [](const Contact::ContactSolveConfig& InConfig, std::uint32_t InContactCount)
+        auto solve = [](const Contacts::ContactSolveConfig& InConfig, std::uint32_t InContactCount)
         {
-            Contact::CollisionSnapshot snapshot{};
+            Contacts::CollisionSnapshot snapshot{};
             for (std::uint32_t index = 0U; index < InContactCount; ++index)
             {
                 WriteVerticalContact(snapshot, 0U, index, 100U + index, AcceptancePenetrationRaw(), 1U << 20U);
             }
-            Contact::ContactSolveInput input{};
-            input.Snapshot = &snapshot;
-            input.ActorIndex = 0U;
-            input.Support = ImmediatePolicy();
-            input.Context = NeutralContext();
-            input.Velocity = State::VelocityVector{0.0, 0.0, 0.0};
-            input.Config = InConfig;
-            input.Frame = Contact::SupportFrame{};
+            Contacts::ContactSolveInput input{MakeSolveInput(snapshot, snapshot, Physics::VelocityVector{}, InConfig)};
+            // 本用例直接指定支撑帧的参与接触数（不经过聚合），因此覆盖 Frame 的两个字段。
+            input.Frame = Contacts::SupportFrame{};
             input.Frame.Grounded = 1U;
             input.Frame.Traction.ContactCount = InContactCount;
-            return Contact::SolveContacts(input);
+            return Contacts::SolveContacts(input);
         };
 
-        const Contact::ContactSolveResult humanoid{
-            solve(MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 0.0), 1U)};
-        const Contact::ContactSolveResult hexapod{solve(MakeHexapodConfig(80.0), 6U)};
+        const Contacts::ContactSolveResult humanoid{
+            solve(MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, 0.0), 1U)};
+        const Contacts::ContactSolveResult hexapod{solve(MakeHexapodConfig(80.0), 6U)};
 
-        const double humanoid_normal{Contact::DequantizeForceRaw(humanoid.Budget.TotalForceRaw)};
-        const double hexapod_normal{Contact::DequantizeForceRaw(hexapod.Budget.TotalForceRaw)};
+        const double humanoid_normal{Contacts::DequantizeForceRaw(humanoid.Budget.TotalForceRaw)};
+        const double hexapod_normal{Contacts::DequantizeForceRaw(hexapod.Budget.TotalForceRaw)};
         std::printf("S1 humanoid_total_force=%.6f hexapod_total_force=%.6f (m*g=%.6f)\n",
                     humanoid_normal,
                     hexapod_normal,
@@ -115,50 +121,25 @@ namespace Cbl::Kernel::Tests
 
     // ===== §18 S3：距离比指标进 CI，25% 不匹配时报警 =====
 
-    TEST(SpecAcceptance, S3SlipHealthRatioAlarmsAtFivePercent)
-    {
-        struct TRatioCase
-        {
-            double CodeSpeed;
-            double AnimationSpeed;
-            double ExpectedRatio;
-            bool ExpectedAlarm;
-        };
-        constexpr TRatioCase cases[4U]{
-            {6.0, 6.0, 1.000, false},
-            {6.0, 5.5, 1.091, true},
-            {5.0, 4.0, 1.250, true},
-            {6.0, 3.0, 2.000, true},
-        };
-        for (const TRatioCase& test_case : cases)
-        {
-            const double ratio{SlipHealthRatio(test_case.CodeSpeed, test_case.AnimationSpeed)};
-            const bool alarm{SlipHealthAlarms(ratio)};
-            std::printf("S3 code=%.3f animation=%.3f ratio=%.6f alarm=%d\n",
-                        test_case.CodeSpeed,
-                        test_case.AnimationSpeed,
-                        ratio,
-                        alarm ? 1 : 0);
-            EXPECT_NEAR(ratio, test_case.ExpectedRatio, 1.0e-3);
-            EXPECT_EQ(alarm, test_case.ExpectedAlarm);
-        }
-    }
+    // 说明：S3 只保留下面这一条。原先另有一条 @c S3SlipHealthRatioAlarmsAtFivePercent，
+    // 它把 4 组输入喂给本文件自己定义的 @c SlipHealthRatio / @c SlipHealthAlarms 再断言输出，
+    // 两侧都是测试自己的算式（没有一处接内核），删掉。阈值逻辑仍由下面这条用真实内核位移覆盖：
+    // 匹配口径不报警、偏差 20% 的口径必须报警。
 
     TEST(SpecAcceptance, S3RatioFromKernelDisplacement)
     {
         // 代码侧位移由内核实测：无摩擦水平地面上 1 秒的累计位移 / 时间 = 代码速度。
         const HostGeometry::ReferenceWorld world{MakeFrictionGround(0U)};
         HostGeometry::ReferenceCharacter character{MakeCharacterWithVelocity(6.0, 0.0, 0.0, 80.0)};
-        HostGeometry::ReferenceCharacterConfig config{
-            HostGeometry::MakeReferenceCharacterConfig(80.0, AcceptanceProbeRadiusRaw)};
+        HostGeometry::ReferenceCharacterConfig config{HostGeometry::MakeReferenceCharacterConfig(80.0, ProbeRadiusRaw)};
         config.Support.HysteresisSteps = 1U;
-        const double start_x{Fixed::DequantizePosition(character.State.PositionX)};
+        const double start_x{Math::DequantizePosition(character.State.PositionX)};
         for (std::uint32_t step = 0U; step < 60U; ++step)
         {
             (void)HostGeometry::StepReferenceCharacter(
-                character, world, config, Impulse::ImpulseVector{}, MakeAcceptanceGravity(), 0.0);
+                character, world, config, Physics::ImpulseVector{}, MakeAcceptanceGravity(), 0.0);
         }
-        const double code_speed{Fixed::DequantizePosition(character.State.PositionX) - start_x};
+        const double code_speed{Math::DequantizePosition(character.State.PositionX) - start_x};
         const double matched_ratio{SlipHealthRatio(code_speed, 6.0)};
         const double injected_ratio{SlipHealthRatio(code_speed, 4.8)};
         std::printf("S3 kernel_code_speed_1s=%.6f ratio_vs_6=%.4f ratio_vs_4.8=%.4f\n",
@@ -175,33 +156,33 @@ namespace Cbl::Kernel::Tests
     TEST(SpecAcceptance, S4PushLegTurningIsOutOfM0Scope)
     {
         // 规范 §18 S4 的验证方式是「代码审查：无独立转向函数；改变推力分布即改变角速度」。
-        // 内核目前没有「接触力旋量 → 角速度积分」的通道：Impulse::Step 只写速率，不写 YawRate。
+        // 内核目前没有「接触力旋量 → 角速度积分」的通道：Physics::Step 只写速率，不写 YawRate。
         // 因此推腿转向在 M0 无法涌现——该行为属 §17 的 M3 非人形切片，明确不在 M0 范围。
-        State::CanonicalStateSpec spec{};
+        Physics::CanonicalStateSpec spec{};
         spec.PositionZ = 1.0;
-        spec.Velocity = State::VelocityVector{0.0, 0.0, 0.0};
+        spec.Velocity = Physics::VelocityVector{0.0, 0.0, 0.0};
         spec.MassKilograms = 80.0;
         spec.YawRate = 2.0;
-        State::CanonicalState state{State::MakeCanonicalState(spec)};
-        Numeric::WorkingState working{};
-        Impulse::LoadFromCanonical(state, working);
+        Physics::CanonicalState state{Physics::MakeCanonicalState(spec)};
+        Physics::WorkingState working{};
+        Physics::LoadFromCanonical(state, working);
 
-        const std::int32_t yaw_before{cnl::to_rep<Numeric::YawRateScalar>{}(state.YawRate)};
+        const std::int32_t yaw_before{cnl::to_rep<Math::YawRateScalar>{}(state.YawRate)};
         for (std::uint32_t step = 0U; step < 600U; ++step)
         {
-            Impulse::StepInput input{};
+            Physics::StepInput input{};
             input.State = state;
             input.Working = working;
             input.Delta = Time::TickDelta{1U, 60U, 0U};
-            input.Impulse = Impulse::ImpulseVector{100.0, 50.0, 0.0};
+            input.Impulse = Physics::ImpulseVector{100.0, 50.0, 0.0};
             input.Medium = MakeAcceptanceVacuum();
             input.PowerBudgetWatts = 0.0;
             input.StepIndex = step;
-            const Impulse::StepResult result{Impulse::Step(input)};
+            const Physics::StepResult result{Physics::Step(input)};
             state = result.State;
             working = result.Working;
         }
-        const std::int32_t yaw_after{cnl::to_rep<Numeric::YawRateScalar>{}(state.YawRate)};
+        const std::int32_t yaw_after{cnl::to_rep<Math::YawRateScalar>{}(state.YawRate)};
         std::printf("S4 yaw_rate_before=%d yaw_rate_after=%d in_m0_scope=0\n", yaw_before, yaw_after);
         EXPECT_EQ(yaw_before, yaw_after);
     }
@@ -245,46 +226,36 @@ namespace Cbl::Kernel::Tests
         EXPECT_FALSE(hacked_admitted);
     }
 
-    // ===== §18 S7：位移层增量 ≤ +50%（属 M1 宿主接入，不在 M0 范围）=====
-
-    TEST(SpecAcceptance, S7PerformanceBudgetIsOutOfM0Scope)
-    {
-        // 规范 §18 S7 要求「复现 §14.2 的测量」：位移层增量 ≤ +50%，且 ≤ 每角色总成本 +10%。
-        // §14.2 的基线是宿主物理（PhysX / Chaos / UE）的每次移动耗时，M0 无宿主，无法测量该比值。
-        // 可测的只是内核自身单步成本，且机器噪声大（现有 bench 就是「可容忍失败的 smoke」）。
-        // 结论：S7 不在 M0 范围，属 §17 的 M1；工具是 bench/（CBLKernelBenchContact）。
-        std::printf("S7 in_m0_scope=0 reason=requires_host_baseline_from_14.2\n");
-        SUCCEED();
-    }
+    // §18 S7（位移层增量 ≤ +50%）不在 M0 范围：理由与去处见本文件头部说明。
 
     // ===== §5.2 D1：Step 无全局状态读写（纯函数）=====
 
     TEST(SpecAcceptance, D1StepIsPureFunction)
     {
-        State::CanonicalStateSpec spec{};
+        Physics::CanonicalStateSpec spec{};
         spec.PositionZ = 1.0;
-        spec.Velocity = State::VelocityVector{3.0, 1.0, 0.5};
+        spec.Velocity = Physics::VelocityVector{3.0, 1.0, 0.5};
         spec.MassKilograms = 80.0;
-        const State::CanonicalState initial{State::MakeCanonicalState(spec)};
-        const Numeric::WorkingState working{};
+        const Physics::CanonicalState initial{Physics::MakeCanonicalState(spec)};
+        const Physics::WorkingState working{};
 
-        auto step_once = [&](const State::CanonicalState& InState)
+        auto step_once = [&](const Physics::CanonicalState& InState)
         {
-            Impulse::StepInput input{};
+            Physics::StepInput input{};
             input.State = InState;
             input.Working = working;
             input.Delta = Time::TickDelta{1U, 60U, 0U};
-            input.Impulse = Impulse::ImpulseVector{10.0, 0.0, 0.0};
+            input.Impulse = Physics::ImpulseVector{10.0, 0.0, 0.0};
             input.Medium = MakeAcceptanceVacuum();
             input.PowerBudgetWatts = 500.0;
             input.StepIndex = 7U;
-            return Impulse::Step(input);
+            return Physics::Step(input);
         };
 
-        const std::uint64_t first{Consistency::HashState(step_once(initial).State, 0U)};
+        const std::uint64_t first{Replay::HashState(step_once(initial).State, 0U)};
         // 插入一次不同输入的调用，再回到同一输入：若 Step 读写全局状态，第二次结果会不同。
-        (void)step_once(State::MakeCanonicalState(State::CanonicalStateSpec{}));
-        const std::uint64_t second{Consistency::HashState(step_once(initial).State, 0U)};
+        (void)step_once(Physics::MakeCanonicalState(Physics::CanonicalStateSpec{}));
+        const std::uint64_t second{Replay::HashState(step_once(initial).State, 0U)};
         std::printf("D1 first_hash=0x%016llX second_hash=0x%016llX\n",
                     static_cast<unsigned long long>(first),
                     static_cast<unsigned long long>(second));
@@ -295,31 +266,31 @@ namespace Cbl::Kernel::Tests
 
     TEST(SpecAcceptance, D2RepeatedRunsProduceIdenticalSequence)
     {
-        State::CanonicalStateSpec spec{};
+        Physics::CanonicalStateSpec spec{};
         spec.PositionZ = 1.0;
-        spec.Velocity = State::VelocityVector{2.0, 0.0, 0.0};
+        spec.Velocity = Physics::VelocityVector{2.0, 0.0, 0.0};
         spec.MassKilograms = 80.0;
-        const State::CanonicalState initial{State::MakeCanonicalState(spec)};
+        const Physics::CanonicalState initial{Physics::MakeCanonicalState(spec)};
 
         auto run = [&]()
         {
             std::uint64_t hash{0U};
-            State::CanonicalState state{initial};
-            Numeric::WorkingState working{};
+            Physics::CanonicalState state{initial};
+            Physics::WorkingState working{};
             for (std::uint32_t step = 0U; step < 600U; ++step)
             {
-                Impulse::StepInput input{};
+                Physics::StepInput input{};
                 input.State = state;
                 input.Working = working;
                 input.Delta = Time::TickDelta{1U, 60U, 0U};
-                input.Impulse = Impulse::ImpulseVector{static_cast<double>(step % 20U), 0.0, 0.0};
+                input.Impulse = Physics::ImpulseVector{static_cast<double>(step % 20U), 0.0, 0.0};
                 input.Medium = MakeAcceptanceGravity();
                 input.PowerBudgetWatts = 400.0;
                 input.StepIndex = step;
-                const Impulse::StepResult result{Impulse::Step(input)};
+                const Physics::StepResult result{Physics::Step(input)};
                 state = result.State;
                 working = result.Working;
-                hash = Consistency::HashState(state, hash);
+                hash = Replay::HashState(state, hash);
             }
             return hash;
         };
@@ -340,11 +311,11 @@ namespace Cbl::Kernel::Tests
 
     TEST(SpecAcceptance, D3CallGroupingDoesNotChangeDisplacement)
     {
-        State::CanonicalStateSpec spec{};
+        Physics::CanonicalStateSpec spec{};
         spec.PositionZ = 1.0;
-        spec.Velocity = State::VelocityVector{3.0, 0.0, 0.0};
+        spec.Velocity = Physics::VelocityVector{3.0, 0.0, 0.0};
         spec.MassKilograms = 80.0;
-        const State::CanonicalState initial{State::MakeCanonicalState(spec)};
+        const Physics::CanonicalState initial{Physics::MakeCanonicalState(spec)};
 
         double reference_position{0.0};
         const std::uint32_t rates[4U]{20U, 60U, 64U, 128U};
@@ -353,9 +324,9 @@ namespace Cbl::Kernel::Tests
             TStepper stepper{initial, Time::MakeTickConfig(rate)};
             for (std::uint32_t tick = 0U; tick < rate; ++tick)
             {
-                stepper.AdvanceTick(Impulse::ImpulseVector{}, MakeAcceptanceGravity(), 0.0);
+                stepper.AdvanceTick(Physics::ImpulseVector{}, MakeAcceptanceGravity(), 0.0);
             }
-            const double position{Fixed::DequantizePosition(stepper.GetState().PositionZ)};
+            const double position{Math::DequantizePosition(stepper.GetState().PositionZ)};
             if (reference_position == 0.0)
             {
                 reference_position = position;
@@ -369,31 +340,31 @@ namespace Cbl::Kernel::Tests
 
     TEST(SpecAcceptance, D4ArbitrationIsIndependentOfInputOrder)
     {
-        Authority::AuthorityGrant candidates[4U]{};
+        Locomotion::AuthorityGrant candidates[4U]{};
         candidates[0] = MakeAttackGrant(1U, 10U);
         candidates[1] = MakeAttackGrant(4U, 20U);
-        candidates[1].Priority = Authority::PriorityHigh;
+        candidates[1].Priority = Locomotion::PriorityHigh;
         candidates[2] = MakeAttackGrant(0U, 30U);
-        candidates[2].Priority = Authority::PriorityLow;
+        candidates[2].Priority = Locomotion::PriorityLow;
         candidates[3] = MakeAttackGrant(1U, 40U);
-        candidates[3].LinearOwner = Authority::EOwnerKind::Player;
+        candidates[3].LinearOwner = Locomotion::EOwnerKind::Player;
 
         auto arbitrate = [&](const std::uint32_t (&order)[4U])
         {
-            Authority::AuthorityGrant input[4U]{};
+            Locomotion::AuthorityGrant input[4U]{};
             for (std::uint32_t index = 0U; index < 4U; ++index)
             {
                 input[index] = candidates[order[index]];
             }
-            Authority::AuthorityGrant output[4U]{};
-            Authority::ArbitrationReport report{};
-            (void)Authority::Arbitrate(input, 4U, output, 4U, report);
+            Locomotion::AuthorityGrant output[4U]{};
+            Locomotion::ArbitrationReport report{};
+            (void)Locomotion::Arbitrate(input, 4U, output, 4U, report);
             std::uint64_t hash{0U};
             for (std::uint32_t index = 0U; index < report.AcceptedCount; ++index)
             {
-                std::uint8_t bytes[Authority::GrantSerializedSize]{};
-                Authority::SerializeGrant(output[index], bytes);
-                hash = Consistency::HashBytes(bytes, sizeof(bytes), hash);
+                std::uint8_t bytes[Locomotion::GrantSerializedSize]{};
+                Locomotion::SerializeGrant(output[index], bytes);
+                hash = Replay::HashBytes(bytes, sizeof(bytes), hash);
             }
             return std::pair<std::uint64_t, std::uint64_t>{hash, static_cast<std::uint64_t>(report.AcceptedCount)};
         };
@@ -412,29 +383,6 @@ namespace Cbl::Kernel::Tests
         }
     }
 
-    // ===== §5.2 D5：core/ 可在无引擎环境编译并跑完全部内核测试 =====
-
-    TEST(SpecAcceptance, D5KernelRunsWithoutEngine)
-    {
-        // D5 是一條構建事實：本套件自身就是「只链接 CBL::Kernel + 无引擎参考适配器」的二进制，
-        // 能编译并跑到这里即为证据；静态证据是 KernelConstraints 的依赖白名单
-        // （CBLKernelSettings / CBL::Cnl / CBL::XxHash 以外一律拒绝）。这里再跑一条最小内核闭环。
-        State::CanonicalStateSpec spec{};
-        spec.PositionZ = 5.0;
-        spec.Velocity = State::VelocityVector{1.0, 0.0, 0.0};
-        spec.MassKilograms = 80.0;
-        const State::CanonicalState state{State::MakeCanonicalState(spec)};
-        Numeric::WorkingState working{};
-        Impulse::StepInput input{};
-        input.State = state;
-        input.Working = working;
-        input.Delta = Time::TickDelta{1U, 60U, 0U};
-        input.Impulse = Impulse::ImpulseVector{};
-        input.Medium = MakeAcceptanceGravity();
-        input.PowerBudgetWatts = 0.0;
-        input.StepIndex = 0U;
-        const Impulse::StepResult result{Impulse::Step(input)};
-        std::printf("D5 position_z_after_one_step=%.9f\n", Fixed::DequantizePosition(result.State.PositionZ));
-        EXPECT_TRUE(std::isfinite(Fixed::DequantizePosition(result.State.PositionZ)));
-    }
-}  // namespace Cbl::Kernel::Tests
+    // §5.2 D5（core/ 可在无引擎环境编译并跑完内核测试）是一条构建事实，可失败形式见
+    // test/framework/KernelDependencyTest.cpp 与 test/CMakeLists.txt 的配置期链接白名单断言。
+}  // namespace Cbl::Tests

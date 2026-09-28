@@ -11,28 +11,29 @@
  * 都应得到与本套件相同的状态哈希序列。
  */
 
-#include <cbl/consistency/HashBytes.h>
-#include <cbl/impulse/Integrator.h>
-#include <cbl/numeric/WorkingState.h>
-#include <cbl/state/StateOps.h>
-#include <cbl/time/StepSchedule.h>
-#include <cbl/time/TickConfig.h>
+#include <cbl/Replay/HashBytes.h>
+#include <cbl/Physics/Integrator.h>
+#include <cbl/Physics/WorkingState.h>
+#include <cbl/Physics/StateOps.h>
+#include <cbl/Time/StepSchedule.h>
+#include <cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <vector>
 
-#include <support/TestWorlds.h>
+#include <cbl/test/TestWorlds.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Impulse::Step;
-    using Impulse::StepInput;
-    using Impulse::StepResult;
-    using State::CanonicalState;
-    using State::CanonicalStateSpec;
-    using State::VelocityVector;
+    using Physics::CanonicalState;
+    using Physics::CanonicalStateSpec;
+    using Physics::Step;
+    using Physics::StepInput;
+    using Physics::StepResult;
+    using Physics::VelocityVector;
 
     namespace
     {
@@ -51,13 +52,13 @@ namespace Cbl::Kernel::Tests
             spec.PositionZ = 2.0;
             spec.Velocity = VelocityVector{speed, 0.1 * static_cast<double>(InIndex % 4U), 0.0};
             spec.MassKilograms = Mass;
-            return State::MakeCanonicalState(spec);
+            return Physics::MakeCanonicalState(spec);
         }
 
         /** @return 第 index 个实体在第 tick 个 tick 的冲量。 */
-        [[nodiscard]] Impulse::ImpulseVector MakeImpulse(std::size_t InIndex, std::uint32_t InTick)
+        [[nodiscard]] Physics::ImpulseVector MakeImpulse(std::size_t InIndex, std::uint32_t InTick)
         {
-            Impulse::ImpulseVector impulse{};
+            Physics::ImpulseVector impulse{};
             if (InTick == ImpulseTick)
             {
                 impulse.X = 40.0 + static_cast<double>(InIndex);
@@ -103,7 +104,7 @@ namespace Cbl::Kernel::Tests
         for (std::size_t index = 0U; index < count; ++index)
         {
             const CanonicalState state{InOutWorld.Load(index)};
-            hash = Consistency::HashBytes(&state, sizeof(state), hash);
+            hash = Replay::HashBytes(&state, sizeof(state), hash);
         }
         return hash;
     }
@@ -129,4 +130,4 @@ namespace Cbl::Kernel::Tests
         TAosWorld second{EntityCount};
         EXPECT_EQ(RunScript(first), RunScript(second));
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

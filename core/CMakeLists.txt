@@ -6,25 +6,24 @@
 # @brief 引擎无关内核库：规范化状态、量化、时间、积分与 ECS 契约。
 
 add_library(CBLKernel STATIC
-    src/authority/AuthorityGrant.cpp
-    src/capi/CblAbi.cpp
-    src/contact/ContactBudget.cpp
-    src/contact/ImpulseSolve.cpp
-    src/contact/PeerCoupling.cpp
-    src/contact/Slide.cpp
-    src/contact/SupportFrame.cpp
-    src/consistency/HashBytes.cpp
-    src/consistency/StateHash.cpp
-    src/ecs/SystemTable.cpp
-    src/fixed/FixedMath.cpp
-    src/fixed/Quantization.cpp
-    src/impulse/EnergyBudget.cpp
-    src/impulse/FixedIntegrator.cpp
-    src/impulse/Integrator.cpp
-    src/numeric/WorkingState.cpp
-    src/state/StateOps.cpp
-    src/time/StepSchedule.cpp
-    src/time/TickClock.cpp
+    src/Abi/CblAbi.cpp
+    src/Contacts/Budget.cpp
+    src/Contacts/Peer.cpp
+    src/Contacts/Slide.cpp
+    src/Contacts/Solve.cpp
+    src/Contacts/Support.cpp
+    src/Ecs/SystemContract.cpp
+    src/Locomotion/Authority.cpp
+    src/Math/FixedMath.cpp
+    src/Math/Quantization.cpp
+    src/Physics/EnergyBudget.cpp
+    src/Physics/FixedIntegrator.cpp
+    src/Physics/Integrator.cpp
+    src/Physics/StateOps.cpp
+    src/Replay/HashBytes.cpp
+    src/Replay/StateHash.cpp
+    src/Time/StepSchedule.cpp
+    src/Time/TickClock.cpp
 )
 add_library(CBL::Kernel ALIAS CBLKernel)
 set_target_properties(CBLKernel PROPERTIES EXPORT_NAME Kernel)

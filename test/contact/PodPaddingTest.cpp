@@ -23,15 +23,15 @@
  *       本用例在 MSVC 与 clang 上都能红（两边的 @c T{} 都保留垃圾背景，实测）。
  */
 
-#include <cbl/authority/AuthorityGrant.h>
-#include <cbl/capi/CblAbi.h>
-#include <cbl/contact/CollisionSnapshot.h>
-#include <cbl/contact/ContactBudget.h>
-#include <cbl/contact/ContactTypes.h>
-#include <cbl/contact/ImpulseSolve.h>
-#include <cbl/contact/PeerCoupling.h>
-#include <cbl/contact/Slide.h>
-#include <cbl/contact/SupportFrame.h>
+#include <cbl/Locomotion/Authority.h>
+#include <cbl/Abi/CblAbi.h>
+#include <cbl/Contacts/Snapshot.h>
+#include <cbl/Contacts/Budget.h>
+#include <cbl/Contacts/Types.h>
+#include <cbl/Contacts/Solve.h>
+#include <cbl/Contacts/Peer.h>
+#include <cbl/Contacts/Slide.h>
+#include <cbl/Contacts/Support.h>
 
 #include <gtest/gtest.h>
 
@@ -39,8 +39,9 @@
 #include <cstdint>
 #include <cstring>
 #include <new>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
     namespace
     {
@@ -101,75 +102,75 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(FirstDifferingByte<DeliberatelyPadded>(), 1U)
             << "本编译器在聚合初始化时清零了填充：垃圾背景守卫会失真，需改用其它判据";
 
-        ExpectNoImplicitPadding<Contact::SlideCommand>("SlideCommand");
-        ExpectNoImplicitPadding<Contact::SweepHit>("SweepHit");
-        ExpectNoImplicitPadding<Contact::SlideConfig>("SlideConfig");
-        ExpectNoImplicitPadding<Contact::SlideState>("SlideState");
-        ExpectNoImplicitPadding<Contact::SlideResult>("SlideResult");
+        ExpectNoImplicitPadding<Contacts::SlideCommand>("SlideCommand");
+        ExpectNoImplicitPadding<Contacts::SweepHit>("SweepHit");
+        ExpectNoImplicitPadding<Contacts::SlideConfig>("SlideConfig");
+        ExpectNoImplicitPadding<Contacts::SlideState>("SlideState");
+        ExpectNoImplicitPadding<Contacts::SlideResult>("SlideResult");
     }
 
     // 位移账本：单条记录与汇总。
     TEST(PodPadding, SlideLedger)
     {
-        ExpectNoImplicitPadding<Contact::SlideLedgerEntry>("SlideLedgerEntry");
-        ExpectNoImplicitPadding<Contact::DisplacementLedger>("DisplacementLedger");
+        ExpectNoImplicitPadding<Contacts::SlideLedgerEntry>("SlideLedgerEntry");
+        ExpectNoImplicitPadding<Contacts::DisplacementLedger>("DisplacementLedger");
     }
 
     // 传送：事件与结果。
     TEST(PodPadding, Teleport)
     {
-        ExpectNoImplicitPadding<Contact::TeleportEvent>("TeleportEvent");
-        ExpectNoImplicitPadding<Contact::TeleportResult>("TeleportResult");
+        ExpectNoImplicitPadding<Contacts::TeleportEvent>("TeleportEvent");
+        ExpectNoImplicitPadding<Contacts::TeleportResult>("TeleportResult");
     }
 
     // 接触契约与聚合：热/冷分区、键、索引、支撑帧与牵引基。
     TEST(PodPadding, ContactTypes)
     {
-        ExpectNoImplicitPadding<Contact::SupportFrame>("SupportFrame");
-        ExpectNoImplicitPadding<Contact::TractionBasis>("TractionBasis");
-        ExpectNoImplicitPadding<Contact::ContactHot>("ContactHot");
-        ExpectNoImplicitPadding<Contact::ContactCold>("ContactCold");
-        ExpectNoImplicitPadding<Contact::ContactKey>("ContactKey");
-        ExpectNoImplicitPadding<Contact::ActorContactIndex>("ActorContactIndex");
-        ExpectNoImplicitPadding<Contact::SnapshotCapacity>("SnapshotCapacity");
+        ExpectNoImplicitPadding<Contacts::SupportFrame>("SupportFrame");
+        ExpectNoImplicitPadding<Contacts::TractionBasis>("TractionBasis");
+        ExpectNoImplicitPadding<Contacts::ContactHot>("ContactHot");
+        ExpectNoImplicitPadding<Contacts::ContactCold>("ContactCold");
+        ExpectNoImplicitPadding<Contacts::ContactKey>("ContactKey");
+        ExpectNoImplicitPadding<Contacts::ActorContactIndex>("ActorContactIndex");
+        ExpectNoImplicitPadding<Contacts::SnapshotCapacity>("SnapshotCapacity");
     }
 
     // 权威仲裁：授权与前摇/后摇时间轴。
     TEST(PodPadding, AuthorityTypes)
     {
-        ExpectNoImplicitPadding<Authority::AuthorityGrant>("AuthorityGrant");
-        ExpectNoImplicitPadding<Authority::LocomotionTimeline>("LocomotionTimeline");
+        ExpectNoImplicitPadding<Locomotion::AuthorityGrant>("AuthorityGrant");
+        ExpectNoImplicitPadding<Locomotion::LocomotionTimeline>("LocomotionTimeline");
     }
 
     // 接触预算（B5）：逐点条目、牵引记账、预算与配置。
     TEST(PodPadding, ContactBudgetTypes)
     {
-        ExpectNoImplicitPadding<Contact::BudgetPoint>("BudgetPoint");
-        ExpectNoImplicitPadding<Contact::TractionAccount>("TractionAccount");
-        ExpectNoImplicitPadding<Contact::ContactBudget>("ContactBudget");
-        ExpectNoImplicitPadding<Contact::ContactBudgetConfig>("ContactBudgetConfig");
+        ExpectNoImplicitPadding<Contacts::BudgetPoint>("BudgetPoint");
+        ExpectNoImplicitPadding<Contacts::TractionAccount>("TractionAccount");
+        ExpectNoImplicitPadding<Contacts::ContactBudget>("ContactBudget");
+        ExpectNoImplicitPadding<Contacts::ContactBudgetConfig>("ContactBudgetConfig");
     }
 
     // 接触冲量求解（B5）：上限、配置、力旋量、账本、输入与结果。
     TEST(PodPadding, ImpulseSolveTypes)
     {
-        ExpectNoImplicitPadding<Contact::ThrustLimit>("ThrustLimit");
-        ExpectNoImplicitPadding<Contact::ContactSolveConfig>("ContactSolveConfig");
-        ExpectNoImplicitPadding<Contact::ContactWrench>("ContactWrench");
-        ExpectNoImplicitPadding<Contact::ContactLedger>("ContactLedger");
-        ExpectNoImplicitPadding<Contact::ContactSolveInput>("ContactSolveInput");
-        ExpectNoImplicitPadding<Contact::ContactSolveResult>("ContactSolveResult");
+        ExpectNoImplicitPadding<Contacts::ThrustLimit>("ThrustLimit");
+        ExpectNoImplicitPadding<Contacts::ContactSolveConfig>("ContactSolveConfig");
+        ExpectNoImplicitPadding<Contacts::ContactWrench>("ContactWrench");
+        ExpectNoImplicitPadding<Contacts::ContactLedger>("ContactLedger");
+        ExpectNoImplicitPadding<Contacts::ContactSolveInput>("ContactSolveInput");
+        ExpectNoImplicitPadding<Contacts::ContactSolveResult>("ContactSolveResult");
     }
 
     // 对等耦合（B5）：actor 状态、边、输入、逐边/逐 actor 结果与汇总。
     TEST(PodPadding, PeerCouplingTypes)
     {
-        ExpectNoImplicitPadding<Contact::PeerBodyState>("PeerBodyState");
-        ExpectNoImplicitPadding<Contact::PeerEdge>("PeerEdge");
-        ExpectNoImplicitPadding<Contact::PeerCouplingInput>("PeerCouplingInput");
-        ExpectNoImplicitPadding<Contact::PeerEdgeCorrection>("PeerEdgeCorrection");
-        ExpectNoImplicitPadding<Contact::PeerBodyCorrection>("PeerBodyCorrection");
-        ExpectNoImplicitPadding<Contact::PeerCouplingResult>("PeerCouplingResult");
+        ExpectNoImplicitPadding<Contacts::PeerBodyState>("PeerBodyState");
+        ExpectNoImplicitPadding<Contacts::PeerEdge>("PeerEdge");
+        ExpectNoImplicitPadding<Contacts::PeerCouplingInput>("PeerCouplingInput");
+        ExpectNoImplicitPadding<Contacts::PeerEdgeCorrection>("PeerEdgeCorrection");
+        ExpectNoImplicitPadding<Contacts::PeerBodyCorrection>("PeerBodyCorrection");
+        ExpectNoImplicitPadding<Contacts::PeerCouplingResult>("PeerCouplingResult");
     }
 
     // C ABI 门面（B6a）：镜像类型与调用边界信封都必须在垃圾背景下逐位相同。
@@ -210,4 +211,4 @@ namespace Cbl::Kernel::Tests
         ExpectNoImplicitPadding<CblArbitrationReport>("CblArbitrationReport");
         ExpectNoImplicitPadding<CblCollisionSnapshot>("CblCollisionSnapshot");
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

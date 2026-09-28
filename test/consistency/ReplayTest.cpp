@@ -8,11 +8,11 @@
  *        （§5.1 A1 纯函数），以及回放帧的字节往返。
  */
 
-#include <cbl/consistency/ReplayLog.h>
-#include <cbl/consistency/StateHash.h>
-#include <cbl/impulse/Integrator.h>
-#include <cbl/state/StateOps.h>
-#include <cbl/time/TickConfig.h>
+#include <cbl/Replay/ReplayFrame.h>
+#include <cbl/Replay/StateHash.h>
+#include <cbl/Physics/Integrator.h>
+#include <cbl/Physics/StateOps.h>
+#include <cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
@@ -20,19 +20,20 @@
 #include <cstdint>
 #include <vector>
 
-#include <support/TestSimulation.h>
+#include <cbl/test/TestSimulation.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Consistency::DeserializeReplayFrame;
-    using Consistency::HashState;
-    using Consistency::ReplayFrame;
-    using Consistency::SerializeReplayFrame;
-    using Impulse::ImpulseVector;
-    using Impulse::MediumResponse;
-    using State::CanonicalState;
-    using State::CanonicalStateSpec;
-    using State::VelocityVector;
+    using Physics::CanonicalState;
+    using Physics::CanonicalStateSpec;
+    using Physics::ImpulseVector;
+    using Physics::MediumResponse;
+    using Physics::VelocityVector;
+    using Replay::DeserializeReplayFrame;
+    using Replay::HashState;
+    using Replay::ReplayFrame;
+    using Replay::SerializeReplayFrame;
     using Time::MakeTickConfig60;
     using Time::TickConfig;
 
@@ -48,7 +49,7 @@ namespace Cbl::Kernel::Tests
             spec.PositionX = static_cast<double>(InIndex);
             spec.Velocity = VelocityVector{1.0 + (0.5 * static_cast<double>(InIndex % 4U)), 0.25, 0.0};
             spec.MassKilograms = Mass;
-            return State::MakeCanonicalState(spec);
+            return Physics::MakeCanonicalState(spec);
         }
 
         /** @return 第 InPhysicsStep 个物理步的脚本冲量。 */
@@ -147,7 +148,7 @@ namespace Cbl::Kernel::Tests
         frame.Input.Buttons = 0xABCDU;
         frame.StateHash = 0x0123456789ABCDEFULL;
 
-        std::uint8_t bytes[Consistency::ReplayFrameSerializedSize]{};
+        std::uint8_t bytes[Replay::ReplayFrameSerializedSize]{};
         ASSERT_TRUE(SerializeReplayFrame(frame, bytes, sizeof(bytes)));
 
         ReplayFrame restored{};
@@ -164,4 +165,4 @@ namespace Cbl::Kernel::Tests
         EXPECT_FALSE(SerializeReplayFrame(frame, too_small, sizeof(too_small)));
         EXPECT_FALSE(DeserializeReplayFrame(bytes, 4U, restored));
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

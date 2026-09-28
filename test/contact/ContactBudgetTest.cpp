@@ -10,11 +10,11 @@
  * OneWay 门控；牵引消耗记账；输入顺序置换逐位一致。
  */
 
-#include <cbl/contact/ContactBudget.h>
-#include <cbl/contact/ContactTypes.h>
+#include <cbl/Contacts/Budget.h>
+#include <cbl/Contacts/Types.h>
 
-#include <support/ContactSolveSupport.h>
-#include <support/GeometryGenerators.h>
+#include <cbl/test/ContactSolveSupport.h>
+#include <cbl/test/GeometryGenerators.h>
 
 #include <gtest/gtest.h>
 
@@ -22,23 +22,25 @@
 #include <cstring>
 #include <type_traits>
 #include <utility>
+#include <cbl/test/BitEquality.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Contact::BudgetPoint;
-    using Contact::BuildContactBudget;
-    using Contact::ContactBudget;
-    using Contact::ContactBudgetConfig;
-    using Contact::ContactBudgetInput;
-    using Contact::DequantizeForceRaw;
-    using Contact::EBudgetFlag;
-    using Contact::EBudgetModel;
-    using Contact::HasBudgetFlag;
-    using Contact::MaxBudgetPoints;
-    using Contact::QuantizeForceRaw;
-    using Contact::SupportContext;
-    using Contact::SupportPolicy;
-    using Contact::TractionAccount;
+    using Contacts::BudgetPoint;
+    using Contacts::BuildContactBudget;
+    using Contacts::ContactBudget;
+    using Contacts::ContactBudgetConfig;
+    using Contacts::ContactBudgetInput;
+    using Contacts::DequantizeForceRaw;
+    using Contacts::EBudgetFlag;
+    using Contacts::EBudgetModel;
+    using Contacts::HasBudgetFlag;
+    using Contacts::MaxBudgetPoints;
+    using Contacts::QuantizeForceRaw;
+    using Contacts::SupportContext;
+    using Contacts::SupportPolicy;
+    using Contacts::TractionAccount;
 
     namespace
     {
@@ -53,9 +55,9 @@ namespace Cbl::Kernel::Tests
         }
 
         /** @return 空段视图。 */
-        [[nodiscard]] Contact::ActorContacts EmptyContacts() noexcept
+        [[nodiscard]] Contacts::ActorContacts EmptyContacts() noexcept
         {
-            return Contact::ActorContacts{nullptr, nullptr, 0U};
+            return Contacts::ActorContacts{nullptr, nullptr, 0U};
         }
 
         /** @return 基于给定快照段的预算输入。 */
@@ -63,22 +65,17 @@ namespace Cbl::Kernel::Tests
                                                    const CollisionSnapshot& InPrevious,
                                                    const SupportPolicy& InPolicy,
                                                    const SupportContext& InContext,
-                                                   Contact::EBudgetModel InModel) noexcept
+                                                   Contacts::EBudgetModel InModel) noexcept
         {
             ContactBudgetInput input{};
-            input.Current = Contact::GetActorContacts(InCurrent, HarnessActor);
-            input.Previous = Contact::GetActorContacts(InPrevious, HarnessActor);
+            input.Current = Contacts::GetActorContacts(InCurrent, HarnessActor);
+            input.Previous = Contacts::GetActorContacts(InPrevious, HarnessActor);
             input.Policy = InPolicy;
             input.Context = InContext;
             input.Config = MakeBudgetConfig(StandardMass, InModel);
             return input;
         }
 
-        /** @return 两个预算是否逐位相同（无隐式填充，直接 memcmp）。 */
-        [[nodiscard]] bool BudgetsAreBitIdentical(const ContactBudget& InLeft, const ContactBudget& InRight) noexcept
-        {
-            return std::memcmp(&InLeft, &InRight, sizeof(ContactBudget)) == 0;
-        }
     }  // namespace
 
     TEST(ContactBudgetContract, LayoutIsFrozen)
@@ -106,7 +103,7 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(offsetof(TractionAccount, AvailableRaw), 0U);
         EXPECT_EQ(offsetof(TractionAccount, Flags), 28U);
         EXPECT_EQ(offsetof(ContactBudgetConfig, MassKilograms), 8U);
-        EXPECT_EQ(Contact::ForceFractionBits, 10);
+        EXPECT_EQ(Contacts::ForceFractionBits, 10);
         EXPECT_NEAR(DequantizeForceRaw(QuantizeForceRaw(784.8)), 784.8, 1.0 / 1024.0);
     }
 
@@ -172,7 +169,7 @@ namespace Cbl::Kernel::Tests
         WriteSnapshotSegment(now, HarnessActor, current);
         CollisionSnapshot empty{};
 
-        const SupportPolicy policy{Contact::MakeDefaultSupportPolicy()};
+        const SupportPolicy policy{Contacts::MakeDefaultSupportPolicy()};
         const SupportContext context{NeutralContext()};
 
         ContactBudget first{};
@@ -225,14 +222,14 @@ namespace Cbl::Kernel::Tests
         EXPECT_TRUE(HasBudgetFlag(noVelocity.Flags, EBudgetFlag::MissingActorVelocity));
 
         context.HasActorVelocity = 1U;
-        context.ActorVelocityZ = Contact::QuantizeSurfaceVelocity(-2.0);
+        context.ActorVelocityZ = Contacts::QuantizeSurfaceVelocity(-2.0);
         ContactBudget approaching{};
         ASSERT_TRUE(
             BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, EBudgetModel::LoadShare), approaching));
         EXPECT_EQ(approaching.ParticipantCount, 1U);
         EXPECT_FALSE(HasBudgetFlag(approaching.Flags, EBudgetFlag::OneWayGated));
 
-        context.ActorVelocityZ = Contact::QuantizeSurfaceVelocity(2.0);
+        context.ActorVelocityZ = Contacts::QuantizeSurfaceVelocity(2.0);
         ContactBudget leaving{};
         EXPECT_FALSE(
             BuildContactBudget(MakeInput(snapshot, snapshot, policy, context, EBudgetModel::LoadShare), leaving));
@@ -288,7 +285,7 @@ namespace Cbl::Kernel::Tests
         config.MediumDragNewtons = 10.0;
 
         ContactBudgetInput input{};
-        input.Current = Contact::GetActorContacts(snapshot, HarnessActor);
+        input.Current = Contacts::GetActorContacts(snapshot, HarnessActor);
         input.Previous = EmptyContacts();
         input.Policy = ImmediatePolicy();
         input.Context = NeutralContext();
@@ -342,8 +339,8 @@ namespace Cbl::Kernel::Tests
             BuildContactBudget(MakeInput(first, first, policy, context, EBudgetModel::StaticallyDeterminate), budgetA));
         ASSERT_TRUE(BuildContactBudget(MakeInput(second, second, policy, context, EBudgetModel::StaticallyDeterminate),
                                        budgetB));
-        EXPECT_TRUE(BudgetsAreBitIdentical(budgetA, budgetB));
+        EXPECT_TRUE(AreBitIdentical(budgetA, budgetB));
         EXPECT_EQ(budgetA.Points[0].Key.ProbeIndex, 0U);
         EXPECT_EQ(budgetA.Points[3].Key.ProbeIndex, 3U);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

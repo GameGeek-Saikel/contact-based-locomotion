@@ -8,9 +8,9 @@
  *        非法输入与单次遍历（规范 §4 步骤 4、§5.2 D4、§10.2、§10.3、§15.1）。
  */
 
-#include <cbl/authority/AuthorityGrant.h>
-#include <cbl/consistency/HashBytes.h>
-#include <cbl/contact/ContactTypes.h>
+#include <cbl/Locomotion/Authority.h>
+#include <cbl/Replay/HashBytes.h>
+#include <cbl/Contacts/Types.h>
 
 #include <gtest/gtest.h>
 
@@ -19,47 +19,48 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Authority::Arbitrate;
-    using Authority::ArbitrationReport;
-    using Authority::AuthorityGrant;
-    using Authority::ContactKindCount;
-    using Authority::DequantizePowerRaw;
-    using Authority::DequantizeTimelineRaw;
-    using Authority::DequantizeVMaxRaw;
-    using Authority::EAccumulateMode;
-    using Authority::EAuthorityConflict;
-    using Authority::EAuthorityDiagnostic;
-    using Authority::EAuthorityError;
-    using Authority::EAuthorityFlag;
-    using Authority::EGateKind;
-    using Authority::EOwnerBudget;
-    using Authority::EOwnerKind;
-    using Authority::ETimelinePhase;
-    using Authority::EvaluateGate;
-    using Authority::GrantSerializedSize;
-    using Authority::HasConflict;
-    using Authority::HasDiagnostic;
-    using Authority::IsGrantBefore;
-    using Authority::IsSameOwner;
-    using Authority::LocomotionTimeline;
-    using Authority::MaxArbitrationCandidates;
-    using Authority::QuantizePowerRaw;
-    using Authority::QuantizeTimelineRaw;
-    using Authority::QuantizeVMaxRaw;
-    using Authority::SerializeGrant;
-    using Authority::ToContactGateBit;
-    using Authority::ToPhaseBit;
-    using Authority::ValidateAngularOwnership;
-    using Authority::ValidateBudgetOwnership;
-    using Authority::ValidateGate;
-    using Authority::ValidateGrant;
-    using Authority::ValidateLinearOwnership;
-    using Authority::WithAuthorityFlag;
-    using Consistency::HashBytes;
-    using Contact::EContactKind;
+    using Contacts::EContactKind;
+    using Locomotion::Arbitrate;
+    using Locomotion::ArbitrationReport;
+    using Locomotion::AuthorityGrant;
+    using Locomotion::ContactKindCount;
+    using Locomotion::DequantizePowerRaw;
+    using Locomotion::DequantizeTimelineRaw;
+    using Locomotion::DequantizeVMaxRaw;
+    using Locomotion::EAccumulateMode;
+    using Locomotion::EAuthorityConflict;
+    using Locomotion::EAuthorityDiagnostic;
+    using Locomotion::EAuthorityError;
+    using Locomotion::EAuthorityFlag;
+    using Locomotion::EGateKind;
+    using Locomotion::EOwnerBudget;
+    using Locomotion::EOwnerKind;
+    using Locomotion::ETimelinePhase;
+    using Locomotion::EvaluateGate;
+    using Locomotion::GrantSerializedSize;
+    using Locomotion::HasConflict;
+    using Locomotion::HasDiagnostic;
+    using Locomotion::IsGrantBefore;
+    using Locomotion::IsSameOwner;
+    using Locomotion::LocomotionTimeline;
+    using Locomotion::MaxArbitrationCandidates;
+    using Locomotion::QuantizePowerRaw;
+    using Locomotion::QuantizeTimelineRaw;
+    using Locomotion::QuantizeVMaxRaw;
+    using Locomotion::SerializeGrant;
+    using Locomotion::ToContactGateBit;
+    using Locomotion::ToPhaseBit;
+    using Locomotion::ValidateAngularOwnership;
+    using Locomotion::ValidateBudgetOwnership;
+    using Locomotion::ValidateGate;
+    using Locomotion::ValidateGrant;
+    using Locomotion::ValidateLinearOwnership;
+    using Locomotion::WithAuthorityFlag;
+    using Replay::HashBytes;
 
     namespace
     {
@@ -711,7 +712,7 @@ namespace Cbl::Kernel::Tests
         grant.GateMask = static_cast<std::uint16_t>(1U) << ContactKindCount;
         EXPECT_EQ(ValidateGate(grant), EAuthorityError::InvalidContactGate);
         grant.GateKind = EGateKind::Always;
-        grant.PhaseMask = static_cast<std::uint8_t>(1U) << Authority::PhaseBitCount;
+        grant.PhaseMask = static_cast<std::uint8_t>(1U) << Locomotion::PhaseBitCount;
         EXPECT_EQ(ValidateGate(grant), EAuthorityError::InvalidPhaseMask);
         grant.PhaseMask = 0U;
         grant.GateKind = static_cast<EGateKind>(9U);
@@ -764,7 +765,7 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(ValidateGrant(grant), EAuthorityError::InvalidTimeline);
         grant.Timeline.ImpulseRaw = QuantizeTimelineRaw(0.1);
         EXPECT_EQ(ValidateGrant(grant), EAuthorityError::None);
-        EXPECT_TRUE(Authority::HasAuthorityFlag(grant.Flags, EAuthorityFlag::HasTimeline));
+        EXPECT_TRUE(Locomotion::HasAuthorityFlag(grant.Flags, EAuthorityFlag::HasTimeline));
 
         // priority 是完整 int32：极端值也不报错（只由 Arbitrate 置推荐档位诊断位）。
         grant.Priority = std::numeric_limits<std::int32_t>::lowest();
@@ -794,4 +795,4 @@ namespace Cbl::Kernel::Tests
         empty[0] = MakeGrant(1U, 0);
         EXPECT_EQ(ValidateLinearOwnership(empty.data(), MaxArbitrationCandidates + 1U), EAuthorityError::CountOverflow);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

@@ -14,17 +14,16 @@
  *        - **符号清单**：@c CBL_ABI_FUNCTIONS 里的每个符号都能取到地址（声明/定义不一致会链接失败）。
  */
 
-#include <cbl/authority/AuthorityGrant.h>
-#include <cbl/capi/CblAbi.h>
-#include <cbl/consistency/HashBytes.h>
-#include <cbl/consistency/StateHash.h>
-#include <cbl/contact/CollisionSnapshot.h>
-#include <cbl/contact/ImpulseSolve.h>
-#include <cbl/contact/SupportFrame.h>
-#include <cbl/contact/SupportPolicy.h>
-#include <cbl/impulse/Integrator.h>
-#include <cbl/state/StateOps.h>
-#include <cbl/time/TickConfig.h>
+#include <cbl/Locomotion/Authority.h>
+#include <cbl/Abi/CblAbi.h>
+#include <cbl/Replay/HashBytes.h>
+#include <cbl/Replay/StateHash.h>
+#include <cbl/Contacts/Snapshot.h>
+#include <cbl/Contacts/Solve.h>
+#include <cbl/Contacts/Support.h>
+#include <cbl/Physics/Integrator.h>
+#include <cbl/Physics/StateOps.h>
+#include <cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
@@ -33,44 +32,45 @@
 #include <cstdio>
 #include <cstring>
 
-#include <support/ContactSolveSupport.h>
-#include <support/GeometryGenerators.h>
+#include <cbl/test/ContactSolveSupport.h>
+#include <cbl/test/GeometryGenerators.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Authority::Arbitrate;
-    using Authority::ArbitrationReport;
-    using Authority::AuthorityGrant;
-    using Authority::EAccumulateMode;
-    using Authority::EAuthorityError;
-    using Authority::EOwnerBudget;
-    using Authority::ETimelinePhase;
-    using Consistency::HashBytes;
-    using Consistency::HashState;
-    using Contact::AggregateSupport;
-    using Contact::CollisionSnapshot;
-    using Contact::ComputeContentHash;
-    using Contact::ContactCold;
-    using Contact::ContactHot;
-    using Contact::ContactSolveInput;
-    using Contact::ContactSolveResult;
-    using Contact::EContactKind;
-    using Contact::PushActorContact;
-    using Contact::ResetSnapshot;
-    using Contact::SolveContacts;
-    using Contact::StepWithContacts;
-    using Contact::SupportContext;
-    using Contact::SupportFrame;
-    using Contact::SupportPolicy;
-    using Impulse::ImpulseVector;
-    using Impulse::MediumResponse;
-    using Impulse::Step;
-    using Impulse::StepAuthorized;
-    using Impulse::StepInput;
-    using Impulse::StepResult;
-    using State::CanonicalStateSpec;
-    using State::MakeCanonicalState;
-    using State::VelocityVector;
+    using Contacts::AggregateSupport;
+    using Contacts::CollisionSnapshot;
+    using Contacts::ComputeContentHash;
+    using Contacts::ContactCold;
+    using Contacts::ContactHot;
+    using Contacts::ContactSolveInput;
+    using Contacts::ContactSolveResult;
+    using Contacts::EContactKind;
+    using Contacts::PushActorContact;
+    using Contacts::ResetSnapshot;
+    using Contacts::SolveContacts;
+    using Contacts::StepWithContacts;
+    using Contacts::SupportContext;
+    using Contacts::SupportFrame;
+    using Contacts::SupportPolicy;
+    using Locomotion::Arbitrate;
+    using Locomotion::ArbitrationReport;
+    using Locomotion::AuthorityGrant;
+    using Locomotion::EAccumulateMode;
+    using Locomotion::EAuthorityError;
+    using Locomotion::EOwnerBudget;
+    using Locomotion::ETimelinePhase;
+    using Physics::CanonicalStateSpec;
+    using Physics::ImpulseVector;
+    using Physics::MakeCanonicalState;
+    using Physics::MediumResponse;
+    using Physics::Step;
+    using Physics::StepAuthorized;
+    using Physics::StepInput;
+    using Physics::StepResult;
+    using Physics::VelocityVector;
+    using Replay::HashBytes;
+    using Replay::HashState;
     using Time::TickDelta;
 
     namespace
@@ -88,7 +88,7 @@ namespace Cbl::Kernel::Tests
 
             StepInput input{};
             input.State = MakeCanonicalState(spec);
-            Impulse::LoadFromCanonical(input.State, input.Working);
+            Physics::LoadFromCanonical(input.State, input.Working);
             input.Delta = TickDelta{1U, 60U, 0U};
             input.Impulse = ImpulseVector{0.5, -0.25, 6.0};
             input.Medium = MediumResponse{};
@@ -396,7 +396,7 @@ namespace Cbl::Kernel::Tests
         for (std::uint32_t index = 0U; index < list.Count; ++index)
         {
             ASSERT_EQ(PushActorContact(kernelPushed, index % 3U, list.Hot[index], list.Cold[index]),
-                      Contact::EContactPushResult::Added);
+                      Contacts::EContactPushResult::Added);
         }
 
         CblCollisionSnapshot abiSnapshot{};
@@ -419,7 +419,7 @@ namespace Cbl::Kernel::Tests
         std::memcpy(&abiWrite, &kernelWrite, sizeof(kernelWrite));
         for (std::uint32_t index = 0U; index < list.Count; ++index)
         {
-            const Contact::EContactPushResult kernelPush{
+            const Contacts::EContactPushResult kernelPush{
                 PushActorContact(kernelWrite, index % 3U, list.Hot[index], list.Cold[index])};
             CblContactHot abiHot{};
             CblContactCold abiCold{};
@@ -442,32 +442,32 @@ namespace Cbl::Kernel::Tests
         kernelIn[0].Priority = 0;
         kernelIn[0].BudgetScope = EOwnerBudget::SharedAir;
         kernelIn[0].Accumulate = EAccumulateMode::Override;
-        kernelIn[0].GateKind = Authority::EGateKind::Always;
+        kernelIn[0].GateKind = Locomotion::EGateKind::Always;
         kernelIn[1].ActId = 1U;
         kernelIn[1].Priority = 1;
         kernelIn[1].BudgetPRaw = 4096;
         kernelIn[1].BudgetScope = EOwnerBudget::Own;
         kernelIn[1].Accumulate = EAccumulateMode::Additive;
-        kernelIn[1].GateKind = Authority::EGateKind::Always;
+        kernelIn[1].GateKind = Locomotion::EGateKind::Always;
         kernelIn[2].ActId = 2U;
         kernelIn[2].Priority = 1;
         kernelIn[2].BudgetPRaw = 2048;
         kernelIn[2].BudgetScope = EOwnerBudget::Own;
         kernelIn[2].Accumulate = EAccumulateMode::Override;
-        kernelIn[2].GateKind = Authority::EGateKind::Always;
+        kernelIn[2].GateKind = Locomotion::EGateKind::Always;
         kernelIn[3].ActId = 4U;
         kernelIn[3].Priority = -1;
         kernelIn[3].BudgetScope = EOwnerBudget::VMaxOnly;
         kernelIn[3].VMaxRaw = 131072;
         kernelIn[3].Accumulate = EAccumulateMode::Override;
-        kernelIn[3].GateKind = Authority::EGateKind::Always;
+        kernelIn[3].GateKind = Locomotion::EGateKind::Always;
 
         AuthorityGrant kernelOut[grantCount]{};
         ArbitrationReport report{};
         const EAuthorityError kernelError{Arbitrate(kernelIn, grantCount, kernelOut, grantCount, report)};
         ASSERT_EQ(kernelError, EAuthorityError::None);
         ASSERT_GT(report.AcceptedCount, 0U);
-        EXPECT_TRUE(Authority::HasConflict(report.ConflictFlags, Authority::EAuthorityConflict::ThrustCancelled));
+        EXPECT_TRUE(Locomotion::HasConflict(report.ConflictFlags, Locomotion::EAuthorityConflict::ThrustCancelled));
 
         CblAuthorityGrant abiIn[grantCount]{};
         std::memcpy(abiIn, kernelIn, sizeof(kernelIn));
@@ -539,8 +539,8 @@ namespace Cbl::Kernel::Tests
                       abiHot, abiCold, list.Count, nullptr, nullptr, 0U, &abiPolicy, &abiContext, &abiFrame),
                   ECblStatus_Ok);
         SupportFrame kernelFrame{};
-        const bool grounded{AggregateSupport(Contact::ActorContacts{list.Hot, list.Cold, list.Count},
-                                             Contact::ActorContacts{nullptr, nullptr, 0U},
+        const bool grounded{AggregateSupport(Contacts::ActorContacts{list.Hot, list.Cold, list.Count},
+                                             Contacts::ActorContacts{nullptr, nullptr, 0U},
                                              policy,
                                              kernelFrame,
                                              context)};
@@ -571,4 +571,4 @@ namespace Cbl::Kernel::Tests
 #undef CBL_ABI_CHECK_SYMBOL
         EXPECT_EQ(checked, 16U);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

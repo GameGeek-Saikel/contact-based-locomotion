@@ -18,16 +18,16 @@
  * ⑤ 有效速度与位置推进自洽（供接触扫掠与投影共用）。
  */
 
-#include <cbl/fixed/Quanta.h>
-#include <cbl/fixed/Quantization.h>
-#include <cbl/impulse/EnergyBudget.h>
-#include <cbl/impulse/FixedIntegrator.h>
-#include <cbl/impulse/Integrator.h>
-#include <cbl/impulse/MediumResponse.h>
-#include <cbl/numeric/WorkingState.h>
-#include <cbl/state/StateOps.h>
-#include <cbl/time/StepSchedule.h>
-#include <cbl/time/TickConfig.h>
+#include <cbl/Math/Quanta.h>
+#include <cbl/Math/Quantization.h>
+#include <cbl/Physics/EnergyBudget.h>
+#include <cbl/Physics/FixedIntegrator.h>
+#include <cbl/Physics/Integrator.h>
+#include <cbl/Physics/Medium.h>
+#include <cbl/Physics/WorkingState.h>
+#include <cbl/Physics/StateOps.h>
+#include <cbl/Time/StepSchedule.h>
+#include <cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
@@ -35,54 +35,30 @@
 #include <cstdint>
 #include <cstdio>
 
-#include <support/TestSimulation.h>
+#include <cbl/test/TestSimulation.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Impulse::FixedStep;
-    using Impulse::FixedStepInput;
-    using Impulse::FixedStepResult;
-    using Impulse::ImpulseVector;
-    using Impulse::MediumResponse;
-    using Impulse::Step;
-    using Impulse::StepInput;
-    using Impulse::StepResult;
-    using State::CanonicalState;
-    using State::CanonicalStateSpec;
-    using State::VelocityVector;
+    using Physics::CanonicalState;
+    using Physics::CanonicalStateSpec;
+    using Physics::FixedStep;
+    using Physics::FixedStepInput;
+    using Physics::FixedStepResult;
+    using Physics::ImpulseVector;
+    using Physics::MediumResponse;
+    using Physics::Step;
+    using Physics::StepInput;
+    using Physics::StepResult;
+    using Physics::VelocityVector;
     using Time::GetPhysicsDelta;
     using Time::MakeTickConfig60;
     using Time::PhysicsConfig;
 
     namespace
     {
-        constexpr double Mass{80.0};
-        constexpr double Gravity{9.81};
-
-        /** @return 静止在原点、质量为 Mass 的状态。 */
-        [[nodiscard]] CanonicalState MakeRestState()
-        {
-            CanonicalStateSpec spec{};
-            spec.MassKilograms = Mass;
-            return State::MakeCanonicalState(spec);
-        }
-
-        /** @return 以给定速度沿 +X 起步的状态。 */
-        [[nodiscard]] CanonicalState MakeMovingState(double InSpeed)
-        {
-            CanonicalStateSpec spec{};
-            spec.Velocity = VelocityVector{InSpeed, 0.0, 0.0};
-            spec.MassKilograms = Mass;
-            return State::MakeCanonicalState(spec);
-        }
-
-        /** @return 只有重力的介质。 */
-        [[nodiscard]] MediumResponse MakeGravityMedium()
-        {
-            MediumResponse medium{};
-            medium.Gravity = Gravity;
-            return medium;
-        }
+        constexpr double Mass{TestMassKilograms};
+        constexpr double Gravity{TestGravity};
 
         /** @return 只有线性阻尼的介质。 */
         [[nodiscard]] MediumResponse MakeDampingMedium(double InRate)
@@ -111,15 +87,15 @@ namespace Cbl::Kernel::Tests
             }
 
             const double analytic{0.5 * Gravity * horizon * horizon};
-            const double float_actual{std::fabs(Fixed::DequantizePosition(float_stepper.GetState().PositionZ))};
-            const double fixed_actual{std::fabs(Fixed::DequantizePosition(fixed_stepper.GetState().PositionZ))};
+            const double float_actual{std::fabs(Math::DequantizePosition(float_stepper.GetState().PositionZ))};
+            const double fixed_actual{std::fabs(Math::DequantizePosition(fixed_stepper.GetState().PositionZ))};
             std::printf("TERM_SUSTAINED hz=%u float=%.9f fixed=%.9f analytic=%.9f m\n",
                         static_cast<unsigned>(hz),
                         float_actual,
                         fixed_actual,
                         analytic);
-            EXPECT_NEAR(float_actual, analytic, 2.0 * Fixed::PositionQuantum);
-            EXPECT_NEAR(fixed_actual, analytic, 2.0 * Fixed::PositionQuantum);
+            EXPECT_NEAR(float_actual, analytic, 2.0 * Math::PositionQuantum);
+            EXPECT_NEAR(fixed_actual, analytic, 2.0 * Math::PositionQuantum);
         }
     }
 
@@ -132,19 +108,19 @@ namespace Cbl::Kernel::Tests
 
         TStepper float_stepper{MakeRestState(), MakeTickConfig60(), PhysicsConfig{60U}};
         float_stepper.AdvancePhysicsStep(impulse, MakeVacuumMedium(), 1.0e9);
-        const double float_dx{Fixed::DequantizePosition(float_stepper.GetState().PositionX)};
+        const double float_dx{Math::DequantizePosition(float_stepper.GetState().PositionX)};
         std::printf("TERM_IMPULSE float=%.9f expected=%.9f half_bias=%.9f m\n",
                     float_dx,
                     delta_velocity * delta,
                     0.5 * delta_velocity * delta);
-        EXPECT_NEAR(float_dx, delta_velocity * delta, 2.0 * Fixed::PositionQuantum);
+        EXPECT_NEAR(float_dx, delta_velocity * delta, 2.0 * Math::PositionQuantum);
         // 若误用"步前速度"作梯形起点，位移会是 ½·Δv·dt；这里必须显著不同于它。
-        EXPECT_GT(std::fabs(float_dx - (0.5 * delta_velocity * delta)), 100.0 * Fixed::PositionQuantum);
+        EXPECT_GT(std::fabs(float_dx - (0.5 * delta_velocity * delta)), 100.0 * Math::PositionQuantum);
 
         TFixedStepper fixed_stepper{MakeRestState(), MakeTickConfig60(), PhysicsConfig{60U}};
         fixed_stepper.AdvancePhysicsStep(impulse, MakeVacuumMedium());
-        const double fixed_dx{Fixed::DequantizePosition(fixed_stepper.GetState().PositionX)};
-        EXPECT_NEAR(fixed_dx, delta_velocity * delta, 2.0 * Fixed::PositionQuantum);
+        const double fixed_dx{Math::DequantizePosition(fixed_stepper.GetState().PositionX)};
+        EXPECT_NEAR(fixed_dx, delta_velocity * delta, 2.0 * Math::PositionQuantum);
     }
 
     // ③ 隐式阻尼：小 k·dt 时与解析指数衰减同为二阶；大 k·dt 时无条件稳定。
@@ -156,7 +132,7 @@ namespace Cbl::Kernel::Tests
         const double small_rate{1.0};
         TStepper small_stepper{MakeMovingState(initial_speed), MakeTickConfig60(), PhysicsConfig{60U}};
         small_stepper.AdvancePhysicsStep(ImpulseVector{}, MakeDampingMedium(small_rate), 0.0);
-        const double small_dx{Fixed::DequantizePosition(small_stepper.GetState().PositionX)};
+        const double small_dx{Math::DequantizePosition(small_stepper.GetState().PositionX)};
         const double exact{initial_speed * (1.0 - std::exp(-small_rate * delta)) / small_rate};
         std::printf("TERM_DAMPING small k*dt=%.6f actual=%.9f exact=%.9f m\n", small_rate * delta, small_dx, exact);
         EXPECT_NEAR(small_dx, exact, 5.0e-4);
@@ -166,17 +142,17 @@ namespace Cbl::Kernel::Tests
         // （10 × 32767/32768）。期望值必须基于**重建后**的速率。
         TStepper probe{MakeMovingState(initial_speed), MakeTickConfig60(), PhysicsConfig{60U}};
         probe.AdvancePhysicsStep(ImpulseVector{}, MakeVacuumMedium(), 0.0);
-        const double reconstructed_speed{Numeric::GetSpeed(probe.GetWorking())};
+        const double reconstructed_speed{Physics::GetSpeed(probe.GetWorking())};
 
         TStepper large_stepper{MakeMovingState(initial_speed), MakeTickConfig60(), PhysicsConfig{60U}};
         large_stepper.AdvancePhysicsStep(ImpulseVector{}, MakeDampingMedium(large_rate), 0.0);
         const double expected_speed{reconstructed_speed / (1.0 + (large_rate * delta))};
         std::printf("TERM_DAMPING large k*dt=%.3f speed=%.9f expected=%.9f m/s\n",
                     large_rate * delta,
-                    Numeric::GetSpeed(large_stepper.GetWorking()),
+                    Physics::GetSpeed(large_stepper.GetWorking()),
                     expected_speed);
-        EXPECT_NEAR(Numeric::GetSpeed(large_stepper.GetWorking()), expected_speed, 1.0e-9);
-        EXPECT_LE(std::fabs(Fixed::DequantizePosition(large_stepper.GetState().PositionX)), initial_speed * delta);
+        EXPECT_NEAR(Physics::GetSpeed(large_stepper.GetWorking()), expected_speed, 1.0e-9);
+        EXPECT_LE(std::fabs(Math::DequantizePosition(large_stepper.GetState().PositionX)), initial_speed * delta);
 
         TFixedStepper fixed_stepper{MakeMovingState(initial_speed), MakeTickConfig60(), PhysicsConfig{60U}};
         fixed_stepper.AdvancePhysicsStep(ImpulseVector{}, MakeDampingMedium(large_rate));
@@ -213,9 +189,9 @@ namespace Cbl::Kernel::Tests
             }
 
             const double analytic{delta_velocity * (horizon - event_time)};
-            const double bound{(delta_velocity * delta) + (2.0 * Fixed::PositionQuantum)};
-            const double float_actual{Fixed::DequantizePosition(float_stepper.GetState().PositionX)};
-            const double fixed_actual{Fixed::DequantizePosition(fixed_stepper.GetState().PositionX)};
+            const double bound{(delta_velocity * delta) + (2.0 * Math::PositionQuantum)};
+            const double float_actual{Math::DequantizePosition(float_stepper.GetState().PositionX)};
+            const double fixed_actual{Math::DequantizePosition(fixed_stepper.GetState().PositionX)};
             std::printf("TERM_EVENT hz=%u float_err=%.6f fixed_err=%.6f bound=%.6f m\n",
                         static_cast<unsigned>(hz),
                         std::fabs(float_actual - analytic),
@@ -238,9 +214,9 @@ namespace Cbl::Kernel::Tests
         input.Medium = MakeVacuumMedium();
         input.PowerBudgetWatts = 1.0e9;
         const StepResult result{Step(input)};
-        const double delta_position{Fixed::DequantizePosition(result.State.PositionX)};
+        const double delta_position{Math::DequantizePosition(result.State.PositionX)};
         std::printf("TERM_EFFECTIVE float=%.9f position=%.9f m\n", result.EffectiveVelocity.X * delta, delta_position);
-        EXPECT_NEAR(result.EffectiveVelocity.X * delta, delta_position, 2.0 * Fixed::PositionQuantum);
+        EXPECT_NEAR(result.EffectiveVelocity.X * delta, delta_position, 2.0 * Math::PositionQuantum);
 
         FixedStepInput fixed_input{};
         fixed_input.State = MakeRestState();
@@ -252,4 +228,4 @@ namespace Cbl::Kernel::Tests
                                      static_cast<double>(1LL << 24)};
         EXPECT_NEAR(fixed_effective, result.EffectiveVelocity.X, 2.0 / static_cast<double>(1LL << 24));
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

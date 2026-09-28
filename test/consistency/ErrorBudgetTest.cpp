@@ -14,13 +14,13 @@
  *   - 规范 §7.2 的随机游走列与教科书公式的 0.548 倍差异被显式量化。
  */
 
-#include <cbl/fixed/Quanta.h>
-#include <cbl/fixed/Quantization.h>
-#include <cbl/impulse/Integrator.h>
-#include <cbl/numeric/WorkingState.h>
-#include <cbl/state/StateOps.h>
-#include <cbl/time/StepSchedule.h>
-#include <cbl/time/TickConfig.h>
+#include <cbl/Math/Quanta.h>
+#include <cbl/Math/Quantization.h>
+#include <cbl/Physics/Integrator.h>
+#include <cbl/Physics/WorkingState.h>
+#include <cbl/Physics/StateOps.h>
+#include <cbl/Time/StepSchedule.h>
+#include <cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
@@ -29,45 +29,29 @@
 #include <cstdint>
 #include <cstdio>
 
-#include <support/TestSimulation.h>
+#include <cbl/test/DeterministicRng.h>
+#include <cbl/test/TestSimulation.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Impulse::ImpulseVector;
-    using State::CanonicalStateSpec;
-    using State::VelocityVector;
+    using Physics::CanonicalStateSpec;
+    using Physics::ImpulseVector;
+    using Physics::VelocityVector;
     using Time::MakeTickConfig60;
     using Time::PhysicsConfig;
     using Time::TickConfig;
 
     namespace
     {
-        constexpr double Mass{80.0};
-        constexpr double Gravity{9.81};
+        constexpr double Gravity{TestGravity};
         constexpr std::uint32_t PhysicsStepsPerSecond{Time::DefaultPhysicsStepsPerSecond};
         constexpr double Delta{1.0 / static_cast<double>(PhysicsStepsPerSecond)};
-
-        /** @return 静止在原点、质量为 Mass 的状态。 */
-        [[nodiscard]] State::CanonicalState MakeRestState()
-        {
-            CanonicalStateSpec spec{};
-            spec.MassKilograms = Mass;
-            return State::MakeCanonicalState(spec);
-        }
-
-        /** @return 以给定速度沿 +X 起步的状态。 */
-        [[nodiscard]] State::CanonicalState MakeMovingState(double InSpeed)
-        {
-            CanonicalStateSpec spec{};
-            spec.Velocity = VelocityVector{InSpeed, 0.0, 0.0};
-            spec.MassKilograms = Mass;
-            return State::MakeCanonicalState(spec);
-        }
 
         /** 清空残差，模拟「没有误差反馈」的朴素路径。 */
         void ClearResiduals(TStepper& InOutStepper) noexcept
         {
-            Numeric::WorkingState working{InOutStepper.GetWorking()};
+            Physics::WorkingState working{InOutStepper.GetWorking()};
             working.PositionResidualX = 0.0;
             working.PositionResidualY = 0.0;
             working.PositionResidualZ = 0.0;
@@ -77,25 +61,13 @@ namespace Cbl::Kernel::Tests
             InOutStepper.Restore(InOutStepper.GetState(), working, InOutStepper.GetPhysicsStep());
         }
 
-        /** @return 可复现的线性同余随机数（固定种子，跨运行一致）。 */
-        [[nodiscard]] std::uint32_t NextRandom(std::uint32_t& InOutState) noexcept
-        {
-            InOutState = (1664525U * InOutState) + 1013904223U;
-            return InOutState;
-        }
-
-        /** @return [0, 1) 的均匀随机数。 */
-        [[nodiscard]] double NextUnit(std::uint32_t& InOutState) noexcept
-        {
-            return static_cast<double>(NextRandom(InOutState) >> 8U) / 16777216.0;
-        }
     }  // namespace
 
     // 残差本身必须恒小于一个量子：这是「偏置不累积」的前提。
     TEST(ErrorBudget, ResidualsStayWithinOneQuantum)
     {
         TStepper stepper{MakeMovingState(6.0), MakeTickConfig60()};
-        Impulse::MediumResponse medium{};
+        Physics::MediumResponse medium{};
         medium.Gravity = Gravity;
 
         double max_position_residual{0.0};
@@ -116,11 +88,11 @@ namespace Cbl::Kernel::Tests
 
         std::printf(
             "RESIDUAL max_position=%.6e m max_velocity=%.6e m/s\n", max_position_residual, max_velocity_residual);
-        EXPECT_LE(max_position_residual, Fixed::PositionQuantum);
+        EXPECT_LE(max_position_residual, Math::PositionQuantum);
 
-        const double speed{Numeric::GetSpeed(stepper.GetWorking())};
-        const double velocity_bound{Fixed::QuantizationErrorBound(Fixed::SpeedQuantum) +
-                                    (speed * 1.7320508 * Fixed::QuantizationErrorBound(Fixed::DirectionQuantum) * 1.1)};
+        const double speed{Physics::GetSpeed(stepper.GetWorking())};
+        const double velocity_bound{Math::QuantizationErrorBound(Math::SpeedQuantum) +
+                                    (speed * 1.7320508 * Math::QuantizationErrorBound(Math::DirectionQuantum) * 1.1)};
         EXPECT_LE(max_velocity_residual, velocity_bound);
     }
 
@@ -141,8 +113,8 @@ namespace Cbl::Kernel::Tests
             ClearResiduals(naive_path);
         }
 
-        const double residual_speed{Numeric::GetSpeed(residual_path.GetWorking())};
-        const double naive_speed{Numeric::GetSpeed(naive_path.GetWorking())};
+        const double residual_speed{Physics::GetSpeed(residual_path.GetWorking())};
+        const double naive_speed{Physics::GetSpeed(naive_path.GetWorking())};
         // 每次「由量化方向重建速度」都会掉 |dir| 那一份，朴素路径每物理步掉一次。
         const double expected_loss{initial_speed * (1.0 - std::pow(32767.0 / 32768.0, static_cast<double>(steps)))};
 
@@ -178,10 +150,10 @@ namespace Cbl::Kernel::Tests
             ClearResiduals(naive_path);
         }
 
-        const double residual_position{Fixed::DequantizePosition(residual_path.GetState().PositionX)};
-        const double naive_position{Fixed::DequantizePosition(naive_path.GetState().PositionX)};
+        const double residual_position{Math::DequantizePosition(residual_path.GetState().PositionX)};
+        const double naive_position{Math::DequantizePosition(naive_path.GetState().PositionX)};
         const double expected{tiny_speed * static_cast<double>(ticks) * Delta};
-        const double dead_zone{Fixed::DeadZoneSpeed(Fixed::PositionQuantum, PhysicsStepsPerSecond)};
+        const double dead_zone{Math::DeadZoneSpeed(Math::PositionQuantum, PhysicsStepsPerSecond)};
 
         std::printf("DEAD_ZONE threshold=%.6f residual=%.6f naive=%.6f expected=%.6f m\n",
                     dead_zone,
@@ -190,7 +162,7 @@ namespace Cbl::Kernel::Tests
                     expected);
 
         EXPECT_GT(dead_zone, tiny_speed);
-        EXPECT_NEAR(residual_position, expected, 3.0 * Fixed::PositionQuantum);
+        EXPECT_NEAR(residual_position, expected, 3.0 * Math::PositionQuantum);
         EXPECT_DOUBLE_EQ(naive_position, 0.0);
     }
 
@@ -205,7 +177,7 @@ namespace Cbl::Kernel::Tests
         for (const std::uint32_t hz : rates)
         {
             TStepper stepper{MakeRestState(), MakeTickConfig60(), PhysicsConfig{hz}};
-            Impulse::MediumResponse medium{};
+            Physics::MediumResponse medium{};
             medium.Gravity = Gravity;
             const std::uint32_t steps{hz * 10U};
             for (std::uint32_t step = 0U; step < steps; ++step)
@@ -213,10 +185,10 @@ namespace Cbl::Kernel::Tests
                 stepper.AdvancePhysicsStep(ImpulseVector{}, medium, 0.0);
             }
 
-            const double actual_bias{std::fabs(Fixed::DequantizePosition(stepper.GetState().PositionZ)) - analytic};
+            const double actual_bias{std::fabs(Math::DequantizePosition(stepper.GetState().PositionZ)) - analytic};
             std::printf(
-                "FREE_FALL hz=%u bias=%.6e m (%.3f quanta)\n", hz, actual_bias, actual_bias / Fixed::PositionQuantum);
-            EXPECT_LE(std::fabs(actual_bias), Fixed::QuantizationErrorBound(Fixed::PositionQuantum));
+                "FREE_FALL hz=%u bias=%.6e m (%.3f quanta)\n", hz, actual_bias, actual_bias / Math::PositionQuantum);
+            EXPECT_LE(std::fabs(actual_bias), Math::QuantizationErrorBound(Math::PositionQuantum));
         }
     }
 
@@ -226,9 +198,9 @@ namespace Cbl::Kernel::Tests
     {
         constexpr std::uint32_t ticks{600U};
         constexpr std::uint32_t trials{20000U};
-        constexpr double quantum{Fixed::SpeedQuantum};
+        constexpr double quantum{Math::SpeedQuantum};
 
-        std::uint32_t random_state{0x2468ACE0U};
+        TDeterministicRng rng{0x2468ACE0U};
         double sum{0.0};
         double sum_squares{0.0};
         for (std::uint32_t trial = 0U; trial < trials; ++trial)
@@ -236,7 +208,7 @@ namespace Cbl::Kernel::Tests
             double accumulated{0.0};
             for (std::uint32_t tick = 0U; tick < ticks; ++tick)
             {
-                accumulated += (NextUnit(random_state) - 0.5) * quantum;
+                accumulated += (rng.NextUnit() - 0.5) * quantum;
             }
             sum += accumulated;
             sum_squares += accumulated * accumulated;
@@ -245,7 +217,7 @@ namespace Cbl::Kernel::Tests
         const double mean{sum / static_cast<double>(trials)};
         const double variance{(sum_squares / static_cast<double>(trials)) - (mean * mean)};
         const double measured_sigma{std::sqrt(variance)};
-        const double formula_sigma{Fixed::RandomWalkSigma(quantum, ticks)};
+        const double formula_sigma{Math::RandomWalkSigma(quantum, ticks)};
         const double spec_ratio{5.91e-5 / formula_sigma};
 
         std::printf("RANDOM_WALK measured=%.6e formula=%.6e spectrum_spec_ratio=%.4f\n",
@@ -262,9 +234,9 @@ namespace Cbl::Kernel::Tests
     TEST(ErrorBudget, DocumentedBoundsAreReproducible)
     {
         constexpr std::uint32_t ticks{600U};
-        const double speed_bias{Fixed::WorstCaseFullBias(Fixed::SpeedQuantum, ticks) * Delta};
-        const double direction_bias{6.0 * 1.7320508 * Fixed::QuantizationErrorBound(Fixed::DirectionQuantum) * 10.0};
-        const double dead_zone{Fixed::DeadZoneSpeed(Fixed::PositionQuantum, PhysicsStepsPerSecond)};
+        const double speed_bias{Math::WorstCaseFullBias(Math::SpeedQuantum, ticks) * Delta};
+        const double direction_bias{6.0 * 1.7320508 * Math::QuantizationErrorBound(Math::DirectionQuantum) * 10.0};
+        const double dead_zone{Math::DeadZoneSpeed(Math::PositionQuantum, PhysicsStepsPerSecond)};
 
         std::printf(
             "BOUNDS speed_bias=%.6f direction_bias=%.6f dead_zone=%.6f\n", speed_bias, direction_bias, dead_zone);
@@ -272,6 +244,6 @@ namespace Cbl::Kernel::Tests
         EXPECT_NEAR(speed_bias, 1.526e-4, 1.0e-6);
         EXPECT_NEAR(direction_bias, 1.585e-3, 1.0e-5);
         EXPECT_NEAR(dead_zone, 0.0146484375, 1.0e-12);
-        EXPECT_NEAR(Fixed::QuantizationErrorBound(Fixed::PositionQuantum), 1.2207e-4, 1.0e-8);
+        EXPECT_NEAR(Math::QuantizationErrorBound(Math::PositionQuantum), 1.2207e-4, 1.0e-8);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

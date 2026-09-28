@@ -7,16 +7,17 @@
  * @brief 提交率配置与时钟测试：提交率不影响物理步数，物理步长恒定。
  */
 
-#include <cbl/fixed/Quanta.h>
-#include <cbl/time/StepSchedule.h>
-#include <cbl/time/TickClock.h>
-#include <cbl/time/TickConfig.h>
+#include <cbl/Math/Quanta.h>
+#include <cbl/Time/StepSchedule.h>
+#include <cbl/Time/TickClock.h>
+#include <cbl/Time/TickConfig.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
     using Time::GetPhysicsDelta;
     using Time::GetTickDelta;
@@ -113,27 +114,48 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(delta.Denominator, 60U);
     }
 
+    // 重锁边界就是「物理步数是 RelockPeriodTicks 的整数倍」。用 20 tps × 60 Hz（每 tick 恒 3 步）
+    // 把计数直接推到边界两侧，逐条断言；不用嵌套 while + 取模去搜索边界（那种写法既绕又只能用
+    // 恒真的无符号比较收尾）。
     TEST(TickClock, RelockBoundaryFollowsPhysicsSteps)
     {
-        TickClock clock{MakeTickConfig64(), PhysicsConfig{60U}};
+        constexpr std::uint32_t StepsPerTick{3U};
+        static_assert((Math::RelockPeriodTicks % StepsPerTick) == 0U, "边界必须落在整 tick 上");
+
+        TickClock clock{MakeTickConfig20(), PhysicsConfig{60U}};
+        // 0 步是边界（0 是任意周期的整数倍）。
         EXPECT_TRUE(clock.IsRelockBoundary());
 
-        while (clock.GetPhysicsStepCount() < Fixed::RelockPeriodTicks)
+        const std::uint32_t boundary_ticks{Math::RelockPeriodTicks / StepsPerTick};
+        // 边界前一个 tick：计数是 N − 3，不是 N 的整数倍。
+        for (std::uint32_t tick = 0U; tick < (boundary_ticks - 1U); ++tick)
         {
-            const std::uint32_t advanced{clock.Advance()};
-            EXPECT_LE(advanced, 1U);
+            EXPECT_EQ(clock.Advance(), StepsPerTick);
         }
-        EXPECT_EQ(clock.GetPhysicsStepCount(), Fixed::RelockPeriodTicks);
-        EXPECT_TRUE(clock.IsRelockBoundary());
-
-        const std::uint32_t steps{clock.Advance()};
-        EXPECT_GE(steps, 0U);
-        while (clock.GetPhysicsStepCount() % Fixed::RelockPeriodTicks == 0U)
-        {
-            const std::uint32_t advanced{clock.Advance()};
-            EXPECT_LE(advanced, 1U);
-        }
+        EXPECT_EQ(clock.GetPhysicsStepCount(), Math::RelockPeriodTicks - StepsPerTick);
         EXPECT_FALSE(clock.IsRelockBoundary());
+
+        // 再推一个 tick 正好落在边界上。
+        EXPECT_EQ(clock.Advance(), StepsPerTick);
+        EXPECT_EQ(clock.GetPhysicsStepCount(), Math::RelockPeriodTicks);
+        EXPECT_TRUE(clock.IsRelockBoundary());
+
+        // 越过边界：64 tps 对 60 Hz 时第 N 个 tick 的步数是 floor((N+1)·60/64) − floor(N·60/64)，
+        // 因而是 0 / 1 交替。第 64 个 tick 累计正好 60 步（落在边界），第 65 个是 0 步（仍在边界），
+        // 第 66 个才 +1 并离开边界。
+        TickClock crossing{MakeTickConfig64(), PhysicsConfig{60U}};
+        for (std::uint32_t tick = 0U; tick < 64U; ++tick)
+        {
+            (void)crossing.Advance();
+        }
+        EXPECT_EQ(crossing.GetPhysicsStepCount(), Math::RelockPeriodTicks);
+        EXPECT_TRUE(crossing.IsRelockBoundary());
+        EXPECT_EQ(crossing.Advance(), 0U);
+        EXPECT_EQ(crossing.GetPhysicsStepCount(), Math::RelockPeriodTicks);
+        EXPECT_TRUE(crossing.IsRelockBoundary());
+        EXPECT_EQ(crossing.Advance(), 1U);
+        EXPECT_EQ(crossing.GetPhysicsStepCount(), Math::RelockPeriodTicks + 1U);
+        EXPECT_FALSE(crossing.IsRelockBoundary());
     }
 
     TEST(TickClock, ResetRestoresCounters)
@@ -160,4 +182,4 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(config.TicksPerSecond, 30U);
         EXPECT_EQ(GetTickDelta(config).Denominator, 30U);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

@@ -18,21 +18,9 @@
 
 #include <cstdint>
 #include <numeric>
-#include <ratio>
 
 namespace Cbl::Kernel::Time
 {
-    /** 各提交率对应的 std::ratio 别名；数值语义与预设见 MakeTickConfig20/60/64/128。 */
-    using TickRatio20 = std::ratio<1, 20>;
-    using TickRatio60 = std::ratio<1, 60>;
-    using TickRatio64 = std::ratio<1, 64>;
-    using TickRatio128 = std::ratio<1, 128>;
-
-    static_assert(TickRatio20::num == 1 && TickRatio20::den == 20, "20 tps 预设必须与 std::ratio 一致");
-    static_assert(TickRatio60::num == 1 && TickRatio60::den == 60, "60 tps 预设必须与 std::ratio 一致");
-    static_assert(TickRatio64::num == 1 && TickRatio64::den == 64, "64 tps 预设必须与 std::ratio 一致");
-    static_assert(TickRatio128::num == 1 && TickRatio128::den == 128, "128 tps 预设必须与 std::ratio 一致");
-
     /** 有理步长：dt = Numerator / Denominator 秒。 */
     struct TickDelta
     {
@@ -65,7 +53,12 @@ namespace Cbl::Kernel::Time
     /** @return 128 tps 提交预设。 */
     [[nodiscard]] TickConfig MakeTickConfig128() noexcept;
 
-    /** @return 自定义提交率配置。 */
+    /**
+     * @brief 自定义提交率配置。
+     *
+     * @param InTicksPerSecond 每秒提交 tick 数；必须 ≥ 1。
+     * @return 对应配置；越界值原样写入，由 @ref IsValidTickConfig 判定。
+     */
     [[nodiscard]] TickConfig MakeTickConfig(std::uint32_t InTicksPerSecond) noexcept;
 
     /** @return 提交率配置是否合法。 */
@@ -74,7 +67,12 @@ namespace Cbl::Kernel::Time
         return InConfig.TicksPerSecond >= 1U;
     }
 
-    /** @return 一个提交 tick 的时长（1 / TicksPerSecond）；仅供宿主做提交边界换算。 */
+    /**
+     * @brief 一个提交 tick 的时长；仅供宿主做提交边界换算。
+     *
+     * @param InConfig 提交率配置。
+     * @return 1 / TicksPerSecond，以有理数给出。
+     */
     [[nodiscard]] TickDelta GetTickDelta(const TickConfig& InConfig) noexcept;
 
     /**

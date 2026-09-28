@@ -4,25 +4,26 @@
 
 /**
  * @file FixedMathTest.cpp
- * @brief 定点算术原语的验收测试：舍入方向、饱和、移位与整数平方根。
+ * @brief 定点算术基本操作的验收测试：舍入方向、饱和、移位与整数平方根。
  */
 
-#include <cbl/fixed/FixedMath.h>
+#include <cbl/Math/FixedMath.h>
 
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <limits>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Fixed::FromScaledDouble;
-    using Fixed::IntegerSqrt;
-    using Fixed::Magnitude;
-    using Fixed::MulDivRound;
-    using Fixed::MulShiftRound;
-    using Fixed::ShiftRightFloor;
-    using Fixed::ShiftRightRound;
+    using Math::FromScaledDouble;
+    using Math::IntegerSqrt;
+    using Math::Magnitude;
+    using Math::MulDivRound;
+    using Math::MulShiftRound;
+    using Math::ShiftRightFloor;
+    using Math::ShiftRightRound;
 
     TEST(FixedMath, MultiplicationRoundsToNearestAwayFromZero)
     {
@@ -91,4 +92,4 @@ namespace Cbl::Kernel::Tests
                   std::numeric_limits<std::int64_t>::lowest());
         EXPECT_EQ(FromScaledDouble(1.0e300, 16U), std::numeric_limits<std::int64_t>::max());
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

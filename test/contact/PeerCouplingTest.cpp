@@ -11,7 +11,7 @@
  * 有界与失效检测（N21）。
  */
 
-#include <cbl/contact/PeerCoupling.h>
+#include <cbl/Contacts/Peer.h>
 
 #include <gtest/gtest.h>
 
@@ -20,25 +20,27 @@
 #include <cstring>
 #include <type_traits>
 #include <utility>
+#include <cbl/test/BitEquality.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Contact::EPeerBodyFlag;
-    using Contact::EPeerCouplingFlag;
-    using Contact::EPeerEdgeFlag;
-    using Contact::EPeerTier;
-    using Contact::HasPeerBodyFlag;
-    using Contact::HasPeerEdgeFlag;
-    using Contact::HasPeerFlag;
-    using Contact::MaxPeerBodies;
-    using Contact::MaxPeerEdges;
-    using Contact::PeerBodyCorrection;
-    using Contact::PeerBodyState;
-    using Contact::PeerCouplingInput;
-    using Contact::PeerCouplingResult;
-    using Contact::PeerEdge;
-    using Contact::PeerEdgeCorrection;
-    using Contact::SolvePeerCoupling;
+    using Contacts::EPeerBodyFlag;
+    using Contacts::EPeerCouplingFlag;
+    using Contacts::EPeerEdgeFlag;
+    using Contacts::EPeerTier;
+    using Contacts::HasPeerBodyFlag;
+    using Contacts::HasPeerEdgeFlag;
+    using Contacts::HasPeerFlag;
+    using Contacts::MaxPeerBodies;
+    using Contacts::MaxPeerEdges;
+    using Contacts::PeerBodyCorrection;
+    using Contacts::PeerBodyState;
+    using Contacts::PeerCouplingInput;
+    using Contacts::PeerCouplingResult;
+    using Contacts::PeerEdge;
+    using Contacts::PeerEdgeCorrection;
+    using Contacts::SolvePeerCoupling;
 
     namespace
     {
@@ -85,12 +87,6 @@ namespace Cbl::Kernel::Tests
             return input;
         }
 
-        /** @return 两个结果是否逐位相同。 */
-        [[nodiscard]] bool ResultsAreBitIdentical(const PeerCouplingResult& InLeft,
-                                                  const PeerCouplingResult& InRight) noexcept
-        {
-            return std::memcmp(&InLeft, &InRight, sizeof(PeerCouplingResult)) == 0;
-        }
     }  // namespace
 
     TEST(PeerCouplingContract, LayoutIsFrozen)
@@ -173,7 +169,7 @@ namespace Cbl::Kernel::Tests
         const PeerCouplingResult a{SolvePeerCoupling(MakeInput(bodies, 2U, forward, 1U))};
         const PeerCouplingResult b{SolvePeerCoupling(MakeInput(bodies, 2U, reversed, 1U))};
 
-        EXPECT_TRUE(ResultsAreBitIdentical(a, b));
+        EXPECT_TRUE(AreBitIdentical(a, b));
         EXPECT_EQ(a.Edges[0].CorrectionAZ, -a.Edges[0].CorrectionBZ);
         EXPECT_EQ(a.Edges[0].CorrectionAX, -a.Edges[0].CorrectionBX);
         EXPECT_EQ(a.Edges[0].CorrectionAY, -a.Edges[0].CorrectionBY);
@@ -193,7 +189,7 @@ namespace Cbl::Kernel::Tests
         const PeerCouplingResult a{SolvePeerCoupling(MakeInput(bodies, 4U, ordered, 2U))};
         const PeerCouplingResult b{SolvePeerCoupling(MakeInput(bodies, 4U, reversed, 2U))};
 
-        EXPECT_TRUE(ResultsAreBitIdentical(a, b));
+        EXPECT_TRUE(AreBitIdentical(a, b));
         ASSERT_EQ(a.EdgeCount, 2U);
         EXPECT_EQ(a.Edges[0].ActorA, 1U);
         EXPECT_EQ(a.Edges[1].ActorA, 3U);
@@ -357,4 +353,4 @@ namespace Cbl::Kernel::Tests
         const PeerCouplingResult whole{SolvePeerCoupling(input)};
         EXPECT_EQ(whole.Edges[0].CorrectionAZ, 200);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

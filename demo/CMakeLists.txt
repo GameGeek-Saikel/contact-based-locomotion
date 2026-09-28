@@ -124,13 +124,13 @@ target_link_libraries(CBLDemoSettings INTERFACE
     CBLImGui
 )
 
-# 参考几何适配器（demo/src/Geometry）依赖内核接触契约：Demo 的包含根与头文件自包含探针
-# 都必须能看到 <cbl/...>，因此把适配器目标（它 PUBLIC 传播 CBL::Kernel 与 demo/src 包含根）
+# 宿主参考几何适配器（host/geometry）依赖内核接触契约：Demo 的包含根与头文件自包含探针
+# 都必须能看到 <cbl/...>，因此把适配器目标（它 PUBLIC 传播 CBL::Kernel 与自身包含根）
 # 挂到公共设置上。这会顺带把内核链进 CBLDemo——正是端到端示例需要的。
-if(TARGET CBLReferenceGeometry)
-    target_link_libraries(CBLDemoSettings INTERFACE CBLReferenceGeometry)
+if(TARGET CBL::HostGeometry)
+    target_link_libraries(CBLDemoSettings INTERFACE CBL::HostGeometry)
 else()
-    message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL_BUILD_KERNEL=ON：demo/src/Geometry 参考适配器依赖内核。")
+    message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL_BUILD_KERNEL=ON：host/geometry 参考适配器依赖内核。")
 endif()
 
 cbl_apply_host_settings(CBLDemo)

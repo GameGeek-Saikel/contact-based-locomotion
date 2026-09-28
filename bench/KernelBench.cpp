@@ -16,22 +16,21 @@
  *
  * 批量工作负载（600 步）：重力 9.81 m/s² + 线性阻尼 0.5 1/s + 每 45 步一次冲量
  * (12, -4, 6) kg·m/s；功率预算取 1e9 W，使冲量不被能量投影截断。
- * 等效带宽口径：每个实体每步「读一次 + 写一次」，即 2 × (sizeof(CanonicalState) + sizeof(Numeric::WorkingState))；
+ * 等效带宽口径：每个实体每步「读一次 + 写一次」，即 2 × (sizeof(CanonicalState) + sizeof(Physics::WorkingState))；
  * 当前 = 2 × (48 + 96) = 288 字节。
  *
  * 输出：每行 "BENCH key=value"，结尾一行 "BENCH summary ..."。
  */
 
-#include <cbl/consistency/StateHash.h>
-#include <cbl/fixed/Quantization.h>
-#include <cbl/impulse/FixedIntegrator.h>
-#include <cbl/impulse/Integrator.h>
-#include <cbl/impulse/MediumResponse.h>
-#include <cbl/numeric/FixedWorkingState.h>
-#include <cbl/numeric/WorkingState.h>
-#include <cbl/state/CanonicalState.h>
-#include <cbl/state/StateOps.h>
-#include <cbl/time/TickConfig.h>
+#include <cbl/Replay/StateHash.h>
+#include <cbl/Math/Quantization.h>
+#include <cbl/Physics/FixedIntegrator.h>
+#include <cbl/Physics/Integrator.h>
+#include <cbl/Physics/Medium.h>
+#include <cbl/Physics/WorkingState.h>
+#include <cbl/Physics/CanonicalState.h>
+#include <cbl/Physics/StateOps.h>
+#include <cbl/Time/TickConfig.h>
 
 #include <algorithm>
 #include <atomic>
@@ -47,19 +46,19 @@ namespace Cbl::Kernel::Bench
 {
     namespace
     {
-        using Impulse::FixedStep;
-        using Impulse::FixedStepInput;
-        using Impulse::FixedStepResult;
-        using Impulse::ImpulseVector;
-        using Impulse::MediumResponse;
-        using Impulse::Step;
-        using Impulse::StepInput;
-        using Impulse::StepResult;
-        using Numeric::FixedWorkingState;
-        using Numeric::WorkingState;
-        using State::CanonicalState;
-        using State::CanonicalStateSpec;
-        using State::VelocityVector;
+        using Physics::CanonicalState;
+        using Physics::CanonicalStateSpec;
+        using Physics::FixedStep;
+        using Physics::FixedStepInput;
+        using Physics::FixedStepResult;
+        using Physics::FixedWorkingState;
+        using Physics::ImpulseVector;
+        using Physics::MediumResponse;
+        using Physics::Step;
+        using Physics::StepInput;
+        using Physics::StepResult;
+        using Physics::VelocityVector;
+        using Physics::WorkingState;
         using Time::TickDelta;
 
         /** 缓存行字节数。 */
@@ -208,7 +207,7 @@ namespace Cbl::Kernel::Bench
                                            0.5 * static_cast<double>(InIndex % 3U)};
             spec.MassKilograms = 70.0 + (5.0 * static_cast<double>(InIndex % 9U));
             spec.YawRate = 0.01 * static_cast<double>(InIndex % 11U);
-            return State::MakeCanonicalState(spec);
+            return Physics::MakeCanonicalState(spec);
         }
 
         /** @brief 填充全部实体的初始规范化状态。 */
@@ -270,7 +269,7 @@ namespace Cbl::Kernel::Bench
             std::uint64_t checksum{1469598103934665603ULL};
             for (std::size_t index = 0U; index < InBatch.States.size(); ++index)
             {
-                checksum = Consistency::HashState(InBatch.States[index], checksum);
+                checksum = Replay::HashState(InBatch.States[index], checksum);
                 const double probe{InBatch.Workings[index].VelocityZ};
                 std::uint64_t working_bits{0U};
                 std::memcpy(&working_bits, &probe, sizeof(working_bits));
@@ -346,7 +345,7 @@ namespace Cbl::Kernel::Bench
                 state = result.State;
                 working = result.Working;
             }
-            return Consistency::HashState(state, 0U);
+            return Replay::HashState(state, 0U);
         }
 
         /** @return 定点路径依赖链跑完后的末态哈希。 */
@@ -368,7 +367,7 @@ namespace Cbl::Kernel::Bench
                 state = result.State;
                 working = result.Working;
             }
-            return Consistency::HashState(state, 0U);
+            return Replay::HashState(state, 0U);
         }
 
         /** 一次 AoS 批量测量的结果。 */
@@ -450,7 +449,7 @@ namespace Cbl::Kernel::Bench
             std::vector<std::uint64_t> hashes(InCount);
             for (std::size_t index = 0U; index < InCount; ++index)
             {
-                hashes[index] = Consistency::HashState(batch.States[index], 0U);
+                hashes[index] = Replay::HashState(batch.States[index], 0U);
             }
             return hashes;
         }

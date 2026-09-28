@@ -11,13 +11,13 @@
  * MaxSlides 边界、扫掠次数与账本一致（A-2），以及 Teleport 的置位 / 重钳制 / 拒绝 / speedPolicy。
  */
 
-#include <cbl/consistency/HashBytes.h>
-#include <cbl/contact/Slide.h>
-#include <cbl/contact/SupportPolicy.h>
-#include <cbl/state/CanonicalState.h>
-#include <cbl/state/StateOps.h>
+#include <cbl/Replay/HashBytes.h>
+#include <cbl/Contacts/Slide.h>
+#include <cbl/Contacts/Support.h>
+#include <cbl/Physics/CanonicalState.h>
+#include <cbl/Physics/StateOps.h>
 
-#include <support/GeometryGenerators.h>
+#include <cbl/test/GeometryGenerators.h>
 
 #include <gtest/gtest.h>
 
@@ -25,44 +25,47 @@
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <cbl/test/BitEquality.h>
+#include <cbl/test/KernelAliases.h>
+#include <cbl/test/SlideSupport.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Contact::ApplyTeleport;
-    using Contact::BeginSlide;
-    using Contact::ContinueSlide;
-    using Contact::DisplacementLedger;
-    using Contact::ESlideFlag;
-    using Contact::ETeleportEndpoint;
-    using Contact::ETeleportFlag;
-    using Contact::ETeleportSpeedPolicy;
-    using Contact::FullTauRaw;
-    using Contact::GetNextSlideCommand;
-    using Contact::HasSlideFlag;
-    using Contact::HasTeleportFlag;
-    using Contact::IsSlideDone;
-    using Contact::MakeSlideConfigFromSupportPolicy;
-    using Contact::MakeSlideState;
-    using Contact::MaxSlideIterations;
-    using Contact::RawVector3;
-    using Contact::ResolveTeleport;
-    using Contact::SlideCommand;
-    using Contact::SlideConfig;
-    using Contact::SlideResult;
-    using Contact::SlideState;
-    using Contact::SweepHit;
-    using Contact::TeleportEvent;
-    using Contact::TeleportResult;
+    using Contacts::ApplyTeleport;
+    using Contacts::BeginSlide;
+    using Contacts::ContinueSlide;
+    using Contacts::DisplacementLedger;
+    using Contacts::ESlideFlag;
+    using Contacts::ETeleportEndpoint;
+    using Contacts::ETeleportFlag;
+    using Contacts::ETeleportSpeedPolicy;
+    using Contacts::FullTauRaw;
+    using Contacts::GetNextSlideCommand;
+    using Contacts::HasSlideFlag;
+    using Contacts::HasTeleportFlag;
+    using Contacts::IsSlideDone;
+    using Contacts::MakeSlideConfigFromSupportPolicy;
+    using Contacts::MakeSlideState;
+    using Contacts::MaxSlideIterations;
+    using Contacts::RawVector3;
+    using Contacts::ResolveTeleport;
+    using Contacts::SlideCommand;
+    using Contacts::SlideConfig;
+    using Contacts::SlideResult;
+    using Contacts::SlideState;
+    using Contacts::SweepHit;
+    using Contacts::TeleportEvent;
+    using Contacts::TeleportResult;
 
     namespace
     {
-        /** 4 m/s 的去穿透速率上限（1/2^24 m/s）。 */
-        constexpr std::int32_t RecoverySpeed4Mps{67108864};
+        /** 4 m/s 的去穿透速率上限（1/2^24 m/s），与滑动/对等/求解三处共用同一常量。 */
+        constexpr std::int32_t RecoverySpeed4Mps{RecoverySpeed4MpsRaw};
 
         /** @return 米 → 1/2^24 m 的定标整数。 */
         [[nodiscard]] std::int64_t Raw(double InMeters) noexcept
         {
-            return Contact::QuantizeContactPosition(InMeters);
+            return Contacts::QuantizeContactPosition(InMeters);
         }
 
         /** @return 米制三分量 → 1/2^24 m 向量。 */
@@ -77,11 +80,11 @@ namespace Cbl::Kernel::Tests
         {
             SweepHit hit{};
             hit.HasHit = 1U;
-            hit.NormalX = Contact::QuantizeNormalAxis(InNormalX);
-            hit.NormalY = Contact::QuantizeNormalAxis(InNormalY);
-            hit.NormalZ = Contact::QuantizeNormalAxis(InNormalZ);
-            hit.Tau = Contact::QuantizeTau(InTau);
-            hit.Penetration = Contact::QuantizePenetration(InPenetrationMeters);
+            hit.NormalX = Contacts::QuantizeNormalAxis(InNormalX);
+            hit.NormalY = Contacts::QuantizeNormalAxis(InNormalY);
+            hit.NormalZ = Contacts::QuantizeNormalAxis(InNormalZ);
+            hit.Tau = Contacts::QuantizeTau(InTau);
+            hit.Penetration = Contacts::QuantizePenetration(InPenetrationMeters);
             return hit;
         }
 
@@ -106,56 +109,48 @@ namespace Cbl::Kernel::Tests
             return config;
         }
 
-        struct RunOutcome
+        /**
+         * @brief 按固定命中序列驱动状态机；序列用尽后一律按未命中。
+         *
+         * 循环上界由 @ref RunSlideStateMachine 取内核自己的 @c MaxSlideIterations，
+         * 不再是与本契约无关的魔数 64；返回值里的 @c bCompleted 说明状态机是否真的结束，
+         * 调用点必须断言它——否则「状态机卡住」会被读成「位移没走完」。
+         */
+        [[nodiscard]] TSlideRun DriveSlide(const SlideConfig& InConfig,
+                                           const RawVector3& InStart,
+                                           const RawVector3& InDisplacement,
+                                           const SweepHit* InHits,
+                                           std::uint32_t InHitCount) noexcept
         {
-            SlideResult Result{};
-            SlideState State{};
-            std::uint32_t HostSweeps{0U};
-        };
-
-        /** @brief 按固定命中序列驱动状态机；序列用尽后一律按未命中。 */
-        [[nodiscard]] RunOutcome DriveSlide(const SlideConfig& InConfig,
-                                            const RawVector3& InStart,
-                                            const RawVector3& InDisplacement,
-                                            const SweepHit* InHits,
-                                            std::uint32_t InHitCount) noexcept
-        {
-            RunOutcome outcome{};
-            outcome.State = MakeSlideState(InConfig, InStart, InDisplacement);
             std::uint32_t index{0U};
-            std::uint32_t guard{0U};
-            while ((!IsSlideDone(outcome.State)) && (guard < 64U))
-            {
-                const SweepHit hit{index < InHitCount ? InHits[index] : SweepHit{}};
-                outcome.Result = ContinueSlide(outcome.State, hit);
-                ++outcome.HostSweeps;
-                ++index;
-                ++guard;
-                if (outcome.Result.Done != 0U)
-                {
-                    break;
-                }
-            }
-            return outcome;
+            return RunSlideStateMachine(InConfig,
+                                        InStart,
+                                        InDisplacement,
+                                        [&InHits, InHitCount, &index](const SlideCommand&)
+                                        {
+                                            const SweepHit hit{index < InHitCount ? InHits[index] : SweepHit{}};
+                                            ++index;
+                                            return hit;
+                                        });
         }
 
         /** @return 状态字节哈希，用于确定性比较。 */
         [[nodiscard]] std::uint64_t HashState(const SlideState& InState) noexcept
         {
-            return Consistency::HashBytes(&InState, sizeof(SlideState), 0U);
+            return Replay::HashBytes(&InState, sizeof(SlideState), 0U);
         }
 
         /** @return 构造规范化状态。 */
-        [[nodiscard]] State::CanonicalState MakeState(
+        [[nodiscard]] Physics::CanonicalState MakeState(
             double InX, double InY, double InZ, double InVx, double InVy, double InVz) noexcept
         {
-            State::CanonicalStateSpec spec{};
+            Physics::CanonicalStateSpec spec{};
             spec.PositionX = InX;
             spec.PositionY = InY;
             spec.PositionZ = InZ;
-            spec.Velocity = State::VelocityVector{InVx, InVy, InVz};
+            spec.Velocity = Physics::VelocityVector{InVx, InVy, InVz};
             spec.MassKilograms = 70.0;
-            return State::MakeCanonicalState(spec);
+            return Physics::MakeCanonicalState(spec);
         }
     }  // namespace
 
@@ -190,8 +185,8 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(command.RemainingTau, FullTauRaw);
 
         const SweepHit hits[]{Miss()};
-        const RunOutcome outcome{DriveSlide(config, start, displacement, hits, 1U)};
-        ASSERT_EQ(outcome.Result.Done, 1U);
+        const TSlideRun outcome{DriveSlide(config, start, displacement, hits, 1U)};
+        ASSERT_TRUE(outcome.bCompleted);
         EXPECT_EQ(outcome.Result.Position.X, start.X + displacement.X);
         EXPECT_EQ(outcome.Result.SweepCount, 1U);
         EXPECT_EQ(outcome.State.Ledger.EntryCount, 1U);
@@ -209,9 +204,9 @@ namespace Cbl::Kernel::Tests
         const RawVector3 displacement{Vec(0.25, 0.0, -0.25)};
 
         const SweepHit hits[]{Hit(0.0, 0.0, 1.0, 0.0, 0.0), Miss()};
-        const RunOutcome outcome{DriveSlide(config, start, displacement, hits, 2U)};
+        const TSlideRun outcome{DriveSlide(config, start, displacement, hits, 2U)};
 
-        ASSERT_EQ(outcome.Result.Done, 1U);
+        ASSERT_TRUE(outcome.bCompleted);
         EXPECT_EQ(outcome.Result.Position.X, displacement.X);
         EXPECT_EQ(outcome.Result.Position.Y, 0);
         EXPECT_EQ(outcome.Result.Position.Z, 0);
@@ -232,9 +227,9 @@ namespace Cbl::Kernel::Tests
             Hit(0.0, 0.0, 1.0, 0.5, 0.0),
             Hit(-1.0, 0.0, 0.0, 0.5, 0.0),
         };
-        const RunOutcome outcome{DriveSlide(config, start, displacement, hits, 2U)};
+        const TSlideRun outcome{DriveSlide(config, start, displacement, hits, 2U)};
 
-        ASSERT_EQ(outcome.Result.Done, 1U);
+        ASSERT_TRUE(outcome.bCompleted);
         EXPECT_EQ(outcome.Result.SweepCount, 2U);
         EXPECT_EQ(outcome.State.Ledger.EntryCount, 2U);
         EXPECT_EQ(outcome.State.Ledger.SweepCount, outcome.Result.SweepCount);
@@ -257,9 +252,9 @@ namespace Cbl::Kernel::Tests
             Hit(0.0, 0.0, 1.0, 0.0, 0.0),
             Hit(-0.70710678, 0.0, 0.70710678, 0.0, 0.0),
         };
-        const RunOutcome outcome{DriveSlide(config, start, displacement, hits, 2U)};
+        const TSlideRun outcome{DriveSlide(config, start, displacement, hits, 2U)};
 
-        ASSERT_EQ(outcome.Result.Done, 1U);
+        ASSERT_TRUE(outcome.bCompleted);
         EXPECT_TRUE(HasSlideFlag(outcome.State.Flags, ESlideFlag::SlideLimitReached));
         EXPECT_EQ(outcome.Result.SweepCount, 2U);
         EXPECT_EQ(outcome.State.Ledger.SweepCount, 2U);
@@ -280,9 +275,9 @@ namespace Cbl::Kernel::Tests
         const std::uint32_t quarterTau{FullTauRaw / 4U};
 
         const SweepHit hits[]{Hit(0.0, 0.0, 1.0, 0.25, 0.0), Miss()};
-        const RunOutcome outcome{DriveSlide(config, start, displacement, hits, 2U)};
+        const TSlideRun outcome{DriveSlide(config, start, displacement, hits, 2U)};
 
-        ASSERT_EQ(outcome.Result.Done, 1U);
+        ASSERT_TRUE(outcome.bCompleted);
         ASSERT_EQ(outcome.State.Ledger.EntryCount, 2U);
         // 第一条：φ=1/4，施加 (D/4, 0, −D/4)，τ 记录为 1/4。
         EXPECT_EQ(outcome.State.Ledger.Entries[0].Tau, quarterTau);
@@ -310,9 +305,9 @@ namespace Cbl::Kernel::Tests
         const std::int64_t wallX{frameRaw / 2};
 
         const SweepHit hits[]{Hit(-1.0, 0.0, 0.0, 0.5, 0.0)};
-        const RunOutcome outcome{DriveSlide(config, start, displacement, hits, 1U)};
+        const TSlideRun outcome{DriveSlide(config, start, displacement, hits, 1U)};
 
-        ASSERT_EQ(outcome.Result.Done, 1U);
+        ASSERT_TRUE(outcome.bCompleted);
         EXPECT_TRUE(HasSlideFlag(outcome.State.Flags, ESlideFlag::Clipped));
         EXPECT_EQ(outcome.Result.SweepCount, 1U);
         // 位置 = τ 命中点 − 皮肤，必须在墙的同一侧（不穿透）。
@@ -332,9 +327,9 @@ namespace Cbl::Kernel::Tests
         const RawVector3 displacement{Vec(0.1, 0.0, 0.0)};
 
         const SweepHit hits[]{Hit(-1.0, 0.0, 0.0, 0.0, 0.0), Miss()};
-        const RunOutcome outcome{DriveSlide(config, start, displacement, hits, 2U)};
+        const TSlideRun outcome{DriveSlide(config, start, displacement, hits, 2U)};
 
-        ASSERT_EQ(outcome.Result.Done, 1U);
+        ASSERT_TRUE(outcome.bCompleted);
         EXPECT_TRUE(HasSlideFlag(outcome.State.Flags, ESlideFlag::StepUp));
         EXPECT_FALSE(HasSlideFlag(outcome.State.Flags, ESlideFlag::StepRejected));
         EXPECT_EQ(outcome.State.StepAttempted, 1U);
@@ -357,9 +352,9 @@ namespace Cbl::Kernel::Tests
 
         const SweepHit steep{Hit(-0.86602540, 0.0, 0.5, 0.0, 0.0)};
         const SweepHit hits[]{steep, steep, Miss()};
-        const RunOutcome outcome{DriveSlide(config, start, displacement, hits, 3U)};
+        const TSlideRun outcome{DriveSlide(config, start, displacement, hits, 3U)};
 
-        ASSERT_EQ(outcome.Result.Done, 1U);
+        ASSERT_TRUE(outcome.bCompleted);
         EXPECT_TRUE(HasSlideFlag(outcome.State.Flags, ESlideFlag::StepRejected));
         EXPECT_FALSE(HasSlideFlag(outcome.State.Flags, ESlideFlag::StepUp));
         EXPECT_EQ(outcome.State.StepAttempted, 1U);
@@ -384,7 +379,7 @@ namespace Cbl::Kernel::Tests
         const RawVector3 start{};
         const RawVector3 displacement{Vec(0.05, 0.0, 0.0)};
 
-        std::int64_t remaining{Contact::QuantizePenetration(0.10)};
+        std::int64_t remaining{Contacts::QuantizePenetration(0.10)};
         std::uint32_t ticks{0U};
         std::int64_t recoveredFirst{0};
         std::int64_t recoveredSecond{0};
@@ -393,7 +388,7 @@ namespace Cbl::Kernel::Tests
         {
             SlideState state{MakeSlideState(config, start, displacement)};
             const SweepHit hit{
-                Hit(0.0, 0.0, 1.0, 0.0, Contact::DequantizePenetration(static_cast<std::int32_t>(remaining)))};
+                Hit(0.0, 0.0, 1.0, 0.0, Contacts::DequantizePenetration(static_cast<std::int32_t>(remaining)))};
             (void)ContinueSlide(state, hit);
             const std::int64_t recovered{state.Ledger.RecoveredMagnitude};
             EXPECT_LE(recovered, budget + 1);
@@ -414,8 +409,8 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(remaining, 0);
         EXPECT_EQ(ticks, 2U);
         EXPECT_EQ(recoveredFirst, 1118481);
-        EXPECT_EQ(recoveredSecond, Contact::QuantizePenetration(0.10) - 1118481);
-        EXPECT_EQ(recoveredFirst + recoveredSecond, Contact::QuantizePenetration(0.10));
+        EXPECT_EQ(recoveredSecond, Contacts::QuantizePenetration(0.10) - 1118481);
+        EXPECT_EQ(recoveredFirst + recoveredSecond, Contacts::QuantizePenetration(0.10));
     }
 
     // 确定性：同一命中序列两次运行逐位一致。
@@ -430,10 +425,10 @@ namespace Cbl::Kernel::Tests
             Hit(-0.70710678, 0.0, 0.70710678, 0.5, 0.0),
             Miss(),
         };
-        const RunOutcome first{DriveSlide(config, start, displacement, hits, 3U)};
-        const RunOutcome second{DriveSlide(config, start, displacement, hits, 3U)};
+        const TSlideRun first{DriveSlide(config, start, displacement, hits, 3U)};
+        const TSlideRun second{DriveSlide(config, start, displacement, hits, 3U)};
 
-        EXPECT_EQ(std::memcmp(&first.State, &second.State, sizeof(SlideState)), 0);
+        EXPECT_TRUE(AreBitIdentical(first.State, second.State));
         EXPECT_EQ(HashState(first.State), HashState(second.State));
         EXPECT_EQ(first.Result.Position.X, second.Result.Position.X);
         EXPECT_EQ(first.Result.Position.Z, second.Result.Position.Z);
@@ -458,8 +453,8 @@ namespace Cbl::Kernel::Tests
         SlideConfig one{MakeConfig()};
         one.MaxSlides = 1U;
         const SweepHit hits[]{Hit(0.0, 0.0, 1.0, 0.0, 0.0), Miss()};
-        const RunOutcome oneOutcome{DriveSlide(one, start, displacement, hits, 2U)};
-        ASSERT_EQ(oneOutcome.Result.Done, 1U);
+        const TSlideRun oneOutcome{DriveSlide(one, start, displacement, hits, 2U)};
+        ASSERT_TRUE(oneOutcome.bCompleted);
         EXPECT_EQ(oneOutcome.Result.SweepCount, 1U);
         EXPECT_TRUE(HasSlideFlag(oneOutcome.State.Flags, ESlideFlag::SlideLimitReached));
 
@@ -481,7 +476,7 @@ namespace Cbl::Kernel::Tests
             Hit(0.0, 0.0, 1.0, 0.5, 0.0),
             Hit(-1.0, 0.0, 0.0, 0.5, 0.0),
         };
-        const RunOutcome outcome{DriveSlide(config, start, displacement, hits, 2U)};
+        const TSlideRun outcome{DriveSlide(config, start, displacement, hits, 2U)};
         EXPECT_EQ(outcome.Result.SweepCount, outcome.State.Ledger.SweepCount);
         EXPECT_EQ(outcome.Result.SweepCount, outcome.HostSweeps);
         EXPECT_EQ(outcome.State.Ledger.EntryCount, outcome.State.Ledger.SweepCount);
@@ -492,7 +487,7 @@ namespace Cbl::Kernel::Tests
             Hit(0.0, 0.0, 1.0, 0.0, 0.0),
             Hit(-0.70710678, 0.0, 0.70710678, 0.0, 0.0),
         };
-        const RunOutcome limited{DriveSlide(config, start, displacement, corner, 2U)};
+        const TSlideRun limited{DriveSlide(config, start, displacement, corner, 2U)};
         EXPECT_EQ(limited.State.Ledger.EntryCount, limited.State.Ledger.SweepCount + 1U);
     }
 
@@ -503,19 +498,19 @@ namespace Cbl::Kernel::Tests
         const RawVector3 start{};
         const RawVector3 displacement{Vec(0.05, 0.0, 0.0)};
         const SweepHit hits[]{Miss()};
-        RunOutcome outcome{DriveSlide(config, start, displacement, hits, 1U)};
-        ASSERT_EQ(outcome.Result.Done, 1U);
+        TSlideRun outcome{DriveSlide(config, start, displacement, hits, 1U)};
+        ASSERT_TRUE(outcome.bCompleted);
 
         const SlideState before{outcome.State};
         const SlideResult again{ContinueSlide(outcome.State, Hit(-1.0, 0.0, 0.0, 0.0, 0.0))};
         EXPECT_EQ(again.Done, 1U);
-        EXPECT_EQ(std::memcmp(&before, &outcome.State, sizeof(SlideState)), 0);
+        EXPECT_TRUE(AreBitIdentical(before, outcome.State));
     }
 
     // 配置装配：复用 SupportPolicy 的皮肤 / 台阶 / 去穿透速率。
     TEST(Slide, ConfigFromSupportPolicyReusesPolicyFields)
     {
-        const Contact::SupportPolicy policy{Contact::MakeDefaultSupportPolicy()};
+        const Contacts::SupportPolicy policy{Contacts::MakeDefaultSupportPolicy()};
         const SlideConfig config{MakeSlideConfigFromSupportPolicy(policy)};
         EXPECT_EQ(config.SkinWidth, policy.SkinWidth);
         EXPECT_EQ(config.MaxStepHeight, policy.MaxStepHeight);
@@ -533,7 +528,7 @@ namespace Cbl::Kernel::Tests
         const RawVector3 displacement{Vec(0.2, 0.05, -0.2)};
 
         SweepHit hits[MaxSlideIterations]{};
-        Lcg lcg{0xC0FFEEULL};
+        TDeterministicRng lcg{0xC0FFEEULL};
         for (std::uint32_t index = 0U; index < MaxSlideIterations; ++index)
         {
             double nx{static_cast<double>(lcg.Range(1000)) / 1000.0};
@@ -541,22 +536,22 @@ namespace Cbl::Kernel::Tests
             double nz{static_cast<double>(lcg.Range(1000)) / 1000.0};
             NormalizeGeneratorVector(nx, ny, nz);
             hits[index].HasHit = 1U;
-            hits[index].NormalX = Contact::QuantizeNormalAxis(nx);
-            hits[index].NormalY = Contact::QuantizeNormalAxis(ny);
-            hits[index].NormalZ = Contact::QuantizeNormalAxis(nz);
+            hits[index].NormalX = Contacts::QuantizeNormalAxis(nx);
+            hits[index].NormalY = Contacts::QuantizeNormalAxis(ny);
+            hits[index].NormalZ = Contacts::QuantizeNormalAxis(nz);
             hits[index].Tau = static_cast<std::uint32_t>(lcg.Next() % (FullTauRaw + 1U));
         }
 
-        const RunOutcome first{DriveSlide(config, start, displacement, hits, MaxSlideIterations)};
-        const RunOutcome second{DriveSlide(config, start, displacement, hits, MaxSlideIterations)};
-        EXPECT_EQ(std::memcmp(&first.State, &second.State, sizeof(SlideState)), 0);
+        const TSlideRun first{DriveSlide(config, start, displacement, hits, MaxSlideIterations)};
+        const TSlideRun second{DriveSlide(config, start, displacement, hits, MaxSlideIterations)};
+        EXPECT_TRUE(AreBitIdentical(first.State, second.State));
         EXPECT_EQ(first.State.Ledger.SweepCount, first.Result.SweepCount);
     }
 
     // Teleport：Clear ⇒ 置位到 To，speedPolicy=Keep 保持速率。
     TEST(Slide, TeleportClearSetsPositionAndKeepsSpeed)
     {
-        const State::CanonicalState before{MakeState(1.0, 2.0, 3.0, 3.0, 4.0, 0.0)};
+        const Physics::CanonicalState before{MakeState(1.0, 2.0, 3.0, 3.0, 4.0, 0.0)};
         TeleportEvent event{};
         event.From = Vec(1.0, 2.0, 3.0);
         event.To = Vec(5.0, 6.0, 7.0);
@@ -567,19 +562,18 @@ namespace Cbl::Kernel::Tests
         EXPECT_TRUE(HasTeleportFlag(result.Flags, ETeleportFlag::Applied));
         EXPECT_FALSE(HasTeleportFlag(result.Flags, ETeleportFlag::Rejected));
         EXPECT_TRUE(HasTeleportFlag(result.Flags, ETeleportFlag::SpeedKept));
-        EXPECT_EQ(Fixed::DequantizePosition(result.State.PositionX), 5.0);
-        EXPECT_EQ(Fixed::DequantizePosition(result.State.PositionY), 6.0);
-        EXPECT_EQ(Fixed::DequantizePosition(result.State.PositionZ), 7.0);
-        EXPECT_EQ(cnl::to_rep<Numeric::SpeedScalar>{}(result.State.Speed),
-                  cnl::to_rep<Numeric::SpeedScalar>{}(before.Speed));
-        EXPECT_EQ(cnl::to_rep<Numeric::DirectionAxisScalar>{}(result.State.DirectionX),
-                  cnl::to_rep<Numeric::DirectionAxisScalar>{}(before.DirectionX));
+        EXPECT_EQ(Math::DequantizePosition(result.State.PositionX), 5.0);
+        EXPECT_EQ(Math::DequantizePosition(result.State.PositionY), 6.0);
+        EXPECT_EQ(Math::DequantizePosition(result.State.PositionZ), 7.0);
+        EXPECT_EQ(cnl::to_rep<Math::SpeedScalar>{}(result.State.Speed), cnl::to_rep<Math::SpeedScalar>{}(before.Speed));
+        EXPECT_EQ(cnl::to_rep<Math::DirectionAxisScalar>{}(result.State.DirectionX),
+                  cnl::to_rep<Math::DirectionAxisScalar>{}(before.DirectionX));
     }
 
     // Teleport：Blocked ⇒ 不静默传送，状态逐位不变，置 Rejected。
     TEST(Slide, TeleportBlockedKeepsState)
     {
-        const State::CanonicalState before{MakeState(1.0, 2.0, 3.0, 3.0, 4.0, 0.0)};
+        const Physics::CanonicalState before{MakeState(1.0, 2.0, 3.0, 3.0, 4.0, 0.0)};
         TeleportEvent event{};
         event.From = Vec(1.0, 2.0, 3.0);
         event.To = Vec(50.0, 0.0, 0.0);
@@ -589,15 +583,15 @@ namespace Cbl::Kernel::Tests
         EXPECT_TRUE(HasTeleportFlag(result.Flags, ETeleportFlag::Rejected));
         EXPECT_FALSE(HasTeleportFlag(result.Flags, ETeleportFlag::Applied));
         EXPECT_EQ(result.Applied, 0U);
-        const State::CanonicalState applied{ApplyTeleport(before, event)};
-        EXPECT_EQ(std::memcmp(&result.State, &before, sizeof(State::CanonicalState)), 0);
-        EXPECT_EQ(std::memcmp(&applied, &before, sizeof(State::CanonicalState)), 0);
+        const Physics::CanonicalState applied{ApplyTeleport(before, event)};
+        EXPECT_TRUE(AreBitIdentical(result.State, before));
+        EXPECT_TRUE(AreBitIdentical(applied, before));
     }
 
     // Teleport：Clamped ⇒ 使用宿主重钳制终点，内核不再二次插值。
     TEST(Slide, TeleportClampedUsesHostTarget)
     {
-        const State::CanonicalState before{MakeState(1.0, 2.0, 3.0, 5.0, 0.0, 0.0)};
+        const Physics::CanonicalState before{MakeState(1.0, 2.0, 3.0, 5.0, 0.0, 0.0)};
         TeleportEvent event{};
         event.From = Vec(1.0, 2.0, 3.0);
         event.To = Vec(100.0, 0.0, 0.0);
@@ -606,15 +600,15 @@ namespace Cbl::Kernel::Tests
 
         const TeleportResult result{ResolveTeleport(before, event)};
         EXPECT_TRUE(HasTeleportFlag(result.Flags, ETeleportFlag::Clamped));
-        EXPECT_EQ(Fixed::DequantizePosition(result.State.PositionX), 9.5);
-        EXPECT_EQ(Fixed::DequantizePosition(result.State.PositionY), 2.0);
+        EXPECT_EQ(Math::DequantizePosition(result.State.PositionX), 9.5);
+        EXPECT_EQ(Math::DequantizePosition(result.State.PositionY), 2.0);
         EXPECT_EQ(ApplyTeleport(before, event).PositionX, result.State.PositionX);
     }
 
     // Teleport：speedPolicy=Reset ⇒ 速率清零并规范化回写，方向保持合法。
     TEST(Slide, TeleportResetZeroesSpeed)
     {
-        const State::CanonicalState before{MakeState(0.0, 0.0, 0.0, 3.0, 4.0, 0.0)};
+        const Physics::CanonicalState before{MakeState(0.0, 0.0, 0.0, 3.0, 4.0, 0.0)};
         TeleportEvent event{};
         event.From = Vec(0.0, 0.0, 0.0);
         event.To = Vec(2.0, 0.0, 0.0);
@@ -623,15 +617,15 @@ namespace Cbl::Kernel::Tests
 
         const TeleportResult result{ResolveTeleport(before, event)};
         EXPECT_TRUE(HasTeleportFlag(result.Flags, ETeleportFlag::SpeedReset));
-        EXPECT_EQ(cnl::to_rep<Numeric::SpeedScalar>{}(result.State.Speed), 0);
-        EXPECT_GT(State::GetDirectionLengthSquared(result.State), 0);
-        EXPECT_GT(cnl::to_rep<Numeric::PositionScalar>{}(result.State.PositionX), 0);
+        EXPECT_EQ(cnl::to_rep<Math::SpeedScalar>{}(result.State.Speed), 0);
+        EXPECT_GT(Physics::GetDirectionLengthSquared(result.State), 0);
+        EXPECT_GT(cnl::to_rep<Math::PositionScalar>{}(result.State.PositionX), 0);
     }
 
     // Teleport：From 与当前位置不一致只置诊断位，不拒绝。
     TEST(Slide, TeleportFromMismatchIsDiagnosticOnly)
     {
-        const State::CanonicalState before{MakeState(1.0, 2.0, 3.0, 0.0, 0.0, 0.0)};
+        const Physics::CanonicalState before{MakeState(1.0, 2.0, 3.0, 0.0, 0.0, 0.0)};
         TeleportEvent event{};
         event.From = Vec(99.0, 99.0, 99.0);
         event.To = Vec(4.0, 5.0, 6.0);
@@ -640,6 +634,6 @@ namespace Cbl::Kernel::Tests
         const TeleportResult result{ResolveTeleport(before, event)};
         EXPECT_TRUE(HasTeleportFlag(result.Flags, ETeleportFlag::FromMismatch));
         EXPECT_TRUE(HasTeleportFlag(result.Flags, ETeleportFlag::Applied));
-        EXPECT_EQ(Fixed::DequantizePosition(result.State.PositionX), 4.0);
+        EXPECT_EQ(Math::DequantizePosition(result.State.PositionX), 4.0);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests

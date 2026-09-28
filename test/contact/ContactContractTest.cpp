@@ -12,14 +12,14 @@
  * key 回退、空快照对既有冲量步的零扰动回归锁、快照校验与容量边界、支撑策略默认值。
  */
 
-#include <cbl/consistency/StateHash.h>
-#include <cbl/contact/CollisionSnapshot.h>
-#include <cbl/contact/ContactTypes.h>
-#include <cbl/contact/HostConvention.h>
-#include <cbl/contact/ProbeRequest.h>
-#include <cbl/contact/SupportPolicy.h>
-#include <cbl/impulse/Integrator.h>
-#include <cbl/state/StateOps.h>
+#include <cbl/Replay/StateHash.h>
+#include <cbl/Contacts/Snapshot.h>
+#include <cbl/Contacts/Types.h>
+#include <cbl/Contacts/HostConvention.h>
+#include <cbl/Contacts/ProbeRequest.h>
+#include <cbl/Contacts/Support.h>
+#include <cbl/Physics/Integrator.h>
+#include <cbl/Physics/StateOps.h>
 
 #include <gtest/gtest.h>
 
@@ -30,33 +30,36 @@
 #include <limits>
 #include <new>
 #include <type_traits>
+#include <cbl/test/BitEquality.h>
+#include <cbl/test/ContactSolveSupport.h>
+#include <cbl/test/KernelAliases.h>
 
-namespace Cbl::Kernel::Tests
+namespace Cbl::Tests
 {
-    using Contact::ActorContactIndex;
-    using Contact::ActorContacts;
-    using Contact::CollisionSnapshot;
-    using Contact::CollisionSnapshotT;
-    using Contact::ContactCold;
-    using Contact::ContactHot;
-    using Contact::DefaultMaxActors;
-    using Contact::DefaultMaxContacts;
-    using Contact::EContactPushResult;
-    using Contact::EHandedness;
-    using Contact::EHostConventionError;
-    using Contact::EProbeRole;
-    using Contact::EQueryKind;
-    using Contact::EShapeKind;
-    using Contact::ESnapshotError;
-    using Contact::ESnapshotFlag;
-    using Contact::ESupportReaction;
-    using Contact::EUpAxis;
-    using Contact::HostConvention;
-    using Contact::MaxContactsPerActor;
-    using Contact::MaxProbesPerBatch;
-    using Contact::ProbeRequestBatch;
-    using Contact::RawVector3;
-    using Contact::SupportPolicy;
+    using Contacts::ActorContactIndex;
+    using Contacts::ActorContacts;
+    using Contacts::CollisionSnapshot;
+    using Contacts::CollisionSnapshotT;
+    using Contacts::ContactCold;
+    using Contacts::ContactHot;
+    using Contacts::DefaultMaxActors;
+    using Contacts::DefaultMaxContacts;
+    using Contacts::EContactPushResult;
+    using Contacts::EHandedness;
+    using Contacts::EHostConventionError;
+    using Contacts::EProbeRole;
+    using Contacts::EQueryKind;
+    using Contacts::EShapeKind;
+    using Contacts::ESnapshotError;
+    using Contacts::ESnapshotFlag;
+    using Contacts::ESupportReaction;
+    using Contacts::EUpAxis;
+    using Contacts::HostConvention;
+    using Contacts::MaxContactsPerActor;
+    using Contacts::MaxProbesPerBatch;
+    using Contacts::ProbeRequestBatch;
+    using Contacts::RawVector3;
+    using Contacts::SupportPolicy;
 
     namespace
     {
@@ -77,7 +80,7 @@ namespace Cbl::Kernel::Tests
         {
             ContactCold cold{};
             cold.Material = InMaterial;
-            cold.Flags = static_cast<std::uint16_t>(Contact::ESurfaceFlag::SupportCapable);
+            cold.Flags = static_cast<std::uint16_t>(Contacts::ESurfaceFlag::SupportCapable);
             return cold;
         }
 
@@ -89,17 +92,10 @@ namespace Cbl::Kernel::Tests
                                                  std::uint32_t InProbe,
                                                  std::uint32_t InPrimitive) noexcept
         {
-            return Contact::PushActorContact(InOutSnapshot,
-                                             InActor,
-                                             MakeHot(InDepth, InProbe, InPrimitive),
-                                             MakeCold(static_cast<std::uint16_t>(InProbe)));
-        }
-
-        /** @return 两个快照是否逐位相同（含未用池区；快照都由 @c {} 零初始化后写入）。 */
-        template<class TSnapshot>
-        [[nodiscard]] bool SnapshotsAreBitIdentical(const TSnapshot& InLeft, const TSnapshot& InRight) noexcept
-        {
-            return std::memcmp(&InLeft, &InRight, sizeof(TSnapshot)) == 0;
+            return Contacts::PushActorContact(InOutSnapshot,
+                                              InActor,
+                                              MakeHot(InDepth, InProbe, InPrimitive),
+                                              MakeCold(static_cast<std::uint16_t>(InProbe)));
         }
 
         /** 写入一个 actor 的逻辑内容：条数与量化值只由 actor 决定，与写入顺序无关。 */
@@ -110,10 +106,10 @@ namespace Cbl::Kernel::Tests
             {
                 const std::uint32_t probe{InActor * 10U + index};
                 static_cast<void>(
-                    Contact::PushActorContact(InOutSnapshot,
-                                              InActor,
-                                              MakeHot(1000 - static_cast<std::int32_t>(probe), probe, index),
-                                              MakeCold(static_cast<std::uint16_t>(InActor))));
+                    Contacts::PushActorContact(InOutSnapshot,
+                                               InActor,
+                                               MakeHot(1000 - static_cast<std::int32_t>(probe), probe, index),
+                                               MakeCold(static_cast<std::uint16_t>(InActor))));
             }
         }
 
@@ -136,9 +132,9 @@ namespace Cbl::Kernel::Tests
         static_assert(sizeof(CollisionSnapshot) == 37928U);
         static_assert(std::is_trivially_copyable_v<CollisionSnapshot>);
         static_assert(std::is_standard_layout_v<CollisionSnapshot>);
-        static_assert(sizeof(CollisionSnapshotT<64U, 384U>) == Contact::GetSnapshotBytesFor(64U, 384U));
-        static_assert(sizeof(CollisionSnapshotT<16U, 512U>) == Contact::GetSnapshotBytesFor(16U, 512U));
-        static_assert(sizeof(CollisionSnapshotT<256U, 512U>) == Contact::GetSnapshotBytesFor(256U, 512U));
+        static_assert(sizeof(CollisionSnapshotT<64U, 384U>) == Contacts::GetSnapshotBytesFor(64U, 384U));
+        static_assert(sizeof(CollisionSnapshotT<16U, 512U>) == Contacts::GetSnapshotBytesFor(16U, 512U));
+        static_assert(sizeof(CollisionSnapshotT<256U, 512U>) == Contacts::GetSnapshotBytesFor(256U, 512U));
 
         EXPECT_EQ(sizeof(ActorContactIndex), 16U);
         EXPECT_EQ(alignof(ActorContactIndex), 4U);
@@ -164,7 +160,7 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(DefaultMaxContacts, 512U);
         EXPECT_EQ(MaxContactsPerActor, 32U);
         EXPECT_EQ(MaxProbesPerBatch, 512U);
-        EXPECT_EQ(sizeof(Contact::SnapshotCapacity), 8U);
+        EXPECT_EQ(sizeof(Contacts::SnapshotCapacity), 8U);
         EXPECT_EQ(sizeof(HostConvention), 16U);
         EXPECT_EQ(sizeof(RawVector3), 24U);
         EXPECT_EQ(sizeof(SupportPolicy), 24U);
@@ -173,87 +169,87 @@ namespace Cbl::Kernel::Tests
 
     TEST(ContactContract, SnapshotBytesScaleWithCapacity)
     {
-        EXPECT_EQ(Contact::GetSnapshotBytesFor(64U, 512U), 37928ULL);
-        EXPECT_EQ(Contact::GetSnapshotBytesFor(256U, 512U), 41000ULL);
-        EXPECT_EQ(Contact::GetSnapshotBytesFor(1024U, 512U), 53288ULL);
-        EXPECT_EQ(Contact::GetSnapshotBytesFor(256U, 2048U), 151592ULL);
-        EXPECT_EQ(Contact::GetSnapshotBytesFor(1024U, 8192U), 606248ULL);
-        EXPECT_EQ(Contact::GetSnapshotBytesFor(Contact::DefaultSnapshotCapacity), 37928ULL);
-        EXPECT_EQ(Contact::GetSnapshotBytesFor(64U, 432U), sizeof(CollisionSnapshotT<64U, 432U>));
-        EXPECT_EQ(Contact::GetActorContactCapacity(512U), MaxContactsPerActor);
-        EXPECT_EQ(Contact::GetActorContactCapacity(8U), 8U);
+        EXPECT_EQ(Contacts::GetSnapshotBytesFor(64U, 512U), 37928ULL);
+        EXPECT_EQ(Contacts::GetSnapshotBytesFor(256U, 512U), 41000ULL);
+        EXPECT_EQ(Contacts::GetSnapshotBytesFor(1024U, 512U), 53288ULL);
+        EXPECT_EQ(Contacts::GetSnapshotBytesFor(256U, 2048U), 151592ULL);
+        EXPECT_EQ(Contacts::GetSnapshotBytesFor(1024U, 8192U), 606248ULL);
+        EXPECT_EQ(Contacts::GetSnapshotBytesFor(Contacts::DefaultSnapshotCapacity), 37928ULL);
+        EXPECT_EQ(Contacts::GetSnapshotBytesFor(64U, 432U), sizeof(CollisionSnapshotT<64U, 432U>));
+        EXPECT_EQ(Contacts::GetActorContactCapacity(512U), MaxContactsPerActor);
+        EXPECT_EQ(Contacts::GetActorContactCapacity(8U), 8U);
     }
 
     TEST(ContactContract, NormalQuantizationBoundaries)
     {
-        EXPECT_EQ(Contact::QuantizeNormalAxis(0.0), 0);
-        EXPECT_EQ(Contact::QuantizeNormalAxis(1.0), 32767);
-        EXPECT_EQ(Contact::QuantizeNormalAxis(-1.0), -32768);
-        EXPECT_EQ(Contact::QuantizeNormalAxis(0.5), 16384);
-        EXPECT_EQ(Contact::QuantizeNormalAxis(-0.5), -16384);
-        EXPECT_EQ(Contact::QuantizeNormalAxis(2.0), std::numeric_limits<std::int16_t>::max());
-        EXPECT_EQ(Contact::QuantizeNormalAxis(-2.0), std::numeric_limits<std::int16_t>::lowest());
+        EXPECT_EQ(Contacts::QuantizeNormalAxis(0.0), 0);
+        EXPECT_EQ(Contacts::QuantizeNormalAxis(1.0), 32767);
+        EXPECT_EQ(Contacts::QuantizeNormalAxis(-1.0), -32768);
+        EXPECT_EQ(Contacts::QuantizeNormalAxis(0.5), 16384);
+        EXPECT_EQ(Contacts::QuantizeNormalAxis(-0.5), -16384);
+        EXPECT_EQ(Contacts::QuantizeNormalAxis(2.0), std::numeric_limits<std::int16_t>::max());
+        EXPECT_EQ(Contacts::QuantizeNormalAxis(-2.0), std::numeric_limits<std::int16_t>::lowest());
 
         const std::int16_t raws[]{0, 1, -1, 32767, -32768};
         for (const std::int16_t raw : raws)
         {
-            EXPECT_DOUBLE_EQ(Contact::DequantizeNormalAxis(raw), static_cast<double>(raw) * Contact::NormalQuantum);
+            EXPECT_DOUBLE_EQ(Contacts::DequantizeNormalAxis(raw), static_cast<double>(raw) * Contacts::NormalQuantum);
         }
     }
 
     TEST(ContactContract, PenetrationAndPositionQuantizationBoundaries)
     {
-        EXPECT_EQ(Contact::QuantizePenetration(1.0), 16777216);
-        EXPECT_EQ(Contact::QuantizePenetration(-1.0), -16777216);
-        EXPECT_EQ(Contact::QuantizePenetration(0.5), 8388608);
-        EXPECT_EQ(Contact::QuantizePenetration(1.0e9), std::numeric_limits<std::int32_t>::max());
+        EXPECT_EQ(Contacts::QuantizePenetration(1.0), 16777216);
+        EXPECT_EQ(Contacts::QuantizePenetration(-1.0), -16777216);
+        EXPECT_EQ(Contacts::QuantizePenetration(0.5), 8388608);
+        EXPECT_EQ(Contacts::QuantizePenetration(1.0e9), std::numeric_limits<std::int32_t>::max());
 
-        EXPECT_EQ(Contact::QuantizeContactPosition(1.0), 16777216LL);
-        EXPECT_EQ(Contact::QuantizeContactPosition(-2.5), -41943040LL);
-        EXPECT_DOUBLE_EQ(Contact::DequantizeContactPosition(Contact::QuantizeContactPosition(-2.5)), -2.5);
+        EXPECT_EQ(Contacts::QuantizeContactPosition(1.0), 16777216LL);
+        EXPECT_EQ(Contacts::QuantizeContactPosition(-2.5), -41943040LL);
+        EXPECT_DOUBLE_EQ(Contacts::DequantizeContactPosition(Contacts::QuantizeContactPosition(-2.5)), -2.5);
 
         const std::int32_t raws[]{0, 1, -1, 16777216, -16777216};
         for (const std::int32_t raw : raws)
         {
-            EXPECT_DOUBLE_EQ(Contact::DequantizePenetration(raw),
-                             static_cast<double>(raw) * Contact::PenetrationQuantum);
+            EXPECT_DOUBLE_EQ(Contacts::DequantizePenetration(raw),
+                             static_cast<double>(raw) * Contacts::PenetrationQuantum);
         }
     }
 
     TEST(ContactContract, SurfaceVelocityQuantizationBoundaries)
     {
-        EXPECT_EQ(Contact::QuantizeSurfaceVelocity(1.0), 65536);
-        EXPECT_EQ(Contact::QuantizeSurfaceVelocity(-1.5), -98304);
-        EXPECT_EQ(Contact::QuantizeSurfaceVelocity(1.0e9), std::numeric_limits<std::int32_t>::max());
-        EXPECT_EQ(Contact::QuantizeSurfaceVelocity(-1.0e9), std::numeric_limits<std::int32_t>::lowest());
-        EXPECT_DOUBLE_EQ(Contact::DequantizeSurfaceVelocity(65536), 1.0);
+        EXPECT_EQ(Contacts::QuantizeSurfaceVelocity(1.0), 65536);
+        EXPECT_EQ(Contacts::QuantizeSurfaceVelocity(-1.5), -98304);
+        EXPECT_EQ(Contacts::QuantizeSurfaceVelocity(1.0e9), std::numeric_limits<std::int32_t>::max());
+        EXPECT_EQ(Contacts::QuantizeSurfaceVelocity(-1.0e9), std::numeric_limits<std::int32_t>::lowest());
+        EXPECT_DOUBLE_EQ(Contacts::DequantizeSurfaceVelocity(65536), 1.0);
     }
 
     TEST(ContactContract, TauQuantizationClampsToDomain)
     {
-        EXPECT_EQ(Contact::QuantizeTau(0.0), 0U);
-        EXPECT_EQ(Contact::QuantizeTau(0.5), 524288U);
-        EXPECT_EQ(Contact::QuantizeTau(1.0), 1048576U);
-        EXPECT_EQ(Contact::QuantizeTau(-0.25), 0U);
-        EXPECT_EQ(Contact::QuantizeTau(1.0e9), std::numeric_limits<std::uint32_t>::max());
-        EXPECT_DOUBLE_EQ(Contact::DequantizeTau(1048576U), 1.0);
+        EXPECT_EQ(Contacts::QuantizeTau(0.0), 0U);
+        EXPECT_EQ(Contacts::QuantizeTau(0.5), 524288U);
+        EXPECT_EQ(Contacts::QuantizeTau(1.0), 1048576U);
+        EXPECT_EQ(Contacts::QuantizeTau(-0.25), 0U);
+        EXPECT_EQ(Contacts::QuantizeTau(1.0e9), std::numeric_limits<std::uint32_t>::max());
+        EXPECT_DOUBLE_EQ(Contacts::DequantizeTau(1048576U), 1.0);
     }
 
     TEST(ContactContract, NonFiniteInputsSaturateToIntegers)
     {
         const double nan{std::numeric_limits<double>::quiet_NaN()};
         const double inf{std::numeric_limits<double>::infinity()};
-        EXPECT_EQ(Contact::QuantizeNormalAxis(nan), 0);
-        EXPECT_EQ(Contact::QuantizeNormalAxis(inf), std::numeric_limits<std::int16_t>::max());
-        EXPECT_EQ(Contact::QuantizeNormalAxis(-inf), std::numeric_limits<std::int16_t>::lowest());
-        EXPECT_EQ(Contact::QuantizePenetration(nan), 0);
-        EXPECT_EQ(Contact::QuantizePenetration(inf), std::numeric_limits<std::int32_t>::max());
-        EXPECT_EQ(Contact::QuantizeSurfaceVelocity(nan), 0);
-        EXPECT_EQ(Contact::QuantizeSurfaceVelocity(-inf), std::numeric_limits<std::int32_t>::lowest());
-        EXPECT_EQ(Contact::QuantizeTau(nan), 0U);
-        EXPECT_EQ(Contact::QuantizeTau(inf), std::numeric_limits<std::uint32_t>::max());
-        EXPECT_EQ(Contact::QuantizeContactPosition(nan), 0LL);
-        EXPECT_EQ(Contact::QuantizeContactPosition(inf), std::numeric_limits<std::int64_t>::max());
+        EXPECT_EQ(Contacts::QuantizeNormalAxis(nan), 0);
+        EXPECT_EQ(Contacts::QuantizeNormalAxis(inf), std::numeric_limits<std::int16_t>::max());
+        EXPECT_EQ(Contacts::QuantizeNormalAxis(-inf), std::numeric_limits<std::int16_t>::lowest());
+        EXPECT_EQ(Contacts::QuantizePenetration(nan), 0);
+        EXPECT_EQ(Contacts::QuantizePenetration(inf), std::numeric_limits<std::int32_t>::max());
+        EXPECT_EQ(Contacts::QuantizeSurfaceVelocity(nan), 0);
+        EXPECT_EQ(Contacts::QuantizeSurfaceVelocity(-inf), std::numeric_limits<std::int32_t>::lowest());
+        EXPECT_EQ(Contacts::QuantizeTau(nan), 0U);
+        EXPECT_EQ(Contacts::QuantizeTau(inf), std::numeric_limits<std::uint32_t>::max());
+        EXPECT_EQ(Contacts::QuantizeContactPosition(nan), 0LL);
+        EXPECT_EQ(Contacts::QuantizeContactPosition(inf), std::numeric_limits<std::int64_t>::max());
     }
 
     TEST(ContactContract, SnapshotBytesAreFullyDetermined)
@@ -278,7 +274,7 @@ namespace Cbl::Kernel::Tests
             }
         }
 
-        EXPECT_EQ(std::memcmp(first, second, sizeof(SmallSnapshot)), 0);
+        EXPECT_TRUE(AreBitIdentical(*first, *second));
         first->~SmallSnapshot();
         second->~SmallSnapshot();
     }
@@ -308,14 +304,14 @@ namespace Cbl::Kernel::Tests
         const ActorContactIndex zeroIndex{};
         for (std::uint32_t actor = snapshot->ActorCount; actor < 8U; ++actor)
         {
-            EXPECT_EQ(std::memcmp(&snapshot->ActorIndex[actor], &zeroIndex, sizeof(ActorContactIndex)), 0) << actor;
+            EXPECT_TRUE(AreBitIdentical(snapshot->ActorIndex[actor], zeroIndex)) << actor;
         }
         const ContactHot zeroHot{};
         const ContactCold zeroCold{};
         for (std::uint32_t contact = snapshot->ContactCount; contact < 10U; ++contact)
         {
-            EXPECT_EQ(std::memcmp(&snapshot->HotPool[contact], &zeroHot, sizeof(ContactHot)), 0) << contact;
-            EXPECT_EQ(std::memcmp(&snapshot->ColdPool[contact], &zeroCold, sizeof(ContactCold)), 0) << contact;
+            EXPECT_TRUE(AreBitIdentical(snapshot->HotPool[contact], zeroHot)) << contact;
+            EXPECT_TRUE(AreBitIdentical(snapshot->ColdPool[contact], zeroCold)) << contact;
         }
         snapshot->~SmallSnapshot();
     }
@@ -340,7 +336,7 @@ namespace Cbl::Kernel::Tests
         std::uint32_t total{0U};
         for (const std::uint32_t actor : actors)
         {
-            const ActorContacts contacts{Contact::GetActorContacts(snapshot, actor)};
+            const ActorContacts contacts{Contacts::GetActorContacts(snapshot, actor)};
             ASSERT_NE(contacts.Hot, nullptr);
             EXPECT_EQ(contacts.Count, 3U);
             EXPECT_EQ(contacts.Hot, previousEnd);
@@ -352,7 +348,7 @@ namespace Cbl::Kernel::Tests
         }
         EXPECT_EQ(total, snapshot.ContactCount);
         EXPECT_EQ(previousEnd, snapshot.HotPool + snapshot.ContactCount);
-        EXPECT_EQ(Contact::ValidateSnapshot(snapshot), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::None);
     }
 
     TEST(ContactContract, ActorFullRejectsShallowestAndKeepsDeepest)
@@ -365,11 +361,11 @@ namespace Cbl::Kernel::Tests
             EXPECT_EQ(result, index < MaxContactsPerActor ? EContactPushResult::Added : EContactPushResult::Rejected);
         }
 
-        const ActorContacts contacts{Contact::GetActorContacts(snapshot, 0U)};
+        const ActorContacts contacts{Contacts::GetActorContacts(snapshot, 0U)};
         ASSERT_NE(contacts.Hot, nullptr);
         EXPECT_EQ(contacts.Count, MaxContactsPerActor);
-        EXPECT_TRUE(Contact::HasFlag(snapshot.Flags, ESnapshotFlag::Truncated));
-        EXPECT_TRUE(Contact::HasFlag(snapshot.ActorIndex[0].Flags, ESnapshotFlag::Truncated));
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, ESnapshotFlag::Truncated));
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.ActorIndex[0].Flags, ESnapshotFlag::Truncated));
         EXPECT_EQ(contacts.Hot[0].Penetration, 1000);
         EXPECT_EQ(contacts.Hot[MaxContactsPerActor - 1U].Penetration, 969);
 
@@ -379,7 +375,7 @@ namespace Cbl::Kernel::Tests
             const std::int32_t depth{1000 - static_cast<std::int32_t>(index)};
             static_cast<void>(PushOne(repeated, 0U, depth, index, index));
         }
-        EXPECT_TRUE(SnapshotsAreBitIdentical(snapshot, repeated));
+        EXPECT_TRUE(AreBitIdentical(snapshot, repeated));
     }
 
     TEST(ContactContract, ActorFullReplacementKeepsDeepest)
@@ -392,14 +388,14 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(snapshot.ContactCount, MaxContactsPerActor);
 
         EXPECT_EQ(PushOne(snapshot, 0U, 100, 99U, 99U), EContactPushResult::Replaced);
-        const ActorContacts contacts{Contact::GetActorContacts(snapshot, 0U)};
+        const ActorContacts contacts{Contacts::GetActorContacts(snapshot, 0U)};
         ASSERT_NE(contacts.Hot, nullptr);
         EXPECT_EQ(contacts.Count, MaxContactsPerActor);
         EXPECT_EQ(snapshot.ContactCount, MaxContactsPerActor);
         EXPECT_EQ(contacts.Hot[0].Penetration, 100);
         EXPECT_EQ(contacts.Hot[1].Penetration, 31);
         EXPECT_EQ(contacts.Hot[MaxContactsPerActor - 1U].Penetration, 1);
-        EXPECT_TRUE(Contact::HasFlag(snapshot.ActorIndex[0].Flags, ESnapshotFlag::Truncated));
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.ActorIndex[0].Flags, ESnapshotFlag::Truncated));
     }
 
     TEST(ContactContract, EqualDepthKeepsSmallestKeysInAscendingOrder)
@@ -412,10 +408,10 @@ namespace Cbl::Kernel::Tests
             static_cast<void>(PushOne(snapshot, 0U, 500, key, key));
         }
 
-        const ActorContacts contacts{Contact::GetActorContacts(snapshot, 0U)};
+        const ActorContacts contacts{Contacts::GetActorContacts(snapshot, 0U)};
         ASSERT_NE(contacts.Hot, nullptr);
         EXPECT_EQ(contacts.Count, MaxContactsPerActor);
-        EXPECT_TRUE(Contact::HasFlag(snapshot.Flags, ESnapshotFlag::Truncated));
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, ESnapshotFlag::Truncated));
         for (std::uint32_t index = 0U; index < contacts.Count; ++index)
         {
             EXPECT_EQ(contacts.Hot[index].Penetration, 500);
@@ -437,7 +433,7 @@ namespace Cbl::Kernel::Tests
         CollisionSnapshot reference{};
         for (std::uint32_t index = 0U; index < contactCount; ++index)
         {
-            static_cast<void>(Contact::PushActorContact(reference, 0U, hots[index], colds[index]));
+            static_cast<void>(Contacts::PushActorContact(reference, 0U, hots[index], colds[index]));
         }
 
         const std::uint32_t strides[]{2U, 7U, 17U, 26U, 44U};
@@ -447,9 +443,9 @@ namespace Cbl::Kernel::Tests
             for (std::uint32_t step = 0U; step < contactCount; ++step)
             {
                 const std::uint32_t index{(step * stride) % contactCount};
-                static_cast<void>(Contact::PushActorContact(permuted, 0U, hots[index], colds[index]));
+                static_cast<void>(Contacts::PushActorContact(permuted, 0U, hots[index], colds[index]));
             }
-            EXPECT_TRUE(SnapshotsAreBitIdentical(reference, permuted)) << "stride=" << stride;
+            EXPECT_TRUE(AreBitIdentical(reference, permuted)) << "stride=" << stride;
         }
     }
 
@@ -473,7 +469,7 @@ namespace Cbl::Kernel::Tests
                 for (std::uint32_t step = 0U; step < contactCount; ++step)
                 {
                     const std::uint32_t index{(step * InStride) % contactCount};
-                    static_cast<void>(Contact::PushActorContact(snapshot, actor, hots[index], colds[index]));
+                    static_cast<void>(Contacts::PushActorContact(snapshot, actor, hots[index], colds[index]));
                 }
             }
             return snapshot;
@@ -483,12 +479,12 @@ namespace Cbl::Kernel::Tests
         for (const std::uint32_t stride : {3U, 7U, 9U})
         {
             const CollisionSnapshot permuted{build(stride)};
-            EXPECT_TRUE(SnapshotsAreBitIdentical(reference, permuted)) << "stride=" << stride;
+            EXPECT_TRUE(AreBitIdentical(reference, permuted)) << "stride=" << stride;
         }
         EXPECT_EQ(reference.ContactCount, 4U * contactCount);
         for (std::uint32_t actor = 0U; actor < 4U; ++actor)
         {
-            EXPECT_EQ(Contact::GetActorContacts(reference, actor).Count, contactCount);
+            EXPECT_EQ(Contacts::GetActorContacts(reference, actor).Count, contactCount);
         }
     }
 
@@ -511,9 +507,9 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(snapshot.ContactCount, 10U);
         EXPECT_EQ(snapshot.ActorCount, 5U);
         EXPECT_EQ(snapshot.ActorIndex[5].ContactCount, 0U);
-        EXPECT_TRUE(Contact::HasFlag(snapshot.Flags, ESnapshotFlag::Truncated));
-        EXPECT_EQ(std::memcmp(snapshot.HotPool, before.HotPool, sizeof(snapshot.HotPool)), 0);
-        EXPECT_EQ(std::memcmp(snapshot.ColdPool, before.ColdPool, sizeof(snapshot.ColdPool)), 0);
+        EXPECT_TRUE(Contacts::HasFlag(snapshot.Flags, ESnapshotFlag::Truncated));
+        EXPECT_TRUE(AreBitIdentical(snapshot.HotPool, before.HotPool));
+        EXPECT_TRUE(AreBitIdentical(snapshot.ColdPool, before.ColdPool));
 
         SmallSnapshot repeated{};
         for (std::uint32_t actor = 0U; actor < 5U; ++actor)
@@ -525,7 +521,7 @@ namespace Cbl::Kernel::Tests
         }
         static_cast<void>(PushOne(repeated, 5U, 999, 0U, 0U));
         static_cast<void>(PushOne(repeated, 3U, 999, 0U, 0U));
-        EXPECT_TRUE(SnapshotsAreBitIdentical(snapshot, repeated));
+        EXPECT_TRUE(AreBitIdentical(snapshot, repeated));
     }
 
     TEST(ContactContract, PoolFullWriteOrderIsBitIdentical)
@@ -553,8 +549,8 @@ namespace Cbl::Kernel::Tests
         const SmallSnapshot byInterleaved{fill(interleaved)};
 
         EXPECT_EQ(byAscending.ContactCount, 10U);
-        EXPECT_TRUE(SnapshotsAreBitIdentical(byAscending, byDescending));
-        EXPECT_TRUE(SnapshotsAreBitIdentical(byAscending, byInterleaved));
+        EXPECT_TRUE(AreBitIdentical(byAscending, byDescending));
+        EXPECT_TRUE(AreBitIdentical(byAscending, byInterleaved));
     }
 
     TEST(ContactContract, PoolFullStillAllowsInPlaceReplacement)
@@ -569,7 +565,7 @@ namespace Cbl::Kernel::Tests
 
         EXPECT_EQ(PushOne(snapshot, 0U, 999, 90U, 90U), EContactPushResult::Replaced);
         EXPECT_EQ(snapshot.ContactCount, 12U);
-        EXPECT_EQ(Contact::GetActorContacts(snapshot, 0U).Hot[0].Penetration, 999);
+        EXPECT_EQ(Contacts::GetActorContacts(snapshot, 0U).Hot[0].Penetration, 999);
         EXPECT_EQ(PushOne(snapshot, 1U, 999, 1U, 1U), EContactPushResult::PoolFull);
         EXPECT_EQ(snapshot.ActorIndex[1].ContactCount, 0U);
     }
@@ -585,8 +581,8 @@ namespace Cbl::Kernel::Tests
                       EContactPushResult::Added);
         }
 
-        const ActorContacts near{Contact::GetActorContacts(snapshot, 0U)};
-        const ActorContacts far{Contact::GetActorContacts(snapshot, 63U)};
+        const ActorContacts near{Contacts::GetActorContacts(snapshot, 0U)};
+        const ActorContacts far{Contacts::GetActorContacts(snapshot, 63U)};
         ASSERT_NE(near.Hot, nullptr);
         ASSERT_NE(far.Hot, nullptr);
         EXPECT_EQ(near.Count, 5U);
@@ -599,7 +595,7 @@ namespace Cbl::Kernel::Tests
         EXPECT_GE(near.Cold, snapshot.ColdPool);
         EXPECT_LE(far.Cold + far.Count, snapshot.ColdPool + snapshot.ContactCount);
         EXPECT_EQ(near.Cold, snapshot.ColdPool + (near.Hot - snapshot.HotPool));
-        EXPECT_EQ(Contact::ValidateSnapshot(snapshot), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::None);
     }
 
     TEST(ContactContract, ResetSnapshotClearsUsedRangeOnly)
@@ -614,12 +610,12 @@ namespace Cbl::Kernel::Tests
             static_cast<void>(PushOne(reused, 5U, static_cast<std::int32_t>(index), index, index));
         }
 
-        Contact::ResetSnapshot(reused);
-        EXPECT_TRUE(Contact::IsEmpty(reused));
+        Contacts::ResetSnapshot(reused);
+        EXPECT_TRUE(Contacts::IsEmpty(reused));
         EXPECT_EQ(reused.ActorCount, 0U);
         EXPECT_EQ(reused.ContactCount, 0U);
         EXPECT_EQ(reused.Flags, 0U);
-        EXPECT_EQ(Contact::ValidateSnapshot(reused), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(reused), ESnapshotError::None);
 
         // 重建同一批接触：逐位一致说明 Reset 把已用范围清干净了。
         for (std::uint32_t index = 0U; index < 10U; ++index)
@@ -627,11 +623,11 @@ namespace Cbl::Kernel::Tests
             static_cast<void>(PushOne(fresh, 0U, static_cast<std::int32_t>(index), index, index));
             static_cast<void>(PushOne(reused, 0U, static_cast<std::int32_t>(index), index, index));
         }
-        EXPECT_TRUE(SnapshotsAreBitIdentical(fresh, reused));
+        EXPECT_TRUE(AreBitIdentical(fresh, reused));
 
-        Contact::ResetSnapshot(reused);
-        EXPECT_TRUE(Contact::IsEmpty(reused));
-        EXPECT_EQ(Contact::ValidateSnapshot(reused), ESnapshotError::None);
+        Contacts::ResetSnapshot(reused);
+        EXPECT_TRUE(Contacts::IsEmpty(reused));
+        EXPECT_EQ(Contacts::ValidateSnapshot(reused), ESnapshotError::None);
     }
 
     TEST(ContactContract, ContentHashIsIndependentOfWriteOrder)
@@ -648,12 +644,12 @@ namespace Cbl::Kernel::Tests
         WriteLogicalContent(byInterleaved, interleaved, 8U);
 
         // 池段按 actorId 规范化 ⇒ 连原始布局字节都与写入顺序无关（比内容哈希更强的保证）。
-        EXPECT_TRUE(SnapshotsAreBitIdentical(byAscending, byDescending));
-        EXPECT_TRUE(SnapshotsAreBitIdentical(byAscending, byInterleaved));
+        EXPECT_TRUE(AreBitIdentical(byAscending, byDescending));
+        EXPECT_TRUE(AreBitIdentical(byAscending, byInterleaved));
 
-        const std::uint64_t hashAscending{Contact::ComputeContentHash(byAscending)};
-        const std::uint64_t hashDescending{Contact::ComputeContentHash(byDescending)};
-        const std::uint64_t hashInterleaved{Contact::ComputeContentHash(byInterleaved)};
+        const std::uint64_t hashAscending{Contacts::ComputeContentHash(byAscending)};
+        const std::uint64_t hashDescending{Contacts::ComputeContentHash(byDescending)};
+        const std::uint64_t hashInterleaved{Contacts::ComputeContentHash(byInterleaved)};
         std::printf("CONTENT_HASH ascending   = 0x%016llX\n", static_cast<unsigned long long>(hashAscending));
         std::printf("CONTENT_HASH descending  = 0x%016llX\n", static_cast<unsigned long long>(hashDescending));
         std::printf("CONTENT_HASH interleaved = 0x%016llX\n", static_cast<unsigned long long>(hashInterleaved));
@@ -661,21 +657,21 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(hashInterleaved, hashAscending);
         EXPECT_NE(hashAscending, 0U);
 
-        // 内核结果同样与写入顺序无关：Impulse::Step 只吃固定输入，三种顺序下状态逐位一致。
-        State::CanonicalStateSpec spec{};
+        // 内核结果同样与写入顺序无关：Physics::Step 只吃固定输入，三种顺序下状态逐位一致。
+        Physics::CanonicalStateSpec spec{};
         spec.PositionX = 1.5;
-        spec.Velocity = State::VelocityVector{2.0, 0.0, 0.0};
+        spec.Velocity = Physics::VelocityVector{2.0, 0.0, 0.0};
         spec.MassKilograms = 80.0;
-        Impulse::StepInput input{};
-        input.State = State::MakeCanonicalState(spec);
+        Physics::StepInput input{};
+        input.State = Physics::MakeCanonicalState(spec);
         input.Delta = Time::TickDelta{1U, 60U, 0U};
-        input.Impulse = Impulse::ImpulseVector{8.0, 0.0, 0.0};
+        input.Impulse = Physics::ImpulseVector{8.0, 0.0, 0.0};
         input.PowerBudgetWatts = 1500.0;
-        const std::uint64_t stateHash{Consistency::HashState(Impulse::Step(input).State, 0U)};
-        EXPECT_EQ(stateHash, Consistency::HashState(Impulse::Step(input).State, 0U));
-        EXPECT_EQ(Contact::ValidateSnapshot(byAscending), ESnapshotError::None);
-        EXPECT_EQ(Contact::ValidateSnapshot(byDescending), ESnapshotError::None);
-        EXPECT_EQ(Contact::ValidateSnapshot(byInterleaved), ESnapshotError::None);
+        const std::uint64_t stateHash{Replay::HashState(Physics::Step(input).State, 0U)};
+        EXPECT_EQ(stateHash, Replay::HashState(Physics::Step(input).State, 0U));
+        EXPECT_EQ(Contacts::ValidateSnapshot(byAscending), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(byDescending), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(byInterleaved), ESnapshotError::None);
     }
 
     TEST(ContactContract, ContentHashIsIndependentOfChunkedWriteOrder)
@@ -703,103 +699,103 @@ namespace Cbl::Kernel::Tests
         const CollisionSnapshot chunkedShuffled{write(shuffled)};
         const CollisionSnapshot chunkedReversed{write(reversed)};
 
-        EXPECT_TRUE(SnapshotsAreBitIdentical(chunkedNatural, chunkedShuffled));
-        EXPECT_TRUE(SnapshotsAreBitIdentical(chunkedNatural, chunkedReversed));
-        const std::uint64_t expected{Contact::ComputeContentHash(chunkedNatural)};
-        EXPECT_EQ(Contact::ComputeContentHash(chunkedShuffled), expected);
-        EXPECT_EQ(Contact::ComputeContentHash(chunkedReversed), expected);
+        EXPECT_TRUE(AreBitIdentical(chunkedNatural, chunkedShuffled));
+        EXPECT_TRUE(AreBitIdentical(chunkedNatural, chunkedReversed));
+        const std::uint64_t expected{Contacts::ComputeContentHash(chunkedNatural)};
+        EXPECT_EQ(Contacts::ComputeContentHash(chunkedShuffled), expected);
+        EXPECT_EQ(Contacts::ComputeContentHash(chunkedReversed), expected);
         EXPECT_EQ(chunkedNatural.ActorCount, 64U);
-        EXPECT_EQ(Contact::ValidateSnapshot(chunkedShuffled), ESnapshotError::None);
+        EXPECT_EQ(Contacts::ValidateSnapshot(chunkedShuffled), ESnapshotError::None);
     }
 
     TEST(ContactContract, ContentHashDistinguishesDifferentContent)
     {
         CollisionSnapshot baseline{};
         WriteLogicalActor(baseline, 0U);
-        const std::uint64_t baselineHash{Contact::ComputeContentHash(baseline)};
+        const std::uint64_t baselineHash{Contacts::ComputeContentHash(baseline)};
 
         std::printf("CONTENT_HASH baseline          = 0x%016llX\n", static_cast<unsigned long long>(baselineHash));
 
         CollisionSnapshot mutated{baseline};
         mutated.HotPool[0].Penetration += 1;
-        const std::uint64_t mutatedPenetration{Contact::ComputeContentHash(mutated)};
+        const std::uint64_t mutatedPenetration{Contacts::ComputeContentHash(mutated)};
         std::printf("CONTENT_HASH penetration+1     = 0x%016llX\n",
                     static_cast<unsigned long long>(mutatedPenetration));
         EXPECT_NE(mutatedPenetration, baselineHash);
 
         mutated = baseline;
         mutated.HotPool[0].Key.PrimitiveId += 1U;
-        EXPECT_NE(Contact::ComputeContentHash(mutated), baselineHash);
+        EXPECT_NE(Contacts::ComputeContentHash(mutated), baselineHash);
 
         mutated = baseline;
         mutated.ColdPool[0].Material += 1U;
-        EXPECT_NE(Contact::ComputeContentHash(mutated), baselineHash);
+        EXPECT_NE(Contacts::ComputeContentHash(mutated), baselineHash);
 
         mutated = baseline;
         mutated.Tick += 1U;
-        EXPECT_NE(Contact::ComputeContentHash(mutated), baselineHash);
+        EXPECT_NE(Contacts::ComputeContentHash(mutated), baselineHash);
 
         const CollisionSnapshot empty{};
-        EXPECT_NE(Contact::ComputeContentHash(empty), baselineHash);
-        EXPECT_EQ(Contact::ComputeContentHash(empty), Contact::ComputeContentHash(empty));
+        EXPECT_NE(Contacts::ComputeContentHash(empty), baselineHash);
+        EXPECT_EQ(Contacts::ComputeContentHash(empty), Contacts::ComputeContentHash(empty));
     }
 
     TEST(ContactContract, FallbackPrimitiveIdIsDeterministic)
     {
-        EXPECT_EQ(Contact::MakeFallbackPrimitiveId(1, 2, 3), Contact::MakeFallbackPrimitiveId(1, 2, 3));
-        EXPECT_NE(Contact::MakeFallbackPrimitiveId(1, 2, 3), Contact::MakeFallbackPrimitiveId(1, 2, 4));
-        EXPECT_NE(Contact::MakeFallbackPrimitiveId(-1, 0, 0), Contact::MakeFallbackPrimitiveId(1, 0, 0));
+        EXPECT_EQ(Contacts::MakeFallbackPrimitiveId(1, 2, 3), Contacts::MakeFallbackPrimitiveId(1, 2, 3));
+        EXPECT_NE(Contacts::MakeFallbackPrimitiveId(1, 2, 3), Contacts::MakeFallbackPrimitiveId(1, 2, 4));
+        EXPECT_NE(Contacts::MakeFallbackPrimitiveId(-1, 0, 0), Contacts::MakeFallbackPrimitiveId(1, 0, 0));
     }
 
     TEST(ContactContract, ConventionPresetsAreValid)
     {
-        EXPECT_EQ(Contact::ValidateConvention(Contact::MakeUnityConvention()), EHostConventionError::None);
-        EXPECT_EQ(Contact::ValidateConvention(Contact::MakeGodotConvention()), EHostConventionError::None);
-        EXPECT_EQ(Contact::ValidateConvention(Contact::MakeUnrealConvention()), EHostConventionError::None);
-        EXPECT_EQ(Contact::ValidateConvention(Contact::MakeKernelConvention()), EHostConventionError::None);
+        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeUnityConvention()), EHostConventionError::None);
+        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeGodotConvention()), EHostConventionError::None);
+        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeUnrealConvention()), EHostConventionError::None);
+        EXPECT_EQ(Contacts::ValidateConvention(Contacts::MakeKernelConvention()), EHostConventionError::None);
     }
 
     TEST(ContactContract, ConventionDeterminantsMatchHandedness)
     {
-        EXPECT_EQ(Contact::GetAxisDeterminant(Contact::MakeUnityConvention()), -1);
-        EXPECT_EQ(Contact::GetAxisDeterminant(Contact::MakeGodotConvention()), 1);
-        EXPECT_EQ(Contact::GetAxisDeterminant(Contact::MakeUnrealConvention()), -1);
-        EXPECT_EQ(Contact::GetAxisDeterminant(Contact::MakeKernelConvention()), 1);
+        EXPECT_EQ(Contacts::GetAxisDeterminant(Contacts::MakeUnityConvention()), -1);
+        EXPECT_EQ(Contacts::GetAxisDeterminant(Contacts::MakeGodotConvention()), 1);
+        EXPECT_EQ(Contacts::GetAxisDeterminant(Contacts::MakeUnrealConvention()), -1);
+        EXPECT_EQ(Contacts::GetAxisDeterminant(Contacts::MakeKernelConvention()), 1);
     }
 
     TEST(ContactContract, ConventionValidationRejectsBrokenMaps)
     {
-        HostConvention duplicate{Contact::MakeKernelConvention()};
+        HostConvention duplicate{Contacts::MakeKernelConvention()};
         duplicate.AxisMap[1] = 1;
-        EXPECT_EQ(Contact::ValidateConvention(duplicate), EHostConventionError::InvalidAxisMap);
+        EXPECT_EQ(Contacts::ValidateConvention(duplicate), EHostConventionError::InvalidAxisMap);
 
-        HostConvention outOfRange{Contact::MakeKernelConvention()};
+        HostConvention outOfRange{Contacts::MakeKernelConvention()};
         outOfRange.AxisMap[2] = 4;
-        EXPECT_EQ(Contact::ValidateConvention(outOfRange), EHostConventionError::InvalidAxisMap);
+        EXPECT_EQ(Contacts::ValidateConvention(outOfRange), EHostConventionError::InvalidAxisMap);
 
-        HostConvention upMismatch{Contact::MakeKernelConvention()};
+        HostConvention upMismatch{Contacts::MakeKernelConvention()};
         upMismatch.Up = EUpAxis::Y;
-        EXPECT_EQ(Contact::ValidateConvention(upMismatch), EHostConventionError::UpAxisMismatch);
+        EXPECT_EQ(Contacts::ValidateConvention(upMismatch), EHostConventionError::UpAxisMismatch);
 
-        HostConvention handednessMismatch{Contact::MakeKernelConvention()};
+        HostConvention handednessMismatch{Contacts::MakeKernelConvention()};
         handednessMismatch.Handedness = EHandedness::Left;
-        EXPECT_EQ(Contact::ValidateConvention(handednessMismatch), EHostConventionError::HandednessMismatch);
+        EXPECT_EQ(Contacts::ValidateConvention(handednessMismatch), EHostConventionError::HandednessMismatch);
 
-        HostConvention zeroScale{Contact::MakeKernelConvention()};
+        HostConvention zeroScale{Contacts::MakeKernelConvention()};
         zeroScale.ScaleDenominator = 0;
-        EXPECT_EQ(Contact::ValidateConvention(zeroScale), EHostConventionError::InvalidScale);
+        EXPECT_EQ(Contacts::ValidateConvention(zeroScale), EHostConventionError::InvalidScale);
     }
 
     TEST(ContactContract, UnityAndGodotRoundTripExactly)
     {
-        const HostConvention conventions[]{Contact::MakeUnityConvention(), Contact::MakeGodotConvention()};
+        const HostConvention conventions[]{Contacts::MakeUnityConvention(), Contacts::MakeGodotConvention()};
         const std::int64_t values[]{0, 1, -1, 4194304, -16777216, 123456789, -987654321};
         for (const HostConvention& convention : conventions)
         {
             for (const std::int64_t value : values)
             {
-                const RawVector3 kernel{Contact::TransformPositionToKernel(convention, value, -value, 2 * value)};
-                const RawVector3 back{Contact::TransformPositionToHost(convention, kernel.X, kernel.Y, kernel.Z)};
+                const RawVector3 kernel{Contacts::TransformPositionToKernel(convention, value, -value, 2 * value)};
+                const RawVector3 back{Contacts::TransformPositionToHost(convention, kernel.X, kernel.Y, kernel.Z)};
                 EXPECT_EQ(back.X, value);
                 EXPECT_EQ(back.Y, -value);
                 EXPECT_EQ(back.Z, 2 * value);
@@ -809,31 +805,31 @@ namespace Cbl::Kernel::Tests
 
     TEST(ContactContract, UnrealCentimeterConversionsAreExact)
     {
-        const HostConvention unreal{Contact::MakeUnrealConvention()};
+        const HostConvention unreal{Contacts::MakeUnrealConvention()};
         const std::int64_t centimeters[]{0, 25, -25, 50, 100, -150, 2500};
         for (const std::int64_t centimeter : centimeters)
         {
             const std::int64_t hostRaw{centimeter * (1LL << 24)};
-            const RawVector3 kernel{Contact::TransformPositionToKernel(unreal, hostRaw, 0, 0)};
+            const RawVector3 kernel{Contacts::TransformPositionToKernel(unreal, hostRaw, 0, 0)};
             EXPECT_EQ(kernel.X, hostRaw / 100);
-            const RawVector3 back{Contact::TransformPositionToHost(unreal, kernel.X, kernel.Y, kernel.Z)};
+            const RawVector3 back{Contacts::TransformPositionToHost(unreal, kernel.X, kernel.Y, kernel.Z)};
             EXPECT_EQ(back.X, hostRaw);
         }
     }
 
     TEST(ContactContract, UnrealRoundTripErrorIsAtMostOneKernelQuantum)
     {
-        const HostConvention unreal{Contact::MakeUnrealConvention()};
+        const HostConvention unreal{Contacts::MakeUnrealConvention()};
         for (std::int64_t raw = -1000; raw <= 1000; ++raw)
         {
-            const RawVector3 kernel{Contact::TransformVectorToKernel(unreal, raw, 0, 0)};
-            const RawVector3 back{Contact::TransformVectorToHost(unreal, kernel.X, kernel.Y, kernel.Z)};
+            const RawVector3 kernel{Contacts::TransformVectorToKernel(unreal, raw, 0, 0)};
+            const RawVector3 back{Contacts::TransformVectorToHost(unreal, kernel.X, kernel.Y, kernel.Z)};
             const std::int64_t difference{back.X - raw};
             const std::int64_t magnitude{difference < 0 ? -difference : difference};
             EXPECT_LE(magnitude, 100);
 
-            const RawVector3 host{Contact::TransformPositionToHost(unreal, raw, 0, 0)};
-            const RawVector3 roundTrip{Contact::TransformPositionToKernel(unreal, host.X, host.Y, host.Z)};
+            const RawVector3 host{Contacts::TransformPositionToHost(unreal, raw, 0, 0)};
+            const RawVector3 roundTrip{Contacts::TransformPositionToKernel(unreal, host.X, host.Y, host.Z)};
             const std::int64_t kernelDifference{roundTrip.X - raw};
             EXPECT_LE(kernelDifference < 0 ? -kernelDifference : kernelDifference, 1);
         }
@@ -846,9 +842,9 @@ namespace Cbl::Kernel::Tests
             const char* Name;
             HostConvention Convention;
         };
-        const Entry entries[]{{"unity", Contact::MakeUnityConvention()},
-                              {"godot", Contact::MakeGodotConvention()},
-                              {"unreal", Contact::MakeUnrealConvention()}};
+        const Entry entries[]{{"unity", Contacts::MakeUnityConvention()},
+                              {"godot", Contacts::MakeGodotConvention()},
+                              {"unreal", Contacts::MakeUnrealConvention()}};
         constexpr std::int64_t omega{1LL << 22};
 
         for (const Entry& entry : entries)
@@ -859,9 +855,9 @@ namespace Cbl::Kernel::Tests
             host[upIndex] = sense * omega;
 
             const RawVector3 kernel{
-                Contact::TransformPseudoVectorToKernel(entry.Convention, host[0], host[1], host[2])};
+                Contacts::TransformPseudoVectorToKernel(entry.Convention, host[0], host[1], host[2])};
             const std::int64_t expected{
-                Contact::ScaleRawNearest(omega, entry.Convention.ScaleNumerator, entry.Convention.ScaleDenominator)};
+                Contacts::ScaleRawNearest(omega, entry.Convention.ScaleNumerator, entry.Convention.ScaleDenominator)};
             EXPECT_EQ(kernel.X, 0) << entry.Name;
             EXPECT_EQ(kernel.Y, 0) << entry.Name;
             EXPECT_EQ(kernel.Z, expected) << entry.Name;
@@ -869,27 +865,27 @@ namespace Cbl::Kernel::Tests
 
             host[upIndex] = -sense * omega;
             const RawVector3 reversed{
-                Contact::TransformPseudoVectorToKernel(entry.Convention, host[0], host[1], host[2])};
+                Contacts::TransformPseudoVectorToKernel(entry.Convention, host[0], host[1], host[2])};
             EXPECT_EQ(reversed.Z, -expected) << entry.Name;
         }
     }
 
     TEST(ContactContract, PseudoVectorDiffersFromVectorUnderMirror)
     {
-        const HostConvention unity{Contact::MakeUnityConvention()};
-        const HostConvention godot{Contact::MakeGodotConvention()};
+        const HostConvention unity{Contacts::MakeUnityConvention()};
+        const HostConvention godot{Contacts::MakeGodotConvention()};
         const std::int64_t x{1LL << 20};
         const std::int64_t y{-(1LL << 19)};
         const std::int64_t z{1LL << 21};
 
-        const RawVector3 unityVector{Contact::TransformVectorToKernel(unity, x, y, z)};
-        const RawVector3 unityPseudo{Contact::TransformPseudoVectorToKernel(unity, x, y, z)};
+        const RawVector3 unityVector{Contacts::TransformVectorToKernel(unity, x, y, z)};
+        const RawVector3 unityPseudo{Contacts::TransformPseudoVectorToKernel(unity, x, y, z)};
         EXPECT_EQ(unityPseudo.X, -unityVector.X);
         EXPECT_EQ(unityPseudo.Y, -unityVector.Y);
         EXPECT_EQ(unityPseudo.Z, -unityVector.Z);
 
-        const RawVector3 godotVector{Contact::TransformVectorToKernel(godot, x, y, z)};
-        const RawVector3 godotPseudo{Contact::TransformPseudoVectorToKernel(godot, x, y, z)};
+        const RawVector3 godotVector{Contacts::TransformVectorToKernel(godot, x, y, z)};
+        const RawVector3 godotPseudo{Contacts::TransformPseudoVectorToKernel(godot, x, y, z)};
         EXPECT_EQ(godotPseudo.X, godotVector.X);
         EXPECT_EQ(godotPseudo.Y, godotVector.Y);
         EXPECT_EQ(godotPseudo.Z, godotVector.Z);
@@ -897,26 +893,26 @@ namespace Cbl::Kernel::Tests
 
     TEST(ContactContract, PseudoVectorRoundTrips)
     {
-        const HostConvention exactConventions[]{Contact::MakeUnityConvention(), Contact::MakeGodotConvention()};
+        const HostConvention exactConventions[]{Contacts::MakeUnityConvention(), Contacts::MakeGodotConvention()};
         const std::int64_t values[]{0, 1, -1, 4194304, -16777216, 123456789};
         for (const HostConvention& convention : exactConventions)
         {
             for (const std::int64_t value : values)
             {
-                const RawVector3 kernel{Contact::TransformPseudoVectorToKernel(convention, value, -value, 2 * value)};
-                const RawVector3 back{Contact::TransformPseudoVectorToHost(convention, kernel.X, kernel.Y, kernel.Z)};
+                const RawVector3 kernel{Contacts::TransformPseudoVectorToKernel(convention, value, -value, 2 * value)};
+                const RawVector3 back{Contacts::TransformPseudoVectorToHost(convention, kernel.X, kernel.Y, kernel.Z)};
                 EXPECT_EQ(back.X, value);
                 EXPECT_EQ(back.Y, -value);
                 EXPECT_EQ(back.Z, 2 * value);
             }
         }
 
-        const HostConvention unreal{Contact::MakeUnrealConvention()};
+        const HostConvention unreal{Contacts::MakeUnrealConvention()};
         for (const std::int64_t centimeter : {0, 25, 50, -100})
         {
             const std::int64_t hostRaw{centimeter * (1LL << 24)};
-            const RawVector3 kernel{Contact::TransformPseudoVectorToKernel(unreal, hostRaw, 0, 0)};
-            const RawVector3 back{Contact::TransformPseudoVectorToHost(unreal, kernel.X, kernel.Y, kernel.Z)};
+            const RawVector3 kernel{Contacts::TransformPseudoVectorToKernel(unreal, hostRaw, 0, 0)};
+            const RawVector3 back{Contacts::TransformPseudoVectorToHost(unreal, kernel.X, kernel.Y, kernel.Z)};
             EXPECT_EQ(back.X, hostRaw);
         }
     }
@@ -924,78 +920,87 @@ namespace Cbl::Kernel::Tests
     TEST(ContactContract, ValidateSnapshotChecksVersionCountsAndRanges)
     {
         CollisionSnapshot snapshot{};
-        EXPECT_EQ(Contact::ValidateSnapshot(snapshot), ESnapshotError::None);
-        EXPECT_TRUE(Contact::IsEmpty(snapshot));
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::None);
+        EXPECT_TRUE(Contacts::IsEmpty(snapshot));
 
         snapshot.ActorCount = DefaultMaxActors + 1U;
-        EXPECT_EQ(Contact::ValidateSnapshot(snapshot), ESnapshotError::ActorCountOutOfRange);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::ActorCountOutOfRange);
 
         snapshot.ActorCount = 1U;
         snapshot.ContactCount = DefaultMaxContacts + 1U;
-        EXPECT_EQ(Contact::ValidateSnapshot(snapshot), ESnapshotError::ContactCountOutOfRange);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::ContactCountOutOfRange);
 
         snapshot.ContactCount = 0U;
         snapshot.ActorIndex[0].ContactCount = MaxContactsPerActor + 1U;
-        EXPECT_EQ(Contact::ValidateSnapshot(snapshot), ESnapshotError::ActorContactOutOfRange);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::ActorContactOutOfRange);
 
         snapshot.ActorIndex[0].ContactCount = 1U;
         snapshot.ActorIndex[0].FirstContact = 5U;
-        EXPECT_EQ(Contact::ValidateSnapshot(snapshot), ESnapshotError::InvalidContactRange);
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::InvalidContactRange);
 
         snapshot.ActorIndex[0].ContactCount = 0U;
-        snapshot.SchemaVersion = Contact::CollisionSnapshotSchemaVersion + 1U;
-        EXPECT_EQ(Contact::ValidateSnapshot(snapshot), ESnapshotError::UnsupportedVersion);
+        snapshot.SchemaVersion = Contacts::CollisionSnapshotSchemaVersion + 1U;
+        EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::UnsupportedVersion);
     }
 
     TEST(ContactContract, SnapshotAccessorsBoundaryBehavior)
     {
         CollisionSnapshot snapshot{};
-        EXPECT_EQ(Contact::GetActorContactIndex(snapshot, 0U), nullptr);
-        EXPECT_EQ(Contact::GetActorContacts(snapshot, 0U).Hot, nullptr);
-        EXPECT_EQ(Contact::GetActorContacts(snapshot, 0U).Count, 0U);
-        EXPECT_EQ(Contact::GetActorContactIndex(snapshot, DefaultMaxActors), nullptr);
+        EXPECT_EQ(Contacts::GetActorContactIndex(snapshot, 0U), nullptr);
+        EXPECT_EQ(Contacts::GetActorContacts(snapshot, 0U).Hot, nullptr);
+        EXPECT_EQ(Contacts::GetActorContacts(snapshot, 0U).Count, 0U);
+        EXPECT_EQ(Contacts::GetActorContactIndex(snapshot, DefaultMaxActors), nullptr);
         EXPECT_EQ(PushOne(snapshot, DefaultMaxActors, 10, 1U, 2U), EContactPushResult::InvalidActor);
 
         EXPECT_EQ(PushOne(snapshot, 2U, 10, 1U, 2U), EContactPushResult::Added);
         EXPECT_EQ(snapshot.ActorCount, 3U);
-        const ActorContacts contacts{Contact::GetActorContacts(snapshot, 2U)};
+        const ActorContacts contacts{Contacts::GetActorContacts(snapshot, 2U)};
         ASSERT_NE(contacts.Hot, nullptr);
         EXPECT_EQ(contacts.Count, 1U);
         EXPECT_EQ(contacts.Hot->Key.ProbeIndex, 1U);
         EXPECT_EQ(contacts.Cold->Material, 1);
-        EXPECT_EQ(Contact::GetContactHot(snapshot, 2U, 0U), contacts.Hot);
-        EXPECT_EQ(Contact::GetContactCold(snapshot, 2U, 0U), contacts.Cold);
-        EXPECT_EQ(Contact::GetContactHot(snapshot, 2U, 1U), nullptr);
-        EXPECT_EQ(Contact::GetContactCold(snapshot, 2U, MaxContactsPerActor), nullptr);
-        EXPECT_EQ(Contact::GetActorContacts(snapshot, 3U).Hot, nullptr);
+        EXPECT_EQ(Contacts::GetContactHot(snapshot, 2U, 0U), contacts.Hot);
+        EXPECT_EQ(Contacts::GetContactCold(snapshot, 2U, 0U), contacts.Cold);
+        EXPECT_EQ(Contacts::GetContactHot(snapshot, 2U, 1U), nullptr);
+        EXPECT_EQ(Contacts::GetContactCold(snapshot, 2U, MaxContactsPerActor), nullptr);
+        EXPECT_EQ(Contacts::GetActorContacts(snapshot, 3U).Hot, nullptr);
     }
 
     TEST(ContactContract, EmptySnapshotDoesNotPerturbImpulseStep)
     {
-        State::CanonicalStateSpec spec{};
+        Physics::CanonicalStateSpec spec{};
         spec.PositionX = 3.5;
         spec.PositionY = -1.25;
         spec.PositionZ = 0.75;
-        spec.Velocity = State::VelocityVector{1.5, 0.25, 0.0};
+        spec.Velocity = Physics::VelocityVector{1.5, 0.25, 0.0};
         spec.MassKilograms = 80.0;
         spec.YawRate = 0.25;
 
-        Impulse::StepInput input{};
-        input.State = State::MakeCanonicalState(spec);
+        Physics::StepInput input{};
+        input.State = Physics::MakeCanonicalState(spec);
         input.Delta = Time::TickDelta{1U, 60U, 0U};
-        input.Impulse = Impulse::ImpulseVector{12.0, -3.0, 5.0};
+        input.Impulse = Physics::ImpulseVector{12.0, -3.0, 5.0};
         input.PowerBudgetWatts = 1500.0;
         input.StepIndex = 7U;
 
-        const Impulse::StepResult baseline{Impulse::Step(input)};
+        const Physics::StepResult baseline{Physics::Step(input)};
 
+        // 空快照回归锁（规范 §9.9）：把**空快照真正喂给**带接触的物理步，
+        // 结果必须与不接接触的 @c Physics::Step 逐位相同。此前这里两侧都调 @c Physics::Step、
+        // 快照根本没进过任何函数，等于 f(x) == f(x)，恒真。
         CollisionSnapshot snapshot{};
-        ASSERT_TRUE(Contact::IsEmpty(snapshot));
-        ASSERT_EQ(Contact::ValidateSnapshot(snapshot), ESnapshotError::None);
-        const Impulse::StepResult withSnapshot{Impulse::Step(input)};
+        ASSERT_TRUE(Contacts::IsEmpty(snapshot));
+        ASSERT_EQ(Contacts::ValidateSnapshot(snapshot), ESnapshotError::None);
+        const CollisionSnapshot empty_previous{};
+        const Contacts::ContactSolveInput solve{
+            MakeSolveInput(snapshot,
+                           empty_previous,
+                           Physics::GetVelocity(input.State),
+                           MakeSolveConfig(80.0, Contacts::EBudgetModel::LoadShare, input.PowerBudgetWatts))};
+        const Physics::StepResult withSnapshot{Contacts::StepWithContacts(input, solve)};
 
-        EXPECT_EQ(Consistency::HashState(withSnapshot.State, 0U), Consistency::HashState(baseline.State, 0U));
-        EXPECT_EQ(std::memcmp(&withSnapshot.Working, &baseline.Working, sizeof(Numeric::WorkingState)), 0);
+        EXPECT_EQ(Replay::HashState(withSnapshot.State, 0U), Replay::HashState(baseline.State, 0U));
+        EXPECT_TRUE(AreBitIdentical(withSnapshot.Working, baseline.Working));
         EXPECT_DOUBLE_EQ(withSnapshot.EffectiveVelocity.X, baseline.EffectiveVelocity.X);
         EXPECT_DOUBLE_EQ(withSnapshot.EffectiveVelocity.Y, baseline.EffectiveVelocity.Y);
         EXPECT_DOUBLE_EQ(withSnapshot.EffectiveVelocity.Z, baseline.EffectiveVelocity.Z);
@@ -1003,26 +1008,26 @@ namespace Cbl::Kernel::Tests
 
     TEST(ContactContract, DefaultSupportPolicyMatchesAppendix)
     {
-        const SupportPolicy policy{Contact::MakeDefaultSupportPolicy()};
+        const SupportPolicy policy{Contacts::MakeDefaultSupportPolicy()};
         EXPECT_EQ(policy.Reaction, ESupportReaction::Impulse);
         EXPECT_EQ(policy.HysteresisSteps, 2U);
         EXPECT_EQ(policy.HysteresisDepth, 335544);
-        EXPECT_NEAR(Contact::DequantizeContactPosition(policy.HysteresisDepth), 0.02, 1.0e-6);
+        EXPECT_NEAR(Contacts::DequantizeContactPosition(policy.HysteresisDepth), 0.02, 1.0e-6);
         EXPECT_EQ(policy.SkinWidth, 503316);
         EXPECT_EQ(policy.MaxSlopeCosRaw, 23170);
-        EXPECT_EQ(policy.MaxRecoverySpeed, 67108864);
+        EXPECT_EQ(policy.MaxRecoverySpeed, RecoverySpeed4MpsRaw);
 
         EXPECT_EQ(policy.MaxStepHeight, 5033165U);
-        EXPECT_NEAR(Contact::DequantizeContactPosition(static_cast<std::int64_t>(policy.MaxStepHeight)), 0.3, 1.0e-5);
-        EXPECT_EQ(Contact::MakeSkinWidthForRadius(5033165), 503316);
+        EXPECT_NEAR(Contacts::DequantizeContactPosition(static_cast<std::int64_t>(policy.MaxStepHeight)), 0.3, 1.0e-5);
+        EXPECT_EQ(Contacts::MakeSkinWidthForRadius(5033165), 503316);
     }
 
     TEST(ContactContract, SupportPolicyStepHeightRejectsUint16)
     {
         // 运行期回归守卫（替代原先会被 GCC -Wtype-limits 拒绝的 static_assert 比较）：
         // 0.3 m 与 1.0 m 量化后写进字段再读回；若 MaxStepHeight 退回 uint16，赋值会截断，这里立刻红。
-        const std::int64_t threeTenths{Contact::QuantizeContactPosition(0.3)};
-        const std::int64_t oneMeter{Contact::QuantizeContactPosition(1.0)};
+        const std::int64_t threeTenths{Contacts::QuantizeContactPosition(0.3)};
+        const std::int64_t oneMeter{Contacts::QuantizeContactPosition(1.0)};
         EXPECT_EQ(threeTenths, 5033165LL);
         EXPECT_EQ(oneMeter, 16777216LL);
 
@@ -1037,13 +1042,13 @@ namespace Cbl::Kernel::Tests
     TEST(ContactContract, ProbeBatchCapacityAndShape)
     {
         ProbeRequestBatch batch{};
-        EXPECT_TRUE(Contact::IsProbeBatchEmpty(batch));
-        EXPECT_TRUE(Contact::IsProbeBatchValid(batch));
+        EXPECT_TRUE(Contacts::IsProbeBatchEmpty(batch));
+        EXPECT_TRUE(Contacts::IsProbeBatchValid(batch));
 
         batch.Count = MaxProbesPerBatch;
-        EXPECT_TRUE(Contact::IsProbeBatchValid(batch));
+        EXPECT_TRUE(Contacts::IsProbeBatchValid(batch));
         batch.Count = MaxProbesPerBatch + 1U;
-        EXPECT_FALSE(Contact::IsProbeBatchValid(batch));
+        EXPECT_FALSE(Contacts::IsProbeBatchValid(batch));
 
         batch.Count = 2U;
         batch.ActorId[0] = 11U;
@@ -1063,4 +1068,4 @@ namespace Cbl::Kernel::Tests
         EXPECT_EQ(batch.PositionX[1], 16777216);
         EXPECT_EQ(batch.PreviousPositionX[1], -16777216);
     }
-}  // namespace Cbl::Kernel::Tests
+}  // namespace Cbl::Tests
