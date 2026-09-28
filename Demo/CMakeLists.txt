@@ -53,7 +53,17 @@ FetchContent_Declare(imgui
     GIT_SHALLOW    TRUE
 )
 
-FetchContent_MakeAvailable(SDL3 cgltf glm stb imgui)
+# ===== glad（OpenGL 加载器；配置期由上游生成器产出，仓库不保存生成产物）=====
+# glad 0.1.36 是纯 Python 且无第三方依赖，直接以上游源码树运行即可，不需要 pip 或虚拟环境。
+# SOURCE_SUBDIR 指向包内数据目录：那里没有 CMakeLists.txt，上游工程因此不会被加进构建。
+FetchContent_Declare(glad
+    GIT_REPOSITORY ${CBL_GLAD_REPOSITORY}
+    GIT_TAG        ${CBL_GLAD_TAG}
+    GIT_SHALLOW    TRUE
+    SOURCE_SUBDIR  glad/files
+)
+
+FetchContent_MakeAvailable(SDL3 cgltf glm stb imgui glad)
 
 add_executable(CBLDemo
     src/main.cpp
@@ -78,9 +88,25 @@ add_executable(CBLDemo
     src/Scene/TestScene.cpp
 )
 
-# ===== glad（OpenGL 加载器；生成产物已纳入版本控制，构建无需 Python）=====
-add_library(CBLGlad STATIC ThirdParty/glad/src/glad.c)
-target_include_directories(CBLGlad PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/glad/include)
+# ===== glad（OpenGL 加载器；配置期生成，仓库不保存生成产物）=====
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+set(CBL_GLAD_OUT "${CMAKE_CURRENT_BINARY_DIR}/glad")
+set(CBL_GLAD_C "${CBL_GLAD_OUT}/src/glad.c")
+set(CBL_GLAD_H "${CBL_GLAD_OUT}/include/glad/glad.h")
+set(CBL_GLAD_KHR "${CBL_GLAD_OUT}/include/KHR/khrplatform.h")
+add_custom_command(
+    OUTPUT "${CBL_GLAD_C}" "${CBL_GLAD_H}" "${CBL_GLAD_KHR}"
+    COMMAND ${CMAKE_COMMAND} -E env "PYTHONPATH=${glad_SOURCE_DIR}"
+            "${Python3_EXECUTABLE}" -m glad
+            --api gl=3.3 --profile core --reproducible
+            --out-path "${CBL_GLAD_OUT}" --generator c
+    COMMENT "生成 OpenGL 3.3 core 加载器（glad ${CBL_GLAD_TAG}）"
+    VERBATIM
+)
+add_custom_target(CBLGladGenerate DEPENDS "${CBL_GLAD_C}" "${CBL_GLAD_H}" "${CBL_GLAD_KHR}")
+add_library(CBLGlad STATIC "${CBL_GLAD_C}")
+add_dependencies(CBLGlad CBLGladGenerate)
+target_include_directories(CBLGlad PUBLIC "${CBL_GLAD_OUT}/include")
 
 # ImGui 为第三方源码，不套用本项目的警告门禁。
 add_library(CBLImGui STATIC

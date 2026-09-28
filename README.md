@@ -110,15 +110,12 @@ Demo/          reference host + 3D test scene: SDL3 + OpenGL 3.3 core + cgltf
     Render/    meshes, vertex layouts, shaders, skinned model, PNG writer
     Scene/     camera, test scene, scene collision
     Shaders/   GLSL sources
-  ThirdParty/
-    glad/      generated OpenGL loader (vendored, no Python needed to build)
 Test/          test suites (suite list in Docs/Testing.md)
 Bench/         kernel micro-benchmarks (CBL_BUILD_BENCH=ON)
 CMake/         shared CMake helpers and package config
 Docs/          documentation set and assets
 Scripts/       build and run wrappers
 Tools/         reserved for standalone tool programs
-ThirdParty/    vendored kernel dependencies (CNL fixed-point, xxHash), upstream layout kept as-is
 Build/         build output (not under version control)
 host/          (planned) unreal / unity / custom real-engine adapters
 data/          (planned) LDF schema and bake tooling
@@ -142,12 +139,12 @@ and benchmarks are built on it.
 | GPU driver | OpenGL 3.3 core; 4.6 is requested with `--gl auto` and falls back to 3.3 |
 | Network | Needed once, to fetch the demo dependencies at configure time |
 
-Third-party dependencies are fetched at configure time, so the first configure takes a few minutes:
-**SDL3** (windowing, input, GL context), **glm** (math), **cgltf** (glTF parsing), **stb** (PNG
-encoding), **Dear ImGui** (debug HUD) and **GoogleTest** (tests only). The **glad** OpenGL loader is
-generated but vendored in-tree, so building needs no Python. The kernel itself depends only on two
-whitelisted third parties — **CNL** (fixed-point arithmetic) and **xxHash** (hashing) — whose sources
-are vendored in-tree, so building the kernel needs no network.
+Every third-party dependency is fetched at configure time — no upstream source is stored in this
+repository — so the first configure needs network and takes a few minutes: **SDL3** (windowing, input,
+GL context), **glm** (math), **cgltf** (glTF parsing), **stb** (PNG encoding), **Dear ImGui** (debug
+HUD), **GoogleTest** (tests only), and the two kernel dependencies **CNL** (fixed-point arithmetic)
+and **xxHash** (hashing). The **glad** OpenGL loader is not stored either: the demo build runs the
+upstream generator, so it needs Python 3 (no pip and no virtualenv).
 
 ### Windows (verified)
 
@@ -345,8 +342,9 @@ repository instead (see [`Docs/BuildGates.md`](./Docs/BuildGates.md),
 
 ## Third-party
 
-The kernel has exactly two whitelisted dependencies, both vendored in-tree: **CNL** (fixed-point and
-quantised arithmetic, Boost 1.0) and **xxHash** (XXH64 state hashing, BSD-2-Clause). The demo adds
+The kernel has exactly two whitelisted dependencies, both fetched at configure time and pinned by tag
+or commit: **CNL** (fixed-point and quantised arithmetic, Boost 1.0) and **xxHash** (XXH64 state
+hashing, BSD-2-Clause). No third-party source is stored in this repository. The demo adds
 **SDL3**, **glm**, **cgltf**, **stb**, **glad**, **Dear ImGui** and, for tests only, **GoogleTest**;
 the character asset and its 43 animations come from the **Universal Animation Library** (CC0 1.0).
 

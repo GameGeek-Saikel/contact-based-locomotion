@@ -103,15 +103,12 @@ Demo/          参考宿主 + 3D 测试场景：SDL3 + OpenGL 3.3 core + cgltf
     Render/    网格、顶点布局、着色器、蒙皮模型、PNG 写出
     Scene/     相机、测试场景、场景碰撞
     Shaders/   GLSL 源码
-  ThirdParty/
-    glad/      生成的 OpenGL 加载器（已入库，构建无需 Python）
 Test/          测试套件（套件清单见 Docs/Testing.md）
 Bench/         内核微基准（CBL_BUILD_BENCH=ON）
 CMake/         共享 CMake 辅助函数与包配置
 Docs/          文档集与文档资源
 Scripts/       构建与运行脚本
 Tools/         预留给独立的工具程序
-ThirdParty/    内核依赖源码（CNL 定点、xxHash）—— 内部保留上游目录结构
 Build/         构建产物（不进版本控制）
 host/          （规划中）unreal / unity / custom 真实引擎适配层
 data/          （规划中）LDF schema 与烘焙工具
@@ -136,9 +133,9 @@ debug/         （规划中）探针视图与回放
 
 Demo 的第三方依赖在配置阶段拉取，因此首次配置需要几分钟：
 **SDL3**（窗口、输入、GL 上下文）、**glm**（数学）、**cgltf**（glTF 解析）、**stb**（PNG 编码）、
-**Dear ImGui**（调试 HUD）、**GoogleTest**（仅测试）。**glad**（OpenGL 加载器）是生成产物但已入库，
-因此构建不需要 Python。内核本身只依赖两个白名单第三方（**CNL** 定标算术、**xxHash** 哈希），
-源码已入库，构建内核无需联网。
+**Dear ImGui**（调试 HUD）、**GoogleTest**（仅测试），以及两个内核依赖 **CNL**（定标算术）与
+**xxHash**（哈希）。**glad**（OpenGL 加载器）同样不入库：由 Demo 构建在配置期调用上游生成器产出，
+因此需要 Python 3（不需要 pip，也不需要虚拟环境）。仓库不保存任何第三方源码。
 
 ### Windows（已验证）
 
@@ -327,7 +324,7 @@ C++ 代码遵循项目《C++ 开发手册》，其中与引擎无关的章节对
 
 ## 第三方
 
-内核只有两个白名单依赖，均已入库：**CNL**（定标整数与量化算术，Boost 1.0）与
+内核只有两个白名单依赖，均在配置期拉取、版本钉死：**CNL**（定标整数与量化算术，Boost 1.0）与
 **xxHash**（XXH64 状态哈希，BSD-2-Clause）。Demo 另用 **SDL3**、**glm**、**cgltf**、**stb**、
 **glad**、**Dear ImGui**，以及仅测试使用的 **GoogleTest**；角色资产与 43 条动画来自
 **Universal Animation Library**（CC0 1.0）。

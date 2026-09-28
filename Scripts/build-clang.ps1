@@ -256,12 +256,12 @@ function Get-DiagnosticClass([string]$InLine)
     # 编译诊断行形如：<路径>(行,列): error|warning: <文本> [-Wxxx]
     # 按路径把 CBL 自研源码与第三方 / 生成代码分开：门禁只对前者负责。
     #
-    # 判定顺序不能颠倒：先排掉第三方与生成代码（_deps、ThirdParty——含 Demo/ThirdParty/glad），
-    # 再把自研目录归入 Cbl。Demo/src 与 Demo/Host 同样是自研源码：本门禁以 CBL_BUILD_DEMO=ON
-    # 配置（Demo 只编译不运行，编译期才是它产生告警的阶段），它们的告警必须计入门禁，
-    # 而不是落进「其他」里被无声忽略。
+    # 判定顺序不能颠倒：先排掉第三方与生成代码（_deps 里的拉取副本、Demo/glad 里生成出来的
+    # 加载器），再把自研目录归入 Cbl。Demo/src 与 Demo/Host 同样是自研源码：本门禁以
+    # CBL_BUILD_DEMO=ON 配置（Demo 只编译不运行，编译期才是它产生告警的阶段），它们的告警
+    # 必须计入门禁，而不是落进「其他」里被无声忽略。
     $Normalized = $InLine -replace '/', '\'
-    if (($Normalized -match '\\_deps\\') -or ($Normalized -match '\\ThirdParty\\'))
+    if (($Normalized -match '\\_deps\\') -or ($Normalized -match '\\Demo\\glad\\'))
     {
         return 'ThirdParty'
     }

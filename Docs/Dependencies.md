@@ -2,8 +2,8 @@
 
 > **适用范围**：`Cbl/`（内核）及其测试允许使用的第三方与自研点登记。
 > **权威性**：约束性——依赖白名单由配置期静态检查强制执行，违反即配置失败。
-> **状态**：白名单当前只有 CNL 与 xxHash 两项，均以源码入库；变更流程见 §5。
-> **最后核对**：2026-09-28，对照 `CMake/CBLDependencies.cmake`、`ThirdParty/` 与 `CMake/CheckKernelConstraints.cmake`。
+> **状态**：白名单当前只有 CNL 与 xxHash 两项，均在配置期拉取；变更流程见 §5。
+> **最后核对**：2026-09-29，对照 `CMake/CBLDependencies.cmake` 与 `CMake/CheckKernelConstraints.cmake`。
 > **相关文档**：内核依赖方向 [KernelArchitecture.md](KernelArchitecture.md)、第三方许可清单 [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)。
 > **维护约定**：新增依赖必须先改本文第 1 节并通过检查，否则构建会被拒绝；偏离计划的选择记入 [ImplementationNotes.md](ImplementationNotes.md)。
 
@@ -14,12 +14,18 @@
 | 依赖 | 用途 | 版本 / 提交 | 许可 | 形式 |
 |---|---|---|---|---|
 | C++ 标准库 | 有理数（`std::ratio`）、位运算（`<bit>`）、`std::gcd`、`std::numeric_limits` | C++20 | — | 编译器自带 |
-| CNL（Compositional Numeric Library） | 定标整数与量化算术 | `7b6172f` | Boost Software License 1.0（`ThirdParty/cnl/LICENSE_1_0.txt`） | 头文件库，入库到 `ThirdParty/cnl/include` |
-| xxHash | 稳定状态哈希（XXH64） | 0.8.4（`680bf46`） | BSD-2-Clause（`ThirdParty/xxHash/LICENSE.txt`） | 单头文件 + `xxh3.h`，入库到 `ThirdParty/xxHash` |
+| CNL（Compositional Numeric Library） | 定标整数与量化算术 | 提交 `7b6172f3d657` | Boost Software License 1.0 | 头文件库，配置期拉取（`GIT_TAG` 钉到提交） |
+| xxHash | 稳定状态哈希（XXH64） | `v0.8.4` | BSD-2-Clause | 单头文件 + `xxh3.h`，配置期拉取 |
 
-**为什么入库而不是配置期拉取**：本机 HTTPS 到 GitHub 不可达、SSH 需要命名管道；按 `Demo/ThirdParty/glad`
-的先例把依赖纳入版本控制后，构建与 CI 都不需要联网。白名单由 `cbl_add_kernel_constraint_check`
-在配置期校验：内核目标一旦链接白名单之外的库就直接报错。
+**为什么配置期拉取**：仓库只保留本项目自己的代码，不复制上游源码。上游源码一律在配置期由
+`FetchContent` 拉取、版本以 tag 或 commit 钉死；升级只需改 `CMakeLists.txt` 里的地址与版本，
+不会出现「入库副本与上游悄悄分叉」。白名单由 `cbl_add_kernel_constraint_check` 在配置期校验：
+内核目标一旦链接白名单之外的库就直接报错。
+
+**禁止源码入库**：任何第三方源码都不得复制进仓库，`ThirdParty/` 这类目录不允许重建。需要第三方
+代码时只有一种做法——声明依赖（仓库地址 + 钉死的版本），由构建系统在**构建树**里拉取。即便是
+本项目自己生成的代码（如 glad 的 OpenGL 加载器）也遵循同一条规矩：生成命令记录在
+[THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md)，产物只出现在构建树。
 
 ## 2. 标准化替代（已落实）
 

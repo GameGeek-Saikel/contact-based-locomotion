@@ -10,7 +10,7 @@
 >
 > **Apache-2.0 的注意点**：glad 生成的加载器同时包含 Khronos 规范内容（Apache-2.0）。该许可除
 > 保留声明外还包含专利授权与「修改需声明」条款。本项目只做**生成**、不修改 glad 生成器本身，
-> 生成命令与选项记录在 `Demo/ThirdParty/glad/README.md`，可完整复现。
+> 生成命令与选项记录在 `Demo/CMakeLists.txt`，可完整复现。
 
 ## 组件清单
 
@@ -21,12 +21,12 @@
 | [SDL 3](https://github.com/libsdl-org/SDL) | 3.4.16 | Zlib | © 1997–2026 Sam Lantinga | 窗口、输入、OpenGL 上下文 | 配置期拉取；静态链接进二进制 |
 | [GoogleTest](https://github.com/google/googletest) | 1.18.0 | BSD-3-Clause | © 2008 Google Inc. | 单元测试 | 配置期拉取；仅测试目标，不进发布产物 |
 | [stb](https://github.com/nothings/stb) | 2c980bb | MIT / Unlicense（双许可） | © 2017 Sean Barrett | PNG 编码（`stb_image_write`） | 配置期拉取；头文件编译进二进制 |
-| [glad](https://github.com/Dav1dde/glad) | 0.1.36 生成 | MIT（生成器与生成产物）+ Apache-2.0（Khronos 规范内容） | © 2013–2022 David Herberth；规范部分 © 2013–2020 The Khronos Group Inc. | OpenGL 入口点加载 | **生成产物纳入版本控制**（`Demo/ThirdParty/glad/`），许可证全文见该目录 `LICENSE` |
-| [khrplatform.h](https://registry.khronos.org/EGL/) | 随 glad 生成 | Khronos 宽松许可（MIT 式） | © 2007–2016 The Khronos Group Inc. | EGL / GL 平台类型定义 | 生成产物纳入版本控制（`Demo/ThirdParty/glad/include/KHR/khrplatform.h`），完整声明在该文件头内 |
+| [glad](https://github.com/Dav1dde/glad) | 0.1.36 生成 | MIT（生成器与生成产物）+ Apache-2.0（Khronos 规范内容） | © 2013–2022 David Herberth；规范部分 © 2013–2020 The Khronos Group Inc. | OpenGL 入口点加载 | 配置期生成（仓库不保存生成产物），命令见 `Demo/CMakeLists.txt` |
+| [khrplatform.h](https://registry.khronos.org/EGL/) | 随 glad 生成 | Khronos 宽松许可（MIT 式） | © 2007–2016 The Khronos Group Inc. | EGL / GL 平台类型定义 | 随 glad 在配置期生成，完整声明在该文件头内 |
 | [Dear ImGui](https://github.com/ocornut/imgui) | v1.92.9b | MIT | © 2014–2025 Omar Cornut | 调试 HUD | 配置期拉取；编译进二进制 |
 | [Universal Animation Library](https://quaternius.com) | — | CC0 1.0 | Quaternius | 角色模型与 43 条动画 | 随仓库分发（`Demo/Assets/`） |
-| [CNL（Compositional Numeric Library）](https://github.com/johnmcfarlane/cnl) | 7b6172f | Boost Software License 1.0 | © John McFarlane | 内核的定标整数与量化算术 | **源码纳入版本控制**（`ThirdParty/cnl/`） |
-| [xxHash](https://github.com/Cyan4973/xxHash) | 0.8.4（680bf46） | BSD-2-Clause | © 2012–2021 Yann Collet | 内核的稳定状态哈希（XXH64） | **源码纳入版本控制**（`ThirdParty/xxHash/`） |
+| [CNL（Compositional Numeric Library）](https://github.com/johnmcfarlane/cnl) | 7b6172f | Boost Software License 1.0 | © John McFarlane | 内核的定标整数与量化算术 | 配置期拉取（`GIT_TAG` 钉到提交） |
+| [xxHash](https://github.com/Cyan4973/xxHash) | 0.8.4（680bf46） | BSD-2-Clause | © 2012–2021 Yann Collet | 内核的稳定状态哈希（XXH64） | 配置期拉取（`GIT_TAG` 钉到标签） |
 
 ## 需要留意的几点
 
@@ -38,13 +38,14 @@
 4. **CC0 1.0（Universal Animation Library）**：属公共领域奉献，法律上无需署名；
    本项目仍志愿署名作者 Quaternius。
 5. **stb 为 MIT / Unlicense 双许可**：本项目选择 **MIT** 分支以与其他依赖保持一致。
-6. **glad 的生成产物已纳入版本控制**（`Demo/ThirdParty/glad/`），因此构建与 CI 不需要 Python。
-   生成命令记录在 `Demo/ThirdParty/glad/README.md`，可复现。
-7. **CNL 与 xxHash 的源码同样纳入版本控制**（`ThirdParty/cnl/`、`ThirdParty/xxHash/`），
-   因此内核构建与 CI 完全不需要联网。两者的许可全文随源码分发：
-   `ThirdParty/cnl/LICENSE_1_0.txt`（Boost 1.0）与 `ThirdParty/xxHash/LICENSE.txt`（BSD-2-Clause）。
+6. **glad 的 OpenGL 加载器在配置期生成**：由上游 glad 0.1.36 生成器在构建树中产出，命令记录在
+   `Demo/CMakeLists.txt`，仓库不保存生成产物。生成器是纯 Python 且无第三方依赖，因此 Demo 构建
+   需要 Python 3，但不需要 pip 或虚拟环境。
+7. **CNL 与 xxHash 在配置期拉取**：版本以 tag 或 commit 钉死（见 `CMakeLists.txt`），仓库不保存
+   上游源码。两者的许可全文随拉取的副本存在于构建树；安装树由 `CMake/CBLDependencies.cmake`
+   把许可文件一并安装（`LICENSE_1_0.txt` 与 `LICENSE`）。
 8. **Boost Software License 1.0 不要求把许可全文复制到二进制分发物中**，但要求保留版权与许可声明；
-   `ThirdParty/` 下的许可文件即满足该要求。BSD-2-Clause 同理。
+   上一条的安装规则即满足该要求。BSD-2-Clause 同理。
 
 ## 许可证全文
 
@@ -199,7 +200,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### MIT + Apache-2.0 + Khronos 宽松许可 —— glad（生成器与生成产物）
 
-glad 的官方 `LICENSE` 分三段，全文逐字保存在 [`Demo/ThirdParty/glad/LICENSE`](./Demo/ThirdParty/glad/LICENSE)：
+glad 的官方 `LICENSE` 分三段（该文件不在本仓库内，随生成器源码在配置期拉取）：
 
 1. **glad 源码：MIT** —— Copyright (c) 2013-2022 David Herberth；
 2. **Khronos 规范：Apache License 2.0** —— Copyright (c) 2013-2020 The Khronos Group Inc.；

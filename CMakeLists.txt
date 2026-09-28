@@ -59,6 +59,12 @@ set(CBL_IMGUI_REPOSITORY "https://github.com/ocornut/imgui.git" CACHE STRING "De
 set(CBL_IMGUI_TAG "v1.92.9b" CACHE STRING "Dear ImGui 版本标签")
 set(CBL_CGLTF_REPOSITORY "https://github.com/jkuhlmann/cgltf.git" CACHE STRING "cgltf 仓库地址")
 set(CBL_CGLTF_TAG "v1.15" CACHE STRING "cgltf 版本标签")
+set(CBL_CNL_REPOSITORY "https://github.com/johnmcfarlane/cnl.git" CACHE STRING "CNL 仓库地址")
+set(CBL_CNL_TAG "7b6172f3d657147964079e91d078302d853419c5" CACHE STRING "CNL 提交（该库无对应发布标签）")
+set(CBL_XXHASH_REPOSITORY "https://github.com/Cyan4973/xxHash.git" CACHE STRING "xxHash 仓库地址")
+set(CBL_XXHASH_TAG "v0.8.4" CACHE STRING "xxHash 版本标签")
+set(CBL_GLAD_REPOSITORY "https://github.com/Dav1dde/glad.git" CACHE STRING "glad 仓库地址")
+set(CBL_GLAD_TAG "v0.1.36" CACHE STRING "glad 生成器版本标签")
 
 # 手册 5.1：库目标不使用 C++ 异常。此处移除平台默认的 /EHsc，改由各目标显式声明异常模型，
 # 既让库真正关闭异常，又避免 /EHsc 与 /EHs-c- 并存时产生 D9025 覆盖警告。
