@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ ubuntu-latest, windows-latest, macos-latest ]
+        os: [ ubuntu-24.04, windows-latest, macos-latest ]
     steps:
       - uses: actions/checkout@v7
 
@@ -75,7 +75,7 @@ jobs:
     # PyPI 的 clang-format==23.1.1。已本地验证：对当前 123 个受检文件，23.1.1 与
     # 23.1.2 的 -output-replacements-xml 与完整排版输出均逐字节相同（SHA256 一致）。
     name: clang-format gate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
@@ -101,7 +101,7 @@ jobs:
     # 内核测试在 ASan + UBSan 下跑一遍：内存错误与未定义行为交给工具判定。
     # 内核自身关闭异常；宿主侧测试目标仍保留异常模型。
     name: ASan + UBSan (kernel tests)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
