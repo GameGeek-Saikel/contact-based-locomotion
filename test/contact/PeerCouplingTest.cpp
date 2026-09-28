@@ -211,9 +211,13 @@ namespace Cbl::Kernel::Tests
         bodies[0].PrevVelocityX = 5 * MeterPerSecondRaw;
         bodies[0].ActualPositionX = 1398101;  // = round(5 m/s · dt) 的 1/2^24 m
         bodies[1].ActorId = 2U;
+        // 逐元素拷贝代替 memcpy 到类类型数组：PeerBodyState 默认构造非平凡，
+        // GCC -Wclass-memaccess 会拒绝类类型目标上的裸内存函数。
         PeerBodyState before[2]{};
-        std::memcpy(before, bodies, sizeof(bodies));
-        std::memcpy(bodies, before, sizeof(bodies));
+        before[0] = bodies[0];
+        before[1] = bodies[1];
+        bodies[0] = before[0];
+        bodies[1] = before[1];
 
         const PeerEdge edges[1]{MakeEdge(1U, 2U, 32767, -1000)};
 

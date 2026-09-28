@@ -20,6 +20,7 @@
 #include <cbl/state/CanonicalState.h>
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -65,15 +66,19 @@ namespace Cbl::Kernel::Tests
         /** @return 指定实体的状态副本（按冻结布局直接取整块字节）。 */
         [[nodiscard]] State::CanonicalState Load(std::size_t InIndex) const noexcept
         {
-            State::CanonicalState state{};
-            std::memcpy(&state, Bytes.data() + (InIndex * sizeof(State::CanonicalState)), sizeof(state));
-            return state;
+            // bit_cast 而非 memcpy 到类类型：CanonicalState 默认构造非平凡，GCC -Wclass-memaccess 会拒绝。
+            std::array<std::uint8_t, sizeof(State::CanonicalState)> bytes{};
+            std::memcpy(bytes.data(), Bytes.data() + (InIndex * sizeof(State::CanonicalState)), sizeof(bytes));
+            return std::bit_cast<State::CanonicalState>(bytes);
         }
 
         /** 写回指定实体的状态。 */
         void Store(std::size_t InIndex, const State::CanonicalState& InState) noexcept
         {
-            std::memcpy(Bytes.data() + (InIndex * sizeof(State::CanonicalState)), &InState, sizeof(InState));
+            // bit_cast 而非 memcpy 读取类类型：内核 POD 默认构造非平凡，统一走 bit_cast。
+            using StateBytes = std::array<std::uint8_t, sizeof(State::CanonicalState)>;
+            const StateBytes bytes{std::bit_cast<StateBytes>(InState)};
+            std::memcpy(Bytes.data() + (InIndex * sizeof(State::CanonicalState)), bytes.data(), sizeof(bytes));
         }
 
     private:

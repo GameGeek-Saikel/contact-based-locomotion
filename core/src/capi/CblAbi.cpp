@@ -11,8 +11,9 @@
  *      @c sizeof / @c alignof / @c offsetof 对应关系。任一侧漂移都在编译期炸，绝不静默错位。
  *   2. 边界信封：@c CblStepInput / @c CblStepResult / @c CblContactSolveInput /
  *      @c CblContactSolveResult / @c CblArbitrationReport 首字段是 @c struct_size；@c LoadEnvelope /
- *      @c StoreEnvelope 先校验 @c struct_size，再按 @c memcpy 搬运定长载荷（小结构体，无分配）。
- *      信封载荷的字段偏移与内核结构体逐一对齐，因此 @c memcpy 得到的就是合法内核对象。
+ *      @c StoreEnvelope 先校验 @c struct_size，再用 @c std::bit_cast（读侧）或对字节缓冲的 @c memcpy
+ *      （写侧）搬运定长载荷（小结构体，无分配）。信封载荷的字段偏移与内核结构体逐一对齐，因此逐位
+ *      搬运得到的就是合法内核对象；@c bit_cast 在编译期强制双方「可平凡复制且尺寸相同」。
  *   3. 逐函数转发：校验指针/计数/容量 → 映射到内核 POD → 调用既有纯函数 → 回填。
  *
  * **快照的零拷贝映射**：默认容量快照 37,928 B，且 @c cbl_push_actor_contact 是**逐接触**调用，
@@ -37,8 +38,11 @@
 #include <cbl/contact/SupportFrame.h>
 #include <cbl/impulse/Integrator.h>
 
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstring>
+#include <type_traits>
 
 namespace
 {
@@ -95,20 +99,42 @@ namespace
         return static_cast<unsigned char*>(inStructure) + AbiHeaderBytes;
     }
 
-    /** @brief 校验输入信封尺寸并搬运到内核 POD；尺寸不符返回 false。 */
+    /**
+     * @brief 从信封载荷区按位读出内核对象。
+     *
+     * 这里**不用** @c memcpy 写内核对象：内核 POD 带默认成员初始化器，默认构造非平凡，GCC 的
+     * @c -Wclass-memaccess 会拒绝把裸内存函数用在类类型目标上（MSVC / clang-cl 不报，属 CI 盲区）。
+     * @c std::bit_cast 是 C++20 的非裸内存转换，语义等价于逐位复制，但在**编译期**强制
+     * 「源与目标都可平凡复制且尺寸相同」——把前提从注释里的声称变成编译器约束。
+     */
+    template<class TKernel, class TAbi> [[nodiscard]] TKernel ReadPayload(const TAbi* inAbi) noexcept
+    {
+        static_assert(std::is_trivially_copyable_v<TKernel>, "内核 POD 必须可平凡复制");
+        static_assert(std::is_trivially_copyable_v<TAbi>, "ABI 信封必须可平凡复制");
+        static_assert(sizeof(TKernel) + sizeof(std::size_t) == sizeof(TAbi), "信封载荷必须与内核结构体等长");
+        std::array<unsigned char, sizeof(TKernel)> bytes{};
+        // 目标是 unsigned char 数组（不是类类型），裸内存读取不会触发 -Wclass-memaccess。
+        std::memcpy(bytes.data(), PayloadOf(inAbi), sizeof(TKernel));
+        return std::bit_cast<TKernel>(bytes);
+    }
+
+    /** @brief 校验输入信封尺寸并按位读出内核 POD；尺寸不符返回 false。 */
     template<class TKernel, class TAbi> [[nodiscard]] bool LoadEnvelope(const TAbi* inAbi, TKernel& outKernel) noexcept
     {
         if (!HasPayload(inAbi, sizeof(TAbi)))
         {
             return false;
         }
-        std::memcpy(&outKernel, PayloadOf(inAbi), sizeof(TKernel));
+        outKernel = ReadPayload<TKernel>(inAbi);
         return true;
     }
 
     /** @brief 校验输出信封尺寸并把内核 POD 搬回；调用方已先行校验过输出尺寸。 */
     template<class TKernel, class TAbi> void StoreEnvelope(const TKernel& inKernel, TAbi* outAbi) noexcept
     {
+        static_assert(std::is_trivially_copyable_v<TKernel>, "内核 POD 必须可平凡复制");
+        static_assert(std::is_trivially_copyable_v<TAbi>, "ABI 信封必须可平凡复制");
+        // 目标是 unsigned char 指向的载荷区（不是类类型对象），不会触发 -Wclass-memaccess。
         std::memcpy(PayloadOf(outAbi), &inKernel, sizeof(TKernel));
         outAbi->struct_size = sizeof(TAbi);
     }
@@ -220,7 +246,9 @@ namespace
 
 #define CBL_ASSERT_MIRROR(AbiType, KernelType)                                                                         \
     static_assert(sizeof(AbiType) == sizeof(KernelType), #AbiType " 的尺寸必须与内核镜像一致");                        \
-    static_assert(alignof(AbiType) == alignof(KernelType), #AbiType " 的对齐必须与内核镜像一致")
+    static_assert(alignof(AbiType) == alignof(KernelType), #AbiType " 的对齐必须与内核镜像一致");                      \
+    static_assert(std::is_trivially_copyable_v<AbiType>, #AbiType " 必须可平凡复制（逐位搬运 / bit_cast 的前提）");    \
+    static_assert(std::is_trivially_copyable_v<KernelType>, #KernelType " 必须可平凡复制（逐位搬运 / bit_cast 的前提）")
 
 #define CBL_ASSERT_FIELD(AbiType, KernelType, Field)                                                                   \
     static_assert(offsetof(AbiType, Field) == offsetof(KernelType, Field),                                             \
@@ -229,7 +257,9 @@ namespace
 #define CBL_ASSERT_ENVELOPE(AbiType, KernelType)                                                                       \
     static_assert(sizeof(AbiType) == sizeof(std::size_t) + sizeof(KernelType),                                         \
                   #AbiType " 的尺寸必须等于 struct_size 头部 + 内核结构体");                                           \
-    static_assert(alignof(AbiType) == alignof(KernelType), #AbiType " 的对齐必须与内核镜像一致")
+    static_assert(alignof(AbiType) == alignof(KernelType), #AbiType " 的对齐必须与内核镜像一致");                      \
+    static_assert(std::is_trivially_copyable_v<AbiType>, #AbiType " 必须可平凡复制（逐位搬运 / bit_cast 的前提）");    \
+    static_assert(std::is_trivially_copyable_v<KernelType>, #KernelType " 必须可平凡复制（逐位搬运 / bit_cast 的前提）")
 
 #define CBL_ASSERT_ENVELOPE_FIELD(AbiType, KernelType, Field)                                                          \
     static_assert(offsetof(AbiType, Field) == sizeof(std::size_t) + offsetof(KernelType, Field),                       \
@@ -780,13 +810,10 @@ extern "C"
             return ECblStatus_NullArgument;
         }
 
-        KernelSupportPolicy policy{};
-        std::memcpy(&policy, in_policy, sizeof(policy));
-        KernelSupportContext context{};
-        if (in_context != nullptr)
-        {
-            std::memcpy(&context, in_context, sizeof(context));
-        }
+        // bit_cast 而非 memcpy：内核 POD 默认构造非平凡，GCC -Wclass-memaccess 会拒绝类类型目标。
+        const KernelSupportPolicy policy{std::bit_cast<KernelSupportPolicy>(*in_policy)};
+        const KernelSupportContext context{in_context != nullptr ? std::bit_cast<KernelSupportContext>(*in_context)
+                                                                 : KernelSupportContext{}};
 
         const Cbl::Kernel::Contact::ActorContacts current{reinterpret_cast<const KernelContactHot*>(in_current_hot),
                                                           reinterpret_cast<const KernelContactCold*>(in_current_cold),
@@ -799,7 +826,8 @@ extern "C"
         // Grounded 已写入 frame，返回值只是便于分支；这里刻意忽略。
         const bool grounded{Cbl::Kernel::Contact::AggregateSupport(current, previous, policy, frame, context)};
         (void)grounded;
-        std::memcpy(out_frame, &frame, sizeof(frame));
+        // bit_cast 而非 memcpy：目标虽是 ABI 镜像（可平凡复制），统一走 bit_cast 消除裸内存写入。
+        *out_frame = std::bit_cast<CblSupportFrame>(frame);
         return ECblStatus_Ok;
     }
 
@@ -832,8 +860,8 @@ extern "C"
         {
             return 0U;
         }
-        KernelCanonicalState state{};
-        std::memcpy(&state, in_state, sizeof(state));
+        // bit_cast 而非 memcpy：内核 POD 默认构造非平凡，GCC -Wclass-memaccess 会拒绝类类型目标。
+        const KernelCanonicalState state{std::bit_cast<KernelCanonicalState>(*in_state)};
         return Cbl::Kernel::Consistency::HashState(state, in_seed);
     }
 
@@ -872,10 +900,9 @@ extern "C"
             return ECblStatus_CountOutOfRange;
         }
 
-        KernelContactHot hot{};
-        std::memcpy(&hot, in_hot, sizeof(hot));
-        KernelContactCold cold{};
-        std::memcpy(&cold, in_cold, sizeof(cold));
+        // bit_cast 而非 memcpy：内核 POD 默认构造非平凡，GCC -Wclass-memaccess 会拒绝类类型目标。
+        const KernelContactHot hot{std::bit_cast<KernelContactHot>(*in_hot)};
+        const KernelContactCold cold{std::bit_cast<KernelContactCold>(*in_cold)};
 
         const Cbl::Kernel::Contact::EContactPushResult result{
             Cbl::Kernel::Contact::PushActorContact(AsKernelSnapshot(*in_out_snapshot), in_actor_index, hot, cold)};
