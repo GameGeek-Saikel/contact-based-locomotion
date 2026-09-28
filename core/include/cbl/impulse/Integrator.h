@@ -90,6 +90,22 @@ namespace Cbl::Kernel::Impulse
     [[nodiscard]] StepResult Step(const StepInput& InInput) noexcept;
 
     /**
+     * @brief 与 @ref Step **同一积分公式**，但**不做**能量预算投影：冲量由调用方按通道自行投影。
+     *
+     * 供接触组合层（@c Contact::StepWithContacts）使用：被动支撑 / 摩擦约束反力不属于角色主动
+     * 发力，不能受 §7.1 的功率预算约束（否则预算耗尽时角色会掉穿地面）。调用方必须已经把
+     * **主动通道**按 §7.1 投影完毕，并把主动与被动相加后交给本函数。
+     *
+     * **前置条件**：@p InInput.Impulse 已经过投影（含制动优先语义）；本函数不再检查预算。
+     * 除投影外，本函数与 @ref Step 逐位相同（同一积分主体、同一量化回写与重锁）。
+     *
+     * @param InInput 状态、工位层、恒定物理步长、已投影的总冲量、介质与预算（预算字段不参与积分）。
+     * @return 新的规范化状态与工位层。
+     * @pre Delta 的分子与分母均为正。
+     */
+    [[nodiscard]] StepResult StepAuthorized(const StepInput& InInput) noexcept;
+
+    /**
      * @brief 由规范化状态重建工位层（只保留残差，位置与速度重新反量化）。
      *
      * @param InState 规范化状态。

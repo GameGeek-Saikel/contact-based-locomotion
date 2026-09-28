@@ -36,6 +36,14 @@ namespace Cbl::Kernel::Contact
         ESupportReaction Reaction{ESupportReaction::Impulse};
 
         /**
+         * 显式保留字段：占据 @c Reaction（1 字节）与 @c MaxSlopeCosRaw（2 字节对齐）之间的对齐空洞。
+         *
+         * 该空洞原为编译器的隐式填充，使 @c SupportPolicy 在垃圾背景下不逐位确定；由 B5 的
+         * @c PodPadding 守卫发现。补上显式字段后**布局与尺寸完全不变**（仍 24 字节、偏移不变）。
+         */
+        std::uint8_t Reserved0{0U};
+
+        /**
          * 可站立坡度的最大余弦，Q0.15（设计期给定）。
          * 0.7071（45°）⇒ raw = 23170；1.0 无法精确表示，实际最大 32767（≈0.99997）。
          */
@@ -66,6 +74,7 @@ namespace Cbl::Kernel::Contact
     static_assert(sizeof(SupportPolicy) == 24U, "支撑策略必须是 24 字节");
     static_assert(alignof(SupportPolicy) == 4U, "支撑策略按 4 字节对齐");
     static_assert(offsetof(SupportPolicy, Reaction) == 0U, "字段序被冻结：Reaction 位于第 0 字节");
+    static_assert(offsetof(SupportPolicy, Reserved0) == 1U, "字段序被冻结：Reserved0 位于第 1 字节");
     static_assert(offsetof(SupportPolicy, MaxSlopeCosRaw) == 2U, "字段序被冻结：MaxSlopeCosRaw 位于第 2 字节");
     static_assert(offsetof(SupportPolicy, MaxStepHeight) == 4U, "字段序被冻结：MaxStepHeight 位于第 4 字节");
     static_assert(offsetof(SupportPolicy, SkinWidth) == 8U, "字段序被冻结：SkinWidth 位于第 8 字节");

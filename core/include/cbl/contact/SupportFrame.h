@@ -361,9 +361,26 @@ namespace Cbl::Kernel::Contact
         /** 显式保留字段。 */
         std::uint8_t Reserved2{0U};
 
-        /** 显式保留字段：避免隐式尾填充。 */
+        /** 显式保留字段。 */
         std::uint16_t Reserved3{0U};
+
+        /**
+         * 显式保留字段：占据尾对齐空洞（结构含指针，按 8 字节对齐 ⇒ 尾 4 字节原为隐式填充）。
+         *
+         * 该空洞使 @c SupportContext 在垃圾背景下不逐位确定；由 B5 的 @c PodPadding 守卫发现。
+         * 补上显式字段后**布局与尺寸完全不变**（仍 40 字节、偏移不变）。
+         */
+        std::uint32_t Reserved4{0U};
     };
+
+    /** @note 实测 40 字节、8 字节对齐、无隐式填充。 */
+    static_assert(sizeof(SupportContext) == 40U, "支撑上下文必须是 40 字节");
+    static_assert(offsetof(SupportContext, MaterialFrictionCount) == 20U,
+                  "字段序被冻结：MaterialFrictionCount 位于第 20 字节");
+    static_assert(offsetof(SupportContext, HasActorVelocity) == 32U, "字段序被冻结：HasActorVelocity 位于第 32 字节");
+    static_assert(offsetof(SupportContext, Reserved4) == 36U, "字段序被冻结：Reserved4 位于第 36 字节");
+    static_assert(std::is_trivially_copyable_v<SupportContext>, "支撑上下文必须可平凡复制");
+    static_assert(std::is_standard_layout_v<SupportContext>, "支撑上下文必须是标准布局");
 
     /**
      * @brief 把一份接触列表（含上一 tick 的列表）聚合为支撑帧；纯函数、无持久状态。

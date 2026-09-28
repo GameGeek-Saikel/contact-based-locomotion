@@ -44,6 +44,113 @@ namespace
         scaled.Z = InVelocity.Z * InFactor;
         return scaled;
     }
+
+    /**
+     * @brief 冲量并入速度之后的公共积分主体。
+     *
+     * 从「冲量后速度」开始：持续加速度 → 隐式阻尼 → 梯形位移 → 量化回写 → 重锁 → 残差。
+     * @ref Cbl::Kernel::Impulse::Step 与 @ref Cbl::Kernel::Impulse::StepAuthorized 共用本函数，
+     * 因此两者除冲量来源（是否投影）外**逐位相同**。
+     *
+     * @param InInput 步输入（介质、步长、步序号、状态）。
+     * @param InWorking 已由规范化状态重建的工位层。
+     * @param InDeltaSeconds 步长，单位 s。
+     * @param InVelocityAfterImpulse 冲量已并入的速度。
+     * @return 步结果。
+     */
+    [[nodiscard]] Cbl::Kernel::Impulse::StepResult IntegrateAfterImpulse(
+        const Cbl::Kernel::Impulse::StepInput& InInput,
+        const Cbl::Kernel::Numeric::WorkingState& InWorking,
+        double InDeltaSeconds,
+        const Cbl::Kernel::State::VelocityVector& InVelocityAfterImpulse) noexcept
+    {
+        using Cbl::Kernel::Fixed::DequantizePosition;
+        using Cbl::Kernel::Fixed::DequantizeYawRate;
+        using Cbl::Kernel::Fixed::QuantizeDirectionAxis;
+        using Cbl::Kernel::Fixed::QuantizePosition;
+        using Cbl::Kernel::Fixed::QuantizeSpeed;
+        using Cbl::Kernel::Numeric::GetSpeed;
+        using Cbl::Kernel::State::GetVelocity;
+        using Cbl::Kernel::State::NormalizeDirection;
+        using Cbl::Kernel::State::RelockDown;
+        using Cbl::Kernel::State::RelockInput;
+        using Cbl::Kernel::State::VelocityVector;
+
+        Cbl::Kernel::Impulse::StepResult result{};
+        result.State = InInput.State;
+        result.Working = InWorking;
+
+        VelocityVector velocity{InVelocityAfterImpulse};
+        const VelocityVector velocity_after_impulse{velocity};
+
+        // 5.1 介质项：重力是**持续加速度**，按 dt 积分（介质其余项留给 M0-B）。
+        const double sustained_acceleration_z{-InInput.Medium.Gravity};
+        velocity.Z += sustained_acceleration_z * InDeltaSeconds;
+
+        // 隐式线性阻尼 v ← v / (1 + k·dt)：大 dt 下不发散。
+        const double damping{InInput.Medium.LinearDamping * InDeltaSeconds};
+        if ((damping > 0.0) && std::isfinite(damping))
+        {
+            velocity = ScaleVelocity(velocity, 1.0 / (1.0 + damping));
+        }
+
+        result.Working.VelocityX = velocity.X;
+        result.Working.VelocityY = velocity.Y;
+        result.Working.VelocityZ = velocity.Z;
+
+        // 5.6 位置积分：p += ½·(v_冲量后 + v_末)·dt。
+        //
+        // 梯形起点必须是**冲量之后**的速度：冲量在步首瞬时生效，它贡献的是 v_impulse·dt，
+        // 而不是 ½·Δv·dt（用步前速度会让冲量项带上 ½·Δv·dt 的一阶误差，并重新依赖更新率）。
+        // 恒定加速度下该式解析精确：p = v_impulse·dt + ½·a·dt²，故结果与物理更新率无关。
+        // 三项各自的物理归属（三者之和恒为 v_eff·dt）：
+        //   ① 瞬时冲量   → v_impulse·dt          （冲量在步首生效，贡献整步位移）
+        //   ② 持续加速度 → ½·a·dt²               （等价于 ½·(v_持续后 − v_impulse)·dt）
+        //   ③ 线性阻尼   → ½·(v_末 − v_持续后)·dt （隐式因子的梯形修正）
+        // 因此该式对①②**解析精确**（恒定加速度下与 Verlet 形式 p = v·dt + ½a·dt² 恒等），
+        // 对③二阶且无条件稳定。梯形起点必须是"冲量后"速度：用步前速度会让冲量项带上
+        // ½·Δv·dt 的一阶误差，并重新依赖物理更新率。
+        const VelocityVector effective_velocity{0.5 * (velocity_after_impulse.X + velocity.X),
+                                                0.5 * (velocity_after_impulse.Y + velocity.Y),
+                                                0.5 * (velocity_after_impulse.Z + velocity.Z)};
+        result.Working.PositionX += effective_velocity.X * InDeltaSeconds;
+        result.Working.PositionY += effective_velocity.Y * InDeltaSeconds;
+        result.Working.PositionZ += effective_velocity.Z * InDeltaSeconds;
+        result.EffectiveVelocity = effective_velocity;
+
+        // 5.10 量化回写。
+        result.State.PositionX = QuantizePosition(result.Working.PositionX);
+        result.State.PositionY = QuantizePosition(result.Working.PositionY);
+        result.State.PositionZ = QuantizePosition(result.Working.PositionZ);
+
+        const double speed{GetSpeed(result.Working)};
+        result.State.Speed = QuantizeSpeed(speed);
+        if (speed > 0.0)
+        {
+            result.State.DirectionX = QuantizeDirectionAxis(velocity.X / speed);
+            result.State.DirectionY = QuantizeDirectionAxis(velocity.Y / speed);
+            result.State.DirectionZ = QuantizeDirectionAxis(velocity.Z / speed);
+        }
+        result.State = NormalizeDirection(result.State);
+
+        // 周期重锁：只作用于速率与角速度，位置不受影响。
+        RelockInput relock_input{};
+        relock_input.WorkingSpeed = speed;
+        relock_input.WorkingYawRate = DequantizeYawRate(InInput.State.YawRate);
+        relock_input.TickIndex = InInput.StepIndex;
+        result.State = RelockDown(result.State, relock_input);
+
+        // 误差反馈残差：工位值与反量化后的规范化状态之差，恒小于一个量子。
+        result.Working.PositionResidualX = result.Working.PositionX - DequantizePosition(result.State.PositionX);
+        result.Working.PositionResidualY = result.Working.PositionY - DequantizePosition(result.State.PositionY);
+        result.Working.PositionResidualZ = result.Working.PositionZ - DequantizePosition(result.State.PositionZ);
+
+        const VelocityVector quantized_velocity{GetVelocity(result.State)};
+        result.Working.VelocityResidualX = result.Working.VelocityX - quantized_velocity.X;
+        result.Working.VelocityResidualY = result.Working.VelocityY - quantized_velocity.Y;
+        result.Working.VelocityResidualZ = result.Working.VelocityZ - quantized_velocity.Z;
+        return result;
+    }
 }  // namespace
 
 namespace Cbl::Kernel::Impulse
@@ -74,7 +181,7 @@ namespace Cbl::Kernel::Impulse
         }
 
         const double delta_seconds{GetDeltaSeconds(InInput.Delta)};
-        Numeric::WorkingState& working{result.Working};
+        Numeric::WorkingState working{result.Working};
         LoadFromCanonical(InInput.State, working);
 
         State::VelocityVector velocity{};
@@ -98,74 +205,36 @@ namespace Cbl::Kernel::Impulse
         velocity.X += projected.X / mass;
         velocity.Y += projected.Y / mass;
         velocity.Z += projected.Z / mass;
-        const State::VelocityVector velocity_after_impulse{velocity};
 
-        // 5.1 介质项：重力是**持续加速度**，按 dt 积分（介质其余项留给 M0-B）。
-        const double sustained_acceleration_z{-InInput.Medium.Gravity};
-        velocity.Z += sustained_acceleration_z * delta_seconds;
+        return IntegrateAfterImpulse(InInput, working, delta_seconds, velocity);
+    }
 
-        // 隐式线性阻尼 v ← v / (1 + k·dt)：大 dt 下不发散。
-        const double damping{InInput.Medium.LinearDamping * delta_seconds};
-        if ((damping > 0.0) && std::isfinite(damping))
+    StepResult StepAuthorized(const StepInput& InInput) noexcept
+    {
+        StepResult result{};
+        result.State = InInput.State;
+        result.Working = InInput.Working;
+
+        const double mass{Fixed::DequantizeMass(InInput.State.MassGram)};
+        if (!(mass > 0.0) || !std::isfinite(mass))
         {
-            velocity = ScaleVelocity(velocity, 1.0 / (1.0 + damping));
+            return result;
         }
 
-        working.VelocityX = velocity.X;
-        working.VelocityY = velocity.Y;
-        working.VelocityZ = velocity.Z;
+        const double delta_seconds{GetDeltaSeconds(InInput.Delta)};
+        Numeric::WorkingState working{result.Working};
+        LoadFromCanonical(InInput.State, working);
 
-        // 5.6 位置积分：p += ½·(v_冲量后 + v_末)·dt。
-        //
-        // 梯形起点必须是**冲量之后**的速度：冲量在步首瞬时生效，它贡献的是 v_impulse·dt，
-        // 而不是 ½·Δv·dt（用步前速度会让冲量项带上 ½·Δv·dt 的一阶误差，并重新依赖更新率）。
-        // 恒定加速度下该式解析精确：p = v_impulse·dt + ½·a·dt²，故结果与物理更新率无关。
-        // 三项各自的物理归属（三者之和恒为 v_eff·dt）：
-        //   ① 瞬时冲量   → v_impulse·dt          （冲量在步首生效，贡献整步位移）
-        //   ② 持续加速度 → ½·a·dt²               （等价于 ½·(v_持续后 − v_impulse)·dt）
-        //   ③ 线性阻尼   → ½·(v_末 − v_持续后)·dt （隐式因子的梯形修正）
-        // 因此该式对①②**解析精确**（恒定加速度下与 Verlet 形式 p = v·dt + ½a·dt² 恒等），
-        // 对③二阶且无条件稳定。梯形起点必须是"冲量后"速度：用步前速度会让冲量项带上
-        // ½·Δv·dt 的一阶误差，并重新依赖物理更新率。
-        const State::VelocityVector effective_velocity{0.5 * (velocity_after_impulse.X + velocity.X),
-                                                       0.5 * (velocity_after_impulse.Y + velocity.Y),
-                                                       0.5 * (velocity_after_impulse.Z + velocity.Z)};
-        working.PositionX += effective_velocity.X * delta_seconds;
-        working.PositionY += effective_velocity.Y * delta_seconds;
-        working.PositionZ += effective_velocity.Z * delta_seconds;
-        result.EffectiveVelocity = effective_velocity;
+        State::VelocityVector velocity{};
+        velocity.X = working.VelocityX;
+        velocity.Y = working.VelocityY;
+        velocity.Z = working.VelocityZ;
 
-        // 5.10 量化回写。
-        result.State.PositionX = Fixed::QuantizePosition(working.PositionX);
-        result.State.PositionY = Fixed::QuantizePosition(working.PositionY);
-        result.State.PositionZ = Fixed::QuantizePosition(working.PositionZ);
+        // 冲量已由调用方按通道投影：主动通道过 §7.1，被动约束反力不受预算约束。
+        velocity.X += InInput.Impulse.X / mass;
+        velocity.Y += InInput.Impulse.Y / mass;
+        velocity.Z += InInput.Impulse.Z / mass;
 
-        const double speed{Numeric::GetSpeed(working)};
-        result.State.Speed = Fixed::QuantizeSpeed(speed);
-        if (speed > 0.0)
-        {
-            result.State.DirectionX = Fixed::QuantizeDirectionAxis(velocity.X / speed);
-            result.State.DirectionY = Fixed::QuantizeDirectionAxis(velocity.Y / speed);
-            result.State.DirectionZ = Fixed::QuantizeDirectionAxis(velocity.Z / speed);
-        }
-        result.State = State::NormalizeDirection(result.State);
-
-        // 周期重锁：只作用于速率与角速度，位置不受影响。
-        State::RelockInput relock_input{};
-        relock_input.WorkingSpeed = speed;
-        relock_input.WorkingYawRate = Fixed::DequantizeYawRate(InInput.State.YawRate);
-        relock_input.TickIndex = InInput.StepIndex;
-        result.State = State::RelockDown(result.State, relock_input);
-
-        // 误差反馈残差：工位值与反量化后的规范化状态之差，恒小于一个量子。
-        working.PositionResidualX = working.PositionX - Fixed::DequantizePosition(result.State.PositionX);
-        working.PositionResidualY = working.PositionY - Fixed::DequantizePosition(result.State.PositionY);
-        working.PositionResidualZ = working.PositionZ - Fixed::DequantizePosition(result.State.PositionZ);
-
-        const State::VelocityVector quantized_velocity{State::GetVelocity(result.State)};
-        working.VelocityResidualX = working.VelocityX - quantized_velocity.X;
-        working.VelocityResidualY = working.VelocityY - quantized_velocity.Y;
-        working.VelocityResidualZ = working.VelocityZ - quantized_velocity.Z;
-        return result;
+        return IntegrateAfterImpulse(InInput, working, delta_seconds, velocity);
     }
 }  // namespace Cbl::Kernel::Impulse

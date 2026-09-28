@@ -16,7 +16,10 @@ cbl_link_googletest(CBLFrameworkTests)
 if(CBL_BUILD_KERNEL)
     add_executable(CBLKernelTests
         authority/AuthorityArbitrationTest.cpp
+        contact/ContactBudgetTest.cpp
         contact/ContactContractTest.cpp
+        contact/ImpulseSolveTest.cpp
+        contact/PeerCouplingTest.cpp
         contact/PodPaddingTest.cpp
         contact/SlideTest.cpp
         contact/SupportFrameTest.cpp

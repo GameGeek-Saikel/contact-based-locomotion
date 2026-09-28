@@ -19,7 +19,7 @@ ctest --test-dir build/out/dev --output-on-failure
 固定 60 Hz 物理率（四档提交率同值）的黄金向量、回放、回滚与误差预算都在 `CBLKernelTests` 里；`KernelConstraints`
 是一条 `cmake -P` 静态检查，覆盖禁用构造与文件头约定；`SourcePatterns` 是一条 PowerShell 源码模式扫描（`[[nodiscard]] void`、死常量）。
 
-## 2. 测试清单（截至 M0-B/B4：226 条 = 内核 218 + 框架 6 + KernelConstraints 1 + SourcePatterns 1）
+## 2. 测试清单（截至 M0-B/B5：260 条 = 内核 252 + 框架 6 + KernelConstraints 1 + SourcePatterns 1）
 
 | 套件 | 文件 | 覆盖 |
 |---|---|---|
@@ -39,9 +39,12 @@ ctest --test-dir build/out/dev --output-on-failure
 | `AuthorityArbitration` | `test/authority/AuthorityArbitrationTest.cpp` | 授权布局（44 B，含 `budgetScope`）与量化往返（功率 1/1024 W、速率 1/65536 m/s、时间轴 1/2^20 s）；**§10.3 四条裁决规则**：排序键 (priority 降序, actId 升序) 与平局、四种合成模式的声明与透传、`Own`/`SharedAir`/`VMaxOnly`/`None` 预算与 `vMax` 归属、**高优先级取消低优先级发力授权（输出只留一个 `Own`）**；四项输入一致性校验正反例（线/角归属唯一、门控匹配、`Own` 预算唯一）；**5 种输入顺序输出折叠哈希逐位一致**（规范 §5.2 D4）；非法输入（空指针、计数越界、缓冲不足、actId 重复、预算与归属不匹配、非法归属/合成/门控/预算域/相位）；priority 极端值不拒绝只置诊断位；单次遍历探针 `InputTouches == 候选数`；两次运行哈希一致 |
 | `ConformanceKit` | `test/ecs/ConformanceKitTest.cpp` | AoS / 紧凑字节 / 分块三种存储形状结果逐位一致；重复脚本确定性 |
 | `ContactContract` | `test/contact/ContactContractTest.cpp` | 布局冻结与 `GetSnapshotBytesFor` 容量换算、四类量子边界与饱和、扁平热/冷池的段连续性与缓存局部性、两级确定性溢出（actor 内满 KeepDeepest / 全局池满拒绝）、`ResetSnapshot` 只清已用范围、**与写入顺序无关的 `ContentHash` 且池段按 actorId 规范化（升序/降序/交错/分块乱序逐位相同）**、**垃圾填充（0xCD/0xAB）下的整字节确定性**与未用池尾/Reserved 全零、`MaxStepHeight` 的 uint32 运行期回归守卫、宿主约定与伪向量 det 方向一致性、空快照对 `Impulse::Step` 零扰动、快照校验与容量边界 |
-| `PodPadding` | `test/contact/PodPaddingTest.cpp` | **垃圾背景（0xCD / 0xAB）填充守卫**：对 `SweepHit`/`SlideCommand`/`SlideConfig`/`SlideState`/`SlideResult`/`SlideLedgerEntry`/`DisplacementLedger`/`TeleportEvent`/`TeleportResult`/`SupportFrame`/`TractionBasis`/`ContactHot`/`ContactCold`/`ContactKey`/`ActorContactIndex`/`SnapshotCapacity`/`AuthorityGrant`/`LocomotionTimeline` 逐个用聚合初始化在垃圾背景上构造同一内容，断言 `memcmp == 0` 并打印首个差异偏移；同一内容 ⇒ 逐位相同字节的契约不再依赖编译器（clang-cl 23.1.2 曾暴露 `SweepHit`/`SlideState` 对齐空洞） |
+| `PodPadding` | `test/contact/PodPaddingTest.cpp` | **垃圾背景（0xCD / 0xAB）填充守卫**：对 `SweepHit`/`SlideCommand`/`SlideConfig`/`SlideState`/`SlideResult`/`SlideLedgerEntry`/`DisplacementLedger`/`TeleportEvent`/`TeleportResult`/`SupportFrame`/`TractionBasis`/`ContactHot`/`ContactCold`/`ContactKey`/`ActorContactIndex`/`SnapshotCapacity`/`AuthorityGrant`/`LocomotionTimeline`/`BudgetPoint`/`TractionAccount`/`ContactBudget`/`ContactBudgetConfig`/`ThrustLimit`/`ContactSolveConfig`/`ContactWrench`/`ContactLedger`/`ContactSolveInput`/`ContactSolveResult`/`PeerBodyState`/`PeerEdge`/`PeerCouplingInput`/`PeerEdgeCorrection`/`PeerBodyCorrection`/`PeerCouplingResult`（共 34 个）逐个用聚合初始化在垃圾背景上构造同一内容，断言 `memcmp == 0` 并打印首个差异偏移；同一内容 ⇒ 逐位相同字节的契约不再依赖编译器（clang-cl 23.1.2 曾暴露 `SweepHit`/`SlideState` 对齐空洞；B5 又暴露 `SupportPolicy` 偏移 1 与 `SupportContext` 尾 4 字节的对齐空洞，已用显式 `Reserved` 字段吸收，布局与尺寸不变） |
 | `SupportFrame` | `test/contact/SupportFrameTest.cpp` | 布局冻结、N11 聚合法线不越锥（平面输入逐位等于法线）、N12 可解释可回放、N14 微法线噪声稳定、N15 坡度滑落与 `OneWay` 相对速度门控、支撑多边形顶点/面积、迟滞进入/退出与无状态两帧上限、输入顺序置换逐位一致、动态支撑的支撑质量与牵引基 |
 | `Slide` | `test/contact/SlideTest.cpp` | 布局冻结；无命中直行；单面投影与双面楔形两次滑动；**τ 语义**（命中在 1/4 ⇒ 前半段按 τ、后半段按 1−τ，逐位数值断言）；**薄墙 + 8 m/s @60 Hz（13.3 cm/帧）无隧穿**（停在墙前并记录裁剪）；台阶 `MaxStepHeight` 内抬升一次、超限回退沿斜面滑走；去穿透 ≤ `MaxRecoverySpeed·dt` 有界收敛不超调；同一命中序列逐位一致；`MaxSlides` 边界（0/1/越容量钳制）与超限裁剪 + `SlideLimitReached`；**扫掠次数 == 账本计数（A-2）**；`TeleportEvent` 置位 / 重钳制 / 拒绝 / `speedPolicy` 保持或清零 |
+| `ContactBudget` | `test/contact/ContactBudgetTest.cpp` | 布局冻结；**§9.4 两种法向力模型**（`StaticallyDeterminate` 每点 `N_k = m·g`、`LoadShare` 每点 `m·g/C` 且余数按 `ContactKey` 升序补齐、`Σ N_k` 严格等于 `m·g`）；两帧迟滞（新接触延后一帧、`(now, previous)` 混合参与集）；`OneWay` 相对速度门控与缺角色速度的保守剔除；材质摩擦表 ⇒ `F_traction = Σ μ_k·N_k`（缺失时中性占位 1.0）；牵引消耗记账（`F_acc`/`F_slope`/`F_lat`/`R_medium`、`Remaining`、超预算位）；输入顺序置换逐位一致 |
+| `ImpulseSolve` | `test/contact/ImpulseSolveTest.cpp` | 布局冻结；**两通道：主动（grant 授权冲量，过 §7.1）与被动（法向 + 摩擦约束反力，不过预算）**；摩擦锥恰好饱和在 `\|J_t\| = μ·Jn` 与锥内摩擦抵消相对切向速度；执行器上限 `F_max·dt`；`α` 使主动通道 `ΔE(αJ) = P·dt`；**制动分支只作用于主动通道**（`α = 0` 吃主动、被动支撑保留）；**`P = 0` 且无授权时被动支撑照旧生效**（静止站姿不下落）；**两通道之和 == `JInt` == 账本 `TotalImpulse`，账本只记主动通道能耗**；`ContactWrench` 的 `T = Σ r_k × J_k` 与两通道分量自洽；**按 `ContactKey` 升序的确定性归约**（段内顺序置换后结果逐位相同）；移动平台表面速度语义（被带走、不吸附）；门控只作用于主动通道；**回归锁：空接触路径（null 快照 / actor 无接触）与 `Impulse::Step` 逐位相同（30 步滚动哈希）** |
+| `PeerCoupling` | `test/contact/PeerCouplingTest.cpp` | 布局冻结；M1 位置修正冻结；**M2 对称分担且修正逐位互为相反数**；**`swap(A,B)` 与任意边输入顺序逐位相同**；**N19 位置外推开关**（预测位置 `x(t−1)+v·dt`、不改变速度、不注入能量——红线 D13）；推测性非穿透投影（`margin = \|v_rel\|·dt + skin`）；**N21 高速对向误差有界 + 急停失效检测只退化该对**；M3 同 tick 声明的对 |
 | `Replay` | `test/consistency/ReplayTest.cpp` | 重复运行哈希序列一致、交错 == 串行、回放帧字节往返与容量校验 |
 | `Rollback` | `test/consistency/RollbackTest.cpp` | 快照 → 前进 → 回滚 → 重放逐位一致 |
 | `TickRateMatrix` | `test/consistency/TickRateMatrixTest.cpp` | 提交率与调用分组都不改变轨迹、每物理步能量账本 |
@@ -86,8 +89,14 @@ ctest --test-dir build/out/dev --output-on-failure
 | §4 步骤 5.7 | collide-and-slide 位移（宿主扫掠 + 状态机） | ✅ 无命中直行、单面/双面投影滑行、τ 子步、薄墙无隧穿、`MaxSlides` 超限有界裁剪（`SlideTest`） |
 | §4 步骤 5.8 | `TeleportEvent` 置位 + 终点校验 + 重钳制 | ✅ 宿主给出终点结论，内核确定性应用；`Blocked` 不静默传送、`Reset` 规范化回写（`SlideTest`） |
 | §14.1 A-2 | 碰撞查询与扫掠次数可测 | ✅ `DisplacementLedger::SweepCount` 恒等于宿主扫掠次数，`SlideTest` 实测一致 |
-| 逐位可比（N10 / M1 接触日志） | 同一内容 ⇒ 逐位相同字节（无隐式填充） | ✅ `PodPaddingTest` 垃圾背景 0xCD/0xAB 枚举 18 个 POD；`ContactContract` 对快照做整字节确定性；clang-cl 23.1.2 门禁 0 告警 |
+| 逐位可比（N10 / M1 接触日志） | 同一内容 ⇒ 逐位相同字节（无隐式填充） | ✅ `PodPaddingTest` 垃圾背景 0xCD/0xAB 枚举 34 个 POD；`ContactContract` 对快照做整字节确定性；clang-cl 23.1.2 门禁 0 告警 |
 | §7.1 | 能量预算投影 | ✅ 恰好用尽 / 刹车归零 |
+| §4 步骤 5.3 | `ContactBudget`：`perPoint`/`N_total`/`F_traction`/两模型/迟滞 | ✅ 两模型 `N_k` 与 `Σ N_k` 语义、两帧迟滞、牵引记账（`ContactBudgetTest`） |
+| §4 步骤 5.4 | `J_int = Σ J_k`（执行器上限 + 摩擦锥） | ✅ 锥恰好 `μ·Jn` 饱和、`F_max·dt` 上限、按 `ContactKey` 升序确定性归约（`ImpulseSolveTest`） |
+| §4 步骤 5.5 | 接触冲量接入能量预算投影 | ✅ **只约束主动通道**：`SolveContacts` 对 grant 授权冲量调 `ProjectEnergy`（制动优先），被动约束反力不投影；两通道交给 `StepAuthorized`（与 `Step` 除投影外逐位相同）；空接触路径与 `Step` 逐位相同 |
+| §9.4 / §9.5 | 接触驱动型的牵引预算与消耗源 | ✅ `F_traction = Σ μ_k·N_k` 与四类消耗记账；无接触型不产生预算（调用方不给接触即可） |
+| §9.9 / §15.2 | 力旋量加总与分配 | ✅ `ContactWrench { J, T }` 并区分 `JActive`/`JPassive` 与 `TActive`/`TPassive`，`TPassive = Σ r_k × J_k` 绕调用方给出的质心 |
+| D13 / N19–N21 | 对等耦合三档与「位置可推演、速度不可」 | ✅ M1/M2/M3、对称分担、推测性接触、失效检测（`PeerCouplingTest`）；结果类型无任何速度字段 |
 | §7.2 | 量化表 | ✅ 最坏全偏置 = tick 数 × 量子；随机游走列差异已记录 |
 | §7.3 | 积分器精度 | ✅ 解析解 490.5 m（Verlet；规范 §7.3 的 491.3175 m 是旧半隐式欧拉口径，已修订） |
 | §7.5 / S6 | 搜索器攻击 | ⚠️ 裁剪版（无授权不加速 + 账本上界）；完整搜索属 M0-B |
@@ -100,7 +109,7 @@ ctest --test-dir build/out/dev --output-on-failure
 
 ## 4. CI 门禁
 
-`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 226 条测试（内核 218 + 框架 6 + `KernelConstraints` 1 + `SourcePatterns` 1），其中额外显式跑了一步
+`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 260 条测试（内核 252 + 框架 6 + `KernelConstraints` 1 + `SourcePatterns` 1），其中额外显式跑了一步
 **Fixed-point golden vectors**：定点路径全程整数，黄金向量在 ubuntu / windows / macos 上必须逐位一致，
 这就是跨平台一致性的外部证据（日志里会打印四档提交率的哈希；同总时长下四者相等）。
 

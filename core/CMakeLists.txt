@@ -7,6 +7,9 @@
 
 add_library(CBLKernel STATIC
     src/authority/AuthorityGrant.cpp
+    src/contact/ContactBudget.cpp
+    src/contact/ImpulseSolve.cpp
+    src/contact/PeerCoupling.cpp
     src/contact/Slide.cpp
     src/contact/SupportFrame.cpp
     src/consistency/HashBytes.cpp

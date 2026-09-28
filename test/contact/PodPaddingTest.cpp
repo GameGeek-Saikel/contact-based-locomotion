@@ -25,7 +25,10 @@
 
 #include <cbl/authority/AuthorityGrant.h>
 #include <cbl/contact/CollisionSnapshot.h>
+#include <cbl/contact/ContactBudget.h>
 #include <cbl/contact/ContactTypes.h>
+#include <cbl/contact/ImpulseSolve.h>
+#include <cbl/contact/PeerCoupling.h>
 #include <cbl/contact/Slide.h>
 #include <cbl/contact/SupportFrame.h>
 
@@ -135,5 +138,36 @@ namespace Cbl::Kernel::Tests
     {
         ExpectNoImplicitPadding<Authority::AuthorityGrant>("AuthorityGrant");
         ExpectNoImplicitPadding<Authority::LocomotionTimeline>("LocomotionTimeline");
+    }
+
+    // 接触预算（B5）：逐点条目、牵引记账、预算与配置。
+    TEST(PodPadding, ContactBudgetTypes)
+    {
+        ExpectNoImplicitPadding<Contact::BudgetPoint>("BudgetPoint");
+        ExpectNoImplicitPadding<Contact::TractionAccount>("TractionAccount");
+        ExpectNoImplicitPadding<Contact::ContactBudget>("ContactBudget");
+        ExpectNoImplicitPadding<Contact::ContactBudgetConfig>("ContactBudgetConfig");
+    }
+
+    // 接触冲量求解（B5）：上限、配置、力旋量、账本、输入与结果。
+    TEST(PodPadding, ImpulseSolveTypes)
+    {
+        ExpectNoImplicitPadding<Contact::ThrustLimit>("ThrustLimit");
+        ExpectNoImplicitPadding<Contact::ContactSolveConfig>("ContactSolveConfig");
+        ExpectNoImplicitPadding<Contact::ContactWrench>("ContactWrench");
+        ExpectNoImplicitPadding<Contact::ContactLedger>("ContactLedger");
+        ExpectNoImplicitPadding<Contact::ContactSolveInput>("ContactSolveInput");
+        ExpectNoImplicitPadding<Contact::ContactSolveResult>("ContactSolveResult");
+    }
+
+    // 对等耦合（B5）：actor 状态、边、输入、逐边/逐 actor 结果与汇总。
+    TEST(PodPadding, PeerCouplingTypes)
+    {
+        ExpectNoImplicitPadding<Contact::PeerBodyState>("PeerBodyState");
+        ExpectNoImplicitPadding<Contact::PeerEdge>("PeerEdge");
+        ExpectNoImplicitPadding<Contact::PeerCouplingInput>("PeerCouplingInput");
+        ExpectNoImplicitPadding<Contact::PeerEdgeCorrection>("PeerEdgeCorrection");
+        ExpectNoImplicitPadding<Contact::PeerBodyCorrection>("PeerBodyCorrection");
+        ExpectNoImplicitPadding<Contact::PeerCouplingResult>("PeerCouplingResult");
     }
 }  // namespace Cbl::Kernel::Tests

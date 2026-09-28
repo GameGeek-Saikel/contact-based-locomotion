@@ -1692,6 +1692,37 @@ ApplyTeleport(state, TeleportEvent, world) -> TeleportResult
 - §4 步骤 5.8 / §16.4 的 `ApplyTeleport(state, TeleportEvent, world)` 需要几何世界，与内核零几何冲突：本仓库改为
   宿主预查询终点并把结论（`Clear` / `Clamped` + `ClampedTo` / `Blocked`）写入事件，内核只做确定性应用
   （`Blocked` 绝不静默传送、`Reset` 走一遍规范化回写），待规范补写。
+- **B5 补充（接触预算 / 冲量求解 / 对等耦合）**：
+  - §9.4 未给**力量子**：本仓库取 1/1024 N（`ContactBudget.h` 的 `ForceFractionBits = 10`），
+    换算只发生在每 tick 的配置入口，分配本身全程整数。待规范补写。
+  - §9.4 的**迟滞**语义由本仓库定义为「参与集的变化需要两帧确认」（与 §9.7 的去抖 2 帧同口径，
+    由 `HysteresisSteps` 控制，≤1 即关闭），且**不引入持久状态**（上一帧接触段由调用方传入）。待规范补写。
+  - §9.4 的两种法向力模型语义在实现中写死为：`StaticallyDeterminate` **每点承担全重**（`N_total = C·m·g`）、
+    `LoadShare` **按份额分摊**（`N_total = m·g`，余数按 `ContactKey` 升序补给前 r 个点使 Σ 严格相等）。待规范确认。
+  - §9.4 / §9.9 的**摩擦锥量纲**必须写清是**力还是冲量**：§9.4 的 `N_k` 是力（`m·g`），§9.9 却写作
+    `|J_t| ≤ μ·N_k`（力与冲量混用）。本仓库统一按**冲量口径**实现：`Jn_k ≤ N_k·dt` 且 `|Jt_k| ≤ μ_k·Jn_k`
+    （即 `μ_k·N_k·dt`）。请勿再按 `|J_t| ≤ μ·N_k`（力）实现。待规范澄清。
+  - §9.4 的 `perPoint` 未含表面速度；求解层需要它来做相对速度摩擦，因此按 `ContactKey` 回查
+    `ContactCold::SurfaceVelocity`。§9.9 的 `J_k` 还需要**执行器上限表**（§9.2 的 `SubBody::F_max`），
+    本仓库以 `ThrustLimit{ProbeIndex, MaxForceNewtons}` 由调用方给出，**上限 ≤ 0 表示不限**。待规范补写。
+  - §9.9 的 C ≥ 4 **接触 QP**（附录 B4 的下采样率）本层未实现：`SolveContacts` 是 §9.9 表 C ≤ 3 一栏的
+    O(C) 直接加总 + 逐点锥投影，C 较大时仍是同一确定性路径；QP 与下采样率仍待定。
+  - **§7.1 需明确「功率预算只约束主动发力，不约束接触 / 支撑反力」**：约束反力做的是非穿透约束，不消耗角色
+    功率预算；把法向支撑按 α 缩放甚至归零会让角色掉穿地面（破坏 N1 无穿透），制动分支同理只能吃掉主动通道。
+    本仓库已把接触求解拆成 **`JActive`（grant 授权冲量，过 §7.1，含制动优先）** 与 **`JPassive`（法向 + 摩擦
+    约束反力，只受 `Jn ≥ 0`、`|Jt| ≤ μ·Jn`、执行器上限）**，两者之和交给不投影的 `Impulse::StepAuthorized`
+    （与 `Step` 除投影外逐位相同）。待规范补写该条。
+  - §15.2 的 `ContactWrench { J, T }` 未给力矩的参考点：本仓库由调用方以 `ContactSolveConfig::ComX/Y/Z`
+    给出质心，`T = Σ r_k × J_k` 绕该点。
+  - §16.3 的依赖方向据此修订：`contact/ImpulseSolve` 依赖 `impulse`（`ProjectEnergy` / `Step` /
+    `StepAuthorized`）与 `authority`（`AuthorityGrant::GateMask` 门控）；`ContactBudget` / `PeerCoupling`
+    不含这两条边。门控语义为「没有已仲裁且开启的 grant ⇒ **主动通道**不发力（无授权不加速），被动支撑照常」。
+    待规范补写。
+  - 计划 §3 的 **D13 / N19–N21**（对等耦合三档）在规范正文中未出现：本仓库把「位置外推」落成
+    `PeerBodyCorrection` 的预测位置与失效误差，以及 `|v_rel|·dt + skin` 的推测边距（内核零几何，
+    几何留在宿主）；修正只作用于位置、结果类型不含任何速度字段。待规范补写该层的正式条款。
+  - `SupportPolicy`（`Reaction` 与 `MaxSlopeCosRaw` 之间）与 `SupportContext`（尾部 4 字节）原有
+    **隐式对齐空洞**，由 B5 的 `PodPadding` 守卫发现；已补显式 `Reserved` 字段吸收，布局与尺寸不变。
 
 ---
 
