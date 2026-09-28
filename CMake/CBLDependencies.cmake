@@ -46,4 +46,8 @@ if(CBL_INSTALL)
         "${CBL_VENDOR_DIR}/xxHash/xxhash.h"
         "${CBL_VENDOR_DIR}/xxHash/xxh3.h"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Cbl/vendor/xxHash")
+    # 许可全文随安装树一起分发：Boost 1.0 要求「源代码副本必须附带许可证」，
+    # BSD-2-Clause 要求保留版权声明与许可文本。安装树里只有头文件，这里补上对应文本。
+    install(FILES "${CBL_VENDOR_DIR}/cnl/LICENSE_1_0.txt" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Cbl/vendor/cnl")
+    install(FILES "${CBL_VENDOR_DIR}/xxHash/LICENSE.txt" DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Cbl/vendor/xxHash")
 endif()
