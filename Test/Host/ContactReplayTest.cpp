@@ -157,7 +157,7 @@ namespace Cbl::Tests
             batch.ActorId[index] = index;
             batch.ProbeIndex[index] = index;
             batch.Role[index] = Contacts::ProbeRole::ContactProbe;
-            batch.ShapeKind[index] = Contacts::ShapeKind::Sphere;
+            batch.ShapeKinds[index] = Contacts::ShapeKind::Sphere;
             batch.Radius[index] = HostGeometry::SaturateToInt32(ProbeRadiusRaw);
             batch.PositionX[index] = RawMeters(static_cast<std::int64_t>(index) * 2);
             batch.PositionY[index] = 0;
@@ -165,7 +165,7 @@ namespace Cbl::Tests
             batch.PreviousPositionX[index] = batch.PositionX[index];
             batch.PreviousPositionY[index] = 0;
             batch.PreviousPositionZ[index] = RawQuarter(1);
-            batch.QueryKind[index] = Contacts::QueryKind::Overlap;
+            batch.QueryKinds[index] = Contacts::QueryKind::Overlap;
         }
 
         Contacts::CollisionSnapshot first{};

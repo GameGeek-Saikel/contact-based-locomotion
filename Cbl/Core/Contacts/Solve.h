@@ -110,7 +110,7 @@ namespace Cbl::Kernel::Contacts
         double DefaultMaxForceNewtons{0.0};
 
         /** 门控判定的接触类别。 */
-        ContactKind ContactKind{ContactKind::FootToe};
+        ContactKind Kind{ContactKind::FootToe};
 
         /** 门控判定的时间轴相位。 */
         Locomotion::TimelinePhase Phase{Locomotion::TimelinePhase::Impulse};
@@ -122,7 +122,7 @@ namespace Cbl::Kernel::Contacts
 
     static_assert(Math::HasSizeAndAlign<ContactSolveConfig, 112U, 8U>(), "求解配置必须是 112 字节，按 8 字节对齐");
     static_assert(offsetof(ContactSolveConfig, DeltaSeconds) == 56U, "字段偏移被冻结");
-    static_assert(offsetof(ContactSolveConfig, ContactKind) == 104U, "字段偏移被冻结");
+    static_assert(offsetof(ContactSolveConfig, Kind) == 104U, "字段偏移被冻结");
     static_assert(offsetof(ContactSolveConfig, Phase) == 105U, "字段偏移被冻结");
     static_assert(Math::IsPodContract<ContactSolveConfig>(), "求解配置必须可平凡复制且标准布局");
 

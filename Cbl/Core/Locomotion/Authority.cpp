@@ -214,11 +214,11 @@ namespace Cbl::Kernel::Locomotion
 
     AuthorityError ValidateGate(const AuthorityGrant& InGrant) noexcept
     {
-        if (static_cast<std::uint8_t>(InGrant.GateKind) >= static_cast<std::uint8_t>(GateKind::Count))
+        if (static_cast<std::uint8_t>(InGrant.Gate) >= static_cast<std::uint8_t>(GateKind::Count))
         {
             return AuthorityError::InvalidGateKind;
         }
-        if (InGrant.GateKind == GateKind::Respect)
+        if (InGrant.Gate == GateKind::Respect)
         {
             if (InGrant.GateMask == 0U)
             {
@@ -257,7 +257,7 @@ namespace Cbl::Kernel::Locomotion
             return AuthorityError::InvalidTimelinePhase;
         }
 
-        if (InGrant.GateKind == GateKind::Always)
+        if (InGrant.Gate == GateKind::Always)
         {
             OutOpen = true;
             return AuthorityError::None;

@@ -244,7 +244,7 @@ namespace Cbl::Tests
         OutBatch.ActorId[0] = 0U;
         OutBatch.ProbeIndex[0] = InProbeIndex;
         OutBatch.Role[0] = HostGeometry::Contacts::ProbeRole::ContactProbe;
-        OutBatch.ShapeKind[0] = InShape;
+        OutBatch.ShapeKinds[0] = InShape;
         OutBatch.Radius[0] = HostGeometry::SaturateToInt32(InRadiusRaw);
         OutBatch.CapsuleHalfHeight[0] = HostGeometry::SaturateToInt32(InCapsuleHalfHeightRaw);
         OutBatch.PositionX[0] = InTo.X;
@@ -253,7 +253,7 @@ namespace Cbl::Tests
         OutBatch.PreviousPositionX[0] = InFrom.X;
         OutBatch.PreviousPositionY[0] = InFrom.Y;
         OutBatch.PreviousPositionZ[0] = InFrom.Z;
-        OutBatch.QueryKind[0] = InQueryKind;
+        OutBatch.QueryKinds[0] = InQueryKind;
     }
 
     /** @return actor 0 段内第一条指定基本操作的热区接触；没有时返回 nullptr。 */

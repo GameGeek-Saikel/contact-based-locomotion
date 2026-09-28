@@ -183,7 +183,7 @@ namespace Cbl::Kernel::Bench
                 batch.ActorId[probe] = 0U;
                 batch.ProbeIndex[probe] = probe;
                 batch.Role[probe] = Contacts::ProbeRole::ContactProbe;
-                batch.ShapeKind[probe] = Contacts::ShapeKind::Sphere;
+                batch.ShapeKinds[probe] = Contacts::ShapeKind::Sphere;
                 batch.Radius[probe] = static_cast<std::int32_t>(ProbeRadiusRaw);
                 batch.PositionX[probe] = center.X + layout[probe].X;
                 batch.PositionY[probe] = center.Y + layout[probe].Y;
@@ -191,7 +191,7 @@ namespace Cbl::Kernel::Bench
                 batch.PreviousPositionX[probe] = batch.PositionX[probe];
                 batch.PreviousPositionY[probe] = batch.PositionY[probe];
                 batch.PreviousPositionZ[probe] = batch.PositionZ[probe];
-                batch.QueryKind[probe] = Contacts::QueryKind::Overlap;
+                batch.QueryKinds[probe] = Contacts::QueryKind::Overlap;
             }
             (void)Geometry::FillSnapshotFromProbeBatch(InWorld, batch, InOutActor.Current);
 

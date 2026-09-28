@@ -78,7 +78,7 @@ namespace Cbl::Tests
             grant.VMaxRaw = 65536;
             grant.LinearOwner = OwnerKind::ActId;
             grant.AngularOwner = OwnerKind::None;
-            grant.GateKind = GateKind::Always;
+            grant.Gate = GateKind::Always;
             grant.Accumulate = AccumulateMode::Override;
             grant.BudgetScope = OwnerBudget::SharedAir;
             return grant;
@@ -175,7 +175,7 @@ namespace Cbl::Tests
         EXPECT_EQ(offsetof(AuthorityGrant, Flags), 34U);
         EXPECT_EQ(offsetof(AuthorityGrant, LinearOwner), 36U);
         EXPECT_EQ(offsetof(AuthorityGrant, AngularOwner), 37U);
-        EXPECT_EQ(offsetof(AuthorityGrant, GateKind), 38U);
+        EXPECT_EQ(offsetof(AuthorityGrant, Gate), 38U);
         EXPECT_EQ(offsetof(AuthorityGrant, Accumulate), 39U);
         EXPECT_EQ(offsetof(AuthorityGrant, BudgetScope), 40U);
         EXPECT_EQ(offsetof(AuthorityGrant, PhaseMask), 41U);
@@ -200,7 +200,7 @@ namespace Cbl::Tests
                     static_cast<unsigned long long>(offsetof(AuthorityGrant, Flags)),
                     static_cast<unsigned long long>(offsetof(AuthorityGrant, LinearOwner)),
                     static_cast<unsigned long long>(offsetof(AuthorityGrant, AngularOwner)),
-                    static_cast<unsigned long long>(offsetof(AuthorityGrant, GateKind)),
+                    static_cast<unsigned long long>(offsetof(AuthorityGrant, Gate)),
                     static_cast<unsigned long long>(offsetof(AuthorityGrant, Accumulate)),
                     static_cast<unsigned long long>(offsetof(AuthorityGrant, BudgetScope)),
                     static_cast<unsigned long long>(offsetof(AuthorityGrant, PhaseMask)),
@@ -665,7 +665,7 @@ namespace Cbl::Tests
     TEST(AuthorityRules, GateMatchesContactAndPhase)
     {
         AuthorityGrant grant{MakeGrant(1U, 0)};
-        grant.GateKind = GateKind::Respect;
+        grant.Gate = GateKind::Respect;
         grant.GateMask = ToContactGateBit(ContactKind::FootToe) | ToContactGateBit(ContactKind::Anchor);
         grant.PhaseMask = ToPhaseBit(TimelinePhase::Impulse);
         bool open{false};
@@ -685,7 +685,7 @@ namespace Cbl::Tests
         EXPECT_TRUE(open);
 
         // Always 旁路两个掩码：接触不在掩码里、相位也不在掩码里，仍然恒开。
-        grant.GateKind = GateKind::Always;
+        grant.Gate = GateKind::Always;
         grant.GateMask = 0U;
         grant.PhaseMask = ToPhaseBit(TimelinePhase::Windup);
         EXPECT_EQ(EvaluateGate(grant, ContactKind::Hand, TimelinePhase::Recovery, open), AuthorityError::None);
@@ -697,16 +697,16 @@ namespace Cbl::Tests
         EXPECT_EQ(EvaluateGate(grant, static_cast<ContactKind>(ContactKindCount), TimelinePhase::Windup, open),
                   AuthorityError::InvalidContactKind);
 
-        grant.GateKind = GateKind::Respect;
+        grant.Gate = GateKind::Respect;
         grant.GateMask = 0U;
         EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidContactGate);
         grant.GateMask = static_cast<std::uint16_t>(1U) << ContactKindCount;
         EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidContactGate);
-        grant.GateKind = GateKind::Always;
+        grant.Gate = GateKind::Always;
         grant.PhaseMask = static_cast<std::uint8_t>(1U) << Locomotion::PhaseBitCount;
         EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidPhaseMask);
         grant.PhaseMask = 0U;
-        grant.GateKind = static_cast<GateKind>(9U);
+        grant.Gate = static_cast<GateKind>(9U);
         EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidGateKind);
     }
 
@@ -727,9 +727,9 @@ namespace Cbl::Tests
         EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidAccumulateMode);
         grant.Accumulate = AccumulateMode::Override;
 
-        grant.GateKind = static_cast<GateKind>(9U);
+        grant.Gate = static_cast<GateKind>(9U);
         EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidGateKind);
-        grant.GateKind = GateKind::Always;
+        grant.Gate = GateKind::Always;
 
         grant.BudgetScope = static_cast<OwnerBudget>(9U);
         EXPECT_EQ(ValidateGrant(grant), AuthorityError::InvalidBudgetScope);

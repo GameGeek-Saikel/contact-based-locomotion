@@ -1212,7 +1212,7 @@ namespace Cbl::Host::Geometry
             }
             const KernelRaw3 position{
                 InBatch.PositionX[request], InBatch.PositionY[request], InBatch.PositionZ[request]};
-            if (InBatch.ShapeKind[request] == Contacts::ShapeKind::Capsule)
+            if (InBatch.ShapeKinds[request] == Contacts::ShapeKind::Capsule)
             {
                 const std::int64_t HalfHeight{InBatch.CapsuleHalfHeight[request]};
                 const KernelRaw3 a{position.X, position.Y, position.Z - HalfHeight};
@@ -1224,7 +1224,7 @@ namespace Cbl::Host::Geometry
                 OverlapSphere(InWorld, position, InBatch.Radius[request], contacts);
             }
 
-            if ((InBatch.QueryKind[request] == Contacts::QueryKind::Sweep) && (contacts.Count == 0U))
+            if ((InBatch.QueryKinds[request] == Contacts::QueryKind::Sweep) && (contacts.Count == 0U))
             {
                 // 末端重叠为空时，用本步起点 → 终点的解析扫掠补一条接触（薄墙 / 高速的关键路径）。
                 // 扫掠**按请求的形状**做：胶囊请求按球扫会漏掉轴线两端各约半个胶囊长度。
@@ -1232,7 +1232,7 @@ namespace Cbl::Host::Geometry
                                           InBatch.PreviousPositionY[request],
                                           InBatch.PreviousPositionZ[request]};
                 PrimitiveSweep swept{};
-                if (InBatch.ShapeKind[request] == Contacts::ShapeKind::Capsule)
+                if (InBatch.ShapeKinds[request] == Contacts::ShapeKind::Capsule)
                 {
                     const std::int64_t HalfHeight{InBatch.CapsuleHalfHeight[request]};
                     swept = SweepCapsuleDetailed(InWorld,

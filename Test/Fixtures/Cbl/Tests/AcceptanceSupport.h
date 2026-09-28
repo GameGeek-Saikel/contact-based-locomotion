@@ -165,7 +165,7 @@ namespace Cbl::Tests
             grant.Priority = Locomotion::PriorityNormal;
             grant.Accumulate = Locomotion::AccumulateMode::Override;
             grant.BudgetScope = Locomotion::OwnerBudget::SharedAir;
-            grant.GateKind = Locomotion::GateKind::Respect;
+            grant.Gate = Locomotion::GateKind::Respect;
             grant.GateMask = static_cast<std::uint16_t>(1U << static_cast<std::uint32_t>(Contacts::ContactKind::Wall));
             grant.PhaseMask = 0U;
             switch (InMode)
@@ -173,10 +173,10 @@ namespace Cbl::Tests
                 case 0U:
                     break;
                 case 1U:
-                    grant.GateKind = Locomotion::GateKind::Always;
+                    grant.Gate = Locomotion::GateKind::Always;
                     break;
                 case 2U:
-                    grant.GateKind = Locomotion::GateKind::Always;
+                    grant.Gate = Locomotion::GateKind::Always;
                     grant.BudgetScope = Locomotion::OwnerBudget::Own;
                     grant.BudgetPRaw = 1 << 20;
                     break;
@@ -185,21 +185,21 @@ namespace Cbl::Tests
                     grant.VMaxRaw = 2000000;
                     break;
                 case 4U:
-                    grant.GateKind = Locomotion::GateKind::Always;
+                    grant.Gate = Locomotion::GateKind::Always;
                     grant.BudgetScope = Locomotion::OwnerBudget::SharedAir;
                     grant.BudgetPRaw = 0;
                     break;
                 case 5U:
                     grant.Priority = 2147483647;
-                    grant.GateKind = Locomotion::GateKind::Always;
+                    grant.Gate = Locomotion::GateKind::Always;
                     break;
                 case 6U:
                     grant.GateMask = 0xFFFFU;
                     grant.PhaseMask = 0xFFU;
-                    grant.GateKind = Locomotion::GateKind::Always;
+                    grant.Gate = Locomotion::GateKind::Always;
                     break;
                 default:
-                    grant.GateKind = Locomotion::GateKind::Always;
+                    grant.Gate = Locomotion::GateKind::Always;
                     grant.Accumulate = Locomotion::AccumulateMode::Set;
                     break;
             }

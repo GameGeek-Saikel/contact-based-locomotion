@@ -334,7 +334,7 @@ namespace Cbl::Kernel::Locomotion
 
         OwnerKind AngularOwner{OwnerKind::None};
 
-        GateKind GateKind{GateKind::Respect};
+        GateKind Gate{GateKind::Respect};
 
         AccumulateMode Accumulate{AccumulateMode::Override};
 
@@ -358,7 +358,7 @@ namespace Cbl::Kernel::Locomotion
     static_assert(offsetof(AuthorityGrant, Flags) == 34U, "字段偏移被冻结");
     static_assert(offsetof(AuthorityGrant, LinearOwner) == 36U, "字段偏移被冻结");
     static_assert(offsetof(AuthorityGrant, AngularOwner) == 37U, "字段偏移被冻结");
-    static_assert(offsetof(AuthorityGrant, GateKind) == 38U, "字段偏移被冻结");
+    static_assert(offsetof(AuthorityGrant, Gate) == 38U, "字段偏移被冻结");
     static_assert(offsetof(AuthorityGrant, Accumulate) == 39U, "字段偏移被冻结");
     static_assert(offsetof(AuthorityGrant, BudgetScope) == 40U, "字段偏移被冻结");
     static_assert(offsetof(AuthorityGrant, PhaseMask) == 41U, "字段偏移被冻结");
@@ -509,7 +509,7 @@ namespace Cbl::Kernel::Locomotion
         Math::Detail::WriteLittleEndian(InGrant.Flags, 2U, OutBytes, offset);
         Math::Detail::WriteLittleEndian(static_cast<std::uint8_t>(InGrant.LinearOwner), 1U, OutBytes, offset);
         Math::Detail::WriteLittleEndian(static_cast<std::uint8_t>(InGrant.AngularOwner), 1U, OutBytes, offset);
-        Math::Detail::WriteLittleEndian(static_cast<std::uint8_t>(InGrant.GateKind), 1U, OutBytes, offset);
+        Math::Detail::WriteLittleEndian(static_cast<std::uint8_t>(InGrant.Gate), 1U, OutBytes, offset);
         Math::Detail::WriteLittleEndian(static_cast<std::uint8_t>(InGrant.Accumulate), 1U, OutBytes, offset);
         Math::Detail::WriteLittleEndian(static_cast<std::uint8_t>(InGrant.BudgetScope), 1U, OutBytes, offset);
         Math::Detail::WriteLittleEndian(InGrant.PhaseMask, 1U, OutBytes, offset);

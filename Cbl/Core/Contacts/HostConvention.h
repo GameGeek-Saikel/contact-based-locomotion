@@ -51,7 +51,7 @@ namespace Cbl::Kernel::Contacts
         UpAxis Up{UpAxis::Z};
 
         /** 声明性手性；校验 AxisMap 的行列式符号。 */
-        Handedness Handedness{Handedness::Right};
+        Handedness Chirality{Handedness::Right};
 
         /** 尺度分子：1 宿主单位 = Num/Den 米。 */
         std::int32_t ScaleNumerator{1};
@@ -64,7 +64,7 @@ namespace Cbl::Kernel::Contacts
                   "宿主约定必须是 16 字节（3 + 1 + 1 + 填充 + 2×int32），按 4 字节对齐");
     static_assert(offsetof(HostConvention, AxisMap) == 0U, "字段偏移被冻结");
     static_assert(offsetof(HostConvention, Up) == 3U, "字段偏移被冻结");
-    static_assert(offsetof(HostConvention, Handedness) == 4U, "字段偏移被冻结");
+    static_assert(offsetof(HostConvention, Chirality) == 4U, "字段偏移被冻结");
     static_assert(offsetof(HostConvention, ScaleNumerator) == 8U, "字段偏移被冻结");
     static_assert(offsetof(HostConvention, ScaleDenominator) == 12U, "字段偏移被冻结");
     static_assert(Math::IsPodContract<HostConvention>(), "宿主约定必须可平凡复制且标准布局");
@@ -185,7 +185,7 @@ namespace Cbl::Kernel::Contacts
             return HostConventionError::UpAxisMismatch;
         }
 
-        const std::int32_t expected{InConvention.Handedness == Handedness::Right ? 1 : -1};
+        const std::int32_t expected{InConvention.Chirality == Handedness::Right ? 1 : -1};
         if (GetAxisDeterminant(InConvention) != expected)
         {
             return HostConventionError::HandednessMismatch;

@@ -31,7 +31,7 @@ namespace Cbl::Tests
         for (const SystemDescriptor& descriptor : SystemTable)
         {
             EXPECT_TRUE(descriptor.Deterministic);
-            EXPECT_LT(static_cast<std::uint8_t>(descriptor.Stage), static_cast<std::uint8_t>(Ecs::Stage::Count));
+            EXPECT_LT(static_cast<std::uint8_t>(descriptor.Phase), static_cast<std::uint8_t>(Ecs::Stage::Count));
         }
     }
 
@@ -39,7 +39,7 @@ namespace Cbl::Tests
     {
         const SystemDescriptor* integrate{Ecs::FindSystemDescriptor(SystemId::IntegrateMomentum)};
         ASSERT_NE(integrate, nullptr);
-        EXPECT_EQ(integrate->Stage, Ecs::Stage::Impulse);
+        EXPECT_EQ(integrate->Phase, Ecs::Stage::Impulse);
         EXPECT_NE(integrate->Writes, 0U);
         EXPECT_EQ(Ecs::FindSystemDescriptor(SystemId::None), nullptr);
     }
@@ -47,7 +47,7 @@ namespace Cbl::Tests
     TEST(SystemTable, DuplicateOrderKeyIsRejected)
     {
         std::array<SystemDescriptor, 2U> entries{SystemTable[0], SystemTable[1]};
-        entries[1].Stage = entries[0].Stage;
+        entries[1].Phase = entries[0].Phase;
         entries[1].OrderKey = entries[0].OrderKey;
         entries[1].Id = SystemId::MergeInputSnapshot;
         EXPECT_EQ(ValidateSystemTableEntries(entries.data(), entries.size()), SystemTableError::DuplicateOrderKey);
@@ -106,7 +106,7 @@ namespace Cbl::Tests
         std::size_t count{0U};
         for (const SystemDescriptor& descriptor : SystemTable)
         {
-            if (descriptor.Stage == Ecs::Stage::Impulse)
+            if (descriptor.Phase == Ecs::Stage::Impulse)
             {
                 ImpulseStage[count] = descriptor;
                 ++count;

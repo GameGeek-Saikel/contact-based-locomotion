@@ -59,7 +59,7 @@ namespace Cbl::Kernel::Contacts
 
         ProbeRole Role[MaxProbesPerBatch]{};
 
-        ShapeKind ShapeKind[MaxProbesPerBatch]{};
+        ShapeKind ShapeKinds[MaxProbesPerBatch]{};
 
         /** 球/胶囊半径，1/2^24 m。 */
         std::int32_t Radius[MaxProbesPerBatch]{};
@@ -85,7 +85,7 @@ namespace Cbl::Kernel::Contacts
         /** 本步起点位置 Z，1/2^24 m。 */
         std::int64_t PreviousPositionZ[MaxProbesPerBatch]{};
 
-        QueryKind QueryKind[MaxProbesPerBatch]{};
+        QueryKind QueryKinds[MaxProbesPerBatch]{};
     };
 
     static_assert(Math::HasSizeAndAlign<ProbeRequestBatch, 34312U, 8U>(),
@@ -94,7 +94,7 @@ namespace Cbl::Kernel::Contacts
     static_assert(offsetof(ProbeRequestBatch, ActorId) == 4U, "字段偏移被冻结");
     static_assert(offsetof(ProbeRequestBatch, PositionX) == 9224U, "字段偏移被冻结");
     static_assert(offsetof(ProbeRequestBatch, PreviousPositionX) == 21512U, "字段偏移被冻结");
-    static_assert(offsetof(ProbeRequestBatch, QueryKind) == 33800U, "字段偏移被冻结");
+    static_assert(offsetof(ProbeRequestBatch, QueryKinds) == 33800U, "字段偏移被冻结");
     static_assert(Math::IsPodContract<ProbeRequestBatch>(), "探针批次必须可平凡复制且标准布局");
 
     [[nodiscard]] inline bool IsProbeBatchValid(const ProbeRequestBatch& InBatch) noexcept

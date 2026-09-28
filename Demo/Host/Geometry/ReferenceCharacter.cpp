@@ -101,7 +101,7 @@ namespace Cbl::Host::Geometry
         batch.ActorId[0] = 0U;
         batch.ProbeIndex[0] = 0U;
         batch.Role[0] = Contacts::ProbeRole::ContactProbe;
-        batch.ShapeKind[0] = Contacts::ShapeKind::Sphere;
+        batch.ShapeKinds[0] = Contacts::ShapeKind::Sphere;
         batch.Radius[0] = SaturateToInt32(QueryRadius);
         batch.PositionX[0] = center.X;
         batch.PositionY[0] = center.Y;
@@ -109,7 +109,7 @@ namespace Cbl::Host::Geometry
         batch.PreviousPositionX[0] = PreviousCenter.X;
         batch.PreviousPositionY[0] = PreviousCenter.Y;
         batch.PreviousPositionZ[0] = PreviousCenter.Z;
-        batch.QueryKind[0] = Contacts::QueryKind::Overlap;
+        batch.QueryKinds[0] = Contacts::QueryKind::Overlap;
 
         (void)FillSnapshotFromProbeBatch(InWorld, batch, InOutCharacter.Snapshot);
 

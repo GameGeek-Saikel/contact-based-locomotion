@@ -63,7 +63,7 @@ namespace Cbl::Kernel::Ecs
 
         const char* Name{""};
 
-        Stage Stage{Stage::Input};
+        Stage Phase{Stage::Input};
 
         /** 阶段内的显式顺序键；同一阶段内必须唯一。 */
         std::uint32_t OrderKey{0U};

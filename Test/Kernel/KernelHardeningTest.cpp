@@ -114,7 +114,7 @@ namespace Cbl::Tests
     {
         Locomotion::AuthorityGrant grant{};
         grant.ActId = 1U;
-        grant.GateKind = Locomotion::GateKind::Always;
+        grant.Gate = Locomotion::GateKind::Always;
         grant.LinearOwner = Locomotion::OwnerKind::ActId;
 
         Contacts::ContactSolveInput input{};

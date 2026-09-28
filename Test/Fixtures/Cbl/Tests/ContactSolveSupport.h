@@ -109,7 +109,7 @@ namespace Cbl::Tests
         grant.Priority = Locomotion::PriorityNormal;
         grant.BudgetScope = Locomotion::OwnerBudget::SharedAir;
         grant.Accumulate = Locomotion::AccumulateMode::Override;
-        grant.GateKind = Locomotion::GateKind::Always;
+        grant.Gate = Locomotion::GateKind::Always;
         return grant;
     }
 

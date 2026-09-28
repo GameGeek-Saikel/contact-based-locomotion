@@ -172,7 +172,7 @@ for (int step = 0; step < 600; ++step)
 ```text
 for each actor:
     for each probe (<= MaxProbesPerActor):
-        request.ActorId / ProbeIndex / Role / ShapeKind / Radius / Position / QueryKind = ...
+        request.ActorId / ProbeIndex / Role / ShapeKinds / Radius / Position / QueryKinds = ...
     FillSnapshotFromProbeBatch(world, batch, snapshot)          // 你的 broadphase + narrowphase 在这里
     // 或者：自己的查询 -> 自己调 PushActorContact(snapshot, actor, hot, cold)
 ```

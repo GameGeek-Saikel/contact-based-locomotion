@@ -573,7 +573,7 @@ extern "C"
         uint16_t Flags;       /**< 标志位，见 @ref CblAuthorityFlag。 */
         uint8_t LinearOwner;  /**< 线动量归属，见 @ref CblOwnerKind。 */
         uint8_t AngularOwner; /**< 角动量归属，见 @ref CblOwnerKind。 */
-        uint8_t GateKind;     /**< 门控模式，见 @ref CblGateKind。 */
+        uint8_t Gate;         /**< 门控模式，见 @ref CblGateKind。 */
         uint8_t Accumulate;   /**< 合成模式，见 @ref CblAccumulateMode。 */
         uint8_t BudgetScope;  /**< 预算归属，见 @ref CblOwnerBudget。 */
         uint8_t PhaseMask;    /**< 时间轴相位门控位掩码，按 @ref CblTimelinePhase 的序号取位。 */
@@ -660,7 +660,7 @@ extern "C"
         double ComY;                   /**< 质心 Y，m。 */
         double ComZ;                   /**< 质心 Z，m。 */
         double DefaultMaxForceNewtons; /**< 默认执行器上限，N；≤ 0 表示不限。 */
-        uint8_t ContactKind;           /**< 门控接触类别，见 @ref CblContactKind。 */
+        uint8_t Kind;                  /**< 门控接触类别，见 @ref CblContactKind。 */
         uint8_t Phase;                 /**< 门控相位，见 @ref CblTimelinePhase。 */
         uint16_t Reserved0;
         uint32_t Reserved1;

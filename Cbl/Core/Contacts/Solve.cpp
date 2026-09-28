@@ -84,7 +84,7 @@ namespace
         {
             bool Open{false};
             const AuthorityError error{
-                EvaluateGate(InInput.Grants[index], InInput.Config.ContactKind, InInput.Config.Phase, Open)};
+                EvaluateGate(InInput.Grants[index], InInput.Config.Kind, InInput.Config.Phase, Open)};
             if ((error == AuthorityError::None) && Open)
             {
                 return true;

@@ -782,7 +782,7 @@ namespace Cbl::Tests
         EXPECT_EQ(Contacts::ValidateConvention(upMismatch), HostConventionError::UpAxisMismatch);
 
         HostConvention handednessMismatch{Contacts::MakeKernelConvention()};
-        handednessMismatch.Handedness = Handedness::Left;
+        handednessMismatch.Chirality = Handedness::Left;
         EXPECT_EQ(Contacts::ValidateConvention(handednessMismatch), HostConventionError::HandednessMismatch);
 
         HostConvention zeroScale{Contacts::MakeKernelConvention()};
@@ -854,7 +854,7 @@ namespace Cbl::Tests
         for (const Entry& entry : entries)
         {
             const std::int32_t upIndex{entry.Convention.Up == UpAxis::Z ? 2 : 1};
-            const std::int64_t sense{entry.Convention.Handedness == Handedness::Right ? 1 : -1};
+            const std::int64_t sense{entry.Convention.Chirality == Handedness::Right ? 1 : -1};
             std::int64_t host[3]{0, 0, 0};
             host[upIndex] = sense * omega;
 
@@ -1057,15 +1057,15 @@ namespace Cbl::Tests
         batch.ActorId[0] = 11U;
         batch.ProbeIndex[1] = 3U;
         batch.Role[0] = ProbeRole::ContactProbe;
-        batch.ShapeKind[1] = ShapeKind::Capsule;
-        batch.QueryKind[1] = QueryKind::Sweep;
+        batch.ShapeKinds[1] = ShapeKind::Capsule;
+        batch.QueryKinds[1] = QueryKind::Sweep;
         batch.Radius[0] = 4194304;
         batch.CapsuleHalfHeight[1] = 8388608;
         batch.PositionX[1] = 16777216;
         batch.PreviousPositionX[1] = -16777216;
         EXPECT_EQ(batch.ActorId[0], 11U);
         EXPECT_EQ(batch.ProbeIndex[1], 3U);
-        EXPECT_EQ(batch.QueryKind[1], QueryKind::Sweep);
+        EXPECT_EQ(batch.QueryKinds[1], QueryKind::Sweep);
         EXPECT_EQ(batch.Radius[0], 4194304);
         EXPECT_EQ(batch.CapsuleHalfHeight[1], 8388608);
         EXPECT_EQ(batch.PositionX[1], 16777216);

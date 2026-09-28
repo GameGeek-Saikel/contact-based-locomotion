@@ -133,7 +133,7 @@ namespace Cbl::Tests
             input.Velocity = VelocityVector{0.4, -0.1, -0.2};
             input.BaseImpulse = ImpulseVector{12.0, 0.0, 6.0};
             input.Config = MakeSolveConfig();
-            input.Config.ContactKind = ContactKind::FootToe;
+            input.Config.Kind = ContactKind::FootToe;
             input.Config.Phase = TimelinePhase::Impulse;
             return input;
         }
@@ -436,25 +436,25 @@ namespace Cbl::Tests
         kernelIn[0].Priority = 0;
         kernelIn[0].BudgetScope = OwnerBudget::SharedAir;
         kernelIn[0].Accumulate = AccumulateMode::Override;
-        kernelIn[0].GateKind = Locomotion::GateKind::Always;
+        kernelIn[0].Gate = Locomotion::GateKind::Always;
         kernelIn[1].ActId = 1U;
         kernelIn[1].Priority = 1;
         kernelIn[1].BudgetPRaw = 4096;
         kernelIn[1].BudgetScope = OwnerBudget::Own;
         kernelIn[1].Accumulate = AccumulateMode::Additive;
-        kernelIn[1].GateKind = Locomotion::GateKind::Always;
+        kernelIn[1].Gate = Locomotion::GateKind::Always;
         kernelIn[2].ActId = 2U;
         kernelIn[2].Priority = 1;
         kernelIn[2].BudgetPRaw = 2048;
         kernelIn[2].BudgetScope = OwnerBudget::Own;
         kernelIn[2].Accumulate = AccumulateMode::Override;
-        kernelIn[2].GateKind = Locomotion::GateKind::Always;
+        kernelIn[2].Gate = Locomotion::GateKind::Always;
         kernelIn[3].ActId = 4U;
         kernelIn[3].Priority = -1;
         kernelIn[3].BudgetScope = OwnerBudget::VMaxOnly;
         kernelIn[3].VMaxRaw = 131072;
         kernelIn[3].Accumulate = AccumulateMode::Override;
-        kernelIn[3].GateKind = Locomotion::GateKind::Always;
+        kernelIn[3].Gate = Locomotion::GateKind::Always;
 
         AuthorityGrant kernelOut[grantCount]{};
         ArbitrationReport report{};

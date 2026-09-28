@@ -98,9 +98,9 @@ namespace Cbl::Kernel::Ecs
                                     InCount,
                                     [](const SystemDescriptor& InLeft, const SystemDescriptor& InRight) noexcept
                                     {
-                                        if (InLeft.Stage != InRight.Stage)
+                                        if (InLeft.Phase != InRight.Phase)
                                         {
-                                            return InLeft.Stage < InRight.Stage;
+                                            return InLeft.Phase < InRight.Phase;
                                         }
                                         return InLeft.OrderKey < InRight.OrderKey;
                                     });
@@ -120,7 +120,7 @@ namespace Cbl::Kernel::Ecs
             {
                 return SystemTableError::InvalidId;
             }
-            if (descriptor.Stage >= Stage::Count)
+            if (descriptor.Phase >= Stage::Count)
             {
                 return SystemTableError::InvalidStage;
             }
@@ -154,7 +154,7 @@ namespace Cbl::Kernel::Ecs
                     continue;
                 }
                 const SystemDescriptor& neighbor{InEntries[other]};
-                if ((neighbor.Stage == descriptor.Stage) && (neighbor.OrderKey == descriptor.OrderKey))
+                if ((neighbor.Phase == descriptor.Phase) && (neighbor.OrderKey == descriptor.OrderKey))
                 {
                     return SystemTableError::DuplicateOrderKey;
                 }
