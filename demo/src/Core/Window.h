@@ -57,7 +57,7 @@ namespace Cbl::Demo::Core
         /** @return 窗口、上下文与 OpenGL 入口点均已就绪时返回 true。 */
         [[nodiscard]] bool IsValid() const noexcept;
 
-        /** @return 底层 SDL 窗口句柄，可能为空。 */
+        /** @return 底层 SDL 窗口的 Handle，可能为空。 */
         [[nodiscard]] SDL_Window* GetHandle() const noexcept;
 
         /** @return 实际取得的 OpenGL 主版本。 */

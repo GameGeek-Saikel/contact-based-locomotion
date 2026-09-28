@@ -57,7 +57,7 @@ namespace Cbl::Demo::Render
     /**
      * GPU 侧的网格，拥有 VAO/VBO/EBO。
      *
-     * @note 不可拷贝；移动语义已删除以保持句柄唯一。
+     * @note 不可拷贝；移动语义已删除，以保持 VAO / VBO / EBO 的资源标识唯一。
      */
     class Mesh
     {

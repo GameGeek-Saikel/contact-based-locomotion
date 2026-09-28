@@ -54,7 +54,8 @@ namespace
             }
 
             ImFontConfig Config{};
-            Config.FontNo = 0;  // .ttc 字体集合取第 0 个子字体
+            // .ttc 是字体集合：取第 0 个子字体。
+            Config.FontNo = 0;
 
             if (Io.Fonts->AddFontFromFileTTF(Candidate, FontSizePixels, &Config) != nullptr)
             {
