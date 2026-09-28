@@ -160,6 +160,18 @@ function(cbl_apply_kernel_settings InTarget)
             target_compile_options(${InTarget} PRIVATE -ffp-contract=off -fno-fast-math)
         endif()
     endif()
+
+    # 严格别名：内核的 C ABI 门面（core/src/capi/CblAbi.cpp）用布局冻结的零拷贝重解释
+    # （CblCollisionSnapshot ↔ CollisionSnapshotT<64, 512>）以避免逐接触 38 KB 拷贝。
+    # 按标准，通过「另一种类型的左值」访问对象落在严格别名规则之外（只有 char/byte 例外），
+    # 在 -O2 + -fstrict-aliasing 下理论上可被误优化；显式关闭该优化把「理论上」变成「确定不动」。
+    # 代价仅是放弃基于类型别名的优化，远小于静态布局映射被误编译的风险。
+    #
+    # 判据按**编译器 ID** 而不是 CMake 的 MSVC 变量：clang-cl 会把 MSVC 置为真（前端仿真），
+    # 但它走的是 LLVM 的 TBAA，同样需要关；真正的 cl.exe 不做同类别名优化，不加也不接受该开关。
+    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+        target_compile_options(${InTarget} PRIVATE -fno-strict-aliasing)
+    endif()
 endfunction()
 
 # 内核约束门禁：校验链接依赖落在白名单内，并注册静态检查测试。

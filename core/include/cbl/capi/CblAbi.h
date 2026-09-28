@@ -808,6 +808,11 @@ extern "C"
  *
  * **无 struct_size**：快照尺寸由 @ref cbl_snapshot_bytes 与 @ref cbl_get_struct_size 给出，
  * 内部 @c SchemaVersion 负责内容模式校验。宿主用 @ref cbl_reset_snapshot 初始化。
+ *
+ * **零拷贝映射的前提**：本类型必须保持**标准布局、无指针、无虚函数**，字段顺序/宽度与内核镜像
+ * 逐字段一致（由 @c core/src/capi/CblAbi.cpp 的 @c static_assert 冻结）。@c cbl_* 门面在两处直接
+ * 按同地址重解释；为避免严格别名下的 UB，@c CBLKernel 在非 MSVC 上以 @c -fno-strict-aliasing 编译
+ * （见 @c cmake/CBLHelpers.cmake 的 @c cbl_apply_kernel_settings）。
  */
     typedef struct CblCollisionSnapshot
     {

@@ -15,10 +15,14 @@
  *      信封载荷的字段偏移与内核结构体逐一对齐，因此 @c memcpy 得到的就是合法内核对象。
  *   3. 逐函数转发：校验指针/计数/容量 → 映射到内核 POD → 调用既有纯函数 → 回填。
  *
- * **快照的零拷贝映射**：默认容量快照 37,928 B，逐次调用 @c memcpy 会造成无谓的内存带宽
- * 浪费，因此 @c AsKernelSnapshot 用「同一地址、两种视图」重解释。前提正是上面的
- * @c static_assert 已经把两个类型的大小/对齐/全部偏移钉死为逐位一致。ABI 类型与内核类型都是
- * 标准布局、可平凡复制，且两处访问不在同一编译单元内被交叉优化，因此这是精确且稳定的映射。
+ * **快照的零拷贝映射**：默认容量快照 37,928 B，且 @c cbl_push_actor_contact 是**逐接触**调用，
+ * 每次 @c memcpy 整块会浪费大量带宽，因此 @c AsKernelSnapshot 用「同一地址、两种视图」重解释。
+ * 前提是上面的 @c static_assert 已把两个类型的大小/对齐/全部偏移钉死为逐位一致，且
+ * @c CblCollisionSnapshot **必须保持标准布局、无指针、无虚函数**。按标准，通过「另一种类型的左值」
+ * 访问对象落在严格别名规则之外（只有 @c char / @c std::byte 例外），在 @c -O2 下理论上可被误优化；
+ * 因此内核目标在非 MSVC 上显式以 @c -fno-strict-aliasing 编译（见 @c cmake/CBLHelpers.cmake 的
+ * @c cbl_apply_kernel_settings）；MSVC 不做同类别名优化，无需对应开关。回归锁是
+ * @c test/capi/CblAbiTest.cpp 里的 @c memcmp==0 断言。
  *
  * **无全局状态、无分配、无异常**：本文件不定义任何可变的静态/线程局部对象，不调用任何分配，
  * 不抛异常，也不读写任何超越函数的数学库（沿用内核硬约束）。
@@ -109,13 +113,19 @@ namespace
         outAbi->struct_size = sizeof(TAbi);
     }
 
-    /** @brief 快照的零拷贝内核视图；布局由下面的 @c static_assert 冻结。 */
+    /**
+     * @brief 快照的零拷贝内核视图；布局由下面的 @c static_assert 逐字段冻结。
+     *
+     * @warning 这是「同一地址、两种视图」的重解释：只有 @c CblCollisionSnapshot 与内核快照逐位一致、
+     *          且保持标准布局/无指针/无虚函数时才成立，并由非 MSVC 的 @c -fno-strict-aliasing 兜底
+     *          （见 @c cmake/CBLHelpers.cmake）。**不要**给 @c CblCollisionSnapshot 加成员函数或指针。
+     */
     [[nodiscard]] KernelSnapshot& AsKernelSnapshot(CblCollisionSnapshot& inSnapshot) noexcept
     {
         return reinterpret_cast<KernelSnapshot&>(inSnapshot);
     }
 
-    /** @brief 快照的零拷贝内核只读视图。 */
+    /** @brief 快照的零拷贝内核只读视图；约束同上一重载。 */
     [[nodiscard]] const KernelSnapshot& AsKernelSnapshot(const CblCollisionSnapshot& inSnapshot) noexcept
     {
         return reinterpret_cast<const KernelSnapshot&>(inSnapshot);

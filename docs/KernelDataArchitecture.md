@@ -73,6 +73,7 @@ core/include/cbl/
                 ImpulseSolve.h/.cpp  接触冲量求解：摩擦锥 / 执行器上限 / 能量预算投影 / 力旋量；StepWithContacts（B5）
                 PeerCoupling.h/.cpp  对等耦合三档：对称分担、位置外推、推测性接触、失效检测（B5）
                 Slide.h/.cpp         collide-and-slide 状态机、位移账本、TeleportEvent（B4）
+  capi/         CblAbi.h/.cpp        稳定 C ABI 门面：POD 镜像（布局由 static_assert 冻结）+ cbl_* 纯转发（B6a）
 ```
 
 依赖方向：`ecs` → `state` / `input`；`impulse` → `state` / `time` / `numeric` / `fixed`；
@@ -85,6 +86,10 @@ core/include/cbl/
 （`AuthorityGrant::GateMask` 门控）；`ContactBudget` 与 `PeerCoupling` 仍只依赖 `fixed` / `time` / `state`，
 `state` 与 `contact/ContactBudget` 不依赖 `authority`。规范 §16.3 的「禁止反向」据此修订，已记入 §16.6 待补。
 `fixed` / `numeric` 不依赖上层。
+`capi`（B6a）是**最外层门面**：`capi` → **其余所有模块**（`state` / `numeric` / `impulse` / `time` /
+`authority` / `contact` / `consistency`），且**禁止反向**——任何内核核心模块都不得 include `capi/`；
+`CblAbi.cpp` 是唯一允许对镜像类型与内核类型做零拷贝布局重解释的地方（非 MSVC 内核目标以
+`-fno-strict-aliasing` 编译，见 `cmake/CBLHelpers.cmake`）。
 内核不依赖 `demo/`、图形、文件系统或挂钟，也不依赖任何几何/物理库。
 
 ## 4. 不变量

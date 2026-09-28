@@ -17,9 +17,9 @@ ctest --test-dir build/out/dev --output-on-failure
 ```
 
 固定 60 Hz 物理率（四档提交率同值）的黄金向量、回放、回滚与误差预算都在 `CBLKernelTests` 里；`KernelConstraints`
-是一条 `cmake -P` 静态检查，覆盖禁用构造与文件头约定；`SourcePatterns` 是一条 PowerShell 源码模式扫描（`[[nodiscard]] void`、死常量）。
+是一条 `cmake -P` 静态检查，覆盖禁用构造与文件头约定；`SourcePatterns` 是一条 PowerShell 源码模式扫描（`[[nodiscard]] void`、死常量）；`CBLCAbiCSmoke` 是由 **C 编译器**编译的纯 C 烟雾测试，证明 `cbl/capi/CblAbi.h` 是合法 C。
 
-## 2. 测试清单（截至 M0-B/B5：260 条 = 内核 252 + 框架 6 + KernelConstraints 1 + SourcePatterns 1）
+## 2. 测试清单（截至 M0-B/B6a：271 条 = 内核 262 + 框架 6 + KernelConstraints 1 + SourcePatterns 1 + CBLCAbiCSmoke 1）
 
 | 套件 | 文件 | 覆盖 |
 |---|---|---|
@@ -37,6 +37,9 @@ ctest --test-dir build/out/dev --output-on-failure
 | `ComponentSchema` | `test/ecs/ComponentSchemaTest.cpp` | 契约表自洽、编号只追加、布局与冻结尺寸一致、访问位互斥 |
 | `SystemTable` | `test/ecs/SystemTableTest.cpp` | 自洽性、查找、重复顺序键/未知组件/非确定性被拒、注册顺序无关、Impulse 阶段顺序 |
 | `AuthorityArbitration` | `test/authority/AuthorityArbitrationTest.cpp` | 授权布局（44 B，含 `budgetScope`）与量化往返（功率 1/1024 W、速率 1/65536 m/s、时间轴 1/2^20 s）；**§10.3 四条裁决规则**：排序键 (priority 降序, actId 升序) 与平局、四种合成模式的声明与透传、`Own`/`SharedAir`/`VMaxOnly`/`None` 预算与 `vMax` 归属、**高优先级取消低优先级发力授权（输出只留一个 `Own`）**；四项输入一致性校验正反例（线/角归属唯一、门控匹配、`Own` 预算唯一）；**5 种输入顺序输出折叠哈希逐位一致**（规范 §5.2 D4）；非法输入（空指针、计数越界、缓冲不足、actId 重复、预算与归属不匹配、非法归属/合成/门控/预算域/相位）；priority 极端值不拒绝只置诊断位；单次遍历探针 `InputTouches == 候选数`；两次运行哈希一致 |
+| `CblAbi` | `test/capi/CblAbiTest.cpp` | 合法 C 头 `cbl/capi/CblAbi.h` 的门面回归锁：**C ABI vs C++ 逐位一致**（Step / StepAuthorized / StepWithContacts / SolveContacts 的 `memcmp == 0` 与状态哈希；Arbitrate / AggregateSupport 同）；版本与 `cbl_get_struct_size` 尺寸自检；错误码矩阵（`struct_size` 不符 / 空指针 / 计数越界 / 缓冲不足 / 主版本不符 / 未知 kind）；`cbl_snapshot_bytes` 与 `sizeof`；快照 reset/push/hash 与 C++ 一致；`CBL_ABI_FUNCTIONS` 符号清单取址非空（9 条） |
+| `PodPadding.AbiTypes` | `test/contact/PodPaddingTest.cpp` | **B6a 追加**：31 个 C ABI 镜像/信封（含 5 个调用边界信封与 37,928 B 快照）在 0xCD/0xAB 垃圾背景下逐位相同，证明 ABI POD 无隐式填充（`CblStepInput` 以内核对齐空洞位置的显式 `Reserved0` 吸收） |
+| `CBLCAbiCSmoke` | `test/capi/cbl_abi_c_test.c` | **纯 C 编译单元**（C11，由 C 编译器编译，非 C++）：只包含 `CblAbi.h` 并调用，证明头文件是合法 C；版本/尺寸自检 → 空接触 `cbl_step` 哈希 → `cbl_reset_snapshot` / `cbl_push_actor_contact` 烟雾 |
 | `ConformanceKit` | `test/ecs/ConformanceKitTest.cpp` | AoS / 紧凑字节 / 分块三种存储形状结果逐位一致；重复脚本确定性 |
 | `ContactContract` | `test/contact/ContactContractTest.cpp` | 布局冻结与 `GetSnapshotBytesFor` 容量换算、四类量子边界与饱和、扁平热/冷池的段连续性与缓存局部性、两级确定性溢出（actor 内满 KeepDeepest / 全局池满拒绝）、`ResetSnapshot` 只清已用范围、**与写入顺序无关的 `ContentHash` 且池段按 actorId 规范化（升序/降序/交错/分块乱序逐位相同）**、**垃圾填充（0xCD/0xAB）下的整字节确定性**与未用池尾/Reserved 全零、`MaxStepHeight` 的 uint32 运行期回归守卫、宿主约定与伪向量 det 方向一致性、空快照对 `Impulse::Step` 零扰动、快照校验与容量边界 |
 | `PodPadding` | `test/contact/PodPaddingTest.cpp` | **垃圾背景（0xCD / 0xAB）填充守卫**：对 `SweepHit`/`SlideCommand`/`SlideConfig`/`SlideState`/`SlideResult`/`SlideLedgerEntry`/`DisplacementLedger`/`TeleportEvent`/`TeleportResult`/`SupportFrame`/`TractionBasis`/`ContactHot`/`ContactCold`/`ContactKey`/`ActorContactIndex`/`SnapshotCapacity`/`AuthorityGrant`/`LocomotionTimeline`/`BudgetPoint`/`TractionAccount`/`ContactBudget`/`ContactBudgetConfig`/`ThrustLimit`/`ContactSolveConfig`/`ContactWrench`/`ContactLedger`/`ContactSolveInput`/`ContactSolveResult`/`PeerBodyState`/`PeerEdge`/`PeerCouplingInput`/`PeerEdgeCorrection`/`PeerBodyCorrection`/`PeerCouplingResult`（共 34 个）逐个用聚合初始化在垃圾背景上构造同一内容，断言 `memcmp == 0` 并打印首个差异偏移；同一内容 ⇒ 逐位相同字节的契约不再依赖编译器（clang-cl 23.1.2 曾暴露 `SweepHit`/`SlideState` 对齐空洞；B5 又暴露 `SupportPolicy` 偏移 1 与 `SupportContext` 尾 4 字节的对齐空洞，已用显式 `Reserved` 字段吸收，布局与尺寸不变） |

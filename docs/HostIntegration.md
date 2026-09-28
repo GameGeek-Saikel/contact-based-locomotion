@@ -253,3 +253,15 @@ Step(&Input, &Result);   // Unreal 的 1 uu = 1 cm，送入前按 HostConvention
 - **内核内部类型与实现细节**：CNL 定标标量、`ActorContacts` 视图、算法中间量都不出现在 ABI 里。
 - **池的物理写入顺序**：快照字节与 `ContentHash` 已与写入顺序无关，因此它不是 ABI 合约的一部分。
 - **函数指针回调**：当前没有宿主回调；内核不做几何查询，也不需要分配器回调。
+
+### 8.6 ABI 设计决定（留痕）
+
+- **版本**：ABI 0.1.0，`cbl_get_abi_version()` 打包 `(major<<16)|(minor<<8)|patch`；`cbl_check_abi_version` **只要求主版本相同**，次/补丁宽松（只追加的演进由 `struct_size` 兜底）。
+- **`struct_size` 只在调用边界信封**（`CblStep{Input,Result}` / `CblContactSolve{Input,Result}` / `CblArbitrationReport`）；POD 镜像不带（`CblCanonicalState` 必须 48 B），嵌套类型用 `cbl_get_struct_size(kind)` 自检；校验用 `>=` 以接受更新的绑定。
+- **快照无 `struct_size`**：默认容量 `CblCollisionSnapshot` 与 `CollisionSnapshotT<64,512>` 逐位一致（37,928 B），尺寸由 `cbl_snapshot_bytes` 给出，内容由 `SchemaVersion` 校验。
+- **C 枚举不作结构体字段**（C enum 通常是 `int`，会破坏布局）：镜像字段一律用固定宽度整数，值域枚举单独 `typedef` 供传值。
+- **导出宏条件**：`CBL_API` 的 `visibility("default")` 只在非 Windows 且定义 `CBL_ABI_SHARED` 时展开（否则 clang-cl 报 `-Wignored-attributes` ⇒ `/WX` 失败）；默认静态库为空，该行以 `// CBL-ALLOW:` 通过 KernelConstraints。
+- **快照零拷贝**：`capi` 对 `CblCollisionSnapshot` 做「同地址、两种视图」重解释以避免逐接触 38 KB 拷贝；布局由 `static_assert` 逐字段冻结，非 MSVC 内核目标以 `-fno-strict-aliasing` 兜底严格别名，回归锁是测试里的 `memcmp == 0`。
+- **错误码映射**：`Arbitrate` 的 `NullInput→NullArgument`、`CountOverflow→CountOutOfRange`、`BufferTooSmall→BufferTooSmall`、逐条校验拒绝→`InvalidArgument`（细节在 `cbl_arbitrate_ex` 的 `FirstError`）。
+- **额外两个函数**：`cbl_check_abi_version`（否则 `AbiVersionMismatch` 不可达）与 `cbl_arbitrate_ex`（暴露内核 `ArbitrationReport`：冲突位 / 剔除计数 / 首错）；`cbl_aggregate_support` 把内核的静默钳制变成显式 `CountOutOfRange`，把 precondition 显式化。
+
