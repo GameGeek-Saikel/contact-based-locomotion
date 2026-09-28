@@ -20,6 +20,18 @@ namespace
         return (InImpulse.X * InVelocity.X) + (InImpulse.Y * InVelocity.Y) + (InImpulse.Z * InVelocity.Z);
     }
 
+    /** @return 冲量三分量是否全部有限。 */
+    [[nodiscard]] bool IsFiniteImpulse(const Cbl::Kernel::Impulse::ImpulseVector& InImpulse) noexcept
+    {
+        return std::isfinite(InImpulse.X) && std::isfinite(InImpulse.Y) && std::isfinite(InImpulse.Z);
+    }
+
+    /** @return 速度三分量是否全部有限。 */
+    [[nodiscard]] bool IsFiniteVelocity(const Cbl::Kernel::State::VelocityVector& InVelocity) noexcept
+    {
+        return std::isfinite(InVelocity.X) && std::isfinite(InVelocity.Y) && std::isfinite(InVelocity.Z);
+    }
+
     /** @return 冲量模长平方。 */
     [[nodiscard]] double SquaredNorm(const Cbl::Kernel::Impulse::ImpulseVector& InImpulse) noexcept
     {
@@ -37,7 +49,12 @@ namespace Cbl::Kernel::Impulse
 {
     double GetEnergyDelta(const EnergyBudgetInput& InInput) noexcept
     {
-        if (!(InInput.MassKilograms > 0.0))
+        if (!(InInput.MassKilograms > 0.0) || !std::isfinite(InInput.MassKilograms))
+        {
+            return 0.0;
+        }
+        // 非有限输入返回 0：能量账本不得把 NaN / Inf 带进任何后续比较或统计。
+        if (!IsFiniteImpulse(InInput.Impulse) || !IsFiniteVelocity(InInput.Velocity))
         {
             return 0.0;
         }
@@ -47,8 +64,18 @@ namespace Cbl::Kernel::Impulse
 
     ImpulseVector ProjectEnergy(const EnergyBudgetInput& InInput) noexcept
     {
-        // 质量不合法时原样透传：冲量不是物理量，缩放它只会掩盖配置错误。
-        if (!(InInput.MassKilograms > 0.0) || !std::isfinite(InInput.MassKilograms))
+        // 非有限输入一律**拒绝并置零**：NaN / Inf 绝不透传进工位层。这与内核在量化层对非有限
+        // 输入的饱和惯例同口径（见 QuantizationTest 的 NonFiniteAndOutOfRangeInputsSaturate）：
+        // 非有限不是物理量，比较与缩放都不可信，只能整条剔除。
+        if (!IsFiniteImpulse(InInput.Impulse) || !IsFiniteVelocity(InInput.Velocity) ||
+            !std::isfinite(InInput.MassKilograms) || !std::isfinite(InInput.PowerBudgetWatts) ||
+            !std::isfinite(InInput.DeltaSeconds))
+        {
+            return ImpulseVector{};
+        }
+
+        // 非正质量时原样透传：冲量不是物理量，缩放它只会掩盖配置错误（既有语义，质量有限）。
+        if (!(InInput.MassKilograms > 0.0))
         {
             return InInput.Impulse;
         }

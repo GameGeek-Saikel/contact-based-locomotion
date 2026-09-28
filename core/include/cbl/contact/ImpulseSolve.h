@@ -46,6 +46,10 @@
  * 与 @c TActive / @c TPassive 分别给出分量；被动分量力矩 @c Σ (r_k × J_k)，@c r_k = 接触点 − 质心
  * （质心由 @c Config.ComX/Y/Z 给出），主动分量施加在质心故 @c TActive = 0。
  *
+ * **非有限输入**：速度 / 主动冲量 / 质量 / 步长 / 预算 / 执行器上限的任一分量出现 NaN 或 Inf 时，
+ * 求解置 @ref EContactSolveFlag::NonFiniteRejected：主动通道置零、能量统计归 0，**绝不放行到工位层**。
+ * 接触热 / 冷池本身是定标整数，宿主侧的 NaN / Inf 在量化入口已饱和，不可能非有限地到这里。
+ *
  * **门控**：@c Grants 为空或没有任何 grant 的门控开启时，**主动通道**为 0（规范 §9.10 的
  * @c ThrustPoint.gate；门控由 @ref Cbl::Kernel::Authority::EvaluateGate 判定）；被动支撑反力
  * 照常生效——站着不动的角色即使没有发力授权也不能掉穿地面。这就是「无授权不加速」在接触层的形式。
@@ -101,6 +105,13 @@ namespace Cbl::Kernel::Contact
 
         /** 支撑帧没有可牵引接触（@c Frame.Traction.ContactCount == 0）。 */
         NoSupportFrame = 64U,
+
+        /**
+         * 求解入口出现非有限（NaN / Inf）输入：速度、主动冲量、质量、步长、预算或执行器
+         * 上限的任一分量非有限。该条输入被**拒绝并入账**（主动通道置零、非有限统计归 0），
+         * 绝不允许进入工位层。
+         */
+        NonFiniteRejected = 128U,
     };
 
     /** @return 标志位 @p InFlag 是否置位。 */

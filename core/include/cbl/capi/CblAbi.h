@@ -338,7 +338,8 @@ extern "C"
         ECblBudgetFlag_TractionOverBudget = 16,
         ECblBudgetFlag_InvalidModel = 32,
         ECblBudgetFlag_NoParticipants = 64,
-        ECblBudgetFlag_NotSupportCapable = 128
+        ECblBudgetFlag_NotSupportCapable = 128,
+        ECblBudgetFlag_NormalRejected = 256
     } ECblBudgetFlag;
 
     /** 接触求解诊断位，对应内核 @c EContactSolveFlag（@ref CblContactLedger::Flags）。 */
@@ -351,7 +352,8 @@ extern "C"
         ECblContactSolveFlag_ActuatorSaturated = 8,
         ECblContactSolveFlag_EnergyProjected = 16,
         ECblContactSolveFlag_GateClosed = 32,
-        ECblContactSolveFlag_NoSupportFrame = 64
+        ECblContactSolveFlag_NoSupportFrame = 64,
+        ECblContactSolveFlag_NonFiniteRejected = 128
     } ECblContactSolveFlag;
 
     /** 快照标志位，对应内核 @c ESnapshotFlag。 */

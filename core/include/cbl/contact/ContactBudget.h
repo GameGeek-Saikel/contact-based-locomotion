@@ -11,6 +11,10 @@
  * 可用牵引预算 @c F_traction = Σ μ_k·N_k 与 §9.4 的四类牵引消耗源。本层**只分配力**，不求解冲量、
  * 不施加反作用（冲量属 @ref ImpulseSolve.h 的 @c SolveContacts）。
  *
+ * **方向感知门控（本层定义）**：@c N_k 是「每点承担体重」的静态配重，因此只有朝向参考 up 的
+ * 接触法线（@c dot(n, up) > 0，@c up 全零回退到内核 +Z）才参与分配；背向 up（天花板 / 缝隙朝下）
+ * 的法线被剔除并置 @ref EBudgetFlag::NormalRejected。门控只看方向符号，不影响任何正向场景的分配。
+ *
  * **两种法向力模型**（规范 §9.4 表，语义已写清）：
  * - @ref EBudgetModel::StaticallyDeterminate（六足 / 四足 / 蛇形）：**每点承担全重**
  *   @c N_k = m·g，因此 @c N_total = C·m·g（C 为参与发力的接触点数）；
@@ -124,6 +128,13 @@ namespace Cbl::Kernel::Contact
 
         /** 至少一条接触不具 @c SupportCapable，被剔除。 */
         NotSupportCapable = 128U,
+
+        /**
+         * 至少一条接触的法线**背向参考 up**（@c dot(n, up) <= 0，例如天花板/缝隙朝下的法线），
+         * 被剔除出配重集：@c N_k 是「每点承担体重」的静态配重，朝下的法线不可能承担体重。
+         * 该门控只看方向，不改变任何正向（@c dot(n, up) > 0）场景的分配。
+         */
+        NormalRejected = 256U,
     };
 
     /** @return 标志位 @p InFlag 是否置位。 */

@@ -159,6 +159,28 @@ namespace
         }
         return static_cast<double>(InDelta.Numerator) / static_cast<double>(InDelta.Denominator);
     }
+
+    /** @return 三分量是否全部有限。 */
+    [[nodiscard]] bool IsFiniteVector3(double InX, double InY, double InZ) noexcept
+    {
+        return std::isfinite(InX) && std::isfinite(InY) && std::isfinite(InZ);
+    }
+
+    /**
+     * @brief 求解入口是否存在非有限（NaN / Inf）双精度输入。
+     *
+     * 只有这些字段是 @c double 且可能直接进入工位层或能量账本；接触热/冷池本身是定标整数，
+     * 宿主侧的非有限值在量化入口已饱和（@c QuantizeNormalAxis 等），不可能到这里还是非有限。
+     */
+    [[nodiscard]] bool HasNonFiniteSolveInput(const ContactSolveInput& InInput) noexcept
+    {
+        return !IsFiniteVector3(InInput.Velocity.X, InInput.Velocity.Y, InInput.Velocity.Z) ||
+               !IsFiniteVector3(InInput.BaseImpulse.X, InInput.BaseImpulse.Y, InInput.BaseImpulse.Z) ||
+               !std::isfinite(InInput.Config.DeltaSeconds) || !std::isfinite(InInput.Config.PowerBudgetWatts) ||
+               !std::isfinite(InInput.Config.Budget.MassKilograms) ||
+               !std::isfinite(InInput.Config.DefaultMaxForceNewtons) ||
+               !IsFiniteVector3(InInput.Config.ComX, InInput.Config.ComY, InInput.Config.ComZ);
+    }
 }  // namespace
 
 namespace
@@ -180,6 +202,13 @@ namespace Cbl::Kernel::Contact
         ContactSolveResult result{};
         std::uint32_t flags{0U};
 
+        // 非有限输入：整条输入被拒绝并入账。主动通道置零，能量统计归 0，绝不放行到工位层。
+        const bool nonFinite{HasNonFiniteSolveInput(InInput)};
+        if (nonFinite)
+        {
+            flags |= static_cast<std::uint32_t>(EContactSolveFlag::NonFiniteRejected);
+        }
+
         // ---- 主动通道：来自 grant 的已仲裁冲量，按 §7.1 投影（含制动优先）----
         const bool gateOpen{AnyGateOpen(InInput)};
         if (!gateOpen)
@@ -191,9 +220,9 @@ namespace Cbl::Kernel::Contact
         const double mass{InInput.Config.Budget.MassKilograms};
         const bool dynamicsValid{(delta > 0.0) && std::isfinite(delta) && (mass > 0.0) && std::isfinite(mass)};
         ImpulseVector activeImpulse{};
-        double alpha{gateOpen ? 1.0 : 0.0};
+        double alpha{(gateOpen && !nonFinite) ? 1.0 : 0.0};
         double activeEnergy{0.0};
-        if (gateOpen && dynamicsValid)
+        if (gateOpen && dynamicsValid && !nonFinite)
         {
             Cbl::Kernel::Impulse::EnergyBudgetInput activeBudget{};
             activeBudget.Velocity = InInput.Velocity;

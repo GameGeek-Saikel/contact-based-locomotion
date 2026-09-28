@@ -68,6 +68,7 @@ if(CBL_BUILD_KERNEL)
     # 20/60/64/128 tps 一致性、§18 的其余条目与 §5.2 D1–D5。独立目标，既有 300 条不受影响。
     add_executable(CBLAcceptanceTests
         acceptance/BunnyHopTest.cpp
+        acceptance/RobustnessTest.cpp
         acceptance/SearcherAttackTest.cpp
         acceptance/SpecAcceptanceTest.cpp
     )

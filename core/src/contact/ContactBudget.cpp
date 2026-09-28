@@ -27,6 +27,9 @@ namespace
     using Cbl::Kernel::Contact::MaxSupportedHysteresisSteps;
     using Cbl::Kernel::Contact::SupportContext;
 
+    /** Q0.15 的单位长度原始值（与内核方向刻度一致）。 */
+    constexpr std::int64_t DirectionUnitRaw{32768};
+
     /** @return 键是否严格排在前面（ProbeIndex 优先，其次 PrimitiveId）。 */
     [[nodiscard]] bool KeyBefore(const ContactKey& InLeft, const ContactKey& InRight) noexcept
     {
@@ -182,6 +185,18 @@ namespace Cbl::Kernel::Contact
         }
         OutBudget.HasPrevious = previousCount > 0U ? 1U : 0U;
 
+        // 方向感知门控（F4 / 规范 §9.4）：N_k 是「每点承担体重」的静态配重，只有朝向参考 up 的
+        // 法线才可能承担体重。up 全零回退到内核约定的 +Z（与 AggregateSupport 同口径）。门控只看
+        // 方向符号（dot(n, up) > 0），因此对任何正向场景（平地 / 斜坡 / 台阶 / 移动平台，其法线都
+        // 有正的 up 分量）逐位无影响；只有朝下（天花板 / 缝隙）的法线被剔除。
+        std::int64_t upX{InInput.Context.UpX};
+        std::int64_t upY{InInput.Context.UpY};
+        std::int64_t upZ{InInput.Context.UpZ};
+        if ((upX == 0) && (upY == 0) && (upZ == 0))
+        {
+            upZ = DirectionUnitRaw;
+        }
+
         std::uint32_t flags{0U};
         for (std::uint32_t index = 0U; index < currentCount; ++index)
         {
@@ -202,13 +217,22 @@ namespace Cbl::Kernel::Contact
             {
                 flags |= static_cast<std::uint32_t>(EBudgetFlag::NotSupportCapable);
             }
+            const std::int64_t facing{(static_cast<std::int64_t>(hot.NormalX) * upX) +
+                                      (static_cast<std::int64_t>(hot.NormalY) * upY) +
+                                      (static_cast<std::int64_t>(hot.NormalZ) * upZ)};
+            const bool facesUp{facing > 0};
+            if (!facesUp)
+            {
+                flags |= static_cast<std::uint32_t>(EBudgetFlag::NormalRejected);
+            }
             const bool oneWayOk{PassesOneWayGate(InInput.Context, hot, cold, flags)};
             const bool confirmed{MatchesPrevious(InInput.Previous, previousCount, hot.Key)};
             if (!confirmed && (hysteresisSteps > 1U))
             {
                 flags |= static_cast<std::uint32_t>(EBudgetFlag::HysteresisDeferred);
             }
-            point.GateOpen = (supportCapable && oneWayOk && (confirmed || (hysteresisSteps <= 1U))) ? 1U : 0U;
+            point.GateOpen =
+                (supportCapable && oneWayOk && facesUp && (confirmed || (hysteresisSteps <= 1U))) ? 1U : 0U;
         }
         OutBudget.PointCount = currentCount;
         SortPointsByKey(OutBudget.Points, currentCount);

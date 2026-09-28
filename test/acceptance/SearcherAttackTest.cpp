@@ -618,11 +618,10 @@ namespace Cbl::Kernel::Tests
             "LEDGER vacuum_budget=%.3f W max_overshoot=%.9e max_speed=%.6f\n", budget, max_overshoot, max_speed);
     }
 
-    TEST(SearcherAttack, FindingsNonFiniteImpulsePoisonsOnlyWorkingLayer)
+    TEST(SearcherAttack, NonFiniteImpulseIsRejectedAtTheEntrance)
     {
-        // 契约外输入：非有限冲量。规范未定义 §7.1 对非有限冲量的语义，
-        // 实测 ProjectEnergy 会原样透传（|J|² 不是正数时直接返回输入），工位层因此残留 NaN。
-        // 这里锁定「规范化状态仍有限」这一可判定事实，并把工位层 NaN 作为规范空白如实打印。
+        // F1 修复后的回归锁：非有限冲量在 §7.1 入口被**拒绝**（ProjectEnergy 返回零向量），
+        // 绝不透传进工位层；规范化状态与工位层都保持有限，速率停在初值。
         constexpr double mass{80.0};
         State::CanonicalStateSpec spec{};
         spec.PositionZ = 1.0;
@@ -644,14 +643,14 @@ namespace Cbl::Kernel::Tests
 
         const double canonical_speed{Fixed::DequantizeSpeed(result.State.Speed)};
         const double working_speed{WorkingSpeedOf(result.Working)};
-        std::printf("FINDING non_finite_impulse canonical_speed=%.9f working_speed_is_finite=%d working_speed=%.9f\n",
+        std::printf("ROBUST non_finite_impulse canonical_speed=%.9f working_speed_is_finite=%d working_speed=%.9f\n",
                     canonical_speed,
                     std::isfinite(working_speed) ? 1 : 0,
                     working_speed);
         EXPECT_TRUE(std::isfinite(canonical_speed));
-        EXPECT_GE(canonical_speed, 0.0);
-        // 如实记录：非有限冲量让工位层不再有限（规范 §16.6 待补）。
-        EXPECT_FALSE(std::isfinite(working_speed));
+        EXPECT_TRUE(std::isfinite(working_speed));
+        // 非有限冲量被拒绝 ⇒ 速度不变（初速 3 m/s 的方向重建值）。
+        EXPECT_NEAR(working_speed, 3.0, 1.0e-4);
     }
 
     TEST(SearcherAttack, FindingsSupportForceQuantizationDriftForLightCharacters)
@@ -688,18 +687,9 @@ namespace Cbl::Kernel::Tests
         EXPECT_GT(gain, SearcherGainTolerance);
     }
 
-    TEST(SearcherAttack, FindingsDownwardNormalInjectsPassiveMomentum)
+    TEST(SearcherAttack, DownwardNormalIsExcludedFromTheWeightDistribution)
     {
-        // 契约外输入：朝下的接触法线。规范 §9.4 要求法线「指向角色一侧」，
-        // 但 B5 预算层不复用 B3 的坡度 / 法线锥判定，被动通道把 m·g 沿该法线注入。
-        State::CanonicalStateSpec spec{};
-        spec.PositionZ = 1.0;
-        spec.Velocity = State::VelocityVector{0.0, 0.0, 0.0};
-        spec.MassKilograms = 80.0;
-        State::CanonicalState state{State::MakeCanonicalState(spec)};
-        Numeric::WorkingState working{};
-        Impulse::LoadFromCanonical(state, working);
-
+        // F4 修复后的回归锁：朝下的法线（天花板 / 缝隙）被配重层剔除，被动通道不再沿它注入 m·g。
         Contact::CollisionSnapshot current{};
         Contact::CollisionSnapshot previous{};
         Contact::ContactHot hot{};
@@ -715,23 +705,27 @@ namespace Cbl::Kernel::Tests
         (void)Contact::PushActorContact(current, 0U, hot, cold);
         (void)Contact::PushActorContact(previous, 0U, hot, cold);
 
-        const double initial{WorkingSpeedOf(working)};
-        for (std::uint32_t step = 0U; step < 600U; ++step)
-        {
-            StepAttack(state,
-                       working,
-                       current,
-                       previous,
-                       nullptr,
-                       0U,
-                       Impulse::ImpulseVector{},
-                       MakeAcceptanceGravity(),
-                       0.0,
-                       step);
-        }
-        const double gain{WorkingSpeedOf(working) - initial};
-        std::printf("FINDING downward_normal_gain_10s=%.9e\n", gain);
-        EXPECT_GT(gain, SearcherGainTolerance);
+        Contact::ContactSolveInput solve{};
+        solve.Snapshot = &current;
+        solve.PreviousSnapshot = &previous;
+        solve.Frame = MakeSupportFrame(current, previous, HarnessActor, ImmediatePolicy(), NeutralContext());
+        solve.Support = ImmediatePolicy();
+        solve.Context = NeutralContext();
+        solve.Velocity = State::VelocityVector{0.0, 0.0, 0.0};
+        solve.Config = MakeSolveConfig(80.0, Contact::EBudgetModel::LoadShare, 0.0);
+        const Contact::ContactSolveResult solved{Contact::SolveContacts(solve)};
+
+        std::printf("ROBUST downward_normal participants=%u passive=(%.9f,%.9f,%.9f) normal_rejected=%d\n",
+                    solved.Budget.ParticipantCount,
+                    solved.JPassive.X,
+                    solved.JPassive.Y,
+                    solved.JPassive.Z,
+                    HasBudgetFlag(solved.Budget.Flags, Contact::EBudgetFlag::NormalRejected) ? 1 : 0);
+        EXPECT_EQ(solved.Budget.ParticipantCount, 0U);
+        EXPECT_DOUBLE_EQ(solved.JPassive.X, 0.0);
+        EXPECT_DOUBLE_EQ(solved.JPassive.Y, 0.0);
+        EXPECT_DOUBLE_EQ(solved.JPassive.Z, 0.0);
+        EXPECT_TRUE(HasBudgetFlag(solved.Budget.Flags, Contact::EBudgetFlag::NormalRejected));
     }
 
     TEST(SearcherAttack, FindingsDynamicSurfaceTransferIsBoundedExternalWork)

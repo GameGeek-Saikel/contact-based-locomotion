@@ -19,7 +19,7 @@ ctest --test-dir build/out/dev --output-on-failure
 固定 60 Hz 物理率（四档提交率同值）的黄金向量、回放、回滚与误差预算都在 `CBLKernelTests` 里；`KernelConstraints`
 是一条 `cmake -P` 静态检查，覆盖禁用构造与文件头约定；`SourcePatterns` 是一条 PowerShell 源码模式扫描（`[[nodiscard]] void`、死常量）；`CBLCAbiCSmoke` 是由 **C 编译器**编译的纯 C 烟雾测试，证明 `cbl/capi/CblAbi.h` 是合法 C。
 
-## 2. 测试清单（截至 M0-B/B7：327 条 = 内核 262 + 框架 6 + KernelConstraints 1 + SourcePatterns 1 + CBLCAbiCSmoke 1 + 宿主一致性 28 + 接触负载 smoke 1 + M0 退出门槛 27）
+## 2. 测试清单（截至 M0-B/B7：336 条 = 内核 262 + 框架 6 + KernelConstraints 1 + SourcePatterns 1 + CBLCAbiCSmoke 1 + 宿主一致性 28 + 接触负载 smoke 1 + M0 退出门槛 36）
 
 **B7 新增**：M0 退出门槛套件是**独立目标** `CBLAcceptanceTests`（`test/acceptance/`），既有的 300 条
 一个不改、两个黄金哈希与三条 ABI 哈希不变。
@@ -27,7 +27,8 @@ ctest --test-dir build/out/dev --output-on-failure
 | 套件 | 文件 | 覆盖 |
 |---|---|---|
 | `BunnyHop` | `test/acceptance/BunnyHopTest.cpp` | §12.1 连跳三档：把 §12.1 的 `v_out = (v_in − μ_eff·g·t_windup)(1 − A_landing)`（`μ_eff·g = 6.18 m/s²`）交给内核接触摩擦实测，三档保留率与模型偏差 ≤ 0.004 个百分点；20/60/64/128 tps 的跳跃高度极差 0%、保留率极差 3.49%（输入时刻约定显式写入文件头：输入只在 tick 边界采样，`jump_step = start_step(k)`）；另有一条「固定物理步输入」对照，四档起跳速度逐位相同 |
-| `SearcherAttack` | `test/acceptance/SearcherAttackTest.cpp` | §7.5 / §18 S6 搜索器攻击：确定性 (1+1) 爬山（固定 LCG 种子、显式预算 352 次评估），覆盖授权伪造/复用、能量预算边界、量纲/饱和、接触层锻造、对等耦合外推五族；零授权口径下的 `max_gain = 3.90625e-4 m/s over 60 s < 1e-3`；能量账本恒等式逐步入账（`KE_after ≤ KE_before + P·dt`，最大越界 7.9e-12 J）；另有 5 条契约外输入的实测发现（非有限冲量、力量子漂移、极大质量饱和、朝下法线、动态表面） |
+| `SearcherAttack` | `test/acceptance/SearcherAttackTest.cpp` | §7.5 / §18 S6 搜索器攻击：确定性 (1+1) 爬山（固定 LCG 种子、显式预算 352 次评估），覆盖授权伪造/复用、能量预算边界、量纲/饱和、接触层锻造、对等耦合外推五族；零授权口径下的 `max_gain = 3.90625e-4 m/s over 60 s < 1e-3`；能量账本恒等式逐步入账（`KE_after ≤ KE_before + P·dt`，最大越界 7.9e-12 J）；另有 3 条契约外输入的实测发现（力量子漂移、极大质量饱和、动态表面；非有限冲量与朝下法线已修复，见 `Robustness`） |
+| `Robustness` | `test/acceptance/RobustnessTest.cpp` | **B7 追加的 F1 / F4 健壮性回归锁**：F1 非有限输入在 `ProjectEnergy` / `GetEnergyDelta` / `SolveContacts` 入口被拒绝并置 `NonFiniteRejected`（工位层与规范化状态保持有限、finite→nonfinite→finite 复跑哈希逐位一致）；F4 配重模型方向感知（`dot(n, up) <= 0` 的法线被剔除并置 `NormalRejected`，天花板与竖直墙不承担体重，平地/斜坡/台阶分配逐位不变） |
 | `SpecAcceptance` | `test/acceptance/SpecAcceptanceTest.cpp` | §18 S1/S3/S4/S5/S7 与 §5.2 D1–D5：同数据格式双角色代理、脚滑比指标与 ±5% 报警、账本拦截模拟速度挂、`Step` 纯函数、100 次重复逐位一致、四档提交率位移相同、4 种输入顺序仲裁哈希相同、无引擎闭环 |
 | `KernelDependencies` | `test/framework/KernelDependencyTest.cpp` | CNL 定标标量可平凡复制、值语义、量化往返；XXH64 确定性与区分度 |
 | `Quantization` / `Quanta` | `test/fixed/QuantizationTest.cpp` | 舍入到最近、反量化逐位无损、往返幂等、非有限与越界饱和、残差上界、向下重锁不向上取整、规范 §7.2 表、死区公式 |
@@ -125,7 +126,7 @@ ctest --test-dir build/out/dev --output-on-failure
 
 规范 §17 给 M0 的退出门槛是三条：**搜索器攻击测试通过、一致性 D1–D5 全过、三档连跳数值复现**。
 本节逐条给出「条目 → 方法 → 实测 → 阈值 → 结论」；确属 M1/M2/M3 的条目明确标注不在 M0 范围。
-数据来自 `CBLAcceptanceTests`（`test/acceptance/`，27 条，全部确定性、可重复）。
+数据来自 `CBLAcceptanceTests`（`test/acceptance/`，36 条，全部确定性、可重复）。
 
 #### S6 搜索器攻击（§7.5 / §18 S6 / 附录 B9）
 
@@ -144,12 +145,38 @@ ctest --test-dir build/out/dev --output-on-failure
 
 | # | 输入 | 方法 | 实测 | 分析 |
 |---|---|---|---|---|
-| F1 | 非有限冲量（NaN） | `Impulse::Step` + `ProjectEnergy` | 规范化速率饱和到 0（有限），但工位层永久 NaN | `ProjectEnergy` 在 `|J|²` 非正时**原样透传**，NaN 因此进入工位层；规范未定义非有限冲量语义 |
+| F1 | 非有限冲量（NaN/Inf） | `ProjectEnergy` / `GetEnergyDelta` / `SolveContacts` 入口 | ✅ **已修复**：入口拒绝并置 `NonFiniteRejected`，工位层与规范化状态保持有限 | 非有限不是物理量，比较与缩放都不可信，整条剔除；finite→nonfinite→finite 复跑哈希逐位一致（详见下） |
 | F2 | 轻角色（0.1–10 kg） | 竖直接触、零授权、60 s | 0.1 kg → 0.267 m/s；1 kg → 0.0258 m/s；5/10 kg → 2.34e-3 m/s；20 kg → 5.86e-4；80 kg → 1.46e-4 | 支撑法向力按 **1/1024 N** 量化而介质重力不量化，残余加速度 ≤ `0.5/(1024·m)` m/s²，60 s 累计 ≤ `0.0293/m` m/s；worst-case 需 `m > 29.3 kg` 才能满足 1e-3 判据 |
 | F3 | 1e6 kg（超出 0.1–1e5 kg 量程） | 竖直接触、零授权、10 s | 77.13 m/s | `m·g = 9.81e6 N` 超过力量子 int32 上界（≈ 2.097e6 N）⇒ 法向力饱和，支撑不再抵消重力 |
-| F4 | 朝下的接触法线 | 竖直接触取反、10 s | 196.20 m/s | 预算层不复用 B3 的坡度/法线锥判定，被动通道把 `m·g` 沿该法线注入（规范 §9.4 要求法线指向角色一侧，属宿主义务） |
+| F4 | 朝下的接触法线 | `BuildContactBudget` 方向感知配重门控 | ✅ **已修复**：`dot(n, up) <= 0` 的法线被剔除并置 `NormalRejected`，被动法向冲量归 0 | 门控只看方向符号，任何正向场景（平地/斜坡/台阶/移动平台）分配逐位不变；天花板与竖直墙不承担体重（详见下） |
 | F5 | 动态表面（表面速度 1 m/s） | 参考角色 + 适配器、60 s | 水平增益 1.000 m/s = 表面速度 | 摩擦把角色带向表面速度，属 §7.4 的 `ΣW_ext`，有界于表面速度本身，不是零授权制造速度 |
 
+#### F1 / F4 健壮性回归锁（B7 追加，`Robustness`）
+
+F1（非有限冲量）与 F4（法线朝向）是 B7 验收套件自己挖出的**健壮性缺陷**，已在 M0 退出门槛内修复；
+下面是把缺陷钉死的回归锁。两者都不改变任何既有无 NaN / 正向路径：两个黄金哈希与三条 ABI 哈希不变。
+
+| 回归锁 | 方法 | 实测 | 阈值 | 结论 |
+|---|---|---|---|---|
+| F1 投影入口拒绝非有限 | `ProjectEnergy` 对 J / v / m / 预算 / 步长的 NaN、±Inf 置零；`GetEnergyDelta` 对 J / v / m 非有限返回 0 | 9 类非有限字段全部返回零向量；非正但**有限**的质量仍按既有语义透传 | 全零 + 有限 | ✅ |
+| F1 工位层不被污染 | `Impulse::Step` 连续吃 NaN / Inf / −Inf 冲量 | 初速 3.999877930 → 终速 3.999877930；工位层与规范化状态都有限 | 速率不变 | ✅ |
+| F1 求解入口置位 | `SolveContacts` 的主动冲量 / 速度 / 步长 / 预算 / 质量 / 执行器上限 / 质心 7 类非有限字段 | `NonFiniteRejected` 全部置位；`JInt` / `JActive` / `JPassive` / 能量统计 / α 全部有限 | 置位 + 有限 | ✅ |
+| F1 接触量化入口饱和 | NaN / Inf 喂法线 / 穿透 / τ / 表面速度的量化 | 全部饱和为合法整数（NaN 法线 → `(0,0,0)`、Inf 穿透 → `INT32_MAX`、NaN τ → 0、±Inf 表面速度 → ±极值）；求解输出有限 | 有限 | ✅ |
+| F1 不污染后续有限步 | finite → 非有限 → finite 复跑同一场景 | 复跑哈希 `0xAE1AC4247C10E746` 与干净路径逐位相同 | 逐位相同 | ✅ |
+| F4 天花板不产生注入 | 朝下法线 vs 完全无接触，重力下 600 步 | 两条轨迹状态哈希逐位相同 `0x6B0884264C86792A` | 逐位相同 | ✅ |
+| F4 窄缝只用朝上接触 | 上 + 下两个接触同帧 | 参与数 1；`N_total = 784.799805 N = m·g`；被动冲量纯 +Z = 13.0800 kg·m/s | 仅朝上 | ✅ |
+| F4 正向场景分配不变 | 平地 / 45° / 30° 法线各 4 点 | 参与数 4；`N_total = 784.799805 N`；`NormalRejected` 未置位 | 与既有分配一致 | ✅ |
+| F4 水平法线 | 竖直墙法线 `(32767,0,0)` | 参与数 0；`NormalRejected` 置位；被动冲量 0 | 不承担体重 | ✅ |
+
+**F1 修复选择**：内核在量化层对非有限输入的既有惯例是**饱和**（`QuantizationTest.NonFiniteAndOutOfRangeInputsSaturate`），
+所以冲量通道采用同精神的处理——**非有限即整条拒绝**（置零 + 置位），而不是透传或部分缩放。
+
+**F4 修复选择**：选 **(b) 复用 B3 的坡度/法线锥口径**，在 `BuildContactBudget` 加**方向感知门控**
+（`dot(n, up) > 0`，`up` 全零回退内核 +Z），而不是 (a) 逐点按 `max(0, n·up)` 缩放配重。
+理由：§9.4 的 `N_k` 是「每点承担体重」的静态配重，其语义是 `Σ N_k = m·g`（LoadShare 严格相等）；
+(a) 会改变**每一个斜坡**的分配并与既有精确等式冲突，而 (b) 只按方向符号剔除背向 up 的法线，
+对任何 `dot(n, up) > 0` 的正向场景（平地 / 45° / 30° 斜坡 / 台阶 / 移动平台）逐位无影响——
+既保留了「朝下法线不承担体重」的物理正确性，又不动既有数值与哈希。
 #### S2 §12.1 连跳三档与提交率一致性
 
 **输入时刻约定**：物理恒为 60 Hz（§16.6）；脚本输入只在**提交 tick 边界**采样，t 时刻请求的跳跃作用于
@@ -192,15 +219,16 @@ ctest --test-dir build/out/dev --output-on-failure
 | D4 仲裁与顺序无关 | 4 个候选的 4 种输入顺序 | 序列化折叠哈希全部 `0x5729DC5A6932C513`，accepted = 4 | 逐位相同 | ✅ |
 | D5 `core/` 无引擎可编译 | 本套件只链 `CBL::Kernel` + 无引擎参考适配器；另有 `KernelConstraints` 依赖白名单 | 最小内核闭环跑通 | 无引擎依赖 | ✅ |
 
-#### 规范空白（已记入规范 §16.6 待补）
+#### 规范空白（已记入规范 §16.6）
 
-- **S6 判据 vs 力量子（F2）**：`1/1024 N` 的支撑力量化与未量化的介质重力留下 `≤ 0.0293/m` m/s 的 60 秒漂移；判据 `1e-3 m/s` 只在 `m > 29.3 kg` 时可由被动支撑路径满足。需要规范明确：细分力量子、或让支撑力与重力共用同一量化入口、或把 S6 阈值写成质量相关。
-- **非有限冲量（F1）**：§7.1 未定义 `ProjectEnergy` 对 NaN/Inf 冲量的语义；实测原样透传并污染工位层。
-- **法线朝向（F4）**：§9.4 要求法线指向角色一侧，但预算层不复用 B3 的坡度/法线锥判定；被动通道豁免能量预算，因此误朝向会注入动量。需要规范明确这是宿主义务还是内核的防御性职责。
-- **动态表面与 `无外部冲量`**：§7.5 的约束「无外部冲量」与攻击面「表面速度朝角色方向注入」之间的关系未写清。本套件把 `max_gain` 判据限定在**静止支撑面**上，动态表面按 §7.4 的 `ΣW_ext` 处理并给出「增益 ≤ 表面速度」的物理上界。
+- **已由内核定义（F1 / F4，待规范据此补写正式条款）**：非有限输入在 §7.1 与接触求解入口一律**拒绝并置位**
+  （`EContactSolveFlag::NonFiniteRejected`）；配重模型方向感知，`dot(n, up) <= 0` 的法线被剔除并置
+  `EBudgetFlag::NormalRejected`。F1 / F4 是 B7 验收套件自己挖出并已修复的健壮性缺陷，回归锁见上表。
+- **S6 判据 vs 力量子（F2 / F3）**：`1/1024 N` 的支撑力量化与未量化的介质重力留下 `≤ 0.0293/m` m/s 的 60 秒漂移；判据 `1e-3 m/s` 只在 `m > 29.3 kg` 时可由被动支撑路径满足；超出 `0.1–1e5 kg` 量程（如 1e6 kg）时 `m·g` 还会超过力量子 int32 上界而饱和。需要规范明确：细分力量子、或让支撑力与重力共用同一量化入口、或把 S6 阈值写成质量相关。
+- **动态表面与 `无外部冲量`（F5）**：§7.5 的约束「无外部冲量」与攻击面「表面速度朝角色方向注入」之间的关系未写清。本套件把 `max_gain` 判据限定在**静止支撑面**上，动态表面按 §7.4 的 `ΣW_ext` 处理并给出「增益 ≤ 表面速度」的物理上界。
 ## 4. CI 门禁
 
-`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 326 条测试（内核 262 + 框架 6 + `KernelConstraints` 1 + `SourcePatterns` 1 + `CBLCAbiCSmoke` 1 + 宿主一致性 28 + M0 退出门槛 27；`CBL_BUILD_BENCH` 默认 OFF，因此接触负载 smoke 不在 CI 里注册），其中额外显式跑了一步
+`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`）覆盖内核构建与全部 335 条测试（内核 262 + 框架 6 + `KernelConstraints` 1 + `SourcePatterns` 1 + `CBLCAbiCSmoke` 1 + 宿主一致性 28 + M0 退出门槛 36；`CBL_BUILD_BENCH` 默认 OFF，因此接触负载 smoke 不在 CI 里注册），其中额外显式跑了一步
 **Fixed-point golden vectors**：定点路径全程整数，黄金向量在 ubuntu / windows / macos 上必须逐位一致，
 这就是跨平台一致性的外部证据（日志里会打印四档提交率的哈希；同总时长下四者相等）。
 
