@@ -303,4 +303,54 @@ namespace Cbl::Kernel::Contacts
      * @brief 把预算重置为全零；@c Model 保持 @ref BudgetModel::LoadShare。
      */
     void ResetContactBudget(ContactBudget& OutBudget) noexcept;
+
+    /**
+     * @brief 牵引预算的只读视图（规范 §9.6）：把 `ContactBudget` 的整数记账折算成设计域的量。
+     *
+     * @c ActualTractionNewtons 是当前地形的地面反力预算；@c EffectiveAccelMps2 是经过
+     * @c alpha 混合与 @c mu_pattern 设计牵引之后、这一个 tick 真正可用的加速度上限。
+     * 本层只回答「允许多大加速度」，不分配也不投影。
+     */
+    struct TractionBudget
+    {
+        /** @c B_actual = Σ μ_k·N_k，单位 N。 */
+        double ActualTractionNewtons{0.0};
+
+        /** @c B_design = mu_pattern·m·g 与 @c B_actual 的较大者，单位 N。 */
+        double DesignTractionNewtons{0.0};
+
+        /** 混合后的可用加速度，单位 m/s²；非正表示本 tick 无法牵引。 */
+        double EffectiveAccelMps2{0.0};
+
+        /** 是否可能改变结果（诊断用，不参与计算）。 */
+        std::uint8_t Mutable{0U};
+
+        std::uint8_t Reserved0{0U};
+
+        std::uint16_t Reserved1{0U};
+
+        std::uint32_t Reserved2{0U};
+    };
+
+    static_assert(Math::HasSizeAndAlign<TractionBudget, 32U, 8U>(),
+                  "牵引预算视图必须是 32 字节，按 8 字节对齐");
+
+    /**
+     * @brief 由接触预算与模式参数计算牵引预算视图。
+     *
+     * 公式（规范 §9.6）：@c B_eff = B_actual + α·(B_design − B_actual)、@c a_eff = B_eff / m；
+     * @c B_design 取 @c max(B_actual, mu_pattern·m·g)，这样 @c α = 1 时结果与地形无关。
+     *
+     * @param InBudget 已构造的接触预算。
+     * @param InMassKilograms 角色质量，单位 kg；非正时全部输出 0。
+     * @param InGravity 重力加速度，单位 m/s²。
+     * @param InAlpha 地形牵引混合系数，[0, 1]；越界按端点钳制。
+     * @param InPatternFriction 模式声明牵引系数 @c mu_pattern（非负）。
+     * @return 牵引预算视图；纯函数，同输入必然逐位相同。
+     */
+    [[nodiscard]] TractionBudget MakeTractionBudget(const ContactBudget& InBudget,
+                                                    double InMassKilograms,
+                                                    double InGravity,
+                                                    double InAlpha,
+                                                    double InPatternFriction) noexcept;
 }  // namespace Cbl::Kernel::Contacts

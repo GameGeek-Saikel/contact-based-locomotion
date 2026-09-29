@@ -77,6 +77,11 @@ ctest --test-dir Build/out/dev --output-on-failure
 | `HostReplay` | `Test/Host/ContactReplayTest.cpp` | 接触日志回放的状态哈希序列逐位一致 |
 | `HostConvention` | `Test/Host/ConventionConsistencyTest.cpp` | 三套坐标约定整块 `memcmp` 一致 |
 | `BunnyHop` / `SearcherAttack` / `Robustness` / `SpecAcceptance` | `Test/Acceptance/` | §4 的 M0 退出门槛验收 |
+| `InputMerge` | `Test/Locomotion/InputMergeTest.cpp` | 采样分组与顺序无关、径向死区（严格小于）、模长归一、一次性量化、int16 偏航饱和、非有限输入归零 |
+| `ImpulseProfile` | `Test/Locomotion/ImpulseProfileTest.cpp` | 蓄力曲线与三档 `HoldMode`、`t_min` 门槛、释放量与蓄力成正比、已达目标速度不再发力、牵引混合钳制 |
+| `LocomotionPattern` | `Test/Locomotion/LocomotionPatternTest.cpp` | 布局冻结、转向曲线与上限、四条加载期校验正反例、牵引混合 α = 0 / 1、无接触型忽略牵引 |
+| `ForcedMomentum` | `Test/Impulse/ForcedMomentumTest.cpp` | 一次性取用、线性衰减与步内归零、外部做功、非有限与负衰减拒绝 |
+| `HostBackend` | `Test/Demo/HostBackendTest.cpp` | Demo 无引擎后端端到端：世界装配、静置不穿地、主动冲量驱动前进、零预算撤销主动通道、配置自洽 |
 
 测试目录名沿用**开发计划的分组**（`fixed`、`state`、`impulse`、`consistency`、`contact`、`authority`），
 与 `Cbl/` 的新模块目录不必同名；模块名到测试文件的关系见下表与附录 A。

@@ -1,0 +1,94 @@
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file ForcedMomentum.cpp
+ * @brief 强制位移通道的实现：一次性取用、线性衰减与独立账本。
+ */
+
+#include <Cbl/Core/Locomotion/ForcedMomentum.h>
+
+#include <cmath>
+#include <cstdint>
+
+namespace Cbl::Kernel::Locomotion
+{
+    namespace
+    {
+        /** @return 有限性判定。 */
+        [[nodiscard]] bool IsFinite(double InValue) noexcept
+        {
+            return std::isfinite(InValue);
+        }
+
+        /** @return 有限向量判定。 */
+        [[nodiscard]] bool IsFiniteVector(const Physics::ImpulseVector& InVector) noexcept
+        {
+            return IsFinite(InVector.X) && IsFinite(InVector.Y) && IsFinite(InVector.Z);
+        }
+
+        /** @return 向量的模长。 */
+        [[nodiscard]] double LengthOf(const Physics::ImpulseVector& InVector) noexcept
+        {
+            return std::sqrt((InVector.X * InVector.X) + (InVector.Y * InVector.Y) + (InVector.Z * InVector.Z));
+        }
+    }  // namespace
+
+    ForcedLedger ApplyForcedMomentum(ForcedMomentum& InOutPending,
+                                     const Physics::CanonicalState& InState,
+                                     double InMassKilograms,
+                                     double InDeltaSeconds) noexcept
+    {
+        ForcedLedger ledger{};
+
+        const bool decayValid{!IsFinite(InOutPending.DecayPerSecond) || (InOutPending.DecayPerSecond >= 0.0)};
+
+        // 非有限输入整条拒绝：残留的待作用量一并清空，避免下一 tick 静默复活一个坏值。
+        if (!IsFiniteVector(InOutPending.Impulse) || !IsFinite(InMassKilograms) || !IsFinite(InDeltaSeconds) ||
+            !decayValid)
+        {
+            InOutPending = ForcedMomentum{};
+            ledger.Flags = static_cast<std::uint32_t>(ForcedFlag::NonFiniteRejected);
+            return ledger;
+        }
+
+        if ((LengthOf(InOutPending.Impulse) <= 0.0) || !(InMassKilograms > 0.0) || !(InDeltaSeconds > 0.0))
+        {
+            ledger.Flags = static_cast<std::uint32_t>(ForcedFlag::Empty);
+            return ledger;
+        }
+
+        const Physics::ImpulseVector applied{InOutPending.Impulse};
+        const Physics::VelocityVector velocity{Physics::GetVelocity(InState)};
+
+        ledger.AppliedImpulse = applied;
+        ledger.ExternalWorkJoules =
+            (applied.X * velocity.X) + (applied.Y * velocity.Y) + (applied.Z * velocity.Z);
+        ledger.EventCount = 1U;
+
+        // 线性衰减：factor = max(0, 1 − decay·dt)。内核禁用超越函数，且线性衰减同样确定性、可测试。
+        double factor{0.0};
+        if (IsFinite(InOutPending.DecayPerSecond) && (InOutPending.DecayPerSecond > 0.0))
+        {
+            const double retained{1.0 - (InOutPending.DecayPerSecond * InDeltaSeconds)};
+            factor = (retained > 0.0) ? ((retained < 1.0) ? retained : 1.0) : 0.0;
+        }
+
+        InOutPending.Impulse = Physics::ImpulseVector{
+            applied.X * factor, applied.Y * factor, applied.Z * factor};
+
+        if (LengthOf(InOutPending.Impulse) > 0.0)
+        {
+            ledger.PendingImpulse = InOutPending.Impulse;
+            ledger.Flags = static_cast<std::uint32_t>(ForcedFlag::Decaying);
+        }
+        else
+        {
+            InOutPending.Impulse = Physics::ImpulseVector{};
+            ledger.Flags = static_cast<std::uint32_t>(ForcedFlag::None);
+        }
+
+        return ledger;
+    }
+}  // namespace Cbl::Kernel::Locomotion

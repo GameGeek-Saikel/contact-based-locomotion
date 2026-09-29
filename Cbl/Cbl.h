@@ -40,9 +40,14 @@
 #include <Cbl/Core/Contacts/Support.h>
 #include <Cbl/Core/Contacts/Types.h>
 
-// ---- Locomotion：位移权威授权、仲裁四条规则与输入快照 ----
+// ---- Locomotion：位移权威授权、仲裁四条规则、输入快照、意图与输入归并 ----
 #include <Cbl/Core/Locomotion/Authority.h>
+#include <Cbl/Core/Locomotion/ForcedMomentum.h>
+#include <Cbl/Core/Locomotion/ImpulseProfile.h>
+#include <Cbl/Core/Locomotion/InputMerge.h>
 #include <Cbl/Core/Locomotion/InputSnapshot.h>
+#include <Cbl/Core/Locomotion/Intent.h>
+#include <Cbl/Core/Locomotion/LocomotionPattern.h>
 
 // ---- Replay：稳定哈希与回放帧 ----
 #include <Cbl/Core/Replay/HashBytes.h>

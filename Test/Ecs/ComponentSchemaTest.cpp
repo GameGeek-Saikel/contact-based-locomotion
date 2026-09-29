@@ -26,7 +26,7 @@ namespace Cbl::Tests
     TEST(ComponentSchema, TableIsSelfConsistent)
     {
         EXPECT_EQ(ValidateComponentSchemas(), ComponentSchemaError::None);
-        EXPECT_EQ(ComponentSchemas.size(), 2U);
+        EXPECT_EQ(ComponentSchemas.size(), 3U);
     }
 
     TEST(ComponentSchema, IdsAreAppendOnlyAndOrdered)
@@ -34,7 +34,8 @@ namespace Cbl::Tests
         EXPECT_LT(static_cast<std::uint16_t>(ComponentId::CanonicalState),
                   static_cast<std::uint16_t>(ComponentId::InputSnapshot));
         EXPECT_LT(static_cast<std::uint16_t>(ComponentId::InputSnapshot),
-                  static_cast<std::uint16_t>(ComponentId::Count));
+                  static_cast<std::uint16_t>(ComponentId::Intent));
+        EXPECT_LT(static_cast<std::uint16_t>(ComponentId::Intent), static_cast<std::uint16_t>(ComponentId::Count));
     }
 
     TEST(ComponentSchema, LayoutMatchesFrozenSizes)
@@ -52,6 +53,13 @@ namespace Cbl::Tests
         EXPECT_EQ(input->SizeBytes, 8U);
         EXPECT_EQ(input->AlignBytes, 2U);
 
+        const Ecs::ComponentSchema* intent{FindComponentSchema(ComponentId::Intent)};
+        ASSERT_NE(intent, nullptr);
+        EXPECT_EQ(intent->SizeBytes, sizeof(Locomotion::MotionIntent));
+        EXPECT_EQ(intent->AlignBytes, alignof(Locomotion::MotionIntent));
+        EXPECT_TRUE(intent->TriviallyCopyable);
+        EXPECT_TRUE(intent->StandardLayout);
+
         EXPECT_EQ(FindComponentSchema(ComponentId::None), nullptr);
     }
 
@@ -59,7 +67,10 @@ namespace Cbl::Tests
     {
         const Ecs::AccessMask canonical{ToAccessBit(ComponentId::CanonicalState)};
         const Ecs::AccessMask input{ToAccessBit(ComponentId::InputSnapshot)};
+        const Ecs::AccessMask intent{ToAccessBit(ComponentId::Intent)};
         EXPECT_NE(canonical, input);
+        EXPECT_NE(input, intent);
         EXPECT_EQ(canonical & input, 0U);
+        EXPECT_EQ(input & intent, 0U);
     }
 }  // namespace Cbl::Tests

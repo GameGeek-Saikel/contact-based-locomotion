@@ -86,6 +86,10 @@ if(CBL_BUILD_KERNEL)
     # 宿主参考几何适配器：位于 Demo 下，但由 CBL_BUILD_KERNEL 而非 CBL_BUILD_DEMO 门控，
     # 因为宿主一致性套件、验收套件与基准都要用它，而 CI 的 tests 作业是 CBL_BUILD_DEMO=OFF。
     add_subdirectory(Demo/Host/Geometry)
+
+    # Demo 无引擎宿主后端：同一门控理由——它把内核接进自带场景，但不依赖窗口与 GPU，
+    # 因此 Test/Demo 与基准可以在 CBL_BUILD_DEMO=OFF 的构建里跑同一条闭环。
+    add_subdirectory(Demo/Host/Backend)
 endif()
 
 if(CBL_BUILD_TESTS)

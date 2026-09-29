@@ -16,6 +16,10 @@ add_library(CBLKernel STATIC
     Core/Contacts/Support.cpp
     Ecs/SystemContract.cpp
     Core/Locomotion/Authority.cpp
+    Core/Locomotion/ForcedMomentum.cpp
+    Core/Locomotion/ImpulseProfile.cpp
+    Core/Locomotion/InputMerge.cpp
+    Core/Locomotion/LocomotionPattern.cpp
     Math/FixedMath.cpp
     Math/Quantization.cpp
     Core/Physics/EnergyBudget.cpp

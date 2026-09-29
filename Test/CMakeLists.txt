@@ -73,6 +73,7 @@ if(CBL_BUILD_KERNEL)
         Consistency/ReplayTest.cpp
         Consistency/RollbackTest.cpp
         Consistency/TickRateMatrixTest.cpp
+        Demo/HostBackendTest.cpp
         Ecs/ComponentSchemaTest.cpp
         Ecs/ConformanceKitTest.cpp
         Ecs/SystemTableTest.cpp
@@ -85,9 +86,13 @@ if(CBL_BUILD_KERNEL)
         Host/ConventionConsistencyTest.cpp
         Host/InvariantEndToEndTest.cpp
         Impulse/EnergyBudgetTest.cpp
+        Impulse/ForcedMomentumTest.cpp
         Impulse/IntegratorTest.cpp
         Impulse/IntegratorTermsTest.cpp
         Kernel/KernelHardeningTest.cpp
+        Locomotion/ImpulseProfileTest.cpp
+        Locomotion/InputMergeTest.cpp
+        Locomotion/LocomotionPatternTest.cpp
         State/CanonicalStateTest.cpp
         Time/StepScheduleTest.cpp
         Time/TickClockTest.cpp
@@ -95,10 +100,11 @@ if(CBL_BUILD_KERNEL)
 
     # 测试替身与宿主参考几何适配器（Demo/Host/Geometry）：两者都是内核测试的私有依赖。
     target_link_libraries(CBLKernelTests PRIVATE CBL::TestFixtures)
-    if(TARGET CBL::HostGeometry)
-        target_link_libraries(CBLTestFixtures INTERFACE CBL::HostGeometry)
+    # Test/Fixtures 的宿主场景装配依赖参考几何适配器；Test/Demo 的端到端套件还依赖无引擎宿主后端。
+    if(TARGET CBL::HostBackend)
+        target_link_libraries(CBLTestFixtures INTERFACE CBL::HostGeometry CBL::HostBackend)
     else()
-        message(FATAL_ERROR "Test/Fixtures 的宿主场景装配需要 CBL::HostGeometry（CBL_BUILD_KERNEL=ON）。")
+        message(FATAL_ERROR "Test/Fixtures 的宿主场景装配需要 CBL::HostGeometry 与 CBL::HostBackend（CBL_BUILD_KERNEL=ON）。")
     endif()
     cbl_assert_no_engine_dependency(CBLKernelTests)
     cbl_apply_host_settings(CBLKernelTests)

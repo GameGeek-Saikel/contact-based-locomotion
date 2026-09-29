@@ -41,6 +41,12 @@ namespace Cbl::Tests
         ASSERT_NE(integrate, nullptr);
         EXPECT_EQ(integrate->Phase, Ecs::Stage::Impulse);
         EXPECT_NE(integrate->Writes, 0U);
+
+        const SystemDescriptor* resolve{Ecs::FindSystemDescriptor(SystemId::ResolveIntent)};
+        ASSERT_NE(resolve, nullptr);
+        EXPECT_EQ(resolve->Phase, Ecs::Stage::Intent);
+        EXPECT_NE(resolve->Writes, 0U);
+
         EXPECT_EQ(Ecs::FindSystemDescriptor(SystemId::None), nullptr);
     }
 
@@ -70,13 +76,13 @@ namespace Cbl::Tests
     // 执行顺序只由 (Stage, OrderKey) 决定，与注册顺序无关。
     TEST(SystemTable, ScheduleIsIndependentOfRegistrationOrder)
     {
-        const std::array<std::uint32_t, 4U> orders[]{std::array<std::uint32_t, 4U>{0U, 1U, 2U, 3U},
-                                                     std::array<std::uint32_t, 4U>{3U, 2U, 1U, 0U},
-                                                     std::array<std::uint32_t, 4U>{1U, 3U, 0U, 2U},
-                                                     std::array<std::uint32_t, 4U>{2U, 0U, 3U, 1U}};
+        const std::array<std::uint32_t, 5U> orders[]{std::array<std::uint32_t, 5U>{0U, 1U, 2U, 3U, 4U},
+                                                     std::array<std::uint32_t, 5U>{4U, 3U, 2U, 1U, 0U},
+                                                     std::array<std::uint32_t, 5U>{1U, 4U, 0U, 3U, 2U},
+                                                     std::array<std::uint32_t, 5U>{2U, 0U, 4U, 1U, 3U}};
 
-        std::array<SystemId, 4U> expected{};
-        std::array<SystemDescriptor, 4U> sorted{SystemTable};
+        std::array<SystemId, 5U> expected{};
+        std::array<SystemDescriptor, 5U> sorted{SystemTable};
         Ecs::SortBySchedule(sorted.data(), sorted.size());
         for (std::size_t index = 0U; index < sorted.size(); ++index)
         {
@@ -85,7 +91,7 @@ namespace Cbl::Tests
 
         for (const auto& order : orders)
         {
-            std::array<SystemDescriptor, 4U> shuffled{};
+            std::array<SystemDescriptor, 5U> shuffled{};
             for (std::size_t index = 0U; index < order.size(); ++index)
             {
                 shuffled[index] = SystemTable[order[index]];

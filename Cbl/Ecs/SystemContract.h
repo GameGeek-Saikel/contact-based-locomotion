@@ -46,6 +46,8 @@ namespace Cbl::Kernel::Ecs
 
         MergeInputSnapshot = 1,
 
+        ResolveIntent = 5,
+
         ProjectEnergyBudget = 2,
 
         /** 冲量、介质项与积分推进一个 tick。 */
@@ -54,7 +56,7 @@ namespace Cbl::Kernel::Ecs
         /** 周期性的向下重锁（速率与角速度）。 */
         RelockQuantizedState = 4,
 
-        Count = 5,
+        Count = 6,
     };
 
     struct SystemDescriptor
@@ -77,13 +79,20 @@ namespace Cbl::Kernel::Ecs
     };
 
     /** 顺序只用于阅读，执行顺序由 (Stage, OrderKey) 决定。 */
-    inline constexpr std::array<SystemDescriptor, 4U> SystemTable{{
+    inline constexpr std::array<SystemDescriptor, 5U> SystemTable{{
         SystemDescriptor{SystemId::MergeInputSnapshot,
                          "MergeInputSnapshot",
                          Stage::Input,
                          10U,
                          0U,
                          ToAccessBit(ComponentId::InputSnapshot),
+                         true},
+        SystemDescriptor{SystemId::ResolveIntent,
+                         "ResolveIntent",
+                         Stage::Intent,
+                         10U,
+                         ToAccessBit(ComponentId::InputSnapshot),
+                         ToAccessBit(ComponentId::Intent),
                          true},
         SystemDescriptor{SystemId::ProjectEnergyBudget,
                          "ProjectEnergyBudget",

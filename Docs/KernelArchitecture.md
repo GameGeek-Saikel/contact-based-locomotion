@@ -50,7 +50,7 @@ Physics::CanonicalState + 工位层
 | 模块 | 命名空间 | 内容 |
 |---|---|---|
 | `Cbl/Core/Contacts/` | `Cbl::Kernel::Contacts` | 接触契约与快照、探针请求、宿主坐标约定、支撑判定与支撑帧、接触预算、冲量求解、对等耦合、collide-and-slide |
-| `Cbl/Core/Locomotion/` | `Cbl::Kernel::Locomotion` | 位移权威授权与四条仲裁规则、输入快照 |
+| `Cbl/Core/Locomotion/` | `Cbl::Kernel::Locomotion` | 位移权威授权与四条仲裁规则、输入快照、运动意图、输入归并、冲量档（§8）、运动模式表与地形牵引混合（§9.6 / §9.10）、强制位移通道与独立账本 |
 | `Cbl/Core/Physics/` | `Cbl::Kernel::Physics` | 规范化状态与状态算子、浮点与定点工位层、介质参数、能量预算、两条积分器 |
 | `Cbl/Core/Replay/` | `Cbl::Kernel::Replay` | XXH64 封装、显式字段序状态哈希、回放帧 |
 | `Cbl/Core/Time/` | `Cbl::Kernel::Time` | 提交率配置、物理率与闭式整数调度、tick 时钟 |
@@ -66,6 +66,10 @@ Physics::CanonicalState + 工位层
 `Demo/Host/Geometry/` 是宿主侧参考适配器（命名空间 `Cbl::Host::Geometry`，CMake 目标 `CBL::HostGeometry`），
 不含 GPU 与第三方，由 `CBL_BUILD_KERNEL` 门控，供 Demo、宿主一致性套件与基准共用。
 
+`Demo/Host/Backend/` 是 M1 的**无引擎宿主后端**（命名空间 `Cbl::Host::Backend`，CMake 目标 `CBL::HostBackend`），
+同样由 `CBL_BUILD_KERNEL` 门控：它把「探针 → 快照 → 支撑 → 接触求解 → 容纳扫掠」的闭环接起来，
+但不依赖窗口、GPU 或引擎，因此测试与基准可以在 `CBL_BUILD_DEMO=OFF` 的构建里直接复用它。
+
 **依赖方向**（箭头指向被依赖方，禁止反向）：
 
 ```
@@ -74,7 +78,7 @@ Abi        → Contacts/{Snapshot, Solve, Support}, Locomotion/Authority,
 Contacts   → Math, Replay（内容哈希走既有 XXH64 通道）, Time（迟滞与滑动的 tick 配置）
 Contacts/Solve → Physics（ProjectEnergy / Step / StepAuthorized）, Locomotion（AuthorityGrant::GateMask）
 Contacts/Slide → Physics（TeleportEvent 的规范化回写）, Time（恒定物理步长）
-Locomotion → Contacts（门控语义复用 ContactKind）, Math
+Locomotion → Contacts（门控语义复用 ContactKind、牵引预算视图）, Math, Physics（能量预算与状态算子）
 Ecs        → Physics / Locomotion（组件契约只引用它们的类型）
 Replay     → Physics / Locomotion（状态哈希与回放帧）
 Physics    → Math / Time
@@ -111,15 +115,15 @@ Math, Time → （无内核内依赖）
 ## 5. 执行阶段与实现状态
 
 阶段编号与顺序键由 `Ecs::SystemTable` 定义，执行顺序 = 按 `(Stage, OrderKey)` 升序，
-**与注册顺序无关**。当前表里登记了 4 条内核系统：
+**与注册顺序无关**。当前表里登记了 5 条内核系统：
 
 | 阶段 | 已登记系统 | 状态 |
 |---|---|---|
-| Input | `MergeInputSnapshot`(10) | 契约已定义；归并实现属 M1 |
-| Intent / Animation | — | 属 M2 |
+| Input | `MergeInputSnapshot`(10) | 已实现（`Locomotion::MergeInputSnapshot`，M1） |
+| Intent | `ResolveIntent`(10) | 契约已登记；意图解析的宿主侧实现见 `Demo/Host/Backend`，内核侧按需扩展 |
 | Authority | `Locomotion::Arbitrate`（§10.3 四条规则 + §10.2 一致性校验） | 已实现；**未**注册为 ECS 系统 |
 | Contact | `Contacts::BuildContactBudget`(10) → `Contacts::SolveContacts`(20) → `Contacts::StepWithContacts`(30) | 已实现；**未**注册为 ECS 系统 |
 | Impulse | `ProjectEnergyBudget`(10) → `IntegrateMomentum`(20) → `RelockQuantizedState`(30) | 已实现 |
 
-尚未实现的内核能力（`LocomotionPattern`、`TractionBlend`、介质与转向曲线表、`ForcedMomentum` 账本登记、
-接触 QP 与下采样）不在本文展开，清单见 [Roadmap.md](Roadmap.md)。
+介质与转向曲线表已落成数据表（`Locomotion/LocomotionPattern.h`）；仍未实现的内核能力（接触 QP 与下采样、
+六足垂直切片、LDF）不在本文展开，清单见 [Roadmap.md](Roadmap.md)。

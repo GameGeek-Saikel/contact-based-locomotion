@@ -17,6 +17,7 @@
 #include <type_traits>
 
 #include <Cbl/Core/Locomotion/InputSnapshot.h>
+#include <Cbl/Core/Locomotion/Intent.h>
 #include <Cbl/Core/Physics/CanonicalState.h>
 
 namespace Cbl::Kernel::Ecs
@@ -29,8 +30,11 @@ namespace Cbl::Kernel::Ecs
 
         InputSnapshot = 2,
 
+        /** 归并之后的运动意图（@ref Locomotion::MotionIntent）。 */
+        Intent = 3,
+
         /** 哨兵：合法编号必须小于它。 */
-        Count = 3,
+        Count = 4,
     };
 
     using AccessMask = std::uint64_t;
@@ -81,7 +85,7 @@ namespace Cbl::Kernel::Ecs
     };
 
     /** 顺序与 ComponentId 一致。 */
-    inline constexpr std::array<ComponentSchema, 2U> ComponentSchemas{{
+    inline constexpr std::array<ComponentSchema, 3U> ComponentSchemas{{
         ComponentSchema{ComponentId::CanonicalState,
                         "CanonicalState",
                         static_cast<std::uint32_t>(sizeof(Physics::CanonicalState)),
@@ -98,6 +102,14 @@ namespace Cbl::Kernel::Ecs
                         std::is_standard_layout_v<Locomotion::InputSnapshot>,
                         true,
                         "归一化轴 [-1,1]，蓄力 [0,1]，按键位掩码"},
+        ComponentSchema{ComponentId::Intent,
+                        "MotionIntent",
+                        static_cast<std::uint32_t>(sizeof(Locomotion::MotionIntent)),
+                        static_cast<std::uint32_t>(alignof(Locomotion::MotionIntent)),
+                        std::is_trivially_copyable_v<Locomotion::MotionIntent>,
+                        std::is_standard_layout_v<Locomotion::MotionIntent>,
+                        true,
+                        "期望方向 m/s，期望速率 m/s，偏航角速度 rad/s，蓄力 [0,1]"},
     }};
 
     /** 条目数应为 Count − 1：只加编号不加条目，校验函数会静默放行一个没有布局声明的组件。 */
