@@ -64,8 +64,12 @@ namespace
     // 角色默认质量，单位 kg；与 §8 的换算式同口径。
     constexpr double CharacterMassKilograms{80.0};
 
-    // 足端探针的**初值**半径，单位 m；站立测量成功后会被真实的脚高替换。
+    // 足端探针半径，单位 m（脚部检测体的近似包围球）。
     constexpr double FootProbeRadiusMeters{0.06};
+
+    // 容体代理半径，单位 m：与参考角色同口径——内核的状态位置就是**这个球的球心**，
+    // 位置层由它触地解出静止高度，因此状态高度恒等于该半径。
+    constexpr double ContainmentRadiusMeters{0.30};
 
     // 跟随相机相对角色的注视点抬高量，单位 m。
     constexpr float FollowEyeHeightMeters{0.95F};
@@ -120,13 +124,6 @@ namespace
         int32_t LeftHeelNode{-1};
         int32_t RightHeelNode{-1};
         int32_t HeadNode{-1};
-        int32_t PelvisNode{-1};
-        int32_t ChestNode{-1};
-
-        /** 站立时的脚底高度与"已测量"标志；脚球半径由它推出。 */
-        double StandingSoleY{0.0};
-
-        bool StandingMeasured{false};
 
         // 供 HUD 显示。
         const char* GlVersion{"?"};
@@ -210,8 +207,6 @@ namespace
         InOutContext.LeftHeelNode = FindFirstNode(InOutContext.Asset, "foot_l", "calf_l");
         InOutContext.RightHeelNode = FindFirstNode(InOutContext.Asset, "foot_r", "calf_r");
         InOutContext.HeadNode = InOutContext.Asset.FindNode("Head");
-        InOutContext.PelvisNode = FindFirstNode(InOutContext.Asset, "pelvis", "root");
-        InOutContext.ChestNode = FindFirstNode(InOutContext.Asset, "spine_03", "spine_01");
 
         std::uint32_t probeCount{0U};
         const auto addFootProbe =
@@ -249,8 +244,13 @@ namespace
         }
         InOutContext.HostConfig.ProbeCount = probeCount;
 
-        // 包含层：躯干胶囊（骨盆 → 胸腔），由 UpdateHostCharacter 每帧按骨骼更新。
-        InOutContext.HostConfig.SweepRadiusRaw = HostGeometry::RawLength(200, 1000);
+        // 包含层：球形代理（与参考角色同口径）。胶囊包含层留待后续步骤。
+        InOutContext.HostConfig.SweepRadiusRaw = HostGeometry::RawLength(
+            static_cast<std::int64_t>(
+                (ContainmentRadiusMeters - InOutContext.HostConfig.Support.SkinWidth / 16777216.0) * 1000.0),
+            1000);
+        InOutContext.HostConfig.SweepCapsuleA = HostGeometry::KernelRaw3{};
+        InOutContext.HostConfig.SweepCapsuleB = HostGeometry::KernelRaw3{};
 
         // 初始状态：模型原点（脚底所在的水平面）略高于地面，第一帧由重力落到静止高度。
         Kernel::Physics::CanonicalStateSpec spec{};
@@ -262,7 +262,7 @@ namespace
         InOutContext.HostActive = true;
 
         std::printf("内核宿主: 地面分区 %u、图元已装入 %u（丢弃 %u）、探针 %u；足骨 趾左=%d 趾右=%d 跟左=%d "
-                    "跟右=%d 头=%d 骨盆=%d 胸=%d\n",
+                    "跟右=%d 头=%d\n",
                     InOutContext.HostGroundCount,
                     InOutContext.HostWorld.BoxCount,
                     dropped,
@@ -271,9 +271,7 @@ namespace
                     InOutContext.RightToeNode,
                     InOutContext.LeftHeelNode,
                     InOutContext.RightHeelNode,
-                    InOutContext.HeadNode,
-                    InOutContext.PelvisNode,
-                    InOutContext.ChestNode);
+                    InOutContext.HeadNode);
     }
 
     /** @return 角色的世界模型矩阵（内核状态 → Demo 系平移）；渲染与调试可视化必须共用它。 */
@@ -283,7 +281,9 @@ namespace
         {
             return Math::Mat4{1.0F};
         }
-        return glm::translate(Math::Mat4{1.0F}, KernelToDemoPosition(InContext.HostCharacter.State, 0.0));
+        // 状态位置是容体球的球心，而模型原点在脚底 ⇒ 模型整体下移一个半径。
+        return glm::translate(Math::Mat4{1.0F},
+                              KernelToDemoPosition(InContext.HostCharacter.State, -ContainmentRadiusMeters));
     }
 
     /** 把内核配置里的探针转成调试层认识的碰撞代理描述。 */
@@ -341,7 +341,8 @@ namespace
             return;
         }
 
-        InOutContext.Camera.SetTarget(KernelToDemoPosition(InOutContext.HostCharacter.State, FollowEyeHeightMeters));
+        InOutContext.Camera.SetTarget(
+            KernelToDemoPosition(InOutContext.HostCharacter.State, FollowEyeHeightMeters - ContainmentRadiusMeters));
     }
 
     /** 推进内核：固定物理率累加 + 意图/授权 + 一步闭环 + 速度驱动动画。 */
@@ -374,47 +375,10 @@ namespace
         // 坐标系换算：Demo 是 (x, y, z)_Yup，内核是 (x, z, y)_Zup，偏移相对模型原点 = 状态位置。
         const std::vector<Math::Mat4>& nodeGlobals{InOutContext.Player.GetNodeGlobals()};
 
-        // 站立时的"脚底到模型原点"高度：只测一次（绑定姿势），它决定模型原点落在哪。
-        if (!InOutContext.StandingMeasured)
-        {
-            double soleY{0.0};
-            bool hasSole{false};
-            for (const Math::Mat4& node : nodeGlobals)
-            {
-                const double y{static_cast<double>(node[3][1])};
-                if (!hasSole || (y < soleY))
-                {
-                    soleY = y;
-                    hasSole = true;
-                }
-            }
-            const int32_t toeNode{InOutContext.LeftToeNode};
-            if (hasSole && (toeNode >= 0) && (toeNode < static_cast<int32_t>(nodeGlobals.size())))
-            {
-                const double toeY{static_cast<double>(nodeGlobals[static_cast<size_t>(toeNode)][3][1])};
-                // 脚球半径 = 趾骨到脚底的高度：球心在趾骨上时球面正好落在脚底。
-                const double footRadius{std::max(0.03, toeY - soleY)};
-                InOutContext.StandingSoleY = soleY;
-                for (std::uint32_t index = 0U; index < InOutContext.HostConfig.ProbeCount; ++index)
-                {
-                    HostBackend::DemoContactProbe& probe{InOutContext.HostConfig.Probes[index]};
-                    const bool foot{(probe.Kind == Kernel::Contacts::ContactKind::FootToe) ||
-                                    (probe.Kind == Kernel::Contacts::ContactKind::FootHeel)};
-                    if (foot)
-                    {
-                        const double scale{(probe.Kind == Kernel::Contacts::ContactKind::FootHeel) ? 0.8 : 1.0};
-                        probe.RadiusRaw = HostGeometry::RawLength(
-                            static_cast<std::int64_t>(std::lround(footRadius * scale * 1000.0)), 1000);
-                    }
-                }
-                InOutContext.StandingMeasured = true;
-                std::printf("探针几何: 脚底 y=%.3f m、趾高 %.3f m（脚球半径 %.3f m）、探针 %u 个\n",
-                            soleY,
-                            toeY - soleY,
-                            footRadius,
-                            InOutContext.HostConfig.ProbeCount);
-            }
-        }
+        // 探针偏移（相对容体球心）：水平方向取骨骼的实际投影，竖直方向固定在容体球底部——
+        // 接触体必须与"位置层触地的那一层"重合，否则支撑与视觉又会各说各话。
+        const std::int64_t bottomRaw{
+            -HostGeometry::RawLength(static_cast<std::int64_t>(ContainmentRadiusMeters * 1000.0), 1000)};
 
         std::uint32_t probeOffsetCount{0U};
         for (std::uint32_t index = 0U; index < InOutContext.HostConfig.ProbeCount; ++index)
@@ -426,172 +390,36 @@ namespace
             }
 
             const Math::Vec3 bone{Math::Vec3{nodeGlobals[static_cast<size_t>(probe.BoneNode)][3]}};
+            const std::int64_t radiusRaw{static_cast<std::int64_t>(probe.RadiusRaw)};
 
             HostBackend::DemoProbePosition& entry{InOutContext.HostStep.ProbeOffsets[probeOffsetCount]};
             entry.ProbeIndex = probe.ProbeIndex;
             entry.Offset = HostGeometry::KernelRaw3{
                 HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(bone.x * 1000.0F)), 1000),
                 HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(bone.z * 1000.0F)), 1000),
-                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(bone.y * 1000.0F)), 1000)};
+                bottomRaw + radiusRaw};
             ++probeOffsetCount;
         }
         InOutContext.HostStep.ProbeOffsetCount = probeOffsetCount;
 
-        // 包含层：躯干胶囊（骨盆 → 胸腔）随姿势更新；它**不参与支撑**，只负责阻挡与去穿透。
-        if ((InOutContext.PelvisNode >= 0) && (InOutContext.ChestNode >= 0) &&
-            (InOutContext.PelvisNode < static_cast<int32_t>(nodeGlobals.size())) &&
-            (InOutContext.ChestNode < static_cast<int32_t>(nodeGlobals.size())))
-        {
-            const Math::Vec3 pelvis{Math::Vec3{nodeGlobals[static_cast<size_t>(InOutContext.PelvisNode)][3]}};
-            const Math::Vec3 chest{Math::Vec3{nodeGlobals[static_cast<size_t>(InOutContext.ChestNode)][3]}};
-            InOutContext.HostConfig.SweepCapsuleA = HostGeometry::KernelRaw3{
-                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(pelvis.x * 1000.0F)), 1000),
-                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(pelvis.z * 1000.0F)), 1000),
-                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(pelvis.y * 1000.0F)), 1000)};
-            InOutContext.HostConfig.SweepCapsuleB = HostGeometry::KernelRaw3{
-                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(chest.x * 1000.0F)), 1000),
-                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(chest.z * 1000.0F)), 1000),
-                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(chest.y * 1000.0F)), 1000)};
-        }
-
-        // 相机水平基底（Demo 是 Y 上，这里换成内核系的 X/Y）。
-        const Math::Vec3 forward{InOutContext.Camera.GetForwardDirection()};
-        double flatX{static_cast<double>(forward.x)};
-        double flatZ{static_cast<double>(forward.z)};
-        const double flatLength{std::sqrt((flatX * flatX) + (flatZ * flatZ))};
-        if (flatLength > 1.0e-6)
-        {
-            flatX /= flatLength;
-            flatZ /= flatLength;
-        }
-        else
-        {
-            flatX = 1.0;
-            flatZ = 0.0;
-        }
-
-        HostBackend::HostMoveInput moveInput{};
-        moveInput.ForwardAxis =
-            (InOutContext.Input.MoveForward ? 1.0 : 0.0) - (InOutContext.Input.MoveBackward ? 1.0 : 0.0);
-        moveInput.RightAxis = (InOutContext.Input.MoveRight ? 1.0 : 0.0) - (InOutContext.Input.MoveLeft ? 1.0 : 0.0);
-        moveInput.ForwardX = flatX;
-        moveInput.ForwardY = flatZ;
-        moveInput.RightX = flatZ;
-        moveInput.RightY = -flatX;
-        moveInput.Sprint = InOutContext.Input.Sprint;
-        moveInput.Tick = InOutContext.HostCharacter.StepIndex;
-
-        const Kernel::Locomotion::MotionIntent intent{HostBackend::ResolveIntentFromAxes(moveInput)};
-
-        const bool moving{(moveInput.ForwardAxis != 0.0) || (moveInput.RightAxis != 0.0)};
-
-        // 主动冲量：档位给加速度，牵引预算给上限（§8.3、§9.6）。
-        const Kernel::Locomotion::ImpulseProfile& walkProfile{InOutContext.HostConfig.WalkProfile};
-        const Kernel::Locomotion::ImpulseProfile& sprintProfile{InOutContext.HostConfig.SprintProfile};
-        const Kernel::Locomotion::ImpulseProfile& activeProfile{moveInput.Sprint ? sprintProfile : walkProfile};
-
-        // 目标速度：走得比设计速度慢时按缩放曲线，走得比设计速度快时只保留很弱的加速，
-        // 松开键则按同一曲线的比例刹车——否则手感像滑冰（比如 [K2] 松开后还要滑十几米）。
-        constexpr double FasterThanDesignFactor{0.05};
-        constexpr double BrakeFactor{1.0};
-        double targetSpeedMps{0.0};
-        if (moving)
-        {
-            targetSpeedMps = intent.DesiredSpeedMps;
-        }
-
-        const double powerBudget{InOutContext.HostConfig.AirPowerBudgetWatts};
-
+        // ===== 步骤 1：只受重力 =====
+        // 本轮刻意不接入输入、意图、授权与主动冲量：角色只在重力与被动支撑下落到地面并静止。
+        // 动画固定为 Idle（不随速度切换片段），因此"位移由内核驱动、姿态由动画驱动"这件事
+        // 可以在没有任何操作变量的情况下单独验证。
         std::uint32_t steps{0U};
         while ((InOutContext.AccumulatedSeconds >= fixedDelta) &&
                (steps < InOutContext.HostConfig.MaxPhysicsStepsPerFrame))
         {
             InOutContext.AccumulatedSeconds -= fixedDelta;
 
-            const Kernel::Physics::VelocityVector velocity{
-                Kernel::Physics::GetVelocity(InOutContext.HostCharacter.State)};
-            const double planarSpeed{std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y))};
-            const bool stillGrounded{InOutContext.HostCharacter.Frame.Grounded != 0U};
-
-            double desiredSpeed{targetSpeedMps};
-            if (!moving && !stillGrounded)
-            {
-                // 空中不刹车：空中只保留很弱的转向（规范 §6.4）。
-                desiredSpeed = planarSpeed;
-            }
-
-            const double speedIntent{(!moving && planarSpeed > targetSpeedMps) ? planarSpeed : desiredSpeed};
-            Kernel::Locomotion::ImpulseRelease release{};
-            Kernel::Physics::ImpulseVector impulse{};
-
-            if ((!moving && !stillGrounded) || !(planarSpeed > 1.0e-4))
-            {
-                release = Kernel::Locomotion::EvaluateRelease(
-                    activeProfile,
-                    1.0,
-                    1.0,
-                    Kernel::Physics::VelocityVector{intent.DesiredDirX, intent.DesiredDirY, intent.DesiredDirZ},
-                    velocity,
-                    CharacterMassKilograms,
-                    fixedDelta);
-                impulse = release.Impulse;
-            }
-            else
-            {
-                const bool fasterThanDesign{moving && (planarSpeed > (activeProfile.VTargetMps * 1.05))};
-                const bool braking{!moving || fasterThanDesign};
-                const bool airSteering{!stillGrounded};
-
-                double factor{1.0};
-                if (braking)
-                {
-                    factor = BrakeFactor;
-                }
-                else if (airSteering)
-                {
-                    factor = 0.15;
-                }
-                else if (fasterThanDesign)
-                {
-                    factor = FasterThanDesignFactor;
-                }
-
-                const double deltaV{((speedIntent - planarSpeed) * factor) / fixedDelta};
-                const double maxAcceleration{
-                    (activeProfile.FMaxNewtons > 0.0) ? (activeProfile.FMaxNewtons / CharacterMassKilograms) : 0.0};
-                const double clamped{(deltaV > maxAcceleration) ? maxAcceleration : deltaV};
-                if (clamped != 0.0)
-                {
-                    const double sign{(clamped > 0.0) ? 1.0 : -1.0};
-                    const double inverseSpeed{1.0 / planarSpeed};
-                    impulse = Kernel::Physics::ImpulseVector{
-                        (velocity.X * inverseSpeed) * clamped * CharacterMassKilograms * fixedDelta * sign,
-                        (velocity.Y * inverseSpeed) * clamped * CharacterMassKilograms * fixedDelta * sign,
-                        0.0};
-                }
-            }
-
-            InOutContext.HostStep.ProbeOffsetCount = 0U;
-            InOutContext.HostStep.BaseImpulse = impulse;
-            InOutContext.HostStep.PowerBudgetWatts = powerBudget;
+            InOutContext.HostStep.BaseImpulse = Kernel::Physics::ImpulseVector{};
+            InOutContext.HostStep.PowerBudgetWatts = 0.0;
             (void)HostBackend::StepDemoHostCharacter(
                 InOutContext.HostCharacter, InOutContext.HostConfig, InOutContext.HostStep);
             ++steps;
         }
 
-        // 动画：速度驱动播放率，站定时回落到慢速，保证"动起来看得见"。
-        const Kernel::Physics::VelocityVector velocity{Kernel::Physics::GetVelocity(InOutContext.HostCharacter.State)};
-        const double speed{std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y))};
-        // 走 / 跑：速度决定动画片段与播放率（M1 只做这一层，根运动与脚滑指标属 M2）。
-        const char* clipName{(speed > 4.0) ? "Sprint_Loop" : ((speed > 0.05) ? "Jog_Fwd_Loop" : "Walk_Loop")};
-        const int32_t clipIndex{InOutContext.Asset.FindAnimation(clipName)};
-        if ((clipIndex >= 0) && (clipIndex != InOutContext.Player.GetClipIndex()))
-        {
-            InOutContext.Player.SetClip(clipIndex);
-        }
-
-        const double animationScale{(speed > 0.05) ? speed : 0.5};
-        InOutContext.Player.Advance(InDeltaSeconds * InOptions.AnimationSpeed * static_cast<float>(animationScale));
+        InOutContext.Player.Advance(InDeltaSeconds * InOptions.AnimationSpeed);
 
         SyncFollowCamera(InOutContext);
     }
@@ -934,10 +762,10 @@ namespace
             return;
         }
 
-        // 逐帧顺序固定：内核先推进位移与接触，动画再按新速度求值——相机跟随读的是本帧状态。
-        UpdateHostCharacter(InOutContext, InOptions, InDeltaSeconds);
-
+        // 逐帧顺序固定：**先求值姿态，再按本帧骨骼位置放探针并推进内核**。
+        // 顺序反过来的话，探针会用上一帧（首帧甚至是单位矩阵）的骨骼位置，脚就会与骨架脱节。
         InOutContext.Player.Evaluate(InOutContext.JointMatrices);
+        UpdateHostCharacter(InOutContext, InOptions, InDeltaSeconds);
 
         if (InOutContext.CharacterModel.IsReady())
         {

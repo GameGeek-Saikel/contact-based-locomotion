@@ -16,7 +16,8 @@
 
 namespace Cbl::Demo::Core
 {
-    inline constexpr const char* DefaultAnimationName = "Walk_Loop";
+    // 步骤 1 只有原地站立：默认播放 Idle，位移完全由内核的重力与接触决定。
+    inline constexpr const char* DefaultAnimationName = "Idle_Loop";
 
     struct CommandLine
     {
