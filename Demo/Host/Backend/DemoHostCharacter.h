@@ -45,6 +45,9 @@ namespace Cbl::Host::Backend
 
     namespace HostGeometry = Cbl::Host::Geometry;
 
+    /** 标准重力加速度，单位 m/s²（CGPM 标称值 g₀）。 */
+    inline constexpr double StandardGravityMps2{9.80665};
+
     /** 场景里的一个可站立面（地面分区）；坐标是内核系定标整数。 */
     struct DemoGroundRegion
     {
@@ -81,11 +84,18 @@ namespace Cbl::Host::Backend
         HostGeometry::KernelRaw3 Offset{};
 
         /**
-         * 绑定的骨骼节点下标；宿主若给出该节点的归一化骨骼空间位置，就用它覆盖 @ref Offset。
+         * 绑定的骨骼节点下标；宿主若给出该节点的**场景空间**位置，就用它覆盖 @ref Offset。
          *
-         * @c -1 表示这个探针不绑骨骼（例如躯干球）。足端探针必须绑定，否则脚会与弹簧臂脱节。
+         * @c -1 表示这个探针不绑骨骼（例如按固定偏移放置的躯干球）。足端探针必须绑定，
+         * 否则脚会与骨架脱节——这正是"每个发力点都要有自己的检测体"（规范 §9.2）的实现方式。
          */
         std::int32_t BoneNode{-1};
+
+        /** 形状：球（默认）或胶囊；胶囊用 @ref CapsuleHalfHeight。 */
+        Contacts::ShapeKind Shape{Contacts::ShapeKind::Sphere};
+
+        /** 胶囊半高，1/2^24 m（球忽略）。 */
+        std::int64_t CapsuleHalfHeightRaw{0};
     };
 
     inline constexpr std::size_t MaxDemoProbes{8U};
@@ -138,6 +148,16 @@ namespace Cbl::Host::Backend
 
         /** 容体扫掠半径，1/2^24 m（物理半径 − 皮肤由调用方给出）。 */
         std::int64_t SweepRadiusRaw{0};
+
+        /**
+         * 容体形状的胶囊两端（相对模型原点，内核系、1/2^24 m）。
+         *
+         * 非零时容纳扫掠按**胶囊**做（形状贴合躯干），全零则退回单球。
+         * 规范 §9.3 要求包含层是"按状态选定的固定形状组"，胶囊是 M1 的最小可用形态。
+         */
+        HostGeometry::KernelRaw3 SweepCapsuleA{};
+
+        HostGeometry::KernelRaw3 SweepCapsuleB{};
 
         /**
          * 主动通道的授权。

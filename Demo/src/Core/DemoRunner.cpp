@@ -64,11 +64,8 @@ namespace
     // 角色默认质量，单位 kg；与 §8 的换算式同口径。
     constexpr double CharacterMassKilograms{80.0};
 
-    // 躯干/头部探针相对状态位置的高度，单位 m。
-    constexpr double HeadOffsetMeters{0.45};
-
-    // 足端探针半径，单位 m。
-    constexpr double FootProbeRadiusMeters{0.12};
+    // 足端探针的**初值**半径，单位 m；站立测量成功后会被真实的脚高替换。
+    constexpr double FootProbeRadiusMeters{0.06};
 
     // 跟随相机相对角色的注视点抬高量，单位 m。
     constexpr float FollowEyeHeightMeters{0.95F};
@@ -117,17 +114,37 @@ namespace
         double AccumulatedSeconds{0.0};
         bool HostActive{false};
 
-        /** 足端探针绑定的骨骼节点；资产缺失时为 −1。 */
-        int32_t LeftFootNode{-1};
-        int32_t RightFootNode{-1};
+        // 探针绑定的骨骼节点（资产缺失时为 −1）。
+        int32_t LeftToeNode{-1};
+        int32_t RightToeNode{-1};
+        int32_t LeftHeelNode{-1};
+        int32_t RightHeelNode{-1};
+        int32_t HeadNode{-1};
+        int32_t PelvisNode{-1};
+        int32_t ChestNode{-1};
 
-        /** 站立时足骨相对模型原点的高度，单位 m；由第一帧的绑定/行走姿势测出。 */
-        double StandingFootDropMeters{0.25};
+        /** 站立时的脚底高度与"已测量"标志；脚球半径由它推出。 */
+        double StandingSoleY{0.0};
+
+        bool StandingMeasured{false};
 
         // 供 HUD 显示。
         const char* GlVersion{"?"};
         const char* RendererName{"?"};
     };
+
+    /** @return 第一个存在的节点名；都没有时返回 −1。 */
+    [[nodiscard]] int32_t FindFirstNode(const Asset::GltfAsset& InAsset,
+                                        const char* InFirst,
+                                        const char* InSecond) noexcept
+    {
+        const int32_t first{InAsset.FindNode(InFirst)};
+        if (first >= 0)
+        {
+            return first;
+        }
+        return (InSecond != nullptr) ? InAsset.FindNode(InSecond) : -1;
+    }
 
     /**
      * 内核系（Z 上）的定标位置换算成 Demo 世界（Y 上）的米。
@@ -142,24 +159,6 @@ namespace
             static_cast<float>(Kernel::Math::DequantizePosition(InState.PositionX)),
             static_cast<float>(Kernel::Math::DequantizePosition(InState.PositionZ) + InHeightOffsetMeters),
             static_cast<float>(Kernel::Math::DequantizePosition(InState.PositionY))};
-    }
-
-    /**
-     * @return 躯干容体探针相对模型原点（脚底）的偏移，内核系，单位 1/2^24 m。
-     *
-     * 推导（全部是模型原点坐标系里的量）：
-     * - 容器球触地 ⇒ @c 状态z + 偏移z = 半径，即 @c 状态z = 半径 − 偏移z；
-     * - 最低关节贴地 ⇒ @c 状态z + 骨架最低y = 0，即 @c 状态z = −最低y；
-     * - 两者联立 ⇒ @c 偏移z = 半径 + 最低y。
-     *
-     * 于是模型原点正好落在"骨架最低关节所在的水平面"上，渲染出来的脚才贴地。
-     */
-    [[nodiscard]] HostGeometry::KernelRaw3 TorsoOffset(const DemoContext& InContext) noexcept
-    {
-        const double radiusMeters{static_cast<double>(InContext.HostConfig.Probes[0].RadiusRaw) / 16777216.0};
-        const double offsetMeters{radiusMeters + InContext.StandingFootDropMeters};
-        return HostGeometry::KernelRaw3{
-            0, 0, HostGeometry::RawLength(static_cast<std::int64_t>(offsetMeters * 1000.0), 1000)};
     }
 
     /** 世界装配：地面分区进参考世界，材质摩擦表按场景材质给出。 */
@@ -204,57 +203,77 @@ namespace
         // 探针布局：躯干球 + 头部球（都是接触生产者）+ 双足。
         InOutContext.HostConfig = HostBackend::MakeDemoHostCharacterConfig(CharacterMassKilograms);
 
-        // 足端探针绑定到实际的足骨；资产里没有时保持 −1（探针用配置里的手写偏移）。
-        InOutContext.LeftFootNode = InOutContext.Asset.FindNode("ball_l");
-        InOutContext.RightFootNode = InOutContext.Asset.FindNode("ball_r");
-        if (InOutContext.LeftFootNode < 0)
-        {
-            InOutContext.LeftFootNode = InOutContext.Asset.FindNode("foot_l");
-        }
-        if (InOutContext.RightFootNode < 0)
-        {
-            InOutContext.RightFootNode = InOutContext.Asset.FindNode("foot_r");
-        }
-        InOutContext.HostConfig.ProbeCount = 4U;
-        InOutContext.HostConfig.Probes[0].ProbeIndex = 0U;
-        InOutContext.HostConfig.Probes[0].Role = Kernel::Contacts::ProbeRole::ContactProbe;
-        InOutContext.HostConfig.Probes[0].Kind = Kernel::Contacts::ContactKind::Hip;
-        // 躯干球：中心相对脚底抬高（半径 − 脚高），使"球面触地"与"脚底贴地"同时成立。
-        InOutContext.HostConfig.Probes[0].RadiusRaw = HostGeometry::RawLength(50, 100);
-        InOutContext.HostConfig.Probes[0].Offset = TorsoOffset(InOutContext);
-        InOutContext.HostConfig.Probes[1].ProbeIndex = 1U;
-        InOutContext.HostConfig.Probes[1].Role = Kernel::Contacts::ProbeRole::ContactProbe;
-        InOutContext.HostConfig.Probes[1].Kind = Kernel::Contacts::ContactKind::Wall;
-        InOutContext.HostConfig.Probes[1].Offset = HostGeometry::KernelRaw3{
-            0, 0, HostGeometry::RawLength(static_cast<std::int64_t>(HeadOffsetMeters * 1000.0), 1000)};
-        InOutContext.HostConfig.Probes[2].ProbeIndex = 2U;
-        InOutContext.HostConfig.Probes[2].Role = Kernel::Contacts::ProbeRole::ContactProbe;
-        InOutContext.HostConfig.Probes[2].Kind = Kernel::Contacts::ContactKind::FootToe;
-        InOutContext.HostConfig.Probes[2].RadiusRaw =
-            HostGeometry::RawLength(static_cast<std::int64_t>(FootProbeRadiusMeters * 1000.0), 1000);
-        InOutContext.HostConfig.Probes[2].BoneNode = InOutContext.LeftFootNode;
-        InOutContext.HostConfig.Probes[3] = InOutContext.HostConfig.Probes[2];
-        InOutContext.HostConfig.Probes[3].ProbeIndex = 3U;
-        InOutContext.HostConfig.Probes[3].Kind = Kernel::Contacts::ContactKind::FootHeel;
-        InOutContext.HostConfig.Probes[3].BoneNode = InOutContext.RightFootNode;
+        // ===== 每个发力点一个检测体（规范 §9.2 的 SubBody）=====
+        // 探针绑定到实际骨骼，偏移每帧由骨骼的场景空间位置推出；不再用一个大球代表整个角色。
+        InOutContext.LeftToeNode = FindFirstNode(InOutContext.Asset, "ball_l", "foot_l");
+        InOutContext.RightToeNode = FindFirstNode(InOutContext.Asset, "ball_r", "foot_r");
+        InOutContext.LeftHeelNode = FindFirstNode(InOutContext.Asset, "foot_l", "calf_l");
+        InOutContext.RightHeelNode = FindFirstNode(InOutContext.Asset, "foot_r", "calf_r");
+        InOutContext.HeadNode = InOutContext.Asset.FindNode("Head");
+        InOutContext.PelvisNode = FindFirstNode(InOutContext.Asset, "pelvis", "root");
+        InOutContext.ChestNode = FindFirstNode(InOutContext.Asset, "spine_03", "spine_01");
 
-        // 初始状态：模型原点（脚底）略高于地面，第一帧由重力落到静止高度。
-        // 平衡高度由"容器球触地"给出（z = 半径 − 偏移z），这里只给一个略高的初值。
+        std::uint32_t probeCount{0U};
+        const auto addFootProbe =
+            [&InOutContext, &probeCount](int32_t InNode, Kernel::Contacts::ContactKind InKind, double InRadiusMeters)
+        {
+            if ((InNode < 0) || (probeCount >= HostBackend::MaxDemoProbes))
+            {
+                return;
+            }
+            HostBackend::DemoContactProbe& probe{InOutContext.HostConfig.Probes[probeCount]};
+            probe.ProbeIndex = probeCount;
+            probe.Role = Kernel::Contacts::ProbeRole::ContactProbe;
+            probe.Kind = InKind;
+            probe.RadiusRaw = HostGeometry::RawLength(static_cast<std::int64_t>(InRadiusMeters * 1000.0), 1000);
+            probe.BoneNode = InNode;
+            ++probeCount;
+        };
+
+        // 脚：趾球 + 脚跟各一个球，半径由绑定姿势的脚高推出（见 UpdateHostCharacter 的测量）。
+        addFootProbe(InOutContext.LeftToeNode, Kernel::Contacts::ContactKind::FootToe, FootProbeRadiusMeters);
+        addFootProbe(InOutContext.LeftHeelNode, Kernel::Contacts::ContactKind::FootHeel, FootProbeRadiusMeters * 0.8);
+        addFootProbe(InOutContext.RightToeNode, Kernel::Contacts::ContactKind::FootToe, FootProbeRadiusMeters);
+        addFootProbe(InOutContext.RightHeelNode, Kernel::Contacts::ContactKind::FootHeel, FootProbeRadiusMeters * 0.8);
+
+        // 头：贴着头骨的球，防止头部穿墙。
+        if ((InOutContext.HeadNode >= 0) && (probeCount < HostBackend::MaxDemoProbes))
+        {
+            HostBackend::DemoContactProbe& probe{InOutContext.HostConfig.Probes[probeCount]};
+            probe.ProbeIndex = probeCount;
+            probe.Role = Kernel::Contacts::ProbeRole::ContactProbe;
+            probe.Kind = Kernel::Contacts::ContactKind::Wall;
+            probe.RadiusRaw = HostGeometry::RawLength(120, 1000);
+            probe.BoneNode = InOutContext.HeadNode;
+            ++probeCount;
+        }
+        InOutContext.HostConfig.ProbeCount = probeCount;
+
+        // 包含层：躯干胶囊（骨盆 → 胸腔），由 UpdateHostCharacter 每帧按骨骼更新。
+        InOutContext.HostConfig.SweepRadiusRaw = HostGeometry::RawLength(200, 1000);
+
+        // 初始状态：模型原点（脚底所在的水平面）略高于地面，第一帧由重力落到静止高度。
         Kernel::Physics::CanonicalStateSpec spec{};
-        spec.PositionZ = 0.2;
+        spec.PositionZ = 0.05;
         spec.MassKilograms = CharacterMassKilograms;
         InOutContext.HostCharacter.State = Kernel::Physics::MakeCanonicalState(spec);
 
         InOutContext.HostStep.World = InOutContext.HostWorld;
         InOutContext.HostActive = true;
 
-        std::printf("内核宿主: 地面分区 %u、图元已装入 %u（丢弃 %u）、探针 %u；足骨 左=%d 右=%d\n",
+        std::printf("内核宿主: 地面分区 %u、图元已装入 %u（丢弃 %u）、探针 %u；足骨 趾左=%d 趾右=%d 跟左=%d "
+                    "跟右=%d 头=%d 骨盆=%d 胸=%d\n",
                     InOutContext.HostGroundCount,
                     InOutContext.HostWorld.BoxCount,
                     dropped,
                     InOutContext.HostConfig.ProbeCount,
-                    InOutContext.LeftFootNode,
-                    InOutContext.RightFootNode);
+                    InOutContext.LeftToeNode,
+                    InOutContext.RightToeNode,
+                    InOutContext.LeftHeelNode,
+                    InOutContext.RightHeelNode,
+                    InOutContext.HeadNode,
+                    InOutContext.PelvisNode,
+                    InOutContext.ChestNode);
     }
 
     /** @return 角色的世界模型矩阵（内核状态 → Demo 系平移）；渲染与调试可视化必须共用它。 */
@@ -351,30 +370,50 @@ namespace
             return;
         }
 
-        // 足端探针的偏移在**归一化骨骼空间**里算：直接取模型空间的绝对平移会把模型自身的位置
-        // 算两次，探针就会与模型错位（这正是"骨骼没贴合"的根因之一）。
-        // 躯干/头部探针保持在配置里手工声明的相对位置。
-        // 骨骼的**模型空间绝对位置**才是可用的量：这套资产的骨骼局部平移在绑定姿势下全是 0，
-        // 拿它当脚高会得到 0（脚就悬在半空）。
-        //
-        // 模型原点取"骨架最低关节所在的水平面"：站立/行走时最低关节就是支撑脚，于是
-        // 「容器球触地」与「脚底贴地」同时成立，且与具体资产的绑定姿势无关（每帧扫描）。
+        // 探针偏移每帧由**骨骼在当前姿势下的场景空间位置**推出（探针 = 骨骼上的检测体），
+        // 坐标系换算：Demo 是 (x, y, z)_Yup，内核是 (x, z, y)_Zup，偏移相对模型原点 = 状态位置。
         const std::vector<Math::Mat4>& nodeGlobals{InOutContext.Player.GetNodeGlobals()};
-        double skeletonMinY{0.0};
-        bool hasMinY{false};
-        for (const Math::Mat4& node : nodeGlobals)
+
+        // 站立时的"脚底到模型原点"高度：只测一次（绑定姿势），它决定模型原点落在哪。
+        if (!InOutContext.StandingMeasured)
         {
-            const double y{static_cast<double>(node[3][1])};
-            if (!hasMinY || (y < skeletonMinY))
+            double soleY{0.0};
+            bool hasSole{false};
+            for (const Math::Mat4& node : nodeGlobals)
             {
-                skeletonMinY = y;
-                hasMinY = true;
+                const double y{static_cast<double>(node[3][1])};
+                if (!hasSole || (y < soleY))
+                {
+                    soleY = y;
+                    hasSole = true;
+                }
             }
-        }
-        if (hasMinY)
-        {
-            InOutContext.StandingFootDropMeters = skeletonMinY;
-            InOutContext.HostConfig.Probes[0].Offset = TorsoOffset(InOutContext);
+            const int32_t toeNode{InOutContext.LeftToeNode};
+            if (hasSole && (toeNode >= 0) && (toeNode < static_cast<int32_t>(nodeGlobals.size())))
+            {
+                const double toeY{static_cast<double>(nodeGlobals[static_cast<size_t>(toeNode)][3][1])};
+                // 脚球半径 = 趾骨到脚底的高度：球心在趾骨上时球面正好落在脚底。
+                const double footRadius{std::max(0.03, toeY - soleY)};
+                InOutContext.StandingSoleY = soleY;
+                for (std::uint32_t index = 0U; index < InOutContext.HostConfig.ProbeCount; ++index)
+                {
+                    HostBackend::DemoContactProbe& probe{InOutContext.HostConfig.Probes[index]};
+                    const bool foot{(probe.Kind == Kernel::Contacts::ContactKind::FootToe) ||
+                                    (probe.Kind == Kernel::Contacts::ContactKind::FootHeel)};
+                    if (foot)
+                    {
+                        const double scale{(probe.Kind == Kernel::Contacts::ContactKind::FootHeel) ? 0.8 : 1.0};
+                        probe.RadiusRaw = HostGeometry::RawLength(
+                            static_cast<std::int64_t>(std::lround(footRadius * scale * 1000.0)), 1000);
+                    }
+                }
+                InOutContext.StandingMeasured = true;
+                std::printf("探针几何: 脚底 y=%.3f m、趾高 %.3f m（脚球半径 %.3f m）、探针 %u 个\n",
+                            soleY,
+                            toeY - soleY,
+                            footRadius,
+                            InOutContext.HostConfig.ProbeCount);
+            }
         }
 
         std::uint32_t probeOffsetCount{0U};
@@ -386,25 +425,34 @@ namespace
                 continue;
             }
 
-            // 模型空间 → 内核系：Demo 是 (x, y, z)_Yup，内核是 (x, z, y)_Zup。
             const Math::Vec3 bone{Math::Vec3{nodeGlobals[static_cast<size_t>(probe.BoneNode)][3]}};
-            const double radiusMeters{static_cast<double>(probe.RadiusRaw) / 16777216.0};
-
-            // 探针偏移以"骨架最低点所在的水平面"为原点。
-            const float relativeY{bone.y - static_cast<float>(skeletonMinY)};
 
             HostBackend::DemoProbePosition& entry{InOutContext.HostStep.ProbeOffsets[probeOffsetCount]};
             entry.ProbeIndex = probe.ProbeIndex;
-            // 球心 = 足骨上方一个半径 ⇒ 球面恰好触地。
             entry.Offset = HostGeometry::KernelRaw3{
                 HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(bone.x * 1000.0F)), 1000),
                 HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(bone.z * 1000.0F)), 1000),
-                HostGeometry::RawLength(
-                    static_cast<std::int64_t>(std::lround((static_cast<double>(relativeY) + radiusMeters) * 1000.0)),
-                    1000)};
+                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(bone.y * 1000.0F)), 1000)};
             ++probeOffsetCount;
         }
         InOutContext.HostStep.ProbeOffsetCount = probeOffsetCount;
+
+        // 包含层：躯干胶囊（骨盆 → 胸腔）随姿势更新；它**不参与支撑**，只负责阻挡与去穿透。
+        if ((InOutContext.PelvisNode >= 0) && (InOutContext.ChestNode >= 0) &&
+            (InOutContext.PelvisNode < static_cast<int32_t>(nodeGlobals.size())) &&
+            (InOutContext.ChestNode < static_cast<int32_t>(nodeGlobals.size())))
+        {
+            const Math::Vec3 pelvis{Math::Vec3{nodeGlobals[static_cast<size_t>(InOutContext.PelvisNode)][3]}};
+            const Math::Vec3 chest{Math::Vec3{nodeGlobals[static_cast<size_t>(InOutContext.ChestNode)][3]}};
+            InOutContext.HostConfig.SweepCapsuleA = HostGeometry::KernelRaw3{
+                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(pelvis.x * 1000.0F)), 1000),
+                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(pelvis.z * 1000.0F)), 1000),
+                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(pelvis.y * 1000.0F)), 1000)};
+            InOutContext.HostConfig.SweepCapsuleB = HostGeometry::KernelRaw3{
+                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(chest.x * 1000.0F)), 1000),
+                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(chest.z * 1000.0F)), 1000),
+                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(chest.y * 1000.0F)), 1000)};
+        }
 
         // 相机水平基底（Demo 是 Y 上，这里换成内核系的 X/Y）。
         const Math::Vec3 forward{InOutContext.Camera.GetForwardDirection()};

@@ -77,7 +77,8 @@ namespace Cbl::Host::Backend
         DemoHostCharacterConfig config{};
         config.Delta = Time::TickDelta{1U, 60U, 0U};
         config.MassKilograms = (InMassKilograms > 0.0) ? InMassKilograms : 80.0;
-        config.Gravity = 9.81;
+        // 标准重力加速度（CGPM 定义的标称值），不用 9.81 这种两位近似。
+        config.Gravity = StandardGravityMps2;
         config.PatternFriction = 0.9;
         config.AirPowerBudgetWatts = 520.0;
 
@@ -198,7 +199,9 @@ namespace Cbl::Host::Backend
             batch.ActorId[requests] = 0U;
             batch.ProbeIndex[requests] = probe.ProbeIndex;
             batch.Role[requests] = probe.Role;
-            batch.ShapeKinds[requests] = Contacts::ShapeKind::Sphere;
+            batch.ShapeKinds[requests] = probe.Shape;
+            batch.CapsuleHalfHeight[requests] =
+                HostGeometry::SaturateToInt32(probe.CapsuleHalfHeightRaw + InConfig.Support.SkinWidth);
             batch.Radius[requests] = HostGeometry::SaturateToInt32(queryRadius);
             batch.PositionX[requests] = baseX + offset.X;
             batch.PositionY[requests] = baseY + offset.Y;
@@ -312,8 +315,51 @@ namespace Cbl::Host::Backend
             for (;;)
             {
                 const Contacts::SlideCommand command{Contacts::GetNextSlideCommand(slideState)};
-                const Contacts::SweepHit hit{
-                    HostGeometry::SweepSphere(InInput.World, command.From, command.To, InConfig.SweepRadiusRaw)};
+
+                // 容体形状：配了胶囊两端就按胶囊扫（贴合躯干），否则退回单球。
+                Contacts::SweepHit hit{};
+                const bool capsule{(InConfig.SweepCapsuleA.X != 0) || (InConfig.SweepCapsuleA.Y != 0) ||
+                                   (InConfig.SweepCapsuleA.Z != 0) || (InConfig.SweepCapsuleB.X != 0) ||
+                                   (InConfig.SweepCapsuleB.Y != 0) || (InConfig.SweepCapsuleB.Z != 0)};
+                if (capsule)
+                {
+                    const std::int64_t fromX{command.From.X + InConfig.SweepCapsuleA.X};
+                    const std::int64_t fromY{command.From.Y + InConfig.SweepCapsuleA.Y};
+                    const std::int64_t fromZ{command.From.Z + InConfig.SweepCapsuleA.Z};
+                    const std::int64_t toX{command.To.X + InConfig.SweepCapsuleA.X};
+                    const std::int64_t toY{command.To.Y + InConfig.SweepCapsuleA.Y};
+                    const std::int64_t toZ{command.To.Z + InConfig.SweepCapsuleA.Z};
+                    const std::int64_t secondFromX{command.From.X + InConfig.SweepCapsuleB.X};
+                    const std::int64_t secondFromY{command.From.Y + InConfig.SweepCapsuleB.Y};
+                    const std::int64_t secondFromZ{command.From.Z + InConfig.SweepCapsuleB.Z};
+                    const std::int64_t secondToX{command.To.X + InConfig.SweepCapsuleB.X};
+                    const std::int64_t secondToY{command.To.Y + InConfig.SweepCapsuleB.Y};
+                    const std::int64_t secondToZ{command.To.Z + InConfig.SweepCapsuleB.Z};
+
+                    // 用两端点各自的扫掠结果取更早的命中：胶囊 = 两球的并集，保守且确定性。
+                    const Contacts::SweepHit first{
+                        HostGeometry::SweepSphere(InInput.World,
+                                                  HostGeometry::KernelRaw3{fromX, fromY, fromZ},
+                                                  HostGeometry::KernelRaw3{toX, toY, toZ},
+                                                  InConfig.SweepRadiusRaw)};
+                    const Contacts::SweepHit second{
+                        HostGeometry::SweepSphere(InInput.World,
+                                                  HostGeometry::KernelRaw3{secondFromX, secondFromY, secondFromZ},
+                                                  HostGeometry::KernelRaw3{secondToX, secondToY, secondToZ},
+                                                  InConfig.SweepRadiusRaw)};
+                    hit = first;
+                    if (second.HasHit != 0U)
+                    {
+                        if ((hit.HasHit == 0U) || (second.Tau < hit.Tau))
+                        {
+                            hit = second;
+                        }
+                    }
+                }
+                else
+                {
+                    hit = HostGeometry::SweepSphere(InInput.World, command.From, command.To, InConfig.SweepRadiusRaw);
+                }
                 slideResult = Contacts::ContinueSlide(slideState, hit);
                 if (slideResult.Done != 0U)
                 {
