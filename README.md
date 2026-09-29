@@ -205,12 +205,19 @@ Build/out/dev/compile_commands.json      ← one per dev / debug / release
    `Build/out/dev/compile_commands.json`, so navigation and completion work as soon as CLion's
    language engine is clangd (it silently falls back to inference if you have not configured yet).
 
-  CLion decides "CMakePresets mode" from `cmake.presets.selected` in the project-level
-  `.idea/cmake.xml`, not merely from `CMakePresets.json` existing on disk. The repository ships that
-  file (plus `.idea/modules.xml` and `.idea/CBL.iml`), so **reopening the repository root** should land
-  in Presets mode; if your CLion still reports Plain mode, run
-  `File → Invalidate Caches… → Just Restart`, or pick the `dev` preset manually under
-  `Settings → Build, Execution, Deployment → CMake`.
+  Whether CLion uses Presets mode lives in the **local** `.idea/` state, so this repository
+  deliberately commits **no** `.idea` files — hand-writing them fights what CLion generates itself
+  (measured: a wrong module file pointed the *project root* at the parent directory). Let CLion
+  generate them:
+
+  1. `File → Close Project`;
+  2. delete `<repo root>\.idea\` if present (local state, never committed);
+  3. `File → Open` and pick the **`contact-based-locomotion` folder itself** — not its parent
+     `Projects\`, or CLion treats the parent as the project root;
+  4. set *Preset* to `dev` under `Settings → Build, Execution, Deployment → CMake`.
+
+  **Do not use `File → Attach to Project`** on a parent directory: that turns `Projects\` into the
+  workspace root and floods the project view with unrelated projects.
 
 > "This file does not belong to any project target" almost always means none of the paths above is
 > active: a plain directory open has no CMake targets and no compilation database. Note also that

@@ -195,13 +195,18 @@ Build/out/dev/compile_commands.json      ← dev / debug / release 各自一份
    `Build/out/dev/compile_commands.json`。CLion 的语言引擎用 clangd 时，重新打开工程即可获得
    跳转与补全（未配置过构建目录时 clangd 退回推断，不报错）。
 
-  CLion 判定"CMakePresets 模式"的依据是工程级 `.idea/cmake.xml` 里的 `cmake.presets.selected`，
-  而不是只有磁盘上的 `CMakePresets.json`。仓库里已经放好了一份（连同 `.idea/modules.xml` 与
-  `.idea/CBL.iml`），因此**重新打开仓库根**就应进入 Presets 模式；若你的 CLion 仍停在
-  "Plain" 模式，用 `File → Invalidate Caches… → Just Restart` 清一次本地状态，
-  或在 `Settings → Build, Execution, Deployment → CMake` 里手动把 *Preset* 选成 `dev`。
+  CLion 是否走 Presets 模式由**本地** `.idea/` 状态决定，仓库刻意**不提交任何 `.idea` 文件**——
+  手工写这些文件会与 CLion 自己生成的内容打架（实测：写错的模块文件会把"项目根"指到上一级目录）。
+  正确姿势是让 CLion 自己生成：
 
-  > `.idea/` 已在 `.gitignore` 里：上面三份文件只是给**第一次打开**用的初始状态，之后由 CLion 自行管理。
+  1. `File → Close Project`；
+  2. 若 `<仓库根>\.idea\` 已存在，删掉它（本地状态，不进版本库）；
+  3. `File → Open` → **选中 `contact-based-locomotion` 这一层目录**（不要选它的父目录
+     `Projects\`，否则 CLion 会把父目录当工程根）；
+  4. `Settings → Build, Execution, Deployment → CMake` 把 *Preset* 选成 `dev`。
+
+  **不要用 `File → Attach to Project` 挂父目录**：那会把 `Projects\` 变成工作区根，
+  于是项目视图里出现一堆无关工程。
 
 > 看到「此文件不属于任何项目目标」几乎总是**没走上面任一条**：仓库根直接以普通目录打开时，
 > 没有 CMake 目标也没有编译数据库，CLion 只能把每个 .cpp 当孤立文件。

@@ -37,14 +37,19 @@ compile_commands.json
 CMakeUserPresets.json
 
 # ===== Visual Studio / IDE =====
+# 本地 IDE 状态一律不进版本库：IDE 会就地把这些文件改成自己的形态，入库之后每次打开工程
+# 都会产生一次无意义的 diff；而 CMakePresets.json 与 .clangd 已经覆盖了「IDE 怎么发现本工程」。
 .vs/
 *.user
 *.suo
 *.sln.docstates
 .idea/
+*.iml
 .vscode/
 *.code-workspace
 .vsconfig
+.cache/
+compile_commands.json
 
 # ===== 覆盖率 / 性能分析 =====
 *.gcda
