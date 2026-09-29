@@ -87,8 +87,7 @@ namespace Cbl::Kernel::Locomotion
         Clamped = 4U,
     };
 
-    [[nodiscard]] constexpr bool HasImpulseProfileFlag(std::uint32_t InFlags,
-                                                       ImpulseProfileFlag InFlag) noexcept
+    [[nodiscard]] constexpr bool HasImpulseProfileFlag(std::uint32_t InFlags, ImpulseProfileFlag InFlag) noexcept
     {
         return (InFlags & static_cast<std::uint32_t>(InFlag)) != 0U;
     }
@@ -197,12 +196,11 @@ namespace Cbl::Kernel::Locomotion
      * @c J = min(a_requested, a_effective) · m · dt，方向沿意图；@c a_effective 由
      * @ref Contacts::MakeTractionBudget 给出。质量非正或步长非正时返回零向量。
      */
-    [[nodiscard]] Physics::ImpulseVector ComputeBlendedTractionImpulse(
-        const Contacts::TractionBudget& InBudget,
-        const Physics::VelocityVector& InIntentDir,
-        double InRequestedAcceleration,
-        double InMassKilograms,
-        double InDeltaSeconds) noexcept;
+    [[nodiscard]] Physics::ImpulseVector ComputeBlendedTractionImpulse(const Contacts::TractionBudget& InBudget,
+                                                                       const Physics::VelocityVector& InIntentDir,
+                                                                       double InRequestedAcceleration,
+                                                                       double InMassKilograms,
+                                                                       double InDeltaSeconds) noexcept;
 
     /**
      * @brief 一次释放求值（规范 §8.2）。

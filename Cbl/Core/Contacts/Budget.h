@@ -332,8 +332,7 @@ namespace Cbl::Kernel::Contacts
         std::uint32_t Reserved2{0U};
     };
 
-    static_assert(Math::HasSizeAndAlign<TractionBudget, 32U, 8U>(),
-                  "牵引预算视图必须是 32 字节，按 8 字节对齐");
+    static_assert(Math::HasSizeAndAlign<TractionBudget, 32U, 8U>(), "牵引预算视图必须是 32 字节，按 8 字节对齐");
 
     /**
      * @brief 由接触预算与模式参数计算牵引预算视图。

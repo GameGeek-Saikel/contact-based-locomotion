@@ -101,8 +101,7 @@ namespace Cbl::Tests
         LocomotionPattern pattern{MakeHumanoidGroundPattern(StandardMass)};
         pattern.MuPattern = 0.0;
 
-        EXPECT_EQ(ValidateLocomotionPattern(pattern, StandardMass, 480.0),
-                  PatternError::ContactDrivenMissingAlpha);
+        EXPECT_EQ(ValidateLocomotionPattern(pattern, StandardMass, 480.0), PatternError::ContactDrivenMissingAlpha);
     }
 
     TEST(LocomotionPattern, NonContactPatternWithPatternFrictionIsRejected)

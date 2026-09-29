@@ -64,8 +64,7 @@ namespace Cbl::Kernel::Locomotion
         std::uint32_t Reserved{0U};
     };
 
-    static_assert(Math::HasSizeAndAlign<ForcedMomentum, 40U, 8U>(),
-                  "强制位移必须是 40 字节，按 8 字节对齐");
+    static_assert(Math::HasSizeAndAlign<ForcedMomentum, 40U, 8U>(), "强制位移必须是 40 字节，按 8 字节对齐");
     static_assert(offsetof(ForcedMomentum, Impulse) == 0U, "字段偏移被冻结");
     static_assert(offsetof(ForcedMomentum, DecayPerSecond) == 24U, "字段偏移被冻结");
     static_assert(offsetof(ForcedMomentum, Flags) == 32U, "字段偏移被冻结");
@@ -94,8 +93,7 @@ namespace Cbl::Kernel::Locomotion
         std::uint64_t Reserved{0U};
     };
 
-    static_assert(Math::HasSizeAndAlign<ForcedLedger, 72U, 8U>(),
-                  "强制位移账本必须是 72 字节，按 8 字节对齐");
+    static_assert(Math::HasSizeAndAlign<ForcedLedger, 72U, 8U>(), "强制位移账本必须是 72 字节，按 8 字节对齐");
     static_assert(offsetof(ForcedLedger, AppliedImpulse) == 0U, "字段偏移被冻结");
     static_assert(offsetof(ForcedLedger, PendingImpulse) == 24U, "字段偏移被冻结");
     static_assert(offsetof(ForcedLedger, ExternalWorkJoules) == 48U, "字段偏移被冻结");

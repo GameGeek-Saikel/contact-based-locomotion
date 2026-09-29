@@ -33,8 +33,7 @@ namespace Cbl::Host::Backend
         /** @return 规范化位置单轴换算到 1/2^24 m。 */
         [[nodiscard]] std::int64_t PositionToContactRaw(Math::PositionScalar InPosition) noexcept
         {
-            return static_cast<std::int64_t>(cnl::to_rep<Math::PositionScalar>{}(InPosition)) *
-                   PositionToContactScale;
+            return static_cast<std::int64_t>(cnl::to_rep<Math::PositionScalar>{}(InPosition)) * PositionToContactScale;
         }
 
         /** @return 皮肤厚度：半径的 10%，与参考适配器同口径。 */
@@ -65,12 +64,8 @@ namespace Cbl::Host::Backend
             const DemoGroundRegion& region{InGrounds[index]};
             const HostGeometry::KernelRaw3 min{region.MinX, region.MinY, region.Height - GroundThicknessRaw};
             const HostGeometry::KernelRaw3 max{region.MaxX, region.MaxY, region.Height};
-            if (!HostGeometry::AddBox(world,
-                                      min,
-                                      max,
-                                      static_cast<std::uint32_t>(index) + 1U,
-                                      region.Material,
-                                      region.Flags))
+            if (!HostGeometry::AddBox(
+                    world, min, max, static_cast<std::uint32_t>(index) + 1U, region.Material, region.Flags))
             {
                 ++dropped;
             }
@@ -224,8 +219,7 @@ namespace Cbl::Host::Backend
             HostGeometry::FillSnapshotFromProbeBatch(InInput.World, batch, InOutCharacter.Snapshot)};
         result.ContactCount = report.ContactsWritten;
 
-        const Contacts::SupportContext context{
-            HostGeometry::MakeSupportContext(InInput.World, velocity, true)};
+        const Contacts::SupportContext context{HostGeometry::MakeSupportContext(InInput.World, velocity, true)};
         result.Context = context;
 
         Contacts::SupportFrame frame{};
@@ -253,10 +247,9 @@ namespace Cbl::Host::Backend
         Locomotion::AuthorityGrant grant{InConfig.Thrust};
         grant.BudgetPRaw = Locomotion::QuantizePowerRaw(InInput.PowerBudgetWatts);
         solve.Grants = &grant;
-        solve.GrantCount = (InInput.BaseImpulse.X != 0.0) || (InInput.BaseImpulse.Y != 0.0) ||
-                                   (InInput.BaseImpulse.Z != 0.0)
-                               ? 1U
-                               : 0U;
+        solve.GrantCount =
+            (InInput.BaseImpulse.X != 0.0) || (InInput.BaseImpulse.Y != 0.0) || (InInput.BaseImpulse.Z != 0.0) ? 1U
+                                                                                                               : 0U;
         solve.Config = InConfig.Solve;
         // 求解层读的是 @c solve.Config.PowerBudgetWatts（不是授权里的裸值）：两处必须同步，
         // 否则"本步 0 W"会被配置里的默认预算悄悄绕过。

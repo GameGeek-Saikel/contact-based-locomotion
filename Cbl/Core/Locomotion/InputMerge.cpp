@@ -182,8 +182,8 @@ namespace Cbl::Kernel::Locomotion
             result.Flags |= static_cast<std::uint32_t>(InputMergeFlag::MagnitudeClamped);
         }
         // 视角偏航先量化再写诊断位：量化到 int16 量程本身也是饱和（直接窄化会回绕成反号）。
-        const std::int16_t quantizedLookYaw{static_cast<std::int16_t>(
-            Math::QuantizeToRawBits(lookYaw, 1.0, LookYawMinRaw, LookYawMaxRaw))};
+        const std::int16_t quantizedLookYaw{
+            static_cast<std::int16_t>(Math::QuantizeToRawBits(lookYaw, 1.0, LookYawMinRaw, LookYawMaxRaw))};
         if ((static_cast<std::int64_t>(quantizedLookYaw) >= LookYawMaxRaw) ||
             (static_cast<std::int64_t>(quantizedLookYaw) <= LookYawMinRaw))
         {
@@ -195,8 +195,7 @@ namespace Cbl::Kernel::Locomotion
         }
 
         // 蓄力：先按 MaxCharge 归一，再量化到 [0, 255]。
-        const double maxCharge{(IsFinite(InConfig.MaxCharge) && (InConfig.MaxCharge > 0.0)) ? InConfig.MaxCharge
-                                                                                            : 1.0};
+        const double maxCharge{(IsFinite(InConfig.MaxCharge) && (InConfig.MaxCharge > 0.0)) ? InConfig.MaxCharge : 1.0};
         double normalizedCharge{charge / maxCharge};
         if (normalizedCharge > 1.0)
         {
@@ -213,10 +212,10 @@ namespace Cbl::Kernel::Locomotion
         }
 
         // 刻度即目标整数域：单轴 [-1, 1] → [-127, 127]（×127），蓄力 [0, 1] → [0, 255]（×255）。
-        result.Snapshot.MoveX = static_cast<std::int8_t>(
-            Math::QuantizeToRawBits(moveX, MoveAxisScale, MoveAxisMinRaw, MoveAxisMaxRaw));
-        result.Snapshot.MoveY = static_cast<std::int8_t>(
-            Math::QuantizeToRawBits(moveY, MoveAxisScale, MoveAxisMinRaw, MoveAxisMaxRaw));
+        result.Snapshot.MoveX =
+            static_cast<std::int8_t>(Math::QuantizeToRawBits(moveX, MoveAxisScale, MoveAxisMinRaw, MoveAxisMaxRaw));
+        result.Snapshot.MoveY =
+            static_cast<std::int8_t>(Math::QuantizeToRawBits(moveY, MoveAxisScale, MoveAxisMinRaw, MoveAxisMaxRaw));
         result.Snapshot.LookYaw = quantizedLookYaw;
         result.Snapshot.Charge = static_cast<std::uint8_t>(
             Math::QuantizeToRawBits(normalizedCharge, ChargeScale, ChargeMinRaw, ChargeMaxRaw));

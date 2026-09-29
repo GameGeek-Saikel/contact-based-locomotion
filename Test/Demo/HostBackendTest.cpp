@@ -150,8 +150,7 @@ namespace Cbl::Tests
 
         EXPECT_EQ(dropped, 0U);
         EXPECT_EQ(world.BoxCount, 1U);
-        EXPECT_EQ(world.Boxes[0].Header.Flags,
-                  static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
+        EXPECT_EQ(world.Boxes[0].Header.Flags, static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
     }
 
     TEST(HostBackend, StandingStillDoesNotFallThroughTheGround)

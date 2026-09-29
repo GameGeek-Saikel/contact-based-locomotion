@@ -55,10 +55,8 @@ namespace Cbl::Kernel::Locomotion
         }
         else
         {
-            lateralAcceleration = EvaluateCurve(InConstraint.LateralA0,
-                                                InConstraint.LateralA1,
-                                                InConstraint.LateralA2,
-                                                speed);
+            lateralAcceleration =
+                EvaluateCurve(InConstraint.LateralA0, InConstraint.LateralA1, InConstraint.LateralA2, speed);
         }
         if (!(lateralAcceleration > 0.0))
         {

@@ -35,8 +35,8 @@ namespace Cbl::Kernel::Locomotion
         /** @return 单位化方向；退化时返回零向量。 */
         [[nodiscard]] Physics::VelocityVector NormalizeOrZero(const Physics::VelocityVector& InVector) noexcept
         {
-            const double length{std::sqrt((InVector.X * InVector.X) + (InVector.Y * InVector.Y) +
-                                          (InVector.Z * InVector.Z))};
+            const double length{
+                std::sqrt((InVector.X * InVector.X) + (InVector.Y * InVector.Y) + (InVector.Z * InVector.Z))};
             if (!(length > 1.0e-12))
             {
                 return Physics::VelocityVector{};
@@ -195,9 +195,8 @@ namespace Cbl::Kernel::Locomotion
         }
 
         const double magnitude{acceleration * InMassKilograms * InDeltaSeconds * release.Charge};
-        release.Impulse = Physics::ImpulseVector{direction.X * magnitude,
-                                                 direction.Y * magnitude,
-                                                 direction.Z * magnitude};
+        release.Impulse =
+            Physics::ImpulseVector{direction.X * magnitude, direction.Y * magnitude, direction.Z * magnitude};
         return release;
     }
 

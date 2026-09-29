@@ -63,8 +63,7 @@ namespace Cbl::Kernel::Locomotion
         const Physics::VelocityVector velocity{Physics::GetVelocity(InState)};
 
         ledger.AppliedImpulse = applied;
-        ledger.ExternalWorkJoules =
-            (applied.X * velocity.X) + (applied.Y * velocity.Y) + (applied.Z * velocity.Z);
+        ledger.ExternalWorkJoules = (applied.X * velocity.X) + (applied.Y * velocity.Y) + (applied.Z * velocity.Z);
         ledger.EventCount = 1U;
 
         // 线性衰减：factor = max(0, 1 − decay·dt)。内核禁用超越函数，且线性衰减同样确定性、可测试。
@@ -75,8 +74,7 @@ namespace Cbl::Kernel::Locomotion
             factor = (retained > 0.0) ? ((retained < 1.0) ? retained : 1.0) : 0.0;
         }
 
-        InOutPending.Impulse = Physics::ImpulseVector{
-            applied.X * factor, applied.Y * factor, applied.Z * factor};
+        InOutPending.Impulse = Physics::ImpulseVector{applied.X * factor, applied.Y * factor, applied.Z * factor};
 
         if (LengthOf(InOutPending.Impulse) > 0.0)
         {

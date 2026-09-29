@@ -310,8 +310,8 @@ namespace Cbl::Kernel::Contacts
         budget.DesignTractionNewtons = (design > budget.ActualTractionNewtons) ? design : budget.ActualTractionNewtons;
 
         const double alpha{(std::isfinite(InAlpha) && (InAlpha > 0.0)) ? ((InAlpha > 1.0) ? 1.0 : InAlpha) : 0.0};
-        const double effectiveTraction{
-            budget.ActualTractionNewtons + (alpha * (budget.DesignTractionNewtons - budget.ActualTractionNewtons))};
+        const double effectiveTraction{budget.ActualTractionNewtons +
+                                       (alpha * (budget.DesignTractionNewtons - budget.ActualTractionNewtons))};
         budget.EffectiveAccelMps2 = effectiveTraction / InMassKilograms;
         budget.Mutable = ((effectiveTraction + 1.0e-9) < budget.DesignTractionNewtons) ? 1U : 0U;
         return budget;

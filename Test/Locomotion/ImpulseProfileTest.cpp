@@ -152,23 +152,13 @@ namespace Cbl::Tests
         ImpulseProfile profile{MakeProfile(4800.0, 6.0, HoldMode::Ramp)};
         profile.TMinSeconds = 0.05;
 
-        const ImpulseRelease early{EvaluateRelease(profile,
-                                                   1.0,
-                                                   0.01,
-                                                   VelocityVector{1.0, 0.0, 0.0},
-                                                   VelocityVector{},
-                                                   StandardMass,
-                                                   1.0 / 60.0)};
+        const ImpulseRelease early{EvaluateRelease(
+            profile, 1.0, 0.01, VelocityVector{1.0, 0.0, 0.0}, VelocityVector{}, StandardMass, 1.0 / 60.0)};
         EXPECT_TRUE(HasImpulseProfileFlag(early.Flags, ImpulseProfileFlag::BelowMinHold));
         EXPECT_DOUBLE_EQ(early.Impulse.X, 0.0);
 
-        const ImpulseRelease held{EvaluateRelease(profile,
-                                                  1.0,
-                                                  0.05,
-                                                  VelocityVector{1.0, 0.0, 0.0},
-                                                  VelocityVector{},
-                                                  StandardMass,
-                                                  1.0 / 60.0)};
+        const ImpulseRelease held{EvaluateRelease(
+            profile, 1.0, 0.05, VelocityVector{1.0, 0.0, 0.0}, VelocityVector{}, StandardMass, 1.0 / 60.0)};
         EXPECT_FALSE(HasImpulseProfileFlag(held.Flags, ImpulseProfileFlag::BelowMinHold));
         EXPECT_GT(held.Impulse.X, 0.0);
     }
@@ -191,13 +181,8 @@ namespace Cbl::Tests
     TEST(ImpulseProfile, ReleaseProducesNothingAtOrAboveTargetSpeed)
     {
         const ImpulseProfile profile{MakeProfile(4800.0, 6.0, HoldMode::Ramp)};
-        const ImpulseRelease release{EvaluateRelease(profile,
-                                                     1.0,
-                                                     0.1,
-                                                     VelocityVector{1.0, 0.0, 0.0},
-                                                     VelocityVector{6.0, 0.0, 0.0},
-                                                     StandardMass,
-                                                     1.0 / 60.0)};
+        const ImpulseRelease release{EvaluateRelease(
+            profile, 1.0, 0.1, VelocityVector{1.0, 0.0, 0.0}, VelocityVector{6.0, 0.0, 0.0}, StandardMass, 1.0 / 60.0)};
 
         EXPECT_DOUBLE_EQ(release.Impulse.X, 0.0);
         EXPECT_DOUBLE_EQ(release.Impulse.Y, 0.0);
