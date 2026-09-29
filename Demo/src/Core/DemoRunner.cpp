@@ -73,6 +73,9 @@ namespace
     // 跟随相机相对角色的注视点抬高量，单位 m。
     constexpr float FollowEyeHeightMeters{0.95F};
 
+    // 调试可视化一次最多画多少个接触点。
+    constexpr size_t MaxDebugContacts{32U};
+
     // 相对资产目录。
     constexpr const char* DefaultModelRelativePath = "/UniversalAnimationLibrary/UAL1_Standard.glb";
 
@@ -114,12 +117,24 @@ namespace
         double AccumulatedSeconds{0.0};
         bool HostActive{false};
 
+        /** 足端探针绑定的骨骼节点；资产缺失时为 −1。 */
+        int32_t LeftFootNode{-1};
+        int32_t RightFootNode{-1};
+
+        /** 站立时足骨相对模型原点的高度，单位 m；由第一帧的绑定/行走姿势测出。 */
+        double StandingFootDropMeters{0.25};
+
         // 供 HUD 显示。
         const char* GlVersion{"?"};
         const char* RendererName{"?"};
     };
 
-    /** 内核系（Z 上）的定标位置换算成 Demo 世界（Y 上）的米。 */
+    /**
+     * 内核系（Z 上）的定标位置换算成 Demo 世界（Y 上）的米。
+     *
+     * 约定：**规范化状态位置 = 模型原点**（脚底），因此模型矩阵就是这一点的平移。
+     * 探针偏移都是"相对模型原点"的量，两者相加才是探针的世界位置。
+     */
     [[nodiscard]] Math::Vec3 KernelToDemoPosition(const Kernel::Physics::CanonicalState& InState,
                                                   double InHeightOffsetMeters) noexcept
     {
@@ -127,6 +142,24 @@ namespace
             static_cast<float>(Kernel::Math::DequantizePosition(InState.PositionX)),
             static_cast<float>(Kernel::Math::DequantizePosition(InState.PositionZ) + InHeightOffsetMeters),
             static_cast<float>(Kernel::Math::DequantizePosition(InState.PositionY))};
+    }
+
+    /**
+     * @return 躯干容体探针相对模型原点（脚底）的偏移，内核系，单位 1/2^24 m。
+     *
+     * 推导（全部是模型原点坐标系里的量）：
+     * - 容器球触地 ⇒ @c 状态z + 偏移z = 半径，即 @c 状态z = 半径 − 偏移z；
+     * - 最低关节贴地 ⇒ @c 状态z + 骨架最低y = 0，即 @c 状态z = −最低y；
+     * - 两者联立 ⇒ @c 偏移z = 半径 + 最低y。
+     *
+     * 于是模型原点正好落在"骨架最低关节所在的水平面"上，渲染出来的脚才贴地。
+     */
+    [[nodiscard]] HostGeometry::KernelRaw3 TorsoOffset(const DemoContext& InContext) noexcept
+    {
+        const double radiusMeters{static_cast<double>(InContext.HostConfig.Probes[0].RadiusRaw) / 16777216.0};
+        const double offsetMeters{radiusMeters + InContext.StandingFootDropMeters};
+        return HostGeometry::KernelRaw3{
+            0, 0, HostGeometry::RawLength(static_cast<std::int64_t>(offsetMeters * 1000.0), 1000)};
     }
 
     /** 世界装配：地面分区进参考世界，材质摩擦表按场景材质给出。 */
@@ -170,39 +203,114 @@ namespace
 
         // 探针布局：躯干球 + 头部球（都是接触生产者）+ 双足。
         InOutContext.HostConfig = HostBackend::MakeDemoHostCharacterConfig(CharacterMassKilograms);
+
+        // 足端探针绑定到实际的足骨；资产里没有时保持 −1（探针用配置里的手写偏移）。
+        InOutContext.LeftFootNode = InOutContext.Asset.FindNode("ball_l");
+        InOutContext.RightFootNode = InOutContext.Asset.FindNode("ball_r");
+        if (InOutContext.LeftFootNode < 0)
+        {
+            InOutContext.LeftFootNode = InOutContext.Asset.FindNode("foot_l");
+        }
+        if (InOutContext.RightFootNode < 0)
+        {
+            InOutContext.RightFootNode = InOutContext.Asset.FindNode("foot_r");
+        }
         InOutContext.HostConfig.ProbeCount = 4U;
         InOutContext.HostConfig.Probes[0].ProbeIndex = 0U;
         InOutContext.HostConfig.Probes[0].Role = Kernel::Contacts::ProbeRole::ContactProbe;
         InOutContext.HostConfig.Probes[0].Kind = Kernel::Contacts::ContactKind::Hip;
-        InOutContext.HostConfig.Probes[0].Offset = HostGeometry::KernelRaw3{0, 0, 0};
+        // 躯干球：中心相对脚底抬高（半径 − 脚高），使"球面触地"与"脚底贴地"同时成立。
+        InOutContext.HostConfig.Probes[0].RadiusRaw = HostGeometry::RawLength(50, 100);
+        InOutContext.HostConfig.Probes[0].Offset = TorsoOffset(InOutContext);
         InOutContext.HostConfig.Probes[1].ProbeIndex = 1U;
         InOutContext.HostConfig.Probes[1].Role = Kernel::Contacts::ProbeRole::ContactProbe;
         InOutContext.HostConfig.Probes[1].Kind = Kernel::Contacts::ContactKind::Wall;
         InOutContext.HostConfig.Probes[1].Offset = HostGeometry::KernelRaw3{
-            0, 0, HostGeometry::RawLength(static_cast<std::int64_t>(HeadOffsetMeters * 100.0), 100)};
+            0, 0, HostGeometry::RawLength(static_cast<std::int64_t>(HeadOffsetMeters * 1000.0), 1000)};
         InOutContext.HostConfig.Probes[2].ProbeIndex = 2U;
         InOutContext.HostConfig.Probes[2].Role = Kernel::Contacts::ProbeRole::ContactProbe;
         InOutContext.HostConfig.Probes[2].Kind = Kernel::Contacts::ContactKind::FootToe;
         InOutContext.HostConfig.Probes[2].RadiusRaw =
-            HostGeometry::RawLength(static_cast<std::int64_t>(FootProbeRadiusMeters * 100.0), 100);
+            HostGeometry::RawLength(static_cast<std::int64_t>(FootProbeRadiusMeters * 1000.0), 1000);
+        InOutContext.HostConfig.Probes[2].BoneNode = InOutContext.LeftFootNode;
         InOutContext.HostConfig.Probes[3] = InOutContext.HostConfig.Probes[2];
         InOutContext.HostConfig.Probes[3].ProbeIndex = 3U;
         InOutContext.HostConfig.Probes[3].Kind = Kernel::Contacts::ContactKind::FootHeel;
+        InOutContext.HostConfig.Probes[3].BoneNode = InOutContext.RightFootNode;
 
-        // 初始状态：站在场景原点上方（内核系 Z 上）。
+        // 初始状态：模型原点（脚底）略高于地面，第一帧由重力落到静止高度。
+        // 平衡高度由"容器球触地"给出（z = 半径 − 偏移z），这里只给一个略高的初值。
         Kernel::Physics::CanonicalStateSpec spec{};
-        spec.PositionZ = 1.2;
+        spec.PositionZ = 0.2;
         spec.MassKilograms = CharacterMassKilograms;
         InOutContext.HostCharacter.State = Kernel::Physics::MakeCanonicalState(spec);
 
         InOutContext.HostStep.World = InOutContext.HostWorld;
         InOutContext.HostActive = true;
 
-        std::printf("内核宿主: 地面分区 %u、图元已装入 %u（丢弃 %u）、探针 %u\n",
+        std::printf("内核宿主: 地面分区 %u、图元已装入 %u（丢弃 %u）、探针 %u；足骨 左=%d 右=%d\n",
                     InOutContext.HostGroundCount,
                     InOutContext.HostWorld.BoxCount,
                     dropped,
-                    InOutContext.HostConfig.ProbeCount);
+                    InOutContext.HostConfig.ProbeCount,
+                    InOutContext.LeftFootNode,
+                    InOutContext.RightFootNode);
+    }
+
+    /** @return 角色的世界模型矩阵（内核状态 → Demo 系平移）；渲染与调试可视化必须共用它。 */
+    [[nodiscard]] Math::Mat4 MakeCharacterModelTransform(const DemoContext& InContext) noexcept
+    {
+        if (!InContext.HostActive)
+        {
+            return Math::Mat4{1.0F};
+        }
+        return glm::translate(Math::Mat4{1.0F}, KernelToDemoPosition(InContext.HostCharacter.State, 0.0));
+    }
+
+    /** 把内核配置里的探针转成调试层认识的碰撞代理描述。 */
+    [[nodiscard]] std::uint32_t CollectCollisionSpheres(const DemoContext& InContext,
+                                                        Debug::CollisionSphere* OutSpheres,
+                                                        std::uint32_t InCapacity) noexcept
+    {
+        std::uint32_t count{0U};
+        for (std::uint32_t index = 0U; (index < InContext.HostConfig.ProbeCount) && (count < InCapacity); ++index)
+        {
+            const HostBackend::DemoContactProbe& probe{InContext.HostConfig.Probes[index]};
+            Debug::CollisionSphere& sphere{OutSpheres[count]};
+            sphere.OffsetX = probe.Offset.X;
+            sphere.OffsetY = probe.Offset.Y;
+            sphere.OffsetZ = probe.Offset.Z;
+            sphere.RadiusRaw = probe.RadiusRaw;
+            sphere.SkinWidthRaw = InContext.HostConfig.Support.SkinWidth;
+            sphere.Kind = static_cast<std::uint8_t>(probe.Kind);
+            sphere.ProbeIndex = probe.ProbeIndex;
+            ++count;
+        }
+        return count;
+    }
+
+    /** 从内核快照的冷区取接触点，换算成 Demo 系世界坐标。 */
+    [[nodiscard]] std::uint32_t CollectContactPoints(const DemoContext& InContext,
+                                                     Math::Vec3* OutPoints,
+                                                     std::uint32_t InCapacity) noexcept
+    {
+        const Kernel::Contacts::ActorContacts segment{
+            Kernel::Contacts::GetActorContacts(InContext.HostCharacter.Snapshot, 0U)};
+        if ((segment.Cold == nullptr) || (segment.Hot == nullptr))
+        {
+            return 0U;
+        }
+
+        std::uint32_t count{0U};
+        for (std::uint32_t index = 0U; (index < segment.Count) && (count < InCapacity); ++index)
+        {
+            const Kernel::Contacts::ContactCold& cold{segment.Cold[index]};
+            OutPoints[count] = Math::Vec3{static_cast<float>(Kernel::Contacts::DequantizeContactPosition(cold.PointX)),
+                                          static_cast<float>(Kernel::Contacts::DequantizeContactPosition(cold.PointZ)),
+                                          static_cast<float>(Kernel::Contacts::DequantizeContactPosition(cold.PointY))};
+            ++count;
+        }
+        return count;
     }
 
     /** 跟随：轨道相机每帧对齐角色（Demo 系）。 */
@@ -243,6 +351,61 @@ namespace
             return;
         }
 
+        // 足端探针的偏移在**归一化骨骼空间**里算：直接取模型空间的绝对平移会把模型自身的位置
+        // 算两次，探针就会与模型错位（这正是"骨骼没贴合"的根因之一）。
+        // 躯干/头部探针保持在配置里手工声明的相对位置。
+        // 骨骼的**模型空间绝对位置**才是可用的量：这套资产的骨骼局部平移在绑定姿势下全是 0，
+        // 拿它当脚高会得到 0（脚就悬在半空）。
+        //
+        // 模型原点取"骨架最低关节所在的水平面"：站立/行走时最低关节就是支撑脚，于是
+        // 「容器球触地」与「脚底贴地」同时成立，且与具体资产的绑定姿势无关（每帧扫描）。
+        const std::vector<Math::Mat4>& nodeGlobals{InOutContext.Player.GetNodeGlobals()};
+        double skeletonMinY{0.0};
+        bool hasMinY{false};
+        for (const Math::Mat4& node : nodeGlobals)
+        {
+            const double y{static_cast<double>(node[3][1])};
+            if (!hasMinY || (y < skeletonMinY))
+            {
+                skeletonMinY = y;
+                hasMinY = true;
+            }
+        }
+        if (hasMinY)
+        {
+            InOutContext.StandingFootDropMeters = skeletonMinY;
+            InOutContext.HostConfig.Probes[0].Offset = TorsoOffset(InOutContext);
+        }
+
+        std::uint32_t probeOffsetCount{0U};
+        for (std::uint32_t index = 0U; index < InOutContext.HostConfig.ProbeCount; ++index)
+        {
+            const HostBackend::DemoContactProbe& probe{InOutContext.HostConfig.Probes[index]};
+            if ((probe.BoneNode < 0) || (probe.BoneNode >= static_cast<int32_t>(nodeGlobals.size())))
+            {
+                continue;
+            }
+
+            // 模型空间 → 内核系：Demo 是 (x, y, z)_Yup，内核是 (x, z, y)_Zup。
+            const Math::Vec3 bone{Math::Vec3{nodeGlobals[static_cast<size_t>(probe.BoneNode)][3]}};
+            const double radiusMeters{static_cast<double>(probe.RadiusRaw) / 16777216.0};
+
+            // 探针偏移以"骨架最低点所在的水平面"为原点。
+            const float relativeY{bone.y - static_cast<float>(skeletonMinY)};
+
+            HostBackend::DemoProbePosition& entry{InOutContext.HostStep.ProbeOffsets[probeOffsetCount]};
+            entry.ProbeIndex = probe.ProbeIndex;
+            // 球心 = 足骨上方一个半径 ⇒ 球面恰好触地。
+            entry.Offset = HostGeometry::KernelRaw3{
+                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(bone.x * 1000.0F)), 1000),
+                HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(bone.z * 1000.0F)), 1000),
+                HostGeometry::RawLength(
+                    static_cast<std::int64_t>(std::lround((static_cast<double>(relativeY) + radiusMeters) * 1000.0)),
+                    1000)};
+            ++probeOffsetCount;
+        }
+        InOutContext.HostStep.ProbeOffsetCount = probeOffsetCount;
+
         // 相机水平基底（Demo 是 Y 上，这里换成内核系的 X/Y）。
         const Math::Vec3 forward{InOutContext.Camera.GetForwardDirection()};
         double flatX{static_cast<double>(forward.x)};
@@ -272,17 +435,22 @@ namespace
 
         const Kernel::Locomotion::MotionIntent intent{HostBackend::ResolveIntentFromAxes(moveInput)};
 
-        // 主动冲量：加速曲线 a = (v_target − v)/dt 再受 F_max 与牵引预算钳制（§8.3、§9.6）。
-        const Kernel::Locomotion::ImpulseProfile& profile{moveInput.Sprint ? InOutContext.HostConfig.SprintProfile
-                                                                           : InOutContext.HostConfig.WalkProfile};
-        const Kernel::Locomotion::ImpulseRelease release{Kernel::Locomotion::EvaluateRelease(
-            profile,
-            1.0,
-            1.0,
-            Kernel::Physics::VelocityVector{intent.DesiredDirX, intent.DesiredDirY, intent.DesiredDirZ},
-            Kernel::Physics::GetVelocity(InOutContext.HostCharacter.State),
-            CharacterMassKilograms,
-            fixedDelta)};
+        const bool moving{(moveInput.ForwardAxis != 0.0) || (moveInput.RightAxis != 0.0)};
+
+        // 主动冲量：档位给加速度，牵引预算给上限（§8.3、§9.6）。
+        const Kernel::Locomotion::ImpulseProfile& walkProfile{InOutContext.HostConfig.WalkProfile};
+        const Kernel::Locomotion::ImpulseProfile& sprintProfile{InOutContext.HostConfig.SprintProfile};
+        const Kernel::Locomotion::ImpulseProfile& activeProfile{moveInput.Sprint ? sprintProfile : walkProfile};
+
+        // 目标速度：走得比设计速度慢时按缩放曲线，走得比设计速度快时只保留很弱的加速，
+        // 松开键则按同一曲线的比例刹车——否则手感像滑冰（比如 [K2] 松开后还要滑十几米）。
+        constexpr double FasterThanDesignFactor{0.05};
+        constexpr double BrakeFactor{1.0};
+        double targetSpeedMps{0.0};
+        if (moving)
+        {
+            targetSpeedMps = intent.DesiredSpeedMps;
+        }
 
         const double powerBudget{InOutContext.HostConfig.AirPowerBudgetWatts};
 
@@ -292,8 +460,71 @@ namespace
         {
             InOutContext.AccumulatedSeconds -= fixedDelta;
 
+            const Kernel::Physics::VelocityVector velocity{
+                Kernel::Physics::GetVelocity(InOutContext.HostCharacter.State)};
+            const double planarSpeed{std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y))};
+            const bool stillGrounded{InOutContext.HostCharacter.Frame.Grounded != 0U};
+
+            double desiredSpeed{targetSpeedMps};
+            if (!moving && !stillGrounded)
+            {
+                // 空中不刹车：空中只保留很弱的转向（规范 §6.4）。
+                desiredSpeed = planarSpeed;
+            }
+
+            const double speedIntent{(!moving && planarSpeed > targetSpeedMps) ? planarSpeed : desiredSpeed};
+            Kernel::Locomotion::ImpulseRelease release{};
+            Kernel::Physics::ImpulseVector impulse{};
+
+            if ((!moving && !stillGrounded) || !(planarSpeed > 1.0e-4))
+            {
+                release = Kernel::Locomotion::EvaluateRelease(
+                    activeProfile,
+                    1.0,
+                    1.0,
+                    Kernel::Physics::VelocityVector{intent.DesiredDirX, intent.DesiredDirY, intent.DesiredDirZ},
+                    velocity,
+                    CharacterMassKilograms,
+                    fixedDelta);
+                impulse = release.Impulse;
+            }
+            else
+            {
+                const bool fasterThanDesign{moving && (planarSpeed > (activeProfile.VTargetMps * 1.05))};
+                const bool braking{!moving || fasterThanDesign};
+                const bool airSteering{!stillGrounded};
+
+                double factor{1.0};
+                if (braking)
+                {
+                    factor = BrakeFactor;
+                }
+                else if (airSteering)
+                {
+                    factor = 0.15;
+                }
+                else if (fasterThanDesign)
+                {
+                    factor = FasterThanDesignFactor;
+                }
+
+                const double deltaV{((speedIntent - planarSpeed) * factor) / fixedDelta};
+                const double maxAcceleration{
+                    (activeProfile.FMaxNewtons > 0.0) ? (activeProfile.FMaxNewtons / CharacterMassKilograms) : 0.0};
+                const double clamped{(deltaV > maxAcceleration) ? maxAcceleration : deltaV};
+                if (clamped != 0.0)
+                {
+                    const double sign{(clamped > 0.0) ? 1.0 : -1.0};
+                    const double inverseSpeed{1.0 / planarSpeed};
+                    impulse = Kernel::Physics::ImpulseVector{
+                        (velocity.X * inverseSpeed) * clamped * CharacterMassKilograms * fixedDelta * sign,
+                        (velocity.Y * inverseSpeed) * clamped * CharacterMassKilograms * fixedDelta * sign,
+                        0.0};
+                }
+            }
+
             InOutContext.HostStep.ProbeOffsetCount = 0U;
-            InOutContext.HostStep.BaseImpulse = release.Impulse;
+            InOutContext.HostStep.BaseImpulse = impulse;
             InOutContext.HostStep.PowerBudgetWatts = powerBudget;
             (void)HostBackend::StepDemoHostCharacter(
                 InOutContext.HostCharacter, InOutContext.HostConfig, InOutContext.HostStep);
@@ -481,6 +712,23 @@ namespace
         return true;
     }
 
+    /** @return 支撑质量的中文名（HUD 用）。 */
+    [[nodiscard]] const char* SupportQualityName(std::uint8_t InQuality) noexcept
+    {
+        switch (static_cast<Kernel::Contacts::SupportQuality>(InQuality))
+        {
+            case Kernel::Contacts::SupportQuality::Stable:
+                return "稳定";
+            case Kernel::Contacts::SupportQuality::Marginal:
+                return "临界";
+            case Kernel::Contacts::SupportQuality::Dynamic:
+                return "动态";
+            case Kernel::Contacts::SupportQuality::Unsupported:
+                break;
+        }
+        return "无支撑";
+    }
+
     void BuildOverlayState(const DemoContext& InContext, const CommandLine& InOptions, Debug::OverlayState& OutState)
     {
         OutState.GlVersion = InContext.GlVersion;
@@ -503,6 +751,63 @@ namespace
         OutState.RightSurface = Scene::ToString(InContext.DebugView.GetRightProbe().Material);
         OutState.LeftClearance = InContext.DebugView.GetLeftProbe().Clearance;
         OutState.RightClearance = InContext.DebugView.GetRightProbe().Clearance;
+
+        // 内核（M1）：位置、速率、支撑、接触与两通道冲量。
+        OutState.HasKernel = InContext.HostActive;
+        if (!InContext.HostActive)
+        {
+            return;
+        }
+
+        const Math::Vec3 position{KernelToDemoPosition(InContext.HostCharacter.State, 0.0)};
+        OutState.PositionX = position.x;
+        OutState.PositionY = position.y;
+        OutState.PositionZ = position.z;
+
+        const Kernel::Physics::VelocityVector velocity{Kernel::Physics::GetVelocity(InContext.HostCharacter.State)};
+        OutState.Speed = static_cast<float>(std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)));
+        OutState.Grounded = InContext.HostCharacter.Frame.Grounded != 0U;
+        OutState.SupportQuality = SupportQualityName(InContext.HostCharacter.Frame.SupportQuality);
+        OutState.ContactCount = static_cast<int32_t>(InContext.HostCharacter.LastContactCount);
+        OutState.SweepCount = static_cast<int32_t>(InContext.HostCharacter.LastSweepCount);
+        OutState.ActiveImpulse = static_cast<float>(std::sqrt(
+            (InContext.HostCharacter.Ledger.ActiveImpulse.X * InContext.HostCharacter.Ledger.ActiveImpulse.X) +
+            (InContext.HostCharacter.Ledger.ActiveImpulse.Y * InContext.HostCharacter.Ledger.ActiveImpulse.Y) +
+            (InContext.HostCharacter.Ledger.ActiveImpulse.Z * InContext.HostCharacter.Ledger.ActiveImpulse.Z)));
+        OutState.PassiveImpulse = static_cast<float>(std::sqrt(
+            (InContext.HostCharacter.Ledger.PassiveImpulse.X * InContext.HostCharacter.Ledger.PassiveImpulse.X) +
+            (InContext.HostCharacter.Ledger.PassiveImpulse.Y * InContext.HostCharacter.Ledger.PassiveImpulse.Y) +
+            (InContext.HostCharacter.Ledger.PassiveImpulse.Z * InContext.HostCharacter.Ledger.PassiveImpulse.Z)));
+        OutState.StepIndex = InContext.HostCharacter.StepIndex;
+
+        const Kernel::Contacts::TractionBudget traction{
+            Kernel::Contacts::MakeTractionBudget(InContext.HostCharacter.Budget,
+                                                 InContext.HostConfig.MassKilograms,
+                                                 InContext.HostConfig.Gravity,
+                                                 InContext.HostConfig.Pattern.Alpha,
+                                                 InContext.HostConfig.PatternFriction)};
+        OutState.TractionActual = static_cast<float>(traction.ActualTractionNewtons);
+        OutState.TractionEffective =
+            static_cast<float>(traction.EffectiveAccelMps2 * InContext.HostConfig.MassKilograms);
+    }
+
+    /** 把 HUD 的显示开关回写到调试视图与深度测试。 */
+    void ApplyOverlayToggles(DemoContext& InOutContext) noexcept
+    {
+        const Debug::OverlayToggles& toggles{InOutContext.Overlay.GetToggles()};
+
+        Debug::DebugViewOptions options{InOutContext.DebugView.GetOptions()};
+        options.DrawSkeleton = toggles.DrawSkeleton;
+        options.DrawJoints = toggles.DrawJoints;
+        options.DrawTrails = toggles.DrawTrails;
+        options.DrawFootRays = toggles.DrawFootRays;
+        options.DrawCollisionSpheres = toggles.DrawCollisionSpheres;
+        options.DrawSupport = toggles.DrawSupport;
+        options.DrawStateFrame = toggles.DrawStateFrame;
+        InOutContext.DebugView.SetOptions(options);
+
+        // 调试图元是否参与深度测试也由 HUD 决定；线框模式只影响场景绘制。
+        InOutContext.DebugDrawer.SetDepthTestEnabled(toggles.DebugDepthTest);
     }
 
     void DrawFrame(DemoContext& InOutContext, const CommandLine& InOptions, float InDeltaSeconds)
@@ -515,21 +820,42 @@ namespace
         if (InOutContext.CharacterModel.IsReady())
         {
             // 角色由内核驱动：绘制位置取规范化状态（内核 Z 上 → Demo Y 上）。
-            Math::Mat4 Model{Math::Identity()};
-            if (InOutContext.HostActive)
-            {
-                const Math::Vec3 position{KernelToDemoPosition(InOutContext.HostCharacter.State, 0.0)};
-                Model = glm::translate(Math::Mat4{1.0F}, position);
-            }
-            InOutContext.CharacterModel.Render(Model, ViewProjection);
+            InOutContext.CharacterModel.Render(MakeCharacterModelTransform(InOutContext), ViewProjection);
         }
 
         if (InOutContext.AssetLoaded && InOptions.DebugEnabled)
         {
+            Math::Vec3 contacts[MaxDebugContacts]{};
+            const std::uint32_t contactCount{
+                CollectContactPoints(InOutContext, contacts, static_cast<std::uint32_t>(MaxDebugContacts))};
+
+            Debug::CollisionSphere spheres[HostBackend::MaxDemoProbes]{};
+            const std::uint32_t sphereCount{
+                CollectCollisionSpheres(InOutContext, spheres, static_cast<std::uint32_t>(HostBackend::MaxDemoProbes))};
+
             Debug::EmitInput DebugInput{};
             DebugInput.NodeGlobals = &InOutContext.Player.GetNodeGlobals();
             DebugInput.Collision = &InOutContext.Scene.GetCollision();
             DebugInput.DeltaSeconds = InDeltaSeconds;
+            // 与渲染同一个模型矩阵：骨骼求值是模型空间，不乘它就会与模型错位。
+            DebugInput.ModelTransform = MakeCharacterModelTransform(InOutContext);
+            DebugInput.Spheres = spheres;
+            DebugInput.SphereCount = sphereCount;
+            DebugInput.CharacterPosition = KernelToDemoPosition(InOutContext.HostCharacter.State, 0.0);
+            DebugInput.ContactPoints = contacts;
+            DebugInput.ContactPointCount = contactCount;
+            if ((InOutContext.HostCharacter.Frame.Grounded != 0U) ||
+                (InOutContext.HostCharacter.Frame.SupportContactCount > 0U))
+            {
+                DebugInput.HasSupport = true;
+                DebugInput.SupportNormal =
+                    Math::Vec3{static_cast<float>(
+                                   Kernel::Contacts::DequantizeNormalAxis(InOutContext.HostCharacter.Frame.NormalX)),
+                               static_cast<float>(
+                                   Kernel::Contacts::DequantizeNormalAxis(InOutContext.HostCharacter.Frame.NormalZ)),
+                               static_cast<float>(
+                                   Kernel::Contacts::DequantizeNormalAxis(InOutContext.HostCharacter.Frame.NormalY))};
+            }
 
             InOutContext.DebugDrawer.BeginFrame();
             InOutContext.DebugView.Emit(InOutContext.DebugDrawer, DebugInput);
@@ -606,13 +932,18 @@ namespace
         const float DeltaSeconds{AdvanceTiming(InOutContext)};
         Core::UpdateFlyMovement(InOutContext.Input, DeltaSeconds);
 
+        glPolygonMode(GL_FRONT_AND_BACK, InOutContext.Overlay.GetToggles().DrawWireframe ? GL_LINE : GL_FILL);
+
+        // HUD 的开关要在本帧仿真之前生效（否则勾选后要等一帧）。
+        ApplyOverlayToggles(InOutContext);
+
+        StepSimulation(InOutContext, InOptions, DeltaSeconds);
+
+        // HUD 读的是**本帧**推进后的状态：放在仿真之后、绘制之前。
         Debug::OverlayState OverlayState{};
         BuildOverlayState(InOutContext, InOptions, OverlayState);
         InOutContext.Overlay.BeginFrame(OverlayState);
 
-        glPolygonMode(GL_FRONT_AND_BACK, InOutContext.Overlay.GetToggles().DrawWireframe ? GL_LINE : GL_FILL);
-
-        StepSimulation(InOutContext, InOptions, DeltaSeconds);
         DrawFrame(InOutContext, InOptions, DeltaSeconds);
         ++InOutContext.RenderedFrames;
 

@@ -55,6 +55,18 @@ namespace Cbl::Demo::Animation
         /** @return 当前动画下标；未选中时为 −1。 */
         [[nodiscard]] int32_t GetClipIndex() const noexcept;
 
+        /**
+         * @brief 取某个关节在**人物根空间**的平移（不受模型矩阵影响）。
+         *
+         * 用途：把足端探针挂到实际的足骨位置。@ref GetNodeGlobals 给的是模型空间绝对变换，
+         * 直接拿来当探针偏移会把模型自身的位置算两次。
+         *
+         * @param InNode 节点下标。
+         * @param OutTranslation 输出平移，单位 m；节点无效时清零。
+         * @return 节点有效时为 true。
+         */
+        [[nodiscard]] bool GetJointLocalTranslation(int32_t InNode, Math::Vec3& OutTranslation) const noexcept;
+
         /** @return 最近一次 Evaluate 解出的全部节点全局变换，索引与资产节点一致。 */
         [[nodiscard]] const std::vector<Math::Mat4>& GetNodeGlobals() const noexcept;
 

@@ -178,6 +178,28 @@ namespace Cbl::Demo::Animation
         return ClipIndex;
     }
 
+    bool AnimationPlayer::GetJointLocalTranslation(int32_t InNode, Math::Vec3& OutTranslation) const noexcept
+    {
+        OutTranslation = Math::Vec3{0.0F, 0.0F, 0.0F};
+        if ((BoundAsset == nullptr) || (InNode < 0) || (InNode >= static_cast<int32_t>(Globals.size())))
+        {
+            return false;
+        }
+
+        // 参考关节取根骨：模型空间绝对平移 − 根骨绝对平移 = 相对人物根的偏移。
+        // 直接用模型空间的绝对平移会把模型自身的位置算两次（那正是探针与模型错位的来源）。
+        const int32_t rootNode{BoundAsset->FindNode("root")};
+        if ((rootNode < 0) || (rootNode >= static_cast<int32_t>(Globals.size())))
+        {
+            return false;
+        }
+
+        const Math::Vec3 absolute{Math::Vec3{Globals[static_cast<size_t>(InNode)][3]}};
+        const Math::Vec3 rootAbsolute{Math::Vec3{Globals[static_cast<size_t>(rootNode)][3]}};
+        OutTranslation = absolute - rootAbsolute;
+        return true;
+    }
+
     float AnimationPlayer::GetTime() const noexcept
     {
         return Time;

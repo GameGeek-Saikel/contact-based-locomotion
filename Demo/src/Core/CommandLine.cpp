@@ -42,7 +42,8 @@ namespace
                     "  --pan-sensitivity <倍率>     中键平移灵敏度，默认 1.0\n"
                     "  --invert-y          反转垂直旋转方向\n"
                     "  --camera-mode <orbit|fly> 初始相机模式，默认 orbit\n"
-                    "  --debug <列表>      调试可视化开关，逗号分隔：skeleton,joints,axes,probes,trails,all\n"
+                    "  --debug <列表>      调试可视化开关，逗号分隔：skeleton,joints,axes,probes,trails,rays,\n"
+                    "                      collision,support,state,all\n"
                     "  --no-debug          关闭全部调试可视化\n"
                     "  --debug-depth-test  让调试图元参与深度测试（默认画在最上层）\n"
                     "  --list-anims        列出模型中的全部动画后退出\n"
@@ -105,6 +106,12 @@ namespace
             OutOptions.DrawAxes = OutOptions.DrawAxes || All || (Token == "axes");
             OutOptions.DrawProbes = OutOptions.DrawProbes || All || (Token == "probes");
             OutOptions.DrawTrails = OutOptions.DrawTrails || All || (Token == "trails");
+            // 物理可视化：内核探针球（查询半径 / 物理半径）、支撑与接触点、状态位置坐标系。
+            OutOptions.DrawFootRays = OutOptions.DrawFootRays || All || (Token == "rays");
+            OutOptions.DrawCollisionSpheres =
+                OutOptions.DrawCollisionSpheres || All || (Token == "collision") || (Token == "spheres");
+            OutOptions.DrawSupport = OutOptions.DrawSupport || All || (Token == "support");
+            OutOptions.DrawStateFrame = OutOptions.DrawStateFrame || All || (Token == "state");
 
             if (Comma == std::string::npos)
             {
@@ -170,7 +177,17 @@ namespace
         }
 
         OutCommandLine.DebugEnabled = true;
-        OutCommandLine.DebugOptions = Debug::DebugViewOptions{false, false, false, false, false};
+        // 先全关，再由列表逐项打开：这样 `--debug skeleton` 的语义就是"只画骨架"，
+        // 不会因为结构体新增字段而意外继承默认值。
+        OutCommandLine.DebugOptions.DrawSkeleton = false;
+        OutCommandLine.DebugOptions.DrawJoints = false;
+        OutCommandLine.DebugOptions.DrawAxes = false;
+        OutCommandLine.DebugOptions.DrawProbes = false;
+        OutCommandLine.DebugOptions.DrawTrails = false;
+        OutCommandLine.DebugOptions.DrawFootRays = false;
+        OutCommandLine.DebugOptions.DrawCollisionSpheres = false;
+        OutCommandLine.DebugOptions.DrawSupport = false;
+        OutCommandLine.DebugOptions.DrawStateFrame = false;
         ParseDebugList(Value, OutCommandLine.DebugOptions);
         return ParseOutcome::Handled;
     }

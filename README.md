@@ -264,10 +264,25 @@ Run `--list-anims` to see all 43.
 | `--pan-sensitivity <factor>` | Middle-button pan sensitivity (default 1.0) |
 | `--invert-y` | Invert the vertical orbit direction |
 | `--camera-mode <orbit\|fly>` | Initial camera mode (default `orbit`) |
-| `--debug <list>` | Debug visuals, comma separated: `skeleton,joints,axes,probes,trails,all` |
+| `--debug <list>` | Debug visuals, comma separated: `skeleton,joints,axes,probes,trails,rays,collision,support,state,all` (see below) |
 | `--no-debug` | Disable all debug visuals |
 | `--debug-depth-test` | Let debug primitives participate in depth testing (default: drawn on top) |
 | `--auto-walk` | Inject forward input every frame; pair with `--frames/--hidden` for unattended "the kernel really drives the character" acceptance |
+
+**Debug visual layers** (also toggleable live under "显示" in the HUD):
+
+| Name | What it draws |
+|---|---|
+| `skeleton` / `joints` / `axes` | Bone lines, joint crosses, axes of selected joints |
+| `rays` (old alias `probes`) | Per-foot ground rays and hit points |
+| `collision` | **Kernel collision proxies**: cyan = query radius (physical radius + skin), orange = physical foot radius |
+| `support` | Support normal (magenta arrow) and the kernel snapshot's contact points (green crosses) |
+| `state` | Canonical-state position (white cross) and axes |
+| `trails` | Foot trails |
+
+The HUD's "内核（M1）" section reports position, planar speed, grounded/support quality, contact and sweep
+counts, active/passive impulse and the traction budget — use it to check that model, skeleton and collision
+proxies agree.
 
 Example — unattended capture of an animated frame:
 

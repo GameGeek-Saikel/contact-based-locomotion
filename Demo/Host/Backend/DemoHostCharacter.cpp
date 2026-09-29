@@ -182,9 +182,16 @@ namespace Cbl::Host::Backend
         {
             const DemoContactProbe& probe{InConfig.Probes[index]};
             HostGeometry::KernelRaw3 offset{probe.Offset};
-            if ((index < InInput.ProbeOffsetCount))
+
+            // 按 @c ProbeIndex 精确匹配宿主给出的偏移：宿主可能因为骨骼缺失而跳过某个探针，
+            // 按下标顺序取会整体错位（探针就会挂到别的骨骼上）。
+            for (std::uint32_t slot = 0U; slot < InInput.ProbeOffsetCount; ++slot)
             {
-                offset = InInput.ProbeOffsets[index].Offset;
+                if (InInput.ProbeOffsets[slot].ProbeIndex == probe.ProbeIndex)
+                {
+                    offset = InInput.ProbeOffsets[slot].Offset;
+                    break;
+                }
             }
 
             const std::int64_t queryRadius{probe.RadiusRaw + InConfig.Support.SkinWidth};
@@ -224,6 +231,15 @@ namespace Cbl::Host::Backend
                                                        context)};
         frame.Grounded = grounded ? 1U : 0U;
         InOutCharacter.Frame = frame;
+
+        // 预算单独构造一次：求解层只消费它，但 HUD/调试层要读牵引数据（可用量、消耗）。
+        Contacts::ContactBudgetInput budgetInput{};
+        budgetInput.Current = Contacts::GetActorContacts(InOutCharacter.Snapshot, 0U);
+        budgetInput.Previous = Contacts::GetActorContacts(InOutCharacter.PreviousSnapshot, 0U);
+        budgetInput.Policy = InConfig.Support;
+        budgetInput.Context = context;
+        budgetInput.Config = InConfig.Solve.Budget;
+        (void)Contacts::BuildContactBudget(budgetInput, InOutCharacter.Budget);
 
         Contacts::ContactSolveInput solve{};
         solve.Snapshot = &InOutCharacter.Snapshot;

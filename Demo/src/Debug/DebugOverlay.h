@@ -48,12 +48,70 @@ namespace Cbl::Demo::Debug
 
         // 已渲染帧数。
         int32_t RenderedFrames{0};
+
+        // 内核驱动状态（M1）：有内核时才填写。
+        bool HasKernel{false};
+
+        /** 规范化状态位置，单位 m。 */
+        float PositionX{0.0F};
+
+        float PositionY{0.0F};
+
+        float PositionZ{0.0F};
+
+        /** 水平速率，单位 m/s。 */
+        float Speed{0.0F};
+
+        bool Grounded{false};
+
+        /** 支撑质量名（由调用方给出）。 */
+        const char* SupportQuality{"?"};
+
+        /** 本帧接触条数与扫掠次数。 */
+        int32_t ContactCount{0};
+
+        int32_t SweepCount{0};
+
+        /** 主动 / 被动通道冲量，kg·m/s。 */
+        float ActiveImpulse{0.0F};
+
+        float PassiveImpulse{0.0F};
+
+        /** 牵引预算（可用 / 混合后），单位 N。 */
+        float TractionActual{0.0F};
+
+        float TractionEffective{0.0F};
+
+        /** 物理步序号。 */
+        uint64_t StepIndex{0U};
     };
 
     /** 调试 HUD 的显示开关，由 HUD 内部复选框写入。 */
     struct OverlayToggles
     {
         bool DrawWireframe{false};
+
+        /** 角色调试可视化。 */
+        bool DrawSkeleton{true};
+
+        bool DrawJoints{true};
+
+        bool DrawTrails{true};
+
+        /** 逐脚地面射线与命中点。 */
+        bool DrawFootRays{true};
+
+        /** 内核碰撞代理球（查询半径 + 脚部物理半径）。 */
+        bool DrawCollisionSpheres{true};
+
+        /** 支撑法线与接触点。 */
+        bool DrawSupport{true};
+
+        /** 规范化状态位置十字与坐标轴。 */
+        bool DrawStateFrame{true};
+
+        /** 让调试图元参与深度测试（关掉时画在最上层）。 */
+        bool DebugDepthTest{false};
     };
 
     /**

@@ -9,12 +9,15 @@
 
 #include <Debug/CharacterDebugView.h>
 
+#include <Cbl/Core/Contacts/Types.h>
+
 #include <cstdio>
 
 namespace
 {
     namespace Math = Cbl::Demo::Math;
     namespace Scene = Cbl::Demo::Scene;
+    namespace Kernel = Cbl::Kernel;
 
     using DebugDraw = Cbl::Demo::Debug::DebugDraw;
     using FootProbe = Cbl::Demo::Debug::FootProbe;
@@ -54,6 +57,13 @@ namespace
     constexpr Math::Vec3 MissColor{0.95F, 0.25F, 0.25F};
     constexpr Math::Vec3 LeftTrailColor{0.95F, 0.45F, 0.20F};
     constexpr Math::Vec3 RightTrailColor{0.25F, 0.70F, 0.95F};
+
+    // 物理可视化配色：碰撞代理（查询半径）为青色、脚部物理半径为橙色、支撑与接触为洋红/绿色。
+    constexpr Math::Vec3 CollisionColor{0.20F, 0.95F, 0.95F};
+    constexpr Math::Vec3 FootSphereColor{0.95F, 0.65F, 0.20F};
+    constexpr Math::Vec3 SupportColor{0.95F, 0.30F, 0.85F};
+    constexpr Math::Vec3 ContactColor{0.35F, 0.95F, 0.45F};
+    constexpr Math::Vec3 StateColor{0.95F, 0.95F, 0.95F};
 
     void DrawProbe(DebugDraw& InOutDraw, const FootProbe& InProbe) noexcept
     {
@@ -137,6 +147,11 @@ namespace Cbl::Demo::Debug
         ViewOptions = InOptions;
     }
 
+    const DebugViewOptions& CharacterDebugView::GetOptions() const noexcept
+    {
+        return ViewOptions;
+    }
+
     void CharacterDebugView::ResetTrails() noexcept
     {
         LeftTrail.clear();
@@ -162,7 +177,8 @@ namespace Cbl::Demo::Debug
             return;
         }
 
-        OutProbe.Origin = TranslationOf((*InInput.NodeGlobals)[static_cast<size_t>(InNode)]);
+        // 骨骼求值是模型空间的：必须乘上渲染同一个模型矩阵，否则探针与骨架都会差一个位移。
+        OutProbe.Origin = TranslationOf(InInput.ModelTransform * (*InInput.NodeGlobals)[static_cast<size_t>(InNode)]);
 
         if (InInput.Collision == nullptr)
         {
@@ -190,7 +206,9 @@ namespace Cbl::Demo::Debug
         }
     }
 
-    void CharacterDebugView::EmitBones(DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept
+    void CharacterDebugView::EmitBones(DebugDraw& InOutDraw,
+                                       const std::vector<Math::Mat4>& InGlobals,
+                                       const Math::Mat4& InModel) const noexcept
     {
         for (const auto& Segment : BoneSegments)
         {
@@ -203,13 +221,15 @@ namespace Cbl::Demo::Debug
                 continue;
             }
 
-            InOutDraw.AddLine(TranslationOf(InGlobals[static_cast<size_t>(Parent)]),
-                              TranslationOf(InGlobals[static_cast<size_t>(Child)]),
+            InOutDraw.AddLine(TranslationOf(InModel * InGlobals[static_cast<size_t>(Parent)]),
+                              TranslationOf(InModel * InGlobals[static_cast<size_t>(Child)]),
                               SkeletonColor);
         }
     }
 
-    void CharacterDebugView::EmitJoints(DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept
+    void CharacterDebugView::EmitJoints(DebugDraw& InOutDraw,
+                                        const std::vector<Math::Mat4>& InGlobals,
+                                        const Math::Mat4& InModel) const noexcept
     {
         for (const int32_t Joint : JointNodes)
         {
@@ -218,11 +238,13 @@ namespace Cbl::Demo::Debug
                 continue;
             }
 
-            InOutDraw.AddCross(TranslationOf(InGlobals[static_cast<size_t>(Joint)]), 0.02F, JointColor);
+            InOutDraw.AddCross(TranslationOf(InModel * InGlobals[static_cast<size_t>(Joint)]), 0.02F, JointColor);
         }
     }
 
-    void CharacterDebugView::EmitAxes(DebugDraw& InOutDraw, const std::vector<Math::Mat4>& InGlobals) const noexcept
+    void CharacterDebugView::EmitAxes(DebugDraw& InOutDraw,
+                                      const std::vector<Math::Mat4>& InGlobals,
+                                      const Math::Mat4& InModel) const noexcept
     {
         for (const int32_t Node : AxisNodes)
         {
@@ -231,22 +253,129 @@ namespace Cbl::Demo::Debug
                 continue;
             }
 
-            InOutDraw.AddAxes(InGlobals[static_cast<size_t>(Node)], 0.12F);
+            InOutDraw.AddAxes(InModel * InGlobals[static_cast<size_t>(Node)], 0.12F);
         }
     }
 
-    void CharacterDebugView::EmitProbes(DebugDraw& InOutDraw, const EmitInput& InInput) noexcept
+    void CharacterDebugView::EmitFootRays(DebugDraw& InOutDraw, const EmitInput& InInput) noexcept
     {
+        // 探针结果无论是否绘制都要更新：HUD 显示的是它们。
         UpdateProbe(LeftProbe, LeftProbeNode, InInput);
         UpdateProbe(RightProbe, RightProbeNode, InInput);
 
-        if (!ViewOptions.DrawProbes)
+        // 兼容旧的 --debug probes：两者任一开启都画地面射线。
+        if (!ViewOptions.DrawProbes && !ViewOptions.DrawFootRays)
         {
             return;
         }
 
         DrawProbe(InOutDraw, LeftProbe);
         DrawProbe(InOutDraw, RightProbe);
+    }
+
+    void CharacterDebugView::EmitWireSphere(DebugDraw& InOutDraw,
+                                            const Math::Vec3& InCenter,
+                                            float InRadius,
+                                            const Math::Vec3& InColor) noexcept
+    {
+        if (!(InRadius > 0.0F))
+        {
+            return;
+        }
+
+        // 三个正交圆环拼出线框球：段数固定，避免因视角/帧率变化而抖动。
+        constexpr int32_t Segments{16};
+        constexpr float TwoPi{6.28318530718F};
+        for (int32_t segment = 0; segment < Segments; ++segment)
+        {
+            const float a0{TwoPi * static_cast<float>(segment) / static_cast<float>(Segments)};
+            const float a1{TwoPi * static_cast<float>(segment + 1) / static_cast<float>(Segments)};
+
+            // XY 环（法线 +Z）
+            InOutDraw.AddLine(InCenter + Math::Vec3{std::cos(a0) * InRadius, std::sin(a0) * InRadius, 0.0F},
+                              InCenter + Math::Vec3{std::cos(a1) * InRadius, std::sin(a1) * InRadius, 0.0F},
+                              InColor);
+            // XZ 环（法线 +Y）
+            InOutDraw.AddLine(InCenter + Math::Vec3{std::cos(a0) * InRadius, 0.0F, std::sin(a0) * InRadius},
+                              InCenter + Math::Vec3{std::cos(a1) * InRadius, 0.0F, std::sin(a1) * InRadius},
+                              InColor);
+            // YZ 环（法线 +X）
+            InOutDraw.AddLine(InCenter + Math::Vec3{0.0F, std::cos(a0) * InRadius, std::sin(a0) * InRadius},
+                              InCenter + Math::Vec3{0.0F, std::cos(a1) * InRadius, std::sin(a1) * InRadius},
+                              InColor);
+        }
+    }
+
+    void CharacterDebugView::EmitCollisionSpheres(DebugDraw& InOutDraw, const EmitInput& InInput) const noexcept
+    {
+        if (!ViewOptions.DrawCollisionSpheres || (InInput.Spheres == nullptr) || (InInput.SphereCount == 0U))
+        {
+            return;
+        }
+
+        constexpr double ContactQuantum{1.0 / 16777216.0};
+
+        for (std::uint32_t index = 0U; index < InInput.SphereCount; ++index)
+        {
+            const CollisionSphere& sphere{InInput.Spheres[index]};
+            if (sphere.RadiusRaw <= 0)
+            {
+                continue;
+            }
+
+            // 内核是 Z 上、Demo 是 Y 上：(x, y, z)_kernel → (x, z, y)_demo。
+            const Math::Vec3 offset{static_cast<float>(static_cast<double>(sphere.OffsetX) * ContactQuantum),
+                                    static_cast<float>(static_cast<double>(sphere.OffsetZ) * ContactQuantum),
+                                    static_cast<float>(static_cast<double>(sphere.OffsetY) * ContactQuantum)};
+            const float radius{static_cast<float>(static_cast<double>(sphere.RadiusRaw) * ContactQuantum)};
+            const float skin{static_cast<float>(static_cast<double>(sphere.SkinWidthRaw) * ContactQuantum)};
+            const Math::Vec3 center{InInput.CharacterPosition + offset};
+
+            // 外圈 = 查询半径（物理半径 + 皮肤），也就是宿主真正查询的体积。
+            EmitWireSphere(InOutDraw, center, radius + skin, CollisionColor);
+
+            // 脚部代理额外画内圈（物理半径）：能直接看出"停在表面"还是"陷进去了"。
+            if ((sphere.Kind == static_cast<std::uint8_t>(Kernel::Contacts::ContactKind::FootToe)) ||
+                (sphere.Kind == static_cast<std::uint8_t>(Kernel::Contacts::ContactKind::FootHeel)))
+            {
+                EmitWireSphere(InOutDraw, center, radius - skin, FootSphereColor);
+            }
+        }
+    }
+
+    void CharacterDebugView::EmitSupport(DebugDraw& InOutDraw, const EmitInput& InInput) const noexcept
+    {
+        if (!ViewOptions.DrawSupport)
+        {
+            return;
+        }
+
+        if (InInput.HasSupport)
+        {
+            // 支撑法线：从角色胸口朝法线方向画一根箭头，长度固定便于比较朝向。
+            const Math::Vec3 origin{InInput.CharacterPosition + Math::Vec3{0.0F, 0.8F, 0.0F}};
+            InOutDraw.AddArrow(origin, origin + (InInput.SupportNormal * 0.6F), SupportColor, 0.08F);
+        }
+
+        if ((InInput.ContactPoints != nullptr) && (InInput.ContactPointCount > 0U))
+        {
+            for (std::uint32_t index = 0U; index < InInput.ContactPointCount; ++index)
+            {
+                InOutDraw.AddCross(InInput.ContactPoints[index], 0.04F, ContactColor);
+            }
+        }
+    }
+
+    void CharacterDebugView::EmitStateFrame(DebugDraw& InOutDraw, const EmitInput& InInput) const noexcept
+    {
+        if (!ViewOptions.DrawStateFrame || (InInput.Spheres == nullptr))
+        {
+            return;
+        }
+
+        // 规范化状态位置 = 角色世界位置；坐标轴长度 0.4 m 便于看清朝向。
+        InOutDraw.AddCross(InInput.CharacterPosition, 0.12F, StateColor);
+        InOutDraw.AddAxes(glm::translate(Math::Mat4{1.0F}, InInput.CharacterPosition), 0.4F);
     }
 
     void CharacterDebugView::EmitTrails(DebugDraw& InOutDraw) noexcept
@@ -278,22 +407,27 @@ namespace Cbl::Demo::Debug
 
         const std::vector<Math::Mat4>& Globals{*InInput.NodeGlobals};
 
+        const Math::Mat4& Model{InInput.ModelTransform};
+
         if (ViewOptions.DrawSkeleton)
         {
-            EmitBones(InOutDraw, Globals);
+            EmitBones(InOutDraw, Globals, Model);
         }
 
         if (ViewOptions.DrawJoints)
         {
-            EmitJoints(InOutDraw, Globals);
+            EmitJoints(InOutDraw, Globals, Model);
         }
 
         if (ViewOptions.DrawAxes)
         {
-            EmitAxes(InOutDraw, Globals);
+            EmitAxes(InOutDraw, Globals, Model);
         }
 
-        EmitProbes(InOutDraw, InInput);
+        EmitFootRays(InOutDraw, InInput);
+        EmitCollisionSpheres(InOutDraw, InInput);
+        EmitSupport(InOutDraw, InInput);
+        EmitStateFrame(InOutDraw, InInput);
         EmitTrails(InOutDraw);
     }
 

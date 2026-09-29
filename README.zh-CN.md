@@ -251,10 +251,24 @@ SDL3 采用静态链接，除 MSVC 运行库外不需要额外的运行时 DLL�
 | `--pan-sensitivity <倍率>` | 中键平移灵敏度（默认 1.0） |
 | `--invert-y` | 反转垂直旋转方向 |
 | `--camera-mode <orbit\|fly>` | 初始相机模式（默认 `orbit`） |
-| `--debug <列表>` | 调试可视化，逗号分隔：`skeleton,joints,axes,probes,trails,all` |
+| `--debug <列表>` | 调试可视化，逗号分隔：`skeleton,joints,axes,probes,trails,rays,collision,support,state,all`（见下） |
 | `--no-debug` | 关闭全部调试可视化 |
 | `--debug-depth-test` | 让调试图元参与深度测试（默认画在最上层） |
 | `--auto-walk` | 每帧注入前行输入，配合 `--frames/--hidden` 做无人值守的"角色真的被内核驱动"验收 |
+
+**调试可视化分项**（运行中也可在 HUD 的「显示」区逐项勾选，改动即时生效）：
+
+| 名称 | 内容 |
+|---|---|
+| `skeleton` / `joints` / `axes` | 骨架线、关节十字、指定关节的姿态坐标轴 |
+| `rays`（等价旧名 `probes`） | 逐脚地面射线与命中点 |
+| `collision` | **内核碰撞代理球**：青色 = 查询半径（物理半径 + 皮肤），橙色 = 脚部物理半径 |
+| `support` | 支撑法线（洋红箭头）与内核快照里的接触点（绿色十字） |
+| `state` | 规范化状态位置（白色十字）与该点的坐标轴 |
+| `trails` | 足端轨迹 |
+
+HUD 的「内核（M1）」区显示位置、水平速率、着地/支撑质量、接触与扫掠计数、主动/被动冲量与牵引预算
+——用它可以核对"模型、骨架、碰撞代理"三者是否一致。
 
 示例——无人值守抓取一帧动画画面：
 

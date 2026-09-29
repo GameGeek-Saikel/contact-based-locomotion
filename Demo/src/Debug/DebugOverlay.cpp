@@ -117,7 +117,53 @@ namespace
         DrawContactRow("左足", InState.LeftFootContact, InState.LeftSurface, InState.LeftClearance);
         DrawContactRow("右足", InState.RightFootContact, InState.RightSurface, InState.RightClearance);
     }
+
+    void DrawKernelSection(const OverlayState& InState)
+    {
+        ImGui::SeparatorText("内核（M1）");
+
+        if (!InState.HasKernel)
+        {
+            ImGui::TextUnformatted("未启用");
+            return;
+        }
+
+        ImGui::Text("位置: (%.3f, %.3f, %.3f) m",
+                    static_cast<double>(InState.PositionX),
+                    static_cast<double>(InState.PositionY),
+                    static_cast<double>(InState.PositionZ));
+        ImGui::Text("水平速率: %.3f m/s", static_cast<double>(InState.Speed));
+        ImGui::Text("着地: %s   支撑质量: %s",
+                    InState.Grounded ? "是" : "否",
+                    InState.SupportQuality != nullptr ? InState.SupportQuality : "?");
+        ImGui::Text("接触: %d 条   扫掠: %d 次", InState.ContactCount, InState.SweepCount);
+        ImGui::Text("主动 / 被动冲量: %.2f / %.2f kg·m/s",
+                    static_cast<double>(InState.ActiveImpulse),
+                    static_cast<double>(InState.PassiveImpulse));
+        ImGui::Text("牵引预算: %.0f N（混合后 %.0f N）",
+                    static_cast<double>(InState.TractionActual),
+                    static_cast<double>(InState.TractionEffective));
+        ImGui::Text("物理步: %llu", static_cast<unsigned long long>(InState.StepIndex));
+    }
 }  // namespace
+
+namespace Cbl::Demo::Debug
+{
+    /** 显示开关：改动即时生效，便于对照"模型 / 骨架 / 碰撞代理"三者。 */
+    void DrawDisplayToggles(OverlayToggles& InOutToggles)
+    {
+        ImGui::SeparatorText("显示");
+        ImGui::Checkbox("线框模式", &InOutToggles.DrawWireframe);
+        ImGui::Checkbox("骨架", &InOutToggles.DrawSkeleton);
+        ImGui::Checkbox("关节", &InOutToggles.DrawJoints);
+        ImGui::Checkbox("足端射线", &InOutToggles.DrawFootRays);
+        ImGui::Checkbox("碰撞代理球（内核）", &InOutToggles.DrawCollisionSpheres);
+        ImGui::Checkbox("支撑与接触点（内核）", &InOutToggles.DrawSupport);
+        ImGui::Checkbox("状态位置坐标系（内核）", &InOutToggles.DrawStateFrame);
+        ImGui::Checkbox("足端轨迹", &InOutToggles.DrawTrails);
+        ImGui::Checkbox("调试图元参与深度测试", &InOutToggles.DebugDepthTest);
+    }
+}  // namespace Cbl::Demo::Debug
 
 namespace Cbl::Demo::Debug
 {
@@ -147,6 +193,15 @@ namespace Cbl::Demo::Debug
 
         ImGui::StyleColorsDark();
         (void)LoadCjkFont();
+
+        // 物理可视化默认全开：不勾选也能看到内核的探针球、支撑与状态坐标系。
+        Toggles.DrawSkeleton = true;
+        Toggles.DrawJoints = true;
+        Toggles.DrawTrails = true;
+        Toggles.DrawFootRays = true;
+        Toggles.DrawCollisionSpheres = true;
+        Toggles.DrawSupport = true;
+        Toggles.DrawStateFrame = true;
 
         if (!ImGui_ImplSDL3_InitForOpenGL(InWindow, InGlContext))
         {
@@ -200,9 +255,8 @@ namespace Cbl::Demo::Debug
             DrawCameraSection(InState);
             DrawAnimationSection(InState);
             DrawProbeSection(InState);
-
-            ImGui::SeparatorText("显示");
-            ImGui::Checkbox("线框模式", &Toggles.DrawWireframe);
+            DrawKernelSection(InState);
+            DrawDisplayToggles(Toggles);
         }
         ImGui::End();
     }

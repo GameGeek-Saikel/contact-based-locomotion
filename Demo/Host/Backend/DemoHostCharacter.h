@@ -79,6 +79,13 @@ namespace Cbl::Host::Backend
 
         /** 相对状态位置的偏移，1/2^24 m；为 0 时表示探针就在状态位置上（容体球）。 */
         HostGeometry::KernelRaw3 Offset{};
+
+        /**
+         * 绑定的骨骼节点下标；宿主若给出该节点的归一化骨骼空间位置，就用它覆盖 @ref Offset。
+         *
+         * @c -1 表示这个探针不绑骨骼（例如躯干球）。足端探针必须绑定，否则脚会与弹簧臂脱节。
+         */
+        std::int32_t BoneNode{-1};
     };
 
     inline constexpr std::size_t MaxDemoProbes{8U};
@@ -159,6 +166,9 @@ namespace Cbl::Host::Backend
 
         Contacts::ContactLedger Ledger{};
 
+        /** 本步构造的接触预算；保留下来供 HUD 与调试层读取牵引数据。 */
+        Contacts::ContactBudget Budget{};
+
         Locomotion::ForcedMomentum PendingForced{};
 
         Locomotion::ForcedLedger Forced{};
@@ -176,6 +186,9 @@ namespace Cbl::Host::Backend
     /** 一条探针在角色局部坐标系里的位置（由调用方从动画姿态算出）。 */
     struct DemoProbePosition
     {
+        /** 与 @ref DemoContactProbe::ProbeIndex 对应；宿主按它精确匹配，不依赖数组顺序。 */
+        std::uint32_t ProbeIndex{0U};
+
         HostGeometry::KernelRaw3 Offset{};
     };
 
