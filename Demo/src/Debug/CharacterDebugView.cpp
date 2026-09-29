@@ -438,7 +438,7 @@ namespace Cbl::Demo::Debug
         }
 
         EmitFootRays(InOutDraw, InInput);
-        EmitCollisionSpheres(InOutDraw, InInput);
+        // 碰撞代理球图层已移除：探针几何由宿主的数据结构表达，不再画一层可能错位的代理。
         EmitSupport(InOutDraw, InInput);
         EmitStateFrame(InOutDraw, InInput);
         EmitTrails(InOutDraw);

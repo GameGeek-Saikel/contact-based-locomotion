@@ -157,7 +157,6 @@ namespace Cbl::Demo::Debug
         ImGui::Checkbox("骨架", &InOutToggles.DrawSkeleton);
         ImGui::Checkbox("关节", &InOutToggles.DrawJoints);
         ImGui::Checkbox("足端射线", &InOutToggles.DrawFootRays);
-        ImGui::Checkbox("碰撞代理球（内核）", &InOutToggles.DrawCollisionSpheres);
         ImGui::Checkbox("支撑与接触点（内核）", &InOutToggles.DrawSupport);
         ImGui::Checkbox("状态位置坐标系（内核）", &InOutToggles.DrawStateFrame);
         ImGui::Checkbox("足端轨迹", &InOutToggles.DrawTrails);

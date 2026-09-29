@@ -365,28 +365,6 @@ namespace
                               KernelToDemoPosition(InContext.HostCharacter.State, ModelOriginOffsetMeters));
     }
 
-    /** 把内核配置里的探针转成调试层认识的碰撞代理描述。 */
-    [[nodiscard]] std::uint32_t CollectCollisionSpheres(const DemoContext& InContext,
-                                                        Debug::CollisionSphere* OutSpheres,
-                                                        std::uint32_t InCapacity) noexcept
-    {
-        std::uint32_t count{0U};
-        for (std::uint32_t index = 0U; (index < InContext.HostConfig.ProbeCount) && (count < InCapacity); ++index)
-        {
-            const HostBackend::DemoContactProbe& probe{InContext.HostConfig.Probes[index]};
-            Debug::CollisionSphere& sphere{OutSpheres[count]};
-            sphere.OffsetX = probe.Offset.X;
-            sphere.OffsetY = probe.Offset.Y;
-            sphere.OffsetZ = probe.Offset.Z;
-            sphere.RadiusRaw = probe.RadiusRaw;
-            sphere.SkinWidthRaw = InContext.HostConfig.Support.SkinWidth;
-            sphere.Kind = static_cast<std::uint8_t>(probe.Kind);
-            sphere.ProbeIndex = probe.ProbeIndex;
-            ++count;
-        }
-        return count;
-    }
-
     /** 从内核快照的冷区取接触点，换算成 Demo 系世界坐标。 */
     [[nodiscard]] std::uint32_t CollectContactPoints(const DemoContext& InContext,
                                                      Math::Vec3* OutPoints,
@@ -800,22 +778,13 @@ namespace
             const std::uint32_t contactCount{
                 CollectContactPoints(InOutContext, contacts, static_cast<std::uint32_t>(MaxDebugContacts))};
 
-            Debug::CollisionSphere spheres[HostBackend::MaxDemoProbes]{};
-            const std::uint32_t sphereCount{
-                CollectCollisionSpheres(InOutContext, spheres, static_cast<std::uint32_t>(HostBackend::MaxDemoProbes))};
-
             Debug::EmitInput DebugInput{};
             DebugInput.NodeGlobals = &InOutContext.Player.GetNodeGlobals();
             DebugInput.Collision = &InOutContext.Scene.GetCollision();
             DebugInput.DeltaSeconds = InDeltaSeconds;
             // 与渲染同一个模型矩阵：骨骼求值是模型空间，不乘它就会与模型错位。
             DebugInput.ModelTransform = MakeCharacterModelTransform(InOutContext);
-            DebugInput.Spheres = spheres;
-            DebugInput.SphereCount = sphereCount;
             DebugInput.CharacterPosition = KernelToDemoPosition(InOutContext.HostCharacter.State, 0.0);
-            // 不再有额外的"容体形状"：画面上只画真正的子碰撞体（脚部球），
-            // 它们同时就是内核窄相拿去查询的那一行数据。
-            DebugInput.CapsuleRadius = 0.0F;
             DebugInput.ContactPoints = contacts;
             DebugInput.ContactPointCount = contactCount;
             if ((InOutContext.HostCharacter.Frame.Grounded != 0U) ||
