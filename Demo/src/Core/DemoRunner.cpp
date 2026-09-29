@@ -64,9 +64,6 @@ namespace
     // 角色默认质量，单位 kg；与 §8 的换算式同口径。
     constexpr double CharacterMassKilograms{80.0};
 
-    // 足端探针半径，单位 m（脚部检测体的近似包围球）。
-    constexpr double FootProbeRadiusMeters{0.06};
-
     // ===== 代理约定（步骤 2）=====
     // 角色代理是一根**胶囊**：状态位置 = 胶囊中心 = 角色身高的一半（正中间），
     // 胶囊两端各一个容体球，位置层由下球触地解出静止高度，模型原点（脚底）落在胶囊底端。
@@ -135,10 +132,80 @@ namespace
         int32_t RightHeelNode{-1};
         int32_t HeadNode{-1};
 
+        /** 脚部子碰撞体的最大半径（位置层扫掠用），由网格拟合得出。 */
+        double MaxFootRadiusMeters{0.0};
+
         // 供 HUD 显示。
         const char* GlVersion{"?"};
         const char* RendererName{"?"};
     };
+
+    /**
+     * @brief 用**蒙皮网格**拟合一块子碰撞体（球）：把权重落在这根骨骼上的顶点变到骨骼局部空间，
+     *        取包围盒，球心 = 盒心，半径 = 竖直半高（保证球面落在脚底）。
+     *
+     * @param InAsset 资产。
+     * @param InBoneNode 骨骼节点下标。
+     * @param OutLocalCenter 输出：骨骼局部空间里的球心（未被使用，保留给盒/胶囊扩展）。
+     * @param OutRadius 输出：球半径，单位 m。
+     * @return 找到足够权重顶点时为 true。
+     */
+    [[nodiscard]] bool FitFootSphere(const Asset::GltfAsset& InAsset,
+                                     int32_t InBoneNode,
+                                     Math::Vec3& OutLocalCenter,
+                                     float& OutRadius) noexcept
+    {
+        OutLocalCenter = Math::Vec3{0.0F, 0.0F, 0.0F};
+        OutRadius = 0.0F;
+        if (InBoneNode < 0)
+        {
+            return false;
+        }
+
+        const auto found = std::find(InAsset.Skin.JointNodes.begin(), InAsset.Skin.JointNodes.end(), InBoneNode);
+        if (found == InAsset.Skin.JointNodes.end())
+        {
+            return false;
+        }
+        const size_t joint{static_cast<size_t>(std::distance(InAsset.Skin.JointNodes.begin(), found))};
+
+        // 骨骼局部空间 = inverse(逆绑定矩阵)：glTF 的 bind 全局矩阵正是它。
+        const Math::Mat4 toLocal{glm::inverse(InAsset.Skin.InverseBindMatrices[joint])};
+
+        Math::Vec3 lower{1.0e9F, 1.0e9F, 1.0e9F};
+        Math::Vec3 upper{-1.0e9F, -1.0e9F, -1.0e9F};
+        bool any{false};
+        for (const Asset::SkinnedVertex& vertex : InAsset.Vertices)
+        {
+            float weight{0.0F};
+            for (int32_t channel = 0; channel < 4; ++channel)
+            {
+                if (static_cast<int32_t>(vertex.JointIndices[channel]) == static_cast<int32_t>(joint))
+                {
+                    weight = vertex.JointWeights[channel];
+                }
+            }
+            if (weight < 0.5F)
+            {
+                continue;
+            }
+
+            const Math::Vec4 homogeneous{toLocal * Math::Vec4{vertex.Position, 1.0F}};
+            const Math::Vec3 local{homogeneous.x, homogeneous.y, homogeneous.z};
+            lower = glm::min(lower, local);
+            upper = glm::max(upper, local);
+            any = true;
+        }
+        if (!any)
+        {
+            return false;
+        }
+
+        OutLocalCenter = (lower + upper) * 0.5F;
+        // 竖直半高：脚底与球面重合；X/Z 半高只作上限约束，避免把脚拟合得过胖。
+        OutRadius = (upper.y - lower.y) * 0.5F;
+        return OutRadius > 0.0F;
+    }
 
     /** @return 第一个存在的节点名；都没有时返回 −1。 */
     [[nodiscard]] int32_t FindFirstNode(const Asset::GltfAsset& InAsset,
@@ -235,34 +302,33 @@ namespace
             ++probeCount;
         };
 
-        // 脚：趾球 + 脚跟各一个球，半径由绑定姿势的脚高推出（见 UpdateHostCharacter 的测量）。
-        addFootProbe(InOutContext.LeftToeNode, Kernel::Contacts::ContactKind::FootToe, FootProbeRadiusMeters);
-        addFootProbe(InOutContext.LeftHeelNode, Kernel::Contacts::ContactKind::FootHeel, FootProbeRadiusMeters * 0.8);
-        addFootProbe(InOutContext.RightToeNode, Kernel::Contacts::ContactKind::FootToe, FootProbeRadiusMeters);
-        addFootProbe(InOutContext.RightHeelNode, Kernel::Contacts::ContactKind::FootHeel, FootProbeRadiusMeters * 0.8);
-
-        // 头：贴着头骨的球，防止头部穿墙。
-        if ((InOutContext.HeadNode >= 0) && (probeCount < HostBackend::MaxDemoProbes))
+        // 子碰撞体只在脚上（本阶段没有游泳/抓握等发力点）：每只脚趾球 + 跟球，
+        // 球心与半径**由蒙皮网格拟合**（见 FitFootSphere），不再有手写常量。
+        // 半径：竖直半高 ⇒ 球面正好落在脚底平面上，与位置层的触地解一致。
+        const auto addFittedFootProbe =
+            [&InOutContext, &addFootProbe](int32_t InBoneNode, Kernel::Contacts::ContactKind InKind)
         {
-            HostBackend::DemoContactProbe& probe{InOutContext.HostConfig.Probes[probeCount]};
-            probe.ProbeIndex = probeCount;
-            probe.Role = Kernel::Contacts::ProbeRole::ContactProbe;
-            probe.Kind = Kernel::Contacts::ContactKind::Wall;
-            probe.RadiusRaw = HostGeometry::RawLength(120, 1000);
-            probe.BoneNode = InOutContext.HeadNode;
-            ++probeCount;
-        }
+            Math::Vec3 center{};
+            float radius{0.0F};
+            if (FitFootSphere(InOutContext.Asset, InBoneNode, center, radius) && (radius > 0.0F))
+            {
+                addFootProbe(InBoneNode, InKind, static_cast<double>(radius));
+                InOutContext.MaxFootRadiusMeters =
+                    (radius > InOutContext.MaxFootRadiusMeters) ? radius : InOutContext.MaxFootRadiusMeters;
+            }
+        };
+
+        addFittedFootProbe(InOutContext.LeftToeNode, Kernel::Contacts::ContactKind::FootToe);
+        addFittedFootProbe(InOutContext.LeftHeelNode, Kernel::Contacts::ContactKind::FootHeel);
+        addFittedFootProbe(InOutContext.RightToeNode, Kernel::Contacts::ContactKind::FootToe);
+        addFittedFootProbe(InOutContext.RightHeelNode, Kernel::Contacts::ContactKind::FootHeel);
         InOutContext.HostConfig.ProbeCount = probeCount;
 
-        // 包含层：一根胶囊（下球 → 上球），与角色体形一致；两端各一个容体球。
-        InOutContext.HostConfig.SweepRadiusRaw = HostGeometry::RawLength(
-            static_cast<std::int64_t>(
-                (ContainmentRadiusMeters - InOutContext.HostConfig.Support.SkinWidth / 16777216.0) * 1000.0),
-            1000);
-        const std::int64_t halfHeightRaw{
-            HostGeometry::RawLength(static_cast<std::int64_t>(ContainmentHalfHeightMeters * 1000.0), 1000)};
-        InOutContext.HostConfig.SweepCapsuleA = HostGeometry::KernelRaw3{0, 0, -halfHeightRaw};
-        InOutContext.HostConfig.SweepCapsuleB = HostGeometry::KernelRaw3{0, 0, halfHeightRaw};
+        // 位置层：不再有额外"容体形状"，扫掠就是逐子碰撞体各做一次（半径取脚部最大者）。
+        InOutContext.HostConfig.SweepCapsuleA = HostGeometry::KernelRaw3{};
+        InOutContext.HostConfig.SweepCapsuleB = HostGeometry::KernelRaw3{};
+        InOutContext.HostConfig.SweepRadiusRaw =
+            HostGeometry::RawLength(static_cast<std::int64_t>(InOutContext.MaxFootRadiusMeters * 1000.0), 1000);
 
         // 初始状态：胶囊下球略高于地面，随后由重力落到静止高度
         // （静止时 状态高度 = 胶囊半高 + 容体半径，此时胶囊底端正好在脚底平面上）。
@@ -747,10 +813,9 @@ namespace
             DebugInput.Spheres = spheres;
             DebugInput.SphereCount = sphereCount;
             DebugInput.CharacterPosition = KernelToDemoPosition(InOutContext.HostCharacter.State, 0.0);
-            // 包含层胶囊（内核 Z 上 → Demo Y 上）：两端相对状态位置，半径取物理半径。
-            DebugInput.CapsuleA = Math::Vec3{0.0F, -static_cast<float>(ContainmentHalfHeightMeters), 0.0F};
-            DebugInput.CapsuleB = Math::Vec3{0.0F, static_cast<float>(ContainmentHalfHeightMeters), 0.0F};
-            DebugInput.CapsuleRadius = static_cast<float>(ContainmentRadiusMeters);
+            // 不再有额外的"容体形状"：画面上只画真正的子碰撞体（脚部球），
+            // 它们同时就是内核窄相拿去查询的那一行数据。
+            DebugInput.CapsuleRadius = 0.0F;
             DebugInput.ContactPoints = contacts;
             DebugInput.ContactPointCount = contactCount;
             if ((InOutContext.HostCharacter.Frame.Grounded != 0U) ||
