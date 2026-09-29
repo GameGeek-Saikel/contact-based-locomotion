@@ -457,6 +457,13 @@ namespace Cbl::Kernel::Bench
      * @param InEnforce 启用硬门槛时，实测 > 3× P0 预算返回 1；否则恒为 0。
      */
     int RunContactLoadBench(bool InEnforce);
+
+    /**
+     * @brief 宿主侧 A-1..A-4 基准的入口（实现在 HostBackendBench.cpp）。
+     *
+     * @return 恒为 0：可容忍失败的 smoke。
+     */
+    int RunHostBackendBench();
 }  // namespace Cbl::Kernel::Bench
 
 int main(int argc, char** argv)
@@ -464,6 +471,7 @@ int main(int argc, char** argv)
     using namespace Cbl::Kernel::Bench;
 
     bool ContactOnly{false};
+    bool HostOnly{false};
     bool EnforceContactGate{false};
     for (int index = 1; index < argc; ++index)
     {
@@ -471,10 +479,20 @@ int main(int argc, char** argv)
         {
             ContactOnly = true;
         }
+        if (std::strcmp(argv[index], "--host-only") == 0)
+        {
+            HostOnly = true;
+        }
         if (std::strcmp(argv[index], "--enforce-contact-gate") == 0)
         {
             EnforceContactGate = true;
         }
+    }
+
+    // 宿主侧闭环基准（A-1..A-4）单独成组：它测的是整条移动链路，不与内核单步基准混口径。
+    if (HostOnly)
+    {
+        return RunHostBackendBench();
     }
 
     const int ContactExit{RunContactLoadBench(EnforceContactGate)};

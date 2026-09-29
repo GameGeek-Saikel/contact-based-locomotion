@@ -12,6 +12,7 @@ endif()
 
 add_executable(CBLKernelBench
     ContactLoadBench.cpp
+    HostBackendBench.cpp
     KernelBench.cpp
 )
 
@@ -19,14 +20,18 @@ add_executable(CBLKernelBench
 cbl_apply_host_settings(CBLKernelBench)
 target_link_libraries(CBLKernelBench PRIVATE CBL::Kernel)
 
-# 接触负载基准复用宿主参考几何适配器（Demo/Host/Geometry）。
-if(TARGET CBL::HostGeometry)
-    target_link_libraries(CBLKernelBench PRIVATE CBL::HostGeometry)
+# 接触负载基准复用宿主参考几何适配器（Demo/Host/Geometry）；宿主侧闭环基准还复用无引擎宿主后端。
+if(TARGET CBL::HostGeometry AND TARGET CBL::HostBackend)
+    target_link_libraries(CBLKernelBench PRIVATE CBL::HostGeometry CBL::HostBackend)
 else()
-    message(FATAL_ERROR "CBLKernelBench 需要 CBL::HostGeometry（CBL_BUILD_KERNEL=ON）。")
+    message(FATAL_ERROR "CBLKernelBench 需要 CBL::HostGeometry 与 CBL::HostBackend（CBL_BUILD_KERNEL=ON）。")
 endif()
 
 # 接触负载 smoke：默认**从不失败**，只在显式 --enforce-contact-gate 且实测 > 3× 预算时返回非零。
 # 这是有意为之：CI 机器噪声大，硬门槛会把「机器慢」误报成「代码退化」。
 add_test(NAME CBLKernelBenchContact COMMAND CBLKernelBench --contact-only)
 set_tests_properties(CBLKernelBenchContact PROPERTIES LABELS "bench" TIMEOUT 600)
+
+# 宿主侧闭环 smoke：同样默认**从不失败**，只打印 A-1..A-4 实测值供归档比对。
+add_test(NAME CBLKernelBenchHost COMMAND CBLKernelBench --host-only)
+set_tests_properties(CBLKernelBenchHost PROPERTIES LABELS "bench" TIMEOUT 600)
