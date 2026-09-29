@@ -15,11 +15,12 @@
   <img alt="license" src="https://img.shields.io/badge/license-MIT-green"/>
   <img alt="graphics" src="https://img.shields.io/badge/renderer-OpenGL%203.3%20core-orange"/>
   <img alt="status" src="https://img.shields.io/badge/kernel-M0%20complete-brightgreen"/>
+  <img alt="status" src="https://img.shields.io/badge/M1%20host%20backend-in%20progress-yellow"/>
 </p>
 
 > **Scope**: the repository front page: what CBL is, real status, documentation entry points, build and run instructions.
 > **Authority**: explanatory — status and numbers are authoritative in [Docs/Testing.md](Docs/Testing.md) and [Docs/Roadmap.md](Docs/Roadmap.md).
-> **Status**: the M0 kernel is complete and has passed its exit gate; M1–M4 have not started.
+> **Status**: the M0 kernel is complete and has passed its exit gate; **M1 is in progress** — the kernel gaps (input merge / impulse profile / locomotion pattern / forced-momentum channel) and an engine-free host backend are in place. What remains (visible-demo telemetry, real-engine hosts) is tracked in [Roadmap.md](Docs/Roadmap.md).
 > **Last verified**: against the working tree.
 > **Related**: documentation entry [Docs/00-index.md](Docs/00-index.md), glossary [Docs/Glossary.md](Docs/Glossary.md).
 > **Maintenance**: this page is an entry point and index only; it never duplicates numbers that change with the code.
@@ -51,7 +52,7 @@ behaviour. The M0 kernel is complete and has passed its exit gate; M1–M4 have 
 
 ## Status
 
-The M0 kernel is complete and has passed its exit gate; M1–M4 have not started. The phase table,
+The M0 kernel is complete and has passed its exit gate; **M1 is in progress**. The phase table,
 exit criteria and open items live in [`Docs/Roadmap.md`](./Docs/Roadmap.md); the test evidence and
 every measured number live in [`Docs/Testing.md`](./Docs/Testing.md). This page does not duplicate
 numbers that change with the code.
@@ -180,6 +181,34 @@ cmake --build --preset dev
 ctest --preset dev
 ```
 
+### IDE / editor integration
+
+No extra files are needed for a correct index — both presets turn on
+`CMAKE_EXPORT_COMPILE_COMMANDS`, so after configuring you get a compilation database per build directory:
+
+```text
+Build/out/dev/compile_commands.json      ← one per dev / debug / release
+```
+
+**CLion** (pick either):
+
+1. **Open as a CMake project (recommended)**: `File → Open` the repository root; CLion picks up the
+   root `CMakePresets.json`. In `Settings → Build, Execution, Deployment → CMake` select the `dev`
+   (or `debug`) preset and point the toolchain at your Visual Studio BuildTools. Every source under
+   `Cbl/`, `Test/`, `Demo/` and `Bench/` then belongs to a concrete target.
+2. **Open the compilation database**: keep the repository root as the project root and set
+   `Settings → Advanced Settings → Compilation Database` to *Detect automatically* with
+   `Build/out/dev`, or add that directory under *Add build directory*. This path does not run CMake,
+   so configure once first (`Scripts\build.cmd -Action Configure`).
+
+> "This file does not belong to any project target" almost always means neither path above is active:
+> a plain directory open has no CMake targets and no compilation database, so CLion treats every .cpp
+> as an orphan. Note also that `Demo/Host/Geometry` and `Demo/Host/Backend` are **separate static
+> libraries** gated by `CBL_BUILD_KERNEL`, not by `CBL_BUILD_DEMO`.
+
+**VS Code**: install CMake Tools and open the root (presets are picked up the same way), or point
+`C_Cpp.default.compileCommands` at `Build/out/dev`.
+
 ### Options
 
 | Option | Default | Meaning |
@@ -232,10 +261,10 @@ directory. SDL3 is linked statically, so no extra runtime DLL is required beyond
 | Left / right mouse drag | Orbit around the target — the cursor is captured, so rotation is unbounded | Free look |
 | Middle mouse drag | Pan the target | — |
 | Wheel | Zoom | Adjust flight speed |
-| `W` / `A` / `S` / `D` | — | Forward / left / back / right |
+| `W` / `A` / `S` / `D` | Drive the character (camera-relative) | Forward / left / back / right (fly the camera) |
 | `Q` / `E` | — | Down / up |
 | `Shift` | — | Sprint (3x) |
-| `F` | Switch to fly mode | Switch to orbit mode |
+| `F` | Cycle: follow-orbit → fixed-orbit → fly → follow-orbit | Cycle: fly → follow-orbit → fixed-orbit |
 | `Esc` | Quit | Quit |
 
 Switching to fly mode inherits the current eye position and view direction, so the image never jumps;
@@ -266,6 +295,7 @@ Run `--list-anims` to see all 43.
 | `--debug <list>` | Debug visuals, comma separated: `skeleton,joints,axes,probes,trails,all` |
 | `--no-debug` | Disable all debug visuals |
 | `--debug-depth-test` | Let debug primitives participate in depth testing (default: drawn on top) |
+| `--auto-walk` | Inject forward input every frame; pair with `--frames/--hidden` for unattended "the kernel really drives the character" acceptance |
 
 Example — unattended capture of an animated frame:
 

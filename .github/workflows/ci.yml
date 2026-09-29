@@ -83,7 +83,8 @@ jobs:
         run: |
           ctest --test-dir Build/ci -N -C RelWithDebInfo > ctest-list.txt
           for name in KernelConstraints SourcePatterns CBLCAbiCSmoke CBLKernelBenchContact \
-                      HostAdversarial HostAnalytic HostReplay HostConvention HostInvariant \
+                      CBLKernelBenchHost InputMerge ImpulseProfile LocomotionPattern ForcedMomentum \
+                      HostBackend HostAdversarial HostAnalytic HostReplay HostConvention HostInvariant \
                       BunnyHop Robustness SearcherAttack SpecAcceptance GoldenVector; do
             grep -q "$name" ctest-list.txt || { echo "缺少测试：$name"; exit 1; }
           done

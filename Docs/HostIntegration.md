@@ -213,6 +213,32 @@ SweepHit Sweep(from, to, shape):
 没有解析扫掠的宿主：至少要实现「上一位置 → 本位置」的保守推进。绝不能用「末端位置做一次重叠」
 代替扫掠——0.02 m 薄墙在一帧 8 m/s（0.133 m）下会被直接跳过。
 
+### 3.7 Demo 无引擎宿主后端（M1 的可照抄接线）
+
+`Demo/Host/Backend/`（命名空间 `Cbl::Host::Backend`，CMake 目标 `CBL::HostBackend`）是 M1 落地的
+**无引擎宿主后端**：它把前两节的动作接成一条可跑的闭环，但不依赖窗口、GPU 或引擎，因此也能在
+`CBL_BUILD_DEMO=OFF` 的构建里被测试与基准复用。只依赖 `CBL::Kernel` 与 `CBL::HostGeometry`。
+
+| 入口 | 作用 |
+|---|---|
+| `BuildDemoHostWorld(regions, count, &dropped)` | Demo 的 Y-up 场景 → 内核 Z-up 参考世界；地面按"顶面 + 1 m 厚"的盒体给出 |
+| `MakeDemoHostCharacterConfig(mass)` | 探针布局、支撑策略、求解配置、走 / 跑 / 跳三档与默认运动模式 |
+| `StepDemoHostCharacter(character, config, input)` | 一个恒定物理步：多探针 → 快照 → 支撑 → 接触求解 → 积分 → 容纳扫掠 |
+| `ResolveIntentFromAxes(input)` | 归一化移动轴 + 相机水平基底 → `MotionIntent`（不依赖 SDL / glm） |
+| `MakeThrustGrant(power, vMax)` | 一条 `GateKind::Always` 的授权；**给出授权，求解层才会放行主动通道** |
+
+照抄时最容易踩的三处（都是实现期踩出来的）：
+
+1. **`ProbeRole::Containment` 的探针从不写接触**。躯干球若标成 `Containment`，角色会静默穿过地面；
+   产生支撑的探针必须是 `ContactProbe`。
+2. **求解层读的是 `ContactSolveInput::Config.PowerBudgetWatts`**，不是授权结构里的裸值。两处不同步时，
+   "本步 0 W"会被配置里的默认预算绕过，主动通道照常发力。
+3. **牵引记账会把主动加速算成摩擦消耗**（规范 §9.4 的消耗源第 1 项）。没有声明
+   `Budget.RequestedAcceleration` 时，摩擦预算会正当地把主动冲量整条抵掉——那是正确行为，不是缺陷。
+
+场景坐标映射：Demo 是 Y 上（glTF / SDL 惯例），内核是 Z 上，映射为
+`内核(X, Y, Z) = Demo(X, Z, Y)`；换算用 `HostGeometry::RawMeters / RawLength` 一次量化到 1/2^24 m。
+
 ### 3.6 关键结论：N_k 是「力预算」
 
 端到端跑通参考角色时确认了一条规范未写清、但行为已冻结的语义：`N_k` 是力预算，而不是按法向

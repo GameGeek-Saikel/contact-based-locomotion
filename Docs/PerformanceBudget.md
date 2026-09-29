@@ -126,11 +126,27 @@ PoseDriver + ControlRig 约占单角色总量的 68%——**这正是「内核�
 | `Bench/KernelBench.cpp` | 内核单步成本、AoS（结构体数组）批量吞吐（含等效带宽） | 由基准打印 |
 | `Bench/ContactLoadBench.cpp` | 64 角色 × 8 探针 × 4 次扫掠 / 角色 / tick（斜坡 + 阶梯 + 碎石）；单 tick ms / 角色、AoS 批吞吐、1/2/4/8 线程扩展与逐位一致 | 由基准打印 |
 | `CBLKernelBenchContact` | ctest 里的基准 smoke：**默认恒返回 0**，只有 `--enforce-contact-gate` 且实测 > 3× P0 预算才失败 | 见 [Testing.md](Testing.md) §6 |
+| `Bench/HostBackendBench.cpp`（`--host-only`） | **宿主侧闭环的 A-1..A-4**：单角色、60 Hz、真实场景几何，测的是「探针 → 快照 → 支撑 → 求解 → 积分 → 扫掠」整条链路的一次移动成本 | 见 [Testing.md](Testing.md) §5 |
 | `DisplacementLedger::SweepCount` | A-2 的扫掠计数，恒等于宿主扫掠次数 | 见 [Testing.md](Testing.md) §3 |
 
 **门槛纪律**：基准永远打印实测数字，默认从不失败。CI 机器噪声大、CPU 代差可达一个数量级，
 硬门槛会把「机器慢」误报成「代码退化」。要做回归判定时，用同一台机器上的**相对变化**，
 而不是绝对阈值。
+
+**A-1..A-4 的测量口径**（`--host-only` 的输出键名与含义）：
+
+| 键 | 指标 | 口径 |
+|---|---|---|
+| `host.a1_*_ms_per_move` | A-1 | 「一次移动」= 一个恒定物理步的完整闭环；中位数用于判定，最大值为无干扰上界 |
+| `host.a2_queries_per_frame` | A-2 | 本步送进探针批的查询数（窄相重叠查询） |
+| `host.a2_sweeps_per_frame` | A-2 | 本步容纳扫掠次数，与 `DisplacementLedger::SweepCount` 恒等 |
+| `host.a3_allocated_bytes_per_move` | A-3 | 位移层的动态分配字节数；内核是零分配的，因此这里应为 `0.00` |
+| `host.a4_probes_per_frame` / `host.a4_contacts_per_frame` | A-4 | 探针次数与写入快照的接触条数 |
+
+**宿主基线缺口**（与上表同属 §6 的测量口径声明）：§14.2 的「相对运动学基线的 +0% ~ +50%」以 UE 的 PhysX / Chaos
+（0.065 / 0.09 / 0.10 ms）为基线，而本仓库没有这些引擎的测量环境，因此**§18 S7 的相对增量在
+本仓库无法闭环**。本仓库只能给出绝对增量与可复现口径；补齐基线需要在真实引擎宿主内测量，
+记为待外部条件项（见 [Testing.md](Testing.md) §5 与 [Roadmap.md](Roadmap.md) §5）。
 
 ## 7. 调优优先级
 

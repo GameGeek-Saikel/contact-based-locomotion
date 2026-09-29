@@ -19,7 +19,7 @@
 
 > **适用范围**：仓库门面：项目定位、当前进度、文档入口、构建与运行方式。
 > **权威性**：说明性——状态与数字以 [Docs/Testing.md](Docs/Testing.md) 与 [Docs/Roadmap.md](Docs/Roadmap.md) 为准。
-> **状态**：内核 M0 已完成并通过退出门槛；M1–M4 未开始。
+> **状态**：内核 M0 已完成并通过退出门槛；**M1 进行中**——内核缺件（输入归并 / 冲量档 / 运动模式表 / 强制位移通道）与无引擎宿主后端已落地，剩下的可见 Demo 遥测与真实引擎接入见 [Roadmap.md](Docs/Roadmap.md)。
 > **最后核对**：以工作树为准。
 > **相关文档**：文档入口 [Docs/00-index.md](Docs/00-index.md)、术语 [Docs/Glossary.md](Docs/Glossary.md)。
 > **维护约定**：本页只做入口与索引，不复制会随代码变化的数字。
@@ -32,8 +32,9 @@ CBL 是一套引擎无关的 3D 游戏移动内核，建立在一套显式流水
 内核不依赖任何引擎，也完全不触碰图形 API：`Cbl/` 必须在不含引擎的环境下编译并跑完全部测试。
 
 本仓库包含**规范文档**、**C++20 工程框架**、**引擎无关内核**、**参考宿主几何适配器**，
-以及用于观测移动行为的 **3D 测试场景**。内核 M0 已完成并通过退出门槛；M1–M4 尚未开始
-（见[当前进度](#当前进度)）。
+以及用于观测移动行为的 **3D 测试场景**。内核 M0 已完成并通过退出门槛；**M1 进行中**：
+`Demo/Host/Backend` 已把「输入 → 意图 → 授权 → 探针 → 快照 → 接触 → 扫掠」接成一条可跑的闭环，
+3D 场景里的角色现在由内核驱动位移（见[当前进度](#当前进度)）。
 
 ## 五分钟上手
 
@@ -47,7 +48,7 @@ CBL 是一套引擎无关的 3D 游戏移动内核，建立在一套显式流水
 
 ## 当前进度
 
-内核 M0 已完成并通过退出门槛；M1–M4 尚未开始。阶段表、退出门槛与未完成事项见
+内核 M0 已完成并通过退出门槛；**M1 进行中**（内核缺件与无引擎宿主后端已落地）。阶段表、退出门槛与未完成事项见
 [`Docs/Roadmap.md`](./Docs/Roadmap.md)；验收证据与全部实测数字见
 [`Docs/Testing.md`](./Docs/Testing.md)。本页不复制会随代码变化的数字。
 
@@ -170,6 +171,34 @@ cmake --build --preset dev
 ctest --preset dev
 ```
 
+### IDE / 编辑器接入
+
+工程本身不需要额外文件就能被 IDE 正确索引——两个预设都把 `CMAKE_EXPORT_COMPILE_COMMANDS` 打开，
+配置完成后编译命令数据库就在构建目录里：
+
+```text
+Build/out/dev/compile_commands.json      ← dev / debug / release 各自一份
+```
+
+**CLion**（两种方式，选一种即可）：
+
+1. **按 CMake 工程打开（推荐）**：`File → Open` 选仓库根目录，CLion 会自动识别根目录的
+   `CMakePresets.json`；在 `Settings → Build, Execution, Deployment → CMake` 里把
+   *Preset* 选成 `dev`（或 `debug`），工具链指向本机的 Visual Studio BuildTools。
+   此后所有 `Cbl/`、`Test/`、`Demo/`、`Bench/` 源文件都属于具体目标，头文件也能被解析。
+2. **按编译数据库打开**：仓库根仍是工程根，在
+   `Settings → Advanced Settings → Compilation Database` 里勾选 *Detect automatically* 并填
+   `Build/out/dev`，或把该目录加入 `Add build directory`。
+   这种方式不跑 CMake，但要求**先配置过一次**（`Scripts\build.cmd -Action Configure`）。
+
+> 看到「此文件不属于任何项目目标」几乎总是**没走上面任一条**：仓库根直接以普通目录打开时，
+> 没有 CMake 目标也没有编译数据库，CLion 只能把每个 .cpp 当孤立文件。若走的是方式 1，
+> 注意 `Demo/Host/Geometry` 与 `Demo/Host/Backend` 是**独立静态库**（不由 `CBL_BUILD_DEMO` 门控），
+> 把 `CBL_BUILD_KERNEL` 关掉它们就不存在了。
+
+**VS Code**：安装 CMake Tools 扩展，选择根目录（同样识别 presets）即可；或把
+`Build/out/dev` 写进 `C_Cpp.default.compileCommands`。
+
 ### 配置项
 
 | 配置项 | 默认值 | 含义 |
@@ -220,10 +249,10 @@ SDL3 采用静态链接，除 MSVC 运行库外不需要额外的运行时 DLL�
 | 左键 / 右键拖动 | 绕注视点旋转——拖动期间捕获光标，旋转无上限 | 自由转头 |
 | 中键拖动 | 平移注视点 | — |
 | 滚轮 | 缩放 | 调整飞行速度 |
-| `W` / `A` / `S` / `D` | — | 前 / 左 / 后 / 右 |
+| `W` / `A` / `S` / `D` | 驱动角色（相机系方向） | 前 / 左 / 后 / 右（飞相机移动） |
 | `Q` / `E` | — | 下降 / 上升 |
 | `Shift` | — | 加速（3 倍） |
-| `F` | 切到自由模式 | 切回轨道模式 |
+| `F` | 循环：跟随轨道 → 固定轨道 → 自由模式 → 跟随轨道 | 循环：自由模式 → 跟随轨道 → 固定轨道 |
 | `Esc` | 退出 | 退出 |
 
 切到自由模式时会继承当前眼位与视线方向，因此画面不会跳变；
@@ -253,6 +282,7 @@ SDL3 采用静态链接，除 MSVC 运行库外不需要额外的运行时 DLL�
 | `--debug <列表>` | 调试可视化，逗号分隔：`skeleton,joints,axes,probes,trails,all` |
 | `--no-debug` | 关闭全部调试可视化 |
 | `--debug-depth-test` | 让调试图元参与深度测试（默认画在最上层） |
+| `--auto-walk` | 每帧注入前行输入，配合 `--frames/--hidden` 做无人值守的"角色真的被内核驱动"验收 |
 
 示例——无人值守抓取一帧动画画面：
 

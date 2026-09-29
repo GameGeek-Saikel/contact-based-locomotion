@@ -236,11 +236,35 @@ D1 / D2 / D4 的哈希只在测试运行时产生、没有落在仓库的对照�
 两个黄金哈希 `0x62BE2DC2B4AA4CA5` 与 `0xC38368E3FC9F236D` 有代码里的对照常量
 （`Test/Consistency/GoldenVectorTest.cpp`），因此可以回归。
 
+### 5.1 宿主侧 A-1..A-4 实测（M1）
+
+来源：`CBLKernelBench --host-only`——单角色、60 Hz、真实场景几何（四段材质地面 + 6 级台阶 + 障碍），
+测的是**一次移动**的完整闭环（探针 → 快照 → 支撑 → 接触求解 → 积分 → 容纳扫掠）。4 探针
+（躯干 / 头 / 双足），主动加速声明 3 m/s²。本机数据（Windows、MSVC RelWithDebInfo、i5 级桌面 CPU）：
+
+| 指标 | 键 | 实测 |
+|---|---|---|
+| A-1 每次移动耗时（中位 / 最小 / 最大） | `host.a1_*_ms_per_move` | **0.0078 / 0.0077 / 0.1289 ms** |
+| A-1 相对 P0 预算（0.15 ms） | `host.a1_ratio_to_p0` | **0.052**（约 5.2%） |
+| A-2 查询次数 / 帧 | `host.a2_queries_per_frame` | **4.00** |
+| A-2 扫掠次数 / 帧 | `host.a2_sweeps_per_frame` | **2.98** |
+| A-3 位移层分配 / 次移动 | `host.a3_allocated_bytes_per_move` | **0.00 字节** |
+| A-4 探针次数 / 帧 | `host.a4_probes_per_frame` | **4.00** |
+| A-4 接触条数 / 帧 | `host.a4_contacts_per_frame` | **6.98** |
+| 全程保持支撑 | `host.grounded` | **yes** |
+
+**P0 预算的判定仍是可容忍失败的 smoke**：默认恒返回 0，理由与门槛纪律见
+[PerformanceBudget.md](PerformanceBudget.md) §6。
+
+**§18 S7 / §14.2 的相对增量无法在本仓库闭环**：它要求与 UE 的 PhysX / Chaos 基线
+（0.065 / 0.09 / 0.10 ms）比较，而本仓库没有这些引擎的测量环境。上表给出的是**绝对增量**；
+补齐基线需要在真实引擎宿主内测量，属待外部条件项（见 [Roadmap.md](Roadmap.md) §5）。
+
 ## 6. CI 门禁
 
 `tests` 作业在 ubuntu-24.04 与 windows-latest 上构建并跑全部测试（`CBL_BUILD_BENCH=ON`；Windows 额外打开 Demo 与头文件
 自包含探针，Linux 上 `CBL_BUILD_DEMO=OFF`），并用 `Assert gates are registered` 步骤断言 `KernelConstraints`、
-`SourcePatterns`、`CBLCAbiCSmoke`、`CBLKernelBenchContact` 与宿主 / 验收套件都真的在测试清单里
+`SourcePatterns`、`CBLCAbiCSmoke`、`CBLKernelBenchContact`、`CBLKernelBenchHost` 与宿主 / 验收套件都真的在测试清单里
 （只靠开关门控的东西可能整块消失而全绿）。
 其中额外显式跑了一步 **Fixed-point golden vectors**：
 定点路径全程整数，黄金向量在 ubuntu / windows 与 macos 上必须逐位一致，这就是跨平台一致性的外部证据
