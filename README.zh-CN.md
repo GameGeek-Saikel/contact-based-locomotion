@@ -171,54 +171,6 @@ cmake --build --preset dev
 ctest --preset dev
 ```
 
-### IDE / 编辑器接入
-
-工程本身不需要额外文件就能被 IDE 正确索引——两个预设都把 `CMAKE_EXPORT_COMPILE_COMMANDS` 打开，
-配置完成后编译命令数据库就在构建目录里：
-
-```text
-Build/out/dev/compile_commands.json      ← dev / debug / release 各自一份
-```
-
-**CLion**（两种方式，选一种即可）：
-
-1. **按 CMake 工程打开（推荐）**：`File → Open` 选仓库根目录，CLion 会自动识别根目录的
-   `CMakePresets.json`；在 `Settings → Build, Execution, Deployment → CMake` 里把
-   *Preset* 选成 `dev`（或 `debug`），工具链指向本机的 Visual Studio BuildTools。
-   此后所有 `Cbl/`、`Test/`、`Demo/`、`Bench/` 源文件都属于具体目标，头文件也能被解析。
-2. **按编译数据库打开**：仓库根仍是工程根，在
-   `Settings → Advanced Settings → Compilation Database` 里勾选 *Detect automatically* 并填
-   `Build/out/dev`，或把该目录加入 `Add build directory`。
-   这种方式不跑 CMake，但要求**先配置过一次**（`Scripts\build.cmd -Action Configure`）。
-
-3. **不想走 CMake 集成**：仓库根已经放了 `.clangd`，它把 clangd 指向
-   `Build/out/dev/compile_commands.json`。CLion 的语言引擎用 clangd 时，重新打开工程即可获得
-   跳转与补全（未配置过构建目录时 clangd 退回推断，不报错）。
-
-  CLion 是否走 Presets 模式由**本地** `.idea/` 状态决定，仓库刻意**不提交任何 `.idea` 文件**——
-  手工写这些文件会与 CLion 自己生成的内容打架（实测：写错的模块文件会把"项目根"指到上一级目录）。
-  正确姿势是让 CLion 自己生成：
-
-  1. `File → Close Project`；
-  2. 若 `<仓库根>\.idea\` 已存在，删掉它（本地状态，不进版本库）；
-  3. `File → Open` → **选中 `contact-based-locomotion` 这一层目录**（不要选它的父目录
-     `Projects\`，否则 CLion 会把父目录当工程根）；
-  4. `Settings → Build, Execution, Deployment → CMake` 把 *Preset* 选成 `dev`。
-
-  **不要用 `File → Attach to Project` 挂父目录**：那会把 `Projects\` 变成工作区根，
-  于是项目视图里出现一堆无关工程。
-
-> 看到「此文件不属于任何项目目标」几乎总是**没走上面任一条**：仓库根直接以普通目录打开时，
-> 没有 CMake 目标也没有编译数据库，CLion 只能把每个 .cpp 当孤立文件。
-> 注意 `Demo/Host/Geometry` 与 `Demo/Host/Backend` 是**独立静态库**（由 `CBL_BUILD_KERNEL` 门控，
-> 而不是 `CBL_BUILD_DEMO`），关掉内核它们就不存在。
->
-> 需要固定本机工具链时（例如 IDE 必须显式指定 clang-cl 与 Ninja），把
-> `CMakeUserPresets.json.example` 复制成 `CMakeUserPresets.json`（已被 git 忽略）再按自己的路径改。
-
-**VS Code**：安装 CMake Tools 扩展，选择根目录（同样识别 presets）即可；或把
-`Build/out/dev` 写进 `C_Cpp.default.compileCommands`。
-
 ### 配置项
 
 | 配置项 | 默认值 | 含义 |

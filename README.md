@@ -181,55 +181,6 @@ cmake --build --preset dev
 ctest --preset dev
 ```
 
-### IDE / editor integration
-
-No extra files are needed for a correct index — both presets turn on
-`CMAKE_EXPORT_COMPILE_COMMANDS`, so after configuring you get a compilation database per build directory:
-
-```text
-Build/out/dev/compile_commands.json      ← one per dev / debug / release
-```
-
-**CLion** (pick either):
-
-1. **Open as a CMake project (recommended)**: `File → Open` the repository root; CLion picks up the
-   root `CMakePresets.json`. In `Settings → Build, Execution, Deployment → CMake` select the `dev`
-   (or `debug`) preset and point the toolchain at your Visual Studio BuildTools. Every source under
-   `Cbl/`, `Test/`, `Demo/` and `Bench/` then belongs to a concrete target.
-2. **Open the compilation database**: keep the repository root as the project root and set
-   `Settings → Advanced Settings → Compilation Database` to *Detect automatically* with
-   `Build/out/dev`, or add that directory under *Add build directory*. This path does not run CMake,
-   so configure once first (`Scripts\build.cmd -Action Configure`).
-
-3. **Skip CMake integration entirely**: the repository ships a `.clangd` that points clangd at
-   `Build/out/dev/compile_commands.json`, so navigation and completion work as soon as CLion's
-   language engine is clangd (it silently falls back to inference if you have not configured yet).
-
-  Whether CLion uses Presets mode lives in the **local** `.idea/` state, so this repository
-  deliberately commits **no** `.idea` files — hand-writing them fights what CLion generates itself
-  (measured: a wrong module file pointed the *project root* at the parent directory). Let CLion
-  generate them:
-
-  1. `File → Close Project`;
-  2. delete `<repo root>\.idea\` if present (local state, never committed);
-  3. `File → Open` and pick the **`contact-based-locomotion` folder itself** — not its parent
-     `Projects\`, or CLion treats the parent as the project root;
-  4. set *Preset* to `dev` under `Settings → Build, Execution, Deployment → CMake`.
-
-  **Do not use `File → Attach to Project`** on a parent directory: that turns `Projects\` into the
-  workspace root and floods the project view with unrelated projects.
-
-> "This file does not belong to any project target" almost always means none of the paths above is
-> active: a plain directory open has no CMake targets and no compilation database. Note also that
-> `Demo/Host/Geometry` and `Demo/Host/Backend` are **separate static libraries** gated by
-> `CBL_BUILD_KERNEL`, not by `CBL_BUILD_DEMO`.
->
-> To pin a local toolchain (e.g. the IDE must be told to use clang-cl and Ninja explicitly), copy
-> `CMakeUserPresets.json.example` to `CMakeUserPresets.json` (git-ignored) and edit the paths.
-
-**VS Code**: install CMake Tools and open the root (presets are picked up the same way), or point
-`C_Cpp.default.compileCommands` at `Build/out/dev`.
-
 ### Options
 
 | Option | Default | Meaning |
