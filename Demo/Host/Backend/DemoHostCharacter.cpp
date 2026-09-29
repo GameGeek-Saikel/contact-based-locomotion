@@ -24,12 +24,6 @@ namespace Cbl::Host::Backend
         /** 地面盒体向下的厚度，1/2^24 m；1 m。 */
         constexpr std::int64_t GroundThicknessRaw{16777216};
 
-        /** @return 米换算到 1/2^24 m。 */
-        [[nodiscard]] std::int64_t MetersToRaw(double InMeters) noexcept
-        {
-            return Contacts::QuantizeContactPosition(InMeters);
-        }
-
         /** @return 规范化位置单轴换算到 1/2^24 m。 */
         [[nodiscard]] std::int64_t PositionToContactRaw(Math::PositionScalar InPosition) noexcept
         {
