@@ -67,9 +67,19 @@ namespace
     // 足端探针半径，单位 m（脚部检测体的近似包围球）。
     constexpr double FootProbeRadiusMeters{0.06};
 
-    // 容体代理半径，单位 m：与参考角色同口径——内核的状态位置就是**这个球的球心**，
-    // 位置层由它触地解出静止高度，因此状态高度恒等于该半径。
+    // ===== 代理约定（步骤 2）=====
+    // 角色代理是一根**胶囊**：状态位置 = 胶囊中心 = 角色身高的一半（正中间），
+    // 胶囊两端各一个容体球，位置层由下球触地解出静止高度，模型原点（脚底）落在胶囊底端。
+    // 这样「状态坐标系在角色正中间」「容体形状贴合角色」两件事同时成立。
+    constexpr double CharacterHeightMeters{1.83};
+
     constexpr double ContainmentRadiusMeters{0.30};
+
+    /** 两容体球中心到胶囊中心的距离，单位 m。 */
+    constexpr double ContainmentHalfHeightMeters{(CharacterHeightMeters * 0.5) - ContainmentRadiusMeters};
+
+    /** 模型原点（脚底）相对状态位置的竖直偏移，单位 m。 */
+    constexpr double ModelOriginOffsetMeters{-(CharacterHeightMeters * 0.5)};
 
     // 跟随相机相对角色的注视点抬高量，单位 m。
     constexpr float FollowEyeHeightMeters{0.95F};
@@ -244,17 +254,20 @@ namespace
         }
         InOutContext.HostConfig.ProbeCount = probeCount;
 
-        // 包含层：球形代理（与参考角色同口径）。胶囊包含层留待后续步骤。
+        // 包含层：一根胶囊（下球 → 上球），与角色体形一致；两端各一个容体球。
         InOutContext.HostConfig.SweepRadiusRaw = HostGeometry::RawLength(
             static_cast<std::int64_t>(
                 (ContainmentRadiusMeters - InOutContext.HostConfig.Support.SkinWidth / 16777216.0) * 1000.0),
             1000);
-        InOutContext.HostConfig.SweepCapsuleA = HostGeometry::KernelRaw3{};
-        InOutContext.HostConfig.SweepCapsuleB = HostGeometry::KernelRaw3{};
+        const std::int64_t halfHeightRaw{
+            HostGeometry::RawLength(static_cast<std::int64_t>(ContainmentHalfHeightMeters * 1000.0), 1000)};
+        InOutContext.HostConfig.SweepCapsuleA = HostGeometry::KernelRaw3{0, 0, -halfHeightRaw};
+        InOutContext.HostConfig.SweepCapsuleB = HostGeometry::KernelRaw3{0, 0, halfHeightRaw};
 
-        // 初始状态：模型原点（脚底所在的水平面）略高于地面，第一帧由重力落到静止高度。
+        // 初始状态：胶囊下球略高于地面，随后由重力落到静止高度
+        // （静止时 状态高度 = 胶囊半高 + 容体半径，此时胶囊底端正好在脚底平面上）。
         Kernel::Physics::CanonicalStateSpec spec{};
-        spec.PositionZ = 0.05;
+        spec.PositionZ = ContainmentHalfHeightMeters + ContainmentRadiusMeters + 0.02;
         spec.MassKilograms = CharacterMassKilograms;
         InOutContext.HostCharacter.State = Kernel::Physics::MakeCanonicalState(spec);
 
@@ -281,9 +294,9 @@ namespace
         {
             return Math::Mat4{1.0F};
         }
-        // 状态位置是容体球的球心，而模型原点在脚底 ⇒ 模型整体下移一个半径。
+        // 状态位置是胶囊中心，模型原点在脚底 ⇒ 模型整体下移半个身高。
         return glm::translate(Math::Mat4{1.0F},
-                              KernelToDemoPosition(InContext.HostCharacter.State, -ContainmentRadiusMeters));
+                              KernelToDemoPosition(InContext.HostCharacter.State, ModelOriginOffsetMeters));
     }
 
     /** 把内核配置里的探针转成调试层认识的碰撞代理描述。 */
@@ -342,7 +355,7 @@ namespace
         }
 
         InOutContext.Camera.SetTarget(
-            KernelToDemoPosition(InOutContext.HostCharacter.State, FollowEyeHeightMeters - ContainmentRadiusMeters));
+            KernelToDemoPosition(InOutContext.HostCharacter.State, FollowEyeHeightMeters + ModelOriginOffsetMeters));
     }
 
     /** 推进内核：固定物理率累加 + 意图/授权 + 一步闭环 + 速度驱动动画。 */
@@ -376,9 +389,10 @@ namespace
         const std::vector<Math::Mat4>& nodeGlobals{InOutContext.Player.GetNodeGlobals()};
 
         // 探针偏移（相对容体球心）：水平方向取骨骼的实际投影，竖直方向固定在容体球底部——
-        // 接触体必须与"位置层触地的那一层"重合，否则支撑与视觉又会各说各话。
-        const std::int64_t bottomRaw{
-            -HostGeometry::RawLength(static_cast<std::int64_t>(ContainmentRadiusMeters * 1000.0), 1000)};
+        // 接触体必须与"位置层触地的那一层"重合：胶囊下球的球心在状态位置下方半个胶囊高度处，
+        // 脚球再往上抬一个脚球半径 ⇒ 球面正好落在模型原点（脚底）平面上。
+        const std::int64_t bottomRaw{-HostGeometry::RawLength(
+            static_cast<std::int64_t>((ContainmentHalfHeightMeters + ContainmentRadiusMeters) * 1000.0), 1000)};
 
         std::uint32_t probeOffsetCount{0U};
         for (std::uint32_t index = 0U; index < InOutContext.HostConfig.ProbeCount; ++index)
@@ -412,8 +426,23 @@ namespace
         {
             InOutContext.AccumulatedSeconds -= fixedDelta;
 
-            InOutContext.HostStep.BaseImpulse = Kernel::Physics::ImpulseVector{};
-            InOutContext.HostStep.PowerBudgetWatts = 0.0;
+            // 落地吸收（规范 §10.6 的 A_landing）：被动支撑是**静力预算**（N = m·g），
+            // 它只抵消本步新增的重力冲量，不会吸收落地时已经带下来的速度；那一步必须由
+            // 主动通道吃掉，否则角色会带着 -g·dt 的恒定下沉速度，位置层被迫每帧去穿透修正，
+            // 表现就是静止时的上下抖动。这里吸收全部向下的法向速度，受 F_max 与功率预算钳制。
+            const Kernel::Physics::VelocityVector velocityNow{
+                Kernel::Physics::GetVelocity(InOutContext.HostCharacter.State)};
+            Kernel::Physics::ImpulseVector landing{};
+            if ((InOutContext.HostCharacter.Frame.Grounded != 0U) && (velocityNow.Z < 0.0))
+            {
+                const double maxImpulse{InOutContext.HostConfig.WalkProfile.FMaxNewtons * fixedDelta};
+                const double wanted{CharacterMassKilograms * (-velocityNow.Z)};
+                landing.Z = (wanted > maxImpulse) ? maxImpulse : wanted;
+            }
+
+            InOutContext.HostStep.BaseImpulse = landing;
+            InOutContext.HostStep.PowerBudgetWatts =
+                (landing.Z > 0.0) ? InOutContext.HostConfig.AirPowerBudgetWatts : 0.0;
             (void)HostBackend::StepDemoHostCharacter(
                 InOutContext.HostCharacter, InOutContext.HostConfig, InOutContext.HostStep);
             ++steps;
@@ -718,6 +747,10 @@ namespace
             DebugInput.Spheres = spheres;
             DebugInput.SphereCount = sphereCount;
             DebugInput.CharacterPosition = KernelToDemoPosition(InOutContext.HostCharacter.State, 0.0);
+            // 包含层胶囊（内核 Z 上 → Demo Y 上）：两端相对状态位置，半径取物理半径。
+            DebugInput.CapsuleA = Math::Vec3{0.0F, -static_cast<float>(ContainmentHalfHeightMeters), 0.0F};
+            DebugInput.CapsuleB = Math::Vec3{0.0F, static_cast<float>(ContainmentHalfHeightMeters), 0.0F};
+            DebugInput.CapsuleRadius = static_cast<float>(ContainmentRadiusMeters);
             DebugInput.ContactPoints = contacts;
             DebugInput.ContactPointCount = contactCount;
             if ((InOutContext.HostCharacter.Frame.Grounded != 0U) ||

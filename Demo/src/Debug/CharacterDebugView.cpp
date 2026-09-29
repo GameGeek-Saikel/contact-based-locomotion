@@ -58,12 +58,12 @@ namespace
     constexpr Math::Vec3 LeftTrailColor{0.95F, 0.45F, 0.20F};
     constexpr Math::Vec3 RightTrailColor{0.25F, 0.70F, 0.95F};
 
-    // 物理可视化配色：碰撞代理（查询半径）为青色、脚部物理半径为橙色、支撑与接触为洋红/绿色。
+    // 物理可视化配色：检测体为青色、包含层胶囊为蓝色、支撑与接触为洋红/绿色。
     constexpr Math::Vec3 CollisionColor{0.20F, 0.95F, 0.95F};
-    constexpr Math::Vec3 FootSphereColor{0.95F, 0.65F, 0.20F};
     constexpr Math::Vec3 SupportColor{0.95F, 0.30F, 0.85F};
     constexpr Math::Vec3 ContactColor{0.35F, 0.95F, 0.45F};
     constexpr Math::Vec3 StateColor{0.95F, 0.95F, 0.95F};
+    constexpr Math::Vec3 CapsuleColor{0.35F, 0.55F, 0.95F};
 
     void DrawProbe(DebugDraw& InOutDraw, const FootProbe& InProbe) noexcept
     {
@@ -308,7 +308,27 @@ namespace Cbl::Demo::Debug
 
     void CharacterDebugView::EmitCollisionSpheres(DebugDraw& InOutDraw, const EmitInput& InInput) const noexcept
     {
-        if (!ViewOptions.DrawCollisionSpheres || (InInput.Spheres == nullptr) || (InInput.SphereCount == 0U))
+        if (!ViewOptions.DrawCollisionSpheres)
+        {
+            return;
+        }
+
+        // 包含层：一根线框胶囊（上下两个球 + 四条母线），一眼看出角色代理的体形。
+        if (InInput.CapsuleRadius > 0.0F)
+        {
+            const Math::Vec3 a{InInput.CharacterPosition + InInput.CapsuleA};
+            const Math::Vec3 b{InInput.CharacterPosition + InInput.CapsuleB};
+            const Math::Vec3 side{InInput.CapsuleRadius, 0.0F, 0.0F};
+            const Math::Vec3 up{0.0F, InInput.CapsuleRadius, 0.0F};
+            EmitWireSphere(InOutDraw, a, InInput.CapsuleRadius, CapsuleColor);
+            EmitWireSphere(InOutDraw, b, InInput.CapsuleRadius, CapsuleColor);
+            InOutDraw.AddLine(a + side, b + side, CapsuleColor);
+            InOutDraw.AddLine(a - side, b - side, CapsuleColor);
+            InOutDraw.AddLine(a + up, b + up, CapsuleColor);
+            InOutDraw.AddLine(a - up, b - up, CapsuleColor);
+        }
+
+        if ((InInput.Spheres == nullptr) || (InInput.SphereCount == 0U))
         {
             return;
         }
@@ -328,18 +348,11 @@ namespace Cbl::Demo::Debug
                                     static_cast<float>(static_cast<double>(sphere.OffsetZ) * ContactQuantum),
                                     static_cast<float>(static_cast<double>(sphere.OffsetY) * ContactQuantum)};
             const float radius{static_cast<float>(static_cast<double>(sphere.RadiusRaw) * ContactQuantum)};
-            const float skin{static_cast<float>(static_cast<double>(sphere.SkinWidthRaw) * ContactQuantum)};
             const Math::Vec3 center{InInput.CharacterPosition + offset};
 
-            // 外圈 = 查询半径（物理半径 + 皮肤），也就是宿主真正查询的体积。
-            EmitWireSphere(InOutDraw, center, radius + skin, CollisionColor);
-
-            // 脚部代理额外画内圈（物理半径）：能直接看出"停在表面"还是"陷进去了"。
-            if ((sphere.Kind == static_cast<std::uint8_t>(Kernel::Contacts::ContactKind::FootToe)) ||
-                (sphere.Kind == static_cast<std::uint8_t>(Kernel::Contacts::ContactKind::FootHeel)))
-            {
-                EmitWireSphere(InOutDraw, center, radius - skin, FootSphereColor);
-            }
+            // 简化：一个检测体只画一个球（物理半径）。查询半径 = 物理半径 + 皮肤是内核内部的事，
+            // 叠圈只会让画面难读。
+            EmitWireSphere(InOutDraw, center, radius, CollisionColor);
         }
     }
 

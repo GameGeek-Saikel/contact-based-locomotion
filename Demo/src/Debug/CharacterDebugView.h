@@ -81,6 +81,13 @@ namespace Cbl::Demo::Debug
         /** 角色规范化状态的世界位置（Demo 系、单位 m）。 */
         Math::Vec3 CharacterPosition{};
 
+        /** 包含层胶囊：两端球心（相对状态位置，Demo 系、单位 m）与半径。 */
+        Math::Vec3 CapsuleA{};
+
+        Math::Vec3 CapsuleB{};
+
+        float CapsuleRadius{0.0F};
+
         /** 支撑法线（Demo 系、单位向量）；@c HasSupport 为假时忽略。 */
         Math::Vec3 SupportNormal{0.0F, 1.0F, 0.0F};
 
