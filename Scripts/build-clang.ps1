@@ -12,7 +12,7 @@
 
     分工：
       * Scripts/build.ps1       MSVC 门禁：/W4 /WX，跑全部测试与两个黄金哈希。
-      * Scripts/build-clang.ps1 clang 门禁：clang-cl + GNU 风格严格集，覆盖 Cbl/、Test/、Bench/、host/ 与 Demo/src。
+      * Scripts/build-clang.ps1 clang 门禁：clang-cl + GNU 风格严格集，覆盖 Cbl/、Test/、Bench/、Demo/Host/ 与 Demo/src。
 
     为什么需要单独一道：本机历史上长期只有 MSVC，GCC/clang 只在 CI 上跑，于是反复出现
     「本地全绿、CI 红」的结构性盲区（历史上三次红里两次出在 Test/、一次在 Cbl/）；
@@ -309,7 +309,7 @@ function Show-Diagnostics([string]$InTitle, [object[]]$InDiagnostics)
 
     Write-Host ''
     Write-Host ('===== ' + $InTitle + ' =====')
-    Write-Host ('  CBL 目标（Cbl/、Test/、Bench/、host/、Demo/src）新发现告警/错误：' + $Cbl.Count + ' 条')
+    Write-Host ('  CBL 目标（Cbl/、Test/、Bench/、Demo/Host/、Demo/src）新发现告警/错误：' + $Cbl.Count + ' 条')
     foreach ($Item in $Cbl)
     {
         Write-Host ('    ' + $Item.Text)

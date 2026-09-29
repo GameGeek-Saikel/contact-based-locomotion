@@ -161,7 +161,7 @@ jobs:
         run: |
           # 目录清单与扩展名清单必须与 Scripts/format-check.ps1、Scripts/lint-source-patterns.ps1
           # 逐字一致（三处任一改动都要同步）：只检查本仓自研源码（重构期间约 150 个）。
-          # 第三方源码（ThirdParty/、Demo/ThirdParty/）是上游代码，原样保留、不参与格式化。
+          # 上游源码不在仓库里（一律配置期拉取，见 Docs/Dependencies.md），因此无需排除目录。
           mapfile -t files < <(git ls-files 'Cbl' 'Test' 'Demo/src' 'Demo/Host' 'Bench' | grep -E '\.(h|hpp|cpp|c)$')
           # 逐项断言而不是只看一个总数门槛：漏掉整块目录或某个扩展名时总数仍可能过线，门禁却已有盲区。
           # 目录不在仓库里（尚未加入或已删除）时不判断，避免把「布局变了」误报成「格式化失败」。

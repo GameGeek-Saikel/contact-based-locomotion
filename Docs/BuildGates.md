@@ -3,7 +3,7 @@
 > **适用范围**：提交前必须在本机跑通的编译、格式化与消毒器门禁，以及它们的已知坑。
 > **权威性**：说明性——门禁脚本是权威实现；本文只说明口径、版本基线与坑。
 > **状态**：三条本地门禁（MSVC、clang-cl、格式化）与 CI 的 sanitizers 作业均已接入。
-> **最后核对**：2026-09-28，对照 `Scripts/`、`.github/workflows/ci.yml` 与 `CMake/CBLHelpers.cmake`。
+> **最后核对**：2026-09-29，对照 `Scripts/`、`.github/workflows/ci.yml` 与 `CMake/CBLHelpers.cmake`。
 > **相关文档**：测试与验收 [Testing.md](Testing.md)、依赖白名单 [Dependencies.md](Dependencies.md)。
 > **维护约定**：门禁版本基线（LLVM 版本、PyPI 包版本）变化时必须同时更新本文与脚本注释。
 
@@ -30,8 +30,8 @@ GCC / clang 才能发现的问题，因此 clang 门禁也在本地跑。**推�
 优先尝试 VS 自带的 `-T ClangCL` 工具集，未安装时退回 **Ninja + 显式 `-DCMAKE_C/CXX_COMPILER=<root>/bin/clang-cl.exe`**。
 
 配置固定为 `-DCBL_BUILD_DEMO=ON -DCBL_BUILD_TESTS=ON -DCBL_BUILD_BENCH=ON`。Demo 只编译、不运行——
-门禁与托管运行器都没有 GPU 上下文，而告警产生在编译期，因此 Demo 必须参与本门禁。运行时另有 MSVC 侧
-与 CI 的 `Compile demo` 作业覆盖。GNU 严格集显式加进 `CMAKE_C/CXX_FLAGS`：
+门禁与托管运行器都没有 GPU 上下文，而告警产生在编译期，因此 Demo 必须参与本门禁。运行时由 MSVC 门禁
+（`-Action All` 跑 Demo 烟雾测试）与 CI 的 `tests` Windows 项覆盖。GNU 严格集显式加进 `CMAKE_C/CXX_FLAGS`：
 
 ```text
 -Wall -Wextra -Wpedantic -Wunused-const-variable -Wignored-attributes -Wattributes

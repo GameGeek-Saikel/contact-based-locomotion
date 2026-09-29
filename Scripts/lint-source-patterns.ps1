@@ -27,7 +27,7 @@
     仓库根目录；默认取脚本所在目录的上一级。
 
 .PARAMETER Paths
-    相对根目录的扫描目录，默认 core、test、Demo/src、host、bench。
+    相对根目录的扫描目录，默认 Cbl、Test、Demo/src、Demo/Host、Bench。
     这份目录清单与扩展名必须与 Scripts/format-check.ps1 和 .github/workflows/ci.yml 的
     format 作业逐字一致，三处任一改动都要同步，否则会出现「本地过、CI 炸」的盲区。
 

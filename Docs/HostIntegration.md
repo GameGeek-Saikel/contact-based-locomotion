@@ -3,7 +3,7 @@
 > **适用范围**：把内核接进宿主引擎时，宿主必须提供什么、按什么顺序接线、在哪里容易踩坑。
 > **权威性**：说明性——契约条款在 [CBL架构实现规范.md](../CBL架构实现规范.md) §9、§15.2；本文给可照抄的步骤与参考实现。
 > **状态**：参考几何适配器与宿主一致性套件已落地（M0 / B6b）；真实引擎接入属 M1，见 [Roadmap.md](Roadmap.md)。
-> **最后核对**：2026-09-28，对照 `Demo/Host/Geometry/`、`Cbl/Core/Contacts/` 与 `Test/Host/`。
+> **最后核对**：2026-09-29，对照 `Demo/Host/Geometry/`、`Cbl/Core/Contacts/` 与 `Test/Host/`。
 > **相关文档**：C ABI 绑定 [CAbi.md](CAbi.md)、ECS 接线 [EcsContract.md](EcsContract.md)、性能预算 [PerformanceBudget.md](PerformanceBudget.md)。
 > **维护约定**：接入步骤与坑写在这里；跨平台/绑定的接口契约写在 CAbi.md；两处都不复制规范条款原文。
 

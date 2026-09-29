@@ -3,7 +3,7 @@
 > **适用范围**：内核（`Cbl/`）、宿主适配器（`Demo/Host/Geometry`）与 Demo 的测试套件、验收判据与 CI 门禁。
 > **权威性**：说明性——验收条款在 [CBL架构实现规范.md](../CBL架构实现规范.md) §5.2、§17、§18；本文只给运行方式、套件与实测，不复制条款原文。
 > **状态**：M0 退出门槛已通过；套件清单见 §2，编译与格式化门禁见 [BuildGates.md](BuildGates.md)。
-> **最后核对**：以工作树为准（对照 `Test/**/*.cpp` 与 CI 的门禁断言）。
+> **最后核对**：2026-09-29，对照 `Test/**/*.cpp`、`ctest` 的实测输出与 `.github/workflows/ci.yml` 的门禁断言。
 > **相关文档**：门禁脚本 [BuildGates.md](BuildGates.md)、性能预算 [PerformanceBudget.md](PerformanceBudget.md)、依赖政策 [Dependencies.md](Dependencies.md)。
 > **维护约定**：实测数字写在本文件；**用例条数不写死**——它以 `ctest -N` 的输出与 CI 的门禁断言为准，会随代码变化。
 
@@ -233,19 +233,27 @@ D1 / D2 / D4 的哈希只在测试运行时产生、没有落在仓库的对照�
 
 ## 6. CI 门禁
 
-`tests` 作业（三系统、`CBL_BUILD_DEMO=OFF`、`CBL_BUILD_BENCH=ON`）覆盖内核构建与全部测试，
-并用 `Assert gates are registered` 步骤断言 `KernelConstraints`、`SourcePatterns`、`CBLCAbiCSmoke`、
-`CBLKernelBenchContact` 与宿主 / 验收套件都真的在测试清单里（只靠开关门控的东西可能整块消失而全绿）。
+`tests` 作业在 ubuntu-24.04 与 windows-latest 上构建并跑全部测试（`CBL_BUILD_BENCH=ON`；Windows 额外打开 Demo 与头文件
+自包含探针，Linux 上 `CBL_BUILD_DEMO=OFF`），并用 `Assert gates are registered` 步骤断言 `KernelConstraints`、
+`SourcePatterns`、`CBLCAbiCSmoke`、`CBLKernelBenchContact` 与宿主 / 验收套件都真的在测试清单里
+（只靠开关门控的东西可能整块消失而全绿）。
 其中额外显式跑了一步 **Fixed-point golden vectors**：
-定点路径全程整数，黄金向量在 ubuntu / windows / macos 上必须逐位一致，这就是跨平台一致性的外部证据
+定点路径全程整数，黄金向量在 ubuntu / windows 与 macos 上必须逐位一致，这就是跨平台一致性的外部证据
 （日志里会打印四档提交率的哈希；同总时长下四者相等）。
+
+**计费纪律**：macOS（10× 计费）与 sanitizers（Debug 全量）只在 PR / main / 每周 / 手动时跑，日常推送只跑 Linux（1×）
+与 Windows（2×）；纯文档改动由 `paths-ignore` 拦在全部作业之外。理由与倍率见
+[`.github/workflows/ci.yml`](../.github/workflows/ci.yml) 的文件头注释。
 
 | 作业 | 内容 | 状态 |
 |---|---|---|
-| `tests` | 三系统构建 + ctest（含定点黄金向量显式步骤） | ✅ 已接入 |
-| `demo` | windows-latest：构建 3D 测试场景并跑其烟雾测试 | ✅ 已接入 |
+| `tests` | ubuntu-24.04 + windows-latest 构建 + ctest（含定点黄金向量显式步骤）；Windows 同时编译 Demo | ✅ 已接入 |
+| `cross-platform` | macos-latest：同一份配置，PR / main / 每周 / 手动时跑（周期复证跨平台位一致） | ✅ 已接入（按需） |
 | `format` | clang-format 23.1.1（PyPI，与本地 23.1.2 输出逐字节相同）+ `--dry-run --Werror` | ✅ 已接入（硬门禁） |
-| `sanitizers` | ubuntu + `-fsanitize=address,undefined` 跑内核测试 | ✅ 已接入 |
+| `sanitizers` | ubuntu + `-fsanitize=address,undefined` 跑内核测试；PR / main / 每周 / 手动时跑 | ✅ 已接入（按需） |
+
+Demo 的编译验证曾单列一个 `demo` 作业，现并入 `tests` 的 Windows 项（不再重复跑同一份全量测试）；
+本地则由 MSVC 门禁运行 Demo 的烟雾测试、由 clang 门禁做只编译覆盖，三条本地门禁见 [BuildGates.md](BuildGates.md) §1。
 
 本地对应的三条门禁（MSVC、clang-cl、格式化）与它们的坑见 [BuildGates.md](BuildGates.md)。
 

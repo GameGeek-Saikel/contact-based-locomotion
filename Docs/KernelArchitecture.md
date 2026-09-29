@@ -3,7 +3,7 @@
 > **适用范围**：`Cbl/`（引擎无关内核）与 `Demo/Host/Geometry`（参考几何适配器）的模块划分、依赖方向、不变量与实现进度。
 > **权威性**：说明性——解释现状；模块边界与不变量的**规范条款**在 [CBL架构实现规范.md](../CBL架构实现规范.md) §2、§16。
 > **状态**：M0 全部模块已落地并通过退出门槛（B1–B8）；未实现部分见 [Roadmap.md](Roadmap.md)。
-> **最后核对**：2026-09-28，逐条对照 `Cbl/` 目录与 `Test/Framework/KernelDependencyTest.cpp`。
+> **最后核对**：2026-09-29，逐条对照 `Cbl/` 目录与 `Test/Framework/KernelDependencyTest.cpp`。
 > **相关文档**：数值口径 [NumericModel.md](NumericModel.md)、宿主接入 [HostIntegration.md](HostIntegration.md)、测试 [Testing.md](Testing.md)。
 > **维护约定**：模块目录变更是契约变更：先改规范 §16.2，再改代码，最后回来更新本文的依赖表。
 
