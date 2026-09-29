@@ -41,6 +41,9 @@ namespace Cbl::Demo::Core
         bool Orbiting{false};
         bool Panning{false};
 
+        /** 轨道相机是否跟随角色（角色模式下默认开启；自由模式下无意义）。 */
+        bool FollowCharacter{true};
+
         bool MoveForward{false};
         bool MoveBackward{false};
         bool MoveLeft{false};

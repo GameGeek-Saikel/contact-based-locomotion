@@ -61,6 +61,33 @@ namespace Cbl::Demo::Scene
 
         [[nodiscard]] size_t GetBoxCount() const noexcept;
 
+        /** @return 该材质的滑动摩擦系数 μ（供内核的材质摩擦表使用）。 */
+        [[nodiscard]] static float FrictionOf(SurfaceMaterial InMaterial) noexcept;
+
+        /**
+     * @brief 只读遍历所有地面分区；回调签名 @c void(float minX, float maxX, float minZ, float maxZ,
+     *        float height, SurfaceMaterial)。
+     *
+     * 之所以给出遍历而不是公开容器：调用方（宿主后端的世界装配）只需要按顺序读一遍，
+     * 公开容器会让"哪些字段是契约"变得含糊。
+     */
+        template<class CallbackType> void ForEachGroundRegion(CallbackType&& InCallback) const
+        {
+            for (const GroundRegion& region : GroundRegions)
+            {
+                InCallback(region.MinX, region.MaxX, region.MinZ, region.MaxZ, region.Height, region.Material);
+            }
+        }
+
+        /** @brief 只读遍历所有盒体；回调签名 @c void(const Math::Vec3& min, const Math::Vec3& max, SurfaceMaterial)。 */
+        template<class CallbackType> void ForEachBox(CallbackType&& InCallback) const
+        {
+            for (const Box& box : Boxes)
+            {
+                InCallback(box.Min, box.Max, box.Material);
+            }
+        }
+
     private:
         struct GroundRegion
         {

@@ -52,6 +52,9 @@ namespace Cbl::Demo::Animation
         /** @return 当前动画时长，单位秒。 */
         [[nodiscard]] float GetDuration() const noexcept;
 
+        /** @return 当前动画下标；未选中时为 −1。 */
+        [[nodiscard]] int32_t GetClipIndex() const noexcept;
+
         /** @return 最近一次 Evaluate 解出的全部节点全局变换，索引与资产节点一致。 */
         [[nodiscard]] const std::vector<Math::Mat4>& GetNodeGlobals() const noexcept;
 

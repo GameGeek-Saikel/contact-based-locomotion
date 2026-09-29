@@ -17,6 +17,8 @@
 #include <Debug/CharacterDebugView.h>
 #include <Debug/DebugDraw.h>
 #include <Debug/DebugOverlay.h>
+#include <Host/Backend/DemoHostCharacter.h>
+#include <Host/Backend/HostInput.h>
 #include <Render/SceneRenderer.h>
 #include <Render/SkinnedModel.h>
 #include <Scene/Camera.h>
@@ -25,6 +27,7 @@
 #include <glad/glad.h>
 #include <SDL3/SDL.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <optional>
@@ -53,6 +56,22 @@ namespace
     using SceneRenderer = Cbl::Demo::Render::SceneRenderer;
     using Camera = Cbl::Demo::Scene::Camera;
     namespace Core = Cbl::Demo::Core;
+
+    namespace HostBackend = Cbl::Host::Backend;
+    namespace HostGeometry = Cbl::Host::Geometry;
+    namespace Kernel = Cbl::Kernel;
+
+    // 角色默认质量，单位 kg；与 §8 的换算式同口径。
+    constexpr double CharacterMassKilograms{80.0};
+
+    // 躯干/头部探针相对状态位置的高度，单位 m。
+    constexpr double HeadOffsetMeters{0.45};
+
+    // 足端探针半径，单位 m。
+    constexpr double FootProbeRadiusMeters{0.12};
+
+    // 跟随相机相对角色的注视点抬高量，单位 m。
+    constexpr float FollowEyeHeightMeters{0.95F};
 
     // 相对资产目录。
     constexpr const char* DefaultModelRelativePath = "/UniversalAnimationLibrary/UAL1_Standard.glb";
@@ -86,10 +105,217 @@ namespace
         uint64_t PreviousCounter{0};
         uint64_t CounterFrequency{1};
 
+        // ===== 内核宿主（M1）：角色由内核驱动，探针 → 快照 → 接触 → 扫掠闭环 =====
+        HostGeometry::ReferenceWorld HostWorld;
+        HostBackend::DemoHostCharacter HostCharacter;
+        HostBackend::DemoHostCharacterConfig HostConfig;
+        HostBackend::DemoStepInput HostStep;
+        std::uint32_t HostGroundCount{0U};
+        double AccumulatedSeconds{0.0};
+        bool HostActive{false};
+
         // 供 HUD 显示。
         const char* GlVersion{"?"};
         const char* RendererName{"?"};
     };
+
+    /** 内核系（Z 上）的定标位置换算成 Demo 世界（Y 上）的米。 */
+    [[nodiscard]] Math::Vec3 KernelToDemoPosition(const Kernel::Physics::CanonicalState& InState,
+                                                  double InHeightOffsetMeters) noexcept
+    {
+        return Math::Vec3{
+            static_cast<float>(Kernel::Math::DequantizePosition(InState.PositionX)),
+            static_cast<float>(Kernel::Math::DequantizePosition(InState.PositionZ) + InHeightOffsetMeters),
+            static_cast<float>(Kernel::Math::DequantizePosition(InState.PositionY))};
+    }
+
+    /** 世界装配：地面分区进参考世界，材质摩擦表按场景材质给出。 */
+    void BuildHostWorld(DemoContext& InOutContext)
+    {
+        const Scene::SceneCollision& collision{InOutContext.Scene.GetCollision()};
+
+        std::vector<HostBackend::DemoGroundRegion> regions;
+        collision.ForEachGroundRegion(
+            [&regions](float InMinX,
+                       float InMaxX,
+                       float InMinZ,
+                       float InMaxZ,
+                       float InHeight,
+                       Scene::SurfaceMaterial InMaterial)
+            {
+                HostBackend::DemoGroundRegion region{};
+                region.MinX = HostGeometry::RawMeters(static_cast<std::int64_t>(InMinX));
+                region.MaxX = HostGeometry::RawMeters(static_cast<std::int64_t>(InMaxX));
+                region.MinY = HostGeometry::RawMeters(static_cast<std::int64_t>(InMinZ));
+                region.MaxY = HostGeometry::RawMeters(static_cast<std::int64_t>(InMaxZ));
+                region.Height = HostGeometry::RawMeters(static_cast<std::int64_t>(InHeight));
+                region.Material = static_cast<std::uint16_t>(InMaterial);
+                region.Flags = static_cast<std::uint16_t>(Kernel::Contacts::SurfaceFlag::SupportCapable);
+                regions.push_back(region);
+            });
+
+        std::uint32_t dropped{0U};
+        InOutContext.HostWorld = HostBackend::BuildDemoHostWorld(regions.data(), regions.size(), &dropped);
+        InOutContext.HostGroundCount = static_cast<std::uint32_t>(regions.size());
+
+        // 材质摩擦表：索引 = 材质编号（SurfaceMaterial 的序号）。
+        for (int32_t material = 0; material < 6; ++material)
+        {
+            const float friction{Scene::SceneCollision::FrictionOf(static_cast<Scene::SurfaceMaterial>(material))};
+            (void)HostGeometry::SetMaterialFriction(InOutContext.HostWorld,
+                                                    static_cast<std::uint32_t>(material),
+                                                    static_cast<std::uint16_t>(Kernel::Math::QuantizeToRawBits(
+                                                        static_cast<double>(friction), 32768.0, 0, 32767)));
+        }
+
+        // 探针布局：躯干球 + 头部球（都是接触生产者）+ 双足。
+        InOutContext.HostConfig = HostBackend::MakeDemoHostCharacterConfig(CharacterMassKilograms);
+        InOutContext.HostConfig.ProbeCount = 4U;
+        InOutContext.HostConfig.Probes[0].ProbeIndex = 0U;
+        InOutContext.HostConfig.Probes[0].Role = Kernel::Contacts::ProbeRole::ContactProbe;
+        InOutContext.HostConfig.Probes[0].Kind = Kernel::Contacts::ContactKind::Hip;
+        InOutContext.HostConfig.Probes[0].Offset = HostGeometry::KernelRaw3{0, 0, 0};
+        InOutContext.HostConfig.Probes[1].ProbeIndex = 1U;
+        InOutContext.HostConfig.Probes[1].Role = Kernel::Contacts::ProbeRole::ContactProbe;
+        InOutContext.HostConfig.Probes[1].Kind = Kernel::Contacts::ContactKind::Wall;
+        InOutContext.HostConfig.Probes[1].Offset = HostGeometry::KernelRaw3{
+            0, 0, HostGeometry::RawLength(static_cast<std::int64_t>(HeadOffsetMeters * 100.0), 100)};
+        InOutContext.HostConfig.Probes[2].ProbeIndex = 2U;
+        InOutContext.HostConfig.Probes[2].Role = Kernel::Contacts::ProbeRole::ContactProbe;
+        InOutContext.HostConfig.Probes[2].Kind = Kernel::Contacts::ContactKind::FootToe;
+        InOutContext.HostConfig.Probes[2].RadiusRaw =
+            HostGeometry::RawLength(static_cast<std::int64_t>(FootProbeRadiusMeters * 100.0), 100);
+        InOutContext.HostConfig.Probes[3] = InOutContext.HostConfig.Probes[2];
+        InOutContext.HostConfig.Probes[3].ProbeIndex = 3U;
+        InOutContext.HostConfig.Probes[3].Kind = Kernel::Contacts::ContactKind::FootHeel;
+
+        // 初始状态：站在场景原点上方（内核系 Z 上）。
+        Kernel::Physics::CanonicalStateSpec spec{};
+        spec.PositionZ = 1.2;
+        spec.MassKilograms = CharacterMassKilograms;
+        InOutContext.HostCharacter.State = Kernel::Physics::MakeCanonicalState(spec);
+
+        InOutContext.HostStep.World = InOutContext.HostWorld;
+        InOutContext.HostActive = true;
+
+        std::printf("内核宿主: 地面分区 %u、图元已装入 %u（丢弃 %u）、探针 %u\n",
+                    InOutContext.HostGroundCount,
+                    InOutContext.HostWorld.BoxCount,
+                    dropped,
+                    InOutContext.HostConfig.ProbeCount);
+    }
+
+    /** 跟随：轨道相机每帧对齐角色（Demo 系）。 */
+    void SyncFollowCamera(DemoContext& InOutContext) noexcept
+    {
+        if (!InOutContext.HostActive || (InOutContext.Camera.GetMode() != Scene::CameraMode::Orbit) ||
+            !InOutContext.Input.FollowCharacter)
+        {
+            return;
+        }
+
+        InOutContext.Camera.SetTarget(KernelToDemoPosition(InOutContext.HostCharacter.State, FollowEyeHeightMeters));
+    }
+
+    /** 推进内核：固定物理率累加 + 意图/授权 + 一步闭环 + 速度驱动动画。 */
+    void UpdateHostCharacter(DemoContext& InOutContext, const CommandLine& InOptions, float InDeltaSeconds) noexcept
+    {
+        if (!InOutContext.HostActive || !InOutContext.AssetLoaded)
+        {
+            return;
+        }
+
+        // 无人值守验收：合成输入替掉设备输入，其余链路（意图 → 授权 → 探针 → 扫掠）完全一致。
+        if (InOutContext.RenderedFrames < InOptions.AutoWalkFrames)
+        {
+            InOutContext.Input.MoveForward = true;
+            InOutContext.Input.Sprint = false;
+        }
+
+        const double deltaSeconds{static_cast<double>(InDeltaSeconds)};
+        InOutContext.AccumulatedSeconds += (deltaSeconds > InOutContext.HostConfig.MaxFrameDeltaSeconds)
+                                               ? InOutContext.HostConfig.MaxFrameDeltaSeconds
+                                               : deltaSeconds;
+
+        const double fixedDelta{Kernel::Time::GetDeltaSeconds(InOutContext.HostConfig.Delta)};
+        if (!(fixedDelta > 0.0))
+        {
+            return;
+        }
+
+        // 相机水平基底（Demo 是 Y 上，这里换成内核系的 X/Y）。
+        const Math::Vec3 forward{InOutContext.Camera.GetForwardDirection()};
+        double flatX{static_cast<double>(forward.x)};
+        double flatZ{static_cast<double>(forward.z)};
+        const double flatLength{std::sqrt((flatX * flatX) + (flatZ * flatZ))};
+        if (flatLength > 1.0e-6)
+        {
+            flatX /= flatLength;
+            flatZ /= flatLength;
+        }
+        else
+        {
+            flatX = 1.0;
+            flatZ = 0.0;
+        }
+
+        HostBackend::HostMoveInput moveInput{};
+        moveInput.ForwardAxis =
+            (InOutContext.Input.MoveForward ? 1.0 : 0.0) - (InOutContext.Input.MoveBackward ? 1.0 : 0.0);
+        moveInput.RightAxis = (InOutContext.Input.MoveRight ? 1.0 : 0.0) - (InOutContext.Input.MoveLeft ? 1.0 : 0.0);
+        moveInput.ForwardX = flatX;
+        moveInput.ForwardY = flatZ;
+        moveInput.RightX = flatZ;
+        moveInput.RightY = -flatX;
+        moveInput.Sprint = InOutContext.Input.Sprint;
+        moveInput.Tick = InOutContext.HostCharacter.StepIndex;
+
+        const Kernel::Locomotion::MotionIntent intent{HostBackend::ResolveIntentFromAxes(moveInput)};
+
+        // 主动冲量：加速曲线 a = (v_target − v)/dt 再受 F_max 与牵引预算钳制（§8.3、§9.6）。
+        const Kernel::Locomotion::ImpulseProfile& profile{moveInput.Sprint ? InOutContext.HostConfig.SprintProfile
+                                                                           : InOutContext.HostConfig.WalkProfile};
+        const Kernel::Locomotion::ImpulseRelease release{Kernel::Locomotion::EvaluateRelease(
+            profile,
+            1.0,
+            1.0,
+            Kernel::Physics::VelocityVector{intent.DesiredDirX, intent.DesiredDirY, intent.DesiredDirZ},
+            Kernel::Physics::GetVelocity(InOutContext.HostCharacter.State),
+            CharacterMassKilograms,
+            fixedDelta)};
+
+        const double powerBudget{InOutContext.HostConfig.AirPowerBudgetWatts};
+
+        std::uint32_t steps{0U};
+        while ((InOutContext.AccumulatedSeconds >= fixedDelta) &&
+               (steps < InOutContext.HostConfig.MaxPhysicsStepsPerFrame))
+        {
+            InOutContext.AccumulatedSeconds -= fixedDelta;
+
+            InOutContext.HostStep.ProbeOffsetCount = 0U;
+            InOutContext.HostStep.BaseImpulse = release.Impulse;
+            InOutContext.HostStep.PowerBudgetWatts = powerBudget;
+            (void)HostBackend::StepDemoHostCharacter(
+                InOutContext.HostCharacter, InOutContext.HostConfig, InOutContext.HostStep);
+            ++steps;
+        }
+
+        // 动画：速度驱动播放率，站定时回落到慢速，保证"动起来看得见"。
+        const Kernel::Physics::VelocityVector velocity{Kernel::Physics::GetVelocity(InOutContext.HostCharacter.State)};
+        const double speed{std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y))};
+        // 走 / 跑：速度决定动画片段与播放率（M1 只做这一层，根运动与脚滑指标属 M2）。
+        const char* clipName{(speed > 4.0) ? "Sprint_Loop" : ((speed > 0.05) ? "Jog_Fwd_Loop" : "Walk_Loop")};
+        const int32_t clipIndex{InOutContext.Asset.FindAnimation(clipName)};
+        if ((clipIndex >= 0) && (clipIndex != InOutContext.Player.GetClipIndex()))
+        {
+            InOutContext.Player.SetClip(clipIndex);
+        }
+
+        const double animationScale{(speed > 0.05) ? speed : 0.5};
+        InOutContext.Player.Advance(InDeltaSeconds * InOptions.AnimationSpeed * static_cast<float>(animationScale));
+
+        SyncFollowCamera(InOutContext);
+    }
 
     /** 解析模型路径：命令行优先，否则用构建期注入的资产目录。 */
     [[nodiscard]] std::string ResolveModelPath(const CommandLine& InOptions)
@@ -226,6 +452,8 @@ namespace
             InOutContext.DebugView.SetOptions(InOptions.DebugOptions);
         }
 
+        // 内核宿主的场景装配必须在场景几何建好之后、第一次 StepSimulation 之前。
+        BuildHostWorld(InOutContext);
         return true;
     }
 
@@ -286,7 +514,14 @@ namespace
 
         if (InOutContext.CharacterModel.IsReady())
         {
-            InOutContext.CharacterModel.Render(Math::Identity(), ViewProjection);
+            // 角色由内核驱动：绘制位置取规范化状态（内核 Z 上 → Demo Y 上）。
+            Math::Mat4 Model{Math::Identity()};
+            if (InOutContext.HostActive)
+            {
+                const Math::Vec3 position{KernelToDemoPosition(InOutContext.HostCharacter.State, 0.0)};
+                Model = glm::translate(Math::Mat4{1.0F}, position);
+            }
+            InOutContext.CharacterModel.Render(Model, ViewProjection);
         }
 
         if (InOutContext.AssetLoaded && InOptions.DebugEnabled)
@@ -317,7 +552,7 @@ namespace
         return (ElapsedSeconds > MaxFrameDeltaSeconds) ? MaxFrameDeltaSeconds : ElapsedSeconds;
     }
 
-    /** 推进动画求值并上传关节矩阵。 */
+    /** 推进内核与动画求值，并上传关节矩阵。 */
     void StepSimulation(DemoContext& InOutContext, const CommandLine& InOptions, float InDeltaSeconds) noexcept
     {
         if (!InOutContext.AssetLoaded)
@@ -325,7 +560,9 @@ namespace
             return;
         }
 
-        InOutContext.Player.Advance(InDeltaSeconds * InOptions.AnimationSpeed);
+        // 逐帧顺序固定：内核先推进位移与接触，动画再按新速度求值——相机跟随读的是本帧状态。
+        UpdateHostCharacter(InOutContext, InOptions, InDeltaSeconds);
+
         InOutContext.Player.Evaluate(InOutContext.JointMatrices);
 
         if (InOutContext.CharacterModel.IsReady())

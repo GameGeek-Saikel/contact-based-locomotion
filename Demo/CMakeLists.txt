@@ -162,6 +162,13 @@ else()
     message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL_BUILD_KERNEL=ON：Demo/Host/Geometry 参考适配器依赖内核。")
 endif()
 
+# 无引擎宿主后端（Demo/Host/Backend）：把内核驱动角色的闭环接进场景。
+if(TARGET CBL::HostBackend)
+    target_link_libraries(CBLDemoSettings INTERFACE CBL::HostBackend)
+else()
+    message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::HostBackend（CBL_BUILD_KERNEL=ON）。")
+endif()
+
 cbl_apply_host_settings(CBLDemo)
 target_link_libraries(CBLDemo PRIVATE CBLDemoSettings)
 

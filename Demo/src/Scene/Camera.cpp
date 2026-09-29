@@ -42,6 +42,16 @@ namespace Cbl::Demo::Scene
         Mode = InMode;
     }
 
+    void Camera::SetTarget(const Math::Vec3& InTarget) noexcept
+    {
+        Target = InTarget;
+    }
+
+    Math::Vec3 Camera::GetTarget() const noexcept
+    {
+        return Target;
+    }
+
     CameraMode Camera::GetMode() const noexcept
     {
         return Mode;

@@ -19,6 +19,7 @@ endif()
 
 add_library(CBLHostBackend STATIC
     DemoHostCharacter.cpp
+    HostInput.cpp
 )
 add_library(CBL::HostBackend ALIAS CBLHostBackend)
 set_target_properties(CBLHostBackend PROPERTIES EXPORT_NAME HostBackend)

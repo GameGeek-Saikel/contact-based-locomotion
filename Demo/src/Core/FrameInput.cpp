@@ -79,8 +79,24 @@ namespace
         {
             if (Pressed)
             {
-                (void)InOutContext.Camera->ToggleMode();
-                std::printf("相机模式: %s\n", InOutContext.Camera->GetModeName());
+                if (InOutContext.Camera->GetMode() == Scene::CameraMode::Fly)
+                {
+                    // 自由 → 跟随轨道：回到角色附近，视线不再脱离角色。
+                    (void)InOutContext.Camera->ToggleMode();
+                    InOutContext.FollowCharacter = true;
+                }
+                else if (InOutContext.FollowCharacter)
+                {
+                    // 跟随轨道 → 自由轨道：只解除跟随，保留当前构图。
+                    InOutContext.FollowCharacter = false;
+                }
+                else
+                {
+                    InOutContext.FollowCharacter = true;
+                }
+                std::printf("相机模式: %s（跟随=%s）\n",
+                            InOutContext.Camera->GetModeName(),
+                            InOutContext.FollowCharacter ? "开" : "关");
             }
             return KeyOutcome::Handled;
         }

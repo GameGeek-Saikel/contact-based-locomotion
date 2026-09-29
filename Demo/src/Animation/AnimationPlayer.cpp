@@ -173,6 +173,11 @@ namespace Cbl::Demo::Animation
         SetTime(Time + InDeltaSeconds);
     }
 
+    int32_t AnimationPlayer::GetClipIndex() const noexcept
+    {
+        return ClipIndex;
+    }
+
     float AnimationPlayer::GetTime() const noexcept
     {
         return Time;

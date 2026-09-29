@@ -29,6 +29,7 @@ namespace
                     "  --width <n>         窗口宽度，默认 1280\n"
                     "  --height <n>        窗口高度，默认 720\n"
                     "  --frames <n>        渲染 n 帧后退出，0 表示持续运行\n"
+                    "  --auto-walk         每帧注入前行输入（配合 --frames 做无人值守验收）\n"
                     "  --hidden            以隐藏窗口运行\n"
                     "  --no-vsync          关闭垂直同步\n"
                     "  --screenshot <路径> 退出前把最后一帧写成 PNG\n"
@@ -118,6 +119,12 @@ namespace
         if (std::strcmp(InArgument, "--hidden") == 0)
         {
             OutCommandLine.Hidden = true;
+            return ParseOutcome::Handled;
+        }
+        if (std::strcmp(InArgument, "--auto-walk") == 0)
+        {
+            // 无参数形式：此后所有帧都注入前行输入。
+            OutCommandLine.AutoWalkFrames = 2147483647;
             return ParseOutcome::Handled;
         }
         if (std::strcmp(InArgument, "--no-vsync") == 0)

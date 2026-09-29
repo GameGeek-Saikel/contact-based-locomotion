@@ -42,23 +42,6 @@ namespace Cbl::Kernel::Locomotion
             return std::isfinite(InValue);
         }
 
-        /** @return 截断到 int32（向零），并饱和；NaN 取 0。 */
-        [[nodiscard]] std::int32_t SaturateToInt32(double InValue) noexcept
-        {
-            if (!IsFinite(InValue))
-            {
-                return 0;
-            }
-            if (InValue > 2147483647.0)
-            {
-                return 2147483647;
-            }
-            if (InValue < -2147483648.0)
-            {
-                return -2147483647 - 1;
-            }
-            return static_cast<std::int32_t>(InValue);
-        }
     }  // namespace
 
     InputMergeResult MergeInputSnapshot(const RawInputSample* InSamples,

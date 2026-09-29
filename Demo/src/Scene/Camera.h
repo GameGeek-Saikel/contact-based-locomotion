@@ -99,6 +99,12 @@ namespace Cbl::Demo::Scene
         /** @return 当前轨道观察距离，单位 m。 */
         [[nodiscard]] float GetDistance() const noexcept;
 
+        /** 设置轨道注视点；跟随模式下每帧由角色位置写入。 */
+        void SetTarget(const Math::Vec3& InTarget) noexcept;
+
+        /** @return 当前轨道注视点。 */
+        [[nodiscard]] Math::Vec3 GetTarget() const noexcept;
+
         /** @return 当前飞行速度，单位 m/s。 */
         [[nodiscard]] float GetMoveSpeed() const noexcept;
 

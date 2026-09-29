@@ -67,6 +67,10 @@ namespace Cbl::Demo::Core
 
         // 默认关闭，使骨架与探针始终可见。
         bool DebugDepthTest{false};
+
+        // 无人值守验收用：前 n 帧注入"持续向前 + 冲刺"的合成输入，n 帧之后回到无输入。
+        // 没有它就无法在隐藏窗口下验证"角色真的被内核驱动前进"。
+        int32_t AutoWalkFrames{0};
     };
 
     /** 解析命令行；显示帮助或参数非法时返回 false。 */

@@ -82,6 +82,27 @@ namespace Cbl::Demo::Scene
         return Best;
     }
 
+    float SceneCollision::FrictionOf(SurfaceMaterial InMaterial) noexcept
+    {
+        // 与规范 §9.6 的演示参数一致：沥青 0.90 / 湿滑草地 0.55 / 沙地 0.40 / 冰面 0.12。
+        switch (InMaterial)
+        {
+            case SurfaceMaterial::Asphalt:
+                return 0.90F;
+            case SurfaceMaterial::WetGrass:
+                return 0.55F;
+            case SurfaceMaterial::Sand:
+                return 0.40F;
+            case SurfaceMaterial::Ice:
+                return 0.12F;
+            case SurfaceMaterial::Structure:
+                return 0.90F;
+            case SurfaceMaterial::Obstacle:
+                return 0.90F;
+        }
+        return 0.90F;
+    }
+
     size_t SceneCollision::GetBoxCount() const noexcept
     {
         return Boxes.size();
