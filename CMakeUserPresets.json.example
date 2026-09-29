@@ -1,0 +1,37 @@
+{
+  "version": 5,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 24,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "local",
+      "inherits": "dev",
+      "displayName": "Local IDE (dev + 本机工具链)",
+      "description": "本仓库预设 dev 的本地化版本。CMakePresets.json 里只钉生成器与构建类型，编译器交给工具链环境；IDE 需要一个可用的工具链时，用这一层补上本机的 clang-cl / clang-format 与 Ninja。复制成 CMakeUserPresets.json 后按自己的路径改。",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "D:/Program/LLVM/bin/clang-cl.exe",
+        "CMAKE_CXX_COMPILER": "D:/Program/LLVM/bin/clang-cl.exe",
+        "CMAKE_MAKE_PROGRAM": "D:/Program/Microsoft Visual Studio/18/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/Ninja/ninja.exe",
+        "CBL_BUILD_BENCH": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "local",
+      "configurePreset": "local"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "local",
+      "configurePreset": "local",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

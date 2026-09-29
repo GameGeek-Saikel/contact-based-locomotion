@@ -201,10 +201,24 @@ Build/out/dev/compile_commands.json      ← one per dev / debug / release
    `Build/out/dev`, or add that directory under *Add build directory*. This path does not run CMake,
    so configure once first (`Scripts\build.cmd -Action Configure`).
 
-> "This file does not belong to any project target" almost always means neither path above is active:
-> a plain directory open has no CMake targets and no compilation database, so CLion treats every .cpp
-> as an orphan. Note also that `Demo/Host/Geometry` and `Demo/Host/Backend` are **separate static
-> libraries** gated by `CBL_BUILD_KERNEL`, not by `CBL_BUILD_DEMO`.
+3. **Skip CMake integration entirely**: the repository ships a `.clangd` that points clangd at
+   `Build/out/dev/compile_commands.json`, so navigation and completion work as soon as CLion's
+   language engine is clangd (it silently falls back to inference if you have not configured yet).
+
+  CLion decides "CMakePresets mode" from `cmake.presets.selected` in the project-level
+  `.idea/cmake.xml`, not merely from `CMakePresets.json` existing on disk. The repository ships that
+  file (plus `.idea/modules.xml` and `.idea/CBL.iml`), so **reopening the repository root** should land
+  in Presets mode; if your CLion still reports Plain mode, run
+  `File → Invalidate Caches… → Just Restart`, or pick the `dev` preset manually under
+  `Settings → Build, Execution, Deployment → CMake`.
+
+> "This file does not belong to any project target" almost always means none of the paths above is
+> active: a plain directory open has no CMake targets and no compilation database. Note also that
+> `Demo/Host/Geometry` and `Demo/Host/Backend` are **separate static libraries** gated by
+> `CBL_BUILD_KERNEL`, not by `CBL_BUILD_DEMO`.
+>
+> To pin a local toolchain (e.g. the IDE must be told to use clang-cl and Ninja explicitly), copy
+> `CMakeUserPresets.json.example` to `CMakeUserPresets.json` (git-ignored) and edit the paths.
 
 **VS Code**: install CMake Tools and open the root (presets are picked up the same way), or point
 `C_Cpp.default.compileCommands` at `Build/out/dev`.

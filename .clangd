@@ -1,0 +1,15 @@
+# CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+# SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+# SPDX-License-Identifier: MIT
+#
+# clangd 配置：让 IDE（CLion 的 clangd 引擎、VS Code + clangd、Neovim 等）直接消费本仓库已有的
+# 编译数据库，不依赖 IDE 自己的 CMake 集成。
+#
+# 为什么需要它：CMakePresets.json 的 dev / debug / release 预设都开了 CMAKE_EXPORT_COMPILE_COMMANDS，
+# 但编译数据库落在构建目录（Build/out/<preset>/compile_commands.json）而不是仓库根。IDE 默认只在
+# 仓库根找 compile_commands.json，找不到就会把每个 .cpp 当成"不属于任何项目目标"的孤立文件。
+#
+# 路径相对本文件所在目录解析，因此本机与 CI 都是同一份配置；未配置时也不报错——clangd 会退回到
+# 内置的编译命令推断，只是准确度下降。
+CompileFlags:
+  CompilationDatabase: Build/out/dev

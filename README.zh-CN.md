@@ -191,10 +191,25 @@ Build/out/dev/compile_commands.json      ← dev / debug / release 各自一份
    `Build/out/dev`，或把该目录加入 `Add build directory`。
    这种方式不跑 CMake，但要求**先配置过一次**（`Scripts\build.cmd -Action Configure`）。
 
+3. **不想走 CMake 集成**：仓库根已经放了 `.clangd`，它把 clangd 指向
+   `Build/out/dev/compile_commands.json`。CLion 的语言引擎用 clangd 时，重新打开工程即可获得
+   跳转与补全（未配置过构建目录时 clangd 退回推断，不报错）。
+
+  CLion 判定"CMakePresets 模式"的依据是工程级 `.idea/cmake.xml` 里的 `cmake.presets.selected`，
+  而不是只有磁盘上的 `CMakePresets.json`。仓库里已经放好了一份（连同 `.idea/modules.xml` 与
+  `.idea/CBL.iml`），因此**重新打开仓库根**就应进入 Presets 模式；若你的 CLion 仍停在
+  "Plain" 模式，用 `File → Invalidate Caches… → Just Restart` 清一次本地状态，
+  或在 `Settings → Build, Execution, Deployment → CMake` 里手动把 *Preset* 选成 `dev`。
+
+  > `.idea/` 已在 `.gitignore` 里：上面三份文件只是给**第一次打开**用的初始状态，之后由 CLion 自行管理。
+
 > 看到「此文件不属于任何项目目标」几乎总是**没走上面任一条**：仓库根直接以普通目录打开时，
-> 没有 CMake 目标也没有编译数据库，CLion 只能把每个 .cpp 当孤立文件。若走的是方式 1，
-> 注意 `Demo/Host/Geometry` 与 `Demo/Host/Backend` 是**独立静态库**（不由 `CBL_BUILD_DEMO` 门控），
-> 把 `CBL_BUILD_KERNEL` 关掉它们就不存在了。
+> 没有 CMake 目标也没有编译数据库，CLion 只能把每个 .cpp 当孤立文件。
+> 注意 `Demo/Host/Geometry` 与 `Demo/Host/Backend` 是**独立静态库**（由 `CBL_BUILD_KERNEL` 门控，
+> 而不是 `CBL_BUILD_DEMO`），关掉内核它们就不存在。
+>
+> 需要固定本机工具链时（例如 IDE 必须显式指定 clang-cl 与 Ninja），把
+> `CMakeUserPresets.json.example` 复制成 `CMakeUserPresets.json`（已被 git 忽略）再按自己的路径改。
 
 **VS Code**：安装 CMake Tools 扩展，选择根目录（同样识别 presets）即可；或把
 `Build/out/dev` 写进 `C_Cpp.default.compileCommands`。
