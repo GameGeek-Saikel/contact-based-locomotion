@@ -47,7 +47,7 @@
 #define CBL_ABI_VERSION_MAJOR 0
 
 /** ABI 次版本：只追加字段/函数，向后兼容。 */
-#define CBL_ABI_VERSION_MINOR 1
+#define CBL_ABI_VERSION_MINOR 3
 
 /** ABI 补丁号：文档/实现修订，不影响布局。 */
 #define CBL_ABI_VERSION_PATCH 0
@@ -197,7 +197,8 @@ extern "C"
     typedef enum CblSupportReaction
     {
         CblSupportReaction_None = 0,
-        CblSupportReaction_Impulse = 1
+        CblSupportReaction_Impulse = 1,
+        CblSupportReaction_Attract = 2 /**< 吸附：法线可背向 up，反作用沿 −n（能力 C1）。 */
     } CblSupportReaction;
 
     typedef enum CblSupportQuality
@@ -227,7 +228,8 @@ extern "C"
     typedef enum CblBudgetModel
     {
         CblBudgetModel_StaticallyDeterminate = 0,
-        CblBudgetModel_LoadShare = 1
+        CblBudgetModel_LoadShare = 1,
+        CblBudgetModel_Equilibrium = 2
     } CblBudgetModel;
 
     typedef enum CblBudgetFlag
@@ -241,7 +243,13 @@ extern "C"
         CblBudgetFlag_InvalidModel = 32,
         CblBudgetFlag_NoParticipants = 64,
         CblBudgetFlag_NotSupportCapable = 128,
-        CblBudgetFlag_NormalRejected = 256
+        CblBudgetFlag_NormalRejected = 256,
+        /** @brief 使用了静不定载荷模型：@c N_k 不变，宿主可据此自行推算单点牵引上界。 */
+        CblBudgetFlag_TractionUpperBound = 512,
+        /** @brief 材质摩擦表缺失（配置错误，宿主应断言）。 */
+        CblBudgetFlag_MaterialTableMissing = 1024,
+        /** @brief 材质索引越界（数据缺口）。 */
+        CblBudgetFlag_MaterialIndexOutOfRange = 2048
     } CblBudgetFlag;
 
     typedef enum CblContactSolveFlag
@@ -254,7 +262,9 @@ extern "C"
         CblContactSolveFlag_EnergyProjected = 16,
         CblContactSolveFlag_GateClosed = 32,
         CblContactSolveFlag_NoSupportFrame = 64,
-        CblContactSolveFlag_NonFiniteRejected = 128
+        CblContactSolveFlag_NonFiniteRejected = 128,
+        CblContactSolveFlag_EquilibriumActive = 256,
+        CblContactSolveFlag_EquilibriumFallback = 512
     } CblContactSolveFlag;
 
     typedef enum CblSnapshotFlag
@@ -418,7 +428,12 @@ extern "C"
         double LinearDamping; /**< 线性阻尼系数，1/s。 */
         double Density;       /**< 介质密度，kg/m³。 */
         double DragCoefficient;
-        double Area; /**< 迎风面积，m²。 */
+        double Area;                       /**< 迎风面积，m²。 */
+        double LiftCoefficient;            /**< 升力系数（规范 §6.1 的 `Cl`）。 */
+        double DisplacedVolumeCubicMeters; /**< 排开体积 V，m³；浮力 B = ρ·V·g。 */
+        double StaticFriction;             /**< 介质自身静摩擦系数。 */
+        double KineticFriction;            /**< 介质自身动摩擦系数。 */
+        double TransitionSeconds;          /**< 介质切换宽限窗口，s。 */
     } CblMediumResponse;
 
     /** @brief 有理步长，镜像 @c Cbl::Kernel::Time::TickDelta（dt = Numerator / Denominator 秒）。 */
@@ -524,17 +539,17 @@ extern "C"
     /** @brief 支撑判定策略，镜像 @c Cbl::Kernel::Contacts::SupportPolicy（24 字节）。 */
     typedef struct CblSupportPolicy
     {
-        uint8_t Reaction; /**< 反作用形式，见 @ref CblSupportReaction。 */
-        uint8_t Reserved0;
-        int16_t MaxSlopeCosRaw;   /**< 可站立坡度最大余弦，Q0.15。 */
-        uint32_t MaxStepHeight;   /**< 最大台阶高，1/2^24 m。 */
-        int32_t SkinWidth;        /**< 皮肤厚度，1/2^24 m。 */
-        uint32_t HysteresisSteps; /**< 去抖帧数。 */
-        int32_t HysteresisDepth;  /**< 迟滞深度，1/2^24 m。 */
-        int32_t MaxRecoverySpeed; /**< 去穿透速率上限，1/2^24 m/s。 */
+        uint8_t Reaction;             /**< 反作用形式，见 @ref CblSupportReaction。 */
+        uint8_t NormalFromKinematics; /**< 法向力由运动学需求给出（0 = 旧口径，1 = 统一式）。 */
+        int16_t MaxSlopeCosRaw;       /**< 可站立坡度最大余弦，Q0.15。 */
+        uint32_t MaxStepHeight;       /**< 最大台阶高，1/2^24 m。 */
+        int32_t SkinWidth;            /**< 皮肤厚度，1/2^24 m。 */
+        uint32_t HysteresisSteps;     /**< 去抖帧数。 */
+        int32_t HysteresisDepth;      /**< 迟滞深度，1/2^24 m。 */
+        int32_t MaxRecoverySpeed;     /**< 去穿透速率上限，1/2^24 m/s。 */
     } CblSupportPolicy;
 
-    /** @brief 支撑上下文，镜像 @c Cbl::Kernel::Contacts::SupportContext（40 字节）。 */
+    /** @brief 支撑上下文，镜像 @c Cbl::Kernel::Contacts::SupportContext（64 字节）。 */
     typedef struct CblSupportContext
     {
         int16_t UpX; /**< 参考 up 轴 X，Q0.15。 */
@@ -550,6 +565,10 @@ extern "C"
         uint8_t Reserved2;
         uint16_t Reserved3;
         uint32_t Reserved4;
+        uint32_t MaterialFrictionSecondaryCount;      /**< C2：逐材质 μ₂ 表条目数。 */
+        uint32_t MaterialGrainAxisCount;              /**< C2：逐材质主轴元素数（材质数 × 3）。 */
+        const uint16_t* MaterialFrictionSecondaryRaw; /**< C2：逐材质 μ₂ 表（Q0.15）；可空。 */
+        const int16_t* MaterialGrainAxisRaw;          /**< C2：逐材质摩擦主轴（Q0.15 ×3）；可空。 */
     } CblSupportContext;
 
     /** @brief 前后摇时间轴，镜像 @c Cbl::Kernel::Locomotion::LocomotionTimeline（16 字节）。 */
@@ -580,7 +599,7 @@ extern "C"
         uint16_t Reserved;
     } CblAuthorityGrant;
 
-    /** @brief 逐接触点预算条目，镜像 @c Cbl::Kernel::Contacts::BudgetPoint（56 字节）。 */
+    /** @brief 逐接触点预算条目，镜像 @c Cbl::Kernel::Contacts::BudgetPoint（64 字节）。 */
     typedef struct CblBudgetPoint
     {
         CblContactKey Key;
@@ -594,9 +613,15 @@ extern "C"
         uint8_t GateOpen;     /**< 是否参与分配（0/1）。 */
         uint8_t Retained;     /**< 是否迟滞保留（0/1）。 */
         uint16_t Reserved0;
-        int32_t NormalForceRaw;   /**< 法向力 N_k，1/2^10 N。 */
+        int32_t NormalForceRaw;   /**< 法向力 N_k = m·g·cos(theta_k)·s_k，1/2^10 N。 */
         int32_t FrictionForceRaw; /**< 摩擦牵引 μ_k·N_k，1/2^10 N。 */
-        int32_t Reserved1;
+        uint8_t GeometryValid;    /**< 几何有效（只过几何门槛、与去抖无关）；第 5 项入射动量分摊用。 */
+        uint8_t Reserved1a;
+        uint16_t Reserved1b;
+        uint16_t FrictionSecondaryRaw; /**< 第二摩擦系数 μ₂，Q0.15；0 = 各向同性（能力 C2）。 */
+        int16_t GrainAxisX;            /**< 摩擦主轴 X，Q0.15（切平面内）。 */
+        int16_t GrainAxisY;            /**< 摩擦主轴 Y，Q0.15。 */
+        int16_t GrainAxisZ;            /**< 摩擦主轴 Z，Q0.15。 */
     } CblBudgetPoint;
 
     /** @brief 牵引消耗记账，镜像 @c Cbl::Kernel::Contacts::TractionAccount（32 字节）。 */
@@ -612,7 +637,7 @@ extern "C"
         uint32_t Flags;                  /**< 诊断位，见 @ref CblBudgetFlag。 */
     } CblTractionAccount;
 
-    /** @brief 接触预算，镜像 @c Cbl::Kernel::Contacts::ContactBudget（1848 字节）。 */
+    /** @brief 接触预算，镜像 @c Cbl::Kernel::Contacts::ContactBudget（2104 字节）。 */
     typedef struct CblContactBudget
     {
         uint32_t PointCount;       /**< 列出的预算条目数。 */
@@ -725,8 +750,9 @@ extern "C"
         CblCanonicalState State;
         CblWorkingState Working; /**< 工位层与残差。 */
         CblTickDelta Delta;
-        uint32_t Reserved0;       /**< 占内核 @c StepInput 对齐空洞（Delta 与 Impulse 之间）。 */
-        CblImpulseVector Impulse; /**< 已仲裁汇总的冲量，kg·m/s。 */
+        uint32_t Reserved0;                /**< 占内核 @c StepInput 对齐空洞（Delta 与 Impulse 之间）。 */
+        CblImpulseVector Impulse;          /**< 已仲裁汇总的瞬时冲量，kg·m/s。 */
+        CblImpulseVector SustainedImpulse; /**< 本 tick 的持续冲量（接触约束反力），kg·m/s。 */
         CblMediumResponse Medium;
         double PowerBudgetWatts; /**< 功率预算，W。 */
         uint64_t StepIndex;

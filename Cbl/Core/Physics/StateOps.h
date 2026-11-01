@@ -16,6 +16,7 @@
 #include <cstdint>
 
 #include <Cbl/Core/Physics/CanonicalState.h>
+#include <Cbl/Core/Physics/WorkingState.h>
 
 namespace Cbl::Kernel::Physics
 {
@@ -69,6 +70,15 @@ namespace Cbl::Kernel::Physics
      */
     [[nodiscard]] CanonicalState MakeCanonicalState(const CanonicalStateSpec& InSpec) noexcept;
 
+    /**
+     * @brief 只写**速度**（速率 + 方向），位置 / 质量 / 角速度原样保留。
+     *
+     * 规范 §9.4 的地面投影（工业界 @c snap_to_ground 的另一半：在地面上把速度投到地面切平面）
+     * 需要它。走这个入口而不是 @ref MakeCanonicalState：后者会把位置重新量化，实测会让平地
+     * 静止高度漂 0.3 mm。
+     */
+    [[nodiscard]] CanonicalState SetVelocity(const CanonicalState& InState, const VelocityVector& InVelocity) noexcept;
+
     [[nodiscard]] VelocityVector GetVelocity(const CanonicalState& InState) noexcept;
 
     /**
@@ -98,4 +108,13 @@ namespace Cbl::Kernel::Physics
      * @return Q0.15 域的分量平方和；单位方向的理论值约为 2^30。
      */
     [[nodiscard]] std::int64_t GetDirectionLengthSquared(const CanonicalState& InState) noexcept;
+
+    /**
+     * @brief 由规范化状态重建工位层并清零全部误差反馈残差。
+     *
+     * 外部写者（teleport、SetVelocity、网络校正、回滚恢复）改写规范化状态后必须调用它：
+     * 旧残差属于旧状态，继续保留会把旧速度或旧位置偷偷加回新状态。内核 Step 的常规路径
+     * 不调用它，以保留跨 tick 的误差反馈。
+     */
+    void ResetWorkingState(const CanonicalState& InState, WorkingState& OutWorking) noexcept;
 }  // namespace Cbl::Kernel::Physics

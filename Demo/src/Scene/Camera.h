@@ -57,6 +57,14 @@ namespace Cbl::Demo::Scene
         void Orbit(float InDeltaYawRadians, float InDeltaPitchRadians) noexcept;
 
         /**
+         * 直接设置轨道视角（偏航 / 俯仰，弧度）。
+         *
+         * 用途：命令行或调试视图从固定机位截图，例如俯仰角 0 得到水平地平线，便于判断碰撞代理与
+         * 模型是否贴合。俯仰角按 @ref Orbit 的同一量程钳制。
+         */
+        void SetOrbitAngles(float InYawRadians, float InPitchRadians) noexcept;
+
+        /**
          * 在屏幕平面内平移注视点（轨道模式）。
          *
          * 像素位移按当前距离与垂直视场角换算成世界位移，因此推拉后手感一致。
@@ -98,6 +106,12 @@ namespace Cbl::Demo::Scene
 
         /** @return 当前轨道观察距离，单位 m。 */
         [[nodiscard]] float GetDistance() const noexcept;
+
+        /** @return 当前轨道偏航角（眼睛方位，弧度）；自由模式返回飞行偏航。 */
+        [[nodiscard]] float GetOrbitYaw() const noexcept;
+
+        /** @return 当前轨道俯仰角（眼睛高度角，弧度）；自由模式返回飞行俯仰。 */
+        [[nodiscard]] float GetOrbitPitch() const noexcept;
 
         /** 设置轨道注视点；跟随模式下每帧由角色位置写入。 */
         void SetTarget(const Math::Vec3& InTarget) noexcept;

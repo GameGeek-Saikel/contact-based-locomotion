@@ -39,6 +39,9 @@ namespace Cbl::Tests
     {
         constexpr double StandardMass{80.0};
 
+        /** 物理步长口径：与内核默认物理率 60 Hz 一致。 */
+        constexpr double StandardDelta{1.0 / 60.0};
+
         /** @return 一个只按给定力上限与目标速度构造的档位。 */
         [[nodiscard]] ImpulseProfile MakeProfile(double InFMax, double InVTarget, HoldMode InHold) noexcept
         {
@@ -94,15 +97,18 @@ namespace Cbl::Tests
         const ImpulseProfile profile{MakeProfile(480.0, 6.0, HoldMode::Ramp)};
         const VelocityVector intent{1.0, 0.0, 0.0};
 
-        // 静止：先撞力上限 480/80 = 6 m/s²，再被 v_target = 6 钳制，取较小者。
-        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, intent, StandardMass), 6.0);
+        // 静止：F_max/m = 480/80 = 6 m/s²；v_target 项 = (6−0)/(1/60) = 360 m/s²，力上限胜出。
+        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, intent, StandardMass, StandardDelta),
+                         6.0);
 
         // 已达目标速度：不再请求加速。
-        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{6.0, 0.0, 0.0}, intent, StandardMass), 0.0);
+        EXPECT_DOUBLE_EQ(
+            ComputeGroundAcceleration(profile, VelocityVector{6.0, 0.0, 0.0}, intent, StandardMass, StandardDelta),
+            0.0);
 
         // 目标速度帽只作用于沿意图方向的分量。
         const VelocityVector lateral{0.0, 4.0, 0.0};
-        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, lateral, intent, StandardMass), 6.0);
+        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, lateral, intent, StandardMass, StandardDelta), 6.0);
     }
 
     TEST(ImpulseProfile, GroundAccelerationRejectsDegenerateInputs)
@@ -111,9 +117,33 @@ namespace Cbl::Tests
         const VelocityVector intent{1.0, 0.0, 0.0};
         const VelocityVector zeroIntent{};
 
-        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, zeroIntent, StandardMass), 0.0);
-        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, intent, 0.0), 0.0);
-        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, intent, -1.0), 0.0);
+        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, zeroIntent, StandardMass, StandardDelta),
+                         0.0);
+        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, intent, 0.0, StandardDelta), 0.0);
+        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, intent, -1.0, StandardDelta), 0.0);
+    }
+
+    // §8.3 的 v_target 项必须**除以 dt**：同一个速度差在更短的步长下要求更大的加速度。力上限取到无穷，
+    // 让 v_target 项成为唯一上界，把「量纲是加速度而不是速度差」这条钉死。
+    TEST(ImpulseProfile, GroundAccelerationDividesTheTargetTermByDeltaSeconds)
+    {
+        const ImpulseProfile profile{MakeProfile(1.0e9, 6.0, HoldMode::Ramp)};
+        const VelocityVector intent{1.0, 0.0, 0.0};
+
+        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, intent, StandardMass, 1.0 / 60.0), 360.0);
+        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, intent, StandardMass, 1.0 / 30.0), 180.0);
+        EXPECT_DOUBLE_EQ(
+            ComputeGroundAcceleration(profile, VelocityVector{3.0, 0.0, 0.0}, intent, StandardMass, 1.0 / 60.0), 180.0);
+    }
+
+    // 步长非正或非有限时 v_target 项无意义：返回 0，而不是把速度差当加速度返回。
+    TEST(ImpulseProfile, GroundAccelerationRejectsNonPositiveDeltaSeconds)
+    {
+        const ImpulseProfile profile{MakeProfile(1.0e9, 6.0, HoldMode::Ramp)};
+        const VelocityVector intent{1.0, 0.0, 0.0};
+
+        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, intent, StandardMass, 0.0), 0.0);
+        EXPECT_DOUBLE_EQ(ComputeGroundAcceleration(profile, VelocityVector{}, intent, StandardMass, -1.0 / 60.0), 0.0);
     }
 
     TEST(ImpulseProfile, BlendedTractionImpulseUsesBudgetWhenLower)
@@ -173,9 +203,13 @@ namespace Cbl::Tests
         const ImpulseRelease half{
             EvaluateRelease(profile, 0.5, 0.1, intent, VelocityVector{}, StandardMass, 1.0 / 60.0)};
 
-        // a = min(F_max/m, v_target) = 6 m/s²；J = a·m·dt = 6·80/60 = 8 kg·m/s，半蓄力折半。
-        EXPECT_NEAR(full.Impulse.X, 8.0, 1.0e-9);
-        EXPECT_NEAR(half.Impulse.X, 4.0, 1.0e-9);
+        // §8.3：a = min(F_max/m, (v_target − v)/dt) = min(4800/80, 6·60) = 60 m/s²（力上限胜出）；
+        // J = a·m·dt = 60·80/60 = 80 kg·m/s（Δv = 1 m/s），半蓄力折半。
+        //
+        // 旧断言是 8.0 / 4.0：那锁定的是 ComputeGroundAcceleration 漏除 dt 的缺陷（把 v_target=6 当成
+        // 6 m/s² 的加速度上限），因此这里随内核缺陷修复一起更新，蓄力按比例的**性质**不变。
+        EXPECT_NEAR(full.Impulse.X, 80.0, 1.0e-9);
+        EXPECT_NEAR(half.Impulse.X, 40.0, 1.0e-9);
     }
 
     TEST(ImpulseProfile, ReleaseProducesNothingAtOrAboveTargetSpeed)

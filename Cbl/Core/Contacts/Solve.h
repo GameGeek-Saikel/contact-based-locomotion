@@ -53,6 +53,12 @@ namespace Cbl::Kernel::Contacts
         /** 门控未开启（无授权或接触类别/相位不匹配），未施加接触冲量。 */
         GateClosed = 32U,
 
+        /** 本步使用了静力均衡 QP（BudgetModel::Equilibrium）。 */
+        EquilibriumActive = 256U,
+
+        /** 均衡 QP 不可行/未收敛，已回退到旧逐点路径。 */
+        EquilibriumFallback = 512U,
+
         /** 支撑帧没有可牵引接触（@c Frame.Traction.ContactCount == 0）。 */
         NoSupportFrame = 64U,
 
@@ -268,10 +274,10 @@ namespace Cbl::Kernel::Contacts
         ContactSolveConfig Config{};
     };
 
-    static_assert(Math::HasSizeAndAlign<ContactSolveInput, 440U, 8U>(), "求解输入必须是 440 字节，按 8 字节对齐");
+    static_assert(Math::HasSizeAndAlign<ContactSolveInput, 464U, 8U>(), "求解输入必须是 464 字节，按 8 字节对齐");
     static_assert(offsetof(ContactSolveInput, Frame) == 56U, "字段偏移被冻结");
-    static_assert(offsetof(ContactSolveInput, Velocity) == 280U, "字段偏移被冻结");
-    static_assert(offsetof(ContactSolveInput, Config) == 328U, "字段偏移被冻结");
+    static_assert(offsetof(ContactSolveInput, Velocity) == 304U, "字段偏移被冻结");
+    static_assert(offsetof(ContactSolveInput, Config) == 352U, "字段偏移被冻结");
     static_assert(Math::IsPodContract<ContactSolveInput>(), "求解输入必须可平凡复制且标准布局");
 
     struct ContactSolveResult
@@ -294,12 +300,12 @@ namespace Cbl::Kernel::Contacts
         Physics::ImpulseVector JInt{};
     };
 
-    static_assert(Math::HasSizeAndAlign<ContactSolveResult, 2208U, 8U>(), "求解结果必须是 2208 字节，按 8 字节对齐");
-    static_assert(offsetof(ContactSolveResult, Wrench) == 1848U, "字段偏移被冻结");
-    static_assert(offsetof(ContactSolveResult, Ledger) == 1992U, "字段偏移被冻结");
-    static_assert(offsetof(ContactSolveResult, JActive) == 2136U, "字段偏移被冻结");
-    static_assert(offsetof(ContactSolveResult, JPassive) == 2160U, "字段偏移被冻结");
-    static_assert(offsetof(ContactSolveResult, JInt) == 2184U, "字段偏移被冻结");
+    static_assert(Math::HasSizeAndAlign<ContactSolveResult, 2464U, 8U>(), "求解结果必须是 2464 字节，按 8 字节对齐");
+    static_assert(offsetof(ContactSolveResult, Wrench) == 2104U, "字段偏移被冻结");
+    static_assert(offsetof(ContactSolveResult, Ledger) == 2248U, "字段偏移被冻结");
+    static_assert(offsetof(ContactSolveResult, JActive) == 2392U, "字段偏移被冻结");
+    static_assert(offsetof(ContactSolveResult, JPassive) == 2416U, "字段偏移被冻结");
+    static_assert(offsetof(ContactSolveResult, JInt) == 2440U, "字段偏移被冻结");
     static_assert(Math::IsPodContract<ContactSolveResult>(), "求解结果必须可平凡复制且标准布局");
 
     /**
@@ -309,6 +315,10 @@ namespace Cbl::Kernel::Contacts
      *   按功率预算投影（含制动优先）；门控未开启时整条通道为 0（无授权不加速）。
      * - **被动通道** @ref ContactSolveResult::JPassive：接触约束反力（法向 + 摩擦），只受物理约束
      *   （@c Jn ≥ 0、@c |Jt| ≤ μ·Jn、执行器上限），**不受功率预算约束**——否则预算耗尽时角色会掉穿地面。
+     *   法向与切向**同形**：`J_d = min(J_hold + m·max(0, −v_d), cap_d)`；法向的 `J_hold = N_k·dt`、
+     *   容量是执行器上限，切向的 `J_hold = 0`、容量是摩擦锥。**法向也会吸收入射动量**
+     *   （`m·max(0, −v_n)` 按静力预算份额分摊），分离时（`v_n ≥ 0`）不吸收。详见
+     *   [ImplementationNotes.md](../../Docs/ImplementationNotes.md) §2。
      *
      * @ref ContactSolveResult::JInt = 两条通道之和，交给投影无关的 @c Physics::StepAuthorized。
      *
@@ -319,10 +329,15 @@ namespace Cbl::Kernel::Contacts
     [[nodiscard]] ContactSolveResult SolveContacts(const ContactSolveInput& InInput) noexcept;
 
     /**
-     * @brief 带接触的物理步：两通道冲量交给投影无关的 @c Physics::StepAuthorized。
+     * @brief 带接触的物理步：两通道冲量按**来源**分给积分器的两条通道，再交给不投影的 @c StepAuthorized。
      *
      * **空接触回归锁**：当快照为空或该 actor 没有接触时，**直接返回 @c Physics::Step(InStep)**，逐位相同。
-     * 有接触时走 @ref SolveContacts：主动通道已在求解内投影，被动约束反力不再二次投影。
+     * 有接触时走 @ref SolveContacts，然后按来源分一次：
+     * - @c JActive → @c StepInput::Impulse（**瞬时**冲量，位置拿全量 `(J/m)·dt`）；
+     * - @c JPassive → @c StepInput::SustainedImpulse（**持续**冲量，位置只拿半量 `½·(J/m)·dt`）。
+     *
+     * 被动约束反力是**力**，混进瞬时通道会每步多算 `½·(J/m)·dt`——静止支撑下正好是 `½·g·dt²`
+     * （1/60 s 下 1.36 mm/步），角色会浮起来。详见 [ImplementationNotes.md](../../Docs/ImplementationNotes.md) §2.1。
      *
      * @param InSolve 其 @c Config.Budget.MassKilograms、@c Config.DeltaSeconds 与 @c Velocity 会被
      *                @p InStep 覆盖，保证与积分器读到的是同一份速度与质量。

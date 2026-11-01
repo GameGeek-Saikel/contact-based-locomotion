@@ -21,6 +21,9 @@ namespace Cbl::Demo::Scene
         /** 构建全部场景几何与碰撞表示。 */
         void Build();
 
+        /** 只构建一块中性平地；动画 Lab 不测试地形材质。 */
+        void BuildFlat();
+
         /** @return 实心几何（GL_TRIANGLES）。 */
         [[nodiscard]] const Render::MeshData& GetSolidGeometry() const noexcept;
 

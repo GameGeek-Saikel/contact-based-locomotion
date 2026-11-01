@@ -10,10 +10,13 @@
 add_library(CBLKernel STATIC
     Abi/CblAbi.cpp
     Core/Contacts/Budget.cpp
+    Core/Contacts/Equilibrium.cpp
     Core/Contacts/Peer.cpp
     Core/Contacts/Slide.cpp
     Core/Contacts/Solve.cpp
     Core/Contacts/Support.cpp
+    Core/Coupling/Coupling.cpp
+    Core/Data/Ldf.cpp
     Ecs/SystemContract.cpp
     Core/Locomotion/Authority.cpp
     Core/Locomotion/ForcedMomentum.cpp

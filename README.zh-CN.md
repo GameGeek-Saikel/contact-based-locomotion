@@ -1,326 +1,168 @@
-<h1 align="center">Contact-Based Locomotion（CBL）</h1>
+# Contact-Based Locomotion (CBL)
 
 <p align="center">
-  <img src="Docs/Assets/debug-view.png" alt="CBL 测试场景：骨架与足端接触探针" width="100%"/>
+  <img src="Docs/Assets/debug-view.png" alt="CBL 测试场景" width="100%"/>
 </p>
 
-<p align="center">
-  <a href="./README.md">English</a>
-  &nbsp;·&nbsp;
-  <strong>简体中文</strong>
-</p>
+CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量内核、Motion Matching 动画运行时和类型化协同层组成。内核负责身体位移；动画运行时负责姿势选择、脚部接触与地面适配；协同层定义两边的所有权、时序与误差账本。
 
-<p align="center">
-  <img alt="language" src="https://img.shields.io/badge/language-C%2B%2B20-blue"/>
-  <img alt="license" src="https://img.shields.io/badge/license-MIT-green"/>
-  <img alt="graphics" src="https://img.shields.io/badge/renderer-OpenGL%203.3%20core-orange"/>
-  <img alt="status" src="https://img.shields.io/badge/kernel-M0%20complete-brightgreen"/>
-</p>
+项目目标：在斜坡、台阶与凹凸地形上提供响应灵敏的角色移动，同时保持回放、回滚与宿主接入的确定性。
 
-> **适用范围**：仓库门面：项目定位、当前进度、文档入口、构建与运行方式。
-> **权威性**：说明性——状态与数字以 [Docs/Testing.md](Docs/Testing.md) 与 [Docs/Roadmap.md](Docs/Roadmap.md) 为准。
-> **状态**：内核 M0 已完成并通过退出门槛；**M1 进行中**——内核缺件（输入归并 / 冲量档 / 运动模式表 / 强制位移通道）与无引擎宿主后端已落地，剩下的可见 Demo 遥测与真实引擎接入见 [Roadmap.md](Docs/Roadmap.md)。
-> **最后核对**：以工作树为准。
-> **相关文档**：文档入口 [Docs/00-index.md](Docs/00-index.md)、术语 [Docs/Glossary.md](Docs/Glossary.md)。
-> **维护约定**：本页只做入口与索引，不复制会随代码变化的数字。
+## 设计
 
-**本页导航**：五分钟上手 · 当前进度 · 文档 · 架构 · 仓库结构 · 构建 · 运行测试场景 · 3D 测试场景 · 调试可视化 · 测试 · 许可证
-
-CBL 是一套引擎无关的 3D 游戏移动内核，建立在一套显式流水线上：
-**状态 → 意图 → 冲量 → 接触门控 → 积分**。位移权（Authority）是一等对象，具备显式的授予、回收与
-叠加操作；每帧的线动量归属、角动量归属、发力权与预算归属，都从 `AuthorityGrant` 读取。
-内核不依赖任何引擎，也完全不触碰图形 API：`Cbl/` 必须在不含引擎的环境下编译并跑完全部测试。
-
-本仓库包含**规范文档**、**C++20 工程框架**、**引擎无关内核**、**参考宿主几何适配器**，
-以及用于观测移动行为的 **3D 测试场景**。内核 M0 已完成并通过退出门槛；**M1 进行中**：
-`Demo/Host/Backend` 已把「输入 → 意图 → 授权 → 探针 → 快照 → 接触 → 扫掠」接成一条可跑的闭环，
-3D 场景里的角色现在由内核驱动位移（见[当前进度](#当前进度)）。
-
-## 五分钟上手
-
-1. **今天已经能跑什么**：定标量化的规范化状态、恒定物理率调度、浮点与定点两条积分器、
-   权威仲裁、接触契约、支撑聚合、接触预算、冲量求解、对等耦合、collide-and-slide、
-   稳定 C ABI，以及参考几何适配器——全部有通过的测试覆盖。
-2. **构建并测试**（Windows，已验证）：`Scripts\build.cmd -Action All`。
-3. **看它动起来**：`Scripts\run-demo.cmd` 打开 3D 测试场景。
-4. **接下来读什么**：[`Docs/00-index.md`](./Docs/00-index.md) 提供阅读路线；
-   [术语表](./Docs/Glossary.md) 解释下文出现的每个缩写。
-
-## 当前进度
-
-内核 M0 已完成并通过退出门槛；**M1 进行中**（内核缺件与无引擎宿主后端已落地）。阶段表、退出门槛与未完成事项见
-[`Docs/Roadmap.md`](./Docs/Roadmap.md)；验收证据与全部实测数字见
-[`Docs/Testing.md`](./Docs/Testing.md)。本页不复制会随代码变化的数字。
-
-## 文档
-
-| 文档 | 内容 | 权威级别 |
+| 层 | 职责 | 代码 |
 |---|---|---|
-| [`CBL架构实现规范.md`](./CBL架构实现规范.md) | 完整规范：分层、数据结构、算法、时序、预算与验收标准 | **规范性** |
-| [`Docs/00-index.md`](./Docs/00-index.md) | 阅读路线、各文档的权威级别、「我想做 X → 读 Y」 | 说明性 |
-| [`Docs/Glossary.md`](./Docs/Glossary.md) | 术语、缩写与量符号 | 约束性 |
-| [`Docs/KernelArchitecture.md`](./Docs/KernelArchitecture.md) | 模块图（`Cbl/Core/…` 加 `Cbl/Math`、`Cbl/Ecs`、`Cbl/Abi`）、依赖方向、不变量、分阶段状态 | 说明性 |
-| [`Docs/NumericModel.md`](./Docs/NumericModel.md) | 量子、三层表示、误差模型、浮点与定点各自的承诺 | 说明性 |
-| [`Docs/EcsContract.md`](./Docs/EcsContract.md) | ECS 三件交付物与硬规则 | 约束性 |
-| [`Docs/Dependencies.md`](./Docs/Dependencies.md) | 依赖白名单、标准化替代、自研点登记、缺陷政策 | 约束性 |
-| [`Docs/HostIntegration.md`](./Docs/HostIntegration.md) | 快照契约、接入步骤、参考适配器、三引擎约定、常见坑 | 说明性 |
-| [`Docs/CAbi.md`](./Docs/CAbi.md) | 稳定 C ABI：自检、错误码、绑定示例、布局契约 | 约束性 |
-| [`Docs/Testing.md`](./Docs/Testing.md) | 运行方式、套件清单、验收矩阵、误差预算实测、CI 作业 | 说明性 |
-| [`Docs/BuildGates.md`](./Docs/BuildGates.md) | 本地 clang-cl 门禁、格式化门禁、消毒器门禁与已知坑 | 说明性 |
-| [`Docs/ImplementationNotes.md`](./Docs/ImplementationNotes.md) | 「规范沉默、实现已定」且被测试锁定的语义 | 约束性 |
-| [`Docs/Roadmap.md`](./Docs/Roadmap.md) | 阶段退出门槛、规范待补条款、未决问题 | 计划性 |
-| [`Docs/PerformanceBudget.md`](./Docs/PerformanceBudget.md) | 宿主侧动画 / 内存预算与测量方法 | 说明性 |
+| Kernel | 规范化状态、权威、接触预算、摩擦、冲量、collide-and-slide | `Cbl/` |
+| Animation | Motion Matching、inertialization、根运动、脚锁、地面重基 | `Anim/`；Demo 适配在 `Demo/src/Animation` |
+| Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`、固定 tick、1 tick 闩锁 | `Cbl/Core/Coupling` 种子 |
 
-## 架构
+内核提供 48 字节量化状态、固定频率调度、带摩擦锥的接触预算、能量投影、回放哈希、C ABI 与 LDF 数据格式。动画运行时采用 36 维 Motion Matching 特征（27 基础 + 9 环境）、确定性 AABB 搜索、inertialization 过渡、两骨脚锁与先埋后抬的地面重基；参考宿主用 `--mm` 启动。协同层由契约、调度与账本组成。
 
-规范层面的流水线是**状态 → 意图 → 冲量 → 接触门控 → 积分**，每帧的位移权从 `AuthorityGrant` 读取。
-模块划分、依赖方向、不变量与分阶段状态见
-[`Docs/KernelArchitecture.md`](./Docs/KernelArchitecture.md)；规范层面的分解见规范 §2。
+## 内核功能
 
-## 仓库结构
+- 确定性接触/冲量内核，固定 60 Hz 物理与整数 tick 调度。
+- 权威授权、优先级仲裁与逐通道门控。
+- 接触预算：法向载荷含坡度余弦、摩擦锥、各向异性摩擦、吸引接触。
+- collide-and-slide：台阶、teleport、支撑帧。
+- 能量预算投影：制动优先。
+- 回放帧、状态哈希、回滚、黄金向量、tick 率矩阵。
+- 稳定 C ABI：C#、GDScript、Rust、引擎插件。
+- LDF：运动模式、转向曲线、冲量档、介质。
 
-```
-Cbl/           引擎无关内核（M0 已完成，无引擎依赖）；包含根就是仓库根
-  Core/        移动控制本体
-    Contacts/  接触契约、快照、探针请求、宿主坐标约定、支撑帧、
-               接触预算、冲量求解、对等耦合、collide-and-slide
-    Locomotion/ 权威授权与仲裁、输入快照
-    Physics/   规范化状态与状态算子、工位层、介质、能量预算、两条积分器
-    Replay/    稳定哈希、状态哈希、回放帧
-    Time/      提交率配置、物理率调度、tick 时钟
-  Math/        量子表、量化、定点算术、标量别名（通用数值，不认识「移动」）
-  Ecs/         组件与系统契约
-  Abi/         稳定 C ABI 门面
-Demo/          参考宿主 + 3D 测试场景：SDL3 + OpenGL 3.3 core + cgltf
-  Host/Geometry/ 参考几何适配器：无 GPU、无第三方的探测与扫掠，由测试与基准共用
-  Assets/      CC0 角色资产与动画库（43 条动画、65 个关节）
-  src/
-    Animation/ 骨骼动画求值
-    Asset/     glTF 2.0 加载为 CPU 侧资产数据
-    Core/      命令行、SDL3 窗口、帧输入、截图、Demo 装配与主循环
-    Debug/     即时模式线绘制器、角色调试视图、ImGui HUD
-    Math/      基于 glm 的向量 / 四元数 / 矩阵别名
-    Render/    网格、顶点布局、着色器、蒙皮模型、PNG 写出
-    Scene/     相机、测试场景、场景碰撞
-    Shaders/   GLSL 源码
-Test/          测试套件（套件清单见 Docs/Testing.md）
-Bench/         内核微基准（CBL_BUILD_BENCH=ON）
-CMake/         共享 CMake 辅助函数与包配置
-Docs/          文档集与文档资源
-Scripts/       构建与运行脚本
-Build/         构建产物（不进版本控制）
-host/          （规划中）unreal / unity / custom 真实引擎适配层
-data/          （规划中）LDF schema 与烘焙工具
-debug/         （规划中）探针视图与回放
-```
+## 动画运行时设计
 
-`host/`、`data/`、`debug/` 下的真实引擎适配层与工具**当前尚不存在**，已标注为规划中。
-`Cbl/` 是会被安装、有 ABI 承诺的内核；`Demo/Host/Geometry` 是参考宿主实现，
-不参与安装，但测试与基准都在用它。
+- 27 维 Motion Matching 数据库、AABB 搜索、inertialization 过渡。
+- 环境特征：2D 足迹椭圆、障碍罚函数、高度提示。
+- 长时程查询：20/40/60 帧未来区间。
+- Learned Motion Matching 压缩：projector、stepper、decompressor。
+- 两骨脚锁：世界锚点与释放规则。
+- 先埋后抬：斜坡、台阶、移动平台。
+- 根运动提取与 1 tick 上行报告。
+
+## 协同层设计
+
+- 类型化下行查询与上行报告：固定容量、量化字段。
+- 1 tick 闩锁、权限模式、残差账本、回退路径。
+- 身体空间高度请求与姿态空间偏移分离。
+
+## 状态
+
+| 部分 | 状态 |
+|---|---|
+| 内核 M0 | 完成；测试与退出门槛通过 |
+| 内核 M1 宿主后端 | `Demo/Host/Backend` 已实现 |
+| 动画采样器 | `Demo/src/Animation/AnimationPlayer` 已实现；可接收运行时外部姿态 |
+| 动画运行时 | `Anim/` 已实现：36 维 MM、AABB、inertialization、脚锁、地面重基、根账本；`--mm` Demo 接入 |
+| 协同契约 | 设计完成；`AnimGaitState` + 1 tick 闩锁种子已实现 |
+
+## 平台
+
+| 平台 | 验证 |
+|---|---|
+| Windows x64 | MSVC；Demo 与内核测试 |
+| Linux x64 | CI；GCC 内核测试 |
+| macOS | CI；clang 内核测试 |
+
+## 环境
+
+| 项 | 版本 |
+|---|---|
+| CMake | 3.24 或更新 |
+| C++ | C++20；Windows 上验证 MSVC 19.51+ |
+| Ninja | 可选；预设使用 |
+| GPU | OpenGL 3.3 core |
+| 网络 | 首次配置需要网络（SDL3、glm、cgltf、stb、ImGui、GoogleTest、CNL、xxHash、glad） |
 
 ## 构建
 
-### 环境要求
+Windows：
 
-| 项 | 说明 |
-|---|---|
-| CMake | 3.24 或更高。`CMakePresets.json` 用 schema 版本 5，其下限正是 3.24，与根 `CMakeLists.txt` 的 `cmake_minimum_required` 一致 |
-| C++ 编译器 | C++20；已验证 MSVC 19.51+，GCC/Clang 预期可用 |
-| Ninja | 可选，但预设使用它 |
-| GPU 驱动 | 支持 OpenGL 3.3 core；用 `--gl auto` 会请求 4.6 并在失败时回退到 3.3 |
-| 网络 | 配置阶段需要一次，用于拉取 Demo 依赖 |
-
-Demo 的第三方依赖在配置阶段拉取，因此首次配置需要几分钟：
-**SDL3**（窗口、输入、GL 上下文）、**glm**（数学）、**cgltf**（glTF 解析）、**stb**（PNG 编码）、
-**Dear ImGui**（调试 HUD）、**GoogleTest**（仅测试），以及两个内核依赖 **CNL**（定标算术）与
-**xxHash**（哈希）。**glad**（OpenGL 加载器）同样不入库：由 Demo 构建在配置期调用上游生成器产出，
-因此需要 Python 3（不需要 pip，也不需要虚拟环境）。仓库不保存任何第三方源码。
-
-### Windows（已验证）
-
-参考机器的工具链装在 Visual Studio BuildTools 内、不在 `PATH` 上，
-因此 `Scripts/build.ps1` 会先导入 `vcvars64` 环境再驱动 CMake：
-
-```cmd
+~~~cmd
 Scripts\build.cmd -Action All
-```
+~~~
 
-`build.cmd` 是个薄包装，用 `-ExecutionPolicy Bypass` 调用 PowerShell——部分机器的执行策略为
-`AllSigned`，会拒绝加载未签名的脚本。该覆盖只作用于这一次进程，不改变系统级策略。
-要直接调用 PowerShell 脚本：
+手动 CMake：
 
-```powershell
-pwsh -ExecutionPolicy Bypass -File Scripts/build.ps1 -Action All
-```
-
-若网络无法访问 GitHub 的 HTTPS，可改走 SSH 拉取依赖。这一点对**首次**配置尤其重要，因为只有
-配置阶段需要联网：
-
-```cmd
-Scripts\build.cmd -Action All -SshGit
-```
-
-git 已配置为「失败而非等待」：传输速率低于 1 KB/s 持续十秒即中止，因此主机不可达会直接报错，
-而不是看起来像卡死。这里选定的仓库地址会存进 `CMakeCache.txt`，后续构建直接复用。
-
-### 手动 CMake
-
-```bash
+~~~bash
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
-```
+~~~
 
-### 配置项
+## 运行 Demo
 
-| 配置项 | 默认值 | 含义 |
-|---|---|---|
-| `CBL_WARNINGS_AS_ERRORS` | `ON` | 把编译器警告提升为错误 |
-| `CBL_DISABLE_EXCEPTIONS` | `ON` | 内核目标关闭 C++ 异常 |
-| `CBL_BUILD_TESTS` | `ON` | 构建测试套件 |
-| `CBL_BUILD_DEMO` | `ON` | 构建 3D 测试场景 |
-| `CBL_BUILD_KERNEL` | `ON` | 构建引擎无关内核库（`CBLKernel`） |
-| `CBL_BUILD_BENCH` | `OFF` | 构建内核微基准（`CBLKernelBench`，需要 `CBL_BUILD_KERNEL`）并注册接触负载 smoke 测试 |
-| `CBL_CHECK_HEADER_SELF_CONTAINMENT` | 预设中为 `ON` | 逐个单独编译公开头文件（手册 2.2.1） |
-| `CBL_INSTALL` | `ON` | 导出 CMake 包配置，供宿主 `find_package(CBL)` |
-| `CBL_DISABLE_RTTI` | `ON` | 在内核目标上关闭 RTTI（手册 5.2） |
-| `CBL_STRICT_FP` | `ON` | 钉死浮点纪律：关闭 FMA 收缩与快速数学 |
-| `CBL_SDL3_REPOSITORY` / `CBL_SDL3_TAG` | HTTPS / `release-3.4.16` | SDL3 源 |
-| `CBL_GOOGLETEST_REPOSITORY` / `CBL_GOOGLETEST_TAG` | HTTPS / `v1.18.0` | GoogleTest 源 |
-| `CBL_CGLTF_REPOSITORY` / `CBL_CGLTF_TAG` | HTTPS / `v1.15` | cgltf 源 |
-| `CBL_GLM_REPOSITORY` / `CBL_GLM_TAG` | HTTPS / `1.0.3` | glm 源 |
-| `CBL_STB_REPOSITORY` / `CBL_STB_TAG` | HTTPS / 固定提交 | stb 源 |
-| `CBL_IMGUI_REPOSITORY` / `CBL_IMGUI_TAG` | HTTPS / `v1.92.9b` | Dear ImGui 源 |
-
-## 运行测试场景
-
-先完成构建（见[构建](#构建)），然后直接启动可执行文件：
-
-```bash
-Build/out/dev/Demo/CBLDemo.exe
-```
-
-或使用便捷启动脚本：它会**先构建再启动**，并转发额外参数，避免源文件改动后仍启动旧的可执行文件。
-
-`run-demo.cmd` **刻意不做配置**：配置阶段要下载依赖，把一次数分钟的下载藏在双击之后看起来
-就像卡死。请先配置一次（`Scripts\build.cmd -Action All -SshGit`），之后启动脚本只负责构建。
-若构建目录尚未配置，它会明确说明并让窗口保持打开。
-
-```cmd
+~~~cmd
 Scripts\run-demo.cmd
-Scripts\run-demo.cmd --anim Sprint_Loop --cam-distance 4
-```
+Build\out\dev\Demo\CBLDemo.exe --anim Sprint_Loop --cam-distance 4
+~~~
 
-可执行文件在构建期就把资产目录写死进去，因此可以从任意工作目录启动。
-SDL3 采用静态链接，除 MSVC 运行库外不需要额外的运行时 DLL。
-
-### 操作
-
-| 输入 | 轨道模式（默认） | 自由模式 |
-|---|---|---|
-| 左键 / 右键拖动 | 绕注视点旋转——拖动期间捕获光标，旋转无上限 | 自由转头 |
-| 中键拖动 | 平移注视点 | — |
-| 滚轮 | 缩放 | 调整飞行速度 |
-| `W` / `A` / `S` / `D` | 驱动角色（相机系方向） | 前 / 左 / 后 / 右（飞相机移动） |
-| `Q` / `E` | — | 下降 / 上升 |
-| `Shift` | — | 加速（3 倍） |
-| `F` | 循环：跟随轨道 → 固定轨道 → 自由模式 → 跟随轨道 | 循环：自由模式 → 跟随轨道 → 固定轨道 |
-| `Esc` | 退出 | 退出 |
-
-切到自由模式时会继承当前眼位与视线方向，因此画面不会跳变；
-切回轨道模式会恢复此前的构图。手感可用 `--look-sensitivity`、`--pan-sensitivity`、`--invert-y` 调整。
-
-**值得一试的动画：** `Walk_Loop`、`Jog_Fwd_Loop`、`Sprint_Loop`、`Crouch_Fwd_Loop`、
-`Jump_Start`、`Jump_Loop`、`Jump_Land`、`Roll`、`Swim_Fwd_Loop`、`Dance_Loop`。
-执行 `--list-anims` 可查看全部 43 条。
-
-| 参数 | 含义 |
+| 输入 | 动作 |
 |---|---|
-| `--width` / `--height` | 窗口尺寸（默认 1280x720） |
-| `--frames <n>` | 渲染 n 帧后退出；`0` 表示持续运行 |
-| `--hidden` | 以隐藏窗口运行（无人值守冒烟验证） |
-| `--no-vsync` | 关闭垂直同步 |
-| `--screenshot <路径>` | 退出前把最后一帧写成 PNG |
-| `--gl <主>.<次>` | 指定 GL 版本；默认 `3.3`；`auto` 表示自 4.6 向下回退 |
-| `--model <路径>` | 载入其它 glTF/GLB 模型 |
-| `--anim <名称>` | 初始动画（默认 `Walk_Loop`）；`none` 保持绑定姿势 |
-| `--anim-speed <倍数>` | 动画播放倍速 |
-| `--list-anims` | 列出模型内全部动画后退出 |
-| `--cam-distance <n>` | 观察距离（默认 9） |
-| `--look-sensitivity <度/像素>` | 旋转灵敏度（默认 0.35） |
-| `--pan-sensitivity <倍率>` | 中键平移灵敏度（默认 1.0） |
-| `--invert-y` | 反转垂直旋转方向 |
-| `--camera-mode <orbit\|fly>` | 初始相机模式（默认 `orbit`） |
-| `--debug <列表>` | 调试可视化，逗号分隔：`skeleton,joints,axes,probes,trails,rays,collision,support,state,all`（见下） |
-| `--no-debug` | 关闭全部调试可视化 |
-| `--debug-depth-test` | 让调试图元参与深度测试（默认画在最上层） |
-| `--auto-walk` | 每帧注入前行输入，配合 `--frames/--hidden` 做无人值守的"角色真的被内核驱动"验收 |
+| 左/右键拖动 | 环绕相机 |
+| 中键拖动 | 平移目标 |
+| 滚轮 | 缩放 |
+| `W/A/S/D` | 驱动角色 |
+| `F` | 切换相机模式 |
+| `Esc` | 退出 |
 
-**调试可视化分项**（运行中也可在 HUD 的「显示」区逐项勾选，改动即时生效）：
+完整控制、参数与调试图层：[Docs/Implementation/Demo.md](Docs/Implementation/Demo.md)。
 
-| 名称 | 内容 |
+## 接入
+
+| 消费者 | 入口 |
 |---|---|
-| `skeleton` / `joints` / `axes` | 骨架线、关节十字、指定关节的姿态坐标轴 |
-| `rays`（等价旧名 `probes`） | 逐脚地面射线与命中点 |
-| `collision` | **内核碰撞代理球**：青色 = 查询半径（物理半径 + 皮肤），橙色 = 脚部物理半径 |
-| `support` | 支撑法线（洋红箭头）与内核快照里的接触点（绿色十字） |
-| `state` | 规范化状态位置（白色十字）与该点的坐标轴 |
-| `trails` | 足端轨迹 |
+| C++ 宿主 | `#include <Cbl/Cbl.h>` |
+| C ABI 宿主 | `#include <Cbl/Abi/CblAbi.h>` |
+| 引擎宿主 | [Docs/HostIntegration.md](Docs/HostIntegration.md) |
 
-HUD 的「内核（M1）」区显示位置、水平速率、着地/支撑质量、接触与扫掠计数、主动/被动冲量与牵引预算
-——用它可以核对"模型、骨架、碰撞代理"三者是否一致。
+## 文档
 
-示例——无人值守抓取一帧动画画面：
-
-```bash
-Build/out/dev/Demo/CBLDemo.exe --frames 50 --hidden --no-vsync --cam-distance 3.4 --screenshot shot.png
-```
-
-## 3D 测试场景
-
-场景全部程序化生成，用途是让后续阶段能真正检验移动行为：
-
-| 地形 | 用途 |
+| 主题 | 文档 |
 |---|---|
-| 四种材质分区（沥青 / 湿滑草地 / 沙地 / 冰面） | 地形牵引混合 α、材质响应（规范 §6.3、§9.6） |
-| 6 级台阶 | 抬步与逐脚地面判定（规范 §9.7） |
-| 斜坡 | 斜坡处理与顺坡重力分量 |
-| 矮墙与立柱 | 跨越与障碍规避 |
-| 高台 | 落地吸收与落差（规范 §12.1） |
-| 窄梁 | 平衡约束（规范 §9.12） |
+| 架构总览 | [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) |
+| 内核 | [Docs/Architecture/Kernel.md](Docs/Architecture/Kernel.md) |
+| 内核规范 | [CBL架构实现规范.md](CBL架构实现规范.md) |
+| 动画运行时 | [Docs/Architecture/Animation.md](Docs/Architecture/Animation.md) |
+| 动画实现 | [Docs/Implementation/AnimationRuntime.md](Docs/Implementation/AnimationRuntime.md) |
+| 协同层 | [Docs/Architecture/Coupling.md](Docs/Architecture/Coupling.md) |
+| 帧管线 | [Docs/Architecture/FramePipeline.md](Docs/Architecture/FramePipeline.md) |
+| 宿主接入 | [Docs/HostIntegration.md](Docs/HostIntegration.md) |
+| C ABI | [Docs/CAbi.md](Docs/CAbi.md) |
+| 测试 | [Docs/Testing.md](Docs/Testing.md) |
+| 调研 | [Docs/Research/README.md](Docs/Research/README.md) |
+| 内核数学审计 | [Docs/Research/kernel-math-audit.md](Docs/Research/kernel-math-audit.md) |
+| 动画场景与已知问题 | [Docs/Research/animation-industry-bugs.md](Docs/Research/animation-industry-bugs.md) |
+| 路线图 | [Docs/Roadmap.md](Docs/Roadmap.md) |
 
-场景同时登记了一份最小碰撞表示（地面分区 + 轴对齐盒体），
-使足端探针能够向下投射射线并回报命中点、法线与表面材质。
+完整文档索引：[Docs/README.md](Docs/README.md)。
 
-## 调试可视化
+## 仓库布局
 
-角色调试视图是动画接口（规范 §13.1）的观测面：足端探针对应逐脚接触标志，
-探针命中点即着力点，探测到的平面即逐脚地面平面；
-足端轨迹则是脚滑健康度指标（规范 §13.6）的雏形。
-
-| 元素 | 说明 |
+| 路径 | 内容 |
 |---|---|
-| 骨架 | 65 段骨骼，青色，跟随动画姿态 |
-| 关节 | 65 个黄色十字 |
-| 姿态轴 | 可选，只画在关键节点（`root`、`pelvis`、`spine_03`、`Head`、`ball_l/r`） |
-| 足端探针 | 自 `ball_l`/`ball_r` 向下 0.8 m 射线；命中点十字、按材质着色的射线与法线箭头；未命中画红线 |
-| 足端轨迹 | 每足 360 点环形缓冲（约 6 秒 @60fps） |
+| `Cbl/` | 引擎解耦内核库；安装目标 |
+| `Anim/` | 引擎解耦动画运行时：数据库、搜索、姿态、脚锁、地面重基 |
+| `Bridge/` | MotionReport → AnimGaitState 协同桥 |
+| `Cbl/Core/Contacts` | 快照、探针、支撑、预算、求解、slide |
+| `Cbl/Core/Locomotion` | 权威、输入归并、意图、冲量档 |
+| `Cbl/Core/Physics` | 状态、工位层、介质、能量、积分器 |
+| `Cbl/Core/Coupling` | Gait state、闩锁、姿态偏移账 |
+| `Cbl/Math` | 量子、量化、定点算术 |
+| `Cbl/Abi` | 稳定 C ABI 门面 |
+| `Demo/` | 参考宿主与 3D 测试场景 |
+| `Test/` | 内核、验收、宿主、框架测试 |
+| `Bench/` | 内核微基准 |
+| `Docs/` | 文档 |
+| `Scripts/` | 构建、运行、格式、规范检查脚本 |
 
 ## 测试
 
-```bash
-ctest --test-dir Build/out/dev --output-on-failure
-```
+~~~cmd
+Scripts\build.cmd -Action Test
+~~~
 
-测试分两半。一半是工具链与编码规范门禁（C++20 语言级别、固定宽度整数尺寸、紧凑数据块布局、
-以 `std::optional` 作为可恢复错误通道、带显式底层类型的强类型枚举）；另一半覆盖整个内核：
-量化与误差上界、规范化状态不变量、恒定物理率调度、能量预算投影、逐项精确分解 + 梯形位移、
-组件与系统契约、存储无关一致性、回放 / 回滚确定性、宿主侧端到端一致性，以及黄金向量回归锁。
+套件、验收矩阵与实测：[Docs/Testing.md](Docs/Testing.md)。
 
-**套件清单、验收矩阵、误差预算实测与 CI 作业都在 [`Docs/Testing.md`](./Docs/Testing.md)**；
-用例条数请读 `ctest -N` 的输出，不写死在文档里。本地门禁（MSVC、clang-cl、clang-format、消毒器）
-与已知坑见 [`Docs/BuildGates.md`](./Docs/BuildGates.md)。
-
-## 许可证
+## 许可
 
 [MIT](./LICENSE) © 2026 Saikel-Orado-Liu aka GameGeek-Saikel

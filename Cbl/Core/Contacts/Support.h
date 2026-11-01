@@ -52,8 +52,17 @@ namespace Cbl::Kernel::Contacts
     {
         SupportReaction Reaction{SupportReaction::Impulse};
 
-        /** 显式保留字段：占据 @c Reaction（1 字节）与 @c MaxSlopeCosRaw（2 字节对齐）之间的 1 字节对齐空洞。 */
-        std::uint8_t Reserved0{0U};
+        /**
+         * **法向力由运动学需求给出**（规范 §9.4 统一接触法则）：
+         *
+         * @c 0（默认）= 旧口径：法向托底 = 预算份额 @c m·g·cosθ，竖直账靠摩擦的竖直分量偶然闭合
+         * （静止成立、移动即破）。
+         * @c 1 = 新口径：法向由竖直恒等式 @c λ·n_z + β_z = m_k·(g·dt − v_z) 反解，移动时也自洽。
+         *
+         * 语义变更（契约级）：@c NormalForceRaw 从"力"降级为"分配权重 + 预算上限"。
+         * 原为 @c Reserved0（占 @c Reaction 与 @c MaxSlopeCosRaw 之间的 1 字节对齐空洞），布局不变。
+         */
+        std::uint8_t NormalFromKinematics{0U};
 
         /**
          * 可站立坡度的最大余弦，Q0.15（设计期给定）。
@@ -79,7 +88,7 @@ namespace Cbl::Kernel::Contacts
 
     static_assert(Math::HasSizeAndAlign<SupportPolicy, 24U, 4U>(), "支撑策略必须是 24 字节，按 4 字节对齐");
     static_assert(offsetof(SupportPolicy, Reaction) == 0U, "字段偏移被冻结");
-    static_assert(offsetof(SupportPolicy, Reserved0) == 1U, "字段偏移被冻结");
+    static_assert(offsetof(SupportPolicy, NormalFromKinematics) == 1U, "字段偏移被冻结");
     static_assert(offsetof(SupportPolicy, MaxSlopeCosRaw) == 2U, "字段偏移被冻结");
     static_assert(offsetof(SupportPolicy, MaxStepHeight) == 4U, "字段偏移被冻结");
     static_assert(offsetof(SupportPolicy, SkinWidth) == 8U, "字段偏移被冻结");
@@ -379,12 +388,28 @@ namespace Cbl::Kernel::Contacts
 
         /** 显式保留字段：占据 40 字节处的尾对齐空洞（结构含指针，按 8 字节对齐 ⇒ 尾 4 字节原为隐式填充）。 */
         std::uint32_t Reserved4{0U};
+
+        /** **C2**：逐材质第二摩擦系数 μ₂（Q0.15）的元素个数；与 @ref MaterialFrictionRaw 同索引域。 */
+        std::uint32_t MaterialFrictionSecondaryCount{0U};
+
+        /** **C2**：逐材质摩擦主轴的元素个数（= 材质数 × 3，行主序 X/Y/Z）。 */
+        std::uint32_t MaterialGrainAxisCount{0U};
+
+        /** **C2**：逐材质 μ₂ 表；空 = 全部各向同性（默认，行为与旧版逐位相同）。 */
+        const std::uint16_t* MaterialFrictionSecondaryRaw{nullptr};
+
+        /** **C2**：逐材质主轴表（Q0.15 ×3 行主序）；空 = 未给出。 */
+        const std::int16_t* MaterialGrainAxisRaw{nullptr};
     };
 
-    static_assert(sizeof(SupportContext) == 40U, "支撑上下文必须是 40 字节");
+    static_assert(sizeof(SupportContext) == 64U, "支撑上下文必须是 64 字节");
     static_assert(offsetof(SupportContext, MaterialFrictionCount) == 20U, "字段偏移被冻结");
     static_assert(offsetof(SupportContext, HasActorVelocity) == 32U, "字段偏移被冻结");
     static_assert(offsetof(SupportContext, Reserved4) == 36U, "字段偏移被冻结");
+    static_assert(offsetof(SupportContext, MaterialFrictionSecondaryCount) == 40U, "字段偏移被冻结");
+    static_assert(offsetof(SupportContext, MaterialGrainAxisCount) == 44U, "字段偏移被冻结");
+    static_assert(offsetof(SupportContext, MaterialFrictionSecondaryRaw) == 48U, "字段偏移被冻结");
+    static_assert(offsetof(SupportContext, MaterialGrainAxisRaw) == 56U, "字段偏移被冻结");
     static_assert(Math::IsPodContract<SupportContext>(), "支撑上下文必须可平凡复制且标准布局");
 
     /**

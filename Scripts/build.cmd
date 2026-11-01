@@ -11,7 +11,12 @@ rem
 rem All arguments are forwarded to build.ps1, for example:
 rem   scripts\build.cmd -Action All -SshGit
 setlocal
-pwsh -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" %*
+rem Prefer PowerShell 7 (pwsh); Windows PowerShell is the fallback so run-demo.cmd
+rem still works on a machine that only has the built-in Windows PowerShell.
+set "PS_EXE=pwsh"
+where pwsh >nul 2>&1
+if errorlevel 1 set "PS_EXE=powershell"
+"%PS_EXE%" -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" %*
 if errorlevel 1 (
   rem Keep the console open so the error can be read when launched by double click.
   rem Callers that show their own message set CBL_NO_PAUSE first.

@@ -31,6 +31,7 @@
 
 // ---- Contacts：接触契约、快照、支撑、预算、求解、对等耦合与包含层滑动 ----
 #include <Cbl/Core/Contacts/Budget.h>
+#include <Cbl/Core/Contacts/Equilibrium.h>
 #include <Cbl/Core/Contacts/HostConvention.h>
 #include <Cbl/Core/Contacts/Peer.h>
 #include <Cbl/Core/Contacts/ProbeRequest.h>
@@ -48,6 +49,13 @@
 #include <Cbl/Core/Locomotion/InputSnapshot.h>
 #include <Cbl/Core/Locomotion/Intent.h>
 #include <Cbl/Core/Locomotion/LocomotionPattern.h>
+
+// ---- Coupling：协同层（上行量化快照 + 1 帧闩锁 + 姿态偏移账，规范 §2.1 / §13.3）----
+#include <Cbl/Core/Coupling/Coupling.h>
+#include <Cbl/Core/Coupling/FootSlip.h>
+
+// ---- Data：LDF 移动描述格式（schema + 加载期校验 + 二进制烘焙，规范 §15.4）----
+#include <Cbl/Core/Data/Ldf.h>
 
 // ---- Replay：稳定哈希与回放帧 ----
 #include <Cbl/Core/Replay/HashBytes.h>

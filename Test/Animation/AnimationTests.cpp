@@ -1,0 +1,642 @@
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file AnimationTests.cpp
+ * @brief 动画运行时核心：数据库、搜索、过渡、脚锁、重基、根账本与调度。
+ */
+
+#include <Cbl/Tests/AnimationFixtures.h>
+
+#include <Anim/Anim.h>
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <limits>
+#include <vector>
+
+namespace
+{
+    using namespace Cbl::Anim;
+    using namespace Cbl::Tests;
+
+    [[nodiscard]] bool AllFinite(const std::array<float, MotionFeatureCount>& InFeatures) noexcept
+    {
+        for (const float value : InFeatures)
+        {
+            if (!std::isfinite(value))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    [[nodiscard]] Vec3 FootReferenceForTest(const Pose& InPose, const FootDefinition& InFoot) noexcept
+    {
+        return (InPose.JointPosition(InFoot.Toe) + InPose.JointPosition(InFoot.Heel)) * 0.5F;
+    }
+
+    [[nodiscard]] std::uint32_t FindSupportFrame(const MotionDatabase& InDatabase, std::uint32_t InFoot) noexcept
+    {
+        for (std::uint32_t frame{0U}; frame < InDatabase.FrameCount(); ++frame)
+        {
+            const MotionFrame& motion{InDatabase.Frames[frame]};
+            if ((InFoot < motion.FootCount) && (motion.Feet[InFoot].Phase == FootPhase::Support))
+            {
+                return frame;
+            }
+        }
+        return 0U;
+    }
+}  // namespace
+
+TEST(AnimationDatabase, BuildsFeaturesAndCoverage)
+{
+    MotionDatabase database{};
+    const DatabaseBuildResult result = BuildAnimationDatabase(database);
+    ASSERT_TRUE(result.Success) << result.Error;
+    EXPECT_TRUE(database.IsValid());
+    EXPECT_GT(database.FrameCount(), 100U);
+    EXPECT_EQ(database.Clips.size(), 3U);
+    EXPECT_EQ(database.Coverage.size(), 3U);
+    EXPECT_FALSE(database.Boxes16.empty());
+    EXPECT_FALSE(database.Boxes64.empty());
+    for (const MotionFrame& frame : database.Frames)
+    {
+        EXPECT_TRUE(AllFinite(frame.Features));
+        EXPECT_EQ(frame.Local.size(), database.SkeletonData.Joints.size());
+    }
+}
+
+TEST(AnimationDatabase, SaveLoadRoundTrip)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    std::filesystem::create_directories("Build/animcheck");
+    const char* path{"Build/animcheck/anim_test.cblmm"};
+    ASSERT_TRUE(database.Save(path));
+
+    MotionDatabase loaded{};
+    ASSERT_TRUE(loaded.Load(path));
+    EXPECT_EQ(loaded.FrameCount(), database.FrameCount());
+    EXPECT_EQ(loaded.Clips.size(), database.Clips.size());
+    EXPECT_EQ(loaded.Coverage.size(), database.Coverage.size());
+    EXPECT_FALSE(loaded.Boxes16.empty());
+    for (std::uint32_t frame{0U}; frame < database.FrameCount(); ++frame)
+    {
+        for (std::uint32_t feature{0U}; feature < MotionFeatureCount; ++feature)
+        {
+            EXPECT_FLOAT_EQ(loaded.Frames[frame].Features[feature], database.Frames[frame].Features[feature]);
+        }
+    }
+
+    const char* badPath{"Build/animcheck/anim_bad.cblmm"};
+    std::FILE* bad{std::fopen(badPath, "wb")};
+    ASSERT_NE(bad, nullptr);
+    (void)std::fwrite("bad", 1U, 3U, bad);
+    (void)std::fclose(bad);
+    MotionDatabase rejected{};
+    EXPECT_FALSE(rejected.Load(badPath));
+}
+
+TEST(AnimationDatabase, InPlaceFacingSeparatesRootDirection)
+{
+    const Cbl::Anim::Skeleton skeleton{MakeAnimationSkeleton()};
+    Cbl::Anim::ClipData strafe{
+        MakeAnimationClip(skeleton,
+                          "StrafeRight",
+                          1.0F,
+                          0.10F,
+                          0.10F,
+                          ToMask(ClipTag::Walk) | ToMask(ClipTag::Loop) | ToMask(ClipTag::StrafeRight),
+                          false)};
+    strafe.InPlaceSpeedMps = 1.0F;
+    strafe.InPlaceDirection = Vec3{1.0F, 0.0F, 0.0F};
+    strafe.InPlaceFacing = Vec3{0.0F, 0.0F, 1.0F};
+
+    Cbl::Anim::MotionDatabase database{};
+    ASSERT_TRUE(
+        Cbl::Anim::DatabaseBuilder::Build(skeleton, {strafe}, Cbl::Anim::DatabaseBuildOptions{}, database).Success);
+    ASSERT_GT(database.FrameCount(), 0U);
+    const MotionFrame& frame{database.Frames[10U]};
+    EXPECT_GT(frame.Features[4], 0.10F);
+    EXPECT_NEAR(frame.Features[5], 0.0F, 0.05F);
+    // 轨迹方向特征必须是“角色朝向”，不能是位移方向；否则侧移片段在查询侧
+    // 永远匹配不上朝向特征，八向 Walk 会退化成三个前向片段。
+    EXPECT_NEAR(frame.Features[6], 0.0F, 1.0e-3F);
+    EXPECT_NEAR(frame.Features[7], 1.0F, 1.0e-3F);
+    EXPECT_GT(frame.RootDelta.X, 0.0F);
+    EXPECT_NEAR(YawFromDirection(Rotate(frame.RootRotation, Vec3{0.0F, 0.0F, 1.0F})), 0.0F, 1.0e-3F);
+}
+
+TEST(AnimationDatabase, InPlaceFootFeaturesStayInModelSpace)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    for (const MotionFrame& frame : database.Frames)
+    {
+        const Pose pose{PoseFromFrame(database, frame.FrameIndex + database.Clips[frame.ClipIndex].FirstFrame)};
+        for (std::uint32_t foot{0U}; foot < 2U; ++foot)
+        {
+            const Vec3 reference{FootReferenceForTest(pose, database.SkeletonData.Feet[foot])};
+            const std::uint32_t base{12U + (foot * 6U)};
+            EXPECT_NEAR(frame.Features[base + 0U], reference.X, 1.0e-3F);
+            EXPECT_NEAR(frame.Features[base + 1U], reference.Y, 1.0e-3F);
+            EXPECT_NEAR(frame.Features[base + 2U], reference.Z, 1.0e-3F);
+        }
+    }
+}
+
+TEST(AnimationSearch, AabbMatchesBruteForce)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    MotionSearch search{};
+    const MotionQuery query{MakeFlatQuery(1U, 1.5F)};
+    Pose pose{PoseFromFrame(database, 0U)};
+    PoseHistory history{};
+    history.Initialize(8U, database.SkeletonData.Joints.size());
+    history.Push(pose);
+    const QueryFeatures features{search.ExtractQueryFeatures(database, query, pose, history, 1.0F / 60.0F)};
+    ASSERT_TRUE(features.Valid);
+
+    SearchConfig brute{};
+    brute.Mode = SearchMode::BruteForce;
+    SearchConfig aabb{};
+    aabb.Mode = SearchMode::Aabb;
+    const SearchResult bruteResult{search.Search(database, query, features, 0U, brute)};
+    const SearchResult aabbResult{search.Search(database, query, features, 0U, aabb)};
+    EXPECT_EQ(bruteResult.BestFrame, aabbResult.BestFrame);
+    EXPECT_NEAR(bruteResult.BestCost, aabbResult.BestCost, 1.0e-3F);
+}
+
+TEST(AnimationSearch, EnvironmentPenaltyChangesCost)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    MotionSearch search{};
+    MotionQuery query{MakeFlatQuery(1U, 1.5F)};
+    Pose pose{PoseFromFrame(database, 0U)};
+    PoseHistory history{};
+    history.Initialize(8U, database.SkeletonData.Joints.size());
+    history.Push(pose);
+    const QueryFeatures features{search.ExtractQueryFeatures(database, query, pose, history, 1.0F / 60.0F)};
+    ASSERT_TRUE(features.Valid);
+    SearchConfig config{};
+    config.Mode = SearchMode::BruteForce;
+    const float baseCost{search.ComputeCost(database, query, features, 0U, config)};
+    SearchConfig longConfig{config};
+    longConfig.LongHorizon = true;
+    longConfig.LongHorizonDepth = 3U;
+    const float longCost{search.ComputeCost(database, query, features, 0U, longConfig)};
+    EXPECT_TRUE(std::isfinite(longCost));
+    EXPECT_GE(longCost, baseCost);
+
+    query.Environment[0].Center = Vec3{0.0F, 0.9F, 0.45F};
+    query.Environment[0].Radii = Vec2{0.35F, 0.35F};
+    query.Environment[0].HeightMin = 0.0F;
+    query.Environment[0].HeightMax = 1.8F;
+    query.Environment[0].Confidence = 1.0F;
+    query.EnvironmentCount = 1U;
+    const float blockedCost{search.ComputeCost(database, query, features, 0U, config)};
+    EXPECT_GT(blockedCost, baseCost);
+
+    query.Environment[0].HeightMin = 1.2F;
+    query.Environment[0].HeightMax = 1.4F;
+    const float ceilingCost{search.ComputeCost(database, query, features, 0U, config)};
+    EXPECT_GT(ceilingCost, baseCost);
+}
+
+TEST(AnimationSearch, LongHorizonBeamProducesFiniteSelection)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    MotionSearch search{};
+    MotionQuery query{MakeFlatQuery(1U, 1.5F)};
+    Pose pose{PoseFromFrame(database, 0U)};
+    PoseHistory history{};
+    history.Initialize(8U, database.SkeletonData.Joints.size());
+    history.Push(pose);
+    const QueryFeatures features{search.ExtractQueryFeatures(database, query, pose, history, 1.0F / 60.0F)};
+    ASSERT_TRUE(features.Valid);
+
+    SearchConfig config{};
+    config.Mode = SearchMode::BruteForce;
+    config.LongHorizon = true;
+    config.LongHorizonDepth = 2U;
+    config.LongHorizonBeam = 4U;
+    config.IgnoreSurroundingFrames = 0U;
+    const SearchResult result{search.Search(database, query, features, 0U, config)};
+    EXPECT_TRUE(std::isfinite(result.BestCost));
+    EXPECT_LT(result.BestFrame, database.FrameCount());
+    EXPECT_GT(result.EvaluatedFrames, 0U);
+}
+
+TEST(AnimationSearch, RequiredTagsForceTaggedSelection)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    ASSERT_GT(database.FrameCount(), 30U);
+    database.Frames[30].Tags |= ToMask(ClipTag::TurnRight);
+
+    MotionSearch search{};
+    MotionQuery query{MakeFlatQuery(1U, 0.0F)};
+    Pose pose{PoseFromFrame(database, 0U)};
+    PoseHistory history{};
+    history.Initialize(8U, database.SkeletonData.Joints.size());
+    history.Push(pose);
+    const QueryFeatures features{search.ExtractQueryFeatures(database, query, pose, history, 1.0F / 60.0F)};
+    ASSERT_TRUE(features.Valid);
+
+    SearchConfig config{};
+    config.Mode = SearchMode::BruteForce;
+    config.RequiredTags = ToMask(ClipTag::TurnRight);
+    const SearchResult result{search.Search(database, query, features, 0U, config)};
+    EXPECT_EQ(result.BestFrame, 30U);
+    EXPECT_TRUE(result.Switched);
+}
+
+TEST(AnimationTransition, InertializationIsContinuousThenDecays)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    Pose oldPose{PoseFromFrame(database, 0U)};
+    Pose newPose{PoseFromFrame(database, database.FrameCount() / 2U)};
+    Inertialization transition{};
+    transition.Initialize(database.SkeletonData.Joints.size());
+    InertializationConfig config{};
+    transition.Begin(oldPose, nullptr, newPose, nullptr, 1.0F / 60.0F, config);
+    ASSERT_TRUE(transition.IsActive());
+
+    Pose applied{newPose};
+    transition.Apply(applied);
+    for (std::size_t joint{0U}; joint < applied.Local.size(); ++joint)
+    {
+        EXPECT_NEAR(applied.Local[joint].Translation.X, oldPose.Local[joint].Translation.X, 1.0e-4F);
+        EXPECT_NEAR(applied.Local[joint].Translation.Y, oldPose.Local[joint].Translation.Y, 1.0e-4F);
+        EXPECT_NEAR(applied.Local[joint].Translation.Z, oldPose.Local[joint].Translation.Z, 1.0e-4F);
+    }
+
+    Pose before{newPose};
+    transition.Apply(before);
+    transition.Advance(1.0F / 60.0F, config);
+    Pose after{newPose};
+    transition.Apply(after);
+    float beforeDistance{0.0F};
+    float afterDistance{0.0F};
+    for (std::size_t joint{0U}; joint < before.Local.size(); ++joint)
+    {
+        beforeDistance =
+            std::max(beforeDistance, Length(before.Local[joint].Translation - newPose.Local[joint].Translation));
+        afterDistance =
+            std::max(afterDistance, Length(after.Local[joint].Translation - newPose.Local[joint].Translation));
+    }
+    EXPECT_LT(afterDistance, beforeDistance + 1.0e-4F);
+    for (int tick{0}; (tick < 600) && transition.IsActive(); ++tick)
+    {
+        transition.Advance(1.0F / 60.0F, config);
+    }
+    EXPECT_FALSE(transition.IsActive());
+}
+
+TEST(AnimationTransition, SetBlendMatchesSourceAndTarget)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    const Pose source{PoseFromFrame(database, 0U)};
+    const Pose target{PoseFromFrame(database, database.FrameCount() / 2U)};
+    Inertialization transition{};
+    transition.Initialize(database.SkeletonData.Joints.size());
+
+    transition.SetBlend(source, target, 0.0F);
+    Pose atSource{target};
+    transition.Apply(atSource);
+    for (std::size_t joint{0U}; joint < atSource.Local.size(); ++joint)
+    {
+        EXPECT_NEAR(atSource.Local[joint].Translation.X, source.Local[joint].Translation.X, 1.0e-4F);
+        EXPECT_NEAR(atSource.Local[joint].Translation.Y, source.Local[joint].Translation.Y, 1.0e-4F);
+        EXPECT_NEAR(atSource.Local[joint].Translation.Z, source.Local[joint].Translation.Z, 1.0e-4F);
+    }
+
+    transition.SetBlend(source, target, 1.0F);
+    Pose atTarget{target};
+    transition.Apply(atTarget);
+    for (std::size_t joint{0U}; joint < atTarget.Local.size(); ++joint)
+    {
+        EXPECT_NEAR(atTarget.Local[joint].Translation.X, target.Local[joint].Translation.X, 1.0e-4F);
+        EXPECT_NEAR(atTarget.Local[joint].Translation.Y, target.Local[joint].Translation.Y, 1.0e-4F);
+        EXPECT_NEAR(atTarget.Local[joint].Translation.Z, target.Local[joint].Translation.Z, 1.0e-4F);
+    }
+}
+
+TEST(AnimationTransition, DoesNotDropVisibleOffsetAtMaxDuration)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    const Pose oldPose{PoseFromFrame(database, 0U)};
+    const Pose newPose{PoseFromFrame(database, database.FrameCount() / 2U)};
+    Inertialization transition{};
+    transition.Initialize(database.SkeletonData.Joints.size());
+    InertializationConfig config{};
+    config.HalfLifeSeconds = 0.18F;
+    config.MaxDurationSeconds = 0.10F;
+    config.IgnoreDeficit = true;
+    transition.Begin(oldPose, nullptr, newPose, nullptr, 1.0F / 60.0F, config);
+    ASSERT_TRUE(transition.IsActive());
+    for (int tick{0}; tick < 18; ++tick)
+    {
+        transition.Advance(1.0F / 60.0F, config);
+    }
+    // 0.30 s 已超过 MaxDurationSeconds；只要偏移还可见，就不能硬 Reset。
+    EXPECT_TRUE(transition.IsActive());
+}
+
+TEST(AnimationFootLock, DisabledPlantKeepsFootReports)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    Pose pose{PoseFromFrame(database, 0U)};
+    const MotionFrame& frame{database.Frames[0U]};
+    FootLockSolver solver{};
+    solver.Initialize(2U);
+    std::array<FootReport, MaxFeet> reports{};
+    std::uint32_t footCount{0U};
+    solver.Tick(pose,
+                database.SkeletonData,
+                frame,
+                MakeFlatQuery(1U, 0.0F),
+                1.0F / 60.0F,
+                true,
+                true,
+                FootLockConfig{},
+                reports,
+                footCount,
+                false);
+    EXPECT_EQ(footCount, 2U);
+    EXPECT_EQ(reports[0].LockPhase, FootLockPhase::Swing);
+    EXPECT_EQ(reports[1].LockPhase, FootLockPhase::Swing);
+    EXPECT_FALSE(solver.GetState(0U).HasAnchor);
+}
+
+TEST(AnimationFootLock, ClampsFarIkTarget)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    Pose pose{PoseFromFrame(database, 0U)};
+    const FootDefinition& foot{database.SkeletonData.Feet[0]};
+    const Vec3 hip{pose.JointPosition(foot.Hip)};
+    bool clamped{false};
+    EXPECT_TRUE(
+        SolveTwoBoneIk(pose, database.SkeletonData, foot, hip + Vec3{2.0F, 0.0F, 0.0F}, FootLockConfig{}, &clamped));
+    EXPECT_TRUE(clamped);
+}
+
+TEST(AnimationFootLock, PlantsAndReleases)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    const std::uint32_t frameIndex{FindSupportFrame(database, 0U)};
+    const MotionFrame& frame{database.Frames[frameIndex]};
+    ASSERT_EQ(frame.Feet[0].Phase, FootPhase::Support);
+    Pose pose{PoseFromFrame(database, frameIndex)};
+    FootLockSolver solver{};
+    solver.Initialize(2U);
+    FootLockConfig config{};
+    config.MaxReachScale = 0.999F;
+    MotionQuery query{MakeFlatQuery(1U, 1.0F)};
+    std::array<FootReport, MaxFeet> reports{};
+    std::uint32_t footCount{0U};
+    solver.Tick(pose, database.SkeletonData, frame, query, 1.0F / 60.0F, true, true, config, reports, footCount);
+    EXPECT_EQ(footCount, 2U);
+    EXPECT_EQ(reports[0].LockPhase, FootLockPhase::Planted);
+    EXPECT_EQ(solver.GetState(0U).Phase, FootLockPhase::Planted);
+
+    query.Grounded = 0U;
+    solver.Tick(pose, database.SkeletonData, frame, query, 1.0F / 60.0F, false, false, config, reports, footCount);
+    EXPECT_EQ(reports[0].LockPhase, FootLockPhase::Release);
+    EXPECT_EQ(reports[0].Release, ReleaseReason::SupportLost);
+}
+
+TEST(AnimationFootLock, WorldAnchorStaysFixedWhenCharacterMoves)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    const std::uint32_t frameIndex{FindSupportFrame(database, 0U)};
+    const MotionFrame& frame{database.Frames[frameIndex]};
+    Pose pose{PoseFromFrame(database, frameIndex)};
+    FootLockSolver solver{};
+    solver.Initialize(2U);
+    MotionQuery query{MakeFlatQuery(1U, 1.0F)};
+    std::array<FootReport, MaxFeet> reports{};
+    std::uint32_t footCount{0U};
+    solver.Tick(
+        pose, database.SkeletonData, frame, query, 1.0F / 60.0F, true, false, FootLockConfig{}, reports, footCount);
+    ASSERT_TRUE(solver.GetState(0U).HasAnchor);
+    const Vec3 firstAnchor{solver.GetState(0U).AnchorWorld};
+    const Vec3 firstModelAnchor{solver.GetState(0U).Anchor};
+
+    query.Position.X += 0.10F;
+    query.Tick = 2U;
+    solver.Tick(
+        pose, database.SkeletonData, frame, query, 1.0F / 60.0F, false, false, FootLockConfig{}, reports, footCount);
+    ASSERT_TRUE(solver.GetState(0U).HasAnchor);
+    const Vec3 secondAnchor{solver.GetState(0U).AnchorWorld};
+    EXPECT_NEAR(secondAnchor.X, firstAnchor.X, 1.0e-4F);
+    EXPECT_NEAR(secondAnchor.Y, firstAnchor.Y, 1.0e-4F);
+    EXPECT_NEAR(secondAnchor.Z, firstAnchor.Z, 1.0e-4F);
+    EXPECT_NEAR(solver.GetState(0U).Anchor.X, firstModelAnchor.X - 0.10F, 0.02F);
+}
+
+TEST(AnimationGroundRebase, FlatAndSlopeStayOutOfGround)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    const std::uint32_t frameIndex{FindSupportFrame(database, 0U)};
+    const MotionFrame& frame{database.Frames[frameIndex]};
+    Pose pose{PoseFromFrame(database, frameIndex)};
+    GroundRebaseSolver rebase{};
+    GroundRebaseConfig config{};
+    MotionQuery query{MakeFlatQuery(1U, 1.0F)};
+    GroundRebaseResult result{};
+    rebase.Apply(pose, database.SkeletonData, frame, query, false, config, result);
+    EXPECT_LT(std::fabs(result.RootOffset), 0.01F);
+    for (const FootDefinition& foot : database.SkeletonData.Feet)
+    {
+        const Vec3 reference{FootReferenceForTest(pose, foot)};
+        EXPECT_GE(reference.Y, FixtureGroundHeight - config.Skin - 0.001F);
+    }
+
+    MotionQuery slope{MakeFlatQuery(2U, 1.0F)};
+    for (std::uint32_t index{0U}; index < slope.SupportCount; ++index)
+    {
+        slope.Supports[index].Normal = Normalize(Vec3{0.0F, 1.0F, 0.35F});
+    }
+    Pose slopePose{PoseFromFrame(database, frameIndex)};
+    GroundRebaseResult slopeResult{};
+    rebase.Apply(slopePose, database.SkeletonData, frame, slope, false, config, slopeResult);
+    EXPECT_TRUE(std::isfinite(slopeResult.RootOffset));
+    EXPECT_TRUE(std::isfinite(slopePose.JointPosition(database.SkeletonData.RootJoint).Y));
+}
+
+TEST(AnimationRuntime, StopsAtIdleAndIsDeterministic)
+{
+    MotionDatabase first{};
+    ASSERT_TRUE(BuildAnimationDatabase(first).Success);
+    MotionDatabase second{first};
+
+    RuntimeConfig config{};
+    config.SearchRateHz = 30.0F;
+    MotionRuntime runtimeA{};
+    MotionRuntime runtimeB{};
+    ASSERT_TRUE(runtimeA.Initialize(std::move(first), config));
+    ASSERT_TRUE(runtimeB.Initialize(std::move(second), config));
+
+    bool sawTransition{false};
+    for (int tick{0}; tick < 420; ++tick)
+    {
+        const float speed{(tick < 240) ? 1.5F : 0.0F};
+        MotionQuery query{MakeFlatQuery(static_cast<std::uint64_t>(tick), speed)};
+        runtimeA.Tick(query, 1.0F / 60.0F);
+        runtimeB.Tick(query, 1.0F / 60.0F);
+        sawTransition =
+            sawTransition || (runtimeA.GetReport().TransitionActive && (runtimeA.GetReport().TransitionWeight > 0.0F));
+        const MotionReport& reportA{runtimeA.GetReport()};
+        const MotionReport& reportB{runtimeB.GetReport()};
+        ASSERT_EQ(reportA.SelectedFrame, reportB.SelectedFrame) << tick;
+        ASSERT_EQ(reportA.SelectedClip, reportB.SelectedClip) << tick;
+        ASSERT_FLOAT_EQ(reportA.FrameTime, reportB.FrameTime) << tick;
+        ASSERT_FLOAT_EQ(reportA.Cost, reportB.Cost) << tick;
+        ASSERT_TRUE(std::isfinite(reportA.Cost));
+        ASSERT_TRUE(std::isfinite(reportA.FrameTime));
+    }
+    EXPECT_EQ(runtimeA.GetReport().SelectedClip, 0U);
+    EXPECT_TRUE(sawTransition);
+    EXPECT_TRUE(HasQualityFlag(runtimeA.GetReport().QualityFlags, QualityFlag::NoDatabase) == false);
+}
+
+TEST(AnimationRuntime, FootLockDoesNotChangeSearchSelection)
+{
+    MotionDatabase first{};
+    ASSERT_TRUE(BuildAnimationDatabase(first).Success);
+    MotionDatabase second{first};
+
+    RuntimeConfig lockedConfig{};
+    lockedConfig.SearchRateHz = 30.0F;
+    lockedConfig.EnableFootLock = true;
+    lockedConfig.EnableGroundRebase = false;
+    lockedConfig.EnableRootLedger = false;
+    RuntimeConfig unlockedConfig{lockedConfig};
+    unlockedConfig.EnableFootLock = false;
+
+    MotionRuntime locked{};
+    MotionRuntime unlocked{};
+    ASSERT_TRUE(locked.Initialize(std::move(first), lockedConfig));
+    ASSERT_TRUE(unlocked.Initialize(std::move(second), unlockedConfig));
+    for (int tick{0}; tick < 300; ++tick)
+    {
+        const float speed{((tick / 90) % 2 == 0) ? 1.5F : 0.0F};
+        MotionQuery query{MakeFlatQuery(static_cast<std::uint64_t>(tick), speed)};
+        locked.Tick(query, 1.0F / 60.0F);
+        unlocked.Tick(query, 1.0F / 60.0F);
+        ASSERT_EQ(locked.GetReport().SelectedFrame, unlocked.GetReport().SelectedFrame) << tick;
+        ASSERT_EQ(locked.GetReport().SelectedClip, unlocked.GetReport().SelectedClip) << tick;
+    }
+}
+
+TEST(AnimationRuntime, CheckpointReplayMatches)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    RuntimeConfig config{};
+    config.SearchRateHz = 30.0F;
+    MotionRuntime runtime{};
+    ASSERT_TRUE(runtime.Initialize(std::move(database), config));
+
+    for (int tick{0}; tick < 180; ++tick)
+    {
+        MotionQuery query{MakeFlatQuery(static_cast<std::uint64_t>(tick), 1.5F)};
+        runtime.Tick(query, 1.0F / 60.0F);
+    }
+    std::vector<std::uint8_t> checkpoint{};
+    ASSERT_TRUE(runtime.SaveState(checkpoint));
+
+    std::vector<std::uint32_t> expectedFrames{};
+    std::vector<float> expectedCosts{};
+    std::vector<std::vector<Transform>> expectedPoses{};
+    for (int tick{180}; tick < 240; ++tick)
+    {
+        MotionQuery query{MakeFlatQuery(static_cast<std::uint64_t>(tick), 0.0F)};
+        runtime.Tick(query, 1.0F / 60.0F);
+        expectedFrames.push_back(runtime.GetReport().SelectedFrame);
+        expectedCosts.push_back(runtime.GetReport().Cost);
+        expectedPoses.push_back(runtime.GetFinalPose().Local);
+    }
+
+    ASSERT_TRUE(runtime.LoadState(checkpoint.data(), checkpoint.size()));
+    for (std::size_t index{0U}; index < expectedFrames.size(); ++index)
+    {
+        const int tick{180 + static_cast<int>(index)};
+        MotionQuery query{MakeFlatQuery(static_cast<std::uint64_t>(tick), 0.0F)};
+        runtime.Tick(query, 1.0F / 60.0F);
+        EXPECT_EQ(runtime.GetReport().SelectedFrame, expectedFrames[index]);
+        EXPECT_FLOAT_EQ(runtime.GetReport().Cost, expectedCosts[index]);
+        ASSERT_EQ(runtime.GetFinalPose().Local.size(), expectedPoses[index].size());
+        for (std::size_t joint{0U}; joint < expectedPoses[index].size(); ++joint)
+        {
+            EXPECT_FLOAT_EQ(runtime.GetFinalPose().Local[joint].Translation.X,
+                            expectedPoses[index][joint].Translation.X);
+            EXPECT_FLOAT_EQ(runtime.GetFinalPose().Local[joint].Translation.Y,
+                            expectedPoses[index][joint].Translation.Y);
+            EXPECT_FLOAT_EQ(runtime.GetFinalPose().Local[joint].Translation.Z,
+                            expectedPoses[index][joint].Translation.Z);
+        }
+    }
+
+    std::vector<std::uint8_t> corrupt{checkpoint};
+    corrupt[0] = 0U;
+    EXPECT_FALSE(runtime.LoadState(corrupt.data(), corrupt.size()));
+}
+
+TEST(AnimationRootMotion, LedgerClampsAndCoupledStoresRequest)
+{
+    RootMotionLedger ledger{};
+    ledger.Reset();
+    MotionLedgerConfig config{};
+    config.MaxResidual = 0.10F;
+    config.ResidualHalfLife = 0.2F;
+    ledger.SetRequestedMode(AuthorityMode::Blended, config);
+    ledger.Tick(Vec3{0.0F, 0.0F, 0.0F}, Vec3{1.0F, 0.0F, 0.0F}, 0.0F, 0.0F, 0.0F, 1.0F / 60.0F, config);
+    EXPECT_TRUE(ledger.WasClamped());
+    EXPECT_LE(Length(ledger.GetState().PoseOffset), 0.10F + 1.0e-4F);
+
+    ledger.SetRequestedMode(AuthorityMode::Coupled, config);
+    for (int tick{0}; tick < 16; ++tick)
+    {
+        ledger.Tick(Vec3{}, Vec3{1.0F, 0.0F, 0.0F}, 0.0F, 0.0F, 0.0F, 1.0F / 60.0F, config);
+    }
+    EXPECT_EQ(ledger.GetState().Mode, AuthorityMode::Coupled);
+    EXPECT_NEAR(Length(ledger.GetState().PoseOffset), 0.0F, 1.0e-4F);
+    EXPECT_NEAR(RootMotionLedger::ComputePlaybackScale(1.5F, 3.0F, DistanceMatchingConfig{}), 0.5F, 1.0e-4F);
+}
+
+TEST(AnimationRootMotion, BlendedOffsetDoesNotAccumulateResidual)
+{
+    RootMotionLedger ledger{};
+    ledger.Reset();
+    MotionLedgerConfig config{};
+    config.MaxResidual = 0.25F;
+    config.ResidualHalfLife = 0.20F;
+    ledger.SetRequestedMode(AuthorityMode::Blended, config);
+    for (int tick{0}; tick < 180; ++tick)
+    {
+        ledger.Tick(Vec3{0.02F, 0.0F, 0.0F}, Vec3{}, 0.0F, 0.0F, 0.0F, 1.0F / 60.0F, config);
+    }
+    // 低通应收敛到单帧残差 2 cm，而不是积分到 MaxResidual 并每帧 clamp。
+    EXPECT_FALSE(ledger.WasClamped());
+    EXPECT_NEAR(Length(ledger.GetState().PoseOffset), 0.02F, 0.005F);
+}

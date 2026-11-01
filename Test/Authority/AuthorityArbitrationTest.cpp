@@ -40,6 +40,7 @@ namespace Cbl::Tests
     using Locomotion::GrantSerializedSize;
     using Locomotion::HasConflict;
     using Locomotion::HasDiagnostic;
+    using Locomotion::IsChannelGatedOpen;
     using Locomotion::IsGrantBefore;
     using Locomotion::IsSameOwner;
     using Locomotion::LocomotionTimeline;
@@ -700,14 +701,123 @@ namespace Cbl::Tests
         grant.Gate = GateKind::Respect;
         grant.GateMask = 0U;
         EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidContactGate);
-        grant.GateMask = static_cast<std::uint16_t>(1U) << ContactKindCount;
+        // vNext Stage 0.5：GateMask 的 [10..13] 位现在是 ChannelRole 角色域（合法）；
+        // 保留位是 [10 + ChannelRoleCount .. 15] = [14..15]。用例改为验证**保留位**被拒绝。
+        grant.GateMask = static_cast<std::uint16_t>(1U) << (ContactKindCount + Contacts::ChannelRoleCount);
         EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidContactGate);
+        // 角色域本身合法：只置角色位、不置 kind 位也通过结构校验（判定另见下一条用例）。
+        grant.GateMask = Contacts::WithChannelRoleMask(0U, static_cast<std::uint8_t>(Contacts::ChannelRole::Ground));
+        EXPECT_EQ(ValidateGate(grant), AuthorityError::None);
         grant.Gate = GateKind::Always;
         grant.PhaseMask = static_cast<std::uint8_t>(1U) << Locomotion::PhaseBitCount;
         EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidPhaseMask);
         grant.PhaseMask = 0U;
         grant.Gate = static_cast<GateKind>(9U);
         EXPECT_EQ(ValidateGate(grant), AuthorityError::InvalidGateKind);
+    }
+
+    TEST(AuthorityRules, ChannelRoleMappingIsBackwardCompatible)
+    {
+        // 角色域为 0（全部既有配置）时，IsChannelGatedOpen 必须与"只看 kind 域"逐位等价。
+        const std::uint16_t masks[]{
+            Contacts::KindMaskField,
+            0U,
+            1U,
+            static_cast<std::uint16_t>(ToContactGateBit(ContactKind::FootToe) | ToContactGateBit(ContactKind::Water)),
+            static_cast<std::uint16_t>(0x0155U),
+        };
+        for (std::uint32_t index = 0U; index < ContactKindCount; ++index)
+        {
+            const ContactKind kind{static_cast<ContactKind>(index)};
+            const std::uint8_t role{Contacts::ContactKindToChannelRole(kind)};
+            EXPECT_NE(role, 0U) << "kind=" << index;  // 每个 kind 都有角色
+            EXPECT_EQ(role & static_cast<std::uint8_t>(~((1U << Contacts::ChannelRoleCount) - 1U)), 0U)
+                << "kind=" << index;  // 角色位不越域
+            for (const std::uint16_t mask : masks)
+            {
+                const bool legacy{(mask & ToContactGateBit(kind)) != 0U};
+                EXPECT_EQ(IsChannelGatedOpen(mask, kind, role), legacy) << "kind=" << index << " mask=" << mask;
+            }
+        }
+    }
+
+    TEST(AuthorityRules, ChannelRoleFieldFiltersByRoleClass)
+    {
+        // kind 位同时给了脚与水；角色域只给 Ground ⇒ 脚开、水关（尽管水的 kind 位是开的）。
+        const std::uint16_t kindBits{
+            static_cast<std::uint16_t>(ToContactGateBit(ContactKind::FootToe) | ToContactGateBit(ContactKind::Water))};
+        const std::uint16_t groundOnly{
+            Contacts::WithChannelRoleMask(kindBits, static_cast<std::uint8_t>(Contacts::ChannelRole::Ground))};
+        EXPECT_EQ(Contacts::ChannelRoleMaskOf(groundOnly), static_cast<std::uint8_t>(Contacts::ChannelRole::Ground));
+        EXPECT_EQ(Contacts::KindMaskOf(groundOnly), kindBits);
+        EXPECT_TRUE(IsChannelGatedOpen(
+            groundOnly, ContactKind::FootToe, Contacts::ContactKindToChannelRole(ContactKind::FootToe)));
+        EXPECT_FALSE(
+            IsChannelGatedOpen(groundOnly, ContactKind::Water, Contacts::ContactKindToChannelRole(ContactKind::Water)));
+
+        AuthorityGrant grant{MakeGrant(1U, 0)};
+        grant.Gate = GateKind::Respect;
+        grant.GateMask = groundOnly;
+        bool open{true};
+        EXPECT_EQ(EvaluateGate(grant, ContactKind::FootToe, TimelinePhase::Impulse, open), AuthorityError::None);
+        EXPECT_TRUE(open);
+        EXPECT_EQ(EvaluateGate(grant, ContactKind::Water, TimelinePhase::Impulse, open), AuthorityError::None);
+        EXPECT_FALSE(open);
+
+        // InRoleMask **声明通道的角色**（覆盖 ContactKind 的默认映射），但它不能放宽授权的角色域。
+        // 这里宿主显式声明"这个通道承重"：kind 是 Water（默认 Touch），仍能通过只允许 Ground 的门。
+        EXPECT_EQ(EvaluateGate(grant,
+                               ContactKind::Water,
+                               TimelinePhase::Impulse,
+                               open,
+                               static_cast<std::uint8_t>(Contacts::ChannelRole::Ground)),
+                  AuthorityError::None);
+        EXPECT_TRUE(open);
+
+        // 反向：把脚声明成 Touch，则被只允许 Ground 的门挡住——声明只能收窄到"授权允许的角色"。
+        EXPECT_EQ(EvaluateGate(grant,
+                               ContactKind::FootToe,
+                               TimelinePhase::Impulse,
+                               open,
+                               static_cast<std::uint8_t>(Contacts::ChannelRole::Touch)),
+                  AuthorityError::None);
+        EXPECT_FALSE(open);
+
+        // 角色域为 0（不限角色）时，InRoleMask 怎么声明都开——既有配置逐位等价。
+        grant.GateMask = kindBits;
+        EXPECT_EQ(EvaluateGate(grant,
+                               ContactKind::Water,
+                               TimelinePhase::Impulse,
+                               open,
+                               static_cast<std::uint8_t>(Contacts::ChannelRole::Touch)),
+                  AuthorityError::None);
+        EXPECT_TRUE(open);
+    }
+
+    TEST(AuthorityRules, MorphologyNeutralChannelSetNeedsNoNewContactKind)
+    {
+        // 形态中立性（S13）：门控语法不随通道数量增长——角色域宽度恒为 ChannelRoleCount = 4，
+        // 通道**身份**由 ProbeIndex 承担（容量 = MaxProbesPerActor），与 ContactKindCount 无关。
+        static_assert(Contacts::KindMaskField == 0x03FFU, "kind 域必须是低 10 位");
+        static_assert(Contacts::ChannelRoleMaskField == 0x3C00U, "角色域必须是第 10..13 位");
+        static_assert(Contacts::GateMaskReservedField == 0xC000U, "保留位必须是第 14..15 位");
+        EXPECT_EQ(Contacts::ChannelRoleCount, 4U);
+        EXPECT_EQ(Contacts::ChannelRoleMaskShift, static_cast<std::uint32_t>(ContactKindCount));
+
+        // "所有角色都允许"的配置对任何 kind 都开——包括未来新增的角色语义。
+        const std::uint16_t allRoles{Contacts::WithChannelRoleMask(
+            Contacts::KindMaskField, static_cast<std::uint8_t>((1U << Contacts::ChannelRoleCount) - 1U))};
+        EXPECT_EQ(Contacts::ChannelRoleMaskOf(allRoles), 0x0FU);
+        for (std::uint32_t index = 0U; index < ContactKindCount; ++index)
+        {
+            const ContactKind kind{static_cast<ContactKind>(index)};
+            EXPECT_TRUE(IsChannelGatedOpen(allRoles, kind, Contacts::ContactKindToChannelRole(kind)));
+        }
+        EXPECT_FALSE(
+            IsChannelGatedOpen(Contacts::WithChannelRoleMask(Contacts::KindMaskField,
+                                                             static_cast<std::uint8_t>(Contacts::ChannelRole::Grip)),
+                               ContactKind::Water,
+                               Contacts::ContactKindToChannelRole(ContactKind::Water)));
     }
 
     TEST(AuthorityRules, GrantValidationRejectsIllegalFields)

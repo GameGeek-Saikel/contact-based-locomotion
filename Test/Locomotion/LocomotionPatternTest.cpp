@@ -62,8 +62,40 @@ namespace Cbl::Tests
 
     TEST(LocomotionPattern, LayoutIsFrozen)
     {
-        EXPECT_EQ(sizeof(LocomotionPattern), 152U);
+        // vNext Stage 0.5：新增 Contacts::SupportPolicy Support（24 字节）⇒ 152 → 176。
+        // 变更理由见规范 §9.10 与 [ContractGaps.md](../Docs/ContractGaps.md) 第 33 条。
+        EXPECT_EQ(sizeof(LocomotionPattern), 176U);
         EXPECT_EQ(alignof(LocomotionPattern), 8U);
+        EXPECT_EQ(offsetof(LocomotionPattern, Support), 148U);
+    }
+
+    TEST(LocomotionPattern, SupportPolicyTravelsWithThePattern)
+    {
+        // vNext Stage 0.5：SupportPolicy 随模式走，不再是全局单例（规范 §9.10）——
+        // 甲虫的毫米级台阶与马的 0.4 m 台阶必须能共存。
+        const Contacts::SupportPolicy defaults{Contacts::MakeDefaultSupportPolicy()};
+
+        LocomotionPattern walker{MakeHumanoidGroundPattern(StandardMass)};
+        LocomotionPattern beetle{MakeHumanoidGroundPattern(StandardMass)};
+
+        // 默认值与内核默认一致 ⇒ 既有行为逐位不变。
+        EXPECT_EQ(walker.Support.MaxSlopeCosRaw, defaults.MaxSlopeCosRaw);
+        EXPECT_EQ(walker.Support.MaxStepHeight, defaults.MaxStepHeight);
+        EXPECT_EQ(walker.Support.SkinWidth, defaults.SkinWidth);
+        EXPECT_EQ(beetle.Support.MaxStepHeight, defaults.MaxStepHeight);
+
+        beetle.Support.MaxStepHeight = static_cast<std::uint32_t>(Contacts::QuantizePenetration(0.002));
+        LocomotionPattern horse{MakeHumanoidGroundPattern(StandardMass)};
+        horse.Support.MaxStepHeight = static_cast<std::uint32_t>(Contacts::QuantizePenetration(0.400));
+
+        EXPECT_LT(beetle.Support.MaxStepHeight, horse.Support.MaxStepHeight);
+        EXPECT_NE(beetle.Support.MaxStepHeight, horse.Support.MaxStepHeight);
+        EXPECT_EQ(walker.Support.MaxStepHeight, defaults.MaxStepHeight);  // 三者互不影响
+
+        // 附着方式与上限也随模式：
+        beetle.Support.MaxSlopeCosRaw = static_cast<std::int16_t>(Contacts::QuantizeNormalAxis(0.34202));  // cos 70°
+        EXPECT_LT(beetle.Support.MaxSlopeCosRaw, defaults.MaxSlopeCosRaw);
+        EXPECT_EQ(horse.Support.MaxSlopeCosRaw, defaults.MaxSlopeCosRaw);
     }
 
     TEST(LocomotionPattern, TurnYawRateUsesPivotBelowPivotSpeed)

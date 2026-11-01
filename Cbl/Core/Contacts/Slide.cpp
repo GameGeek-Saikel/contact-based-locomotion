@@ -163,7 +163,7 @@ namespace
                            static_cast<std::int64_t>(InConfig.Delta.Denominator));
     }
 
-    /** @return 命中法线的水平分量是否不小于垂直分量（相对 up，等价于坡度 ≤ 45°）。 */
+    /** @return 命中法线的水平分量是否不小于垂直分量（相对 up，等价于表面坡度 ≥ 45°）。 */
     [[nodiscard]] bool IsStepEligibleNormal(const SweepHit& InHit, const RawVector3& InUp) noexcept
     {
         const RawVector3 raw{InHit.NormalX, InHit.NormalY, InHit.NormalZ};
@@ -282,8 +282,9 @@ namespace
         const RawVector3 consumed{
             ScaleVector(before, static_cast<std::int64_t>(InTau), static_cast<std::int64_t>(FullTauRaw))};
         InOutState.Position = AddVectors(InOutState.Position, consumed);
-        InOutState.Remaining =
-            ScaleVector(before, static_cast<std::int64_t>(FullTauRaw - InTau), static_cast<std::int64_t>(FullTauRaw));
+        // 剩余量由 consumed 反算，而不是独立再舍入一次：两条路径各自舍入会让
+        // consumed + remaining 偏离 before 最多 1 个位置量子，破坏账本的精确闭合。
+        InOutState.Remaining = SubtractVectors(before, consumed);
         InOutState.RemainingTau =
             static_cast<std::uint32_t>(MulDivRound(static_cast<std::int64_t>(InOutState.RemainingTau),
                                                    static_cast<std::int64_t>(FullTauRaw - InTau),
@@ -430,6 +431,33 @@ namespace Cbl::Kernel::Contacts
 
         const std::uint32_t maxSlides{ResolveMaxSlides(InOutState.Config)};
 
+        // 台阶**下扫**：抬升 + 前扫成功后向下扫到接触。命中 ⇒ 停在实测顶面；全程无命中 ⇒ 无支撑。
+        if (InOutState.Phase == static_cast<std::uint8_t>(SlidePhase::StepDescend))
+        {
+            ++InOutState.SweepCount;
+            ++InOutState.Ledger.SweepCount;
+            SlideLedgerEntry descend{};
+            descend.Requested = InOutState.Remaining;
+            if (InHit.HasHit == 0U)
+            {
+                descend.Tau = FullTauRaw;
+                descend.Applied = InOutState.Remaining;
+                InOutState.Position = AddVectors(InOutState.Position, InOutState.Remaining);
+            }
+            else
+            {
+                const std::uint32_t landTau{ClampTau(InHit.Tau)};
+                descend.Tau = landTau;
+                descend.Applied = ScaleVector(InOutState.Remaining, static_cast<std::int64_t>(landTau), FullTauRaw);
+                InOutState.Position = AddVectors(InOutState.Position, descend.Applied);
+            }
+            InOutState.Remaining = RawVector3{};
+            EmitLedgerEntry(InOutState, descend);
+            FinishSlide(InOutState);
+            result = MakeResult(InOutState, 1U);
+            return result;
+        }
+
         // 台阶重试：消费本次扫掠，成功则接受抬升，失败则回退并按原命中滑走。
         if (InOutState.Phase == static_cast<std::uint8_t>(SlidePhase::StepRetry))
         {
@@ -448,8 +476,14 @@ namespace Cbl::Kernel::Contacts
                 InOutState.Remaining = RawVector3{};
                 InOutState.Flags |= static_cast<std::uint32_t>(SlideFlag::StepUp);
                 EmitLedgerEntry(InOutState, retry);
-                FinishSlide(InOutState);
-                result = MakeResult(InOutState, 1U);
+                // 规范 §9.7:895 第三段：抬升 + 前扫成功后**下扫到接触**。下扫量 = 门槛值，实际消耗由
+                // 命中 τ 决定 ⇒ 落在障碍的**实测顶面**上；旧实现停在这里（门槛高度）再靠重力落回，
+                // 单帧 dZ = +0.182 的过冲与 m·g·Δh ≈ 141 J 的无功耗势能注入都来自这里。
+                InOutState.Remaining = ScaleVector(
+                    InOutState.Up, -static_cast<std::int64_t>(InOutState.Config.MaxStepHeight), DirectionUnitRaw);
+                InOutState.Phase = static_cast<std::uint8_t>(SlidePhase::StepDescend);
+                result = MakeResult(InOutState, 0U);
+                result.Next = GetNextSlideCommand(InOutState);
                 return result;
             }
 

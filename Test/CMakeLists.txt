@@ -12,6 +12,38 @@ add_executable(CBLFrameworkTests
 cbl_apply_host_settings(CBLFrameworkTests)
 cbl_link_googletest(CBLFrameworkTests)
 
+# 动画运行时测试：只依赖 CBL::Animation，不链接 SDL/glTF/渲染。
+if(TARGET CBL::Animation)
+    add_executable(CBLAnimationTests
+        Animation/AnimationTests.cpp
+    )
+    target_include_directories(CBLAnimationTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Fixtures")
+    target_link_libraries(CBLAnimationTests PRIVATE CBL::Animation)
+    if(TARGET CBL::MotionCoupling)
+        target_sources(CBLAnimationTests PRIVATE Animation/CouplingBridgeTest.cpp)
+        target_link_libraries(CBLAnimationTests PRIVATE CBL::MotionCoupling)
+    endif()
+    cbl_apply_host_settings(CBLAnimationTests)
+    if(MSVC)
+        target_compile_definitions(CBLAnimationTests PRIVATE _CRT_SECURE_NO_WARNINGS)
+    endif()
+    cbl_link_googletest(CBLAnimationTests)
+    add_test(NAME CBLAnimationTests COMMAND CBLAnimationTests)
+    set_tests_properties(CBLAnimationTests PROPERTIES LABELS "animation")
+endif()
+
+# 纯物理 Lab：只依赖 Kernel / HostBackend / HostGeometry，不链接 Anim/SDL/GL。
+if(TARGET CBL::PhysicsLabCore)
+    add_executable(CBLPhysicsLabTests
+        Physics/PhysicsLabTests.cpp
+    )
+    target_link_libraries(CBLPhysicsLabTests PRIVATE CBL::PhysicsLabCore)
+    cbl_apply_host_settings(CBLPhysicsLabTests)
+    cbl_link_googletest(CBLPhysicsLabTests)
+    add_test(NAME CBLPhysicsLabTests COMMAND CBLPhysicsLabTests)
+    set_tests_properties(CBLPhysicsLabTests PROPERTIES LABELS "physics")
+endif()
+
 # §5.2 D5 的配置期形式：内核测试目标（含其全部传递依赖）不得链接任何引擎 / 图形库。
 # 运行期观测不到「没有链接某个库」，所以这条构建事实只能钉在配置期：链接闭包里一旦出现
 # 引擎 / 图形库目标，配置直接失败，而不是等到某个平台上因为多了一个库而静默改变行为。
@@ -62,6 +94,7 @@ if(CBL_BUILD_KERNEL)
         Capi/CblAbiTest.cpp
         Contact/ContactBudgetTest.cpp
         Contact/ContactContractTest.cpp
+        Contact/EquilibriumSolverTest.cpp
         Contact/ImpulseSolveTest.cpp
         Contact/PeerCouplingTest.cpp
         Contact/PodPaddingTest.cpp
@@ -73,6 +106,8 @@ if(CBL_BUILD_KERNEL)
         Consistency/ReplayTest.cpp
         Consistency/RollbackTest.cpp
         Consistency/TickRateMatrixTest.cpp
+        Coupling/CouplingTest.cpp
+        Data/LdfTest.cpp
         Demo/HostBackendTest.cpp
         Ecs/ComponentSchemaTest.cpp
         Ecs/ConformanceKitTest.cpp
@@ -93,6 +128,7 @@ if(CBL_BUILD_KERNEL)
         Locomotion/ImpulseProfileTest.cpp
         Locomotion/InputMergeTest.cpp
         Locomotion/LocomotionPatternTest.cpp
+        Morphology/HexapodTest.cpp
         State/CanonicalStateTest.cpp
         Time/StepScheduleTest.cpp
         Time/TickClockTest.cpp

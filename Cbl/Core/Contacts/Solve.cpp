@@ -9,10 +9,12 @@
 
 #include <Cbl/Core/Contacts/Solve.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 
 #include <Cbl/Core/Contacts/Detail/ContactMath.h>
+#include <Cbl/Core/Contacts/Equilibrium.h>
 #include <Cbl/Math/FixedMath.h>
 #include <Cbl/Math/Quanta.h>
 #include <Cbl/Math/Quantization.h>
@@ -144,7 +146,6 @@ namespace
     using Cbl::Kernel::Contacts::ContactBudgetInput;
     using Cbl::Kernel::Contacts::ContactSolveResult;
     using Cbl::Kernel::Contacts::DequantizeContactPosition;
-    using Cbl::Kernel::Contacts::DequantizeForceRaw;
     using Cbl::Kernel::Contacts::DequantizeSurfaceVelocity;
     using Cbl::Kernel::Contacts::GetActorContacts;
     using Cbl::Kernel::Contacts::NormalQuantum;
@@ -225,18 +226,39 @@ namespace
     /**
      * @brief 结算一个参与点的被动约束反力。
      *
-     * 法向受执行器上限约束；切向是相对速度（角色速度 − 表面速度）的切向分量，摩擦把它压到 0 但受
-     * 摩擦锥 @c |J_t| ≤ μ·J_n 限制；力矩按 @c r × J 累积。不参与的点返回全零。
+     * 统一接触法则：@c J_d = min(J_hold + m·max(0, −v_d), cap_d)，法向与切向**同形**——
+     * 法向 @c J_hold = N_k·dt、容量是执行器上限；切向 @c J_hold = 0、容量是摩擦锥 @c |J_t| ≤ μ·J_n。
+     * 法向的入射动量按静力预算份额分摊（@p InTotalNormalImpulse 是参与点的 @c Σ j_n），
+     * **分离（v_n ≥ 0）时不吸收**：接触只能推、不能拉。力矩按 @c r × J 累积；不参与的点返回全零。
+     *
+     * **切向容量要扣掉主动通道本步已消耗的牵引**（规范 §9.4 的消耗源第 1 项 @c m·a_requested、
+     * §9.6 的牵引混合）：主动通道是本步真正在做功的驱动，被动摩擦只能使用**剩余**的地面反力预算。
+     * 旧实现让被动摩擦按整条摩擦锥 @c μ·N·dt 抵消相对切向速度，把主动通道刚加的切向速度整条吃掉，
+     * 于是驱动永远起不来（实测主动 4.21 vs 被动 14.56 kg·m/s）。这里把 @p InActiveImpulse 投到该点
+     * 切平面，再按本点静力摩擦容量占全部参与点容量之比分摊，从锥容量里扣掉、下限 0。
+     * 之所以不用 @c ContactBudget::Traction::RemainingRaw：那是**全角色**总量、且按 @c a_requested
+     * 记账而不是按本步**实际投影后**的主动冲量，无法逐点扣减；逐点分摊的总量恰好等于实际主动切向冲量。
+     *
+     * @param InActiveImpulse 本步主动通道**投影后**的冲量（kg·m/s），已降为零时本参数为零向量。
+     * @param InTotalStaticConeImpulse 全部参与点的静力摩擦锥总量 @c Σ μ_k·N_k·dt（kg·m/s）；
+     *        非正时不做扣减（此时被动锥本来也是 0）。
      */
     [[nodiscard]] PointContribution SolvePassivePoint(const BudgetPoint& InPoint,
                                                       const ActorContacts& InContacts,
                                                       const ContactSolveInput& InInput,
                                                       const VelocityVector& InVelocity,
                                                       double InDelta,
-                                                      double InMass) noexcept
+                                                      double InMass,
+                                                      double InTotalNormalImpulse,
+                                                      const ImpulseVector& InActiveImpulse,
+                                                      double InTotalStaticConeImpulse,
+                                                      double InGeometryCount,
+                                                      double InStaticNormalForceNewtons) noexcept
     {
         PointContribution contribution{};
-        if (InPoint.GateOpen == 0U)
+        // **几何有效的点也要解**（第 5 项）：它们不发静力，但要**分摊落地入射动量**，否则动量全压在那一个
+        // 已确认的点上，单点冲量产生力矩把身体掀起来（实测台阶侧移是 8 步一循环的"单点落地小跳"）。
+        if ((InPoint.GateOpen == 0U) && (InPoint.GeometryValid == 0U))
         {
             return contribution;
         }
@@ -269,15 +291,41 @@ namespace
             surfaceZ = DequantizeSurfaceVelocity(cold->SurfaceVelocityZ);
         }
 
+        const double relativeX{InVelocity.X - surfaceX};
+        const double relativeY{InVelocity.Y - surfaceY};
+        const double relativeZ{InVelocity.Z - surfaceZ};
+        const double relativeNormal{(relativeX * unitX) + (relativeY * unitY) + (relativeZ * unitZ)};
+
         const double maxForce{MaxForceFor(InInput, InPoint.Key.ProbeIndex)};
         const bool Capped{(maxForce > 0.0) && std::isfinite(maxForce)};
         const double capImpulse{Capped ? (maxForce * InDelta) : 0.0};
         bool HitActuator{false};
 
-        double normalImpulse{DequantizeForceRaw(InPoint.NormalForceRaw) * InDelta};
-        if (normalImpulse < 0.0)
+        // 统一接触法则：两个方向**同形**——容量受限地抵消相对速度，外加静力托底。
+        //     J_d = min( J_hold + m·max(0, −v_d) , cap_d )
+        //     法向：J_hold = N_k·dt（托住重力）  cap = 执行器上限·dt
+        //     切向：J_hold = 0（静止不需要摩擦）  cap = μ·J_n（摩擦锥）
+        // 法向曾经缺 m·max(0, −v_n) 这一项，于是接触层**只能**抵消本 step 的重力增量，
+        // 结构上永远吸收不了落地的法向动量（0.817 m/s 要 65.4 N·s，而 j_n 只有 m·g·dt = 13.08 N·s）。
+        // 静力托底部分（N_k·dt）单独留一份：摩擦锥的**分摊分母**必须与它同口径；落地的入射动量吸收
+        // 项（下面加的 m·|v_n| 份额）不属于静力牵引预算，不参与主动消耗的分摊。
+        // 静力托底只来自**已确认**的点；几何有效但未确认的点发不了静力（N_k = 0）。
+        // 用未量化的法向力：力量子 1/1024 N 的舍入残差若进入速度，会对轻角色累积成可测漂移。
+        // NormalForceRaw 仍由预算层输出，供宿主诊断与回放；它不参与本步的物理演算。
+        double staticNormalImpulse{(InPoint.GateOpen != 0U) ? (std::max(0.0, InStaticNormalForceNewtons) * InDelta)
+                                                            : 0.0};
+        if (staticNormalImpulse < 0.0)
         {
-            normalImpulse = 0.0;
+            staticNormalImpulse = 0.0;
+        }
+        double normalImpulse{staticNormalImpulse};
+        if ((relativeNormal < 0.0) && (InGeometryCount > 0.0))
+        {
+            // **落地入射动量按几何接触点等分**（第 5 项）：Σ 分摊量仍恒等于 m·|v_n|（与预算模型无关），
+            // 但不再集中在"恰好先满足两帧确认"的那一个点上。等分而不是按 N_k 分摊，是因为未确认的点
+            // N_k = 0，按 N_k 分摊会把份额全推给已确认点——那正是要修的病。
+            const double share{1.0 / InGeometryCount};
+            normalImpulse += share * InMass * (-relativeNormal);
         }
         if (Capped && (normalImpulse > capImpulse))
         {
@@ -285,21 +333,92 @@ namespace
             HitActuator = true;
         }
 
-        const double relativeX{InVelocity.X - surfaceX};
-        const double relativeY{InVelocity.Y - surfaceY};
-        const double relativeZ{InVelocity.Z - surfaceZ};
-        const double relativeNormal{(relativeX * unitX) + (relativeY * unitY) + (relativeZ * unitZ)};
-        const double tangentX{relativeX - (relativeNormal * unitX)};
-        const double tangentY{relativeY - (relativeNormal * unitY)};
-        const double tangentZ{relativeZ - (relativeNormal * unitZ)};
+        // 本步**重力在切平面上的增量**必须计入摩擦目标（ContractGaps 第 43 条）。
+        // @c InVelocity 是**步首（重力之前）**的速度，所以旧目标 @c m·v_t 只抵消上一步累积的切向增量、
+        // 永远漏掉当前步的 @c m·g·sinθ·dt：切向速度因此稳定停在 @c g·sinθ·dt 量级、永不归零（溜坡），
+        // 且摩擦的法向分量与只有 @c m·g·cosθ 的托底叠加后竖直账不平（缓慢抬高）。
+        // 重力沿内核 −Z：其切向分量 = @c g·dt·(n_z·n − ẑ)；把目标补上它以后，@c μ ≥ tanθ 时
+        // 端态切向速度恰好归零，摩擦锥判据也回到规范 §9.4 的 @c tanθ ≤ μ。
+        const double gravityStep{InInput.Config.Budget.Gravity * InDelta};
+        const double gravityTangentX{gravityStep * unitZ * unitX};
+        const double gravityTangentY{gravityStep * unitZ * unitY};
+        const double gravityTangentZ{gravityStep * ((unitZ * unitZ) - 1.0)};
+        const double tangentX{relativeX - (relativeNormal * unitX) + gravityTangentX};
+        const double tangentY{relativeY - (relativeNormal * unitY) + gravityTangentY};
+        const double tangentZ{relativeZ - (relativeNormal * unitZ) + gravityTangentZ};
         const double tangentSpeed{Length3(tangentX, tangentY, tangentZ)};
 
         const double friction{static_cast<double>(InPoint.FrictionRaw) * NormalQuantum};
-        const double coneLimit{friction * normalImpulse};
+        double coneLimit{friction * normalImpulse};
+        // **能力 C2（规范 §6.1 各向异性摩擦）**：μ₂ 非 0 且主轴给定时，锥是**椭圆锥**
+        //     (J₁/μ₁)² + (J₂/μ₂)² ≤ N²
+        // 沿摩擦要抵消的方向 t̂（分量 c = t̂·ê₁、s = t̂·ê₂）的容量是
+        //     μ_eff = 1 / √((c/μ₁)² + (s/μ₂)²)   ⇒   coneLimit = N / √((c/μ₁)² + (s/μ₂)²)
+        // μ₂ = 0（默认）或主轴退化时保留上面的圆容量，因此既有配置**逐位不变**。
+        if ((InPoint.FrictionSecondaryRaw != 0U) && (tangentSpeed > 0.0) &&
+            ((InPoint.GrainAxisX != 0) || (InPoint.GrainAxisY != 0) || (InPoint.GrainAxisZ != 0)))
+        {
+            const double friction2{static_cast<double>(InPoint.FrictionSecondaryRaw) * NormalQuantum};
+            const double axisX{static_cast<double>(InPoint.GrainAxisX)};
+            const double axisY{static_cast<double>(InPoint.GrainAxisY)};
+            const double axisZ{static_cast<double>(InPoint.GrainAxisZ)};
+            // 主轴投影到切平面（去掉法向分量）再归一化。
+            const double axisDotNormal{(axisX * unitX) + (axisY * unitY) + (axisZ * unitZ)};
+            double e1X{axisX - (axisDotNormal * unitX)};
+            double e1Y{axisY - (axisDotNormal * unitY)};
+            double e1Z{axisZ - (axisDotNormal * unitZ)};
+            const double e1Length{Length3(e1X, e1Y, e1Z)};
+            if ((e1Length > 1.0e-9) && (friction > 0.0) && (friction2 > 0.0))
+            {
+                e1X /= e1Length;
+                e1Y /= e1Length;
+                e1Z /= e1Length;
+                const double inverseTangent{1.0 / tangentSpeed};
+                const double cosine{(tangentX * inverseTangent * e1X) + (tangentY * inverseTangent * e1Y) +
+                                    (tangentZ * inverseTangent * e1Z)};
+                const double cosineSquared{cosine * cosine};
+                const double sineSquared{1.0 - cosineSquared};  // 两单位向量 ⇒ s² = 1 − c²
+                const double inverseMu{
+                    std::sqrt((cosineSquared / (friction * friction)) + (sineSquared / (friction2 * friction2)))};
+                if (inverseMu > 0.0)
+                {
+                    coneLimit = normalImpulse / inverseMu;
+                }
+            }
+        }
+        // 扣除主动通道本步已消耗的切向牵引（函数头注释；规范 §9.4 消耗源第 1 项、§9.6 牵引混合）：
+        // 把**投影后**的主动冲量投到该点切平面，再按本点静力摩擦容量占全部参与点容量之比分摊。
+        // Σ 分摊量 = |A_t|，因此扣减与接触点数、法线朝向无关，只由实际主动冲量决定。
+        if ((InTotalStaticConeImpulse > 0.0) && (staticNormalImpulse > 0.0))
+        {
+            const double activeAlongNormal{(InActiveImpulse.X * unitX) + (InActiveImpulse.Y * unitY) +
+                                           (InActiveImpulse.Z * unitZ)};
+            const double activeTangentX{InActiveImpulse.X - (activeAlongNormal * unitX)};
+            const double activeTangentY{InActiveImpulse.Y - (activeAlongNormal * unitY)};
+            const double activeTangentZ{InActiveImpulse.Z - (activeAlongNormal * unitZ)};
+            const double activeTangential{Length3(activeTangentX, activeTangentY, activeTangentZ)};
+            if (activeTangential > 0.0)
+            {
+                const double staticCone{friction * staticNormalImpulse};
+                const double share{staticCone / InTotalStaticConeImpulse};
+                coneLimit -= activeTangential * share;
+                if (coneLimit < 0.0)
+                {
+                    coneLimit = 0.0;
+                }
+            }
+        }
         double tangentImpulse{0.0};
         if (tangentSpeed > 0.0)
         {
-            const double desired{InMass * tangentSpeed};
+            // 切向目标 = **该点的份额质量** × 切向速度。份额取该点静力法向冲量占全部参与点的比例，
+            // 与法向入射项 @c m·max(0,−v_n) 的分摊同一口径。
+            //
+            // 旧实现用**整个角色的质量**：C > 1 时 Σ 各点目标被放大约 C 倍。高速段被摩擦锥盖住看不出
+            // 来；低速段则**过冲**——本步把速度冲过零、下一步反向再冲，形成 1–2 个速度量子的极限环，
+            // 永远停不到 0。按份额分摊后 Σ 各点切向冲量恰好抵消切向动量 @c m·v_t。
+            const double massShare{(InTotalNormalImpulse > 0.0) ? (staticNormalImpulse / InTotalNormalImpulse) : 0.0};
+            const double desired{InMass * massShare * tangentSpeed};
             if (desired > coneLimit)
             {
                 tangentImpulse = coneLimit;
@@ -311,9 +430,48 @@ namespace
             }
         }
 
-        double impulseX{normalImpulse * unitX};
-        double impulseY{normalImpulse * unitY};
-        double impulseZ{normalImpulse * unitZ};
+        // 能力 C1：吸附档的反作用沿 **−n**（法线背向 up，指向子体；托住天花板下的身体要往 +up 推）。
+        // 默认档 normalSign = +1，与旧行为**逐位相同**。
+        const double normalSign{(InInput.Support.Reaction == Cbl::Kernel::Contacts::SupportReaction::Attract) ? -1.0
+                                                                                                              : 1.0};
+
+        // ===== 规范 §9.4 统一接触法则（契约开关 @c SupportPolicy::NormalFromKinematics）=====
+        //
+        // 默认 0 = 旧口径（法向 = 预算份额 m·g·cosθ），**逐位不变**。
+        // 置 1 时法向由**竖直恒等式**反解，与切向同源：
+        //     normalSign·λ_k·n_z + β_k,z = m_k·(g·dt − v_z)
+        // 其中 β_k,z 是切向分量的竖直分量、v_z 是**刚体自身**的竖直速度（不含表面速度：移动平台的
+        // 竖直速度由摩擦的切向通道承载，不该进竖直托底）。
+        //
+        // 为何必需：静止在斜面上时竖直账靠摩擦的竖直分量偶然闭合（法向竖直 m·g·cos²θ·dt = 12.687
+        // 加上摩擦朝上坡的 +0.388 = 13.075 ✓）；一旦移动，摩擦转去抵抗运动、竖直分量改变，而法向被
+        // 写死 ⇒ 等高线移动缺 0.225（身体每步下陷，累积到 1.81 m/s 后被吸收项以 144.93 = 11 倍体重
+        // 回顶 ⇒ 弹飞 ⇒ 自由落体 ⇒ 循环），上坡移动多 0.112（缓慢起漂）。本式让竖直账在移动时也自洽。
+        if ((InInput.Support.NormalFromKinematics != 0U) && (unitZ > 0.0) && (InMass > 0.0) &&
+            (InTotalNormalImpulse > 0.0) && (staticNormalImpulse > 0.0))
+        {
+            const double kinematicLoadShare{staticNormalImpulse / InTotalNormalImpulse};
+            const double frictionZ{(tangentSpeed > 0.0) ? (-(tangentImpulse / tangentSpeed) * tangentZ) : 0.0};
+            const double wanted{(InMass * kinematicLoadShare * (gravityStep - InVelocity.Z)) - frictionZ};
+            const double corrected{wanted / (normalSign * unitZ)};
+            if (corrected < 0.0)
+            {
+                normalImpulse = 0.0;
+            }
+            else if (Capped && (corrected > capImpulse))
+            {
+                normalImpulse = capImpulse;
+                HitActuator = true;
+            }
+            else
+            {
+                normalImpulse = corrected;
+            }
+        }
+
+        double impulseX{normalSign * normalImpulse * unitX};
+        double impulseY{normalSign * normalImpulse * unitY};
+        double impulseZ{normalSign * normalImpulse * unitZ};
         if (tangentSpeed > 0.0)
         {
             const double scale{tangentImpulse / tangentSpeed};
@@ -428,12 +586,164 @@ namespace Cbl::Kernel::Contacts
             }
         }
 
+        // Stage A opt-in: 静力均衡 QP。它直接满足合力/合力矩平衡与摩擦锥，替代逐点静力份额；
+        // 瞬态法向吸收/切向修正仍是 Legacy 路径的职责。QP 失败时严格回退并置诊断位。
+        if ((result.Budget.Model == BudgetModel::Equilibrium) && (result.Budget.ParticipantCount > 0U))
+        {
+            ContactEquilibriumInput equilibrium{};
+            equilibrium.Points = result.Budget.Points;
+            equilibrium.PointCount = result.Budget.PointCount;
+            equilibrium.ComX = InInput.Config.ComX;
+            equilibrium.ComY = InInput.Config.ComY;
+            equilibrium.ComZ = InInput.Config.ComZ;
+            equilibrium.MassKilograms = mass;
+            equilibrium.Gravity = InInput.Config.Budget.Gravity;
+            equilibrium.UpX = static_cast<double>(InInput.Context.UpX);
+            equilibrium.UpY = static_cast<double>(InInput.Context.UpY);
+            equilibrium.UpZ = static_cast<double>(InInput.Context.UpZ);
+            const ContactEquilibriumResult balanced{SolveContactEquilibrium(equilibrium)};
+            const bool Failed{HasEquilibriumFlag(balanced.Flags, EquilibriumFlag::NoContacts) ||
+                              HasEquilibriumFlag(balanced.Flags, EquilibriumFlag::NonFinite) ||
+                              HasEquilibriumFlag(balanced.Flags, EquilibriumFlag::NotConverged) ||
+                              HasEquilibriumFlag(balanced.Flags, EquilibriumFlag::Infeasible)};
+            if (!Failed)
+            {
+                ImpulseVector passive{};
+                ImpulseVector torque{};
+                std::uint32_t usedPoints{0U};
+                for (std::uint32_t index = 0U; index < result.Budget.PointCount; ++index)
+                {
+                    const BudgetPoint& point{result.Budget.Points[index]};
+                    if (point.GateOpen == 0U)
+                    {
+                        continue;
+                    }
+
+                    const double nx{static_cast<double>(point.NormalX) * NormalQuantum};
+                    const double ny{static_cast<double>(point.NormalY) * NormalQuantum};
+                    const double nz{static_cast<double>(point.NormalZ) * NormalQuantum};
+                    const double normalLength{std::sqrt((nx * nx) + (ny * ny) + (nz * nz))};
+                    if (!(normalLength > 0.0))
+                    {
+                        continue;
+                    }
+                    const double scale{1.0 / normalLength};
+                    const double impulseX{(balanced.NormalForce[index] * nx * scale + balanced.FrictionForceX[index]) *
+                                          delta};
+                    const double impulseY{(balanced.NormalForce[index] * ny * scale + balanced.FrictionForceY[index]) *
+                                          delta};
+                    const double impulseZ{(balanced.NormalForce[index] * nz * scale + balanced.FrictionForceZ[index]) *
+                                          delta};
+                    passive.X += impulseX;
+                    passive.Y += impulseY;
+                    passive.Z += impulseZ;
+
+                    const double armX{DequantizeContactPosition(point.PointX) - InInput.Config.ComX};
+                    const double armY{DequantizeContactPosition(point.PointY) - InInput.Config.ComY};
+                    const double armZ{DequantizeContactPosition(point.PointZ) - InInput.Config.ComZ};
+                    torque.X += (armY * impulseZ) - (armZ * impulseY);
+                    torque.Y += (armZ * impulseX) - (armX * impulseZ);
+                    torque.Z += (armX * impulseY) - (armY * impulseX);
+                    if ((std::fabs(impulseX) + std::fabs(impulseY) + std::fabs(impulseZ)) > 0.0)
+                    {
+                        ++usedPoints;
+                    }
+                }
+
+                result.JPassive = passive;
+                result.Wrench.JPassive = passive;
+                result.Wrench.TPassive = torque;
+                result.Wrench.J = ImpulseVector{
+                    active.Impulse.X + passive.X, active.Impulse.Y + passive.Y, active.Impulse.Z + passive.Z};
+                result.Wrench.T = torque;
+                result.JInt = result.Wrench.J;
+                result.Ledger.PassiveImpulse = passive;
+                result.Ledger.TotalImpulse = result.JInt;
+                result.Ledger.TotalTorque = torque;
+                result.Ledger.AppliedCount = usedPoints;
+                EnergyBudgetInput passiveEnergy{};
+                passiveEnergy.Velocity = velocity;
+                passiveEnergy.MassKilograms = mass;
+                passiveEnergy.Impulse = passive;
+                passiveEnergy.PowerBudgetWatts = 0.0;
+                passiveEnergy.DeltaSeconds = delta;
+                result.Ledger.PassiveEnergyDeltaJoules = GetEnergyDelta(passiveEnergy);
+                flags |= static_cast<std::uint32_t>(ContactSolveFlag::EquilibriumActive);
+                result.Ledger.Flags = flags;
+                return result;
+            }
+            flags |= static_cast<std::uint32_t>(ContactSolveFlag::EquilibriumFallback);
+        }
+
+        // 法向"抵消入射动量"项按各点的静力预算份额分摊，因此先统计参与点的 Σ j_n。
+        // 用 Σ 做分母（而不是假设 ΣN = m·g）⇒ 与预算模型无关。
+        // 同时统计全部参与点的**静力摩擦锥总量** @c Σ μ_k·N_k·dt：SolvePassivePoint 用它把主动通道
+        // 本步消耗的切向牵引按点分摊扣减（规范 §9.4 / §9.6），分母与逐点口径必须来自同一行数据。
+        double totalNormalImpulse{0.0};
+        double totalStaticConeImpulse{0.0};
+        double normalForces[Cbl::Kernel::Contacts::MaxBudgetPoints]{};
+        const bool bidirectional{InInput.Support.Reaction == Cbl::Kernel::Contacts::SupportReaction::Attract};
+        for (std::uint32_t index = 0U; index < result.Budget.PointCount; ++index)
+        {
+            const BudgetPoint& point{result.Budget.Points[index]};
+            if (point.GateOpen == 0U)
+            {
+                continue;
+            }
+            const double normalForce{ComputeNormalLoadNewtons(point,
+                                                              InInput.Context,
+                                                              mass,
+                                                              InInput.Config.Budget.Gravity,
+                                                              result.Budget.ParticipantCount,
+                                                              bidirectional)};
+            normalForces[index] = normalForce;
+            const double impulse{normalForce * delta};
+            if (impulse > 0.0)
+            {
+                totalNormalImpulse += impulse;
+                // 各向异性点时用 max(μ₁, μ₂) 作为**方向无关的上界**（保守）；各向同性点 max == μ₁，
+                // 因此既有配置的这处分摊分母**逐位不变**。
+                const double mu1{static_cast<double>(point.FrictionRaw) * NormalQuantum};
+                const double mu2{static_cast<double>(point.FrictionSecondaryRaw) * NormalQuantum};
+                totalStaticConeImpulse += ((mu2 > mu1) ? mu2 : mu1) * impulse;
+            }
+        }
+
+        // **几何接触点数**（第 5 项）：落地入射动量按它等分，而不是按"已确认点"的 N_k 分摊。
+        double geometryCount{0.0};
+        for (std::uint32_t index = 0U; index < result.Budget.PointCount; ++index)
+        {
+            if (result.Budget.Points[index].GeometryValid != 0U)
+            {
+                geometryCount += 1.0;
+            }
+        }
+
+        // **第 5 项竖直闭合**（两遍）：第一遍按预算解出各点冲量，量出「法向竖直分量」与「摩擦竖直
+        // 分量」；若两者之和偏离体重需求 @c m·g·dt，第二遍把**法向**整体缩放一次补齐。
+        //
+        // 为什么需要：预算把每点法向固定为 @c m·g·cosθ 的份额，摩擦再加在其上。摩擦在切平面内、自带
+        // 竖直分量——静止在斜面上时它朝上托住身体（竖直账恰好闭合），移动上坡时它改为抵抗运动、朝下坡
+        // 压，竖直账就欠了。实测台阶/斜面侧移 `JPassive.Z` = 13.19（需求 13.08）⇒ 每步多 0.11 kg·m/s，
+        // 以 ≈0.09 m/s² 缓慢把身体抬到腿够不到支撑（IK 可达 1.097）⇒ 脚悬空 ⇒ 自由落体。
+        //
+        // 平地上摩擦竖直分量恒为 0 ⇒ 缩放因子恒为 1 ⇒ **逐位不变**；斜面静止时摩擦恰为 m·g·sinθ，
+        // 因子 ≈1.0004，与既有行为一致。
         // 累加顺序 = ContactBudget 的 ContactKey 升序（确定性归约）。
         PointContribution passive{};
         for (std::uint32_t index = 0U; index < result.Budget.PointCount; ++index)
         {
-            const PointContribution point{
-                SolvePassivePoint(result.Budget.Points[index], contacts, InInput, velocity, delta, mass)};
+            const PointContribution point{SolvePassivePoint(result.Budget.Points[index],
+                                                            contacts,
+                                                            InInput,
+                                                            velocity,
+                                                            delta,
+                                                            mass,
+                                                            totalNormalImpulse,
+                                                            active.Impulse,
+                                                            totalStaticConeImpulse,
+                                                            geometryCount,
+                                                            normalForces[index])};
             passive.Impulse.X += point.Impulse.X;
             passive.Impulse.Y += point.Impulse.Y;
             passive.Impulse.Z += point.Impulse.Z;
@@ -509,7 +819,13 @@ namespace Cbl::Kernel::Contacts
         // 主动通道已在求解内投影；被动约束反力不再二次投影。
         const ContactSolveResult solved{SolveContacts(input)};
         Physics::StepInput step{InStep};
-        step.Impulse = solved.JInt;
+
+        // 按**来源**分一次通道，而不是按法向 / 切向切：
+        //   主动 = 真正的瞬时冲量（推进、蹬地、击飞）→ 步首作用，位置拿全量；
+        //   被动 = 接触约束反力（法向支撑 + 摩擦）→ 力，摊在整步，位置只拿半量。
+        // 混在一条通道里按瞬时算，静止支撑每步会多算 ½·g·dt² 的抬升（1.36 mm/步）。
+        step.Impulse = solved.JActive;
+        step.SustainedImpulse = solved.JPassive;
         return Physics::StepAuthorized(step);
     }
 }  // namespace Cbl::Kernel::Contacts

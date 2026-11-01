@@ -142,8 +142,12 @@ namespace Cbl::Kernel::Locomotion
             }
         }
 
-        // 校验 3：能力上限 Σ F_max 必须覆盖 m·a_target；a_target 无独立配置，取 v_target 作为设计加速度。
-        if (InThrustSumNewtons < (InMassKilograms * InPattern.VTargetMps))
+        // 校验 3：能力上限 ΣF_max 必须覆盖 m·a_target。a_target 没有独立字段，按设计加速时间
+        // 从 v_target 推导：a_target = v_target / T_design，T_design = 1 s。这样量纲是
+        // (m/s)/s = m/s²，而不是把 m/s 直接当 m/s² 用。
+        constexpr double DesignAccelerationSeconds{1.0};
+        const double targetAcceleration{InPattern.VTargetMps / DesignAccelerationSeconds};
+        if (InThrustSumNewtons < (InMassKilograms * targetAcceleration))
         {
             return PatternError::EnvelopeExceeded;
         }

@@ -40,7 +40,11 @@ option(CBL_BUILD_DEMO "构建 3D 测试场景 Demo" ON)
 option(CBL_CHECK_HEADER_SELF_CONTAINMENT
     "为每个头文件生成只包含它的探针源文件并编译（手册 2.2.1）" OFF)
 option(CBL_BUILD_KERNEL "构建引擎无关内核库（CBLKernel）" ON)
+option(CBL_BUILD_ANIMATION "构建引擎无关动画运行时（CBLAnimation）" ON)
+option(CBL_BUILD_ANIMATION_LAB_VISUAL "构建 Idle 动画展示 Lab（需要 CBL_BUILD_DEMO）" ON)
 option(CBL_BUILD_BENCH "构建内核微基准（CBLKernelBench，需要 CBL_BUILD_KERNEL）" OFF)
+option(CBL_BUILD_PHYSICS_LAB "构建纯物理 headless 测试 Demo（需要 CBL_BUILD_KERNEL）" ON)
+option(CBL_BUILD_PHYSICS_LAB_VISUAL "构建纯物理可视化宿主（需要 CBL_BUILD_DEMO）" ON)
 option(CBL_INSTALL "导出 CBL 的 CMake 包配置，供宿主 find_package(CBL) 消费" ON)
 option(CBL_DISABLE_RTTI "在内核目标上关闭 RTTI（手册 5.2）" ON)
 option(CBL_STRICT_FP "在内核目标上钉死浮点纪律：关闭 FMA 收缩与快速数学" ON)
@@ -80,8 +84,19 @@ if(CBL_BUILD_TESTS)
     enable_testing()
 endif()
 
+if(CBL_BUILD_ANIMATION)
+    add_subdirectory(Anim)
+endif()
+
 if(CBL_BUILD_KERNEL)
     add_subdirectory(Cbl)
+endif()
+
+if(CBL_BUILD_ANIMATION AND CBL_BUILD_KERNEL)
+    add_subdirectory(Bridge)
+endif()
+
+if(CBL_BUILD_KERNEL)
 
     # 宿主参考几何适配器：位于 Demo 下，但由 CBL_BUILD_KERNEL 而非 CBL_BUILD_DEMO 门控，
     # 因为宿主一致性套件、验收套件与基准都要用它，而 CI 的 tests 作业是 CBL_BUILD_DEMO=OFF。
@@ -90,6 +105,10 @@ if(CBL_BUILD_KERNEL)
     # Demo 无引擎宿主后端：同一门控理由——它把内核接进自带场景，但不依赖窗口与 GPU，
     # 因此 Test/Demo 与基准可以在 CBL_BUILD_DEMO=OFF 的构建里跑同一条闭环。
     add_subdirectory(Demo/Host/Backend)
+endif()
+
+if(CBL_BUILD_KERNEL AND CBL_BUILD_PHYSICS_LAB)
+    add_subdirectory(Demo/PhysicsLab)
 endif()
 
 if(CBL_BUILD_TESTS)

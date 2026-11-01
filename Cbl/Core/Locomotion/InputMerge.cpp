@@ -9,6 +9,7 @@
 
 #include <Cbl/Core/Locomotion/InputMerge.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -42,6 +43,45 @@ namespace Cbl::Kernel::Locomotion
             return std::isfinite(InValue);
         }
 
+        /**
+         * @brief 轴累加器刻度：1/2^40。
+         *
+         * 逐样本先量化到 1/2^40 再整数累加，使求和可交换：输入排列或分块不会改变结果。
+         * 相对最终 1/127 的轴量化，单样本附加误差 ≤2^-41，可忽略。
+         */
+        constexpr std::uint32_t AxisAccumulatorFractionBits{40U};
+        constexpr double AxisAccumulatorScale{static_cast<double>(1ULL << AxisAccumulatorFractionBits)};
+
+        /** 单样本轴幅值的硬上限：避免 2^40 定标后乘出 int64 溢出。 */
+        constexpr double AxisSampleLimit{1048576.0};
+
+        /** LookYaw 累加器刻度：1/2^20，与时间轴同刻度。 */
+        constexpr std::uint32_t LookAccumulatorFractionBits{20U};
+        constexpr double LookAccumulatorQuantum{1.0 / static_cast<double>(1ULL << LookAccumulatorFractionBits)};
+
+        [[nodiscard]] std::int64_t SaturatingAdd(std::int64_t InLeft, std::int64_t InRight) noexcept
+        {
+            if ((InRight > 0) &&
+                (InLeft > (std::numeric_limits<std::int64_t>::max() - InRight)))  // CBL-ALLOW: int64 加法饱和检查
+            {
+                return std::numeric_limits<std::int64_t>::max();
+            }
+            if ((InRight < 0) &&
+                (InLeft < (std::numeric_limits<std::int64_t>::lowest() - InRight)))  // CBL-ALLOW: int64 加法饱和检查
+            {
+                return std::numeric_limits<std::int64_t>::lowest();
+            }
+            return InLeft + InRight;
+        }
+
+        [[nodiscard]] std::int64_t QuantizeSample(double InValue, double InScale) noexcept
+        {
+            const double clamped{std::clamp(InValue, -AxisSampleLimit, AxisSampleLimit)};
+            return Math::QuantizeToRawBits(clamped,
+                                           InScale,
+                                           std::numeric_limits<std::int64_t>::lowest(),
+                                           std::numeric_limits<std::int64_t>::max());
+        }
     }  // namespace
 
     InputMergeResult MergeInputSnapshot(const RawInputSample* InSamples,
@@ -55,7 +95,10 @@ namespace Cbl::Kernel::Locomotion
             return result;
         }
 
-        result.SampleCount = static_cast<std::uint32_t>(InCount);
+        result.SampleCount =
+            InCount > static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max())  // CBL-ALLOW: 饱和转换
+                ? std::numeric_limits<std::uint32_t>::max()
+                : static_cast<std::uint32_t>(InCount);
         result.Flags = 0U;
 
         // 死区非法（NaN / 负值）时按 0 处理：把「未配置」与「配置了 0」分开报告，行为都是不过滤。
@@ -72,11 +115,11 @@ namespace Cbl::Kernel::Locomotion
             result.Flags |= static_cast<std::uint32_t>(InputMergeFlag::InvalidDeadZone);
         }
 
-        // 输入只读一遍：求和、按键或、偏航求和、蓄力取最大值。顺序不影响结果（浮点加法在同一
-        // 量化步长下可交换到逐位相同，因为最终都被舍入到整数刻度）。
-        double moveX{0.0};
-        double moveY{0.0};
-        double lookYaw{0.0};
+        // 输入只读一遍：求和、按键或、偏航求和、蓄力取最大值。轴与偏航先在固定点整数域累加，
+        // 因此结果与输入排列无关；浮点加法不满足结合律，直接累加会在量化边界差 1 个 LSB。
+        std::int64_t moveXRaw{0};
+        std::int64_t moveYRaw{0};
+        std::int64_t lookYawRaw{0};
         double charge{0.0};
         std::uint16_t buttons{0U};
         bool magnitudeClamped{false};
@@ -91,10 +134,10 @@ namespace Cbl::Kernel::Locomotion
 
             const double sampleX{IsFinite(sample.MoveX) ? sample.MoveX : 0.0};
             const double sampleY{IsFinite(sample.MoveY) ? sample.MoveY : 0.0};
-            moveX += sampleX;
-            moveY += sampleY;
+            moveXRaw = SaturatingAdd(moveXRaw, QuantizeSample(sampleX, AxisAccumulatorScale));
+            moveYRaw = SaturatingAdd(moveYRaw, QuantizeSample(sampleY, AxisAccumulatorScale));
 
-            const double magnitude{std::sqrt((sampleX * sampleX) + (sampleY * sampleY))};
+            const double magnitude{std::hypot(sampleX, sampleY)};
             if (magnitude < minMagnitude)
             {
                 minMagnitude = magnitude;
@@ -110,21 +153,11 @@ namespace Cbl::Kernel::Locomotion
 
             if (IsFinite(sample.LookYaw))
             {
-                const double candidateLook{lookYaw + sample.LookYaw};
-                if (candidateLook > 2147483647.0)
-                {
-                    lookSaturated = true;
-                    lookYaw = 2147483647.0;
-                }
-                else if (candidateLook < -2147483648.0)
-                {
-                    lookSaturated = true;
-                    lookYaw = -2147483648.0;
-                }
-                else
-                {
-                    lookYaw = candidateLook;
-                }
+                lookYawRaw = SaturatingAdd(lookYawRaw,
+                                           Math::QuantizeToRawBits(sample.LookYaw,
+                                                                   1.0 / LookAccumulatorQuantum,
+                                                                   std::numeric_limits<std::int64_t>::lowest(),
+                                                                   std::numeric_limits<std::int64_t>::max()));
             }
 
             if (IsFinite(sample.Charge))
@@ -138,11 +171,17 @@ namespace Cbl::Kernel::Locomotion
             buttons = static_cast<std::uint16_t>(buttons | sample.Buttons);
         }
 
-        // 死区先于模长归一判定：否则「斜向小推杆」会被死区吃掉、而「同方向大推杆」又被缩放到 1，
-        // 同一意图因设备刻度不同得到两种结果。
-        double magnitude{std::sqrt((moveX * moveX) + (moveY * moveY))};
+        // 固定点整数和 → 实数域；之后才做死区、模长归一与最终量化。
+        double moveX{static_cast<double>(moveXRaw) / AxisAccumulatorScale};
+        double moveY{static_cast<double>(moveYRaw) / AxisAccumulatorScale};
 
-        if (magnitude < deadZone)
+        // 死区先于模长归一判定：否则「斜向小推杆」会被死区吃掉、而「同方向大推杆」又被缩放到 1，
+        // 同一意图因设备刻度不同得到两种结果。hypot 避免大和值平方溢出。
+        double magnitude{std::hypot(moveX, moveY)};
+
+        // 累加器刻度带来的极小误差不应把“恰好落在阈值上”的输入吃掉：阈值比较带两个累加量子的容差。
+        constexpr double DeadZoneTolerance{2.0 / AxisAccumulatorScale};
+        if (magnitude < (deadZone - DeadZoneTolerance))
         {
             if ((moveX != 0.0) || (moveY != 0.0))
             {
@@ -164,7 +203,8 @@ namespace Cbl::Kernel::Locomotion
         {
             result.Flags |= static_cast<std::uint32_t>(InputMergeFlag::MagnitudeClamped);
         }
-        // 视角偏航先量化再写诊断位：量化到 int16 量程本身也是饱和（直接窄化会回绕成反号）。
+        // 视角偏航累加器是 1/2^20 的定标整数；转回实数后只做一次 int16 饱和量化。
+        const double lookYaw{static_cast<double>(lookYawRaw) * LookAccumulatorQuantum};
         const std::int16_t quantizedLookYaw{
             static_cast<std::int16_t>(Math::QuantizeToRawBits(lookYaw, 1.0, LookYawMinRaw, LookYawMaxRaw))};
         if ((static_cast<std::int64_t>(quantizedLookYaw) >= LookYawMaxRaw) ||

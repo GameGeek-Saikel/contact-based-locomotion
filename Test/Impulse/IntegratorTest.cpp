@@ -10,6 +10,7 @@
  * 位置偏差可达两个量子；浮点残差以米计。
  */
 
+#include <Cbl/Math/FixedMath.h>
 #include <Cbl/Math/Quanta.h>
 #include <Cbl/Math/Quantization.h>
 #include <Cbl/Core/Physics/FixedIntegrator.h>
@@ -26,6 +27,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <type_traits>
@@ -34,6 +36,9 @@ namespace Cbl::Tests
 {
     using Physics::CanonicalState;
     using Physics::CanonicalStateSpec;
+    using Physics::FixedStep;
+    using Physics::FixedStepInput;
+    using Physics::FixedStepResult;
     using Physics::MediumResponse;
     using Physics::Step;
     using Physics::StepInput;
@@ -127,6 +132,43 @@ namespace Cbl::Tests
     }
 
     // 残差有界且不累积：浮点按米判「小于一个位置量子」，定点按工位整数判「小于一个工位量子」。
+    // C3（规范 §6.1）：浮力 B = ρ·V·g。m = 80 kg、ρ = 1000 kg/m³、V = 0.1 m³ ⇒ ρV/m = 1.25 > 1
+    // ⇒ 有效竖直加速度 = −g·(1 − 1.25) = +0.25 g，身体**上浮**。
+    TYPED_TEST(Integrator, BuoyancyRaisesASubmergedBody)
+    {
+        TypeParam stepper{MakeRestState(), MakeTickConfig60(), PhysicsConfig{60U}};
+        MediumResponse medium{MakeGravityMedium(TestGravity)};
+        medium.Density = 1000.0;
+        medium.DisplacedVolumeCubicMeters = 0.1;
+        for (std::uint32_t index{0U}; index < 60U; ++index)
+        {
+            AdvanceStepper(stepper, Physics::ImpulseVector{}, medium, 0.0);
+        }
+
+        const double height{Math::DequantizePosition(stepper.GetState().PositionZ)};
+        EXPECT_GT(height, 0.0);
+        const double tolerance{std::is_same_v<TypeParam, TFixedStepper> ? 2.0 * Math::PositionQuantum
+                                                                        : Math::PositionQuantum};
+        EXPECT_NEAR(height, 0.5 * 0.25 * TestGravity, tolerance);
+    }
+
+    // 排开体积为 0（默认）时浮力项不存在：与同一介质、同一初值的另一条积分器**逐位相同**。
+    TYPED_TEST(Integrator, ZeroDisplacedVolumeKeepsGravityBitIdentical)
+    {
+        TypeParam plain{MakeRestState(), MakeTickConfig60(), PhysicsConfig{60U}};
+        TypeParam submergedStepper{MakeRestState(), MakeTickConfig60(), PhysicsConfig{60U}};
+        const MediumResponse dry{MakeGravityMedium(TestGravity)};
+        MediumResponse submerged{MakeGravityMedium(TestGravity)};
+        submerged.Density = 1000.0;
+        submerged.DisplacedVolumeCubicMeters = 0.0;
+        for (std::uint32_t index{0U}; index < 120U; ++index)
+        {
+            AdvanceStepper(plain, Physics::ImpulseVector{}, dry, 0.0);
+            AdvanceStepper(submergedStepper, Physics::ImpulseVector{}, submerged, 0.0);
+        }
+        EXPECT_EQ(plain.GetState().PositionZ, submergedStepper.GetState().PositionZ);
+    }
+
     TYPED_TEST(Integrator, ResidualsStayBounded)
     {
         TypeParam stepper{MakeMovingState(6.0), MakeTickConfig60()};
@@ -294,6 +336,40 @@ namespace Cbl::Tests
         EXPECT_GT(speed, 0.0);
         EXPECT_LT(speed, 10.0);
         EXPECT_NEAR(speed, 10.0 / (1.0 + (5.0 / 60.0)), 1.0e-3);
+    }
+
+    TEST(Integrator, FixedSustainedImpulseMatchesTheFloatPath)
+    {
+        constexpr double sustained{800.0};  // 80 kg 下 Δv = 10 m/s
+        CanonicalState state{MakeRestState()};
+        Physics::WorkingState working{};
+        Physics::ResetWorkingState(state, working);
+
+        StepInput floatInput{};
+        floatInput.State = state;
+        floatInput.Working = working;
+        floatInput.Delta = GetPhysicsDelta(PhysicsConfig{60U});
+        floatInput.Medium = MakeVacuumMedium();
+        floatInput.SustainedImpulse = Physics::ImpulseVector{sustained, 0.0, 0.0};
+        const StepResult floatResult{Physics::StepAuthorized(floatInput)};
+
+        FixedStepInput fixedInput{};
+        fixedInput.State = state;
+        fixedInput.Working = Physics::FixedWorkingState{};
+        fixedInput.Delta = GetPhysicsDelta(PhysicsConfig{60U});
+        fixedInput.Medium = MakeVacuumMedium();
+        fixedInput.SustainedImpulse = Physics::ImpulseVector{sustained, 0.0, 0.0};
+        const FixedStepResult fixedResult{FixedStep(fixedInput)};
+
+        const double floatSpeed{Physics::GetSpeed(floatResult.Working)};
+        const double fixedSpeed{static_cast<double>(fixedResult.Working.VelocityX) /
+                                static_cast<double>(1LL << Math::VelocityWorkFractionBits)};
+        EXPECT_NEAR(floatSpeed, 10.0, 1.0e-9);
+        EXPECT_NEAR(fixedSpeed, 10.0, 1.0 / 65536.0);
+        const double floatX{Math::DequantizePosition(floatResult.State.PositionX)};
+        const double fixedX{Math::DequantizePosition(fixedResult.State.PositionX)};
+        EXPECT_NEAR(floatX, 10.0 / 120.0, Math::PositionQuantum);
+        EXPECT_NEAR(fixedX, floatX, 2.0 * Math::PositionQuantum);
     }
 
     // 同物理冲量、同物理步数下，定点与浮点两条路径的规范化位置差别只来自工位精度与舍入方式。

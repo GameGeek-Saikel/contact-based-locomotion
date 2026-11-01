@@ -51,7 +51,21 @@ if not exist "%DEMO%" (
 )
 
 rem Pin the working directory so runtime files never land in the caller's folder.
-start "" /D "%REPO_ROOT%" "%DEMO%" %*
+rem CBL_RUN_DEMO_WAIT=1 runs synchronously, forwards the demo exit code and keeps the
+rem console attached; this is what CI / local verification uses. Default behavior is
+rem still "start detached" for double-click use. --mm is prepended so the demo shows
+rem the motion-matching path by default; pass --no-mm to exercise legacy, in which
+rem case camera-relative movement is also suppressed.
+set "CAMERA_ARGS=--camera-relative"
+for %%A in (%*) do if /I "%%~A"=="--no-mm" set "CAMERA_ARGS="
+if defined CBL_RUN_DEMO_WAIT (
+  pushd "%REPO_ROOT%"
+  "%DEMO%" --mm %CAMERA_ARGS% %*
+  set "DEMO_EXIT=%ERRORLEVEL%"
+  popd
+  exit /b %DEMO_EXIT%
+)
+start "" /D "%REPO_ROOT%" "%DEMO%" --mm %CAMERA_ARGS% %*
 exit /b 0
 
 :fail

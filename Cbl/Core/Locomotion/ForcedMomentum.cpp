@@ -42,7 +42,7 @@ namespace Cbl::Kernel::Locomotion
     {
         ForcedLedger ledger{};
 
-        const bool decayValid{!IsFinite(InOutPending.DecayPerSecond) || (InOutPending.DecayPerSecond >= 0.0)};
+        const bool decayValid{IsFinite(InOutPending.DecayPerSecond) && (InOutPending.DecayPerSecond >= 0.0)};
 
         // 非有限输入整条拒绝：残留的待作用量一并清空，避免下一 tick 静默复活一个坏值。
         if (!IsFiniteVector(InOutPending.Impulse) || !IsFinite(InMassKilograms) || !IsFinite(InDeltaSeconds) ||
@@ -53,7 +53,9 @@ namespace Cbl::Kernel::Locomotion
             return ledger;
         }
 
-        if ((LengthOf(InOutPending.Impulse) <= 0.0) || !(InMassKilograms > 0.0) || !(InDeltaSeconds > 0.0))
+        const double pendingLength{LengthOf(InOutPending.Impulse)};
+        if (!std::isfinite(pendingLength) || (pendingLength <= 0.0) || !(InMassKilograms > 0.0) ||
+            !(InDeltaSeconds > 0.0))
         {
             ledger.Flags = static_cast<std::uint32_t>(ForcedFlag::Empty);
             return ledger;

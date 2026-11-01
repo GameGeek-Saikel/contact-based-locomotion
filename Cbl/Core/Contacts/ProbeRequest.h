@@ -86,15 +86,42 @@ namespace Cbl::Kernel::Contacts
         std::int64_t PreviousPositionZ[MaxProbesPerBatch]{};
 
         QueryKind QueryKinds[MaxProbesPerBatch]{};
+
+        /**
+         * @brief Box 的**逐轴半长**，1/2^24 m；@c Sphere / @c Capsule 忽略。
+         *
+         * 轴向由 @ref OrientationX 给出（盒在自身局部系里是轴对齐的）。只写 @c Radius 的旧约定
+         * 只能表达正方体，这里补齐三轴，脚部这类细长形状才不会被迫做成球。
+         */
+        std::int32_t BoxHalfExtentsX[MaxProbesPerBatch]{};
+
+        std::int32_t BoxHalfExtentsY[MaxProbesPerBatch]{};
+
+        std::int32_t BoxHalfExtentsZ[MaxProbesPerBatch]{};
+
+        /**
+         * @brief Box 的姿态四元数（局部 → 内核系），Q0.15，分量序 (x, y, z, w)；非 Box 忽略。
+         *
+         * 全零视为**单位四元数**（宿主不写朝向时得到轴对齐盒），因此旧调用点无需改动。
+         */
+        std::int16_t OrientationX[MaxProbesPerBatch]{};
+
+        std::int16_t OrientationY[MaxProbesPerBatch]{};
+
+        std::int16_t OrientationZ[MaxProbesPerBatch]{};
+
+        std::int16_t OrientationW[MaxProbesPerBatch]{};
     };
 
-    static_assert(Math::HasSizeAndAlign<ProbeRequestBatch, 34312U, 8U>(),
-                  "探针批次必须是 34312 字节（见字段序注释），按 8 字节对齐（含 int64 位置）");
+    static_assert(Math::HasSizeAndAlign<ProbeRequestBatch, 44552U, 8U>(),
+                  "探针批次必须是 44552 字节（含 Box 半长与姿态），按 8 字节对齐（含 int64 位置）");
     static_assert(offsetof(ProbeRequestBatch, Count) == 0U, "字段偏移被冻结");
     static_assert(offsetof(ProbeRequestBatch, ActorId) == 4U, "字段偏移被冻结");
     static_assert(offsetof(ProbeRequestBatch, PositionX) == 9224U, "字段偏移被冻结");
     static_assert(offsetof(ProbeRequestBatch, PreviousPositionX) == 21512U, "字段偏移被冻结");
     static_assert(offsetof(ProbeRequestBatch, QueryKinds) == 33800U, "字段偏移被冻结");
+    static_assert(offsetof(ProbeRequestBatch, BoxHalfExtentsX) == 34312U, "字段偏移被冻结");
+    static_assert(offsetof(ProbeRequestBatch, OrientationX) == 40456U, "字段偏移被冻结");
     static_assert(Math::IsPodContract<ProbeRequestBatch>(), "探针批次必须可平凡复制且标准布局");
 
     [[nodiscard]] inline bool IsProbeBatchValid(const ProbeRequestBatch& InBatch) noexcept

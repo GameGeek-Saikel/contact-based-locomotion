@@ -9,7 +9,10 @@
 
 #include <Cbl/Core/Contacts/Budget.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 
 #include <Cbl/Core/Contacts/Detail/ContactMath.h>
 #include <Cbl/Math/Detail/Algorithm.h>
@@ -28,6 +31,7 @@ namespace
     using Cbl::Kernel::Contacts::MaxBudgetPoints;
     using Cbl::Kernel::Contacts::MaxSupportedHysteresisSteps;
     using Cbl::Kernel::Contacts::SupportContext;
+    using Cbl::Kernel::Contacts::SupportReaction;
     using Cbl::Kernel::Contacts::SurfaceFlag;
     using Cbl::Kernel::Contacts::Detail::ContactKeyBefore;
     using Cbl::Kernel::Contacts::Detail::EvaluateOneWayGate;
@@ -45,6 +49,82 @@ namespace
         return Cbl::Kernel::Math::MulShiftRound(InNormalForceRaw, InFrictionRaw, 15U);
     }
 
+    /** 归一化后的单位方向（仅本文件内部使用）。 */
+    struct Unit3
+    {
+        double X{0.0};
+        double Y{0.0};
+        double Z{0.0};
+    };
+
+    /**
+     * @brief 解析参考 up 的单位方向。
+     *
+     * 全零 up 回退到内核约定的**精确 +Z**（与 @c AggregateSupport 同口径）。
+     *
+     * **归一化用除以模长，而不是乘倒数**：模长精确可表示时（如 32767）除法给出精确的 1.0，
+     * 而 `x * (1/length)` 会因倒数不可精确表示而残留误差。这是"平地恰好 1.0"的前提
+     * （见 @ref BudgetPoint::NormalForceRaw）。
+     */
+    [[nodiscard]] Unit3 ResolveUnitUp(const std::int64_t (&InUp)[3]) noexcept
+    {
+        Unit3 up{static_cast<double>(InUp[0]), static_cast<double>(InUp[1]), static_cast<double>(InUp[2])};
+        const double lengthSquared{(up.X * up.X) + (up.Y * up.Y) + (up.Z * up.Z)};
+        if (!(lengthSquared > 0.0))
+        {
+            return Unit3{0.0, 0.0, 1.0};
+        }
+        const double length{std::sqrt(lengthSquared)};
+        up.X /= length;
+        up.Y /= length;
+        up.Z /= length;
+        return up;
+    }
+
+    /**
+     * @brief 接触法线与参考 up 的夹角余弦 @c cos(theta_k)。
+     *
+     * **平地恰好 1.0**：法线为 @c (0,0,32767) 时模长精确等于 32767，除法归一化给出精确的
+     * @c (0,0,1)；与 up 的内积精确为 1.0。因此平地的 @c N_k 与"不含 @c cos(theta) 的旧口径"
+     * **逐位相同**（规范 §9.4 的不变量）。
+     *
+     * @return @c cos(theta_k)，钳到 [0, 1]；法线退化（模长为 0）时返回 0。
+     */
+    [[nodiscard]] double CosineWithUp(std::int16_t InNormalX,
+                                      std::int16_t InNormalY,
+                                      std::int16_t InNormalZ,
+                                      const Unit3& InUp,
+                                      bool InBidirectional = false) noexcept
+    {
+        double x{static_cast<double>(InNormalX)};
+        double y{static_cast<double>(InNormalY)};
+        double z{static_cast<double>(InNormalZ)};
+        const double lengthSquared{(x * x) + (y * y) + (z * z)};
+        if (!(lengthSquared > 0.0))
+        {
+            return 0.0;
+        }
+        const double length{std::sqrt(lengthSquared)};
+        x /= length;
+        y /= length;
+        z /= length;
+        double cosine{(x * InUp.X) + (y * InUp.Y) + (z * InUp.Z)};
+        if (InBidirectional)
+        {
+            // 吸附档：载荷按 |cos| 计入（法线背向 up 时 cos < 0，但载荷大小仍是 |cos|·m·g）。
+            return std::fabs(cosine);
+        }
+        if (cosine < 0.0)
+        {
+            cosine = 0.0;
+        }
+        if (cosine > 1.0)
+        {
+            cosine = 1.0;
+        }
+        return cosine;
+    }
+
     /**
      * @brief 判定一个接触点是否参与预算，并按判定结果累加诊断位。
      *
@@ -58,6 +138,8 @@ namespace
                                           const ContactHot* InPreviousHot,
                                           std::uint32_t InPreviousCount,
                                           const SupportContext& InContext,
+                                          SupportReaction InReaction,
+                                          bool& OutGeometryValid,
                                           std::uint32_t& InOutFlags) noexcept
     {
         const bool SupportCapable{HasSurfaceFlag(InCold, SurfaceFlag::SupportCapable)};
@@ -69,7 +151,10 @@ namespace
         const std::int64_t facing{(static_cast<std::int64_t>(InHot.NormalX) * InUp[0]) +
                                   (static_cast<std::int64_t>(InHot.NormalY) * InUp[1]) +
                                   (static_cast<std::int64_t>(InHot.NormalZ) * InUp[2])};
-        const bool FacesUp{facing > 0};
+        // 能力 C1：Attract 档接受**背向** up 的法线（天花板 / 壁面吸附）；默认档仍是 facing > 0，
+        // 因此既有配置的门控结果**逐位不变**。
+        const bool attract{InReaction == SupportReaction::Attract};
+        const bool FacesUp{attract ? (facing < 0) : (facing > 0)};
         if (!FacesUp)
         {
             InOutFlags |= static_cast<std::uint32_t>(BudgetFlag::NormalRejected);
@@ -98,13 +183,27 @@ namespace
         {
             InOutFlags |= static_cast<std::uint32_t>(BudgetFlag::HysteresisDeferred);
         }
-        return SupportCapable && OneWayOk && FacesUp && (Confirmed || (InHysteresisSteps <= 1U));
+        // **几何有效**与**去抖确认**分离（第 5 项）：前者决定入射动量的分摊集合，后者决定是否发静力。
+        OutGeometryValid = SupportCapable && OneWayOk && FacesUp;
+        return OutGeometryValid && (Confirmed || (InHysteresisSteps <= 1U));
     }
 
-    /** 按模型把 @p InTotalForce 分给参与点；不参与的点保持 0。 */
-    void DistributeNormalForce(BudgetModel InModel,
-                               std::int64_t InTotalForce,
+    /**
+     * @brief 把 @c m·g 按 **@c cos(theta_k) 加权份额** 分给参与点：@c N_k = m·g·cos(theta_k)·s_k。
+     *
+     * 权重由 @ref CosineWithUp 给出（见 @ref BudgetPoint::NormalForceRaw 的闭式）。分配先向零截断，
+     * 余数**按 @c ContactKey 升序**逐点 +1 补齐（条目已排序），因此 @c Sum(N_k) == InTotalForce
+     * 且结果与输入顺序无关（规范 §5.1 A3）。
+     *
+     * **与旧口径的兼容性**：权重全部相等时本式退化为"等分 + 余数补前 r 个点"，与引入
+     * @c cos(theta) 之前**逐位相同**——平地上正是这种情形。两种 @c BudgetModel 因此给出**同一个**
+     * @c N_k：物理载荷不因"分布是否静定"而改变（见 @ref BudgetFlag::TractionUpperBound）。
+     *
+     * @param InWeights 逐点权重（长度 = @p InCount）；未参与点为 0。
+     */
+    void DistributeNormalForce(std::int64_t InTotalForce,
                                std::uint32_t InParticipantCount,
+                               const double* InWeights,
                                BudgetPoint* InOutPoints,
                                std::uint32_t InCount) noexcept
     {
@@ -112,32 +211,49 @@ namespace
         {
             return;
         }
-        if (InModel == BudgetModel::StaticallyDeterminate)
+
+        // N_k = (m·g / C) · cos(theta_k)：**按点数等分后再乘各自的余弦**。
+        // 不能按 cos(theta) 归一化份额——那样单点情形下 w/W == 1，cos(theta) 会被约掉
+        // （这正是发现本错误的用例抓到的问题）。
+        const double count{static_cast<double>(InParticipantCount)};
+
+        double intended{0.0};
+        std::int64_t assigned{0};
+        for (std::uint32_t index = 0U; index < InCount; ++index)
         {
-            for (std::uint32_t index = 0U; index < InCount; ++index)
+            BudgetPoint& point{InOutPoints[index]};
+            if (point.GateOpen == 0U)
             {
-                if (InOutPoints[index].GateOpen != 0U)
-                {
-                    InOutPoints[index].NormalForceRaw = ClampToInt32(InTotalForce);
-                }
+                point.NormalForceRaw = 0;
+                continue;
             }
-            return;
+            double share{(static_cast<double>(InTotalForce) * InWeights[index]) / count};
+            if (share < 0.0)
+            {
+                share = 0.0;
+            }
+            intended += share;
+            const std::int64_t value{static_cast<std::int64_t>(share)};
+            point.NormalForceRaw = ClampToInt32(value);
+            assigned += value;
         }
-        if (InModel == BudgetModel::LoadShare)
+
+        // 余数只补**舍入**误差，不补余弦缺口：目标是 round(Σ (m·g/C)·cos(theta_k))，
+        // 而不是 InTotalForce。对全部 cos(theta) = 1 的平地，两者相等 ⇒ 与旧口径逐位相同。
+        std::int64_t remainder{static_cast<std::int64_t>(intended + 0.5) - assigned};
+        if (remainder < 0)
         {
-            const std::int64_t quotient{InTotalForce / static_cast<std::int64_t>(InParticipantCount)};
-            const std::int64_t remainder{InTotalForce % static_cast<std::int64_t>(InParticipantCount)};
-            std::uint32_t rank{0U};
-            for (std::uint32_t index = 0U; index < InCount; ++index)
+            remainder = 0;
+        }
+        for (std::uint32_t index = 0U; (index < InCount) && (remainder > 0); ++index)
+        {
+            BudgetPoint& point{InOutPoints[index]};
+            if (point.GateOpen == 0U)
             {
-                if (InOutPoints[index].GateOpen == 0U)
-                {
-                    continue;
-                }
-                const std::int64_t share{quotient + (static_cast<std::int64_t>(rank) < remainder ? 1 : 0)};
-                InOutPoints[index].NormalForceRaw = ClampToInt32(share);
-                ++rank;
+                continue;
             }
+            point.NormalForceRaw = ClampToInt32(static_cast<std::int64_t>(point.NormalForceRaw) + 1);
+            --remainder;
         }
     }
 }  // namespace
@@ -153,6 +269,15 @@ namespace Cbl::Kernel::Contacts
     {
         ResetContactBudget(OutBudget);
         OutBudget.Model = InInput.Config.Model;
+
+        // 非法模型必须在分配前失败关闭：继续走会让“有参与点但全零载荷”的预算被当作成功。
+        if (InInput.Config.Model >= BudgetModel::Count)
+        {
+            OutBudget.Flags = static_cast<std::uint32_t>(BudgetFlag::InvalidModel) |
+                              static_cast<std::uint32_t>(BudgetFlag::NoParticipants);
+            OutBudget.Traction.Flags = OutBudget.Flags;
+            return false;
+        }
 
         const std::uint32_t hysteresisSteps{InInput.Policy.HysteresisSteps < MaxSupportedHysteresisSteps
                                                 ? InInput.Policy.HysteresisSteps
@@ -177,6 +302,8 @@ namespace Cbl::Kernel::Contacts
         {
             up[2] = Math::DirectionUnitRaw;
         }
+        // 单位 up：用于逐点方向余弦 cos(theta_k)（规范 §9.4）。
+        const Unit3 unitUp{ResolveUnitUp(up)};
 
         std::uint32_t flags{0U};
         for (std::uint32_t index = 0U; index < currentCount; ++index)
@@ -191,18 +318,56 @@ namespace Cbl::Kernel::Contacts
             point.NormalX = hot.NormalX;
             point.NormalY = hot.NormalY;
             point.NormalZ = hot.NormalZ;
+            const bool materialTableMissing{(InInput.Context.MaterialFrictionRaw == nullptr) ||
+                                            (InInput.Context.MaterialFrictionCount == 0U)};
             point.FrictionRaw = ResolveMaterialFriction(InInput.Context.MaterialFrictionRaw,
                                                         InInput.Context.MaterialFrictionCount,
                                                         static_cast<std::uint8_t>(cold.Material),
                                                         static_cast<std::uint32_t>(BudgetFlag::IdentityFriction),
                                                         flags);
+            // **C2 各向异性摩擦**：逐材质第二摩擦系数与主轴（可选表；不提供 = 各向同性，
+            // 因此既有宿主的 FrictionSecondaryRaw / GrainAxis* 保持默认 0）。
+            const std::uint32_t materialIndex{static_cast<std::uint32_t>(cold.Material)};
+            if ((InInput.Context.MaterialFrictionSecondaryRaw != nullptr) &&
+                (materialIndex < InInput.Context.MaterialFrictionSecondaryCount))
+            {
+                point.FrictionSecondaryRaw = InInput.Context.MaterialFrictionSecondaryRaw[materialIndex];
+            }
+            if ((InInput.Context.MaterialGrainAxisRaw != nullptr) &&
+                (materialIndex < InInput.Context.MaterialGrainAxisCount))
+            {
+                const std::size_t base{static_cast<std::size_t>(materialIndex) * 3U};
+                point.GrainAxisX = InInput.Context.MaterialGrainAxisRaw[base + 0U];
+                point.GrainAxisY = InInput.Context.MaterialGrainAxisRaw[base + 1U];
+                point.GrainAxisZ = InInput.Context.MaterialGrainAxisRaw[base + 2U];
+            }
+
+            // 拆开"表缺失"（配置错误，宿主应断言）与"索引越界"（数据缺口，通常只警告）。
+            if (materialTableMissing)
+            {
+                flags |= static_cast<std::uint32_t>(BudgetFlag::MaterialTableMissing);
+            }
+            else if (static_cast<std::uint32_t>(cold.Material) >= InInput.Context.MaterialFrictionCount)
+            {
+                flags |= static_cast<std::uint32_t>(BudgetFlag::MaterialIndexOutOfRange);
+            }
 
             // 刻意比 AggregateSupport 多两道门：朝向参考 up 的法线、以及两帧去抖。聚合层不分配体重，不需要。
-            point.GateOpen =
-                EvaluateBudgetGate(
-                    hot, cold, up, hysteresisSteps, InInput.Previous.Hot, previousCount, InInput.Context, flags)
-                    ? 1U
-                    : 0U;
+            bool geometryValid{false};
+            point.GateOpen = EvaluateBudgetGate(hot,
+                                                cold,
+                                                up,
+                                                hysteresisSteps,
+                                                InInput.Previous.Hot,
+                                                previousCount,
+                                                InInput.Context,
+                                                InInput.Policy.Reaction,
+                                                geometryValid,
+                                                flags)
+                                 ? 1U
+                                 : 0U;
+            // 几何有效 = 只过几何门槛（SupportCapable / 朝上 / OneWay），**与去抖无关**（第 5 项）。
+            point.GeometryValid = geometryValid ? 1U : 0U;
         }
         OutBudget.PointCount = currentCount;
         InsertionSort(OutBudget.Points,
@@ -235,7 +400,28 @@ namespace Cbl::Kernel::Contacts
             flags |= static_cast<std::uint32_t>(BudgetFlag::InvalidModel);
         }
 
-        DistributeNormalForce(InInput.Config.Model, totalForce, participantCount, OutBudget.Points, currentCount);
+        if (InInput.Config.Model == BudgetModel::StaticallyDeterminate)
+        {
+            // 静不定模型的载荷分布不可观测：它**不再改变 N_k**，只置诊断位，
+            // 让宿主据此自行推算"单点牵引上界"（mu_k·m·g·cos(theta)）。
+            flags |= static_cast<std::uint32_t>(BudgetFlag::TractionUpperBound);
+        }
+
+        // 逐点权重 = 体重在接触法线上的方向余弦 cos(theta_k)。
+        // 法线取自 OutBudget.Points 而**不是** Hot：Points 已按 ContactKey 排序，索引不再与 Hot 对齐。
+        double weights[MaxBudgetPoints]{};
+        for (std::uint32_t index = 0U; index < currentCount; ++index)
+        {
+            const bool bidirectional{InInput.Policy.Reaction == SupportReaction::Attract};
+            weights[index] = (OutBudget.Points[index].GateOpen != 0U) ? CosineWithUp(OutBudget.Points[index].NormalX,
+                                                                                     OutBudget.Points[index].NormalY,
+                                                                                     OutBudget.Points[index].NormalZ,
+                                                                                     unitUp,
+                                                                                     bidirectional)
+                                                                      : 0.0;
+        }
+
+        DistributeNormalForce(totalForce, participantCount, weights, OutBudget.Points, currentCount);
 
         std::int64_t total{0};
         std::int64_t traction{0};
@@ -262,11 +448,25 @@ namespace Cbl::Kernel::Contacts
 
         // 牵引消耗记账。
         const double gravity{InInput.Config.Gravity};
-        const std::int64_t accelerationRaw{
-            QuantizeForceRaw(mass > 0.0 ? mass * InInput.Config.RequestedAcceleration : 0.0)};
-        const std::int64_t slopeRaw{QuantizeForceRaw(mass > 0.0 ? mass * gravity * InInput.Config.SlopeSinTheta : 0.0)};
-        const std::int64_t lateralRaw{QuantizeForceRaw(mass > 0.0 ? mass * InInput.Config.LateralAcceleration : 0.0)};
-        const std::int64_t mediumRaw{QuantizeForceRaw(InInput.Config.MediumDragNewtons)};
+        // 牵引消耗是力的**大小**：负值不能反过来“增加”剩余牵引。非有限值按 0 记账。
+        const double requestedAcceleration{std::isfinite(InInput.Config.RequestedAcceleration) &&
+                                                   (InInput.Config.RequestedAcceleration > 0.0)
+                                               ? InInput.Config.RequestedAcceleration
+                                               : 0.0};
+        const double slopeSinTheta{
+            std::isfinite(InInput.Config.SlopeSinTheta) ? std::clamp(InInput.Config.SlopeSinTheta, 0.0, 1.0) : 0.0};
+        const double lateralAcceleration{std::isfinite(InInput.Config.LateralAcceleration) &&
+                                                 (InInput.Config.LateralAcceleration > 0.0)
+                                             ? InInput.Config.LateralAcceleration
+                                             : 0.0};
+        const double mediumDragNewtons{std::isfinite(InInput.Config.MediumDragNewtons) &&
+                                               (InInput.Config.MediumDragNewtons > 0.0)
+                                           ? InInput.Config.MediumDragNewtons
+                                           : 0.0};
+        const std::int64_t accelerationRaw{QuantizeForceRaw(mass > 0.0 ? mass * requestedAcceleration : 0.0)};
+        const std::int64_t slopeRaw{QuantizeForceRaw(mass > 0.0 ? mass * gravity * slopeSinTheta : 0.0)};
+        const std::int64_t lateralRaw{QuantizeForceRaw(mass > 0.0 ? mass * lateralAcceleration : 0.0)};
+        const std::int64_t mediumRaw{QuantizeForceRaw(mediumDragNewtons)};
 
         OutBudget.Traction.AvailableRaw = OutBudget.TractionForceRaw;
         OutBudget.Traction.ConsumedAccelerationRaw = ClampToInt32(accelerationRaw);
@@ -284,6 +484,30 @@ namespace Cbl::Kernel::Contacts
         OutBudget.Traction.Flags = flags;
         OutBudget.Flags = flags;
         return participantCount > 0U;
+    }
+
+    double ComputeNormalLoadNewtons(const BudgetPoint& InPoint,
+                                    const SupportContext& InContext,
+                                    double InMassKilograms,
+                                    double InGravity,
+                                    std::uint32_t InParticipantCount,
+                                    bool InBidirectional) noexcept
+    {
+        if ((InParticipantCount == 0U) || !std::isfinite(InMassKilograms) || !std::isfinite(InGravity) ||
+            !(InMassKilograms > 0.0))
+        {
+            return 0.0;
+        }
+
+        std::int64_t up[3]{InContext.UpX, InContext.UpY, InContext.UpZ};
+        if ((up[0] == 0) && (up[1] == 0) && (up[2] == 0))
+        {
+            up[2] = Math::DirectionUnitRaw;
+        }
+        const Unit3 unitUp{ResolveUnitUp(up)};
+        const double cosine{CosineWithUp(InPoint.NormalX, InPoint.NormalY, InPoint.NormalZ, unitUp, InBidirectional)};
+        const double load{(InMassKilograms * InGravity * cosine) / static_cast<double>(InParticipantCount)};
+        return (load > 0.0) ? load : 0.0;
     }
 
     TractionBudget MakeTractionBudget(const ContactBudget& InBudget,

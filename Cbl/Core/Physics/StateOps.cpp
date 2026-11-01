@@ -81,6 +81,26 @@ namespace Cbl::Kernel::Physics
         return NormalizeDirection(state);
     }
 
+    CanonicalState SetVelocity(const CanonicalState& InState, const VelocityVector& InVelocity) noexcept
+    {
+        CanonicalState state{InState};
+        const double speed{
+            std::sqrt((InVelocity.X * InVelocity.X) + (InVelocity.Y * InVelocity.Y) + (InVelocity.Z * InVelocity.Z))};
+        if (!std::isfinite(speed) || (speed <= 0.0))
+        {
+            state.Speed = Math::QuantizeSpeed(0.0);
+            state.DirectionX = cnl::from_rep<Math::DirectionAxisScalar, std::int16_t>{}(DirectionForwardRaw);
+            state.DirectionY = Math::DirectionAxisScalar{};
+            state.DirectionZ = Math::DirectionAxisScalar{};
+            return state;
+        }
+        state.Speed = Math::QuantizeSpeed(speed);
+        state.DirectionX = Math::QuantizeDirectionAxis(InVelocity.X / speed);
+        state.DirectionY = Math::QuantizeDirectionAxis(InVelocity.Y / speed);
+        state.DirectionZ = Math::QuantizeDirectionAxis(InVelocity.Z / speed);
+        return NormalizeDirection(state);
+    }
+
     VelocityVector GetVelocity(const CanonicalState& InState) noexcept
     {
         const double speed{Math::DequantizeSpeed(InState.Speed)};
@@ -153,6 +173,18 @@ namespace Cbl::Kernel::Physics
         normalized.DirectionZ = cnl::from_rep<Math::DirectionAxisScalar, std::int16_t>{}(
             ClampDirectionRaw(DivideRoundNearest(z * UnitSquared, divisor)));
         return normalized;
+    }
+
+    void ResetWorkingState(const CanonicalState& InState, WorkingState& OutWorking) noexcept
+    {
+        OutWorking = WorkingState{};
+        OutWorking.PositionX = Math::DequantizePosition(InState.PositionX);
+        OutWorking.PositionY = Math::DequantizePosition(InState.PositionY);
+        OutWorking.PositionZ = Math::DequantizePosition(InState.PositionZ);
+        const VelocityVector velocity{GetVelocity(InState)};
+        OutWorking.VelocityX = velocity.X;
+        OutWorking.VelocityY = velocity.Y;
+        OutWorking.VelocityZ = velocity.Z;
     }
 
     CanonicalState RelockDown(const CanonicalState& InState, const RelockInput& InInput) noexcept

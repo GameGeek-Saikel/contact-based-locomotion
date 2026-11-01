@@ -319,17 +319,20 @@ namespace Cbl::Tests
         const RawVector3 start{};
         const RawVector3 displacement{Vec(0.1, 0.0, 0.0)};
 
-        const SweepHit hits[]{Hit(-1.0, 0.0, 0.0, 0.0, 0.0), Miss()};
-        const TSlideRun outcome{DriveSlide(config, start, displacement, hits, 2U)};
+        // ②前扫重试畅通；③下扫在 τ=0.4 处命中**台阶顶面**（法线朝上、可行走）⇒ 落在实测高度
+        // 0.18 m（0.3 的下扫里只消耗 0.12），而**不是**停在门槛 0.3 m 上。
+        const SweepHit hits[]{Hit(-1.0, 0.0, 0.0, 0.0, 0.0), Miss(), Hit(0.0, 0.0, 1.0, 0.4, 0.0)};
+        const TSlideRun outcome{DriveSlide(config, start, displacement, hits, 3U)};
 
         ASSERT_TRUE(outcome.Completed);
         EXPECT_TRUE(HasSlideFlag(outcome.State.Flags, SlideFlag::StepUp));
         EXPECT_FALSE(HasSlideFlag(outcome.State.Flags, SlideFlag::StepRejected));
         EXPECT_EQ(outcome.State.StepAttempted, 1U);
-        EXPECT_EQ(outcome.Result.Position.Z, static_cast<std::int64_t>(config.MaxStepHeight));
+        // 规范 §9.7:895：抬升量取**实测高度差**，门槛只是门槛 ⇒ 落点是 0.18 m 而不是 0.3 m。
+        EXPECT_NEAR(static_cast<double>(outcome.Result.Position.Z), static_cast<double>(Raw(0.18)), 2.0);
         EXPECT_EQ(outcome.Result.Position.X, displacement.X);
-        EXPECT_EQ(outcome.Result.SweepCount, 2U);
-        ASSERT_EQ(outcome.State.Ledger.EntryCount, 2U);
+        EXPECT_EQ(outcome.Result.SweepCount, 3U);
+        ASSERT_EQ(outcome.State.Ledger.EntryCount, 3U);
         // 第一条记录抬升量，第二条记录重试结果。
         EXPECT_EQ(outcome.State.Ledger.Entries[0].Applied.Z, static_cast<std::int64_t>(config.MaxStepHeight));
         EXPECT_TRUE(HasSlideFlag(outcome.State.Ledger.Entries[1].Flags, SlideFlag::StepUp));

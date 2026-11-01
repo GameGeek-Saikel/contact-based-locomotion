@@ -27,6 +27,17 @@ else()
     message(FATAL_ERROR "CBLKernelBench 需要 CBL::HostGeometry 与 CBL::HostBackend（CBL_BUILD_KERNEL=ON）。")
 endif()
 
+# 动画运行时微基准：独立于内核基准，链接 CBL::Animation；默认只打印不硬失败。
+if(TARGET CBL::Animation)
+    add_executable(CBLAnimationBench AnimationBench.cpp)
+    target_compile_features(CBLAnimationBench PRIVATE cxx_std_20)
+    target_include_directories(CBLAnimationBench PRIVATE "${CMAKE_SOURCE_DIR}/Test/Fixtures")
+    target_link_libraries(CBLAnimationBench PRIVATE CBL::Animation)
+    cbl_apply_host_settings(CBLAnimationBench)
+    add_test(NAME CBLAnimationBench COMMAND CBLAnimationBench)
+    set_tests_properties(CBLAnimationBench PROPERTIES LABELS "bench" TIMEOUT 300)
+endif()
+
 # 接触负载 smoke：默认**从不失败**，只在显式 --enforce-contact-gate 且实测 > 3× 预算时返回非零。
 # 这是有意为之：CI 机器噪声大，硬门槛会把「机器慢」误报成「代码退化」。
 add_test(NAME CBLKernelBenchContact COMMAND CBLKernelBench --contact-only)

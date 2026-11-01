@@ -88,6 +88,12 @@ namespace Cbl::Demo::Scene
         PitchRadians = std::clamp(PitchRadians + InDeltaPitchRadians, MinPitch, MaxPitch);
     }
 
+    void Camera::SetOrbitAngles(float InYawRadians, float InPitchRadians) noexcept
+    {
+        YawRadians = InYawRadians;
+        PitchRadians = std::clamp(InPitchRadians, MinPitch, MaxPitch);
+    }
+
     void Camera::Look(float InDeltaYawRadians, float InDeltaPitchRadians) noexcept
     {
         FlyYawRadians += InDeltaYawRadians;
@@ -201,6 +207,16 @@ namespace Cbl::Demo::Scene
     float Camera::GetDistance() const noexcept
     {
         return Distance;
+    }
+
+    float Camera::GetOrbitYaw() const noexcept
+    {
+        return (Mode == CameraMode::Fly) ? FlyYawRadians : YawRadians;
+    }
+
+    float Camera::GetOrbitPitch() const noexcept
+    {
+        return (Mode == CameraMode::Fly) ? FlyPitchRadians : PitchRadians;
     }
 
     float Camera::GetMoveSpeed() const noexcept

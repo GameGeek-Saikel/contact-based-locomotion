@@ -24,6 +24,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <Cbl/Tests/KernelAliases.h>
 
@@ -106,6 +107,19 @@ namespace Cbl::Tests
         EXPECT_TRUE(std::isfinite(velocity.X));
         EXPECT_TRUE(std::isfinite(velocity.Y));
         EXPECT_TRUE(std::isfinite(velocity.Z));
+
+        // 非零瞬时/持续冲量在零步长下也必须失败关闭；否则会出现“只改速度不改位置”的隐藏加力。
+        Physics::StepInput pumped{input};
+        pumped.Impulse = Physics::ImpulseVector{100.0, -20.0, 5.0};
+        pumped.SustainedImpulse = Physics::ImpulseVector{10.0, 20.0, -30.0};
+        pumped.PowerBudgetWatts = 1.0e9;
+        const Physics::StepResult stepResult{Physics::Step(pumped)};
+        EXPECT_EQ(std::memcmp(&stepResult.State, &pumped.State, sizeof(pumped.State)), 0);
+        EXPECT_EQ(std::memcmp(&stepResult.Working, &pumped.Working, sizeof(pumped.Working)), 0);
+
+        const Physics::StepResult authorized{Physics::StepAuthorized(pumped)};
+        EXPECT_EQ(std::memcmp(&authorized.State, &pumped.State, sizeof(pumped.State)), 0);
+        EXPECT_EQ(std::memcmp(&authorized.Working, &pumped.Working, sizeof(pumped.Working)), 0);
     }
 
     /* ===== 接触求解：早退也必须维持 JInt = JActive + JPassive ===== */
@@ -157,6 +171,31 @@ namespace Cbl::Tests
         EXPECT_EQ(result.State.PositionX, state.PositionX);
         EXPECT_EQ(result.State.PositionY, state.PositionY);
         EXPECT_EQ(result.State.PositionZ, state.PositionZ);
+    }
+
+    /* ===== 外部写状态后的工位层残差 ===== */
+
+    TEST(KernelHardening, ResetWorkingStateDropsOldResiduals)
+    {
+        Physics::CanonicalStateSpec spec{};
+        spec.Velocity = Physics::VelocityVector{6.0, 0.0, 0.0};
+        spec.MassKilograms = 80.0;
+        const Physics::CanonicalState moving{Physics::MakeCanonicalState(spec)};
+
+        Physics::WorkingState working{};
+        working.PositionResidualX = 1.0e-3;
+        working.VelocityResidualX = 0.5;
+        Physics::ResetWorkingState(moving, working);
+        EXPECT_DOUBLE_EQ(working.PositionResidualX, 0.0);
+        EXPECT_DOUBLE_EQ(working.PositionResidualY, 0.0);
+        EXPECT_DOUBLE_EQ(working.PositionResidualZ, 0.0);
+        EXPECT_DOUBLE_EQ(working.VelocityResidualX, 0.0);
+        EXPECT_DOUBLE_EQ(working.VelocityResidualY, 0.0);
+        EXPECT_DOUBLE_EQ(working.VelocityResidualZ, 0.0);
+        const Physics::VelocityVector velocity{Physics::GetVelocity(moving)};
+        EXPECT_DOUBLE_EQ(working.VelocityX, velocity.X);
+        EXPECT_DOUBLE_EQ(working.VelocityY, velocity.Y);
+        EXPECT_DOUBLE_EQ(working.VelocityZ, velocity.Z);
     }
 
     /* ===== 状态哈希：填充不参与，状态参与 ===== */

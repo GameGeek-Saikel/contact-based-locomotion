@@ -1,100 +1,74 @@
-# 路线图与待办
+# 路线图
 
-> **适用范围**：全仓库唯一的未完成事项清单：阶段门槛、规范待补条款、待定项与未决技术问题。
-> **权威性**：计划性——只列**未完成**的事。
-> **状态**：M0 已完成；M1–M4 未开始，条目按「能独立验收」的粒度排列。
-> **最后核对**：2026-09-29，逐条对照工作树代码与 [ImplementationNotes.md](ImplementationNotes.md)（M1 内核缺件补齐后复核）。
-> **相关文档**：阶段验收现状 [Testing.md](Testing.md)、实现冻结语义 [ImplementationNotes.md](ImplementationNotes.md)、文档入口 [00-index.md](00-index.md)。
-> **维护约定**：完成一项就把该条从本文删除，并把结果写进规范正文或 [ImplementationNotes.md](ImplementationNotes.md)。
+当前阶段与实现顺序。
 
-## 1. 阶段与退出门槛
+## Stage A：内核
 
-门槛的**规范条文**在 [CBL架构实现规范.md](../CBL架构实现规范.md) §17；本表是它的跟踪视图（只标注做没做），
-不改写条文本身。
+- 接触 QP 与下采样：静力均衡 QP 已实现（`BudgetModel::Equilibrium`，可选用，固定迭代/可回放）；下采样与全局速度级 LCP 待做。
+- 异质法线载荷：静力力平衡、力矩平衡、摩擦锥、C>=4 主动集已实现并验证；动态层与 QP 的统一验收待做。
+- 被动能量：接触、平台、穿透修正进入能量账本。
+- 几何验证：退化三角形、薄壁、动态平台、多形状包含组。
+- 真实引擎宿主：UE / Unity 适配器；提供探针、扫掠、材质。
+- 多形状包含组：crouch / slide / climb / swim；记录 A-1 / A-2。
+- 规范与测试同步。
 
-| 阶段 | 交付物 | 退出门槛 | 状态 |
-|---|---|---|---|
-| M0 内核 | `Cbl/` 全模块 + 无引擎测试台 | 搜索器攻击测试通过；一致性 D1–D5 全过；三档连跳数值复现 | ✅ 已完成（证据见 [Testing.md](Testing.md) §4） |
-| M1 宿主接入 | 单宿主 Backend，替换速度模型，沿用现有动画 | 实机测出 A-1–A-4；位移层增量 ≤ +50% | 🟡 进行中（内核缺件已补齐，Demo 无引擎后端已落地） |
-| M2 接口对接 | 接通 §13.1 的四类感知量 + 脚滑 CI 指标 | 距离比指标报警生效；每角色总预算达标；P0–P3 分级生效 | ⬜ 未开始 |
-| M3 非人形切片 | 六足与指定多肢体垂直切片 | 同一数据格式、零分支代码；推腿转向为涌现；四条硬约束生效 | ⬜ 未开始 |
-| M4 数据规范 | LDF（Locomotion Description Format，移动描述格式）schema + 烘焙工具 + 编辑工具 | 同一 LDF 源文件可烘焙为不同宿主的运行时表 | ⬜ 未开始 |
+退出：内核测试与真实宿主 A-1–A-4 达标。
 
-范围外项（跨机器一致性、定点化之外的网络同步与回滚）由对应层在 `Cbl/` 之上叠加。
+## Stage B：动画运行时（已实现主体；场景验收与调参进行中）
 
-## 2. 规范待补条款
+当前：`Anim/` + `Bridge/` + `Demo --mm` 已落地；数据库、36 维特征、AABB、inertialization、脚锁、重基、根账本与 CBLAnimationTests 已存在。剩余：真实资产侧移/转身/停止数据、完整递归长时程、回放序列化、Demo 支撑面调参、环境代理接入。
 
-规范正文尚未给出正式条款、而实现已经冻结的条目。每条都应改写为规范正文的一段可验收
-条款；行为现状见 [ImplementationNotes.md](ImplementationNotes.md)。
+- 契约与时钟：`MotionQuery` / `MotionReport` / `MotionLedger`；60 Hz 姿态求值、30 Hz 搜索。
+- 姿态单趟：根偏移、IK、形状快照在同一次求值完成。
+- 数据库构建：根运动、模拟骨、接触标注、重采样、归一化、镜像、校验。
+- 数据库版 MM：27 维基础特征 + 9 维环境特征、AABB 搜索、切换阈值、inertialization。
+- 环境扩展：9 维足迹、障碍罚函数、height feature。
+- 长时程查询：20/40/60 帧递归、查询修正。
+- 数据曲线：FootSpeed、RootSpeed、Phase、接触标注。
+- 脚锁：Pending / Planted / Release、两骨 IK、锚点释放。
+- 地面重基：嵌入、抬升、夹紧、逐脚释放；台阶简化碰撞面 + 复杂 trace。
+- 根运动制作：胶囊移动模型、轨迹导出、动画根运动贴合。
+- 场景矩阵：台阶、侧移、180 pivot、急停、落地、窄梁、低 ceiling、贴墙、第一人称。
+- 碰撞范围：骨骼网格、头/相机、武器通道。
+- 调试与指标：选中帧、查询轨迹、脚锚、根偏移、脚滑、搜索耗时。
 
-本节**只用普通条目**，不使用复选框：按维护约定，完成一项就从本文删除，留下未完成的条目本身
-即表示未完成。凡是行为已由实现冻结、并在 [ImplementationNotes.md](ImplementationNotes.md) 有对应条目的，都在本条
-末尾注明「行为已冻结（ImplementationNotes §n）」——去掉标注就是本条可以删除的信号。
+退出：坡/台阶/侧移/预测场景脚穿透 ≤ skin、支撑脚悬空 ≤ 2 cm、脚滑 ≤ 5%、根高度连续、数据库可回放。
 
-### 数值与时间
+## Stage C：Coupling 融合
 
-- §15.1 需要显式 `OwnerKind::None`（纯旋转 act、纯速度帽 act 的归属）。
-- §15.1 需要显式 `budgetScope`（`Own` / `SharedAir` / `VMaxOnly` / `None`），对应 §8.1 的 `budget` 三态。
-- §4 步骤 5.7 的 `SlideConfig` 需要「恒定物理步长」字段（`StepsPerSecond` 的倒数，不是提交率 tick 的时长）。
-- §4 步骤 5.7 / §16.4 的 `ApplyTeleport` 需要写明「宿主给终点结论、内核只做确定性应用」。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §11）。
+- 下行 `MotionQuery`：状态、未来轨迹、支撑面、环境。
+- 上行 `MotionReport`：脚相位、锚点、根运动差、质心、质量标记。
+- 根运动账本：Blended 默认；Coupled 用于 montage；Kernel / Decoupled 降级。
+- 高度请求：Coupling 发请求；Kernel 扫掠后应用。
+- 权限模式：迟滞、单写、传送/回滚清理。
+- 过渡：PoseHistory 顺序、Inertialization 截断、montage 权限。
+- 端到端：Demo 接入真实回路；保留 legacy-order 开关做 A/B。
 
-### 接触、预算与求解
+退出：动画为空时 Kernel 继续运行；回放包含动画与账本；坡/台阶根高度连续；根运动单次应用。
 
-- §9.4 需要补**力量子**（1/1024 N）与其量程。
-- §9.4 需要补**迟滞**语义（参与集两帧确认、无持久状态、上限 2）。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §9）。
-- §9.4 需要确认两种法向力模型的语义（`StaticallyDeterminate` 每点承担全重 / `LoadShare` 按份额分摊、余数按 `ContactKey` 升序补齐）。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §2 明确了 `N_k` 是力预算；两种模型本身由 `ContactBudget` 的单元测试锁定）。
-- §9.4 / §9.9 需要澄清**摩擦锥量纲**（力还是冲量；本仓库按冲量口径）。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §7）。
-- §9.4 的 `perPoint` 需要含表面速度；§9.9 需要**执行器上限表**（`ThrustLimit`，上限 ≤ 0 表示不限）。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §8）。
-- §7.1 需要写明**功率预算只约束主动发力**，不约束接触 / 支撑反力（`JActive` / `JPassive` 的正式条款）。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §8）。
-- §15.2 的 `ContactWrench` 需要给出力矩参考点（本仓库取调用方给出的质心）。
-- §16.3 需要按实现修订依赖方向：`Contacts/Solve` → `Physics` + `Locomotion`。
-- §9.3 / §4 步骤 5.7 需要写明 `contactOffset`、物理半径与扫掠半径三者关系。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §3）。
-- §9.14 / §15.2 需要写明 `SupportContext::Up` 的「全零 = 精确 +Z」语义。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §5）。
-- §9.4 需要写明**配重模型方向感知**（背向 up 的法线被剔除）。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §6）。
-- §7.1 / §4 步骤 5.5 需要写明**非有限输入一律拒绝**的语义。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §4）。
-- §9.7 需要 `SupportQuality` 的四值判定谓词与无状态迟滞语义（`Confirmed` / `Retained`）。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §9，其中「无状态迟滞」与支撑帧的两帧上限）。
-- §9.4 需要接触聚合的权重公式（严格凸组合，保证聚合法线落在接触锥内）。
-- §6.1 / §15.2 需要材质摩擦表与 `OneWay` 门控的宿主义务（缺失时中性占位 μ ≡ 1.0）。行为已冻结（`ContactBudget.OneWayGateUsesRelativeVelocity` 与同套件的材质摩擦表用例）。
-- §4 步骤 5.7 需要写明台阶的 **45° 硬几何规则**（与 `MaxSlopeCosRaw` 无关）。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §10）。
+## Stage D：LMM 与规模化
 
-### 宿主接入与不变量
+- LMM 训练：projector / stepper / decompressor；数据库版回归对比。
+- 推理确定性：固定权重、算子顺序、浮点模式。
+- LOD 与预算：搜索率、姿态复用、共享姿势；身体位移保持。
+- 内存与压缩：特征、姿势、流式数据库。
 
-- §4 步骤 5.7 需要写明「容纳扫掠是位置层非穿透的唯一保证」这一接入前提。行为已冻结（[ImplementationNotes.md](ImplementationNotes.md) §2 后果段）。
-- §7.5 / §18 S6 的判据与力量子的关系需要写清（轻角色下 1/1024 N 的量化漂移；阈值是否质量相关）。
-- §7.5 的「无外部冲量」与动态表面的关系需要写清（摩擦做功属 §7.4 的 `ΣW_ext`）。
-- 开发计划 §3 的 **N1–N21 不变量**需要在规范正文或附录给出定义；覆盖清单见 [HostIntegration.md](HostIntegration.md) §7，术语表已登记为「计划中」。
-- 开发计划 §3 的 **D13 / N19–N21**（对等耦合三档）需要正式条款：位置可推演、速度不可。行为已冻结（`PeerCoupling` 与 `HostInvariant` 的端到端用例，见 [HostIntegration.md](HostIntegration.md) §7）。
+## Stage E：工具与产品化
 
-## 3. 待定项
+- 数据库编辑器与可视化。
+- tick 对齐、脚锚、根偏移、账本视图。
+- UE / Unity 动画与物理适配。
+- 网络回滚：动画状态压缩、预测、校正。
 
-| # | 待定项 |
-|---|---|
-| B1 | 键鼠玩家空中 A/D 的反馈形态：仅动画反馈，或给极小 `SteeringAuthority` |
-| B2 | 定点内核的适用范围：全路径，或仅竞技路径（跨平台逐位一致性已由 CI 的三系统黄金向量比对保证） |
-| B3 | 姿态稳定契约的收敛策略：动画侧主导，或物理侧主导 |
-| B4 | 接触 QP（二次规划）的下采样率取值 |
-| B5 | LDF schema 的版本演进策略 |
-| B6 | 前摇默认档位取值 |
-| B7 | 移动技巧的说明文档层级 |
-| B8 | 跳跃 `t_max` 的项目默认值：0 或 0.1 s |
-| B9 | 搜索器攻击测试的搜索算法与预算（当前为确定性 (1+1) 爬山、352 次评估） |
-| B10 | `alpha` 在非玩家角色上的默认取值 |
+## 当前实现顺序
 
-## 4. 未决技术问题
-
-- **接触 QP 与下采样**：规范 §9.9 给 C ≥ 4 的接触点留了「最小二乘 + 锥约束」的能力上限与 20 Hz 下采样；
-  内核当前只实现 C ≤ 3 一栏的 O(C) 直接加总 + 逐点锥投影，C 较大时仍走同一确定性路径。
-  是否引入 QP、若引入取什么下采样率，见待定项 B4。
-- **回放格式版本字段**：回放帧目前没有 version 字段 / 文件头；组件编号一旦需要删除就必须先引入格式版本。
-
-## 5. 尚未实现的能力
-
-| 能力 | 归属 | 说明 |
-|---|---|---|
-| 动画接口四类感知量 | M2 | §13.1 的感知量与 `AnimGaitState` 回馈 |
-| 脚滑健康度指标接入动画侧 | M2 | 指标与 ±5% 谓词已进 CI，动画侧尚未接 |
-| 六足垂直切片 | M3 | §18 S4 的推腿转向涌现 |
-| `data/`（LDF schema 与烘焙）、`host/{unreal,unity,custom}`、`debug/`（探针视图与回放） | M4 | 目录尚未创建，规范 §16.2 已标为规划布局 |
-| 真实引擎宿主 Backend | M1 | 参考适配器（`Demo/Host/Geometry`）已可运行，但只覆盖无引擎的参考几何 |
-
-
+1. 扩展 `Cbl/Core/Coupling` 为 Contract / Scheduler。
+2. 定义 `MotionQuery` / `MotionReport` / `MotionLedger` 字段与容量。
+3. Demo support table / telemetry 接入新契约。
+4. 姿态求值 60 Hz；搜索独立降频。
+5. 数据库构建 + MM 搜索 + inertialization。
+6. 环境特征 + 长时程查询 + 数据曲线。
+7. 脚锁 -> 地面重基 -> 台阶/侧移/预测验收。
+8. 根运动账本 + 高度请求 + 根运动制作。
+9. 过渡顺序、montage 权限、碰撞范围。
+10. LMM 压缩。

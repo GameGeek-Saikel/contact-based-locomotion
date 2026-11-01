@@ -238,6 +238,23 @@ namespace Cbl::Tests
         EXPECT_EQ(SampleFlags(first), SampleFlags(second));
     }
 
+    // 浮点加法不满足结合律：旧实现里 (-1, -0.437, 0.937) 的不同排列会让 X 轴在 1/127 边界
+    // 差一个 LSB。固定点整数累加后，排列必须逐位一致。这个元组是实际反例，不是随机样例。
+    TEST(InputMerge, FixedPointSumIsPermutationIndependentAtQuantizationBoundary)
+    {
+        const RawInputSample samples[]{RawInputSample{-1.0, 0.0, 0.0, 0.0, 0U, 0U},
+                                       RawInputSample{-0.437, 0.0, 0.0, 0.0, 0U, 0U},
+                                       RawInputSample{0.937, 0.0, 0.0, 0.0, 0U, 0U}};
+        const RawInputSample permuted[]{samples[1], samples[2], samples[0]};
+
+        InputMergeConfig config{};
+        config.RadialDeadZone = 0.05;
+        const InputMergeResult first{MergeInputSnapshot(samples, 3U, config)};
+        const InputMergeResult second{MergeInputSnapshot(permuted, 3U, config)};
+        EXPECT_TRUE(BytesEqual(first.Snapshot, second.Snapshot));
+        EXPECT_EQ(static_cast<std::int32_t>(first.Snapshot.MoveX), -64);
+    }
+
     TEST(InputMerge, SplittingTheWindowDoesNotChangeQuantization)
     {
         const RawInputSample samples[]{RawInputSample{0.2, 0.1, 7.0, 0.4, 1U, 0U},

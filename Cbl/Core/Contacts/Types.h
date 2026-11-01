@@ -57,6 +57,163 @@ namespace Cbl::Kernel::Contacts
         OneWay = 9,
     };
 
+    /**
+     * @brief @ref ContactKind 的枚举项数（它没有 @c Count，用 @ref ContactKind::OneWay 钉住上界）。
+     *
+     * 本常量住在 @c Contacts 而不是 @c Locomotion：门控位掩码的**位域划分**（见下）同时用到
+     * `ContactKind` 与 `ChannelRole`，二者都属于本模块。
+     */
+    inline constexpr std::uint16_t ContactKindCount{10U};
+
+    static_assert(static_cast<std::uint16_t>(ContactKind::OneWay) + 1U == ContactKindCount,
+                  "接触类别数必须与 ContactKind 的实际枚举项一致");
+
+    /**
+     * @brief 通道能力位掩码：**形态中立的通道角色**（规范 §3 / §9.2）。
+     *
+     * 通道的**身份**是 `ProbeIndex`（容量由 `MaxProbesPerActor` 决定），**不是** `ContactKind`；
+     * `ContactKind` 退化为宿主的语义标签。内核的门控与仲裁按本掩码判定，因此
+     * 「章鱼第 3 腕第 2 节」「蜈蚣第 24 对腿」只需要通道下标 + 角色位，**不需要新增枚举值**，
+     * 形态的通道数量也不改变门数。
+     *
+     * 位值刻意取 2 的幂且**与门控掩码角色域中的位序号一一对应**（见 @ref ToChannelRoleFieldBit），
+     * 因此 `ContactKindToChannelRole` 的返回值可直接与掩码角色域比较。
+     */
+    enum class ChannelRole : std::uint8_t
+    {
+        None = 0U,
+
+        /** 可承重：可参与支撑帧聚合与配重分配。 */
+        Ground = 1U,
+
+        /** 可作为推进锚：可参与 §4 步骤 5.4b 的锚点驱动。 */
+        Propel = 2U,
+
+        /** 可吸附 / 可拉：允许吸引型法线（规范 §6.1 的 `Adhesion`）。**能力尚未实现，位为预留**。 */
+        Grip = 4U,
+
+        /** 只产接触：不承重、不推进（墙 / 危险物 / 水）。 */
+        Touch = 8U,
+    };
+
+    /** @ref ChannelRole 的位数（位掩码宽度，用于门控角色域）。 */
+    inline constexpr std::uint32_t ChannelRoleCount{4U};
+
+    /** @return 单个角色在门控角色域中的**位序号**（Ground→0、Propel→1、Grip→2、Touch→3）。 */
+    [[nodiscard]] constexpr std::uint32_t ChannelRoleBitIndex(ChannelRole InRole) noexcept
+    {
+        switch (InRole)
+        {
+            case ChannelRole::Ground:
+                return 0U;
+            case ChannelRole::Propel:
+                return 1U;
+            case ChannelRole::Grip:
+                return 2U;
+            case ChannelRole::Touch:
+                return 3U;
+            case ChannelRole::None:
+                break;
+        }
+        return 0U;
+    }
+
+    /** @return 单个角色在门控角色域中的**位**（可用于拼装角色域）。 */
+    [[nodiscard]] constexpr std::uint8_t ToChannelRoleFieldBit(ChannelRole InRole) noexcept
+    {
+        return static_cast<std::uint8_t>(static_cast<std::uint32_t>(1U) << ChannelRoleBitIndex(InRole));
+    }
+
+    /** @return 角色位掩码中是否包含某角色。 */
+    [[nodiscard]] constexpr bool HasChannelRole(std::uint8_t InMask, ChannelRole InRole) noexcept
+    {
+        return (InMask & static_cast<std::uint8_t>(InRole)) != 0U;
+    }
+
+    /**
+     * @brief `ContactKind` → `ChannelRole` 的**默认映射**（规范 §9.2）。
+     *
+     * 该映射的存在保证：既有宿主只填 `contactKind`、不填角色位时，**门控语义逐位等价**于
+     * 引入本概念之前的行为。宿主取非默认角色时应显式给出角色位。
+     */
+    [[nodiscard]] constexpr std::uint8_t ContactKindToChannelRole(ContactKind InKind) noexcept
+    {
+        switch (InKind)
+        {
+            case ContactKind::FootToe:
+            case ContactKind::FootHeel:
+            case ContactKind::Knee:
+            case ContactKind::Hip:
+            case ContactKind::Tail:
+                return static_cast<std::uint8_t>(ChannelRole::Ground) | static_cast<std::uint8_t>(ChannelRole::Propel);
+            case ContactKind::Hand:
+                return static_cast<std::uint8_t>(ChannelRole::Propel) | static_cast<std::uint8_t>(ChannelRole::Grip);
+            case ContactKind::Anchor:
+                return static_cast<std::uint8_t>(ChannelRole::Propel);
+            case ContactKind::Water:
+            case ContactKind::Wall:
+            case ContactKind::OneWay:
+                return static_cast<std::uint8_t>(ChannelRole::Touch);
+        }
+        return static_cast<std::uint8_t>(ChannelRole::Touch);
+    }
+
+    /**
+     * @brief 门控掩码 `GateMask` 的位域划分（**行为兼容的自定义**，规范 §9.2）。
+     *
+     * ```
+     * 位 [0 .. ContactKindCount-1]   按 ContactKind 取位（既有语义，不变）
+     * 位 [10 .. 13]                 按 ChannelRole 取位（新增；**全 0 = 不限角色**）
+     * 位 [14 .. 15]                 保留，必须为 0
+     * ```
+     *
+     * 复用高位而不是新增字段的理由：`AuthorityGrant` 的布局与序列化宽度（`GrantSerializedSize = 42`）
+     * 已冻结，高位本来就是空的；且「角色域全 0 ⇒ 只看 kind 域」使既有配置**逐位等价**。
+     */
+    inline constexpr std::uint32_t ChannelRoleMaskShift{static_cast<std::uint32_t>(ContactKindCount)};
+
+    /** kind 域的位宽与位掩码（低 @ref ContactKindCount 位）。 */
+    inline constexpr std::uint32_t KindMaskWidth{static_cast<std::uint32_t>(ContactKindCount)};
+    inline constexpr std::uint16_t KindMaskField{static_cast<std::uint16_t>((1U << KindMaskWidth) - 1U)};
+
+    /** 角色域的位宽与位值；位值先算好再移位，避免运算符优先级歧义（MSVC C4554）。 */
+    inline constexpr std::uint32_t ChannelRoleMaskValueWidth{static_cast<std::uint32_t>(ChannelRoleCount)};
+    inline constexpr std::uint32_t ChannelRoleMaskValue{(1U << ChannelRoleMaskValueWidth) - 1U};
+
+    /** 角色域位掩码。 */
+    inline constexpr std::uint16_t ChannelRoleMaskField{
+        static_cast<std::uint16_t>(ChannelRoleMaskValue << ChannelRoleMaskShift)};
+
+    /** kind 域与角色域的并集（合法位域）。 */
+    inline constexpr std::uint16_t GateMaskValidField{static_cast<std::uint16_t>(KindMaskField | ChannelRoleMaskField)};
+
+    /** 保留位域；置位即为非法掩码。 */
+    inline constexpr std::uint16_t GateMaskReservedField{static_cast<std::uint16_t>(~GateMaskValidField)};
+
+    /** @return 掩码的 kind 域。 */
+    [[nodiscard]] constexpr std::uint16_t KindMaskOf(std::uint16_t InGateMask) noexcept
+    {
+        return static_cast<std::uint16_t>(InGateMask & KindMaskField);
+    }
+
+    /** @return 掩码的角色域（位 0..3 分别对应 Ground/Propel/Grip/Touch）。 */
+    [[nodiscard]] constexpr std::uint8_t ChannelRoleMaskOf(std::uint16_t InGateMask) noexcept
+    {
+        return static_cast<std::uint8_t>(
+            (static_cast<std::uint32_t>(InGateMask) & static_cast<std::uint32_t>(ChannelRoleMaskField)) >>
+            ChannelRoleMaskShift);
+    }
+
+    /** @return 用 @p InRoleMask 替换 @p InGateMask 的角色域，kind 域与保留位不变。 */
+    [[nodiscard]] constexpr std::uint16_t WithChannelRoleMask(std::uint16_t InGateMask,
+                                                              std::uint8_t InRoleMask) noexcept
+    {
+        return static_cast<std::uint16_t>(
+            KindMaskOf(InGateMask) |
+            static_cast<std::uint16_t>((static_cast<std::uint32_t>(InRoleMask) & ((1U << ChannelRoleCount) - 1U))
+                                       << ChannelRoleMaskShift));
+    }
+
     /** 表面标志位掩码，写入 @ref ContactCold::Flags。 */
     enum class SurfaceFlag : std::uint16_t
     {
@@ -80,6 +237,14 @@ namespace Cbl::Kernel::Contacts
 
         /** 施加法线冲量。 */
         Impulse = 1,
+
+        /**
+         * **吸附（能力 C1）**：法线可以**背向**参考 up，反作用沿 −n。
+         *
+         * 规范 §6.1 的双向法线：壁虎 / 苍蝇 / 吸盘 / 天花板在架构上由此可表达。默认档
+         * （@c Impulse）只接受 @c facing > 0 的法线，因此既有行为**逐位不变**。
+         */
+        Attract = 2,
     };
 
     /** 穿透深度：1/2^24 m，与工位层位置同刻度。 */

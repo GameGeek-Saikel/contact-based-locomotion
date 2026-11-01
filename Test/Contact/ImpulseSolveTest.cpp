@@ -28,13 +28,13 @@
 
 namespace Cbl::Tests
 {
+    using Contacts::ComputeNormalLoadNewtons;
     using Contacts::ContactLedger;
     using Contacts::ContactSolveConfig;
     using Contacts::ContactSolveFlag;
     using Contacts::ContactSolveInput;
     using Contacts::ContactSolveResult;
     using Contacts::ContactWrench;
-    using Contacts::DequantizeForceRaw;
     using Contacts::HasContactSolveFlag;
     using Contacts::SolveContacts;
     using Contacts::StepWithContacts;
@@ -95,32 +95,40 @@ namespace Cbl::Tests
             spec.MassKilograms = 80.0;
             return Physics::MakeCanonicalState(spec);
         }
+
+        /** @return 与求解器同口径的未量化法向冲量，单位 kg·m/s。 */
+        [[nodiscard]] double NormalImpulseOf(const Contacts::ContactBudget& InBudget, std::uint32_t InIndex) noexcept
+        {
+            return ComputeNormalLoadNewtons(
+                       InBudget.Points[InIndex], Contacts::SupportContext{}, 80.0, 9.81, InBudget.ParticipantCount) /
+                   static_cast<double>(HarnessStepsPerSecond);
+        }
     }  // namespace
 
     TEST(ImpulseSolveContract, LayoutIsFrozen)
     {
         static_assert(sizeof(ThrustLimit) == 16U);
         static_assert(sizeof(ContactSolveConfig) == 112U);
-        static_assert(sizeof(ContactSolveInput) == 440U);
+        static_assert(sizeof(ContactSolveInput) == 464U);
         static_assert(sizeof(ContactWrench) == 144U);
         static_assert(sizeof(ContactLedger) == 144U);
-        static_assert(sizeof(ContactSolveResult) == 2208U);
+        static_assert(sizeof(ContactSolveResult) == 2464U);
         static_assert(std::is_trivially_copyable_v<ContactSolveResult>);
         static_assert(std::is_standard_layout_v<ContactSolveResult>);
 
         EXPECT_EQ(offsetof(ThrustLimit, MaxForceNewtons), 8U);
         EXPECT_EQ(offsetof(ContactSolveConfig, DeltaSeconds), 56U);
         EXPECT_EQ(offsetof(ContactSolveInput, Frame), 56U);
-        EXPECT_EQ(offsetof(ContactSolveInput, Velocity), 280U);
-        EXPECT_EQ(offsetof(ContactSolveInput, Config), 328U);
+        EXPECT_EQ(offsetof(ContactSolveInput, Velocity), 304U);
+        EXPECT_EQ(offsetof(ContactSolveInput, Config), 352U);
         EXPECT_EQ(offsetof(ContactWrench, JActive), 48U);
         EXPECT_EQ(offsetof(ContactWrench, JPassive), 96U);
         EXPECT_EQ(offsetof(ContactLedger, ActiveImpulse), 24U);
         EXPECT_EQ(offsetof(ContactLedger, TotalTorque), 72U);
         EXPECT_EQ(offsetof(ContactLedger, Flags), 136U);
-        EXPECT_EQ(offsetof(ContactSolveResult, Wrench), 1848U);
-        EXPECT_EQ(offsetof(ContactSolveResult, Ledger), 1992U);
-        EXPECT_EQ(offsetof(ContactSolveResult, JInt), 2184U);
+        EXPECT_EQ(offsetof(ContactSolveResult, Wrench), 2104U);
+        EXPECT_EQ(offsetof(ContactSolveResult, Ledger), 2248U);
+        EXPECT_EQ(offsetof(ContactSolveResult, JInt), 2440U);
     }
 
     // 摩擦锥边界：切向需求远超锥上限时恰好饱和在 |J_t| = mu·Jn。
@@ -141,8 +149,7 @@ namespace Cbl::Tests
         EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, ContactSolveFlag::FrictionSaturated));
         EXPECT_DOUBLE_EQ(solved.Ledger.ProjectedScale, 1.0);
 
-        const double normalImpulse{DequantizeForceRaw(solved.Budget.Points[0].NormalForceRaw) /
-                                   static_cast<double>(HarnessStepsPerSecond)};
+        const double normalImpulse{NormalImpulseOf(solved.Budget, 0U)};
         const double cone{IdentityMu * normalImpulse};
         EXPECT_NEAR(-solved.JInt.X, cone, 1.0e-12);
         EXPECT_NEAR(solved.JInt.Y, 0.0, 1.0e-12);
@@ -221,8 +228,7 @@ namespace Cbl::Tests
         EXPECT_NEAR(Physics::GetEnergyDelta(activeEnergy), budget, 1.0e-12);
 
         // 被动支撑冲量照原样保留（不受 α 影响）。
-        const double normalImpulse{DequantizeForceRaw(solved.Budget.Points[0].NormalForceRaw) /
-                                   static_cast<double>(HarnessStepsPerSecond)};
+        const double normalImpulse{NormalImpulseOf(solved.Budget, 0U)};
         EXPECT_NEAR(solved.JPassive.Z, normalImpulse, 1.0e-12);
         EXPECT_NEAR(solved.Wrench.J.Z, solved.JActive.Z + solved.JPassive.Z, 0.0);
     }
@@ -246,11 +252,38 @@ namespace Cbl::Tests
         EXPECT_DOUBLE_EQ(solved.JActive.Z, 0.0);
         EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, ContactSolveFlag::EnergyProjected));
 
-        const double normalImpulse{DequantizeForceRaw(solved.Budget.Points[0].NormalForceRaw) /
-                                   static_cast<double>(HarnessStepsPerSecond)};
-        EXPECT_NEAR(solved.JPassive.Z, normalImpulse, 1.0e-12);
+        const double normalImpulse{NormalImpulseOf(solved.Budget, 0U)};
+        // 统一接触法则：本场景速度向下 5 m/s，法向分支除静力托底外还会吸收**入射的法向动量**
+        // m·|v_n| = 80 × 5 = 400 N·s。这正是"制动只作用于主动通道"之外新增的那部分，
+        // 与制动分支无关（上面的 α = 0 与 JActive = 0 才是本用例的主体）。
+        constexpr double IncidentNormalMomentum{80.0 * 5.0};
+        EXPECT_NEAR(solved.JPassive.Z, normalImpulse + IncidentNormalMomentum, 1.0e-12);
         EXPECT_GT(solved.JPassive.Z, 0.0);
-        EXPECT_NEAR(solved.JInt.Z, normalImpulse, 1.0e-12);
+        EXPECT_NEAR(solved.JInt.Z, normalImpulse + IncidentNormalMomentum, 1.0e-12);
+    }
+
+    // 统一接触法则的法向分支：接近时吸收入射动量，**分离时不得吸收**（接触只能推、不能拉）。
+    TEST(ImpulseSolve, PassiveNormalBranchAbsorbsOnlyWhenApproaching)
+    {
+        ContactList list{SingleFlatContact()};
+        CollisionSnapshot snapshot{};
+        WriteSnapshotSegment(snapshot, HarnessActor, list);
+
+        const AuthorityGrant grant{AlwaysGrant()};
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 10.0)};
+
+        const ContactSolveResult approaching{
+            SolveContacts(MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{0.0, 0.0, -5.0}))};
+        const ContactSolveResult separating{
+            SolveContacts(MakeSolve(snapshot, snapshot, &grant, config, VelocityVector{0.0, 0.0, 5.0}))};
+
+        const auto budgetNormalImpulse = [&](const ContactSolveResult& InResult) noexcept
+        { return NormalImpulseOf(InResult.Budget, 0U); };
+
+        // 接近：静力托底 + 入射法向动量 m·|v_n| = 80 × 5 = 400 N·s。
+        EXPECT_NEAR(approaching.JPassive.Z, budgetNormalImpulse(approaching) + 400.0, 1.0e-9);
+        // 分离：只剩静力托底，一个牛顿秒都不多吸。
+        EXPECT_NEAR(separating.JPassive.Z, budgetNormalImpulse(separating), 1.0e-9);
     }
 
     // 两通道之和与账本自洽；账本只记主动通道能耗，被动反力不受预算约束。
@@ -301,8 +334,7 @@ namespace Cbl::Tests
         EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, ContactSolveFlag::GateClosed));
         ASSERT_EQ(solved.Budget.ParticipantCount, 1U);
 
-        const double normalImpulse{DequantizeForceRaw(solved.Budget.Points[0].NormalForceRaw) /
-                                   static_cast<double>(HarnessStepsPerSecond)};
+        const double normalImpulse{NormalImpulseOf(solved.Budget, 0U)};
         EXPECT_NEAR(solved.JPassive.Z, normalImpulse, 1.0e-12);
         EXPECT_NEAR(solved.JInt.Z, normalImpulse, 1.0e-12);
 
@@ -315,9 +347,120 @@ namespace Cbl::Tests
         const StepResult supported{
             StepWithContacts(stepInput, MakeSolve(snapshot, snapshot, nullptr, config, VelocityVector{}))};
 
+        // 被动支撑走的是**持续**通道（力，摊在整步），所以它对有效速度（= 本步位移 / dt）的贡献是
+        // **半量** ½·(J/m)，而不是瞬时冲量的全量。静止站姿因此被恰好抬平到 0：
+        //   freeFall  的有效速度 = ½·(0 + (−g·dt)) = −½·g·dt
+        //   supported 的有效速度 = ½·(0 + (J/m − g·dt)) = 0（J/m = g·dt）
+        // 差值正好是 ½·(J/m)。若把力当瞬时冲量（旧行为），差值会是 J/m，每步多算 ½·g·dt² 的抬升。
         EXPECT_LT(freeFall.EffectiveVelocity.Z, 0.0);
-        EXPECT_GT(supported.EffectiveVelocity.Z, 0.0);
-        EXPECT_NEAR(supported.EffectiveVelocity.Z - freeFall.EffectiveVelocity.Z, normalImpulse / 80.0, 1.0e-9);
+        EXPECT_NEAR(supported.EffectiveVelocity.Z, 0.0, 1.0e-7);
+        EXPECT_NEAR(supported.EffectiveVelocity.Z - freeFall.EffectiveVelocity.Z, (normalImpulse / 80.0) * 0.5, 1.0e-7);
+    }
+
+    // **第 43 条回归**：坡上静摩擦必须抵消**本步重力切向增量** m·g·sinθ·dt。
+    //
+    // @c InInput.Velocity 是**步首（重力之前）**的速度。旧实现把切向目标取成 m·v_t，于是每一步的
+    // m·g·sinθ·dt 都无人抵消 ⇒ 切向速度稳定停在 g·sinθ·dt（坡上永远溜）。本用例在 μ = 0.9 ≥ tanθ 的
+    // 30° 坡上从静止起**一步**：修正后末态切向速度恰为 0；退回到旧目标会留下 g·sinθ·dt 量级的速度。
+    TEST(ImpulseSolve, SlopeStaticFrictionCancelsTheInStepGravityIncrement)
+    {
+        // 30° 坡：n = (−sin30°, 0, cos30°) = (−0.5, 0, 0.8660254)；tanθ = 0.5774 < μ = 0.9 ⇒ 应当站住。
+        constexpr double SinTheta{0.5};
+        constexpr double CosTheta{0.86602540378443864676};
+        ContactList list{};
+        list.Count = 1U;
+        list.Hot[0] = MakeGeneratorHot(-SinTheta, 0.0, CosTheta, 2097152, 0U, 1200U);
+        list.Cold[0] = MakeGeneratorCold(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0U, FlagSupportCapable);
+        CollisionSnapshot snapshot{};
+        WriteSnapshotSegment(snapshot, HarnessActor, list);
+
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 0.0)};
+        StepInput stepInput{};
+        stepInput.State = MakeState(VelocityVector{});
+        stepInput.Delta = Time::TickDelta{1U, HarnessStepsPerSecond, 0U};
+        stepInput.PowerBudgetWatts = 0.0;
+
+        const StepResult supported{
+            StepWithContacts(stepInput, MakeSolve(snapshot, snapshot, nullptr, config, VelocityVector{}))};
+
+        // 切向单位向量（沿坡向下 = (−cosθ, 0, −sinθ)）。
+        const double tangentSpeed{(-supported.EffectiveVelocity.X * CosTheta) -
+                                  (supported.EffectiveVelocity.Z * SinTheta)};
+        const double gravityIncrement{9.81 * SinTheta / static_cast<double>(HarnessStepsPerSecond)};
+        EXPECT_NEAR(tangentSpeed, 0.0, 1.0e-6);
+        EXPECT_LT(std::abs(tangentSpeed), 0.25 * gravityIncrement);
+    }
+
+    // **能力 C1（规范 §6.1 双向法线）**：吸附档接受**背向** up 的法线，反作用沿 **−n**。
+    //
+    // 天花板接触：法线指向子体（向下，facing = n·up < 0）。默认档把它整条剔除
+    // （NormalRejected、无参与者）；Attract 档开门，且被动冲量把身体往 **+Z** 推（沿 −n）。
+    TEST(ImpulseSolve, AttractReactionAcceptsACeilingContactAndPullsUpward)
+    {
+        ContactList list{};
+        list.Count = 1U;
+        list.Hot[0] = MakeGeneratorHot(0.0, 0.0, -1.0, 2097152, 0U, 1300U);
+        list.Cold[0] = MakeGeneratorCold(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0U, FlagSupportCapable);
+        CollisionSnapshot snapshot{};
+        WriteSnapshotSegment(snapshot, HarnessActor, list);
+
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 1.0e6)};
+
+        // 对照：默认档（Impulse）只看朝上的法线 ⇒ 天花板接触被整条剔除。
+        const ContactSolveResult rejected{
+            SolveContacts(MakeSolve(snapshot, snapshot, nullptr, config, VelocityVector{}))};
+        EXPECT_EQ(rejected.Budget.ParticipantCount, 0U);
+        EXPECT_NE((rejected.Budget.Flags & static_cast<std::uint32_t>(Contacts::BudgetFlag::NormalRejected)), 0U);
+
+        // 吸附档：进门、分配到载荷、被动冲量沿 −n = +Z。
+        ContactSolveInput attached{MakeSolve(snapshot, snapshot, nullptr, config, VelocityVector{})};
+        attached.Support.Reaction = Contacts::SupportReaction::Attract;
+        const ContactSolveResult solved{SolveContacts(attached)};
+        ASSERT_EQ(solved.Budget.ParticipantCount, 1U);
+        EXPECT_GT(solved.Budget.Points[0].NormalForceRaw, 0);
+        EXPECT_GT(solved.JPassive.Z, 0.0);
+        EXPECT_NEAR(solved.JPassive.X, 0.0, 1.0e-12);
+        EXPECT_NEAR(solved.JPassive.Y, 0.0, 1.0e-12);
+    }
+
+    // **能力 C2（规范 §6.1 各向异性摩擦）**：μ₂ 非 0 且给出主轴时锥是**椭圆锥**。
+    // 主轴 = +X、μ₁ ≈ 1.0、μ₂ = 0.1：沿 +Y（副轴）的容量 ≈ μ₂·N，沿 +X（主轴）≈ μ₁·N。
+    TEST(ImpulseSolve, AnisotropicConeSaturatesPerGrainAxis)
+    {
+        ContactList list{};
+        list.Count = 1U;
+        list.Hot[0] = MakeGeneratorHot(0.0, 0.0, 1.0, 2097152, 0U, 1400U);
+        list.Cold[0] = MakeGeneratorCold(1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0U, FlagSupportCapable);
+        CollisionSnapshot snapshot{};
+        WriteSnapshotSegment(snapshot, HarnessActor, list);
+
+        const ContactSolveConfig config{MakeSolveConfig(80.0, Contacts::BudgetModel::LoadShare, 1.0e6)};
+        const std::uint16_t secondary[1]{3277U};       // μ₂ = 0.1（Q0.15）
+        const std::int16_t grainAxis[3]{32767, 0, 0};  // ê₁ = +X
+        const auto solve = [&](const VelocityVector& InVelocity)
+        {
+            ContactSolveInput input{MakeSolve(snapshot, snapshot, nullptr, config, InVelocity)};
+            input.Context.MaterialFrictionSecondaryRaw = secondary;
+            input.Context.MaterialFrictionSecondaryCount = 1U;
+            input.Context.MaterialGrainAxisRaw = grainAxis;
+            input.Context.MaterialGrainAxisCount = 1U;
+            return SolveContacts(input);
+        };
+
+        const ContactSolveResult alongSecondary{solve(VelocityVector{0.0, 5.0, 0.0})};
+        const ContactSolveResult alongPrimary{solve(VelocityVector{5.0, 0.0, 0.0})};
+
+        const double normalImpulse{NormalImpulseOf(alongSecondary.Budget, 0U)};
+        ASSERT_GT(normalImpulse, 0.0);
+        const double mu1{32767.0 / 32768.0};
+        const double mu2{3277.0 / 32768.0};
+        const double tangentSecondary{std::sqrt((alongSecondary.JPassive.X * alongSecondary.JPassive.X) +
+                                                (alongSecondary.JPassive.Y * alongSecondary.JPassive.Y))};
+        const double tangentPrimary{std::sqrt((alongPrimary.JPassive.X * alongPrimary.JPassive.X) +
+                                              (alongPrimary.JPassive.Y * alongPrimary.JPassive.Y))};
+        EXPECT_NEAR(tangentSecondary, mu2 * normalImpulse, 1.0e-6);
+        EXPECT_NEAR(tangentPrimary, mu1 * normalImpulse, 1.0e-6);
+        EXPECT_GT(tangentPrimary, 5.0 * tangentSecondary);
     }
 
     // 力旋量自洽：T = Σ r_k × J_k，J = Σ J_k。
@@ -338,10 +481,8 @@ namespace Cbl::Tests
 
         ASSERT_EQ(solved.Ledger.AppliedCount, 2U);
         ASSERT_EQ(solved.Budget.ParticipantCount, 2U);
-        const double normalA{DequantizeForceRaw(solved.Budget.Points[0].NormalForceRaw) /
-                             static_cast<double>(HarnessStepsPerSecond)};
-        const double normalB{DequantizeForceRaw(solved.Budget.Points[1].NormalForceRaw) /
-                             static_cast<double>(HarnessStepsPerSecond)};
+        const double normalA{NormalImpulseOf(solved.Budget, 0U)};
+        const double normalB{NormalImpulseOf(solved.Budget, 1U)};
         // r1 = (1,0,0) × (0,0,J1) = (0,−J1,0)；r2 = (0,1,0) × (0,0,J2) = (J2,0,0)。
         EXPECT_NEAR(solved.Wrench.T.X, normalB, 1.0e-12);
         EXPECT_NEAR(solved.Wrench.T.Y, -normalA, 1.0e-12);

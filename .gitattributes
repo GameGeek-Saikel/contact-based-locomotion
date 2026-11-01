@@ -7,6 +7,7 @@
 *.jpeg   binary
 *.tga    binary
 *.bmp    binary
+*.glb    binary
 *.dds    binary
 *.ktx2   binary
 *.fbx    binary

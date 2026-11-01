@@ -1,0 +1,223 @@
+# 动画运行时实现
+
+Anim/ 是引擎无关的动画运行时。Demo 只负责把 glTF、Kernel 状态、支撑面与渲染接进来；运行时不识别 SDL、OpenGL、glm 或 Kernel 类型。
+
+## 代码归属
+
+| 路径 | 内容 |
+|---|---|
+| Anim/Math.h | Y-up 向量、四元数、TRS、平面、AABB |
+| Anim/Types.h | MotionQuery / MotionReport / MotionLedger、36 维特征、配置与质量标记 |
+| Anim/Skeleton.* | 关节层级、绑定姿势、足链、模拟骨 |
+| Anim/Database.* | ClipData、MotionDatabase、DatabaseBuilder、AABB、.cblmm 读写 |
+| Anim/Search.* | 特征提取、代价、环境罚、AABB/BruteForce |
+| Anim/Pose.* | 姿态、PoseHistory、inertialization |
+| Anim/FootLock.* | 两骨解析 IK、Pending/Planted/Release/Swing |
+| Anim/GroundRebase.* | 先埋后抬、逐脚抬升、二次迭代 |
+| Anim/RootMotion.* | 根运动账本、distance matching 播放率 |
+| Anim/Runtime.* | 30 Hz 搜索 / 60 Hz 姿态、过渡、降级、LOD |
+| Bridge/MotionCoupling.* | MotionReport → Cbl::Kernel::Coupling::AnimGaitState |
+| Demo/src/Animation/MotionAdapter.* | glTF 骨架/片段采样、最终姿态写回 |
+| Test/Animation/ | 数据库、搜索、过渡、脚锁、重基、运行时测试 |
+
+## 坐标与空间
+
+Anim 使用 Y-up、+Z 前、+X 右（glTF/Demo）。Kernel 使用 Z-up。转换只在 Demo 适配层：
+
+- 位置：Kernel (X,Y,Z) → Demo (X,Z,Y)。
+- 法线/方向：同一轴序。
+- 脚锁的 IK 在 Anim 模型空间求解，但锚点存世界空间；每 tick 用当前 Position/Yaw 把世界锚点换算回模型空间。报告里的 Anchor 是模型空间，Bridge 再转回世界。
+- 根偏移只写姿势，绝不写 CanonicalState。
+
+## 数据库
+
+ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
+
+1. 按 60 Hz 重采样。
+2. 自动判定真实根运动：只看根关节平移；否则用支撑相速度生成 Synthetic distance track。
+3. 足接触标注：最低带 + 垂直速度 + 2 帧迟滞。
+4. 计算 36 维特征：
+   - 0–5 轨迹位置（0.2/0.4/0.6 s 局部 x,z）
+   - 6–11 轨迹方向：角色**朝向**，不是位移方向；侧移/后退时两者不同
+   - 12–17 左脚位置 + 速度
+   - 18–23 右脚位置 + 速度
+   - 24–26 髋/模拟骨局部速度
+   - 27–35 环境（椭圆中心 x/z + 身体高度）
+   
+   原地片段的 RootPosition 保持 0，脚特征直接是模型空间脚位置；不再把合成
+   RootDelta 累加进 RootPosition 再让脚位置去减，否则 Walk 循环内脚特征会漂移 1.4 m。
+5. 统计 Mean/StdDev（带按特征组的 stddev 下限，防止小样本放大噪声）。
+6. 建 16/64 帧 AABB。
+7. 输出 Coverage（片段、速度区间、支撑/摆动帧数）与构建警告。
+
+.cblmm 是小端二进制：magic/version/帧率/骨架/片段/帧/归一化/权重/覆盖率。当前版本在 Load 时重建搜索索引；损坏文件返回 false，由 Demo 回落 legacy。当前没有写入内容校验和，版本/长度/有限值校验仍保留。
+
+## 搜索
+
+- BruteForce 与 AABB 两种模式；测试保证两者选到同一帧、代价一致。
+- 帧索引升序遍历，同代价取最小索引。
+- 候选过滤：one-shot 末尾窗口、按模式必选/排除标签、turn 只允许前 3 帧作为起点。
+- 当前帧在普通搜索中始终是候选；同一片段且与当前帧相距不到 IgnoreSurroundingFrames 时不做“同位置切换”，让播放自然走过去。
+- 改进阈值默认 0.90；动画 Lab 使用 0.82、冷却 21 tick（覆盖 350 ms 过渡）、搜索 10 Hz。
+- 显式方向项 DirectionWeight：比较候选根位移方向与查询 0.6 s 轨迹方向。没有它，纯侧移会退化到斜向片段；默认只启用 body-forward 的 cardinal Walk，对角变体因 body yaw 约定不一致默认排除。
+- 查询姿态使用**原始目标片段姿态**（QueryPose/QueryHistory），不读 foot lock/rebase 后的 FinalPose；否则脚锁把脚速度改成 0，搜索据此换帧，形成“锁脚→换帧→再锁脚”的反馈。
+- 环境代价：候选未来位置到 EnvironmentProxy 的 2D 椭圆距离 + 垂直范围重叠。动画 Lab 默认平地时 EnvironmentCount=0；`--scene full` 会从静态盒体填充代理。`RuntimeConfig::EnableEnvironment=false` 会同步到 `SearchConfig` 并跳过该代价。
+- 长时程是 **bounded recursive beam rollout**：先保留 top-K 候选，再沿外推未来查询做多段贪心搜索，按 `LongHorizonDiscount` 累计未来代价；另保留 0.8/1.0/1.2 s 候选 root-delta 轨迹项。`LongHorizonDepth/Beam` 可调。
+
+## 姿态管线
+
+每个物理步：
+
+1. 采样 DB 帧（线性 + 最短弧 Slerp）。
+2. 保存原始目标姿态 QueryPose/QueryHistory，供下一次搜索读取（不含 IK/重基）。
+3. 过渡有两种实现，由 `RuntimeConfig::UseInertialization` 选择：
+   - **crossfade（默认）**：旧片段（source）和新片段（target）都继续按各自速度播放，按 smoothstep 权重混合 pose；
+   - **inertialization（Lab 开启）**：target 从切换瞬间起全速播放，把切换瞬间的显示姿态差作为偏移叠加并衰减；旧 pose 取上一 tick 的 `FinalPose`（含未结束偏移），连续切换不会跳变。普通移动 350 ms、涉及 Turn 片段 200 ms、Idle→Walk 起步 180 ms。
+4. PoseHistory 保存最终局部姿态（8 帧）。
+5. 根运动账本（Blended 用低通到单帧残差，不累加；Coupled 只写请求）。
+6. 地面重基（仅动画接触相脚；先埋后抬、二次穿透修正）。
+7. 脚锁（世界锚点、平台速度、释放条件、两骨 IK；只锁水平，垂直保留动画踝高）。
+8. 一次全局求值；Demo 把 local pose 写回 AnimationPlayer，渲染/探针/形状读同一份。
+
+## 根运动提取
+
+`RuntimeConfig::EnableRootMotionExtraction` 默认关闭。开启后，`MotionRuntime::SampleFrame` 对 `RootPolicy::Extract` 片段在插值前逐帧剥离水平 root 位移（X/Z），输出姿势回到模型原点；`MotionReport::RootDelta` 保留同一 tick 的世界位移，由宿主消费。垂直位移不剥离，留给地面吸附；非 Turn 片段的 root yaw 仍不消费。
+
+Animation Lab 的 `--rm` 打开该开关，并把 `StepMovement` 切到 `RootMotionDriven`：不再按输入速度积分位置，而是把 `Report.RootDelta` 加到角色位置后重做水平碰撞与地面吸附。`--rm` 只允许与 `--mm` 同用；`--no-mm` 会直接拒绝。
+
+### Animation Lab 移动转向
+
+移动输入存在时 Lab 不播 turn-in-place；身体朝向跟随控制帧，限速 `LabMoveConfig::MovingTurnRateRadPerSec`（默认 2.5 rad/s）。速度不再按 2.5 rad/s 旋转，而是直接向 wish 向量加减速：W→S 先沿原方向减速到 0 再倒退（`Walk_Bwd`），W→A/D 直接侧移（`Walk_L/R`），身体不跟着速度方向转身。相机 180° 反转时 W 的 wish 仍是控制帧前方，速度不会反向；只有真的按 S 才进入 Bwd。
+
+相机本体可以比角色转得快得多（鼠标甩动实测可达 1000°/s 以上）。Lab 因此把 WASD/朝向的参考系做成**控制帧**：`LabMoveState::ControlYaw` 以 2.5 rad/s（移动中）/ 8 rad/s（站立）跟随原始视角；移动、朝向、查询方向特征全部用控制帧。这样相机甩到角色正面时，原始视角与身体的夹角仍可到 180°（`bv`），W 的 wish 仍是控制帧前方，不会把 Walk_Bwd 触发出来；S/A/D 则按输入方向直接切 Bwd/L/R。
+
+但控制帧只按 2.5 rad/s 追视角时，按住 W 持续快转相机会让角色一直走半径 ≈0.48 m 的小圆（速度 1.2 / 角速度 2.5），镜头绕到正面看就像卡住。现在移动中单 tick 视角变化 > 3 rad/s 时冻结控制帧 0.15 s（检查模式）：角色保持当前走向，相机只负责观察；停手 0.15 s 后控制帧再以 2.5 rad/s 追上视角。`--camera-steer` 关闭冻结恢复持续转向；`--camera-spin-probe`（W + 6 rad/s 转 0.5 s）门禁：spin 段 body 漂移 < 0.30 rad、前进 > 0.40 m，停手 1.5 s 后与最终视角差 < 0.35 rad，始终 `Walk_Fwd_Loop`、无 `Bwd`。
+
+同样的限速必须进入 Motion Matching 查询：轨迹从**当前速度**出发，按 `MovingTurnRateRadPerSec` 与 `AccelerationMps2`/`DecelerationMps2` 预测 0.2/0.4/0.6 s 的可达位置，而不是直接外推相机相对的 `DesiredVelocity`。否则移动中把视角甩到角色正面时，输入意图瞬间反 180°、身体/速度还在原方向，查询轨迹整条向后，搜索会选 `Walk_Bwd`（前进/侧移却播倒退步态），并随 10 Hz 搜索反复换片段，表现为向后摔倒般的倾斜抖动。静止起步时控制器直接在 wish 方向加速，预测起点也用 wish；松开输入时沿当前速度滑行减速，不把方向拉回世界轴。
+
+实测（47 s 录制：W 按住 + 鼠标 1000°/s 甩动 + W/D 点按）：旧逻辑 295 帧 `Walk_Bwd`、`maxWishBody=177.5°`、11 次换片段；控制帧修复后同一份输入 0 帧 `Walk_Bwd`、`maxWishBody=90°`，只剩 `Walk_Fwd`（以及松开按键时的 1 帧 `Turn90`）。
+
+移动中的查询还带 `MotionQueryFlagLocomotion`：`RequiredTags` 限定 `Walk`，当前片段不是 Walk 时强制切换，已经是 Walk 时仍走 18% 改进阈值（`SearchConfig::ForceSwitchWhenTagsMissing`）。4 cardinal 数据库下对角输入（W+A/W+D = 45°）没有精确匹配的片段，Idle 的零位移特征有时比最近的 Walk 更便宜，旧逻辑会把搜索钉在 Idle（脚下滑行）；该 flag 把候选限制到 Walk 后对角输入会切到最近的 cardinal。方向门限也从 45° 降到 30°：对角/快速转向时主动 `RequestSearch`，不再等 18% 阈值。
+
+`--turn-move-probe` 验证 `maxYawRate ≤ 2.5 + 0.2`、`body-velocity < 0.60 rad`、`nonForward=0`、`turnMoving=0`。`--reverse-probe` 覆盖 W/A/D/W+A/W+D 的瞬转 180°、每 0.5 s 甩相机与连续绕转，除 S（真后退）外不得出现 `Walk_Bwd*`。`--spin` 诊断显式关闭 steering，保留原始的急停急转几何压力。
+
+停步：距离匹配播放率 = `bodySpeed / 片段标定速度`，`DistanceMatchingConfig::MinScale=0.2`；松键后身体以 8 m/s² 减速，Walk 会从 1.09× 一路降到 0.2×。旧逻辑要等速度 <0.2 m/s 才允许 Idle，屏幕上就是 0.2× 慢放 0.2–0.5 s。现在速度 <0.75 m/s 时撤销 locomotion 限制、`CancelTransition()` 并立即请求 Idle-only 搜索（`MotionQueryFlagIdle`）；实测 Idle 3 tick 内接上、Walk 最低约 0.73×，剩余减速交给 350 ms 过渡。`--stop-probe` 门禁：`idleTick ≤ 12`、停步段 Walk 最低播放率 `≥ 0.55`、不出现 `Walk_Bwd`。
+
+过渡质量：`--transition-probe` 交替 W/A/D，比较稳态行走与过渡期踝/膝速度。旧 200 ms crossfade 的踝速度是稳态的 2.01×；200 ms inertialization 1.86×；350 ms inertialization + 直接 cardinal 切换降到 **1.12×**（300 ms 时 1.25×，300 ms crossfade 1.29×），过渡步长 0.041 m（稳态 0.037）。Turn 片段保留 200 ms，避免慢速转身在片段结束前没送到目标角。Lab 可用 `--crossfade` 回退做 A/B。`--transition-probe` 门禁：过渡踝速度 ≤ 稳态 1.20×、过渡关节步长 < 0.06 m。
+
+前后/左右：`StepMovement` 不再把速度方向按 2.5 rad/s 旋转（满速 W→S 会扫半径 0.48 m 的半圆），而是直接向 wish 向量加减速。W→S 先沿原方向减速到 0 再倒退，W→A/D 直接侧移；身体保持朝控制帧，动画按相对方向直接切 Fwd/Bwd/L/R。`--fore-aft-probe` 实测 W→S：body 漂移 0.000 rad、横向 0.00 m、后退 1.94 m、`Walk_Bwd_Loop`；W→A：body 漂移 0.000 rad、左移 1.64 m、`Walk_L_Loop`。
+
+起步：Idle 阶段 10 Hz 搜索也可能正在进行 Idle→Idle 帧切换（`BlendActive=true`），按 W 后搜索被 `!BlendActive` 挡住，角色先加速、动画还停在 Idle。Lab 在移动输入的上升沿 `CancelTransition()` 并立即搜索，起步 Idle→Walk 过渡固定 180 ms。实测 Walk 在按下后的第 0 tick 选中，选中前位移 0.002 m（旧逻辑 0.13 m）；剩余 0.18 s 的偏移衰减把脚带到新相位，起步种植脚速度约 0.99 m/s。`--start-probe` 门禁：walkTick ≤ 2、preWalk < 0.05 m、种植脚 < 1.2 m/s、关节步长 < 0.10 m。
+
+UAL retarget 的 root 恒定 -90° X，pelvis net pitch 会让 Walk/Turn 整身倾斜。DB 构建前在内存中对 Idle/Walk/Turn 的 pelvis 做直立校准，不改源 GLB；root 不动，避免破坏 root motion/朝向特征。
+
+`--no-mm` 的阈值改为 45°–100° Turn90、≥100° Turn180；Turn 片段按目标角比例播放（110° 的 Turn180 只播 61%），不再把 120°/140° 交给 10 rad/s 的无动画平滑转向。
+
+### Animation Lab 站立 Turn 单脚 pivot
+
+`--pivot-lock` 默认关闭，仅作为实验项。当前原型按数据库 `FootPhase::Support` 在两只脚之间切换锚点，并每 0.4 s 把锚点贴回当前脚位；目标是避免整段转身锁死一只脚。实测换脚/重锚时仍会产生 18–26 m/s 的脚速尖峰和 0.3–0.4 m 的显示姿态关节步长，不能作为默认路径。
+
+它只修改最终 `DisplayPose` / `JointMatrices`，不写 `MotionReport`、搜索或运行时状态；`--pivot-lock` 可开启做 A/B。`--no-mm` 的 `AnimationPlayer` 硬切路径不经过 `TickMotionMatching`，因此不参与 pivot。正确做法需要旧/新支撑脚两套锚点交叉淡化，而不是直接换脚；当前原型尚未做到。
+
+### ±180° 目标归一
+`StepFacing` 的 `targetDelta = remainder(desired + turnProgress)` 在半圈处可能返回 +π 或 -π。之前 180° 转身在 progress 约 20° 时，+π 与负 progress 异号，被误判成相机反向而取消 TurnActive；随后控制器以 8 rad/s 无动画补转，表现为踉跄。现在 `targetDelta` 接近 ±π 时用 `turnProgress` 的符号归一，再判断 opposite/passed。
+
+## 脚锁与重基
+
+脚锁状态：Swing → Pending → Planted → Release → Swing。
+
+释放条件：支撑丢失、锚点距离、法线角、根位移超阈值、传送/回滚、片段切换、超时、IK 不可达。
+
+Crossfade 期间脚锁/重基不再直接读 target frame 的 FootPhase：Runtime 生成 effectiveFrame，按 blend 权重取 source/target 相位；source 或 target 任一为 Turn 片段时整段过渡都跳过脚锁，避免 Turn→Idle 时用 Idle 相位锁住 Turn 姿势。
+
+IK 是两骨解析解（髋-膝-踝），极点取**当前膝盖方向**，保持动画原本的弯曲平面；固定世界 +Z 作极点会在侧后方向让膝盖翻面。超腿长时把目标夹到可达范围，但**锚点保持世界固定**，不再回收到当前脚位——旧做法会让“种植脚”跟随动画滑走（实测 7.5 m/s）。脚锁 IK 在模型空间，锚点存世界，报告锚点是模型空间，Bridge 再转世界。Animation Lab 默认关闭脚锁：当前 IK 在快速换向/宽站姿下会把膝盖横向拉出，先保证腿型；Turn 片段期间也明确不做脚锁。RM Turn 本身带 authored pivot；之前给 Turn 加位置 IK 会让支撑脚在 Support/Swing 间反复 release/replant（实测每 4 s 9–26 次），产生腿部抖动。脚锁单测与引擎路径保留。
+
+地面重基：
+
+    d_i = n_i · (f_i - q_i)
+    c_i = n_i · up
+    h_embed = clamp(-min_i(d_i / max(c_i, eps)) - eps, -maxEmbed, 0)
+    l_i = clamp(max(0, -(d_i + h_embed * c_i)), 0, maxLift)
+    p_i = f_i + h_embed * up + l_i * n_i
+
+只对 FootPhase::Support 的脚做重基；摆动脚向下扫掠也会命中地面，若参与会把根拉到摆动脚高度，进而把支撑脚推穿。
+
+## Demo 集成
+
+- `--mm` 默认启用；`--no-mm` 使用 legacy 步态切换；默认 `--camera-relative` 让 WASD 相对角色/相机前向并让角色面向该方向，`--world-relative` 回退地图绝对轴，`--strafe` 锁定世界朝向。
+- 启动时采样 Idle / Walk / Jog / Sprint / Crouch / Jump / Roll / Swim 等片段，构建运行时 DB。当前搜索排除 Jump/Land/Roll/Swim/Crouch，避免 locomotion 查询误选非循环动作。
+- UAL1 只有前向 in-place 片段。方向补丁资产 `Demo/Assets/AIAnimationLibrary` 已移除，Demo 不再加载补充资产，缺失的 Walk 方向回退到运行时程序化生成。Back 为时间反转；StrafeL/R 保持躯干朝前，把每条腿的足参考绕髋旋转 ±90°，再用两骨 IK 放回同长度横向目标；TurnL/R 仍由 Idle root 在片段内旋转。运行时占位**不是动捕质量**，也不写出任何新资产。
+- 查询支撑面来自 HostCharacter.SubBodySupport，按 ProbeIndex/BoneNode 映射到左右脚；转换到模型空间。
+- 环境代理来自 SceneCollision 的静态盒体（6 m 内，最多 8 个），查询/代价里参与 2D 椭圆与垂直范围罚。
+- 足骨到鞋底偏移从 Idle 片段的趾/跟最低点标定（UAL 约 6 cm）；没有这个偏移时地面重基会把根向下拉 7 cm，脚锁随后不可达。
+- 轨迹由当前速度 + 输入目标速度预测 0.2/0.4/0.6 s。
+- facing 由水平速度方向按最大 8 rad/s 平滑；`--strafe` 时锁定朝向。
+- 只有**没有 WASD 输入**且速度 < 0.2 m/s 时，朝向误差 > 60° 才带 TurnLeft/TurnRight flag；移动输入一出现就取消 turn 片段并恢复普通搜索。移动中的转向由 8 rad/s 朝向跟随（orientation warp）完成，不播 Turn90/180。
+- 运行时最终 local pose 经 AnimationPlayer::ApplyLocalTransforms 写回；不再调用 legacy ApplyPoseReturn/ApplySubBodyIk。
+- HUD 显示 MM 状态、MM 片段、代价、支撑面/环境数、过渡权重、根偏移；`--trace-mm` 额外输出当前代价、评估帧数、脚锁相位/释放原因、质量标记。
+- `--debug mm` / 默认 `--mm` 会画青色查询轨迹和琥珀色选中候选未来轨迹；`--debug all` 同时画骨架/探针。
+
+### 回放/回滚
+
+`MotionRuntime::SaveState/LoadState` 序列化当前帧、历史姿态、crossfade source/elapsed、脚锁、根账本、搜索节流与上一搜索结果；测试在 180 tick 后保存、跑 60 tick、恢复再跑 60 tick，逐帧比较选中帧/代价/局部姿态。
+
+### 已知限制
+
+1. UAL1 的步态是 in-place，没有 authored strafe/turn/stop 片段。Back/Strafe 由独立补充资产提供（程序化生成，可单独替换），Turn 仍由运行时程序化生成；它们都是**内容占位**，要达 3A 观感必须替换为真实 directional 动捕或生成式动画，并保持片段命名/tag 契约。`--rm` 只解决水平 root 位移消费，不改变内容质量。
+2. Demo 的支撑面/脚锁仍在收敛；方向片段会通过 IK 目标夹紧避免 FootUnreachable，但会出现 `FootLockClamped`（目标超出腿长被夹紧）。程序化 turn 片段明确禁用种植；IK 目标夹紧后把脚锁锚点回收到实际可达脚位，避免重复夹紧。120 帧侧移实测 FootUnreachable=0、根夹紧=0，脚锁夹紧 5 帧；重基内部目标夹紧不再误报为 FootLockClamped，实际穿透仍由 RebaseClamped 报告。真实资产调参仍需继续。Animation Lab 默认关闭脚锁时，脚滑门禁改按数据库 Support 相采样，并用稳定样本的平均世界速度判定；它不是脚锁质量的替代。
+3. 环境代理只覆盖 Demo 的静态盒体；三角面/移动平台/复杂网格要由宿主扩展。
+4. 长时程已升级为 **bounded recursive beam rollout**：top-K 候选沿外推未来查询做多段贪心搜索并按折扣累计代价；仍不是全展开的穷举 beam。
+5. LMM、完整 Stage C 权限/高度请求回写不在本次范围；回放/回滚已实现。
+
+## 2026-10 连续性修复
+
+本轮针对“过渡不连贯/脚滑”做了完整链路调查，根因不是单一参数，而是多个模块耦合：
+
+1. **one-shot 末帧采样回绕**：`AnimationPlayer::SetTime` 对所有片段做 fmod，非循环片段在 duration 处被折回第 0 帧；Sprint_Exit 等 one-shot 在末帧跳回起点。MotionAdapter 改为采样 duration−0.1 ms。
+2. **原地脚特征漂移**：DatabaseBuilder 把合成 RootDelta 累加进 RootPosition，再用脚绝对位置去减；Walk 循环内脚特征漂移约 1.4 m。原地片段 RootPosition 保持 0。
+3. **轨迹方向特征语义错误**：特征 6–11 用了位移方向，查询侧用的是角色朝向；纯侧移因此永远匹配不上 Walk_L/R。改为朝向。
+4. **查询姿态被脚锁污染**：查询读 FinalPose，脚锁把支撑脚速度改成 0，搜索据此换帧，再触发脚锁，形成反馈。Runtime 新增 QueryPose/QueryHistory，搜索只读原始目标姿态。
+5. **当前帧被排除**：同片段当前帧前后 N 帧被过滤，当前帧永远不是候选，搜索只能跳到远处相位。当前帧保留，同位置切换改为抑制而不是过滤。
+6. **根账本积分爆炸**：Blended 模式把 residual 每帧累加，2.7 cm 残差积到 45 cm，每帧 clamp 并清空脚锁。改为低通到单帧 residual。
+7. **inertialization 角速度积分错误**：把 dt 直接当旋转角，零角速度也绕 fallback 轴转 dt，偏移永不收敛；固定时长 Reset 还会丢掉可见残余。改为 |ω|·dt 积分，移除硬截断。
+8. **脚锁锚点空间错误**：锚点存模型空间，角色前进时锚点跟着模型走；IK 夹紧后还把锚点回收到当前脚位，种植脚实测 7.5 m/s。锚点改为世界空间，只锁水平，夹紧不回写锚点。
+9. **IK 极点翻面**：固定世界 +Z 作 pole，侧后方向膝盖翻面。改用当前膝盖方向。
+10. **搜索抖动**：30 Hz 搜索 + 0.78 阈值 + 8 tick 冷却导致过渡未收敛就被覆盖。Lab 改为 10 Hz、0.82、12 tick，并加方向项；cardinal Walk 稳定 4/4。对角变体 body yaw 平均 20°–45°，与相机朝向 strafe 不一致，默认用 `ClipTag::Diagonal` 排除。
+11. **对角 Walk 的朝向约定不一致**：UAL2 的 Fwd_L/Fwd_R/Bwd_L/Bwd_R 平均 body yaw 为 20°–45°，不是“躯干朝前”的 strafe。把它们和相机朝向混用会直接产生罗圈腿/膝内扣。默认只启用 4 个 body-forward cardinal Walk；`--diagonal` 仅用于对比。
+12. **转向策略**：站立 <45° 只扭 spine/neck/head（骨盆/脚不动）；>45° 播 RM Turn；100°–170° 用 Turn90 分段完成（先 90°，剩余角立即接第二段，不回到 Idle/cooldown），只有约 ≥172° 才选 Turn180；到目标角（或片段末帧）立即停并 `RequestSearch` 回 Idle/Walk。目标角不是起手峰值：峰值角只用于 Turn90/180 片段分类，目标角随相机重定向；相机回到身体已转过的位置时取消剩余 root yaw，新请求/取消立即 `RequestSearch`。默认从 `UAL1_RM` + `UAL2_RM` 合并 Turn：采样时剥离 pose 的 root yaw，保留 `AuthoredRootYaw`/`RootYawDelta`，运行时把 root yaw 加回角色 yaw；Turn 期间控制器不再按固定角速度转，避免双转。移动中不播原地 turn；移动输入会取消 turn/crossfade 并强制切回 Walk。
+13. **过渡改为 O3DE 式双实例 crossfade**：source/target 两个播放游标都继续推进；每 tick 直接混合 pose（Translation/Rotation/Scale），并用**同一个权重**混合两边的 `RootDelta` 与 `RootYawDelta`。不再用单目标偏移衰减，也不会把已经应用的 root yaw 重新缩放。搜索冷却覆盖整个过渡。取消 turn 时使用 `ForceSwitch`，不再被 18% 改进阈值卡住。
+14. **Lab 过渡改回 inertialization（target 全速 + 衰减偏移）**：crossfade 把 target 速度按权重从 0 拉到 1，方向切换时偏移还要在 200 ms 内把脚从旧相位拉到新相位，实测过渡踝速度是稳态 1.86–2.01×。Lab 现在默认 `UseInertialization=true`、350 ms（Turn 200 ms、起步 180 ms）；target 全速播放，切换瞬间的显示姿态差作为偏移按 smoothstep 衰减，旧 pose 用上一 tick 的 FinalPose，连续切换不跳变。350 ms + 直接 cardinal 切换实测踝速度 1.12×、过渡步长 0.041 m；crossfade 仍可用 `--crossfade` 回退。
+15. **步行 W/S/A/D 直接切动画，不再扫圆**：旧速度方向限速 2.5 rad/s，满速 W→S 会沿半径 0.48 m 的半圆掉头，W→A 扫四分之一圆。现在速度直接向 wish 向量加减速、身体只朝控制帧：W→S 减速后倒退并切 `Walk_Bwd`，W→A/D 直接侧移切 `Walk_L/R`。`--fore-aft-probe` 门禁 body 漂移 < 0.20 rad、S 横向 < 0.30 m 且后退 > 0.50 m、A 左移 > 0.40 m，末片段必须是 Bwd/L。
+14. **原地转身腿抖**：Turn 片段期间额外开位置脚锁，会让支撑脚在 Support/Swing 间反复 release/replant；`--turn-probe` 实测每 4 s 有 9–26 次 lock 相位切换，膝/踝方向反转 7–14 次。RM Turn 自带 authored pivot，因此 Turn 期间关闭脚锁：lockChanges=0，方向反转降到 2–7 次，jointStep 0.04–0.07 m。若后续要更硬的脚底接触，应做“单脚固定支撑 + 朝向锁”的专用 pivot，而不是重新启用通用 FootLock。
+15. **Turn 起始 root yaw 改为逐帧 delta 混合**：不是把“累计 yaw × 权重”回缩（那会让身体 yaw 倒退），而是每帧把 source/target 的 `RootYawDelta` 按同一 blend 权重混合后再累加。这样起始帧不会出现模型先完整转、腿还在 Idle 的拖拽。
+16. **Turn180 中段拐腿/分段停步**：UAL Turn180 的膝横向偏移约 0.159 m，120°/140°/160° 直接播 Turn180 会落在宽膝帧；改为 100°–170° 用 Turn90 分段，第一段到 90° 后立即 ForceSwitch 接第二段，不回到 Idle/cooldown；只有约 ≥172° 才用 Turn180，并增加最终显示姿态膝横向门禁。
+17. **FootPhase 抖动/crossfade 相位错配**：接触标注增加 2 帧迟滞；crossfade 期间脚锁/重基使用 source/target 加权的 effectiveFrame 相位，source 或 target 为 Turn 时跳过脚锁。
+18. **Turn 收尾倒迈**：站立 Turn 结束的下一帧用 `MotionQueryFlagIdle` 强制只搜 Idle，避免 Turn 末帧脚特征选中 Walk_Bwd。
+19. **启动鼠标 warp**：窗口进入相对鼠标模式时，后端可能补发大 xrel motion，瞬间把相机/角色转 90°；Lab 在切模式/重新获得焦点后的 150 ms 内忽略鼠标 motion。
+
+```
+ctest --test-dir Build/out/dev --output-on-failure
+```
+
+## 验证
+
+    ctest --test-dir Build/out/dev --output-on-failure
+    Build\out\dev\Demo\CBLDemo.exe --mm --frames 600 --hidden --no-vsync --fixed-dt 0.0166667 --input W --trace-mm
+    Build\out\dev\Demo\CBLDemo.exe --mm --strafe --frames 60 --hidden --no-vsync --fixed-dt 0.0166667 --input A --trace-mm
+    Build\out\dev\Demo\CBLDemo.exe --mm --strafe --frames 8 --hidden --no-vsync --fixed-dt 0.0166667 --debug all --input A --screenshot Build\mm-strafe.png
+
+Test/Animation/AnimationTests.cpp 覆盖数据库往返、InPlaceFacing/轨迹朝向、原地脚特征不漂移、AABB/BruteForce 同解、环境罚、RequiredTags 强制选择、递归 beam、过渡连续性/结束、脚锁世界锚点/种植/释放/禁用种植、IK 目标夹紧、重基平地/斜坡、运行时确定性、foot lock 不改变搜索选帧、checkpoint 回放、账本低通不累加。CouplingBridgeTest.cpp 覆盖上行量化与 1 tick 闩锁。
+
+## 当前验证状态
+
+- `CBLAnimationTests`、`CBLAnimationLab`、`CBLDemo`、`CBLAnimationBench` 均以 MSVC `/W4 /WX` 构建通过。
+- 本轮重跑 `-L animation`：13/13 通过（CBLAnimationTests + 12 个 AnimationLab 用例）；全量 CTest 538/538 通过。
+- AnimationTests 与 CouplingBridgeTest 共 22 项通过；新增 crossfade 端点、轨迹朝向、原地脚特征、脚锁世界锚点、foot lock 不改变搜索选帧、账本低通不累加等回归。
+- `CBLAnimationBench`：合成 DB 222 帧，构建约 0.56 ms、AABB 搜索约 15.9 µs、单 tick 约 12.2 µs（本机参考，不作为硬门槛）。
+- Animation Lab：10 seeds × MM/SM 全部通过，另 10 seeds × `--rm` 通过；cardinal Walk 4/4，Turn90_L/R + Turn180_L/R 全覆盖；`--spin` 快速点按/转圈诊断中 kneeLateral≈0.077 m、bad lateral frames=0、脚踝扭转 >1.2 rad 的帧为 0，移动中输入时选中 Turn 片段的 tick 数为 0。
+- `--turn-probe`：30°/45° bodyYaw=0、upperYaw=30°/45°、无 Turn 片段；60° body≈60 + upper≈0；90° body≈82 + upper≈8；120° body≈90 + upper≈30；140° body≈105 + upper≈35；160° body≈128 + upper≈32；180° body≈-165 + upper≈-15（总 180）。120/140/160 不再进入 Turn180 中段；显示姿态膝横向 0.088 m，180° 为 0.138 m。慢速相机 30° 仍 body=0/upper=30；慢速 120° body≈88 + upper≈32，慢速 180° body≈171 + upper≈0（3 s 窗口内还差约 9°）。Turn 期间不做脚锁，lockChanges=0；jointStep 约 0.028–0.044 m。`TURN_JOINTS` 现在解析到 `Head`（head=6），headYaw 不再等于 neckYaw。
+- `TURN_RETARGET`：先请求 180°，转到 ~45° 时相机收回到 45°，最终 `bodyYaw≈9.4`、`active=0`；目标角重定向/取消生效。
+- `--pivot-lock`（实验，默认关闭）：固定单脚在大角度仍会把膝/踝拉出体侧，因此不进入默认门禁；默认 `pivot=0`，腿部完全走 authored Turn/Idle。
+- `--turn-move-probe`：W 保持移动并在 tick 90 把相机甩 180°；`maxYawRate=2.50`、`bodyVelAngle=0.00`、`nonForward=0`、`clips=2`、`turnMoving=0`、`jointStep≈0.072 m`；速度方向限速转向，始终 Forward Walk。
+- 默认 Turn 片段来自 RM 资产：`RootYawDelta=±90/180`，pose 已剥离 root yaw，运行时把 yaw 加回角色。非 RM 片段只作为 RM 资产缺失时的 fallback（无 root yaw，不作为默认路径）。
+- Demo `--mm` 600 帧与 `--no-mm` 60 帧 hidden 冒烟通过；OpenGL 错误检查通过。仍有脚锁质量标记与真实资产调参项。

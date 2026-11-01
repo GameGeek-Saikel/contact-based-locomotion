@@ -40,6 +40,12 @@ namespace Cbl::Kernel::Physics
         /** 已授权的冲量，单位 kg·m/s；进入演算前会量化到 1/65536 kg·m/s。 */
         ImpulseVector Impulse{};
 
+        /**
+         * 持续冲量（接触约束反力等），单位 kg·m/s；与浮点 Step 的 SustainedImpulse 同义。
+         * 速度拿全量、位置拿半量（梯形平均），与重力同阶。
+         */
+        ImpulseVector SustainedImpulse{};
+
         /** 介质参数；重力与阻尼每 tick 做一次边界换算。 */
         MediumResponse Medium{};
 

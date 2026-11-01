@@ -27,7 +27,7 @@
     允许非 23.1.2 的 clang-format（仅用于临时排查；默认严格按固定版本）。
 
 .PARAMETER Paths
-    需要检查的目录（相对仓库根解析），默认 Cbl、Test、Demo/src、Demo/Host、Bench。
+    需要检查的目录（相对仓库根解析），默认 Cbl、Anim、Bridge、Test、Demo/src、Demo/Host、Demo/PhysicsLab、Demo/AnimationLab、Bench。
     这份目录清单与扩展名必须与 Scripts/lint-source-patterns.ps1 和 .github/workflows/ci.yml 的
     format 作业逐字一致，三处任一改动都要同步，否则会出现「本地过、CI 炸」的盲区。
 
@@ -43,7 +43,7 @@ param(
 
     [switch]$AllowAnyVersion,
 
-    [string[]]$Paths = @('Cbl', 'Test', 'Demo/src', 'Demo/Host', 'Bench')
+    [string[]]$Paths = @('Cbl', 'Anim', 'Bridge', 'Test', 'Demo/src', 'Demo/Host', 'Demo/PhysicsLab', 'Demo/AnimationLab', 'Bench')
 )
 
 Set-StrictMode -Version Latest

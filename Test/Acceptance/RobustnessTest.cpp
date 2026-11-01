@@ -440,8 +440,18 @@ namespace Cbl::Tests
                         HasBudgetFlag(result.Budget.Flags, Contacts::BudgetFlag::NormalRejected) ? 1 : 0);
             EXPECT_EQ(result.Budget.ParticipantCount, 4U);
             EXPECT_FALSE(HasBudgetFlag(result.Budget.Flags, Contacts::BudgetFlag::NormalRejected));
-            // LoadShare：Σ N_k 严格等于 m·g（余数按 ContactKey 升序补给前 r 个点）。
-            EXPECT_NEAR(Contacts::DequantizeForceRaw(result.Budget.TotalForceRaw), 80.0 * 9.81, 0.1);
+            // **不变量（vNext Stage 1 修正）**：Σ N_k = m·g·cos(theta) —— 体重在支撑法线上的分量；
+            // 余数按 ContactKey 升序补齐，因此总和对量化后的余弦是精确的。
+            //
+            // 本行原先断言 Σ N_k == m·g，即"不含 cos(theta)"的旧口径——在 45° / 30° 两个非平坦场景里
+            // 那等于要求法向托底过量 1/cos(theta) 倍，既是 D-1 的表现也是它的回归锁被写成错误方向的原因
+            // （见 Docs/ImplementationNotes.md §29）。
+            const double nx{static_cast<double>(TestCase.NormalX)};
+            const double nz{static_cast<double>(TestCase.NormalZ)};
+            const double length{std::sqrt((nx * nx) + (nz * nz))};
+            const double cosine{(length > 0.0) ? (nz / length) : 0.0};  // up = 内核精确 +Z
+            EXPECT_NEAR(Contacts::DequantizeForceRaw(result.Budget.TotalForceRaw), 80.0 * 9.81 * cosine, 2.0 / 1024.0)
+                << "case=" << TestCase.Name;
         }
     }
 

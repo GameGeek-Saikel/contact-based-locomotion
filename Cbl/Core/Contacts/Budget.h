@@ -57,8 +57,11 @@ namespace Cbl::Kernel::Contacts
         /** 分摊：每点 @c N_k = m·g / C。 */
         LoadShare = 1,
 
+        /** Stage A：静力均衡 QP，满足合力/合力矩平衡与摩擦锥（见 Equilibrium.h）。 */
+        Equilibrium = 2,
+
         /** 枚举上界，仅用于越界校验。 */
-        Count = 2,
+        Count = 3,
     };
 
     /** 预算诊断标志位掩码（@ref ContactBudget::Flags）。 */
@@ -92,6 +95,28 @@ namespace Cbl::Kernel::Contacts
 
         /** 至少一条接触的法线背向参考 up（@c dot(n, up) <= 0），被剔除出配重集。 */
         NormalRejected = 256U,
+
+        /**
+         * 使用了 @ref BudgetModel::StaticallyDeterminate。
+         *
+         * 该模型的**载荷分布是静不定的**，因此它**不再**改变 @c N_k（@c N_k 恒为
+         * @c m·g·cos(theta_k)·s_k，见 @ref BudgetPoint::NormalForceRaw）。本位置位时，宿主可据此
+         * 把"单点最多能提供多少牵引"当作上界自行推算（@c mu_k·m·g·cos(theta)），
+         * 而**不得**把 @c N_k 当成"该点承担全重"——那会违反 @c Sum(N_k) = m·g·cos(theta) 的平衡。
+         */
+        TractionUpperBound = 512U,
+
+        /**
+         * **材质摩擦表缺失**（@ref SupportContext::MaterialFrictionRaw 为空或计数为 0）：
+         * μ 取中性占位 1.0。这是**配置错误**，宿主应当在加载期断言，而不是静默接受。
+         */
+        MaterialTableMissing = 1024U,
+
+        /**
+         * **材质索引越界**（表存在，但 @c ContactCold::Material 超出 @c MaterialFrictionCount）：
+         * μ 取中性占位 1.0。属数据缺口，通常只警告。
+         */
+        MaterialIndexOutOfRange = 2048U,
     };
 
     [[nodiscard]] constexpr bool HasBudgetFlag(std::uint32_t InFlags, BudgetFlag InFlag) noexcept
@@ -138,16 +163,71 @@ namespace Cbl::Kernel::Contacts
 
         std::uint16_t Reserved0{0U};
 
-        /** 法向力 N_k，1/2^10 N。 */
+        /**
+         * 法向力 @c N_k，1/2^10 N。定义是**体重在接触法线上的分量按份额分配**：
+         *
+         * ```
+         * N_k = m·g·cos(theta_k)·s_k,   cos(theta_k) = normalize(n_k) · normalize(up),   Sum(s_k) = 1
+         * ```
+         *
+         * 于是 @c Sum(N_k) = m·g·cos(theta) —— 即重力在支撑面上的法向分量。
+         * 由它导出的摩擦锥容量 @c Sum(mu_k·N_k) = mu·m·g·cos(theta) 与每步重力的切向冲量
+         * @c m·g·sin(theta)·dt 相比，即得站 / 滑判据 @c tan(theta) <= mu（规范 §9.4）。
+         *
+         * @note **平地上 @c cos(theta) 恰好为 1.0**（法线在 Q0.15 下模长精确，除法归一化精确），
+         *       因此平地结果与"不含 @c cos(theta) 的旧口径"**逐位相同**。
+         *
+         * @note 本字段是**宿主诊断/回放用的量化视图**。求解器使用 @ref ComputeNormalLoadNewtons
+         *       的未量化值，避免 1/1024 N 舍入残差累积成轻角色的速度漂移；`BudgetModel::Equilibrium`
+         *       则进一步用静力 QP 取代这里的 `1/C` 份额。
+         */
         std::int32_t NormalForceRaw{0};
 
-        /** 摩擦牵引 μ_k·N_k，1/2^10 N。 */
+        /** 摩擦牵引 μ_k·N_k，1/2^10 N。**锥容量由真实载荷 @c N_k 给出**，不用"单点承担全重"的上界。 */
         std::int32_t FrictionForceRaw{0};
 
-        std::int32_t Reserved1{0};
+        /**
+         * 显式保留字段（偏移 52）。
+         *
+         * 若将来确有宿主需要"单点牵引上界"这一独立量，可把本字段改名为 @c TractionUpperRaw
+         * （填 @c m·g·cos(theta)，与 @ref BudgetFlag::TractionUpperBound 配套）——**偏移与尺寸不变**，
+         * 因此不会破坏布局冻结、ABI 镜像或回放格式。
+         */
+        /**
+         * **几何有效**（第 5 项）：该点通过了全部**几何**门槛（SupportCapable / 法线朝上 / OneWay），
+         * 与"两帧去抖是否已确认"（GateOpen）**无关**。
+         *
+         * 落地那一步入射动量 m·|v_n| 按**几何**点集分摊：去抖只决定"算不算支撑、发不发静力"，
+         * 不该决定"动量压在哪几个点上"——否则单点吃满会产生力矩把身体掀起来。
+         */
+        std::uint8_t GeometryValid{0U};
+
+        std::uint8_t Reserved1a{0U};
+
+        std::uint16_t Reserved1b{0U};
+
+        /**
+         * **各向异性摩擦（能力 C2，规范 §6.1）**：第二摩擦系数 μ₂，Q0.15。
+         *
+         * @c 0（默认）= 各向同性，锥仍是**圆**（μ_eff ≡ @ref FrictionRaw），既有行为**逐位不变**；
+         * 非 0 且主轴给定时锥变成**椭圆锥**：μ₁ = @ref FrictionRaw、μ₂ = 本值。
+         */
+        std::uint16_t FrictionSecondaryRaw{0U};
+
+        /**
+         * 摩擦**主轴方向**（切平面内），Q0.15；全零 = 未给出（按各向同性处理）。
+         *
+         * 内核禁用 `sin` / `cos`（约束检查），因此轴必须由宿主以**向量**给出；内核只把它投影到
+         * 切平面并归一化。副轴 = n × ê₁，无需再传。
+         */
+        std::int16_t GrainAxisX{0};
+
+        std::int16_t GrainAxisY{0};
+
+        std::int16_t GrainAxisZ{0};
     };
 
-    static_assert(Math::HasSizeAndAlign<BudgetPoint, 56U, 8U>(), "预算条目必须是 56 字节，按 8 字节对齐");
+    static_assert(Math::HasSizeAndAlign<BudgetPoint, 64U, 8U>(), "预算条目必须是 64 字节，按 8 字节对齐");
     static_assert(offsetof(BudgetPoint, Key) == 0U, "字段偏移被冻结");
     static_assert(offsetof(BudgetPoint, PointX) == 8U, "字段偏移被冻结");
     static_assert(offsetof(BudgetPoint, NormalX) == 32U, "字段偏移被冻结");
@@ -155,7 +235,11 @@ namespace Cbl::Kernel::Contacts
     static_assert(offsetof(BudgetPoint, GateOpen) == 40U, "字段偏移被冻结");
     static_assert(offsetof(BudgetPoint, NormalForceRaw) == 44U, "字段偏移被冻结");
     static_assert(offsetof(BudgetPoint, FrictionForceRaw) == 48U, "字段偏移被冻结");
-    static_assert(offsetof(BudgetPoint, Reserved1) == 52U, "字段偏移被冻结");
+    static_assert(offsetof(BudgetPoint, GeometryValid) == 52U, "字段偏移被冻结");
+    static_assert(offsetof(BudgetPoint, FrictionSecondaryRaw) == 56U, "字段偏移被冻结");
+    static_assert(offsetof(BudgetPoint, GrainAxisX) == 58U, "字段偏移被冻结");
+    static_assert(offsetof(BudgetPoint, GrainAxisY) == 60U, "字段偏移被冻结");
+    static_assert(offsetof(BudgetPoint, GrainAxisZ) == 62U, "字段偏移被冻结");
     static_assert(Math::IsPodContract<BudgetPoint>(), "预算条目必须可平凡复制且标准布局");
 
     /** 牵引消耗记账；全部是 1/2^10 N。 */
@@ -224,8 +308,8 @@ namespace Cbl::Kernel::Contacts
         BudgetPoint Points[MaxBudgetPoints]{};
     };
 
-    static_assert(Math::HasSizeAndAlign<ContactBudget, 1848U, 8U>(),
-                  "接触预算必须是 1848 字节，按 8 字节对齐（含 int64 成员）");
+    static_assert(Math::HasSizeAndAlign<ContactBudget, 2104U, 8U>(),
+                  "接触预算必须是 2104 字节，按 8 字节对齐（56 + 32×64）");
     static_assert(offsetof(ContactBudget, PointCount) == 0U, "字段偏移被冻结");
     static_assert(offsetof(ContactBudget, ParticipantCount) == 4U, "字段偏移被冻结");
     static_assert(offsetof(ContactBudget, TotalForceRaw) == 8U, "字段偏移被冻结");
@@ -288,6 +372,21 @@ namespace Cbl::Kernel::Contacts
 
         ContactBudgetConfig Config{};
     };
+
+    /**
+     * @brief 未量化的单点法向载荷 `N_k = m·g·cos(theta_k)/C`，单位 N。
+     *
+     * 求解器用它在双精度域计算法向冲量，避免 1/1024 N 力量子的舍入残差累积成速度漂移；
+     * @ref BudgetPoint::NormalForceRaw 仍作为宿主可读的量化诊断值。
+     *
+     * @return 非负载荷；法线退化、质量/重力非有限或参与数为 0 时返回 0。
+     */
+    [[nodiscard]] double ComputeNormalLoadNewtons(const BudgetPoint& InPoint,
+                                                  const SupportContext& InContext,
+                                                  double InMassKilograms,
+                                                  double InGravity,
+                                                  std::uint32_t InParticipantCount,
+                                                  bool InBidirectional = false) noexcept;
 
     /**
      * @brief 构造接触预算。

@@ -52,6 +52,17 @@ namespace Cbl::Demo::Scene
         void AddBox(const Math::Vec3& InMin, const Math::Vec3& InMax, SurfaceMaterial InMaterial);
 
         /**
+         * @brief 追加一个**可承载的三角形**（Demo 系，Y 上）；顶点序决定法线朝向（逆时针为正面）。
+         *
+         * 用途：作者化一个**真正倾斜**的斜面 / 楔形盒。AABB 盒的顶面法线恒 +Y，无法检验 §9.7 的
+         * @c proxy.up 倾斜；三角面能给出任意坡度的法线，且与盒体进同一个参考世界。
+         */
+        void AddTriangle(const Math::Vec3& InA,
+                         const Math::Vec3& InB,
+                         const Math::Vec3& InC,
+                         SurfaceMaterial InMaterial);
+
+        /**
          * 自 InOrigin 沿 -Y 方向投射射线，取最近命中。
          *
          * @param InMaxDistance 最大距离，单位 m。
@@ -88,6 +99,18 @@ namespace Cbl::Demo::Scene
             }
         }
 
+        /** @brief 只读遍历所有可承载三角形；回调签名 @c void(const Math::Vec3& a, b, c, SurfaceMaterial)。 */
+        template<class CallbackType> void ForEachTriangle(CallbackType&& InCallback) const
+        {
+            for (const Triangle& triangle : Triangles)
+            {
+                InCallback(triangle.A, triangle.B, triangle.C, triangle.Material);
+            }
+        }
+
+        /** @return 三角形数量（供世界装配报告容量）。 */
+        [[nodiscard]] std::size_t GetTriangleCount() const noexcept { return Triangles.size(); }
+
     private:
         struct GroundRegion
         {
@@ -106,7 +129,16 @@ namespace Cbl::Demo::Scene
             SurfaceMaterial Material{SurfaceMaterial::Obstacle};
         };
 
+        struct Triangle
+        {
+            Math::Vec3 A{};
+            Math::Vec3 B{};
+            Math::Vec3 C{};
+            SurfaceMaterial Material{SurfaceMaterial::Obstacle};
+        };
+
         std::vector<GroundRegion> GroundRegions;
         std::vector<Box> Boxes;
+        std::vector<Triangle> Triangles;
     };
 }  // namespace Cbl::Demo::Scene

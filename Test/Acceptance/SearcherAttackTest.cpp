@@ -608,37 +608,38 @@ namespace Cbl::Tests
         EXPECT_NEAR(WorkingSpeed, 3.0, 1.0e-4);
     }
 
-    TEST(SearcherAttack, FindingsSupportForceQuantizationDriftForLightCharacters)
+    TEST(SearcherAttack, ForceQuantumDriftIsEliminatedForLightCharacters)
     {
-        // 契约内的量化效应：支撑法向力 N_k 按 1/1024 N 量化，而介质重力是未量化的 double，
-        // 于是每步留下 ≤ 0.5/1024 N 的残余力 ⇒ 残余加速度 ≤ 0.5/(1024·m) m/s²，
-        // 60 秒累计 ≤ 0.0293/m m/s。1e-3 m/s 的判据因此只在 m > 29.3 kg 时可由被动支撑满足。
+        // 旧实现把 N_k 量化到 1/1024 N 后再进入求解器；力量子与未量化重力之差会给轻角色
+        // 留下残余加速度，0.1 kg 时 60 秒可漂 0.267 m/s。现在求解器使用未量化的
+        // m·g·cosθ/C，NormalForceRaw 只作为宿主诊断值。
         const double masses[8U]{0.1, 1.0, 5.0, 10.0, 20.0, 29.0, 80.0, 1.0e5};
+        double drifts[8U]{};
         double PassingMass{0.0};
-        for (const double mass : masses)
+        for (std::size_t index = 0U; index < 8U; ++index)
         {
-            const double drift{RunRestingMassDrift(mass, AcceptanceSixtySecondSteps)};
-            std::printf("FINDING force_quantum_drift mass=%.6e drift_60s=%.9e\n", mass, drift);
-            if ((mass > 30.0) && (drift < SearcherGainTolerance))
+            drifts[index] = RunRestingMassDrift(masses[index], AcceptanceSixtySecondSteps);
+            std::printf("FINDING force_quantum_drift mass=%.6e drift_60s=%.9e\n", masses[index], drifts[index]);
+            if ((masses[index] > 30.0) && (drifts[index] < SearcherGainTolerance))
             {
-                PassingMass = mass;
+                PassingMass = masses[index];
             }
-            if (mass <= 10.0)
-            {
-                EXPECT_GT(drift, SearcherGainTolerance);
-            }
+        }
+        // 求解器改用未量化法向力后，所有质量档（含 0.1 kg）的静置漂移都必须低于搜索阈值。
+        for (std::size_t index = 0U; index < 8U; ++index)
+        {
+            EXPECT_LT(drifts[index], SearcherGainTolerance);
         }
         EXPECT_GT(PassingMass, 0.0);
     }
 
-    TEST(SearcherAttack, FindingsOutOfEnvelopeMassSaturatesForceQuantum)
+    TEST(SearcherAttack, OutOfEnvelopeMassDoesNotInjectSpeed)
     {
-        // 契约外输入：1e6 kg 远超 ContactBudget.h 的 0.1–1e5 kg 量程。m·g = 9.81e6 N 超过
-        // 力量子 int32 的表示上界（2147483647/1024 ≈ 2.097e6 N）⇒ 法向力饱和到上界，
-        // 支撑不再抵消重力，角色被重力持续加速。
+        // 契约外输入：1e6 kg 远超推荐量程。旧实现会让力量子 int32 饱和并失去支撑；现在求解器
+        // 用 double 法向力，10 秒内不得再被重力注入可测速度。
         const double gain{RunRestingMassDrift(1.0e6, 600U)};
         std::printf("FINDING out_of_envelope_mass_1e6_gain_10s=%.9e\n", gain);
-        EXPECT_GT(gain, SearcherGainTolerance);
+        EXPECT_LT(gain, SearcherGainTolerance);
     }
 
     TEST(SearcherAttack, DownwardNormalIsExcludedFromTheWeightDistribution)

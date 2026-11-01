@@ -68,6 +68,7 @@ FetchContent_MakeAvailable(SDL3 cgltf glm stb imgui glad)
 add_executable(CBLDemo
     src/main.cpp
     src/Animation/AnimationPlayer.cpp
+    src/Animation/MotionAdapter.cpp
     src/Asset/GltfLoader.cpp
     src/Core/CommandLine.cpp
     src/Core/DemoRunner.cpp
@@ -109,7 +110,10 @@ add_custom_command(
 add_custom_target(CBLGladGenerate DEPENDS "${CBL_GLAD_C}" "${CBL_GLAD_H}" "${CBL_GLAD_KHR}")
 add_library(CBLGlad STATIC "${CBL_GLAD_C}")
 add_dependencies(CBLGlad CBLGladGenerate)
-target_include_directories(CBLGlad PUBLIC "${CBL_GLAD_OUT}/include")
+# SYSTEM：生成的 glad / KHR 头是第三方产物（KHR/khrplatform.h 在 MSVC 分支下使用
+# __int32 / __int64 扩展），不得套用本项目的 -Wpedantic / -Werror 警告门禁。
+# 与其它 FetchContent 依赖（cnl / xxhash）同口径，它们在 MSVC 下经 /external:I 隔离。
+target_include_directories(CBLGlad SYSTEM PUBLIC "${CBL_GLAD_OUT}/include")
 
 # ImGui 为第三方源码，不套用本项目的警告门禁。
 add_library(CBLImGui STATIC
@@ -121,7 +125,7 @@ add_library(CBLImGui STATIC
     ${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp
 )
 
-target_include_directories(CBLImGui
+target_include_directories(CBLImGui SYSTEM
     PUBLIC ${imgui_SOURCE_DIR}
     PUBLIC ${imgui_SOURCE_DIR}/backends
 )
@@ -142,6 +146,11 @@ target_compile_definitions(CBLDemoSettings INTERFACE
 
 target_include_directories(CBLDemoSettings INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+# cgltf / stb 是第三方单头库：它们在 MSVC 分支下使用 __int64 / _ftelli64 等扩展，
+# 不得套用本项目的 -Wpedantic / -Werror 门禁，因此单独以 SYSTEM 包含。
+target_include_directories(CBLDemoSettings SYSTEM INTERFACE
     ${cgltf_SOURCE_DIR}
     ${stb_SOURCE_DIR}
 )
@@ -169,11 +178,195 @@ else()
     message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::HostBackend（CBL_BUILD_KERNEL=ON）。")
 endif()
 
+# 动画运行时与协同桥：Demo 只是参考宿主，运行时本体在 Anim/，桥在 Bridge/。
+if(TARGET CBL::Animation AND TARGET CBL::MotionCoupling)
+    target_link_libraries(CBLDemoSettings INTERFACE CBL::Animation CBL::MotionCoupling)
+else()
+    message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::Animation 与 CBL::MotionCoupling（CBL_BUILD_ANIMATION=ON 且 CBL_BUILD_KERNEL=ON）。")
+endif()
+
 cbl_apply_host_settings(CBLDemo)
 target_link_libraries(CBLDemo PRIVATE CBLDemoSettings)
 
 if(WIN32)
     target_link_libraries(CBLDemo PRIVATE opengl32)
+endif()
+
+# 物理 Lab 的可视化宿主：复用现有 Window / Camera / DebugDraw / ImGui，
+# 不链接 Anim 或 MotionCoupling。它只画胶囊、探针、接触和参考世界。
+if(CBL_BUILD_PHYSICS_LAB_VISUAL AND TARGET CBL::PhysicsLabCore)
+    add_executable(CBLPhysicsLabVisual
+        PhysicsLab/Visual/PhysicsLabVisualMain.cpp
+        src/Core/Screenshot.cpp
+        src/Core/Window.cpp
+        src/Debug/DebugDraw.cpp
+        src/Render/ImageWriter.cpp
+        src/Render/Shader.cpp
+        src/Scene/Camera.cpp
+    )
+
+    target_compile_definitions(CBLPhysicsLabVisual PRIVATE
+        _CRT_SECURE_NO_WARNINGS
+        GLM_FORCE_CTOR_INIT
+        GLM_ENABLE_EXPERIMENTAL
+    )
+    target_include_directories(CBLPhysicsLabVisual PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_include_directories(CBLPhysicsLabVisual SYSTEM PRIVATE
+        ${stb_SOURCE_DIR}
+    )
+    target_link_libraries(CBLPhysicsLabVisual PRIVATE
+        CBL::PhysicsLabCore
+        SDL3::SDL3
+        glm::glm
+        CBLGlad
+        CBLImGui
+    )
+    cbl_apply_host_settings(CBLPhysicsLabVisual)
+
+    if(WIN32)
+        target_link_libraries(CBLPhysicsLabVisual PRIVATE opengl32)
+    endif()
+
+    cbl_assert_link_closure_excludes(CBLPhysicsLabVisual
+        CBL::Animation CBL::MotionCoupling CBLDemo)
+endif()
+
+# 动画 Lab：UAL1 角色 + UAL2 片段 + Motion Matching；不链接 Kernel/MotionCoupling。
+if(CBL_BUILD_ANIMATION_LAB_VISUAL)
+    add_executable(CBLAnimationLab
+        AnimationLab/Visual/AnimationLabMain.cpp
+        src/Animation/AnimationPlayer.cpp
+        src/Animation/MotionAdapter.cpp
+        src/Asset/GltfLoader.cpp
+        src/Core/Screenshot.cpp
+        src/Core/Window.cpp
+        src/Debug/DebugDraw.cpp
+        src/Render/ImageWriter.cpp
+        src/Render/Mesh.cpp
+        src/Render/MeshBuilder.cpp
+        src/Render/SceneRenderer.cpp
+        src/Render/Shader.cpp
+        src/Render/SkinnedModel.cpp
+        src/Scene/Camera.cpp
+        src/Scene/SceneCollision.cpp
+        src/Scene/TestScene.cpp
+    )
+
+    target_compile_definitions(CBLAnimationLab PRIVATE
+        _CRT_SECURE_NO_WARNINGS
+        CBL_DEMO_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Assets"
+        GLM_FORCE_CTOR_INIT
+        GLM_ENABLE_EXPERIMENTAL
+    )
+    target_include_directories(CBLAnimationLab PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    )
+    target_include_directories(CBLAnimationLab SYSTEM PRIVATE
+        ${cgltf_SOURCE_DIR}
+        ${stb_SOURCE_DIR}
+    )
+    target_link_libraries(CBLAnimationLab PRIVATE
+        CBL::Animation
+        SDL3::SDL3
+        glm::glm
+        CBLGlad
+    )
+    cbl_apply_host_settings(CBLAnimationLab)
+
+    if(WIN32)
+        target_link_libraries(CBLAnimationLab PRIVATE opengl32)
+    endif()
+
+    cbl_assert_link_closure_excludes(CBLAnimationLab
+        CBL::Kernel CBL::HostBackend CBL::MotionCoupling CBLDemo CBLDemoCommon)
+
+    if(CBL_BUILD_TESTS)
+        add_test(NAME CBLAnimationLabHeadlessSmoke
+            COMMAND CBLAnimationLab --headless --frames 10)
+        set_tests_properties(CBLAnimationLabHeadlessSmoke PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabHeadlessStateMachine
+            COMMAND CBLAnimationLab --headless --frames 10 --no-mm)
+        set_tests_properties(CBLAnimationLabHeadlessStateMachine PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabHeadlessFullScene
+            COMMAND CBLAnimationLab --headless --frames 60 --scene full)
+        set_tests_properties(CBLAnimationLabHeadlessFullScene PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabMonkey
+            COMMAND CBLAnimationLab --monkey --seed 1 --mm)
+        set_tests_properties(CBLAnimationLabMonkey PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabMonkeyRootMotion
+            COMMAND CBLAnimationLab --monkey --seed 1 --mm --rm)
+        set_tests_properties(CBLAnimationLabMonkeyRootMotion PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabMonkeyCustomModel
+            COMMAND CBLAnimationLab --model "${CMAKE_CURRENT_SOURCE_DIR}/Assets/UniversalAnimationLibrary/UAL1.glb"
+                    --monkey --seed 1 --mm)
+        set_tests_properties(CBLAnimationLabMonkeyCustomModel PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabMonkeyStateMachine
+            COMMAND CBLAnimationLab --monkey --seed 1 --no-mm)
+        set_tests_properties(CBLAnimationLabMonkeyStateMachine PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabSteady
+            COMMAND CBLAnimationLab --steady --mm)
+        set_tests_properties(CBLAnimationLabSteady PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabSteadyRootMotion
+            COMMAND CBLAnimationLab --steady --mm --rm)
+        set_tests_properties(CBLAnimationLabSteadyRootMotion PROPERTIES LABELS "animation;demo")
+
+        # 停步：Walk→Idle 必须及时，不能以 0.2× 播放率慢放留在屏幕上。
+        add_test(NAME CBLAnimationLabStopProbe
+            COMMAND CBLAnimationLab --stop-probe)
+        set_tests_properties(CBLAnimationLabStopProbe PROPERTIES LABELS "animation;demo")
+
+        # 起步：Idle 期间的过渡不能挡住 Walk 搜索；Walk 选中前身体位移必须接近 0。
+        add_test(NAME CBLAnimationLabStartProbe
+            COMMAND CBLAnimationLab --start-probe)
+        set_tests_properties(CBLAnimationLabStartProbe PROPERTIES LABELS "animation;demo")
+
+        # 过渡：方向切换时踝速度不得比稳态行走明显加快（inertialization + 300 ms）。
+        add_test(NAME CBLAnimationLabTransitionProbe
+            COMMAND CBLAnimationLab --transition-probe)
+        set_tests_properties(CBLAnimationLabTransitionProbe PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabTurnProbe
+            COMMAND CBLAnimationLab --turn-probe)
+        set_tests_properties(CBLAnimationLabTurnProbe PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabMovingTurnProbe
+            COMMAND CBLAnimationLab --turn-move-probe)
+        set_tests_properties(CBLAnimationLabMovingTurnProbe PROPERTIES LABELS "animation;demo")
+
+        # 移动中把相机甩到角色正面（含侧移/斜移）：查询必须按可达速度预测，不得选反向 Walk。
+        add_test(NAME CBLAnimationLabReverseProbe
+            COMMAND CBLAnimationLab --reverse-probe)
+        set_tests_properties(CBLAnimationLabReverseProbe PROPERTIES LABELS "animation;demo")
+
+        # W + 持续快转视角：角色不能一直走 2.5 rad/s 小圆（检查冻结），松手后再转向。
+        add_test(NAME CBLAnimationLabCameraSpinProbe
+            COMMAND CBLAnimationLab --camera-spin-probe)
+        set_tests_properties(CBLAnimationLabCameraSpinProbe PROPERTIES LABELS "animation;demo")
+
+        # W→S / W→A：步行直接切 Bwd/L，身体不转圈，S 段沿原方向减速倒退。
+        add_test(NAME CBLAnimationLabForeAftProbe
+            COMMAND CBLAnimationLab --fore-aft-probe)
+        set_tests_properties(CBLAnimationLabForeAftProbe PROPERTIES LABELS "animation;demo")
+
+        # 输入录制/回放自检：落盘 CSV 后重新解析并逐 tick 重放，要求片段逐帧一致。
+        add_test(NAME CBLAnimationLabRecordReplay
+            COMMAND CBLAnimationLab --record-selftest)
+        set_tests_properties(CBLAnimationLabRecordReplay PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabSpin
+            COMMAND CBLAnimationLab --spin)
+        set_tests_properties(CBLAnimationLabSpin PROPERTIES LABELS "animation;demo")
+    endif()
 endif()
 
 # 手册 2.2.1：头文件必须能单独包含并通过编译。

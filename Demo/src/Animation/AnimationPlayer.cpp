@@ -220,6 +220,29 @@ namespace Cbl::Demo::Animation
         return Globals;
     }
 
+    bool AnimationPlayer::GetNodeLocalTransform(std::int32_t InNode, Asset::NodeTrs& OutTransform) const noexcept
+    {
+        if ((BoundAsset == nullptr) || (InNode < 0) || (InNode >= static_cast<std::int32_t>(Nodes.size())))
+        {
+            OutTransform = Asset::NodeTrs{};
+            return false;
+        }
+        OutTransform = Nodes[static_cast<std::size_t>(InNode)];
+        return true;
+    }
+
+    void AnimationPlayer::ApplyLocalTransforms(const std::vector<Asset::NodeTrs>& InTransforms,
+                                               std::vector<Math::Mat4>& OutJointMatrices) noexcept
+    {
+        if ((BoundAsset == nullptr) || (InTransforms.size() != BoundAsset->NodeTransforms.size()))
+        {
+            return;
+        }
+        Nodes = InTransforms;
+        ResolveAllGlobals();
+        BuildJointMatrices(OutJointMatrices);
+    }
+
     Math::Mat4 AnimationPlayer::ResolveGlobal(int32_t InNode) noexcept
     {
         if ((InNode < 0) || (InNode >= static_cast<int32_t>(Globals.size())))
@@ -300,6 +323,128 @@ namespace Cbl::Demo::Animation
 
             OutJointMatrices[Joint] = MeshInverse * JointGlobal * BoundAsset->Skin.InverseBindMatrices[Joint];
         }
+    }
+
+    int32_t AnimationPlayer::GetRootJointNode() noexcept
+    {
+        if (BoundAsset == nullptr)
+        {
+            return -1;
+        }
+        if (RootJointNode != -2)
+        {
+            return RootJointNode;
+        }
+
+        // 骨架的根关节 = 父节点**不是关节**的那一个；从它往下覆盖全部关节。
+        RootJointNode = -1;
+        const std::vector<int32_t>& joints{BoundAsset->Skin.JointNodes};
+        for (const int32_t joint : joints)
+        {
+            if ((joint < 0) || (joint >= static_cast<int32_t>(BoundAsset->NodeParents.size())))
+            {
+                continue;
+            }
+            const int32_t parent{BoundAsset->NodeParents[static_cast<size_t>(joint)]};
+            bool parentIsJoint{false};
+            for (const int32_t candidate : joints)
+            {
+                if (candidate == parent)
+                {
+                    parentIsJoint = true;
+                    break;
+                }
+            }
+            if (!parentIsJoint)
+            {
+                RootJointNode = joint;
+                break;
+            }
+        }
+        return RootJointNode;
+    }
+
+    void AnimationPlayer::AddRootOffset(const Math::Vec3& InOffsetModelSpace,
+                                        std::vector<Math::Mat4>& OutJointMatrices) noexcept
+    {
+        if ((BoundAsset == nullptr) || (glm::dot(InOffsetModelSpace, InOffsetModelSpace) <= 0.0F))
+        {
+            return;
+        }
+
+        const int32_t root{GetRootJointNode()};
+        if ((root < 0) || (root >= static_cast<int32_t>(Nodes.size())))
+        {
+            return;
+        }
+
+        // 模型空间偏移换算到根关节的**父空间**：父通常是场景根（单位阵），换算后不变；
+        // 有旋转 / 缩放时按父全局的线性部分求逆，保证「模型空间 +Y」始终是竖直向上。
+        Math::Vec3 localOffset{InOffsetModelSpace};
+        const int32_t parent{BoundAsset->NodeParents[static_cast<size_t>(root)]};
+        if ((parent >= 0) && (parent < static_cast<int32_t>(Globals.size())))
+        {
+            const glm::mat3 parentLinear{Globals[static_cast<size_t>(parent)]};
+            localOffset = glm::inverse(parentLinear) * InOffsetModelSpace;
+        }
+
+        Nodes[static_cast<size_t>(root)].Translation += localOffset;
+        ResolveAllGlobals();
+        BuildJointMatrices(OutJointMatrices);
+    }
+
+    bool AnimationPlayer::GetNodeLocalRotation(int32_t InNode, Math::Quat& OutRotation) const noexcept
+    {
+        OutRotation = Math::Quat{1.0F, 0.0F, 0.0F, 0.0F};
+        if ((BoundAsset == nullptr) || (InNode < 0) || (InNode >= static_cast<int32_t>(Nodes.size())))
+        {
+            return false;
+        }
+        OutRotation = Nodes[static_cast<size_t>(InNode)].Rotation;
+        return true;
+    }
+
+    void AnimationPlayer::SetNodeLocalRotation(int32_t InNode,
+                                               const Math::Quat& InRotation,
+                                               std::vector<Math::Mat4>& OutJointMatrices) noexcept
+    {
+        if ((BoundAsset == nullptr) || (InNode < 0) || (InNode >= static_cast<int32_t>(Nodes.size())))
+        {
+            return;
+        }
+        // 与 AddRootOffset 同一套路径：只改 Nodes（姿势来源），再走 ResolveAllGlobals → BuildJointMatrices。
+        // ResolveAllGlobals 每次从 Nodes 重建 Locals，因此根骨偏移与之前写入的其它节点旋转都会被保留。
+        Nodes[static_cast<size_t>(InNode)].Rotation = Math::SafeNormalize(InRotation);
+        if (BatchDepth > 0U)
+        {
+            return;  // 批内只写节点，解算留到 EndBatch（一次）
+        }
+        ResolveAllGlobals();
+        BuildJointMatrices(OutJointMatrices);
+    }
+
+    void AnimationPlayer::BeginBatch() noexcept
+    {
+        ++BatchDepth;
+    }
+
+    void AnimationPlayer::EndBatch(std::vector<Math::Mat4>& OutJointMatrices) noexcept
+    {
+        if (BatchDepth == 0U)
+        {
+            return;
+        }
+        --BatchDepth;
+        if (BatchDepth > 0U)
+        {
+            return;
+        }
+        if (BoundAsset == nullptr)
+        {
+            return;
+        }
+        ResolveAllGlobals();
+        BuildJointMatrices(OutJointMatrices);
     }
 
     void AnimationPlayer::Evaluate(std::vector<Math::Mat4>& OutJointMatrices) noexcept

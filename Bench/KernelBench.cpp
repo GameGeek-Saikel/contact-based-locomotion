@@ -461,9 +461,12 @@ namespace Cbl::Kernel::Bench
     /**
      * @brief 宿主侧 A-1..A-4 基准的入口（实现在 HostBackendBench.cpp）。
      *
+     * @param InStandGroup 用 Demo @c stand 的真实包含档位（4 个趾 / 跟盒 + 1 个躯干胶囊 = 5 个包含体）
+     *        跑同一套闭环，而不是默认的单包含体配置（规范 §9.3 的非默认档位，需按 §14.1 实测）。
+     * @param InFlatTerrain 用平地变体世界跑（规范 §14.1 要求 A-2 在平地与复杂地形**分别测量**）。
      * @return 恒为 0：可容忍失败的 smoke。
      */
-    int RunHostBackendBench();
+    int RunHostBackendBench(bool InStandGroup, bool InFlatTerrain);
 }  // namespace Cbl::Kernel::Bench
 
 int main(int argc, char** argv)
@@ -472,6 +475,8 @@ int main(int argc, char** argv)
 
     bool ContactOnly{false};
     bool HostOnly{false};
+    bool HostStandGroup{false};
+    bool HostFlatTerrain{false};
     bool EnforceContactGate{false};
     for (int index = 1; index < argc; ++index)
     {
@@ -483,6 +488,18 @@ int main(int argc, char** argv)
         {
             HostOnly = true;
         }
+        // 规范 §9.3：包含体数与附着方式是可配置档位，取非默认值要按 §14.1 实测。本开关把包含层
+        // 换成 Demo stand 的真实档位（5 个包含体），默认路径不受影响。
+        if (std::strcmp(argv[index], "--host-stand-group") == 0)
+        {
+            HostStandGroup = true;
+        }
+        // 规范 §14.1 要求 A-2（查询与扫掠次数）在**平地与复杂地形分别测量**；默认场景是复杂地形，
+        // 本开关换成同口径的平地变体。
+        if (std::strcmp(argv[index], "--host-flat") == 0)
+        {
+            HostFlatTerrain = true;
+        }
         if (std::strcmp(argv[index], "--enforce-contact-gate") == 0)
         {
             EnforceContactGate = true;
@@ -492,7 +509,7 @@ int main(int argc, char** argv)
     // 宿主侧闭环基准（A-1..A-4）单独成组：它测的是整条移动链路，不与内核单步基准混口径。
     if (HostOnly)
     {
-        return RunHostBackendBench();
+        return RunHostBackendBench(HostStandGroup, HostFlatTerrain);
     }
 
     const int ContactExit{RunContactLoadBench(EnforceContactGate)};

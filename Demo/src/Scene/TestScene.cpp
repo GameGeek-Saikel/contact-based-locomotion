@@ -28,8 +28,12 @@ namespace
     constexpr Math::Vec3 ColorObstacle{0.45F, 0.40F, 0.38F};
     constexpr Math::Vec3 ColorGrid{0.30F, 0.32F, 0.34F};
 
-    constexpr float GroundHalfSize{20.0F};
-    constexpr float ZoneHalfDepth{5.0F};
+    // 地面在 X 上与 Z 上都留出足够活动空间：任意方向键按住 5 s（约 16 m）都留在界内。
+    // 四段材质带的**顺序不变**；中间两段（湿滑草地 / 沙地）保持原来的 10 m 宽，
+    // 两端（沥青 / 冰面）向外加长，避免把出生点推到空场里、也避免改动障碍布局。
+    constexpr float GroundHalfSize{90.0F};
+    constexpr float InnerZoneHalfDepth{5.0F};
+    constexpr float OuterZoneHalfDepth{40.0F};
     constexpr float GroundLineHeight{0.012F};
 
     /** 一个同时进入渲染几何与碰撞表示的盒体。 */
@@ -53,26 +57,28 @@ namespace Cbl::Demo::Scene
     void TestScene::BuildGround()
     {
         // 地面沿 Z 分为四种材质带，供牵引混合与材质响应测试使用。
+        // 带序与相对宽度不变：湿滑草地 / 沙地仍是 10 m；沥青向 −Z、冰面向 +Z 各加长到 80 m。
         struct ZoneDefinition
         {
             float CenterZ{0.0F};
+            float HalfDepth{InnerZoneHalfDepth};
             SurfaceMaterial Material{SurfaceMaterial::Asphalt};
             Math::Vec3 Color{};
         };
 
-        const ZoneDefinition Zones[4]{{-15.0F, SurfaceMaterial::Asphalt, ColorAsphalt},
-                                      {-5.0F, SurfaceMaterial::WetGrass, ColorWetGrass},
-                                      {5.0F, SurfaceMaterial::Sand, ColorSand},
-                                      {15.0F, SurfaceMaterial::Ice, ColorIce}};
+        const ZoneDefinition Zones[4]{{-50.0F, OuterZoneHalfDepth, SurfaceMaterial::Asphalt, ColorAsphalt},
+                                      {-5.0F, InnerZoneHalfDepth, SurfaceMaterial::WetGrass, ColorWetGrass},
+                                      {5.0F, InnerZoneHalfDepth, SurfaceMaterial::Sand, ColorSand},
+                                      {50.0F, OuterZoneHalfDepth, SurfaceMaterial::Ice, ColorIce}};
 
         for (const ZoneDefinition& Zone : Zones)
         {
             Render::AddGroundPatch(
-                SolidGeometry, {0.0F, 0.0F, Zone.CenterZ}, GroundHalfSize, ZoneHalfDepth, Zone.Color);
+                SolidGeometry, {0.0F, 0.0F, Zone.CenterZ}, GroundHalfSize, Zone.HalfDepth, Zone.Color);
             Collision.AddGroundRegion(-GroundHalfSize,
                                       GroundHalfSize,
-                                      Zone.CenterZ - ZoneHalfDepth,
-                                      Zone.CenterZ + ZoneHalfDepth,
+                                      Zone.CenterZ - Zone.HalfDepth,
+                                      Zone.CenterZ + Zone.HalfDepth,
                                       0.0F,
                                       Zone.Material);
         }
@@ -101,24 +107,35 @@ namespace Cbl::Demo::Scene
 
     void TestScene::BuildRamp()
     {
-        // 以若干分段盒体近似斜坡，便于探针查询。
-        constexpr int32_t RampSegments{8};
+        // ===== 真正的斜坡：**三角面**，不再是 8 段盒体阶梯近似 =====
+        // 阶梯近似的顶面法线恒 +Y，§9.7 的支撑面法线 / proxy.up 倾斜都测不出来，而且下位脚会悬在台阶
+        // 棱上。渲染（@c AddRamp）与碰撞（两个三角面）用**同一组顶点**，两者进同一个参考世界（§9.1：
+        // 几何是宿主的 @c ContainmentProxy 义务）。
         constexpr float StartX{6.0F};
         constexpr float EndX{14.0F};
         constexpr float EndHeight{1.4F};
         constexpr float HalfWidth{2.4F};
 
         Render::AddRamp(SolidGeometry, StartX, EndX, HalfWidth, 0.0F, EndHeight, ColorStructure);
+        const Math::Vec3 rampA0{StartX, 0.0F, -HalfWidth};
+        const Math::Vec3 rampA1{StartX, 0.0F, HalfWidth};
+        const Math::Vec3 rampB0{EndX, EndHeight, -HalfWidth};
+        const Math::Vec3 rampB1{EndX, EndHeight, HalfWidth};
+        Collision.AddTriangle(rampA0, rampB1, rampB0, SurfaceMaterial::Structure);
+        Collision.AddTriangle(rampA0, rampA1, rampB1, SurfaceMaterial::Structure);
 
-        const float SegmentDepth{(EndX - StartX) / static_cast<float>(RampSegments)};
-        for (int32_t Segment{0}; Segment < RampSegments; ++Segment)
-        {
-            const float SegmentStartX{StartX + (static_cast<float>(Segment) * SegmentDepth)};
-            const float Height{EndHeight * static_cast<float>(Segment + 1) / static_cast<float>(RampSegments)};
-            Collision.AddBox(Math::Vec3{SegmentStartX, 0.0F, -HalfWidth},
-                             Math::Vec3{SegmentStartX + SegmentDepth, Height, HalfWidth},
-                             SurfaceMaterial::Structure);
-        }
+        // ===== 第二个坡：更陡的楔形盒（26.57°），验证 tiltMax / tiltRate 的边界 =====
+        constexpr float WedgeStartX{18.0F};
+        constexpr float WedgeEndX{22.0F};
+        constexpr float WedgeHalfZ{3.0F};
+        constexpr float WedgeHeight{2.0F};
+        Render::AddRamp(SolidGeometry, WedgeStartX, WedgeEndX, WedgeHalfZ, 0.0F, WedgeHeight, ColorStructure);
+        const Math::Vec3 wedgeA0{WedgeStartX, 0.0F, -WedgeHalfZ};
+        const Math::Vec3 wedgeA1{WedgeStartX, 0.0F, WedgeHalfZ};
+        const Math::Vec3 wedgeB0{WedgeEndX, WedgeHeight, -WedgeHalfZ};
+        const Math::Vec3 wedgeB1{WedgeEndX, WedgeHeight, WedgeHalfZ};
+        Collision.AddTriangle(wedgeA0, wedgeB1, wedgeB0, SurfaceMaterial::Structure);
+        Collision.AddTriangle(wedgeA0, wedgeA1, wedgeB1, SurfaceMaterial::Structure);
     }
 
     void TestScene::BuildObstacles()
@@ -152,6 +169,16 @@ namespace Cbl::Demo::Scene
         BuildStairs();
         BuildRamp();
         BuildObstacles();
+    }
+
+    void TestScene::BuildFlat()
+    {
+        SolidGeometry.Reset();
+        LineGeometry.Reset();
+        Collision = SceneCollision{};
+        Render::AddGroundPatch(SolidGeometry, {0.0F, 0.0F, 0.0F}, 40.0F, 40.0F, {0.34F, 0.37F, 0.40F});
+        Render::AddGridLines(LineGeometry, 40.0F, 1.0F, GroundLineHeight, {0.22F, 0.25F, 0.30F});
+        Collision.AddGroundRegion(-40.0F, 40.0F, -40.0F, 40.0F, 0.0F, SurfaceMaterial::Asphalt);
     }
 
     const Render::MeshData& TestScene::GetSolidGeometry() const noexcept

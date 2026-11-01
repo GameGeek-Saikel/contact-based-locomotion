@@ -67,18 +67,23 @@ namespace
         return false;
     }
 
-    void DrawContactRow(const char* InLabel, bool InContact, const char* InSurface, float InClearance)
+    /** 画一行逐子体支撑读数；数据全部来自宿主侧支撑表（规范 §9.7），HUD 不做几何查询。 */
+    void DrawSubBodyRow(const OverlayState::SubBodyRow& InRow)
     {
-        if (InContact)
+        const char* label{InRow.Label != nullptr ? InRow.Label : "?"};
+        if (!InRow.HasSupport)
         {
-            ImGui::Text("%s: 接触 %s，离地 %.3f m",
-                        InLabel,
-                        InSurface != nullptr ? InSurface : "?",
-                        static_cast<double>(InClearance));
+            ImGui::Text("%s: 无支撑", label);
             return;
         }
 
-        ImGui::Text("%s: 未接触", InLabel);
+        ImGui::Text("%s: 支撑 %s 高度 %.3f m 离地 %.3f m %s%s",
+                    label,
+                    InRow.Surface != nullptr ? InRow.Surface : "?",
+                    static_cast<double>(InRow.SupportZ),
+                    static_cast<double>(InRow.Clearance),
+                    InRow.Confirmed ? "已确认" : "未确认",
+                    InRow.KernelContacted ? "（内核接触）" : "");
     }
 
     void DrawBackendSection(const OverlayState& InState)
@@ -109,13 +114,30 @@ namespace
         {
             ImGui::ProgressBar(InState.AnimationTime / InState.AnimationDuration, ImVec2(-1.0F, 0.0F));
         }
+
+        if (InState.MotionMatchingEnabled)
+        {
+            ImGui::SeparatorText("Motion Matching");
+            ImGui::Text("状态: %s", InState.MotionMatchingStatus != nullptr ? InState.MotionMatchingStatus : "?");
+            ImGui::Text("MM 片段: %s", InState.MotionClipName != nullptr ? InState.MotionClipName : "?");
+            ImGui::Text("代价: %.3f   支撑面: %d   环境: %d",
+                        static_cast<double>(InState.MotionCost),
+                        InState.MotionSupportCount,
+                        InState.MotionEnvironmentCount);
+            ImGui::Text("过渡权重: %.2f   根偏移: %.4f m",
+                        static_cast<double>(InState.MotionTransitionWeight),
+                        static_cast<double>(InState.MotionRootOffset));
+            ImGui::TextUnformatted("青色 = 查询预测，琥珀 = 选中候选未来");
+        }
     }
 
     void DrawProbeSection(const OverlayState& InState)
     {
-        ImGui::SeparatorText("足端探针");
-        DrawContactRow("左足", InState.LeftFootContact, InState.LeftSurface, InState.LeftClearance);
-        DrawContactRow("右足", InState.RightFootContact, InState.RightSurface, InState.RightClearance);
+        ImGui::SeparatorText("足端探针（宿主逐子体支撑）");
+        for (int32_t index = 0; index < InState.SubBodyCount; ++index)
+        {
+            DrawSubBodyRow(InState.SubBodies[index]);
+        }
     }
 
     void DrawKernelSection(const OverlayState& InState)
@@ -144,6 +166,22 @@ namespace
                     static_cast<double>(InState.TractionActual),
                     static_cast<double>(InState.TractionEffective));
         ImGui::Text("物理步: %llu", static_cast<unsigned long long>(InState.StepIndex));
+
+        // 朝向读数（★⑤）：模型朝向是渲染矩阵的朝向（纯平移 ⇒ 恒 0°），速度方向是位移方向，
+        // 角速度是内核 @c CanonicalState::YawRate。三者分开显示，才能人工核对"朝向锁"。
+        ImGui::SeparatorText("移动（v0）");
+        ImGui::Text("朝向: 模型 %.1f°   速度方向 %.1f°   角速度 %.3f rad/s",
+                    static_cast<double>(InState.FacingYawDegrees),
+                    static_cast<double>(InState.VelocityYawDegrees),
+                    static_cast<double>(InState.TurnRateRadPerSec));
+        ImGui::Text("输入: %s   角色接收移动键: %s",
+                    InState.InputName != nullptr ? InState.InputName : "设备",
+                    InState.CharacterInputEnabled ? "是" : "否（自由相机）");
+        ImGui::Text("档位: %s   目标 %.2f m/s   蓄力 %.2f",
+                    InState.ActiveProfileName != nullptr ? InState.ActiveProfileName : "?",
+                    static_cast<double>(InState.TargetSpeedMps),
+                    static_cast<double>(InState.Charge));
+        ImGui::Text("请求加速度: %.2f m/s²", static_cast<double>(InState.RequestedAccelerationMps2));
     }
 }  // namespace
 
@@ -157,6 +195,9 @@ namespace Cbl::Demo::Debug
         ImGui::Checkbox("骨架", &InOutToggles.DrawSkeleton);
         ImGui::Checkbox("关节", &InOutToggles.DrawJoints);
         ImGui::Checkbox("足端射线", &InOutToggles.DrawFootRays);
+        ImGui::Checkbox("足端探针（内核）", &InOutToggles.DrawProbes);
+        ImGui::Checkbox("接触代理盒（内核）", &InOutToggles.DrawCollisionBoxes);
+        ImGui::Checkbox("包含代理（内核）", &InOutToggles.DrawContainment);
         ImGui::Checkbox("支撑与接触点（内核）", &InOutToggles.DrawSupport);
         ImGui::Checkbox("状态位置坐标系（内核）", &InOutToggles.DrawStateFrame);
         ImGui::Checkbox("足端轨迹", &InOutToggles.DrawTrails);
@@ -198,7 +239,10 @@ namespace Cbl::Demo::Debug
         Toggles.DrawJoints = true;
         Toggles.DrawTrails = true;
         Toggles.DrawFootRays = true;
+        Toggles.DrawProbes = true;
         Toggles.DrawCollisionSpheres = true;
+        Toggles.DrawCollisionBoxes = true;
+        Toggles.DrawContainment = true;
         Toggles.DrawSupport = true;
         Toggles.DrawStateFrame = true;
 
@@ -296,6 +340,11 @@ namespace Cbl::Demo::Debug
         }
 
         return ImGui::GetIO().WantCaptureMouse;
+    }
+
+    void DebugOverlay::SetToggles(const OverlayToggles& InToggles) noexcept
+    {
+        Toggles = InToggles;
     }
 
     const OverlayToggles& DebugOverlay::GetToggles() const noexcept

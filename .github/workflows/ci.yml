@@ -85,7 +85,8 @@ jobs:
           for name in KernelConstraints SourcePatterns CBLCAbiCSmoke CBLKernelBenchContact \
                       CBLKernelBenchHost InputMerge ImpulseProfile LocomotionPattern ForcedMomentum \
                       HostBackend HostAdversarial HostAnalytic HostReplay HostConvention HostInvariant \
-                      BunnyHop Robustness SearcherAttack SpecAcceptance GoldenVector; do
+                      BunnyHop Robustness SearcherAttack SpecAcceptance GoldenVector CBLAnimationTests \
+                      CBLPhysicsLabTests CBLAnimationLabCoreTests; do
             grep -q "$name" ctest-list.txt || { echo "缺少测试：$name"; exit 1; }
           done
           echo "门禁测试清单完整。"
@@ -163,16 +164,16 @@ jobs:
           # 目录清单与扩展名清单必须与 Scripts/format-check.ps1、Scripts/lint-source-patterns.ps1
           # 逐字一致（三处任一改动都要同步）：只检查本仓自研源码（重构期间约 150 个）。
           # 上游源码不在仓库里（一律配置期拉取，见 Docs/Dependencies.md），因此无需排除目录。
-          mapfile -t files < <(git ls-files 'Cbl' 'Test' 'Demo/src' 'Demo/Host' 'Bench' | grep -E '\.(h|hpp|cpp|c)$')
+          mapfile -t files < <(git ls-files 'Cbl' 'Anim' 'Bridge' 'Test' 'Demo/src' 'Demo/Host' 'Demo/PhysicsLab' 'Demo/AnimationLab' 'Bench' | grep -E '\.(h|hpp|cpp|c)$')
           # 逐项断言而不是只看一个总数门槛：漏掉整块目录或某个扩展名时总数仍可能过线，门禁却已有盲区。
           # 目录不在仓库里（尚未加入或已删除）时不判断，避免把「布局变了」误报成「格式化失败」。
-          for dir in Cbl Test Demo/src Demo/Host Bench; do
+          for dir in Cbl Anim Bridge Test Demo/src Demo/Host Demo/PhysicsLab Demo/AnimationLab Bench; do
             [ -d "$dir" ] || continue
             printf '%s\n' "${files[@]}" | grep -q "^${dir}/" || { echo "pathspec 未覆盖目录：${dir}"; exit 1; }
           done
           # 同理，只要求「仓库里确实存在的扩展名」被选中；.hpp 目前没有文件，不作要求。
           for ext in h hpp cpp c; do
-            git ls-files 'Cbl' 'Test' 'Demo/src' 'Demo/Host' 'Bench' | grep -q "\.${ext}$" || continue
+            git ls-files 'Cbl' 'Anim' 'Bridge' 'Test' 'Demo/src' 'Demo/Host' 'Demo/PhysicsLab' 'Demo/AnimationLab' 'Bench' | grep -q "\.${ext}$" || continue
             printf '%s\n' "${files[@]}" | grep -q "\.${ext}$" || { echo "扩展名清单缺少：.${ext}"; exit 1; }
           done
           clang-format --version

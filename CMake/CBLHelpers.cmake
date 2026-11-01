@@ -157,6 +157,41 @@ endfunction()
 # 只保留 IEEE-754 的逐操作语义。
 #
 # @param InTarget 目标名。
+function(cbl_assert_link_closure_excludes InTarget)
+    if(NOT TARGET "${InTarget}")
+        message(FATAL_ERROR "cbl_assert_link_closure_excludes: target not found: ${InTarget}")
+    endif()
+    set(forbidden ${ARGN})
+    set(pending "")
+    get_target_property(direct_links ${InTarget} LINK_LIBRARIES)
+    if(direct_links)
+        list(APPEND pending ${direct_links})
+    endif()
+    set(visited "")
+    while(pending)
+        list(POP_FRONT pending current)
+        if(current IN_LIST visited)
+            continue()
+        endif()
+        list(APPEND visited "${current}")
+        if(NOT TARGET "${current}")
+            continue()
+        endif()
+        string(TOLOWER "${current}" lower)
+        foreach(token IN LISTS forbidden)
+            string(TOLOWER "${token}" forbidden_lower)
+            if(lower STREQUAL forbidden_lower OR lower MATCHES "(^|::)${forbidden_lower}($|::)")
+                message(FATAL_ERROR
+                    "${InTarget} 的链接闭包里出现禁止依赖：${current}（禁止项 ${token}）。")
+            endif()
+        endforeach()
+        get_target_property(inherited ${current} INTERFACE_LINK_LIBRARIES)
+        if(inherited)
+            list(APPEND pending ${inherited})
+        endif()
+    endwhile()
+endfunction()
+
 function(cbl_apply_kernel_settings InTarget)
     cbl_apply_library_settings(${InTarget})
 
@@ -257,7 +292,7 @@ function(cbl_add_kernel_constraint_check InTarget)
                 " 请安装 PowerShell 7（pwsh），或用 -DCBL_BUILD_TESTS=OFF 关闭测试注册。")
         endif()
         add_test(NAME SourcePatterns
-            COMMAND "${CBL_PWSH_EXECUTABLE}" -NoProfile
+            COMMAND "${CBL_PWSH_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
                 -File "${CMAKE_SOURCE_DIR}/Scripts/lint-source-patterns.ps1"
                 -Root "${CMAKE_SOURCE_DIR}"
         )

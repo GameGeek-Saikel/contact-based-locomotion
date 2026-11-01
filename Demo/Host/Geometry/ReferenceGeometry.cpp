@@ -277,6 +277,233 @@ namespace Cbl::Host::Geometry
             return SphereSphereOverlap(InCenter, InRadius, closest, InCapsuleRadius, OutOverlap);
         }
 
+        /** 前置声明：@ref OrientedBoxTriangleOverlap 取三角面上离盒心最近的点。 */
+        [[nodiscard]] Vec3d ClosestPointOnTriangle(const Vec3d& InPoint,
+                                                   const Vec3d& InA,
+                                                   const Vec3d& InB,
+                                                   const Vec3d& InC) noexcept;
+
+        /** 定向盒的局部坐标基：三个单位轴（世界系、米）。默认是轴对齐的模型基。 */
+        struct RotationBasis
+        {
+            Vec3d X{1.0, 0.0, 0.0};
+
+            Vec3d Y{0.0, 1.0, 0.0};
+
+            Vec3d Z{0.0, 0.0, 1.0};
+        };
+
+        /**
+         * @brief 由 Q0.15 四元数 (x, y, z, w) 求局部轴（局部 → 世界）。
+         *
+         * 四元数先归一化；模长退化（全零或非有限）时回退到单位基，这样不写朝向的调用方拿到轴对齐盒。
+         */
+        [[nodiscard]] RotationBasis MakeRotationBasis(std::int16_t InX,
+                                                      std::int16_t InY,
+                                                      std::int16_t InZ,
+                                                      std::int16_t InW) noexcept
+        {
+            const double x{Contacts::DequantizeNormalAxis(InX)};
+            const double y{Contacts::DequantizeNormalAxis(InY)};
+            const double z{Contacts::DequantizeNormalAxis(InZ)};
+            const double w{Contacts::DequantizeNormalAxis(InW)};
+            const double squared{(x * x) + (y * y) + (z * z) + (w * w)};
+            if (!(squared > GeometryEpsilon))
+            {
+                return RotationBasis{};
+            }
+            const double scale{2.0 / squared};
+            const double xx{x * x * scale};
+            const double yy{y * y * scale};
+            const double zz{z * z * scale};
+            const double xy{x * y * scale};
+            const double xz{x * z * scale};
+            const double yz{y * z * scale};
+            const double wx{w * x * scale};
+            const double wy{w * y * scale};
+            const double wz{w * z * scale};
+            RotationBasis basis{};
+            basis.X = MakeVec(1.0 - (yy + zz), xy + wz, xz - wy);
+            basis.Y = MakeVec(xy - wz, 1.0 - (xx + zz), yz + wx);
+            basis.Z = MakeVec(xz + wy, yz - wx, 1.0 - (xx + yy));
+            return basis;
+        }
+
+        /** @return 世界向量在盒局部系里的分量。 */
+        [[nodiscard]] Vec3d ToBoxLocal(const RotationBasis& InBasis, const Vec3d& InValue) noexcept
+        {
+            return MakeVec(Dot(InValue, InBasis.X), Dot(InValue, InBasis.Y), Dot(InValue, InBasis.Z));
+        }
+
+        /** @return 盒局部系分量在世界系里的向量。 */
+        [[nodiscard]] Vec3d ToBoxWorld(const RotationBasis& InBasis, const Vec3d& InValue) noexcept
+        {
+            return Add(Add(Scale(InBasis.X, InValue.X), Scale(InBasis.Y, InValue.Y)), Scale(InBasis.Z, InValue.Z));
+        }
+
+        /**
+         * @brief 定向盒与轴对齐盒的分离轴测试（15 根轴）。
+         *
+         * @param OutOverlap 输出：法线（离开轴对齐盒、指向定向盒）、穿透、接触点（轴对齐盒上离盒心最近的点）。
+         * @return 是否重叠；分离时 @p OutOverlap 不被修改。
+         */
+        [[nodiscard]] bool OrientedBoxAabbOverlap(const RotationBasis& InBasis,
+                                                  const Vec3d& InCenter,
+                                                  const Vec3d& InHalf,
+                                                  const Vec3d& InMin,
+                                                  const Vec3d& InMax,
+                                                  SphereOverlap& OutOverlap) noexcept
+        {
+            const Vec3d aabbCenter{Scale(Add(InMin, InMax), 0.5)};
+            const Vec3d aabbHalf{Scale(Sub(InMax, InMin), 0.5)};
+            const Vec3d delta{Sub(InCenter, aabbCenter)};
+            const Vec3d boxAxes[3]{InBasis.X, InBasis.Y, InBasis.Z};
+            const Vec3d worldAxes[3]{MakeVec(1.0, 0.0, 0.0), MakeVec(0.0, 1.0, 0.0), MakeVec(0.0, 0.0, 1.0)};
+            const double half[3]{InHalf.X, InHalf.Y, InHalf.Z};
+
+            double bestOverlap{0.0};
+            Vec3d bestAxis{};
+            bool first{true};
+            const auto consider = [&](Vec3d InAxis) -> bool
+            {
+                const double lengthSquared{LengthSquared(InAxis)};
+                if (!(lengthSquared > GeometryEpsilon))
+                {
+                    return true;
+                }
+                InAxis = Scale(InAxis, 1.0 / std::sqrt(lengthSquared));
+                double boxRadius{0.0};
+                for (int index = 0; index < 3; ++index)
+                {
+                    boxRadius += half[index] * std::fabs(Dot(boxAxes[index], InAxis));
+                }
+                const double aabbRadius{(aabbHalf.X * std::fabs(InAxis.X)) + (aabbHalf.Y * std::fabs(InAxis.Y)) +
+                                        (aabbHalf.Z * std::fabs(InAxis.Z))};
+                const double distance{Dot(delta, InAxis)};
+                const double overlap{boxRadius + aabbRadius - std::fabs(distance)};
+                if (!(overlap > 0.0))
+                {
+                    return false;
+                }
+                if (first || (overlap < bestOverlap))
+                {
+                    first = false;
+                    bestOverlap = overlap;
+                    bestAxis = (distance < 0.0) ? Scale(InAxis, -1.0) : InAxis;
+                }
+                return true;
+            };
+
+            for (int index = 0; index < 3; ++index)
+            {
+                if (!consider(boxAxes[index]) || !consider(worldAxes[index]))
+                {
+                    return false;
+                }
+            }
+            for (int boxAxis = 0; boxAxis < 3; ++boxAxis)
+            {
+                for (int worldAxis = 0; worldAxis < 3; ++worldAxis)
+                {
+                    if (!consider(Cross(boxAxes[boxAxis], worldAxes[worldAxis])))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            OutOverlap.Normal = bestAxis;
+            OutOverlap.Penetration = bestOverlap;
+            OutOverlap.Point = MakeVec(ClampDouble(InCenter.X, InMin.X, InMax.X),
+                                       ClampDouble(InCenter.Y, InMin.Y, InMax.Y),
+                                       ClampDouble(InCenter.Z, InMin.Z, InMax.Z));
+            return true;
+        }
+
+        /**
+         * @brief 定向盒与三角形的分离轴测试（盒 3 轴 + 三角法线 + 9 根边叉积轴）。
+         *
+         * 在盒局部系里做（盒 = 以原点为中心的 AABB），@p OutOverlap 的法线是世界系、指向盒。
+         *
+         * @return 是否重叠；分离时 @p OutOverlap 不被修改。
+         */
+        [[nodiscard]] bool OrientedBoxTriangleOverlap(const RotationBasis& InBasis,
+                                                      const Vec3d& InCenter,
+                                                      const Vec3d& InHalf,
+                                                      const Vec3d& InA,
+                                                      const Vec3d& InB,
+                                                      const Vec3d& InC,
+                                                      SphereOverlap& OutOverlap) noexcept
+        {
+            const Vec3d a{ToBoxLocal(InBasis, Sub(InA, InCenter))};
+            const Vec3d b{ToBoxLocal(InBasis, Sub(InB, InCenter))};
+            const Vec3d c{ToBoxLocal(InBasis, Sub(InC, InCenter))};
+            const Vec3d edges[3]{Sub(b, a), Sub(c, b), Sub(a, c)};
+            const Vec3d boxAxes[3]{MakeVec(1.0, 0.0, 0.0), MakeVec(0.0, 1.0, 0.0), MakeVec(0.0, 0.0, 1.0)};
+            const double half[3]{InHalf.X, InHalf.Y, InHalf.Z};
+            double bestOverlap{0.0};
+            Vec3d bestAxis{};
+            bool first{true};
+            const auto consider = [&](Vec3d InAxis) -> bool
+            {
+                const double lengthSquared{LengthSquared(InAxis)};
+                if (!(lengthSquared > GeometryEpsilon))
+                {
+                    return true;
+                }
+                InAxis = Scale(InAxis, 1.0 / std::sqrt(lengthSquared));
+                const double boxRadius{(half[0] * std::fabs(InAxis.X)) + (half[1] * std::fabs(InAxis.Y)) +
+                                       (half[2] * std::fabs(InAxis.Z))};
+                const double p0{Dot(InAxis, a)};
+                const double p1{Dot(InAxis, b)};
+                const double p2{Dot(InAxis, c)};
+                double triangleMin{p0 < p1 ? p0 : p1};
+                triangleMin = triangleMin < p2 ? triangleMin : p2;
+                double triangleMax{p0 > p1 ? p0 : p1};
+                triangleMax = triangleMax > p2 ? triangleMax : p2;
+                const double triangleMid{(triangleMax + triangleMin) * 0.5};
+                const double overlap{boxRadius + ((triangleMax - triangleMin) * 0.5) - std::fabs(triangleMid)};
+                if (!(overlap > 0.0))
+                {
+                    return false;
+                }
+                if (first || (overlap < bestOverlap))
+                {
+                    first = false;
+                    bestOverlap = overlap;
+                    bestAxis = (triangleMid > 0.0) ? Scale(InAxis, -1.0) : InAxis;
+                }
+                return true;
+            };
+
+            for (int index = 0; index < 3; ++index)
+            {
+                if (!consider(boxAxes[index]))
+                {
+                    return false;
+                }
+            }
+            if (!consider(Cross(Sub(b, a), Sub(c, a))))
+            {
+                return false;
+            }
+            for (int boxAxis = 0; boxAxis < 3; ++boxAxis)
+            {
+                for (int edge = 0; edge < 3; ++edge)
+                {
+                    if (!consider(Cross(boxAxes[boxAxis], edges[edge])))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            OutOverlap.Normal = ToBoxWorld(InBasis, bestAxis);
+            OutOverlap.Penetration = bestOverlap;
+            OutOverlap.Point = ClosestPointOnTriangle(InCenter, InA, InB, InC);
+            return true;
+        }
+
         /**
          * @brief 点对三角形（含边与顶点）的最近点。
          *
@@ -816,11 +1043,21 @@ namespace Cbl::Host::Geometry
             return TriangleSubdivisionSweep(InTriangle, InFrom, InTo, InRadius, 0.0, 1.0);
         }
 
-        /** @return 球扫掠对所有基本操作的最早命中；未命中时 @c Candidate.Hit == false。 */
+        /**
+         * @return 球扫掠对所有基本操作的最早命中；未命中时 @c Candidate.Hit == false。
+         *
+         * @param InIncludeBoxes 是否参与 AABB。盒扫掠走精确 SAT（@ref SweepOrientedBoxDetailed），它的
+         *        非 AABB 回退必须传 false——否则外接球会把同一个 AABB 的**保守**命中重新拉回来，
+         *        精确解就被这条近似盖掉了。
+         * @param InIncludeTriangles 是否参与三角面。同理：盒扫掠对三角面已走精确的
+         *        @ref SweepOrientedBoxTriangle，回退必须传 false。
+         */
         [[nodiscard]] PrimitiveSweep SweepSphereAllDetailed(const ReferenceWorld& InWorld,
                                                             const Vec3d& InFrom,
                                                             const Vec3d& InTo,
-                                                            double InRadius) noexcept
+                                                            double InRadius,
+                                                            bool InIncludeBoxes = true,
+                                                            bool InIncludeTriangles = true) noexcept
         {
             PrimitiveSweep best{};
             // 命中必须连「是谁被命中」一起带出来：扫掠补写的接触要填材质 / 标志位 / 表面速度，
@@ -834,10 +1071,13 @@ namespace Cbl::Host::Geometry
                 }
             };
 
-            for (std::uint32_t index = 0U; index < InWorld.BoxCount; ++index)
+            if (InIncludeBoxes)
             {
-                const RefBox& box{InWorld.Boxes[index]};
-                consider(SweepSphereBox(box, InFrom, InTo, InRadius), AttributesOf(box));
+                for (std::uint32_t index = 0U; index < InWorld.BoxCount; ++index)
+                {
+                    const RefBox& box{InWorld.Boxes[index]};
+                    consider(SweepSphereBox(box, InFrom, InTo, InRadius), AttributesOf(box));
+                }
             }
             for (std::uint32_t index = 0U; index < InWorld.SphereCount; ++index)
             {
@@ -855,10 +1095,402 @@ namespace Cbl::Host::Geometry
                     consider(SweepSphereSphere(ToVec(center), Meters(capsule.Radius), InFrom, InTo, InRadius), surface);
                 }
             }
+            if (InIncludeTriangles)
+            {
+                for (std::uint32_t index = 0U; index < InWorld.TriangleCount; ++index)
+                {
+                    consider(SweepSphereTriangle(InWorld.Triangles[index], InFrom, InTo, InRadius),
+                             TriangleOwnerAttributes(InWorld, index));
+                }
+            }
+            return best;
+        }
+
+        /**
+         * @brief 定向盒（平移）对 AABB 的扫掠 SAT：在与 @ref OrientedBoxAabbOverlap 相同的 15 根轴上解平板区间。
+         *
+         * 每根单位轴 n 上，盒与 AABB 的投影半径是常数 R = r_box + r_aabb，中心间距线性变化
+         * x(t) = s + v·t（s = n·(起点盒心 − AABB 心)，v = n·位移）。重叠条件是 |x(t)| ≤ R，
+         * 于是每根轴给出一个进入 / 离开时刻区间：tEnter = (−R − s)/v、tExit = (R − s)/v。全部轴的交集
+         * 非空即命中，命中时刻取交集的左端。闭式、不迭代；轴序固定 ⇒ 同一输入逐位相同。
+         *
+         * @param InStart 起点盒心，单位 m。
+         * @param InDisplacement 整步位移，单位 m。
+         * @param InHalf 盒的逐轴半长，单位 m（必须全为正）。
+         * @return 命中候选；未命中时 @c Hit == false。法线指向盒（角色），接触点取 AABB 上离命中盒心最近的点。
+         */
+        [[nodiscard]] SweepCandidate SweepOrientedBoxAabb(const RotationBasis& InBasis,
+                                                          const Vec3d& InStart,
+                                                          const Vec3d& InDisplacement,
+                                                          const Vec3d& InHalf,
+                                                          const Vec3d& InMin,
+                                                          const Vec3d& InMax) noexcept
+        {
+            const Vec3d aabbCenter{Scale(Add(InMin, InMax), 0.5)};
+            const Vec3d aabbHalf{Scale(Sub(InMax, InMin), 0.5)};
+            const Vec3d relative{Sub(InStart, aabbCenter)};
+            const Vec3d boxAxes[3]{InBasis.X, InBasis.Y, InBasis.Z};
+            const Vec3d worldAxes[3]{MakeVec(1.0, 0.0, 0.0), MakeVec(0.0, 1.0, 0.0), MakeVec(0.0, 0.0, 1.0)};
+            const double half[3]{InHalf.X, InHalf.Y, InHalf.Z};
+
+            double enter{0.0};
+            double leave{1.0};
+            // 「最大进入时刻」的那根轴就是命中法线的来源。tEnter 相等时**先到先得**（轴序固定 ⇒ 确定性）。
+            double bestEnter{0.0};
+            double bestRadius{0.0};
+            Vec3d bestAxis{};
+            bool hasBest{false};
+            // 起点已互穿时没有任何轴把进入时刻推过 0：退到**静态重叠最小**的轴（MTV，与重叠查询选法线
+            // 同一口径）。必须对**所有轴**取最小，而不只是位移与之垂直的那些：否则巨大的地面 AABB（水平
+            // 半长几十米）会让"最大进入时刻"落到一根几乎水平的轴上，报出几米的假穿透，Slide 随之把角色
+            // 弹飞（骨头跟随的脚盒一步内插进地面时必然触发）。
+            double startOverlap{0.0};
+            Vec3d startAxis{};
+            bool hasStart{false};
+
+            const auto consider = [&](Vec3d InAxis) -> bool
+            {
+                const double lengthSquared{LengthSquared(InAxis)};
+                if (!(lengthSquared > GeometryEpsilon))
+                {
+                    // 与盒轴平行的 AABB 轴叉积退化：该轴由盒轴 / 世界轴本身覆盖，跳过。
+                    return true;
+                }
+                InAxis = Scale(InAxis, 1.0 / std::sqrt(lengthSquared));
+                double boxRadius{0.0};
+                for (int index = 0; index < 3; ++index)
+                {
+                    boxRadius += half[index] * std::fabs(Dot(boxAxes[index], InAxis));
+                }
+                const double aabbRadius{(aabbHalf.X * std::fabs(InAxis.X)) + (aabbHalf.Y * std::fabs(InAxis.Y)) +
+                                        (aabbHalf.Z * std::fabs(InAxis.Z))};
+                const double radius{boxRadius + aabbRadius};
+                const double offset{Dot(relative, InAxis)};
+                // 起点静态重叠：所有轴里最小的那个就是 MTV 轴（起点已互穿时用它）。
+                const double overlapAtStart{radius - std::fabs(offset)};
+                if ((overlapAtStart > 0.0) && (!hasStart || (overlapAtStart < startOverlap)))
+                {
+                    hasStart = true;
+                    startOverlap = overlapAtStart;
+                    startAxis = (offset < 0.0) ? Scale(InAxis, -1.0) : InAxis;
+                }
+                const double velocity{Dot(InDisplacement, InAxis)};
+                if (!(std::fabs(velocity) > GeometryEpsilon))
+                {
+                    // 位移与该轴垂直：重叠关系不随 t 变化，只需静态判交。
+                    return !(std::fabs(offset) > radius);
+                }
+                double tEnter{(-radius - offset) / velocity};
+                double tExit{(radius - offset) / velocity};
+                if (tEnter > tExit)
+                {
+                    const double temporary{tEnter};
+                    tEnter = tExit;
+                    tExit = temporary;
+                }
+                if (!hasBest || (tEnter > bestEnter))
+                {
+                    hasBest = true;
+                    bestEnter = tEnter;
+                    bestRadius = radius;
+                    bestAxis = InAxis;
+                }
+                if (tEnter > enter)
+                {
+                    enter = tEnter;
+                }
+                if (tExit < leave)
+                {
+                    leave = tExit;
+                }
+                return !(enter > leave);
+            };
+
+            for (int index = 0; index < 3; ++index)
+            {
+                if (!consider(boxAxes[index]) || !consider(worldAxes[index]))
+                {
+                    return SweepCandidate{};
+                }
+            }
+            for (int boxAxis = 0; boxAxis < 3; ++boxAxis)
+            {
+                for (int worldAxis = 0; worldAxis < 3; ++worldAxis)
+                {
+                    if (!consider(Cross(boxAxes[boxAxis], worldAxes[worldAxis])))
+                    {
+                        return SweepCandidate{};
+                    }
+                }
+            }
+            if ((leave < 0.0) || (enter > 1.0) || (enter > leave))
+            {
+                return SweepCandidate{};
+            }
+
+            const double tau{ClampDouble(enter, 0.0, 1.0)};
+            Vec3d normal{};
+            double penetration{0.0};
+            if (hasStart && (enter <= GeometryEpsilon))
+            {
+                // 起点已互穿：用静态 MTV 轴（最小重叠），不用"最大进入时刻"轴。
+                normal = startAxis;
+                penetration = startOverlap;
+            }
+            else if (hasBest)
+            {
+                // 法线取「最大进入时刻」的轴，方向与运动相对、指向盒：命中时刻盒心在该轴的哪一侧，
+                // 法线就指向哪一侧（起点已互穿时取起点那一侧，与重叠查询同约定）。
+                const double projection{Dot(relative, bestAxis) + (Dot(InDisplacement, bestAxis) * tau)};
+                normal = (projection < 0.0) ? Scale(bestAxis, -1.0) : bestAxis;
+                penetration = bestRadius - std::fabs(projection);
+            }
+            else
+            {
+                normal = hasStart ? startAxis : MakeVec(0.0, 0.0, 1.0);
+                penetration = hasStart ? startOverlap : 0.0;
+            }
+            if (penetration < 0.0)
+            {
+                penetration = 0.0;
+            }
+
+            const Vec3d at{Add(InStart, Scale(InDisplacement, tau))};
+            SphereOverlap overlap{};
+            overlap.Normal = Normalize(normal);
+            overlap.Penetration = penetration;
+            overlap.Point = MakeVec(ClampDouble(at.X, InMin.X, InMax.X),
+                                    ClampDouble(at.Y, InMin.Y, InMax.Y),
+                                    ClampDouble(at.Z, InMin.Z, InMax.Z));
+            return MakeSweepHit(overlap, tau);
+        }
+
+        /**
+         * @brief 平移定向盒对**三角面**的精确扫掠（vNext Stage 4，修 D-7）。
+         *
+         * 与 @ref OrientedBoxTriangleOverlap **同一组 13 根分离轴**（3 盒轴 + 1 三角面法线 +
+         * 9 = 盒轴 × 三角边），但每根轴解成**进入 / 离开时刻区间**再取交集——与
+         * @ref SweepOrientedBoxAabb 的算法完全同形。全部在**盒局部系**里算（盒 = 以原点为中心的
+         * AABB），因此三角区间中点随相对运动线性变化，盒心恒在原点。
+         *
+         * **为什么必须精确（D-7）**：此前盒扫掠在三角面上回落**外接球**。脚趾盒竖直半厚仅 0.024 m，
+         * 而外接球半径约 0.075 m ⇒ 扫掠在坡面上方 **≈145 mm** 就接住身体，于是位置层把角色**托在
+         * 坡面之上**；接触查询（本身已支持三角面）永远拿不到接触点（实测 `pointCount == 0`）。
+         * 这不是"保守近似"的问题，而是**位置层与接触层对同一张坡面给出不同答案**——正是 §9.3 说的
+         * "停在 [扫掠面, 查询面] 带里、带内没有放置法则"。
+         *
+         * 轴序固定、闭式、不迭代 ⇒ 同一输入逐位相同（规范 §5.1 A3）。
+         */
+        [[nodiscard]] SweepCandidate SweepOrientedBoxTriangle(const RotationBasis& InBasis,
+                                                              const Vec3d& InStart,
+                                                              const Vec3d& InDisplacement,
+                                                              const Vec3d& InHalf,
+                                                              const Vec3d& InA,
+                                                              const Vec3d& InB,
+                                                              const Vec3d& InC) noexcept
+        {
+            // 盒局部系：三角形顶点相对**起点盒心**，位移也变换进来。
+            const Vec3d a{ToBoxLocal(InBasis, Sub(InA, InStart))};
+            const Vec3d b{ToBoxLocal(InBasis, Sub(InB, InStart))};
+            const Vec3d c{ToBoxLocal(InBasis, Sub(InC, InStart))};
+            const Vec3d displacement{ToBoxLocal(InBasis, InDisplacement)};
+            const Vec3d boxAxes[3]{MakeVec(1.0, 0.0, 0.0), MakeVec(0.0, 1.0, 0.0), MakeVec(0.0, 0.0, 1.0)};
+            const Vec3d edges[3]{Sub(b, a), Sub(c, b), Sub(a, c)};
+            const double half[3]{InHalf.X, InHalf.Y, InHalf.Z};
+
+            double enter{0.0};
+            double leave{1.0};
+            double bestEnter{0.0};
+            double bestRadius{0.0};
+            double bestOffset{0.0};
+            double bestVelocity{0.0};
+            Vec3d bestAxis{};
+            bool hasBest{false};
+            double startOverlap{0.0};
+            Vec3d startAxis{};
+            bool hasStart{false};
+
+            const auto consider = [&](Vec3d InAxis) -> bool
+            {
+                const double lengthSquared{LengthSquared(InAxis)};
+                if (!(lengthSquared > GeometryEpsilon))
+                {
+                    // 退化轴（平行叉积）：由盒轴 / 面法线本身覆盖，跳过。
+                    return true;
+                }
+                InAxis = Scale(InAxis, 1.0 / std::sqrt(lengthSquared));
+                const double boxRadius{(half[0] * std::fabs(InAxis.X)) + (half[1] * std::fabs(InAxis.Y)) +
+                                       (half[2] * std::fabs(InAxis.Z))};
+                const double p0{Dot(InAxis, a)};
+                const double p1{Dot(InAxis, b)};
+                const double p2{Dot(InAxis, c)};
+                double triangleMin{p0 < p1 ? p0 : p1};
+                triangleMin = triangleMin < p2 ? triangleMin : p2;
+                double triangleMax{p0 > p1 ? p0 : p1};
+                triangleMax = triangleMax > p2 ? triangleMax : p2;
+                const double offset{(triangleMax + triangleMin) * 0.5};
+                const double radius{boxRadius + ((triangleMax - triangleMin) * 0.5)};
+                // 起点静态重叠：取所有轴里**最小重叠**的那根作 MTV，与 SweepOrientedBoxAabb 同口径。
+                const double overlapAtStart{radius - std::fabs(offset)};
+                if ((overlapAtStart > 0.0) && (!hasStart || (overlapAtStart < startOverlap)))
+                {
+                    hasStart = true;
+                    startOverlap = overlapAtStart;
+                    startAxis = (offset > 0.0) ? Scale(InAxis, -1.0) : InAxis;
+                }
+                // 相对速度取**三角形相对盒**的方向（-位移），于是形式与 SweepOrientedBoxAabb 完全一致：
+                // |offset + velocity·t| ≤ radius。
+                const double velocity{-Dot(displacement, InAxis)};
+                if (!(std::fabs(velocity) > GeometryEpsilon))
+                {
+                    return !(std::fabs(offset) > radius);
+                }
+                double tEnter{(-radius - offset) / velocity};
+                double tExit{(radius - offset) / velocity};
+                if (tEnter > tExit)
+                {
+                    const double temporary{tEnter};
+                    tEnter = tExit;
+                    tExit = temporary;
+                }
+                if (!hasBest || (tEnter > bestEnter))
+                {
+                    hasBest = true;
+                    bestEnter = tEnter;
+                    bestRadius = radius;
+                    bestAxis = InAxis;
+                    bestOffset = offset;
+                    bestVelocity = velocity;
+                }
+                if (tEnter > enter)
+                {
+                    enter = tEnter;
+                }
+                if (tExit < leave)
+                {
+                    leave = tExit;
+                }
+                return !(enter > leave);
+            };
+
+            for (int index = 0; index < 3; ++index)
+            {
+                if (!consider(boxAxes[index]))
+                {
+                    return SweepCandidate{};
+                }
+            }
+            if (!consider(Cross(Sub(b, a), Sub(c, a))))
+            {
+                return SweepCandidate{};
+            }
+            for (int boxAxis = 0; boxAxis < 3; ++boxAxis)
+            {
+                for (int edge = 0; edge < 3; ++edge)
+                {
+                    if (!consider(Cross(boxAxes[boxAxis], edges[edge])))
+                    {
+                        return SweepCandidate{};
+                    }
+                }
+            }
+            if ((leave < 0.0) || (enter > 1.0) || (enter > leave))
+            {
+                return SweepCandidate{};
+            }
+
+            const double tau{ClampDouble(enter, 0.0, 1.0)};
+            Vec3d normal{};
+            double penetration{0.0};
+            if (hasStart && (enter <= GeometryEpsilon))
+            {
+                // 起点已互穿：用静态 MTV 轴（最小重叠），不用"最大进入时刻"轴。
+                normal = startAxis;
+                penetration = startOverlap;
+            }
+            else if (hasBest)
+            {
+                // 命中时刻三角区间中点在最佳轴上的投影；它在哪一侧，法线就指向**另一侧**
+                // （离开表面、指向盒）——与 OrientedBoxTriangleOverlap 的 bestAxis 约定一致。
+                const double projection{bestOffset + (bestVelocity * tau)};
+                normal = (projection > 0.0) ? Scale(bestAxis, -1.0) : bestAxis;
+                penetration = bestRadius - std::fabs(projection);
+            }
+            else
+            {
+                normal = hasStart ? startAxis : MakeVec(0.0, 0.0, 1.0);
+                penetration = hasStart ? startOverlap : 0.0;
+            }
+            if (penetration < 0.0)
+            {
+                penetration = 0.0;
+            }
+
+            // **法线必须转回世界系**：本函数整段在盒局部系里算（盒 = 原点处的 AABB，三角形顶点与位移
+            // 都变了进去），所以 @c normal / @c startAxis 都是**局部**轴。@ref OrientedBoxTriangleOverlap
+            // 的最后一步就是 @c ToBoxWorld（见其 501 行），这里漏掉了它——于是返回的法线被当成世界系
+            // 使用：坡面法线 n 的局部分量是 (n·X̂, n·Ŷ, n·Ẑ)，实测 nz = −0.017 / −0.119（真值 +0.985）。
+            // 后果是 §9.7 支撑表的 @c hit.NormalZ > 0 门把命中的坡面判成"不是可站立面"，脚部**永不接地**
+            // （余量 = 盒底，实测），而 Step() 的去穿透也按错误法线推（台阶 / 坡上来回横跳）。
+            SphereOverlap overlap{};
+            overlap.Normal = ToBoxWorld(InBasis, Normalize(normal));
+            overlap.Penetration = penetration;
+            overlap.Point = ClosestPointOnTriangle(Add(InStart, Scale(InDisplacement, tau)), InA, InB, InC);
+            return MakeSweepHit(overlap, tau);
+        }
+
+        /** @return 平移定向盒扫掠的最早命中；退化半长视为未命中。盒 vs AABB 精确，其余图元回退外接球。 */
+        [[nodiscard]] PrimitiveSweep SweepOrientedBoxDetailed(const ReferenceWorld& InWorld,
+                                                              const RefOrientedBox& InBox,
+                                                              const KernelRaw3& InTo) noexcept
+        {
+            const Vec3d half{ToVec(InBox.HalfExtents)};
+            if (!(half.X > 0.0) || !(half.Y > 0.0) || !(half.Z > 0.0))
+            {
+                return PrimitiveSweep{};
+            }
+            const RotationBasis basis{
+                MakeRotationBasis(InBox.OrientationX, InBox.OrientationY, InBox.OrientationZ, InBox.OrientationW)};
+            const Vec3d from{ToVec(InBox.Center)};
+            const Vec3d to{ToVec(InTo)};
+            const Vec3d displacement{Sub(to, from)};
+
+            PrimitiveSweep best{};
+            const auto consider = [&best](const SweepCandidate& InCandidate, const SurfaceAttributes& InSurface) -> void
+            {
+                if (InCandidate.Hit && (!best.Candidate.Hit || (InCandidate.Tau < best.Candidate.Tau)))
+                {
+                    best.Candidate = InCandidate;
+                    best.Surface = InSurface;
+                }
+            };
+
+            for (std::uint32_t index = 0U; index < InWorld.BoxCount; ++index)
+            {
+                const RefBox& box{InWorld.Boxes[index]};
+                consider(SweepOrientedBoxAabb(basis, from, displacement, half, ToVec(box.Min), ToVec(box.Max)),
+                         AttributesOf(box));
+            }
+
+            // 三角面同样**精确**（vNext Stage 4，修 D-7）：与 OrientedBoxTriangleOverlap 同一组 13 根轴。
+            // 精确是必须的——保守的外接球回退会在坡面上方约 145 mm 早停，把身体托高，使接触层永远拿不到
+            // 接触点（实测 pointCount == 0），从而"位置层够不到站立面"（§9.3 的 2·skin 带）。
             for (std::uint32_t index = 0U; index < InWorld.TriangleCount; ++index)
             {
-                consider(SweepSphereTriangle(InWorld.Triangles[index], InFrom, InTo, InRadius),
+                const RefTriangle& triangle{InWorld.Triangles[index]};
+                consider(SweepOrientedBoxTriangle(
+                             basis, from, displacement, half, ToVec(triangle.A), ToVec(triangle.B), ToVec(triangle.C)),
                          TriangleOwnerAttributes(InWorld, index));
+            }
+
+            // 球 / 胶囊没有 OBB 解析式：外接球保守回退。
+            // **必须同时排除 AABB 与三角面**：它们的精确解已在上面算出，保守命中会把它盖掉。
+            const std::int64_t sphereRadius{BoxCircumscribedSphereRadiusRaw(InBox.HalfExtents)};
+            if (sphereRadius > 0)
+            {
+                const PrimitiveSweep fallback{
+                    SweepSphereAllDetailed(InWorld, from, to, Meters(sphereRadius), false, false)};
+                consider(fallback.Candidate, fallback.Surface);
             }
             return best;
         }
@@ -1166,6 +1798,100 @@ namespace Cbl::Host::Geometry
         }
     }
 
+    void OverlapOrientedBox(const ReferenceWorld& InWorld,
+                            const RefOrientedBox& InBox,
+                            RefContactBuffer& OutContacts) noexcept
+    {
+        OutContacts.Count = 0U;
+        const Vec3d half{ToVec(InBox.HalfExtents)};
+        if (!(half.X > 0.0) || !(half.Y > 0.0) || !(half.Z > 0.0))
+        {
+            return;
+        }
+        const RotationBasis basis{
+            MakeRotationBasis(InBox.OrientationX, InBox.OrientationY, InBox.OrientationZ, InBox.OrientationW)};
+        const Vec3d center{ToVec(InBox.Center)};
+
+        // 盒在局部系里是 [-half, +half] 的轴对齐盒：静态球与胶囊采样都归约到它，复用球-盒重叠。
+        RefBox localBox{};
+        localBox.Min = KernelRaw3{-InBox.HalfExtents.X, -InBox.HalfExtents.Y, -InBox.HalfExtents.Z};
+        localBox.Max = KernelRaw3{InBox.HalfExtents.X, InBox.HalfExtents.Y, InBox.HalfExtents.Z};
+
+        const auto considerSphere =
+            [&OutContacts, &basis, &center, &localBox](
+                const Vec3d& InSphereCenter, double InRadius, const SurfaceAttributes& InSurface) -> void
+        {
+            const Vec3d local{ToBoxLocal(basis, Sub(InSphereCenter, center))};
+            SphereOverlap candidate{};
+            if (!SphereBoxOverlap(localBox, local, InRadius, candidate))
+            {
+                return;
+            }
+            // SphereBoxOverlap 的法线从盒指向球（背离角色）；这里要离开**静态**表面、指向盒。
+            candidate.Normal = Scale(candidate.Normal, -1.0);
+            const Vec3d pointLocal{Add(local, Scale(candidate.Normal, InRadius))};
+            candidate.Normal = ToBoxWorld(basis, candidate.Normal);
+            candidate.Point = Add(center, ToBoxWorld(basis, pointLocal));
+            PushContact(OutContacts,
+                        MakeContact(InSurface.PrimitiveId,
+                                    InSurface.Material,
+                                    InSurface.Flags,
+                                    candidate,
+                                    InSurface.VelocityX,
+                                    InSurface.VelocityY,
+                                    InSurface.VelocityZ));
+        };
+
+        SphereOverlap overlap{};
+        for (std::uint32_t index = 0U; index < InWorld.BoxCount; ++index)
+        {
+            const RefBox& box{InWorld.Boxes[index]};
+            if (OrientedBoxAabbOverlap(basis, center, half, ToVec(box.Min), ToVec(box.Max), overlap))
+            {
+                PushContact(OutContacts,
+                            MakeContact(box.Header.PrimitiveId,
+                                        box.Header.Material,
+                                        box.Header.Flags,
+                                        overlap,
+                                        box.Velocity.X,
+                                        box.Velocity.Y,
+                                        box.Velocity.Z));
+            }
+        }
+        for (std::uint32_t index = 0U; index < InWorld.SphereCount; ++index)
+        {
+            const RefSphere& sphere{InWorld.Spheres[index]};
+            considerSphere(ToVec(sphere.Center), Meters(sphere.Radius), AttributesOf(sphere));
+        }
+        for (std::uint32_t index = 0U; index < InWorld.CapsuleCount; ++index)
+        {
+            const RefCapsule& capsule{InWorld.Capsules[index]};
+            const SurfaceAttributes surface{AttributesOf(capsule)};
+            const double radius{Meters(capsule.Radius)};
+            for (std::uint32_t sample = 0U; sample < CapsuleSampleCount; ++sample)
+            {
+                considerSphere(ToVec(CapsuleAxisSample(capsule.A, capsule.B, sample)), radius, surface);
+            }
+        }
+        for (std::uint32_t index = 0U; index < InWorld.TriangleCount; ++index)
+        {
+            const RefTriangle& triangle{InWorld.Triangles[index]};
+            if (OrientedBoxTriangleOverlap(
+                    basis, center, half, ToVec(triangle.A), ToVec(triangle.B), ToVec(triangle.C), overlap))
+            {
+                const SurfaceAttributes surface{TriangleOwnerAttributes(InWorld, index)};
+                PushContact(OutContacts,
+                            MakeContact(surface.PrimitiveId,
+                                        surface.Material,
+                                        surface.Flags,
+                                        overlap,
+                                        surface.VelocityX,
+                                        surface.VelocityY,
+                                        surface.VelocityZ));
+            }
+        }
+    }
+
     Contacts::SweepHit SweepSphere(const ReferenceWorld& InWorld,
                                    const KernelRaw3& InFrom,
                                    const KernelRaw3& InTo,
@@ -1188,6 +1914,23 @@ namespace Cbl::Host::Geometry
         return ToSweepHit(SweepCapsuleDetailed(InWorld, InFromA, InFromB, InToA, InToB, InRadius).Candidate);
     }
 
+    std::int64_t BoxCircumscribedSphereRadiusRaw(const KernelRaw3& InHalfExtents) noexcept
+    {
+        // 在**原始定标整数**上开方并向上取整：与旧的 FillSnapshot 盒扫掠回退逐位一致，避免换算到米
+        // 再量化回来引入约定相关的舍入差。
+        const double x{static_cast<double>(InHalfExtents.X)};
+        const double y{static_cast<double>(InHalfExtents.Y)};
+        const double z{static_cast<double>(InHalfExtents.Z)};
+        return static_cast<std::int64_t>(std::ceil(std::sqrt((x * x) + (y * y) + (z * z))));
+    }
+
+    Contacts::SweepHit SweepOrientedBox(const ReferenceWorld& InWorld,
+                                        const RefOrientedBox& InBox,
+                                        const KernelRaw3& InTo) noexcept
+    {
+        return ToSweepHit(SweepOrientedBoxDetailed(InWorld, InBox, InTo).Candidate);
+    }
+
     ProbeQueryReport FillSnapshotFromProbeBatch(const ReferenceWorld& InWorld,
                                                 const Contacts::ProbeRequestBatch& InBatch,
                                                 Contacts::CollisionSnapshot& InOutSnapshot) noexcept
@@ -1206,7 +1949,14 @@ namespace Cbl::Host::Geometry
         for (std::uint32_t request = 0U; request < InBatch.Count; ++request)
         {
             ++report.Requests;
-            if ((InBatch.Role[request] == Contacts::ProbeRole::Containment) || (InBatch.Radius[request] <= 0))
+            const bool boxShape{InBatch.ShapeKinds[request] == Contacts::ShapeKind::Box};
+            const bool hasSize{boxShape
+                                   ? ((InBatch.BoxHalfExtentsX[request] > 0) &&
+                                      (InBatch.BoxHalfExtentsY[request] > 0) && (InBatch.BoxHalfExtentsZ[request] > 0))
+                                   : (InBatch.Radius[request] > 0)};
+            // 只跳过 @c Containment（规范 §9.2 role）：@c ContactProbe 与 @c Both 都写接触——
+            // @c Both 是"一个子体、两种查询"，包含层的 Sweep 由宿主在位置层另行执行，不在这里。
+            if ((InBatch.Role[request] == Contacts::ProbeRole::Containment) || !hasSize)
             {
                 continue;
             }
@@ -1218,6 +1968,19 @@ namespace Cbl::Host::Geometry
                 const KernelRaw3 a{position.X, position.Y, position.Z - HalfHeight};
                 const KernelRaw3 b{position.X, position.Y, position.Z + HalfHeight};
                 OverlapCapsule(InWorld, a, b, InBatch.Radius[request], contacts);
+            }
+            else if (boxShape)
+            {
+                RefOrientedBox box{};
+                box.Center = position;
+                box.HalfExtents = KernelRaw3{InBatch.BoxHalfExtentsX[request],
+                                             InBatch.BoxHalfExtentsY[request],
+                                             InBatch.BoxHalfExtentsZ[request]};
+                box.OrientationX = InBatch.OrientationX[request];
+                box.OrientationY = InBatch.OrientationY[request];
+                box.OrientationZ = InBatch.OrientationZ[request];
+                box.OrientationW = InBatch.OrientationW[request];
+                OverlapOrientedBox(InWorld, box, contacts);
             }
             else
             {
@@ -1241,6 +2004,21 @@ namespace Cbl::Host::Geometry
                                                  KernelRaw3{position.X, position.Y, position.Z - HalfHeight},
                                                  KernelRaw3{position.X, position.Y, position.Z + HalfHeight},
                                                  InBatch.Radius[request]);
+                }
+                else if (boxShape)
+                {
+                    // 盒扫掠走**精确**的扫掠 SAT（规范 §9.2 localShape: Box）：半长与姿态是查询体积
+                    // （物理 + 皮肤）那一行，AABB 精确、其余图元才回落外接球。
+                    RefOrientedBox box{};
+                    box.Center = previous;
+                    box.HalfExtents = KernelRaw3{InBatch.BoxHalfExtentsX[request],
+                                                 InBatch.BoxHalfExtentsY[request],
+                                                 InBatch.BoxHalfExtentsZ[request]};
+                    box.OrientationX = InBatch.OrientationX[request];
+                    box.OrientationY = InBatch.OrientationY[request];
+                    box.OrientationZ = InBatch.OrientationZ[request];
+                    box.OrientationW = InBatch.OrientationW[request];
+                    swept = SweepOrientedBoxDetailed(InWorld, box, position);
                 }
                 else
                 {

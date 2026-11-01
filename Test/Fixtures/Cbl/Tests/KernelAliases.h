@@ -15,6 +15,14 @@ namespace Cbl::Kernel::Contacts
 {
 }
 
+namespace Cbl::Kernel::Coupling
+{
+}
+
+namespace Cbl::Kernel::Data
+{
+}
+
 namespace Cbl::Kernel::Ecs
 {
 }
@@ -42,6 +50,10 @@ namespace Cbl::Kernel::Time
 namespace Cbl::Tests
 {
     namespace Contacts = Cbl::Kernel::Contacts;
+
+    namespace Coupling = Cbl::Kernel::Coupling;
+
+    namespace Data = Cbl::Kernel::Data;
 
     namespace Ecs = Cbl::Kernel::Ecs;
 

@@ -219,8 +219,13 @@ namespace Cbl::Kernel::Locomotion
         PriorityOutOfBand = 1U,
     };
 
-    /** @ref ContactKind 没有 @c Count，用 @ref ContactKind::OneWay 钉住上界。 */
-    inline constexpr std::uint16_t ContactKindCount{10U};
+    /**
+     * @ref ContactKind 没有 @c Count，用 @ref ContactKind::OneWay 钉住上界。
+     *
+     * 唯一定义在 @c Contacts::ContactKindCount——门控位掩码的**位域划分**与 @c ChannelRole 同属
+     * @c Contacts（见 `Contacts/Types.h`）。此处用 using 声明引入本命名空间，保持既有调用点源码兼容。
+     */
+    using Contacts::ContactKindCount;
 
     inline constexpr std::uint32_t PhaseBitCount{static_cast<std::uint32_t>(TimelinePhase::Count)};
 
@@ -250,6 +255,26 @@ namespace Cbl::Kernel::Locomotion
     [[nodiscard]] constexpr std::uint16_t ToContactGateBit(ContactKind InKind) noexcept
     {
         return static_cast<std::uint16_t>(static_cast<std::uint32_t>(1U) << static_cast<std::uint32_t>(InKind));
+    }
+
+    /**
+     * @brief 一个授权对本通道是否开放：**kind 域 ∧ 角色域**（规范 §9.2）。
+     *
+     * - kind 域 = `GateMask` 的低 @c ContactKindCount 位，按 @c ContactKind 取位（既有语义）；
+     * - 角色域 = `GateMask` 的第 10..13 位，按 @c ChannelRole 取位；
+     *   **角色域全 0 表示"不限角色"** ⇒ 结果等价于只看 kind 域，即引入 @c ChannelRole 之前的行为。
+     *
+     * @param InRoleMask 本通道的**角色位掩码**（默认映射见 @c ContactKindToChannelRole，宿主可显式覆盖）。
+     */
+    [[nodiscard]] constexpr bool IsChannelGatedOpen(std::uint16_t InGateMask,
+                                                    ContactKind InKind,
+                                                    std::uint8_t InRoleMask) noexcept
+    {
+        const std::uint16_t kindOpen{
+            static_cast<std::uint16_t>(Contacts::KindMaskOf(InGateMask) & ToContactGateBit(InKind))};
+        const std::uint8_t roleField{Contacts::ChannelRoleMaskOf(InGateMask)};
+        const bool roleOpen{(roleField == 0U) || ((roleField & InRoleMask) != 0U)};
+        return (kindOpen != 0U) && roleOpen;
     }
 
     [[nodiscard]] constexpr std::uint8_t ToPhaseBit(TimelinePhase InPhase) noexcept
@@ -573,17 +598,22 @@ namespace Cbl::Kernel::Locomotion
     [[nodiscard]] AuthorityError ValidateGate(const AuthorityGrant& InGrant) noexcept;
 
     /**
-     * @brief 输入一致性 ③ 的判定部分：按接触类别与相位判定门控是否开启。
+     * @brief 输入一致性 ③ 的判定部分：按**接触类别 ∧ 通道角色**与相位判定门控是否开启。
      *
-     * @c Respect 下两侧都满足才开（@c PhaseMask 为 0 表示不限相位）；@c Always 旁路两个掩码。
+     * @c Respect 下三者都满足才开（@c PhaseMask 为 0 表示不限相位；@c GateMask 的**角色域**为 0
+     * 表示不限角色）；@c Always 旁路两个掩码。
      *
-     * @param OutOpen 门控是否开启；出错时置为 false。
+     * @param OutOpen   门控是否开启；出错时置为 false。
+     * @param InRoleMask 本通道的**角色位掩码**。取 0 表示"宿主未声明角色"，此时按
+     *                   @c ContactKindToChannelRole(InContactKind) 的**默认映射**折算——
+     *                   这保证既有配置（角色域为 0）的门控结论与引入 @c ChannelRole 之前**逐位相同**。
      * @return 首个不满足的规则；全部满足时返回 @c AuthorityError::None。
      */
     [[nodiscard]] AuthorityError EvaluateGate(const AuthorityGrant& InGrant,
                                               ContactKind InContactKind,
                                               TimelinePhase InPhase,
-                                              bool& OutOpen) noexcept;
+                                              bool& OutOpen,
+                                              std::uint8_t InRoleMask = 0U) noexcept;
 
     /**
      * @brief 输入一致性 ④：预算归属唯一性。

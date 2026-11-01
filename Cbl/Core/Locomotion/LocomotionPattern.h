@@ -117,7 +117,7 @@ namespace Cbl::Kernel::Locomotion
         /** 无接触型配置了 @c alpha（此处以 @c MuPattern > 0 表示配置了）。 */
         NonContactHasAlpha = 2,
 
-        /** 能力上限不足：@c ΣF_max < m·a_target。 */
+        /** 能力上限不足：@c ΣF_max < m·a_target，@c a_target = VTargetMps / 1 s。 */
         EnvelopeExceeded = 3,
 
         /** 数值非法（NaN / 非正目标速度 / 越界枚举）。 */
@@ -175,15 +175,29 @@ namespace Cbl::Kernel::Locomotion
         /** 转向约束。 */
         TurnConstraint Turn{};
 
-        /** 接触门控位掩码；与 @ref Contacts::ContactKind 位序一致。 */
+        /**
+         * 接触门控位掩码。位域划分见 @ref Contacts::ChannelRoleMaskShift：
+         * 低 @ref Contacts::ContactKindCount 位按 @ref Contacts::ContactKind 取位；
+         * 第 10..13 位按 @ref Contacts::ChannelRole 取位（全 0 = 不限角色）。
+         */
         std::uint32_t GateMask{0U};
+
+        /**
+         * 本模式**自己的**支撑分类与台阶策略（规范 §9.3 / §9.7 / §9.10）。
+         *
+         * 它随模式走而不是全局单例，才能让不同形态共存：甲虫的台阶是毫米级、马是 0.4 m 级；
+         * 壁虎要吸附、蛇没有"台阶"概念。默认值等于内核默认值 ⇒ 既有行为逐位不变。
+         *
+         * @note 取非默认值必须按规范 §14.1 记录 A-1 / A-2 实测成本与理由。
+         */
+        Contacts::SupportPolicy Support{};
 
         /** 显式保留字段：补齐到 8 的倍数。 */
         std::uint32_t Reserved{0U};
     };
 
-    static_assert(Math::HasSizeAndAlign<LocomotionPattern, 152U, 8U>(),
-                  "运动模式必须是 152 字节，按 8 字节对齐，便于序列化与整块比较");
+    static_assert(Math::HasSizeAndAlign<LocomotionPattern, 176U, 8U>(),
+                  "运动模式必须是 176 字节，按 8 字节对齐，便于序列化与整块比较");
     static_assert(offsetof(LocomotionPattern, Alpha) == 8U, "字段偏移被冻结");
     static_assert(offsetof(LocomotionPattern, MuPattern) == 16U, "字段偏移被冻结");
     static_assert(offsetof(LocomotionPattern, VTargetMps) == 24U, "字段偏移被冻结");
@@ -194,6 +208,11 @@ namespace Cbl::Kernel::Locomotion
     static_assert(offsetof(LocomotionPattern, Area) == 64U, "字段偏移被冻结");
     static_assert(offsetof(LocomotionPattern, Turn) == 72U, "字段偏移被冻结");
     static_assert(offsetof(LocomotionPattern, GateMask) == 144U, "字段偏移被冻结");
+    static_assert(offsetof(LocomotionPattern, Support) == 148U, "字段偏移被冻结");
+    static_assert(offsetof(LocomotionPattern, Reserved) == 172U, "字段偏移被冻结");
+    static_assert(offsetof(LocomotionPattern, Reserved) + sizeof(LocomotionPattern::Reserved) ==
+                      sizeof(LocomotionPattern),
+                  "尾填充必须被 Reserved 吸收：Reserved 必须结束在对象末尾");
     static_assert(Math::IsPodContract<LocomotionPattern>(), "运动模式必须可平凡复制且标准布局");
 
     /**

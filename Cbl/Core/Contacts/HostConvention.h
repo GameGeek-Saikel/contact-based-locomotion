@@ -403,6 +403,10 @@ namespace Cbl::Kernel::Contacts
 
     /**
      * @brief 内核伪向量 → 宿主伪向量；同样额外乘行列式符号。
+     *
+     * @warning 本函数按**长度一次方**缩放。角速度没有长度量纲，不能使用它；力矩 / 角冲量
+     *          含长度二次方，也不能只缩一次。请改用带量纲的 @ref TransformAngularVelocityToKernel /
+     *          @ref TransformTorqueToKernel / @ref TransformAngularImpulseToKernel 系列。
      */
     [[nodiscard]] constexpr RawVector3 TransformPseudoVectorToHost(const HostConvention& InConvention,
                                                                    std::int64_t InKernelX,
@@ -421,6 +425,113 @@ namespace Cbl::Kernel::Contacts
         }
         return SwizzleToHost(InConvention,
                              ScaleRaw3(kernel, InConvention.ScaleDenominator, InConvention.ScaleNumerator));
+    }
+
+    /**
+     * @brief 角速度（rad/s，长度^0）宿主 → 内核：只做轴置换、取反与手性符号，**不缩放**。
+     */
+    [[nodiscard]] constexpr RawVector3 TransformAngularVelocityToKernel(const HostConvention& InConvention,
+                                                                        std::int64_t InHostX,
+                                                                        std::int64_t InHostY,
+                                                                        std::int64_t InHostZ) noexcept
+    {
+        RawVector3 host{};
+        host.X = InHostX;
+        host.Y = InHostY;
+        host.Z = InHostZ;
+        RawVector3 kernel{SwizzleToKernel(InConvention, host)};
+        if (GetAxisDeterminant(InConvention) < 0)
+        {
+            kernel.X = NegateSaturated(kernel.X);
+            kernel.Y = NegateSaturated(kernel.Y);
+            kernel.Z = NegateSaturated(kernel.Z);
+        }
+        return kernel;
+    }
+
+    /** @brief 角速度内核 → 宿主：不缩放。 */
+    [[nodiscard]] constexpr RawVector3 TransformAngularVelocityToHost(const HostConvention& InConvention,
+                                                                      std::int64_t InKernelX,
+                                                                      std::int64_t InKernelY,
+                                                                      std::int64_t InKernelZ) noexcept
+    {
+        RawVector3 kernel{};
+        kernel.X = InKernelX;
+        kernel.Y = InKernelY;
+        kernel.Z = InKernelZ;
+        if (GetAxisDeterminant(InConvention) < 0)
+        {
+            kernel.X = NegateSaturated(kernel.X);
+            kernel.Y = NegateSaturated(kernel.Y);
+            kernel.Z = NegateSaturated(kernel.Z);
+        }
+        return SwizzleToHost(InConvention, kernel);
+    }
+
+    /**
+     * @brief 力矩 / 角冲量（长度^2）宿主 → 内核：轴置换、手性符号，再缩放两次。
+     *
+     * 1 宿主长度单位 = Num/Den m，因此 1 宿主力矩单位 = (Num/Den)^2 内核力矩单位。
+     */
+    [[nodiscard]] constexpr RawVector3 TransformTorqueToKernel(const HostConvention& InConvention,
+                                                               std::int64_t InHostX,
+                                                               std::int64_t InHostY,
+                                                               std::int64_t InHostZ) noexcept
+    {
+        RawVector3 host{};
+        host.X = InHostX;
+        host.Y = InHostY;
+        host.Z = InHostZ;
+        RawVector3 kernel{SwizzleToKernel(InConvention, host)};
+        if (GetAxisDeterminant(InConvention) < 0)
+        {
+            kernel.X = NegateSaturated(kernel.X);
+            kernel.Y = NegateSaturated(kernel.Y);
+            kernel.Z = NegateSaturated(kernel.Z);
+        }
+        return ScaleRaw3(ScaleRaw3(kernel, InConvention.ScaleNumerator, InConvention.ScaleDenominator),
+                         InConvention.ScaleNumerator,
+                         InConvention.ScaleDenominator);
+    }
+
+    /** @brief 力矩 / 角冲量内核 → 宿主：缩放两次，再做轴置换的逆与手性符号。 */
+    [[nodiscard]] constexpr RawVector3 TransformTorqueToHost(const HostConvention& InConvention,
+                                                             std::int64_t InKernelX,
+                                                             std::int64_t InKernelY,
+                                                             std::int64_t InKernelZ) noexcept
+    {
+        RawVector3 kernel{};
+        kernel.X = InKernelX;
+        kernel.Y = InKernelY;
+        kernel.Z = InKernelZ;
+        if (GetAxisDeterminant(InConvention) < 0)
+        {
+            kernel.X = NegateSaturated(kernel.X);
+            kernel.Y = NegateSaturated(kernel.Y);
+            kernel.Z = NegateSaturated(kernel.Z);
+        }
+        return SwizzleToHost(InConvention,
+                             ScaleRaw3(ScaleRaw3(kernel, InConvention.ScaleDenominator, InConvention.ScaleNumerator),
+                                       InConvention.ScaleDenominator,
+                                       InConvention.ScaleNumerator));
+    }
+
+    /** @brief 角冲量宿主 → 内核；量纲与力矩同为长度^2。 */
+    [[nodiscard]] constexpr RawVector3 TransformAngularImpulseToKernel(const HostConvention& InConvention,
+                                                                       std::int64_t InHostX,
+                                                                       std::int64_t InHostY,
+                                                                       std::int64_t InHostZ) noexcept
+    {
+        return TransformTorqueToKernel(InConvention, InHostX, InHostY, InHostZ);
+    }
+
+    /** @brief 角冲量内核 → 宿主；量纲与力矩同为长度^2。 */
+    [[nodiscard]] constexpr RawVector3 TransformAngularImpulseToHost(const HostConvention& InConvention,
+                                                                     std::int64_t InKernelX,
+                                                                     std::int64_t InKernelY,
+                                                                     std::int64_t InKernelZ) noexcept
+    {
+        return TransformTorqueToHost(InConvention, InKernelX, InKernelY, InKernelZ);
     }
 
     /**

@@ -224,7 +224,10 @@ namespace Cbl::Kernel::Locomotion
             {
                 return AuthorityError::InvalidContactGate;
             }
-            if ((static_cast<std::uint32_t>(InGrant.GateMask) >> ContactKindCount) != 0U)
+            // 位域划分（见 Contacts/Types.h）：[0..9] ContactKind；[10..13] ChannelRole（全 0 = 不限角色）；
+            // [14..15] 保留，置位即非法。原先"第 10 位及以上必须为 0"的检查被本行取代——
+            // 第 10..13 位现在承载角色域，是**有意放宽**（规范 §9.2）。
+            if ((InGrant.GateMask & Contacts::GateMaskReservedField) != 0U)
             {
                 return AuthorityError::InvalidContactGate;
             }
@@ -239,7 +242,8 @@ namespace Cbl::Kernel::Locomotion
     AuthorityError EvaluateGate(const AuthorityGrant& InGrant,
                                 ContactKind InContactKind,
                                 TimelinePhase InPhase,
-                                bool& OutOpen) noexcept
+                                bool& OutOpen,
+                                std::uint8_t InRoleMask) noexcept
     {
         OutOpen = false;
 
@@ -263,7 +267,11 @@ namespace Cbl::Kernel::Locomotion
             return AuthorityError::None;
         }
 
-        const bool ContactOpen{(InGrant.GateMask & ToContactGateBit(InContactKind)) != 0U};
+        // 角色位：宿主显式给出则用它；否则按 ContactKind → ChannelRole 的默认映射折算。
+        // 角色域为 0（既有配置）时 IsChannelGatedOpen 只看 kind 域 ⇒ 与引入 ChannelRole 之前逐位相同。
+        const std::uint8_t effectiveRole{(InRoleMask != 0U) ? InRoleMask
+                                                            : Contacts::ContactKindToChannelRole(InContactKind)};
+        const bool ContactOpen{IsChannelGatedOpen(InGrant.GateMask, InContactKind, effectiveRole)};
         const bool PhaseOpen{(InGrant.PhaseMask == 0U) || ((InGrant.PhaseMask & ToPhaseBit(InPhase)) != 0U)};
         OutOpen = ContactOpen && PhaseOpen;
         return AuthorityError::None;

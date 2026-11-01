@@ -125,6 +125,17 @@ namespace Cbl::Kernel::Physics
             return result;
         }
 
+        const bool finiteInput{std::isfinite(InInput.Impulse.X) && std::isfinite(InInput.Impulse.Y) &&
+                               std::isfinite(InInput.Impulse.Z) && std::isfinite(InInput.SustainedImpulse.X) &&
+                               std::isfinite(InInput.SustainedImpulse.Y) && std::isfinite(InInput.SustainedImpulse.Z) &&
+                               std::isfinite(InInput.Medium.Gravity) && std::isfinite(InInput.Medium.LinearDamping) &&
+                               std::isfinite(InInput.Medium.Density) &&
+                               std::isfinite(InInput.Medium.DisplacedVolumeCubicMeters)};
+        if (!finiteInput)
+        {
+            return result;
+        }
+
         const std::int64_t numerator{static_cast<std::int64_t>(InInput.Delta.Numerator)};
         const std::int64_t denominator{static_cast<std::int64_t>(InInput.Delta.Denominator)};
         Physics::FixedWorkingState& working{result.Working};
@@ -144,13 +155,32 @@ namespace Cbl::Kernel::Physics
         const std::int64_t VelocityAfterImpulseY{working.VelocityY};
         const std::int64_t VelocityAfterImpulseZ{working.VelocityZ};
 
-        // 2) 介质项：重力（沿 -Z）与隐式线性阻尼。
-        if (InInput.Medium.Gravity != 0.0)
+        // 2) 介质项：重力（沿 -Z，含浮力 B = ρ·V·g 的抵消，规范 §6.1）与隐式线性阻尼。
+        //    V = 0（默认）或质量 ≤ 0 时退化为纯重力，与旧行为**逐位相同**。
+        double mediumGravity{InInput.Medium.Gravity};
+        if ((MassGram > 0) && (InInput.Medium.DisplacedVolumeCubicMeters > 0.0))
         {
-            const std::int64_t gravity{Math::FromScaledDouble(InInput.Medium.Gravity, Math::VelocityWorkFractionBits)};
+            const double MassKilograms{static_cast<double>(MassGram) / 1000.0};
+            mediumGravity *=
+                1.0 - ((InInput.Medium.Density * InInput.Medium.DisplacedVolumeCubicMeters) / MassKilograms);
+        }
+        if (mediumGravity != 0.0)
+        {
+            const std::int64_t gravity{Math::FromScaledDouble(mediumGravity, Math::VelocityWorkFractionBits)};
             const std::int64_t SustainedDeltaZ{MulDivRound(gravity, numerator, denominator)};
             working.VelocityZ -= SustainedDeltaZ;
         }
+
+        // 2b) 持续冲量：与浮点路径同阶，速度拿全量，位置由下面的梯形平均拿半量。
+        const std::int64_t SustainedX{
+            cnl::to_rep<Math::ImpulseScalar>{}(Math::QuantizeImpulse(InInput.SustainedImpulse.X))};
+        const std::int64_t SustainedY{
+            cnl::to_rep<Math::ImpulseScalar>{}(Math::QuantizeImpulse(InInput.SustainedImpulse.Y))};
+        const std::int64_t SustainedZ{
+            cnl::to_rep<Math::ImpulseScalar>{}(Math::QuantizeImpulse(InInput.SustainedImpulse.Z))};
+        working.VelocityX += MulDivRound(SustainedX, ImpulseScale, static_cast<std::int64_t>(MassGram));
+        working.VelocityY += MulDivRound(SustainedY, ImpulseScale, static_cast<std::int64_t>(MassGram));
+        working.VelocityZ += MulDivRound(SustainedZ, ImpulseScale, static_cast<std::int64_t>(MassGram));
 
         if ((InInput.Medium.LinearDamping > 0.0) && std::isfinite(InInput.Medium.LinearDamping))
         {

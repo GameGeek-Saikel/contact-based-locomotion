@@ -155,7 +155,7 @@ namespace Cbl::Tests
         EXPECT_EQ(sizeof(HostConvention), 16U);
         EXPECT_EQ(sizeof(RawVector3), 24U);
         EXPECT_EQ(sizeof(SupportPolicy), 24U);
-        EXPECT_EQ(sizeof(ProbeRequestBatch), 34312U);
+        EXPECT_EQ(sizeof(ProbeRequestBatch), 44552U);
     }
 
     TEST(ContactContract, SnapshotBytesScaleWithCapacity)
@@ -859,9 +859,9 @@ namespace Cbl::Tests
             host[upIndex] = sense * omega;
 
             const RawVector3 kernel{
-                Contacts::TransformPseudoVectorToKernel(entry.Convention, host[0], host[1], host[2])};
-            const std::int64_t expected{
-                Contacts::ScaleRawNearest(omega, entry.Convention.ScaleNumerator, entry.Convention.ScaleDenominator)};
+                Contacts::TransformAngularVelocityToKernel(entry.Convention, host[0], host[1], host[2])};
+            // 角速度是长度^0：Unreal 的 cm 尺度不改变它。
+            const std::int64_t expected{omega};
             EXPECT_EQ(kernel.X, 0) << entry.Name;
             EXPECT_EQ(kernel.Y, 0) << entry.Name;
             EXPECT_EQ(kernel.Z, expected) << entry.Name;
@@ -869,7 +869,7 @@ namespace Cbl::Tests
 
             host[upIndex] = -sense * omega;
             const RawVector3 reversed{
-                Contacts::TransformPseudoVectorToKernel(entry.Convention, host[0], host[1], host[2])};
+                Contacts::TransformAngularVelocityToKernel(entry.Convention, host[0], host[1], host[2])};
             EXPECT_EQ(reversed.Z, -expected) << entry.Name;
         }
     }
@@ -915,10 +915,37 @@ namespace Cbl::Tests
         for (const std::int64_t centimeter : {0, 25, 50, -100})
         {
             const std::int64_t hostRaw{centimeter * (1LL << 24)};
-            const RawVector3 kernel{Contacts::TransformPseudoVectorToKernel(unreal, hostRaw, 0, 0)};
-            const RawVector3 back{Contacts::TransformPseudoVectorToHost(unreal, kernel.X, kernel.Y, kernel.Z)};
-            EXPECT_EQ(back.X, hostRaw);
+            const RawVector3 kernel{Contacts::TransformTorqueToKernel(unreal, hostRaw, 0, 0)};
+            const RawVector3 back{Contacts::TransformTorqueToHost(unreal, kernel.X, kernel.Y, kernel.Z)};
+            // 长度^2 的 1/10000 换算在 1/2^24 原始域里除不尽；往返误差至多一个宿主扭矩量子
+            // （10000 个原始单位），这是量化误差而不是单位比例错误。
+            const std::int64_t difference{back.X - hostRaw};
+            EXPECT_LE(difference < 0 ? -difference : difference, 20000);
         }
+    }
+
+    TEST(ContactContract, TorqueAndAngularVelocityUseDifferentLengthPowers)
+    {
+        const HostConvention unreal{Contacts::MakeUnrealConvention()};
+        // 1 宿主长度 = 1 cm。角速度 1 rad/s 仍是 1 rad/s（长度^0）。
+        const std::int64_t oneRadianPerSecond{1LL << 24};
+        // Unreal 左手系：宿主 +Z 的旋转在核心里是负向；这里从宿主 -Z 输入，内核应得到 +Z。
+        const RawVector3 omega{Contacts::TransformAngularVelocityToKernel(unreal, 0, 0, -oneRadianPerSecond)};
+        EXPECT_EQ(omega.X, 0);
+        EXPECT_EQ(omega.Y, 0);
+        EXPECT_EQ(omega.Z, oneRadianPerSecond);
+
+        // 1 N·m = 10^4 宿主力矩单位；原始值再乘 2^24。长度^2 缩放后应回到 1 N·m 的原始值。
+        const std::int64_t hostTorqueRaw{10000LL * (1LL << 24)};
+        const RawVector3 torque{Contacts::TransformTorqueToKernel(unreal, hostTorqueRaw, 0, 0)};
+        // Unreal 是左手系（det = −1）：X 轴伪向量在镜像下取反；量级仍是 1 N·m。
+        EXPECT_EQ(torque.X, -(1LL << 24));
+        EXPECT_EQ(torque.Y, 0);
+        EXPECT_EQ(torque.Z, 0);
+
+        // 力是长度^1：100 宿主单位 = 1 m，100 宿主力单位 = 1 N。
+        const RawVector3 force{Contacts::TransformVectorToKernel(unreal, 100LL * (1LL << 24), 0, 0)};
+        EXPECT_EQ(force.X, 1LL << 24);
     }
 
     TEST(ContactContract, ValidateSnapshotChecksVersionCountsAndRanges)
@@ -1070,5 +1097,16 @@ namespace Cbl::Tests
         EXPECT_EQ(batch.CapsuleHalfHeight[1], 8388608);
         EXPECT_EQ(batch.PositionX[1], 16777216);
         EXPECT_EQ(batch.PreviousPositionX[1], -16777216);
+
+        // Box：逐轴半长与姿态（Q0.15 四元数）是 v2 新增的字段，默认全零 ⇒ 轴对齐盒。
+        batch.ShapeKinds[0] = ShapeKind::Box;
+        batch.BoxHalfExtentsX[0] = 1048576;
+        batch.BoxHalfExtentsY[0] = 2097152;
+        batch.BoxHalfExtentsZ[0] = 4194304;
+        batch.OrientationW[0] = 32767;
+        EXPECT_EQ(batch.BoxHalfExtentsX[0], 1048576);
+        EXPECT_EQ(batch.BoxHalfExtentsZ[0], 4194304);
+        EXPECT_EQ(batch.OrientationX[0], 0);
+        EXPECT_EQ(batch.OrientationW[0], 32767);
     }
 }  // namespace Cbl::Tests

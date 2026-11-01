@@ -12,7 +12,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <Cbl/Tests/KernelAliases.h>
 
 namespace Cbl::Tests
@@ -107,5 +109,19 @@ namespace Cbl::Tests
         EXPECT_EQ(GetTickCountForSeconds(128U, 10.0), 1280U);
         EXPECT_EQ(GetTickCountForSeconds(60U, 0.0), 0U);
         EXPECT_EQ(GetTickCountForSeconds(60U, -1.0), 0U);
+        EXPECT_EQ(GetTickCountForSeconds(60U, std::numeric_limits<double>::quiet_NaN()), 0U);
+        EXPECT_EQ(GetTickCountForSeconds(60U, std::numeric_limits<double>::infinity()), 0U);
+        EXPECT_EQ(GetTickCountForSeconds(60U, std::numeric_limits<double>::max()), 0U);
+    }
+
+    TEST(StepSchedule, HugeTicketIndicesSaturateWithoutOverflow)
+    {
+        // (k+1)·P 在 uint64 上会溢出；实现必须按饱和/零步返回，而不是回绕成一个假的小步数。
+        constexpr std::uint64_t huge{std::numeric_limits<std::uint64_t>::max()};
+        EXPECT_EQ(GetPhysicsStepsForTick(60U, 64U, huge), 0U);
+        EXPECT_LE(GetPhysicsStepsForTick(60U, 64U, huge - 1U), 1U);
+        const std::uint64_t maxTick{std::numeric_limits<std::uint64_t>::max()};
+        const std::uint64_t expected{(maxTick / 64U) * 60U + ((maxTick % 64U) * 60U) / 64U};
+        EXPECT_EQ(GetTotalPhysicsSteps(60U, 64U, maxTick), expected);
     }
 }  // namespace Cbl::Tests

@@ -288,6 +288,11 @@ CBL_ASSERT_FIELD(CblMediumResponse, KernelMediumResponse, LinearDamping);
 CBL_ASSERT_FIELD(CblMediumResponse, KernelMediumResponse, Density);
 CBL_ASSERT_FIELD(CblMediumResponse, KernelMediumResponse, DragCoefficient);
 CBL_ASSERT_FIELD(CblMediumResponse, KernelMediumResponse, Area);
+CBL_ASSERT_FIELD(CblMediumResponse, KernelMediumResponse, LiftCoefficient);
+CBL_ASSERT_FIELD(CblMediumResponse, KernelMediumResponse, DisplacedVolumeCubicMeters);
+CBL_ASSERT_FIELD(CblMediumResponse, KernelMediumResponse, StaticFriction);
+CBL_ASSERT_FIELD(CblMediumResponse, KernelMediumResponse, KineticFriction);
+CBL_ASSERT_FIELD(CblMediumResponse, KernelMediumResponse, TransitionSeconds);
 
 CBL_ASSERT_MIRROR(CblTickDelta, KernelTickDelta);
 CBL_ASSERT_FIELD(CblTickDelta, KernelTickDelta, Numerator);
@@ -379,7 +384,7 @@ CBL_ASSERT_FIELD(CblSupportFrame, KernelSupportFrame, Reserved3);
 
 CBL_ASSERT_MIRROR(CblSupportPolicy, KernelSupportPolicy);
 CBL_ASSERT_FIELD(CblSupportPolicy, KernelSupportPolicy, Reaction);
-CBL_ASSERT_FIELD(CblSupportPolicy, KernelSupportPolicy, Reserved0);
+CBL_ASSERT_FIELD(CblSupportPolicy, KernelSupportPolicy, NormalFromKinematics);
 CBL_ASSERT_FIELD(CblSupportPolicy, KernelSupportPolicy, MaxSlopeCosRaw);
 CBL_ASSERT_FIELD(CblSupportPolicy, KernelSupportPolicy, MaxStepHeight);
 CBL_ASSERT_FIELD(CblSupportPolicy, KernelSupportPolicy, SkinWidth);
@@ -401,6 +406,10 @@ CBL_ASSERT_FIELD(CblSupportContext, KernelSupportContext, HasActorVelocity);
 CBL_ASSERT_FIELD(CblSupportContext, KernelSupportContext, Reserved2);
 CBL_ASSERT_FIELD(CblSupportContext, KernelSupportContext, Reserved3);
 CBL_ASSERT_FIELD(CblSupportContext, KernelSupportContext, Reserved4);
+CBL_ASSERT_FIELD(CblSupportContext, KernelSupportContext, MaterialFrictionSecondaryCount);
+CBL_ASSERT_FIELD(CblSupportContext, KernelSupportContext, MaterialGrainAxisCount);
+CBL_ASSERT_FIELD(CblSupportContext, KernelSupportContext, MaterialFrictionSecondaryRaw);
+CBL_ASSERT_FIELD(CblSupportContext, KernelSupportContext, MaterialGrainAxisRaw);
 
 CBL_ASSERT_MIRROR(CblLocomotionTimeline, KernelLocomotionTimeline);
 CBL_ASSERT_FIELD(CblLocomotionTimeline, KernelLocomotionTimeline, WindupRaw);
@@ -433,12 +442,16 @@ CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, NormalX);
 CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, NormalY);
 CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, NormalZ);
 CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, FrictionRaw);
+CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, FrictionSecondaryRaw);
+CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, GrainAxisX);
+CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, GrainAxisY);
+CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, GrainAxisZ);
 CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, GateOpen);
 CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, Retained);
 CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, Reserved0);
 CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, NormalForceRaw);
 CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, FrictionForceRaw);
-CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, Reserved1);
+CBL_ASSERT_FIELD(CblBudgetPoint, KernelBudgetPoint, GeometryValid);
 
 CBL_ASSERT_MIRROR(CblTractionAccount, KernelTractionAccount);
 CBL_ASSERT_FIELD(CblTractionAccount, KernelTractionAccount, AvailableRaw);
@@ -520,6 +533,7 @@ CBL_ASSERT_ENVELOPE_FIELD(CblStepInput, KernelStepInput, State);
 CBL_ASSERT_ENVELOPE_FIELD(CblStepInput, KernelStepInput, Working);
 CBL_ASSERT_ENVELOPE_FIELD(CblStepInput, KernelStepInput, Delta);
 CBL_ASSERT_ENVELOPE_FIELD(CblStepInput, KernelStepInput, Impulse);
+CBL_ASSERT_ENVELOPE_FIELD(CblStepInput, KernelStepInput, SustainedImpulse);
 CBL_ASSERT_ENVELOPE_FIELD(CblStepInput, KernelStepInput, Medium);
 CBL_ASSERT_ENVELOPE_FIELD(CblStepInput, KernelStepInput, PowerBudgetWatts);
 CBL_ASSERT_ENVELOPE_FIELD(CblStepInput, KernelStepInput, StepIndex);
@@ -619,6 +633,7 @@ CBL_ASSERT_ENUM(CblSurfaceFlag_SupportCapable, Cbl::Kernel::Contacts::SurfaceFla
 
 CBL_ASSERT_ENUM(CblSupportReaction_None, Cbl::Kernel::Contacts::SupportReaction, None);
 CBL_ASSERT_ENUM(CblSupportReaction_Impulse, Cbl::Kernel::Contacts::SupportReaction, Impulse);
+CBL_ASSERT_ENUM(CblSupportReaction_Attract, Cbl::Kernel::Contacts::SupportReaction, Attract);
 
 CBL_ASSERT_ENUM(CblSupportQuality_Unsupported, Cbl::Kernel::Contacts::SupportQuality, Unsupported);
 CBL_ASSERT_ENUM(CblSupportQuality_Dynamic, Cbl::Kernel::Contacts::SupportQuality, Dynamic);
@@ -640,6 +655,7 @@ CBL_ASSERT_ENUM(CblSupportFlag_MissingActorVelocity, Cbl::Kernel::Contacts::Supp
 
 CBL_ASSERT_ENUM(CblBudgetModel_StaticallyDeterminate, Cbl::Kernel::Contacts::BudgetModel, StaticallyDeterminate);
 CBL_ASSERT_ENUM(CblBudgetModel_LoadShare, Cbl::Kernel::Contacts::BudgetModel, LoadShare);
+CBL_ASSERT_ENUM(CblBudgetModel_Equilibrium, Cbl::Kernel::Contacts::BudgetModel, Equilibrium);
 
 CBL_ASSERT_ENUM(CblBudgetFlag_None, Cbl::Kernel::Contacts::BudgetFlag, None);
 CBL_ASSERT_ENUM(CblBudgetFlag_IdentityFriction, Cbl::Kernel::Contacts::BudgetFlag, IdentityFriction);
@@ -651,6 +667,9 @@ CBL_ASSERT_ENUM(CblBudgetFlag_InvalidModel, Cbl::Kernel::Contacts::BudgetFlag, I
 CBL_ASSERT_ENUM(CblBudgetFlag_NoParticipants, Cbl::Kernel::Contacts::BudgetFlag, NoParticipants);
 CBL_ASSERT_ENUM(CblBudgetFlag_NotSupportCapable, Cbl::Kernel::Contacts::BudgetFlag, NotSupportCapable);
 CBL_ASSERT_ENUM(CblBudgetFlag_NormalRejected, Cbl::Kernel::Contacts::BudgetFlag, NormalRejected);
+CBL_ASSERT_ENUM(CblBudgetFlag_TractionUpperBound, Cbl::Kernel::Contacts::BudgetFlag, TractionUpperBound);
+CBL_ASSERT_ENUM(CblBudgetFlag_MaterialTableMissing, Cbl::Kernel::Contacts::BudgetFlag, MaterialTableMissing);
+CBL_ASSERT_ENUM(CblBudgetFlag_MaterialIndexOutOfRange, Cbl::Kernel::Contacts::BudgetFlag, MaterialIndexOutOfRange);
 
 CBL_ASSERT_ENUM(CblContactSolveFlag_None, Cbl::Kernel::Contacts::ContactSolveFlag, None);
 CBL_ASSERT_ENUM(CblContactSolveFlag_NoContacts, Cbl::Kernel::Contacts::ContactSolveFlag, NoContacts);
@@ -661,6 +680,8 @@ CBL_ASSERT_ENUM(CblContactSolveFlag_EnergyProjected, Cbl::Kernel::Contacts::Cont
 CBL_ASSERT_ENUM(CblContactSolveFlag_GateClosed, Cbl::Kernel::Contacts::ContactSolveFlag, GateClosed);
 CBL_ASSERT_ENUM(CblContactSolveFlag_NoSupportFrame, Cbl::Kernel::Contacts::ContactSolveFlag, NoSupportFrame);
 CBL_ASSERT_ENUM(CblContactSolveFlag_NonFiniteRejected, Cbl::Kernel::Contacts::ContactSolveFlag, NonFiniteRejected);
+CBL_ASSERT_ENUM(CblContactSolveFlag_EquilibriumActive, Cbl::Kernel::Contacts::ContactSolveFlag, EquilibriumActive);
+CBL_ASSERT_ENUM(CblContactSolveFlag_EquilibriumFallback, Cbl::Kernel::Contacts::ContactSolveFlag, EquilibriumFallback);
 
 CBL_ASSERT_ENUM(CblSnapshotFlag_None, Cbl::Kernel::Contacts::SnapshotFlag, None);
 CBL_ASSERT_ENUM(CblSnapshotFlag_Truncated, Cbl::Kernel::Contacts::SnapshotFlag, Truncated);

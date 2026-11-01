@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 namespace Cbl::Tests
 {
@@ -128,6 +129,16 @@ namespace Cbl::Tests
         const ForcedLedger ledger{ApplyForcedMomentum(pending, MakeState(0.0), StandardMass, StandardDelta)};
 
         EXPECT_TRUE(HasForcedFlag(ledger.Flags, ForcedFlag::NonFiniteRejected));
+        EXPECT_DOUBLE_EQ(ledger.AppliedImpulse.X, 0.0);
+    }
+
+    TEST(ForcedMomentum, NonFiniteDecayIsRejectedAndCleared)
+    {
+        ForcedMomentum pending{MakePending(160.0, std::numeric_limits<double>::quiet_NaN())};
+        const ForcedLedger ledger{ApplyForcedMomentum(pending, MakeState(0.0), StandardMass, StandardDelta)};
+
+        EXPECT_TRUE(HasForcedFlag(ledger.Flags, ForcedFlag::NonFiniteRejected));
+        EXPECT_DOUBLE_EQ(pending.Impulse.X, 0.0);
         EXPECT_DOUBLE_EQ(ledger.AppliedImpulse.X, 0.0);
     }
 

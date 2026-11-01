@@ -378,6 +378,39 @@ namespace Cbl::Host::Geometry
     };
 
     /**
+     * @brief 定向盒（OBB）查询形状：中心 + 逐轴半长（内核系、1/2^24 m）+ 姿态四元数。
+     *
+     * 盒在**自身局部系**里轴对齐，逐轴半长沿局部轴 X / Y / Z；姿态把局部轴映射到内核系，Q0.15
+     * 分量序 (x, y, z, w)。全零四元数视为单位（轴对齐盒），因此不想写朝向的调用方可以留空。
+     *
+     * 用途：逐骨骼子碰撞体（规范 §9.2 的 @c localShape @c Box）。脚部这类细长形状用盒比用球贴合，
+     * 但**必须带朝向**——脚骨一转，轴对齐的盒就不再贴脚。
+     */
+    struct RefOrientedBox
+    {
+        /** 盒心，1/2^24 m。 */
+        KernelRaw3 Center{};
+
+        /** 逐轴半长，1/2^24 m；非正视为退化（查询不产生接触）。 */
+        KernelRaw3 HalfExtents{};
+
+        /** 姿态 X，Q0.15。 */
+        std::int16_t OrientationX{0};
+
+        /** 姿态 Y，Q0.15。 */
+        std::int16_t OrientationY{0};
+
+        /** 姿态 Z，Q0.15。 */
+        std::int16_t OrientationZ{0};
+
+        /** 姿态 W，Q0.15；全零四元数回退为单位四元数。 */
+        std::int16_t OrientationW{0};
+    };
+
+    static_assert(Cbl::Kernel::Math::HasSizeAndAlign<RefOrientedBox, 56U, 8U>(),
+                  "定向盒查询形状必须是 56 字节，按 8 字节对齐");
+
+    /**
      * @brief 内核系两点的分量差。
      *
      * @return 分量差；整数溢出由调用方保证不发生（坐标量级远小于 @c int64 上限）。
@@ -536,6 +569,19 @@ namespace Cbl::Host::Geometry
                         RefContactBuffer& OutContacts) noexcept;
 
     /**
+     * @brief 定向盒（OBB）重叠查询：产出与所有基本操作的接触。
+     *
+     * 覆盖 AABB / 静态球 / 静态胶囊 / 三角汤；法线离开静态表面、指向盒（与 @ref OverlapSphere 同约定）。
+     * 胶囊按轴线采样成 @ref CapsuleSampleCount 个球处理，与 @ref OverlapCapsule 同一保守口径。
+     *
+     * @param InBox 定向盒查询形状；半长非正或姿态退化时按轴对齐盒处理。
+     * @param OutContacts 输出缓冲区；函数内先清零再写入。
+     */
+    void OverlapOrientedBox(const ReferenceWorld& InWorld,
+                            const RefOrientedBox& InBox,
+                            RefContactBuffer& OutContacts) noexcept;
+
+    /**
      * @brief 球对静态几何的解析扫掠。
      *
      * @param InFrom 起点球心，1/2^24 m。
@@ -571,6 +617,44 @@ namespace Cbl::Host::Geometry
                                                   const KernelRaw3& InToB,
                                                   std::int64_t InRadius) noexcept;
 
+    /**
+     * @brief 定向盒的外接球半径：把逐轴半长折算成一个包含整盒的球半径。
+     *
+     * 只用于**非 AABB 图元**（球 / 胶囊 / 三角汤）的回退扫掠：球包含盒 ⇒ 不漏检，代价是命中偏早。
+     * AABB 已由 @ref SweepOrientedBox 精确求解，不再经过这里。向上取整（宁大勿小）是与旧实现
+     * 逐位一致的保守口径。
+     *
+     * @param InHalfExtents 逐轴半长，1/2^24 m。
+     * @return 外接球半径，1/2^24 m；任一分量为负时按 0 参与平方和（结果仍是确定性的）。
+     */
+    [[nodiscard]] std::int64_t BoxCircumscribedSphereRadiusRaw(const KernelRaw3& InHalfExtents) noexcept;
+
+    /**
+     * @brief 平移的定向盒对静态几何的**精确**扫掠：盒 vs AABB 走扫掠 SAT，其余图元回退外接球。
+     *
+     * 盒在扫掠期间**只平移、不旋转**：半长与姿态取自 @p InBox（@c InBox.Center 是**起点**盒心），
+     * 终点盒心由 @p InTo 给出。对世界里的每个 AABB，在与 @ref OverlapOrientedBox **完全相同的 15 根
+     * 轴**（3 根盒轴 + 3 根世界轴 + 9 根叉积）上解区间：`x(t) = s + v·t`、`R = r_box + r_aabb`。
+     * 闭式、不迭代、确定性——轴序固定，平局按固定顺序裁决（先到先得）。
+     *
+     * 命中时刻 = 各轴上最大进入时刻（钳到 [0, 1]）；命中法线 = 取到该最大进入时刻的那根轴，方向
+     * 取与运动相对，使其指向盒（角色）。这是规范 §9.2 `localShape: Box` 的宿主实现口径，也是
+     * 规范 §9.3 包含层形状组用盒的前提。
+     *
+     * 球 / 胶囊（按轴线采样）与三角汤没有 OBB 解析式，回退到 @ref BoxCircumscribedSphereRadiusRaw
+     * 的外接球扫掠——这是**保守近似**，理由与边界写进
+     * [Docs/ImplementationNotes.md](../../../Docs/ImplementationNotes.md) §16。Demo 的静态世界全是 AABB，
+     * 因此参考场景不会触发这条回退。
+     *
+     * @param InBox 起点处的定向盒；半长任一非正时返回「未命中」（退化形状不产生扫掠），
+     *             姿态全零视为轴对齐盒。
+     * @param InTo 终点盒心，1/2^24 m。
+     * @return 宿主扫掠结果；未命中时 @c HasHit == 0。@c HitPoint 取静态 AABB 上离命中时刻盒心最近的点。
+     */
+    [[nodiscard]] Contacts::SweepHit SweepOrientedBox(const ReferenceWorld& InWorld,
+                                                      const RefOrientedBox& InBox,
+                                                      const KernelRaw3& InTo) noexcept;
+
     /** 探针批查询的统计。 */
     struct ProbeQueryReport
     {
@@ -589,7 +673,8 @@ namespace Cbl::Host::Geometry
      * 高速的关键路径）；补写的接触走与重叠完全相同的装配路径，因此材质、标志位与表面速度
      * 与重叠路径一致，@c PrimitiveId 也取被命中基本操作的稳定编号。
      *
-     * @param InBatch 探针批次；@c Role == @c Containment 或半径非正的请求被跳过。
+     * @param InBatch 探针批次；@c Role == @c Containment 或半径非正的请求被跳过——@c ContactProbe 与
+     *        @c Both 都写接触（规范 §9.2 role：@c Both 是一个子体两种查询，包含层的 Sweep 由宿主另行负责）。
      * @param InOutSnapshot 输出快照；函数内重置并置 @c SnapshotFlag::HasStableIds，
      *        @c Tick 保留调用方写入的值。
      * @return 请求数 / 写入数 / 丢弃数统计。

@@ -19,6 +19,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -104,8 +105,10 @@ namespace Cbl::Kernel::Bench
         {
             Backend::DemoHostCharacterConfig config{Backend::MakeDemoHostCharacterConfig(80.0)};
             config.ProbeCount = 4U;
+            // 躯干球用 @c Both：它既写接触，又充当包含层形状组的唯一凸体（规范 §9.3），
+            // 与 Demo 装配前的默认配置同口径，A-2 的几何扫掠数因此仍是 1 × 命令数。
             config.Probes[0].ProbeIndex = 0U;
-            config.Probes[0].Role = Contacts::ProbeRole::ContactProbe;
+            config.Probes[0].Role = Contacts::ProbeRole::Both;
             config.Probes[0].Kind = Contacts::ContactKind::Hip;
             config.Probes[0].Offset = Geometry::KernelRaw3{0, 0, 0};
             config.Probes[1].ProbeIndex = 1U;
@@ -119,6 +122,57 @@ namespace Cbl::Kernel::Bench
             config.Probes[3] = config.Probes[2];
             config.Probes[3].ProbeIndex = 3U;
             config.Probes[3].Kind = Contacts::ContactKind::FootHeel;
+            config.Solve.Budget.RequestedAcceleration = RequestedAcceleration;
+            return config;
+        }
+
+        /**
+         * @return **Demo 实机 @c stand 形状组**（规范 §9.3 的默认档）：1 个根固定躯干胶囊
+         *         + 4 个跟骨骼的趾 / 跟盒。装配走 @ref Backend::BuildDemoStandProbes——与
+         *         @c DemoRunner 和 @c Test/Demo/HostBackendTest.cpp 是**同一份实现**。
+         *
+         * 基准没有 glTF 资产，因此把 Demo 的实测拟合值硬编码进装配输入（与测试的
+         * @c MakeDemoStandInput 同源：模型空间盒心 / 半长取 @c DemoRunner 的「脚盒:」打印）。
+         * 基准也没有骨架，跟骨骼子体拿不到每帧姿态，后端按约定回落到 @ref DemoContactProbe::Offset
+         * ——装配函数已把**绑定姿势的状态相对偏移**写在那里。
+         */
+        [[nodiscard]] Backend::DemoHostCharacterConfig MakeStandGroupConfig() noexcept
+        {
+            // Demo @c stand 的实机拟合值（模型系、单位 m；见 DemoRunner 的「脚盒:」打印）。
+            constexpr double CenterX[4]{0.0995, 0.0988, -0.0995, -0.0988};
+            constexpr double CenterZ[4]{0.1606, 0.0129, 0.1606, 0.0129};
+            constexpr double BottomY[4]{0.00046, 0.00157, 0.00046, 0.00157};
+            constexpr double HalfX[4]{0.0558, 0.0562, 0.0558, 0.0562};
+            constexpr double HalfY[4]{0.0243, 0.0553, 0.0243, 0.0553};
+            constexpr double HalfZ[4]{0.0449, 0.1106, 0.0449, 0.1106};
+            constexpr std::int32_t BoneNodes[4]{54, 55, 59, 60};
+
+            // 与 DemoRunner 的 @c RawFromMeters 同一口径（先取整到 mm）。
+            const auto toRaw = [](double InMeters) noexcept -> std::int64_t
+            { return Geometry::RawLength(static_cast<std::int64_t>(std::llround(InMeters * 1000.0)), 1000); };
+
+            Backend::DemoStandAssemblyInput input{};
+            input.CapsuleRadiusMeters = 0.4;
+            input.CapsuleHalfHeightMeters = 0.515;
+            input.ModelOriginOffsetMeters = -0.915;
+            input.FootCount = 4U;
+            for (std::uint32_t index{0U}; index < 4U; ++index)
+            {
+                Backend::DemoFootSubBody& foot{input.Feet[index]};
+                foot.BoneNode = BoneNodes[index];
+                foot.Kind = ((index % 2U) == 0U) ? Contacts::ContactKind::FootToe : Contacts::ContactKind::FootHeel;
+                foot.HalfExtents = Geometry::KernelRaw3{toRaw(HalfX[index]), toRaw(HalfY[index]), toRaw(HalfZ[index])};
+                // 绑定姿势下骨骼局部空间 == 模型空间：基准没有骨架时两者同值。
+                const double centerY{BottomY[index] + HalfY[index]};
+                foot.LocalCenter = Geometry::KernelRaw3{toRaw(CenterX[index]), toRaw(centerY), toRaw(CenterZ[index])};
+                foot.ModelCenter = foot.LocalCenter;
+                foot.LocalRotationW = 32767;  // 单位四元数（基准无骨架，盒局部轴 = 模型轴）
+            }
+
+            Backend::DemoHostCharacterConfig config{Backend::MakeDemoHostCharacterConfig(80.0)};
+            (void)Backend::BuildDemoStandProbes(input, config);
+
+            // 与默认档同口径的主动加速声明（规范 §9.4 的牵引消耗源），闭环输入因此可比。
             config.Solve.Budget.RequestedAcceleration = RequestedAcceleration;
             return config;
         }
@@ -177,6 +231,28 @@ namespace Cbl::Kernel::Bench
             return world;
         }
 
+        /**
+         * @return 平地变体：一块无台阶 / 无障碍的大地面。
+         *
+         * 规范 §14.1 要求 A-2（碰撞查询与扫掠次数）在**平地与复杂地形分别测量**；@ref MakeWorld 是复杂
+         * 地形，本函数补上平地那一轮，其余闭环输入（60 Hz、600 步、主动加速 3 m/s²）完全一致。材质 0 的
+         * 摩擦取 0.90，与复杂地形第一段地面同值。
+         */
+        [[nodiscard]] Geometry::ReferenceWorld MakeFlatWorld() noexcept
+        {
+            Geometry::ReferenceWorld world{};
+            const std::int64_t half{Geometry::RawMeters(60)};
+            (void)Geometry::AddBox(world,
+                                   Geometry::KernelRaw3{-half, -half, -Geometry::RawMeters(1)},
+                                   Geometry::KernelRaw3{half, half, 0},
+                                   1U,
+                                   0U,
+                                   static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable));
+            (void)Geometry::SetMaterialFriction(
+                world, 0U, static_cast<std::uint16_t>(Cbl::Kernel::Math::QuantizeToRawBits(0.90, 32768.0, 0, 32767)));
+            return world;
+        }
+
         [[nodiscard]] Backend::DemoHostCharacter MakeCharacter() noexcept
         {
             Backend::DemoHostCharacter character{};
@@ -191,18 +267,31 @@ namespace Cbl::Kernel::Bench
     /**
      * @brief 宿主侧 A-1..A-4 基准。
      *
+     * @param InStandGroup 用 Demo 实机 @c stand 形状组（1 个包含体 + 4 个接触探针，见
+     *        @ref MakeStandGroupConfig）跑同一套闭环；false 时是默认的单包含体配置（@ref MakeConfig）。
+     * @param InFlatTerrain 用平地变体世界（@ref MakeFlatWorld）；false 时是复杂地形（@ref MakeWorld）。
+     *        规范 §14.1 要求 A-2 在平地与复杂地形**分别测量**。
      * @return 恒为 0：本基准是**可容忍失败的 smoke**，与 @c CBLKernelBenchContact 同一门槛纪律。
      */
-    int RunHostBackendBench()
+    int RunHostBackendBench(bool InStandGroup, bool InFlatTerrain)
     {
-        const Geometry::ReferenceWorld world{MakeWorld()};
-        const Backend::DemoHostCharacterConfig config{MakeConfig()};
+        const Geometry::ReferenceWorld world{InFlatTerrain ? MakeFlatWorld() : MakeWorld()};
+        const Backend::DemoHostCharacterConfig config{InStandGroup ? MakeStandGroupConfig() : MakeConfig()};
         Backend::DemoHostCharacter character{MakeCharacter()};
 
         Backend::DemoStepInput input{};
         input.World = world;
         input.PowerBudgetWatts = 1.0e9;
 
+        // 这一轮的身份：包含层档位（规范 §9.3）与地形（§14.1 A-2 的平地 / 复杂覆盖）。默认路径两项都不变。
+        std::uint32_t containmentShapes{0U};
+        for (std::uint32_t index = 0U; index < config.ProbeCount; ++index)
+        {
+            containmentShapes += Backend::IsDemoContainmentProbe(config.Probes[index]) ? 1U : 0U;
+        }
+        std::printf("BENCH host.config=%s\n", InStandGroup ? "demo-stand-1-shape" : "default-single-shape");
+        std::printf("BENCH host.terrain=%s\n", InFlatTerrain ? "flat" : "complex");
+        std::printf("BENCH host.containment_shapes=%u\n", static_cast<unsigned>(containmentShapes));
         std::printf("BENCH host.probes_per_actor=%u\n", static_cast<unsigned>(config.ProbeCount));
         std::printf("BENCH host.p0_budget_ms_per_actor_tick=%.4f\n", P0BudgetMsPerActorTick);
         std::printf("BENCH host.steps=%u\n", static_cast<unsigned>(MeasureSteps));
@@ -211,6 +300,7 @@ namespace Cbl::Kernel::Bench
         samples.reserve(MeasureSteps);
 
         std::uint32_t sweeps{0U};
+        std::uint32_t sweepCommands{0U};
         std::uint32_t queries{0U};
         std::uint32_t contacts{0U};
         std::uint64_t allocatedBytes{0U};
@@ -231,7 +321,10 @@ namespace Cbl::Kernel::Bench
                 if (InRecord)
                 {
                     samples.push_back(std::chrono::duration<double, std::milli>(end - start).count());
-                    sweeps += result.SweepCount;
+                    // A-2 的"扫掠次数"按**几何扫掠**计（每个包含层形状 × 每条 Slide 命令）；同时记录内核
+                    // 账本口径的命令数，两者在单形状配置下相等、在形状组下差 N 倍。
+                    sweeps += result.ShapeSweepCount;
+                    sweepCommands += result.SweepCount;
                     queries += config.ProbeCount;
                     contacts += result.ContactCount;
                     allocatedBytes += HostBenchStats::AllocatedBytes;
@@ -257,6 +350,12 @@ namespace Cbl::Kernel::Bench
         std::printf("BENCH host.a1_ratio_to_p0=%.3f\n", medianMs / P0BudgetMsPerActorTick);
         std::printf("BENCH host.a2_queries_per_frame=%.2f\n", static_cast<double>(queries) / steps);
         std::printf("BENCH host.a2_sweeps_per_frame=%.2f\n", static_cast<double>(sweeps) / steps);
+        std::printf("BENCH host.a2_sweep_commands_per_frame=%.2f\n", static_cast<double>(sweepCommands) / steps);
+        // 规范 §14.1 A-2 的形状组口径：几何扫掠 / 命令，等于包含体数（Demo stand = 5）。命令数为 0 时
+        // 输出 0，不做除零。
+        const double sweepsPerCommand{
+            (sweepCommands > 0U) ? (static_cast<double>(sweeps) / static_cast<double>(sweepCommands)) : 0.0};
+        std::printf("BENCH host.a2_sweeps_per_command=%.2f\n", sweepsPerCommand);
         std::printf("BENCH host.a3_allocated_bytes_per_move=%.2f\n", static_cast<double>(allocatedBytes) / steps);
         std::printf("BENCH host.a4_probes_per_frame=%.2f\n", static_cast<double>(queries) / steps);
         std::printf("BENCH host.a4_contacts_per_frame=%.2f\n", static_cast<double>(contacts) / steps);

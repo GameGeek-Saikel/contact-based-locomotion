@@ -31,6 +31,9 @@ CTestTestfile.cmake
 CPackConfig.cmake
 CPackSourceConfig.cmake
 Testing/
+# 文档目录里也有 Testing/ 子目录；不要把它当作 CMake 构建产物忽略。
+!Docs/Testing/
+!Docs/Testing/**
 _deps/
 install/
 compile_commands.json

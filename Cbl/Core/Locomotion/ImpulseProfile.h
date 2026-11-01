@@ -179,16 +179,22 @@ namespace Cbl::Kernel::Locomotion
     /**
      * @brief 地面加速的设计包络（规范 §8.3）。
      *
+     * §8.3 的力包络是 @c F(v) = clamp(F_max, m·(v_target − v)/dt)；除以质量即
+     * @c a(v) = min(F_max/m, (v_target − v)/dt)。@c v_target 项必须**除以步长**：它给出的是
+     * 「在 @p InDeltaSeconds 内补齐目标速度差所需的加速度」；不除 dt 得到的是速度差、量纲不符。
+     *
      * @param InProfile 档位。
      * @param InVelocity 当前速度，单位 m/s。
      * @param InIntentDir 意图方向（单位向量）。
      * @param InMassKilograms 质量，单位 kg。
+     * @param InDeltaSeconds 步长，单位 s；非正或非有限时 @c v_target 项无意义，返回 0。
      * @return 期望加速度，单位 m/s²，方向沿 @p InIntentDir，大小由 @c F_max 与 @c v_target 共同钳制。
      */
     [[nodiscard]] double ComputeGroundAcceleration(const ImpulseProfile& InProfile,
                                                    const Physics::VelocityVector& InVelocity,
                                                    const Physics::VelocityVector& InIntentDir,
-                                                   double InMassKilograms) noexcept;
+                                                   double InMassKilograms,
+                                                   double InDeltaSeconds) noexcept;
 
     /**
      * @brief 把「牵引混合后的可用加速度」折算成主动冲量（规范 §9.6）。

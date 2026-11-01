@@ -9,8 +9,11 @@
 
 #include <Asset/GltfLoader.h>
 
-#include <cstring>
 #include <cstdio>
+#include <cstring>
+#include <string>
+#include <utility>
+#include <vector>
 
 // cgltf 是第三方单头库：整体屏蔽其告警，避免污染本项目的 /W4 /WX 警告门禁。
 #if defined(_MSC_VER)
@@ -590,5 +593,74 @@ namespace Cbl::Demo::Asset
 
         cgltf_free(Data);
         return Loaded;
+    }
+
+    bool LoadAnimationSupplement(const char* InFilePath, GltfAsset& InOutAsset) noexcept
+    {
+        if ((InFilePath == nullptr) || InOutAsset.NodeNames.empty())
+        {
+            return false;
+        }
+
+        cgltf_data* Data{ParseGltf(InFilePath)};
+        if (Data == nullptr)
+        {
+            return false;
+        }
+
+        GltfAsset supplement{};
+        LoadNodeHierarchy(*Data, supplement);
+        LoadAnimations(*Data, supplement);
+
+        std::vector<std::string> sourceNames{std::move(supplement.NodeNames)};
+        std::uint32_t mergedCount{0U};
+        for (AnimationClip& sourceClip : supplement.Animations)
+        {
+            AnimationClip clip{};
+            clip.Name = sourceClip.Name;
+            clip.Duration = sourceClip.Duration;
+            clip.Channels.reserve(sourceClip.Channels.size());
+            for (const AnimationChannel& sourceChannel : sourceClip.Channels)
+            {
+                if ((sourceChannel.TargetNode < 0) ||
+                    (static_cast<std::size_t>(sourceChannel.TargetNode) >= sourceNames.size()))
+                {
+                    continue;
+                }
+                const std::string& nodeName{sourceNames[static_cast<std::size_t>(sourceChannel.TargetNode)]};
+                const int32_t target{InOutAsset.FindNode(nodeName.c_str())};
+                if (target < 0)
+                {
+                    continue;
+                }
+                AnimationChannel channel{sourceChannel};
+                channel.TargetNode = target;
+                clip.Channels.push_back(std::move(channel));
+            }
+            if (clip.Channels.empty())
+            {
+                continue;
+            }
+
+            const int32_t existing{InOutAsset.FindAnimation(clip.Name.c_str())};
+            if (existing >= 0)
+            {
+                InOutAsset.Animations[static_cast<std::size_t>(existing)] = std::move(clip);
+            }
+            else
+            {
+                InOutAsset.Animations.push_back(std::move(clip));
+            }
+            ++mergedCount;
+        }
+
+        cgltf_free(Data);
+        if (mergedCount == 0U)
+        {
+            std::fprintf(stderr, "GltfLoader: 补充资产没有可合并的动画：%s\n", InFilePath);
+            return false;
+        }
+        std::printf("GltfLoader: 合并 %u 个补充动画：%s\n", mergedCount, InFilePath);
+        return true;
     }
 }  // namespace Cbl::Demo::Asset

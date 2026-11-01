@@ -62,10 +62,18 @@ namespace Cbl::Kernel::Locomotion
     double ComputeGroundAcceleration(const ImpulseProfile& InProfile,
                                      const Physics::VelocityVector& InVelocity,
                                      const Physics::VelocityVector& InIntentDir,
-                                     double InMassKilograms) noexcept
+                                     double InMassKilograms,
+                                     double InDeltaSeconds) noexcept
     {
         if (!IsFinite(InMassKilograms) || !(InMassKilograms > 0.0) || !IsFinite(InProfile.FMaxNewtons) ||
             !(InProfile.FMaxNewtons > 0.0))
+        {
+            return 0.0;
+        }
+
+        // 步长是 v_target 项的除数：a(v) = min(F_max/m, (v_target − v)/dt)（规范 §8.3）。
+        // 步长非正或非有限时该项无意义，返回 0，而不是猜一个替代量纲。
+        if (!IsFinite(InDeltaSeconds) || !(InDeltaSeconds > 0.0))
         {
             return 0.0;
         }
@@ -83,13 +91,14 @@ namespace Cbl::Kernel::Locomotion
         {
             const double speedAlongIntent{(InVelocity.X * direction.X) + (InVelocity.Y * direction.Y) +
                                           (InVelocity.Z * direction.Z)};
-            const double exempt{InProfile.VTargetMps - speedAlongIntent};
-            if (!(exempt > 0.0))
+            // 在 dt 内补齐速度差所需的加速度。旧实现漏了这次除法，返回的是速度差（量纲错误），
+            // 使包络恒被 v_target 钳到 v_target·dt 的量级——见 Docs/ImplementationNotes.md 的实现缺陷记录。
+            const double targetAcceleration{(InProfile.VTargetMps - speedAlongIntent) / InDeltaSeconds};
+            if (!(targetAcceleration > 0.0))
             {
                 return 0.0;
             }
-            // F = clamp(F_max, m·(v_target − v)/dt)：dt 在调用方，因此在加速度域取两个上界的较小者。
-            return (forceLimitAcceleration < exempt) ? forceLimitAcceleration : exempt;
+            return (forceLimitAcceleration < targetAcceleration) ? forceLimitAcceleration : targetAcceleration;
         }
 
         return forceLimitAcceleration;
@@ -186,9 +195,11 @@ namespace Cbl::Kernel::Locomotion
             }
         }
 
-        // @c ComputeGroundAcceleration 已经含 @c F_max 上限与 @c v_target 帽，因此这里只按蓄力量缩放，
-        // 再折算成冲量 @c J = a·m·dt。蓄力量必须先再乘一次：设计曲线是 @c Δv = charge·v_target。
-        const double acceleration{ComputeGroundAcceleration(InProfile, InVelocity, direction, InMassKilograms)};
+        // @c ComputeGroundAcceleration 已经含 @c F_max 上限与 @c v_target 帽（并已按 dt 折算成加速度），
+        // 因此这里只按蓄力量缩放，再折算成冲量 @c J = a·m·dt。蓄力量必须先再乘一次：设计曲线是
+        // @c Δv = charge·v_target。
+        const double acceleration{
+            ComputeGroundAcceleration(InProfile, InVelocity, direction, InMassKilograms, InDeltaSeconds)};
         if (!(acceleration > 0.0))
         {
             return release;

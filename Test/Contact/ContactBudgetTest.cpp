@@ -15,6 +15,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <type_traits>
@@ -75,16 +76,16 @@ namespace Cbl::Tests
 
     TEST(ContactBudgetContract, LayoutIsFrozen)
     {
-        static_assert(sizeof(BudgetPoint) == 56U);
+        static_assert(sizeof(BudgetPoint) == 64U);
         static_assert(sizeof(TractionAccount) == 32U);
-        static_assert(sizeof(ContactBudget) == 1848U);
+        static_assert(sizeof(ContactBudget) == 2104U);
         static_assert(sizeof(ContactBudgetConfig) == 56U);
         static_assert(alignof(ContactBudget) == 8U);
         static_assert(MaxBudgetPoints == 32U);
         static_assert(std::is_trivially_copyable_v<ContactBudget>);
         static_assert(std::is_standard_layout_v<ContactBudget>);
 
-        EXPECT_EQ(sizeof(BudgetPoint), 56U);
+        EXPECT_EQ(sizeof(BudgetPoint), 64U);
         EXPECT_EQ(offsetof(BudgetPoint, Key), 0U);
         EXPECT_EQ(offsetof(BudgetPoint, PointX), 8U);
         EXPECT_EQ(offsetof(BudgetPoint, NormalX), 32U);
@@ -92,6 +93,8 @@ namespace Cbl::Tests
         EXPECT_EQ(offsetof(BudgetPoint, GateOpen), 40U);
         EXPECT_EQ(offsetof(BudgetPoint, NormalForceRaw), 44U);
         EXPECT_EQ(offsetof(BudgetPoint, FrictionForceRaw), 48U);
+        EXPECT_EQ(offsetof(BudgetPoint, FrictionSecondaryRaw), 56U);
+        EXPECT_EQ(offsetof(BudgetPoint, GrainAxisX), 58U);
         EXPECT_EQ(offsetof(ContactBudget, Points), 56U);
         EXPECT_EQ(offsetof(ContactBudget, Traction), 24U);
         EXPECT_EQ(offsetof(ContactBudget, Flags), 20U);
@@ -132,8 +135,14 @@ namespace Cbl::Tests
         EXPECT_LE(budget.TractionForceRaw, budget.TotalForceRaw);
     }
 
-    // StaticallyDeterminate：每点承担全重，N_total = C·m·g。
-    TEST(ContactBudget, StaticallyDeterminateGivesEachPointFullWeight)
+    // StaticallyDeterminate：载荷分布**静不定**，但它**不再改变 N_k**——两个模型给出同一口径
+    // ΣN_k = m·g·cosθ（规范 §9.4），因此该模型只置 TractionUpperBound 诊断位。
+    //
+    // **修正记录（vNext Stage 1）**：本用例原名 `StaticallyDeterminateGivesEachPointFullWeight`，
+    // 断言"每点承担全重、N_total = C·m·g"。那违反平衡（ΣN 是体重的 C 倍），等于把"法向托底过量
+    // C 倍 + 摩擦容量虚高 C 倍"锁成期望行为——这是 D-2 长期未被发现的直接原因。
+    // 见 Docs/ImplementationNotes.md §29 与 Docs/ContractGaps.md 第 27 条。
+    TEST(ContactBudget, StaticallyDeterminateSharesWeightAndFlagsItself)
     {
         ContactList list{FlatContacts(4U)};
         CollisionSnapshot snapshot{};
@@ -145,14 +154,105 @@ namespace Cbl::Tests
         ASSERT_TRUE(BuildContactBudget(
             MakeInput(snapshot, snapshot, policy, context, BudgetModel::StaticallyDeterminate), budget));
 
-        const std::int32_t perPoint{QuantizeForceRaw(StandardMass * StandardGravity)};
+        const std::int32_t total{QuantizeForceRaw(StandardMass * StandardGravity)};
         EXPECT_EQ(budget.ParticipantCount, 4U);
-        EXPECT_EQ(budget.TotalForceRaw, 4 * perPoint);
+        // ΣN_k = m·g·cosθ；平地 cosθ = 1 ⇒ 等于 m·g，**不是** C·m·g。
+        EXPECT_EQ(budget.TotalForceRaw, total);
+        std::int32_t sum{0};
         for (std::uint32_t index = 0U; index < 4U; ++index)
         {
-            EXPECT_EQ(budget.Points[index].NormalForceRaw, perPoint) << "index=" << index;
+            sum += budget.Points[index].NormalForceRaw;
         }
-        EXPECT_NEAR(DequantizeForceRaw(budget.Points[0].NormalForceRaw), 784.8, 1.0 / 1024.0);
+        EXPECT_EQ(sum, total);
+        EXPECT_TRUE(HasBudgetFlag(budget.Flags, BudgetFlag::TractionUpperBound));
+    }
+
+    // vNext Stage 1（**S17** 与 **S15 的载荷半边**）：@c N_k 必须携带坡度余弦。
+    //
+    // 旧实现取 @c N_k = m·g（或 m·g/C），**没有投影到接触法线**，于是锥容量变成 @c mu·m·g 而非
+    // @c mu·m·g·cos(theta)，站 / 滑判据退化为 @c sin(theta) <= mu（μ = 0.9 时 64.16°，正确值 41.99°）。
+    // 修正后 @c N_k = m·g·cos(theta)·s_k，判据恢复为 @c tan(theta) <= mu。
+    TEST(ContactBudget, NormalLoadCarriesTheCosineOfTheSlopeAngle)
+    {
+        constexpr double kPi{3.14159265358979323846};
+        const double angles[] = {0.0, 10.0, 26.5651, 45.0, 60.0};
+        for (const double degrees : angles)
+        {
+            const double theta{degrees * kPi / 180.0};
+            ContactList list{MakeFlatPlane(std::sin(theta), 0.0, std::cos(theta), 1U, 2097152)};
+            CollisionSnapshot snapshot{};
+            WriteSnapshotSegment(snapshot, HarnessActor, list);
+
+            ContactBudget budget{};
+            ASSERT_TRUE(BuildContactBudget(
+                MakeInput(snapshot, snapshot, ImmediatePolicy(), NeutralContext(), BudgetModel::LoadShare), budget));
+            ASSERT_EQ(budget.ParticipantCount, 1U);
+
+            // 容差要容纳两层量化：力 1/2^10 N，以及**法线的 Q0.15**（1/32768 ≈ 3e-5 相对量，
+            // 在 m·g ≈ 784.8 N 上约 0.024 N）。2/1024 N 只够覆盖力量子，不够覆盖法线量子。
+            const double expected{StandardMass * StandardGravity * std::cos(theta)};
+            EXPECT_NEAR(DequantizeForceRaw(budget.Points[0].NormalForceRaw), expected, 0.1) << "theta=" << degrees;
+        }
+
+        // **平地恰好性（S17）**：法线 = (0,0,32767) 时 @c cos(theta) 恰好为 1.0（除法归一化精确），
+        // 因此 @c N_k 与"不含 cos(theta) 的旧口径"**逐位相同**——旧口径即"等分 + 余数按 ContactKey
+        // 升序补前 r 个点"。这条断言与 LoadShareSplitsWeightAndKeepsSumExact 一起构成平地回归锁。
+        ContactList flat{FlatContacts(3U)};
+        CollisionSnapshot flatSnapshot{};
+        WriteSnapshotSegment(flatSnapshot, HarnessActor, flat);
+        ContactBudget flatBudget{};
+        ASSERT_TRUE(BuildContactBudget(
+            MakeInput(flatSnapshot, flatSnapshot, ImmediatePolicy(), NeutralContext(), BudgetModel::LoadShare),
+            flatBudget));
+        const std::int32_t total{QuantizeForceRaw(StandardMass * StandardGravity)};
+        EXPECT_EQ(flatBudget.Points[0].NormalForceRaw, (total / 3) + 1);
+        EXPECT_EQ(flatBudget.Points[1].NormalForceRaw, total / 3);
+        EXPECT_EQ(flatBudget.Points[2].NormalForceRaw, total / 3);
+        EXPECT_EQ(flatBudget.TotalForceRaw, total);
+    }
+
+    // vNext Stage 1（**S15**）：**站 / 滑的翻转点必须落在摩擦角 @c atan(mu) 上**。
+    //
+    // 判据（规范 §9.4）：锥容量 @c Sum(mu_k·N_k) 与每步重力切向冲量 @c m·g·sin(theta)·dt 的大小关系。
+    // 两边同除 @c dt 后是力的比较：@c mu·m·g·cos(theta) >= m·g·sin(theta)  ⟺  @c tan(theta) <= mu。
+    TEST(ContactBudget, StandOrSlideFlipsAtTheFrictionAngle)
+    {
+        constexpr double kPi{3.14159265358979323846};
+        constexpr double mu{0.5};
+        const std::uint16_t table[1]{static_cast<std::uint16_t>(mu * 32768.0)};  // Q0.15
+        Contacts::SupportContext context{};
+        context.MaterialFrictionCount = 1U;
+        context.MaterialFrictionRaw = table;
+
+        const auto holds = [&context](double InDegrees) -> bool
+        {
+            const double theta{InDegrees * kPi / 180.0};
+            ContactList list{MakeFlatPlane(std::sin(theta), 0.0, std::cos(theta), 4U, 2097152)};
+            CollisionSnapshot snapshot{};
+            WriteSnapshotSegment(snapshot, HarnessActor, list);
+            ContactBudget budget{};
+            if (!BuildContactBudget(MakeInput(snapshot, snapshot, ImmediatePolicy(), context, BudgetModel::LoadShare),
+                                    budget))
+            {
+                return false;
+            }
+            const double cone{DequantizeForceRaw(budget.TractionForceRaw)};
+            const double required{StandardMass * StandardGravity * std::sin(theta)};
+            return cone >= required;
+        };
+
+        const double critical{std::atan(mu) * 180.0 / kPi};  // ≈ 26.5651°
+        EXPECT_TRUE(holds(critical - 5.0)) << "21.57° 应站得住";
+        EXPECT_TRUE(holds(critical - 0.5)) << "26.07° 应站得住";
+        EXPECT_FALSE(holds(critical + 0.5)) << "27.07° 应下滑";
+        EXPECT_FALSE(holds(critical + 5.0)) << "31.57° 应下滑";
+        EXPECT_FALSE(holds(45.0)) << "45° 应下滑（tan 45° = 1 > mu）";
+        EXPECT_FALSE(holds(60.0)) << "60° 应下滑";
+
+        // **反例锁**：修正前的判据是 sin(theta) <= mu，在 μ = 0.5 时临界角会是 30°。
+        // 若 N_k 漏掉 cos(theta)，上一条 26.07° 的断言就会失败——这就是本用例的防回归作用。
+        const double wrongCritical{std::asin(mu) * 180.0 / kPi};  // ≈ 30°
+        EXPECT_GT(wrongCritical - critical, 3.0) << "正确与错误判据的临界角必须可区分";
     }
 
     // 迟滞：参与集的变化需要两帧确认。
