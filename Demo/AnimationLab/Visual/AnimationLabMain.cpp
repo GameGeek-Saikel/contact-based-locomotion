@@ -105,6 +105,11 @@ namespace
         bool CameraSteering{false};
         bool CameraSpinProbe{false};
         bool ForeAftProbe{false};
+        bool ContinuousProbe{false};
+        bool Native8Probe{false};
+        bool OppositeProbe{false};
+        /** 默认启用 8 方向连续混合；--no-continuous 回到单片段 MM。 */
+        bool Continuous{true};
         bool CostProbe{false};
         bool AutoWalk{false};
         bool AutoSpin{false};
@@ -120,7 +125,8 @@ namespace
         bool RootMotionAssets{false};
         bool NoRootMotionTurns{false};
         bool FullScene{false};
-        bool DiagonalClips{false};
+        /** 原生 8 向 Walk 默认进入搜索；--no-diagonal 可回退 4 cardinal A/B。 */
+        bool DiagonalClips{true};
         bool MotionMatching{true};
         bool DrawTrajectory{true};
         std::uint32_t Seed{1U};
@@ -199,6 +205,9 @@ namespace
         /** 相机快速旋转后的短暂冻结计时；冻结期间控制帧不追视角，角色保持走向。 */
         float ControlFreezeTimer{0.0F};
         float LastViewYaw{0.0F};
+        /** 模拟量输入（forward, right）；游戏手柄左摇杆或连续方向探针使用。 */
+        glm::vec2 AnalogInput{};
+        bool AnalogValid{false};
         /** 上一 tick 是否有移动输入；用于在按下 WASD 的沿上立即请求一次搜索。 */
         bool PreviousMoveInput{false};
         /** 停止输入后已经把 Walk→Idle 的搜索请求发出去，避免每 tick 重复取消过渡。 */
@@ -206,6 +215,13 @@ namespace
         Math::Vec3 DesiredVelocity{0.0F, 0.0F, 0.0F};
         /** 本 tick 是否有 WASD 输入；用于区分“站立转身”和“移动中转向”。 */
         bool HasMoveInput{false};
+        /** 相反键同时按住时以最后按下的键为准（键盘不能像摇杆一样自然过零）。 */
+        bool PrevW{false};
+        bool PrevA{false};
+        bool PrevS{false};
+        bool PrevD{false};
+        std::int8_t LateralKey{0};
+        std::int8_t ForwardKey{0};
         /** 站立小角度转向的脊柱/颈/头 twist，脚和骨盆不动。 */
         float UpperBodyYaw{0.0F};
         bool UpperBodyTurnActive{true};
@@ -855,8 +871,50 @@ namespace
                       float InDeltaSeconds,
                       const LabMoveConfig& InConfig) noexcept
     {
-        const float forwardInput{(InKeys[SDL_SCANCODE_W] ? 1.0F : 0.0F) - (InKeys[SDL_SCANCODE_S] ? 1.0F : 0.0F)};
-        const float rightInput{(InKeys[SDL_SCANCODE_D] ? 1.0F : 0.0F) - (InKeys[SDL_SCANCODE_A] ? 1.0F : 0.0F)};
+        const bool keyW{InKeys[SDL_SCANCODE_W]};
+        const bool keyA{InKeys[SDL_SCANCODE_A]};
+        const bool keyS{InKeys[SDL_SCANCODE_S]};
+        const bool keyD{InKeys[SDL_SCANCODE_D]};
+        if (keyW && !InOutState.PrevW)
+        {
+            InOutState.ForwardKey = 1;
+        }
+        if (keyS && !InOutState.PrevS)
+        {
+            InOutState.ForwardKey = -1;
+        }
+        if (keyA && !InOutState.PrevA)
+        {
+            InOutState.LateralKey = -1;
+        }
+        if (keyD && !InOutState.PrevD)
+        {
+            InOutState.LateralKey = 1;
+        }
+        if (!keyW && !keyS)
+        {
+            InOutState.ForwardKey = 0;
+        }
+        if (!keyA && !keyD)
+        {
+            InOutState.LateralKey = 0;
+        }
+        // 相反方向键同时按住时取最后按下的一侧，避免 W+D 按 A 的过渡帧变成纯 W
+        // （WD→WA 会先经过 W），也避免 A/D、W/S 对按直接抵消成零。
+        float forwardInput{(keyW && keyS) ? static_cast<float>(InOutState.ForwardKey)
+                                          : ((keyW ? 1.0F : 0.0F) - (keyS ? 1.0F : 0.0F))};
+        float rightInput{(keyA && keyD) ? static_cast<float>(InOutState.LateralKey)
+                                        : ((keyD ? 1.0F : 0.0F) - (keyA ? 1.0F : 0.0F))};
+        InOutState.PrevW = keyW;
+        InOutState.PrevA = keyA;
+        InOutState.PrevS = keyS;
+        InOutState.PrevD = keyD;
+        if (InOutState.AnalogValid)
+        {
+            // 游戏手柄左摇杆：x = 右，y = 前；幅度保留为模拟量速度。
+            forwardInput = std::clamp(InOutState.AnalogInput.x, -1.0F, 1.0F);
+            rightInput = std::clamp(InOutState.AnalogInput.y, -1.0F, 1.0F);
+        }
 
         // 用控制帧而不是原始视角；相机可以继续自由绕角色转，但输入方向不会瞬变。
         const Math::Vec3 cameraForward{std::sin(InOutState.ControlYaw), 0.0F, std::cos(InOutState.ControlYaw)};
@@ -2038,6 +2096,10 @@ namespace
                     "  --camera-steer (keep steering while the camera spins)\n"
                     "  --camera-spin-probe\n"
                     "  --fore-aft-probe\n"
+                    "  --continuous-probe\n"
+                    "  --native-8-probe\n"
+                    "  --opposite-probe\n"
+                    "  --no-continuous (single-clip MM; default is 8-way continuous blend)\n"
                     "  --cost-probe\n"
                     "  --spin\n"
                     "  --turn-probe\n"
@@ -2053,7 +2115,8 @@ namespace
                     "  --rm (requires --mm)\n"
                     "  --no-rm-turn\n"
                     "  --scene flat|full\n"
-                    "  --diagonal\n"
+                    "  --diagonal (native 8-way Walk search; default)\n"
+                    "  --no-diagonal (4-cardinal Walk search A/B)\n"
                     "  --seed N\n"
                     "  --no-mm\n"
                     "  --no-trajectory\n"
@@ -2155,6 +2218,26 @@ namespace
                 OutOptions.ForeAftProbe = true;
                 continue;
             }
+            if (std::strcmp(argument, "--continuous-probe") == 0)
+            {
+                OutOptions.ContinuousProbe = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--native-8-probe") == 0)
+            {
+                OutOptions.Native8Probe = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--opposite-probe") == 0)
+            {
+                OutOptions.OppositeProbe = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--no-continuous") == 0)
+            {
+                OutOptions.Continuous = false;
+                continue;
+            }
             if (std::strcmp(argument, "--cost-probe") == 0)
             {
                 OutOptions.CostProbe = true;
@@ -2249,6 +2332,11 @@ namespace
                 OutOptions.DiagonalClips = true;
                 continue;
             }
+            if (std::strcmp(argument, "--no-diagonal") == 0)
+            {
+                OutOptions.DiagonalClips = false;
+                continue;
+            }
             if (std::strcmp(argument, "--mm") == 0)
             {
                 OutOptions.MotionMatching = true;
@@ -2298,6 +2386,66 @@ namespace
         }
         (void)std::fclose(stream);
         return true;
+    }
+
+    /**
+     * @brief 从数据库解析 8 个方向 Walk 循环，配置运行时连续方向混合。
+     *
+     * 方向约定：0=前，+45°=左前，+90°=左，+180°=后，-90°=右；与 UAL 的
+     * Walk_Fwd/Fwd_L/.../Fwd_R 命名一致。缺失任一片段时关闭混合并打印。
+     */
+    [[nodiscard]] bool ConfigureContinuousLocomotion(LabApp& InOutApp, bool InEnabled)
+    {
+        if (!InOutApp.MotionMatchingReady)
+        {
+            return false;
+        }
+        if (!InEnabled)
+        {
+            InOutApp.MotionRuntime.SetLocomotionBlend(Anim::LocomotionBlendConfig{});
+            return true;
+        }
+        constexpr std::array<const char*, 8> Names{"Walk_Fwd_Loop",
+                                                   "Walk_Fwd_L_Loop",
+                                                   "Walk_L_Loop",
+                                                   "Walk_Bwd_L_Loop",
+                                                   "Walk_Bwd_Loop",
+                                                   "Walk_Bwd_R_Loop",
+                                                   "Walk_R_Loop",
+                                                   "Walk_Fwd_R_Loop"};
+        const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+        Anim::LocomotionBlendConfig config{};
+        config.Enabled = true;
+        config.MinSpeedMps = 0.0F;
+        constexpr float StepRadians{3.141592653589793F / 4.0F};
+        for (std::size_t index{0U}; index < Names.size(); ++index)
+        {
+            std::uint32_t clipIndex{0U};
+            bool found{false};
+            for (std::size_t clip{0U}; clip < database.Clips.size(); ++clip)
+            {
+                if (database.Clips[clip].Name == Names[index])
+                {
+                    clipIndex = static_cast<std::uint32_t>(clip);
+                    found = true;
+                    break;
+                }
+            }
+            if (!found)
+            {
+                std::fprintf(stderr, "continuous locomotion: missing clip %s\n", Names[index]);
+                config.Enabled = false;
+                break;
+            }
+            config.ClipIndices[index] = clipIndex;
+            config.DirectionsRadians[index] = static_cast<float>(index) * StepRadians;
+        }
+        InOutApp.MotionRuntime.SetLocomotionBlend(config);
+        if (config.Enabled)
+        {
+            std::printf("continuous locomotion enabled: 8-way walk blend\n");
+        }
+        return config.Enabled;
     }
 
     [[nodiscard]] std::string ResolveModelPath(const Options& InOptions) noexcept
@@ -2527,6 +2675,8 @@ namespace
         bool PivotLock{false};
         bool FullScene{false};
         bool Inertialization{true};
+        /** 旧日志没有 continuous 键，默认按单片段回放；新日志显式写 0/1。 */
+        bool Continuous{false};
         float FixedDeltaSeconds{1.0F / 60.0F};
     };
 
@@ -2615,6 +2765,7 @@ namespace
         std::fprintf(InFile, "# pivot_lock=%d\n", InHeader.PivotLock ? 1 : 0);
         std::fprintf(InFile, "# scene=%s\n", InHeader.FullScene ? "full" : "flat");
         std::fprintf(InFile, "# inertialization=%d\n", InHeader.Inertialization ? 1 : 0);
+        std::fprintf(InFile, "# continuous=%d\n", InHeader.Continuous ? 1 : 0);
         std::fprintf(InFile, "# fixed_dt=%.9g\n", static_cast<double>(InHeader.FixedDeltaSeconds));
         if (InAutomatic)
         {
@@ -3036,6 +3187,10 @@ namespace
                 {
                     OutHeader.Inertialization = (text == "1");
                 }
+                else if (key == "continuous")
+                {
+                    OutHeader.Continuous = (text == "1");
+                }
                 else if (key == "fixed_dt")
                 {
                     const float value{std::strtof(text.c_str(), nullptr)};
@@ -3115,6 +3270,7 @@ namespace
         InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InHeader.Diagonal, InHeader.RootMotion));
+        (void)ConfigureContinuousLocomotion(InOutApp, InHeader.Continuous);
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
         Scene::Camera camera{};
@@ -3261,6 +3417,7 @@ namespace
         recorder.Header.SupplementPath = InOutApp.SupplementPath;
         recorder.Header.MotionMatching = true;
         recorder.Header.RootMotion = InOutApp.RootMotionDriven;
+        recorder.Header.Continuous = false;
         recorder.Header.FixedDeltaSeconds = DeltaSeconds;
 
         InOutApp.Movement = LabMoveState{};
@@ -4690,6 +4847,342 @@ namespace
     }
 
     /**
+     * @brief 键盘对按/快速反向探针：复现 WD→WA 的 A/D 重叠，以及 W/S、A/D 快速来回。
+     *
+     * 期望：A 在 D 仍按住时按下，输入立即变为 WA（不是 W），动画连续扫过对角；
+     * W/S、A/D 反向时速度过零但连续层不退出，主片段保持 Walk，不出现 Idle/Bwd/Turn 乱跳。
+     */
+    [[nodiscard]] bool RunOppositeProbe(LabApp& InOutApp) noexcept
+    {
+        constexpr float DeltaSeconds{1.0F / 60.0F};
+        constexpr float Pi{3.141592653589793F};
+        Scene::Camera camera{};
+        camera.SetDistance(5.5F);
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        camera.SetTarget({0.0F, 1.0F, 0.0F});
+        const Math::Vec3 initialView{camera.GetForwardDirection()};
+        InOutApp.Movement = LabMoveState{};
+        InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
+        InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
+        InOutApp.Movement.ControlValid = true;
+        InOutApp.Turn = LabTurnState{};
+        ResetPivot(InOutApp);
+        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(true, InOutApp.RootMotionDriven));
+        if (!ConfigureContinuousLocomotion(InOutApp, true))
+        {
+            return false;
+        }
+        InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+        InOutApp.Player.SetTime(0.0F);
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp.RootMotionDriven)};
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        const auto tick = [&]()
+        {
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            camera.SetTarget(
+                {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+        };
+        const auto localDirection = [&]()
+        {
+            const Math::Vec3 forward{std::sin(InOutApp.Movement.Yaw), 0.0F, std::cos(InOutApp.Movement.Yaw)};
+            const Math::Vec3 right{-std::cos(InOutApp.Movement.Yaw), 0.0F, std::sin(InOutApp.Movement.Yaw)};
+            const Math::Vec3 left{-right.x, 0.0F, -right.z};
+            const Math::Vec3 velocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+            return std::atan2(glm::dot(velocity, left), glm::dot(velocity, forward));
+        };
+        LabMotionMetrics metrics{};
+        metrics.Reset();
+        // 1) WD 稳定后，在 D 仍按住时按 A：输入应立即变为 WA，而不是经过 W。
+        keys[SDL_SCANCODE_W] = true;
+        keys[SDL_SCANCODE_D] = true;
+        for (std::uint32_t index{0U}; index < 45U; ++index)
+        {
+            tick();
+        }
+        keys[SDL_SCANCODE_A] = true;
+        for (std::uint32_t index{0U}; index < 30U; ++index)
+        {
+            tick();
+        }
+        const float pairDirection{localDirection()};
+        const float pairError{std::fabs(std::remainder(pairDirection - (Pi / 4.0F), 2.0F * Pi))};
+        keys[SDL_SCANCODE_D] = false;
+        std::uint32_t totalTicks{0U};
+        std::uint32_t walkTicks{0U};
+        std::uint32_t blendTicks{0U};
+        std::uint32_t clipSwitches{0U};
+        std::string previousClip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+        for (std::uint32_t index{0U}; index < 45U; ++index)
+        {
+            tick();
+            metrics.Sample(InOutApp, DeltaSeconds);
+            ++totalTicks;
+            const std::string clip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+            walkTicks += (clip.find("Walk") != std::string::npos) ? 1U : 0U;
+            blendTicks += InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery) ? 1U : 0U;
+            clipSwitches += (clip != previousClip) ? 1U : 0U;
+            previousClip = clip;
+        }
+        // 2) W/S 快速来回：速度会过零，连续层必须保持 Walk 主片段。
+        keys[SDL_SCANCODE_A] = false;
+        for (std::uint32_t cycle{0U}; cycle < 6U; ++cycle)
+        {
+            keys[SDL_SCANCODE_W] = (cycle % 2U) == 0U;
+            keys[SDL_SCANCODE_S] = (cycle % 2U) != 0U;
+            for (std::uint32_t index{0U}; index < 15U; ++index)
+            {
+                tick();
+                metrics.Sample(InOutApp, DeltaSeconds);
+                ++totalTicks;
+                const std::string clip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+                walkTicks += (clip.find("Walk") != std::string::npos) ? 1U : 0U;
+                blendTicks += InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery) ? 1U : 0U;
+                clipSwitches += (clip != previousClip) ? 1U : 0U;
+                previousClip = clip;
+            }
+        }
+        // 3) A/D 快速来回：横向过零同样不能掉回 Idle/搜索。
+        keys[SDL_SCANCODE_W] = false;
+        keys[SDL_SCANCODE_S] = false;
+        for (std::uint32_t cycle{0U}; cycle < 6U; ++cycle)
+        {
+            keys[SDL_SCANCODE_A] = (cycle % 2U) == 0U;
+            keys[SDL_SCANCODE_D] = (cycle % 2U) != 0U;
+            for (std::uint32_t index{0U}; index < 15U; ++index)
+            {
+                tick();
+                metrics.Sample(InOutApp, DeltaSeconds);
+                ++totalTicks;
+                const std::string clip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+                walkTicks += (clip.find("Walk") != std::string::npos) ? 1U : 0U;
+                blendTicks += InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery) ? 1U : 0U;
+                clipSwitches += (clip != previousClip) ? 1U : 0U;
+                previousClip = clip;
+            }
+        }
+        const float walkRatio{(totalTicks > 0U) ? (static_cast<float>(walkTicks) / static_cast<float>(totalTicks))
+                                                : 0.0F};
+        const float blendRatio{(totalTicks > 0U) ? (static_cast<float>(blendTicks) / static_cast<float>(totalTicks))
+                                                 : 0.0F};
+        const bool pairOk{pairError < 0.20F};
+        const bool walkOk{walkRatio > 0.95F};
+        const bool blendOk{blendRatio > 0.90F};
+        const bool switchOk{clipSwitches <= 1U};
+        const bool stepOk{metrics.MaxJointStepMeters < 0.12F};
+        const bool ok{InOutApp.MotionMatchingReady && pairOk && walkOk && blendOk && switchOk && stepOk};
+        std::printf("OPPOSITE_STATS pairDir=%.1f pairError=%.3f walkRatio=%.3f blendRatio=%.3f "
+                    "clipSwitches=%u maxJointStep=%.4f\n",
+                    static_cast<double>(pairDirection * 57.2957795F),
+                    static_cast<double>(pairError),
+                    static_cast<double>(walkRatio),
+                    static_cast<double>(blendRatio),
+                    clipSwitches,
+                    static_cast<double>(metrics.MaxJointStepMeters));
+        std::printf("%s\n", ok ? "OPPOSITE_OK" : "OPPOSITE_FAIL");
+        return ok;
+    }
+
+    /**
+     * @brief 原生 8 向探针：连续层关闭，8 个方向输入应分别选中各自的 UAL2 原生 Walk 片段。
+     *
+     * 这是“原生 8 向”基线：不插值、不混合，只验证搜索/标签/方向代价确实把
+     * Fwd/Fwd_L/L/.../Fwd_R 八个 authored loop 都选出来。
+     */
+    [[nodiscard]] bool RunNative8Probe(LabApp& InOutApp) noexcept
+    {
+        constexpr float DeltaSeconds{1.0F / 60.0F};
+        constexpr float Pi{3.141592653589793F};
+        constexpr std::array<const char*, 8> Expected{"Walk_Fwd_Loop",
+                                                      "Walk_Fwd_L_Loop",
+                                                      "Walk_L_Loop",
+                                                      "Walk_Bwd_L_Loop",
+                                                      "Walk_Bwd_Loop",
+                                                      "Walk_Bwd_R_Loop",
+                                                      "Walk_R_Loop",
+                                                      "Walk_Fwd_R_Loop"};
+        Scene::Camera camera{};
+        camera.SetDistance(5.5F);
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        camera.SetTarget({0.0F, 1.0F, 0.0F});
+        const Math::Vec3 initialView{camera.GetForwardDirection()};
+        InOutApp.Movement = LabMoveState{};
+        InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
+        InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
+        InOutApp.Movement.ControlValid = true;
+        InOutApp.Turn = LabTurnState{};
+        ResetPivot(InOutApp);
+        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(true, InOutApp.RootMotionDriven));
+        (void)ConfigureContinuousLocomotion(InOutApp, false);
+        InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+        InOutApp.Player.SetTime(0.0F);
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp.RootMotionDriven)};
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        const auto tick = [&]()
+        {
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            camera.SetTarget(
+                {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+        };
+        std::uint32_t matches{0U};
+        for (std::uint32_t index{0U}; index < Expected.size(); ++index)
+        {
+            const float angle{static_cast<float>(index) * (Pi / 4.0F)};
+            InOutApp.Movement.AnalogInput = {std::cos(angle), -std::sin(angle)};
+            InOutApp.Movement.AnalogValid = true;
+            for (std::uint32_t settle{0U}; settle < 60U; ++settle)
+            {
+                tick();
+            }
+            const std::string actual{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+            const bool match{actual == Expected[index]};
+            matches += match ? 1U : 0U;
+            std::printf("NATIVE8 angle=%u expected=%s actual=%s %s\n",
+                        index * 45U,
+                        Expected[index],
+                        actual.c_str(),
+                        match ? "ok" : "FAIL");
+        }
+        InOutApp.Movement.AnalogValid = false;
+        const bool ok{InOutApp.MotionMatchingReady && (matches == Expected.size())};
+        std::printf("NATIVE8_STATS checked=%zu matches=%u\n", Expected.size(), matches);
+        std::printf("%s\n", ok ? "NATIVE8_OK" : "NATIVE8_FAIL");
+        return ok;
+    }
+
+    /**
+     * @brief 连续方向探针：模拟手柄左摇杆以 15° 步进扫 360°，验证 8 段混合覆盖所有角度。
+     *
+     * 每个角度保持 0.75 s，检查速度方向跟随输入、主片段仍是 Walk、连续混合激活；
+     * 同时记录整个扫描的关节步长，防止方向插值在 45° 边界出现尖峰。
+     */
+    [[nodiscard]] bool RunContinuousProbe(LabApp& InOutApp) noexcept
+    {
+        constexpr float DeltaSeconds{1.0F / 60.0F};
+        constexpr float Pi{3.141592653589793F};
+        constexpr std::uint32_t AngleCount{24U};
+        constexpr std::uint32_t SettleTicks{45U};
+        Scene::Camera camera{};
+        camera.SetDistance(5.5F);
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        camera.SetTarget({0.0F, 1.0F, 0.0F});
+        const Math::Vec3 initialView{camera.GetForwardDirection()};
+        InOutApp.Movement = LabMoveState{};
+        InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
+        InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
+        InOutApp.Movement.ControlValid = true;
+        InOutApp.Turn = LabTurnState{};
+        ResetPivot(InOutApp);
+        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(true, InOutApp.RootMotionDriven));
+        InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+        InOutApp.Player.SetTime(0.0F);
+        if (!ConfigureContinuousLocomotion(InOutApp, true))
+        {
+            std::printf("CONTINUOUS_STATS missing 8-way walk clips\n");
+            std::printf("CONTINUOUS_FAIL\n");
+            return false;
+        }
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp.RootMotionDriven)};
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        const auto tick = [&]()
+        {
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            camera.SetTarget(
+                {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+        };
+        LabMotionMetrics metrics{};
+        metrics.Reset();
+        float maxAngleError{0.0F};
+        std::uint32_t totalTicks{0U};
+        std::uint32_t walkTicks{0U};
+        std::uint32_t blendTicks{0U};
+        for (std::uint32_t angleIndex{0U}; angleIndex < AngleCount; ++angleIndex)
+        {
+            const float angle{static_cast<float>(angleIndex) * (2.0F * Pi / static_cast<float>(AngleCount))};
+            InOutApp.Movement.AnalogInput = {std::cos(angle), -std::sin(angle)};
+            InOutApp.Movement.AnalogValid = true;
+            for (std::uint32_t settle{0U}; settle < SettleTicks; ++settle)
+            {
+                tick();
+                metrics.Sample(InOutApp, DeltaSeconds);
+                ++totalTicks;
+                const std::string clip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+                walkTicks += (clip.find("Walk") != std::string::npos) ? 1U : 0U;
+                blendTicks += InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery) ? 1U : 0U;
+            }
+            const Math::Vec3 forward{std::sin(InOutApp.Movement.Yaw), 0.0F, std::cos(InOutApp.Movement.Yaw)};
+            const Math::Vec3 right{-std::cos(InOutApp.Movement.Yaw), 0.0F, std::sin(InOutApp.Movement.Yaw)};
+            const Math::Vec3 left{-right.x, 0.0F, -right.z};
+            const Math::Vec3 velocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+            const float localAngle{std::atan2(glm::dot(velocity, left), glm::dot(velocity, forward))};
+            const float error{std::fabs(std::remainder(localAngle - angle, 2.0F * Pi))};
+            maxAngleError = std::max(maxAngleError, error);
+        }
+        // 用户场景：WD(-45°) 直接切 WA(+45°)。方向应沿 8 段连续扫过
+        // Fwd_R→Fwd→Fwd_L，不能先做整体 pose crossfade 到 W、再跳到 WA。
+        const float wdAngle{7.0F * Pi / 4.0F};
+        const float waAngle{Pi / 4.0F};
+        InOutApp.Movement.AnalogInput = {std::cos(wdAngle), -std::sin(wdAngle)};
+        InOutApp.Movement.AnalogValid = true;
+        for (std::uint32_t settle{0U}; settle < 30U; ++settle)
+        {
+            tick();
+            metrics.Sample(InOutApp, DeltaSeconds);
+            ++totalTicks;
+            const std::string clip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+            walkTicks += (clip.find("Walk") != std::string::npos) ? 1U : 0U;
+            blendTicks += InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery) ? 1U : 0U;
+        }
+        InOutApp.Movement.AnalogInput = {std::cos(waAngle), -std::sin(waAngle)};
+        for (std::uint32_t settle{0U}; settle < SettleTicks; ++settle)
+        {
+            tick();
+            metrics.Sample(InOutApp, DeltaSeconds);
+            ++totalTicks;
+            const std::string clip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+            walkTicks += (clip.find("Walk") != std::string::npos) ? 1U : 0U;
+            blendTicks += InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery) ? 1U : 0U;
+        }
+        {
+            const Math::Vec3 forward{std::sin(InOutApp.Movement.Yaw), 0.0F, std::cos(InOutApp.Movement.Yaw)};
+            const Math::Vec3 right{-std::cos(InOutApp.Movement.Yaw), 0.0F, std::sin(InOutApp.Movement.Yaw)};
+            const Math::Vec3 left{-right.x, 0.0F, -right.z};
+            const Math::Vec3 velocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+            const float localAngle{std::atan2(glm::dot(velocity, left), glm::dot(velocity, forward))};
+            maxAngleError = std::max(maxAngleError, std::fabs(std::remainder(localAngle - waAngle, 2.0F * Pi)));
+        }
+        // 再做一次 W→S 级别的 135° 跳变，确认大角度也只是快速扫过原生方向。
+        InOutApp.Movement.AnalogInput = {std::cos(Pi), -std::sin(Pi)};
+        for (std::uint32_t settle{0U}; settle < SettleTicks; ++settle)
+        {
+            tick();
+            metrics.Sample(InOutApp, DeltaSeconds);
+            ++totalTicks;
+            const std::string clip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+            walkTicks += (clip.find("Walk") != std::string::npos) ? 1U : 0U;
+            blendTicks += InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery) ? 1U : 0U;
+        }
+        InOutApp.Movement.AnalogValid = false;
+        const float walkRatio{(totalTicks > 0U) ? (static_cast<float>(walkTicks) / static_cast<float>(totalTicks))
+                                                : 0.0F};
+        const float blendRatio{(totalTicks > 0U) ? (static_cast<float>(blendTicks) / static_cast<float>(totalTicks))
+                                                 : 0.0F};
+        const bool angleOk{maxAngleError < 0.17F};
+        const bool walkOk{walkRatio > 0.95F};
+        const bool blendOk{blendRatio > 0.90F};
+        const bool stepOk{metrics.MaxJointStepMeters < 0.12F};
+        const bool ok{InOutApp.MotionMatchingReady && angleOk && walkOk && blendOk && stepOk};
+        std::printf("CONTINUOUS_STATS angles=%u maxAngleError=%.3f walkRatio=%.3f blendRatio=%.3f "
+                    "maxJointStep=%.4f\n",
+                    AngleCount,
+                    static_cast<double>(maxAngleError),
+                    static_cast<double>(walkRatio),
+                    static_cast<double>(blendRatio),
+                    static_cast<double>(metrics.MaxJointStepMeters));
+        std::printf("%s\n", ok ? "CONTINUOUS_OK" : "CONTINUOUS_FAIL");
+        return ok;
+    }
+
+    /**
      * @brief 前后/左右切换探针：W→S 应直接减速倒退（Walk_Bwd），W→A 直接侧移（Walk_L）。
      *
      * 旧实现把速度方向按 2.5 rad/s 旋转，满速 W→S 会扫一个半径 0.48 m 的半圆，
@@ -5404,9 +5897,27 @@ int main(int argc, char** argv)
     {
         return RunForeAftProbe(app) ? 0 : 3;
     }
+    if (options.ContinuousProbe)
+    {
+        return RunContinuousProbe(app) ? 0 : 3;
+    }
+    if (options.Native8Probe)
+    {
+        return RunNative8Probe(app) ? 0 : 3;
+    }
+    if (options.OppositeProbe)
+    {
+        return RunOppositeProbe(app) ? 0 : 3;
+    }
     if (options.Headless)
     {
         return RunHeadless(app, options) ? 0 : 1;
+    }
+
+    const bool continuousEnabled{ConfigureContinuousLocomotion(app, options.Continuous)};
+    if (!continuousEnabled && options.Continuous)
+    {
+        std::fprintf(stderr, "continuous locomotion unavailable; using single-clip gait\n");
     }
 
     Core::WindowConfig windowConfig{};
@@ -5466,6 +5977,7 @@ int main(int argc, char** argv)
     recorder.Header.PivotLock = options.PivotLock;
     recorder.Header.FullScene = options.FullScene;
     recorder.Header.Inertialization = gUseInertialization;
+    recorder.Header.Continuous = continuousEnabled;
     recorder.Header.FixedDeltaSeconds = options.FixedDeltaSeconds;
     std::string savedRecordingPath{};
     std::uint64_t savedRecordingUntilMs{0U};
@@ -5518,6 +6030,23 @@ int main(int argc, char** argv)
                 "F9 only flushes and copies the CSV path\n");
     (void)std::fflush(stdout);
 
+    // 手柄左摇杆直接映射为连续方向/速度，驱动 8 段 Walk 混合；无手柄时退回键盘。
+    SDL_Gamepad* gamepad{nullptr};
+    const auto openFirstGamepad = [&gamepad]() noexcept
+    {
+        int count{0};
+        SDL_JoystickID* ids{SDL_GetGamepads(&count)};
+        if (ids != nullptr)
+        {
+            if (count > 0)
+            {
+                gamepad = SDL_OpenGamepad(ids[0]);
+            }
+            SDL_free(ids);
+        }
+    };
+    openFirstGamepad();
+
     bool running{true};
     float accumulator{0.0F};
     int32_t renderedFrames{0};
@@ -5567,6 +6096,21 @@ int main(int argc, char** argv)
             {
                 camera.Zoom(1.0F + (event.wheel.y * 0.10F));
             }
+            else if (event.type == SDL_EVENT_GAMEPAD_ADDED)
+            {
+                if (gamepad == nullptr)
+                {
+                    gamepad = SDL_OpenGamepad(event.gdevice.which);
+                }
+            }
+            else if (event.type == SDL_EVENT_GAMEPAD_REMOVED)
+            {
+                if ((gamepad != nullptr) && (SDL_GetGamepadID(gamepad) == event.gdevice.which))
+                {
+                    SDL_CloseGamepad(gamepad);
+                    gamepad = nullptr;
+                }
+            }
         }
 
         const std::uint64_t now{SDL_GetPerformanceCounter()};
@@ -5599,6 +6143,24 @@ int main(int argc, char** argv)
             const float bodyYaw{std::atan2(initialView.x, initialView.z)};
             const float targetView{bodyYaw + (Pi * 0.5F)};
             camera.SetOrbitAngles(-(targetView + (Pi * 0.5F)), 0.0F);
+        }
+        bool analogValid{false};
+        glm::vec2 analogInput{0.0F, 0.0F};
+        if (gamepad != nullptr)
+        {
+            constexpr float AxisMax{32767.0F};
+            const float forward{-static_cast<float>(SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTY)) / AxisMax};
+            const float right{static_cast<float>(SDL_GetGamepadAxis(gamepad, SDL_GAMEPAD_AXIS_LEFTX)) / AxisMax};
+            if (((forward * forward) + (right * right)) > 0.04F)
+            {
+                analogValid = true;
+                analogInput = {forward, right};
+            }
+        }
+        app.Movement.AnalogValid = analogValid;
+        if (analogValid)
+        {
+            app.Movement.AnalogInput = analogInput;
         }
         const bool* keys{options.AutoTurn ? autoTurnKeys.data()
                                           : (options.AutoSpin ? autoSpinKeys.data()
@@ -5708,6 +6270,12 @@ int main(int argc, char** argv)
         {
             running = false;
         }
+    }
+
+    if (gamepad != nullptr)
+    {
+        SDL_CloseGamepad(gamepad);
+        gamepad = nullptr;
     }
 
     // 正常退出时写 final summary 并关流；CSV 已经逐 tick 落盘，杀进程也不会丢整段。

@@ -38,6 +38,12 @@ namespace Cbl::Anim
 
         void SetLod(std::uint32_t InLodLevel) noexcept;
 
+        /** 配置连续方向混合（数据库片段索引 + 局部方向）；传默认值可关闭。 */
+        void SetLocomotionBlend(const LocomotionBlendConfig& InConfig) noexcept;
+
+        /** 当前片段/查询是否应走连续方向混合（Walk、速度足够、无 turn 请求）。 */
+        [[nodiscard]] bool IsContinuousLocomotionActive(const MotionQuery& InQuery) const noexcept;
+
         /** 以固定物理步推进；InQuery 的支撑面必须已转换到模型空间。 */
         void Tick(const MotionQuery& InQuery, float InDeltaSeconds) noexcept;
 
@@ -68,6 +74,8 @@ namespace Cbl::Anim
 
     private:
         [[nodiscard]] bool SampleFrame(std::uint32_t InFrame, float InAlpha, Pose& OutPose) const noexcept;
+
+        [[nodiscard]] bool BuildContinuousLocomotionPose(const MotionQuery& InQuery, Pose& OutPose) noexcept;
 
         void AdvanceFrame(float InDeltaSeconds, float InPlaybackScale) noexcept;
 
@@ -116,6 +124,9 @@ namespace Cbl::Anim
         bool WasGrounded{false};
         bool TransitionStartedThisTick{false};
         bool ForceSwitch{false};
+        /** 连续方向混合的平滑方向（弧度，0=前，左正）；避免输入跳变直接打到姿态。 */
+        float LocomotionBlendAngle{0.0F};
+        bool LocomotionBlendAngleValid{false};
         std::uint32_t PreviousFrameIndex{0U};
     };
 }  // namespace Cbl::Anim

@@ -193,6 +193,50 @@ namespace Cbl::Anim
         Config.LodLevel = std::min(InLodLevel, 3U);
     }
 
+    void MotionRuntime::SetLocomotionBlend(const LocomotionBlendConfig& InConfig) noexcept
+    {
+        Config.LocomotionBlend = InConfig;
+        LocomotionBlendAngle = 0.0F;
+        LocomotionBlendAngleValid = false;
+    }
+
+    bool MotionRuntime::IsContinuousLocomotionActive(const MotionQuery& InQuery) const noexcept
+    {
+        const LocomotionBlendConfig& blend{Config.LocomotionBlend};
+        if (!blend.Enabled || Database.Clips.empty())
+        {
+            return false;
+        }
+        const MotionFrame* frame{CurrentFrame()};
+        if ((frame == nullptr) || !HasTag(frame->Tags, ClipTag::Walk))
+        {
+            return false;
+        }
+        if ((InQuery.Flags & MotionQueryFlagLocomotion) == 0U)
+        {
+            return false;
+        }
+        constexpr std::uint32_t turnFlags{MotionQueryFlagTurnLeft | MotionQueryFlagTurnRight | MotionQueryFlagTurn90 |
+                                          MotionQueryFlagTurn180};
+        if ((InQuery.Flags & turnFlags) != 0U)
+        {
+            return false;
+        }
+        const float speed{Length(Vec3{InQuery.Velocity.X, 0.0F, InQuery.Velocity.Z})};
+        if (speed < blend.MinSpeedMps)
+        {
+            return false;
+        }
+        for (const std::uint32_t clipIndex : blend.ClipIndices)
+        {
+            if ((clipIndex >= Database.Clips.size()) || (Database.Clips[clipIndex].FrameCount == 0U))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     const MotionFrame* MotionRuntime::CurrentFrame() const noexcept
     {
         return Database.GetFrame(CurrentFrameIndex);
@@ -299,6 +343,139 @@ namespace Cbl::Anim
         AdvanceFrameAt(CurrentFrameIndex, FrameAlpha, InDeltaSeconds, InPlaybackScale);
     }
 
+    /**
+     * @brief 用当前 Walk 片段的归一化相位采样 8 个方向循环，按局部速度方向插值。
+     *
+     * 只替换动画姿态；当前 frame 仍作为状态/脚相/根 delta 的主参考。方向段用
+     * smoothstep，避免在 45° 边界上姿态速度出现折角。
+     */
+    bool MotionRuntime::BuildContinuousLocomotionPose(const MotionQuery& InQuery, Pose& OutPose) noexcept
+    {
+        const MotionFrame* frame{CurrentFrame()};
+        if (frame == nullptr)
+        {
+            return false;
+        }
+        const LocomotionBlendConfig& blend{Config.LocomotionBlend};
+        const ClipInfo& primaryClip{Database.Clips[frame->ClipIndex]};
+        const float primaryTime{frame->Time + (FrameAlpha / std::max(Database.FrameRate, 1.0F))};
+        const float phase{primaryClip.Duration > 1.0e-5F ? (primaryTime / primaryClip.Duration) : 0.0F};
+        const float wrappedPhase{phase - std::floor(phase)};
+
+        Vec3 direction{InQuery.Velocity};
+        if (!blend.UseVelocity)
+        {
+            const TrajectorySample& sample{InQuery.Trajectory[0]};
+            direction = Vec3{sample.Direction.X, 0.0F, sample.Direction.Y};
+        }
+        constexpr float TwoPi{6.283185307179586F};
+        if (LengthSquared(direction) >= 1.0e-6F)
+        {
+            const float yaw{InQuery.Yaw};
+            const Vec3 forward{std::sin(yaw), 0.0F, std::cos(yaw)};
+            const Vec3 right{-std::cos(yaw), 0.0F, std::sin(yaw)};
+            const float forwardDot{Dot(direction, forward)};
+            const float leftDot{-Dot(direction, right)};
+            float targetAngle{std::atan2(leftDot, forwardDot)};
+            if (targetAngle < 0.0F)
+            {
+                targetAngle += TwoPi;
+            }
+            if (!LocomotionBlendAngleValid)
+            {
+                LocomotionBlendAngle = targetAngle;
+                LocomotionBlendAngleValid = true;
+            }
+            else
+            {
+                const float targetDelta{std::remainder(targetAngle - LocomotionBlendAngle, TwoPi)};
+                // 小角度用小速率保持姿态平稳；90°/180° 键位跳变则按额外角度加速，
+                // 让 8 段权重真正扫过中间的原生方向，而不是做一个整体 pose crossfade。
+                constexpr float SmallAngle{0.2617993878F};  // 15°
+                const float extraAngle{std::max(0.0F, std::fabs(targetDelta) - SmallAngle)};
+                const float rate{std::min(Config.LocomotionBlend.MaxDirectionRateRadPerSec +
+                                              (Config.LocomotionBlend.DirectionRateGain * extraAngle),
+                                          Config.LocomotionBlend.MaxDirectionRateLimitRadPerSec)};
+                const float maxStep{rate * std::max(InQuery.DeltaSeconds, 0.0F)};
+                LocomotionBlendAngle += (maxStep > 0.0F) ? std::clamp(targetDelta, -maxStep, maxStep) : targetDelta;
+                LocomotionBlendAngle = std::remainder(LocomotionBlendAngle, TwoPi);
+                if (LocomotionBlendAngle < 0.0F)
+                {
+                    LocomotionBlendAngle += TwoPi;
+                }
+            }
+        }
+        else if (!LocomotionBlendAngleValid)
+        {
+            // 速度为 0 且还没建立过方向（刚起步第一帧）：先回到单片段目标。
+            return false;
+        }
+        // 速度为 0 时保留上一方向，继续用同一组 8 段权重；不要在 W/S、A/D 反向过零时
+        // 重置方向或让搜索接管，否则会出现 Idle/Bwd/Turn 乱跳。
+        const float angle{LocomotionBlendAngle};
+        std::uint32_t lower{0U};
+        for (std::uint32_t index{1U}; index < blend.DirectionsRadians.size(); ++index)
+        {
+            if (blend.DirectionsRadians[index] <= angle)
+            {
+                lower = index;
+            }
+        }
+        const std::uint32_t upper{(lower + 1U) % blend.DirectionsRadians.size()};
+        float lowerAngle{blend.DirectionsRadians[lower]};
+        float upperAngle{blend.DirectionsRadians[upper]};
+        if (upperAngle <= lowerAngle)
+        {
+            upperAngle += TwoPi;
+        }
+        float adjustedAngle{angle};
+        if (adjustedAngle < lowerAngle)
+        {
+            adjustedAngle += TwoPi;
+        }
+        float t{Clamp((adjustedAngle - lowerAngle) / std::max(upperAngle - lowerAngle, 1.0e-5F), 0.0F, 1.0F)};
+        t = t * t * (3.0F - (2.0F * t));
+
+        const auto sampleClip = [this, wrappedPhase](std::uint32_t InClipIndex, Pose& OutSampled) noexcept
+        {
+            const ClipInfo& clip{Database.Clips[InClipIndex]};
+            if (clip.FrameCount == 0U)
+            {
+                return false;
+            }
+            const float position{wrappedPhase * static_cast<float>(clip.FrameCount)};
+            const float alpha{position - std::floor(position)};
+            const std::uint32_t local{static_cast<std::uint32_t>(std::floor(position)) % clip.FrameCount};
+            return SampleFrame(clip.FirstFrame + local, alpha, OutSampled);
+        };
+        Pose lowerPose{};
+        Pose upperPose{};
+        if (!sampleClip(blend.ClipIndices[lower], lowerPose) || !sampleClip(blend.ClipIndices[upper], upperPose))
+        {
+            return false;
+        }
+        OutPose.Local.resize(Database.SkeletonData.Joints.size());
+        const std::size_t joints{
+            std::min({lowerPose.Local.size(), upperPose.Local.size(), Database.SkeletonData.Joints.size()})};
+        for (std::size_t joint{0U}; joint < Database.SkeletonData.Joints.size(); ++joint)
+        {
+            if (joint < joints)
+            {
+                const Transform& a{lowerPose.Local[joint]};
+                const Transform& b{upperPose.Local[joint]};
+                OutPose.Local[joint].Translation = Lerp(a.Translation, b.Translation, t);
+                OutPose.Local[joint].Rotation = Slerp(a.Rotation, b.Rotation, t);
+                OutPose.Local[joint].Scale = Lerp(a.Scale, b.Scale, t);
+            }
+            else
+            {
+                OutPose.Local[joint] = Transform{};
+            }
+        }
+        OutPose.ComputeGlobals(Database.SkeletonData);
+        return OutPose.IsValid(Database.SkeletonData.Joints.size());
+    }
+
     void MotionRuntime::RequestSearch() noexcept
     {
         SearchCooldown = 0U;
@@ -371,9 +548,12 @@ namespace Cbl::Anim
         SearchAccumulator += delta;
         bool switched{false};
         bool clipChanged{false};
+        // 连续 walk 时方向由 8 段混合覆盖，不需要在 Walk 片段之间反复搜索/重开过渡。
+        // 停步/转向查询会清掉 locomotion 标志，仍走正常搜索。
+        const bool continuousLocomotion{IsContinuousLocomotionActive(InQuery)};
         const float searchPeriod{1.0F / std::max(Config.SearchRateHz, 1.0F)};
-        if (!BlendActive && !skipSearchForTurn && (Config.LodLevel < 2U) && (SearchCooldown == 0U) &&
-            (SearchAccumulator >= searchPeriod))
+        if (!continuousLocomotion && !BlendActive && !skipSearchForTurn && (Config.LodLevel < 2U) &&
+            (SearchCooldown == 0U) && (SearchAccumulator >= searchPeriod))
         {
             SearchAccumulator = 0.0F;
             SearchConfig searchConfig{Config.Search};
@@ -517,6 +697,19 @@ namespace Cbl::Anim
         if (!SampleFrame(CurrentFrameIndex, FrameAlpha, WorkingPose))
         {
             return;
+        }
+
+        // 连续方向层：当前 frame 只提供相位/状态，显示姿态由 8 个方向循环按局部
+        // 速度方向插值。入口 Idle→Walk 的切换帧同样会把目标 pose 换成混合姿态，
+        // 因此 inertialization 的 old/target 连续。
+        const bool continuousBlend{IsContinuousLocomotionActive(InQuery)};
+        if (continuousBlend)
+        {
+            (void)BuildContinuousLocomotionPose(InQuery, WorkingPose);
+        }
+        else
+        {
+            LocomotionBlendAngleValid = false;
         }
 
         // 查询姿态取“目标片段当前帧”的原始动画姿态，而不是 blending/foot lock 后的输出。
@@ -704,7 +897,7 @@ namespace Cbl::Anim
                                   ((sourceFrame != nullptr) && (HasTag(sourceFrame->Tags, ClipTag::TurnLeft) ||
                                                                 HasTag(sourceFrame->Tags, ClipTag::TurnRight)))};
         const bool fastYaw{std::fabs(InQuery.YawRate) > 1.0F};
-        if (Config.EnableFootLock && !proceduralTurn && (Config.LodLevel < 3U))
+        if (Config.EnableFootLock && !continuousBlend && !proceduralTurn && (Config.LodLevel < 3U))
         {
             FootLocks.Tick(WorkingPose,
                            Database.SkeletonData,

@@ -111,7 +111,7 @@ namespace Cbl::Demo::Core
 
     Window::Window(const WindowConfig& InConfig)
     {
-        if (!SDL_Init(SDL_INIT_VIDEO))
+        if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
         {
             std::fprintf(stderr, "SDL_Init 失败: %s\n", SDL_GetError());
             return;

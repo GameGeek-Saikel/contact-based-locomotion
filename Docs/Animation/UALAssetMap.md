@@ -90,9 +90,13 @@ reapplied to the character).
 MotionAdapter.cpp clip sources:
 
 - Walk: UAL2 native eight-way clips (merged at runtime); no procedural variants.
-  The Lab uses the four body-forward cardinal clips by default. The diagonal
-  variants average 20°–45° body yaw and are tagged `Diagonal`; they are opt-in
-  (`--diagonal`) because they do not follow the camera-facing strafe convention.
+  The Lab now enables all eight native direction loops in the Motion Matching
+  search by default, and the continuous blend uses the same eight loops at a
+  shared normalized phase, so every 45° sector and every in-between stick angle
+  has animation. The diagonal variants average 20°–45° body yaw and are tagged
+  `Diagonal`; that body angle is the native tradeoff. Use `--no-diagonal` to
+  compare against the old four-cardinal search, or `--no-continuous` for pure
+  native eight-way hard cuts.
 - Jog: UAL1 native eight-way.
 - Crouch: UAL1 native eight-way.
 - Sprint: UAL1 forward only (+ Enter/Exit); no eight-way Sprint.

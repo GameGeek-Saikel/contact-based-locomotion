@@ -295,8 +295,10 @@ if(CBL_BUILD_ANIMATION_LAB_VISUAL)
             COMMAND CBLAnimationLab --headless --frames 60 --scene full)
         set_tests_properties(CBLAnimationLabHeadlessFullScene PROPERTIES LABELS "animation;demo")
 
+        # 旧 monkey/spin 门禁是 4-cardinal 基线；原生 8 向由 --native-8-probe /
+        # --continuous-probe 覆盖，diagonal body yaw 的膝横向不在旧门禁内。
         add_test(NAME CBLAnimationLabMonkey
-            COMMAND CBLAnimationLab --monkey --seed 1 --mm)
+            COMMAND CBLAnimationLab --monkey --seed 1 --mm --no-diagonal)
         set_tests_properties(CBLAnimationLabMonkey PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabMonkeyRootMotion
@@ -305,7 +307,7 @@ if(CBL_BUILD_ANIMATION_LAB_VISUAL)
 
         add_test(NAME CBLAnimationLabMonkeyCustomModel
             COMMAND CBLAnimationLab --model "${CMAKE_CURRENT_SOURCE_DIR}/Assets/UniversalAnimationLibrary/UAL1.glb"
-                    --monkey --seed 1 --mm)
+                    --monkey --seed 1 --mm --no-diagonal)
         set_tests_properties(CBLAnimationLabMonkeyCustomModel PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabMonkeyStateMachine
@@ -358,13 +360,28 @@ if(CBL_BUILD_ANIMATION_LAB_VISUAL)
             COMMAND CBLAnimationLab --fore-aft-probe)
         set_tests_properties(CBLAnimationLabForeAftProbe PROPERTIES LABELS "animation;demo")
 
+        # 模拟手柄 15° 扫 360°：8 段 Walk 连续混合，速度方向跟随、无 45° 边界尖峰。
+        add_test(NAME CBLAnimationLabContinuousProbe
+            COMMAND CBLAnimationLab --continuous-probe)
+        set_tests_properties(CBLAnimationLabContinuousProbe PROPERTIES LABELS "animation;demo")
+
+        # 原生 8 向基线：不加连续层时，8 个方向必须分别选中 8 个 authored Walk 片段。
+        add_test(NAME CBLAnimationLabNative8Probe
+            COMMAND CBLAnimationLab --native-8-probe)
+        set_tests_properties(CBLAnimationLabNative8Probe PROPERTIES LABELS "animation;demo")
+
+        # 键盘对按/快速反向：WD 按住 D 再按 A 必须立即变 WA；W/S、A/D 来回不得掉 Walk。
+        add_test(NAME CBLAnimationLabOppositeProbe
+            COMMAND CBLAnimationLab --opposite-probe)
+        set_tests_properties(CBLAnimationLabOppositeProbe PROPERTIES LABELS "animation;demo")
+
         # 输入录制/回放自检：落盘 CSV 后重新解析并逐 tick 重放，要求片段逐帧一致。
         add_test(NAME CBLAnimationLabRecordReplay
             COMMAND CBLAnimationLab --record-selftest)
         set_tests_properties(CBLAnimationLabRecordReplay PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabSpin
-            COMMAND CBLAnimationLab --spin)
+            COMMAND CBLAnimationLab --spin --no-diagonal)
         set_tests_properties(CBLAnimationLabSpin PROPERTIES LABELS "animation;demo")
     endif()
 endif()

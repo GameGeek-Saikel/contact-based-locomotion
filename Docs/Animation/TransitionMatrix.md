@@ -62,6 +62,8 @@ start/stop clips.
 
 ## Integration note
 
-CBL already performs inertialized crossfades at runtime. Explicit start/stop
-clips are still required for responsiveness and for foot placement at low speed.
-Do not rely on a 0.1 s crossfade to hide a foot pop.
+CBL already performs inertialized crossfades at runtime. The Animation Lab's
+continuous Walk layer blends the eight direction loops at a shared normalized
+phase, so direction changes no longer need one authored clip per pair; the
+runtime still needs explicit start/stop clips for responsiveness and low-speed
+foot placement. Do not rely on a 0.1 s crossfade to hide a foot pop.

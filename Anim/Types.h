@@ -441,12 +441,34 @@ namespace Cbl::Anim
         float StartBlendDurationSeconds{0.18F};
     };
 
+    /**
+     * @brief 连续方向混合：8 个循环片段按局部速度方向插值，实现无级 walk。
+     *
+     * ClipIndices/Directions 由宿主在数据库构建后填入（例如 Walk_Fwd/Fwd_L/.../Fwd_R）；
+     * 运行时只在当前片段带 Walk 标签、查询带 Locomotion 且速度足够时启用。
+     */
+    struct LocomotionBlendConfig
+    {
+        bool Enabled{false};
+        std::array<std::uint32_t, 8> ClipIndices{};
+        /** 与 ClipIndices 对应的局部方向（弧度；0=前，+π/2=左，π=后，-π/2=右）。 */
+        std::array<float, 8> DirectionsRadians{};
+        float MinSpeedMps{0.10F};
+        bool UseVelocity{true};
+        /** 小角度输入的方向跟随角速度；超过 15° 的部分按 DirectionRateGain 加速。 */
+        float MaxDirectionRateRadPerSec{3.0F};
+        /** 超过 15° 的每弧度额外跟随速率；让 90°/180° 大跳变快速扫过 8 段区间。 */
+        float DirectionRateGain{2.5F};
+        float MaxDirectionRateLimitRadPerSec{6.5F};
+    };
+
     struct RuntimeConfig
     {
         SearchConfig Search{};
         FootLockConfig FootLock{};
         GroundRebaseConfig Rebase{};
         InertializationConfig Inertialization{};
+        LocomotionBlendConfig LocomotionBlend{};
         MotionLedgerConfig Ledger{};
         float PoseRateHz{60.0F};
         float SearchRateHz{30.0F};
