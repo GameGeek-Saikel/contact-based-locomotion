@@ -601,9 +601,14 @@ namespace Cbl::Kernel::Contacts
     static_assert(Math::IsPodContract<TeleportResult>(), "传送结果必须可平凡复制且标准布局");
 
     /**
-     * @brief 装配滑动配置：皮肤 / 台阶 / 去穿透速率复用 @ref SupportPolicy，迭代上限默认 4、步长默认 1/60 s。
+     * @brief 装配滑动配置：皮肤 / 台阶 / 去穿透速率复用 @ref SupportPolicy，迭代上限默认 4。
+     *
+     * @param InDelta 恒定物理步长；去穿透预算按 @c MaxRecoverySpeed·Delta 折算。宿主必须传自己的
+     *                步长：默认取 1/60 s，非 60 Hz 的宿主沿用默认值会让每 tick 的修正量差一倍。
      */
-    [[nodiscard]] SlideConfig MakeSlideConfigFromSupportPolicy(const SupportPolicy& InPolicy) noexcept;
+    [[nodiscard]] SlideConfig MakeSlideConfigFromSupportPolicy(const SupportPolicy& InPolicy,
+                                                               const Time::TickDelta& InDelta = Time::TickDelta{
+                                                                   1U, 60U, 0U}) noexcept;
 
     /**
      * @brief 初始化本 tick 的滑动状态机。

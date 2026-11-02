@@ -1,0 +1,148 @@
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file Runtime.h
+ * @brief 动画运行时：30 Hz 搜索、60 Hz 姿态推进、过渡、脚锁、重基与根账本。
+ *
+ * 运行时是单线程、固定容量的状态机；不写 CanonicalState，不持有渲染/引擎对象。
+ */
+
+#pragma once
+
+#include <Animation/Database.h>
+#include <Animation/FootLock.h>
+#include <Animation/GroundRebase.h>
+#include <Animation/Pose.h>
+#include <Animation/RootMotion.h>
+#include <Animation/Search.h>
+#include <Animation/Serialization.h>
+#include <Animation/Types.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace Cbl::Anim
+{
+    class MotionRuntime
+    {
+    public:
+        [[nodiscard]] bool Initialize(MotionDatabase&& InDatabase, const RuntimeConfig& InConfig) noexcept;
+
+        void Reset() noexcept;
+
+        /** 用现有数据库重置并重新初始化运行时，避免调用方复制整个 MotionDatabase。 */
+        [[nodiscard]] bool Restart(const RuntimeConfig& InConfig) noexcept;
+
+        void SetLod(std::uint32_t InLodLevel) noexcept;
+
+        /** 配置连续方向混合（数据库片段索引 + 局部方向）；传默认值可关闭。 */
+        void SetLocomotionBlend(const LocomotionBlendConfig& InConfig) noexcept;
+
+        /** 当前片段/查询是否应走连续方向混合（Walk、速度足够、无 turn 请求）。 */
+        [[nodiscard]] bool IsContinuousLocomotionActive(const MotionQuery& InQuery) const noexcept;
+
+        /** 以固定物理步推进；InQuery 的支撑面必须已转换到模型空间。 */
+        void Tick(const MotionQuery& InQuery, float InDeltaSeconds) noexcept;
+
+        /** 请求下一次搜索并绕过改进阈值；不取消 crossfade。 */
+        void RequestSearch() noexcept;
+
+        /** 立即取消当前 crossfade 并请求下一次搜索（用于移动输入打断站立转身）。 */
+        void CancelTransition() noexcept;
+
+        [[nodiscard]] const Pose& GetFinalPose() const noexcept;
+
+        [[nodiscard]] const MotionReport& GetReport() const noexcept;
+
+        [[nodiscard]] const MotionLedgerState& GetLedgerState() const noexcept;
+
+        [[nodiscard]] const MotionDatabase& GetDatabase() const noexcept;
+
+        [[nodiscard]] const FootLockState& GetFootLockState(std::uint32_t InFoot) const noexcept;
+
+        [[nodiscard]] bool IsInitialized() const noexcept;
+
+        [[nodiscard]] std::uint32_t GetCurrentFrame() const noexcept;
+
+        /** 序列化回放/回滚所需的全部瞬态：当前帧、历史、过渡、脚锁与根账本。 */
+        [[nodiscard]] bool SaveState(std::vector<std::uint8_t>& OutState) const;
+
+        [[nodiscard]] bool LoadState(const std::uint8_t* InData, std::size_t InSize);
+
+    private:
+        [[nodiscard]] bool SampleFrame(std::uint32_t InFrame, float InAlpha, Pose& OutPose) const noexcept;
+
+        [[nodiscard]] bool BuildContinuousLocomotionPose(const MotionQuery& InQuery, Pose& OutPose) noexcept;
+
+        void AdvanceFrame(float InDeltaSeconds, float InPlaybackScale) noexcept;
+
+        /** 独立推进指定帧/alpha，供 crossfade 的 source 片段继续播放。 */
+        void AdvanceFrameAt(std::uint32_t& InOutFrame,
+                            float& InOutAlpha,
+                            float InDeltaSeconds,
+                            float InPlaybackScale) noexcept;
+
+        [[nodiscard]] const MotionFrame* CurrentFrame() const noexcept;
+
+        void BuildReport(const MotionQuery& InQuery,
+                         const GroundRebaseResult& InRebase,
+                         float InPlaybackScale,
+                         float InDeltaSeconds) noexcept;
+
+        MotionDatabase Database{};
+        RuntimeConfig Config{};
+        MotionSearch Search{};
+        /** 最终输出姿态历史：供 inertialization 的 source 速度使用。 */
+        PoseHistory History{};
+        /** 未经 foot lock / rebase 的动画姿态：Motion Matching 查询必须读它，避免反馈污染。 */
+        Pose QueryPose{};
+        PoseHistory QueryHistory{};
+        Inertialization Transition{};
+        /** 切换瞬间的“当前显示姿态”，作为 inertialization 的 old pose（含上一段偏移）。 */
+        Pose TransitionOldPose{};
+        bool BeginTransition{false};
+        FootLockSolver FootLocks{};
+        GroundRebaseSolver Rebase{};
+        RootMotionLedger Ledger{};
+        Pose WorkingPose{};
+        Pose FinalPose{};
+        /**
+         * 每 tick 复用的采样缓冲。
+         *
+         * 姿态与帧缓冲放在成员上而不是栈上：栈上临时对象每 tick 重新构造会为
+         * Local/Global 各做一次堆分配，60 Hz 下每帧固定触发数次；成员缓冲只在
+         * Initialize 后第一次使用时分配，之后靠 resize 命中已有容量。
+         */
+        Pose BlendLowerPose{};
+        Pose BlendUpperPose{};
+        Pose BlendSourcePose{};
+        /** crossfade 期间脚相位取自 source 时的临时帧；仅该分支写入，避免每 tick 整帧拷贝。 */
+        MotionFrame FootPhaseFrame{};
+        MotionReport Report{};
+        SearchResult LastSearch{};
+        std::uint32_t CurrentFrameIndex{0U};
+        float FrameAlpha{0.0F};
+        /** crossfade source：旧片段继续播放到 blend 结束。 */
+        std::uint32_t BlendSourceFrameIndex{0U};
+        float BlendSourceAlpha{0.0F};
+        float BlendElapsedSeconds{0.0F};
+        bool BlendActive{false};
+        float SearchAccumulator{0.0F};
+        std::uint32_t SearchCooldown{0U};
+        bool Initialized{false};
+        bool WasGrounded{false};
+        bool TransitionStartedThisTick{false};
+        bool ForceSwitch{false};
+        /** 上一 tick 的支撑脚世界锚点；用于逐 tick 脚滑测量（见 MotionReport::FootSlipRatio）。 */
+        std::array<Vec3, MaxFeet> PreviousAnchorWorld{};
+        std::array<bool, MaxFeet> PreviousAnchorValid{};
+        /** 连续方向混合的平滑方向（弧度，0=前，左正）；避免输入跳变直接打到姿态。 */
+        float LocomotionBlendAngle{0.0F};
+        bool LocomotionBlendAngleValid{false};
+        std::uint32_t PreviousFrameIndex{0U};
+    };
+}  // namespace Cbl::Anim

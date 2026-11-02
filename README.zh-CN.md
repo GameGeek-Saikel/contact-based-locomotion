@@ -13,7 +13,7 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 | 层 | 职责 | 代码 |
 |---|---|---|
 | Kernel | 规范化状态、权威、接触预算、摩擦、冲量、collide-and-slide | `Cbl/` |
-| Animation | Motion Matching、inertialization、根运动、脚锁、地面重基 | `Anim/`；Demo 适配在 `Demo/src/Animation` |
+| Animation | Motion Matching、inertialization、根运动、脚锁、地面重基 | `Animation/`；Demo 适配在 `Demo/Animation` |
 | Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`、固定 tick、1 tick 闩锁 | `Cbl/Core/Coupling` 种子 |
 
 内核提供 48 字节量化状态、固定频率调度、带摩擦锥的接触预算、能量投影、回放哈希、C ABI 与 LDF 数据格式。动画运行时采用 36 维 Motion Matching 特征（27 基础 + 9 环境）、确定性 AABB 搜索、inertialization 过渡、两骨脚锁与先埋后抬的地面重基；参考宿主用 `--mm` 启动。协同层由契约、调度与账本组成。
@@ -50,9 +50,9 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 | 部分 | 状态 |
 |---|---|
 | 内核 M0 | 完成；测试与退出门槛通过 |
-| 内核 M1 宿主后端 | `Demo/Host/Backend` 已实现 |
-| 动画采样器 | `Demo/src/Animation/AnimationPlayer` 已实现；可接收运行时外部姿态 |
-| 动画运行时 | `Anim/` 已实现：36 维 MM、AABB、inertialization、脚锁、地面重基、根账本；`--mm` Demo 接入 |
+| 内核 M1 宿主后端 | `Cbl/Host/Backend` 已实现 |
+| 动画采样器 | `Demo/Animation/AnimationPlayer` 已实现；可接收运行时外部姿态 |
+| 动画运行时 | `Animation/` 已实现：36 维 MM、AABB、inertialization、脚锁、地面重基、根账本；`--mm` Demo 接入 |
 | 协同契约 | 设计完成；`AnimGaitState` + 1 tick 闩锁种子已实现 |
 
 ## 平台
@@ -71,19 +71,23 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 | C++ | C++20；Windows 上验证 MSVC 19.51+ |
 | Ninja | 可选；预设使用 |
 | GPU | OpenGL 3.3 core |
+| Git LFS | 克隆 `Demo/Assets` 的 GLB 资产需要（先执行一次 `git lfs install`） |
 | 网络 | 首次配置需要网络（SDL3、glm、cgltf、stb、ImGui、GoogleTest、CNL、xxHash、glad） |
 
 ## 构建
 
+克隆前确保 Git LFS 可用；若 `Demo/Assets/*.glb` 变成指针文本，执行 `git lfs pull`。
+
 Windows：
 
 ~~~cmd
-Scripts\build.cmd -Action All
+pwsh -NoProfile -File Build/cbl.ps1 -Task all
 ~~~
 
 手动 CMake：
 
 ~~~bash
+cd Build
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
@@ -91,21 +95,23 @@ ctest --preset dev
 
 ## 运行 Demo
 
+双击 `Build\run-demo.ps1` 出现菜单，也可以直接指定模式：
+
 ~~~cmd
-Scripts\run-demo.cmd
-Build\out\dev\Demo\CBLDemo.exe --anim Sprint_Loop --cam-distance 4
+Build\run-demo.ps1                            # 菜单：集成 / 纯动画 / 纯物理 / 自检
+Build\run-demo.ps1 -Mode animation            # 纯动画
+Build\run-demo.ps1 -Mode physics              # 纯物理（窗口）
+Build\run-demo.ps1 -Mode physics -Headless --frames 600 --hash-every 60
+Build\run-demo.ps1 -Check            # 6 项探针 + 截图，不开窗口
 ~~~
 
-| 输入 | 动作 |
-|---|---|
-| 左/右键拖动 | 环绕相机 |
-| 中键拖动 | 平移目标 |
-| 滚轮 | 缩放 |
-| `W/A/S/D` | 驱动角色 |
-| `F` | 切换相机模式 |
-| `Esc` | 退出 |
+| 模式 | 内容 | 文档 |
+|---|---|---|
+| `integrated` | 内核角色 + Motion Matching + 协同桥 | [Demo.md](Docs/Implementation/Demo.md) |
+| `animation` | UAL1/UAL2 Motion Matching、脚锁、地面重基 | [AnimationLab.md](Docs/Testing/AnimationLab.md) |
+| `physics` | 胶囊代理 + 接触求解；`--headless` 打印 `StateHash` | [PhysicsLab.md](Docs/Testing/PhysicsLab.md) |
 
-完整控制、参数与调试图层：[Docs/Implementation/Demo.md](Docs/Implementation/Demo.md)。
+脚本化调用：`pwsh -NoProfile -File Build/cbl.ps1 -Task run -Mode animation`。
 
 ## 接入
 
@@ -141,7 +147,7 @@ Build\out\dev\Demo\CBLDemo.exe --anim Sprint_Loop --cam-distance 4
 | 路径 | 内容 |
 |---|---|
 | `Cbl/` | 引擎解耦内核库；安装目标 |
-| `Anim/` | 引擎解耦动画运行时：数据库、搜索、姿态、脚锁、地面重基 |
+| `Animation/` | 引擎解耦动画运行时：数据库、搜索、姿态、脚锁、地面重基 |
 | `Bridge/` | MotionReport → AnimGaitState 协同桥 |
 | `Cbl/Core/Contacts` | 快照、探针、支撑、预算、求解、slide |
 | `Cbl/Core/Locomotion` | 权威、输入归并、意图、冲量档 |
@@ -149,16 +155,16 @@ Build\out\dev\Demo\CBLDemo.exe --anim Sprint_Loop --cam-distance 4
 | `Cbl/Core/Coupling` | Gait state、闩锁、姿态偏移账 |
 | `Cbl/Math` | 量子、量化、定点算术 |
 | `Cbl/Abi` | 稳定 C ABI 门面 |
-| `Demo/` | 参考宿主与 3D 测试场景 |
+| `Demo/` | 参考宿主：`Kit/`（共享窗口/渲染/场景，`CBLDemoKit`）、`Animation/` + `Asset/`（宿主胶水）、`App/{Integrated,AnimationLab,PhysicsLab}` |
 | `Test/` | 内核、验收、宿主、框架测试 |
-| `Bench/` | 内核微基准 |
+| `Benchmarks/` | 内核微基准 |
 | `Docs/` | 文档 |
-| `Scripts/` | 构建、运行、格式、规范检查脚本 |
+| `Build/` | 构建系统辅助：CMake 模块、构建/运行/格式/规范检查脚本、生成物 `out/` |
 
 ## 测试
 
 ~~~cmd
-Scripts\build.cmd -Action Test
+pwsh -NoProfile -File Build/cbl.ps1 -Task test
 ~~~
 
 套件、验收矩阵与实测：[Docs/Testing.md](Docs/Testing.md)。

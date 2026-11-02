@@ -118,7 +118,7 @@ The removed AIAnimationLibrary supplement is not probed by CBLDemo anymore.
 
 ## Reproduce the inventory
 
-    python Scripts/animation/ual_inventory.py
+    python Build/tools/ual_inventory.py
 
 Outputs:
 

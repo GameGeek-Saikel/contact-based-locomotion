@@ -320,21 +320,26 @@ namespace Cbl::Kernel::Contacts
             point.NormalZ = hot.NormalZ;
             const bool materialTableMissing{(InInput.Context.MaterialFrictionRaw == nullptr) ||
                                             (InInput.Context.MaterialFrictionCount == 0U)};
+            // 材质下标是 16 位的（ContactCold::Material），不要先截到 8 位：截断会让
+            // μ₂ / 主轴（按完整下标读）与 μ₁（按截断下标读）指向不同材质。
+            const std::uint32_t materialIndex{static_cast<std::uint32_t>(cold.Material)};
             point.FrictionRaw = ResolveMaterialFriction(InInput.Context.MaterialFrictionRaw,
                                                         InInput.Context.MaterialFrictionCount,
-                                                        static_cast<std::uint8_t>(cold.Material),
+                                                        materialIndex,
                                                         static_cast<std::uint32_t>(BudgetFlag::IdentityFriction),
                                                         flags);
             // **C2 各向异性摩擦**：逐材质第二摩擦系数与主轴（可选表；不提供 = 各向同性，
             // 因此既有宿主的 FrictionSecondaryRaw / GrainAxis* 保持默认 0）。
-            const std::uint32_t materialIndex{static_cast<std::uint32_t>(cold.Material)};
             if ((InInput.Context.MaterialFrictionSecondaryRaw != nullptr) &&
                 (materialIndex < InInput.Context.MaterialFrictionSecondaryCount))
             {
                 point.FrictionSecondaryRaw = InInput.Context.MaterialFrictionSecondaryRaw[materialIndex];
             }
-            if ((InInput.Context.MaterialGrainAxisRaw != nullptr) &&
-                (materialIndex < InInput.Context.MaterialGrainAxisCount))
+            // MaterialGrainAxisCount 是**元素个数**（材质数 × 3），不是材质数：
+            // 拿材质下标直接和它比较会让下标落在 [材质数, 3×材质数) 的材质通过检查，
+            // 随后 base = 3·下标 读到表尾之外。按元素数换算成材质数再判断。
+            const std::uint32_t grainAxisMaterials{InInput.Context.MaterialGrainAxisCount / 3U};
+            if ((InInput.Context.MaterialGrainAxisRaw != nullptr) && (materialIndex < grainAxisMaterials))
             {
                 const std::size_t base{static_cast<std::size_t>(materialIndex) * 3U};
                 point.GrainAxisX = InInput.Context.MaterialGrainAxisRaw[base + 0U];

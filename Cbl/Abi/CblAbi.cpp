@@ -1021,6 +1021,17 @@ extern "C"
         return Cbl::Kernel::Contacts::ComputeContentHash(AsKernelSnapshot(*in_snapshot), in_seed);
     }
 
+    CblStatus CBL_CALL cbl_validate_snapshot(const CblCollisionSnapshot* in_snapshot)
+    {
+        if (IsNull(in_snapshot))
+        {
+            return CblStatus_NullArgument;
+        }
+        const Cbl::Kernel::Contacts::SnapshotError error{
+            Cbl::Kernel::Contacts::ValidateSnapshot(AsKernelSnapshot(*in_snapshot))};
+        return (error == Cbl::Kernel::Contacts::SnapshotError::None) ? CblStatus_Ok : CblStatus_InvalidArgument;
+    }
+
     CblStatus CBL_CALL cbl_reset_snapshot(CblCollisionSnapshot* in_out_snapshot)
     {
         if (IsNull(in_out_snapshot))

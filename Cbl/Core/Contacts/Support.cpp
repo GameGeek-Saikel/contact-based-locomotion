@@ -613,7 +613,7 @@ namespace
             const std::uint16_t friction{
                 ResolveMaterialFriction(InContext.MaterialFrictionRaw,
                                         InContext.MaterialFrictionCount,
-                                        static_cast<std::uint8_t>(cold.Material),
+                                        static_cast<std::uint32_t>(cold.Material),
                                         static_cast<std::uint32_t>(SupportFlag::IdentityFriction),
                                         OutFrame.Flags)};
             sumWeight += weight;

@@ -65,30 +65,6 @@ FetchContent_Declare(glad
 
 FetchContent_MakeAvailable(SDL3 cgltf glm stb imgui glad)
 
-add_executable(CBLDemo
-    src/main.cpp
-    src/Animation/AnimationPlayer.cpp
-    src/Animation/MotionAdapter.cpp
-    src/Asset/GltfLoader.cpp
-    src/Core/CommandLine.cpp
-    src/Core/DemoRunner.cpp
-    src/Core/FrameInput.cpp
-    src/Core/Screenshot.cpp
-    src/Core/Window.cpp
-    src/Debug/CharacterDebugView.cpp
-    src/Debug/DebugDraw.cpp
-    src/Debug/DebugOverlay.cpp
-    src/Render/ImageWriter.cpp
-    src/Render/Mesh.cpp
-    src/Render/MeshBuilder.cpp
-    src/Render/SceneRenderer.cpp
-    src/Render/Shader.cpp
-    src/Render/SkinnedModel.cpp
-    src/Scene/Camera.cpp
-    src/Scene/SceneCollision.cpp
-    src/Scene/TestScene.cpp
-)
-
 # ===== glad（OpenGL 加载器；配置期生成，仓库不保存生成产物）=====
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(CBL_GLAD_OUT "${CMAKE_CURRENT_BINARY_DIR}/glad")
@@ -131,263 +107,233 @@ target_include_directories(CBLImGui SYSTEM
 )
 target_link_libraries(CBLImGui PUBLIC SDL3::SDL3)
 
-# Demo 的包含目录与编译定义收敛到一个接口目标，供可执行文件与检查目标共用。
-add_library(CBLDemoSettings INTERFACE)
+# ===== 宿主支撑库 =====
+#
+# 窗口、OpenGL 封装、渲染器、场景与调试绘制由三个可执行文件共用
+# （CBLDemo / CBLAnimationLab / CBLPhysicsLabVisual）。放在一个静态库里而不是把
+# 同一批源文件在三个目标里各写一遍：新增一个渲染文件只改一处，且每个源文件只编译一次。
+#
+# 该库**不得**依赖内核、动画或协同层：CBLAnimationLab 与 CBLPhysicsLabVisual 的
+# 链接闭包断言禁止 Kernel / Animation / MotionCoupling，公共支撑库一旦牵连其中，
+# 那条断言就会在下游目标上失败。
+add_library(CBLDemoKitSettings INTERFACE)
 
 # 使用标准 C 运行库接口（std::fopen 等）而非 MSVC 专有安全版本。
-# 资产目录由构建系统注入，避免依赖进程工作目录。
 # glm 默认构造不初始化；手册 3.13.2 要求对象始终初始化。
-target_compile_definitions(CBLDemoSettings INTERFACE
+target_compile_definitions(CBLDemoKitSettings INTERFACE
     _CRT_SECURE_NO_WARNINGS
-    CBL_DEMO_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Assets"
     GLM_FORCE_CTOR_INIT
     GLM_ENABLE_EXPERIMENTAL
 )
 
-target_include_directories(CBLDemoSettings INTERFACE
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
+# 共享头以仓库根为包含根：<Demo/Kit/...>、<Demo/Animation/...>、<Demo/Asset/...>。
+target_include_directories(CBLDemoKitSettings INTERFACE
+    ${CMAKE_SOURCE_DIR}
 )
 
 # cgltf / stb 是第三方单头库：它们在 MSVC 分支下使用 __int64 / _ftelli64 等扩展，
 # 不得套用本项目的 -Wpedantic / -Werror 门禁，因此单独以 SYSTEM 包含。
-target_include_directories(CBLDemoSettings SYSTEM INTERFACE
+target_include_directories(CBLDemoKitSettings SYSTEM INTERFACE
     ${cgltf_SOURCE_DIR}
     ${stb_SOURCE_DIR}
 )
 
-target_link_libraries(CBLDemoSettings INTERFACE
+target_link_libraries(CBLDemoKitSettings INTERFACE
     SDL3::SDL3
     glm::glm
     CBLGlad
     CBLImGui
 )
 
-# 宿主参考几何适配器（Demo/Host/Geometry）依赖内核接触契约：Demo 的包含根与头文件自包含探针
+add_library(CBLDemoKit STATIC
+    Kit/Core/Screenshot.cpp
+    Kit/Core/Window.cpp
+    Kit/Debug/DebugDraw.cpp
+    Kit/Render/ImageWriter.cpp
+    Kit/Render/Mesh.cpp
+    Kit/Render/MeshBuilder.cpp
+    Kit/Render/SceneRenderer.cpp
+    Kit/Render/Shader.cpp
+    Kit/Render/SkinnedModel.cpp
+    Kit/Scene/Camera.cpp
+    Kit/Scene/SceneCollision.cpp
+    Kit/Scene/TestScene.cpp
+)
+target_link_libraries(CBLDemoKit PUBLIC CBLDemoKitSettings)
+cbl_apply_host_settings(CBLDemoKit)
+
+# CBLDemo 的包含目录与编译定义收敛到一个接口目标，供可执行文件与检查目标共用。
+# 只在 Demo 本体需要的依赖（资产目录、内核、动画、协同桥）留在这里，不下沉到 CBLDemoKit。
+add_library(CBLDemoSettings INTERFACE)
+
+target_compile_definitions(CBLDemoSettings INTERFACE
+    CBL_DEMO_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Assets"
+)
+target_link_libraries(CBLDemoSettings INTERFACE CBLDemoKit)
+
+# 可执行文件内部头用短路径（<Integrated/Core/CommandLine.h>、<AnimationLab/Lab/LabState.h>、
+# <PhysicsLab/Core/PhysicsLab.h>），由 Demo/App 这一个私有根提供；头文件自包含探针共用本接口目标。
+target_include_directories(CBLDemoSettings INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/App
+)
+
+# 宿主参考几何适配器（Host/Geometry）依赖内核接触契约：Demo 的包含根与头文件自包含探针
 # 都必须能看到 <Cbl/...>，因此把适配器目标（它 PUBLIC 传播 CBL::Kernel 与自身包含根）
 # 挂到公共设置上。这会顺带把内核链进 CBLDemo——正是端到端示例需要的。
 if(TARGET CBL::HostGeometry)
     target_link_libraries(CBLDemoSettings INTERFACE CBL::HostGeometry)
 else()
-    message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL_BUILD_KERNEL=ON：Demo/Host/Geometry 参考适配器依赖内核。")
+    message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL_BUILD_KERNEL=ON：Host/Geometry 参考适配器依赖内核。")
 endif()
 
-# 无引擎宿主后端（Demo/Host/Backend）：把内核驱动角色的闭环接进场景。
+# 无引擎宿主后端（Host/Backend）：把内核驱动角色的闭环接进场景。
 if(TARGET CBL::HostBackend)
     target_link_libraries(CBLDemoSettings INTERFACE CBL::HostBackend)
 else()
     message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::HostBackend（CBL_BUILD_KERNEL=ON）。")
 endif()
 
-# 动画运行时与协同桥：Demo 只是参考宿主，运行时本体在 Anim/，桥在 Bridge/。
+# 动画运行时与协同桥：Demo 只是参考宿主，运行时本体在 Animation/，桥在 Bridge/。
 if(TARGET CBL::Animation AND TARGET CBL::MotionCoupling)
     target_link_libraries(CBLDemoSettings INTERFACE CBL::Animation CBL::MotionCoupling)
 else()
     message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::Animation 与 CBL::MotionCoupling（CBL_BUILD_ANIMATION=ON 且 CBL_BUILD_KERNEL=ON）。")
 endif()
 
+# ===== 唯一的 Demo 可执行文件 =====
+# 一个二进制、三种模式：--mode integrated | animation | physics。
+# 三个产品曾经各自成目标（CBLDemo / CBLAnimationLab / CBLPhysicsLabVisual），代价是三份
+# 源清单、三套参数解析和三个启动路径；模式移到运行期后只有一个目标。
+add_executable(CBLDemo
+    App/Main.cpp
+    App/Integrated/main.cpp
+    App/Integrated/Core/CommandLine.cpp
+    App/Integrated/Core/DemoRunner.cpp
+    App/Integrated/Core/FrameInput.cpp
+    App/Integrated/Debug/CharacterDebugView.cpp
+    App/Integrated/Debug/DebugOverlay.cpp
+    App/AnimationLab/Visual/AnimationLabMain.cpp
+    App/AnimationLab/Lab/LabRecording.cpp
+    App/PhysicsLab/Visual/PhysicsLabVisualMain.cpp
+    App/PhysicsLab/Core/PhysicsLabMain.cpp
+    Animation/AnimationPlayer.cpp
+    Animation/MotionAdapter.cpp
+    Asset/GltfLoader.cpp
+)
+
 cbl_apply_host_settings(CBLDemo)
-target_link_libraries(CBLDemo PRIVATE CBLDemoSettings)
+target_link_libraries(CBLDemo PRIVATE CBLDemoSettings CBL::PhysicsLabCore)
 
 if(WIN32)
     target_link_libraries(CBLDemo PRIVATE opengl32)
 endif()
 
-# 物理 Lab 的可视化宿主：复用现有 Window / Camera / DebugDraw / ImGui，
-# 不链接 Anim 或 MotionCoupling。它只画胶囊、探针、接触和参考世界。
-if(CBL_BUILD_PHYSICS_LAB_VISUAL AND TARGET CBL::PhysicsLabCore)
-    add_executable(CBLPhysicsLabVisual
-        PhysicsLab/Visual/PhysicsLabVisualMain.cpp
-        src/Core/Screenshot.cpp
-        src/Core/Window.cpp
-        src/Debug/DebugDraw.cpp
-        src/Render/ImageWriter.cpp
-        src/Render/Shader.cpp
-        src/Scene/Camera.cpp
-    )
-
-    target_compile_definitions(CBLPhysicsLabVisual PRIVATE
-        _CRT_SECURE_NO_WARNINGS
-        GLM_FORCE_CTOR_INIT
-        GLM_ENABLE_EXPERIMENTAL
-    )
-    target_include_directories(CBLPhysicsLabVisual PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    )
-    target_include_directories(CBLPhysicsLabVisual SYSTEM PRIVATE
-        ${stb_SOURCE_DIR}
-    )
-    target_link_libraries(CBLPhysicsLabVisual PRIVATE
-        CBL::PhysicsLabCore
-        SDL3::SDL3
-        glm::glm
-        CBLGlad
-        CBLImGui
-    )
-    cbl_apply_host_settings(CBLPhysicsLabVisual)
-
-    if(WIN32)
-        target_link_libraries(CBLPhysicsLabVisual PRIVATE opengl32)
-    endif()
-
-    cbl_assert_link_closure_excludes(CBLPhysicsLabVisual
-        CBL::Animation CBL::MotionCoupling CBLDemo)
-endif()
-
-# 动画 Lab：UAL1 角色 + UAL2 片段 + Motion Matching；不链接 Kernel/MotionCoupling。
-if(CBL_BUILD_ANIMATION_LAB_VISUAL)
-    add_executable(CBLAnimationLab
-        AnimationLab/Visual/AnimationLabMain.cpp
-        src/Animation/AnimationPlayer.cpp
-        src/Animation/MotionAdapter.cpp
-        src/Asset/GltfLoader.cpp
-        src/Core/Screenshot.cpp
-        src/Core/Window.cpp
-        src/Debug/DebugDraw.cpp
-        src/Render/ImageWriter.cpp
-        src/Render/Mesh.cpp
-        src/Render/MeshBuilder.cpp
-        src/Render/SceneRenderer.cpp
-        src/Render/Shader.cpp
-        src/Render/SkinnedModel.cpp
-        src/Scene/Camera.cpp
-        src/Scene/SceneCollision.cpp
-        src/Scene/TestScene.cpp
-    )
-
-    target_compile_definitions(CBLAnimationLab PRIVATE
-        _CRT_SECURE_NO_WARNINGS
-        CBL_DEMO_ASSET_DIR="${CMAKE_CURRENT_SOURCE_DIR}/Assets"
-        GLM_FORCE_CTOR_INIT
-        GLM_ENABLE_EXPERIMENTAL
-    )
-    target_include_directories(CBLAnimationLab PRIVATE
-        "${CMAKE_CURRENT_SOURCE_DIR}/src"
-    )
-    target_include_directories(CBLAnimationLab SYSTEM PRIVATE
-        ${cgltf_SOURCE_DIR}
-        ${stb_SOURCE_DIR}
-    )
-    target_link_libraries(CBLAnimationLab PRIVATE
-        CBL::Animation
-        SDL3::SDL3
-        glm::glm
-        CBLGlad
-    )
-    cbl_apply_host_settings(CBLAnimationLab)
-
-    if(WIN32)
-        target_link_libraries(CBLAnimationLab PRIVATE opengl32)
-    endif()
-
-    cbl_assert_link_closure_excludes(CBLAnimationLab
-        CBL::Kernel CBL::HostBackend CBL::MotionCoupling CBLDemo CBLDemoCommon)
-
+# 三种模式的冒烟与探针用例：全部经统一二进制以 --mode animation 运行。
     if(CBL_BUILD_TESTS)
         add_test(NAME CBLAnimationLabHeadlessSmoke
-            COMMAND CBLAnimationLab --headless --frames 10)
+            COMMAND CBLDemo --mode animation --headless --frames 10)
         set_tests_properties(CBLAnimationLabHeadlessSmoke PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabHeadlessStateMachine
-            COMMAND CBLAnimationLab --headless --frames 10 --no-mm)
+            COMMAND CBLDemo --mode animation --headless --frames 10 --no-mm)
         set_tests_properties(CBLAnimationLabHeadlessStateMachine PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabHeadlessFullScene
-            COMMAND CBLAnimationLab --headless --frames 60 --scene full)
+            COMMAND CBLDemo --mode animation --headless --frames 60 --scene full)
         set_tests_properties(CBLAnimationLabHeadlessFullScene PROPERTIES LABELS "animation;demo")
 
         # 旧 monkey/spin 门禁是 4-cardinal 基线；原生 8 向由 --native-8-probe /
         # --continuous-probe 覆盖，diagonal body yaw 的膝横向不在旧门禁内。
         add_test(NAME CBLAnimationLabMonkey
-            COMMAND CBLAnimationLab --monkey --seed 1 --mm --no-diagonal)
+            COMMAND CBLDemo --mode animation --monkey --seed 1 --mm --no-diagonal)
         set_tests_properties(CBLAnimationLabMonkey PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabMonkeyRootMotion
-            COMMAND CBLAnimationLab --monkey --seed 1 --mm --rm)
+            COMMAND CBLDemo --mode animation --monkey --seed 1 --mm --rm)
         set_tests_properties(CBLAnimationLabMonkeyRootMotion PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabMonkeyCustomModel
-            COMMAND CBLAnimationLab --model "${CMAKE_CURRENT_SOURCE_DIR}/Assets/UniversalAnimationLibrary/UAL1.glb"
+            COMMAND CBLDemo --mode animation --model "${CMAKE_CURRENT_SOURCE_DIR}/Assets/UniversalAnimationLibrary/UAL1.glb"
                     --monkey --seed 1 --mm --no-diagonal)
         set_tests_properties(CBLAnimationLabMonkeyCustomModel PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabMonkeyStateMachine
-            COMMAND CBLAnimationLab --monkey --seed 1 --no-mm)
+            COMMAND CBLDemo --mode animation --monkey --seed 1 --no-mm)
         set_tests_properties(CBLAnimationLabMonkeyStateMachine PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabSteady
-            COMMAND CBLAnimationLab --steady --mm)
+            COMMAND CBLDemo --mode animation --steady --mm)
         set_tests_properties(CBLAnimationLabSteady PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabSteadyRootMotion
-            COMMAND CBLAnimationLab --steady --mm --rm)
+            COMMAND CBLDemo --mode animation --steady --mm --rm)
         set_tests_properties(CBLAnimationLabSteadyRootMotion PROPERTIES LABELS "animation;demo")
 
         # 停步：Walk→Idle 必须及时，不能以 0.2× 播放率慢放留在屏幕上。
         add_test(NAME CBLAnimationLabStopProbe
-            COMMAND CBLAnimationLab --stop-probe)
+            COMMAND CBLDemo --mode animation --stop-probe)
         set_tests_properties(CBLAnimationLabStopProbe PROPERTIES LABELS "animation;demo")
 
         # 起步：Idle 期间的过渡不能挡住 Walk 搜索；Walk 选中前身体位移必须接近 0。
         add_test(NAME CBLAnimationLabStartProbe
-            COMMAND CBLAnimationLab --start-probe)
+            COMMAND CBLDemo --mode animation --start-probe)
         set_tests_properties(CBLAnimationLabStartProbe PROPERTIES LABELS "animation;demo")
 
         # 过渡：方向切换时踝速度不得比稳态行走明显加快（inertialization + 300 ms）。
         add_test(NAME CBLAnimationLabTransitionProbe
-            COMMAND CBLAnimationLab --transition-probe)
+            COMMAND CBLDemo --mode animation --transition-probe)
         set_tests_properties(CBLAnimationLabTransitionProbe PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabTurnProbe
-            COMMAND CBLAnimationLab --turn-probe)
+            COMMAND CBLDemo --mode animation --turn-probe)
         set_tests_properties(CBLAnimationLabTurnProbe PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabMovingTurnProbe
-            COMMAND CBLAnimationLab --turn-move-probe)
+            COMMAND CBLDemo --mode animation --turn-move-probe)
         set_tests_properties(CBLAnimationLabMovingTurnProbe PROPERTIES LABELS "animation;demo")
 
         # 移动中把相机甩到角色正面（含侧移/斜移）：查询必须按可达速度预测，不得选反向 Walk。
         add_test(NAME CBLAnimationLabReverseProbe
-            COMMAND CBLAnimationLab --reverse-probe)
+            COMMAND CBLDemo --mode animation --reverse-probe)
         set_tests_properties(CBLAnimationLabReverseProbe PROPERTIES LABELS "animation;demo")
 
         # W + 持续快转视角：角色不能一直走 2.5 rad/s 小圆（检查冻结），松手后再转向。
         add_test(NAME CBLAnimationLabCameraSpinProbe
-            COMMAND CBLAnimationLab --camera-spin-probe)
+            COMMAND CBLDemo --mode animation --camera-spin-probe)
         set_tests_properties(CBLAnimationLabCameraSpinProbe PROPERTIES LABELS "animation;demo")
 
         # W→S / W→A：步行直接切 Bwd/L，身体不转圈，S 段沿原方向减速倒退。
         add_test(NAME CBLAnimationLabForeAftProbe
-            COMMAND CBLAnimationLab --fore-aft-probe)
+            COMMAND CBLDemo --mode animation --fore-aft-probe)
         set_tests_properties(CBLAnimationLabForeAftProbe PROPERTIES LABELS "animation;demo")
 
         # 模拟手柄 15° 扫 360°：8 段 Walk 连续混合，速度方向跟随、无 45° 边界尖峰。
         add_test(NAME CBLAnimationLabContinuousProbe
-            COMMAND CBLAnimationLab --continuous-probe)
+            COMMAND CBLDemo --mode animation --continuous-probe)
         set_tests_properties(CBLAnimationLabContinuousProbe PROPERTIES LABELS "animation;demo")
 
         # 原生 8 向基线：不加连续层时，8 个方向必须分别选中 8 个 authored Walk 片段。
         add_test(NAME CBLAnimationLabNative8Probe
-            COMMAND CBLAnimationLab --native-8-probe)
+            COMMAND CBLDemo --mode animation --native-8-probe)
         set_tests_properties(CBLAnimationLabNative8Probe PROPERTIES LABELS "animation;demo")
 
         # 键盘对按/快速反向：WD 按住 D 再按 A 必须立即变 WA；W/S、A/D 来回不得掉 Walk。
         add_test(NAME CBLAnimationLabOppositeProbe
-            COMMAND CBLAnimationLab --opposite-probe)
+            COMMAND CBLDemo --mode animation --opposite-probe)
         set_tests_properties(CBLAnimationLabOppositeProbe PROPERTIES LABELS "animation;demo")
 
         # 输入录制/回放自检：落盘 CSV 后重新解析并逐 tick 重放，要求片段逐帧一致。
         add_test(NAME CBLAnimationLabRecordReplay
-            COMMAND CBLAnimationLab --record-selftest)
+            COMMAND CBLDemo --mode animation --record-selftest)
         set_tests_properties(CBLAnimationLabRecordReplay PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabSpin
-            COMMAND CBLAnimationLab --spin --no-diagonal)
+            COMMAND CBLDemo --mode animation --spin --no-diagonal)
         set_tests_properties(CBLAnimationLabSpin PROPERTIES LABELS "animation;demo")
     endif()
-endif()
 
 # 手册 2.2.1：头文件必须能单独包含并通过编译。
 if(CBL_CHECK_HEADER_SELF_CONTAINMENT)
     cbl_add_header_self_containment_check(
-        CBLDemoHeaderProbes "${CMAKE_CURRENT_SOURCE_DIR}/src" CBLDemoSettings)
+        CBLDemoHeaderProbes "${CMAKE_CURRENT_SOURCE_DIR}" CBLDemoSettings Demo)
 endif()

@@ -13,7 +13,7 @@ The project targets responsive character movement on slopes, stairs, and uneven 
 | Layer | Responsibility | Code |
 |---|---|---|
 | Kernel | Canonical state, authority, contact budget, friction, impulses, collide-and-slide | `Cbl/` |
-| Animation runtime | Motion Matching, inertialization, root motion, foot lock, ground rebase | `Anim/`; Demo adapter in `Demo/src/Animation` |
+| Animation runtime | Motion Matching, inertialization, root motion, foot lock, ground rebase | `Animation/`; Demo adapter in `Demo/Animation` |
 | Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`, fixed tick, 1-tick latch | `Cbl/Core/Coupling` seed |
 
 The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact budgets with friction cones, energy projection, replay hashing, a C ABI, and an LDF data format. The animation runtime is built around a 36-feature (27 base + 9 environment) Motion Matching database, deterministic AABB search, inertialized transitions, two-bone foot locking, and an embed-then-lift ground rebase. Run the reference host with `--mm`. The coupling layer is specified as a contract, a scheduler, and a ledger.
@@ -50,9 +50,9 @@ The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact bu
 | Area | State |
 |---|---|
 | Kernel M0 | Complete; test suite and exit gate pass |
-| Kernel M1 host backend | Implemented in `Demo/Host/Backend` |
-| Animation sampler | Implemented in `Demo/src/Animation/AnimationPlayer`; accepts external runtime poses |
-| Animation runtime | `Anim/` implemented: 36-feature MM, AABB, inertialization, foot lock, ground rebase, root ledger; `--mm` demo integration |
+| Kernel M1 host backend | Implemented in `Cbl/Host/Backend` |
+| Animation sampler | Implemented in `Demo/Animation/AnimationPlayer`; accepts external runtime poses |
+| Animation runtime | `Animation/` implemented: 36-feature MM, AABB, inertialization, foot lock, ground rebase, root ledger; `--mm` demo integration |
 | Coupling contract | Design complete; `AnimGaitState` + 1-tick latch seed implemented |
 
 ## Platforms
@@ -71,19 +71,28 @@ The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact bu
 | C++ | C++20; MSVC 19.51+ verified on Windows |
 | Ninja | Optional; used by presets |
 | GPU | OpenGL 3.3 core |
+| Git LFS | Required to clone the `Demo/Assets` GLB files (install once with `git lfs install`) |
 | Network | Required for the first configure (SDL3, glm, cgltf, stb, ImGui, GoogleTest, CNL, xxHash, glad) |
 
 ## Build
 
+Clone with Git LFS available; if `Demo/Assets/*.glb` came down as pointer text, run `git lfs pull`.
+
 Windows:
 
 ~~~cmd
-Scripts\build.cmd -Action All
+pwsh -NoProfile -File Build/cbl.ps1 -Task all
 ~~~
 
-Manual CMake:
+`Build/cbl.ps1` 是统一入口：`-Task build|test|gate|format|lint|run`。所有入口都是 .ps1，仓库不提供 .cmd。
+
+入口脚本会在 Windows PowerShell 5.1 下自动用 `pwsh`（PowerShell 7）重新执行自身，所以双击或任意
+shell 调用都能跑；没有 pwsh 时退回 5.1。细节见 `Build/README.md`。
+
+Manual CMake (presets live in Build/):
 
 ~~~bash
+cd Build
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
@@ -91,45 +100,23 @@ ctest --preset dev
 
 ## Run the demo
 
-~~~cmd
-Scripts\run-demo.cmd
-Build\out\dev\Demo\CBLDemo.exe --anim Sprint_Loop --cam-distance 4
-~~~
-
-| Input | Action |
-|---|---|
-| Left/right mouse drag | Orbit the camera |
-| Middle mouse drag | Pan the target |
-| Wheel | Zoom |
-| `W/A/S/D` | Drive the character |
-| `F` | Cycle camera modes |
-| `Esc` | Quit |
-
-Full controls, flags, and debug layers: [Docs/Implementation/Demo.md](Docs/Implementation/Demo.md).
-
-## Run the physics lab
-
-The physics-only product opens a visualization window by default; it has no animation dependency:
+Double-click `Build\run-demo.ps1` for a menu, or pick a mode directly:
 
 ~~~cmd
-Scripts\run-physics-lab.cmd --scenario walk
-Scripts\run-physics-lab.cmd --headless --scenario walk --frames 600 --hash-every 60
+Build\run-demo.ps1                            # menu: integrated / animation / physics / check
+Build\run-demo.ps1 -Mode animation            # animation only
+Build\run-demo.ps1 -Mode physics              # physics only (window)
+Build\run-demo.ps1 -Mode physics -Headless --frames 600 --hash-every 60
+Build\run-demo.ps1 -Check            # 6 probes + screenshot, no window
 ~~~
 
-See [Docs/Testing/PhysicsLab.md](Docs/Testing/PhysicsLab.md).
+| Mode | What runs | Doc |
+|---|---|---|
+| `integrated` | Kernel character + Motion Matching + coupling bridge | [Demo.md](Docs/Implementation/Demo.md) |
+| `animation` | UAL1/UAL2 Motion Matching, foot lock, ground rebase | [AnimationLab.md](Docs/Testing/AnimationLab.md) |
+| `physics` | Capsule proxy, contact solve; `--headless` prints `StateHash` | [PhysicsLab.md](Docs/Testing/PhysicsLab.md) |
 
-## Run the animation lab
-
-The animation-only product uses the real UAL1 character, has no Kernel dependency, and runs classic Motion Matching over UAL1 + UAL2 clips while a minimal WASD + collide-and-slide shell moves the character:
-
-~~~cmd
-Scripts\run-anim-lab.cmd
-Scripts\run-anim-lab.cmd --headless --frames 10
-~~~
-
-Controls: `W/A/S/D` camera-relative movement, mouse look with locked cursor, wheel zoom, `Esc` quit. `--no-mm` falls back to hard switching.
-
-See [Docs/Testing/AnimationLab.md](Docs/Testing/AnimationLab.md).
+Scripted use: `pwsh -NoProfile -File Build/cbl.ps1 -Task run -Mode animation`.
 
 ## Integration
 
@@ -165,7 +152,7 @@ Full documentation index: [Docs/README.md](Docs/README.md).
 | Path | Content |
 |---|---|
 | `Cbl/` | Engine-agnostic kernel library; installed target |
-| `Anim/` | Engine-agnostic animation runtime: database, search, pose, foot lock, ground rebase |
+| `Animation/` | Engine-agnostic animation runtime: database, search, pose, foot lock, ground rebase |
 | `Bridge/` | MotionReport → AnimGaitState coupling bridge |
 | `Cbl/Core/Contacts` | Snapshots, probes, support, budgets, solving, slide |
 | `Cbl/Core/Locomotion` | Authority, input merge, intent, impulse profiles |
@@ -173,16 +160,16 @@ Full documentation index: [Docs/README.md](Docs/README.md).
 | `Cbl/Core/Coupling` | Gait state, latch, pose-offset ledger |
 | `Cbl/Math` | Quanta, quantisation, fixed-point arithmetic |
 | `Cbl/Abi` | Stable C ABI facade |
-| `Demo/` | Reference host and 3D test scene |
+| `Demo/` | Reference host: `Kit/` (shared window/render/scene, `CBLDemoKit`), `Animation/` + `Asset/` (host glue), `App/{Integrated,AnimationLab,PhysicsLab}` |
 | `Test/` | Kernel, acceptance, host, and framework tests |
-| `Bench/` | Kernel micro-benchmarks |
+| `Benchmarks/` | Kernel micro-benchmarks |
 | `Docs/` | Documentation |
-| `Scripts/` | Build, run, format, lint scripts |
+| `Build/` | Build system support: CMake modules, build/run/format/lint scripts, generated `out/` |
 
 ## Testing
 
 ~~~cmd
-Scripts\build.cmd -Action Test
+pwsh -NoProfile -File Build/cbl.ps1 -Task test
 ~~~
 
 Suite list, acceptance matrix, and measured results: [Docs/Testing.md](Docs/Testing.md).

@@ -29,7 +29,7 @@ Demo 与测试依赖编译进对应目标。内核测试目标通过配置期依
 
 ## 动画运行时
 
-`Anim/` 只依赖 C++20 标准库，不依赖 glm/SDL/内核；`Bridge/MotionCoupling` 只依赖 `Anim/Types.h` 与 `Cbl/Core/Coupling` 的只读契约。没有新增第三方依赖。
+`Animation/` 只依赖 C++20 标准库，不依赖 glm/SDL/内核；`Bridge/MotionCoupling` 只依赖 `Animation/Types.h` 与 `Cbl/Core/Coupling` 的只读契约。没有新增第三方依赖。
 
 ## 复用顺序
 

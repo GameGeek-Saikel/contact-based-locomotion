@@ -26,7 +26,12 @@ namespace Cbl::Kernel::Coupling
     /** 规范 §13.6 的比较窗口：每秒一次。 */
     inline constexpr double FootSlipWindowSeconds{1.0};
 
-    /** @ref FootSlipSample::Flags 的取值。 */
+    /**
+     * @ref FootSlipSample::Flags 的取值。
+     *
+     * 每一项必须是**互斥的位**：@ref HasFootSlipFlag 做的是按位与，取顺序号会让
+     * 高序号包含低位（AlarmLow=3 含 Ok 位），一次告警同时被判成 Ok 与 AlarmHigh。
+     */
     enum class FootSlipFlag : std::uint8_t
     {
         /** 窗口未闭合：还没有可比的比值。 */
@@ -38,10 +43,10 @@ namespace Cbl::Kernel::Coupling
         AlarmHigh = 2U,
 
         /** 动画推进 > 代码位移（动画偏快，脚被拖）。 */
-        AlarmLow = 3U,
+        AlarmLow = 4U,
 
         /** 分母为 0：无法比较（Idle / 片段未推进）。 */
-        NoAnimationAdvance = 4U,
+        NoAnimationAdvance = 8U,
     };
 
     [[nodiscard]] constexpr bool HasFootSlipFlag(std::uint8_t InFlags, FootSlipFlag InFlag) noexcept

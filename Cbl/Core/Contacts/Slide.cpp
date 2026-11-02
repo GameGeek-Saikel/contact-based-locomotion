@@ -338,14 +338,14 @@ namespace
 
 namespace Cbl::Kernel::Contacts
 {
-    SlideConfig MakeSlideConfigFromSupportPolicy(const SupportPolicy& InPolicy) noexcept
+    SlideConfig MakeSlideConfigFromSupportPolicy(const SupportPolicy& InPolicy, const Time::TickDelta& InDelta) noexcept
     {
         SlideConfig config{};
         config.SkinWidth = InPolicy.SkinWidth;
         config.MaxSlides = DefaultMaxSlides;
         config.MaxStepHeight = InPolicy.MaxStepHeight;
         config.MaxRecoverySpeed = InPolicy.MaxRecoverySpeed;
-        config.Delta = Time::GetPhysicsDelta(Time::PhysicsConfig{});
+        config.Delta = InDelta;
         config.UpX = 0;
         config.UpY = 0;
         config.UpZ = 0;
@@ -527,6 +527,9 @@ namespace Cbl::Kernel::Contacts
                 InOutState.Position = AddVectors(InOutState.Position, ScaleVector(normal, recovered, DirectionUnitRaw));
             }
             InOutState.Ledger.RecoveredMagnitude += recovered;
+            // 预算是**每 tick** 的额度（Slide.h：MaxRecoverySpeed·Delta），不是每次命中的额度。
+            // 不扣减的话，同一步连续撞上两个带穿透的面就各自恢复满额，总量可达 MaxSlides 倍。
+            InOutState.RecoveryBudget -= recovered;
             InOutState.Flags |= static_cast<std::uint32_t>(SlideFlag::PenetrationRecovered);
         }
 

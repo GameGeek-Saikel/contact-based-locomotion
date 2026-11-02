@@ -167,6 +167,32 @@ namespace Cbl::Tests
         EXPECT_TRUE(HasFootSlipFlag(sample.Flags, FootSlipFlag::AlarmHigh));
     }
 
+    // 标志位是互斥的位而不是顺序号：取顺序号时 AlarmLow(=3) 含 Ok 位(=1)，
+    // 一次"动画偏快"的告警会同时被判成 Ok 与 AlarmHigh。
+    TEST(FootSlip, FlagsAreMutuallyExclusiveBits)
+    {
+        FootSlipAccumulator lowAccumulator{};
+        FootSlipSample low{};
+        for (int step = 0; step < 60; ++step)
+        {
+            low = FootSlipTick(lowAccumulator, 5.0 / 60.0, 6.0 / 60.0, 1.0 / 60.0);
+        }
+        EXPECT_TRUE(HasFootSlipFlag(low.Flags, FootSlipFlag::AlarmLow));
+        EXPECT_FALSE(HasFootSlipFlag(low.Flags, FootSlipFlag::Ok));
+        EXPECT_FALSE(HasFootSlipFlag(low.Flags, FootSlipFlag::AlarmHigh));
+
+        FootSlipAccumulator okAccumulator{};
+        FootSlipSample ok{};
+        for (int step = 0; step < 60; ++step)
+        {
+            ok = FootSlipTick(okAccumulator, 0.05, 0.05, 1.0 / 60.0);
+        }
+        EXPECT_TRUE(HasFootSlipFlag(ok.Flags, FootSlipFlag::Ok));
+        EXPECT_FALSE(HasFootSlipFlag(ok.Flags, FootSlipFlag::AlarmLow));
+        EXPECT_FALSE(HasFootSlipFlag(ok.Flags, FootSlipFlag::AlarmHigh));
+        EXPECT_FALSE(HasFootSlipFlag(ok.Flags, FootSlipFlag::NoAnimationAdvance));
+    }
+
     TEST(FootSlip, WindowResetsAfterEverySample)
     {
         FootSlipAccumulator accumulator{};

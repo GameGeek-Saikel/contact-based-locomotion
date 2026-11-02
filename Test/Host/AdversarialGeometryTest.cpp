@@ -475,4 +475,20 @@ namespace Cbl::Tests
         const CharacterRunReport SkinReport{RunCharacter(SkinCharacter, world, SkinHeavy, 180U)};
         EXPECT_GT(SkinReport.MinPositionZ, -0.5);
     }
+
+    // A == B 的零面积三角形没有法线，也没有可用的最近点。重叠查询必须直接拒绝：否则
+    // ClosestPointOnTriangle 的边分支算出 d1/(d1-d3) = 0/0 = NaN，而 "NaN > r²" 恒为假，
+    // 于是任意远处的球都会得到一条「穿透 = 半径、法线 = 0」的幻影接触。
+    TEST(HostAdversarial, DegenerateTriangleYieldsNoPhantomContact)
+    {
+        HostGeometry::ReferenceWorld world{};
+        const std::uint32_t mesh{
+            HostGeometry::AddMesh(world, 7U, 0U, static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable))};
+        ASSERT_LT(mesh, HostGeometry::MaxGeometryMeshes);
+        ASSERT_TRUE(HostGeometry::AddMeshTriangle(world, mesh, Raw3(0, 0, 0), Raw3(0, 0, 0), Raw3(RawMeters(1), 0, 0)));
+
+        HostGeometry::RefContactBuffer contacts{};
+        HostGeometry::OverlapSphere(world, Raw3(RawMeters(1000), 0, RawMeters(1000)), RawMeters(1), contacts);
+        EXPECT_EQ(contacts.Count, 0U);
+    }
 }  // namespace Cbl::Tests

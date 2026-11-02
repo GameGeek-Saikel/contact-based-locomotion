@@ -121,11 +121,11 @@ namespace Cbl::Kernel::Contacts::Detail
      */
     [[nodiscard]] inline std::uint16_t ResolveMaterialFriction(const std::uint16_t* InTable,
                                                                std::uint32_t InCount,
-                                                               std::uint8_t InMaterial,
+                                                               std::uint32_t InMaterial,
                                                                std::uint32_t InIdentityFlag,
                                                                std::uint32_t& InOutFlags) noexcept
     {
-        if ((InTable == nullptr) || (InCount == 0U) || (static_cast<std::uint32_t>(InMaterial) >= InCount))
+        if ((InTable == nullptr) || (InCount == 0U) || (InMaterial >= InCount))
         {
             InOutFlags |= InIdentityFlag;
             return IdentityFrictionRaw;

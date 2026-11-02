@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <Anim/Anim.h>
+#include <Animation/Animation.h>
 
 #include <algorithm>
 #include <cmath>

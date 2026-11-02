@@ -30,7 +30,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "构建类型" FORCE)
 endif()
 
-list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/CMake")
+# 顶层 CMakeLists 位于仓库根（CMake 的约定：源码根 = 顶层项目文件所在目录）。
+# Build/ 存放构建系统辅助（CMake 模块、包模板、脚本）与全部生成物。
+# 函数体里的 CMAKE_CURRENT_LIST_DIR 指向调用方，因此这里显式给出 CBL_BUILD_DIR，
+# 避免在 Cbl/ 里调用 helper 时被解析成 Cbl/。
+set(CBL_BUILD_DIR "${CMAKE_CURRENT_SOURCE_DIR}/Build")
+
+list(APPEND CMAKE_MODULE_PATH "${CBL_BUILD_DIR}/CMake")
 
 # ===== 选项 =====
 option(CBL_WARNINGS_AS_ERRORS "把编译器警告视为错误（手册 8.8）" ON)
@@ -41,16 +47,14 @@ option(CBL_CHECK_HEADER_SELF_CONTAINMENT
     "为每个头文件生成只包含它的探针源文件并编译（手册 2.2.1）" OFF)
 option(CBL_BUILD_KERNEL "构建引擎无关内核库（CBLKernel）" ON)
 option(CBL_BUILD_ANIMATION "构建引擎无关动画运行时（CBLAnimation）" ON)
-option(CBL_BUILD_ANIMATION_LAB_VISUAL "构建 Idle 动画展示 Lab（需要 CBL_BUILD_DEMO）" ON)
 option(CBL_BUILD_BENCH "构建内核微基准（CBLKernelBench，需要 CBL_BUILD_KERNEL）" OFF)
 option(CBL_BUILD_PHYSICS_LAB "构建纯物理 headless 测试 Demo（需要 CBL_BUILD_KERNEL）" ON)
-option(CBL_BUILD_PHYSICS_LAB_VISUAL "构建纯物理可视化宿主（需要 CBL_BUILD_DEMO）" ON)
 option(CBL_INSTALL "导出 CBL 的 CMake 包配置，供宿主 find_package(CBL) 消费" ON)
 option(CBL_DISABLE_RTTI "在内核目标上关闭 RTTI（手册 5.2）" ON)
 option(CBL_STRICT_FP "在内核目标上钉死浮点纪律：关闭 FMA 收缩与快速数学" ON)
 
 # ===== 第三方依赖地址 =====
-# 默认使用 HTTPS；受限网络下可用 Scripts/build.ps1 -SshGit 切到 SSH 地址。
+# 默认使用 HTTPS；受限网络下可用 Build/build.ps1 -SshGit 切到 SSH 地址。
 set(CBL_GOOGLETEST_REPOSITORY "https://github.com/google/googletest.git" CACHE STRING "GoogleTest 仓库地址")
 set(CBL_GOOGLETEST_TAG "v1.18.0" CACHE STRING "GoogleTest 版本标签")
 set(CBL_SDL3_REPOSITORY "https://github.com/libsdl-org/SDL.git" CACHE STRING "SDL3 仓库地址")
@@ -76,6 +80,13 @@ if(MSVC AND CBL_DISABLE_EXCEPTIONS)
     string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 endif()
 
+# 包导出（CBLConfig.cmake / CBLTargets.cmake）由 Cbl/CMakeLists.txt 生成，因为导出集里既有内核
+# 也有动画/协同桥。关掉内核时那份导出根本不会被创建，CBL_INSTALL=ON 会静默什么都不装。
+if(CBL_INSTALL AND NOT CBL_BUILD_KERNEL)
+    message(FATAL_ERROR "CBL_INSTALL=ON 需要 CBL_BUILD_KERNEL=ON：CMake 包配置与导出集由 Cbl/ 生成。"
+        " 只装动画运行时请用 -DCBL_INSTALL=OFF，或补上内核（-DCBL_BUILD_KERNEL=ON）。")
+endif()
+
 include(CBLHelpers)
 include(CBLDependencies)
 
@@ -85,7 +96,7 @@ if(CBL_BUILD_TESTS)
 endif()
 
 if(CBL_BUILD_ANIMATION)
-    add_subdirectory(Anim)
+    add_subdirectory(Animation)
 endif()
 
 if(CBL_BUILD_KERNEL)
@@ -98,17 +109,18 @@ endif()
 
 if(CBL_BUILD_KERNEL)
 
-    # 宿主参考几何适配器：位于 Demo 下，但由 CBL_BUILD_KERNEL 而非 CBL_BUILD_DEMO 门控，
-    # 因为宿主一致性套件、验收套件与基准都要用它，而 CI 的 tests 作业是 CBL_BUILD_DEMO=OFF。
-    add_subdirectory(Demo/Host/Geometry)
+    # 宿主参考几何适配器：内核的参考适配器，放在 Cbl/Host 下（不安装、不发布）。
+    # 由 CBL_BUILD_KERNEL 而非 CBL_BUILD_DEMO 门控——宿主一致性套件、验收套件与基准都要用它，
+    # 而 CI 的 tests 作业是 CBL_BUILD_DEMO=OFF。
+    add_subdirectory(Cbl/Host/Geometry)
 
-    # Demo 无引擎宿主后端：同一门控理由——它把内核接进自带场景，但不依赖窗口与 GPU，
+    # 无引擎宿主后端：同一门控理由——它把内核接进自带场景，但不依赖窗口与 GPU，
     # 因此 Test/Demo 与基准可以在 CBL_BUILD_DEMO=OFF 的构建里跑同一条闭环。
-    add_subdirectory(Demo/Host/Backend)
+    add_subdirectory(Cbl/Host/Backend)
 endif()
 
 if(CBL_BUILD_KERNEL AND CBL_BUILD_PHYSICS_LAB)
-    add_subdirectory(Demo/PhysicsLab)
+    add_subdirectory(Demo/App/PhysicsLab)
 endif()
 
 if(CBL_BUILD_TESTS)
@@ -120,5 +132,5 @@ if(CBL_BUILD_DEMO)
 endif()
 
 if(CBL_BUILD_BENCH)
-    add_subdirectory(Bench)
+    add_subdirectory(Benchmarks)
 endif()

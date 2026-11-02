@@ -212,6 +212,29 @@ namespace Cbl::Tests
         EXPECT_EQ(solved.JInt.Z, solved.JActive.Z + solved.JPassive.Z);
     }
 
+    // QP 的目标与速度无关：入射速度必须由本层补一份法向吸收，否则落地时只剩 m·g·dt 的托底，
+    // 结构上永远吸收不了入射动量（v_z = −5 m/s 时旧实现 Jz 只有 13.08，统一法则是 413.08）。
+    TEST(ContactEquilibrium, SolveContactsAbsorbsIncidenceVelocity)
+    {
+        ContactList list{};
+        list.Count = 1U;
+        list.Hot[0] = MakeGeneratorHot(0.0, 0.0, 1.0, 2097152, 0U, 1000U);
+        // 单点必须落在质心正下方：静力 QP 要求力矩为零，偏置的单点无解（会走 EquilibriumFallback）。
+        list.Cold[0] = MakeGeneratorCold(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0U, FlagSupportCapable);
+
+        CollisionSnapshot snapshot{};
+        WriteSnapshotSegment(snapshot, HarnessActor, list);
+        const ContactSolveConfig config{MakeSolveConfig(Mass, Contacts::BudgetModel::Equilibrium, 1.0e6)};
+        Physics::VelocityVector velocity{};
+        velocity.Z = -5.0;
+        const ContactSolveResult solved{SolveContacts(MakeSolveInput(snapshot, snapshot, velocity, config))};
+
+        EXPECT_TRUE(HasContactSolveFlag(solved.Ledger.Flags, ContactSolveFlag::EquilibriumActive))
+            << "flags=0x" << std::hex << solved.Ledger.Flags;
+        const double staticShare{Mass * Gravity / static_cast<double>(HarnessStepsPerSecond)};
+        EXPECT_NEAR(solved.JPassive.Z, staticShare + (Mass * 5.0), 1.0e-3);
+    }
+
     TEST(ContactEquilibrium, InactivePointKeepsSourceIndexAlignment)
     {
         BudgetPoint points[2U]{

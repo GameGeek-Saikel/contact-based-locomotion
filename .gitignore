@@ -1,5 +1,13 @@
-# ===== 构建产物 =====
-/Build/
+# ===== 构建系统目录 =====
+# Build/ 沿用 JoltPhysics 的布局：CMakeLists.txt、CMakePresets.json、CMake 模块与
+# 构建脚本都在 Build/ 下，生成物也在 Build/ 下。因此不能用整目录忽略，只能逐项保留。
+/Build/*
+# CMakeLists.txt 与 CMakePresets.json 在仓库根（CMake 约定），Build/ 只留构建辅助与生成物。
+!/Build/CMake
+!/Build/lib
+!/Build/tools
+!/Build/*.ps1
+!/Build/README.md
 /out/
 /cmake-build-*/
 *.obj

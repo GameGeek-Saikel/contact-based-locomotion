@@ -72,6 +72,8 @@ if(CBL_INSTALL)
     install(DIRECTORY "${CMAKE_SOURCE_DIR}/Cbl/"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Cbl"
         FILES_MATCHING PATTERN "*.h"
+        # Host/ 是参考适配器（不安装的静态库），不能混进内核头安装集。
+        PATTERN "Host" EXCLUDE
         PATTERN "*.hpp"
         PATTERN "*.hxx"
         PATTERN "*.inl")
@@ -79,7 +81,7 @@ if(CBL_INSTALL)
     include(CMakePackageConfigHelpers)
     set(CBL_CONFIG_INSTALL_DIR "${CMAKE_INSTALL_LIBDIR}/CMake/CBL")
     configure_package_config_file(
-        "${CMAKE_SOURCE_DIR}/CMake/CBLConfig.cmake.in"
+        "${CBL_BUILD_DIR}/CMake/CBLConfig.cmake.in"
         "${CMAKE_CURRENT_BINARY_DIR}/CBLConfig.cmake"
         INSTALL_DESTINATION "${CBL_CONFIG_INSTALL_DIR}"
     )

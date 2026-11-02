@@ -16,7 +16,7 @@
 
 ## Stage B：动画运行时（已实现主体；场景验收与调参进行中）
 
-当前：`Anim/` + `Bridge/` + `Demo --mm` 已落地；数据库、36 维特征、AABB、inertialization、脚锁、重基、根账本与 CBLAnimationTests 已存在。剩余：真实资产侧移/转身/停止数据、完整递归长时程、回放序列化、Demo 支撑面调参、环境代理接入。
+当前：`Animation/` + `Bridge/` + `Demo --mm` 已落地；数据库、36 维特征、AABB、inertialization、脚锁、重基、根账本与 CBLAnimationTests 已存在。剩余：真实资产侧移/转身/停止数据、完整递归长时程、回放序列化、Demo 支撑面调参、环境代理接入。
 
 - 契约与时钟：`MotionQuery` / `MotionReport` / `MotionLedger`；60 Hz 姿态求值、30 Hz 搜索。
 - 姿态单趟：根偏移、IK、形状快照在同一次求值完成。

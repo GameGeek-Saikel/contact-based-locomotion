@@ -42,6 +42,9 @@ namespace Cbl::Kernel::Locomotion
     {
         ForcedLedger ledger{};
 
+        // 非有限与**负**衰减率都拒绝：负衰减意味着待作用量随时间增长，是配置笔误而不是
+        // 物理量（ForcedMomentum.h 的 1–3 条与 ForcedMomentum.NegativeDecayIsRejected 同口径）。
+        // 恰好为 0 不拒绝：那是「只作用一步」的一次冲量。
         const bool decayValid{IsFinite(InOutPending.DecayPerSecond) && (InOutPending.DecayPerSecond >= 0.0)};
 
         // 非有限输入整条拒绝：残留的待作用量一并清空，避免下一 tick 静默复活一个坏值。

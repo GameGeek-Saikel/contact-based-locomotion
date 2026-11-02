@@ -2,7 +2,7 @@
 
 ## 定位
 
-CBLAnimationLab 现在是**经典 Motion Matching**展示 Lab：
+纯动画模式（`CBLDemo --mode animation`）是**经典 Motion Matching**展示 Lab：
 
 - 加载 UAL1 角色资产，并在运行时把 `UAL2.glb` 的片段按节点名合并进同一骨架；
 - 构建 41 个片段的数据库，当前约 3815 帧；
@@ -20,20 +20,20 @@ CBLAnimationLab 现在是**经典 Motion Matching**展示 Lab：
 默认打开可视化窗口：
 
 ~~~cmd
-Scripts\run-anim-lab.cmd
+pwsh -File Build/cbl.ps1 -Task run -Mode animation
 ~~~
 
 headless 冒烟（不创建窗口）：
 
 ~~~cmd
-Scripts\run-anim-lab.cmd --headless --frames 10
+pwsh -File Build/cbl.ps1 -Task run -Mode animation --headless --frames 10
 ~~~
 
 指定模型或截图：
 
 ~~~cmd
-Scripts\run-anim-lab.cmd --model Demo/Assets/UniversalAnimationLibrary/UAL1.glb
-Scripts\run-anim-lab.cmd --frames 180 --hidden --screenshot animation-lab-idle.png
+pwsh -File Build/cbl.ps1 -Task run -Mode animation --model Demo/Assets/UniversalAnimationLibrary/UAL1.glb
+pwsh -File Build/cbl.ps1 -Task run -Mode animation --frames 180 --hidden --screenshot animation-lab-idle.png
 ~~~
 
 ## 可视化控制
@@ -146,7 +146,7 @@ HEADLESS_OK
 ## 测试
 
 ~~~cmd
-ctest --test-dir Build/out/dev -R CBLAnimationLab --output-on-failure
+ctest --test-dir Build/out/dev -R CBLAnimationLab --output-on-failure   # 测试名保留历史命名，实际运行 CBLDemo --mode animation
 ~~~
 
 CTest 的 22 个 Lab 用例都跑真实 `TickLab()`：

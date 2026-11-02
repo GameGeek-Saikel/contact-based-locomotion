@@ -26,7 +26,7 @@ Cbl 的稳定 C 二进制接口。
 | 积分 | `cbl_step` / `cbl_step_authorized` / `cbl_step_with_contacts` |
 | 接触 | `cbl_solve_contacts` / `cbl_aggregate_support` |
 | 权威 | `cbl_arbitrate` / `cbl_arbitrate_ex` |
-| 快照 | `cbl_reset_snapshot` / `cbl_push_actor_contact` |
+| 快照 | `cbl_reset_snapshot` / `cbl_validate_snapshot` / `cbl_push_actor_contact` |
 | 哈希 | `cbl_hash_state` / `cbl_hash_snapshot` |
 
 ## 错误码
@@ -39,7 +39,7 @@ Cbl 的稳定 C 二进制接口。
 | `CblStatus_AbiVersionMismatch` | 主版本差异 |
 | `CblStatus_CountOutOfRange` | 计数/下标超上限 |
 | `CblStatus_BufferTooSmall` | 仲裁输出缓冲小于候选数 |
-| `CblStatus_InvalidArgument` | 内核逐条校验标记为 `InvalidArgument` |
+| `CblStatus_InvalidArgument` | 内核逐条校验标记为 `InvalidArgument`；`cbl_validate_snapshot` 读到版本/计数/段区间不自洽的快照 |
 | `CblStatus_InternalError` | 内部错误 |
 
 ## 绑定示例
@@ -57,6 +57,13 @@ internal struct CblStepResult
 [DllImport("CBLKernel", CallingConvention = CallingConvention.Cdecl)]
 internal static extern int cbl_step(ref CblStepInput input, ref CblStepResult result);
 ~~~
+
+## 快照校验
+
+内核读取快照时按**池容量**兜底：`ContactCount` 超出 `CblCollisionSnapshot` 的容量、或某 actor 的
+`FirstContact + ContactCount` 越出池尾时，该段按空段处理（`GetActorContacts` 返回空视图、
+`cbl_hash_snapshot` 跳过该段），不会越界读取。这是防御，不是校验：宿主应在提交快照前调用
+`cbl_validate_snapshot` 并断言 `CblStatus_Ok`，否则"段被静默清空"会表现为接触丢失而不是配置错误。
 
 ## 布局规则
 

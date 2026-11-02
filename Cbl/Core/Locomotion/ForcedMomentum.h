@@ -105,9 +105,10 @@ namespace Cbl::Kernel::Locomotion
      * @brief 取出本 tick 应作用的强制冲量，并按衰减率更新待作用量。
      *
      * 规则：
-     * 1. 输入任一分量非有限 ⇒ 整条拒绝（清空待作用量、置 @c NonFiniteRejected，返回全零）；
+     * 1. 输入任一分量非有限、或 @c DecayPerSecond < 0 ⇒ 整条拒绝（清空待作用量、置
+     *    @c NonFiniteRejected，返回全零）。负衰减率意味着待作用量随时间增长，是配置笔误；
      * 2. 待作用量非零 ⇒ 本 tick 全额作用，然后按 @c factor = max(0, 1 − Decay·dt) 衰减；
-     * 3. @c DecayPerSecond ≤ 0 视为「只作用一步」：作用后清零。
+     * 3. @c DecayPerSecond == 0 视为「只作用一步」：作用后清零。
      *
      * @param InOutPending 待作用量；函数会就地更新为衰减后的残余。
      * @param InState 当前规范化状态；用于计算 @c J·v（只读）。

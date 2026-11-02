@@ -42,11 +42,12 @@ struct MotionReport {
     uint32_t    ChannelCount;
 
     Vec3  RootDelta;      // 角色局部，m
-    float RootDeltaYaw;   // rad
+    float RootDeltaYaw;   // rad，本 tick 动画根的朝向增量
+    float RootBoneYawOffset; // rad，根骨前向与代理前向的夹角，[-π, π]
 
     Vec3     BalanceProjection;
     float    MinFootHeight;
-    float    FootSlipRatio;
+    float    FootSlipRatio;  // 支撑脚滑移速度 / 身体水平速度
     uint32_t QualityFlags;
 };
 ~~~
@@ -66,6 +67,16 @@ struct MotionLedger {
 ~~~
 
 环境代理：2D 足迹椭圆、障碍物距离、height 范围由宿主/场景查询写入 `EnvironmentProxy`；Animation 用其计算障碍罚函数。字段：中心点、2D 半轴、垂直范围、代理类型、置信度。
+
+三个容易混淆的量：
+
+| 字段 | 含义 | 用途 |
+|---|---|---|
+| `RootDelta` / `RootDeltaYaw` | 本 tick 动画**根位移/根朝向增量** | 根运动账本对账、RM 宿主消费 |
+| `RootBoneYawOffset` | **根骨朝向与代理朝向的夹角**（不是增量） | 桥接到 `AnimGaitState::RootBoneDelta`，驱动 §13.3 的 50° 原地转身判定 |
+| `FootSlipRatio` | 支撑脚世界锚点的逐 tick 滑移速度 ÷ 身体水平速度（0 = 完全锁定） | 诊断滑步；§13.6 的每秒累计比值仍在 `Cbl/Core/Coupling/FootSlip.h` |
+
+用 `RootDeltaYaw` 去填 `RootBoneDelta` 是错的：50°/tick 在 60 Hz 下等于 3000°/s，阈值永远不会触发。
 
 契约字段采用 POD、固定容量、统一量化域。版本号随契约发布。
 

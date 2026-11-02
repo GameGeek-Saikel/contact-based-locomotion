@@ -443,7 +443,9 @@ namespace Cbl::Tests
             input.Context.MaterialFrictionSecondaryRaw = secondary;
             input.Context.MaterialFrictionSecondaryCount = 1U;
             input.Context.MaterialGrainAxisRaw = grainAxis;
-            input.Context.MaterialGrainAxisCount = 1U;
+            // 字段是**元素个数**（材质数 × 3，见 Support.h / CblAbi.h），不是材质数：
+            // 一张 1 个材质的主轴表长度是 3。写 1 会被内核按「0 个材质」处理而静默失效。
+            input.Context.MaterialGrainAxisCount = 3U;
             return SolveContacts(input);
         };
 

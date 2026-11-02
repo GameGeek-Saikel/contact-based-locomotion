@@ -26,7 +26,7 @@ CBL 文档按模块组织。第一次阅读从[架构总览](Architecture/Overvi
 | 文档 | 内容 |
 |---|---|
 | [Implementation](Implementation/README.md) | 构建、测试、接入 |
-| [Animation runtime](Implementation/AnimationRuntime.md) | Anim/ 运行时、数据库、搜索、脚锁、重基与 Demo 接入 |
+| [Animation runtime](Implementation/AnimationRuntime.md) | Animation/ 运行时、数据库、搜索、脚锁、重基与 Demo 接入 |
 | [Demo](Implementation/Demo.md) | 运行、控制、参数、调试图层 |
 | [Demo architecture](Implementation/DemoArchitecture.md) | 物理 Lab、Demo、后续动画 Lab 的边界 |
 | [Physics Lab](Testing/PhysicsLab.md) | 纯物理 headless 命令、哈希和测试 |

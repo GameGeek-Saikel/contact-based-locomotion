@@ -4,12 +4,24 @@
 
 > 方向动画说明：UAL1 只有前向 in-place 片段。方向补丁资产 `Demo/Assets/AIAnimationLibrary` 已移除，Demo 不再探测或加载补充资产；缺失的 Walk 方向由 `MotionAdapter` 在内存中生成运行时占位，Turn 仍由运行时程序化生成。这些占位只用于验证 8 向搜索、RequiredTags 转身和过渡，不是动捕质量。
 
-`Scripts\run-demo.cmd` 默认构建 dev 预设并启动 `--mm --camera-relative` Demo；传入 `--no-mm` 时脚本不再附加 `--camera-relative`，以保持 legacy 路径可回归。设置 `CBL_RUN_DEMO_WAIT=1` 可同步运行并传播 Demo 退出码（本地验收/CI 用），默认仍是 detached `start`。
+`CBLDemo` 是**唯一**的 Demo 可执行文件。三种模式由启动参数 `--mode` 选择，脚本按模式决定是否注入默认参数：
+
+| 模式 | 启动 | 内容 |
+|---|---|---|
+| `integrated`（默认） | `pwsh -File Build/cbl.ps1 -Task run` | 内核角色 + Motion Matching + 协同桥；附加 `--mm --camera-relative` |
+| `animation` | `pwsh -File Build/cbl.ps1 -Task run --mode animation` | 纯动画：UAL 角色、探针、录制回放；不驱动内核角色 |
+| `physics` | `pwsh -File Build/cbl.ps1 -Task run --mode physics` | 纯物理：胶囊代理、接触求解；追加 `--headless` 走固定脚本 CLI |
+
+增量构建后跑 6 项无窗口探针并渲染一张截图，失败时返回非零码。
+
+传 `--no-mm` 时 `integrated` 模式不再附加 `--camera-relative`，以保持 legacy 路径可回归。设置 `CBL_RUN_DEMO_WAIT=1` 可同步运行并传播退出码（本地验收/CI 用），默认仍是 detached `start`。
 
 ## 运行
 
 ~~~cmd
-Scripts\run-demo.cmd
+pwsh -File Build/cbl.ps1 -Task run
+pwsh -File Build/cbl.ps1 -Task run --mode animation --headless --frames 10
+pwsh -File Build/cbl.ps1 -Task run --mode physics --headless --frames 600
 Build\out\dev\Demo\CBLDemo.exe --anim Sprint_Loop --cam-distance 4
 ~~~
 
@@ -24,6 +36,9 @@ Build\out\dev\Demo\CBLDemo.exe --anim Sprint_Loop --cam-distance 4
 | `Q/E` | — | 下降/上升 |
 | `Shift` | — | 加速 |
 | `F` | 跟随轨道 -> 固定轨道 -> 自由 | 自由 -> 跟随轨道 -> 固定轨道 |
+
+三个状态构成一个循环；长按 F 的键盘自动重复已被过滤，不会在一帧内跳过多档
+（旧实现在“固定轨道”分支里把跟随重新打开，自由模式因此永远进不去）。
 | `Esc` | 退出 | 退出 |
 
 ## 参数
@@ -93,6 +108,17 @@ Build\out\dev\Demo\CBLDemo.exe --frames 50 --hidden --no-vsync --cam-distance 3.
 Build\out\dev\Demo\CBLDemo.exe --hidden --fixed-dt 0.0166667 --spawn 10,0 --ground structure --trace-contacts --frames 600
 ~~~
 
+## 构建布局
+
+三个可执行文件共用一份宿主支撑库 `CBLDemoKit`（窗口、OpenGL 封装、渲染器、场景、调试绘制），
+定义在 `Demo/CMakeLists.txt`。它**不链接**内核/动画/协同层；对应的构建期断言现在由 `Demo/Kit`
+（`CBLDemoKit`）与 `CBL::PhysicsLabCore` 承担。新增渲染/场景源文件只改这一处，每个源文件只编译一次。
+
+| 目标 | 链接 | 内容 |
+|---|---|---|
+| `CBLDemoKit` | SDL3 / glad / ImGui / glm | 窗口、截图、DebugDraw、Render/*、Scene/* |
+| `CBLDemo` | Kit + Host + Animation + MotionCoupling + PhysicsLabCore | 三种模式：`--mode integrated\|animation\|physics` |
+
 ## 当前实现
 
 - `--mm` 时 Demo 从 UAL1 采样骨架/片段构建 `Anim::MotionDatabase`，由 `MotionRuntime` 做 30 Hz 搜索与 60 Hz 姿态求值，最终 local pose 经 `AnimationPlayer::ApplyLocalTransforms` 写回。
@@ -101,4 +127,7 @@ Build\out\dev\Demo\CBLDemo.exe --hidden --fixed-dt 0.0166667 --spawn 10,0 --grou
 - 根骨偏移 / 脚锁在 MM 路径由 `GroundRebase` / `FootLockSolver` 承担；legacy 路径保留原反馈逻辑。
 - 姿态求值位于物理步内；当前 Demo 保留动画先于 kernel Step 的顺序（见 FramePipeline 的“当前 Demo 顺序”）。
 - 场景碰撞使用地面区域与 AABB；复杂地形与多角色性能以 Bench 与 Testing 为准。
+- glTF 动画只接受 `LINEAR` 插值的采样器：加载器会跳过 `STEP` / `CUBICSPLINE` 通道并在 stderr 报一次。
+  播放端一律按平移/缩放 lerp、旋转 slerp 取值，把阶跃通道按线性播会把“定格”变成“滑顺过渡”，
+  而且是静默的。要支持这两种插值，需要在 `AnimationChannel` 里带上插值模式并在采样处分支。
 - 内容限制与调参项见 [AnimationRuntime.md](AnimationRuntime.md)。

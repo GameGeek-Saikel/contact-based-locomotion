@@ -112,11 +112,14 @@ namespace Cbl::Bridge
             OutState.PlantedPointZ = PositionZ(planted);
         }
 
-        const Anim::Vec3 rootDirection{std::sin(InReport.RootDeltaYaw), 0.0F, std::cos(InReport.RootDeltaYaw)};
+        // RootBoneDelta 是“根骨与代理的夹角”（§13.3），不是本 tick 的根朝向增量：
+        // 用增量去填这条通道，50° 的触发阈值在任何正常帧率下都不可能达到。
+        const float rootBoneDeltaYaw{InReport.RootBoneYawOffset};
+        const Anim::Vec3 rootDirection{std::sin(rootBoneDeltaYaw), 0.0F, std::cos(rootBoneDeltaYaw)};
         OutState.RootBoneDeltaX = DirectionX(rootDirection);
         OutState.RootBoneDeltaY = DirectionY(rootDirection);
         OutState.RootBoneDeltaZ = DirectionZ(rootDirection);
-        if (std::fabs(InReport.RootDeltaYaw) > 0.8726646F)
+        if (std::fabs(rootBoneDeltaYaw) > 0.8726646F)
         {
             OutState.Flags |= static_cast<std::uint32_t>(Kernel::Coupling::CouplingFlag::RootBoneDeltaLarge);
         }

@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <Anim/Types.h>
+#include <Animation/Types.h>
 
 #include <Cbl/Core/Coupling/Coupling.h>
 

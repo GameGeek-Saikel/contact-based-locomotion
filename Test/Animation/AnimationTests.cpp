@@ -9,7 +9,7 @@
 
 #include <Cbl/Tests/AnimationFixtures.h>
 
-#include <Anim/Anim.h>
+#include <Animation/Animation.h>
 
 #include <gtest/gtest.h>
 
@@ -639,4 +639,27 @@ TEST(AnimationRootMotion, BlendedOffsetDoesNotAccumulateResidual)
     // 低通应收敛到单帧残差 2 cm，而不是积分到 MaxResidual 并每帧 clamp。
     EXPECT_FALSE(ledger.WasClamped());
     EXPECT_NEAR(Length(ledger.GetState().PoseOffset), 0.02F, 0.005F);
+}
+
+// 空片段被构建器跳过时，帧的 ClipIndex 必须记**输出**下标：记输入下标会让其后所有帧指向
+// 不存在的片段，IsValid 直接把整库判为失败——一条 warning 级的行为变成致命错误。
+TEST(AnimationDatabase, SkippedEmptyClipKeepsRemainingClipsAddressable)
+{
+    const Skeleton skeleton{MakeAnimationSkeleton()};
+    std::vector<ClipData> clips{MakeAnimationClips(skeleton)};
+    ClipData empty{};
+    empty.Name = "Empty";
+    empty.Duration = 0.0F;
+    clips.insert(clips.begin(), std::move(empty));
+
+    MotionDatabase database{};
+    const DatabaseBuildResult result{DatabaseBuilder::Build(skeleton, clips, DatabaseBuildOptions{}, database)};
+    ASSERT_TRUE(result.Success) << result.Error;
+    EXPECT_EQ(result.Warnings.size(), 1U);
+    EXPECT_EQ(database.Clips.size(), 3U);
+    ASSERT_TRUE(database.IsValid());
+    for (const MotionFrame& frame : database.Frames)
+    {
+        EXPECT_LT(frame.ClipIndex, database.Clips.size());
+    }
 }

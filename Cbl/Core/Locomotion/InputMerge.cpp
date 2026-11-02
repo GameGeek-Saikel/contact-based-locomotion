@@ -82,6 +82,20 @@ namespace Cbl::Kernel::Locomotion
                                            std::numeric_limits<std::int64_t>::lowest(),
                                            std::numeric_limits<std::int64_t>::max());
         }
+
+        /**
+         * @brief 二维模长。
+         *
+         * 不用 @c std::hypot：标准只要求它「近似正确」，不同 C 库可以差 1 ulp，于是同一份输入
+         * 会在平台之间落进不同的量化格，把上面整数累加换来的「排列无关」重新变成「平台相关」。
+         * @c std::sqrt 由 IEEE-754 规定为正确舍入，是这里唯一可用的选择。
+         *
+         * @note 调用点的分量上界是 2^23（int64 累加器除以 2^40），平方和远不到溢出。
+         */
+        [[nodiscard]] double Magnitude2D(double InX, double InY) noexcept
+        {
+            return std::sqrt((InX * InX) + (InY * InY));
+        }
     }  // namespace
 
     InputMergeResult MergeInputSnapshot(const RawInputSample* InSamples,
@@ -137,7 +151,7 @@ namespace Cbl::Kernel::Locomotion
             moveXRaw = SaturatingAdd(moveXRaw, QuantizeSample(sampleX, AxisAccumulatorScale));
             moveYRaw = SaturatingAdd(moveYRaw, QuantizeSample(sampleY, AxisAccumulatorScale));
 
-            const double magnitude{std::hypot(sampleX, sampleY)};
+            const double magnitude{Magnitude2D(sampleX, sampleY)};
             if (magnitude < minMagnitude)
             {
                 minMagnitude = magnitude;
@@ -176,8 +190,8 @@ namespace Cbl::Kernel::Locomotion
         double moveY{static_cast<double>(moveYRaw) / AxisAccumulatorScale};
 
         // 死区先于模长归一判定：否则「斜向小推杆」会被死区吃掉、而「同方向大推杆」又被缩放到 1，
-        // 同一意图因设备刻度不同得到两种结果。hypot 避免大和值平方溢出。
-        double magnitude{std::hypot(moveX, moveY)};
+        // 同一意图因设备刻度不同得到两种结果。
+        double magnitude{Magnitude2D(moveX, moveY)};
 
         // 累加器刻度带来的极小误差不应把“恰好落在阈值上”的输入吃掉：阈值比较带两个累加量子的容差。
         constexpr double DeadZoneTolerance{2.0 / AxisAccumulatorScale};

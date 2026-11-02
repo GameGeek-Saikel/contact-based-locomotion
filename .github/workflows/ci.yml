@@ -13,7 +13,7 @@
 #   4. Windows 的 Demo 编译验证并入 tests 矩阵的 Windows 项，取消原先独立的 demo 作业
 #      （它重复跑了同一份全量测试）。Demo 未编译通过会直接让该项失败，覆盖不变。
 #   5. sanitizers 只在 PR / main / 每周 / 手动时跑（Debug 全量构建最贵）。
-# 修改本文件后请核对：Scripts/format-check.ps1、Scripts/lint-source-patterns.ps1 的路径与扩展名清单。
+# 修改本文件后请核对：Build/format-check.ps1、Build/lint-source-patterns.ps1 的路径与扩展名清单。
 
 # 动作版本按 Node 24 运行时要求维护（2026-07 最新：checkout v7.0.1、setup-python v7.0.0；
 # 使用滚动大版本标签 v7 以自动获得补丁，避免 Node 20 弃用告警）。
@@ -56,10 +56,10 @@ jobs:
 
       # 只用测试与框架目标，避免在无 GPU 的托管运行器上拉取渲染依赖。
       #
-      # 关掉 Demo 不等于关掉适配器：宿主参考几何适配器在 Demo/Host/Geometry，由 CBL_BUILD_KERNEL
+      # 关掉 Demo 不等于关掉适配器：宿主参考几何适配器在 Host/Geometry，由 CBL_BUILD_KERNEL
       # （默认 ON）门控，Test/Host 与验收套件都要链接它，因此 CBL_BUILD_DEMO=OFF
       # 不会绕过它。CBL_BUILD_BENCH=ON 让基准目标也进入编译与冒烟测试，
-      # 否则 Bench/ 在 CI 上无人编译，只能靠本地门禁发现腐烂。
+      # 否则 Benchmarks/ 在 CI 上无人编译，只能靠本地门禁发现腐烂。
       #
       # Windows 上同时打开 Demo 与头文件自包含探针，取代原先独立的 demo 作业（省下一份
       # Windows 全量作业 = 约 16 计费分钟/次推送）。
@@ -76,23 +76,34 @@ jobs:
       - name: Build
         run: cmake --build Build/ci --config RelWithDebInfo
 
-      # 门禁存在性断言：适配器（Demo/Host/Geometry）、验收套件与基准都必须真的进入测试清单。
+      # 门禁存在性断言：适配器（Host/Geometry）、验收套件与基准都必须真的进入测试清单。
       # 它们只由开关与默认值门控，改动一处就可能整块消失，而构建与测试照样全绿。
       - name: Assert gates are registered
         shell: bash
         run: |
           ctest --test-dir Build/ci -N -C RelWithDebInfo > ctest-list.txt
+          # 断言的名字必须是 **ctest 注册出来的真实名字**：写一个不存在的名字会让这一步在
+          # 任何平台上无条件失败，而写一个"看起来对"的名字（例如曾经用过的
+          # CBLAnimationLabCoreTests）永远不会通过，等于门禁长期红/长期空转。
           for name in KernelConstraints SourcePatterns CBLCAbiCSmoke CBLKernelBenchContact \
                       CBLKernelBenchHost InputMerge ImpulseProfile LocomotionPattern ForcedMomentum \
                       HostBackend HostAdversarial HostAnalytic HostReplay HostConvention HostInvariant \
                       BunnyHop Robustness SearcherAttack SpecAcceptance GoldenVector CBLAnimationTests \
-                      CBLPhysicsLabTests CBLAnimationLabCoreTests; do
+                      CBLPhysicsLabTests; do
             grep -q "$name" ctest-list.txt || { echo "缺少测试：$name"; exit 1; }
           done
+          # 动画 Lab 的用例只在 CBL_BUILD_DEMO=ON（Windows 项）时注册；Linux 项关掉 Demo，
+          # 在这里断言它们等于要求一个按设计不存在的目标。
+          if [ "${{ runner.os }}" = "Windows" ]; then
+            for name in CBLAnimationLabMonkey CBLAnimationLabSteady CBLAnimationLabTurnProbe \
+                        CBLAnimationLabRecordReplay; do
+              grep -q "$name" ctest-list.txt || { echo "缺少测试：$name"; exit 1; }
+            done
+          fi
           echo "门禁测试清单完整。"
 
       - name: Test
-        run: ctest --test-dir Build/ci --output-on-failure -C RelWithDebInfo
+        run: ctest --test-dir Build/ci --output-on-failure --no-tests=error -C RelWithDebInfo
 
       # 定点路径全程整数，黄金向量必须在各系统上逐位一致——这是跨平台一致性的外部证据。
       # 黄金向量合并成一个 TYPED_TEST 套件后，ctest 注册出来的定点用例名带上类型后缀，形如
@@ -104,7 +115,7 @@ jobs:
         run: |
           ctest --test-dir Build/ci -N -C RelWithDebInfo -R 'GoldenVector.*TFixedStepper' | tee golden-list.txt
           grep -q 'GoldenVector.*TFixedStepper' golden-list.txt || { echo "未选到定点黄金向量"; exit 1; }
-          ctest --test-dir Build/ci -R 'GoldenVector.*TFixedStepper' --output-on-failure -C RelWithDebInfo
+          ctest --test-dir Build/ci -R 'GoldenVector.*TFixedStepper' --output-on-failure --no-tests=error -C RelWithDebInfo
 
   cross-platform:
     # macOS 计费 10×。跨平台位一致性由定点黄金向量保证，日常推送无需每次都花 10 倍预算复证；
@@ -128,21 +139,21 @@ jobs:
         run: cmake --build Build/ci --config RelWithDebInfo
 
       - name: Test
-        run: ctest --test-dir Build/ci --output-on-failure -C RelWithDebInfo
+        run: ctest --test-dir Build/ci --output-on-failure --no-tests=error -C RelWithDebInfo
 
       - name: Fixed-point golden vectors (macos-latest)
         shell: bash
         run: |
           ctest --test-dir Build/ci -N -C RelWithDebInfo -R 'GoldenVector.*TFixedStepper' | tee golden-list.txt
           grep -q 'GoldenVector.*TFixedStepper' golden-list.txt || { echo "未选到定点黄金向量"; exit 1; }
-          ctest --test-dir Build/ci -R 'GoldenVector.*TFixedStepper' --output-on-failure -C RelWithDebInfo
+          ctest --test-dir Build/ci -R 'GoldenVector.*TFixedStepper' --output-on-failure --no-tests=error -C RelWithDebInfo
 
   format:
     # 格式化门禁很便宜（1× 且只需秒级），但纯文档改动已被 paths-ignore 拦在作业之外。
     #
     # 格式化的权威配置是仓库根目录的 .clang-format；版本必须唯一，否则同一个文件
     # 在不同版本下会得到不同排版结果。本地基准是 LLVM 23.1.2 自带的 clang-format
-    # （Scripts/format-check.ps1），而 PyPI 只有 23.1.1、没有 23.1.2，因此 CI 固定
+    # （Build/format-check.ps1），而 PyPI 只有 23.1.1、没有 23.1.2，因此 CI 固定
     # PyPI 的 clang-format==23.1.1。已本地验证：对当时受检的 123 个文件，23.1.1 与
     # 23.1.2 的 -output-replacements-xml 与完整排版输出均逐字节相同（SHA256 一致）；
     # 受检文件集此后随重构变化，重构完成后请按同一方法复核新增文件。
@@ -161,29 +172,54 @@ jobs:
 
       - name: Check formatting
         run: |
-          # 目录清单与扩展名清单必须与 Scripts/format-check.ps1、Scripts/lint-source-patterns.ps1
+          # 目录清单与扩展名清单必须与 Build/format-check.ps1、Build/lint-source-patterns.ps1
           # 逐字一致（三处任一改动都要同步）：只检查本仓自研源码（重构期间约 150 个）。
           # 上游源码不在仓库里（一律配置期拉取，见 Docs/Dependencies.md），因此无需排除目录。
-          mapfile -t files < <(git ls-files 'Cbl' 'Anim' 'Bridge' 'Test' 'Demo/src' 'Demo/Host' 'Demo/PhysicsLab' 'Demo/AnimationLab' 'Bench' | grep -E '\.(h|hpp|cpp|c)$')
+          mapfile -t files < <(git ls-files 'Cbl' 'Animation' 'Bridge' 'Demo' 'Test' 'Benchmarks' | grep -E '\.(h|hpp|cpp|c)$')
           # 逐项断言而不是只看一个总数门槛：漏掉整块目录或某个扩展名时总数仍可能过线，门禁却已有盲区。
           # 目录不在仓库里（尚未加入或已删除）时不判断，避免把「布局变了」误报成「格式化失败」。
-          for dir in Cbl Anim Bridge Test Demo/src Demo/Host Demo/PhysicsLab Demo/AnimationLab Bench; do
+          for dir in Cbl Animation Bridge Demo Test Benchmarks; do
             [ -d "$dir" ] || continue
             printf '%s\n' "${files[@]}" | grep -q "^${dir}/" || { echo "pathspec 未覆盖目录：${dir}"; exit 1; }
           done
           # 同理，只要求「仓库里确实存在的扩展名」被选中；.hpp 目前没有文件，不作要求。
           for ext in h hpp cpp c; do
-            git ls-files 'Cbl' 'Anim' 'Bridge' 'Test' 'Demo/src' 'Demo/Host' 'Demo/PhysicsLab' 'Demo/AnimationLab' 'Bench' | grep -q "\.${ext}$" || continue
+            git ls-files 'Cbl' 'Animation' 'Bridge' 'Demo' 'Test' 'Benchmarks' | grep -q "\.${ext}$" || continue
             printf '%s\n' "${files[@]}" | grep -q "\.${ext}$" || { echo "扩展名清单缺少：.${ext}"; exit 1; }
           done
           clang-format --version
           echo "files: ${#files[@]}"
           clang-format --dry-run --Werror "${files[@]}"
 
+  artifacts:
+    # 构建产物永远不进仓库：源码树里出现 .exe/.dll/.lib/.obj/.pdb 等，说明有产物被误提交，
+    # 或者构建目录的忽略规则失效。这一步只做一次 git ls-files，成本可忽略，却能在合并前拦下
+    # 几十 MB 的二进制；本地对应的是 .gitignore，两边一起守住。
+    name: no build artifacts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Reject tracked build outputs
+        run: |
+          offenders=$(git ls-files | grep -Ei '\.(exe|dll|lib|obj|o|pdb|ilk|exp|so|dylib|a|ipdb|iobj)$' || true)
+          if [ -n "$offenders" ]; then
+            echo "::error::构建产物被提交进仓库（应只存在于 Build/out，且该目录已被忽略）："
+            printf '%s\n' "$offenders"
+            exit 1
+          fi
+          # Build/out 必须整体被忽略；万一被 force-add 过，这里同样拦下。
+          if git ls-files 'Build/out' | grep -q .; then
+            echo "::error::Build/out 下有文件被跟踪。"
+            git ls-files 'Build/out' | head -20
+            exit 1
+          fi
+          echo "OK：仓库内没有构建产物。"
+
   sanitizers:
     # 全套测试（内核 + 宿主适配器 + 验收套件）在 ASan + UBSan 下跑一遍：内存错误与未定义
     # 行为交给工具判定。内核自身关闭异常；宿主侧目标仍保留异常模型。
-    # Demo/Host/Geometry 由 CBL_BUILD_KERNEL 门控，CBL_BUILD_DEMO=OFF 不影响它。
+    # Host/Geometry 由 CBL_BUILD_KERNEL 门控，CBL_BUILD_DEMO=OFF 不影响它。
     # 基准不在这里跑：ASan 会污染计时，它的编译覆盖由 tests 作业负责。
     # 计费纪律：Debug 全量构建是除 macOS 外最贵的一项，日常推送不跑，只在 PR/main/每周/手动时跑。
     if: github.event_name != 'push' || github.ref == 'refs/heads/main'
@@ -206,4 +242,4 @@ jobs:
         run: cmake --build Build/ci-asan
 
       - name: Test
-        run: ctest --test-dir Build/ci-asan --output-on-failure
+        run: ctest --test-dir Build/ci-asan --output-on-failure --no-tests=error

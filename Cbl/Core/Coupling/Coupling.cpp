@@ -34,7 +34,9 @@ namespace Cbl::Kernel::Coupling
         }
         // 半衰期 0.2 s：factor = 2^(−dt / halfLife)。内核禁用 pow / exp（约束检查），
         // 用等价的 exp2 表达同一件事（确定性要求的具体形式由宿主的定点层保证）。
-        const double factor{std::exp2(-InDeltaSeconds / HalfLifeSeconds)};
+        // 本行是内核里唯一的超越函数调用点，显式豁免：账本只结算姿态残差，不进入
+        // CanonicalState、状态哈希或回放帧（见 Coupling.h），因此它不参与逐位一致的承诺。
+        const double factor{std::exp2(-InDeltaSeconds / HalfLifeSeconds)};  // CBL-ALLOW: 唯一的超越函数，见上
         PendingOffset.X *= factor;
         PendingOffset.Y *= factor;
         PendingOffset.Z *= factor;

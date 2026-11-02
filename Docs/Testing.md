@@ -5,12 +5,15 @@ Cbl 与 Demo 的测试命令、目标与验收来源。
 ## 命令
 
 ~~~cmd
-Scripts\build.cmd -Action Test
+pwsh -File Build/cbl.ps1 -Task test
 ~~~
+
+当前全量 554 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
 
 CMake：
 
 ~~~bash
+cd Build
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
@@ -25,9 +28,9 @@ Build\out\dev\Demo\CBLDemo.exe --frames 3 --hidden --no-vsync
 动画 Lab：
 
 ~~~cmd
-Scripts\run-anim-lab.cmd
-Scripts\run-anim-lab.cmd --headless --frames 10
-Scripts\run-anim-lab.cmd --monkey --seed 1
+pwsh -File Build/cbl.ps1 -Task run -Mode animation
+pwsh -File Build/cbl.ps1 -Task run -Mode animation --headless --frames 10
+pwsh -File Build/cbl.ps1 -Task run -Mode animation --monkey --seed 1
 ~~~
 
 ## 目标
@@ -41,9 +44,10 @@ Scripts\run-anim-lab.cmd --monkey --seed 1
 | `CBLPhysicsLabTests` | 纯物理 Lab：确定性、方向、台阶、斜坡网格查询 |
 | `CBLCAbiCSmoke` | C ABI 头文件由 C 编译器编译 |
 | `CBLKernelBench` | 单步成本、AoS 吞吐、多线程扩展性 |
+| `CBLAnimationBench` | 动画 DB 构建、AABB 搜索、长时程搜索、单 tick；222 帧与 3552 帧两档 |
 | `CBLPhysicsLab` | 纯物理 headless CLI；固定 tick、脚本、StateHash |
-| `CBLPhysicsLabVisual` | 纯物理可视化：胶囊、探针、支撑点；人工观察用 |
-| `CBLAnimationLab` | UAL1+UAL2 经典 Motion Matching、WASD/C&S、轨道相机；`--no-mm` 回退硬切换 |
+| `CBLDemo --mode physics` | 纯物理可视化：胶囊、探针、支撑点；人工观察用 |
+| `CBLDemo --mode animation` | UAL1+UAL2 经典 Motion Matching、WASD/C&S、轨道相机；`--no-mm` 回退硬切换 |
 | `CBLAnimationLabMonkey` | 猴子测试（MM）：模拟 WASD/相机转向，校验 Idle、4 个 cardinal Walk、四种 Turn 与位移 |
 | `CBLAnimationLabMonkeyRootMotion` | 猴子测试（`--rm`）：根位移消费、RM Walk 与 Turn |
 | `CBLAnimationLabMonkeyCustomModel` | `--model UAL1.glb`：仍加载默认 UAL2 supplement |
@@ -63,6 +67,7 @@ Scripts\run-anim-lab.cmd --monkey --seed 1
 | 宿主 | 探针、扫掠、快照、端到端约束 |
 | 动画接口 | `AnimGaitState`、1 tick 闩锁、脚滑比、MotionReport 桥接 |
 | 动画运行时 | 36 维数据库、InPlaceFacing、AABB/BruteForce、环境罚、RequiredTags、inertialization/过渡权重、脚锁、地面重基、根账本、checkpoint 回放、30/60 调度 |
+| 健壮性边界 | 快照头被写坏时按空段返回（不越界）、非有限输入不得进入被动通道、各向异性主轴表按元素数解释、脚滑标志互斥位 |
 | 数据 | LDF 校验与二进制往返、.cblmm 数据库往返 |
 
 ## 验收
@@ -81,7 +86,7 @@ Scripts\run-anim-lab.cmd --monkey --seed 1
 
 | 门禁 | 命令 |
 |---|---|
-| MSVC | `Scripts\build.cmd -Action All` |
-| clang-cl | `Scripts\build-clang.ps1` |
-| 格式 | `Scripts\format-check.ps1` |
-| 源码模式 | `pwsh -File Scripts\lint-source-patterns.ps1` |
+| MSVC | `pwsh -File Build/cbl.ps1 -Task all` |
+| clang-cl | `Build/build-clang.ps1` |
+| 格式 | `Build/format-check.ps1` |
+| 源码模式 | `pwsh -File Build/lint-source-patterns.ps1` |

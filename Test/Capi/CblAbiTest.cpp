@@ -562,6 +562,8 @@ namespace Cbl::Tests
     } while (false);
         CBL_ABI_FUNCTIONS(CBL_ABI_CHECK_SYMBOL)
 #undef CBL_ABI_CHECK_SYMBOL
-        EXPECT_EQ(checked, 16U);
+        // 该数字必须等于 CblAbi.h 里 CBL_ABI_FUNCTIONS 的行数：清单漏项时这里一起红，
+        // 否则「缺一个导出函数」会以「清单更短、遍历更少」的形式静默通过。
+        EXPECT_EQ(checked, 17U);
     }
 }  // namespace Cbl::Tests

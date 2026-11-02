@@ -10,8 +10,8 @@
  * 「角色真的被内核驱动」「位置层不穿地」「牵引差异生效」三件事。
  */
 
-#include <Host/Backend/DemoHostCharacter.h>
-#include <Host/Backend/HostInput.h>
+#include <Cbl/Host/Backend/DemoHostCharacter.h>
+#include <Cbl/Host/Backend/HostInput.h>
 
 #include <gtest/gtest.h>
 
@@ -658,6 +658,26 @@ namespace Cbl::Tests
         // 预算为 0：主动通道被整条撤销，但被动支撑照旧，不应穿地。
         EXPECT_NEAR(Math::DequantizePosition(character.State.PositionX), 0.0, 1.0e-9);
         EXPECT_GE(Math::DequantizePosition(character.State.PositionZ), -MetersOf(config.Support.SkinWidth) - 1.0e-6);
+    }
+
+    // 强制位移（击飞）通道按规范 §12.2 独立记账：既不要求授权，也不受功率预算约束。
+    // 旧实现把它并进接触主动冲量，于是"没按移动键"（无授权）时被整条丢弃、有授权时被预算缩放。
+    TEST(HostBackend, ForcedImpulseIgnoresAuthorizationAndPowerBudget)
+    {
+        const DemoGroundRegion region{MakeFlatRegion(RawMeters(1000))};
+        const HostGeometry::ReferenceWorld world{BuildDemoHostWorld(&region, 1U)};
+        const DemoHostCharacterConfig config{MakeSingleBothProbeConfig()};
+        DemoHostCharacter character{MakeCharacter(RestHeight)};
+
+        // 不按移动键、功率预算为 0：主动通道被撤销，强制通道必须照常生效。
+        character.PendingForced.Impulse = Physics::ImpulseVector{400.0, 0.0, 0.0};
+        character.PendingForced.DecayPerSecond = 0.0;
+        const DemoStepInput input{MakeStepInput(world, Physics::ImpulseVector{}, 0.0)};
+        (void)StepDemoHostCharacter(character, config, input);
+
+        // J/m = 400 / 80 = 5 m/s，一步拿到全量。
+        const Physics::VelocityVector velocity{Physics::GetVelocity(character.State)};
+        EXPECT_NEAR(velocity.X, 5.0, 1.0e-2);
     }
 
     TEST(HostBackend, StateRelativeProbeOffsetLandsOnTheModelPoint)

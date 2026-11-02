@@ -65,6 +65,13 @@ N_k^0 = m g cos(theta_k) / C
 7. **时间边界**：`GetTickCountForSeconds` 拒绝 NaN/Inf；大 tick 的 `k·P` 用商余分解避免 uint64 回绕。
 8. **强制位移/脚滑**：NaN 衰减率被拒绝；动画推进小到比值 Inf 时按高侧告警而不是 Ok。
 9. **运动模式包络**：`ΣF_max < m·a_target` 现在显式取 `a_target = VTargetMps / 1 s`，不再把 m/s 直接当 m/s²。
+10. **QP 档落地不吸能**：`BudgetModel::Equilibrium` 以前直接以静力扳手结束，结构上吸收不了入射动量
+    （v_z = −5 m/s 时 Jz 只有 13.08，统一法则是 413.08）。现在逐点补按几何接触点等分的法向入射项，
+    速度为零时结果逐位不变（`ContactEquilibrium.SolveContactsAbsorbsIncidenceVelocity`）。
+11. **强制位移被并入接触主动通道**：击飞冲量曾与主动冲量一起进 `BaseImpulse`，无授权时被整条丢弃、
+    有授权时被功率预算缩放。现在按 §12.2 直接叠加到积分冲量（`HostBackend.ForcedImpulseIgnoresAuthorizationAndPowerBudget`）。
+12. **滑动配置忽略宿主步长**：`MakeSlideConfigFromSupportPolicy` 曾硬写 1/60 s，非 60 Hz 宿主的去穿透预算
+    会差整数倍。现在由调用方传入自己的 `TickDelta`。
 
 ## 5. Stage A 均衡求解器
 
@@ -72,7 +79,9 @@ N_k^0 = m g cos(theta_k) / C
 - 变量：每点 `(N, u1, u2)`，`t = mu1 u1 e1 + mu2 u2 e2`，锥 `||u|| <= N`。
 - 对偶投影梯度 + Nesterov，步长用 `trace(A W^-1 A^T)` 上界（避免幂迭代低估导致发散），固定 1024 轮上限；力/力矩残差容差 1e-6。
 - 结果：合力/合力矩、逐点法向/摩擦、锥违反、迭代数、诊断位。
-- 集成：`BudgetModel::Equilibrium` 走 QP，失败严格回退旧路径并置 `EquilibriumFallback`；默认仍为 `LoadShare`，因为动态层（入射吸收/切向修正）尚未与 QP 静态载荷做统一验收。
+- 集成：`BudgetModel::Equilibrium` 走 QP，失败严格回退旧路径并置 `EquilibriumFallback`。QP 只给静力载荷，
+  法向入射吸收由本层在逐点冲量上补 `m·max(0, −v_n)/N_geometry`（速度为零时不改变静力平衡）；切向相对速度
+  修正仍未与 QP 的静力摩擦统一验收，因此默认仍为 `LoadShare`。
 
 测试结果（本机 MSVC RelWithDebInfo）：
 
@@ -99,17 +108,18 @@ EQ infeasible residual=442.8 flags=0x4 iters=1024
 正常门禁命令仍为：
 
 ~~~cmd
-Scripts\build.cmd -Action All
-Scripts\build-clang.ps1 -Action All
-pwsh -File Scripts/lint-source-patterns.ps1
-pwsh -File Scripts/format-check.ps1
+pwsh -File Build\cbl.ps1 -Task all
+Build/build-clang.ps1 -Action All
+pwsh -File Build/lint-source-patterns.ps1
+pwsh -File Build/format-check.ps1
 ~~~
 
 当前 DSH 沙箱下 Ninja 无法完成子进程（连 `cmd /c exit 0` 都挂起），因此本机验证用 CMake 生成的编译命令直接调用 `cl.exe`/`link.exe`；CMake 源列表已同步，需在正常 CI/终端重跑上述门禁确认。
 
 ## 7. 非声明与残余风险
 
-1. **默认路径仍是 LoadShare**：Stage A QP 已验证并可选，但动态接触层尚未迁移；默认切换前必须重跑全部验收与 Demo。
+1. **默认路径仍是 LoadShare**：Stage A QP 已验证并可选；法向入射吸收已并入 QP 档，但切向动态修正
+   仍未与 QP 静态载荷统一验收；默认切换前必须重跑全部验收与 Demo。
 2. **全速度级 LCP 未实现**：S19 的“互补”在本报告指静力载荷的非负/主动集/固定顺序；逐点动态层只保证“接近才吸收、分离不吸收”。全局速度互补未声明。
 3. **角动量/力矩驱动未实现**：`YawRate` 不被接触力矩更新；S18 的力矩平衡是静力扳手平衡，不是 3D 刚体动力学。
 4. **定点接触 QP 未实现**：定点路径已补持续冲量，但 `StepWithContacts` 仍只有浮点路径；跨平台接触逐位一致未声明。

@@ -4,7 +4,7 @@
 
 物理 Lab 有两个产品，共享同一套 CBLPhysicsLabCore：
 
-- **CBLPhysicsLabVisual**：给人看的可视化宿主，打开窗口，画胶囊、探针、支撑点和参考世界。
+- **纯物理可视化模式**（`CBLDemo --mode physics`）：打开窗口，画胶囊、探针、支撑点和参考世界。
 - **CBLPhysicsLab**：headless CLI，给服务端、客户端回放和确定性测试用。
 
 两者都只依赖：
@@ -39,7 +39,6 @@ Visual 还需要：
 
 ~~~cmake
 -DCBL_BUILD_DEMO=ON
--DCBL_BUILD_PHYSICS_LAB_VISUAL=ON
 ~~~
 
 CBL_BUILD_DEMO=OFF 时仍可构建 headless：
@@ -54,27 +53,27 @@ cmake --build Build/out/physics-only --target CBLPhysicsLab
 默认打开可视化窗口：
 
 ~~~cmd
-Scripts/run-physics-lab.cmd
+pwsh -File Build/cbl.ps1 -Task run -Mode physics
 ~~~
 
 指定场景：
 
 ~~~cmd
-Scripts/run-physics-lab.cmd --scenario walk
-Scripts/run-physics-lab.cmd --scenario stairs
+pwsh -File Build/cbl.ps1 -Task run -Mode physics --scenario walk
+pwsh -File Build/cbl.ps1 -Task run -Mode physics --scenario stairs
 ~~~
 
 headless：
 
 ~~~cmd
-Scripts/run-physics-lab.cmd --headless --scenario walk --frames 600 --hash-every 60
+pwsh -File Build/cbl.ps1 -Task run -Mode physics --headless --scenario walk --frames 600 --hash-every 60
 ~~~
 
 直接运行：
 
 ~~~cmd
-Build/out/dev/Demo/CBLPhysicsLabVisual.exe --scenario walk
-Build/out/dev/Demo/PhysicsLab/CBLPhysicsLab.exe --scenario walk --frames 600
+Build/out/dev/Demo/CBLDemo.exe --mode physics --scenario walk
+Build/out/dev/Demo/CBLDemo.exe --mode physics --headless --scenario walk --frames 600
 ~~~
 
 ## 可视化控制
@@ -152,7 +151,7 @@ Build/out/dev/Test/CBLPhysicsLabTests.exe
 Visual 冒烟：
 
 ~~~cmd
-Build/out/dev/Demo/CBLPhysicsLabVisual.exe --scenario walk --frames 30 --hidden --screenshot Build/out/dev/physics-lab.png
+Build/out/dev/Demo/CBLDemo.exe --mode physics --scenario walk --frames 30 --hidden --screenshot Build/out/dev/physics-lab.png
 ~~~
 
 ## 当前边界
@@ -166,6 +165,6 @@ Build/out/dev/Demo/CBLPhysicsLabVisual.exe --scenario walk --frames 30 --hidden 
 
 以下约束在 CMake configure 阶段执行：
 
-- CBLPhysicsLabVisual 的链接闭包不得出现 CBL::Animation、CBL::MotionCoupling、CBLDemo。
+- `CBLDemo --mode physics` 与 `CBL::PhysicsLabCore` 的链接闭包不得出现 CBL::Animation、CBL::MotionCoupling。
 - CBLPhysicsLab 的链接闭包不得出现 CBL::Animation、CBL::MotionCoupling、CBLDemo、CBLDemoCommon。
 - CBLPhysicsLabCore 同样不得出现这些依赖。

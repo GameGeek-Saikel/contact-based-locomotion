@@ -1,23 +1,23 @@
 # 动画运行时实现
 
-Anim/ 是引擎无关的动画运行时。Demo 只负责把 glTF、Kernel 状态、支撑面与渲染接进来；运行时不识别 SDL、OpenGL、glm 或 Kernel 类型。
+Animation/ 是引擎无关的动画运行时。Demo 只负责把 glTF、Kernel 状态、支撑面与渲染接进来；运行时不识别 SDL、OpenGL、glm 或 Kernel 类型。
 
 ## 代码归属
 
 | 路径 | 内容 |
 |---|---|
-| Anim/Math.h | Y-up 向量、四元数、TRS、平面、AABB |
-| Anim/Types.h | MotionQuery / MotionReport / MotionLedger、36 维特征、配置与质量标记 |
-| Anim/Skeleton.* | 关节层级、绑定姿势、足链、模拟骨 |
-| Anim/Database.* | ClipData、MotionDatabase、DatabaseBuilder、AABB、.cblmm 读写 |
-| Anim/Search.* | 特征提取、代价、环境罚、AABB/BruteForce |
-| Anim/Pose.* | 姿态、PoseHistory、inertialization |
-| Anim/FootLock.* | 两骨解析 IK、Pending/Planted/Release/Swing |
-| Anim/GroundRebase.* | 先埋后抬、逐脚抬升、二次迭代 |
-| Anim/RootMotion.* | 根运动账本、distance matching 播放率 |
-| Anim/Runtime.* | 30 Hz 搜索 / 60 Hz 姿态、过渡、降级、LOD |
+| Animation/Math.h | Y-up 向量、四元数、TRS、平面、AABB |
+| Animation/Types.h | MotionQuery / MotionReport / MotionLedger、36 维特征、配置与质量标记 |
+| Animation/Skeleton.* | 关节层级、绑定姿势、足链、模拟骨 |
+| Animation/Database.* | ClipData、MotionDatabase、DatabaseBuilder、AABB、.cblmm 读写 |
+| Animation/Search.* | 特征提取、代价、环境罚、AABB/BruteForce |
+| Animation/Pose.* | 姿态、PoseHistory、inertialization |
+| Animation/FootLock.* | 两骨解析 IK、Pending/Planted/Release/Swing |
+| Animation/GroundRebase.* | 先埋后抬、逐脚抬升、二次迭代 |
+| Animation/RootMotion.* | 根运动账本、distance matching 播放率 |
+| Animation/Runtime.* | 30 Hz 搜索 / 60 Hz 姿态、过渡、降级、LOD |
 | Bridge/MotionCoupling.* | MotionReport → Cbl::Kernel::Coupling::AnimGaitState |
-| Demo/src/Animation/MotionAdapter.* | glTF 骨架/片段采样、最终姿态写回 |
+| Demo/Animation/MotionAdapter.* | glTF 骨架/片段采样、最终姿态写回 |
 | Test/Animation/ | 数据库、搜索、过渡、脚锁、重基、运行时测试 |
 
 ## 坐标与空间
@@ -63,6 +63,24 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 - 查询姿态使用**原始目标片段姿态**（QueryPose/QueryHistory），不读 foot lock/rebase 后的 FinalPose；否则脚锁把脚速度改成 0，搜索据此换帧，形成“锁脚→换帧→再锁脚”的反馈。
 - 环境代价：候选未来位置到 EnvironmentProxy 的 2D 椭圆距离 + 垂直范围重叠。动画 Lab 默认平地时 EnvironmentCount=0；`--scene full` 会从静态盒体填充代理。`RuntimeConfig::EnableEnvironment=false` 会同步到 `SearchConfig` 并跳过该代价。
 - 长时程是 **bounded recursive beam rollout**：先保留 top-K 候选，再沿外推未来查询做多段贪心搜索，按 `LongHorizonDiscount` 累计未来代价；另保留 0.8/1.0/1.2 s 候选 root-delta 轨迹项。`LongHorizonDepth/Beam` 可调。
+
+### 搜索的热路径约束
+
+搜索是动画层唯一按帧数线性增长的开销，下面的写法都是为了把它压在预算内：
+
+| 项 | 做法 | 原因 |
+|---|---|---|
+| 归一化系数 | 每次 `Search` 只建一次 `FeatureScales`（权重、标准差、有效维下标表） | 逐帧重算 `std::max(FeatureStdDevFloor, StdDev)` 是 36 次分支 + 查表 |
+| 当前帧代价 | 只算一次 | 旧实现为 `std::isfinite` 与赋值各算一次 |
+| 候选过滤上下文 | 当前帧所属片段与帧数提到循环外 | 每个候选都要 `GetFrame(CurrentFrame)` 两次查表 |
+| 盒下界 | 16 帧盒按 `FirstFrame / 16` 直接得到下标区间 | 旧写法对每个 64 帧盒线性扫全部小盒，真实库每次搜索上万次空转 |
+| 剪枝余量 | 下界减去 `max(0, TurnMatchBonus)` 再比较 | 转向候选有负偏置，不减余量会误剪掉整块转向片段 |
+| 长时程窗口和 | 每片段 root 位移前缀和，O(1) 取窗口 | 旧实现每帧重算 48+60+72 次 Vec3 加法 |
+| rollout | 复用同一套 AABB 遍历与剪枝，并按 (horizon, 当前片段) 记忆化 | 旧实现是 beam × depth 次全库暴力扫描（8×3×3815 ≈ 9.2 万次/搜索） |
+
+rollout 的记忆化是精确的：前瞻结果只取决于 `(horizon, 当前帧所属片段)`——候选过滤只看当前片段与
+其帧数，不看当前帧本身——因此同片段候选可以直接复用。剪枝同样精确：被剪掉的盒的下界严格劣于
+当前最优，取值与同代价 tie-break 不变。
 
 ## 姿态管线
 
@@ -161,7 +179,9 @@ IK 是两骨解析解（髋-膝-踝），极点取**当前膝盖方向**，保�
 
 ### 回放/回滚
 
-`MotionRuntime::SaveState/LoadState` 序列化当前帧、历史姿态、crossfade source/elapsed、脚锁、根账本、搜索节流与上一搜索结果；测试在 180 tick 后保存、跑 60 tick、恢复再跑 60 tick，逐帧比较选中帧/代价/局部姿态。
+`MotionRuntime::SaveState/LoadState` 序列化当前帧、历史姿态、crossfade source/elapsed、脚锁、根账本、搜索节流、连续方向混合的平滑角与 `ForceSwitch`、以及上一搜索结果（状态版本 5）；测试在 180 tick 后保存、跑 60 tick、恢复再跑 60 tick，逐帧比较选中帧/代价/局部姿态。
+连续混合角必须进快照：它在 tick 之间持续存活并直接决定 8 段权重，恢复后重新按目标角播种会让
+连续行走的前几个 tick 与录制分叉。
 
 ### 已知限制
 
@@ -212,10 +232,10 @@ Test/Animation/AnimationTests.cpp 覆盖数据库往返、InPlaceFacing/轨迹�
 
 ## 当前验证状态
 
-- `CBLAnimationTests`、`CBLAnimationLab`、`CBLDemo`、`CBLAnimationBench` 均以 MSVC `/W4 /WX` 构建通过。
-- 本轮重跑 `-L animation`：13/13 通过（CBLAnimationTests + 12 个 AnimationLab 用例）；全量 CTest 538/538 通过。
-- AnimationTests 与 CouplingBridgeTest 共 22 项通过；新增 crossfade 端点、轨迹朝向、原地脚特征、脚锁世界锚点、foot lock 不改变搜索选帧、账本低通不累加等回归。
-- `CBLAnimationBench`：合成 DB 222 帧，构建约 0.56 ms、AABB 搜索约 15.9 µs、单 tick 约 12.2 µs（本机参考，不作为硬门槛）。
+- `CBLAnimationTests`、`CBLDemo`（三种模式同一二进制）、`CBLAnimationBench` 均以 MSVC `/W4 /WX` 构建通过。
+- 本轮重跑 `-L animation`：23/23 通过（CBLAnimationTests + AnimationLab 手写/探针用例）；全量 CTest 554/554 通过。
+- AnimationTests 与 CouplingBridgeTest 共 23 项通过（新增「空片段被跳过时其余片段仍可寻址」）；新增 crossfade 端点、轨迹朝向、原地脚特征、脚锁世界锚点、foot lock 不改变搜索选帧、账本低通不累加等回归。
+- `CBLAnimationBench`：合成 DB 222 帧构建约 0.65 ms、AABB 搜索约 8.6 µs、单 tick 约 9.8 µs；3552 帧大库搜索约 67 µs、单 tick 约 105 µs；长时程大库约 1.1 ms（本机参考，不作为硬门槛）。
 - Animation Lab：10 seeds × MM/SM 全部通过，另 10 seeds × `--rm` 通过；cardinal Walk 4/4，Turn90_L/R + Turn180_L/R 全覆盖；`--spin` 快速点按/转圈诊断中 kneeLateral≈0.077 m、bad lateral frames=0、脚踝扭转 >1.2 rad 的帧为 0，移动中输入时选中 Turn 片段的 tick 数为 0。
 - `--turn-probe`：30°/45° bodyYaw=0、upperYaw=30°/45°、无 Turn 片段；60° body≈60 + upper≈0；90° body≈82 + upper≈8；120° body≈90 + upper≈30；140° body≈105 + upper≈35；160° body≈128 + upper≈32；180° body≈-165 + upper≈-15（总 180）。120/140/160 不再进入 Turn180 中段；显示姿态膝横向 0.088 m，180° 为 0.138 m。慢速相机 30° 仍 body=0/upper=30；慢速 120° body≈88 + upper≈32，慢速 180° body≈171 + upper≈0（3 s 窗口内还差约 9°）。Turn 期间不做脚锁，lockChanges=0；jointStep 约 0.028–0.044 m。`TURN_JOINTS` 现在解析到 `Head`（head=6），headYaw 不再等于 neckYaw。
 - `TURN_RETARGET`：先请求 180°，转到 ~45° 时相机收回到 45°，最终 `bodyYaw≈9.4`、`active=0`；目标角重定向/取消生效。

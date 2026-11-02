@@ -1,0 +1,790 @@
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file LabRecording.cpp
+ * @brief 动画 Lab 的输入录制/回放实现。
+ *
+ * 从 AnimationLabMain.cpp 抽出：录制/回放是独立于可视化的一个子系统，
+ * 它只依赖 LabApp 状态与 TickLab 一步，不碰窗口、渲染与 ImGui。
+ */
+
+#include <AnimationLab/Lab/LabRecording.h>
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <utility>
+
+namespace Cbl::Demo::AnimationLab
+{
+
+    [[nodiscard]] std::string TimestampedRecordingPath()
+    {
+        const std::time_t now{std::time(nullptr)};
+        std::tm local{};
+#ifdef _WIN32
+        (void)localtime_s(&local, &now);
+#else
+        (void)localtime_r(&now, &local);
+#endif
+        char name[80]{};
+        std::snprintf(name,
+                      sizeof(name),
+                      "anim-lab-recording-%04d%02d%02d-%02d%02d%02d.csv",
+                      local.tm_year + 1900,
+                      local.tm_mon + 1,
+                      local.tm_mday,
+                      local.tm_hour,
+                      local.tm_min,
+                      local.tm_sec);
+        // 固定写到仓库的 Build/out/recordings：不依赖启动目录，调试者可直接找到最新文件。
+#ifdef CBL_DEMO_ASSET_DIR
+        const std::filesystem::path repository{std::filesystem::path{CBL_DEMO_ASSET_DIR}.parent_path().parent_path()};
+        const std::filesystem::path directory{repository / "Build" / "out" / "recordings"};
+#else
+        const std::filesystem::path directory{"Build/out/recordings"};
+#endif
+        std::error_code error{};
+        std::filesystem::create_directories(directory, error);
+        return (directory / name).string();
+    }
+
+    [[nodiscard]] const char* ClipNameAt(const LabApp& InApp, std::int32_t InClip) noexcept
+    {
+        if ((InClip < 0) || (static_cast<std::size_t>(InClip) >= InApp.Asset.Animations.size()))
+        {
+            return "?";
+        }
+        return InApp.Asset.Animations[static_cast<std::size_t>(InClip)].Name.c_str();
+    }
+
+    void WriteRecordingHeader(
+        std::FILE* InFile, const LabRecordingHeader& InHeader, std::size_t InSamples, bool InCapped, bool InAutomatic)
+    {
+        std::fprintf(InFile, "# CBL Animation Lab input recording v1\n");
+        std::fprintf(InFile, "# model=%s\n", InHeader.ModelPath.c_str());
+        std::fprintf(InFile, "# supplement=%s\n", InHeader.SupplementPath.c_str());
+        std::fprintf(InFile, "# no_supplement=%d\n", InHeader.NoSupplement ? 1 : 0);
+        std::fprintf(InFile, "# motion_matching=%d\n", InHeader.MotionMatching ? 1 : 0);
+        std::fprintf(InFile, "# root_motion=%d\n", InHeader.RootMotion ? 1 : 0);
+        std::fprintf(InFile, "# no_rm_turn=%d\n", InHeader.NoRootMotionTurns ? 1 : 0);
+        std::fprintf(InFile, "# diagonal=%d\n", InHeader.Diagonal ? 1 : 0);
+        std::fprintf(InFile, "# pivot_lock=%d\n", InHeader.PivotLock ? 1 : 0);
+        std::fprintf(InFile, "# scene=%s\n", InHeader.FullScene ? "full" : "flat");
+        std::fprintf(InFile, "# inertialization=%d\n", InHeader.Inertialization ? 1 : 0);
+        std::fprintf(InFile, "# continuous=%d\n", InHeader.Continuous ? 1 : 0);
+        std::fprintf(InFile, "# fixed_dt=%.9g\n", static_cast<double>(InHeader.FixedDeltaSeconds));
+        if (InAutomatic)
+        {
+            std::fprintf(InFile, "# automatic=1\n");
+            std::fprintf(InFile, "# samples=streaming capped=0\n");
+        }
+        else
+        {
+            std::fprintf(InFile, "# samples=%zu capped=%d\n", InSamples, InCapped ? 1 : 0);
+        }
+        std::fprintf(InFile,
+                     "tick,keys,orbit_yaw,orbit_pitch,distance,target_x,target_y,target_z,pos_x,pos_y,pos_z,"
+                     "body_yaw,view_yaw,vel_x,vel_z,wish_x,wish_z,t0x,t0z,t1x,t1z,t2x,t2z,clip,cost,blend\n");
+    }
+
+    void WriteRecordingRow(std::FILE* InFile, const LabApp& InApp, const LabRecordSample& InSample, std::size_t InIndex)
+    {
+        std::fprintf(InFile,
+                     "%zu,%u,%.6f,%.6f,%.4f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.6f,%.6f,%.4f,%.4f,%.4f,%.4f,"
+                     "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%.3f,%.3f\n",
+                     InIndex,
+                     InSample.Keys,
+                     static_cast<double>(InSample.OrbitYaw),
+                     static_cast<double>(InSample.OrbitPitch),
+                     static_cast<double>(InSample.Distance),
+                     static_cast<double>(InSample.Target[0]),
+                     static_cast<double>(InSample.Target[1]),
+                     static_cast<double>(InSample.Target[2]),
+                     static_cast<double>(InSample.Position[0]),
+                     static_cast<double>(InSample.Position[1]),
+                     static_cast<double>(InSample.Position[2]),
+                     static_cast<double>(InSample.BodyYaw),
+                     static_cast<double>(InSample.ViewYaw),
+                     static_cast<double>(InSample.VelocityX),
+                     static_cast<double>(InSample.VelocityZ),
+                     static_cast<double>(InSample.DesiredX),
+                     static_cast<double>(InSample.DesiredZ),
+                     static_cast<double>(InSample.Trajectory[0]),
+                     static_cast<double>(InSample.Trajectory[1]),
+                     static_cast<double>(InSample.Trajectory[2]),
+                     static_cast<double>(InSample.Trajectory[3]),
+                     static_cast<double>(InSample.Trajectory[4]),
+                     static_cast<double>(InSample.Trajectory[5]),
+                     ClipNameAt(InApp, InSample.Clip),
+                     static_cast<double>(InSample.Cost),
+                     static_cast<double>(InSample.Blend));
+    }
+
+    /**
+     * @brief 自动统计：CSV 同目录的 `.summary.txt`，运行中每 2 s 刷新一次，退出时写 final。
+     *
+     * 统计片段分布、Walk_Bwd 帧、Turn 帧、换片段次数、长按移动帧、过渡帧和 body/view 最大夹角。
+     * 这样不需要用户按 F9，直接把 summary 文件发给调试者即可。
+     */
+    void WriteRecordingSummary(const LabRecorder& InRecorder, const LabApp& InApp, bool InFinal)
+    {
+        if (InRecorder.Path.empty())
+        {
+            return;
+        }
+        const std::string summaryPath{InRecorder.Path + ".summary.txt"};
+        std::FILE* file{std::fopen(summaryPath.c_str(), "wb")};
+        if (file == nullptr)
+        {
+            return;
+        }
+        std::vector<std::pair<std::string, std::size_t>> counts{};
+        const auto addCount = [&counts](const std::string& InName)
+        {
+            for (auto& entry : counts)
+            {
+                if (entry.first == InName)
+                {
+                    ++entry.second;
+                    return;
+                }
+            }
+            counts.emplace_back(InName, 1U);
+        };
+        std::size_t walkFrames{0U};
+        std::size_t backwardFrames{0U};
+        std::size_t turnFrames{0U};
+        std::size_t switches{0U};
+        std::size_t movingFrames{0U};
+        std::size_t backwardWithForwardInput{0U};
+        std::size_t blendFrames{0U};
+        float maxBodyView{0.0F};
+        std::int32_t previousClip{-1};
+        for (const LabRecordSample& sample : InRecorder.Samples)
+        {
+            const std::string name{ClipNameAt(InApp, sample.Clip)};
+            addCount(name);
+            const bool isWalk{name.find("Walk") != std::string::npos};
+            const bool isBackward{name.find("Bwd") != std::string::npos};
+            const bool isTurn{name.find("Turn") != std::string::npos};
+            walkFrames += isWalk ? 1U : 0U;
+            backwardFrames += isBackward ? 1U : 0U;
+            turnFrames += isTurn ? 1U : 0U;
+            const bool hasInput{(sample.Keys & 0x0FU) != 0U};
+            movingFrames += hasInput ? 1U : 0U;
+            const bool forwardInput{((sample.Keys & 0x01U) != 0U) || ((sample.Keys & 0x02U) != 0U) ||
+                                    ((sample.Keys & 0x04U) != 0U)};
+            backwardWithForwardInput += (isBackward && forwardInput && ((sample.Keys & 0x08U) == 0U)) ? 1U : 0U;
+            blendFrames += (sample.Blend > 0.01F) ? 1U : 0U;
+            if (sample.Clip != previousClip)
+            {
+                ++switches;
+                previousClip = sample.Clip;
+            }
+            const float delta{std::remainder(sample.BodyYaw - sample.ViewYaw, 6.2831853F)};
+            maxBodyView = std::max(maxBodyView, std::fabs(delta));
+        }
+        std::fprintf(file, "CBL Animation Lab automatic summary\n");
+        std::fprintf(file, "status=%s\n", InFinal ? "final" : "live");
+        std::fprintf(file, "recording=%s\n", InRecorder.Path.c_str());
+        std::fprintf(file, "ticks=%zu capped=%d\n", InRecorder.Samples.size(), InRecorder.Capped ? 1 : 0);
+        std::fprintf(file,
+                     "clips=%zu walks=%zu bwd=%zu turns=%zu switches=%zu moving=%zu bwd_forward=%zu blend=%zu\n",
+                     counts.size(),
+                     walkFrames,
+                     backwardFrames,
+                     turnFrames,
+                     switches,
+                     movingFrames,
+                     backwardWithForwardInput,
+                     blendFrames);
+        std::fprintf(file, "max_body_view_deg=%.1f\n", static_cast<double>(maxBodyView * 57.2957795F));
+        std::fprintf(file, "clip_counts:\n");
+        for (const auto& entry : counts)
+        {
+            std::fprintf(file, "%s %zu\n", entry.first.c_str(), entry.second);
+        }
+        (void)std::fclose(file);
+    }
+
+    void RecordLabSample(LabRecorder& InOutRecorder,
+                         const LabApp& InApp,
+                         const Scene::Camera& InCamera,
+                         const bool* InKeys) noexcept
+    {
+        if (InOutRecorder.Samples.size() >= MaxRecordedSamples)
+        {
+            InOutRecorder.Capped = true;
+            return;
+        }
+        LabRecordSample sample{};
+        sample.Keys = (InKeys[SDL_SCANCODE_W] ? 1U : 0U) | (InKeys[SDL_SCANCODE_A] ? 2U : 0U) |
+                      (InKeys[SDL_SCANCODE_D] ? 4U : 0U) | (InKeys[SDL_SCANCODE_S] ? 8U : 0U);
+        sample.OrbitYaw = InCamera.GetOrbitYaw();
+        sample.OrbitPitch = InCamera.GetOrbitPitch();
+        sample.Distance = InCamera.GetDistance();
+        const Math::Vec3 target{InCamera.GetTarget()};
+        sample.Target = {target.x, target.y, target.z};
+        sample.Position = {InApp.Movement.Position.x, InApp.Movement.Position.y, InApp.Movement.Position.z};
+        sample.BodyYaw = InApp.Movement.Yaw;
+        const Math::Vec3 view{InCamera.GetForwardDirection()};
+        sample.ViewYaw = std::atan2(view.x, view.z);
+        sample.VelocityX = InApp.Movement.Velocity.x;
+        sample.VelocityZ = InApp.Movement.Velocity.z;
+        sample.DesiredX = InApp.Movement.DesiredVelocity.x;
+        sample.DesiredZ = InApp.Movement.DesiredVelocity.z;
+        for (std::uint32_t index{0U}; index < Anim::TrajectorySampleCount; ++index)
+        {
+            sample.Trajectory[(index * 2U) + 0U] = InApp.MotionQuery.Trajectory[index].Position.X;
+            sample.Trajectory[(index * 2U) + 1U] = InApp.MotionQuery.Trajectory[index].Position.Y;
+        }
+        sample.Clip = InApp.Player.GetClipIndex();
+        sample.Cost = InApp.MotionReport.Cost;
+        sample.Blend = InApp.MotionReport.TransitionWeight;
+        InOutRecorder.Samples.push_back(sample);
+        if (InOutRecorder.File != nullptr)
+        {
+            WriteRecordingRow(
+                InOutRecorder.File, InApp, InOutRecorder.Samples.back(), InOutRecorder.Samples.size() - 1U);
+            if ((InOutRecorder.Samples.size() % 60U) == 0U)
+            {
+                std::fflush(InOutRecorder.File);
+            }
+        }
+        if (InOutRecorder.Samples.size() >= InOutRecorder.NextSummaryTick)
+        {
+            InOutRecorder.NextSummaryTick += 120U;
+            if (InOutRecorder.File != nullptr)
+            {
+                WriteRecordingSummary(InOutRecorder, InApp, false);
+            }
+        }
+    }
+
+    /** @brief 打开自动流式录制；视觉模式启动即调用，不依赖 F9。 */
+    [[nodiscard]] bool OpenStreamingRecording(LabRecorder& InOutRecorder)
+    {
+        const std::string requested{TimestampedRecordingPath()};
+        std::error_code error{};
+        const std::filesystem::path absolute{std::filesystem::absolute(requested, error)};
+        InOutRecorder.Path = error ? requested : absolute.string();
+        InOutRecorder.File = std::fopen(InOutRecorder.Path.c_str(), "wb");
+        if (InOutRecorder.File == nullptr)
+        {
+            return false;
+        }
+        WriteRecordingHeader(InOutRecorder.File, InOutRecorder.Header, 0U, false, true);
+        std::fflush(InOutRecorder.File);
+        return true;
+    }
+
+    /** @brief 退出时写 final summary 并关闭流式 CSV；CSV 已经逐 tick 落盘。 */
+    void CloseStreamingRecording(LabRecorder& InOutRecorder, const LabApp& InApp)
+    {
+        if (InOutRecorder.File == nullptr)
+        {
+            return;
+        }
+        WriteRecordingSummary(InOutRecorder, InApp, true);
+        std::fflush(InOutRecorder.File);
+        (void)std::fclose(InOutRecorder.File);
+        InOutRecorder.File = nullptr;
+    }
+
+    /**
+     * @brief 把内存录制写成 CSV；空路径使用带时间戳的文件名。
+     * @return 成功时 OutAbsolutePath 为可直接粘贴给调试者的绝对路径。
+     */
+    [[nodiscard]] bool SaveLabRecording(const LabRecorder& InRecorder,
+                                        const LabApp& InApp,
+                                        const std::string& InPath,
+                                        std::string& OutAbsolutePath)
+    {
+        OutAbsolutePath.clear();
+        if (InRecorder.Samples.empty())
+        {
+            return false;
+        }
+        const std::string requested{(InPath.empty() ? TimestampedRecordingPath() : InPath)};
+        std::error_code error{};
+        const std::filesystem::path absolute{std::filesystem::absolute(requested, error)};
+        const std::string path{error ? requested : absolute.string()};
+        std::FILE* file{std::fopen(path.c_str(), "wb")};
+        if (file == nullptr)
+        {
+            return false;
+        }
+        const LabRecordingHeader& header{InRecorder.Header};
+        std::fprintf(file, "# CBL Animation Lab input recording v1\n");
+        std::fprintf(file, "# model=%s\n", header.ModelPath.c_str());
+        std::fprintf(file, "# supplement=%s\n", header.SupplementPath.c_str());
+        std::fprintf(file, "# no_supplement=%d\n", header.NoSupplement ? 1 : 0);
+        std::fprintf(file, "# motion_matching=%d\n", header.MotionMatching ? 1 : 0);
+        std::fprintf(file, "# root_motion=%d\n", header.RootMotion ? 1 : 0);
+        std::fprintf(file, "# no_rm_turn=%d\n", header.NoRootMotionTurns ? 1 : 0);
+        std::fprintf(file, "# diagonal=%d\n", header.Diagonal ? 1 : 0);
+        std::fprintf(file, "# pivot_lock=%d\n", header.PivotLock ? 1 : 0);
+        std::fprintf(file, "# scene=%s\n", header.FullScene ? "full" : "flat");
+        std::fprintf(file, "# inertialization=%d\n", header.Inertialization ? 1 : 0);
+        std::fprintf(file, "# fixed_dt=%.9g\n", static_cast<double>(header.FixedDeltaSeconds));
+        std::fprintf(file, "# samples=%zu capped=%d\n", InRecorder.Samples.size(), InRecorder.Capped ? 1 : 0);
+        std::fprintf(file,
+                     "tick,keys,orbit_yaw,orbit_pitch,distance,target_x,target_y,target_z,pos_x,pos_y,pos_z,"
+                     "body_yaw,view_yaw,vel_x,vel_z,wish_x,wish_z,t0x,t0z,t1x,t1z,t2x,t2z,clip,cost,blend\n");
+        for (std::size_t index{0U}; index < InRecorder.Samples.size(); ++index)
+        {
+            const LabRecordSample& sample{InRecorder.Samples[index]};
+            std::fprintf(file,
+                         "%zu,%u,%.6f,%.6f,%.4f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.6f,%.6f,%.4f,%.4f,%.4f,%.4f,"
+                         "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%.3f,%.3f\n",
+                         index,
+                         sample.Keys,
+                         static_cast<double>(sample.OrbitYaw),
+                         static_cast<double>(sample.OrbitPitch),
+                         static_cast<double>(sample.Distance),
+                         static_cast<double>(sample.Target[0]),
+                         static_cast<double>(sample.Target[1]),
+                         static_cast<double>(sample.Target[2]),
+                         static_cast<double>(sample.Position[0]),
+                         static_cast<double>(sample.Position[1]),
+                         static_cast<double>(sample.Position[2]),
+                         static_cast<double>(sample.BodyYaw),
+                         static_cast<double>(sample.ViewYaw),
+                         static_cast<double>(sample.VelocityX),
+                         static_cast<double>(sample.VelocityZ),
+                         static_cast<double>(sample.DesiredX),
+                         static_cast<double>(sample.DesiredZ),
+                         static_cast<double>(sample.Trajectory[0]),
+                         static_cast<double>(sample.Trajectory[1]),
+                         static_cast<double>(sample.Trajectory[2]),
+                         static_cast<double>(sample.Trajectory[3]),
+                         static_cast<double>(sample.Trajectory[4]),
+                         static_cast<double>(sample.Trajectory[5]),
+                         ClipNameAt(InApp, sample.Clip),
+                         static_cast<double>(sample.Cost),
+                         static_cast<double>(sample.Blend));
+        }
+        (void)std::fclose(file);
+        OutAbsolutePath = path;
+        return true;
+    }
+
+    [[nodiscard]] bool ParseRecordFloat(const char*& InOutCursor, float& OutValue) noexcept
+    {
+        char* end{nullptr};
+        const float value{std::strtof(InOutCursor, &end)};
+        if (end == InOutCursor)
+        {
+            return false;
+        }
+        OutValue = value;
+        InOutCursor = end;
+        if (*InOutCursor == ',')
+        {
+            ++InOutCursor;
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool ParseRecordUInt(const char*& InOutCursor, std::uint32_t& OutValue) noexcept
+    {
+        char* end{nullptr};
+        const unsigned long value{std::strtoul(InOutCursor, &end, 10)};
+        if (end == InOutCursor)
+        {
+            return false;
+        }
+        OutValue = static_cast<std::uint32_t>(value);
+        InOutCursor = end;
+        if (*InOutCursor == ',')
+        {
+            ++InOutCursor;
+        }
+        return true;
+    }
+
+    [[nodiscard]] bool ParseRecordText(const char*& InOutCursor, std::string& OutValue)
+    {
+        const char* start{InOutCursor};
+        while ((*InOutCursor != ',') && (*InOutCursor != '\n') && (*InOutCursor != '\r') && (*InOutCursor != '\0'))
+        {
+            ++InOutCursor;
+        }
+        OutValue.assign(start, static_cast<std::size_t>(InOutCursor - start));
+        if (*InOutCursor == ',')
+        {
+            ++InOutCursor;
+        }
+        return true;
+    }
+
+    /** @brief 读取录制头 + 全部样本；供 --replay 与录制自检共用。 */
+    [[nodiscard]] bool ReadLabRecording(const char* InPath,
+                                        LabRecordingHeader& OutHeader,
+                                        std::vector<LabReplaySample>& OutSamples)
+    {
+        std::FILE* file{std::fopen(InPath, "rb")};
+        if (file == nullptr)
+        {
+            return false;
+        }
+        OutHeader = LabRecordingHeader{};
+        OutSamples.clear();
+        std::array<char, 4096> line{};
+        bool sawColumns{false};
+        while (std::fgets(line.data(), static_cast<int>(line.size()), file) != nullptr)
+        {
+            const char* cursor{line.data()};
+            if (*cursor == '#')
+            {
+                const char* equals{std::strchr(cursor, '=')};
+                if (equals == nullptr)
+                {
+                    continue;
+                }
+                const char* keyStart{cursor + 1};
+                while (*keyStart == ' ')
+                {
+                    ++keyStart;
+                }
+                const std::string key{keyStart, static_cast<std::size_t>(equals - keyStart)};
+                std::string text{equals + 1};
+                while (!text.empty() && ((text.back() == '\n') || (text.back() == '\r')))
+                {
+                    text.pop_back();
+                }
+                if (key == "model")
+                {
+                    OutHeader.ModelPath = text;
+                }
+                else if (key == "supplement")
+                {
+                    OutHeader.SupplementPath = text;
+                }
+                else if (key == "no_supplement")
+                {
+                    OutHeader.NoSupplement = (text == "1");
+                }
+                else if (key == "motion_matching")
+                {
+                    OutHeader.MotionMatching = (text == "1");
+                }
+                else if (key == "root_motion")
+                {
+                    OutHeader.RootMotion = (text == "1");
+                }
+                else if (key == "no_rm_turn")
+                {
+                    OutHeader.NoRootMotionTurns = (text == "1");
+                }
+                else if (key == "diagonal")
+                {
+                    OutHeader.Diagonal = (text == "1");
+                }
+                else if (key == "pivot_lock")
+                {
+                    OutHeader.PivotLock = (text == "1");
+                }
+                else if (key == "scene")
+                {
+                    OutHeader.FullScene = (text == "full");
+                }
+                else if (key == "inertialization")
+                {
+                    OutHeader.Inertialization = (text == "1");
+                }
+                else if (key == "continuous")
+                {
+                    OutHeader.Continuous = (text == "1");
+                }
+                else if (key == "fixed_dt")
+                {
+                    const float value{std::strtof(text.c_str(), nullptr)};
+                    if (value > 0.0F)
+                    {
+                        OutHeader.FixedDeltaSeconds = value;
+                    }
+                }
+                continue;
+            }
+            if (std::strncmp(cursor, "tick,", 5U) == 0)
+            {
+                sawColumns = true;
+                continue;
+            }
+            if (!sawColumns)
+            {
+                continue;
+            }
+            LabReplaySample sample{};
+            std::uint32_t ignoredTick{0U};
+            if (!ParseRecordUInt(cursor, ignoredTick) || !ParseRecordUInt(cursor, sample.Keys))
+            {
+                continue;
+            }
+            // 21 个浮点：轨道 3 + 目标点 3 + 位置 3 + 朝向 2 + 速度 2 + wish 2 + 轨迹 6。
+            std::array<float, 21> values{};
+            bool valid{true};
+            for (float& value : values)
+            {
+                valid = valid && ParseRecordFloat(cursor, value);
+            }
+            if (!valid)
+            {
+                continue;
+            }
+            sample.OrbitYaw = values[0];
+            sample.OrbitPitch = values[1];
+            sample.Distance = values[2];
+            sample.Target = {values[3], values[4], values[5]};
+            sample.Position = {values[6], values[7], values[8]};
+            sample.BodyYaw = values[9];
+            sample.ViewYaw = values[10];
+            sample.VelocityX = values[11];
+            sample.VelocityZ = values[12];
+            sample.DesiredX = values[13];
+            sample.DesiredZ = values[14];
+            for (std::uint32_t index{0U}; index < Anim::TrajectorySampleCount * 2U; ++index)
+            {
+                sample.Trajectory[index] = values[15U + index];
+            }
+            (void)ParseRecordText(cursor, sample.ClipName);
+            if (!ParseRecordFloat(cursor, sample.Cost) || !ParseRecordFloat(cursor, sample.Blend))
+            {
+                continue;
+            }
+            OutSamples.push_back(sample);
+        }
+        (void)std::fclose(file);
+        return !OutSamples.empty();
+    }
+
+    /**
+     * @brief 逐 tick 重放录制：恢复同一初始状态，按日志设置相机/按键后调用真实 TickLab。
+     * @return 重放片段序列与日志完全一致时为 true。
+     */
+    [[nodiscard]] bool RunReplay(LabApp& InOutApp,
+                                 const LabRecordingHeader& InHeader,
+                                 const std::vector<LabReplaySample>& InSamples) noexcept
+    {
+        if (InSamples.empty())
+        {
+            std::fprintf(stderr, "replay: no samples\n");
+            return false;
+        }
+        InOutApp.Movement = LabMoveState{};
+        InOutApp.Turn = LabTurnState{};
+        ResetPivot(InOutApp);
+        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InHeader.Diagonal, InHeader.RootMotion));
+        (void)ConfigureContinuousLocomotion(InOutApp, InHeader.Continuous);
+        InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+        InOutApp.Player.SetTime(0.0F);
+        Scene::Camera camera{};
+        camera.SetDistance(5.5F);
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        camera.SetTarget({0.0F, 1.0F, 0.0F});
+        const Math::Vec3 initialView{camera.GetForwardDirection()};
+        InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
+        const LabMoveConfig moveConfig{MakeMoveConfig(InHeader.RootMotion)};
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        std::vector<std::pair<std::string, std::uint32_t>> histogram{};
+        const auto countClip = [&histogram](const std::string& InName)
+        {
+            for (auto& entry : histogram)
+            {
+                if (entry.first == InName)
+                {
+                    ++entry.second;
+                    return;
+                }
+            }
+            histogram.emplace_back(InName, 1U);
+        };
+        const auto printClip =
+            [&InOutApp, &camera](std::size_t InTick, const LabReplaySample& InSample, const char* InName)
+        {
+            std::printf("REPLAY_T t=%zu keys=%u clip=%s body=%.1f view=%.1f ref=%s blend=%.2f\n",
+                        InTick,
+                        InSample.Keys,
+                        InName,
+                        static_cast<double>(InOutApp.Movement.Yaw * 57.2957795F),
+                        static_cast<double>(std::atan2(camera.GetForwardDirection().x, camera.GetForwardDirection().z) *
+                                            57.2957795F),
+                        InSample.ClipName.c_str(),
+                        static_cast<double>(InOutApp.MotionReport.TransitionWeight));
+        };
+        std::uint32_t mismatches{0U};
+        std::uint32_t switches{0U};
+        std::uint32_t backwardFrames{0U};
+        std::uint32_t turnFrames{0U};
+        float maxViewBody{0.0F};
+        float maxWishBody{0.0F};
+        std::string previousClip{};
+        for (std::size_t index{0U}; index < InSamples.size(); ++index)
+        {
+            const LabReplaySample& sample{InSamples[index]};
+            keys.fill(false);
+            keys[SDL_SCANCODE_W] = (sample.Keys & 1U) != 0U;
+            keys[SDL_SCANCODE_A] = (sample.Keys & 2U) != 0U;
+            keys[SDL_SCANCODE_D] = (sample.Keys & 4U) != 0U;
+            keys[SDL_SCANCODE_S] = (sample.Keys & 8U) != 0U;
+            camera.SetOrbitAngles(sample.OrbitYaw, sample.OrbitPitch);
+            camera.SetDistance(sample.Distance);
+            camera.SetTarget({sample.Target[0], sample.Target[1], sample.Target[2]});
+            TickLab(InOutApp,
+                    InOutApp.Scene.GetCollision(),
+                    camera,
+                    keys.data(),
+                    InHeader.FixedDeltaSeconds,
+                    moveConfig,
+                    InHeader.MotionMatching);
+            const std::string name{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+            countClip(name);
+            if (name.find("Walk_Bwd") != std::string::npos)
+            {
+                ++backwardFrames;
+            }
+            if ((name.find("Turn90") != std::string::npos) || (name.find("Turn180") != std::string::npos))
+            {
+                ++turnFrames;
+            }
+            if (name != previousClip)
+            {
+                ++switches;
+                printClip(index, sample, name.c_str());
+                previousClip = name;
+            }
+            const float viewBody{std::fabs(std::remainder(InOutApp.Movement.Yaw - sample.ViewYaw, 6.2831853F))};
+            maxViewBody = std::max(maxViewBody, viewBody);
+            const Math::Vec3 desired{InOutApp.Movement.DesiredVelocity.x, 0.0F, InOutApp.Movement.DesiredVelocity.z};
+            if (glm::length(desired) > 0.05F)
+            {
+                const float wishYaw{std::atan2(desired.x, desired.z)};
+                maxWishBody =
+                    std::max(maxWishBody, std::fabs(std::remainder(wishYaw - InOutApp.Movement.Yaw, 6.2831853F)));
+            }
+            if (name != sample.ClipName)
+            {
+                ++mismatches;
+                if (mismatches <= 12U)
+                {
+                    std::printf("REPLAY_MISMATCH t=%zu keys=%u expected=%s actual=%s body=%.1f view=%.1f "
+                                "cost=%.1f blend=%.2f\n",
+                                index,
+                                sample.Keys,
+                                sample.ClipName.c_str(),
+                                name.c_str(),
+                                static_cast<double>(InOutApp.Movement.Yaw * 57.2957795F),
+                                static_cast<double>(sample.ViewYaw * 57.2957795F),
+                                static_cast<double>(InOutApp.MotionReport.Cost),
+                                static_cast<double>(InOutApp.MotionReport.TransitionWeight));
+                }
+            }
+        }
+        const LabReplaySample& last{InSamples.back()};
+        const Math::Vec3 endDelta{InOutApp.Movement.Position.x - last.Position[0],
+                                  InOutApp.Movement.Position.y - last.Position[1],
+                                  InOutApp.Movement.Position.z - last.Position[2]};
+        std::printf("REPLAY_SUMMARY ticks=%zu mismatches=%u switches=%u bwd=%u turn=%u maxViewBody=%.1f "
+                    "maxWishBody=%.1f endDelta=%.3f\n",
+                    InSamples.size(),
+                    mismatches,
+                    switches,
+                    backwardFrames,
+                    turnFrames,
+                    static_cast<double>(maxViewBody * 57.2957795F),
+                    static_cast<double>(maxWishBody * 57.2957795F),
+                    static_cast<double>(glm::length(endDelta)));
+        for (const auto& entry : histogram)
+        {
+            std::printf("REPLAY_CLIP %s %u\n", entry.first.c_str(), entry.second);
+        }
+        // 片段序列一致还不够：位置也必须收敛，否则说明录制的状态/输入有缺失。
+        const bool ok{(mismatches == 0U) && (glm::length(endDelta) <= 0.001F)};
+        std::printf("%s\n", ok ? "REPLAY_OK" : "REPLAY_FAIL");
+        return ok;
+    }
+
+    /**
+     * @brief 录制/回放自检：跑一段脚本输入，落盘后重新解析并逐 tick 重放，要求片段逐帧一致。
+     */
+    [[nodiscard]] bool RunRecordSelfTest(LabApp& InOutApp) noexcept
+    {
+        if (!InOutApp.MotionMatchingReady)
+        {
+            std::fprintf(stderr, "record selftest requires motion matching\n");
+            return false;
+        }
+        constexpr std::uint32_t Ticks{240U};
+        constexpr float Pi{3.141592653589793F};
+        constexpr float DeltaSeconds{1.0F / 60.0F};
+        LabRecorder recorder{};
+        recorder.Header.ModelPath = InOutApp.ModelPath;
+        recorder.Header.SupplementPath = InOutApp.SupplementPath;
+        recorder.Header.MotionMatching = true;
+        recorder.Header.RootMotion = InOutApp.RootMotionDriven;
+        recorder.Header.Continuous = false;
+        recorder.Header.FixedDeltaSeconds = DeltaSeconds;
+
+        InOutApp.Movement = LabMoveState{};
+        InOutApp.Turn = LabTurnState{};
+        ResetPivot(InOutApp);
+        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(false, InOutApp.RootMotionDriven));
+        InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+        InOutApp.Player.SetTime(0.0F);
+        Scene::Camera camera{};
+        camera.SetDistance(5.5F);
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        camera.SetTarget({0.0F, 1.0F, 0.0F});
+        const Math::Vec3 initialView{camera.GetForwardDirection()};
+        InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp.RootMotionDriven)};
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        keys[SDL_SCANCODE_W] = true;
+        for (std::uint32_t tick{0U}; tick < Ticks; ++tick)
+        {
+            if (tick == 90U)
+            {
+                camera.Orbit(Pi, 0.0F);
+            }
+            if (tick == 150U)
+            {
+                keys[SDL_SCANCODE_A] = true;
+            }
+            if (tick == 190U)
+            {
+                keys[SDL_SCANCODE_A] = false;
+            }
+            camera.SetTarget(
+                {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            RecordLabSample(recorder, InOutApp, camera, keys.data());
+        }
+        std::string savedPath{};
+        if (!SaveLabRecording(recorder, InOutApp, "anim-record-selftest.csv", savedPath))
+        {
+            std::fprintf(stderr, "record selftest: save failed\n");
+            return false;
+        }
+        std::printf("RECORD_SELFTEST saved=%s samples=%zu\n", savedPath.c_str(), recorder.Samples.size());
+        LabRecordingHeader header{};
+        std::vector<LabReplaySample> samples{};
+        if (!ReadLabRecording(savedPath.c_str(), header, samples))
+        {
+            std::fprintf(stderr, "record selftest: read failed\n");
+            return false;
+        }
+        header.MotionMatching = true;
+        header.RootMotion = InOutApp.RootMotionDriven;
+        std::printf(
+            "RECORD_SELFTEST parsed=%zu dt=%.6f\n", samples.size(), static_cast<double>(header.FixedDeltaSeconds));
+        return RunReplay(InOutApp, header, samples);
+    }
+}  // namespace Cbl::Demo::AnimationLab

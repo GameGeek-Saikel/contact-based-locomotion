@@ -447,9 +447,11 @@ namespace
         // 加上摩擦朝上坡的 +0.388 = 13.075 ✓）；一旦移动，摩擦转去抵抗运动、竖直分量改变，而法向被
         // 写死 ⇒ 等高线移动缺 0.225（身体每步下陷，累积到 1.81 m/s 后被吸收项以 144.93 = 11 倍体重
         // 回顶 ⇒ 弹飞 ⇒ 自由落体 ⇒ 循环），上坡移动多 0.112（缓慢起漂）。本式让竖直账在移动时也自洽。
+        bool kinematicCorrected{false};
         if ((InInput.Support.NormalFromKinematics != 0U) && (unitZ > 0.0) && (InMass > 0.0) &&
             (InTotalNormalImpulse > 0.0) && (staticNormalImpulse > 0.0))
         {
+            kinematicCorrected = true;
             const double kinematicLoadShare{staticNormalImpulse / InTotalNormalImpulse};
             const double frictionZ{(tangentSpeed > 0.0) ? (-(tangentImpulse / tangentSpeed) * tangentZ) : 0.0};
             const double wanted{(InMass * kinematicLoadShare * (gravityStep - InVelocity.Z)) - frictionZ};
@@ -466,6 +468,20 @@ namespace
             else
             {
                 normalImpulse = corrected;
+            }
+        }
+
+        // 运动学法向会在上面按竖直恒等式**改写**法向，而切向容量是按改写前的法向
+        // (coneLimit = μ·normalImpulse) 定的：改写把法向压到 0 时，残余切向冲量会让
+        // |Jt| > μ·Jn，违反被动通道的摩擦锥契约。改写后按新法向重新夹一次。
+        if (kinematicCorrected && (tangentImpulse > 0.0))
+        {
+            const double coneAfterCorrection{friction * normalImpulse};
+            if (tangentImpulse > coneAfterCorrection)
+            {
+                // 不再 ++contribution.FrictionSaturated：上面的按份额钳位已经计过一次，
+                // 同一个接触点被计两次会让 Ledger.FrictionSaturatedCount 大于参与数。
+                tangentImpulse = coneAfterCorrection;
             }
         }
 
@@ -586,8 +602,24 @@ namespace Cbl::Kernel::Contacts
             }
         }
 
-        // Stage A opt-in: 静力均衡 QP。它直接满足合力/合力矩平衡与摩擦锥，替代逐点静力份额；
-        // 瞬态法向吸收/切向修正仍是 Legacy 路径的职责。QP 失败时严格回退并置诊断位。
+        // **几何接触点数**（第 5 项）：落地入射动量按它等分，而不是按"已确认点"的 N_k 分摊。
+        // QP 档同样要用它补入射吸收，因此提到分档之前算。
+        double geometryCount{0.0};
+        for (std::uint32_t index = 0U; index < result.Budget.PointCount; ++index)
+        {
+            if (result.Budget.Points[index].GeometryValid != 0U)
+            {
+                geometryCount += 1.0;
+            }
+        }
+
+        // Stage A opt-in: 静力均衡 QP。它直接满足合力/合力矩平衡与摩擦锥，替代逐点静力份额。
+        //
+        // 静力以外的项由本层补齐：QP 的目标与速度无关，**结构上不可能**吸收入射动量，落地时
+        // 只剩下 m·g·dt 的托底（实测 v_z = −5 m/s 时 Jz 13.08，而统一法则要 413.08）。因此逐点
+        // 在 QP 静力冲量之外再加一份按几何接触点等分的 m·max(0, −v_n)，与 SolvePassivePoint 的
+        // 第 5 项同一口径；速度为零时该项恒零，静力平衡与力矩平衡因此**逐位不变**。
+        // 切向的相对速度修正仍不在此路径（它需要与 QP 的静力摩擦统一验收），见 Docs/Research/。
         if ((result.Budget.Model == BudgetModel::Equilibrium) && (result.Budget.ParticipantCount > 0U))
         {
             ContactEquilibriumInput equilibrium{};
@@ -611,6 +643,10 @@ namespace Cbl::Kernel::Contacts
                 ImpulseVector passive{};
                 ImpulseVector torque{};
                 std::uint32_t usedPoints{0U};
+                // QP 分配的是**静力**载荷，没有任何执行器上限概念；这里把逐点冲量
+                // 按 MaxForceFor 夹一遍，否则 Equilibrium 档会绕过 Solve.h 承诺的
+                // 被动力上限（逐点夹紧，账本仍按实际施加值累计）。
+                std::uint32_t equilibriumSaturated{0U};
                 for (std::uint32_t index = 0U; index < result.Budget.PointCount; ++index)
                 {
                     const BudgetPoint& point{result.Budget.Points[index]};
@@ -628,23 +664,56 @@ namespace Cbl::Kernel::Contacts
                         continue;
                     }
                     const double scale{1.0 / normalLength};
-                    const double impulseX{(balanced.NormalForce[index] * nx * scale + balanced.FrictionForceX[index]) *
-                                          delta};
-                    const double impulseY{(balanced.NormalForce[index] * ny * scale + balanced.FrictionForceY[index]) *
-                                          delta};
-                    const double impulseZ{(balanced.NormalForce[index] * nz * scale + balanced.FrictionForceZ[index]) *
-                                          delta};
-                    passive.X += impulseX;
-                    passive.Y += impulseY;
-                    passive.Z += impulseZ;
+                    const double unitX{nx * scale};
+                    const double unitY{ny * scale};
+                    const double unitZ{nz * scale};
+
+                    // 入射吸收：速度相关的法向项，按几何接触点等分。
+                    double absorb{0.0};
+                    const double normalVelocity{(velocity.X * unitX) + (velocity.Y * unitY) + (velocity.Z * unitZ)};
+                    if ((normalVelocity < 0.0) && (geometryCount > 0.0))
+                    {
+                        absorb = (mass * (-normalVelocity)) / geometryCount;
+                    }
+
+                    const double impulseX{((balanced.NormalForce[index] * unitX) + balanced.FrictionForceX[index]) *
+                                              delta +
+                                          (absorb * unitX)};
+                    const double impulseY{((balanced.NormalForce[index] * unitY) + balanced.FrictionForceY[index]) *
+                                              delta +
+                                          (absorb * unitY)};
+                    const double impulseZ{((balanced.NormalForce[index] * unitZ) + balanced.FrictionForceZ[index]) *
+                                              delta +
+                                          (absorb * unitZ)};
+                    double cappedX{impulseX};
+                    double cappedY{impulseY};
+                    double cappedZ{impulseZ};
+                    const double maxForce{MaxForceFor(InInput, point.Key.ProbeIndex)};
+                    if ((maxForce > 0.0) && std::isfinite(maxForce))
+                    {
+                        const double capImpulse{maxForce * delta};
+                        const double magnitude{
+                            std::sqrt((impulseX * impulseX) + (impulseY * impulseY) + (impulseZ * impulseZ))};
+                        if ((capImpulse > 0.0) && std::isfinite(magnitude) && (magnitude > capImpulse))
+                        {
+                            const double capScale{capImpulse / magnitude};
+                            cappedX *= capScale;
+                            cappedY *= capScale;
+                            cappedZ *= capScale;
+                            ++equilibriumSaturated;
+                        }
+                    }
+                    passive.X += cappedX;
+                    passive.Y += cappedY;
+                    passive.Z += cappedZ;
 
                     const double armX{DequantizeContactPosition(point.PointX) - InInput.Config.ComX};
                     const double armY{DequantizeContactPosition(point.PointY) - InInput.Config.ComY};
                     const double armZ{DequantizeContactPosition(point.PointZ) - InInput.Config.ComZ};
-                    torque.X += (armY * impulseZ) - (armZ * impulseY);
-                    torque.Y += (armZ * impulseX) - (armX * impulseZ);
-                    torque.Z += (armX * impulseY) - (armY * impulseX);
-                    if ((std::fabs(impulseX) + std::fabs(impulseY) + std::fabs(impulseZ)) > 0.0)
+                    torque.X += (armY * cappedZ) - (armZ * cappedY);
+                    torque.Y += (armZ * cappedX) - (armX * cappedZ);
+                    torque.Z += (armX * cappedY) - (armY * cappedX);
+                    if ((std::fabs(cappedX) + std::fabs(cappedY) + std::fabs(cappedZ)) > 0.0)
                     {
                         ++usedPoints;
                     }
@@ -668,13 +737,17 @@ namespace Cbl::Kernel::Contacts
                 passiveEnergy.PowerBudgetWatts = 0.0;
                 passiveEnergy.DeltaSeconds = delta;
                 result.Ledger.PassiveEnergyDeltaJoules = GetEnergyDelta(passiveEnergy);
+                if (equilibriumSaturated > 0U)
+                {
+                    flags |= static_cast<std::uint32_t>(ContactSolveFlag::ActuatorSaturated);
+                    result.Ledger.ActuatorSaturatedCount = equilibriumSaturated;
+                }
                 flags |= static_cast<std::uint32_t>(ContactSolveFlag::EquilibriumActive);
                 result.Ledger.Flags = flags;
                 return result;
             }
             flags |= static_cast<std::uint32_t>(ContactSolveFlag::EquilibriumFallback);
         }
-
         // 法向"抵消入射动量"项按各点的静力预算份额分摊，因此先统计参与点的 Σ j_n。
         // 用 Σ 做分母（而不是假设 ΣN = m·g）⇒ 与预算模型无关。
         // 同时统计全部参与点的**静力摩擦锥总量** @c Σ μ_k·N_k·dt：SolvePassivePoint 用它把主动通道
@@ -709,16 +782,6 @@ namespace Cbl::Kernel::Contacts
             }
         }
 
-        // **几何接触点数**（第 5 项）：落地入射动量按它等分，而不是按"已确认点"的 N_k 分摊。
-        double geometryCount{0.0};
-        for (std::uint32_t index = 0U; index < result.Budget.PointCount; ++index)
-        {
-            if (result.Budget.Points[index].GeometryValid != 0U)
-            {
-                geometryCount += 1.0;
-            }
-        }
-
         // **第 5 项竖直闭合**（两遍）：第一遍按预算解出各点冲量，量出「法向竖直分量」与「摩擦竖直
         // 分量」；若两者之和偏离体重需求 @c m·g·dt，第二遍把**法向**整体缩放一次补齐。
         //
@@ -733,17 +796,26 @@ namespace Cbl::Kernel::Contacts
         PointContribution passive{};
         for (std::uint32_t index = 0U; index < result.Budget.PointCount; ++index)
         {
-            const PointContribution point{SolvePassivePoint(result.Budget.Points[index],
-                                                            contacts,
-                                                            InInput,
-                                                            velocity,
-                                                            delta,
-                                                            mass,
-                                                            totalNormalImpulse,
-                                                            active.Impulse,
-                                                            totalStaticConeImpulse,
-                                                            geometryCount,
-                                                            normalForces[index])};
+            PointContribution point{SolvePassivePoint(result.Budget.Points[index],
+                                                      contacts,
+                                                      InInput,
+                                                      velocity,
+                                                      delta,
+                                                      mass,
+                                                      totalNormalImpulse,
+                                                      active.Impulse,
+                                                      totalStaticConeImpulse,
+                                                      geometryCount,
+                                                      normalForces[index])};
+            // 非有限输入（例如 NaN 速度）会让被动通道解出 NaN 冲量；入口虽然已置
+            // NonFiniteRejected，但没有任何一处把它当成闸门。这里逐点兜底：非有限的
+            // 贡献整点丢弃，绝不进账本。
+            if (!std::isfinite(point.Impulse.X) || !std::isfinite(point.Impulse.Y) || !std::isfinite(point.Impulse.Z) ||
+                !std::isfinite(point.Torque.X) || !std::isfinite(point.Torque.Y) || !std::isfinite(point.Torque.Z))
+            {
+                point = PointContribution{};
+                flags |= static_cast<std::uint32_t>(ContactSolveFlag::NonFiniteRejected);
+            }
             passive.Impulse.X += point.Impulse.X;
             passive.Impulse.Y += point.Impulse.Y;
             passive.Impulse.Z += point.Impulse.Z;

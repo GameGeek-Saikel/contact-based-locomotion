@@ -93,4 +93,6 @@ N 个 tick 后的物理步数为 `floor(N*P/T)`；步数由 `(P, T, k)` 决定�
 
 `BudgetPoint::NormalForceRaw` 是 1/1024 N 的**诊断视图**。实际求解使用
 `ComputeNormalLoadNewtons` 的未量化值；`BudgetModel::Equilibrium` 则用静力 QP 同时满足
-合力/合力矩平衡与摩擦锥（见 [math-verification.md](Research/math-verification.md)）。
+合力/合力矩平衡与摩擦锥（见 [math-verification.md](Research/math-verification.md)）。QP 的目标与速度
+无关，因此该档在静力冲量之外**另行**补一份按几何接触点等分的 `m·max(0, −v_n)` 入射吸收；速度为零时
+该项恒为零，静力平衡逐位不变。

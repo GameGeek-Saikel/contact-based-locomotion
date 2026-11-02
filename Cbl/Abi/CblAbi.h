@@ -944,6 +944,17 @@ extern "C"
     CBL_API uint64_t CBL_CALL cbl_hash_snapshot(const CblCollisionSnapshot* in_snapshot, uint64_t in_seed);
 
     /**
+     * @brief 校验快照自身的 schema 版本、计数与段区间。
+     *
+     * 内核在读取快照时已按池容量兜底（非法段按空段处理，不会越界），但没有入口能让宿主
+     * 自查；这个函数把 @c ValidateSnapshot 暴露给 C 侧，宿主可以在提交快照前断言。
+     *
+     * @return @ref CblStatus_Ok 表示自洽；快照不自洽返回 @ref CblStatus_InvalidArgument；
+     *         空指针返回 @ref CblStatus_NullArgument。
+     */
+    CBL_API CblStatus CBL_CALL cbl_validate_snapshot(const CblCollisionSnapshot* in_snapshot);
+
+    /**
      * @brief 把快照重置为可用的空快照（只清已用范围）。
      */
     CBL_API CblStatus CBL_CALL cbl_reset_snapshot(CblCollisionSnapshot* in_out_snapshot);
@@ -979,6 +990,7 @@ extern "C"
     X(cbl_arbitrate_ex)                                                                                                \
     X(cbl_hash_state)                                                                                                  \
     X(cbl_hash_snapshot)                                                                                               \
+    X(cbl_validate_snapshot)                                                                                           \
     X(cbl_reset_snapshot)                                                                                              \
     X(cbl_push_actor_contact)
 

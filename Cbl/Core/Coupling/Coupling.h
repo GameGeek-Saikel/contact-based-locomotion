@@ -12,7 +12,7 @@
  *     维护姿态偏移账（\c Accumulate / \c Interpolate / \c LockAndConsume / \c LockAndIgnore / \c Release）。
  *   * **不负责**：写 \c MomentumState（**编译期**禁止，§9.13 ②）；决定身体高度；与内环同帧迭代收敛。
  *
- * 本文件只放**契约与纯数据**：姿态求值本身在宿主侧（\c Demo/src/Animation），因为内核不认识骨架资产；
+ * 本文件只放**契约与纯数据**：姿态求值本身在宿主侧（\c Demo/Animation），因为内核不认识骨架资产；
  * 内核只承认"上行量长什么样、什么时候可见"。
  */
 

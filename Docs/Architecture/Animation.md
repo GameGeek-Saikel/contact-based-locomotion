@@ -4,7 +4,7 @@
 
 ## 实现状态
 
-Stage B 主体已实现：引擎无关库位于 `Anim/`，协同桥位于 `Bridge/`，Demo 适配与 `--mm` 开关位于 `Demo/src/Animation` 与 `Demo/src/Core/DemoRunner.cpp`。实现、数据格式、已知限制与验证命令见 [AnimationRuntime.md](../Implementation/AnimationRuntime.md)。本文保留设计契约与场景矩阵；若实现与本文有出入，以实现文档的“已知限制”为准。
+Stage B 主体已实现：引擎无关库位于 `Animation/`，协同桥位于 `Bridge/`，Demo 适配与 `--mm` 开关位于 `Demo/Animation` 与 `Demo/App/Integrated/Core/DemoRunner.cpp`。实现、数据格式、已知限制与验证命令见 [AnimationRuntime.md](../Implementation/AnimationRuntime.md)。本文保留设计契约与场景矩阵；若实现与本文有出入，以实现文档的“已知限制”为准。
 
 ## 数据
 

@@ -260,8 +260,13 @@ namespace Cbl::Kernel::Contacts
         }
         // 段尾校验必须先减后比：写成 FirstContact + ContactCount 在 32 位上会回绕，
         // 「起点极大 + 段长刚好补满」的索引能绕过校验，让下面的指针算术越出接触池。
-        if ((index->ContactCount > InSnapshot.ContactCount) ||
-            (index->FirstContact > (InSnapshot.ContactCount - index->ContactCount)))
+        // 同时必须以**池容量**为界：只看快照头里的 ContactCount 时，一个被写坏的
+        // 头部（ContactCount > MaxContactsT）会让「相对头部合法、相对池非法」的段
+        // 通过校验。
+        if ((InSnapshot.ContactCount > MaxContactsT) || (index->ContactCount > MaxContactsT) ||
+            (index->ContactCount > InSnapshot.ContactCount) ||
+            (index->FirstContact > (InSnapshot.ContactCount - index->ContactCount)) ||
+            (index->FirstContact > (MaxContactsT - index->ContactCount)))
         {
             return ActorContacts{nullptr, nullptr, 0U};
         }
@@ -380,7 +385,8 @@ namespace Cbl::Kernel::Contacts
             const std::uint32_t rawCount{index.ContactCount};
             const std::uint32_t count{rawCount < MaxContactsPerActor ? rawCount : MaxContactsPerActor};
             const std::uint32_t first{index.FirstContact};
-            if ((count == 0U) || (first >= InSnapshot.ContactCount) || (count > (InSnapshot.ContactCount - first)))
+            if ((count == 0U) || (first >= InSnapshot.ContactCount) || (count > (InSnapshot.ContactCount - first)) ||
+                (first > (MaxContactsT - count)))
             {
                 continue;
             }
@@ -442,8 +448,10 @@ namespace Cbl::Kernel::Contacts
         // 段索引必须先自证合法：FirstContact + ContactCount 的加法形式在 uint32 上会回绕，
         // 「起点极大 + 段长刚好补满」的索引会让下面的写入定位到池外约 40 亿项处。
         // 不可信的索引按空段处理，插入点会在下面重新推导并写回 FirstContact。
-        if ((index.ContactCount > InOutSnapshot.ContactCount) ||
-            (index.FirstContact > (InOutSnapshot.ContactCount - index.ContactCount)))
+        if ((InOutSnapshot.ContactCount > MaxContactsT) || (index.ContactCount > MaxContactsT) ||
+            (index.ContactCount > InOutSnapshot.ContactCount) ||
+            (index.FirstContact > (InOutSnapshot.ContactCount - index.ContactCount)) ||
+            (index.FirstContact > (MaxContactsT - index.ContactCount)))
         {
             // 按空段修复，但不静默：置诊断位，宿主才能发现自己的快照索引被破坏过。
             index.ContactCount = 0U;

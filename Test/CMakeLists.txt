@@ -32,18 +32,6 @@ if(TARGET CBL::Animation)
     set_tests_properties(CBLAnimationTests PROPERTIES LABELS "animation")
 endif()
 
-# 纯物理 Lab：只依赖 Kernel / HostBackend / HostGeometry，不链接 Anim/SDL/GL。
-if(TARGET CBL::PhysicsLabCore)
-    add_executable(CBLPhysicsLabTests
-        Physics/PhysicsLabTests.cpp
-    )
-    target_link_libraries(CBLPhysicsLabTests PRIVATE CBL::PhysicsLabCore)
-    cbl_apply_host_settings(CBLPhysicsLabTests)
-    cbl_link_googletest(CBLPhysicsLabTests)
-    add_test(NAME CBLPhysicsLabTests COMMAND CBLPhysicsLabTests)
-    set_tests_properties(CBLPhysicsLabTests PROPERTIES LABELS "physics")
-endif()
-
 # §5.2 D5 的配置期形式：内核测试目标（含其全部传递依赖）不得链接任何引擎 / 图形库。
 # 运行期观测不到「没有链接某个库」，所以这条构建事实只能钉在配置期：链接闭包里一旦出现
 # 引擎 / 图形库目标，配置直接失败，而不是等到某个平台上因为多了一个库而静默改变行为。
@@ -134,7 +122,7 @@ if(CBL_BUILD_KERNEL)
         Time/TickClockTest.cpp
     )
 
-    # 测试替身与宿主参考几何适配器（Demo/Host/Geometry）：两者都是内核测试的私有依赖。
+    # 测试替身与宿主参考几何适配器（Host/Geometry）：两者都是内核测试的私有依赖。
     target_link_libraries(CBLKernelTests PRIVATE CBL::TestFixtures)
     # Test/Fixtures 的宿主场景装配依赖参考几何适配器；Test/Demo 的端到端套件还依赖无引擎宿主后端。
     if(TARGET CBL::HostBackend)

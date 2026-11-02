@@ -1,91 +1,69 @@
-# Demo 拆分架构
+# Demo 架构
 
-## 当前阶段
+## 一个二进制，三种模式
 
-当前已有两个物理产品和一个动画产品：
+`CBLDemo` 是唯一的 Demo 可执行文件。模式由启动参数 `--mode` 选择，构建期不再产生三个产品：
 
-- CBLPhysicsLabVisual：可视化物理宿主，打开窗口。
-- CBLPhysicsLab：纯物理 headless CLI。
-- CBLAnimationLab：UAL1+UAL2 经典 Motion Matching 展示 Lab，链接 `CBL::Animation`，不链接 Kernel。
+| 模式 | 启动 | 主循环 | 依赖 |
+|---|---|---|---|
+| `integrated`（默认） | `CBLDemo` | `App/Integrated`：内核角色 + MM + 协同桥 | Kernel + Animation + MotionCoupling |
+| `animation` | `CBLDemo --mode animation` | `App/AnimationLab`：UAL 角色、探针、录制回放 | Animation（不驱动内核角色） |
+| `physics` | `CBLDemo --mode physics` | `App/PhysicsLab`：胶囊代理、接触求解 | Kernel（+ Host 适配器） |
+| `physics --headless` | `CBLDemo --mode physics --headless` | `App/PhysicsLab/Core`：固定脚本 + StateHash | 同上，无窗口 |
 
-CBLDemo 仍是集成应用（物理 + 动画 + Bridge），尚未收敛到同一个 PhysicsHostSession。
+`--mode` 由 `App/Main.cpp` 消费后从 argv 摘除，剩余参数原样交给对应主循环；纯物理模式的
+`--headless` 也由分发层摘除，动画模式的 `--headless` 则保留（那是它自己的选项）。
+
+拆分产品时期的构建期约束仍然存在，只是改由**库**承担：
+
+- `Demo/Kit`（`CBLDemoKit`）不得链接 Kernel / Animation / MotionCoupling。
+- `CBL::PhysicsLabCore` 不得链接 Animation / MotionCoupling——纯物理核心不认识动画。
+
+## 源码布局
 
 ~~~text
 Demo/
-├─ Host/
-│  ├─ Geometry/       参考几何适配器（Kernel 依赖）
-│  └─ Backend/        无引擎宿主后端（Kernel 依赖）
-├─ PhysicsLab/
-│  ├─ Core/           纯物理会话 + headless CLI
-│  └─ Visual/         纯物理可视化宿主
-├─ AnimationLab/
-│  └─ Visual/         经典 MM、WASD/C&S、轨道相机（`--no-mm` 回退硬切换）
-├─ Assets/
-│  ├─ UniversalAnimationLibrary/  UAL1 完整库 120 clips，CC0，只读
-│  └─ UniversalAnimationLibrary2/ UAL2 完整库 134 clips，CC0，只读
-└─ src/               现有 CBLDemo（物理 + 动画 + Bridge）
+├─ Kit/     共享宿主支撑（CBLDemoKit）：窗口 / GL 封装 / 渲染 / 场景 / 调试绘制 / 着色器
+├─ Animation/  宿主侧动画适配（AnimationPlayer、MotionAdapter）
+├─ Asset/      glTF 加载（GltfLoader、GltfAsset、SkinnedVertex）
+├─ App/
+│  ├─ Main.cpp        --mode 分发
+│  ├─ Modes.h         三种模式的入口声明
+│  ├─ Integrated/     集成模式：main + Core（CommandLine/DemoRunner/FrameInput）+ Debug
+│  ├─ AnimationLab/   纯动画模式：Lab（录制回放/状态）+ Visual（主循环与探针）
+│  └─ PhysicsLab/     纯物理模式：Core（会话 + headless CLI）+ Visual（可视化宿主）
+└─ Assets/   UAL1 / UAL2（CC0，只读）
 ~~~
 
-## 目标依赖
+包含根：
 
-~~~text
-CBLPhysicsLabCore
-  -> CBL::Kernel
-  -> CBL::HostGeometry
-  -> CBL::HostBackend
-  -> 禁止 CBL::Animation / CBL::MotionCoupling
-
-CBLPhysicsLab
-  -> CBLPhysicsLabCore
-  -> 无 SDL / GL / ImGui / Anim
-
-CBLPhysicsLabVisual
-  -> CBLPhysicsLabCore
-  -> SDL / GL / ImGui
-  -> 禁止 CBL::Animation / CBL::MotionCoupling / CBLDemo
-
-CBLAnimationLab
-  -> CBL::Animation + SDL / GL
-  -> 禁止 CBL::Kernel / CBL::HostBackend / CBL::MotionCoupling / CBLDemo
-~~~
-
-CBLDemo 仍然是唯一链接 CBL::MotionCoupling 的应用。
-
-## 产品边界
-
-| 产品 | 职责 | 当前状态 |
+| 头文件类型 | 包含根 | 写法 |
 |---|---|---|
-| CBLPhysicsLabVisual | 纯物理可视化：胶囊、探针、支撑、参考世界 | 已加入 |
-| CBLPhysicsLab | 纯物理 headless、确定性哈希 | 已加入 |
-| CBLAnimationLab | UAL1+UAL2 经典 Motion Matching、轨道相机、极简 WASD/C&S | 已加入 |
-| CBLDemo | 物理 + 动画 + Bridge 集成 | 保持 |
+| 发布库 | 仓库根 | `<Cbl/...>`、`<Animation/...>`、`<Bridge/...>` |
+| 共享宿主支撑 | 仓库根 | `<Demo/Kit/...>`、`<Demo/Animation/...>`、`<Demo/Asset/...>` |
+| 宿主适配器 | 仓库根 | `<Cbl/Host/Backend/...>`、`<Cbl/Host/Geometry/...>` |
+| 可执行文件内部头 | `Demo/App`（目标私有） | `<Integrated/Core/...>`、`<AnimationLab/Lab/...>`、`<PhysicsLab/Core/...>` |
 
 ## 构建选项
 
 | 选项 | 默认 | 作用 |
 |---|---|---|
-| CBL_BUILD_PHYSICS_LAB | ON | 构建纯物理 Lab，要求 Kernel |
-| CBL_BUILD_PHYSICS_LAB_VISUAL | ON | 构建 CBLPhysicsLabVisual，要求 Demo |
-| CBL_BUILD_ANIMATION_LAB_VISUAL | ON | 构建 CBLAnimationLab Motion Matching 宿主，要求 Demo |
-| CBL_BUILD_DEMO | ON | 构建 CBLDemo、物理 Visual 与动画 Visual |
+| `CBL_BUILD_DEMO` | ON | 构建 `CBLDemo`（三种模式一起构建；模式不是构建开关） |
+| `CBL_BUILD_PHYSICS_LAB` | ON | 构建 `CBL::PhysicsLabCore`；Demo 与 `CBLPhysicsLabTests` 都依赖它 |
 
-## 启动脚本
+拆分时期的 `CBL_BUILD_ANIMATION_LAB_VISUAL` / `CBL_BUILD_PHYSICS_LAB_VISUAL` 已移除：产品不再
+是独立目标，模式由运行期选择。
 
-| 脚本 | 作用 |
-|---|---|
-| Scripts/run-demo.cmd | 现有集成 Demo |
-| Scripts/run-physics-lab.cmd | 默认打开纯物理可视化窗口 |
-| Scripts/run-physics-lab.cmd --headless ... | 纯物理 headless |
-| Scripts/run-anim-lab.cmd | 默认打开动画 Lab |
-| Scripts/run-anim-lab.cmd --headless ... | Motion Matching headless 冒烟 |
+## 测试注册
 
-## 约束
+动画探针与冒烟仍以 `CBLAnimationLab*` 命名（历史名字保留，CI 断言不变），命令改为
+`CBLDemo --mode animation ...`；纯物理的确定性回归走 `CBLPhysicsLabTests`（链接
+`CBL::PhysicsLabCore`）。
 
-CMake 辅助函数 cbl_assert_link_closure_excludes 在配置阶段检查：
+## 结构债
 
-- CBLPhysicsLab 不得链接 Anim、MotionCoupling、CBLDemo、CBLDemoCommon；
-- CBLPhysicsLabVisual 不得链接 Anim、MotionCoupling、CBLDemo；
-- CBLPhysicsLabCore 同样不得链接这些目标；
-- CBLAnimationLab 不得链接 Kernel、MotionCoupling 或 CBLDemo；它链接 CBL::Animation。
-
-后续抽取 CBLDemoCommon/AnimationLab 时，应沿用同一套链接闭包检查，而不是靠目录约定。
+| 位置 | 现状 | 目标 |
+|---|---|---|
+| `App/AnimationLab/Visual/AnimationLabMain.cpp` | 约 5150 行：参数解析、移动、状态机、查询、探针、主循环同在一个 TU | 探针（约 2200 行）抽成 `Lab/LabProbes.cpp` + `Lab/LabMetrics.h` |
+| `App/Integrated/Core/DemoRunner.cpp` | 3847 行，`UpdateHostCharacter` 单函数 927 行 | 按世界装配 / 宿主步进 / 绘制 / 主循环切开 |
+| `Demo/Assets` | 84 MB GLB 进 git | 走 LFS 或外部下载 + 校验 |

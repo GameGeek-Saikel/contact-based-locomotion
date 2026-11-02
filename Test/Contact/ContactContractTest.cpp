@@ -974,6 +974,31 @@ namespace Cbl::Tests
         EXPECT_EQ(Contacts::ValidateSnapshot(snapshot), SnapshotError::UnsupportedVersion);
     }
 
+    // 快照头被写坏（ContactCount 超过池容量）时，段视图必须按空段返回：
+    // 只按头部计数做区间校验，会让"相对头部合法、相对池非法"的段通过，随后指针算术越界。
+    TEST(ContactContract, CorruptPoolCountNeverYieldsOutOfPoolSegment)
+    {
+        CollisionSnapshot snapshot{};
+        ASSERT_EQ(PushOne(snapshot, 0U, 10, 1U, 2U), ContactPushResult::Added);
+        ASSERT_EQ(Contacts::GetActorContacts(snapshot, 0U).Count, 1U);
+
+        snapshot.ContactCount = DefaultMaxContacts + 1U;
+        EXPECT_EQ(Contacts::GetActorContacts(snapshot, 0U).Hot, nullptr);
+        EXPECT_EQ(Contacts::GetActorContacts(snapshot, 0U).Count, 0U);
+
+        // 段自身越出池尾（FirstContact + ContactCount > 容量）也必须被拒绝。
+        snapshot.ContactCount = DefaultMaxContacts;
+        snapshot.ActorIndex[0].FirstContact = DefaultMaxContacts - 1U;
+        snapshot.ActorIndex[0].ContactCount = 2U;
+        EXPECT_EQ(Contacts::GetActorContacts(snapshot, 0U).Count, 0U);
+        EXPECT_EQ(Contacts::GetContactHot(snapshot, 0U, 0U), nullptr);
+
+        // 内容哈希走同一套边界：越界段被跳过，不读池外内存。
+        const std::uint64_t hash{Contacts::ComputeContentHash(snapshot)};
+        snapshot.ActorIndex[0].ContactCount = 0U;
+        EXPECT_EQ(Contacts::ComputeContentHash(snapshot), hash);
+    }
+
     TEST(ContactContract, SnapshotAccessorsBoundaryBehavior)
     {
         CollisionSnapshot snapshot{};
