@@ -52,7 +52,11 @@ jobs:
       matrix:
         os: [ ubuntu-24.04, windows-latest ]
     steps:
+      # lfs: true 不能省：Demo/Assets 的 .glb 走 Git LFS（.gitattributes 的 filter=lfs），
+      # 默认检出只拿到 133 字节的指针文件，Windows 项的动画 Lab 用例会因为没有资产而全红。
       - uses: actions/checkout@v7
+        with:
+          lfs: true
 
       # 只用测试与框架目标，避免在无 GPU 的托管运行器上拉取渲染依赖。
       #
