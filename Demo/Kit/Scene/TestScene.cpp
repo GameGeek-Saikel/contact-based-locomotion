@@ -10,6 +10,7 @@
 #include <Demo/Kit/Scene/TestScene.h>
 
 #include <Demo/Kit/Render/MeshBuilder.h>
+#include <Demo/Kit/Scene/TestCourse.h>
 
 namespace
 {
@@ -179,6 +180,14 @@ namespace Cbl::Demo::Scene
         Render::AddGroundPatch(SolidGeometry, {0.0F, 0.0F, 0.0F}, 40.0F, 40.0F, {0.34F, 0.37F, 0.40F});
         Render::AddGridLines(LineGeometry, 40.0F, 1.0F, GroundLineHeight, {0.22F, 0.25F, 0.30F});
         Collision.AddGroundRegion(-40.0F, 40.0F, -40.0F, 40.0F, 0.0F, SurfaceMaterial::Asphalt);
+    }
+
+    void TestScene::BuildCourse()
+    {
+        SolidGeometry.Reset();
+        LineGeometry.Reset();
+        Collision = SceneCollision{};
+        BuildCourseGeometry(SolidGeometry, LineGeometry, Collision);
     }
 
     const Render::MeshData& TestScene::GetSolidGeometry() const noexcept

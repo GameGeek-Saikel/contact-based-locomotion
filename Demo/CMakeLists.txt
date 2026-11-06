@@ -157,6 +157,7 @@ add_library(CBLDemoKit STATIC
     Kit/Render/SkinnedModel.cpp
     Kit/Scene/Camera.cpp
     Kit/Scene/SceneCollision.cpp
+    Kit/Scene/TestCourse.cpp
     Kit/Scene/TestScene.cpp
 )
 target_link_libraries(CBLDemoKit PUBLIC CBLDemoKitSettings)
@@ -242,6 +243,21 @@ endif()
             COMMAND CBLDemo --mode animation --headless --frames 60 --scene full)
         set_tests_properties(CBLAnimationLabHeadlessFullScene PROPERTIES LABELS "animation;demo")
 
+        # 动画 Lab 测试地形：墙、低障碍、楼梯、坡、高台、窄梁；先确认场景能加载并推进。
+        add_test(NAME CBLAnimationLabHeadlessCourse
+            COMMAND CBLDemo --mode animation --headless --frames 60 --scene course)
+        set_tests_properties(CBLAnimationLabHeadlessCourse PROPERTIES LABELS "animation;demo")
+
+        # 地形探针：逐分区驱动真实 TickLab，按 CourseLayout 断言位移、支撑面与坡度门限。
+        add_test(NAME CBLAnimationLabTerrainProbe
+            COMMAND CBLDemo --mode animation --terrain-probe --scene course)
+        set_tests_properties(CBLAnimationLabTerrainProbe PROPERTIES LABELS "animation;demo")
+
+        # 同一条路径在硬切换状态机下也要通过（地形不属于 MM，属于移动壳）。
+        add_test(NAME CBLAnimationLabTerrainProbeStateMachine
+            COMMAND CBLDemo --mode animation --terrain-probe --scene course --no-mm)
+        set_tests_properties(CBLAnimationLabTerrainProbeStateMachine PROPERTIES LABELS "animation;demo")
+
         # 旧 monkey/spin 门禁是 4-cardinal 基线；原生 8 向由 --native-8-probe /
         # --continuous-probe 覆盖，diagonal body yaw 的膝横向不在旧门禁内。
         add_test(NAME CBLAnimationLabMonkey
@@ -321,6 +337,11 @@ endif()
         add_test(NAME CBLAnimationLabOppositeProbe
             COMMAND CBLDemo --mode animation --opposite-probe)
         set_tests_properties(CBLAnimationLabOppositeProbe PROPERTIES LABELS "animation;demo")
+
+        # 键盘 8 向换键：W→WA→W→WD 必须无缝；方向层紧跟速度、无过渡重开。
+        add_test(NAME CBLAnimationLabKeyboard8WayProbe
+            COMMAND CBLDemo --mode animation --keyboard-8way-probe)
+        set_tests_properties(CBLAnimationLabKeyboard8WayProbe PROPERTIES LABELS "animation;demo")
 
         # 输入录制/回放自检：落盘 CSV 后重新解析并逐 tick 重放，要求片段逐帧一致。
         add_test(NAME CBLAnimationLabRecordReplay

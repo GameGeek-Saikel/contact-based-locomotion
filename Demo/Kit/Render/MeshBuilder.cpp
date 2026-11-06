@@ -98,8 +98,20 @@ namespace Cbl::Demo::Render
                  float InEndY,
                  const Math::Vec3& InColor)
     {
-        const float Z0{-InHalfZ};
-        const float Z1{InHalfZ};
+        AddRampAt(InOutMesh, InStartX, InEndX, 0.0F, InHalfZ, InStartY, InEndY, InColor);
+    }
+
+    void AddRampAt(MeshData& InOutMesh,
+                   float InStartX,
+                   float InEndX,
+                   float InCenterZ,
+                   float InHalfZ,
+                   float InStartY,
+                   float InEndY,
+                   const Math::Vec3& InColor)
+    {
+        const float Z0{InCenterZ - InHalfZ};
+        const float Z1{InCenterZ + InHalfZ};
 
         const Math::Vec3 SlopeEdgeX{InEndX - InStartX, InEndY - InStartY, 0.0F};
         const Math::Vec3 SlopeEdgeZ{0.0F, 0.0F, Z1 - Z0};

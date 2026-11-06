@@ -47,6 +47,16 @@ namespace Cbl::Demo::Render
                  float InEndY,
                  const Math::Vec3& InColor);
 
+    /** 追加一段沿 X 方向、可指定 Z 中心的斜坡楔体；@ref AddRamp 是其 Z 中心为 0 的特例。 */
+    void AddRampAt(MeshData& InOutMesh,
+                   float InStartX,
+                   float InEndX,
+                   float InCenterZ,
+                   float InHalfZ,
+                   float InStartY,
+                   float InEndY,
+                   const Math::Vec3& InColor);
+
     /** 追加一段朝向 +X 的台阶。 */
     void AddStairs(MeshData& InOutMesh,
                    float InOriginX,

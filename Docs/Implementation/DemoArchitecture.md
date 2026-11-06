@@ -64,6 +64,6 @@ Demo/
 
 | 位置 | 现状 | 目标 |
 |---|---|---|
-| `App/AnimationLab/Visual/AnimationLabMain.cpp` | 约 5150 行：参数解析、移动、状态机、查询、探针、主循环同在一个 TU | 探针（约 2200 行）抽成 `Lab/LabProbes.cpp` + `Lab/LabMetrics.h` |
+| `App/AnimationLab/Visual/AnimationLabMain.cpp` | 约 6000 行：参数解析、移动、状态机、查询、探针（含地形探针）、主循环同在一个 TU | 探针（约 2800 行）抽成 `Lab/LabProbes.cpp` + `Lab/LabMetrics.h` |
 | `App/Integrated/Core/DemoRunner.cpp` | 3847 行，`UpdateHostCharacter` 单函数 927 行 | 按世界装配 / 宿主步进 / 绘制 / 主循环切开 |
 | `Demo/Assets` | 84 MB GLB 进 git | 走 LFS 或外部下载 + 校验 |

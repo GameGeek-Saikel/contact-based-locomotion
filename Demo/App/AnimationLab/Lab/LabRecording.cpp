@@ -76,9 +76,11 @@ namespace Cbl::Demo::AnimationLab
         std::fprintf(InFile, "# no_rm_turn=%d\n", InHeader.NoRootMotionTurns ? 1 : 0);
         std::fprintf(InFile, "# diagonal=%d\n", InHeader.Diagonal ? 1 : 0);
         std::fprintf(InFile, "# pivot_lock=%d\n", InHeader.PivotLock ? 1 : 0);
-        std::fprintf(InFile, "# scene=%s\n", InHeader.FullScene ? "full" : "flat");
+        std::fprintf(InFile, "# scene=%s\n", ToString(InHeader.Scene));
         std::fprintf(InFile, "# inertialization=%d\n", InHeader.Inertialization ? 1 : 0);
         std::fprintf(InFile, "# continuous=%d\n", InHeader.Continuous ? 1 : 0);
+        std::fprintf(InFile, "# move_turn_rate=%.9g\n", static_cast<double>(InHeader.MoveTurnRate));
+        std::fprintf(InFile, "# fast_turn_rate=%.9g\n", static_cast<double>(InHeader.FastTurnRate));
         std::fprintf(InFile, "# fixed_dt=%.9g\n", static_cast<double>(InHeader.FixedDeltaSeconds));
         if (InAutomatic)
         {
@@ -321,23 +323,8 @@ namespace Cbl::Demo::AnimationLab
         {
             return false;
         }
-        const LabRecordingHeader& header{InRecorder.Header};
-        std::fprintf(file, "# CBL Animation Lab input recording v1\n");
-        std::fprintf(file, "# model=%s\n", header.ModelPath.c_str());
-        std::fprintf(file, "# supplement=%s\n", header.SupplementPath.c_str());
-        std::fprintf(file, "# no_supplement=%d\n", header.NoSupplement ? 1 : 0);
-        std::fprintf(file, "# motion_matching=%d\n", header.MotionMatching ? 1 : 0);
-        std::fprintf(file, "# root_motion=%d\n", header.RootMotion ? 1 : 0);
-        std::fprintf(file, "# no_rm_turn=%d\n", header.NoRootMotionTurns ? 1 : 0);
-        std::fprintf(file, "# diagonal=%d\n", header.Diagonal ? 1 : 0);
-        std::fprintf(file, "# pivot_lock=%d\n", header.PivotLock ? 1 : 0);
-        std::fprintf(file, "# scene=%s\n", header.FullScene ? "full" : "flat");
-        std::fprintf(file, "# inertialization=%d\n", header.Inertialization ? 1 : 0);
-        std::fprintf(file, "# fixed_dt=%.9g\n", static_cast<double>(header.FixedDeltaSeconds));
-        std::fprintf(file, "# samples=%zu capped=%d\n", InRecorder.Samples.size(), InRecorder.Capped ? 1 : 0);
-        std::fprintf(file,
-                     "tick,keys,orbit_yaw,orbit_pitch,distance,target_x,target_y,target_z,pos_x,pos_y,pos_z,"
-                     "body_yaw,view_yaw,vel_x,vel_z,wish_x,wish_z,t0x,t0z,t1x,t1z,t2x,t2z,clip,cost,blend\n");
+        // 与流式录制共用一份表头：两处各写一遍会漂移（落盘版曾漏掉 continuous 与转向速率键）。
+        WriteRecordingHeader(file, InRecorder.Header, InRecorder.Samples.size(), InRecorder.Capped, false);
         for (std::size_t index{0U}; index < InRecorder.Samples.size(); ++index)
         {
             const LabRecordSample& sample{InRecorder.Samples[index]};
@@ -494,7 +481,19 @@ namespace Cbl::Demo::AnimationLab
                 }
                 else if (key == "scene")
                 {
-                    OutHeader.FullScene = (text == "full");
+                    // 旧日志只有 flat / full；course 是新测试地形，未知值按 flat 处理。
+                    if (text == "full")
+                    {
+                        OutHeader.Scene = LabScene::Full;
+                    }
+                    else if (text == "course")
+                    {
+                        OutHeader.Scene = LabScene::Course;
+                    }
+                    else
+                    {
+                        OutHeader.Scene = LabScene::Flat;
+                    }
                 }
                 else if (key == "inertialization")
                 {
@@ -503,6 +502,16 @@ namespace Cbl::Demo::AnimationLab
                 else if (key == "continuous")
                 {
                     OutHeader.Continuous = (text == "1");
+                }
+                else if (key == "move_turn_rate")
+                {
+                    const float value{std::strtof(text.c_str(), nullptr)};
+                    OutHeader.MoveTurnRate = (value > 0.0F) ? value : 0.0F;
+                }
+                else if (key == "fast_turn_rate")
+                {
+                    const float value{std::strtof(text.c_str(), nullptr)};
+                    OutHeader.FastTurnRate = (value > 0.0F) ? value : 0.0F;
                 }
                 else if (key == "fixed_dt")
                 {
@@ -730,6 +739,9 @@ namespace Cbl::Demo::AnimationLab
         recorder.Header.SupplementPath = InOutApp.SupplementPath;
         recorder.Header.MotionMatching = true;
         recorder.Header.RootMotion = InOutApp.RootMotionDriven;
+        recorder.Header.Scene = InOutApp.SceneKind;
+        recorder.Header.MoveTurnRate = InOutApp.MoveTurnRate;
+        recorder.Header.FastTurnRate = InOutApp.FastTurnRate;
         recorder.Header.Continuous = false;
         recorder.Header.FixedDeltaSeconds = DeltaSeconds;
 

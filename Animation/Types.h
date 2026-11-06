@@ -462,6 +462,11 @@ namespace Cbl::Anim
      *
      * ClipIndices/Directions 由宿主在数据库构建后填入（例如 Walk_Fwd/Fwd_L/.../Fwd_R）；
      * 运行时只在当前片段带 Walk 标签、查询带 Locomotion 且速度足够时启用。
+     *
+     * 方向权重用 4 个相邻片段的周期性 Catmull-Rom：段两端的切线都是
+     * (next - previous) / 2，因此 45° 锚点处位置与速度都连续（C1），360° 换向
+     * 没有接缝。两段线性/smoothstep 只能保证位置连续：前者在锚点折角，后者
+     * 端点斜率为 0，会在锚点停一下，正是键盘 WA→W→WD 卡顿的来源。
      */
     struct LocomotionBlendConfig
     {
@@ -471,10 +476,14 @@ namespace Cbl::Anim
         std::array<float, 8> DirectionsRadians{};
         float MinSpeedMps{0.10F};
         bool UseVelocity{true};
-        /** 小角度输入的方向跟随角速度；超过 15° 的部分按 DirectionRateGain 加速。 */
+        /**
+         * 基础方向跟随角速度。运行时默认 3 rad/s；Lab 的键盘 8 向路径覆盖为 4.3 rad/s，
+         * 让方向层紧跟加速度限速后的速度方向，同时把 Catmull-Rom 的关节步长压在 0.12 m 内。
+         */
         float MaxDirectionRateRadPerSec{3.0F};
-        /** 超过 15° 的每弧度额外跟随速率；让 90°/180° 大跳变快速扫过 8 段区间。 */
+        /** 超过 15° 的每弧度额外跟随速率；Lab 设为 0，避免大角度时出现速率折角。 */
         float DirectionRateGain{2.5F};
+        /** 方向跟随角速度上限；Lab 设为 10 rad/s，只约束大角度跳变。 */
         float MaxDirectionRateLimitRadPerSec{6.5F};
     };
 

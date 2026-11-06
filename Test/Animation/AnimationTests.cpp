@@ -519,6 +519,98 @@ TEST(AnimationRuntime, StopsAtIdleAndIsDeterministic)
     EXPECT_TRUE(HasQualityFlag(runtimeA.GetReport().QualityFlags, QualityFlag::NoDatabase) == false);
 }
 
+TEST(AnimationRuntime, ContinuousDirectionBlendIsC1AtAnchors)
+{
+    const Skeleton skeleton{MakeAnimationSkeleton()};
+    const std::array<const char*, 8> names{"Walk_Fwd_Loop",
+                                           "Walk_Fwd_L_Loop",
+                                           "Walk_L_Loop",
+                                           "Walk_Bwd_L_Loop",
+                                           "Walk_Bwd_Loop",
+                                           "Walk_Bwd_R_Loop",
+                                           "Walk_R_Loop",
+                                           "Walk_Fwd_R_Loop"};
+    // 非均匀标记值：线性/端点斜率为 0 的权重在 45° 锚点会给出不同左右导数；
+    // 周期性 Catmull-Rom 的两侧切线都由 (next - previous) / 2 给出，导数应连续。
+    const std::array<float, 8> markerValues{0.0F, 0.10F, 0.11F, 0.12F, 0.13F, 0.14F, 0.15F, 0.16F};
+    const std::array<float, 8> rotationValues{0.0F, 0.10F, 0.11F, 0.12F, 0.13F, 0.14F, 0.15F, 0.16F};
+    std::vector<ClipData> clips{};
+    for (std::size_t index{0U}; index < names.size(); ++index)
+    {
+        ClipData clip{MakeAnimationClip(
+            skeleton, names[index], 1.0F, 0.10F, 0.10F, ToMask(ClipTag::Walk) | ToMask(ClipTag::Loop), false)};
+        for (ClipFrame& frame : clip.Frames)
+        {
+            frame.Local[1].Translation.X = markerValues[index];
+            frame.Local[1].Rotation = FromAxisAngle(Vec3{0.0F, 0.0F, 1.0F}, rotationValues[index]);
+        }
+        clips.push_back(std::move(clip));
+    }
+
+    MotionDatabase database{};
+    ASSERT_TRUE(DatabaseBuilder::Build(skeleton, clips, DatabaseBuildOptions{}, database).Success);
+
+    RuntimeConfig config{};
+    config.SearchRateHz = 60.0F;
+    config.EnableFootLock = false;
+    config.EnableGroundRebase = false;
+    config.EnableRootLedger = false;
+    config.EnableEnvironment = false;
+    config.UseInertialization = false;
+    config.LocomotionBlend.Enabled = true;
+    config.LocomotionBlend.MinSpeedMps = 0.0F;
+    config.LocomotionBlend.UseVelocity = true;
+    config.LocomotionBlend.MaxDirectionRateRadPerSec = 1.0e6F;
+    config.LocomotionBlend.DirectionRateGain = 0.0F;
+    config.LocomotionBlend.MaxDirectionRateLimitRadPerSec = 1.0e6F;
+    for (std::size_t index{0U}; index < names.size(); ++index)
+    {
+        config.LocomotionBlend.ClipIndices[index] = static_cast<std::uint32_t>(index);
+        config.LocomotionBlend.DirectionsRadians[index] = static_cast<float>(index) * (Pi / 4.0F);
+    }
+
+    MotionRuntime runtime{};
+    ASSERT_TRUE(runtime.Initialize(std::move(database), config));
+    struct MarkerSample
+    {
+        float TranslationX{0.0F};
+        float RotationZ{0.0F};
+    };
+    std::uint64_t tick{1U};
+    const auto sampleMarker = [&runtime, &tick](float InDirectionRadians)
+    {
+        MotionQuery query{MakeFlatQuery(tick++, 1.0F)};
+        query.Velocity = Vec3{std::sin(InDirectionRadians), 0.0F, std::cos(InDirectionRadians)};
+        query.Flags |= MotionQueryFlagLocomotion;
+        runtime.Tick(query, 1.0F / 60.0F);
+        const Transform& marker{runtime.GetFinalPose().Local[1]};
+        return MarkerSample{marker.Translation.X, marker.Rotation.Z};
+    };
+    for (int warmup{0}; warmup < 10; ++warmup)
+    {
+        (void)sampleMarker(0.0F);
+    }
+
+    const float anchor{Pi * 0.25F};
+    const float epsilon{Pi / 1800.0F};  // 0.1°
+    const MarkerSample below{sampleMarker(anchor - epsilon)};
+    const MarkerSample at{sampleMarker(anchor)};
+    const MarkerSample above{sampleMarker(anchor + epsilon)};
+    const auto checkDerivative = [epsilon](float InAt, float InAbove, float InBelow, float InExpected)
+    {
+        const float leftSlope{(InAt - InBelow) / epsilon};
+        const float rightSlope{(InAbove - InAt) / epsilon};
+        const float magnitude{std::max(std::fabs(leftSlope), std::fabs(rightSlope))};
+        EXPECT_NEAR(InAt, InExpected, 1.0e-4F);
+        // 端点斜率为 0 的曲线在这里会得到接近 0 的左右导数（停顿）。
+        EXPECT_GT(magnitude, 1.0e-4F);
+        // 线性/两段曲线的左右导数分别由相邻两段决定；C1 样条两侧共用同一端点切线。
+        EXPECT_LT(std::fabs(leftSlope - rightSlope), (0.15F * magnitude) + 1.0e-5F);
+    };
+    checkDerivative(at.TranslationX, above.TranslationX, below.TranslationX, markerValues[1]);
+    checkDerivative(at.RotationZ, above.RotationZ, below.RotationZ, std::sin(rotationValues[1] * 0.5F));
+}
+
 TEST(AnimationRuntime, FootLockDoesNotChangeSearchSelection)
 {
     MotionDatabase first{};

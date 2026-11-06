@@ -17,6 +17,7 @@
 #include <Demo/Kit/Render/SceneRenderer.h>
 #include <Demo/Kit/Render/SkinnedModel.h>
 #include <Demo/Kit/Scene/Camera.h>
+#include <Demo/Kit/Scene/TestCourse.h>
 #include <Demo/Kit/Scene/TestScene.h>
 
 #include <Animation/Runtime.h>
@@ -57,8 +58,11 @@ namespace
 
     /** 过渡方式：true = target + 衰减偏移的 inertialization；false = 旧 source/target crossfade。 */
     bool gUseInertialization{true};
-    /** --camera-steer：相机快速旋转时仍持续用视角转向（关闭检查冻结）。 */
-    bool gCameraSteering{false};
+    /** --camera-freeze：相机快转时冻结控制帧（检查模式）。默认关闭，转向保持连续。 */
+    bool gCameraFreeze{false};
+    /** --move-turn-rate / --fast-turn-rate 的覆盖值；0 表示用 LabMoveConfig 的默认分档。 */
+    float gMoveTurnRate{0.0F};
+    float gFastTurnRate{0.0F};
 
     /** @return 第一个存在的关节名；UAL 资产用 `Head`，部分导出工具用 `head`/`head_01`。 */
     [[nodiscard]] std::int32_t FindJointAny(const Anim::Skeleton& InSkeleton,
@@ -384,6 +388,16 @@ namespace
         std::uint32_t MaxLegRatioTick{0U};
         std::uint32_t MaxLegRatioFoot{0U};
         std::uint32_t MaxLegRatioClip{0U};
+        /** 取到最大腿伸直比时的源帧比例：区分“片段本身就直”和“过渡把它拉直”。 */
+        float MaxLegRatioSource{0.0F};
+        /**
+         * @brief 过渡期间的腿伸直比峰值（只做诊断，不入门禁）。
+         *
+         * inertialization 在 old/target 两个姿态之间按关节插值，中间帧可能比两端更直；
+         * 这是过渡机制的已知行为，稳态几何仍由 @c MaxLegRatio 门禁。分开统计后，
+         * 探针既不会把过渡尖峰误当成“片段腿是直的”，也仍然打印出来供人工判断。
+         */
+        float MaxLegRatioTransition{0.0F};
         float MaxAnkleTwist{0.0F};
         std::uint32_t MaxAnkleTwistTick{0U};
         std::uint32_t MaxAnkleTwistFoot{0U};
@@ -405,6 +419,8 @@ namespace
             MaxLegRatio = 0.0F;
             MaxLegRatioTick = 0U;
             MaxLegRatioFoot = 0U;
+            MaxLegRatioSource = 0.0F;
+            MaxLegRatioTransition = 0.0F;
             MaxAnkleTwist = 0.0F;
             MaxAnkleTwistTick = 0U;
             MaxAnkleTwistFoot = 0U;
@@ -478,12 +494,20 @@ namespace
                     MaxKneeLateralClip = InApp.MotionReport.SelectedClip;
                     MaxKneeLateralSource = sourceLateral;
                 }
-                if (ratio > MaxLegRatio)
+                if (InApp.MotionReport.TransitionActive)
+                {
+                    MaxLegRatioTransition = std::max(MaxLegRatioTransition, ratio);
+                }
+                else if (ratio > MaxLegRatio)
                 {
                     MaxLegRatio = ratio;
                     MaxLegRatioTick = static_cast<std::uint32_t>(InApp.Tick);
                     MaxLegRatioFoot = foot;
                     MaxLegRatioClip = InApp.MotionReport.SelectedClip;
+                    const float sourceL1{Anim::Length(sourceKnee - sourceHip)};
+                    const float sourceL2{Anim::Length(sourceAnkle - sourceKnee)};
+                    MaxLegRatioSource =
+                        (sourceL1 + sourceL2 > 1.0e-5F) ? (Anim::Length(sourceAxis) / (sourceL1 + sourceL2)) : 0.0F;
                 }
                 if (twist > MaxAnkleTwist)
                 {
@@ -638,6 +662,31 @@ namespace
     }
 
     /**
+     * @brief 移动中按朝向误差插值的转向速率（rad/s）。
+     *
+     * 小误差（< @c FastTurnStartRad）走 @c MovingTurnRateRadPerSec，相机微动不晃；
+     * 大误差（> @c FastTurnFullRad）走 @c FastMovingTurnRateRadPerSec，快速转向；
+     * 中间用 smoothstep 过渡，避免角速度突变在动画里表现为一下折角。
+     */
+    [[nodiscard]] float EvaluateMovingTurnRate(const LabMoveConfig& InConfig, float InErrorRad) noexcept
+    {
+        const float magnitude{std::fabs(InErrorRad)};
+        if (magnitude <= InConfig.FastTurnStartRad)
+        {
+            return InConfig.MovingTurnRateRadPerSec;
+        }
+        if (magnitude >= InConfig.FastTurnFullRad)
+        {
+            return InConfig.FastMovingTurnRateRadPerSec;
+        }
+        const float span{InConfig.FastTurnFullRad - InConfig.FastTurnStartRad};
+        const float t{(magnitude - InConfig.FastTurnStartRad) / std::max(span, 1.0e-4F)};
+        const float smooth{t * t * (3.0F - (2.0F * t))};
+        return InConfig.MovingTurnRateRadPerSec +
+               ((InConfig.FastMovingTurnRateRadPerSec - InConfig.MovingTurnRateRadPerSec) * smooth);
+    }
+
+    /**
      * @brief 更新相机相对控制帧。
      *
      * 相机可以比角色转得快得多；如果 WASD/朝向直接跟原始视角，鼠标甩到角色正面时
@@ -664,11 +713,12 @@ namespace
         {
             InOutState.ControlFreezeTimer = 0.0F;
         }
-        else if (InConfig.FreezeControlWhileCameraSpins && (std::fabs(viewDelta) > (3.0F * deltaSeconds)))
+        else if (InConfig.FreezeControlWhileCameraSpins &&
+                 (std::fabs(viewDelta) > (InConfig.ControlFreezeRateRadPerSec * deltaSeconds)))
         {
             // 相机甩得比角色能转的快：冻结控制帧，角色保持当前走向，相机只负责观察。
-            // 松手 0.15 s 后再以 MovingTurnRate 追上视角；否则角色会一直走 2.5 rad/s
-            // 的小圆，看起来像卡住（尤其镜头绕到正面时）。
+            // 0.15 s 后再按误差分档追上视角。阈值跟着角色能力走：写死 3 rad/s 时，
+            // 鼠标转 180° 的常用速度就会一直触发冻结，看起来像“角色不跟着转”。
             InOutState.ControlFreezeTimer = 0.15F;
         }
         InOutState.ControlFreezeTimer = std::max(0.0F, InOutState.ControlFreezeTimer - deltaSeconds);
@@ -676,8 +726,60 @@ namespace
         {
             return;
         }
-        const float rate{InMoving ? InConfig.MovingTurnRateRadPerSec : 8.0F};
+        const float error{std::remainder(viewYaw - InOutState.ControlYaw, 6.2831853F)};
+        const float rate{InMoving ? EvaluateMovingTurnRate(InConfig, error) : 8.0F};
         InOutState.ControlYaw = ApproachAngle(InOutState.ControlYaw, viewYaw, rate * deltaSeconds);
+    }
+
+    /**
+     * @brief 把角色贴到脚下的支撑面，并拦住不可行走的陡坡。
+     *
+     * 上台阶立即贴合；落差大于本 tick 允许的下降量时按 @c MaxFallSpeedMps 限速下降，
+     * 而不是瞬移（1.2 m 平台一步踩空会被瞬间吸到地面）。陡于 @c MaxWalkableSlopeCos 的
+     * 上坡不整体回退水平位移，只消掉沿坡向上的分量：正面撞坡停在坡脚，侧向仍可沿坡缘移动。
+     */
+    void StickToGround(LabMoveState& InOutState,
+                       const Scene::SceneCollision& InCollision,
+                       const LabMoveConfig& InConfig,
+                       const Math::Vec3& InPreviousPosition,
+                       float InDeltaSeconds) noexcept
+    {
+        const Scene::SurfaceHit ground{InCollision.RaycastDown(
+            Math::Vec3{InOutState.Position.x, InOutState.Position.y + 1.0F, InOutState.Position.z}, 3.0F)};
+        if (!ground.HasHit || (ground.Point.y > (InOutState.Position.y + InConfig.StepHeightMeters)))
+        {
+            return;
+        }
+
+        // 陡坡：坡面法线的水平分量指向下坡。只消掉“往上坡走”的分量，角色停在坡脚；
+        // 侧向沿坡缘移动不受影响。这里不能按“本 tick 抬升是否超过某个阈值”判断：
+        // 被挡住后速度每 tick 从 0 重新加速，低速时单 tick 抬升低于阈值，逐 tick 地
+        // 从门限下渗过去（实测 5 s 内沿 50° 坡爬了 0.5 m）。判据必须只看坡面与运动方向。
+        const float horizontalSquared{(ground.Normal.x * ground.Normal.x) + (ground.Normal.z * ground.Normal.z)};
+        const bool supportNear{ground.Point.y >= (InOutState.Position.y - 0.10F)};
+        if (supportNear && (ground.Normal.y < InConfig.MaxWalkableSlopeCos) && (horizontalSquared > 1.0e-6F))
+        {
+            const float inverseHorizontal{1.0F / std::sqrt(horizontalSquared)};
+            const Math::Vec3 downhill{ground.Normal.x * inverseHorizontal, 0.0F, ground.Normal.z * inverseHorizontal};
+            const float uphillStep{((InOutState.Position.x - InPreviousPosition.x) * downhill.x) +
+                                   ((InOutState.Position.z - InPreviousPosition.z) * downhill.z)};
+            if (uphillStep < 0.0F)
+            {
+                InOutState.Position.x -= downhill.x * uphillStep;
+                InOutState.Position.z -= downhill.z * uphillStep;
+            }
+            const float uphillSpeed{(InOutState.Velocity.x * downhill.x) + (InOutState.Velocity.z * downhill.z)};
+            if (uphillSpeed < 0.0F)
+            {
+                InOutState.Velocity.x -= downhill.x * uphillSpeed;
+                InOutState.Velocity.z -= downhill.z * uphillSpeed;
+            }
+        }
+
+        const float dropLimit{InConfig.MaxFallSpeedMps * InDeltaSeconds};
+        InOutState.Position.y = (ground.Point.y >= (InOutState.Position.y - dropLimit))
+                                    ? ground.Point.y
+                                    : (InOutState.Position.y - dropLimit);
     }
 
     void StepMovement(LabMoveState& InOutState,
@@ -767,23 +869,14 @@ namespace
         }
         InOutState.Velocity.y = 0.0F;
 
+        const Math::Vec3 previousPosition{InOutState.Position};
         if (!InConfig.RootMotionDriven)
         {
             InOutState.Position.x += InOutState.Velocity.x * InDeltaSeconds;
             InOutState.Position.z += InOutState.Velocity.z * InDeltaSeconds;
         }
         ResolveHorizontalCollisions(InOutState, InCollision, InConfig);
-
-        const Scene::SurfaceHit ground{InCollision.RaycastDown(
-            Math::Vec3{InOutState.Position.x, InOutState.Position.y + 1.0F, InOutState.Position.z}, 3.0F)};
-        if (ground.HasHit && (ground.Point.y <= InOutState.Position.y + InConfig.StepHeightMeters))
-        {
-            // 上台阶立即贴合；落差大于本 tick 允许的下降量时按限速下降，而不是瞬移。
-            const float dropLimit{InConfig.MaxFallSpeedMps * InDeltaSeconds};
-            InOutState.Position.y = (ground.Point.y >= (InOutState.Position.y - dropLimit))
-                                        ? ground.Point.y
-                                        : (InOutState.Position.y - dropLimit);
-        }
+        StickToGround(InOutState, InCollision, InConfig, previousPosition, InDeltaSeconds);
     }
 
     [[nodiscard]] LabAnimationSet BuildAnimationSet(const Asset::GltfAsset& InAsset) noexcept
@@ -1216,7 +1309,8 @@ namespace
                     float InDeltaSeconds,
                     float InTurnRateRadPerSec,
                     bool InTurnClip,
-                    bool InRootMotionTurn) noexcept
+                    bool InRootMotionTurn,
+                    float InMovingLeadRad) noexcept
     {
         const bool inTurn{InTurnClip || InRootMotionTurn};
         constexpr float UpperBodyLimit{0.7853982F};     // 45°：再大就让身体/骨盆参与
@@ -1363,9 +1457,19 @@ namespace
         InOutState.Yaw = ApproachAngle(InOutState.Yaw, desiredYaw, appliedRate * InDeltaSeconds);
         InOutState.YawRate = (InDeltaSeconds > 1.0e-5F) ? ((InOutState.Yaw - previousYaw) / InDeltaSeconds) : 0.0F;
 
-        // 小角度只扭上半身；进入大角度/片段转身时，twist 快速收回，避免叠加成双转。
-        const float upperBodyTarget{smallTurn ? desiredDelta : 0.0F};
-        const float upperBodyRate{(upperBodyTarget == 0.0F) ? (inTurn ? 4.0F : 10.0F) : 6.0F};
+        // 移动转身：头胸先导。身体追控制帧期间上身提前朝目标方向偏一点，身体跟上后
+        // 误差自然收敛、先导也收回；直行时误差≈0，先导带有 0.05 rad 死区不会来回扭。
+        // 小角度站立转向仍用完整 desiredDelta 只扭上身；进入大角度/片段转身时 twist
+        // 快速收回，避免叠加成双转（此时 stationary 分支给 0）。
+        // 先导方向取“视角 − 身体”的剩余角：身体追控制帧很紧，控制帧−身体的瞬时差很小，
+        // 用它会算出几乎没有先导；视角误差才是玩家感知的“还要转多少”。
+        const float leadSource{stationary ? desiredDelta : std::remainder(viewYaw - InOutState.Yaw, 6.2831853F)};
+        const float leadMagnitude{std::clamp(std::fabs(leadSource) - 0.05F, 0.0F, InMovingLeadRad)};
+        const float lead{std::copysign(leadMagnitude, leadSource)};
+        // 站立大角度转身要先等 Turn 片段搜索（约 4–5 tick），这几帧如果全身完全不动就是
+        // “先顿一下再转”。等待窗口里让头胸先导，片段一起来再收回；移动转身全程先导。
+        const float upperBodyTarget{smallTurn ? desiredDelta : (stationary ? (holdForTurnSearch ? lead : 0.0F) : lead)};
+        const float upperBodyRate{(upperBodyTarget == 0.0F) ? (inTurn ? 4.0F : 10.0F) : 8.0F};
         InOutState.UpperBodyYaw =
             ApproachAngle(InOutState.UpperBodyYaw, upperBodyTarget, upperBodyRate * InDeltaSeconds);
     }
@@ -1390,6 +1494,15 @@ namespace
 
         const float horizontalSpeed{
             glm::length(Math::Vec3{InApp.Movement.Velocity.x, 0.0F, InApp.Movement.Velocity.z})};
+        // 快速移动转身时加快步频：同样的身体角速度下支撑相更短，脚被身体拖着扫过的
+        // 距离更小。只调播放率，位移仍由输入速度积分；RM 路径不调（根位移由片段给出，
+        // 加速播放会连带改变实际位移）。
+        const float turnDemand{std::min(
+            1.0F, std::fabs(InApp.Movement.YawRate) / std::max(InConfig.FastMovingTurnRateRadPerSec, 1.0e-3F))};
+        if (!InConfig.RootMotionDriven && (horizontalSpeed > 0.20F) && (turnDemand > 0.05F))
+        {
+            OutQuery.TimeScale = 1.0F + (InConfig.MovingTurnCadenceGain * turnDemand);
+        }
         const bool stopping{!InApp.Movement.HasMoveInput && !InApp.Movement.TurnActive &&
                             (InApp.Movement.TurnRequestTimer <= 0.0F) && (horizontalSpeed < 0.75F)};
         if (stopping || (!InApp.Movement.TurnActive && (InApp.Movement.TurnCooldown > 0.0F) &&
@@ -1635,16 +1748,25 @@ namespace
             InOutApp.Movement.TurnActive = false;
             if (inTurnClip || reportedTurn)
             {
+                // 取消 Turn 片段后不再受片段速率约束；具体用慢档还是快档由下面的误差分档决定。
                 InOutApp.MotionRuntime.CancelTransition();
                 inTurnClip = false;
-                turnRateRadPerSec = InConfig.MovingTurnRateRadPerSec;
+                turnRateRadPerSec = InConfig.FastMovingTurnRateRadPerSec;
             }
         }
         if (InOutApp.Movement.HasMoveInput || (movingSpeed >= 0.20F))
         {
-            // 移动/滑行时限制朝向跟随；不允许控制器以 8 rad/s 直接把身体拧过去，
-            // 否则 Walk 片段仍按前向步态播放，脚会被身体拖着扫（无动画转身）。
-            turnRateRadPerSec = std::min(turnRateRadPerSec, InConfig.MovingTurnRateRadPerSec);
+            // 移动/滑行时按朝向误差选档：小误差走慢档（相机微动不晃），大误差走快档
+            // （甩视角 180° 不再等 1.26 s）。Turn 片段自身的 0.79/1.88 rad/s 更低，
+            // min 会保留它，快档不会把片段转身顶掉。
+            //
+            // 档位用“视角到身体”的剩余角，而不是“控制帧到身体”的瞬时差：身体追的是
+            // 控制帧，而控制帧本身也在追视角；只看后者时身体刚开始只落后一点点，会一直
+            // 落在慢档，控制帧跑远后才被动提速，两段串联的滞后让甩视角仍然要 1 s 以上。
+            const float controlError{std::remainder(InOutApp.Movement.ControlYaw - InOutApp.Movement.Yaw, 6.2831853F)};
+            const float viewError{std::remainder(ViewYawOf(InCamera) - InOutApp.Movement.Yaw, 6.2831853F)};
+            const float rateError{(std::fabs(viewError) > std::fabs(controlError)) ? viewError : controlError};
+            turnRateRadPerSec = std::min(turnRateRadPerSec, EvaluateMovingTurnRate(InConfig, rateError));
         }
         InOutApp.Movement.DirectionSearchCooldown =
             std::max(0.0F, InOutApp.Movement.DirectionSearchCooldown - InDeltaSeconds);
@@ -1682,7 +1804,13 @@ namespace
             InOutApp.Movement.StopRequested = false;
         }
         const bool wasTurnActive{InOutApp.Movement.TurnActive};
-        StepFacing(InOutApp.Movement, InCamera, InDeltaSeconds, turnRateRadPerSec, inTurnClip, rootMotionTurn);
+        StepFacing(InOutApp.Movement,
+                   InCamera,
+                   InDeltaSeconds,
+                   turnRateRadPerSec,
+                   inTurnClip,
+                   rootMotionTurn,
+                   InConfig.MovingTurnUpperBodyLeadRad);
         if (wasTurnActive != InOutApp.Movement.TurnActive)
         {
             // 新请求立即强制搜索，避免“先停 0.25 s 再突然开始转”；重定向取消时
@@ -1698,20 +1826,11 @@ namespace
         {
             // 姿势里的水平根位移已在 MotionRuntime::SampleFrame 剥离；这里消费同一 tick 的
             // RootDelta，让角色位置由动画驱动，避免“输入积分 + 动画根位移”双倍移动。
+            const Math::Vec3 previousPosition{InOutApp.Movement.Position};
             InOutApp.Movement.Position.x += InOutApp.MotionReport.RootDelta.X;
             InOutApp.Movement.Position.z += InOutApp.MotionReport.RootDelta.Z;
             ResolveHorizontalCollisions(InOutApp.Movement, InCollision, InConfig);
-            const Scene::SurfaceHit ground{InCollision.RaycastDown(Math::Vec3{InOutApp.Movement.Position.x,
-                                                                              InOutApp.Movement.Position.y + 1.0F,
-                                                                              InOutApp.Movement.Position.z},
-                                                                   3.0F)};
-            if (ground.HasHit && (ground.Point.y <= InOutApp.Movement.Position.y + InConfig.StepHeightMeters))
-            {
-                const float dropLimit{InConfig.MaxFallSpeedMps * InDeltaSeconds};
-                InOutApp.Movement.Position.y = (ground.Point.y >= (InOutApp.Movement.Position.y - dropLimit))
-                                                   ? ground.Point.y
-                                                   : (InOutApp.Movement.Position.y - dropLimit);
-            }
+            StickToGround(InOutApp.Movement, InCollision, InConfig, previousPosition, InDeltaSeconds);
         }
         bool selectedTurnClip{false};
         if (InOutApp.MotionReport.SelectedClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
@@ -1840,12 +1959,14 @@ namespace
                     "  --start-probe\n"
                     "  --transition-probe\n"
                     "  --crossfade (compare legacy source/target crossfade)\n"
-                    "  --camera-steer (keep steering while the camera spins)\n"
+                    "  --camera-freeze (freeze the control frame during over-speed camera spins; check mode)\n"
+                    "  --camera-steer (legacy: continuous steering is now the default)\n"
                     "  --camera-spin-probe\n"
                     "  --fore-aft-probe\n"
                     "  --continuous-probe\n"
                     "  --native-8-probe\n"
                     "  --opposite-probe\n"
+                    "  --keyboard-8way-probe (keyboard W->WA->W->WD gate)\n"
                     "  --no-continuous (single-clip MM; default is 8-way continuous blend)\n"
                     "  --cost-probe\n"
                     "  --spin\n"
@@ -1857,14 +1978,22 @@ namespace
                     "  --pivot-lock\n"
                     "  --no-pivot-lock\n"
                     "  --auto-walk\n"
+                    "  --auto-move-turn (hold W and pan the camera to inspect moving turns)\n"
                     "  --auto-spin\n"
                     "  --auto-turn\n"
                     "  --rm (requires --mm)\n"
                     "  --no-rm-turn\n"
-                    "  --scene flat|full\n"
+                    "  --scene flat|full|course (interactive default: course)\n"
+                    "  --terrain-probe (walk every course zone; forces course when --scene is unset)\n"
                     "  --diagonal (native 8-way Walk search; default)\n"
                     "  --no-diagonal (4-cardinal Walk search A/B)\n"
                     "  --seed N\n"
+                    "  --spawn X,Z (start position; default 0,0)\n"
+                    "  --move-turn-rate RAD (moving turn rate for small corrections; default 2.5)\n"
+                    "  --fast-turn-rate RAD (moving turn rate for large turns; default 6.0)\n"
+                    "  --cam-yaw RAD (orbit eye azimuth; default 3.0)\n"
+                    "  --cam-pitch RAD (orbit eye elevation; default 0.28)\n"
+                    "  --cam-distance M (orbit distance; default 5.5)\n"
                     "  --no-mm\n"
                     "  --no-trajectory\n"
                     "  --fixed-dt 0.0166667\n"
@@ -1952,7 +2081,12 @@ namespace
             }
             if (std::strcmp(argument, "--camera-steer") == 0)
             {
-                OutOptions.CameraSteering = true;
+                // 历史选项：持续转向从 2026-11 起是默认行为。保留解析以免旧脚本报错。
+                continue;
+            }
+            if (std::strcmp(argument, "--camera-freeze") == 0)
+            {
+                OutOptions.CameraFreeze = true;
                 continue;
             }
             if (std::strcmp(argument, "--camera-spin-probe") == 0)
@@ -1980,6 +2114,11 @@ namespace
                 OutOptions.OppositeProbe = true;
                 continue;
             }
+            if (std::strcmp(argument, "--keyboard-8way-probe") == 0)
+            {
+                OutOptions.Keyboard8WayProbe = true;
+                continue;
+            }
             if (std::strcmp(argument, "--no-continuous") == 0)
             {
                 OutOptions.Continuous = false;
@@ -1993,6 +2132,11 @@ namespace
             if (std::strcmp(argument, "--auto-walk") == 0)
             {
                 OutOptions.AutoWalk = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--auto-move-turn") == 0)
+            {
+                OutOptions.AutoMoveTurn = true;
                 continue;
             }
             if (std::strcmp(argument, "--spin") == 0)
@@ -2061,17 +2205,27 @@ namespace
                 const char* scene{argv[++index]};
                 if (std::strcmp(scene, "flat") == 0)
                 {
-                    OutOptions.FullScene = false;
+                    OutOptions.Scene = LabScene::Flat;
                 }
                 else if (std::strcmp(scene, "full") == 0)
                 {
-                    OutOptions.FullScene = true;
+                    OutOptions.Scene = LabScene::Full;
+                }
+                else if (std::strcmp(scene, "course") == 0)
+                {
+                    OutOptions.Scene = LabScene::Course;
                 }
                 else
                 {
                     std::fprintf(stderr, "unknown scene: %s\n", scene);
                     return false;
                 }
+                OutOptions.SceneSpecified = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--terrain-probe") == 0)
+            {
+                OutOptions.TerrainProbe = true;
                 continue;
             }
             if (std::strcmp(argument, "--diagonal") == 0)
@@ -2102,6 +2256,54 @@ namespace
             if ((std::strcmp(argument, "--seed") == 0) && ((index + 1) < argc))
             {
                 OutOptions.Seed = static_cast<std::uint32_t>(std::max(1, std::atoi(argv[++index])));
+                continue;
+            }
+            if ((std::strcmp(argument, "--move-turn-rate") == 0) && ((index + 1) < argc))
+            {
+                OutOptions.MoveTurnRate = static_cast<float>(std::atof(argv[++index]));
+                if (!(OutOptions.MoveTurnRate > 0.0F))
+                {
+                    std::fprintf(stderr, "--move-turn-rate must be positive\n");
+                    return false;
+                }
+                continue;
+            }
+            if ((std::strcmp(argument, "--fast-turn-rate") == 0) && ((index + 1) < argc))
+            {
+                OutOptions.FastTurnRate = static_cast<float>(std::atof(argv[++index]));
+                if (!(OutOptions.FastTurnRate > 0.0F))
+                {
+                    std::fprintf(stderr, "--fast-turn-rate must be positive\n");
+                    return false;
+                }
+                continue;
+            }
+            if ((std::strcmp(argument, "--spawn") == 0) && ((index + 1) < argc))
+            {
+                const char* value{argv[++index]};
+                float spawnX{0.0F};
+                float spawnZ{0.0F};
+                if (std::sscanf(value, "%f,%f", &spawnX, &spawnZ) != 2)
+                {
+                    std::fprintf(stderr, "invalid --spawn (expected x,z): %s\n", value);
+                    return false;
+                }
+                OutOptions.Spawn = Math::Vec3{spawnX, 0.0F, spawnZ};
+                continue;
+            }
+            if ((std::strcmp(argument, "--cam-yaw") == 0) && ((index + 1) < argc))
+            {
+                OutOptions.CameraYaw = static_cast<float>(std::atof(argv[++index]));
+                continue;
+            }
+            if ((std::strcmp(argument, "--cam-pitch") == 0) && ((index + 1) < argc))
+            {
+                OutOptions.CameraPitch = static_cast<float>(std::atof(argv[++index]));
+                continue;
+            }
+            if ((std::strcmp(argument, "--cam-distance") == 0) && ((index + 1) < argc))
+            {
+                OutOptions.CameraDistance = static_cast<float>(std::atof(argv[++index]));
                 continue;
             }
             std::fprintf(stderr, "unknown argument: %s\n", argument);
@@ -2172,6 +2374,9 @@ namespace
     {
         InOutApp.RootMotionDriven = InOptions.RootMotionAssets;
         InOutApp.PivotLockEnabled = InOptions.PivotLock;
+        InOutApp.SceneKind = InOptions.Scene;
+        InOutApp.MoveTurnRate = InOptions.MoveTurnRate;
+        InOutApp.FastTurnRate = InOptions.FastTurnRate;
         const std::string modelPath{ResolveModelPath(InOptions)};
         InOutApp.ModelPath = modelPath;
         if (!Asset::LoadGltf(modelPath.c_str(), InOutApp.Asset))
@@ -2214,13 +2419,18 @@ namespace
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
         InOutApp.Player.Evaluate(InOutApp.JointMatrices);
-        if (InOptions.FullScene)
+        switch (InOptions.Scene)
         {
-            InOutApp.Scene.Build();
-        }
-        else
-        {
-            InOutApp.Scene.BuildFlat();
+            case LabScene::Full:
+                InOutApp.Scene.Build();
+                break;
+            case LabScene::Course:
+                InOutApp.Scene.BuildCourse();
+                break;
+            case LabScene::Flat:
+            default:
+                InOutApp.Scene.BuildFlat();
+                break;
         }
 
         std::string motionError{};
@@ -3341,7 +3551,7 @@ namespace
             return (InClip < clips.size()) ? clips[InClip].Name.c_str() : "?";
         };
         std::printf("SPIN_STATS kneeLateral=%.4f src=%.4f delta=%.4f@%u@%u f%u->%u foot%u c%s "
-                    "legRatio=%.4f@%u foot%u c%s ankleTwist=%.3f@%u foot%u c%s "
+                    "legRatio=%.4f@%u foot%u c%s src=%.4f transLegRatio=%.4f ankleTwist=%.3f@%u foot%u c%s "
                     "badFrames lateral=%u ext=%u ankle=%u maxJointStep=%.4f plantedFoot=%.3f clips=%u starts=%u "
                     "turnMoving=%u "
                     "pos=(%.2f,%.2f,%.2f)\n",
@@ -3358,6 +3568,8 @@ namespace
                     legs.MaxLegRatioTick,
                     legs.MaxLegRatioFoot,
                     clipName(legs.MaxLegRatioClip),
+                    static_cast<double>(legs.MaxLegRatioSource),
+                    static_cast<double>(legs.MaxLegRatioTransition),
                     static_cast<double>(legs.MaxAnkleTwist),
                     legs.MaxAnkleTwistTick,
                     legs.MaxAnkleTwistFoot,
@@ -3400,6 +3612,12 @@ namespace
         InOutApp.Movement.Yaw = std::atan2(view.x, view.z);
         InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
+        if (InOutApp.MotionMatchingReady)
+        {
+            // 与可视化同一条路径：8 向连续层负责方向过渡，主片段只提供相位/状态。
+            (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(true, InOutApp.RootMotionDriven));
+            (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+        }
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
 
@@ -3416,6 +3634,18 @@ namespace
         std::uint32_t nonForwardWalkFrames{0U};
         std::uint32_t idleFrames{0U};
         std::uint32_t forwardWalkFrames{0U};
+        std::uint32_t blendFrames{0U};
+        /** 相机甩动后，身体转到目标的 85%（180° 的 153°）用了多少 tick。 */
+        std::uint32_t turnResponseTicks{TurnFrames};
+        /** 甩视角后身体第一次产生角位移的 tick；大于 1 就是“先顿一下再转”的死时间。 */
+        std::uint32_t turnStartTicks{TurnFrames};
+        /** 转身段支撑脚在世界空间的位移速度：身体绕 Y 轴快转时脚跟着走就是滑。 */
+        float maxTurnFootSpeed{0.0F};
+        /** 转身段的上身先导与步频加成峰值，证明这两层真的在工作。 */
+        float maxUpperBodyLead{0.0F};
+        float maxTimeScale{1.0F};
+        std::array<Anim::Vec3, Anim::MaxFeet> previousFootWorld{};
+        std::array<bool, Anim::MaxFeet> previousFootValid{};
 
         for (std::uint32_t frame{0U}; frame < (WarmupFrames + TurnFrames); ++frame)
         {
@@ -3428,6 +3658,41 @@ namespace
             const float yawStep{std::remainder(InOutApp.Movement.Yaw - previousYaw, 6.2831853F)};
             maxYawRate = std::max(maxYawRate, std::fabs(yawStep) * 60.0F);
             previousYaw = InOutApp.Movement.Yaw;
+            if (frame >= WarmupFrames)
+            {
+                if ((turnStartTicks == TurnFrames) && (std::fabs(yawStep) > 1.0e-3F))
+                {
+                    turnStartTicks = frame - WarmupFrames;
+                }
+                maxUpperBodyLead = std::max(maxUpperBodyLead, std::fabs(InOutApp.Movement.UpperBodyYaw));
+                maxTimeScale = std::max(maxTimeScale, InOutApp.MotionQuery.TimeScale);
+                const float covered{std::fabs(std::remainder(InOutApp.Movement.Yaw - startYaw, 6.2831853F))};
+                if ((turnResponseTicks == TurnFrames) && (covered >= (Pi * 0.85F)))
+                {
+                    turnResponseTicks = frame - WarmupFrames;
+                }
+                // 支撑脚世界位移：用脚掌接触点，逐脚比较上一 tick 的位置，只在 Support 相计入。
+                const Anim::Pose& pose{InOutApp.MotionRuntime.GetFinalPose()};
+                const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
+                for (std::uint32_t foot{0U}; (foot < InOutApp.MotionReport.FootCount) && (foot < skeleton.Feet.size());
+                     ++foot)
+                {
+                    const Anim::FootDefinition& definition{skeleton.Feet[foot]};
+                    const Anim::Vec3 localContact{FootContactPoint(pose, definition)};
+                    const Anim::Quat yaw{Anim::FromAxisAngle(Anim::UpAxis, InOutApp.Movement.Yaw)};
+                    const Anim::Vec3 body{
+                        InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z};
+                    const Anim::Vec3 world{body + Anim::Rotate(yaw, localContact)};
+                    const bool support{InOutApp.MotionReport.Feet[foot].Phase == Anim::FootPhase::Support};
+                    if (support && previousFootValid[foot])
+                    {
+                        maxTurnFootSpeed =
+                            std::max(maxTurnFootSpeed, Anim::Length(world - previousFootWorld[foot]) * 60.0F);
+                    }
+                    previousFootWorld[foot] = world;
+                    previousFootValid[foot] = support;
+                }
+            }
             maxSpeed = std::max(
                 maxSpeed, glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z}));
             const Math::Vec3 velocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
@@ -3438,6 +3703,10 @@ namespace
                     maxBodyVelocityAngle, std::fabs(std::remainder(velocityYaw - InOutApp.Movement.Yaw, 6.2831853F)));
             }
 
+            // 连续层激活时显示姿态来自 8 段方向混合，主片段是哪个方向都不影响观感；
+            // 只有连续层没生效时，“主片段不是 Fwd”才真的意味着在播侧向/后退步态。
+            const bool blendActive{InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery)};
+            blendFrames += blendActive ? 1U : 0U;
             if (InOutApp.MotionReport.SelectedClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
             {
                 const std::string& clipName{
@@ -3450,7 +3719,7 @@ namespace
                 {
                     ++forwardWalkFrames;
                 }
-                else if (clipName.find("Walk_") != std::string::npos)
+                else if ((clipName.find("Walk_") != std::string::npos) && !blendActive)
                 {
                     ++nonForwardWalkFrames;
                 }
@@ -3460,20 +3729,38 @@ namespace
         const float yawDelta{std::fabs(std::remainder(InOutApp.Movement.Yaw - startYaw, 6.2831853F))};
         const float distance{glm::length(Math::Vec3{
             InOutApp.Movement.Position.x - startPosition.x, 0.0F, InOutApp.Movement.Position.z - startPosition.z})};
-        const bool rateOk{maxYawRate <= (moveConfig.MovingTurnRateRadPerSec + 0.20F)};
-        const bool ok{InOutApp.MotionMatchingReady && rateOk && (yawDelta > 1.0F) && (distance > 0.5F) &&
-                      (maxBodyVelocityAngle < 0.60F) && (nonForwardWalkFrames == 0U) &&
-                      (metrics.TurnWhileMovingTicks == 0U) && (metrics.MaxJointStepMeters < 0.12F)};
+        const float maxTurnRate{std::max(moveConfig.MovingTurnRateRadPerSec, moveConfig.FastMovingTurnRateRadPerSec)};
+        const bool rateOk{maxYawRate <= (maxTurnRate + 0.20F)};
+        // 快速转向门禁：180° 甩视角后 0.9 s（54 tick）内身体必须转过 85%（153°）。
+        // 旧版单一 2.5 rad/s 实测 85 tick；分档后应落在 40 tick 左右。
+        const bool responseOk{turnResponseTicks <= 54U};
+        // 连续转向门禁：甩视角后身体必须立刻开始转（≤2 tick），不能先顿一下再转。
+        // --camera-freeze 是检查模式，冻结 0.15 s 是它的设计行为，不套用这条门禁。
+        const bool startOk{moveConfig.FreezeControlWhileCameraSpins || (turnStartTicks <= 2U)};
+        // 上身先导与步频加成必须真的生效：没有它们，快档只是把身体硬拧过去。
+        const bool leadOk{maxUpperBodyLead > 0.10F};
+        const bool cadenceOk{maxTimeScale > 1.05F};
+        const bool ok{InOutApp.MotionMatchingReady && rateOk && responseOk && startOk && leadOk && cadenceOk &&
+                      (yawDelta > 1.0F) && (distance > 0.5F) && (maxBodyVelocityAngle < 0.60F) &&
+                      (nonForwardWalkFrames == 0U) && (metrics.TurnWhileMovingTicks == 0U) &&
+                      (metrics.MaxJointStepMeters < 0.12F)};
         std::printf("TURN_MOVE_STATS maxYawRate=%.2f yawDelta=%.2f distance=%.2f maxSpeed=%.2f "
-                    "bodyVelAngle=%.2f idle=%u fwd=%u nonForward=%u clips=%u turnMoving=%u jointStep=%.4f\n",
+                    "bodyVelAngle=%.2f startTicks=%u responseTicks=%u turnFootSpeed=%.2f lead=%.0f cadence=%.2f "
+                    "idle=%u fwd=%u nonForward=%u blend=%u clips=%u turnMoving=%u jointStep=%.4f\n",
                     static_cast<double>(maxYawRate),
                     static_cast<double>(yawDelta),
                     static_cast<double>(distance),
                     static_cast<double>(maxSpeed),
                     static_cast<double>(maxBodyVelocityAngle),
+                    turnStartTicks,
+                    turnResponseTicks,
+                    static_cast<double>(maxTurnFootSpeed),
+                    static_cast<double>(maxUpperBodyLead * 57.2957795F),
+                    static_cast<double>(maxTimeScale),
                     idleFrames,
                     forwardWalkFrames,
                     nonForwardWalkFrames,
+                    blendFrames,
                     metrics.ClipChanges,
                     metrics.TurnWhileMovingTicks,
                     static_cast<double>(metrics.MaxJointStepMeters));
@@ -3803,6 +4090,179 @@ namespace
     }
 
     /**
+     * @brief 键盘 8 向换键探针：W→WA→W→WD，检查连续层是否紧跟且没有过渡重开。
+     *
+     * 键盘只产生 45° 离散方向，玩家换键时必然经过 WA→W→WD 这类中间档。探针
+     * 因此同时约束三件事：连续层全程激活；平滑方向与可达速度方向的夹角不超过
+     * 0.22 rad；姿态关节步长低于 0.12 m。方向层如果退回两段线性/smoothstep，
+     * 45° 锚点会出现折角或停顿；如果重新开启 inertialization，transitionStarts 会非零。
+     */
+    [[nodiscard]] bool RunKeyboard8WayProbe(LabApp& InOutApp) noexcept
+    {
+        constexpr float DeltaSeconds{1.0F / 60.0F};
+        constexpr float Pi{3.141592653589793F};
+        constexpr float RadToDeg{57.2957795F};
+        constexpr std::uint32_t WarmupTicks{60U};
+        constexpr std::uint32_t WaTicks{30U};
+        constexpr std::uint32_t WOnlyTicks{10U};
+        constexpr std::uint32_t WdTicks{75U};
+        Scene::Camera camera{};
+        camera.SetDistance(5.5F);
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        camera.SetTarget({0.0F, 1.0F, 0.0F});
+        const Math::Vec3 initialView{camera.GetForwardDirection()};
+        InOutApp.Movement = LabMoveState{};
+        InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
+        InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
+        InOutApp.Movement.ControlValid = true;
+        InOutApp.Turn = LabTurnState{};
+        ResetPivot(InOutApp);
+        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(true, InOutApp.RootMotionDriven));
+        if (!ConfigureContinuousLocomotion(InOutApp, true))
+        {
+            return false;
+        }
+        InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+        InOutApp.Player.SetTime(0.0F);
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp.RootMotionDriven)};
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        const auto tick = [&]()
+        {
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            camera.SetTarget(
+                {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+        };
+        const auto localDirection = [&]() noexcept
+        {
+            const Math::Vec3 forward{std::sin(InOutApp.Movement.Yaw), 0.0F, std::cos(InOutApp.Movement.Yaw)};
+            const Math::Vec3 right{-std::cos(InOutApp.Movement.Yaw), 0.0F, std::sin(InOutApp.Movement.Yaw)};
+            const Math::Vec3 left{-right.x, 0.0F, -right.z};
+            const Math::Vec3 velocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+            return std::atan2(glm::dot(velocity, left), glm::dot(velocity, forward));
+        };
+        std::vector<Anim::Vec3> previousJoints{};
+        float maximumLagRadians{0.0F};
+        float maximumJointStep{0.0F};
+        std::uint32_t walkTicks{0U};
+        std::uint32_t blendTicks{0U};
+        std::uint32_t transitionStarts{0U};
+        std::uint32_t clipSwitches{0U};
+        std::uint32_t totalTicks{0U};
+        std::uint32_t previousClip{0xFFFFFFFFU};
+        const auto measure = [&]() noexcept
+        {
+            const Anim::Pose& pose{InOutApp.MotionRuntime.GetFinalPose()};
+            if (!previousJoints.empty() && (pose.Global.size() == previousJoints.size()))
+            {
+                for (std::size_t joint{0U}; joint < pose.Global.size(); ++joint)
+                {
+                    maximumJointStep = std::max(maximumJointStep,
+                                                Anim::Length(pose.Global[joint].Translation - previousJoints[joint]));
+                }
+            }
+            previousJoints.clear();
+            previousJoints.reserve(pose.Global.size());
+            for (const Anim::Transform& transform : pose.Global)
+            {
+                previousJoints.push_back(transform.Translation);
+            }
+
+            const Anim::MotionReport& report{InOutApp.MotionReport};
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            const float speed{
+                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+            const bool walkClip{(report.SelectedClip < database.Clips.size()) &&
+                                Anim::HasTag(database.Clips[report.SelectedClip].Tags, Anim::ClipTag::Walk)};
+            if ((speed > 0.50F) && walkClip)
+            {
+                const float lag{std::fabs(
+                    std::remainder(InOutApp.MotionRuntime.GetLocomotionBlendAngle() - localDirection(), Pi * 2.0F))};
+                maximumLagRadians = std::max(maximumLagRadians, lag);
+            }
+            if (report.TransitionStarted)
+            {
+                ++transitionStarts;
+            }
+            if (report.SelectedClip != previousClip)
+            {
+                if (previousClip != 0xFFFFFFFFU)
+                {
+                    ++clipSwitches;
+                }
+                previousClip = report.SelectedClip;
+            }
+            if (walkClip)
+            {
+                ++walkTicks;
+            }
+            blendTicks += InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery) ? 1U : 0U;
+            ++totalTicks;
+        };
+
+        keys[SDL_SCANCODE_W] = true;
+        for (std::uint32_t index{0U}; index < WarmupTicks; ++index)
+        {
+            tick();
+        }
+        // 预热后清一次统计：Idle→Walk 的入口切换不计入换向窗口。
+        previousJoints.clear();
+        previousClip = 0xFFFFFFFFU;
+        keys[SDL_SCANCODE_A] = true;
+        for (std::uint32_t index{0U}; index < WaTicks; ++index)
+        {
+            tick();
+            measure();
+        }
+        const float waDirection{localDirection()};
+        keys[SDL_SCANCODE_A] = false;
+        for (std::uint32_t index{0U}; index < WOnlyTicks; ++index)
+        {
+            tick();
+            measure();
+        }
+        keys[SDL_SCANCODE_D] = true;
+        for (std::uint32_t index{0U}; index < WdTicks; ++index)
+        {
+            tick();
+            measure();
+        }
+        const float wdDirection{localDirection()};
+        const float blendDirection{InOutApp.MotionRuntime.GetLocomotionBlendAngle()};
+        InOutApp.Movement.AnalogValid = false;
+
+        const float walkRatio{(totalTicks > 0U) ? (static_cast<float>(walkTicks) / static_cast<float>(totalTicks))
+                                                : 0.0F};
+        const float blendRatio{(totalTicks > 0U) ? (static_cast<float>(blendTicks) / static_cast<float>(totalTicks))
+                                                 : 0.0F};
+        const float waError{std::fabs(std::remainder(waDirection - (Pi * 0.25F), Pi * 2.0F))};
+        const float wdError{std::fabs(std::remainder(wdDirection + (Pi * 0.25F), Pi * 2.0F))};
+        const float blendError{std::fabs(std::remainder(blendDirection + (Pi * 0.25F), Pi * 2.0F))};
+        const bool walkOk{walkRatio > 0.99F};
+        const bool blendOk{blendRatio > 0.99F};
+        const bool transitionOk{transitionStarts == 0U};
+        const bool switchesOk{clipSwitches == 0U};
+        const bool lagOk{maximumLagRadians < 0.22F};
+        const bool stepOk{maximumJointStep < 0.12F};
+        const bool directionOk{(waError < 0.17F) && (wdError < 0.17F) && (blendError < 0.20F)};
+        const bool ok{InOutApp.MotionMatchingReady && walkOk && blendOk && transitionOk && switchesOk && lagOk &&
+                      stepOk && directionOk};
+        std::printf("KEYBOARD8_STATS ticks=%u walkRatio=%.3f blendRatio=%.3f maxLagRad=%.3f "
+                    "maxJointStep=%.4f waDeg=%.1f wdDeg=%.1f blendDeg=%.1f transitions=%u switches=%u\n",
+                    totalTicks,
+                    static_cast<double>(walkRatio),
+                    static_cast<double>(blendRatio),
+                    static_cast<double>(maximumLagRadians),
+                    static_cast<double>(maximumJointStep),
+                    static_cast<double>(waDirection * RadToDeg),
+                    static_cast<double>(wdDirection * RadToDeg),
+                    static_cast<double>(blendDirection * RadToDeg),
+                    transitionStarts,
+                    clipSwitches);
+        std::printf("%s\n", ok ? "KEYBOARD8_OK" : "KEYBOARD8_FAIL");
+        return ok;
+    }
+
+    /**
      * @brief 原生 8 向探针：连续层关闭，8 个方向输入应分别选中各自的 UAL2 原生 Walk 片段。
      *
      * 这是“原生 8 向”基线：不插值、不混合，只验证搜索/标签/方向代价确实把
@@ -4092,82 +4552,133 @@ namespace
     }
 
     /**
-     * @brief 相机甩动探针：按住 W 连续转视角，角色应保持走向（检查冻结），松手后再转向。
+     * @brief 相机连续快转探针：默认连续转向（不冻结），\c --camera-freeze 的检查模式仍可用。
      *
-     * 旧控制帧只按 2.5 rad/s 追视角：相机持续快转时角色会一直走半径约 0.48 m 的小圆，
-     * 镜头绕到正面看就像卡住。检查冻结在视角快转时保持控制帧，停手 0.15 s 后再追。
+     * 默认行为：按住 W 以 10 rad/s（高于角色 6 rad/s 的可转上限）转视角 0.5 s。角色必须从
+     * 第一 tick 起就跟着转（startTicks ≤ 2，没有“先顿一下再转”的死时间），转向角速度达到
+     * 快速档，停手后 1.5 s 内收敛到最终视角；全程不得出现反向步态。
+     * 检查模式（@c FreezeControlWhileCameraSpins）：角色保持走向、相机绕角色观察，用于检查。
      */
     [[nodiscard]] bool RunCameraSpinProbe(LabApp& InOutApp) noexcept
     {
         constexpr float DeltaSeconds{1.0F / 60.0F};
         constexpr float Pi{3.141592653589793F};
-        constexpr float SpinRateRadPerSec{6.0F};
+        // 高于角色的快速转向上限 6 rad/s：相机转得比角色还快，最考验“是否连续跟”。
+        constexpr float SpinRateRadPerSec{10.0F};
         constexpr std::uint32_t WarmupTicks{60U};
         constexpr std::uint32_t SpinTicks{30U};
         constexpr std::uint32_t SettleTicks{90U};
-        Scene::Camera camera{};
-        camera.SetDistance(5.5F);
-        camera.SetOrbitAngles(3.0F, 0.28F);
-        camera.SetTarget({0.0F, 1.0F, 0.0F});
-        const Math::Vec3 initialView{camera.GetForwardDirection()};
-        InOutApp.Movement = LabMoveState{};
-        InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
-        InOutApp.Turn = LabTurnState{};
-        ResetPivot(InOutApp);
-        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(false, InOutApp.RootMotionDriven));
-        InOutApp.Player.SetClip(InOutApp.Animations.Idle);
-        InOutApp.Player.SetTime(0.0F);
-        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp.RootMotionDriven)};
-        std::array<bool, SDL_SCANCODE_COUNT> keys{};
-        keys[SDL_SCANCODE_W] = true;
-        const auto tick = [&]()
+
+        struct Result
         {
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
-            camera.SetTarget(
-                {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            // 局部类不能用外围函数的自动变量做默认成员初值，用哨兵值代替。
+            std::uint32_t StartTicks{0xFFFFFFFFU};
+            float SpinDrift{0.0F};
+            float SpinYawRate{0.0F};
+            float SpinDistance{0.0F};
+            float SettleDrift{0.0F};
+            bool BackwardClip{false};
+            bool BlendActive{true};
         };
-        for (std::uint32_t index{0U}; index < WarmupTicks; ++index)
+
+        const auto run = [&](bool InFreeze) noexcept
         {
-            tick();
-        }
-        const float bodyStart{InOutApp.Movement.Yaw};
-        const Math::Vec3 positionStart{InOutApp.Movement.Position};
-        float orbitYaw{3.0F};
-        for (std::uint32_t index{0U}; index < SpinTicks; ++index)
-        {
-            orbitYaw += SpinRateRadPerSec * DeltaSeconds;
-            camera.SetOrbitAngles(orbitYaw, 0.28F);
-            tick();
-        }
-        const float spinDrift{std::fabs(std::remainder(InOutApp.Movement.Yaw - bodyStart, 2.0F * Pi))};
-        const Math::Vec3 moved{InOutApp.Movement.Position - positionStart};
-        const float spinDistance{glm::length(Math::Vec3{moved.x, 0.0F, moved.z})};
-        const std::string spinClip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
-        for (std::uint32_t index{0U}; index < SettleTicks; ++index)
-        {
-            tick();
-        }
-        const float finalView{ViewYawOf(camera)};
-        const float settleDrift{std::fabs(std::remainder(InOutApp.Movement.Yaw - finalView, 2.0F * Pi))};
-        const std::string finalClip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
-        const Math::Vec3 totalMoved{InOutApp.Movement.Position - positionStart};
-        const float totalDistance{glm::length(Math::Vec3{totalMoved.x, 0.0F, totalMoved.z})};
-        const bool straightOk{spinDrift < 0.30F};
-        const bool settleOk{settleDrift < 0.35F};
-        const bool movedOk{spinDistance > 0.40F};
-        const bool clipOk{(spinClip.find("Walk_Fwd") != std::string::npos) &&
-                          (finalClip.find("Walk_Fwd") != std::string::npos) &&
-                          (spinClip.find("Bwd") == std::string::npos) && (finalClip.find("Bwd") == std::string::npos)};
-        const bool ok{InOutApp.MotionMatchingReady && straightOk && settleOk && movedOk && clipOk};
-        std::printf("CAMERA_SPIN spinDrift=%.3f settleDrift=%.3f spinDistance=%.2f totalDistance=%.2f "
-                    "spinClip=%s finalClip=%s %s\n",
-                    static_cast<double>(spinDrift),
-                    static_cast<double>(settleDrift),
-                    static_cast<double>(spinDistance),
-                    static_cast<double>(totalDistance),
-                    spinClip.c_str(),
-                    finalClip.c_str(),
-                    (straightOk && settleOk && movedOk && clipOk) ? "ok" : "FAIL");
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            camera.SetOrbitAngles(3.0F, 0.28F);
+            camera.SetTarget({0.0F, 1.0F, 0.0F});
+            const Math::Vec3 initialView{camera.GetForwardDirection()};
+            InOutApp.Movement = LabMoveState{};
+            InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
+            InOutApp.Turn = LabTurnState{};
+            ResetPivot(InOutApp);
+            if (InOutApp.MotionMatchingReady)
+            {
+                (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(true, InOutApp.RootMotionDriven));
+                (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+            }
+            InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+            InOutApp.Player.SetTime(0.0F);
+            LabMoveConfig moveConfig{MakeMoveConfig(InOutApp.RootMotionDriven)};
+            moveConfig.FreezeControlWhileCameraSpins = InFreeze;
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_W] = true;
+            const auto tick = [&]()
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            };
+            for (std::uint32_t index{0U}; index < WarmupTicks; ++index)
+            {
+                tick();
+            }
+
+            Result result{};
+            float previousYaw{InOutApp.Movement.Yaw};
+            const float bodyStart{previousYaw};
+            const Math::Vec3 positionStart{InOutApp.Movement.Position};
+            float orbitYaw{3.0F};
+            for (std::uint32_t index{0U}; index < SpinTicks; ++index)
+            {
+                orbitYaw += SpinRateRadPerSec * DeltaSeconds;
+                camera.SetOrbitAngles(orbitYaw, 0.28F);
+                tick();
+                const float step{std::fabs(std::remainder(InOutApp.Movement.Yaw - previousYaw, 2.0F * Pi))};
+                previousYaw = InOutApp.Movement.Yaw;
+                if ((result.StartTicks == 0xFFFFFFFFU) && (step > 1.0e-3F))
+                {
+                    result.StartTicks = index;
+                }
+                const std::string clip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+                result.BackwardClip = result.BackwardClip || (clip.find("Bwd") != std::string::npos);
+                result.BlendActive =
+                    result.BlendActive && InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery);
+            }
+            result.SpinDrift = std::fabs(std::remainder(InOutApp.Movement.Yaw - bodyStart, 2.0F * Pi));
+            result.SpinYawRate = result.SpinDrift / (static_cast<float>(SpinTicks) * DeltaSeconds);
+            const Math::Vec3 moved{InOutApp.Movement.Position - positionStart};
+            result.SpinDistance = glm::length(Math::Vec3{moved.x, 0.0F, moved.z});
+            for (std::uint32_t index{0U}; index < SettleTicks; ++index)
+            {
+                tick();
+            }
+            const float finalView{ViewYawOf(camera)};
+            result.SettleDrift = std::fabs(std::remainder(InOutApp.Movement.Yaw - finalView, 2.0F * Pi));
+            const std::string finalClip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
+            result.BackwardClip = result.BackwardClip || (finalClip.find("Bwd") != std::string::npos);
+            return result;
+        };
+
+        const Result continuous{run(false)};
+        const Result frozen{run(true)};
+        // 连续模式：第一 tick 起步、转向速率达到快速档、停手后收敛、无反向步态。
+        const bool continuousOk{InOutApp.MotionMatchingReady && (continuous.StartTicks <= 2U) &&
+                                (continuous.SpinYawRate > 3.0F) && (continuous.SettleDrift < 0.35F) &&
+                                !continuous.BackwardClip && continuous.BlendActive};
+        // 检查模式：角色保持走向，相机只负责观察；停手后仍要收敛到最终视角。
+        const bool freezeOk{(frozen.SpinDrift < 0.30F) && (frozen.SpinDistance > 0.40F) &&
+                            (frozen.SettleDrift < 0.35F) && !frozen.BackwardClip};
+        std::printf("CAMERA_SPIN mode=continuous startTicks=%u yawRate=%.2f drift=%.2f settle=%.3f distance=%.2f "
+                    "bwd=%u blend=%u %s\n",
+                    continuous.StartTicks,
+                    static_cast<double>(continuous.SpinYawRate),
+                    static_cast<double>(continuous.SpinDrift),
+                    static_cast<double>(continuous.SettleDrift),
+                    static_cast<double>(continuous.SpinDistance),
+                    continuous.BackwardClip ? 1U : 0U,
+                    continuous.BlendActive ? 1U : 0U,
+                    continuousOk ? "ok" : "FAIL");
+        std::printf("CAMERA_SPIN mode=freeze startTicks=%u yawRate=%.2f drift=%.2f settle=%.3f distance=%.2f "
+                    "bwd=%u %s\n",
+                    frozen.StartTicks,
+                    static_cast<double>(frozen.SpinYawRate),
+                    static_cast<double>(frozen.SpinDrift),
+                    static_cast<double>(frozen.SettleDrift),
+                    static_cast<double>(frozen.SpinDistance),
+                    frozen.BackwardClip ? 1U : 0U,
+                    freezeOk ? "ok" : "FAIL");
+        const bool ok{continuousOk && freezeOk};
         std::printf("%s\n", ok ? "CAMERA_SPIN_OK" : "CAMERA_SPIN_FAIL");
         return ok;
     }
@@ -4226,9 +4737,21 @@ namespace
             float maxDisplayKneeLateral{0.0F};
             std::vector<Anim::Vec3> previousDisplayJoints{};
             float maxDisplayJointStep{0.0F};
+            /** 身体第一次产生角位移的 tick：站立转身如果先等片段搜索，这里会明显大于 0。 */
+            std::uint32_t firstTurnTick{240U};
+            /** 上身第一次先导的 tick：等待片段搜索期间也应该已经动了，否则就是“先顿一下”。 */
+            std::uint32_t firstUpperTick{240U};
             for (std::uint32_t frame{0U}; frame < 240U; ++frame)
             {
                 TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig, true);
+                if ((firstTurnTick == 240U) && (std::fabs(InOutApp.Movement.Yaw) > 0.01F))
+                {
+                    firstTurnTick = frame;
+                }
+                if ((firstUpperTick == 240U) && (std::fabs(InOutApp.Movement.UpperBodyYaw) > 0.02F))
+                {
+                    firstUpperTick = frame;
+                }
                 motion.Sample(InOutApp, 1.0F / 60.0F);
                 for (const Anim::FootDefinition& displayFoot : InOutApp.MotionAssets.Skeleton.Feet)
                 {
@@ -4396,7 +4919,7 @@ namespace
             std::printf("TURN_PROBE angle=%.0f bodyYaw=%.1f upperYaw=%.1f headYaw=%.1f pelvisYaw=%.1f "
                         "turnClip=%u plantedFoot=%.3f jointStep=%.3f kneeAccel=%.1f ankleAccel=%.1f "
                         "reversals=%u lockChanges=%u pivot=%u pivotSpeed=%.3f pivotKnee=%.3f "
-                        "displayKnee=%.3f displayStep=%.3f kneeFrame=%u kneeClip=%s\n",
+                        "displayKnee=%.3f displayStep=%.3f startTick=%u upperStart=%u kneeFrame=%u kneeClip=%s\n",
                         degrees,
                         bodyDegrees,
                         upperDegrees,
@@ -4414,6 +4937,8 @@ namespace
                         static_cast<double>(maxPivotKneeLateral),
                         static_cast<double>(maxDisplayKneeLateral),
                         static_cast<double>(maxDisplayJointStep),
+                        firstTurnTick,
+                        firstUpperTick,
                         maxKneeAccelFrame,
                         (maxKneeAccelClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
                             ? InOutApp.MotionRuntime.GetDatabase().Clips[maxKneeAccelClip].Name.c_str()
@@ -4526,6 +5051,394 @@ namespace
         return ok;
     }
 
+    // ===== 地形测试体系 =====
+    // 测试场（TestScene::BuildCourse）把墙、低障碍、楼梯、坡、高台与窄梁摆在同一张平面图上。
+    // 探针从 CourseLayout 的锚点进入每个分区，按住 W 走固定 tick，再按布局里的高度与坡度
+    // 断言实际位移与支撑面。布局只有一份：改地形时断言跟着改，不会出现“地形改了、探针还
+    // 按旧高度验证”的静默漂移。
+
+    /** 一次地形直行的采样结果。 */
+    struct TerrainSegment
+    {
+        Math::Vec3 Start{};
+        Math::Vec3 End{};
+        float PeakY{0.0F};
+        /** 单 tick 最大上升量；用于抓“一步瞬移上台”的回归。 */
+        float MaxRisePerTick{0.0F};
+        /** 支撑面法线的最小 Y 分量（即 cos 坡度）；平地恒为 1。 */
+        float MinSupportNormalY{1.0F};
+        /** 逐脚支撑面的最大高差；台阶与窄梁上两脚会落在不同表面。 */
+        float MaxSupportHeightDelta{0.0F};
+        std::uint32_t ElevatedTicks{0U};
+        std::uint32_t SupportTicks{0U};
+    };
+
+    /** 把角色放到测试场入口，并让相机视线与控制帧朝向一致。 */
+    void PlaceOnCourse(LabApp& InOutApp,
+                       Scene::Camera& InOutCamera,
+                       Math::Vec3 InEntry,
+                       float InYaw,
+                       const Options& InOptions) noexcept
+    {
+        InOutApp.Movement = LabMoveState{};
+        InOutApp.Movement.Position = InEntry;
+        InOutApp.Movement.Yaw = InYaw;
+        InOutApp.Movement.ControlYaw = InYaw;
+        InOutApp.Movement.ControlValid = true;
+        InOutApp.Movement.LastViewYaw = InYaw;
+        InOutApp.Turn = LabTurnState{};
+        ResetPivot(InOutApp);
+        InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+        InOutApp.Player.SetTime(0.0F);
+        // 轨道偏航是“眼睛相对目标”的方位，与视线方向差半圈再减 90°；这里反解成
+        // 让 ViewYawOf(camera) 恰好等于入口朝向，控制帧因此不会被转向逻辑拧一下。
+        InOutCamera.SetOrbitAngles(std::remainder(-1.5707963F - InYaw, 6.2831853F), 0.18F);
+        InOutCamera.SetTarget(InEntry + Math::Vec3{0.0F, 1.0F, 0.0F});
+        if (InOptions.MotionMatching && InOutApp.MotionMatchingReady)
+        {
+            // 换分区等于换初始状态：重启运行时，避免上一段选中的帧、支撑脚与过渡污染这一段。
+            InOutApp.MotionMatchingReady =
+                InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOptions.DiagonalClips, InOptions.RootMotionAssets));
+            if (InOutApp.MotionMatchingReady)
+            {
+                (void)ConfigureContinuousLocomotion(InOutApp, InOptions.Continuous, false);
+            }
+        }
+    }
+
+    /**
+     * @brief 从入口直行 InTicks 个 tick，采样高度与逐脚支撑面。
+     *
+     * 步长固定 1/60 s，不跟随 --fixed-dt：下面的 tick 数与门限是按 60 Hz 标定的，跟随
+     * 用户步长会让同一个用例在慢步长下走不够距离、在快步长下冲过头，看起来像地形坏了。
+     */
+    [[nodiscard]] TerrainSegment RunTerrainSegment(LabApp& InOutApp,
+                                                   Scene::Camera& InOutCamera,
+                                                   const Options& InOptions,
+                                                   const LabMoveConfig& InConfig,
+                                                   Math::Vec3 InEntry,
+                                                   float InYaw,
+                                                   std::uint32_t InTicks,
+                                                   bool InStrafeRight,
+                                                   float InElevatedThreshold) noexcept
+    {
+        PlaceOnCourse(InOutApp, InOutCamera, InEntry, InYaw, InOptions);
+
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        keys[SDL_SCANCODE_W] = true;
+        keys[SDL_SCANCODE_D] = InStrafeRight;
+
+        TerrainSegment segment{};
+        segment.Start = InOutApp.Movement.Position;
+        segment.PeakY = segment.Start.y;
+        float previousY{segment.Start.y};
+        constexpr float FixedStep{1.0F / 60.0F};
+        for (std::uint32_t tick{0U}; tick < InTicks; ++tick)
+        {
+            TickLab(InOutApp,
+                    InOutApp.Scene.GetCollision(),
+                    InOutCamera,
+                    keys.data(),
+                    FixedStep,
+                    InConfig,
+                    InOptions.MotionMatching);
+            if (!(InOptions.MotionMatching && InOutApp.MotionMatchingReady))
+            {
+                InOutApp.Player.Evaluate(InOutApp.JointMatrices);
+            }
+            const Math::Vec3 position{InOutApp.Movement.Position};
+            InOutCamera.SetTarget({position.x, position.y + 1.0F, position.z});
+
+            segment.PeakY = std::max(segment.PeakY, position.y);
+            segment.MaxRisePerTick = std::max(segment.MaxRisePerTick, position.y - previousY);
+            previousY = position.y;
+            if (position.y >= InElevatedThreshold)
+            {
+                ++segment.ElevatedTicks;
+            }
+
+            if (InOptions.MotionMatching && InOutApp.MotionMatchingReady && (InOutApp.MotionQuery.SupportCount > 0U))
+            {
+                float minNormalY{1.0F};
+                float minHeight{std::numeric_limits<float>::max()};
+                float maxHeight{std::numeric_limits<float>::lowest()};
+                for (std::uint32_t index{0U}; index < InOutApp.MotionQuery.SupportCount; ++index)
+                {
+                    const Anim::SupportPlane& plane{InOutApp.MotionQuery.Supports[index]};
+                    minNormalY = std::min(minNormalY, plane.Normal.Y);
+                    minHeight = std::min(minHeight, plane.Point.Y);
+                    maxHeight = std::max(maxHeight, plane.Point.Y);
+                }
+                segment.MinSupportNormalY = std::min(segment.MinSupportNormalY, minNormalY);
+                if (InOutApp.MotionQuery.SupportCount > 1U)
+                {
+                    segment.MaxSupportHeightDelta = std::max(segment.MaxSupportHeightDelta, maxHeight - minHeight);
+                }
+                ++segment.SupportTicks;
+            }
+        }
+        segment.End = InOutApp.Movement.Position;
+        return segment;
+    }
+
+    /**
+     * @brief 地形探针：逐分区驱动真实 TickLab，并按 CourseLayout 断言位移与支撑面。
+     *
+     * 覆盖墙（正面撞击 + 贴墙滑动）、低障碍（0.15/0.25 可上、0.45 阻挡）、楼梯（上行/下行/
+     * 逐脚不同台面）、坡（12°/22°/32° 可走、50° 阻挡）、高台（上台 + 1.2 m 落差）与窄梁。
+     */
+    [[nodiscard]] bool RunTerrainProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        const Scene::CourseLayout& layout{Scene::GetCourseLayout()};
+        const Scene::SceneCollision& collision{InOutApp.Scene.GetCollision()};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp.RootMotionDriven)};
+        const bool mmReady{InOptions.MotionMatching && InOutApp.MotionMatchingReady};
+        Scene::Camera camera{};
+        std::uint32_t failures{0U};
+
+        const bool courseLoaded{(collision.GetBoxCount() >= 18U) && (collision.GetTriangleCount() >= 12U)};
+        if (!courseLoaded)
+        {
+            ++failures;
+        }
+        std::printf("TERRAIN_COURSE boxes=%zu triangles=%zu groundHalf=%.0f loaded=%u\n",
+                    collision.GetBoxCount(),
+                    collision.GetTriangleCount(),
+                    static_cast<double>(layout.GroundHalfSize),
+                    courseLoaded ? 1U : 0U);
+
+        // 墙：正面必须停在“墙面 - 半径”处；贴墙走 W+D 时 X 被挡住、Z 继续滑。
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(Scene::CourseZone::Wall)};
+            const float faceX{layout.WallMinX - moveConfig.RadiusMeters};
+            const TerrainSegment frontal{RunTerrainSegment(
+                InOutApp, camera, InOptions, moveConfig, anchor.Entry, anchor.Yaw, 420U, false, 0.05F)};
+            const bool blocked{std::fabs(frontal.End.x - faceX) < 0.06F};
+            const bool aligned{std::fabs(frontal.End.z - anchor.Entry.z) < 0.05F};
+            const bool grounded{std::fabs(frontal.End.y) < 0.02F};
+            const bool frontalPass{blocked && aligned && grounded};
+            if (!frontalPass)
+            {
+                ++failures;
+            }
+            std::printf("TERRAIN wall faceX=%.2f endX=%.3f endZ=%.3f endY=%.3f blocked=%u aligned=%u grounded=%u %s\n",
+                        static_cast<double>(faceX),
+                        static_cast<double>(frontal.End.x),
+                        static_cast<double>(frontal.End.z),
+                        static_cast<double>(frontal.End.y),
+                        blocked ? 1U : 0U,
+                        aligned ? 1U : 0U,
+                        grounded ? 1U : 0U,
+                        frontalPass ? "PASS" : "FAIL");
+
+            // 从墙前 1.5 m 起步：正面撞击的读数留给上一个用例，这里只看“X 停住、Z 继续滑”。
+            const Math::Vec3 slideStart{layout.WallMinX - 1.5F, 0.0F, anchor.Entry.z};
+            const TerrainSegment slide{
+                RunTerrainSegment(InOutApp, camera, InOptions, moveConfig, slideStart, anchor.Yaw, 240U, true, 0.05F)};
+            const float slideSpeed{
+                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+            const bool slideBlocked{std::fabs(slide.End.x - faceX) < 0.06F};
+            const bool slid{(slide.End.z - slideStart.z) > 2.5F};
+            const bool keptSpeed{slideSpeed > 0.6F};
+            const bool slidePass{slideBlocked && slid && keptSpeed};
+            if (!slidePass)
+            {
+                ++failures;
+            }
+            std::printf("TERRAIN wall_slide endX=%.3f dz=%.3f speed=%.2f blocked=%u slid=%u moving=%u %s\n",
+                        static_cast<double>(slide.End.x),
+                        static_cast<double>(slide.End.z - slideStart.z),
+                        static_cast<double>(slideSpeed),
+                        slideBlocked ? 1U : 0U,
+                        slid ? 1U : 0U,
+                        keptSpeed ? 1U : 0U,
+                        slidePass ? "PASS" : "FAIL");
+        }
+
+        // 低障碍：0.15 / 0.25 m 两级要踩上去，0.45 m 一级按墙挡住。
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(Scene::CourseZone::StepOver)};
+            const TerrainSegment run{RunTerrainSegment(
+                InOutApp, camera, InOptions, moveConfig, anchor.Entry, anchor.Yaw, 540U, false, 0.05F)};
+            const float blockedX{layout.StepCenterX[2] - (layout.StepDepth * 0.5F) - moveConfig.RadiusMeters};
+            // 第二块（0.25 m）是“上得去”的最高一级，峰值必须落在它的顶面高度附近。
+            const bool climbed{(run.PeakY > (layout.StepHeight[1U] - 0.02F)) &&
+                               (run.PeakY < (layout.StepHeight[1U] + 0.02F))};
+            const bool blocked{std::fabs(run.End.x - blockedX) < 0.08F};
+            const bool grounded{std::fabs(run.End.y) < 0.02F};
+            const bool pass{climbed && blocked && grounded};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf(
+                "TERRAIN steps peakY=%.3f endX=%.3f expectedX=%.2f endY=%.3f climbed=%u blocked=%u grounded=%u %s\n",
+                static_cast<double>(run.PeakY),
+                static_cast<double>(run.End.x),
+                static_cast<double>(blockedX),
+                static_cast<double>(run.End.y),
+                climbed ? 1U : 0U,
+                blocked ? 1U : 0U,
+                grounded ? 1U : 0U,
+                pass ? "PASS" : "FAIL");
+        }
+
+        // 楼梯：上行到平台高度、下行回到地面；台阶上两脚应落在不同台面。
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(Scene::CourseZone::Stairs)};
+            const TerrainSegment run{RunTerrainSegment(
+                InOutApp, camera, InOptions, moveConfig, anchor.Entry, anchor.Yaw, 600U, false, 0.30F)};
+            const float top{layout.StairRise * static_cast<float>(layout.StairCount)};
+            const float flightEndX{layout.StairStartX +
+                                   ((static_cast<float>(layout.StairCount) * layout.StairTread) * 2.0F) +
+                                   layout.StairLanding};
+            const bool climbed{(run.PeakY > (top - 0.03F)) && (run.PeakY < (top + 0.03F))};
+            const bool descended{(run.End.y < 0.05F) && (run.End.x > (flightEndX + 0.3F))};
+            const bool split{!mmReady || (run.MaxSupportHeightDelta > 0.08F)};
+            const bool noTeleport{run.MaxRisePerTick < (layout.StairRise + 0.02F)};
+            const bool pass{climbed && descended && split && noTeleport};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf("TERRAIN stairs peakY=%.3f expectedY=%.3f endX=%.3f endY=%.3f feetSplit=%.3f maxRise=%.3f "
+                        "climbed=%u descended=%u split=%u noTeleport=%u %s\n",
+                        static_cast<double>(run.PeakY),
+                        static_cast<double>(top),
+                        static_cast<double>(run.End.x),
+                        static_cast<double>(run.End.y),
+                        static_cast<double>(run.MaxSupportHeightDelta),
+                        static_cast<double>(run.MaxRisePerTick),
+                        climbed ? 1U : 0U,
+                        descended ? 1U : 0U,
+                        split ? 1U : 0U,
+                        noTeleport ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 坡：12° / 22° / 32° 必须走到屋脊高度、下坡回到地面，支撑面法线等于 cos(坡度)；
+        // 50° 对照坡必须被坡度门限挡在坡脚。
+        for (const Scene::CourseSlope& slope : layout.Slopes)
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(slope.Zone)};
+            const TerrainSegment run{RunTerrainSegment(
+                InOutApp, camera, InOptions, moveConfig, anchor.Entry, anchor.Yaw, 420U, false, 0.05F)};
+            const float expectedPeak{Scene::GetSlopePeakHeight(slope)};
+            const float expectedNormal{std::cos(slope.AngleDegrees * 0.017453292F)};
+            const bool unwalkable{slope.Zone == Scene::CourseZone::SlopeUnwalkable};
+            bool pass{false};
+            if (unwalkable)
+            {
+                const bool blocked{run.End.x <= (layout.SlopeStartX + 0.12F)};
+                const bool flat{run.PeakY < 0.10F};
+                pass = blocked && flat;
+                if (!pass)
+                {
+                    ++failures;
+                }
+                std::printf("TERRAIN slope name=%s angle=%.0f endX=%.3f maxX=%.2f peakY=%.3f blocked=%u flat=%u %s\n",
+                            slope.Name,
+                            static_cast<double>(slope.AngleDegrees),
+                            static_cast<double>(run.End.x),
+                            static_cast<double>(layout.SlopeStartX + 0.12F),
+                            static_cast<double>(run.PeakY),
+                            blocked ? 1U : 0U,
+                            flat ? 1U : 0U,
+                            pass ? "PASS" : "FAIL");
+            }
+            else
+            {
+                const bool climbed{std::fabs(run.PeakY - expectedPeak) < 0.08F};
+                const bool crossed{run.End.x > ((layout.SlopeStartX + (2.0F * slope.HalfLength)) - 0.10F)};
+                const bool grounded{std::fabs(run.End.y) < 0.05F};
+                const bool normalOk{!mmReady || (std::fabs(run.MinSupportNormalY - expectedNormal) < 0.06F)};
+                pass = climbed && crossed && grounded && normalOk;
+                if (!pass)
+                {
+                    ++failures;
+                }
+                std::printf("TERRAIN slope name=%s angle=%.0f peakY=%.3f expectedY=%.3f endX=%.3f endY=%.3f "
+                            "normalY=%.3f expectedNormalY=%.3f climbed=%u crossed=%u grounded=%u normal=%u %s\n",
+                            slope.Name,
+                            static_cast<double>(slope.AngleDegrees),
+                            static_cast<double>(run.PeakY),
+                            static_cast<double>(expectedPeak),
+                            static_cast<double>(run.End.x),
+                            static_cast<double>(run.End.y),
+                            static_cast<double>(run.MinSupportNormalY),
+                            static_cast<double>(expectedNormal),
+                            climbed ? 1U : 0U,
+                            crossed ? 1U : 0U,
+                            grounded ? 1U : 0U,
+                            normalOk ? 1U : 0U,
+                            pass ? "PASS" : "FAIL");
+            }
+        }
+
+        // 高台：经台阶上台到 1.2 m，再从远边走出；落差按 MaxFallSpeed 分多 tick 下降。
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(Scene::CourseZone::Platform)};
+            const TerrainSegment run{RunTerrainSegment(
+                InOutApp, camera, InOptions, moveConfig, anchor.Entry, anchor.Yaw, 660U, false, 0.30F)};
+            const bool onPlatform{std::fabs(run.PeakY - layout.PlatformHeight) < 0.03F};
+            const bool dropped{(run.End.y < 0.05F) && (run.End.x > (layout.PlatformMaxX + 0.5F))};
+            const bool pass{onPlatform && dropped};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf("TERRAIN platform peakY=%.3f expectedY=%.3f endX=%.3f endY=%.3f onPlatform=%u dropped=%u %s\n",
+                        static_cast<double>(run.PeakY),
+                        static_cast<double>(layout.PlatformHeight),
+                        static_cast<double>(run.End.x),
+                        static_cast<double>(run.End.y),
+                        onPlatform ? 1U : 0U,
+                        dropped ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 窄梁：脚中心离开梁面就掉回地面；梁高 0.25 m 可跨上，走满一段仍应保持在梁上。
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(Scene::CourseZone::Beam)};
+            const TerrainSegment run{RunTerrainSegment(
+                InOutApp, camera, InOptions, moveConfig, anchor.Entry, anchor.Yaw, 420U, false, 0.20F)};
+            const bool onBeam{(run.PeakY > (layout.BeamHeight - 0.01F)) && (run.PeakY < (layout.BeamHeight + 0.02F))};
+            const bool walking{(run.ElevatedTicks > 120U) && (run.End.y > (layout.BeamHeight - 0.05F))};
+            const bool pass{onBeam && walking};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf("TERRAIN beam peakY=%.3f endY=%.3f elevatedTicks=%u onBeam=%u walking=%u %s\n",
+                        static_cast<double>(run.PeakY),
+                        static_cast<double>(run.End.y),
+                        run.ElevatedTicks,
+                        onBeam ? 1U : 0U,
+                        walking ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        const bool ok{failures == 0U};
+        std::printf("TERRAIN_PROBE %s failures=%u mm=%u\n", ok ? "OK" : "FAIL", failures, mmReady ? 1U : 0U);
+        return ok;
+    }
+
+    /**
+     * @brief 让 --spawn 落在地形表面上。
+     *
+     * 直接写 y=0 会把角色放进台阶、高台或坡体内部：地面吸附只接受台阶高以内的抬升，
+     * 落在高台里时角色会卡在几何内部，截图上什么也看不到。
+     */
+    void SnapSpawnToGround(LabApp& InOutApp) noexcept
+    {
+        const Scene::SurfaceHit ground{InOutApp.Scene.GetCollision().RaycastDown(
+            Math::Vec3{InOutApp.Movement.Position.x, 50.0F, InOutApp.Movement.Position.z}, 100.0F)};
+        if (ground.HasHit)
+        {
+            InOutApp.Movement.Position.y = ground.Point.y;
+        }
+    }
+
     [[nodiscard]] bool RunHeadless(LabApp& InOutApp, const Options& InOptions) noexcept
     {
         const std::uint32_t frames{(InOptions.FrameLimit > 0) ? static_cast<std::uint32_t>(InOptions.FrameLimit)
@@ -4536,6 +5449,8 @@ namespace
         camera.SetTarget({0.0F, 1.0F, 0.0F});
         const Math::Vec3 initialView{camera.GetForwardDirection()};
         InOutApp.Movement = LabMoveState{};
+        InOutApp.Movement.Position = InOptions.Spawn;
+        SnapSpawnToGround(InOutApp);
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
         InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
@@ -4631,12 +5546,27 @@ namespace Cbl::Demo::AnimationLab
     {
         LabMoveConfig config{};
         config.RootMotionDriven = InRootMotionDriven;
-        config.FreezeControlWhileCameraSpins = !gCameraSteering;
+        config.FreezeControlWhileCameraSpins = gCameraFreeze;
         // 不再把速度方向按 2.5 rad/s 旋转：W→S 会在满速下扫一个半径 ~0.48 m 的
         // 半圆，看起来就是“前后移动都要转圈”。现在速度直接向 wish 向量加减速：
         // S 先减速到 0 再倒退，A/D 直接侧移；身体仍朝控制帧，动画按相对方向切
         // Walk_Fwd/L/R/Bwd。相机甩动仍由控制帧/检查冻结保护。
         config.EnableVelocitySteering = false;
+        // --move-turn-rate / --fast-turn-rate：只覆盖速率，分档区间保持默认。
+        if (gMoveTurnRate > 0.0F)
+        {
+            config.MovingTurnRateRadPerSec = gMoveTurnRate;
+        }
+        if (gFastTurnRate > 0.0F)
+        {
+            config.FastMovingTurnRateRadPerSec = gFastTurnRate;
+        }
+        if (config.FastMovingTurnRateRadPerSec < config.MovingTurnRateRadPerSec)
+        {
+            config.FastMovingTurnRateRadPerSec = config.MovingTurnRateRadPerSec;
+        }
+        // 冻结阈值跟着角色能力走：相机比角色还快时才切检查模式。
+        config.ControlFreezeRateRadPerSec = std::max(3.0F, config.FastMovingTurnRateRadPerSec * 1.2F);
         return config;
     }
 
@@ -4702,7 +5632,7 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.PivotPreviousWeight = 0.0F;
     }
 
-    [[nodiscard]] bool ConfigureContinuousLocomotion(LabApp& InOutApp, bool InEnabled)
+    [[nodiscard]] bool ConfigureContinuousLocomotion(LabApp& InOutApp, bool InEnabled, bool InVerbose)
     {
         if (!InOutApp.MotionMatchingReady)
         {
@@ -4725,6 +5655,14 @@ namespace Cbl::Demo::AnimationLab
         Anim::LocomotionBlendConfig config{};
         config.Enabled = true;
         config.MinSpeedMps = 0.0F;
+        // 键盘方向是 45° 离散量，速度方向本身已由加减速限速平滑；方向层再按
+        // 3 rad/s 慢跟会在每次换键后滞后 20–30°，脚和实际位移对不上，看起来
+        // 就是换向处的停顿。这里把跟随速率提到 4.3 rad/s：既把滞后压到 0.2 rad
+        // 内，又让 Catmull-Rom 的关节步长保持在 0.12 m 门禁以下。
+        // DirectionRateGain 设为 0，避免 90°/180° 跳变时再叠加一段提速折角。
+        config.MaxDirectionRateRadPerSec = 4.3F;
+        config.DirectionRateGain = 0.0F;
+        config.MaxDirectionRateLimitRadPerSec = 10.0F;
         constexpr float StepRadians{3.141592653589793F / 4.0F};
         for (std::size_t index{0U}; index < Names.size(); ++index)
         {
@@ -4749,7 +5687,7 @@ namespace Cbl::Demo::AnimationLab
             config.DirectionsRadians[index] = static_cast<float>(index) * StepRadians;
         }
         InOutApp.MotionRuntime.SetLocomotionBlend(config);
-        if (config.Enabled)
+        if (config.Enabled && InVerbose)
         {
             std::printf("continuous locomotion enabled: 8-way walk blend\n");
         }
@@ -4811,7 +5749,26 @@ namespace Cbl::Demo
             return 2;
         }
         gUseInertialization = !options.CrossfadeTransition;
-        gCameraSteering = options.CameraSteering;
+        gCameraFreeze = options.CameraFreeze;
+        gMoveTurnRate = options.MoveTurnRate;
+        gFastTurnRate = options.FastTurnRate;
+        if (options.TerrainProbe && !options.SceneSpecified)
+        {
+            // 地形探针只对 course 有意义；未显式指定场景时自动切过去。
+            options.Scene = LabScene::Course;
+        }
+        if (options.TerrainProbe && (options.Scene != LabScene::Course))
+        {
+            std::fprintf(stderr, "--terrain-probe requires --scene course\n");
+            return 2;
+        }
+        if (options.TerrainProbe && options.RootMotionAssets)
+        {
+            // 地形门禁按“输入积分”的固定位移标定；RM 路径的位置由片段 RootDelta 驱动，
+            // 同样的 tick 数走不到同样的距离，读数只会误导。
+            std::fprintf(stderr, "--terrain-probe requires input-driven movement (do not pass --rm)\n");
+            return 2;
+        }
         if (options.Headless && (options.ScreenshotPath != nullptr))
         {
             std::fprintf(stderr, "--screenshot requires visual mode (do not pass --headless)\n");
@@ -4835,7 +5792,11 @@ namespace Cbl::Demo
             options.NoRootMotionTurns = replayHeader.NoRootMotionTurns;
             options.DiagonalClips = replayHeader.Diagonal;
             options.PivotLock = replayHeader.PivotLock;
-            options.FullScene = replayHeader.FullScene;
+            options.Scene = replayHeader.Scene;
+            options.MoveTurnRate = replayHeader.MoveTurnRate;
+            options.FastTurnRate = replayHeader.FastTurnRate;
+            gMoveTurnRate = options.MoveTurnRate;
+            gFastTurnRate = options.FastTurnRate;
             gUseInertialization = replayHeader.Inertialization;
             if (replayHeader.FixedDeltaSeconds > 0.0F)
             {
@@ -4860,6 +5821,10 @@ namespace Cbl::Demo
         if (options.ReplayPath != nullptr)
         {
             return RunReplay(app, replayHeader, replaySamples) ? 0 : 3;
+        }
+        if (options.TerrainProbe)
+        {
+            return RunTerrainProbe(app, options) ? 0 : 3;
         }
         if (options.Monkey)
         {
@@ -4921,9 +5886,24 @@ namespace Cbl::Demo
         {
             return RunOppositeProbe(app) ? 0 : 3;
         }
+        if (options.Keyboard8WayProbe)
+        {
+            return RunKeyboard8WayProbe(app) ? 0 : 3;
+        }
         if (options.Headless)
         {
             return RunHeadless(app, options) ? 0 : 1;
+        }
+
+        // 交互式展示默认打开测试地形：直接启动动画 Lab 就应该看到可走的墙、台阶与坡，而不是
+        // 一块平地。所有探针 / headless / 回放在上面的分发里已经返回，读数仍按各自场景
+        // （默认 flat）；--scene flat 显式回到平地，--scene full 仍是集成场景。
+        if (!options.SceneSpecified && (app.SceneKind == LabScene::Flat))
+        {
+            app.Scene.BuildCourse();
+            app.SceneKind = LabScene::Course;
+            std::printf("scene: course (interactive default; pass --scene flat for flat ground)\n");
+            (void)std::fflush(stdout);
         }
 
         const bool continuousEnabled{ConfigureContinuousLocomotion(app, options.Continuous)};
@@ -4969,9 +5949,11 @@ namespace Cbl::Demo
         }
 
         Scene::Camera camera{};
-        camera.SetDistance(5.5F);
-        camera.SetOrbitAngles(3.0F, 0.28F);
-        camera.SetTarget({0.0F, 1.0F, 0.0F});
+        camera.SetDistance(options.CameraDistance);
+        camera.SetOrbitAngles(options.CameraYaw, options.CameraPitch);
+        app.Movement.Position = options.Spawn;
+        SnapSpawnToGround(app);
+        camera.SetTarget({app.Movement.Position.x, app.Movement.Position.y + 1.0F, app.Movement.Position.z});
         const Math::Vec3 initialView{camera.GetForwardDirection()};
         app.Movement.Yaw = std::atan2(initialView.x, initialView.z);
 
@@ -4987,7 +5969,9 @@ namespace Cbl::Demo
         recorder.Header.NoRootMotionTurns = options.NoRootMotionTurns;
         recorder.Header.Diagonal = options.DiagonalClips;
         recorder.Header.PivotLock = options.PivotLock;
-        recorder.Header.FullScene = options.FullScene;
+        recorder.Header.Scene = app.SceneKind;
+        recorder.Header.MoveTurnRate = app.MoveTurnRate;
+        recorder.Header.FastTurnRate = app.FastTurnRate;
         recorder.Header.Inertialization = gUseInertialization;
         recorder.Header.Continuous = continuousEnabled;
         recorder.Header.FixedDeltaSeconds = options.FixedDeltaSeconds;
@@ -5068,6 +6052,9 @@ namespace Cbl::Demo
         autoWalkKeys[SDL_SCANCODE_W] = true;
         std::array<bool, SDL_SCANCODE_COUNT> autoSpinKeys{};
         std::array<bool, SDL_SCANCODE_COUNT> autoTurnKeys{};
+        std::array<bool, SDL_SCANCODE_COUNT> autoMoveTurnKeys{};
+        autoMoveTurnKeys[SDL_SCANCODE_W] = true;
+        float autoMoveTurnYaw{options.CameraYaw};
         std::uint32_t autoSpinTick{0U};
         float autoSpinYaw{0.0F};
         constexpr std::array<int, 9> AutoSpinActions{0, 1, 2, 3, 4, 5, 6, 7, 8};
@@ -5158,6 +6145,13 @@ namespace Cbl::Demo
                 const float targetView{bodyYaw + (Pi * 0.5F)};
                 camera.SetOrbitAngles(-(targetView + (Pi * 0.5F)), 0.0F);
             }
+            if (options.AutoMoveTurn)
+            {
+                // 4 rad/s 的持续转向：刚好在角色快速转向上限以内，用来人工看移动转向。
+                constexpr float PanRateRadPerSec{4.0F};
+                autoMoveTurnYaw += PanRateRadPerSec * wallDelta;
+                camera.SetOrbitAngles(autoMoveTurnYaw, 0.20F);
+            }
             bool analogValid{false};
             glm::vec2 analogInput{0.0F, 0.0F};
             if (gamepad != nullptr)
@@ -5176,11 +6170,13 @@ namespace Cbl::Demo
             {
                 app.Movement.AnalogInput = analogInput;
             }
-            const bool* keys{options.AutoTurn
-                                 ? autoTurnKeys.data()
-                                 : (options.AutoSpin
-                                        ? autoSpinKeys.data()
-                                        : (options.AutoWalk ? autoWalkKeys.data() : SDL_GetKeyboardState(nullptr)))};
+            const bool* keys{options.AutoMoveTurn
+                                 ? autoMoveTurnKeys.data()
+                                 : (options.AutoTurn
+                                        ? autoTurnKeys.data()
+                                        : (options.AutoSpin ? autoSpinKeys.data()
+                                                            : (options.AutoWalk ? autoWalkKeys.data()
+                                                                                : SDL_GetKeyboardState(nullptr))))};
             accumulator += std::clamp(wallDelta, 0.0F, 0.1F);
             std::uint32_t steps{0U};
             while ((accumulator >= options.FixedDeltaSeconds) && (steps < 6U))

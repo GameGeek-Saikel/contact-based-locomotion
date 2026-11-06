@@ -131,6 +131,9 @@ Outputs:
 - CBLAnimationLabHeadlessSmoke drives real `TickLab()` frames and requires MM ready, at least one
   search, and actual displacement; CBLAnimationLabHeadlessStateMachine covers the fallback,
   CBLAnimationLabHeadlessFullScene covers `--scene full` and per-foot support tracing.
+- CBLAnimationLabHeadlessCourse loads the animation-lab terrain course; CBLAnimationLabTerrainProbe
+  drives every zone (wall, step-over, stairs, slopes, platform, beam) and asserts displacement,
+  per-foot support planes and the walkable-slope gate.
 - CBLAnimationLabMonkey simulates WASD + camera turns through the same TickLab path in MM mode;
   CBLAnimationLabMonkeyStateMachine does the same for the hard-switch fallback;
   CBLAnimationLabMonkeyRootMotion and CBLAnimationLabMonkeyCustomModel cover `--rm` and `--model`.

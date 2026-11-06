@@ -54,10 +54,13 @@ namespace Cbl::Demo::AnimationLab
         bool NoRootMotionTurns{false};
         bool Diagonal{false};
         bool PivotLock{false};
-        bool FullScene{false};
+        LabScene Scene{LabScene::Flat};
         bool Inertialization{true};
         /** 旧日志没有 continuous 键，默认按单片段回放；新日志显式写 0/1。 */
         bool Continuous{false};
+        /** 移动转向速率覆盖；0 表示录制时用默认分档，回放也按默认分档。 */
+        float MoveTurnRate{0.0F};
+        float FastTurnRate{0.0F};
         float FixedDeltaSeconds{1.0F / 60.0F};
     };
 

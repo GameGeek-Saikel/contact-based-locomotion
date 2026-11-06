@@ -24,6 +24,9 @@ namespace Cbl::Demo::Scene
         /** 只构建一块中性平地；动画 Lab 不测试地形材质。 */
         void BuildFlat();
 
+        /** 构建动画 Lab 的测试地形：墙、低障碍、楼梯、坡、高台与窄梁。 */
+        void BuildCourse();
+
         /** @return 实心几何（GL_TRIANGLES）。 */
         [[nodiscard]] const Render::MeshData& GetSolidGeometry() const noexcept;
 

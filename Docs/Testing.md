@@ -5,10 +5,10 @@ Cbl 与 Demo 的测试命令、目标与验收来源。
 ## 命令
 
 ~~~cmd
-pwsh -File Build/cbl.ps1 -Task test
+Build\cbl.bat -Task test
 ~~~
 
-当前全量 554 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
+当前全量 559 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
 
 CMake：
 
@@ -28,9 +28,9 @@ Build\out\dev\Demo\CBLDemo.exe --frames 3 --hidden --no-vsync
 动画 Lab：
 
 ~~~cmd
-pwsh -File Build/cbl.ps1 -Task run -Mode animation
-pwsh -File Build/cbl.ps1 -Task run -Mode animation --headless --frames 10
-pwsh -File Build/cbl.ps1 -Task run -Mode animation --monkey --seed 1
+Build\cbl.bat -Task run -Mode animation
+Build\cbl.bat -Task run -Mode animation --headless --frames 10
+Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 ~~~
 
 ## 目标
@@ -47,13 +47,16 @@ pwsh -File Build/cbl.ps1 -Task run -Mode animation --monkey --seed 1
 | `CBLAnimationBench` | 动画 DB 构建、AABB 搜索、长时程搜索、单 tick；222 帧与 3552 帧两档 |
 | `CBLPhysicsLab` | 纯物理 headless CLI；固定 tick、脚本、StateHash |
 | `CBLDemo --mode physics` | 纯物理可视化：胶囊、探针、支撑点；人工观察用 |
-| `CBLDemo --mode animation` | UAL1+UAL2 经典 Motion Matching、WASD/C&S、轨道相机；`--no-mm` 回退硬切换 |
+| `CBLDemo --mode animation` | UAL1+UAL2 经典 Motion Matching、WASD/C&S、轨道相机、默认测试地形；`--no-mm` 回退硬切换 |
 | `CBLAnimationLabMonkey` | 猴子测试（MM）：模拟 WASD/相机转向，校验 Idle、4 个 cardinal Walk、四种 Turn 与位移 |
 | `CBLAnimationLabMonkeyRootMotion` | 猴子测试（`--rm`）：根位移消费、RM Walk 与 Turn |
 | `CBLAnimationLabMonkeyCustomModel` | `--model UAL1.glb`：仍加载默认 UAL2 supplement |
 | `CBLAnimationLabMonkeyStateMachine` | 猴子测试（硬切换回退）：同上 |
 | `CBLAnimationLabHeadlessFullScene` | `--scene full`：完整场景加载与逐脚支撑面 trace |
-| `CBLAnimationLabMovingTurnProbe` | 移动转向：W 保持移动，相机 180° 甩动，校验 2.5 rad/s 限速、方向 Walk 与 `turnMoving=0` |
+| `CBLAnimationLabHeadlessCourse` | `--scene course`：地形测试场加载与推进 |
+| `CBLAnimationLabTerrainProbe` | `--terrain-probe`：墙/低障碍/楼梯/坡/高台/窄梁的位移、支撑面与坡度门限 |
+| `CBLAnimationLabTerrainProbeStateMachine` | 同上，硬切换状态机路径 |
+| `CBLAnimationLabMovingTurnProbe` | 移动转向：W 保持移动，相机 180° 甩动，校验分档转向速率、153° 响应 ≤ 54 tick、上身先导/步频加成、方向 Walk 与 `turnMoving=0` |
 
 ## 覆盖
 
@@ -86,7 +89,7 @@ pwsh -File Build/cbl.ps1 -Task run -Mode animation --monkey --seed 1
 
 | 门禁 | 命令 |
 |---|---|
-| MSVC | `pwsh -File Build/cbl.ps1 -Task all` |
-| clang-cl | `Build/build-clang.ps1` |
-| 格式 | `Build/format-check.ps1` |
-| 源码模式 | `pwsh -File Build/lint-source-patterns.ps1` |
+| MSVC | `Build\cbl.bat -Task all` |
+| clang-cl | `Build\build-clang.bat` |
+| 格式 | `Build\format-check.bat` |
+| 源码模式 | `Build\lint-source-patterns.bat` |

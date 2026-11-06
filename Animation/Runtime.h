@@ -58,6 +58,9 @@ namespace Cbl::Anim
 
         [[nodiscard]] const MotionReport& GetReport() const noexcept;
 
+        /** @return 连续方向层的平滑角（弧度，0=前，+π/2=左）；诊断用。 */
+        [[nodiscard]] float GetLocomotionBlendAngle() const noexcept;
+
         [[nodiscard]] const MotionLedgerState& GetLedgerState() const noexcept;
 
         [[nodiscard]] const MotionDatabase& GetDatabase() const noexcept;
@@ -119,6 +122,9 @@ namespace Cbl::Anim
          */
         Pose BlendLowerPose{};
         Pose BlendUpperPose{};
+        /** 方向样条的前/后邻居；8 向 Catmull-Rom 需要 4 个方向姿态。 */
+        Pose BlendPrevPose{};
+        Pose BlendNextPose{};
         Pose BlendSourcePose{};
         /** crossfade 期间脚相位取自 source 时的临时帧；仅该分支写入，避免每 tick 整帧拷贝。 */
         MotionFrame FootPhaseFrame{};

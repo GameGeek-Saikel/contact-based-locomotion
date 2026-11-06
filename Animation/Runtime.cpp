@@ -48,6 +48,34 @@ namespace
         return InPose.JointPosition(InFoot.Ankle) + InFoot.SoleOffset;
     }
 
+    /** 8 个等角方向采样上的周期性 Catmull-Rom 权重；端点导数非零，跨 45° 锚点 C1。 */
+    struct CatmullRomWeights
+    {
+        float Previous{0.0F};
+        float Lower{0.0F};
+        float Upper{0.0F};
+        float Next{0.0F};
+    };
+
+    [[nodiscard]] CatmullRomWeights MakeCatmullRomWeights(float InT) noexcept
+    {
+        const float t{Clamp(InT, 0.0F, 1.0F)};
+        const float t2{t * t};
+        const float t3{t2 * t};
+        CatmullRomWeights weights{};
+        weights.Previous = (-0.5F * t) + t2 - (0.5F * t3);
+        weights.Lower = 1.0F - (2.5F * t2) + (1.5F * t3);
+        weights.Upper = (0.5F * t) + (2.0F * t2) - (1.5F * t3);
+        weights.Next = (-0.5F * t2) + (0.5F * t3);
+        return weights;
+    }
+
+    /** 把四元数翻到参考四元数的同一半球，避免加权和走远路。 */
+    [[nodiscard]] Quat AlignQuaternion(const Quat& InReference, const Quat& InValue) noexcept
+    {
+        return (Dot(InReference, InValue) < 0.0F) ? -InValue : InValue;
+    }
+
     [[nodiscard]] bool QueryIsFinite(const MotionQuery& InQuery) noexcept
     {
         return IsFinite(InQuery.Position) && IsFinite(InQuery.Velocity) && std::isfinite(InQuery.Yaw) &&
@@ -354,7 +382,7 @@ namespace Cbl::Anim
      * @brief 用当前 Walk 片段的归一化相位采样 8 个方向循环，按局部速度方向插值。
      *
      * 只替换动画姿态；当前 frame 仍作为状态/脚相/根 delta 的主参考。方向段用
-     * smoothstep，避免在 45° 边界上姿态速度出现折角。
+     * 周期性 Catmull-Rom，45° 锚点位置与速度都连续，360° 换向没有接缝。
      */
     bool MotionRuntime::BuildContinuousLocomotionPose(const MotionQuery& InQuery, Pose& OutPose) noexcept
     {
@@ -440,8 +468,14 @@ namespace Cbl::Anim
         {
             adjustedAngle += TwoPi;
         }
-        float t{Clamp((adjustedAngle - lowerAngle) / std::max(upperAngle - lowerAngle, 1.0e-5F), 0.0F, 1.0F)};
-        t = t * t * (3.0F - (2.0F * t));
+        const float t{Clamp((adjustedAngle - lowerAngle) / std::max(upperAngle - lowerAngle, 1.0e-5F), 0.0F, 1.0F)};
+        // 8 个等角方向采样上的周期性 Catmull-Rom：段内用前后邻居给出端点切线。
+        // 两段线性/smoothstep 混合在 45° 锚点只能保证位置连续，姿态速度会换向；
+        // 键盘 WA→W→WD 连过两个锚点时就是可见的折角/停顿。Catmull-Rom 让锚点
+        // 两侧的切线由同一个 (next - previous) / 2 给出，360° 连续转向没有接缝。
+        const CatmullRomWeights weights{MakeCatmullRomWeights(t)};
+        const std::uint32_t previous{static_cast<std::uint32_t>((lower + 7U) % blend.DirectionsRadians.size())};
+        const std::uint32_t next{static_cast<std::uint32_t>((lower + 2U) % blend.DirectionsRadians.size())};
 
         const auto sampleClip = [this, wrappedPhase](std::uint32_t InClipIndex, Pose& OutSampled) noexcept
         {
@@ -455,24 +489,45 @@ namespace Cbl::Anim
             const std::uint32_t local{static_cast<std::uint32_t>(std::floor(position)) % clip.FrameCount};
             return SampleFrame(clip.FirstFrame + local, alpha, OutSampled);
         };
+        Pose& previousPose{BlendPrevPose};
         Pose& lowerPose{BlendLowerPose};
         Pose& upperPose{BlendUpperPose};
-        if (!sampleClip(blend.ClipIndices[lower], lowerPose) || !sampleClip(blend.ClipIndices[upper], upperPose))
+        Pose& nextPose{BlendNextPose};
+        if (!sampleClip(blend.ClipIndices[previous], previousPose) ||
+            !sampleClip(blend.ClipIndices[lower], lowerPose) || !sampleClip(blend.ClipIndices[upper], upperPose) ||
+            !sampleClip(blend.ClipIndices[next], nextPose))
         {
             return false;
         }
         OutPose.Local.resize(Database.SkeletonData.Joints.size());
-        const std::size_t joints{
-            std::min({lowerPose.Local.size(), upperPose.Local.size(), Database.SkeletonData.Joints.size()})};
+        const std::size_t joints{std::min({previousPose.Local.size(),
+                                           lowerPose.Local.size(),
+                                           upperPose.Local.size(),
+                                           nextPose.Local.size(),
+                                           Database.SkeletonData.Joints.size()})};
         for (std::size_t joint{0U}; joint < Database.SkeletonData.Joints.size(); ++joint)
         {
             if (joint < joints)
             {
-                const Transform& a{lowerPose.Local[joint]};
-                const Transform& b{upperPose.Local[joint]};
-                OutPose.Local[joint].Translation = Lerp(a.Translation, b.Translation, t);
-                OutPose.Local[joint].Rotation = Slerp(a.Rotation, b.Rotation, t);
-                OutPose.Local[joint].Scale = Lerp(a.Scale, b.Scale, t);
+                const Transform& a{previousPose.Local[joint]};
+                const Transform& b{lowerPose.Local[joint]};
+                const Transform& c{upperPose.Local[joint]};
+                const Transform& d{nextPose.Local[joint]};
+                OutPose.Local[joint].Translation = (a.Translation * weights.Previous) +
+                                                   (b.Translation * weights.Lower) + (c.Translation * weights.Upper) +
+                                                   (d.Translation * weights.Next);
+                OutPose.Local[joint].Scale = (a.Scale * weights.Previous) + (b.Scale * weights.Lower) +
+                                             (c.Scale * weights.Upper) + (d.Scale * weights.Next);
+
+                // 四元数加权和先对齐到 b 的半球，再归一化。权重和恒为 1，端点
+                // t=0/1 分别精确回到 b/c；归一化退化时回退到两段 slerp。
+                const Quat reference{b.Rotation};
+                const Quat qa{AlignQuaternion(reference, a.Rotation)};
+                const Quat qc{AlignQuaternion(reference, c.Rotation)};
+                const Quat qd{AlignQuaternion(reference, d.Rotation)};
+                const Quat blended{qa * weights.Previous + reference * weights.Lower + qc * weights.Upper +
+                                   qd * weights.Next};
+                OutPose.Local[joint].Rotation = Normalize(blended, Slerp(reference, qc, t));
             }
             else
             {
@@ -1063,6 +1118,11 @@ namespace Cbl::Anim
     const Pose& MotionRuntime::GetFinalPose() const noexcept
     {
         return FinalPose;
+    }
+
+    float MotionRuntime::GetLocomotionBlendAngle() const noexcept
+    {
+        return LocomotionBlendAngle;
     }
 
     const MotionReport& MotionRuntime::GetReport() const noexcept

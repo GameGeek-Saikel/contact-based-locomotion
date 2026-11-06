@@ -8,20 +8,20 @@
 
 | 模式 | 启动 | 内容 |
 |---|---|---|
-| `integrated`（默认） | `pwsh -File Build/cbl.ps1 -Task run` | 内核角色 + Motion Matching + 协同桥；附加 `--mm --camera-relative` |
-| `animation` | `pwsh -File Build/cbl.ps1 -Task run --mode animation` | 纯动画：UAL 角色、探针、录制回放；不驱动内核角色 |
-| `physics` | `pwsh -File Build/cbl.ps1 -Task run --mode physics` | 纯物理：胶囊代理、接触求解；追加 `--headless` 走固定脚本 CLI |
+| `integrated`（默认） | `Build\cbl.bat -Task run` | 内核角色 + Motion Matching + 协同桥；附加 `--mm --camera-relative` |
+| `animation` | `Build\cbl.bat -Task run -Mode animation` | 纯动画：UAL 角色、探针、录制回放、默认测试地形；不驱动内核角色 |
+| `physics` | `Build\cbl.bat -Task run -Mode physics` | 纯物理：胶囊代理、接触求解；追加 `--headless` 走固定脚本 CLI |
 
-增量构建后跑 6 项无窗口探针并渲染一张截图，失败时返回非零码。
+增量构建后跑 7 项无窗口探针并渲染一张截图，失败时返回非零码。
 
 传 `--no-mm` 时 `integrated` 模式不再附加 `--camera-relative`，以保持 legacy 路径可回归。设置 `CBL_RUN_DEMO_WAIT=1` 可同步运行并传播退出码（本地验收/CI 用），默认仍是 detached `start`。
 
 ## 运行
 
 ~~~cmd
-pwsh -File Build/cbl.ps1 -Task run
-pwsh -File Build/cbl.ps1 -Task run --mode animation --headless --frames 10
-pwsh -File Build/cbl.ps1 -Task run --mode physics --headless --frames 600
+Build\cbl.bat -Task run
+Build\cbl.bat -Task run -Mode animation --headless --frames 10
+Build\cbl.bat -Task run -Mode physics --headless --frames 600
 Build\out\dev\Demo\CBLDemo.exe --anim Sprint_Loop --cam-distance 4
 ~~~
 
@@ -100,6 +100,9 @@ Build\out\dev\Demo\CBLDemo.exe --anim Sprint_Loop --cam-distance 4
 | 矮墙/柱 | 跨步、避障 |
 | 高台 | 落地吸收 |
 | 窄梁 | 平衡约束 |
+
+动画模式另有自己的地形测试场（`--scene course`：墙、低障碍、楼梯、坡、高台、窄梁），
+与上面的集成场景相互独立，见 [Testing/AnimationLab.md](../Testing/AnimationLab.md)。
 
 ## 示例
 

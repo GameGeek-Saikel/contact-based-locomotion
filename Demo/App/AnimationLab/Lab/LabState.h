@@ -42,6 +42,29 @@ namespace Cbl::Demo::AnimationLab
     namespace Render = Cbl::Demo::Render;
     namespace Scene = Cbl::Demo::Scene;
 
+    /** 动画 Lab 的场景形态。 */
+    enum class LabScene : std::uint8_t
+    {
+        Flat = 0,
+        Full = 1,
+        Course = 2,
+    };
+
+    /** @return 场景名，用于命令行、录制头与日志。 */
+    [[nodiscard]] inline const char* ToString(LabScene InScene) noexcept
+    {
+        switch (InScene)
+        {
+            case LabScene::Flat:
+                return "flat";
+            case LabScene::Full:
+                return "full";
+            case LabScene::Course:
+                return "course";
+        }
+        return "flat";
+    }
+
     struct Options
     {
         std::string ModelPath{};
@@ -55,16 +78,21 @@ namespace Cbl::Demo::AnimationLab
         bool StartProbe{false};
         bool TransitionProbe{false};
         bool CrossfadeTransition{false};
-        bool CameraSteering{false};
+        /** 检查模式：相机快转时冻结控制帧（默认关闭，转向保持连续）。 */
+        bool CameraFreeze{false};
         bool CameraSpinProbe{false};
         bool ForeAftProbe{false};
         bool ContinuousProbe{false};
         bool Native8Probe{false};
         bool OppositeProbe{false};
+        /** 键盘 45° 方向序列探针：W→WA→W→WD，检查连续层没有折角/停顿/尖峰。 */
+        bool Keyboard8WayProbe{false};
         /** 默认启用 8 方向连续混合；--no-continuous 回到单片段 MM。 */
         bool Continuous{true};
         bool CostProbe{false};
         bool AutoWalk{false};
+        /** 可视化自动演示：按住 W 并以固定角速度转相机，用来看移动转向的手感。 */
+        bool AutoMoveTurn{false};
         bool AutoSpin{false};
         bool AutoTurn{false};
         bool Spin{false};
@@ -77,7 +105,12 @@ namespace Cbl::Demo::AnimationLab
         bool PivotLock{false};
         bool RootMotionAssets{false};
         bool NoRootMotionTurns{false};
-        bool FullScene{false};
+        /** 场景形态；--scene 覆盖，默认平地。 */
+        LabScene Scene{LabScene::Flat};
+        /** 是否显式传过 --scene：地形探针只在未指定时自动选 course。 */
+        bool SceneSpecified{false};
+        /** 地形探针：逐分区驱动角色并校验墙/障碍/楼梯/坡/高台/窄梁。 */
+        bool TerrainProbe{false};
         /** 原生 8 向 Walk 默认进入搜索；--no-diagonal 可回退 4 cardinal A/B。 */
         bool DiagonalClips{true};
         bool MotionMatching{true};
@@ -85,6 +118,15 @@ namespace Cbl::Demo::AnimationLab
         std::uint32_t Seed{1U};
         int32_t FrameLimit{0};
         float FixedDeltaSeconds{1.0F / 60.0F};
+        /** 起始水平位置；测试地形分区靠这个直接落位检查。 */
+        Math::Vec3 Spawn{0.0F, 0.0F, 0.0F};
+        /** 移动转向速率覆盖；0 表示用 LabMoveConfig 的默认分档。 */
+        float MoveTurnRate{0.0F};
+        float FastTurnRate{0.0F};
+        /** 起始轨道相机；与集成模式的 --cam-yaw / --cam-pitch / --cam-distance 同名同义。 */
+        float CameraYaw{3.0F};
+        float CameraPitch{0.28F};
+        float CameraDistance{5.5F};
         const char* ScreenshotPath{nullptr};
     };
 
@@ -129,6 +171,13 @@ namespace Cbl::Demo::AnimationLab
         float HeightMeters{1.70F};
         float StepHeightMeters{0.30F};
         /**
+         * @brief 可行走坡度的余弦上限，默认 cos(45°)，与内核 MaxSlopeCosRaw 同口径。
+         *
+         * 陡于它的上坡按墙处理：水平位移回退，角色停在坡脚。否则地面吸附会把角色
+         * 沿任意陡的坡面抬上去，45° 以上的测试肢形同虚设。
+         */
+        float MaxWalkableSlopeCos{0.70710678F};
+        /**
          * 单 tick 允许的下降量上限（米/秒 × dt 的等价形式）。
          *
          * 台沿/台阶下落时地面射线会命中低得多的表面：旧实现只要命中点低于"脚底 + 台阶高"
@@ -136,13 +185,41 @@ namespace Cbl::Demo::AnimationLab
          * （表现为一次瞬移，脚锁与重基同时失效）。这里把下落改成限速下降。
          */
         float MaxFallSpeedMps{6.0F};
-        /** 移动中的最大朝向跟随速率；低于站立 Turn 片段/回退的 8 rad/s，给脚留出换步时间。 */
+        /** 移动中小角度修正的朝向跟随速率；低于站立 Turn 片段/回退的 8 rad/s，给脚留出换步时间。 */
         float MovingTurnRateRadPerSec{2.5F};
         /**
-         * 相机快速旋转时冻结控制帧（检查模式）：角色保持当前走向，相机绕角色转；
-         * 松手后控制帧再以 MovingTurnRate 追上视角。关闭后等价于持续用视角转向。
+         * @brief 移动中大角度转身的朝向跟随速率（rad/s）。
+         *
+         * 单一 2.5 rad/s 下单按 W 甩视角 180° 要 1.26 s，手感是“转不动”。这里按朝向误差
+         * 分两档：小误差仍走 @c MovingTurnRateRadPerSec（相机微动不会晃），大误差走这个档位，
+         * 与 @c --no-mm 状态机的 6 rad/s 对齐；动画侧由 8 向连续层、inertialization、
+         * 步频加成与上身先导负责过渡，见 @c MovingTurnCadenceGain / @c MovingTurnUpperBodyLeadRad。
          */
-        bool FreezeControlWhileCameraSpins{true};
+        float FastMovingTurnRateRadPerSec{6.0F};
+        /** 朝向误差超过该值（rad）开始提速；0.35 rad ≈ 20°。 */
+        float FastTurnStartRad{0.35F};
+        /** 朝向误差达到该值（rad）用满速；1.05 rad ≈ 60°。 */
+        float FastTurnFullRad{1.05F};
+        /**
+         * @brief 快速转身时的播放速率加成上限（1 + gain）。
+         *
+         * 转身时步频加快、支撑相变短：同样的身体角速度需要更频繁地换脚，脚被身体拖着
+         * 扫过地面的距离随之减少。只调播放率，不改进位移（位移仍由输入速度积分）。
+         */
+        float MovingTurnCadenceGain{0.25F};
+        /** 转身时上身先导的最大偏航（rad）：移动转身与站立等待 Turn 片段期间，头胸先朝目标方向。 */
+        float MovingTurnUpperBodyLeadRad{0.2617994F};
+        /**
+         * @brief 相机角速度超过该值（rad/s）才冻结控制帧。
+         *
+         * 冻结是“相机比角色转得还快”时的检查模式：角色保持走向，相机绕角色观察。
+         * 旧实现写死 3 rad/s，而鼠标转 180° 的常用速度就在 3 rad/s 附近，正常转视角会
+         * 一直触发冻结，角色看起来“不跟着转”。现在按角色能力给：默认
+         * @c FastMovingTurnRateRadPerSec 的 1.2 倍，由 @ref MakeMoveConfig 计算。
+         */
+        float ControlFreezeRateRadPerSec{7.2F};
+        /** 相机快速旋转时冻结控制帧（检查模式，--camera-freeze）；默认关闭，转向连续。 */
+        bool FreezeControlWhileCameraSpins{false};
 
         /** --rm：位置由 RM 片段的 RootDelta 驱动，StepMovement 不再按输入速度积分。 */
         bool RootMotionDriven{false};
@@ -218,6 +295,11 @@ namespace Cbl::Demo::AnimationLab
         Anim::MotionRuntime MotionRuntime{};
         Anim::MotionQuery MotionQuery{};
         Anim::MotionReport MotionReport{};
+        /** 本次实际构建的场景；录制头与自检据此写入 scene 键。 */
+        LabScene SceneKind{LabScene::Flat};
+        /** 本次实际使用的转向速率覆盖；0 = 默认分档。录制头与自检据此写入 turn 键。 */
+        float MoveTurnRate{0.0F};
+        float FastTurnRate{0.0F};
         Anim::Pose DisplayPose{};
         std::array<std::int32_t, 5> UpperBodyJoints{
             Anim::InvalidJoint, Anim::InvalidJoint, Anim::InvalidJoint, Anim::InvalidJoint, Anim::InvalidJoint};
@@ -246,7 +328,7 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] Anim::RuntimeConfig MakeMotionConfig(bool InAllowDiagonal, bool InRootMotion) noexcept;
 
     /** 配置连续方向混合（8 段 Walk 循环）；MM 未就绪时返回 false。 */
-    [[nodiscard]] bool ConfigureContinuousLocomotion(LabApp& InOutApp, bool InEnabled);
+    [[nodiscard]] bool ConfigureContinuousLocomotion(LabApp& InOutApp, bool InEnabled, bool InVerbose = true);
 
     /** 清空 pivot 支撑脚状态。 */
     void ResetPivot(LabApp& InOutApp) noexcept;
