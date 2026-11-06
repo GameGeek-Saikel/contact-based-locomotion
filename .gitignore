@@ -7,6 +7,7 @@
 !/Build/lib
 !/Build/tools
 !/Build/*.ps1
+!/Build/*.bat
 !/Build/README.md
 /out/
 /cmake-build-*/
@@ -30,6 +31,8 @@
 *.tlog
 *.recipe
 *.stackdump
+__pycache__/
+*.pyc
 
 # ===== CMake =====
 CMakeCache.txt

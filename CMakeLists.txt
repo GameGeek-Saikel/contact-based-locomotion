@@ -54,7 +54,7 @@ option(CBL_DISABLE_RTTI "在内核目标上关闭 RTTI（手册 5.2）" ON)
 option(CBL_STRICT_FP "在内核目标上钉死浮点纪律：关闭 FMA 收缩与快速数学" ON)
 
 # ===== 第三方依赖地址 =====
-# 默认使用 HTTPS；受限网络下可用 Build/build.ps1 -SshGit 切到 SSH 地址。
+# 默认使用 HTTPS；受限网络下可用 Build\build.bat -SshGit 切到 SSH 地址。
 set(CBL_GOOGLETEST_REPOSITORY "https://github.com/google/googletest.git" CACHE STRING "GoogleTest 仓库地址")
 set(CBL_GOOGLETEST_TAG "v1.18.0" CACHE STRING "GoogleTest 版本标签")
 set(CBL_SDL3_REPOSITORY "https://github.com/libsdl-org/SDL.git" CACHE STRING "SDL3 仓库地址")

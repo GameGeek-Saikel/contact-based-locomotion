@@ -81,8 +81,11 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 Windows：
 
 ~~~cmd
-pwsh -NoProfile -File Build/cbl.ps1 -Task all
+Build\cbl.bat -Task all
 ~~~
+
+Windows 侧入口全部是批处理（不经过 PowerShell 执行策略，双击或任意 shell 都能跑）；
+源码模式扫描的规则实现是跨平台的 Python，CTest 在 Linux/macOS 上也跑它。细节见 `Build/README.md`。
 
 手动 CMake：
 
@@ -95,14 +98,14 @@ ctest --preset dev
 
 ## 运行 Demo
 
-双击 `Build\run-demo.ps1` 出现菜单，也可以直接指定模式：
+双击 `Build\run-demo.bat` 出现菜单，也可以直接指定模式：
 
 ~~~cmd
-Build\run-demo.ps1                            # 菜单：集成 / 纯动画 / 纯物理 / 自检
-Build\run-demo.ps1 -Mode animation            # 纯动画
-Build\run-demo.ps1 -Mode physics              # 纯物理（窗口）
-Build\run-demo.ps1 -Mode physics -Headless --frames 600 --hash-every 60
-Build\run-demo.ps1 -Check            # 6 项探针 + 截图，不开窗口
+Build\run-demo.bat                            # 菜单：集成 / 纯动画 / 纯物理 / 自检
+Build\run-demo.bat -Mode animation            # 纯动画
+Build\run-demo.bat -Mode physics              # 纯物理（窗口）
+Build\run-demo.bat -Mode physics -Headless --frames 600 --hash-every 60
+Build\run-demo.bat -Check            # 7 项探针 + 截图，不开窗口
 ~~~
 
 | 模式 | 内容 | 文档 |
@@ -111,7 +114,7 @@ Build\run-demo.ps1 -Check            # 6 项探针 + 截图，不开窗口
 | `animation` | UAL1/UAL2 Motion Matching、脚锁、地面重基 | [AnimationLab.md](Docs/Testing/AnimationLab.md) |
 | `physics` | 胶囊代理 + 接触求解；`--headless` 打印 `StateHash` | [PhysicsLab.md](Docs/Testing/PhysicsLab.md) |
 
-脚本化调用：`pwsh -NoProfile -File Build/cbl.ps1 -Task run -Mode animation`。
+脚本化调用：`Build\cbl.bat -Task run -Mode animation`。
 
 ## 接入
 
@@ -164,7 +167,7 @@ Build\run-demo.ps1 -Check            # 6 项探针 + 截图，不开窗口
 ## 测试
 
 ~~~cmd
-pwsh -NoProfile -File Build/cbl.ps1 -Task test
+Build\cbl.bat -Task test
 ~~~
 
 套件、验收矩阵与实测：[Docs/Testing.md](Docs/Testing.md)。

@@ -108,10 +108,10 @@ EQ infeasible residual=442.8 flags=0x4 iters=1024
 正常门禁命令仍为：
 
 ~~~cmd
-pwsh -File Build\cbl.ps1 -Task all
-Build/build-clang.ps1 -Action All
-pwsh -File Build/lint-source-patterns.ps1
-pwsh -File Build/format-check.ps1
+Build\cbl.bat -Task all
+Build\build-clang.bat -Action All
+Build\lint-source-patterns.bat
+Build\format-check.bat
 ~~~
 
 当前 DSH 沙箱下 Ninja 无法完成子进程（连 `cmd /c exit 0` 都挂起），因此本机验证用 CMake 生成的编译命令直接调用 `cl.exe`/`link.exe`；CMake 源列表已同步，需在正常 CI/终端重跑上述门禁确认。

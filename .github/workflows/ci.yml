@@ -13,7 +13,7 @@
 #   4. Windows 的 Demo 编译验证并入 tests 矩阵的 Windows 项，取消原先独立的 demo 作业
 #      （它重复跑了同一份全量测试）。Demo 未编译通过会直接让该项失败，覆盖不变。
 #   5. sanitizers 只在 PR / main / 每周 / 手动时跑（Debug 全量构建最贵）。
-# 修改本文件后请核对：Build/format-check.ps1、Build/lint-source-patterns.ps1 的路径与扩展名清单。
+# 修改本文件后请核对：Build\format-check.bat、Build/tools/lint_source_patterns.py 的路径与扩展名清单。
 
 # 动作版本按 Node 24 运行时要求维护（2026-07 最新：checkout v7.0.1、setup-python v7.0.0；
 # 使用滚动大版本标签 v7 以自动获得补丁，避免 Node 20 弃用告警）。
@@ -157,7 +157,7 @@ jobs:
     #
     # 格式化的权威配置是仓库根目录的 .clang-format；版本必须唯一，否则同一个文件
     # 在不同版本下会得到不同排版结果。本地基准是 LLVM 23.1.2 自带的 clang-format
-    # （Build/format-check.ps1），而 PyPI 只有 23.1.1、没有 23.1.2，因此 CI 固定
+    # （Build\format-check.bat），而 PyPI 只有 23.1.1、没有 23.1.2，因此 CI 固定
     # PyPI 的 clang-format==23.1.1。已本地验证：对当时受检的 123 个文件，23.1.1 与
     # 23.1.2 的 -output-replacements-xml 与完整排版输出均逐字节相同（SHA256 一致）；
     # 受检文件集此后随重构变化，重构完成后请按同一方法复核新增文件。
@@ -176,7 +176,7 @@ jobs:
 
       - name: Check formatting
         run: |
-          # 目录清单与扩展名清单必须与 Build/format-check.ps1、Build/lint-source-patterns.ps1
+          # 目录清单与扩展名清单必须与 Build\format-check.bat、Build/tools/lint_source_patterns.py
           # 逐字一致（三处任一改动都要同步）：只检查本仓自研源码（重构期间约 150 个）。
           # 上游源码不在仓库里（一律配置期拉取，见 Docs/Dependencies.md），因此无需排除目录。
           mapfile -t files < <(git ls-files 'Cbl' 'Animation' 'Bridge' 'Demo' 'Test' 'Benchmarks' | grep -E '\.(h|hpp|cpp|c)$')

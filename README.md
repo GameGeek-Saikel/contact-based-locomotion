@@ -81,13 +81,12 @@ Clone with Git LFS available; if `Demo/Assets/*.glb` came down as pointer text, 
 Windows:
 
 ~~~cmd
-pwsh -NoProfile -File Build/cbl.ps1 -Task all
+Build\cbl.bat -Task all
 ~~~
 
-`Build/cbl.ps1` 是统一入口：`-Task build|test|gate|format|lint|run`。所有入口都是 .ps1，仓库不提供 .cmd。
-
-入口脚本会在 Windows PowerShell 5.1 下自动用 `pwsh`（PowerShell 7）重新执行自身，所以双击或任意
-shell 调用都能跑；没有 pwsh 时退回 5.1。细节见 `Build/README.md`。
+`Build\cbl.bat` 是统一入口：`-Task build|test|gate|format|lint|run`。Windows 侧的入口全部是
+批处理，不经过 PowerShell 执行策略，双击或任意 shell 调用都能跑；源码模式扫描的规则实现是
+跨平台的 Python（`SourcePatterns` 在 Linux/macOS CI 上也跑它）。细节见 `Build/README.md`。
 
 Manual CMake (presets live in Build/):
 
@@ -100,14 +99,14 @@ ctest --preset dev
 
 ## Run the demo
 
-Double-click `Build\run-demo.ps1` for a menu, or pick a mode directly:
+Double-click `Build\run-demo.bat` for a menu, or pick a mode directly:
 
 ~~~cmd
-Build\run-demo.ps1                            # menu: integrated / animation / physics / check
-Build\run-demo.ps1 -Mode animation            # animation only
-Build\run-demo.ps1 -Mode physics              # physics only (window)
-Build\run-demo.ps1 -Mode physics -Headless --frames 600 --hash-every 60
-Build\run-demo.ps1 -Check            # 6 probes + screenshot, no window
+Build\run-demo.bat                            # menu: integrated / animation / physics / check
+Build\run-demo.bat -Mode animation            # animation only
+Build\run-demo.bat -Mode physics              # physics only (window)
+Build\run-demo.bat -Mode physics -Headless --frames 600 --hash-every 60
+Build\run-demo.bat -Check            # 7 probes + screenshot, no window
 ~~~
 
 | Mode | What runs | Doc |
@@ -116,7 +115,7 @@ Build\run-demo.ps1 -Check            # 6 probes + screenshot, no window
 | `animation` | UAL1/UAL2 Motion Matching, foot lock, ground rebase | [AnimationLab.md](Docs/Testing/AnimationLab.md) |
 | `physics` | Capsule proxy, contact solve; `--headless` prints `StateHash` | [PhysicsLab.md](Docs/Testing/PhysicsLab.md) |
 
-Scripted use: `pwsh -NoProfile -File Build/cbl.ps1 -Task run -Mode animation`.
+Scripted use: `Build\cbl.bat -Task run -Mode animation`.
 
 ## Integration
 
@@ -169,7 +168,7 @@ Full documentation index: [Docs/README.md](Docs/README.md).
 ## Testing
 
 ~~~cmd
-pwsh -NoProfile -File Build/cbl.ps1 -Task test
+Build\cbl.bat -Task test
 ~~~
 
 Suite list, acceptance matrix, and measured results: [Docs/Testing.md](Docs/Testing.md).

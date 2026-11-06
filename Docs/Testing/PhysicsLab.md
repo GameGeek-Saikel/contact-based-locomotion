@@ -53,20 +53,20 @@ cmake --build Build/out/physics-only --target CBLPhysicsLab
 默认打开可视化窗口：
 
 ~~~cmd
-pwsh -File Build/cbl.ps1 -Task run -Mode physics
+Build\cbl.bat -Task run -Mode physics
 ~~~
 
 指定场景：
 
 ~~~cmd
-pwsh -File Build/cbl.ps1 -Task run -Mode physics --scenario walk
-pwsh -File Build/cbl.ps1 -Task run -Mode physics --scenario stairs
+Build\cbl.bat -Task run -Mode physics --scenario walk
+Build\cbl.bat -Task run -Mode physics --scenario stairs
 ~~~
 
 headless：
 
 ~~~cmd
-pwsh -File Build/cbl.ps1 -Task run -Mode physics --headless --scenario walk --frames 600 --hash-every 60
+Build\cbl.bat -Task run -Mode physics --headless --scenario walk --frames 600 --hash-every 60
 ~~~
 
 直接运行：

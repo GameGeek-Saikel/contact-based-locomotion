@@ -26,7 +26,7 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
 $Exe = Join-Path $RepoRoot 'Build/out/dev/Demo/CBLDemo.exe'
 if (-not (Test-Path -LiteralPath $Exe)) {
-    throw "CBLDemo.exe not found: $Exe（先执行 pwsh -File Build/cbl.ps1 -Task all）"
+    throw "CBLDemo.exe not found: $Exe（先执行 Build\cbl.bat -Task all）"
 }
 
 $Modes = if ($Mode -eq 'both') { @('mm', 'sm') } else { @($Mode) }

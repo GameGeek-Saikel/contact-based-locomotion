@@ -287,30 +287,18 @@ function(cbl_add_kernel_constraint_check InTarget)
         set_tests_properties(KernelConstraints PROPERTIES LABELS "kernel;constraints")
 
         # 源码模式扫描：本地可执行的静态守卫清单（[[nodiscard]] void、死常量，见
-        # Build/lint-source-patterns.ps1）。编译侧本地还有 Build/build-clang.ps1（clang-cl + GNU 严格集）；
-        # 这条与 KernelConstraints 一起把"本地过、CI 炸"的静态盲区前移。CI 三个系统的 runner 都自带 pwsh。
+        # Build/tools/lint_source_patterns.py）。编译侧本地还有 Build\build-clang.bat（clang-cl + GNU 严格集）；
+        # 这条与 KernelConstraints 一起把"本地过、CI 炸"的静态盲区前移。
         #
-        # 运行时优先 pwsh（PowerShell 7）：启动快、跨平台同源。脚本本身不依赖 PS7 专属语法，
-        # 因此没有 pwsh 的机器退回系统自带的 powershell.exe 也能跑（CI 三个系统的 runner 都自带 pwsh）。
-        # 变量名带版本后缀是有意的：旧缓存里可能存着另一条路径，换名可避免复用。
-        if(DEFINED CBL_PWSH_EXECUTABLE AND NOT EXISTS "${CBL_PWSH_EXECUTABLE}")
-            unset(CBL_PWSH_EXECUTABLE CACHE)
-        endif()
-        if(DEFINED CBL_PWSH7_EXECUTABLE AND NOT EXISTS "${CBL_PWSH7_EXECUTABLE}")
-            unset(CBL_PWSH7_EXECUTABLE CACHE)
-        endif()
-        find_program(CBL_PWSH7_EXECUTABLE NAMES pwsh)
-        if(NOT CBL_PWSH7_EXECUTABLE)
-            find_program(CBL_PWSH7_EXECUTABLE NAMES powershell
-                PATHS "$ENV{SystemRoot}/System32/WindowsPowerShell/v1.0" NO_DEFAULT_PATH)
-        endif()
-        if(NOT CBL_PWSH7_EXECUTABLE OR NOT EXISTS "${CBL_PWSH7_EXECUTABLE}")
-            message(FATAL_ERROR "未找到 pwsh/powershell：SourcePatterns 源码模式门禁无法注册。"
-                " 安装 PowerShell 7（winget install --id Microsoft.PowerShell），或用 -DCBL_BUILD_TESTS=OFF 关闭测试注册。")
+        # 规则实现用 Python，而不是批处理或 PowerShell：SourcePatterns 是 CTest，Ubuntu/macOS 上也要跑，
+        # cmd 只存在于 Windows；Python 3 是跨平台、且构建早已依赖的运行时（glad 生成由它驱动）。
+        find_package(Python3 COMPONENTS Interpreter)
+        if(NOT Python3_Interpreter_FOUND)
+            message(FATAL_ERROR "未找到 Python 3：SourcePatterns 源码模式门禁无法注册。"
+                " 安装 Python 3，或用 -DCBL_BUILD_TESTS=OFF 关闭测试注册。")
         endif()
         add_test(NAME SourcePatterns
-            COMMAND "${CBL_PWSH7_EXECUTABLE}" -NoProfile -ExecutionPolicy Bypass
-                -File "${CBL_BUILD_DIR}/lint-source-patterns.ps1"
+            COMMAND "${Python3_EXECUTABLE}" "${CBL_BUILD_DIR}/tools/lint_source_patterns.py"
                 -Root "${CMAKE_SOURCE_DIR}"
         )
         set_tests_properties(SourcePatterns PROPERTIES LABELS "kernel;constraints")

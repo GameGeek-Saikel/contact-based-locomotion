@@ -5,18 +5,18 @@
 ## 构建
 
 ~~~cmd
-pwsh -NoProfile -File Build/cbl.ps1 -Task all          # 配置 + 构建 + 测试（MSVC 门禁）
-pwsh -NoProfile -File Build/cbl.ps1 -Task gate         # clang-cl 严格告警门禁
-pwsh -NoProfile -File Build/cbl.ps1 -Task format -Fix  # 就地格式化
-pwsh -NoProfile -File Build/cbl.ps1 -Task lint         # 源码模式扫描
-pwsh -NoProfile -File Build/cbl.ps1 -Task run               # 构建并启动集成 Demo
-pwsh -NoProfile -File Build/cbl.ps1 -Task run -Mode physics --scenario walk
-pwsh -NoProfile -File Build/cbl.ps1 -Task run -Mode animation
+Build\cbl.bat -Task all          # 配置 + 构建 + 测试（MSVC 门禁）
+Build\cbl.bat -Task gate         # clang-cl 严格告警门禁
+Build\cbl.bat -Task format -Fix  # 就地格式化
+Build\cbl.bat -Task lint         # 源码模式扫描
+Build\cbl.bat -Task run               # 构建并启动集成 Demo
+Build\cbl.bat -Task run -Mode physics --scenario walk
+Build\cbl.bat -Task run -Mode animation
 ~~~
 
-`cbl.ps1` 只是任务分发：真正的构建逻辑仍在 `build.ps1` / `build-clang.ps1` 里，
-旧命令继续可用。四道门禁共用的工具链解析、git 非交互与网络预检在
-`Build/lib/CblToolchain.ps1`，避免"改一处、另一处漂移"。
+`cbl.bat` 只是任务分发：真正的构建逻辑在 `build.bat` / `build-clang.bat` 里，
+也可以直接调用它们。四道门禁共用的工具链解析、git 非交互与网络预检在
+`Build\lib\CblToolchain.bat`，避免"改一处、另一处漂移"。
 
 CMake 预设（预置文件在 `Build/`，因此必须在 `Build/` 下执行）：
 
