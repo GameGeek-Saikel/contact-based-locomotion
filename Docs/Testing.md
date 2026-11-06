@@ -69,7 +69,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | 权威 | 仲裁规则、顺序独立 |
 | 宿主 | 探针、扫掠、快照、端到端约束 |
 | 动画接口 | `AnimGaitState`、1 tick 闩锁、脚滑比、MotionReport 桥接 |
-| 动画运行时 | 36 维数据库、InPlaceFacing、AABB/BruteForce、环境罚、RequiredTags、inertialization/过渡权重、脚锁、地面重基、根账本、checkpoint 回放、30/60 调度 |
+| 动画运行时 | 57 维数据库、轨迹预测、InPlaceFacing、AABB/BruteForce、环境罚、RequiredTags、inertialization/过渡权重、脚锁、地面重基、根账本、checkpoint 回放、30/60 调度 |
 | 健壮性边界 | 快照头被写坏时按空段返回（不越界）、非有限输入不得进入被动通道、各向异性主轴表按元素数解释、脚滑标志互斥位 |
 | 数据 | LDF 校验与二进制往返、.cblmm 数据库往返 |
 

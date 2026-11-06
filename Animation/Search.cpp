@@ -88,13 +88,13 @@ namespace Cbl::Anim
             {
                 direction = Normalize(position);
             }
-            features.Values[(sample * 2U) + 0U] = position.X;
-            features.Values[(sample * 2U) + 1U] = position.Y;
-            features.Values[6U + (sample * 2U) + 0U] = direction.X;
-            features.Values[6U + (sample * 2U) + 1U] = direction.Y;
-            features.Values[27U + (sample * 3U) + 0U] = position.X;
-            features.Values[27U + (sample * 3U) + 1U] = position.Y;
-            features.Values[27U + (sample * 3U) + 2U] = features.BodyHeight;
+            features.Values[TrajectoryPositionFeatureOffset + (sample * 2U) + 0U] = position.X;
+            features.Values[TrajectoryPositionFeatureOffset + (sample * 2U) + 1U] = position.Y;
+            features.Values[TrajectoryDirectionFeatureOffset + (sample * 2U) + 0U] = direction.X;
+            features.Values[TrajectoryDirectionFeatureOffset + (sample * 2U) + 1U] = direction.Y;
+            features.Values[EnvironmentFeatureOffset + (sample * 3U) + 0U] = position.X;
+            features.Values[EnvironmentFeatureOffset + (sample * 3U) + 1U] = position.Y;
+            features.Values[EnvironmentFeatureOffset + (sample * 3U) + 2U] = features.BodyHeight;
         }
 
         const Pose* latest{InHistory.Latest()};
@@ -116,7 +116,7 @@ namespace Cbl::Anim
             const Vec3 position{FootReference(*latest, foot)};
             const Vec3 prior{FootReference(*previous, foot)};
             const Vec3 velocity{(position - prior) * (1.0F / delta)};
-            const std::uint32_t base{12U + (footIndex * 6U)};
+            const std::uint32_t base{FootFeatureOffset + (footIndex * 6U)};
             features.Values[base + 0U] = position.X;
             features.Values[base + 1U] = position.Y;
             features.Values[base + 2U] = position.Z;
@@ -132,9 +132,9 @@ namespace Cbl::Anim
             const Vec3 position{latest->JointPosition(hip)};
             const Vec3 prior{previous->JointPosition(hip)};
             const Vec3 velocity{(position - prior) * (1.0F / delta)};
-            features.Values[24U] = velocity.X;
-            features.Values[25U] = velocity.Y;
-            features.Values[26U] = velocity.Z;
+            features.Values[HipFeatureOffset + 0U] = velocity.X;
+            features.Values[HipFeatureOffset + 1U] = velocity.Y;
+            features.Values[HipFeatureOffset + 2U] = velocity.Z;
         }
         return features;
     }
@@ -340,7 +340,9 @@ namespace Cbl::Anim
         float penalty{0.0F};
         for (std::uint32_t sample{0U}; sample < TrajectorySampleCount; ++sample)
         {
-            const Vec3 local{frame->Features[(sample * 2U)], 0.0F, frame->Features[(sample * 2U) + 1U]};
+            const Vec3 local{frame->Features[TrajectoryPositionFeatureOffset + (sample * 2U)],
+                             0.0F,
+                             frame->Features[TrajectoryPositionFeatureOffset + (sample * 2U) + 1U]};
             const Vec3 world{InQuery.Position + RotateYaw(InQuery.Yaw, local)};
             const float top{InQuery.Position.Y + frame->BodyHeight};
             const float bottom{InQuery.Position.Y};
@@ -355,7 +357,7 @@ namespace Cbl::Anim
                 if (normalizedDistance < 2.0F)
                 {
                     const float proximity{2.0F - normalizedDistance};
-                    const float sampleWeight{(sample == 2U) ? 1.5F : 1.0F};
+                    const float sampleWeight{(sample + 1U == TrajectorySampleCount) ? 1.5F : 1.0F};
                     penalty += sampleWeight * proximity * proximity * InConfig.EnvironmentWeight;
                 }
                 if ((proxy.HeightMax > proxy.HeightMin) && (bottom < proxy.HeightMax) && (top > proxy.HeightMin))
@@ -388,31 +390,37 @@ namespace Cbl::Anim
             return 0.0F;
         }
 
-        // 有界长时程：用查询 0.2/0.4/0.6 s 的最后一段速度外推 0.8/1.0/1.2 s，
-        // 再沿候选片段累计 root delta，比较同一局部坐标系下的未来轨迹。
+        // 有界长时程：用查询最后两段的外推速度继续推 T + k·ΔT，再沿候选片段累计
+        // root delta，比较同一局部坐标系下的未来轨迹。采样时刻与间隔来自数据库，
+        // 不再硬编码 0.8/1.0/1.2 s——轨迹段数或时长改动时这里自动跟随。
         // 这不是完整递归 beam，但它使用候选未来帧而不是只比较当前方向。
-        const Vec2 query0{InQueryFeatures.Values[0], InQueryFeatures.Values[1]};
-        const Vec2 query1{InQueryFeatures.Values[2], InQueryFeatures.Values[3]};
-        const Vec2 query2{InQueryFeatures.Values[4], InQueryFeatures.Values[5]};
-        (void)query0;
-        const Vec2 step{query2 - query1};
+        const std::uint32_t lastIndex{TrajectorySampleCount - 1U};
+        const std::uint32_t previousIndex{TrajectorySampleCount - 2U};
+        const Vec2 queryLast{InQueryFeatures.Values[TrajectoryPositionFeatureOffset + (lastIndex * 2U)],
+                             InQueryFeatures.Values[TrajectoryPositionFeatureOffset + (lastIndex * 2U) + 1U]};
+        const Vec2 queryPrevious{InQueryFeatures.Values[TrajectoryPositionFeatureOffset + (previousIndex * 2U)],
+                                 InQueryFeatures.Values[TrajectoryPositionFeatureOffset + (previousIndex * 2U) + 1U]};
+        const Vec2 step{queryLast - queryPrevious};
+        const float sampleInterval{
+            std::max(1.0e-3F, InDatabase.TrajectoryTimes[lastIndex] - InDatabase.TrajectoryTimes[previousIndex])};
         const ClipInfo& clip{InDatabase.Clips[frame->ClipIndex]};
         const float frameYaw{YawFromDirection(Rotate(frame->RootRotation, Vec3{0.0F, 0.0F, 1.0F}))};
         const std::uint32_t depth{std::min(std::max(1U, InConfig.LongHorizonDepth), 6U)};
-        // 三个 horizon 的步数分别是 0.8/1.0/1.2 s 对应的帧数，后者是前者的前缀和。
-        // 旧写法为每个 horizon 从头累加（48+60+72 = 180 次 Vec3 加法/帧）；这里只累加
-        // 到最大步数并在各 horizon 的边界取快照——累加顺序不变，结果逐位相同。
+        // 各 horizon 的步数是对应时刻的帧数；窗口和按前缀和取，累加顺序与逐帧相同。
         std::array<std::uint32_t, 6U> horizonSteps{};
         for (std::uint32_t horizon{0U}; horizon < depth; ++horizon)
         {
-            const float time{0.8F + (0.2F * static_cast<float>(horizon))};
+            const float time{InDatabase.TrajectoryTimes[lastIndex] +
+                             (sampleInterval * static_cast<float>(horizon + 1U))};
             horizonSteps[horizon] = static_cast<std::uint32_t>(std::max(1.0F, std::round(time * InDatabase.FrameRate)));
         }
-        const float stdX{std::max(FeatureStdDevFloor(0U), InDatabase.Normalization.StdDev[0])};
-        const float stdZ{std::max(FeatureStdDevFloor(1U), InDatabase.Normalization.StdDev[1])};
+        const float stdX{std::max(FeatureStdDevFloor(TrajectoryPositionFeatureOffset),
+                                  InDatabase.Normalization.StdDev[TrajectoryPositionFeatureOffset])};
+        const float stdZ{std::max(FeatureStdDevFloor(TrajectoryPositionFeatureOffset + 1U),
+                                  InDatabase.Normalization.StdDev[TrajectoryPositionFeatureOffset + 1U])};
         const Quat inverseYaw{FromAxisAngle(UpAxis, -frameYaw)};
-        // 前缀和解出窗口和：长时程在每次搜索里对每个候选帧都要 0.8/1.0/1.2 s 的
-        // root 累计（最大 108 次 Vec3 加法），逐帧累加会成为搜索的第一热点。
+        // 前缀和解出窗口和：长时程在每次搜索里对每个候选帧都要三个 horizon 的
+        // root 累计（默认最大 1.8 s ≈ 108 帧），逐帧累加会成为搜索的第一热点。
         const std::size_t clipIndex{frame->ClipIndex};
         const bool prefixUsable{
             (clipIndex < InDatabase.Clips.size()) &&
@@ -472,8 +480,8 @@ namespace Cbl::Anim
         for (std::uint32_t horizon{0U}; horizon < depth; ++horizon)
         {
             const Vec3 local{Rotate(inverseYaw, windowSum(horizonSteps[horizon]))};
-            const float expectedX{query2.X + (step.X * static_cast<float>(horizon + 1U))};
-            const float expectedZ{query2.Y + (step.Y * static_cast<float>(horizon + 1U))};
+            const float expectedX{queryLast.X + (step.X * static_cast<float>(horizon + 1U))};
+            const float expectedZ{queryLast.Y + (step.Y * static_cast<float>(horizon + 1U))};
             const float dx{(local.X - expectedX) / stdX};
             const float dz{(local.Z - expectedZ) / stdZ};
             cost += (dx * dx) + (dz * dz);
@@ -637,8 +645,15 @@ namespace Cbl::Anim
             // 用折扣未来代价选出当前应提交的候选。未来查询的轨迹按当前查询最后一段外推。
             const std::uint32_t depth{
                 std::min<std::uint32_t>(std::max<std::uint32_t>(1U, InConfig.LongHorizonDepth), 6U)};
-            const Vec2 query2{InQueryFeatures.Values[4], InQueryFeatures.Values[5]};
-            const Vec2 step{query2.X - InQueryFeatures.Values[2], query2.Y - InQueryFeatures.Values[3]};
+            const std::uint32_t lastIndex{TrajectorySampleCount - 1U};
+            const std::uint32_t previousIndex{TrajectorySampleCount - 2U};
+            const Vec2 queryLast{InQueryFeatures.Values[TrajectoryPositionFeatureOffset + (lastIndex * 2U)],
+                                 InQueryFeatures.Values[TrajectoryPositionFeatureOffset + (lastIndex * 2U) + 1U]};
+            const Vec2 step{
+                queryLast.X - InQueryFeatures.Values[TrajectoryPositionFeatureOffset + (previousIndex * 2U)],
+                queryLast.Y - InQueryFeatures.Values[TrajectoryPositionFeatureOffset + (previousIndex * 2U) + 1U]};
+            const float sampleInterval{
+                std::max(1.0e-3F, InDatabase.TrajectoryTimes[lastIndex] - InDatabase.TrajectoryTimes[previousIndex])};
             const Vec2 direction{Normalize(step)};
             const auto makeFuture = [&](std::uint32_t InHorizon, QueryFeatures& OutFeatures, MotionQuery& OutQuery)
             {
@@ -647,19 +662,19 @@ namespace Cbl::Anim
                 for (std::uint32_t sample{0U}; sample < TrajectorySampleCount; ++sample)
                 {
                     const float advance{static_cast<float>(InHorizon + 1U + sample)};
-                    const Vec2 position{query2.X + (step.X * advance), query2.Y + (step.Y * advance)};
-                    OutFeatures.Values[(sample * 2U) + 0U] = position.X;
-                    OutFeatures.Values[(sample * 2U) + 1U] = position.Y;
-                    OutFeatures.Values[6U + (sample * 2U) + 0U] = direction.X;
-                    OutFeatures.Values[6U + (sample * 2U) + 1U] = direction.Y;
-                    OutFeatures.Values[27U + (sample * 3U) + 0U] = position.X;
-                    OutFeatures.Values[27U + (sample * 3U) + 1U] = position.Y;
-                    OutFeatures.Values[27U + (sample * 3U) + 2U] = InQueryFeatures.BodyHeight;
+                    const Vec2 position{queryLast.X + (step.X * advance), queryLast.Y + (step.Y * advance)};
+                    OutFeatures.Values[TrajectoryPositionFeatureOffset + (sample * 2U) + 0U] = position.X;
+                    OutFeatures.Values[TrajectoryPositionFeatureOffset + (sample * 2U) + 1U] = position.Y;
+                    OutFeatures.Values[TrajectoryDirectionFeatureOffset + (sample * 2U) + 0U] = direction.X;
+                    OutFeatures.Values[TrajectoryDirectionFeatureOffset + (sample * 2U) + 1U] = direction.Y;
+                    OutFeatures.Values[EnvironmentFeatureOffset + (sample * 3U) + 0U] = position.X;
+                    OutFeatures.Values[EnvironmentFeatureOffset + (sample * 3U) + 1U] = position.Y;
+                    OutFeatures.Values[EnvironmentFeatureOffset + (sample * 3U) + 2U] = InQueryFeatures.BodyHeight;
                     OutQuery.Trajectory[sample].Position = position;
                     OutQuery.Trajectory[sample].Direction = direction;
                 }
-                OutQuery.Position = InQuery.Position + RotateYaw(InQuery.Yaw, Vec3{query2.X, 0.0F, query2.Y});
-                OutQuery.Velocity = Vec3{step.X / 0.2F, 0.0F, step.Y / 0.2F};
+                OutQuery.Position = InQuery.Position + RotateYaw(InQuery.Yaw, Vec3{queryLast.X, 0.0F, queryLast.Y});
+                OutQuery.Velocity = Vec3{step.X / sampleInterval, 0.0F, step.Y / sampleInterval};
                 OutQuery.Tick += static_cast<std::uint64_t>(InHorizon + 1U) * 12U;
             };
 

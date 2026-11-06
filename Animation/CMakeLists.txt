@@ -14,6 +14,7 @@ add_library(CBLAnimation STATIC
     Runtime.cpp
     Search.cpp
     Skeleton.cpp
+    Trajectory.cpp
 )
 add_library(CBL::Animation ALIAS CBLAnimation)
 set_target_properties(CBLAnimation PROPERTIES EXPORT_NAME Animation)

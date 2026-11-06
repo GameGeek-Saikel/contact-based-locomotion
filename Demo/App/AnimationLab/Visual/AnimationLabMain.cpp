@@ -746,8 +746,15 @@ namespace
     {
         const Scene::SurfaceHit ground{InCollision.RaycastDown(
             Math::Vec3{InOutState.Position.x, InOutState.Position.y + 1.0F, InOutState.Position.z}, 3.0F)};
-        if (!ground.HasHit || (ground.Point.y > (InOutState.Position.y + InConfig.StepHeightMeters)))
+        if (!ground.HasHit)
         {
+            return;
+        }
+        if (ground.Point.y > (InOutState.Position.y + InConfig.StepHeightMeters))
+        {
+            // 中心已经进入抬升面（坡体侧面/台沿）：退回水平位移，避免直接穿进坡体。
+            InOutState.Position.x = InPreviousPosition.x;
+            InOutState.Position.z = InPreviousPosition.z;
             return;
         }
 
@@ -773,6 +780,60 @@ namespace
             {
                 InOutState.Velocity.x -= downhill.x * uphillSpeed;
                 InOutState.Velocity.z -= downhill.z * uphillSpeed;
+            }
+        }
+
+        // 前缘探针：中心还在地面时，胶囊前半已经会插进陡坡。按半径提前截断，移动壳与
+        // 预测器用同一条规则；可行走坡不触发。只处理“前缘地面高于脚底”的上坡情形。
+        const Math::Vec3 stepDelta{
+            InOutState.Position.x - InPreviousPosition.x, 0.0F, InOutState.Position.z - InPreviousPosition.z};
+        const float stepLength{glm::length(stepDelta)};
+        if (stepLength > 1.0e-6F)
+        {
+            const Math::Vec3 forward{stepDelta / stepLength};
+            const Math::Vec3 aheadPosition{InOutState.Position.x + (forward.x * InConfig.RadiusMeters),
+                                           InOutState.Position.y,
+                                           InOutState.Position.z + (forward.z * InConfig.RadiusMeters)};
+            const Scene::SurfaceHit ahead{
+                InCollision.RaycastDown(Math::Vec3{aheadPosition.x, aheadPosition.y + 1.0F, aheadPosition.z}, 3.0F)};
+            if (ahead.HasHit && (ahead.Kind == Scene::SurfaceHitKind::Triangle) &&
+                (ahead.Point.y > (InOutState.Position.y + InConfig.StepHeightMeters)))
+            {
+                // 坡体侧面：前缘顶面高于台阶高，即使法线朝上也不能从侧面跨上去。
+                InOutState.Position.x = InPreviousPosition.x;
+                InOutState.Position.z = InPreviousPosition.z;
+                const float intoSlope{(InOutState.Velocity.x * forward.x) + (InOutState.Velocity.z * forward.z)};
+                if (intoSlope > 0.0F)
+                {
+                    InOutState.Velocity.x -= forward.x * intoSlope;
+                    InOutState.Velocity.z -= forward.z * intoSlope;
+                }
+                return;
+            }
+            if (ahead.HasHit && (ahead.Normal.y < InConfig.MaxWalkableSlopeCos) &&
+                (ahead.Point.y > (InOutState.Position.y + 0.02F)))
+            {
+                const float aheadHorizontalSquared{(ahead.Normal.x * ahead.Normal.x) +
+                                                   (ahead.Normal.z * ahead.Normal.z)};
+                if (aheadHorizontalSquared > 1.0e-6F)
+                {
+                    const float inverseHorizontal{1.0F / std::sqrt(aheadHorizontalSquared)};
+                    const Math::Vec3 downhill{
+                        ahead.Normal.x * inverseHorizontal, 0.0F, ahead.Normal.z * inverseHorizontal};
+                    const float uphillStep{((InOutState.Position.x - InPreviousPosition.x) * downhill.x) +
+                                           ((InOutState.Position.z - InPreviousPosition.z) * downhill.z)};
+                    if (uphillStep < 0.0F)
+                    {
+                        InOutState.Position.x -= downhill.x * uphillStep;
+                        InOutState.Position.z -= downhill.z * uphillStep;
+                    }
+                }
+                const float intoSlope{(InOutState.Velocity.x * forward.x) + (InOutState.Velocity.z * forward.z)};
+                if (intoSlope > 0.0F)
+                {
+                    InOutState.Velocity.x -= forward.x * intoSlope;
+                    InOutState.Velocity.z -= forward.z * intoSlope;
+                }
             }
         }
 
@@ -1474,7 +1535,46 @@ namespace
             ApproachAngle(InOutState.UpperBodyYaw, upperBodyTarget, upperBodyRate * InDeltaSeconds);
     }
 
-    void BuildMotionQuery(const LabApp& InApp,
+    /**
+     * @brief 预测器的地形查询：从脚底向上偏移后向下 trace 场景，返回高度与支撑法线。
+     *
+     * 预测器的 @c GroundProbe 是纯函数指针；场景对象只作为只读上下文传入，不进入动画层。
+     */
+    [[nodiscard]] Anim::TrajectoryGroundSample ProbeTrajectoryGround(const Anim::Vec3& InPosition,
+                                                                     const void* InUserData) noexcept
+    {
+        const auto* collision{static_cast<const Scene::SceneCollision*>(InUserData)};
+        if (collision == nullptr)
+        {
+            return Anim::TrajectoryGroundSample{};
+        }
+        const Scene::SurfaceHit hit{
+            collision->RaycastDown(Math::Vec3{InPosition.X, InPosition.Y + 1.5F, InPosition.Z}, 4.0F)};
+        Anim::TrajectoryGroundSample sample{};
+        if (hit.HasHit)
+        {
+            sample.HasHit = true;
+            sample.Height = hit.Point.y;
+            sample.Normal = Anim::Vec3{hit.Normal.x, hit.Normal.y, hit.Normal.z};
+            switch (hit.Kind)
+            {
+                case Scene::SurfaceHitKind::Ground:
+                    sample.Kind = Anim::TrajectoryGroundKind::Ground;
+                    break;
+                case Scene::SurfaceHitKind::Box:
+                    sample.Kind = Anim::TrajectoryGroundKind::Box;
+                    break;
+                case Scene::SurfaceHitKind::Triangle:
+                    sample.Kind = Anim::TrajectoryGroundKind::Triangle;
+                    break;
+                case Scene::SurfaceHitKind::None:
+                    break;
+            }
+        }
+        return sample;
+    }
+
+    void BuildMotionQuery(LabApp& InApp,
                           const Scene::SceneCollision& InCollision,
                           float InDeltaSeconds,
                           const LabMoveConfig& InConfig,
@@ -1618,74 +1718,72 @@ namespace
                 proxy.Confidence = 1.0F;
             });
 
-        // 思路参考 O3DE MotionMatching 的目标驱动轨迹预测；这里按本项目的
-        // 最小查询契约独立实现，未复制其源码。
-        //
-        // 轨迹必须预测“控制器实际做得到的运动”，不能拿输入意图当未来速度：
-        // 移动中速度方向受 MovingTurnRateRadPerSec 限速、速度大小受加减速限速。
-        // 旧实现用 DesiredVelocity（相机相对 wish）直接外推：相机快速甩到角色正面时
-        // 意图瞬间反 180°，而身体/速度还在原方向，查询轨迹整条朝后，搜索会用
-        // Walk_Bwd 这类反向片段去匹配。表现就是明明在前进/侧移却播倒退步态，并在
-        // 10 Hz 搜索下反复换片段（向后摔倒般的倾斜抖动）。
-        // 这里从当前速度出发，按同一组限速预测 0.2/0.4/0.6 s 的真实可达轨迹。
-        constexpr float FutureTimeRange{0.6F};
-        constexpr float RotationBias{6.0F};
-        constexpr float Times[Anim::TrajectorySampleCount]{0.2F, 0.4F, 0.6F};
+        // 前向预测：从当前速度出发，按与移动壳相同的加减速/转向限速预测 0.2–1.2 s，
+        // 再用同一条圆-盒规则截断/贴墙滑动。环境盒体只参与预测，不改变移动壳本身。
+        // 预测器在 Animation/Trajectory.h；这里只负责把状态、限速与场景盒体接进去。
+        const Anim::MotionDatabase& database{InApp.MotionRuntime.GetDatabase()};
+        constexpr std::uint32_t MaxPredictionObstacles{64U};
+        std::array<Anim::TrajectoryObstacle, MaxPredictionObstacles> obstacles{};
+        std::uint32_t obstacleCount{0U};
+        const float reach{(database.TrajectoryTimes[Anim::TrajectorySampleCount - 1U] * InConfig.MaxSpeedMps) + 2.0F};
+        InCollision.ForEachBox(
+            [&](const Math::Vec3& InMin, const Math::Vec3& InMax, Scene::SurfaceMaterial)
+            {
+                if (obstacleCount >= MaxPredictionObstacles)
+                {
+                    return;
+                }
+                const float closestX{std::clamp(InApp.Movement.Position.x, InMin.x, InMax.x)};
+                const float closestZ{std::clamp(InApp.Movement.Position.z, InMin.z, InMax.z)};
+                const float dx{InApp.Movement.Position.x - closestX};
+                const float dz{InApp.Movement.Position.z - closestZ};
+                if (((dx * dx) + (dz * dz)) > (reach * reach))
+                {
+                    return;
+                }
+                obstacles[obstacleCount++] = Anim::TrajectoryObstacle{Anim::Vec3{InMin.x, InMin.y, InMin.z},
+                                                                      Anim::Vec3{InMax.x, InMax.y, InMax.z}};
+            });
 
-        const Math::Vec3 wish{InApp.Movement.DesiredVelocity};
-        const float wishSpeed{glm::length(Math::Vec3{wish.x, 0.0F, wish.z})};
-        const bool hasWish{wishSpeed > 0.05F};
-        const Math::Vec3 currentVelocity{InApp.Movement.Velocity.x, 0.0F, InApp.Movement.Velocity.z};
-        const float currentSpeed{glm::length(currentVelocity)};
-        const float currentYaw{std::atan2(currentVelocity.x, currentVelocity.z)};
-        // 没有输入时沿当前速度滑行减速，wish 不能把方向拉回世界 +Z。
-        const float wishYaw{hasWish ? std::atan2(wish.x, wish.z)
-                                    : ((currentSpeed > 0.05F) ? currentYaw : InApp.Movement.Yaw)};
-        // 运动中从当前速度方向出发；静止起步时控制器按 MoveTowards 直接在 wish 方向加速，
-        // 所以预测起点也用 wish；完全无输入时保持身体朝向，只做减速。
-        const float velocityYaw{(currentSpeed > 0.05F) ? currentYaw : (hasWish ? wishYaw : InApp.Movement.Yaw)};
-        const float targetSpeed{hasWish ? InConfig.MaxSpeedMps : 0.0F};
-        // 关闭 steering 时速度方向不再受限速约束；此时查询与控制器一样瞬间跟意图。
-        const float turnRate{InConfig.EnableVelocitySteering ? InConfig.MovingTurnRateRadPerSec : 1.0e6F};
-        const float acceleration{hasWish ? InConfig.AccelerationMps2 : InConfig.DecelerationMps2};
-        const auto predictVelocity = [&](float InTime) noexcept
+        Anim::TrajectoryPredictionInput prediction{};
+        prediction.Position =
+            Anim::Vec3{InApp.Movement.Position.x, InApp.Movement.Position.y, InApp.Movement.Position.z};
+        prediction.Velocity =
+            Anim::Vec3{InApp.Movement.Velocity.x, InApp.Movement.Velocity.y, InApp.Movement.Velocity.z};
+        prediction.DesiredVelocity = Anim::Vec3{
+            InApp.Movement.DesiredVelocity.x, InApp.Movement.DesiredVelocity.y, InApp.Movement.DesiredVelocity.z};
+        prediction.Yaw = InApp.Movement.Yaw;
+        prediction.ControlYaw = InApp.Movement.ControlYaw;
+        prediction.Times = database.TrajectoryTimes;
+        prediction.MaxSpeedMps = InConfig.MaxSpeedMps;
+        prediction.AccelerationMps2 = InConfig.AccelerationMps2;
+        prediction.DecelerationMps2 = InConfig.DecelerationMps2;
+        // 关闭 steering 时查询与控制器一样瞬间跟意图；开启时用移动档的角速度。
+        prediction.TurnRateRadPerSec = InConfig.EnableVelocitySteering ? InConfig.MovingTurnRateRadPerSec : 1.0e6F;
+        prediction.CharacterRadiusMeters = InConfig.RadiusMeters;
+        prediction.CharacterHeightMeters = InConfig.HeightMeters;
+        prediction.StepHeightMeters = InConfig.StepHeightMeters;
+        // 目标驱动曲线：与 O3DE TrajectoryQuery 同思路，0.2–1.2 s 的位置弯向 wish；
+        // 90°/135° 以内的转向弯，接近 180° 的 S 后撤保持直线。
+        prediction.PositionBias = 2.0F;
+        prediction.MaxCurveAngleRadians = 2.0943951F;
+        prediction.GroundProbe = ProbeTrajectoryGround;
+        prediction.GroundUserData = &InCollision;
+        prediction.MaxWalkableSlopeCos = InConfig.MaxWalkableSlopeCos;
+        prediction.MaxFallSpeedMps = InConfig.MaxFallSpeedMps;
+        prediction.SlopeStandoffMeters = InConfig.RadiusMeters;
+        Anim::PredictTrajectory(prediction,
+                                std::span<const Anim::TrajectoryObstacle>(obstacles.data(), obstacleCount),
+                                InApp.LastPrediction);
+        OutQuery.Trajectory = InApp.LastPrediction.Samples;
+
+        // 迎面上墙/障碍：预测不再前进、末速度也归零，但输入仍按着。locomotion 查询会把
+        // 候选钉在 Walk 上，表现成贴墙原地踏步；这里改成 Idle-only，等预测重新畅通
+        // （转向或离开）后自然恢复移动。
+        if (InApp.LastPrediction.HeadOnBlocked && (InApp.LastPrediction.PredictedDistanceMeters < 0.10F))
         {
-            const float maxTurn{turnRate * InTime};
-            const float yaw{velocityYaw +
-                            std::clamp(std::remainder(wishYaw - velocityYaw, 6.2831853F), -maxTurn, maxTurn)};
-            const float speed{(targetSpeed >= currentSpeed)
-                                  ? std::min(targetSpeed, currentSpeed + (acceleration * InTime))
-                                  : std::max(targetSpeed, currentSpeed - (acceleration * InTime))};
-            return Math::Vec3{std::sin(yaw) * speed, 0.0F, std::cos(yaw) * speed};
-        };
-
-        // 方向特征跟控制帧：相机可以甩到任意角度，角色实际能做到的朝向变化仍受角速度限速。
-        const float targetYaw{InApp.Movement.ControlYaw};
-        const float targetYawDelta{std::remainder(targetYaw - InApp.Movement.Yaw, 6.2831853F)};
-
-        Math::Vec3 previousPosition{InApp.Movement.Position};
-        float previousTime{0.0F};
-        for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
-        {
-            const float time{Times[sample]};
-            const float normalized{std::clamp(time / FutureTimeRange, 0.0F, 1.0F)};
-            const float stepTime{time - previousTime};
-            // 用区间两端的可达速度做梯形积分；静止起步时从 0 平滑加速，
-            // 不会把 Idle 查询成满速，也不会在相机反转时预测反向位移。
-            previousPosition += (predictVelocity(previousTime) + predictVelocity(time)) * (0.5F * stepTime);
-            previousTime = time;
-
-            // 方向特征仍表示“未来朝向相对当前身体”，而不是未来位移方向：
-            // 侧移/后退时两者不同，数据库侧也是按朝向烘焙的。
-            const float rotationWeight{1.0F - std::pow(1.0F - normalized, RotationBias)};
-            const float sampleYaw{InApp.Movement.Yaw + (targetYawDelta * rotationWeight)};
-            const Math::Vec3 localPosition{RotateY(previousPosition - InApp.Movement.Position, -InApp.Movement.Yaw)};
-            const Math::Vec3 localDirection{
-                RotateY(Math::Vec3{std::sin(sampleYaw), 0.0F, std::cos(sampleYaw)}, -InApp.Movement.Yaw)};
-
-            OutQuery.Trajectory[sample].Time = time;
-            OutQuery.Trajectory[sample].Position = Anim::Vec2{localPosition.x, localPosition.z};
-            OutQuery.Trajectory[sample].Direction = Anim::Vec2{localDirection.x, localDirection.z};
+            OutQuery.Flags &= ~Anim::MotionQueryFlagLocomotion;
+            OutQuery.Flags |= Anim::MotionQueryFlagIdle;
         }
     }
 
@@ -1911,21 +2009,38 @@ namespace
     void DrawMotionTrajectory(Debug::DebugDraw& InOutDraw,
                               const Anim::MotionQuery& InQuery,
                               const Anim::MotionReport& InReport,
-                              const Anim::MotionDatabase& InDatabase) noexcept
+                              const Anim::MotionDatabase& InDatabase,
+                              const Anim::TrajectoryPredictionResult& InPrediction) noexcept
     {
         const Math::Vec3 origin{InQuery.Position.X, InQuery.Position.Y + 0.04F, InQuery.Position.Z};
         const glm::mat3 yawMatrix{glm::mat3_cast(glm::angleAxis(InQuery.Yaw, Math::Vec3{0.0F, 1.0F, 0.0F}))};
-        const auto toWorld = [&yawMatrix, &origin](float InX, float InZ)
-        { return origin + (yawMatrix * Math::Vec3{InX, 0.0F, InZ}); };
+        // 预测采样带地形高度：斜坡上把线段画在坡面之上，而不是埋进地面。
+        const auto toWorld = [&yawMatrix, &origin](float InX, float InZ, float InHeight)
+        {
+            const Math::Vec3 offset{yawMatrix * Math::Vec3{InX, 0.0F, InZ}};
+            return Math::Vec3{origin.x + offset.x, InHeight + 0.04F, origin.z + offset.z};
+        };
 
         constexpr Math::Vec3 QueryColor{0.15F, 0.85F, 1.0F};
+        constexpr Math::Vec3 ContactColor{1.0F, 0.24F, 0.18F};
         Math::Vec3 previous{origin};
+        bool firstContactDrawn{false};
         for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
         {
-            const Math::Vec3 point{
-                toWorld(InQuery.Trajectory[sample].Position.X, InQuery.Trajectory[sample].Position.Y)};
-            InOutDraw.AddArrow(previous, point, QueryColor, 0.05F);
-            InOutDraw.AddCross(point, 0.04F, QueryColor);
+            const Math::Vec3 point{toWorld(InQuery.Trajectory[sample].Position.X,
+                                           InQuery.Trajectory[sample].Position.Y,
+                                           InPrediction.SampleHeights[sample])};
+            // 接触段用红色：位置已被障碍物截断/沿墙滑动，不再是自由预测。
+            const bool contact{Anim::HasFlag(InPrediction.Flags[sample], Anim::TrajectorySampleFlag::Contact)};
+            const Math::Vec3 color{contact ? ContactColor : QueryColor};
+            InOutDraw.AddArrow(previous, point, color, contact ? 0.06F : 0.05F);
+            InOutDraw.AddCross(point, contact ? 0.065F : 0.04F, color);
+            if (contact && !firstContactDrawn)
+            {
+                // 首次接触加一根竖向标记，截图里能直接看出“预测在这里被挡住”。
+                InOutDraw.AddLine(point, point + Math::Vec3{0.0F, 0.30F, 0.0F}, ContactColor);
+                firstContactDrawn = true;
+            }
             previous = point;
         }
 
@@ -1935,8 +2050,8 @@ namespace
             previous = origin;
             for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
             {
-                const Math::Vec3 point{
-                    toWorld(frame->Features[(sample * 2U) + 0U], frame->Features[(sample * 2U) + 1U])};
+                const Math::Vec3 point{toWorld(
+                    frame->Features[(sample * 2U) + 0U], frame->Features[(sample * 2U) + 1U], InQuery.Position.Y)};
                 InOutDraw.AddArrow(previous, point, CandidateColor, 0.04F);
                 InOutDraw.AddCross(point, 0.035F, CandidateColor);
                 previous = point;
@@ -1985,6 +2100,7 @@ namespace
                     "  --no-rm-turn\n"
                     "  --scene flat|full|course (interactive default: course)\n"
                     "  --terrain-probe (walk every course zone; forces course when --scene is unset)\n"
+                    "  --prediction-probe (wall stop/slide + 0.45 m block; requires --mm)\n"
                     "  --diagonal (native 8-way Walk search; default)\n"
                     "  --no-diagonal (4-cardinal Walk search A/B)\n"
                     "  --seed N\n"
@@ -2221,6 +2337,11 @@ namespace
                     return false;
                 }
                 OutOptions.SceneSpecified = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--prediction-probe") == 0)
+            {
+                OutOptions.PredictionProbe = true;
                 continue;
             }
             if (std::strcmp(argument, "--terrain-probe") == 0)
@@ -5423,6 +5544,435 @@ namespace
         return ok;
     }
 
+    /** 一段预测探针的统计。 */
+    struct PredictionSegment
+    {
+        std::uint32_t ContactTicks{0U};
+        std::uint32_t HeadOnTicks{0U};
+        std::uint32_t IdleFlagTicks{0U};
+        std::uint32_t IdleClipTicks{0U};
+        std::uint32_t WalkClipTicks{0U};
+        float MinPredictedDistance{std::numeric_limits<float>::max()};
+        float LastPredictedDistance{0.0F};
+        float LastFreeDistance{0.0F};
+        float LastExitSpeed{0.0F};
+        float LastContactTime{-1.0F};
+        float LastSampleTime{0.0F};
+        float LastSampleHeight{0.0F};
+        float MaxSampleHeight{-std::numeric_limits<float>::max()};
+        /** 预测末段越过指定阻挡平面 X 的最大值（> 0 表示预测穿墙）。 */
+        float MaxOvershoot{0.0F};
+        bool LastHeadOnBlocked{false};
+        Math::Vec3 End{};
+    };
+
+    /**
+     * @brief 从入口按住 W（可选 +D）直行，逐 tick 采样预测轨迹的接触、速度与选中的片段。
+     *
+     * @param InBlockPlaneX 阻挡面 X；@c NaN 表示不检查“预测越过阻挡面”的穿透。
+     */
+    [[nodiscard]] PredictionSegment RunPredictionSegment(LabApp& InOutApp,
+                                                         Scene::Camera& InOutCamera,
+                                                         const Options& InOptions,
+                                                         const LabMoveConfig& InConfig,
+                                                         Math::Vec3 InEntry,
+                                                         float InYaw,
+                                                         std::uint32_t InTicks,
+                                                         bool InStrafeRight,
+                                                         float InBlockPlaneX) noexcept
+    {
+        PlaceOnCourse(InOutApp, InOutCamera, InEntry, InYaw, InOptions);
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        keys[SDL_SCANCODE_W] = true;
+        keys[SDL_SCANCODE_D] = InStrafeRight;
+
+        PredictionSegment segment{};
+        constexpr float FixedStep{1.0F / 60.0F};
+        for (std::uint32_t tick{0U}; tick < InTicks; ++tick)
+        {
+            TickLab(InOutApp,
+                    InOutApp.Scene.GetCollision(),
+                    InOutCamera,
+                    keys.data(),
+                    FixedStep,
+                    InConfig,
+                    InOptions.MotionMatching);
+            if (!(InOptions.MotionMatching && InOutApp.MotionMatchingReady))
+            {
+                InOutApp.Player.Evaluate(InOutApp.JointMatrices);
+            }
+
+            const Anim::TrajectoryPredictionResult& prediction{InOutApp.LastPrediction};
+            if (prediction.FirstContactTimeSeconds >= 0.0F)
+            {
+                ++segment.ContactTicks;
+                segment.LastContactTime = prediction.FirstContactTimeSeconds;
+            }
+            if (prediction.HeadOnBlocked)
+            {
+                ++segment.HeadOnTicks;
+            }
+            if ((InOutApp.MotionQuery.Flags & Anim::MotionQueryFlagIdle) != 0U)
+            {
+                ++segment.IdleFlagTicks;
+            }
+            segment.MinPredictedDistance = std::min(segment.MinPredictedDistance, prediction.PredictedDistanceMeters);
+            segment.LastPredictedDistance = prediction.PredictedDistanceMeters;
+            segment.LastFreeDistance = prediction.FreeDistanceMeters;
+            segment.LastExitSpeed = prediction.ExitSpeedMps;
+            segment.LastHeadOnBlocked = prediction.HeadOnBlocked;
+            segment.LastSampleTime = prediction.Samples[Anim::TrajectorySampleCount - 1U].Time;
+            segment.LastSampleHeight = prediction.SampleHeights[Anim::TrajectorySampleCount - 1U];
+            segment.MaxSampleHeight = std::max(segment.MaxSampleHeight, segment.LastSampleHeight);
+            if (std::isfinite(InBlockPlaneX))
+            {
+                const Math::Vec3 last{prediction.Samples[Anim::TrajectorySampleCount - 1U].Position.X,
+                                      0.0F,
+                                      prediction.Samples[Anim::TrajectorySampleCount - 1U].Position.Y};
+                const Math::Vec3 world{RotateY(last, InOutApp.Movement.Yaw)};
+                const float predictedX{InOutApp.Movement.Position.x + world.x};
+                segment.MaxOvershoot = std::max(segment.MaxOvershoot, predictedX - InBlockPlaneX);
+            }
+
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            const Anim::MotionReport& report{InOutApp.MotionReport};
+            if (report.SelectedClip < database.Clips.size())
+            {
+                const std::string& name{database.Clips[report.SelectedClip].Name};
+                if (name.find("Idle") != std::string::npos)
+                {
+                    ++segment.IdleClipTicks;
+                }
+                else if (name.find("Walk") != std::string::npos)
+                {
+                    ++segment.WalkClipTicks;
+                }
+            }
+
+            const Math::Vec3 position{InOutApp.Movement.Position};
+            InOutCamera.SetTarget({position.x, position.y + 1.0F, position.z});
+            segment.End = position;
+        }
+        return segment;
+    }
+
+    /**
+     * @brief 预测探针：1.2 s 前向可视距离、墙面截断、贴墙滑动与 0.45 m 台阶阻挡。
+     *
+     * 走真实 TickLab，因此同时验证宿主查询、Animation/Trajectory.h 与运行时 Idle 切换。
+     */
+    [[nodiscard]] bool RunPredictionProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        const Scene::CourseLayout& layout{Scene::GetCourseLayout()};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp.RootMotionDriven)};
+        Scene::Camera camera{};
+        std::uint32_t failures{0U};
+        const bool mmReady{InOptions.MotionMatching && InOutApp.MotionMatchingReady};
+        if (!mmReady)
+        {
+            std::printf("PREDICTION_PROBE FAIL motion matching not ready\n");
+            return false;
+        }
+
+        constexpr float HalfPi{1.5707963267948966F};
+        constexpr float Tolerance{0.03F};
+        const float faceX{layout.WallMinX - moveConfig.RadiusMeters};
+        const float noPlane{std::numeric_limits<float>::quiet_NaN()};
+
+        // 开阔地：末端采样必须仍到 1.2 s，且 1.2 s 的可见距离明显超过旧 0.6 s 契约。
+        {
+            const PredictionSegment run{RunPredictionSegment(
+                InOutApp, camera, InOptions, moveConfig, Math::Vec3{0.0F, 0.0F, 0.0F}, 0.0F, 90U, false, noPlane)};
+            const bool timeOk{std::fabs(run.LastSampleTime - 1.2F) < 1.0e-4F};
+            const bool reachOk{run.LastPredictedDistance > 1.25F};
+            const bool freeOk{(run.ContactTicks == 0U) && !run.LastHeadOnBlocked};
+            const bool pass{timeOk && reachOk && freeOk};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf("PREDICTION free lastTime=%.2f predicted=%.3f contact=%u headOn=%u %s\n",
+                        static_cast<double>(run.LastSampleTime),
+                        static_cast<double>(run.LastPredictedDistance),
+                        run.ContactTicks,
+                        run.LastHeadOnBlocked ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 墙面：预测被截面截断（不穿墙），贴住后仅允许 Idle，不再贴墙原地踏步。
+        {
+            const PredictionSegment run{RunPredictionSegment(InOutApp,
+                                                             camera,
+                                                             InOptions,
+                                                             moveConfig,
+                                                             Math::Vec3{layout.WallMinX - 1.2F, 0.0F, -14.0F},
+                                                             HalfPi,
+                                                             150U,
+                                                             false,
+                                                             faceX)};
+            const bool blocked{run.LastHeadOnBlocked};
+            const bool distanceOk{run.MinPredictedDistance < 0.10F};
+            const bool overshootOk{run.MaxOvershoot < Tolerance};
+            const bool idleOk{run.IdleFlagTicks > 20U};
+            const bool clipOk{run.IdleClipTicks > 10U};
+            const bool stopped{std::fabs(run.End.x - faceX) < 0.08F};
+            const bool pass{blocked && distanceOk && overshootOk && idleOk && clipOk && stopped};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf("PREDICTION wall predicted=%.3f free=%.3f contact=%u headOn=%u overshoot=%.3f "
+                        "idleFlag=%u idleClip=%u endX=%.3f faceX=%.2f %s\n",
+                        static_cast<double>(run.LastPredictedDistance),
+                        static_cast<double>(run.LastFreeDistance),
+                        run.ContactTicks,
+                        run.LastHeadOnBlocked ? 1U : 0U,
+                        static_cast<double>(run.MaxOvershoot),
+                        run.IdleFlagTicks,
+                        run.IdleClipTicks,
+                        static_cast<double>(run.End.x),
+                        static_cast<double>(faceX),
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 贴墙滑动：预测末端仍有切向速度，查询保持 Walk，不触发 Idle。
+        {
+            const PredictionSegment run{RunPredictionSegment(InOutApp,
+                                                             camera,
+                                                             InOptions,
+                                                             moveConfig,
+                                                             Math::Vec3{layout.WallMinX - 1.5F, 0.0F, -14.0F},
+                                                             HalfPi,
+                                                             180U,
+                                                             true,
+                                                             faceX)};
+            const bool contact{run.ContactTicks > 30U};
+            const bool moving{!run.LastHeadOnBlocked && (run.LastExitSpeed > 0.40F)};
+            const bool walked{run.WalkClipTicks > 60U};
+            const bool slid{std::fabs(run.End.z + 14.0F) > 0.80F};
+            const bool overshootOk{run.MaxOvershoot < 0.05F};
+            const bool pass{contact && moving && walked && slid && overshootOk};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf("PREDICTION slide contact=%u headOn=%u exit=%.2f walk=%u dz=%.2f overshoot=%.3f %s\n",
+                        run.ContactTicks,
+                        run.LastHeadOnBlocked ? 1U : 0U,
+                        static_cast<double>(run.LastExitSpeed),
+                        run.WalkClipTicks,
+                        static_cast<double>(run.End.z + 14.0F),
+                        static_cast<double>(run.MaxOvershoot),
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 低台阶不挡预测；0.45 m 台阶按墙截断。
+        {
+            const float stepFaceX{layout.StepCenterX[2U] - (layout.StepDepth * 0.5F) - moveConfig.RadiusMeters};
+            const PredictionSegment low{RunPredictionSegment(InOutApp,
+                                                             camera,
+                                                             InOptions,
+                                                             moveConfig,
+                                                             Math::Vec3{9.8F, 0.0F, layout.StepCenterZ},
+                                                             HalfPi,
+                                                             90U,
+                                                             false,
+                                                             noPlane)};
+            const PredictionSegment high{RunPredictionSegment(InOutApp,
+                                                              camera,
+                                                              InOptions,
+                                                              moveConfig,
+                                                              Math::Vec3{stepFaceX - 0.9F, 0.0F, layout.StepCenterZ},
+                                                              HalfPi,
+                                                              150U,
+                                                              false,
+                                                              stepFaceX)};
+            const bool lowPass{(low.ContactTicks == 0U) && !low.LastHeadOnBlocked};
+            const bool highBlocked{high.LastHeadOnBlocked};
+            const bool highDistance{high.MinPredictedDistance < 0.10F};
+            const bool highOvershoot{high.MaxOvershoot < Tolerance};
+            const bool highStopped{std::fabs(high.End.x - stepFaceX) < 0.08F};
+            const bool pass{lowPass && highBlocked && highDistance && highOvershoot && highStopped};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf("PREDICTION steps lowContact=%u highHeadOn=%u highPredicted=%.3f overshoot=%.3f "
+                        "endX=%.3f faceX=%.2f %s\n",
+                        low.ContactTicks,
+                        high.LastHeadOnBlocked ? 1U : 0U,
+                        static_cast<double>(high.LastPredictedDistance),
+                        static_cast<double>(high.MaxOvershoot),
+                        static_cast<double>(high.End.x),
+                        static_cast<double>(stepFaceX),
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 斜坡：50° 不可行走必须在坡脚截断预测；12° 可行走要跟着地面抬升，不能穿进坡体。
+        {
+            const Scene::CourseSlope& steep{layout.Slopes[3U]};
+            const PredictionSegment blocked{RunPredictionSegment(InOutApp,
+                                                                 camera,
+                                                                 InOptions,
+                                                                 moveConfig,
+                                                                 Math::Vec3{4.0F, 0.0F, steep.CenterZ},
+                                                                 HalfPi,
+                                                                 240U,
+                                                                 false,
+                                                                 layout.SlopeStartX)};
+            const bool contact{blocked.ContactTicks > 20U};
+            const bool blockedOk{blocked.LastHeadOnBlocked};
+            const bool distanceOk{blocked.MinPredictedDistance < 0.10F};
+            const bool overshootOk{blocked.MaxOvershoot < 0.05F};
+            const bool idleOk{blocked.IdleFlagTicks > 10U};
+            const bool footOk{blocked.End.x <= (layout.SlopeStartX + 0.12F)};
+            // 移动壳的前缘探针按半径提前停：中心应留在坡脚前，胶囊前半不插进坡面。
+            const bool standoffOk{blocked.End.x <= (layout.SlopeStartX - 0.15F)};
+            const bool pass{contact && blockedOk && distanceOk && overshootOk && idleOk && footOk && standoffOk};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf("PREDICTION slope50 contact=%u headOn=%u predicted=%.3f overshoot=%.3f idle=%u "
+                        "endX=%.3f slopeX=%.2f %s\n",
+                        blocked.ContactTicks,
+                        blocked.LastHeadOnBlocked ? 1U : 0U,
+                        static_cast<double>(blocked.LastPredictedDistance),
+                        static_cast<double>(blocked.MaxOvershoot),
+                        blocked.IdleFlagTicks,
+                        static_cast<double>(blocked.End.x),
+                        static_cast<double>(layout.SlopeStartX),
+                        pass ? "PASS" : "FAIL");
+
+            const Scene::CourseSlope& gentle{layout.Slopes[0U]};
+            const PredictionSegment climb{RunPredictionSegment(InOutApp,
+                                                               camera,
+                                                               InOptions,
+                                                               moveConfig,
+                                                               Math::Vec3{4.0F, 0.0F, gentle.CenterZ},
+                                                               HalfPi,
+                                                               240U,
+                                                               false,
+                                                               noPlane)};
+            const bool freeContact{climb.ContactTicks == 0U};
+            const bool notBlocked{!climb.LastHeadOnBlocked};
+            const bool lifted{climb.MaxSampleHeight > 0.40F};
+            const bool climbed{climb.End.x > (layout.SlopeStartX + 1.0F)};
+            const bool climbPass{freeContact && notBlocked && lifted && climbed};
+            if (!climbPass)
+            {
+                ++failures;
+            }
+            std::printf("PREDICTION slope12 contact=%u headOn=%u endX=%.3f sampleH=%.2f %s\n",
+                        climb.ContactTicks,
+                        climb.LastHeadOnBlocked ? 1U : 0U,
+                        static_cast<double>(climb.End.x),
+                        static_cast<double>(climb.MaxSampleHeight),
+                        climbPass ? "PASS" : "FAIL");
+        }
+
+        // 坡体侧面：从 -Z 侧走进 12° 坡的侧缘（避开相邻坡带），前缘探针必须把中心
+        // 挡在侧缘外，而不是穿进去。坡顶在该 x 处高于台阶高，但法线仍是可行走坡。
+        {
+            const Scene::CourseSlope& slope{layout.Slopes[0U]};
+            const float sideZ{slope.CenterZ - slope.HalfWidth};
+            const PredictionSegment run{RunPredictionSegment(InOutApp,
+                                                             camera,
+                                                             InOptions,
+                                                             moveConfig,
+                                                             Math::Vec3{layout.SlopeStartX + 2.0F, 0.0F, sideZ - 0.50F},
+                                                             0.0F,
+                                                             240U,
+                                                             false,
+                                                             noPlane)};
+            const bool contact{run.ContactTicks > 20U};
+            const bool blocked{run.LastHeadOnBlocked};
+            const bool stopped{(run.End.z < (sideZ - 0.15F)) && (run.End.z > (sideZ - 0.50F))};
+            const bool idle{run.IdleFlagTicks > 10U};
+            const bool pass{contact && blocked && stopped && idle};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf("PREDICTION slope_side contact=%u headOn=%u endZ=%.3f sideZ=%.2f idle=%u %s\n",
+                        run.ContactTicks,
+                        run.LastHeadOnBlocked ? 1U : 0U,
+                        static_cast<double>(run.End.z),
+                        static_cast<double>(sideZ),
+                        run.IdleFlagTicks,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 转向曲线：先按住 W 建立速度，再切到纯侧移 A。预测应在切换后弯向新目标，
+        // 而不是继续沿原速度画直线；直行段作为近零曲率基线。
+        {
+            PlaceOnCourse(InOutApp, camera, Math::Vec3{0.0F, 0.0F, 0.0F}, 0.0F, InOptions);
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_W] = true;
+            constexpr float FixedStep{1.0F / 60.0F};
+            const auto curvatureOf = [](const Anim::TrajectoryPredictionResult& InPrediction) noexcept
+            {
+                const Anim::TrajectorySample& first{InPrediction.Samples[0U]};
+                const Anim::TrajectorySample& last{InPrediction.Samples[Anim::TrajectorySampleCount - 1U]};
+                const Anim::TrajectorySample& previous{InPrediction.Samples[Anim::TrajectorySampleCount - 2U]};
+                const float ax{first.Position.X};
+                const float az{first.Position.Y};
+                const float bx{last.Position.X - previous.Position.X};
+                const float bz{last.Position.Y - previous.Position.Y};
+                const float aLength{std::sqrt((ax * ax) + (az * az))};
+                const float bLength{std::sqrt((bx * bx) + (bz * bz))};
+                if ((aLength < 1.0e-4F) || (bLength < 1.0e-4F))
+                {
+                    return 0.0F;
+                }
+                const float cross{(ax * bz) - (az * bx)};
+                const float dot{(ax * bx) + (az * bz)};
+                return std::fabs(std::atan2(cross, dot));
+            };
+            float baseline{0.0F};
+            float peak{0.0F};
+            for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+            {
+                TickLab(InOutApp,
+                        InOutApp.Scene.GetCollision(),
+                        camera,
+                        keys.data(),
+                        FixedStep,
+                        moveConfig,
+                        InOptions.MotionMatching);
+                baseline = std::max(baseline, curvatureOf(InOutApp.LastPrediction));
+            }
+            keys[SDL_SCANCODE_W] = false;
+            keys[SDL_SCANCODE_A] = true;
+            for (std::uint32_t tick{0U}; tick < 30U; ++tick)
+            {
+                TickLab(InOutApp,
+                        InOutApp.Scene.GetCollision(),
+                        camera,
+                        keys.data(),
+                        FixedStep,
+                        moveConfig,
+                        InOptions.MotionMatching);
+                peak = std::max(peak, curvatureOf(InOutApp.LastPrediction));
+            }
+            const bool baselineOk{baseline < 0.05F};
+            const bool curved{peak > 0.20F};
+            const bool pass{baselineOk && curved};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf("PREDICTION curve baseline=%.3f peak=%.3f %s\n",
+                        static_cast<double>(baseline),
+                        static_cast<double>(peak),
+                        pass ? "PASS" : "FAIL");
+        }
+
+        const bool ok{failures == 0U};
+        std::printf("PREDICTION_PROBE %s failures=%u\n", ok ? "OK" : "FAIL", failures);
+        return ok;
+    }
+
     /**
      * @brief 让 --spawn 落在地形表面上。
      *
@@ -5752,14 +6302,29 @@ namespace Cbl::Demo
         gCameraFreeze = options.CameraFreeze;
         gMoveTurnRate = options.MoveTurnRate;
         gFastTurnRate = options.FastTurnRate;
-        if (options.TerrainProbe && !options.SceneSpecified)
+        if ((options.TerrainProbe || options.PredictionProbe) && !options.SceneSpecified)
         {
-            // 地形探针只对 course 有意义；未显式指定场景时自动切过去。
+            // 两个探针都按测试地形的墙/台阶读数；未显式指定场景时自动切过去。
             options.Scene = LabScene::Course;
         }
         if (options.TerrainProbe && (options.Scene != LabScene::Course))
         {
             std::fprintf(stderr, "--terrain-probe requires --scene course\n");
+            return 2;
+        }
+        if (options.PredictionProbe && (options.Scene != LabScene::Course))
+        {
+            std::fprintf(stderr, "--prediction-probe requires --scene course\n");
+            return 2;
+        }
+        if (options.PredictionProbe && !options.MotionMatching)
+        {
+            std::fprintf(stderr, "--prediction-probe requires motion matching\n");
+            return 2;
+        }
+        if (options.PredictionProbe && options.RootMotionAssets)
+        {
+            std::fprintf(stderr, "--prediction-probe requires input-driven movement (do not pass --rm)\n");
             return 2;
         }
         if (options.TerrainProbe && options.RootMotionAssets)
@@ -5825,6 +6390,10 @@ namespace Cbl::Demo
         if (options.TerrainProbe)
         {
             return RunTerrainProbe(app, options) ? 0 : 3;
+        }
+        if (options.PredictionProbe)
+        {
+            return RunPredictionProbe(app, options) ? 0 : 3;
         }
         if (options.Monkey)
         {
@@ -6224,17 +6793,37 @@ namespace Cbl::Demo
                 const float controlView{std::remainder(app.Movement.ControlYaw - viewYaw, 6.2831853F) * 57.2957795F};
                 const float velocityYaw{std::atan2(app.Movement.Velocity.x, app.Movement.Velocity.z)};
                 const float velocityBody{std::remainder(velocityYaw - app.Movement.Yaw, 6.2831853F) * 57.2957795F};
+                char predictionLabel[32]{};
+                if (app.LastPrediction.HeadOnBlocked)
+                {
+                    std::snprintf(predictionLabel,
+                                  sizeof(predictionLabel),
+                                  "blocked %.2fs",
+                                  static_cast<double>(app.LastPrediction.FirstContactTimeSeconds));
+                }
+                else if (app.LastPrediction.FirstContactTimeSeconds >= 0.0F)
+                {
+                    std::snprintf(predictionLabel,
+                                  sizeof(predictionLabel),
+                                  "slide %.2fs",
+                                  static_cast<double>(app.LastPrediction.FirstContactTimeSeconds));
+                }
+                else
+                {
+                    std::snprintf(predictionLabel, sizeof(predictionLabel), "free");
+                }
                 std::snprintf(windowTitle,
                               sizeof(windowTitle),
                               "CBL Animation Lab | %s | keys %s | bv %+.0f cv %+.0f vb %+.0f | cost %.3f | blend %.2f "
-                              "| REC",
+                              "| pred %s | REC",
                               CurrentClipName(app),
                               keyLabel,
                               static_cast<double>(bodyView),
                               static_cast<double>(controlView),
                               static_cast<double>(velocityBody),
                               static_cast<double>(app.MotionReport.Cost),
-                              static_cast<double>(app.MotionReport.TransitionWeight));
+                              static_cast<double>(app.MotionReport.TransitionWeight),
+                              predictionLabel);
             }
             SDL_SetWindowTitle(window.GetHandle(), windowTitle);
 
@@ -6260,8 +6849,11 @@ namespace Cbl::Demo
             app.TrajectoryDraw.SetDepthTestEnabled(false);
             if (options.DrawTrajectory && app.MotionMatchingReady)
             {
-                DrawMotionTrajectory(
-                    app.TrajectoryDraw, app.MotionQuery, app.MotionReport, app.MotionRuntime.GetDatabase());
+                DrawMotionTrajectory(app.TrajectoryDraw,
+                                     app.MotionQuery,
+                                     app.MotionReport,
+                                     app.MotionRuntime.GetDatabase(),
+                                     app.LastPrediction);
             }
             app.TrajectoryDraw.Submit(viewProjection);
 

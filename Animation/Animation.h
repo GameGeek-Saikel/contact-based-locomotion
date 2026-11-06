@@ -19,4 +19,5 @@
 #include <Animation/Search.h>
 #include <Animation/Serialization.h>
 #include <Animation/Skeleton.h>
+#include <Animation/Trajectory.h>
 #include <Animation/Types.h>

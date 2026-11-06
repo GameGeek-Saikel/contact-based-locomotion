@@ -87,6 +87,10 @@ TEST(AnimationDatabase, SaveLoadRoundTrip)
     EXPECT_EQ(loaded.Clips.size(), database.Clips.size());
     EXPECT_EQ(loaded.Coverage.size(), database.Coverage.size());
     EXPECT_FALSE(loaded.Boxes16.empty());
+    for (std::uint32_t sample{0U}; sample < TrajectorySampleCount; ++sample)
+    {
+        EXPECT_FLOAT_EQ(loaded.TrajectoryTimes[sample], database.TrajectoryTimes[sample]);
+    }
     for (std::uint32_t frame{0U}; frame < database.FrameCount(); ++frame)
     {
         for (std::uint32_t feature{0U}; feature < MotionFeatureCount; ++feature)
@@ -102,6 +106,20 @@ TEST(AnimationDatabase, SaveLoadRoundTrip)
     (void)std::fclose(bad);
     MotionDatabase rejected{};
     EXPECT_FALSE(rejected.Load(badPath));
+}
+
+TEST(AnimationDatabase, RejectsNonIncreasingTrajectoryTimes)
+{
+    const Cbl::Anim::Skeleton skeleton{MakeAnimationSkeleton()};
+    Cbl::Anim::DatabaseBuildOptions options{};
+    // 第二段与第三段同刻：采样时刻不再严格递增，构建必须失败而不是生成退化轨迹。
+    options.TrajectoryTimes[2U] = options.TrajectoryTimes[1U];
+    Cbl::Anim::MotionDatabase database{};
+    const Cbl::Anim::DatabaseBuildResult result{
+        Cbl::Anim::DatabaseBuilder::Build(skeleton, MakeAnimationClips(skeleton), options, database)};
+    EXPECT_FALSE(result.Success);
+    EXPECT_FALSE(result.Error.empty());
+    EXPECT_FALSE(database.IsValid());
 }
 
 TEST(AnimationDatabase, InPlaceFacingSeparatesRootDirection)
@@ -128,8 +146,8 @@ TEST(AnimationDatabase, InPlaceFacingSeparatesRootDirection)
     EXPECT_NEAR(frame.Features[5], 0.0F, 0.05F);
     // 轨迹方向特征必须是“角色朝向”，不能是位移方向；否则侧移片段在查询侧
     // 永远匹配不上朝向特征，八向 Walk 会退化成三个前向片段。
-    EXPECT_NEAR(frame.Features[6], 0.0F, 1.0e-3F);
-    EXPECT_NEAR(frame.Features[7], 1.0F, 1.0e-3F);
+    EXPECT_NEAR(frame.Features[Cbl::Anim::TrajectoryDirectionFeatureOffset + 0U], 0.0F, 1.0e-3F);
+    EXPECT_NEAR(frame.Features[Cbl::Anim::TrajectoryDirectionFeatureOffset + 1U], 1.0F, 1.0e-3F);
     EXPECT_GT(frame.RootDelta.X, 0.0F);
     EXPECT_NEAR(YawFromDirection(Rotate(frame.RootRotation, Vec3{0.0F, 0.0F, 1.0F})), 0.0F, 1.0e-3F);
 }
@@ -144,7 +162,7 @@ TEST(AnimationDatabase, InPlaceFootFeaturesStayInModelSpace)
         for (std::uint32_t foot{0U}; foot < 2U; ++foot)
         {
             const Vec3 reference{FootReferenceForTest(pose, database.SkeletonData.Feet[foot])};
-            const std::uint32_t base{12U + (foot * 6U)};
+            const std::uint32_t base{Cbl::Anim::FootFeatureOffset + (foot * 6U)};
             EXPECT_NEAR(frame.Features[base + 0U], reference.X, 1.0e-3F);
             EXPECT_NEAR(frame.Features[base + 1U], reference.Y, 1.0e-3F);
             EXPECT_NEAR(frame.Features[base + 2U], reference.Z, 1.0e-3F);
@@ -235,6 +253,250 @@ TEST(AnimationSearch, LongHorizonBeamProducesFiniteSelection)
     EXPECT_TRUE(std::isfinite(result.BestCost));
     EXPECT_LT(result.BestFrame, database.FrameCount());
     EXPECT_GT(result.EvaluatedFrames, 0U);
+}
+
+TEST(AnimationTrajectory, PredictsFullHorizonAndFacing)
+{
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.DesiredVelocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.Yaw = 0.0F;
+    input.ControlYaw = 0.0F;
+    input.TurnRateRadPerSec = 1.0e6F;
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>{}, result);
+    EXPECT_FLOAT_EQ(result.Samples[TrajectorySampleCount - 1U].Time, DefaultTrajectoryTimes.back());
+    // 1.2 m/s 匀速走满 1.2 s：局部 +Z 方向约 1.44 m。
+    EXPECT_NEAR(result.Samples[TrajectorySampleCount - 1U].Position.Y, 1.44F, 0.02F);
+    EXPECT_NEAR(result.Samples[0U].Direction.Y, 1.0F, 1.0e-3F);
+    EXPECT_LT(result.FirstContactTimeSeconds, 0.0F);
+    EXPECT_FALSE(result.HeadOnBlocked);
+
+    // 朝向特征向 ControlYaw 收敛：转 90° 后局部方向应为 +X。
+    TrajectoryPredictionInput turned{input};
+    turned.ControlYaw = Pi * 0.5F;
+    TrajectoryPredictionResult turnedResult{};
+    PredictTrajectory(turned, std::span<const TrajectoryObstacle>{}, turnedResult);
+    EXPECT_NEAR(turnedResult.Samples[TrajectorySampleCount - 1U].Direction.X, 1.0F, 0.02F);
+    EXPECT_NEAR(turnedResult.Samples[TrajectorySampleCount - 1U].Direction.Y, 0.0F, 0.02F);
+}
+
+TEST(AnimationTrajectory, StopsAtWall)
+{
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.DesiredVelocity = Vec3{0.0F, 0.0F, 1.2F};
+    std::array<TrajectoryObstacle, 1U> wall{TrajectoryObstacle{Vec3{-1.0F, 0.0F, 1.0F}, Vec3{1.0F, 3.0F, 2.0F}}};
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>(wall), result);
+    EXPECT_GE(result.FirstContactTimeSeconds, 0.0F);
+    EXPECT_LE(result.FirstContactTimeSeconds, 0.65F);
+    // 角色半径 0.30 m：圆心最多推进到 z = 1.0 - 0.30。
+    EXPECT_LE(result.Samples[TrajectorySampleCount - 1U].Position.Y, 0.71F);
+    EXPECT_TRUE(result.HeadOnBlocked);
+    EXPECT_LT(result.ExitSpeedMps, 0.30F);
+    EXPECT_GT(result.FreeDistanceMeters - result.PredictedDistanceMeters, 0.50F);
+}
+
+TEST(AnimationTrajectory, SlidesAlongWall)
+{
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{0.8485F, 0.0F, 0.8485F};
+    input.DesiredVelocity = Vec3{0.8485F, 0.0F, 0.8485F};
+    // 身体朝 +Z、世界位移沿 45°：局部坐标与世界轴对齐，断言直接读得懂。
+    input.Yaw = 0.0F;
+    input.ControlYaw = 0.0F;
+    input.TurnRateRadPerSec = 1.0e6F;
+    std::array<TrajectoryObstacle, 1U> wall{TrajectoryObstacle{Vec3{-1.0F, 0.0F, 1.0F}, Vec3{1.0F, 3.0F, 2.0F}}};
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>(wall), result);
+    EXPECT_GE(result.FirstContactTimeSeconds, 0.0F);
+    // 法向被消掉后仍沿 +X 滑行：末段 x 明显超过“撞墙点”的 x，z 停在墙面 − 半径。
+    EXPECT_GT(result.Samples[TrajectorySampleCount - 1U].Position.X, 0.80F);
+    EXPECT_LE(result.Samples[TrajectorySampleCount - 1U].Position.Y, 0.71F);
+    EXPECT_FALSE(result.HeadOnBlocked);
+    EXPECT_GT(result.ExitSpeedMps, 0.50F);
+    EXPECT_TRUE(HasFlag(result.Flags[TrajectorySampleCount - 1U], TrajectorySampleFlag::Contact));
+}
+
+TEST(AnimationTrajectory, IgnoresWalkableAndOverheadBoxes)
+{
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.DesiredVelocity = Vec3{0.0F, 0.0F, 1.2F};
+    std::array<TrajectoryObstacle, 2U> obstacles{
+        TrajectoryObstacle{Vec3{-1.0F, 0.0F, 0.8F}, Vec3{1.0F, 0.25F, 1.2F}},    // 0.25 m 台阶：可上
+        TrajectoryObstacle{Vec3{-1.0F, 2.00F, 0.8F}, Vec3{1.0F, 3.00F, 1.2F}}};  // 头顶盒体：不挡
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>(obstacles), result);
+    EXPECT_LT(result.FirstContactTimeSeconds, 0.0F);
+    EXPECT_NEAR(result.Samples[TrajectorySampleCount - 1U].Position.Y, 1.44F, 0.02F);
+}
+
+/** 测试用地形：z <= StartZ 为平地，之后是一段恒定坡。 */
+struct SlopeProbe
+{
+    float StartZ{1.0F};
+    float TanAngle{0.0F};
+    float NormalY{1.0F};
+};
+
+[[nodiscard]] TrajectoryGroundSample TestSlopeGround(const Vec3& InPosition, const void* InUserData) noexcept
+{
+    const auto* slope{static_cast<const SlopeProbe*>(InUserData)};
+    TrajectoryGroundSample sample{};
+    sample.HasHit = true;
+    if (InPosition.Z > slope->StartZ)
+    {
+        sample.Height = (InPosition.Z - slope->StartZ) * slope->TanAngle;
+        const float inverse{1.0F / std::sqrt(1.0F + (slope->TanAngle * slope->TanAngle))};
+        // 向 +Z 上升的坡：法线朝上并朝 -Z（下坡方向）。
+        sample.Normal = Vec3{0.0F, inverse, -slope->TanAngle * inverse};
+        sample.Kind = TrajectoryGroundKind::Triangle;
+    }
+    else
+    {
+        sample.Normal = Vec3{0.0F, 1.0F, 0.0F};
+        sample.Kind = TrajectoryGroundKind::Ground;
+    }
+    return sample;
+}
+
+/** 测试用坡体侧面：x > StartX 是一块高于台阶高的三角面顶面，法线仍朝上。 */
+struct LedgeProbe
+{
+    float StartX{1.0F};
+    float Height{0.60F};
+};
+
+[[nodiscard]] TrajectoryGroundSample TestLedgeGround(const Vec3& InPosition, const void* InUserData) noexcept
+{
+    const auto* ledge{static_cast<const LedgeProbe*>(InUserData)};
+    TrajectoryGroundSample sample{};
+    sample.HasHit = true;
+    sample.Kind = TrajectoryGroundKind::Triangle;
+    if (InPosition.X > ledge->StartX)
+    {
+        sample.Height = ledge->Height;
+    }
+    sample.Normal = Vec3{0.0F, 1.0F, 0.0F};
+    return sample;
+}
+
+TEST(AnimationTrajectory, CurvesTowardWishDirection)
+{
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.DesiredVelocity = Vec3{1.2F, 0.0F, 0.0F};
+    input.Yaw = 0.0F;
+    input.ControlYaw = 0.0F;
+    input.TurnRateRadPerSec = 1.0e6F;
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>{}, result);
+    const TrajectorySample& last{result.Samples[TrajectorySampleCount - 1U]};
+    // 90° 转向必须弯：末段同时有 +X 与 +Z 位移，而不是继续沿 +Z 直线。
+    EXPECT_GT(last.Position.X, 0.50F);
+    EXPECT_GT(last.Position.Y, 0.30F);
+    EXPECT_LT(last.Position.Y, 1.10F);
+    EXPECT_LT(result.FirstContactTimeSeconds, 0.0F);
+}
+
+TEST(AnimationTrajectory, KeepsBackpedalStraight)
+{
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.DesiredVelocity = Vec3{0.0F, 0.0F, -1.2F};
+    input.Yaw = 0.0F;
+    input.ControlYaw = 0.0F;
+    input.TurnRateRadPerSec = 1.0e6F;
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>{}, result);
+    const TrajectorySample& last{result.Samples[TrajectorySampleCount - 1U]};
+    // 180° 后撤不弯成半圆：横向位移接近 0，沿 -Z 直退。
+    EXPECT_NEAR(last.Position.X, 0.0F, 0.02F);
+    EXPECT_NEAR(last.Position.Y, -1.44F, 0.03F);
+}
+
+TEST(AnimationTrajectory, SteepSlopeStopsPrediction)
+{
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.DesiredVelocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.GroundProbe = TestSlopeGround;
+    SlopeProbe steep{1.0F, std::tan(50.0F * Pi / 180.0F), std::cos(50.0F * Pi / 180.0F)};
+    input.GroundUserData = &steep;
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>{}, result);
+    const TrajectorySample& last{result.Samples[TrajectorySampleCount - 1U]};
+    EXPECT_LE(last.Position.Y, 1.02F);
+    EXPECT_GE(last.Position.Y, 0.90F);
+    EXPECT_TRUE(result.HeadOnBlocked);
+    EXPECT_GE(result.FirstContactTimeSeconds, 0.0F);
+    EXPECT_TRUE(HasFlag(result.Flags[TrajectorySampleCount - 1U], TrajectorySampleFlag::Contact));
+}
+
+TEST(AnimationTrajectory, SlopeStandoffKeepsCapsuleOut)
+{
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.DesiredVelocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.GroundProbe = TestSlopeGround;
+    input.SlopeStandoffMeters = 0.30F;
+    SlopeProbe steep{1.0F, std::tan(50.0F * Pi / 180.0F), std::cos(50.0F * Pi / 180.0F)};
+    input.GroundUserData = &steep;
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>{}, result);
+    const TrajectorySample& last{result.Samples[TrajectorySampleCount - 1U]};
+    // 中心停在“坡脚 − 半径”附近，胶囊前半不再插进坡面。
+    EXPECT_LE(last.Position.Y, 0.73F);
+    EXPECT_GE(last.Position.Y, 0.55F);
+    EXPECT_TRUE(result.HeadOnBlocked);
+}
+
+TEST(AnimationTrajectory, TriangleSideBlocksBeforeCenter)
+{
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{1.2F, 0.0F, 0.0F};
+    input.DesiredVelocity = Vec3{1.2F, 0.0F, 0.0F};
+    input.GroundProbe = TestLedgeGround;
+    input.SlopeStandoffMeters = 0.30F;
+    LedgeProbe ledge{1.0F, 0.60F};
+    input.GroundUserData = &ledge;
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>{}, result);
+    const TrajectorySample& last{result.Samples[TrajectorySampleCount - 1U]};
+    // 前缘在 x=1.0 之前就遇到 0.60 m 的坡体顶面：中心停在半径外，而不是先穿进去。
+    EXPECT_LE(last.Position.X, 0.73F);
+    EXPECT_GE(last.Position.X, 0.55F);
+    EXPECT_TRUE(result.HeadOnBlocked);
+    EXPECT_TRUE(HasFlag(result.Flags[TrajectorySampleCount - 1U], TrajectorySampleFlag::Contact));
+}
+
+TEST(AnimationTrajectory, WalkableSlopeLiftsSamples)
+{
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.DesiredVelocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.GroundProbe = TestSlopeGround;
+    SlopeProbe gentle{0.40F, std::tan(22.0F * Pi / 180.0F), std::cos(22.0F * Pi / 180.0F)};
+    input.GroundUserData = &gentle;
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>{}, result);
+    EXPECT_LT(result.FirstContactTimeSeconds, 0.0F);
+    EXPECT_FALSE(result.HeadOnBlocked);
+    // 末端仍沿 +Z 前进，同时采样高度跟上了 22° 坡。
+    EXPECT_GT(result.Samples[TrajectorySampleCount - 1U].Position.Y, 1.30F);
+    EXPECT_GT(result.SampleHeights[TrajectorySampleCount - 1U], 0.30F);
 }
 
 TEST(AnimationSearch, RequiredTagsForceTaggedSelection)

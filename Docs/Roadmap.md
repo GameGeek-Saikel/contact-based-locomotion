@@ -16,12 +16,12 @@
 
 ## Stage B：动画运行时（已实现主体；场景验收与调参进行中）
 
-当前：`Animation/` + `Bridge/` + `Demo --mm` 已落地；数据库、36 维特征、AABB、inertialization、脚锁、重基、根账本与 CBLAnimationTests 已存在。剩余：真实资产侧移/转身/停止数据、完整递归长时程、回放序列化、Demo 支撑面调参、环境代理接入。
+当前：`Animation/` + `Bridge/` + `Demo --mm` 已落地；数据库、57 维特征、AABB、inertialization、脚锁、重基、根账本与 CBLAnimationTests 已存在。剩余：真实资产侧移/转身/停止数据、完整递归长时程、回放序列化、Demo 支撑面调参、环境代理接入。
 
 - 契约与时钟：`MotionQuery` / `MotionReport` / `MotionLedger`；60 Hz 姿态求值、30 Hz 搜索。
 - 姿态单趟：根偏移、IK、形状快照在同一次求值完成。
 - 数据库构建：根运动、模拟骨、接触标注、重采样、归一化、镜像、校验。
-- 数据库版 MM：27 维基础特征 + 9 维环境特征、AABB 搜索、切换阈值、inertialization。
+- 数据库版 MM：39 维基础特征 + 18 维环境特征、AABB 搜索、切换阈值、inertialization。
 - 环境扩展：9 维足迹、障碍罚函数、height feature。
 - 长时程查询：20/40/60 帧递归、查询修正。
 - 数据曲线：FootSpeed、RootSpeed、Phase、接触标注。

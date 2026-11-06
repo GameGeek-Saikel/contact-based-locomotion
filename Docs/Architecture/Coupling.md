@@ -18,7 +18,7 @@ struct MotionQuery {
     uint32_t Mode;
     uint32_t Grounded;
 
-    TrajectorySample Trajectory[3];
+    TrajectorySample Trajectory[6];
     SupportPlane     Supports[MaxChannels];
     uint32_t         SupportCount;
 

@@ -7,7 +7,7 @@ Animation/ 是引擎无关的动画运行时。Demo 只负责把 glTF、Kernel �
 | 路径 | 内容 |
 |---|---|
 | Animation/Math.h | Y-up 向量、四元数、TRS、平面、AABB |
-| Animation/Types.h | MotionQuery / MotionReport / MotionLedger、36 维特征、配置与质量标记 |
+| Animation/Types.h | MotionQuery / MotionReport / MotionLedger、57 维特征、配置与质量标记 |
 | Animation/Skeleton.* | 关节层级、绑定姿势、足链、模拟骨 |
 | Animation/Database.* | ClipData、MotionDatabase、DatabaseBuilder、AABB、.cblmm 读写 |
 | Animation/Search.* | 特征提取、代价、环境罚、AABB/BruteForce |
@@ -16,6 +16,7 @@ Animation/ 是引擎无关的动画运行时。Demo 只负责把 glTF、Kernel �
 | Animation/GroundRebase.* | 先埋后抬、逐脚抬升、二次迭代 |
 | Animation/RootMotion.* | 根运动账本、distance matching 播放率 |
 | Animation/Runtime.* | 30 Hz 搜索 / 60 Hz 姿态、过渡、降级、LOD |
+| Animation/Trajectory.* | 宿主侧前向轨迹预测：限速积分 + 圆 vs AABB 截断/滑动 |
 | Bridge/MotionCoupling.* | MotionReport → Cbl::Kernel::Coupling::AnimGaitState |
 | Demo/Animation/MotionAdapter.* | glTF 骨架/片段采样、最终姿态写回 |
 | Test/Animation/ | 数据库、搜索、过渡、脚锁、重基、运行时测试 |
@@ -36,13 +37,12 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 1. 按 60 Hz 重采样。
 2. 自动判定真实根运动：只看根关节平移；否则用支撑相速度生成 Synthetic distance track。
 3. 足接触标注：最低带 + 垂直速度 + 2 帧迟滞。
-4. 计算 36 维特征：
-   - 0–5 轨迹位置（0.2/0.4/0.6 s 局部 x,z）
-   - 6–11 轨迹方向：角色**朝向**，不是位移方向；侧移/后退时两者不同
-   - 12–17 左脚位置 + 速度
-   - 18–23 右脚位置 + 速度
-   - 24–26 髋/模拟骨局部速度
-   - 27–35 环境（椭圆中心 x/z + 身体高度）
+4. 计算 57 维特征：
+   - 0–11 轨迹位置（0.2/0.4/0.6/0.8/1.0/1.2 s 局部 x,z）
+   - 12–23 轨迹方向：角色**朝向**，不是位移方向；侧移/后退时两者不同
+   - 24–35 双脚位置 + 速度（每脚 6 维）
+   - 36–38 髋/模拟骨局部速度
+   - 39–56 环境（六个时刻的椭圆中心 x/z + 身体高度）
    
    原地片段的 RootPosition 保持 0，脚特征直接是模型空间脚位置；不再把合成
    RootDelta 累加进 RootPosition 再让脚位置去减，否则 Walk 循环内脚特征会漂移 1.4 m。
@@ -59,10 +59,10 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 - 候选过滤：one-shot 末尾窗口、按模式必选/排除标签、turn 只允许前 3 帧作为起点。
 - 当前帧在普通搜索中始终是候选；同一片段且与当前帧相距不到 IgnoreSurroundingFrames 时不做“同位置切换”，让播放自然走过去。
 - 改进阈值默认 0.90；动画 Lab 使用 0.82、冷却 21 tick（覆盖 350 ms 过渡）、搜索 10 Hz。
-- 显式方向项 DirectionWeight：比较候选根位移方向与查询 0.6 s 轨迹方向。没有它，纯侧移会退化到斜向片段；默认只启用 body-forward 的 cardinal Walk，对角变体因 body yaw 约定不一致默认排除。
+- 显式方向项 DirectionWeight：比较候选根位移方向与查询末段（1.2 s）轨迹方向。没有它，纯侧移会退化到斜向片段；默认只启用 body-forward 的 cardinal Walk，对角变体因 body yaw 约定不一致默认排除。
 - 查询姿态使用**原始目标片段姿态**（QueryPose/QueryHistory），不读 foot lock/rebase 后的 FinalPose；否则脚锁把脚速度改成 0，搜索据此换帧，形成“锁脚→换帧→再锁脚”的反馈。
 - 环境代价：候选未来位置到 EnvironmentProxy 的 2D 椭圆距离 + 垂直范围重叠。动画 Lab 默认平地时 EnvironmentCount=0；`--scene full` 会从静态盒体填充代理。`RuntimeConfig::EnableEnvironment=false` 会同步到 `SearchConfig` 并跳过该代价。
-- 长时程是 **bounded recursive beam rollout**：先保留 top-K 候选，再沿外推未来查询做多段贪心搜索，按 `LongHorizonDiscount` 累计未来代价；另保留 0.8/1.0/1.2 s 候选 root-delta 轨迹项。`LongHorizonDepth/Beam` 可调。
+- 长时程是 **bounded recursive beam rollout**：先保留 top-K 候选，再沿外推未来查询做多段贪心搜索，按 `LongHorizonDiscount` 累计未来代价；另保留从最后两段外推的 1.4/1.6/1.8 s 候选 root-delta 轨迹项。`LongHorizonDepth/Beam` 可调。
 
 ### 搜索的热路径约束
 
@@ -70,12 +70,12 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 
 | 项 | 做法 | 原因 |
 |---|---|---|
-| 归一化系数 | 每次 `Search` 只建一次 `FeatureScales`（权重、标准差、有效维下标表） | 逐帧重算 `std::max(FeatureStdDevFloor, StdDev)` 是 36 次分支 + 查表 |
+| 归一化系数 | 每次 `Search` 只建一次 `FeatureScales`（权重、标准差、有效维下标表） | 逐帧重算 `std::max(FeatureStdDevFloor, StdDev)` 是 57 次分支 + 查表 |
 | 当前帧代价 | 只算一次 | 旧实现为 `std::isfinite` 与赋值各算一次 |
 | 候选过滤上下文 | 当前帧所属片段与帧数提到循环外 | 每个候选都要 `GetFrame(CurrentFrame)` 两次查表 |
 | 盒下界 | 16 帧盒按 `FirstFrame / 16` 直接得到下标区间 | 旧写法对每个 64 帧盒线性扫全部小盒，真实库每次搜索上万次空转 |
 | 剪枝余量 | 下界减去 `max(0, TurnMatchBonus)` 再比较 | 转向候选有负偏置，不减余量会误剪掉整块转向片段 |
-| 长时程窗口和 | 每片段 root 位移前缀和，O(1) 取窗口 | 旧实现每帧重算 48+60+72 次 Vec3 加法 |
+| 长时程窗口和 | 每片段 root 位移前缀和，O(1) 取窗口 | 旧实现每帧重算 84+96+108 次 Vec3 加法 |
 | rollout | 复用同一套 AABB 遍历与剪枝，并按 (horizon, 当前片段) 记忆化 | 旧实现是 beam × depth 次全库暴力扫描（8×3×3815 ≈ 9.2 万次/搜索） |
 
 rollout 的记忆化是精确的：前瞻结果只取决于 `(horizon, 当前帧所属片段)`——候选过滤只看当前片段与
@@ -111,7 +111,9 @@ Animation Lab 的 `--rm` 打开该开关，并把 `StepMovement` 切到 `RootMot
 
 控制帧冻结是“相机比角色转得还快”时的**检查模式**，默认关闭：相机只要在动，角色就连续转向——甩视角当帧起步（`startTicks=0`），没有“先顿一下再转”的死时间。`--camera-freeze` 打开冻结后，单 tick 角速度超过 `ControlFreezeRateRadPerSec`（由 `MakeMoveConfig` 取快速档 × 1.2，默认 7.2 rad/s）才冻结 0.15 s，角色保持当前走向、相机只负责观察；停手后控制帧再按分档追上视角。`--camera-spin-probe`（W + 10 rad/s 转 0.5 s，高于 6 rad/s 的可转上限）同时跑两种模式：默认连续跟转要求起步 ≤ 2 tick、平均角速度 > 3 rad/s、停手 1.5 s 内与最终视角差 < 0.35 rad、连续层激活且无 `Bwd`；`--camera-freeze` 模式要求 spin 段 body 漂移 < 0.30 rad、前进 > 0.40 m 并同样收敛。
 
-同样的转向能力必须进入 Motion Matching 查询：轨迹从**当前速度**出发，按 `AccelerationMps2`/`DecelerationMps2` 预测 0.2/0.4/0.6 s 的可达位置，而不是直接外推相机相对的 `DesiredVelocity`（启用 velocity steering 时转向速率取同一分档；Lab 默认关闭 steering，速度直接向 wish 加减速）。否则移动中把视角甩到角色正面时，输入意图瞬间反 180°、身体/速度还在原方向，查询轨迹整条向后，搜索会选 `Walk_Bwd`（前进/侧移却播倒退步态），并随 10 Hz 搜索反复换片段，表现为向后摔倒般的倾斜抖动。静止起步时控制器直接在 wish 方向加速，预测起点也用 wish；松开输入时沿当前速度滑行减速，不把方向拉回世界轴。
+同样的转向能力必须进入 Motion Matching 查询：轨迹从**当前速度**出发，按 `AccelerationMps2`/`DecelerationMps2` 预测 0.2–1.2 s 的可达位置，而不是直接外推相机相对的 `DesiredVelocity`（启用 velocity steering 时转向速率取同一分档；Lab 默认关闭 steering，速度直接向 wish 加减速）。否则移动中把视角甩到角色正面时，输入意图瞬间反 180°、身体/速度还在原方向，查询轨迹整条向后，搜索会选 `Walk_Bwd`（前进/侧移却播倒退步态），并随 10 Hz 搜索反复换片段，表现为向后摔倒般的倾斜抖动。静止起步时控制器直接在 wish 方向加速，预测起点也用 wish；松开输入时沿当前速度滑行减速，不把方向拉回世界轴。
+
+预测器在 `Animation/Trajectory.*`：位置方向从当前速度按 `PositionBias` 的曲线弯向 wish（参考 O3DE `TrajectoryQuery`；与当前方向 > 120° 时保持直线，S 后撤不绕半圆），以固定子步积分 0.2–1.2 s；再用与移动壳同一条**圆 vs AABB** 规则做 collide-and-slide。宿主提供 `TrajectoryGroundProbe`（向下 trace 场景）后，可行走坡让脚底与采样点跟坡面抬升，陡于 `MaxWalkableSlopeCos` 的上坡只保留沿坡缘分量；移动壳与预测器都在运动方向 `RadiusMeters` 处做前缘探针，陡坡前提前停，避免胶囊前半插进坡面。`SurfaceHitKind` 把三角面顶面和盒体顶面分开：前缘遇到**三角面**且高度差 > `StepHeightMeters` 时按墙整步退回（坡体侧面），盒体顶面仍交给 AABB，避免把沿墙滑动误判成撞墙。迎面被墙、0.45 m 台阶或 50° 斜坡挡死（自由距离减实际距离 > 0.2 m、末速 < 0.3 m/s）时，宿主把查询改走 Idle-only，角色不再原地踏步；斜向撞墙则沿墙滑动并保持 Walk。动画 Lab 的 `--prediction-probe` 覆盖开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、低台阶忽略、50°/12° 斜坡与 W→A 转向曲线。
 
 实测（47 s 录制：W 按住 + 鼠标 1000°/s 甩动 + W/D 点按）：旧逻辑 295 帧 `Walk_Bwd`、`maxWishBody=177.5°`、11 次换片段；控制帧修复后同一份输入 0 帧 `Walk_Bwd`、`maxWishBody=90°`，只剩 `Walk_Fwd`（以及松开按键时的 1 帧 `Turn90`）。
 
@@ -172,7 +174,7 @@ IK 是两骨解析解（髋-膝-踝），极点取**当前膝盖方向**，保�
 - 查询支撑面来自 HostCharacter.SubBodySupport，按 ProbeIndex/BoneNode 映射到左右脚；转换到模型空间。
 - 环境代理来自 SceneCollision 的静态盒体（6 m 内，最多 8 个），查询/代价里参与 2D 椭圆与垂直范围罚。
 - 足骨到鞋底偏移从 Idle 片段的趾/跟最低点标定（UAL 约 6 cm）；没有这个偏移时地面重基会把根向下拉 7 cm，脚锁随后不可达。
-- 轨迹由当前速度 + 输入目标速度预测 0.2/0.4/0.6 s。
+- 轨迹由当前速度 + 输入目标速度预测 0.2–1.2 s；集成模式的线性查询尚未接障碍截断，动画 Lab 使用共享预测器。
 - facing 由水平速度方向按最大 8 rad/s 平滑；`--strafe` 时锁定朝向。
 - 只有**没有 WASD 输入**且速度 < 0.2 m/s 时，朝向误差 > 60° 才带 TurnLeft/TurnRight flag；移动输入一出现就取消 turn 片段并恢复普通搜索。移动中的转向由 8 rad/s 朝向跟随（orientation warp）完成，不播 Turn90/180。
 - 运行时最终 local pose 经 AnimationPlayer::ApplyLocalTransforms 写回；不再调用 legacy ApplyPoseReturn/ApplySubBodyIk。

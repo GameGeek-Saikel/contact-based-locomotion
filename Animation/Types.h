@@ -21,7 +21,6 @@ namespace Cbl::Anim
     inline constexpr std::uint32_t MaxFeet{8U};
     inline constexpr std::uint32_t MaxSupports{8U};
     inline constexpr std::uint32_t MaxEnvironmentProxies{8U};
-    inline constexpr std::uint32_t MotionFeatureCount{36U};
     inline constexpr std::uint32_t MotionQueryFlagTeleport{1U};
     inline constexpr std::uint32_t MotionQueryFlagReset{2U};
     inline constexpr std::uint32_t MotionQueryFlagTurnLeft{4U};
@@ -39,7 +38,27 @@ namespace Cbl::Anim
      * 改进阈值，避免 10 Hz 反复重开过渡。
      */
     inline constexpr std::uint32_t MotionQueryFlagLocomotion{128U};
-    inline constexpr std::uint32_t TrajectorySampleCount{3U};
+    /**
+     * @brief 查询轨迹的采样段数：0.2/0.4/0.6/0.8/1.0/1.2 s。
+     *
+     * 前三段保留旧查询契约，后三段把前向可见距离从 0.6 s 延长到 1.2 s。
+     * 轨迹位置与方向各占 2 维/段，环境足迹占 3 维/段；双脚与髋的 15 维与段数无关。
+     * 改动段数会改变特征布局与 .cblmm 布局，必须同步 bump 数据库文件版本。
+     */
+    inline constexpr std::uint32_t TrajectorySampleCount{6U};
+    static_assert(TrajectorySampleCount >= 2U, "轨迹至少需要两段才能表达速度方向");
+
+    inline constexpr std::uint32_t TrajectoryPositionFeatureOffset{0U};
+    inline constexpr std::uint32_t TrajectoryDirectionFeatureOffset{TrajectoryPositionFeatureOffset +
+                                                                    (TrajectorySampleCount * 2U)};
+    inline constexpr std::uint32_t FootFeatureOffset{TrajectoryDirectionFeatureOffset + (TrajectorySampleCount * 2U)};
+    inline constexpr std::uint32_t HipFeatureOffset{FootFeatureOffset + 12U};
+    inline constexpr std::uint32_t EnvironmentFeatureOffset{HipFeatureOffset + 3U};
+    inline constexpr std::uint32_t MotionFeatureCount{EnvironmentFeatureOffset + (TrajectorySampleCount * 3U)};
+
+    /** 轨迹采样时刻（秒）；数据库构建与查询必须使用同一组值。 */
+    inline constexpr std::array<float, TrajectorySampleCount> DefaultTrajectoryTimes{
+        0.2F, 0.4F, 0.6F, 0.8F, 1.0F, 1.2F};
     inline constexpr float DefaultDatabaseFrameRate{60.0F};
 
     /** 片段标签位；数据库与搜索用它做候选过滤。 */
@@ -323,24 +342,24 @@ namespace Cbl::Anim
     /** @return 单个特征维度的归一化标准差下限；防止小样本数据库把噪声放大成天文代价。 */
     [[nodiscard]] constexpr float FeatureStdDevFloor(std::uint32_t InFeature) noexcept
     {
-        if (InFeature < 6U)
+        if (InFeature < TrajectoryDirectionFeatureOffset)
         {
             return 0.05F;  // 轨迹位置
         }
-        if (InFeature < 12U)
+        if (InFeature < FootFeatureOffset)
         {
             return 0.10F;  // 轨迹方向
         }
-        if (InFeature < 24U)
+        if (InFeature < HipFeatureOffset)
         {
-            const std::uint32_t local{(InFeature - 12U) % 6U};
+            const std::uint32_t local{(InFeature - FootFeatureOffset) % 6U};
             return (local < 3U) ? 0.02F : 0.10F;  // 足位置 / 足速度
         }
-        if (InFeature < 27U)
+        if (InFeature < EnvironmentFeatureOffset)
         {
             return 0.10F;  // 髋速度
         }
-        const std::uint32_t local{(InFeature - 27U) % 3U};
+        const std::uint32_t local{(InFeature - EnvironmentFeatureOffset) % 3U};
         return (local < 2U) ? 0.05F : 0.10F;  // 环境中心 / 高度
     }
 
@@ -351,15 +370,10 @@ namespace Cbl::Anim
         {
             value = 1.0F;
         }
-        weights.Weight[27] = 5.0F;
-        weights.Weight[28] = 5.0F;
-        weights.Weight[29] = 5.0F;
-        weights.Weight[30] = 5.0F;
-        weights.Weight[31] = 5.0F;
-        weights.Weight[32] = 5.0F;
-        weights.Weight[33] = 5.0F;
-        weights.Weight[34] = 5.0F;
-        weights.Weight[35] = 5.0F;
+        for (std::uint32_t feature{EnvironmentFeatureOffset}; feature < MotionFeatureCount; ++feature)
+        {
+            weights.Weight[feature] = 5.0F;
+        }
         return weights;
     }
 
@@ -521,7 +535,7 @@ namespace Cbl::Anim
     struct DatabaseBuildOptions
     {
         float FrameRate{DefaultDatabaseFrameRate};
-        float TrajectoryTimes[TrajectorySampleCount]{0.2F, 0.4F, 0.6F};
+        std::array<float, TrajectorySampleCount> TrajectoryTimes{DefaultTrajectoryTimes};
         float ContactHeightMeters{0.03F};
         float ContactVerticalSpeedMps{0.45F};
         /** 接触相切换需要连续满足的帧数；0/1 等价于无迟滞。 */

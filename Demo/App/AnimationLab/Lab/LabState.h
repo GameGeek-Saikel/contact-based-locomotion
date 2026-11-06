@@ -24,6 +24,7 @@
 #include <Demo/Kit/Scene/TestScene.h>
 
 #include <Animation/Runtime.h>
+#include <Animation/Trajectory.h>
 
 #include <glm/glm.hpp>
 
@@ -111,6 +112,8 @@ namespace Cbl::Demo::AnimationLab
         bool SceneSpecified{false};
         /** 地形探针：逐分区驱动角色并校验墙/障碍/楼梯/坡/高台/窄梁。 */
         bool TerrainProbe{false};
+        /** 预测探针：校验 1.2 s 前向可视距离、墙面截断与贴墙滑动。 */
+        bool PredictionProbe{false};
         /** 原生 8 向 Walk 默认进入搜索；--no-diagonal 可回退 4 cardinal A/B。 */
         bool DiagonalClips{true};
         bool MotionMatching{true};
@@ -295,6 +298,8 @@ namespace Cbl::Demo::AnimationLab
         Anim::MotionRuntime MotionRuntime{};
         Anim::MotionQuery MotionQuery{};
         Anim::MotionReport MotionReport{};
+        /** 最近一次查询轨迹预测（含碰撞标记）；只读，供调试绘制与预测探针使用。 */
+        Anim::TrajectoryPredictionResult LastPrediction{};
         /** 本次实际构建的场景；录制头与自检据此写入 scene 键。 */
         LabScene SceneKind{LabScene::Flat};
         /** 本次实际使用的转向速率覆盖；0 = 默认分档。录制头与自检据此写入 turn 键。 */

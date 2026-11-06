@@ -28,7 +28,7 @@ For Honor / GDC 2016 将 Motion Matching 带入商业游戏。GameAnim 的现场
 | 轨迹位置（20/40/60 帧） | 6 |
 | 轨迹方向（20/40/60 帧） | 6 |
 
-参考实现以 60 Hz 采样；20/40/60 帧对应 0.33/0.67/1.0 s。本项目采用 0.2/0.4/0.6 s。
+参考实现以 60 Hz 采样；20/40/60 帧对应 0.33/0.67/1.0 s。本项目采用 6 段 0.2–1.2 s（0.2/0.4/0.6/0.8/1.0/1.2）。
 
 特征按维归一化：`(x - mean) / std * weight`。
 
@@ -45,7 +45,7 @@ Environment-aware Motion Matching（ACM TOG 2025）在标准特征外加入 9 �
 - 20/40/60 帧未来位置上的 2D 椭圆足迹。
 - 椭圆到障碍物的距离，经 log-barrier 转为代价。
 - height feature 记录椭圆垂直范围，用于低 ceiling、跳跃、蹲伏。
-- 总特征 36 维；环境权重默认 5。
+- 参考实现总特征 36 维；本项目运行时扩展到 57 维（39 基础 + 18 环境，6 段 × 3），环境权重默认 5。
 - 根运动由动画驱动；独立目标轨迹配合 foot lock。
 
 来源：<https://ar5iv.labs.arxiv.org/html/2510.22632>，DOI 10.1145/3763334。
@@ -84,7 +84,7 @@ UE Pose Search 提供 Pose Jump Threshold Time、Pose Reselect History、Search 
 | Stepper | 特征 + latent | 导数；`x += dt * dx` |
 | Decompressor | 特征 + latent + 根 | 骨骼位置/旋转/速度/接触 |
 
-参考实现：27 维特征、32 维 latent、ReLU MLP。环境感知扩展使用 36 维输入。
+参考实现：27 维特征、32 维 latent、ReLU MLP。环境感知扩展使用 36 维输入；本项目数据库为 57 维，LMM 设计同步采用该维度。
 
 ## 工业实现
 

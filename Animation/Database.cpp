@@ -23,19 +23,20 @@ namespace
     using namespace Cbl::Anim;
 
     constexpr std::uint32_t Magic{0x4D4D4243U};  // "CBMM"
-    constexpr std::uint32_t Version{1U};
+    // v2: 6 段轨迹特征（57 维）与随库序列化的 TrajectoryTimes；旧 36 维布局不兼容。
+    constexpr std::uint32_t Version{2U};
     constexpr std::uint32_t MaxJointCount{1024U};
     constexpr std::uint32_t MaxClipCount{4096U};
     constexpr std::uint32_t MaxFrameCount{8U * 1024U * 1024U};
 
     /**
      * @brief 每帧载荷的保守字节下界：ClipIndex / FrameIndex / Time / localCount 四个 4 字节头，
-     *        加 36 个 float 特征。
+     *        加 MotionFeatureCount 个 float 特征。
      *
      * 用途只有一个：用文件剩余字节数给 frameCount 定一个「文件装得下」的上界。少了这一步，
      * 一个 125 字节的文件头就能让 Load 直接 resize 出几 GB（Load 是 noexcept，bad_alloc 即 terminate）。
      */
-    constexpr std::size_t MinFrameBytes{(4U * 4U) + (36U * 4U)};
+    constexpr std::size_t MinFrameBytes{(4U * 4U) + (MotionFeatureCount * 4U)};
 
     [[nodiscard]] float ShortestAngle(float InFrom, float InTo) noexcept
     {
@@ -424,6 +425,14 @@ namespace Cbl::Anim
                 return false;
             }
         }
+        for (std::uint32_t sample{0U}; sample < TrajectorySampleCount; ++sample)
+        {
+            if (!std::isfinite(TrajectoryTimes[sample]) || !(TrajectoryTimes[sample] > 0.0F) ||
+                ((sample > 0U) && !(TrajectoryTimes[sample] > TrajectoryTimes[sample - 1U])))
+            {
+                return false;
+            }
+        }
         for (const MotionFrame& frame : Frames)
         {
             if ((frame.Local.size() != SkeletonData.Joints.size()) || (frame.ClipIndex >= Clips.size()) ||
@@ -584,6 +593,7 @@ namespace Cbl::Anim
         Normalization = FeatureNormalization{};
         Weights = MakeDefaultFeatureWeights();
         FrameRate = DefaultDatabaseFrameRate;
+        TrajectoryTimes = DefaultTrajectoryTimes;
     }
 
     bool MotionDatabase::Save(const char* InPath) const noexcept
@@ -602,6 +612,10 @@ namespace Cbl::Anim
         WriteUint32(stream, Magic);
         WriteUint32(stream, Version);
         WriteFloat(stream, FrameRate);
+        for (const float time : TrajectoryTimes)
+        {
+            WriteFloat(stream, time);
+        }
         WriteUint32(stream, static_cast<std::uint32_t>(SkeletonData.Joints.size()));
         for (const Joint& joint : SkeletonData.Joints)
         {
@@ -728,6 +742,13 @@ namespace Cbl::Anim
             // 帧率为 0 / 负 / NaN 时 AdvanceFrameAt 的 advance 恒为 0：动画会静默冻结，
             // 且不产生任何质量标记。这里在入口拒绝，与 Build 侧 max(1, FrameRate) 同口径。
             return false;
+        }
+        for (std::uint32_t sample{0U}; sample < TrajectorySampleCount; ++sample)
+        {
+            if (!ReadFloat(stream, TrajectoryTimes[sample]))
+            {
+                return false;
+            }
         }
         std::uint32_t jointCount{0U};
         if (!ReadUint32(stream, jointCount) || (jointCount == 0U) || (jointCount > MaxJointCount))
@@ -942,6 +963,18 @@ namespace Cbl::Anim
 
         OutDatabase.SkeletonData = InSkeleton;
         OutDatabase.FrameRate = std::max(1.0F, InOptions.FrameRate);
+        OutDatabase.TrajectoryTimes = InOptions.TrajectoryTimes;
+        for (std::uint32_t sample{0U}; sample < TrajectorySampleCount; ++sample)
+        {
+            const float time{OutDatabase.TrajectoryTimes[sample]};
+            if (!std::isfinite(time) || !(time > 0.0F) ||
+                ((sample > 0U) && !(time > OutDatabase.TrajectoryTimes[sample - 1U])))
+            {
+                result.Error = "轨迹采样时刻必须为严格递增的正数";
+                OutDatabase.Clear();
+                return result;
+            }
+        }
         const float targetDelta{1.0F / OutDatabase.FrameRate};
 
         for (std::size_t clipIndex{0U}; clipIndex < InClips.size(); ++clipIndex)
@@ -1149,25 +1182,25 @@ namespace Cbl::Anim
                         delta += clipFrames[target].RootDelta;
                     }
                     const Vec3 local{Rotate(FromAxisAngle(UpAxis, -yaw), delta)};
-                    frame.Features[(sample * 2U) + 0U] = local.X;
-                    frame.Features[(sample * 2U) + 1U] = local.Z;
+                    frame.Features[TrajectoryPositionFeatureOffset + (sample * 2U) + 0U] = local.X;
+                    frame.Features[TrajectoryPositionFeatureOffset + (sample * 2U) + 1U] = local.Z;
                     // 轨迹方向特征表示“角色朝向”，不是位移方向。侧移/后退时两者不同；
                     // 旧代码用位移方向，导致 Walk_L/R/Bwd 的方向特征永远和查询的朝向特征对不上，
                     // 搜索只能退化成 Fwd / Fwd_L / Fwd_R 三个片段。
                     const Vec3 facingLocal{
                         Rotate(FromAxisAngle(UpAxis, -yaw), Rotate(frame.RootRotation, Vec3{0.0F, 0.0F, 1.0F}))};
                     const Vec2 direction{Normalize(Vec2{facingLocal.X, facingLocal.Z}, Vec2{0.0F, 1.0F})};
-                    frame.Features[6U + (sample * 2U) + 0U] = direction.X;
-                    frame.Features[6U + (sample * 2U) + 1U] = direction.Y;
-                    frame.Features[27U + (sample * 3U) + 0U] = local.X;
-                    frame.Features[27U + (sample * 3U) + 1U] = local.Z;
-                    frame.Features[27U + (sample * 3U) + 2U] = frame.BodyHeight;
+                    frame.Features[TrajectoryDirectionFeatureOffset + (sample * 2U) + 0U] = direction.X;
+                    frame.Features[TrajectoryDirectionFeatureOffset + (sample * 2U) + 1U] = direction.Y;
+                    frame.Features[EnvironmentFeatureOffset + (sample * 3U) + 0U] = local.X;
+                    frame.Features[EnvironmentFeatureOffset + (sample * 3U) + 1U] = local.Z;
+                    frame.Features[EnvironmentFeatureOffset + (sample * 3U) + 2U] = frame.BodyHeight;
                 }
 
                 for (std::uint32_t foot{0U}; foot < 2U; ++foot)
                 {
                     const FootSample& source{(foot < frame.FootCount) ? frame.Feet[foot] : FootSample{}};
-                    const std::uint32_t base{12U + (foot * 6U)};
+                    const std::uint32_t base{FootFeatureOffset + (foot * 6U)};
                     frame.Features[base + 0U] = source.PositionLocal.X;
                     frame.Features[base + 1U] = source.PositionLocal.Y;
                     frame.Features[base + 2U] = source.PositionLocal.Z;
@@ -1175,9 +1208,9 @@ namespace Cbl::Anim
                     frame.Features[base + 4U] = source.VelocityLocal.Y;
                     frame.Features[base + 5U] = source.VelocityLocal.Z;
                 }
-                frame.Features[24U] = hipVelocityLocal.X;
-                frame.Features[25U] = hipVelocityLocal.Y;
-                frame.Features[26U] = hipVelocityLocal.Z;
+                frame.Features[HipFeatureOffset + 0U] = hipVelocityLocal.X;
+                frame.Features[HipFeatureOffset + 1U] = hipVelocityLocal.Y;
+                frame.Features[HipFeatureOffset + 2U] = hipVelocityLocal.Z;
             }
 
             ClipInfo info{};

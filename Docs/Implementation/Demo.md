@@ -88,7 +88,7 @@ Build\out\dev\Demo\CBLDemo.exe --anim Sprint_Loop --cam-distance 4
 | `support` | 支撑法线与内核接触点 |
 | `state` | 规范状态位置与轴 |
 | `trails` | 脚部轨迹 |
-| `mm` / `motion` | 青色查询轨迹（0.2/0.4/0.6 s）与琥珀色选中候选未来轨迹 |
+| `mm` / `motion` | 青色查询轨迹（0.2–1.2 s 六段）与琥珀色选中候选未来轨迹 |
 
 ## 场景
 
@@ -125,6 +125,7 @@ Build\out\dev\Demo\CBLDemo.exe --hidden --fixed-dt 0.0166667 --spawn 10,0 --grou
 ## 当前实现
 
 - `--mm` 时 Demo 从 UAL1 采样骨架/片段构建 `Anim::MotionDatabase`，由 `MotionRuntime` 做 30 Hz 搜索与 60 Hz 姿态求值，最终 local pose 经 `AnimationPlayer::ApplyLocalTransforms` 写回。
+- 查询轨迹 6 段 0.2–1.2 s；动画 Lab 用 `Animation/Trajectory.*` 做障碍截断/贴墙预测，集成模式仍是线性预测（只跟随数据库采样时刻）。
 - `--no-mm` 保留 legacy 步态切换与 `ApplyPoseReturn`；两条路径共用探针、内核与渲染。
 - 默认 `--camera-relative`：移动基底取角色/相机前向，W 沿角色面朝方向，A/D/S 为相对该方向的侧移/后退；`--world-relative` 可回退地图绝对轴。Camera-relative 只在 MM 开启时生效，`--no-mm` 自动回到 legacy 世界基底。
 - 根骨偏移 / 脚锁在 MM 路径由 `GroundRebase` / `FootLockSolver` 承担；legacy 路径保留原反馈逻辑。

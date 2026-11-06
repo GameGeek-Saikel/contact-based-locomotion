@@ -67,7 +67,7 @@ namespace Cbl::Demo::AnimationLab
     void WriteRecordingHeader(
         std::FILE* InFile, const LabRecordingHeader& InHeader, std::size_t InSamples, bool InCapped, bool InAutomatic)
     {
-        std::fprintf(InFile, "# CBL Animation Lab input recording v1\n");
+        std::fprintf(InFile, "# CBL Animation Lab input recording v2\n");
         std::fprintf(InFile, "# model=%s\n", InHeader.ModelPath.c_str());
         std::fprintf(InFile, "# supplement=%s\n", InHeader.SupplementPath.c_str());
         std::fprintf(InFile, "# no_supplement=%d\n", InHeader.NoSupplement ? 1 : 0);
@@ -82,6 +82,7 @@ namespace Cbl::Demo::AnimationLab
         std::fprintf(InFile, "# move_turn_rate=%.9g\n", static_cast<double>(InHeader.MoveTurnRate));
         std::fprintf(InFile, "# fast_turn_rate=%.9g\n", static_cast<double>(InHeader.FastTurnRate));
         std::fprintf(InFile, "# fixed_dt=%.9g\n", static_cast<double>(InHeader.FixedDeltaSeconds));
+        std::fprintf(InFile, "# trajectory_samples=%u\n", Anim::TrajectorySampleCount);
         if (InAutomatic)
         {
             std::fprintf(InFile, "# automatic=1\n");
@@ -91,16 +92,27 @@ namespace Cbl::Demo::AnimationLab
         {
             std::fprintf(InFile, "# samples=%zu capped=%d\n", InSamples, InCapped ? 1 : 0);
         }
-        std::fprintf(InFile,
-                     "tick,keys,orbit_yaw,orbit_pitch,distance,target_x,target_y,target_z,pos_x,pos_y,pos_z,"
-                     "body_yaw,view_yaw,vel_x,vel_z,wish_x,wish_z,t0x,t0z,t1x,t1z,t2x,t2z,clip,cost,blend\n");
+        // 轨迹列数由 TrajectorySampleCount 决定；旧 3 段日志的列数不同，重放会按列解析失败。
+        std::string columns{"tick,keys,orbit_yaw,orbit_pitch,distance,target_x,target_y,target_z,pos_x,pos_y,pos_z,"
+                            "body_yaw,view_yaw,vel_x,vel_z,wish_x,wish_z"};
+        for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
+        {
+            char trajectoryColumn[24]{};
+            std::snprintf(trajectoryColumn,
+                          sizeof(trajectoryColumn),
+                          ",t%ux,t%uz",
+                          static_cast<unsigned>(sample),
+                          static_cast<unsigned>(sample));
+            columns += trajectoryColumn;
+        }
+        columns += ",clip,cost,blend\n";
+        (void)std::fputs(columns.c_str(), InFile);
     }
 
     void WriteRecordingRow(std::FILE* InFile, const LabApp& InApp, const LabRecordSample& InSample, std::size_t InIndex)
     {
         std::fprintf(InFile,
-                     "%zu,%u,%.6f,%.6f,%.4f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.6f,%.6f,%.4f,%.4f,%.4f,%.4f,"
-                     "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%.3f,%.3f\n",
+                     "%zu,%u,%.6f,%.6f,%.4f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.6f,%.6f,%.4f,%.4f,%.4f,%.4f",
                      InIndex,
                      InSample.Keys,
                      static_cast<double>(InSample.OrbitYaw),
@@ -117,13 +129,16 @@ namespace Cbl::Demo::AnimationLab
                      static_cast<double>(InSample.VelocityX),
                      static_cast<double>(InSample.VelocityZ),
                      static_cast<double>(InSample.DesiredX),
-                     static_cast<double>(InSample.DesiredZ),
-                     static_cast<double>(InSample.Trajectory[0]),
-                     static_cast<double>(InSample.Trajectory[1]),
-                     static_cast<double>(InSample.Trajectory[2]),
-                     static_cast<double>(InSample.Trajectory[3]),
-                     static_cast<double>(InSample.Trajectory[4]),
-                     static_cast<double>(InSample.Trajectory[5]),
+                     static_cast<double>(InSample.DesiredZ));
+        for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
+        {
+            std::fprintf(InFile,
+                         ",%.4f,%.4f",
+                         static_cast<double>(InSample.Trajectory[(sample * 2U) + 0U]),
+                         static_cast<double>(InSample.Trajectory[(sample * 2U) + 1U]));
+        }
+        std::fprintf(InFile,
+                     ",%s,%.3f,%.3f\n",
                      ClipNameAt(InApp, InSample.Clip),
                      static_cast<double>(InSample.Cost),
                      static_cast<double>(InSample.Blend));
@@ -327,36 +342,7 @@ namespace Cbl::Demo::AnimationLab
         WriteRecordingHeader(file, InRecorder.Header, InRecorder.Samples.size(), InRecorder.Capped, false);
         for (std::size_t index{0U}; index < InRecorder.Samples.size(); ++index)
         {
-            const LabRecordSample& sample{InRecorder.Samples[index]};
-            std::fprintf(file,
-                         "%zu,%u,%.6f,%.6f,%.4f,%.5f,%.5f,%.5f,%.5f,%.5f,%.5f,%.6f,%.6f,%.4f,%.4f,%.4f,%.4f,"
-                         "%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%.3f,%.3f\n",
-                         index,
-                         sample.Keys,
-                         static_cast<double>(sample.OrbitYaw),
-                         static_cast<double>(sample.OrbitPitch),
-                         static_cast<double>(sample.Distance),
-                         static_cast<double>(sample.Target[0]),
-                         static_cast<double>(sample.Target[1]),
-                         static_cast<double>(sample.Target[2]),
-                         static_cast<double>(sample.Position[0]),
-                         static_cast<double>(sample.Position[1]),
-                         static_cast<double>(sample.Position[2]),
-                         static_cast<double>(sample.BodyYaw),
-                         static_cast<double>(sample.ViewYaw),
-                         static_cast<double>(sample.VelocityX),
-                         static_cast<double>(sample.VelocityZ),
-                         static_cast<double>(sample.DesiredX),
-                         static_cast<double>(sample.DesiredZ),
-                         static_cast<double>(sample.Trajectory[0]),
-                         static_cast<double>(sample.Trajectory[1]),
-                         static_cast<double>(sample.Trajectory[2]),
-                         static_cast<double>(sample.Trajectory[3]),
-                         static_cast<double>(sample.Trajectory[4]),
-                         static_cast<double>(sample.Trajectory[5]),
-                         ClipNameAt(InApp, sample.Clip),
-                         static_cast<double>(sample.Cost),
-                         static_cast<double>(sample.Blend));
+            WriteRecordingRow(file, InApp, InRecorder.Samples[index], index);
         }
         (void)std::fclose(file);
         OutAbsolutePath = path;
@@ -538,8 +524,9 @@ namespace Cbl::Demo::AnimationLab
             {
                 continue;
             }
-            // 21 个浮点：轨道 3 + 目标点 3 + 位置 3 + 朝向 2 + 速度 2 + wish 2 + 轨迹 6。
-            std::array<float, 21> values{};
+            // 15 个固定字段：轨道 3 + 目标点 3 + 位置 3 + 朝向 2 + 速度 2 + wish 2；
+            // 之后是 2 × TrajectorySampleCount 个轨迹分量。
+            std::array<float, 15U + (Anim::TrajectorySampleCount * 2U)> values{};
             bool valid{true};
             for (float& value : values)
             {

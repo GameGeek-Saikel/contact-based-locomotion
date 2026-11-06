@@ -146,9 +146,11 @@ namespace Cbl::Tests
         query.Velocity = Vec3{0.0F, 0.0F, InSpeed};
         query.Yaw = 0.0F;
         query.Grounded = 1U;
-        query.Trajectory[0] = TrajectorySample{Vec2{0.0F, InSpeed * 0.2F}, Vec2{0.0F, 1.0F}, 0.2F};
-        query.Trajectory[1] = TrajectorySample{Vec2{0.0F, InSpeed * 0.4F}, Vec2{0.0F, 1.0F}, 0.4F};
-        query.Trajectory[2] = TrajectorySample{Vec2{0.0F, InSpeed * 0.6F}, Vec2{0.0F, 1.0F}, 0.6F};
+        for (std::uint32_t sample{0U}; sample < TrajectorySampleCount; ++sample)
+        {
+            const float time{DefaultTrajectoryTimes[sample]};
+            query.Trajectory[sample] = TrajectorySample{Vec2{0.0F, InSpeed * time}, Vec2{0.0F, 1.0F}, time};
+        }
         for (std::uint32_t foot{0U}; foot < 2U; ++foot)
         {
             SupportPlane& support{query.Supports[query.SupportCount++]};

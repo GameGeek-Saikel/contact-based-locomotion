@@ -258,6 +258,11 @@ endif()
             COMMAND CBLDemo --mode animation --terrain-probe --scene course --no-mm)
         set_tests_properties(CBLAnimationLabTerrainProbeStateMachine PROPERTIES LABELS "animation;demo")
 
+        # 预测探针：1.2 s 前向可视距离、墙面截断（不穿墙）、贴墙滑动与 0.45 m 台阶阻挡。
+        add_test(NAME CBLAnimationLabPredictionProbe
+            COMMAND CBLDemo --mode animation --prediction-probe --scene course)
+        set_tests_properties(CBLAnimationLabPredictionProbe PROPERTIES LABELS "animation;demo")
+
         # 旧 monkey/spin 门禁是 4-cardinal 基线；原生 8 向由 --native-8-probe /
         # --continuous-probe 覆盖，diagonal body yaw 的膝横向不在旧门禁内。
         add_test(NAME CBLAnimationLabMonkey

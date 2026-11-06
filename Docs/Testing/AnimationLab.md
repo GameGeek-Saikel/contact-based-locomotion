@@ -6,7 +6,7 @@
 
 - 加载 UAL1 角色资产，并在运行时把 `UAL2.glb` 的片段按节点名合并进同一骨架；
 - 构建 41 个片段的数据库，当前约 3815 帧；
-- 36 维特征（27 基础 + 9 环境）、AABB/BruteForce 搜索、Inertialization、Foot Lock；
+- 57 维特征（39 基础 + 18 环境）、AABB/BruteForce 搜索、Inertialization、Foot Lock；
 - 查询姿态与最终输出姿态分离，脚锁不再污染下一次搜索；
 - 不做 LMM、不做生成式动作，不使用方向补丁资产；
 - 默认 `--mm`；`--no-mm` 回退到原来的硬切换状态机；
@@ -58,7 +58,7 @@ Build\cbl.bat -Task run -Mode animation --scene flat
 
 ## 输入录制与回放
 
-- 可视化模式**从启动第一帧开始自动录制**，不再需要按 F9：CSV 逐 tick 写到 `Build/out/recordings/anim-lab-recording-<时间戳>.csv`，每 60 tick flush 一次；列包含 WASD、轨道相机角度/俯仰/距离/目标点、角色位置与朝向、速度与 wish、查询轨迹 3 个采样、当前片段、cost、blend。头部 `# automatic=1` 标记流式文件，`# continuous=0/1` 记录是否启用 8 段混合，`# move_turn_rate` / `# fast_turn_rate` 记录移动转向速率覆盖（0 = 默认分档）；`--replay` 会按这些值恢复。旧日志没有这些键，默认按单片段、默认分档回放。
+- 可视化模式**从启动第一帧开始自动录制**，不再需要按 F9：CSV 逐 tick 写到 `Build/out/recordings/anim-lab-recording-<时间戳>.csv`，每 60 tick flush 一次；列包含 WASD、轨道相机角度/俯仰/距离/目标点、角色位置与朝向、速度与 wish、查询轨迹 6 个采样、当前片段、cost、blend。头部 `# automatic=1` 标记流式文件，`# continuous=0/1` 记录是否启用 8 段混合，`# move_turn_rate` / `# fast_turn_rate` 记录移动转向速率覆盖（0 = 默认分档）；`--replay` 会按这些值恢复。旧日志没有这些键，默认按单片段、默认分档回放。
 - 同目录的 `<csv>.summary.txt` 每 2 s 自动刷新一次，退出时写 final：片段分布、Walk_Bwd 帧、带前进输入却选 Bwd 的帧、Turn 帧、换片段次数、移动/过渡帧、body/view 最大夹角。直接把这个 summary 或 CSV 发出来即可。
 - 启动时控制台打印 `ANIM_RECORDING` / `ANIM_RECORDING_SUMMARY` 绝对路径；标题显示 `REC`。**F9 只是可选**：强制 flush、刷新 summary 并复制 CSV 路径；Esc/关窗会写 final summary，CSV 在运行中已经落盘（杀进程也保留已写部分）。`--hidden` 的截图/自动测试不生成录制文件。
 - `--replay PATH` 无窗口重放：按录制头里的资产与运行配置加载，恢复同一初始状态，逐 tick 设置相机与按键后调用真实 `TickLab()`。输出 `REPLAY_T`（换片段）、`REPLAY_MISMATCH`（片段不一致）、`REPLAY_SUMMARY`（tick/换片段/Walk_Bwd/Turn 帧数、最大 body-view 与 body-wish 夹角、末位置误差）和 `REPLAY_OK/FAIL`。
@@ -69,7 +69,7 @@ Build\cbl.bat -Task run -Mode animation --scene flat
 ## 画面
 
 - 默认 Motion Matching + **原生 8 向 + 连续 Walk 混合**：搜索默认启用 UAL2 的 8 个原生方向 Walk（`Walk_Fwd`/`Fwd_L`/`L`/.../`Fwd_R`），主片段可以是原生对角；Walk 状态下的显示姿态再由这 8 段按局部速度方向插值，任意角度都有动画；方向段用 4 个相邻片段的周期性 Catmull-Rom，45° 锚点处位置与速度都连续（C1），360° 换向没有接缝。`--no-diagonal` 回退 4 cardinal 搜索，`--no-continuous` 回退单片段（纯原生 8 向硬切）；
-- 前向预测参考 O3DE MotionMatching 的目标驱动曲线思路，按本项目的 `MotionQuery` 独立实现，未复制其源码；位置从当前速度方向按 `MovingTurnRateRadPerSec` 弯向 wish，朝向特征用**控制帧**（按角色角速度跟随视角）；不再直接外推相机相对的 `DesiredVelocity`；
+- 前向预测参考 O3DE MotionMatching 的目标驱动曲线思路，按本项目的 `MotionQuery` 独立实现，未复制其源码；6 段轨迹覆盖 0.2–1.2 s，位置从当前速度方向按 `PositionBias=2` 弯向 wish（90° 侧移/转视时轨迹是曲线，S 后撤保持直线），朝向特征用**控制帧**（按角色角速度跟随视角）。共享预测器在 `Animation/Trajectory.*`：圆 vs AABB 盒体 + 地形高度/法线回调；可行走坡让脚底与采样点跟坡面抬升，陡坡只保留沿坡缘分量，前缘探针按角色半径提前停；
 - 切换默认使用 **inertialization**：target 从切换瞬间起全速播放，切换瞬间的显示姿态差作为偏移按 350 ms smoothstep 衰减（涉及 Turn 片段 200 ms、Idle→Walk 起步 180 ms）；旧 pose 取上一 tick 的 `FinalPose`，连续切换不跳变。`--crossfade` 可回退到旧的 350 ms source/target 双实例 crossfade 做 A/B；Lab 默认关闭通用脚锁与单脚 pivot 支撑锁；`--pivot-lock` 仅作为实验项；
 - **连续方向层**：当前 Walk 片段的归一化相位采样 8 个方向循环，按局部速度方向取相邻两段，并用前后邻居做周期性 Catmull-Rom；段两端切线都是 `(next - previous) / 2`，45° 锚点 C1，360° 无接缝。Lab 覆盖运行时默认的 3 rad/s：`MaxDirectionRateRadPerSec=4.3`、`DirectionRateGain=0`、`MaxDirectionRateLimitRadPerSec=10`，让平滑方向紧跟加速度限速后的速度方向。键盘 W→WA→W→WD 实测平滑方向与速度方向最大夹角 0.195 rad、关节步长 0.073 m、无过渡重开。键盘相反键同时按住时以**最后按下**的一侧为准（D 仍按住时按 A 立即变 WA，不再经过 W）；W/S、A/D 反向导致速度过零时连续层保持上一方向、不退化成 Idle/搜索。连续 Walk 时跳过 Walk→Walk 搜索，保留入口片段作为相位/根参考；停步、转向仍走原搜索。`--no-continuous` 回到单片段 MM 做 A/B；`--continuous-probe` 以 15° 步进扫 360°，末尾再做 WD→WA 90° 与 W→S 135° 跳变；`--opposite-probe` 复现键盘对按与快速来回；`--keyboard-8way-probe` 复现 W→WA→W→WD 的键盘换键；
 - 脚滑门禁不再依赖脚锁相位：脚锁关闭时按数据库 `FootPhase::Support` 采样，并要求至少一个稳定样本；报告同时打印最大/平均种植脚世界速度，门禁用平均值，避免 landing/toe-off 的单帧噪声；
@@ -84,7 +84,7 @@ Build\cbl.bat -Task run -Mode animation --scene flat
 - **交互式默认场景是测试地形**（墙 / 低障碍 / 楼梯 / 坡 / 高台 / 窄梁，见[测试地形](#测试地形scene-course)）；`--scene flat` 回到 `TestScene::BuildFlat` 的中性平地，`--scene full` 打开集成模式共用的 `TestScene::Build()`（四材质带 / 台阶 / 斜坡 / 障碍盒）；探针与 headless 不套用这个默认值；
 - 支撑面不再写死 `y=0/+Y`：每只脚从场景向下 trace，使用实际命中点、法线和材质摩擦；平地/台阶/斜坡共用同一条查询路径；
 - 窗口标题显示当前片段、WASD 掩码、`bv`（身体相对原始视角）、`cv`（控制帧相对原始视角）、`vb`（速度相对身体）、搜索 cost、过渡权重与 `REC` 指示；
-- 默认绘制查询轨迹（青色）与选中候选轨迹（橙色）；`--no-trajectory` 关闭；
+- 默认绘制查询轨迹（青色）与选中候选轨迹（橙色）；预测被障碍物截断/贴墙的段画成红色，并在首次接触点加一根竖向标记；`--no-trajectory` 关闭；
 - 不绘制骨架、支撑面、根路径或脚端锚点。
 
 ## 测试地形（--scene course）
@@ -168,6 +168,7 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--no-rm-turn` | 诊断选项：跳过 RM Turn 合并，验证非 RM Turn 的控制器补角回退 |
 | `--scene flat\|full\|course` | 平地 / 集成模式共用的完整测试场景 / 动画 Lab 地形测试场；交互式默认 course，headless 与探针默认 flat |
 | `--terrain-probe` | 无窗口地形探针：逐分区驱动 `TickLab()` 并按 `CourseLayout` 断言；未给 `--scene` 时自动用 course |
+| `--prediction-probe` | 无窗口预测探针：开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、0.45 m 台阶阻挡、50°/12° 斜坡截断/跟随、坡体侧面阻挡、W→A 转向曲线；需要 `--mm` |
 | `--spawn X,Z` | 起始水平位置，落位时向下贴地；默认 `0,0` |
 | `--cam-yaw` / `--cam-pitch` / `--cam-distance` | 起始轨道相机（方位 / 高度角，弧度；距离，米）；默认 `3.0 / 0.28 / 5.5` |
 | `--move-turn-rate RAD` | 移动中小角度修正的转向速率；默认 2.5 rad/s |
@@ -216,7 +217,7 @@ HEADLESS_OK
 ctest --test-dir Build/out/dev -R CBLAnimationLab --output-on-failure   # 测试名保留历史命名，实际运行 CBLDemo --mode animation
 ~~~
 
-CTest 的 26 个 Lab 用例都跑真实 `TickLab()`：
+CTest 的 27 个 Lab 用例都跑真实 `TickLab()`：
 
 - `CBLAnimationLabHeadlessSmoke`：`--headless --frames 10`，验证 UAL1/UAL2 加载、MM 数据库、搜索与实际位移；
 - `CBLAnimationLabHeadlessStateMachine`：`--headless --frames 10 --no-mm`，验证硬切换回退也能推进；
@@ -224,6 +225,7 @@ CTest 的 26 个 Lab 用例都跑真实 `TickLab()`：
 - `CBLAnimationLabHeadlessCourse`：`--headless --frames 60 --scene course`，验证地形测试场加载与推进；
 - `CBLAnimationLabTerrainProbe`：`--terrain-probe --scene course`，逐分区校验墙、低障碍、楼梯、坡、高台与窄梁的位移、支撑面与坡度门限；
 - `CBLAnimationLabTerrainProbeStateMachine`：`--terrain-probe --scene course --no-mm`，同一条移动路径在硬切换状态下也要通过；
+- `CBLAnimationLabPredictionProbe`：`--prediction-probe --scene course`，校验 1.2 s 前向可视距离、墙面零穿透、贴墙滑动、0.45 m 台阶阻挡与迎面被挡后的 Idle 切换；
 - `CBLAnimationLabMonkey`：`--monkey --seed 1 --mm --no-diagonal`，4-cardinal 旧门禁（原生 8 由 native-8/continuous 覆盖）；
 - `CBLAnimationLabMonkeyRootMotion`：`--monkey --seed 1 --mm --rm`，RM 根位移消费；
 - `CBLAnimationLabMonkeyCustomModel`：`--model <UAL1.glb> --monkey --seed 1 --mm --no-diagonal`，验证 `--model` 仍加载默认 UAL2 supplement；
@@ -259,6 +261,7 @@ CTest 的 26 个 Lab 用例都跑真实 `TickLab()`：
 - 地形（楼梯）：峰值 1.08 ± 0.03 m、下行回到地面且走过整段楼梯（坡尾 + 0.3 m）、逐脚支撑高差 > 0.08 m、单 tick 抬升 ≤ 0.20 m（不瞬移）；
 - 地形（坡）：12°/22°/32° 的峰值等于 3·tanθ（±0.08 m）、支撑法线 y 等于 cosθ（±0.06）、下坡回到地面且越过坡尾；50° 对照坡停在坡脚（≤ 坡起点 + 0.12 m）且不抬升（< 0.10 m）；
 - 地形（高台/窄梁）：高台峰值 1.20 ± 0.03 m 后走出台沿回到地面；窄梁 0.25 m 高、至少 2 s 保持在梁上；
+- 预测（`--prediction-probe`）：开阔地末段采样 1.20 s、1.2 s 可见距离 > 1.25 m 且无接触；正对墙时预测末段不越过“墙面 − 半径”（overshoot < 0.03 m）、被挡后 predicted < 0.10 m 且进入 Idle（idleFlag / idleClip > 0）、角色停在面 − 半径 ±0.08 m；W+D 贴墙时仍有切向速度 > 0.40 m/s、保持 Walk、横向位移 > 0.80 m 且不触发 Idle；0.15/0.25 m 低台阶不产生接触，0.45 m 台阶按墙截断；50° 斜坡接触且 headOn、中心停在坡脚前 ≥ 0.15 m（前缘按半径截断）并进入 Idle；12° 斜坡无接触、中心越过坡脚 > 1 m 且预测采样高度 > 0.40 m（贴坡而非穿坡）；从坡体侧面接近时 contact > 20、headOn、中心停在侧缘前 0.15–0.50 m 且进入 Idle；W→A 切换后预测曲率峰值 > 0.20 rad，直行基线 < 0.05 rad；
 - 录制/回放：`REPLAY_OK`（片段逐 tick 一致、末位置误差 < 1 mm）；日志必须能重现录制时的片段序列，否则说明录制漏了状态；
 - 停步：松键后 `idleTick ≤ 12`（0.2 s 内切 Idle）、Walk 最低播放率 `≥ 0.55`、停步段不得出现 `Walk_Bwd`；
 - 起步：松手按 W 后 `walkTick ≤ 2`、Walk 选中前身体位移 < 0.05 m、起步种植脚速度 < 1.2 m/s、关节步长 < 0.10 m；
@@ -294,6 +297,7 @@ ctest --test-dir Build/out/dev --output-on-failure
 - `--rm` 只消费水平 root 位移；root yaw 已由 RM Turn 链路处理，非 Turn RM 片段的 root yaw 仍不消费；
 - UAL1/UAL2 没有 Walk_Start / Walk_Stop 片段；起步靠 MM + 惯性化，停步在 0.75 m/s 强制 Idle 搜索抵消距离匹配的 0.2× 慢放，仍不是 authored stop；
 - 移动没有冲刺、跳跃、重力或完整角色胶囊；坡度只做“不可行走上坡阻挡”，没有贴坡姿态、摩擦滑落与下坡限速；
+- 前向预测只做**碰撞截断/贴墙/陡坡阻挡**，不做绕行避障或导航：移动壳不会绕路，预测也不该提前弯向空隙；预测是目标驱动曲线 + 地形探针，不是完整胶囊物理模拟；只处理“向下可命中的地面/坡面 + 盒体”，悬挑/天花板依赖盒体代理；场景盒体超过 64 个时预测只看最近一批；
 - 没有 HUD 或调试叠加；
 - 动画质量仍需人眼判断；数值门禁只能抓跳变/脚滑，不替代观感。
 
@@ -375,3 +379,49 @@ ctest --test-dir Build/out/dev --output-on-failure
 ## 2026-11 键盘八向换键
 
 - 键盘换向的卡顿来自两层叠加：两段插值（线性或 smoothstep）在 45° 锚点只有位置连续——线性折角，smoothstep 端点斜率为 0 会停顿；Lab 又沿用运行时默认的 3 rad/s，比速度方向的实际变化（约 5 rad/s）慢，平滑方向会滞后 20–30°。现在连续层改为 4 邻居周期性 Catmull-Rom（45° 锚点 C1，360° 无接缝），Lab 覆盖 `MaxDirectionRateRadPerSec=4.3`、`DirectionRateGain=0`、`MaxDirectionRateLimitRadPerSec=10`。新增 `--keyboard-8way-probe`：W→WA→W→WD 全程连续层激活、无过渡重开、最大方向夹角 0.195 rad、关节步长 0.073 m；CTest 为 `CBLAnimationLabKeyboard8WayProbe`。`AnimationRuntime.ContinuousDirectionBlendIsC1AtAnchors` 用非均匀标记值验证 45° 锚点平移与旋转的左右导数连续且非零，防止退回两段混合。
+
+## 2026-11 前向预测
+
+**症状**：查询轨迹只有 0.2/0.4/0.6 s 三段，末端可见距离约 0.72 m；预测只看速度/转向限速，不看障碍物与地形。
+Lab 关闭 velocity steering 后速度方向瞬间对齐 wish，整条轨迹永远是直线。面对 2.4 m 墙、0.45 m 台阶或 50° 斜坡时
+轨迹整条穿过几何体，搜索继续匹配 Walk；身体被移动壳停住后动画仍在原地踏步。12° 坡上轨迹画在 y≈0 的平面，
+直接埋进坡体；角色顶到 50° 坡脚时胶囊前半也会插进坡面。
+
+**方案**：
+
+- 轨迹扩到 6 段 0.2–1.2 s，数据库特征 36 → 57 维（39 基础 + 18 环境），`.cblmm` 版本升到 2；采样时刻随数据库序列化。
+- **目标驱动曲线**（参考 O3DE `TrajectoryQuery`）：从当前速度方向按 `PositionBias=2` 的曲线弯向 wish，
+  1.2 s 末段对准目标；与当前方向夹角 > 120° 时保持直线，S 后撤不会绕半圆。朝向特征仍按 `ControlYaw`
+  以 `FacingBias=6` 收敛。
+- **地形回调** `TrajectoryGroundProbe`：每子步向下 trace 场景，返回高度/法线。陡于 `MaxWalkableSlopeCos`
+  的上坡只保留沿坡缘分量；可行走坡让脚底跟坡面抬升；高于台阶高的三角面按墙处理；采样点记录
+  `SampleHeights`，调试绘制贴地形而不是埋进坡体。
+- **前缘截断**：只探中心时角色会顶到坡脚、胶囊前半插进坡面。移动壳 `StickToGround` 与预测器都在运动方向
+  `RadiusMeters` 处再探一次，陡坡前提前停（slope50 endX=5.717 vs 坡脚 6.00）；被挡后查询走 Idle。
+- **坡体侧面**：`SurfaceHitKind` 区分地面/盒体/三角面，前缘探针发现**三角面顶面**高于台阶高时按墙截断
+  （整步退回），不再从坡的侧缘穿进去；盒体顶面仍交给 AABB，避免破坏贴墙滑动。
+- 盒体仍是圆 vs AABB collide-and-slide；迎面被挡死（自由 − 实际 > 0.2 m、末速 < 0.3 m/s）且 predicted < 0.10 m
+  时查询改走 Idle-only 并清掉 Locomotion。调试绘制把接触段画红、首次接触点加竖线，标题显示
+  `pred free/slide/blocked`。
+- 长时程外推从数据库最后两段的时刻/间隔派生，不再硬编码 0.8/1.0/1.2 s。
+
+**实测**（`--prediction-probe --scene course`）：
+
+| 场景 | 读数 |
+|---|---|
+| 开阔地 | lastTime=1.20 s，predicted=1.440 m（旧 0.6 s 上限 0.72 m），contact=0 |
+| 正对墙 | predicted=0.000 m，free=1.320 m，contact=150/150 tick，headOn=1，overshoot=0.000 m，idleFlag=105，idleClip=105，endX=9.700（面 9.70） |
+| 贴墙 W+D | contact=162/180，exit=0.85 m/s，walk=180，Δz=2.47 m，overshoot=0.000，headOn=0 |
+| 台阶 | 0.15/0.25 m 低台阶 contact=0；0.45 m 台阶 headOn=1，predicted=0.000，endX=13.400（面 13.40） |
+| 50° 斜坡 | contact=221，headOn=1，predicted=0.000，overshoot=0.000，idle=154，endX=5.717（坡脚 6.00，前缘停 0.28 m） |
+| 12° 斜坡 | contact=0，headOn=0，endX=8.690，sampleH=0.64（采样贴坡抬升） |
+| 坡体侧面 | contact=240，headOn=1，endZ=3.098（侧缘 3.40，中心停 0.30 m），idle=230 |
+| W→A 转向 | 直行 baseline=0.000 rad，切换后 peak=1.256 rad（预测弯曲，不再直线） |
+
+**回归**：28 项 animation CTest（含新 `CBLAnimationLabPredictionProbe`）、35 项 `CBLAnimationTests` 与全量 571 项 CTest 全通过；
+录制的轨迹列随 `TrajectorySampleCount` 动态生成，6 段 CSV 可被 `--record-selftest` 重新解析并 0 mismatch 重放。
+合成 3552 帧基准（`CBLAnimationBench`）：普通搜索 84.5–87.5 µs、长时程 1.26–1.31 ms、数据库构建 0.65–0.68 ms。
+
+**边界**：不做绕行避障或导航；预测是目标驱动曲线 + 地形探针，不是完整胶囊物理模拟；地形只处理“向下可命中的
+地面/坡面”，坡体侧面靠三角面顶面的高度差截断，悬挑/天花板依赖盒体代理；场景盒体超过 64 个时只取遍历顺序的前 64 个；
+贴墙时仍播平地 Walk 片段，脚会与墙相交（UAL 没有 wall-slide 片段）。

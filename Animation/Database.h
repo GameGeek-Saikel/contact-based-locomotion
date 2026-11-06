@@ -129,6 +129,12 @@ namespace Cbl::Anim
         FeatureNormalization Normalization{};
         FeatureWeights Weights{MakeDefaultFeatureWeights()};
         float FrameRate{DefaultDatabaseFrameRate};
+        /**
+         * @brief 轨迹采样时刻（秒），由 DatabaseBuildOptions 写入并随 .cblmm 序列化。
+         *
+         * 查询侧必须填同一组 Time；搜索的长时程与方向项据此外推，不能各自硬编码 0.2 s。
+         */
+        std::array<float, TrajectorySampleCount> TrajectoryTimes{DefaultTrajectoryTimes};
 
         [[nodiscard]] bool IsValid() const noexcept;
 

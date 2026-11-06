@@ -1677,12 +1677,11 @@ namespace
                     std::min(1.0F, std::sqrt((forwardAxis * forwardAxis) + (rightAxis * rightAxis)))};
                 const Math::Vec3 desiredVelocityLocal{rotateY(desiredWorld, -InOutContext.CharacterFacingYaw) *
                                                       (static_cast<float>(activeProfile.VTargetMps) * inputMagnitude)};
-                query.Trajectory[0].Time = 0.2F;
-                query.Trajectory[1].Time = 0.4F;
-                query.Trajectory[2].Time = 0.6F;
                 for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
                 {
-                    const float time{query.Trajectory[sample].Time};
+                    // 采样时刻来自数据库，保证查询与特征布局、长时程外推同一组契约。
+                    const float time{InOutContext.MotionRuntime.GetDatabase().TrajectoryTimes[sample]};
+                    query.Trajectory[sample].Time = time;
                     const float blend{std::min(1.0F, time / 0.25F)};
                     const Math::Vec3 velocityAt{localVelocity * (1.0F - blend) + desiredVelocityLocal * blend};
                     const Math::Vec3 position{velocityAt.x * time, 0.0F, velocityAt.z * time};

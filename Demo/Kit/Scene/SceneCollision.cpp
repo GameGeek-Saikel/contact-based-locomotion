@@ -57,9 +57,11 @@ namespace Cbl::Demo::Scene
         SurfaceHit Best{};
         float BestDistance{InMaxDistance};
 
-        const auto Consider =
-            [&Best, &BestDistance, &InOrigin](
-                float InDistance, float InHeight, const Math::Vec3& InNormal, SurfaceMaterial InMaterial)
+        const auto Consider = [&Best, &BestDistance, &InOrigin](float InDistance,
+                                                                float InHeight,
+                                                                const Math::Vec3& InNormal,
+                                                                SurfaceMaterial InMaterial,
+                                                                SurfaceHitKind InKind)
         {
             if ((InDistance >= 0.0F) && (InDistance < BestDistance))
             {
@@ -69,6 +71,7 @@ namespace Cbl::Demo::Scene
                 Best.Point = Math::Vec3{InOrigin.x, InHeight, InOrigin.z};
                 Best.Normal = InNormal;
                 Best.Material = InMaterial;
+                Best.Kind = InKind;
             }
         };
         const Math::Vec3 Up{0.0F, 1.0F, 0.0F};
@@ -78,7 +81,7 @@ namespace Cbl::Demo::Scene
             if ((InOrigin.x >= Region.MinX) && (InOrigin.x <= Region.MaxX) && (InOrigin.z >= Region.MinZ) &&
                 (InOrigin.z <= Region.MaxZ))
             {
-                Consider(InOrigin.y - Region.Height, Region.Height, Up, Region.Material);
+                Consider(InOrigin.y - Region.Height, Region.Height, Up, Region.Material, SurfaceHitKind::Ground);
             }
         }
 
@@ -87,7 +90,7 @@ namespace Cbl::Demo::Scene
             if ((InOrigin.x >= Candidate.Min.x) && (InOrigin.x <= Candidate.Max.x) && (InOrigin.z >= Candidate.Min.z) &&
                 (InOrigin.z <= Candidate.Max.z))
             {
-                Consider(InOrigin.y - Candidate.Max.y, Candidate.Max.y, Up, Candidate.Material);
+                Consider(InOrigin.y - Candidate.Max.y, Candidate.Max.y, Up, Candidate.Material, SurfaceHitKind::Box);
             }
         }
 
@@ -120,7 +123,7 @@ namespace Cbl::Demo::Scene
             {
                 continue;
             }
-            Consider(distance, height, Math::SafeNormalize(normal, Up), Candidate.Material);
+            Consider(distance, height, Math::SafeNormalize(normal, Up), Candidate.Material, SurfaceHitKind::Triangle);
         }
 
         return Best;

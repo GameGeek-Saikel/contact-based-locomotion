@@ -30,6 +30,15 @@ namespace Cbl::Demo::Scene
     /** @return 材质名，用于日志与调试输出。 */
     [[nodiscard]] const char* ToString(SurfaceMaterial InMaterial) noexcept;
 
+    /** 射线命中的几何来源；宿主用它区分“盒体顶面”和“斜面/坡体”。 */
+    enum class SurfaceHitKind : std::uint8_t
+    {
+        None = 0U,
+        Ground = 1U,
+        Box = 2U,
+        Triangle = 3U,
+    };
+
     /** 一次射线查询的结果。 */
     struct SurfaceHit
     {
@@ -40,6 +49,7 @@ namespace Cbl::Demo::Scene
 
         // 命中点到射线起点的距离，单位 m。
         float Distance{0.0F};
+        SurfaceHitKind Kind{SurfaceHitKind::None};
     };
 
     /** 由水平地面分区与轴对齐盒体构成的最小碰撞场景。 */
