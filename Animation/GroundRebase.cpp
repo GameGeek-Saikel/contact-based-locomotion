@@ -84,7 +84,8 @@ namespace Cbl::Anim
         struct FootSupport
         {
             std::uint32_t FootIndex{0U};
-            Plane Plane{};
+            // 成员不能叫 Plane：GCC 的 -Wchanges-meaning 会把“同名成员隐藏外层类型”判为错误。
+            Plane Surface{};
             float Distance{0.0F};
             float Cosine{1.0F};
         };
@@ -142,7 +143,7 @@ namespace Cbl::Anim
             const float lift{
                 Clamp(std::max(0.0F, -(support.Distance + (rootOffset * support.Cosine))), 0.0F, InConfig.MaxLift)};
             OutResult.FootLift[support.FootIndex] = lift;
-            const Vec3 target{reference + (support.Plane.Normal * lift)};
+            const Vec3 target{reference + (support.Surface.Normal * lift)};
             if (SolveTwoBoneIk(InOutPose, InSkeleton, InSkeleton.Feet[support.FootIndex], target, InFootConfig))
             {
                 anyIk = true;
@@ -164,12 +165,12 @@ namespace Cbl::Anim
             {
                 const FootSupport& support{supports[index]};
                 const Vec3 reference{FootReference(InOutPose, InSkeleton.Feet[support.FootIndex])};
-                const float distance{SignedDistance(support.Plane, reference)};
+                const float distance{SignedDistance(support.Surface, reference)};
                 if (distance < -InConfig.Skin)
                 {
                     const float extra{-distance};
                     OutResult.FootLift[support.FootIndex] += extra;
-                    const Vec3 target{reference + (support.Plane.Normal * extra)};
+                    const Vec3 target{reference + (support.Surface.Normal * extra)};
                     if (SolveTwoBoneIk(InOutPose, InSkeleton, InSkeleton.Feet[support.FootIndex], target, InFootConfig))
                     {
                         corrected = true;
@@ -187,7 +188,7 @@ namespace Cbl::Anim
         {
             const FootSupport& support{supports[index]};
             const Vec3 reference{FootReference(InOutPose, InSkeleton.Feet[support.FootIndex])};
-            const float distance{SignedDistance(support.Plane, reference)};
+            const float distance{SignedDistance(support.Surface, reference)};
             if (distance < -InConfig.Skin)
             {
                 OutResult.Flags |= static_cast<std::uint32_t>(QualityFlag::RebaseClamped);
