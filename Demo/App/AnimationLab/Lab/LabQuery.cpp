@@ -18,6 +18,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 #include <string>
 
 namespace Cbl::Demo::AnimationLab
@@ -76,18 +77,22 @@ namespace Cbl::Demo::AnimationLab
 
         const float horizontalSpeed{
             glm::length(Math::Vec3{InApp.Movement.Velocity.x, 0.0F, InApp.Movement.Velocity.z})};
+        const LabSprintState& sprint{InApp.Movement.Sprint};
+        const bool sprintActive{sprint.Active()};
         // 快速移动转身时加快步频：同样的身体角速度下支撑相更短，脚被身体拖着扫过的
         // 距离更小。只调播放率，位移仍由输入速度积分；RM 路径不调（根位移由片段给出，
-        // 加速播放会连带改变实际位移）。
+        // 加速播放会连带改变实际位移）。冲刺的播放率必须严格由速度/authoring speed
+        // 决定，否则 Enter/Exit 的时长和位移会脱节。
         const float turnDemand{std::min(
             1.0F, std::fabs(InApp.Movement.YawRate) / std::max(InConfig.FastMovingTurnRateRadPerSec, 1.0e-3F))};
-        if (!InConfig.RootMotionDriven && (horizontalSpeed > 0.20F) && (turnDemand > 0.05F))
+        if (!InConfig.RootMotionDriven && !sprintActive && !sprint.Intent && (horizontalSpeed > 0.20F) &&
+            (turnDemand > 0.05F))
         {
             OutQuery.TimeScale = 1.0F + (InConfig.MovingTurnCadenceGain * turnDemand);
         }
-        const bool stopping{!InApp.Movement.HasMoveInput && !InApp.Movement.TurnActive &&
+        const bool stopping{!sprintActive && !InApp.Movement.HasMoveInput && !InApp.Movement.TurnActive &&
                             (InApp.Movement.TurnRequestTimer <= 0.0F) && (horizontalSpeed < 0.75F)};
-        if (stopping || (!InApp.Movement.TurnActive && (InApp.Movement.TurnCooldown > 0.0F) &&
+        if (stopping || (!sprintActive && !InApp.Movement.TurnActive && (InApp.Movement.TurnCooldown > 0.0F) &&
                          (horizontalSpeed < 0.20F) && !InApp.Movement.HasMoveInput))
         {
             // 停止/转向收尾只允许 Idle。松键后如果不强制切 Idle，Walk 会按 bodySpeed
@@ -98,14 +103,18 @@ namespace Cbl::Demo::AnimationLab
         // 移动中只允许 locomotion 片段：对角输入（W+A/W+D）在 4 cardinal 数据库里没有
         // 精确匹配，Idle 的零位移特征有时更便宜，会把搜索钉在 Idle（脚滑）。该 flag
         // 让当前不是 Walk/Jog 时强制切到移动片段，已是 Walk/Jog 时仍按改进阈值换向。
-        if (InApp.Movement.HasMoveInput || (horizontalSpeed >= 0.75F))
+        if (InApp.Movement.HasMoveInput || (horizontalSpeed >= 0.75F) || sprintActive)
         {
             OutQuery.Flags |= Anim::MotionQueryFlagLocomotion;
         }
+        // 冲刺的候选标签、one-shot 起点窗口与选择锁全部由宿主给出；运行时不再
+        // 内置 Sprint 阶段规则。
+        ApplySprintQueryTags(InApp.Sprint, sprint, OutQuery);
         // Turn-in-place 片段只适合站立/慢速。移动中播放 90/180 原地转身片段会把
         // 宽站姿/交叉步混进 Walk，正是快速点按 WASD 时罗圈腿的主要来源。
         // 移动转向改用限速面向跟随（默认 2.5 rad/s）+ locomotion 片段。
-        if ((InApp.Movement.TurnRequestTimer > 0.0F) && (horizontalSpeed < 0.20F) && !InApp.Movement.HasMoveInput)
+        if (!sprintActive && (InApp.Movement.TurnRequestTimer > 0.0F) && (horizontalSpeed < 0.20F) &&
+            !InApp.Movement.HasMoveInput)
         {
             // 目标角会随相机重定向；片段分类仍用本次请求的峰值角，避免 180° 被
             // 已经转过一部分后的剩余角误判成 90° 片段。
@@ -195,7 +204,15 @@ namespace Cbl::Demo::AnimationLab
         constexpr std::uint32_t MaxPredictionObstacles{64U};
         std::array<Anim::TrajectoryObstacle, MaxPredictionObstacles> obstacles{};
         std::uint32_t obstacleCount{0U};
-        const float reach{(database.TrajectoryTimes[Anim::TrajectorySampleCount - 1U] * InConfig.MaxSpeedMps) + 2.0F};
+        // 冲刺查询的可达距离更长；预测必须用当前档位速度，否则贴墙/障碍会在
+        // 1.2 s 轨迹的后半段漏报。Enter/Loop 用冲刺档；Exit 的目标速度为 0，
+        // 但当前速度仍高，reach 取 max(target, current) 避免漏掉制动滑行距离。
+        const bool sprintDemand{sprintActive || sprint.Intent};
+        const float sprintSpeed{std::max(InConfig.Sprint.LoopSpeedMps, InConfig.MaxSpeedMps)};
+        const float targetMaxSpeed{sprintDemand ? sprintSpeed : InConfig.MaxSpeedMps};
+        const float reach{
+            (database.TrajectoryTimes[Anim::TrajectorySampleCount - 1U] * std::max(targetMaxSpeed, horizontalSpeed)) +
+            2.0F};
         InCollision.ForEachBox(
             [&](const Math::Vec3& InMin, const Math::Vec3& InMax, Scene::SurfaceMaterial InMaterial)
             {
@@ -244,11 +261,25 @@ namespace Cbl::Demo::AnimationLab
         prediction.Yaw = InApp.Movement.Yaw;
         prediction.ControlYaw = InApp.Movement.ControlYaw;
         prediction.Times = database.TrajectoryTimes;
-        prediction.MaxSpeedMps = InConfig.MaxSpeedMps;
-        prediction.AccelerationMps2 = InConfig.AccelerationMps2;
-        prediction.DecelerationMps2 = InConfig.DecelerationMps2;
-        // 关闭 steering 时查询与控制器一样瞬间跟意图；开启时用移动档的角速度。
-        prediction.TurnRateRadPerSec = InConfig.EnableVelocitySteering ? InConfig.MovingTurnRateRadPerSec : 1.0e6F;
+        prediction.MaxSpeedMps = targetMaxSpeed;
+        float sprintAccel{InConfig.SprintAccelerationMps2};
+        if (sprintActive && (sprint.Phase == LabSprintPhase::Exit))
+        {
+            const float stopSeconds{std::max(InConfig.Sprint.StopSeconds, 0.10F)};
+            sprintAccel = std::clamp(std::max(sprint.ExitSpeedMps, horizontalSpeed) / stopSeconds, 1.0F, 30.0F);
+        }
+        else if (sprintActive && (sprint.Phase == LabSprintPhase::Enter))
+        {
+            const float enterSeconds{std::max(InConfig.Sprint.EnterSeconds, 0.10F)};
+            sprintAccel = std::clamp(std::fabs(sprintSpeed - sprint.EntrySpeedMps) / enterSeconds, 1.0F, 24.0F);
+        }
+        prediction.AccelerationMps2 = sprintDemand ? sprintAccel : InConfig.AccelerationMps2;
+        prediction.DecelerationMps2 = sprintDemand ? sprintAccel : InConfig.DecelerationMps2;
+        // 关闭 steering 时查询与控制器一样瞬间跟意图；冲刺与开启 steering 的移动
+        // 使用各自的角速度，让轨迹弯曲与身体/速度转向一致。
+        prediction.TurnRateRadPerSec =
+            sprintActive ? InConfig.SprintTurnRateRadPerSec
+                         : (InConfig.EnableVelocitySteering ? InConfig.MovingTurnRateRadPerSec : 1.0e6F);
         prediction.CharacterRadiusMeters = InConfig.RadiusMeters;
         prediction.CharacterHeightMeters = InConfig.HeightMeters;
         prediction.StepHeightMeters = InConfig.StepHeightMeters;
@@ -266,13 +297,45 @@ namespace Cbl::Demo::AnimationLab
                                 InApp.LastPrediction);
         OutQuery.Trajectory = InApp.LastPrediction.Samples;
 
+        // 台阶/楼梯：逐脚支撑高度差超过 5 cm 时关闭连续 8 向混合并排除 Diagonal。
+        // SupportCount 在台阶边缘可能只剩一只脚有支撑面，因此同时参考上一 tick 的
+        // 逐脚脚底探针（FootGroundingDebug.SurfaceHeight）。
+        {
+            float minimumHeight{std::numeric_limits<float>::max()};
+            float maximumHeight{std::numeric_limits<float>::lowest()};
+            bool hasHeight{false};
+            for (std::uint32_t index{0U}; index < OutQuery.SupportCount; ++index)
+            {
+                const float height{InApp.Movement.Position.y + OutQuery.Supports[index].Point.Y};
+                minimumHeight = std::min(minimumHeight, height);
+                maximumHeight = std::max(maximumHeight, height);
+                hasHeight = true;
+            }
+            for (std::uint32_t foot{0U}; foot < InApp.GroundingDebug.FootCount; ++foot)
+            {
+                if (HasFlag(InApp.GroundingDebug.Flags[foot], FootGroundingFlag::HasSurface))
+                {
+                    const float height{InApp.GroundingDebug.SurfaceHeight[foot]};
+                    minimumHeight = std::min(minimumHeight, height);
+                    maximumHeight = std::max(maximumHeight, height);
+                    hasHeight = true;
+                }
+            }
+            InApp.SupportHeightSpreadMeters = hasHeight ? (maximumHeight - minimumHeight) : 0.0F;
+        }
+
         // 迎面上墙/障碍：预测不再前进、末速度也归零，但输入仍按着。locomotion 查询会把
         // 候选钉在 Walk 上，表现成贴墙原地踏步；这里改成 Idle-only，等预测重新畅通
         // （转向或离开）后自然恢复移动。
         if (InApp.LastPrediction.HeadOnBlocked && (InApp.LastPrediction.PredictedDistanceMeters < 0.10F))
         {
-            OutQuery.Flags &= ~Anim::MotionQueryFlagLocomotion;
+            // 被墙/高台迎面挡死：撤销冲刺候选标签和选择锁，让 Idle-only 搜索生效。
+            // 否则 RequiredClipTags 仍指向 Sprint，Idle flag 与冲刺标签会互相打架。
+            OutQuery.Flags &= ~(Anim::MotionQueryFlagLocomotion | Anim::MotionQueryFlagLockSelection);
             OutQuery.Flags |= Anim::MotionQueryFlagIdle;
+            OutQuery.RequiredClipTags = 0U;
+            OutQuery.ExcludedClipTags = 0U;
+            OutQuery.MaxCandidateFrameOffset = 0xFFFFFFFFU;
         }
     }
 
@@ -287,6 +350,17 @@ namespace Cbl::Demo::AnimationLab
             return;
         }
         InOutApp.Tick += 1U;
+        LabSprintState& sprint{InOutApp.Movement.Sprint};
+        if (sprint.Phase != sprint.PreviousPhase)
+        {
+            // Enter/Loop/Exit 每次切换都取消当前过渡并立即搜索，避免 10 Hz 搜索与
+            // 350 ms 过渡把一次性片段推迟到阶段结束之后。RequestSearch 会设置
+            // ForceSwitch，越过查询里的选择锁。
+            InOutApp.MotionRuntime.CancelTransition();
+            InOutApp.Movement.DirectionSearchCooldown = 0.0F;
+            sprint.PreviousPhase = sprint.Phase;
+        }
+        const bool sprintActive{sprint.Active()};
         const LabClipMeta& currentMeta{ClipMetaAt(InOutApp, InOutApp.Player.GetClipIndex())};
         float turnRateRadPerSec{currentMeta.TurnRateRadPerSec};
         bool inTurnClip{currentMeta.TurnClip};
@@ -327,7 +401,13 @@ namespace Cbl::Demo::AnimationLab
                 turnRateRadPerSec = InConfig.FastMovingTurnRateRadPerSec;
             }
         }
-        if (InOutApp.Movement.HasMoveInput || (movingSpeed >= 0.20F))
+        if (sprintActive)
+        {
+            // 冲刺的身体与速度共用 SprintTurnRate；不再按视角误差分档，否则身体
+            // 会比速度先转完，正向冲刺的脚朝新方向而位移还在旧方向。
+            turnRateRadPerSec = std::min(turnRateRadPerSec, InConfig.SprintTurnRateRadPerSec);
+        }
+        else if (InOutApp.Movement.HasMoveInput || (movingSpeed >= 0.20F))
         {
             // 移动/滑行时按朝向误差选档：小误差走慢档（相机微动不晃），大误差走快档
             // （甩视角 180° 不再等 1.26 s）。Turn 片段自身的 0.79/1.88 rad/s 更低，
@@ -338,12 +418,12 @@ namespace Cbl::Demo::AnimationLab
             // 落在慢档，控制帧跑远后才被动提速，两段串联的滞后让甩视角仍然要 1 s 以上。
             const float controlError{std::remainder(InOutApp.Movement.ControlYaw - InOutApp.Movement.Yaw, 6.2831853F)};
             const float viewError{std::remainder(ViewYawOf(InCamera) - InOutApp.Movement.Yaw, 6.2831853F)};
-            const float rateError{(std::fabs(viewError) > std::fabs(controlError)) ? viewError : controlError};
+            const float rateError{std::max(std::fabs(viewError), std::fabs(controlError))};
             turnRateRadPerSec = std::min(turnRateRadPerSec, EvaluateMovingTurnRate(InConfig, rateError));
         }
         InOutApp.Movement.DirectionSearchCooldown =
             std::max(0.0F, InOutApp.Movement.DirectionSearchCooldown - InDeltaSeconds);
-        if (InOutApp.Movement.HasMoveInput && (movingSpeed > 0.40F) &&
+        if (!sprintActive && InOutApp.Movement.HasMoveInput && (movingSpeed > 0.40F) &&
             (InOutApp.Movement.DirectionSearchCooldown <= 0.0F))
         {
             // 距离匹配的 18% 改进阈值会压住“前向 Walk → 侧向/后退 Walk”的方向切换：
@@ -362,7 +442,7 @@ namespace Cbl::Demo::AnimationLab
         // 停止输入：walk 只按 bodySpeed 减速播放，播放率最低 0.2×，松键后看起来就是
         // 慢放。速度降到 0.75 m/s 时立刻取消过渡并请求一次 Idle-only 搜索，把减速交给
         // 200 ms crossfade，而不是让 Walk 原地慢放。
-        const bool stopping{!InOutApp.Movement.HasMoveInput && !InOutApp.Movement.TurnActive &&
+        const bool stopping{!sprintActive && !InOutApp.Movement.HasMoveInput && !InOutApp.Movement.TurnActive &&
                             (InOutApp.Movement.TurnRequestTimer <= 0.0F) && (movingSpeed < 0.75F)};
         if (stopping)
         {
@@ -394,7 +474,8 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.MotionRuntime.Tick(InOutApp.MotionQuery, InDeltaSeconds);
         InOutApp.MotionReport = InOutApp.MotionRuntime.GetReport();
         const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
-        if (InConfig.RootMotionDriven && (InOutApp.MotionReport.SelectedClip < database.Clips.size()) &&
+        if (InConfig.RootMotionDriven && !sprint.Active() &&
+            (InOutApp.MotionReport.SelectedClip < database.Clips.size()) &&
             (database.Clips[InOutApp.MotionReport.SelectedClip].RootPolicy == Anim::RootMotionPolicy::Extract))
         {
             // 姿势里的水平根位移已在 MotionRuntime::SampleFrame 剥离；这里消费同一 tick 的
@@ -466,7 +547,9 @@ namespace Cbl::Demo::AnimationLab
         const int32_t assetClip{HostAnim::GetAssetClipIndex(InOutApp.MotionAssets, InOutApp.MotionReport.SelectedClip)};
         if (assetClip >= 0)
         {
-            InOutApp.Player.SetClip(assetClip);
+            const bool looping{(InOutApp.MotionReport.SelectedClip < database.Clips.size()) &&
+                               database.Clips[InOutApp.MotionReport.SelectedClip].Looping};
+            InOutApp.Player.SetClip(assetClip, looping);
             InOutApp.Player.SetTime(InOutApp.MotionReport.FrameTime);
         }
         // 复用 LabApp 的显示姿态缓冲：局部/全局两个 vector 只在首帧分配，之后靠赋值
@@ -486,6 +569,7 @@ namespace Cbl::Demo::AnimationLab
             groundingInput.Velocity =
                 Anim::Vec3{InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.y, InOutApp.Movement.Velocity.z};
             groundingInput.HasMoveInput = InOutApp.Movement.HasMoveInput;
+            groundingInput.SupportHeightSpreadMeters = InOutApp.SupportHeightSpreadMeters;
             groundingInput.DeltaSeconds = InDeltaSeconds;
             UpdateFootGrounding(InOutApp.Grounding,
                                 MakeFootGroundingConfig(InConfig),
@@ -500,6 +584,8 @@ namespace Cbl::Demo::AnimationLab
             InOutApp.MotionMatchingReady = false;
             std::fprintf(stderr, "motion matching pose apply failed; falling back to state machine\n");
         }
+        // 阶段以实际播放的片段进度推进；这里 Player 已写入本 tick 的 clip/time。
+        AdvanceSprintPhaseFromAnimation(InOutApp, InDeltaSeconds);
     }
 
     /** 脚部修正调试：脚底 -> 目标、目标 -> 支撑面、支撑法线。 */

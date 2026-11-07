@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <limits>
+#include <string>
 #include <vector>
 
 namespace
@@ -168,6 +169,77 @@ TEST(AnimationDatabase, InPlaceFootFeaturesStayInModelSpace)
             EXPECT_NEAR(frame.Features[base + 2U], reference.Z, 1.0e-3F);
         }
     }
+}
+
+TEST(AnimationRuntime, HostTagOverrideSelectsSprintAndClampsOneShot)
+{
+    const Skeleton skeleton{MakeAnimationSkeleton()};
+    std::vector<ClipData> clips{MakeAnimationClips(skeleton)};
+    ClipData sprint{MakeAnimationClip(
+        skeleton, "Sprint", 0.7F, 0.16F, 0.16F, ToMask(ClipTag::Sprint) | ToMask(ClipTag::Loop), false)};
+    sprint.InPlaceSpeedMps = 3.7F;
+    sprint.InPlaceDirection = Vec3{0.0F, 0.0F, 1.0F};
+    ClipData enter{MakeAnimationClip(
+        skeleton, "SprintEnter", 0.5F, 0.16F, 0.16F, ToMask(ClipTag::Sprint) | ToMask(ClipTag::SprintEnter), false)};
+    enter.Looping = false;
+    enter.InPlaceSpeedMps = 0.0F;
+    enter.InPlaceDirection = Vec3{0.0F, 0.0F, 0.0F};
+    clips.push_back(sprint);
+    clips.push_back(enter);
+
+    MotionDatabase database{};
+    const DatabaseBuildResult build{DatabaseBuilder::Build(skeleton, clips, DatabaseBuildOptions{}, database)};
+    ASSERT_TRUE(build.Success) << build.Error;
+
+    RuntimeConfig config{};
+    config.SearchRateHz = 60.0F;
+    config.Search.CooldownTicks = 0U;
+    config.EnableEnvironment = false;
+    config.EnableFootLock = false;
+    config.EnableGroundRebase = false;
+    config.EnableRootLedger = false;
+    config.UseInertialization = false;
+    MotionRuntime runtime{};
+    ASSERT_TRUE(runtime.Initialize(std::move(database), config));
+    const MotionDatabase& runtimeDatabase{runtime.GetDatabase()};
+
+    MotionQuery query{MakeFlatQuery(1U, 3.7F)};
+    query.Flags |= MotionQueryFlagLockSelection;
+    query.RequiredClipTags = ToMask(ClipTag::Sprint) | ToMask(ClipTag::Loop);
+    query.MaxCandidateFrameOffset = 0U;
+    runtime.Tick(query, 1.0F / 60.0F);
+    const MotionReport& sprintReport{runtime.GetReport()};
+    ASSERT_LT(sprintReport.SelectedClip, runtimeDatabase.Clips.size());
+    EXPECT_TRUE(HasTag(runtimeDatabase.Clips[sprintReport.SelectedClip].Tags, ClipTag::Sprint));
+    EXPECT_EQ(runtimeDatabase.Frames[sprintReport.SelectedFrame].FrameIndex, 0U);
+
+    // 选择锁生效后，即使 10/60 Hz 的搜索周期到达也不再触发新搜索。
+    std::uint32_t searchTicks{0U};
+    for (std::uint32_t tick{2U}; tick < 90U; ++tick)
+    {
+        MotionQuery heldQuery{MakeFlatQuery(tick, 3.7F)};
+        heldQuery.Flags |= MotionQueryFlagLockSelection;
+        heldQuery.RequiredClipTags = ToMask(ClipTag::Sprint) | ToMask(ClipTag::Loop);
+        heldQuery.MaxCandidateFrameOffset = 0U;
+        runtime.Tick(heldQuery, 1.0F / 60.0F);
+        if (runtime.GetReport().SearchMicroseconds > 0.0F)
+        {
+            ++searchTicks;
+        }
+    }
+    EXPECT_LE(searchTicks, 2U);
+
+    // 切换 one-shot：只允许片段前 2 帧，且必须选到 SprintEnter。
+    runtime.CancelTransition();
+    MotionQuery enterQuery{MakeFlatQuery(100U, 3.7F)};
+    enterQuery.Flags |= MotionQueryFlagLockSelection;
+    enterQuery.RequiredClipTags = ToMask(ClipTag::Sprint) | ToMask(ClipTag::SprintEnter);
+    enterQuery.MaxCandidateFrameOffset = 1U;
+    runtime.Tick(enterQuery, 1.0F / 60.0F);
+    const MotionReport& enterReport{runtime.GetReport()};
+    ASSERT_LT(enterReport.SelectedClip, runtimeDatabase.Clips.size());
+    EXPECT_EQ(runtimeDatabase.Clips[enterReport.SelectedClip].Name, "SprintEnter");
+    EXPECT_LE(runtimeDatabase.Frames[enterReport.SelectedFrame].FrameIndex, 1U);
 }
 
 TEST(AnimationSearch, AabbMatchesBruteForce)

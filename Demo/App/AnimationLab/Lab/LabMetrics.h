@@ -319,6 +319,13 @@ namespace Cbl::Demo::AnimationLab
     struct LabLegMetrics
     {
         float MaxKneeLateral{0.0F};
+        /** 同一 max 样本在骨盆右轴上的真实横向分量（排除身体 yaw 后的膝外翻）。 */
+        float MaxKneeLateralBody{0.0F};
+        /** 整个样本窗口内骨盆右轴横向分量的最大绝对值（真正的外翻门禁）。 */
+        float MaxKneeLateralBodyAbs{0.0F};
+        std::uint32_t MaxKneeLateralBodyTick{0U};
+        std::uint32_t MaxKneeLateralBodyFoot{0U};
+        std::uint32_t MaxKneeLateralBodyClip{0U};
         std::uint32_t MaxKneeLateralTick{0U};
         std::uint32_t MaxKneeLateralFoot{0U};
         std::uint32_t MaxKneeLateralClip{0U};
@@ -345,6 +352,14 @@ namespace Cbl::Demo::AnimationLab
         std::uint32_t MaxAnkleTwistTick{0U};
         std::uint32_t MaxAnkleTwistFoot{0U};
         std::uint32_t MaxAnkleTwistClip{0U};
+        /** 取到最大膝横向时，连续方向层是否生效及其平滑角。 */
+        bool MaxKneeLateralContinuous{false};
+        float MaxKneeLateralBlendAngle{0.0F};
+        bool MaxKneeLateralTransition{false};
+        float MaxKneeLateralTransitionWeight{0.0F};
+        std::uint32_t MaxKneeLateralGroundingFlags{0U};
+        float MaxKneeLateralGroundingLift{0.0F};
+        float MaxKneeLateralGroundingPitch{0.0F};
         std::uint32_t KneeLateralFrames{0U};
         std::uint32_t ExtensionFrames{0U};
         std::uint32_t AnkleTwistFrames{0U};
@@ -354,6 +369,11 @@ namespace Cbl::Demo::AnimationLab
         void Reset() noexcept
         {
             MaxKneeLateral = 0.0F;
+            MaxKneeLateralBody = 0.0F;
+            MaxKneeLateralBodyAbs = 0.0F;
+            MaxKneeLateralBodyTick = 0U;
+            MaxKneeLateralBodyFoot = 0U;
+            MaxKneeLateralBodyClip = 0U;
             MaxKneeLateralTick = 0U;
             MaxKneeLateralFoot = 0U;
             MaxKneeLateralSource = 0.0F;
@@ -369,6 +389,13 @@ namespace Cbl::Demo::AnimationLab
             MaxAnkleTwist = 0.0F;
             MaxAnkleTwistTick = 0U;
             MaxAnkleTwistFoot = 0U;
+            MaxKneeLateralContinuous = false;
+            MaxKneeLateralBlendAngle = 0.0F;
+            MaxKneeLateralTransition = false;
+            MaxKneeLateralTransitionWeight = 0.0F;
+            MaxKneeLateralGroundingFlags = 0U;
+            MaxKneeLateralGroundingLift = 0.0F;
+            MaxKneeLateralGroundingPitch = 0.0F;
             KneeLateralFrames = 0U;
             ExtensionFrames = 0U;
             AnkleTwistFrames = 0U;
@@ -429,6 +456,17 @@ namespace Cbl::Demo::AnimationLab
                         : 0.0F};
                 const float sourceLineX{sourceHip.X + ((sourceAnkle.X - sourceHip.X) * sourceT)};
                 const float sourceLateral{std::fabs(sourceKnee.X - sourceLineX)};
+                const Anim::Quat hipRotation{pose.Global[static_cast<std::size_t>(definition.Hip)].Rotation};
+                const Anim::Vec3 hipRight{Anim::Rotate(hipRotation, Anim::Vec3{1.0F, 0.0F, 0.0F})};
+                const Anim::Vec3 kneeOffset{knee - (hip + (axis * t))};
+                const float bodyLateral{Anim::Dot(kneeOffset, hipRight)};
+                if (std::fabs(bodyLateral) > std::fabs(MaxKneeLateralBodyAbs))
+                {
+                    MaxKneeLateralBodyAbs = bodyLateral;
+                    MaxKneeLateralBodyTick = static_cast<std::uint32_t>(InApp.Tick);
+                    MaxKneeLateralBodyFoot = foot;
+                    MaxKneeLateralBodyClip = InApp.MotionReport.SelectedClip;
+                }
                 const float lateralDelta{std::fabs(lateral - sourceLateral)};
                 if (lateralDelta > MaxKneeLateralDelta)
                 {
@@ -440,10 +478,18 @@ namespace Cbl::Demo::AnimationLab
                 if (lateral > MaxKneeLateral)
                 {
                     MaxKneeLateral = lateral;
+                    MaxKneeLateralBody = bodyLateral;
                     MaxKneeLateralTick = static_cast<std::uint32_t>(InApp.Tick);
                     MaxKneeLateralFoot = foot;
                     MaxKneeLateralClip = InApp.MotionReport.SelectedClip;
                     MaxKneeLateralSource = sourceLateral;
+                    MaxKneeLateralContinuous = InApp.MotionRuntime.IsContinuousLocomotionActive(InApp.MotionQuery);
+                    MaxKneeLateralBlendAngle = InApp.MotionRuntime.GetLocomotionBlendAngle();
+                    MaxKneeLateralTransition = InApp.MotionReport.TransitionActive;
+                    MaxKneeLateralTransitionWeight = InApp.MotionReport.TransitionWeight;
+                    MaxKneeLateralGroundingFlags = InApp.GroundingDebug.Flags[foot];
+                    MaxKneeLateralGroundingLift = InApp.GroundingDebug.Lift[foot];
+                    MaxKneeLateralGroundingPitch = InApp.GroundingDebug.PitchWeight[foot];
                 }
                 if (InApp.MotionReport.TransitionActive)
                 {

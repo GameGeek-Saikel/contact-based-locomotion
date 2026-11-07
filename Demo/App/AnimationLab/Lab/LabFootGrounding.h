@@ -71,14 +71,27 @@ namespace Cbl::Demo::AnimationLab
         float PenetrationTolerance{0.008F};
         /** 支撑脚竖直贴地：只做上下，不做水平；平地 6 mm 鞋底偏移不动。 */
         float SupportTolerance{0.015F};
-        float MaxSupportLower{0.25F};
+        float MaxSupportLower{0.05F};
         /** Idle 时按两只脚的实际射线压低显示根，避免胶囊中心在台阶边缘把身体抬高。 */
         bool EnableRootLower{true};
         float RootHalfLife{0.20F};
         float MaxRootLower{0.25F};
         float RootRateMps{0.8F};
-        /** 单次抬脚上限；宁可保留少量穿透，也不把腿抬成折角。 */
-        float MaxLift{0.30F};
+        /**
+         * @brief 单次抬脚上限；宁可保留少量穿透，也不把腿抬成折角。
+         *
+         * 旧值 0.30 m 在台阶上会把支撑脚抬到下一级踏面，膝盖折成锐角；现在
+         * 统一压到 0.10 m，台阶高差交给根高度/支撑面，而不是单脚 IK。
+         */
+        float MaxLift{0.10F};
+        /** 高于该水平速度时使用更小的抬脚/压低上限（冲刺上台阶）。 */
+        float HighSpeedThresholdMps{2.50F};
+        float HighSpeedMaxLift{0.10F};
+        float HighSpeedMaxSupportLower{0.05F};
+        /** 两脚支撑面高差超过该值时视为台阶/楼梯，改用下面的小修正上限。 */
+        float UnevenSupportThresholdMeters{0.05F};
+        float UnevenMaxLift{0.08F};
+        float UnevenMaxSupportLower{0.05F};
         /** 抬脚立即上、回落低通的时间常数。 */
         float LiftHalfLife{0.12F};
         /** 坡面脚掌朝向。 */
@@ -134,6 +147,8 @@ namespace Cbl::Demo::AnimationLab
         float Yaw{0.0F};
         Anim::Vec3 Velocity{};
         bool HasMoveInput{false};
+        /** 两脚实际支撑面的高度差；台阶/楼梯上 >5 cm，用于限制折膝式抬脚。 */
+        float SupportHeightSpreadMeters{0.0F};
         float DeltaSeconds{0.0F};
     };
 

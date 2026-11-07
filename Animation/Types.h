@@ -30,7 +30,7 @@ namespace Cbl::Anim
     /** 站立/转身收尾：下一次搜索只允许 Idle，避免 Turn 结束瞬间选到 Walk_Bwd。 */
     inline constexpr std::uint32_t MotionQueryFlagIdle{64U};
     /**
-     * 移动中：搜索只允许 Walk/Jog 片段。
+     * 移动中：搜索只允许 Walk/Jog。
      *
      * 4 cardinal 数据库下，对角输入（W+A/W+D）落在两片之间，Idle 的零位移特征反而
      * 可能比最近的 Walk 便宜，搜索会卡在 Idle（脚下滑行）。该 flag 把候选限制到
@@ -38,6 +38,18 @@ namespace Cbl::Anim
      * 改进阈值，避免 10 Hz 反复重开过渡。
      */
     inline constexpr std::uint32_t MotionQueryFlagLocomotion{128U};
+    /**
+     * @brief 当前目标片段已确定：跳过周期性搜索，保留当前选择。
+     *
+     * 单片段步态（例如冲刺 Loop）或 one-shot 在选到目标片段后不需要每 10 Hz 再搜索：
+     * 候选只有同一片段的不同相位，重开会打断脚部相位并多付一次搜索成本。宿主要在
+     * 阶段变化时调用 @c MotionRuntime::RequestSearch()（或 @c CancelTransition()），
+     * 它会设置 ForceSwitch，越过本 flag。
+     *
+     * 只有当当前帧满足 @ref MotionQuery::RequiredClipTags / ExcludedClipTags 时
+     * 才真正跳过；尚未切到目标片段时仍会搜索。
+     */
+    inline constexpr std::uint32_t MotionQueryFlagLockSelection{256U};
     /**
      * @brief 查询轨迹的采样段数：0.2/0.4/0.6/0.8/1.0/1.2 s。
      *
@@ -85,6 +97,12 @@ namespace Cbl::Anim
         Turn180 = 131072U,
         /** 身体朝对角线的 Walk/Jog/Crouch 变体；与“躯干朝前”的 cardinal 片段约定不同。 */
         Diagonal = 262144U,
+        /** 冲刺起跑 one-shot。 */
+        SprintEnter = 524288U,
+        /** 冲刺收跑 one-shot。 */
+        SprintExit = 1048576U,
+        /** UAL2 的盾牌冲刺循环变体；普通冲刺默认不混入。 */
+        SprintShield = 2097152U,
     };
 
     [[nodiscard]] constexpr std::uint32_t ToMask(ClipTag InTag) noexcept
@@ -235,6 +253,18 @@ namespace Cbl::Anim
         std::uint32_t SupportCount{0U};
         std::array<EnvironmentProxy, MaxEnvironmentProxies> Environment{};
         std::uint32_t EnvironmentCount{0U};
+        /**
+         * @brief 宿主覆盖搜索候选的标签要求；0 表示使用运行时的默认步态规则。
+         *
+         * 非零时运行时按 all-of 语义过滤候选，并跳过 @c MotionQueryFlagLocomotion
+         * 的 Walk 规则。用于冲刺等宿主自管的单片段步态：运行时不需要知道 Sprint
+         * 的具体标签，只消费这里的掩码。
+         */
+        std::uint32_t RequiredClipTags{0U};
+        /** 宿主覆盖搜索的排除标签；与运行时基础排除项合并。0 表示不额外排除。 */
+        std::uint32_t ExcludedClipTags{0U};
+        /** 宿主覆盖 one-shot 的起点窗口；0xFFFFFFFF 表示不限制。 */
+        std::uint32_t MaxCandidateFrameOffset{0xFFFFFFFFU};
         float Gravity{9.81F};
         float TimeScale{1.0F};
         std::uint32_t Flags{0U};

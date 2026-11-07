@@ -8,7 +8,7 @@ Cbl 与 Demo 的测试命令、目标与验收来源。
 Build\cbl.bat -Task test
 ~~~
 
-当前全量 559 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
+当前全量 577 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
 
 CMake：
 
@@ -58,6 +58,10 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLAnimationLabTerrainProbeStateMachine` | 同上，硬切换状态机路径 |
 | `CBLAnimationLabMovingTurnProbe` | 移动转向：W 保持移动，相机 180° 甩动，校验分档转向速率、153° 响应 ≤ 54 tick、上身先导/步频加成、方向 Walk 与 `turnMoving=0` |
 | `CBLAnimationLabCameraFollowProbe` | `--camera-follow-probe`：台阶 0.18 m / 平台落差 1.2 m 的相机竖直跟随平滑，断言单 tick 位移、残余与过冲 |
+| `CBLAnimationLabSprintProbe` | `--sprint-probe`：W→Shift+W→松 Shift→重新冲刺→全停，校验直接进 Loop、膝横向/踝扭转、直接回 Walk 与 Idle 收尾 |
+| `CBLAnimationLabSprintProbeStateMachine` | 同上，硬切换状态机路径 |
+| `CBLAnimationLabSprintShieldProbe` | `--sprint-shield`：循环段使用 UAL2 `Sprint_Shield_Loop`；宽站姿 one-shot 默认不播 |
+| `CBLAnimationLabSprintProbeRootMotion` | `--sprint-probe --rm`：RM 资产下冲刺改输入积分，速度与生命周期仍通过 |
 
 ## 覆盖
 

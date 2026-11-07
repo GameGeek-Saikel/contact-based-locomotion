@@ -9,7 +9,7 @@
 | 模式 | 启动 | 内容 |
 |---|---|---|
 | `integrated`（默认） | `Build\cbl.bat -Task run` | 内核角色 + Motion Matching + 协同桥；附加 `--mm --camera-relative` |
-| `animation` | `Build\cbl.bat -Task run -Mode animation` | 纯动画：UAL 角色、MM、显示层脚部穿透/坡面修正、探针、录制回放、默认测试地形；不驱动内核角色 |
+| `animation` | `Build\cbl.bat -Task run -Mode animation` | 纯动画：UAL 角色、MM、Shift+移动 冲刺（Loop 为主，宽站姿 one-shot 默认关闭，含 RM 兼容）、显示层脚部穿透/坡面修正、探针、录制回放、默认测试地形；不驱动内核角色 |
 | `physics` | `Build\cbl.bat -Task run -Mode physics` | 纯物理：胶囊代理、接触求解；追加 `--headless` 走固定脚本 CLI |
 
 增量构建后跑 7 项无窗口探针并渲染一张截图，失败时返回非零码。
@@ -130,6 +130,7 @@ Build\out\dev\Demo\CBLDemo.exe --hidden --fixed-dt 0.0166667 --spawn 10,0 --grou
 
 - `--mm` 时 Demo 从 UAL1 采样骨架/片段构建 `Anim::MotionDatabase`，由 `MotionRuntime` 做 30 Hz 搜索与 60 Hz 姿态求值，最终 local pose 经 `AnimationPlayer::ApplyLocalTransforms` 写回。
 - 查询轨迹 6 段 0.2–1.2 s；动画 Lab 用 `Animation/Trajectory.*` 做障碍截断/贴墙预测，集成模式仍是线性预测（只跟随数据库采样时刻）。
+- 动画 Lab 的 Shift+移动 冲刺默认直接使用 `Sprint_Loop`，加速斜坡按 UAL1 `Sprint_Enter` 的时长摊开；`Sprint_Enter`/`Sprint_Exit` 的宽站姿膝横向约 0.15/0.38 m，默认不播，避免 Walk→Sprint 时罗圈腿与膝部扭动。`--sprint-shield` 改用 UAL2 `Sprint_Shield_Loop`。宿主给查询填 `RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset`，`MotionQueryFlagLockSelection` 跳过单片段阶段的重复搜索；身体跟实际速度方向，速度取步幅 authoring 值（当前约 3.66 m/s）。松 Shift 但仍移动直接回 Walk；全停直接减速到 Idle。`--rm` 下冲刺改走输入积分（RM 根速度与步幅不符），Walk/Turn 继续消费根位移。
 - `--no-mm` 保留 legacy 步态切换与 `ApplyPoseReturn`；两条路径共用探针、内核与渲染。
 - 默认 `--camera-relative`：移动基底取角色/相机前向，W 沿角色面朝方向，A/D/S 为相对该方向的侧移/后退；`--world-relative` 可回退地图绝对轴。Camera-relative 只在 MM 开启时生效，`--no-mm` 自动回到 legacy 世界基底。
 - 根骨偏移 / 脚锁在 MM 路径由 `GroundRebase` / `FootLockSolver` 承担；legacy 路径保留原反馈逻辑。

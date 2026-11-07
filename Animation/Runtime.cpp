@@ -254,6 +254,12 @@ namespace Cbl::Anim
         {
             return false;
         }
+        // 宿主自管候选标签时，当前片段未必是 Walk；连续方向层没有参与候选，
+        // 不能继续用 8 向 Walk 覆盖姿态。
+        if ((InQuery.RequiredClipTags != 0U) || (InQuery.ExcludedClipTags != 0U))
+        {
+            return false;
+        }
         constexpr std::uint32_t turnFlags{MotionQueryFlagTurnLeft | MotionQueryFlagTurnRight | MotionQueryFlagTurn90 |
                                           MotionQueryFlagTurn180};
         if ((InQuery.Flags & turnFlags) != 0U)
@@ -615,6 +621,22 @@ namespace Cbl::Anim
         // 否则 120°/140°/160° 在第一段 Turn90 结束后无法立刻接上下一段。
         const bool skipSearchForTurn{(turnLeftRequested || turnRightRequested) && currentTurnMatches && !ForceSwitch};
 
+        // 宿主自管候选：RequiredClipTags / ExcludedClipTags 非零时，运行时不再套用
+        // Walk 步态规则。宿主在阶段变化时用 RequestSearch/CancelTransition 设置
+        // ForceSwitch，绕过下面的选择锁定。
+        const bool hasTagOverride{(InQuery.RequiredClipTags != 0U) || (InQuery.ExcludedClipTags != 0U)};
+        const bool lockSelection{(InQuery.Flags & MotionQueryFlagLockSelection) != 0U};
+        constexpr std::uint32_t explicitActionFlags{MotionQueryFlagIdle | MotionQueryFlagTurnLeft |
+                                                    MotionQueryFlagTurnRight | MotionQueryFlagTurn90 |
+                                                    MotionQueryFlagTurn180};
+        const bool hasExplicitAction{(InQuery.Flags & explicitActionFlags) != 0U};
+        const bool currentMatchesOverride{
+            hasTagOverride && (currentTurnFrame != nullptr) &&
+            ((currentTurnFrame->Tags & InQuery.RequiredClipTags) == InQuery.RequiredClipTags) &&
+            ((currentTurnFrame->Tags & InQuery.ExcludedClipTags) == 0U)};
+        const bool skipSearchForSelection{lockSelection && currentMatchesOverride && !hasExplicitAction &&
+                                          !ForceSwitch};
+
         SearchAccumulator += delta;
         bool switched{false};
         bool clipChanged{false};
@@ -622,8 +644,8 @@ namespace Cbl::Anim
         // 停步/转向查询会清掉 locomotion 标志，仍走正常搜索。
         const bool continuousLocomotion{IsContinuousLocomotionActive(InQuery)};
         const float searchPeriod{1.0F / std::max(Config.SearchRateHz, 1.0F)};
-        if (!continuousLocomotion && !BlendActive && !skipSearchForTurn && (Config.LodLevel < 2U) &&
-            (SearchCooldown == 0U) && (SearchAccumulator >= searchPeriod))
+        if (!continuousLocomotion && !BlendActive && !skipSearchForTurn && !skipSearchForSelection &&
+            (Config.LodLevel < 2U) && (SearchCooldown == 0U) && (SearchAccumulator >= searchPeriod))
         {
             SearchAccumulator = 0.0F;
             // 查询特征只服务搜索：搜索按 SearchRateHz 节流，姿态按物理 tick 求值。
@@ -642,7 +664,8 @@ namespace Cbl::Anim
                 // 站立 Turn 结束后只允许 Idle。否则 Turn 末帧的脚/朝向特征可能
                 // 让普通搜索选到 Walk_Bwd，出现“停步后倒迈一步”的轻微踉跄。
                 searchConfig.RequiredTags = static_cast<std::uint32_t>(ClipTag::Idle);
-                searchConfig.ExcludedTags = 0U;
+                // 保留基础排除项（Crouch / Jump / Land 等）：Crouch_Idle_Loop 也带 Idle
+                // 标签，清空 ExcludedTags 会让停步搜索选到蹲姿待机。
                 searchConfig.MaxFrameOffset = std::numeric_limits<std::uint32_t>::max();
             }
             else if ((InQuery.Flags & MotionQueryFlagTurnLeft) != 0U)
@@ -654,19 +677,32 @@ namespace Cbl::Anim
                 searchConfig.RequiredTags = static_cast<std::uint32_t>(ClipTag::TurnRight) | turnAngleTag;
             }
             bool locomotionTags{false};
-            if ((searchConfig.RequiredTags == 0U) && ((InQuery.Flags & MotionQueryFlagLocomotion) != 0U))
+            if ((searchConfig.RequiredTags == 0U) && hasTagOverride)
+            {
+                // 宿主显式给出候选标签：运行时只做 all-of / none-of 过滤，并把
+                // one-shot 起点窗口一并传下去。这里不追加 Walk 规则，否则冲刺会被
+                // Walk 的 RequiredTags 覆盖。
+                searchConfig.RequiredTags = InQuery.RequiredClipTags;
+                searchConfig.ExcludedTags |= InQuery.ExcludedClipTags;
+                searchConfig.MaxFrameOffset = InQuery.MaxCandidateFrameOffset;
+                searchConfig.ForceSwitchWhenTagsMissing = true;
+                locomotionTags = true;
+            }
+            else if ((searchConfig.RequiredTags == 0U) && ((InQuery.Flags & MotionQueryFlagLocomotion) != 0U))
             {
                 // 移动中只允许 locomotion 片段：4 cardinal 数据库下 Idle 的零位移特征
                 // 有时比最近的 Walk 更便宜，搜索会卡在 Idle 造成脚滑。当前片段本来
-                // 不是 Walk/Jog 时强制切换；已经是 Walk/Jog 时仍走改进阈值。
+                // 不是目标档位时强制切换；已经是目标档位时仍走改进阈值。
                 // RequiredTags 是 all-of 语义，Walk|Jog 会要求同一片段同时带两个标签
                 // （没有这种片段）；Lab 的移动片段统一是 Walk，因此只要求 Walk。
                 searchConfig.RequiredTags = static_cast<std::uint32_t>(ClipTag::Walk);
-                searchConfig.ForceSwitchWhenTagsMissing = true;
                 searchConfig.MaxFrameOffset = std::numeric_limits<std::uint32_t>::max();
-                searchConfig.ExcludedTags |= static_cast<std::uint32_t>(ClipTag::TurnLeft) |
-                                             static_cast<std::uint32_t>(ClipTag::TurnRight) |
-                                             static_cast<std::uint32_t>(ClipTag::Sprint);
+                searchConfig.ExcludedTags |=
+                    static_cast<std::uint32_t>(ClipTag::Sprint) | static_cast<std::uint32_t>(ClipTag::SprintEnter) |
+                    static_cast<std::uint32_t>(ClipTag::SprintExit) | static_cast<std::uint32_t>(ClipTag::SprintShield);
+                searchConfig.ForceSwitchWhenTagsMissing = true;
+                searchConfig.ExcludedTags |=
+                    static_cast<std::uint32_t>(ClipTag::TurnLeft) | static_cast<std::uint32_t>(ClipTag::TurnRight);
                 if (!Config.EnableDiagonalClips)
                 {
                     searchConfig.ExcludedTags |= static_cast<std::uint32_t>(ClipTag::Diagonal);
@@ -675,10 +711,9 @@ namespace Cbl::Anim
             }
             if ((searchConfig.RequiredTags != 0U) && !locomotionTags)
             {
-                // 转向是 one-shot：必须从片段起点播放，否则会从转身中段开始，
-                // 既丢掉一部分转角，也和控制器 yaw 的固定角速度对不上。
+                // 转向/待机是 one-shot：必须从片段起点播放。保留基础排除项，
+                // 否则 Crouch_Idle（带 Idle 标签）等变体会重新混进候选。
                 searchConfig.MaxFrameOffset = 2U;
-                searchConfig.ExcludedTags = 0U;
             }
             else if (!locomotionTags)
             {
@@ -733,7 +768,7 @@ namespace Cbl::Anim
                 Report.QualityFlags |= static_cast<std::uint32_t>(QualityFlag::NoCandidates);
             }
         }
-        else if (skipSearchForTurn)
+        else if (skipSearchForTurn || skipSearchForSelection)
         {
             SearchAccumulator = 0.0F;
         }

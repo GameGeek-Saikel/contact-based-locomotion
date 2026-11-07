@@ -68,6 +68,10 @@ namespace Cbl::Demo::AnimationLab
         {
             set.Idle = InAsset.FindAnimation("Idle");
         }
+        set.Sprint = InAsset.FindAnimation("Sprint_Loop");
+        set.SprintEnter = InAsset.FindAnimation("Sprint_Enter");
+        set.SprintExit = InAsset.FindAnimation("Sprint_Exit");
+        set.SprintShield = InAsset.FindAnimation("Sprint_Shield_Loop");
 
         int32_t walkFallback{InAsset.FindAnimation("Walk_Loop")};
         if (walkFallback < 0)
@@ -192,7 +196,10 @@ namespace Cbl::Demo::AnimationLab
      * 转向按 3A 常见阈值处理：<45° 平滑转，45°–100° 播 Turn90，≥100° 播 Turn180。
      * 与用户选择一致：转身期间位移继续，动画直接硬切到转向片段并只播到目标角。
      */
-    void StepAnimationState(LabApp& InOutApp, const Scene::Camera& InCamera, float InDeltaSeconds) noexcept
+    void StepAnimationState(LabApp& InOutApp,
+                            const Scene::Camera& InCamera,
+                            float InDeltaSeconds,
+                            const LabMoveConfig& InConfig) noexcept
     {
         constexpr float Pi{3.141592653589793F};
         constexpr float TwoPi{6.283185307179586F};
@@ -202,29 +209,43 @@ namespace Cbl::Demo::AnimationLab
         constexpr float Threshold180{Pi * 0.5555556F};
         constexpr float SmoothTurnRateRadPerSec{6.0F};
 
+        LabSprintState& sprint{InOutApp.Movement.Sprint};
+        const bool sprintActive{sprint.Active()};
         if (InOutApp.Turn.Active)
         {
-            InOutApp.Turn.Elapsed += InDeltaSeconds;
-            const float duration{InOutApp.Turn.Duration > 0.0F ? InOutApp.Turn.Duration : 1.0F};
-            const float alpha{std::clamp(InOutApp.Turn.Elapsed / duration, 0.0F, 1.0F)};
-            InOutApp.Movement.Yaw =
-                InOutApp.Turn.StartYaw + ((InOutApp.Turn.TargetYaw - InOutApp.Turn.StartYaw) * alpha);
-            const float clipDuration{InOutApp.Asset.Animations[static_cast<std::size_t>(InOutApp.Turn.Clip)].Duration};
-            InOutApp.Player.SetTime(std::min(InOutApp.Turn.Elapsed * TurnPlaybackRate, clipDuration - 1.0e-4F));
-            if (InOutApp.Turn.Elapsed >= duration)
+            if (InOutApp.Movement.HasMoveInput)
             {
+                // 移动输入优先：走路/冲刺不能被一个尚未播完的站立 Turn 挡住。
                 InOutApp.Turn.Active = false;
-                InOutApp.Movement.Yaw = InOutApp.Turn.TargetYaw;
             }
-            return;
+            else
+            {
+                InOutApp.Turn.Elapsed += InDeltaSeconds;
+                const float duration{InOutApp.Turn.Duration > 0.0F ? InOutApp.Turn.Duration : 1.0F};
+                const float alpha{std::clamp(InOutApp.Turn.Elapsed / duration, 0.0F, 1.0F)};
+                InOutApp.Movement.Yaw =
+                    InOutApp.Turn.StartYaw + ((InOutApp.Turn.TargetYaw - InOutApp.Turn.StartYaw) * alpha);
+                const float clipDuration{
+                    InOutApp.Asset.Animations[static_cast<std::size_t>(InOutApp.Turn.Clip)].Duration};
+                InOutApp.Player.SetTime(std::min(InOutApp.Turn.Elapsed * TurnPlaybackRate, clipDuration - 1.0e-4F));
+                if (InOutApp.Turn.Elapsed >= duration)
+                {
+                    InOutApp.Turn.Active = false;
+                    InOutApp.Movement.Yaw = InOutApp.Turn.TargetYaw;
+                }
+                return;
+            }
         }
 
         const float viewYaw{ViewYawOf(InCamera)};
-        const float speed{glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
-        const bool moving{InOutApp.Movement.HasMoveInput || (speed >= 0.20F)};
-        const float desiredYaw{moving ? InOutApp.Movement.ControlYaw : viewYaw};
+        const float desiredYaw{ResolveDesiredYaw(InOutApp.Movement, viewYaw)};
         const float delta{std::remainder(desiredYaw - InOutApp.Movement.Yaw, TwoPi)};
-        if (std::fabs(delta) >= Threshold180)
+        const float speed{glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+        const bool stationary{!InOutApp.Movement.HasMoveInput && (speed < 0.20F)};
+        // Turn-in-place 只用于站立。移动/滑行时即使身体与目标方向角差很大，也走
+        // 限速面向 + 方向 Walk；旧实现会在松 Shift 的滑行段插 Turn90 原地片段。
+        // 冲刺只锁前向姿态，大角差由控制器平滑转，也不能插 Turn90/180。
+        if (!sprintActive && stationary && (std::fabs(delta) >= Threshold180))
         {
             const int32_t clip{delta > 0.0F ? InOutApp.Animations.Turn180Left : InOutApp.Animations.Turn180Right};
             if (StartTurn(InOutApp, clip, delta))
@@ -232,7 +253,7 @@ namespace Cbl::Demo::AnimationLab
                 return;
             }
         }
-        else if (std::fabs(delta) >= Threshold90)
+        else if (!sprintActive && stationary && (std::fabs(delta) >= Threshold90))
         {
             const int32_t clip{delta > 0.0F ? InOutApp.Animations.Turn90Left : InOutApp.Animations.Turn90Right};
             if (StartTurn(InOutApp, clip, delta))
@@ -241,10 +262,30 @@ namespace Cbl::Demo::AnimationLab
             }
         }
 
-        InOutApp.Movement.Yaw =
-            ApproachAngle(InOutApp.Movement.Yaw, desiredYaw, SmoothTurnRateRadPerSec * InDeltaSeconds);
-        SetClipHard(InOutApp, SelectWalkClip(InOutApp.Animations, InOutApp.Movement.Velocity, InOutApp.Movement.Yaw));
+        const float turnRate{sprintActive ? std::min(SmoothTurnRateRadPerSec, InConfig.SprintTurnRateRadPerSec)
+                                          : SmoothTurnRateRadPerSec};
+        const float previousYaw{InOutApp.Movement.Yaw};
+        InOutApp.Movement.Yaw = ApproachAngle(InOutApp.Movement.Yaw, desiredYaw, turnRate * InDeltaSeconds);
+        InOutApp.Movement.YawRate =
+            (InDeltaSeconds > 1.0e-5F) ? ((InOutApp.Movement.Yaw - previousYaw) / InDeltaSeconds) : 0.0F;
+
+        // 冲刺阶段使用解析后的片段；缺失时回退到八向 Walk。
+        int32_t selectedClip{SelectWalkClip(InOutApp.Animations, InOutApp.Movement.Velocity, InOutApp.Movement.Yaw)};
+        if (sprintActive)
+        {
+            const int32_t sprintClip{SprintClipForPhase(InConfig.Sprint, sprint.Phase)};
+            if (sprintClip >= 0)
+            {
+                selectedClip = sprintClip;
+            }
+        }
+        if (selectedClip < 0)
+        {
+            selectedClip = SelectWalkClip(InOutApp.Animations, InOutApp.Movement.Velocity, InOutApp.Movement.Yaw);
+        }
+        SetClipHard(InOutApp, selectedClip);
         InOutApp.Player.Advance(InDeltaSeconds);
+        AdvanceSprintPhaseFromAnimation(InOutApp, InDeltaSeconds);
     }
 
     [[nodiscard]] Math::Mat4 MakeModelTransform(const LabMoveState& InState) noexcept
@@ -499,9 +540,10 @@ namespace Cbl::Demo::AnimationLab
         };
         const float viewYaw{ViewYawOf(InCamera)};
         const float speed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
-        const bool moving{InOutState.HasMoveInput || (speed >= 0.20F)};
-        // 移动中跟控制帧（已经按角色角速度限速），站立/原地转身才跟原始视角。
-        const float desiredYaw{moving ? InOutState.ControlYaw : viewYaw};
+        const bool sprintActive{InOutState.Sprint.Active()};
+        // 移动中跟控制帧；冲刺时跟实际速度方向（正向 Sprint_Loop 要覆盖任意 WASD
+        // 方向）；站立/原地转身才跟原始视角。
+        const float desiredYaw{ResolveDesiredYaw(InOutState, viewYaw)};
         const float desiredDelta{std::remainder(desiredYaw - InOutState.Yaw, 6.2831853F)};
         const bool stationary{!InOutState.HasMoveInput && (speed < 0.20F)};
         InOutState.TurnCooldown = std::max(0.0F, InOutState.TurnCooldown - InDeltaSeconds);
@@ -575,7 +617,7 @@ namespace Cbl::Demo::AnimationLab
                 InOutState.TurnRequestTimer = std::max(InOutState.TurnRequestTimer, 0.25F);
             }
         }
-        if (!inTurn && !InOutState.HasMoveInput && (InOutState.TurnCooldown <= 0.0F) &&
+        if (!inTurn && !sprintActive && !InOutState.HasMoveInput && (InOutState.TurnCooldown <= 0.0F) &&
             (std::fabs(desiredDelta) > TurnClipThreshold))
         {
             const float requested{capTurnTarget(desiredDelta, desiredDelta)};
@@ -633,7 +675,11 @@ namespace Cbl::Demo::AnimationLab
         // 快速收回，避免叠加成双转（此时 stationary 分支给 0）。
         // 先导方向取“视角 − 身体”的剩余角：身体追控制帧很紧，控制帧−身体的瞬时差很小，
         // 用它会算出几乎没有先导；视角误差才是玩家感知的“还要转多少”。
-        const float leadSource{stationary ? desiredDelta : std::remainder(viewYaw - InOutState.Yaw, 6.2831853F)};
+        // 冲刺是全身前倾的单片段步态，不再叠加“上半身追视角”的先导，避免
+        // 相机绕到侧面时躯干在冲刺中段持续扭转。
+        const float leadSource{sprintActive ? 0.0F
+                               : stationary ? desiredDelta
+                                            : std::remainder(viewYaw - InOutState.Yaw, 6.2831853F)};
         const float leadMagnitude{std::clamp(std::fabs(leadSource) - 0.05F, 0.0F, InMovingLeadRad)};
         const float lead{std::copysign(leadMagnitude, leadSource)};
         // 站立大角度转身要先等 Turn 片段搜索（约 4–5 tick），这几帧如果全身完全不动就是

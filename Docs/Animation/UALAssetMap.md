@@ -43,7 +43,22 @@ Crouch_Right_Loop, Crouch_Bwd_Loop, Crouch_Bwd_L_Loop, Crouch_Bwd_R_Loop.
 
 Sprint_Loop, Sprint_Enter, Sprint_Exit. There is no native 8-way Sprint in
 UAL1/UAL2, and CBL intentionally does not synthesize backward or sideways
-sprint. Sprint is forward-only; direction changes use Turn90/Turn180.
+sprint. The Animation Lab keeps the authored forward clip and turns the body
+toward the actual velocity at a shared sprint turn rate, so WASD direction
+changes become an arc rather than a Turn90/Turn180 one-shot.
+
+Sprint_Enter and Sprint_Exit are parsed but not played by default: their
+wide start/stop stances put the knee about 0.15 m / 0.38 m laterally, while
+Sprint_Loop stays near 0.006 m. Blending the Enter clip in from Walk produced a
+visible bow-legged pose during the transition. The Lab uses Sprint_Loop with a
+speed ramp over the Enter duration instead; one-shots remain available behind
+`LabMoveConfig::UseSprintOneShots`.
+
+UAL1_RM/UAL2_RM also contain the three Sprint clips, but their baked root speed
+is about 8.25 m/s (Sprint_Loop) versus the in-place stride estimate of 3.66
+m/s. The Lab therefore keeps Walk/Turn on root motion under `--rm` but plays
+Sprint in-place with input-driven movement, so the sprint does not run at
+8 m/s or at 0.45x playback.
 
 ### Zombie - UAL2, 8 directions
 
@@ -79,13 +94,16 @@ start/stop/pivot clips need explicit authoring or native one-shots.
 
 The default character is UAL1.glb. UAL2.glb remains a read-only source library.
 The animation Lab merges UAL2 clips into the UAL1 skeleton at runtime by node name,
-builds a 41-clip Motion Matching database, and runs classic MM. It does not write
+builds a 42-clip Motion Matching database, and runs classic MM. It does not write
 a supplement asset. By default the Lab uses in-place UAL1/UAL2 locomotion and
 merges true RM Turn90/Turn180 clips from `UAL1_RM` / `UAL2_RM`: their root yaw is
 stripped from the pose and applied through `RootYawDelta` at runtime.
 `--rm` switches the primary locomotion to the _RM assets and additionally
 consumes their horizontal root translation (root is stripped from the pose and
-reapplied to the character).
+reapplied to the character). Sprint is the exception: the RM Sprint root speed
+(about 8.25 m/s) does not match the in-place stride, so the Lab rewrites the
+Sprint frame speed (3.7 for Loop, 0 for Enter/Exit) and drives sprint position
+from input instead of RootDelta. Walk and Turn keep consuming RM.
 
 MotionAdapter.cpp clip sources:
 

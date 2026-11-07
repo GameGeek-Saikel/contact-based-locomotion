@@ -37,6 +37,7 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 1. 按 60 Hz 重采样。
 2. 自动判定真实根运动：只看根关节平移；否则用支撑相速度生成 Synthetic distance track。
 3. 足接触标注：最低带 + 垂直速度 + 2 帧迟滞。
+   原地片段的 authoring 速度用 **2 × 平均足水平峰峰位移 / 周期**（与 `--measure-gait` 同口径）；支撑相逐样本速度会被 ball 骨滚动抬高，Sprint 实测 8.2 vs 步幅估计 3.66，因此不作为参考速度。
 4. 计算 57 维特征：
    - 0–11 轨迹位置（0.2/0.4/0.6/0.8/1.0/1.2 s 局部 x,z）
    - 12–23 轨迹方向：角色**朝向**，不是位移方向；侧移/后退时两者不同
@@ -50,7 +51,7 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 6. 建 16/64 帧 AABB。
 7. 输出 Coverage（片段、速度区间、支撑/摆动帧数）与构建警告。
 
-.cblmm 是小端二进制：magic/version/帧率/骨架/片段/帧/归一化/权重/覆盖率。当前版本在 Load 时重建搜索索引；损坏文件返回 false，由 Demo 回落 legacy。当前没有写入内容校验和，版本/长度/有限值校验仍保留。
+.cblmm 是小端二进制：magic/version/帧率/骨架/片段/帧/归一化/权重/覆盖率。当前版本 3：原地片段 authoring 速度改为步幅估计（Sprint 8.18 → 3.66 m/s），旧 v2 文件不兼容。Load 时重建搜索索引；损坏文件返回 false，由 Demo 回落 legacy。当前没有写入内容校验和，版本/长度/有限值校验仍保留。UAL1_RM/UAL2_RM 的 Sprint_Loop 根速度约 8.25 m/s，与原地步幅 3.66 不一致；`--rm` 下由 Lab 把冲刺帧速度改写为 3.7/0 并改走输入积分（见“根运动提取”）。
 
 ## 搜索
 
@@ -60,6 +61,8 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 - 当前帧在普通搜索中始终是候选；同一片段且与当前帧相距不到 IgnoreSurroundingFrames 时不做“同位置切换”，让播放自然走过去。
 - 改进阈值默认 0.90；动画 Lab 使用 0.82、冷却 21 tick（覆盖 350 ms 过渡）、搜索 10 Hz。
 - 显式方向项 DirectionWeight：比较候选根位移方向与查询末段（1.2 s）轨迹方向。没有它，纯侧移会退化到斜向片段；默认只启用 body-forward 的 cardinal Walk，对角变体因 body yaw 约定不一致默认排除。
+- `Sprint_Enter`/`Sprint_Exit` 是转场 one-shot，数据库把它们的 authored speed 置 0，`ComputePlaybackScale` 因此返回 1×。Lab 默认不播这两段：UAL 的起跑/收跑宽站姿膝横向偏移约 0.15 m / 0.38 m，超过 0.12 m 腿型门禁；默认用 `Sprint_Loop` + Enter 时长做加速斜坡，收跑直接减速。
+- 冲刺候选由宿主显式给出：`MotionQuery::RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset` 覆盖运行时的 Walk 规则；`MotionQueryFlagLockSelection` 在当前帧已满足标签时跳过周期性搜索，`RequestSearch` / `CancelTransition` 设置的 ForceSwitch 会在阶段变化时越过它。默认冲刺只要求 `Sprint|Loop`（可选 `SprintShield`）；`Sprint|SprintEnter` / `Sprint|SprintExit` 只在显式启用 one-shot 时使用，候选窗口前 2 帧。运行时不再内置 Sprint 阶段标志，Walk 查询仍用 `MotionQueryFlagLocomotion`。
 - 查询姿态使用**原始目标片段姿态**（QueryPose/QueryHistory），不读 foot lock/rebase 后的 FinalPose；否则脚锁把脚速度改成 0，搜索据此换帧，形成“锁脚→换帧→再锁脚”的反馈。
 - 环境代价：候选未来位置到 EnvironmentProxy 的 2D 椭圆距离 + 垂直范围重叠。动画 Lab 默认平地时 EnvironmentCount=0；`--scene full` 会从静态盒体填充代理。`RuntimeConfig::EnableEnvironment=false` 会同步到 `SearchConfig` 并跳过该代价。
 - 长时程是 **bounded recursive beam rollout**：先保留 top-K 候选，再沿外推未来查询做多段贪心搜索，按 `LongHorizonDiscount` 累计未来代价；另保留从最后两段外推的 1.4/1.6/1.8 s 候选 root-delta 轨迹项。`LongHorizonDepth/Beam` 可调。
@@ -76,7 +79,7 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 | 盒下界 | 16 帧盒按 `FirstFrame / 16` 直接得到下标区间 | 旧写法对每个 64 帧盒线性扫全部小盒，真实库每次搜索上万次空转 |
 | 剪枝余量 | 下界减去 `max(0, TurnMatchBonus)` 再比较 | 转向候选有负偏置，不减余量会误剪掉整块转向片段 |
 | 长时程窗口和 | 每片段 root 位移前缀和，O(1) 取窗口 | 旧实现每帧重算 84+96+108 次 Vec3 加法 |
-| rollout | 复用同一套 AABB 遍历与剪枝，并按 (horizon, 当前片段) 记忆化 | 旧实现是 beam × depth 次全库暴力扫描（8×3×3815 ≈ 9.2 万次/搜索） |
+| rollout | 复用同一套 AABB 遍历与剪枝，并按 (horizon, 当前片段) 记忆化 | 旧实现是 beam × depth 次全库暴力扫描（8×3×3855 ≈ 9.2 万次/搜索） |
 
 rollout 的记忆化是精确的：前瞻结果只取决于 `(horizon, 当前帧所属片段)`——候选过滤只看当前片段与
 其帧数，不看当前帧本身——因此同片段候选可以直接复用。剪枝同样精确：被剪掉的盒的下界严格劣于
@@ -85,11 +88,11 @@ rollout 的记忆化是精确的：前瞻结果只取决于 `(horizon, 当前帧
 ### 每 tick 的固定成本
 
 - `MotionRuntime::Initialize` 只在加载时验证一次 `MotionDatabase::IsValid()`。该检查遍历全部
-  3815 帧的 57 维特征；旧实现每个 `Tick` 都重跑，真实 UAL 库上约 0.10 ms/tick，占运行时
+  3855 帧的 57 维特征；旧实现每个 `Tick` 都重跑，真实 UAL 库上约 0.10 ms/tick，占运行时
   固定成本的大部分。`Tick` 现在只读 `DatabaseValid` 缓存。
 - 连续方向层需要 4 个方向姿态，但只用它们的局部 TRS。`SampleFrame(..., false)` 跳过这 4 次
   全骨架 `ComputeGlobals`，混合结果统一求一次；主帧在连续分支里也不再先求一遍全局。
-- 实测（UAL 库，3815 帧）：`MotionRuntime::Tick` 约 0.21 ms → 0.03 ms；动画 Lab headless
+- 实测（UAL 库，3855 帧）：`MotionRuntime::Tick` 约 0.21 ms → 0.03 ms；动画 Lab headless
   单 tick 约 0.13 ms → 0.03 ms；`CBLAnimationBench` 大库单 tick 136–180 µs → 39 µs。
 
 ## 姿态管线
@@ -113,6 +116,8 @@ rollout 的记忆化是精确的：前瞻结果只取决于 `(horizon, 当前帧
 
 Animation Lab 的 `--rm` 打开该开关，并把 `StepMovement` 切到 `RootMotionDriven`：不再按输入速度积分位置，而是把 `Report.RootDelta` 加到角色位置后重做水平碰撞与地面吸附。`--rm` 只允许与 `--mm` 同用；`--no-mm` 会直接拒绝。
 
+冲刺是例外：UAL RM 的 Sprint 根速度约 8.25 m/s，而原地步幅约 3.66 m/s；直接消费会在 3.66 m/s 的目标速度下把播放率压到 0.45×，或按 8.25 m/s 移动时严重滑步。`--rm` 下 Lab 在数据库交给运行时之前把 Sprint 片段的速度改写为 3.7（Loop）或 0（Enter/Exit），并在冲刺阶段改回输入积分；姿势仍剥离水平根位移，Walk/Turn 继续消费 RM。默认 one-shot 关闭也避免 RM `Sprint_Exit` 的大幅膝外翻。
+
 ### Animation Lab 移动转向
 
 移动输入存在时 Lab 不播 turn-in-place；身体朝向跟随控制帧，速率按朝向误差分两档（`LabMoveConfig::MovingTurnRateRadPerSec` 2.5 rad/s → `FastMovingTurnRateRadPerSec` 6.0 rad/s，20°–60° 之间 smoothstep）。速度不再按角速度旋转，而是直接向 wish 向量加减速：W→S 先沿原方向减速到 0 再倒退（`Walk_Bwd`），W→A/D 直接侧移（`Walk_L/R`），身体不跟着速度方向转身。相机 180° 反转时 W 的 wish 仍是控制帧前方，速度不会反向；只有真的按 S 才进入 Bwd。
@@ -123,7 +128,7 @@ Animation Lab 的 `--rm` 打开该开关，并把 `StepMovement` 切到 `RootMot
 
 同样的转向能力必须进入 Motion Matching 查询：轨迹从**当前速度**出发，按 `AccelerationMps2`/`DecelerationMps2` 预测 0.2–1.2 s 的可达位置，而不是直接外推相机相对的 `DesiredVelocity`（启用 velocity steering 时转向速率取同一分档；Lab 默认关闭 steering，速度直接向 wish 加减速）。否则移动中把视角甩到角色正面时，输入意图瞬间反 180°、身体/速度还在原方向，查询轨迹整条向后，搜索会选 `Walk_Bwd`（前进/侧移却播倒退步态），并随 10 Hz 搜索反复换片段，表现为向后摔倒般的倾斜抖动。静止起步时控制器直接在 wish 方向加速，预测起点也用 wish；松开输入时沿当前速度滑行减速，不把方向拉回世界轴。
 
-预测器在 `Animation/Trajectory.*`：位置方向从当前速度按 `PositionBias` 的曲线弯向 wish（参考 O3DE `TrajectoryQuery`；与当前方向 > 120° 时保持直线，S 后撤不绕半圆），以固定子步积分 0.2–1.2 s；再用与移动壳同一条**圆 vs AABB** 规则做 collide-and-slide。宿主提供 `TrajectoryGroundProbe`（向下 trace 场景）后，可行走坡让脚底与采样点跟坡面抬升，陡于 `MaxWalkableSlopeCos` 的上坡只保留沿坡缘分量；移动壳与预测器都在运动方向 `RadiusMeters` 处做前缘探针，陡坡前提前停，避免胶囊前半插进坡面。`SurfaceHitKind` 把三角面顶面和盒体顶面分开：前缘遇到**三角面**且高度差 > `StepHeightMeters` 时按墙整步退回（坡体侧面），盒体顶面仍交给 AABB，避免把沿墙滑动误判成撞墙。迎面被墙、0.45 m 台阶或 50° 斜坡挡死（自由距离减实际距离 > 0.2 m、末速 < 0.3 m/s）时，宿主把查询改走 Idle-only，角色不再原地踏步；斜向撞墙则沿墙滑动并保持 Walk。动画 Lab 的 `--prediction-probe` 覆盖开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、低台阶忽略、50°/12° 斜坡与 W→A 转向曲线。
+预测器在 `Animation/Trajectory.*`：位置方向从当前速度按 `PositionBias` 的曲线弯向 wish（参考 O3DE `TrajectoryQuery`；与当前方向 > 120° 时保持直线，S 后撤不绕半圆），以固定子步积分 0.2–1.2 s；再用与移动壳同一条**圆 vs AABB / 陡峭三角形墙**规则做 collide-and-slide。坡体在 `SceneCollision` 里除顶面外还登记两张竖直侧墙三角形（`AddRampCollision`），移动壳把它们按二维圆推出，避免从侧面走进渲染的坡体；可行走坡顶仍交给 `StickToGround`。宿主提供 `TrajectoryGroundProbe`（向下 trace 场景）后，可行走坡让脚底与采样点跟坡面抬升，陡于 `MaxWalkableSlopeCos` 的上坡只保留沿坡缘分量；移动壳与预测器都在运动方向 `RadiusMeters` 处做前缘探针，陡坡前提前停，避免胶囊前半插进坡面。`SurfaceHitKind` 把三角面顶面和盒体顶面分开：前缘遇到**三角面**且高度差 > `StepHeightMeters` 时按墙整步退回（坡体侧面），盒体顶面仍交给 AABB，避免把沿墙滑动误判成撞墙。迎面被墙、0.45 m 台阶或 50° 斜坡挡死（自由距离减实际距离 > 0.2 m、末速 < 0.3 m/s）时，宿主把查询改走 Idle-only，角色不再原地踏步；斜向撞墙则沿墙滑动并保持 Walk。动画 Lab 的 `--prediction-probe` 覆盖开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、低台阶忽略、50°/12° 斜坡与 W→A 转向曲线。
 
 实测（47 s 录制：W 按住 + 鼠标 1000°/s 甩动 + W/D 点按）：旧逻辑 295 帧 `Walk_Bwd`、`maxWishBody=177.5°`、11 次换片段；控制帧修复后同一份输入 0 帧 `Walk_Bwd`、`maxWishBody=90°`，只剩 `Walk_Fwd`（以及松开按键时的 1 帧 `Turn90`）。
 
@@ -182,7 +187,7 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 保守修正：Idle 也按每只脚自己的脚底射线做竖直 IK（平地误差 ≤1.5 cm 不动）；胶囊中心
 地面高于最低脚 >3 cm 时显示根才平滑下压到低脚，绝不上抬；脚底实际
 穿透则竖直抬脚（立即上、低通回落），支撑脚竖直误差 >1.5 cm 时做上下 IK，坡面接触时
-按绑定姿势的脚局部 up 对齐支撑法线旋转脚掌，摆动脚过台阶只做小幅竖直净空。它不做根高度重基、不做水平踏面吸附，平地 Idle/Walk 不触发 IK；查询、搜索、
+按绑定姿势的脚局部 up 对齐支撑法线旋转脚掌，摆动脚过台阶只做小幅竖直净空。单脚竖直修正硬上限 **0.10 m**（高速 0.10、两脚支撑高差 >5 cm 时 0.08），超过上限宁可保留少量鞋底穿透；旧值 0.30 m 在楼梯上会把支撑脚抬到下一级踏面、膝盖折成锐角（日志中抬脚峰值 0.259 m）。它不做根高度重基、不做水平踏面吸附，平地 Idle/Walk 不触发 IK；查询、搜索、
 `MotionReport` 和运行时脚锁状态都不被修改。台阶仍使用平地 Walk，不是 authored 楼梯动画。
 
 ## Demo 集成
@@ -218,7 +223,7 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 
 本轮针对“过渡不连贯/脚滑”做了完整链路调查，根因不是单一参数，而是多个模块耦合：
 
-1. **one-shot 末帧采样回绕**：`AnimationPlayer::SetTime` 对所有片段做 fmod，非循环片段在 duration 处被折回第 0 帧；Sprint_Exit 等 one-shot 在末帧跳回起点。MotionAdapter 改为采样 duration−0.1 ms。
+1. **one-shot 末帧采样回绕**：`AnimationPlayer::SetTime` 已按 `SetClip(..., Looping)` 区分循环/一次性；一次性片段在 duration 处 clamp 到末帧，不再折回第 0 帧。MotionAdapter 仍用 duration−0.1 ms 采样末帧，双保险。
 2. **原地脚特征漂移**：DatabaseBuilder 把合成 RootDelta 累加进 RootPosition，再用脚绝对位置去减；Walk 循环内脚特征漂移约 1.4 m。原地片段 RootPosition 保持 0。
 3. **轨迹方向特征语义错误**：特征 6–11 用了位移方向，查询侧用的是角色朝向；纯侧移因此永远匹配不上 Walk_L/R。改为朝向。
 4. **查询姿态被脚锁污染**：查询读 FinalPose，脚锁把支撑脚速度改成 0，搜索据此换帧，再触发脚锁，形成反馈。Runtime 新增 QueryPose/QueryHistory，搜索只读原始目标姿态。

@@ -182,10 +182,20 @@ namespace Cbl::Anim
         const Vec3 kneeOffset{knee - hip};
         Vec3 pole{(InPole != nullptr) ? *InPole : kneeOffset};
         pole -= axisHat * Dot(pole, axisHat);
-        if (LengthSquared(pole) < 1.0e-6F)
+        // 腿接近伸直时 kneeOffset 几乎与 hip→ankle 轴共线，投影后的极向量只剩
+        // 毫米级噪声；此时继续用它会让膝盖翻到侧面（台阶抬脚时实测膝横向
+        // 0.20 m，而源帧只有 0.0004 m）。低于 10% 大腿长度时改用角色前向作极
+        // 向量：膝盖永远朝前弯，不再随噪声左右翻转。
+        const float minimumPoleSquared{(0.10F * l1) * (0.10F * l1)};
+        if (LengthSquared(pole) < minimumPoleSquared)
         {
-            const Vec3 forward{0.0F, 0.0F, 1.0F};
-            pole = forward - (axisHat * Dot(forward, axisHat));
+            constexpr Vec3 ModelForward{0.0F, 0.0F, 1.0F};
+            pole = ModelForward - (axisHat * Dot(ModelForward, axisHat));
+            if (LengthSquared(pole) < 1.0e-6F)
+            {
+                constexpr Vec3 ModelRight{1.0F, 0.0F, 0.0F};
+                pole = ModelRight - (axisHat * Dot(ModelRight, axisHat));
+            }
         }
         pole = Normalize(pole, Vec3{0.0F, 0.0F, 1.0F});
 

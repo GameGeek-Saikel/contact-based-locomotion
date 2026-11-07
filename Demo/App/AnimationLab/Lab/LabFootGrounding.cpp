@@ -192,6 +192,24 @@ namespace Cbl::Demo::AnimationLab
         const float speed{
             std::sqrt((InInput.Velocity.X * InInput.Velocity.X) + (InInput.Velocity.Z * InInput.Velocity.Z))};
         const bool idleLike{!InInput.HasMoveInput && (speed < 0.50F)};
+        // 冲刺速度下支撑脚可能落在下一级踏面/台阶棱上；0.30 m 的抬脚会把膝盖
+        // 折成锐角。高速时把竖直修正压到 0.10 m（宁可保留少量穿透），保留腿型。
+        const bool highSpeed{speed > InConfig.HighSpeedThresholdMps};
+        const bool unevenSupport{InInput.SupportHeightSpreadMeters > InConfig.UnevenSupportThresholdMeters};
+        float maxLift{InConfig.MaxLift};
+        float maxSupportLower{InConfig.MaxSupportLower};
+        if (highSpeed)
+        {
+            maxLift = std::min(maxLift, InConfig.HighSpeedMaxLift);
+            maxSupportLower = std::min(maxSupportLower, InConfig.HighSpeedMaxSupportLower);
+        }
+        if (unevenSupport)
+        {
+            // 台阶/楼梯：支撑脚可能正跨在下一级踏面/棱上，0.26 m 的抬脚会把膝盖
+            // 折成锐角。限制为 8 cm，宁可保留少量鞋底穿透，也不让腿型破坏。
+            maxLift = std::min(maxLift, InConfig.UnevenMaxLift);
+            maxSupportLower = std::min(maxSupportLower, InConfig.UnevenMaxSupportLower);
+        }
         Anim::Vec3 moveDirection{std::sin(InInput.Yaw), 0.0F, std::cos(InInput.Yaw)};
         if (speed > 0.05F)
         {
@@ -318,13 +336,13 @@ namespace Cbl::Demo::AnimationLab
                 const float supportError{measurement.SurfacePoint.Y + skin - soleWorldAfterPitch.Y};
                 if (std::fabs(supportError) > InConfig.SupportTolerance)
                 {
-                    desiredLift = std::clamp(supportError, -InConfig.MaxSupportLower, InConfig.MaxLift);
+                    desiredLift = std::clamp(supportError, -maxSupportLower, maxLift);
                     flags |= ToMask(FootGroundingFlag::Adjusted);
                 }
             }
             else if (measurement.SolePenetration > InConfig.PenetrationTolerance)
             {
-                desiredLift = std::min(measurement.SolePenetration + skin, InConfig.MaxLift);
+                desiredLift = std::min(measurement.SolePenetration + skin, maxLift);
                 flags |= ToMask(FootGroundingFlag::Adjusted);
             }
             else if (!idleLike && (phase == FootGroundingPhase::Swing) &&
@@ -332,7 +350,7 @@ namespace Cbl::Demo::AnimationLab
             {
                 // Idle/Walk 的支撑脚不因趾/跟标定误差抬脚；只有摆动脚跨台阶时趾/跟
                 // 进入踏步面才按最大穿透抬。
-                desiredLift = std::min(measurement.MaxPenetration + skin, InConfig.MaxLift);
+                desiredLift = std::min(measurement.MaxPenetration + skin, maxLift);
                 flags |= ToMask(FootGroundingFlag::Adjusted);
             }
             else if ((phase == FootGroundingPhase::Stance) && (measurement.SurfaceNormal.Y < 0.99F) &&
@@ -340,7 +358,7 @@ namespace Cbl::Demo::AnimationLab
             {
                 // 坡面上脚底参考点可能还没穿透，但趾/跟先碰到坡面；只给坡面一个
                 // 小抬脚，平地 normal≈+Y 不走这里，避免 Idle 被鞋底标定噪声抬起。
-                desiredLift = std::min(measurement.MaxPenetration + skin, InConfig.MaxLift * 0.5F);
+                desiredLift = std::min(measurement.MaxPenetration + skin, maxLift * 0.5F);
                 flags |= ToMask(FootGroundingFlag::Adjusted);
             }
             else if (!idleLike && (phase == FootGroundingPhase::Swing) && InConfig.EnableSwingClearance &&
@@ -355,7 +373,7 @@ namespace Cbl::Demo::AnimationLab
                     (soleWorldAfterPitch.Y < (aheadSurface.Point.y + 0.05F)))
                 {
                     desiredLift = std::min(aheadSurface.Point.y - soleWorldAfterPitch.Y + InConfig.SwingClearance,
-                                           InConfig.MaxSwingLift);
+                                           std::min(InConfig.MaxSwingLift, maxLift));
                     flags |= ToMask(FootGroundingFlag::StepClearance) | ToMask(FootGroundingFlag::Adjusted);
                 }
             }
@@ -392,8 +410,7 @@ namespace Cbl::Demo::AnimationLab
                     MeasureFoot(*InInput.Collision, InOutPose, foot, InInput.Position, InInput.Yaw)};
                 if (post.SolePenetration > InConfig.PenetrationTolerance)
                 {
-                    const float extra{
-                        std::min(post.SolePenetration + skin, std::max(0.0F, InConfig.MaxLift - footState.Lift))};
+                    const float extra{std::min(post.SolePenetration + skin, std::max(0.0F, maxLift - footState.Lift))};
                     if (extra > 0.001F)
                     {
                         footState.Lift += extra;

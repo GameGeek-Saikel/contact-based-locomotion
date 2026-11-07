@@ -83,6 +83,8 @@ namespace Cbl::Demo::AnimationLab
         /** 调试：固定控制帧偏航，便于从侧面观察楼梯脚部。 */
         float FixedControlYaw{0.0F};
         bool FixedControlYawSet{false};
+        /** 使用 UAL2 的 Sprint_Shield_Loop 作为冲刺循环（默认 UAL1 Sprint_Loop）。 */
+        bool SprintShield{false};
     };
 
     struct Options
@@ -97,6 +99,10 @@ namespace Cbl::Demo::AnimationLab
         bool StopProbe{false};
         bool StartProbe{false};
         bool TransitionProbe{false};
+        /** 冲刺探针：W 走稳 → 加 Shift 切 Sprint → 松 Shift 回 Walk → 松 W 回 Idle。 */
+        bool SprintProbe{false};
+        /** 冲刺循环使用 UAL2 Sprint_Shield_Loop（盾牌变体）。 */
+        bool SprintShield{false};
         bool CrossfadeTransition{false};
         /** 检查模式：相机快转时冻结控制帧（默认关闭，转向保持连续）。 */
         bool CameraFreeze{false};
@@ -113,6 +119,8 @@ namespace Cbl::Demo::AnimationLab
         bool Continuous{true};
         bool CostProbe{false};
         bool AutoWalk{false};
+        /** 可视化自动演示：按住 W+Shift 展示冲刺生命周期。 */
+        bool AutoSprint{false};
         /** 可视化自动演示：按住 W 并以固定角速度转相机，用来看移动转向的手感。 */
         bool AutoMoveTurn{false};
         bool AutoSpin{false};
@@ -173,6 +181,70 @@ namespace Cbl::Demo::AnimationLab
         ForwardRight = 7,
     };
 
+    /** 冲刺动画阶段：Enter 一次性起跑、Loop 循环、Exit 一次性收跑。 */
+    enum class LabSprintPhase : std::uint8_t
+    {
+        None = 0U,
+        Enter = 1U,
+        Loop = 2U,
+        Exit = 3U,
+    };
+
+    /**
+     * @brief 冲刺片段的资产/数据库解析结果；加载时填一次，Tick 只读。
+     *
+     * 片段缺失时的兼容规则集中在这里：没有 Sprint_Loop 时 Shift 退化为步行；
+     * 只有 UAL2 盾牌循环时自动回退并使用它。Sprint_Enter/Exit 默认不播（宽站姿
+     * 膝横向超出门禁），缺少它们不影响冲刺；显式开启 one-shot 后才使用。
+     */
+    struct LabSprintProfile
+    {
+        bool Enabled{false};
+        /** 循环段使用 UAL2 的 Sprint_Shield_Loop（显式 --sprint-shield 或自动回退）。 */
+        bool UseShield{false};
+        std::int32_t EnterClip{-1};
+        std::int32_t LoopClip{-1};
+        std::int32_t ExitClip{-1};
+        /**
+         * 循环步态的 authoring 速度。
+         *
+         * InPlace 片段取数据库的步幅估计；RM 片段在 PrepareSprintDatabaseForRootMotion
+         * 中改写为 3.7 m/s，避免使用与步幅不匹配的 8.25 m/s 根速度。
+         */
+        float LoopSpeedMps{3.7F};
+        float EnterSeconds{0.0F};
+        float ExitSeconds{0.0F};
+        /**
+         * @brief 只播放 Sprint_Exit 的制动段，不播放后面的静止保持。
+         *
+         * UAL 的 Sprint_Exit 在约 0.47 s 已停下，剩余 1.2 s 是静止姿势；整段播放会
+         * 让角色停稳后继续播收跑。StopSeconds 取片段的制动段，阶段结束后交给 Idle 过渡。
+         */
+        float StopSeconds{0.0F};
+
+        [[nodiscard]] bool HasEnter() const noexcept { return Enabled && (EnterClip >= 0); }
+
+        [[nodiscard]] bool HasExit() const noexcept { return Enabled && (ExitClip >= 0) && (StopSeconds > 0.0F); }
+    };
+
+    /** 冲刺运行状态：意图、阶段与阶段进入时的速度。 */
+    struct LabSprintState
+    {
+        /** Shift + 任意移动输入；决定速度目标与是否请求 Sprint。 */
+        bool Intent{false};
+        LabSprintPhase Phase{LabSprintPhase::None};
+        /** 上一 tick 的阶段；MM 在变化沿上取消过渡并立即搜索。 */
+        LabSprintPhase PreviousPhase{LabSprintPhase::None};
+        /** 阶段时钟；以实际片段时间为准，搜索滞后时做兜底。 */
+        float PhaseSeconds{0.0F};
+        /** 进入 Enter 时的水平速度，用来把加速斜坡对齐片段时长。 */
+        float EntrySpeedMps{0.0F};
+        /** 进入 Exit 时的水平速度，用来把制动斜坡对齐 StopSeconds。 */
+        float ExitSpeedMps{0.0F};
+
+        [[nodiscard]] bool Active() const noexcept { return Phase != LabSprintPhase::None; }
+    };
+
     /** 资产片段在 Lab 内的分类缓存：避免每 tick 在片段名上做子串搜索。 */
     struct LabClipMeta
     {
@@ -185,6 +257,11 @@ namespace Cbl::Demo::AnimationLab
     struct LabAnimationSet
     {
         int32_t Idle{-1};
+        /** UAL1 正向冲刺循环；UAL2 的 Sprint_Shield_Loop 单独记录。 */
+        int32_t Sprint{-1};
+        int32_t SprintEnter{-1};
+        int32_t SprintExit{-1};
+        int32_t SprintShield{-1};
         std::array<int32_t, 8> Walk{-1, -1, -1, -1, -1, -1, -1, -1};
         int32_t Turn90Left{-1};
         int32_t Turn90Right{-1};
@@ -205,6 +282,38 @@ namespace Cbl::Demo::AnimationLab
     struct LabMoveConfig
     {
         float MaxSpeedMps{1.2F};
+        /** 冲刺片段与 authoring 速度；Enabled=false 时 Shift 退化为普通步行。 */
+        LabSprintProfile Sprint{};
+        /**
+         * @brief 从移动状态进入冲刺时跳过 Sprint_Enter 的速度阈值。
+         *
+         * Sprint_Enter 是带宽站姿的起跑 one-shot；从 Walk 速度（约 1.2 m/s）直接
+         * 混进去会出现膝盖外翻/罗圈腿，随后被 Loop 的窄腿型拉回，看起来像抖动。
+         * 速度高于该阈值时直接进 Sprint_Loop，只用 Enter 的时长做加速斜坡；
+         * 静止起步仍然播放 authored Sprint_Enter。
+         */
+        float SprintEnterMaxEntrySpeedMps{0.35F};
+        /**
+         * @brief 是否播放 UAL 的 Sprint_Enter/Exit one-shot（默认关闭）。
+         *
+         * 这两段素材的宽站姿在起跑/收跑时膝盖横向偏移分别约 0.15 m / 0.38 m，
+         * 超过腿型门禁（0.12 m），从 Walk 混入时呈现罗圈腿与膝部扭动。默认用
+         * Sprint_Loop + Enter 时长加速斜坡；保留开关便于替换素材后 A/B。
+         */
+        bool UseSprintOneShots{false};
+        /** 进入 Loop 或缺少 Enter 时的追赶加速度。 */
+        float SprintAccelerationMps2{8.0F};
+        /** 松 Shift 后从冲刺速度回落到 Walk 的减速度。 */
+        float SprintDecelerationMps2{10.0F};
+        /**
+         * @brief 冲刺中速度转向与身体跟随共用的角速度上限。
+         *
+         * 冲刺只锁前向姿态；WASD 改变方向时速度按这段角速度画弧，身体跟随同一方向。
+         * 旧实现身体按 6 rad/s 转、速度按 2.5 rad/s 转，两者夹角越大脚在地面扫得越厉害。
+         */
+        float SprintTurnRateRadPerSec{4.0F};
+        /** 冲刺阶段启用速度方向限速转向；关闭时冲刺换向会瞬间改变速度方向。 */
+        bool EnableSprintSteering{true};
         float AccelerationMps2{6.0F};
         float DecelerationMps2{8.0F};
         float RadiusMeters{0.30F};
@@ -293,6 +402,8 @@ namespace Cbl::Demo::AnimationLab
         bool AnalogValid{false};
         /** 上一 tick 是否有移动输入；用于在按下 WASD 的沿上立即请求一次搜索。 */
         bool PreviousMoveInput{false};
+        /** 冲刺意图与阶段；片段选择和速度曲线都从这里读取。 */
+        LabSprintState Sprint{};
         /** 停止输入后已经把 Walk→Idle 的搜索请求发出去，避免每 tick 重复取消过渡。 */
         bool StopRequested{false};
         Math::Vec3 DesiredVelocity{0.0F, 0.0F, 0.0F};
@@ -337,6 +448,8 @@ namespace Cbl::Demo::AnimationLab
         std::vector<Math::Mat4> JointMatrices{};
         LabMoveState Movement{};
         LabAnimationSet Animations{};
+        /** 冲刺片段与速度；加载资产/数据库后由 ResolveSprintProfile 填一次。 */
+        LabSprintProfile Sprint{};
         /** 与 Asset.Animations 等长；加载时填一次，Tick 只做 O(1) 查表。 */
         std::vector<LabClipMeta> ClipMeta{};
         LabTurnState Turn{};
@@ -349,6 +462,8 @@ namespace Cbl::Demo::AnimationLab
         /** 保守脚部修正状态与最近一帧调试数据。 */
         FootGroundingState Grounding{};
         FootGroundingDebug GroundingDebug{};
+        /** 当前查询里两脚支撑面的高度差；台阶/楼梯上用于限制折膝式抬脚。 */
+        float SupportHeightSpreadMeters{0.0F};
         /** 本次实际构建的场景；录制头与自检据此写入 scene 键。 */
         LabScene SceneKind{LabScene::Flat};
         Anim::Pose DisplayPose{};

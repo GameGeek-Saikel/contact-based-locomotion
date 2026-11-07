@@ -25,6 +25,7 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunStopProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunStartProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunTransitionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunSprintProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunSpin(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunMovingTurnProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunReverseProbe(LabApp& InOutApp, const Options& InOptions) noexcept;

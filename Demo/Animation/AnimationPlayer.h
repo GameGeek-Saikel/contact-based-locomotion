@@ -30,14 +30,28 @@ namespace Cbl::Demo::Animation
         /** 绑定资产并复位到绑定姿势。 */
         void Initialize(const Asset::GltfAsset& InAsset) noexcept;
 
-        /** 选择动画；传入 -1 表示停留在绑定姿势。 */
+        /**
+         * @brief 选择动画并指定循环方式。
+         *
+         * 循环片段在时长处回绕；一次性片段在末帧停住，不会折回首帧。一次性片段
+         * （Sprint_Enter/Exit、Turn 等）的末帧姿势必须能被采样到。
+         *
+         * @param InClipIndex 动画下标；-1 表示停留在绑定姿势。
+         * @param InLooping true = 循环；false = 一次性。
+         */
+        void SetClip(int32_t InClipIndex, bool InLooping) noexcept;
+
+        /** 选择动画；按名称中的 `Loop` 猜测循环方式，无法判断时按一次性处理。 */
         void SetClip(int32_t InClipIndex) noexcept;
 
-        /** 直接设置播放时间，自动回绕到 [0, 时长)。 */
+        /** 直接设置播放时间；循环片段回绕到 [0, 时长)，一次性片段夹到 [0, 时长]。 */
         void SetTime(float InTimeSeconds) noexcept;
 
-        /** 按秒推进播放时间；超出时长后循环回绕。 */
+        /** 按秒推进播放时间；循环片段回绕，一次性片段停在末帧。 */
         void Advance(float InDeltaSeconds) noexcept;
+
+        /** @return 当前片段是否循环。 */
+        [[nodiscard]] bool IsLooping() const noexcept;
 
         /**
          * 求值当前姿势并写出关节矩阵。
@@ -147,6 +161,8 @@ namespace Cbl::Demo::Animation
         const Asset::GltfAsset* BoundAsset{nullptr};
         int32_t ClipIndex{-1};
         float Time{0.0F};
+        /** true = 在时长处回绕；false = 一次性片段停在末帧。 */
+        bool Looping{false};
 
         /** 根关节缓存：−2 = 未解析、−1 = 无骨架。 */
         int32_t RootJointNode{-2};

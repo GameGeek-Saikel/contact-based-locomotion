@@ -94,9 +94,10 @@ namespace
     }
 
     /**
-     * @brief 写入一段斜面碰撞（两个三角形）。
+     * @brief 写入一段斜面碰撞：顶面 + 两张竖直侧墙（以及有高度的端墙）。
      *
-     * 顶点顺序与 @c Render::AddRampAt 生成的顶面一致：法线朝上，脚部射线才把它当成支撑面。
+     * 顶点顺序与 @c Render::AddRampAt 一致：顶面法线朝上，脚部射线才把它当成支撑面；
+     * 侧墙法线朝坡外，移动壳的三角形 push-out 用它挡住“从侧面走进坡体”。
      */
     void AddRampCollision(SceneCollision& InOutCollision,
                           float InStartX,
@@ -107,12 +108,38 @@ namespace
                           float InEndY,
                           SurfaceMaterial InMaterial)
     {
-        const Math::Vec3 a0{InStartX, InStartY, InCenterZ - InHalfZ};
-        const Math::Vec3 a1{InStartX, InStartY, InCenterZ + InHalfZ};
-        const Math::Vec3 b0{InEndX, InEndY, InCenterZ - InHalfZ};
-        const Math::Vec3 b1{InEndX, InEndY, InCenterZ + InHalfZ};
+        const float z0{InCenterZ - InHalfZ};
+        const float z1{InCenterZ + InHalfZ};
+        const Math::Vec3 a0{InStartX, InStartY, z0};
+        const Math::Vec3 a1{InStartX, InStartY, z1};
+        const Math::Vec3 b0{InEndX, InEndY, z0};
+        const Math::Vec3 b1{InEndX, InEndY, z1};
+        // 顶面。
         InOutCollision.AddTriangle(a0, b1, b0, InMaterial);
         InOutCollision.AddTriangle(a0, a1, b1, InMaterial);
+
+        // 侧面墙：渲染的 AddRampAt 有这两块竖直四边形，旧碰撞只加了顶面，角色
+        // 可以从侧面直接走进坡体。这里补上三角形，法线朝坡外（z0 为 -Z，z1 为 +Z）。
+        const Math::Vec3 s00{InStartX, 0.0F, z0};
+        const Math::Vec3 s10{InEndX, 0.0F, z0};
+        InOutCollision.AddTriangle(s00, b0, s10, InMaterial);
+        InOutCollision.AddTriangle(s00, a0, b0, InMaterial);
+        const Math::Vec3 s01{InStartX, 0.0F, z1};
+        const Math::Vec3 s11{InEndX, 0.0F, z1};
+        InOutCollision.AddTriangle(s01, s11, b1, InMaterial);
+        InOutCollision.AddTriangle(s01, b1, a1, InMaterial);
+
+        // 端墙：只有该端有高度时才存在（渲染端帽同样条件）。
+        if (InStartY > 0.0F)
+        {
+            InOutCollision.AddTriangle(s00, s01, a1, InMaterial);
+            InOutCollision.AddTriangle(s00, a1, a0, InMaterial);
+        }
+        if (InEndY > 0.0F)
+        {
+            InOutCollision.AddTriangle(s10, b1, s11, InMaterial);
+            InOutCollision.AddTriangle(s10, b0, b1, InMaterial);
+        }
     }
 
     /** @return 布局与锚点一致的测试场参数。 */

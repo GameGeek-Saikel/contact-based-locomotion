@@ -160,6 +160,8 @@ namespace Cbl::Demo::AnimationLab
                         "  --stop-probe\n"
                         "  --start-probe\n"
                         "  --transition-probe\n"
+                        "  --sprint-probe (W walk -> Shift+W / Shift+A sprint -> release Shift/W)\n"
+                        "  --sprint-shield (use UAL2 Sprint_Shield_Loop as the sprint loop)\n"
                         "  --crossfade (compare legacy source/target crossfade)\n"
                         "  --camera-freeze (freeze the control frame during over-speed camera spins; check mode)\n"
                         "  --camera-follow-probe (verify smoothed camera follow on stair steps/deep drops)\n"
@@ -181,6 +183,7 @@ namespace Cbl::Demo::AnimationLab
                         "  --pivot-lock\n"
                         "  --no-pivot-lock\n"
                         "  --auto-walk\n"
+                        "  --auto-sprint (hold W+Shift to inspect Sprint_Enter/Loop)\n"
                         "  --auto-move-turn (hold W and pan the camera to inspect moving turns)\n"
                         "  --auto-spin\n"
                         "  --auto-turn\n"
@@ -281,6 +284,16 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.TransitionProbe = true;
                     continue;
                 }
+                if (std::strcmp(argument, "--sprint-probe") == 0)
+                {
+                    OutOptions.SprintProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--sprint-shield") == 0)
+                {
+                    OutOptions.SprintShield = true;
+                    continue;
+                }
                 if (std::strcmp(argument, "--crossfade") == 0)
                 {
                     OutOptions.CrossfadeTransition = true;
@@ -344,6 +357,11 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--auto-walk") == 0)
                 {
                     OutOptions.AutoWalk = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--auto-sprint") == 0)
+                {
+                    OutOptions.AutoSprint = true;
                     continue;
                 }
                 if (std::strcmp(argument, "--auto-move-turn") == 0)
@@ -750,19 +768,28 @@ namespace Cbl::Demo::AnimationLab
                 {
                     std::fprintf(stderr, "motion database build failed: %s\n", build.Error.c_str());
                 }
-                else if (!InOutApp.MotionRuntime.Initialize(std::move(database),
-                                                            MakeMotionConfig(InOutApp, InOptions.DiagonalClips)))
-                {
-                    std::fprintf(stderr, "motion runtime initialization failed\n");
-                }
                 else
                 {
-                    InOutApp.MotionMatchingReady = true;
-                    std::printf("motion matching ready: %u frames / %zu clips\n",
-                                InOutApp.MotionRuntime.GetDatabase().FrameCount(),
-                                InOutApp.MotionRuntime.GetDatabase().Clips.size());
+                    if (InOptions.RootMotionAssets)
+                    {
+                        PrepareSprintDatabaseForRootMotion(database);
+                    }
+                    if (!InOutApp.MotionRuntime.Initialize(std::move(database),
+                                                           MakeMotionConfig(InOutApp, InOptions.DiagonalClips)))
+                    {
+                        std::fprintf(stderr, "motion runtime initialization failed\n");
+                    }
+                    else
+                    {
+                        InOutApp.MotionMatchingReady = true;
+                        std::printf("motion matching ready: %u frames / %zu clips\n",
+                                    InOutApp.MotionRuntime.GetDatabase().FrameCount(),
+                                    InOutApp.MotionRuntime.GetDatabase().Clips.size());
+                    }
                 }
             }
+            // 冲刺片段/速度在数据库可用后解析一次；缺失片段在这里统一降级。
+            ResolveSprintProfile(InOutApp);
             return true;
         }
 
@@ -772,6 +799,11 @@ namespace Cbl::Demo::AnimationLab
     {
         LabMoveConfig config{};
         config.RootMotionDriven = InApp.RootMotionDriven;
+        // UAL1_RM / UAL2_RM 也包含 Sprint_* 片段，但其根速度与原地步幅不一致；
+        // LoadLab 在 Initialize 前把冲刺帧速度改写为 3.7/0，冲刺位移由输入积分，
+        // Walk/Turn 仍消费 RootDelta（见 PrepareSprintDatabaseForRootMotion）。
+        config.Sprint = InApp.Sprint;
+        config.EnableSprintSteering = true;
         config.FreezeControlWhileCameraSpins = InApp.Settings.CameraFreeze;
         config.FixedControlYaw = InApp.Settings.FixedControlYaw;
         config.FixedControlYawSet = InApp.Settings.FixedControlYawSet;
@@ -955,7 +987,7 @@ namespace Cbl::Demo::AnimationLab
         }
         else
         {
-            StepAnimationState(InOutApp, InCamera, InDeltaSeconds);
+            StepAnimationState(InOutApp, InCamera, InDeltaSeconds, stepConfig);
         }
     }
 
@@ -1040,6 +1072,7 @@ namespace Cbl::Demo
             options.NoRootMotionTurns = replayHeader.NoRootMotionTurns;
             options.DiagonalClips = replayHeader.Diagonal;
             options.PivotLock = replayHeader.PivotLock;
+            options.SprintShield = replayHeader.SprintShield;
             options.Scene = replayHeader.Scene;
             options.MoveTurnRate = replayHeader.MoveTurnRate;
             options.FastTurnRate = replayHeader.FastTurnRate;
@@ -1063,6 +1096,7 @@ namespace Cbl::Demo
         settings.FastTurnRate = options.FastTurnRate;
         settings.FixedControlYaw = options.FixedControlYaw;
         settings.FixedControlYawSet = options.FixedControlYawSet;
+        settings.SprintShield = options.SprintShield;
 
         LabApp app{};
         app.Settings = settings;
@@ -1085,7 +1119,7 @@ namespace Cbl::Demo
             LabProbeFn Run;
             int32_t FailureCode;
         };
-        constexpr std::array<ProbeBinding, 19> ProbeBindings{{
+        constexpr std::array<ProbeBinding, 20> ProbeBindings{{
             {&Options::TerrainProbe, RunTerrainProbe, 3},
             {&Options::PredictionProbe, RunPredictionProbe, 3},
             {&Options::Monkey, RunMonkey, 3},
@@ -1093,6 +1127,7 @@ namespace Cbl::Demo
             {&Options::StopProbe, RunStopProbe, 3},
             {&Options::StartProbe, RunStartProbe, 3},
             {&Options::TransitionProbe, RunTransitionProbe, 3},
+            {&Options::SprintProbe, RunSprintProbe, 3},
             {&Options::CostProbe, RunCostProbe, 3},
             {&Options::Spin, RunSpin, 3},
             {&Options::TurnProbe, RunTurnProbe, 3},
@@ -1190,6 +1225,7 @@ namespace Cbl::Demo
         recorder.Header.NoRootMotionTurns = options.NoRootMotionTurns;
         recorder.Header.Diagonal = options.DiagonalClips;
         recorder.Header.PivotLock = options.PivotLock;
+        recorder.Header.SprintShield = app.Settings.SprintShield;
         recorder.Header.Scene = app.SceneKind;
         recorder.Header.MoveTurnRate = app.Settings.MoveTurnRate;
         recorder.Header.FastTurnRate = app.Settings.FastTurnRate;
@@ -1274,6 +1310,9 @@ namespace Cbl::Demo
         std::uint64_t previousCounter{SDL_GetPerformanceCounter()};
         std::array<bool, SDL_SCANCODE_COUNT> autoWalkKeys{};
         autoWalkKeys[SDL_SCANCODE_W] = true;
+        std::array<bool, SDL_SCANCODE_COUNT> autoSprintKeys{};
+        autoSprintKeys[SDL_SCANCODE_W] = true;
+        autoSprintKeys[SDL_SCANCODE_LSHIFT] = true;
         std::array<bool, SDL_SCANCODE_COUNT> autoSpinKeys{};
         std::array<bool, SDL_SCANCODE_COUNT> autoTurnKeys{};
         std::array<bool, SDL_SCANCODE_COUNT> autoMoveTurnKeys{};
@@ -1394,13 +1433,16 @@ namespace Cbl::Demo
             {
                 app.Movement.AnalogInput = analogInput;
             }
-            const bool* keys{options.AutoMoveTurn
-                                 ? autoMoveTurnKeys.data()
-                                 : (options.AutoTurn
-                                        ? autoTurnKeys.data()
-                                        : (options.AutoSpin ? autoSpinKeys.data()
-                                                            : (options.AutoWalk ? autoWalkKeys.data()
-                                                                                : SDL_GetKeyboardState(nullptr))))};
+            const bool* keys{
+                options.AutoMoveTurn
+                    ? autoMoveTurnKeys.data()
+                    : (options.AutoTurn
+                           ? autoTurnKeys.data()
+                           : (options.AutoSpin
+                                  ? autoSpinKeys.data()
+                                  : (options.AutoSprint
+                                         ? autoSprintKeys.data()
+                                         : (options.AutoWalk ? autoWalkKeys.data() : SDL_GetKeyboardState(nullptr)))))};
             accumulator += std::clamp(wallDelta, 0.0F, 0.1F);
             std::uint32_t steps{0U};
             while ((accumulator >= options.FixedDeltaSeconds) && (steps < 6U))
@@ -1436,15 +1478,16 @@ namespace Cbl::Demo
             }
             else
             {
-                // 标题里带 WASD 掩码：截图/录像本身就能看出当时按了什么。
+                // 标题里带 WASD + Shift 掩码：截图/录像本身就能看出当时按了什么。
                 char keyLabel[8]{};
                 std::snprintf(keyLabel,
                               sizeof(keyLabel),
-                              "%c%c%c%c",
+                              "%c%c%c%c%c",
                               keys[SDL_SCANCODE_W] ? 'W' : '-',
                               keys[SDL_SCANCODE_A] ? 'A' : '-',
                               keys[SDL_SCANCODE_D] ? 'D' : '-',
-                              keys[SDL_SCANCODE_S] ? 'S' : '-');
+                              keys[SDL_SCANCODE_S] ? 'S' : '-',
+                              (keys[SDL_SCANCODE_LSHIFT] || keys[SDL_SCANCODE_RSHIFT]) ? '^' : '-');
                 // bv = 身体相对原始视角；cv = 控制帧相对原始视角（相机甩得比角色快时 cv 变大）；
                 // vb = 速度相对身体。动画只看控制帧，相机可以自由绕到正面做检查。
                 const Math::Vec3 viewDir{camera.GetForwardDirection()};
@@ -1475,7 +1518,7 @@ namespace Cbl::Demo
                 std::snprintf(windowTitle,
                               sizeof(windowTitle),
                               "CBL Animation Lab | %s | keys %s | bv %+.0f cv %+.0f vb %+.0f | cost %.3f | blend %.2f "
-                              "| pred %s | REC",
+                              "| pred %s%s | REC",
                               CurrentClipName(app),
                               keyLabel,
                               static_cast<double>(bodyView),
@@ -1483,7 +1526,8 @@ namespace Cbl::Demo
                               static_cast<double>(velocityBody),
                               static_cast<double>(app.MotionReport.Cost),
                               static_cast<double>(app.MotionReport.TransitionWeight),
-                              predictionLabel);
+                              predictionLabel,
+                              app.Movement.Sprint.Active() ? " | RUN" : "");
             }
             SDL_SetWindowTitle(window.GetHandle(), windowTitle);
 

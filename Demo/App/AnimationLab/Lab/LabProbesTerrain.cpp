@@ -35,6 +35,8 @@ namespace Cbl::Demo::AnimationLab
         float PeakY{0.0F};
         /** 单 tick 最大上升量；用于抓“一步瞬移上台”的回归。 */
         float MaxRisePerTick{0.0F};
+        /** 显示层单脚竖直修正峰值；台阶上过大就是折膝抬脚。 */
+        float MaxFootLift{0.0F};
         /** 支撑面法线的最小 Y 分量（即 cos 坡度）；平地恒为 1。 */
         float MinSupportNormalY{1.0F};
         /** 逐脚支撑面的最大高差；台阶与窄梁上两脚会落在不同表面。 */
@@ -122,6 +124,10 @@ namespace Cbl::Demo::AnimationLab
             segment.PeakY = std::max(segment.PeakY, position.y);
             segment.MaxRisePerTick = std::max(segment.MaxRisePerTick, position.y - previousY);
             previousY = position.y;
+            for (std::uint32_t foot{0U}; foot < InOutApp.GroundingDebug.FootCount; ++foot)
+            {
+                segment.MaxFootLift = std::max(segment.MaxFootLift, InOutApp.GroundingDebug.Lift[foot]);
+            }
             if (position.y >= InElevatedThreshold)
             {
                 ++segment.ElevatedTicks;
@@ -266,23 +272,27 @@ namespace Cbl::Demo::AnimationLab
             const bool descended{(run.End.y < 0.05F) && (run.End.x > (flightEndX + 0.3F))};
             const bool split{!mmReady || (run.MaxSupportHeightDelta > 0.08F)};
             const bool noTeleport{run.MaxRisePerTick < (layout.StairRise + 0.02F)};
-            const bool pass{climbed && descended && split && noTeleport};
+            // 台面高差交给根高度/支撑面；单脚抬脚超过 0.12 m 会把膝盖折成锐角。
+            const bool liftOk{!mmReady || (run.MaxFootLift <= 0.12F)};
+            const bool pass{climbed && descended && split && noTeleport && liftOk};
             if (!pass)
             {
                 ++failures;
             }
             std::printf("TERRAIN stairs peakY=%.3f expectedY=%.3f endX=%.3f endY=%.3f feetSplit=%.3f maxRise=%.3f "
-                        "climbed=%u descended=%u split=%u noTeleport=%u %s\n",
+                        "maxFootLift=%.3f climbed=%u descended=%u split=%u noTeleport=%u liftOk=%u %s\n",
                         static_cast<double>(run.PeakY),
                         static_cast<double>(top),
                         static_cast<double>(run.End.x),
                         static_cast<double>(run.End.y),
                         static_cast<double>(run.MaxSupportHeightDelta),
                         static_cast<double>(run.MaxRisePerTick),
+                        static_cast<double>(run.MaxFootLift),
                         climbed ? 1U : 0U,
                         descended ? 1U : 0U,
                         split ? 1U : 0U,
                         noTeleport ? 1U : 0U,
+                        liftOk ? 1U : 0U,
                         pass ? "PASS" : "FAIL");
         }
 
@@ -343,6 +353,54 @@ namespace Cbl::Demo::AnimationLab
                             normalOk ? 1U : 0U,
                             pass ? "PASS" : "FAIL");
             }
+        }
+
+        // 坡体侧面墙：从 z 侧正面走向坡体，不能穿进渲染的竖直侧面；这条路径
+        // 旧碰撞只有坡顶三角形，角色能从侧面走进去。
+        {
+            const Scene::CourseSlope& sideSlope{layout.Slopes[1U]};
+            const float ridgeX{layout.SlopeStartX + sideSlope.HalfLength};
+            const float sideZ{sideSlope.CenterZ + sideSlope.HalfWidth};
+            const TerrainSegment run{RunTerrainSegment(
+                InOutApp, camera, InOptions, moveConfig, {ridgeX, 0.0F, sideZ + 0.60F}, 3.1415927F, 90U, false, 0.05F)};
+            const bool blocked{run.End.z >= (sideZ + moveConfig.RadiusMeters - 0.02F)};
+            const bool pass{blocked};
+            if (!pass)
+            {
+                ++failures;
+            }
+            std::printf("TERRAIN slopeSide name=%s angle=%.0f endZ=%.3f wallZ=%.3f minZ=%.3f blocked=%u %s\n",
+                        sideSlope.Name,
+                        static_cast<double>(sideSlope.AngleDegrees),
+                        static_cast<double>(run.End.z),
+                        static_cast<double>(sideZ),
+                        static_cast<double>(sideZ + moveConfig.RadiusMeters - 0.02F),
+                        blocked ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+
+            // 已经嵌在侧墙里的恢复：Idle 也要被 push-out，下一帧不能再留在墙内。
+            PlaceOnCourse(InOutApp, camera, {ridgeX, 0.0F, sideZ + 0.10F}, 3.1415927F, InOptions);
+            std::array<bool, SDL_SCANCODE_COUNT> idleKeys{};
+            for (std::uint32_t tick{0U}; tick < 30U; ++tick)
+            {
+                TickLab(InOutApp,
+                        InOutApp.Scene.GetCollision(),
+                        camera,
+                        idleKeys.data(),
+                        1.0F / 60.0F,
+                        moveConfig,
+                        InOptions.MotionMatching);
+            }
+            const bool recovered{InOutApp.Movement.Position.z >= (sideZ + moveConfig.RadiusMeters - 0.02F)};
+            if (!recovered)
+            {
+                ++failures;
+            }
+            std::printf("TERRAIN slopeSideRecover endZ=%.3f minZ=%.3f recovered=%u %s\n",
+                        static_cast<double>(InOutApp.Movement.Position.z),
+                        static_cast<double>(sideZ + moveConfig.RadiusMeters - 0.02F),
+                        recovered ? 1U : 0U,
+                        recovered ? "PASS" : "FAIL");
         }
 
         // 高台：经台阶上台到 1.2 m，再从远边走出；落差按 MaxFallSpeed 分多 tick 下降。

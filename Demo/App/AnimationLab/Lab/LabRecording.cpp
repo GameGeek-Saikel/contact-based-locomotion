@@ -10,6 +10,7 @@
  * 它只依赖 LabApp 状态与 TickLab 一步，不碰窗口、渲染与 ImGui。
  */
 
+#include <AnimationLab/Lab/LabMetrics.h>
 #include <AnimationLab/Lab/LabRecording.h>
 
 #include <SDL3/SDL.h>
@@ -76,12 +77,14 @@ namespace Cbl::Demo::AnimationLab
         std::fprintf(InFile, "# no_rm_turn=%d\n", InHeader.NoRootMotionTurns ? 1 : 0);
         std::fprintf(InFile, "# diagonal=%d\n", InHeader.Diagonal ? 1 : 0);
         std::fprintf(InFile, "# pivot_lock=%d\n", InHeader.PivotLock ? 1 : 0);
+        std::fprintf(InFile, "# sprint_shield=%d\n", InHeader.SprintShield ? 1 : 0);
         std::fprintf(InFile, "# scene=%s\n", ToString(InHeader.Scene));
         std::fprintf(InFile, "# inertialization=%d\n", InHeader.Inertialization ? 1 : 0);
         std::fprintf(InFile, "# continuous=%d\n", InHeader.Continuous ? 1 : 0);
         std::fprintf(InFile, "# move_turn_rate=%.9g\n", static_cast<double>(InHeader.MoveTurnRate));
         std::fprintf(InFile, "# fast_turn_rate=%.9g\n", static_cast<double>(InHeader.FastTurnRate));
         std::fprintf(InFile, "# fixed_dt=%.9g\n", static_cast<double>(InHeader.FixedDeltaSeconds));
+        std::fprintf(InFile, "# keys_bits=W,A,D,S,Shift\n");
         std::fprintf(InFile, "# trajectory_samples=%u\n", Anim::TrajectorySampleCount);
         if (InAutomatic)
         {
@@ -199,7 +202,8 @@ namespace Cbl::Demo::AnimationLab
         }
         LabRecordSample sample{};
         sample.Keys = (InKeys[SDL_SCANCODE_W] ? 1U : 0U) | (InKeys[SDL_SCANCODE_A] ? 2U : 0U) |
-                      (InKeys[SDL_SCANCODE_D] ? 4U : 0U) | (InKeys[SDL_SCANCODE_S] ? 8U : 0U);
+                      (InKeys[SDL_SCANCODE_D] ? 4U : 0U) | (InKeys[SDL_SCANCODE_S] ? 8U : 0U) |
+                      ((InKeys[SDL_SCANCODE_LSHIFT] || InKeys[SDL_SCANCODE_RSHIFT]) ? 16U : 0U);
         sample.OrbitYaw = InCamera.GetOrbitYaw();
         sample.OrbitPitch = InCamera.GetOrbitPitch();
         sample.Distance = InCamera.GetDistance();
@@ -459,6 +463,10 @@ namespace Cbl::Demo::AnimationLab
                 {
                     OutHeader.PivotLock = (text == "1");
                 }
+                else if (key == "sprint_shield")
+                {
+                    OutHeader.SprintShield = (text == "1");
+                }
                 else if (key == "scene")
                 {
                     // 旧日志只有 flat / full；course 是新测试地形，未知值按 flat 处理。
@@ -614,6 +622,22 @@ namespace Cbl::Demo::AnimationLab
         std::uint32_t switches{0U};
         std::uint32_t backwardFrames{0U};
         std::uint32_t turnFrames{0U};
+        const bool trackLegs{InHeader.MotionMatching && InOutApp.MotionMatchingReady};
+        LabLegMetrics legs{};
+        LabLegMetrics lastLegs{};
+        float minimumLift{0.0F};
+        float maximumLift{0.0F};
+        float maximumAbsLift{0.0F};
+        std::size_t maximumAbsLiftTick{0U};
+        std::string maximumAbsLiftClip{};
+        float minimumRootOffset{0.0F};
+        float maximumRootOffset{0.0F};
+        float lastMinimumLift{0.0F};
+        float lastMaximumLift{0.0F};
+        float lastMaximumAbsLift{0.0F};
+        std::size_t lastMaximumAbsLiftTick{0U};
+        std::string lastMaximumAbsLiftClip{};
+        const std::size_t lastWindowStart{(InSamples.size() > 500U) ? (InSamples.size() - 500U) : 0U};
         float maxViewBody{0.0F};
         float maxWishBody{0.0F};
         std::string previousClip{};
@@ -625,6 +649,9 @@ namespace Cbl::Demo::AnimationLab
             keys[SDL_SCANCODE_A] = (sample.Keys & 2U) != 0U;
             keys[SDL_SCANCODE_D] = (sample.Keys & 4U) != 0U;
             keys[SDL_SCANCODE_S] = (sample.Keys & 8U) != 0U;
+            const bool sprint{(sample.Keys & 16U) != 0U};
+            keys[SDL_SCANCODE_LSHIFT] = sprint;
+            keys[SDL_SCANCODE_RSHIFT] = sprint;
             camera.SetOrbitAngles(sample.OrbitYaw, sample.OrbitPitch);
             camera.SetDistance(sample.Distance);
             camera.SetTarget({sample.Target[0], sample.Target[1], sample.Target[2]});
@@ -635,6 +662,40 @@ namespace Cbl::Demo::AnimationLab
                     InHeader.FixedDeltaSeconds,
                     moveConfig,
                     InHeader.MotionMatching);
+            if (trackLegs)
+            {
+                if (index == lastWindowStart)
+                {
+                    lastLegs.Reset();
+                    lastMinimumLift = 0.0F;
+                    lastMaximumLift = 0.0F;
+                    lastMaximumAbsLift = 0.0F;
+                }
+                legs.Sample(InOutApp);
+                lastLegs.Sample(InOutApp);
+                for (std::uint32_t foot{0U}; foot < InOutApp.GroundingDebug.FootCount; ++foot)
+                {
+                    const float lift{InOutApp.GroundingDebug.Lift[foot]};
+                    minimumLift = std::min(minimumLift, lift);
+                    maximumLift = std::max(maximumLift, lift);
+                    lastMinimumLift = std::min(lastMinimumLift, lift);
+                    lastMaximumLift = std::max(lastMaximumLift, lift);
+                    if (std::fabs(lift) > maximumAbsLift)
+                    {
+                        maximumAbsLift = std::fabs(lift);
+                        maximumAbsLiftTick = index;
+                        maximumAbsLiftClip = ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex());
+                    }
+                    if (std::fabs(lift) > lastMaximumAbsLift)
+                    {
+                        lastMaximumAbsLift = std::fabs(lift);
+                        lastMaximumAbsLiftTick = index;
+                        lastMaximumAbsLiftClip = ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex());
+                    }
+                }
+                minimumRootOffset = std::min(minimumRootOffset, InOutApp.GroundingDebug.RootOffset);
+                maximumRootOffset = std::max(maximumRootOffset, InOutApp.GroundingDebug.RootOffset);
+            }
             const std::string name{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
             countClip(name);
             if (name.find("Walk_Bwd") != std::string::npos)
@@ -692,6 +753,76 @@ namespace Cbl::Demo::AnimationLab
                     static_cast<double>(maxViewBody * 57.2957795F),
                     static_cast<double>(maxWishBody * 57.2957795F),
                     static_cast<double>(glm::length(endDelta)));
+        if (trackLegs)
+        {
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            const auto clipName = [&database](std::uint32_t InClip) noexcept -> const char*
+            { return (InClip < database.Clips.size()) ? database.Clips[InClip].Name.c_str() : "?"; };
+            std::printf("REPLAY_LEGS knee=%.4f bodyLat=%.4f bodyMax=%.4f@%u/%u src=%.4f delta=%.4f@%u/%u clip=%s "
+                        "ratio=%.4f transRatio=%.4f "
+                        "ankle=%.3f@%u clip=%s cont=%u angle=%.1f trans=%u/%.2f gflags=0x%x lift=%.3f pitch=%.2f\n",
+                        static_cast<double>(legs.MaxKneeLateral),
+                        static_cast<double>(legs.MaxKneeLateralBody),
+                        static_cast<double>(legs.MaxKneeLateralBodyAbs),
+                        legs.MaxKneeLateralBodyTick,
+                        legs.MaxKneeLateralBodyFoot,
+                        static_cast<double>(legs.MaxKneeLateralSource),
+                        static_cast<double>(legs.MaxKneeLateralDelta),
+                        legs.MaxKneeLateralTick,
+                        legs.MaxKneeLateralDeltaFrame,
+                        clipName(legs.MaxKneeLateralClip),
+                        static_cast<double>(legs.MaxLegRatio),
+                        static_cast<double>(legs.MaxLegRatioTransition),
+                        static_cast<double>(legs.MaxAnkleTwist),
+                        legs.MaxAnkleTwistTick,
+                        clipName(legs.MaxAnkleTwistClip),
+                        legs.MaxKneeLateralContinuous ? 1U : 0U,
+                        static_cast<double>(legs.MaxKneeLateralBlendAngle * 57.2957795F),
+                        legs.MaxKneeLateralTransition ? 1U : 0U,
+                        static_cast<double>(legs.MaxKneeLateralTransitionWeight),
+                        legs.MaxKneeLateralGroundingFlags,
+                        static_cast<double>(legs.MaxKneeLateralGroundingLift),
+                        static_cast<double>(legs.MaxKneeLateralGroundingPitch));
+            std::printf("REPLAY_GROUND liftMin=%.3f liftMax=%.3f absMax=%.3f@%zu clip=%s root=[%.3f,%.3f]\n",
+                        static_cast<double>(minimumLift),
+                        static_cast<double>(maximumLift),
+                        static_cast<double>(maximumAbsLift),
+                        maximumAbsLiftTick,
+                        maximumAbsLiftClip.c_str(),
+                        static_cast<double>(minimumRootOffset),
+                        static_cast<double>(maximumRootOffset));
+            std::printf("REPLAY_LAST_GROUND liftMin=%.3f liftMax=%.3f absMax=%.3f@%zu clip=%s\n",
+                        static_cast<double>(lastMinimumLift),
+                        static_cast<double>(lastMaximumLift),
+                        static_cast<double>(lastMaximumAbsLift),
+                        lastMaximumAbsLiftTick,
+                        lastMaximumAbsLiftClip.c_str());
+            std::printf("REPLAY_LAST_LEGS knee=%.4f bodyLat=%.4f bodyMax=%.4f@%u/%u src=%.4f delta=%.4f@%u/%u clip=%s "
+                        "ratio=%.4f transRatio=%.4f "
+                        "ankle=%.3f@%u clip=%s cont=%u angle=%.1f trans=%u/%.2f gflags=0x%x lift=%.3f pitch=%.2f\n",
+                        static_cast<double>(lastLegs.MaxKneeLateral),
+                        static_cast<double>(lastLegs.MaxKneeLateralBody),
+                        static_cast<double>(lastLegs.MaxKneeLateralBodyAbs),
+                        lastLegs.MaxKneeLateralBodyTick,
+                        lastLegs.MaxKneeLateralBodyFoot,
+                        static_cast<double>(lastLegs.MaxKneeLateralSource),
+                        static_cast<double>(lastLegs.MaxKneeLateralDelta),
+                        lastLegs.MaxKneeLateralTick,
+                        lastLegs.MaxKneeLateralDeltaFrame,
+                        clipName(lastLegs.MaxKneeLateralClip),
+                        static_cast<double>(lastLegs.MaxLegRatio),
+                        static_cast<double>(lastLegs.MaxLegRatioTransition),
+                        static_cast<double>(lastLegs.MaxAnkleTwist),
+                        lastLegs.MaxAnkleTwistTick,
+                        clipName(lastLegs.MaxAnkleTwistClip),
+                        lastLegs.MaxKneeLateralContinuous ? 1U : 0U,
+                        static_cast<double>(lastLegs.MaxKneeLateralBlendAngle * 57.2957795F),
+                        lastLegs.MaxKneeLateralTransition ? 1U : 0U,
+                        static_cast<double>(lastLegs.MaxKneeLateralTransitionWeight),
+                        lastLegs.MaxKneeLateralGroundingFlags,
+                        static_cast<double>(lastLegs.MaxKneeLateralGroundingLift),
+                        static_cast<double>(lastLegs.MaxKneeLateralGroundingPitch));
+        }
         for (const auto& entry : histogram)
         {
             std::printf("REPLAY_CLIP %s %u\n", entry.first.c_str(), entry.second);
@@ -712,7 +843,7 @@ namespace Cbl::Demo::AnimationLab
             std::fprintf(stderr, "record selftest requires motion matching\n");
             return false;
         }
-        constexpr std::uint32_t Ticks{240U};
+        constexpr std::uint32_t Ticks{480U};
         constexpr float Pi{3.141592653589793F};
         constexpr float DeltaSeconds{1.0F / 60.0F};
         LabRecorder recorder{};
@@ -721,6 +852,7 @@ namespace Cbl::Demo::AnimationLab
         recorder.Header.MotionMatching = true;
         recorder.Header.RootMotion = InOutApp.RootMotionDriven;
         recorder.Header.Scene = InOutApp.SceneKind;
+        recorder.Header.SprintShield = InOutApp.Settings.SprintShield;
         recorder.Header.MoveTurnRate = InOutApp.Settings.MoveTurnRate;
         recorder.Header.FastTurnRate = InOutApp.Settings.FastTurnRate;
         recorder.Header.Continuous = false;
@@ -754,6 +886,28 @@ namespace Cbl::Demo::AnimationLab
             if (tick == 190U)
             {
                 keys[SDL_SCANCODE_A] = false;
+            }
+            // 覆盖 Shift 位、Sprint_Loop、松 Shift 回 Walk、再次冲刺与全停：
+            // 录制/回放必须能逐 tick 复现整条冲刺生命周期，而不只是按一下 Shift。
+            if (tick == 200U)
+            {
+                keys[SDL_SCANCODE_LSHIFT] = true;
+            }
+            if (tick == 380U)
+            {
+                keys[SDL_SCANCODE_LSHIFT] = false;
+            }
+            if (tick == 400U)
+            {
+                keys[SDL_SCANCODE_LSHIFT] = true;
+            }
+            if (tick == 420U)
+            {
+                keys[SDL_SCANCODE_W] = false;
+            }
+            if (tick == 430U)
+            {
+                keys[SDL_SCANCODE_LSHIFT] = false;
             }
             camera.SetTarget(
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});

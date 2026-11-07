@@ -16,7 +16,7 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 | Animation | Motion Matching、inertialization、根运动、脚锁、地面重基 | `Animation/`；Demo 适配在 `Demo/Animation` |
 | Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`、固定 tick、1 tick 闩锁 | `Cbl/Core/Coupling` 种子 |
 
-内核提供 48 字节量化状态、固定频率调度、带摩擦锥的接触预算、能量投影、回放哈希、C ABI 与 LDF 数据格式。动画运行时采用 36 维 Motion Matching 特征（27 基础 + 9 环境）、确定性 AABB 搜索、inertialization 过渡、两骨脚锁与先埋后抬的地面重基；参考宿主用 `--mm` 启动。协同层由契约、调度与账本组成。
+内核提供 48 字节量化状态、固定频率调度、带摩擦锥的接触预算、能量投影、回放哈希、C ABI 与 LDF 数据格式。动画运行时采用 57 维 Motion Matching 特征（39 基础 + 18 环境）、确定性 AABB 搜索、inertialization 过渡、两骨脚锁与先埋后抬的地面重基；参考宿主用 `--mm` 启动。协同层由契约、调度与账本组成。
 
 ## 内核功能
 
@@ -31,13 +31,14 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 
 ## 动画运行时设计
 
-- 27 维 Motion Matching 数据库、AABB 搜索、inertialization 过渡。
+- 57 维 Motion Matching 数据库、AABB 搜索、inertialization 过渡。
 - 环境特征：2D 足迹椭圆、障碍罚函数、高度提示。
 - 长时程查询：20/40/60 帧未来区间。
 - Learned Motion Matching 压缩：projector、stepper、decompressor。
 - 两骨脚锁：世界锚点与释放规则。
 - 先埋后抬：斜坡、台阶、移动平台。
 - 根运动提取与 1 tick 上行报告。
+- 冲刺：Sprint_Loop 单片段步态（Sprint_Enter/Exit 宽站姿默认不播），宿主标签覆盖 + 选择锁；RM 下冲刺改输入积分，Walk/Turn 仍消费根位移。
 
 ## 协同层设计
 
@@ -52,7 +53,7 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 | 内核 M0 | 完成；测试与退出门槛通过 |
 | 内核 M1 宿主后端 | `Cbl/Host/Backend` 已实现 |
 | 动画采样器 | `Demo/Animation/AnimationPlayer` 已实现；可接收运行时外部姿态 |
-| 动画运行时 | `Animation/` 已实现：36 维 MM、AABB、inertialization、脚锁、地面重基、根账本；`--mm` Demo 接入 |
+| 动画运行时 | `Animation/` 已实现：57 维 MM、AABB、inertialization、脚锁、地面重基、根账本；`--mm` Demo 接入 |
 | 协同契约 | 设计完成；`AnimGaitState` + 1 tick 闩锁种子已实现 |
 
 ## 平台

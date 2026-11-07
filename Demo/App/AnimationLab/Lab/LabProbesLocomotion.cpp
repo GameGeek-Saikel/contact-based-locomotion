@@ -1026,6 +1026,357 @@ namespace Cbl::Demo::AnimationLab
         return ok;
     }
 
+    /**
+     * @brief 冲刺探针：Walk → Loop → 方向变化 → 松 Shift 回 Walk → 全停 → Idle。
+     *
+     * 覆盖 MM、--no-mm、RM 与 UAL2 盾牌循环。默认 Sprint_Enter/Exit 不播；门禁
+     * 同时检查速度档位、实际片段、膝横向/踝扭转、身体/速度夹角与 Idle 收尾。
+     */
+    [[nodiscard]] bool RunSprintProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        if (!InOutApp.Sprint.Enabled)
+        {
+            std::printf("SPRINT_FAIL reason=no_sprint_loop\n");
+            return false;
+        }
+        const LabSprintProfile& profile{InOutApp.Sprint};
+
+        Scene::Camera camera{};
+        camera.SetOrbitAngles(0.0F, 0.0F);
+        const Math::Vec3 view{camera.GetForwardDirection()};
+        InOutApp.Movement = LabMoveState{};
+        InOutApp.Movement.Yaw = std::atan2(view.x, view.z);
+        InOutApp.Turn = LabTurnState{};
+        ResetPivot(InOutApp);
+        InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+        InOutApp.Player.SetTime(0.0F);
+        if (InOptions.MotionMatching && InOutApp.MotionMatchingReady)
+        {
+            InOutApp.MotionMatchingReady =
+                InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, InOptions.DiagonalClips));
+            if (InOutApp.MotionMatchingReady)
+            {
+                (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+            }
+        }
+
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+        constexpr float DeltaSeconds{1.0F / 60.0F};
+        const bool trackLegs{InOptions.MotionMatching && InOutApp.MotionMatchingReady};
+        LabLegMetrics entryLegs{};
+        const auto speedOf = [&InOutApp]() noexcept
+        { return glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z}); };
+        const auto clipOf = [&InOutApp]() noexcept { return std::string{CurrentClipName(InOutApp)}; };
+        const auto phaseName = [](LabSprintPhase InPhase) noexcept -> const char*
+        {
+            switch (InPhase)
+            {
+                case LabSprintPhase::Enter:
+                    return "enter";
+                case LabSprintPhase::Loop:
+                    return "loop";
+                case LabSprintPhase::Exit:
+                    return "exit";
+                case LabSprintPhase::None:
+                    break;
+            }
+            return "none";
+        };
+
+        std::uint64_t tick{0U};
+        LabSprintPhase lastPhase{InOutApp.Movement.Sprint.Phase};
+        bool sawEnter{false};
+        bool sawExit{false};
+        bool sawLoop{false};
+        bool sawBackward{false};
+        std::int32_t enterTick{-1};
+        std::int32_t loopTick{-1};
+        std::int32_t exitTick{-1};
+        std::int32_t exitEndTick{-1};
+        std::uint32_t exitPhaseTicks{0U};
+        float maxBodyVelocityError{0.0F};
+        float minimumLoopSpeed{1.0e9F};
+
+        const auto sample = [&]() noexcept
+        {
+            const LabSprintState& sprint{InOutApp.Movement.Sprint};
+            const std::string name{clipOf()};
+            const float speed{speedOf()};
+            if (sprint.Phase != lastPhase)
+            {
+                if (sprint.Phase == LabSprintPhase::Enter)
+                {
+                    enterTick = static_cast<std::int32_t>(tick);
+                }
+                else if (sprint.Phase == LabSprintPhase::Loop)
+                {
+                    loopTick = static_cast<std::int32_t>(tick);
+                }
+                else if (sprint.Phase == LabSprintPhase::Exit)
+                {
+                    exitTick = static_cast<std::int32_t>(tick);
+                }
+                else if (lastPhase == LabSprintPhase::Exit)
+                {
+                    exitEndTick = static_cast<std::int32_t>(tick);
+                }
+                lastPhase = sprint.Phase;
+            }
+            if (sprint.Phase == LabSprintPhase::Enter)
+            {
+                sawEnter = true;
+            }
+            else if (sprint.Phase == LabSprintPhase::Loop)
+            {
+                sawLoop = true;
+                if (speed > 0.5F)
+                {
+                    minimumLoopSpeed = std::min(minimumLoopSpeed, speed);
+                }
+            }
+            else if (sprint.Phase == LabSprintPhase::Exit)
+            {
+                sawExit = true;
+                ++exitPhaseTicks;
+            }
+            if ((sprint.Active() || sprint.Intent) && (speed > 0.5F))
+            {
+                const float velocityYaw{std::atan2(InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.z)};
+                maxBodyVelocityError = std::max(
+                    maxBodyVelocityError, std::fabs(std::remainder(velocityYaw - InOutApp.Movement.Yaw, 6.2831853F)));
+            }
+            if (name.find("Walk_Bwd") != std::string::npos)
+            {
+                sawBackward = true;
+            }
+        };
+
+        const auto advance = [&](const bool* InKeys) noexcept
+        {
+            TickLab(InOutApp,
+                    InOutApp.Scene.GetCollision(),
+                    camera,
+                    InKeys,
+                    DeltaSeconds,
+                    moveConfig,
+                    InOptions.MotionMatching);
+            if (!(InOptions.MotionMatching && InOutApp.MotionMatchingReady))
+            {
+                InOutApp.Player.Evaluate(InOutApp.JointMatrices);
+            }
+            if (trackLegs)
+            {
+                entryLegs.Sample(InOutApp);
+            }
+            sample();
+            ++tick;
+        };
+
+        std::array<bool, SDL_SCANCODE_COUNT> walkKeys{};
+        walkKeys[SDL_SCANCODE_W] = true;
+        std::array<bool, SDL_SCANCODE_COUNT> sprintKeys{};
+        sprintKeys[SDL_SCANCODE_W] = true;
+        sprintKeys[SDL_SCANCODE_LSHIFT] = true;
+        std::array<bool, SDL_SCANCODE_COUNT> sprintLeftKeys{};
+        sprintLeftKeys[SDL_SCANCODE_A] = true;
+        sprintLeftKeys[SDL_SCANCODE_LSHIFT] = true;
+        std::array<bool, SDL_SCANCODE_COUNT> stopKeys{};
+
+        const auto step = [&advance](const bool* InKeys, std::uint32_t InTicks) noexcept
+        {
+            for (std::uint32_t index{0U}; index < InTicks; ++index)
+            {
+                advance(InKeys);
+            }
+        };
+
+        // 1. Walk 稳定；从 Walk 按 Shift 应直接进 Sprint_Loop，不播宽站姿 Enter。
+        step(walkKeys.data(), 180U);
+        const float walkSpeed{speedOf()};
+        const std::string walkClip{clipOf()};
+
+        // 2. Walk → Sprint Loop；再换 A+Shift 检查冲刺转向。
+        const Math::Vec3 sprintStart{InOutApp.Movement.Position};
+        entryLegs.Reset();
+        step(sprintKeys.data(), 180U);
+        const bool enterFromWalk{sawEnter};
+        const float sprintSpeed{speedOf()};
+        const std::string sprintClip{clipOf()};
+        step(sprintLeftKeys.data(), 60U);
+        const float leftSpeed{speedOf()};
+        const std::string leftClip{clipOf()};
+        const float leftBodyError{std::fabs(std::remainder(
+            std::atan2(InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.z) - InOutApp.Movement.Yaw,
+            6.2831853F))};
+        const float sprintDistance{glm::length(InOutApp.Movement.Position - sprintStart)};
+        // 后续 Walk 段还会继续采样同一个 metrics；先快照，门禁只看 Walk→Sprint 窗口。
+        const LabLegMetrics entryLegsSnapshot{entryLegs};
+        const auto dbClipName = [&InOutApp](std::uint32_t InClip) noexcept -> const char*
+        {
+            if (!InOutApp.MotionMatchingReady)
+            {
+                return "?";
+            }
+            const auto& clips{InOutApp.MotionRuntime.GetDatabase().Clips};
+            return (InClip < clips.size()) ? clips[InClip].Name.c_str() : "?";
+        };
+        if (trackLegs)
+        {
+            std::printf("SPRINT_LEGS knee=%.4f src=%.4f delta=%.4f@%u/%u clip=%s foot=%u "
+                        "ratio=%.4f transRatio=%.4f ankle=%.3f@%u clip=%s bad=%u/%u/%u\n",
+                        static_cast<double>(entryLegsSnapshot.MaxKneeLateral),
+                        static_cast<double>(entryLegsSnapshot.MaxKneeLateralSource),
+                        static_cast<double>(entryLegsSnapshot.MaxKneeLateralDelta),
+                        entryLegsSnapshot.MaxKneeLateralDeltaTick,
+                        entryLegsSnapshot.MaxKneeLateralDeltaFrame,
+                        dbClipName(entryLegsSnapshot.MaxKneeLateralClip),
+                        entryLegsSnapshot.MaxKneeLateralFoot,
+                        static_cast<double>(entryLegsSnapshot.MaxLegRatio),
+                        static_cast<double>(entryLegsSnapshot.MaxLegRatioTransition),
+                        static_cast<double>(entryLegsSnapshot.MaxAnkleTwist),
+                        entryLegsSnapshot.MaxAnkleTwistTick,
+                        dbClipName(entryLegsSnapshot.MaxAnkleTwistClip),
+                        entryLegsSnapshot.KneeLateralFrames,
+                        entryLegsSnapshot.ExtensionFrames,
+                        entryLegsSnapshot.AnkleTwistFrames);
+        }
+        const bool exitOnRelease{exitTick >= 0};
+
+        // 3. 松 Shift、保持 W：应直接回 Walk，不应播 Sprint_Exit 的静止尾巴。
+        const std::int32_t releaseStart{static_cast<std::int32_t>(tick)};
+        std::int32_t walkReleaseTick{-1};
+        for (std::uint32_t index{0U}; index < 90U; ++index)
+        {
+            advance(walkKeys.data());
+            if ((walkReleaseTick < 0) && !InOutApp.Movement.Sprint.Active() &&
+                (clipOf().find("Walk") != std::string::npos))
+            {
+                walkReleaseTick = (static_cast<std::int32_t>(tick) - 1) - releaseStart;
+            }
+        }
+        const float releaseSpeed{speedOf()};
+        const std::string releaseClip{clipOf()};
+
+        // 4. 重新冲刺到 Loop，然后全停：默认直接减速到 Idle，不应进入 Sprint_Exit。
+        step(sprintKeys.data(), 180U);
+        exitTick = -1;
+        exitEndTick = -1;
+        exitPhaseTicks = 0U;
+        sawExit = false;
+        lastPhase = InOutApp.Movement.Sprint.Phase;
+        const std::int32_t stopStart{static_cast<std::int32_t>(tick)};
+        std::int32_t idleTick{-1};
+        for (std::uint32_t index{0U}; index < 120U; ++index)
+        {
+            advance(stopKeys.data());
+            if ((idleTick < 0) && !InOutApp.Movement.Sprint.Active() && (clipOf().find("Idle") != std::string::npos))
+            {
+                idleTick = (static_cast<std::int32_t>(tick) - 1) - stopStart;
+            }
+        }
+        const float idleSpeed{speedOf()};
+        const std::string idleClip{clipOf()};
+        const bool exitOnStop{sawExit};
+        const std::int32_t exitDuration{(exitTick >= 0 && exitEndTick >= exitTick) ? (exitEndTick - exitTick) : -1};
+
+        const bool walkOk{(walkSpeed > 1.0F) && (walkSpeed < 1.45F) && (walkClip.find("Walk") != std::string::npos)};
+        const auto loopOk = [&profile](const std::string& InClip) noexcept
+        {
+            if (InClip.find("Sprint") == std::string::npos)
+            {
+                return false;
+            }
+            return profile.UseShield ? (InClip.find("Shield") != std::string::npos)
+                                     : (InClip.find("Shield") == std::string::npos);
+        };
+        const bool sprintOk{(sprintSpeed > 3.4F) && loopOk(sprintClip) && sawLoop};
+        const bool leftOk{(leftSpeed > 3.0F) && loopOk(leftClip) && (leftBodyError < 0.30F)};
+        const bool releaseOk{!exitOnRelease && (walkReleaseTick >= 0) && (walkReleaseTick <= 30) &&
+                             (releaseSpeed < 1.5F) && (releaseClip.find("Walk") != std::string::npos)};
+        const bool stopOk{!sawExit && (InOutApp.Movement.Sprint.Phase == LabSprintPhase::None)};
+        const bool idleOk{(idleClip.find("Idle") != std::string::npos) &&
+                          (idleClip.find("Crouch") == std::string::npos) && (idleSpeed < 0.20F)};
+        // UAL 的 Sprint_Enter/Exit 默认不播：其宽站姿膝横向偏移超过腿型门禁。
+        // 探针要求 Walk→Sprint 直接进 Loop、收跑不进入 Exit，并检查最终膝几何。
+        const bool enterOk{!sawEnter};
+        const bool movingEntryOk{!enterFromWalk};
+        const bool exitOk{!sawExit};
+        const bool legsOk{!trackLegs ||
+                          ((entryLegsSnapshot.MaxKneeLateral < 0.12F) && (entryLegsSnapshot.MaxAnkleTwist < 1.20F))};
+        const bool bodyOk{maxBodyVelocityError < 0.35F};
+        const bool backwardOk{!sawBackward};
+        const bool distanceOk{sprintDistance > 1.0F};
+
+        const auto assetClipName = [&InOutApp](std::int32_t InClip) noexcept -> const char*
+        {
+            return ((InClip >= 0) && (static_cast<std::size_t>(InClip) < InOutApp.Asset.Animations.size()))
+                       ? InOutApp.Asset.Animations[static_cast<std::size_t>(InClip)].Name.c_str()
+                       : "?";
+        };
+        std::printf("SPRINT_CLIP loop=%s enter=%s exit=%s shield=%u speed=%.2f enter_s=%.3f exit_s=%.3f "
+                    "stop_s=%.3f\n",
+                    assetClipName(profile.LoopClip),
+                    profile.HasEnter() ? "yes" : "no",
+                    profile.HasExit() ? "yes" : "no",
+                    profile.UseShield ? 1U : 0U,
+                    static_cast<double>(profile.LoopSpeedMps),
+                    static_cast<double>(profile.EnterSeconds),
+                    static_cast<double>(profile.ExitSeconds),
+                    static_cast<double>(profile.StopSeconds));
+        std::printf("SPRINT_PHASE enter=%d loop=%d exit=%d exit_end=%d exit_ticks=%u release_tick=%d idle_tick=%d "
+                    "min_loop_speed=%.2f\n",
+                    enterTick,
+                    loopTick,
+                    exitTick,
+                    exitEndTick,
+                    exitPhaseTicks,
+                    walkReleaseTick,
+                    idleTick,
+                    static_cast<double>(minimumLoopSpeed));
+        std::printf("SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s left=%.2f@%s "
+                    "bodyVel=%.2f release=%.2f@%s idle=%.2f@%s dist=%.2f enter=%u exit=%u leg=%u "
+                    "gate=%u%u%u%u%u%u%u%u%u%u%u%u\n",
+                    InOptions.MotionMatching ? (InOutApp.RootMotionDriven ? "mm-rm" : "mm") : "sm",
+                    static_cast<double>(profile.LoopSpeedMps),
+                    moveConfig.UseSprintOneShots ? 1U : 0U,
+                    static_cast<double>(walkSpeed),
+                    walkClip.c_str(),
+                    static_cast<double>(sprintSpeed),
+                    sprintClip.c_str(),
+                    static_cast<double>(leftSpeed),
+                    leftClip.c_str(),
+                    static_cast<double>(leftBodyError),
+                    static_cast<double>(releaseSpeed),
+                    releaseClip.c_str(),
+                    static_cast<double>(idleSpeed),
+                    idleClip.c_str(),
+                    static_cast<double>(sprintDistance),
+                    enterFromWalk ? 1U : 0U,
+                    exitOnStop ? 1U : 0U,
+                    legsOk ? 1U : 0U,
+                    walkOk ? 1U : 0U,
+                    sprintOk ? 1U : 0U,
+                    leftOk ? 1U : 0U,
+                    releaseOk ? 1U : 0U,
+                    stopOk ? 1U : 0U,
+                    idleOk ? 1U : 0U,
+                    enterOk ? 1U : 0U,
+                    movingEntryOk ? 1U : 0U,
+                    exitOk ? 1U : 0U,
+                    bodyOk ? 1U : 0U,
+                    backwardOk ? 1U : 0U,
+                    distanceOk ? 1U : 0U);
+        std::printf("SPRINT_TIMING phase_last=%s stopStart=%llu idleTick=%d exitDuration=%d\n",
+                    phaseName(InOutApp.Movement.Sprint.Phase),
+                    static_cast<unsigned long long>(stopStart),
+                    idleTick,
+                    exitDuration);
+        const bool ok{walkOk && sprintOk && leftOk && releaseOk && stopOk && idleOk && enterOk && movingEntryOk &&
+                      exitOk && legsOk && bodyOk && backwardOk && distanceOk};
+        std::printf("%s\n", ok ? "SPRINT_OK" : "SPRINT_FAIL");
+        return ok;
+    }
+
     /** @brief 快速点按 WASD + 相机快速旋转，暴露脚锁导致的腿型/脚踝变形。 */
     [[nodiscard]] bool RunSpin(LabApp& InOutApp, const Options& InOptions) noexcept
     {

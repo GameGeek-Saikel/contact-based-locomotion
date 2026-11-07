@@ -9,7 +9,9 @@
 
 #include <Demo/Animation/AnimationPlayer.h>
 
+#include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace
 {
@@ -146,10 +148,24 @@ namespace Cbl::Demo::Animation
         Time = 0.0F;
     }
 
-    void AnimationPlayer::SetClip(int32_t InClipIndex) noexcept
+    void AnimationPlayer::SetClip(int32_t InClipIndex, bool InLooping) noexcept
     {
         ClipIndex = InClipIndex;
         Time = 0.0F;
+        Looping = InLooping;
+    }
+
+    void AnimationPlayer::SetClip(int32_t InClipIndex) noexcept
+    {
+        bool looping{false};
+        if ((BoundAsset != nullptr) && (InClipIndex >= 0) &&
+            (InClipIndex < static_cast<int32_t>(BoundAsset->Animations.size())))
+        {
+            // UAL 用 _Loop 后缀标记循环片段；没有标记的 Turn/Sprint_Enter/Exit 都是
+            // 一次性片段，不能按时长回绕。
+            looping = BoundAsset->Animations[static_cast<size_t>(InClipIndex)].Name.find("Loop") != std::string::npos;
+        }
+        SetClip(InClipIndex, looping);
     }
 
     void AnimationPlayer::SetTime(float InTimeSeconds) noexcept
@@ -161,6 +177,13 @@ namespace Cbl::Demo::Animation
             return;
         }
 
+        if (!Looping)
+        {
+            // 一次性片段必须能采到末帧；旧实现对所有片段 fmod，Sprint_Exit/Turn
+            // 的最后一帧会折回第 0 帧，阶段状态机也会把“播完”误判成“刚开始”。
+            Time = std::clamp(InTimeSeconds, 0.0F, Duration);
+            return;
+        }
         Time = std::fmod(InTimeSeconds, Duration);
         if (Time < 0.0F)
         {
@@ -171,6 +194,11 @@ namespace Cbl::Demo::Animation
     void AnimationPlayer::Advance(float InDeltaSeconds) noexcept
     {
         SetTime(Time + InDeltaSeconds);
+    }
+
+    bool AnimationPlayer::IsLooping() const noexcept
+    {
+        return Looping;
     }
 
     int32_t AnimationPlayer::GetClipIndex() const noexcept

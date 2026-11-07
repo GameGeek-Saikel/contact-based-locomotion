@@ -84,8 +84,58 @@ namespace Cbl::Demo::AnimationLab
     /** 开始一次 Turn 片段播放；无效片段返回 false。 */
     [[nodiscard]] bool StartTurn(LabApp& InOutApp, std::int32_t InClip, float InDeltaYaw) noexcept;
 
-    /** --no-mm 的硬切换状态机：Idle / 八向 Walk / Turn90 / Turn180。 */
-    void StepAnimationState(LabApp& InOutApp, const Scene::Camera& InCamera, float InDeltaSeconds) noexcept;
+    /** --no-mm 的硬切换状态机：Idle / 八向 Walk / Sprint / Turn90 / Turn180。 */
+    void StepAnimationState(LabApp& InOutApp,
+                            const Scene::Camera& InCamera,
+                            float InDeltaSeconds,
+                            const LabMoveConfig& InConfig) noexcept;
+
+    // ===== 冲刺步态 =====
+
+    /**
+     * @brief 修正 RM 数据库中的冲刺速度，并把冲刺改回输入积分。
+     *
+     * UAL1_RM/UAL2_RM 的 Sprint_Loop 根骨速度约 8.25 m/s，而原地片段的脚支撑
+     * 速度只有约 4.3 m/s；直接消费这条根位移会让冲刺以 8 m/s 播放并明显滑步。
+     * Lab 在 --rm 下仍加载 RM 资产（Walk/Turn 继续消费根位移），但冲刺片段按
+     * 原地步态播放：帧速度为 0（one-shot）或 gaitSpeed（loop），位置由输入积分。
+     *
+     * 必须在 MotionRuntime::Initialize 之前调用。
+     */
+    void PrepareSprintDatabaseForRootMotion(Anim::MotionDatabase& InOutDatabase) noexcept;
+
+    /** 从动画集与数据库解析冲刺片段、时长和速度；加载后调用一次。 */
+    void ResolveSprintProfile(LabApp& InOutApp) noexcept;
+
+    /**
+     * @brief 冲刺输入沿与阶段切换：Shift/移动的按下、松开，以及收跑阶段的重新进入。
+     *
+     * 只改意图与阶段，不推进阶段时钟；Enter→Loop / Exit→None 由动画播放进度决定。
+     */
+    void UpdateSprintIntent(LabMoveState& InOutState,
+                            const LabMoveConfig& InConfig,
+                            bool InSprintHeld,
+                            bool InWantsMove,
+                            float InCurrentSpeedMps) noexcept;
+
+    /** 按当前播放片段推进 Enter/Exit 阶段；MM 与 --no-mm 每 tick 调用一次。 */
+    void AdvanceSprintPhaseFromAnimation(LabApp& InOutApp, float InDeltaSeconds) noexcept;
+
+    /** @return 阶段应播放的片段；无对应片段返回 -1。 */
+    [[nodiscard]] std::int32_t SprintClipForPhase(const LabSprintProfile& InProfile, LabSprintPhase InPhase) noexcept;
+
+    /** 把冲刺阶段的候选标签、one-shot 起点窗口与选择锁写入查询。 */
+    void ApplySprintQueryTags(const LabSprintProfile& InProfile,
+                              const LabSprintState& InState,
+                              Anim::MotionQuery& InOutQuery) noexcept;
+
+    /**
+     * @brief 计算身体期望偏航。
+     *
+     * 冲刺阶段以实际速度方向为准（低速时回落到 wish），保证前向冲刺的脚与位移
+     * 一致；普通移动仍跟控制帧，站立跟视角。
+     */
+    [[nodiscard]] float ResolveDesiredYaw(const LabMoveState& InState, float InViewYaw) noexcept;
 
     /** @return 角色的模型矩阵（位置 + 偏航）。 */
     [[nodiscard]] Math::Mat4 MakeModelTransform(const LabMoveState& InState) noexcept;

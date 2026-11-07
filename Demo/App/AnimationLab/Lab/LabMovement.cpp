@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace Cbl::Demo::AnimationLab
 {
@@ -40,14 +41,141 @@ namespace Cbl::Demo::AnimationLab
         return InCurrent + std::clamp(delta, -InMaxDelta, InMaxDelta);
     }
 
+    [[nodiscard]] float Cross2D(const glm::vec2& InA, const glm::vec2& InB) noexcept
+    {
+        return (InA.x * InB.y) - (InA.y * InB.x);
+    }
+
+    /** @return 点到二维线段的最近点。 */
+    [[nodiscard]] glm::vec2 ClosestOnSegment(const glm::vec2& InPoint,
+                                             const glm::vec2& InA,
+                                             const glm::vec2& InB) noexcept
+    {
+        const glm::vec2 ab{InB - InA};
+        const float lengthSquared{glm::dot(ab, ab)};
+        if (!(lengthSquared > 1.0e-10F))
+        {
+            return InA;
+        }
+        const float t{std::clamp(glm::dot(InPoint - InA, ab) / lengthSquared, 0.0F, 1.0F)};
+        return InA + (ab * t);
+    }
+
     /**
-     * @brief 水平圆 vs AABB 的极简 collide-and-slide；低台阶跳过，交给地面吸附抬脚。
+     * @brief 水平圆 vs 竖直/陡峭三角形墙的 push-out。
+     *
+     * 坡体渲染有侧面墙，旧碰撞只登记了顶面，角色能从侧面走进坡体。这里只接受
+     * 非可行走法线（侧墙/端墙/>45° 坡面），用二维投影把圆推出；可行走坡顶交给
+     * StickToGround 的射线/坡面逻辑，不在这里挡。
+     */
+    [[nodiscard]] bool PushOutOfTriangleWall(LabMoveState& InOutState,
+                                             const Math::Vec3& InA,
+                                             const Math::Vec3& InB,
+                                             const Math::Vec3& InC,
+                                             float InFeet,
+                                             const LabMoveConfig& InConfig) noexcept
+    {
+        const Math::Vec3 edgeAB{InB - InA};
+        const Math::Vec3 edgeAC{InC - InA};
+        const Math::Vec3 normal{glm::cross(edgeAB, edgeAC)};
+        const float normalLength{glm::length(normal)};
+        if (!(normalLength > 1.0e-6F))
+        {
+            return false;
+        }
+        const Math::Vec3 unitNormal{normal / normalLength};
+        if (unitNormal.y >= InConfig.MaxWalkableSlopeCos)
+        {
+            return false;
+        }
+        const float minimumY{std::min({InA.y, InB.y, InC.y})};
+        const float maximumY{std::max({InA.y, InB.y, InC.y})};
+        if ((maximumY <= (InFeet + InConfig.StepHeightMeters)) || (minimumY >= (InFeet + InConfig.HeightMeters)))
+        {
+            return false;
+        }
+
+        const Math::Vec3 position{InOutState.Position};
+        const glm::vec2 p{position.x, position.z};
+        const glm::vec2 a{InA.x, InA.z};
+        const glm::vec2 b{InB.x, InB.z};
+        const glm::vec2 c{InC.x, InC.z};
+        const float area{Cross2D(b - a, c - a)};
+        const bool inside{
+            ((Cross2D(b - a, p - a) >= 0.0F) && (Cross2D(c - b, p - b) >= 0.0F) && (Cross2D(a - c, p - c) >= 0.0F)) ||
+            ((Cross2D(b - a, p - a) <= 0.0F) && (Cross2D(c - b, p - b) <= 0.0F) && (Cross2D(a - c, p - c) <= 0.0F))};
+        const bool degenerate{std::fabs(area) < 1.0e-7F};
+
+        float bestDistanceSquared{std::numeric_limits<float>::max()};
+        glm::vec2 closest{};
+        const auto considerEdge = [&](const glm::vec2& InStart, const glm::vec2& InEnd)
+        {
+            const glm::vec2 candidate{ClosestOnSegment(p, InStart, InEnd)};
+            const glm::vec2 delta{p - candidate};
+            const float distanceSquared{glm::dot(delta, delta)};
+            if (distanceSquared < bestDistanceSquared)
+            {
+                bestDistanceSquared = distanceSquared;
+                closest = candidate;
+            }
+        };
+        considerEdge(a, b);
+        considerEdge(b, c);
+        considerEdge(c, a);
+        if (!(bestDistanceSquared < std::numeric_limits<float>::max()))
+        {
+            return false;
+        }
+
+        const float radius{InConfig.RadiusMeters};
+        const float distance{std::sqrt(bestDistanceSquared)};
+        const bool penetrating{(inside && !degenerate) || (distance < radius)};
+        if (!penetrating)
+        {
+            return false;
+        }
+
+        const float depth{inside ? (radius + distance) : (radius - distance)};
+        float normalX{unitNormal.x};
+        float normalZ{unitNormal.z};
+        const float horizontalLength{std::sqrt((normalX * normalX) + (normalZ * normalZ))};
+        if (horizontalLength > 1.0e-6F)
+        {
+            normalX /= horizontalLength;
+            normalZ /= horizontalLength;
+        }
+        else
+        {
+            const glm::vec2 away{p - closest};
+            const float awayLength{glm::length(away)};
+            if (!(awayLength > 1.0e-6F))
+            {
+                return false;
+            }
+            normalX = away.x / awayLength;
+            normalZ = away.y / awayLength;
+        }
+
+        InOutState.Position.x += normalX * depth;
+        InOutState.Position.z += normalZ * depth;
+        const float normalVelocity{(InOutState.Velocity.x * normalX) + (InOutState.Velocity.z * normalZ)};
+        if (normalVelocity < 0.0F)
+        {
+            InOutState.Velocity.x -= normalX * normalVelocity;
+            InOutState.Velocity.z -= normalZ * normalVelocity;
+        }
+        return true;
+    }
+
+    /**
+     * @brief 水平圆 vs AABB / 陡峭三角形墙的碰撞；低台阶跳过，交给地面吸附抬脚。
      */
     void ResolveHorizontalCollisions(LabMoveState& InOutState,
                                      const Scene::SceneCollision& InCollision,
                                      const LabMoveConfig& InConfig) noexcept
     {
         const float feet{InOutState.Position.y};
+        const float radius{InConfig.RadiusMeters};
         for (int pass{0}; pass < 4; ++pass)
         {
             bool hit{false};
@@ -68,7 +196,6 @@ namespace Cbl::Demo::AnimationLab
                     float normalX{InOutState.Position.x - closestX};
                     float normalZ{InOutState.Position.z - closestZ};
                     const float distanceSquared{(normalX * normalX) + (normalZ * normalZ)};
-                    const float radius{InConfig.RadiusMeters};
                     if (distanceSquared >= (radius * radius))
                     {
                         return;
@@ -124,6 +251,14 @@ namespace Cbl::Demo::AnimationLab
                         InOutState.Velocity.z -= normalZ * normalVelocity;
                     }
                     hit = true;
+                });
+            InCollision.ForEachTriangle(
+                [&](const Math::Vec3& InA, const Math::Vec3& InB, const Math::Vec3& InC, Scene::SurfaceMaterial)
+                {
+                    if (PushOutOfTriangleWall(InOutState, InA, InB, InC, feet, InConfig))
+                    {
+                        hit = true;
+                    }
                 });
             if (!hit)
             {
@@ -337,6 +472,7 @@ namespace Cbl::Demo::AnimationLab
         const bool keyA{InKeys[SDL_SCANCODE_A]};
         const bool keyS{InKeys[SDL_SCANCODE_S]};
         const bool keyD{InKeys[SDL_SCANCODE_D]};
+        const bool sprintHeld{InKeys[SDL_SCANCODE_LSHIFT] || InKeys[SDL_SCANCODE_RSHIFT]};
         if (keyW && !InOutState.PrevW)
         {
             InOutState.ForwardKey = 1;
@@ -390,32 +526,112 @@ namespace Cbl::Demo::AnimationLab
 
         const bool wantsMove{(std::fabs(forwardInput) + std::fabs(rightInput)) > 0.0F};
         InOutState.HasMoveInput = wantsMove;
-        InOutState.DesiredVelocity = wish * InConfig.MaxSpeedMps;
         const float currentSpeed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
-        if (InConfig.EnableVelocitySteering && wantsMove && (currentSpeed > 0.05F))
+
+        // 输入沿只决定“进入/退出哪个冲刺阶段”；Enter→Loop / Exit→None 由动画播放
+        // 进度在 AdvanceSprintPhaseFromAnimation() 中推进，避免阶段时长与 10 Hz 搜索、
+        // 距离匹配播放率脱节。
+        UpdateSprintIntent(InOutState, InConfig, sprintHeld, wantsMove, currentSpeed);
+        const LabSprintState& sprint{InOutState.Sprint};
+        const bool sprintActive{sprint.Active()};
+
+        const float walkSpeed{InConfig.MaxSpeedMps};
+        const float sprintSpeed{std::max(InConfig.Sprint.LoopSpeedMps, walkSpeed)};
+        float targetSpeed{walkSpeed};
+        float rate{InConfig.AccelerationMps2};
+        if (sprintActive)
         {
-            // 移动中相机可瞬间转 180°，但速度方向不能瞬间跟着反；否则身体还在
-            // 向前、速度已经向后，搜索会切 Walk_Bwd，整条骨架持续后仰。
-            // 速度方向与身体朝向共用 MovingTurnRateRadPerSec 限速转向，保持
-            // 身体/速度夹角小，始终走 Forward Walk。
+            switch (sprint.Phase)
+            {
+                case LabSprintPhase::Enter:
+                {
+                    // 把加速斜坡摊到 Enter 片段时长上；旧实现固定 8 m/s²，0.3 s 就到
+                    // 3.66 m/s，而片段还要 0.87 s，后 0.5 s 一直靠脚滑追位移。
+                    targetSpeed = sprintSpeed;
+                    const float enterSeconds{std::max(InConfig.Sprint.EnterSeconds, 0.10F)};
+                    const float delta{std::fabs(sprintSpeed - sprint.EntrySpeedMps)};
+                    rate = std::clamp(delta / enterSeconds, 1.0F, 24.0F);
+                    break;
+                }
+                case LabSprintPhase::Loop:
+                {
+                    targetSpeed = sprintSpeed;
+                    const float rampSeconds{InConfig.Sprint.EnterSeconds};
+                    const bool enteringLoop{(rampSeconds > 0.05F) && (sprint.PhaseSeconds < rampSeconds)};
+                    if (enteringLoop)
+                    {
+                        // 从移动状态跳过 Enter 时，仍用 Enter 的时长摊开加速斜坡，
+                        // 避免 0.3 s 内从 Walk 猛拉到冲刺速度导致脚底打滑。
+                        const float delta{std::fabs(sprintSpeed - sprint.EntrySpeedMps)};
+                        rate = std::clamp(delta / rampSeconds, 1.0F, 24.0F);
+                    }
+                    else
+                    {
+                        rate = std::max(InConfig.SprintAccelerationMps2, 0.1F);
+                    }
+                    break;
+                }
+                case LabSprintPhase::Exit:
+                {
+                    // Sprint_Exit 是制动片段：把当前速度摊到 StopSeconds 上，阶段结束
+                    // 时速度正好接近 0，后面交给 Idle 过渡。
+                    targetSpeed = 0.0F;
+                    const float stopSeconds{std::max(InConfig.Sprint.StopSeconds, 0.10F)};
+                    const float startSpeed{std::max(sprint.ExitSpeedMps, currentSpeed)};
+                    rate = std::clamp(startSpeed / stopSeconds, 1.0F, 30.0F);
+                    break;
+                }
+                case LabSprintPhase::None:
+                    break;
+            }
+        }
+        else
+        {
+            const bool decelerating{currentSpeed > (walkSpeed + 0.01F)};
+            rate = decelerating ? InConfig.SprintDecelerationMps2
+                                : (wantsMove ? InConfig.AccelerationMps2 : InConfig.DecelerationMps2);
+        }
+        InOutState.DesiredVelocity = wish * targetSpeed;
+
+        const bool sprintSteering{sprintActive && InConfig.EnableSprintSteering && wantsMove && (currentSpeed > 0.05F)};
+        if (sprintSteering)
+        {
+            // 冲刺方向变化按 SprintTurnRate 画弧；StepFacing 以实际速度方向为准，
+            // 身体与位移不会出现“身体转 6 rad/s、速度只转 2.5 rad/s”的错位。
+            const float velocityYaw{std::atan2(InOutState.Velocity.x, InOutState.Velocity.z)};
+            const float wishYaw{std::atan2(wish.x, wish.z)};
+            const float delta{std::remainder(wishYaw - velocityYaw, 6.2831853F)};
+            const float maxStep{InConfig.SprintTurnRateRadPerSec * InDeltaSeconds};
+            const float newYaw{velocityYaw + std::clamp(delta, -maxStep, maxStep)};
+            const float newSpeed{(targetSpeed >= currentSpeed)
+                                     ? std::min(currentSpeed + (rate * InDeltaSeconds), targetSpeed)
+                                     : std::max(targetSpeed, currentSpeed - (rate * InDeltaSeconds))};
+            InOutState.Velocity = Math::Vec3{std::sin(newYaw) * newSpeed, 0.0F, std::cos(newYaw) * newSpeed};
+        }
+        else if (InConfig.EnableVelocitySteering && wantsMove && (currentSpeed > 0.05F))
+        {
+            // 普通移动保留旧路径：相机 180° 反转时速度方向不能瞬间跟进。
             const float velocityYaw{std::atan2(InOutState.Velocity.x, InOutState.Velocity.z)};
             const float wishYaw{std::atan2(wish.x, wish.z)};
             const float delta{std::remainder(wishYaw - velocityYaw, 6.2831853F)};
             const float maxStep{InConfig.MovingTurnRateRadPerSec * InDeltaSeconds};
             const float newYaw{velocityYaw + std::clamp(delta, -maxStep, maxStep)};
-            const float newSpeed{
-                std::min(currentSpeed + (InConfig.AccelerationMps2 * InDeltaSeconds), InConfig.MaxSpeedMps)};
+            const float newSpeed{(targetSpeed >= currentSpeed)
+                                     ? std::min(currentSpeed + (rate * InDeltaSeconds), targetSpeed)
+                                     : std::max(targetSpeed, currentSpeed - (rate * InDeltaSeconds))};
             InOutState.Velocity = Math::Vec3{std::sin(newYaw) * newSpeed, 0.0F, std::cos(newYaw) * newSpeed};
         }
         else
         {
-            const float rate{(glm::dot(wish, wish) > 0.0F) ? InConfig.AccelerationMps2 : InConfig.DecelerationMps2};
             InOutState.Velocity = MoveTowards(InOutState.Velocity, InOutState.DesiredVelocity, rate * InDeltaSeconds);
         }
         InOutState.Velocity.y = 0.0F;
 
         const Math::Vec3 previousPosition{InOutState.Position};
-        if (!InConfig.RootMotionDriven)
+        // RM 模式下普通步态由 RootDelta 驱动；冲刺片段在 PrepareSprintDatabaseForRootMotion
+        // 中被标记为输入积分（UAL RM 的 Sprint 根速度约 8.25 m/s，与原地步幅不一致），
+        // 因此这里只在冲刺阶段恢复输入积分。
+        if (!InConfig.RootMotionDriven || sprintActive)
         {
             InOutState.Position.x += InOutState.Velocity.x * InDeltaSeconds;
             InOutState.Position.z += InOutState.Velocity.z * InDeltaSeconds;

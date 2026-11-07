@@ -70,6 +70,10 @@ namespace
         {
             tags |= Anim::ToMask(Anim::ClipTag::Sprint);
         }
+        if (has("Shield"))
+        {
+            tags |= Anim::ToMask(Anim::ClipTag::SprintShield);
+        }
         if (has("Crouch"))
         {
             tags |= Anim::ToMask(Anim::ClipTag::Crouch);
@@ -384,8 +388,8 @@ namespace Cbl::Demo::Animation
         {"Turn90_R", Anim::ToMask(Anim::ClipTag::TurnRight) | Anim::ToMask(Anim::ClipTag::Turn90)},
         {"Turn180_L", Anim::ToMask(Anim::ClipTag::TurnLeft) | Anim::ToMask(Anim::ClipTag::Turn180)},
         {"Turn180_R", Anim::ToMask(Anim::ClipTag::TurnRight) | Anim::ToMask(Anim::ClipTag::Turn180)},
-        {"Sprint_Enter", 0U},
-        {"Sprint_Exit", 0U},
+        {"Sprint_Enter", Anim::ToMask(Anim::ClipTag::SprintEnter)},
+        {"Sprint_Exit", Anim::ToMask(Anim::ClipTag::SprintExit)},
         {"Crouch_Enter", 0U},
         {"Crouch_Exit", 0U},
     };
@@ -486,6 +490,7 @@ namespace Cbl::Demo::Animation
         OutAssets.JointNodes = jointNodes;
         const char* clipNames[] = {"Idle_Loop",
                                    "Sprint_Loop",
+                                   "Sprint_Shield_Loop",
                                    "Crouch_Idle_Loop",
                                    "Jump_Start",
                                    "Jump_Loop",
@@ -541,7 +546,7 @@ namespace Cbl::Demo::Animation
                                          ? std::max(2, static_cast<int>(std::lround(source.Duration * 60.0F)))
                                          : std::max(2, static_cast<int>(std::lround(source.Duration * 60.0F)) + 1)};
             clip.Frames.resize(static_cast<std::size_t>(frameCount));
-            InOutPlayer.SetClip(assetClip);
+            InOutPlayer.SetClip(assetClip, clip.Looping);
             for (int32_t frame{0}; frame < frameCount; ++frame)
             {
                 const float time{clip.Looping
@@ -776,7 +781,7 @@ namespace Cbl::Demo::Animation
                 std::max(2U, static_cast<std::uint32_t>(std::lround(source.Duration * 60.0F)) + 1U)};
             clip.Frames.resize(frameCount);
             clip.AuthoredRootYaw.resize(frameCount);
-            player.SetClip(rmClip);
+            player.SetClip(rmClip, false);
             for (std::uint32_t frame{0U}; frame < frameCount; ++frame)
             {
                 const float time{

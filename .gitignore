@@ -83,3 +83,6 @@ imgui.ini
 /data/bake/out/
 /debug/capture/
 *.cblcap
+# --record-selftest 默认写到仓库根；被测链路会重新生成，不纳入版本控制。
+/anim-record-selftest.csv
+/anim-record-selftest.csv.summary.txt

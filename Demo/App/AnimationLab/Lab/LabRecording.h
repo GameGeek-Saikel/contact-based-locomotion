@@ -27,7 +27,7 @@ namespace Cbl::Demo::AnimationLab
 
     struct LabRecordSample
     {
-        std::uint32_t Keys{0U};  // bit0 W，bit1 A，bit2 D，bit3 S
+        std::uint32_t Keys{0U};  // bit0 W，bit1 A，bit2 D，bit3 S，bit4 Shift
         float OrbitYaw{0.0F};
         float OrbitPitch{0.0F};
         float Distance{0.0F};
@@ -55,6 +55,8 @@ namespace Cbl::Demo::AnimationLab
         bool NoRootMotionTurns{false};
         bool Diagonal{false};
         bool PivotLock{false};
+        /** 冲刺循环是否使用 UAL2 Sprint_Shield_Loop；回放必须沿用。 */
+        bool SprintShield{false};
         LabScene Scene{LabScene::Flat};
         bool Inertialization{true};
         /** 旧日志没有 continuous 键，默认按单片段回放；新日志显式写 0/1。 */
@@ -67,6 +69,7 @@ namespace Cbl::Demo::AnimationLab
 
     struct LabReplaySample
     {
+        /** 与 LabRecordSample::Keys 同布局；旧日志没有 bit4，Shift 视为未按。 */
         std::uint32_t Keys{0U};
         float OrbitYaw{0.0F};
         float OrbitPitch{0.0F};

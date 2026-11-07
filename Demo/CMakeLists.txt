@@ -221,6 +221,7 @@ add_executable(CBLDemo
     App/AnimationLab/Lab/LabProbesTerrain.cpp
     App/AnimationLab/Lab/LabQuery.cpp
     App/AnimationLab/Lab/LabRecording.cpp
+    App/AnimationLab/Lab/LabSprint.cpp
     App/PhysicsLab/Visual/PhysicsLabVisualMain.cpp
     App/PhysicsLab/Core/PhysicsLabMain.cpp
     Animation/AnimationPlayer.cpp
@@ -310,6 +311,25 @@ endif()
         add_test(NAME CBLAnimationLabTransitionProbe
             COMMAND CBLDemo --mode animation --transition-probe)
         set_tests_properties(CBLAnimationLabTransitionProbe PROPERTIES LABELS "animation;demo")
+
+        # 冲刺：直接进 Loop，松 Shift 回 Walk，重新冲刺后全停直接减速到 Idle。
+        add_test(NAME CBLAnimationLabSprintProbe
+            COMMAND CBLDemo --mode animation --sprint-probe)
+        set_tests_properties(CBLAnimationLabSprintProbe PROPERTIES LABELS "animation;demo")
+
+        add_test(NAME CBLAnimationLabSprintProbeStateMachine
+            COMMAND CBLDemo --mode animation --sprint-probe --no-mm)
+        set_tests_properties(CBLAnimationLabSprintProbeStateMachine PROPERTIES LABELS "animation;demo")
+
+        # UAL2 的盾牌冲刺变体：同一冲刺生命周期，循环段必须解析到 Sprint_Shield_Loop。
+        add_test(NAME CBLAnimationLabSprintShieldProbe
+            COMMAND CBLDemo --mode animation --sprint-probe --sprint-shield)
+        set_tests_properties(CBLAnimationLabSprintShieldProbe PROPERTIES LABELS "animation;demo")
+
+        # RM 资产：Walk/Turn 继续消费 RootDelta，冲刺改回输入积分（UAL RM 根速度与步幅不符）。
+        add_test(NAME CBLAnimationLabSprintProbeRootMotion
+            COMMAND CBLDemo --mode animation --sprint-probe --rm)
+        set_tests_properties(CBLAnimationLabSprintProbeRootMotion PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabTurnProbe
             COMMAND CBLDemo --mode animation --turn-probe)

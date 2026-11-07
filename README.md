@@ -16,7 +16,7 @@ The project targets responsive character movement on slopes, stairs, and uneven 
 | Animation runtime | Motion Matching, inertialization, root motion, foot lock, ground rebase | `Animation/`; Demo adapter in `Demo/Animation` |
 | Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`, fixed tick, 1-tick latch | `Cbl/Core/Coupling` seed |
 
-The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact budgets with friction cones, energy projection, replay hashing, a C ABI, and an LDF data format. The animation runtime is built around a 36-feature (27 base + 9 environment) Motion Matching database, deterministic AABB search, inertialized transitions, two-bone foot locking, and an embed-then-lift ground rebase. Run the reference host with `--mm`. The coupling layer is specified as a contract, a scheduler, and a ledger.
+The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact budgets with friction cones, energy projection, replay hashing, a C ABI, and an LDF data format. The animation runtime is built around a 57-feature (39 base + 18 environment) Motion Matching database, deterministic AABB search, inertialized transitions, two-bone foot locking, and an embed-then-lift ground rebase. Run the reference host with `--mm`. The coupling layer is specified as a contract, a scheduler, and a ledger.
 
 ## Kernel features
 
@@ -31,13 +31,14 @@ The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact bu
 
 ## Animation runtime design
 
-- 27-feature Motion Matching database with AABB search and inertialized transitions.
+- 57-feature Motion Matching database with AABB search and inertialized transitions.
 - Environment features: 2D footprint ellipses, obstacle penalties, height cues.
 - Long-horizon query over 20/40/60-frame future intervals.
 - Learned Motion Matching compression with projector, stepper, and decompressor networks.
 - Two-bone foot lock with world anchors and release rules.
 - Embed-then-lift ground rebase for slopes, stairs, and moving platforms.
 - Root-motion extraction and 1-tick report to the coupling layer.
+- Sprint: Sprint_Loop single-clip gait (wide-stance Sprint_Enter/Exit disabled by default) with host tag override and selection lock; under RM sprint falls back to input-driven motion while Walk/Turn keep root motion.
 
 ## Coupling design
 
@@ -52,7 +53,7 @@ The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact bu
 | Kernel M0 | Complete; test suite and exit gate pass |
 | Kernel M1 host backend | Implemented in `Cbl/Host/Backend` |
 | Animation sampler | Implemented in `Demo/Animation/AnimationPlayer`; accepts external runtime poses |
-| Animation runtime | `Animation/` implemented: 36-feature MM, AABB, inertialization, foot lock, ground rebase, root ledger; `--mm` demo integration |
+| Animation runtime | `Animation/` implemented: 57-feature MM, AABB, inertialization, foot lock, ground rebase, root ledger; `--mm` demo integration |
 | Coupling contract | Design complete; `AnimGaitState` + 1-tick latch seed implemented |
 
 ## Platforms

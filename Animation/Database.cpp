@@ -24,7 +24,9 @@ namespace
 
     constexpr std::uint32_t Magic{0x4D4D4243U};  // "CBMM"
     // v2: 6 段轨迹特征（57 维）与随库序列化的 TrajectoryTimes；旧 36 维布局不兼容。
-    constexpr std::uint32_t Version{2U};
+    // v3: 原地片段 authoring 速度改为步幅估计（Sprint 8.18 → 3.66 m/s），旧库速度字段失效；
+    //     Sprint_Enter/Exit 转场按 1× 播放（authoring speed 0）。
+    constexpr std::uint32_t Version{3U};
     constexpr std::uint32_t MaxJointCount{1024U};
     constexpr std::uint32_t MaxClipCount{4096U};
     constexpr std::uint32_t MaxFrameCount{8U * 1024U * 1024U};
@@ -125,6 +127,13 @@ namespace
         return speeds[middle];
     }
 
+    /**
+     * @brief 用步幅/周期估计 in-place 片段的 authoring 速度。
+     *
+     * 一个循环两步：`v = 2 × 平均足水平峰峰位移 / 周期`。与 Demo 的
+     * `--measure-gait` 同一口径；支撑相逐样本速度会被 ball 骨在支撑带边缘的
+     * 快速滚动抬高（Sprint 实测 8.2 vs 步幅估计 3.7），不适合当参考速度。
+     */
     [[nodiscard]] float MeasureInPlaceSpeed(const Skeleton& InSkeleton,
                                             const std::vector<MotionFrame>& InFrames,
                                             float InDeltaSeconds) noexcept
@@ -134,53 +143,42 @@ namespace
             return 0.0F;
         }
 
-        std::vector<float> samples;
-        samples.reserve(InFrames.size() * InSkeleton.Feet.size());
+        float excursionSum{0.0F};
+        std::uint32_t validFeet{0U};
         for (std::size_t footIndex{0U}; footIndex < InSkeleton.Feet.size(); ++footIndex)
         {
-            float lowest{std::numeric_limits<float>::max()};
-            float highest{std::numeric_limits<float>::lowest()};
-            for (const MotionFrame& frame : InFrames)
+            float excursion{0.0F};
+            for (std::size_t from{0U}; from < InFrames.size(); ++from)
             {
-                if (footIndex >= frame.FootCount)
+                if (footIndex >= InFrames[from].FootCount)
                 {
                     continue;
                 }
-                const float y{frame.Feet[footIndex].PositionLocal.Y};
-                lowest = std::min(lowest, y);
-                highest = std::max(highest, y);
+                const Vec3& a{InFrames[from].Feet[footIndex].PositionLocal};
+                for (std::size_t to{from + 1U}; to < InFrames.size(); ++to)
+                {
+                    if (footIndex >= InFrames[to].FootCount)
+                    {
+                        continue;
+                    }
+                    const Vec3& b{InFrames[to].Feet[footIndex].PositionLocal};
+                    const float dx{b.X - a.X};
+                    const float dz{b.Z - a.Z};
+                    excursion = std::max(excursion, std::sqrt((dx * dx) + (dz * dz)));
+                }
             }
-            if (!(highest > lowest))
+            if (excursion > 0.0F)
             {
-                continue;
-            }
-            const float band{lowest + (0.30F * (highest - lowest))};
-            for (std::size_t frameIndex{1U}; frameIndex < InFrames.size(); ++frameIndex)
-            {
-                const MotionFrame& previous{InFrames[frameIndex - 1U]};
-                const MotionFrame& current{InFrames[frameIndex]};
-                if ((footIndex >= previous.FootCount) || (footIndex >= current.FootCount))
-                {
-                    continue;
-                }
-                const float previousY{previous.Feet[footIndex].PositionLocal.Y};
-                const float currentY{current.Feet[footIndex].PositionLocal.Y};
-                if ((previousY > band) || (currentY > band))
-                {
-                    continue;
-                }
-                const float dx{current.Feet[footIndex].PositionLocal.X - previous.Feet[footIndex].PositionLocal.X};
-                const float dz{current.Feet[footIndex].PositionLocal.Z - previous.Feet[footIndex].PositionLocal.Z};
-                samples.push_back(std::sqrt((dx * dx) + (dz * dz)) / InDeltaSeconds);
+                excursionSum += excursion;
+                ++validFeet;
             }
         }
-
-        if (samples.empty())
+        if (validFeet == 0U)
         {
             return 0.0F;
         }
-        std::sort(samples.begin(), samples.end());
-        return samples[samples.size() / 2U];
+        const float duration{InDeltaSeconds * static_cast<float>(InFrames.size())};
+        return (2.0F * (excursionSum / static_cast<float>(validFeet))) / duration;
     }
 
     void ComputeFootPhases(const Skeleton& InSkeleton,
@@ -1081,8 +1079,12 @@ namespace Cbl::Anim
                 clipFrames.push_back(temp.Frame);
             }
 
-            float authoredSpeed{clip.InPlaceSpeedMps};
-            if (!extract)
+            // Enter/Exit 是转场 one-shot，没有可距离匹配的行进速度：按 1× 播放。
+            // 若沿用步幅速度，停止收跑时 bodySpeed→0 会把 Exit 压到 0.2× 并停住。
+            const bool sprintTransition{HasTag(clip.Tags, ClipTag::SprintEnter) ||
+                                        HasTag(clip.Tags, ClipTag::SprintExit)};
+            float authoredSpeed{sprintTransition ? 0.0F : clip.InPlaceSpeedMps};
+            if (!extract && !sprintTransition)
             {
                 if (!(authoredSpeed > 0.0F))
                 {

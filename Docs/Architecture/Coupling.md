@@ -25,12 +25,19 @@ struct MotionQuery {
     EnvironmentProxy Environment[MaxEnvironmentProxies];
     uint32_t         EnvironmentCount;
 
+    // 宿主覆盖候选标签：非零时运行时跳过 Walk 规则，按 all-of / none-of 过滤。
+    uint32_t RequiredClipTags;
+    uint32_t ExcludedClipTags;
+    uint32_t MaxCandidateFrameOffset;
+
     float    Gravity;
     float    TimeScale;
     uint32_t AuthorityMode;
     uint32_t Flags;
 };
 ~~~
+
+`MotionQueryFlagLockSelection` 表示当前帧已满足宿主候选标签时可以跳过周期性搜索；阶段变化必须用 `RequestSearch` / `CancelTransition` 的 ForceSwitch 越过它。Animation Lab 的冲刺默认用这三个字段表达 Loop 候选（可加 `SprintShield`）；显式启用 one-shot 时再表达 Enter/Exit 的起点窗口。
 
 ### 上行
 
