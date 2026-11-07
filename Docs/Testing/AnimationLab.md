@@ -83,6 +83,7 @@ Build\cbl.bat -Task run -Mode animation --scene flat
 - 水平移动使用极简 collide-and-slide（圆 vs AABB、低台阶跳过），垂直方向只做地面吸附（上台阶立即贴合、落差限速、陡于 45° 的上坡按墙阻挡，见[测试地形](#测试地形scene-course)）；
 - **交互式默认场景是测试地形**（墙 / 低障碍 / 楼梯 / 坡 / 高台 / 窄梁，见[测试地形](#测试地形scene-course)）；`--scene flat` 回到 `TestScene::BuildFlat` 的中性平地，`--scene full` 打开集成模式共用的 `TestScene::Build()`（四材质带 / 台阶 / 斜坡 / 障碍盒）；探针与 headless 不套用这个默认值；
 - 支撑面不再写死 `y=0/+Y`：每只脚从场景向下 trace，使用实际命中点、法线和材质摩擦；平地/台阶/斜坡共用同一条查询路径；
+- 轨道相机的**注视点高度**做了平滑：0.10 s 半衰期 + 4 m/s 限速，楼梯/台阶/坡面的根高度阶跃不再直接带起画面；XZ 仍即时跟随。台阶 0.18 m 的相机单 tick 位移从 0.18 降到 0.020，1.2 m 落差单 tick ≤0.067；
 - 窗口标题显示当前片段、WASD 掩码、`bv`（身体相对原始视角）、`cv`（控制帧相对原始视角）、`vb`（速度相对身体）、搜索 cost、过渡权重与 `REC` 指示；
 - 默认绘制查询轨迹（青色）与选中候选轨迹（橙色）；预测被障碍物截断/贴墙的段画成红色，并在首次接触点加一根竖向标记；`--no-trajectory` 关闭；
 - 不绘制骨架、支撑面、根路径或脚端锚点。
@@ -213,6 +214,7 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--native-8-probe` | 关闭连续层，8 个方向分别验证是否选中 8 个原生 Walk 片段 |
 | `--no-continuous` | 回到单片段 Motion Matching 做 A/B；默认是 8 向连续混合 |
 | `--camera-freeze` | 检查模式：相机比角色快转时冻结控制帧 0.15 s，角色保持走向、相机绕角色观察；默认关闭 |
+| `--camera-follow-probe` | 无窗口相机竖直平滑探针：台阶 0.18 m / 平台落差 1.2 m，断言单 tick 位移、0.5 s 残余与过冲 |
 | `--camera-steer` | 历史选项：持续转向从 2026-11 起是默认行为，保留解析以免旧脚本报错 |
 | `--replay PATH` | 无窗口重放自动录制/CSV；逐 tick 比对片段并要求 0 mismatch |
 | `--record-selftest` | 录制/回放自检：脚本输入落盘后重新解析重放 |
@@ -245,7 +247,7 @@ HEADLESS_OK
 ctest --test-dir Build/out/dev -R CBLAnimationLab --output-on-failure   # 测试名保留历史命名，实际运行 CBLDemo --mode animation
 ~~~
 
-CTest 的 27 个 Lab 用例都跑真实 `TickLab()`：
+CTest 的 28 个 Lab 用例都跑真实 `TickLab()`：
 
 - `CBLAnimationLabHeadlessSmoke`：`--headless --frames 10`，验证 UAL1/UAL2 加载、MM 数据库、搜索与实际位移；
 - `CBLAnimationLabHeadlessStateMachine`：`--headless --frames 10 --no-mm`，验证硬切换回退也能推进；
@@ -265,6 +267,7 @@ CTest 的 27 个 Lab 用例都跑真实 `TickLab()`：
 - `CBLAnimationLabTransitionProbe`：`--transition-probe`，交替 W/A/D，检查过渡期踝速度/关节步长相对稳态是否异常放大；
 - `CBLAnimationLabTurnProbe` / `CBLAnimationLabMovingTurnProbe` / `CBLAnimationLabReverseProbe` / `CBLAnimationLabSpin`：站立分层、移动转向、反向视角与腿部几何诊断；Spin 使用 `--spin --no-diagonal` 的 4-cardinal 基线；
 - `CBLAnimationLabCameraSpinProbe`：`--camera-spin-probe`，W + 连续 10 rad/s 转视角 0.5 s，检查默认连续跟转（起步 ≤ 2 tick、角速度 > 3 rad/s、无反向步态）与 `--camera-freeze` 检查冻结（走向不漂移）两种模式；
+- `CBLAnimationLabCameraFollowProbe`：`--camera-follow-probe`，模拟 0.18 m 台阶上下与 1.2 m 高台落差，断言相机注视点单 tick 位移 ≤0.07 m、0.5 s 残余误差达标、无过冲；
 - `CBLAnimationLabForeAftProbe`：`--fore-aft-probe`，W→S / W→A，检查直接切 Bwd/L、身体不转、路径不扫圆；
 - `CBLAnimationLabContinuousProbe`：`--continuous-probe`，模拟左摇杆 24 个角度，检查 8 段 Walk 混合覆盖、方向跟随与关节步长；
 - `CBLAnimationLabOppositeProbe`：`--opposite-probe`，D 按住时按 A 必须变 WA；W/S、A/D 快速来回保持 Walk、无 clip 切换；
@@ -280,6 +283,7 @@ CTest 的 27 个 Lab 用例都跑真实 `TickLab()`：
 - 移动中输入时不得选 Turn 片段（`turnMoving=0`）；移动转向探针要求甩视角后**起步 ≤ 2 tick**（无“先顿一下”；冻结检查模式豁免）、maxYawRate 不超过快速档、153° 响应 ≤ 54 tick（0.9 s）、身体/速度夹角 < 0.60 rad、上身先导 > 0.10 rad、步频加成 > 1.05；连续层未激活时才禁止非 Forward Walk 主片段；
 - 反向视角探针：相机甩到角色正面时，W/A/D/W+A/W+D 的每一帧都不得选中 `Walk_Bwd*`；只有 S 允许（且必须）选中 `Walk_Bwd_Loop`；W/A/D 瞬转场景必须分别出现 `Walk_Fwd/L/R_Loop`；每个场景至少一半 tick 必须是 Walk（防止卡在 Idle 滑行）；
 - 相机甩动探针：10 rad/s（超过角色可转的 6 rad/s）转 0.5 s。默认连续模式要求起步 ≤ 2 tick、平均转向角速度 > 3 rad/s、停手后 1.5 s 内与最终视角差 < 0.35 rad、连续层激活且无 `Bwd`；`--camera-freeze` 检查模式要求 body 漂移 < 0.30 rad、前进 > 0.40 m，停手后同样收敛；
+- 相机竖直跟随探针：台阶上下单 tick 位移 0.0196 m、0.5 s 残余 0.0056 m、无过冲；1.2 m 落差单 tick 0.0667 m、0.5 s 残余 0.053 m、无过冲；
 - 连续方向探针：24 个角度（15° 步进）+ WD→WA 90° + W→S 135°，最大方向误差 < 0.17 rad、Walk 帧占比 > 95%、连续混合激活占比 > 90%、关节步长 < 0.12 m；当前实测误差 0.000、占比 1.000、步长 0.098 m；
 - 原生 8 向探针：8 个 45° 方向的实际片段必须逐一等于 `Walk_Fwd/Fwd_L/L/Bwd_L/Bwd/Bwd_R/R/Fwd_R_Loop`，当前 8/8；
 - 键盘对按探针：D 按住时按 A 的局部方向必须直接到 +45°（误差 < 0.20 rad）；W/S、A/D 快速来回时 Walk 占比 > 95%、连续混合占比 > 90%、clip 切换 ≤ 1、关节步长 < 0.12 m；当前 45.0°、1.000/1.000、0 次、0.106 m；

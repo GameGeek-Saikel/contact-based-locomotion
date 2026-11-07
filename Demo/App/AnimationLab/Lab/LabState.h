@@ -83,6 +83,8 @@ namespace Cbl::Demo::AnimationLab
         bool CrossfadeTransition{false};
         /** 检查模式：相机快转时冻结控制帧（默认关闭，转向保持连续）。 */
         bool CameraFreeze{false};
+        /** 相机竖直跟随平滑探针：校验台阶跳变不会直接带起注视点。 */
+        bool CameraFollowProbe{false};
         bool CameraSpinProbe{false};
         bool ForeAftProbe{false};
         bool ContinuousProbe{false};

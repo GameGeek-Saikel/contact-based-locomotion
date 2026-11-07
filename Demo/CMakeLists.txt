@@ -349,6 +349,11 @@ endif()
             COMMAND CBLDemo --mode animation --keyboard-8way-probe)
         set_tests_properties(CBLAnimationLabKeyboard8WayProbe PROPERTIES LABELS "animation;demo")
 
+        # 相机竖直跟随：台阶 0.18 m / 平台落差 1.2 m 不得单帧带跳注视点。
+        add_test(NAME CBLAnimationLabCameraFollowProbe
+            COMMAND CBLDemo --mode animation --camera-follow-probe)
+        set_tests_properties(CBLAnimationLabCameraFollowProbe PROPERTIES LABELS "animation;demo")
+
         # 输入录制/回放自检：落盘 CSV 后重新解析并逐 tick 重放，要求片段逐帧一致。
         add_test(NAME CBLAnimationLabRecordReplay
             COMMAND CBLDemo --mode animation --record-selftest)

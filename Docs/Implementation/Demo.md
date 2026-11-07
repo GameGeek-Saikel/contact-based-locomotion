@@ -60,6 +60,10 @@ Build\out\dev\Demo\CBLDemo.exe --anim Sprint_Loop --cam-distance 4
 | `--cam-target-height <m>` | 注视点相对脚底高度 |
 | `--camera-mode <orbit\|fly>` | 初始相机模式 |
 | `--debug <list>` | 调试图层 |
+
+轨道跟随的注视点高度按 0.10 s 半衰期 + 4 m/s 限速平滑；角色上台阶、跨台阶或从高台落下时，
+镜头不会跟着根高度单帧上跳/下落。水平方向仍即时跟随。实现为 `Demo/Kit/Scene/Camera.h` 的
+`SmoothFollowTarget`，Animation Lab 与集成模式共用。
 | `--no-debug` | 关闭调试可视化 |
 | `--debug-depth-test` | 调试图元参与深度测试 |
 | `--input <keys>` | 脚本输入：`W,S,A,D,Q,E,Shift,none` |

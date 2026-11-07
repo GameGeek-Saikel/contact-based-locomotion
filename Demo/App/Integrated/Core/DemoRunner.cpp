@@ -190,6 +190,7 @@ namespace
         Debug::CharacterDebugView DebugView;
         Debug::DebugOverlay Overlay;
         Scene::Camera Camera;
+        Scene::CameraFollowState FollowCamera{};
         InputContext Input;
 
         Asset::GltfAsset Asset;
@@ -1327,18 +1328,21 @@ namespace
     }
 
     /** 跟随：轨道相机每帧对齐角色（Demo 系）。注视点高度可用命令行覆盖，便于拍脚部特写。 */
-    void SyncFollowCamera(DemoContext& InOutContext, const CommandLine& InOptions) noexcept
+    void SyncFollowCamera(DemoContext& InOutContext, const CommandLine& InOptions, float InDeltaSeconds) noexcept
     {
         if (!InOutContext.HostActive || (InOutContext.Camera.GetMode() != Scene::CameraMode::Orbit) ||
             !InOutContext.Input.FollowCharacter)
         {
+            // 关闭跟随后角色可能已移动；重新开启时从当前目标直接接上，不追旧高度。
+            InOutContext.FollowCamera.Initialized = false;
             return;
         }
 
         const float targetHeight{(InOptions.CameraTargetHeightMeters >= 0.0F) ? InOptions.CameraTargetHeightMeters
                                                                               : FollowEyeHeightMeters};
-        InOutContext.Camera.SetTarget(
-            KernelToDemoPosition(InOutContext.HostCharacter.State, targetHeight + ModelOriginOffsetMeters));
+        const Math::Vec3 desired{
+            KernelToDemoPosition(InOutContext.HostCharacter.State, targetHeight + ModelOriginOffsetMeters)};
+        InOutContext.Camera.SetTarget(Scene::SmoothFollowTarget(InOutContext.FollowCamera, desired, InDeltaSeconds));
     }
 
     /**
@@ -2301,7 +2305,7 @@ namespace
             ++steps;
         }
 
-        SyncFollowCamera(InOutContext, InOptions);
+        SyncFollowCamera(InOutContext, InOptions, InDeltaSeconds);
     }
 
     /** 解析模型路径：命令行优先，否则用构建期注入的资产目录。 */

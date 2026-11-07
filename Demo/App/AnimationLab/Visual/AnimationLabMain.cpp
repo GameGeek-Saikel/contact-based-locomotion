@@ -59,7 +59,6 @@ namespace
     /** 过渡方式：true = target + 衰减偏移的 inertialization；false = 旧 source/target crossfade。 */
     bool gUseInertialization{true};
     bool gFootGrounding{true};
-    bool gDrawFootGrounding{false};
     float gFixedControlYaw{0.0F};
     bool gFixedControlYawSet{false};
     /** --camera-freeze：相机快转时冻结控制帧（检查模式）。默认关闭，转向保持连续。 */
@@ -2136,6 +2135,7 @@ namespace
                     "  --transition-probe\n"
                     "  --crossfade (compare legacy source/target crossfade)\n"
                     "  --camera-freeze (freeze the control frame during over-speed camera spins; check mode)\n"
+                    "  --camera-follow-probe (verify smoothed camera follow on stair steps/deep drops)\n"
                     "  --camera-steer (legacy: continuous steering is now the default)\n"
                     "  --camera-spin-probe\n"
                     "  --fore-aft-probe\n"
@@ -2272,6 +2272,11 @@ namespace
             if (std::strcmp(argument, "--camera-spin-probe") == 0)
             {
                 OutOptions.CameraSpinProbe = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--camera-follow-probe") == 0)
+            {
+                OutOptions.CameraFollowProbe = true;
                 continue;
             }
             if (std::strcmp(argument, "--fore-aft-probe") == 0)
@@ -6371,6 +6376,74 @@ namespace Cbl::Demo::AnimationLab
             StepAnimationState(InOutApp, InCamera, InDeltaSeconds);
         }
     }
+
+    /**
+     * @brief 相机竖直跟随平滑探针：模拟台阶上下与高台落差，校验注视点不会单帧跳变。
+     *
+     * 只测 `SmoothFollowTarget` 的数学行为：台阶 0.18 m、平台落差 1.2 m；检查单 tick
+     * 最大位移、0.5 s 后的残余误差和过冲。
+     */
+    [[nodiscard]] bool RunCameraFollowProbe() noexcept
+    {
+        constexpr float Dt{1.0F / 60.0F};
+        constexpr float MaxAllowedStep{0.07F};
+        struct Scenario
+        {
+            const char* Name;
+            float StartY;
+            float TargetY;
+            float SettleLimit;
+        };
+        constexpr std::array<Scenario, 3> Scenarios{{
+            {"stair_up", 1.0F, 1.18F, 0.01F},
+            {"stair_down", 1.18F, 1.0F, 0.01F},
+            {"platform_drop", 1.2F, 0.0F, 0.06F},
+        }};
+
+        bool ok{true};
+        for (const Scenario& scenario : Scenarios)
+        {
+            Scene::CameraFollowState state{};
+            Math::Vec3 target{0.0F, scenario.StartY, 0.0F};
+            Math::Vec3 followed{Scene::SmoothFollowTarget(state, target, Dt)};
+            float previous{followed.y};
+            target.y = scenario.TargetY;
+            float maxStep{0.0F};
+            float settleError{0.0F};
+            bool overshoot{false};
+            for (int32_t tick{0}; tick < 120; ++tick)
+            {
+                followed = Scene::SmoothFollowTarget(state, target, Dt);
+                const float step{std::fabs(followed.y - previous)};
+                maxStep = std::max(maxStep, step);
+                previous = followed.y;
+                if (tick == 29)
+                {
+                    settleError = std::fabs(followed.y - scenario.TargetY);
+                }
+                if ((scenario.TargetY > scenario.StartY) && (followed.y > (scenario.TargetY + 1.0e-4F)))
+                {
+                    overshoot = true;
+                }
+                if ((scenario.TargetY < scenario.StartY) && (followed.y < (scenario.TargetY - 1.0e-4F)))
+                {
+                    overshoot = true;
+                }
+            }
+            const bool scenarioOk{(maxStep <= MaxAllowedStep) && (settleError <= scenario.SettleLimit) && !overshoot};
+            ok = ok && scenarioOk;
+            std::printf("CAMERA_FOLLOW %s start=%.3f target=%.3f maxStep=%.4f settle=%.4f overshoot=%u %s\n",
+                        scenario.Name,
+                        static_cast<double>(scenario.StartY),
+                        static_cast<double>(scenario.TargetY),
+                        static_cast<double>(maxStep),
+                        static_cast<double>(settleError),
+                        overshoot ? 1U : 0U,
+                        scenarioOk ? "PASS" : "FAIL");
+        }
+        std::printf("CAMERA_FOLLOW_PROBE %s\n", ok ? "OK" : "FAIL");
+        return ok;
+    }
 }  // namespace Cbl::Demo::AnimationLab
 
 namespace Cbl::Demo
@@ -6393,7 +6466,6 @@ namespace Cbl::Demo
         }
         gUseInertialization = !options.CrossfadeTransition;
         gFootGrounding = options.FootGrounding;
-        gDrawFootGrounding = options.DrawFootGrounding;
         gFixedControlYaw = options.FixedControlYaw;
         gFixedControlYawSet = options.FixedControlYawSet;
         gCameraFreeze = options.CameraFreeze;
@@ -6435,6 +6507,10 @@ namespace Cbl::Demo
         {
             std::fprintf(stderr, "--screenshot requires visual mode (do not pass --headless)\n");
             return 2;
+        }
+        if (options.CameraFollowProbe)
+        {
+            return RunCameraFollowProbe() ? 0 : 3;
         }
         LabRecordingHeader replayHeader{};
         std::vector<LabReplaySample> replaySamples{};
@@ -6615,11 +6691,13 @@ namespace Cbl::Demo
         }
 
         Scene::Camera camera{};
+        Scene::CameraFollowState cameraFollow{};
         camera.SetDistance(options.CameraDistance);
         camera.SetOrbitAngles(options.CameraYaw, options.CameraPitch);
         app.Movement.Position = options.Spawn;
         SnapSpawnToGround(app);
-        camera.SetTarget({app.Movement.Position.x, app.Movement.Position.y + 1.0F, app.Movement.Position.z});
+        camera.SetTarget(Scene::SmoothFollowTarget(
+            cameraFollow, {app.Movement.Position.x, app.Movement.Position.y + 1.0F, app.Movement.Position.z}, 0.0F));
         const Math::Vec3 initialView{camera.GetForwardDirection()};
         app.Movement.Yaw = std::atan2(initialView.x, initialView.z);
 
@@ -6855,6 +6933,12 @@ namespace Cbl::Demo
                         options.FixedDeltaSeconds,
                         moveConfig,
                         options.MotionMatching);
+                // 只平滑注视点高度：楼梯/台阶的根高度阶跃不再直接带起画面，
+                // 水平方向仍即时跟随，避免角色走出画面。
+                camera.SetTarget(Scene::SmoothFollowTarget(
+                    cameraFollow,
+                    {app.Movement.Position.x, app.Movement.Position.y + 1.0F, app.Movement.Position.z},
+                    options.FixedDeltaSeconds));
                 RecordLabSample(recorder, app, camera, keys);
                 ++steps;
             }
@@ -6863,7 +6947,6 @@ namespace Cbl::Demo
                 app.Player.Evaluate(app.JointMatrices);
             }
 
-            camera.SetTarget({app.Movement.Position.x, app.Movement.Position.y + 1.0F, app.Movement.Position.z});
             const Math::Mat4 model{MakeModelTransform(app.Movement)};
             char windowTitle[256]{};
             if (!savedRecordingPath.empty() && (SDL_GetTicks() < savedRecordingUntilMs))

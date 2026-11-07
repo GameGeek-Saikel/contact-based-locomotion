@@ -11,6 +11,8 @@
 
 #include <Demo/Kit/Math/Types.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace Cbl::Demo::Scene
@@ -24,6 +26,51 @@ namespace Cbl::Demo::Scene
         // 自由模式：相机位置与朝向独立，可用按键飞行。
         Fly = 1,
     };
+
+    /** 相机跟随的竖直平滑状态。 */
+    struct CameraFollowState
+    {
+        bool Initialized{false};
+        float VerticalTarget{0.0F};
+    };
+
+    /**
+     * @brief 平滑相机跟随目标：水平即时跟随，竖直低通 + 速率上限。
+     *
+     * 上台阶、跨台阶和坡面阶跃会让角色根高度瞬间变化；直接把根部位置写入注视点，
+     * 画面就会跟着单帧上下跳。这里只平滑 Y：XZ 仍即时跟随，避免转向/位移出现延迟。
+     *
+     * @param InDeltaSeconds 本帧时间步；会钳到 0.1 s，避免长帧后一次性追平。
+     * @param InHalfLife 竖直跟随的半衰期，默认 0.10 s。
+     * @param InMaxVerticalSpeed 竖直跟随的最大速度，默认 4 m/s。
+     * @return 平滑后的注视点；首次调用直接返回目标，避免加载时从默认高度滑入。
+     */
+    [[nodiscard]] inline Math::Vec3 SmoothFollowTarget(CameraFollowState& InOutState,
+                                                       const Math::Vec3& InTarget,
+                                                       float InDeltaSeconds,
+                                                       float InHalfLife = 0.10F,
+                                                       float InMaxVerticalSpeed = 4.0F) noexcept
+    {
+        if (!InOutState.Initialized)
+        {
+            InOutState.VerticalTarget = InTarget.y;
+            InOutState.Initialized = true;
+            return InTarget;
+        }
+
+        const float delta{std::clamp(InDeltaSeconds, 0.0F, 0.10F)};
+        if (!(delta > 0.0F))
+        {
+            return Math::Vec3{InTarget.x, InOutState.VerticalTarget, InTarget.z};
+        }
+
+        const float alpha{1.0F - std::exp(-0.6931472F * delta / std::max(InHalfLife, 1.0e-3F))};
+        const float relaxed{InOutState.VerticalTarget + ((InTarget.y - InOutState.VerticalTarget) * alpha)};
+        const float maxStep{InMaxVerticalSpeed * delta};
+        InOutState.VerticalTarget =
+            std::clamp(relaxed, InOutState.VerticalTarget - maxStep, InOutState.VerticalTarget + maxStep);
+        return Math::Vec3{InTarget.x, InOutState.VerticalTarget, InTarget.z};
+    }
 
     /**
      * 场景相机。
