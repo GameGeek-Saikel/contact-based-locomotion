@@ -26,6 +26,8 @@
 #include <Animation/Runtime.h>
 #include <Animation/Trajectory.h>
 
+#include <AnimationLab/Lab/LabFootGrounding.h>
+
 #include <glm/glm.hpp>
 
 #include <array>
@@ -114,6 +116,13 @@ namespace Cbl::Demo::AnimationLab
         bool TerrainProbe{false};
         /** 预测探针：校验 1.2 s 前向可视距离、墙面截断与贴墙滑动。 */
         bool PredictionProbe{false};
+        /** 宿主侧保守脚部修正：穿透抬脚 + 坡面脚掌朝向；--no-foot-grounding 关闭。 */
+        bool FootGrounding{true};
+        /** 绘制脚底/目标/坡面法线。 */
+        bool DrawFootGrounding{false};
+        /** 调试：固定控制帧偏航，便于从侧面看楼梯脚部。 */
+        float FixedControlYaw{0.0F};
+        bool FixedControlYawSet{false};
         /** 原生 8 向 Walk 默认进入搜索；--no-diagonal 可回退 4 cardinal A/B。 */
         bool DiagonalClips{true};
         bool MotionMatching{true};
@@ -228,6 +237,8 @@ namespace Cbl::Demo::AnimationLab
         bool RootMotionDriven{false};
         /** 移动中速度方向限速转向，避免相机 180° 反转时瞬间切成 Walk_Bwd。 */
         bool EnableVelocitySteering{true};
+        /** 宿主侧保守脚部修正；默认开启，平地无穿透时不做任何 IK。 */
+        bool EnableFootGrounding{true};
     };
 
     struct LabMoveState
@@ -300,6 +311,9 @@ namespace Cbl::Demo::AnimationLab
         Anim::MotionReport MotionReport{};
         /** 最近一次查询轨迹预测（含碰撞标记）；只读，供调试绘制与预测探针使用。 */
         Anim::TrajectoryPredictionResult LastPrediction{};
+        /** 保守脚部修正状态与最近一帧调试数据。 */
+        FootGroundingState Grounding{};
+        FootGroundingDebug GroundingDebug{};
         /** 本次实际构建的场景；录制头与自检据此写入 scene 键。 */
         LabScene SceneKind{LabScene::Flat};
         /** 本次实际使用的转向速率覆盖；0 = 默认分档。录制头与自检据此写入 turn 键。 */

@@ -9,7 +9,7 @@
 | 模式 | 启动 | 内容 |
 |---|---|---|
 | `integrated`（默认） | `Build\cbl.bat -Task run` | 内核角色 + Motion Matching + 协同桥；附加 `--mm --camera-relative` |
-| `animation` | `Build\cbl.bat -Task run -Mode animation` | 纯动画：UAL 角色、探针、录制回放、默认测试地形；不驱动内核角色 |
+| `animation` | `Build\cbl.bat -Task run -Mode animation` | 纯动画：UAL 角色、MM、显示层脚部穿透/坡面修正、探针、录制回放、默认测试地形；不驱动内核角色 |
 | `physics` | `Build\cbl.bat -Task run -Mode physics` | 纯物理：胶囊代理、接触求解；追加 `--headless` 走固定脚本 CLI |
 
 增量构建后跑 7 项无窗口探针并渲染一张截图，失败时返回非零码。

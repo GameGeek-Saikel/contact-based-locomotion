@@ -58,6 +58,10 @@ namespace
 
     /** 过渡方式：true = target + 衰减偏移的 inertialization；false = 旧 source/target crossfade。 */
     bool gUseInertialization{true};
+    bool gFootGrounding{true};
+    bool gDrawFootGrounding{false};
+    float gFixedControlYaw{0.0F};
+    bool gFixedControlYawSet{false};
     /** --camera-freeze：相机快转时冻结控制帧（检查模式）。默认关闭，转向保持连续。 */
     bool gCameraFreeze{false};
     /** --move-turn-rate / --fast-turn-rate 的覆盖值；0 表示用 LabMoveConfig 的默认分档。 */
@@ -700,6 +704,12 @@ namespace
                           bool InMoving) noexcept
     {
         const float deltaSeconds{std::max(InDeltaSeconds, 1.0e-5F)};
+        if (gFixedControlYawSet)
+        {
+            InOutState.ControlYaw = gFixedControlYaw;
+            InOutState.ControlValid = true;
+            return;
+        }
         const float viewYaw{ViewYawOf(InCamera)};
         if (!InOutState.ControlValid)
         {
@@ -1997,12 +2007,63 @@ namespace
         Anim::Pose displayPose{InOutApp.MotionRuntime.GetFinalPose()};
         ApplyUpperBodyTwist(displayPose, InOutApp.UpperBodyJoints, InOutApp.Movement.UpperBodyYaw);
         UpdatePivotLock(InOutApp, displayPose, selectedTurnClip, InDeltaSeconds);
+        if (InConfig.EnableFootGrounding)
+        {
+            FootGroundingInput groundingInput{};
+            groundingInput.Collision = &InCollision;
+            groundingInput.Report = &InOutApp.MotionReport;
+            groundingInput.Position =
+                Anim::Vec3{InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z};
+            groundingInput.Yaw = InOutApp.Movement.Yaw;
+            groundingInput.Velocity =
+                Anim::Vec3{InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.y, InOutApp.Movement.Velocity.z};
+            groundingInput.HasMoveInput = InOutApp.Movement.HasMoveInput;
+            groundingInput.DeltaSeconds = InDeltaSeconds;
+            UpdateFootGrounding(InOutApp.Grounding,
+                                MakeFootGroundingConfig(InConfig),
+                                groundingInput,
+                                database.SkeletonData,
+                                displayPose,
+                                InOutApp.GroundingDebug);
+        }
         InOutApp.DisplayPose = displayPose;
         if (!HostAnim::ApplyMotionPose(
                 InOutApp.Player, InOutApp.Asset, InOutApp.MotionAssets, displayPose, InOutApp.JointMatrices))
         {
             InOutApp.MotionMatchingReady = false;
             std::fprintf(stderr, "motion matching pose apply failed; falling back to state machine\n");
+        }
+    }
+
+    /** 脚部修正调试：脚底 -> 目标、目标 -> 支撑面、支撑法线。 */
+    void DrawFootGrounding(Debug::DebugDraw& InOutDraw, const FootGroundingDebug& InDebug) noexcept
+    {
+        constexpr Math::Vec3 StanceColor{0.20F, 0.95F, 0.35F};
+        constexpr Math::Vec3 SwingColor{1.00F, 0.72F, 0.20F};
+        constexpr Math::Vec3 ClampColor{1.00F, 0.25F, 0.20F};
+        constexpr Math::Vec3 SurfaceColor{0.35F, 0.75F, 1.00F};
+        for (std::uint32_t foot{0U}; foot < InDebug.FootCount; ++foot)
+        {
+            const bool clamped{HasFlag(InDebug.Flags[foot], FootGroundingFlag::IkClamped) ||
+                               HasFlag(InDebug.Flags[foot], FootGroundingFlag::Unreachable)};
+            const Math::Vec3 color{
+                clamped ? ClampColor
+                        : ((InDebug.Phase[foot] == FootGroundingPhase::Stance) ? StanceColor : SwingColor)};
+            const Anim::Vec3 sole{InDebug.SoleWorld[foot]};
+            const Anim::Vec3 target{InDebug.TargetWorld[foot]};
+            const Math::Vec3 soleWorld{sole.X, sole.Y, sole.Z};
+            const Math::Vec3 targetWorld{target.X, target.Y, target.Z};
+            InOutDraw.AddLine(soleWorld, targetWorld, color);
+            InOutDraw.AddCross(targetWorld, 0.05F, color);
+            if (HasFlag(InDebug.Flags[foot], FootGroundingFlag::HasSurface))
+            {
+                const Anim::Vec3 surface{InDebug.SurfacePoint[foot]};
+                const Anim::Vec3 normal{InDebug.SurfaceNormal[foot]};
+                const Math::Vec3 surfaceWorld{surface.X, surface.Y, surface.Z};
+                InOutDraw.AddLine(targetWorld, surfaceWorld, SurfaceColor);
+                InOutDraw.AddArrow(
+                    surfaceWorld, surfaceWorld + Math::Vec3{normal.X, normal.Y, normal.Z} * 0.15F, SurfaceColor, 0.03F);
+            }
         }
     }
 
@@ -2112,6 +2173,9 @@ namespace
                     "  --cam-distance M (orbit distance; default 5.5)\n"
                     "  --no-mm\n"
                     "  --no-trajectory\n"
+                    "  --no-foot-grounding\n"
+                    "  --foot-debug\n"
+                    "  --fixed-control-yaw <rad> (debug side view)\n"
                     "  --fixed-dt 0.0166667\n"
                     "  --screenshot PATH\n");
     }
@@ -2367,6 +2431,34 @@ namespace
             if (std::strcmp(argument, "--no-mm") == 0)
             {
                 OutOptions.MotionMatching = false;
+                continue;
+            }
+            if (std::strcmp(argument, "--no-foot-grounding") == 0)
+            {
+                OutOptions.FootGrounding = false;
+                continue;
+            }
+            if (std::strcmp(argument, "--foot-debug") == 0)
+            {
+                OutOptions.DrawFootGrounding = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--fixed-control-yaw") == 0)
+            {
+                if ((index + 1) >= argc)
+                {
+                    std::fprintf(stderr, "--fixed-control-yaw requires a value\n");
+                    return false;
+                }
+                char* end{nullptr};
+                const float value{std::strtof(argv[++index], &end)};
+                if ((end == argv[index]) || !std::isfinite(value))
+                {
+                    std::fprintf(stderr, "invalid --fixed-control-yaw\n");
+                    return false;
+                }
+                OutOptions.FixedControlYaw = value;
+                OutOptions.FixedControlYawSet = true;
                 continue;
             }
             if (std::strcmp(argument, "--no-trajectory") == 0)
@@ -6102,6 +6194,7 @@ namespace Cbl::Demo::AnimationLab
         // S 先减速到 0 再倒退，A/D 直接侧移；身体仍朝控制帧，动画按相对方向切
         // Walk_Fwd/L/R/Bwd。相机甩动仍由控制帧/检查冻结保护。
         config.EnableVelocitySteering = false;
+        config.EnableFootGrounding = gFootGrounding;
         // --move-turn-rate / --fast-turn-rate：只覆盖速率，分档区间保持默认。
         if (gMoveTurnRate > 0.0F)
         {
@@ -6299,6 +6392,10 @@ namespace Cbl::Demo
             return 2;
         }
         gUseInertialization = !options.CrossfadeTransition;
+        gFootGrounding = options.FootGrounding;
+        gDrawFootGrounding = options.DrawFootGrounding;
+        gFixedControlYaw = options.FixedControlYaw;
+        gFixedControlYawSet = options.FixedControlYawSet;
         gCameraFreeze = options.CameraFreeze;
         gMoveTurnRate = options.MoveTurnRate;
         gFastTurnRate = options.FastTurnRate;
@@ -6847,6 +6944,10 @@ namespace Cbl::Demo
 
             app.TrajectoryDraw.BeginFrame();
             app.TrajectoryDraw.SetDepthTestEnabled(false);
+            if (options.DrawFootGrounding && app.MotionMatchingReady)
+            {
+                DrawFootGrounding(app.TrajectoryDraw, app.GroundingDebug);
+            }
             if (options.DrawTrajectory && app.MotionMatchingReady)
             {
                 DrawMotionTrajectory(app.TrajectoryDraw,
