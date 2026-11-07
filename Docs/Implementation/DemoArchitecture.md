@@ -30,7 +30,9 @@ Demo/
 │  ├─ Main.cpp        --mode 分发
 │  ├─ Modes.h         三种模式的入口声明
 │  ├─ Integrated/     集成模式：main + Core（CommandLine/DemoRunner/FrameInput）+ Debug
-│  ├─ AnimationLab/   纯动画模式：Lab（录制回放/状态）+ Visual（主循环与探针）
+│  ├─ AnimationLab/   纯动画模式
+│  │  ├─ Lab/         状态、指标、移动/动画/查询、探针、录制回放
+│  │  └─ Visual/      窗口、渲染、命令行、资产加载与交互循环
 │  └─ PhysicsLab/     纯物理模式：Core（会话 + headless CLI）+ Visual（可视化宿主）
 └─ Assets/   UAL1 / UAL2（CC0，只读）
 ~~~
@@ -43,6 +45,25 @@ Demo/
 | 共享宿主支撑 | 仓库根 | `<Demo/Kit/...>`、`<Demo/Animation/...>`、`<Demo/Asset/...>` |
 | 宿主适配器 | 仓库根 | `<Cbl/Host/Backend/...>`、`<Cbl/Host/Geometry/...>` |
 | 可执行文件内部头 | `Demo/App`（目标私有） | `<Integrated/Core/...>`、`<AnimationLab/Lab/...>`、`<PhysicsLab/Core/...>` |
+
+## 动画 Lab 分层
+
+纯动画模式的实现按“状态 → 核心步进 → 探针 → 可视化”切开，每个翻译单元只依赖
+`LabInternal.h` 暴露的内部入口：
+
+| 文件 | 职责 |
+|---|---|
+| `Lab/LabState.h` | `LabApp` / `LabSettings` / 移动与片段状态、`TickLab` 声明 |
+| `Lab/LabInternal.h` | 核心步进与共享助手的内部声明 |
+| `Lab/LabMetrics.h` | 关节步长、种植脚、腿部几何指标（仅探针使用，内联采样） |
+| `Lab/LabMovement.cpp` | 输入积分、水平碰撞、地面吸附、出生点落地 |
+| `Lab/LabAnimation.cpp` | 片段选择、`--no-mm` 状态机、面向控制、pivot 软锁 |
+| `Lab/LabQuery.cpp` | `MotionQuery` 组装、轨迹预测、Motion Matching 逐 tick 推进 |
+| `Lab/LabProbes*.cpp` | 无窗口探针；统一 `bool(LabApp&, const Options&)` 签名 |
+| `Lab/LabRecording.cpp` | 流式 CSV、回放与自检；摘要按 tick 增量统计 |
+| `Visual/AnimationLabMain.cpp` | 窗口/渲染/命令行/资产加载/交互循环（约 1500 行） |
+
+探针由 `RunAnimationLab` 里的一张 `{flag, entry, failureCode}` 表分发，新增探针只加一行。
 
 ## 构建选项
 
@@ -64,6 +85,7 @@ Demo/
 
 | 位置 | 现状 | 目标 |
 |---|---|---|
-| `App/AnimationLab/Visual/AnimationLabMain.cpp` | 约 6000 行：参数解析、移动、状态机、查询、探针（含地形探针）、主循环同在一个 TU | 探针（约 2800 行）抽成 `Lab/LabProbes.cpp` + `Lab/LabMetrics.h` |
+| `App/AnimationLab/Visual/AnimationLabMain.cpp` | 已完成拆分：约 1500 行，只保留命令行、加载与可视化 | 若继续增长，把 CLI/加载移到 `Lab/LabOptions.cpp` |
+| `App/AnimationLab/Lab/LabProbesLocomotion.cpp` | 约 2700 行，覆盖全部移动/转向探针 | 可按 walk/turn 再拆；当前共享门禁表，收益有限 |
 | `App/Integrated/Core/DemoRunner.cpp` | 3847 行，`UpdateHostCharacter` 单函数 927 行 | 按世界装配 / 宿主步进 / 绘制 / 主循环切开 |
 | `Demo/Assets` | 84 MB GLB 进 git | 走 LFS 或外部下载 + 校验 |

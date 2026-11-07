@@ -117,7 +117,7 @@ Build\out\dev\Demo\CBLDemo.exe --hidden --fixed-dt 0.0166667 --spawn 10,0 --grou
 
 ## 构建布局
 
-三个可执行文件共用一份宿主支撑库 `CBLDemoKit`（窗口、OpenGL 封装、渲染器、场景、调试绘制），
+三种模式（同一个 `CBLDemo` 可执行文件）共用一份宿主支撑库 `CBLDemoKit`（窗口、OpenGL 封装、渲染器、场景、调试绘制），
 定义在 `Demo/CMakeLists.txt`。它**不链接**内核/动画/协同层；对应的构建期断言现在由 `Demo/Kit`
 （`CBLDemoKit`）与 `CBL::PhysicsLabCore` 承担。新增渲染/场景源文件只改这一处，每个源文件只编译一次。
 

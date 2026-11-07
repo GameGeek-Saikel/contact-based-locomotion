@@ -1,0 +1,44 @@
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file LabProbes.h
+ * @brief 动画 Lab 的无窗口探针入口。
+ *
+ * 所有探针都走真实的 `TickLab()`，返回 true 表示门禁通过；调用方只负责把
+ * 退出码映射成进程返回值。探针之间不共享可变全局状态。
+ */
+
+#pragma once
+
+#include <AnimationLab/Lab/LabState.h>
+
+namespace Cbl::Demo::AnimationLab
+{
+    /** 统一的探针签名；不用 Options 的探针显式忽略参数。 */
+    using LabProbeFn = bool (*)(LabApp&, const Options&) noexcept;
+
+    [[nodiscard]] bool RunMonkey(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunCostProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunSteady(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunStopProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunStartProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunTransitionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunSpin(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunMovingTurnProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunReverseProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunOppositeProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunKeyboard8WayProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunNative8Probe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunContinuousProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunForeAftProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunCameraSpinProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunTurnProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunTerrainProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunPredictionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    [[nodiscard]] bool RunHeadless(LabApp& InOutApp, const Options& InOptions) noexcept;
+
+    /** 纯相机数学探针：不需要加载资产，因此在 LoadLab 之前执行。 */
+    [[nodiscard]] bool RunCameraFollowProbe() noexcept;
+}  // namespace Cbl::Demo::AnimationLab

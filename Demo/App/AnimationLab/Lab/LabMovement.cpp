@@ -1,0 +1,437 @@
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file LabMovement.cpp
+ * @brief 动画 Lab 的移动壳：输入积分、水平碰撞、地面吸附与出生点落地。
+ *
+ * 这一层不碰动画数据库，只维护 LabMoveState；Motion Matching 与硬切换状态机
+ * 读取它的位置/速度/控制帧。
+ */
+
+#include <AnimationLab/Lab/LabInternal.h>
+
+#include <SDL3/SDL.h>
+#include <glm/glm.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+namespace Cbl::Demo::AnimationLab
+{
+    [[nodiscard]] Math::Vec3 MoveTowards(const Math::Vec3& InCurrent,
+                                         const Math::Vec3& InTarget,
+                                         float InMaxDelta) noexcept
+    {
+        const Math::Vec3 delta{InTarget - InCurrent};
+        const float distance{glm::length(delta)};
+        if ((distance <= InMaxDelta) || !(distance > 0.0F))
+        {
+            return InTarget;
+        }
+        return InCurrent + ((delta / distance) * InMaxDelta);
+    }
+
+    [[nodiscard]] float ApproachAngle(float InCurrent, float InTarget, float InMaxDelta) noexcept
+    {
+        constexpr float TwoPi{6.283185307179586F};
+        const float delta{std::remainder(InTarget - InCurrent, TwoPi)};
+        return InCurrent + std::clamp(delta, -InMaxDelta, InMaxDelta);
+    }
+
+    /**
+     * @brief 水平圆 vs AABB 的极简 collide-and-slide；低台阶跳过，交给地面吸附抬脚。
+     */
+    void ResolveHorizontalCollisions(LabMoveState& InOutState,
+                                     const Scene::SceneCollision& InCollision,
+                                     const LabMoveConfig& InConfig) noexcept
+    {
+        const float feet{InOutState.Position.y};
+        for (int pass{0}; pass < 4; ++pass)
+        {
+            bool hit{false};
+            InCollision.ForEachBox(
+                [&](const Math::Vec3& InMin, const Math::Vec3& InMax, Scene::SurfaceMaterial)
+                {
+                    if (InMax.y <= feet + InConfig.StepHeightMeters)
+                    {
+                        return;
+                    }
+                    if (InMin.y >= feet + InConfig.HeightMeters)
+                    {
+                        return;
+                    }
+
+                    const float closestX{std::clamp(InOutState.Position.x, InMin.x, InMax.x)};
+                    const float closestZ{std::clamp(InOutState.Position.z, InMin.z, InMax.z)};
+                    float normalX{InOutState.Position.x - closestX};
+                    float normalZ{InOutState.Position.z - closestZ};
+                    const float distanceSquared{(normalX * normalX) + (normalZ * normalZ)};
+                    const float radius{InConfig.RadiusMeters};
+                    if (distanceSquared >= (radius * radius))
+                    {
+                        return;
+                    }
+
+                    float depth{0.0F};
+                    if (distanceSquared > 1.0e-8F)
+                    {
+                        const float distance{std::sqrt(distanceSquared)};
+                        normalX /= distance;
+                        normalZ /= distance;
+                        depth = radius - distance;
+                    }
+                    else
+                    {
+                        const float toMinX{InOutState.Position.x - InMin.x};
+                        const float toMaxX{InMax.x - InOutState.Position.x};
+                        const float toMinZ{InOutState.Position.z - InMin.z};
+                        const float toMaxZ{InMax.z - InOutState.Position.z};
+                        const float minPenetration{std::min({toMinX, toMaxX, toMinZ, toMaxZ})};
+                        if (minPenetration == toMinX)
+                        {
+                            normalX = -1.0F;
+                            normalZ = 0.0F;
+                            depth = toMinX + radius;
+                        }
+                        else if (minPenetration == toMaxX)
+                        {
+                            normalX = 1.0F;
+                            normalZ = 0.0F;
+                            depth = toMaxX + radius;
+                        }
+                        else if (minPenetration == toMinZ)
+                        {
+                            normalX = 0.0F;
+                            normalZ = -1.0F;
+                            depth = toMinZ + radius;
+                        }
+                        else
+                        {
+                            normalX = 0.0F;
+                            normalZ = 1.0F;
+                            depth = toMaxZ + radius;
+                        }
+                    }
+
+                    InOutState.Position.x += normalX * depth;
+                    InOutState.Position.z += normalZ * depth;
+                    const float normalVelocity{(InOutState.Velocity.x * normalX) + (InOutState.Velocity.z * normalZ)};
+                    if (normalVelocity < 0.0F)
+                    {
+                        InOutState.Velocity.x -= normalX * normalVelocity;
+                        InOutState.Velocity.z -= normalZ * normalVelocity;
+                    }
+                    hit = true;
+                });
+            if (!hit)
+            {
+                break;
+            }
+        }
+    }
+
+    /** @return 相机视线（水平）偏航。 */
+    [[nodiscard]] float ViewYawOf(const Scene::Camera& InCamera) noexcept
+    {
+        const Math::Vec3 view{InCamera.GetForwardDirection()};
+        return std::atan2(view.x, view.z);
+    }
+
+    /**
+     * @brief 移动中按朝向误差插值的转向速率（rad/s）。
+     *
+     * 小误差（< @c FastTurnStartRad）走 @c MovingTurnRateRadPerSec，相机微动不晃；
+     * 大误差（> @c FastTurnFullRad）走 @c FastMovingTurnRateRadPerSec，快速转向；
+     * 中间用 smoothstep 过渡，避免角速度突变在动画里表现为一下折角。
+     */
+    [[nodiscard]] float EvaluateMovingTurnRate(const LabMoveConfig& InConfig, float InErrorRad) noexcept
+    {
+        const float magnitude{std::fabs(InErrorRad)};
+        if (magnitude <= InConfig.FastTurnStartRad)
+        {
+            return InConfig.MovingTurnRateRadPerSec;
+        }
+        if (magnitude >= InConfig.FastTurnFullRad)
+        {
+            return InConfig.FastMovingTurnRateRadPerSec;
+        }
+        const float span{InConfig.FastTurnFullRad - InConfig.FastTurnStartRad};
+        const float t{(magnitude - InConfig.FastTurnStartRad) / std::max(span, 1.0e-4F)};
+        const float smooth{t * t * (3.0F - (2.0F * t))};
+        return InConfig.MovingTurnRateRadPerSec +
+               ((InConfig.FastMovingTurnRateRadPerSec - InConfig.MovingTurnRateRadPerSec) * smooth);
+    }
+
+    /**
+     * @brief 更新相机相对控制帧。
+     *
+     * 相机可以比角色转得快得多；如果 WASD/朝向直接跟原始视角，鼠标甩到角色正面时
+     * 身体/速度/查询会在几帧内错开 180°，搜索只能选 Walk_Bwd。控制帧按角色可转速率
+     * 跟随视角，移动与朝向始终落在角色能做到的角速度内；站立时用 8 rad/s 快速对齐。
+     */
+    void UpdateControlYaw(LabMoveState& InOutState,
+                          const Scene::Camera& InCamera,
+                          float InDeltaSeconds,
+                          const LabMoveConfig& InConfig,
+                          bool InMoving) noexcept
+    {
+        const float deltaSeconds{std::max(InDeltaSeconds, 1.0e-5F)};
+        if (InConfig.FixedControlYawSet)
+        {
+            InOutState.ControlYaw = InConfig.FixedControlYaw;
+            InOutState.ControlValid = true;
+            return;
+        }
+        const float viewYaw{ViewYawOf(InCamera)};
+        if (!InOutState.ControlValid)
+        {
+            InOutState.ControlYaw = InOutState.Yaw;
+            InOutState.LastViewYaw = viewYaw;
+            InOutState.ControlValid = true;
+        }
+        const float viewDelta{std::remainder(viewYaw - InOutState.LastViewYaw, 6.2831853F)};
+        InOutState.LastViewYaw = viewYaw;
+        if (!InMoving)
+        {
+            InOutState.ControlFreezeTimer = 0.0F;
+        }
+        else if (InConfig.FreezeControlWhileCameraSpins &&
+                 (std::fabs(viewDelta) > (InConfig.ControlFreezeRateRadPerSec * deltaSeconds)))
+        {
+            // 相机甩得比角色能转的快：冻结控制帧，角色保持当前走向，相机只负责观察。
+            // 0.15 s 后再按误差分档追上视角。阈值跟着角色能力走：写死 3 rad/s 时，
+            // 鼠标转 180° 的常用速度就会一直触发冻结，看起来像“角色不跟着转”。
+            InOutState.ControlFreezeTimer = 0.15F;
+        }
+        InOutState.ControlFreezeTimer = std::max(0.0F, InOutState.ControlFreezeTimer - deltaSeconds);
+        if (InOutState.ControlFreezeTimer > 0.0F)
+        {
+            return;
+        }
+        const float error{std::remainder(viewYaw - InOutState.ControlYaw, 6.2831853F)};
+        const float rate{InMoving ? EvaluateMovingTurnRate(InConfig, error) : 8.0F};
+        InOutState.ControlYaw = ApproachAngle(InOutState.ControlYaw, viewYaw, rate * deltaSeconds);
+    }
+
+    /**
+     * @brief 把角色贴到脚下的支撑面，并拦住不可行走的陡坡。
+     *
+     * 上台阶立即贴合；落差大于本 tick 允许的下降量时按 @c MaxFallSpeedMps 限速下降，
+     * 而不是瞬移（1.2 m 平台一步踩空会被瞬间吸到地面）。陡于 @c MaxWalkableSlopeCos 的
+     * 上坡不整体回退水平位移，只消掉沿坡向上的分量：正面撞坡停在坡脚，侧向仍可沿坡缘移动。
+     */
+    void StickToGround(LabMoveState& InOutState,
+                       const Scene::SceneCollision& InCollision,
+                       const LabMoveConfig& InConfig,
+                       const Math::Vec3& InPreviousPosition,
+                       float InDeltaSeconds) noexcept
+    {
+        const Scene::SurfaceHit ground{InCollision.RaycastDown(
+            Math::Vec3{InOutState.Position.x, InOutState.Position.y + 1.0F, InOutState.Position.z}, 3.0F)};
+        if (!ground.HasHit)
+        {
+            return;
+        }
+        if (ground.Point.y > (InOutState.Position.y + InConfig.StepHeightMeters))
+        {
+            // 中心已经进入抬升面（坡体侧面/台沿）：退回水平位移，避免直接穿进坡体。
+            InOutState.Position.x = InPreviousPosition.x;
+            InOutState.Position.z = InPreviousPosition.z;
+            return;
+        }
+
+        // 陡坡：坡面法线的水平分量指向下坡。只消掉“往上坡走”的分量，角色停在坡脚；
+        // 侧向沿坡缘移动不受影响。这里不能按“本 tick 抬升是否超过某个阈值”判断：
+        // 被挡住后速度每 tick 从 0 重新加速，低速时单 tick 抬升低于阈值，逐 tick 地
+        // 从门限下渗过去（实测 5 s 内沿 50° 坡爬了 0.5 m）。判据必须只看坡面与运动方向。
+        const float horizontalSquared{(ground.Normal.x * ground.Normal.x) + (ground.Normal.z * ground.Normal.z)};
+        const bool supportNear{ground.Point.y >= (InOutState.Position.y - 0.10F)};
+        if (supportNear && (ground.Normal.y < InConfig.MaxWalkableSlopeCos) && (horizontalSquared > 1.0e-6F))
+        {
+            const float inverseHorizontal{1.0F / std::sqrt(horizontalSquared)};
+            const Math::Vec3 downhill{ground.Normal.x * inverseHorizontal, 0.0F, ground.Normal.z * inverseHorizontal};
+            const float uphillStep{((InOutState.Position.x - InPreviousPosition.x) * downhill.x) +
+                                   ((InOutState.Position.z - InPreviousPosition.z) * downhill.z)};
+            if (uphillStep < 0.0F)
+            {
+                InOutState.Position.x -= downhill.x * uphillStep;
+                InOutState.Position.z -= downhill.z * uphillStep;
+            }
+            const float uphillSpeed{(InOutState.Velocity.x * downhill.x) + (InOutState.Velocity.z * downhill.z)};
+            if (uphillSpeed < 0.0F)
+            {
+                InOutState.Velocity.x -= downhill.x * uphillSpeed;
+                InOutState.Velocity.z -= downhill.z * uphillSpeed;
+            }
+        }
+
+        // 前缘探针：中心还在地面时，胶囊前半已经会插进陡坡。按半径提前截断，移动壳与
+        // 预测器用同一条规则；可行走坡不触发。只处理“前缘地面高于脚底”的上坡情形。
+        const Math::Vec3 stepDelta{
+            InOutState.Position.x - InPreviousPosition.x, 0.0F, InOutState.Position.z - InPreviousPosition.z};
+        const float stepLength{glm::length(stepDelta)};
+        if (stepLength > 1.0e-6F)
+        {
+            const Math::Vec3 forward{stepDelta / stepLength};
+            const Math::Vec3 aheadPosition{InOutState.Position.x + (forward.x * InConfig.RadiusMeters),
+                                           InOutState.Position.y,
+                                           InOutState.Position.z + (forward.z * InConfig.RadiusMeters)};
+            const Scene::SurfaceHit ahead{
+                InCollision.RaycastDown(Math::Vec3{aheadPosition.x, aheadPosition.y + 1.0F, aheadPosition.z}, 3.0F)};
+            if (ahead.HasHit && (ahead.Kind == Scene::SurfaceHitKind::Triangle) &&
+                (ahead.Point.y > (InOutState.Position.y + InConfig.StepHeightMeters)))
+            {
+                // 坡体侧面：前缘顶面高于台阶高，即使法线朝上也不能从侧面跨上去。
+                InOutState.Position.x = InPreviousPosition.x;
+                InOutState.Position.z = InPreviousPosition.z;
+                const float intoSlope{(InOutState.Velocity.x * forward.x) + (InOutState.Velocity.z * forward.z)};
+                if (intoSlope > 0.0F)
+                {
+                    InOutState.Velocity.x -= forward.x * intoSlope;
+                    InOutState.Velocity.z -= forward.z * intoSlope;
+                }
+                return;
+            }
+            if (ahead.HasHit && (ahead.Normal.y < InConfig.MaxWalkableSlopeCos) &&
+                (ahead.Point.y > (InOutState.Position.y + 0.02F)))
+            {
+                const float aheadHorizontalSquared{(ahead.Normal.x * ahead.Normal.x) +
+                                                   (ahead.Normal.z * ahead.Normal.z)};
+                if (aheadHorizontalSquared > 1.0e-6F)
+                {
+                    const float inverseHorizontal{1.0F / std::sqrt(aheadHorizontalSquared)};
+                    const Math::Vec3 downhill{
+                        ahead.Normal.x * inverseHorizontal, 0.0F, ahead.Normal.z * inverseHorizontal};
+                    const float uphillStep{((InOutState.Position.x - InPreviousPosition.x) * downhill.x) +
+                                           ((InOutState.Position.z - InPreviousPosition.z) * downhill.z)};
+                    if (uphillStep < 0.0F)
+                    {
+                        InOutState.Position.x -= downhill.x * uphillStep;
+                        InOutState.Position.z -= downhill.z * uphillStep;
+                    }
+                }
+                const float intoSlope{(InOutState.Velocity.x * forward.x) + (InOutState.Velocity.z * forward.z)};
+                if (intoSlope > 0.0F)
+                {
+                    InOutState.Velocity.x -= forward.x * intoSlope;
+                    InOutState.Velocity.z -= forward.z * intoSlope;
+                }
+            }
+        }
+
+        const float dropLimit{InConfig.MaxFallSpeedMps * InDeltaSeconds};
+        InOutState.Position.y = (ground.Point.y >= (InOutState.Position.y - dropLimit))
+                                    ? ground.Point.y
+                                    : (InOutState.Position.y - dropLimit);
+    }
+
+    void StepMovement(LabMoveState& InOutState,
+                      const Scene::SceneCollision& InCollision,
+                      const bool* InKeys,
+                      float InDeltaSeconds,
+                      const LabMoveConfig& InConfig) noexcept
+    {
+        const bool keyW{InKeys[SDL_SCANCODE_W]};
+        const bool keyA{InKeys[SDL_SCANCODE_A]};
+        const bool keyS{InKeys[SDL_SCANCODE_S]};
+        const bool keyD{InKeys[SDL_SCANCODE_D]};
+        if (keyW && !InOutState.PrevW)
+        {
+            InOutState.ForwardKey = 1;
+        }
+        if (keyS && !InOutState.PrevS)
+        {
+            InOutState.ForwardKey = -1;
+        }
+        if (keyA && !InOutState.PrevA)
+        {
+            InOutState.LateralKey = -1;
+        }
+        if (keyD && !InOutState.PrevD)
+        {
+            InOutState.LateralKey = 1;
+        }
+        if (!keyW && !keyS)
+        {
+            InOutState.ForwardKey = 0;
+        }
+        if (!keyA && !keyD)
+        {
+            InOutState.LateralKey = 0;
+        }
+        // 相反方向键同时按住时取最后按下的一侧，避免 W+D 按 A 的过渡帧变成纯 W
+        // （WD→WA 会先经过 W），也避免 A/D、W/S 对按直接抵消成零。
+        float forwardInput{(keyW && keyS) ? static_cast<float>(InOutState.ForwardKey)
+                                          : ((keyW ? 1.0F : 0.0F) - (keyS ? 1.0F : 0.0F))};
+        float rightInput{(keyA && keyD) ? static_cast<float>(InOutState.LateralKey)
+                                        : ((keyD ? 1.0F : 0.0F) - (keyA ? 1.0F : 0.0F))};
+        InOutState.PrevW = keyW;
+        InOutState.PrevA = keyA;
+        InOutState.PrevS = keyS;
+        InOutState.PrevD = keyD;
+        if (InOutState.AnalogValid)
+        {
+            // 游戏手柄左摇杆：x = 右，y = 前；幅度保留为模拟量速度。
+            forwardInput = std::clamp(InOutState.AnalogInput.x, -1.0F, 1.0F);
+            rightInput = std::clamp(InOutState.AnalogInput.y, -1.0F, 1.0F);
+        }
+
+        // 用控制帧而不是原始视角；相机可以继续自由绕角色转，但输入方向不会瞬变。
+        const Math::Vec3 cameraForward{std::sin(InOutState.ControlYaw), 0.0F, std::cos(InOutState.ControlYaw)};
+        const Math::Vec3 cameraRight{-std::cos(InOutState.ControlYaw), 0.0F, std::sin(InOutState.ControlYaw)};
+
+        Math::Vec3 wish{(cameraForward * forwardInput) + (cameraRight * rightInput)};
+        if (glm::length(wish) > 1.0F)
+        {
+            wish = Math::SafeNormalize(wish);
+        }
+
+        const bool wantsMove{(std::fabs(forwardInput) + std::fabs(rightInput)) > 0.0F};
+        InOutState.HasMoveInput = wantsMove;
+        InOutState.DesiredVelocity = wish * InConfig.MaxSpeedMps;
+        const float currentSpeed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
+        if (InConfig.EnableVelocitySteering && wantsMove && (currentSpeed > 0.05F))
+        {
+            // 移动中相机可瞬间转 180°，但速度方向不能瞬间跟着反；否则身体还在
+            // 向前、速度已经向后，搜索会切 Walk_Bwd，整条骨架持续后仰。
+            // 速度方向与身体朝向共用 MovingTurnRateRadPerSec 限速转向，保持
+            // 身体/速度夹角小，始终走 Forward Walk。
+            const float velocityYaw{std::atan2(InOutState.Velocity.x, InOutState.Velocity.z)};
+            const float wishYaw{std::atan2(wish.x, wish.z)};
+            const float delta{std::remainder(wishYaw - velocityYaw, 6.2831853F)};
+            const float maxStep{InConfig.MovingTurnRateRadPerSec * InDeltaSeconds};
+            const float newYaw{velocityYaw + std::clamp(delta, -maxStep, maxStep)};
+            const float newSpeed{
+                std::min(currentSpeed + (InConfig.AccelerationMps2 * InDeltaSeconds), InConfig.MaxSpeedMps)};
+            InOutState.Velocity = Math::Vec3{std::sin(newYaw) * newSpeed, 0.0F, std::cos(newYaw) * newSpeed};
+        }
+        else
+        {
+            const float rate{(glm::dot(wish, wish) > 0.0F) ? InConfig.AccelerationMps2 : InConfig.DecelerationMps2};
+            InOutState.Velocity = MoveTowards(InOutState.Velocity, InOutState.DesiredVelocity, rate * InDeltaSeconds);
+        }
+        InOutState.Velocity.y = 0.0F;
+
+        const Math::Vec3 previousPosition{InOutState.Position};
+        if (!InConfig.RootMotionDriven)
+        {
+            InOutState.Position.x += InOutState.Velocity.x * InDeltaSeconds;
+            InOutState.Position.z += InOutState.Velocity.z * InDeltaSeconds;
+        }
+        ResolveHorizontalCollisions(InOutState, InCollision, InConfig);
+        StickToGround(InOutState, InCollision, InConfig, previousPosition, InDeltaSeconds);
+    }
+
+    void SnapSpawnToGround(LabApp& InOutApp) noexcept
+    {
+        const Scene::SurfaceHit ground{InOutApp.Scene.GetCollision().RaycastDown(
+            Math::Vec3{InOutApp.Movement.Position.x, 50.0F, InOutApp.Movement.Position.z}, 100.0F)};
+        if (ground.HasHit)
+        {
+            InOutApp.Movement.Position.y = ground.Point.y;
+        }
+    }
+
+}  // namespace Cbl::Demo::AnimationLab

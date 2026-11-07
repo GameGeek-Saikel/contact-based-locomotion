@@ -162,69 +162,25 @@ namespace Cbl::Demo::AnimationLab
         {
             return;
         }
-        std::vector<std::pair<std::string, std::size_t>> counts{};
-        const auto addCount = [&counts](const std::string& InName)
-        {
-            for (auto& entry : counts)
-            {
-                if (entry.first == InName)
-                {
-                    ++entry.second;
-                    return;
-                }
-            }
-            counts.emplace_back(InName, 1U);
-        };
-        std::size_t walkFrames{0U};
-        std::size_t backwardFrames{0U};
-        std::size_t turnFrames{0U};
-        std::size_t switches{0U};
-        std::size_t movingFrames{0U};
-        std::size_t backwardWithForwardInput{0U};
-        std::size_t blendFrames{0U};
-        float maxBodyView{0.0F};
-        std::int32_t previousClip{-1};
-        for (const LabRecordSample& sample : InRecorder.Samples)
-        {
-            const std::string name{ClipNameAt(InApp, sample.Clip)};
-            addCount(name);
-            const bool isWalk{name.find("Walk") != std::string::npos};
-            const bool isBackward{name.find("Bwd") != std::string::npos};
-            const bool isTurn{name.find("Turn") != std::string::npos};
-            walkFrames += isWalk ? 1U : 0U;
-            backwardFrames += isBackward ? 1U : 0U;
-            turnFrames += isTurn ? 1U : 0U;
-            const bool hasInput{(sample.Keys & 0x0FU) != 0U};
-            movingFrames += hasInput ? 1U : 0U;
-            const bool forwardInput{((sample.Keys & 0x01U) != 0U) || ((sample.Keys & 0x02U) != 0U) ||
-                                    ((sample.Keys & 0x04U) != 0U)};
-            backwardWithForwardInput += (isBackward && forwardInput && ((sample.Keys & 0x08U) == 0U)) ? 1U : 0U;
-            blendFrames += (sample.Blend > 0.01F) ? 1U : 0U;
-            if (sample.Clip != previousClip)
-            {
-                ++switches;
-                previousClip = sample.Clip;
-            }
-            const float delta{std::remainder(sample.BodyYaw - sample.ViewYaw, 6.2831853F)};
-            maxBodyView = std::max(maxBodyView, std::fabs(delta));
-        }
+        (void)InApp;
+        const LabRecordingStats& stats{InRecorder.Stats};
         std::fprintf(file, "CBL Animation Lab automatic summary\n");
         std::fprintf(file, "status=%s\n", InFinal ? "final" : "live");
         std::fprintf(file, "recording=%s\n", InRecorder.Path.c_str());
         std::fprintf(file, "ticks=%zu capped=%d\n", InRecorder.Samples.size(), InRecorder.Capped ? 1 : 0);
         std::fprintf(file,
                      "clips=%zu walks=%zu bwd=%zu turns=%zu switches=%zu moving=%zu bwd_forward=%zu blend=%zu\n",
-                     counts.size(),
-                     walkFrames,
-                     backwardFrames,
-                     turnFrames,
-                     switches,
-                     movingFrames,
-                     backwardWithForwardInput,
-                     blendFrames);
-        std::fprintf(file, "max_body_view_deg=%.1f\n", static_cast<double>(maxBodyView * 57.2957795F));
+                     stats.ClipCounts.size(),
+                     stats.WalkFrames,
+                     stats.BackwardFrames,
+                     stats.TurnFrames,
+                     stats.Switches,
+                     stats.MovingFrames,
+                     stats.BackwardWithForwardInput,
+                     stats.BlendFrames);
+        std::fprintf(file, "max_body_view_deg=%.1f\n", static_cast<double>(stats.MaxBodyViewRadians * 57.2957795F));
         std::fprintf(file, "clip_counts:\n");
-        for (const auto& entry : counts)
+        for (const auto& entry : stats.ClipCounts)
         {
             std::fprintf(file, "%s %zu\n", entry.first.c_str(), entry.second);
         }
@@ -266,6 +222,44 @@ namespace Cbl::Demo::AnimationLab
         sample.Cost = InApp.MotionReport.Cost;
         sample.Blend = InApp.MotionReport.TransitionWeight;
         InOutRecorder.Samples.push_back(sample);
+
+        // 摘要按 tick 增量更新；WriteRecordingSummary 不再遍历整个 Samples。
+        LabRecordingStats& stats{InOutRecorder.Stats};
+        const char* clipName{ClipNameAt(InApp, sample.Clip)};
+        bool counted{false};
+        for (auto& entry : stats.ClipCounts)
+        {
+            if (entry.first == clipName)
+            {
+                ++entry.second;
+                counted = true;
+                break;
+            }
+        }
+        if (!counted)
+        {
+            stats.ClipCounts.emplace_back(clipName, 1U);
+        }
+        const bool isWalk{std::strstr(clipName, "Walk") != nullptr};
+        const bool isBackward{std::strstr(clipName, "Bwd") != nullptr};
+        const bool isTurn{std::strstr(clipName, "Turn") != nullptr};
+        stats.WalkFrames += isWalk ? 1U : 0U;
+        stats.BackwardFrames += isBackward ? 1U : 0U;
+        stats.TurnFrames += isTurn ? 1U : 0U;
+        const bool hasInput{(sample.Keys & 0x0FU) != 0U};
+        stats.MovingFrames += hasInput ? 1U : 0U;
+        const bool forwardInput{((sample.Keys & 0x01U) != 0U) || ((sample.Keys & 0x02U) != 0U) ||
+                                ((sample.Keys & 0x04U) != 0U)};
+        stats.BackwardWithForwardInput += (isBackward && forwardInput && ((sample.Keys & 0x08U) == 0U)) ? 1U : 0U;
+        stats.BlendFrames += (sample.Blend > 0.01F) ? 1U : 0U;
+        if (sample.Clip != stats.PreviousClip)
+        {
+            ++stats.Switches;
+            stats.PreviousClip = sample.Clip;
+        }
+        const float bodyView{std::remainder(sample.BodyYaw - sample.ViewYaw, 6.2831853F)};
+        stats.MaxBodyViewRadians = std::max(stats.MaxBodyViewRadians, std::fabs(bodyView));
+
         if (InOutRecorder.File != nullptr)
         {
             WriteRecordingRow(
@@ -578,7 +572,7 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.Movement = LabMoveState{};
         InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
-        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InHeader.Diagonal, InHeader.RootMotion));
+        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, InHeader.Diagonal));
         (void)ConfigureContinuousLocomotion(InOutApp, InHeader.Continuous);
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
@@ -588,7 +582,7 @@ namespace Cbl::Demo::AnimationLab
         camera.SetTarget({0.0F, 1.0F, 0.0F});
         const Math::Vec3 initialView{camera.GetForwardDirection()};
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
-        const LabMoveConfig moveConfig{MakeMoveConfig(InHeader.RootMotion)};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
         std::array<bool, SDL_SCANCODE_COUNT> keys{};
         std::vector<std::pair<std::string, std::uint32_t>> histogram{};
         const auto countClip = [&histogram](const std::string& InName)
@@ -727,15 +721,15 @@ namespace Cbl::Demo::AnimationLab
         recorder.Header.MotionMatching = true;
         recorder.Header.RootMotion = InOutApp.RootMotionDriven;
         recorder.Header.Scene = InOutApp.SceneKind;
-        recorder.Header.MoveTurnRate = InOutApp.MoveTurnRate;
-        recorder.Header.FastTurnRate = InOutApp.FastTurnRate;
+        recorder.Header.MoveTurnRate = InOutApp.Settings.MoveTurnRate;
+        recorder.Header.FastTurnRate = InOutApp.Settings.FastTurnRate;
         recorder.Header.Continuous = false;
         recorder.Header.FixedDeltaSeconds = DeltaSeconds;
 
         InOutApp.Movement = LabMoveState{};
         InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
-        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(false, InOutApp.RootMotionDriven));
+        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, false));
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
         Scene::Camera camera{};
@@ -744,7 +738,7 @@ namespace Cbl::Demo::AnimationLab
         camera.SetTarget({0.0F, 1.0F, 0.0F});
         const Math::Vec3 initialView{camera.GetForwardDirection()};
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
-        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp.RootMotionDriven)};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
         std::array<bool, SDL_SCANCODE_COUNT> keys{};
         keys[SDL_SCANCODE_W] = true;
         for (std::uint32_t tick{0U}; tick < Ticks; ++tick)

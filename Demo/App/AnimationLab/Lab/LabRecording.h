@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Cbl::Demo::AnimationLab
@@ -84,10 +85,26 @@ namespace Cbl::Demo::AnimationLab
         float Blend{0.0F};
     };
 
+    /** 录制摘要的增量统计：避免每 2 s 重扫整段 CSV。 */
+    struct LabRecordingStats
+    {
+        std::vector<std::pair<std::string, std::size_t>> ClipCounts{};
+        std::size_t WalkFrames{0U};
+        std::size_t BackwardFrames{0U};
+        std::size_t TurnFrames{0U};
+        std::size_t Switches{0U};
+        std::size_t MovingFrames{0U};
+        std::size_t BackwardWithForwardInput{0U};
+        std::size_t BlendFrames{0U};
+        float MaxBodyViewRadians{0.0F};
+        std::int32_t PreviousClip{-1};
+    };
+
     struct LabRecorder
     {
         LabRecordingHeader Header{};
         std::vector<LabRecordSample> Samples{};
+        LabRecordingStats Stats{};
         bool Capped{false};
         /** 自动流式 CSV；视觉模式启动即打开，不再依赖 F9。 */
         std::string Path{};

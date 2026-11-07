@@ -9,9 +9,9 @@
 
 #pragma once
 
-// 这里是动画 Lab 的**内部**头：只有 Demo/Apps/AnimationLab 下的几个翻译单元包含它，
-// 不进安装集、不属于宿主契约。它存在的原因是把 6000 行的单文件拆成
-// 「状态与共享入口」+「录制回放」+「探针」+「可视化主循环」。
+// 这里是动画 Lab 的**内部**头：只有 Demo/App/AnimationLab 下的翻译单元包含它，
+// 不进安装集、不属于宿主契约。Lab/ 下按「状态 → 指标 → 移动/动画/查询 → 探针 → 录制」
+// 分层；可视化主循环只保留在 Visual/AnimationLabMain.cpp。
 
 #include <Demo/Animation/AnimationPlayer.h>
 #include <Demo/Animation/MotionAdapter.h>
@@ -67,6 +67,23 @@ namespace Cbl::Demo::AnimationLab
         }
         return "flat";
     }
+
+    /** 启动时固定下来的 Lab 运行设置；探针与可视化共享同一份，不再用全局可变变量。 */
+    struct LabSettings
+    {
+        /** true = target + 衰减偏移的 inertialization；false = 旧 source/target crossfade。 */
+        bool Inertialization{true};
+        /** 宿主侧保守脚部修正；平地无穿透时不做任何 IK。 */
+        bool FootGrounding{true};
+        /** --camera-freeze：相机快转时冻结控制帧（检查模式）。 */
+        bool CameraFreeze{false};
+        /** --move-turn-rate / --fast-turn-rate 的覆盖值；0 表示用默认分档。 */
+        float MoveTurnRate{0.0F};
+        float FastTurnRate{0.0F};
+        /** 调试：固定控制帧偏航，便于从侧面观察楼梯脚部。 */
+        float FixedControlYaw{0.0F};
+        bool FixedControlYawSet{false};
+    };
 
     struct Options
     {
@@ -156,6 +173,15 @@ namespace Cbl::Demo::AnimationLab
         ForwardRight = 7,
     };
 
+    /** 资产片段在 Lab 内的分类缓存：避免每 tick 在片段名上做子串搜索。 */
+    struct LabClipMeta
+    {
+        /** Turn 片段的控制器角速度（rad/s）；非 Turn 片段无意义。 */
+        float TurnRateRadPerSec{8.0F};
+        bool TurnClip{false};
+        bool Turn180{false};
+    };
+
     struct LabAnimationSet
     {
         int32_t Idle{-1};
@@ -234,6 +260,9 @@ namespace Cbl::Demo::AnimationLab
         float ControlFreezeRateRadPerSec{7.2F};
         /** 相机快速旋转时冻结控制帧（检查模式，--camera-freeze）；默认关闭，转向连续。 */
         bool FreezeControlWhileCameraSpins{false};
+        /** --fixed-control-yaw 调试覆盖；Set 为 false 时控制帧正常跟随视角。 */
+        float FixedControlYaw{0.0F};
+        bool FixedControlYawSet{false};
 
         /** --rm：位置由 RM 片段的 RootDelta 驱动，StepMovement 不再按输入速度积分。 */
         bool RootMotionDriven{false};
@@ -295,6 +324,8 @@ namespace Cbl::Demo::AnimationLab
 
     struct LabApp
     {
+        /** 启动设置；MakeMoveConfig / MakeMotionConfig 从这里读取，避免进程级可变全局。 */
+        LabSettings Settings{};
         /** 本次实际加载的资产路径；录制/回放据此复用同一套动画数据。 */
         std::string ModelPath{};
         std::string SupplementPath{};
@@ -306,6 +337,8 @@ namespace Cbl::Demo::AnimationLab
         std::vector<Math::Mat4> JointMatrices{};
         LabMoveState Movement{};
         LabAnimationSet Animations{};
+        /** 与 Asset.Animations 等长；加载时填一次，Tick 只做 O(1) 查表。 */
+        std::vector<LabClipMeta> ClipMeta{};
         LabTurnState Turn{};
         HostAnim::MotionAssets MotionAssets{};
         Anim::MotionRuntime MotionRuntime{};
@@ -318,9 +351,6 @@ namespace Cbl::Demo::AnimationLab
         FootGroundingDebug GroundingDebug{};
         /** 本次实际构建的场景；录制头与自检据此写入 scene 键。 */
         LabScene SceneKind{LabScene::Flat};
-        /** 本次实际使用的转向速率覆盖；0 = 默认分档。录制头与自检据此写入 turn 键。 */
-        float MoveTurnRate{0.0F};
-        float FastTurnRate{0.0F};
         Anim::Pose DisplayPose{};
         std::array<std::int32_t, 5> UpperBodyJoints{
             Anim::InvalidJoint, Anim::InvalidJoint, Anim::InvalidJoint, Anim::InvalidJoint, Anim::InvalidJoint};
@@ -342,11 +372,22 @@ namespace Cbl::Demo::AnimationLab
         std::uint64_t Tick{0U};
     };
 
-    /** @return 默认移动参数；RootMotionDriven 由 --rm 决定。 */
-    [[nodiscard]] LabMoveConfig MakeMoveConfig(bool InRootMotionDriven) noexcept;
+    /** @return 片段分类；越界返回安全默认值。 */
+    [[nodiscard]] inline const LabClipMeta& ClipMetaAt(const LabApp& InApp, std::int32_t InClip) noexcept
+    {
+        static const LabClipMeta fallback{};
+        if ((InClip < 0) || (static_cast<std::size_t>(InClip) >= InApp.ClipMeta.size()))
+        {
+            return fallback;
+        }
+        return InApp.ClipMeta[static_cast<std::size_t>(InClip)];
+    }
+
+    /** @return 移动参数；读取 LabApp::Settings 与 RootMotionDriven。 */
+    [[nodiscard]] LabMoveConfig MakeMoveConfig(const LabApp& InApp) noexcept;
 
     /** @return 运行时配置：搜索率、过渡时长、脚锁/重基开关。 */
-    [[nodiscard]] Anim::RuntimeConfig MakeMotionConfig(bool InAllowDiagonal, bool InRootMotion) noexcept;
+    [[nodiscard]] Anim::RuntimeConfig MakeMotionConfig(const LabApp& InApp, bool InAllowDiagonal) noexcept;
 
     /** 配置连续方向混合（8 段 Walk 循环）；MM 未就绪时返回 false。 */
     [[nodiscard]] bool ConfigureContinuousLocomotion(LabApp& InOutApp, bool InEnabled, bool InVerbose = true);

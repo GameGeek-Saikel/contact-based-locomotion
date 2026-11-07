@@ -214,8 +214,13 @@ add_executable(CBLDemo
     App/Integrated/Debug/CharacterDebugView.cpp
     App/Integrated/Debug/DebugOverlay.cpp
     App/AnimationLab/Visual/AnimationLabMain.cpp
-    App/AnimationLab/Lab/LabRecording.cpp
+    App/AnimationLab/Lab/LabAnimation.cpp
     App/AnimationLab/Lab/LabFootGrounding.cpp
+    App/AnimationLab/Lab/LabMovement.cpp
+    App/AnimationLab/Lab/LabProbesLocomotion.cpp
+    App/AnimationLab/Lab/LabProbesTerrain.cpp
+    App/AnimationLab/Lab/LabQuery.cpp
+    App/AnimationLab/Lab/LabRecording.cpp
     App/PhysicsLab/Visual/PhysicsLabVisualMain.cpp
     App/PhysicsLab/Core/PhysicsLabMain.cpp
     Animation/AnimationPlayer.cpp
