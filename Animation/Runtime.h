@@ -77,7 +77,16 @@ namespace Cbl::Anim
         [[nodiscard]] bool LoadState(const std::uint8_t* InData, std::size_t InSize);
 
     private:
-        [[nodiscard]] bool SampleFrame(std::uint32_t InFrame, float InAlpha, Pose& OutPose) const noexcept;
+        /**
+         * @brief 采样帧间姿态。
+         *
+         * @param InComputeGlobals 为 false 时只插值局部 TRS。连续方向层只读局部姿态，
+         *        四次方向采样都求全局变换等于每 tick 多算四遍全骨架。
+         */
+        [[nodiscard]] bool SampleFrame(std::uint32_t InFrame,
+                                       float InAlpha,
+                                       Pose& OutPose,
+                                       bool InComputeGlobals = true) const noexcept;
 
         [[nodiscard]] bool BuildContinuousLocomotionPose(const MotionQuery& InQuery, Pose& OutPose) noexcept;
 
@@ -140,6 +149,8 @@ namespace Cbl::Anim
         float SearchAccumulator{0.0F};
         std::uint32_t SearchCooldown{0U};
         bool Initialized{false};
+        /** 初始化时验证过一次数据库结构；每 tick 重跑 IsValid 会遍历全部帧特征。 */
+        bool DatabaseValid{false};
         bool WasGrounded{false};
         bool TransitionStartedThisTick{false};
         bool ForceSwitch{false};

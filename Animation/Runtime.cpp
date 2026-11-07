@@ -138,9 +138,11 @@ namespace Cbl::Anim
         Config = InConfig;
         if (!Database.IsValid())
         {
+            DatabaseValid = false;
             Report.QualityFlags |= static_cast<std::uint32_t>(QualityFlag::NoDatabase);
             return false;
         }
+        DatabaseValid = true;
         if (Config.SearchRateHz <= 1.0F)
         {
             Config.SearchRateHz = 1.0F;
@@ -186,6 +188,7 @@ namespace Cbl::Anim
     void MotionRuntime::Reset() noexcept
     {
         Initialized = false;
+        DatabaseValid = false;
         WorkingPose = Pose{};
         FinalPose = Pose{};
         QueryPose = Pose{};
@@ -277,7 +280,10 @@ namespace Cbl::Anim
         return Database.GetFrame(CurrentFrameIndex);
     }
 
-    bool MotionRuntime::SampleFrame(std::uint32_t InFrame, float InAlpha, Pose& OutPose) const noexcept
+    bool MotionRuntime::SampleFrame(std::uint32_t InFrame,
+                                    float InAlpha,
+                                    Pose& OutPose,
+                                    bool InComputeGlobals) const noexcept
     {
         const MotionFrame* frame{Database.GetFrame(InFrame)};
         if (frame == nullptr)
@@ -326,8 +332,12 @@ namespace Cbl::Anim
                 root.Translation.Z = Lerp(from.Z, to.Z, alpha);
             }
         }
-        OutPose.ComputeGlobals(Database.SkeletonData);
-        return OutPose.IsValid(Database.SkeletonData.Joints.size());
+        if (InComputeGlobals)
+        {
+            OutPose.ComputeGlobals(Database.SkeletonData);
+            return OutPose.IsValid(Database.SkeletonData.Joints.size());
+        }
+        return OutPose.Local.size() == Database.SkeletonData.Joints.size();
     }
 
     void MotionRuntime::AdvanceFrameAt(std::uint32_t& InOutFrame,
@@ -487,7 +497,7 @@ namespace Cbl::Anim
             const float position{wrappedPhase * static_cast<float>(clip.FrameCount)};
             const float alpha{position - std::floor(position)};
             const std::uint32_t local{static_cast<std::uint32_t>(std::floor(position)) % clip.FrameCount};
-            return SampleFrame(clip.FirstFrame + local, alpha, OutSampled);
+            return SampleFrame(clip.FirstFrame + local, alpha, OutSampled, false);
         };
         Pose& previousPose{BlendPrevPose};
         Pose& lowerPose{BlendLowerPose};
@@ -556,7 +566,7 @@ namespace Cbl::Anim
 
     void MotionRuntime::Tick(const MotionQuery& InQuery, float InDeltaSeconds) noexcept
     {
-        if (!Initialized || !Database.IsValid())
+        if (!Initialized || !DatabaseValid)
         {
             Report.QualityFlags |= static_cast<std::uint32_t>(QualityFlag::NoDatabase);
             return;
@@ -757,15 +767,16 @@ namespace Cbl::Anim
             }
         }
 
-        if (!SampleFrame(CurrentFrameIndex, FrameAlpha, WorkingPose))
-        {
-            return;
-        }
-
         // 连续方向层：当前 frame 只提供相位/状态，显示姿态由 8 个方向循环按局部
         // 速度方向插值。入口 Idle→Walk 的切换帧同样会把目标 pose 换成混合姿态，
         // 因此 inertialization 的 old/target 连续。
         const bool continuousBlend{IsContinuousLocomotionActive(InQuery)};
+        // 连续分支会整体覆盖主帧的局部姿态并重新求全局变换：先算一遍主帧全局
+        // 等于每 tick 多一次全骨架求值。
+        if (!SampleFrame(CurrentFrameIndex, FrameAlpha, WorkingPose, !continuousBlend))
+        {
+            return;
+        }
         if (continuousBlend)
         {
             (void)BuildContinuousLocomotionPose(InQuery, WorkingPose);

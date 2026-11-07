@@ -82,6 +82,16 @@ rollout 的记忆化是精确的：前瞻结果只取决于 `(horizon, 当前帧
 其帧数，不看当前帧本身——因此同片段候选可以直接复用。剪枝同样精确：被剪掉的盒的下界严格劣于
 当前最优，取值与同代价 tie-break 不变。
 
+### 每 tick 的固定成本
+
+- `MotionRuntime::Initialize` 只在加载时验证一次 `MotionDatabase::IsValid()`。该检查遍历全部
+  3815 帧的 57 维特征；旧实现每个 `Tick` 都重跑，真实 UAL 库上约 0.10 ms/tick，占运行时
+  固定成本的大部分。`Tick` 现在只读 `DatabaseValid` 缓存。
+- 连续方向层需要 4 个方向姿态，但只用它们的局部 TRS。`SampleFrame(..., false)` 跳过这 4 次
+  全骨架 `ComputeGlobals`，混合结果统一求一次；主帧在连续分支里也不再先求一遍全局。
+- 实测（UAL 库，3815 帧）：`MotionRuntime::Tick` 约 0.21 ms → 0.03 ms；动画 Lab headless
+  单 tick 约 0.13 ms → 0.03 ms；`CBLAnimationBench` 大库单 tick 136–180 µs → 39 µs。
+
 ## 姿态管线
 
 每个物理步：
