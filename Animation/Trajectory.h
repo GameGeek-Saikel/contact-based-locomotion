@@ -133,8 +133,9 @@ namespace Cbl::Anim
     };
 
     /** 调试绘制用的早期轨迹点数量；首个查询采样在 0.2 s，高速转向会在此之前完成。 */
-    inline constexpr std::uint32_t TrajectoryLeadInSampleCount{3};
-    inline constexpr std::array<float, TrajectoryLeadInSampleCount> TrajectoryLeadInTimes{0.05F, 0.10F, 0.15F};
+    inline constexpr std::uint32_t TrajectoryLeadInSampleCount{7};
+    inline constexpr std::array<float, TrajectoryLeadInSampleCount> TrajectoryLeadInTimes{
+        0.025F, 0.050F, 0.075F, 0.100F, 0.125F, 0.150F, 0.175F};
 
     struct TrajectoryPredictionResult
     {

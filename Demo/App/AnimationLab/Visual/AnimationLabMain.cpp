@@ -101,16 +101,11 @@ namespace Cbl::Demo::AnimationLab
         {
             const Math::Vec3 origin{InQuery.Position.X, InQuery.Position.Y + 0.04F, InQuery.Position.Z};
             const glm::mat3 yawMatrix{glm::mat3_cast(glm::angleAxis(InQuery.Yaw, Math::Vec3{0.0F, 1.0F, 0.0F}))};
-            // 起点保持在角色脚下；路径随距离向侧面渐移，避免相机在正后方时整条线被身体挡住。
-            constexpr float DebugLateralOffset{0.55F};
-            const Math::Vec3 lateralAxis{yawMatrix * Math::Vec3{1.0F, 0.0F, 0.0F}};
             // 预测采样带地形高度：斜坡上把线段画在坡面之上，而不是埋进地面。
-            const auto toWorld =
-                [&yawMatrix, &origin, &lateralAxis](float InX, float InZ, float InHeight, float InLateral)
+            const auto toWorld = [&yawMatrix, &origin](float InX, float InZ, float InHeight)
             {
                 const Math::Vec3 offset{yawMatrix * Math::Vec3{InX, 0.0F, InZ}};
-                const Math::Vec3 lateral{lateralAxis * InLateral};
-                return Math::Vec3{origin.x + offset.x + lateral.x, InHeight + 0.04F, origin.z + offset.z + lateral.z};
+                return Math::Vec3{origin.x + offset.x, InHeight + 0.04F, origin.z + offset.z};
             };
 
             constexpr Math::Vec3 QueryColor{0.15F, 0.85F, 1.0F};
@@ -122,10 +117,8 @@ namespace Cbl::Demo::AnimationLab
                 previous = origin;
                 for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
                 {
-                    const Math::Vec3 point{toWorld(frame->Features[(sample * 2U) + 0U],
-                                                   frame->Features[(sample * 2U) + 1U],
-                                                   InQuery.Position.Y,
-                                                   DebugLateralOffset)};
+                    const Math::Vec3 point{toWorld(
+                        frame->Features[(sample * 2U) + 0U], frame->Features[(sample * 2U) + 1U], InQuery.Position.Y)};
                     InOutDraw.AddArrow(previous, point, CandidateColor, 0.04F);
                     InOutDraw.AddCross(point, 0.035F, CandidateColor);
                     previous = point;
@@ -136,12 +129,9 @@ namespace Cbl::Demo::AnimationLab
             // 首个特征采样在 0.2 s；补画此前的实际积分点，避免高速转向时把弧线画成弦。
             for (std::uint32_t lead{0U}; lead < Anim::TrajectoryLeadInSampleCount; ++lead)
             {
-                const float lateral{DebugLateralOffset * (static_cast<float>(lead + 1U) /
-                                                          static_cast<float>(Anim::TrajectoryLeadInSampleCount + 1U))};
                 const Math::Vec3 point{toWorld(InPrediction.LeadInPositions[lead].X,
                                                InPrediction.LeadInPositions[lead].Y,
-                                               InPrediction.LeadInHeights[lead],
-                                               lateral)};
+                                               InPrediction.LeadInHeights[lead])};
                 const bool contact{Anim::HasFlag(InPrediction.LeadInFlags[lead], Anim::TrajectorySampleFlag::Contact)};
                 const Math::Vec3 color{contact ? ContactColor : QueryColor};
                 InOutDraw.AddArrow(previous, point, color, contact ? 0.06F : 0.05F);
@@ -153,8 +143,7 @@ namespace Cbl::Demo::AnimationLab
             {
                 const Math::Vec3 point{toWorld(InQuery.Trajectory[sample].Position.X,
                                                InQuery.Trajectory[sample].Position.Y,
-                                               InPrediction.SampleHeights[sample],
-                                               DebugLateralOffset)};
+                                               InPrediction.SampleHeights[sample])};
                 // 接触段用红色：位置已被障碍物截断/沿墙滑动，不再是自由预测。
                 const bool contact{Anim::HasFlag(InPrediction.Flags[sample], Anim::TrajectorySampleFlag::Contact)};
                 const Math::Vec3 color{contact ? ContactColor : QueryColor};
