@@ -242,6 +242,33 @@ TEST(AnimationRuntime, HostTagOverrideSelectsSprintAndClampsOneShot)
     EXPECT_LE(runtimeDatabase.Frames[enterReport.SelectedFrame].FrameIndex, 1U);
 }
 
+TEST(AnimationRuntime, MaySearchThisTickMatchesActualSearch)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+
+    RuntimeConfig config{};
+    config.SearchRateHz = 10.0F;
+    config.Search.CooldownTicks = 0U;
+    config.EnableEnvironment = false;
+    config.EnableFootLock = false;
+    config.EnableGroundRebase = false;
+    config.EnableRootLedger = false;
+    config.UseInertialization = false;
+    MotionRuntime runtime{};
+    ASSERT_TRUE(runtime.Initialize(std::move(database), config));
+
+    constexpr float DeltaSeconds{1.0F / 60.0F};
+    for (std::uint32_t tick{1U}; tick <= 90U; ++tick)
+    {
+        const MotionQuery query{MakeFlatQuery(tick, 1.2F)};
+        const bool maySearch{runtime.MaySearchThisTick(query, DeltaSeconds)};
+        runtime.Tick(query, DeltaSeconds);
+        const bool searched{runtime.GetReport().SearchMicroseconds > 0.0F};
+        EXPECT_EQ(maySearch, searched) << "tick=" << tick;
+    }
+}
+
 TEST(AnimationSearch, AabbMatchesBruteForce)
 {
     MotionDatabase database{};

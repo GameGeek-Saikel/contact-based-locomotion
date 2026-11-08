@@ -144,6 +144,11 @@ namespace Cbl::Demo::Scene
             Math::Vec3 A{};
             Math::Vec3 B{};
             Math::Vec3 C{};
+            /** 未归一化叉积；朝向由顶点序决定，供向下射线与竖直侧墙判定复用。 */
+            Math::Vec3 Normal{};
+            /** XZ/Y 包围盒；向下射线先做粗筛，避免每次都对全库做重心坐标。 */
+            Math::Vec3 Min{};
+            Math::Vec3 Max{};
             SurfaceMaterial Material{SurfaceMaterial::Obstacle};
         };
 

@@ -9,6 +9,7 @@
 
 #include <Demo/Kit/Scene/SceneCollision.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace Cbl::Demo::Scene
@@ -49,7 +50,17 @@ namespace Cbl::Demo::Scene
                                      const Math::Vec3& InC,
                                      SurfaceMaterial InMaterial)
     {
-        Triangles.push_back(Triangle{InA, InB, InC, InMaterial});
+        Triangle triangle{};
+        triangle.A = InA;
+        triangle.B = InB;
+        triangle.C = InC;
+        triangle.Normal = glm::cross(InB - InA, InC - InA);
+        triangle.Min = {
+            std::min({InA.x, InB.x, InC.x}), std::min({InA.y, InB.y, InC.y}), std::min({InA.z, InB.z, InC.z})};
+        triangle.Max = {
+            std::max({InA.x, InB.x, InC.x}), std::max({InA.y, InB.y, InC.y}), std::max({InA.z, InB.z, InC.z})};
+        triangle.Material = InMaterial;
+        Triangles.push_back(triangle);
     }
 
     SurfaceHit SceneCollision::RaycastDown(const Math::Vec3& InOrigin, float InMaxDistance) const noexcept
@@ -79,7 +90,7 @@ namespace Cbl::Demo::Scene
         for (const GroundRegion& Region : GroundRegions)
         {
             if ((InOrigin.x >= Region.MinX) && (InOrigin.x <= Region.MaxX) && (InOrigin.z >= Region.MinZ) &&
-                (InOrigin.z <= Region.MaxZ))
+                (InOrigin.z <= Region.MaxZ) && (InOrigin.y >= Region.Height))
             {
                 Consider(InOrigin.y - Region.Height, Region.Height, Up, Region.Material, SurfaceHitKind::Ground);
             }
@@ -88,26 +99,32 @@ namespace Cbl::Demo::Scene
         for (const Box& Candidate : Boxes)
         {
             if ((InOrigin.x >= Candidate.Min.x) && (InOrigin.x <= Candidate.Max.x) && (InOrigin.z >= Candidate.Min.z) &&
-                (InOrigin.z <= Candidate.Max.z))
+                (InOrigin.z <= Candidate.Max.z) && (InOrigin.y >= Candidate.Max.y))
             {
                 Consider(InOrigin.y - Candidate.Max.y, Candidate.Max.y, Up, Candidate.Material, SurfaceHitKind::Box);
             }
         }
 
         // 可承载三角面（真正倾斜的楔形盒）：只取朝上的面，命中点在其 XZ 投影内才算。
+        // 场景里坡体的侧墙/端墙同样是三角形；先按缓存包围盒粗筛，课程地形每 tick 的
+        // 数百次预测射线不会再把 60+ 个三角形全部送进重心坐标。
         for (const Triangle& Candidate : Triangles)
         {
-            const Math::Vec3 normal{glm::cross(Candidate.B - Candidate.A, Candidate.C - Candidate.A)};
-            if (!(normal.y > 0.0F))
+            if (!(Candidate.Normal.y > 0.0F))
             {
                 continue;
             }
-            const float denominator{-normal.y};
+            if ((InOrigin.x < Candidate.Min.x) || (InOrigin.x > Candidate.Max.x) || (InOrigin.z < Candidate.Min.z) ||
+                (InOrigin.z > Candidate.Max.z) || (InOrigin.y < Candidate.Min.y))
+            {
+                continue;
+            }
+            const float denominator{-Candidate.Normal.y};
             if (!(std::fabs(denominator) > 1.0e-9F))
             {
                 continue;
             }
-            const float distance{glm::dot(Candidate.A - InOrigin, normal) / denominator};
+            const float distance{glm::dot(Candidate.A - InOrigin, Candidate.Normal) / denominator};
             const float height{InOrigin.y - distance};
             const float px{InOrigin.x};
             const float pz{InOrigin.z};
@@ -123,7 +140,11 @@ namespace Cbl::Demo::Scene
             {
                 continue;
             }
-            Consider(distance, height, Math::SafeNormalize(normal, Up), Candidate.Material, SurfaceHitKind::Triangle);
+            Consider(distance,
+                     height,
+                     Math::SafeNormalize(Candidate.Normal, Up),
+                     Candidate.Material,
+                     SurfaceHitKind::Triangle);
         }
 
         return Best;

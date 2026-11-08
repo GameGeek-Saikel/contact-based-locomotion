@@ -315,6 +315,36 @@ namespace Cbl::Anim
         return true;
     }
 
+    bool MotionRuntime::MaySearchThisTick(const MotionQuery& InQuery, float InDeltaSeconds) const noexcept
+    {
+        if (!Initialized || !DatabaseValid)
+        {
+            return false;
+        }
+        const float delta{Clamp(InDeltaSeconds, 0.0F, 0.1F)};
+        if (!(delta > 0.0F) || !QueryIsFinite(InQuery))
+        {
+            return false;
+        }
+        // Teleport/Reset 在 Tick 开头清冷却与过渡；保守地让宿主重建一次完整查询。
+        if ((InQuery.Flags & (MotionQueryFlagTeleport | MotionQueryFlagReset)) != 0U)
+        {
+            return true;
+        }
+        if (BlendActive || (Config.LodLevel >= 2U) || IsContinuousLocomotionActive(InQuery))
+        {
+            return false;
+        }
+        // Tick 在判定前先自减冷却，再把 delta 加进累加器；这里模拟同一步。
+        const std::uint32_t cooldown{(SearchCooldown > 0U) ? (SearchCooldown - 1U) : 0U};
+        if (cooldown != 0U)
+        {
+            return false;
+        }
+        const float searchPeriod{1.0F / std::max(Config.SearchRateHz, 1.0F)};
+        return (SearchAccumulator + delta) >= searchPeriod;
+    }
+
     const MotionFrame* MotionRuntime::CurrentFrame() const noexcept
     {
         return Database.GetFrame(CurrentFrameIndex);

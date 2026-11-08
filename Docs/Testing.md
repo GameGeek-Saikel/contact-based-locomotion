@@ -8,7 +8,7 @@ Cbl 与 Demo 的测试命令、目标与验收来源。
 Build\cbl.bat -Task test
 ~~~
 
-当前全量 576 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
+当前全量 577 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
 
 CMake：
 

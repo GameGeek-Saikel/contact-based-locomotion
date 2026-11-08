@@ -48,6 +48,15 @@ namespace Cbl::Anim
         /** 当前片段/查询是否应走 Walk 或 Run/Jog 连续方向混合。 */
         [[nodiscard]] bool IsContinuousLocomotionActive(const MotionQuery& InQuery) const noexcept;
 
+        /**
+         * @brief 保守预测下一次 Tick 是否真的会执行搜索。
+         *
+         * 返回 false 时 Tick 一定不会搜索，因此宿主可以跳过支撑面/环境代理/轨迹预测等
+         * 昂贵查询数据的构建。返回 true 只表示“可能搜索”：转向/选择锁等跳过条件仍由
+         * Tick 内部决定，宿主按 true 构建只会多算，不会拿旧数据搜索。
+         */
+        [[nodiscard]] bool MaySearchThisTick(const MotionQuery& InQuery, float InDeltaSeconds) const noexcept;
+
         /** 以固定物理步推进；InQuery 的支撑面必须已转换到模型空间。 */
         void Tick(const MotionQuery& InQuery, float InDeltaSeconds) noexcept;
 
