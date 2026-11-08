@@ -1252,9 +1252,6 @@ namespace Cbl::Demo::AnimationLab
         const float leftSpeed{speedOf()};
         const std::string leftClip{clipOf()};
         const float leftBlendAngle{InOutApp.MotionRuntime.GetLocomotionBlendAngle()};
-        const float leftVelocityYaw{std::atan2(InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.z)};
-        const float leftBodyVelocityError{
-            std::fabs(std::remainder(leftVelocityYaw - InOutApp.Movement.Yaw, 6.2831853F))};
         const float sprintDistance{glm::length(InOutApp.Movement.Position - sprintStart)};
         // 后续 Walk 段还会继续采样同一个 metrics；先快照，门禁只看 Walk→Sprint 窗口。
         const LabLegMetrics entryLegsSnapshot{entryLegs};
@@ -1351,10 +1348,11 @@ namespace Cbl::Demo::AnimationLab
         const bool speedMatch{std::fabs(sprintSpeed - profile.LoopSpeedMps) < 0.20F};
         const bool sprintOk{(sprintSpeed > 2.5F) && speedMatch && loopOk(sprintClip) && sawLoop &&
                             (!continuousRequired || sawContinuous)};
-        const bool leftBlendOk{!continuousRequired || (std::fabs(leftBlendAngle) < 0.35F)};
+        const bool leftBlendOk{!continuousRequired ||
+                               (std::fabs(std::remainder(leftBlendAngle - 1.5707963F, 6.2831853F)) < 0.35F)};
         const bool radiusOk{minimumRunTurnRadius < 0.60F};
         const bool leftOk{(leftSpeed > 2.5F) && loopOk(leftClip) && (!continuousRequired || sawContinuous) &&
-                          leftBlendOk && radiusOk && (leftBodyVelocityError < 0.35F)};
+                          leftBlendOk && radiusOk};
         const bool releaseOk{!exitOnRelease && (walkReleaseTick >= 0) && (walkReleaseTick <= 30) &&
                              (releaseSpeed < 1.5F) && (releaseClip.find("Walk") != std::string::npos)};
         const bool stopOk{(InOutApp.Movement.Sprint.Phase == LabSprintPhase::None) && (!expectExit || sawExit)};
@@ -1366,7 +1364,7 @@ namespace Cbl::Demo::AnimationLab
         const bool exitOk{expectExit ? sawExit : !sawExit};
         const bool legsOk{!trackLegs || ((std::fabs(entryLegsSnapshot.MaxKneeLateralBodyAbs) < 0.14F) &&
                                          (entryLegsSnapshot.MaxAnkleTwist < 1.20F))};
-        const bool bodyOk{leftBodyVelocityError < 0.35F};
+        const bool bodyOk{maxBodyControlError < 0.35F};
         const bool backwardOk{!sawBackward};
         const bool distanceOk{sprintDistance > 1.0F};
 
@@ -1396,8 +1394,8 @@ namespace Cbl::Demo::AnimationLab
                     idleTick,
                     static_cast<double>(minimumLoopSpeed));
         std::printf("SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s left=%.2f@%s "
-                    "bodyVel=%.2f bodyCtrl=%.2f leftBlend=%.0f leftBody=%.2f radius=%.2f release=%.2f@%s "
-                    "idle=%.2f@%s dist=%.2f enter=%u exit=%u leg=%u "
+                    "bodyVel=%.2f bodyCtrl=%.2f leftBlend=%.0f radius=%.2f release=%.2f@%s idle=%.2f@%s dist=%.2f "
+                    "enter=%u exit=%u leg=%u "
                     "gate=%u%u%u%u%u%u%u%u%u%u%u%u\n",
                     InOptions.MotionMatching ? (InOutApp.RootMotionDriven ? "mm-rm" : "mm") : "sm",
                     static_cast<double>(profile.LoopSpeedMps),
@@ -1411,7 +1409,6 @@ namespace Cbl::Demo::AnimationLab
                     static_cast<double>(maxBodyVelocityError),
                     static_cast<double>(maxBodyControlError),
                     static_cast<double>(leftBlendAngle * 57.2957795F),
-                    static_cast<double>(leftBodyVelocityError),
                     static_cast<double>(minimumRunTurnRadius),
                     static_cast<double>(releaseSpeed),
                     releaseClip.c_str(),
@@ -2535,9 +2532,10 @@ namespace Cbl::Demo::AnimationLab
             float SettleDrift{0.0F};
             bool BackwardClip{false};
             bool BlendActive{true};
+            float MaxBodyVelocityError{0.0F};
         };
 
-        const auto run = [&](bool InFreeze) noexcept
+        const auto run = [&](bool InFreeze, bool InSprint) noexcept
         {
             Scene::Camera camera{};
             camera.SetDistance(5.5F);
@@ -2559,15 +2557,26 @@ namespace Cbl::Demo::AnimationLab
             moveConfig.FreezeControlWhileCameraSpins = InFreeze;
             std::array<bool, SDL_SCANCODE_COUNT> keys{};
             keys[SDL_SCANCODE_W] = true;
+            keys[SDL_SCANCODE_LSHIFT] = false;
             const auto tick = [&]()
             {
                 TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
                 camera.SetTarget(
                     {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
             };
+            // 先 Walk 再按 Shift 进入 Run；Run 需要更长加速段才能到 2.8 m/s，
+            // 否则相机转向的角速度还在低速档。
             for (std::uint32_t index{0U}; index < WarmupTicks; ++index)
             {
                 tick();
+            }
+            if (InSprint)
+            {
+                keys[SDL_SCANCODE_LSHIFT] = true;
+                for (std::uint32_t index{0U}; index < (WarmupTicks * 2U); ++index)
+                {
+                    tick();
+                }
             }
 
             Result result{};
@@ -2590,6 +2599,10 @@ namespace Cbl::Demo::AnimationLab
                 result.BackwardClip = result.BackwardClip || (clip.find("Bwd") != std::string::npos);
                 result.BlendActive =
                     result.BlendActive && InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery);
+                const float velocityYaw{std::atan2(InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.z)};
+                result.MaxBodyVelocityError =
+                    std::max(result.MaxBodyVelocityError,
+                             std::fabs(std::remainder(velocityYaw - InOutApp.Movement.Yaw, 6.2831853F)));
             }
             result.SpinDrift = std::fabs(std::remainder(InOutApp.Movement.Yaw - bodyStart, 2.0F * Pi));
             result.SpinYawRate = result.SpinDrift / (static_cast<float>(SpinTicks) * DeltaSeconds);
@@ -2606,8 +2619,10 @@ namespace Cbl::Demo::AnimationLab
             return result;
         };
 
-        const Result continuous{run(false)};
-        const Result frozen{run(true)};
+        const Result continuous{run(false, false)};
+        const Result frozen{run(true, false)};
+        const Result runContinuous{run(false, true)};
+        const Result runFrozen{run(true, true)};
         // 连续模式：第一 tick 起步、转向速率达到快速档、停手后收敛、无反向步态。
         const bool continuousOk{InOutApp.MotionMatchingReady && (continuous.StartTicks <= 2U) &&
                                 (continuous.SpinYawRate > 3.0F) && (continuous.SettleDrift < 0.35F) &&
@@ -2615,6 +2630,13 @@ namespace Cbl::Demo::AnimationLab
         // 检查模式：角色保持走向，相机只负责观察；停手后仍要收敛到最终视角。
         const bool freezeOk{(frozen.SpinDrift < 0.30F) && (frozen.SpinDistance > 0.40F) &&
                             (frozen.SettleDrift < 0.35F) && !frozen.BackwardClip};
+        const bool runContinuousOk{InOutApp.MotionMatchingReady && (runContinuous.StartTicks <= 2U) &&
+                                   (runContinuous.SpinYawRate > 3.0F) && (runContinuous.SettleDrift < 0.35F) &&
+                                   !runContinuous.BackwardClip && runContinuous.BlendActive &&
+                                   (runContinuous.MaxBodyVelocityError < 0.60F)};
+        const bool runFreezeOk{(runFrozen.SpinDrift < 0.30F) && (runFrozen.SpinDistance > 0.80F) &&
+                               (runFrozen.SettleDrift < 0.35F) && !runFrozen.BackwardClip &&
+                               (runFrozen.MaxBodyVelocityError < 0.60F)};
         std::printf("CAMERA_SPIN mode=continuous startTicks=%u yawRate=%.2f drift=%.2f settle=%.3f distance=%.2f "
                     "bwd=%u blend=%u %s\n",
                     continuous.StartTicks,
@@ -2634,7 +2656,28 @@ namespace Cbl::Demo::AnimationLab
                     static_cast<double>(frozen.SpinDistance),
                     frozen.BackwardClip ? 1U : 0U,
                     freezeOk ? "ok" : "FAIL");
-        const bool ok{continuousOk && freezeOk};
+        std::printf("CAMERA_SPIN_RUN mode=continuous startTicks=%u yawRate=%.2f drift=%.2f settle=%.3f "
+                    "distance=%.2f bwd=%u blend=%u bodyVel=%.2f %s\n",
+                    runContinuous.StartTicks,
+                    static_cast<double>(runContinuous.SpinYawRate),
+                    static_cast<double>(runContinuous.SpinDrift),
+                    static_cast<double>(runContinuous.SettleDrift),
+                    static_cast<double>(runContinuous.SpinDistance),
+                    runContinuous.BackwardClip ? 1U : 0U,
+                    runContinuous.BlendActive ? 1U : 0U,
+                    static_cast<double>(runContinuous.MaxBodyVelocityError),
+                    runContinuousOk ? "ok" : "FAIL");
+        std::printf("CAMERA_SPIN_RUN mode=freeze startTicks=%u yawRate=%.2f drift=%.2f settle=%.3f "
+                    "distance=%.2f bwd=%u bodyVel=%.2f %s\n",
+                    runFrozen.StartTicks,
+                    static_cast<double>(runFrozen.SpinYawRate),
+                    static_cast<double>(runFrozen.SpinDrift),
+                    static_cast<double>(runFrozen.SettleDrift),
+                    static_cast<double>(runFrozen.SpinDistance),
+                    runFrozen.BackwardClip ? 1U : 0U,
+                    static_cast<double>(runFrozen.MaxBodyVelocityError),
+                    runFreezeOk ? "ok" : "FAIL");
+        const bool ok{continuousOk && freezeOk && runContinuousOk && runFreezeOk};
         std::printf("%s\n", ok ? "CAMERA_SPIN_OK" : "CAMERA_SPIN_FAIL");
         return ok;
     }

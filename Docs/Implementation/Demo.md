@@ -130,7 +130,7 @@ Build\out\dev\Demo\CBLDemo.exe --hidden --fixed-dt 0.0166667 --spawn 10,0 --grou
 
 - `--mm` 时 Demo 从 UAL1 采样骨架/片段构建 `Anim::MotionDatabase`，由 `MotionRuntime` 做 30 Hz 搜索与 60 Hz 姿态求值，最终 local pose 经 `AnimationPlayer::ApplyLocalTransforms` 写回。
 - 查询轨迹 6 段 0.2–1.2 s；动画 Lab 用 `Animation/Trajectory.*` 做障碍截断/贴墙预测，集成模式仍是线性预测（只跟随数据库采样时刻）。
-- 动画 Lab 的 Shift+移动 是**奔跑**：UAL 的 8 个 Jog 循环手动绑定为 Run，并走连续 8 向混合；Run 默认身体朝移动方向（O3DE target facing），A/D 是转弯，8 向混合负责转向过渡；`RunFaceMovement=false` 才锁控制帧做横移。Run/Jog 的起止片段存在就播放；UAL 没有 Jog 起止，因此只有循环 + 加速斜坡。Sprint 动画已从 Lab 的数据库/播放路径移除，源 GLB 不删。宿主给查询填 `RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset`，Loop 段不锁单片段，方向循环都参与；`MotionQueryFlagRun` 标记 Run 混合，避免回 Walk 后残留。松 Shift 但仍移动直接回 Walk；全停时才播放 Run Stop。`--rm` 下奔跑改走输入积分（RM 根速度与步幅不符），Walk/Turn 继续消费根位移。
+- 动画 Lab 的 Shift+移动 是**奔跑**：UAL 的 8 个 Jog 循环手动绑定为 Run，并走连续 8 向混合；身体跟控制帧，速度方向相对身体取 8 向权重。Run/Jog 的起止片段存在就播放；UAL 没有 Jog 起止，因此只有循环 + 加速斜坡。Sprint 动画已从 Lab 的数据库/播放路径移除，源 GLB 不删。宿主给查询填 `RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset`，Loop 段不锁单片段，方向循环都参与；`MotionQueryFlagRun` 标记 Run 混合，避免回 Walk 后残留。松 Shift 但仍移动直接回 Walk；全停时才播放 Run Stop。`--rm` 下奔跑改走输入积分（RM 根速度与步幅不符），Walk/Turn 继续消费根位移。
 - `--no-mm` 保留 legacy 步态切换与 `ApplyPoseReturn`；两条路径共用探针、内核与渲染。
 - 默认 `--camera-relative`：移动基底取角色/相机前向，W 沿角色面朝方向，A/D/S 为相对该方向的侧移/后退；`--world-relative` 可回退地图绝对轴。Camera-relative 只在 MM 开启时生效，`--no-mm` 自动回到 legacy 世界基底。
 - 根骨偏移 / 脚锁在 MM 路径由 `GroundRebase` / `FootLockSolver` 承担；legacy 路径保留原反馈逻辑。

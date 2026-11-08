@@ -287,7 +287,7 @@ namespace Cbl::Demo::AnimationLab
         // 90°/135° 以内的转向弯，接近 180° 的 S 后撤保持直线。
         prediction.PositionBias = 2.0F;
         // 与 O3DE TrajectoryQuery 一致：未来轨迹是朝目标方向弯的指数曲线，不是
-        // 固定角速度的圆弧。Run 也走这条曲线，避免高速转向被画成绕角色旋转的弧。
+        // 固定角速度的圆弧；大范围相机转向也走同一条曲线。
         prediction.MaxCurveAngleRadians = 2.0943951F;
         prediction.GroundProbe = ProbeTrajectoryGround;
         prediction.GroundUserData = &InCollision;
@@ -405,8 +405,9 @@ namespace Cbl::Demo::AnimationLab
         }
         if (sprintActive)
         {
-            // 身体与速度共用 Run 的半径换算角速度，保持轨迹弯曲与身体一致。
-            turnRateRadPerSec = std::min(turnRateRadPerSec, EvaluateRunTurnRate(InConfig, movingSpeed));
+            // 大范围相机转向：身体也走 Run 的半径换算角速度，不再被 Walk 的 6 rad/s
+            // 快速档截断；A/D 的 8 向横移不改变控制帧，所以身体仍不会跟着侧移转。
+            turnRateRadPerSec = EvaluateRunTurnRate(InConfig, movingSpeed);
         }
         else if (InOutApp.Movement.HasMoveInput || (movingSpeed >= 0.20F))
         {

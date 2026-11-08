@@ -277,8 +277,9 @@ namespace Cbl::Demo::AnimationLab
             }
         }
 
-        const float turnRate{sprintActive ? std::min(SmoothTurnRateRadPerSec, EvaluateRunTurnRate(InConfig, speed))
-                                          : SmoothTurnRateRadPerSec};
+        // Run 的大范围相机转向：身体和控制帧按同一 Run 角速度追，不再被 6 rad/s
+        // 快速档卡住；A/D 仍是 8 向横移，控制帧不动时身体也不会转。
+        const float turnRate{sprintActive ? EvaluateRunTurnRate(InConfig, speed) : SmoothTurnRateRadPerSec};
         const float previousYaw{InOutApp.Movement.Yaw};
         InOutApp.Movement.Yaw = ApproachAngle(InOutApp.Movement.Yaw, desiredYaw, turnRate * InDeltaSeconds);
         InOutApp.Movement.YawRate =

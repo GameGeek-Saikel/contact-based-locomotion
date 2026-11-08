@@ -352,7 +352,13 @@ namespace Cbl::Demo::AnimationLab
             return;
         }
         const float error{std::remainder(viewYaw - InOutState.ControlYaw, 6.2831853F)};
-        const float rate{InMoving ? EvaluateMovingTurnRate(InConfig, error) : 8.0F};
+        const float speed{std::sqrt((InOutState.Velocity.x * InOutState.Velocity.x) +
+                                    (InOutState.Velocity.z * InOutState.Velocity.z))};
+        // Walk 仍按 2.5/6 rad/s 分档；Run 的大范围相机转向用 Run 自己的半径角速度，
+        // 否则控制帧只有 6 rad/s，身体/速度再快也只能跟着 6 画大弧。
+        const float movingRate{InOutState.Sprint.Active() ? EvaluateRunTurnRate(InConfig, speed)
+                                                          : EvaluateMovingTurnRate(InConfig, error)};
+        const float rate{InMoving ? movingRate : 8.0F};
         InOutState.ControlYaw = ApproachAngle(InOutState.ControlYaw, viewYaw, rate * deltaSeconds);
     }
 
@@ -479,7 +485,6 @@ namespace Cbl::Demo::AnimationLab
         const bool keyS{InKeys[SDL_SCANCODE_S]};
         const bool keyD{InKeys[SDL_SCANCODE_D]};
         const bool sprintHeld{InKeys[SDL_SCANCODE_LSHIFT] || InKeys[SDL_SCANCODE_RSHIFT]};
-        InOutState.RunFaceMovement = InConfig.RunFaceMovement;
         if (keyW && !InOutState.PrevW)
         {
             InOutState.ForwardKey = 1;
