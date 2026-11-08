@@ -1282,6 +1282,14 @@ namespace Cbl::Demo::AnimationLab
         const bool walkOk{(walkSpeed > 1.0F) && (walkSpeed < 1.45F) && (walkClip.find("Walk") != std::string::npos)};
         const auto loopOk = [&profile](const std::string& InClip) noexcept
         {
+            if (profile.GaitTag == Anim::ToMask(Anim::ClipTag::Run))
+            {
+                return InClip.find("Run") != std::string::npos;
+            }
+            if (profile.GaitTag == Anim::ToMask(Anim::ClipTag::Jog))
+            {
+                return InClip.find("Jog") != std::string::npos;
+            }
             if (InClip.find("Sprint") == std::string::npos)
             {
                 return false;
@@ -1289,18 +1297,20 @@ namespace Cbl::Demo::AnimationLab
             return profile.UseShield ? (InClip.find("Shield") != std::string::npos)
                                      : (InClip.find("Shield") == std::string::npos);
         };
+        const bool oneShotsEnabled{moveConfig.UseSprintOneShots || profile.PlayOneShots};
+        const bool expectEnter{oneShotsEnabled && profile.HasEnter()};
+        const bool expectExit{oneShotsEnabled && profile.HasExit()};
         const bool sprintOk{(sprintSpeed > 3.4F) && loopOk(sprintClip) && sawLoop};
         const bool leftOk{(leftSpeed > 3.0F) && loopOk(leftClip) && (leftBodyError < 0.30F)};
         const bool releaseOk{!exitOnRelease && (walkReleaseTick >= 0) && (walkReleaseTick <= 30) &&
                              (releaseSpeed < 1.5F) && (releaseClip.find("Walk") != std::string::npos)};
-        const bool stopOk{!sawExit && (InOutApp.Movement.Sprint.Phase == LabSprintPhase::None)};
+        const bool stopOk{(InOutApp.Movement.Sprint.Phase == LabSprintPhase::None) && (!expectExit || sawExit)};
         const bool idleOk{(idleClip.find("Idle") != std::string::npos) &&
                           (idleClip.find("Crouch") == std::string::npos) && (idleSpeed < 0.20F)};
-        // UAL 的 Sprint_Enter/Exit 默认不播：其宽站姿膝横向偏移超过腿型门禁。
-        // 探针要求 Walk→Sprint 直接进 Loop、收跑不进入 Exit，并检查最终膝几何。
-        const bool enterOk{!sawEnter};
-        const bool movingEntryOk{!enterFromWalk};
-        const bool exitOk{!sawExit};
+        // Run/Jog 有 authored 起止时应当播放；UAL Jog 无起止、Sprint 宽站姿默认关闭。
+        const bool enterOk{expectEnter ? sawEnter : !sawEnter};
+        const bool movingEntryOk{expectEnter ? enterFromWalk : !enterFromWalk};
+        const bool exitOk{expectExit ? sawExit : !sawExit};
         const bool legsOk{!trackLegs ||
                           ((entryLegsSnapshot.MaxKneeLateral < 0.12F) && (entryLegsSnapshot.MaxAnkleTwist < 1.20F))};
         const bool bodyOk{maxBodyVelocityError < 0.35F};
@@ -1338,7 +1348,7 @@ namespace Cbl::Demo::AnimationLab
                     "gate=%u%u%u%u%u%u%u%u%u%u%u%u\n",
                     InOptions.MotionMatching ? (InOutApp.RootMotionDriven ? "mm-rm" : "mm") : "sm",
                     static_cast<double>(profile.LoopSpeedMps),
-                    moveConfig.UseSprintOneShots ? 1U : 0U,
+                    oneShotsEnabled ? 1U : 0U,
                     static_cast<double>(walkSpeed),
                     walkClip.c_str(),
                     static_cast<double>(sprintSpeed),

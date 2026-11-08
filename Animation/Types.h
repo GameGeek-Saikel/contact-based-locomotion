@@ -103,6 +103,12 @@ namespace Cbl::Anim
         SprintExit = 1048576U,
         /** UAL2 的盾牌冲刺循环变体；普通冲刺默认不混入。 */
         SprintShield = 2097152U,
+        /** 奔跑（Run/Jog）步态；与 Sprint 分开，宿主可按资产选择。 */
+        Run = 4194304U,
+        /** 奔跑起跑 one-shot（Run_Start/Run_Enter，或 Jog 对应片段）。 */
+        RunEnter = 8388608U,
+        /** 奔跑收跑 one-shot（Run_Stop/Run_End/Run_Exit）。 */
+        RunExit = 16777216U,
     };
 
     [[nodiscard]] constexpr std::uint32_t ToMask(ClipTag InTag) noexcept

@@ -68,6 +68,25 @@ namespace Cbl::Demo::AnimationLab
         {
             set.Idle = InAsset.FindAnimation("Idle");
         }
+        const auto findFirst = [&InAsset](std::initializer_list<const char*> InNames) noexcept -> int32_t
+        {
+            for (const char* name : InNames)
+            {
+                const int32_t clip{InAsset.FindAnimation(name)};
+                if (clip >= 0)
+                {
+                    return clip;
+                }
+            }
+            return -1;
+        };
+        // 资产可能把 Run / Jog / Sprint 分开；Run 优先，Jog 是 UAL 的奔跑循环回退。
+        set.RunLoop = findFirst({"Run_Loop", "Run_Fwd_Loop"});
+        set.RunEnter = findFirst({"Run_Start", "Run_Enter", "Run_Entry"});
+        set.RunExit = findFirst({"Run_Stop", "Run_End", "Run_Exit"});
+        set.JogLoop = findFirst({"Jog_Fwd_Loop", "Jog_Loop"});
+        set.JogEnter = findFirst({"Jog_Start", "Jog_Enter", "Jog_Entry"});
+        set.JogExit = findFirst({"Jog_Stop", "Jog_End", "Jog_Exit"});
         set.Sprint = InAsset.FindAnimation("Sprint_Loop");
         set.SprintEnter = InAsset.FindAnimation("Sprint_Enter");
         set.SprintExit = InAsset.FindAnimation("Sprint_Exit");

@@ -70,6 +70,21 @@ namespace
         {
             tags |= Anim::ToMask(Anim::ClipTag::Sprint);
         }
+        // Run 与 Sprint 在资产里可能分开命名；WallRun/Zombie_Run 不能被当成玩家 Run。
+        const bool runNamed{(InName == "Run") || (InName.rfind("Run_", 0U) == 0U)};
+        const bool jogNamed{InName.rfind("Jog_", 0U) == 0U};
+        if (runNamed)
+        {
+            tags |= Anim::ToMask(Anim::ClipTag::Run);
+        }
+        if ((runNamed || jogNamed) && (has("Start") || has("Enter") || has("Entry")))
+        {
+            tags |= Anim::ToMask(Anim::ClipTag::RunEnter);
+        }
+        if ((runNamed || jogNamed) && (has("Stop") || has("End") || has("Exit")))
+        {
+            tags |= Anim::ToMask(Anim::ClipTag::RunExit);
+        }
         if (has("Shield"))
         {
             tags |= Anim::ToMask(Anim::ClipTag::SprintShield);
@@ -212,9 +227,12 @@ namespace
 
             // 方向变体的合成速度：UAL base 的速度由 MeasureInPlaceSpeed 得到，侧移/后退变体
             // 在部分左右侧可能测得过低；显式给 nominal，保证 DB 覆盖完整的 8 向集合。
-            const float nominalSpeed{Anim::HasTag(base.Tags, Anim::ClipTag::Walk)
-                                         ? 1.0F
-                                         : (Anim::HasTag(base.Tags, Anim::ClipTag::Jog) ? 5.5F : 8.0F)};
+            const float nominalSpeed{
+                Anim::HasTag(base.Tags, Anim::ClipTag::Walk)
+                    ? 1.0F
+                    : ((Anim::HasTag(base.Tags, Anim::ClipTag::Jog) || Anim::HasTag(base.Tags, Anim::ClipTag::Run))
+                           ? 5.5F
+                           : 8.0F)};
 
             Anim::ClipData backward{base};
             backward.Name = base.Name + "_Back";
@@ -376,7 +394,7 @@ namespace Cbl::Demo::Animation
          1.0F},
     };
 
-    /** @brief 原生 one-shot：转身、冲刺进出、蹲伏进出。 */
+    /** @brief 原生 one-shot：转身、Run/Jog 起止、Sprint 进出、蹲伏进出。 */
     struct NativeActionClip
     {
         const char* Name;
@@ -390,6 +408,19 @@ namespace Cbl::Demo::Animation
         {"Turn180_R", Anim::ToMask(Anim::ClipTag::TurnRight) | Anim::ToMask(Anim::ClipTag::Turn180)},
         {"Sprint_Enter", Anim::ToMask(Anim::ClipTag::SprintEnter)},
         {"Sprint_Exit", Anim::ToMask(Anim::ClipTag::SprintExit)},
+        // Run 与 Sprint 资产分开时的起跑/收跑；缺失时由 ResolveSprintProfile 降级为循环+斜坡。
+        {"Run_Start", 0U},
+        {"Run_Enter", 0U},
+        {"Run_Entry", 0U},
+        {"Run_Stop", 0U},
+        {"Run_End", 0U},
+        {"Run_Exit", 0U},
+        {"Jog_Start", 0U},
+        {"Jog_Enter", 0U},
+        {"Jog_Entry", 0U},
+        {"Jog_Stop", 0U},
+        {"Jog_End", 0U},
+        {"Jog_Exit", 0U},
         {"Crouch_Enter", 0U},
         {"Crouch_Exit", 0U},
     };
@@ -489,6 +520,9 @@ namespace Cbl::Demo::Animation
 
         OutAssets.JointNodes = jointNodes;
         const char* clipNames[] = {"Idle_Loop",
+                                   "Run_Loop",
+                                   "Run_Fwd_Loop",
+                                   "Jog_Loop",
                                    "Sprint_Loop",
                                    "Sprint_Shield_Loop",
                                    "Crouch_Idle_Loop",
@@ -523,9 +557,12 @@ namespace Cbl::Demo::Animation
             clip.Tags = TagsForClip(source.Name) | InExtraTags;
             clip.RootPolicy = Anim::RootMotionPolicy::Auto;
             clip.InPlaceDirection = Anim::Vec3{0.0F, 0.0F, 1.0F};
-            const float nominalSpeed{Anim::HasTag(clip.Tags, Anim::ClipTag::Walk)
-                                         ? 1.0F
-                                         : (Anim::HasTag(clip.Tags, Anim::ClipTag::Jog) ? 5.5F : 8.0F)};
+            const float nominalSpeed{
+                Anim::HasTag(clip.Tags, Anim::ClipTag::Walk)
+                    ? 1.0F
+                    : ((Anim::HasTag(clip.Tags, Anim::ClipTag::Jog) || Anim::HasTag(clip.Tags, Anim::ClipTag::Run))
+                           ? 5.5F
+                           : 8.0F)};
             const std::string name{InClipName};
             if (Anim::HasTag(InExtraTags, Anim::ClipTag::Backward))
             {
@@ -622,7 +659,7 @@ namespace Cbl::Demo::Animation
             }
         }
 
-        // 原生 one-shot：转身、冲刺进出、蹲伏进出。它们没有水平根方向，
+        // 原生 one-shot：转身、Run/Jog 起止、Sprint 进出、蹲伏进出。它们没有水平根方向，
         // 由动作本身的 root rotation 提供转向。
         for (const NativeActionClip& spec : NativeActionClips)
         {

@@ -58,7 +58,7 @@ Demo/
 | `Lab/LabMetrics.h` | 关节步长、种植脚、腿部几何指标（仅探针使用，内联采样） |
 | `Lab/LabMovement.cpp` | 输入积分、水平碰撞、地面吸附、出生点落地 |
 | `Lab/LabAnimation.cpp` | 片段选择、`--no-mm` 状态机、面向控制、pivot 软锁 |
-| `Lab/LabSprint.cpp` | 冲刺片段解析、阶段切换、查询标签、RM 冲刺兼容 |
+| `Lab/LabSprint.cpp` | 奔跑/冲刺片段解析（Run→Jog→Sprint）、阶段切换、查询标签、RM 兼容 |
 | `Lab/LabQuery.cpp` | `MotionQuery` 组装、轨迹预测、Motion Matching 逐 tick 推进 |
 | `Lab/LabProbes*.cpp` | 无窗口探针；统一 `bool(LabApp&, const Options&)` 签名 |
 | `Lab/LabRecording.cpp` | 流式 CSV、回放与自检；摘要按 tick 增量统计 |

@@ -160,8 +160,8 @@ namespace Cbl::Demo::AnimationLab
                         "  --stop-probe\n"
                         "  --start-probe\n"
                         "  --transition-probe\n"
-                        "  --sprint-probe (W walk -> Shift+W / Shift+A sprint -> release Shift/W)\n"
-                        "  --sprint-shield (use UAL2 Sprint_Shield_Loop as the sprint loop)\n"
+                        "  --run-probe / --sprint-probe (W walk -> Shift+W / Shift+A run -> release Shift/W)\n"
+                        "  --sprint-shield (force Sprint assets and use UAL2 Sprint_Shield_Loop)\n"
                         "  --crossfade (compare legacy source/target crossfade)\n"
                         "  --camera-freeze (freeze the control frame during over-speed camera spins; check mode)\n"
                         "  --camera-follow-probe (verify smoothed camera follow on stair steps/deep drops)\n"
@@ -183,7 +183,7 @@ namespace Cbl::Demo::AnimationLab
                         "  --pivot-lock\n"
                         "  --no-pivot-lock\n"
                         "  --auto-walk\n"
-                        "  --auto-sprint (hold W+Shift to inspect Sprint_Enter/Loop)\n"
+                        "  --auto-sprint (hold W+Shift to inspect Run/Jog loop; legacy name)\n"
                         "  --auto-move-turn (hold W and pan the camera to inspect moving turns)\n"
                         "  --auto-spin\n"
                         "  --auto-turn\n"
@@ -284,7 +284,7 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.TransitionProbe = true;
                     continue;
                 }
-                if (std::strcmp(argument, "--sprint-probe") == 0)
+                if ((std::strcmp(argument, "--sprint-probe") == 0) || (std::strcmp(argument, "--run-probe") == 0))
                 {
                     OutOptions.SprintProbe = true;
                     continue;
@@ -788,7 +788,7 @@ namespace Cbl::Demo::AnimationLab
                     }
                 }
             }
-            // 冲刺片段/速度在数据库可用后解析一次；缺失片段在这里统一降级。
+            // 奔跑/冲刺片段与速度在数据库可用后解析一次；缺失片段在这里统一降级。
             ResolveSprintProfile(InOutApp);
             return true;
         }
@@ -799,8 +799,8 @@ namespace Cbl::Demo::AnimationLab
     {
         LabMoveConfig config{};
         config.RootMotionDriven = InApp.RootMotionDriven;
-        // UAL1_RM / UAL2_RM 也包含 Sprint_* 片段，但其根速度与原地步幅不一致；
-        // LoadLab 在 Initialize 前把冲刺帧速度改写为 3.7/0，冲刺位移由输入积分，
+        // UAL1_RM / UAL2_RM 也包含 Run/Jog/Sprint 片段，但其根速度与原地步幅不一致；
+        // LoadLab 在 Initialize 前把步态帧速度改写为 3.7/0，步态位移由输入积分，
         // Walk/Turn 仍消费 RootDelta（见 PrepareSprintDatabaseForRootMotion）。
         config.Sprint = InApp.Sprint;
         config.EnableSprintSteering = true;

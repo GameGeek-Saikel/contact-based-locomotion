@@ -26,10 +26,14 @@ Walk_Bwd_Loop, Walk_Bwd_L_Loop, Walk_Bwd_R_Loop.
 
 The _RM variants have the same names in UAL2_RM.glb.
 
-### Jog - UAL1, 8 directions
+### Jog / Run - UAL1, 8 directions
 
 Jog_Fwd_Loop, Jog_Fwd_L_Loop, Jog_Fwd_R_Loop, Jog_Left_Loop, Jog_Right_Loop,
 Jog_Bwd_Loop, Jog_Bwd_L_Loop, Jog_Bwd_R_Loop.
+
+In CBL, Jog is the **run** fallback: the Lab's Shift gait prefers Run_* assets,
+then Jog_Fwd_Loop. UAL has no Jog start/stop clip, so the Lab uses the loop with
+an acceleration ramp instead of inventing a transition.
 
 Jog_Fwd_LeanL_Loop and Jog_Fwd_LeanR_Loop are lean variants, not extra
 directions. Keep them out of the base 8-way set unless a lean layer is needed.
@@ -39,13 +43,18 @@ directions. Keep them out of the base 8-way set unless a lean layer is needed.
 Crouch_Fwd_Loop, Crouch_Fwd_L_Loop, Crouch_Fwd_R_Loop, Crouch_Left_Loop,
 Crouch_Right_Loop, Crouch_Bwd_Loop, Crouch_Bwd_L_Loop, Crouch_Bwd_R_Loop.
 
-### Sprint - forward only
+### Sprint - forward only, separate from Run
 
 Sprint_Loop, Sprint_Enter, Sprint_Exit. There is no native 8-way Sprint in
 UAL1/UAL2, and CBL intentionally does not synthesize backward or sideways
-sprint. The Animation Lab keeps the authored forward clip and turns the body
-toward the actual velocity at a shared sprint turn rate, so WASD direction
-changes become an arc rather than a Turn90/Turn180 one-shot.
+sprint. Sprint is **not** the default Shift gait; the Lab's Shift state is Run
+(Run_* / Jog). Sprint assets remain available for explicit A/B via
+`--sprint-shield` and for future separate sprint input. If an asset pack
+separates Run and Sprint, the Run_* clips win.
+
+The Animation Lab keeps the authored forward clip and turns the body toward the
+actual velocity at a shared sprint turn rate, so WASD direction changes become
+an arc rather than a Turn90/Turn180 one-shot.
 
 Sprint_Enter and Sprint_Exit are parsed but not played by default: their
 wide start/stop stances put the knee about 0.15 m / 0.38 m laterally, while
@@ -53,6 +62,11 @@ Sprint_Loop stays near 0.006 m. Blending the Enter clip in from Walk produced a
 visible bow-legged pose during the transition. The Lab uses Sprint_Loop with a
 speed ramp over the Enter duration instead; one-shots remain available behind
 `LabMoveConfig::UseSprintOneShots`.
+
+Run assets are resolved independently: `Run_Start` / `Run_Loop` / `Run_Stop`
+(aliases `Run_Enter`, `Run_Entry`, `Run_End`, `Run_Exit`) are played as authored if present.
+A pack may therefore keep Run and Sprint as two separate sets without the Lab
+accidentally using the sprint start/stop for running.
 
 UAL1_RM/UAL2_RM also contain the three Sprint clips, but their baked root speed
 is about 8.25 m/s (Sprint_Loop) versus the in-place stride estimate of 3.66
@@ -100,10 +114,10 @@ merges true RM Turn90/Turn180 clips from `UAL1_RM` / `UAL2_RM`: their root yaw i
 stripped from the pose and applied through `RootYawDelta` at runtime.
 `--rm` switches the primary locomotion to the _RM assets and additionally
 consumes their horizontal root translation (root is stripped from the pose and
-reapplied to the character). Sprint is the exception: the RM Sprint root speed
-(about 8.25 m/s) does not match the in-place stride, so the Lab rewrites the
-Sprint frame speed (3.7 for Loop, 0 for Enter/Exit) and drives sprint position
-from input instead of RootDelta. Walk and Turn keep consuming RM.
+reapplied to the character). Run/Jog/Sprint are the exception: their RM root
+speed does not match the in-place stride, so the Lab rewrites the gait frame
+speed (Run/Jog/Sprint loops to 3.7 m/s, Enter/Exit to 0) and drives the gait
+position from input instead of RootDelta. Walk and Turn keep consuming RM.
 
 MotionAdapter.cpp clip sources:
 
@@ -117,7 +131,8 @@ MotionAdapter.cpp clip sources:
   native eight-way hard cuts.
 - Jog: UAL1 native eight-way.
 - Crouch: UAL1 native eight-way.
-- Sprint: UAL1 forward only (+ Enter/Exit); no eight-way Sprint.
+- Run: Run_* if present, otherwise Jog_Fwd_Loop (UAL1); no UAL Jog start/stop.
+- Sprint: UAL1 forward only (+ Enter/Exit); separate fallback, not the default Shift gait.
 - Base actions: Idle, Jump, Roll, Swim, Crouch idle.
 
 The removed AIAnimationLibrary supplement is not probed by CBLDemo anymore.
