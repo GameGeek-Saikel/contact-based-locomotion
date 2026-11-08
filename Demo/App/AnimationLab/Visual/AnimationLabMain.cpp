@@ -99,8 +99,13 @@ namespace Cbl::Demo::AnimationLab
                                   const Anim::MotionDatabase& InDatabase,
                                   const Anim::TrajectoryPredictionResult& InPrediction) noexcept
         {
-            const Math::Vec3 origin{InQuery.Position.X, InQuery.Position.Y + 0.04F, InQuery.Position.Z};
             const glm::mat3 yawMatrix{glm::mat3_cast(glm::angleAxis(InQuery.Yaw, Math::Vec3{0.0F, 1.0F, 0.0F}))};
+            // 相机在角色正后方时，预测线会与身体重叠；向角色侧面偏移少量，既保持路径形状
+            // 又能看见。只影响调试绘制。
+            constexpr float DebugLateralOffset{0.60F};
+            const Math::Vec3 lateralOffset{yawMatrix * Math::Vec3{DebugLateralOffset, 0.0F, 0.0F}};
+            const Math::Vec3 origin{
+                InQuery.Position.X + lateralOffset.x, InQuery.Position.Y + 0.04F, InQuery.Position.Z + lateralOffset.z};
             // 预测采样带地形高度：斜坡上把线段画在坡面之上，而不是埋进地面。
             const auto toWorld = [&yawMatrix, &origin](float InX, float InZ, float InHeight)
             {
@@ -111,6 +116,21 @@ namespace Cbl::Demo::AnimationLab
             constexpr Math::Vec3 QueryColor{0.15F, 0.85F, 1.0F};
             constexpr Math::Vec3 ContactColor{1.0F, 0.24F, 0.18F};
             Math::Vec3 previous{origin};
+            if (const Anim::MotionFrame* frame{InDatabase.GetFrame(InReport.SelectedFrame)}; frame != nullptr)
+            {
+                constexpr Math::Vec3 CandidateColor{1.0F, 0.72F, 0.12F};
+                previous = origin;
+                for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
+                {
+                    const Math::Vec3 point{toWorld(
+                        frame->Features[(sample * 2U) + 0U], frame->Features[(sample * 2U) + 1U], InQuery.Position.Y)};
+                    InOutDraw.AddArrow(previous, point, CandidateColor, 0.04F);
+                    InOutDraw.AddCross(point, 0.035F, CandidateColor);
+                    previous = point;
+                }
+            }
+            // 先画候选、再画查询：候选轨迹（橙）与蓝色预测线重合时，蓝色必须在上层。
+            previous = origin;
             bool firstContactDrawn{false};
             for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
             {
@@ -129,20 +149,6 @@ namespace Cbl::Demo::AnimationLab
                     firstContactDrawn = true;
                 }
                 previous = point;
-            }
-
-            if (const Anim::MotionFrame* frame{InDatabase.GetFrame(InReport.SelectedFrame)}; frame != nullptr)
-            {
-                constexpr Math::Vec3 CandidateColor{1.0F, 0.72F, 0.12F};
-                previous = origin;
-                for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
-                {
-                    const Math::Vec3 point{toWorld(
-                        frame->Features[(sample * 2U) + 0U], frame->Features[(sample * 2U) + 1U], InQuery.Position.Y)};
-                    InOutDraw.AddArrow(previous, point, CandidateColor, 0.04F);
-                    InOutDraw.AddCross(point, 0.035F, CandidateColor);
-                    previous = point;
-                }
             }
         }
 
