@@ -6,8 +6,8 @@
  * @file LabSprint.cpp
  * @brief 动画 Lab 的奔跑/冲刺步态：片段解析、阶段切换、查询标签与速度朝向。
  *
- * 优先 Run_*（Run_Start/Run_Loop/Run_Stop），其次 Jog 循环，最后回退 Sprint。
- * MM 与 --no-mm 状态机只消费同一份 LabSprintProfile / LabSprintState，避免
+ * 优先 Run_*（Run_Start/Run_Loop/Run_Stop），其次 UAL 的 8 向 Jog 循环；
+ * Sprint 动画不再进入 Lab。MM 与 --no-mm 状态机只消费同一份 Profile/State，避免
  * 两边各写一套时长与标签规则。内部仍沿用 Sprint 命名以兼容现有探针/录制。
  */
 
@@ -21,9 +21,6 @@ namespace Cbl::Demo::AnimationLab
 {
     namespace
     {
-        /** Sprint_Exit 的制动段上限；UAL 的片段在约 0.47 s 后保持静止。 */
-        constexpr float MaxStopSeconds{0.55F};
-
         [[nodiscard]] float ClipDuration(const LabApp& InApp, std::int32_t InClip) noexcept
         {
             if ((InClip < 0) || (static_cast<std::size_t>(InClip) >= InApp.Asset.Animations.size()))
@@ -130,10 +127,9 @@ namespace Cbl::Demo::AnimationLab
 
     void PrepareSprintDatabaseForRootMotion(Anim::MotionDatabase& InOutDatabase) noexcept
     {
-        constexpr float GaitSpeedMps{3.7F};
+        constexpr float GaitSpeedMps{5.5F};
         bool patched{false};
-        const std::uint32_t gaitTags{Anim::ToMask(Anim::ClipTag::Run) | Anim::ToMask(Anim::ClipTag::Jog) |
-                                     Anim::ToMask(Anim::ClipTag::Sprint)};
+        const std::uint32_t gaitTags{Anim::ToMask(Anim::ClipTag::Run) | Anim::ToMask(Anim::ClipTag::Jog)};
         for (Anim::ClipInfo& info : InOutDatabase.Clips)
         {
             if ((info.Tags & gaitTags) == 0U)
@@ -163,13 +159,9 @@ namespace Cbl::Demo::AnimationLab
         LabSprintProfile profile{};
         const LabAnimationSet& animations{InOutApp.Animations};
 
-        // Run 优先；UAL 没有 Run 资产时用 Jog 循环作为奔跑，Sprint 只作最后回退。
-        // --sprint-shield 是显式测试 Sprint 资产的开关，不能让 Run/Jog 悄悄覆盖它。
-        const bool hasSprint{(animations.Sprint >= 0) || (animations.SprintShield >= 0)};
-        const bool preferSprint{InOutApp.Settings.SprintShield && hasSprint};
-        const bool useRun{!preferSprint && (animations.RunLoop >= 0)};
-        const bool useJog{!preferSprint && !useRun && (animations.JogLoop >= 0)};
-        const bool useSprint{preferSprint || (!useRun && !useJog && hasSprint)};
+        // Sprint 已移除：Run 优先；UAL 没有 Run 资产时用 Jog 循环作为奔跑。
+        const bool useRun{animations.RunLoop >= 0};
+        const bool useJog{!useRun && (animations.JogLoop >= 0)};
         if (useRun)
         {
             profile.LoopClip = animations.RunLoop;
@@ -190,48 +182,13 @@ namespace Cbl::Demo::AnimationLab
             profile.ExitTag = Anim::ToMask(Anim::ClipTag::RunExit);
             profile.EnterMaxEntrySpeedMps = 1.5F;
         }
-        else if (useSprint)
-        {
-            const bool hasRegular{animations.Sprint >= 0};
-            const bool hasShield{animations.SprintShield >= 0};
-            const bool requestShield{InOutApp.Settings.SprintShield};
-            if (requestShield && !hasShield)
-            {
-                std::fprintf(stderr,
-                             "animation lab: --sprint-shield 指定但资产缺少 Sprint_Shield_Loop；回退 Sprint_Loop\n");
-            }
-            if (hasRegular && (!requestShield || !hasShield))
-            {
-                profile.LoopClip = animations.Sprint;
-                profile.UseShield = false;
-            }
-            else
-            {
-                profile.LoopClip = animations.SprintShield;
-                profile.UseShield = true;
-                if (!requestShield)
-                {
-                    std::fprintf(stderr, "animation lab: 资产缺少 Sprint_Loop；自动使用 UAL2 Sprint_Shield_Loop\n");
-                }
-            }
-            profile.EnterClip = animations.SprintEnter;
-            profile.ExitClip = animations.SprintExit;
-            profile.GaitTag = Anim::ToMask(Anim::ClipTag::Sprint);
-            profile.EnterTag = Anim::ToMask(Anim::ClipTag::SprintEnter);
-            profile.ExitTag = Anim::ToMask(Anim::ClipTag::SprintExit);
-            profile.EnterMaxEntrySpeedMps = 0.35F;
-        }
 
         profile.Enabled = profile.LoopClip >= 0;
         profile.EnterClip = (ClipDuration(InOutApp, profile.EnterClip) > 0.0F) ? profile.EnterClip : -1;
         profile.ExitClip = (ClipDuration(InOutApp, profile.ExitClip) > 0.0F) ? profile.ExitClip : -1;
         profile.EnterSeconds = ClipDuration(InOutApp, profile.EnterClip);
         profile.ExitSeconds = ClipDuration(InOutApp, profile.ExitClip);
-        // Sprint_Exit 后 1.2 s 是静止保持；Run/Jog 的 Stop 若存在则按整段播放。
-        profile.StopSeconds = (profile.ExitSeconds > 0.0F) ? (profile.GaitTag == Anim::ToMask(Anim::ClipTag::Sprint)
-                                                                  ? std::min(profile.ExitSeconds, MaxStopSeconds)
-                                                                  : profile.ExitSeconds)
-                                                           : 0.0F;
+        profile.StopSeconds = profile.ExitSeconds;
         profile.PlayOneShots = (useRun || useJog) && (profile.HasEnter() || profile.HasExit());
         profile.LoopSpeedMps = 3.7F;
 
@@ -263,7 +220,7 @@ namespace Cbl::Demo::AnimationLab
 
         if (!profile.Enabled)
         {
-            std::fprintf(stderr, "animation lab: 资产缺少 Run/Jog/Sprint 循环；Shift 将保持步行\n");
+            std::fprintf(stderr, "animation lab: 资产缺少 Run/Jog 循环；Shift 将保持步行\n");
         }
         InOutApp.Sprint = profile;
     }
@@ -286,8 +243,7 @@ namespace Cbl::Demo::AnimationLab
         {
             if ((sprint.Phase == LabSprintPhase::None) || (sprint.Phase == LabSprintPhase::Exit))
             {
-                // Run/Jog 资产提供起跑片段时从 Walk 也能播；Sprint 仍只在低速静止起步
-                // 时播（UAL 的 Sprint_Enter 宽站姿不适合从 Walk 混入）。
+                // Run/Jog 资产提供起跑片段时从 Walk 也能播；没有起跑片段时直接进 Loop。
                 const bool useOneShots{InConfig.UseSprintOneShots || InConfig.Sprint.PlayOneShots};
                 const bool useEnter{useOneShots && InConfig.Sprint.HasEnter() &&
                                     (InCurrentSpeedMps <= InConfig.Sprint.EnterMaxEntrySpeedMps)};
@@ -298,8 +254,7 @@ namespace Cbl::Demo::AnimationLab
 
         if ((sprint.Phase == LabSprintPhase::Enter) || (sprint.Phase == LabSprintPhase::Loop))
         {
-            // 松 Shift 但仍按着方向键：直接回 Walk。Run/Jog 的 Stop 片段只在完整停下时
-            // 播放；Sprint_Exit 还带 1.2 s 静止保持，默认仍不播。
+            // 松 Shift 但仍按着方向键：直接回 Walk。Run/Jog 的 Stop 片段只在完整停下时播放。
             const bool useOneShots{InConfig.UseSprintOneShots || InConfig.Sprint.PlayOneShots};
             const bool canBrake{useOneShots && InConfig.Sprint.HasExit() &&
                                 (InCurrentSpeedMps > (InConfig.MaxSpeedMps * 0.5F))};
@@ -390,27 +345,25 @@ namespace Cbl::Demo::AnimationLab
             return;
         }
         // Exit 阶段没有移动输入，宿主可能已经打了 Idle flag；one-shot 标签必须
-        // 优先于 Idle-only，否则收跑片段永远选不到。
-        InOutQuery.Flags &= ~(Anim::MotionQueryFlagIdle | Anim::MotionQueryFlagLocomotion);
-        InOutQuery.Flags |= Anim::MotionQueryFlagLockSelection;
+        // 优先于 Idle-only，否则收跑片段永远选不到。Loop 保留 locomotion flag，
+        // 否则连续 8 向 Run 层不会激活。
+        InOutQuery.Flags &= ~Anim::MotionQueryFlagIdle;
         switch (InState.Phase)
         {
             case LabSprintPhase::Enter:
+                InOutQuery.Flags &= ~(Anim::MotionQueryFlagLocomotion | Anim::MotionQueryFlagRun);
+                InOutQuery.Flags |= Anim::MotionQueryFlagLockSelection;
                 InOutQuery.RequiredClipTags = InProfile.GaitTag | InProfile.EnterTag;
                 InOutQuery.MaxCandidateFrameOffset = 1U;
                 break;
             case LabSprintPhase::Loop:
+                // Loop 不锁单片段：8 个方向循环都参与搜索/连续混合。
+                InOutQuery.Flags |= Anim::MotionQueryFlagLocomotion | Anim::MotionQueryFlagRun;
                 InOutQuery.RequiredClipTags = InProfile.GaitTag | Anim::ToMask(Anim::ClipTag::Loop);
-                if (InProfile.UseShield)
-                {
-                    InOutQuery.RequiredClipTags |= Anim::ToMask(Anim::ClipTag::SprintShield);
-                }
-                else if (InProfile.GaitTag == Anim::ToMask(Anim::ClipTag::Sprint))
-                {
-                    InOutQuery.ExcludedClipTags = Anim::ToMask(Anim::ClipTag::SprintShield);
-                }
                 break;
             case LabSprintPhase::Exit:
+                InOutQuery.Flags &= ~(Anim::MotionQueryFlagLocomotion | Anim::MotionQueryFlagRun);
+                InOutQuery.Flags |= Anim::MotionQueryFlagLockSelection;
                 InOutQuery.RequiredClipTags = InProfile.GaitTag | InProfile.ExitTag;
                 InOutQuery.MaxCandidateFrameOffset = 1U;
                 break;
@@ -423,27 +376,8 @@ namespace Cbl::Demo::AnimationLab
     {
         const float speed{
             std::sqrt((InState.Velocity.x * InState.Velocity.x) + (InState.Velocity.z * InState.Velocity.z))};
-        if (InState.Sprint.Active())
-        {
-            // 冲刺只锁前向姿态：身体必须对准实际位移方向，而不是相机/意图方向。
-            // 速度高时用速度；起步速度低时用 wish 先把身体转过去；两者都很小时保持。
-            if (speed >= 0.25F)
-            {
-                return std::atan2(InState.Velocity.x, InState.Velocity.z);
-            }
-            const float desiredSquared{(InState.DesiredVelocity.x * InState.DesiredVelocity.x) +
-                                       (InState.DesiredVelocity.z * InState.DesiredVelocity.z)};
-            if (desiredSquared > 1.0e-4F)
-            {
-                return std::atan2(InState.DesiredVelocity.x, InState.DesiredVelocity.z);
-            }
-            if (speed > 0.05F)
-            {
-                return std::atan2(InState.Velocity.x, InState.Velocity.z);
-            }
-            return InState.Yaw;
-        }
-
+        // Run 使用完整 8 向循环：身体跟控制帧（相机方向），速度方向相对身体
+        // 取 8 向权重；不再像单前向 Sprint 那样把身体强行对准速度。
         const bool moving{InState.HasMoveInput || (speed >= 0.20F)};
         return moving ? InState.ControlYaw : InViewYaw;
     }

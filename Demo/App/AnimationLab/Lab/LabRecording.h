@@ -55,8 +55,6 @@ namespace Cbl::Demo::AnimationLab
         bool NoRootMotionTurns{false};
         bool Diagonal{false};
         bool PivotLock{false};
-        /** 冲刺循环是否使用 UAL2 Sprint_Shield_Loop；回放必须沿用。 */
-        bool SprintShield{false};
         LabScene Scene{LabScene::Flat};
         bool Inertialization{true};
         /** 旧日志没有 continuous 键，默认按单片段回放；新日志显式写 0/1。 */

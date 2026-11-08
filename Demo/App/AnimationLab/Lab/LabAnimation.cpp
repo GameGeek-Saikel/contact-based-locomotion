@@ -87,10 +87,6 @@ namespace Cbl::Demo::AnimationLab
         set.JogLoop = findFirst({"Jog_Fwd_Loop", "Jog_Loop"});
         set.JogEnter = findFirst({"Jog_Start", "Jog_Enter", "Jog_Entry"});
         set.JogExit = findFirst({"Jog_Stop", "Jog_End", "Jog_Exit"});
-        set.Sprint = InAsset.FindAnimation("Sprint_Loop");
-        set.SprintEnter = InAsset.FindAnimation("Sprint_Enter");
-        set.SprintExit = InAsset.FindAnimation("Sprint_Exit");
-        set.SprintShield = InAsset.FindAnimation("Sprint_Shield_Loop");
 
         int32_t walkFallback{InAsset.FindAnimation("Walk_Loop")};
         if (walkFallback < 0)
@@ -560,8 +556,8 @@ namespace Cbl::Demo::AnimationLab
         const float viewYaw{ViewYawOf(InCamera)};
         const float speed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
         const bool sprintActive{InOutState.Sprint.Active()};
-        // 移动中跟控制帧；冲刺时跟实际速度方向（正向 Sprint_Loop 要覆盖任意 WASD
-        // 方向）；站立/原地转身才跟原始视角。
+        // 移动中跟控制帧；Run 的 8 向循环相对身体取方向权重，因此身体不能
+        // 强行对准速度；站立/原地转身才跟原始视角。
         const float desiredYaw{ResolveDesiredYaw(InOutState, viewYaw)};
         const float desiredDelta{std::remainder(desiredYaw - InOutState.Yaw, 6.2831853F)};
         const bool stationary{!InOutState.HasMoveInput && (speed < 0.20F)};
@@ -694,8 +690,8 @@ namespace Cbl::Demo::AnimationLab
         // 快速收回，避免叠加成双转（此时 stationary 分支给 0）。
         // 先导方向取“视角 − 身体”的剩余角：身体追控制帧很紧，控制帧−身体的瞬时差很小，
         // 用它会算出几乎没有先导；视角误差才是玩家感知的“还要转多少”。
-        // 冲刺是全身前倾的单片段步态，不再叠加“上半身追视角”的先导，避免
-        // 相机绕到侧面时躯干在冲刺中段持续扭转。
+        // Run 是全身前倾的步态，不再叠加“上半身追视角”的先导，避免
+        // 相机绕到侧面时躯干在奔跑中段持续扭转。
         const float leadSource{sprintActive ? 0.0F
                                : stationary ? desiredDelta
                                             : std::remainder(viewYaw - InOutState.Yaw, 6.2831853F)};

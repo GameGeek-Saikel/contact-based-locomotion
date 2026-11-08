@@ -31,9 +31,10 @@ The _RM variants have the same names in UAL2_RM.glb.
 Jog_Fwd_Loop, Jog_Fwd_L_Loop, Jog_Fwd_R_Loop, Jog_Left_Loop, Jog_Right_Loop,
 Jog_Bwd_Loop, Jog_Bwd_L_Loop, Jog_Bwd_R_Loop.
 
-In CBL, Jog is the **run** fallback: the Lab's Shift gait prefers Run_* assets,
-then Jog_Fwd_Loop. UAL has no Jog start/stop clip, so the Lab uses the loop with
-an acceleration ramp instead of inventing a transition.
+In CBL, Jog **is the run set** for UAL: all eight `Jog_*_Loop` clips are manually
+bound in the Lab's Run blend and Shift uses the continuous 8-way layer. UAL has
+no Jog start/stop clip, so the Lab uses the loops with an acceleration ramp
+instead of inventing a transition.
 
 Jog_Fwd_LeanL_Loop and Jog_Fwd_LeanR_Loop are lean variants, not extra
 directions. Keep them out of the base 8-way set unless a lean layer is needed.
@@ -45,34 +46,26 @@ Crouch_Right_Loop, Crouch_Bwd_Loop, Crouch_Bwd_L_Loop, Crouch_Bwd_R_Loop.
 
 ### Sprint - forward only, separate from Run
 
-Sprint_Loop, Sprint_Enter, Sprint_Exit. There is no native 8-way Sprint in
-UAL1/UAL2, and CBL intentionally does not synthesize backward or sideways
-sprint. Sprint is **not** the default Shift gait; the Lab's Shift state is Run
-(Run_* / Jog). Sprint assets remain available for explicit A/B via
-`--sprint-shield` and for future separate sprint input. If an asset pack
-separates Run and Sprint, the Run_* clips win.
+Sprint_Loop, Sprint_Enter, Sprint_Exit exist in the source library but are
+**removed from Animation Lab's database and playback path**; Shift is Run/Jog.
+There is no native 8-way Sprint, and CBL intentionally does not synthesize
+backward or sideways sprint. The source GLBs are kept because they are shared
+CC0 assets; deleting files is a separate decision.
 
-The Animation Lab keeps the authored forward clip and turns the body toward the
-actual velocity at a shared sprint turn rate, so WASD direction changes become
-an arc rather than a Turn90/Turn180 one-shot.
+The Animation Lab does not load Sprint; its Shift gait is Run/Jog. Do not use
+Sprint_Enter/Sprint_Exit as run transitions: they are sprint assets, not run
+assets.
 
-Sprint_Enter and Sprint_Exit are parsed but not played by default: their
-wide start/stop stances put the knee about 0.15 m / 0.38 m laterally, while
-Sprint_Loop stays near 0.006 m. Blending the Enter clip in from Walk produced a
-visible bow-legged pose during the transition. The Lab uses Sprint_Loop with a
-speed ramp over the Enter duration instead; one-shots remain available behind
-`LabMoveConfig::UseSprintOneShots`.
-
-Run assets are resolved independently: `Run_Start` / `Run_Loop` / `Run_Stop`
-(aliases `Run_Enter`, `Run_Entry`, `Run_End`, `Run_Exit`) are played as authored if present.
-A pack may therefore keep Run and Sprint as two separate sets without the Lab
-accidentally using the sprint start/stop for running.
+Run assets are bound manually, not discovered by name: `Run_Start` /
+`Run_Loop` / `Run_Stop` (aliases `Run_Enter`, `Run_Entry`, `Run_End`,
+`Run_Exit`) are played as authored if present. Duplicate clip names are
+resolved by the explicit binding/source, never by the first name match.
 
 UAL1_RM/UAL2_RM also contain the three Sprint clips, but their baked root speed
-is about 8.25 m/s (Sprint_Loop) versus the in-place stride estimate of 3.66
-m/s. The Lab therefore keeps Walk/Turn on root motion under `--rm` but plays
-Sprint in-place with input-driven movement, so the sprint does not run at
-8 m/s or at 0.45x playback.
+was about 8.25 m/s for Sprint. Sprint is no longer loaded by the Lab. Run/Jog
+keeps Walk/Turn on root motion under `--rm` but plays the Jog loops in-place
+with input-driven movement, so run speed comes from the manual run gait, not
+from the RM root.
 
 ### Zombie - UAL2, 8 directions
 
@@ -108,16 +101,17 @@ start/stop/pivot clips need explicit authoring or native one-shots.
 
 The default character is UAL1.glb. UAL2.glb remains a read-only source library.
 The animation Lab merges UAL2 clips into the UAL1 skeleton at runtime by node name,
-builds a 42-clip Motion Matching database, and runs classic MM. It does not write
+builds the Motion Matching database (Sprint clips are not loaded), and runs classic MM. It does not write
 a supplement asset. By default the Lab uses in-place UAL1/UAL2 locomotion and
 merges true RM Turn90/Turn180 clips from `UAL1_RM` / `UAL2_RM`: their root yaw is
 stripped from the pose and applied through `RootYawDelta` at runtime.
 `--rm` switches the primary locomotion to the _RM assets and additionally
 consumes their horizontal root translation (root is stripped from the pose and
-reapplied to the character). Run/Jog/Sprint are the exception: their RM root
-speed does not match the in-place stride, so the Lab rewrites the gait frame
-speed (Run/Jog/Sprint loops to 3.7 m/s, Enter/Exit to 0) and drives the gait
-position from input instead of RootDelta. Walk and Turn keep consuming RM.
+reapplied to the character). Run/Jog is the exception: the RM root speed does
+not match the in-place stride, so the Lab rewrites the gait frame speed (Run/Jog
+loops to 5.5 m/s, Enter/Exit to 0) and drives the gait position from input
+instead of RootDelta. Walk and Turn keep consuming RM. Sprint assets are not
+loaded by the Lab.
 
 MotionAdapter.cpp clip sources:
 
@@ -131,8 +125,8 @@ MotionAdapter.cpp clip sources:
   native eight-way hard cuts.
 - Jog: UAL1 native eight-way.
 - Crouch: UAL1 native eight-way.
-- Run: Run_* if present, otherwise Jog_Fwd_Loop (UAL1); no UAL Jog start/stop.
-- Sprint: UAL1 forward only (+ Enter/Exit); separate fallback, not the default Shift gait.
+- Run: UAL1 native eight-way Jog loops, manually bound to the continuous 8-way Run blend; no UAL Jog start/stop.
+- Sprint: removed from the Animation Lab database/playback; source GLBs remain for reference.
 - Base actions: Idle, Jump, Roll, Swim, Crouch idle.
 
 The removed AIAnimationLibrary supplement is not probed by CBLDemo anymore.

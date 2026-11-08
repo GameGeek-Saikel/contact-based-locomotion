@@ -192,7 +192,7 @@ namespace Cbl::Demo::AnimationLab
         const float speed{
             std::sqrt((InInput.Velocity.X * InInput.Velocity.X) + (InInput.Velocity.Z * InInput.Velocity.Z))};
         const bool idleLike{!InInput.HasMoveInput && (speed < 0.50F)};
-        // 冲刺速度下支撑脚可能落在下一级踏面/台阶棱上；0.30 m 的抬脚会把膝盖
+        // 奔跑速度下支撑脚可能落在下一级踏面/台阶棱上；0.30 m 的抬脚会把膝盖
         // 折成锐角。高速时把竖直修正压到 0.10 m（宁可保留少量穿透），保留腿型。
         const bool highSpeed{speed > InConfig.HighSpeedThresholdMps};
         const bool unevenSupport{InInput.SupportHeightSpreadMeters > InConfig.UnevenSupportThresholdMeters};

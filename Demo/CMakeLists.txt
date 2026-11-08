@@ -321,10 +321,6 @@ endif()
             COMMAND CBLDemo --mode animation --sprint-probe --no-mm)
         set_tests_properties(CBLAnimationLabSprintProbeStateMachine PROPERTIES LABELS "animation;demo")
 
-        # UAL2 的盾牌冲刺变体：同一冲刺生命周期，循环段必须解析到 Sprint_Shield_Loop。
-        add_test(NAME CBLAnimationLabSprintShieldProbe
-            COMMAND CBLDemo --mode animation --sprint-probe --sprint-shield)
-        set_tests_properties(CBLAnimationLabSprintShieldProbe PROPERTIES LABELS "animation;demo")
 
         # RM 资产：Walk/Turn 继续消费 RootDelta，冲刺改回输入积分（UAL RM 根速度与步幅不符）。
         add_test(NAME CBLAnimationLabSprintProbeRootMotion

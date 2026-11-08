@@ -37,7 +37,7 @@ struct MotionQuery {
 };
 ~~~
 
-`MotionQueryFlagLockSelection` 表示当前帧已满足宿主候选标签时可以跳过周期性搜索；阶段变化必须用 `RequestSearch` / `CancelTransition` 的 ForceSwitch 越过它。Animation Lab 的奔跑默认用这三个字段表达 Run/Jog Loop 候选；显式 Sprint 回退可加 `SprintShield`，有 Run/Jog 起止时再表达 Enter/Exit 的起点窗口。
+`MotionQueryFlagLockSelection` 表示当前帧已满足宿主候选标签时可以跳过周期性搜索；阶段变化必须用 `RequestSearch` / `CancelTransition` 的 ForceSwitch 越过它。Animation Lab 的奔跑用这三个字段表达 Run/Jog Loop 候选；Loop 不锁单片段，有 Run/Jog 起止时再表达 Enter/Exit 的起点窗口。
 
 ### 上行
 

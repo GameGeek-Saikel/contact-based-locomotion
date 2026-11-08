@@ -83,8 +83,6 @@ namespace Cbl::Demo::AnimationLab
         /** 调试：固定控制帧偏航，便于从侧面观察楼梯脚部。 */
         float FixedControlYaw{0.0F};
         bool FixedControlYawSet{false};
-        /** 使用 UAL2 的 Sprint_Shield_Loop 作为冲刺循环（默认 UAL1 Sprint_Loop）。 */
-        bool SprintShield{false};
     };
 
     struct Options
@@ -101,8 +99,6 @@ namespace Cbl::Demo::AnimationLab
         bool TransitionProbe{false};
         /** 奔跑探针：W 走稳 → 加 Shift 切 Run/Jog → 松 Shift 回 Walk → 松 W 回 Idle。 */
         bool SprintProbe{false};
-        /** 冲刺循环使用 UAL2 Sprint_Shield_Loop（盾牌变体）。 */
-        bool SprintShield{false};
         bool CrossfadeTransition{false};
         /** 检查模式：相机快转时冻结控制帧（默认关闭，转向保持连续）。 */
         bool CameraFreeze{false};
@@ -193,20 +189,18 @@ namespace Cbl::Demo::AnimationLab
     /**
      * @brief 奔跑/冲刺片段的资产/数据库解析结果；加载时填一次，Tick 只读。
      *
-     * 优先 Run_*（Run_Start/Run_Loop/Run_Stop），其次 Jog 循环，最后才回退 Sprint。
+     * 优先 Run_*（Run_Start/Run_Loop/Run_Stop），其次 UAL 的 8 向 Jog 循环。
      * Run/Jog 的起止片段若存在就播放；UAL 只有 Jog 循环、没有 Run 起止，因此
-     * 使用循环 + 加速斜坡。Sprint_Enter/Exit 仍保留给显式 Sprint 资产，默认不播。
+     * 使用循环 + 加速斜坡。Sprint 动画不再进入 Lab 的数据库/播放路径。
      */
     struct LabSprintProfile
     {
         bool Enabled{false};
-        /** 循环段使用 UAL2 的 Sprint_Shield_Loop（仅在回退到 Sprint 时）。 */
-        bool UseShield{false};
-        /** 查询用步态标签：Run / Jog / Sprint；one-shot 用 Enter/Exit 标签。 */
-        std::uint32_t GaitTag{Anim::ToMask(Anim::ClipTag::Sprint)};
-        std::uint32_t EnterTag{Anim::ToMask(Anim::ClipTag::SprintEnter)};
-        std::uint32_t ExitTag{Anim::ToMask(Anim::ClipTag::SprintExit)};
-        /** Run/Jog 资产提供起止片段时自动播放；Sprint 仍受 UseSprintOneShots 控制。 */
+        /** 查询用步态标签：Run / Jog；one-shot 用 Enter/Exit 标签。 */
+        std::uint32_t GaitTag{Anim::ToMask(Anim::ClipTag::Run)};
+        std::uint32_t EnterTag{Anim::ToMask(Anim::ClipTag::RunEnter)};
+        std::uint32_t ExitTag{Anim::ToMask(Anim::ClipTag::RunExit)};
+        /** Run/Jog 资产提供起止片段时自动播放。 */
         bool PlayOneShots{false};
         /** 进入 one-shot 的最大水平速度；Run 允许从 Walk 直接起跑。 */
         float EnterMaxEntrySpeedMps{0.35F};
@@ -217,16 +211,16 @@ namespace Cbl::Demo::AnimationLab
          * 循环步态的 authoring 速度。
          *
          * InPlace 片段取数据库的步幅估计；RM 片段在 PrepareSprintDatabaseForRootMotion
-         * 中改写为 3.7 m/s，避免使用与步幅不匹配的 8.25 m/s 根速度。
+         * 中改写为 5.5 m/s，避免使用与原地步幅不匹配的 RM 根速度。
          */
-        float LoopSpeedMps{3.7F};
+        float LoopSpeedMps{5.5F};
         float EnterSeconds{0.0F};
         float ExitSeconds{0.0F};
         /**
          * @brief 收跑步态的有效时长。
          *
-         * Run/Jog 的 Run_Stop/Run_Exit 若存在按整段播放；Sprint_Exit 在约 0.47 s
-         * 已停下、剩余 1.2 s 是静止姿势，因此 Sprint 只取制动段，避免停稳后继续播收跑。
+         * Run/Jog 的 Run_Stop/Run_Exit 若存在按整段播放；没有 authored Stop 时
+         * 直接减速交给 Walk/Idle。
          */
         float StopSeconds{0.0F};
 
@@ -272,11 +266,6 @@ namespace Cbl::Demo::AnimationLab
         int32_t JogLoop{-1};
         int32_t JogEnter{-1};
         int32_t JogExit{-1};
-        /** Sprint 仅作为显式/最后回退；UAL2 的盾牌循环单独记录。 */
-        int32_t Sprint{-1};
-        int32_t SprintEnter{-1};
-        int32_t SprintExit{-1};
-        int32_t SprintShield{-1};
         std::array<int32_t, 8> Walk{-1, -1, -1, -1, -1, -1, -1, -1};
         int32_t Turn90Left{-1};
         int32_t Turn90Right{-1};
@@ -299,12 +288,7 @@ namespace Cbl::Demo::AnimationLab
         float MaxSpeedMps{1.2F};
         /** 奔跑/冲刺片段与 authoring 速度；Enabled=false 时 Shift 退化为普通步行。 */
         LabSprintProfile Sprint{};
-        /**
-         * @brief 强制播放 Run/Jog/Sprint one-shot 的调试开关。
-         *
-         * Run/Jog 资产提供起止时 profile.PlayOneShots 已自动为 true；Sprint 的
-         * UAL 宽站姿仍默认关闭（膝横向约 0.15/0.38 m），此开关只用于替换素材后 A/B。
-         */
+        /** Run/Jog one-shot 的强制调试开关；正常情况下 profile.PlayOneShots 自动决定。 */
         bool UseSprintOneShots{false};
         /** 进入 Loop 或缺少 Enter 时的追赶加速度。 */
         float SprintAccelerationMps2{8.0F};

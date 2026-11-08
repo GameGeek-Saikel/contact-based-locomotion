@@ -39,10 +39,13 @@ namespace Cbl::Anim
 
         void SetLod(std::uint32_t InLodLevel) noexcept;
 
-        /** 配置连续方向混合（数据库片段索引 + 局部方向）；传默认值可关闭。 */
+        /** 配置 Walk 连续方向混合（数据库片段索引 + 局部方向）；传默认值可关闭。 */
         void SetLocomotionBlend(const LocomotionBlendConfig& InConfig) noexcept;
 
-        /** 当前片段/查询是否应走连续方向混合（Walk、速度足够、无 turn 请求）。 */
+        /** 配置 Run/Jog 连续方向混合；与 Walk 共用平滑方向角。 */
+        void SetRunLocomotionBlend(const LocomotionBlendConfig& InConfig) noexcept;
+
+        /** 当前片段/查询是否应走 Walk 或 Run/Jog 连续方向混合。 */
         [[nodiscard]] bool IsContinuousLocomotionActive(const MotionQuery& InQuery) const noexcept;
 
         /** 以固定物理步推进；InQuery 的支撑面必须已转换到模型空间。 */
@@ -87,6 +90,8 @@ namespace Cbl::Anim
                                        float InAlpha,
                                        Pose& OutPose,
                                        bool InComputeGlobals = true) const noexcept;
+
+        [[nodiscard]] const LocomotionBlendConfig* ActiveLocomotionBlend() const noexcept;
 
         [[nodiscard]] bool BuildContinuousLocomotionPose(const MotionQuery& InQuery, Pose& OutPose) noexcept;
 

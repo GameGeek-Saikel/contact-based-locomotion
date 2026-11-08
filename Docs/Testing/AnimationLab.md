@@ -5,7 +5,7 @@
 纯动画模式（`CBLDemo --mode animation`）是**经典 Motion Matching**展示 Lab：
 
 - 加载 UAL1 角色资产，并在运行时把 `UAL2.glb` 的片段按节点名合并进同一骨架；
-- 构建 42 个片段的数据库（含 UAL2 Sprint_Shield_Loop），当前约 3855 帧；
+- 构建约 38 个片段的数据库（Sprint 片段不再加载），当前约 3855 帧；
 - 57 维特征（39 基础 + 18 环境）、AABB/BruteForce 搜索、Inertialization、Foot Lock；
 - 查询姿态与最终输出姿态分离，脚锁不再污染下一次搜索；
 - 不做 LMM、不做生成式动作，不使用方向补丁资产；
@@ -55,11 +55,11 @@ Build\cbl.bat -Task run -Mode animation --scene flat
 | F9 | 强制 flush 当前自动 CSV、刷新 summary，并把 CSV 绝对路径复制到剪贴板 |
 | Esc | 退出（写 final summary；CSV 已实时落盘） |
 
-启动后自动锁定光标；鼠标移动直接转动视角，角色朝向跟随视角。Shift 是**奔跑**：优先 Run_* 资产，UAL 没有 Run 时使用 Jog_Fwd_Loop；Jog 没有起止片段，因此没有 authored 起跑/收跑，只有循环 + 加速斜坡。Sprint_* 是独立资产，默认不作为 Shift 步态，只有 `--sprint-shield` 显式强制。没有八向 Run/Sprint 专用层，角色先转向实际速度方向；没有跳跃、场景切换、暂停、单步或 HUD 控件。
+启动后自动锁定光标；鼠标移动直接转动视角，角色朝向跟随视角。Shift 是**奔跑**：UAL 的 8 个 Jog 循环手动绑定为 Run，使用连续 8 向混合；身体跟控制帧，速度方向相对身体取 8 向权重。Jog 没有起止片段，因此没有 authored 起跑/收跑，只有循环 + 加速斜坡。Sprint 已从 Lab 的数据库/播放路径删除；没有跳跃、场景切换、暂停、单步或 HUD 控件。
 
 ## 输入录制与回放
 
-- 可视化模式**从启动第一帧开始自动录制**，不再需要按 F9：CSV 逐 tick 写到 `Build/out/recordings/anim-lab-recording-<时间戳>.csv`，每 60 tick flush 一次；列包含 WASD + Shift、轨道相机角度/俯仰/距离/目标点、角色位置与朝向、速度与 wish、查询轨迹 6 个采样、当前片段、cost、blend。头部 `# automatic=1` 标记流式文件，`# continuous=0/1` 记录是否启用 8 段混合，`# sprint_shield=0/1` 记录循环段是否使用 UAL2 盾牌变体，`# move_turn_rate` / `# fast_turn_rate` 记录移动转向速率覆盖（0 = 默认分档）；`--replay` 会按这些值恢复。旧日志没有这些键，默认按单片段、默认分档回放。
+- 可视化模式**从启动第一帧开始自动录制**，不再需要按 F9：CSV 逐 tick 写到 `Build/out/recordings/anim-lab-recording-<时间戳>.csv`，每 60 tick flush 一次；列包含 WASD + Shift、轨道相机角度/俯仰/距离/目标点、角色位置与朝向、速度与 wish、查询轨迹 6 个采样、当前片段、cost、blend。头部 `# automatic=1` 标记流式文件，`# continuous=0/1` 记录是否启用 8 段 Walk/Run 混合，`# move_turn_rate` / `# fast_turn_rate` 记录移动转向速率覆盖（0 = 默认分档）；`--replay` 会按这些值恢复。旧日志没有这些键，默认按单片段、默认分档回放。
 - 同目录的 `<csv>.summary.txt` 每 2 s 自动刷新一次，退出时写 final：片段分布、Walk_Bwd 帧、带前进输入却选 Bwd 的帧、Turn 帧、换片段次数、移动/过渡帧、body/view 最大夹角。直接把这个 summary 或 CSV 发出来即可。
 - 启动时控制台打印 `ANIM_RECORDING` / `ANIM_RECORDING_SUMMARY` 绝对路径；标题显示 `REC`。**F9 只是可选**：强制 flush、刷新 summary 并复制 CSV 路径；Esc/关窗会写 final summary，CSV 在运行中已经落盘（杀进程也保留已写部分）。`--hidden` 的截图/自动测试不生成录制文件。
 - `--replay PATH` 无窗口重放：按录制头里的资产与运行配置加载，恢复同一初始状态，逐 tick 设置相机与按键后调用真实 `TickLab()`。输出 `REPLAY_T`（换片段）、`REPLAY_MISMATCH`（片段不一致）、`REPLAY_SUMMARY`（tick/换片段/Walk_Bwd/Turn 帧数、最大 body-view 与 body-wish 夹角、末位置误差）和 `REPLAY_OK/FAIL`。日志含 MM 时还输出 `REPLAY_LEGS`（膝横向/源帧/踝扭转/连续层角）与 `REPLAY_GROUND` / `REPLAY_LAST_GROUND`（单脚竖直修正峰值、根下压、最后 500 tick）；排查台阶折膝先看最后一行 `liftMax` 与 `bodyMax`。
@@ -69,13 +69,13 @@ Build\cbl.bat -Task run -Mode animation --scene flat
 
 ## 画面
 
-- **奔跑**：Shift + 任意移动键进入 Run 状态。解析顺序为 `Run_Start/Run_Loop/Run_Stop`（兼容 `Run_Enter/Run_End/Run_Exit`）→ `Jog_Fwd_Loop` → Sprint 回退。Run/Jog 的起止片段存在时按 authored one-shot 播放；UAL 只有 Jog 循环、没有 Jog 起止，所以实际是 **Loop + 加速斜坡**，没有凭空生成的起跑/收跑。Sprint_* 独立保留，默认不作为 Shift 步态：`Sprint_Enter/Exit` 的宽站姿膝横向约 0.15/0.38 m，只有 `--sprint-shield` 或没有 Run/Jog 时才回到 Sprint。查询由宿主给出 `MotionQuery::RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset`：Loop 要求 `Run|Loop` 或 `Jog|Loop`；Run/Jog one-shot 用 `RunEnter/RunExit`；Sprint 回退才用`Sprint|Loop` / `SprintEnter/Exit`。`MotionQueryFlagLockSelection` 在选到目标片段后跳过 10 Hz 搜索，阶段变化由 `CancelTransition()` + ForceSwitch 重开。连续方向层由奔跑标签关闭。身体跟实际速度方向，转向共用 `SprintTurnRate=4 rad/s`。`--rm` 下 Run/Jog/Sprint 改走输入积分（RM 根速度与步幅不符），Walk/Turn 仍消费根位移。
+- **奔跑**：Shift + 任意移动键进入 Run 状态。UAL 没有 Run 资产，8 个 `Jog_*_Loop` 是手动绑定的 Run 8 向循环；`Run_*` 若存在优先。Run/Jog 的起止片段存在时按 authored one-shot 播放；UAL 只有 Jog 循环、没有 Jog 起止，所以实际是 **Loop + 加速斜坡**。Sprint 已从 Lab 删除，不再作为回退。查询由宿主给出 `MotionQuery::RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset`：Loop 要求 `Run|Loop` 或 `Jog|Loop`，不锁单片段；Run/Jog one-shot 用 `RunEnter/RunExit` + `LockSelection`。`MotionQueryFlagRun` 标记 Run 连续层，回 Walk 立即撤销；`MotionQueryFlagLockSelection` 只用于 one-shot。连续 Run 层用 8 个 Jog 循环做 Catmull-Rom，身体跟控制帧，速度方向相对身体取权重。`--rm` 下 Run/Jog 改走输入积分并把帧速度改写为 5.5/0，Walk/Turn 仍消费根位移。
 - 默认 Motion Matching + **原生 8 向 + 连续 Walk 混合**：搜索默认启用 UAL2 的 8 个原生方向 Walk（`Walk_Fwd`/`Fwd_L`/`L`/.../`Fwd_R`），主片段可以是原生对角；Walk 状态下的显示姿态再由这 8 段按局部速度方向插值，任意角度都有动画；方向段用 4 个相邻片段的周期性 Catmull-Rom，45° 锚点处位置与速度都连续（C1），360° 换向没有接缝。`--no-diagonal` 回退 4 cardinal 搜索，`--no-continuous` 回退单片段（纯原生 8 向硬切）；
 - 前向预测参考 O3DE MotionMatching 的目标驱动曲线思路，按本项目的 `MotionQuery` 独立实现，未复制其源码；6 段轨迹覆盖 0.2–1.2 s，位置从当前速度方向按 `PositionBias=2` 弯向 wish（90° 侧移/转视时轨迹是曲线，S 后撤保持直线），朝向特征用**控制帧**（按角色角速度跟随视角）。共享预测器在 `Animation/Trajectory.*`：圆 vs AABB 盒体 + 地形高度/法线回调；可行走坡让脚底与采样点跟坡面抬升，陡坡只保留沿坡缘分量，前缘探针按角色半径提前停；
 - 切换默认使用 **inertialization**：target 从切换瞬间起全速播放，切换瞬间的显示姿态差作为偏移按 350 ms smoothstep 衰减（涉及 Turn 片段 200 ms、Idle→Walk 起步 180 ms）；旧 pose 取上一 tick 的 `FinalPose`，连续切换不跳变。`--crossfade` 可回退到旧的 350 ms source/target 双实例 crossfade 做 A/B；Lab 默认关闭通用脚锁与单脚 pivot 支撑锁；`--pivot-lock` 仅作为实验项；
 - **连续方向层**：当前 Walk 片段的归一化相位采样 8 个方向循环，按局部速度方向取相邻两段，并用前后邻居做周期性 Catmull-Rom；段两端切线都是 `(next - previous) / 2`，45° 锚点 C1，360° 无接缝。Lab 覆盖运行时默认的 3 rad/s：`MaxDirectionRateRadPerSec=4.3`、`DirectionRateGain=0`、`MaxDirectionRateLimitRadPerSec=10`，让平滑方向紧跟加速度限速后的速度方向。键盘 W→WA→W→WD 实测平滑方向与速度方向最大夹角 0.195 rad、关节步长 0.073 m、无过渡重开。键盘相反键同时按住时以**最后按下**的一侧为准（D 仍按住时按 A 立即变 WA，不再经过 W）；W/S、A/D 反向导致速度过零时连续层保持上一方向、不退化成 Idle/搜索。连续 Walk 时跳过 Walk→Walk 搜索，保留入口片段作为相位/根参考；停步、转向仍走原搜索。`--no-continuous` 回到单片段 MM 做 A/B；`--continuous-probe` 以 15° 步进扫 360°，末尾再做 WD→WA 90° 与 W→S 135° 跳变；`--opposite-probe` 复现键盘对按与快速来回；`--keyboard-8way-probe` 复现 W→WA→W→WD 的键盘换键；
 - 脚滑门禁不再依赖脚锁相位：脚锁关闭时按数据库 `FootPhase::Support` 采样，并要求至少一个稳定样本；报告同时打印最大/平均种植脚世界速度，门禁用平均值，避免 landing/toe-off 的单帧噪声；
-- 搜索 10 Hz、改进阈值 0.82、冷却 21 tick（覆盖 350 ms 过渡）；方向项 `DirectionWeight=10` 防止纯侧移退化到斜向片段；移动中查询带 `MotionQueryFlagLocomotion`，Walk 候选限定 Walk；奔跑/冲刺用宿主的 RequiredClipTags/ExcludedClipTags 覆盖，并用 `MotionQueryFlagLockSelection` 跳过单片段阶段的重复搜索；连续 Walk 时方向由 8 段混合覆盖，跳过 Walk→Walk 搜索，停步/转向查询仍照常搜索；
+- 搜索 10 Hz、改进阈值 0.82、冷却 21 tick（覆盖 350 ms 过渡）；方向项 `DirectionWeight=10` 防止纯侧移退化到斜向片段；移动中查询带 `MotionQueryFlagLocomotion`，Walk 候选限定 Walk；奔跑用宿主的 RequiredClipTags/ExcludedClipTags 覆盖；Loop 不锁单片段，one-shot 用 `MotionQueryFlagLockSelection` 跳过重复搜索；连续 Walk 时方向由 8 段混合覆盖，跳过 Walk→Walk 搜索，停步/转向查询仍照常搜索；
 - 站立转向分层：< 45° 只扭 spine/neck/head，骨盆和脚不动；> 45° 播 RM Turn 片段。100°–170° 默认用 Turn90 分段（先 90°，剩余角在同一状态里立即接第二段，不回到 Idle、不吃 cooldown），只有接近 180°（约 ≥172°）才用 Turn180；避免 UAL Turn180 中段约 0.159 m 的膝横向偏移。到目标角或片段末帧立即停并 force switch 回 Idle/Walk。Turn 片段来自 `UAL1_RM`/`UAL2_RM`，pose 剥离 root yaw，运行时用 `RootYawDelta` 驱动角色 yaw；移动中不播 turn-in-place。
 - 移动中不播 turn-in-place：相机可自由绕角色旋转，但 WASD/朝向使用 `ControlYaw` 控制帧，站立时以 8 rad/s 跟随视角。**移动转向按朝向误差分两档**：≤20°（0.35 rad）走 `MovingTurnRateRadPerSec` 2.5 rad/s，相机微动不晃；≥60°（1.05 rad）走 `FastMovingTurnRateRadPerSec` 6.0 rad/s，甩视角 180° 约 0.47 s、当帧起步（旧版单一 2.5 rad/s 要 1.07 s 以上且先冻 0.15 s），中间 smoothstep 过渡；控制帧与身体用同一分档，档位按“视角到身体”的剩余角选择，避免两段串联的滞后。**速度仍直接向 wish 向量加减速**（不按角速度旋转）：W→S 先沿原方向减速到 0 再倒退（`Walk_Bwd`），W→A/D 直接侧移（`Walk_L/R`）。快速转身时另有两层：`MotionQuery.TimeScale` 按角速度加快步频（最多 +25%，支撑相更短），上身（spine/neck/head）按视角误差先导最多 15°，身体跟上后先导自然收回；站立大角度转身等待 Turn 片段搜索的 4–5 tick 里也用同一先导（`--turn-probe` 的 `upperStart` 实测 0 tick），不会全身定住。**控制帧冻结默认关闭**：相机只要在动，角色就连续转向——甩视角当帧起步，没有“先顿一下再转”的死时间。`--camera-freeze` 才打开检查模式：相机单 tick 角速度超过 `ControlFreezeRateRadPerSec`（默认 fast × 1.2 = 7.2 rad/s）时冻结 0.15 s，角色保持走向、相机绕角色观察。旧实现把 3 rad/s 写死成默认，而鼠标转 180° 的常用速度就在 3 rad/s 附近，正常转视角会一直触发冻结、角色看起来“不跟着转”。相机甩到角色正面时原始视角与身体的 `bv` 可以到 180°，但控制帧只要求角色做得到的角速度，不会触发 Walk_Bwd/抖动；
 - 转向请求保留本次峰值角用于 `Turn90` / `Turn180` 片段分类，但目标角随相机重定向；相机回到身体已转过的位置时取消剩余 `RootYawDelta`，不再追旧目标；±180° 会把半圈目标归一到当前转向方向，避免 `remainder` 符号把正常 180° 误判成反向并取消；只有无 WASD 输入时才允许 turn-in-place；
@@ -190,8 +190,7 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--stop-probe` | 停步探针：满速行走后松键，验证 Walk→Idle 及时切换且播放率不低于 0.55×，不出现 0.2× 慢放 |
 | `--start-probe` | 起步探针：Idle 按 W，验证 Walk 首次选中 tick、选中前身体位移与起步段种植脚速度 |
 | `--transition-probe` | 过渡探针：交替 W/A/D，比较过渡期与稳态的踝/膝速度、关节步长 |
-| `--run-probe` / `--sprint-probe` | 奔跑探针（内部名称保留 Sprint）：W 走稳 → Shift+W / Shift+A 进 Run Loop 并检查身体/速度夹角与膝横向 → 松 Shift 回 Walk → 重新奔跑后全停；有 Run/Jog 起止时检查 one-shot，没有时检查 Loop+斜坡；MM、`--no-mm`、`--rm` 都走真实 `TickLab()` |
-| `--sprint-shield` | 强制回到 Sprint 资产，循环改用 UAL2 的 `Sprint_Shield_Loop`（盾牌变体）；one-shot 默认不播。默认 Run/Jog 不需要该开关 |
+| `--run-probe` / `--sprint-probe` | 奔跑探针（内部名称保留 Sprint）：W 走稳 → Shift+W / Shift+A 进 Run 8 向连续层，检查脚/膝几何与身体控制误差 → 松 Shift 回 Walk → 重新奔跑后全停；有 Run/Jog 起止时检查 one-shot，没有时检查 Loop+斜坡；MM、`--no-mm`、`--rm` 都走真实 `TickLab()` |
 | `--fore-aft-probe` | 前后/左右切换探针：W→S 应直接减速倒退（Walk_Bwd）、W→A 直接侧移（Walk_L），身体不转、路径不扫圆 |
 | `--crossfade` | 过渡回退到旧 source/target 双实例 crossfade；与默认 inertialization 做 A/B |
 | `--auto-walk` | 可视化模式自动按住 W，用于走路截图/人工检查 |
@@ -199,7 +198,7 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--cost-probe` | 打印纯左移查询下各 Walk 片段的代价与轨迹特征，诊断方向特征 |
 | `--diagonal` | 原生 8 向 Walk 搜索（默认开启）；连续混合层始终使用 8 段 |
 | `--no-diagonal` | 回退 4 cardinal 搜索做 A/B；连续层仍使用 8 段，但入口主片段只从 cardinal 里选 |
-| `--rm` | 使用 UAL1_RM/UAL2_RM；需要 `--mm`。运行时剥离姿势水平根位移，Lab 消费 `RootDelta` 移动角色；Run/Jog/Sprint 例外，改走输入积分并改写步态帧速度 |
+| `--rm` | 使用 UAL1_RM/UAL2_RM；需要 `--mm`。运行时剥离姿势水平根位移，Lab 消费 `RootDelta` 移动角色；Run/Jog 例外，改走输入积分并把 Jog 帧速度改写为 5.5/0 |
 | `--no-rm-turn` | 诊断选项：跳过 RM Turn 合并，验证非 RM Turn 的控制器补角回退 |
 | `--scene flat\|full\|course` | 平地 / 集成模式共用的完整测试场景 / 动画 Lab 地形测试场；交互式默认 course，headless 与探针默认 flat |
 | `--terrain-probe` | 无窗口地形探针：逐分区驱动 `TickLab()` 并按 `CourseLayout` 断言；未给 `--scene` 时自动用 course |
@@ -271,10 +270,9 @@ CTest 的 32 个 Lab 用例都跑真实 `TickLab()`：
 - `CBLAnimationLabStopProbe`：`--stop-probe`，满速行走后松键，检查 Walk→Idle 的 tick 与 Walk 最低播放率；
 - `CBLAnimationLabStartProbe`：`--start-probe`，Idle 按 W，检查 Walk 首次选中 tick、选中前位移、起步种植脚速度；
 - `CBLAnimationLabTransitionProbe`：`--transition-probe`，交替 W/A/D，检查过渡期踝速度/关节步长相对稳态是否异常放大；
-- `CBLAnimationLabSprintProbe`：`--sprint-probe`，校验 Walk ≈1.2 m/s、Shift+W 后速度 >3.4 m/s 且进入 `Run_*` 或 `Jog_Fwd_Loop`、Shift+A 后同样保持奔跑且身体/速度夹角 <0.35 rad、过渡窗口膝横向 <0.12 m / 踝扭转 <1.2 rad、松 Shift 直接回 Walk、全停后进入 `Idle_Loop` 且速度 <0.2 m/s；有 Run/Jog 起止时校验 one-shot，没有时校验 Loop+斜坡；
+- `CBLAnimationLabSprintProbe`：`--sprint-probe`，校验 Walk ≈1.2 m/s、Shift+W 后速度 >3.4 m/s 且进入 `Jog_*_Loop`、Shift+A 后保持 8 向连续 Run、身体控制误差 <0.35 rad、过渡窗口骨盆横向膝 <0.14 m / 踝扭转 <1.2 rad、松 Shift 直接回 Walk、全停后进入 `Idle_Loop` 且速度 <0.2 m/s；有 Run/Jog 起止时校验 one-shot，没有时校验 Loop+斜坡；
 - `CBLAnimationLabSprintProbeStateMachine`：`--sprint-probe --no-mm`，同一奔跑/收跑路径在硬切换状态机下通过；
-- `CBLAnimationLabSprintShieldProbe`：`--sprint-probe --sprint-shield`，强制切回 Sprint 资产，循环段必须解析到 UAL2 的 `Sprint_Shield_Loop`；宽站姿 one-shot 默认不播；
-- `CBLAnimationLabSprintProbeRootMotion`：`--sprint-probe --rm`，验证 RM 资产仍能奔跑；Run/Jog 改输入积分后速度 ≈3.7 m/s、Walk/Turn 的 RM 路径不回归；
+- `CBLAnimationLabSprintProbeRootMotion`：`--sprint-probe --rm`，验证 RM 资产仍能奔跑；Jog 改输入积分后速度 ≈5.5 m/s、8 向连续层激活、Walk/Turn 的 RM 路径不回归；
 - `CBLAnimationLabTurnProbe` / `CBLAnimationLabMovingTurnProbe` / `CBLAnimationLabReverseProbe` / `CBLAnimationLabSpin`：站立分层、移动转向、反向视角与腿部几何诊断；Spin 使用 `--spin --no-diagonal` 的 4-cardinal 基线；
 - `CBLAnimationLabCameraSpinProbe`：`--camera-spin-probe`，W + 连续 10 rad/s 转视角 0.5 s，检查默认连续跟转（起步 ≤ 2 tick、角速度 > 3 rad/s、无反向步态）与 `--camera-freeze` 检查冻结（走向不漂移）两种模式；
 - `CBLAnimationLabCameraFollowProbe`：`--camera-follow-probe`，模拟 0.18 m 台阶上下与 1.2 m 高台落差，断言相机注视点单 tick 位移 ≤0.07 m、0.5 s 残余误差达标、无过冲；
@@ -336,7 +334,7 @@ ctest --test-dir Build/out/dev --output-on-failure
 - `--scene course` 是**移动壳**的地形测试场：渲染 + 盒体/三角面碰撞，不接 Kernel 接触求解，也没有跳跃、重力、贴坡姿态；坡度门限只作用于“往上坡走”，不会把角色从陡坡上滑下去；
 - 地形上的动画仍是平地 Walk 片段：UAL 没有台阶/坡面专用片段。保守修正只处理脚底穿透和坡面脚掌朝向，不做 authored 楼梯步态、根重基或水平脚锁；台阶上仍可能悬空、滑步或落在踏步边缘，不能当作“真正的楼梯动画”；
 - 脚锁、地面重基、根账本、长时程搜索仍默认关闭；代码与单测存在，但 Lab 还没有把它们接成验收路径；
-- 奔跑优先 Run_*，UAL 没有 Run 资产时使用 Jog_Fwd_Loop；Jog 没有起止片段，因此 UAL 的 Shift 奔跑只有循环 + 加速斜坡，没有 authored 起跑/收跑。Sprint_* 是独立资产，默认不作为 Shift 步态；UAL 的 Sprint_Enter/Sprint_Exit 宽站姿膝横向约 0.15/0.38 m，只有 `--sprint-shield` 强制时回到 Sprint_Shield_Loop。Shift + WASD 任意方向时速度按 4 rad/s 画弧，身体跟随实际速度方向。没有八向 Run/Sprint 专用层。`--rm` 下 Run/Jog 改走输入积分并把帧速度改写为 3.7/0，Walk/Turn 继续消费 RootDelta。
+- 奔跑使用 UAL 的 8 个 Jog 循环，手动绑定并做连续 8 向混合；Jog 没有起止片段，因此 UAL 的 Shift 奔跑只有循环 + 加速斜坡，没有 authored 起跑/收跑。Sprint 已从 Lab 的数据库和播放路径删除。Shift + WASD 任意方向时身体跟控制帧，速度方向相对身体取 8 向权重；转向时速度按 4 rad/s 画弧。`--rm` 下 Run/Jog 改走输入积分并把 Jog 帧速度改写为 5.5/0，Walk/Turn 继续消费 RootDelta。
 - 移动转向是“按误差分档的控制帧 + 8 向连续层 + 步频加成 + 上身先导”，不是真正的 moving-turn/pivot 片段：UAL 没有 walk-turn 片段，快速转身时支撑脚仍会随身体绕世界扫过（无 foot plant IK）。要更贴近 AAA，需要 authored 的移动转身片段或支撑脚锚定；
 - 站立 Turn 的 pivot 锁只作用于最终渲染姿态，不写 MotionReport/搜索状态；支撑脚在 Turn 开始时选定，中途换脚不会重新选；默认关闭，`--no-mm` 仍走 Player 硬切，不参与 pivot；
 - `--rm` 只消费水平 root 位移；root yaw 已由 RM Turn 链路处理，非 Turn RM 片段的 root yaw 仍不消费；
@@ -348,7 +346,7 @@ ctest --test-dir Build/out/dev --output-on-failure
 
 ## 2026-10 连续性修复
 
-- 非循环片段末帧不再被 `SetTime` 的 fmod 折回第 0 帧：`AnimationPlayer::SetClip(..., false)` 在 duration 处 clamp；Turn（以及显式启用的 Sprint_Exit）的末帧跳变已消失。
+- 非循环片段末帧不再被 `SetTime` 的 fmod 折回第 0 帧：`AnimationPlayer::SetClip(..., false)` 在 duration 处 clamp；Turn/one-shot 的末帧跳变已消失。
 - 原地片段的脚特征不再减合成 RootPosition，Walk 循环内不再出现 1.4 m 漂移。
 - 轨迹方向特征改为角色朝向，侧移/后退片段能正常被选中；默认 4 cardinal Walk 稳定 4/4。
 - 对角 Walk 的 body yaw 平均 20°–45°，与相机朝向的 strafe 约定不一致，会形成罗圈腿/膝内扣；2026-10 时默认排除。2026-11 起默认开启原生 8 向搜索（`--no-diagonal` 回退 4 cardinal），用连续层补 45° 之间的角度；body yaw 的偏转是原生对角片段的直接取舍。

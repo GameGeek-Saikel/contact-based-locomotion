@@ -77,7 +77,6 @@ namespace Cbl::Demo::AnimationLab
         std::fprintf(InFile, "# no_rm_turn=%d\n", InHeader.NoRootMotionTurns ? 1 : 0);
         std::fprintf(InFile, "# diagonal=%d\n", InHeader.Diagonal ? 1 : 0);
         std::fprintf(InFile, "# pivot_lock=%d\n", InHeader.PivotLock ? 1 : 0);
-        std::fprintf(InFile, "# sprint_shield=%d\n", InHeader.SprintShield ? 1 : 0);
         std::fprintf(InFile, "# scene=%s\n", ToString(InHeader.Scene));
         std::fprintf(InFile, "# inertialization=%d\n", InHeader.Inertialization ? 1 : 0);
         std::fprintf(InFile, "# continuous=%d\n", InHeader.Continuous ? 1 : 0);
@@ -462,10 +461,6 @@ namespace Cbl::Demo::AnimationLab
                 else if (key == "pivot_lock")
                 {
                     OutHeader.PivotLock = (text == "1");
-                }
-                else if (key == "sprint_shield")
-                {
-                    OutHeader.SprintShield = (text == "1");
                 }
                 else if (key == "scene")
                 {
@@ -852,7 +847,6 @@ namespace Cbl::Demo::AnimationLab
         recorder.Header.MotionMatching = true;
         recorder.Header.RootMotion = InOutApp.RootMotionDriven;
         recorder.Header.Scene = InOutApp.SceneKind;
-        recorder.Header.SprintShield = InOutApp.Settings.SprintShield;
         recorder.Header.MoveTurnRate = InOutApp.Settings.MoveTurnRate;
         recorder.Header.FastTurnRate = InOutApp.Settings.FastTurnRate;
         recorder.Header.Continuous = false;

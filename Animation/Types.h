@@ -50,6 +50,8 @@ namespace Cbl::Anim
      * 才真正跳过；尚未切到目标片段时仍会搜索。
      */
     inline constexpr std::uint32_t MotionQueryFlagLockSelection{256U};
+    /** 当前查询处于 Run/Jog 8 向连续层；正常 Walk/Idle 查询不得启用 Run 混合。 */
+    inline constexpr std::uint32_t MotionQueryFlagRun{512U};
     /**
      * @brief 查询轨迹的采样段数：0.2/0.4/0.6/0.8/1.0/1.2 s。
      *
@@ -508,10 +510,10 @@ namespace Cbl::Anim
     };
 
     /**
-     * @brief 连续方向混合：8 个循环片段按局部速度方向插值，实现无级 walk。
+     * @brief 连续方向混合：8 个循环片段按局部速度方向插值，实现无级 walk/run。
      *
-     * ClipIndices/Directions 由宿主在数据库构建后填入（例如 Walk_Fwd/Fwd_L/.../Fwd_R）；
-     * 运行时只在当前片段带 Walk 标签、查询带 Locomotion 且速度足够时启用。
+     * ClipIndices/Directions 由宿主在数据库构建后手动填入（例如 Walk_Fwd/Fwd_L/.../Fwd_R
+     * 或 Jog_Fwd/Fwd_L/.../Fwd_R）；运行时按当前片段标签选择 Walk 或 Run 配置。
      *
      * 方向权重用 4 个相邻片段的周期性 Catmull-Rom：段两端的切线都是
      * (next - previous) / 2，因此 45° 锚点处位置与速度都连续（C1），360° 换向
@@ -544,6 +546,8 @@ namespace Cbl::Anim
         GroundRebaseConfig Rebase{};
         InertializationConfig Inertialization{};
         LocomotionBlendConfig LocomotionBlend{};
+        /** 奔跑/Jog 的 8 向连续混合；当前片段带 Jog/Run 且查询带 MotionQueryFlagRun 时启用。 */
+        LocomotionBlendConfig RunLocomotionBlend{};
         MotionLedgerConfig Ledger{};
         float PoseRateHz{60.0F};
         float SearchRateHz{30.0F};

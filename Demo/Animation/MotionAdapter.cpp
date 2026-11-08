@@ -406,9 +406,7 @@ namespace Cbl::Demo::Animation
         {"Turn90_R", Anim::ToMask(Anim::ClipTag::TurnRight) | Anim::ToMask(Anim::ClipTag::Turn90)},
         {"Turn180_L", Anim::ToMask(Anim::ClipTag::TurnLeft) | Anim::ToMask(Anim::ClipTag::Turn180)},
         {"Turn180_R", Anim::ToMask(Anim::ClipTag::TurnRight) | Anim::ToMask(Anim::ClipTag::Turn180)},
-        {"Sprint_Enter", Anim::ToMask(Anim::ClipTag::SprintEnter)},
-        {"Sprint_Exit", Anim::ToMask(Anim::ClipTag::SprintExit)},
-        // Run 与 Sprint 资产分开时的起跑/收跑；缺失时由 ResolveSprintProfile 降级为循环+斜坡。
+        // Run 起跑/收跑；缺失时由 ResolveSprintProfile 降级为循环+斜坡。
         {"Run_Start", 0U},
         {"Run_Enter", 0U},
         {"Run_Entry", 0U},
@@ -523,8 +521,6 @@ namespace Cbl::Demo::Animation
                                    "Run_Loop",
                                    "Run_Fwd_Loop",
                                    "Jog_Loop",
-                                   "Sprint_Loop",
-                                   "Sprint_Shield_Loop",
                                    "Crouch_Idle_Loop",
                                    "Jump_Start",
                                    "Jump_Loop",

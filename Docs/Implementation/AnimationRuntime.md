@@ -51,7 +51,7 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 6. 建 16/64 帧 AABB。
 7. 输出 Coverage（片段、速度区间、支撑/摆动帧数）与构建警告。
 
-.cblmm 是小端二进制：magic/version/帧率/骨架/片段/帧/归一化/权重/覆盖率。当前版本 3：原地片段 authoring 速度改为步幅估计（Sprint 8.18 → 3.66 m/s），旧 v2 文件不兼容。Load 时重建搜索索引；损坏文件返回 false，由 Demo 回落 legacy。当前没有写入内容校验和，版本/长度/有限值校验仍保留。UAL1_RM/UAL2_RM 的 Sprint_Loop 根速度约 8.25 m/s，与原地步幅 3.66 不一致；`--rm` 下由 Lab 把冲刺帧速度改写为 3.7/0 并改走输入积分（见“根运动提取”）。
+.cblmm 是小端二进制：magic/version/帧率/骨架/片段/帧/归一化/权重/覆盖率。当前版本 3：原地片段 authoring 速度改为步幅估计，旧 v2 文件不兼容。Load 时重建搜索索引；损坏文件返回 false，由 Demo 回落 legacy。当前没有写入内容校验和，版本/长度/有限值校验仍保留。UAL1_RM/UAL2_RM 的 Jog 根速度与原地步幅不一致；`--rm` 下由 Lab 把 Jog 帧速度改写为 5.5/0 并改走输入积分（见“根运动提取”）。Sprint 不再加载。
 
 ## 搜索
 
@@ -61,8 +61,8 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 - 当前帧在普通搜索中始终是候选；同一片段且与当前帧相距不到 IgnoreSurroundingFrames 时不做“同位置切换”，让播放自然走过去。
 - 改进阈值默认 0.90；动画 Lab 使用 0.82、冷却 21 tick（覆盖 350 ms 过渡）、搜索 10 Hz。
 - 显式方向项 DirectionWeight：比较候选根位移方向与查询末段（1.2 s）轨迹方向。没有它，纯侧移会退化到斜向片段；默认只启用 body-forward 的 cardinal Walk，对角变体因 body yaw 约定不一致默认排除。
-- 奔跑优先解析 `Run_Start`/`Run_Loop`/`Run_Stop`（兼容 `Run_Enter`/`Run_End`/`Run_Exit`），其次 `Jog_Fwd_Loop`，最后才回退 Sprint。Run/Jog 的起止存在时按 authored one-shot 播放；UAL 没有 Jog 起止，只有循环 + 加速斜坡。Sprint 资产独立保留：`Sprint_Enter`/`Sprint_Exit` 的 UAL 宽站姿膝横向约 0.15/0.38 m，默认仍不播，`--sprint-shield` 才强制回到 Sprint 做 A/B。
-- 奔跑/冲刺候选由宿主显式给出：`MotionQuery::RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset` 覆盖运行时的 Walk 规则；`MotionQueryFlagLockSelection` 在当前帧已满足标签时跳过周期性搜索，`RequestSearch` / `CancelTransition` 设置的 ForceSwitch 会在阶段变化时越过它。默认奔跑要求 `Run|Loop` 或 `Jog|Loop`；Run/Jog 的起止用 `Run|RunEnter` / `Run|RunExit`，候选窗口前 2 帧。Sprint 回退才使用 `Sprint|Loop`（可选 `SprintShield`）与 `SprintEnter/Exit`。运行时不再内置 Sprint 阶段标志，Walk 查询仍用 `MotionQueryFlagLocomotion`。
+- 奔跑手动解析 `Run_*` / UAL `Jog_*`：Run 优先，UAL 没有 Run 时使用 8 个 Jog 循环；Jog 起止不存在，因此是循环 + 加速斜坡。Sprint 动画已从 Lab 的数据库/播放路径移除，源 GLB 保留但不加载。Run 的 Loop 段不锁单片段，8 个方向循环都参与搜索；连续 Run 层用同一组 8 个 loop 做 Catmull-Rom 混合。
+- 奔跑候选由宿主显式给出：`MotionQuery::RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset` 覆盖运行时的 Walk 规则；Loop 段要求 `Run|Loop` 或 `Jog|Loop` 且不锁单片段，Run/Jog one-shot 用 `RunEnter`/`RunExit` + `LockSelection`（候选窗口前 2 帧）。`MotionQueryFlagRun` 标记当前查询属于 Run 连续层，回 Walk/Idle 后立即撤销；`MotionQueryFlagLockSelection` 只用于 one-shot。运行时不再内置 Sprint 阶段标志，Walk 查询仍用 `MotionQueryFlagLocomotion`。
 - 查询姿态使用**原始目标片段姿态**（QueryPose/QueryHistory），不读 foot lock/rebase 后的 FinalPose；否则脚锁把脚速度改成 0，搜索据此换帧，形成“锁脚→换帧→再锁脚”的反馈。
 - 环境代价：候选未来位置到 EnvironmentProxy 的 2D 椭圆距离 + 垂直范围重叠。动画 Lab 默认平地时 EnvironmentCount=0；`--scene full` 会从静态盒体填充代理。`RuntimeConfig::EnableEnvironment=false` 会同步到 `SearchConfig` 并跳过该代价。
 - 长时程是 **bounded recursive beam rollout**：先保留 top-K 候选，再沿外推未来查询做多段贪心搜索，按 `LongHorizonDiscount` 累计未来代价；另保留从最后两段外推的 1.4/1.6/1.8 s 候选 root-delta 轨迹项。`LongHorizonDepth/Beam` 可调。
@@ -116,7 +116,7 @@ rollout 的记忆化是精确的：前瞻结果只取决于 `(horizon, 当前帧
 
 Animation Lab 的 `--rm` 打开该开关，并把 `StepMovement` 切到 `RootMotionDriven`：不再按输入速度积分位置，而是把 `Report.RootDelta` 加到角色位置后重做水平碰撞与地面吸附。`--rm` 只允许与 `--mm` 同用；`--no-mm` 会直接拒绝。
 
-奔跑/冲刺是例外：UAL RM 的 Sprint 根速度约 8.25 m/s，而原地步幅约 3.66 m/s；直接消费会在 3.66 m/s 的目标速度下把播放率压到 0.45×，或按 8.25 m/s 移动时严重滑步。`--rm` 下 Lab 在数据库交给运行时之前把 Run/Jog/Sprint 循环速度改写为 3.7（one-shot 为 0），并在奔跑/冲刺阶段改回输入积分；姿势仍剥离水平根位移，Walk/Turn 继续消费 RM。默认 Sprint one-shot 关闭也避免 RM `Sprint_Exit` 的大幅膝外翻。
+奔跑是例外：UAL RM 的 Sprint 根速度约 8.25 m/s，但 Sprint 已不加载；Jog 的 RM 根速度与原地步幅也不一致。`--rm` 下 Lab 在数据库交给运行时之前把 Run/Jog 循环速度改写为 5.5（one-shot 为 0），并在 Run 阶段改回输入积分；姿势仍剥离水平根位移，Walk/Turn 继续消费 RM。
 
 ### Animation Lab 移动转向
 
@@ -193,7 +193,7 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 ## Demo 集成
 
 - `--mm` 默认启用；`--no-mm` 使用 legacy 步态切换；默认 `--camera-relative` 让 WASD 相对角色/相机前向并让角色面向该方向，`--world-relative` 回退地图绝对轴，`--strafe` 锁定世界朝向。
-- 启动时采样 Idle / Walk / Run / Jog / Sprint / Crouch / Jump / Roll / Swim 等片段，构建运行时 DB。当前搜索排除 Jump/Land/Roll/Swim/Crouch，避免 locomotion 查询误选非循环动作。Run 资产缺失时 Shift 使用 Jog 循环；Sprint 仅作回退。
+- 启动时采样 Idle / Walk / Run / Jog / Crouch / Jump / Roll / Swim 等片段，构建运行时 DB；Sprint 片段不再采样。当前搜索排除 Jump/Land/Roll/Swim/Crouch，避免 locomotion 查询误选非循环动作。Run 资产缺失时 Shift 使用 UAL 的 8 个 Jog 循环。
 - UAL1 只有前向 in-place 片段。方向补丁资产 `Demo/Assets/AIAnimationLibrary` 已移除，Demo 不再加载补充资产，缺失的 Walk 方向回退到运行时程序化生成。Back 为时间反转；StrafeL/R 保持躯干朝前，把每条腿的足参考绕髋旋转 ±90°，再用两骨 IK 放回同长度横向目标；TurnL/R 仍由 Idle root 在片段内旋转。运行时占位**不是动捕质量**，也不写出任何新资产。
 - 查询支撑面来自 HostCharacter.SubBodySupport，按 ProbeIndex/BoneNode 映射到左右脚；转换到模型空间。
 - 环境代理来自 SceneCollision 的静态盒体（6 m 内，最多 8 个），查询/代价里参与 2D 椭圆与垂直范围罚。

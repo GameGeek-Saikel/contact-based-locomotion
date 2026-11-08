@@ -95,10 +95,9 @@ namespace Cbl::Demo::AnimationLab
     /**
      * @brief 修正 RM 数据库中的 Run/Jog/Sprint 速度，并把步态改回输入积分。
      *
-     * UAL1_RM/UAL2_RM 的 Sprint_Loop 根骨速度约 8.25 m/s，而原地片段的脚支撑
-     * 速度只有约 4.3 m/s；直接消费这条根位移会让步态以 8 m/s 播放并明显滑步。
-     * Lab 在 --rm 下仍加载 RM 资产（Walk/Turn 继续消费根位移），但步态片段按
-     * 原地播放：帧速度为 0（one-shot）或 gaitSpeed（loop），位置由输入积分。
+     * UAL1_RM/UAL2_RM 的 Jog 根骨速度与原地步幅不一致；直接消费这条根位移会让
+     * 步态滑步。Lab 在 --rm 下仍加载 RM 资产（Walk/Turn 继续消费根位移），但
+     * Jog 片段按原地播放：帧速度为 0（one-shot）或 5.5 m/s（loop），位置由输入积分。
      *
      * 必须在 MotionRuntime::Initialize 之前调用。
      */

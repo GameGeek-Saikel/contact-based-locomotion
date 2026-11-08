@@ -161,7 +161,6 @@ namespace Cbl::Demo::AnimationLab
                         "  --start-probe\n"
                         "  --transition-probe\n"
                         "  --run-probe / --sprint-probe (W walk -> Shift+W / Shift+A run -> release Shift/W)\n"
-                        "  --sprint-shield (force Sprint assets and use UAL2 Sprint_Shield_Loop)\n"
                         "  --crossfade (compare legacy source/target crossfade)\n"
                         "  --camera-freeze (freeze the control frame during over-speed camera spins; check mode)\n"
                         "  --camera-follow-probe (verify smoothed camera follow on stair steps/deep drops)\n"
@@ -287,11 +286,6 @@ namespace Cbl::Demo::AnimationLab
                 if ((std::strcmp(argument, "--sprint-probe") == 0) || (std::strcmp(argument, "--run-probe") == 0))
                 {
                     OutOptions.SprintProbe = true;
-                    continue;
-                }
-                if (std::strcmp(argument, "--sprint-shield") == 0)
-                {
-                    OutOptions.SprintShield = true;
                     continue;
                 }
                 if (std::strcmp(argument, "--crossfade") == 0)
@@ -799,7 +793,7 @@ namespace Cbl::Demo::AnimationLab
     {
         LabMoveConfig config{};
         config.RootMotionDriven = InApp.RootMotionDriven;
-        // UAL1_RM / UAL2_RM 也包含 Run/Jog/Sprint 片段，但其根速度与原地步幅不一致；
+        // UAL1_RM / UAL2_RM 也包含 Run/Jog 片段，但其根速度与原地步幅不一致；
         // LoadLab 在 Initialize 前把步态帧速度改写为 3.7/0，步态位移由输入积分，
         // Walk/Turn 仍消费 RootDelta（见 PrepareSprintDatabaseForRootMotion）。
         config.Sprint = InApp.Sprint;
@@ -902,57 +896,84 @@ namespace Cbl::Demo::AnimationLab
         if (!InEnabled)
         {
             InOutApp.MotionRuntime.SetLocomotionBlend(Anim::LocomotionBlendConfig{});
+            InOutApp.MotionRuntime.SetRunLocomotionBlend(Anim::LocomotionBlendConfig{});
             return true;
         }
-        constexpr std::array<const char*, 8> Names{"Walk_Fwd_Loop",
-                                                   "Walk_Fwd_L_Loop",
-                                                   "Walk_L_Loop",
-                                                   "Walk_Bwd_L_Loop",
-                                                   "Walk_Bwd_Loop",
-                                                   "Walk_Bwd_R_Loop",
-                                                   "Walk_R_Loop",
-                                                   "Walk_Fwd_R_Loop"};
+        constexpr std::array<const char*, 8> WalkNames{"Walk_Fwd_Loop",
+                                                       "Walk_Fwd_L_Loop",
+                                                       "Walk_L_Loop",
+                                                       "Walk_Bwd_L_Loop",
+                                                       "Walk_Bwd_Loop",
+                                                       "Walk_Bwd_R_Loop",
+                                                       "Walk_R_Loop",
+                                                       "Walk_Fwd_R_Loop"};
+        // UAL 的 Run 资产名是 Jog；这 8 条就是奔跑的 8 向循环。手动列出，
+        // 不做前缀扫描；同名资产由构建期手动选择（见 UALAssetMap）。
+        constexpr std::array<const char*, 8> RunNames{"Jog_Fwd_Loop",
+                                                      "Jog_Fwd_L_Loop",
+                                                      "Jog_Left_Loop",
+                                                      "Jog_Bwd_L_Loop",
+                                                      "Jog_Bwd_Loop",
+                                                      "Jog_Bwd_R_Loop",
+                                                      "Jog_Right_Loop",
+                                                      "Jog_Fwd_R_Loop"};
         const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
-        Anim::LocomotionBlendConfig config{};
-        config.Enabled = true;
-        config.MinSpeedMps = 0.0F;
-        // 键盘方向是 45° 离散量，速度方向本身已由加减速限速平滑；方向层再按
-        // 3 rad/s 慢跟会在每次换键后滞后 20–30°，脚和实际位移对不上，看起来
-        // 就是换向处的停顿。这里把跟随速率提到 4.3 rad/s：既把滞后压到 0.2 rad
-        // 内，又让 Catmull-Rom 的关节步长保持在 0.12 m 门禁以下。
-        // DirectionRateGain 设为 0，避免 90°/180° 跳变时再叠加一段提速折角。
-        config.MaxDirectionRateRadPerSec = 4.3F;
-        config.DirectionRateGain = 0.0F;
-        config.MaxDirectionRateLimitRadPerSec = 10.0F;
         constexpr float StepRadians{3.141592653589793F / 4.0F};
-        for (std::size_t index{0U}; index < Names.size(); ++index)
+        const auto configure = [&database](const std::array<const char*, 8>& InNames,
+                                           Anim::LocomotionBlendConfig& OutConfig,
+                                           const char* InLabel) noexcept -> bool
         {
-            std::uint32_t clipIndex{0U};
-            bool found{false};
-            for (std::size_t clip{0U}; clip < database.Clips.size(); ++clip)
+            OutConfig = Anim::LocomotionBlendConfig{};
+            OutConfig.Enabled = true;
+            OutConfig.MinSpeedMps = 0.0F;
+            // 键盘方向是 45° 离散量，速度方向本身已由加减速限速平滑；方向层
+            // 再按 3 rad/s 慢跟会在每次换键后滞后 20–30°，脚和实际位移对不上。
+            OutConfig.MaxDirectionRateRadPerSec = 4.3F;
+            OutConfig.DirectionRateGain = 0.0F;
+            OutConfig.MaxDirectionRateLimitRadPerSec = 10.0F;
+            for (std::size_t index{0U}; index < InNames.size(); ++index)
             {
-                if (database.Clips[clip].Name == Names[index])
+                std::uint32_t clipIndex{0U};
+                bool found{false};
+                for (std::size_t clip{0U}; clip < database.Clips.size(); ++clip)
                 {
-                    clipIndex = static_cast<std::uint32_t>(clip);
-                    found = true;
-                    break;
+                    if (database.Clips[clip].Name == InNames[index])
+                    {
+                        clipIndex = static_cast<std::uint32_t>(clip);
+                        found = true;
+                        break;
+                    }
                 }
+                if (!found)
+                {
+                    std::fprintf(stderr, "continuous locomotion: missing %s clip %s\n", InLabel, InNames[index]);
+                    OutConfig.Enabled = false;
+                    return false;
+                }
+                OutConfig.ClipIndices[index] = clipIndex;
+                OutConfig.DirectionsRadians[index] = static_cast<float>(index) * StepRadians;
             }
-            if (!found)
-            {
-                std::fprintf(stderr, "continuous locomotion: missing clip %s\n", Names[index]);
-                config.Enabled = false;
-                break;
-            }
-            config.ClipIndices[index] = clipIndex;
-            config.DirectionsRadians[index] = static_cast<float>(index) * StepRadians;
-        }
-        InOutApp.MotionRuntime.SetLocomotionBlend(config);
-        if (config.Enabled && InVerbose)
+            return true;
+        };
+
+        Anim::LocomotionBlendConfig walk{};
+        Anim::LocomotionBlendConfig run{};
+        const bool walkOk{configure(WalkNames, walk, "walk")};
+        const bool runOk{configure(RunNames, run, "run")};
+        InOutApp.MotionRuntime.SetLocomotionBlend(walkOk ? walk : Anim::LocomotionBlendConfig{});
+        InOutApp.MotionRuntime.SetRunLocomotionBlend(runOk ? run : Anim::LocomotionBlendConfig{});
+        if (InVerbose)
         {
-            std::printf("continuous locomotion enabled: 8-way walk blend\n");
+            if (walkOk)
+            {
+                std::printf("continuous locomotion enabled: 8-way walk blend\n");
+            }
+            if (runOk)
+            {
+                std::printf("continuous locomotion enabled: 8-way run (Jog) blend\n");
+            }
         }
-        return config.Enabled;
+        return walkOk || runOk;
     }
 
     /**
@@ -1072,7 +1093,6 @@ namespace Cbl::Demo
             options.NoRootMotionTurns = replayHeader.NoRootMotionTurns;
             options.DiagonalClips = replayHeader.Diagonal;
             options.PivotLock = replayHeader.PivotLock;
-            options.SprintShield = replayHeader.SprintShield;
             options.Scene = replayHeader.Scene;
             options.MoveTurnRate = replayHeader.MoveTurnRate;
             options.FastTurnRate = replayHeader.FastTurnRate;
@@ -1096,7 +1116,6 @@ namespace Cbl::Demo
         settings.FastTurnRate = options.FastTurnRate;
         settings.FixedControlYaw = options.FixedControlYaw;
         settings.FixedControlYawSet = options.FixedControlYawSet;
-        settings.SprintShield = options.SprintShield;
 
         LabApp app{};
         app.Settings = settings;
@@ -1225,7 +1244,6 @@ namespace Cbl::Demo
         recorder.Header.NoRootMotionTurns = options.NoRootMotionTurns;
         recorder.Header.Diagonal = options.DiagonalClips;
         recorder.Header.PivotLock = options.PivotLock;
-        recorder.Header.SprintShield = app.Settings.SprintShield;
         recorder.Header.Scene = app.SceneKind;
         recorder.Header.MoveTurnRate = app.Settings.MoveTurnRate;
         recorder.Header.FastTurnRate = app.Settings.FastTurnRate;

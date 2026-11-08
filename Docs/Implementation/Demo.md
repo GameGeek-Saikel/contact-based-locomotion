@@ -9,7 +9,7 @@
 | 模式 | 启动 | 内容 |
 |---|---|---|
 | `integrated`（默认） | `Build\cbl.bat -Task run` | 内核角色 + Motion Matching + 协同桥；附加 `--mm --camera-relative` |
-| `animation` | `Build\cbl.bat -Task run -Mode animation` | 纯动画：UAL 角色、MM、Shift+移动 奔跑（优先 Run_*/Jog，Sprint 仅回退；含起止与 RM 兼容）、显示层脚部穿透/坡面修正、探针、录制回放、默认测试地形；不驱动内核角色 |
+| `animation` | `Build\cbl.bat -Task run -Mode animation` | 纯动画：UAL 角色、MM、Shift+移动 奔跑（Jog 8 向连续混合，Run_*/Jog 起止，Sprint 已移除）、显示层脚部穿透/坡面修正、探针、录制回放、默认测试地形；不驱动内核角色 |
 | `physics` | `Build\cbl.bat -Task run -Mode physics` | 纯物理：胶囊代理、接触求解；追加 `--headless` 走固定脚本 CLI |
 
 增量构建后跑 7 项无窗口探针并渲染一张截图，失败时返回非零码。
@@ -130,7 +130,7 @@ Build\out\dev\Demo\CBLDemo.exe --hidden --fixed-dt 0.0166667 --spawn 10,0 --grou
 
 - `--mm` 时 Demo 从 UAL1 采样骨架/片段构建 `Anim::MotionDatabase`，由 `MotionRuntime` 做 30 Hz 搜索与 60 Hz 姿态求值，最终 local pose 经 `AnimationPlayer::ApplyLocalTransforms` 写回。
 - 查询轨迹 6 段 0.2–1.2 s；动画 Lab 用 `Animation/Trajectory.*` 做障碍截断/贴墙预测，集成模式仍是线性预测（只跟随数据库采样时刻）。
-- 动画 Lab 的 Shift+移动 是**奔跑**，不再默认使用 Sprint：优先 `Run_Start`/`Run_Loop`/`Run_Stop`（兼容 `Run_Enter`/`Run_Exit`/`Run_End`），没有 Run 资产时用 UAL 的 `Jog_Fwd_Loop`。Run/Jog 的起止片段存在就播放；UAL 没有 Jog 起止，因此只有循环 + 加速斜坡。Sprint 资产独立保留，`--sprint-shield` 才强制回到 UAL2 `Sprint_Shield_Loop` 做 A/B。宿主给查询填 `RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset`，`MotionQueryFlagLockSelection` 跳过单片段阶段的重复搜索；身体跟实际速度方向。松 Shift 但仍移动直接回 Walk；全停时才播放 Run Stop。`--rm` 下奔跑改走输入积分（RM 根速度与步幅不符），Walk/Turn 继续消费根位移。
+- 动画 Lab 的 Shift+移动 是**奔跑**：UAL 的 8 个 Jog 循环手动绑定为 Run，并走连续 8 向混合；身体跟控制帧，速度方向相对身体取 8 向权重。Run/Jog 的起止片段存在就播放；UAL 没有 Jog 起止，因此只有循环 + 加速斜坡。Sprint 动画已从 Lab 的数据库/播放路径移除，源 GLB 不删。宿主给查询填 `RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset`，Loop 段不锁单片段，方向循环都参与；`MotionQueryFlagRun` 标记 Run 混合，避免回 Walk 后残留。松 Shift 但仍移动直接回 Walk；全停时才播放 Run Stop。`--rm` 下奔跑改走输入积分（RM 根速度与步幅不符），Walk/Turn 继续消费根位移。
 - `--no-mm` 保留 legacy 步态切换与 `ApplyPoseReturn`；两条路径共用探针、内核与渲染。
 - 默认 `--camera-relative`：移动基底取角色/相机前向，W 沿角色面朝方向，A/D/S 为相对该方向的侧移/后退；`--world-relative` 可回退地图绝对轴。Camera-relative 只在 MM 开启时生效，`--no-mm` 自动回到 legacy 世界基底。
 - 根骨偏移 / 脚锁在 MM 路径由 `GroundRebase` / `FootLockSolver` 承担；legacy 路径保留原反馈逻辑。

@@ -81,7 +81,7 @@ namespace Cbl::Demo::AnimationLab
         const bool sprintActive{sprint.Active()};
         // 快速移动转身时加快步频：同样的身体角速度下支撑相更短，脚被身体拖着扫过的
         // 距离更小。只调播放率，位移仍由输入速度积分；RM 路径不调（根位移由片段给出，
-        // 加速播放会连带改变实际位移）。冲刺的播放率必须严格由速度/authoring speed
+        // 加速播放会连带改变实际位移）。Run 的播放率必须严格由速度/authoring speed
         // 决定，否则 Enter/Exit 的时长和位移会脱节。
         const float turnDemand{std::min(
             1.0F, std::fabs(InApp.Movement.YawRate) / std::max(InConfig.FastMovingTurnRateRadPerSec, 1.0e-3F))};

@@ -84,7 +84,7 @@ namespace Cbl::Demo::AnimationLab
          * 统一压到 0.10 m，台阶高差交给根高度/支撑面，而不是单脚 IK。
          */
         float MaxLift{0.10F};
-        /** 高于该水平速度时使用更小的抬脚/压低上限（冲刺上台阶）。 */
+        /** 高于该水平速度时使用更小的抬脚/压低上限（奔跑上台阶）。 */
         float HighSpeedThresholdMps{2.50F};
         float HighSpeedMaxLift{0.10F};
         float HighSpeedMaxSupportLower{0.05F};

@@ -238,25 +238,59 @@ namespace Cbl::Anim
         LocomotionBlendAngleValid = false;
     }
 
+    void MotionRuntime::SetRunLocomotionBlend(const LocomotionBlendConfig& InConfig) noexcept
+    {
+        Config.RunLocomotionBlend = InConfig;
+        LocomotionBlendAngle = 0.0F;
+        LocomotionBlendAngleValid = false;
+    }
+
+    const LocomotionBlendConfig* MotionRuntime::ActiveLocomotionBlend() const noexcept
+    {
+        const MotionFrame* frame{CurrentFrame()};
+        if (frame == nullptr)
+        {
+            return nullptr;
+        }
+        if (HasTag(frame->Tags, ClipTag::Walk))
+        {
+            return &Config.LocomotionBlend;
+        }
+        if (HasTag(frame->Tags, ClipTag::Jog) || HasTag(frame->Tags, ClipTag::Run))
+        {
+            return &Config.RunLocomotionBlend;
+        }
+        return nullptr;
+    }
+
     bool MotionRuntime::IsContinuousLocomotionActive(const MotionQuery& InQuery) const noexcept
     {
-        const LocomotionBlendConfig& blend{Config.LocomotionBlend};
+        const LocomotionBlendConfig* active{ActiveLocomotionBlend()};
+        if (active == nullptr)
+        {
+            return false;
+        }
+        if ((active == &Config.RunLocomotionBlend) && ((InQuery.Flags & MotionQueryFlagRun) == 0U))
+        {
+            return false;
+        }
+        const LocomotionBlendConfig& blend{*active};
         if (!blend.Enabled || Database.Clips.empty())
         {
             return false;
         }
         const MotionFrame* frame{CurrentFrame()};
-        if ((frame == nullptr) || !HasTag(frame->Tags, ClipTag::Walk))
+        if ((frame == nullptr) || (InQuery.Flags & MotionQueryFlagLocomotion) == 0U)
         {
             return false;
         }
-        if ((InQuery.Flags & MotionQueryFlagLocomotion) == 0U)
+        // 宿主标签覆盖只在当前片段满足标签时允许：Run 的 Jog|Loop 可以继续走
+        // 8 向层；one-shot 的 Sprint/RunEnter 标签则不能用循环姿态覆盖。
+        if ((InQuery.RequiredClipTags & frame->Tags) != InQuery.RequiredClipTags)
         {
             return false;
         }
-        // 宿主自管候选标签时，当前片段未必是 Walk；连续方向层没有参与候选，
-        // 不能继续用 8 向 Walk 覆盖姿态。
-        if ((InQuery.RequiredClipTags != 0U) || (InQuery.ExcludedClipTags != 0U))
+        if ((InQuery.ExcludedClipTags & frame->Tags) != 0U)
         {
             return false;
         }
@@ -407,7 +441,12 @@ namespace Cbl::Anim
         {
             return false;
         }
-        const LocomotionBlendConfig& blend{Config.LocomotionBlend};
+        const LocomotionBlendConfig* activeBlend{ActiveLocomotionBlend()};
+        if (activeBlend == nullptr)
+        {
+            return false;
+        }
+        const LocomotionBlendConfig& blend{*activeBlend};
         const ClipInfo& primaryClip{Database.Clips[frame->ClipIndex]};
         const float primaryTime{frame->Time + (FrameAlpha / std::max(Database.FrameRate, 1.0F))};
         const float phase{primaryClip.Duration > 1.0e-5F ? (primaryTime / primaryClip.Duration) : 0.0F};

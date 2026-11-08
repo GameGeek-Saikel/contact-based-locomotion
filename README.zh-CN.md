@@ -38,7 +38,7 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 - 两骨脚锁：世界锚点与释放规则。
 - 先埋后抬：斜坡、台阶、移动平台。
 - 根运动提取与 1 tick 上行报告。
-- 奔跑：优先 Run_Start/Loop/Stop，其次 Jog_Fwd_Loop；Run/Jog 的起止片段存在时播放，UAL 没有奔跑起止则用循环+加速斜坡。Sprint 资产独立保留，默认不作为 Shift 步态；宿主标签覆盖 + 选择锁，RM 下改输入积分，Walk/Turn 仍消费根位移。
+- 奔跑：UAL 的 8 向 Jog 循环手动接入，Shift 使用连续 8 向混合；Run/Jog 起止片段存在时播放，UAL 没有则用循环+加速斜坡。Sprint 动画已从 Animation Lab 移除（源 GLB 保留），RM 下奔跑改输入积分，Walk/Turn 仍消费根位移。
 
 ## 协同层设计
 

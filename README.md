@@ -38,7 +38,7 @@ The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact bu
 - Two-bone foot lock with world anchors and release rules.
 - Embed-then-lift ground rebase for slopes, stairs, and moving platforms.
 - Root-motion extraction and 1-tick report to the coupling layer.
-- Run: prefers Run_Start/Loop/Stop, then Jog_Fwd_Loop; plays Run/Jog start/stop clips when present, otherwise uses the loop with an acceleration ramp. Sprint assets stay separate and are not the default Shift gait. Host tag override and selection lock; under RM the gait falls back to input-driven motion while Walk/Turn keep root motion.
+- Run: the UAL eight-way Jog loops are manually bound and Shift uses the continuous eight-way blend; Run/Jog start/stop clips play when present, otherwise the loop uses an acceleration ramp. Sprint animations are removed from Animation Lab (source GLBs are kept). Under RM the run gaits fall back to input-driven motion while Walk/Turn keep root motion.
 
 ## Coupling design
 
