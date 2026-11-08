@@ -637,6 +637,15 @@ namespace Cbl::Demo::AnimationLab
         ResetPivot(InOutApp);
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
+        if (InOptions.MotionMatching && InOutApp.MotionMatchingReady)
+        {
+            InOutApp.MotionMatchingReady =
+                InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, InOptions.DiagonalClips));
+            if (InOutApp.MotionMatchingReady)
+            {
+                (void)ConfigureContinuousLocomotion(InOutApp, InOptions.Continuous, false);
+            }
+        }
 
         LabMotionMetrics metrics{};
         const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
@@ -678,7 +687,7 @@ namespace Cbl::Demo::AnimationLab
             "STEADY_STATS mode=%s distance=%.2f smooth=%u clips=%u frames=%u starts=%u trans=%u "
             "maxJointStep=%.4f plantedFoot=%.3f@%u c%s foot=%u phase=%u h=%.3f local=%.3f body=%.3f authored=%.3f "
             "db=%.3f age=%u avg=%.3f "
-            "clamp=%u "
+            "clamp=%u displayAccel=%.1f@%u/%u "
             "searchUsAvg=%.1f "
             "pos=(%.2f,%.2f,%.2f)\n",
             InOptions.MotionMatching ? "mm" : "sm",
@@ -704,6 +713,9 @@ namespace Cbl::Demo::AnimationLab
             metrics.MaxPlantedFootSupportTicks,
             static_cast<double>(metrics.AveragePlantedFootSpeed()),
             metrics.ClampedFootTicks,
+            static_cast<double>(metrics.MaxDisplayJointAccelerationMps2),
+            metrics.MaxDisplayAccelerationTick,
+            metrics.MaxDisplayAccelerationJoint,
             (metrics.SearchSamples > 0U) ? (metrics.TotalSearchMicros / static_cast<double>(metrics.SearchSamples))
                                          : 0.0,
             static_cast<double>(InOutApp.Movement.Position.x),

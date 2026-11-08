@@ -82,6 +82,12 @@ namespace Cbl::Demo::AnimationLab
         float MaxSearchMicros{0.0F};
         double TotalSearchMicros{0.0};
         std::uint32_t SearchSamples{0U};
+        /** 显示姿态（含 FootGrounding）的关节加速度峰值；用于定位平地腿部抖动。 */
+        float MaxDisplayJointAccelerationMps2{0.0F};
+        std::uint32_t MaxDisplayAccelerationTick{0U};
+        std::uint32_t MaxDisplayAccelerationJoint{0U};
+        std::vector<Anim::Vec3> PreviousDisplayJoints{};
+        std::vector<Anim::Vec3> PreviousDisplayVelocities{};
         Anim::Vec3 PreviousCharacterPosition{};
         float PreviousCharacterYaw{0.0F};
         bool HasPreviousCharacter{false};
@@ -133,6 +139,11 @@ namespace Cbl::Demo::AnimationLab
             MaxSearchMicros = 0.0F;
             TotalSearchMicros = 0.0;
             SearchSamples = 0U;
+            MaxDisplayJointAccelerationMps2 = 0.0F;
+            MaxDisplayAccelerationTick = 0U;
+            MaxDisplayAccelerationJoint = 0U;
+            PreviousDisplayJoints.clear();
+            PreviousDisplayVelocities.clear();
             PreviousCharacterPosition = Anim::Vec3{};
             PreviousCharacterYaw = 0.0F;
             HasPreviousCharacter = false;
@@ -307,6 +318,55 @@ namespace Cbl::Demo::AnimationLab
                 PreviousPlantedValid[foot] = planted && stableFootSample;
                 PreviousPlantedFeet[foot] = world;
                 PreviousPlantedLocal[foot] = contactReference;
+            }
+            // 显示姿态包含 FootGrounding/IK；单独统计关节加速度，定位平地“一颤一颤”。
+            const Anim::Pose& display{InApp.DisplayPose};
+            if (display.IsValid(skeleton.Joints.size()) && (InDeltaSeconds > 1.0e-5F))
+            {
+                if (PreviousDisplayJoints.size() != display.Global.size())
+                {
+                    PreviousDisplayJoints.resize(display.Global.size());
+                    PreviousDisplayVelocities.assign(display.Global.size(), Anim::Vec3{});
+                    for (std::size_t joint{0U}; joint < display.Global.size(); ++joint)
+                    {
+                        PreviousDisplayJoints[joint] = display.Global[joint].Translation;
+                    }
+                }
+                else
+                {
+                    for (std::size_t joint{0U}; joint < display.Global.size(); ++joint)
+                    {
+                        bool legJoint{false};
+                        for (const Anim::FootDefinition& foot : skeleton.Feet)
+                        {
+                            if ((static_cast<std::int32_t>(joint) == foot.Hip) ||
+                                (static_cast<std::int32_t>(joint) == foot.Knee) ||
+                                (static_cast<std::int32_t>(joint) == foot.Ankle) ||
+                                (static_cast<std::int32_t>(joint) == foot.Toe) ||
+                                (static_cast<std::int32_t>(joint) == foot.Heel))
+                            {
+                                legJoint = true;
+                                break;
+                            }
+                        }
+                        const Anim::Vec3 point{display.Global[joint].Translation};
+                        const Anim::Vec3 velocity{(point - PreviousDisplayJoints[joint]) / InDeltaSeconds};
+                        const Anim::Vec3 acceleration{(velocity - PreviousDisplayVelocities[joint]) / InDeltaSeconds};
+                        const float step{Anim::Length(point - PreviousDisplayJoints[joint])};
+                        if (legJoint && (step < 0.25F))
+                        {
+                            const float accelerationLength{Anim::Length(acceleration)};
+                            if (accelerationLength > MaxDisplayJointAccelerationMps2)
+                            {
+                                MaxDisplayJointAccelerationMps2 = accelerationLength;
+                                MaxDisplayAccelerationTick = static_cast<std::uint32_t>(InApp.Tick);
+                                MaxDisplayAccelerationJoint = static_cast<std::uint32_t>(joint);
+                            }
+                        }
+                        PreviousDisplayJoints[joint] = point;
+                        PreviousDisplayVelocities[joint] = velocity;
+                    }
+                }
             }
             PreviousCharacterPosition = characterPosition;
             PreviousCharacterYaw = InApp.Movement.Yaw;

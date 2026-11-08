@@ -196,6 +196,10 @@ namespace Cbl::Demo::AnimationLab
         // 折成锐角。高速时把竖直修正压到 0.10 m（宁可保留少量穿透），保留腿型。
         const bool highSpeed{speed > InConfig.HighSpeedThresholdMps};
         const bool unevenSupport{InInput.SupportHeightSpreadMeters > InConfig.UnevenSupportThresholdMeters};
+        // 平地移动时不做支撑脚绝对贴地：UAL 行走/奔跑的脚底在支撑相会自然压到
+        // 根下方几厘米，逐脚抬到地面会让膝/踝在每次支撑切换时抖一下。台阶/坡面
+        // 仍按 unevenSupport / 法线处理。
+        const bool flatMoving{!idleLike && (speed > 0.50F) && !unevenSupport};
         float maxLift{InConfig.MaxLift};
         float maxSupportLower{InConfig.MaxSupportLower};
         if (highSpeed)
@@ -275,6 +279,7 @@ namespace Cbl::Demo::AnimationLab
             FootGroundingFootState& footState{InOutState.Feet[footIndex]};
             FootMeasurement measurement{
                 MeasureFoot(*InInput.Collision, InOutPose, foot, InInput.Position, InInput.Yaw)};
+            const bool flatMovingFoot{flatMoving && (measurement.SurfaceNormal.Y >= 0.99F)};
             const bool reportSupport{(footIndex < InInput.Report->FootCount) &&
                                      (InInput.Report->Feet[footIndex].Phase == Anim::FootPhase::Support)};
             // Idle 也修：无移动输入时两只脚都以脚底射线为准，近距离的脚按支撑处理；
@@ -331,7 +336,7 @@ namespace Cbl::Demo::AnimationLab
             const Anim::Vec3 soleAfterPitch{FootReference(InOutPose, foot)};
             const Anim::Vec3 soleWorldAfterPitch{ToWorld(soleAfterPitch, InInput.Position, InInput.Yaw)};
             float desiredLift{0.0F};
-            if ((phase == FootGroundingPhase::Stance) && measurement.HasSole)
+            if (!flatMovingFoot && (phase == FootGroundingPhase::Stance) && measurement.HasSole)
             {
                 const float supportError{measurement.SurfacePoint.Y + skin - soleWorldAfterPitch.Y};
                 if (std::fabs(supportError) > InConfig.SupportTolerance)
@@ -340,12 +345,12 @@ namespace Cbl::Demo::AnimationLab
                     flags |= ToMask(FootGroundingFlag::Adjusted);
                 }
             }
-            else if (measurement.SolePenetration > InConfig.PenetrationTolerance)
+            else if (!flatMovingFoot && (measurement.SolePenetration > InConfig.PenetrationTolerance))
             {
                 desiredLift = std::min(measurement.SolePenetration + skin, maxLift);
                 flags |= ToMask(FootGroundingFlag::Adjusted);
             }
-            else if (!idleLike && (phase == FootGroundingPhase::Swing) &&
+            else if (!flatMovingFoot && !idleLike && (phase == FootGroundingPhase::Swing) &&
                      (measurement.MaxPenetration > InConfig.PenetrationTolerance))
             {
                 // Idle/Walk 的支撑脚不因趾/跟标定误差抬脚；只有摆动脚跨台阶时趾/跟
@@ -353,7 +358,8 @@ namespace Cbl::Demo::AnimationLab
                 desiredLift = std::min(measurement.MaxPenetration + skin, maxLift);
                 flags |= ToMask(FootGroundingFlag::Adjusted);
             }
-            else if ((phase == FootGroundingPhase::Stance) && (measurement.SurfaceNormal.Y < 0.99F) &&
+            else if (!flatMovingFoot && (phase == FootGroundingPhase::Stance) &&
+                     (measurement.SurfaceNormal.Y < 0.99F) &&
                      (measurement.MaxPenetration > InConfig.PenetrationTolerance))
             {
                 // 坡面上脚底参考点可能还没穿透，但趾/跟先碰到坡面；只给坡面一个
@@ -361,8 +367,8 @@ namespace Cbl::Demo::AnimationLab
                 desiredLift = std::min(measurement.MaxPenetration + skin, maxLift * 0.5F);
                 flags |= ToMask(FootGroundingFlag::Adjusted);
             }
-            else if (!idleLike && (phase == FootGroundingPhase::Swing) && InConfig.EnableSwingClearance &&
-                     measurement.HasSole)
+            else if (!flatMovingFoot && !idleLike && (phase == FootGroundingPhase::Swing) &&
+                     InConfig.EnableSwingClearance && measurement.HasSole)
             {
                 const Anim::Vec3 aheadWorld{soleWorldAfterPitch.X + (moveDirection.X * InConfig.SwingLookahead),
                                             soleWorldAfterPitch.Y,
