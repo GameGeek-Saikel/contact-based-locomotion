@@ -231,6 +231,7 @@ namespace Cbl::Anim
         float firstContactDistance{0.0F};
 
         std::uint32_t sampleIndex{0U};
+        std::uint32_t leadInIndex{0U};
         bool intervalContact{false};
         float intervalActual{0.0F};
         float intervalFree{0.0F};
@@ -374,6 +375,26 @@ namespace Cbl::Anim
             {
                 firstContactTime = time;
                 firstContactDistance = predictedDistance;
+            }
+
+            // 0.2 s 前的实际积分路径单独留给调试绘制：高速 Run 的 90° 转向约
+            // 0.2 s 完成，只画首个特征采样会得到一条横穿转弯的直线。
+            if ((leadInIndex < TrajectoryLeadInSampleCount) && (time >= TrajectoryLeadInTimes[leadInIndex]))
+            {
+                const Vec3 localPosition{RotateYaw(-InInput.Yaw, position - InInput.Position)};
+                OutResult.LeadInPositions[leadInIndex] = Vec2{localPosition.X, localPosition.Z};
+                OutResult.LeadInHeights[leadInIndex] = feetHeight;
+                std::uint32_t flags{ToMask(TrajectorySampleFlag::None)};
+                if (intervalContact)
+                {
+                    flags |= ToMask(TrajectorySampleFlag::Contact);
+                    if (intervalActual < (intervalFree * 0.5F))
+                    {
+                        flags |= ToMask(TrajectorySampleFlag::Blocked);
+                    }
+                }
+                OutResult.LeadInFlags[leadInIndex] = flags;
+                ++leadInIndex;
             }
 
             if ((sampleIndex < TrajectorySampleCount) && (step == sampleSteps[sampleIndex]))

@@ -132,12 +132,20 @@ namespace Cbl::Anim
         bool CollideWithObstacles{true};
     };
 
+    /** 调试绘制用的早期轨迹点数量；首个查询采样在 0.2 s，高速转向会在此之前完成。 */
+    inline constexpr std::uint32_t TrajectoryLeadInSampleCount{3};
+    inline constexpr std::array<float, TrajectoryLeadInSampleCount> TrajectoryLeadInTimes{0.05F, 0.10F, 0.15F};
+
     struct TrajectoryPredictionResult
     {
         std::array<TrajectorySample, TrajectorySampleCount> Samples{};
         std::array<std::uint32_t, TrajectorySampleCount> Flags{};
         /** 每个采样点的预测脚底世界高度；供调试绘制贴合地形。 */
         std::array<float, TrajectorySampleCount> SampleHeights{};
+        /** 首个查询采样之前的实际积分位置；只用于可视化，不参与特征匹配。 */
+        std::array<Vec2, TrajectoryLeadInSampleCount> LeadInPositions{};
+        std::array<float, TrajectoryLeadInSampleCount> LeadInHeights{};
+        std::array<std::uint32_t, TrajectoryLeadInSampleCount> LeadInFlags{};
         /** 第一次接触的时间；负值表示整段无碰撞。 */
         float FirstContactTimeSeconds{-1.0F};
         /** 从起点沿预测路径到第一次接触的距离（米）。 */
