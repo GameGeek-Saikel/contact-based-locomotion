@@ -231,7 +231,7 @@ namespace
                 Anim::HasTag(base.Tags, Anim::ClipTag::Walk)
                     ? 1.0F
                     : ((Anim::HasTag(base.Tags, Anim::ClipTag::Jog) || Anim::HasTag(base.Tags, Anim::ClipTag::Run))
-                           ? 5.5F
+                           ? 2.8F
                            : 8.0F)};
 
             Anim::ClipData backward{base};
@@ -359,20 +359,20 @@ namespace Cbl::Demo::Animation
          1.1F},
 
         // Jog (UAL1 full library, already present in the base asset).
-        {"Jog_Fwd_Loop", Anim::Vec3{0.0F, 0.0F, 1.0F}, 0U, 5.5F},
-        {"Jog_Fwd_L_Loop", Anim::Vec3{0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 5.5F},
-        {"Jog_Fwd_R_Loop", Anim::Vec3{-0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 5.5F},
-        {"Jog_Left_Loop", Anim::Vec3{1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 5.5F},
-        {"Jog_Right_Loop", Anim::Vec3{-1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 5.5F},
-        {"Jog_Bwd_Loop", Anim::Vec3{0.0F, 0.0F, -1.0F}, Anim::ToMask(Anim::ClipTag::Backward), 5.5F},
+        {"Jog_Fwd_Loop", Anim::Vec3{0.0F, 0.0F, 1.0F}, 0U, 2.8F},
+        {"Jog_Fwd_L_Loop", Anim::Vec3{0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 2.8F},
+        {"Jog_Fwd_R_Loop", Anim::Vec3{-0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 2.8F},
+        {"Jog_Left_Loop", Anim::Vec3{1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 2.8F},
+        {"Jog_Right_Loop", Anim::Vec3{-1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 2.8F},
+        {"Jog_Bwd_Loop", Anim::Vec3{0.0F, 0.0F, -1.0F}, Anim::ToMask(Anim::ClipTag::Backward), 2.8F},
         {"Jog_Bwd_L_Loop",
          Anim::Vec3{0.7071068F, 0.0F, -0.7071068F},
          Anim::ToMask(Anim::ClipTag::Backward) | Anim::ToMask(Anim::ClipTag::StrafeLeft),
-         5.5F},
+         2.8F},
         {"Jog_Bwd_R_Loop",
          Anim::Vec3{-0.7071068F, 0.0F, -0.7071068F},
          Anim::ToMask(Anim::ClipTag::Backward) | Anim::ToMask(Anim::ClipTag::StrafeRight),
-         5.5F},
+         2.8F},
 
         // Crouch (UAL1 full library).
         {"Crouch_Fwd_Loop", Anim::Vec3{0.0F, 0.0F, 1.0F}, 0U, 1.0F},
@@ -557,7 +557,7 @@ namespace Cbl::Demo::Animation
                 Anim::HasTag(clip.Tags, Anim::ClipTag::Walk)
                     ? 1.0F
                     : ((Anim::HasTag(clip.Tags, Anim::ClipTag::Jog) || Anim::HasTag(clip.Tags, Anim::ClipTag::Run))
-                           ? 5.5F
+                           ? 2.8F
                            : 8.0F)};
             const std::string name{InClipName};
             if (Anim::HasTag(InExtraTags, Anim::ClipTag::Backward))

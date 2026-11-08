@@ -1308,11 +1308,12 @@ namespace Cbl::Demo::AnimationLab
         const bool expectEnter{oneShotsEnabled && profile.HasEnter()};
         const bool expectExit{oneShotsEnabled && profile.HasExit()};
         const bool continuousRequired{InOptions.MotionMatching && InOutApp.MotionMatchingReady};
-        const bool sprintOk{(sprintSpeed > 3.4F) && loopOk(sprintClip) && sawLoop &&
+        const bool speedMatch{std::fabs(sprintSpeed - profile.LoopSpeedMps) < 0.20F};
+        const bool sprintOk{(sprintSpeed > 2.5F) && speedMatch && loopOk(sprintClip) && sawLoop &&
                             (!continuousRequired || sawContinuous)};
         const bool leftBlendOk{!continuousRequired ||
                                (std::fabs(std::remainder(leftBlendAngle - 1.5707963F, 6.2831853F)) < 0.35F)};
-        const bool leftOk{(leftSpeed > 3.0F) && loopOk(leftClip) && (!continuousRequired || sawContinuous) &&
+        const bool leftOk{(leftSpeed > 2.5F) && loopOk(leftClip) && (!continuousRequired || sawContinuous) &&
                           leftBlendOk};
         const bool releaseOk{!exitOnRelease && (walkReleaseTick >= 0) && (walkReleaseTick <= 30) &&
                              (releaseSpeed < 1.5F) && (releaseClip.find("Walk") != std::string::npos)};

@@ -794,7 +794,7 @@ namespace Cbl::Demo::AnimationLab
         LabMoveConfig config{};
         config.RootMotionDriven = InApp.RootMotionDriven;
         // UAL1_RM / UAL2_RM 也包含 Run/Jog 片段，但其根速度与原地步幅不一致；
-        // LoadLab 在 Initialize 前把步态帧速度改写为 3.7/0，步态位移由输入积分，
+        // LoadLab 在 Initialize 前把步态帧速度改写为 2.8/0，步态位移由输入积分，
         // Walk/Turn 仍消费 RootDelta（见 PrepareSprintDatabaseForRootMotion）。
         config.Sprint = InApp.Sprint;
         config.EnableSprintSteering = true;
@@ -928,7 +928,7 @@ namespace Cbl::Demo::AnimationLab
             OutConfig.MinSpeedMps = 0.0F;
             // 键盘方向是 45° 离散量，速度方向本身已由加减速限速平滑；方向层
             // 再按 3 rad/s 慢跟会在每次换键后滞后 20–30°，脚和实际位移对不上。
-            OutConfig.MaxDirectionRateRadPerSec = 4.3F;
+            OutConfig.MaxDirectionRateRadPerSec = 4.5F;
             OutConfig.DirectionRateGain = 0.0F;
             OutConfig.MaxDirectionRateLimitRadPerSec = 10.0F;
             for (std::size_t index{0U}; index < InNames.size(); ++index)

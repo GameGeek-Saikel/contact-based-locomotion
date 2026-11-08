@@ -127,7 +127,7 @@ namespace Cbl::Demo::AnimationLab
 
     void PrepareSprintDatabaseForRootMotion(Anim::MotionDatabase& InOutDatabase) noexcept
     {
-        constexpr float GaitSpeedMps{5.5F};
+        constexpr float GaitSpeedMps{2.8F};
         bool patched{false};
         const std::uint32_t gaitTags{Anim::ToMask(Anim::ClipTag::Run) | Anim::ToMask(Anim::ClipTag::Jog)};
         for (Anim::ClipInfo& info : InOutDatabase.Clips)
@@ -190,7 +190,7 @@ namespace Cbl::Demo::AnimationLab
         profile.ExitSeconds = ClipDuration(InOutApp, profile.ExitClip);
         profile.StopSeconds = profile.ExitSeconds;
         profile.PlayOneShots = (useRun || useJog) && (profile.HasEnter() || profile.HasExit());
-        profile.LoopSpeedMps = 3.7F;
+        profile.LoopSpeedMps = 2.8F;
 
         if (profile.Enabled && InOutApp.MotionMatchingReady)
         {

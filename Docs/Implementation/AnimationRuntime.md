@@ -51,7 +51,7 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 6. 建 16/64 帧 AABB。
 7. 输出 Coverage（片段、速度区间、支撑/摆动帧数）与构建警告。
 
-.cblmm 是小端二进制：magic/version/帧率/骨架/片段/帧/归一化/权重/覆盖率。当前版本 3：原地片段 authoring 速度改为步幅估计，旧 v2 文件不兼容。Load 时重建搜索索引；损坏文件返回 false，由 Demo 回落 legacy。当前没有写入内容校验和，版本/长度/有限值校验仍保留。UAL1_RM/UAL2_RM 的 Jog 根速度与原地步幅不一致；`--rm` 下由 Lab 把 Jog 帧速度改写为 5.5/0 并改走输入积分（见“根运动提取”）。Sprint 不再加载。
+.cblmm 是小端二进制：magic/version/帧率/骨架/片段/帧/归一化/权重/覆盖率。当前版本 3：原地片段 authoring 速度改为步幅估计，旧 v2 文件不兼容。Load 时重建搜索索引；损坏文件返回 false，由 Demo 回落 legacy。当前没有写入内容校验和，版本/长度/有限值校验仍保留。UAL1_RM/UAL2_RM 的 Jog 根速度与原地步幅不一致；`--rm` 下由 Lab 把 Jog 帧速度改写为 2.8/0 并改走输入积分（见“根运动提取”）。Sprint 不再加载。
 
 ## 搜索
 
@@ -116,7 +116,7 @@ rollout 的记忆化是精确的：前瞻结果只取决于 `(horizon, 当前帧
 
 Animation Lab 的 `--rm` 打开该开关，并把 `StepMovement` 切到 `RootMotionDriven`：不再按输入速度积分位置，而是把 `Report.RootDelta` 加到角色位置后重做水平碰撞与地面吸附。`--rm` 只允许与 `--mm` 同用；`--no-mm` 会直接拒绝。
 
-奔跑是例外：UAL RM 的 Sprint 根速度约 8.25 m/s，但 Sprint 已不加载；Jog 的 RM 根速度与原地步幅也不一致。`--rm` 下 Lab 在数据库交给运行时之前把 Run/Jog 循环速度改写为 5.5（one-shot 为 0），并在 Run 阶段改回输入积分；姿势仍剥离水平根位移，Walk/Turn 继续消费 RM。
+奔跑是例外：UAL RM 的 Sprint 根速度约 8.25 m/s，但 Sprint 已不加载；Jog 的 RM 根速度与原地步幅也不一致。`--rm` 下 Lab 在数据库交给运行时之前把 Run/Jog 循环速度改写为 2.8（one-shot 为 0），并在 Run 阶段改回输入积分；姿势仍剥离水平根位移，Walk/Turn 继续消费 RM。
 
 ### Animation Lab 移动转向
 
@@ -144,7 +144,7 @@ Animation Lab 的 `--rm` 打开该开关，并把 `StepMovement` 切到 `RootMot
 
 前后/左右：`StepMovement` 不再把速度方向按 2.5 rad/s 旋转（满速 W→S 会扫半径 0.48 m 的半圆），而是直接向 wish 向量加减速。W→S 先沿原方向减速到 0 再倒退，W→A/D 直接侧移；身体保持朝控制帧，动画按相对方向直接切 Fwd/Bwd/L/R。`--fore-aft-probe` 实测 W→S：body 漂移 0.000 rad、横向 0.00 m、后退 1.94 m、`Walk_Bwd_Loop`；W→A：body 漂移 0.000 rad、左移 1.64 m、`Walk_L_Loop`。
 
-连续方向混合：`RuntimeConfig::LocomotionBlend`（`LocomotionBlendConfig`）可在 Walk 状态下用 8 个方向循环做无级混合。配置由宿主在数据库构建后填入 8 个 `ClipIndices` 和对应局部方向；运行时用当前 Walk 片段的归一化相位采样全部 8 段，按 `MotionQuery.Velocity`（或轨迹第一采样）相对 `Yaw` 的局部角度取相邻两段，并用**4 个相邻片段的周期性 Catmull-Rom** 插值。段两端的切线都由 `(next - previous) / 2` 给出，因此 45° 锚点处位置与速度都连续（C1），360° 换向没有接缝；两段线性会在锚点折角，smoothstep 端点斜率为 0 会“停一下”，正是键盘 WA→W→WD 卡顿的两个来源。混合方向以 `MaxDirectionRateRadPerSec` 跟随输入；运行时默认 3 rad/s，方向差超过 15° 的部分按 `DirectionRateGain` 加速，封顶 `MaxDirectionRateLimitRadPerSec`。Lab 覆盖为 4.3 rad/s、gain 0、封顶 10 rad/s，让方向层紧跟加速度限速后的速度方向，同时把键盘换向的关节步长压在 0.12 m 内（实测最大方向夹角 0.195 rad、步长 0.073 m），而不是在速度方向之后再串一个慢低通。速度过零（W↔S、A↔D 反向）时保留上一混合方向，不再重置/交给搜索，主片段保持 Walk；Lab 的 A/D、W/S 对按还以最后按下的键为准。大角度跳变不再开 inertialization；Inertialization 只负责 Idle/Walk/停步/转向这些状态切换。当前片段只保留状态、脚相与根 delta 主参考。连续 Walk 时跳过 Walk→Walk 搜索，停步/转向查询仍照常；脚锁在连续层激活时跳过（当前实现只锁主片段，和混合脚不一致）。Lab 默认 `EnableDiagonalClips=true`，搜索主片段可以是原生对角；8 个原生片段由 `--native-8-probe` 验证（8/8 命中）。`--no-diagonal` 回退 4 cardinal 搜索，`--no-continuous` 回退纯原生 8 向。`--continuous-probe`（24 个 15° 角度 + WD→WA 90° + W→S 135°）实测方向误差 0.000、Walk/混合占比 1.000、关节步长 0.098 m，作为 CTest；`--keyboard-8way-probe` 覆盖 W→WA→W→WD，要求连续层全程激活、无过渡重开、方向夹角 < 0.22 rad；`AnimationRuntime.ContinuousDirectionBlendIsC1AtAnchors` 用非均匀标记值直接验证 45° 锚点平移与旋转的左右导数连续且非零。
+连续方向混合：`RuntimeConfig::LocomotionBlend` / `RunLocomotionBlend`（`LocomotionBlendConfig`）可在 Walk 或 Run/Jog 状态下用 8 个方向循环做无级混合。配置由宿主在数据库构建后填入 8 个 `ClipIndices` 和对应局部方向；运行时用当前 Walk 片段的归一化相位采样全部 8 段，按 `MotionQuery.Velocity`（或轨迹第一采样）相对 `Yaw` 的局部角度取相邻两段，并用**4 个相邻片段的周期性 Catmull-Rom** 插值。段两端的切线都由 `(next - previous) / 2` 给出，因此 45° 锚点处位置与速度都连续（C1），360° 换向没有接缝；两段线性会在锚点折角，smoothstep 端点斜率为 0 会“停一下”，正是键盘 WA→W→WD 卡顿的两个来源。混合方向以 `MaxDirectionRateRadPerSec` 跟随输入；运行时默认 3 rad/s，方向差超过 15° 的部分按 `DirectionRateGain` 加速，封顶 `MaxDirectionRateLimitRadPerSec`。Lab 覆盖为 4.5 rad/s、gain 0、封顶 10 rad/s，让方向层紧跟加速度限速后的速度方向，同时把键盘换向的关节步长压在 0.12 m 内（实测最大方向夹角 0.185 rad、步长 0.071 m），而不是在速度方向之后再串一个慢低通。速度过零（W↔S、A↔D 反向）时保留上一混合方向，不再重置/交给搜索，主片段保持 Walk；Lab 的 A/D、W/S 对按还以最后按下的键为准。大角度跳变不再开 inertialization；Inertialization 只负责 Idle/Walk/停步/转向这些状态切换。当前片段只保留状态、脚相与根 delta 主参考。连续 Walk 时跳过 Walk→Walk 搜索，停步/转向查询仍照常；脚锁在连续层激活时跳过（当前实现只锁主片段，和混合脚不一致）。Lab 默认 `EnableDiagonalClips=true`，搜索主片段可以是原生对角；8 个原生片段由 `--native-8-probe` 验证（8/8 命中）。`--no-diagonal` 回退 4 cardinal 搜索，`--no-continuous` 回退纯原生 8 向。`--continuous-probe`（24 个 15° 角度 + WD→WA 90° + W→S 135°）实测方向误差 0.000、Walk/混合占比 1.000、关节步长 0.098 m，作为 CTest；`--keyboard-8way-probe` 覆盖 W→WA→W→WD，要求连续层全程激活、无过渡重开、方向夹角 < 0.22 rad；`AnimationRuntime.ContinuousDirectionBlendIsC1AtAnchors` 用非均匀标记值直接验证 45° 锚点平移与旋转的左右导数连续且非零。
 
 起步：Idle 阶段 10 Hz 搜索也可能正在进行 Idle→Idle 帧切换（`BlendActive=true`），按 W 后搜索被 `!BlendActive` 挡住，角色先加速、动画还停在 Idle。Lab 在移动输入的上升沿 `CancelTransition()` 并立即搜索，起步 Idle→Walk 过渡固定 180 ms。实测 Walk 在按下后的第 0 tick 选中，选中前位移 0.002 m（旧逻辑 0.13 m）；剩余 0.18 s 的偏移衰减把脚带到新相位，起步种植脚速度约 0.99 m/s。`--start-probe` 门禁：walkTick ≤ 2、preWalk < 0.05 m、种植脚 < 1.2 m/s、关节步长 < 0.10 m。
 

@@ -302,7 +302,7 @@ namespace Cbl::Demo::AnimationLab
         {
             const Scene::CourseAnchor& anchor{layout.AnchorOf(slope.Zone)};
             const TerrainSegment run{RunTerrainSegment(
-                InOutApp, camera, InOptions, moveConfig, anchor.Entry, anchor.Yaw, 420U, false, 0.05F)};
+                InOutApp, camera, InOptions, moveConfig, anchor.Entry, anchor.Yaw, 480U, false, 0.05F)};
             const float expectedPeak{Scene::GetSlopePeakHeight(slope)};
             const float expectedNormal{std::cos(slope.AngleDegrees * 0.017453292F)};
             const bool unwalkable{slope.Zone == Scene::CourseZone::SlopeUnwalkable};

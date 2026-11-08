@@ -546,7 +546,7 @@ namespace Cbl::Demo::AnimationLab
                 case LabSprintPhase::Enter:
                 {
                     // 把加速斜坡摊到 Enter 片段时长上；旧实现固定 8 m/s²，0.3 s 就到
-                    // 3.66 m/s，而片段还要 0.87 s，后 0.5 s 一直靠脚滑追位移。
+                    // 2.8 m/s，而片段还要 0.87 s，后 0.5 s 一直靠脚滑追位移。
                     targetSpeed = sprintSpeed;
                     const float enterSeconds{std::max(InConfig.Sprint.EnterSeconds, 0.10F)};
                     const float delta{std::fabs(sprintSpeed - sprint.EntrySpeedMps)};
@@ -561,7 +561,7 @@ namespace Cbl::Demo::AnimationLab
                     if (enteringLoop)
                     {
                         // 从移动状态跳过 Enter 时，仍用 Enter 的时长摊开加速斜坡，
-                        // 避免 0.3 s 内从 Walk 猛拉到冲刺速度导致脚底打滑。
+                        // 避免 0.3 s 内从 Walk 猛拉到奔跑速度导致脚底打滑。
                         const float delta{std::fabs(sprintSpeed - sprint.EntrySpeedMps)};
                         rate = std::clamp(delta / rampSeconds, 1.0F, 24.0F);
                     }

@@ -97,7 +97,7 @@ namespace Cbl::Demo::AnimationLab
      *
      * UAL1_RM/UAL2_RM 的 Jog 根骨速度与原地步幅不一致；直接消费这条根位移会让
      * 步态滑步。Lab 在 --rm 下仍加载 RM 资产（Walk/Turn 继续消费根位移），但
-     * Jog 片段按原地播放：帧速度为 0（one-shot）或 5.5 m/s（loop），位置由输入积分。
+     * Jog 片段按原地播放：帧速度为 0（one-shot）或 2.8 m/s（loop），位置由输入积分。
      *
      * 必须在 MotionRuntime::Initialize 之前调用。
      */

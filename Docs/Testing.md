@@ -60,7 +60,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLAnimationLabCameraFollowProbe` | `--camera-follow-probe`：台阶 0.18 m / 平台落差 1.2 m 的相机竖直跟随平滑，断言单 tick 位移、残余与过冲 |
 | `CBLAnimationLabSprintProbe` | `--sprint-probe`：W→Shift+W→松 Shift→重新奔跑→全停，校验进入 Jog 8 向连续 Run、骨盆横向膝/踝扭转、直接回 Walk 与 Idle 收尾 |
 | `CBLAnimationLabSprintProbeStateMachine` | 同上，硬切换状态机路径 |
-| `CBLAnimationLabSprintProbeRootMotion` | `--sprint-probe --rm`：RM 资产下 Jog 改输入积分，5.5 m/s、8 向连续层与生命周期仍通过 |
+| `CBLAnimationLabSprintProbeRootMotion` | `--sprint-probe --rm`：RM 资产下 Jog 改输入积分，2.8 m/s、8 向连续层与生命周期仍通过 |
 
 ## 覆盖
 

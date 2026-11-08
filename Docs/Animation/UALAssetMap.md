@@ -109,7 +109,7 @@ stripped from the pose and applied through `RootYawDelta` at runtime.
 consumes their horizontal root translation (root is stripped from the pose and
 reapplied to the character). Run/Jog is the exception: the RM root speed does
 not match the in-place stride, so the Lab rewrites the gait frame speed (Run/Jog
-loops to 5.5 m/s, Enter/Exit to 0) and drives the gait position from input
+loops to 2.8 m/s, Enter/Exit to 0) and drives the gait position from input
 instead of RootDelta. Walk and Turn keep consuming RM. Sprint assets are not
 loaded by the Lab.
 

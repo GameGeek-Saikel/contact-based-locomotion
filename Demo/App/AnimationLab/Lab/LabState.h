@@ -211,9 +211,9 @@ namespace Cbl::Demo::AnimationLab
          * 循环步态的 authoring 速度。
          *
          * InPlace 片段取数据库的步幅估计；RM 片段在 PrepareSprintDatabaseForRootMotion
-         * 中改写为 5.5 m/s，避免使用与原地步幅不匹配的 RM 根速度。
+         * 中改写为 2.8 m/s，避免使用与原地步幅不匹配的 RM 根速度。
          */
-        float LoopSpeedMps{5.5F};
+        float LoopSpeedMps{2.8F};
         float EnterSeconds{0.0F};
         float ExitSeconds{0.0F};
         /**
@@ -285,7 +285,7 @@ namespace Cbl::Demo::AnimationLab
 
     struct LabMoveConfig
     {
-        float MaxSpeedMps{1.2F};
+        float MaxSpeedMps{1.1F};
         /** 奔跑/冲刺片段与 authoring 速度；Enabled=false 时 Shift 退化为普通步行。 */
         LabSprintProfile Sprint{};
         /** Run/Jog one-shot 的强制调试开关；正常情况下 profile.PlayOneShots 自动决定。 */
