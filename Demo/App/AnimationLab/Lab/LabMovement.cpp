@@ -479,6 +479,7 @@ namespace Cbl::Demo::AnimationLab
         const bool keyS{InKeys[SDL_SCANCODE_S]};
         const bool keyD{InKeys[SDL_SCANCODE_D]};
         const bool sprintHeld{InKeys[SDL_SCANCODE_LSHIFT] || InKeys[SDL_SCANCODE_RSHIFT]};
+        InOutState.RunFaceMovement = InConfig.RunFaceMovement;
         if (keyW && !InOutState.PrevW)
         {
             InOutState.ForwardKey = 1;

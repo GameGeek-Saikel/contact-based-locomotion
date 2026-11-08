@@ -286,10 +286,9 @@ namespace Cbl::Demo::AnimationLab
         // 目标驱动曲线：与 O3DE TrajectoryQuery 同思路，0.2–1.2 s 的位置弯向 wish；
         // 90°/135° 以内的转向弯，接近 180° 的 S 后撤保持直线。
         prediction.PositionBias = 2.0F;
-        // Run 的速度方向由 EvaluateRunTurnRate 实际积分；预测也用同一角速度，而不是
-        // 把 90° 转向摊到 1.2 s 的平滑曲线上。否则 0.2 s 的首个特征采样点已经在
-        // 转弯之后，轨迹会变成一条绕角色旋转的直线。
-        prediction.MaxCurveAngleRadians = sprintActive ? 0.0F : 2.0943951F;
+        // 与 O3DE TrajectoryQuery 一致：未来轨迹是朝目标方向弯的指数曲线，不是
+        // 固定角速度的圆弧。Run 也走这条曲线，避免高速转向被画成绕角色旋转的弧。
+        prediction.MaxCurveAngleRadians = 2.0943951F;
         prediction.GroundProbe = ProbeTrajectoryGround;
         prediction.GroundUserData = &InCollision;
         prediction.MaxWalkableSlopeCos = InConfig.MaxWalkableSlopeCos;

@@ -376,9 +376,19 @@ namespace Cbl::Demo::AnimationLab
     {
         const float speed{
             std::sqrt((InState.Velocity.x * InState.Velocity.x) + (InState.Velocity.z * InState.Velocity.z))};
-        // Run 使用完整 8 向循环：身体跟控制帧（相机方向），速度方向相对身体
-        // 取 8 向权重；不再像单前向 Sprint 那样把身体强行对准速度。
         const bool moving{InState.HasMoveInput || (speed >= 0.20F)};
+        // O3DE 默认的 target facing：Run 的身体朝移动方向，8 向循环只负责转弯过渡；
+        // 只按右摇杆/锁定时才让身体锁控制帧做横移。
+        if (moving && InState.Sprint.Active() && InState.RunFaceMovement)
+        {
+            const float desiredSpeedSquared{InState.DesiredVelocity.x * InState.DesiredVelocity.x +
+                                            InState.DesiredVelocity.z * InState.DesiredVelocity.z};
+            const Math::Vec3 direction{desiredSpeedSquared > 0.0025F ? InState.DesiredVelocity : InState.Velocity};
+            if (((direction.x * direction.x) + (direction.z * direction.z)) > 0.0025F)
+            {
+                return std::atan2(direction.x, direction.z);
+            }
+        }
         return moving ? InState.ControlYaw : InViewYaw;
     }
 }  // namespace Cbl::Demo::AnimationLab

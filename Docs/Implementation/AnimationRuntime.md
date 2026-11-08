@@ -124,7 +124,7 @@ Animation Lab 的 `--rm` 打开该开关，并把 `StepMovement` 切到 `RootMot
 
 相机本体可以比角色转得快得多（鼠标甩动实测可达 1000°/s 以上）。Lab 因此把 WASD/朝向的参考系做成**控制帧**：`LabMoveState::ControlYaw` 移动中按误差分档（2.5 → 6.0 rad/s）、站立 8 rad/s 跟随原始视角；移动、朝向、查询方向特征全部用控制帧。这样相机甩到角色正面时，原始视角与身体的夹角仍可到 180°（`bv`），W 的 wish 仍是控制帧前方，不会把 Walk_Bwd 触发出来；S/A/D 则按输入方向直接切 Bwd/L/R。
 
-Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转弯半径 **0.35 m** 反算角速度（`ω = speed / 0.35`，钳到 4–9 rad/s），2.8 m/s 时约 8 rad/s、半径 0.35 m，而旧固定 4 rad/s 会得到 0.70 m。`StepMovement` 的速度方向、`StepFacing` 的身体控制帧、`LabQuery` 的预测轨迹共用同一角速度；步幅/播放率仍由速度匹配，8 向循环负责方向姿态。
+Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转弯半径 **0.35 m** 反算角速度（`ω = speed / 0.35`，钳到 4–9 rad/s），2.8 m/s 时约 8 rad/s、半径 0.35 m，而旧固定 4 rad/s 会得到 0.70 m。`StepMovement` 的速度方向、`StepFacing` 的身体朝向、`LabQuery` 的预测轨迹共用同一角速度；Run 默认让身体朝移动方向（O3DE 的 target facing），A/D 是转弯而不是横移，8 向循环只负责转向过渡。`LabMoveConfig::RunFaceMovement=false` 可回到身体锁控制帧的 strafe 模式。
 控制帧冻结是“相机比角色转得还快”时的**检查模式**，默认关闭：相机只要在动，角色就连续转向——甩视角当帧起步（`startTicks=0`），没有“先顿一下再转”的死时间。`--camera-freeze` 打开冻结后，单 tick 角速度超过 `ControlFreezeRateRadPerSec`（由 `MakeMoveConfig` 取快速档 × 1.2，默认 7.2 rad/s）才冻结 0.15 s，角色保持当前走向、相机只负责观察；停手后控制帧再按分档追上视角。`--camera-spin-probe`（W + 10 rad/s 转 0.5 s，高于 6 rad/s 的可转上限）同时跑两种模式：默认连续跟转要求起步 ≤ 2 tick、平均角速度 > 3 rad/s、停手 1.5 s 内与最终视角差 < 0.35 rad、连续层激活且无 `Bwd`；`--camera-freeze` 模式要求 spin 段 body 漂移 < 0.30 rad、前进 > 0.40 m 并同样收敛。
 
 同样的转向能力必须进入 Motion Matching 查询：轨迹从**当前速度**出发，按 `AccelerationMps2`/`DecelerationMps2` 预测 0.2–1.2 s 的可达位置，而不是直接外推相机相对的 `DesiredVelocity`（启用 velocity steering 时转向速率取同一分档；Lab 默认关闭 steering，速度直接向 wish 加减速）。否则移动中把视角甩到角色正面时，输入意图瞬间反 180°、身体/速度还在原方向，查询轨迹整条向后，搜索会选 `Walk_Bwd`（前进/侧移却播倒退步态），并随 10 Hz 搜索反复换片段，表现为向后摔倒般的倾斜抖动。静止起步时控制器直接在 wish 方向加速，预测起点也用 wish；松开输入时沿当前速度滑行减速，不把方向拉回世界轴。

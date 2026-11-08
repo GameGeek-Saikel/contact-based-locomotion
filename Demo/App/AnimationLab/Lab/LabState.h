@@ -306,6 +306,14 @@ namespace Cbl::Demo::AnimationLab
         float RunTurnRadiusMeters{0.35F};
         /** 高速 Run 的角速度上限，避免 8 向动画瞬间翻转。 */
         float RunMaxTurnRateRadPerSec{9.0F};
+        /**
+         * @brief Run 的身体朝向是否跟随移动方向。
+         *
+         * 默认 true，与 O3DE 的目标驱动朝向一致：A/D 是转弯而不是横移，身体和速度
+         * 一起转，8 向混合只负责过渡。设为 false 可回到“身体锁控制帧、速度横移”的
+         * 8 向 strafe 模式。
+         */
+        bool RunFaceMovement{true};
         /** 奔跑/冲刺阶段启用速度方向限速转向；关闭时换向会瞬间改变速度方向。 */
         bool EnableSprintSteering{true};
         float AccelerationMps2{6.0F};
@@ -401,6 +409,8 @@ namespace Cbl::Demo::AnimationLab
         /** 停止输入后已经把 Walk→Idle 的搜索请求发出去，避免每 tick 重复取消过渡。 */
         bool StopRequested{false};
         Math::Vec3 DesiredVelocity{0.0F, 0.0F, 0.0F};
+        /** 本 tick 的 Run 朝向模式；由 LabMoveConfig 写入。 */
+        bool RunFaceMovement{true};
         /** 本 tick 是否有 WASD 输入；用于区分“站立转身”和“移动中转向”。 */
         bool HasMoveInput{false};
         /** 相反键同时按住时以最后按下的键为准（键盘不能像摇杆一样自然过零）。 */
