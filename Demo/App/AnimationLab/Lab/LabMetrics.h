@@ -23,24 +23,6 @@
 
 namespace Cbl::Demo::AnimationLab
 {
-    [[nodiscard]] inline Anim::Vec3 FootContactPoint(const Anim::Pose& InPose,
-                                                     const Anim::FootDefinition& InFoot) noexcept
-    {
-        if ((InFoot.Toe >= 0) && (InFoot.Heel >= 0))
-        {
-            return ((InPose.JointPosition(InFoot.Toe) + InPose.JointPosition(InFoot.Heel)) * 0.5F) + InFoot.SoleOffset;
-        }
-        if (InFoot.Toe >= 0)
-        {
-            return InPose.JointPosition(InFoot.Toe) + InFoot.SoleOffset;
-        }
-        if (InFoot.Heel >= 0)
-        {
-            return InPose.JointPosition(InFoot.Heel) + InFoot.SoleOffset;
-        }
-        return InPose.JointPosition(InFoot.Ankle) + InFoot.SoleOffset;
-    }
-
     /** 采样运行时输出，量化过渡是否真的连续；monkey 与 steady 场景共用。 */
     struct LabMotionMetrics
     {
@@ -245,20 +227,7 @@ namespace Cbl::Demo::AnimationLab
             for (std::uint32_t foot{0U}; (foot < report.FootCount) && (foot < skeleton.Feet.size()); ++foot)
             {
                 const Anim::FootDefinition& definition{skeleton.Feet[foot]};
-                Anim::Vec3 reference{pose.JointPosition(definition.Ankle) + definition.SoleOffset};
-                if ((definition.Toe >= 0) && (definition.Heel >= 0))
-                {
-                    reference = ((pose.JointPosition(definition.Toe) + pose.JointPosition(definition.Heel)) * 0.5F) +
-                                definition.SoleOffset;
-                }
-                else if (definition.Toe >= 0)
-                {
-                    reference = pose.JointPosition(definition.Toe) + definition.SoleOffset;
-                }
-                else if (definition.Heel >= 0)
-                {
-                    reference = pose.JointPosition(definition.Heel) + definition.SoleOffset;
-                }
+                const Anim::Vec3 reference{FootContactPoint(pose, definition)};
                 // 种植脚的世界速度要用实际接触点：toe/ball 骨，而不是 toe+ankle 的平均点。
                 // 平均点在 heel-strike → toe-off 的脚掌滚动中会自己移动，会把正常滚动误判成脚滑。
                 Anim::Vec3 contactReference{reference};

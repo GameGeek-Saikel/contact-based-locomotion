@@ -16,6 +16,7 @@
 #include <glm/glm.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -62,11 +63,74 @@ namespace Cbl::Demo::AnimationLab
     }
 
     /**
+     * @brief 竖直三角形的顶缘在水平位置 @p InPoint 处的局部高度。
+     *
+     * 坡体侧墙由覆盖整段坡长的两个大三角形组成；用整块三角形的最高点判断“台阶还是墙”
+     * 会把坡脚 10 cm 的侧缘也当成 1.2 m 的墙，角色从侧面永远上不了坡。这里只对
+     * 二维投影退化的竖直面求局部顶缘：把顶点投影到 XZ 后取最长两点，再对每个端点取
+     * 同位置顶点的最大 Y，最后按投影参数插值。斜顶三角形仍返回整体最高点，交给
+     * 不可行走坡的既有规则整段阻挡。
+     */
+    [[nodiscard]] float LocalVerticalTop(const Math::Vec3& InA,
+                                         const Math::Vec3& InB,
+                                         const Math::Vec3& InC,
+                                         const glm::vec2& InPoint,
+                                         float InArea) noexcept
+    {
+        const float maximumY{std::max({InA.y, InB.y, InC.y})};
+        if (std::fabs(InArea) >= 1.0e-7F)
+        {
+            return maximumY;
+        }
+        const std::array<glm::vec2, 3> points{{{InA.x, InA.z}, {InB.x, InB.z}, {InC.x, InC.z}}};
+        const std::array<float, 3> heights{{InA.y, InB.y, InC.y}};
+        std::size_t first{0U};
+        std::size_t second{1U};
+        float longest{-1.0F};
+        for (std::size_t i{0U}; i < points.size(); ++i)
+        {
+            for (std::size_t j{i + 1U}; j < points.size(); ++j)
+            {
+                const glm::vec2 delta{points[j] - points[i]};
+                const float lengthSquared{glm::dot(delta, delta)};
+                if (lengthSquared > longest)
+                {
+                    longest = lengthSquared;
+                    first = i;
+                    second = j;
+                }
+            }
+        }
+        if (!(longest > 1.0e-10F))
+        {
+            return maximumY;
+        }
+        const auto endpointTop = [&points, &heights](std::size_t InIndex) noexcept
+        {
+            float top{-std::numeric_limits<float>::max()};
+            for (std::size_t index{0U}; index < points.size(); ++index)
+            {
+                const glm::vec2 delta{points[index] - points[InIndex]};
+                if (glm::dot(delta, delta) < 1.0e-8F)
+                {
+                    top = std::max(top, heights[index]);
+                }
+            }
+            return top;
+        };
+        const glm::vec2 start{points[first]};
+        const glm::vec2 delta{points[second] - points[first]};
+        const float t{std::clamp(glm::dot(InPoint - start, delta) / longest, 0.0F, 1.0F)};
+        return endpointTop(first) + ((endpointTop(second) - endpointTop(first)) * t);
+    }
+
+    /**
      * @brief 水平圆 vs 竖直/陡峭三角形墙的 push-out。
      *
      * 坡体渲染有侧面墙，旧碰撞只登记了顶面，角色能从侧面走进坡体。这里只接受
-     * 非可行走法线（侧墙/端墙/>45° 坡面），用二维投影把圆推出；可行走坡顶交给
-     * StickToGround 的射线/坡面逻辑，不在这里挡。
+     * 非可行走法线（侧墙/端墙/>45° 坡面），用二维投影把圆推出；竖直面的判定高度
+     * 取角色水平位置处的局部顶缘（坡脚低侧缘是台阶，不是 1.2 m 的墙）。可行走坡顶
+     * 交给 StickToGround 的射线/坡面逻辑，不在这里挡。
      */
     [[nodiscard]] bool PushOutOfTriangleWall(LabMoveState& InOutState,
                                              const Math::Vec3& InA,
@@ -75,6 +139,18 @@ namespace Cbl::Demo::AnimationLab
                                              float InFeet,
                                              const LabMoveConfig& InConfig) noexcept
     {
+        const Math::Vec3 position{InOutState.Position};
+        const float radius{InConfig.RadiusMeters};
+        const float minimumX{std::min({InA.x, InB.x, InC.x})};
+        const float maximumX{std::max({InA.x, InB.x, InC.x})};
+        const float minimumZ{std::min({InA.z, InB.z, InC.z})};
+        const float maximumZ{std::max({InA.z, InB.z, InC.z})};
+        if (((position.x + radius) < minimumX) || ((position.x - radius) > maximumX) ||
+            ((position.z + radius) < minimumZ) || ((position.z - radius) > maximumZ))
+        {
+            return false;
+        }
+
         const Math::Vec3 edgeAB{InB - InA};
         const Math::Vec3 edgeAC{InC - InA};
         const Math::Vec3 normal{glm::cross(edgeAB, edgeAC)};
@@ -88,19 +164,19 @@ namespace Cbl::Demo::AnimationLab
         {
             return false;
         }
-        const float minimumY{std::min({InA.y, InB.y, InC.y})};
-        const float maximumY{std::max({InA.y, InB.y, InC.y})};
-        if ((maximumY <= (InFeet + InConfig.StepHeightMeters)) || (minimumY >= (InFeet + InConfig.HeightMeters)))
-        {
-            return false;
-        }
 
-        const Math::Vec3 position{InOutState.Position};
         const glm::vec2 p{position.x, position.z};
         const glm::vec2 a{InA.x, InA.z};
         const glm::vec2 b{InB.x, InB.z};
         const glm::vec2 c{InC.x, InC.z};
         const float area{Cross2D(b - a, c - a)};
+        // 侧墙/端墙的局部顶缘高度，而不是整块三角形的最高点；坡脚的低侧缘才踩得上去。
+        const float localTop{LocalVerticalTop(InA, InB, InC, p, area)};
+        if ((localTop <= (InFeet + InConfig.StepHeightMeters)) ||
+            (std::min({InA.y, InB.y, InC.y}) >= (InFeet + InConfig.HeightMeters)))
+        {
+            return false;
+        }
         const bool inside{
             ((Cross2D(b - a, p - a) >= 0.0F) && (Cross2D(c - b, p - b) >= 0.0F) && (Cross2D(a - c, p - c) >= 0.0F)) ||
             ((Cross2D(b - a, p - a) <= 0.0F) && (Cross2D(c - b, p - b) <= 0.0F) && (Cross2D(a - c, p - c) <= 0.0F))};
@@ -127,7 +203,6 @@ namespace Cbl::Demo::AnimationLab
             return false;
         }
 
-        const float radius{InConfig.RadiusMeters};
         const float distance{std::sqrt(bestDistanceSquared)};
         const bool penetrating{(inside && !degenerate) || (distance < radius)};
         if (!penetrating)
@@ -474,6 +549,43 @@ namespace Cbl::Demo::AnimationLab
                                     : (InOutState.Position.y - dropLimit);
     }
 
+    void UpdateMovementBlocked(LabMoveState& InOutState,
+                               bool InWantsMove,
+                               float InExpectedMeters,
+                               float InActualMeters,
+                               float InDeltaSeconds) noexcept
+    {
+        const bool wasBlocked{InOutState.Blocked};
+        const float deltaSeconds{std::max(0.0F, InDeltaSeconds)};
+        const float expected{std::max(0.0F, InExpectedMeters)};
+        const float actual{std::max(0.0F, InActualMeters)};
+        const float desiredSpeed{
+            glm::length(Math::Vec3{InOutState.DesiredVelocity.x, 0.0F, InOutState.DesiredVelocity.z})};
+        // 既有“本 tick 确实在动”的门槛，也接受“目标速度已经起来但碰撞把速度清零”：
+        // 顶墙时速度每 tick 从 0 加速到几厘米/秒，只看 expected 会反复清空 Blocked。
+        const bool movingIntent{InWantsMove && ((expected > (0.15F * deltaSeconds)) || (desiredSpeed > 0.25F))};
+        if (!movingIntent)
+        {
+            InOutState.BlockedSeconds = 0.0F;
+            InOutState.Blocked = false;
+        }
+        else
+        {
+            const float ratio{(expected > 1.0e-6F) ? (actual / expected) : 1.0F};
+            if (ratio < 0.25F)
+            {
+                InOutState.BlockedSeconds = std::min(1.0F, InOutState.BlockedSeconds + deltaSeconds);
+            }
+            else if (ratio > 0.60F)
+            {
+                InOutState.BlockedSeconds = std::max(0.0F, InOutState.BlockedSeconds - (2.0F * deltaSeconds));
+            }
+            InOutState.Blocked = InOutState.BlockedSeconds >= 0.10F;
+        }
+        InOutState.BlockStarted = InOutState.Blocked && !wasBlocked;
+        InOutState.BlockReleased = !InOutState.Blocked && wasBlocked;
+    }
+
     void StepMovement(LabMoveState& InOutState,
                       const Scene::SceneCollision& InCollision,
                       const bool* InKeys,
@@ -640,16 +752,27 @@ namespace Cbl::Demo::AnimationLab
         InOutState.Velocity.y = 0.0F;
 
         const Math::Vec3 previousPosition{InOutState.Position};
+        const float commandSpeed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
+        const bool inputDriven{!InConfig.RootMotionDriven || sprintActive};
         // RM 模式下普通步态由 RootDelta 驱动；冲刺片段在 PrepareSprintDatabaseForRootMotion
         // 中被标记为输入积分（UAL RM 的 Sprint 根速度约 8.25 m/s，与原地步幅不一致），
         // 因此这里只在冲刺阶段恢复输入积分。
-        if (!InConfig.RootMotionDriven || sprintActive)
+        if (inputDriven)
         {
             InOutState.Position.x += InOutState.Velocity.x * InDeltaSeconds;
             InOutState.Position.z += InOutState.Velocity.z * InDeltaSeconds;
         }
         ResolveHorizontalCollisions(InOutState, InCollision, InConfig);
         StickToGround(InOutState, InCollision, InConfig, previousPosition, InDeltaSeconds);
+        if (inputDriven)
+        {
+            const Math::Vec3 delta{InOutState.Position - previousPosition};
+            UpdateMovementBlocked(InOutState,
+                                  wantsMove,
+                                  commandSpeed * InDeltaSeconds,
+                                  glm::length(Math::Vec3{delta.x, 0.0F, delta.z}),
+                                  InDeltaSeconds);
+        }
     }
 
     void SnapSpawnToGround(LabApp& InOutApp) noexcept

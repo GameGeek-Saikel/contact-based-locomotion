@@ -57,6 +57,183 @@ namespace Cbl::Demo::AnimationLab
         return sample;
     }
 
+    namespace
+    {
+        [[nodiscard]] Math::Vec3 ToLocalYaw(float InCosine, float InSine, const Math::Vec3& InDelta) noexcept
+        {
+            return Math::Vec3{(InDelta.x * InCosine) - (InDelta.z * InSine),
+                              InDelta.y,
+                              (InDelta.x * InSine) + (InDelta.z * InCosine)};
+        }
+
+        /** @brief 逐脚向下 trace，把支撑面从世界空间转到模型空间；查询契约要求模型空间。 */
+        void BuildSupportPlanes(const LabApp& InApp,
+                                const Scene::SceneCollision& InCollision,
+                                Anim::MotionQuery& OutQuery) noexcept
+        {
+            OutQuery.SupportCount = 0U;
+            const Anim::Pose& pose{InApp.MotionRuntime.GetFinalPose()};
+            const Anim::Skeleton& skeleton{InApp.MotionRuntime.GetDatabase().SkeletonData};
+            if (!pose.IsValid(skeleton.Joints.size()))
+            {
+                return;
+            }
+            const float yawCosine{std::cos(InApp.Movement.Yaw)};
+            const float yawSine{std::sin(InApp.Movement.Yaw)};
+            for (std::size_t index{0U}; (index < skeleton.Feet.size()) && (OutQuery.SupportCount < Anim::MaxSupports);
+                 ++index)
+            {
+                const Anim::FootDefinition& foot{skeleton.Feet[index]};
+                if (!skeleton.IsFootValid(foot))
+                {
+                    continue;
+                }
+                const Anim::Vec3 reference{FootContactPoint(pose, foot)};
+                // 支撑面来自脚下实际 trace，而不是写死 y=0/+Y：台阶/斜坡/高台才能给出
+                // 正确的平面点与法线。
+                const Math::Vec3 worldFoot{
+                    InApp.Movement.Position.x + (reference.X * yawCosine) + (reference.Z * yawSine),
+                    InApp.Movement.Position.y,
+                    InApp.Movement.Position.z - (reference.X * yawSine) + (reference.Z * yawCosine)};
+                const Scene::SurfaceHit ground{InCollision.RaycastDown(
+                    Math::Vec3{worldFoot.x, InApp.Movement.Position.y + 2.0F, worldFoot.z}, 4.0F)};
+                Anim::SupportPlane& plane{OutQuery.Supports[OutQuery.SupportCount++]};
+                if (ground.HasHit)
+                {
+                    const Math::Vec3 localPoint{ToLocalYaw(yawCosine, yawSine, ground.Point - InApp.Movement.Position)};
+                    const Math::Vec3 localNormal{ToLocalYaw(yawCosine, yawSine, ground.Normal)};
+                    plane.Point = Anim::Vec3{localPoint.x, localPoint.y, localPoint.z};
+                    plane.Normal = Anim::Vec3{localNormal.x, localNormal.y, localNormal.z};
+                    plane.Friction = Scene::SceneCollision::FrictionOf(ground.Material);
+                }
+                else
+                {
+                    plane.Point = Anim::Vec3{reference.X, -InApp.Movement.Position.y, reference.Z};
+                    plane.Normal = Anim::Vec3{0.0F, 1.0F, 0.0F};
+                    plane.Friction = 0.9F;
+                }
+                plane.FootIndex = static_cast<std::uint32_t>(index);
+                plane.Flags = static_cast<std::uint32_t>(Anim::SupportPlaneFlag::Confirmed);
+            }
+        }
+
+        /**
+         * @brief 构建搜索专用的环境代理与 6 段轨迹预测。
+         *
+         * 只有 MaySearchThisTick / 10 Hz 刷新 / 转身时调用；连续层不搜索时由调用方
+         * 复用 @c LastPrediction，避免每 tick 重复几百次地形射线。
+         */
+        void BuildSearchPayload(LabApp& InApp,
+                                const Scene::SceneCollision& InCollision,
+                                const LabMoveConfig& InConfig,
+                                Anim::MotionQuery& OutQuery) noexcept
+        {
+            OutQuery.EnvironmentCount = 0U;
+            const Anim::MotionDatabase& database{InApp.MotionRuntime.GetDatabase()};
+            const LabSprintState& sprint{InApp.Movement.Sprint};
+            const bool sprintActive{sprint.Active()};
+            const float horizontalSpeed{
+                glm::length(Math::Vec3{InApp.Movement.Velocity.x, 0.0F, InApp.Movement.Velocity.z})};
+            const float yawCosine{std::cos(InApp.Movement.Yaw)};
+            const float yawSine{std::sin(InApp.Movement.Yaw)};
+
+            // 一次遍历同时收集环境代理与预测障碍：两者都是“离角色足够近的盒体”，
+            // 分开遍历会把同一组盒子扫两遍。
+            constexpr std::uint32_t MaxPredictionObstacles{64U};
+            std::array<Anim::TrajectoryObstacle, MaxPredictionObstacles> obstacles{};
+            std::uint32_t obstacleCount{0U};
+            // 冲刺查询的可达距离更长；预测必须用当前档位速度，否则贴墙/障碍会在
+            // 1.2 s 轨迹的后半段漏报。Enter/Loop 用冲刺档；Exit 的目标速度为 0，
+            // 但当前速度仍高，reach 取 max(target, current) 避免漏掉制动滑行距离。
+            const bool sprintDemand{sprintActive || sprint.Intent};
+            const float sprintSpeed{std::max(InConfig.Sprint.LoopSpeedMps, InConfig.MaxSpeedMps)};
+            const float targetMaxSpeed{sprintDemand ? sprintSpeed : InConfig.MaxSpeedMps};
+            const float reach{(database.TrajectoryTimes[Anim::TrajectorySampleCount - 1U] *
+                               std::max(targetMaxSpeed, horizontalSpeed)) +
+                              2.0F};
+            InCollision.ForEachBox(
+                [&](const Math::Vec3& InMin, const Math::Vec3& InMax, Scene::SurfaceMaterial InMaterial)
+                {
+                    if (OutQuery.EnvironmentCount < Anim::MaxEnvironmentProxies)
+                    {
+                        const Math::Vec3 center{
+                            (InMin.x + InMax.x) * 0.5F, (InMin.y + InMax.y) * 0.5F, (InMin.z + InMax.z) * 0.5F};
+                        const Math::Vec3 relative{ToLocalYaw(yawCosine, yawSine, center - InApp.Movement.Position)};
+                        if (((relative.x * relative.x) + (relative.z * relative.z)) <= 36.0F)
+                        {
+                            Anim::EnvironmentProxy& proxy{OutQuery.Environment[OutQuery.EnvironmentCount++]};
+                            proxy.Center = Anim::Vec3{relative.x, relative.y, relative.z};
+                            proxy.Radii = Anim::Vec2{std::max(0.05F, (InMax.x - InMin.x) * 0.5F),
+                                                     std::max(0.05F, (InMax.z - InMin.z) * 0.5F)};
+                            proxy.HeightMin = InMin.y - InApp.Movement.Position.y;
+                            proxy.HeightMax = InMax.y - InApp.Movement.Position.y;
+                            proxy.Type = static_cast<std::uint32_t>(InMaterial);
+                            proxy.Confidence = 1.0F;
+                        }
+                    }
+                    if (obstacleCount < MaxPredictionObstacles)
+                    {
+                        const float closestX{std::clamp(InApp.Movement.Position.x, InMin.x, InMax.x)};
+                        const float closestZ{std::clamp(InApp.Movement.Position.z, InMin.z, InMax.z)};
+                        const float dx{InApp.Movement.Position.x - closestX};
+                        const float dz{InApp.Movement.Position.z - closestZ};
+                        if (((dx * dx) + (dz * dz)) <= (reach * reach))
+                        {
+                            obstacles[obstacleCount++] = Anim::TrajectoryObstacle{
+                                Anim::Vec3{InMin.x, InMin.y, InMin.z}, Anim::Vec3{InMax.x, InMax.y, InMax.z}};
+                        }
+                    }
+                });
+
+            // 前向预测：从当前速度出发，按与移动壳相同的加减速/转向限速预测 0.2–1.2 s，
+            // 再用同一条圆-盒规则截断/贴墙滑动。环境盒体只参与预测，不改变移动壳本身。
+            Anim::TrajectoryPredictionInput prediction{};
+            prediction.Position =
+                Anim::Vec3{InApp.Movement.Position.x, InApp.Movement.Position.y, InApp.Movement.Position.z};
+            prediction.Velocity =
+                Anim::Vec3{InApp.Movement.Velocity.x, InApp.Movement.Velocity.y, InApp.Movement.Velocity.z};
+            prediction.DesiredVelocity = Anim::Vec3{
+                InApp.Movement.DesiredVelocity.x, InApp.Movement.DesiredVelocity.y, InApp.Movement.DesiredVelocity.z};
+            prediction.Yaw = InApp.Movement.Yaw;
+            prediction.ControlYaw = InApp.Movement.ControlYaw;
+            prediction.Times = database.TrajectoryTimes;
+            prediction.MaxSpeedMps = targetMaxSpeed;
+            float sprintAccel{InConfig.SprintAccelerationMps2};
+            if (sprintActive && (sprint.Phase == LabSprintPhase::Exit))
+            {
+                const float stopSeconds{std::max(InConfig.Sprint.StopSeconds, 0.10F)};
+                sprintAccel = std::clamp(std::max(sprint.ExitSpeedMps, horizontalSpeed) / stopSeconds, 1.0F, 30.0F);
+            }
+            else if (sprintActive && (sprint.Phase == LabSprintPhase::Enter))
+            {
+                const float enterSeconds{std::max(InConfig.Sprint.EnterSeconds, 0.10F)};
+                sprintAccel = std::clamp(std::fabs(sprintSpeed - sprint.EntrySpeedMps) / enterSeconds, 1.0F, 24.0F);
+            }
+            prediction.AccelerationMps2 = sprintDemand ? sprintAccel : InConfig.AccelerationMps2;
+            prediction.DecelerationMps2 = sprintDemand ? sprintAccel : InConfig.DecelerationMps2;
+            // 关闭 steering 时查询与控制器一样瞬间跟意图；冲刺与开启 steering 的移动
+            // 使用各自的角速度，让轨迹弯曲与身体/速度转向一致。
+            prediction.TurnRateRadPerSec =
+                sprintActive ? EvaluateRunTurnRate(InConfig, horizontalSpeed)
+                             : (InConfig.EnableVelocitySteering ? InConfig.MovingTurnRateRadPerSec : 1.0e6F);
+            prediction.CharacterRadiusMeters = InConfig.RadiusMeters;
+            prediction.CharacterHeightMeters = InConfig.HeightMeters;
+            prediction.StepHeightMeters = InConfig.StepHeightMeters;
+            prediction.PositionBias = 2.0F;
+            prediction.MaxCurveAngleRadians = 2.0943951F;
+            prediction.GroundProbe = ProbeTrajectoryGround;
+            prediction.GroundUserData = &InCollision;
+            prediction.MaxWalkableSlopeCos = InConfig.MaxWalkableSlopeCos;
+            prediction.MaxFallSpeedMps = InConfig.MaxFallSpeedMps;
+            prediction.SlopeStandoffMeters = InConfig.RadiusMeters;
+            Anim::PredictTrajectory(prediction,
+                                    std::span<const Anim::TrajectoryObstacle>(obstacles.data(), obstacleCount),
+                                    InApp.LastPrediction);
+            OutQuery.Trajectory = InApp.LastPrediction.Samples;
+        }
+
+    }  // namespace
+
     void BuildMotionQuery(LabApp& InApp,
                           const Scene::SceneCollision& InCollision,
                           float InDeltaSeconds,
@@ -131,213 +308,62 @@ namespace Cbl::Demo::AnimationLab
                 OutQuery.Flags |= Anim::MotionQueryFlagTurn90;
             }
         }
-
-        // 支撑面与环境代理都在模型空间与角色空间之间转换。每 tick 只算一次 sin/cos，
-        // 避免每个脚/每个盒体各调一次 RotateY（内部各含一次 sin/cos）。
-        const float yawCosine{std::cos(InApp.Movement.Yaw)};
-        const float yawSine{std::sin(InApp.Movement.Yaw)};
-        const auto toLocal = [yawCosine, yawSine](const Math::Vec3& InDelta) noexcept
+        // 阻挡兜底：实际位移连续 0.10 s 跟不上指令时只允许 Idle。预测轨迹看不到
+        // 三角形侧墙或复杂转角，不能作为唯一判据；这个 flag 由真实位移触发，先于
+        // MaySearchThisTick 生效，让本 tick 就能构建完整查询并切 Idle。
+        const auto forceIdleQuery = [&OutQuery]() noexcept
         {
-            return Math::Vec3{(InDelta.x * yawCosine) - (InDelta.z * yawSine),
-                              InDelta.y,
-                              (InDelta.x * yawSine) + (InDelta.z * yawCosine)};
-        };
-
-        const Anim::Pose& pose{InApp.MotionRuntime.GetFinalPose()};
-        const Anim::Skeleton& skeleton{InApp.MotionRuntime.GetDatabase().SkeletonData};
-        if (pose.IsValid(skeleton.Joints.size()))
-        {
-            for (std::size_t index{0U}; (index < skeleton.Feet.size()) && (OutQuery.SupportCount < Anim::MaxSupports);
-                 ++index)
-            {
-                const Anim::FootDefinition& foot{skeleton.Feet[index]};
-                if (!skeleton.IsFootValid(foot))
-                {
-                    continue;
-                }
-                Anim::Vec3 reference{pose.JointPosition(foot.Ankle) + foot.SoleOffset};
-                if ((foot.Toe >= 0) && (foot.Heel >= 0))
-                {
-                    reference =
-                        ((pose.JointPosition(foot.Toe) + pose.JointPosition(foot.Heel)) * 0.5F) + foot.SoleOffset;
-                }
-                else if (foot.Toe >= 0)
-                {
-                    reference = pose.JointPosition(foot.Toe) + foot.SoleOffset;
-                }
-                else if (foot.Heel >= 0)
-                {
-                    reference = pose.JointPosition(foot.Heel) + foot.SoleOffset;
-                }
-
-                // 支撑面来自脚下实际 trace，而不是写死 y=0/+Y：台阶/斜坡/高台才能给出
-                // 正确的平面点与法线。查询契约要求支撑面在模型空间。
-                const Math::Vec3 worldFoot{
-                    InApp.Movement.Position.x + (reference.X * yawCosine) + (reference.Z * yawSine),
-                    InApp.Movement.Position.y,
-                    InApp.Movement.Position.z - (reference.X * yawSine) + (reference.Z * yawCosine)};
-                const Scene::SurfaceHit ground{InCollision.RaycastDown(
-                    Math::Vec3{worldFoot.x, InApp.Movement.Position.y + 2.0F, worldFoot.z}, 4.0F)};
-                Anim::SupportPlane& plane{OutQuery.Supports[OutQuery.SupportCount++]};
-                if (ground.HasHit)
-                {
-                    const Math::Vec3 localPoint{toLocal(ground.Point - InApp.Movement.Position)};
-                    const Math::Vec3 localNormal{toLocal(ground.Normal)};
-                    plane.Point = Anim::Vec3{localPoint.x, localPoint.y, localPoint.z};
-                    plane.Normal = Anim::Vec3{localNormal.x, localNormal.y, localNormal.z};
-                    plane.Friction = Scene::SceneCollision::FrictionOf(ground.Material);
-                }
-                else
-                {
-                    plane.Point = Anim::Vec3{reference.X, -InApp.Movement.Position.y, reference.Z};
-                    plane.Normal = Anim::Vec3{0.0F, 1.0F, 0.0F};
-                    plane.Friction = 0.9F;
-                }
-                plane.FootIndex = static_cast<std::uint32_t>(index);
-                plane.Flags = static_cast<std::uint32_t>(Anim::SupportPlaneFlag::Confirmed);
-            }
-        }
-
-        // 一次遍历同时收集环境代理与预测障碍：两者都是“离角色足够近的盒体”，
-        // 分开遍历会把同一组盒子扫两遍。
-        const Anim::MotionDatabase& database{InApp.MotionRuntime.GetDatabase()};
-        constexpr std::uint32_t MaxPredictionObstacles{64U};
-        std::array<Anim::TrajectoryObstacle, MaxPredictionObstacles> obstacles{};
-        std::uint32_t obstacleCount{0U};
-        // 冲刺查询的可达距离更长；预测必须用当前档位速度，否则贴墙/障碍会在
-        // 1.2 s 轨迹的后半段漏报。Enter/Loop 用冲刺档；Exit 的目标速度为 0，
-        // 但当前速度仍高，reach 取 max(target, current) 避免漏掉制动滑行距离。
-        const bool sprintDemand{sprintActive || sprint.Intent};
-        const float sprintSpeed{std::max(InConfig.Sprint.LoopSpeedMps, InConfig.MaxSpeedMps)};
-        const float targetMaxSpeed{sprintDemand ? sprintSpeed : InConfig.MaxSpeedMps};
-        const float reach{
-            (database.TrajectoryTimes[Anim::TrajectorySampleCount - 1U] * std::max(targetMaxSpeed, horizontalSpeed)) +
-            2.0F};
-        InCollision.ForEachBox(
-            [&](const Math::Vec3& InMin, const Math::Vec3& InMax, Scene::SurfaceMaterial InMaterial)
-            {
-                if (OutQuery.EnvironmentCount < Anim::MaxEnvironmentProxies)
-                {
-                    const Math::Vec3 center{
-                        (InMin.x + InMax.x) * 0.5F, (InMin.y + InMax.y) * 0.5F, (InMin.z + InMax.z) * 0.5F};
-                    const Math::Vec3 relative{toLocal(center - InApp.Movement.Position)};
-                    if (((relative.x * relative.x) + (relative.z * relative.z)) <= 36.0F)
-                    {
-                        Anim::EnvironmentProxy& proxy{OutQuery.Environment[OutQuery.EnvironmentCount++]};
-                        proxy.Center = Anim::Vec3{relative.x, relative.y, relative.z};
-                        proxy.Radii = Anim::Vec2{std::max(0.05F, (InMax.x - InMin.x) * 0.5F),
-                                                 std::max(0.05F, (InMax.z - InMin.z) * 0.5F)};
-                        proxy.HeightMin = InMin.y - InApp.Movement.Position.y;
-                        proxy.HeightMax = InMax.y - InApp.Movement.Position.y;
-                        proxy.Type = static_cast<std::uint32_t>(InMaterial);
-                        proxy.Confidence = 1.0F;
-                    }
-                }
-                if (obstacleCount < MaxPredictionObstacles)
-                {
-                    const float closestX{std::clamp(InApp.Movement.Position.x, InMin.x, InMax.x)};
-                    const float closestZ{std::clamp(InApp.Movement.Position.z, InMin.z, InMax.z)};
-                    const float dx{InApp.Movement.Position.x - closestX};
-                    const float dz{InApp.Movement.Position.z - closestZ};
-                    if (((dx * dx) + (dz * dz)) <= (reach * reach))
-                    {
-                        obstacles[obstacleCount++] = Anim::TrajectoryObstacle{Anim::Vec3{InMin.x, InMin.y, InMin.z},
-                                                                              Anim::Vec3{InMax.x, InMax.y, InMax.z}};
-                    }
-                }
-            });
-
-        // 前向预测：从当前速度出发，按与移动壳相同的加减速/转向限速预测 0.2–1.2 s，
-        // 再用同一条圆-盒规则截断/贴墙滑动。环境盒体只参与预测，不改变移动壳本身。
-        // 预测器在 Animation/Trajectory.h；这里只负责把状态、限速与场景盒体接进去。
-
-        Anim::TrajectoryPredictionInput prediction{};
-        prediction.Position =
-            Anim::Vec3{InApp.Movement.Position.x, InApp.Movement.Position.y, InApp.Movement.Position.z};
-        prediction.Velocity =
-            Anim::Vec3{InApp.Movement.Velocity.x, InApp.Movement.Velocity.y, InApp.Movement.Velocity.z};
-        prediction.DesiredVelocity = Anim::Vec3{
-            InApp.Movement.DesiredVelocity.x, InApp.Movement.DesiredVelocity.y, InApp.Movement.DesiredVelocity.z};
-        prediction.Yaw = InApp.Movement.Yaw;
-        prediction.ControlYaw = InApp.Movement.ControlYaw;
-        prediction.Times = database.TrajectoryTimes;
-        prediction.MaxSpeedMps = targetMaxSpeed;
-        float sprintAccel{InConfig.SprintAccelerationMps2};
-        if (sprintActive && (sprint.Phase == LabSprintPhase::Exit))
-        {
-            const float stopSeconds{std::max(InConfig.Sprint.StopSeconds, 0.10F)};
-            sprintAccel = std::clamp(std::max(sprint.ExitSpeedMps, horizontalSpeed) / stopSeconds, 1.0F, 30.0F);
-        }
-        else if (sprintActive && (sprint.Phase == LabSprintPhase::Enter))
-        {
-            const float enterSeconds{std::max(InConfig.Sprint.EnterSeconds, 0.10F)};
-            sprintAccel = std::clamp(std::fabs(sprintSpeed - sprint.EntrySpeedMps) / enterSeconds, 1.0F, 24.0F);
-        }
-        prediction.AccelerationMps2 = sprintDemand ? sprintAccel : InConfig.AccelerationMps2;
-        prediction.DecelerationMps2 = sprintDemand ? sprintAccel : InConfig.DecelerationMps2;
-        // 关闭 steering 时查询与控制器一样瞬间跟意图；冲刺与开启 steering 的移动
-        // 使用各自的角速度，让轨迹弯曲与身体/速度转向一致。
-        prediction.TurnRateRadPerSec =
-            sprintActive ? EvaluateRunTurnRate(InConfig, horizontalSpeed)
-                         : (InConfig.EnableVelocitySteering ? InConfig.MovingTurnRateRadPerSec : 1.0e6F);
-        prediction.CharacterRadiusMeters = InConfig.RadiusMeters;
-        prediction.CharacterHeightMeters = InConfig.HeightMeters;
-        prediction.StepHeightMeters = InConfig.StepHeightMeters;
-        // 目标驱动曲线：与 O3DE TrajectoryQuery 同思路，0.2–1.2 s 的位置弯向 wish；
-        // 90°/135° 以内的转向弯，接近 180° 的 S 后撤保持直线。
-        prediction.PositionBias = 2.0F;
-        // 与 O3DE TrajectoryQuery 一致：未来轨迹是朝目标方向弯的指数曲线，不是
-        // 固定角速度的圆弧；大范围相机转向也走同一条曲线。
-        prediction.MaxCurveAngleRadians = 2.0943951F;
-        prediction.GroundProbe = ProbeTrajectoryGround;
-        prediction.GroundUserData = &InCollision;
-        prediction.MaxWalkableSlopeCos = InConfig.MaxWalkableSlopeCos;
-        prediction.MaxFallSpeedMps = InConfig.MaxFallSpeedMps;
-        prediction.SlopeStandoffMeters = InConfig.RadiusMeters;
-        Anim::PredictTrajectory(prediction,
-                                std::span<const Anim::TrajectoryObstacle>(obstacles.data(), obstacleCount),
-                                InApp.LastPrediction);
-        OutQuery.Trajectory = InApp.LastPrediction.Samples;
-
-        // 台阶/楼梯：逐脚支撑高度差超过 5 cm 时关闭连续 8 向混合并排除 Diagonal。
-        // SupportCount 在台阶边缘可能只剩一只脚有支撑面，因此同时参考上一 tick 的
-        // 逐脚脚底探针（FootGroundingDebug.SurfaceHeight）。
-        {
-            float minimumHeight{std::numeric_limits<float>::max()};
-            float maximumHeight{std::numeric_limits<float>::lowest()};
-            bool hasHeight{false};
-            for (std::uint32_t index{0U}; index < OutQuery.SupportCount; ++index)
-            {
-                const float height{InApp.Movement.Position.y + OutQuery.Supports[index].Point.Y};
-                minimumHeight = std::min(minimumHeight, height);
-                maximumHeight = std::max(maximumHeight, height);
-                hasHeight = true;
-            }
-            for (std::uint32_t foot{0U}; foot < InApp.GroundingDebug.FootCount; ++foot)
-            {
-                if (HasFlag(InApp.GroundingDebug.Flags[foot], FootGroundingFlag::HasSurface))
-                {
-                    const float height{InApp.GroundingDebug.SurfaceHeight[foot]};
-                    minimumHeight = std::min(minimumHeight, height);
-                    maximumHeight = std::max(maximumHeight, height);
-                    hasHeight = true;
-                }
-            }
-            InApp.SupportHeightSpreadMeters = hasHeight ? (maximumHeight - minimumHeight) : 0.0F;
-        }
-
-        // 迎面上墙/障碍：预测不再前进、末速度也归零，但输入仍按着。locomotion 查询会把
-        // 候选钉在 Walk 上，表现成贴墙原地踏步；这里改成 Idle-only，等预测重新畅通
-        // （转向或离开）后自然恢复移动。
-        if (InApp.LastPrediction.HeadOnBlocked && (InApp.LastPrediction.PredictedDistanceMeters < 0.10F))
-        {
-            // 被墙/高台迎面挡死：撤销冲刺候选标签和选择锁，让 Idle-only 搜索生效。
-            // 否则 RequiredClipTags 仍指向 Sprint，Idle flag 与冲刺标签会互相打架。
-            OutQuery.Flags &= ~(Anim::MotionQueryFlagLocomotion | Anim::MotionQueryFlagLockSelection);
+            OutQuery.Flags &=
+                ~(Anim::MotionQueryFlagLocomotion | Anim::MotionQueryFlagRun | Anim::MotionQueryFlagLockSelection);
             OutQuery.Flags |= Anim::MotionQueryFlagIdle;
             OutQuery.RequiredClipTags = 0U;
             OutQuery.ExcludedClipTags = 0U;
             OutQuery.MaxCandidateFrameOffset = 0xFFFFFFFFU;
+        };
+        if (InApp.Movement.Blocked)
+        {
+            forceIdleQuery();
+        }
+
+        // 支撑面来自脚下实际 trace；查询契约要求模型空间。每 tick 都要更新：
+        // FootGrounding 的台阶高差限制读取同一组支撑高度。
+        BuildSupportPlanes(InApp, InCollision, OutQuery);
+
+        // 昂贵的查询数据只在“可能搜索”、10 Hz 调试刷新或转身时构建。连续 Walk/Run
+        // 由 8 向混合覆盖，运行时不会搜索；每 tick 重跑一遍轨迹预测在课程地形上
+        // 约 0.1 ms，直线巡航时纯属浪费。MaySearchThisTick 为 false 时一定不会搜索，
+        // 因此可以安全地保留上一帧的轨迹采样给调试绘制。
+        const bool maySearch{InApp.MotionRuntime.MaySearchThisTick(OutQuery, InDeltaSeconds)};
+        const float refreshSeconds{0.10F};
+        const std::uint32_t refreshTicks{
+            static_cast<std::uint32_t>(std::max(1.0F, std::round(refreshSeconds / std::max(InDeltaSeconds, 1.0e-4F))))};
+        const bool refreshPayload{(InApp.Tick % refreshTicks) == 0U};
+        // 转身时每 tick 重建：预测线在相机/身体快速转向时如果只按 10 Hz 刷新，
+        // 会以 6 帧为步长跳变；直线巡航则没有可感知差异，仍走 10 Hz 节流。
+        const bool steeringPrediction{std::fabs(InApp.Movement.YawRate) > 0.10F};
+        const bool buildSearchPayload{maySearch || refreshPayload || steeringPrediction};
+        InApp.LastPredictionFresh = buildSearchPayload;
+        if (buildSearchPayload)
+        {
+            BuildSearchPayload(InApp, InCollision, InConfig, OutQuery);
+        }
+        else
+        {
+            // 连续层不搜索；沿用上一份局部轨迹，调试线在 10 Hz 刷新间保持可见。
+            OutQuery.Trajectory = InApp.LastPrediction.Samples;
+        }
+
+        // 迎面上墙/障碍：预测不再前进、末速度也归零，但输入仍按着。locomotion 查询会把
+        // 候选钉在 Walk 上，表现成贴墙原地踏步；这里改成 Idle-only，等预测重新畅通
+        // （转向或离开）后自然恢复移动。只有本 tick 重建过预测才采用该判定；若沿用
+        // 旧轨迹，实际位移的 Blocked 状态已经负责同一件事。
+        const bool headOnBlocked{buildSearchPayload && InApp.LastPrediction.HeadOnBlocked &&
+                                 (InApp.LastPrediction.PredictedDistanceMeters < 0.10F)};
+        if (InApp.Movement.Blocked || headOnBlocked)
+        {
+            // 撤销冲刺候选标签和选择锁，让 Idle-only 搜索生效；否则 RequiredClipTags
+            // 仍指向 Run/Jog，Idle flag 与冲刺标签会互相打架。
+            forceIdleQuery();
         }
     }
 
@@ -352,6 +378,14 @@ namespace Cbl::Demo::AnimationLab
             return;
         }
         InOutApp.Tick += 1U;
+        const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+        if (InOutApp.Movement.BlockStarted || (InOutApp.Movement.BlockReleased && InOutApp.Movement.HasMoveInput))
+        {
+            // 被挡/脱困都立即取消过渡并发起搜索：旧 Walk 的 350 ms 过渡会把
+            // “撞墙后还在走”或“离开墙后还停着”放大成肉眼可见的延迟。
+            InOutApp.MotionRuntime.CancelTransition();
+            InOutApp.Movement.DirectionSearchCooldown = 0.0F;
+        }
         LabSprintState& sprint{InOutApp.Movement.Sprint};
         if (sprint.Phase != sprint.PreviousPhase)
         {
@@ -368,11 +402,9 @@ namespace Cbl::Demo::AnimationLab
         bool inTurnClip{currentMeta.TurnClip};
         bool rootMotionTurn{false};
         bool reportedTurn{false};
-        if (InOutApp.MotionMatchingReady &&
-            (InOutApp.MotionReport.SelectedClip < InOutApp.MotionRuntime.GetDatabase().Clips.size()))
+        if (InOutApp.MotionReport.SelectedClip < database.Clips.size())
         {
-            const Anim::ClipInfo& currentClipInfo{
-                InOutApp.MotionRuntime.GetDatabase().Clips[InOutApp.MotionReport.SelectedClip]};
+            const Anim::ClipInfo& currentClipInfo{database.Clips[InOutApp.MotionReport.SelectedClip]};
             reportedTurn = Anim::HasTag(currentClipInfo.Tags, Anim::ClipTag::TurnLeft) ||
                            Anim::HasTag(currentClipInfo.Tags, Anim::ClipTag::TurnRight);
             rootMotionTurn = reportedTurn && (currentClipInfo.RootPolicy == Anim::RootMotionPolicy::Extract);
@@ -475,7 +507,6 @@ namespace Cbl::Demo::AnimationLab
         BuildMotionQuery(InOutApp, InCollision, InDeltaSeconds, InConfig, InOutApp.MotionQuery);
         InOutApp.MotionRuntime.Tick(InOutApp.MotionQuery, InDeltaSeconds);
         InOutApp.MotionReport = InOutApp.MotionRuntime.GetReport();
-        const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
         if (InConfig.RootMotionDriven && !sprint.Active() &&
             (InOutApp.MotionReport.SelectedClip < database.Clips.size()) &&
             (database.Clips[InOutApp.MotionReport.SelectedClip].RootPolicy == Anim::RootMotionPolicy::Extract))
@@ -487,12 +518,18 @@ namespace Cbl::Demo::AnimationLab
             InOutApp.Movement.Position.z += InOutApp.MotionReport.RootDelta.Z;
             ResolveHorizontalCollisions(InOutApp.Movement, InCollision, InConfig);
             StickToGround(InOutApp.Movement, InCollision, InConfig, previousPosition, InDeltaSeconds);
+            const Math::Vec3 moved{InOutApp.Movement.Position - previousPosition};
+            UpdateMovementBlocked(
+                InOutApp.Movement,
+                InOutApp.Movement.HasMoveInput,
+                glm::length(Math::Vec3{InOutApp.MotionReport.RootDelta.X, 0.0F, InOutApp.MotionReport.RootDelta.Z}),
+                glm::length(Math::Vec3{moved.x, 0.0F, moved.z}),
+                InDeltaSeconds);
         }
         bool selectedTurnClip{false};
-        if (InOutApp.MotionReport.SelectedClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
+        if (InOutApp.MotionReport.SelectedClip < database.Clips.size())
         {
-            const Anim::ClipInfo& selected{
-                InOutApp.MotionRuntime.GetDatabase().Clips[InOutApp.MotionReport.SelectedClip]};
+            const Anim::ClipInfo& selected{database.Clips[InOutApp.MotionReport.SelectedClip]};
             selectedTurnClip = Anim::HasTag(selected.Tags, Anim::ClipTag::TurnLeft) ||
                                Anim::HasTag(selected.Tags, Anim::ClipTag::TurnRight);
             if ((selected.RootPolicy == Anim::RootMotionPolicy::Extract) &&
@@ -571,7 +608,8 @@ namespace Cbl::Demo::AnimationLab
             groundingInput.Velocity =
                 Anim::Vec3{InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.y, InOutApp.Movement.Velocity.z};
             groundingInput.HasMoveInput = InOutApp.Movement.HasMoveInput;
-            groundingInput.SupportHeightSpreadMeters = InOutApp.SupportHeightSpreadMeters;
+            // 支撑/摆动一律按运行时的足相位；接地层再用探针几何做补充判定，
+            // 不再有“Idle 强制双脚 stance”这类会与相位打架的开关。
             groundingInput.DeltaSeconds = InDeltaSeconds;
             UpdateFootGrounding(InOutApp.Grounding,
                                 MakeFootGroundingConfig(InConfig),

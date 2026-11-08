@@ -299,6 +299,12 @@ namespace Cbl::Demo::AnimationLab
         {
             selectedClip = SelectWalkClip(InOutApp.Animations, InOutApp.Movement.Velocity, InOutApp.Movement.Yaw);
         }
+        // 碰撞把速度清零后状态机本就会选 Idle；被三角形侧墙/转角卡住时速度可能
+        // 在 0 附近来回，Blocked 给出明确判据，避免原地播 Walk。
+        if (InOutApp.Movement.Blocked)
+        {
+            selectedClip = InOutApp.Animations.Idle;
+        }
         SetClipHard(InOutApp, selectedClip);
         InOutApp.Player.Advance(InDeltaSeconds);
         AdvanceSprintPhaseFromAnimation(InOutApp, InDeltaSeconds);

@@ -59,10 +59,11 @@ Demo/
 | `Lab/LabMovement.cpp` | 输入积分、水平碰撞、地面吸附、出生点落地 |
 | `Lab/LabAnimation.cpp` | 片段选择、`--no-mm` 状态机、面向控制、pivot 软锁 |
 | `Lab/LabSprint.cpp` | 奔跑/冲刺片段解析（Run→Jog→Sprint）、阶段切换、查询标签、RM 兼容 |
-| `Lab/LabQuery.cpp` | `MotionQuery` 组装、轨迹预测、Motion Matching 逐 tick 推进 |
+| `Lab/LabQuery.cpp` | `MotionQuery` 组装、支撑面、轨迹预测、按需搜索负载与 Motion Matching 逐 tick 推进 |
+| `Lab/LabTick.cpp` | 移动/动画配置、连续层装配、pivot 复位与唯一 `TickLab()` 入口 |
 | `Lab/LabProbes*.cpp` | 无窗口探针；统一 `bool(LabApp&, const Options&)` 签名 |
 | `Lab/LabRecording.cpp` | 流式 CSV、回放与自检；摘要按 tick 增量统计 |
-| `Visual/AnimationLabMain.cpp` | 窗口/渲染/命令行/资产加载/交互循环（约 1500 行） |
+| `Visual/AnimationLabMain.cpp` | 窗口/渲染/命令行/资产加载/交互循环（约 1380 行） |
 
 探针由 `RunAnimationLab` 里的一张 `{flag, entry, failureCode}` 表分发，新增探针只加一行。
 
@@ -86,7 +87,7 @@ Demo/
 
 | 位置 | 现状 | 目标 |
 |---|---|---|
-| `App/AnimationLab/Visual/AnimationLabMain.cpp` | 已完成拆分：约 1500 行，只保留命令行、加载与可视化 | 若继续增长，把 CLI/加载移到 `Lab/LabOptions.cpp` |
-| `App/AnimationLab/Lab/LabProbesLocomotion.cpp` | 约 2700 行，覆盖全部移动/转向探针 | 可按 walk/turn 再拆；当前共享门禁表，收益有限 |
+| `App/AnimationLab/Visual/AnimationLabMain.cpp` | 已完成拆分：约 1380 行，只保留命令行、加载与可视化 | 若继续增长，把 CLI/加载移到 `Lab/LabOptions.cpp` |
+| `App/AnimationLab/Lab/LabProbesLocomotion.cpp` | 约 3160 行，覆盖全部移动/转向探针 | 可按 walk/turn 再拆；当前共享门禁表，收益有限 |
 | `App/Integrated/Core/DemoRunner.cpp` | 3847 行，`UpdateHostCharacter` 单函数 927 行 | 按世界装配 / 宿主步进 / 绘制 / 主循环切开 |
 | `Demo/Assets` | 84 MB GLB 进 git | 走 LFS 或外部下载 + 校验 |

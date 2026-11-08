@@ -143,6 +143,10 @@ namespace Cbl::Demo::AnimationLab
         bool FootGrounding{true};
         /** 绘制脚底/目标/坡面法线。 */
         bool DrawFootGrounding{false};
+        /** 用录制逐 tick 驱动视觉循环（可截图/录像），用于复现报告里的画面。 */
+        bool ReplayVisual{false};
+        /** 逐 tick 打印两脚的接地量（净空/抬脚/静止位移/相位/根偏移）：接地问题的现场数据。 */
+        bool TraceGround{false};
         /** 调试：固定控制帧偏航，便于从侧面看楼梯脚部。 */
         float FixedControlYaw{0.0F};
         bool FixedControlYawSet{false};
@@ -400,6 +404,18 @@ namespace Cbl::Demo::AnimationLab
         LabSprintState Sprint{};
         /** 停止输入后已经把 Walk→Idle 的搜索请求发出去，避免每 tick 重复取消过渡。 */
         bool StopRequested{false};
+        /**
+         * @brief 实际水平位移持续低于指令位移的累计时间。
+         *
+         * 移动壳的三角形侧墙、盒体转角或未建模在预测里的障碍都可能让角色被挡住，
+         * 但预测轨迹仍然显示为“可走”。只看预测会把动画留在 Walk，表现为撞墙原地踏步。
+         * 用真实位移兜底：累计超过 0.10 s 就进入 Blocked，查询只允许 Idle。
+         */
+        float BlockedSeconds{0.0F};
+        bool Blocked{false};
+        /** 本 tick 的 Blocked 变化沿；TickMotionMatching 用它立即取消过渡并搜索。 */
+        bool BlockStarted{false};
+        bool BlockReleased{false};
         Math::Vec3 DesiredVelocity{0.0F, 0.0F, 0.0F};
         /** 本 tick 是否有 WASD 输入；用于区分“站立转身”和“移动中转向”。 */
         bool HasMoveInput{false};
@@ -453,11 +469,11 @@ namespace Cbl::Demo::AnimationLab
         Anim::MotionReport MotionReport{};
         /** 最近一次查询轨迹预测（含碰撞标记）；只读，供调试绘制与预测探针使用。 */
         Anim::TrajectoryPredictionResult LastPrediction{};
+        /** LastPrediction 是否由本 tick 重建。连续层不搜索时只在 10 Hz 刷新，探针须据此取样。 */
+        bool LastPredictionFresh{false};
         /** 保守脚部修正状态与最近一帧调试数据。 */
         FootGroundingState Grounding{};
         FootGroundingDebug GroundingDebug{};
-        /** 当前查询里两脚支撑面的高度差；台阶/楼梯上用于限制折膝式抬脚。 */
-        float SupportHeightSpreadMeters{0.0F};
         /** 本次实际构建的场景；录制头与自检据此写入 scene 键。 */
         LabScene SceneKind{LabScene::Flat};
         Anim::Pose DisplayPose{};
@@ -490,6 +506,30 @@ namespace Cbl::Demo::AnimationLab
             return fallback;
         }
         return InApp.ClipMeta[static_cast<std::size_t>(InClip)];
+    }
+
+    /**
+     * @brief 脚的接触参考点：趾/跟中点（缺一）、趾或踝，再加鞋底偏移。
+     *
+     * 查询支撑面、FootGrounding、指标与录制都读同一个点；分散实现会在某一处漏掉
+     * Toe/Heel 的回退顺序，支撑高度和脚滑读数随之分叉。
+     */
+    [[nodiscard]] inline Anim::Vec3 FootContactPoint(const Anim::Pose& InPose,
+                                                     const Anim::FootDefinition& InFoot) noexcept
+    {
+        if ((InFoot.Toe >= 0) && (InFoot.Heel >= 0))
+        {
+            return ((InPose.JointPosition(InFoot.Toe) + InPose.JointPosition(InFoot.Heel)) * 0.5F) + InFoot.SoleOffset;
+        }
+        if (InFoot.Toe >= 0)
+        {
+            return InPose.JointPosition(InFoot.Toe) + InFoot.SoleOffset;
+        }
+        if (InFoot.Heel >= 0)
+        {
+            return InPose.JointPosition(InFoot.Heel) + InFoot.SoleOffset;
+        }
+        return InPose.JointPosition(InFoot.Ankle) + InFoot.SoleOffset;
     }
 
     /** @return 移动参数；读取 LabApp::Settings 与 RootMotionDriven。 */

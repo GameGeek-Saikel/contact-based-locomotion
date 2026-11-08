@@ -222,6 +222,7 @@ add_executable(CBLDemo
     App/AnimationLab/Lab/LabQuery.cpp
     App/AnimationLab/Lab/LabRecording.cpp
     App/AnimationLab/Lab/LabSprint.cpp
+    App/AnimationLab/Lab/LabTick.cpp
     App/PhysicsLab/Visual/PhysicsLabVisualMain.cpp
     App/PhysicsLab/Core/PhysicsLabMain.cpp
     Animation/AnimationPlayer.cpp

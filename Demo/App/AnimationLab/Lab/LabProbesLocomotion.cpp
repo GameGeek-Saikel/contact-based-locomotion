@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -95,6 +96,65 @@ namespace Cbl::Demo::AnimationLab
 
         const auto sampleMotion = [&]() { metrics.Sample(InOutApp, 1.0F / 60.0F); };
 
+        // 接地量：支撑脚必须贴在支撑面上。猴子测试里出现“支撑脚浮空”就是可见的飘。
+        std::uint32_t groundStanceFrames{0U};
+        std::uint32_t groundBadFrames{0U};
+        float groundMaxHover{0.0F};
+        std::uint32_t groundMaxHoverTick{0U};
+        std::string groundMaxHoverClip{};
+        float groundMaxPenetration{0.0F};
+        std::uint32_t groundMaxPenetrationTick{0U};
+        std::string groundMaxPenetrationClip{};
+        std::uint32_t groundTick{0U};
+        const auto sampleGround = [&]()
+        {
+            const FootGroundingDebug& ground{InOutApp.GroundingDebug};
+            for (std::uint32_t foot{0U}; foot < ground.FootCount; ++foot)
+            {
+                if (!HasFlag(ground.Flags[foot], FootGroundingFlag::HasSurface) ||
+                    (ground.Phase[foot] != FootGroundingPhase::Stance))
+                {
+                    continue;
+                }
+                ++groundStanceFrames;
+                const float clearance{ground.Clearance[foot]};
+                if (std::fabs(clearance) > 0.03F)
+                {
+                    ++groundBadFrames;
+                }
+                if (clearance > groundMaxHover)
+                {
+                    groundMaxHover = clearance;
+                    groundMaxHoverTick = groundTick;
+                    groundMaxHoverClip = CurrentClipName(InOutApp);
+                }
+                if (-clearance > groundMaxPenetration)
+                {
+                    groundMaxPenetration = -clearance;
+                    groundMaxPenetrationTick = groundTick;
+                    groundMaxPenetrationClip = CurrentClipName(InOutApp);
+                }
+                if (clearance < -0.08F)
+                {
+                    std::printf("MONKEY_GROUND_DEEP t=%u clip=%s foot=%u clr=%+.3f lift=%+.3f rest=%+.3f "
+                                "root=%+.3f phase=%u flags=%u pose=(%.2f,%.2f,%.2f)\n",
+                                groundTick,
+                                CurrentClipName(InOutApp),
+                                foot,
+                                static_cast<double>(clearance),
+                                static_cast<double>(ground.Lift[foot]),
+                                static_cast<double>(ground.RestShift[foot]),
+                                static_cast<double>(ground.RootOffset),
+                                static_cast<unsigned>(ground.Phase[foot]),
+                                ground.Flags[foot],
+                                static_cast<double>(InOutApp.Movement.Position.x),
+                                static_cast<double>(InOutApp.Movement.Position.y),
+                                static_cast<double>(InOutApp.Movement.Position.z));
+                }
+            }
+            ++groundTick;
+        };
+
         recordClip();
         std::array<int, 9> actions{0, 1, 2, 3, 4, 5, 6, 7, 8};
         std::uint32_t random{InOptions.Seed};
@@ -134,6 +194,7 @@ namespace Cbl::Demo::AnimationLab
             }
             recordClip();
             sampleMotion();
+            sampleGround();
         }
 
         // 第二阶段：先松开 W 让速度降下来，再做四种相机朝向的 standing turn；
@@ -165,6 +226,7 @@ namespace Cbl::Demo::AnimationLab
                 InOutApp.Player.Evaluate(InOutApp.JointMatrices);
                 recordClip();
                 sampleMotion();
+                sampleGround();
             }
         }
 
@@ -299,6 +361,28 @@ namespace Cbl::Demo::AnimationLab
             ok = false;
         }
         ok = ok && turnClassOk;
+
+        // 支撑脚接地：支撑相里 |净空| >3 cm 的帧占比 ≤10%，单帧悬空 ≤6 cm。
+        {
+            const float badRatio{(groundStanceFrames > 0U)
+                                     ? (static_cast<float>(groundBadFrames) / static_cast<float>(groundStanceFrames))
+                                     : 0.0F};
+            // 状态机模式（--no-mm）没有运行时足报告，接地层不产出逐脚数据：跳过这一项。
+            const bool groundOk{(groundStanceFrames == 0U) ||
+                                ((badRatio <= 0.10F) && (groundMaxHover <= 0.06F) &&
+                                 (groundMaxPenetration <= 0.10F))};
+            std::printf("MONKEY_GROUND stanceFrames=%u bad=%.3f maxHover=%.3f@%u[%s] maxPen=%.3f@%u[%s] %s\n",
+                        groundStanceFrames,
+                        static_cast<double>(badRatio),
+                        static_cast<double>(groundMaxHover),
+                        groundMaxHoverTick,
+                        groundMaxHoverClip.c_str(),
+                        static_cast<double>(groundMaxPenetration),
+                        groundMaxPenetrationTick,
+                        groundMaxPenetrationClip.c_str(),
+                        groundOk ? "ok" : "FAIL");
+            ok = ok && groundOk;
+        }
         if (InOptions.MotionMatching &&
             (!InOutApp.MotionMatchingReady || (InOutApp.MotionReport.EvaluatedFrames == 0U)))
         {
@@ -3081,6 +3165,7 @@ namespace Cbl::Demo::AnimationLab
         keys[SDL_SCANCODE_W] = true;
         const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
         const Math::Vec3 startPosition{InOutApp.Movement.Position};
+        const std::chrono::steady_clock::time_point tickStart{std::chrono::steady_clock::now()};
         for (std::uint32_t frame{0U}; frame < frames; ++frame)
         {
             TickLab(InOutApp,
@@ -3098,6 +3183,10 @@ namespace Cbl::Demo::AnimationLab
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
         }
 
+        const std::chrono::steady_clock::time_point tickEnd{std::chrono::steady_clock::now()};
+        const double tickMicroseconds{
+            static_cast<double>(std::chrono::duration_cast<std::chrono::microseconds>(tickEnd - tickStart).count()) /
+            static_cast<double>(std::max(1U, frames))};
         const float distance{glm::length(Math::Vec3{
             InOutApp.Movement.Position.x - startPosition.x, 0.0F, InOutApp.Movement.Position.z - startPosition.z})};
         bool ok{true};
@@ -3141,7 +3230,7 @@ namespace Cbl::Demo::AnimationLab
             }
         }
         std::printf("ANIM_HEADLESS mode=%s frames=%u clip=%s time=%.3f pos=(%.2f,%.2f,%.2f) yaw=%.2f "
-                    "distance=%.3f mmReady=%u evaluated=%u\n",
+                    "distance=%.3f mmReady=%u evaluated=%u tickUs=%.1f\n",
                     InOptions.MotionMatching ? "mm" : "sm",
                     frames,
                     CurrentClipName(InOutApp),
@@ -3152,14 +3241,13 @@ namespace Cbl::Demo::AnimationLab
                     static_cast<double>(InOutApp.Movement.Yaw),
                     static_cast<double>(distance),
                     InOutApp.MotionMatchingReady ? 1U : 0U,
-                    InOutApp.MotionReport.EvaluatedFrames);
+                    InOutApp.MotionReport.EvaluatedFrames,
+                    tickMicroseconds);
         std::printf("%s\n", ok ? "HEADLESS_OK" : "HEADLESS_FAIL");
         return ok;
     }
 }  // namespace Cbl::Demo::AnimationLab
-// 跨翻译单元共享的四步：状态构造、配置、pivot 复位与单 tick 推进。
-// 它们仍留在可视化的翻译单元里（依赖本文件的匿名命名空间助手），但放进具名
-// 命名空间，让 Lab/LabRecording.cpp 调用的是同一条运行时路径。
+// 相机竖直跟随是纯数学探针，不需要 LabApp/资产；放在文件末尾避免打断主探针。
 namespace Cbl::Demo::AnimationLab
 {
 

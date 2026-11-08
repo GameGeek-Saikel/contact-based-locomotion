@@ -40,6 +40,21 @@ namespace Cbl::Demo::AnimationLab
                                      const Scene::SceneCollision& InCollision,
                                      const LabMoveConfig& InConfig) noexcept;
 
+    /**
+     * @brief 用本 tick 的实际水平位移更新 Blocked 状态。
+     *
+     * @param InExpectedMeters 无阻挡时应完成的水平位移（指令/根位移）。
+     * @param InActualMeters 碰撞与地面吸附后实际完成的水平位移。
+     *
+     * 实际位移连续 0.10 s 低于指令的 25% 才判定 Blocked，避免起步加速与
+     * 贴墙滑动被误判；脱离时立即产生 BlockReleased 沿。
+     */
+    void UpdateMovementBlocked(LabMoveState& InOutState,
+                               bool InWantsMove,
+                               float InExpectedMeters,
+                               float InActualMeters,
+                               float InDeltaSeconds) noexcept;
+
     /** @return 相机视线的水平偏航。 */
     [[nodiscard]] float ViewYawOf(const Scene::Camera& InCamera) noexcept;
 

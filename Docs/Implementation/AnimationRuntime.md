@@ -65,6 +65,7 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 - 奔跑候选由宿主显式给出：`MotionQuery::RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset` 覆盖运行时的 Walk 规则；Loop 段要求 `Run|Loop` 或 `Jog|Loop` 且不锁单片段，Run/Jog one-shot 用 `RunEnter`/`RunExit` + `LockSelection`（候选窗口前 2 帧）。`MotionQueryFlagRun` 标记当前查询属于 Run 连续层，回 Walk/Idle 后立即撤销；`MotionQueryFlagLockSelection` 只用于 one-shot。运行时不再内置 Sprint 阶段标志，Walk 查询仍用 `MotionQueryFlagLocomotion`。
 - 查询姿态使用**原始目标片段姿态**（QueryPose/QueryHistory），不读 foot lock/rebase 后的 FinalPose；否则脚锁把脚速度改成 0，搜索据此换帧，形成“锁脚→换帧→再锁脚”的反馈。
 - 环境代价：候选未来位置到 EnvironmentProxy 的 2D 椭圆距离 + 垂直范围重叠。动画 Lab 默认平地时 EnvironmentCount=0；`--scene full` 会从静态盒体填充代理。`RuntimeConfig::EnableEnvironment=false` 会同步到 `SearchConfig` 并跳过该代价。
+- 查询数据由宿主按需构建：`MotionRuntime::MaySearchThisTick` 模拟本 tick 的连续层/过渡/冷却/搜索周期门控，返回 false 时保证 `Tick` 不会搜索。动画 Lab 据此跳过环境代理与轨迹预测，只在可能搜索、10 Hz 刷新或转身时构建；返回 true 只是保守可能，转向/选择锁的跳过仍由 `Tick` 决定。
 - 长时程是 **bounded recursive beam rollout**：先保留 top-K 候选，再沿外推未来查询做多段贪心搜索，按 `LongHorizonDiscount` 累计未来代价；另保留从最后两段外推的 1.4/1.6/1.8 s 候选 root-delta 轨迹项。`LongHorizonDepth/Beam` 可调。
 
 ### 搜索的热路径约束
@@ -129,7 +130,7 @@ Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转
 
 同样的转向能力必须进入 Motion Matching 查询：轨迹从**当前速度**出发，按 `AccelerationMps2`/`DecelerationMps2` 预测 0.2–1.2 s 的可达位置，而不是直接外推相机相对的 `DesiredVelocity`（启用 velocity steering 时转向速率取同一分档；Lab 默认关闭 steering，速度直接向 wish 加减速）。否则移动中把视角甩到角色正面时，输入意图瞬间反 180°、身体/速度还在原方向，查询轨迹整条向后，搜索会选 `Walk_Bwd`（前进/侧移却播倒退步态），并随 10 Hz 搜索反复换片段，表现为向后摔倒般的倾斜抖动。静止起步时控制器直接在 wish 方向加速，预测起点也用 wish；松开输入时沿当前速度滑行减速，不把方向拉回世界轴。
 
-预测器在 `Animation/Trajectory.*`：位置方向从当前速度按 `PositionBias` 的曲线弯向 wish（参考 O3DE `TrajectoryQuery`；与当前方向 > 120° 时保持直线，S 后撤不绕半圆），以固定子步积分 0.2–1.2 s；0.2 s 前的实际积分点写入 `TrajectoryPredictionResult::LeadIn*`，只用于调试绘制，否则高速 Run 在首个特征采样前完成转向时，蓝线会从脚底直接连到转弯终点，看起来像一条旋转的直线；再用与移动壳同一条**圆 vs AABB / 陡峭三角形墙**规则做 collide-and-slide。坡体在 `SceneCollision` 里除顶面外还登记两张竖直侧墙三角形（`AddRampCollision`），移动壳把它们按二维圆推出，避免从侧面走进渲染的坡体；可行走坡顶仍交给 `StickToGround`。宿主提供 `TrajectoryGroundProbe`（向下 trace 场景）后，可行走坡让脚底与采样点跟坡面抬升，陡于 `MaxWalkableSlopeCos` 的上坡只保留沿坡缘分量；移动壳与预测器都在运动方向 `RadiusMeters` 处做前缘探针，陡坡前提前停，避免胶囊前半插进坡面。`SurfaceHitKind` 把三角面顶面和盒体顶面分开：前缘遇到**三角面**且高度差 > `StepHeightMeters` 时按墙整步退回（坡体侧面），盒体顶面仍交给 AABB，避免把沿墙滑动误判成撞墙。迎面被墙、0.45 m 台阶或 50° 斜坡挡死（自由距离减实际距离 > 0.2 m、末速 < 0.3 m/s）时，宿主把查询改走 Idle-only，角色不再原地踏步；斜向撞墙则沿墙滑动并保持 Walk。动画 Lab 的 `--prediction-probe` 覆盖开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、低台阶忽略、50°/12° 斜坡与 W→A 转向曲线。
+预测器在 `Animation/Trajectory.*`：位置方向从当前速度按 `PositionBias` 的曲线弯向 wish（参考 O3DE `TrajectoryQuery`；与当前方向 > 120° 时保持直线，S 后撤不绕半圆），以固定子步积分 0.2–1.2 s；0.2 s 前的实际积分点写入 `TrajectoryPredictionResult::LeadIn*`，只用于调试绘制，否则高速 Run 在首个特征采样前完成转向时，蓝线会从脚底直接连到转弯终点，看起来像一条旋转的直线；再用与移动壳同一条**圆 vs AABB / 陡峭三角形墙**规则做 collide-and-slide。坡体在 `SceneCollision` 里除顶面外还登记两张竖直侧墙三角形（`AddRampCollision`）；移动壳按与角色位置对应的**局部顶缘高度**判定，低侧缘当台阶、高侧缘才按二维圆推出，因此能从坡脚低侧缘走上坡体，而不会从高侧穿进渲染的坡面。可行走坡顶仍交给 `StickToGround`。宿主提供 `TrajectoryGroundProbe`（向下 trace 场景）后，可行走坡让脚底与采样点跟坡面抬升，陡于 `MaxWalkableSlopeCos` 的上坡只保留沿坡缘分量；移动壳与预测器都在运动方向 `RadiusMeters` 处做前缘探针，陡坡前提前停，避免胶囊前半插进坡面。`SurfaceHitKind` 把三角面顶面和盒体顶面分开：前缘遇到**三角面**且高度差 > `StepHeightMeters` 时按墙整步退回（坡体侧面），盒体顶面仍交给 AABB，避免把沿墙滑动误判成撞墙。迎面被墙、0.45 m 台阶或 50° 斜坡挡死（自由距离减实际距离 > 0.2 m、末速 < 0.3 m/s）时，宿主把查询改走 Idle-only，角色不再原地踏步；斜向撞墙则沿墙滑动并保持 Walk。移动壳另有实际位移兜底：连续 0.10 s 实际水平位移低于指令 25% 时置 `Blocked`，查询只允许 Idle，离开阻挡后立即取消过渡并重新搜索；它覆盖预测障碍列表里没有的竖直三角形墙和复杂转角。动画 Lab 的 `--prediction-probe` 覆盖开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、低台阶忽略、50°/12° 斜坡与 W→A 转向曲线；`--terrain-probe` 额外覆盖低侧缘进入、只含三角形墙的 `Blocked + Idle` 路径。
 
 实测（47 s 录制：W 按住 + 鼠标 1000°/s 甩动 + W/D 点按）：旧逻辑 295 帧 `Walk_Bwd`、`maxWishBody=177.5°`、11 次换片段；控制帧修复后同一份输入 0 帧 `Walk_Bwd`、`maxWishBody=90°`，只剩 `Walk_Fwd`（以及松开按键时的 1 帧 `Turn90`）。
 
@@ -182,14 +183,41 @@ IK 是两骨解析解（髋-膝-踝），极点取**当前膝盖方向**，保�
 
 只对 FootPhase::Support 的脚做重基；摆动脚向下扫掠也会命中地面，若参与会把根拉到摆动脚高度，进而把支撑脚推穿。
 
-### Animation Lab 显示层脚部修正（2026-11）
+### Animation Lab 显示层接地（2026-11）
 
-Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，对**显示姿态**做一层
-保守修正：Idle 也按每只脚自己的脚底射线做竖直 IK（平地误差 ≤1.5 cm 不动）；胶囊中心
-地面高于最低脚 >3 cm 时显示根才平滑下压到低脚，绝不上抬；脚底实际
-穿透则竖直抬脚（立即上、低通回落），支撑脚竖直误差 >1.5 cm 时做上下 IK，坡面接触时
-按绑定姿势的脚局部 up 对齐支撑法线旋转脚掌，摆动脚过台阶只做小幅竖直净空。**平地移动**（速度 >0.5 m/s、法线 ≈+Y、两脚支撑高差 ≤5 cm）跳过支撑/穿透竖直 IK，避免 UAL 支撑相脚底低于根几厘米时逐脚抬到地面、在每次支撑切换把膝/踝抖一下；代价是保留少量鞋底穿透。Idle/台阶/斜坡仍修正。单脚竖直修正硬上限 **0.10 m**（高速 0.10、两脚支撑高差 >5 cm 时 0.08），超过上限宁可保留少量鞋底穿透；旧值 0.30 m 在楼梯上会把支撑脚抬到下一级踏面、膝盖折成锐角（日志中抬脚峰值 0.259 m）。它不做根高度重基、不做水平踏面吸附，平地 Idle/Walk 不触发 IK；查询、搜索、
-`MotionReport` 和运行时脚锁状态都不被修改。台阶仍使用平地 Walk，不是 authored 楼梯动画。
+Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，对**显示姿态**做
+支撑面探测、显示根重基与逐脚竖直 IK。它只写显示姿态的根局部平移、踝旋转与腿局部旋转，
+不移动 `Movement.Position`，也不写查询、搜索、`MotionReport` 或运行时脚锁状态。
+
+1. 每只脚在**球部 / 跟部 / 脚底中点**各投射一条向下探针，起点在脚底上方 0.24 m（一级
+   台阶），向下 0.60 m：脚上方的更高踏面与悬空平台不在窗口内。点的位置属于刚体，由绑定
+   姿势的鞋底平面转到踝局部空间后在运行时随踝旋转——宿主没有跟骨（`Heel` 回退成踝），
+   把同一个 `SoleOffset` 直接加到球/踝关节会产生一高一低两个错误点。
+2. 静止位移取三点里**最大**的那个：脚是刚体，踩在能踩到的最高支撑面上才不会有点插进
+   更高的面；趾尖悬在下一级之外时仍由脚跟所在的那一面支撑。
+3. 接触状态由几何判据维护，不读运行时足相位（连续 8 向混合与惯性化过渡时相位属于所选
+   帧，与显示姿态不一致）：最大静止位移落在 `[-0.04, +0.05] m` 即接触；离地要同时超过
+   0.25 m、0.08 s，且脚在**模型空间**没有以 >0.3 m/s 上升（胶囊跨级时模型里不动，真正
+   抬脚才上升）。接触期间冻结支撑平面：没有水平脚锁时支撑脚会随身体在踏面上滑动，滑过
+   踏步边缘后新测的支撑面低一级，不冻结就会让根每级台阶沉 0.18 m。平面锚在决定静止
+   位移的探针命中的支撑点上，不取脚参考点：脚掌俯仰时参考点高出鞋底 7–8 cm，锚错会把
+   平面冻在半空，随后整只脚被抬起来（“一移动就浮空”）。
+4. 显示根取接触脚（以及静止跨级时的脚）里**最低**的那只向下重基（限幅 0.30 m），让最低
+   脚够得着自己的支撑面，高脚由抬脚 IK 抬起。连续行走的参与窗口为 6 cm；同一层地面收紧
+   到 1.5 cm，因为接触闩锁会保留刚离地的脚 0.08 s，否则每步起步会把根拽下 3–4 cm。向下
+   直接生效以抵消胶囊跨级，向上按 1.6 m/s 回升；胶囊/显示根本 tick 有竖向瞬移时，支撑脚
+   的小修正同帧生效，脚原地不动。
+5. 逐脚把整只脚送到支撑面 + 6 mm，抬脚/落脚共用 3 m/s 限速，IK 被腿长夹紧时补抬一次；
+   摆动脚前方 0.22 m 有更高台阶时提前抬脚（用脚自己的支撑平面预测前方高度，坡面不会
+   误触发），已经插进立面（>5 cm）的脚按正常限速抬出。
+6. 坡面**先转脚掌再判接触**：静止位移按当前脚掌姿态测量，脚掌不转到坡面时 32° 坡上会
+   虚报 ±8 cm，接触闩锁与根都会追这个假误差。支撑相完全贴合坡面、摆动相保留 authored
+   脚踝；三个探针点法线不一致（屋脊/棱边/坡脚）时不转。
+
+平地移动的根偏移在 ±2 cm 内，平地 90 帧 Idle 截图与关闭该层逐字节一致；楼梯段支撑相
+平均残差 −1 mm、3% 的帧超过 4 cm、最大悬空 87 mm / 穿透 108 mm（都在跨级那一两帧），
+重基帧的可见高度单 tick 变化 4 mm。它没有支撑脚水平锁、踏面落脚规划与脚掌棱边俯仰，
+台阶仍使用平地 Walk，不是 authored 楼梯动画。
 
 ## Demo 集成
 
@@ -261,8 +289,8 @@ Test/Animation/AnimationTests.cpp 覆盖数据库往返、InPlaceFacing/轨迹�
 
 ## 当前验证状态
 
-- `CBLAnimationTests`、`CBLDemo`（三种模式同一二进制）、`CBLAnimationBench` 均以 MSVC `/W4 /WX` 构建通过。
-- 本轮重跑 `-L animation`：23/23 通过（CBLAnimationTests + AnimationLab 手写/探针用例）；全量 CTest 554/554 通过。
+- `CBLAnimationTests`、`CBLDemo`（三种模式同一二进制）、`CBLAnimationBench` 均以 MSVC `/W4 /WX` 与 clang-cl 门禁构建通过。
+- 本轮重跑 `-L animation`：32/32 通过（CBLAnimationTests + AnimationLab 手写/探针用例）；全量 CTest 577/577 通过；新增 `AnimationRuntime.MaySearchThisTickMatchesActualSearch`。
 - AnimationTests 与 CouplingBridgeTest 共 23 项通过（新增「空片段被跳过时其余片段仍可寻址」）；新增 crossfade 端点、轨迹朝向、原地脚特征、脚锁世界锚点、foot lock 不改变搜索选帧、账本低通不累加等回归。
 - `CBLAnimationBench`：合成 DB 222 帧构建约 0.65 ms、AABB 搜索约 8.6 µs、单 tick 约 9.8 µs；3552 帧大库搜索约 67 µs、单 tick 约 105 µs；长时程大库约 1.1 ms（本机参考，不作为硬门槛）。
 - Animation Lab：10 seeds × MM/SM 全部通过，另 10 seeds × `--rm` 通过；cardinal Walk 4/4，Turn90_L/R + Turn180_L/R 全覆盖；`--spin` 快速点按/转圈诊断中 kneeLateral≈0.077 m、bad lateral frames=0、脚踝扭转 >1.2 rad 的帧为 0，移动中输入时选中 Turn 片段的 tick 数为 0。

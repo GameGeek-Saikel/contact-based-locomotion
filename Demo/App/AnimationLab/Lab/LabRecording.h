@@ -142,10 +142,14 @@ namespace Cbl::Demo::AnimationLab
     /** 重写与录制文件同名的 summary。 */
     void WriteRecordingSummary(const LabRecorder& InRecorder, const LabApp& InApp, bool InFinal);
 
-    /** 按录制表逐 tick 重放并比对片段序列。 */
+    /**
+     * @brief 按录制表逐 tick 重放并比对片段序列。
+     * @param InTraceGround 每 tick 打印接地数值（与视觉模式的 @c --trace-ground 同一格式）。
+     */
     [[nodiscard]] bool RunReplay(LabApp& InOutApp,
                                  const LabRecordingHeader& InHeader,
-                                 const std::vector<LabReplaySample>& InSamples) noexcept;
+                                 const std::vector<LabReplaySample>& InSamples,
+                                 bool InTraceGround = false) noexcept;
 
     /** 录制/回放自检：落盘后重新解析并逐 tick 重放，要求逐帧一致。 */
     [[nodiscard]] bool RunRecordSelfTest(LabApp& InOutApp) noexcept;

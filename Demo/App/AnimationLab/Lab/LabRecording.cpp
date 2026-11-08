@@ -565,7 +565,8 @@ namespace Cbl::Demo::AnimationLab
      */
     [[nodiscard]] bool RunReplay(LabApp& InOutApp,
                                  const LabRecordingHeader& InHeader,
-                                 const std::vector<LabReplaySample>& InSamples) noexcept
+                                 const std::vector<LabReplaySample>& InSamples,
+                                 bool InTraceGround) noexcept
     {
         if (InSamples.empty())
         {
@@ -657,6 +658,30 @@ namespace Cbl::Demo::AnimationLab
                     InHeader.FixedDeltaSeconds,
                     moveConfig,
                     InHeader.MotionMatching);
+            if (InTraceGround)
+            {
+                const FootGroundingDebug& ground{InOutApp.GroundingDebug};
+                std::printf("GROUND t=%zu keys=%u clip=%s y=%.3f root=%+.3f po=%+.3f blend=%.2f",
+                            index,
+                            sample.Keys,
+                            sample.ClipName.c_str(),
+                            static_cast<double>(InOutApp.Movement.Position.y),
+                            static_cast<double>(ground.RootOffset),
+                            static_cast<double>(InOutApp.MotionReport.PoseOffset.Y),
+                            static_cast<double>(InOutApp.MotionReport.TransitionWeight));
+                for (std::uint32_t foot{0U}; foot < ground.FootCount; ++foot)
+                {
+                    std::printf(" | f%u ph%u clr%+.3f lift%+.3f rest%+.3f p%.2f flags=%u",
+                                foot,
+                                static_cast<unsigned>(ground.Phase[foot]),
+                                static_cast<double>(ground.Clearance[foot]),
+                                static_cast<double>(ground.Lift[foot]),
+                                static_cast<double>(ground.RestShift[foot]),
+                                static_cast<double>(ground.PitchWeight[foot]),
+                                ground.Flags[foot]);
+                }
+                std::printf("\n");
+            }
             if (trackLegs)
             {
                 if (index == lastWindowStart)
@@ -926,6 +951,6 @@ namespace Cbl::Demo::AnimationLab
         header.RootMotion = InOutApp.RootMotionDriven;
         std::printf(
             "RECORD_SELFTEST parsed=%zu dt=%.6f\n", samples.size(), static_cast<double>(header.FixedDeltaSeconds));
-        return RunReplay(InOutApp, header, samples);
+        return RunReplay(InOutApp, header, samples, false);
     }
 }  // namespace Cbl::Demo::AnimationLab
