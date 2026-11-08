@@ -46,6 +46,9 @@ namespace Cbl::Demo::AnimationLab
     /** @return 按朝向误差分档后的移动转向速率（rad/s）。 */
     [[nodiscard]] float EvaluateMovingTurnRate(const LabMoveConfig& InConfig, float InErrorRad) noexcept;
 
+    /** @return Run 的转向角速度：用目标转弯半径把速度换算成角速度，再做上下限。 */
+    [[nodiscard]] float EvaluateRunTurnRate(const LabMoveConfig& InConfig, float InSpeedMps) noexcept;
+
     /** 更新相机相对控制帧；相机快转时按配置冻结。 */
     void UpdateControlYaw(LabMoveState& InOutState,
                           const Scene::Camera& InCamera,

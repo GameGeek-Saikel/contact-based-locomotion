@@ -299,6 +299,12 @@ namespace Cbl::Demo::AnimationLab
                ((InConfig.FastMovingTurnRateRadPerSec - InConfig.MovingTurnRateRadPerSec) * smooth);
     }
 
+    float EvaluateRunTurnRate(const LabMoveConfig& InConfig, float InSpeedMps) noexcept
+    {
+        const float radiusRate{InSpeedMps / std::max(InConfig.RunTurnRadiusMeters, 0.05F)};
+        return std::clamp(radiusRate, InConfig.SprintTurnRateRadPerSec, InConfig.RunMaxTurnRateRadPerSec);
+    }
+
     /**
      * @brief 更新相机相对控制帧。
      *
@@ -596,12 +602,12 @@ namespace Cbl::Demo::AnimationLab
         const bool sprintSteering{sprintActive && InConfig.EnableSprintSteering && wantsMove && (currentSpeed > 0.05F)};
         if (sprintSteering)
         {
-            // 冲刺方向变化按 SprintTurnRate 画弧；StepFacing 以实际速度方向为准，
-            // 身体与位移不会出现“身体转 6 rad/s、速度只转 2.5 rad/s”的错位。
+            // 用目标转弯半径把速度换算成角速度：2.8 m/s 时约 8 rad/s（R≈0.35 m），
+            // 不再用固定 4 rad/s 让高速转弯半径随速度线性变大。
             const float velocityYaw{std::atan2(InOutState.Velocity.x, InOutState.Velocity.z)};
             const float wishYaw{std::atan2(wish.x, wish.z)};
             const float delta{std::remainder(wishYaw - velocityYaw, 6.2831853F)};
-            const float maxStep{InConfig.SprintTurnRateRadPerSec * InDeltaSeconds};
+            const float maxStep{EvaluateRunTurnRate(InConfig, currentSpeed) * InDeltaSeconds};
             const float newYaw{velocityYaw + std::clamp(delta, -maxStep, maxStep)};
             const float newSpeed{(targetSpeed >= currentSpeed)
                                      ? std::min(currentSpeed + (rate * InDeltaSeconds), targetSpeed)

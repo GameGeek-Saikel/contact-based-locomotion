@@ -69,7 +69,7 @@ Build\cbl.bat -Task run -Mode animation --scene flat
 
 ## 画面
 
-- **奔跑**：Shift + 任意移动键进入 Run 状态。UAL 没有 Run 资产，8 个 `Jog_*_Loop` 是手动绑定的 Run 8 向循环；`Run_*` 若存在优先。Run/Jog 的起止片段存在时按 authored one-shot 播放；UAL 只有 Jog 循环、没有 Jog 起止，所以实际是 **Loop + 加速斜坡**。Sprint 已从 Lab 删除，不再作为回退。查询由宿主给出 `MotionQuery::RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset`：Loop 要求 `Run|Loop` 或 `Jog|Loop`，不锁单片段；Run/Jog one-shot 用 `RunEnter/RunExit` + `LockSelection`。`MotionQueryFlagRun` 标记 Run 连续层，回 Walk 立即撤销；`MotionQueryFlagLockSelection` 只用于 one-shot。连续 Run 层用 8 个 Jog 循环做 Catmull-Rom，身体跟控制帧，速度方向相对身体取权重。`--rm` 下 Run/Jog 改走输入积分并把帧速度改写为 2.8/0，Walk/Turn 仍消费根位移。
+- **奔跑**：Shift + 任意移动键进入 Run 状态。UAL 没有 Run 资产，8 个 `Jog_*_Loop` 是手动绑定的 Run 8 向循环；`Run_*` 若存在优先。Run/Jog 的起止片段存在时按 authored one-shot 播放；UAL 只有 Jog 循环、没有 Jog 起止，所以实际是 **Loop + 加速斜坡**。Sprint 已从 Lab 删除，不再作为回退。查询由宿主给出 `MotionQuery::RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset`：Loop 要求 `Run|Loop` 或 `Jog|Loop`，不锁单片段；Run/Jog one-shot 用 `RunEnter/RunExit` + `LockSelection`。`MotionQueryFlagRun` 标记 Run 连续层，回 Walk 立即撤销；`MotionQueryFlagLockSelection` 只用于 one-shot。连续 Run 层用 8 个 Jog 循环做 Catmull-Rom，身体跟控制帧，速度方向相对身体取权重。Run 的速度方向用目标转弯半径 **0.35 m** 反算角速度（`ω = speed/0.35`，钳 4–9 rad/s）：2.8 m/s 约 8 rad/s，而不是旧固定 4 rad/s 的 0.70 m 半径。`--rm` 下 Run/Jog 改走输入积分并把帧速度改写为 2.8/0，Walk/Turn 仍消费根位移。
 - 默认 Motion Matching + **原生 8 向 + 连续 Walk 混合**：搜索默认启用 UAL2 的 8 个原生方向 Walk（`Walk_Fwd`/`Fwd_L`/`L`/.../`Fwd_R`），主片段可以是原生对角；Walk 状态下的显示姿态再由这 8 段按局部速度方向插值，任意角度都有动画；方向段用 4 个相邻片段的周期性 Catmull-Rom，45° 锚点处位置与速度都连续（C1），360° 换向没有接缝。`--no-diagonal` 回退 4 cardinal 搜索，`--no-continuous` 回退单片段（纯原生 8 向硬切）；
 - 前向预测参考 O3DE MotionMatching 的目标驱动曲线思路，按本项目的 `MotionQuery` 独立实现，未复制其源码；6 段轨迹覆盖 0.2–1.2 s，位置从当前速度方向按 `PositionBias=2` 弯向 wish（90° 侧移/转视时轨迹是曲线，S 后撤保持直线），朝向特征用**控制帧**（按角色角速度跟随视角）。共享预测器在 `Animation/Trajectory.*`：圆 vs AABB 盒体 + 地形高度/法线回调；可行走坡让脚底与采样点跟坡面抬升，陡坡只保留沿坡缘分量，前缘探针按角色半径提前停；
 - 切换默认使用 **inertialization**：target 从切换瞬间起全速播放，切换瞬间的显示姿态差作为偏移按 350 ms smoothstep 衰减（涉及 Turn 片段 200 ms、Idle→Walk 起步 180 ms）；旧 pose 取上一 tick 的 `FinalPose`，连续切换不跳变。`--crossfade` 可回退到旧的 350 ms source/target 双实例 crossfade 做 A/B；Lab 默认关闭通用脚锁与单脚 pivot 支撑锁；`--pivot-lock` 仅作为实验项；
@@ -271,7 +271,7 @@ CTest 的 32 个 Lab 用例都跑真实 `TickLab()`：
 - `CBLAnimationLabStopProbe`：`--stop-probe`，满速行走后松键，检查 Walk→Idle 的 tick 与 Walk 最低播放率；
 - `CBLAnimationLabStartProbe`：`--start-probe`，Idle 按 W，检查 Walk 首次选中 tick、选中前位移、起步种植脚速度；
 - `CBLAnimationLabTransitionProbe`：`--transition-probe`，交替 W/A/D，检查过渡期踝速度/关节步长相对稳态是否异常放大；
-- `CBLAnimationLabSprintProbe`：`--sprint-probe`，校验 Walk ≈1.1 m/s、Shift+W 后速度 >2.5 m/s 且进入 `Jog_*_Loop`、Shift+A 后保持 8 向连续 Run、身体控制误差 <0.35 rad、过渡窗口骨盆横向膝 <0.14 m / 踝扭转 <1.2 rad、松 Shift 直接回 Walk、全停后进入 `Idle_Loop` 且速度 <0.2 m/s；有 Run/Jog 起止时校验 one-shot，没有时校验 Loop+斜坡；
+- `CBLAnimationLabSprintProbe`：`--sprint-probe`，校验 Walk ≈1.1 m/s、Shift+W 后速度 >2.5 m/s 且进入 `Jog_*_Loop`、Shift+A 后保持 8 向连续 Run 且转弯半径 <0.60 m、身体控制误差 <0.35 rad、过渡窗口骨盆横向膝 <0.14 m / 踝扭转 <1.2 rad、松 Shift 直接回 Walk、全停后进入 `Idle_Loop` 且速度 <0.2 m/s；有 Run/Jog 起止时校验 one-shot，没有时校验 Loop+斜坡；
 - `CBLAnimationLabSprintProbeStateMachine`：`--sprint-probe --no-mm`，同一奔跑/收跑路径在硬切换状态机下通过；
 - `CBLAnimationLabSprintProbeRootMotion`：`--sprint-probe --rm`，验证 RM 资产仍能奔跑；Jog 改输入积分后速度 ≈2.8 m/s、8 向连续层激活、Walk/Turn 的 RM 路径不回归；
 - `CBLAnimationLabTurnProbe` / `CBLAnimationLabMovingTurnProbe` / `CBLAnimationLabReverseProbe` / `CBLAnimationLabSpin`：站立分层、移动转向、反向视角与腿部几何诊断；Spin 使用 `--spin --no-diagonal` 的 4-cardinal 基线；
@@ -308,7 +308,7 @@ CTest 的 32 个 Lab 用例都跑真实 `TickLab()`：
 - 停步：松键后 `idleTick ≤ 12`（0.2 s 内切 Idle）、Walk 最低播放率 `≥ 0.55`、停步段不得出现 `Walk_Bwd`；
 - 起步：松手按 W 后 `walkTick ≤ 2`、Walk 选中前身体位移 < 0.05 m、起步种植脚速度 < 1.2 m/s、关节步长 < 0.10 m；
 - 过渡：过渡期踝速度 ≤ 稳态 **1.20×**、过渡关节步长 < 0.06 m；当前 350 ms inertialization + 直接 cardinal 切换实测 1.12× / 0.041 m，300 ms 时 1.25×，200 ms 时 1.86×、旧 crossfade 2.01×；
-- 奔跑：Walk 段速度 1.0–1.45 m/s 且片段含 Walk；Shift+W 后速度 >2.5 m/s 且片段含 `Run_` 或 `Jog_Fwd_Loop`；Shift+A 后同样保持奔跑且身体/速度夹角 <0.35 rad；Walk→Run 窗口骨盆横向膝 <0.14 m、踝扭转 <1.2 rad；没有 Run/Jog 起止时不得观察到 one-shot，有则必须观察到；松 Shift 后 ≤30 tick 回 Walk；全停后进入 `Idle_Loop`（不能是 `Crouch_Idle_Loop`）；最大身体/速度夹角 <0.35 rad、无 `Walk_Bwd`、奔跑段位移 >1 m；当前 UAL 默认 Jog 实测 MM/SM/RM 2.80 m/s、Walk 1.10 m/s，膝横向 <0.14 m；
+- 奔跑：Walk 段速度 1.0–1.45 m/s 且片段含 Walk；Shift+W 后速度 >2.5 m/s 且片段含 `Run_` 或 `Jog_Fwd_Loop`；Shift+A 后同样保持奔跑、实测转弯半径 0.35 m（<0.60 m）且身体/控制帧误差 <0.35 rad；Walk→Run 窗口骨盆横向膝 <0.14 m、踝扭转 <1.2 rad；没有 Run/Jog 起止时不得观察到 one-shot，有则必须观察到；松 Shift 后 ≤30 tick 回 Walk；全停后进入 `Idle_Loop`（不能是 `Crouch_Idle_Loop`）；最大身体/速度夹角 <0.35 rad、无 `Walk_Bwd`、奔跑段位移 >1 m；当前 UAL 默认 Jog 实测 MM/SM/RM 2.80 m/s、Walk 1.10 m/s、Run 转弯半径 0.35 m，膝横向 <0.14 m；
 - 前后/左右：W→S 段 body 漂移 < 0.20 rad、横向漂移 < 0.30 m、沿原方向后退 > 0.50 m、末速度向后、clip 含 `Bwd`；W→A 段 body 漂移 < 0.20 rad、左移 > 0.40 m、末速度向左、clip 为 `Walk_L`；
 - `--pivot-lock` 是实验项，默认关闭；固定单脚在大角度仍可能把膝/踝拉向外，因此不进入 CTest 门禁；
 - `--turn-probe` 增加最终显示姿态膝横向门禁：≤170° 时 < 0.14 m，180° 时 < 0.18 m；`displayKnee` 同时打印。
@@ -335,7 +335,7 @@ ctest --test-dir Build/out/dev --output-on-failure
 - `--scene course` 是**移动壳**的地形测试场：渲染 + 盒体/三角面碰撞，不接 Kernel 接触求解，也没有跳跃、重力、贴坡姿态；坡度门限只作用于“往上坡走”，不会把角色从陡坡上滑下去；
 - 地形上的动画仍是平地 Walk 片段：UAL 没有台阶/坡面专用片段。保守修正只处理脚底穿透和坡面脚掌朝向，不做 authored 楼梯步态、根重基或水平脚锁；台阶上仍可能悬空、滑步或落在踏步边缘，不能当作“真正的楼梯动画”；
 - 脚锁、地面重基、根账本、长时程搜索仍默认关闭；代码与单测存在，但 Lab 还没有把它们接成验收路径；
-- 奔跑使用 UAL 的 8 个 Jog 循环，手动绑定并做连续 8 向混合；Jog 没有起止片段，因此 UAL 的 Shift 奔跑只有循环 + 加速斜坡，没有 authored 起跑/收跑。Sprint 已从 Lab 的数据库和播放路径删除。Shift + WASD 任意方向时身体跟控制帧，速度方向相对身体取 8 向权重；转向时速度按 4 rad/s 画弧。`--rm` 下 Run/Jog 改走输入积分并把 Jog 帧速度改写为 2.8/0，Walk/Turn 继续消费 RootDelta。
+- 奔跑使用 UAL 的 8 个 Jog 循环，手动绑定并做连续 8 向混合；Jog 没有起止片段，因此 UAL 的 Shift 奔跑只有循环 + 加速斜坡，没有 authored 起跑/收跑。Sprint 已从 Lab 的数据库和播放路径删除。Shift + WASD 任意方向时身体跟控制帧，速度方向相对身体取 8 向权重；Run 的速度方向按目标半径 0.35 m 反算角速度（2.8 m/s 时约 8 rad/s），小半径转向而非固定角速度画大弧。`--rm` 下 Run/Jog 改走输入积分并把 Jog 帧速度改写为 2.8/0，Walk/Turn 继续消费 RootDelta。
 - 移动转向是“按误差分档的控制帧 + 8 向连续层 + 步频加成 + 上身先导”，不是真正的 moving-turn/pivot 片段：UAL 没有 walk-turn 片段，快速转身时支撑脚仍会随身体绕世界扫过（无 foot plant IK）。要更贴近 AAA，需要 authored 的移动转身片段或支撑脚锚定；
 - 站立 Turn 的 pivot 锁只作用于最终渲染姿态，不写 MotionReport/搜索状态；支撑脚在 Turn 开始时选定，中途换脚不会重新选；默认关闭，`--no-mm` 仍走 Player 硬切，不参与 pivot；
 - `--rm` 只消费水平 root 位移；root yaw 已由 RM Turn 链路处理，非 Turn RM 片段的 root yaw 仍不消费；

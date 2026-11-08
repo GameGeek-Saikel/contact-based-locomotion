@@ -278,7 +278,7 @@ namespace Cbl::Demo::AnimationLab
         // 关闭 steering 时查询与控制器一样瞬间跟意图；冲刺与开启 steering 的移动
         // 使用各自的角速度，让轨迹弯曲与身体/速度转向一致。
         prediction.TurnRateRadPerSec =
-            sprintActive ? InConfig.SprintTurnRateRadPerSec
+            sprintActive ? EvaluateRunTurnRate(InConfig, horizontalSpeed)
                          : (InConfig.EnableVelocitySteering ? InConfig.MovingTurnRateRadPerSec : 1.0e6F);
         prediction.CharacterRadiusMeters = InConfig.RadiusMeters;
         prediction.CharacterHeightMeters = InConfig.HeightMeters;
@@ -403,9 +403,8 @@ namespace Cbl::Demo::AnimationLab
         }
         if (sprintActive)
         {
-            // 冲刺的身体与速度共用 SprintTurnRate；不再按视角误差分档，否则身体
-            // 会比速度先转完，正向冲刺的脚朝新方向而位移还在旧方向。
-            turnRateRadPerSec = std::min(turnRateRadPerSec, InConfig.SprintTurnRateRadPerSec);
+            // 身体与速度共用 Run 的半径换算角速度，保持轨迹弯曲与身体一致。
+            turnRateRadPerSec = std::min(turnRateRadPerSec, EvaluateRunTurnRate(InConfig, movingSpeed));
         }
         else if (InOutApp.Movement.HasMoveInput || (movingSpeed >= 0.20F))
         {

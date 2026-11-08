@@ -300,7 +300,12 @@ namespace Cbl::Demo::AnimationLab
          * Run/Sprint 只锁前向姿态；WASD 改变方向时速度按这段角速度画弧，身体跟随同一方向。
          * 旧实现身体按 6 rad/s 转、速度按 2.5 rad/s 转，两者夹角越大脚在地面扫得越厉害。
          */
+        /** Run 转向的基础角速度下限；高速时由 RunTurnRadius 继续上调。 */
         float SprintTurnRateRadPerSec{4.0F};
+        /** Run 的目标转弯半径；角速度 = speed / radius，再钳到上下限。 */
+        float RunTurnRadiusMeters{0.35F};
+        /** 高速 Run 的角速度上限，避免 8 向动画瞬间翻转。 */
+        float RunMaxTurnRateRadPerSec{9.0F};
         /** 奔跑/冲刺阶段启用速度方向限速转向；关闭时换向会瞬间改变速度方向。 */
         bool EnableSprintSteering{true};
         float AccelerationMps2{6.0F};

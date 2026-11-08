@@ -277,7 +277,7 @@ namespace Cbl::Demo::AnimationLab
             }
         }
 
-        const float turnRate{sprintActive ? std::min(SmoothTurnRateRadPerSec, InConfig.SprintTurnRateRadPerSec)
+        const float turnRate{sprintActive ? std::min(SmoothTurnRateRadPerSec, EvaluateRunTurnRate(InConfig, speed))
                                           : SmoothTurnRateRadPerSec};
         const float previousYaw{InOutApp.Movement.Yaw};
         InOutApp.Movement.Yaw = ApproachAngle(InOutApp.Movement.Yaw, desiredYaw, turnRate * InDeltaSeconds);

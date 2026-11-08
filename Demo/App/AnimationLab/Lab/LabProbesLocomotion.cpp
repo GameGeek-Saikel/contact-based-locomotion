@@ -1096,6 +1096,10 @@ namespace Cbl::Demo::AnimationLab
         };
 
         std::uint64_t tick{0U};
+        bool leftSegment{false};
+        bool leftPreviousYawValid{false};
+        float leftPreviousYaw{0.0F};
+        float minimumRunTurnRadius{1.0e9F};
         LabSprintPhase lastPhase{InOutApp.Movement.Sprint.Phase};
         bool sawEnter{false};
         bool sawExit{false};
@@ -1170,6 +1174,24 @@ namespace Cbl::Demo::AnimationLab
             {
                 sawBackward = true;
             }
+            if (leftSegment && (sprint.Phase == LabSprintPhase::Loop) && (speed > 0.5F))
+            {
+                const float yaw{std::atan2(InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.z)};
+                if (leftPreviousYawValid)
+                {
+                    const float yawRate{std::fabs(std::remainder(yaw - leftPreviousYaw, 6.2831853F)) / DeltaSeconds};
+                    if (yawRate > 0.05F)
+                    {
+                        minimumRunTurnRadius = std::min(minimumRunTurnRadius, speed / yawRate);
+                    }
+                }
+                leftPreviousYaw = yaw;
+                leftPreviousYawValid = true;
+            }
+            else
+            {
+                leftPreviousYawValid = false;
+            }
         };
 
         const auto advance = [&](const bool* InKeys) noexcept
@@ -1223,7 +1245,10 @@ namespace Cbl::Demo::AnimationLab
         const bool enterFromWalk{sawEnter};
         const float sprintSpeed{speedOf()};
         const std::string sprintClip{clipOf()};
+        leftSegment = true;
+        leftPreviousYawValid = false;
         step(sprintLeftKeys.data(), 60U);
+        leftSegment = false;
         const float leftSpeed{speedOf()};
         const std::string leftClip{clipOf()};
         const float leftBlendAngle{InOutApp.MotionRuntime.GetLocomotionBlendAngle()};
@@ -1325,8 +1350,9 @@ namespace Cbl::Demo::AnimationLab
                             (!continuousRequired || sawContinuous)};
         const bool leftBlendOk{!continuousRequired ||
                                (std::fabs(std::remainder(leftBlendAngle - 1.5707963F, 6.2831853F)) < 0.35F)};
+        const bool radiusOk{minimumRunTurnRadius < 0.60F};
         const bool leftOk{(leftSpeed > 2.5F) && loopOk(leftClip) && (!continuousRequired || sawContinuous) &&
-                          leftBlendOk};
+                          leftBlendOk && radiusOk};
         const bool releaseOk{!exitOnRelease && (walkReleaseTick >= 0) && (walkReleaseTick <= 30) &&
                              (releaseSpeed < 1.5F) && (releaseClip.find("Walk") != std::string::npos)};
         const bool stopOk{(InOutApp.Movement.Sprint.Phase == LabSprintPhase::None) && (!expectExit || sawExit)};
@@ -1367,42 +1393,43 @@ namespace Cbl::Demo::AnimationLab
                     walkReleaseTick,
                     idleTick,
                     static_cast<double>(minimumLoopSpeed));
-        std::printf(
-            "SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s left=%.2f@%s "
-            "bodyVel=%.2f bodyCtrl=%.2f leftBlend=%.0f release=%.2f@%s idle=%.2f@%s dist=%.2f enter=%u exit=%u leg=%u "
-            "gate=%u%u%u%u%u%u%u%u%u%u%u%u\n",
-            InOptions.MotionMatching ? (InOutApp.RootMotionDriven ? "mm-rm" : "mm") : "sm",
-            static_cast<double>(profile.LoopSpeedMps),
-            oneShotsEnabled ? 1U : 0U,
-            static_cast<double>(walkSpeed),
-            walkClip.c_str(),
-            static_cast<double>(sprintSpeed),
-            sprintClip.c_str(),
-            static_cast<double>(leftSpeed),
-            leftClip.c_str(),
-            static_cast<double>(maxBodyVelocityError),
-            static_cast<double>(maxBodyControlError),
-            static_cast<double>(leftBlendAngle * 57.2957795F),
-            static_cast<double>(releaseSpeed),
-            releaseClip.c_str(),
-            static_cast<double>(idleSpeed),
-            idleClip.c_str(),
-            static_cast<double>(sprintDistance),
-            enterFromWalk ? 1U : 0U,
-            exitOnStop ? 1U : 0U,
-            legsOk ? 1U : 0U,
-            walkOk ? 1U : 0U,
-            sprintOk ? 1U : 0U,
-            leftOk ? 1U : 0U,
-            releaseOk ? 1U : 0U,
-            stopOk ? 1U : 0U,
-            idleOk ? 1U : 0U,
-            enterOk ? 1U : 0U,
-            movingEntryOk ? 1U : 0U,
-            exitOk ? 1U : 0U,
-            bodyOk ? 1U : 0U,
-            backwardOk ? 1U : 0U,
-            distanceOk ? 1U : 0U);
+        std::printf("SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s left=%.2f@%s "
+                    "bodyVel=%.2f bodyCtrl=%.2f leftBlend=%.0f radius=%.2f release=%.2f@%s idle=%.2f@%s dist=%.2f "
+                    "enter=%u exit=%u leg=%u "
+                    "gate=%u%u%u%u%u%u%u%u%u%u%u%u\n",
+                    InOptions.MotionMatching ? (InOutApp.RootMotionDriven ? "mm-rm" : "mm") : "sm",
+                    static_cast<double>(profile.LoopSpeedMps),
+                    oneShotsEnabled ? 1U : 0U,
+                    static_cast<double>(walkSpeed),
+                    walkClip.c_str(),
+                    static_cast<double>(sprintSpeed),
+                    sprintClip.c_str(),
+                    static_cast<double>(leftSpeed),
+                    leftClip.c_str(),
+                    static_cast<double>(maxBodyVelocityError),
+                    static_cast<double>(maxBodyControlError),
+                    static_cast<double>(leftBlendAngle * 57.2957795F),
+                    static_cast<double>(minimumRunTurnRadius),
+                    static_cast<double>(releaseSpeed),
+                    releaseClip.c_str(),
+                    static_cast<double>(idleSpeed),
+                    idleClip.c_str(),
+                    static_cast<double>(sprintDistance),
+                    enterFromWalk ? 1U : 0U,
+                    exitOnStop ? 1U : 0U,
+                    legsOk ? 1U : 0U,
+                    walkOk ? 1U : 0U,
+                    sprintOk ? 1U : 0U,
+                    leftOk ? 1U : 0U,
+                    releaseOk ? 1U : 0U,
+                    stopOk ? 1U : 0U,
+                    idleOk ? 1U : 0U,
+                    enterOk ? 1U : 0U,
+                    movingEntryOk ? 1U : 0U,
+                    exitOk ? 1U : 0U,
+                    bodyOk ? 1U : 0U,
+                    backwardOk ? 1U : 0U,
+                    distanceOk ? 1U : 0U);
         std::printf("SPRINT_TIMING phase_last=%s stopStart=%llu idleTick=%d exitDuration=%d\n",
                     phaseName(InOutApp.Movement.Sprint.Phase),
                     static_cast<unsigned long long>(stopStart),
