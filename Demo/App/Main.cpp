@@ -4,7 +4,7 @@
 
 /**
  * @file Main.cpp
- * @brief 单一可执行入口：按 \c --mode 选择集成 / 纯动画 / 纯物理主循环。
+ * @brief 单一可执行入口：按 \c --mode 选择融合 / 纯动画 / 纯物理主循环。
  *
  * 拆分产品曾经带来三个可执行文件、三套参数解析与三份 CMake 配方，代价是每个产品都
  * 要单独构建、单独记录启动路径。模式开关把"跑什么"从构建期移到运行期：一个二进制、
@@ -18,14 +18,14 @@
 
 #include <cstdio>
 #include <cstring>
-#include <string>
-#include <vector>
 
 namespace
 {
     enum class RunMode
     {
-        Integrated,
+        /** 融合 Demo（默认）：动画 Lab + CBL 内核位移层。 */
+        Fused,
+        /** 纯动画子集：动画 Lab 不驱动内核角色。 */
         Animation,
         Physics,
     };
@@ -39,13 +39,13 @@ namespace
             {
                 if ((read + 1) >= InOutArgc)
                 {
-                    std::fprintf(stderr, "--mode 需要一个值：integrated | animation | physics\n");
+                    std::fprintf(stderr, "--mode 需要一个值：fused | animation | physics\n");
                     return false;
                 }
                 const char* value{InOutArgv[++read]};
-                if (std::strcmp(value, "integrated") == 0)
+                if (std::strcmp(value, "fused") == 0)
                 {
-                    OutMode = RunMode::Integrated;
+                    OutMode = RunMode::Fused;
                 }
                 else if (std::strcmp(value, "animation") == 0)
                 {
@@ -99,7 +99,9 @@ namespace
 
 int main(int argc, char** argv)
 {
-    RunMode mode{RunMode::Integrated};
+    // 默认 = 融合 Demo：动画 Lab 的呈现与 Motion Matching + CBL 内核位移权威。
+    // 动画与物理两种 Lab 是 Demo 的子集，用 --mode 选择。
+    RunMode mode{RunMode::Fused};
     if (!ConsumeMode(argc, argv, mode))
     {
         return 1;
@@ -108,12 +110,12 @@ int main(int argc, char** argv)
     switch (mode)
     {
         case RunMode::Animation:
-            return Cbl::Demo::RunAnimationLab(argc, argv);
+            return Cbl::Demo::RunAnimationLab(argc, argv, true);
         case RunMode::Physics:
             return RemoveFlag(argc, argv, "--headless") ? Cbl::Demo::RunPhysicsHeadless(argc, argv)
                                                         : Cbl::Demo::RunPhysicsVisual(argc, argv);
-        case RunMode::Integrated:
+        case RunMode::Fused:
         default:
-            return Cbl::Demo::RunIntegrated(argc, argv);
+            return Cbl::Demo::RunAnimationLab(argc, argv, false);
     }
 }

@@ -176,28 +176,30 @@ namespace Cbl::Anim
         }
 
         const Vec3 axisHat{axisVector * (1.0F / distance)};
-        // 用当前膝盖方向作为极向量，保持动画原本的膝盖弯曲平面。
-        // 之前固定用世界 +Z 作 pole：脚向侧后方移动时膝盖会突然翻到另一侧，
-        // 松开脚锁的一帧就会看到 0.2 m 级别的膝盖跳变。
+        // 用当前膝盖方向作极向量，保持动画原本的膝盖弯曲平面；但腿接近伸直时
+        // kneeOffset 几乎与髋→踝轴共线，投影后的极点方向被毫米级噪声主导，相邻
+        // 两帧可能翻到另一侧——显示姿态里就是膝盖每秒数百 m/s² 的抖动。这里让
+        // 模型前向（姿态空间恒定）随伸直程度**平滑**接管极点：阈值处没有方向
+        // 硬切换，噪声权重随腿伸直连续降到 0，膝盖不会在两帧之间翻面。
         const Vec3 kneeOffset{knee - hip};
         Vec3 pole{(InPole != nullptr) ? *InPole : kneeOffset};
         pole -= axisHat * Dot(pole, axisHat);
-        // 腿接近伸直时 kneeOffset 几乎与 hip→ankle 轴共线，投影后的极向量只剩
-        // 毫米级噪声；此时继续用它会让膝盖翻到侧面（台阶抬脚时实测膝横向
-        // 0.20 m，而源帧只有 0.0004 m）。低于 10% 大腿长度时改用角色前向作极
-        // 向量：膝盖永远朝前弯，不再随噪声左右翻转。
-        const float minimumPoleSquared{(0.10F * l1) * (0.10F * l1)};
-        if (LengthSquared(pole) < minimumPoleSquared)
+        constexpr Vec3 ModelForward{0.0F, 0.0F, 1.0F};
+        Vec3 forwardPole{ModelForward - (axisHat * Dot(ModelForward, axisHat))};
+        if (LengthSquared(forwardPole) < 1.0e-6F)
         {
-            constexpr Vec3 ModelForward{0.0F, 0.0F, 1.0F};
-            pole = ModelForward - (axisHat * Dot(ModelForward, axisHat));
-            if (LengthSquared(pole) < 1.0e-6F)
-            {
-                constexpr Vec3 ModelRight{1.0F, 0.0F, 0.0F};
-                pole = ModelRight - (axisHat * Dot(ModelRight, axisHat));
-            }
+            constexpr Vec3 ModelRight{1.0F, 0.0F, 0.0F};
+            forwardPole = ModelRight - (axisHat * Dot(ModelRight, axisHat));
         }
-        pole = Normalize(pole, Vec3{0.0F, 0.0F, 1.0F});
+        const Vec3 forwardDirection{Normalize(forwardPole, ModelForward)};
+        const float poleLength{std::sqrt(LengthSquared(pole))};
+        const float strongPole{0.30F * l1};
+        const float weakPole{0.08F * l1};
+        const float forwardWeight{
+            Clamp((strongPole - poleLength) / std::max(strongPole - weakPole, 1.0e-5F), 0.0F, 1.0F)};
+        const Vec3 kneeDirection{(poleLength > 1.0e-5F) ? (pole * (1.0F / poleLength)) : forwardDirection};
+        pole =
+            Normalize((kneeDirection * (1.0F - forwardWeight)) + (forwardDirection * forwardWeight), forwardDirection);
 
         const float cosineHip{((l1 * l1) + (distance * distance) - (l2 * l2)) / (2.0F * l1 * distance)};
         const float sineHip{std::sqrt(std::max(0.0F, 1.0F - (cosineHip * cosineHip)))};

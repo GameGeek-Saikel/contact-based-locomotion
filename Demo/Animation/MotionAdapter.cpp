@@ -343,36 +343,40 @@ namespace Cbl::Demo::Animation
     const NativeDirectionalClip NativeDirectionalClips[] = {
         // 动画局部坐标：前 +Z、后 -Z、左 +X、右 -X。世界 W 的 -Z 在查询里会转到局部 +Z。
         // Walk (UAL2 full library, merged as a skeleton-only supplement).
-        {"Walk_Fwd_Loop", Anim::Vec3{0.0F, 0.0F, 1.0F}, 0U, 1.1F},
-        {"Walk_Fwd_L_Loop", Anim::Vec3{0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 1.1F},
-        {"Walk_Fwd_R_Loop", Anim::Vec3{-0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 1.1F},
-        {"Walk_L_Loop", Anim::Vec3{1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 1.1F},
-        {"Walk_R_Loop", Anim::Vec3{-1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 1.1F},
-        {"Walk_Bwd_Loop", Anim::Vec3{0.0F, 0.0F, -1.0F}, Anim::ToMask(Anim::ClipTag::Backward), 1.1F},
+        // 速度留 0，由 DatabaseBuilder 按每条片段的实际足部行程测量：侧移步幅约 0.58 m/s，
+        // 正向/斜向约 1.07 m/s。硬编码同一个 1.1 会让左右侧移滑步。
+        {"Walk_Fwd_Loop", Anim::Vec3{0.0F, 0.0F, 1.0F}, 0U, 0.0F},
+        {"Walk_Fwd_L_Loop", Anim::Vec3{0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 0.0F},
+        {"Walk_Fwd_R_Loop", Anim::Vec3{-0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 0.0F},
+        {"Walk_L_Loop", Anim::Vec3{1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 0.0F},
+        {"Walk_R_Loop", Anim::Vec3{-1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 0.0F},
+        {"Walk_Bwd_Loop", Anim::Vec3{0.0F, 0.0F, -1.0F}, Anim::ToMask(Anim::ClipTag::Backward), 0.0F},
         {"Walk_Bwd_L_Loop",
          Anim::Vec3{0.7071068F, 0.0F, -0.7071068F},
          Anim::ToMask(Anim::ClipTag::Backward) | Anim::ToMask(Anim::ClipTag::StrafeLeft),
-         1.1F},
+         0.0F},
         {"Walk_Bwd_R_Loop",
          Anim::Vec3{-0.7071068F, 0.0F, -0.7071068F},
          Anim::ToMask(Anim::ClipTag::Backward) | Anim::ToMask(Anim::ClipTag::StrafeRight),
-         1.1F},
+         0.0F},
 
         // Jog (UAL1 full library, already present in the base asset).
-        {"Jog_Fwd_Loop", Anim::Vec3{0.0F, 0.0F, 1.0F}, 0U, 2.8F},
-        {"Jog_Fwd_L_Loop", Anim::Vec3{0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 2.8F},
-        {"Jog_Fwd_R_Loop", Anim::Vec3{-0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 2.8F},
-        {"Jog_Left_Loop", Anim::Vec3{1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 2.8F},
-        {"Jog_Right_Loop", Anim::Vec3{-1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 2.8F},
-        {"Jog_Bwd_Loop", Anim::Vec3{0.0F, 0.0F, -1.0F}, Anim::ToMask(Anim::ClipTag::Backward), 2.8F},
+        // 与 Walk 一样留 0，由数据库逐片段测量；奔跑八向的步幅并不相同，
+        // 统一写 2.8 会让转向/侧向奔跑的播放率与位移脱节。
+        {"Jog_Fwd_Loop", Anim::Vec3{0.0F, 0.0F, 1.0F}, 0U, 0.0F},
+        {"Jog_Fwd_L_Loop", Anim::Vec3{0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 0.0F},
+        {"Jog_Fwd_R_Loop", Anim::Vec3{-0.7071068F, 0.0F, 0.7071068F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 0.0F},
+        {"Jog_Left_Loop", Anim::Vec3{1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeLeft), 0.0F},
+        {"Jog_Right_Loop", Anim::Vec3{-1.0F, 0.0F, 0.0F}, Anim::ToMask(Anim::ClipTag::StrafeRight), 0.0F},
+        {"Jog_Bwd_Loop", Anim::Vec3{0.0F, 0.0F, -1.0F}, Anim::ToMask(Anim::ClipTag::Backward), 0.0F},
         {"Jog_Bwd_L_Loop",
          Anim::Vec3{0.7071068F, 0.0F, -0.7071068F},
          Anim::ToMask(Anim::ClipTag::Backward) | Anim::ToMask(Anim::ClipTag::StrafeLeft),
-         2.8F},
+         0.0F},
         {"Jog_Bwd_R_Loop",
          Anim::Vec3{-0.7071068F, 0.0F, -0.7071068F},
          Anim::ToMask(Anim::ClipTag::Backward) | Anim::ToMask(Anim::ClipTag::StrafeRight),
-         2.8F},
+         0.0F},
 
         // Crouch (UAL1 full library).
         {"Crouch_Fwd_Loop", Anim::Vec3{0.0F, 0.0F, 1.0F}, 0U, 1.0F},

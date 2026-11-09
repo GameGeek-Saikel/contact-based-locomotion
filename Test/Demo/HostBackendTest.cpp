@@ -197,7 +197,7 @@ namespace Cbl::Tests
             constexpr double CapsuleRadius{0.4};
             constexpr double CapsuleHalfHeight{0.515};
 
-            // Demo @c stand 的实机拟合值（模型系、单位 m；见 DemoRunner 的「脚盒:」打印）。
+            // Demo @c stand 的实机拟合值（模型系、单位 m；见 Demo 的「脚盒:」打印）。
             const std::int32_t boneNodes[4]{54, 55, 59, 60};
             const Contacts::ContactKind kinds[4]{Contacts::ContactKind::FootToe,
                                                  Contacts::ContactKind::FootHeel,
@@ -210,7 +210,7 @@ namespace Cbl::Tests
             const double halfY[4]{0.0243, 0.0553, 0.0243, 0.0553};
             const double halfZ[4]{0.0449, 0.1106, 0.0449, 0.1106};
 
-            // 与 DemoRunner 的 @c RawFromMeters 同一口径（先取整到 mm），否则 R7 的静止高度会差几个量子。
+            // 与 Demo 的 @c RawFromMeters 同一口径（先取整到 mm），否则 R7 的静止高度会差几个量子。
             const auto toRaw = [](double InMeters) noexcept -> std::int64_t
             { return RawLength(static_cast<std::int64_t>(std::llround(InMeters * 1000.0)), 1000); };
 
@@ -235,7 +235,7 @@ namespace Cbl::Tests
         }
 
         /**
-         * @return **Demo 实机 stand 形状组**的等价配置：调用与 @c DemoRunner 同一个装配函数
+         * @return **Demo 实机 stand 形状组**的等价配置：调用与 @c Demo 同一个装配函数
          *         @ref Host::Backend::BuildDemoStandProbes，几何常量取实机拟合 / 打印值。
          *
          * 实机档位（@c CBLDemo.exe --frames 5 --hidden 的「脚盒:」/「两层 skin:」打印）：

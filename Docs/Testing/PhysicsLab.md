@@ -2,7 +2,8 @@
 
 ## 定位
 
-物理 Lab 有两个产品，共享同一套 CBLPhysicsLabCore：
+物理 Lab 是 Demo 的**物理子集**：同一份内核、同一套宿主适配器，只是去掉动画层。
+有两个产品，共享同一套 CBLPhysicsLabCore：
 
 - **纯物理可视化模式**（`CBLDemo --mode physics`）：打开窗口，画胶囊、探针、支撑点和参考世界。
 - **CBLPhysicsLab**：headless CLI，给服务端、客户端回放和确定性测试用。

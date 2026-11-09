@@ -8,7 +8,15 @@ Cbl 与 Demo 的测试命令、目标与验收来源。
 Build\cbl.bat -Task test
 ~~~
 
-当前全量 577 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
+当前全量 580 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
+
+融合位移门禁：
+
+~~~cmd
+Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
+Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene course
+Build\out\dev\Demo\CBLDemo.exe --direction-probe --scene flat
+~~~
 
 CMake：
 
@@ -47,20 +55,24 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLAnimationBench` | 动画 DB 构建、AABB 搜索、长时程搜索、单 tick；222 帧与 3552 帧两档 |
 | `CBLPhysicsLab` | 纯物理 headless CLI；固定 tick、脚本、StateHash |
 | `CBLDemo --mode physics` | 纯物理可视化：胶囊、探针、支撑点；人工观察用 |
-| `CBLDemo --mode animation` | UAL1+UAL2 经典 Motion Matching、WASD/C&S、轨道相机、默认测试地形；`--no-mm` 回退硬切换 |
+| `CBLDemo --mode animation` | 动画子集：UAL1+UAL2 Motion Matching、WASD/C&S、轨道相机、默认测试地形 |
+| `CBLDemo`（默认） | 融合档：动画 Lab + 内核位移；力驱动、表面表（μ_s/μ_k/ρ）、§13.6 滑移门禁 |
+| `CBLDemoContactProbe` | `--contact-probe --scene full`：无接地零推进、四种材质到 0.9 m/s 的 tick 数递增、累计脚滑 ≤ 5% |
+| `CBLDemoContactProbeCourse` | `--contact-probe --scene course`：同一门控在楼梯/坡/障碍地形上通过 |
+| `CBLDemoFusedDirectionProbe` | `--direction-probe --scene flat`：W/A/S/D 与四个斜向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、片段切换/过渡、§13.6 比值与播放率对齐（“只有前进正常”的回归门禁） |
 | `CBLAnimationLabMonkey` | 猴子测试（MM）：模拟 WASD/相机转向，校验 Idle、4 个 cardinal Walk、四种 Turn 与位移 |
 | `CBLAnimationLabMonkeyRootMotion` | 猴子测试（`--rm`）：根位移消费、RM Walk 与 Turn |
 | `CBLAnimationLabMonkeyCustomModel` | `--model UAL1.glb`：仍加载默认 UAL2 supplement |
-| `CBLAnimationLabMonkeyStateMachine` | 猴子测试（硬切换回退）：同上 |
 | `CBLAnimationLabHeadlessFullScene` | `--scene full`：完整场景加载与逐脚支撑面 trace |
 | `CBLAnimationLabHeadlessCourse` | `--scene course`：地形测试场加载与推进 |
 | `CBLAnimationLabTerrainProbe` | `--terrain-probe`：墙/低障碍/楼梯/坡/高台/窄梁的位移、支撑面与坡度门限 |
-| `CBLAnimationLabTerrainProbeStateMachine` | 同上，硬切换状态机路径 |
 | `CBLAnimationLabMovingTurnProbe` | 移动转向：W 保持移动，相机 180° 甩动，校验分档转向速率、153° 响应 ≤ 54 tick、上身先导/步频加成、方向 Walk 与 `turnMoving=0` |
 | `CBLAnimationLabCameraFollowProbe` | `--camera-follow-probe`：台阶 0.18 m / 平台落差 1.2 m 的相机竖直跟随平滑，断言单 tick 位移、残余与过冲 |
 | `CBLAnimationLabSprintProbe` | `--sprint-probe`：W→Shift+W→松 Shift→重新奔跑→全停，校验进入 Jog 8 向连续 Run、骨盆横向膝/踝扭转、直接回 Walk 与 Idle 收尾 |
-| `CBLAnimationLabSprintProbeStateMachine` | 同上，硬切换状态机路径 |
-| `CBLAnimationLabSprintProbeRootMotion` | `--sprint-probe --rm`：RM 资产下 Jog 改输入积分，2.8 m/s、8 向连续层与生命周期仍通过 |
+| `CBLAnimationLabSprintProbeRootMotion` | `--sprint-probe --rm`：RM 资产下 Jog 改输入积分，正向 2.8 m/s、左向 1.43 m/s、8 向连续层与生命周期仍通过 |
+| `CBLDemoFusedSprintProbe` | 融合档同一条冲刺路径：接触门控/表面速度必须让正向身体到 2.8 m/s，左冲刺按 Jog 左向片段 1.43 m/s 对齐 |
+| `CBLDemoFusedContinuousProbe` | 融合档连续方向层：速度更快转向时方向权重跟上，关节步长不尖峰 |
+| `CBLDemoFusedKeyboard8WayProbe` | 融合档 W→WA→W→WD：动画方向与速度方向夹角 < 0.22 rad，无片段重开 |
 
 ## 覆盖
 
@@ -74,6 +86,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | 宿主 | 探针、扫掠、快照、端到端约束 |
 | 动画接口 | `AnimGaitState`、1 tick 闩锁、脚滑比、MotionReport 桥接 |
 | 动画运行时 | 57 维数据库、轨迹预测、InPlaceFacing、AABB/BruteForce、环境罚、RequiredTags、inertialization/过渡权重、脚锁、地面重基、根账本、checkpoint 回放、30/60 调度 |
+| 融合位移 | 逐脚接地门控、材质 μ → 牵引预算、脚表面速度、脚锁残差与累计滑移比；八向逐向滑移/膝抖（`CBLDemoFusedDirectionProbe`） |
 | 健壮性边界 | 快照头被写坏时按空段返回（不越界）、非有限输入不得进入被动通道、各向异性主轴表按元素数解释、脚滑标志互斥位 |
 | 数据 | LDF 校验与二进制往返、.cblmm 数据库往返 |
 
@@ -83,7 +96,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 
 - `ctest --output-on-failure`
 - 黄金向量与状态哈希
-- Demo 诊断输出：`--trace-height`、`--trace-velocity`、`--trace-contacts`、`--trace-foot-slip`、`--trace-coupling`、`--trace-mm`
+- Demo 诊断输出：`--trace-height`、`--trace-velocity`、`--trace-contacts`、`--trace-foot-slip`、`--trace-coupling`、`--trace-mm`；融合档另有 `--trace-contact`
 
 纯物理 Lab 的证据：[PhysicsLab.md](Testing/PhysicsLab.md)，含固定脚本、StateHash 和 headless 命令。
 

@@ -177,7 +177,6 @@ namespace Cbl::Demo::AnimationLab
                         "  --crossfade (compare legacy source/target crossfade)\n"
                         "  --camera-freeze (freeze the control frame during over-speed camera spins; check mode)\n"
                         "  --camera-follow-probe (verify smoothed camera follow on stair steps/deep drops)\n"
-                        "  --camera-steer (legacy: continuous steering is now the default)\n"
                         "  --camera-spin-probe\n"
                         "  --fore-aft-probe\n"
                         "  --continuous-probe\n"
@@ -199,11 +198,11 @@ namespace Cbl::Demo::AnimationLab
                         "  --auto-move-turn (hold W and pan the camera to inspect moving turns)\n"
                         "  --auto-spin\n"
                         "  --auto-turn\n"
-                        "  --rm (requires --mm)\n"
+                        "  --rm (use root-motion assets)\n"
                         "  --no-rm-turn\n"
                         "  --scene flat|full|course (interactive default: course)\n"
                         "  --terrain-probe (walk every course zone; forces course when --scene is unset)\n"
-                        "  --prediction-probe (wall stop/slide + 0.45 m block; requires --mm)\n"
+                        "  --prediction-probe (wall stop/slide + 0.45 m block)\n"
                         "  --diagonal (native 8-way Walk search; default)\n"
                         "  --no-diagonal (4-cardinal Walk search A/B)\n"
                         "  --seed N\n"
@@ -213,9 +212,14 @@ namespace Cbl::Demo::AnimationLab
                         "  --cam-yaw RAD (orbit eye azimuth; default 3.0)\n"
                         "  --cam-pitch RAD (orbit eye elevation; default 0.28)\n"
                         "  --cam-distance M (orbit distance; default 5.5)\n"
-                        "  --no-mm\n"
                         "  --no-trajectory\n"
                         "  --no-foot-grounding\n"
+                        "  --no-contact (pure-animation subset: input-driven movement)\n"
+                        "  --no-contact-gating / --no-material-friction / --no-slip-governor (contact A/B)\n"
+                        "  --foot-lock (enable the runtime foot lock in the fused build; A/B only)\n"
+                        "  --trace-contact (per-tick contact / traction / slip trace)\n"
+                        "  --contact-probe (grounding gate + terrain friction + foot-slip gate)\n"
+                        "  --direction-probe (per-direction W/A/S/D foot slip + pose jitter)\n"
                         "  --foot-debug\n"
                         "      画脚底→目标、目标→支撑面与支撑法线；--trace-ground 逐 tick 打印同样的数值\n"
                         "  --fixed-control-yaw <rad> (debug side view)\n"
@@ -305,11 +309,6 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--crossfade") == 0)
                 {
                     OutOptions.CrossfadeTransition = true;
-                    continue;
-                }
-                if (std::strcmp(argument, "--camera-steer") == 0)
-                {
-                    // 历史选项：持续转向从 2026-11 起是默认行为。保留解析以免旧脚本报错。
                     continue;
                 }
                 if (std::strcmp(argument, "--camera-freeze") == 0)
@@ -481,16 +480,6 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.DiagonalClips = false;
                     continue;
                 }
-                if (std::strcmp(argument, "--mm") == 0)
-                {
-                    OutOptions.MotionMatching = true;
-                    continue;
-                }
-                if (std::strcmp(argument, "--no-mm") == 0)
-                {
-                    OutOptions.MotionMatching = false;
-                    continue;
-                }
                 if (std::strcmp(argument, "--no-foot-grounding") == 0)
                 {
                     OutOptions.FootGrounding = false;
@@ -504,6 +493,63 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--trace-ground") == 0)
                 {
                     OutOptions.TraceGround = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--no-contact") == 0)
+                {
+                    OutOptions.ContactLocomotion = false;
+                    OutOptions.ContactExplicit = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--contact") == 0)
+                {
+                    OutOptions.ContactLocomotion = true;
+                    OutOptions.ContactExplicit = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--no-contact-gating") == 0)
+                {
+                    OutOptions.ContactGating = false;
+                    continue;
+                }
+                if (std::strcmp(argument, "--no-material-friction") == 0)
+                {
+                    OutOptions.MaterialFriction = false;
+                    continue;
+                }
+                if (std::strcmp(argument, "--no-slip-governor") == 0)
+                {
+                    OutOptions.SlipGovernor = false;
+                    continue;
+                }
+                if (std::strcmp(argument, "--slip-governor") == 0)
+                {
+                    OutOptions.SlipGovernor = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--no-foot-lock") == 0)
+                {
+                    OutOptions.FootLock = false;
+                    continue;
+                }
+                if (std::strcmp(argument, "--foot-lock") == 0)
+                {
+                    OutOptions.FootLock = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--trace-contact") == 0)
+                {
+                    OutOptions.TraceContact = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--contact-probe") == 0)
+                {
+                    OutOptions.ContactProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--direction-probe") == 0)
+                {
+                    OutOptions.DirectionProbe = true;
                     continue;
                 }
                 if (std::strcmp(argument, "--replay-visual") == 0)
@@ -618,6 +664,17 @@ namespace Cbl::Demo::AnimationLab
             return true;
         }
 
+        /** @return 两个路径指向同一文件；任一不存在时返回 false。 */
+        [[nodiscard]] bool SameFile(const std::string& InLeft, const std::string& InRight) noexcept
+        {
+            if (InLeft.empty() || InRight.empty())
+            {
+                return false;
+            }
+            std::error_code error;
+            return std::filesystem::equivalent(InLeft, InRight, error) && !error;
+        }
+
         /**
      * @brief 从数据库解析 8 个方向 Walk 循环，配置运行时连续方向混合。
      *
@@ -648,10 +705,25 @@ namespace Cbl::Demo::AnimationLab
 #endif
         }
 
-        /**
-     * @brief 直接读取 UAL1，并把 UAL2 的 Walk/Turn 片段合并到同一骨架；不生成新资产。
-     */
+        /** @return 由命令行折出的内核位移层设置（装配与场景切换共用一份）。 */
+        [[nodiscard]] LabKernelSettings MakeKernelSettings(const Options& InOptions) noexcept
+        {
+            LabKernelSettings settings{};
+            settings.Enabled = InOptions.ContactLocomotion;
+            settings.ContactGating = InOptions.ContactGating;
+            settings.MaterialFriction = InOptions.MaterialFriction;
+            settings.SlipGovernor = InOptions.SlipGovernor;
+            settings.FootLock = InOptions.FootLock;
+            settings.TraceContact = InOptions.TraceContact;
+            const LabMoveConfig defaults{};
+            settings.HeightMeters = static_cast<double>(defaults.HeightMeters);
+            settings.CapsuleRadiusMeters = static_cast<double>(defaults.RadiusMeters);
+            return settings;
+        }
 
+        /**
+         * @brief 直接读取 UAL1，并把 UAL2 的 Walk/Turn 片段合并到同一骨架；不生成新资产。
+         */
         [[nodiscard]] bool LoadLab(LabApp& InOutApp, const Options& InOptions) noexcept
         {
             InOutApp.RootMotionDriven = InOptions.RootMotionAssets;
@@ -704,7 +776,6 @@ namespace Cbl::Demo::AnimationLab
                 if (name.find("Turn180") != std::string::npos)
                 {
                     meta.TurnClip = true;
-                    meta.Turn180 = true;
                     meta.TurnRateRadPerSec = 1.88F;
                 }
                 else if (name.find("Turn90") != std::string::npos)
@@ -759,14 +830,18 @@ namespace Cbl::Demo::AnimationLab
                         {
                             continue;
                         }
+                        // --rm 时主资产就是 UAL1_RM：直接复用，避免把 8.5k 顶点的完整资产
+                        // 再解析一遍。其余情况只需要节点与动画通道，走动画专用加载。
                         Asset::GltfAsset rootMotionAsset{};
-                        if (!Asset::LoadGltf(rootMotionPath.c_str(), rootMotionAsset))
+                        const bool reusePrimary{InOptions.RootMotionAssets && SameFile(rootMotionPath, modelPath)};
+                        const Asset::GltfAsset& source{reusePrimary ? InOutApp.Asset : rootMotionAsset};
+                        if (!reusePrimary && !Asset::LoadGltfAnimations(rootMotionPath.c_str(), rootMotionAsset))
                         {
                             continue;
                         }
                         std::string appendError{};
                         if (HostAnim::AppendRootMotionTurnClips(
-                                InOutApp.MotionAssets, InOutApp.Asset, rootMotionAsset, appendError))
+                                InOutApp.MotionAssets, InOutApp.Asset, source, appendError))
                         {
                             std::printf("RM turn clips: merged %s\n", rootMotionPath.c_str());
                         }
@@ -806,8 +881,29 @@ namespace Cbl::Demo::AnimationLab
                     }
                 }
             }
+            if (!InOutApp.MotionMatchingReady)
+            {
+                // Motion Matching 是唯一的姿态来源；初始化失败时不能静默回退，
+                // 否则 T-pose/冻结姿态会被误读成动画 bug。
+                std::fprintf(stderr, "motion matching unavailable; the animation lab requires it\n");
+                return false;
+            }
             // 奔跑/冲刺片段与速度在数据库可用后解析一次；缺失片段在这里统一降级。
             ResolveSprintProfile(InOutApp);
+
+            // CBL 内核位移层：参考世界、足部探针与接地读数。装配失败时退回输入积分，
+            // 并把原因打出来——融合档静默退化成纯动画是最难查的一类故障。
+            if (InOptions.ContactLocomotion)
+            {
+                if (InitializeLabKernel(InOutApp, MakeKernelSettings(InOptions)))
+                {
+                    std::printf("contact locomotion: kernel authority enabled\n");
+                }
+                else
+                {
+                    std::fprintf(stderr, "contact locomotion unavailable; falling back to input-driven movement\n");
+                }
+            }
             return true;
         }
 
@@ -819,7 +915,7 @@ namespace Cbl::Demo
 {
     using namespace Cbl::Demo::AnimationLab;
 
-    int RunAnimationLab(int argc, char** argv)
+    int RunAnimationLab(int argc, char** argv, bool InAnimationSubset)
     {
         Options options{};
         for (int index{1}; index < argc; ++index)
@@ -835,6 +931,12 @@ namespace Cbl::Demo
             PrintUsage();
             return 2;
         }
+        // --mode animation 是 Demo 的纯动画子集：不启动内核角色。显式 --contact 仍可覆盖，
+        // 用于在同一入口下对比融合档。
+        if (InAnimationSubset && !options.ContactExplicit)
+        {
+            options.ContactLocomotion = false;
+        }
         if ((options.TerrainProbe || options.PredictionProbe) && !options.SceneSpecified)
         {
             // 两个探针都按测试地形的墙/台阶读数；未显式指定场景时自动切过去。
@@ -848,11 +950,6 @@ namespace Cbl::Demo
         if (options.PredictionProbe && (options.Scene != LabScene::Course))
         {
             std::fprintf(stderr, "--prediction-probe requires --scene course\n");
-            return 2;
-        }
-        if (options.PredictionProbe && !options.MotionMatching)
-        {
-            std::fprintf(stderr, "--prediction-probe requires motion matching\n");
             return 2;
         }
         if (options.PredictionProbe && options.RootMotionAssets)
@@ -889,7 +986,6 @@ namespace Cbl::Demo
             options.ModelPath = replayHeader.ModelPath;
             options.SupplementPath = replayHeader.SupplementPath;
             options.NoSupplement = replayHeader.NoSupplement;
-            options.MotionMatching = replayHeader.MotionMatching;
             options.RootMotionAssets = replayHeader.RootMotion;
             options.NoRootMotionTurns = replayHeader.NoRootMotionTurns;
             options.DiagonalClips = replayHeader.Diagonal;
@@ -902,36 +998,6 @@ namespace Cbl::Demo
                 options.FixedDeltaSeconds = replayHeader.FixedDeltaSeconds;
             }
         }
-        if (options.RootMotionAssets && !options.MotionMatching)
-        {
-            std::fprintf(stderr, "--rm requires motion matching (do not pass --no-mm)\n");
-            return 2;
-        }
-
-        LabSettings settings{};
-        settings.Inertialization =
-            (options.ReplayPath != nullptr) ? replayHeader.Inertialization : !options.CrossfadeTransition;
-        settings.FootGrounding = options.FootGrounding;
-        settings.CameraFreeze = options.CameraFreeze;
-        settings.MoveTurnRate = options.MoveTurnRate;
-        settings.FastTurnRate = options.FastTurnRate;
-        settings.FixedControlYaw = options.FixedControlYaw;
-        settings.FixedControlYawSet = options.FixedControlYawSet;
-
-        LabApp app{};
-        app.Settings = settings;
-        if (!LoadLab(app, options))
-        {
-            return 1;
-        }
-        if (options.RecordSelfTest)
-        {
-            return RunRecordSelfTest(app) ? 0 : 3;
-        }
-        if ((options.ReplayPath != nullptr) && !options.ReplayVisual)
-        {
-            return RunReplay(app, replayHeader, replaySamples, options.TraceGround) ? 0 : 3;
-        }
         // 探针分发表：flag、入口与失败码放在一起；新增探针只加一行。
         struct ProbeBinding
         {
@@ -939,7 +1005,9 @@ namespace Cbl::Demo
             LabProbeFn Run;
             int32_t FailureCode;
         };
-        constexpr std::array<ProbeBinding, 20> ProbeBindings{{
+        constexpr std::array<ProbeBinding, 22> ProbeBindings{{
+            {&Options::ContactProbe, RunContactProbe, 3},
+            {&Options::DirectionProbe, RunDirectionProbe, 3},
             {&Options::TerrainProbe, RunTerrainProbe, 3},
             {&Options::PredictionProbe, RunPredictionProbe, 3},
             {&Options::Monkey, RunMonkey, 3},
@@ -961,23 +1029,55 @@ namespace Cbl::Demo
             {&Options::Keyboard8WayProbe, RunKeyboard8WayProbe, 3},
             {&Options::Headless, RunHeadless, 1},
         }};
+        const auto isProbeRequested = [&options](const ProbeBinding& InBinding) noexcept
+        { return options.*(InBinding.Flag); };
+        // 探针 / headless / 录制自检 / 回放各自带场景：保持它们的既有默认。
+        const bool probeRequested{options.RecordSelfTest || (options.ReplayPath != nullptr) ||
+                                  std::any_of(ProbeBindings.begin(), ProbeBindings.end(), isProbeRequested)};
+        if (!options.SceneSpecified && !probeRequested)
+        {
+            // 交互式展示默认打开课程地形：直接启动就能看到墙、台阶与坡。场景在 LoadLab
+            // 之前选定，内核参考世界因此只装配一次，不再先建平地再重装课程地形。
+            options.Scene = LabScene::Course;
+            std::printf("scene: course (interactive default; pass --scene flat for flat ground)\n");
+            (void)std::fflush(stdout);
+        }
+
+        LabSettings settings{};
+        settings.Inertialization =
+            (options.ReplayPath != nullptr) ? replayHeader.Inertialization : !options.CrossfadeTransition;
+        settings.FootGrounding = options.FootGrounding;
+        settings.ContactLocomotion = options.ContactLocomotion;
+        settings.ContactGating = options.ContactGating;
+        settings.MaterialFriction = options.MaterialFriction;
+        settings.SlipGovernor = options.SlipGovernor;
+        settings.FootLock = options.FootLock;
+        settings.CameraFreeze = options.CameraFreeze;
+        settings.MoveTurnRate = options.MoveTurnRate;
+        settings.FastTurnRate = options.FastTurnRate;
+        settings.FixedControlYaw = options.FixedControlYaw;
+        settings.FixedControlYawSet = options.FixedControlYawSet;
+
+        LabApp app{};
+        app.Settings = settings;
+        if (!LoadLab(app, options))
+        {
+            return 1;
+        }
+        if (options.RecordSelfTest)
+        {
+            return RunRecordSelfTest(app) ? 0 : 3;
+        }
+        if ((options.ReplayPath != nullptr) && !options.ReplayVisual)
+        {
+            return RunReplay(app, replayHeader, replaySamples, options.TraceGround) ? 0 : 3;
+        }
         for (const ProbeBinding& binding : ProbeBindings)
         {
             if (options.*(binding.Flag))
             {
                 return binding.Run(app, options) ? 0 : binding.FailureCode;
             }
-        }
-
-        // 交互式展示默认打开测试地形：直接启动动画 Lab 就应该看到可走的墙、台阶与坡，而不是
-        // 一块平地。所有探针 / headless / 回放在上面的分发里已经返回，读数仍按各自场景
-        // （默认 flat）；--scene flat 显式回到平地，--scene full 仍是集成场景。
-        if (!options.SceneSpecified && (app.SceneKind == LabScene::Flat))
-        {
-            app.Scene.BuildCourse();
-            app.SceneKind = LabScene::Course;
-            std::printf("scene: course (interactive default; pass --scene flat for flat ground)\n");
-            (void)std::fflush(stdout);
         }
 
         const bool continuousEnabled{ConfigureContinuousLocomotion(app, options.Continuous)};
@@ -1019,7 +1119,6 @@ namespace Cbl::Demo
         if (options.ReplayVisual)
         {
             app.Movement = LabMoveState{};
-            app.Turn = LabTurnState{};
             ResetPivot(app);
             (void)app.MotionRuntime.Restart(MakeMotionConfig(app, replayHeader.Diagonal));
             (void)ConfigureContinuousLocomotion(app, replayHeader.Continuous, false);
@@ -1054,7 +1153,6 @@ namespace Cbl::Demo
         recorder.Header.ModelPath = app.ModelPath;
         recorder.Header.SupplementPath = app.SupplementPath;
         recorder.Header.NoSupplement = options.NoSupplement;
-        recorder.Header.MotionMatching = options.MotionMatching;
         recorder.Header.RootMotion = options.RootMotionAssets;
         recorder.Header.NoRootMotionTurns = options.NoRootMotionTurns;
         recorder.Header.Diagonal = options.DiagonalClips;
@@ -1317,13 +1415,7 @@ namespace Cbl::Demo
                     camera.SetTarget({sample.Target[0], sample.Target[1], sample.Target[2]});
                     stepKeys = replayKeys.data();
                 }
-                TickLab(app,
-                        app.Scene.GetCollision(),
-                        camera,
-                        stepKeys,
-                        options.FixedDeltaSeconds,
-                        moveConfig,
-                        options.MotionMatching);
+                TickLab(app, app.Scene.GetCollision(), camera, stepKeys, options.FixedDeltaSeconds, moveConfig);
                 if (!options.ReplayVisual)
                 {
                     // 只平滑注视点高度：楼梯/台阶的根高度阶跃不再直接带起画面，
@@ -1361,11 +1453,6 @@ namespace Cbl::Demo
                     accumulator = 0.0F;
                 }
             }
-            if (!(options.MotionMatching && app.MotionMatchingReady))
-            {
-                app.Player.Evaluate(app.JointMatrices);
-            }
-
             const Math::Mat4 model{MakeModelTransform(app.Movement)};
             char windowTitle[256]{};
             if (!savedRecordingPath.empty() && (SDL_GetTicks() < savedRecordingUntilMs))

@@ -129,16 +129,16 @@ namespace Cbl::Kernel::Bench
         /**
          * @return **Demo 实机 @c stand 形状组**（规范 §9.3 的默认档）：1 个根固定躯干胶囊
          *         + 4 个跟骨骼的趾 / 跟盒。装配走 @ref Backend::BuildDemoStandProbes——与
-         *         @c DemoRunner 和 @c Test/Demo/HostBackendTest.cpp 是**同一份实现**。
+         *         @c Demo 和 @c Test/Demo/HostBackendTest.cpp 是**同一份实现**。
          *
          * 基准没有 glTF 资产，因此把 Demo 的实测拟合值硬编码进装配输入（与测试的
-         * @c MakeDemoStandInput 同源：模型空间盒心 / 半长取 @c DemoRunner 的「脚盒:」打印）。
+         * @c MakeDemoStandInput 同源：模型空间盒心 / 半长取 @c Demo 的「脚盒:」打印）。
          * 基准也没有骨架，跟骨骼子体拿不到每帧姿态，后端按约定回落到 @ref DemoContactProbe::Offset
          * ——装配函数已把**绑定姿势的状态相对偏移**写在那里。
          */
         [[nodiscard]] Backend::DemoHostCharacterConfig MakeStandGroupConfig() noexcept
         {
-            // Demo @c stand 的实机拟合值（模型系、单位 m；见 DemoRunner 的「脚盒:」打印）。
+            // Demo @c stand 的实机拟合值（模型系、单位 m；见 Demo 的「脚盒:」打印）。
             constexpr double CenterX[4]{0.0995, 0.0988, -0.0995, -0.0988};
             constexpr double CenterZ[4]{0.1606, 0.0129, 0.1606, 0.0129};
             constexpr double BottomY[4]{0.00046, 0.00157, 0.00046, 0.00157};
@@ -147,7 +147,7 @@ namespace Cbl::Kernel::Bench
             constexpr double HalfZ[4]{0.0449, 0.1106, 0.0449, 0.1106};
             constexpr std::int32_t BoneNodes[4]{54, 55, 59, 60};
 
-            // 与 DemoRunner 的 @c RawFromMeters 同一口径（先取整到 mm）。
+            // 与 Demo 的 @c RawFromMeters 同一口径（先取整到 mm）。
             const auto toRaw = [](double InMeters) noexcept -> std::int64_t
             { return Geometry::RawLength(static_cast<std::int64_t>(std::llround(InMeters * 1000.0)), 1000); };
 

@@ -757,6 +757,35 @@ TEST(AnimationFootLock, ClampsFarIkTarget)
     EXPECT_TRUE(clamped);
 }
 
+TEST(AnimationFootLock, KneeStaysContinuousNearFullExtension)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    const std::uint32_t frameIndex{FindSupportFrame(database, 0U)};
+    const FootDefinition& foot{database.SkeletonData.Feet[0]};
+    Pose probe{PoseFromFrame(database, frameIndex)};
+    const Vec3 reference{((probe.JointPosition(foot.Toe) + probe.JointPosition(foot.Heel)) * 0.5F) + foot.SoleOffset};
+    FootLockConfig config{};
+    config.MaxReachScale = 0.995F;
+    // 围绕当前脚位上下各 6 mm 平移 IK 目标：接地层的每 tick 修正就是这个量级。
+    // 旧实现按膝偏移长度在 10% 大腿长处硬切到“角色前向”，噪声跨过阈值时膝盖
+    // 会翻面（实测显示姿态 430 m/s²）；平滑接管后单步位移必须保持在毫米级。
+    Vec3 previousKnee{};
+    for (int step{0}; step <= 12; ++step)
+    {
+        Pose pose{PoseFromFrame(database, frameIndex)};
+        const Vec3 target{reference + Vec3{0.0F, static_cast<float>(step) * 0.001F, 0.0F}};
+        bool clamped{false};
+        ASSERT_TRUE(SolveTwoBoneIk(pose, database.SkeletonData, foot, target, config, &clamped));
+        const Vec3 knee{pose.JointPosition(foot.Knee)};
+        if (step > 0)
+        {
+            EXPECT_LT(Length(knee - previousKnee), 0.02F);
+        }
+        previousKnee = knee;
+    }
+}
+
 TEST(AnimationFootLock, PlantsAndReleases)
 {
     MotionDatabase database{};

@@ -4,14 +4,13 @@
 
 /**
  * @file LabAnimation.cpp
- * @brief 动画 Lab 的姿态层：片段选择、硬切换状态机、面向控制与 pivot 软锁。
+ * @brief 动画 Lab 的姿态层：动画集解析、面向控制与 pivot 软锁。
  *
- * 这里保存 --no-mm 的回退路径，以及 Motion Matching 共用的面向/上身先导逻辑。
- * 片段选择只读 LabApp 的资产与移动状态，不推进 MotionRuntime。
+ * Motion Matching 是唯一的姿态来源；本文件只保存宿主侧的片段元数据、面向/上身先导
+ * 与 pivot 软锁，不推进 MotionRuntime。
  */
 
 #include <AnimationLab/Lab/LabInternal.h>
-#include <AnimationLab/Lab/LabMetrics.h>
 
 #include <glm/glm.hpp>
 
@@ -20,7 +19,6 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
-#include <string>
 
 namespace Cbl::Demo::AnimationLab
 {
@@ -53,15 +51,6 @@ namespace Cbl::Demo::AnimationLab
 
     [[nodiscard]] LabAnimationSet BuildAnimationSet(const Asset::GltfAsset& InAsset) noexcept
     {
-        constexpr const char* WalkNames[8]{"Walk_Fwd_Loop",
-                                           "Walk_Fwd_L_Loop",
-                                           "Walk_L_Loop",
-                                           "Walk_Bwd_L_Loop",
-                                           "Walk_Bwd_Loop",
-                                           "Walk_Bwd_R_Loop",
-                                           "Walk_R_Loop",
-                                           "Walk_Fwd_R_Loop"};
-
         LabAnimationSet set{};
         set.Idle = InAsset.FindAnimation("Idle_Loop");
         if (set.Idle < 0)
@@ -80,234 +69,14 @@ namespace Cbl::Demo::AnimationLab
             }
             return -1;
         };
-        // 资产可能把 Run / Jog / Sprint 分开；Run 优先，Jog 是 UAL 的奔跑循环回退。
+        // 资产可能把 Run / Jog 分开；Run 优先，Jog 是 UAL 的奔跑循环回退。
         set.RunLoop = findFirst({"Run_Loop", "Run_Fwd_Loop"});
         set.RunEnter = findFirst({"Run_Start", "Run_Enter", "Run_Entry"});
         set.RunExit = findFirst({"Run_Stop", "Run_End", "Run_Exit"});
         set.JogLoop = findFirst({"Jog_Fwd_Loop", "Jog_Loop"});
         set.JogEnter = findFirst({"Jog_Start", "Jog_Enter", "Jog_Entry"});
         set.JogExit = findFirst({"Jog_Stop", "Jog_End", "Jog_Exit"});
-
-        int32_t walkFallback{InAsset.FindAnimation("Walk_Loop")};
-        if (walkFallback < 0)
-        {
-            walkFallback = InAsset.FindAnimation("Walk_Formal_Loop");
-        }
-        bool missingWalk{false};
-        for (std::size_t index{0U}; index < set.Walk.size(); ++index)
-        {
-            int32_t clip{InAsset.FindAnimation(WalkNames[index])};
-            if (clip < 0)
-            {
-                clip = walkFallback;
-                missingWalk = true;
-            }
-            set.Walk[index] = clip;
-        }
-        if (missingWalk)
-        {
-            std::fprintf(stderr, "animation lab: 缺少部分八向 Walk 片段，回退到 Walk_Loop\n");
-        }
-
-        set.Turn90Left = InAsset.FindAnimation("Turn90_L");
-        set.Turn90Right = InAsset.FindAnimation("Turn90_R");
-        set.Turn180Left = InAsset.FindAnimation("Turn180_L");
-        set.Turn180Right = InAsset.FindAnimation("Turn180_R");
         return set;
-    }
-
-    [[nodiscard]] int32_t SelectWalkClip(const LabAnimationSet& InSet,
-                                         const Math::Vec3& InVelocity,
-                                         float InYaw) noexcept
-    {
-        if (glm::dot(InVelocity, InVelocity) < 0.0225F)
-        {
-            return InSet.Idle;
-        }
-
-        const Math::Vec3 forward{std::sin(InYaw), 0.0F, std::cos(InYaw)};
-        const Math::Vec3 right{-std::cos(InYaw), 0.0F, std::sin(InYaw)};
-        const float angle{std::atan2(glm::dot(InVelocity, right), glm::dot(InVelocity, forward)) * 57.2957795F};
-
-        LabWalkDirection direction{LabWalkDirection::Forward};
-        if ((angle >= 157.5F) || (angle < -157.5F))
-        {
-            direction = LabWalkDirection::Back;
-        }
-        else if (angle >= 112.5F)
-        {
-            direction = LabWalkDirection::BackRight;
-        }
-        else if (angle >= 67.5F)
-        {
-            direction = LabWalkDirection::Right;
-        }
-        else if (angle >= 22.5F)
-        {
-            direction = LabWalkDirection::ForwardRight;
-        }
-        else if (angle >= -22.5F)
-        {
-            direction = LabWalkDirection::Forward;
-        }
-        else if (angle >= -67.5F)
-        {
-            direction = LabWalkDirection::ForwardLeft;
-        }
-        else if (angle >= -112.5F)
-        {
-            direction = LabWalkDirection::Left;
-        }
-        else
-        {
-            direction = LabWalkDirection::BackLeft;
-        }
-        return InSet.Walk[static_cast<std::size_t>(direction)];
-    }
-
-    void SetClipHard(LabApp& InOutApp, int32_t InClip) noexcept
-    {
-        if ((InClip < 0) || (InOutApp.Player.GetClipIndex() == InClip))
-        {
-            return;
-        }
-        InOutApp.Player.SetClip(InClip);
-        InOutApp.Player.SetTime(0.0F);
-    }
-
-    // 按原始速度播放转向片段；不加速，避免把原地碎步压成快速小碎步。
-    constexpr float TurnPlaybackRate{1.0F};
-
-    [[nodiscard]] bool StartTurn(LabApp& InOutApp, int32_t InClip, float InDeltaYaw) noexcept
-    {
-        if ((InClip < 0) || (static_cast<std::size_t>(InClip) >= InOutApp.Asset.Animations.size()))
-        {
-            return false;
-        }
-        const float duration{InOutApp.Asset.Animations[static_cast<std::size_t>(InClip)].Duration};
-        if (!(duration > 0.0F))
-        {
-            return false;
-        }
-
-        const float authoredAngle{ClipMetaAt(InOutApp, InClip).Turn180 ? 3.141592653589793F : 1.570796326794897F};
-        const float partial{std::clamp(std::fabs(InDeltaYaw) / authoredAngle, 0.25F, 1.0F)};
-
-        InOutApp.Turn.Active = true;
-        InOutApp.Turn.Clip = InClip;
-        InOutApp.Turn.Elapsed = 0.0F;
-        // 只播放目标角对应的片段比例：110° 用 Turn180 时播前 61%，避免脚转 180 而身体只转 110。
-        InOutApp.Turn.Duration = (duration * partial) / TurnPlaybackRate;
-        InOutApp.Turn.StartYaw = InOutApp.Movement.Yaw;
-        InOutApp.Turn.TargetYaw = InOutApp.Movement.Yaw + InDeltaYaw;
-        InOutApp.Player.SetClip(InClip);
-        InOutApp.Player.SetTime(0.0F);
-        return true;
-    }
-
-    /**
-     * @brief 硬切换状态机：Idle / 八向 Walk / Turn90 / Turn180。
-     *
-     * 转向按 3A 常见阈值处理：<45° 平滑转，45°–100° 播 Turn90，≥100° 播 Turn180。
-     * 与用户选择一致：转身期间位移继续，动画直接硬切到转向片段并只播到目标角。
-     */
-    void StepAnimationState(LabApp& InOutApp,
-                            const Scene::Camera& InCamera,
-                            float InDeltaSeconds,
-                            const LabMoveConfig& InConfig) noexcept
-    {
-        constexpr float Pi{3.141592653589793F};
-        constexpr float TwoPi{6.283185307179586F};
-        // 45° 以下平滑转；45°–100° 用 Turn90；大于等于 100° 用 Turn180。
-        // 之前 112.5°–157.5° 没有 Turn 片段，会以 10 rad/s 纯控制器转身（无动画）。
-        constexpr float Threshold90{Pi * 0.25F};
-        constexpr float Threshold180{Pi * 0.5555556F};
-        constexpr float SmoothTurnRateRadPerSec{6.0F};
-
-        LabSprintState& sprint{InOutApp.Movement.Sprint};
-        const bool sprintActive{sprint.Active()};
-        if (InOutApp.Turn.Active)
-        {
-            if (InOutApp.Movement.HasMoveInput)
-            {
-                // 移动输入优先：走路/冲刺不能被一个尚未播完的站立 Turn 挡住。
-                InOutApp.Turn.Active = false;
-            }
-            else
-            {
-                InOutApp.Turn.Elapsed += InDeltaSeconds;
-                const float duration{InOutApp.Turn.Duration > 0.0F ? InOutApp.Turn.Duration : 1.0F};
-                const float alpha{std::clamp(InOutApp.Turn.Elapsed / duration, 0.0F, 1.0F)};
-                InOutApp.Movement.Yaw =
-                    InOutApp.Turn.StartYaw + ((InOutApp.Turn.TargetYaw - InOutApp.Turn.StartYaw) * alpha);
-                const float clipDuration{
-                    InOutApp.Asset.Animations[static_cast<std::size_t>(InOutApp.Turn.Clip)].Duration};
-                InOutApp.Player.SetTime(std::min(InOutApp.Turn.Elapsed * TurnPlaybackRate, clipDuration - 1.0e-4F));
-                if (InOutApp.Turn.Elapsed >= duration)
-                {
-                    InOutApp.Turn.Active = false;
-                    InOutApp.Movement.Yaw = InOutApp.Turn.TargetYaw;
-                }
-                return;
-            }
-        }
-
-        const float viewYaw{ViewYawOf(InCamera)};
-        const float desiredYaw{ResolveDesiredYaw(InOutApp.Movement, viewYaw)};
-        const float delta{std::remainder(desiredYaw - InOutApp.Movement.Yaw, TwoPi)};
-        const float speed{glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
-        const bool stationary{!InOutApp.Movement.HasMoveInput && (speed < 0.20F)};
-        // Turn-in-place 只用于站立。移动/滑行时即使身体与目标方向角差很大，也走
-        // 限速面向 + 方向 Walk；旧实现会在松 Shift 的滑行段插 Turn90 原地片段。
-        // 冲刺只锁前向姿态，大角差由控制器平滑转，也不能插 Turn90/180。
-        if (!sprintActive && stationary && (std::fabs(delta) >= Threshold180))
-        {
-            const int32_t clip{delta > 0.0F ? InOutApp.Animations.Turn180Left : InOutApp.Animations.Turn180Right};
-            if (StartTurn(InOutApp, clip, delta))
-            {
-                return;
-            }
-        }
-        else if (!sprintActive && stationary && (std::fabs(delta) >= Threshold90))
-        {
-            const int32_t clip{delta > 0.0F ? InOutApp.Animations.Turn90Left : InOutApp.Animations.Turn90Right};
-            if (StartTurn(InOutApp, clip, delta))
-            {
-                return;
-            }
-        }
-
-        // Run 的大范围相机转向：身体和控制帧按同一 Run 角速度追，不再被 6 rad/s
-        // 快速档卡住；A/D 仍是 8 向横移，控制帧不动时身体也不会转。
-        const float turnRate{sprintActive ? EvaluateRunTurnRate(InConfig, speed) : SmoothTurnRateRadPerSec};
-        const float previousYaw{InOutApp.Movement.Yaw};
-        InOutApp.Movement.Yaw = ApproachAngle(InOutApp.Movement.Yaw, desiredYaw, turnRate * InDeltaSeconds);
-        InOutApp.Movement.YawRate =
-            (InDeltaSeconds > 1.0e-5F) ? ((InOutApp.Movement.Yaw - previousYaw) / InDeltaSeconds) : 0.0F;
-
-        // 冲刺阶段使用解析后的片段；缺失时回退到八向 Walk。
-        int32_t selectedClip{SelectWalkClip(InOutApp.Animations, InOutApp.Movement.Velocity, InOutApp.Movement.Yaw)};
-        if (sprintActive)
-        {
-            const int32_t sprintClip{SprintClipForPhase(InConfig.Sprint, sprint.Phase)};
-            if (sprintClip >= 0)
-            {
-                selectedClip = sprintClip;
-            }
-        }
-        if (selectedClip < 0)
-        {
-            selectedClip = SelectWalkClip(InOutApp.Animations, InOutApp.Movement.Velocity, InOutApp.Movement.Yaw);
-        }
-        // 碰撞把速度清零后状态机本就会选 Idle；被三角形侧墙/转角卡住时速度可能
-        // 在 0 附近来回，Blocked 给出明确判据，避免原地播 Walk。
-        if (InOutApp.Movement.Blocked)
-        {
-            selectedClip = InOutApp.Animations.Idle;
-        }
-        SetClipHard(InOutApp, selectedClip);
-        InOutApp.Player.Advance(InDeltaSeconds);
-        AdvanceSprintPhaseFromAnimation(InOutApp, InDeltaSeconds);
     }
 
     [[nodiscard]] Math::Mat4 MakeModelTransform(const LabMoveState& InState) noexcept

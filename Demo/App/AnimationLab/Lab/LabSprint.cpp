@@ -7,7 +7,7 @@
  * @brief 动画 Lab 的奔跑/冲刺步态：片段解析、阶段切换、查询标签与速度朝向。
  *
  * 优先 Run_*（Run_Start/Run_Loop/Run_Stop），其次 UAL 的 8 向 Jog 循环；
- * Sprint 动画不再进入 Lab。MM 与 --no-mm 状态机只消费同一份 Profile/State，避免
+ * Sprint 动画不再进入 Lab。Motion Matching 只消费同一份 Profile/State，避免
  * 两边各写一套时长与标签规则。内部仍沿用 Sprint 命名以兼容现有探针/录制。
  */
 
@@ -289,6 +289,15 @@ namespace Cbl::Demo::AnimationLab
         }
 
         const std::int32_t expected{SprintClipForPhase(InOutApp.Sprint, sprint.Phase)};
+        // UAL 的 Jog 没有 Run_Start：Enter 阶段没有可播片段时，计时器/片段进度都不会
+        // 闭合，阶段会永远卡在 Enter（实测 sprint 时间 0、动画在 8 向 Jog 里打转）。
+        if ((sprint.Phase == LabSprintPhase::Enter) && ((expected < 0) || !(InOutApp.Sprint.EnterSeconds > 0.0F)))
+        {
+            sprint.Phase = LabSprintPhase::Loop;
+            sprint.PhaseSeconds = 0.0F;
+            sprint.EntrySpeedMps = 0.0F;
+            return;
+        }
         const float targetSeconds{(sprint.Phase == LabSprintPhase::Enter) ? InOutApp.Sprint.EnterSeconds
                                                                           : InOutApp.Sprint.StopSeconds};
         const bool hasTarget{(expected >= 0) && (targetSeconds > 0.0F)};

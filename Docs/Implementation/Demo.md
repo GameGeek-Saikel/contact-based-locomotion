@@ -1,20 +1,21 @@
 # Demo
 
-`CBLDemo` 是 SDL3 + OpenGL 3.3 的 3D 测试场景。当前动画实现：片段采样、批处理、根偏移、局部 IK。Stage B 接入 Motion Matching、脚锁、地面重基。
-
-> 方向动画说明：UAL1 只有前向 in-place 片段。方向补丁资产 `Demo/Assets/AIAnimationLibrary` 已移除，Demo 不再探测或加载补充资产；缺失的 Walk 方向由 `MotionAdapter` 在内存中生成运行时占位，Turn 仍由运行时程序化生成。这些占位只用于验证 8 向搜索、RequiredTags 转身和过渡，不是动捕质量。
-
-`CBLDemo` 是**唯一**的 Demo 可执行文件。三种模式由启动参数 `--mode` 选择，脚本按模式决定是否注入默认参数：
+`CBLDemo` 是 SDL3 + OpenGL 3.3 的 3D 测试场景，也是**唯一**的 Demo 可执行文件。默认模式是
+**融合档**：动画 Lab 的呈现、Motion Matching 运行时与 CBL 内核位移层。动画 Lab 与物理 Lab
+是同一个 Demo 的子集，由 `--mode` 选择。
 
 | 模式 | 启动 | 内容 |
 |---|---|---|
-| `integrated`（默认） | `Build\cbl.bat -Task run` | 内核角色 + Motion Matching + 协同桥；附加 `--mm --camera-relative` |
-| `animation` | `Build\cbl.bat -Task run -Mode animation` | 纯动画：UAL 角色、MM、Shift+移动 奔跑（Jog 8 向连续混合，Run_*/Jog 起止，Sprint 已移除）、显示层脚部穿透/坡面修正、探针、录制回放、默认测试地形；不驱动内核角色 |
-| `physics` | `Build\cbl.bat -Task run -Mode physics` | 纯物理：胶囊代理、接触求解；追加 `--headless` 走固定脚本 CLI |
+| 融合（默认） | `Build\cbl.bat -Task run` | 动画 Lab + MM + 内核位移：发力驱动位移、表面表（μ_s/μ_k/ρ）、§13.6 滑移门禁；默认课程地形 |
+| `animation` | `Build\cbl.bat -Task run -Mode animation` | 纯动画子集：UAL 角色、MM、奔跑、显示层接地、探针、录制回放；位移走输入积分，不启动内核角色 |
+| `physics` | `Build\cbl.bat -Task run -Mode physics` | 纯物理子集：胶囊代理、接触求解；追加 `--headless` 走固定脚本 CLI |
 
-增量构建后跑 7 项无窗口探针并渲染一张截图，失败时返回非零码。
+> 方向动画说明：UAL1 只有前向 in-place 片段。方向补丁资产 `Demo/Assets/AIAnimationLibrary` 已移除，
+> Demo 不再探测或加载补充资产；缺失的 Walk 方向由 `MotionAdapter` 在内存中生成运行时占位，
+> Turn 仍由运行时程序化生成。这些占位只用于验证 8 向搜索、RequiredTags 转身和过渡，不是动捕质量。
 
-传 `--no-mm` 时 `integrated` 模式不再附加 `--camera-relative`，以保持 legacy 路径可回归。设置 `CBL_RUN_DEMO_WAIT=1` 可同步运行并传播退出码（本地验收/CI 用），默认仍是 detached `start`。
+`Build\cbl.bat -Task run` 默认 detached 启动；设置 `CBL_RUN_DEMO_WAIT=1` 可同步运行并传播退出码
+（本地验收/CI 用）。`-Check` 跑无窗口探针并渲染一张截图，失败时返回非零码。
 
 ## 运行
 
@@ -22,7 +23,7 @@
 Build\cbl.bat -Task run
 Build\cbl.bat -Task run -Mode animation --headless --frames 10
 Build\cbl.bat -Task run -Mode physics --headless --frames 600
-Build\out\dev\Demo\CBLDemo.exe --anim Jog_Fwd_Loop --cam-distance 4
+Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
 ~~~
 
 ## 控制
@@ -34,53 +35,30 @@ Build\out\dev\Demo\CBLDemo.exe --anim Jog_Fwd_Loop --cam-distance 4
 | 滚轮 | 缩放 | 调速 |
 | `W/A/S/D` | 驱动角色 | 前后左右平移 |
 | `Q/E` | — | 下降/上升 |
-| `Shift` | — | 加速 |
+| `Shift` | 奔跑（融合档 / 动画子集） | 加速 |
 | `F` | 跟随轨道 -> 固定轨道 -> 自由 | 自由 -> 跟随轨道 -> 固定轨道 |
-
-三个状态构成一个循环；长按 F 的键盘自动重复已被过滤，不会在一帧内跳过多档
-（旧实现在“固定轨道”分支里把跟随重新打开，自由模式因此永远进不去）。
 | `Esc` | 退出 | 退出 |
 
-## 参数
+三个状态构成一个循环；长按 F 的键盘自动重复已被过滤，不会在一帧内跳过多档。
+
+## 融合档参数
 
 | 参数 | 含义 |
 |---|---|
-| `--width` / `--height` | 窗口尺寸，默认 1280×720 |
-| `--frames <n>` | 渲染 n 帧后退出 |
-| `--hidden` | 隐藏窗口 |
-| `--no-vsync` | 关闭垂直同步 |
-| `--screenshot <path>` | 退出前写 PNG |
-| `--gl <major>.<minor>` | 请求 GL 版本；默认 3.3；`auto` 从 4.6 回退 |
-| `--model <path>` | glTF/GLB 路径 |
-| `--anim <name>` | 初始动画；默认 `Idle_Loop`；`none` 绑定姿势 |
-| `--anim-speed <x>` | 播放倍速 |
-| `--list-anims` | 列出动画 |
-| `--measure-gait` | 测量步态 authoring 速度 |
-| `--cam-distance` / `--cam-yaw` / `--cam-pitch` | 轨道相机 |
-| `--cam-target-height <m>` | 注视点相对脚底高度 |
-| `--camera-mode <orbit\|fly>` | 初始相机模式 |
-| `--debug <list>` | 调试图层 |
+| `--contact` / `--no-contact` | 开启 / 关闭内核位移（`--no-contact` 等价于纯动画子集的位移壳） |
+| `--contact-probe` | 融合位移门禁：接地门控、地形摩擦 A/B、脚滑 |
+| `--no-contact-gating` | A/B：不按支撑相门控主动冲量（牵引预算仍然生效） |
+| `--no-material-friction` | A/B：材质 μ 统一为设计牵引，只保留几何 |
+| `--slip-governor` | A/B：打开防滑调速器（默认关闭，会把步幅本身压小） |
+| `--foot-lock` | A/B：打开运行时脚锁（默认关闭；接触驱动下 IK 只会拉腿） |
+| `--trace-contact` | 逐 tick 打印接触、牵引预算、请求/实际加速度、滑移与内核步耗时 |
+| `--scene flat\|full\|course` | 场景；交互默认 course，探针默认 flat |
+| `--spawn X,Z` | 出生点 |
+| `--rm` | 使用 RM 资产；融合档下位移仍由内核接管，RM 只影响片段与姿态 |
+| `--no-foot-grounding` | 关掉显示层坡面/台阶修正 |
+| `--fixed-dt` / `--frames` / `--headless` / `--hidden` / `--screenshot` | 运行控制 |
 
-轨道跟随的注视点高度按 0.10 s 半衰期 + 4 m/s 限速平滑；角色上台阶、跨台阶或从高台落下时，
-镜头不会跟着根高度单帧上跳/下落。水平方向仍即时跟随。实现为 `Demo/Kit/Scene/Camera.h` 的
-`SmoothFollowTarget`，Animation Lab 与集成模式共用。
-| `--no-debug` | 关闭调试可视化 |
-| `--debug-depth-test` | 调试图元参与深度测试 |
-| `--input <keys>` | 脚本输入：`W,S,A,D,Q,E,Shift,none` |
-| `--input-seconds <s>` | 脚本输入按住时长 |
-| `--auto-walk` | `--input W` 简写 |
-| `--ground <material>` | 统一地面材质：`asphalt,wetgrass,sand,ice,structure` |
-| `--spawn <x>,<z>` | 初始水平位置 |
-| `--anim-switch` / `--no-anim-switch` | 按速度切换 Idle/Walk（legacy 路径） |
-| `--mm` / `--no-mm` | 启用 / 关闭动画运行时 Motion Matching（默认开启；`--no-mm` 回到 legacy） |
-| `--camera-relative` | WASD 相对角色/相机前向（默认），角色面向该方向；A/D/S 自然侧移/后退 |
-| `--world-relative` | WASD 回到地图绝对轴（旧行为） |
-| `--strafe` | 锁定朝向（世界 +Z），用 A/D/S 演示侧移/后退/转身；Back/Strafe 优先来自独立补充资产 |
-| `--trace-mm` | 逐物理步打印 MM 片段/帧/代价/当前代价/评估数/脚锁/根偏移/过渡权重/重基 flags/脚锁夹紧/质量标记 |
-| `--fixed-dt <s>` | 固定每帧步长 |
-| `--snap-to-ground` / `--no-snap-to-ground` | snap-to-ground 开关 |
-| `--step-max <m>` / `--step-over <m>` | 单帧抬升上限 / 前进限高 |
-| `--trace-height` / `--trace-velocity` / `--trace-contacts` / `--trace-foot-slip` / `--trace-coupling` | 诊断打印 |
+完整参数表（连续层、转身、探针开关等）见 [Testing/AnimationLab.md](../Testing/AnimationLab.md)。
 
 ## 调试图层
 
@@ -92,51 +70,57 @@ Build\out\dev\Demo\CBLDemo.exe --anim Jog_Fwd_Loop --cam-distance 4
 | `support` | 支撑法线与内核接触点 |
 | `state` | 规范状态位置与轴 |
 | `trails` | 脚部轨迹 |
-| `mm` / `motion` | 青色查询轨迹（0.2–1.2 s 六段）与琥珀色选中候选未来轨迹 |
+| `mm` / `motion` | 查询轨迹与选中候选未来轨迹 |
 
 ## 场景
 
 | 地形 | 用途 |
 |---|---|
-| 四材质带 | 牵引混合、材质响应 |
+| 四材质带（full） | 摩擦 A/B：沥青 0.90 / 湿草 0.55 / 沙地 0.40 / 冰面 0.12 |
 | 六级台阶 | 上台阶、逐脚探针 |
 | 斜坡 | 坡度、重力切向、接地重基 |
 | 矮墙/柱 | 跨步、避障 |
 | 高台 | 落地吸收 |
 | 窄梁 | 平衡约束 |
 
-动画模式另有自己的地形测试场（`--scene course`：墙、低障碍、楼梯、坡、高台、窄梁），
-与上面的集成场景相互独立，见 [Testing/AnimationLab.md](../Testing/AnimationLab.md)。
-
-## 示例
-
-~~~bash
-Build\out\dev\Demo\CBLDemo.exe --frames 50 --hidden --no-vsync --cam-distance 3.4 --screenshot shot.png
-Build\out\dev\Demo\CBLDemo.exe --hidden --fixed-dt 0.0166667 --spawn 10,0 --ground structure --trace-contacts --frames 600
-~~~
+融合档与动画子集另有课程地形（`--scene course`：墙、低障碍、楼梯、坡、高台、窄梁），
+布局与探针读数见 [Testing/AnimationLab.md](../Testing/AnimationLab.md)。
 
 ## 构建布局
 
-三种模式（同一个 `CBLDemo` 可执行文件）共用一份宿主支撑库 `CBLDemoKit`（窗口、OpenGL 封装、渲染器、场景、调试绘制），
-定义在 `Demo/CMakeLists.txt`。它**不链接**内核/动画/协同层；对应的构建期断言现在由 `Demo/Kit`
-（`CBLDemoKit`）与 `CBL::PhysicsLabCore` 承担。新增渲染/场景源文件只改这一处，每个源文件只编译一次。
+所有模式共用一个 `CBLDemo` 目标与一份宿主支撑库 `CBLDemoKit`（窗口、OpenGL 封装、渲染器、
+场景、调试绘制），定义在 `Demo/CMakeLists.txt`。`CBLDemoKit` **不链接**内核/动画层；
+对应的构建期断言由 `CBLDemoKit` 与 `CBL::PhysicsLabCore` 承担。
 
 | 目标 | 链接 | 内容 |
 |---|---|---|
 | `CBLDemoKit` | SDL3 / glad / ImGui / glm | 窗口、截图、DebugDraw、Render/*、Scene/* |
-| `CBLDemo` | Kit + Host + Animation + MotionCoupling + PhysicsLabCore | 三种模式：`--mode integrated\|animation\|physics` |
+| `CBLDemo` | Kit + Host + Animation + PhysicsLabCore | 融合 / 动画 / 物理 |
 
 ## 当前实现
 
-- `--mm` 时 Demo 从 UAL1 采样骨架/片段构建 `Anim::MotionDatabase`，由 `MotionRuntime` 做 30 Hz 搜索与 60 Hz 姿态求值，最终 local pose 经 `AnimationPlayer::ApplyLocalTransforms` 写回。
-- 查询轨迹 6 段 0.2–1.2 s；动画 Lab 用 `Animation/Trajectory.*` 做障碍截断/贴墙预测，集成模式仍是线性预测（只跟随数据库采样时刻）。
-- 动画 Lab 的 Shift+移动 是**奔跑**：UAL 的 8 个 Jog 循环手动绑定为 Run，并走连续 8 向混合；身体跟控制帧，速度方向相对身体取 8 向权重。Run/Jog 的起止片段存在就播放；UAL 没有 Jog 起止，因此只有循环 + 加速斜坡。Sprint 动画已从 Lab 的数据库/播放路径移除，源 GLB 不删。宿主给查询填 `RequiredClipTags` / `ExcludedClipTags` / `MaxCandidateFrameOffset`，Loop 段不锁单片段，方向循环都参与；`MotionQueryFlagRun` 标记 Run 混合，避免回 Walk 后残留。松 Shift 但仍移动直接回 Walk；全停时才播放 Run Stop。`--rm` 下奔跑改走输入积分（RM 根速度与步幅不符），Walk/Turn 继续消费根位移。
-- `--no-mm` 保留 legacy 步态切换与 `ApplyPoseReturn`；两条路径共用探针、内核与渲染。
-- 默认 `--camera-relative`：移动基底取角色/相机前向，W 沿角色面朝方向，A/D/S 为相对该方向的侧移/后退；`--world-relative` 可回退地图绝对轴。Camera-relative 只在 MM 开启时生效，`--no-mm` 自动回到 legacy 世界基底。
-- 根骨偏移 / 脚锁在 MM 路径由 `GroundRebase` / `FootLockSolver` 承担；legacy 路径保留原反馈逻辑。
-- 姿态求值位于物理步内；当前 Demo 保留动画先于 kernel Step 的顺序（见 FramePipeline 的“当前 Demo 顺序”）。
-- 场景碰撞使用地面区域与 AABB；复杂地形与多角色性能以 Bench 与 Testing 为准。
-- glTF 动画只接受 `LINEAR` 插值的采样器：加载器会跳过 `STEP` / `CUBICSPLINE` 通道并在 stderr 报一次。
-  播放端一律按平移/缩放 lerp、旋转 slerp 取值，把阶跃通道按线性播会把“定格”变成“滑顺过渡”，
-  而且是静默的。要支持这两种插值，需要在 `AnimationChannel` 里带上插值模式并在采样处分支。
+- **融合档单帧顺序**：输入 → 意图步幅 → 支撑相门控 → 力拆分（T/R/F_body）→ 内核步 →
+  同步 → 动画查询/求值 → 显示层接地 → §13.6 采样 → 下一 tick 的探针偏移。内核先写状态，
+  动画读同一 tick 的状态；接触读数是上一 tick 的（1 tick 闩锁），与
+  [FramePipeline](../Architecture/FramePipeline.md) 一致。
+- **发力**：主动力门控用内核确认的接触（跑步的 authored 支撑帧很短，不能把接触帧的主动力关掉）；逐接触点按 `N_k` 份额分 `F_req`；粘着 `T = min(F_req, μ_s·N)`，打滑
+  `T = μ_k·N` 且多出的 `F_slip` 进腿；`R = ρ·N`；`F_body = max(0, T−R)`，
+  `a_req` 被 `F_body/m` 封顶。碰撞、重力、摩擦与最终位置仍由内核写。查询速度与预测轨迹
+  用**意图速度**：否则低牵引地面上 MM 会掉进 Idle，腿停、摩擦把身体刹死。速度伺服是
+  比例 + 死区（0.18 s / 0.02 m/s），请求速度在内核档为开环 `wish × GaitSpeed`：旧的
+  `误差/dt` bang-bang 会让侧移身体速度每帧在 0.55↔0.62 m/s 之间翻，整身和播放率一起抖。
+- **脚滑**：§13.6 的代码累计位移 / **支撑脚鞋底动画行程**，每秒 ±5%；正向前进实测 1.000、
+  0 个窗口报警，八向探针 0.967–1.112（后退略高，侧移的落地拖拽见 AnimationRuntime 残余）。承重脚世界滑移均值 0.12 m/s（P95 0.80），
+  主要是脚掌滚动与 toe-off。运行时脚锁默认关闭：它把残差吸成腿拉伸（显示姿态加速度
+  285 m/s²），不解决根因。
+- **动画**：从 UAL1/UAL2 采样骨架与片段构建 `Anim::MotionDatabase`，`MotionRuntime`
+  做 30 Hz 搜索与 60 Hz 姿态求值；查询轨迹 6 段 0.2–1.2 s，融合档用内核支撑平面。
+- **逐动作速度**：Walk/Jog 每条八向片段按自身足部行程测速（侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；移动目标速度按输入方向在表里插值，侧移不再用正向 1.1 m/s。
+- **播放率**：连续层主片段可能仍是 Walk_Fwd（1.07），而本动作目标是侧移 0.58；`MotionQuery.TimeScale` 用主片段 authoring / GaitTarget 抵消，播放率保持 `bodySpeed / GaitTarget`，不会出现侧移动画被放缓。authored 速度按“2 × 足部峰峰值 / 周期”标定，支撑占空比高的片段会被高估（前向 1.075 对 0.94、侧移 0.583 对 0.52），所以 `PlaybackAlign` 对**所有方向**启用（0.80–1.35、支撑脚平均速度、3/s 低通）；旧实现只在 `GaitTarget > 0.8` 启用且下界锁死 1.0，侧移/斜向拿不到修正——这就是“只有前进正常”的滑步来源。距离匹配的钳位现在作用在**最终**播放率上（`body/authored` 先钳会截断跨方向混合）。播放率的速度源改走 `MotionQuery.PlaybackSpeedMps`（宿主填独立积分的 `GaitSpeed`），不再用内核逐 tick 有接触纹波的身体速度；搜索/方向混合仍读身体速度。
+- **奔跑**：Shift+移动 是奔跑，UAL 的 8 个 Jog 循环手动绑定为 Run 并走连续 8 向混合；
+  Run/Jog 起止片段存在就播放，UAL 没有则用循环 + 加速斜坡。Sprint 动画已从 Lab 的数据库
+  与播放路径移除，源 GLB 保留。
+- glTF 动画只接受 `LINEAR` 插值的采样器：加载器会跳过 `STEP` / `CUBICSPLINE` 通道并在 stderr
+  报一次。播放端一律按平移/缩放 lerp、旋转 slerp 取值；要支持这两种插值，需要在
+  `AnimationChannel` 里带上插值模式并在采样处分支。
 - 内容限制与调参项见 [AnimationRuntime.md](AnimationRuntime.md)。

@@ -38,6 +38,11 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunTurnProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunTerrainProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunPredictionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 融合位移层验收：接地门控、地形摩擦与脚滑上限。 */
+    [[nodiscard]] bool RunContactProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 方向性融合位移诊断：逐方向比较支撑脚滑移与姿态抖动。 */
+    [[nodiscard]] bool RunDirectionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+
     [[nodiscard]] bool RunHeadless(LabApp& InOutApp, const Options& InOptions) noexcept;
 
     /** 纯相机数学探针：不需要加载资产，因此在 LoadLab 之前执行。 */

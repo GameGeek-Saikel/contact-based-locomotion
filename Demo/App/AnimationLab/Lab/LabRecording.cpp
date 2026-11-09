@@ -72,7 +72,6 @@ namespace Cbl::Demo::AnimationLab
         std::fprintf(InFile, "# model=%s\n", InHeader.ModelPath.c_str());
         std::fprintf(InFile, "# supplement=%s\n", InHeader.SupplementPath.c_str());
         std::fprintf(InFile, "# no_supplement=%d\n", InHeader.NoSupplement ? 1 : 0);
-        std::fprintf(InFile, "# motion_matching=%d\n", InHeader.MotionMatching ? 1 : 0);
         std::fprintf(InFile, "# root_motion=%d\n", InHeader.RootMotion ? 1 : 0);
         std::fprintf(InFile, "# no_rm_turn=%d\n", InHeader.NoRootMotionTurns ? 1 : 0);
         std::fprintf(InFile, "# diagonal=%d\n", InHeader.Diagonal ? 1 : 0);
@@ -442,10 +441,6 @@ namespace Cbl::Demo::AnimationLab
                 {
                     OutHeader.NoSupplement = (text == "1");
                 }
-                else if (key == "motion_matching")
-                {
-                    OutHeader.MotionMatching = (text == "1");
-                }
                 else if (key == "root_motion")
                 {
                     OutHeader.RootMotion = (text == "1");
@@ -574,7 +569,6 @@ namespace Cbl::Demo::AnimationLab
             return false;
         }
         InOutApp.Movement = LabMoveState{};
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, InHeader.Diagonal));
         (void)ConfigureContinuousLocomotion(InOutApp, InHeader.Continuous);
@@ -618,7 +612,7 @@ namespace Cbl::Demo::AnimationLab
         std::uint32_t switches{0U};
         std::uint32_t backwardFrames{0U};
         std::uint32_t turnFrames{0U};
-        const bool trackLegs{InHeader.MotionMatching && InOutApp.MotionMatchingReady};
+        const bool trackLegs{InOutApp.MotionMatchingReady};
         LabLegMetrics legs{};
         LabLegMetrics lastLegs{};
         float minimumLift{0.0F};
@@ -651,13 +645,8 @@ namespace Cbl::Demo::AnimationLab
             camera.SetOrbitAngles(sample.OrbitYaw, sample.OrbitPitch);
             camera.SetDistance(sample.Distance);
             camera.SetTarget({sample.Target[0], sample.Target[1], sample.Target[2]});
-            TickLab(InOutApp,
-                    InOutApp.Scene.GetCollision(),
-                    camera,
-                    keys.data(),
-                    InHeader.FixedDeltaSeconds,
-                    moveConfig,
-                    InHeader.MotionMatching);
+            TickLab(
+                InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), InHeader.FixedDeltaSeconds, moveConfig);
             if (InTraceGround)
             {
                 const FootGroundingDebug& ground{InOutApp.GroundingDebug};
@@ -869,7 +858,6 @@ namespace Cbl::Demo::AnimationLab
         LabRecorder recorder{};
         recorder.Header.ModelPath = InOutApp.ModelPath;
         recorder.Header.SupplementPath = InOutApp.SupplementPath;
-        recorder.Header.MotionMatching = true;
         recorder.Header.RootMotion = InOutApp.RootMotionDriven;
         recorder.Header.Scene = InOutApp.SceneKind;
         recorder.Header.MoveTurnRate = InOutApp.Settings.MoveTurnRate;
@@ -878,7 +866,6 @@ namespace Cbl::Demo::AnimationLab
         recorder.Header.FixedDeltaSeconds = DeltaSeconds;
 
         InOutApp.Movement = LabMoveState{};
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, false));
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
@@ -930,7 +917,7 @@ namespace Cbl::Demo::AnimationLab
             }
             camera.SetTarget(
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
             RecordLabSample(recorder, InOutApp, camera, keys.data());
         }
         std::string savedPath{};
@@ -947,7 +934,6 @@ namespace Cbl::Demo::AnimationLab
             std::fprintf(stderr, "record selftest: read failed\n");
             return false;
         }
-        header.MotionMatching = true;
         header.RootMotion = InOutApp.RootMotionDriven;
         std::printf(
             "RECORD_SELFTEST parsed=%zu dt=%.6f\n", samples.size(), static_cast<double>(header.FixedDeltaSeconds));

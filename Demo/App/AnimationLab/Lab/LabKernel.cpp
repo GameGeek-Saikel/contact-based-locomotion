@@ -1,0 +1,1393 @@
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file LabKernel.cpp
+ * @brief 动画 Lab 内核位移层实现：世界装配、足部探针、接地门控与脚滑测量。
+ *
+ * 坐标约定：Demo 是 Y 上、模型原点在脚底；内核是 Z 上、状态位置在包含胶囊中心。
+ * 两者只差一次轴序置换与一个竖直偏移 \c ModelOriginOffsetMeters，本文件是这条换算的
+ * 唯一入口，避免各调用点各自加减半个身高。
+ */
+
+#include <AnimationLab/Lab/LabInternal.h>
+
+#include <Animation/FootLock.h>
+
+#include <Demo/Animation/FootProbeFit.h>
+#include <Demo/Kit/Scene/SceneCollision.h>
+
+#include <Cbl/Core/Contacts/Budget.h>
+#include <Cbl/Core/Locomotion/ImpulseProfile.h>
+#include <Cbl/Core/Physics/StateOps.h>
+#include <Cbl/Host/Backend/HostInput.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+namespace Cbl::Demo::AnimationLab
+{
+    namespace Contacts = Cbl::Kernel::Contacts;
+    namespace Locomotion = Cbl::Kernel::Locomotion;
+    namespace Physics = Cbl::Kernel::Physics;
+    namespace Time = Cbl::Kernel::Time;
+    namespace HostAnim = Cbl::Demo::Animation;
+
+    namespace
+    {
+        constexpr double StandardGravityMps2{9.80665};
+
+        /** 足部子体表：趾盒与跟盒分别绑定，合起来才是“一只脚”。 */
+        struct FootBoneBinding
+        {
+            const char* Primary;
+            const char* Fallback;
+            Contacts::ContactKind Kind;
+            std::uint32_t FootIndex;
+            bool Toe;
+        };
+
+        constexpr FootBoneBinding FootBoneBindings[4]{
+            {"ball_l", "foot_l", Contacts::ContactKind::FootToe, 0U, true},
+            {"foot_l", "ball_l", Contacts::ContactKind::FootHeel, 0U, false},
+            {"ball_r", "foot_r", Contacts::ContactKind::FootToe, 1U, true},
+            {"foot_r", "ball_r", Contacts::ContactKind::FootHeel, 1U, false},
+        };
+
+        /** @return 米 → 1/2^24 m 的定标整数（就近取整）。 */
+        [[nodiscard]] std::int64_t RawFromMeters(double InMeters) noexcept
+        {
+            return HostGeometry::RawLength(static_cast<std::int64_t>(std::lround(InMeters * 1000.0)), 1000);
+        }
+
+        [[nodiscard]] double MetersFromRaw(std::int64_t InRaw) noexcept
+        {
+            return Contacts::DequantizeContactPosition(InRaw);
+        }
+
+        /** @return 内核点（Z 上）→ Demo 世界点（Y 上），单位 m。 */
+        [[nodiscard]] Anim::Vec3 KernelPointToDemo(const HostGeometry::KernelRaw3& InPoint) noexcept
+        {
+            return Anim::Vec3{static_cast<float>(MetersFromRaw(InPoint.X)),
+                              static_cast<float>(MetersFromRaw(InPoint.Z)),
+                              static_cast<float>(MetersFromRaw(InPoint.Y))};
+        }
+
+        /** @return 内核法线（Q0.15，Z 上）→ Demo 世界法线（Y 上）。 */
+        [[nodiscard]] Anim::Vec3 KernelNormalToDemo(std::int16_t InX, std::int16_t InY, std::int16_t InZ) noexcept
+        {
+            return Anim::Vec3{static_cast<float>(Contacts::DequantizeNormalAxis(InX)),
+                              static_cast<float>(Contacts::DequantizeNormalAxis(InZ)),
+                              static_cast<float>(Contacts::DequantizeNormalAxis(InY))};
+        }
+
+        /** @return 模型空间旋转 → 内核系姿态（轴序置换 + 第三列取反，恢复真旋转）。 */
+        [[nodiscard]] Math::Quat KernelOrientationOf(const Math::Quat& InModelRotation) noexcept
+        {
+            const glm::mat3 worldRotation{glm::mat3_cast(Math::SafeNormalize(InModelRotation))};
+            glm::mat3 kernelRotation{worldRotation[0].x,
+                                     worldRotation[0].z,
+                                     worldRotation[0].y,
+                                     worldRotation[1].x,
+                                     worldRotation[1].z,
+                                     worldRotation[1].y,
+                                     worldRotation[2].x,
+                                     worldRotation[2].z,
+                                     worldRotation[2].y};
+            kernelRotation[2] = -kernelRotation[2];
+            return Math::SafeNormalize(glm::quat_cast(kernelRotation));
+        }
+
+        /** @return 胶囊半高（两球心到中心的距离），单位 m。 */
+        [[nodiscard]] double CapsuleHalfHeight(const LabKernelSettings& InSettings) noexcept
+        {
+            return std::max(0.10, (InSettings.HeightMeters * 0.5) - InSettings.CapsuleRadiusMeters);
+        }
+
+        /** @return 状态位置（胶囊中心）相对模型原点（脚底）的竖直偏移，单位 m（负值）。 */
+        [[nodiscard]] double MakeModelOriginOffset(const LabKernelSettings& InSettings) noexcept
+        {
+            return -(CapsuleHalfHeight(InSettings) + InSettings.CapsuleRadiusMeters);
+        }
+
+        /** @brief 把 authored 场景装进内核参考世界（与渲染读同一份 \c SceneCollision）。 */
+        void BuildReferenceWorld(const Scene::SceneCollision& InCollision,
+                                 const LabKernelSettings& InSettings,
+                                 HostGeometry::ReferenceWorld& OutWorld,
+                                 std::array<float, HostGeometry::MaxMaterialEntries>& OutMaterialFriction,
+                                 std::array<float, HostGeometry::MaxMaterialEntries>& OutMaterialKinetic,
+                                 std::array<float, HostGeometry::MaxMaterialEntries>& OutMaterialResistance,
+                                 std::uint32_t& OutGroundCount) noexcept
+        {
+            OutWorld = HostGeometry::ReferenceWorld{};
+            OutMaterialFriction.fill(static_cast<float>(InSettings.PatternFriction));
+            OutMaterialKinetic.fill(static_cast<float>(InSettings.PatternFriction));
+            OutMaterialResistance.fill(0.0F);
+            OutGroundCount = 0U;
+
+            std::vector<HostBackend::DemoGroundRegion> regions;
+            InCollision.ForEachGroundRegion(
+                [&regions](float InMinX,
+                           float InMaxX,
+                           float InMinZ,
+                           float InMaxZ,
+                           float InHeight,
+                           Scene::SurfaceMaterial InMaterial)
+                {
+                    HostBackend::DemoGroundRegion region{};
+                    region.MinX = RawFromMeters(static_cast<double>(InMinX));
+                    region.MaxX = RawFromMeters(static_cast<double>(InMaxX));
+                    region.MinY = RawFromMeters(static_cast<double>(InMinZ));
+                    region.MaxY = RawFromMeters(static_cast<double>(InMaxZ));
+                    region.Height = RawFromMeters(static_cast<double>(InHeight));
+                    region.Material = static_cast<std::uint16_t>(InMaterial);
+                    region.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
+                    regions.push_back(region);
+                });
+            OutGroundCount = static_cast<std::uint32_t>(regions.size());
+
+            std::vector<HostBackend::DemoWorldBox> sceneBoxes;
+            InCollision.ForEachBox(
+                [&sceneBoxes](const Math::Vec3& InMin, const Math::Vec3& InMax, Scene::SurfaceMaterial InMaterial)
+                {
+                    HostBackend::DemoWorldBox box{};
+                    box.Min = HostGeometry::KernelRaw3{RawFromMeters(static_cast<double>(InMin.x)),
+                                                       RawFromMeters(static_cast<double>(InMin.z)),
+                                                       RawFromMeters(static_cast<double>(InMin.y))};
+                    box.Max = HostGeometry::KernelRaw3{RawFromMeters(static_cast<double>(InMax.x)),
+                                                       RawFromMeters(static_cast<double>(InMax.z)),
+                                                       RawFromMeters(static_cast<double>(InMax.y))};
+                    box.Material = static_cast<std::uint16_t>(InMaterial);
+                    box.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
+                    sceneBoxes.push_back(box);
+                });
+
+            OutWorld = HostBackend::BuildDemoHostWorld(
+                regions.data(), regions.size(), sceneBoxes.data(), sceneBoxes.size(), nullptr);
+
+            // 三角面与盒体进**同一个**参考世界：坡体的顶面由三角面给出，侧面由内核坡度判据挡。
+            if (InCollision.GetTriangleCount() > 0U)
+            {
+                const std::uint32_t mesh{
+                    HostGeometry::AddMesh(OutWorld,
+                                          OutWorld.BoxCount + 1U,
+                                          static_cast<std::uint16_t>(Scene::SurfaceMaterial::Structure),
+                                          static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable))};
+                if (mesh < HostGeometry::MaxGeometryMeshes)
+                {
+                    InCollision.ForEachTriangle(
+                        [&OutWorld, mesh](const Math::Vec3& InA,
+                                          const Math::Vec3& InB,
+                                          const Math::Vec3& InC,
+                                          Scene::SurfaceMaterial) noexcept
+                        {
+                            (void)HostGeometry::AddMeshTriangle(
+                                OutWorld,
+                                mesh,
+                                HostGeometry::KernelRaw3{RawFromMeters(static_cast<double>(InA.x)),
+                                                         RawFromMeters(static_cast<double>(InA.z)),
+                                                         RawFromMeters(static_cast<double>(InA.y))},
+                                HostGeometry::KernelRaw3{RawFromMeters(static_cast<double>(InB.x)),
+                                                         RawFromMeters(static_cast<double>(InB.z)),
+                                                         RawFromMeters(static_cast<double>(InB.y))},
+                                HostGeometry::KernelRaw3{RawFromMeters(static_cast<double>(InC.x)),
+                                                         RawFromMeters(static_cast<double>(InC.z)),
+                                                         RawFromMeters(static_cast<double>(InC.y))});
+                        });
+                }
+            }
+
+            // 全局表面表：索引 = SurfaceId。每行只存 μ_s / μ_k / ρ 三个数（AAA 的
+            // “材质一个 ID + 全局表”做法）；MaterialFriction 关闭时全部写设计牵引，
+            // 地形差异因此只剩几何（对比 A/B 用）。
+            for (std::uint32_t material = 0U; material < 6U; ++material)
+            {
+                const auto surface{static_cast<Scene::SurfaceMaterial>(material)};
+                const float friction{InSettings.MaterialFriction ? Scene::SceneCollision::FrictionOf(surface)
+                                                                 : static_cast<float>(InSettings.PatternFriction)};
+                const float kinetic{InSettings.MaterialFriction ? Scene::SceneCollision::KineticFrictionOf(surface)
+                                                                : static_cast<float>(InSettings.PatternFriction)};
+                const float resistance{InSettings.MaterialFriction ? Scene::SceneCollision::ResistanceOf(surface)
+                                                                   : 0.0F};
+                OutMaterialFriction[material] = friction;
+                OutMaterialKinetic[material] = kinetic;
+                OutMaterialResistance[material] = resistance;
+                (void)HostGeometry::SetMaterialFriction(OutWorld,
+                                                        material,
+                                                        static_cast<std::uint16_t>(Cbl::Kernel::Math::QuantizeToRawBits(
+                                                            static_cast<double>(friction), 32768.0, 0, 32767)));
+            }
+        }
+
+        /** @brief 装配 stand 形状组：躯干胶囊（只做包含层）+ 每只脚趾/跟两个接触盒。 */
+        [[nodiscard]] bool AssembleFootProbes(
+            LabApp& InOutApp,
+            const LabKernelSettings& InSettings,
+            HostBackend::DemoHostCharacterConfig& OutConfig,
+            std::array<std::int32_t, HostBackend::MaxDemoProbes>& OutJoints,
+            LabKernelState::FootProbeBinding* OutBindings,
+            std::uint32_t& OutBindingCount,
+            std::uint32_t& OutFootCount,
+            std::array<std::uint8_t, HostBackend::MaxDemoProbes>& OutProbeFoot) noexcept
+        {
+            const Asset::GltfAsset& asset{InOutApp.Asset};
+            OutBindingCount = 0U;
+            OutFootCount = 0U;
+
+            const auto findNode = [&asset](const char* InPrimary, const char* InFallback) noexcept -> std::int32_t
+            {
+                const std::int32_t primary{asset.FindNode(InPrimary)};
+                return (primary >= 0) ? primary : asset.FindNode(InFallback);
+            };
+
+            // 骨架关节映射：探针跟随的是**动画关节**，不是资产节点；两者由蒙皮关节表对应。
+            const std::vector<std::int32_t>& jointNodes{InOutApp.MotionAssets.JointNodes};
+            const auto jointOf = [&jointNodes](std::int32_t InNode) noexcept -> std::int32_t
+            {
+                for (std::size_t joint{0U}; joint < jointNodes.size(); ++joint)
+                {
+                    if (jointNodes[joint] == InNode)
+                    {
+                        return static_cast<std::int32_t>(joint);
+                    }
+                }
+                return -1;
+            };
+
+            HostBackend::DemoStandAssemblyInput standInput{};
+            standInput.IncludeCapsule = true;
+            standInput.CapsuleRole = Contacts::ProbeRole::Containment;
+            standInput.CapsuleKind = Contacts::ContactKind::Hip;
+            standInput.CapsuleRadiusMeters = InSettings.CapsuleRadiusMeters;
+            standInput.CapsuleHalfHeightMeters = CapsuleHalfHeight(InSettings);
+            standInput.ModelOriginOffsetMeters = MakeModelOriginOffset(InSettings);
+            standInput.FootCount = 4U;
+
+            for (std::size_t index{0U}; index < 4U; ++index)
+            {
+                const FootBoneBinding& binding{FootBoneBindings[index]};
+                const std::int32_t node{findNode(binding.Primary, binding.Fallback)};
+                const HostAnim::FootProbeFit fit{HostAnim::FitFootProbeBox(asset, node)};
+                if (!fit.Valid)
+                {
+                    return false;
+                }
+                HostBackend::DemoFootSubBody& foot{standInput.Feet[index]};
+                foot.BoneNode = node;
+                foot.Kind = binding.Kind;
+                foot.LocalCenter = HostGeometry::KernelRaw3{RawFromMeters(static_cast<double>(fit.LocalCenter.x)),
+                                                            RawFromMeters(static_cast<double>(fit.LocalCenter.y)),
+                                                            RawFromMeters(static_cast<double>(fit.LocalCenter.z))};
+                foot.ModelCenter = HostGeometry::KernelRaw3{RawFromMeters(static_cast<double>(fit.ModelCenter.x)),
+                                                            RawFromMeters(static_cast<double>(fit.ModelCenter.y)),
+                                                            RawFromMeters(static_cast<double>(fit.ModelCenter.z))};
+                foot.HalfExtents = HostGeometry::KernelRaw3{RawFromMeters(static_cast<double>(fit.HalfExtents.x)),
+                                                            RawFromMeters(static_cast<double>(fit.HalfExtents.y)),
+                                                            RawFromMeters(static_cast<double>(fit.HalfExtents.z))};
+                foot.LocalRotationX = Contacts::QuantizeNormalAxis(static_cast<double>(fit.LocalRotation.x));
+                foot.LocalRotationY = Contacts::QuantizeNormalAxis(static_cast<double>(fit.LocalRotation.y));
+                foot.LocalRotationZ = Contacts::QuantizeNormalAxis(static_cast<double>(fit.LocalRotation.z));
+                foot.LocalRotationW = Contacts::QuantizeNormalAxis(static_cast<double>(fit.LocalRotation.w));
+            }
+
+            (void)HostBackend::BuildDemoStandProbes(standInput, OutConfig);
+
+            // 探针 → 骨骼关节：躯干胶囊是根固定子体，关节为 -1；ProbeFoot 供推进/表面速度
+            // 判断“这个盒子属于哪只脚”。
+            OutJoints.fill(-1);
+            for (std::uint8_t& foot : OutProbeFoot)
+            {
+                foot = 0xFFU;
+            }
+            for (std::uint32_t probe{0U}; probe < OutConfig.ProbeCount; ++probe)
+            {
+                const HostBackend::DemoContactProbe& entry{OutConfig.Probes[probe]};
+                if (entry.BoneNode < 0)
+                {
+                    continue;
+                }
+                OutJoints[probe] = jointOf(entry.BoneNode);
+                if (OutJoints[probe] < 0)
+                {
+                    return false;
+                }
+                for (const FootBoneBinding& binding : FootBoneBindings)
+                {
+                    if ((entry.Kind != binding.Kind) || (OutBindingCount >= 8U) ||
+                        (entry.BoneNode != findNode(binding.Primary, binding.Fallback)))
+                    {
+                        continue;
+                    }
+                    LabKernelState::FootProbeBinding out{};
+                    out.ProbeIndex = entry.ProbeIndex;
+                    out.FootIndex = binding.FootIndex;
+                    out.Toe = binding.Toe;
+                    OutBindings[OutBindingCount++] = out;
+                    OutProbeFoot[entry.ProbeIndex] =
+                        static_cast<std::uint8_t>(std::min<std::uint32_t>(binding.FootIndex, 0xFEU));
+                    OutFootCount = std::max(OutFootCount, binding.FootIndex + 1U);
+                }
+            }
+            return (OutBindingCount >= 2U) && (OutFootCount >= 1U);
+        }
+
+        /**
+         * @brief 用最终显示姿态的关节矩阵写本帧探针偏移（状态位置相对，内核系）。
+         *
+         * 同时给出每个跟骨骼探针的**接触面速度**：脚在模型空间里向后走（支撑相），
+         * 世界里的地面相对脚就是向前走——把脚相对身体的速度取反写进表面速度，摩擦
+         * 才作用在真实滑移上。脚与地面同步时摩擦为零，身体跑得比步幅快时摩擦把
+         * 速度差按 μ·N 拉回来。
+         */
+        void WriteProbeOffsets(LabApp& InOutApp, float InDeltaSeconds) noexcept
+        {
+            LabKernelState& kernel{InOutApp.Kernel};
+            HostBackend::DemoStepInput& step{kernel.StepInput};
+            step.ProbeOffsetCount = 0U;
+            const std::size_t jointCount{InOutApp.JointMatrices.size()};
+            (void)InDeltaSeconds;
+            for (std::uint32_t probe{0U};
+                 (probe < kernel.HostConfig.ProbeCount) && (step.ProbeOffsetCount < HostBackend::MaxDemoProbes);
+                 ++probe)
+            {
+                const HostBackend::DemoContactProbe& entry{kernel.HostConfig.Probes[probe]};
+                const std::int32_t joint{kernel.ProbeJoints[probe]};
+                HostBackend::DemoProbePosition position{};
+                position.ProbeIndex = entry.ProbeIndex;
+                if (joint < 0)
+                {
+                    // 根固定子体（躯干胶囊）：偏移就是装配期写下的状态相对量。
+                    position.Offset = entry.Offset;
+                    step.ProbeOffsets[step.ProbeOffsetCount++] = position;
+                    continue;
+                }
+                if (static_cast<std::size_t>(joint) >= jointCount)
+                {
+                    continue;
+                }
+                const Math::Mat4& bone{InOutApp.JointMatrices[static_cast<std::size_t>(joint)]};
+                const Math::Vec4 local{static_cast<float>(MetersFromRaw(entry.LocalOffset.X)),
+                                       static_cast<float>(MetersFromRaw(entry.LocalOffset.Y)),
+                                       static_cast<float>(MetersFromRaw(entry.LocalOffset.Z)),
+                                       1.0F};
+                const Math::Vec4 model{bone * local};
+                position.Offset = HostBackend::MakeStateRelativeProbeOffset(static_cast<double>(model.x),
+                                                                            static_cast<double>(model.y),
+                                                                            static_cast<double>(model.z),
+                                                                            kernel.ModelOriginOffsetMeters);
+
+                // 表面速度 = **请求速度**：被动摩擦把身体伺服到输入请求（8 向、冲刺、
+                // 停车都是同一个目标）。不用脚速（会把身体拽到脚上、方向滞后），也不用
+                // 身体速度（会失去刹车和转向）。
+                //
+                // 所有探针都写请求速度，而不是只写在“上一 tick 已接触”的脚上：跑步/侧移
+                // 落地的那一 tick，上一帧还是腾空，若表面速度为 0，首次接触的被动摩擦会
+                // 把 2.8 m/s 的水平速度一 tick 清零（实测侧移 2.78 → 0.15 → 重新加速）。
+                // 真正腾空的脚不会产生接触，写表面速度没有副作用；请求为 0 时自然回到静止地面。
+                const Math::Vec3 center{model.x, model.y, model.z};
+                const Math::Vec3 requestVelocity{InOutApp.Movement.RequestedVelocity};
+                if ((requestVelocity.x * requestVelocity.x) + (requestVelocity.z * requestVelocity.z) > 1.0e-4F)
+                {
+                    position.SurfaceVelocity =
+                        HostGeometry::KernelSurfaceVelocity{Contacts::QuantizeSurfaceVelocity(requestVelocity.x),
+                                                            Contacts::QuantizeSurfaceVelocity(requestVelocity.z),
+                                                            0};
+                }
+                kernel.ProbeModelCenters[probe] = center;
+                kernel.ProbeModelValid[probe] = 1U;
+
+                glm::mat3 basis{bone};
+                basis[0] = Math::SafeNormalize(basis[0], Math::Vec3{1.0F, 0.0F, 0.0F});
+                basis[1] = Math::SafeNormalize(basis[1], Math::Vec3{0.0F, 1.0F, 0.0F});
+                basis[2] = Math::SafeNormalize(basis[2], Math::Vec3{0.0F, 0.0F, 1.0F});
+                const Math::Quat localRotation{
+                    Math::FromXyzw(static_cast<float>(Contacts::DequantizeNormalAxis(entry.LocalRotationX)),
+                                   static_cast<float>(Contacts::DequantizeNormalAxis(entry.LocalRotationY)),
+                                   static_cast<float>(Contacts::DequantizeNormalAxis(entry.LocalRotationZ)),
+                                   static_cast<float>(Contacts::DequantizeNormalAxis(entry.LocalRotationW)))};
+                const Math::Quat kernelOrientation{KernelOrientationOf(glm::quat_cast(basis) * localRotation)};
+                position.OrientationX = Contacts::QuantizeNormalAxis(static_cast<double>(kernelOrientation.x));
+                position.OrientationY = Contacts::QuantizeNormalAxis(static_cast<double>(kernelOrientation.y));
+                position.OrientationZ = Contacts::QuantizeNormalAxis(static_cast<double>(kernelOrientation.z));
+                position.OrientationW = Contacts::QuantizeNormalAxis(static_cast<double>(kernelOrientation.w));
+                step.ProbeOffsets[step.ProbeOffsetCount++] = position;
+            }
+        }
+
+        /** @brief 由内核支撑表与接触预算刷新逐脚接地读数。 */
+        void RefreshFootContacts(LabApp& InOutApp) noexcept
+        {
+            LabKernelState& kernel{InOutApp.Kernel};
+            kernel.SupportedFootCount = 0U;
+            for (LabFootContact& foot : kernel.Feet)
+            {
+                foot.Supported = false;
+                foot.ToeSupported = false;
+                foot.HeelSupported = false;
+                foot.Touching = false;
+                foot.KernelTouched = false;
+                foot.LoadShare = 0.0F;
+                foot.ClearanceMeters = 0.0F;
+                foot.HasClearanceSample = false;
+                foot.ContactClearance = 0.0F;
+                foot.Friction = static_cast<float>(kernel.Settings.PatternFriction);
+            }
+
+            // 载荷份额 = 该子体的 N_k ÷ 参与集总和。预算条目已按 ContactKey 升序排列。
+            double totalLoad{0.0};
+            for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
+            {
+                const Contacts::BudgetPoint& point{kernel.Character.Budget.Points[index]};
+                if (point.GateOpen != 0U)
+                {
+                    totalLoad += static_cast<double>(point.NormalForceRaw);
+                }
+            }
+
+            const HostBackend::DemoSubBodySupportTable& table{kernel.Character.SubBodySupport};
+            for (std::uint32_t bindingIndex{0U}; bindingIndex < kernel.BindingCount; ++bindingIndex)
+            {
+                const LabKernelState::FootProbeBinding& binding{kernel.Bindings[bindingIndex]};
+                if (binding.FootIndex >= Anim::MaxFeet)
+                {
+                    continue;
+                }
+                LabFootContact& foot{kernel.Feet[binding.FootIndex]};
+                for (std::uint32_t supportIndex{0U}; supportIndex < table.Count; ++supportIndex)
+                {
+                    const HostBackend::DemoSubBodySupport& entry{table.Entries[supportIndex]};
+                    if (entry.ProbeIndex != binding.ProbeIndex)
+                    {
+                        continue;
+                    }
+                    const float clearance{
+                        static_cast<float>(MetersFromRaw(entry.ClearanceRaw) - MetersFromRaw(entry.VerticalHalfRaw))};
+                    // 支撑面读数回答“脚下有什么面”，不是“有没有踩到”。要不要算接地必须
+                    // 再看两件事：本帧内核是否真的接触（@c KernelContacted），或者鞋底盒底
+                    // 已经进入容差。只看 @c HasSupport 会把抬起的摆动脚也算成接地的。
+                    const bool touching{(entry.KernelContacted != 0U) ||
+                                        (clearance <= kernel.Settings.ContactToleranceMeters)};
+                    const bool supported{(entry.Confirmed != 0U) && (entry.HasSupport != 0U) && (entry.SlopeOK != 0U) &&
+                                         touching};
+                    foot.Touching = foot.Touching || touching;
+                    foot.KernelTouched = foot.KernelTouched || (entry.KernelContacted != 0U);
+                    if (!foot.HasClearanceSample || (clearance < foot.ClearanceMeters))
+                    {
+                        foot.ClearanceMeters = clearance;
+                        foot.HasClearanceSample = true;
+                    }
+                    if (supported)
+                    {
+                        if (binding.Toe)
+                        {
+                            foot.ToeSupported = true;
+                        }
+                        else
+                        {
+                            foot.HeelSupported = true;
+                        }
+                        // 接触点取“更贴近地面”的那一端；趾端优先只在同样贴地时生效。
+                        if (!foot.Supported || (entry.KernelContacted != 0U) || (clearance <= foot.ContactClearance))
+                        {
+                            foot.ContactWorld = KernelPointToDemo(entry.Point);
+                            foot.NormalWorld = KernelNormalToDemo(entry.NormalX, entry.NormalY, entry.NormalZ);
+                            foot.Material = entry.Material;
+                            foot.ContactClearance = clearance;
+                        }
+                        foot.Supported = true;
+                    }
+                    break;
+                }
+                if (totalLoad > 0.0)
+                {
+                    for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
+                    {
+                        const Contacts::BudgetPoint& point{kernel.Character.Budget.Points[index]};
+                        if ((point.Key.ProbeIndex != binding.ProbeIndex) || (point.GateOpen == 0U))
+                        {
+                            continue;
+                        }
+                        foot.LoadShare += static_cast<float>(static_cast<double>(point.NormalForceRaw) / totalLoad);
+                    }
+                }
+            }
+
+            for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+            {
+                LabFootContact& foot{kernel.Feet[footIndex]};
+                if (!foot.Supported)
+                {
+                    continue;
+                }
+                ++kernel.SupportedFootCount;
+                // μ 取**装配时写进内核世界的那张表**，不另查 SceneCollision：两个来源一旦
+                // 分叉，HUD 的 μ 与内核摩擦锥就会各说各话。
+                const std::size_t materialIndex{std::min<std::size_t>(static_cast<std::size_t>(foot.Material),
+                                                                      kernel.MaterialFriction.size() - 1U)};
+                foot.Friction = kernel.Settings.MaterialFriction ? kernel.MaterialFriction[materialIndex]
+                                                                 : static_cast<float>(kernel.Settings.PatternFriction);
+            }
+        }
+
+        /** @return 状态（胶囊中心）→ 模型原点（脚底）的 Demo 世界位置。 */
+        [[nodiscard]] Math::Vec3 StateToModelOrigin(const LabKernelState& InKernel,
+                                                    const Physics::CanonicalState& InState) noexcept
+        {
+            return Math::Vec3{static_cast<float>(Cbl::Kernel::Math::DequantizePosition(InState.PositionX)),
+                              static_cast<float>(Cbl::Kernel::Math::DequantizePosition(InState.PositionZ) +
+                                                 InKernel.ModelOriginOffsetMeters),
+                              static_cast<float>(Cbl::Kernel::Math::DequantizePosition(InState.PositionY))};
+        }
+
+        [[nodiscard]] const Anim::Skeleton& LabSkeleton(const LabApp& InApp) noexcept
+        {
+            return InApp.MotionMatchingReady ? InApp.MotionRuntime.GetDatabase().SkeletonData
+                                             : InApp.MotionAssets.Skeleton;
+        }
+    }  // namespace
+
+    [[nodiscard]] bool IsLabKernelActive(const LabApp& InApp) noexcept
+    {
+        return InApp.Kernel.Ready && InApp.Kernel.Active;
+    }
+
+    [[nodiscard]] bool InitializeLabKernel(LabApp& InOutApp, const LabKernelSettings& InSettings) noexcept
+    {
+        LabKernelState& kernel{InOutApp.Kernel};
+        kernel = LabKernelState{};
+        kernel.Settings = InSettings;
+        if (!InSettings.Enabled)
+        {
+            return false;
+        }
+
+        kernel.ModelOriginOffsetMeters = MakeModelOriginOffset(InSettings);
+        std::uint32_t groundCount{0U};
+        BuildReferenceWorld(InOutApp.Scene.GetCollision(),
+                            InSettings,
+                            kernel.World,
+                            kernel.MaterialFriction,
+                            kernel.MaterialKinetic,
+                            kernel.MaterialResistance,
+                            groundCount);
+        if (kernel.World.BoxCount == 0U)
+        {
+            std::fprintf(stderr, "kernel locomotion: reference world is empty\n");
+            return false;
+        }
+
+        kernel.HostConfig = HostBackend::MakeDemoHostCharacterConfig(InSettings.MassKilograms);
+        std::uint32_t footCount{0U};
+        if (!AssembleFootProbes(InOutApp,
+                                InSettings,
+                                kernel.HostConfig,
+                                kernel.ProbeJoints,
+                                kernel.Bindings.data(),
+                                kernel.BindingCount,
+                                footCount,
+                                kernel.ProbeFoot))
+        {
+            std::fprintf(stderr, "kernel locomotion: foot probe assembly failed\n");
+            return false;
+        }
+        kernel.FootCount = footCount;
+
+        // 设计牵引从地形材质来：alpha = 0 时 B_eff = B_actual = Σ μ_k·N_k，没有接地就没有推进。
+        kernel.HostConfig.Pattern.Alpha = 0.0;
+        kernel.HostConfig.Pattern.MuPattern = InSettings.PatternFriction;
+        kernel.HostConfig.PatternFriction = InSettings.PatternFriction;
+        kernel.HostConfig.MassKilograms = InSettings.MassKilograms;
+        kernel.HostConfig.Gravity = StandardGravityMps2;
+        kernel.HostConfig.Solve.DeltaSeconds = Time::GetDeltaSeconds(kernel.HostConfig.Delta);
+        kernel.HostConfig.Solve.Budget =
+            Locomotion::MakeContactBudgetConfig(InSettings.MassKilograms, StandardGravityMps2, 0.0, 0.0);
+        kernel.HostConfig.Support.MaxStepHeight = static_cast<std::uint32_t>(RawFromMeters(0.20));
+        // 支撑面读数改由**内核接触**提供（同一世界、同一点、同一帧）：Lab 不再对每只脚
+        // 额外做一次向下扫掠。内核接触点就是脚真的踩到的那一点，接地门控与支撑平面都读它。
+        kernel.HostConfig.SupportProbeRangeRaw = 0;
+        kernel.StepInput = HostBackend::DemoStepInput{};
+        kernel.StepInput.World = kernel.World;
+
+        // 主动通道的功率预算：P = m · a · v。取设计加速度与目标速率，避免 ProjectEnergy 把
+        // 正常加速度当成超额能量整条撤销。
+        kernel.PowerBudgetWatts = InSettings.PowerPerKilogram * InSettings.MassKilograms;
+        kernel.HostConfig.Thrust =
+            HostBackend::MakeThrustGrant(kernel.PowerBudgetWatts, std::max(1.0, InSettings.PatternFriction * 6.0), 1U);
+
+        kernel.Feet = {};
+        kernel.FootCount = std::min<std::uint32_t>(kernel.FootCount, Anim::MaxFeet);
+
+        // 初始状态：胶囊中心 = 模型原点 + 半身高。水平位置沿用 Movement（出生点已落地）。
+        Physics::CanonicalStateSpec spec{};
+        spec.PositionX = static_cast<double>(InOutApp.Movement.Position.x);
+        spec.PositionY = static_cast<double>(InOutApp.Movement.Position.z);
+        spec.PositionZ = static_cast<double>(InOutApp.Movement.Position.y) - kernel.ModelOriginOffsetMeters;
+        spec.MassKilograms = InSettings.MassKilograms;
+        kernel.Character.State = Physics::MakeCanonicalState(spec);
+        kernel.Character.StepIndex = 0U;
+
+        kernel.Ready = true;
+        kernel.Active = true;
+
+        std::printf("kernel locomotion: scene=%s mass=%.1f kg radius=%.2f m probes=%u feet=%u ground=%u boxes=%u "
+                    "triangles=%zu originOffset=%.3f m\n",
+                    ToString(InOutApp.SceneKind),
+                    InSettings.MassKilograms,
+                    InSettings.CapsuleRadiusMeters,
+                    kernel.HostConfig.ProbeCount,
+                    kernel.FootCount,
+                    groundCount,
+                    kernel.World.BoxCount,
+                    InOutApp.Scene.GetCollision().GetTriangleCount(),
+                    kernel.ModelOriginOffsetMeters);
+        (void)std::fflush(stdout);
+        return true;
+    }
+
+    void SyncLabKernelFromMovement(LabApp& InOutApp) noexcept
+    {
+        LabKernelState& kernel{InOutApp.Kernel};
+        if (!kernel.Ready)
+        {
+            return;
+        }
+        kernel.Character.State.PositionX =
+            Cbl::Kernel::Math::QuantizePosition(static_cast<double>(InOutApp.Movement.Position.x));
+        kernel.Character.State.PositionY =
+            Cbl::Kernel::Math::QuantizePosition(static_cast<double>(InOutApp.Movement.Position.z));
+        kernel.Character.State.PositionZ = Cbl::Kernel::Math::QuantizePosition(
+            static_cast<double>(InOutApp.Movement.Position.y) - kernel.ModelOriginOffsetMeters);
+        // 传送/落位不继承上一段的速度：不归零的话，探针换场景或重置后的前几步已经带着
+        // 上一段 1.5 m/s 的动量，摩擦 A/B 与接地门控读数都会失真。
+        kernel.Character.State = Physics::SetVelocity(kernel.Character.State, Physics::VelocityVector{0.0, 0.0, 0.0});
+        kernel.Character.Snapshot = Contacts::CollisionSnapshot{};
+        kernel.Character.PreviousSnapshot = Contacts::CollisionSnapshot{};
+        kernel.Character.Budget = Contacts::ContactBudget{};
+        kernel.SpeedScale = 1.0F;
+        kernel.ProbeModelCenters.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
+        kernel.ProbeModelValid.fill(0U);
+        kernel.FootModelPosition.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
+        kernel.FootModelVelocity.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
+        kernel.FootValid.fill(0U);
+        kernel.ToeModelPosition.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
+        kernel.ToeModelVelocity.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
+        kernel.ToeValid.fill(0U);
+        kernel.StrideVelocity = Math::Vec3{0.0F, 0.0F, 0.0F};
+        kernel.StrideFootCount = 0U;
+        kernel.SlipDistanceMeters = 0.0;
+        kernel.BodyDistanceMeters = 0.0;
+        kernel.PreviousBodyPosition = Anim::Vec3{InOutApp.Movement.Position.x, 0.0F, InOutApp.Movement.Position.z};
+        for (LabFootContact& foot : kernel.Feet)
+        {
+            foot.HasAnchor = false;
+            foot.DriftMeters = 0.0F;
+            foot.PreviousDriftMeters = 0.0F;
+            foot.SlipSpeedMps = 0.0F;
+            foot.SlipRatio = 0.0F;
+        }
+        kernel.MaxSlipRatio = 0.0F;
+        kernel.MeanSlipRatio = 0.0F;
+        kernel.MaxDriftMeters = 0.0F;
+        kernel.PropulsionAccelMps2 = 0.0;
+        kernel.PropulsionForceNewtons = 0.0;
+        kernel.ResistanceForceNewtons = 0.0;
+        kernel.SlipForceNewtons = 0.0;
+        kernel.SlipFraction = 0.0F;
+        kernel.ResistanceFraction = 0.0F;
+        kernel.ContactLagSeconds = 0.0F;
+        kernel.WindupSeconds = 0.0F;
+        kernel.CodeDistanceMeters = 0.0;
+        kernel.AnimationDistanceMeters = 0.0;
+        kernel.DistanceSlipRatio = 1.0;
+        kernel.SlipAccumulator = Cbl::Kernel::Coupling::FootSlipAccumulator{};
+        kernel.SlipSample = Cbl::Kernel::Coupling::FootSlipSample{};
+        kernel.SlipAlarmWindows = 0U;
+        kernel.FootWorldSlipMps = 0.0F;
+        kernel.FootSlipRatio = 0.0F;
+        kernel.PlaybackAlign = 1.0F;
+        for (LabFootContact& foot : kernel.Feet)
+        {
+            foot.ContactTicks = 0U;
+            foot.ContactLagSeconds = 0.0F;
+        }
+    }
+
+    void StepLabKernelMovement(LabApp& InOutApp,
+                               const Scene::SceneCollision& InCollision,
+                               float InDeltaSeconds,
+                               const LabMoveConfig& InConfig,
+                               const Math::Vec3& InRequestedVelocity) noexcept
+    {
+        (void)InCollision;
+        LabKernelState& kernel{InOutApp.Kernel};
+        if (!kernel.Ready || !kernel.Active)
+        {
+            return;
+        }
+        const double deltaSeconds{std::max(static_cast<double>(InDeltaSeconds), 1.0e-5)};
+
+        // 传送/重置/探针落位：Movement 被外部改写后与内核状态相差一整个身位，
+        // 这时按 Movement 重建内核状态，而不是把角色拽回上一帧的位置。
+        const Math::Vec3 kernelOrigin{StateToModelOrigin(kernel, kernel.Character.State)};
+        const Math::Vec3 offset{InOutApp.Movement.Position - kernelOrigin};
+        if (glm::length(offset) > 0.25F)
+        {
+            SyncLabKernelFromMovement(InOutApp);
+        }
+
+        WriteProbeOffsets(InOutApp, InDeltaSeconds);
+
+        const Physics::VelocityVector velocity{Physics::GetVelocity(kernel.Character.State)};
+        const double currentX{velocity.X};
+        const double currentY{velocity.Y};
+
+        // 位移权威是**意图冲量**（CBL §8.3）：期望速度来自输入意图（wish × 步幅速度），
+        // 接触只做门控；锚点用于一致性校验与 5.4b 的锚点驱动，不在这里改速度源。
+        const Math::Vec3 requested{InRequestedVelocity};
+        kernel.StrideVelocity = requested;
+        kernel.StrideFootCount = 0U;
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            if (kernel.Feet[footIndex].Stance)
+            {
+                ++kernel.StrideFootCount;
+            }
+        }
+        // 内核系 (X, Y) = Demo (X, Z)。
+        const double deltaKernelX{static_cast<double>(requested.x) - currentX};
+        const double deltaKernelY{static_cast<double>(requested.z) - currentY};
+        const double deltaMagnitude{std::sqrt((deltaKernelX * deltaKernelX) + (deltaKernelY * deltaKernelY))};
+
+        double directionX{0.0};
+        double directionY{0.0};
+        if (deltaMagnitude > 1.0e-6)
+        {
+            directionX = deltaKernelX / deltaMagnitude;
+            directionY = deltaKernelY / deltaMagnitude;
+        }
+
+        const double currentSpeed{std::sqrt((currentX * currentX) + (currentY * currentY))};
+        const double requestedSpeed{std::sqrt((static_cast<double>(requested.x) * requested.x) +
+                                              (static_cast<double>(requested.z) * requested.z))};
+        // 斜坡速率取自输入层本 tick 选中的档位：冲刺 Enter/Exit 的速率由片段时间反算，
+        // 固定用走路的 6/8 m/s² 会把冲刺加速与制动截短，片段时长和位移随之脱节。
+        const float fallbackRate{(requestedSpeed >= currentSpeed) ? InConfig.AccelerationMps2
+                                                                  : InConfig.DecelerationMps2};
+        const double rate{static_cast<double>(std::max(
+            (InOutApp.Movement.RequestRateMps2 > 0.0F) ? InOutApp.Movement.RequestRateMps2 : fallbackRate, 0.1F))};
+        // 速度伺服用**比例 + 死区**，不是“一 tick 追平”：旧实现取 delta/dt，误差再小也
+        // 永远顶着 rate 上限推/刹（bang-bang），接触摩擦再叠加一次就形成 2 tick 极限环——
+        // 侧移实测身体速度 0.55↔0.62 m/s 每帧交替，整身和播放率一起抖。响应时间让推力在
+        // 目标附近衰减，死区吃掉毫米级误差。
+        constexpr double VelocityDeadbandMps{0.02};
+        const double responseSeconds{static_cast<double>(InConfig.VelocityResponseSeconds)};
+        const double speedError{std::max(0.0, deltaMagnitude - VelocityDeadbandMps)};
+        const double responseRate{(responseSeconds > 1.0e-3) ? (speedError / responseSeconds)
+                                                             : (deltaMagnitude / deltaSeconds)};
+        double requestedAcceleration{std::min(responseRate, rate)};
+
+        const Contacts::TractionBudget traction{Contacts::MakeTractionBudget(kernel.Character.Budget,
+                                                                             kernel.HostConfig.MassKilograms,
+                                                                             kernel.HostConfig.Gravity,
+                                                                             kernel.HostConfig.Pattern.Alpha,
+                                                                             kernel.HostConfig.PatternFriction)};
+        kernel.AvailableTractionNewtons = traction.ActualTractionNewtons;
+        kernel.RequestedAccelMps2 = requestedAcceleration;
+
+        // 发力/阻力/打滑：把请求的推进力按 N_k 分到各接触点（规范 §9.4 的推进形态）。
+        //   粘着  T_k = F_req,k                       （F_req,k ≤ μ_s·N_k）
+        //   打滑  T_k = μ_k·N_k,  F_slip = F_req,k − T_k
+        //   阻力  R_k = ρ_k·N_k
+        //   净推进 F_body,k = max(0, T_k − R_k)
+        // 打滑的力进腿（腿空转，播放率加快），阻力把推进吃掉（腿变沉，播放率放慢）。
+        const double mass{kernel.HostConfig.MassKilograms};
+        const double requestedForce{mass * requestedAcceleration};
+        kernel.PropulsionAccelMps2 = 0.0;
+        kernel.AdhesionForceNewtons = 0.0;
+        kernel.ResistanceForceNewtons = 0.0;
+        kernel.SlipForceNewtons = 0.0;
+        kernel.PropulsionForceNewtons = 0.0;
+        kernel.SlipFraction = 0.0F;
+        kernel.ResistanceFraction = 0.0F;
+        std::array<double, HostBackend::MaxDemoProbes> probeForces{};
+
+        double totalNormal{0.0};
+        for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
+        {
+            const Contacts::BudgetPoint& point{kernel.Character.Budget.Points[index]};
+            if (point.GateOpen != 0U)
+            {
+                totalNormal += Contacts::DequantizeForceRaw(point.NormalForceRaw);
+            }
+        }
+        // 门控用**内核确认的接触**，不是 authored 支撑相：跑步的支撑帧很短且帧标注可能
+        // 只覆盖部分接触帧，按 StanceFootCount 门控会在接触帧把主动力全部关掉，身体只能
+        // 靠被动摩擦滑行，表现为“跑步起不来/转向卡住”。Stance 仍用于滑移、播放率等步态量。
+        const bool gated{kernel.Settings.ContactGating && (kernel.SupportedFootCount == 0U)};
+        if (gated)
+        {
+            requestedAcceleration = 0.0;
+        }
+        else if ((requestedForce > 0.0) && (totalNormal > 0.0))
+        {
+            double adhesion{0.0};
+            double resistance{0.0};
+            double slipForce{0.0};
+            double propulsion{0.0};
+            double staticCapacity{0.0};
+            for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
+            {
+                const Contacts::BudgetPoint& point{kernel.Character.Budget.Points[index]};
+                if (point.GateOpen == 0U)
+                {
+                    continue;
+                }
+                const std::uint32_t probe{point.Key.ProbeIndex};
+                if ((probe >= kernel.ProbeFoot.size()) || (kernel.ProbeFoot[probe] == 0xFFU))
+                {
+                    continue;
+                }
+                const std::uint32_t footIndex{kernel.ProbeFoot[probe]};
+                const std::uint32_t material{
+                    std::min<std::uint32_t>(kernel.Feet[footIndex].Material, HostGeometry::MaxMaterialEntries - 1U)};
+                const double normal{Contacts::DequantizeForceRaw(point.NormalForceRaw)};
+                const double request{requestedForce * (normal / totalNormal)};
+                const double muStatic{static_cast<double>(kernel.MaterialFriction[material])};
+                const double muKinetic{static_cast<double>(kernel.MaterialKinetic[material])};
+                const double rho{static_cast<double>(kernel.MaterialResistance[material])};
+                const bool sticks{request <= (muStatic * normal)};
+                const double transmitted{sticks ? request : (muKinetic * normal)};
+                const double groundResistance{rho * normal};
+                adhesion += transmitted;
+                staticCapacity += muStatic * normal;
+                resistance += groundResistance;
+                slipForce += std::max(0.0, request - transmitted);
+                const double bodyForce{std::max(0.0, transmitted - groundResistance)};
+                propulsion += bodyForce;
+                probeForces[std::min<std::uint32_t>(probe, HostBackend::MaxDemoProbes - 1U)] += bodyForce;
+            }
+            const double bodyAcceleration{(mass > 0.0) ? (propulsion / mass) : 0.0};
+            kernel.PropulsionAccelMps2 = bodyAcceleration;
+            kernel.AdhesionForceNewtons = adhesion;
+            kernel.ResistanceForceNewtons = resistance;
+            kernel.SlipForceNewtons = slipForce;
+            kernel.PropulsionForceNewtons = propulsion;
+            kernel.SlipFraction = (requestedForce > 0.0) ? static_cast<float>(slipForce / requestedForce) : 0.0F;
+            kernel.ResistanceFraction = (staticCapacity > 0.0) ? static_cast<float>(resistance / staticCapacity) : 0.0F;
+            requestedAcceleration = std::min(requestedAcceleration, bodyAcceleration);
+        }
+        kernel.RequestedForceNewtons = requestedForce;
+        kernel.AvailableAccelMps2 = kernel.PropulsionAccelMps2;
+
+        const Physics::VelocityVector intentDir{directionX, directionY, 0.0};
+        const Physics::ImpulseVector impulse{Locomotion::ComputeBlendedTractionImpulse(
+            traction, intentDir, requestedAcceleration, kernel.HostConfig.MassKilograms, deltaSeconds)};
+        kernel.AppliedAccelMps2 = (deltaSeconds > 0.0) ? (std::sqrt((impulse.X * impulse.X) + (impulse.Y * impulse.Y)) /
+                                                          (kernel.HostConfig.MassKilograms * deltaSeconds))
+                                                       : 0.0;
+
+        kernel.HostConfig.Solve.Budget = Locomotion::MakeContactBudgetConfig(
+            kernel.HostConfig.MassKilograms, kernel.HostConfig.Gravity, requestedAcceleration, 0.0);
+        kernel.HostConfig.Solve.PowerBudgetWatts = kernel.PowerBudgetWatts;
+        kernel.HostConfig.Thrust = HostBackend::MakeThrustGrant(
+            kernel.PowerBudgetWatts, std::max(1.0, kernel.HostConfig.PatternFriction * 6.0), 1U);
+        kernel.StepInput.World = kernel.World;
+        kernel.StepInput.BaseImpulse = impulse;
+        // 5.4b：把总主动冲量按各探针的净推进份额拆成通道冲量，求解层施加在接触锚点上，
+        // 而不是全部压在质心。冰/泥上各脚份额不同，偏航力矩因此由推力差涌现。
+        kernel.StepInput.ChannelImpulseCount = 0U;
+        if (kernel.PropulsionForceNewtons > 1.0e-6)
+        {
+            for (std::uint32_t probe{0U}; (probe < HostBackend::MaxDemoProbes) &&
+                                          (kernel.StepInput.ChannelImpulseCount < HostBackend::MaxDemoProbes);
+                 ++probe)
+            {
+                if (probeForces[probe] <= 1.0e-9)
+                {
+                    continue;
+                }
+                const double share{probeForces[probe] / kernel.PropulsionForceNewtons};
+                Contacts::ChannelImpulse& channel{
+                    kernel.StepInput.ChannelImpulses[kernel.StepInput.ChannelImpulseCount]};
+                channel.ProbeIndex = probe;
+                channel.Impulse = Physics::ImpulseVector{impulse.X * share, impulse.Y * share, 0.0};
+                ++kernel.StepInput.ChannelImpulseCount;
+            }
+        }
+        kernel.StepInput.PowerBudgetWatts = kernel.PowerBudgetWatts;
+
+        const std::chrono::steady_clock::time_point stepStart{std::chrono::steady_clock::now()};
+        const HostBackend::DemoStepResult result{
+            HostBackend::StepDemoHostCharacter(kernel.Character, kernel.HostConfig, kernel.StepInput)};
+        kernel.LastStepMicroseconds = static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                                              std::chrono::steady_clock::now() - stepStart)
+                                                              .count()) /
+                                      1000.0;
+        kernel.ContactCount = result.ContactCount;
+        kernel.ShapeSweepCount = result.ShapeSweepCount;
+        kernel.ActiveTorqueZ = result.ActiveTorque.Z;
+
+        // 回写：位移由内核决定；LabMoveState 只持有模型原点位置与水平速度。
+        InOutApp.Movement.Position = StateToModelOrigin(kernel, kernel.Character.State);
+        const Physics::VelocityVector after{Physics::GetVelocity(kernel.Character.State)};
+        InOutApp.Movement.Velocity = Math::Vec3{static_cast<float>(after.X), 0.0F, static_cast<float>(after.Y)};
+        kernel.LastSpeedMps = static_cast<float>(std::sqrt((after.X * after.X) + (after.Y * after.Y)));
+
+        RefreshFootContacts(InOutApp);
+
+        if (kernel.Settings.TraceContact)
+        {
+            const Math::Vec3 position{InOutApp.Movement.Position};
+            std::printf("CONTACT t=%llu pos=(%.2f,%.3f,%.2f) v=%.2f support=%u stance=%u B=%.1fN aeq=%.2f aavail=%.2f "
+                        "aapp=%.2f gov=%.2f slip=%.3f drift=%.3f drive=%.2f/%.2f "
+                        "T=%.0f R=%.0f Fb=%.0f fs=%.0f s=%.2f r=%.2f tcon=%.2f tramp=%.2f sr=%.3f "
+                        "fws=%.2f fsr=%.2f align=%.2f tqz=%.2f us=%.0f",
+                        static_cast<unsigned long long>(kernel.Character.StepIndex),
+                        static_cast<double>(position.x),
+                        static_cast<double>(position.y),
+                        static_cast<double>(position.z),
+                        static_cast<double>(kernel.LastSpeedMps),
+                        kernel.SupportedFootCount,
+                        kernel.StanceFootCount,
+                        kernel.AvailableTractionNewtons,
+                        kernel.RequestedAccelMps2,
+                        kernel.AvailableAccelMps2,
+                        kernel.AppliedAccelMps2,
+                        static_cast<double>(kernel.SpeedScale),
+                        static_cast<double>(kernel.MaxSlipRatio),
+                        static_cast<double>(kernel.MaxDriftMeters),
+                        static_cast<double>(glm::length(kernel.StrideVelocity)),
+                        static_cast<double>(InOutApp.Movement.GaitSpeed),
+                        kernel.AdhesionForceNewtons,
+                        kernel.ResistanceForceNewtons,
+                        kernel.PropulsionForceNewtons,
+                        kernel.SlipForceNewtons,
+                        static_cast<double>(kernel.SlipFraction),
+                        static_cast<double>(kernel.ResistanceFraction),
+                        static_cast<double>(kernel.ContactLagSeconds),
+                        static_cast<double>(kernel.WindupSeconds),
+                        kernel.DistanceSlipRatio,
+                        static_cast<double>(kernel.FootWorldSlipMps),
+                        static_cast<double>(kernel.FootSlipRatio),
+                        static_cast<double>(kernel.PlaybackAlign),
+                        kernel.ActiveTorqueZ,
+                        kernel.LastStepMicroseconds);
+            for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+            {
+                const LabFootContact& foot{kernel.Feet[footIndex]};
+                const std::uint32_t lock{
+                    (footIndex < InOutApp.MotionReport.FootCount)
+                        ? static_cast<std::uint32_t>(InOutApp.MotionReport.Feet[footIndex].LockPhase)
+                        : 9U};
+                std::printf(" | f%u s%u t%u h%u k%u st%u av=%.2f tv=%.2f lock=%u mu=%.2f load=%.2f clr=%+.3f slip=%.3f",
+                            footIndex,
+                            foot.Supported ? 1U : 0U,
+                            foot.ToeSupported ? 1U : 0U,
+                            foot.HeelSupported ? 1U : 0U,
+                            foot.KernelTouched ? 1U : 0U,
+                            foot.Stance ? 1U : 0U,
+                            static_cast<double>(glm::length(kernel.FootModelVelocity[footIndex])),
+                            static_cast<double>(glm::length(kernel.ToeModelVelocity[footIndex])),
+                            lock,
+                            static_cast<double>(foot.Friction),
+                            static_cast<double>(foot.LoadShare),
+                            static_cast<double>(foot.ClearanceMeters),
+                            static_cast<double>(foot.SlipRatio));
+            }
+            std::printf("\n");
+        }
+    }
+
+    void SampleLabKernelContacts(LabApp& InOutApp, float InDeltaSeconds) noexcept
+    {
+        LabKernelState& kernel{InOutApp.Kernel};
+        if (!kernel.Ready)
+        {
+            return;
+        }
+        const Anim::Skeleton& skeleton{LabSkeleton(InOutApp)};
+        const Anim::Pose& pose{InOutApp.DisplayPose};
+        if (!pose.IsValid(skeleton.Joints.size()) || (kernel.FootCount == 0U))
+        {
+            return;
+        }
+
+        const double deltaSeconds{std::max(static_cast<double>(InDeltaSeconds), 1.0e-5)};
+        const float slipDenominator{std::max(0.20F, kernel.LastSpeedMps)};
+        // 累计口径（规范 §13.6）：种植脚累计漂移 ÷ 身体累计位移。单帧比值会被换步、IK
+        // 夹紧的毫米级修正放大成一个尖峰，累计比值才是“这段路一共滑了多少”。
+        const Anim::Vec3 bodyNow{InOutApp.Movement.Position.x, 0.0F, InOutApp.Movement.Position.z};
+        const float bodyDx{bodyNow.X - kernel.PreviousBodyPosition.X};
+        const float bodyDz{bodyNow.Z - kernel.PreviousBodyPosition.Z};
+        const double codeDelta{
+            std::sqrt((static_cast<double>(bodyDx) * bodyDx) + (static_cast<double>(bodyDz) * bodyDz))};
+        kernel.BodyDistanceMeters += codeDelta;
+        kernel.PreviousBodyPosition = bodyNow;
+
+        // 规范 §13.6：代码累计位移 / 动画距离累计推进，每秒比较一次，±5%。
+        // 分母取**支撑脚鞋底的动画行程**：原地片段的根是 1.10、脚只有 0.88，用根当分母
+        // 会把真实脚滑藏掉；播放率已按承重脚对齐到身体，脚的动画行程才是这个比的物理量。
+        double animationDelta{0.0};
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            if (kernel.Feet[footIndex].Stance && (kernel.FootValid[footIndex] != 0U))
+            {
+                animationDelta =
+                    std::max(animationDelta,
+                             static_cast<double>(glm::length(kernel.FootModelVelocity[footIndex])) * deltaSeconds);
+            }
+        }
+        kernel.CodeDistanceMeters += codeDelta;
+        kernel.AnimationDistanceMeters += animationDelta;
+        const Cbl::Kernel::Coupling::FootSlipSample slipSample{
+            Cbl::Kernel::Coupling::FootSlipTick(kernel.SlipAccumulator, codeDelta, animationDelta, deltaSeconds)};
+        if (slipSample.WindowClosed != 0U)
+        {
+            kernel.SlipSample = slipSample;
+            kernel.DistanceSlipRatio = slipSample.Ratio;
+            if (Cbl::Kernel::Coupling::FootSlipExceedsTolerance(slipSample.Ratio))
+            {
+                ++kernel.SlipAlarmWindows;
+            }
+        }
+        const float yawCosine{std::cos(InOutApp.Movement.Yaw)};
+        const float yawSine{std::sin(InOutApp.Movement.Yaw)};
+
+        // 1) 逐脚：步态支撑相、踝/趾的模型速度、鞋底世界位置。
+        struct FootSample
+        {
+            Math::Vec3 World{};
+            float AnkleSpeed{0.0F};
+        };
+        std::array<FootSample, Anim::MaxFeet> samples{};
+        for (LabFootContact& foot : kernel.Feet)
+        {
+            foot.Stance = false;
+            foot.DriftMeters = 0.0F;
+            foot.SlipSpeedMps = 0.0F;
+            foot.SlipRatio = 0.0F;
+        }
+        kernel.StanceFootCount = 0U;
+        for (std::uint32_t footIndex{0U}; (footIndex < kernel.FootCount) && (footIndex < skeleton.Feet.size());
+             ++footIndex)
+        {
+            LabFootContact& foot{kernel.Feet[footIndex]};
+            // 步态支撑相 = 内核接触 + 帧标注 Support。摆动脚在离地几毫米时也会被查询 skin
+            // 判成接触，但它不该推进、不该算滑移。
+            // 支撑相 = 内核接触 + 帧标注 Support。帧标注在 8 向混合里取自主帧，但它仍是
+            // 唯一不会被落地/离地滚转污染的判据；纯几何判据会把离地几毫米的脚算进来。
+            const bool authoredSupport{(footIndex < InOutApp.MotionReport.FootCount) &&
+                                       (InOutApp.MotionReport.Feet[footIndex].Phase == Anim::FootPhase::Support)};
+            foot.Stance = foot.Supported && authoredSupport;
+            foot.ContactTicks = foot.Supported ? (foot.ContactTicks + 1U) : 0U;
+            foot.StanceTicks = foot.Stance ? (foot.StanceTicks + 1U) : 0U;
+            if (foot.Stance)
+            {
+                ++kernel.StanceFootCount;
+                if (foot.StanceTicks == 1U)
+                {
+                    // 第一段前摇：从首次确认支撑到脚真正能发力（进入步态支撑相）。
+                    foot.ContactLagSeconds = static_cast<float>(foot.ContactTicks) * InDeltaSeconds;
+                }
+            }
+
+            // 鞋底参考点的模型空间速度：下一 tick 的身体期望速度取自它。
+            const Anim::FootDefinition& definition{skeleton.Feet[footIndex]};
+            const Anim::Vec3 sole{FootContactPoint(pose, definition)};
+            if (kernel.FootValid[footIndex] != 0U)
+            {
+                kernel.FootModelVelocity[footIndex] =
+                    Math::Vec3{static_cast<float>((sole.X - kernel.FootModelPosition[footIndex].x) / deltaSeconds),
+                               0.0F,
+                               static_cast<float>((sole.Z - kernel.FootModelPosition[footIndex].z) / deltaSeconds)};
+            }
+            kernel.FootModelPosition[footIndex] = Math::Vec3{sole.X, 0.0F, sole.Z};
+            kernel.FootValid[footIndex] = 1U;
+
+            // 趾骨速度（诊断）：支撑相的趾应当相对身体向后走 ≈ 身体速度。
+            if (definition.Toe >= 0)
+            {
+                const Anim::Vec3 toe{pose.JointPosition(definition.Toe)};
+                kernel.ToeModelVelocity[footIndex] =
+                    (kernel.ToeValid[footIndex] != 0U)
+                        ? Math::Vec3{static_cast<float>((toe.X - kernel.ToeModelPosition[footIndex].x) / deltaSeconds),
+                                     0.0F,
+                                     static_cast<float>((toe.Z - kernel.ToeModelPosition[footIndex].z) / deltaSeconds)}
+                        : Math::Vec3{0.0F, 0.0F, 0.0F};
+                kernel.ToeModelPosition[footIndex] = Math::Vec3{toe.X, 0.0F, toe.Z};
+                kernel.ToeValid[footIndex] = 1U;
+            }
+
+            const Anim::Vec3 local{sole};
+            samples[footIndex].World =
+                Math::Vec3{InOutApp.Movement.Position.x + (local.X * yawCosine) + (local.Z * yawSine),
+                           InOutApp.Movement.Position.y + local.Y,
+                           InOutApp.Movement.Position.z - (local.X * yawSine) + (local.Z * yawCosine)};
+            samples[footIndex].AnkleSpeed = glm::length(kernel.FootModelVelocity[footIndex]);
+        }
+
+        // 2) 步幅驱动脚 = 后移最快的支撑脚。滑移只量它：另一只脚在双支撑/离地阶段
+        //    本来就在滚脚或抬脚，量它只会把 authored 动作记成滑步。
+        std::uint32_t driveFoot{0xFFFFFFFFU};
+        float driveSpeed{0.05F};
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            if (kernel.Feet[footIndex].Stance && (samples[footIndex].AnkleSpeed > driveSpeed))
+            {
+                driveSpeed = samples[footIndex].AnkleSpeed;
+                driveFoot = footIndex;
+            }
+        }
+
+        // 玩家看到的滑步 = 支撑脚鞋底在世界里的速度沿行进方向的分量。根距离比只说明
+        // 代码 vs 根曲线，量不到“脚在支撑相里滑了 15%”。这里按鞋底模型速度 + 身体速度
+        // 还原脚的世界速度，并把误差慢速回灌到播放率（只在高牵引时）。
+        const Math::Vec3 bodyVelocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+        const float bodySpeedNow{glm::length(bodyVelocity)};
+        const Math::Vec3 travelDirection{(bodySpeedNow > 0.20F) ? (bodyVelocity / bodySpeedNow)
+                                                                : Math::Vec3{0.0F, 0.0F, 0.0F}};
+        // 只量**已 settled、且模型速度最快**的那只支撑脚：它才是真正在蹬地/被身体越过的
+        // 脚；双支撑里另一只脚正在抬离，量它只会把 toe-off 当成滑步。
+        // 选**载荷份额最大**的已 settled 支撑脚：它才是真正承重、被身体越过的脚；
+        // 双支撑里另一只脚正在抬离，按模型速度选会选到 toe-off 的那只。
+        std::uint32_t slipFoot{Anim::MaxFeet};
+        float bestLoadShare{-1.0F};
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            if (!kernel.Feet[footIndex].Stance || (kernel.FootValid[footIndex] == 0U) ||
+                (kernel.Feet[footIndex].StanceTicks < 4U))
+            {
+                continue;
+            }
+            if (kernel.Feet[footIndex].LoadShare > bestLoadShare)
+            {
+                bestLoadShare = kernel.Feet[footIndex].LoadShare;
+                slipFoot = footIndex;
+            }
+        }
+        float signedFootSlip{0.0F};
+        if (slipFoot < Anim::MaxFeet)
+        {
+            const Math::Vec3& modelVelocity{kernel.FootModelVelocity[slipFoot]};
+            const Math::Vec3 worldFoot{bodyVelocity.x + (modelVelocity.x * yawCosine) + (modelVelocity.z * yawSine),
+                                       0.0F,
+                                       bodyVelocity.z - (modelVelocity.x * yawSine) + (modelVelocity.z * yawCosine)};
+            signedFootSlip = glm::dot(worldFoot, travelDirection);
+        }
+        kernel.FootWorldSlipMps = signedFootSlip;
+        kernel.FootSlipRatio = (bodySpeedNow > 0.20F) ? (signedFootSlip / bodySpeedNow) : 0.0F;
+        // 高牵引（s 小）时把播放率对齐到“支撑脚鞋底速度 = 身体速度”；冰/泥不打补丁。
+        // 目标 = 当前对齐 × 身体速度 / 脚速：脚比身体慢就加速播放，脚比身体快就减速。
+        //
+        // 脚速取**所有已 settled 支撑脚的最大值**，与 §13.6 分母同口径（每 tick 取支撑脚
+        // 最大鞋底速度），这样对齐收敛后比值直接回到 1。旧实现按载荷最大脚选脚，双支撑
+        // 换脚时播放率会跳（侧移 0.95–1.14）；现在低通 3/s 把换脚尖峰滤掉。
+        if ((kernel.StanceFootCount > 0U) && (kernel.SlipFraction < 0.15F) && (bodySpeedNow > 0.20F))
+        {
+            float footModelSpeed{0.0F};
+            for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+            {
+                if (!kernel.Feet[footIndex].Stance || (kernel.Feet[footIndex].StanceTicks < 4U) ||
+                    (kernel.FootValid[footIndex] == 0U))
+                {
+                    continue;
+                }
+                footModelSpeed = std::max(footModelSpeed, glm::length(kernel.FootModelVelocity[footIndex]));
+            }
+            if (footModelSpeed > 0.20F)
+            {
+                // 上下界对称：片段被高估时播放率要能降到 1 以下（侧移/后退），被低估时
+                // 要能升上去（斜向）。旧实现下界锁死 1.0，快脚永远无处纠正。
+                const float targetAlign{
+                    std::clamp(kernel.PlaybackAlign * (bodySpeedNow / footModelSpeed), 0.80F, 1.35F)};
+                // 增益放慢到 3/s，滤掉换步瞬间的脚速尖峰。
+                kernel.PlaybackAlign += (targetAlign - kernel.PlaybackAlign) * std::min(1.0F, InDeltaSeconds * 3.0F);
+            }
+        }
+        else
+        {
+            kernel.PlaybackAlign += (1.0F - kernel.PlaybackAlign) * std::min(1.0F, InDeltaSeconds * 2.0F);
+        }
+
+        float maxSlip{0.0F};
+        float sumSlip{0.0F};
+        float maxDrift{0.0F};
+        std::uint32_t slipSamples{0U};
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            LabFootContact& foot{kernel.Feet[footIndex]};
+            // 脚锁打开时沿用锁的种植集合（A/B 用）；关闭时只量驱动脚。
+            bool planted{false};
+            Anim::Vec3 anchorWorld{};
+            if ((footIndex < InOutApp.MotionReport.FootCount) && kernel.Settings.FootLock)
+            {
+                const Anim::FootReport& reportFoot{InOutApp.MotionReport.Feet[footIndex]};
+                planted = (reportFoot.LockPhase == Anim::FootLockPhase::Planted) && ((reportFoot.Flags & 1U) != 0U);
+                if (planted)
+                {
+                    anchorWorld = Anim::Vec3{InOutApp.Movement.Position.x + (reportFoot.Anchor.X * yawCosine) +
+                                                 (reportFoot.Anchor.Z * yawSine),
+                                             InOutApp.Movement.Position.y + reportFoot.Anchor.Y,
+                                             InOutApp.Movement.Position.z - (reportFoot.Anchor.X * yawSine) +
+                                                 (reportFoot.Anchor.Z * yawCosine)};
+                }
+            }
+            // 落地/离地的前两帧里，脚还在被惯性化与地面修正带到接触面，属于过渡而不是
+            // 滑步；跳过它们（与 LabMetrics 的 settledSupport 同一口径）。
+            const bool settled{foot.StanceTicks >= 4U};
+            const bool measured{planted || (!kernel.Settings.FootLock && (footIndex == driveFoot) && settled)};
+            if (!measured)
+            {
+                foot.PlantedLast = false;
+                foot.HasAnchor = false;
+                foot.PreviousDriftMeters = 0.0F;
+                foot.AnchorWorld = Anim::Vec3{};
+                continue;
+            }
+            const Math::Vec3 world{samples[footIndex].World};
+            if (!planted)
+            {
+                // 脚锁关闭：驱动脚进入支撑相的首帧建锚。
+                if (!foot.HasAnchor)
+                {
+                    foot.AnchorWorld = Anim::Vec3{world.x, world.y, world.z};
+                    foot.HasAnchor = true;
+                    foot.PreviousDriftMeters = 0.0F;
+                    foot.PlantedLast = true;
+                    continue;
+                }
+                anchorWorld = foot.AnchorWorld;
+                const float fallbackDx{world.x - anchorWorld.X};
+                const float fallbackDz{world.z - anchorWorld.Z};
+                if (std::sqrt((fallbackDx * fallbackDx) + (fallbackDz * fallbackDz)) >
+                    kernel.Settings.SlipAnchorResetMeters)
+                {
+                    // 驱动脚换脚/跨级时锚点会差很远：重设，不计入滑步。
+                    foot.AnchorWorld = Anim::Vec3{world.x, world.y, world.z};
+                    anchorWorld = foot.AnchorWorld;
+                    foot.PreviousDriftMeters = 0.0F;
+                    foot.PlantedLast = true;
+                    continue;
+                }
+            }
+            else
+            {
+                foot.HasAnchor = true;
+                foot.AnchorWorld = anchorWorld;
+            }
+
+            const float dx{world.x - anchorWorld.X};
+            const float dz{world.z - anchorWorld.Z};
+            const float drift{std::sqrt((dx * dx) + (dz * dz))};
+            if (!foot.PlantedLast)
+            {
+                foot.PlantedLast = true;
+                foot.PreviousDriftMeters = drift;
+                foot.DriftMeters = drift;
+                continue;
+            }
+            const float driftDelta{std::fabs(drift - foot.PreviousDriftMeters)};
+            foot.PreviousDriftMeters = drift;
+            foot.DriftMeters = drift;
+            foot.SlipSpeedMps = driftDelta / static_cast<float>(deltaSeconds);
+            foot.SlipRatio = foot.SlipSpeedMps / slipDenominator;
+            kernel.SlipDistanceMeters += static_cast<double>(driftDelta);
+            maxDrift = std::max(maxDrift, drift);
+            maxSlip = std::max(maxSlip, foot.SlipRatio);
+            sumSlip += foot.SlipRatio;
+            ++slipSamples;
+        }
+        kernel.MaxSlipRatio = maxSlip;
+        kernel.MeanSlipRatio = (slipSamples > 0U) ? (sumSlip / static_cast<float>(slipSamples)) : 0.0F;
+        kernel.MaxDriftMeters = maxDrift;
+
+        // 两段前摇的读数：t_contact（支撑确认）与 t_ramp = v_target / a_body。
+        float contactLag{0.0F};
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            if (kernel.Feet[footIndex].Stance)
+            {
+                contactLag = std::max(contactLag, kernel.Feet[footIndex].ContactLagSeconds);
+            }
+        }
+        if (kernel.StanceFootCount > 0U)
+        {
+            kernel.ContactLagSeconds = contactLag;
+        }
+        kernel.WindupSeconds =
+            ((kernel.PropulsionAccelMps2 > 0.05) && (kernel.LastSpeedMps < 0.25F) &&
+             (InOutApp.Movement.GaitTarget > 0.30F) && (InOutApp.Movement.GaitSpeed < 0.60F))
+                ? std::min(5.0F, static_cast<float>(InOutApp.Movement.GaitTarget / kernel.PropulsionAccelMps2))
+                : 0.0F;
+
+        // 防滑调速器：**平均**滑移持续超门限（门限的 2 倍、0.12 s）才压速度。单帧换步、
+        // 落脚滚动和起步加速都会带来短促尖峰，用最大值触发会把正常速度误压到 0.55 倍。
+        const bool governorExcess{kernel.Settings.SlipGovernor && (kernel.StanceFootCount > 0U) &&
+                                  (kernel.MeanSlipRatio > (kernel.Settings.SlipRatioLimit * 2.0F))};
+        if (governorExcess)
+        {
+            kernel.SlipExcessSeconds += InDeltaSeconds;
+        }
+        else
+        {
+            kernel.SlipExcessSeconds = std::max(0.0F, kernel.SlipExcessSeconds - InDeltaSeconds);
+        }
+        if (kernel.SlipExcessSeconds > 0.12F)
+        {
+            kernel.SpeedScale = std::max(0.55F, kernel.SpeedScale - (2.0F * InDeltaSeconds));
+        }
+        else
+        {
+            kernel.SpeedScale =
+                std::min(1.0F, kernel.SpeedScale + (kernel.Settings.SlipGovernorRecoveryPerSecond * InDeltaSeconds));
+        }
+    }
+
+    void BuildLabKernelSupportPlanes(const LabApp& InApp, Anim::MotionQuery& OutQuery) noexcept
+    {
+        const LabKernelState& kernel{InApp.Kernel};
+        if (!kernel.Ready)
+        {
+            return;
+        }
+        OutQuery.SupportCount = 0U;
+        const float yawCosine{std::cos(InApp.Movement.Yaw)};
+        const float yawSine{std::sin(InApp.Movement.Yaw)};
+        for (std::uint32_t footIndex{0U}; (footIndex < kernel.FootCount) && (OutQuery.SupportCount < Anim::MaxSupports);
+             ++footIndex)
+        {
+            const LabFootContact& foot{kernel.Feet[footIndex]};
+            if (!foot.Supported)
+            {
+                continue;
+            }
+            const float dx{foot.ContactWorld.X - InApp.Movement.Position.x};
+            const float dz{foot.ContactWorld.Z - InApp.Movement.Position.z};
+            Anim::SupportPlane& plane{OutQuery.Supports[OutQuery.SupportCount++]};
+            plane.Point = Anim::Vec3{(dx * yawCosine) - (dz * yawSine),
+                                     foot.ContactWorld.Y - InApp.Movement.Position.y,
+                                     (dx * yawSine) + (dz * yawCosine)};
+            plane.Normal = Anim::Vec3{(foot.NormalWorld.X * yawCosine) - (foot.NormalWorld.Z * yawSine),
+                                      foot.NormalWorld.Y,
+                                      (foot.NormalWorld.X * yawSine) + (foot.NormalWorld.Z * yawCosine)};
+            plane.Friction = foot.Friction;
+            plane.FootIndex = footIndex;
+            plane.Flags = static_cast<std::uint32_t>(Anim::SupportPlaneFlag::Confirmed);
+            if (foot.ToeSupported)
+            {
+                plane.Flags |= static_cast<std::uint32_t>(Anim::SupportPlaneFlag::Toe);
+            }
+            if (foot.HeelSupported)
+            {
+                plane.Flags |= static_cast<std::uint32_t>(Anim::SupportPlaneFlag::Heel);
+            }
+        }
+        OutQuery.Grounded = (OutQuery.SupportCount > 0U) ? 1U : 0U;
+    }
+}  // namespace Cbl::Demo::AnimationLab

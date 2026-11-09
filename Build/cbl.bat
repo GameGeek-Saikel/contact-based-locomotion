@@ -21,7 +21,7 @@ rem -Task    configure / build / test / all / gate / format / lint / artifacts /
 rem -Preset  dev / debug / release（默认 dev；gate 用不到）
 rem -SshGit  首次配置走 SSH 拉取依赖（HTTPS 被重置时用）
 rem -Fix     format 任务原地格式化，而不是只检查
-rem -Mode    run 任务选择 Demo 模式：integrated（默认）、animation、physics
+rem -Mode    run 任务选择 Demo 模式：fused（默认，动画 Lab + CBL 内核）、animation、physics
 
 setlocal EnableExtensions EnableDelayedExpansion
 
@@ -29,7 +29,7 @@ set "TASK=all"
 set "PRESET=dev"
 set "SSHGIT=0"
 set "FIX=0"
-set "MODE=integrated"
+set "MODE=fused"
 set "HEADLESS=0"
 set "DETACHED=0"
 set "NOPAUSE=0"
@@ -96,7 +96,7 @@ if /i not "%PRESET%"=="dev" if /i not "%PRESET%"=="debug" if /i not "%PRESET%"==
     echo 未知的 Preset：%PRESET%
     exit /b 2
 )
-if /i not "%MODE%"=="integrated" if /i not "%MODE%"=="animation" if /i not "%MODE%"=="physics" (
+if /i not "%MODE%"=="fused" if /i not "%MODE%"=="animation" if /i not "%MODE%"=="physics" (
     echo 未知的 Mode：%MODE%
     exit /b 2
 )
@@ -205,11 +205,6 @@ if not exist "!EXE!" (
 )
 set "RUN_ARGS=--mode !MODE!"
 if "!HEADLESS!"=="1" set "RUN_ARGS=!RUN_ARGS! --headless"
-if /i "!MODE!"=="integrated" (
-    set "RUN_ARGS=!RUN_ARGS! --mm"
-    echo !APPARGS! | findstr /C:"--no-mm" >nul
-    if errorlevel 1 set "RUN_ARGS=!RUN_ARGS! --camera-relative"
-)
 set "RUN_ARGS=!RUN_ARGS! !APPARGS!"
 if "!DETACHED!"=="1" (
     start "" "!EXE!" !RUN_ARGS!

@@ -87,6 +87,13 @@ struct MotionLedger {
 
 契约字段采用 POD、固定容量、统一量化域。版本号随契约发布。
 
+### 接触面速度（宿主 → 内核）
+
+`DemoProbePosition::SurfaceVelocity`（内核系，1/2^16 m/s）与 `ContactCold::SurfaceVelocity`
+同一语义：宿主给出脚相对身体的运动速度的反向，`StepDemoHostCharacter` 在本步快照写入后
+把它叠加到该探针的接触上。融合 Demo 用它把“支撑脚是传送带”这一事实交给内核，摩擦因此
+作用在真实滑移上，而不是把身体当成在地面上滑动。移动平台的表面速度走同一条字段。
+
 ## 时间线
 
 ~~~
@@ -179,7 +186,6 @@ Kernel 在包含层扫掠后应用高度请求。动画根偏移 `h_embed` 写�
 | `Cbl/Core/Coupling/Coupling.h` | `AnimGaitState` / `CouplingLatch` / `PoseOffsetLedger` 种子 |
 | `Bridge/MotionCoupling.*` | `Anim::MotionReport` → `AnimGaitState` 的量化/轴序桥 |
 | `Cbl/Core/Coupling/FootSlip.h` | 脚滑比 |
-| `DemoRunner.cpp` `--trace-coupling` | 遥测 |
 | `AnimationPlayer` | 采样、批处理、根偏移 |
 | `ApplyPoseReturn` | 根骨偏移原型 |
 

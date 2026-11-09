@@ -89,7 +89,7 @@ namespace Cbl::Host::Backend
             OutZ = axisZ / axisLength;
         }
 
-        /** @return 米 → 1/2^24 m 的定标整数（就近取整）；与 @c DemoRunner 的 @c RawFromMeters 同口径。 */
+        /** @return 米 → 1/2^24 m 的定标整数（就近取整）；与宿主装配的取整口径一致。 */
         [[nodiscard]] std::int64_t RawFromMeters(double InMeters) noexcept
         {
             return HostGeometry::RawLength(static_cast<std::int64_t>(std::llround(InMeters * 1000.0)), 1000);
@@ -221,6 +221,7 @@ namespace Cbl::Host::Backend
          */
         void MergeKernelSupportContact(const Contacts::ActorContacts& InActor,
                                        std::uint32_t InProbeIndex,
+                                       const Contacts::SupportPolicy* InPolicy,
                                        DemoSubBodySupport& InOutEntry) noexcept
         {
             if ((InActor.Hot == nullptr) || (InActor.Cold == nullptr))
@@ -230,6 +231,8 @@ namespace Cbl::Host::Backend
 
             bool found{false};
             std::int64_t bestZ{0};
+            const Contacts::ContactHot* bestHot{nullptr};
+            const Contacts::ContactCold* bestCold{nullptr};
             for (std::uint32_t index{0U}; index < InActor.Count; ++index)
             {
                 const Contacts::ContactHot& hot{InActor.Hot[index]};
@@ -244,14 +247,48 @@ namespace Cbl::Host::Backend
                 }
                 found = true;
                 bestZ = cold.PointZ;
+                bestHot = &hot;
+                bestCold = &cold;
                 InOutEntry.KernelMaterial = cold.Material;
                 InOutEntry.KernelPenetrationRaw = hot.Penetration;
             }
 
-            if (found)
+            if (!found || (bestHot == nullptr) || (bestCold == nullptr))
             {
-                InOutEntry.KernelContacted = 1U;
-                InOutEntry.KernelSupportZRaw = bestZ;
+                return;
+            }
+            InOutEntry.KernelContacted = 1U;
+            InOutEntry.KernelSupportZRaw = bestZ;
+
+            // 宿主关闭向下查询（量程 0）时，内核接触就是**唯一**的支撑读数：把点、法线、
+            // 材质、穿透与坡度判据补齐。量程非 0 时宿主读数优先，这里只做交叉校验，
+            // 不覆盖已经采到的面（保持既有权威顺序）。
+            if (InOutEntry.HasSupport == 0U)
+            {
+                InOutEntry.HasSupport = 1U;
+                InOutEntry.SupportZRaw = bestZ;
+                InOutEntry.Point = HostGeometry::KernelRaw3{bestCold->PointX, bestCold->PointY, bestCold->PointZ};
+                InOutEntry.NormalX = bestHot->NormalX;
+                InOutEntry.NormalY = bestHot->NormalY;
+                InOutEntry.NormalZ = bestHot->NormalZ;
+                InOutEntry.PenetrationRaw = bestHot->Penetration;
+                InOutEntry.Material = bestCold->Material;
+                InOutEntry.ClearanceRaw = InOutEntry.Origin.Z - bestZ;
+
+                if (InPolicy != nullptr)
+                {
+                    // cosθ = n_z / |n| ≥ MaxSlopeCosRaw / 32768；两边平方避免开方，
+                    // 且内核只把朝上的法线（n_z > 0）当作支撑面，平方不会丢符号。
+                    const double nx{static_cast<double>(bestHot->NormalX)};
+                    const double ny{static_cast<double>(bestHot->NormalY)};
+                    const double nz{static_cast<double>(bestHot->NormalZ)};
+                    const double lengthSquared{(nx * nx) + (ny * ny) + (nz * nz)};
+                    const double cosineRaw{static_cast<double>(InPolicy->MaxSlopeCosRaw)};
+                    const double scale{Contacts::NormalScale};
+                    const bool slopeOk{(lengthSquared > 0.0) &&
+                                       ((nz * nz * scale * scale) >= (cosineRaw * cosineRaw * lengthSquared))};
+                    InOutEntry.SlopeOK = slopeOk ? 1U : 0U;
+                }
             }
         }
 
@@ -594,7 +631,7 @@ namespace Cbl::Host::Backend
             }
 
             // 同一帧的内核接触合并：同一个世界、同一个 ProbeIndex，只取"朝上"的支撑接触。
-            MergeKernelSupportContact(kernelContacts, probe.ProbeIndex, entry);
+            MergeKernelSupportContact(kernelContacts, probe.ProbeIndex, InInput.Policy, entry);
 
             // 去抖（规范 §9.7:676 的 @c debounce(nFrames = 2, hysteresis = 2 cm)）：状态落在宿主。
             //   * 连续 @ref SupportDebounceFrames 帧命中才确认（nFrames = 2）；
@@ -1032,7 +1069,7 @@ namespace Cbl::Host::Backend
 
         // 默认包含层形状组 = 上面那颗 @c Role == Both 的躯干球：规范 §9.3 形状组里"1 个凸体"的退化
         // 情形。调用方按状态换成组（人形 @c stand = 躯干胶囊 + 每只脚趾 / 跟两个盒，共 5 个包含体），
-        // 见 @c Demo/Apps/Demo/Core/DemoRunner.cpp。
+        // 由 Demo 的 stand 装配函数提供。
         // 扫掠半径 = 物理半径 − 皮肤，由 @ref StepDemoHostCharacter 在扫掠时现算。
         return config;
     }
@@ -1169,6 +1206,42 @@ namespace Cbl::Host::Backend
             HostGeometry::FillSnapshotFromProbeBatch(InInput.World, batch, InOutCharacter.Snapshot)};
         result.ContactCount = report.ContactsWritten;
 
+        // 逐探针附加表面速度（支撑脚的“传送带”）：宿主给出脚相对身体的速度，摩擦因此
+        // 作用在脚与地面的真实滑移上，而不是把身体当成在地面上滑动。
+        {
+            const Contacts::ActorContactIndex* actorIndex{Contacts::GetActorContactIndex(InOutCharacter.Snapshot, 0U)};
+            if (actorIndex != nullptr)
+            {
+                const std::uint32_t first{actorIndex->FirstContact};
+                const std::uint32_t count{actorIndex->ContactCount};
+                for (std::uint32_t slot{0U}; slot < count; ++slot)
+                {
+                    const std::uint32_t contactIndex{first + slot};
+                    Contacts::ContactHot& hot{InOutCharacter.Snapshot.HotPool[contactIndex]};
+                    Contacts::ContactCold& cold{InOutCharacter.Snapshot.ColdPool[contactIndex]};
+                    const std::uint32_t poseCount{
+                        std::min(InInput.ProbeOffsetCount, static_cast<std::uint32_t>(MaxDemoProbes))};
+                    for (std::uint32_t poseIndex{0U}; poseIndex < poseCount; ++poseIndex)
+                    {
+                        const DemoProbePosition& pose{InInput.ProbeOffsets[poseIndex]};
+                        if ((pose.ProbeIndex != hot.Key.ProbeIndex) ||
+                            ((pose.SurfaceVelocity.X == 0) && (pose.SurfaceVelocity.Y == 0) &&
+                             (pose.SurfaceVelocity.Z == 0)))
+                        {
+                            continue;
+                        }
+                        cold.SurfaceVelocityX = HostGeometry::SaturateToInt32(
+                            static_cast<std::int64_t>(cold.SurfaceVelocityX) + pose.SurfaceVelocity.X);
+                        cold.SurfaceVelocityY = HostGeometry::SaturateToInt32(
+                            static_cast<std::int64_t>(cold.SurfaceVelocityY) + pose.SurfaceVelocity.Y);
+                        cold.SurfaceVelocityZ = HostGeometry::SaturateToInt32(
+                            static_cast<std::int64_t>(cold.SurfaceVelocityZ) + pose.SurfaceVelocity.Z);
+                        break;
+                    }
+                }
+            }
+        }
+
         buildSupport(&InOutCharacter.Snapshot);
 
         const Contacts::SupportContext context{HostGeometry::MakeSupportContext(InInput.World, velocity, true)};
@@ -1269,7 +1342,9 @@ namespace Cbl::Host::Backend
             Physics::VelocityVector{solveWorking.VelocityX, solveWorking.VelocityY, solveWorking.VelocityZ};
         solve.Config.Budget.MassKilograms = Math::DequantizeMass(InOutCharacter.State.MassGram);
         solve.Config.DeltaSeconds = deltaSeconds;
-        const Contacts::ContactSolveResult solved{Contacts::SolveContacts(solve)};
+        const Contacts::ContactSolveResult solved{
+            Contacts::SolveContacts(solve, InInput.ChannelImpulses, InInput.ChannelImpulseCount)};
+        result.ActiveTorque = solved.Wrench.TActive;
         InOutCharacter.Ledger = solved.Ledger;
         InOutCharacter.Wrench = solved.Wrench;
 
@@ -1341,7 +1416,7 @@ namespace Cbl::Host::Backend
                     // 旧实现用"全部探针 skin 的最大值"（@c Support.SkinWidth），接触层用逐探针值，
                     // 两层相对同一张面会差出 `skin_包含 − skin_接触`（见 §3 的三偏移相抵）。
                     // 注意内核 @c Slide 的命中补偿是单个 @c SlideConfig::SkinWidth（= 策略 skin），
-                    // 因此宿主必须让**整组**包含子体的生效 skin 都等于它，Demo 侧由 DemoRunner 保证。
+                    // 因此宿主必须让**整组**包含子体的生效 skin 都等于它，Demo 侧由 stand 装配函数保证。
                     const std::int64_t skin{EffectiveProbeSkinRaw(probe, InConfig.Support)};
                     // 与接触层同一套匹配口径：按 @c ProbeIndex 取本帧姿态（不依赖数组顺序）。
                     const DemoProbePosition* pose{nullptr};

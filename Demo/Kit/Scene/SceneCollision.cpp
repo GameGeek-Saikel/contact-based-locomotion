@@ -152,7 +152,8 @@ namespace Cbl::Demo::Scene
 
     float SceneCollision::FrictionOf(SurfaceMaterial InMaterial) noexcept
     {
-        // 与规范 §9.6 的演示参数一致：沥青 0.90 / 湿滑草地 0.55 / 沙地 0.40 / 冰面 0.12。
+        // 静摩擦 μ_s：全局表面表的一列。与规范 §9.6 的演示参数一致：
+        // 沥青 0.90 / 湿滑草地 0.55 / 沙地 0.40 / 冰面 0.12。
         switch (InMaterial)
         {
             case SurfaceMaterial::Asphalt:
@@ -169,6 +170,37 @@ namespace Cbl::Demo::Scene
                 return 0.90F;
         }
         return 0.90F;
+    }
+
+    float SceneCollision::KineticFrictionOf(SurfaceMaterial InMaterial) noexcept
+    {
+        // 动摩擦 μ_k = 0.8 · μ_s：一个全局常量，不占材质字段。冰面实测比值略高，单列。
+        switch (InMaterial)
+        {
+            case SurfaceMaterial::Ice:
+                return 0.10F;
+            default:
+                return 0.80F * FrictionOf(InMaterial);
+        }
+    }
+
+    float SceneCollision::ResistanceOf(SurfaceMaterial InMaterial) noexcept
+    {
+        // 阻力比 ρ：单位体重中被地面“吃掉”的推进力（犁沟 + 粘着）。
+        // 沥青/结构是刚性地面，ρ = 0；湿草有薄层草皮；沙地陷脚，阻力明显。
+        switch (InMaterial)
+        {
+            case SurfaceMaterial::Asphalt:
+            case SurfaceMaterial::Structure:
+            case SurfaceMaterial::Obstacle:
+            case SurfaceMaterial::Ice:
+                return 0.00F;
+            case SurfaceMaterial::WetGrass:
+                return 0.03F;
+            case SurfaceMaterial::Sand:
+                return 0.15F;
+        }
+        return 0.00F;
     }
 
     size_t SceneCollision::GetBoxCount() const noexcept

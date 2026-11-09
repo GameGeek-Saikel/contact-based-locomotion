@@ -50,7 +50,6 @@ namespace Cbl::Demo::AnimationLab
         std::string ModelPath{};
         std::string SupplementPath{};
         bool NoSupplement{false};
-        bool MotionMatching{true};
         bool RootMotion{false};
         bool NoRootMotionTurns{false};
         bool Diagonal{false};

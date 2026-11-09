@@ -534,6 +534,13 @@ namespace
                     static_cast<double>(InAsset.BoundsMax.z));
     }
 
+    /** 只装节点层级与动画；网格 / 蒙皮 / 包围盒留给需要渲染的完整加载。 */
+    void LoadNodeHierarchyAndAnimations(const cgltf_data& InData, GltfAsset& OutAsset) noexcept
+    {
+        LoadNodeHierarchy(InData, OutAsset);
+        LoadAnimations(InData, OutAsset);
+    }
+
     [[nodiscard]] bool BuildAssetFromData(const cgltf_data& InData, GltfAsset& OutAsset) noexcept
     {
         if (!LoadMesh(InData, OutAsset))
@@ -611,6 +618,33 @@ namespace Cbl::Demo::Asset
         return Loaded;
     }
 
+    bool LoadGltfAnimations(const char* InFilePath, GltfAsset& OutAsset) noexcept
+    {
+        if (InFilePath == nullptr)
+        {
+            return false;
+        }
+
+        cgltf_data* Data{ParseGltf(InFilePath)};
+        if (Data == nullptr)
+        {
+            return false;
+        }
+
+        OutAsset = GltfAsset{};
+        LoadNodeHierarchyAndAnimations(*Data, OutAsset);
+        const bool Loaded{!OutAsset.NodeNames.empty() && !OutAsset.Animations.empty()};
+        if (Loaded)
+        {
+            std::printf("GltfLoader: 动画资产 %zu 节点 / %zu 动画（未加载网格）\n",
+                        OutAsset.NodeNames.size(),
+                        OutAsset.Animations.size());
+        }
+
+        cgltf_free(Data);
+        return Loaded;
+    }
+
     bool LoadAnimationSupplement(const char* InFilePath, GltfAsset& InOutAsset) noexcept
     {
         if ((InFilePath == nullptr) || InOutAsset.NodeNames.empty())
@@ -625,8 +659,7 @@ namespace Cbl::Demo::Asset
         }
 
         GltfAsset supplement{};
-        LoadNodeHierarchy(*Data, supplement);
-        LoadAnimations(*Data, supplement);
+        LoadNodeHierarchyAndAnimations(*Data, supplement);
 
         std::vector<std::string> sourceNames{std::move(supplement.NodeNames)};
         std::uint32_t mergedCount{0U};

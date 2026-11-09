@@ -53,7 +53,8 @@ tick N
 | Kernel M0 | 完成 |
 | Kernel M1 宿主后端 | `Cbl/Host/Backend` 已实现 |
 | 动画采样器 | `Demo/Animation/AnimationPlayer`：采样、批处理、外部 local pose 写回 |
-| 动画运行时 | `Animation/`：57 维 MM、轨迹预测、AABB、inertialization、脚锁、地面重基、根账本；`--mm` 接入 Demo |
+| 动画运行时 | `Animation/`：57 维 MM、轨迹预测、AABB、inertialization、脚锁、地面重基、根账本；已接入 Demo |
+| 融合 Demo | 默认入口：内核力驱动位移 + 表面表（μ_s/μ_k/ρ）+ §13.6 滑移门禁（`Demo/App/AnimationLab/Lab/LabKernel.*`） |
 | Coupling | 种子：`AnimGaitState`、`CouplingLatch`、`PoseOffsetLedger` |
 | 完整 Bridge | Stage C 实现 `MotionQuery` / `MotionReport` / `MotionLedger` |
 

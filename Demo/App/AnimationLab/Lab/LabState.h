@@ -27,6 +27,7 @@
 #include <Animation/Trajectory.h>
 
 #include <AnimationLab/Lab/LabFootGrounding.h>
+#include <AnimationLab/Lab/LabKernel.h>
 
 #include <glm/glm.hpp>
 
@@ -75,6 +76,27 @@ namespace Cbl::Demo::AnimationLab
         bool Inertialization{true};
         /** 宿主侧保守脚部修正；平地无穿透时不做任何 IK。 */
         bool FootGrounding{true};
+        /**
+         * @brief 是否由 CBL 内核接管位移。
+         *
+         * true = 融合 Demo：位移权威在内核，接地门控推动、地形材质决定摩擦、逐脚接触
+         * 驱动滑移测量；false = 纯动画子集：沿用输入积分位移（\c --mode animation）。
+         */
+        bool ContactLocomotion{true};
+        /** 只允许已接地的脚产生主动冲量（规范 §9 的接触驱动）。 */
+        bool ContactGating{true};
+        /** 材料摩擦表进入接触预算；关闭后统一按设计牵引。 */
+        bool MaterialFriction{true};
+        /** 滑移超过门限时降低目标速度（实验项，默认关闭：它会把步幅本身压小）。 */
+        bool SlipGovernor{false};
+        /**
+         * @brief 融合档的运行时脚锁。
+         *
+         * 默认关闭：接触驱动位移让身体跟着支撑脚的步幅走，支撑脚在世界里本来就是静止的，
+         * 不需要 IK 去拉；开启后 IK 会与过渡姿态对抗（实测显示姿态关节加速度 285 m/s²、
+         * 种植脚速度 3 m/s）。保留开关只为 A/B。
+         */
+        bool FootLock{false};
         /** --camera-freeze：相机快转时冻结控制帧（检查模式）。 */
         bool CameraFreeze{false};
         /** --move-turn-rate / --fast-turn-rate 的覆盖值；0 表示用默认分档。 */
@@ -141,6 +163,24 @@ namespace Cbl::Demo::AnimationLab
         bool PredictionProbe{false};
         /** 宿主侧保守脚部修正：穿透抬脚 + 坡面脚掌朝向；--no-foot-grounding 关闭。 */
         bool FootGrounding{true};
+        /** 融合位移层：默认开启；\c --mode animation 由分发层关掉。 */
+        bool ContactLocomotion{true};
+        /** \c --no-contact-gating：让所有接触（含未知支撑）承担推进，仅用于 A/B。 */
+        bool ContactGating{true};
+        /** \c --no-material-friction：关掉地形 μ 差异，只保留几何。 */
+        bool MaterialFriction{true};
+        /** \c --slip-governor：打开防滑调速器（实验项，默认关闭）。 */
+        bool SlipGovernor{false};
+        /** \c --foot-lock：融合档打开运行时脚锁（默认关闭，对比滑移读数用）。 */
+        bool FootLock{false};
+        /** 命令行是否显式给过 \c --contact / \c --no-contact；子集默认值据此让位。 */
+        bool ContactExplicit{false};
+        /** 逐 tick 打印接触、牵引、滑移读数。 */
+        bool TraceContact{false};
+        /** 融合位移探针：接地门控 + 地形摩擦 + 滑步门禁。 */
+        bool ContactProbe{false};
+        /** 方向性融合位移探针：逐方向比较支撑脚滑移与姿态抖动。 */
+        bool DirectionProbe{false};
         /** 绘制脚底/目标/坡面法线。 */
         bool DrawFootGrounding{false};
         /** 用录制逐 tick 驱动视觉循环（可截图/录像），用于复现报告里的画面。 */
@@ -152,7 +192,6 @@ namespace Cbl::Demo::AnimationLab
         bool FixedControlYawSet{false};
         /** 原生 8 向 Walk 默认进入搜索；--no-diagonal 可回退 4 cardinal A/B。 */
         bool DiagonalClips{true};
-        bool MotionMatching{true};
         bool DrawTrajectory{true};
         std::uint32_t Seed{1U};
         int32_t FrameLimit{0};
@@ -162,23 +201,11 @@ namespace Cbl::Demo::AnimationLab
         /** 移动转向速率覆盖；0 表示用 LabMoveConfig 的默认分档。 */
         float MoveTurnRate{0.0F};
         float FastTurnRate{0.0F};
-        /** 起始轨道相机；与集成模式的 --cam-yaw / --cam-pitch / --cam-distance 同名同义。 */
+        /** 起始轨道相机；与 --cam-yaw / --cam-pitch / --cam-distance 同名同义。 */
         float CameraYaw{3.0F};
         float CameraPitch{0.28F};
         float CameraDistance{5.5F};
         const char* ScreenshotPath{nullptr};
-    };
-
-    enum class LabWalkDirection : std::uint8_t
-    {
-        Forward = 0,
-        ForwardLeft = 1,
-        Left = 2,
-        BackLeft = 3,
-        Back = 4,
-        BackRight = 5,
-        Right = 6,
-        ForwardRight = 7,
     };
 
     /** 奔跑/冲刺动画阶段：Enter 一次性起跑、Loop 循环、Exit 一次性收跑。 */
@@ -257,7 +284,6 @@ namespace Cbl::Demo::AnimationLab
         /** Turn 片段的控制器角速度（rad/s）；非 Turn 片段无意义。 */
         float TurnRateRadPerSec{8.0F};
         bool TurnClip{false};
-        bool Turn180{false};
     };
 
     struct LabAnimationSet
@@ -270,26 +296,20 @@ namespace Cbl::Demo::AnimationLab
         int32_t JogLoop{-1};
         int32_t JogEnter{-1};
         int32_t JogExit{-1};
-        std::array<int32_t, 8> Walk{-1, -1, -1, -1, -1, -1, -1, -1};
-        int32_t Turn90Left{-1};
-        int32_t Turn90Right{-1};
-        int32_t Turn180Left{-1};
-        int32_t Turn180Right{-1};
-    };
-
-    struct LabTurnState
-    {
-        bool Active{false};
-        int32_t Clip{-1};
-        float Elapsed{0.0F};
-        float Duration{0.0F};
-        float StartYaw{0.0F};
-        float TargetYaw{0.0F};
     };
 
     struct LabMoveConfig
     {
         float MaxSpeedMps{1.1F};
+        /**
+         * @brief 八向 Walk/Run 片段各自的 authoring 速度，顺序与连续层方向表一致：
+         *        前、前左、左、后左、后、后右、右、前右。
+         *
+         * 移动目标速度按输入方向在这张表里插值；侧移步幅比正向短，不能用同一个 1.1 m/s。
+         * 0 表示缺失，回退 @c MaxSpeedMps / @c Sprint.LoopSpeedMps。
+         */
+        std::array<float, 8> WalkSpeeds{};
+        std::array<float, 8> RunSpeeds{};
         /** 奔跑/冲刺片段与 authoring 速度；Enabled=false 时 Shift 退化为普通步行。 */
         LabSprintProfile Sprint{};
         /** Run/Jog one-shot 的强制调试开关；正常情况下 profile.PlayOneShots 自动决定。 */
@@ -310,10 +330,15 @@ namespace Cbl::Demo::AnimationLab
         float RunTurnRadiusMeters{0.35F};
         /** 高速 Run 的角速度上限，避免 8 向动画瞬间翻转。 */
         float RunMaxTurnRateRadPerSec{9.0F};
-        /** 奔跑/冲刺阶段启用速度方向限速转向；关闭时换向会瞬间改变速度方向。 */
-        bool EnableSprintSteering{true};
         float AccelerationMps2{6.0F};
         float DecelerationMps2{8.0F};
+        /**
+         * @brief 内核速度伺服的比例响应时间，单位 s；0 表示“一 tick 追平”（bang-bang）。
+         *
+         * 比例项让推力在目标速度附近衰减，避免接触摩擦叠加后的 2 tick 极限环（侧移实测
+         * 身体速度 0.55↔0.62 m/s 每帧交替）。材质摩擦 A/B 需要步进力请求，探针把它设 0。
+         */
+        float VelocityResponseSeconds{0.18F};
         float RadiusMeters{0.30F};
         float HeightMeters{1.70F};
         float StepHeightMeters{0.30F};
@@ -339,7 +364,7 @@ namespace Cbl::Demo::AnimationLab
          *
          * 单一 2.5 rad/s 下单按 W 甩视角 180° 要 1.26 s，手感是“转不动”。这里按朝向误差
          * 分两档：小误差仍走 @c MovingTurnRateRadPerSec（相机微动不会晃），大误差走这个档位，
-         * 与 @c --no-mm 状态机的 6 rad/s 对齐；动画侧由 8 向连续层、inertialization、
+         * 与输入层的快速转身档 6 rad/s 对齐；动画侧由 8 向连续层、inertialization、
          * 步频加成与上身先导负责过渡，见 @c MovingTurnCadenceGain / @c MovingTurnUpperBodyLeadRad。
          */
         float FastMovingTurnRateRadPerSec{6.0F};
@@ -373,8 +398,6 @@ namespace Cbl::Demo::AnimationLab
 
         /** --rm：位置由 RM 片段的 RootDelta 驱动，StepMovement 不再按输入速度积分。 */
         bool RootMotionDriven{false};
-        /** 移动中速度方向限速转向，避免相机 180° 反转时瞬间切成 Walk_Bwd。 */
-        bool EnableVelocitySteering{true};
         /** 宿主侧保守脚部修正；默认开启，平地无穿透时不做任何 IK。 */
         bool EnableFootGrounding{true};
     };
@@ -395,6 +418,24 @@ namespace Cbl::Demo::AnimationLab
         /** 相机快速旋转后的短暂冻结计时；冻结期间控制帧不追视角，角色保持走向。 */
         float ControlFreezeTimer{0.0F};
         float LastViewYaw{0.0F};
+        /**
+         * @brief 意图步幅速度（m/s），按输入与加减速包络独立积分；不读身体速度。
+         *
+         * 它决定**动画的步频**（播放率 = GaitSpeed / 片段标定速度）与内核的请求加速度，
+         * 但身体实际速度由“发力 − 阻力 − 打滑”决定（§8.3 / §9.4）。地形摩擦不足或阻力
+         * 过大时身体跟不上动画，脚在地面上真实滑动，由 §13.6 的比值如实测出。
+         */
+        float GaitSpeed{0.0F};
+        /** 本 tick 的目标步幅速度（受档位/冲刺限制），用于前摇估计；GaitSpeed 是它的斜坡。 */
+        float GaitTarget{0.0F};
+        /**
+         * @brief 本 tick 请求速度的斜坡速率，单位 m/s²。
+         *
+         * 内核把“期望速度差 ÷ dt”夹到这个值以内。它必须跟随当前档位（冲刺 Enter/Exit
+         * 的斜坡由片段时长反算），不能固定用走路的 6/8 m/s²：否则冲刺的加速与制动都被
+         * 截掉，片段时长与位移脱节。
+         */
+        float RequestRateMps2{0.0F};
         /** 模拟量输入（forward, right）；游戏手柄左摇杆或连续方向探针使用。 */
         glm::vec2 AnalogInput{};
         bool AnalogValid{false};
@@ -416,9 +457,18 @@ namespace Cbl::Demo::AnimationLab
         /** 本 tick 的 Blocked 变化沿；TickMotionMatching 用它立即取消过渡并搜索。 */
         bool BlockStarted{false};
         bool BlockReleased{false};
+        /** 输入意图速度（方向 × 目标步幅），不含加减速斜坡；查询/预测读它。 */
         Math::Vec3 DesiredVelocity{0.0F, 0.0F, 0.0F};
+        /**
+         * @brief 本 tick 实际交给位移层的请求速度，含冲刺转向与加减速斜坡。
+         *
+         * 内核把支撑脚的表面速度设成它（摩擦作用在真实步幅上），移动壳也按它积分。
+         * 与 @c DesiredVelocity 分开：预测要看“玩家想去哪”，摩擦要看“这一 tick 想走多快”。
+         */
+        Math::Vec3 RequestedVelocity{0.0F, 0.0F, 0.0F};
         /** 本 tick 是否有 WASD 输入；用于区分“站立转身”和“移动中转向”。 */
         bool HasMoveInput{false};
+
         /** 相反键同时按住时以最后按下的键为准（键盘不能像摇杆一样自然过零）。 */
         bool PrevW{false};
         bool PrevA{false};
@@ -462,7 +512,6 @@ namespace Cbl::Demo::AnimationLab
         LabSprintProfile Sprint{};
         /** 与 Asset.Animations 等长；加载时填一次，Tick 只做 O(1) 查表。 */
         std::vector<LabClipMeta> ClipMeta{};
-        LabTurnState Turn{};
         HostAnim::MotionAssets MotionAssets{};
         Anim::MotionRuntime MotionRuntime{};
         Anim::MotionQuery MotionQuery{};
@@ -474,6 +523,8 @@ namespace Cbl::Demo::AnimationLab
         /** 保守脚部修正状态与最近一帧调试数据。 */
         FootGroundingState Grounding{};
         FootGroundingDebug GroundingDebug{};
+        /** CBL 内核位移层：世界、足部探针、接地读数与滑移调速。 */
+        LabKernelState Kernel{};
         /** 本次实际构建的场景；录制头与自检据此写入 scene 键。 */
         LabScene SceneKind{LabScene::Flat};
         Anim::Pose DisplayPose{};
@@ -545,7 +596,7 @@ namespace Cbl::Demo::AnimationLab
     void ResetPivot(LabApp& InOutApp) noexcept;
 
     /**
-     * @brief 视觉循环与探针共用的唯一一步：移动 + 动画状态机。
+     * @brief 视觉循环与探针共用的唯一一步：移动 + Motion Matching。
      *
      * 探针走的就是实际运行时的更新路径，而不是另写一套“函数测试”。
      */
@@ -554,6 +605,5 @@ namespace Cbl::Demo::AnimationLab
                  const Scene::Camera& InCamera,
                  const bool* InKeys,
                  float InDeltaSeconds,
-                 const LabMoveConfig& InConfig,
-                 bool InUseMotionMatching) noexcept;
+                 const LabMoveConfig& InConfig) noexcept;
 }  // namespace Cbl::Demo::AnimationLab

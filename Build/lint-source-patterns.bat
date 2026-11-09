@@ -16,7 +16,7 @@ rem
 rem 用法：
 rem   Build\lint-source-patterns.bat
 rem   Build\lint-source-patterns.bat -Rule NoDiscardVoid
-rem   Build\lint-source-patterns.bat -Allow "DemoRunner"
+rem   Build\lint-source-patterns.bat -Allow "LabKernel"
 rem   Build\lint-source-patterns.bat -ListRules
 rem
 rem 参数与旧 PowerShell 版同名：-Root / -Paths / -Allow / -Rule / -IncludeSameFileOnly / -ListRules。

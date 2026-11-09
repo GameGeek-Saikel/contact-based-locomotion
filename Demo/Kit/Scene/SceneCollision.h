@@ -82,8 +82,18 @@ namespace Cbl::Demo::Scene
 
         [[nodiscard]] size_t GetBoxCount() const noexcept;
 
-        /** @return 该材质的滑动摩擦系数 μ（供内核的材质摩擦表使用）。 */
+        /** @return 该材质的静摩擦系数 μ_s（供内核的材质摩擦表使用）。 */
         [[nodiscard]] static float FrictionOf(SurfaceMaterial InMaterial) noexcept;
+
+        /** @return 该材质的动摩擦系数 μ_k；打滑后按它承载。 */
+        [[nodiscard]] static float KineticFrictionOf(SurfaceMaterial InMaterial) noexcept;
+
+        /**
+         * @return 该材质的地面阻力比 ρ：单位体重中用于犁沟/粘着、不能推进身体的部分。
+         *
+         * 来自全局表面表（SurfaceId → μ_s/μ_k/ρ），不是美术逐材质手填的第二个摩擦系数。
+         */
+        [[nodiscard]] static float ResistanceOf(SurfaceMaterial InMaterial) noexcept;
 
         /**
      * @brief 只读遍历所有地面分区；回调签名 @c void(float minX, float maxX, float minZ, float maxZ,

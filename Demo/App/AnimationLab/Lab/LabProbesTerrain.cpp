@@ -86,7 +86,6 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.Movement.ControlYaw = InYaw;
         InOutApp.Movement.ControlValid = true;
         InOutApp.Movement.LastViewYaw = InYaw;
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
@@ -96,7 +95,7 @@ namespace Cbl::Demo::AnimationLab
         // 让 ViewYawOf(camera) 恰好等于入口朝向，控制帧因此不会被转向逻辑拧一下。
         InOutCamera.SetOrbitAngles(std::remainder(-1.5707963F - InYaw, 6.2831853F), 0.18F);
         InOutCamera.SetTarget(InEntry + Math::Vec3{0.0F, 1.0F, 0.0F});
-        if (InOptions.MotionMatching && InOutApp.MotionMatchingReady)
+        if (InOutApp.MotionMatchingReady)
         {
             // 换分区等于换初始状态：重启运行时，避免上一段选中的帧、支撑脚与过渡污染这一段。
             InOutApp.MotionMatchingReady =
@@ -141,17 +140,7 @@ namespace Cbl::Demo::AnimationLab
         constexpr float FixedStep{1.0F / 60.0F};
         for (std::uint32_t tick{0U}; tick < InTicks; ++tick)
         {
-            TickLab(InOutApp,
-                    InOutApp.Scene.GetCollision(),
-                    InOutCamera,
-                    keys.data(),
-                    FixedStep,
-                    InConfig,
-                    InOptions.MotionMatching);
-            if (!(InOptions.MotionMatching && InOutApp.MotionMatchingReady))
-            {
-                InOutApp.Player.Evaluate(InOutApp.JointMatrices);
-            }
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), InOutCamera, keys.data(), FixedStep, InConfig);
             const Math::Vec3 position{InOutApp.Movement.Position};
             InOutCamera.SetTarget({position.x, position.y + 1.0F, position.z});
             const char* clipName{CurrentClipName(InOutApp)};
@@ -242,7 +231,7 @@ namespace Cbl::Demo::AnimationLab
                 }
             }
 
-            if (InOptions.MotionMatching && InOutApp.MotionMatchingReady && (InOutApp.MotionQuery.SupportCount > 0U))
+            if (InOutApp.MotionMatchingReady && (InOutApp.MotionQuery.SupportCount > 0U))
             {
                 float minNormalY{1.0F};
                 float minHeight{std::numeric_limits<float>::max()};
@@ -298,11 +287,12 @@ namespace Cbl::Demo::AnimationLab
      * 腿长在这个距离上本来就够不着，后脚离地几厘米属于收步。旧实现的支撑脚有 58% 的帧
      * 悬空 2 cm 以上、35% 悬空 5 cm 以上，会被这里直接挡住。
      */
-    [[nodiscard]] bool GroundContactOk(const TerrainSegment& InSegment) noexcept
+    [[nodiscard]] bool GroundContactOk(const TerrainSegment& InSegment, float InMaxStanceFloat = 0.15F) noexcept
     {
-        // 单帧残差的上限是一级台阶（0.15 m）：跨级那一帧两只脚分处两层面，根只能选一层。
+        // 单帧残差的上限是一级台阶：跨级那一帧两只脚分处两层面，根只能选一层。
+        // 低障碍门禁最高一级是 0.25 m，允许 0.20 m 的跨级瞬时残差；其它分区保持 0.15 m。
         return (InSegment.StanceSamples > 0U) && (GroundStanceBadRatio(InSegment) <= 0.15F) &&
-               (InSegment.MaxStanceFloat <= 0.15F) && (InSegment.MinStanceClearance >= -0.15F);
+               (InSegment.MaxStanceFloat <= InMaxStanceFloat) && (InSegment.MinStanceClearance >= -0.15F);
     }
 
     /**
@@ -328,7 +318,7 @@ namespace Cbl::Demo::AnimationLab
         const Scene::CourseLayout& layout{Scene::GetCourseLayout()};
         const Scene::SceneCollision& collision{InOutApp.Scene.GetCollision()};
         const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
-        const bool mmReady{InOptions.MotionMatching && InOutApp.MotionMatchingReady};
+        const bool mmReady{InOutApp.MotionMatchingReady};
         Scene::Camera camera{};
         std::uint32_t failures{0U};
 
@@ -405,7 +395,7 @@ namespace Cbl::Demo::AnimationLab
                                (run.PeakY < (layout.StepHeight[1U] + 0.02F))};
             const bool blocked{std::fabs(run.End.x - blockedX) < 0.08F};
             const bool grounded{std::fabs(run.End.y) < 0.02F};
-            const bool contact{!mmReady || GroundContactOk(run)};
+            const bool contact{!mmReady || GroundContactOk(run, 0.20F)};
             const bool smooth{!mmReady || GroundMotionOk(run)};
             const bool pass{climbed && blocked && grounded && contact && smooth};
             if (!pass)
@@ -413,7 +403,7 @@ namespace Cbl::Demo::AnimationLab
                 ++failures;
             }
             std::printf("TERRAIN steps peakY=%.3f endX=%.3f expectedX=%.2f endY=%.3f climbed=%u blocked=%u grounded=%u "
-                        "stanceFloat=%.3f/%+.3f bad=%.2f stanceLift=%.3f bodyStep=%.3f footStep=%.3f "
+                        "stanceFloat=%.3f/%+.3f maxFloat=%.3f bad=%.2f stanceLift=%.3f bodyStep=%.3f footStep=%.3f "
                         "contact=%u smooth=%u %s\n",
                         static_cast<double>(run.PeakY),
                         static_cast<double>(run.End.x),
@@ -424,6 +414,7 @@ namespace Cbl::Demo::AnimationLab
                         grounded ? 1U : 0U,
                         static_cast<double>(GroundMeanStanceFloat(run)),
                         static_cast<double>(run.MinStanceClearance),
+                        static_cast<double>(run.MaxStanceFloat),
                         static_cast<double>(GroundStanceBadRatio(run)),
                         static_cast<double>(run.MaxStanceLift),
                         static_cast<double>(run.MaxBodyStep),
@@ -515,15 +506,16 @@ namespace Cbl::Demo::AnimationLab
                 const bool solved{Anim::SolveTwoBoneIk(test, skeleton, definition, target, config, &clamped)};
                 test.ComputeGlobals(skeleton);
                 const Anim::Vec3 after{FootContactPoint(test, definition)};
-                std::printf("IKCHECK foot=%u solved=%u clamped=%u beforeY=%.4f afterY=%.4f delta=%.4f ankleDelta=%.4f\n",
-                            foot,
-                            solved ? 1U : 0U,
-                            clamped ? 1U : 0U,
-                            static_cast<double>(before.Y),
-                            static_cast<double>(after.Y),
-                            static_cast<double>(after.Y - before.Y),
-                            static_cast<double>(test.JointPosition(definition.Ankle).Y -
-                                                pose.JointPosition(definition.Ankle).Y));
+                std::printf(
+                    "IKCHECK foot=%u solved=%u clamped=%u beforeY=%.4f afterY=%.4f delta=%.4f ankleDelta=%.4f\n",
+                    foot,
+                    solved ? 1U : 0U,
+                    clamped ? 1U : 0U,
+                    static_cast<double>(before.Y),
+                    static_cast<double>(after.Y),
+                    static_cast<double>(after.Y - before.Y),
+                    static_cast<double>(test.JointPosition(definition.Ankle).Y -
+                                        pose.JointPosition(definition.Ankle).Y));
             }
         }
         if (mmReady)
@@ -536,13 +528,7 @@ namespace Cbl::Demo::AnimationLab
                 std::array<bool, SDL_SCANCODE_COUNT> idleKeys{};
                 for (std::uint32_t tick{0U}; tick < 150U; ++tick)
                 {
-                    TickLab(InOutApp,
-                            InOutApp.Scene.GetCollision(),
-                            camera,
-                            idleKeys.data(),
-                            1.0F / 60.0F,
-                            moveConfig,
-                            InOptions.MotionMatching);
+                    TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, idleKeys.data(), 1.0F / 60.0F, moveConfig);
                 }
                 const FootGroundingDebug& debug{InOutApp.GroundingDebug};
                 float highestSurface{-std::numeric_limits<float>::max()};
@@ -587,13 +573,7 @@ namespace Cbl::Demo::AnimationLab
             std::array<bool, SDL_SCANCODE_COUNT> flatIdleKeys{};
             for (std::uint32_t tick{0U}; tick < 150U; ++tick)
             {
-                TickLab(InOutApp,
-                        InOutApp.Scene.GetCollision(),
-                        camera,
-                        flatIdleKeys.data(),
-                        1.0F / 60.0F,
-                        moveConfig,
-                        InOptions.MotionMatching);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, flatIdleKeys.data(), 1.0F / 60.0F, moveConfig);
             }
             const FootGroundingDebug& flatDebug{InOutApp.GroundingDebug};
             float flatClearance{std::numeric_limits<float>::max()};
@@ -638,25 +618,13 @@ namespace Cbl::Demo::AnimationLab
             std::array<bool, SDL_SCANCODE_COUNT> turnIdleKeys{};
             for (std::uint32_t tick{0U}; tick < 30U; ++tick)
             {
-                TickLab(InOutApp,
-                        InOutApp.Scene.GetCollision(),
-                        camera,
-                        turnIdleKeys.data(),
-                        1.0F / 60.0F,
-                        moveConfig,
-                        InOptions.MotionMatching);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, turnIdleKeys.data(), 1.0F / 60.0F, moveConfig);
             }
             camera.SetOrbitAngles(camera.GetOrbitYaw() + 1.5707963F, camera.GetOrbitPitch());
             float turnClearance{std::numeric_limits<float>::max()};
             for (std::uint32_t tick{0U}; tick < 90U; ++tick)
             {
-                TickLab(InOutApp,
-                        InOutApp.Scene.GetCollision(),
-                        camera,
-                        turnIdleKeys.data(),
-                        1.0F / 60.0F,
-                        moveConfig,
-                        InOptions.MotionMatching);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, turnIdleKeys.data(), 1.0F / 60.0F, moveConfig);
                 for (std::uint32_t foot{0U}; foot < InOutApp.GroundingDebug.FootCount; ++foot)
                 {
                     if (HasFlag(InOutApp.GroundingDebug.Flags[foot], FootGroundingFlag::HasSurface))
@@ -687,13 +655,8 @@ namespace Cbl::Demo::AnimationLab
                 std::array<bool, SDL_SCANCODE_COUNT> slopeKeys{};
                 for (std::uint32_t tick{0U}; tick < 150U; ++tick)
                 {
-                    TickLab(InOutApp,
-                            InOutApp.Scene.GetCollision(),
-                            camera,
-                            slopeKeys.data(),
-                            1.0F / 60.0F,
-                            moveConfig,
-                            InOptions.MotionMatching);
+                    TickLab(
+                        InOutApp, InOutApp.Scene.GetCollision(), camera, slopeKeys.data(), 1.0F / 60.0F, moveConfig);
                 }
                 const FootGroundingDebug& debug{InOutApp.GroundingDebug};
                 float minimumPitch{1.0F};
@@ -732,8 +695,7 @@ namespace Cbl::Demo::AnimationLab
                                 camera,
                                 settleKeys.data(),
                                 1.0F / 60.0F,
-                                moveConfig,
-                                InOptions.MotionMatching);
+                                moveConfig);
                         for (std::uint32_t foot{0U}; foot < InOutApp.GroundingDebug.FootCount; ++foot)
                         {
                             if ((InOutApp.GroundingDebug.Phase[foot] == FootGroundingPhase::Stance) &&
@@ -752,8 +714,7 @@ namespace Cbl::Demo::AnimationLab
                                 camera,
                                 settleKeys.data(),
                                 1.0F / 60.0F,
-                                moveConfig,
-                                InOptions.MotionMatching);
+                                moveConfig);
                     }
                     const FootGroundingDebug& settleDebug{InOutApp.GroundingDebug};
                     float settleLift{0.0F};
@@ -888,13 +849,7 @@ namespace Cbl::Demo::AnimationLab
             std::array<bool, SDL_SCANCODE_COUNT> idleKeys{};
             for (std::uint32_t tick{0U}; tick < 30U; ++tick)
             {
-                TickLab(InOutApp,
-                        InOutApp.Scene.GetCollision(),
-                        camera,
-                        idleKeys.data(),
-                        1.0F / 60.0F,
-                        moveConfig,
-                        InOptions.MotionMatching);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, idleKeys.data(), 1.0F / 60.0F, moveConfig);
             }
             const bool recovered{InOutApp.Movement.Position.z >= (sideZ + moveConfig.RadiusMeters - 0.02F)};
             if (!recovered)
@@ -998,11 +953,7 @@ namespace Cbl::Demo::AnimationLab
             constexpr float FixedStep{1.0F / 60.0F};
             for (std::uint32_t tick{0U}; tick < 180U; ++tick)
             {
-                TickLab(InOutApp, hiddenWall, camera, keys.data(), FixedStep, moveConfig, InOptions.MotionMatching);
-                if (!(InOptions.MotionMatching && InOutApp.MotionMatchingReady))
-                {
-                    InOutApp.Player.Evaluate(InOutApp.JointMatrices);
-                }
+                TickLab(InOutApp, hiddenWall, camera, keys.data(), FixedStep, moveConfig);
             }
             const Math::Vec3 end{InOutApp.Movement.Position};
             const bool stopped{(std::fabs(end.x - 9.70F) < 0.06F) && (std::fabs(end.z) < 0.05F)};
@@ -1073,17 +1024,7 @@ namespace Cbl::Demo::AnimationLab
         constexpr float FixedStep{1.0F / 60.0F};
         for (std::uint32_t tick{0U}; tick < InTicks; ++tick)
         {
-            TickLab(InOutApp,
-                    InOutApp.Scene.GetCollision(),
-                    InOutCamera,
-                    keys.data(),
-                    FixedStep,
-                    InConfig,
-                    InOptions.MotionMatching);
-            if (!(InOptions.MotionMatching && InOutApp.MotionMatchingReady))
-            {
-                InOutApp.Player.Evaluate(InOutApp.JointMatrices);
-            }
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), InOutCamera, keys.data(), FixedStep, InConfig);
 
             const Anim::TrajectoryPredictionResult& prediction{InOutApp.LastPrediction};
             if (prediction.FirstContactTimeSeconds >= 0.0F)
@@ -1156,7 +1097,7 @@ namespace Cbl::Demo::AnimationLab
         const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
         Scene::Camera camera{};
         std::uint32_t failures{0U};
-        const bool mmReady{InOptions.MotionMatching && InOutApp.MotionMatchingReady};
+        const bool mmReady{InOutApp.MotionMatchingReady};
         if (!mmReady)
         {
             std::printf("PREDICTION_PROBE FAIL motion matching not ready\n");
@@ -1422,26 +1363,14 @@ namespace Cbl::Demo::AnimationLab
             float peak{0.0F};
             for (std::uint32_t tick{0U}; tick < 60U; ++tick)
             {
-                TickLab(InOutApp,
-                        InOutApp.Scene.GetCollision(),
-                        camera,
-                        keys.data(),
-                        FixedStep,
-                        moveConfig,
-                        InOptions.MotionMatching);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), FixedStep, moveConfig);
                 baseline = std::max(baseline, curvatureOf(InOutApp.LastPrediction));
             }
             keys[SDL_SCANCODE_W] = false;
             keys[SDL_SCANCODE_A] = true;
             for (std::uint32_t tick{0U}; tick < 30U; ++tick)
             {
-                TickLab(InOutApp,
-                        InOutApp.Scene.GetCollision(),
-                        camera,
-                        keys.data(),
-                        FixedStep,
-                        moveConfig,
-                        InOptions.MotionMatching);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), FixedStep, moveConfig);
                 peak = std::max(peak, curvatureOf(InOutApp.LastPrediction));
             }
             const bool baselineOk{baseline < 0.05F};

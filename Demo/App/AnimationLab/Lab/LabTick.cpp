@@ -22,23 +22,70 @@
 
 namespace Cbl::Demo::AnimationLab
 {
+    namespace
+    {
+        /** 八向片段名，顺序与 @c LabMoveConfig::WalkSpeeds / RunSpeeds 一致。 */
+        constexpr std::array<const char*, 8> DirectionalWalkNames{"Walk_Fwd_Loop",
+                                                                  "Walk_Fwd_L_Loop",
+                                                                  "Walk_L_Loop",
+                                                                  "Walk_Bwd_L_Loop",
+                                                                  "Walk_Bwd_Loop",
+                                                                  "Walk_Bwd_R_Loop",
+                                                                  "Walk_R_Loop",
+                                                                  "Walk_Fwd_R_Loop"};
+        constexpr std::array<const char*, 8> DirectionalRunNames{"Jog_Fwd_Loop",
+                                                                 "Jog_Fwd_L_Loop",
+                                                                 "Jog_Left_Loop",
+                                                                 "Jog_Bwd_L_Loop",
+                                                                 "Jog_Bwd_Loop",
+                                                                 "Jog_Bwd_R_Loop",
+                                                                 "Jog_Right_Loop",
+                                                                 "Jog_Fwd_R_Loop"};
+
+        void FillDirectionalSpeeds(const LabApp& InApp, LabMoveConfig& InOutConfig) noexcept
+        {
+            if (!InApp.MotionMatchingReady)
+            {
+                return;
+            }
+            const Anim::MotionDatabase& database{InApp.MotionRuntime.GetDatabase()};
+            for (std::size_t index{0U}; index < DirectionalWalkNames.size(); ++index)
+            {
+                for (const Anim::ClipInfo& clip : database.Clips)
+                {
+                    if (clip.Name == DirectionalWalkNames[index])
+                    {
+                        InOutConfig.WalkSpeeds[index] = clip.AuthoredSpeedMps;
+                        break;
+                    }
+                }
+                for (const Anim::ClipInfo& clip : database.Clips)
+                {
+                    if (clip.Name == DirectionalRunNames[index])
+                    {
+                        InOutConfig.RunSpeeds[index] = clip.AuthoredSpeedMps;
+                        break;
+                    }
+                }
+            }
+        }
+    }  // namespace
+
     [[nodiscard]] LabMoveConfig MakeMoveConfig(const LabApp& InApp) noexcept
     {
         LabMoveConfig config{};
-        config.RootMotionDriven = InApp.RootMotionDriven;
+        // 融合档由内核接管位移，RM 根位移不再驱动位置；纯动画子集保留旧语义。
+        config.RootMotionDriven = InApp.RootMotionDriven && !InApp.Settings.ContactLocomotion;
         // UAL1_RM / UAL2_RM 也包含 Run/Jog 片段，但其根速度与原地步幅不一致；
         // LoadLab 在 Initialize 前把步态帧速度改写为 2.8/0，步态位移由输入积分，
         // Walk/Turn 仍消费 RootDelta（见 PrepareSprintDatabaseForRootMotion）。
         config.Sprint = InApp.Sprint;
-        config.EnableSprintSteering = true;
         config.FreezeControlWhileCameraSpins = InApp.Settings.CameraFreeze;
         config.FixedControlYaw = InApp.Settings.FixedControlYaw;
         config.FixedControlYawSet = InApp.Settings.FixedControlYawSet;
-        // 不再把速度方向按 2.5 rad/s 旋转：W→S 会在满速下扫一个半径 ~0.48 m 的
-        // 半圆，看起来就是“前后移动都要转圈”。现在速度直接向 wish 向量加减速：
-        // S 先减速到 0 再倒退，A/D 直接侧移；身体仍朝控制帧，动画按相对方向切
-        // Walk_Fwd/L/R/Bwd。相机甩动仍由控制帧/检查冻结保护。
-        config.EnableVelocitySteering = false;
+        // 速度直接向 wish 向量加减速：W→S 先减速到 0 再倒退，A/D 直接侧移；
+        // 身体仍朝控制帧，动画按相对方向切 Walk_Fwd/L/R/Bwd。相机甩动由控制帧/
+        // 检查冻结保护。
         config.EnableFootGrounding = InApp.Settings.FootGrounding;
         // --move-turn-rate / --fast-turn-rate：只覆盖速率，分档区间保持默认。
         if (InApp.Settings.MoveTurnRate > 0.0F)
@@ -55,6 +102,7 @@ namespace Cbl::Demo::AnimationLab
         }
         // 冻结阈值跟着角色能力走：相机比角色还快时才切检查模式。
         config.ControlFreezeRateRadPerSec = std::max(3.0F, config.FastMovingTurnRateRadPerSec * 1.2F);
+        FillDirectionalSpeeds(InApp, config);
         return config;
     }
 
@@ -62,7 +110,7 @@ namespace Cbl::Demo::AnimationLab
     {
         Anim::RuntimeConfig config{};
         config.EnableDiagonalClips = InAllowDiagonal;
-        config.EnableRootMotionExtraction = InApp.RootMotionDriven;
+        config.EnableRootMotionExtraction = InApp.RootMotionDriven && !InApp.Settings.ContactLocomotion;
         // 10 Hz 搜索 + 350 ms 过渡。200 ms 时方向切换的偏移必须在 0.2 s 内把脚从
         // 旧相位拉到新相位，实测过渡期踝速度是稳态的 1.86×（crossfade 2.01×）。
         // 350 ms + inertialization + 直接 cardinal 切换（不再让速度按 2.5 rad/s 扫圆）
@@ -90,9 +138,10 @@ namespace Cbl::Demo::AnimationLab
         config.Rebase.MaxEmbed = 0.80F;
         config.EnableLongHorizon = false;
         config.EnableGroundRebase = false;
-        // Lab 默认关闭脚锁：当前脚锁 IK 在快速换向时会把膝盖横向拉出，
-        // 先保证腿型；脚锁的单元测试与引擎路径仍保留。
-        config.EnableFootLock = false;
+        // 融合档打开脚锁：支撑脚钉在世界锚点上，位移与动画步幅的残差由两骨 IK 吸收，
+        // 这是“脚不滑”的直接手段。纯动画子集仍关闭——快速换向时脚锁会把
+        // 膝盖横向拉出，那条路径先保证腿型；脚锁的单元测试与引擎路径保留。
+        config.EnableFootLock = InApp.Settings.ContactLocomotion && InApp.Settings.FootLock;
         config.EnableRootLedger = false;
         config.Search.ExcludedTags = Anim::ToMask(Anim::ClipTag::Jump) | Anim::ToMask(Anim::ClipTag::Land) |
                                      Anim::ToMask(Anim::ClipTag::Roll) | Anim::ToMask(Anim::ClipTag::Swim) |
@@ -152,17 +201,19 @@ namespace Cbl::Demo::AnimationLab
                                                       "Jog_Fwd_R_Loop"};
         const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
         constexpr float StepRadians{3.141592653589793F / 4.0F};
-        const auto configure = [&database](const std::array<const char*, 8>& InNames,
-                                           Anim::LocomotionBlendConfig& OutConfig,
-                                           const char* InLabel) noexcept -> bool
+        const auto configure = [&database, &InOutApp](const std::array<const char*, 8>& InNames,
+                                                      Anim::LocomotionBlendConfig& OutConfig,
+                                                      const char* InLabel) noexcept -> bool
         {
             OutConfig = Anim::LocomotionBlendConfig{};
             OutConfig.Enabled = true;
             OutConfig.MinSpeedMps = 0.0F;
             // 键盘方向是 45° 离散量，速度方向本身已由加减速限速平滑；方向层
             // 再按 3 rad/s 慢跟会在每次换键后滞后 20–30°，脚和实际位移对不上。
-            OutConfig.MaxDirectionRateRadPerSec = 4.5F;
-            OutConfig.DirectionRateGain = 0.0F;
+            // 融合档的接触力会让速度方向更快地转过去，方向层跟随也要相应加快；
+            // 大角度跳变按 gain 加速，避免 W→A 的 90° 侧移拖半秒。
+            OutConfig.MaxDirectionRateRadPerSec = InOutApp.Settings.ContactLocomotion ? 6.5F : 4.5F;
+            OutConfig.DirectionRateGain = InOutApp.Settings.ContactLocomotion ? 0.5F : 0.0F;
             OutConfig.MaxDirectionRateLimitRadPerSec = 10.0F;
             for (std::size_t index{0U}; index < InNames.size(); ++index)
             {
@@ -214,15 +265,8 @@ namespace Cbl::Demo::AnimationLab
                  const Scene::Camera& InCamera,
                  const bool* InKeys,
                  float InDeltaSeconds,
-                 const LabMoveConfig& InConfig,
-                 bool InUseMotionMatching) noexcept
+                 const LabMoveConfig& InConfig) noexcept
     {
-        LabMoveConfig stepConfig{InConfig};
-        if (!InUseMotionMatching)
-        {
-            // 状态机的方向切换是硬切；steering 只服务 MM 的连续转向。
-            stepConfig.EnableVelocitySteering = false;
-        }
         const bool hasMoveInput{InKeys[SDL_SCANCODE_W] || InKeys[SDL_SCANCODE_A] || InKeys[SDL_SCANCODE_D] ||
                                 InKeys[SDL_SCANCODE_S]};
         // Blocked 边沿是单 tick 信号；StepMovement 或 RM 分支会按实际位移重写。
@@ -230,15 +274,11 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.Movement.BlockReleased = false;
         const float speed{glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
         UpdateControlYaw(
-            InOutApp.Movement, InCamera, InDeltaSeconds, stepConfig, (hasMoveInput != 0U) || (speed >= 0.20F));
-        StepMovement(InOutApp.Movement, InCollision, InKeys, InDeltaSeconds, stepConfig);
-        if (InUseMotionMatching && InOutApp.MotionMatchingReady)
+            InOutApp.Movement, InCamera, InDeltaSeconds, InConfig, (hasMoveInput != 0U) || (speed >= 0.20F));
+        StepMovement(InOutApp, InCollision, InKeys, InDeltaSeconds, InConfig);
+        if (InOutApp.MotionMatchingReady)
         {
             TickMotionMatching(InOutApp, InCollision, InCamera, InDeltaSeconds, InConfig);
-        }
-        else
-        {
-            StepAnimationState(InOutApp, InCamera, InDeltaSeconds, stepConfig);
         }
     }
 }  // namespace Cbl::Demo::AnimationLab

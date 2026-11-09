@@ -135,6 +135,76 @@ namespace Cbl::Host::Geometry
             return InValue > InHigh ? InHigh : InValue;
         }
 
+        /**
+         * @brief 查询粗筛用的世界轴对齐盒（米）。
+         *
+         * 它不是查询结果的一部分，只用来在进入精确几何之前排除明显不相交的图元。
+         * 边界留 @ref BroadphasePadding，保证只会多算、不会漏算。
+         */
+        struct Aabb3
+        {
+            Vec3d Min{};
+            Vec3d Max{};
+        };
+
+        /** 粗筛的保守膨胀量，单位 m；远大于 double 在这些坐标量级上的舍入误差。 */
+        constexpr double BroadphasePadding{1.0e-9};
+
+        [[nodiscard]] Aabb3 MakeAabb(const Vec3d& InMin, const Vec3d& InMax) noexcept
+        {
+            return Aabb3{InMin, InMax};
+        }
+
+        /** @return 轴对齐盒的世界 AABB。 */
+        [[nodiscard]] Aabb3 BoxAabb(const RefBox& InBox) noexcept
+        {
+            return MakeAabb(ToVec(InBox.Min), ToVec(InBox.Max));
+        }
+
+        /** @return 三个值的最小值。 */
+        [[nodiscard]] double Min3(double InA, double InB, double InC) noexcept
+        {
+            const double minimum{InA < InB ? InA : InB};
+            return minimum < InC ? minimum : InC;
+        }
+
+        /** @return 三个值的最大值。 */
+        [[nodiscard]] double Max3(double InA, double InB, double InC) noexcept
+        {
+            const double maximum{InA > InB ? InA : InB};
+            return maximum > InC ? maximum : InC;
+        }
+
+        /** @return 三角形的世界 AABB。 */
+        [[nodiscard]] Aabb3 TriangleAabb(const RefTriangle& InTriangle) noexcept
+        {
+            const Vec3d a{ToVec(InTriangle.A)};
+            const Vec3d b{ToVec(InTriangle.B)};
+            const Vec3d c{ToVec(InTriangle.C)};
+            return MakeAabb(MakeVec(Min3(a.X, b.X, c.X), Min3(a.Y, b.Y, c.Y), Min3(a.Z, b.Z, c.Z)),
+                            MakeVec(Max3(a.X, b.X, c.X), Max3(a.Y, b.Y, c.Y), Max3(a.Z, b.Z, c.Z)));
+        }
+
+        /** @return 球从 @p InFrom 扫到 @p InTo 的保守世界 AABB（含半径与粗筛余量）。 */
+        [[nodiscard]] Aabb3 SweptSphereAabb(const Vec3d& InFrom, const Vec3d& InTo, double InRadius) noexcept
+        {
+            const double padding{InRadius + BroadphasePadding};
+            return MakeAabb(MakeVec((InFrom.X < InTo.X ? InFrom.X : InTo.X) - padding,
+                                    (InFrom.Y < InTo.Y ? InFrom.Y : InTo.Y) - padding,
+                                    (InFrom.Z < InTo.Z ? InFrom.Z : InTo.Z) - padding),
+                            MakeVec((InFrom.X > InTo.X ? InFrom.X : InTo.X) + padding,
+                                    (InFrom.Y > InTo.Y ? InFrom.Y : InTo.Y) + padding,
+                                    (InFrom.Z > InTo.Z ? InFrom.Z : InTo.Z) + padding));
+        }
+
+        /** @return 两个世界 AABB 是否相交（接触也算相交）。 */
+        [[nodiscard]] bool AabbOverlaps(const Aabb3& InLeft, const Aabb3& InRight) noexcept
+        {
+            return !((InLeft.Max.X < InRight.Min.X) || (InRight.Max.X < InLeft.Min.X) ||
+                     (InLeft.Max.Y < InRight.Min.Y) || (InRight.Max.Y < InLeft.Min.Y) ||
+                     (InLeft.Max.Z < InRight.Min.Z) || (InRight.Max.Z < InLeft.Min.Z));
+        }
+
         /** 一次扫掠的中间结果（米与无量纲 τ）。 */
         struct SweepCandidate
         {
@@ -339,6 +409,26 @@ namespace Cbl::Host::Geometry
         [[nodiscard]] Vec3d ToBoxWorld(const RotationBasis& InBasis, const Vec3d& InValue) noexcept
         {
             return Add(Add(Scale(InBasis.X, InValue.X), Scale(InBasis.Y, InValue.Y)), Scale(InBasis.Z, InValue.Z));
+        }
+
+        /** @return 定向盒从 @p InFrom 平移到 @p InTo 的保守世界 AABB（含粗筛余量）。 */
+        [[nodiscard]] Aabb3 OrientedBoxSweptAabb(const RotationBasis& InBasis,
+                                                 const Vec3d& InFrom,
+                                                 const Vec3d& InTo,
+                                                 const Vec3d& InHalf) noexcept
+        {
+            const Vec3d extent{(InHalf.X * std::fabs(InBasis.X.X)) + (InHalf.Y * std::fabs(InBasis.Y.X)) +
+                                   (InHalf.Z * std::fabs(InBasis.Z.X)),
+                               (InHalf.X * std::fabs(InBasis.X.Y)) + (InHalf.Y * std::fabs(InBasis.Y.Y)) +
+                                   (InHalf.Z * std::fabs(InBasis.Z.Y)),
+                               (InHalf.X * std::fabs(InBasis.X.Z)) + (InHalf.Y * std::fabs(InBasis.Y.Z)) +
+                                   (InHalf.Z * std::fabs(InBasis.Z.Z))};
+            return MakeAabb(MakeVec((InFrom.X < InTo.X ? InFrom.X : InTo.X) - extent.X - BroadphasePadding,
+                                    (InFrom.Y < InTo.Y ? InFrom.Y : InTo.Y) - extent.Y - BroadphasePadding,
+                                    (InFrom.Z < InTo.Z ? InFrom.Z : InTo.Z) - extent.Z - BroadphasePadding),
+                            MakeVec((InFrom.X > InTo.X ? InFrom.X : InTo.X) + extent.X + BroadphasePadding,
+                                    (InFrom.Y > InTo.Y ? InFrom.Y : InTo.Y) + extent.Y + BroadphasePadding,
+                                    (InFrom.Z > InTo.Z ? InFrom.Z : InTo.Z) + extent.Z + BroadphasePadding));
         }
 
         /**
@@ -624,25 +714,30 @@ namespace Cbl::Host::Geometry
         }
 
         /**
-         * @return 三角形是否非退化（面积向量不小于 @ref GeometryEpsilon）。
+         * @brief 球与三角形的重叠。
          *
          * 退化三角形没有法线、也没有可用的最近点：@c ClosestPointOnTriangle 的边分支会在
          * @c d1 == d3（A == B）时算出 0/0 = NaN，而 @c NaN > r² 恒为假，于是任意远处的球都会
          * 得到一条「穿透 = 半径、法线 = 0」的幻影接触。扫掠路径本来就跳过零法线三角形，
          * 这里让重叠查询取同一口径。
          */
-        [[nodiscard]] bool TriangleIsNonDegenerate(const RefTriangle& InTriangle) noexcept
-        {
-            return LengthSquared(TriangleAreaVector(InTriangle)) > GeometryEpsilon;
-        }
-
-        /** 球与三角形的重叠。 */
         [[nodiscard]] bool SphereTriangleOverlap(const RefTriangle& InTriangle,
                                                  const Vec3d& InCenter,
                                                  double InRadius,
                                                  SphereOverlap& OutOverlap) noexcept
         {
-            if (!TriangleIsNonDegenerate(InTriangle))
+            const Vec3d area{TriangleAreaVector(InTriangle)};
+            const double areaSquared{LengthSquared(area)};
+            if (!(areaSquared > GeometryEpsilon))
+            {
+                return false;
+            }
+            // 到三角形平面的距离超过半径时不可能相交；这一步比最近点计算便宜得多，
+            // 而且地面/台阶的三角形大多与查询点不在同一平面附近。
+            const Vec3d toCenter{Sub(InCenter, ToVec(InTriangle.A))};
+            const double planeDistance{Dot(area, toCenter)};
+            const double broadRadius{InRadius + BroadphasePadding};
+            if ((planeDistance * planeDistance) > (broadRadius * broadRadius * areaSquared))
             {
                 return false;
             }
@@ -1023,6 +1118,12 @@ namespace Cbl::Host::Geometry
                                                          const Vec3d& InTo,
                                                          double InRadius) noexcept
         {
+            // 细分回退会反复调用本函数；先在包围盒层面挡掉远处的三角形，
+            // 后面的平面求交与面内判断才是真正昂贵的那一段。
+            if (!AabbOverlaps(SweptSphereAabb(InFrom, InTo, InRadius), TriangleAabb(InTriangle)))
+            {
+                return SweepCandidate{};
+            }
             const Vec3d direction{Sub(InTo, InFrom)};
             const Vec3d UnitNormal{TriangleNormal(InTriangle)};
             if (!(LengthSquared(UnitNormal) > GeometryEpsilon))
@@ -1097,11 +1198,16 @@ namespace Cbl::Host::Geometry
                 }
             };
 
+            const Aabb3 swept{SweptSphereAabb(InFrom, InTo, InRadius)};
             if (InIncludeBoxes)
             {
                 for (std::uint32_t index = 0U; index < InWorld.BoxCount; ++index)
                 {
                     const RefBox& box{InWorld.Boxes[index]};
+                    if (!AabbOverlaps(swept, BoxAabb(box)))
+                    {
+                        continue;
+                    }
                     consider(SweepSphereBox(box, InFrom, InTo, InRadius), AttributesOf(box));
                 }
             }
@@ -1125,7 +1231,12 @@ namespace Cbl::Host::Geometry
             {
                 for (std::uint32_t index = 0U; index < InWorld.TriangleCount; ++index)
                 {
-                    consider(SweepSphereTriangle(InWorld.Triangles[index], InFrom, InTo, InRadius),
+                    const RefTriangle& triangle{InWorld.Triangles[index]};
+                    if (!AabbOverlaps(swept, TriangleAabb(triangle)))
+                    {
+                        continue;
+                    }
+                    consider(SweepSphereTriangle(triangle, InFrom, InTo, InRadius),
                              TriangleOwnerAttributes(InWorld, index));
                 }
             }
@@ -1480,6 +1591,7 @@ namespace Cbl::Host::Geometry
             const Vec3d from{ToVec(InBox.Center)};
             const Vec3d to{ToVec(InTo)};
             const Vec3d displacement{Sub(to, from)};
+            const Aabb3 swept{OrientedBoxSweptAabb(basis, from, to, half)};
 
             PrimitiveSweep best{};
             const auto consider = [&best](const SweepCandidate& InCandidate, const SurfaceAttributes& InSurface) -> void
@@ -1494,6 +1606,10 @@ namespace Cbl::Host::Geometry
             for (std::uint32_t index = 0U; index < InWorld.BoxCount; ++index)
             {
                 const RefBox& box{InWorld.Boxes[index]};
+                if (!AabbOverlaps(swept, BoxAabb(box)))
+                {
+                    continue;
+                }
                 consider(SweepOrientedBoxAabb(basis, from, displacement, half, ToVec(box.Min), ToVec(box.Max)),
                          AttributesOf(box));
             }
@@ -1504,6 +1620,10 @@ namespace Cbl::Host::Geometry
             for (std::uint32_t index = 0U; index < InWorld.TriangleCount; ++index)
             {
                 const RefTriangle& triangle{InWorld.Triangles[index]};
+                if (!AabbOverlaps(swept, TriangleAabb(triangle)))
+                {
+                    continue;
+                }
                 consider(SweepOrientedBoxTriangle(
                              basis, from, displacement, half, ToVec(triangle.A), ToVec(triangle.B), ToVec(triangle.C)),
                          TriangleOwnerAttributes(InWorld, index));
@@ -1733,10 +1853,15 @@ namespace Cbl::Host::Geometry
         }
         const Vec3d center{ToVec(InCenter)};
         const double radius{Meters(InRadius)};
+        const Aabb3 bounds{SweptSphereAabb(center, center, radius)};
         SphereOverlap overlap{};
         for (std::uint32_t index = 0U; index < InWorld.BoxCount; ++index)
         {
             const RefBox& box{InWorld.Boxes[index]};
+            if (!AabbOverlaps(bounds, BoxAabb(box)))
+            {
+                continue;
+            }
             if (SphereBoxOverlap(box, center, radius, overlap))
             {
                 PushContact(OutContacts,
@@ -1837,6 +1962,7 @@ namespace Cbl::Host::Geometry
         const RotationBasis basis{
             MakeRotationBasis(InBox.OrientationX, InBox.OrientationY, InBox.OrientationZ, InBox.OrientationW)};
         const Vec3d center{ToVec(InBox.Center)};
+        const Aabb3 bounds{OrientedBoxSweptAabb(basis, center, center, half)};
 
         // 盒在局部系里是 [-half, +half] 的轴对齐盒：静态球与胶囊采样都归约到它，复用球-盒重叠。
         RefBox localBox{};
@@ -1872,6 +1998,10 @@ namespace Cbl::Host::Geometry
         for (std::uint32_t index = 0U; index < InWorld.BoxCount; ++index)
         {
             const RefBox& box{InWorld.Boxes[index]};
+            if (!AabbOverlaps(bounds, BoxAabb(box)))
+            {
+                continue;
+            }
             if (OrientedBoxAabbOverlap(basis, center, half, ToVec(box.Min), ToVec(box.Max), overlap))
             {
                 PushContact(OutContacts,
@@ -1902,6 +2032,10 @@ namespace Cbl::Host::Geometry
         for (std::uint32_t index = 0U; index < InWorld.TriangleCount; ++index)
         {
             const RefTriangle& triangle{InWorld.Triangles[index]};
+            if (!AabbOverlaps(bounds, TriangleAabb(triangle)))
+            {
+                continue;
+            }
             if (OrientedBoxTriangleOverlap(
                     basis, center, half, ToVec(triangle.A), ToVec(triangle.B), ToVec(triangle.C), overlap))
             {

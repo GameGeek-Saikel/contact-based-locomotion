@@ -1,0 +1,767 @@
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file LabProbesContact.cpp
+ * @brief 融合位移层的无窗口验收：接地门控、步幅独立、地形摩擦与脚滑。
+ *
+ * 四项判据直接对应融合 Demo 的需求：
+ *
+ * 1. **接地门控**：没有任何脚踩实时主动加速度必须为 0；走路时至少一只脚持续接地。
+ * 2. **步幅独立**：顶住墙时身体速度为 0，步幅参考仍须保持输入目标（否则腿停、动画退回 Idle）。
+ * 3. **地形摩擦**：同一冲刺输入下，沥青 / 湿草 / 沙地 / 冰面的位移必须严格递减。
+ * 4. **脚滑**：锁定种植脚相对世界锚点的滑移比，均值与 P95 都不超过 5%。
+ *
+ * 探针走的是与可视化完全相同的 \c TickLab 路径，不另写一套仿真。
+ */
+
+#include <AnimationLab/Lab/LabInternal.h>
+#include <AnimationLab/Lab/LabMetrics.h>
+#include <AnimationLab/Lab/LabProbes.h>
+
+#include <SDL3/SDL.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <vector>
+
+namespace Cbl::Demo::AnimationLab
+{
+    namespace
+    {
+        constexpr float ProbeDeltaSeconds{1.0F / 60.0F};
+
+        /** 摩擦 A/B 的巡航速度：从静止到这个速度所需的 tick 数直接反映 μ·g 的上界。 */
+        constexpr float CruiseSpeedMps{0.90F};
+
+        /** 一次脚本化行走的统计量。 */
+        struct ContactRunStats
+        {
+            float DistanceMeters{0.0F};
+            float TopSpeedMps{0.0F};
+            float MaxSlipRatio{0.0F};
+            float MeanSlipRatio{0.0F};
+            float P95SlipRatio{0.0F};
+            /** 累计口径：种植脚漂移 ÷ 身体位移。 */
+            float CumulativeSlipRatio{0.0F};
+            float SlipDistanceMeters{0.0F};
+            float BodyDistanceMeters{0.0F};
+            std::uint32_t Ticks{0U};
+            std::uint32_t SupportedTicks{0U};
+            std::uint32_t UnsupportedTicks{0U};
+            /** 无接地却产生了主动加速度的 tick 数；必须为 0。 */
+            std::uint32_t GateViolations{0U};
+            /** 单脚支撑的 tick 数（摆动脚不承担推进的结构性证据）。 */
+            std::uint32_t SingleSupportTicks{0U};
+            std::uint32_t BothSupportTicks{0U};
+            /** 从静止到首次达到 0.9 m/s 的 tick 数；未达到时为 0。 */
+            std::uint32_t TicksToCruise{0U};
+            /** 本次运行结束时的水平速度，单位 m/s。 */
+            float FinalSpeedMps{0.0F};
+            /** 驱动脚锚点漂移的峰值，单位 m（抓“整只脚被拖走”的硬伤）。 */
+            float MaxDriftMeters{0.0F};
+            /** §13.6 的脚滑比（代码累计位移 / 动画距离累计推进），最后一个闭合窗口。 */
+            float DistanceSlipRatio{1.0F};
+            std::uint32_t SlipAlarmWindows{0U};
+            /** 打滑/阻力比例与两段前摇的峰值（宏观腿速与手感证据）。 */
+            float MaxSlipFraction{0.0F};
+            float MaxResistanceFraction{0.0F};
+            float ContactLagSeconds{0.0F};
+            float WindupSeconds{0.0F};
+            /** 发力模型给出的净推进加速度峰值 a_body = F_body / m；摩擦 A/B 的新判据。 */
+            float MaxPropulsionAccelMps2{0.0F};
+            /** 支撑脚鞋底的世界滑移峰值，单位 m/s（玩家看到的滑步；只诊断）。 */
+            float MaxFootWorldSlipMps{0.0F};
+            float MeanFootWorldSlipMps{0.0F};
+            float P95FootWorldSlipMps{0.0F};
+            /** 腿部质量：显示姿态单 tick 最大关节步长、种植脚世界速度、关节加速度峰值。 */
+            float MaxJointStepMeters{0.0F};
+            float MaxPlantedFootSpeedMps{0.0F};
+            float MaxDisplayJointAccelerationMps2{0.0F};
+            std::uint32_t ClampedFootTicks{0U};
+        };
+
+        /** @brief 把角色放到指定水平位置并让内核状态跟着落地。 */
+        void PlaceCharacter(LabApp& InOutApp, const Math::Vec3& InSpawn) noexcept
+        {
+            InOutApp.Movement = LabMoveState{};
+            InOutApp.Movement.Position = InSpawn;
+            ResetPivot(InOutApp);
+            SnapSpawnToGround(InOutApp);
+            (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, false));
+            InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+            InOutApp.Player.SetTime(0.0F);
+        }
+
+        /** @brief 按住给定按键跑若干 tick，采样接地门控、滑移与位移。 */
+        [[nodiscard]] ContactRunStats RunScripted(LabApp& InOutApp,
+                                                  const bool* InKeys,
+                                                  std::uint32_t InTicks,
+                                                  float InCameraYaw,
+                                                  float InAccelerationOverride = 0.0F) noexcept
+        {
+            ContactRunStats stats{};
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            camera.SetOrbitAngles(InCameraYaw, 0.28F);
+            const Math::Vec3 initialView{camera.GetForwardDirection()};
+            InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
+
+            const Math::Vec3 start{InOutApp.Movement.Position};
+            LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+            if (InAccelerationOverride > 0.0F)
+            {
+                // 摩擦 A/B 的请求必须**高于**地面能给的上限，μ 才会成为唯一边界：
+                // 请求 12 m/s² 时四种材质分别被 8.83 / 5.40 / 3.92 / 1.18 m/s² 截断。
+                // 这里同时关掉比例伺服（0 = 一 tick 追平），否则推力会随速度误差衰减，
+                // 量到的“最大推进”变成控制算法而不是材质牵引。
+                moveConfig.AccelerationMps2 = InAccelerationOverride;
+                moveConfig.VelocityResponseSeconds = 0.0F;
+            }
+            LabMotionMetrics metrics{};
+            std::vector<float> slips{};
+            slips.reserve(InTicks);
+            std::vector<float> footSlips{};
+            footSlips.reserve(InTicks);
+            double slipSum{0.0};
+            for (std::uint32_t tick{0U}; tick < InTicks; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, InKeys, ProbeDeltaSeconds, moveConfig);
+                const LabKernelState& kernel{InOutApp.Kernel};
+                stats.TopSpeedMps = std::max(stats.TopSpeedMps, kernel.LastSpeedMps);
+                stats.MaxDriftMeters = std::max(stats.MaxDriftMeters, kernel.MaxDriftMeters);
+                stats.MaxSlipFraction = std::max(stats.MaxSlipFraction, kernel.SlipFraction);
+                stats.MaxResistanceFraction = std::max(stats.MaxResistanceFraction, kernel.ResistanceFraction);
+                stats.ContactLagSeconds = std::max(stats.ContactLagSeconds, kernel.ContactLagSeconds);
+                stats.WindupSeconds = std::max(stats.WindupSeconds, kernel.WindupSeconds);
+                stats.MaxPropulsionAccelMps2 =
+                    std::max(stats.MaxPropulsionAccelMps2, static_cast<float>(kernel.PropulsionAccelMps2));
+                const float footSlip{std::fabs(kernel.FootWorldSlipMps)};
+                stats.MaxFootWorldSlipMps = std::max(stats.MaxFootWorldSlipMps, footSlip);
+                if (kernel.LastSpeedMps > 0.50F)
+                {
+                    footSlips.push_back(footSlip);
+                }
+                if ((stats.TicksToCruise == 0U) && (kernel.LastSpeedMps >= CruiseSpeedMps))
+                {
+                    stats.TicksToCruise = tick + 1U;
+                }
+                if (kernel.StanceFootCount == 0U)
+                {
+                    ++stats.UnsupportedTicks;
+                    if (kernel.AppliedAccelMps2 > 1.0e-6)
+                    {
+                        ++stats.GateViolations;
+                    }
+                }
+                else
+                {
+                    ++stats.SupportedTicks;
+                    if (kernel.StanceFootCount == 1U)
+                    {
+                        ++stats.SingleSupportTicks;
+                    }
+                    else
+                    {
+                        ++stats.BothSupportTicks;
+                    }
+                    // 只统计有种植脚时的滑移；换相帧由 SampleLabKernelContacts 归零。
+                    if (kernel.MaxSlipRatio > 0.0F)
+                    {
+                        slips.push_back(kernel.MaxSlipRatio);
+                        slipSum += static_cast<double>(kernel.MaxSlipRatio);
+                    }
+                    stats.MaxSlipRatio = std::max(stats.MaxSlipRatio, kernel.MaxSlipRatio);
+                }
+                metrics.Sample(InOutApp, ProbeDeltaSeconds);
+                ++stats.Ticks;
+            }
+            stats.MaxJointStepMeters = metrics.MaxJointStepMeters;
+            stats.MaxPlantedFootSpeedMps = metrics.MaxPlantedFootSpeedMps;
+            stats.MaxDisplayJointAccelerationMps2 = metrics.MaxDisplayJointAccelerationMps2;
+            stats.ClampedFootTicks = metrics.ClampedFootTicks;
+            stats.DistanceMeters = glm::length(
+                Math::Vec3{InOutApp.Movement.Position.x - start.x, 0.0F, InOutApp.Movement.Position.z - start.z});
+            stats.FinalSpeedMps =
+                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z});
+            const LabKernelState& kernel{InOutApp.Kernel};
+            stats.SlipDistanceMeters = static_cast<float>(kernel.SlipDistanceMeters);
+            stats.BodyDistanceMeters = static_cast<float>(kernel.BodyDistanceMeters);
+            stats.CumulativeSlipRatio = stats.SlipDistanceMeters / std::max(stats.BodyDistanceMeters, 0.10F);
+            stats.DistanceSlipRatio = static_cast<float>(kernel.DistanceSlipRatio);
+            stats.SlipAlarmWindows = kernel.SlipAlarmWindows;
+            if (!slips.empty())
+            {
+                stats.MeanSlipRatio = static_cast<float>(slipSum / static_cast<double>(slips.size()));
+                std::sort(slips.begin(), slips.end());
+                const std::size_t p95{std::min(slips.size() - 1U, (slips.size() * 95U) / 100U)};
+                stats.P95SlipRatio = slips[p95];
+            }
+            if (!footSlips.empty())
+            {
+                std::sort(footSlips.begin(), footSlips.end());
+                double sum{0.0};
+                for (const float value : footSlips)
+                {
+                    sum += static_cast<double>(value);
+                }
+                stats.MeanFootWorldSlipMps = static_cast<float>(sum / static_cast<double>(footSlips.size()));
+                const std::size_t p95{std::min(footSlips.size() - 1U, (footSlips.size() * 95U) / 100U)};
+                stats.P95FootWorldSlipMps = footSlips[p95];
+            }
+            return stats;
+        }
+
+        struct MaterialRun
+        {
+            const char* Name;
+            Math::Vec3 Spawn;
+        };
+    }  // namespace
+
+    [[nodiscard]] bool RunContactProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady)
+        {
+            std::printf("CONTACT_FAIL motion matching is not ready\n");
+            return false;
+        }
+        if (!IsLabKernelActive(InOutApp))
+        {
+            std::printf("CONTACT_FAIL kernel locomotion is not active (pass --contact / default mode)\n");
+            return false;
+        }
+        constexpr float CameraYaw{3.0F};
+        std::array<bool, SDL_SCANCODE_COUNT> walkKeys{};
+        walkKeys[SDL_SCANCODE_W] = true;
+
+        bool ok{true};
+
+        // ===== 1. 接地门控：起步阶段没有支撑就不许有主动加速度 =====
+        PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+        const ContactRunStats startRun{RunScripted(InOutApp, walkKeys.data(), 180U, CameraYaw)};
+        const bool gateOk{(startRun.GateViolations == 0U) && (startRun.SupportedTicks > 0U) &&
+                          (startRun.SingleSupportTicks > 0U)};
+        std::printf(
+            "CONTACT_GATE ticks=%u supported=%u unsupported=%u single=%u both=%u violations=%u top=%.2f ok=%u\n",
+            startRun.Ticks,
+            startRun.SupportedTicks,
+            startRun.UnsupportedTicks,
+            startRun.SingleSupportTicks,
+            startRun.BothSupportTicks,
+            startRun.GateViolations,
+            static_cast<double>(startRun.TopSpeedMps),
+            gateOk ? 1U : 0U);
+        ok = ok && gateOk;
+
+        // ===== 1b. 步幅速度独立于身体速度 =====
+        // 顶住墙时碰撞会把身体速度清零；步幅参考如果跟着身体速度回写，腿会停、动画退回
+        // Idle，玩家看到“贴墙原地踏步”。GaitSpeed 必须仍按输入包络积分。
+        // Full 场景的低墙在 z = -6（0.5 m 高，超过台阶高）；课程地形的墙在 z = -14。
+        const Math::Vec3 wallSpawn{(InOutApp.SceneKind == LabScene::Full) ? Math::Vec3{8.0F, 0.0F, -6.0F}
+                                                                          : Math::Vec3{8.0F, 0.0F, -14.0F}};
+        PlaceCharacter(InOutApp, wallSpawn);
+        const ContactRunStats wallRun{RunScripted(InOutApp, walkKeys.data(), 180U, CameraYaw)};
+        const bool gaitOk{(InOutApp.Movement.GaitSpeed > 0.70F) && (wallRun.DistanceMeters < 2.20F)};
+        std::printf("CONTACT_GAIT gait=%.2f body=%.2f blocked=%u distance=%.2f ok=%u\n",
+                    static_cast<double>(InOutApp.Movement.GaitSpeed),
+                    static_cast<double>(InOutApp.Kernel.LastSpeedMps),
+                    InOutApp.Movement.Blocked ? 1U : 0U,
+                    static_cast<double>(wallRun.DistanceMeters),
+                    gaitOk ? 1U : 0U);
+        ok = ok && gaitOk;
+
+        // ===== 2. 地形摩擦：Full 场景沿 Z 分带（沥青/湿草/沙地/冰面），x=24 避开障碍 =====
+        // 冲刺档的加速度上界就是 μ·g：μ = 0.90 / 0.55 / 0.40 / 0.12，位移必须单调递减。
+        constexpr std::array<MaterialRun, 4> materials{{
+            {"asphalt", Math::Vec3{24.0F, 0.0F, -20.0F}},
+            {"wetgrass", Math::Vec3{24.0F, 0.0F, -5.0F}},
+            {"sand", Math::Vec3{24.0F, 0.0F, 5.0F}},
+            {"ice", Math::Vec3{24.0F, 0.0F, 20.0F}},
+        }};
+        // 材质分带只存在于 Full 场景；其它场景跳过这一项，但仍打印跳过原因，
+        // 免得 CI 里“没跑”被读成“通过”。
+        std::array<std::uint32_t, 4> cruiseTicks{};
+        std::array<float, 4> distances{};
+        std::array<float, 4> propulsion{};
+        if (InOutApp.SceneKind == LabScene::Full)
+        {
+            for (std::size_t index{0U}; index < materials.size(); ++index)
+            {
+                PlaceCharacter(InOutApp, materials[index].Spawn);
+                const ContactRunStats run{RunScripted(InOutApp, walkKeys.data(), 120U, CameraYaw, 12.0F)};
+                cruiseTicks[index] = run.TicksToCruise;
+                distances[index] = run.DistanceMeters;
+                propulsion[index] = run.MaxPropulsionAccelMps2;
+                std::printf("CONTACT_FRICTION %s a_body=%.2f ticksToCruise=%u distance=%.3f top=%.2f\n",
+                            materials[index].Name,
+                            static_cast<double>(run.MaxPropulsionAccelMps2),
+                            run.TicksToCruise,
+                            static_cast<double>(run.DistanceMeters),
+                            static_cast<double>(run.TopSpeedMps));
+            }
+            // 判据改用**发力模型本身**：a_body = (T − R)/m 必须严格递减。
+            // 冰面 a_body 小、身体走不动是物理结果；用 tick 数会被 Motion Matching 的
+            // Idle 切换污染，量不到“力”，只能量到“动画有没有迈步”。
+            const bool frictionOk{(propulsion[0] > propulsion[1]) && (propulsion[1] > propulsion[2]) &&
+                                  (propulsion[2] > propulsion[3]) && (propulsion[3] > 0.0F)};
+            std::printf("CONTACT_FRICTION_ORDER asphalt=%.2f wetgrass=%.2f sand=%.2f ice=%.2f ok=%u\n",
+                        static_cast<double>(propulsion[0]),
+                        static_cast<double>(propulsion[1]),
+                        static_cast<double>(propulsion[2]),
+                        static_cast<double>(propulsion[3]),
+                        frictionOk ? 1U : 0U);
+            ok = ok && frictionOk;
+        }
+        else
+        {
+            std::printf("CONTACT_FRICTION_SKIPPED scene=%s (run --scene full for the material A/B)\n",
+                        ToString(InOutApp.SceneKind));
+        }
+
+        // ===== 2b. 停车：松键后必须停下来，不能因为“传送带”摩擦变成永久滑行 =====
+        // 松键后动画还要走完一个收步（距离匹配让脚继续按身体速度迈步），因此滑行量是
+        // **一步**的量级，不是刹车的 7 cm。判据只守住两件事：最终速度归零、滑行不超过
+        // 一个步幅（1.2 m）；否则就是表面速度把摩擦整体旁路了。
+        PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+        (void)RunScripted(InOutApp, walkKeys.data(), 120U, CameraYaw);
+        {
+            std::array<bool, SDL_SCANCODE_COUNT> idleKeys{};
+            const ContactRunStats stop{RunScripted(InOutApp, idleKeys.data(), 90U, CameraYaw)};
+            const bool stopOk{(stop.FinalSpeedMps < 0.10F) && (stop.DistanceMeters < 1.20F)};
+            std::printf("CONTACT_STOP final=%.3f slide=%.3f ok=%u\n",
+                        static_cast<double>(stop.FinalSpeedMps),
+                        static_cast<double>(stop.DistanceMeters),
+                        stopOk ? 1U : 0U);
+            ok = ok && stopOk;
+        }
+
+        // ===== 3. 脚滑：平地 / 课程地形各走 5 s =====
+        // 课程地形默认从出生点直走，会经过低障碍与墙；只统计种植脚，撞墙的 tick 没有位移、
+        // 也不产生锚点漂移。场景由 --scene 选择，CTest 分别跑 flat 与 course 两档。
+        // Full 场景的 (0,0) 正对一块 0.25 m 的低障碍；滑移段改在无障碍的沥青区，
+        // 否则量到的是“撞台阶”，不是走路。
+        const Math::Vec3 slipSpawn{(InOutApp.SceneKind == LabScene::Full) ? Math::Vec3{24.0F, 0.0F, -20.0F}
+                                                                          : Math::Vec3{0.0F, 0.0F, 0.0F}};
+        PlaceCharacter(InOutApp, slipSpawn);
+        const ContactRunStats slipRun{RunScripted(InOutApp, walkKeys.data(), 300U, CameraYaw)};
+        // 门禁：规范 §13.6 的**代码累计位移 / 动画距离累计推进**，每个 1 s 窗口比较，
+        // 比值必须落在 1 ± 5%。锚点漂移只作为诊断（它会被脚掌滚转污染）。
+        const bool slipOk{(std::fabs(static_cast<double>(slipRun.DistanceSlipRatio) - 1.0) <= 0.05) &&
+                          (slipRun.Ticks > 0U)};
+        std::printf("CONTACT_SLIP scene=%s ratio=%.3f alarms=%u (slip=%.3fm body=%.2fm) s=%.2f r=%.2f "
+                    "tcon=%.2f tramp=%.2f drift=%.3f fws=%.2f/%.2f/%.2f distance=%.2f legStep=%.3f plantedSpeed=%.2f "
+                    "displayAccel=%.1f clamp=%u ok=%u\n",
+                    ToString(InOutApp.SceneKind),
+                    static_cast<double>(slipRun.DistanceSlipRatio),
+                    slipRun.SlipAlarmWindows,
+                    static_cast<double>(slipRun.SlipDistanceMeters),
+                    static_cast<double>(slipRun.BodyDistanceMeters),
+                    static_cast<double>(slipRun.MaxSlipFraction),
+                    static_cast<double>(slipRun.MaxResistanceFraction),
+                    static_cast<double>(slipRun.ContactLagSeconds),
+                    static_cast<double>(slipRun.WindupSeconds),
+                    static_cast<double>(slipRun.MaxDriftMeters),
+                    static_cast<double>(slipRun.MeanFootWorldSlipMps),
+                    static_cast<double>(slipRun.P95FootWorldSlipMps),
+                    static_cast<double>(slipRun.MaxFootWorldSlipMps),
+                    static_cast<double>(slipRun.DistanceMeters),
+                    static_cast<double>(slipRun.MaxJointStepMeters),
+                    static_cast<double>(slipRun.MaxPlantedFootSpeedMps),
+                    static_cast<double>(slipRun.MaxDisplayJointAccelerationMps2),
+                    slipRun.ClampedFootTicks,
+                    slipOk ? 1U : 0U);
+        ok = ok && slipOk;
+
+        std::printf("%s\n", ok ? "CONTACT_OK" : "CONTACT_FAIL");
+        return ok;
+    }
+
+    namespace
+    {
+        /** @brief 单方向脚本运行的诊断读数：位移、支撑脚世界滑移与姿态抖动。 */
+        struct DirectionRunStats
+        {
+            float DistanceMeters{0.0F};
+            float FinalSpeedMps{0.0F};
+            /** 已踩实接触点（趾/跟）的世界水平速度；这就是玩家看到的滑步，单位 m/s。 */
+            float ContactPointSpeedMeanMps{0.0F};
+            /** 一次接触从落脚到离地的净水平漂移（米）；比重叠滚动更接近肉眼看到的滑步。 */
+            float PlantDriftMaxMeters{0.0F};
+            float PlantDriftMeanMeters{0.0F};
+            std::uint32_t PlantRuns{0U};
+            float ContactPointSpeedP95Mps{0.0F};
+            float ContactPointSpeedMaxMps{0.0F};
+            std::uint32_t ContactPointSamples{0U};
+            float MaxJointStepMeters{0.0F};
+            float MaxDisplayJointAccelerationMps2{0.0F};
+            float MaxPlantedFootSpeedMps{0.0F};
+            std::uint32_t ClipSwitches{0U};
+            std::uint32_t Transitions{0U};
+            std::uint32_t ClampedFootTicks{0U};
+            float BlendStepMeanRadians{0.0F};
+            float BlendStepMaxRadians{0.0F};
+            float BodyDirectionDegrees{0.0F};
+            float DistanceSlipRatio{1.0F};
+            std::uint32_t SlipAlarmWindows{0U};
+            float PlaybackAlign{1.0F};
+            float TimeScale{1.0F};
+            /** 身体水平速度的逐 tick 变化：内核接触力若把速度打成锯齿，播放率会跟着抖。 */
+            float BodySpeedStepMeanMps{0.0F};
+            float BodySpeedStepMaxMps{0.0F};
+            float BodySpeedMinMps{0.0F};
+            float BodySpeedMaxMps{0.0F};
+        };
+
+        /** @brief 按住指定方向键跑固定时长，采样支撑脚世界滑移与姿态抖动。 */
+        [[nodiscard]] DirectionRunStats RunDirectionScripted(LabApp& InOutApp,
+                                                             const bool* InKeys,
+                                                             std::uint32_t InWarmupTicks,
+                                                             std::uint32_t InSampleTicks,
+                                                             float InCameraYaw) noexcept
+        {
+            DirectionRunStats stats{};
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            camera.SetOrbitAngles(InCameraYaw, 0.28F);
+            camera.SetTarget({0.0F, 1.0F, 0.0F});
+            const Math::Vec3 initialView{camera.GetForwardDirection()};
+            InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
+            InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
+            InOutApp.Movement.ControlValid = true;
+            const Math::Vec3 start{InOutApp.Movement.Position};
+            const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+            LabMotionMetrics metrics{};
+            constexpr float DeltaSeconds{1.0F / 60.0F};
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            const Anim::Skeleton& skeleton{database.SkeletonData};
+
+            // 鞋底平面上的趾/跟两个真实接触点（与接地层同一套绑定姿势换算）。脚掌滚动
+            // 时 FootContactPoint 中点会自己移动，只有这两个点能回答“脚在地面上滑没滑”。
+            std::array<Anim::Vec3, Anim::MaxFeet> soleToeLocal{};
+            std::array<Anim::Vec3, Anim::MaxFeet> soleHeelLocal{};
+            std::array<bool, Anim::MaxFeet> soleFrameValid{};
+            for (std::uint32_t foot{0U}; (foot < skeleton.Feet.size()) && (foot < Anim::MaxFeet); ++foot)
+            {
+                const Anim::FootDefinition& definition{skeleton.Feet[foot]};
+                if ((definition.Ankle < 0) || (definition.Toe < 0) || (definition.Heel < 0))
+                {
+                    continue;
+                }
+                const Anim::Transform ankleBind{skeleton.GetBindGlobal(definition.Ankle)};
+                const Anim::Transform toeBind{skeleton.GetBindGlobal(definition.Toe)};
+                const Anim::Transform heelBind{skeleton.GetBindGlobal(definition.Heel)};
+                const float soleY{(0.5F * (toeBind.Translation.Y + heelBind.Translation.Y)) + definition.SoleOffset.Y};
+                const Anim::Quat inverseAnkle{Anim::Inverse(ankleBind.Rotation)};
+                soleToeLocal[foot] = Anim::Rotate(inverseAnkle,
+                                                  Anim::Vec3{toeBind.Translation.X, soleY, toeBind.Translation.Z} -
+                                                      ankleBind.Translation);
+                soleHeelLocal[foot] = Anim::Rotate(inverseAnkle,
+                                                   Anim::Vec3{heelBind.Translation.X, soleY, heelBind.Translation.Z} -
+                                                       ankleBind.Translation);
+                soleFrameValid[foot] = true;
+            }
+
+            // 逐脚“这一帧最低的鞋底接触点”状态：落脚锚点、连续帧数、上一帧世界位置。
+            std::array<std::array<Anim::Vec3, 2>, Anim::MaxFeet> plantStart{};
+            std::array<std::array<std::uint32_t, 2>, Anim::MaxFeet> plantTicks{};
+            std::array<std::uint32_t, Anim::MaxFeet> previousLowPoint{};
+            std::array<Anim::Vec3, Anim::MaxFeet> previousLowWorld{};
+            std::array<bool, Anim::MaxFeet> previousLowValid{};
+            std::vector<float> contactSpeeds{};
+            contactSpeeds.reserve(InSampleTicks);
+            float plantDriftSum{0.0F};
+            float blendStepSum{0.0F};
+            bool blendPreviousValid{false};
+            float blendPrevious{0.0F};
+            std::uint32_t previousClip{0xFFFFFFFFU};
+            float previousBodySpeed{0.0F};
+            bool previousBodySpeedValid{false};
+            float bodySpeedStepSum{0.0F};
+            std::uint32_t bodySpeedSamples{0U};
+            for (std::uint32_t tick{0U}; tick < (InWarmupTicks + InSampleTicks); ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, InKeys, DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+                // 预热也采样：显示关节加速度的第一次采样在建立速度基线；从预热后才开始
+                // 会把基线初始化读成数百 m/s² 的假抖动。预热末尾清一次统计，传送与
+                // Idle→Walk 起步都不会混进门禁。
+                metrics.Sample(InOutApp, DeltaSeconds);
+                if (tick < InWarmupTicks)
+                {
+                    if ((tick + 1U) == InWarmupTicks)
+                    {
+                        metrics.Reset();
+                    }
+                    continue;
+                }
+                const Anim::MotionReport& report{InOutApp.MotionReport};
+                if (report.TransitionStarted)
+                {
+                    ++stats.Transitions;
+                }
+                if ((report.SelectedClip != previousClip) && (previousClip != 0xFFFFFFFFU))
+                {
+                    ++stats.ClipSwitches;
+                }
+                previousClip = report.SelectedClip;
+                for (std::uint32_t foot{0U}; foot < InOutApp.GroundingDebug.FootCount; ++foot)
+                {
+                    if (HasFlag(InOutApp.GroundingDebug.Flags[foot], FootGroundingFlag::IkClamped) ||
+                        HasFlag(InOutApp.GroundingDebug.Flags[foot], FootGroundingFlag::Unreachable))
+                    {
+                        ++stats.ClampedFootTicks;
+                    }
+                }
+                const float bodySpeedNow{
+                    glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+                if (previousBodySpeedValid)
+                {
+                    const float step{std::fabs(bodySpeedNow - previousBodySpeed)};
+                    bodySpeedStepSum += step;
+                    stats.BodySpeedStepMaxMps = std::max(stats.BodySpeedStepMaxMps, step);
+                    ++bodySpeedSamples;
+                }
+                stats.BodySpeedMinMps =
+                    (stats.BodySpeedMinMps > 0.0F) ? std::min(stats.BodySpeedMinMps, bodySpeedNow) : bodySpeedNow;
+                stats.BodySpeedMaxMps = std::max(stats.BodySpeedMaxMps, bodySpeedNow);
+                previousBodySpeed = bodySpeedNow;
+                previousBodySpeedValid = true;
+                const float blend{InOutApp.MotionRuntime.GetLocomotionBlendAngle()};
+                if (blendPreviousValid)
+                {
+                    const float step{std::fabs(std::remainder(blend - blendPrevious, 6.2831853F))};
+                    blendStepSum += step;
+                    stats.BlendStepMaxRadians = std::max(stats.BlendStepMaxRadians, step);
+                }
+                blendPrevious = blend;
+                blendPreviousValid = true;
+
+                const Anim::Pose& pose{InOutApp.DisplayPose};
+                if (pose.Global.size() != skeleton.Joints.size())
+                {
+                    continue;
+                }
+                const Anim::Quat yaw{Anim::FromAxisAngle(Anim::UpAxis, InOutApp.Movement.Yaw)};
+                const Anim::Vec3 position{
+                    InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z};
+                for (std::uint32_t foot{0U}; (foot < skeleton.Feet.size()) && (foot < Anim::MaxFeet); ++foot)
+                {
+                    if (!soleFrameValid[foot])
+                    {
+                        continue;
+                    }
+                    const Anim::FootDefinition& definition{skeleton.Feet[foot]};
+                    const Anim::Vec3 ankle{pose.JointPosition(definition.Ankle)};
+                    const Anim::Quat ankleRotation{pose.Global[static_cast<std::size_t>(definition.Ankle)].Rotation};
+                    const std::array<Anim::Vec3, 2> localPoints{soleToeLocal[foot], soleHeelLocal[foot]};
+                    std::array<Anim::Vec3, 2> worldPoints{};
+                    std::array<bool, 2> touchingPoints{};
+                    for (std::uint32_t point{0U}; point < 2U; ++point)
+                    {
+                        const Anim::Vec3 contactModel{ankle + Anim::Rotate(ankleRotation, localPoints[point])};
+                        const Anim::Vec3 world{position + Anim::Rotate(yaw, contactModel)};
+                        const Scene::SurfaceHit ground{InOutApp.Scene.GetCollision().RaycastDown(
+                            Math::Vec3{world.X, world.Y + 0.5F, world.Z}, 1.5F)};
+                        const float groundY{ground.HasHit ? ground.Point.y : 0.0F};
+                        worldPoints[point] = world;
+                        touchingPoints[point] = (world.Y - groundY) <= 0.012F;
+                    }
+                    // 只看**这一帧真正最低**的那个接触点：脚掌滚动时趾/跟交替着地，
+                    // 把两个点混在一起会把脚绕踝的转动读成漂移。
+                    const std::uint32_t lowPoint{touchingPoints[0] ? 0U : 1U};
+                    const bool touching{touchingPoints[lowPoint]};
+                    if (touching && (!previousLowValid[foot] || (previousLowPoint[foot] != lowPoint)))
+                    {
+                        plantStart[foot][0] = worldPoints[lowPoint];
+                        plantTicks[foot][0] = 0U;
+                    }
+                    else if (touching)
+                    {
+                        ++plantTicks[foot][0];
+                    }
+                    else if (previousLowValid[foot] && (plantTicks[foot][0] >= 8U))
+                    {
+                        // 一次落脚到离地的净水平漂移：这才是肉眼可见的“脚被地面拖走”。
+                        const float driftX{previousLowWorld[foot].X - plantStart[foot][0].X};
+                        const float driftZ{previousLowWorld[foot].Z - plantStart[foot][0].Z};
+                        const float drift{std::sqrt((driftX * driftX) + (driftZ * driftZ))};
+                        plantDriftSum += drift;
+                        stats.PlantDriftMaxMeters = std::max(stats.PlantDriftMaxMeters, drift);
+                        ++stats.PlantRuns;
+                    }
+                    if (touching && previousLowValid[foot] && (previousLowPoint[foot] == lowPoint))
+                    {
+                        const float dx{worldPoints[lowPoint].X - previousLowWorld[foot].X};
+                        const float dz{worldPoints[lowPoint].Z - previousLowWorld[foot].Z};
+                        const float dy{worldPoints[lowPoint].Y - previousLowWorld[foot].Y};
+                        // 竖直速度大的帧是落地/离地，接触点在滚动，不算滑步。
+                        if ((std::fabs(dy) / DeltaSeconds) < 0.30F)
+                        {
+                            const float speed{std::sqrt((dx * dx) + (dz * dz)) / DeltaSeconds};
+                            contactSpeeds.push_back(speed);
+                            stats.ContactPointSpeedMeanMps += speed;
+                            stats.ContactPointSpeedMaxMps = std::max(stats.ContactPointSpeedMaxMps, speed);
+                            ++stats.ContactPointSamples;
+                        }
+                    }
+                    previousLowPoint[foot] = lowPoint;
+                    previousLowWorld[foot] = worldPoints[lowPoint];
+                    previousLowValid[foot] = touching;
+                }
+            }
+
+            stats.MaxJointStepMeters = metrics.MaxJointStepMeters;
+            stats.MaxPlantedFootSpeedMps = metrics.MaxPlantedFootSpeedMps;
+            stats.MaxDisplayJointAccelerationMps2 = metrics.MaxDisplayJointAccelerationMps2;
+            stats.ClampedFootTicks += metrics.ClampedFootTicks;
+            stats.DistanceMeters = glm::length(
+                Math::Vec3{InOutApp.Movement.Position.x - start.x, 0.0F, InOutApp.Movement.Position.z - start.z});
+            stats.FinalSpeedMps =
+                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z});
+            stats.DistanceSlipRatio = static_cast<float>(InOutApp.Kernel.DistanceSlipRatio);
+            stats.SlipAlarmWindows = InOutApp.Kernel.SlipAlarmWindows;
+            stats.PlaybackAlign = InOutApp.Kernel.PlaybackAlign;
+            stats.TimeScale = InOutApp.MotionQuery.TimeScale;
+            if (InSampleTicks > 0U)
+            {
+                stats.BlendStepMeanRadians = blendStepSum / static_cast<float>(InSampleTicks);
+            }
+            if (bodySpeedSamples > 0U)
+            {
+                stats.BodySpeedStepMeanMps = bodySpeedStepSum / static_cast<float>(bodySpeedSamples);
+            }
+            if (stats.PlantRuns > 0U)
+            {
+                stats.PlantDriftMeanMeters = plantDriftSum / static_cast<float>(stats.PlantRuns);
+            }
+            if (stats.ContactPointSamples > 0U)
+            {
+                stats.ContactPointSpeedMeanMps /= static_cast<float>(stats.ContactPointSamples);
+                std::sort(contactSpeeds.begin(), contactSpeeds.end());
+                const std::size_t p95{std::min(contactSpeeds.size() - 1U, (contactSpeeds.size() * 95U) / 100U)};
+                stats.ContactPointSpeedP95Mps = contactSpeeds[p95];
+            }
+            const Math::Vec3 forward{std::sin(InOutApp.Movement.Yaw), 0.0F, std::cos(InOutApp.Movement.Yaw)};
+            const Math::Vec3 right{-std::cos(InOutApp.Movement.Yaw), 0.0F, std::sin(InOutApp.Movement.Yaw)};
+            const Math::Vec3 left{-right.x, 0.0F, -right.z};
+            const Math::Vec3 velocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+            stats.BodyDirectionDegrees =
+                std::atan2(glm::dot(velocity, left), glm::dot(velocity, forward)) * 57.2957795F;
+            return stats;
+        }
+    }  // namespace
+
+    /**
+     * @brief 方向性融合位移门禁：W/A/S/D 与四个斜向逐向比较滑移、姿态抖动与方向。
+     *
+     * 融合档的既有门禁只按 W 标定。侧移/后退若与前进不在同一套播放率、接地与接触
+     * 表面速度上，表现就是“只有前进正常”；本探针把每个方向都变成可回归的读数。
+     */
+    [[nodiscard]] bool RunDirectionProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady)
+        {
+            std::printf("DIRECTION_FAIL motion matching is not ready\n");
+            return false;
+        }
+        if (!IsLabKernelActive(InOutApp))
+        {
+            std::printf("DIRECTION_FAIL kernel locomotion is not active (use the fused demo)\n");
+            return false;
+        }
+        struct DirectionSpec
+        {
+            const char* Name;
+            float ExpectedDegrees;
+            bool W;
+            bool A;
+            bool S;
+            bool D;
+        };
+        constexpr std::array<DirectionSpec, 8> Directions{{
+            {"W", 0.0F, true, false, false, false},
+            {"WA", 45.0F, true, true, false, false},
+            {"A", 90.0F, false, true, false, false},
+            {"SA", 135.0F, false, true, true, false},
+            {"S", 180.0F, false, false, true, false},
+            {"SD", -135.0F, false, false, true, true},
+            {"D", -90.0F, false, false, false, true},
+            {"WD", -45.0F, true, false, false, true},
+        }};
+        constexpr float CameraYaw{3.0F};
+        constexpr std::uint32_t WarmupTicks{40U};
+        constexpr std::uint32_t SampleTicks{180U};
+        bool ok{true};
+        for (const DirectionSpec& direction : Directions)
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            // PlaceCharacter 会 Restart 运行时（Config 被重置），连续层必须在每次重启后
+            // 重新配置；这里不打印，否则八个方向会把同一行状态打八遍。
+            (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_W] = direction.W;
+            keys[SDL_SCANCODE_A] = direction.A;
+            keys[SDL_SCANCODE_S] = direction.S;
+            keys[SDL_SCANCODE_D] = direction.D;
+            const DirectionRunStats stats{
+                RunDirectionScripted(InOutApp, keys.data(), WarmupTicks, SampleTicks, CameraYaw)};
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
+            const float directionError{
+                std::fabs(std::remainder(stats.BodyDirectionDegrees - direction.ExpectedDegrees, 360.0F))};
+            const bool directionOk{directionError < 15.0F};
+            const bool movementOk{stats.DistanceMeters > 1.20F};
+            const bool slideOk{stats.ContactPointSpeedMeanMps < 0.42F};
+            const bool jitterOk{(stats.MaxJointStepMeters < 0.12F) && (stats.MaxDisplayJointAccelerationMps2 < 350.0F)};
+            const bool stableOk{(stats.ClipSwitches == 0U) && (stats.Transitions == 0U)};
+            const bool slipOk{std::fabs(stats.DistanceSlipRatio - 1.0F) <= 0.13F};
+            // 接触样本太少时上面的均值/分位数没有统计意义，不能让探针“空过”。
+            const bool sampleOk{stats.ContactPointSamples >= 100U};
+            const bool directionPass{directionOk && movementOk && slideOk && jitterOk && stableOk && slipOk &&
+                                     sampleOk};
+            ok = ok && directionPass;
+            std::printf("DIRECTION dir=%s clip=%s dist=%.2f speed=%.2f dirDeg=%.0f slide=%.3f/%.3f/%.3f(%u) "
+                        "plantDrift=%.3f/%.3f(%u) bodyStep=%.3f/%.3f range=%.2f-%.2f "
+                        "jointStep=%.3f displayAccel=%.1f planted=%.2f slip=%.3f alarms=%u align=%.2f ts=%.2f "
+                        "blendStep=%.3f/%.3f switches=%u trans=%u clamp=%u ok=%u\n",
+                        direction.Name,
+                        (selected < database.Clips.size()) ? database.Clips[selected].Name.c_str() : "?",
+                        static_cast<double>(stats.DistanceMeters),
+                        static_cast<double>(stats.FinalSpeedMps),
+                        static_cast<double>(stats.BodyDirectionDegrees),
+                        static_cast<double>(stats.ContactPointSpeedMeanMps),
+                        static_cast<double>(stats.ContactPointSpeedP95Mps),
+                        static_cast<double>(stats.ContactPointSpeedMaxMps),
+                        stats.ContactPointSamples,
+                        static_cast<double>(stats.PlantDriftMaxMeters),
+                        static_cast<double>(stats.PlantDriftMeanMeters),
+                        stats.PlantRuns,
+                        static_cast<double>(stats.BodySpeedStepMeanMps),
+                        static_cast<double>(stats.BodySpeedStepMaxMps),
+                        static_cast<double>(stats.BodySpeedMinMps),
+                        static_cast<double>(stats.BodySpeedMaxMps),
+                        static_cast<double>(stats.MaxJointStepMeters),
+                        static_cast<double>(stats.MaxDisplayJointAccelerationMps2),
+                        static_cast<double>(stats.MaxPlantedFootSpeedMps),
+                        static_cast<double>(stats.DistanceSlipRatio),
+                        stats.SlipAlarmWindows,
+                        static_cast<double>(stats.PlaybackAlign),
+                        static_cast<double>(stats.TimeScale),
+                        static_cast<double>(stats.BlendStepMeanRadians * 57.2957795F),
+                        static_cast<double>(stats.BlendStepMaxRadians * 57.2957795F),
+                        stats.ClipSwitches,
+                        stats.Transitions,
+                        stats.ClampedFootTicks,
+                        directionPass ? 1U : 0U);
+        }
+        std::printf("%s\n", ok ? "DIRECTION_OK" : "DIRECTION_FAIL");
+        return ok;
+    }
+}  // namespace Cbl::Demo::AnimationLab

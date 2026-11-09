@@ -218,6 +218,8 @@ namespace Cbl::Anim
         // 会沿用上次的角，按 3–6.5 rad/s 转过去而不是立即对齐。
         LocomotionBlendAngle = 0.0F;
         LocomotionBlendAngleValid = false;
+        BlendFootSupport.fill(0.0F);
+        BlendFootSupportValid = false;
     }
 
     bool MotionRuntime::Restart(const RuntimeConfig& InConfig) noexcept
@@ -562,6 +564,17 @@ namespace Cbl::Anim
         const std::uint32_t previous{static_cast<std::uint32_t>((lower + 7U) % blend.DirectionsRadians.size())};
         const std::uint32_t next{static_cast<std::uint32_t>((lower + 2U) % blend.DirectionsRadians.size())};
 
+        const auto frameOfClip = [this, wrappedPhase](std::uint32_t InClipIndex) noexcept -> const MotionFrame*
+        {
+            const ClipInfo& clip{Database.Clips[InClipIndex]};
+            if (clip.FrameCount == 0U)
+            {
+                return nullptr;
+            }
+            const float position{wrappedPhase * static_cast<float>(clip.FrameCount)};
+            const std::uint32_t local{static_cast<std::uint32_t>(std::floor(position)) % clip.FrameCount};
+            return Database.GetFrame(clip.FirstFrame + local);
+        };
         const auto sampleClip = [this, wrappedPhase](std::uint32_t InClipIndex, Pose& OutSampled) noexcept
         {
             const ClipInfo& clip{Database.Clips[InClipIndex]};
@@ -619,6 +632,31 @@ namespace Cbl::Anim
                 OutPose.Local[joint] = Transform{};
             }
         }
+        // 逐脚支撑权重取同一组权重的加权和：纯方向锚点（t=0/1）精确回到该片段自己的
+        // 相位；中间角度是“显示姿态里这几条片段各贡献多少支撑”，报告不再沿用主帧。
+        BlendFootSupport.fill(0.0F);
+        const MotionFrame* supportFrames[4]{
+            frameOfClip(blend.ClipIndices[previous]),
+            frameOfClip(blend.ClipIndices[lower]),
+            frameOfClip(blend.ClipIndices[upper]),
+            frameOfClip(blend.ClipIndices[next]),
+        };
+        const float supportWeights[4]{weights.Previous, weights.Lower, weights.Upper, weights.Next};
+        for (std::uint32_t foot{0U}; foot < MaxFeet; ++foot)
+        {
+            float support{0.0F};
+            for (std::size_t index{0U}; index < 4U; ++index)
+            {
+                const MotionFrame* supportFrame{supportFrames[index]};
+                if ((supportFrame != nullptr) && (foot < supportFrame->FootCount) &&
+                    (supportFrame->Feet[foot].Phase == FootPhase::Support))
+                {
+                    support += supportWeights[index];
+                }
+            }
+            BlendFootSupport[foot] = Clamp(support, 0.0F, 1.0F);
+        }
+        BlendFootSupportValid = true;
         OutPose.ComputeGlobals(Database.SkeletonData);
         return OutPose.IsValid(Database.SkeletonData.Joints.size());
     }
@@ -850,11 +888,25 @@ namespace Cbl::Anim
         float playbackScale{1.0F};
         if (!switched)
         {
-            const float bodySpeed{Length(Vec3{InQuery.Velocity.X, 0.0F, InQuery.Velocity.Z})};
+            // 播放率用宿主的步幅参考（意图包络），没有时退回身体速度。接触驱动的身体
+            // 速度逐 tick 有纹波，直接拿它算播放率会让腿的步频跟着接触抖。
+            const float bodySpeed{(InQuery.PlaybackSpeedMps > 0.0F)
+                                      ? InQuery.PlaybackSpeedMps
+                                      : Length(Vec3{InQuery.Velocity.X, 0.0F, InQuery.Velocity.Z})};
             const float queryTimeScale{Clamp(InQuery.TimeScale, 0.1F, 10.0F)};
-            playbackScale =
-                RootMotionLedger::ComputePlaybackScale(bodySpeed, frame->AuthoredSpeedMps, DistanceMatchingConfig{}) *
-                queryTimeScale;
+            const DistanceMatchingConfig distanceConfig{};
+            // 距离匹配的钳位必须作用在**最终**播放率上。先在 body/authored 上钳位再乘
+            // TimeScale 会在“主片段与当前方向不一致”时截断：侧移/斜向的主片段可能
+            // 仍是 Walk_Fwd（1.07），body 0.58 时 body/authored 只有 0.54，但反向的
+            // 情况（主片段 0.58、斜向 body 1.07）会撞到 1.5 上限，TimeScale 再乘也
+            // 补不回来，脚在斜向/后退步态里永远慢一截（实测 §13.6 比值 1.14–1.40）。
+            const auto playbackFor = [bodySpeed, queryTimeScale, &distanceConfig](const MotionFrame& InFrame) noexcept
+            {
+                const float distanceScale{(InFrame.AuthoredSpeedMps > 1.0e-3F) ? (bodySpeed / InFrame.AuthoredSpeedMps)
+                                                                               : 1.0F};
+                return Clamp(distanceScale * queryTimeScale, distanceConfig.MinScale, distanceConfig.MaxScale);
+            };
+            playbackScale = playbackFor(*frame);
             AdvanceFrame(delta, playbackScale);
             frame = CurrentFrame();
 
@@ -863,10 +915,7 @@ namespace Cbl::Anim
                 const MotionFrame* sourceFrame{Database.GetFrame(BlendSourceFrameIndex)};
                 if (sourceFrame != nullptr)
                 {
-                    const float sourceScale{RootMotionLedger::ComputePlaybackScale(
-                                                bodySpeed, sourceFrame->AuthoredSpeedMps, DistanceMatchingConfig{}) *
-                                            queryTimeScale};
-                    AdvanceFrameAt(BlendSourceFrameIndex, BlendSourceAlpha, delta, sourceScale);
+                    AdvanceFrameAt(BlendSourceFrameIndex, BlendSourceAlpha, delta, playbackFor(*sourceFrame));
                 }
             }
         }
@@ -881,6 +930,7 @@ namespace Cbl::Anim
         {
             return;
         }
+        BlendFootSupportValid = false;
         if (continuousBlend)
         {
             (void)BuildContinuousLocomotionPose(InQuery, WorkingPose);
@@ -1102,9 +1152,17 @@ namespace Cbl::Anim
             for (std::uint32_t foot{0U}; foot < footCount; ++foot)
             {
                 footReports[foot].Phase = frame->Feet[foot].Phase;
-                footReports[foot].LockPhase = FootLockPhase::Swing;
                 footReports[foot].Anchor = frame->Feet[foot].PositionLocal;
                 footReports[foot].PlantedPoint = frame->Feet[foot].PositionLocal;
+                if (BlendFootSupportValid && (foot < MaxFeet) && (foot < Database.SkeletonData.Feet.size()))
+                {
+                    // 连续方向层：相位与落点都取**显示的混合步态**，而不是主帧。
+                    footReports[foot].Phase = (BlendFootSupport[foot] >= 0.5F) ? FootPhase::Support : FootPhase::Swing;
+                    const Vec3 reference{FootReference(WorkingPose, Database.SkeletonData.Feet[foot])};
+                    footReports[foot].Anchor = reference;
+                    footReports[foot].PlantedPoint = reference;
+                }
+                footReports[foot].LockPhase = FootLockPhase::Swing;
             }
         }
 

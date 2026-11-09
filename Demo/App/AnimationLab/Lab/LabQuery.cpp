@@ -12,6 +12,8 @@
 
 #include <AnimationLab/Lab/LabInternal.h>
 
+#include <Animation/RootMotion.h>
+
 #include <glm/glm.hpp>
 
 #include <algorithm>
@@ -72,6 +74,13 @@ namespace Cbl::Demo::AnimationLab
                                 Anim::MotionQuery& OutQuery) noexcept
         {
             OutQuery.SupportCount = 0U;
+            // 融合档：支撑平面来自内核逐子体接触——脚真的踩到了什么，而不是脚附近有什么。
+            // 纯动画档仍用脚下射线，保持既有读数。
+            if (IsLabKernelActive(InApp))
+            {
+                BuildLabKernelSupportPlanes(InApp, OutQuery);
+                return;
+            }
             const Anim::Pose& pose{InApp.MotionRuntime.GetFinalPose()};
             const Anim::Skeleton& skeleton{InApp.MotionRuntime.GetDatabase().SkeletonData};
             if (!pose.IsValid(skeleton.Joints.size()))
@@ -147,7 +156,9 @@ namespace Cbl::Demo::AnimationLab
             // 但当前速度仍高，reach 取 max(target, current) 避免漏掉制动滑行距离。
             const bool sprintDemand{sprintActive || sprint.Intent};
             const float sprintSpeed{std::max(InConfig.Sprint.LoopSpeedMps, InConfig.MaxSpeedMps)};
-            const float targetMaxSpeed{sprintDemand ? sprintSpeed : InConfig.MaxSpeedMps};
+            // 目标速度已按当前动作/方向选定（侧移 0.58、正向 1.07、Jog 2.8）；预测用
+            // GaitTarget 而不是全局 MaxSpeed，否则侧移轨迹会按 1.1 m/s 外推而过冲。
+            const float targetMaxSpeed{std::max(InApp.Movement.GaitTarget, 0.10F)};
             const float reach{(database.TrajectoryTimes[Anim::TrajectorySampleCount - 1U] *
                                std::max(targetMaxSpeed, horizontalSpeed)) +
                               2.0F};
@@ -211,11 +222,9 @@ namespace Cbl::Demo::AnimationLab
             }
             prediction.AccelerationMps2 = sprintDemand ? sprintAccel : InConfig.AccelerationMps2;
             prediction.DecelerationMps2 = sprintDemand ? sprintAccel : InConfig.DecelerationMps2;
-            // 关闭 steering 时查询与控制器一样瞬间跟意图；冲刺与开启 steering 的移动
-            // 使用各自的角速度，让轨迹弯曲与身体/速度转向一致。
-            prediction.TurnRateRadPerSec =
-                sprintActive ? EvaluateRunTurnRate(InConfig, horizontalSpeed)
-                             : (InConfig.EnableVelocitySteering ? InConfig.MovingTurnRateRadPerSec : 1.0e6F);
+            // 普通移动的速度方向瞬间对齐 wish；冲刺仍按目标转弯半径限速，预测与
+            // 冲刺转向保持同一角速度。
+            prediction.TurnRateRadPerSec = sprintActive ? EvaluateRunTurnRate(InConfig, horizontalSpeed) : 1.0e6F;
             prediction.CharacterRadiusMeters = InConfig.RadiusMeters;
             prediction.CharacterHeightMeters = InConfig.HeightMeters;
             prediction.StepHeightMeters = InConfig.StepHeightMeters;
@@ -244,28 +253,67 @@ namespace Cbl::Demo::AnimationLab
         OutQuery.Tick = InApp.Tick;
         OutQuery.DeltaSeconds = InDeltaSeconds;
         OutQuery.Position = Anim::Vec3{InApp.Movement.Position.x, InApp.Movement.Position.y, InApp.Movement.Position.z};
-        OutQuery.Velocity = Anim::Vec3{InApp.Movement.Velocity.x, InApp.Movement.Velocity.y, InApp.Movement.Velocity.z};
+        // 查询速度用**真实身体速度**：冲刺、转身、反向探针都依赖它做距离匹配与片段选择；
+        // 用意图速度会让 Jog/转身在身体没跟上时选到 Idle，腿部动画直接崩。
+        const Math::Vec3 queryVelocity{InApp.Movement.Velocity};
+        OutQuery.Velocity = Anim::Vec3{queryVelocity.x, queryVelocity.y, queryVelocity.z};
         OutQuery.Yaw = InApp.Movement.Yaw;
         OutQuery.YawRate = InApp.Movement.YawRate;
         OutQuery.Mode = Anim::AuthorityMode::Blended;
-        OutQuery.Grounded = 1U;
+        // 融合档的接地判定来自内核接触：没有已确认的脚支撑就是空中，运行时据此关闭脚锁。
+        OutQuery.Grounded = IsLabKernelActive(InApp) ? ((InApp.Kernel.SupportedFootCount > 0U) ? 1U : 0U) : 1U;
         OutQuery.Gravity = 9.81F;
         OutQuery.TimeScale = 1.0F;
+        // 播放率走独立的步幅参考，而不是内核逐 tick 有接触纹波的身体速度：融合档
+        // 侧移实测身体速度在 0.54–0.63 m/s 之间跳，直接拿它算播放率会让腿的步频
+        // 跟着接触抖。搜索/方向混合仍用 Velocity。
+        OutQuery.PlaybackSpeedMps = InApp.Movement.GaitSpeed;
 
-        const float horizontalSpeed{
-            glm::length(Math::Vec3{InApp.Movement.Velocity.x, 0.0F, InApp.Movement.Velocity.z})};
+        const float horizontalSpeed{glm::length(Math::Vec3{queryVelocity.x, 0.0F, queryVelocity.z})};
         const LabSprintState& sprint{InApp.Movement.Sprint};
         const bool sprintActive{sprint.Active()};
         // 快速移动转身时加快步频：同样的身体角速度下支撑相更短，脚被身体拖着扫过的
         // 距离更小。只调播放率，位移仍由输入速度积分；RM 路径不调（根位移由片段给出，
         // 加速播放会连带改变实际位移）。Run 的播放率必须严格由速度/authoring speed
         // 决定，否则 Enter/Exit 的时长和位移会脱节。
-        const float turnDemand{std::min(
-            1.0F, std::fabs(InApp.Movement.YawRate) / std::max(InConfig.FastMovingTurnRateRadPerSec, 1.0e-3F))};
-        if (!InConfig.RootMotionDriven && !sprintActive && !sprint.Intent && (horizontalSpeed > 0.20F) &&
-            (turnDemand > 0.05F))
         {
-            OutQuery.TimeScale = 1.0F + (InConfig.MovingTurnCadenceGain * turnDemand);
+            const float turnDemand{std::min(
+                1.0F, std::fabs(InApp.Movement.YawRate) / std::max(InConfig.FastMovingTurnRateRadPerSec, 1.0e-3F))};
+            const bool turning{(horizontalSpeed > 0.20F) && (turnDemand > 0.05F)};
+            const float cadence{turning ? (1.0F + (InConfig.MovingTurnCadenceGain * turnDemand)) : 1.0F};
+
+            // 播放率 = 距离匹配（BasePlayback = bodySpeed / authored）× 转向步频。
+            // 意图播放率/承重脚对齐会在冲刺、转身、反向时选到 Idle 或让身体冲过头、停不下，
+            // 已撤回；脚滑留待 5.4b 的逐接触点锚点解决，不再用播放率补丁。
+            // 支撑表面已伺服到输入意图，播放率只影响脚的视觉行程，不再带偏身体。
+            // 高牵引（s < 0.15）、非冲刺时按承重脚把动画行程对齐到身体；冰/泥不补。
+            if (!InConfig.RootMotionDriven)
+            {
+                // 支撑脚行程对齐对所有步态都成立：authored 速度按“2 × 足部峰峰值 / 周期”
+                // 标定，支撑占空比大于 50% 的片段会被高估（前向实测 1.075 vs 0.94，
+                // 侧移 0.583 vs 0.52）。只在 >0.8 m/s 启用时，侧移与斜向永远拿不到修正，
+                // 身体相对脚必然前滑——这就是“只有前进正常”的直接来源。
+                const bool alignAllowed{!sprintActive && !sprint.Intent && (InApp.Movement.GaitTarget > 0.20F) &&
+                                        (InApp.Kernel.SlipFraction < 0.15F)};
+                // 上下界覆盖高估与低估两侧；正常收敛后应接近 1×。
+                const float playbackAlign{alignAllowed ? std::clamp(InApp.Kernel.PlaybackAlign, 0.80F, 1.35F) : 1.0F};
+                // 连续方向层保持主片段的相位，但播放率仍按**主片段**的 authoring speed 算。
+                // 侧移时主片段可能是 Walk_Fwd（1.07），而目标速度是 Walk_L 的 0.58，
+                // body/authored 会把动画压到 0.54×。用“主片段 authoring / 本动作目标速度”
+                // 抵消掉这层差异，让播放率回到 bodySpeed / GaitTarget。
+                float authoredScale{1.0F};
+                const std::uint32_t selected{InApp.MotionReport.SelectedClip};
+                const Anim::MotionDatabase& database{InApp.MotionRuntime.GetDatabase()};
+                if ((InApp.Movement.GaitTarget > 0.20F) && (selected < database.Clips.size()))
+                {
+                    const float primaryAuthored{database.Clips[selected].AuthoredSpeedMps};
+                    if (primaryAuthored > 0.05F)
+                    {
+                        authoredScale = primaryAuthored / InApp.Movement.GaitTarget;
+                    }
+                }
+                OutQuery.TimeScale = (turning ? cadence : 1.0F) * playbackAlign * authoredScale;
+            }
         }
         const bool stopping{!sprintActive && !InApp.Movement.HasMoveInput && !InApp.Movement.TurnActive &&
                             (InApp.Movement.TurnRequestTimer <= 0.0F) && (horizontalSpeed < 0.75F)};
@@ -622,8 +670,10 @@ namespace Cbl::Demo::AnimationLab
                 InOutApp.Player, InOutApp.Asset, InOutApp.MotionAssets, displayPose, InOutApp.JointMatrices))
         {
             InOutApp.MotionMatchingReady = false;
-            std::fprintf(stderr, "motion matching pose apply failed; falling back to state machine\n");
+            std::fprintf(stderr, "motion matching pose apply failed; animation updates stopped\n");
         }
+        // 接触与滑移读数：在最终显示姿态（含接地修正）之后采样，量的是玩家真正看到的脚。
+        SampleLabKernelContacts(InOutApp, InDeltaSeconds);
         // 阶段以实际播放的片段进度推进；这里 Player 已写入本 tick 的 clip/time。
         AdvanceSprintPhaseFromAnimation(InOutApp, InDeltaSeconds);
     }

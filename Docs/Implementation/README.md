@@ -9,7 +9,7 @@ Build\cbl.bat -Task all          # 配置 + 构建 + 测试（MSVC 门禁）
 Build\cbl.bat -Task gate         # clang-cl 严格告警门禁
 Build\cbl.bat -Task format -Fix  # 就地格式化
 Build\cbl.bat -Task lint         # 源码模式扫描
-Build\cbl.bat -Task run               # 构建并启动集成 Demo
+Build\cbl.bat -Task run               # 构建并启动融合 Demo（动画 Lab + CBL 内核）
 Build\cbl.bat -Task run -Mode physics --scenario walk
 Build\cbl.bat -Task run -Mode animation
 ~~~

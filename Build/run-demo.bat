@@ -9,11 +9,12 @@ rem
 rem @file run-demo.bat
 rem @brief Demo 启动器；不带参数时显示菜单。
 rem
-rem 一个二进制、三种模式，外加一个动画自检：
-rem   Build\run-demo.bat                    菜单
-rem   Build\run-demo.bat -Mode animation    纯动画 Lab
+rem 一个二进制；默认是融合 Demo（动画 Lab + CBL 内核），动画/物理 Lab 是子集：
+rem   Build\run-demo.bat                    菜单（默认融合档）
+rem   Build\run-demo.bat -Mode fused        融合 Demo：动画 Lab + 内核位移
+rem   Build\run-demo.bat -Mode animation    纯动画子集（输入积分位移）
 rem   Build\run-demo.bat -Mode physics -Headless --frames 600
-rem   Build\run-demo.bat -Check             动画自检：7 项探针 + 截图
+rem   Build\run-demo.bat -Check             探针自检：动画子集 + 融合位移门禁 + 截图
 rem 启动前会跑一次增量构建。
 
 setlocal EnableExtensions EnableDelayedExpansion
@@ -77,7 +78,7 @@ shift
 goto :parse
 :parsed
 
-if /i not "!MODE!"=="menu" if /i not "!MODE!"=="integrated" if /i not "!MODE!"=="animation" if /i not "!MODE!"=="physics" (
+if /i not "!MODE!"=="menu" if /i not "!MODE!"=="fused" if /i not "!MODE!"=="animation" if /i not "!MODE!"=="physics" (
     echo 未知的 Mode：!MODE!
     exit /b 2
 )
@@ -96,17 +97,17 @@ if /i "!MODE!"=="menu" if "!CHECK!"=="0" (
     echo.
     echo   CBL Demo 启动器
     echo   ----------------
-    echo    [1] 集成 Demo       物理 + 动画 + 协同桥（默认）
-    echo    [2] 纯动画 Lab      Motion Matching / 测试地形（墙·台阶·坡·高台）
+    echo    [1] 融合 Demo       动画 Lab + CBL 内核：接地门控 / 材质摩擦 / 滑移门禁（默认）
+    echo    [2] 纯动画 Lab      Motion Matching / 测试地形（输入积分位移）
     echo    [3] 纯物理 Lab      可视化：胶囊代理 + 接触求解
     echo    [4] 纯物理 CLI      headless：固定脚本 + StateHash
-    echo    [5] 动画自检        7 项探针 + 截图（不建窗口）
+    echo    [5] 探针自检        动画子集 + 融合位移门禁 + 截图（不建窗口）
     echo    [q] 退出
     echo.
     set "CHOICE="
     set /p "CHOICE=  请选择 [1]"
     if not defined CHOICE set "CHOICE=1"
-    if /i "!CHOICE!"=="1" set "MODE=integrated"
+    if /i "!CHOICE!"=="1" set "MODE=fused"
     if /i "!CHOICE!"=="2" set "MODE=animation"
     if /i "!CHOICE!"=="3" set "MODE=physics"
     if /i "!CHOICE!"=="4" (
@@ -144,11 +145,6 @@ if "!CHECK!"=="1" (
 rem ---- 启动 ------------------------------------------------------------
 set "ARGS=--mode !MODE!"
 if "!HEADLESS!"=="1" set "ARGS=!ARGS! --headless"
-if /i "!MODE!"=="integrated" (
-    set "ARGS=!ARGS! --mm"
-    echo !APPARGS! | findstr /C:"--no-mm" >nul
-    if errorlevel 1 set "ARGS=!ARGS! --camera-relative"
-)
 set "ARGS=!ARGS! !APPARGS!"
 
 if "!DETACHED!"=="1" (
@@ -167,21 +163,23 @@ set "RESULT_INDEX=0"
 set "CHECK_OUT=%TEMP%\cbl-anim-check-%RANDOM%-%RANDOM%.txt"
 
 call :CheckCase "Motion Matching 冒烟" "--mode animation --headless --frames !FRAMES!" "HEADLESS_OK" "mmReady=1"
-call :CheckCase "状态机回退" "--mode animation --headless --no-mm --frames !FRAMES!" "HEADLESS_OK" "mode=sm"
 call :CheckCase "8 向连续混合" "--mode animation --headless --native-8-probe --frames !FRAMES!" "NATIVE8_OK" ""
 call :CheckCase "转身探针" "--mode animation --headless --turn-probe --frames !FRAMES!" "TURN_PROBE_OK" ""
 if "!QUICK!"=="0" (
     call :CheckCase "过渡质量" "--mode animation --headless --transition-probe --frames !FRAMES!" "TRANSITION_OK" ""
-    call :CheckCase "猴子压力测试" "--mode animation --headless --monkey --seed 1 --mm --no-diagonal" "MONKEY_OK" ""
+    call :CheckCase "猴子压力测试" "--mode animation --headless --monkey --seed 1 --no-diagonal" "MONKEY_OK" ""
     call :CheckCase "地形探针" "--mode animation --headless --terrain-probe --scene course" "TERRAIN_PROBE OK" ""
 )
+rem 融合档门禁很便宜（每次约 1 s），不受 -Quick 影响。
+call :CheckCase "融合位移门禁" "--contact-probe --scene full" "CONTACT_OK" ""
+call :CheckCase "融合位移（课程地形）" "--contact-probe --scene course" "CONTACT_OK" ""
 
 if "!NOSHOT!"=="0" call :CheckScreenshot
 
 del "!CHECK_OUT!" >nul 2>&1
 
 echo.
-echo ===== 动画自检结果 =====
+echo ===== 探针自检结果 =====
 set "FAILED=0"
 set /a LAST=RESULT_INDEX-1
 for /l %%I in (0,1,!LAST!) do (
@@ -197,10 +195,10 @@ for /l %%I in (0,1,!LAST!) do (
 )
 echo.
 if !FAILED! GTR 0 (
-    echo 动画自检失败：!FAILED! 项未通过。
+    echo 探针自检失败：!FAILED! 项未通过。
     exit /b 1
 )
-echo 动画自检通过：!RESULT_INDEX! 项全部正常。
+echo 探针自检通过：!RESULT_INDEX! 项全部正常。
 exit /b 0
 
 rem ---- 子过程：跑一项探针并记录结果 ------------------------------------
@@ -222,7 +220,7 @@ if not "%CASE_REQ%"=="" (
 )
 rem 明细取最后一条诊断行；没有则退回最后一条非空输出。
 set "CASE_DETAIL="
-for /f "usebackq delims=" %%L in (`findstr /R /C:"^ANIM_HEADLESS" /C:"^MONKEY_" /C:"^NATIVE8" /C:"^TURN_" /C:"^TRANSITION_" /C:"^TERRAIN_" "!CHECK_OUT!"`) do set "CASE_DETAIL=%%L"
+for /f "usebackq delims=" %%L in (`findstr /R /C:"^ANIM_HEADLESS" /C:"^MONKEY_" /C:"^NATIVE8" /C:"^TURN_" /C:"^TRANSITION_" /C:"^TERRAIN_" /C:"^CONTACT_" "!CHECK_OUT!"`) do set "CASE_DETAIL=%%L"
 if not defined CASE_DETAIL (
     for /f "usebackq delims=" %%L in ("!CHECK_OUT!") do if not "%%L"=="" set "CASE_DETAIL=%%L"
 )

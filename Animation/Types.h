@@ -275,6 +275,15 @@ namespace Cbl::Anim
         std::uint32_t MaxCandidateFrameOffset{0xFFFFFFFFU};
         float Gravity{9.81F};
         float TimeScale{1.0F};
+        /**
+         * @brief 距离匹配使用的播放速度，单位 m/s；0 表示用 @c Velocity 的模长。
+         *
+         * 融合档的身体速度由接触冲量/摩擦积分，逐 tick 有接触纹波（实测侧移
+         * 0.54–0.63 m/s）。拿它算播放率会让腿的步频跟着接触抖；步幅参考
+         * @c LabMoveState::GaitSpeed 是独立积分出来的目标步频，播放率应该用它。
+         * 搜索/方向混合仍读 @c Velocity（玩家实际在往哪走）。
+         */
+        float PlaybackSpeedMps{0.0F};
         std::uint32_t Flags{0U};
     };
 

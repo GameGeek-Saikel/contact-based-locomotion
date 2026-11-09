@@ -414,6 +414,11 @@ namespace Cbl::Host::Backend
      *
      * 数组下标 = 子体序号 = 探针表下标；前 @ref Count 条有效。顺序与探针表**逐条对应**，
      * 不排序、不跳过：多足 / 其它 @c contactKind 只是这张表更长（规范 §9.2 "每个发力点一个检测体"）。
+     *
+     * 数据来源有两条：宿主向下的 @c sweepDown（量程 > 0 时的权威读数），以及同一帧的内核
+     * 接触。宿主把 @ref DemoHostCharacterConfig::SupportProbeRangeRaw 设为 0 时**只**用内核
+     * 接触（融合 Demo 走这条：每只脚只做一次接触查询），此时接地判定必须同时看
+     * @c KernelContacted —— @c HasSupport 回答的是"脚下有什么面"，不是"有没有踩到"。
      */
     struct DemoSubBodySupportTable
     {
@@ -580,6 +585,17 @@ namespace Cbl::Host::Backend
         std::int16_t OrientationZ{0};
 
         std::int16_t OrientationW{0};
+
+        /**
+         * @brief 该探针接触面的**附加表面速度**，内核系，1/2^16 m/s；零 = 静态地面。
+         *
+         * 用途：支撑脚在世界里不是静止的刚体接触点，而是随步态向后“走”的传送带。
+         * 宿主给出脚相对身体的运动速度（取反即表面速度），摩擦因此作用在**真实滑移**
+         * 上，而不是把整个身体当成在地面上滑动；脚与地面同步时摩擦为零，不同步时
+         * 摩擦按 μ·N 把身体拉回步幅。这是接触驱动位移（CBL）与刚性体摩擦模型之间的
+         * 唯一换算点，与移动平台的 @c ContactCold::SurfaceVelocity 同一语义。
+         */
+        HostGeometry::KernelSurfaceVelocity SurfaceVelocity{};
     };
 
     /**
@@ -680,6 +696,14 @@ namespace Cbl::Host::Backend
         /** 已仲裁的主动冲量（由意图与牵引混合算出），kg·m/s。 */
         Physics::ImpulseVector BaseImpulse{};
 
+        /**
+         * 逐探针主动冲量（规范 §4 步骤 5.4b）：与 @ref BaseImpulse 同总量，按接触点的
+         * 发力份额分配；求解层把每条冲量施加在对应探针的接触锚点上，产生主动力矩。
+         */
+        Contacts::ChannelImpulse ChannelImpulses[MaxDemoProbes]{};
+
+        std::uint32_t ChannelImpulseCount{0U};
+
         /** 本步的功率预算，单位 W。 */
         double PowerBudgetWatts{0.0};
 
@@ -704,6 +728,9 @@ namespace Cbl::Host::Backend
 
         /** 本步实际写入的接触数。 */
         std::uint32_t ContactCount{0U};
+
+        /** 5.4b 逐通道主动冲量绕质心的力矩（N·m）；无通道输入时为 0。 */
+        Physics::ImpulseVector ActiveTorque{};
 
         /** 本步容纳扫掠次数（内核账本口径：每条 Slide 命令一次；@c DisplacementLedger::SweepCount）。 */
         std::uint32_t SweepCount{0U};
@@ -766,8 +793,8 @@ namespace Cbl::Host::Backend
     /**
      * @brief 只有地面分区的便捷重载；转发到上面的完整版本（@p InBoxes 为空）。
      *
-     * 保留它是为了不打断只关心平地的调用方与测试；生产路径（@c Demo/Apps/Demo/Core/DemoRunner.cpp）
-     * 用的是完整版本，以免场景几何再次与物理世界脱节。
+     * 保留它是为了不打断只关心平地的调用方与测试；Demo 的生产路径用的是完整版本，
+     * 以免场景几何再次与物理世界脱节。
      */
     [[nodiscard]] HostGeometry::ReferenceWorld BuildDemoHostWorld(const DemoGroundRegion* InGrounds,
                                                                   std::size_t InGroundCount,
@@ -776,8 +803,8 @@ namespace Cbl::Host::Backend
     /**
      * @brief 一个足部子碰撞体的**装配输入**：由宿主从骨架 / 蒙皮网格拟合得到。
      *
-     * 它就是 @c Demo/Apps/Demo/Core/DemoRunner.cpp 的 @c FitFootBox 产物。把它做成公开的**纯数据**接口，
-     * 是为了让 Demo 与测试装配出**同一份** @c stand 形状组——此前 DemoRunner 内联装配、测试另抄一份
+     * 它就是 `Demo/Animation/FootProbeFit` 的拟合产物。把它做成公开的**纯数据**接口，
+     * 是为了让 Demo 与测试装配出**同一份** @c stand 形状组——此前宿主内联装配、测试另抄一份
      * 手写配置，两者已经漂移（测试锁的还是 Stage 5 之前的 3 个包含体），这正是 R7 / R8 无法自动化的
      * 直接原因（见 [Docs/ContractGaps.md](../../../Docs/ContractGaps.md) §6.2）。
      *
@@ -897,7 +924,7 @@ namespace Cbl::Host::Backend
      * @param InOutConfig 就地写 @c Probes / @c ProbeCount / @c Support.SkinWidth；其余字段不动。
      * @return 装配结果（计数与两层 skin）。
      *
-     * @note 这条函数只负责**装配**，不产生任何外观输出；DemoRunner 的验收打印在调用方完成。
+     * @note 这条函数只负责**装配**，不产生任何外观输出；验收打印在调用方完成。
      */
     [[nodiscard]] DemoStandAssembly BuildDemoStandProbes(const DemoStandAssemblyInput& InInput,
                                                          DemoHostCharacterConfig& InOutConfig) noexcept;

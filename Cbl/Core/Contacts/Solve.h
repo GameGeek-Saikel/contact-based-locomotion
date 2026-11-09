@@ -93,6 +93,28 @@ namespace Cbl::Kernel::Contacts
     static_assert(offsetof(ThrustLimit, MaxForceNewtons) == 8U, "字段偏移被冻结");
     static_assert(Math::IsPodContract<ThrustLimit>(), "执行器上限必须可平凡复制且标准布局");
 
+    /**
+     * @brief 逐通道主动冲量（规范 §4 步骤 5.4b 的锚点驱动）。
+     *
+     * 每条通道对应一个接触探针；冲量施加在该探针的接触点（锚点）上，而不是质心。
+     * 因此主动通道会产生绕质心的力矩 @c Σ r_k × J_k，推腿转向由通道力差涌现（S4）。
+     * 线性部分仍汇总为 @c JActive 交给积分器；力矩写入 @c ContactWrench::TActive。
+     */
+    struct ChannelImpulse
+    {
+        /** 通道对应的探针下标（@ref ContactKey::ProbeIndex）。 */
+        std::uint32_t ProbeIndex{0U};
+
+        std::uint32_t Reserved0{0U};
+
+        /** 该通道的主动冲量，单位 kg·m/s；所有通道之和应等于 @c BaseImpulse。 */
+        Physics::ImpulseVector Impulse{};
+    };
+
+    static_assert(Math::HasSizeAndAlign<ChannelImpulse, 32U, 8U>(), "通道冲量必须是 32 字节，按 8 字节对齐");
+    static_assert(offsetof(ChannelImpulse, Impulse) == 8U, "字段偏移被冻结");
+    static_assert(Math::IsPodContract<ChannelImpulse>(), "通道冲量必须可平凡复制且标准布局");
+
     struct ContactSolveConfig
     {
         ContactBudgetConfig Budget{};
@@ -136,7 +158,8 @@ namespace Cbl::Kernel::Contacts
      * @brief 力旋量：合力 @c J 与绕质心的合力矩 @c T，**并区分主动 / 被动两通道**。
      *
      * @c J / @c T 是两通道之和；@c JActive 是角色授权发力（已投影），@c JPassive 是接触约束反力（未投影）。
-     * 主动冲量施加在质心，故 @c TActive 恒为 0。@c J 单位 kg·m/s，@c T 单位 N·m。
+     * 有逐通道输入（5.4b）时主动冲量施加在接触锚点，@c TActive = Σ r_k × J_k；否​则主动冲量
+     * 在质心施加，@c TActive = 0。@c J 单位 kg·m/s，@c T 单位 N·m。
      */
     struct ContactWrench
     {
@@ -149,7 +172,7 @@ namespace Cbl::Kernel::Contacts
         /** 主动通道合力（已投影），kg·m/s。 */
         Physics::ImpulseVector JActive{};
 
-        /** 主动通道力矩；主动冲量施加在质心，恒为 0。 */
+        /** 主动通道力矩；有逐通道输入时为 Σ r_k × J_k（5.4b），否则为 0。 */
         Physics::ImpulseVector TActive{};
 
         /** 被动通道合力（接触约束反力，未投影），kg·m/s。 */
@@ -329,6 +352,16 @@ namespace Cbl::Kernel::Contacts
     [[nodiscard]] ContactSolveResult SolveContacts(const ContactSolveInput& InInput) noexcept;
 
     /**
+     * @brief 带逐通道锚点驱动的求解（规范 §4 步骤 5.4b）。
+     *
+     * 每条通道的冲量施加在该探针的接触锚点上，产生 @c TActive = Σ r_k × J_k；所有通道之和
+     * 应等于 @c InSolve.BaseImpulse。@p InChannels 为空或计数为 0 时与两参重载逐位相同。
+     */
+    [[nodiscard]] ContactSolveResult SolveContacts(const ContactSolveInput& InInput,
+                                                   const ChannelImpulse* InChannels,
+                                                   std::uint32_t InChannelCount) noexcept;
+
+    /**
      * @brief 带接触的物理步：两通道冲量按**来源**分给积分器的两条通道，再交给不投影的 @c StepAuthorized。
      *
      * **空接触回归锁**：当快照为空或该 actor 没有接触时，**直接返回 @c Physics::Step(InStep)**，逐位相同。
@@ -344,4 +377,10 @@ namespace Cbl::Kernel::Contacts
      */
     [[nodiscard]] Physics::StepResult StepWithContacts(const Physics::StepInput& InStep,
                                                        const ContactSolveInput& InSolve) noexcept;
+
+    /** @brief 带逐通道锚点驱动的物理步；通道冲量只影响主动力矩，线性合冲量与两参重载相同。 */
+    [[nodiscard]] Physics::StepResult StepWithContacts(const Physics::StepInput& InStep,
+                                                       const ContactSolveInput& InSolve,
+                                                       const ChannelImpulse* InChannels,
+                                                       std::uint32_t InChannelCount) noexcept;
 }  // namespace Cbl::Kernel::Contacts

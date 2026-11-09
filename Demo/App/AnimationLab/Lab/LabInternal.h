@@ -78,8 +78,13 @@ namespace Cbl::Demo::AnimationLab
                        const Math::Vec3& InPreviousPosition,
                        float InDeltaSeconds) noexcept;
 
-    /** 输入积分 + 水平碰撞 + 地面吸附。 */
-    void StepMovement(LabMoveState& InOutState,
+    /**
+     * @brief 输入采样 → 位移权威分派。
+     *
+     * 融合档（\c IsLabKernelActive）把期望速度交给内核并回写状态；纯动画档沿用
+     * 输入积分 + 水平碰撞 + 地面吸附。两条路径的手感参数完全共用。
+     */
+    void StepMovement(LabApp& InOutApp,
                       const Scene::SceneCollision& InCollision,
                       const bool* InKeys,
                       float InDeltaSeconds,
@@ -88,25 +93,8 @@ namespace Cbl::Demo::AnimationLab
     /** 把出生点向下投射到地形表面。 */
     void SnapSpawnToGround(LabApp& InOutApp) noexcept;
 
-    /** 从主资产解析 Idle / 八向 Walk / Turn 片段。 */
+    /** 从主资产解析 Idle 与 Run/Jog 片段。 */
     [[nodiscard]] LabAnimationSet BuildAnimationSet(const Asset::GltfAsset& InAsset) noexcept;
-
-    /** 硬切换状态机的八向片段选择。 */
-    [[nodiscard]] std::int32_t SelectWalkClip(const LabAnimationSet& InSet,
-                                              const Math::Vec3& InVelocity,
-                                              float InYaw) noexcept;
-
-    /** 硬切片段并回到片段起点。 */
-    void SetClipHard(LabApp& InOutApp, std::int32_t InClip) noexcept;
-
-    /** 开始一次 Turn 片段播放；无效片段返回 false。 */
-    [[nodiscard]] bool StartTurn(LabApp& InOutApp, std::int32_t InClip, float InDeltaYaw) noexcept;
-
-    /** --no-mm 的硬切换状态机：Idle / 八向 Walk / Sprint / Turn90 / Turn180。 */
-    void StepAnimationState(LabApp& InOutApp,
-                            const Scene::Camera& InCamera,
-                            float InDeltaSeconds,
-                            const LabMoveConfig& InConfig) noexcept;
 
     // ===== 奔跑/冲刺步态 =====
 
@@ -135,7 +123,7 @@ namespace Cbl::Demo::AnimationLab
                             bool InWantsMove,
                             float InCurrentSpeedMps) noexcept;
 
-    /** 按当前播放片段推进 Enter/Exit 阶段；MM 与 --no-mm 每 tick 调用一次。 */
+    /** 按当前播放片段推进 Enter/Exit 阶段；Motion Matching 每 tick 调用一次。 */
     void AdvanceSprintPhaseFromAnimation(LabApp& InOutApp, float InDeltaSeconds) noexcept;
 
     /** @return 阶段应播放的片段；无对应片段返回 -1。 */

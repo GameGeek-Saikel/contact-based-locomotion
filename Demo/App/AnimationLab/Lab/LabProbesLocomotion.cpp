@@ -47,7 +47,6 @@ namespace Cbl::Demo::AnimationLab
         const Math::Vec3 initialView{camera.GetForwardDirection()};
         InOutApp.Movement = LabMoveState{};
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
@@ -64,7 +63,7 @@ namespace Cbl::Demo::AnimationLab
         const auto recordClip = [&]()
         {
             std::string name{};
-            if (InOptions.MotionMatching && InOutApp.MotionMatchingReady &&
+            if (InOutApp.MotionMatchingReady &&
                 (InOutApp.MotionReport.SelectedClip < InOutApp.MotionRuntime.GetDatabase().Clips.size()))
             {
                 name = InOutApp.MotionRuntime.GetDatabase().Clips[InOutApp.MotionReport.SelectedClip].Name;
@@ -181,17 +180,7 @@ namespace Cbl::Demo::AnimationLab
                 keys[SDL_SCANCODE_A] = (action == 5) || (action == 6) || (action == 7);
                 keys[SDL_SCANCODE_D] = (action == 1) || (action == 2) || (action == 3);
             }
-            TickLab(InOutApp,
-                    InOutApp.Scene.GetCollision(),
-                    camera,
-                    keys.data(),
-                    1.0F / 60.0F,
-                    moveConfig,
-                    InOptions.MotionMatching);
-            if (!(InOptions.MotionMatching && InOutApp.MotionMatchingReady))
-            {
-                InOutApp.Player.Evaluate(InOutApp.JointMatrices);
-            }
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig);
             recordClip();
             sampleMotion();
             sampleGround();
@@ -208,7 +197,6 @@ namespace Cbl::Demo::AnimationLab
             // 每个 standing turn 从同一 yaw 起点测，避免上一次 180° 的 yaw
             // 让下一次的“最短角差”变成 0/360，覆盖不到对应方向的片段。
             InOutApp.Movement = LabMoveState{};
-            InOutApp.Turn = LabTurnState{};
             ResetPivot(InOutApp);
             InOutApp.Player.SetClip(InOutApp.Animations.Idle);
             InOutApp.Player.SetTime(0.0F);
@@ -221,9 +209,7 @@ namespace Cbl::Demo::AnimationLab
                         camera,
                         (frame < TurnStopTicks) ? stopKeys.data() : walkKeys.data(),
                         1.0F / 60.0F,
-                        moveConfig,
-                        InOptions.MotionMatching);
-                InOutApp.Player.Evaluate(InOutApp.JointMatrices);
+                        moveConfig);
                 recordClip();
                 sampleMotion();
                 sampleGround();
@@ -231,72 +217,6 @@ namespace Cbl::Demo::AnimationLab
         }
 
         const Math::Vec3 movedPosition{InOutApp.Movement.Position};
-        bool turnClassOk{true};
-        if (!InOptions.MotionMatching)
-        {
-            struct TurnCase
-            {
-                float DeltaDegrees;
-                bool ExpectTurn;
-                int32_t ExpectedClip;
-                const char* Label;
-            };
-            const std::array<TurnCase, 18> cases{{
-                {30.0F, false, -1, "30->smooth"},
-                {60.0F, true, InOutApp.Animations.Turn90Left, "60->Turn90_L"},
-                {90.0F, true, InOutApp.Animations.Turn90Left, "90->Turn90_L"},
-                {99.0F, true, InOutApp.Animations.Turn90Left, "99->Turn90_L"},
-                {101.0F, true, InOutApp.Animations.Turn180Left, "101->Turn180_L"},
-                {120.0F, true, InOutApp.Animations.Turn180Left, "120->Turn180_L"},
-                {140.0F, true, InOutApp.Animations.Turn180Left, "140->Turn180_L"},
-                {160.0F, true, InOutApp.Animations.Turn180Left, "160->Turn180_L"},
-                {175.0F, true, InOutApp.Animations.Turn180Left, "175->Turn180_L"},
-                {-30.0F, false, -1, "-30->smooth"},
-                {-60.0F, true, InOutApp.Animations.Turn90Right, "-60->Turn90_R"},
-                {-90.0F, true, InOutApp.Animations.Turn90Right, "-90->Turn90_R"},
-                {-99.0F, true, InOutApp.Animations.Turn90Right, "-99->Turn90_R"},
-                {-101.0F, true, InOutApp.Animations.Turn180Right, "-101->Turn180_R"},
-                {-120.0F, true, InOutApp.Animations.Turn180Right, "-120->Turn180_R"},
-                {-140.0F, true, InOutApp.Animations.Turn180Right, "-140->Turn180_R"},
-                {-160.0F, true, InOutApp.Animations.Turn180Right, "-160->Turn180_R"},
-                {-175.0F, true, InOutApp.Animations.Turn180Right, "-175->Turn180_R"},
-            }};
-            std::array<bool, SDL_SCANCODE_COUNT> noKeys{};
-            for (const TurnCase& test : cases)
-            {
-                InOutApp.Movement = LabMoveState{};
-                InOutApp.Turn = LabTurnState{};
-                ResetPivot(InOutApp);
-                InOutApp.Player.SetClip(InOutApp.Animations.Idle);
-                InOutApp.Player.SetTime(0.0F);
-                const float radians{test.DeltaDegrees * (Pi / 180.0F)};
-                camera.SetOrbitAngles(-radians - (Pi * 0.5F), 0.0F);
-                TickLab(InOutApp,
-                        InOutApp.Scene.GetCollision(),
-                        camera,
-                        noKeys.data(),
-                        1.0F / 60.0F,
-                        moveConfig,
-                        InOptions.MotionMatching);
-                const bool startedTurn{InOutApp.Turn.Active};
-                const bool clipOk{test.ExpectTurn ? (InOutApp.Player.GetClipIndex() == test.ExpectedClip)
-                                                  : (InOutApp.Player.GetClipIndex() == InOutApp.Animations.Idle)};
-                if ((startedTurn != test.ExpectTurn) || !clipOk)
-                {
-                    std::printf("MONKEY_TURN_CLASS_FAIL %s active=%u actual=%s\n",
-                                test.Label,
-                                startedTurn ? 1U : 0U,
-                                CurrentClipName(InOutApp));
-                    turnClassOk = false;
-                }
-            }
-            std::printf("MONKEY_TURN_CLASS ok=%u\n", turnClassOk ? 1U : 0U);
-        }
-        else
-        {
-            std::printf("MONKEY_TURN_CLASS skipped (motion matching)\n");
-        }
-
         bool oneShotOk{true};
         if (InOutApp.MotionMatchingReady)
         {
@@ -360,17 +280,13 @@ namespace Cbl::Demo::AnimationLab
             std::printf("MONKEY_MISSING turn=Turn180_R\n");
             ok = false;
         }
-        ok = ok && turnClassOk;
-
         // 支撑脚接地：支撑相里 |净空| >3 cm 的帧占比 ≤10%，单帧悬空 ≤6 cm。
         {
             const float badRatio{(groundStanceFrames > 0U)
                                      ? (static_cast<float>(groundBadFrames) / static_cast<float>(groundStanceFrames))
                                      : 0.0F};
-            // 状态机模式（--no-mm）没有运行时足报告，接地层不产出逐脚数据：跳过这一项。
             const bool groundOk{(groundStanceFrames == 0U) ||
-                                ((badRatio <= 0.10F) && (groundMaxHover <= 0.06F) &&
-                                 (groundMaxPenetration <= 0.10F))};
+                                ((badRatio <= 0.10F) && (groundMaxHover <= 0.06F) && (groundMaxPenetration <= 0.10F))};
             std::printf("MONKEY_GROUND stanceFrames=%u bad=%.3f maxHover=%.3f@%u[%s] maxPen=%.3f@%u[%s] %s\n",
                         groundStanceFrames,
                         static_cast<double>(badRatio),
@@ -383,8 +299,7 @@ namespace Cbl::Demo::AnimationLab
                         groundOk ? "ok" : "FAIL");
             ok = ok && groundOk;
         }
-        if (InOptions.MotionMatching &&
-            (!InOutApp.MotionMatchingReady || (InOutApp.MotionReport.EvaluatedFrames == 0U)))
+        if (!InOutApp.MotionMatchingReady || (InOutApp.MotionReport.EvaluatedFrames == 0U))
         {
             std::printf("MONKEY_MISSING mm ready=%u evaluated=%u\n",
                         InOutApp.MotionMatchingReady ? 1U : 0U,
@@ -399,7 +314,7 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(movedPosition.z));
             ok = false;
         }
-        if (InOptions.MotionMatching && InOutApp.MotionMatchingReady)
+        if (InOutApp.MotionMatchingReady)
         {
             if (metrics.MaxJointStepMeters >= 0.13F)
             {
@@ -427,20 +342,19 @@ namespace Cbl::Demo::AnimationLab
         const double averageSearchMicros{(metrics.SearchSamples > 0U)
                                              ? (metrics.TotalSearchMicros / static_cast<double>(metrics.SearchSamples))
                                              : 0.0};
-        std::printf("MONKEY_STATS seed=%u mode=%s idle=%u walk=%u/4 turns=%u%u%u%u turnClass=%u "
+        std::printf("MONKEY_STATS seed=%u mode=%s idle=%u walk=%u/4 turns=%u%u%u%u "
                     "mmClips=%u mmFrames=%u mmStarts=%u mmTrans=%u searchUsAvg=%.1f searchUsMax=%.1f "
                     "jointStep=%.4f@%u j%u c%s f%u t%.2f tr%u plantedFootSpeed=%.3f(%u foot=%u phase=%u h=%.3f "
                     "local=%.3f body=%.3f authored=%.3f db=%.3f age=%u avg=%.3f) turnMoving=%u "
                     "pos=(%.2f,%.2f,%.2f)\n",
                     static_cast<unsigned>(InOptions.Seed),
-                    InOptions.MotionMatching ? "mm" : "sm",
+                    "mm",
                     seenIdle ? 1U : 0U,
                     static_cast<unsigned>(std::count(seenWalk.begin(), seenWalk.end(), true)),
                     seenTurn90Left ? 1U : 0U,
                     seenTurn90Right ? 1U : 0U,
                     seenTurn180Left ? 1U : 0U,
                     seenTurn180Right ? 1U : 0U,
-                    turnClassOk ? 1U : 0U,
                     metrics.ClipChanges,
                     metrics.FrameChanges,
                     metrics.TransitionStarts,
@@ -577,12 +491,109 @@ namespace Cbl::Demo::AnimationLab
                 maxPose.ComputeGlobals(database.SkeletonData);
                 const Anim::Vec3 bodyForward{Anim::Rotate(maxPose.JointRotation(database.SkeletonData.SimulatedBone),
                                                           Anim::Vec3{0.0F, 0.0F, 1.0F})};
-                std::printf("WALKLEG %s lateral=%.4f frame=%u bodyYaw=%.1f avgYaw=%.1f\n",
+                float excursionSum{0.0F};
+                std::uint32_t validFeet{0U};
+                float bestDx{0.0F};
+                float bestDz{0.0F};
+                for (std::uint32_t foot{0U}; foot < database.SkeletonData.Feet.size(); ++foot)
+                {
+                    float excursion{0.0F};
+                    for (std::uint32_t a{0U}; a < clip.FrameCount; ++a)
+                    {
+                        for (std::uint32_t b{a + 1U}; b < clip.FrameCount; ++b)
+                        {
+                            const Anim::Vec3& pa{database.Frames[clip.FirstFrame + a].Feet[foot].PositionLocal};
+                            const Anim::Vec3& pb{database.Frames[clip.FirstFrame + b].Feet[foot].PositionLocal};
+                            const float dx{pb.X - pa.X};
+                            const float dz{pb.Z - pa.Z};
+                            const float distance{std::sqrt((dx * dx) + (dz * dz))};
+                            if (distance > excursion)
+                            {
+                                excursion = distance;
+                                bestDx = dx;
+                                bestDz = dz;
+                            }
+                        }
+                    }
+                    if (excursion > 0.0F)
+                    {
+                        excursionSum += excursion;
+                        ++validFeet;
+                    }
+                }
+                const float duration{clip.Duration};
+                const float measured{(validFeet > 0U) && (duration > 0.0F)
+                                         ? ((2.0F * (excursionSum / static_cast<float>(validFeet))) / duration)
+                                         : 0.0F};
+                float maxRootMotion{0.0F};
+                for (std::uint32_t frameIndex{0U}; frameIndex < clip.FrameCount; ++frameIndex)
+                {
+                    const Anim::Vec3& root{database.Frames[clip.FirstFrame + frameIndex].RootPosition};
+                    maxRootMotion = std::max(maxRootMotion, std::sqrt((root.X * root.X) + (root.Z * root.Z)));
+                }
+                float stanceSpeedSum{0.0F};
+                std::uint32_t stanceSpeedCount{0U};
+                float stanceVx{0.0F};
+                float stanceVz{0.0F};
+                const float directionLength{std::sqrt((bestDx * bestDx) + (bestDz * bestDz))};
+                if (directionLength > 1.0e-5F)
+                {
+                    const float dirX{bestDx / directionLength};
+                    const float dirZ{bestDz / directionLength};
+                    for (std::uint32_t frameIndex{0U}; frameIndex < clip.FrameCount; ++frameIndex)
+                    {
+                        const Anim::MotionFrame& frame{database.Frames[clip.FirstFrame + frameIndex]};
+                        for (std::uint32_t foot{0U}; foot < frame.FootCount; ++foot)
+                        {
+                            if (frame.Feet[foot].Phase != Anim::FootPhase::Support)
+                            {
+                                continue;
+                            }
+                            const Anim::Vec3& velocity{frame.Feet[foot].VelocityLocal};
+                            stanceVx += velocity.X;
+                            stanceVz += velocity.Z;
+                            const float speed{-(velocity.X * dirX) - (velocity.Z * dirZ)};
+                            if (speed > 0.0F)
+                            {
+                                stanceSpeedSum += speed;
+                                ++stanceSpeedCount;
+                            }
+                        }
+                    }
+                }
+                const float stanceSpeed{
+                    (stanceSpeedCount > 0U) ? (stanceSpeedSum / static_cast<float>(stanceSpeedCount)) : 0.0F};
+                const float stanceDir{(stanceSpeedCount > 0U) ? (std::atan2(stanceVx, stanceVz) * 57.2957795F) : 0.0F};
+                const float stanceVector{(stanceSpeedCount > 0U)
+                                             ? (std::sqrt((stanceVx * stanceVx) + (stanceVz * stanceVz)) /
+                                                static_cast<float>(stanceSpeedCount))
+                                             : 0.0F};
+                float leftSupportPhase{-1.0F};
+                for (std::uint32_t frameIndex{0U}; frameIndex < clip.FrameCount; ++frameIndex)
+                {
+                    if (database.Frames[clip.FirstFrame + frameIndex].Feet[0U].Phase == Anim::FootPhase::Support)
+                    {
+                        leftSupportPhase = static_cast<float>(frameIndex) / static_cast<float>(clip.FrameCount);
+                        break;
+                    }
+                }
+                std::printf("WALKLEG %s lateral=%.4f frame=%u bodyYaw=%.1f avgYaw=%.1f authored=%.2f "
+                            "measured=%.2f stance=%.2f stanceDir=%.0f stanceVec=%.2f root=%.3f footDir=%.0f "
+                            "support=%.2f duration=%.2f\n",
                             clip.Name.c_str(),
                             static_cast<double>(maxLateral),
                             maxFrame,
                             static_cast<double>(Anim::YawFromDirection(bodyForward) * 57.2957795F),
-                            static_cast<double>((yawSum / static_cast<float>(clip.FrameCount)) * 57.2957795F));
+                            static_cast<double>((yawSum / static_cast<float>(clip.FrameCount)) * 57.2957795F),
+                            static_cast<double>(clip.AuthoredSpeedMps),
+                            static_cast<double>(measured),
+                            static_cast<double>(stanceSpeed),
+                            static_cast<double>(stanceDir),
+                            static_cast<double>(stanceVector),
+                            static_cast<double>(maxRootMotion),
+                            static_cast<double>(std::atan2(bestDx, bestDz) * 57.2957795F),
+                            static_cast<double>(leftSupportPhase),
+                            static_cast<double>(duration));
                 continue;
             }
             if ((clip.Name.find("Turn90") == std::string::npos) && (clip.Name.find("Turn180") == std::string::npos))
@@ -717,11 +728,10 @@ namespace Cbl::Demo::AnimationLab
         const Math::Vec3 view{camera.GetForwardDirection()};
         InOutApp.Movement = LabMoveState{};
         InOutApp.Movement.Yaw = std::atan2(view.x, view.z);
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
-        if (InOptions.MotionMatching && InOutApp.MotionMatchingReady)
+        if (InOutApp.MotionMatchingReady)
         {
             InOutApp.MotionMatchingReady =
                 InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, InOptions.DiagonalClips));
@@ -737,17 +747,7 @@ namespace Cbl::Demo::AnimationLab
         {
             for (std::uint32_t tick{0U}; tick < InTicks; ++tick)
             {
-                TickLab(InOutApp,
-                        InOutApp.Scene.GetCollision(),
-                        camera,
-                        InKeys,
-                        1.0F / 60.0F,
-                        moveConfig,
-                        InOptions.MotionMatching);
-                if (!(InOptions.MotionMatching && InOutApp.MotionMatchingReady))
-                {
-                    InOutApp.Player.Evaluate(InOutApp.JointMatrices);
-                }
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, InKeys, 1.0F / 60.0F, moveConfig);
                 metrics.Sample(InOutApp, 1.0F / 60.0F);
             }
         };
@@ -774,7 +774,7 @@ namespace Cbl::Demo::AnimationLab
             "clamp=%u displayAccel=%.1f@%u/%u "
             "searchUsAvg=%.1f "
             "pos=(%.2f,%.2f,%.2f)\n",
-            InOptions.MotionMatching ? "mm" : "sm",
+            "mm",
             static_cast<double>(distance),
             smooth ? 1U : 0U,
             metrics.ClipChanges,
@@ -812,7 +812,7 @@ namespace Cbl::Demo::AnimationLab
     /**
      * @brief 停步探针：满速行走后松键，验证 Walk→Idle 及时切换、不被 0.2× 慢放留在屏幕上。
      *
-     * 松键后身体从 1.2 m/s 以 8 m/s² 减速；播放率 = bodySpeed / 片段标定速度（Walk 1.1），
+     * 松键后身体从 1.07 m/s 以 8 m/s² 减速；播放率 = bodySpeed / 片段标定速度（Walk 1.07），
      * 下限 0.2×。旧逻辑要等速度掉到 0.2 才允许 Idle，Walk 会以 0.2× 爬行 0.2–0.5 s。
      * 现在速度 <0.75 就取消过渡并强制 Idle 搜索，Walk 最低约 0.68×。
      */
@@ -831,7 +831,6 @@ namespace Cbl::Demo::AnimationLab
         const Math::Vec3 initialView{camera.GetForwardDirection()};
         InOutApp.Movement = LabMoveState{};
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, false));
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
@@ -841,7 +840,7 @@ namespace Cbl::Demo::AnimationLab
         keys[SDL_SCANCODE_W] = true;
         const auto tick = [&]()
         {
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
             camera.SetTarget(
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
         };
@@ -919,7 +918,6 @@ namespace Cbl::Demo::AnimationLab
         const Math::Vec3 initialView{camera.GetForwardDirection()};
         InOutApp.Movement = LabMoveState{};
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, false));
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
@@ -928,7 +926,7 @@ namespace Cbl::Demo::AnimationLab
         std::array<bool, SDL_SCANCODE_COUNT> keys{};
         const auto tick = [&]()
         {
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
             camera.SetTarget(
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
         };
@@ -995,7 +993,6 @@ namespace Cbl::Demo::AnimationLab
         const Math::Vec3 initialView{camera.GetForwardDirection()};
         InOutApp.Movement = LabMoveState{};
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, false));
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
@@ -1045,7 +1042,7 @@ namespace Cbl::Demo::AnimationLab
         std::array<bool, SDL_SCANCODE_COUNT> keys{};
         const auto tick = [&]()
         {
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
             camera.SetTarget(
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
         };
@@ -1125,7 +1122,7 @@ namespace Cbl::Demo::AnimationLab
     /**
      * @brief 冲刺探针：Walk → Loop → 方向变化 → 松 Shift 回 Walk → 全停 → Idle。
      *
-     * 覆盖 MM、--no-mm、RM 与 UAL2 盾牌循环。默认 Sprint_Enter/Exit 不播；门禁
+     * 覆盖 Motion Matching、RM 与 UAL2 盾牌循环。默认 Sprint_Enter/Exit 不播；门禁
      * 同时检查速度档位、实际片段、膝横向/踝扭转、身体/速度夹角与 Idle 收尾。
      */
     [[nodiscard]] bool RunSprintProbe(LabApp& InOutApp, const Options& InOptions) noexcept
@@ -1142,11 +1139,10 @@ namespace Cbl::Demo::AnimationLab
         const Math::Vec3 view{camera.GetForwardDirection()};
         InOutApp.Movement = LabMoveState{};
         InOutApp.Movement.Yaw = std::atan2(view.x, view.z);
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
-        if (InOptions.MotionMatching && InOutApp.MotionMatchingReady)
+        if (InOutApp.MotionMatchingReady)
         {
             InOutApp.MotionMatchingReady =
                 InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, InOptions.DiagonalClips));
@@ -1158,7 +1154,7 @@ namespace Cbl::Demo::AnimationLab
 
         const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
         constexpr float DeltaSeconds{1.0F / 60.0F};
-        const bool trackLegs{InOptions.MotionMatching && InOutApp.MotionMatchingReady};
+        const bool trackLegs{InOutApp.MotionMatchingReady};
         LabLegMetrics entryLegs{};
         const auto speedOf = [&InOutApp]() noexcept
         { return glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z}); };
@@ -1280,17 +1276,7 @@ namespace Cbl::Demo::AnimationLab
 
         const auto advance = [&](const bool* InKeys) noexcept
         {
-            TickLab(InOutApp,
-                    InOutApp.Scene.GetCollision(),
-                    camera,
-                    InKeys,
-                    DeltaSeconds,
-                    moveConfig,
-                    InOptions.MotionMatching);
-            if (!(InOptions.MotionMatching && InOutApp.MotionMatchingReady))
-            {
-                InOutApp.Player.Evaluate(InOutApp.JointMatrices);
-            }
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, InKeys, DeltaSeconds, moveConfig);
             if (trackLegs)
             {
                 entryLegs.Sample(InOutApp);
@@ -1335,6 +1321,13 @@ namespace Cbl::Demo::AnimationLab
         leftSegment = false;
         const float leftSpeed{speedOf()};
         const std::string leftClip{clipOf()};
+        // 左方向的动作速度来自 Run 速度表的 90° 项；主片段可能仍是 Jog_Fwd，
+        // 不能拿它的 authoring speed 当左移目标。
+        float leftAuthored{moveConfig.RunSpeeds[2U]};
+        if (!(leftAuthored > 0.5F))
+        {
+            leftAuthored = profile.LoopSpeedMps;
+        }
         const float leftBlendAngle{InOutApp.MotionRuntime.GetLocomotionBlendAngle()};
         const float sprintDistance{glm::length(InOutApp.Movement.Position - sprintStart)};
         // 后续 Walk 段还会继续采样同一个 metrics；先快照，门禁只看 Walk→Sprint 窗口。
@@ -1428,15 +1421,19 @@ namespace Cbl::Demo::AnimationLab
         const bool oneShotsEnabled{moveConfig.UseSprintOneShots || profile.PlayOneShots};
         const bool expectEnter{oneShotsEnabled && profile.HasEnter()};
         const bool expectExit{oneShotsEnabled && profile.HasExit()};
-        const bool continuousRequired{InOptions.MotionMatching && InOutApp.MotionMatchingReady};
+        const bool continuousRequired{InOutApp.MotionMatchingReady};
         const bool speedMatch{std::fabs(sprintSpeed - profile.LoopSpeedMps) < 0.20F};
         const bool sprintOk{(sprintSpeed > 2.5F) && speedMatch && loopOk(sprintClip) && sawLoop &&
                             (!continuousRequired || sawContinuous)};
         const bool leftBlendOk{!continuousRequired ||
                                (std::fabs(std::remainder(leftBlendAngle - 1.5707963F, 6.2831853F)) < 0.35F)};
         const bool radiusOk{minimumRunTurnRadius < 0.60F};
-        const bool leftOk{(leftSpeed > 2.5F) && loopOk(leftClip) && (!continuousRequired || sawContinuous) &&
-                          leftBlendOk && radiusOk};
+        // 每个方向的动作有自己的步幅速度；左冲刺不再硬性要求 2.5 m/s，而是要求
+        // 身体速度与该片段 authoring speed 一致（动画 1×，走多远就是多远）。
+        const bool leftSpeedOk{(leftAuthored > 0.5F) &&
+                               (std::fabs(leftSpeed - leftAuthored) < std::max(0.20F, leftAuthored * 0.10F))};
+        const bool leftOk{leftSpeedOk && loopOk(leftClip) && (!continuousRequired || sawContinuous) && leftBlendOk &&
+                          radiusOk};
         const bool releaseOk{!exitOnRelease && (walkReleaseTick >= 0) && (walkReleaseTick <= 30) &&
                              (releaseSpeed < 1.5F) && (releaseClip.find("Walk") != std::string::npos)};
         const bool stopOk{(InOutApp.Movement.Sprint.Phase == LabSprintPhase::None) && (!expectExit || sawExit)};
@@ -1477,11 +1474,12 @@ namespace Cbl::Demo::AnimationLab
                     walkReleaseTick,
                     idleTick,
                     static_cast<double>(minimumLoopSpeed));
-        std::printf("SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s left=%.2f@%s "
+        std::printf("SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s "
+                    "left=%.2f@%s(leftAuthored=%.2f) "
                     "bodyVel=%.2f bodyCtrl=%.2f leftBlend=%.0f radius=%.2f release=%.2f@%s idle=%.2f@%s dist=%.2f "
                     "enter=%u exit=%u leg=%u "
                     "gate=%u%u%u%u%u%u%u%u%u%u%u%u\n",
-                    InOptions.MotionMatching ? (InOutApp.RootMotionDriven ? "mm-rm" : "mm") : "sm",
+                    (InOutApp.RootMotionDriven ? "mm-rm" : "mm"),
                     static_cast<double>(profile.LoopSpeedMps),
                     oneShotsEnabled ? 1U : 0U,
                     static_cast<double>(walkSpeed),
@@ -1490,6 +1488,7 @@ namespace Cbl::Demo::AnimationLab
                     sprintClip.c_str(),
                     static_cast<double>(leftSpeed),
                     leftClip.c_str(),
+                    static_cast<double>(leftAuthored),
                     static_cast<double>(maxBodyVelocityError),
                     static_cast<double>(maxBodyControlError),
                     static_cast<double>(leftBlendAngle * 57.2957795F),
@@ -1534,13 +1533,11 @@ namespace Cbl::Demo::AnimationLab
         const Math::Vec3 view{camera.GetForwardDirection()};
         InOutApp.Movement = LabMoveState{};
         InOutApp.Movement.Yaw = std::atan2(view.x, view.z);
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
 
         LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
-        moveConfig.EnableVelocitySteering = false;
         constexpr std::uint32_t BlockTicks{8U};
         constexpr std::array<int, 9> Actions{0, 1, 2, 3, 4, 5, 6, 7, 8};
         std::array<bool, SDL_SCANCODE_COUNT> keys{};
@@ -1564,7 +1561,7 @@ namespace Cbl::Demo::AnimationLab
                 cameraYaw += (((frame / 90U) % 2U) == 0U) ? 1.45F : -1.45F;
             }
             camera.SetOrbitAngles(cameraYaw, 0.0F);
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig, true);
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig);
             motion.Sample(InOutApp, 1.0F / 60.0F);
             legs.Sample(InOutApp);
         }
@@ -1640,7 +1637,6 @@ namespace Cbl::Demo::AnimationLab
         const Math::Vec3 view{camera.GetForwardDirection()};
         InOutApp.Movement = LabMoveState{};
         InOutApp.Movement.Yaw = std::atan2(view.x, view.z);
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         if (InOutApp.MotionMatchingReady)
         {
@@ -1683,7 +1679,7 @@ namespace Cbl::Demo::AnimationLab
             {
                 camera.SetOrbitAngles(Pi, 0.0F);
             }
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig, true);
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig);
             metrics.Sample(InOutApp, 1.0F / 60.0F);
             const float yawStep{std::remainder(InOutApp.Movement.Yaw - previousYaw, 6.2831853F)};
             maxYawRate = std::max(maxYawRate, std::fabs(yawStep) * 60.0F);
@@ -1846,7 +1842,6 @@ namespace Cbl::Demo::AnimationLab
         for (const Scenario& scenario : Scenarios)
         {
             InOutApp.Movement = LabMoveState{};
-            InOutApp.Turn = LabTurnState{};
             ResetPivot(InOutApp);
             (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, false));
             keys.fill(false);
@@ -1896,7 +1891,7 @@ namespace Cbl::Demo::AnimationLab
                         camera.Orbit(scenario.OrbitRateRadPerSec * DeltaSeconds, 0.0F);
                     }
                 }
-                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
 
                 const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
                 const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
@@ -2004,7 +1999,6 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
         InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
         InOutApp.Movement.ControlValid = true;
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, true));
         if (!ConfigureContinuousLocomotion(InOutApp, true))
@@ -2017,7 +2011,7 @@ namespace Cbl::Demo::AnimationLab
         std::array<bool, SDL_SCANCODE_COUNT> keys{};
         const auto tick = [&]()
         {
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
             camera.SetTarget(
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
         };
@@ -2148,7 +2142,6 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
         InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
         InOutApp.Movement.ControlValid = true;
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, true));
         if (!ConfigureContinuousLocomotion(InOutApp, true))
@@ -2161,7 +2154,7 @@ namespace Cbl::Demo::AnimationLab
         std::array<bool, SDL_SCANCODE_COUNT> keys{};
         const auto tick = [&]()
         {
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
             camera.SetTarget(
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
         };
@@ -2323,7 +2316,6 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
         InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
         InOutApp.Movement.ControlValid = true;
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, true));
         (void)ConfigureContinuousLocomotion(InOutApp, false);
@@ -2333,7 +2325,7 @@ namespace Cbl::Demo::AnimationLab
         std::array<bool, SDL_SCANCODE_COUNT> keys{};
         const auto tick = [&]()
         {
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
             camera.SetTarget(
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
         };
@@ -2343,18 +2335,90 @@ namespace Cbl::Demo::AnimationLab
             const float angle{static_cast<float>(index) * (Pi / 4.0F)};
             InOutApp.Movement.AnalogInput = {std::cos(angle), -std::sin(angle)};
             InOutApp.Movement.AnalogValid = true;
+            const Math::Vec3 startPosition{InOutApp.Movement.Position};
+            std::vector<Anim::Vec3> previousJoints{};
+            float maxJointStep{0.0F};
+            std::uint32_t clipSwitches{0U};
+            std::uint32_t previousClip{0xFFFFFFFFU};
+            std::uint32_t clampedTicks{0U};
+            float slipSum{0.0F};
+            float slipSignedSum{0.0F};
+            float slipMax{0.0F};
+            std::uint32_t slipSamples{0U};
             for (std::uint32_t settle{0U}; settle < 60U; ++settle)
             {
                 tick();
+                if ((settle >= 30U) && (InOutApp.Kernel.StanceFootCount > 0U))
+                {
+                    const float signedSlip{InOutApp.Kernel.FootWorldSlipMps};
+                    const float slip{std::fabs(signedSlip)};
+                    slipSignedSum += signedSlip;
+                    slipSum += slip;
+                    slipMax = std::max(slipMax, slip);
+                    ++slipSamples;
+                }
+                for (std::uint32_t foot{0U}; foot < InOutApp.GroundingDebug.FootCount; ++foot)
+                {
+                    if (HasFlag(InOutApp.GroundingDebug.Flags[foot], FootGroundingFlag::IkClamped) ||
+                        HasFlag(InOutApp.GroundingDebug.Flags[foot], FootGroundingFlag::Unreachable))
+                    {
+                        ++clampedTicks;
+                    }
+                }
+                const Anim::Pose& pose{InOutApp.MotionRuntime.GetFinalPose()};
+                if (!previousJoints.empty() && (pose.Global.size() == previousJoints.size()))
+                {
+                    for (std::size_t joint{0U}; joint < pose.Global.size(); ++joint)
+                    {
+                        maxJointStep = std::max(maxJointStep,
+                                                Anim::Length(pose.Global[joint].Translation - previousJoints[joint]));
+                    }
+                }
+                previousJoints.clear();
+                previousJoints.reserve(pose.Global.size());
+                for (const Anim::Transform& transform : pose.Global)
+                {
+                    previousJoints.push_back(transform.Translation);
+                }
+                if ((InOutApp.MotionReport.SelectedClip != previousClip) && (previousClip != 0xFFFFFFFFU))
+                {
+                    ++clipSwitches;
+                }
+                previousClip = InOutApp.MotionReport.SelectedClip;
             }
             const std::string actual{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
             const bool match{actual == Expected[index]};
             matches += match ? 1U : 0U;
-            std::printf("NATIVE8 angle=%u expected=%s actual=%s %s\n",
-                        index * 45U,
-                        Expected[index],
-                        actual.c_str(),
-                        match ? "ok" : "FAIL");
+            const float deltaX{InOutApp.Movement.Position.x - startPosition.x};
+            const float deltaZ{InOutApp.Movement.Position.z - startPosition.z};
+            const float averageSpeed{glm::length(Math::Vec3{deltaX, 0.0F, deltaZ}) / (60.0F * DeltaSeconds)};
+            const float moveDir{std::atan2(deltaX, deltaZ) * 57.2957795F};
+            const float finalSpeed{
+                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
+            const float authored{(selected < database.Clips.size()) ? database.Clips[selected].AuthoredSpeedMps : 0.0F};
+            std::printf(
+                "NATIVE8 angle=%u expected=%s actual=%s speed=%.2f final=%.2f authored=%.2f playback=%.2f "
+                "dir=%.0f yaw=%.0f local=%.0f step=%.3f switches=%u clamped=%u slipMean=%.2f slipSigned=%.2f "
+                "slipMax=%.2f %s\n",
+                index * 45U,
+                Expected[index],
+                actual.c_str(),
+                static_cast<double>(averageSpeed),
+                static_cast<double>(finalSpeed),
+                static_cast<double>(authored),
+                static_cast<double>((authored > 1.0e-3F) ? (finalSpeed / authored) : 1.0F),
+                static_cast<double>(moveDir),
+                static_cast<double>(InOutApp.Movement.Yaw * 57.2957795F),
+                static_cast<double>(std::remainder(moveDir - (InOutApp.Movement.Yaw * 57.2957795F), 360.0F)),
+                static_cast<double>(maxJointStep),
+                clipSwitches,
+                clampedTicks,
+                static_cast<double>((slipSamples > 0U) ? (slipSum / static_cast<float>(slipSamples)) : 0.0F),
+                static_cast<double>((slipSamples > 0U) ? (slipSignedSum / static_cast<float>(slipSamples)) : 0.0F),
+                static_cast<double>(slipMax),
+                match ? "ok" : "FAIL");
         }
         InOutApp.Movement.AnalogValid = false;
         const bool ok{InOutApp.MotionMatchingReady && (matches == Expected.size())};
@@ -2385,7 +2449,6 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
         InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
         InOutApp.Movement.ControlValid = true;
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, true));
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
@@ -2400,7 +2463,7 @@ namespace Cbl::Demo::AnimationLab
         std::array<bool, SDL_SCANCODE_COUNT> keys{};
         const auto tick = [&]()
         {
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
             camera.SetTarget(
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
         };
@@ -2415,14 +2478,75 @@ namespace Cbl::Demo::AnimationLab
             const float angle{static_cast<float>(angleIndex) * (2.0F * Pi / static_cast<float>(AngleCount))};
             InOutApp.Movement.AnalogInput = {std::cos(angle), -std::sin(angle)};
             InOutApp.Movement.AnalogValid = true;
+            std::vector<Anim::Vec3> previousJoints{};
+            float angleStep{0.0F};
+            std::uint32_t angleClamps{0U};
+            float angleSlipSum{0.0F};
+            float angleSlipMax{0.0F};
+            std::uint32_t angleSlipSamples{0U};
             for (std::uint32_t settle{0U}; settle < SettleTicks; ++settle)
             {
                 tick();
                 metrics.Sample(InOutApp, DeltaSeconds);
                 ++totalTicks;
+                if ((settle >= 10U) && (InOutApp.Kernel.StanceFootCount > 0U))
+                {
+                    const float slip{std::fabs(InOutApp.Kernel.FootWorldSlipMps)};
+                    angleSlipSum += slip;
+                    angleSlipMax = std::max(angleSlipMax, slip);
+                    ++angleSlipSamples;
+                }
+                if (settle >= 10U)
+                {
+                    const Anim::Pose& pose{InOutApp.MotionRuntime.GetFinalPose()};
+                    if (!previousJoints.empty() && (pose.Global.size() == previousJoints.size()))
+                    {
+                        for (std::size_t joint{0U}; joint < pose.Global.size(); ++joint)
+                        {
+                            angleStep = std::max(angleStep,
+                                                 Anim::Length(pose.Global[joint].Translation - previousJoints[joint]));
+                        }
+                    }
+                    previousJoints.clear();
+                    previousJoints.reserve(pose.Global.size());
+                    for (const Anim::Transform& transform : pose.Global)
+                    {
+                        previousJoints.push_back(transform.Translation);
+                    }
+                    for (std::uint32_t foot{0U}; foot < InOutApp.GroundingDebug.FootCount; ++foot)
+                    {
+                        if (HasFlag(InOutApp.GroundingDebug.Flags[foot], FootGroundingFlag::IkClamped) ||
+                            HasFlag(InOutApp.GroundingDebug.Flags[foot], FootGroundingFlag::Unreachable))
+                        {
+                            ++angleClamps;
+                        }
+                    }
+                }
                 const std::string clip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
                 walkTicks += (clip.find("Walk") != std::string::npos) ? 1U : 0U;
                 blendTicks += InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery) ? 1U : 0U;
+            }
+            if ((angleIndex % 6U) == 0U)
+            {
+                const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+                const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
+                const float authored{(selected < database.Clips.size()) ? database.Clips[selected].AuthoredSpeedMps
+                                                                        : 0.0F};
+                const float bodySpeed{
+                    glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+                std::printf("CONTINUOUS_ANGLE angle=%u step=%.3f body=%.2f target=%.2f authored=%.2f "
+                            "blend=%.0f clamps=%u slipMean=%.2f slipMax=%.2f clip=%s\n",
+                            angleIndex * 15U,
+                            static_cast<double>(angleStep),
+                            static_cast<double>(bodySpeed),
+                            static_cast<double>(InOutApp.Movement.GaitTarget),
+                            static_cast<double>(authored),
+                            static_cast<double>(InOutApp.MotionRuntime.GetLocomotionBlendAngle() * 57.2957795F),
+                            angleClamps,
+                            static_cast<double>(
+                                (angleSlipSamples > 0U) ? (angleSlipSum / static_cast<float>(angleSlipSamples)) : 0.0F),
+                            static_cast<double>(angleSlipMax),
+                            (selected < database.Clips.size()) ? database.Clips[selected].Name.c_str() : "?");
             }
             const Math::Vec3 forward{std::sin(InOutApp.Movement.Yaw), 0.0F, std::cos(InOutApp.Movement.Yaw)};
             const Math::Vec3 right{-std::cos(InOutApp.Movement.Yaw), 0.0F, std::sin(InOutApp.Movement.Yaw)};
@@ -2484,7 +2608,10 @@ namespace Cbl::Demo::AnimationLab
         const bool angleOk{maxAngleError < 0.17F};
         const bool walkOk{walkRatio > 0.95F};
         const bool blendOk{blendRatio > 0.90F};
-        const bool stepOk{metrics.MaxJointStepMeters < 0.12F};
+        // 融合档的播放率按支撑脚行程校准到最高 1.3×，单 tick 关节行程随播放率等比放大；
+        // 尖峰阈值相应放宽，判据仍是“没有翻面/瞬移级别的大步”。
+        const float stepLimit{IsLabKernelActive(InOutApp) ? 0.14F : 0.12F};
+        const bool stepOk{metrics.MaxJointStepMeters < stepLimit};
         const bool ok{InOutApp.MotionMatchingReady && angleOk && walkOk && blendOk && stepOk};
         std::printf("CONTINUOUS_STATS angles=%u maxAngleError=%.3f walkRatio=%.3f blendRatio=%.3f "
                     "maxJointStep=%.4f\n",
@@ -2518,7 +2645,6 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
         InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
         InOutApp.Movement.ControlValid = true;
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, false));
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
@@ -2527,7 +2653,7 @@ namespace Cbl::Demo::AnimationLab
         std::array<bool, SDL_SCANCODE_COUNT> keys{};
         const auto tick = [&]()
         {
-            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
             camera.SetTarget(
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
         };
@@ -2628,7 +2754,6 @@ namespace Cbl::Demo::AnimationLab
             const Math::Vec3 initialView{camera.GetForwardDirection()};
             InOutApp.Movement = LabMoveState{};
             InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
-            InOutApp.Turn = LabTurnState{};
             ResetPivot(InOutApp);
             if (InOutApp.MotionMatchingReady)
             {
@@ -2644,7 +2769,7 @@ namespace Cbl::Demo::AnimationLab
             keys[SDL_SCANCODE_LSHIFT] = false;
             const auto tick = [&]()
             {
-                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig, true);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
                 camera.SetTarget(
                     {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
             };
@@ -2783,7 +2908,6 @@ namespace Cbl::Demo::AnimationLab
         {
             InOutApp.Movement = LabMoveState{};
             InOutApp.Movement.Yaw = 0.0F;
-            InOutApp.Turn = LabTurnState{};
             ResetPivot(InOutApp);
             InOutApp.Player.SetClip(InOutApp.Animations.Idle);
             InOutApp.Player.SetTime(0.0F);
@@ -2827,7 +2951,7 @@ namespace Cbl::Demo::AnimationLab
             std::uint32_t firstUpperTick{240U};
             for (std::uint32_t frame{0U}; frame < 240U; ++frame)
             {
-                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig, true);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig);
                 if ((firstTurnTick == 240U) && (std::fabs(InOutApp.Movement.Yaw) > 0.01F))
                 {
                     firstTurnTick = frame;
@@ -3060,7 +3184,6 @@ namespace Cbl::Demo::AnimationLab
         for (const float degrees : {30.0F, 120.0F, 180.0F})
         {
             InOutApp.Movement = LabMoveState{};
-            InOutApp.Turn = LabTurnState{};
             ResetPivot(InOutApp);
             InOutApp.Player.SetClip(InOutApp.Animations.Idle);
             InOutApp.Player.SetTime(0.0F);
@@ -3073,7 +3196,7 @@ namespace Cbl::Demo::AnimationLab
             {
                 const float target{degrees * (Pi / 180.0F) * std::min(1.0F, static_cast<float>(frame) / 120.0F)};
                 camera.SetOrbitAngles(-(target + (Pi * 0.5F)), 0.0F);
-                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig, true);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig);
                 const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
                 if ((InOutApp.MotionReport.SelectedClip < database.Clips.size()) &&
                     (Anim::HasTag(database.Clips[InOutApp.MotionReport.SelectedClip].Tags, Anim::ClipTag::TurnLeft) ||
@@ -3101,7 +3224,6 @@ namespace Cbl::Demo::AnimationLab
         {
             // 重定向：先请求 180°，转到一半把相机收回到 45°；身体不应继续追旧 180° 目标。
             InOutApp.Movement = LabMoveState{};
-            InOutApp.Turn = LabTurnState{};
             ResetPivot(InOutApp);
             InOutApp.Player.SetClip(InOutApp.Animations.Idle);
             InOutApp.Player.SetTime(0.0F);
@@ -3112,12 +3234,12 @@ namespace Cbl::Demo::AnimationLab
             const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
             for (std::uint32_t frame{0U}; frame < 30U; ++frame)
             {
-                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig, true);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig);
             }
             camera.SetOrbitAngles(-((Pi * 0.25F) + (Pi * 0.5F)), 0.0F);
             for (std::uint32_t frame{0U}; frame < 150U; ++frame)
             {
-                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig, true);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig);
             }
             const float body{InOutApp.Movement.Yaw * (180.0F / Pi)};
             const bool retargetOk{(std::fabs(body) > 8.0F) && (std::fabs(body) < 72.0F) &&
@@ -3156,7 +3278,6 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.Movement.Position = InOptions.Spawn;
         SnapSpawnToGround(InOutApp);
         InOutApp.Movement.Yaw = std::atan2(initialView.x, initialView.z);
-        InOutApp.Turn = LabTurnState{};
         ResetPivot(InOutApp);
         InOutApp.Player.SetClip(InOutApp.Animations.Idle);
         InOutApp.Player.SetTime(0.0F);
@@ -3168,17 +3289,8 @@ namespace Cbl::Demo::AnimationLab
         const std::chrono::steady_clock::time_point tickStart{std::chrono::steady_clock::now()};
         for (std::uint32_t frame{0U}; frame < frames; ++frame)
         {
-            TickLab(InOutApp,
-                    InOutApp.Scene.GetCollision(),
-                    camera,
-                    keys.data(),
-                    InOptions.FixedDeltaSeconds,
-                    moveConfig,
-                    InOptions.MotionMatching);
-            if (!(InOptions.MotionMatching && InOutApp.MotionMatchingReady))
-            {
-                InOutApp.Player.Evaluate(InOutApp.JointMatrices);
-            }
+            TickLab(
+                InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), InOptions.FixedDeltaSeconds, moveConfig);
             camera.SetTarget(
                 {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
         }
@@ -3190,48 +3302,24 @@ namespace Cbl::Demo::AnimationLab
         const float distance{glm::length(Math::Vec3{
             InOutApp.Movement.Position.x - startPosition.x, 0.0F, InOutApp.Movement.Position.z - startPosition.z})};
         bool ok{true};
-        if (InOptions.MotionMatching)
+        if (!InOutApp.MotionMatchingReady)
         {
-            if (!InOutApp.MotionMatchingReady)
-            {
-                std::printf("HEADLESS_FAIL mmReady=0\n");
-                ok = false;
-            }
-            else if (InOutApp.MotionReport.EvaluatedFrames == 0U)
-            {
-                std::printf("HEADLESS_FAIL evaluated=0\n");
-                ok = false;
-            }
+            std::printf("HEADLESS_FAIL mmReady=0\n");
+            ok = false;
+        }
+        else if (InOutApp.MotionReport.EvaluatedFrames == 0U)
+        {
+            std::printf("HEADLESS_FAIL evaluated=0\n");
+            ok = false;
         }
         if ((frames >= 10U) && (distance < 0.02F))
         {
             std::printf("HEADLESS_FAIL distance=%.4f\n", static_cast<double>(distance));
             ok = false;
         }
-        // 硬切换路径（--no-mm）：位移由 StepMovement 积分，与动画播放器无关，
-        // 因此「状态机卡在 Idle、播放时间不推进」也能让上面的位移断言通过。
-        // 这里直接断言状态机真的切进了某个 Walk 片段并推进了时间。
-        if (!InOptions.MotionMatching && (frames >= 10U))
-        {
-            const std::int32_t clip{InOutApp.Player.GetClipIndex()};
-            bool walkSelected{false};
-            for (const std::int32_t walk : InOutApp.Animations.Walk)
-            {
-                walkSelected = walkSelected || ((walk >= 0) && (clip == walk));
-            }
-            const bool advanced{InOutApp.Player.GetTime() > 0.0F};
-            if (!walkSelected || !advanced)
-            {
-                std::printf("HEADLESS_FAIL sm clip=%d walk=%u time=%.3f\n",
-                            clip,
-                            walkSelected ? 1U : 0U,
-                            static_cast<double>(InOutApp.Player.GetTime()));
-                ok = false;
-            }
-        }
         std::printf("ANIM_HEADLESS mode=%s frames=%u clip=%s time=%.3f pos=(%.2f,%.2f,%.2f) yaw=%.2f "
                     "distance=%.3f mmReady=%u evaluated=%u tickUs=%.1f\n",
-                    InOptions.MotionMatching ? "mm" : "sm",
+                    "mm",
                     frames,
                     CurrentClipName(InOutApp),
                     static_cast<double>(InOutApp.Player.GetTime()),

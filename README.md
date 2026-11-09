@@ -8,6 +8,8 @@ CBL is an engine-agnostic locomotion system for 3D games. It combines a determin
 
 The project targets responsive character movement on slopes, stairs, and uneven terrain while keeping replay, rollback, and host integration deterministic.
 
+The default demo is the **fused** build: the Animation Lab presentation and Motion Matching runtime on top of the CBL kernel. Body displacement is produced only by grounded feet, terrain material selects the friction budget, and a per-toe/heel contact set drives both the grounding gate and the foot-slip gate. The animation and physics labs are subsets of that same build (`--mode animation`, `--mode physics`).
+
 ## Design
 
 | Layer | Responsibility | Code |
@@ -15,8 +17,9 @@ The project targets responsive character movement on slopes, stairs, and uneven 
 | Kernel | Canonical state, authority, contact budget, friction, impulses, collide-and-slide | `Cbl/` |
 | Animation runtime | Motion Matching, inertialization, root motion, foot lock, ground rebase | `Animation/`; Demo adapter in `Demo/Animation` |
 | Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`, fixed tick, 1-tick latch | `Cbl/Core/Coupling` seed |
+| Fused demo | Contact-gated displacement, terrain friction, per-foot probes, slip gate | `Demo/App/AnimationLab/Lab/LabKernel.*` |
 
-The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact budgets with friction cones, energy projection, replay hashing, a C ABI, and an LDF data format. The animation runtime is built around a 57-feature (39 base + 18 environment) Motion Matching database, deterministic AABB search, inertialized transitions, two-bone foot locking, and an embed-then-lift ground rebase. Run the reference host with `--mm`. The coupling layer is specified as a contract, a scheduler, and a ledger.
+The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact budgets with friction cones, energy projection, replay hashing, a C ABI, and an LDF data format. The animation runtime is built around a 57-feature (39 base + 18 environment) Motion Matching database, deterministic AABB search, inertialized transitions, two-bone foot locking, and an embed-then-lift ground rebase. The reference host always runs Motion Matching. The coupling layer is specified as a contract, a scheduler, and a ledger.
 
 ## Kernel features
 
@@ -46,6 +49,22 @@ The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact bu
 - 1-tick latch, authority modes, residual ledger, and fallback paths.
 - Height request and pose adjustment split across body and pose spaces.
 
+## Contact-driven displacement
+
+The fused demo runs the kernel as the only writer of body position (spec §1, §9). Movement is **force-driven**: the leg pushes, the ground transmits, and the body accelerates only by what the contact can carry.
+
+1. **Surface data**: each material stores one **surface id**; a shared table holds three numbers per id — static friction μ_s, kinetic friction μ_k, and resistance ratio ρ. This follows the AAA pattern (Source `surfaceprop` + `surfaceproperties.txt`; UE Physical Material + `SurfaceType`).
+2. **Force split** (per contact point, share of N_k): `T = min(F_req, μ_s·N)` when the foot sticks, otherwise `T = μ_k·N` and the excess `F_slip = F_req − T` goes into the leg, not the body. `R = ρ·N` is the ground resistance. Only `F_body = max(0, T − R)` accelerates the body.
+3. **Stance gate**: only a kernel-confirmed foot whose animation frame marks support may carry force. A swing foot cannot push.
+4. **Playback**: the input sets the intended stride speed; clip playback is `gaitSpeed / authoredSpeed` and is modulated by the measured slip/resistance (`1 + 0.30·s − 0.35·r`, clamped 0.6–1.4). On ice the legs spin faster; in sand the legs slow down.
+5. **Braking** is a separate path: no active braking impulse, only the passive friction cone. The runtime foot lock is **off**; it only stretched the legs (285 m/s² display acceleration) without fixing the cause.
+6. **Per-channel anchor drive** (spec §4 5.4b): the active impulse is split by each probe's net force share and applied at its contact anchor; the kernel reports `TActive = Σ r×J` (0.05–0.92 N·m measured during acceleration). Yaw integration into the facing is not wired yet — the demo's yaw remains input-driven.
+7. **Slip health** (spec §13.6): code displacement / stance-foot animation travel, compared every 1 s, must stay within ±5%.
+
+Measured with `--contact-probe` (MSVC dev, 60 Hz): 0 active-impulse ticks without a support foot; net propulsion strictly ordered asphalt 7.06 > wetgrass 4.02 > sand 1.67 > ice 0.98 m/s²; the §13.6 ratio (denominator = stance-foot animation travel) is 1.000 with zero window alarms (per-direction probe: 0.967–1.112); the loaded foot's world slip (mean 0.11 m/s, P95 0.77–0.82) is reported as a diagnostic; stop slide about 11 cm. The animation side matches AnimLab: 8-way `maxAngleError` 0.047 (`CONTINUOUS_OK`), moving-turn `bodyVelAngle` 0.04, rapid reverse `pairError` 0.000. Tick cost: 30–34 µs flat, 95–105 µs on the course.
+
+Known limits: per-contact `J_k`/torque (spec §5.4b) is not implemented yet — the active impulse is still body-level, so push-leg turning does not emerge; run speed remains capped by the Jog clip's stance travel.
+
 ## Status
 
 | Area | State |
@@ -53,8 +72,9 @@ The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact bu
 | Kernel M0 | Complete; test suite and exit gate pass |
 | Kernel M1 host backend | Implemented in `Cbl/Host/Backend` |
 | Animation sampler | Implemented in `Demo/Animation/AnimationPlayer`; accepts external runtime poses |
-| Animation runtime | `Animation/` implemented: 57-feature MM, AABB, inertialization, foot lock, ground rebase, root ledger; `--mm` demo integration |
+| Animation runtime | `Animation/` implemented: 57-feature MM, AABB, inertialization, foot lock, ground rebase, root ledger; the Demo always runs MM |
 | Coupling contract | Design complete; `AnimGaitState` + 1-tick latch seed implemented |
+| Fused demonstration | Default demo: kernel-owned force-driven displacement, surface table (μ_s/μ_k/ρ), §13.6 slip ratio |
 
 ## Platforms
 
@@ -103,18 +123,18 @@ ctest --preset dev
 Double-click `Build\run-demo.bat` for a menu, or pick a mode directly:
 
 ~~~cmd
-Build\run-demo.bat                            # menu: integrated / animation / physics / check
-Build\run-demo.bat -Mode animation            # animation only
-Build\run-demo.bat -Mode physics              # physics only (window)
+Build\run-demo.bat                            # default: fused demo (animation + CBL kernel)
+Build\run-demo.bat -Mode animation            # animation subset (input-driven movement)
+Build\run-demo.bat -Mode physics              # physics subset (window)
 Build\run-demo.bat -Mode physics -Headless --frames 600 --hash-every 60
-Build\run-demo.bat -Check            # 7 probes + screenshot, no window
+Build\run-demo.bat -Check            # probes + screenshot, no window
 ~~~
 
 | Mode | What runs | Doc |
 |---|---|---|
-| `integrated` | Kernel character + Motion Matching + coupling bridge | [Demo.md](Docs/Implementation/Demo.md) |
-| `animation` | UAL1/UAL2 Motion Matching, foot lock, ground rebase | [AnimationLab.md](Docs/Testing/AnimationLab.md) |
-| `physics` | Capsule proxy, contact solve; `--headless` prints `StateHash` | [PhysicsLab.md](Docs/Testing/PhysicsLab.md) |
+| default (fused) | Animation Lab + Motion Matching + CBL kernel: grounding gate, material friction, foot-lock slip gate | [Demo.md](Docs/Implementation/Demo.md), [DemoArchitecture.md](Docs/Implementation/DemoArchitecture.md) |
+| `animation` | Animation subset: UAL1/UAL2 Motion Matching, foot lock, ground rebase, input-driven movement | [AnimationLab.md](Docs/Testing/AnimationLab.md) |
+| `physics` | Physics subset: capsule proxy, contact solve; `--headless` prints `StateHash` | [PhysicsLab.md](Docs/Testing/PhysicsLab.md) |
 
 Scripted use: `Build\cbl.bat -Task run -Mode animation`.
 
@@ -160,7 +180,7 @@ Full documentation index: [Docs/README.md](Docs/README.md).
 | `Cbl/Core/Coupling` | Gait state, latch, pose-offset ledger |
 | `Cbl/Math` | Quanta, quantisation, fixed-point arithmetic |
 | `Cbl/Abi` | Stable C ABI facade |
-| `Demo/` | Reference host: `Kit/` (shared window/render/scene, `CBLDemoKit`), `Animation/` + `Asset/` (host glue), `App/{Integrated,AnimationLab,PhysicsLab}` |
+| `Demo/` | Reference host: `Kit/` (shared window/render/scene, `CBLDemoKit`), `Animation/` (playback, motion adapter, foot-probe fit) + `Asset/`, `App/{AnimationLab,PhysicsLab}`; the Animation Lab owns the fused demo (`Lab/LabKernel`, `Lab/LabProbesContact`) |
 | `Test/` | Kernel, acceptance, host, and framework tests |
 | `Benchmarks/` | Kernel micro-benchmarks |
 | `Docs/` | Documentation |
@@ -169,10 +189,12 @@ Full documentation index: [Docs/README.md](Docs/README.md).
 ## Testing
 
 ~~~cmd
-Build\cbl.bat -Task test
+Build\cbl.bat -Task test            # 580 tests
+Build\cbl.bat -Task gate            # clang-cl strict warnings
+Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 baseline
 ~~~
 
-Suite list, acceptance matrix, and measured results: [Docs/Testing.md](Docs/Testing.md).
+The fused displacement gates are `CBLDemoContactProbe` (flat, gating + slip), `CBLDemoContactProbeCourse` (course terrain), and `CBLDemoFusedDirectionProbe` (`--direction-probe`: per-direction slip, pose jitter, playback alignment). Suite list, acceptance matrix, and measured results: [Docs/Testing.md](Docs/Testing.md).
 
 ## License
 

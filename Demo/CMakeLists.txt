@@ -172,8 +172,8 @@ target_compile_definitions(CBLDemoSettings INTERFACE
 )
 target_link_libraries(CBLDemoSettings INTERFACE CBLDemoKit)
 
-# 可执行文件内部头用短路径（<Integrated/Core/CommandLine.h>、<AnimationLab/Lab/LabState.h>、
-# <PhysicsLab/Core/PhysicsLab.h>），由 Demo/App 这一个私有根提供；头文件自包含探针共用本接口目标。
+# 可执行文件内部头用短路径（<AnimationLab/Lab/LabState.h>、<PhysicsLab/Core/PhysicsLab.h>），
+# 由 Demo/App 这一个私有根提供；头文件自包含探针共用本接口目标。
 target_include_directories(CBLDemoSettings INTERFACE
     ${CMAKE_CURRENT_SOURCE_DIR}/App
 )
@@ -194,29 +194,26 @@ else()
     message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::HostBackend（CBL_BUILD_KERNEL=ON）。")
 endif()
 
-# 动画运行时与协同桥：Demo 只是参考宿主，运行时本体在 Animation/，桥在 Bridge/。
-if(TARGET CBL::Animation AND TARGET CBL::MotionCoupling)
-    target_link_libraries(CBLDemoSettings INTERFACE CBL::Animation CBL::MotionCoupling)
+# 动画运行时：Demo 只是参考宿主，运行时本体在 Animation/。协同桥（Bridge/）当前只有
+# 测试消费，Demo 不包含它——链接它只会把一份无人调用的库带进可执行文件。
+if(TARGET CBL::Animation)
+    target_link_libraries(CBLDemoSettings INTERFACE CBL::Animation)
 else()
-    message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::Animation 与 CBL::MotionCoupling（CBL_BUILD_ANIMATION=ON 且 CBL_BUILD_KERNEL=ON）。")
+    message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::Animation（CBL_BUILD_ANIMATION=ON）。")
 endif()
 
 # ===== 唯一的 Demo 可执行文件 =====
-# 一个二进制、三种模式：--mode integrated | animation | physics。
+# 一个二进制、三种模式：--mode fused（默认）| animation | physics。
 # 三个产品曾经各自成目标（CBLDemo / CBLAnimationLab / CBLPhysicsLabVisual），代价是三份
 # 源清单、三套参数解析和三个启动路径；模式移到运行期后只有一个目标。
 add_executable(CBLDemo
     App/Main.cpp
-    App/Integrated/main.cpp
-    App/Integrated/Core/CommandLine.cpp
-    App/Integrated/Core/DemoRunner.cpp
-    App/Integrated/Core/FrameInput.cpp
-    App/Integrated/Debug/CharacterDebugView.cpp
-    App/Integrated/Debug/DebugOverlay.cpp
     App/AnimationLab/Visual/AnimationLabMain.cpp
     App/AnimationLab/Lab/LabAnimation.cpp
     App/AnimationLab/Lab/LabFootGrounding.cpp
+    App/AnimationLab/Lab/LabKernel.cpp
     App/AnimationLab/Lab/LabMovement.cpp
+    App/AnimationLab/Lab/LabProbesContact.cpp
     App/AnimationLab/Lab/LabProbesLocomotion.cpp
     App/AnimationLab/Lab/LabProbesTerrain.cpp
     App/AnimationLab/Lab/LabQuery.cpp
@@ -226,6 +223,7 @@ add_executable(CBLDemo
     App/PhysicsLab/Visual/PhysicsLabVisualMain.cpp
     App/PhysicsLab/Core/PhysicsLabMain.cpp
     Animation/AnimationPlayer.cpp
+    Animation/FootProbeFit.cpp
     Animation/MotionAdapter.cpp
     Asset/GltfLoader.cpp
 )
@@ -243,10 +241,6 @@ endif()
             COMMAND CBLDemo --mode animation --headless --frames 10)
         set_tests_properties(CBLAnimationLabHeadlessSmoke PROPERTIES LABELS "animation;demo")
 
-        add_test(NAME CBLAnimationLabHeadlessStateMachine
-            COMMAND CBLDemo --mode animation --headless --frames 10 --no-mm)
-        set_tests_properties(CBLAnimationLabHeadlessStateMachine PROPERTIES LABELS "animation;demo")
-
         add_test(NAME CBLAnimationLabHeadlessFullScene
             COMMAND CBLDemo --mode animation --headless --frames 60 --scene full)
         set_tests_properties(CBLAnimationLabHeadlessFullScene PROPERTIES LABELS "animation;demo")
@@ -256,15 +250,20 @@ endif()
             COMMAND CBLDemo --mode animation --headless --frames 60 --scene course)
         set_tests_properties(CBLAnimationLabHeadlessCourse PROPERTIES LABELS "animation;demo")
 
+        # 融合位移：接地门控 + 地形摩擦 + 脚滑上限（默认融合档，不是纯动画子集）。
+        add_test(NAME CBLDemoContactProbe
+            COMMAND CBLDemo --contact-probe --scene full)
+        set_tests_properties(CBLDemoContactProbe PROPERTIES LABELS "demo;contact")
+
+        # 课程地形上同一组门禁：坡、台阶与障碍不能把脚滑带回 5% 以上。
+        add_test(NAME CBLDemoContactProbeCourse
+            COMMAND CBLDemo --contact-probe --scene course)
+        set_tests_properties(CBLDemoContactProbeCourse PROPERTIES LABELS "demo;contact")
+
         # 地形探针：逐分区驱动真实 TickLab，按 CourseLayout 断言位移、支撑面与坡度门限。
         add_test(NAME CBLAnimationLabTerrainProbe
             COMMAND CBLDemo --mode animation --terrain-probe --scene course)
         set_tests_properties(CBLAnimationLabTerrainProbe PROPERTIES LABELS "animation;demo")
-
-        # 同一条路径在硬切换状态机下也要通过（地形不属于 MM，属于移动壳）。
-        add_test(NAME CBLAnimationLabTerrainProbeStateMachine
-            COMMAND CBLDemo --mode animation --terrain-probe --scene course --no-mm)
-        set_tests_properties(CBLAnimationLabTerrainProbeStateMachine PROPERTIES LABELS "animation;demo")
 
         # 预测探针：1.2 s 前向可视距离、墙面截断（不穿墙）、贴墙滑动与 0.45 m 台阶阻挡。
         add_test(NAME CBLAnimationLabPredictionProbe
@@ -274,28 +273,24 @@ endif()
         # 旧 monkey/spin 门禁是 4-cardinal 基线；原生 8 向由 --native-8-probe /
         # --continuous-probe 覆盖，diagonal body yaw 的膝横向不在旧门禁内。
         add_test(NAME CBLAnimationLabMonkey
-            COMMAND CBLDemo --mode animation --monkey --seed 1 --mm --no-diagonal)
+            COMMAND CBLDemo --mode animation --monkey --seed 1 --no-diagonal)
         set_tests_properties(CBLAnimationLabMonkey PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabMonkeyRootMotion
-            COMMAND CBLDemo --mode animation --monkey --seed 1 --mm --rm)
+            COMMAND CBLDemo --mode animation --monkey --seed 1 --rm)
         set_tests_properties(CBLAnimationLabMonkeyRootMotion PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabMonkeyCustomModel
             COMMAND CBLDemo --mode animation --model "${CMAKE_CURRENT_SOURCE_DIR}/Assets/UniversalAnimationLibrary/UAL1.glb"
-                    --monkey --seed 1 --mm --no-diagonal)
+                    --monkey --seed 1 --no-diagonal)
         set_tests_properties(CBLAnimationLabMonkeyCustomModel PROPERTIES LABELS "animation;demo")
 
-        add_test(NAME CBLAnimationLabMonkeyStateMachine
-            COMMAND CBLDemo --mode animation --monkey --seed 1 --no-mm)
-        set_tests_properties(CBLAnimationLabMonkeyStateMachine PROPERTIES LABELS "animation;demo")
-
         add_test(NAME CBLAnimationLabSteady
-            COMMAND CBLDemo --mode animation --steady --mm)
+            COMMAND CBLDemo --mode animation --steady)
         set_tests_properties(CBLAnimationLabSteady PROPERTIES LABELS "animation;demo")
 
         add_test(NAME CBLAnimationLabSteadyRootMotion
-            COMMAND CBLDemo --mode animation --steady --mm --rm)
+            COMMAND CBLDemo --mode animation --steady --rm)
         set_tests_properties(CBLAnimationLabSteadyRootMotion PROPERTIES LABELS "animation;demo")
 
         # 停步：Walk→Idle 必须及时，不能以 0.2× 播放率慢放留在屏幕上。
@@ -318,9 +313,11 @@ endif()
             COMMAND CBLDemo --mode animation --sprint-probe)
         set_tests_properties(CBLAnimationLabSprintProbe PROPERTIES LABELS "animation;demo")
 
-        add_test(NAME CBLAnimationLabSprintProbeStateMachine
-            COMMAND CBLDemo --mode animation --sprint-probe --no-mm)
-        set_tests_properties(CBLAnimationLabSprintProbeStateMachine PROPERTIES LABELS "animation;demo")
+        # 融合档的同一条冲刺路径：接触门控/表面速度必须让身体真正跑到 2.8 m/s；
+        # 这是“跑步卡死”的回归用例（动画子集不经过内核，覆盖不到）。
+        add_test(NAME CBLDemoFusedSprintProbe
+            COMMAND CBLDemo --sprint-probe)
+        set_tests_properties(CBLDemoFusedSprintProbe PROPERTIES LABELS "demo;contact;animation")
 
 
         # RM 资产：Walk/Turn 继续消费 RootDelta，冲刺改回输入积分（UAL RM 根速度与步幅不符）。
@@ -356,6 +353,17 @@ endif()
             COMMAND CBLDemo --mode animation --continuous-probe)
         set_tests_properties(CBLAnimationLabContinuousProbe PROPERTIES LABELS "animation;demo")
 
+        # 融合档的连续方向层：接触力让速度更快转向，方向权重必须跟上，且关节步长不尖峰。
+        add_test(NAME CBLDemoFusedContinuousProbe
+            COMMAND CBLDemo --continuous-probe)
+        set_tests_properties(CBLDemoFusedContinuousProbe PROPERTIES LABELS "demo;contact;animation")
+
+        # 方向性融合位移：W/A/S/D 与四个斜向逐向检查滑移、姿态抖动、播放率对齐与方向。
+        # 既有门禁只按 W 标定，非前进方向曾出现“只有前进正常”的滑步与膝跳。
+        add_test(NAME CBLDemoFusedDirectionProbe
+            COMMAND CBLDemo --scene flat --direction-probe)
+        set_tests_properties(CBLDemoFusedDirectionProbe PROPERTIES LABELS "demo;contact;animation")
+
         # 原生 8 向基线：不加连续层时，8 个方向必须分别选中 8 个 authored Walk 片段。
         add_test(NAME CBLAnimationLabNative8Probe
             COMMAND CBLDemo --mode animation --native-8-probe)
@@ -370,6 +378,11 @@ endif()
         add_test(NAME CBLAnimationLabKeyboard8WayProbe
             COMMAND CBLDemo --mode animation --keyboard-8way-probe)
         set_tests_properties(CBLAnimationLabKeyboard8WayProbe PROPERTIES LABELS "animation;demo")
+
+        # 融合档左右换键：动画方向与速度方向的夹角必须收敛（侧移动画不拖在后面）。
+        add_test(NAME CBLDemoFusedKeyboard8WayProbe
+            COMMAND CBLDemo --keyboard-8way-probe)
+        set_tests_properties(CBLDemoFusedKeyboard8WayProbe PROPERTIES LABELS "demo;contact;animation")
 
         # 相机竖直跟随：台阶 0.18 m / 平台落差 1.2 m 不得单帧带跳注视点。
         add_test(NAME CBLAnimationLabCameraFollowProbe

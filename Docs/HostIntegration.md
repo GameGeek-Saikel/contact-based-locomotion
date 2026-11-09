@@ -19,6 +19,14 @@
 4. 应用 `TeleportEvent` 与最终 `CanonicalState`。
 5. 用同一份快照更新动画接触/支撑数据。
 
+## 接触面速度（支撑脚）
+
+支撑相的子碰撞体不是静止刚体：脚相对身体向后走。宿主可为每个探针给出
+`DemoProbePosition::SurfaceVelocity`（内核系，1/2^16 m/s），`StepDemoHostCharacter` 把它
+叠加到该探针本步接触的 `ContactCold::SurfaceVelocity` 上。摩擦因此作用在脚与地面的真实
+滑移上，而不是把身体当成在地面上滑动；移动平台走同一个字段。没有这一项时，刚性体摩擦
+会按 μ·N 持续削掉行走速度。
+
 ## 快照规则
 
 - 快照存储：扁平热/冷池 + 每 actor 索引；两级容量截断。

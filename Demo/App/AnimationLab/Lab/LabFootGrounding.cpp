@@ -557,6 +557,7 @@ namespace Cbl::Demo::AnimationLab
                 // 冻结平面给出的支撑误差；新测的更高表面（滑进立面）仍然生效。
                 measure.RestShift = std::max(measure.RestShift, frozenLift(footState, measure));
             }
+
             footState.Phase = footState.Contact ? FootGroundingPhase::Stance : FootGroundingPhase::Swing;
             measures[footIndex] = measure;
         }

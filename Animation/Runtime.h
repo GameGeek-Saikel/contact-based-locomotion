@@ -174,6 +174,18 @@ namespace Cbl::Anim
         /** 连续方向混合的平滑方向（弧度，0=前，左正）；避免输入跳变直接打到姿态。 */
         float LocomotionBlendAngle{0.0F};
         bool LocomotionBlendAngleValid{false};
+        /**
+         * @brief 连续方向层混合后的逐脚支撑权重（1 = 支撑相，0 = 摆动）。
+         *
+         * 8 向混合显示的是 4 个片段的加权姿态，但 MotionReport 的脚相位过去直接取
+         * 主帧：主帧通常是进入连续层时选中的那一条，方向一变就与显示的片段不一致。
+         * 下游（内核接地门控、§13.6 滑移分母、播放率对齐）会把摆动相算成支撑相，
+         * 非前进方向因此出现脚滑读数与推进门控错误。这里按同一组 Catmull-Rom 权重
+         * 混合各片段的 Phase，报告用混合结果。
+         */
+        std::array<float, MaxFeet> BlendFootSupport{};
+        /** 连续方向层是否在本次 Tick 生效；报告据此决定是否覆盖脚相位。 */
+        bool BlendFootSupportValid{false};
         std::uint32_t PreviousFrameIndex{0U};
     };
 }  // namespace Cbl::Anim

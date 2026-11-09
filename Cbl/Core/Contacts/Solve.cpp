@@ -527,7 +527,9 @@ namespace
 
 namespace Cbl::Kernel::Contacts
 {
-    ContactSolveResult SolveContacts(const ContactSolveInput& InInput) noexcept
+    static ContactSolveResult SolveContactsInternal(const ContactSolveInput& InInput,
+                                                    const ChannelImpulse* InChannels,
+                                                    std::uint32_t InChannelCount) noexcept
     {
         ContactSolveResult result{};
         std::uint32_t flags{0U};
@@ -832,18 +834,49 @@ namespace Cbl::Kernel::Contacts
         frictionSaturated = passive.FrictionSaturated;
         actuatorSaturated = passive.ActuatorSaturated;
 
+        // 5.4b 锚点驱动：逐通道主动冲量施加在该探针的接触点（锚点）上，产生绕质心的
+        // 主动力矩 Σ r_k × J_k。通道力差因此会变成偏航力矩（S4），而不是全部压在质心。
+        ImpulseVector activeTorque{};
+        if ((InChannels != nullptr) && (InChannelCount > 0U) && (result.Budget.PointCount > 0U))
+        {
+            for (std::uint32_t channelIndex{0U}; channelIndex < InChannelCount; ++channelIndex)
+            {
+                const ChannelImpulse& channel{InChannels[channelIndex]};
+                for (std::uint32_t index{0U}; index < result.Budget.PointCount; ++index)
+                {
+                    const BudgetPoint& point{result.Budget.Points[index]};
+                    if ((point.GateOpen == 0U) || (point.Key.ProbeIndex != channel.ProbeIndex))
+                    {
+                        continue;
+                    }
+                    const double rx{DequantizeContactPosition(point.PointX) - InInput.Config.ComX};
+                    const double ry{DequantizeContactPosition(point.PointY) - InInput.Config.ComY};
+                    const double rz{DequantizeContactPosition(point.PointZ) - InInput.Config.ComZ};
+                    const double jx{channel.Impulse.X * active.Alpha};
+                    const double jy{channel.Impulse.Y * active.Alpha};
+                    const double jz{channel.Impulse.Z * active.Alpha};
+                    activeTorque.X += (ry * jz) - (rz * jy);
+                    activeTorque.Y += (rz * jx) - (rx * jz);
+                    activeTorque.Z += (rx * jy) - (ry * jx);
+                    break;
+                }
+            }
+        }
+
         // 两通道合成：被动约束反力不投影；JInt = JActive + JPassive 交给 StepAuthorized。
         result.JPassive = contactImpulse;
         result.Wrench.JPassive = contactImpulse;
         result.Wrench.TPassive = contactTorque;
+        result.Wrench.TActive = activeTorque;
         result.Wrench.J = ImpulseVector{active.Impulse.X + contactImpulse.X,
                                         active.Impulse.Y + contactImpulse.Y,
                                         active.Impulse.Z + contactImpulse.Z};
-        result.Wrench.T = contactTorque;
+        result.Wrench.T = ImpulseVector{
+            activeTorque.X + contactTorque.X, activeTorque.Y + contactTorque.Y, activeTorque.Z + contactTorque.Z};
         result.JInt = result.Wrench.J;
         result.Ledger.PassiveImpulse = contactImpulse;
         result.Ledger.TotalImpulse = result.JInt;
-        result.Ledger.TotalTorque = contactTorque;
+        result.Ledger.TotalTorque = result.Wrench.T;
         if (DynamicsValid)
         {
             Cbl::Kernel::Physics::EnergyBudgetInput passiveBudget{};
@@ -869,7 +902,22 @@ namespace Cbl::Kernel::Contacts
         return result;
     }
 
-    Physics::StepResult StepWithContacts(const Physics::StepInput& InStep, const ContactSolveInput& InSolve) noexcept
+    ContactSolveResult SolveContacts(const ContactSolveInput& InInput) noexcept
+    {
+        return SolveContactsInternal(InInput, nullptr, 0U);
+    }
+
+    ContactSolveResult SolveContacts(const ContactSolveInput& InInput,
+                                     const ChannelImpulse* InChannels,
+                                     std::uint32_t InChannelCount) noexcept
+    {
+        return SolveContactsInternal(InInput, InChannels, InChannelCount);
+    }
+
+    static Physics::StepResult StepWithContactsInternal(const Physics::StepInput& InStep,
+                                                        const ContactSolveInput& InSolve,
+                                                        const ChannelImpulse* InChannels,
+                                                        std::uint32_t InChannelCount) noexcept
     {
         if (InSolve.Snapshot == nullptr)
         {
@@ -889,7 +937,7 @@ namespace Cbl::Kernel::Contacts
         input.BaseImpulse = InStep.Impulse;
 
         // 主动通道已在求解内投影；被动约束反力不再二次投影。
-        const ContactSolveResult solved{SolveContacts(input)};
+        const ContactSolveResult solved{SolveContactsInternal(input, InChannels, InChannelCount)};
         Physics::StepInput step{InStep};
 
         // 按**来源**分一次通道，而不是按法向 / 切向切：
@@ -899,5 +947,18 @@ namespace Cbl::Kernel::Contacts
         step.Impulse = solved.JActive;
         step.SustainedImpulse = solved.JPassive;
         return Physics::StepAuthorized(step);
+    }
+
+    Physics::StepResult StepWithContacts(const Physics::StepInput& InStep, const ContactSolveInput& InSolve) noexcept
+    {
+        return StepWithContactsInternal(InStep, InSolve, nullptr, 0U);
+    }
+
+    Physics::StepResult StepWithContacts(const Physics::StepInput& InStep,
+                                         const ContactSolveInput& InSolve,
+                                         const ChannelImpulse* InChannels,
+                                         std::uint32_t InChannelCount) noexcept
+    {
+        return StepWithContactsInternal(InStep, InSolve, InChannels, InChannelCount);
     }
 }  // namespace Cbl::Kernel::Contacts

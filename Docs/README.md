@@ -6,7 +6,7 @@ CBL 文档按模块组织。第一次阅读从[架构总览](Architecture/Overvi
 
 | 文档 | 内容 |
 |---|---|
-| [Overview](Architecture/Overview.md) | 三层职责、所有权、tick 数据流 |
+| [Overview](Architecture/Overview.md) | 三层职责、融合 Demo、所有权、tick 数据流 |
 | [Kernel](Architecture/Kernel.md) | 内核职责、保证、Coupling 接口 |
 | [Animation](Architecture/Animation.md) | Motion Matching、LMM、脚锁、地面重基 |
 | [Coupling](Architecture/Coupling.md) | 契约、时间线、权限、根运动账本 |
@@ -28,7 +28,7 @@ CBL 文档按模块组织。第一次阅读从[架构总览](Architecture/Overvi
 | [Implementation](Implementation/README.md) | 构建、测试、接入 |
 | [Animation runtime](Implementation/AnimationRuntime.md) | Animation/ 运行时、数据库、搜索、脚锁、重基与 Demo 接入 |
 | [Demo](Implementation/Demo.md) | 运行、控制、参数、调试图层 |
-| [Demo architecture](Implementation/DemoArchitecture.md) | 物理 Lab、Demo、后续动画 Lab 的边界 |
+| [Demo architecture](Implementation/DemoArchitecture.md) | 一个 Demo、融合档与两个子集、位移层与单帧顺序 |
 | [Physics Lab](Testing/PhysicsLab.md) | 纯物理 headless 命令、哈希和测试 |
 | [Animation Lab](Testing/AnimationLab.md) | UAL1+UAL2 经典 Motion Matching、WASD/C&S、轨道相机 |
 | [Testing](Testing.md) | 测试命令、目标、验收 |

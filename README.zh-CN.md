@@ -8,6 +8,8 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 
 项目目标：在斜坡、台阶与凹凸地形上提供响应灵敏的角色移动，同时保持回放、回滚与宿主接入的确定性。
 
+Demo 默认是**融合档**：动画 Lab 的呈现与 Motion Matching 运行时架在 CBL 内核上。身体位移只由已接地的脚产生，地形材质决定摩擦预算，逐趾/跟接触同时驱动接地门控与脚滑门禁。动画 Lab 与物理 Lab 是同一套构建的子集（`--mode animation`、`--mode physics`）。
+
 ## 设计
 
 | 层 | 职责 | 代码 |
@@ -15,8 +17,9 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 | Kernel | 规范化状态、权威、接触预算、摩擦、冲量、collide-and-slide | `Cbl/` |
 | Animation | Motion Matching、inertialization、根运动、脚锁、地面重基 | `Animation/`；Demo 适配在 `Demo/Animation` |
 | Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`、固定 tick、1 tick 闩锁 | `Cbl/Core/Coupling` 种子 |
+| 融合位移 | 接地门控、地形摩擦、逐脚探针、滑移门禁 | `Demo/App/AnimationLab/Lab/LabKernel.*` |
 
-内核提供 48 字节量化状态、固定频率调度、带摩擦锥的接触预算、能量投影、回放哈希、C ABI 与 LDF 数据格式。动画运行时采用 57 维 Motion Matching 特征（39 基础 + 18 环境）、确定性 AABB 搜索、inertialization 过渡、两骨脚锁与先埋后抬的地面重基；参考宿主用 `--mm` 启动。协同层由契约、调度与账本组成。
+内核提供 48 字节量化状态、固定频率调度、带摩擦锥的接触预算、能量投影、回放哈希、C ABI 与 LDF 数据格式。动画运行时采用 57 维 Motion Matching 特征（39 基础 + 18 环境）、确定性 AABB 搜索、inertialization 过渡、两骨脚锁与先埋后抬的地面重基；参考宿主始终运行 Motion Matching。协同层由契约、调度与账本组成。
 
 ## 内核功能
 
@@ -46,6 +49,22 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 - 1 tick 闩锁、权限模式、残差账本、回退路径。
 - 身体空间高度请求与姿态空间偏移分离。
 
+## 接触驱动位移
+
+融合档把内核作为身体位置的唯一写者（规范 §1、§9）。移动是**发力驱动**的：腿蹬地、地面把力传回来，身体只按接触能承载的那部分加速。
+
+1. **表面数据**：材质只存一个 **SurfaceId**；全局表每个 ID 三个数——静摩擦 μ_s、动摩擦 μ_k、阻力比 ρ。这是 AAA 的通行做法（Source 的 `surfaceprop` + `surfaceproperties.txt`；UE 的 Physical Material + `SurfaceType`）。
+2. **力拆分**（逐接触点，按 N_k 份额）：脚下粘着时 `T = min(F_req, μ_s·N)`；超过则 `T = μ_k·N`，多出的 `F_slip = F_req − T` 进腿、不进身体。`R = ρ·N` 是地面阻力。只有 `F_body = max(0, T − R)` 加速身体。
+3. **支撑门控**：只有内核确认、且动画帧标注 Support 的脚能发力；摆动脚不能推。
+4. **播放率**：输入设定意图步幅；播放率 = `gaitSpeed / 标定速度`，再乘滑移/阻力调制 `1 + 0.30·s − 0.35·r`（限幅 0.6–1.4）。冰面腿转得快，沙地腿变慢。
+5. **制动**是独立的一条：没有主动刹车冲量，只有被动摩擦锥。运行时脚锁**关闭**——它只会把误差吸成腿的拉伸（显示姿态加速度 285 m/s²），不解决根因。
+6. **逐通道锚点驱动**（规范 §4 5.4b）：总主动冲量按各探针净推进份额拆开，施加在接触锚点上；内核输出 `TActive = Σ r×J`（实测起步加速 0.05–0.92 N·m）。偏航积分还没接——Demo 的朝向仍由输入驱动。
+7. **滑移健康度**（规范 §13.6）：代码位移 / 支撑脚动画行程，每秒比较一次，必须落在 ±5%。
+
+`--contact-probe` 实测（MSVC dev，60 Hz）：无支撑却产生主动冲量的 tick = 0；净推进严格递减 沥青 7.06 > 湿草 4.02 > 沙地 1.67 > 冰面 0.98 m/s²；§13.6 比值（分母 = 支撑脚动画行程）1.000、0 个窗口报警（逐方向探针 0.967–1.112）；承重脚世界滑移作为诊断（均值 0.11 m/s、P95 0.77–0.82）；停车滑行约 11 cm。动画侧与 AnimLab 一致：8 向 `maxAngleError` 0.047（`CONTINUOUS_OK`）、移动转身 `bodyVelAngle` 0.04、快速反向 `pairError` 0.000。单 tick 成本：平地 30–34 µs、课程地形 95–105 µs。
+
+已知边界：逐接触点 `J_k`/力矩（规范 §5.4b）尚未实现——主动冲量仍是身体级，推腿转向不会涌现；奔跑速度仍受 Jog 片段支撑脚行程限制。
+
 ## 状态
 
 | 部分 | 状态 |
@@ -53,8 +72,9 @@ CBL 是面向 3D 游戏的引擎解耦移动系统，由确定性接触/冲量�
 | 内核 M0 | 完成；测试与退出门槛通过 |
 | 内核 M1 宿主后端 | `Cbl/Host/Backend` 已实现 |
 | 动画采样器 | `Demo/Animation/AnimationPlayer` 已实现；可接收运行时外部姿态 |
-| 动画运行时 | `Animation/` 已实现：57 维 MM、AABB、inertialization、脚锁、地面重基、根账本；`--mm` Demo 接入 |
+| 动画运行时 | `Animation/` 已实现：57 维 MM、AABB、inertialization、脚锁、地面重基、根账本；Demo 始终运行 MM |
 | 协同契约 | 设计完成；`AnimGaitState` + 1 tick 闩锁种子已实现 |
+| 融合演示 | 默认 Demo：内核力驱动位移、表面表（μ_s/μ_k/ρ）、§13.6 滑移比 |
 
 ## 平台
 
@@ -102,18 +122,18 @@ ctest --preset dev
 双击 `Build\run-demo.bat` 出现菜单，也可以直接指定模式：
 
 ~~~cmd
-Build\run-demo.bat                            # 菜单：集成 / 纯动画 / 纯物理 / 自检
-Build\run-demo.bat -Mode animation            # 纯动画
-Build\run-demo.bat -Mode physics              # 纯物理（窗口）
+Build\run-demo.bat                            # 默认融合档：动画 Lab + CBL 内核
+Build\run-demo.bat -Mode animation            # 纯动画子集（输入积分位移）
+Build\run-demo.bat -Mode physics              # 纯物理子集（窗口）
 Build\run-demo.bat -Mode physics -Headless --frames 600 --hash-every 60
-Build\run-demo.bat -Check            # 7 项探针 + 截图，不开窗口
+Build\run-demo.bat -Check            # 探针 + 截图，不开窗口
 ~~~
 
 | 模式 | 内容 | 文档 |
 |---|---|---|
-| `integrated` | 内核角色 + Motion Matching + 协同桥 | [Demo.md](Docs/Implementation/Demo.md) |
-| `animation` | UAL1/UAL2 Motion Matching、脚锁、地面重基 | [AnimationLab.md](Docs/Testing/AnimationLab.md) |
-| `physics` | 胶囊代理 + 接触求解；`--headless` 打印 `StateHash` | [PhysicsLab.md](Docs/Testing/PhysicsLab.md) |
+| 默认（融合） | 动画 Lab + Motion Matching + CBL 内核：力驱动位移、表面表（μ_s/μ_k/ρ）、§13.6 滑移门禁 | [Demo.md](Docs/Implementation/Demo.md)、[DemoArchitecture.md](Docs/Implementation/DemoArchitecture.md) |
+| `animation` | 动画子集：UAL1/UAL2 Motion Matching、脚锁、地面重基、输入积分位移 | [AnimationLab.md](Docs/Testing/AnimationLab.md) |
+| `physics` | 物理子集：胶囊代理 + 接触求解；`--headless` 打印 `StateHash` | [PhysicsLab.md](Docs/Testing/PhysicsLab.md) |
 
 脚本化调用：`Build\cbl.bat -Task run -Mode animation`。
 
@@ -159,7 +179,7 @@ Build\run-demo.bat -Check            # 7 项探针 + 截图，不开窗口
 | `Cbl/Core/Coupling` | Gait state、闩锁、姿态偏移账 |
 | `Cbl/Math` | 量子、量化、定点算术 |
 | `Cbl/Abi` | 稳定 C ABI 门面 |
-| `Demo/` | 参考宿主：`Kit/`（共享窗口/渲染/场景，`CBLDemoKit`）、`Animation/` + `Asset/`（宿主胶水）、`App/{Integrated,AnimationLab,PhysicsLab}` |
+| `Demo/` | 参考宿主：`Kit/`（共享窗口/渲染/场景，`CBLDemoKit`）、`Animation/`（播放、动作适配、足部探针拟合）+ `Asset/`、`App/{AnimationLab,PhysicsLab}`；融合档由 Animation Lab 承载（`Lab/LabKernel`、`Lab/LabProbesContact`） |
 | `Test/` | 内核、验收、宿主、框架测试 |
 | `Benchmarks/` | 内核微基准 |
 | `Docs/` | 文档 |
@@ -168,10 +188,12 @@ Build\run-demo.bat -Check            # 7 项探针 + 截图，不开窗口
 ## 测试
 
 ~~~cmd
-Build\cbl.bat -Task test
+Build\cbl.bat -Task test            # 580 项
+Build\cbl.bat -Task gate            # clang-cl 严格告警门禁
+Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 基准
 ~~~
 
-套件、验收矩阵与实测：[Docs/Testing.md](Docs/Testing.md)。
+融合位移门禁：`CBLDemoContactProbe`（平地，门控 + 滑移）、`CBLDemoContactProbeCourse`（课程地形）与 `CBLDemoFusedDirectionProbe`（`--direction-probe`：逐方向滑移、姿态抖动与播放率对齐）。套件、验收矩阵与实测：[Docs/Testing.md](Docs/Testing.md)。
 
 ## 许可
 

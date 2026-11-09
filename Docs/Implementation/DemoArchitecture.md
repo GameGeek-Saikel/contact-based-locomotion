@@ -1,39 +1,101 @@
 # Demo 架构
 
-## 一个二进制，三种模式
+## 一个 Demo，两个子集
 
-`CBLDemo` 是唯一的 Demo 可执行文件。模式由启动参数 `--mode` 选择，构建期不再产生三个产品：
+`CBLDemo` 是唯一的 Demo 可执行文件。**默认模式就是融合档**：动画 Lab 的呈现、
+Motion Matching 运行时与 CBL 内核位移层装在同一条主循环里。动画 Lab 与物理 Lab
+不是并列的第三种程序，而是同一个 Demo 的两个**子集**：
 
-| 模式 | 启动 | 主循环 | 依赖 |
+| 模式 | 启动 | 包含 | 依赖 |
 |---|---|---|---|
-| `integrated`（默认） | `CBLDemo` | `App/Integrated`：内核角色 + MM + 协同桥 | Kernel + Animation + MotionCoupling |
-| `animation` | `CBLDemo --mode animation` | `App/AnimationLab`：UAL 角色、探针、录制回放 | Animation（不驱动内核角色） |
-| `physics` | `CBLDemo --mode physics` | `App/PhysicsLab`：胶囊代理、接触求解 | Kernel（+ Host 适配器） |
-| `physics --headless` | `CBLDemo --mode physics --headless` | `App/PhysicsLab/Core`：固定脚本 + StateHash | 同上，无窗口 |
+| 融合（默认） | `CBLDemo` | 动画 Lab + MM + 内核位移 + 接地门控 + 材质摩擦 + 滑移门禁 | Kernel + Animation |
+| 动画子集 | `CBLDemo --mode animation` | 动画 Lab：UAL 角色、MM、探针、录制回放；位移走输入积分 | Animation（不启动内核角色） |
+| 物理子集 | `CBLDemo --mode physics` | 胶囊代理 + 接触求解；`--headless` 打印 `StateHash` | Kernel + Host 适配器 |
 
-`--mode` 由 `App/Main.cpp` 消费后从 argv 摘除，剩余参数原样交给对应主循环；纯物理模式的
-`--headless` 也由分发层摘除，动画模式的 `--headless` 则保留（那是它自己的选项）。
+`--mode` 由 `App/Main.cpp` 消费后从 argv 摘除，剩余参数原样交给对应主循环。
+`--mode animation` 在解析后把 `ContactLocomotion` 置 false；显式 `--contact` 可覆盖，
+用于在同一入口下对比融合档。
 
-拆分产品时期的构建期约束仍然存在，只是改由**库**承担：
+## 融合档的单帧顺序
 
-- `Demo/Kit`（`CBLDemoKit`）不得链接 Kernel / Animation / MotionCoupling。
-- `CBL::PhysicsLabCore` 不得链接 Animation / MotionCoupling——纯物理核心不认识动画。
+```text
+tick N
+  1. InputCapture        输入采样、控制帧、冲刺阶段
+  2. Gait                意图步幅速度（独立积分，不读身体速度）
+  3. Stance              上一 tick 的逐脚支撑相（内核接触 + 帧 Support 标注，1 tick 闩锁）
+  4. Force               接触预算 → T/R/F_slip/F_body；净推进 a_body = F_body/m 封顶请求加速度
+  5. Kernel.Step         接触预算、摩擦锥、能量投影、collide-and-slide
+  6. Sync                内核状态 → LabMoveState（模型原点位置 + 水平速度）
+  7. Animation           MotionQuery（内核支撑平面、意图速度）→ MM → 姿态（脚锁默认关）
+  8. FootGrounding       显示层坡面/台阶修正
+  9. ContactSample       逐脚支撑相、§13.6 滑移比、两段前摇、打滑/阻力比例
+ 10. ProbeOffsets        显示姿态 → 下一 tick 的趾/跟探针偏移与表面速度
+```
+
+与 [FramePipeline](../Architecture/FramePipeline.md) 的规范顺序一致：内核先写状态，动画读
+同一 tick 的状态与上一 tick 的接触。把动画放在内核之前是旧 Demo 的历史顺序，融合档不再沿用。
+
+## 位移层
+
+`Demo/App/AnimationLab/Lab/LabKernel.*` 是唯一接触内核的宿主侧模块：
+
+| 步骤 | 实现 |
+|---|---|
+| 世界装配 | `SceneCollision` → `ReferenceWorld`（地面分区、盒体、三角面）+ **表面表**（SurfaceId → μ_s/μ_k/ρ） |
+| 足部探针 | `Demo/Animation/FootProbeFit` 从蒙皮网格逐骨拟合趾/跟盒；`BuildDemoStandProbes` 装配 stand 组 |
+| 支撑相 | 内核接触 + 帧标注 Support（连续方向层取 4 条片段加权后的相位）；`HasSupport` 只回答“脚下有什么面”，接地还要 `KernelContacted`。主动发力门控用内核 `Supported`，滑移/播放率仍用 authored `Stance` |
+| 力拆分 | 逐点 `T = min(F_req, μ_s·N)` 或 `μ_k·N`；`R = ρ·N`；`F_body = max(0, T−R)`；`F_slip = F_req−T` |
+| 推进 | `a_req` 被 `a_body = F_body/m` 封顶；逐探针通道冲量施加在接触锚点，内核输出 `TActive=Σr×J`（5.4b） |
+| 速度伺服 | 比例 + 死区（响应 0.18 s / 0.02 m/s）；请求速度 = `wish × GaitSpeed`（开环）。旧的“误差/dt + 档位上限”是 bang-bang，接触摩擦叠加后侧移身体速度每帧在 0.55↔0.62 m/s 之间翻 |
+| 目标速度 | 每个八向片段有自己的 `AuthoredSpeedMps`（由足部行程实测：侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；输入方向在速度表里插值得到本 tick 的目标速度，不再所有方向共用 1.1 m/s。该值是“设计步速”，比真实传送带速度略高（支撑占空比），差额由播放率对齐吸收 |
+| 脚相位 | 连续方向层显示的是 4 条片段加权的姿态，`MotionReport` 的 `FootPhase` 也按同一组 Catmull-Rom 权重混合，不再沿用主帧；内核 Stance、§13.6 分母与播放率对齐因此看的是同一只脚 |
+| 播放率 | `bodySpeed / 本动作 GaitTarget`；连续方向层的主片段可能仍是 Walk_Fwd（authoring 1.07），宿主用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消，侧移动画不会掉到 0.54×。authored 速度按“2 × 峰峰值 / 周期”会被支撑占空比高估，`PlaybackAlign` 因此对所有方向启用（0.80–1.35、支撑脚最大速度、3/s 低通）；旧实现的 `GaitTarget > 0.8` 门禁与 1.0 下界会让侧移/斜向永远滑步。速度源是 `MotionQuery.PlaybackSpeedMps = GaitSpeed`，不是内核有接触纹波的身体速度 |
+| 表面速度 | 所有探针写**请求速度**（`RequestedVelocity`：含冲刺转向与加减速斜坡）；被动摩擦把身体伺服到请求。腾空脚没有接触，不受影响；首次落地也不会被静止地面刹停 |
+| 查询/轨迹 | 用**意图速度**（`DesiredVelocity`）而不是身体速度或请求速度：预测要看玩家想去哪；低牵引地面上 MM 不会退回 Idle |
+| 脚锁 | 默认关闭；它把误差吸成腿拉伸（285 m/s²），不解决根因 |
+| 滑移门禁 | §13.6：代码累计位移 / 支撑脚动画行程，每秒 ±5%；承重脚世界滑移单列诊断 |
+
+支撑读数：Lab 把 `SupportProbeRangeRaw` 设为 0，由内核接触直接提供支撑点、法线、
+材质与坡度判据（`Cbl/Host/Backend` 的 `MergeKernelSupportContact`）。这样每只脚只做
+一次接触查询，不再额外向下扫掠；课程地形单 tick 从约 305 µs 降到约 100 µs（含几何粗筛）。
+
+## 表面材质数据（AAA 对照）
+
+AAA 的通行做法是**材质只存一个 ID/枚举，数值放在全局表**：
+
+- [Source](https://developer.valvesoftware.com/wiki/Material_surface_properties)：材质写一个
+  `surfaceprop` 字符串，`surfaceproperties.txt` 全局表给出摩擦、弹性、音效与命中特效；
+- [UE](https://dev.epicgames.com/documentation/en-us/unreal-engine/physical-materials-reference-for-unreal-engine)：
+  Physical Material 资产 + `EPhysicalSurface` 枚举（SurfaceType1..62），物理用摩擦标量，
+  玩法/特效按 SurfaceType 查表；
+- 本 Demo：场景材质只存 `SurfaceId`，`SceneCollision::FrictionOf / KineticFrictionOf /
+  ResistanceOf` 是同一张全局表的三列。
+
+| SurfaceId | 表面 | μ_s | μ_k | ρ |
+|---|---|---|---|---|
+| 0 | 沥青 | 0.90 | 0.72 | 0.00 |
+| 1 | 湿草 | 0.55 | 0.44 | 0.03 |
+| 2 | 沙地 | 0.40 | 0.32 | 0.15 |
+| 3 | 冰面 | 0.12 | 0.10 | 0.00 |
+| 4/5 | 结构/障碍 | 0.90 | 0.72 | 0.00 |
+
+`μ_k = 0.8·μ_s` 是全局常量（冰面单列）；ρ 是“单位体重中被犁沟/粘着吃掉、不能推进身体”的
+比例。雪/泥/粘胶行先在探针与文档里保留（ρ 0.36 / 0.53 / 0.15），场景分区还没画。
 
 ## 源码布局
 
 ~~~text
 Demo/
 ├─ Kit/     共享宿主支撑（CBLDemoKit）：窗口 / GL 封装 / 渲染 / 场景 / 调试绘制 / 着色器
-├─ Animation/  宿主侧动画适配（AnimationPlayer、MotionAdapter）
+├─ Animation/  宿主侧动画适配（AnimationPlayer、MotionAdapter、FootProbeFit）
 ├─ Asset/      glTF 加载（GltfLoader、GltfAsset、SkinnedVertex）
 ├─ App/
-│  ├─ Main.cpp        --mode 分发
-│  ├─ Modes.h         三种模式的入口声明
-│  ├─ Integrated/     集成模式：main + Core（CommandLine/DemoRunner/FrameInput）+ Debug
-│  ├─ AnimationLab/   纯动画模式
-│  │  ├─ Lab/         状态、指标、移动/动画/查询、探针、录制回放
+│  ├─ Main.cpp        --mode 分发；默认融合档
+│  ├─ Modes.h         各模式入口声明
+│  ├─ AnimationLab/
+│  │  ├─ Lab/         状态、指标、移动、动画、查询、内核位移、探针、录制回放
 │  │  └─ Visual/      窗口、渲染、命令行、资产加载与交互循环
-│  └─ PhysicsLab/     纯物理模式：Core（会话 + headless CLI）+ Visual（可视化宿主）
+│  └─ PhysicsLab/     物理子集：Core（会话 + headless CLI）+ Visual
 └─ Assets/   UAL1 / UAL2（CC0，只读）
 ~~~
 
@@ -44,26 +106,24 @@ Demo/
 | 发布库 | 仓库根 | `<Cbl/...>`、`<Animation/...>`、`<Bridge/...>` |
 | 共享宿主支撑 | 仓库根 | `<Demo/Kit/...>`、`<Demo/Animation/...>`、`<Demo/Asset/...>` |
 | 宿主适配器 | 仓库根 | `<Cbl/Host/Backend/...>`、`<Cbl/Host/Geometry/...>` |
-| 可执行文件内部头 | `Demo/App`（目标私有） | `<Integrated/Core/...>`、`<AnimationLab/Lab/...>`、`<PhysicsLab/Core/...>` |
+| 可执行文件内部头 | `Demo/App`（目标私有） | `<AnimationLab/Lab/...>`、`<PhysicsLab/Core/...>` |
 
 ## 动画 Lab 分层
 
-纯动画模式的实现按“状态 → 核心步进 → 探针 → 可视化”切开，每个翻译单元只依赖
-`LabInternal.h` 暴露的内部入口：
-
 | 文件 | 职责 |
 |---|---|
-| `Lab/LabState.h` | `LabApp` / `LabSettings` / 移动与片段状态、`TickLab` 声明 |
+| `Lab/LabState.h` | `LabApp` / `LabSettings` / 移动与片段状态、`LabKernelState` |
 | `Lab/LabInternal.h` | 核心步进与共享助手的内部声明 |
-| `Lab/LabMetrics.h` | 关节步长、种植脚、腿部几何指标（仅探针使用，内联采样） |
-| `Lab/LabMovement.cpp` | 输入积分、水平碰撞、地面吸附、出生点落地 |
-| `Lab/LabAnimation.cpp` | 片段选择、`--no-mm` 状态机、面向控制、pivot 软锁 |
-| `Lab/LabSprint.cpp` | 奔跑/冲刺片段解析（Run→Jog→Sprint）、阶段切换、查询标签、RM 兼容 |
-| `Lab/LabQuery.cpp` | `MotionQuery` 组装、支撑面、轨迹预测、按需搜索负载与 Motion Matching 逐 tick 推进 |
-| `Lab/LabTick.cpp` | 移动/动画配置、连续层装配、pivot 复位与唯一 `TickLab()` 入口 |
+| `Lab/LabMovement.cpp` | 输入意图、位移权威分派（内核 / 输入积分）、出生点落地 |
+| `Lab/LabKernel.*` | 内核位移：世界装配、足部探针、接地门控、材质摩擦、滑移测量 |
+| `Lab/LabQuery.cpp` | `MotionQuery` 组装、内核支撑平面、轨迹预测、MM 逐 tick 推进 |
+| `Lab/LabAnimation.cpp` | 动画集解析、面向控制、pivot 软锁 |
+| `Lab/LabTick.cpp` | 移动/动画配置、连续层装配、唯一 `TickLab()` 入口 |
+| `Lab/LabFootGrounding.*` | 显示层接地：坡面脚掌、显示根重基、逐脚两骨 IK |
 | `Lab/LabProbes*.cpp` | 无窗口探针；统一 `bool(LabApp&, const Options&)` 签名 |
-| `Lab/LabRecording.cpp` | 流式 CSV、回放与自检；摘要按 tick 增量统计 |
-| `Visual/AnimationLabMain.cpp` | 窗口/渲染/命令行/资产加载/交互循环（约 1380 行） |
+| `Lab/LabProbesContact.cpp` | 融合位移门禁：接地门控、地形摩擦、脚滑 |
+| `Lab/LabRecording.cpp` | 流式 CSV、回放与自检 |
+| `Visual/AnimationLabMain.cpp` | 窗口/渲染/命令行/资产加载/交互循环 |
 
 探针由 `RunAnimationLab` 里的一张 `{flag, entry, failureCode}` 表分发，新增探针只加一行。
 
@@ -71,23 +131,23 @@ Demo/
 
 | 选项 | 默认 | 作用 |
 |---|---|---|
-| `CBL_BUILD_DEMO` | ON | 构建 `CBLDemo`（三种模式一起构建；模式不是构建开关） |
-| `CBL_BUILD_PHYSICS_LAB` | ON | 构建 `CBL::PhysicsLabCore`；Demo 与 `CBLPhysicsLabTests` 都依赖它 |
-
-拆分时期的 `CBL_BUILD_ANIMATION_LAB_VISUAL` / `CBL_BUILD_PHYSICS_LAB_VISUAL` 已移除：产品不再
-是独立目标，模式由运行期选择。
+| `CBL_BUILD_DEMO` | ON | 构建 `CBLDemo`（所有模式一起构建；模式不是构建开关） |
+| `CBL_BUILD_PHYSICS_LAB` | ON | 构建 `CBL::PhysicsLabCore` |
 
 ## 测试注册
 
-动画探针与冒烟仍以 `CBLAnimationLab*` 命名（历史名字保留，CI 断言不变），命令改为
-`CBLDemo --mode animation ...`；纯物理的确定性回归走 `CBLPhysicsLabTests`（链接
-`CBL::PhysicsLabCore`）。
+| 套件 | 内容 |
+|---|---|
+| `CBLDemoContactProbe` | `--contact-probe --scene full`：门控 + 摩擦 A/B + 滑移 |
+| `CBLDemoContactProbeCourse` | `--contact-probe --scene course`：门控 + 滑移 |
+| `CBLDemoFusedDirectionProbe` | `--direction-probe --scene flat`：八向滑移/膝抖/播放率对齐 |
+| `CBLAnimationLab*` | 动画子集探针（历史名字保留，命令改为 `CBLDemo --mode animation ...`） |
+| `CBLPhysicsLabTests` | 物理子集确定性回归 |
 
 ## 结构债
 
 | 位置 | 现状 | 目标 |
 |---|---|---|
-| `App/AnimationLab/Visual/AnimationLabMain.cpp` | 已完成拆分：约 1380 行，只保留命令行、加载与可视化 | 若继续增长，把 CLI/加载移到 `Lab/LabOptions.cpp` |
-| `App/AnimationLab/Lab/LabProbesLocomotion.cpp` | 约 3160 行，覆盖全部移动/转向探针 | 可按 walk/turn 再拆；当前共享门禁表，收益有限 |
-| `App/Integrated/Core/DemoRunner.cpp` | 3847 行，`UpdateHostCharacter` 单函数 927 行 | 按世界装配 / 宿主步进 / 绘制 / 主循环切开 |
+| `App/AnimationLab/Lab/LabProbesLocomotion.cpp` | 约 3200 行，覆盖全部移动/转向探针 | 可按 walk/turn 再拆 |
+| `Lab/LabKernel.cpp` | 世界装配与探针装配仍在本文件 | 抽到 `Demo/Animation` 供其它宿主复用 |
 | `Demo/Assets` | 84 MB GLB 进 git | 走 LFS 或外部下载 + 校验 |
