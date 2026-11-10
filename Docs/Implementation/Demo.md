@@ -133,15 +133,17 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   Blocked/headOnBlocked 还要求速度 <0.20 m/s 才切 Idle。实际录制中
   `Idle_Loop` 从 215 tick 降到开头 17 tick，中段 Idle 区间消失。
 - **脚滑**：§13.6 的代码累计位移 / **支撑脚鞋底动画行程**，每秒 ±5%；正向前进实测 1.000、
-  0 个窗口报警，八向探针 0.967–1.112（后退略高，侧移的落地拖拽见 AnimationRuntime 残余）。承重脚世界滑移均值 0.12 m/s（P95 0.80），
-  主要是脚掌滚动与 toe-off。运行时脚锁默认关闭：它把残差吸成腿拉伸（显示姿态加速度
-  285 m/s²），不解决根因。
+  0 个窗口报警，八向探针 0.967–1.112。承重脚世界滑移均值 0.12 m/s（P95 0.80），
+  主要是脚掌滚动与 toe-off。前向 Run 另有 `SPRINT_SLIP` 门禁（`--sprint-probe`）：
+  2.81 m/s 巡航的 §13.6 比值约 0.95、0 窗口报警、承重脚世界滑移均值 0.13 / P95 0.41 m/s。
+  运行时脚锁默认关闭：它把残差吸成腿拉伸（显示姿态加速度 285 m/s²），不解决根因。
 - **动画**：从 UAL1/UAL2 采样骨架与片段构建 `Anim::MotionDatabase`，`MotionRuntime`
   做 30 Hz 搜索与 60 Hz 姿态求值；查询轨迹 6 段 0.2–1.2 s，融合档用内核支撑平面。
   WASD 直接换向的目标固定，速度方向按 `PredictionTurnRateRadPerSec` 有界收敛（已对齐时仍是直线）；按住方向 + 转视角
   才按身体角速度把目标方向前推成圆弧。
-- **逐动作速度**：Walk/Jog 每条八向片段按自身足部行程测速（侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；移动目标速度按输入方向在表里插值，侧移不再用正向 1.1 m/s。
-- **播放率**：连续层主片段可能仍是 Walk_Fwd（1.07），而本动作目标是侧移 0.58；`MotionQuery.TimeScale` 用主片段 authoring / GaitTarget 抵消，播放率保持 `bodySpeed / GaitTarget`，不会出现侧移动画被放缓。authored 速度按“2 × 足部峰峰值 / 周期”标定，支撑占空比高的片段会被高估（前向 1.075 对 0.94、侧移 0.583 对 0.52），所以 `PlaybackAlign` 对**所有方向**启用（0.80–1.35、支撑脚平均速度、3/s 低通）；旧实现只在 `GaitTarget > 0.8` 启用且下界锁死 1.0，侧移/斜向拿不到修正——这就是“只有前进正常”的滑步来源。距离匹配的钳位现在作用在**最终**播放率上（`body/authored` 先钳会截断跨方向混合）。播放率的速度源改走 `MotionQuery.PlaybackSpeedMps`（宿主填独立积分的 `GaitSpeed`），不再用内核逐 tick 有接触纹波的身体速度；搜索/方向混合仍读身体速度。制动期宿主把 `MotionQuery.PlaybackSpeedMps` 直接设为实际身体速度，播放率随速度线性下降；速度 <0.20 m/s 后才切 Idle。
+- **逐动作速度**：Walk/Jog 每条八向片段按自身足部行程测速（侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；移动目标速度按输入方向在表里插值，侧移不再用正向 1.1 m/s。Jog 仍是慢跑，不把支撑脚扫过的速度当成身体速度。
+- **播放率**：连续层主片段可能仍是 Walk_Fwd（1.07），而本动作目标是侧移 0.58；`MotionQuery.TimeScale` 用主片段 authoring / GaitTarget 抵消，播放率保持 `bodySpeed / GaitTarget`，不会出现侧移动画被放缓。authored 速度按“2 × 足部峰峰值 / 周期”标定，支撑占空比高的片段会被高估（前向 1.075 对 0.94、侧移 0.583 对 0.52），所以 `PlaybackAlign` 对**所有方向**启用（0.80–1.35、支撑脚平均速度、3/s 低通）。距离匹配的钳位作用在**最终**播放率上（`body/authored` 先钳会截断跨方向混合）。播放率的速度源走 `MotionQuery.PlaybackSpeedMps`（宿主填独立积分的 `GaitSpeed`），搜索/方向混合仍读身体速度。制动期宿主把 `PlaybackSpeedMps` 设为实际身体速度，播放率随速度下降；速度 <0.20 m/s 后才切 Idle。
+  **前向 Run 唯一例外**：只在前向（局部角 <20°）、有支撑脚且速度 >1 m/s 时，`TimeScale` 的分母从 `GaitTarget` 换成内核实测的 `SupportSpeed1x`（接触点速度 / 当前播放率）。支撑帧播放率降到 `bodySpeed / supportSpeed`，脚钉在世界里；腾空帧恢复 `bodySpeed / authored`，所以 2.81 m/s 的慢跑速度与步频都不变。Jog_Left/Jog_Right 不进入该分支，保持原有 1× authored 播放。
 - **奔跑收跑**：`SprintAccelerationMps2=10`、`SprintDecelerationMps2=18`，奔跑反向用 `SprintBrakeSeconds=0.05`（走路仍 0.10）。速度跌破 0.80 m/s 时暂时退回 Walk，恢复到 0.50 m/s 以上再进 Run，避免 Jog 在 0.2× 播放率下长时间摆腿、支撑相迟迟不出现。
 - **奔跑**：Shift+移动 是奔跑，UAL 的 8 个 Jog 循环手动绑定为 Run 并走连续 8 向混合；
   Run/Jog 起止片段存在就播放，UAL 没有则用循环 + 加速斜坡。Sprint 动画已从 Lab 的数据库

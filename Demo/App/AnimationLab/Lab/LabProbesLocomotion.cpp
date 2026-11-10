@@ -1235,6 +1235,11 @@ namespace Cbl::Demo::AnimationLab
         float maxBodyVelocityError{0.0F};
         float maxBodyControlError{0.0F};
         float minimumLoopSpeed{1.0e9F};
+        /** 前向 Run 稳态窗口的承重脚世界滑移。 */
+        std::vector<float> runSlips{};
+        bool trackRunSlip{false};
+        float runSlipRatio{1.0F};
+        std::uint32_t runSlipAlarms{0U};
 
         const auto sample = [&]() noexcept
         {
@@ -1300,6 +1305,11 @@ namespace Cbl::Demo::AnimationLab
             {
                 sawBackward = true;
             }
+            if (trackRunSlip && (sprint.Phase == LabSprintPhase::Loop) && (speed > 2.0F) &&
+                (InOutApp.Kernel.MaxSlipRatio > 0.0F))
+            {
+                runSlips.push_back(std::fabs(InOutApp.Kernel.FootWorldSlipMps));
+            }
             if (leftSegment && (sprint.Phase == LabSprintPhase::Loop) && (speed > 0.5F))
             {
                 const float yaw{std::atan2(InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.z)};
@@ -1357,7 +1367,16 @@ namespace Cbl::Demo::AnimationLab
         // 2. Walk → Sprint Loop；再换 A+Shift 检查冲刺转向。
         const Math::Vec3 sprintStart{InOutApp.Movement.Position};
         entryLegs.Reset();
-        step(sprintKeys.data(), 180U);
+        // 前 120 tick 起步/加速（含第一个支撑相的快速点火），后 90 tick 稳态窗口；
+        // §13.6 只量稳态接触，不把起跑点火算进巡航滑移。
+        step(sprintKeys.data(), 120U);
+        ResetLabKernelSlipWindow(InOutApp);
+        runSlips.clear();
+        trackRunSlip = true;
+        step(sprintKeys.data(), 90U);
+        trackRunSlip = false;
+        runSlipRatio = static_cast<float>(InOutApp.Kernel.DistanceSlipRatio);
+        runSlipAlarms = InOutApp.Kernel.SlipAlarmWindows;
         const bool enterFromWalk{sawEnter};
         const float sprintSpeed{speedOf()};
         const std::string sprintClip{clipOf()};
@@ -1379,6 +1398,24 @@ namespace Cbl::Demo::AnimationLab
         }
         const float leftBlendAngle{InOutApp.MotionRuntime.GetLocomotionBlendAngle()};
         const float sprintDistance{glm::length(InOutApp.Movement.Position - sprintStart)};
+        std::sort(runSlips.begin(), runSlips.end());
+        float meanRunSlip{0.0F};
+        float p95RunSlip{0.0F};
+        const float maxRunSlip{runSlips.empty() ? 0.0F : runSlips.back()};
+        if (!runSlips.empty())
+        {
+            double sum{0.0};
+            for (const float value : runSlips)
+            {
+                sum += static_cast<double>(value);
+            }
+            meanRunSlip = static_cast<float>(sum / static_cast<double>(runSlips.size()));
+            const std::size_t index{std::min(runSlips.size() - 1U, (runSlips.size() * 95U) / 100U)};
+            p95RunSlip = runSlips[index];
+        }
+        const bool runSlipOk{!IsLabKernelActive(InOutApp) ||
+                             ((std::fabs(runSlipRatio - 1.0F) <= 0.10F) && (runSlipAlarms <= 1U) &&
+                              (meanRunSlip < 0.50F) && (p95RunSlip < 1.20F) && !runSlips.empty())};
         // 后续 Walk 段还会继续采样同一个 metrics；先快照，门禁只看 Walk→Sprint 窗口。
         const LabLegMetrics entryLegsSnapshot{entryLegs};
         const auto dbClipName = [&InOutApp](std::uint32_t InClip) noexcept -> const char*
@@ -1570,13 +1607,21 @@ namespace Cbl::Demo::AnimationLab
                     bodyOk ? 1U : 0U,
                     backwardOk ? 1U : 0U,
                     distanceOk ? 1U : 0U);
+        std::printf("SPRINT_SLIP ratio=%.3f alarms=%u mean=%.2f p95=%.2f max=%.2f n=%zu ok=%u\n",
+                    static_cast<double>(runSlipRatio),
+                    runSlipAlarms,
+                    static_cast<double>(meanRunSlip),
+                    static_cast<double>(p95RunSlip),
+                    static_cast<double>(maxRunSlip),
+                    runSlips.size(),
+                    runSlipOk ? 1U : 0U);
         std::printf("SPRINT_TIMING phase_last=%s stopStart=%llu idleTick=%d exitDuration=%d\n",
                     phaseName(InOutApp.Movement.Sprint.Phase),
                     static_cast<unsigned long long>(stopStart),
                     idleTick,
                     exitDuration);
         const bool ok{walkOk && sprintOk && leftOk && releaseOk && stopOk && idleOk && enterOk && movingEntryOk &&
-                      exitOk && legsOk && bodyOk && backwardOk && distanceOk && sprintIdleOk};
+                      exitOk && legsOk && bodyOk && backwardOk && distanceOk && sprintIdleOk && runSlipOk};
         std::printf("%s\n", ok ? "SPRINT_OK" : "SPRINT_FAIL");
         return ok;
     }

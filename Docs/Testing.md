@@ -75,9 +75,9 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLAnimationLabTerrainProbe` | `--terrain-probe`：墙/低障碍/楼梯/坡/高台/窄梁的位移、支撑面与坡度门限 |
 | `CBLAnimationLabMovingTurnProbe` | 移动转向：W 保持移动，相机 180° 甩动，校验分档转向速率、153° 响应 ≤ 54 tick、上身先导/步频加成、方向 Walk 与 `turnMoving=0` |
 | `CBLAnimationLabCameraFollowProbe` | `--camera-follow-probe`：台阶 0.18 m / 平台落差 1.2 m 的相机竖直跟随平滑，断言单 tick 位移、残余与过冲 |
-| `CBLAnimationLabSprintProbe` | `--sprint-probe`：W→Shift+W→松 Shift→重新奔跑→全停，校验进入 Jog 8 向连续 Run、90° 换向时 `idle_run=0`、骨盆横向膝/踝扭转、直接回 Walk 与 Idle 收尾 |
+| `CBLAnimationLabSprintProbe` | `--sprint-probe`：W→Shift+W→松 Shift→重新奔跑→全停，校验进入 Jog 8 向连续 Run、90° 换向时 `idle_run=0`、骨盆横向膝/踝扭转、直接回 Walk 与 Idle 收尾；融合档另检查前向 `SPRINT_SLIP` |
 | `CBLAnimationLabSprintProbeRootMotion` | `--sprint-probe --rm`：RM 资产下 Jog 改输入积分，正向 2.8 m/s、左向 1.43 m/s、8 向连续层与生命周期仍通过 |
-| `CBLDemoFusedSprintProbe` | 融合档同一条冲刺路径：接触门控/表面速度必须让正向身体到 2.8 m/s，左冲刺按 Jog 左向片段 1.43 m/s 对齐，换向不闪 Idle |
+| `CBLDemoFusedSprintProbe` | 融合档同一条冲刺路径：接触门控/表面速度必须让正向身体到 2.81 m/s，左冲刺按 Jog 左向片段 1.43 m/s 对齐，换向不闪 Idle；前向支撑相重定时后 `SPRINT_SLIP ratio=0.951 alarms=0 mean=0.13 p95=0.41`，Jog_Left/Jog_Right 保持 authored 播放 |
 | `CBLDemoFusedContinuousProbe` | 融合档连续方向层：速度更快转向时方向权重跟上，关节步长不尖峰 |
 | `CBLDemoFusedKeyboard8WayProbe` | 融合档 W→WA→W→WD：动画方向与速度方向夹角 < 0.22 rad，无片段重开 |
 

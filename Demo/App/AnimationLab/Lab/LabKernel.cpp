@@ -746,6 +746,7 @@ namespace Cbl::Demo::AnimationLab
         kernel.FootWorldSlipMps = 0.0F;
         kernel.FootSlipRatio = 0.0F;
         kernel.PlaybackAlign = 1.0F;
+        kernel.SupportSpeed1x = 0.0F;
         for (LabFootContact& foot : kernel.Feet)
         {
             foot.ContactTicks = 0U;
@@ -1128,7 +1129,7 @@ namespace Cbl::Demo::AnimationLab
             std::printf("CONTACT t=%llu pos=(%.2f,%.3f,%.2f) v=%.2f support=%u stance=%u B=%.1fN aeq=%.2f aavail=%.2f "
                         "aapp=%.2f gov=%.2f slip=%.3f drift=%.3f drive=%.2f/%.2f "
                         "T=%.0f R=%.0f Fb=%.0f fs=%.0f s=%.2f r=%.2f tcon=%.2f tramp=%.2f charge=%.2f "
-                        "wf=%u/%u sr=%.3f fws=%.2f fsr=%.2f align=%.2f tqz=%.2f us=%.0f",
+                        "wf=%u/%u sr=%.3f fws=%.2f fsr=%.2f align=%.2f sup1x=%.2f tqz=%.2f us=%.0f",
                         static_cast<unsigned long long>(kernel.Character.StepIndex),
                         static_cast<double>(position.x),
                         static_cast<double>(position.y),
@@ -1160,6 +1161,7 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(kernel.FootWorldSlipMps),
                         static_cast<double>(kernel.FootSlipRatio),
                         static_cast<double>(kernel.PlaybackAlign),
+                        static_cast<double>(kernel.SupportSpeed1x),
                         kernel.ActiveTorqueZ,
                         kernel.LastStepMicroseconds);
             for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
@@ -1407,6 +1409,32 @@ namespace Cbl::Demo::AnimationLab
         else
         {
             kernel.PlaybackAlign += (1.0F - kernel.PlaybackAlign) * std::min(1.0F, InDeltaSeconds * 2.0F);
+        }
+
+        // 支撑脚接触点的 1× 速度 = 当前显示速度 / 当前播放率。只做轻度平滑：
+        // 前向 Jog 的支撑相很短，平滑太慢会在落脚/离地时追不上。
+        {
+            float stanceSpeed{0.0F};
+            for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+            {
+                if (kernel.Feet[footIndex].Stance && (kernel.FootValid[footIndex] != 0U))
+                {
+                    stanceSpeed = std::max(stanceSpeed, glm::length(kernel.FootModelVelocity[footIndex]));
+                }
+            }
+            if (stanceSpeed > 0.10F)
+            {
+                const float playback{std::max(InOutApp.MotionReport.PlaybackScale, 0.05F)};
+                const float supportOneX{stanceSpeed / playback};
+                const float alpha{1.0F - std::exp(-InDeltaSeconds / 0.12F)};
+                // 起步/换向时上一段的值（Walk 或旧播放率）与当前 1× 速度可能差数倍；
+                // 先吸附再平滑，避免支撑脚第一帧被错误的低分母拖出大滑移。
+                const bool stale{(kernel.SupportSpeed1x < (supportOneX * 0.5F)) ||
+                                 (kernel.SupportSpeed1x > (supportOneX * 2.0F))};
+                kernel.SupportSpeed1x = (!(kernel.SupportSpeed1x > 0.10F) || stale)
+                                            ? supportOneX
+                                            : (kernel.SupportSpeed1x + ((supportOneX - kernel.SupportSpeed1x) * alpha));
+            }
         }
 
         float maxSlip{0.0F};

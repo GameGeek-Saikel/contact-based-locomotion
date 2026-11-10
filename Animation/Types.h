@@ -325,6 +325,8 @@ namespace Cbl::Anim
 
     struct MotionReport
     {
+        /** 本次求值实际使用的播放率（1× 基准）；前向 Run 的支撑相重定时读取。 */
+        float PlaybackScale{1.0F};
         std::uint64_t Tick{0U};
         std::uint32_t SelectedClip{0U};
         std::uint32_t SelectedFrame{0U};

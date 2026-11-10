@@ -42,6 +42,7 @@ The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact bu
 - Embed-then-lift ground rebase for slopes, stairs, and moving platforms.
 - Root-motion extraction and 1-tick report to the coupling layer.
 - Run: the UAL eight-way Jog loops are manually bound and Shift uses the continuous eight-way blend; Run/Jog start/stop clips play when present, otherwise the loop uses an acceleration ramp. Sprint animations are removed from Animation Lab (source GLBs are kept). Under RM the run gaits fall back to input-driven motion while Walk/Turn keep root motion.
+- Forward-run stance retime: the body keeps the Jog's 2.81 m/s target (left 1.43). On forward support frames the playback denominator is replaced by the measured contact-point speed, so the planted foot stays still; flight frames play at the authored rate, preserving cadence. Side/back run keeps the authored 1× playback (Jog_Left/Jog_Right unchanged).
 
 ## Coupling design
 
@@ -61,9 +62,9 @@ The fused demo runs the kernel as the only writer of body position (spec §1, §
 6. **Per-channel anchor drive** (spec §4 5.4b): the active impulse is split by each probe's net force share and applied at its contact anchor; the kernel reports `TActive = Σ r×J` (0.05–0.92 N·m measured during acceleration). Yaw integration into the facing is not wired yet — the demo's yaw remains input-driven.
 7. **Slip health** (spec §13.6): code displacement / stance-foot animation travel, compared every 1 s, must stay within ±5%.
 
-Measured with `--contact-probe` (MSVC dev, 60 Hz): 0 active-impulse ticks without a support foot; net propulsion strictly ordered asphalt 7.06 > wetgrass 4.02 > sand 1.67 > ice 0.98 m/s²; the §13.6 ratio (denominator = stance-foot animation travel) is 1.000 with zero window alarms (per-direction probe: 0.967–1.112); the loaded foot's world slip (mean 0.11 m/s, P95 0.77–0.82) is reported as a diagnostic; stop slide about 11 cm. The animation side matches AnimLab: 8-way `maxAngleError` 0.047 (`CONTINUOUS_OK`), moving-turn `bodyVelAngle` 0.04, rapid reverse `pairError` 0.000. Tick cost: 30–34 µs flat, 95–105 µs on the course.
+Measured with `--contact-probe` (MSVC dev, 60 Hz): 0 active-impulse ticks without a support foot; net propulsion strictly ordered asphalt 7.06 > wetgrass 4.02 > sand 1.67 > ice 0.98 m/s²; the §13.6 ratio (denominator = stance-foot animation travel) is 1.000 with zero window alarms (per-direction probe: 0.967–1.112); the loaded foot's world slip (mean 0.11 m/s, P95 0.77–0.82) is reported as a diagnostic; stop slide about 11 cm. Forward-run gate `--sprint-probe`: body 2.81 m/s, `SPRINT_SLIP ratio=0.951 alarms=0 mean=0.13 p95=0.41` (before the stance retime the same run reported a 0.39–0.50 ratio and −2.7…−3.5 m/s planted-foot sweep). The animation side matches AnimLab: 8-way `maxAngleError` 0.047 (`CONTINUOUS_OK`), moving-turn `bodyVelAngle` 0.04, rapid reverse `pairError` 0.000. Tick cost: 30–34 µs flat, 95–105 µs on the course.
 
-Known limits: per-contact `J_k`/torque (spec §5.4b) is not implemented yet — the active impulse is still body-level, so push-leg turning does not emerge; run speed remains capped by the Jog clip's stance travel.
+Known limits: per-contact `J_k`/torque (spec §5.4b) is not implemented yet — the active impulse is still body-level, so push-leg turning does not emerge; the stance retime is forward-only, Jog_Left/Jog_Right keep the authored playback, and the first support phase after a standing start still uses the ignition playback.
 
 ## Status
 

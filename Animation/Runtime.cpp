@@ -1269,8 +1269,8 @@ namespace Cbl::Anim
     {
         (void)InQuery;
         (void)InRebase;
-        (void)InPlaybackScale;
         (void)InDeltaSeconds;
+        Report.PlaybackScale = std::max(0.0F, InPlaybackScale);
         const MotionFrame* frame{CurrentFrame()};
         if (frame == nullptr)
         {

@@ -229,6 +229,12 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
   占空比大于 50% 的片段会被高估（前向 1.075 对 0.94、侧移 0.583 对 0.52），因此
   `PlaybackAlign` **对所有方向**启用（0.80–1.35、支撑脚平均速度、3/s 低通）；旧实现只在
   `GaitTarget > 0.8` 且下界锁死 1.0，侧移/斜向拿不到修正，正是“只有前进正常”的滑步来源。
+- **前向 Run 支撑相重定时**：身体速度仍是 Jog 的 2.81/1.43 m/s。`MotionReport::PlaybackScale`
+  报告本 tick 实际播放率；Kernel 用支撑脚接触点显示速度 / 播放率反推 1×
+  `SupportSpeed1x`。LabQuery 只在前向（局部角 <20°）、有支撑脚、速度 >1 m/s 时把
+  `TimeScale` 分母从 `GaitTarget` 换成 `SupportSpeed1x`：支撑帧 `bodySpeed / supportSpeed`，
+  脚钉在世界里；腾空帧恢复 `bodySpeed / authored`，步频不被整体拖慢。侧移和后退不进入
+  该分支，Jog_Left/Jog_Right 保持原有 1× 播放。
 - 查询支撑面来自 HostCharacter.SubBodySupport，按 ProbeIndex/BoneNode 映射到左右脚；转换到模型空间。
 - 环境代理来自 SceneCollision 的静态盒体（6 m 内，最多 8 个），查询/代价里参与 2D 椭圆与垂直范围罚。
 - 足骨到鞋底偏移从 Idle 片段的趾/跟最低点标定（UAL 约 6 cm）；没有这个偏移时地面重基会把根向下拉 7 cm，脚锁随后不可达。
