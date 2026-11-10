@@ -104,6 +104,11 @@ namespace Cbl::Demo::AnimationLab
         // 冻结阈值跟着角色能力走：相机比角色还快时才切检查模式。
         config.ControlFreezeRateRadPerSec = std::max(3.0F, config.FastMovingTurnRateRadPerSec * 1.2F);
         FillDirectionalSpeeds(InApp, config);
+        for (float& speed : config.RunSpeeds)
+        {
+            speed *= config.RunSpeedScale;
+        }
+        config.Sprint.LoopSpeedMps *= config.RunSpeedScale;
         return config;
     }
 

@@ -140,7 +140,7 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   做 30 Hz 搜索与 60 Hz 姿态求值；查询轨迹 6 段 0.2–1.2 s，融合档用内核支撑平面。
   WASD 直接换向的目标固定，速度方向按 `PredictionTurnRateRadPerSec` 有界收敛（已对齐时仍是直线）；按住方向 + 转视角
   才按身体角速度把目标方向前推成圆弧。
-- **逐动作速度**：Walk/Jog 每条八向片段按自身足部行程测速（侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；移动目标速度按输入方向在表里插值，侧移不再用正向 1.1 m/s。
+- **逐动作速度**：Walk/Jog 每条八向片段按自身足部行程测速（侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；Run 的目标速度再乘 `RunSpeedScale=0.65`，实际正向约 1.82、左向约 0.93 m/s，Jog 以约 0.65× 播放率匹配，脚仍按动画步幅走。小跑不再以 2.8 m/s 的物理动量滑行。
 - **播放率**：连续层主片段可能仍是 Walk_Fwd（1.07），而本动作目标是侧移 0.58；`MotionQuery.TimeScale` 用主片段 authoring / GaitTarget 抵消，播放率保持 `bodySpeed / GaitTarget`，不会出现侧移动画被放缓。authored 速度按“2 × 足部峰峰值 / 周期”标定，支撑占空比高的片段会被高估（前向 1.075 对 0.94、侧移 0.583 对 0.52），所以 `PlaybackAlign` 对**所有方向**启用（0.80–1.35、支撑脚平均速度、3/s 低通）；旧实现只在 `GaitTarget > 0.8` 启用且下界锁死 1.0，侧移/斜向拿不到修正——这就是“只有前进正常”的滑步来源。距离匹配的钳位现在作用在**最终**播放率上（`body/authored` 先钳会截断跨方向混合）。播放率的速度源改走 `MotionQuery.PlaybackSpeedMps`（宿主填独立积分的 `GaitSpeed`），不再用内核逐 tick 有接触纹波的身体速度；搜索/方向混合仍读身体速度。制动期宿主把 `MotionQuery.PlaybackSpeedMps` 直接设为实际身体速度，播放率随速度线性下降；速度 <0.20 m/s 后才切 Idle。
 - **奔跑收跑**：`SprintAccelerationMps2=10`、`SprintDecelerationMps2=18`，奔跑反向用 `SprintBrakeSeconds=0.05`（走路仍 0.10）。速度跌破 0.80 m/s 时暂时退回 Walk，恢复到 0.50 m/s 以上再进 Run，避免 Jog 在 0.2× 播放率下长时间摆腿、支撑相迟迟不出现。
 - **奔跑**：Shift+移动 是奔跑，UAL 的 8 个 Jog 循环手动绑定为 Run 并走连续 8 向混合；

@@ -1466,8 +1466,8 @@ namespace Cbl::Demo::AnimationLab
         const bool expectEnter{oneShotsEnabled && profile.HasEnter()};
         const bool expectExit{oneShotsEnabled && profile.HasExit()};
         const bool continuousRequired{InOutApp.MotionMatchingReady};
-        const bool speedMatch{std::fabs(sprintSpeed - profile.LoopSpeedMps) < 0.20F};
-        const bool sprintOk{(sprintSpeed > 2.5F) && speedMatch && loopOk(sprintClip) && sawLoop &&
+        const bool speedMatch{std::fabs(sprintSpeed - moveConfig.Sprint.LoopSpeedMps) < 0.20F};
+        const bool sprintOk{(sprintSpeed > 1.5F) && speedMatch && loopOk(sprintClip) && sawLoop &&
                             (!continuousRequired || sawContinuous)};
         const bool leftBlendOk{!continuousRequired ||
                                (std::fabs(std::remainder(leftBlendAngle - 1.5707963F, 6.2831853F)) < 0.35F)};

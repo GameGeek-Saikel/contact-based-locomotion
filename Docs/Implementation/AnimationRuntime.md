@@ -125,7 +125,7 @@ Animation Lab 的 `--rm` 打开该开关，并把 `StepMovement` 切到 `RootMot
 
 相机本体可以比角色转得快得多（鼠标甩动实测可达 1000°/s 以上）。Lab 因此把 WASD/朝向的参考系做成**控制帧**：`LabMoveState::ControlYaw` Walk 按误差分档（2.5 → 6.0 rad/s）、Run 用 4–9 rad/s 的半径档、站立 8 rad/s 跟随原始视角；移动、朝向、查询方向特征全部用控制帧。这样相机甩到角色正面时，原始视角与身体的夹角仍可到 180°（`bv`），W 的 wish 仍是控制帧前方，不会把 Walk_Bwd 触发出来；S/A/D 则按输入方向直接切 Bwd/L/R。
 
-Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转弯半径 **0.35 m** 反算角速度（`ω = speed / 0.35`，钳到 4–9 rad/s），2.8 m/s 时约 8 rad/s、半径 0.35 m，而旧固定 4 rad/s 会得到 0.70 m。`StepMovement` 的速度方向、`StepFacing` 的身体控制帧、`LabQuery` 的预测轨迹共用同一角速度；Run 的大范围相机转向让身体也按这个 8 rad/s 档追控制帧，不再被 Walk 的 6 rad/s 快速档截断，A/D 仍保持 8 向横移；步幅/播放率仍由速度匹配，8 向循环负责方向姿态。
+Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转弯半径 **0.35 m** 反算角速度（`ω = speed / 0.35`，钳到 4–9 rad/s），目标 Run 1.82 m/s 时约 5.2 rad/s、半径 0.35 m；旧 2.8 m/s/固定 4 rad/s 会得到 0.70 m。`StepMovement` 的速度方向、`StepFacing` 的身体控制帧、`LabQuery` 的预测轨迹共用同一角速度；Run 的大范围相机转向让身体也按这个 8 rad/s 档追控制帧，不再被 Walk 的 6 rad/s 快速档截断，A/D 仍保持 8 向横移；步幅/播放率仍由速度匹配，8 向循环负责方向姿态。
 控制帧冻结是“相机比角色转得还快”时的**检查模式**，默认关闭：相机只要在动，角色就连续转向——甩视角当帧起步（`startTicks=0`），没有“先顿一下再转”的死时间。`--camera-freeze` 打开冻结后，单 tick 角速度超过 `ControlFreezeRateRadPerSec`（由 `MakeMoveConfig` 取快速档 × 1.2，默认 7.2 rad/s）才冻结 0.15 s，角色保持当前走向、相机只负责观察；停手后控制帧再按分档追上视角。`--camera-spin-probe`（W + 10 rad/s 转 0.5 s，高于快速档 6 rad/s）同时跑 Walk/Run 与连续/冻结四种组合：默认连续跟转要求起步 ≤ 2 tick、平均角速度 > 3 rad/s、停手 1.5 s 内与最终视角差 < 0.35 rad、连续层激活且无 `Bwd`；Run 额外要求身体/速度夹角 < 0.60 rad、前进 > 0.80 m；`--camera-freeze` 模式要求 spin 段 body 漂移 < 0.30 rad 并同样收敛。
 
 同样的转向能力必须进入 Motion Matching 查询：轨迹从**当前速度**出发，按 `AccelerationMps2`/`DecelerationMps2` 预测 0.2–1.2 s 的可达位置，而不是直接外推相机相对的 `DesiredVelocity`（启用 velocity steering 时转向速率取同一分档；Lab 默认关闭 steering，速度直接向 wish 加减速）。否则移动中把视角甩到角色正面时，输入意图瞬间反 180°、身体/速度还在原方向，查询轨迹整条向后，搜索会选 `Walk_Bwd`（前进/侧移却播倒退步态），并随 10 Hz 搜索反复换片段，表现为向后摔倒般的倾斜抖动。静止起步时控制器直接在 wish 方向加速，预测起点也用 wish；松开输入时沿当前速度滑行减速，不把方向拉回世界轴。
@@ -224,7 +224,7 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 - 启动时采样 Idle / Walk / Run / Jog / Crouch / Jump / Roll / Swim 等片段，构建运行时 DB；Sprint 片段不再采样。当前搜索排除 Jump/Land/Roll/Swim/Crouch，避免 locomotion 查询误选非循环动作。Run 资产缺失时 Shift 使用 UAL 的 8 个 Jog 循环。
 - UAL1 只有前向 in-place 片段。方向补丁资产 `Demo/Assets/AIAnimationLibrary` 已移除，Demo 不再加载补充资产，缺失的 Walk 方向回退到运行时程序化生成。Back 为时间反转；StrafeL/R 保持躯干朝前，把每条腿的足参考绕髋旋转 ±90°，再用两骨 IK 放回同长度横向目标；TurnL/R 仍由 Idle root 在片段内旋转。运行时占位**不是动捕质量**，也不写出任何新资产。
 - 每条 Walk/Jog 片段的目标速度来自数据库构建时的自身足部行程测量：
-  Demo 的 `DirectionalSpeed` 按输入方向在八向速度表里插值（侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s），
+  Demo 的 `DirectionalSpeed` 按输入方向在八向速度表里插值（侧移 0.58、正向 1.07、Jog authored 正向 2.81 / 左向 1.43 m/s；Run 目标再乘 0.65，实际 1.82/0.93 m/s），
   不再让所有方向共用 `MaxSpeedMps`。authored 速度按“2 × 足部峰峰值 / 周期”标定，支撑
   占空比大于 50% 的片段会被高估（前向 1.075 对 0.94、侧移 0.583 对 0.52），因此
   `PlaybackAlign` **对所有方向**启用（0.80–1.35、支撑脚平均速度、3/s 低通）；旧实现只在
