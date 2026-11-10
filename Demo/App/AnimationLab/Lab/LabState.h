@@ -330,15 +330,6 @@ namespace Cbl::Demo::AnimationLab
         std::array<float, 8> RunSpeeds{};
         /** 奔跑/冲刺片段与 authoring 速度；Enabled=false 时 Shift 退化为普通步行。 */
         LabSprintProfile Sprint{};
-        /**
-         * @brief 奔跑目标速度相对片段 authoring 速度的缩放。
-         *
-         * UAL 的 Jog 片段按足部行程标定为 2.8 m/s，但视觉上只是小跑；直接把
-         * 2.8 m/s 当位移速度会让身体动量远大于动画观感。0.65 把正向 Run 降到
-         * 约 1.8 m/s、侧向约 0.9 m/s，距离匹配播放率同步约为 0.65×，脚仍按
-         * 动画步幅走，不靠固定播放率地板。
-         */
-        float RunSpeedScale{0.65F};
         /** Run/Jog one-shot 的强制调试开关；正常情况下 profile.PlayOneShots 自动决定。 */
         bool UseSprintOneShots{false};
         /** 进入 Loop 或缺少 Enter 时的追赶加速度。 */
