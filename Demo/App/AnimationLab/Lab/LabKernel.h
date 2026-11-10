@@ -99,7 +99,7 @@ namespace Cbl::Demo::AnimationLab
          */
         bool StrideAuthority{false};
         /** 支撑脚制动系数 μ_b；无推进/减速请求时按 μ_b·N 施加反向冲量。 */
-        float BrakeCoefficient{0.90F};
+        float BrakeCoefficient{0.70F};
     };
 
     /** 一只脚在某一帧的接地读数；由内核支撑表与接触预算合并而成。 */

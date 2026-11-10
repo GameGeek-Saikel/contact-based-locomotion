@@ -294,6 +294,10 @@ namespace Cbl::Demo::AnimationLab
         bool ReachedRunSpeed{false};
         /** 急转制动期间临时退出 Run，播 Walk 的支撑相来产生制动接触。 */
         bool BrakeWalk{false};
+        /** 本轮 Run 已经建立速度；松键后仍让触地脚按 μ_b 制动到低速。 */
+        bool RunBraking{false};
+        /** Run 松键后的主动制动保持时间；避免走进 Walk 后仍套用跑步制动。 */
+        float RunBrakeSeconds{0.0F};
 
         [[nodiscard]] bool Active() const noexcept { return Phase != LabSprintPhase::None; }
     };

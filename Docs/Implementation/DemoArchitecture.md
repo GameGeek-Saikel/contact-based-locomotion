@@ -44,7 +44,7 @@ tick N
 | 世界装配 | `SceneCollision` → `ReferenceWorld`（地面分区、盒体、三角面）+ **表面表**（SurfaceId → μ_s/μ_k/ρ） |
 | 足部探针 | `Demo/Animation/FootProbeFit` 从蒙皮网格逐骨拟合趾/跟盒；`BuildDemoStandProbes` 装配 stand 组 |
 | 支撑相 | 内核接触 + 帧标注 Support（连续方向层取 4 条片段加权后的相位）；`HasSupport` 只回答“脚下有什么面”，接地还要 `KernelContacted`。主动发力、表面速度与滑移/播放率统一用 authored `Stance`：摆动脚即使擦地也不推进、不拖拽 |
-| 力拆分 | 逐点 `T = min(F_req, μ_s·N)` 或 `μ_k·N`；`R = ρ·N`；`F_body = max(0, T−R)`；`F_slip = F_req−T`。减速时额外用支撑/触地脚的 `μ_b·N`（`BrakeCoefficient=0.90`）产生反向冲量，把旧动量吃掉 |
+| 力拆分 | 逐点 `T = min(F_req, μ_s·N)` 或 `μ_k·N`；`R = ρ·N`；`F_body = max(0, T−R)`；`F_slip = F_req−T`。减速时额外用支撑/触地脚的 `μ_b·N`（`BrakeCoefficient=0.70`）产生反向冲量，把旧动量吃掉 |
 | 推进 | `a_req` 被 `a_body = F_body/m` 封顶；逐探针通道冲量施加在接触锚点，内核输出 `TActive=Σr×J`（5.4b） |
 | 速度伺服 | 比例 + 死区（响应 0.18 s / 0.02 m/s）；请求速度 = `wish × GaitSpeed`（开环）。旧的“误差/dt + 档位上限”是 bang-bang，接触摩擦叠加后侧移身体速度每帧在 0.55↔0.62 m/s 之间翻 |
 | 急停 | >90° 反向输入先保持 0.10 s 的制动段（走路）/0.05 s（奔跑），90° 切向用 0.30 s 奔跑急转制动；请求速度 0，方向层在刹停后才切。每次反向都**重置**保持段，快速来回切换不会漏出推进帧 |

@@ -938,6 +938,24 @@ namespace Cbl::Demo::AnimationLab
             // 制动段保留已激活的冲刺状态：Run/Jog 片段与身体速度一起衰减，腿才会
             // 按真实速度继续迈步刹车；若在这里直接退出冲刺，片段切回 Walk、播放率
             // 按 1.07 的 auth 速度被钳住，2.8 m/s 的身体会在慢动作里滑行。
+            if (InOutState.Sprint.Active() && sprintHeld && wantsMove)
+            {
+                InOutState.Sprint.RunBrakeSeconds = 0.0F;
+            }
+            else if (InOutState.Sprint.Active() && (!sprintHeld || !wantsMove) && (currentSpeed > 0.20F))
+            {
+                InOutState.Sprint.RunBrakeSeconds = 0.50F;
+            }
+            else
+            {
+                InOutState.Sprint.RunBrakeSeconds = std::max(0.0F, InOutState.Sprint.RunBrakeSeconds - InDeltaSeconds);
+            }
+            InOutState.Sprint.RunBraking = InOutState.Sprint.RunBrakeSeconds > 0.0F;
+            if (currentSpeed < 0.20F)
+            {
+                InOutState.Sprint.RunBraking = false;
+                InOutState.Sprint.RunBrakeSeconds = 0.0F;
+            }
             if (InKernelMode && braking && InOutState.Sprint.Active())
             {
                 InOutState.Sprint.BrakeWalk = true;

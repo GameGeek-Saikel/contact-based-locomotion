@@ -1074,7 +1074,8 @@ namespace Cbl::Demo::AnimationLab
             brakeNormal = kernel.HostConfig.MassKilograms * kernel.HostConfig.Gravity;
         }
         const double bodySpeed{std::sqrt((currentX * currentX) + (currentY * currentY))};
-        const bool runBrake{InOutApp.Movement.Sprint.Active() || InOutApp.Movement.Sprint.BrakeWalk};
+        const bool runBrake{InOutApp.Movement.Sprint.Active() || InOutApp.Movement.Sprint.BrakeWalk ||
+                            InOutApp.Movement.Sprint.RunBraking};
         if (runBrake && kernel.Settings.BrakeCoefficient > 0.0 && (bodySpeed > 1.0e-6) && (brakeNormal > 0.0) &&
             (requestedSpeed < (bodySpeed - 0.05)))
         {
