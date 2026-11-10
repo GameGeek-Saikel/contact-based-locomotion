@@ -57,7 +57,7 @@ The fused demo runs the kernel as the only writer of body position (spec §1, §
 2. **Force split** (per contact point, share of N_k): `T = min(F_req, μ_s·N)` when the foot sticks, otherwise `T = μ_k·N` and the excess `F_slip = F_req − T` goes into the leg, not the body. `R = ρ·N` is the ground resistance. Only `F_body = max(0, T − R)` accelerates the body.
 3. **Stance gate**: only a kernel-confirmed foot whose animation frame marks support may carry force. A swing foot cannot push.
 4. **Playback**: the input sets the intended stride speed; clip playback is `gaitSpeed / authoredSpeed` and is modulated by the measured slip/resistance (`1 + 0.30·s − 0.35·r`, clamped 0.6–1.4). On ice the legs spin faster; in sand the legs slow down.
-5. **Braking** is a separate path: no active braking impulse, only the passive friction cone. The runtime foot lock is **off**; it only stretched the legs (285 m/s² display acceleration) without fixing the cause.
+5. **Braking**: besides the passive friction cone, a touching foot applies a μ_b=0.90 reverse brake impulse; when the leg is not propelling, ground contact eats the old inertia. The runtime foot lock is **off**; it only stretched the legs (285 m/s² display acceleration) without fixing the cause.
 6. **Per-channel anchor drive** (spec §4 5.4b): the active impulse is split by each probe's net force share and applied at its contact anchor; the kernel reports `TActive = Σ r×J` (0.05–0.92 N·m measured during acceleration). Yaw integration into the facing is not wired yet — the demo's yaw remains input-driven.
 7. **Slip health** (spec §13.6): code displacement / stance-foot animation travel, compared every 1 s, must stay within ±5%.
 

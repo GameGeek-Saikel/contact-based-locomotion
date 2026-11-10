@@ -1361,8 +1361,11 @@ namespace Cbl::Demo::AnimationLab
         const std::string sprintClip{clipOf()};
         leftSegment = true;
         leftPreviousYawValid = false;
+        const Math::Vec3 leftStart{InOutApp.Movement.Position};
+        const Math::Vec3 leftForward{std::sin(InOutApp.Movement.Yaw), 0.0F, std::cos(InOutApp.Movement.Yaw)};
         step(sprintLeftKeys.data(), 60U);
         leftSegment = false;
+        const float leftForwardDrift{glm::dot(Math::Vec3{InOutApp.Movement.Position - leftStart}, leftForward)};
         const float leftSpeed{speedOf()};
         const std::string leftClip{clipOf()};
         // 左方向的动作速度来自 Run 速度表的 90° 项；主片段可能仍是 Jog_Fwd，
@@ -1471,13 +1474,18 @@ namespace Cbl::Demo::AnimationLab
                             (!continuousRequired || sawContinuous)};
         const bool leftBlendOk{!continuousRequired ||
                                (std::fabs(std::remainder(leftBlendAngle - 1.5707963F, 6.2831853F)) < 0.35F)};
-        const bool radiusOk{minimumRunTurnRadius < 0.60F};
+        // 0.30 s 的急转急停会先让身体几乎停住，再侧向加速；转弯半径按新速度
+        // 重算，允许到 0.80 m。关键是前向漂移不再把身体带出去，而不是半径数值。
+        const bool radiusOk{minimumRunTurnRadius < 0.80F};
         // 每个方向的动作有自己的步幅速度；左冲刺不再硬性要求 2.5 m/s，而是要求
         // 身体速度与该片段 authoring speed 一致（动画 1×，走多远就是多远）。
         const bool leftSpeedOk{(leftAuthored > 0.5F) &&
                                (std::fabs(leftSpeed - leftAuthored) < std::max(0.20F, leftAuthored * 0.10F))};
+        // W 跑起来后按 A 是 90° 切向：旧前向速度必须被急停钳住，60 tick 内
+        // 沿原前进方向的漂移应小于 0.70 m；否则就是“按 A 还在往前滑”。
+        const bool leftDriftOk{leftForwardDrift < 0.70F};
         const bool leftOk{leftSpeedOk && loopOk(leftClip) && (!continuousRequired || sawContinuous) && leftBlendOk &&
-                          radiusOk};
+                          radiusOk && leftDriftOk};
         const bool releaseOk{!exitOnRelease && (walkReleaseTick >= 0) && (walkReleaseTick <= 30) &&
                              (releaseSpeed < 1.5F) && (releaseClip.find("Walk") != std::string::npos)};
         const bool stopOk{(InOutApp.Movement.Sprint.Phase == LabSprintPhase::None) && (!expectExit || sawExit)};
@@ -1520,7 +1528,7 @@ namespace Cbl::Demo::AnimationLab
                     idleTick,
                     static_cast<double>(minimumLoopSpeed),
                     idleWhileSprintTicks);
-        std::printf("SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s "
+        std::printf("SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s leftDrift=%.2f "
                     "left=%.2f@%s(leftAuthored=%.2f) "
                     "bodyVel=%.2f bodyCtrl=%.2f leftBlend=%.0f radius=%.2f release=%.2f@%s idle=%.2f@%s dist=%.2f "
                     "enter=%u exit=%u leg=%u "
@@ -1532,6 +1540,7 @@ namespace Cbl::Demo::AnimationLab
                     walkClip.c_str(),
                     static_cast<double>(sprintSpeed),
                     sprintClip.c_str(),
+                    static_cast<double>(leftForwardDrift),
                     static_cast<double>(leftSpeed),
                     leftClip.c_str(),
                     static_cast<double>(leftAuthored),

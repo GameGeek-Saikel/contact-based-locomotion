@@ -1050,6 +1050,41 @@ namespace Cbl::Demo::AnimationLab
             kernel.PowerBudgetWatts, std::max(1.0, kernel.HostConfig.PatternFriction * 6.0), 1U);
         kernel.StepInput.World = kernel.World;
         kernel.StepInput.BaseImpulse = impulse;
+        // 制动法向取**所有实际接触点**，不只动画 Support：脚刚落地、腿还没进入
+        // 发力相时同样应该用 μ_b 吃掉旧动量；推进仍只给 Stance。
+        double brakeNormal{0.0};
+        std::uint32_t touchingFeet{0U};
+        for (std::uint32_t foot{0U}; foot < kernel.FootCount; ++foot)
+        {
+            touchingFeet += kernel.Feet[foot].Touching ? 1U : 0U;
+        }
+        for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
+        {
+            const Contacts::BudgetPoint& point{kernel.Character.Budget.Points[index]};
+            if (point.GateOpen != 0U)
+            {
+                brakeNormal += Contacts::DequantizeForceRaw(point.NormalForceRaw);
+            }
+        }
+        if ((brakeNormal <= 0.0) && (touchingFeet > 0U))
+        {
+            // 脚已经贴地但内核还没建立 Support（落地首帧/摆动末期）时，预算里没有
+            // 法向载荷。制动不能等下一帧：按体重给这些接触脚一个等效 N，仍用 μ_b
+            // 产生反向冲量；推进仍只走 Stance，不会被这个等效载荷加速。
+            brakeNormal = kernel.HostConfig.MassKilograms * kernel.HostConfig.Gravity;
+        }
+        const double bodySpeed{std::sqrt((currentX * currentX) + (currentY * currentY))};
+        const bool runBrake{InOutApp.Movement.Sprint.Active() || InOutApp.Movement.Sprint.BrakeWalk};
+        if (runBrake && kernel.Settings.BrakeCoefficient > 0.0 && (bodySpeed > 1.0e-6) && (brakeNormal > 0.0) &&
+            (requestedSpeed < (bodySpeed - 0.05)))
+        {
+            const double brakeForce{
+                std::min(kernel.Settings.BrakeCoefficient * brakeNormal,
+                         (kernel.HostConfig.MassKilograms * bodySpeed) / std::max(deltaSeconds, 1.0e-6))};
+            const double brakeImpulse{brakeForce * deltaSeconds};
+            kernel.Character.PendingForced.Impulse.X += -brakeImpulse * (currentX / bodySpeed);
+            kernel.Character.PendingForced.Impulse.Y += -brakeImpulse * (currentY / bodySpeed);
+        }
         // 5.4b：把总主动冲量按各探针的净推进份额拆成通道冲量，求解层施加在接触锚点上，
         // 而不是全部压在质心。冰/泥上各脚份额不同，偏航力矩因此由推力差涌现。
         kernel.StepInput.ChannelImpulseCount = 0U;

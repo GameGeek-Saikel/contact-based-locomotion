@@ -382,7 +382,7 @@ CTest 的动画子集用例都跑真实 `TickLab()`；融合位移另有
 - `CBLAnimationLabStopProbe`：`--stop-probe`，满速行走后松键，检查播放率随速度下降、速度 <0.20 m/s 后切 Idle（9 tick）、Walk 最低 0.45×、关节步长 0.048 m；
 - `CBLAnimationLabStartProbe`：`--start-probe`，Idle 按 W，检查 Walk 首次选中 tick、选中前位移、起步种植脚速度；融合档 `CBLDemoFusedStartProbe` 额外检查首次 Stance 前位移与主动加速度；
 - `CBLAnimationLabTransitionProbe`：`--transition-probe`，交替 W/A/D，检查过渡期踝速度/关节步长相对稳态是否异常放大；
-- `CBLAnimationLabSprintProbe`：`--sprint-probe`，校验正向 Walk ≈1.07 m/s（侧移 0.58 m/s）、Shift+W 后速度 >2.5 m/s 且进入 `Jog_*_Loop`、Shift+A 后保持 8 向连续 Run、`idle_run=0`（换向不闪 Idle）、左向速度与该向 Jog 片段 1.43 m/s 对齐且转弯半径 <0.60 m、身体控制误差 <0.35 rad、过渡窗口骨盆横向膝 <0.14 m / 踝扭转 <1.2 rad、松 Shift 直接回 Walk、全停后进入 `Idle_Loop` 且速度 <0.2 m/s；有 Run/Jog 起止时校验 one-shot，没有时校验 Loop+斜坡；
+- `CBLAnimationLabSprintProbe`：`--sprint-probe`，校验正向 Walk ≈1.07 m/s（侧移 0.58 m/s）、Shift+W 后速度 >2.5 m/s 且进入 `Jog_*_Loop`、Shift+A 后保持 8 向连续 Run、`idle_run=0`（换向不闪 Idle）、左向速度与该向 Jog 片段 1.43 m/s 对齐、90° 切向沿原前进方向漂移 <0.70 m、转弯半径 <0.80 m、身体控制误差 <0.35 rad、过渡窗口骨盆横向膝 <0.14 m / 踝扭转 <1.2 rad、松 Shift 直接回 Walk、全停后进入 `Idle_Loop` 且速度 <0.2 m/s；有 Run/Jog 起止时校验 one-shot，没有时校验 Loop+斜坡；
 - `CBLAnimationLabSprintProbeRootMotion`：`--sprint-probe --rm`，验证 RM 资产仍能奔跑；Jog 改输入积分后正向 ≈2.81 m/s、左向 ≈1.43 m/s、8 向连续层激活、Walk/Turn 的 RM 路径不回归；
 - `CBLDemoFusedSprintProbe`：融合档 `--sprint-probe`，检查接触门控/表面速度下正向身体到 2.81 m/s、左向按 Jog 片段 1.43 m/s、左冲刺 90° 与收跑；
 - `CBLDemoFusedKeyboard8WayProbe`：融合档 `--keyboard-8way-probe`，检查左右换向时动画方向与速度方向夹角 < 0.22 rad；
@@ -434,7 +434,7 @@ CTest 的动画子集用例都跑真实 `TickLab()`；融合位移另有
 - 停步：松键后 `idleTick ≤ 12`（0.2 s 内切 Idle）、Walk 最低播放率 `≥ 0.55`、停步段不得出现 `Walk_Bwd`；
 - 起步：松手按 W 后 `walkTick ≤ 2`、Walk 选中前身体位移 < 0.05 m、起步种植脚速度 < 1.2 m/s、关节步长 < 0.10 m；
 - 过渡：过渡期踝速度 ≤ 稳态 **1.20×**、过渡关节步长 < 0.06 m；当前 350 ms inertialization + 直接 cardinal 切换实测 1.12× / 0.041 m，300 ms 时 1.25×，200 ms 时 1.86×、旧 crossfade 2.01×；
-- 奔跑：Walk 段速度 1.0–1.45 m/s 且片段含 Walk；Shift+W 后速度 >2.5 m/s 且片段含 `Run_` 或 `Jog_Fwd_Loop`；Shift+A 后同样保持奔跑且速度与该向 Jog 片段（1.43 m/s）对齐、实测转弯半径 0.35 m（<0.60 m）且身体/控制帧误差 <0.35 rad；Walk→Run 窗口骨盆横向膝 <0.14 m、踝扭转 <1.2 rad；没有 Run/Jog 起止时不得观察到 one-shot，有则必须观察到；松 Shift 后 ≤30 tick 回 Walk；全停后进入 `Idle_Loop`（不能是 `Crouch_Idle_Loop`）；最大身体/速度夹角 <0.35 rad、无 `Walk_Bwd`、奔跑段位移 >1 m；当前 UAL 默认 Jog 正向 2.81 m/s、左向 1.43 m/s（逐片段实测）、正向 Walk 1.07 m/s、侧移 Walk 0.58 m/s、Run 转弯半径 0.35 m，膝横向 <0.14 m；
+- 奔跑：Walk 段速度 1.0–1.45 m/s 且片段含 Walk；Shift+W 后速度 >2.5 m/s 且片段含 `Run_` 或 `Jog_Fwd_Loop`；Shift+A 后同样保持奔跑且速度与该向 Jog 片段（1.43 m/s）对齐、90° 切向前向漂移 0.41 m（<0.70 m）、转弯半径 0.73 m（<0.80 m）且身体/控制帧误差 <0.35 rad；Walk→Run 窗口骨盆横向膝 <0.14 m、踝扭转 <1.2 rad；没有 Run/Jog 起止时不得观察到 one-shot，有则必须观察到；松 Shift 后 ≤30 tick 回 Walk；全停后进入 `Idle_Loop`（不能是 `Crouch_Idle_Loop`）；最大身体/速度夹角 <0.35 rad、无 `Walk_Bwd`、奔跑段位移 >1 m；当前 UAL 默认 Jog 正向 2.81 m/s、左向 1.43 m/s（逐片段实测）、正向 Walk 1.07 m/s、侧移 Walk 0.58 m/s、Run 转弯半径 0.35 m，膝横向 <0.14 m；
 - 前后/左右：W→S 段 body 漂移 < 0.20 rad、横向漂移 < 0.30 m、沿原方向后退 > 0.50 m、末速度向后、clip 含 `Bwd`；W→A 段 body 漂移 < 0.20 rad、左移 > 0.40 m、末速度向左、clip 为 `Walk_L`；
 - `--pivot-lock` 是实验项，默认关闭；固定单脚在大角度仍可能把膝/踝拉向外，因此不进入 CTest 门禁；
 - `--turn-probe` 增加最终显示姿态膝横向门禁：≤170° 时 < 0.14 m，180° 时 < 0.18 m；`displayKnee` 同时打印。

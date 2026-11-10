@@ -245,6 +245,16 @@ namespace Cbl::Demo::AnimationLab
         {
             sprint.LowSpeedExit = false;
         }
+        if (sprint.BrakeWalk)
+        {
+            if (InOutState.BrakeHoldSeconds > 0.0F)
+            {
+                ResetSprintPhase(sprint);
+                sprint.BrakeWalk = true;
+                return;
+            }
+            sprint.BrakeWalk = false;
+        }
 
         if (sprint.Intent)
         {

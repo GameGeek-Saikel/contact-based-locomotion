@@ -904,6 +904,16 @@ namespace Cbl::Demo::AnimationLab
                     InOutState.BrakeHoldSeconds =
                         InOutState.Sprint.Active() ? InConfig.SprintBrakeSeconds : InConfig.ReverseBrakeSeconds;
                 }
+                else if (InKernelMode && InOutState.Sprint.Active() && InOutState.PreviousWishValid &&
+                         (glm::dot(unitWish, InOutState.PreviousWish) < InConfig.SprintTurnBrakeCosine) &&
+                         (InConfig.SprintTurnBrakeSeconds > 0.0F))
+                {
+                    // 90° 切向不是反向，旧的 >101° 判断不会制动；2.8 m/s 的前向分量
+                    // 会继续把身体带出去，脚是横着滑的。这里给一次 0.18 s 急停，
+                    // 把旧速度刹掉后再让新方向起步。
+                    InOutState.BrakeHoldSeconds =
+                        std::max(InOutState.BrakeHoldSeconds, InConfig.SprintTurnBrakeSeconds);
+                }
                 if (InOutState.PreviousWishValid && (glm::dot(unitWish, InOutState.PreviousWish) < 0.50F))
                 {
                     // >60° 换向：沿新 wish 的位移投影会短暂接近 0，不能当成撞墙。
@@ -928,6 +938,10 @@ namespace Cbl::Demo::AnimationLab
             // 制动段保留已激活的冲刺状态：Run/Jog 片段与身体速度一起衰减，腿才会
             // 按真实速度继续迈步刹车；若在这里直接退出冲刺，片段切回 Walk、播放率
             // 按 1.07 的 auth 速度被钳住，2.8 m/s 的身体会在慢动作里滑行。
+            if (InKernelMode && braking && InOutState.Sprint.Active())
+            {
+                InOutState.Sprint.BrakeWalk = true;
+            }
             UpdateSprintIntent(
                 InOutState, InConfig, sprintHeld, wantsMove && (!braking || InOutState.Sprint.Active()), currentSpeed);
             const LabSprintState& sprint{InOutState.Sprint};

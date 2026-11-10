@@ -292,6 +292,8 @@ namespace Cbl::Demo::AnimationLab
         bool LowSpeedExit{false};
         /** 本轮奔跑曾达到过退出阈值；避免起步加速斜坡被误判成低速收跑。 */
         bool ReachedRunSpeed{false};
+        /** 急转制动期间临时退出 Run，播 Walk 的支撑相来产生制动接触。 */
+        bool BrakeWalk{false};
 
         [[nodiscard]] bool Active() const noexcept { return Phase != LabSprintPhase::None; }
     };
@@ -366,6 +368,16 @@ namespace Cbl::Demo::AnimationLab
          * 刹掉约 0.05 s，保留足够速度让支撑脚继续换步，恢复明显更短。
          */
         float SprintBrakeSeconds{0.05F};
+        /**
+         * @brief 奔跑中 60°–180° 急转的制动保持时间，单位 s。
+         *
+         * W 跑起来后按 A/D 是 90° 切向；不制动时旧前向动量会继续把身体带出去，
+         * 形成明显侧滑。这里用一次短促的急停把旧速度刹掉，再让新方向加速。
+         * 纯反向（>101°）仍走更短的 SprintBrakeSeconds，避免 180° 来回时过度停顿。
+         */
+        float SprintTurnBrakeSeconds{0.30F};
+        /** 奔跑急转判定：新 wish 与旧 wish 点积低于它（0.5 = 60°）。 */
+        float SprintTurnBrakeCosine{0.50F};
         /** 反向判定：新 wish 与上一 tick wish 的点积低于它（-0.2 ≈ 101°）。 */
         float ReverseBrakeCosine{-0.2F};
         /** 急停保持段的减速度，单位 m/s²；高于行走减速，保证“后摇”短。 */
