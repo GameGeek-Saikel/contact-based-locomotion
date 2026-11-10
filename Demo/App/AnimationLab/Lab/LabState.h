@@ -193,6 +193,8 @@ namespace Cbl::Demo::AnimationLab
         bool DirectionPredictionProbe{false};
         /** 输入缓冲探针：WA→S 的松键噪声、土狼时间与 A→D 的直切过渡。 */
         bool InputBufferProbe{false};
+        /** 快速 A/D 蠕动探针：方向切换快于步态周期时身体不应有净位移。 */
+        bool JitterProbe{false};
         /** 绘制脚底/目标/坡面法线。 */
         bool DrawFootGrounding{false};
         /** 用录制逐 tick 驱动视觉循环（可截图/录像），用于复现报告里的画面。 */
@@ -360,6 +362,15 @@ namespace Cbl::Demo::AnimationLab
         /** 所有方向键松开后继续沿用上一条干净方向的土狼时间，单位 s。 */
         float InputReleaseGraceSeconds{0.10F};
         /**
+         * @brief 方向改变后的推进前摇，单位 s；期间请求速度为 0，方向层照常切。
+         *
+         * 腿要先完成落脚/蓄力才能发力；玩家快速搓 WASD 时方向保持不到该时长，
+         * 推进段永远不开始，身体不会被推着小幅移动。持续按住该时长后正常起步。
+         */
+        float DirectionWindupSeconds{0.08F};
+        /** 方向保持短于该值时视为快速搓键；冲刺中只有快速的大角度换向才加前摇。 */
+        float RapidChangeSeconds{0.20F};
+        /**
          * @brief 内核速度伺服的比例响应时间，单位 s；0 表示“一 tick 追平”（bang-bang）。
          *
          * 比例项让推力在目标速度附近衰减，避免接触摩擦叠加后的 2 tick 极限环（侧移实测
@@ -520,6 +531,14 @@ namespace Cbl::Demo::AnimationLab
         float PendingSeconds{0.0F};
         /** 全松后的土狼计时；期间沿用上一条干净方向，避免过渡帧把 Walk 打断成 Idle。 */
         float InputReleaseSeconds{0.0F};
+        /** 上一次干净局部方向，用于识别方向改变并触发推进前摇。 */
+        glm::vec2 LastWindupInput{0.0F, 0.0F};
+        bool LastWindupInputValid{false};
+        /** 当前局部方向已保持的时长；用于区分“故意的单次转向”和“快速搓键”。 */
+        float InputDirectionHoldSeconds{0.0F};
+        /** 最近 0.25 s 内的方向改变次数；>=2 视为快速搓键，查询在静止时强制 Idle。 */
+        std::uint32_t RapidDirectionChanges{0U};
+        float DirectionChangeQuietSeconds{0.0F};
 
         /** 相反键同时按住时以最后按下的键为准（键盘不能像摇杆一样自然过零）。 */
         bool PrevW{false};

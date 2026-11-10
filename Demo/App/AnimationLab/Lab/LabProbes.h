@@ -48,6 +48,8 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunDirectionPredictionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     /** 输入缓冲：WA→S 松键噪声、全松土狼时间与 A→D 直切过渡。 */
     [[nodiscard]] bool RunInputBufferProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 快速 A/D 蠕动：方向切换快于步态周期时不应产生净位移。 */
+    [[nodiscard]] bool RunJitterProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
 
     [[nodiscard]] bool RunHeadless(LabApp& InOutApp, const Options& InOptions) noexcept;
 

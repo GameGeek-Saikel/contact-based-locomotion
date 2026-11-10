@@ -333,6 +333,26 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
    去抖：纯按下换向立即采纳（A→D、W→S 不延迟）；松键引起的候选方向需稳定 40 ms；全松后
    保留 100 ms 的“土狼”方向。去抖在控制帧做，转视角不会延迟。`--input-buffer-probe`：
    WA→S 的 W 过渡 0 次进入移动、全松 3 帧不掉 Idle、最终 S 误差 0。
+13. **快速 WASD 来回蠕动仍在移动**：有两个叠加原因。其一，反向急停原来只在“空闲且
+   当前速度 >0.25 m/s”时触发，保持段内再次反向不会重置，快速 A/D 会在两次保持之间漏出
+   1–2 帧推进；其二，任何方向的首次按下都没有前摇，腿还没完成落脚就先被伺服推走。
+   现在：**每次反向都重置** 0.10 s 制动段且不再看当前速度；融合档新增 `DirectionWindupSeconds`
+   （0.08 s）——首次起步和 ≥90° 的大角度换向先压住推进，45° 相邻方向与冲刺保持即时。
+   方向保持不到前摇长度时推进段永不开始。`--jitter-probe`：周期 1/2/4/8 tick 的净位移
+   0.000/0.000/0.000/0.012 m，主动冲量 0/0/0/21.6 N·s（修复前 2 tick 周期为 558 N·s、
+   动画行程仅 0.05 m）；走稳 0.58 m/s 后快速 A/D 只再滑 0.018 m、末速 0.00。
+   另一个同源的观感问题是“动画慢放”：快速 DADADA/SWSW 时身体已经停住，但请求速度/
+   GaitSpeed 为 0，连续层仍按播放率下限 0.2× 播 Walk，看起来像 1/5 速慢动作。现在
+   0.25 s 内 >=2 次方向改变（`RapidDirectionChanges`）且身体 <0.15 m/s 时查询强制
+   Idle（站立/落脚），Locomotion flag 同时清掉；输入稳定、前摇结束后再回 Walk。单次
+   A→D 急停不触发（仍走直切/过渡），冲刺不触发（保留 Jog 制动）。`--jitter-probe` 的
+   Walk tick 从 120 降到 21、动画行程 0.25→0.15 m，身体仍 0.000 m。
+   奔跑（2.8 m/s）是另一条路径：冲刺中快速大角度换向会立刻打断冲刺并压住推进，
+   但制动段保留 Jog 片段、步幅参考跟随身体实际速度，腿按真实速度迈步刹车；从 2.8 m/s
+   停下实测 0.772 m、动画行程 0.64 m、末速 0（μ=0.9 + 腾空期无接触，这是接触物理的
+   停止距离；要“瞬停”只能加违反接触驱动位移的 arcade 速度夹停）。
+
+**残余（内容层）**：
 
 **残余（内容层）**：`--direction-probe` 的 `plantDrift`（一次接触最低鞋底点的净水平漂移）
 给出肉眼可见的滑步量：前向/斜向 0.02–0.04 m，**侧移 0.28–0.32 m**。侧移片段在落脚后的
@@ -342,7 +362,8 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 （或程序化侧移重制）或真正的 foot placement；这一点直接决定“所有非前进动画”的手感。
 身体速度的极限环、播放率纹波与膝极点抖动已在本轮修掉。
 
-门禁：`CBLDemoInputBufferProbe`（`--input-buffer-probe`）覆盖 A→D 直切换向与 WA→S 的松键
+门禁：`CBLDemoJitterProbe`（`--jitter-probe`）覆盖快速 A/D 来回时的“腿不发力、身体不位移”；
+`CBLDemoInputBufferProbe`（`--input-buffer-probe`）覆盖 A→D 直切换向与 WA→S 的松键
 噪声/土狼时间；`CBLDemoFusedDirectionProbe`（`--direction-probe --scene flat`）逐方向检查位移方向、
 支撑脚世界滑移、关节步长/加速度、片段切换/过渡、§13.6 比值与播放率对齐；实测八向
 `slip` 0.968–1.101（后退略高，其余 ≤1.0）、`slide` 均值 0.19–0.33 m/s、`jointStep` ≤ 0.074 m、
@@ -364,7 +385,7 @@ Test/Animation/AnimationTests.cpp 覆盖数据库往返、InPlaceFacing/轨迹�
 ## 当前验证状态
 
 - `CBLAnimationTests`、`CBLDemo`（三种模式同一二进制）、`CBLAnimationBench` 均以 MSVC `/W4 /WX` 与 clang-cl 门禁构建通过。
-- 本轮重跑全量 CTest：585/585 通过；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
+- 本轮重跑全量 CTest：586/586 通过；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
   `CBLDemoFusedDirectionProbe` 覆盖八向滑移/膝抖，`CBLDemoFusedQuickStopProbe` 覆盖反向急停，
   `CBLDemoDirectionPredictionProbe` 覆盖 WASD 直线/转视角圆弧，`AnimationTrajectory.WasdChangeGoesStraightToWish` /
   `ViewTurnPredictionIsAnArc` 覆盖预测器本身。

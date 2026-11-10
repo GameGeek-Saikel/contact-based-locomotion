@@ -381,6 +381,11 @@ endif()
             COMMAND CBLDemo --scene flat --input-buffer-probe)
         set_tests_properties(CBLDemoInputBufferProbe PROPERTIES LABELS "demo;contact;animation")
 
+        # 快速 A/D 蠕动：方向切换快于步态周期时腿来不及发力，身体不得有净位移。
+        add_test(NAME CBLDemoJitterProbe
+            COMMAND CBLDemo --scene flat --jitter-probe)
+        set_tests_properties(CBLDemoJitterProbe PROPERTIES LABELS "demo;contact;animation")
+
         # 原生 8 向基线：不加连续层时，8 个方向必须分别选中 8 个 authored Walk 片段。
         add_test(NAME CBLAnimationLabNative8Probe
             COMMAND CBLDemo --mode animation --native-8-probe)

@@ -885,6 +885,219 @@ namespace Cbl::Demo::AnimationLab
     }  // namespace
 
     /**
+     * @brief 快速 WASD 蠕动门禁：方向切换快于一个步态周期时，腿来不及发力。
+     *
+     * 逐 A/D 交替（周期 2/4/8 tick），从静止和从走稳两个起点测。期望：快速周期下
+     * 动画没有正常步态、身体也不应有净位移（旧被动量拖着走会漂）；周期足够长时
+     * 才允许正常起步。
+     */
+    [[nodiscard]] bool RunJitterProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady || !IsLabKernelActive(InOutApp))
+        {
+            std::printf("JITTER_FAIL kernel locomotion is not active (use the fused demo)\n");
+            return false;
+        }
+        Scene::Camera camera{};
+        camera.SetDistance(5.5F);
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        camera.SetTarget({0.0F, 1.0F, 0.0F});
+        constexpr float DeltaSeconds{1.0F / 60.0F};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+
+        struct JitterStats
+        {
+            float DisplacementMeters{0.0F};
+            float MaximumSpeedMps{0.0F};
+            float AnimationTravelMeters{0.0F};
+            float ActiveImpulseNewtonSeconds{0.0F};
+            std::uint32_t TransitionStarts{0U};
+            std::uint32_t WalkTicks{0U};
+            std::uint32_t Ticks{0U};
+        };
+
+        const auto runCase = [&](std::uint32_t InPeriod, std::uint32_t InWarmupTicks, bool InAlternate) noexcept
+        {
+            InOutApp.Settings.ReverseBrake = true;
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_A] = true;
+            const std::uint32_t warmup{InWarmupTicks};
+            JitterStats stats{};
+            const Math::Vec3 start{InOutApp.Movement.Position};
+            const std::uint32_t totalTicks{120U};
+            for (std::uint32_t tick{0U}; tick < totalTicks; ++tick)
+            {
+                if (InAlternate && (tick >= warmup) && (InPeriod > 0U) && (((tick - warmup) / InPeriod) % 2U == 1U))
+                {
+                    keys[SDL_SCANCODE_A] = true;
+                    keys[SDL_SCANCODE_D] = false;
+                }
+                else
+                {
+                    keys[SDL_SCANCODE_A] = false;
+                    keys[SDL_SCANCODE_D] = true;
+                }
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+                const float speed{
+                    glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+                stats.MaximumSpeedMps = std::max(stats.MaximumSpeedMps, speed);
+                double footForce{0.0};
+                for (const LabFootContact& foot : InOutApp.Kernel.Feet)
+                {
+                    footForce += static_cast<double>(foot.BodyForceNewtons);
+                }
+                stats.ActiveImpulseNewtonSeconds += static_cast<float>(footForce * DeltaSeconds);
+                if (InOutApp.MotionReport.TransitionStarted)
+                {
+                    ++stats.TransitionStarts;
+                }
+                if (InOutApp.MotionReport.SelectedClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
+                {
+                    const auto& clip{InOutApp.MotionRuntime.GetDatabase().Clips[InOutApp.MotionReport.SelectedClip]};
+                    if (Anim::HasTag(clip.Tags, Anim::ClipTag::Walk))
+                    {
+                        ++stats.WalkTicks;
+                    }
+                }
+            }
+            stats.DisplacementMeters = glm::length(
+                Math::Vec3{InOutApp.Movement.Position.x - start.x, 0.0F, InOutApp.Movement.Position.z - start.z});
+            stats.AnimationTravelMeters = static_cast<float>(InOutApp.Kernel.AnimationDistanceMeters);
+            stats.Ticks = totalTicks;
+            return stats;
+        };
+
+        bool ok{true};
+        constexpr std::array<std::uint32_t, 4> periods{1U, 2U, 4U, 8U};
+        for (const std::uint32_t period : periods)
+        {
+            const JitterStats stats{runCase(period, 0U, true)};
+            // 判据是**净位移**：快速周期开头的那一下是玩家第一次按键的正常起步，
+            // 随后每次反向都会重置制动段，腿进不了支撑相，身体不应再被推走。
+            const bool pass{stats.DisplacementMeters < 0.12F};
+            ok = ok && pass;
+            std::printf("JITTER period=%u disp=%.3f maxSpeed=%.2f animTravel=%.2f impulse=%.1f "
+                        "trans=%u walk=%u %s\n",
+                        period,
+                        static_cast<double>(stats.DisplacementMeters),
+                        static_cast<double>(stats.MaximumSpeedMps),
+                        static_cast<double>(stats.AnimationTravelMeters),
+                        static_cast<double>(stats.ActiveImpulseNewtonSeconds),
+                        stats.TransitionStarts,
+                        stats.WalkTicks,
+                        pass ? "ok" : "FAIL");
+        }
+        // 走稳后再快速 A/D：旧身体动量应被首个反向的制动段吃掉，之后不再滑行。
+        {
+            InOutApp.Settings.ReverseBrake = true;
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_D] = true;
+            for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            }
+            const Math::Vec3 start{InOutApp.Movement.Position};
+            float entrySpeed{glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+            for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+            {
+                const bool left{((tick / 4U) % 2U) == 0U};
+                keys[SDL_SCANCODE_A] = left;
+                keys[SDL_SCANCODE_D] = !left;
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            }
+            const float travel{glm::length(
+                Math::Vec3{InOutApp.Movement.Position.x - start.x, 0.0F, InOutApp.Movement.Position.z - start.z})};
+            const float finalSpeed{
+                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+            const bool pass{(travel < 0.35F) && (finalSpeed < 0.15F)};
+            ok = ok && pass;
+            std::printf("JITTER walk entry=%.2f travel=%.3f final=%.2f %s\n",
+                        static_cast<double>(entrySpeed),
+                        static_cast<double>(travel),
+                        static_cast<double>(finalSpeed),
+                        pass ? "ok" : "FAIL");
+        }
+        // 奔跑中快速 A/D：冲刺速度 2.8 m/s，腿被制动前会滑得更远；日志里同时看
+        // 片段（Jog/Walk/Idle）与动画行程，区分“动画停住但身体滑行”。
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_W] = true;
+            keys[SDL_SCANCODE_LSHIFT] = true;
+            // 只跑 60 tick（约 2.3 m）：flat 场景边界在 ±7 m，跑满 150 tick 会撞墙，
+            // 测到的“制动距离”其实是墙。
+            for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            }
+            const Math::Vec3 start{InOutApp.Movement.Position};
+            const float entrySpeed{
+                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+            const double startAnimation{InOutApp.Kernel.AnimationDistanceMeters};
+            float postMaxSpeed{0.0F};
+            std::uint32_t walkTicks{0U};
+            for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+            {
+                const bool left{((tick / 4U) % 2U) == 0U};
+                keys[SDL_SCANCODE_A] = left;
+                keys[SDL_SCANCODE_D] = !left;
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+                postMaxSpeed =
+                    std::max(postMaxSpeed,
+                             glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z}));
+                if (InOutApp.MotionReport.SelectedClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
+                {
+                    const auto& clip{InOutApp.MotionRuntime.GetDatabase().Clips[InOutApp.MotionReport.SelectedClip]};
+                    if (Anim::HasTag(clip.Tags, Anim::ClipTag::Walk))
+                    {
+                        ++walkTicks;
+                    }
+                }
+            }
+            const float travel{glm::length(
+                Math::Vec3{InOutApp.Movement.Position.x - start.x, 0.0F, InOutApp.Movement.Position.z - start.z})};
+            const float finalSpeed{
+                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+            const auto& clips{InOutApp.MotionRuntime.GetDatabase().Clips};
+            const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
+            const char* clipName{(selected < clips.size()) ? clips[selected].Name.c_str() : "?"};
+            const double animationDelta{InOutApp.Kernel.AnimationDistanceMeters - startAnimation};
+            // 2.8 m/s 的动量只能靠接触期制动：μ=0.9、跑步腾空占约三成，实测停止
+            // 距离约 0.9 m（纯动画子集/瞬时夹停在物理上做不到）。这里只守物理上界
+            // 1.2 m，并同时要求确实停下来；要“瞬停”需要额外的 arcade 速度夹停。
+            const bool pass{(travel < 1.20F) && (finalSpeed < 0.30F)};
+            ok = ok && pass;
+            std::printf("JITTER sprint entry=%.2f travel=%.3f final=%.2f max=%.2f anim=%.2f walk=%u clip=%s %s\n",
+                        static_cast<double>(entrySpeed),
+                        static_cast<double>(travel),
+                        static_cast<double>(finalSpeed),
+                        static_cast<double>(postMaxSpeed),
+                        animationDelta,
+                        walkTicks,
+                        clipName,
+                        pass ? "ok" : "FAIL");
+        }
+        std::printf("%s\n", ok ? "JITTER_OK" : "JITTER_FAIL");
+        return ok;
+    }
+
+    /**
      * @brief 输入缓冲 + 大角度直切门禁。
      *
      * 覆盖玩家真实的噪声序列：WA→S 先松 A（原始方向短暂变 W）或全松几帧；以及

@@ -223,6 +223,7 @@ namespace Cbl::Demo::AnimationLab
                         "  --quick-stop-probe (A -> D reverse brake: stop before turning)\n"
                         "  --direction-prediction-probe (WASD straight vs view-turn arc prediction)\n"
                         "  --input-buffer-probe (WA->S key noise, release grace, A->D snap)\n"
+                        "  --jitter-probe (fast A/D alternation must not translate)\n"
                         "  --foot-debug\n"
                         "      画脚底→目标、目标→支撑面与支撑法线；--trace-ground 逐 tick 打印同样的数值\n"
                         "  --fixed-control-yaw <rad> (debug side view)\n"
@@ -568,6 +569,11 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--input-buffer-probe") == 0)
                 {
                     OutOptions.InputBufferProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--jitter-probe") == 0)
+                {
+                    OutOptions.JitterProbe = true;
                     continue;
                 }
                 if (std::strcmp(argument, "--stride-authority") == 0)
@@ -1034,12 +1040,13 @@ namespace Cbl::Demo
             LabProbeFn Run;
             int32_t FailureCode;
         };
-        constexpr std::array<ProbeBinding, 25> ProbeBindings{{
+        constexpr std::array<ProbeBinding, 26> ProbeBindings{{
             {&Options::ContactProbe, RunContactProbe, 3},
             {&Options::DirectionProbe, RunDirectionProbe, 3},
             {&Options::QuickStopProbe, RunQuickStopProbe, 3},
             {&Options::DirectionPredictionProbe, RunDirectionPredictionProbe, 3},
             {&Options::InputBufferProbe, RunInputBufferProbe, 3},
+            {&Options::JitterProbe, RunJitterProbe, 3},
             {&Options::TerrainProbe, RunTerrainProbe, 3},
             {&Options::PredictionProbe, RunPredictionProbe, 3},
             {&Options::Monkey, RunMonkey, 3},

@@ -286,6 +286,7 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--stride-authority` | A/B：位移速度由支撑脚步幅驱动（接触驱动）；默认输入意图驱动 |
 | `--no-reverse-brake` | 关闭反向输入的急停保持段（对照用） |
 | `--input-buffer-probe` | 输入缓冲：WA→S 的松键噪声（W 过渡）、全松土狼时间、A→D 的直接换向与方向层直切 |
+| `--jitter-probe` | 快速 A/D 来回：腿来不及发力时身体不应有净位移；走稳后快速反向的动量应被制动吃掉 |
 | `--no-contact-gating` / `--no-material-friction` / `--slip-governor` / `--foot-lock` | 融合档 A/B 开关 |
 | `--trace-contact` | 逐 tick 打印接触、牵引预算、请求/实际加速度、滑移与内核步耗时 |
 | `--model PATH` | 指定主 glTF/GLB 资产；默认 UAL1.glb，仍会合并默认 UAL2 supplement |
@@ -389,6 +390,7 @@ CTest 的动画子集用例都跑真实 `TickLab()`；融合位移另有
 - `CBLDemoFusedQuickStopProbe`：融合档 `--quick-stop-probe --scene flat`，A 走稳 → D；急停时方向层在速度 <0.25 m/s 后才开始转，关闭急停的对照在 >0.25 m/s 时就转向；
 - `CBLDemoDirectionPredictionProbe`：`--direction-prediction-probe --scene flat`，W 走稳后按 A 的预测方向跨距 <0.05 rad（直线换向）；按住 W 以 2 rad/s 转视角时跨距 >0.30 rad 且身体角速度 >0.25 rad/s（圆弧）；
 - `CBLDemoInputBufferProbe`：`--input-buffer-probe --scene flat`，WA→S 先松 A 的 W 过渡不得进入移动、最终 S 误差 <0.05 rad、方向层直切 >2.0 rad 且有过渡；全松 3 tick 不掉 Idle；A→D 直接对按单 tick 跳 3.14 rad、过渡 ~11 tick；
+- `CBLDemoJitterProbe`：`--jitter-probe --scene flat`，周期 1/2/4/8 tick 的 A/D 来回净位移 0.000/0.000/0.000/0.012 m、主动冲量 0/0/0/21.6 N·s；连按时 Walk tick 21/120（其余 Idle，不再慢放）、动画行程 0.15 m；走稳 0.58 m/s 后快速 A/D 再滑 0.018 m、末速 0；奔跑 2.8 m/s 快速换向的停止距离 0.772 m、动画行程 0.64 m、末速 0（μ=0.9 + 腾空，物理停止距离；探针按 1.2 m 物理上界门禁）；
 - `CBLAnimationLabTurnProbe` / `CBLAnimationLabMovingTurnProbe` / `CBLAnimationLabReverseProbe` / `CBLAnimationLabSpin`：站立分层、移动转向、反向视角与腿部几何诊断；Spin 使用 `--spin --no-diagonal` 的 4-cardinal 基线；
 - `CBLAnimationLabCameraSpinProbe`：`--camera-spin-probe`，W/W+Shift + 连续 10 rad/s 转视角 0.5 s，检查 Walk/Run 的连续跟转（起步 ≤ 2 tick、角速度 > 3 rad/s、无反向步态；Run 还要求 body/velocity < 0.60 rad）与 `--camera-freeze` 冻结（走向不漂移）两种模式；
 - `CBLAnimationLabCameraFollowProbe`：`--camera-follow-probe`，模拟 0.18 m 台阶上下与 1.2 m 高台落差，断言相机注视点单 tick 位移 ≤0.07 m、0.5 s 残余误差达标、无过冲；

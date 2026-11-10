@@ -852,13 +852,71 @@ namespace Cbl::Demo::AnimationLab
                 const Math::Vec3 unitWish{wish / wishLength};
                 const bool reversing{InOutState.PreviousWishValid &&
                                      (glm::dot(unitWish, InOutState.PreviousWish) < InConfig.ReverseBrakeCosine)};
-                if ((InConfig.ReverseBrakeSeconds > 0.0F) && reversing && (currentSpeed > 0.25F) &&
-                    (InOutState.BrakeHoldSeconds <= 0.0F))
+                if ((InConfig.ReverseBrakeSeconds > 0.0F) && reversing)
                 {
+                    // 每次反向都**重置**保持段，而不是只在空闲时触发：快速 A/D、W/S 来回切
+                    // 向时，旧逻辑会在两次 0.10 s 保持之间漏出 1–2 帧推进，身体被推着蠕动。
+                    // 现在只要换向就重新计时，腿来不及进入支撑相，动量由制动段吃掉。
                     InOutState.BrakeHoldSeconds = InConfig.ReverseBrakeSeconds;
                 }
                 InOutState.PreviousWish = unitWish;
                 InOutState.PreviousWishValid = true;
+            }
+            // 方向改变后的推进前摇：局部方向（控制帧）变了就先压住 0.08 s，腿完成
+            // 落脚/蓄力前不产生推进。快速搓 WASD 时方向保持不到前摇长度，推进段
+            // 永远不开始；持续按住该时长后才正常起步。转视角不改变局部方向，不触发。
+            if (InKernelMode && !InOutState.AnalogValid)
+            {
+                if (wantsMove)
+                {
+                    // 只在前摇真正必要的时候压住：首次起步，以及 >=90° 的大角度换向
+                    // （A/D、W/S、W→A 这类快速搓键）。45° 的相邻方向（W→WA）保持
+                    // 即时的连续混合，不额外停 80 ms。
+                    // 冲刺：故意的单次 Shift+A 仍按原转向处理；但方向保持不到
+                    // RapidChangeSeconds 的来回搓键会立刻打断冲刺并压住推进——奔跑时
+                    // 2.8 m/s 的旧动量正是靠这一段被制动吃掉的。
+                    const bool firstDirection{!InOutState.LastWindupInputValid};
+                    const bool sameDirection{InOutState.LastWindupInputValid &&
+                                             (glm::dot(cleanLocal, InOutState.LastWindupInput) > 0.999F)};
+                    const bool largeChange{InOutState.LastWindupInputValid &&
+                                           (glm::dot(cleanLocal, InOutState.LastWindupInput) <= 0.02F)};
+                    const bool rapidChange{InOutState.InputDirectionHoldSeconds < InConfig.RapidChangeSeconds};
+                    const bool windup{
+                        (InConfig.DirectionWindupSeconds > 0.0F) &&
+                        (firstDirection || (largeChange && (!InOutState.Sprint.Active() || rapidChange))) &&
+                        (firstDirection || (InConfig.ReverseBrakeSeconds > 0.0F))};
+                    if (sameDirection)
+                    {
+                        InOutState.InputDirectionHoldSeconds += InDeltaSeconds;
+                        InOutState.DirectionChangeQuietSeconds += InDeltaSeconds;
+                        if (InOutState.DirectionChangeQuietSeconds > 0.25F)
+                        {
+                            InOutState.RapidDirectionChanges = 0U;
+                        }
+                    }
+                    else
+                    {
+                        if (InOutState.LastWindupInputValid)
+                        {
+                            ++InOutState.RapidDirectionChanges;
+                        }
+                        InOutState.DirectionChangeQuietSeconds = 0.0F;
+                        InOutState.InputDirectionHoldSeconds = 0.0F;
+                    }
+                    InOutState.LastWindupInput = cleanLocal;
+                    InOutState.LastWindupInputValid = true;
+                    if (windup)
+                    {
+                        InOutState.BrakeHoldSeconds =
+                            std::max(InOutState.BrakeHoldSeconds, InConfig.DirectionWindupSeconds);
+                    }
+                }
+                else
+                {
+                    InOutState.LastWindupInputValid = false;
+                    InOutState.RapidDirectionChanges = 0U;
+                    InOutState.DirectionChangeQuietSeconds = 0.0F;
+                }
             }
             const bool braking{InOutState.BrakeHoldSeconds > 0.0F};
 
@@ -866,9 +924,13 @@ namespace Cbl::Demo::AnimationLab
             // 进度在 AdvanceSprintPhaseFromAnimation() 中推进，避免阶段时长与 10 Hz 搜索、
             // 距离匹配播放率脱节。
             // 急停期间视为松开移动输入：冲刺状态机退出，避免边刹车边保持 Run 片段。
-            UpdateSprintIntent(InOutState, InConfig, sprintHeld, wantsMove && !braking, currentSpeed);
+            // 制动段保留已激活的冲刺状态：Run/Jog 片段与身体速度一起衰减，腿才会
+            // 按真实速度继续迈步刹车；若在这里直接退出冲刺，片段切回 Walk、播放率
+            // 按 1.07 的 auth 速度被钳住，2.8 m/s 的身体会在慢动作里滑行。
+            UpdateSprintIntent(
+                InOutState, InConfig, sprintHeld, wantsMove && (!braking || InOutState.Sprint.Active()), currentSpeed);
             const LabSprintState& sprint{InOutState.Sprint};
-            const bool sprintActive{sprint.Active() && !braking};
+            const bool sprintActive{sprint.Active()};
 
             // 每个动作的目标速度来自该方向片段的实测步幅；侧移不再借用正向的 1.1 m/s。
             const float walkSpeed{DirectionalSpeed(InConfig.WalkSpeeds, wish, InOutState.Yaw, InConfig.MaxSpeedMps)};
@@ -935,7 +997,14 @@ namespace Cbl::Demo::AnimationLab
 
             // 步幅速度参考独立积分：它不读身体速度，因此不会出现“身体先动、脚再被拽住”
             // 的反馈回路。没输入时目标为 0，按减速包络收回。
-            const float gaitTarget{wantsMove ? targetSpeed : 0.0F};
+            float gaitTarget{wantsMove ? targetSpeed : 0.0F};
+            if (braking)
+            {
+                // 制动段不是“把步频归零”：腿要按**身体实际速度**继续迈步/撑地来刹车。
+                // 归零后播放率掉到下限、腿冻住，而身体还带着旧动量滑行，观感就是
+                // “动画完全没动、人却在移动”。冲刺 2.8 m/s 的动量尤其明显。
+                gaitTarget = currentSpeed;
+            }
             InOutState.GaitTarget = gaitTarget;
             InOutState.GaitSpeed = MoveTowardsValue(InOutState.GaitSpeed, gaitTarget, rate * InDeltaSeconds);
 

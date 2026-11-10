@@ -188,12 +188,12 @@ Build\run-demo.bat -Check            # 探针 + 截图，不开窗口
 ## 测试
 
 ~~~cmd
-Build\cbl.bat -Task test            # 585 项
+Build\cbl.bat -Task test            # 586 项
 Build\cbl.bat -Task gate            # clang-cl 严格告警门禁
 Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 基准
 ~~~
 
-融合位移门禁：`CBLDemoContactProbe`（平地，门控 + 滑移）、`CBLDemoContactProbeCourse`（课程地形）、`CBLDemoFusedDirectionProbe`（`--direction-probe`：逐方向滑移、姿态抖动与播放率对齐）、`CBLDemoFusedQuickStopProbe`（`--quick-stop-probe`：反向输入的急停制动）、`CBLDemoDirectionPredictionProbe`（WASD 换向直线预测、转视角圆弧预测）与 `CBLDemoInputBufferProbe`（WA→S 松键噪声、土狼时间、A→D 直切）。套件、验收矩阵与实测：[Docs/Testing.md](Docs/Testing.md)。
+融合位移门禁：`CBLDemoContactProbe`（平地，门控 + 滑移）、`CBLDemoContactProbeCourse`（课程地形）、`CBLDemoFusedDirectionProbe`（`--direction-probe`：逐方向滑移、姿态抖动与播放率对齐）、`CBLDemoFusedQuickStopProbe`（`--quick-stop-probe`：反向输入的急停制动）、`CBLDemoDirectionPredictionProbe`（WASD 换向直线预测、转视角圆弧预测）、`CBLDemoInputBufferProbe`（WA→S 松键噪声、土狼时间、A→D 直切）与 `CBLDemoJitterProbe`（快速 A/D 来回不得产生位移）。套件、验收矩阵与实测：[Docs/Testing.md](Docs/Testing.md)。
 
 ## 许可
 

@@ -327,8 +327,18 @@ namespace Cbl::Demo::AnimationLab
         }
         const bool stopping{!sprintActive && !InApp.Movement.HasMoveInput && !InApp.Movement.TurnActive &&
                             (InApp.Movement.TurnRequestTimer <= 0.0F) && (horizontalSpeed < 0.75F)};
-        if (stopping || (!sprintActive && !InApp.Movement.TurnActive && (InApp.Movement.TurnCooldown > 0.0F) &&
-                         (horizontalSpeed < 0.20F) && !InApp.Movement.HasMoveInput))
+        // 方向改变触发的制动保持段里身体停在原地：此时继续按 bodySpeed/GaitSpeed 播 Walk
+        // 只会以 0.2× 下限慢放（快速 A/D 连按时尤其明显）。查询直接转 Idle（站立/落脚），
+        // 输入保持住、前摇结束并重新起步后再回 Walk。首次起步的前摇不转 Idle，避免起步
+        // 多一次 Walk→Idle→Walk。
+        // 只有真正的快速搓键（0.25 s 内 >=2 次方向改变）才转 Idle；单次 A→D 急停
+        // 仍走原来的方向直切/过渡，纯动画子集不应用这套 host 逻辑。
+        const bool mashing{InApp.Settings.ContactLocomotion && (InApp.Movement.RapidDirectionChanges >= 2U)};
+        const bool windupIdle{!sprintActive && mashing && (InApp.Movement.BrakeHoldSeconds > 0.0F) &&
+                              (horizontalSpeed < 0.15F)};
+        if (stopping || windupIdle ||
+            (!sprintActive && !InApp.Movement.TurnActive && (InApp.Movement.TurnCooldown > 0.0F) &&
+             (horizontalSpeed < 0.20F) && !InApp.Movement.HasMoveInput))
         {
             // 停止/转向收尾只允许 Idle。松键后如果不强制切 Idle，Walk 会按 bodySpeed
             // 继续减速播放（播放率下限 0.2×），看起来就是慢放；在 0.75 m/s 就切 Idle，
@@ -338,7 +348,7 @@ namespace Cbl::Demo::AnimationLab
         // 移动中只允许 locomotion 片段：对角输入（W+A/W+D）在 4 cardinal 数据库里没有
         // 精确匹配，Idle 的零位移特征有时更便宜，会把搜索钉在 Idle（脚滑）。该 flag
         // 让当前不是 Walk/Jog 时强制切到移动片段，已是 Walk/Jog 时仍按改进阈值换向。
-        if (InApp.Movement.HasMoveInput || (horizontalSpeed >= 0.75F) || sprintActive)
+        if ((InApp.Movement.HasMoveInput || (horizontalSpeed >= 0.75F) || sprintActive) && !windupIdle)
         {
             OutQuery.Flags |= Anim::MotionQueryFlagLocomotion;
         }
