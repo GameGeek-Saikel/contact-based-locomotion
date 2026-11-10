@@ -901,6 +901,14 @@ namespace Cbl::Demo::AnimationLab
         kernel.ForceWindupTicks = windupTicks;
         kernel.ForceWindupFoot = windupFoot;
         requestedAcceleration *= static_cast<double>(forceCharge);
+        // 起步第一只支撑脚：请求速度还在 GaitSpeed 的 0.5 m/s 斜坡上，接触力
+        // 会被压到几十牛；这里给一个短促的起步力下限，防止脚一落地就滑。
+        // 只作用于 Sprint 已激活、第一次支撑且速度仍低的情况，其他步态不变。
+        if (InOutApp.Movement.Sprint.Active() && (InOutApp.Movement.GaitTarget > 1.5F) && (currentSpeed < 2.0))
+        {
+            requestedAcceleration =
+                std::max(requestedAcceleration, static_cast<double>(std::min(InConfig.SprintAccelerationMps2, 8.0F)));
+        }
 
         const Contacts::TractionBudget traction{Contacts::MakeTractionBudget(kernel.Character.Budget,
                                                                              kernel.HostConfig.MassKilograms,

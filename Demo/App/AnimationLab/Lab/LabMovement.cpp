@@ -971,7 +971,11 @@ namespace Cbl::Demo::AnimationLab
                 InConfig.RunSpeeds, wish, InOutState.Yaw, std::max(InConfig.Sprint.LoopSpeedMps, walkSpeed))};
             float targetSpeed{walkSpeed};
             float rate{InConfig.AccelerationMps2};
-            if (sprintActive)
+            // Shift 已按下、Sprint 阶段可能要到本 tick 后面才建立；第一只脚接触
+            // 恰好发生在这个边沿。这里提前把请求目标设为 sprintSpeed，否则第一次
+            // 接触仍按 Walk 的 0.5 m/s 请求，接触力被压小、脚一落地就滑。
+            const bool sprintRequested{sprintActive || (sprintHeld && wantsMove)};
+            if (sprintRequested)
             {
                 switch (sprint.Phase)
                 {
@@ -1008,6 +1012,11 @@ namespace Cbl::Demo::AnimationLab
                         break;
                     }
                     case LabSprintPhase::None:
+                        if (sprintHeld && wantsMove)
+                        {
+                            targetSpeed = sprintSpeed;
+                            rate = std::max(InConfig.SprintAccelerationMps2, 0.1F);
+                        }
                         break;
                 }
             }
@@ -1065,11 +1074,14 @@ namespace Cbl::Demo::AnimationLab
             }
             else if (InKernelMode)
             {
-                // 内核档：请求速度取**独立步幅参考 × wish**（开环）。旧实现从身体速度
-                // MoveTowards，内核接触冲量的逐 tick 纹波会经请求反馈回身体：侧移实测
-                // 0.54↔0.63 m/s 每 tick 交替，动画播放率与整身一起抖。开环后请求只随
-                // GaitSpeed 斜坡变化；触地门控、摩擦与加速度上限仍由内核负责。
-                request.DesiredVelocity = wish * InOutState.GaitSpeed;
+                // 内核档请求速度取独立步幅参考 × wish（开环）。起步时 GaitSpeed 从 0
+                // 斜坡爬升，第一只脚接触时请求只有 0.1–0.3 m/s，接触力也被压到很小，
+                // 脚一落地就滑。这里在冲刺加速阶段直接请求 GaitTarget（2.81），让
+                // 第一只支撑脚一接触就得到完整推进力；实际位移仍由 μ·N 限制。
+                const bool sprintAccelerating{(sprintActive || (sprintHeld && wantsMove)) && !braking &&
+                                              (InOutState.GaitTarget > InOutState.GaitSpeed)};
+                const float requestSpeed{sprintAccelerating ? InOutState.GaitTarget : InOutState.GaitSpeed};
+                request.DesiredVelocity = wish * requestSpeed;
             }
             else
             {
