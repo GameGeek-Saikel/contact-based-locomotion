@@ -45,12 +45,14 @@ namespace Cbl::Demo::AnimationLab
             InOutState.PhaseSeconds = 0.0F;
             InOutState.EntrySpeedMps = 0.0F;
             InOutState.ExitSpeedMps = 0.0F;
+            InOutState.ReachedRunSpeed = false;
         }
 
         void BeginSprintPhase(LabSprintState& InOutState, LabSprintPhase InPhase, float InCurrentSpeedMps) noexcept
         {
             InOutState.Phase = InPhase;
             InOutState.PhaseSeconds = 0.0F;
+            InOutState.ReachedRunSpeed = false;
             if (InPhase == LabSprintPhase::Enter)
             {
                 InOutState.EntrySpeedMps = InCurrentSpeedMps;
@@ -236,11 +238,40 @@ namespace Cbl::Demo::AnimationLab
         if (!InConfig.Sprint.Enabled)
         {
             ResetSprintPhase(sprint);
+            sprint.LowSpeedExit = false;
             return;
+        }
+        if (!InSprintHeld)
+        {
+            sprint.LowSpeedExit = false;
         }
 
         if (sprint.Intent)
         {
+            if (sprint.LowSpeedExit)
+            {
+                if (InCurrentSpeedMps < InConfig.SprintReenterSpeedMps)
+                {
+                    ResetSprintPhase(sprint);
+                    return;
+                }
+                sprint.LowSpeedExit = false;
+            }
+            if (sprint.Active() && (sprint.Phase == LabSprintPhase::Loop) &&
+                (InCurrentSpeedMps >= InConfig.SprintCruiseSpeedMps))
+            {
+                sprint.ReachedRunSpeed = true;
+            }
+            if (sprint.Active() && (sprint.Phase == LabSprintPhase::Loop) && sprint.ReachedRunSpeed &&
+                (InCurrentSpeedMps < InConfig.SprintExitSpeedMps))
+            {
+                // 反向/碰撞把 Run 速度压到 Walk 档以下时，Jog 会以 0.2× 摆腿：
+                // 一个支撑相要等半秒以上，推进力被接触门控清零。退回 Walk 先恢复
+                // 步态，速度回到可跑范围再进 Run。
+                ResetSprintPhase(sprint);
+                sprint.LowSpeedExit = true;
+                return;
+            }
             if ((sprint.Phase == LabSprintPhase::None) || (sprint.Phase == LabSprintPhase::Exit))
             {
                 // Run/Jog 资产提供起跑片段时从 Walk 也能播；没有起跑片段时直接进 Loop。

@@ -1375,15 +1375,19 @@ namespace Cbl::Demo::AnimationLab
                 peak = std::max(peak, curvatureOf(InOutApp.LastPrediction));
             }
             const bool baselineOk{baseline < 0.05F};
-            const bool boundedCurve{(peak > 0.10F) && (peak < 0.80F)};
+            // 动画子集的 Velocity 每 tick 直接等于 DesiredVelocity，W→A 当帧就对齐，
+            // 预测当然是直线；只有融合档的身体速度还有旧方向动量，才应出现有界短弧。
+            const bool fused{IsLabKernelActive(InOutApp)};
+            const bool boundedCurve{!fused || ((peak > 0.10F) && (peak < 0.80F))};
             const bool pass{baselineOk && boundedCurve};
             if (!pass)
             {
                 ++failures;
             }
-            std::printf("PREDICTION turnCurve baseline=%.3f peak=%.3f %s\n",
+            std::printf("PREDICTION turnCurve baseline=%.3f peak=%.3f fused=%u %s\n",
                         static_cast<double>(baseline),
                         static_cast<double>(peak),
+                        fused ? 1U : 0U,
                         pass ? "PASS" : "FAIL");
         }
 

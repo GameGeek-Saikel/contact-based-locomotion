@@ -341,6 +341,9 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
    奔跑不再有冲刺专用的快速换向制动：与走路共用同一套 >90° 反向急停、连续 8 向层
    与播放率下限。90° 的 WASD 换向（WA/WD）不会额外压住推进，身体继续按 Run 8 向
    混合转向，不会定格成 Idle。
+   奔跑收跑：`SprintAccelerationMps2=10`、`SprintDecelerationMps2=18`；反向
+   `SprintBrakeSeconds=0.05`（走路 0.10）。速度 <0.80 m/s 退 Walk，>0.50 m/s
+   再进 Run，避免 Jog 在 0.2× 下摆腿半秒、支撑相不出现。
    `--jitter-probe`：周期 1/2/4/8 tick 的净位移 0.000/0.004/0.016/0.061 m，主动冲量
    0/1.6/4.6/24.2 N·s；走稳 0.58 m/s 后快速 A/D 只再滑 0.018 m、末速 0.00；奔跑
    2.8 m/s 的 ADAD 停止 0.642 m、动画行程 0.88 m，WSWS 停止 0.683 m、动画行程 1.21 m，

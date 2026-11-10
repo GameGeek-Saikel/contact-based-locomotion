@@ -901,7 +901,8 @@ namespace Cbl::Demo::AnimationLab
                     // 每次反向都**重置**保持段，而不是只在空闲时触发：快速 A/D、W/S 来回切
                     // 向时，旧逻辑会在两次 0.10 s 保持之间漏出 1–2 帧推进，身体被推着蠕动。
                     // 现在只要换向就重新计时，腿来不及进入支撑相，动量由制动段吃掉。
-                    InOutState.BrakeHoldSeconds = InConfig.ReverseBrakeSeconds;
+                    InOutState.BrakeHoldSeconds =
+                        InOutState.Sprint.Active() ? InConfig.SprintBrakeSeconds : InConfig.ReverseBrakeSeconds;
                 }
                 if (InOutState.PreviousWishValid && (glm::dot(unitWish, InOutState.PreviousWish) < 0.50F))
                 {

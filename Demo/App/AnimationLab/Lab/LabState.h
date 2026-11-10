@@ -288,6 +288,10 @@ namespace Cbl::Demo::AnimationLab
         float EntrySpeedMps{0.0F};
         /** 进入 Exit 时的水平速度，用来把制动斜坡对齐 StopSeconds。 */
         float ExitSpeedMps{0.0F};
+        /** 因低速退回 Walk 后，阻止 Shift 立即把 Phase 重新拉回 Run。 */
+        bool LowSpeedExit{false};
+        /** 本轮奔跑曾达到过退出阈值；避免起步加速斜坡被误判成低速收跑。 */
+        bool ReachedRunSpeed{false};
 
         [[nodiscard]] bool Active() const noexcept { return Phase != LabSprintPhase::None; }
     };
@@ -329,9 +333,15 @@ namespace Cbl::Demo::AnimationLab
         /** Run/Jog one-shot 的强制调试开关；正常情况下 profile.PlayOneShots 自动决定。 */
         bool UseSprintOneShots{false};
         /** 进入 Loop 或缺少 Enter 时的追赶加速度。 */
-        float SprintAccelerationMps2{8.0F};
+        float SprintAccelerationMps2{10.0F};
+        /** 奔跑中速度跌到该值以下时退回 Walk，避免 Jog 在 0.2× 下长时间摆腿。 */
+        float SprintExitSpeedMps{0.80F};
+        /** 达到该速度后才认为本轮 Run 已建立；起步斜坡不会触发低速退出。 */
+        float SprintCruiseSpeedMps{1.00F};
+        /** 退回 Walk 后，速度重新达到该值才恢复 Run。 */
+        float SprintReenterSpeedMps{0.50F};
         /** 松 Shift 后从奔跑速度回落到 Walk 的减速度。 */
-        float SprintDecelerationMps2{10.0F};
+        float SprintDecelerationMps2{18.0F};
         /**
          * @brief 奔跑/冲刺中速度转向与身体跟随共用的角速度上限。
          *
@@ -348,6 +358,14 @@ namespace Cbl::Demo::AnimationLab
         float DecelerationMps2{8.0F};
         /** 反向输入（>90°）的急停保持时间，单位 s；0 关闭。 */
         float ReverseBrakeSeconds{0.10F};
+        /**
+         * @brief 奔跑中反向（>90°）的急停保持时间，单位 s。
+         *
+         * 2.8 m/s 的旧动量比走路大，但用走路的 0.10 s 会把身体压到 0.2–0.4 m/s，
+         * Jog 进入低速摆腿、支撑相迟迟不出现，收跑后要等半秒才重新加速。奔跑只
+         * 刹掉约 0.05 s，保留足够速度让支撑脚继续换步，恢复明显更短。
+         */
+        float SprintBrakeSeconds{0.05F};
         /** 反向判定：新 wish 与上一 tick wish 的点积低于它（-0.2 ≈ 101°）。 */
         float ReverseBrakeCosine{-0.2F};
         /** 急停保持段的减速度，单位 m/s²；高于行走减速，保证“后摇”短。 */
