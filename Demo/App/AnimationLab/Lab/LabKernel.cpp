@@ -873,14 +873,6 @@ namespace Cbl::Demo::AnimationLab
         // 支撑相只负责“脚没踩实不发力”的门控和第一帧落脚。
         float forceCharge{1.0F};
         const bool windupConfigured{kernel.Settings.ContactGating && (kernel.Settings.ForceWindupSeconds > 0.0F)};
-        const bool windupActive{windupConfigured &&
-                                (InOutApp.Movement.InputHoldSeconds < kernel.Settings.ForceWindupSeconds)};
-        if (windupConfigured)
-        {
-            const float normalized{
-                std::clamp(InOutApp.Movement.InputHoldSeconds / kernel.Settings.ForceWindupSeconds, 0.0F, 1.0F)};
-            forceCharge = normalized * normalized * (3.0F - (2.0F * normalized));
-        }
         // 主导支撑脚只用于“第一帧落脚”门控与诊断；max 取已建立的支撑脚，避免
         // 双支撑换脚时把已经在承重的脚误判成刚落脚。
         std::uint32_t windupTicks{0U};
@@ -896,15 +888,9 @@ namespace Cbl::Demo::AnimationLab
         }
         if (windupConfigured)
         {
-            if (windupFoot == 0xFFFFFFFFU)
-            {
-                forceCharge = 0.0F;
-            }
-            else if (windupActive && (windupTicks <= 1U))
-            {
-                // 起步/反向蓄力期间，进入 Support 的第一帧只做落脚，不发力。
-                forceCharge = 0.0F;
-            }
+            // 没有进入 Support：不发力。已经进入 Support：按完整接触力分配，
+            // 不再把第一次落脚乘成蓄力进度的一半。
+            forceCharge = (windupFoot == 0xFFFFFFFFU) ? 0.0F : 1.0F;
         }
         const bool propelling{(requestedSpeed + 0.02) >= currentSpeed};
         if (!propelling)

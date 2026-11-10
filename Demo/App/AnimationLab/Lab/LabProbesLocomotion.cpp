@@ -992,8 +992,10 @@ namespace Cbl::Demo::AnimationLab
         const bool glideOk{preWalk < 0.05F};
         const bool plantedOk{metrics.MaxPlantedFootSpeedMps < 1.20F};
         const bool stepOk{metrics.MaxJointStepMeters < 0.10F};
+        // 第一只支撑脚进入 Support 后应立刻按完整接触力发力；不再要求
+        // forceAtStance ≈ 0（旧“第一帧只落脚”会把首脚力量乘成一半）。
         const bool windupOk{!kernelActive || (stanceSeen && (preStanceDisplacement < 0.02F) &&
-                                              (forceBeforeStance < 0.01F) && (forceAtStance < 0.05F))};
+                                              (forceBeforeStance < 0.01F) && (forceAtStance > 0.20F))};
         const bool ok{InOutApp.MotionMatchingReady && walkOk && glideOk && plantedOk && stepOk && windupOk};
         std::printf("START_STATS walkTick=%u preWalk=%.3f transitionTicks=%u planted=%.2f jointStep=%.4f "
                     "preStance=%.3f forcePreStance=%.2f forceAtStance=%.2f windup=%u\n",
