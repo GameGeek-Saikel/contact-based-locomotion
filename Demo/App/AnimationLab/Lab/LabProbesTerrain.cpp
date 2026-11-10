@@ -1333,8 +1333,10 @@ namespace Cbl::Demo::AnimationLab
                         pass ? "PASS" : "FAIL");
         }
 
-        // 转向曲线：先按住 W 建立速度，再切到纯侧移 A。预测应在切换后弯向新目标，
-        // 而不是继续沿原速度画直线；直行段作为近零曲率基线。
+        // 变向预测：先按住 W 建立速度，再切到纯侧移 A。八向动画 + 八向移动下，
+        // 键盘直接换向的预测必须**直线**指向新方向，不再弯向旧速度（旧实现会在
+        // W→A 后画一段圆弧，MM 因此去找“拐一下”的片段）。转视角的圆弧预测由
+        // CBLDemoDirectionPredictionProbe 覆盖。
         {
             PlaceOnCourse(InOutApp, camera, Math::Vec3{0.0F, 0.0F, 0.0F}, 0.0F, InOptions);
             std::array<bool, SDL_SCANCODE_COUNT> keys{};
@@ -1374,13 +1376,13 @@ namespace Cbl::Demo::AnimationLab
                 peak = std::max(peak, curvatureOf(InOutApp.LastPrediction));
             }
             const bool baselineOk{baseline < 0.05F};
-            const bool curved{peak > 0.20F};
-            const bool pass{baselineOk && curved};
+            const bool straight{peak < 0.05F};
+            const bool pass{baselineOk && straight};
             if (!pass)
             {
                 ++failures;
             }
-            std::printf("PREDICTION curve baseline=%.3f peak=%.3f %s\n",
+            std::printf("PREDICTION turnStraight baseline=%.3f peak=%.3f %s\n",
                         static_cast<double>(baseline),
                         static_cast<double>(peak),
                         pass ? "PASS" : "FAIL");

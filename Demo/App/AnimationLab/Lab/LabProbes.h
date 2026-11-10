@@ -44,6 +44,8 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunDirectionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     /** 反向急停：A 走稳 → D，检查制动优先与方向层切换时机。 */
     [[nodiscard]] bool RunQuickStopProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 变向预测：WASD 换向为直线，按住方向转视角为圆弧。 */
+    [[nodiscard]] bool RunDirectionPredictionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
 
     [[nodiscard]] bool RunHeadless(LabApp& InOutApp, const Options& InOptions) noexcept;
 

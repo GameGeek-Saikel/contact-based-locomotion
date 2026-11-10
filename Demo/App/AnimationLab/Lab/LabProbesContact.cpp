@@ -842,6 +842,101 @@ namespace Cbl::Demo::AnimationLab
         }
     }  // namespace
 
+    namespace
+    {
+        /**
+         * @brief 预测采样方向相对首段的展开角跨距（弧度）。
+         *
+         * 直线预测的所有采样方向相同（跨距≈0）；转视角的圆弧预测会随采样时刻增大。
+         */
+        [[nodiscard]] float PredictionAngleSpan(const Anim::TrajectoryPredictionResult& InResult) noexcept
+        {
+            const Anim::Vec2& firstPoint{InResult.Samples[0U].Position};
+            const float firstAngle{std::atan2(firstPoint.X, firstPoint.Y)};
+            float minimum{0.0F};
+            float maximum{0.0F};
+            for (const Anim::TrajectorySample& sample : InResult.Samples)
+            {
+                if ((std::fabs(sample.Position.X) + std::fabs(sample.Position.Y)) < 1.0e-5F)
+                {
+                    continue;
+                }
+                const float angle{std::atan2(sample.Position.X, sample.Position.Y)};
+                const float delta{std::remainder(angle - firstAngle, 6.2831853F)};
+                minimum = std::min(minimum, delta);
+                maximum = std::max(maximum, delta);
+            }
+            return maximum - minimum;
+        }
+    }  // namespace
+
+    /**
+     * @brief 变向预测门禁：WASD 直接换向必须是直线，只有“按住方向 + 转视角”才弯。
+     */
+    [[nodiscard]] bool RunDirectionPredictionProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady)
+        {
+            std::printf("PREDICTION_FAIL motion matching is not ready\n");
+            return false;
+        }
+        Scene::Camera camera{};
+        camera.SetDistance(5.5F);
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        camera.SetTarget({0.0F, 1.0F, 0.0F});
+        constexpr float DeltaSeconds{1.0F / 60.0F};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+
+        const auto tickTo = [&](std::uint32_t InTicks, const bool* InKeys)
+        {
+            for (std::uint32_t tick{0U}; tick < InTicks; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, InKeys, DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            }
+        };
+
+        // 1) 键盘直接换向：W 走稳后按 A（W→WA 45°），预测必须从第一段就指向新方向。
+        PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+        (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        keys[SDL_SCANCODE_W] = true;
+        tickTo(60U, keys.data());
+        keys[SDL_SCANCODE_A] = true;
+        tickTo(2U, keys.data());
+        const float wasdSpan{PredictionAngleSpan(InOutApp.LastPrediction)};
+
+        // 2) 按住 W 转视角：控制帧在转，wish 在世界里旋转，预测必须是圆弧。
+        PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+        (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        keys = {};
+        keys[SDL_SCANCODE_W] = true;
+        tickTo(60U, keys.data());
+        float orbitYaw{3.0F};
+        for (std::uint32_t tick{0U}; tick < 20U; ++tick)
+        {
+            orbitYaw += 2.0F * DeltaSeconds;
+            camera.SetOrbitAngles(orbitYaw, 0.28F);
+            tickTo(1U, keys.data());
+        }
+        const float turnSpan{PredictionAngleSpan(InOutApp.LastPrediction)};
+        const float yawRate{std::fabs(InOutApp.Movement.YawRate)};
+
+        const bool wasdOk{wasdSpan < 0.05F};
+        const bool turnOk{(yawRate > 0.25F) && (turnSpan > 0.30F)};
+        const bool ok{wasdOk && turnOk};
+        std::printf("PREDICTION wasdSpan=%.3f turnSpan=%.3f yawRate=%.2f %s\n",
+                    static_cast<double>(wasdSpan),
+                    static_cast<double>(turnSpan),
+                    static_cast<double>(yawRate),
+                    ok ? "ok" : "FAIL");
+        std::printf("%s\n", ok ? "PREDICTION_OK" : "PREDICTION_FAIL");
+        return ok;
+    }
+
     /**
      * @brief 反向急停门禁：A 走稳 → D，检查制动期间不产生新方向速度、方向层在刹停后才转。
      *

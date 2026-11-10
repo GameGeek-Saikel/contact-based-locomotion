@@ -117,6 +117,8 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   285 m/s²），不解决根因。
 - **动画**：从 UAL1/UAL2 采样骨架与片段构建 `Anim::MotionDatabase`，`MotionRuntime`
   做 30 Hz 搜索与 60 Hz 姿态求值；查询轨迹 6 段 0.2–1.2 s，融合档用内核支撑平面。
+  WASD 直接换向的预测是直线（八向动画/八向移动，不需要预测拐弯）；按住方向 + 转视角
+  才按身体角速度把目标方向前推成圆弧。
 - **逐动作速度**：Walk/Jog 每条八向片段按自身足部行程测速（侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；移动目标速度按输入方向在表里插值，侧移不再用正向 1.1 m/s。
 - **播放率**：连续层主片段可能仍是 Walk_Fwd（1.07），而本动作目标是侧移 0.58；`MotionQuery.TimeScale` 用主片段 authoring / GaitTarget 抵消，播放率保持 `bodySpeed / GaitTarget`，不会出现侧移动画被放缓。authored 速度按“2 × 足部峰峰值 / 周期”标定，支撑占空比高的片段会被高估（前向 1.075 对 0.94、侧移 0.583 对 0.52），所以 `PlaybackAlign` 对**所有方向**启用（0.80–1.35、支撑脚平均速度、3/s 低通）；旧实现只在 `GaitTarget > 0.8` 启用且下界锁死 1.0，侧移/斜向拿不到修正——这就是“只有前进正常”的滑步来源。距离匹配的钳位现在作用在**最终**播放率上（`body/authored` 先钳会截断跨方向混合）。播放率的速度源改走 `MotionQuery.PlaybackSpeedMps`（宿主填独立积分的 `GaitSpeed`），不再用内核逐 tick 有接触纹波的身体速度；搜索/方向混合仍读身体速度。
 - **奔跑**：Shift+移动 是奔跑，UAL 的 8 个 Jog 循环手动绑定为 Run 并走连续 8 向混合；

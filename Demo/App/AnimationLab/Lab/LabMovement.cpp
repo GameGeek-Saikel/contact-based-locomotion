@@ -801,7 +801,10 @@ namespace Cbl::Demo::AnimationLab
             // 动画侧的请求与 AnimLab 完全一致：同样的 8 向 wish、速度转向/冲刺转向、
             // 加减速包络；融合档只是把“谁来积分位移”换成内核，不另写一套请求。
             InOutState.DesiredVelocity = braking ? Math::Vec3{0.0F, 0.0F, 0.0F} : wish * targetSpeed;
-            const bool sprintSteering{sprintActive && wantsMove && !braking && (currentSpeed > 0.05F)};
+            // 冲刺转向只在“按住方向 + 转视角”时启用：WASD 直接换向时请求速度就是新方向，
+            // 不再沿转弯半径把速度拧过去（八向动画 + 八向移动）。
+            const bool viewTurning{std::fabs(InOutState.YawRate) > 0.25F};
+            const bool sprintSteering{sprintActive && wantsMove && !braking && viewTurning && (currentSpeed > 0.05F)};
             if (sprintSteering)
             {
                 // 用目标转弯半径把速度换算成角速度：2.8 m/s 时约 8 rad/s（R≈0.35 m），

@@ -171,8 +171,11 @@ namespace Cbl::Anim
         const float curveStartYaw{(currentSpeed > 0.05F) ? currentYaw : InInput.Yaw};
         const float curveTargetYaw{hasWish ? wishYaw : curveStartYaw};
         const float curveYawDelta{std::remainder(curveTargetYaw - curveStartYaw, 6.2831853F)};
-        const bool useCurve{hasWish && (currentSpeed > 0.05F) &&
-                            (std::fabs(curveYawDelta) <= std::max(0.0F, InInput.MaxCurveAngleRadians))};
+        // MaxCurveAngleRadians=0 表示**关闭**目标曲线（键盘直接换向 / 视角拐弯都走
+        // 直线+角速度前推的路径）；旧条件用 <= 让 0 反而在“wish 与速度同向”时走进了
+        // 曲线分支，DesiredYawRate 被忽略，转视角的圆弧预测变成直线。
+        const bool useCurve{hasWish && (currentSpeed > 0.05F) && (InInput.MaxCurveAngleRadians > 0.0F) &&
+                            (std::fabs(curveYawDelta) < InInput.MaxCurveAngleRadians)};
         const float positionBias{std::max(0.01F, InInput.PositionBias)};
         const auto curveWeight = [&](float InTime) noexcept
         {
@@ -188,8 +191,11 @@ namespace Cbl::Anim
             }
             else
             {
+                // 目标方向随“按住方向 + 转视角”的角速度前推：相机在转时 wish 在世界里
+                // 也在转，预测才是真实圆弧，而不是直奔当前 wish 的一根弦。
+                const float targetYaw{wishYaw + (InInput.DesiredYawRateRadPerSec * InTime)};
                 const float maxTurn{turnRate * InTime};
-                yaw = velocityYaw + std::clamp(std::remainder(wishYaw - velocityYaw, 6.2831853F), -maxTurn, maxTurn);
+                yaw = velocityYaw + std::clamp(std::remainder(targetYaw - velocityYaw, 6.2831853F), -maxTurn, maxTurn);
             }
             const float speed{(targetSpeed >= currentSpeed)
                                   ? std::min(targetSpeed, currentSpeed + (acceleration * InTime))

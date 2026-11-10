@@ -188,12 +188,12 @@ Build\run-demo.bat -Check            # 探针 + 截图，不开窗口
 ## 测试
 
 ~~~cmd
-Build\cbl.bat -Task test            # 581 项
+Build\cbl.bat -Task test            # 584 项
 Build\cbl.bat -Task gate            # clang-cl 严格告警门禁
 Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 基准
 ~~~
 
-融合位移门禁：`CBLDemoContactProbe`（平地，门控 + 滑移）、`CBLDemoContactProbeCourse`（课程地形）、`CBLDemoFusedDirectionProbe`（`--direction-probe`：逐方向滑移、姿态抖动与播放率对齐）与 `CBLDemoFusedQuickStopProbe`（`--quick-stop-probe`：反向输入的急停制动）。套件、验收矩阵与实测：[Docs/Testing.md](Docs/Testing.md)。
+融合位移门禁：`CBLDemoContactProbe`（平地，门控 + 滑移）、`CBLDemoContactProbeCourse`（课程地形）、`CBLDemoFusedDirectionProbe`（`--direction-probe`：逐方向滑移、姿态抖动与播放率对齐）、`CBLDemoFusedQuickStopProbe`（`--quick-stop-probe`：反向输入的急停制动）与 `CBLDemoDirectionPredictionProbe`（WASD 换向直线预测、转视角圆弧预测）。套件、验收矩阵与实测：[Docs/Testing.md](Docs/Testing.md)。
 
 ## 许可
 

@@ -370,6 +370,11 @@ endif()
             COMMAND CBLDemo --scene flat --quick-stop-probe)
         set_tests_properties(CBLDemoFusedQuickStopProbe PROPERTIES LABELS "demo;contact;animation")
 
+        # 变向预测：WASD 直接换向为直线；按住方向 + 转视角才按角速度弯成圆弧。
+        add_test(NAME CBLDemoDirectionPredictionProbe
+            COMMAND CBLDemo --scene flat --direction-prediction-probe)
+        set_tests_properties(CBLDemoDirectionPredictionProbe PROPERTIES LABELS "demo;contact;animation")
+
         # 原生 8 向基线：不加连续层时，8 个方向必须分别选中 8 个 authored Walk 片段。
         add_test(NAME CBLAnimationLabNative8Probe
             COMMAND CBLDemo --mode animation --native-8-probe)

@@ -54,7 +54,7 @@ tick N
 | 脚相位 | 连续方向层显示的是 4 条片段加权的姿态，`MotionReport` 的 `FootPhase` 也按同一组 Catmull-Rom 权重混合，不再沿用主帧；内核 Stance、§13.6 分母与播放率对齐因此看的是同一只脚 |
 | 播放率 | `bodySpeed / 本动作 GaitTarget`；连续方向层的主片段可能仍是 Walk_Fwd（authoring 1.07），宿主用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消，侧移动画不会掉到 0.54×。authored 速度按“2 × 峰峰值 / 周期”会被支撑占空比高估，`PlaybackAlign` 因此对所有方向启用（0.80–1.35、支撑脚最大速度、3/s 低通）；旧实现的 `GaitTarget > 0.8` 门禁与 1.0 下界会让侧移/斜向永远滑步。速度源是 `MotionQuery.PlaybackSpeedMps = GaitSpeed`，不是内核有接触纹波的身体速度 |
 | 表面速度 | 所有探针写**请求速度**（`RequestedVelocity`：含冲刺转向与加减速斜坡）；被动摩擦把身体伺服到请求。腾空脚没有接触，不受影响；首次落地也不会被静止地面刹停 |
-| 查询/轨迹 | 用**意图速度**（`DesiredVelocity`）而不是身体速度或请求速度：预测要看玩家想去哪；低牵引地面上 MM 不会退回 Idle |
+| 查询/轨迹 | 用**意图速度**（`DesiredVelocity`）而不是身体速度或请求速度：预测要看玩家想去哪；低牵引地面上 MM 不会退回 Idle。WASD 直接换向预测直线（八向动画+八向移动，不预测拐弯）；只有按住方向 + 转视角才按身体角速度前推圆弧 |
 | 脚锁 | 默认关闭；它把误差吸成腿拉伸（285 m/s²），不解决根因 |
 | 滑移门禁 | §13.6：代码累计位移 / 支撑脚动画行程，每秒 ±5%；承重脚世界滑移单列诊断 |
 

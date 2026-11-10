@@ -189,6 +189,8 @@ namespace Cbl::Demo::AnimationLab
         bool ReverseBrake{true};
         /** 反向急停探针：A 走稳 → D，检查制动期间不产生新方向速度。 */
         bool QuickStopProbe{false};
+        /** 变向预测探针：WASD 直线换向 vs 按住方向转视角的圆弧预测。 */
+        bool DirectionPredictionProbe{false};
         /** 绘制脚底/目标/坡面法线。 */
         bool DrawFootGrounding{false};
         /** 用录制逐 tick 驱动视觉循环（可截图/录像），用于复现报告里的画面。 */

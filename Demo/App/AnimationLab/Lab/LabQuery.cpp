@@ -222,14 +222,16 @@ namespace Cbl::Demo::AnimationLab
             }
             prediction.AccelerationMps2 = sprintDemand ? sprintAccel : InConfig.AccelerationMps2;
             prediction.DecelerationMps2 = sprintDemand ? sprintAccel : InConfig.DecelerationMps2;
-            // 普通移动的速度方向瞬间对齐 wish；冲刺仍按目标转弯半径限速，预测与
-            // 冲刺转向保持同一角速度。
-            prediction.TurnRateRadPerSec = sprintActive ? EvaluateRunTurnRate(InConfig, horizontalSpeed) : 1.0e6F;
+            // 行走/奔跑都有八向动画且速度不高：WASD 直接换向时预测必须**直线**指向新方向，
+            // 不能像冲刺那样弯过去。只有“按住方向 + 转视角”时 wish 在世界里随控制帧旋转，
+            // 预测才按身体/控制帧的角速度前推出圆弧。
+            const bool viewTurning{InApp.Movement.HasMoveInput && (std::fabs(InApp.Movement.YawRate) > 0.25F)};
+            prediction.TurnRateRadPerSec = 1.0e6F;
+            prediction.MaxCurveAngleRadians = 0.0F;
+            prediction.DesiredYawRateRadPerSec = viewTurning ? InApp.Movement.YawRate : 0.0F;
             prediction.CharacterRadiusMeters = InConfig.RadiusMeters;
             prediction.CharacterHeightMeters = InConfig.HeightMeters;
             prediction.StepHeightMeters = InConfig.StepHeightMeters;
-            prediction.PositionBias = 2.0F;
-            prediction.MaxCurveAngleRadians = 2.0943951F;
             prediction.GroundProbe = ProbeTrajectoryGround;
             prediction.GroundUserData = &InCollision;
             prediction.MaxWalkableSlopeCos = InConfig.MaxWalkableSlopeCos;

@@ -130,7 +130,7 @@ Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转
 
 同样的转向能力必须进入 Motion Matching 查询：轨迹从**当前速度**出发，按 `AccelerationMps2`/`DecelerationMps2` 预测 0.2–1.2 s 的可达位置，而不是直接外推相机相对的 `DesiredVelocity`（启用 velocity steering 时转向速率取同一分档；Lab 默认关闭 steering，速度直接向 wish 加减速）。否则移动中把视角甩到角色正面时，输入意图瞬间反 180°、身体/速度还在原方向，查询轨迹整条向后，搜索会选 `Walk_Bwd`（前进/侧移却播倒退步态），并随 10 Hz 搜索反复换片段，表现为向后摔倒般的倾斜抖动。静止起步时控制器直接在 wish 方向加速，预测起点也用 wish；松开输入时沿当前速度滑行减速，不把方向拉回世界轴。
 
-预测器在 `Animation/Trajectory.*`：位置方向从当前速度按 `PositionBias` 的曲线弯向 wish（参考 O3DE `TrajectoryQuery`；与当前方向 > 120° 时保持直线，S 后撤不绕半圆），以固定子步积分 0.2–1.2 s；0.2 s 前的实际积分点写入 `TrajectoryPredictionResult::LeadIn*`，只用于调试绘制，否则高速 Run 在首个特征采样前完成转向时，蓝线会从脚底直接连到转弯终点，看起来像一条旋转的直线；再用与移动壳同一条**圆 vs AABB / 陡峭三角形墙**规则做 collide-and-slide。坡体在 `SceneCollision` 里除顶面外还登记两张竖直侧墙三角形（`AddRampCollision`）；移动壳按与角色位置对应的**局部顶缘高度**判定，低侧缘当台阶、高侧缘才按二维圆推出，因此能从坡脚低侧缘走上坡体，而不会从高侧穿进渲染的坡面。可行走坡顶仍交给 `StickToGround`。宿主提供 `TrajectoryGroundProbe`（向下 trace 场景）后，可行走坡让脚底与采样点跟坡面抬升，陡于 `MaxWalkableSlopeCos` 的上坡只保留沿坡缘分量；移动壳与预测器都在运动方向 `RadiusMeters` 处做前缘探针，陡坡前提前停，避免胶囊前半插进坡面。`SurfaceHitKind` 把三角面顶面和盒体顶面分开：前缘遇到**三角面**且高度差 > `StepHeightMeters` 时按墙整步退回（坡体侧面），盒体顶面仍交给 AABB，避免把沿墙滑动误判成撞墙。迎面被墙、0.45 m 台阶或 50° 斜坡挡死（自由距离减实际距离 > 0.2 m、末速 < 0.3 m/s）时，宿主把查询改走 Idle-only，角色不再原地踏步；斜向撞墙则沿墙滑动并保持 Walk。移动壳另有实际位移兜底：连续 0.10 s 实际水平位移低于指令 25% 时置 `Blocked`，查询只允许 Idle，离开阻挡后立即取消过渡并重新搜索；它覆盖预测障碍列表里没有的竖直三角形墙和复杂转角。动画 Lab 的 `--prediction-probe` 覆盖开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、低台阶忽略、50°/12° 斜坡与 W→A 转向曲线；`--terrain-probe` 额外覆盖低侧缘进入、只含三角形墙的 `Blocked + Idle` 路径。
+预测器在 `Animation/Trajectory.*`：**键盘直接换向不再预测拐弯**——八向动画 + 八向移动下，W/A/S/D 换向的目标方向固定，预测从第一段起就是新方向的直线（`MaxCurveAngleRadians=0`、`TurnRateRadPerSec=1e6`、`DesiredYawRateRadPerSec=0`）。只有“按住方向 + 转视角”时控制帧在转、wish 在世界里随之旋转，预测把目标方向按 `wishYaw + 身体角速度·t` 前推，得到真实圆弧；`MaxCurveAngleRadians` 的 O3DE 位置曲线仍保留给显式开启的调用方（与当前方向 > 120° 时保持直线，S 后撤不绕半圆）。固定子步积分 0.2–1.2 s；0.2 s 前的实际积分点写入 `TrajectoryPredictionResult::LeadIn*`，只用于调试绘制，否则高速 Run 在首个特征采样前完成转向时，蓝线会从脚底直接连到转弯终点，看起来像一条旋转的直线；再用与移动壳同一条**圆 vs AABB / 陡峭三角形墙**规则做 collide-and-slide。坡体在 `SceneCollision` 里除顶面外还登记两张竖直侧墙三角形（`AddRampCollision`）；移动壳按与角色位置对应的**局部顶缘高度**判定，低侧缘当台阶、高侧缘才按二维圆推出，因此能从坡脚低侧缘走上坡体，而不会从高侧穿进渲染的坡面。可行走坡顶仍交给 `StickToGround`。宿主提供 `TrajectoryGroundProbe`（向下 trace 场景）后，可行走坡让脚底与采样点跟坡面抬升，陡于 `MaxWalkableSlopeCos` 的上坡只保留沿坡缘分量；移动壳与预测器都在运动方向 `RadiusMeters` 处做前缘探针，陡坡前提前停，避免胶囊前半插进坡面。`SurfaceHitKind` 把三角面顶面和盒体顶面分开：前缘遇到**三角面**且高度差 > `StepHeightMeters` 时按墙整步退回（坡体侧面），盒体顶面仍交给 AABB，避免把沿墙滑动误判成撞墙。迎面被墙、0.45 m 台阶或 50° 斜坡挡死（自由距离减实际距离 > 0.2 m、末速 < 0.3 m/s）时，宿主把查询改走 Idle-only，角色不再原地踏步；斜向撞墙则沿墙滑动并保持 Walk。移动壳另有实际位移兜底：连续 0.10 s 实际水平位移低于指令 25% 时置 `Blocked`，查询只允许 Idle，离开阻挡后立即取消过渡并重新搜索；它覆盖预测障碍列表里没有的竖直三角形墙和复杂转角。动画 Lab 的 `--prediction-probe` 覆盖开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、低台阶忽略、50°/12° 斜坡与 W→A 转向曲线；`--terrain-probe` 额外覆盖低侧缘进入、只含三角形墙的 `Blocked + Idle` 路径。
 
 实测（47 s 录制：W 按住 + 鼠标 1000°/s 甩动 + W/D 点按）：旧逻辑 295 帧 `Walk_Bwd`、`maxWishBody=177.5°`、11 次换片段；控制帧修复后同一份输入 0 帧 `Walk_Bwd`、`maxWishBody=90°`，只剩 `Walk_Fwd`（以及松开按键时的 1 帧 `Turn90`）。
 
@@ -353,8 +353,10 @@ Test/Animation/AnimationTests.cpp 覆盖数据库往返、InPlaceFacing/轨迹�
 ## 当前验证状态
 
 - `CBLAnimationTests`、`CBLDemo`（三种模式同一二进制）、`CBLAnimationBench` 均以 MSVC `/W4 /WX` 与 clang-cl 门禁构建通过。
-- 本轮重跑全量 CTest：581/581 通过；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
-  `CBLDemoFusedDirectionProbe` 覆盖八向滑移/膝抖，`CBLDemoFusedQuickStopProbe` 覆盖反向急停。
+- 本轮重跑全量 CTest：584/584 通过；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
+  `CBLDemoFusedDirectionProbe` 覆盖八向滑移/膝抖，`CBLDemoFusedQuickStopProbe` 覆盖反向急停，
+  `CBLDemoDirectionPredictionProbe` 覆盖 WASD 直线/转视角圆弧，`AnimationTrajectory.WasdChangeGoesStraightToWish` /
+  `ViewTurnPredictionIsAnArc` 覆盖预测器本身。
 - AnimationTests 与 CouplingBridgeTest 共 23 项通过（新增「空片段被跳过时其余片段仍可寻址」）；新增 crossfade 端点、轨迹朝向、原地脚特征、脚锁世界锚点、foot lock 不改变搜索选帧、账本低通不累加等回归。
 - `CBLAnimationBench`：合成 DB 222 帧构建约 0.65 ms、AABB 搜索约 8.6 µs、单 tick 约 9.8 µs；3552 帧大库搜索约 67 µs、单 tick 约 105 µs；长时程大库约 1.1 ms（本机参考，不作为硬门槛）。
 - Animation Lab：10 seeds × MM 全部通过，另 10 seeds × `--rm` 通过；cardinal Walk 4/4，Turn90_L/R + Turn180_L/R 全覆盖；`--spin` 快速点按/转圈诊断中 kneeLateral≈0.077 m、bad lateral frames=0、脚踝扭转 >1.2 rad 的帧为 0，移动中输入时选中 Turn 片段的 tick 数为 0。

@@ -314,7 +314,8 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--no-rm-turn` | 诊断选项：跳过 RM Turn 合并，验证非 RM Turn 的控制器补角回退 |
 | `--scene flat\|full\|course` | 平地 / 集成模式共用的完整测试场景 / 动画 Lab 地形测试场；交互式默认 course，headless 与探针默认 flat |
 | `--terrain-probe` | 无窗口地形探针：逐分区驱动 `TickLab()` 并按 `CourseLayout` 断言；未给 `--scene` 时自动用 course |
-| `--prediction-probe` | 无窗口预测探针：开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、0.45 m 台阶阻挡、50°/12° 斜坡截断/跟随、坡体侧面阻挡、W→A 转向曲线 |
+| `--prediction-probe` | 无窗口预测探针：开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、0.45 m 台阶阻挡、50°/12° 斜坡截断/跟随、坡体侧面阻挡、W→A 直线换向（曲率 <0.05 rad） |
+| `--direction-prediction-probe` | 变向预测：WASD 换向后预测为直线（方向跨距 <0.05 rad）；按住 W 转视角时按身体角速度弯成圆弧（跨距 >0.30 rad） |
 | `--spawn X,Z` | 起始水平位置，落位时向下贴地；默认 `0,0` |
 | `--cam-yaw` / `--cam-pitch` / `--cam-distance` | 起始轨道相机（方位 / 高度角，弧度；距离，米）；默认 `3.0 / 0.28 / 5.5` |
 | `--move-turn-rate RAD` | 移动中小角度修正的转向速率；默认 2.5 rad/s |
@@ -385,6 +386,7 @@ CTest 的动画子集用例都跑真实 `TickLab()`；融合位移另有
 - `CBLDemoFusedKeyboard8WayProbe`：融合档 `--keyboard-8way-probe`，检查左右换向时动画方向与速度方向夹角 < 0.22 rad；
 - `CBLDemoFusedDirectionProbe`：融合档 `--direction-probe --scene flat`，八向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、切换/过渡、§13.6 比值与播放率对齐（“只有前进正常”的回归门禁）；
 - `CBLDemoFusedQuickStopProbe`：融合档 `--quick-stop-probe --scene flat`，A 走稳 → D；急停时方向层在速度 <0.25 m/s 后才开始转，关闭急停的对照在 >0.25 m/s 时就转向；
+- `CBLDemoDirectionPredictionProbe`：`--direction-prediction-probe --scene flat`，W 走稳后按 A 的预测方向跨距 <0.05 rad（直线换向）；按住 W 以 2 rad/s 转视角时跨距 >0.30 rad 且身体角速度 >0.25 rad/s（圆弧）；
 - `CBLAnimationLabTurnProbe` / `CBLAnimationLabMovingTurnProbe` / `CBLAnimationLabReverseProbe` / `CBLAnimationLabSpin`：站立分层、移动转向、反向视角与腿部几何诊断；Spin 使用 `--spin --no-diagonal` 的 4-cardinal 基线；
 - `CBLAnimationLabCameraSpinProbe`：`--camera-spin-probe`，W/W+Shift + 连续 10 rad/s 转视角 0.5 s，检查 Walk/Run 的连续跟转（起步 ≤ 2 tick、角速度 > 3 rad/s、无反向步态；Run 还要求 body/velocity < 0.60 rad）与 `--camera-freeze` 冻结（走向不漂移）两种模式；
 - `CBLAnimationLabCameraFollowProbe`：`--camera-follow-probe`，模拟 0.18 m 台阶上下与 1.2 m 高台落差，断言相机注视点单 tick 位移 ≤0.07 m、0.5 s 残余误差达标、无过冲；
@@ -420,7 +422,7 @@ CTest 的动画子集用例都跑真实 `TickLab()`；融合位移另有
 - 平地走停（`flatIdleSettle`）：平地上走 150 tick 再停 120 tick，移动中支撑脚 `Lift ≤ 0.04 m`，停下后两脚 `|Clearance| ≤ 0.02 m`、`|Lift| ≤ 0.02 m`、`SoleWorld.Y − SurfaceHeight ≤ 0.025 m`、根偏移在 `[-0.30, 0]` 内（回归“平地停下来浮空/陷进地面”与冻结平面锚错）；当前 walkLift=0.010、clearance=0.006、settleLift=0.000、soleRise=0.000、root=0.000；
 - 猴子测试（`--monkey`）：30 个种子 × 7k tick，支撑相 `|Clearance| >3 cm` 的帧 ≤10%、单帧悬空 ≤6 cm、单帧穿透 ≤10 cm；当前 30/30 通过，最坏悬空 49 mm、穿透 53 mm（单帧瞬态）；
 - 地形（高台/窄梁）：高台峰值 1.20 ± 0.03 m 后走出台沿回到地面；窄梁 0.25 m 高、至少 2 s 保持在梁上；
-- 预测（`--prediction-probe`）：开阔地末段采样 1.20 s、1.2 s 可见距离 > 1.25 m 且无接触；正对墙时预测末段不越过“墙面 − 半径”（overshoot < 0.03 m）、被挡后 predicted < 0.10 m 且进入 Idle（idleFlag / idleClip > 0）、角色停在面 − 半径 ±0.08 m；W+D 贴墙时仍有切向速度 > 0.40 m/s、保持 Walk、横向位移 > 0.80 m 且不触发 Idle；0.15/0.25 m 低台阶不产生接触，0.45 m 台阶按墙截断；50° 斜坡接触且 headOn、中心停在坡脚前 ≥ 0.15 m（前缘按半径截断）并进入 Idle；12° 斜坡无接触、中心越过坡脚 > 1 m 且预测采样高度 > 0.40 m（贴坡而非穿坡）；从坡体侧面接近时 contact > 20、headOn、中心停在侧缘前 0.15–0.50 m 且进入 Idle；W→A 切换后预测曲率峰值 > 0.20 rad，直行基线 < 0.05 rad；
+- 预测（`--prediction-probe`）：开阔地末段采样 1.20 s、1.2 s 可见距离 > 1.25 m 且无接触；正对墙时预测末段不越过“墙面 − 半径”（overshoot < 0.03 m）、被挡后 predicted < 0.10 m 且进入 Idle（idleFlag / idleClip > 0）、角色停在面 − 半径 ±0.08 m；W+D 贴墙时仍有切向速度 > 0.40 m/s、保持 Walk、横向位移 > 0.80 m 且不触发 Idle；0.15/0.25 m 低台阶不产生接触，0.45 m 台阶按墙截断；50° 斜坡接触且 headOn、中心停在坡脚前 ≥ 0.15 m（前缘按半径截断）并进入 Idle；12° 斜坡无接触、中心越过坡脚 > 1 m 且预测采样高度 > 0.40 m（贴坡而非穿坡）；从坡体侧面接近时 contact > 20、headOn、中心停在侧缘前 0.15–0.50 m 且进入 Idle；W→A 直接换向后预测曲率峰值 < 0.05 rad（八向移动不需要预测拐弯），直行基线同样 < 0.05 rad；转视角的圆弧预测由 `--direction-prediction-probe` 覆盖；
 - 录制/回放：`REPLAY_OK`（片段逐 tick 一致、末位置误差 < 1 mm）；日志必须能重现录制时的片段序列（自检包含一段 Shift+W 奔跑），否则说明录制漏了状态；
 - 停步：松键后 `idleTick ≤ 12`（0.2 s 内切 Idle）、Walk 最低播放率 `≥ 0.55`、停步段不得出现 `Walk_Bwd`；
 - 起步：松手按 W 后 `walkTick ≤ 2`、Walk 选中前身体位移 < 0.05 m、起步种植脚速度 < 1.2 m/s、关节步长 < 0.10 m；

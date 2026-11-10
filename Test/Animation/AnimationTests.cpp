@@ -505,6 +505,51 @@ TEST(AnimationTrajectory, CurvesTowardWishDirection)
     EXPECT_LT(result.FirstContactTimeSeconds, 0.0F);
 }
 
+TEST(AnimationTrajectory, WasdChangeGoesStraightToWish)
+{
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.DesiredVelocity = Vec3{1.2F, 0.0F, 0.0F};
+    input.Yaw = 0.0F;
+    input.ControlYaw = 0.0F;
+    input.TurnRateRadPerSec = 1.0e6F;
+    input.MaxCurveAngleRadians = 0.0F;
+    input.DesiredYawRateRadPerSec = 0.0F;
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>{}, result);
+    // 键盘直接换向：目标方向固定，预测从第一段起就是新方向的直线，没有拐弯的
+    // 前置位移（这里局部位移 X = 横向、Y = 原前向）。
+    for (const TrajectorySample& sample : result.Samples)
+    {
+        EXPECT_NEAR(sample.Position.Y, 0.0F, 0.02F);
+        EXPECT_GT(sample.Position.X, 0.0F);
+    }
+    EXPECT_GT(result.Samples[TrajectorySampleCount - 1U].Position.X, 1.0F);
+}
+
+TEST(AnimationTrajectory, ViewTurnPredictionIsAnArc)
+{
+    // 按住方向 + 转视角：wish 以 4 rad/s 在世界里旋转，预测必须是圆弧而不是直线。
+    TrajectoryPredictionInput input{};
+    input.Position = Vec3{0.0F, 0.0F, 0.0F};
+    input.Velocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.DesiredVelocity = Vec3{0.0F, 0.0F, 1.2F};
+    input.Yaw = 0.0F;
+    input.ControlYaw = 0.0F;
+    input.TurnRateRadPerSec = 1.0e6F;
+    input.MaxCurveAngleRadians = 0.0F;
+    input.DesiredYawRateRadPerSec = 4.0F;
+    TrajectoryPredictionResult result{};
+    PredictTrajectory(input, std::span<const TrajectoryObstacle>{}, result);
+    const TrajectorySample& first{result.Samples[0U]};
+    const TrajectorySample& last{result.Samples[TrajectorySampleCount - 1U]};
+    // 圆弧的横向分量随采样时刻增大；首段已经偏出原前进轴。
+    EXPECT_GT(first.Position.X, 0.02F);
+    EXPECT_GT(last.Position.X, first.Position.X);
+    EXPECT_LT(last.Position.Y, first.Position.Y);
+}
+
 TEST(AnimationTrajectory, KeepsBackpedalStraight)
 {
     TrajectoryPredictionInput input{};

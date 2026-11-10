@@ -92,6 +92,14 @@ namespace Cbl::Anim
         float DecelerationMps2{8.0F};
         /** 速度方向限速；仅用于不弯的直线模式（@ref MaxCurveAngleRadians 之外）。 */
         float TurnRateRadPerSec{2.5F};
+        /**
+         * @brief wish 方向随时间旋转的角速度（弧度/秒），用于“按住方向 + 转视角”的拐弯。
+         *
+         * 相机转动时控制帧在转，wish 在世界里以该角速度旋转；预测把目标方向按
+         * c wishYaw + 该值·t 前推，得到真实圆弧。键盘直接换向时宿主填 0（目标固定），
+         * 配合 @ref MaxCurveAngleRadians=0 与无限 @ref TurnRateRadPerSec 得到**直线**。
+         */
+        float DesiredYawRateRadPerSec{0.0F};
 
         /**
          * @brief 目标驱动曲线（参考 O3DE TrajectoryQuery 的位置曲线）。
