@@ -489,14 +489,15 @@ namespace Cbl::Demo::AnimationLab
                 camera.SetTarget(
                     {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
                 // 预热也采样：显示关节加速度的第一次采样在建立速度基线；从预热后才开始
-                // 会把基线初始化读成数百 m/s² 的假抖动。预热末尾清一次统计，传送与
-                // Idle→Walk 起步都不会混进门禁。
+                // 会把基线初始化读成数百 m/s² 的假抖动。预热末尾清一次统计与 §13.6
+                // 累计窗口，传送、Idle→Walk 起步与发力前摇都不会混进方向门禁。
                 metrics.Sample(InOutApp, DeltaSeconds);
                 if (tick < InWarmupTicks)
                 {
                     if ((tick + 1U) == InWarmupTicks)
                     {
                         metrics.Reset();
+                        ResetLabKernelSlipWindow(InOutApp);
                     }
                     continue;
                 }
@@ -778,6 +779,15 @@ namespace Cbl::Demo::AnimationLab
             /** 换向到方向层转到新方向之间的身体位移。 */
             float SwitchDriftMeters{0.0F};
             bool Turned{false};
+            /** 换向后的动画读数：必须仍在 Walk、不得以 0.2× 慢放、不得单 tick 跳变。 */
+            std::uint32_t WalkTicks{0U};
+            std::uint32_t IdleTicks{0U};
+            float MinimumBrakeScale{10.0F};
+            /** 整个换向窗口（含制动与重新起步）的最终播放率下限；验证不会掉回 0.2×。 */
+            float MinimumPlaybackScale{10.0F};
+            float MaxJointStepMeters{0.0F};
+            float MaxPlantedFootSpeedMps{0.0F};
+            float AveragePlantedFootSpeedMps{0.0F};
         };
 
         [[nodiscard]] QuickStopStats RunQuickStopScripted(LabApp& InOutApp, bool InBrake, float InCameraYaw) noexcept
@@ -810,13 +820,40 @@ namespace Cbl::Demo::AnimationLab
             const Math::Vec3 startPosition{InOutApp.Movement.Position};
             keys[SDL_SCANCODE_A] = false;
             keys[SDL_SCANCODE_D] = true;
+            LabMotionMetrics metrics{};
+            metrics.Reset();
             for (std::uint32_t tick{0U}; tick < 60U; ++tick)
             {
                 TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                metrics.Sample(InOutApp, DeltaSeconds);
                 camera.SetTarget(
                     {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
                 const float speed{
                     glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+                const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+                const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
+                if (selected < database.Clips.size())
+                {
+                    const Anim::ClipInfo& clip{database.Clips[selected]};
+                    if (Anim::HasTag(clip.Tags, Anim::ClipTag::Walk))
+                    {
+                        ++stats.WalkTicks;
+                        if (clip.AuthoredSpeedMps > 1.0e-3F)
+                        {
+                            const float scale{InOutApp.MotionReport.DistanceDelta /
+                                              (clip.AuthoredSpeedMps * DeltaSeconds)};
+                            stats.MinimumPlaybackScale = std::min(stats.MinimumPlaybackScale, scale);
+                            if (InOutApp.Movement.BrakeHoldSeconds > 0.0F)
+                            {
+                                stats.MinimumBrakeScale = std::min(stats.MinimumBrakeScale, scale);
+                            }
+                        }
+                    }
+                    else if (Anim::HasTag(clip.Tags, Anim::ClipTag::Idle))
+                    {
+                        ++stats.IdleTicks;
+                    }
+                }
                 if ((stats.StopTicks == 0xFFFFFFFFU) && (speed < 0.10F))
                 {
                     stats.StopTicks = tick + 1U;
@@ -838,6 +875,9 @@ namespace Cbl::Demo::AnimationLab
                     }
                 }
             }
+            stats.MaxJointStepMeters = metrics.MaxJointStepMeters;
+            stats.MaxPlantedFootSpeedMps = metrics.MaxPlantedFootSpeedMps;
+            stats.AveragePlantedFootSpeedMps = metrics.AveragePlantedFootSpeed();
             return stats;
         }
     }  // namespace
@@ -912,8 +952,18 @@ namespace Cbl::Demo::AnimationLab
             float MaximumSpeedMps{0.0F};
             float AnimationTravelMeters{0.0F};
             float ActiveImpulseNewtonSeconds{0.0F};
+            float MinimumPlaybackScale{10.0F};
+            float MinimumBrakePlaybackScale{10.0F};
+            float MinimumBodySpeedMps{10.0F};
+            float MaxJointStepMeters{0.0F};
+            std::uint32_t MaxJointStepTick{0U};
+            std::uint32_t MaxJointStepJoint{0U};
+            std::uint32_t MaxJointStepClip{0U};
+            std::uint32_t MaxJointStepFrame{0U};
+            bool MaxJointStepTransition{false};
             std::uint32_t TransitionStarts{0U};
             std::uint32_t WalkTicks{0U};
+            std::uint32_t IdleTicks{0U};
             std::uint32_t Ticks{0U};
         };
 
@@ -928,6 +978,8 @@ namespace Cbl::Demo::AnimationLab
             JitterStats stats{};
             const Math::Vec3 start{InOutApp.Movement.Position};
             const std::uint32_t totalTicks{120U};
+            LabMotionMetrics metrics{};
+            metrics.Reset();
             for (std::uint32_t tick{0U}; tick < totalTicks; ++tick)
             {
                 if (InAlternate && (tick >= warmup) && (InPeriod > 0U) && (((tick - warmup) / InPeriod) % 2U == 1U))
@@ -941,6 +993,7 @@ namespace Cbl::Demo::AnimationLab
                     keys[SDL_SCANCODE_D] = true;
                 }
                 TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                metrics.Sample(InOutApp, DeltaSeconds);
                 camera.SetTarget(
                     {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
                 const float speed{
@@ -956,18 +1009,43 @@ namespace Cbl::Demo::AnimationLab
                 {
                     ++stats.TransitionStarts;
                 }
-                if (InOutApp.MotionReport.SelectedClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
+                const auto& clips{InOutApp.MotionRuntime.GetDatabase().Clips};
+                if (InOutApp.MotionReport.SelectedClip < clips.size())
                 {
-                    const auto& clip{InOutApp.MotionRuntime.GetDatabase().Clips[InOutApp.MotionReport.SelectedClip]};
+                    const auto& clip{clips[InOutApp.MotionReport.SelectedClip]};
                     if (Anim::HasTag(clip.Tags, Anim::ClipTag::Walk))
                     {
                         ++stats.WalkTicks;
+                        if (clip.AuthoredSpeedMps > 1.0e-3F)
+                        {
+                            const float scale{InOutApp.MotionReport.DistanceDelta /
+                                              (clip.AuthoredSpeedMps * DeltaSeconds)};
+                            stats.MinimumPlaybackScale = std::min(stats.MinimumPlaybackScale, scale);
+                            if (InOutApp.Movement.BrakeHoldSeconds > 0.0F)
+                            {
+                                stats.MinimumBrakePlaybackScale = std::min(stats.MinimumBrakePlaybackScale, scale);
+                            }
+                        }
                     }
+                    else if (Anim::HasTag(clip.Tags, Anim::ClipTag::Idle))
+                    {
+                        ++stats.IdleTicks;
+                    }
+                }
+                if (InOutApp.Movement.HasMoveInput)
+                {
+                    stats.MinimumBodySpeedMps = std::min(stats.MinimumBodySpeedMps, speed);
                 }
             }
             stats.DisplacementMeters = glm::length(
                 Math::Vec3{InOutApp.Movement.Position.x - start.x, 0.0F, InOutApp.Movement.Position.z - start.z});
             stats.AnimationTravelMeters = static_cast<float>(InOutApp.Kernel.AnimationDistanceMeters);
+            stats.MaxJointStepMeters = metrics.MaxJointStepMeters;
+            stats.MaxJointStepTick = metrics.MaxJointStepTick;
+            stats.MaxJointStepJoint = metrics.MaxJointStepJoint;
+            stats.MaxJointStepClip = metrics.MaxJointStepClip;
+            stats.MaxJointStepFrame = metrics.MaxJointStepFrame;
+            stats.MaxJointStepTransition = metrics.MaxJointStepTransition;
             stats.Ticks = totalTicks;
             return stats;
         };
@@ -979,10 +1057,15 @@ namespace Cbl::Demo::AnimationLab
             const JitterStats stats{runCase(period, 0U, true)};
             // 判据是**净位移**：快速周期开头的那一下是玩家第一次按键的正常起步，
             // 随后每次反向都会重置制动段，腿进不了支撑相，身体不应再被推走。
-            const bool pass{stats.DisplacementMeters < 0.12F};
+            // 连按反向时腿必须继续走（Walk），不能切 Idle 卡住；制动期播放率随
+            // 身体速度线性降到 0，速度 0 时动画停住，而不是 0.2× 空转。
+            const bool pass{(stats.DisplacementMeters < 0.12F) && (stats.IdleTicks == 0U) &&
+                            (stats.MinimumBrakePlaybackScale >= 0.0F) && (stats.MinimumBrakePlaybackScale < 0.05F) &&
+                            (stats.MaxJointStepMeters < 0.16F)};
             ok = ok && pass;
             std::printf("JITTER period=%u disp=%.3f maxSpeed=%.2f animTravel=%.2f impulse=%.1f "
-                        "trans=%u walk=%u %s\n",
+                        "trans=%u walk=%u idle=%u minScale=%.2f brakeScale=%.2f minBody=%.2f jointStep=%.4f"
+                        " stepTick=%u stepJoint=%u stepClip=%u stepFrame=%u stepTransition=%u %s\n",
                         period,
                         static_cast<double>(stats.DisplacementMeters),
                         static_cast<double>(stats.MaximumSpeedMps),
@@ -990,6 +1073,17 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(stats.ActiveImpulseNewtonSeconds),
                         stats.TransitionStarts,
                         stats.WalkTicks,
+                        stats.IdleTicks,
+                        (stats.MinimumPlaybackScale > 9.0F) ? 0.0 : static_cast<double>(stats.MinimumPlaybackScale),
+                        (stats.MinimumBrakePlaybackScale > 9.0F) ? 0.0
+                                                                 : static_cast<double>(stats.MinimumBrakePlaybackScale),
+                        (stats.MinimumBodySpeedMps > 9.0F) ? 0.0 : static_cast<double>(stats.MinimumBodySpeedMps),
+                        static_cast<double>(stats.MaxJointStepMeters),
+                        stats.MaxJointStepTick,
+                        stats.MaxJointStepJoint,
+                        stats.MaxJointStepClip,
+                        stats.MaxJointStepFrame,
+                        stats.MaxJointStepTransition ? 1U : 0U,
                         pass ? "ok" : "FAIL");
         }
         // 走稳后再快速 A/D：旧身体动量应被首个反向的制动段吃掉，之后不再滑行。
@@ -1050,6 +1144,12 @@ namespace Cbl::Demo::AnimationLab
             const double startAnimation{InOutApp.Kernel.AnimationDistanceMeters};
             float postMaxSpeed{0.0F};
             std::uint32_t walkTicks{0U};
+            std::uint32_t idleTicks{0U};
+            std::uint32_t poseFrameChanges{0U};
+            std::uint32_t previousPoseFrame{InOutApp.MotionReport.SelectedFrame};
+            // 松开 W，保持 Shift：纯 A/D 左右反向（ADAD）。这是玩家“搓反向”的
+            // 真实路径；奔跑应和走路一样由 ReverseBrake 刹停，而不是 Idle/静止模型。
+            keys[SDL_SCANCODE_W] = false;
             for (std::uint32_t tick{0U}; tick < 60U; ++tick)
             {
                 const bool left{((tick / 4U) % 2U) == 0U};
@@ -1061,12 +1161,21 @@ namespace Cbl::Demo::AnimationLab
                 postMaxSpeed =
                     std::max(postMaxSpeed,
                              glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z}));
+                if (InOutApp.MotionReport.SelectedFrame != previousPoseFrame)
+                {
+                    ++poseFrameChanges;
+                    previousPoseFrame = InOutApp.MotionReport.SelectedFrame;
+                }
                 if (InOutApp.MotionReport.SelectedClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
                 {
                     const auto& clip{InOutApp.MotionRuntime.GetDatabase().Clips[InOutApp.MotionReport.SelectedClip]};
                     if (Anim::HasTag(clip.Tags, Anim::ClipTag::Walk))
                     {
                         ++walkTicks;
+                    }
+                    else if (Anim::HasTag(clip.Tags, Anim::ClipTag::Idle))
+                    {
+                        ++idleTicks;
                     }
                 }
             }
@@ -1081,17 +1190,170 @@ namespace Cbl::Demo::AnimationLab
             // 2.8 m/s 的动量只能靠接触期制动：μ=0.9、跑步腾空占约三成，实测停止
             // 距离约 0.9 m（纯动画子集/瞬时夹停在物理上做不到）。这里只守物理上界
             // 1.2 m，并同时要求确实停下来；要“瞬停”需要额外的 arcade 速度夹停。
-            const bool pass{(travel < 1.20F) && (finalSpeed < 0.30F)};
+            // 腾空段没有支撑脚，不能用 AnimationDistanceMeters 证明动画在动；
+            // 改用选中帧变化：播放率降到 0 时帧号停住。
+            const bool pass{(travel < 1.20F) && (finalSpeed < 0.30F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
             ok = ok && pass;
-            std::printf("JITTER sprint entry=%.2f travel=%.3f final=%.2f max=%.2f anim=%.2f walk=%u clip=%s %s\n",
+            std::printf("JITTER sprint entry=%.2f travel=%.3f final=%.2f max=%.2f anim=%.2f frames=%u "
+                        "walk=%u idle=%u clip=%s %s\n",
                         static_cast<double>(entrySpeed),
                         static_cast<double>(travel),
                         static_cast<double>(finalSpeed),
                         static_cast<double>(postMaxSpeed),
                         animationDelta,
+                        poseFrameChanges,
                         walkTicks,
+                        idleTicks,
                         clipName,
                         pass ? "ok" : "FAIL");
+        }
+        // 奔跑中 WSWS：前后反向，与 ADAD 同一套 ReverseBrake/连续 Run 层。
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_W] = true;
+            keys[SDL_SCANCODE_LSHIFT] = true;
+            for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            }
+            const Math::Vec3 start{InOutApp.Movement.Position};
+            const double startAnimation{InOutApp.Kernel.AnimationDistanceMeters};
+            std::uint32_t idleTicks{0U};
+            std::uint32_t poseFrameChanges{0U};
+            std::uint32_t previousPoseFrame{InOutApp.MotionReport.SelectedFrame};
+            for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+            {
+                const bool forward{((tick / 4U) % 2U) == 0U};
+                keys[SDL_SCANCODE_W] = forward;
+                keys[SDL_SCANCODE_S] = !forward;
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+                if (InOutApp.MotionReport.SelectedClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
+                {
+                    const auto& clip{InOutApp.MotionRuntime.GetDatabase().Clips[InOutApp.MotionReport.SelectedClip]};
+                    if (Anim::HasTag(clip.Tags, Anim::ClipTag::Idle))
+                    {
+                        ++idleTicks;
+                    }
+                }
+                if (InOutApp.MotionReport.SelectedFrame != previousPoseFrame)
+                {
+                    ++poseFrameChanges;
+                    previousPoseFrame = InOutApp.MotionReport.SelectedFrame;
+                }
+            }
+            const float travel{glm::length(
+                Math::Vec3{InOutApp.Movement.Position.x - start.x, 0.0F, InOutApp.Movement.Position.z - start.z})};
+            const float finalSpeed{
+                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+            const double animationDelta{InOutApp.Kernel.AnimationDistanceMeters - startAnimation};
+            const bool pass{(travel < 1.20F) && (finalSpeed < 0.30F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
+            ok = ok && pass;
+            std::printf("JITTER sprint_ws travel=%.3f final=%.2f anim=%.2f frames=%u idle=%u %s\n",
+                        static_cast<double>(travel),
+                        static_cast<double>(finalSpeed),
+                        animationDelta,
+                        poseFrameChanges,
+                        idleTicks,
+                        pass ? "ok" : "FAIL");
+        }
+        // 奔跑中按住 W 快速换 A/D（WA/WD 90°）：不再走冲刺专用的额外制动，
+        // 与走路一样由连续 Run 层转向；身体必须继续走，不能定格成 Idle/静止模型。
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_W] = true;
+            keys[SDL_SCANCODE_LSHIFT] = true;
+            for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            }
+            const Math::Vec3 start{InOutApp.Movement.Position};
+            const double startAnimation{InOutApp.Kernel.AnimationDistanceMeters};
+            std::uint32_t idleTicks{0U};
+            std::uint32_t poseFrameChanges{0U};
+            std::uint32_t previousPoseFrame{InOutApp.MotionReport.SelectedFrame};
+            for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+            {
+                const bool left{((tick / 4U) % 2U) == 0U};
+                keys[SDL_SCANCODE_A] = left;
+                keys[SDL_SCANCODE_D] = !left;
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+                if (InOutApp.MotionReport.SelectedClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
+                {
+                    const auto& clip{InOutApp.MotionRuntime.GetDatabase().Clips[InOutApp.MotionReport.SelectedClip]};
+                    if (Anim::HasTag(clip.Tags, Anim::ClipTag::Idle))
+                    {
+                        ++idleTicks;
+                    }
+                }
+                if (InOutApp.MotionReport.SelectedFrame != previousPoseFrame)
+                {
+                    ++poseFrameChanges;
+                    previousPoseFrame = InOutApp.MotionReport.SelectedFrame;
+                }
+            }
+            const float travel{glm::length(
+                Math::Vec3{InOutApp.Movement.Position.x - start.x, 0.0F, InOutApp.Movement.Position.z - start.z})};
+            const double animationDelta{InOutApp.Kernel.AnimationDistanceMeters - startAnimation};
+            const bool pass{(travel > 0.20F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
+            ok = ok && pass;
+            std::printf("JITTER sprint_wa travel=%.3f anim=%.2f frames=%u idle=%u %s\n",
+                        static_cast<double>(travel),
+                        animationDelta,
+                        poseFrameChanges,
+                        idleTicks,
+                        pass ? "ok" : "FAIL");
+        }
+        // Blocked 但身体仍有速度：不能因为沿 wish 的进度低就切 Idle。实际录制里
+        // 速度 2.5 m/s、blocked=1、flags=0x40 的 Idle 区间正是这个条件造成的。
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+            InOutApp.Movement.HasMoveInput = true;
+            InOutApp.Movement.DesiredVelocity = Math::Vec3{0.0F, 0.0F, 2.0F};
+            InOutApp.Movement.Velocity = Math::Vec3{0.0F, 0.0F, 2.0F};
+            InOutApp.Movement.GaitSpeed = 2.8F;
+            InOutApp.Movement.GaitTarget = 2.8F;
+            // 平地换向：没有碰撞时，即使沿 wish 的位移为 0 也不能保持 Blocked。
+            InOutApp.Movement.Blocked = true;
+            InOutApp.Movement.BlockedSeconds = 0.2F;
+            UpdateMovementBlocked(InOutApp.Movement, true, false, 2.0F * DeltaSeconds, 0.0F, DeltaSeconds);
+            const bool falseBlockCleared{!InOutApp.Movement.Blocked};
+            // 同一组位移，真实碰撞连续 0.10 s 才允许进入 Blocked。
+            for (std::uint32_t tick{0U}; tick < 8U; ++tick)
+            {
+                UpdateMovementBlocked(InOutApp.Movement, true, true, 2.0F * DeltaSeconds, 0.0F, DeltaSeconds);
+            }
+            const bool wallBlocked{InOutApp.Movement.Blocked};
+            Anim::MotionQuery highQuery{};
+            BuildMotionQuery(InOutApp, InOutApp.Scene.GetCollision(), DeltaSeconds, moveConfig, highQuery);
+            const bool highOk{(highQuery.Flags & Anim::MotionQueryFlagIdle) == 0U};
+            InOutApp.Movement.Velocity = Math::Vec3{0.0F, 0.0F, 0.10F};
+            InOutApp.Movement.DesiredVelocity = Math::Vec3{0.0F, 0.0F, 0.10F};
+            InOutApp.Movement.GaitSpeed = 0.10F;
+            InOutApp.Movement.GaitTarget = 0.10F;
+            Anim::MotionQuery lowQuery{};
+            BuildMotionQuery(InOutApp, InOutApp.Scene.GetCollision(), DeltaSeconds, moveConfig, lowQuery);
+            const bool lowOk{(lowQuery.Flags & Anim::MotionQueryFlagIdle) != 0U};
+            ok = ok && highOk && lowOk && falseBlockCleared && wallBlocked;
+            InOutApp.Movement.Blocked = false;
+            std::printf("JITTER blocked_flat_cleared=%u wall_blocked=%u blocked_high idle=%u blocked_low idle=%u %s\n",
+                        falseBlockCleared ? 1U : 0U,
+                        wallBlocked ? 1U : 0U,
+                        (highQuery.Flags & Anim::MotionQueryFlagIdle) != 0U ? 1U : 0U,
+                        (lowQuery.Flags & Anim::MotionQueryFlagIdle) != 0U ? 1U : 0U,
+                        (highOk && lowOk && falseBlockCleared && wallBlocked) ? "ok" : "FAIL");
         }
         std::printf("%s\n", ok ? "JITTER_OK" : "JITTER_FAIL");
         return ok;
@@ -1284,12 +1546,37 @@ namespace Cbl::Demo::AnimationLab
         const float turnSpan{PredictionAngleSpan(InOutApp.LastPrediction)};
         const float yawRate{std::fabs(InOutApp.Movement.YawRate)};
 
+        // WASD 直接换向的 wish 固定；若当前速度已经对齐（本探针的 W→WA 就是），
+        // 预测应保持直线。换向本身由 PredictionTurnRateRadPerSec 限速，不再瞬时折角。
+        // 3) 10 rad/s 快甩：预测角速度必须被 PredictionTurnRateRadPerSec 限幅；
+        //    旧逻辑直接外推瞬时 YawRate，1.2 s 会转过好几圈。
+        InOutApp.Movement = LabMoveState{};
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        const Math::Vec3 spinView{camera.GetForwardDirection()};
+        InOutApp.Movement.Yaw = std::atan2(spinView.x, spinView.z);
+        ResetPivot(InOutApp);
+        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, false));
+        InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+        InOutApp.Player.SetTime(0.0F);
+        keys = {};
+        keys[SDL_SCANCODE_W] = true;
+        tickTo(40U, keys.data());
+        float spinYaw{3.0F};
+        for (std::uint32_t tick{0U}; tick < 20U; ++tick)
+        {
+            spinYaw += 10.0F * DeltaSeconds;
+            camera.SetOrbitAngles(spinYaw, 0.28F);
+            tickTo(1U, keys.data());
+        }
+        const float spinSpan{PredictionAngleSpan(InOutApp.LastPrediction)};
         const bool wasdOk{wasdSpan < 0.05F};
         const bool turnOk{(yawRate > 0.25F) && (turnSpan > 0.30F)};
-        const bool ok{wasdOk && turnOk};
-        std::printf("PREDICTION wasdSpan=%.3f turnSpan=%.3f yawRate=%.2f %s\n",
+        const bool spinOk{(spinSpan > 0.30F) && (spinSpan < 3.20F)};
+        const bool ok{wasdOk && turnOk && spinOk};
+        std::printf("PREDICTION wasdSpan=%.3f turnSpan=%.3f spinSpan=%.3f yawRate=%.2f %s\n",
                     static_cast<double>(wasdSpan),
                     static_cast<double>(turnSpan),
+                    static_cast<double>(spinSpan),
                     static_cast<double>(yawRate),
                     ok ? "ok" : "FAIL");
         std::printf("%s\n", ok ? "PREDICTION_OK" : "PREDICTION_FAIL");
@@ -1316,13 +1603,27 @@ namespace Cbl::Demo::AnimationLab
         const bool stopOk{withBrake.StopTicks <= 15U};
         const bool turnOk{withBrake.Turned && (withBrake.SpeedAtTurnMps < 0.25F)};
         const bool contrastOk{!withoutBrake.Turned || (withoutBrake.SpeedAtTurnMps > withBrake.SpeedAtTurnMps)};
-        const bool ok{stopOk && turnOk && contrastOk};
-        std::printf("QUICKSTOP brake=1 entry=%.2f stopTicks=%u speedAtTurn=%.3f drift=%.3f | "
+        // 换向后动画不能掉 Idle；播放率随身体速度线性降到 0（速度 0 动画停住），
+        // 而不是固定在 0.65× 的空转地板。
+        const bool animationOk{(withBrake.IdleTicks == 0U) && (withBrake.WalkTicks >= 55U) &&
+                               (withBrake.MinimumBrakeScale >= 0.0F) && (withBrake.MinimumBrakeScale < 0.05F) &&
+                               (withBrake.MinimumPlaybackScale >= 0.0F) && (withBrake.MinimumPlaybackScale < 0.05F) &&
+                               (withBrake.MaxJointStepMeters < 0.12F)};
+        const bool ok{stopOk && turnOk && contrastOk && animationOk};
+        std::printf("QUICKSTOP brake=1 entry=%.2f stopTicks=%u speedAtTurn=%.3f drift=%.3f "
+                    "walk=%u idle=%u brakeScale=%.2f minScale=%.2f jointStep=%.4f planted=%.2f/%.2f | "
                     "brake=0 entry=%.2f stopTicks=%u speedAtTurn=%.3f drift=%.3f %s\n",
                     static_cast<double>(withBrake.EntrySpeedMps),
                     withBrake.StopTicks,
                     static_cast<double>(withBrake.SpeedAtTurnMps),
                     static_cast<double>(withBrake.SwitchDriftMeters),
+                    withBrake.WalkTicks,
+                    withBrake.IdleTicks,
+                    (withBrake.MinimumBrakeScale > 9.0F) ? 0.0 : static_cast<double>(withBrake.MinimumBrakeScale),
+                    (withBrake.MinimumPlaybackScale > 9.0F) ? 0.0 : static_cast<double>(withBrake.MinimumPlaybackScale),
+                    static_cast<double>(withBrake.MaxJointStepMeters),
+                    static_cast<double>(withBrake.AveragePlantedFootSpeedMps),
+                    static_cast<double>(withBrake.MaxPlantedFootSpeedMps),
                     static_cast<double>(withoutBrake.EntrySpeedMps),
                     withoutBrake.StopTicks,
                     static_cast<double>(withoutBrake.SpeedAtTurnMps),

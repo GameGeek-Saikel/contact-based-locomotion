@@ -189,12 +189,12 @@ Full documentation index: [Docs/README.md](Docs/README.md).
 ## Testing
 
 ~~~cmd
-Build\cbl.bat -Task test            # 586 tests
+Build\cbl.bat -Task test            # 589 tests
 Build\cbl.bat -Task gate            # clang-cl strict warnings
 Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 baseline
 ~~~
 
-The fused displacement gates are `CBLDemoContactProbe` (flat, gating + slip), `CBLDemoContactProbeCourse` (course terrain), `CBLDemoFusedDirectionProbe` (`--direction-probe`: per-direction slip, pose jitter, playback alignment), `CBLDemoFusedQuickStopProbe` (`--quick-stop-probe`: reverse-input brake before turning), `CBLDemoDirectionPredictionProbe` (WASD changes predict straight; view turns predict an arc), and `CBLDemoInputBufferProbe` (WA→S key noise, release grace, A→D direction snap), and `CBLDemoJitterProbe` (fast A/D alternation must not translate). Suite list, acceptance matrix, and measured results: [Docs/Testing.md](Docs/Testing.md).
+The fused displacement gates are `CBLDemoContactProbe` (flat, gating + slip), `CBLDemoContactProbeCourse` (course terrain), `CBLDemoFusedDirectionProbe` (`--direction-probe`: per-direction slip, pose jitter, playback alignment), `CBLDemoFusedQuickStopProbe` (`--quick-stop-probe`: reverse-input brake before turning, Walk kept during the stop), `CBLDemoDirectionPredictionProbe` (WASD changes predict straight; view turns predict an arc), `CBLDemoInputBufferProbe` (WA→S key noise, release grace, A→D direction snap), `CBLDemoJitterProbe` (fast A/D alternation must not translate, must stay in Walk, no 0.2x crawl), `CBLDemoFusedStartProbe` (idle→walk picks Walk on tick 0 with planted-foot speed below 1.2 m/s), `CBLDemoFusedOppositeProbe` (keyboard opposites and rapid reversals keep Walk/continuous blend), and `CBLDemoFusedStopProbe` (release keeps Walk→Idle timely without a 0.2x crawl or pose pop). Suite list, acceptance matrix, and measured results: [Docs/Testing.md](Docs/Testing.md).
 
 ## License
 

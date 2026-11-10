@@ -250,12 +250,13 @@ namespace Cbl::Demo::AnimationLab
         }
     }  // namespace
 
-    void ResolveHorizontalCollisions(LabMoveState& InOutState,
+    bool ResolveHorizontalCollisions(LabMoveState& InOutState,
                                      const Scene::SceneCollision& InCollision,
                                      const LabMoveConfig& InConfig) noexcept
     {
         const float feet{InOutState.Position.y};
         const float radius{InConfig.RadiusMeters};
+        bool collided{false};
         for (int pass{0}; pass < 4; ++pass)
         {
             bool hit{false};
@@ -344,7 +345,9 @@ namespace Cbl::Demo::AnimationLab
             {
                 break;
             }
+            collided = true;
         }
+        return collided;
     }
 
     /** @return 相机视线（水平）偏航。 */
@@ -530,12 +533,53 @@ namespace Cbl::Demo::AnimationLab
 
     void UpdateMovementBlocked(LabMoveState& InOutState,
                                bool InWantsMove,
+                               bool InCollisionBlocked,
                                float InExpectedMeters,
                                float InActualMeters,
                                float InDeltaSeconds) noexcept
     {
         const bool wasBlocked{InOutState.Blocked};
         const float deltaSeconds{std::max(0.0F, InDeltaSeconds)};
+        if (!InCollisionBlocked)
+        {
+            // 沿 wish 的位移投影在平地换向/转弯时也会短暂接近 0；没有真实碰撞
+            // 就不能累计 Blocked（实际录制里 course 平地也出现过 flagged=0x40）。
+            InOutState.BlockedSeconds = 0.0F;
+            InOutState.Blocked = false;
+            InOutState.BlockStarted = false;
+            InOutState.BlockReleased = wasBlocked;
+            return;
+        }
+        if (InOutState.BrakeHoldSeconds > 0.0F)
+        {
+            // 制动段身体按 14 m/s² 减速，沿 wish 的进度本来就会掉到 0；这不是撞墙。
+            // 制动期间必须继续播当前 Walk/Jog，不能 forceIdleQuery。
+            InOutState.BlockedSeconds = 0.0F;
+            InOutState.Blocked = false;
+            InOutState.BlockStarted = false;
+            InOutState.BlockReleased = wasBlocked;
+            return;
+        }
+        if (InOutState.BlockGraceSeconds > 0.0F)
+        {
+            // 身体还在转过去时沿新 wish 的进度天然很低，不能算撞墙；只要速度方向
+            // 与意图方向仍明显不一致，就把宽限续到下一帧。对齐后才开始计时。
+            const Math::Vec3 velocity{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z};
+            const Math::Vec3 desired{InOutState.DesiredVelocity.x, 0.0F, InOutState.DesiredVelocity.z};
+            const float speed{glm::length(velocity)};
+            const float desiredSpeed{glm::length(desired)};
+            if ((speed > 0.30F) && (desiredSpeed > 0.10F) &&
+                (glm::dot(velocity, desired) < (0.90F * speed * desiredSpeed)))
+            {
+                InOutState.BlockGraceSeconds = std::max(InOutState.BlockGraceSeconds, 2.0F * deltaSeconds);
+            }
+            InOutState.BlockGraceSeconds = std::max(0.0F, InOutState.BlockGraceSeconds - deltaSeconds);
+            InOutState.BlockedSeconds = 0.0F;
+            InOutState.Blocked = false;
+            InOutState.BlockStarted = false;
+            InOutState.BlockReleased = wasBlocked;
+            return;
+        }
         const float expected{std::max(0.0F, InExpectedMeters)};
         const float actual{std::max(0.0F, InActualMeters)};
         const float desiredSpeed{
@@ -859,66 +903,22 @@ namespace Cbl::Demo::AnimationLab
                     // 现在只要换向就重新计时，腿来不及进入支撑相，动量由制动段吃掉。
                     InOutState.BrakeHoldSeconds = InConfig.ReverseBrakeSeconds;
                 }
+                if (InOutState.PreviousWishValid && (glm::dot(unitWish, InOutState.PreviousWish) < 0.50F))
+                {
+                    // >60° 换向：沿新 wish 的位移投影会短暂接近 0，不能当成撞墙。
+                    InOutState.BlockGraceSeconds = std::max(InOutState.BlockGraceSeconds, 0.25F);
+                }
                 InOutState.PreviousWish = unitWish;
                 InOutState.PreviousWishValid = true;
             }
-            // 方向改变后的推进前摇：局部方向（控制帧）变了就先压住 0.08 s，腿完成
-            // 落脚/蓄力前不产生推进。快速搓 WASD 时方向保持不到前摇长度，推进段
-            // 永远不开始；持续按住该时长后才正常起步。转视角不改变局部方向，不触发。
-            if (InKernelMode && !InOutState.AnalogValid)
-            {
-                if (wantsMove)
-                {
-                    // 只在前摇真正必要的时候压住：首次起步，以及 >=90° 的大角度换向
-                    // （A/D、W/S、W→A 这类快速搓键）。45° 的相邻方向（W→WA）保持
-                    // 即时的连续混合，不额外停 80 ms。
-                    // 冲刺：故意的单次 Shift+A 仍按原转向处理；但方向保持不到
-                    // RapidChangeSeconds 的来回搓键会立刻打断冲刺并压住推进——奔跑时
-                    // 2.8 m/s 的旧动量正是靠这一段被制动吃掉的。
-                    const bool firstDirection{!InOutState.LastWindupInputValid};
-                    const bool sameDirection{InOutState.LastWindupInputValid &&
-                                             (glm::dot(cleanLocal, InOutState.LastWindupInput) > 0.999F)};
-                    const bool largeChange{InOutState.LastWindupInputValid &&
-                                           (glm::dot(cleanLocal, InOutState.LastWindupInput) <= 0.02F)};
-                    const bool rapidChange{InOutState.InputDirectionHoldSeconds < InConfig.RapidChangeSeconds};
-                    const bool windup{
-                        (InConfig.DirectionWindupSeconds > 0.0F) &&
-                        (firstDirection || (largeChange && (!InOutState.Sprint.Active() || rapidChange))) &&
-                        (firstDirection || (InConfig.ReverseBrakeSeconds > 0.0F))};
-                    if (sameDirection)
-                    {
-                        InOutState.InputDirectionHoldSeconds += InDeltaSeconds;
-                        InOutState.DirectionChangeQuietSeconds += InDeltaSeconds;
-                        if (InOutState.DirectionChangeQuietSeconds > 0.25F)
-                        {
-                            InOutState.RapidDirectionChanges = 0U;
-                        }
-                    }
-                    else
-                    {
-                        if (InOutState.LastWindupInputValid)
-                        {
-                            ++InOutState.RapidDirectionChanges;
-                        }
-                        InOutState.DirectionChangeQuietSeconds = 0.0F;
-                        InOutState.InputDirectionHoldSeconds = 0.0F;
-                    }
-                    InOutState.LastWindupInput = cleanLocal;
-                    InOutState.LastWindupInputValid = true;
-                    if (windup)
-                    {
-                        InOutState.BrakeHoldSeconds =
-                            std::max(InOutState.BrakeHoldSeconds, InConfig.DirectionWindupSeconds);
-                    }
-                }
-                else
-                {
-                    InOutState.LastWindupInputValid = false;
-                    InOutState.RapidDirectionChanges = 0U;
-                    InOutState.DirectionChangeQuietSeconds = 0.0F;
-                }
-            }
             const bool braking{InOutState.BrakeHoldSeconds > 0.0F};
+            // 制动结束后保留一小段播放率下限：GaitSpeed 从 0 重新爬升时，距离匹配会
+            // 先把 Walk 压回 0.2×，观感是刹停后又慢放一下。保持段覆盖重新起步的加速窗口。
+            // CBL §8.2：蓄力按移动输入保持时间累计；方向输入归零/进入制动时清零。
+            // 它只用于起步/反向后的发力前摇，不会在每个支撑相重新蓄力（否则跑步
+            // 的短支撑帧永远到不了满力）。
+            InOutState.InputHoldSeconds =
+                (braking || !wantsMove) ? 0.0F : (InOutState.InputHoldSeconds + InDeltaSeconds);
 
             // 输入沿只决定“进入/退出哪个冲刺阶段”；Enter→Loop / Exit→None 由动画播放
             // 进度在 AdvanceSprintPhaseFromAnimation() 中推进，避免阶段时长与 10 Hz 搜索、
@@ -1080,13 +1080,14 @@ namespace Cbl::Demo::AnimationLab
                 InOutState.Position.x += InOutState.Velocity.x * InDeltaSeconds;
                 InOutState.Position.z += InOutState.Velocity.z * InDeltaSeconds;
             }
-            ResolveHorizontalCollisions(InOutState, InCollision, InConfig);
+            const bool collided{ResolveHorizontalCollisions(InOutState, InCollision, InConfig)};
             StickToGround(InOutState, InCollision, InConfig, previousPosition, InDeltaSeconds);
             if (inputDriven)
             {
                 const Math::Vec3 delta{InOutState.Position - previousPosition};
                 UpdateMovementBlocked(InOutState,
                                       InRequest.WantsMove,
+                                      collided,
                                       commandSpeed * InDeltaSeconds,
                                       glm::length(Math::Vec3{delta.x, 0.0F, delta.z}),
                                       InDeltaSeconds);
@@ -1127,7 +1128,11 @@ namespace Cbl::Demo::AnimationLab
                 ? glm::normalize(Math::Vec3{request.DesiredVelocity.x, 0.0F, request.DesiredVelocity.z})
                 : Math::Vec3{0.0F, 0.0F, 0.0F}};
         const float progress{std::max(0.0F, glm::dot(Math::Vec3{moved.x, 0.0F, moved.z}, wishDir))};
-        UpdateMovementBlocked(state, request.WantsMove, expectedSpeed * InDeltaSeconds, progress, InDeltaSeconds);
+        // 融合档的内核不走 ResolveHorizontalCollisions（场景墙/障碍不在内核碰撞体里），
+        // 位移投影只反映“换向时旧动量还没转过去”，不是撞墙；Blocked 只看预测
+        // headOnBlocked，这里传 false，避免平地换向被误判。
+        UpdateMovementBlocked(
+            state, request.WantsMove, false, expectedSpeed * InDeltaSeconds, progress, InDeltaSeconds);
     }
 
     void SnapSpawnToGround(LabApp& InOutApp) noexcept

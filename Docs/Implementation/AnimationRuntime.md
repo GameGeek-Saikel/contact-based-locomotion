@@ -130,7 +130,7 @@ Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转
 
 同样的转向能力必须进入 Motion Matching 查询：轨迹从**当前速度**出发，按 `AccelerationMps2`/`DecelerationMps2` 预测 0.2–1.2 s 的可达位置，而不是直接外推相机相对的 `DesiredVelocity`（启用 velocity steering 时转向速率取同一分档；Lab 默认关闭 steering，速度直接向 wish 加减速）。否则移动中把视角甩到角色正面时，输入意图瞬间反 180°、身体/速度还在原方向，查询轨迹整条向后，搜索会选 `Walk_Bwd`（前进/侧移却播倒退步态），并随 10 Hz 搜索反复换片段，表现为向后摔倒般的倾斜抖动。静止起步时控制器直接在 wish 方向加速，预测起点也用 wish；松开输入时沿当前速度滑行减速，不把方向拉回世界轴。
 
-预测器在 `Animation/Trajectory.*`：**键盘直接换向不再预测拐弯**——八向动画 + 八向移动下，W/A/S/D 换向的目标方向固定，预测从第一段起就是新方向的直线（`MaxCurveAngleRadians=0`、`TurnRateRadPerSec=1e6`、`DesiredYawRateRadPerSec=0`）。只有“按住方向 + 转视角”时控制帧在转、wish 在世界里随之旋转，预测把目标方向按 `wishYaw + 身体角速度·t` 前推，得到真实圆弧；`MaxCurveAngleRadians` 的 O3DE 位置曲线仍保留给显式开启的调用方（与当前方向 > 120° 时保持直线，S 后撤不绕半圆）。固定子步积分 0.2–1.2 s；0.2 s 前的实际积分点写入 `TrajectoryPredictionResult::LeadIn*`，只用于调试绘制，否则高速 Run 在首个特征采样前完成转向时，蓝线会从脚底直接连到转弯终点，看起来像一条旋转的直线；再用与移动壳同一条**圆 vs AABB / 陡峭三角形墙**规则做 collide-and-slide。坡体在 `SceneCollision` 里除顶面外还登记两张竖直侧墙三角形（`AddRampCollision`）；移动壳按与角色位置对应的**局部顶缘高度**判定，低侧缘当台阶、高侧缘才按二维圆推出，因此能从坡脚低侧缘走上坡体，而不会从高侧穿进渲染的坡面。可行走坡顶仍交给 `StickToGround`。宿主提供 `TrajectoryGroundProbe`（向下 trace 场景）后，可行走坡让脚底与采样点跟坡面抬升，陡于 `MaxWalkableSlopeCos` 的上坡只保留沿坡缘分量；移动壳与预测器都在运动方向 `RadiusMeters` 处做前缘探针，陡坡前提前停，避免胶囊前半插进坡面。`SurfaceHitKind` 把三角面顶面和盒体顶面分开：前缘遇到**三角面**且高度差 > `StepHeightMeters` 时按墙整步退回（坡体侧面），盒体顶面仍交给 AABB，避免把沿墙滑动误判成撞墙。迎面被墙、0.45 m 台阶或 50° 斜坡挡死（自由距离减实际距离 > 0.2 m、末速 < 0.3 m/s）时，宿主把查询改走 Idle-only，角色不再原地踏步；斜向撞墙则沿墙滑动并保持 Walk。移动壳另有实际位移兜底：连续 0.10 s 实际水平位移低于指令 25% 时置 `Blocked`，查询只允许 Idle，离开阻挡后立即取消过渡并重新搜索；它覆盖预测障碍列表里没有的竖直三角形墙和复杂转角。动画 Lab 的 `--prediction-probe` 覆盖开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、低台阶忽略、50°/12° 斜坡与 W→A 转向曲线；`--terrain-probe` 额外覆盖低侧缘进入、只含三角形墙的 `Blocked + Idle` 路径。
+预测器在 `Animation/Trajectory.*`：W/A/S/D 直接换向的目标方向固定，速度方向按 `PredictionTurnRateRadPerSec`（2.5 rad/s）从当前速度收敛到 wish；当前速度已对齐时仍是直线，但不会再在第一个子步瞬时折 90°（`MaxCurveAngleRadians=0`、`DesiredYawRateRadPerSec=0`）。只有“按住方向 + 转视角”时控制帧在转、wish 在世界里随之旋转，预测把目标方向按 `wishYaw + clamp(YawRate, ±PredictionTurnRate)·t` 前推：快甩 6–9 rad/s 不再外推整段转成回环，普通 2 rad/s 连续转视角仍得到圆弧；`MaxCurveAngleRadians` 的 O3DE 位置曲线仍保留给显式开启的调用方（与当前方向 > 120° 时保持直线，S 后撤不绕半圆）。固定子步积分 0.2–1.2 s；0.2 s 前的实际积分点写入 `TrajectoryPredictionResult::LeadIn*`，只用于调试绘制：它们每 25 ms 一个，只连成线、不画箭头/十字，标记只落在等间隔的 0.2–1.2 s 查询采样上，否则高速 Run 会在脚边堆出一团预测点；再用与移动壳同一条**圆 vs AABB / 陡峭三角形墙**规则做 collide-and-slide。坡体在 `SceneCollision` 里除顶面外还登记两张竖直侧墙三角形（`AddRampCollision`）；移动壳按与角色位置对应的**局部顶缘高度**判定，低侧缘当台阶、高侧缘才按二维圆推出，因此能从坡脚低侧缘走上坡体，而不会从高侧穿进渲染的坡面。可行走坡顶仍交给 `StickToGround`。宿主提供 `TrajectoryGroundProbe`（向下 trace 场景）后，可行走坡让脚底与采样点跟坡面抬升，陡于 `MaxWalkableSlopeCos` 的上坡只保留沿坡缘分量；移动壳与预测器都在运动方向 `RadiusMeters` 处做前缘探针，陡坡前提前停，避免胶囊前半插进坡面。`SurfaceHitKind` 把三角面顶面和盒体顶面分开：前缘遇到**三角面**且高度差 > `StepHeightMeters` 时按墙整步退回（坡体侧面），盒体顶面仍交给 AABB，避免把沿墙滑动误判成撞墙。迎面被墙、0.45 m 台阶或 50° 斜坡挡死（自由距离减实际距离 > 0.2 m、末速 < 0.3 m/s）时，宿主把查询改走 Idle-only，角色不再原地踏步；斜向撞墙则沿墙滑动并保持 Walk。移动壳另有实际位移兜底：只有 `ResolveHorizontalCollisions` 本 tick 真的发生碰撞时，连续 0.10 s 实际水平位移低于指令 25% 才置 `Blocked`；平地换向的动量投影不再触发。融合档内核不走场景水平解算，不产生这种 `Blocked`，墙前减速由 `headOnBlocked` 负责。动画 Lab 的 `--prediction-probe` 覆盖开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、低台阶忽略、50°/12° 斜坡与 W→A 转向曲线；`--terrain-probe` 额外覆盖低侧缘进入、只含三角形墙的 `Blocked + Idle` 路径。
 
 实测（47 s 录制：W 按住 + 鼠标 1000°/s 甩动 + W/D 点按）：旧逻辑 295 帧 `Walk_Bwd`、`maxWishBody=177.5°`、11 次换片段；控制帧修复后同一份输入 0 帧 `Walk_Bwd`、`maxWishBody=90°`，只剩 `Walk_Fwd`（以及松开按键时的 1 帧 `Turn90`）。
 
@@ -140,7 +140,7 @@ Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转
 
 快速转向的动画侧有三层补偿，都在 Lab 侧、不改运行时搜索：`MotionQuery.TimeScale` 按 `|YawRate|` 把播放速率最多提到 1.25×（转身时支撑相更短，脚被身体拖着扫过的距离更小；RM 路径不调，因为根位移会一起变快）；`StepFacing` 在移动转身时把 spine/neck/head 朝视角方向先导最多 15°（`MovingTurnUpperBodyLeadRad`，带 0.05 rad 死区），身体跟上后自然收回；站立大角度转身等待 Turn 片段搜索的几帧里也用同一先导，避免全身定住（`--turn-probe` 打印 `startTick` / `upperStart`）；方向过渡仍由 8 向连续层与 inertialization 负责。实测 180° 甩视角：单一 2.5 rad/s 需 64 tick（1.07 s）转到 153°，默认分档 28 tick（0.47 s）且第 0 tick 起步（无死时间），`bodyVelAngle` 0.34、关节步长 0.087 m、连续层 270/270 帧激活。快速档超过 8 rad/s 时速度的加速度跟不上身体角速度，bodyVelAngle 会超过 0.60 门禁，因此默认停在 6.0。
 
-停步：距离匹配播放率 = `bodySpeed / 片段标定速度`，`DistanceMatchingConfig::MinScale=0.2`；松键后身体以 8 m/s² 减速，Walk 会从 1.09× 一路降到 0.2×。旧逻辑要等速度 <0.2 m/s 才允许 Idle，屏幕上就是 0.2× 慢放 0.2–0.5 s。现在速度 <0.75 m/s 时撤销 locomotion 限制、`CancelTransition()` 并立即请求 Idle-only 搜索（`MotionQueryFlagIdle`）；实测 Idle 3 tick 内接上、Walk 最低约 0.73×，剩余减速交给 350 ms 过渡。`--stop-probe` 门禁：`idleTick ≤ 12`、停步段 Walk 最低播放率 `≥ 0.55`、不出现 `Walk_Bwd`。
+停步：距离匹配播放率 = `bodySpeed / 片段标定速度`，`DistanceMatchingConfig::MinScale=0.2`。松键后 Walk/Jog 的播放率随身体速度线性下降，**不再在 0.75 m/s 就切 Idle**（那会让身体还在动、动画已经站着）；速度 <0.20 m/s 时才撤销 locomotion 限制、`CancelTransition()` 并请求 Idle-only 搜索。实测 Idle 9 tick 接上、Walk 最低约 0.45×，最后约 0.2 s 的减速交给过渡。`--stop-probe` 门禁：`idleTick ≤ 12`、关节步长 <0.12 m、不出现 `Walk_Bwd`；播放率不再设固定 0.55× 下限。
 
 过渡质量：`--transition-probe` 交替 W/A/D，比较稳态行走与过渡期踝/膝速度。旧 200 ms crossfade 的踝速度是稳态的 2.01×；200 ms inertialization 1.86×；350 ms inertialization + 直接 cardinal 切换降到 **1.12×**（300 ms 时 1.25×，300 ms crossfade 1.29×），过渡步长 0.041 m（稳态 0.037）。Turn 片段保留 200 ms，避免慢速转身在片段结束前没送到目标角。Lab 可用 `--crossfade` 回退做 A/B。`--transition-probe` 门禁：过渡踝速度 ≤ 稳态 1.20×、过渡关节步长 < 0.06 m。
 
@@ -148,7 +148,7 @@ Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转
 
 连续方向混合：`RuntimeConfig::LocomotionBlend` / `RunLocomotionBlend`（`LocomotionBlendConfig`）可在 Walk 或 Run/Jog 状态下用 8 个方向循环做无级混合。配置由宿主在数据库构建后填入 8 个 `ClipIndices` 和对应局部方向；运行时用当前 Walk 片段的归一化相位采样全部 8 段，按 `MotionQuery.Velocity`（或轨迹第一采样）相对 `Yaw` 的局部角度取相邻两段，并用**4 个相邻片段的周期性 Catmull-Rom** 插值。段两端的切线都由 `(next - previous) / 2` 给出，因此 45° 锚点处位置与速度都连续（C1），360° 换向没有接缝；两段线性会在锚点折角，smoothstep 端点斜率为 0 会“停一下”，正是键盘 WA→W→WD 卡顿的两个来源。混合方向以 `MaxDirectionRateRadPerSec` 跟随输入；运行时默认 3 rad/s，方向差超过 15° 的部分按 `DirectionRateGain` 加速，封顶 `MaxDirectionRateLimitRadPerSec`。Lab 覆盖为 4.5 rad/s、gain 0、封顶 10 rad/s，让方向层紧跟加速度限速后的速度方向，同时把键盘换向的关节步长压在 0.12 m 内（实测最大方向夹角 0.185 rad、步长 0.071 m），而不是在速度方向之后再串一个慢低通。速度过零（W↔S、A↔D 反向）时保留上一混合方向，不再重置/交给搜索，主片段保持 Walk；Lab 的 A/D、W/S 对按还以最后按下的键为准。大角度跳变不再开 inertialization；Inertialization 只负责 Idle/Walk/停步/转向这些状态切换。当前片段只保留状态、脚相与根 delta 主参考。连续 Walk 时跳过 Walk→Walk 搜索，停步/转向查询仍照常；脚锁在连续层激活时跳过（当前实现只锁主片段，和混合脚不一致）。Lab 默认 `EnableDiagonalClips=true`，搜索主片段可以是原生对角；8 个原生片段由 `--native-8-probe` 验证（8/8 命中）。`--no-diagonal` 回退 4 cardinal 搜索，`--no-continuous` 回退纯原生 8 向。`--continuous-probe`（24 个 15° 角度 + WD→WA 90° + W→S 135°）实测方向误差 0.000、Walk/混合占比 1.000、关节步长 0.098 m，作为 CTest；`--keyboard-8way-probe` 覆盖 W→WA→W→WD，要求连续层全程激活、无过渡重开、方向夹角 < 0.22 rad；`AnimationRuntime.ContinuousDirectionBlendIsC1AtAnchors` 用非均匀标记值直接验证 45° 锚点平移与旋转的左右导数连续且非零。
 
-起步：Idle 阶段 10 Hz 搜索也可能正在进行 Idle→Idle 帧切换（`BlendActive=true`），按 W 后搜索被 `!BlendActive` 挡住，角色先加速、动画还停在 Idle。Lab 在移动输入的上升沿 `CancelTransition()` 并立即搜索，起步 Idle→Walk 过渡固定 180 ms。实测 Walk 在按下后的第 0 tick 选中，选中前位移 0.002 m（旧逻辑 0.13 m）；剩余 0.18 s 的偏移衰减把脚带到新相位，起步种植脚速度约 0.99 m/s。`--start-probe` 门禁：walkTick ≤ 2、preWalk < 0.05 m、种植脚 < 1.2 m/s、关节步长 < 0.10 m。
+起步：Idle 阶段 10 Hz 搜索也可能正在进行 Idle→Idle 帧切换（`BlendActive=true`），按 W 后搜索被 `!BlendActive` 挡住，角色先加速、动画还停在 Idle。Lab 在移动输入的上升沿 `CancelTransition()` 并立即搜索，起步 Idle→Walk 过渡固定 180 ms。实测 Walk 在按下后的第 0 tick 选中，选中前位移 0.001–0.002 m（旧逻辑 0.13 m）；剩余 0.18 s 的偏移衰减把脚带到新相位，起步种植脚速度约 0.88–0.92 m/s。`--start-probe` 门禁：walkTick ≤ 2、preWalk < 0.05 m、种植脚 < 1.2 m/s、关节步长 < 0.10 m；融合档额外要求首次 Stance 前 `preStance < 0.02 m`、`AppliedAccelMps2 < 0.05`（`CBLDemoFusedStartProbe`）。
 
 UAL retarget 的 root 恒定 -90° X，pelvis net pitch 会让 Walk/Turn 整身倾斜。DB 构建前在内存中对 Idle/Walk/Turn 的 pelvis 做直立校准，不改源 GLB；root 不动，避免破坏 root motion/朝向特征。
 
@@ -333,26 +333,78 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
    去抖：纯按下换向立即采纳（A→D、W→S 不延迟）；松键引起的候选方向需稳定 40 ms；全松后
    保留 100 ms 的“土狼”方向。去抖在控制帧做，转视角不会延迟。`--input-buffer-probe`：
    WA→S 的 W 过渡 0 次进入移动、全松 3 帧不掉 Idle、最终 S 误差 0。
-13. **快速 WASD 来回蠕动仍在移动**：有两个叠加原因。其一，反向急停原来只在“空闲且
-   当前速度 >0.25 m/s”时触发，保持段内再次反向不会重置，快速 A/D 会在两次保持之间漏出
-   1–2 帧推进；其二，任何方向的首次按下都没有前摇，腿还没完成落脚就先被伺服推走。
-   现在：**每次反向都重置** 0.10 s 制动段且不再看当前速度；融合档新增 `DirectionWindupSeconds`
-   （0.08 s）——首次起步和 ≥90° 的大角度换向先压住推进，45° 相邻方向与冲刺保持即时。
-   方向保持不到前摇长度时推进段永不开始。`--jitter-probe`：周期 1/2/4/8 tick 的净位移
-   0.000/0.000/0.000/0.012 m，主动冲量 0/0/0/21.6 N·s（修复前 2 tick 周期为 558 N·s、
-   动画行程仅 0.05 m）；走稳 0.58 m/s 后快速 A/D 只再滑 0.018 m、末速 0.00。
-   另一个同源的观感问题是“动画慢放”：快速 DADADA/SWSW 时身体已经停住，但请求速度/
-   GaitSpeed 为 0，连续层仍按播放率下限 0.2× 播 Walk，看起来像 1/5 速慢动作。现在
-   0.25 s 内 >=2 次方向改变（`RapidDirectionChanges`）且身体 <0.15 m/s 时查询强制
-   Idle（站立/落脚），Locomotion flag 同时清掉；输入稳定、前摇结束后再回 Walk。单次
-   A→D 急停不触发（仍走直切/过渡），冲刺不触发（保留 Jog 制动）。`--jitter-probe` 的
-   Walk tick 从 120 降到 21、动画行程 0.25→0.15 m，身体仍 0.000 m。
-   奔跑（2.8 m/s）是另一条路径：冲刺中快速大角度换向会立刻打断冲刺并压住推进，
-   但制动段保留 Jog 片段、步幅参考跟随身体实际速度，腿按真实速度迈步刹车；从 2.8 m/s
-   停下实测 0.772 m、动画行程 0.64 m、末速 0（μ=0.9 + 腾空期无接触，这是接触物理的
+13. **快速 WASD 来回蠕动仍在移动**：反向急停原来只在“空闲且当前速度 >0.25 m/s”
+   时触发，保持段内再次反向不会重置，快速 A/D 会在两次保持之间漏出 1–2 帧推进。
+   现在**每次反向都重置** 0.10 s 制动段且不看当前速度。旧实现还在首次起步和 ≥90°
+   换向压 0.08 s 推进前摇，身体停住、腿在旧方向以低播放率迈步：起步种植脚速度 1.29 m/s、
+   90° 换向出现“站一下再走”。前摇已移除，首次起步与 45°/90° 换向当帧进入 Walk；
+   奔跑不再有冲刺专用的快速换向制动：与走路共用同一套 >90° 反向急停、连续 8 向层
+   与播放率下限。90° 的 WASD 换向（WA/WD）不会额外压住推进，身体继续按 Run 8 向
+   混合转向，不会定格成 Idle。
+   `--jitter-probe`：周期 1/2/4/8 tick 的净位移 0.000/0.004/0.016/0.061 m，主动冲量
+   0/1.6/4.6/24.2 N·s；走稳 0.58 m/s 后快速 A/D 只再滑 0.018 m、末速 0.00；奔跑
+   2.8 m/s 的 ADAD 停止 0.642 m、动画行程 0.88 m，WSWS 停止 0.683 m、动画行程 1.21 m，
+   WA/WD 持续行进 2.04 m、动画行程 1.31 m，三者 Idle 均为 0（μ=0.9 + 腾空，接触物理的
    停止距离；要“瞬停”只能加违反接触驱动位移的 arcade 速度夹停）。
+   另一个同源观感是“动画慢放/卡住”：身体被制动段压到 0 时，距离匹配把 Walk 钳到
+   0.2×；上一版把查询强制切 Idle，结果连续层在 Walk/Idle 之间反复开关，实测单 tick
+   关节跳变 0.65 m、Walk 占比 61%。现在不切 Idle（`--opposite-probe` 融合档
+   Walk/连续层 120/120、片段切换 0），制动期播放率直接取实际身体速度：
+   速度从满速线性降到 0（制动段把距离匹配下限覆盖为 0），不再有 0.65× 固定地板，
+   也不会在身体还带速度时切 Idle；正常步态仍保留 0.2× 下限。
+   `--jitter-probe` 连按 Walk 120/120、Idle 0、brakeScale 0.00、animTravel 0.46、
+   jointStep ≤0.090 m；`--quick-stop-probe` 反向段 Walk 60/60、Idle 0、brakeScale 0.00、
+   jointStep 0.064 m；
+   种植脚世界速度均值/峰值 0.32/1.27 m/s。它仍不是 authored 急停/转身——制动段腿在
+   旧方向换步，支撑脚会短暂滑移；但这是“身体动、动画跟着线性减速”的正确耦合，
+   不是站立 Idle 或固定 0.65× 空转。
 
-**残余（内容层）**：
+### 2026-11 发力前摇与支撑相
+
+融合档的主动冲量原来只检查 `SupportedFootCount`，并在所有 GateOpen 接触点之间按
+`N_k` 分摊：刚擦地、还没进入 Support 的摆动脚也会分到一半推力；表面速度又写给了
+所有探针，脚还在落地/抬脚时身体就被“传送带”拖着走。结果是主动冲量发生在腿踩实之前，
+支撑脚从第一帧起就被地面拖着滑。
+
+现在顺序是：
+
+1. **支撑相门控**：只有 `Stance`（内核接触 + 动画 Support）的探针参与推进与表面速度；
+   摆动脚写身体速度，不推也不拖；请求速度为 0 时写 0，让仍接触的脚参与制动。
+2. **第一帧只落脚**：起步/反向蓄力期间，进入 Support 的第一帧表面速度仍跟随身体、主动冲量为 0；稳态步态不再逐帧停顿。
+3. **蓄力**：从移动输入保持开始，在 `ForceWindupSeconds`（0.10 s）内 smoothstep
+   蓄力；方向输入归零或进入制动时清零。支撑相只负责“第一帧落脚”，不逐帧重置蓄力，
+   否则跑步的短支撑帧永远到不了满力。冲量按 `Stance` 探针的 `N_k` 重新分摊。
+4. **播放率对齐**：起步/制动后的重新加速阶段，身体速度低于 `GaitSpeed` 的 85% 时，
+   播放率跟实际身体速度，等身体追上目标再切回 `GaitSpeed`，避免腿跑到身体前面。
+
+`--start-probe`（融合档）新增 `preStance=0.000`、`forcePreStance=0.00` 门禁：
+首次 Stance 之前身体不得位移、主动加速度必须为 0；起步种植脚速度 0.88 m/s。
+`--direction-probe` W 向支撑脚世界滑移均值 0.220 m/s、显示关节加速度 117 m/s²；侧移/后退的
+`plantDrift` 仍是 UAL 内容自带的落地拖拽（A 0.34、S 0），需要 authored 侧移或
+foot placement 才能继续下降。
+
+### 2026-11 奔跑换向不再误判 Blocked
+
+`UpdateMovementBlocked` 用“实际位移在新 wish 方向上的投影”判断撞墙。奔跑中按 A/D 或
+W+A/W+D 换向时，身体还带着旧方向动量，沿新 wish 的投影会短暂接近 0；连续 0.10 s
+后 `Blocked` 触发，查询被强制 Idle——观感就是奔跑换向时闪一下 Idle 动画。
+
+根因不是宽限期不够，而是 `UpdateMovementBlocked` 把“沿新 wish 的位移投影低”
+当成了撞墙；平地换向时身体还带着旧方向动量，这个投影本来就会接近 0。现在：
+
+- `ResolveHorizontalCollisions` 返回本 tick 是否真的发生碰撞，只有
+  `InCollisionBlocked=true` 才允许累计 Blocked；融合档内核不走场景水平解算，
+  `StepMovement` 直接传 false，因此平地换向不会再有 `Blocked`。
+- `forceIdleQuery` 仍要求 `horizontalSpeed < 0.20 m/s`，贴墙滑行时即使
+  `Blocked` 也保持 Jog/Walk，播放率跟速度。
+
+实际录制（941 tick）里 `Idle_Loop` 215 tick；171/596/801/889 tick 处
+速度 2.5–2.8 m/s、`blocked=1`、`headOn=0`，就是平地假阳性。修复后同一份
+输入重放只剩开头 17 tick Idle，Jog 871 tick。`--sprint-probe` 的 W+Shift→A+Shift 片段新增 `idle_run` 门禁：
+修复前 13 tick Idle，修复后 0；同一份 941 tick 录制修复后 Idle 只剩开头 17 tick。
+   `--jitter-probe` 另加合成回归：没有碰撞时平地位移 0 会清掉 Blocked，真实碰撞
+   连续 0.10 s 才置 Blocked；速度 2.0 m/s 时 `idle=0`，速度 0.10 m/s 时
+   `idle=1`。
 
 **残余（内容层）**：`--direction-probe` 的 `plantDrift`（一次接触最低鞋底点的净水平漂移）
 给出肉眼可见的滑步量：前向/斜向 0.02–0.04 m，**侧移 0.28–0.32 m**。侧移片段在落脚后的
@@ -385,9 +437,10 @@ Test/Animation/AnimationTests.cpp 覆盖数据库往返、InPlaceFacing/轨迹�
 ## 当前验证状态
 
 - `CBLAnimationTests`、`CBLDemo`（三种模式同一二进制）、`CBLAnimationBench` 均以 MSVC `/W4 /WX` 与 clang-cl 门禁构建通过。
-- 本轮重跑全量 CTest：586/586 通过；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
-  `CBLDemoFusedDirectionProbe` 覆盖八向滑移/膝抖，`CBLDemoFusedQuickStopProbe` 覆盖反向急停，
-  `CBLDemoDirectionPredictionProbe` 覆盖 WASD 直线/转视角圆弧，`AnimationTrajectory.WasdChangeGoesStraightToWish` /
+- 本轮重跑全量 CTest：589/589 通过（MSVC + clang）；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
+  `CBLDemoFusedDirectionProbe` 覆盖八向滑移/膝抖，`CBLDemoFusedQuickStopProbe` 覆盖反向急停与制动段 Walk，
+  `CBLDemoJitterProbe` / `CBLDemoFusedOppositeProbe` / `CBLDemoFusedStartProbe` 覆盖连按反向、键盘对按与起步，
+  `CBLDemoDirectionPredictionProbe` 覆盖 WASD 对齐直线、转视角圆弧与 10 rad/s 快甩限幅，`AnimationTrajectory.WasdChangeGoesStraightToWish` /
   `ViewTurnPredictionIsAnArc` 覆盖预测器本身。
 - AnimationTests 与 CouplingBridgeTest 共 23 项通过（新增「空片段被跳过时其余片段仍可寻址」）；新增 crossfade 端点、轨迹朝向、原地脚特征、脚锁世界锚点、foot lock 不改变搜索选帧、账本低通不累加等回归。
 - `CBLAnimationBench`：合成 DB 222 帧构建约 0.65 ms、AABB 搜索约 8.6 µs、单 tick 约 9.8 µs；3552 帧大库搜索约 67 µs、单 tick 约 105 µs；长时程大库约 1.1 ms（本机参考，不作为硬门槛）。

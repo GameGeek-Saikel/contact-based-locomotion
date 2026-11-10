@@ -823,7 +823,9 @@ namespace Cbl::Demo::AnimationLab
         constexpr std::uint32_t WalkTicks{180U};
         constexpr std::uint32_t StopTicks{120U};
         constexpr std::uint32_t IdleTickLimit{12U};
-        constexpr float MinWalkScale{0.55F};
+        // 新行为：制动期播放率 = bodySpeed/authored，随速度线性降到距离匹配下限
+        // 0.2×；速度 <0.20 m/s 才切 Idle。旧门禁的 0.55× 是固定地板时代的读数。
+        constexpr float MinWalkScale{0.15F};
         Scene::Camera camera{};
         camera.SetDistance(5.5F);
         camera.SetOrbitAngles(3.0F, 0.28F);
@@ -856,9 +858,12 @@ namespace Cbl::Demo::AnimationLab
         std::uint32_t walkAfterStop{0U};
         float minWalkScale{10.0F};
         bool sawBackward{false};
+        LabMotionMetrics metrics{};
+        metrics.Reset();
         for (std::uint32_t index{0U}; index < StopTicks; ++index)
         {
             tick();
+            metrics.Sample(InOutApp, DeltaSeconds);
             const char* name{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
             if ((idleTick == StopTicks) && (std::strcmp(name, "Idle_Loop") == 0))
             {
@@ -886,13 +891,15 @@ namespace Cbl::Demo::AnimationLab
         const bool releaseOk{(releaseSpeed > 1.0F) && (releaseClip.find("Walk") != std::string::npos)};
         const bool idleOk{idleTick <= IdleTickLimit};
         const bool scaleOk{minWalkScale >= MinWalkScale};
-        const bool ok{InOutApp.MotionMatchingReady && releaseOk && idleOk && scaleOk && !sawBackward};
-        std::printf("STOP_STATS release=%.2f clip=%s idleTick=%u walkTicks=%u minScale=%.2f bwd=%u\n",
+        const bool stepOk{metrics.MaxJointStepMeters < 0.12F};
+        const bool ok{InOutApp.MotionMatchingReady && releaseOk && idleOk && scaleOk && stepOk && !sawBackward};
+        std::printf("STOP_STATS release=%.2f clip=%s idleTick=%u walkTicks=%u minScale=%.2f jointStep=%.4f bwd=%u\n",
                     static_cast<double>(releaseSpeed),
                     releaseClip.c_str(),
                     idleTick,
                     walkAfterStop,
                     (minWalkScale > 9.0F) ? 0.0 : static_cast<double>(minWalkScale),
+                    static_cast<double>(metrics.MaxJointStepMeters),
                     sawBackward ? 1U : 0U);
         std::printf("%s\n", ok ? "STOP_OK" : "STOP_FAIL");
         return ok;
@@ -941,10 +948,34 @@ namespace Cbl::Demo::AnimationLab
         std::uint32_t walkTick{StartTicks};
         std::uint32_t transitionTicks{0U};
         float preWalk{0.0F};
+        // 融合档：发力前摇必须等步态支撑相。记录首次 Stance 之前身体是否被推走、
+        // 是否已经施加了主动加速度；这是“腿还没踩下去就发力”的回归判据。
+        const bool kernelActive{IsLabKernelActive(InOutApp)};
+        bool stanceSeen{!kernelActive};
+        float preStanceDisplacement{0.0F};
+        float forceBeforeStance{0.0F};
+        float forceAtStance{0.0F};
         for (std::uint32_t index{0U}; index < StartTicks; ++index)
         {
             tick();
             metrics.Sample(InOutApp, DeltaSeconds);
+            if (kernelActive)
+            {
+                if (!stanceSeen && (InOutApp.Kernel.StanceFootCount > 0U))
+                {
+                    stanceSeen = true;
+                    // 进入 Support 的第一帧只落脚：主动加速度仍应为 0。
+                    forceAtStance = static_cast<float>(InOutApp.Kernel.AppliedAccelMps2);
+                }
+                if (!stanceSeen)
+                {
+                    const Math::Vec3 moved{InOutApp.Movement.Position - startPosition};
+                    preStanceDisplacement =
+                        std::max(preStanceDisplacement, glm::length(Math::Vec3{moved.x, 0.0F, moved.z}));
+                    forceBeforeStance =
+                        std::max(forceBeforeStance, static_cast<float>(InOutApp.Kernel.AppliedAccelMps2));
+                }
+            }
             if (InOutApp.MotionReport.TransitionActive)
             {
                 ++transitionTicks;
@@ -961,13 +992,20 @@ namespace Cbl::Demo::AnimationLab
         const bool glideOk{preWalk < 0.05F};
         const bool plantedOk{metrics.MaxPlantedFootSpeedMps < 1.20F};
         const bool stepOk{metrics.MaxJointStepMeters < 0.10F};
-        const bool ok{InOutApp.MotionMatchingReady && walkOk && glideOk && plantedOk && stepOk};
-        std::printf("START_STATS walkTick=%u preWalk=%.3f transitionTicks=%u planted=%.2f jointStep=%.4f\n",
+        const bool windupOk{!kernelActive || (stanceSeen && (preStanceDisplacement < 0.02F) &&
+                                              (forceBeforeStance < 0.01F) && (forceAtStance < 0.05F))};
+        const bool ok{InOutApp.MotionMatchingReady && walkOk && glideOk && plantedOk && stepOk && windupOk};
+        std::printf("START_STATS walkTick=%u preWalk=%.3f transitionTicks=%u planted=%.2f jointStep=%.4f "
+                    "preStance=%.3f forcePreStance=%.2f forceAtStance=%.2f windup=%u\n",
                     walkTick,
                     static_cast<double>(preWalk),
                     transitionTicks,
                     static_cast<double>(metrics.MaxPlantedFootSpeedMps),
-                    static_cast<double>(metrics.MaxJointStepMeters));
+                    static_cast<double>(metrics.MaxJointStepMeters),
+                    static_cast<double>(preStanceDisplacement),
+                    static_cast<double>(forceBeforeStance),
+                    static_cast<double>(forceAtStance),
+                    windupOk ? 1U : 0U);
         std::printf("%s\n", ok ? "START_OK" : "START_FAIL");
         return ok;
     }
@@ -1186,6 +1224,7 @@ namespace Cbl::Demo::AnimationLab
         bool sawLoop{false};
         bool sawContinuous{false};
         bool sawBackward{false};
+        std::uint32_t idleWhileSprintTicks{0U};
         std::int32_t enterTick{-1};
         std::int32_t loopTick{-1};
         std::int32_t exitTick{-1};
@@ -1200,6 +1239,11 @@ namespace Cbl::Demo::AnimationLab
             const LabSprintState& sprint{InOutApp.Movement.Sprint};
             const std::string name{clipOf()};
             const float speed{speedOf()};
+            if (sprint.Active() && (name.find("Idle") != std::string::npos) &&
+                (name.find("Crouch") == std::string::npos))
+            {
+                ++idleWhileSprintTicks;
+            }
             if (sprint.Phase != lastPhase)
             {
                 if (sprint.Phase == LabSprintPhase::Enter)
@@ -1439,6 +1483,7 @@ namespace Cbl::Demo::AnimationLab
         const bool stopOk{(InOutApp.Movement.Sprint.Phase == LabSprintPhase::None) && (!expectExit || sawExit)};
         const bool idleOk{(idleClip.find("Idle") != std::string::npos) &&
                           (idleClip.find("Crouch") == std::string::npos) && (idleSpeed < 0.20F)};
+        const bool sprintIdleOk{idleWhileSprintTicks == 0U};
         // Run/Jog 有 authored 起止时应当播放；UAL Jog 无起止、Sprint 宽站姿默认关闭。
         const bool enterOk{expectEnter ? sawEnter : !sawEnter};
         const bool movingEntryOk{expectEnter ? enterFromWalk : !enterFromWalk};
@@ -1465,7 +1510,7 @@ namespace Cbl::Demo::AnimationLab
                     static_cast<double>(profile.ExitSeconds),
                     static_cast<double>(profile.StopSeconds));
         std::printf("SPRINT_PHASE enter=%d loop=%d exit=%d exit_end=%d exit_ticks=%u release_tick=%d idle_tick=%d "
-                    "min_loop_speed=%.2f\n",
+                    "min_loop_speed=%.2f idle_run=%u\n",
                     enterTick,
                     loopTick,
                     exitTick,
@@ -1473,7 +1518,8 @@ namespace Cbl::Demo::AnimationLab
                     exitPhaseTicks,
                     walkReleaseTick,
                     idleTick,
-                    static_cast<double>(minimumLoopSpeed));
+                    static_cast<double>(minimumLoopSpeed),
+                    idleWhileSprintTicks);
         std::printf("SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s "
                     "left=%.2f@%s(leftAuthored=%.2f) "
                     "bodyVel=%.2f bodyCtrl=%.2f leftBlend=%.0f radius=%.2f release=%.2f@%s idle=%.2f@%s dist=%.2f "
@@ -1519,7 +1565,7 @@ namespace Cbl::Demo::AnimationLab
                     idleTick,
                     exitDuration);
         const bool ok{walkOk && sprintOk && leftOk && releaseOk && stopOk && idleOk && enterOk && movingEntryOk &&
-                      exitOk && legsOk && bodyOk && backwardOk && distanceOk};
+                      exitOk && legsOk && bodyOk && backwardOk && distanceOk && sprintIdleOk};
         std::printf("%s\n", ok ? "SPRINT_OK" : "SPRINT_FAIL");
         return ok;
     }
@@ -2103,14 +2149,25 @@ namespace Cbl::Demo::AnimationLab
         const bool switchOk{clipSwitches <= 1U};
         const bool stepOk{metrics.MaxJointStepMeters < 0.12F};
         const bool ok{InOutApp.MotionMatchingReady && pairOk && walkOk && blendOk && switchOk && stepOk};
+        const Anim::MotionDatabase& stepDatabase{InOutApp.MotionRuntime.GetDatabase()};
+        const char* stepClipName{(metrics.MaxJointStepClip < stepDatabase.Clips.size())
+                                     ? stepDatabase.Clips[metrics.MaxJointStepClip].Name.c_str()
+                                     : "?"};
         std::printf("OPPOSITE_STATS pairDir=%.1f pairError=%.3f walkRatio=%.3f blendRatio=%.3f "
-                    "clipSwitches=%u maxJointStep=%.4f\n",
+                    "clipSwitches=%u maxJointStep=%.4f stepTick=%u stepJoint=%u stepClip=%u(%s) stepFrame=%u "
+                    "stepTransition=%u\n",
                     static_cast<double>(pairDirection * 57.2957795F),
                     static_cast<double>(pairError),
                     static_cast<double>(walkRatio),
                     static_cast<double>(blendRatio),
                     clipSwitches,
-                    static_cast<double>(metrics.MaxJointStepMeters));
+                    static_cast<double>(metrics.MaxJointStepMeters),
+                    metrics.MaxJointStepTick,
+                    metrics.MaxJointStepJoint,
+                    metrics.MaxJointStepClip,
+                    stepClipName,
+                    metrics.MaxJointStepFrame,
+                    metrics.MaxJointStepTransition ? 1U : 0U);
         std::printf("%s\n", ok ? "OPPOSITE_OK" : "OPPOSITE_FAIL");
         return ok;
     }

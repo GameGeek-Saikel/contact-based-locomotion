@@ -8,7 +8,7 @@ Cbl 与 Demo 的测试命令、目标与验收来源。
 Build\cbl.bat -Task test
 ~~~
 
-当前全量 586 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
+当前全量 589 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
 
 融合位移门禁：
 
@@ -60,10 +60,13 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLDemoContactProbe` | `--contact-probe --scene full`：无接地零推进、四种材质到 0.9 m/s 的 tick 数递增、累计脚滑 ≤ 5% |
 | `CBLDemoContactProbeCourse` | `--contact-probe --scene course`：同一门控在楼梯/坡/障碍地形上通过 |
 | `CBLDemoFusedDirectionProbe` | `--direction-probe --scene flat`：W/A/S/D 与四个斜向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、片段切换/过渡、§13.6 比值与播放率对齐（“只有前进正常”的回归门禁） |
-| `CBLDemoFusedQuickStopProbe` | `--quick-stop-probe --scene flat`：A 走稳 → D，制动保持段内新方向速度为 0、方向层在刹停后才转；`--no-reverse-brake` 对照必须在旧动量大时转向 |
-| `CBLDemoDirectionPredictionProbe` | `--direction-prediction-probe --scene flat`：WASD 换向的预测为直线；按住方向转视角的预测按身体角速度弯成圆弧 |
+| `CBLDemoFusedQuickStopProbe` | `--quick-stop-probe --scene flat`：A 走稳 → D，制动保持段内新方向速度为 0、方向层在刹停后才转；换向后保持 Walk、Idle 0、播放率随身体速度线性降到 0、关节步长 <0.12 m；`--no-reverse-brake` 对照必须在旧动量大时转向 |
+| `CBLDemoDirectionPredictionProbe` | `--direction-prediction-probe --scene flat`：WASD 换向目标固定、方向跨度 <0.05 rad；按住方向以 2 rad/s 转视角的预测弯成圆弧；10 rad/s 快甩的预测跨度被 `PredictionTurnRate` 限幅在 <3.2 rad |
 | `CBLDemoInputBufferProbe` | `--input-buffer-probe --scene flat`：WA→S 的 W 过渡不进入移动、全松 3 帧不掉 Idle、A→D 一次直切并起 0.18 s 过渡 |
-| `CBLDemoJitterProbe` | `--jitter-probe --scene flat`：快速 A/D 来回（周期 1/2/4/8 tick）的净位移 <0.12 m、主动冲量接近 0、连按时以 Idle 为主（不再 0.2× 慢放）；走稳后快速 A/D 只再滑 <0.35 m；奔跑 2.8 m/s 快速换向按接触物理停止距离 <1.2 m |
+| `CBLDemoJitterProbe` | `--jitter-probe --scene flat`：快速 A/D 来回（周期 1/2/4/8 tick）的净位移 <0.12 m、主动冲量接近 0、连按时保持 Walk/Idle 0、制动段播放率线性降到 0、关节步长 <0.16 m；`Blocked=1` 且速度 2.0 m/s 时 Idle 0，速度 0.10 m/s 时 Idle 1；平地无碰撞会清 Blocked，真实碰撞连续 0.10 s 才置位；走稳后快速 A/D 只再滑 <0.35 m；奔跑 2.8 m/s ADAD/WSWS 按接触物理停止距离 <1.2 m、WA/WD 继续行进且 Idle 0 |
+| `CBLDemoFusedStartProbe` | `--start-probe --scene flat`：融合档 Idle 按 W，Walk 首次选中 ≤2 tick、选中前位移 <0.05 m、起步种植脚 <1.2 m/s；首次 Stance 前位移 <0.02 m、主动加速度 ≈0（<0.05 m/s²） |
+| `CBLDemoFusedOppositeProbe` | `--opposite-probe --scene flat`：融合档 WD→WA 与 W/S、A/D 快速来回；Walk/连续层 >95%、片段切换 ≤1、关节步长 <0.12 m |
+| `CBLDemoFusedStopProbe` | `--stop-probe --scene flat`：融合档满速行走后松键，播放率随速度线性下降、速度 <0.20 m/s 后 Idle ≤12 tick、关节步长 <0.12 m |
 | `CBLAnimationLabMonkey` | 猴子测试（MM）：模拟 WASD/相机转向，校验 Idle、4 个 cardinal Walk、四种 Turn 与位移 |
 | `CBLAnimationLabMonkeyRootMotion` | 猴子测试（`--rm`）：根位移消费、RM Walk 与 Turn |
 | `CBLAnimationLabMonkeyCustomModel` | `--model UAL1.glb`：仍加载默认 UAL2 supplement |
@@ -72,9 +75,9 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLAnimationLabTerrainProbe` | `--terrain-probe`：墙/低障碍/楼梯/坡/高台/窄梁的位移、支撑面与坡度门限 |
 | `CBLAnimationLabMovingTurnProbe` | 移动转向：W 保持移动，相机 180° 甩动，校验分档转向速率、153° 响应 ≤ 54 tick、上身先导/步频加成、方向 Walk 与 `turnMoving=0` |
 | `CBLAnimationLabCameraFollowProbe` | `--camera-follow-probe`：台阶 0.18 m / 平台落差 1.2 m 的相机竖直跟随平滑，断言单 tick 位移、残余与过冲 |
-| `CBLAnimationLabSprintProbe` | `--sprint-probe`：W→Shift+W→松 Shift→重新奔跑→全停，校验进入 Jog 8 向连续 Run、骨盆横向膝/踝扭转、直接回 Walk 与 Idle 收尾 |
+| `CBLAnimationLabSprintProbe` | `--sprint-probe`：W→Shift+W→松 Shift→重新奔跑→全停，校验进入 Jog 8 向连续 Run、90° 换向时 `idle_run=0`、骨盆横向膝/踝扭转、直接回 Walk 与 Idle 收尾 |
 | `CBLAnimationLabSprintProbeRootMotion` | `--sprint-probe --rm`：RM 资产下 Jog 改输入积分，正向 2.8 m/s、左向 1.43 m/s、8 向连续层与生命周期仍通过 |
-| `CBLDemoFusedSprintProbe` | 融合档同一条冲刺路径：接触门控/表面速度必须让正向身体到 2.8 m/s，左冲刺按 Jog 左向片段 1.43 m/s 对齐 |
+| `CBLDemoFusedSprintProbe` | 融合档同一条冲刺路径：接触门控/表面速度必须让正向身体到 2.8 m/s，左冲刺按 Jog 左向片段 1.43 m/s 对齐，换向不闪 Idle |
 | `CBLDemoFusedContinuousProbe` | 融合档连续方向层：速度更快转向时方向权重跟上，关节步长不尖峰 |
 | `CBLDemoFusedKeyboard8WayProbe` | 融合档 W→WA→W→WD：动画方向与速度方向夹角 < 0.22 rad，无片段重开 |
 

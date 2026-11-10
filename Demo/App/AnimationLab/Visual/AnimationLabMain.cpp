@@ -126,7 +126,9 @@ namespace Cbl::Demo::AnimationLab
             }
             // 先画候选、再画查询：候选轨迹（橙）与蓝色预测线重合时，蓝色必须在上层。
             previous = origin;
-            // 首个特征采样在 0.2 s；补画此前的实际积分点，避免高速转向时把弧线画成弦。
+            // 首个特征采样在 0.2 s；0.025–0.175 s 的积分点只用来把这段弧线画弯，
+            // 不画箭头/十字。它们每 25 ms 一个，全部标记会在角色脚边堆成一团预测点；
+            // 查询采样点本身是等间隔的 0.2 s，标记只应落在这些采样上。
             for (std::uint32_t lead{0U}; lead < Anim::TrajectoryLeadInSampleCount; ++lead)
             {
                 const Math::Vec3 point{toWorld(InPrediction.LeadInPositions[lead].X,
@@ -134,8 +136,7 @@ namespace Cbl::Demo::AnimationLab
                                                InPrediction.LeadInHeights[lead])};
                 const bool contact{Anim::HasFlag(InPrediction.LeadInFlags[lead], Anim::TrajectorySampleFlag::Contact)};
                 const Math::Vec3 color{contact ? ContactColor : QueryColor};
-                InOutDraw.AddArrow(previous, point, color, contact ? 0.06F : 0.05F);
-                InOutDraw.AddCross(point, contact ? 0.065F : 0.04F, color);
+                InOutDraw.AddLine(previous, point, color);
                 previous = point;
             }
             bool firstContactDrawn{false};

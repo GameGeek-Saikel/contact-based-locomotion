@@ -28,7 +28,7 @@ tick N
   6. Sync                内核状态 → LabMoveState（模型原点位置 + 水平速度）
   7. Animation           MotionQuery（内核支撑平面、意图速度）→ MM → 姿态（脚锁默认关）
   8. FootGrounding       显示层坡面/台阶修正
-  9. ContactSample       逐脚支撑相、§13.6 滑移比、两段前摇、打滑/阻力比例
+  9. ContactSample       逐脚支撑相、§13.6 滑移比、打滑/阻力比例
  10. ProbeOffsets        显示姿态 → 下一 tick 的趾/跟探针偏移与表面速度
 ```
 
@@ -43,23 +43,25 @@ tick N
 |---|---|
 | 世界装配 | `SceneCollision` → `ReferenceWorld`（地面分区、盒体、三角面）+ **表面表**（SurfaceId → μ_s/μ_k/ρ） |
 | 足部探针 | `Demo/Animation/FootProbeFit` 从蒙皮网格逐骨拟合趾/跟盒；`BuildDemoStandProbes` 装配 stand 组 |
-| 支撑相 | 内核接触 + 帧标注 Support（连续方向层取 4 条片段加权后的相位）；`HasSupport` 只回答“脚下有什么面”，接地还要 `KernelContacted`。主动发力门控用内核 `Supported`，滑移/播放率仍用 authored `Stance` |
+| 支撑相 | 内核接触 + 帧标注 Support（连续方向层取 4 条片段加权后的相位）；`HasSupport` 只回答“脚下有什么面”，接地还要 `KernelContacted`。主动发力、表面速度与滑移/播放率统一用 authored `Stance`：摆动脚即使擦地也不推进、不拖拽 |
 | 力拆分 | 逐点 `T = min(F_req, μ_s·N)` 或 `μ_k·N`；`R = ρ·N`；`F_body = max(0, T−R)`；`F_slip = F_req−T` |
 | 推进 | `a_req` 被 `a_body = F_body/m` 封顶；逐探针通道冲量施加在接触锚点，内核输出 `TActive=Σr×J`（5.4b） |
 | 速度伺服 | 比例 + 死区（响应 0.18 s / 0.02 m/s）；请求速度 = `wish × GaitSpeed`（开环）。旧的“误差/dt + 档位上限”是 bang-bang，接触摩擦叠加后侧移身体速度每帧在 0.55↔0.62 m/s 之间翻 |
 | 急停 | >90° 反向输入先保持 0.10 s 的制动段（请求速度 0、`BrakeDecelerationMps2`），新方向推进不参与；方向层在刹停后才切。每次反向都**重置**保持段，快速来回切换不会漏出推进帧 |
+| 换向门控 | `Blocked` 只由真实水平碰撞（`ResolveHorizontalCollisions` 返回 true）驱动；融合档不走场景水平解算，不再把平地换向的动量投影当成撞墙。Blocked/headOnBlocked 只在速度 <0.20 m/s 时切 Idle，贴墙滑行仍播当前 Walk/Jog |
+| 发力前摇 | 起步/反向蓄力期间，进入 Support 的第一帧只落脚：表面速度跟随身体、主动冲量为 0；移动输入保持 `ForceWindupSeconds`（0.10 s）内 smoothstep 蓄力（方向归零/制动清零，不按支撑相逐帧重置），冲量只分给 `Stance` 探针，摆动脚不承担推进 |
 | 输入缓冲 | 数字方向在控制帧去抖：按下换向立即采纳；松键候选稳定 40 ms；全松后 100 ms 土狼方向。纯动画子集保持裸输入 |
-| 推进前摇 | 首次起步与 ≥90° 换向先压住 0.08 s（45° 不加；冲刺只对保持 <0.2 s 的快速换向生效）：方向保持不到前摇长度时腿不会发力，快速搓 WASD 不产生位移 |
+| 起步/换向 | 方向层没有通用推进前摇：首次起步与 45°/90° 换向当帧进入 Walk。旧版 0.08 s 前摇会让身体停住、腿在旧方向慢放，起步种植脚速度 1.29 m/s。奔跑与走路共用同一套 >90° 急停/连续层，没有冲刺专用的 90° 快速换向制动 |
 | 制动动画 | 制动段保留当前 Jog/Walk 片段，`GaitSpeed` 跟随身体实际速度，腿按真实速度迈步/撑地刹车；不再把步频归零后冻住滑行 |
-| 连按反向 | 0.25 s 内 >=2 次方向改变且身体 <0.15 m/s：查询强制 Idle，避免以 0.2× 下限慢放 Walk；输入稳定后回 Walk。单次急停与冲刺不触发 |
+| 连按反向 | 走/跑都保持当前 Walk/Jog 与连续方向层，不切 Idle（切 Idle 会让连续层反复开关，实测单 tick 关节跳变 0.65 m）。制动期播放率取实际身体速度、把距离匹配下限覆盖为 0，线性降到 0；正常步态仍保留 0.2× 下限，奔跑 ADAD/WSWS 与走路同架构 |
 | 大角度换向 | 连续方向层目标差 ≥90° 时直接切目标并起 0.18 s inertialization（不扫过中间八向）；45° 仍走 Catmull-Rom |
 | 腾空 | 主动冲量按当前接触预算的法向载荷门控；§13.6 只在有支撑脚的 tick 累计，跑步腾空不产生假滑移 |
 | 逐腿力 | 各接触点按 `N_k` 份额算 `T_k/R_k/F_body,k`，`LabFootContact.BodyForceNewtons` 输出每腿净推进；5.4b 通道冲量按同一份额施加在接触锚点 |
 | 目标速度 | 每个八向片段有自己的 `AuthoredSpeedMps`（由足部行程实测：侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；输入方向在速度表里插值得到本 tick 的目标速度，不再所有方向共用 1.1 m/s。该值是“设计步速”，比真实传送带速度略高（支撑占空比），差额由播放率对齐吸收 |
 | 脚相位 | 连续方向层显示的是 4 条片段加权的姿态，`MotionReport` 的 `FootPhase` 也按同一组 Catmull-Rom 权重混合，不再沿用主帧；内核 Stance、§13.6 分母与播放率对齐因此看的是同一只脚 |
-| 播放率 | `bodySpeed / 本动作 GaitTarget`；连续方向层的主片段可能仍是 Walk_Fwd（authoring 1.07），宿主用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消，侧移动画不会掉到 0.54×。authored 速度按“2 × 峰峰值 / 周期”会被支撑占空比高估，`PlaybackAlign` 因此对所有方向启用（0.80–1.35、支撑脚最大速度、3/s 低通）；旧实现的 `GaitTarget > 0.8` 门禁与 1.0 下界会让侧移/斜向永远滑步。速度源是 `MotionQuery.PlaybackSpeedMps = GaitSpeed`，不是内核有接触纹波的身体速度 |
-| 表面速度 | 所有探针写**请求速度**（`RequestedVelocity`：含冲刺转向与加减速斜坡）；被动摩擦把身体伺服到请求。腾空脚没有接触，不受影响；首次落地也不会被静止地面刹停 |
-| 查询/轨迹 | 用**意图速度**（`DesiredVelocity`）而不是身体速度或请求速度：预测要看玩家想去哪；低牵引地面上 MM 不会退回 Idle。WASD 直接换向预测直线（八向动画+八向移动，不预测拐弯）；只有按住方向 + 转视角才按身体角速度前推圆弧 |
+| 播放率 | `bodySpeed / 本动作 GaitTarget`；连续方向层的主片段可能仍是 Walk_Fwd（authoring 1.07），宿主用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消，侧移动画不会掉到 0.54×。authored 速度按“2 × 峰峰值 / 周期”会被支撑占空比高估，`PlaybackAlign` 因此对所有方向启用（0.80–1.35、支撑脚最大速度、3/s 低通）；旧实现的 `GaitTarget > 0.8` 门禁与 1.0 下界会让侧移/斜向永远滑步。速度源是 `MotionQuery.PlaybackSpeedMps = GaitSpeed`；制动期改为实际身体速度并随速度线性下降 |
+| 表面速度 | 支撑相探针写**请求速度**（`RequestedVelocity`：含冲刺转向与加减速斜坡）；非支撑脚写身体速度（请求为 0 时写 0，让接触脚参与制动），因此脚还没踩实不会被传送带拖着走。跑步落地首帧也不会被静止地面刹停 |
+| 查询/轨迹 | 用**意图速度**（`DesiredVelocity`）而不是身体速度或请求速度：预测要看玩家想去哪；低牵引地面上 MM 不会退回 Idle。WASD 直接换向目标固定、速度方向按 `PredictionTurnRateRadPerSec` 有界收敛（已对齐时是直线）；按住方向 + 转视角按限幅后的角速度前推圆弧，避免快甩外推成回环 |
 | 脚锁 | 默认关闭；它把误差吸成腿拉伸（285 m/s²），不解决根因 |
 | 滑移门禁 | §13.6：代码累计位移 / 支撑脚动画行程，每秒 ±5%；承重脚世界滑移单列诊断 |
 

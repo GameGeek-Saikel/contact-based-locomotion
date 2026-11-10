@@ -80,6 +80,14 @@ namespace Cbl::Demo::AnimationLab
         float SlipAnchorResetMeters{0.18F};
         /** 无内核接触时，鞋底盒底到这个余量以内仍算踩实（悬空判定的容差），单位 m。 */
         float ContactToleranceMeters{0.025F};
+        /**
+         * @brief 移动输入保持到主动冲量满值的蓄力时间，单位 s；0 = 立即。
+         *
+         * CBL §8.2 的 charge：方向输入归零或进入制动时清零。支撑相只负责“脚没
+         * 踩实不发力”的门控；起步/反向蓄力期间第一帧 Support 只落脚。蓄力按输入
+         * 保持时间计算，不在每个支撑相重新计时，否则跑步的短支撑帧永远到不了满力。
+         */
+        float ForceWindupSeconds{0.10F};
         /** 逐 tick 打印接触/牵引/滑移读数。 */
         bool TraceContact{false};
         /**
@@ -279,6 +287,11 @@ namespace Cbl::Demo::AnimationLab
         float ContactLagSeconds{0.0F};
         /** 第二段前摇：从静止到速度常量所需时间估计，单位 s。 */
         float WindupSeconds{0.0F};
+        /** 本步主动冲量的蓄力系数 [0, 1]；按移动输入保持时间计算。 */
+        float ForceCharge{1.0F};
+        /** 计算 ForceCharge 时的主导支撑脚与它的支撑相 tick 数（诊断）。 */
+        std::uint32_t ForceWindupTicks{0U};
+        std::uint32_t ForceWindupFoot{0xFFFFFFFFU};
         /** §13.6 的脚滑比：代码累计位移 / 动画距离累计推进，每秒窗口。 */
         double DistanceSlipRatio{1.0};
         double CodeDistanceMeters{0.0};
@@ -313,6 +326,14 @@ namespace Cbl::Demo::AnimationLab
 
     /** 把当前 \c LabMoveState 位置写成内核状态（传送、重置、出生点落地之后调用）。 */
     void SyncLabKernelFromMovement(LabApp& InOutApp) noexcept;
+
+    /**
+     * @brief 清空 §13.6 的累计位移/滑移窗口，保留当前物理状态。
+     *
+     * 只用于探针在预热结束时建立新的测量窗口；正常运行时滑移窗口跨 tick 累计，
+     * 不能在起步/过渡边界清零。
+     */
+    void ResetLabKernelSlipWindow(LabApp& InOutApp) noexcept;
 
     /**
      * @brief 一个固定物理步：接触门控的主动冲量 → 内核求解 → 位移/速度同步。

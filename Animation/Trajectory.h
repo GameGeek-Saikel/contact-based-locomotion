@@ -90,14 +90,15 @@ namespace Cbl::Anim
         float MaxSpeedMps{1.2F};
         float AccelerationMps2{6.0F};
         float DecelerationMps2{8.0F};
-        /** 速度方向限速；仅用于不弯的直线模式（@ref MaxCurveAngleRadians 之外）。 */
+        /** 速度方向朝 wish 收敛的角速度上限，单位 rad/s。 */
         float TurnRateRadPerSec{2.5F};
         /**
          * @brief wish 方向随时间旋转的角速度（弧度/秒），用于“按住方向 + 转视角”的拐弯。
          *
          * 相机转动时控制帧在转，wish 在世界里以该角速度旋转；预测把目标方向按
-         * c wishYaw + 该值·t 前推，得到真实圆弧。键盘直接换向时宿主填 0（目标固定），
-         * 配合 @ref MaxCurveAngleRadians=0 与无限 @ref TurnRateRadPerSec 得到**直线**。
+         * c wishYaw + 该值·t 前推，得到圆弧。宿主应把该值限制在可接受范围内，
+         * 不能把瞬时身体 YawRate 无限外推；键盘直接换向时填 0（目标固定），
+         * 由 @ref TurnRateRadPerSec 从当前速度方向限速收敛。
          */
         float DesiredYawRateRadPerSec{0.0F};
 
@@ -151,7 +152,12 @@ namespace Cbl::Anim
         std::array<std::uint32_t, TrajectorySampleCount> Flags{};
         /** 每个采样点的预测脚底世界高度；供调试绘制贴合地形。 */
         std::array<float, TrajectorySampleCount> SampleHeights{};
-        /** 首个查询采样之前的实际积分位置；只用于可视化，不参与特征匹配。 */
+        /**
+         * @brief 首个查询采样之前的实际积分位置；只用于把起始弧线画弯。
+         *
+         * 这些点每 25 ms 一个，绘制时只连成线、不画箭头/十字；采样标记只落在
+         * c Samples 的等间隔 0.2 s 点上，避免角色脚边堆出预测点。
+         */
         std::array<Vec2, TrajectoryLeadInSampleCount> LeadInPositions{};
         std::array<float, TrajectoryLeadInSampleCount> LeadInHeights{};
         std::array<std::uint32_t, TrajectoryLeadInSampleCount> LeadInFlags{};

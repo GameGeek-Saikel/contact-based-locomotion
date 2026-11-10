@@ -381,10 +381,28 @@ endif()
             COMMAND CBLDemo --scene flat --input-buffer-probe)
         set_tests_properties(CBLDemoInputBufferProbe PROPERTIES LABELS "demo;contact;animation")
 
-        # 快速 A/D 蠕动：方向切换快于步态周期时腿来不及发力，身体不得有净位移。
+        # 快速 A/D 蠕动：方向切换快于步态周期时腿来不及发力，身体不得有净位移；
+        # 反向保持段必须保持 Walk、播放率不低于 0.60×，且姿态不得单 tick 跳变。
         add_test(NAME CBLDemoJitterProbe
             COMMAND CBLDemo --scene flat --jitter-probe)
         set_tests_properties(CBLDemoJitterProbe PROPERTIES LABELS "demo;contact;animation")
+
+        # 融合档的起步：内核速度伺服 + 接触发力下，Walk 仍要在按下当帧选中，
+        # 起步种植脚速度不得超过 1.2 m/s（纯动画子集的同一条门禁见上）。
+        add_test(NAME CBLDemoFusedStartProbe
+            COMMAND CBLDemo --scene flat --start-probe)
+        set_tests_properties(CBLDemoFusedStartProbe PROPERTIES LABELS "demo;contact;animation")
+
+        # 融合档的键盘对按/快速反向：接触门控下也不得切 Idle/重开片段/瞬间跳变。
+        add_test(NAME CBLDemoFusedOppositeProbe
+            COMMAND CBLDemo --scene flat --opposite-probe)
+        set_tests_properties(CBLDemoFusedOppositeProbe PROPERTIES LABELS "demo;contact;animation")
+
+        # 融合档的停步：接触摩擦减速时 Walk→Idle 仍要及时，播放率不落到 0.2×，
+        # 过渡不得产生单 tick 关节跳变。
+        add_test(NAME CBLDemoFusedStopProbe
+            COMMAND CBLDemo --scene flat --stop-probe)
+        set_tests_properties(CBLDemoFusedStopProbe PROPERTIES LABELS "demo;contact;animation")
 
         # 原生 8 向基线：不加连续层时，8 个方向必须分别选中 8 个 authored Walk 片段。
         add_test(NAME CBLAnimationLabNative8Probe

@@ -222,13 +222,18 @@ namespace Cbl::Demo::AnimationLab
             }
             prediction.AccelerationMps2 = sprintDemand ? sprintAccel : InConfig.AccelerationMps2;
             prediction.DecelerationMps2 = sprintDemand ? sprintAccel : InConfig.DecelerationMps2;
-            // 行走/奔跑都有八向动画且速度不高：WASD 直接换向时预测必须**直线**指向新方向，
-            // 不能像冲刺那样弯过去。只有“按住方向 + 转视角”时 wish 在世界里随控制帧旋转，
-            // 预测才按身体/控制帧的角速度前推出圆弧。
+            // 预测分两种换向来源：
+            //  * 直接 WASD：从当前速度方向朝 wish 以 PredictionTurnRateRadPerSec 收敛，
+            //    不再在第一个子步折到 wish（蓝线看似原地硬拐 90°）。
+            //  * 按住方向 + 转视角：wish 随控制帧旋转，预测按**限幅后的** YawRate 前推；
+            //    上限仍是 PredictionTurnRateRadPerSec，不能把 6–9 rad/s 的快甩外推 1.2 s
+            //    转好几圈（蓝线回环/过度激进）。
             const bool viewTurning{InApp.Movement.HasMoveInput && (std::fabs(InApp.Movement.YawRate) > 0.25F)};
-            prediction.TurnRateRadPerSec = 1.0e6F;
+            const float predictionYawRate{std::clamp(
+                InApp.Movement.YawRate, -InConfig.PredictionTurnRateRadPerSec, InConfig.PredictionTurnRateRadPerSec)};
+            prediction.TurnRateRadPerSec = viewTurning ? 1.0e6F : InConfig.PredictionTurnRateRadPerSec;
             prediction.MaxCurveAngleRadians = 0.0F;
-            prediction.DesiredYawRateRadPerSec = viewTurning ? InApp.Movement.YawRate : 0.0F;
+            prediction.DesiredYawRateRadPerSec = viewTurning ? predictionYawRate : 0.0F;
             prediction.CharacterRadiusMeters = InConfig.RadiusMeters;
             prediction.CharacterHeightMeters = InConfig.HeightMeters;
             prediction.StepHeightMeters = InConfig.StepHeightMeters;
@@ -269,7 +274,30 @@ namespace Cbl::Demo::AnimationLab
         // 播放率走独立的步幅参考，而不是内核逐 tick 有接触纹波的身体速度：融合档
         // 侧移实测身体速度在 0.54–0.63 m/s 之间跳，直接拿它算播放率会让腿的步频
         // 跟着接触抖。搜索/方向混合仍用 Velocity。
-        OutQuery.PlaybackSpeedMps = InApp.Movement.GaitSpeed;
+        //
+        // 例外：起步/急停后的重新加速阶段，身体被接触与发力前摇压得比 GaitSpeed
+        // 慢；若仍按 GaitSpeed 播，腿在身体前面扫，支撑脚必滑。此时播放率跟**实际
+        // 身体速度**，等身体追上目标（≥85%）再平滑切回 GaitSpeed，避免接触纹波。
+        float playbackSpeed{InApp.Movement.GaitSpeed};
+        const float actualSpeed{glm::length(Math::Vec3{queryVelocity.x, 0.0F, queryVelocity.z})};
+        if (InApp.Movement.BrakeHoldSeconds > 0.0F)
+        {
+            // 制动段播放率 = 实际身体速度：速度降到 0，动画按同一比例线性收住；
+            // 不再用固定 0.65× 地板让腿在刹停后继续走，也不切 Idle。
+            playbackSpeed = actualSpeed;
+        }
+        else if (InApp.Movement.HasMoveInput && (InApp.Movement.GaitTarget > 0.20F) &&
+                 (actualSpeed < (playbackSpeed * 0.85F)))
+        {
+            playbackSpeed = actualSpeed;
+        }
+        OutQuery.PlaybackSpeedMps = playbackSpeed;
+        if (InApp.Movement.BrakeHoldSeconds > 0.0F)
+        {
+            // 制动段允许播放率真正降到 0：有速度就播，没速度动画停住，不在 0.2×
+            // 地板上空转。正常步态仍用运行时 0.2 下限。
+            OutQuery.DistanceMatchingMinScale = 0.0F;
+        }
         // 连续方向层跟**输入意图**而不是身体动量：WASD 反向/侧移时姿态立即转向，
         // 身体仍由内核按物理加速。没有输入时留零，退回身体速度/轨迹方向。
         const Math::Vec3 wishVelocity{InApp.Movement.DesiredVelocity};
@@ -326,19 +354,9 @@ namespace Cbl::Demo::AnimationLab
             }
         }
         const bool stopping{!sprintActive && !InApp.Movement.HasMoveInput && !InApp.Movement.TurnActive &&
-                            (InApp.Movement.TurnRequestTimer <= 0.0F) && (horizontalSpeed < 0.75F)};
-        // 方向改变触发的制动保持段里身体停在原地：此时继续按 bodySpeed/GaitSpeed 播 Walk
-        // 只会以 0.2× 下限慢放（快速 A/D 连按时尤其明显）。查询直接转 Idle（站立/落脚），
-        // 输入保持住、前摇结束并重新起步后再回 Walk。首次起步的前摇不转 Idle，避免起步
-        // 多一次 Walk→Idle→Walk。
-        // 只有真正的快速搓键（0.25 s 内 >=2 次方向改变）才转 Idle；单次 A→D 急停
-        // 仍走原来的方向直切/过渡，纯动画子集不应用这套 host 逻辑。
-        const bool mashing{InApp.Settings.ContactLocomotion && (InApp.Movement.RapidDirectionChanges >= 2U)};
-        const bool windupIdle{!sprintActive && mashing && (InApp.Movement.BrakeHoldSeconds > 0.0F) &&
-                              (horizontalSpeed < 0.15F)};
-        if (stopping || windupIdle ||
-            (!sprintActive && !InApp.Movement.TurnActive && (InApp.Movement.TurnCooldown > 0.0F) &&
-             (horizontalSpeed < 0.20F) && !InApp.Movement.HasMoveInput))
+                            (InApp.Movement.TurnRequestTimer <= 0.0F) && (horizontalSpeed < 0.20F)};
+        if (stopping || (!sprintActive && !InApp.Movement.TurnActive && (InApp.Movement.TurnCooldown > 0.0F) &&
+                         (horizontalSpeed < 0.20F) && !InApp.Movement.HasMoveInput))
         {
             // 停止/转向收尾只允许 Idle。松键后如果不强制切 Idle，Walk 会按 bodySpeed
             // 继续减速播放（播放率下限 0.2×），看起来就是慢放；在 0.75 m/s 就切 Idle，
@@ -348,7 +366,7 @@ namespace Cbl::Demo::AnimationLab
         // 移动中只允许 locomotion 片段：对角输入（W+A/W+D）在 4 cardinal 数据库里没有
         // 精确匹配，Idle 的零位移特征有时更便宜，会把搜索钉在 Idle（脚滑）。该 flag
         // 让当前不是 Walk/Jog 时强制切到移动片段，已是 Walk/Jog 时仍按改进阈值换向。
-        if ((InApp.Movement.HasMoveInput || (horizontalSpeed >= 0.75F) || sprintActive) && !windupIdle)
+        if (InApp.Movement.HasMoveInput || (horizontalSpeed >= 0.75F) || sprintActive)
         {
             OutQuery.Flags |= Anim::MotionQueryFlagLocomotion;
         }
@@ -388,7 +406,10 @@ namespace Cbl::Demo::AnimationLab
             OutQuery.ExcludedClipTags = 0U;
             OutQuery.MaxCandidateFrameOffset = 0xFFFFFFFFU;
         };
-        if (InApp.Movement.Blocked)
+        // 有速度时继续播当前 Walk/Jog：撞墙/贴墙滑行可能让沿 wish 的进度很低，
+        // 但身体还在移动，不能切 Idle（日志里出现速度 2.5 m/s 却播 Idle_Loop）。
+        // 只有速度也降到停步阈值以下，Blocked 才允许 Idle-only 查询。
+        if (InApp.Movement.Blocked && (horizontalSpeed < 0.20F))
         {
             forceIdleQuery();
         }
@@ -427,10 +448,11 @@ namespace Cbl::Demo::AnimationLab
         // 旧轨迹，实际位移的 Blocked 状态已经负责同一件事。
         const bool headOnBlocked{buildSearchPayload && InApp.LastPrediction.HeadOnBlocked &&
                                  (InApp.LastPrediction.PredictedDistanceMeters < 0.10F)};
-        if (InApp.Movement.Blocked || headOnBlocked)
+        if ((InApp.Movement.Blocked || headOnBlocked) && (horizontalSpeed < 0.20F))
         {
             // 撤销冲刺候选标签和选择锁，让 Idle-only 搜索生效；否则 RequiredClipTags
-            // 仍指向 Run/Jog，Idle flag 与冲刺标签会互相打架。
+            // 仍指向 Run/Jog，Idle flag 与冲刺标签会互相打架。速度还高时保持
+            // Walk/Jog，由播放率随速度收住；不能人还在滑、动画已经站住。
             forceIdleQuery();
         }
     }
@@ -541,11 +563,11 @@ namespace Cbl::Demo::AnimationLab
                 InOutApp.Movement.DirectionSearchCooldown = 0.20F;
             }
         }
-        // 停止输入：walk 只按 bodySpeed 减速播放，播放率最低 0.2×，松键后看起来就是
-        // 慢放。速度降到 0.75 m/s 时立刻取消过渡并请求一次 Idle-only 搜索，把减速交给
-        // 200 ms crossfade，而不是让 Walk 原地慢放。
+        // 停止输入：Walk/Jog 的播放率随 bodySpeed 线性下降；速度接近 0（<0.20 m/s）
+        // 才取消过渡并请求 Idle-only 搜索。不能像旧实现那样在 0.75 m/s 就切 Idle，
+        // 否则玩家还能看见身体移动、动画已经站着不动。
         const bool stopping{!sprintActive && !InOutApp.Movement.HasMoveInput && !InOutApp.Movement.TurnActive &&
-                            (InOutApp.Movement.TurnRequestTimer <= 0.0F) && (movingSpeed < 0.75F)};
+                            (InOutApp.Movement.TurnRequestTimer <= 0.0F) && (movingSpeed < 0.20F)};
         if (stopping)
         {
             if (!InOutApp.Movement.StopRequested)
@@ -584,12 +606,13 @@ namespace Cbl::Demo::AnimationLab
             const Math::Vec3 previousPosition{InOutApp.Movement.Position};
             InOutApp.Movement.Position.x += InOutApp.MotionReport.RootDelta.X;
             InOutApp.Movement.Position.z += InOutApp.MotionReport.RootDelta.Z;
-            ResolveHorizontalCollisions(InOutApp.Movement, InCollision, InConfig);
+            const bool collided{ResolveHorizontalCollisions(InOutApp.Movement, InCollision, InConfig)};
             StickToGround(InOutApp.Movement, InCollision, InConfig, previousPosition, InDeltaSeconds);
             const Math::Vec3 moved{InOutApp.Movement.Position - previousPosition};
             UpdateMovementBlocked(
                 InOutApp.Movement,
                 InOutApp.Movement.HasMoveInput,
+                collided,
                 glm::length(Math::Vec3{InOutApp.MotionReport.RootDelta.X, 0.0F, InOutApp.MotionReport.RootDelta.Z}),
                 glm::length(Math::Vec3{moved.x, 0.0F, moved.z}),
                 InDeltaSeconds);

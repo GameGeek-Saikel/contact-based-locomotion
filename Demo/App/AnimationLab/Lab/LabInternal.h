@@ -35,22 +35,26 @@ namespace Cbl::Demo::AnimationLab
     /** @return 朝目标角旋转最多 InMaxDelta 弧度后的角，走最短弧。 */
     [[nodiscard]] float ApproachAngle(float InCurrent, float InTarget, float InMaxDelta) noexcept;
 
-    /** 水平圆 vs AABB 的 collide-and-slide；低台阶跳过。 */
-    void ResolveHorizontalCollisions(LabMoveState& InOutState,
-                                     const Scene::SceneCollision& InCollision,
-                                     const LabMoveConfig& InConfig) noexcept;
+    /** 水平圆 vs AABB 的 collide-and-slide；低台阶跳过。@return 本 tick 是否发生碰撞。 */
+    [[nodiscard]] bool ResolveHorizontalCollisions(LabMoveState& InOutState,
+                                                   const Scene::SceneCollision& InCollision,
+                                                   const LabMoveConfig& InConfig) noexcept;
 
     /**
      * @brief 用本 tick 的实际水平位移更新 Blocked 状态。
      *
+     * @param InWantsMove 本 tick 是否有移动输入。
+     * @param InCollisionBlocked 本 tick 的水平解算是否真的撞到墙/障碍。没有碰撞时
+     *        不论沿 wish 的位移投影多低都不能算 Blocked（平地换向的假阳性）。
      * @param InExpectedMeters 无阻挡时应完成的水平位移（指令/根位移）。
      * @param InActualMeters 碰撞与地面吸附后实际完成的水平位移。
      *
-     * 实际位移连续 0.10 s 低于指令的 25% 才判定 Blocked，避免起步加速与
-     * 贴墙滑动被误判；脱离时立即产生 BlockReleased 沿。
+     * 只有真实碰撞存在时，实际位移连续 0.10 s 低于指令的 25% 才判定 Blocked；
+     * 脱离时立即产生 BlockReleased 沿。
      */
     void UpdateMovementBlocked(LabMoveState& InOutState,
                                bool InWantsMove,
+                               bool InCollisionBlocked,
                                float InExpectedMeters,
                                float InActualMeters,
                                float InDeltaSeconds) noexcept;

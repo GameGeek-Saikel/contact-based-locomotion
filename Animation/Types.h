@@ -285,6 +285,13 @@ namespace Cbl::Anim
          */
         float PlaybackSpeedMps{0.0F};
         /**
+         * @brief 距离匹配最小播放率覆盖；<0 使用 c DistanceMatchingConfig::MinScale。
+         *
+         * 制动段宿主设为 0，让播放率 = body/authored 真正线性收到 0；正常步态仍保留
+         * 运行时 0.2 下限，避免起步/低速接触纹波把腿完全冻住。
+         */
+        float DistanceMatchingMinScale{-1.0F};
+        /**
          * @brief 连续方向层使用的转向方向（世界空间，水平）；零向量表示用 @c Velocity。
          *
          * 8 向混合过去跟随身体速度：融合档的身体速度是接触冲量的积分，换向时要先把

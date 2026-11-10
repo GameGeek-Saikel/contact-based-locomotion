@@ -352,6 +352,7 @@ namespace Cbl::Demo::AnimationLab
         float ReverseBrakeCosine{-0.2F};
         /** 急停保持段的减速度，单位 m/s²；高于行走减速，保证“后摇”短。 */
         float BrakeDecelerationMps2{14.0F};
+
         /**
          * @brief 数字方向在“松键”过渡后要稳定多久才被采纳（去抖），单位 s。
          *
@@ -361,15 +362,6 @@ namespace Cbl::Demo::AnimationLab
         float InputSettleSeconds{0.04F};
         /** 所有方向键松开后继续沿用上一条干净方向的土狼时间，单位 s。 */
         float InputReleaseGraceSeconds{0.10F};
-        /**
-         * @brief 方向改变后的推进前摇，单位 s；期间请求速度为 0，方向层照常切。
-         *
-         * 腿要先完成落脚/蓄力才能发力；玩家快速搓 WASD 时方向保持不到该时长，
-         * 推进段永远不开始，身体不会被推着小幅移动。持续按住该时长后正常起步。
-         */
-        float DirectionWindupSeconds{0.08F};
-        /** 方向保持短于该值时视为快速搓键；冲刺中只有快速的大角度换向才加前摇。 */
-        float RapidChangeSeconds{0.20F};
         /**
          * @brief 内核速度伺服的比例响应时间，单位 s；0 表示“一 tick 追平”（bang-bang）。
          *
@@ -397,6 +389,15 @@ namespace Cbl::Demo::AnimationLab
         float MaxFallSpeedMps{6.0F};
         /** 移动中小角度修正的朝向跟随速率；低于站立 Turn 片段/回退的 8 rad/s，给脚留出换步时间。 */
         float MovingTurnRateRadPerSec{2.5F};
+        /**
+         * @brief MM 前向预测的速度方向转向角速度，单位 rad/s。
+         *
+         * 预测不再把瞬时的身体 YawRate 外推整个 1.2 s（相机快甩时会画成回环），也
+         * 不再让 WASD 直接换向瞬间跳到 wish（蓝线看似原地折 90°）。所有换向都从当前
+         * 速度方向朝**当前 wish** 以该角速度收敛；相机持续转动时每 tick 重建，蓝线
+         * 跟随但不会超前循环。
+         */
+        float PredictionTurnRateRadPerSec{2.5F};
         /**
          * @brief 移动中大角度转身的朝向跟随速率（rad/s）。
          *
@@ -493,6 +494,13 @@ namespace Cbl::Demo::AnimationLab
          * 用真实位移兜底：累计超过 0.10 s 就进入 Blocked，查询只允许 Idle。
          */
         float BlockedSeconds{0.0F};
+        /**
+         * @brief 方向大幅改变后的 Blocked 宽限时间，单位 s。
+         *
+         * 90°/180° 换向时身体还带着旧方向动量，沿新 wish 的位移会短暂很小；这不是
+         * 撞墙。宽限期内不累计 Blocked，避免查询被误切到 Idle 动画。
+         */
+        float BlockGraceSeconds{0.0F};
         bool Blocked{false};
         /** 本 tick 的 Blocked 变化沿；TickMotionMatching 用它立即取消过渡并搜索。 */
         bool BlockStarted{false};
@@ -508,6 +516,8 @@ namespace Cbl::Demo::AnimationLab
         Math::Vec3 RequestedVelocity{0.0F, 0.0F, 0.0F};
         /** 本 tick 是否有 WASD 输入；用于区分“站立转身”和“移动中转向”。 */
         bool HasMoveInput{false};
+        /** 本段移动输入已保持的时间，单位 s；CBL §8.2 的蓄力时长，制動/松键清零。 */
+        float InputHoldSeconds{0.0F};
         /**
          * @brief 反向输入的急停保持时间，单位 s；>0 时只制动，不接受新方向的推进。
          *
@@ -531,15 +541,6 @@ namespace Cbl::Demo::AnimationLab
         float PendingSeconds{0.0F};
         /** 全松后的土狼计时；期间沿用上一条干净方向，避免过渡帧把 Walk 打断成 Idle。 */
         float InputReleaseSeconds{0.0F};
-        /** 上一次干净局部方向，用于识别方向改变并触发推进前摇。 */
-        glm::vec2 LastWindupInput{0.0F, 0.0F};
-        bool LastWindupInputValid{false};
-        /** 当前局部方向已保持的时长；用于区分“故意的单次转向”和“快速搓键”。 */
-        float InputDirectionHoldSeconds{0.0F};
-        /** 最近 0.25 s 内的方向改变次数；>=2 视为快速搓键，查询在静止时强制 Idle。 */
-        std::uint32_t RapidDirectionChanges{0U};
-        float DirectionChangeQuietSeconds{0.0F};
-
         /** 相反键同时按住时以最后按下的键为准（键盘不能像摇杆一样自然过零）。 */
         bool PrevW{false};
         bool PrevA{false};

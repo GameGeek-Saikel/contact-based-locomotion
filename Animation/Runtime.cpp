@@ -924,7 +924,11 @@ namespace Cbl::Anim
                                       ? InQuery.PlaybackSpeedMps
                                       : Length(Vec3{InQuery.Velocity.X, 0.0F, InQuery.Velocity.Z})};
             const float queryTimeScale{Clamp(InQuery.TimeScale, 0.1F, 10.0F)};
-            const DistanceMatchingConfig distanceConfig{};
+            DistanceMatchingConfig distanceConfig{};
+            if (InQuery.DistanceMatchingMinScale >= 0.0F)
+            {
+                distanceConfig.MinScale = InQuery.DistanceMatchingMinScale;
+            }
             // 距离匹配的钳位必须作用在**最终**播放率上。先在 body/authored 上钳位再乘
             // TimeScale 会在“主片段与当前方向不一致”时截断：侧移/斜向的主片段可能
             // 仍是 Walk_Fwd（1.07），body 0.58 时 body/authored 只有 0.54，但反向的

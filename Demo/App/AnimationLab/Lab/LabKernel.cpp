@@ -382,23 +382,36 @@ namespace Cbl::Demo::AnimationLab
                                                                             static_cast<double>(model.z),
                                                                             kernel.ModelOriginOffsetMeters);
 
-                // 表面速度 = **请求速度**：被动摩擦把身体伺服到输入请求（8 向、冲刺、
-                // 停车都是同一个目标）。不用脚速（会把身体拽到脚上、方向滞后），也不用
-                // 身体速度（会失去刹车和转向）。
-                //
-                // 所有探针都写请求速度，而不是只写在“上一 tick 已接触”的脚上：跑步/侧移
-                // 落地的那一 tick，上一帧还是腾空，若表面速度为 0，首次接触的被动摩擦会
-                // 把 2.8 m/s 的水平速度一 tick 清零（实测侧移 2.78 → 0.15 → 重新加速）。
-                // 真正腾空的脚不会产生接触，写表面速度没有副作用；请求为 0 时自然回到静止地面。
-                const Math::Vec3 center{model.x, model.y, model.z};
+                // 表面速度：只有**步态支撑相**的脚是传送带，取请求速度；摆动/刚擦地但
+                // 还没进入 Support 的脚取身体速度（相对滑移为 0），不参与推进也不拖拽。
+                // 旧实现把所有探针都写成请求速度：脚还没踩实，身体就被“地面传送带”
+                // 拉着走，主动冲量还没开始前脚已经在滑，这正是发力前摇对不上动画的来源。
+                // 落地首帧仍不写 0：非支撑脚取身体速度，避免 μ·N 把 2.8 m/s 一 tick 刹停。
+                const std::uint32_t footIndex{(probe < kernel.ProbeFoot.size()) ? kernel.ProbeFoot[probe] : 0xFFU};
+                const bool driving{(footIndex != 0xFFU) && (footIndex < kernel.FootCount) &&
+                                   kernel.Feet[footIndex].Stance};
                 const Math::Vec3 requestVelocity{InOutApp.Movement.RequestedVelocity};
-                if ((requestVelocity.x * requestVelocity.x) + (requestVelocity.z * requestVelocity.z) > 1.0e-4F)
+                const bool stopping{(requestVelocity.x * requestVelocity.x) + (requestVelocity.z * requestVelocity.z) <
+                                    1.0e-4F};
+                // 起步/反向蓄力期间，进入支撑相的第一帧只落脚：表面速度仍跟随身体，
+                // 不让传送带先把身体拖走；蓄力完成后正常步态不再逐帧停顿。
+                const bool windupActive{kernel.Settings.ContactGating && (kernel.Settings.ForceWindupSeconds > 0.0F) &&
+                                        (InOutApp.Movement.InputHoldSeconds < kernel.Settings.ForceWindupSeconds)};
+                const bool stanceReady{driving && (!windupActive || (kernel.Feet[footIndex].StanceTicks > 1U))};
+                // 非支撑脚：正常移动时跟随身体速度（不拖不推）；玩家请求停止/急停时
+                // 取 0，让仍然接触地面的脚也参与制动。否则跑步腾空后只剩支撑脚能刹，
+                // 快速换向会多滑半米。
+                const Math::Vec3 surfaceVelocity{
+                    stanceReady ? requestVelocity
+                                : (stopping ? Math::Vec3{0.0F, 0.0F, 0.0F} : InOutApp.Movement.Velocity)};
+                if ((surfaceVelocity.x * surfaceVelocity.x) + (surfaceVelocity.z * surfaceVelocity.z) > 1.0e-4F)
                 {
                     position.SurfaceVelocity =
-                        HostGeometry::KernelSurfaceVelocity{Contacts::QuantizeSurfaceVelocity(requestVelocity.x),
-                                                            Contacts::QuantizeSurfaceVelocity(requestVelocity.z),
+                        HostGeometry::KernelSurfaceVelocity{Contacts::QuantizeSurfaceVelocity(surfaceVelocity.x),
+                                                            Contacts::QuantizeSurfaceVelocity(surfaceVelocity.z),
                                                             0};
                 }
+                const Math::Vec3 center{model.x, model.y, model.z};
                 kernel.ProbeModelCenters[probe] = center;
                 kernel.ProbeModelValid[probe] = 1U;
 
@@ -650,6 +663,25 @@ namespace Cbl::Demo::AnimationLab
         return true;
     }
 
+    void ResetLabKernelSlipWindow(LabApp& InOutApp) noexcept
+    {
+        LabKernelState& kernel{InOutApp.Kernel};
+        kernel.SlipAccumulator = Cbl::Kernel::Coupling::FootSlipAccumulator{};
+        kernel.SlipSample = Cbl::Kernel::Coupling::FootSlipSample{};
+        kernel.CodeDistanceMeters = 0.0;
+        kernel.AnimationDistanceMeters = 0.0;
+        kernel.BodyDistanceMeters = 0.0;
+        kernel.SlipDistanceMeters = 0.0;
+        kernel.SlipAlarmWindows = 0U;
+        kernel.DistanceSlipRatio = 1.0;
+        kernel.MaxSlipRatio = 0.0F;
+        kernel.MeanSlipRatio = 0.0F;
+        kernel.MaxDriftMeters = 0.0F;
+        kernel.FootWorldSlipMps = 0.0F;
+        kernel.FootSlipRatio = 0.0F;
+        kernel.PreviousBodyPosition = Anim::Vec3{InOutApp.Movement.Position.x, 0.0F, InOutApp.Movement.Position.z};
+    }
+
     void SyncLabKernelFromMovement(LabApp& InOutApp) noexcept
     {
         LabKernelState& kernel{InOutApp.Kernel};
@@ -702,6 +734,9 @@ namespace Cbl::Demo::AnimationLab
         kernel.ResistanceFraction = 0.0F;
         kernel.ContactLagSeconds = 0.0F;
         kernel.WindupSeconds = 0.0F;
+        kernel.ForceCharge = 1.0F;
+        kernel.ForceWindupTicks = 0U;
+        kernel.ForceWindupFoot = 0xFFFFFFFFU;
         kernel.CodeDistanceMeters = 0.0;
         kernel.AnimationDistanceMeters = 0.0;
         kernel.DistanceSlipRatio = 1.0;
@@ -833,6 +868,54 @@ namespace Cbl::Demo::AnimationLab
                                                              : (deltaMagnitude / deltaSeconds)};
         double requestedAcceleration{std::min(responseRate, rate)};
 
+        // CBL §8.2 的 charge：按移动输入保持时间蓄力，方向输入归零/制动时清零。
+        // 蓄力本身不按支撑相重置——跑步的支撑帧很短，逐帧重置会让每步都到不了满力；
+        // 支撑相只负责“脚没踩实不发力”的门控和第一帧落脚。
+        float forceCharge{1.0F};
+        const bool windupConfigured{kernel.Settings.ContactGating && (kernel.Settings.ForceWindupSeconds > 0.0F)};
+        const bool windupActive{windupConfigured &&
+                                (InOutApp.Movement.InputHoldSeconds < kernel.Settings.ForceWindupSeconds)};
+        if (windupConfigured)
+        {
+            const float normalized{
+                std::clamp(InOutApp.Movement.InputHoldSeconds / kernel.Settings.ForceWindupSeconds, 0.0F, 1.0F)};
+            forceCharge = normalized * normalized * (3.0F - (2.0F * normalized));
+        }
+        // 主导支撑脚只用于“第一帧落脚”门控与诊断；max 取已建立的支撑脚，避免
+        // 双支撑换脚时把已经在承重的脚误判成刚落脚。
+        std::uint32_t windupTicks{0U};
+        std::uint32_t windupFoot{0xFFFFFFFFU};
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            const LabFootContact& foot{kernel.Feet[footIndex]};
+            if (foot.Stance && (foot.StanceTicks > windupTicks))
+            {
+                windupTicks = foot.StanceTicks;
+                windupFoot = footIndex;
+            }
+        }
+        if (windupConfigured)
+        {
+            if (windupFoot == 0xFFFFFFFFU)
+            {
+                forceCharge = 0.0F;
+            }
+            else if (windupActive && (windupTicks <= 1U))
+            {
+                // 起步/反向蓄力期间，进入 Support 的第一帧只做落脚，不发力。
+                forceCharge = 0.0F;
+            }
+        }
+        const bool propelling{(requestedSpeed + 0.02) >= currentSpeed};
+        if (!propelling)
+        {
+            forceCharge = 1.0F;
+        }
+        kernel.ForceCharge = forceCharge;
+        kernel.ForceWindupTicks = windupTicks;
+        kernel.ForceWindupFoot = windupFoot;
+        requestedAcceleration *= static_cast<double>(forceCharge);
+
         const Contacts::TractionBudget traction{Contacts::MakeTractionBudget(kernel.Character.Budget,
                                                                              kernel.HostConfig.MassKilograms,
                                                                              kernel.HostConfig.Gravity,
@@ -866,16 +949,32 @@ namespace Cbl::Demo::AnimationLab
         for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
         {
             const Contacts::BudgetPoint& point{kernel.Character.Budget.Points[index]};
-            if (point.GateOpen != 0U)
+            if (point.GateOpen == 0U)
             {
-                totalNormal += Contacts::DequantizeForceRaw(point.NormalForceRaw);
+                continue;
             }
+            if (kernel.Settings.ContactGating)
+            {
+                const std::uint32_t probe{point.Key.ProbeIndex};
+                if ((probe >= kernel.ProbeFoot.size()) || (kernel.ProbeFoot[probe] == 0xFFU))
+                {
+                    continue;
+                }
+                const std::uint32_t footIndex{kernel.ProbeFoot[probe]};
+                if ((footIndex >= kernel.FootCount) || !kernel.Feet[footIndex].Stance)
+                {
+                    // 摆动脚/刚擦地但还没进入 Support 的脚不承担主动冲量：否则身体
+                    // 会被一只还在抬离/落下的脚推走，支撑脚相对地面滑动。
+                    continue;
+                }
+            }
+            totalNormal += Contacts::DequantizeForceRaw(point.NormalForceRaw);
         }
-        // 门控用**内核确认的接触 + 实际法向载荷**：跑步的支撑帧很短，按 authored 支撑相
-        // 门控会把接触帧的主动力关掉（跑步起不来）；但只看 SupportedFootCount 又有一 tick
-        // 滞后（它来自上一帧动画的接触刷新）——腾空首帧仍会按上一次的接触发力。法向载荷
-        // 是当前接触预算的实时量，载荷为 0 时无论如何不允许主动冲量。
-        const bool gated{kernel.Settings.ContactGating && ((kernel.SupportedFootCount == 0U) || !(totalNormal > 0.0))};
+        // 门控用**步态支撑相 + 实际法向载荷**：Stance 是内核接触与动画 Support 相位的
+        // 交集，且带一 tick 的接触闩锁；没有支撑脚（腾空/落地过渡）不施加主动冲量。
+        // 蓄力按输入保持时间（不按 StanceTicks），跑步的短支撑帧才能达到满力。
+        const bool gated{kernel.Settings.ContactGating &&
+                         ((kernel.StanceFootCount == 0U) || (forceCharge <= 0.0F) || !(totalNormal > 0.0))};
         if (gated)
         {
             requestedAcceleration = 0.0;
@@ -900,6 +999,11 @@ namespace Cbl::Demo::AnimationLab
                     continue;
                 }
                 const std::uint32_t footIndex{kernel.ProbeFoot[probe]};
+                if ((footIndex >= kernel.FootCount) ||
+                    (kernel.Settings.ContactGating && !kernel.Feet[footIndex].Stance))
+                {
+                    continue;
+                }
                 const std::uint32_t material{
                     std::min<std::uint32_t>(kernel.Feet[footIndex].Material, HostGeometry::MaxMaterialEntries - 1U)};
                 const double normal{Contacts::DequantizeForceRaw(point.NormalForceRaw)};
@@ -993,8 +1097,8 @@ namespace Cbl::Demo::AnimationLab
             const Math::Vec3 position{InOutApp.Movement.Position};
             std::printf("CONTACT t=%llu pos=(%.2f,%.3f,%.2f) v=%.2f support=%u stance=%u B=%.1fN aeq=%.2f aavail=%.2f "
                         "aapp=%.2f gov=%.2f slip=%.3f drift=%.3f drive=%.2f/%.2f "
-                        "T=%.0f R=%.0f Fb=%.0f fs=%.0f s=%.2f r=%.2f tcon=%.2f tramp=%.2f sr=%.3f "
-                        "fws=%.2f fsr=%.2f align=%.2f tqz=%.2f us=%.0f",
+                        "T=%.0f R=%.0f Fb=%.0f fs=%.0f s=%.2f r=%.2f tcon=%.2f tramp=%.2f charge=%.2f "
+                        "wf=%u/%u sr=%.3f fws=%.2f fsr=%.2f align=%.2f tqz=%.2f us=%.0f",
                         static_cast<unsigned long long>(kernel.Character.StepIndex),
                         static_cast<double>(position.x),
                         static_cast<double>(position.y),
@@ -1019,6 +1123,9 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(kernel.ResistanceFraction),
                         static_cast<double>(kernel.ContactLagSeconds),
                         static_cast<double>(kernel.WindupSeconds),
+                        static_cast<double>(kernel.ForceCharge),
+                        kernel.ForceWindupFoot,
+                        kernel.ForceWindupTicks,
                         kernel.DistanceSlipRatio,
                         static_cast<double>(kernel.FootWorldSlipMps),
                         static_cast<double>(kernel.FootSlipRatio),
