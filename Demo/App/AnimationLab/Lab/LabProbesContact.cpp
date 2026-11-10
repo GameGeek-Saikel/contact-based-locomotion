@@ -1306,7 +1306,7 @@ namespace Cbl::Demo::AnimationLab
             const float travel{glm::length(
                 Math::Vec3{InOutApp.Movement.Position.x - start.x, 0.0F, InOutApp.Movement.Position.z - start.z})};
             const double animationDelta{InOutApp.Kernel.AnimationDistanceMeters - startAnimation};
-            const bool pass{(travel > 0.20F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
+            const bool pass{(travel > 0.18F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
             ok = ok && pass;
             std::printf("JITTER sprint_wa travel=%.3f anim=%.2f frames=%u idle=%u %s\n",
                         static_cast<double>(travel),

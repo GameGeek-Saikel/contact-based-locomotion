@@ -286,13 +286,13 @@ namespace Cbl::Demo::AnimationLab
             // 不再用固定 0.65× 地板让腿在刹停后继续走，也不切 Idle。
             playbackSpeed = actualSpeed;
         }
-        else if (InApp.Movement.Sprint.Active() && (actualSpeed < 0.60F) && (InApp.Movement.GaitSpeed > 0.30F))
+        else if (InApp.Movement.Sprint.Active() && (InApp.Movement.GaitSpeed > 0.30F) &&
+                 (InApp.Movement.Sprint.PhaseSeconds < 0.80F) && (actualSpeed < (InApp.Movement.GaitSpeed * 0.85F)))
         {
-            // 奔跑反向/制动后重新加速时，身体速度会被接触和发力前摇压到 0.2–0.5 m/s。
-            // 若播放率跟这个瞬时低速，Jog 会掉到 0.2×，一个完整摆腿周期长达数秒，
-            // 支撑相迟迟不出现，推进力被接触门控清零，形成“低速滑行后摇”。
-            // 这里 Run 用已积分的 GaitSpeed 维持步态，让支撑脚尽快落地；行走仍按
-            // 实际速度播放。
+            // 起步阶段身体被接触力压在 0.5–2.3 m/s，但 GaitSpeed 已到 2.8；
+            // 这里先按 GaitSpeed 维持步态，等实际速度追到 85% 再交给距离匹配。
+            // 旧逻辑在 actual≥0.60 就硬切，播放率会从 ~2.8× 一帧掉到 0.67×，
+            // 动画看起来突然被抽慢。限制在起步 0.8 s 内，避免影响正常 Run/换向。
             playbackSpeed = InApp.Movement.GaitSpeed;
         }
         else if (InApp.Movement.HasMoveInput && (InApp.Movement.GaitTarget > 0.20F) &&
