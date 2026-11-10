@@ -72,6 +72,7 @@ C_env = Σ_j log_barrier(distance(ellipse_j, obstacle))
 | 查询姿态 | Character Pose / Continuing Pose 按通道选择 |
 | 过渡顺序 | Inertialization 位于 PoseHistory 之前；PoseHistory 记录最终姿势 |
 | 过渡结束 | 指数衰减到可忽略后结束；不做固定时长硬 Reset（转身残余经手臂杠杆仍可能可见） |
+| 大角度换向 | 连续方向层目标差 ≥ `SnapAngleRadians`（Lab 90°）时直接切目标方向并起一次短 inertialization（`SnapBlendDurationSeconds` 0.18 s），不再按角速度扫过中间 8 向；45° 相邻方向仍走 Catmull-Rom 连续混合 |
 | montage | Coupled 模式接管；事件窗口内锁定 locomotion 选择 |
 | 回退 | 候选为空或资源为空时保持当前片段 |
 

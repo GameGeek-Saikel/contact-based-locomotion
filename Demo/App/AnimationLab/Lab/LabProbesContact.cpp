@@ -870,6 +870,152 @@ namespace Cbl::Demo::AnimationLab
         }
     }  // namespace
 
+    namespace
+    {
+        /** @brief 两个局部输入方向之间的夹角（弧度）。 */
+        [[nodiscard]] float LocalDirectionError(const glm::vec2& InA, const glm::vec2& InB) noexcept
+        {
+            const float lengths{glm::length(InA) * glm::length(InB)};
+            if (lengths < 1.0e-6F)
+            {
+                return 0.0F;
+            }
+            return std::acos(std::clamp(glm::dot(InA, InB) / lengths, -1.0F, 1.0F));
+        }
+    }  // namespace
+
+    /**
+     * @brief 输入缓冲 + 大角度直切门禁。
+     *
+     * 覆盖玩家真实的噪声序列：WA→S 先松 A（原始方向短暂变 W）或全松几帧；以及
+     * A→D 的直接对按。要求中间方向不进入移动/动画，最终方向不丢，方向层在大角度
+     * 换向时一次直切（不扫过 8 向周期）。
+     */
+    [[nodiscard]] bool RunInputBufferProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady)
+        {
+            std::printf("INPUTBUFFER_FAIL motion matching is not ready\n");
+            return false;
+        }
+        Scene::Camera camera{};
+        camera.SetDistance(5.5F);
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        camera.SetTarget({0.0F, 1.0F, 0.0F});
+        constexpr float DeltaSeconds{1.0F / 60.0F};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+        const glm::vec2 waLocal{-0.70710678F, 0.70710678F};
+        const glm::vec2 sLocal{0.0F, -1.0F};
+        const glm::vec2 dLocal{1.0F, 0.0F};
+
+        const auto tickTo = [&](std::uint32_t InTicks, const bool* InKeys)
+        {
+            for (std::uint32_t tick{0U}; tick < InTicks; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, InKeys, DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            }
+        };
+
+        PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+        (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        keys[SDL_SCANCODE_W] = true;
+        keys[SDL_SCANCODE_A] = true;
+        tickTo(60U, keys.data());
+        float previousBlend{InOutApp.MotionRuntime.GetLocomotionBlendAngle()};
+
+        // 1) WA → 松 A（W 过渡）→ 按 S：W 不得被采纳，S 直接生效并直切方向。
+        keys[SDL_SCANCODE_A] = false;
+        float noisyTransient{0.0F};
+        for (std::uint32_t tick{0U}; tick < 2U; ++tick)
+        {
+            tickTo(1U, keys.data());
+            noisyTransient = std::max(noisyTransient, LocalDirectionError(InOutApp.Movement.CleanInput, waLocal));
+            previousBlend = InOutApp.MotionRuntime.GetLocomotionBlendAngle();
+        }
+        keys[SDL_SCANCODE_S] = true;
+        float noisyJump{0.0F};
+        std::uint32_t noisyTransitions{0U};
+        for (std::uint32_t tick{0U}; tick < 30U; ++tick)
+        {
+            tickTo(1U, keys.data());
+            const float blend{InOutApp.MotionRuntime.GetLocomotionBlendAngle()};
+            noisyJump = std::max(noisyJump, std::fabs(std::remainder(blend - previousBlend, 6.2831853F)));
+            previousBlend = blend;
+            if (InOutApp.MotionRuntime.GetReport().TransitionActive)
+            {
+                ++noisyTransitions;
+            }
+        }
+        const float noisyFinal{LocalDirectionError(InOutApp.Movement.CleanInput, sLocal)};
+
+        // 2) WA → 全松 3 tick → 按 S：土狼时间内不得掉回 Idle，最终 S 生效。
+        PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+        (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+        keys = {};
+        keys[SDL_SCANCODE_W] = true;
+        keys[SDL_SCANCODE_A] = true;
+        tickTo(60U, keys.data());
+        keys = {};
+        const std::uint32_t idleClip{
+            (InOutApp.Animations.Idle >= 0) ? static_cast<std::uint32_t>(InOutApp.Animations.Idle) : 0xFFFFFFFFU};
+        bool idleDuringGap{false};
+        for (std::uint32_t tick{0U}; tick < 3U; ++tick)
+        {
+            tickTo(1U, keys.data());
+            idleDuringGap = idleDuringGap || (InOutApp.MotionRuntime.GetReport().SelectedClip == idleClip);
+        }
+        keys[SDL_SCANCODE_S] = true;
+        tickTo(30U, keys.data());
+        const float gapFinal{LocalDirectionError(InOutApp.Movement.CleanInput, sLocal)};
+
+        // 3) A → 直接按 D（不松 A）：立即换向 + 方向层一次直切，不扫过 W/S。
+        PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+        (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+        keys = {};
+        keys[SDL_SCANCODE_A] = true;
+        tickTo(60U, keys.data());
+        previousBlend = InOutApp.MotionRuntime.GetLocomotionBlendAngle();
+        keys[SDL_SCANCODE_D] = true;
+        float adJump{0.0F};
+        std::uint32_t adTransitions{0U};
+        for (std::uint32_t tick{0U}; tick < 20U; ++tick)
+        {
+            tickTo(1U, keys.data());
+            const float blend{InOutApp.MotionRuntime.GetLocomotionBlendAngle()};
+            adJump = std::max(adJump, std::fabs(std::remainder(blend - previousBlend, 6.2831853F)));
+            previousBlend = blend;
+            if (InOutApp.MotionRuntime.GetReport().TransitionActive)
+            {
+                ++adTransitions;
+            }
+        }
+        const float adFinal{LocalDirectionError(InOutApp.Movement.CleanInput, dLocal)};
+
+        const bool noisyOk{(noisyTransient < 0.05F) && (noisyFinal < 0.05F) && (noisyJump > 2.0F) &&
+                           (noisyTransitions > 0U)};
+        const bool gapOk{!idleDuringGap && (gapFinal < 0.05F)};
+        const bool adOk{(adJump > 2.5F) && (adTransitions > 0U) && (adFinal < 0.05F)};
+        const bool ok{noisyOk && gapOk && adOk};
+        std::printf("INPUTBUFFER noisy transient=%.3f final=%.3f jump=%.2f trans=%u | "
+                    "gapIdle=%u gapFinal=%.3f | adJump=%.2f trans=%u adFinal=%.3f %s\n",
+                    static_cast<double>(noisyTransient),
+                    static_cast<double>(noisyFinal),
+                    static_cast<double>(noisyJump),
+                    noisyTransitions,
+                    idleDuringGap ? 1U : 0U,
+                    static_cast<double>(gapFinal),
+                    static_cast<double>(adJump),
+                    adTransitions,
+                    static_cast<double>(adFinal),
+                    ok ? "ok" : "FAIL");
+        std::printf("%s\n", ok ? "INPUTBUFFER_OK" : "INPUTBUFFER_FAIL");
+        return ok;
+    }
+
     /**
      * @brief 变向预测门禁：WASD 直接换向必须是直线，只有“按住方向 + 转视角”才弯。
      */

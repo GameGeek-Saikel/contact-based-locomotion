@@ -160,6 +160,10 @@ namespace Cbl::Anim
         float BlendSourceAlpha{0.0F};
         float BlendElapsedSeconds{0.0F};
         bool BlendActive{false};
+        /** 本 tick 连续方向层发生了大角度直切（>= SnapAngleRadians），需要起一次短过渡。 */
+        bool LocomotionDirectionSnapped{false};
+        /** 当前进行中的过渡是否为大角度换向的快过渡（决定过渡时长）。 */
+        bool SnapTransitionActive{false};
         float SearchAccumulator{0.0F};
         std::uint32_t SearchCooldown{0U};
         bool Initialized{false};

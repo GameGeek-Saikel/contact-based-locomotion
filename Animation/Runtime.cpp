@@ -85,7 +85,7 @@ namespace
 
     inline constexpr std::uint32_t RuntimeStateMagic{0x524D4243U};  // "CBMR"
     // 5：补写连续方向混合的平滑角度与 ForceSwitch（两者都跨 tick 存活）。
-    inline constexpr std::uint32_t RuntimeStateVersion{5U};
+    inline constexpr std::uint32_t RuntimeStateVersion{6U};
 
     void WriteLocalPose(const Pose& InPose, ByteWriter& InOutWriter)
     {
@@ -158,6 +158,9 @@ namespace Cbl::Anim
         Transition.Initialize(jointCount);
         TransitionOldPose = Pose{};
         BeginTransition = false;
+        BlendActive = false;
+        SnapTransitionActive = false;
+        LocomotionDirectionSnapped = false;
         FootLocks.Initialize(static_cast<std::uint32_t>(Database.SkeletonData.Feet.size()));
         Rebase.Reset();
         Ledger.Reset();
@@ -198,6 +201,8 @@ namespace Cbl::Anim
         TransitionOldPose = Pose{};
         BeginTransition = false;
         BlendActive = false;
+        SnapTransitionActive = false;
+        LocomotionDirectionSnapped = false;
         BlendElapsedSeconds = 0.0F;
         FootLocks.Reset();
         Rebase.Reset();
@@ -517,19 +522,31 @@ namespace Cbl::Anim
             else
             {
                 const float targetDelta{std::remainder(targetAngle - LocomotionBlendAngle, TwoPi)};
-                // 小角度用小速率保持姿态平稳；90°/180° 键位跳变则按额外角度加速，
-                // 让 8 段权重真正扫过中间的原生方向，而不是做一个整体 pose crossfade。
-                constexpr float SmallAngle{0.2617993878F};  // 15°
-                const float extraAngle{std::max(0.0F, std::fabs(targetDelta) - SmallAngle)};
-                const float rate{std::min(Config.LocomotionBlend.MaxDirectionRateRadPerSec +
-                                              (Config.LocomotionBlend.DirectionRateGain * extraAngle),
-                                          Config.LocomotionBlend.MaxDirectionRateLimitRadPerSec)};
-                const float maxStep{rate * std::max(InQuery.DeltaSeconds, 0.0F)};
-                LocomotionBlendAngle += (maxStep > 0.0F) ? std::clamp(targetDelta, -maxStep, maxStep) : targetDelta;
-                LocomotionBlendAngle = std::remainder(LocomotionBlendAngle, TwoPi);
-                if (LocomotionBlendAngle < 0.0F)
+                if (Config.UseInertialization && (blend.SnapAngleRadians > 0.0F) &&
+                    (std::fabs(targetDelta) >= blend.SnapAngleRadians))
                 {
-                    LocomotionBlendAngle += TwoPi;
+                    // 大角度键位换向（A→D / W→S / WD→A）：直接切到目标方向，随后由
+                    // inertialization 接管姿态。按速率扫会依次经过 W/S 等中间方向，
+                    // 玩家看到的是“完整走了一圈八向动画”；这里只做一次换向过渡。
+                    LocomotionBlendAngle = targetAngle;
+                    LocomotionDirectionSnapped = true;
+                }
+                else
+                {
+                    // 小角度用小速率保持姿态平稳；45° 键位跳变仍按额外角度加速，
+                    // 让 8 段权重真正扫过相邻的原生方向，而不是整体 pose crossfade。
+                    constexpr float SmallAngle{0.2617993878F};  // 15°
+                    const float extraAngle{std::max(0.0F, std::fabs(targetDelta) - SmallAngle)};
+                    const float rate{std::min(Config.LocomotionBlend.MaxDirectionRateRadPerSec +
+                                                  (Config.LocomotionBlend.DirectionRateGain * extraAngle),
+                                              Config.LocomotionBlend.MaxDirectionRateLimitRadPerSec)};
+                    const float maxStep{rate * std::max(InQuery.DeltaSeconds, 0.0F)};
+                    LocomotionBlendAngle += (maxStep > 0.0F) ? std::clamp(targetDelta, -maxStep, maxStep) : targetDelta;
+                    LocomotionBlendAngle = std::remainder(LocomotionBlendAngle, TwoPi);
+                    if (LocomotionBlendAngle < 0.0F)
+                    {
+                        LocomotionBlendAngle += TwoPi;
+                    }
                 }
             }
         }
@@ -680,6 +697,8 @@ namespace Cbl::Anim
         BlendElapsedSeconds = 0.0F;
         Transition.Reset();
         BeginTransition = false;
+        SnapTransitionActive = false;
+        LocomotionDirectionSnapped = false;
         RequestSearch();
     }
 
@@ -698,6 +717,8 @@ namespace Cbl::Anim
         }
 
         Report = MotionReport{};
+        // 大角度直切只在本 tick 的连续方向层判定；上 tick 的值绝不能留到下一 tick。
+        LocomotionDirectionSnapped = false;
         const bool teleport{(InQuery.Flags & MotionQueryFlagTeleport) != 0U};
         const bool resetRequested{(InQuery.Flags & MotionQueryFlagReset) != 0U};
         if (teleport || resetRequested)
@@ -705,6 +726,7 @@ namespace Cbl::Anim
             Transition.Reset();
             BeginTransition = false;
             BlendActive = false;
+            SnapTransitionActive = false;
             BlendElapsedSeconds = 0.0F;
             FootLocks.Reset();
             Ledger.Reset();
@@ -860,6 +882,8 @@ namespace Cbl::Anim
                 BlendSourceAlpha = FrameAlpha;
                 BlendElapsedSeconds = 0.0F;
                 BlendActive = true;
+                // 搜索切换是普通换片段过渡，不继承上一个大角度直切的短时长。
+                SnapTransitionActive = false;
                 clipChanged = previousClip != Database.Frames[LastSearch.BestFrame].ClipIndex;
                 if (const Pose* latest{History.Latest()}; latest != nullptr)
                 {
@@ -946,6 +970,19 @@ namespace Cbl::Anim
             LocomotionBlendAngleValid = false;
         }
 
+        if (LocomotionDirectionSnapped)
+        {
+            // 方向已直切：用上一帧最终显示姿态作为 old pose 起一次短过渡，输出在切换
+            // 瞬间保持连续，但姿态不再经过中间的 8 向片段。
+            const Pose* latest{History.Latest()};
+            TransitionOldPose = (latest != nullptr) ? *latest : FinalPose;
+            BlendSourceFrameIndex = CurrentFrameIndex;
+            BlendSourceAlpha = FrameAlpha;
+            BlendActive = true;
+            BeginTransition = true;
+            SnapTransitionActive = true;
+        }
+
         // 查询姿态取“目标片段当前帧”的原始动画姿态，而不是 blending/foot lock 后的输出。
         // 否则脚锁会把脚速度改成 0，搜索又据此选帧，形成“锁脚→换帧→再锁脚”的反馈。
         QueryPose = WorkingPose;
@@ -963,7 +1000,15 @@ namespace Cbl::Anim
             const bool startInvolved{(sourceFrame != nullptr) && HasTag(sourceFrame->Tags, ClipTag::Idle) &&
                                      HasTag(frame->Tags, ClipTag::Walk)};
             InertializationConfig transitionConfig{Config.Inertialization};
-            if (turnInvolved)
+            if (SnapTransitionActive)
+            {
+                // 大角度换向用更短的过渡：0.35 s 的走路过渡会让 A→D 看起来像转了一圈。
+                transitionConfig.BlendDurationSeconds = Config.Inertialization.SnapBlendDurationSeconds;
+                transitionConfig.HalfLifeSeconds =
+                    std::min(transitionConfig.HalfLifeSeconds,
+                             std::max(0.02F, Config.Inertialization.SnapBlendDurationSeconds * 0.5F));
+            }
+            else if (turnInvolved)
             {
                 // Turn 的 root yaw 与片段时长绑定，过渡过长会让慢速转身在片段结束前
                 // 还没把身体送到目标角；普通移动才用更长的 0.3 s 衰减。
@@ -996,6 +1041,10 @@ namespace Cbl::Anim
                         Transition.Apply(WorkingPose);
                         transitionWeight = 1.0F;
                     }
+                    else
+                    {
+                        SnapTransitionActive = false;
+                    }
                 }
                 else
                 {
@@ -1003,6 +1052,7 @@ namespace Cbl::Anim
                     if (!Transition.IsActive())
                     {
                         BlendActive = false;
+                        SnapTransitionActive = false;
                         BlendElapsedSeconds = 0.0F;
                     }
                     else
@@ -1054,6 +1104,7 @@ namespace Cbl::Anim
         if (!BlendActive)
         {
             sourceFrame = nullptr;
+            SnapTransitionActive = false;
             blendWeight = 1.0F;
             transitionWeight = 0.0F;
         }
@@ -1357,6 +1408,7 @@ namespace Cbl::Anim
         writer.F32(BlendSourceAlpha);
         writer.F32(BlendElapsedSeconds);
         writer.Bool(BlendActive);
+        writer.Bool(SnapTransitionActive);
         writer.U32(LastSearch.BestFrame);
         writer.U32(LastSearch.PreviousFrame);
         writer.F32(LastSearch.BestCost);
@@ -1401,6 +1453,7 @@ namespace Cbl::Anim
         float blendSourceAlpha{0.0F};
         float blendElapsed{0.0F};
         bool blendActive{false};
+        bool snapTransitionActive{false};
         float locomotionBlendAngle{0.0F};
         bool locomotionBlendAngleValid{false};
         bool forceSwitch{false};
@@ -1411,12 +1464,13 @@ namespace Cbl::Anim
             !reader.U32(currentFrame) || !reader.U32(previousFrame) || !reader.F32(frameAlpha) ||
             !reader.F32(searchAccumulator) || !reader.U32(searchCooldown) || !reader.Bool(wasGrounded) ||
             !reader.Bool(transitionStarted) || !reader.U32(blendSourceFrame) || !reader.F32(blendSourceAlpha) ||
-            !reader.F32(blendElapsed) || !reader.Bool(blendActive) || !reader.U32(restoredSearch.BestFrame) ||
-            !reader.U32(restoredSearch.PreviousFrame) || !reader.F32(restoredSearch.BestCost) ||
-            !reader.F32(restoredSearch.CurrentCost) || !reader.F32(restoredSearch.RunnerUpCost) ||
-            !reader.U32(restoredSearch.EvaluatedFrames) || !reader.U32(restoredSearch.PrunedBlocks) ||
-            !reader.Bool(restoredSearch.Switched) || !reader.Bool(restoredSearch.NoCandidate) ||
-            !reader.F32(locomotionBlendAngle) || !reader.Bool(locomotionBlendAngleValid) || !reader.Bool(forceSwitch) ||
+            !reader.F32(blendElapsed) || !reader.Bool(blendActive) || !reader.Bool(snapTransitionActive) ||
+            !reader.U32(restoredSearch.BestFrame) || !reader.U32(restoredSearch.PreviousFrame) ||
+            !reader.F32(restoredSearch.BestCost) || !reader.F32(restoredSearch.CurrentCost) ||
+            !reader.F32(restoredSearch.RunnerUpCost) || !reader.U32(restoredSearch.EvaluatedFrames) ||
+            !reader.U32(restoredSearch.PrunedBlocks) || !reader.Bool(restoredSearch.Switched) ||
+            !reader.Bool(restoredSearch.NoCandidate) || !reader.F32(locomotionBlendAngle) ||
+            !reader.Bool(locomotionBlendAngleValid) || !reader.Bool(forceSwitch) ||
             (currentFrame >= Database.FrameCount()))
         {
             return false;
@@ -1444,6 +1498,7 @@ namespace Cbl::Anim
         BlendSourceAlpha = blendSourceAlpha;
         BlendElapsedSeconds = blendElapsed;
         BlendActive = blendActive && (blendSourceFrame < Database.FrameCount());
+        SnapTransitionActive = snapTransitionActive && BlendActive;
         LocomotionBlendAngle = locomotionBlendAngle;
         LocomotionBlendAngleValid = locomotionBlendAngleValid;
         ForceSwitch = forceSwitch;

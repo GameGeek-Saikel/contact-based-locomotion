@@ -323,6 +323,16 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
    死区（响应时间 0.18 s、死区 0.02 m/s），请求速度在内核档改为开环 `wish × GaitSpeed`；
    八向 `bodyStep` 全部归零、侧移稳定在 0.58 m/s。材质摩擦 A/B 需要步进力请求，探针把它
    设回 0（一 tick 追平），否则量到的是控制算法而不是 μ。
+11. **键位换向扫过整个 8 向周期**：A→D、W→S、WD→A 这类 ≥90° 换向，旧实现按 6.5 rad/s
+   把方向角扫过去，姿态会依次经过 W/S 等中间片段，玩家看到的是“完整走了一圈八向动画”。
+   `LocomotionBlendConfig.SnapAngleRadians` 在达到阈值时直接切到目标方向，并起一次短
+   inertialization（`SnapBlendDurationSeconds` 0.18 s）；45° 相邻方向仍走 Catmull-Rom。
+   `--input-buffer-probe`：A→D 的方向层单 tick 跳 3.14 rad、过渡 11 tick；WA→S 跳 2.36 rad。
+12. **键盘换向的松键噪声**：WA→S 常先松开 A（原始方向短暂变成 W），或全松开几帧再按 S；
+   旧实现把这些过渡帧当成真实方向，动画要么扫过 W，要么掉回 Idle。融合档新增局部方向
+   去抖：纯按下换向立即采纳（A→D、W→S 不延迟）；松键引起的候选方向需稳定 40 ms；全松后
+   保留 100 ms 的“土狼”方向。去抖在控制帧做，转视角不会延迟。`--input-buffer-probe`：
+   WA→S 的 W 过渡 0 次进入移动、全松 3 帧不掉 Idle、最终 S 误差 0。
 
 **残余（内容层）**：`--direction-probe` 的 `plantDrift`（一次接触最低鞋底点的净水平漂移）
 给出肉眼可见的滑步量：前向/斜向 0.02–0.04 m，**侧移 0.28–0.32 m**。侧移片段在落脚后的
@@ -332,7 +342,8 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 （或程序化侧移重制）或真正的 foot placement；这一点直接决定“所有非前进动画”的手感。
 身体速度的极限环、播放率纹波与膝极点抖动已在本轮修掉。
 
-门禁：`CBLDemoFusedDirectionProbe`（`--direction-probe --scene flat`）逐方向检查位移方向、
+门禁：`CBLDemoInputBufferProbe`（`--input-buffer-probe`）覆盖 A→D 直切换向与 WA→S 的松键
+噪声/土狼时间；`CBLDemoFusedDirectionProbe`（`--direction-probe --scene flat`）逐方向检查位移方向、
 支撑脚世界滑移、关节步长/加速度、片段切换/过渡、§13.6 比值与播放率对齐；实测八向
 `slip` 0.968–1.101（后退略高，其余 ≤1.0）、`slide` 均值 0.19–0.33 m/s、`jointStep` ≤ 0.074 m、
 `displayAccel` ≤ 217 m/s²。
@@ -353,7 +364,7 @@ Test/Animation/AnimationTests.cpp 覆盖数据库往返、InPlaceFacing/轨迹�
 ## 当前验证状态
 
 - `CBLAnimationTests`、`CBLDemo`（三种模式同一二进制）、`CBLAnimationBench` 均以 MSVC `/W4 /WX` 与 clang-cl 门禁构建通过。
-- 本轮重跑全量 CTest：584/584 通过；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
+- 本轮重跑全量 CTest：585/585 通过；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
   `CBLDemoFusedDirectionProbe` 覆盖八向滑移/膝抖，`CBLDemoFusedQuickStopProbe` 覆盖反向急停，
   `CBLDemoDirectionPredictionProbe` 覆盖 WASD 直线/转视角圆弧，`AnimationTrajectory.WasdChangeGoesStraightToWish` /
   `ViewTurnPredictionIsAnArc` 覆盖预测器本身。

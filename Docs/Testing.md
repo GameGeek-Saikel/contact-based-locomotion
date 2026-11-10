@@ -8,7 +8,7 @@ Cbl 与 Demo 的测试命令、目标与验收来源。
 Build\cbl.bat -Task test
 ~~~
 
-当前全量 584 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
+当前全量 585 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
 
 融合位移门禁：
 
@@ -62,6 +62,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLDemoFusedDirectionProbe` | `--direction-probe --scene flat`：W/A/S/D 与四个斜向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、片段切换/过渡、§13.6 比值与播放率对齐（“只有前进正常”的回归门禁） |
 | `CBLDemoFusedQuickStopProbe` | `--quick-stop-probe --scene flat`：A 走稳 → D，制动保持段内新方向速度为 0、方向层在刹停后才转；`--no-reverse-brake` 对照必须在旧动量大时转向 |
 | `CBLDemoDirectionPredictionProbe` | `--direction-prediction-probe --scene flat`：WASD 换向的预测为直线；按住方向转视角的预测按身体角速度弯成圆弧 |
+| `CBLDemoInputBufferProbe` | `--input-buffer-probe --scene flat`：WA→S 的 W 过渡不进入移动、全松 3 帧不掉 Idle、A→D 一次直切并起 0.18 s 过渡 |
 | `CBLAnimationLabMonkey` | 猴子测试（MM）：模拟 WASD/相机转向，校验 Idle、4 个 cardinal Walk、四种 Turn 与位移 |
 | `CBLAnimationLabMonkeyRootMotion` | 猴子测试（`--rm`）：根位移消费、RM Walk 与 Turn |
 | `CBLAnimationLabMonkeyCustomModel` | `--model UAL1.glb`：仍加载默认 UAL2 supplement |

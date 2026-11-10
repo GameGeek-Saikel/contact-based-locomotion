@@ -524,6 +524,8 @@ namespace Cbl::Anim
         float TurnBlendDurationSeconds{0.20F};
         /** 起步（Idle → Walk）过渡时长；时间过长会让身体先走、脚还停在 Idle 相位，表现为起步平移。 */
         float StartBlendDurationSeconds{0.18F};
+        /** 大角度换向（>= SnapAngleRadians）时直接切姿态的过渡时长；要短于普通移动过渡。 */
+        float SnapBlendDurationSeconds{0.18F};
     };
 
     /**
@@ -554,6 +556,14 @@ namespace Cbl::Anim
         float DirectionRateGain{2.5F};
         /** 方向跟随角速度上限；Lab 设为 10 rad/s，只约束大角度跳变。 */
         float MaxDirectionRateLimitRadPerSec{6.5F};
+        /**
+         * @brief 方向差达到该角度时不再按速率扫过 8 向周期，直接切到目标并起一次短过渡。
+         *
+         * A→D、W→S、WD→A 这类键位换向如果按速率扫，会依次经过 W/S 等中间方向，
+         * 玩家看到的是“完整走了一圈八向动画”。直接切姿态 + inertialization 才是
+         * 一次换向过渡。默认不开启（3.2 rad > π）；Lab 设为 90°。
+         */
+        float SnapAngleRadians{3.2F};
     };
 
     struct RuntimeConfig

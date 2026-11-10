@@ -285,6 +285,7 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--quick-stop-probe` | 反向急停：A 走稳 → D，检查制动保持段内不产生新方向速度、方向层在刹停后才转；`--no-reverse-brake` 跑对照 |
 | `--stride-authority` | A/B：位移速度由支撑脚步幅驱动（接触驱动）；默认输入意图驱动 |
 | `--no-reverse-brake` | 关闭反向输入的急停保持段（对照用） |
+| `--input-buffer-probe` | 输入缓冲：WA→S 的松键噪声（W 过渡）、全松土狼时间、A→D 的直接换向与方向层直切 |
 | `--no-contact-gating` / `--no-material-friction` / `--slip-governor` / `--foot-lock` | 融合档 A/B 开关 |
 | `--trace-contact` | 逐 tick 打印接触、牵引预算、请求/实际加速度、滑移与内核步耗时 |
 | `--model PATH` | 指定主 glTF/GLB 资产；默认 UAL1.glb，仍会合并默认 UAL2 supplement |
@@ -387,6 +388,7 @@ CTest 的动画子集用例都跑真实 `TickLab()`；融合位移另有
 - `CBLDemoFusedDirectionProbe`：融合档 `--direction-probe --scene flat`，八向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、切换/过渡、§13.6 比值与播放率对齐（“只有前进正常”的回归门禁）；
 - `CBLDemoFusedQuickStopProbe`：融合档 `--quick-stop-probe --scene flat`，A 走稳 → D；急停时方向层在速度 <0.25 m/s 后才开始转，关闭急停的对照在 >0.25 m/s 时就转向；
 - `CBLDemoDirectionPredictionProbe`：`--direction-prediction-probe --scene flat`，W 走稳后按 A 的预测方向跨距 <0.05 rad（直线换向）；按住 W 以 2 rad/s 转视角时跨距 >0.30 rad 且身体角速度 >0.25 rad/s（圆弧）；
+- `CBLDemoInputBufferProbe`：`--input-buffer-probe --scene flat`，WA→S 先松 A 的 W 过渡不得进入移动、最终 S 误差 <0.05 rad、方向层直切 >2.0 rad 且有过渡；全松 3 tick 不掉 Idle；A→D 直接对按单 tick 跳 3.14 rad、过渡 ~11 tick；
 - `CBLAnimationLabTurnProbe` / `CBLAnimationLabMovingTurnProbe` / `CBLAnimationLabReverseProbe` / `CBLAnimationLabSpin`：站立分层、移动转向、反向视角与腿部几何诊断；Spin 使用 `--spin --no-diagonal` 的 4-cardinal 基线；
 - `CBLAnimationLabCameraSpinProbe`：`--camera-spin-probe`，W/W+Shift + 连续 10 rad/s 转视角 0.5 s，检查 Walk/Run 的连续跟转（起步 ≤ 2 tick、角速度 > 3 rad/s、无反向步态；Run 还要求 body/velocity < 0.60 rad）与 `--camera-freeze` 冻结（走向不漂移）两种模式；
 - `CBLAnimationLabCameraFollowProbe`：`--camera-follow-probe`，模拟 0.18 m 台阶上下与 1.2 m 高台落差，断言相机注视点单 tick 位移 ≤0.07 m、0.5 s 残余误差达标、无过冲；
@@ -409,7 +411,7 @@ CTest 的动画子集用例都跑真实 `TickLab()`；融合位移另有
 - 连续方向探针：24 个角度（15° 步进）+ WD→WA 90° + W→S 135°，最大方向误差 < 0.17 rad、Walk 帧占比 > 95%、连续混合激活占比 > 90%、关节步长 < 0.12 m；当前实测误差 0.047、占比 1.000、步长 0.117 m；
 - 原生 8 向探针：8 个 45° 方向的实际片段必须逐一等于 `Walk_Fwd/Fwd_L/L/Bwd_L/Bwd/Bwd_R/R/Fwd_R_Loop`，当前 8/8；
 - 键盘对按探针：D 按住时按 A 的局部方向必须直接到 +45°（误差 < 0.20 rad）；W/S、A/D 快速来回时 Walk 占比 > 95%、连续混合占比 > 90%、clip 切换 ≤ 1、关节步长 < 0.12 m；当前 45.0°、1.000/1.000、0 次、0.106 m；
-- 键盘 8 向换键探针：W→WA→W→WD 窗口内 Walk/连续层占比均 > 99%、过渡重开 0 次、主片段切换 0 次，平滑方向与速度方向最大夹角 < 0.22 rad，WA/WD 局部方向误差 < 0.17 rad，关节步长 < 0.12 m；当前夹角 0.154 rad、步长 0.090 m、方向 45.0°/-45.0°；
+- 键盘 8 向换键探针：W→WA→W→WD 窗口内 Walk/连续层占比均 > 99%、过渡重开 0 次、主片段切换 0 次，平滑方向与速度方向最大夹角 < 0.22 rad，WA/WD 局部方向误差 < 0.17 rad，关节步长 < 0.12 m；当前融合档夹角 0.154 rad、步长 0.090 m、方向 45.0°/-45.0°。纯动画子集是裸输入诊断路径（不去抖），5.5 rad/s 时连续层姿态门禁会超，因此保持 4.5；
 - 地形（墙）：正面停在“墙面 − 0.30 m”（±0.06 m）、横向漂移 < 0.05 m、脚底无抬升，且动画必须回到 Idle；贴墙 W+D 的 X 停住、Z 滑行 > 2.5 m、速度 > 0.6 m/s；
 - 地形（台阶）：0.15 / 0.25 m 两级踩得上去（峰值 0.25 ± 0.02 m），0.45 m 一级停在“前脸 − 0.30 m”（±0.08 m）并回到地面；接地：支撑相残差超过 4 cm 的帧 ≤15%、最大悬空 ≤0.15 m、最大穿透 ≤0.15 m；可见高度连续（重基帧单 tick ≤0.06 m）；当前 bad=0.01、悬空 41 mm、穿透 140 mm；
 - 地形（楼梯）：峰值 1.08 ± 0.03 m、下行回到地面且走过整段楼梯（坡尾 + 0.3 m）、逐脚支撑高差 > 0.08 m、单 tick 抬升 ≤ 0.20 m（不瞬移）；接地与台阶同一组门禁，另加单脚抬脚 ≤0.25 m、支撑脚抬升 ≤0.25 m、显示姿态最弯腿伸直比 ≥0.60（不折膝）；当前 bad=0.03、悬空 87 mm、穿透 108 mm、重基帧可见位移 4 mm、legRatio 0.67；

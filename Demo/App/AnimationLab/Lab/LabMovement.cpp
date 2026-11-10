@@ -624,6 +624,92 @@ namespace Cbl::Demo::AnimationLab
         }
 
         /**
+         * @brief 把键盘的数字方向去抖成干净局部方向（控制帧：x = 右，y = 前）。
+         *
+         * 只有在**松键**引起方向变化时才需要等待稳定：WA→S 常先松开 A（原始方向短暂
+         * 变成 W），或全松开一帧再按 S。不足 c InputSettleSeconds 的中间方向不进入
+         * 移动/动画；直接按下新方向（A→D、W→S）立即采纳，不会丢失有效操作。全松后
+         * 继续沿用上一条方向 c InputReleaseGraceSeconds，避免松开按键的过渡帧把
+         * Walk 打断成 Idle。
+         *
+         * @param InRawDir 本 tick 的原始局部单位方向（无按键时为零）。
+         * @param InRawActive 本 tick 是否有方向键/摇杆输入。
+         * @param InPressedKey 本 tick 是否有方向键按下沿。
+         * @param InReleasedKey 本 tick 是否有方向键松开沿。
+         * @return 本 tick 应使用的干净局部方向。
+         */
+        [[nodiscard]] glm::vec2 FilterKeyboardInput(LabMoveState& InOutState,
+                                                    const LabMoveConfig& InConfig,
+                                                    float InDeltaSeconds,
+                                                    const glm::vec2& InRawDir,
+                                                    bool InRawActive,
+                                                    bool InPressedKey,
+                                                    bool InReleasedKey) noexcept
+        {
+            if (!InRawActive)
+            {
+                InOutState.PendingSeconds = 0.0F;
+                if (!InOutState.CleanInputValid)
+                {
+                    return glm::vec2{0.0F, 0.0F};
+                }
+                InOutState.InputReleaseSeconds += InDeltaSeconds;
+                if (InOutState.InputReleaseSeconds >= InConfig.InputReleaseGraceSeconds)
+                {
+                    InOutState.CleanInputValid = false;
+                    InOutState.CleanInput = glm::vec2{0.0F, 0.0F};
+                }
+                return InOutState.CleanInput;
+            }
+
+            InOutState.InputReleaseSeconds = 0.0F;
+            if (!InOutState.CleanInputValid)
+            {
+                InOutState.CleanInput = InRawDir;
+                InOutState.CleanInputValid = true;
+                InOutState.PendingSeconds = 0.0F;
+                return InOutState.CleanInput;
+            }
+            if (glm::dot(InRawDir, InOutState.CleanInput) > 0.999F)
+            {
+                // 同一方向：直接确认（转视角时局部方向本来就不变）。
+                InOutState.CleanInput = InRawDir;
+                InOutState.PendingSeconds = 0.0F;
+                return InOutState.CleanInput;
+            }
+            if (InPressedKey)
+            {
+                // 纯按下换向：这是玩家的明确操作（A→D、WA→S 直接按 S），立即采纳。
+                InOutState.CleanInput = InRawDir;
+                InOutState.CleanInputValid = true;
+                InOutState.PendingSeconds = 0.0F;
+                return InOutState.CleanInput;
+            }
+
+            // 松键引起的过渡方向：先压住，稳定 c InputSettleSeconds 后才采纳。
+            if (glm::dot(InRawDir, InOutState.PendingInput) > 0.999F)
+            {
+                InOutState.PendingSeconds += InDeltaSeconds;
+            }
+            else
+            {
+                InOutState.PendingInput = InRawDir;
+                InOutState.PendingSeconds = 0.0F;
+            }
+            if (InReleasedKey)
+            {
+                // 松开沿这一 tick 的原始方向只是过渡态，不计入稳定时长。
+                InOutState.PendingSeconds = 0.0F;
+            }
+            if (InOutState.PendingSeconds >= InConfig.InputSettleSeconds)
+            {
+                InOutState.CleanInput = InRawDir;
+                InOutState.PendingSeconds = 0.0F;
+            }
+            return InOutState.CleanInput;
+        }
+
+        /**
          * @brief 采样输入并解出本 tick 的移动请求。
          *
          * 只写输入边沿状态、冲刺意图与 @c DesiredVelocity；不移动位置、不改速度。
@@ -676,6 +762,10 @@ namespace Cbl::Demo::AnimationLab
                                               : ((keyW ? 1.0F : 0.0F) - (keyS ? 1.0F : 0.0F))};
             float rightInput{(keyA && keyD) ? static_cast<float>(InOutState.LateralKey)
                                             : ((keyD ? 1.0F : 0.0F) - (keyA ? 1.0F : 0.0F))};
+            const bool pressedKey{(!InOutState.PrevW && keyW) || (!InOutState.PrevA && keyA) ||
+                                  (!InOutState.PrevS && keyS) || (!InOutState.PrevD && keyD)};
+            const bool releasedKey{(InOutState.PrevW && !keyW) || (InOutState.PrevA && !keyA) ||
+                                   (InOutState.PrevS && !keyS) || (InOutState.PrevD && !keyD)};
             InOutState.PrevW = keyW;
             InOutState.PrevA = keyA;
             InOutState.PrevS = keyS;
@@ -691,13 +781,64 @@ namespace Cbl::Demo::AnimationLab
             const Math::Vec3 cameraForward{std::sin(InOutState.ControlYaw), 0.0F, std::cos(InOutState.ControlYaw)};
             const Math::Vec3 cameraRight{-std::cos(InOutState.ControlYaw), 0.0F, std::sin(InOutState.ControlYaw)};
 
-            Math::Vec3 wish{(cameraForward * forwardInput) + (cameraRight * rightInput)};
-            if (glm::length(wish) > 1.0F)
+            // 键盘数字输入的局部方向：去抖在控制帧做，转视角不会改变它，因此镜头
+            // 跟随不会被当成噪声延迟；只有按键沿会进入去抖逻辑。
+            const float rawAxisLength{std::sqrt((forwardInput * forwardInput) + (rightInput * rightInput))};
+            // 局部方向约定：x = 右（rightInput），y = 前（forwardInput）；重建世界 wish 时
+            // 顺序必须是 cameraForward * y + cameraRight * x。
+            const glm::vec2 rawLocal{rawAxisLength > 1.0e-4F
+                                         ? glm::vec2{rightInput / rawAxisLength, forwardInput / rawAxisLength}
+                                         : glm::vec2{0.0F, 0.0F}};
+            glm::vec2 cleanLocal{0.0F, 0.0F};
+            bool wantsMove{false};
+            Math::Vec3 wish{};
+            if (InOutState.AnalogValid)
             {
-                wish = Math::SafeNormalize(wish);
+                // 摇杆是连续量，直接跟随；同时把去抖状态对齐，切回键盘时不会用到旧方向。
+                cleanLocal = rawLocal;
+                InOutState.CleanInput = rawLocal;
+                InOutState.CleanInputValid = rawAxisLength > 1.0e-4F;
+                InOutState.PendingSeconds = 0.0F;
+                InOutState.InputReleaseSeconds = 0.0F;
+                wantsMove = InOutState.CleanInputValid;
+                wish = (cameraForward * forwardInput) + (cameraRight * rightInput);
+                if (glm::length(wish) > 1.0F)
+                {
+                    wish = Math::SafeNormalize(wish);
+                }
+            }
+            else if (InKernelMode)
+            {
+                // WA→S 常先松 A（原始方向短暂变成 W）或全松一帧再按 S：松键引起的
+                // 中间方向要等 40 ms 稳定才采纳；直接按下新方向（A→D、W→S）立即采纳。
+                // 全松后保留 100 ms 的“土狼”方向，避免过渡帧把 Walk 打断成 Idle。
+                cleanLocal = FilterKeyboardInput(
+                    InOutState, InConfig, InDeltaSeconds, rawLocal, rawAxisLength > 1.0e-4F, pressedKey, releasedKey);
+                wantsMove =
+                    InOutState.CleanInputValid && ((std::fabs(cleanLocal.x) + std::fabs(cleanLocal.y)) > 1.0e-4F);
+                wish = (cameraForward * cleanLocal.y) + (cameraRight * cleanLocal.x);
+                if (glm::length(wish) > 1.0F)
+                {
+                    wish = Math::SafeNormalize(wish);
+                }
+            }
+            else
+            {
+                // 纯动画子集是裸输入诊断路径：不去抖，保持原先逐 tick 的键盘响应，
+                // 便于复现动画问题；融合档（实际 Demo）才走输入缓冲。
+                cleanLocal = rawLocal;
+                InOutState.CleanInput = rawLocal;
+                InOutState.CleanInputValid = rawAxisLength > 1.0e-4F;
+                InOutState.PendingSeconds = 0.0F;
+                InOutState.InputReleaseSeconds = 0.0F;
+                wantsMove = rawAxisLength > 1.0e-4F;
+                wish = (cameraForward * forwardInput) + (cameraRight * rightInput);
+                if (glm::length(wish) > 1.0F)
+                {
+                    wish = Math::SafeNormalize(wish);
+                }
             }
 
-            const bool wantsMove{(std::fabs(forwardInput) + std::fabs(rightInput)) > 0.0F};
             InOutState.HasMoveInput = wantsMove;
             const float currentSpeed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
 

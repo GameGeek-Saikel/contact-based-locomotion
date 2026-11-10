@@ -46,6 +46,8 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunQuickStopProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     /** 变向预测：WASD 换向为直线，按住方向转视角为圆弧。 */
     [[nodiscard]] bool RunDirectionPredictionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 输入缓冲：WA→S 松键噪声、全松土狼时间与 A→D 直切过渡。 */
+    [[nodiscard]] bool RunInputBufferProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
 
     [[nodiscard]] bool RunHeadless(LabApp& InOutApp, const Options& InOptions) noexcept;
 

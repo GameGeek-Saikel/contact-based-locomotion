@@ -128,6 +128,9 @@ namespace Cbl::Demo::AnimationLab
         // 起步 Idle→Walk 用更短的过渡：300 ms 时身体已经加速而脚还在 Idle 相位，
         // 会看到明显的前移。0.18 s 让脚在新相位上的时间提前。
         config.Inertialization.StartBlendDurationSeconds = 0.18F;
+        // A→D / W→S / WD→A 这类 >=90° 的键位换向不再按 6.5 rad/s 扫过整个 8 向周期，
+        // 直接切到目标方向并用 0.18 s 过渡；45° 的相邻方向仍走连续混合。
+        config.Inertialization.SnapBlendDurationSeconds = 0.18F;
         // 目标片段全速播放，切换瞬间的姿态差作为衰减偏移叠加；不再把两个片段同时
         // 推进后按权重混合（后者会让目标速度在过渡里从 0 拉到 1，看起来忽快忽慢）。
         config.UseInertialization = InApp.Settings.Inertialization;
@@ -219,6 +222,8 @@ namespace Cbl::Demo::AnimationLab
             OutConfig.MaxDirectionRateRadPerSec = InOutApp.Settings.ContactLocomotion ? 6.5F : 4.5F;
             OutConfig.DirectionRateGain = InOutApp.Settings.ContactLocomotion ? 0.5F : 0.0F;
             OutConfig.MaxDirectionRateLimitRadPerSec = 10.0F;
+            // >=90° 的键位换向直接切目标方向 + 一次短过渡；45° 相邻方向仍走连续混合。
+            OutConfig.SnapAngleRadians = 1.5707964F;
             for (std::size_t index{0U}; index < InNames.size(); ++index)
             {
                 std::uint32_t clipIndex{0U};

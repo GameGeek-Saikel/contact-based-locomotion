@@ -191,6 +191,8 @@ namespace Cbl::Demo::AnimationLab
         bool QuickStopProbe{false};
         /** 变向预测探针：WASD 直线换向 vs 按住方向转视角的圆弧预测。 */
         bool DirectionPredictionProbe{false};
+        /** 输入缓冲探针：WA→S 的松键噪声、土狼时间与 A→D 的直切过渡。 */
+        bool InputBufferProbe{false};
         /** 绘制脚底/目标/坡面法线。 */
         bool DrawFootGrounding{false};
         /** 用录制逐 tick 驱动视觉循环（可截图/录像），用于复现报告里的画面。 */
@@ -349,6 +351,15 @@ namespace Cbl::Demo::AnimationLab
         /** 急停保持段的减速度，单位 m/s²；高于行走减速，保证“后摇”短。 */
         float BrakeDecelerationMps2{14.0F};
         /**
+         * @brief 数字方向在“松键”过渡后要稳定多久才被采纳（去抖），单位 s。
+         *
+         * WA→S 常先松开 A（原始方向短暂变成 W），或全松一帧再按 S；不足该时长的
+         * 中间方向不进入移动/动画，玩家按住的新方向仍会正常生效。
+         */
+        float InputSettleSeconds{0.04F};
+        /** 所有方向键松开后继续沿用上一条干净方向的土狼时间，单位 s。 */
+        float InputReleaseGraceSeconds{0.10F};
+        /**
          * @brief 内核速度伺服的比例响应时间，单位 s；0 表示“一 tick 追平”（bang-bang）。
          *
          * 比例项让推力在目标速度附近衰减，避免接触摩擦叠加后的 2 tick 极限环（侧移实测
@@ -496,6 +507,19 @@ namespace Cbl::Demo::AnimationLab
         /** 上一 tick 的输入 wish（单位、水平），用于识别反向；无输入时无效。 */
         Math::Vec3 PreviousWish{0.0F, 0.0F, 0.0F};
         bool PreviousWishValid{false};
+        /**
+         * @brief 数字输入去抖后的**干净局部方向**（控制帧：x = 右，y = 前），单位向量。
+         *
+         * 去抖在控制帧做，不在世界方向做：转视角时局部方向不变，镜头跟随不会被
+         * 当成输入噪声延迟；只有按键的松开/按下才进入去抖逻辑。
+         */
+        glm::vec2 CleanInput{0.0F, 0.0F};
+        bool CleanInputValid{false};
+        /** 松键后等待稳定的候选局部方向与已持续时长。 */
+        glm::vec2 PendingInput{0.0F, 0.0F};
+        float PendingSeconds{0.0F};
+        /** 全松后的土狼计时；期间沿用上一条干净方向，避免过渡帧把 Walk 打断成 Idle。 */
+        float InputReleaseSeconds{0.0F};
 
         /** 相反键同时按住时以最后按下的键为准（键盘不能像摇杆一样自然过零）。 */
         bool PrevW{false};

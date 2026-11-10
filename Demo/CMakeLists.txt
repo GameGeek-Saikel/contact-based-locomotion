@@ -375,6 +375,12 @@ endif()
             COMMAND CBLDemo --scene flat --direction-prediction-probe)
         set_tests_properties(CBLDemoDirectionPredictionProbe PROPERTIES LABELS "demo;contact;animation")
 
+        # 输入缓冲：WA→S 的松键过渡不许进入移动/动画，全松 3 帧不掉 Idle，
+        # A→D 直接对按要一次直切并起过渡。
+        add_test(NAME CBLDemoInputBufferProbe
+            COMMAND CBLDemo --scene flat --input-buffer-probe)
+        set_tests_properties(CBLDemoInputBufferProbe PROPERTIES LABELS "demo;contact;animation")
+
         # 原生 8 向基线：不加连续层时，8 个方向必须分别选中 8 个 authored Walk 片段。
         add_test(NAME CBLAnimationLabNative8Probe
             COMMAND CBLDemo --mode animation --native-8-probe)
