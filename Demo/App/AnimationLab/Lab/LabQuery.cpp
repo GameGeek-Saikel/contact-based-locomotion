@@ -268,6 +268,14 @@ namespace Cbl::Demo::AnimationLab
         // 侧移实测身体速度在 0.54–0.63 m/s 之间跳，直接拿它算播放率会让腿的步频
         // 跟着接触抖。搜索/方向混合仍用 Velocity。
         OutQuery.PlaybackSpeedMps = InApp.Movement.GaitSpeed;
+        // 连续方向层跟**输入意图**而不是身体动量：WASD 反向/侧移时姿态立即转向，
+        // 身体仍由内核按物理加速。没有输入时留零，退回身体速度/轨迹方向。
+        const Math::Vec3 wishVelocity{InApp.Movement.DesiredVelocity};
+        const float wishSpeed{glm::length(Math::Vec3{wishVelocity.x, 0.0F, wishVelocity.z})};
+        if ((wishSpeed > 1.0e-3F) && InApp.Movement.HasMoveInput)
+        {
+            OutQuery.SteeringDirection = Anim::Vec3{wishVelocity.x / wishSpeed, 0.0F, wishVelocity.z / wishSpeed};
+        }
 
         const float horizontalSpeed{glm::length(Math::Vec3{queryVelocity.x, 0.0F, queryVelocity.z})};
         const LabSprintState& sprint{InApp.Movement.Sprint};

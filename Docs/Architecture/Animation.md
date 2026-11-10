@@ -216,7 +216,8 @@ p_i = f_i + h_embed * u + l_i * n_i
 会被高估；播放率对齐又只在 `GaitTarget > 0.8` 启用且下界锁死 1.0，侧移/斜向拿不到修正，
 表现就是“只有前进正常”。现在对齐覆盖所有步态（0.80–1.35、支撑脚最大速度、3/s 低通），
 距离匹配钳位作用在**最终**播放率上，播放速度源改用独立积分的 `GaitSpeed`，连续方向层
-报告混合后的脚相位；`--direction-probe`（`CBLDemoFusedDirectionProbe`）是这条路径的
+报告混合后的脚相位；方向层跟随输入的 `SteeringDirection`（不等身体动量），>90° 反向先
+急停 0.10 s 再转向；`--direction-probe`（`CBLDemoFusedDirectionProbe`）是这条路径的
 回归门禁，并输出 `plantDrift`（一次接触最低鞋底点的净漂移）区分“整段步态速度误差”与
 “片段自带的落脚拖拽”。
 

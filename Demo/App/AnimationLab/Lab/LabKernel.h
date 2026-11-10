@@ -82,6 +82,14 @@ namespace Cbl::Demo::AnimationLab
         float ContactToleranceMeters{0.025F};
         /** 逐 tick 打印接触/牵引/滑移读数。 */
         bool TraceContact{false};
+        /**
+         * @brief 位移速度由支撑脚的实际步幅驱动，而不是输入意图。
+         *
+         * CBL §1/§9 的接触驱动位移：鞋底在模型空间向后走多少，身体就向前走多少；
+         * 没有支撑脚（腾空）时只保留惯性。开启后 §13.6 的滑移分母与位移同源，
+         * 支撑脚不会因为“身体按输入走、动画按片段走”而被拖出滑步。
+         */
+        bool StrideAuthority{false};
     };
 
     /** 一只脚在某一帧的接地读数；由内核支撑表与接触预算合并而成。 */
@@ -139,6 +147,8 @@ namespace Cbl::Demo::AnimationLab
         float SlipSpeedMps{0.0F};
         /** 漂移速度 ÷ 身体水平速度；0 表示完全锁死。 */
         float SlipRatio{0.0F};
+        /** 本 tick 该腿的净推进力（N），各腿之和就是身体推进力。 */
+        float BodyForceNewtons{0.0F};
     };
 
     /** 融合位移层的全部运行期状态；值语义，可整块快照。 */

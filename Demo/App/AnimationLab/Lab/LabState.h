@@ -97,6 +97,8 @@ namespace Cbl::Demo::AnimationLab
          * 种植脚速度 3 m/s）。保留开关只为 A/B。
          */
         bool FootLock{false};
+        /** 反向输入急停（A→D 等 >90° 换向先制动再加速）；探针可 A/B。 */
+        bool ReverseBrake{true};
         /** --camera-freeze：相机快转时冻结控制帧（检查模式）。 */
         bool CameraFreeze{false};
         /** --move-turn-rate / --fast-turn-rate 的覆盖值；0 表示用默认分档。 */
@@ -181,6 +183,12 @@ namespace Cbl::Demo::AnimationLab
         bool ContactProbe{false};
         /** 方向性融合位移探针：逐方向比较支撑脚滑移与姿态抖动。 */
         bool DirectionProbe{false};
+        /** 融合档 A/B：位移速度由支撑脚步幅驱动（接触驱动），而不是输入意图。 */
+        bool StrideAuthority{false};
+        /** 反向输入的急停 A/B：关闭后新方向推进会立刻抵消制动。 */
+        bool ReverseBrake{true};
+        /** 反向急停探针：A 走稳 → D，检查制动期间不产生新方向速度。 */
+        bool QuickStopProbe{false};
         /** 绘制脚底/目标/坡面法线。 */
         bool DrawFootGrounding{false};
         /** 用录制逐 tick 驱动视觉循环（可截图/录像），用于复现报告里的画面。 */
@@ -332,6 +340,12 @@ namespace Cbl::Demo::AnimationLab
         float RunMaxTurnRateRadPerSec{9.0F};
         float AccelerationMps2{6.0F};
         float DecelerationMps2{8.0F};
+        /** 反向输入（>90°）的急停保持时间，单位 s；0 关闭。 */
+        float ReverseBrakeSeconds{0.10F};
+        /** 反向判定：新 wish 与上一 tick wish 的点积低于它（-0.2 ≈ 101°）。 */
+        float ReverseBrakeCosine{-0.2F};
+        /** 急停保持段的减速度，单位 m/s²；高于行走减速，保证“后摇”短。 */
+        float BrakeDecelerationMps2{14.0F};
         /**
          * @brief 内核速度伺服的比例响应时间，单位 s；0 表示“一 tick 追平”（bang-bang）。
          *
@@ -400,6 +414,8 @@ namespace Cbl::Demo::AnimationLab
         bool RootMotionDriven{false};
         /** 宿主侧保守脚部修正；默认开启，平地无穿透时不做任何 IK。 */
         bool EnableFootGrounding{true};
+        /** 反向输入急停（A→D 等 >90° 换向先制动再加速）；探针可 A/B。 */
+        bool ReverseBrake{true};
     };
 
     struct LabMoveState
@@ -468,6 +484,16 @@ namespace Cbl::Demo::AnimationLab
         Math::Vec3 RequestedVelocity{0.0F, 0.0F, 0.0F};
         /** 本 tick 是否有 WASD 输入；用于区分“站立转身”和“移动中转向”。 */
         bool HasMoveInput{false};
+        /**
+         * @brief 反向输入的急停保持时间，单位 s；>0 时只制动，不接受新方向的推进。
+         *
+         * A→D 这类 >90° 的换向先按 c BrakeDecelerationMps2 把身体刹停，再进新方向；
+         * 否则内核的推进向量会立刻指向新方向，把制动冲量反冲掉（“后摇被吃掉”）。
+         */
+        float BrakeHoldSeconds{0.0F};
+        /** 上一 tick 的输入 wish（单位、水平），用于识别反向；无输入时无效。 */
+        Math::Vec3 PreviousWish{0.0F, 0.0F, 0.0F};
+        bool PreviousWishValid{false};
 
         /** 相反键同时按住时以最后按下的键为准（键盘不能像摇杆一样自然过零）。 */
         bool PrevW{false};

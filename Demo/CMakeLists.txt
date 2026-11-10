@@ -364,6 +364,12 @@ endif()
             COMMAND CBLDemo --scene flat --direction-probe)
         set_tests_properties(CBLDemoFusedDirectionProbe PROPERTIES LABELS "demo;contact;animation")
 
+        # 反向急停：A 走稳 → D，制动期间不得出现新方向速度；关闭急停的对照必须在
+        # 身体还带旧动量时就转向（证明旧的“后摇被发力反冲”确实存在）。
+        add_test(NAME CBLDemoFusedQuickStopProbe
+            COMMAND CBLDemo --scene flat --quick-stop-probe)
+        set_tests_properties(CBLDemoFusedQuickStopProbe PROPERTIES LABELS "demo;contact;animation")
+
         # 原生 8 向基线：不加连续层时，8 个方向必须分别选中 8 个 authored Walk 片段。
         add_test(NAME CBLAnimationLabNative8Probe
             COMMAND CBLDemo --mode animation --native-8-probe)

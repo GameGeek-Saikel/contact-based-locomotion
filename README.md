@@ -189,12 +189,12 @@ Full documentation index: [Docs/README.md](Docs/README.md).
 ## Testing
 
 ~~~cmd
-Build\cbl.bat -Task test            # 580 tests
+Build\cbl.bat -Task test            # 581 tests
 Build\cbl.bat -Task gate            # clang-cl strict warnings
 Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 baseline
 ~~~
 
-The fused displacement gates are `CBLDemoContactProbe` (flat, gating + slip), `CBLDemoContactProbeCourse` (course terrain), and `CBLDemoFusedDirectionProbe` (`--direction-probe`: per-direction slip, pose jitter, playback alignment). Suite list, acceptance matrix, and measured results: [Docs/Testing.md](Docs/Testing.md).
+The fused displacement gates are `CBLDemoContactProbe` (flat, gating + slip), `CBLDemoContactProbeCourse` (course terrain), `CBLDemoFusedDirectionProbe` (`--direction-probe`: per-direction slip, pose jitter, playback alignment), and `CBLDemoFusedQuickStopProbe` (`--quick-stop-probe`: reverse-input brake before turning). Suite list, acceptance matrix, and measured results: [Docs/Testing.md](Docs/Testing.md).
 
 ## License
 

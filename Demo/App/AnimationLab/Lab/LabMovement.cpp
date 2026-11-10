@@ -701,12 +701,33 @@ namespace Cbl::Demo::AnimationLab
             InOutState.HasMoveInput = wantsMove;
             const float currentSpeed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
 
+            // 反向输入的急停：新 wish 与上一 tick 的 wish 反向（>90°）且还在动，就先刹车
+            // 一段时间，期间请求速度为 0。否则新方向的推进会在同一 tick 与旧动量对消，
+            // 制动“后摇”被发力反冲掉，手感粘滞。
+            InOutState.BrakeHoldSeconds = std::max(0.0F, InOutState.BrakeHoldSeconds - InDeltaSeconds);
+            const float wishLength{glm::length(wish)};
+            if (wantsMove && (wishLength > 1.0e-4F))
+            {
+                const Math::Vec3 unitWish{wish / wishLength};
+                const bool reversing{InOutState.PreviousWishValid &&
+                                     (glm::dot(unitWish, InOutState.PreviousWish) < InConfig.ReverseBrakeCosine)};
+                if ((InConfig.ReverseBrakeSeconds > 0.0F) && reversing && (currentSpeed > 0.25F) &&
+                    (InOutState.BrakeHoldSeconds <= 0.0F))
+                {
+                    InOutState.BrakeHoldSeconds = InConfig.ReverseBrakeSeconds;
+                }
+                InOutState.PreviousWish = unitWish;
+                InOutState.PreviousWishValid = true;
+            }
+            const bool braking{InOutState.BrakeHoldSeconds > 0.0F};
+
             // 输入沿只决定“进入/退出哪个冲刺阶段”；Enter→Loop / Exit→None 由动画播放
             // 进度在 AdvanceSprintPhaseFromAnimation() 中推进，避免阶段时长与 10 Hz 搜索、
             // 距离匹配播放率脱节。
-            UpdateSprintIntent(InOutState, InConfig, sprintHeld, wantsMove, currentSpeed);
+            // 急停期间视为松开移动输入：冲刺状态机退出，避免边刹车边保持 Run 片段。
+            UpdateSprintIntent(InOutState, InConfig, sprintHeld, wantsMove && !braking, currentSpeed);
             const LabSprintState& sprint{InOutState.Sprint};
-            const bool sprintActive{sprint.Active()};
+            const bool sprintActive{sprint.Active() && !braking};
 
             // 每个动作的目标速度来自该方向片段的实测步幅；侧移不再借用正向的 1.1 m/s。
             const float walkSpeed{DirectionalSpeed(InConfig.WalkSpeeds, wish, InOutState.Yaw, InConfig.MaxSpeedMps)};
@@ -760,6 +781,13 @@ namespace Cbl::Demo::AnimationLab
                 rate = decelerating ? InConfig.SprintDecelerationMps2
                                     : (wantsMove ? InConfig.AccelerationMps2 : InConfig.DecelerationMps2);
             }
+            if (braking)
+            {
+                // 制动力优先：目标速度归零，用更高的减速度把旧动量刹掉；新方向在本段
+                // 不产生推进，制动完成后再按输入加速。
+                targetSpeed = 0.0F;
+                rate = std::max(InConfig.BrakeDecelerationMps2, InConfig.DecelerationMps2);
+            }
             targetSpeed *= std::clamp(InSpeedScale, 0.0F, 1.0F);
             InOutState.RequestRateMps2 = rate;
             request.WantsMove = wantsMove;
@@ -772,8 +800,8 @@ namespace Cbl::Demo::AnimationLab
 
             // 动画侧的请求与 AnimLab 完全一致：同样的 8 向 wish、速度转向/冲刺转向、
             // 加减速包络；融合档只是把“谁来积分位移”换成内核，不另写一套请求。
-            InOutState.DesiredVelocity = wish * targetSpeed;
-            const bool sprintSteering{sprintActive && wantsMove && (currentSpeed > 0.05F)};
+            InOutState.DesiredVelocity = braking ? Math::Vec3{0.0F, 0.0F, 0.0F} : wish * targetSpeed;
+            const bool sprintSteering{sprintActive && wantsMove && !braking && (currentSpeed > 0.05F)};
             if (sprintSteering)
             {
                 // 用目标转弯半径把速度换算成角速度：2.8 m/s 时约 8 rad/s（R≈0.35 m），
@@ -801,6 +829,10 @@ namespace Cbl::Demo::AnimationLab
             {
                 request.DesiredVelocity =
                     MoveTowards(InOutState.Velocity, InOutState.DesiredVelocity, rate * InDeltaSeconds);
+            }
+            if (braking)
+            {
+                request.DesiredVelocity = Math::Vec3{0.0F, 0.0F, 0.0F};
             }
             request.DesiredVelocity.y = 0.0F;
             // 请求速度（含冲刺转向）单独回写：内核读它作为支撑脚表面速度，

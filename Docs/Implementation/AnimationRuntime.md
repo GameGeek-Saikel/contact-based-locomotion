@@ -305,7 +305,19 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 6. **播放率跟随内核身体速度**：融合档的身体速度由接触冲量/摩擦积分，逐 tick 有接触纹波
    （侧移实测 0.54–0.63 m/s）。旧实现拿它算距离匹配，腿的步频跟着接触抖。`MotionQuery`
    新增 `PlaybackSpeedMps`，宿主填独立积分的 `GaitSpeed`；搜索/方向混合仍读 `Velocity`。
-7. **内核速度伺服是 bang-bang**：请求加速度取 `速度误差 / dt` 再被档位上限截断，误差再小也
+7. **换向响应跟身体动量**：连续方向层默认读身体速度；融合档的身体速度要先把旧动量
+   刹掉才转，WASD 反向/侧移的手感“粘滞”。`MotionQuery.SteeringDirection` 让方向层直接
+   跟随输入意图（宿主填 wish），身体仍按物理加速；180° 反向由急停保持段先刹停，方向层
+   在停止后才切换（`--quick-stop-probe`：方向层开始转时的速度 0.29 → 0.11 m/s）。
+8. **反向输入的制动被推力抵消**：旧实现把新 wish 直接作为请求速度，推进与制动同一 tick
+   作用，后摇被反冲掉。新增 `ReverseBrakeSeconds`（0.10 s）：A→D 这类 >90° 换向先按
+   `BrakeDecelerationMps2` 刹停，保持段内请求速度为 0；`--no-reverse-brake` 可 A/B。
+9. **腾空段被算进 §13.6**：跑步有腾空；旧累计口径把腾空的身体位移除以 0 动画行程，比值
+   跳到 1.5–2.2（看起来像滑步）。现在只在有支撑脚的 tick 累计分子/分母；286 个腾空帧的
+   比值上限从 2.2 收到 1.0。`LabFootContact.BodyForceNewtons` 暴露每条腿的净推进力，
+   各腿之和 = 身体推进；`--stride-authority` 可切到支撑脚步幅驱动位移（A/B，默认关：
+   侧移片段两脚行程本身不对称，步幅驱动会把身体速度拉成 0.53–0.60）。
+10. **内核速度伺服是 bang-bang**：请求加速度取 `速度误差 / dt` 再被档位上限截断，误差再小也
    顶着上限推/刹；接触摩擦再叠加一次，侧移形成 2 tick 极限环——身体速度 0.55↔0.62 m/s 每帧
    交替（`--direction-probe` 的 `bodyStep` 等于整个速度差、`range` 只有 9 cm）。改为比例 +
    死区（响应时间 0.18 s、死区 0.02 m/s），请求速度在内核档改为开环 `wish × GaitSpeed`；
@@ -341,8 +353,8 @@ Test/Animation/AnimationTests.cpp 覆盖数据库往返、InPlaceFacing/轨迹�
 ## 当前验证状态
 
 - `CBLAnimationTests`、`CBLDemo`（三种模式同一二进制）、`CBLAnimationBench` 均以 MSVC `/W4 /WX` 与 clang-cl 门禁构建通过。
-- 本轮重跑全量 CTest：580/580 通过；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
-  `CBLDemoFusedDirectionProbe` 覆盖八向滑移/膝抖。
+- 本轮重跑全量 CTest：581/581 通过；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
+  `CBLDemoFusedDirectionProbe` 覆盖八向滑移/膝抖，`CBLDemoFusedQuickStopProbe` 覆盖反向急停。
 - AnimationTests 与 CouplingBridgeTest 共 23 项通过（新增「空片段被跳过时其余片段仍可寻址」）；新增 crossfade 端点、轨迹朝向、原地脚特征、脚锁世界锚点、foot lock 不改变搜索选帧、账本低通不累加等回归。
 - `CBLAnimationBench`：合成 DB 222 帧构建约 0.65 ms、AABB 搜索约 8.6 µs、单 tick 约 9.8 µs；3552 帧大库搜索约 67 µs、单 tick 约 105 µs；长时程大库约 1.1 ms（本机参考，不作为硬门槛）。
 - Animation Lab：10 seeds × MM 全部通过，另 10 seeds × `--rm` 通过；cardinal Walk 4/4，Turn90_L/R + Turn180_L/R 全覆盖；`--spin` 快速点按/转圈诊断中 kneeLateral≈0.077 m、bad lateral frames=0、脚踝扭转 >1.2 rad 的帧为 0，移动中输入时选中 Turn 片段的 tick 数为 0。

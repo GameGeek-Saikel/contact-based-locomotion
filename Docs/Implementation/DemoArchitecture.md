@@ -47,6 +47,9 @@ tick N
 | 力拆分 | 逐点 `T = min(F_req, μ_s·N)` 或 `μ_k·N`；`R = ρ·N`；`F_body = max(0, T−R)`；`F_slip = F_req−T` |
 | 推进 | `a_req` 被 `a_body = F_body/m` 封顶；逐探针通道冲量施加在接触锚点，内核输出 `TActive=Σr×J`（5.4b） |
 | 速度伺服 | 比例 + 死区（响应 0.18 s / 0.02 m/s）；请求速度 = `wish × GaitSpeed`（开环）。旧的“误差/dt + 档位上限”是 bang-bang，接触摩擦叠加后侧移身体速度每帧在 0.55↔0.62 m/s 之间翻 |
+| 急停 | >90° 反向输入先保持 0.10 s 的制动段（请求速度 0、`BrakeDecelerationMps2`），新方向推进不参与；方向层在刹停后才切 |
+| 腾空 | 主动冲量按当前接触预算的法向载荷门控；§13.6 只在有支撑脚的 tick 累计，跑步腾空不产生假滑移 |
+| 逐腿力 | 各接触点按 `N_k` 份额算 `T_k/R_k/F_body,k`，`LabFootContact.BodyForceNewtons` 输出每腿净推进；5.4b 通道冲量按同一份额施加在接触锚点 |
 | 目标速度 | 每个八向片段有自己的 `AuthoredSpeedMps`（由足部行程实测：侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；输入方向在速度表里插值得到本 tick 的目标速度，不再所有方向共用 1.1 m/s。该值是“设计步速”，比真实传送带速度略高（支撑占空比），差额由播放率对齐吸收 |
 | 脚相位 | 连续方向层显示的是 4 条片段加权的姿态，`MotionReport` 的 `FootPhase` 也按同一组 Catmull-Rom 权重混合，不再沿用主帧；内核 Stance、§13.6 分母与播放率对齐因此看的是同一只脚 |
 | 播放率 | `bodySpeed / 本动作 GaitTarget`；连续方向层的主片段可能仍是 Walk_Fwd（authoring 1.07），宿主用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消，侧移动画不会掉到 0.54×。authored 速度按“2 × 峰峰值 / 周期”会被支撑占空比高估，`PlaybackAlign` 因此对所有方向启用（0.80–1.35、支撑脚最大速度、3/s 低通）；旧实现的 `GaitTarget > 0.8` 门禁与 1.0 下界会让侧移/斜向永远滑步。速度源是 `MotionQuery.PlaybackSpeedMps = GaitSpeed`，不是内核有接触纹波的身体速度 |

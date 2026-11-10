@@ -764,4 +764,117 @@ namespace Cbl::Demo::AnimationLab
         std::printf("%s\n", ok ? "DIRECTION_OK" : "DIRECTION_FAIL");
         return ok;
     }
+
+    namespace
+    {
+        /** @brief 反向急停（A→D）的读数。 */
+        struct QuickStopStats
+        {
+            float EntrySpeedMps{0.0F};
+            /** 从换向到速度第一次降到 0.10 m/s 以下的 tick 数；未停住为 0xFFFFFFFF。 */
+            std::uint32_t StopTicks{0xFFFFFFFFU};
+            /** 方向层转到新方向时（|Δ角| > 2.4 rad）的身体速度。 */
+            float SpeedAtTurnMps{0.0F};
+            /** 换向到方向层转到新方向之间的身体位移。 */
+            float SwitchDriftMeters{0.0F};
+            bool Turned{false};
+        };
+
+        [[nodiscard]] QuickStopStats RunQuickStopScripted(LabApp& InOutApp, bool InBrake, float InCameraYaw) noexcept
+        {
+            InOutApp.Settings.ReverseBrake = InBrake;
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            camera.SetOrbitAngles(InCameraYaw, 0.28F);
+            camera.SetTarget({0.0F, 1.0F, 0.0F});
+            const Math::Vec3 view{camera.GetForwardDirection()};
+            InOutApp.Movement.Yaw = std::atan2(view.x, view.z);
+            InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
+            InOutApp.Movement.ControlValid = true;
+            const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+            constexpr float DeltaSeconds{1.0F / 60.0F};
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_A] = true;
+            for (std::uint32_t tick{0U}; tick < 90U; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            }
+            QuickStopStats stats{};
+            stats.EntrySpeedMps =
+                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z});
+            const float startAngle{InOutApp.MotionRuntime.GetLocomotionBlendAngle()};
+            const Math::Vec3 startPosition{InOutApp.Movement.Position};
+            keys[SDL_SCANCODE_A] = false;
+            keys[SDL_SCANCODE_D] = true;
+            for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+                const float speed{
+                    glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+                if ((stats.StopTicks == 0xFFFFFFFFU) && (speed < 0.10F))
+                {
+                    stats.StopTicks = tick + 1U;
+                }
+                if (!stats.Turned)
+                {
+                    // 方向层**开始**转向（>0.20 rad）时的身体速度：急停要求先刹停再转，
+                    // 旧行为会在身体还带 0.4–0.6 m/s 旧动量时就把姿态翻过去。
+                    const float angleDelta{std::fabs(
+                        std::remainder(InOutApp.MotionRuntime.GetLocomotionBlendAngle() - startAngle, 6.2831853F))};
+                    if (angleDelta > 0.20F)
+                    {
+                        stats.Turned = true;
+                        stats.SpeedAtTurnMps = speed;
+                        stats.SwitchDriftMeters =
+                            glm::length(Math::Vec3{InOutApp.Movement.Position.x - startPosition.x,
+                                                   0.0F,
+                                                   InOutApp.Movement.Position.z - startPosition.z});
+                    }
+                }
+            }
+            return stats;
+        }
+    }  // namespace
+
+    /**
+     * @brief 反向急停门禁：A 走稳 → D，检查制动期间不产生新方向速度、方向层在刹停后才转。
+     *
+     * 关闭急停（\c --no-reverse-brake）时同一脚本作为对照：方向层会在身体还带旧动量时
+     * 就转向，制动被新方向的推进抵消。
+     */
+    [[nodiscard]] bool RunQuickStopProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady || !IsLabKernelActive(InOutApp))
+        {
+            std::printf("QUICKSTOP_FAIL kernel locomotion is not active (use the fused demo)\n");
+            return false;
+        }
+        const QuickStopStats withBrake{RunQuickStopScripted(InOutApp, true, 3.0F)};
+        const QuickStopStats withoutBrake{RunQuickStopScripted(InOutApp, false, 3.0F)};
+        InOutApp.Settings.ReverseBrake = true;
+        const bool stopOk{withBrake.StopTicks <= 15U};
+        const bool turnOk{withBrake.Turned && (withBrake.SpeedAtTurnMps < 0.25F)};
+        const bool contrastOk{!withoutBrake.Turned || (withoutBrake.SpeedAtTurnMps > withBrake.SpeedAtTurnMps)};
+        const bool ok{stopOk && turnOk && contrastOk};
+        std::printf("QUICKSTOP brake=1 entry=%.2f stopTicks=%u speedAtTurn=%.3f drift=%.3f | "
+                    "brake=0 entry=%.2f stopTicks=%u speedAtTurn=%.3f drift=%.3f %s\n",
+                    static_cast<double>(withBrake.EntrySpeedMps),
+                    withBrake.StopTicks,
+                    static_cast<double>(withBrake.SpeedAtTurnMps),
+                    static_cast<double>(withBrake.SwitchDriftMeters),
+                    static_cast<double>(withoutBrake.EntrySpeedMps),
+                    withoutBrake.StopTicks,
+                    static_cast<double>(withoutBrake.SpeedAtTurnMps),
+                    static_cast<double>(withoutBrake.SwitchDriftMeters),
+                    ok ? "ok" : "FAIL");
+        std::printf("%s\n", ok ? "QUICKSTOP_OK" : "QUICKSTOP_FAIL");
+        return ok;
+    }
 }  // namespace Cbl::Demo::AnimationLab

@@ -220,6 +220,7 @@ namespace Cbl::Demo::AnimationLab
                         "  --trace-contact (per-tick contact / traction / slip trace)\n"
                         "  --contact-probe (grounding gate + terrain friction + foot-slip gate)\n"
                         "  --direction-probe (per-direction W/A/S/D foot slip + pose jitter)\n"
+                        "  --quick-stop-probe (A -> D reverse brake: stop before turning)\n"
                         "  --foot-debug\n"
                         "      画脚底→目标、目标→支撑面与支撑法线；--trace-ground 逐 tick 打印同样的数值\n"
                         "  --fixed-control-yaw <rad> (debug side view)\n"
@@ -552,6 +553,21 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.DirectionProbe = true;
                     continue;
                 }
+                if (std::strcmp(argument, "--quick-stop-probe") == 0)
+                {
+                    OutOptions.QuickStopProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--stride-authority") == 0)
+                {
+                    OutOptions.StrideAuthority = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--no-reverse-brake") == 0)
+                {
+                    OutOptions.ReverseBrake = false;
+                    continue;
+                }
                 if (std::strcmp(argument, "--replay-visual") == 0)
                 {
                     OutOptions.ReplayVisual = true;
@@ -715,6 +731,7 @@ namespace Cbl::Demo::AnimationLab
             settings.SlipGovernor = InOptions.SlipGovernor;
             settings.FootLock = InOptions.FootLock;
             settings.TraceContact = InOptions.TraceContact;
+            settings.StrideAuthority = InOptions.StrideAuthority;
             const LabMoveConfig defaults{};
             settings.HeightMeters = static_cast<double>(defaults.HeightMeters);
             settings.CapsuleRadiusMeters = static_cast<double>(defaults.RadiusMeters);
@@ -1005,9 +1022,10 @@ namespace Cbl::Demo
             LabProbeFn Run;
             int32_t FailureCode;
         };
-        constexpr std::array<ProbeBinding, 22> ProbeBindings{{
+        constexpr std::array<ProbeBinding, 23> ProbeBindings{{
             {&Options::ContactProbe, RunContactProbe, 3},
             {&Options::DirectionProbe, RunDirectionProbe, 3},
+            {&Options::QuickStopProbe, RunQuickStopProbe, 3},
             {&Options::TerrainProbe, RunTerrainProbe, 3},
             {&Options::PredictionProbe, RunPredictionProbe, 3},
             {&Options::Monkey, RunMonkey, 3},
@@ -1052,6 +1070,7 @@ namespace Cbl::Demo
         settings.MaterialFriction = options.MaterialFriction;
         settings.SlipGovernor = options.SlipGovernor;
         settings.FootLock = options.FootLock;
+        settings.ReverseBrake = options.ReverseBrake;
         settings.CameraFreeze = options.CameraFreeze;
         settings.MoveTurnRate = options.MoveTurnRate;
         settings.FastTurnRate = options.FastTurnRate;

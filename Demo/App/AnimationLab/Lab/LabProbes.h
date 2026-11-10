@@ -42,6 +42,8 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunContactProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     /** 方向性融合位移诊断：逐方向比较支撑脚滑移与姿态抖动。 */
     [[nodiscard]] bool RunDirectionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 反向急停：A 走稳 → D，检查制动优先与方向层切换时机。 */
+    [[nodiscard]] bool RunQuickStopProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
 
     [[nodiscard]] bool RunHeadless(LabApp& InOutApp, const Options& InOptions) noexcept;
 

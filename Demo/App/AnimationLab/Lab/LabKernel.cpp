@@ -747,17 +747,58 @@ namespace Cbl::Demo::AnimationLab
         const double currentX{velocity.X};
         const double currentY{velocity.Y};
 
-        // 位移权威是**意图冲量**（CBL §8.3）：期望速度来自输入意图（wish × 步幅速度），
-        // 接触只做门控；锚点用于一致性校验与 5.4b 的锚点驱动，不在这里改速度源。
-        const Math::Vec3 requested{InRequestedVelocity};
-        kernel.StrideVelocity = requested;
+        // 位移权威默认是输入意图（CBL §8.3）；--stride-authority 时改由**支撑脚的
+        // 实际步幅**驱动：鞋底在模型空间向后走多少，身体就走多少；腾空时没有支撑脚，
+        // 请求速度等于当前速度（只保留惯性）。这样位移与 §13.6 的分母同源，支撑脚
+        // 不会因为“身体按输入走、动画按片段走”被拖出滑步。
+        Math::Vec3 requested{InRequestedVelocity};
         kernel.StrideFootCount = 0U;
+        Math::Vec3 strideModelSum{0.0F, 0.0F, 0.0F};
+        float strideWeightSum{0.0F};
         for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
         {
-            if (kernel.Feet[footIndex].Stance)
+            const LabFootContact& foot{kernel.Feet[footIndex]};
+            if (foot.Stance)
             {
                 ++kernel.StrideFootCount;
             }
+            if (!kernel.Settings.StrideAuthority || !foot.Stance || (kernel.FootValid[footIndex] == 0U) ||
+                (foot.StanceTicks < 2U))
+            {
+                continue;
+            }
+            const float weight{std::max(0.05F, foot.LoadShare)};
+            strideModelSum += (-kernel.FootModelVelocity[footIndex]) * weight;
+            strideWeightSum += weight;
+        }
+        if (kernel.Settings.StrideAuthority)
+        {
+            if (strideWeightSum > 1.0e-4F)
+            {
+                const Math::Vec3 modelAverage{strideModelSum / strideWeightSum};
+                const float yawCosine{std::cos(InOutApp.Movement.Yaw)};
+                const float yawSine{std::sin(InOutApp.Movement.Yaw)};
+                const Math::Vec3 worldStride{(modelAverage.x * yawCosine) + (modelAverage.z * yawSine),
+                                             0.0F,
+                                             (-modelAverage.x * yawSine) + (modelAverage.z * yawCosine)};
+                // 上限跟着步幅参考走：片段自带的瞬时脚速尖峰（换步/落脚）不能把请求
+                // 速度拉飞；停步时 GaitTarget→0，身体跟着脚一起停。
+                const float cap{std::max(0.20F, InOutApp.Movement.GaitTarget * 1.5F)};
+                const float strideSpeed{glm::length(worldStride)};
+                const Math::Vec3 clampedStride{(strideSpeed > cap) ? (worldStride * (cap / strideSpeed)) : worldStride};
+                const float strideAlpha{1.0F - std::exp(-InDeltaSeconds / std::max(0.01F, 0.05F))};
+                kernel.StrideVelocity = glm::mix(kernel.StrideVelocity, clampedStride, strideAlpha);
+            }
+            else
+            {
+                // 腾空：没有支撑脚，不请求任何推进；保持当前速度让惯性接管。
+                kernel.StrideVelocity = InOutApp.Movement.Velocity;
+            }
+            requested = kernel.StrideVelocity;
+        }
+        else
+        {
+            kernel.StrideVelocity = requested;
         }
         // 内核系 (X, Y) = Demo (X, Z)。
         const double deltaKernelX{static_cast<double>(requested.x) - currentX};
@@ -816,6 +857,10 @@ namespace Cbl::Demo::AnimationLab
         kernel.SlipFraction = 0.0F;
         kernel.ResistanceFraction = 0.0F;
         std::array<double, HostBackend::MaxDemoProbes> probeForces{};
+        for (LabFootContact& foot : kernel.Feet)
+        {
+            foot.BodyForceNewtons = 0.0F;
+        }
 
         double totalNormal{0.0};
         for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
@@ -826,10 +871,11 @@ namespace Cbl::Demo::AnimationLab
                 totalNormal += Contacts::DequantizeForceRaw(point.NormalForceRaw);
             }
         }
-        // 门控用**内核确认的接触**，不是 authored 支撑相：跑步的支撑帧很短且帧标注可能
-        // 只覆盖部分接触帧，按 StanceFootCount 门控会在接触帧把主动力全部关掉，身体只能
-        // 靠被动摩擦滑行，表现为“跑步起不来/转向卡住”。Stance 仍用于滑移、播放率等步态量。
-        const bool gated{kernel.Settings.ContactGating && (kernel.SupportedFootCount == 0U)};
+        // 门控用**内核确认的接触 + 实际法向载荷**：跑步的支撑帧很短，按 authored 支撑相
+        // 门控会把接触帧的主动力关掉（跑步起不来）；但只看 SupportedFootCount 又有一 tick
+        // 滞后（它来自上一帧动画的接触刷新）——腾空首帧仍会按上一次的接触发力。法向载荷
+        // 是当前接触预算的实时量，载荷为 0 时无论如何不允许主动冲量。
+        const bool gated{kernel.Settings.ContactGating && ((kernel.SupportedFootCount == 0U) || !(totalNormal > 0.0))};
         if (gated)
         {
             requestedAcceleration = 0.0;
@@ -871,6 +917,7 @@ namespace Cbl::Demo::AnimationLab
                 const double bodyForce{std::max(0.0, transmitted - groundResistance)};
                 propulsion += bodyForce;
                 probeForces[std::min<std::uint32_t>(probe, HostBackend::MaxDemoProbes - 1U)] += bodyForce;
+                kernel.Feet[footIndex].BodyForceNewtons += static_cast<float>(bodyForce);
             }
             const double bodyAcceleration{(mass > 0.0) ? (propulsion / mass) : 0.0};
             kernel.PropulsionAccelMps2 = bodyAcceleration;
@@ -985,20 +1032,22 @@ namespace Cbl::Demo::AnimationLab
                     (footIndex < InOutApp.MotionReport.FootCount)
                         ? static_cast<std::uint32_t>(InOutApp.MotionReport.Feet[footIndex].LockPhase)
                         : 9U};
-                std::printf(" | f%u s%u t%u h%u k%u st%u av=%.2f tv=%.2f lock=%u mu=%.2f load=%.2f clr=%+.3f slip=%.3f",
-                            footIndex,
-                            foot.Supported ? 1U : 0U,
-                            foot.ToeSupported ? 1U : 0U,
-                            foot.HeelSupported ? 1U : 0U,
-                            foot.KernelTouched ? 1U : 0U,
-                            foot.Stance ? 1U : 0U,
-                            static_cast<double>(glm::length(kernel.FootModelVelocity[footIndex])),
-                            static_cast<double>(glm::length(kernel.ToeModelVelocity[footIndex])),
-                            lock,
-                            static_cast<double>(foot.Friction),
-                            static_cast<double>(foot.LoadShare),
-                            static_cast<double>(foot.ClearanceMeters),
-                            static_cast<double>(foot.SlipRatio));
+                std::printf(
+                    " | f%u s%u t%u h%u k%u st%u av=%.2f tv=%.2f lock=%u mu=%.2f load=%.2f fb=%.0f clr=%+.3f slip=%.3f",
+                    footIndex,
+                    foot.Supported ? 1U : 0U,
+                    foot.ToeSupported ? 1U : 0U,
+                    foot.HeelSupported ? 1U : 0U,
+                    foot.KernelTouched ? 1U : 0U,
+                    foot.Stance ? 1U : 0U,
+                    static_cast<double>(glm::length(kernel.FootModelVelocity[footIndex])),
+                    static_cast<double>(glm::length(kernel.ToeModelVelocity[footIndex])),
+                    lock,
+                    static_cast<double>(foot.Friction),
+                    static_cast<double>(foot.LoadShare),
+                    static_cast<double>(foot.BodyForceNewtons),
+                    static_cast<double>(foot.ClearanceMeters),
+                    static_cast<double>(foot.SlipRatio));
             }
             std::printf("\n");
         }
@@ -1043,10 +1092,18 @@ namespace Cbl::Demo::AnimationLab
                              static_cast<double>(glm::length(kernel.FootModelVelocity[footIndex])) * deltaSeconds);
             }
         }
-        kernel.CodeDistanceMeters += codeDelta;
-        kernel.AnimationDistanceMeters += animationDelta;
+        // §13.6 只在**有支撑脚**的 tick 累计：腾空段身体靠惯性前进，没有对应的动画
+        // 行程；把它计进分母/分子会把跑步的比值放大到 1.5–2.2（看起来像滑步，实际只是
+        // 腾空）。走路没有腾空，这一条不改变原有读数。
+        const bool grounded{animationDelta > 1.0e-6};
+        const double slipCodeDelta{grounded ? codeDelta : 0.0};
+        if (grounded)
+        {
+            kernel.CodeDistanceMeters += codeDelta;
+            kernel.AnimationDistanceMeters += animationDelta;
+        }
         const Cbl::Kernel::Coupling::FootSlipSample slipSample{
-            Cbl::Kernel::Coupling::FootSlipTick(kernel.SlipAccumulator, codeDelta, animationDelta, deltaSeconds)};
+            Cbl::Kernel::Coupling::FootSlipTick(kernel.SlipAccumulator, slipCodeDelta, animationDelta, deltaSeconds)};
         if (slipSample.WindowClosed != 0U)
         {
             kernel.SlipSample = slipSample;

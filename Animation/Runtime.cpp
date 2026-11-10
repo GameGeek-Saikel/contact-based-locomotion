@@ -485,7 +485,13 @@ namespace Cbl::Anim
         const float wrappedPhase{phase - std::floor(phase)};
 
         Vec3 direction{InQuery.Velocity};
-        if (!blend.UseVelocity)
+        const Vec3 steering{InQuery.SteeringDirection.X, 0.0F, InQuery.SteeringDirection.Z};
+        if (LengthSquared(steering) >= 1.0e-6F)
+        {
+            // 宿主给了意图方向：姿态立即跟输入，不受身体动量拖累。
+            direction = steering;
+        }
+        else if (!blend.UseVelocity)
         {
             const TrajectorySample& sample{InQuery.Trajectory[0]};
             direction = Vec3{sample.Direction.X, 0.0F, sample.Direction.Y};

@@ -87,6 +87,7 @@ namespace Cbl::Demo::AnimationLab
         // 身体仍朝控制帧，动画按相对方向切 Walk_Fwd/L/R/Bwd。相机甩动由控制帧/
         // 检查冻结保护。
         config.EnableFootGrounding = InApp.Settings.FootGrounding;
+        config.ReverseBrakeSeconds = InApp.Settings.ReverseBrake ? 0.10F : 0.0F;
         // --move-turn-rate / --fast-turn-rate：只覆盖速率，分档区间保持默认。
         if (InApp.Settings.MoveTurnRate > 0.0F)
         {
@@ -212,6 +213,9 @@ namespace Cbl::Demo::AnimationLab
             // 再按 3 rad/s 慢跟会在每次换键后滞后 20–30°，脚和实际位移对不上。
             // 融合档的接触力会让速度方向更快地转过去，方向层跟随也要相应加快；
             // 大角度跳变按 gain 加速，避免 W→A 的 90° 侧移拖半秒。
+            // 输入意图直接驱动方向层：起点不再等身体动量；速率仍受姿态连续性约束
+            // （10 rad/s 的 90° 扫过会把单 tick 关节步长推到 0.19 m）。180° 反向由
+            // 急停制动先刹停，不再整体扫过 8 向姿态。
             OutConfig.MaxDirectionRateRadPerSec = InOutApp.Settings.ContactLocomotion ? 6.5F : 4.5F;
             OutConfig.DirectionRateGain = InOutApp.Settings.ContactLocomotion ? 0.5F : 0.0F;
             OutConfig.MaxDirectionRateLimitRadPerSec = 10.0F;

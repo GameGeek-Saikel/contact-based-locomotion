@@ -284,6 +284,14 @@ namespace Cbl::Anim
          * 搜索/方向混合仍读 @c Velocity（玩家实际在往哪走）。
          */
         float PlaybackSpeedMps{0.0F};
+        /**
+         * @brief 连续方向层使用的转向方向（世界空间，水平）；零向量表示用 @c Velocity。
+         *
+         * 8 向混合过去跟随身体速度：融合档的身体速度是接触冲量的积分，换向时要先把
+         * 动量刹掉，动画才慢慢转过去（WASD 反向/侧移的“粘滞”手感）。宿主把输入意图
+         * 填进来后，姿态方向立即跟随输入；身体仍按物理加速。
+         */
+        Vec3 SteeringDirection{};
         std::uint32_t Flags{0U};
     };
 
