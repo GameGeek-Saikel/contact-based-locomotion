@@ -346,7 +346,10 @@ namespace Cbl::Demo::AnimationLab
         const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
         const std::int32_t mainFoot{static_cast<std::int32_t>(InOutApp.Movement.MovementAuthority.SupportFoot)};
         const bool runGait{(InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active()};
-        if (runGait)
+        const bool sideInput{(std::fabs(InOutApp.Movement.CleanInput.x) > 0.15F) &&
+                             (std::fabs(InOutApp.Movement.CleanInput.x) >
+                              (std::fabs(InOutApp.Movement.CleanInput.y) * 1.20F))};
+        if (runGait || sideInput)
         {
             reset();
             return;
@@ -396,10 +399,7 @@ namespace Cbl::Demo::AnimationLab
             InOutApp.SecondaryLockAnchorWorld = world;
             InOutApp.SecondaryLockWeight = 0.0F;
         }
-        const bool sideInput{(std::fabs(InOutApp.Movement.CleanInput.x) > 0.15F) &&
-                             (std::fabs(InOutApp.Movement.CleanInput.x) >
-                              (std::fabs(InOutApp.Movement.CleanInput.y) * 1.20F))};
-        const float maxWeight{sideInput ? 0.35F : (runGait ? 0.55F : 0.85F)};
+        const float maxWeight{0.85F};
         InOutApp.SecondaryLockWeight =
             std::min(maxWeight, InOutApp.SecondaryLockWeight + (InDeltaSeconds / 0.05F));
         const auto applySlot = [&](std::int32_t InFoot, const Anim::Vec3& InAnchorWorld, float InWeight) noexcept

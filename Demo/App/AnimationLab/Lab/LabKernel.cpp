@@ -405,8 +405,11 @@ namespace Cbl::Demo::AnimationLab
                 // 内核因此按真实脚速分别求摩擦/接触力，而不是把所有脚当成同一个
                 // 身体速度的传送带。这是双接触能独立结算的关键。
                 Math::Vec3 stanceSurface{requestVelocity};
-                const bool walkContact{kernel.Settings.PerFootSurfaceVelocity && (stanceCount >= 2U) &&
-                                       !InOutApp.Movement.Sprint.Active() &&
+                const bool sideInput{(std::fabs(InOutApp.Movement.CleanInput.x) > 0.15F) &&
+                                     (std::fabs(InOutApp.Movement.CleanInput.x) >
+                                      (std::fabs(InOutApp.Movement.CleanInput.y) * 1.20F))};
+                const bool walkContact{kernel.Settings.PerFootSurfaceVelocity && !sideInput &&
+                                       (stanceCount >= 2U) && !InOutApp.Movement.Sprint.Active() &&
                                        (InOutApp.Movement.BrakeHoldSeconds <= 0.0F) &&
                                        !InOutApp.MotionReport.TransitionActive &&
                                        (glm::length(InOutApp.Movement.Velocity) > 0.55F) &&

@@ -70,6 +70,13 @@ namespace Cbl::Demo::AnimationLab
                     }
                 }
             }
+            // Jog 后退与前进同属腾空步态；后退片段的 authored 平均步幅偏小，
+            // 直接当目标会明显比左右平移慢。目标统一到前向 Jog 速度，实际加速
+            // 仍由内核冲量完成，不做速度硬夹。
+            if ((InOutConfig.RunSpeeds[0] > 0.5F) && (InOutConfig.RunSpeeds[4] > 0.1F))
+            {
+                InOutConfig.RunSpeeds[4] = std::max(InOutConfig.RunSpeeds[4], InOutConfig.RunSpeeds[0]);
+            }
             // 侧移 Jog 以主发力脚为准：左移左腿、右移右腿。两只脚交叉发力，
             // 主发力脚踩实时副腿本来就悬空，目标速度应是主脚的支撑速度，而不是
             // 平均步幅（平均步幅会对齐到较慢的拖后脚）。
