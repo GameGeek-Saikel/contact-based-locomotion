@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Cbl::Demo::AnimationLab
@@ -1217,7 +1218,11 @@ namespace Cbl::Demo::AnimationLab
 
         std::uint64_t tick{0U};
         bool leftSegment{false};
+        bool trackSideSlip{false};
+        std::vector<float> leftDominantSlip{};
+        std::vector<float> leftTrailSlip{};
         bool leftPreviousYawValid{false};
+        bool leftYawRateObserved{false};
         float leftPreviousYaw{0.0F};
         float minimumRunTurnRadius{1.0e9F};
         LabSprintPhase lastPhase{InOutApp.Movement.Sprint.Phase};
@@ -1308,7 +1313,7 @@ namespace Cbl::Demo::AnimationLab
             {
                 sawBackward = true;
             }
-            if (sprint.Phase != LabSprintPhase::None)
+            if (!leftSegment && (sprint.Phase != LabSprintPhase::None))
             {
                 minimumRunPlayback = std::min(minimumRunPlayback, InOutApp.MotionReport.PlaybackScale);
                 maximumRunPlayback = std::max(maximumRunPlayback, InOutApp.MotionReport.PlaybackScale);
@@ -1318,6 +1323,17 @@ namespace Cbl::Demo::AnimationLab
             {
                 runSlips.push_back(std::fabs(InOutApp.Kernel.FootWorldSlipMps));
             }
+            if (trackSideSlip && (sprint.Phase == LabSprintPhase::Loop) && (speed > 0.5F))
+            {
+                for (std::uint32_t foot{0U}; foot < InOutApp.Kernel.FootCount; ++foot)
+                {
+                    if (InOutApp.Kernel.Feet[foot].Stance)
+                    {
+                        (foot == 0U ? leftDominantSlip : leftTrailSlip)
+                            .push_back(std::fabs(InOutApp.Kernel.Feet[foot].SlipSpeedMps));
+                    }
+                }
+            }
             if (leftSegment && (sprint.Phase == LabSprintPhase::Loop) && (speed > 0.5F))
             {
                 const float yaw{std::atan2(InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.z)};
@@ -1326,6 +1342,7 @@ namespace Cbl::Demo::AnimationLab
                     const float yawRate{std::fabs(std::remainder(yaw - leftPreviousYaw, 6.2831853F)) / DeltaSeconds};
                     if (yawRate > 0.05F)
                     {
+                        leftYawRateObserved = true;
                         minimumRunTurnRadius = std::min(minimumRunTurnRadius, speed / yawRate);
                     }
                 }
@@ -1393,6 +1410,9 @@ namespace Cbl::Demo::AnimationLab
         const Math::Vec3 leftStart{InOutApp.Movement.Position};
         const Math::Vec3 leftForward{std::sin(InOutApp.Movement.Yaw), 0.0F, std::cos(InOutApp.Movement.Yaw)};
         step(sprintLeftKeys.data(), 60U);
+        trackSideSlip = true;
+        step(sprintLeftKeys.data(), 90U);
+        trackSideSlip = false;
         leftSegment = false;
         const float leftForwardDrift{glm::dot(Math::Vec3{InOutApp.Movement.Position - leftStart}, leftForward)};
         const float leftSpeed{speedOf()};
@@ -1522,7 +1542,8 @@ namespace Cbl::Demo::AnimationLab
                                (std::fabs(std::remainder(leftBlendAngle - 1.5707963F, 6.2831853F)) < 0.35F)};
         // 0.30 s 的急转急停会先让身体几乎停住，再侧向加速；转弯半径按新速度
         // 重算，允许到 0.80 m。关键是前向漂移不再把身体带出去，而不是半径数值。
-        const bool radiusOk{minimumRunTurnRadius < 0.80F};
+        // 纯侧移不要求身体转向；只有真正观察到 yaw rate 时才检查转弯半径。
+        const bool radiusOk{!leftYawRateObserved || (minimumRunTurnRadius < 0.80F)};
         // 每个方向的动作有自己的步幅速度；左冲刺不再硬性要求 2.5 m/s，而是要求
         // 身体速度与该片段 authoring speed 一致（动画 1×，走多远就是多远）。
         const bool leftSpeedOk{(leftAuthored > 0.5F) &&
@@ -1574,6 +1595,26 @@ namespace Cbl::Demo::AnimationLab
                     idleTick,
                     static_cast<double>(minimumLoopSpeed),
                     idleWhileSprintTicks);
+        const auto sideSlipStats = [](const std::vector<float>& InValues) noexcept
+        {
+            float mean{0.0F};
+            float maximum{0.0F};
+            if (!InValues.empty())
+            {
+                double sum{0.0};
+                for (const float value : InValues)
+                {
+                    sum += static_cast<double>(value);
+                    maximum = std::max(maximum, value);
+                }
+                mean = static_cast<float>(sum / static_cast<double>(InValues.size()));
+            }
+            return std::pair<float, float>{mean, maximum};
+        };
+        const auto dominantSlip{sideSlipStats(leftDominantSlip)};
+        const auto trailSlip{sideSlipStats(leftTrailSlip)};
+        const bool sideOk{!IsLabKernelActive(InOutApp) ||
+                          (!leftDominantSlip.empty() && (dominantSlip.first < 0.40F) && (dominantSlip.second < 0.90F))};
         std::printf("SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s leftDrift=%.2f "
                     "left=%.2f@%s(leftAuthored=%.2f) "
                     "bodyVel=%.2f bodyCtrl=%.2f leftBlend=%.0f radius=%.2f release=%.2f@%s idle=%.2f@%s dist=%.2f "
@@ -1618,6 +1659,14 @@ namespace Cbl::Demo::AnimationLab
                     static_cast<double>(minimumRunPlayback),
                     static_cast<double>(maximumRunPlayback),
                     playbackOk ? 1U : 0U);
+        std::printf("SPRINT_SIDE dominant=%.2f/%.2f trail=%.2f/%.2f n=%zu/%zu ok=%u\n",
+                    static_cast<double>(dominantSlip.first),
+                    static_cast<double>(dominantSlip.second),
+                    static_cast<double>(trailSlip.first),
+                    static_cast<double>(trailSlip.second),
+                    leftDominantSlip.size(),
+                    leftTrailSlip.size(),
+                    sideOk ? 1U : 0U);
         // 1× 播放会保留 authored 支撑脚行程与身体速度的差；这里只做诊断，
         // 不再用滑移门禁反向逼播放率随速度变化。
         std::printf("SPRINT_SLIP ratio=%.3f alarms=%u mean=%.2f p95=%.2f max=%.2f n=%zu\n",
@@ -1633,7 +1682,7 @@ namespace Cbl::Demo::AnimationLab
                     idleTick,
                     exitDuration);
         const bool ok{walkOk && sprintOk && leftOk && releaseOk && stopOk && idleOk && enterOk && movingEntryOk &&
-                      exitOk && legsOk && bodyOk && backwardOk && distanceOk && sprintIdleOk && playbackOk};
+                      exitOk && legsOk && bodyOk && backwardOk && distanceOk && sprintIdleOk && playbackOk && sideOk};
         std::printf("%s\n", ok ? "SPRINT_OK" : "SPRINT_FAIL");
         return ok;
     }

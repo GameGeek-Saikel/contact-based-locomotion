@@ -17,8 +17,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdio>
+#include <vector>
 
 namespace Cbl::Demo::AnimationLab
 {
@@ -66,6 +68,78 @@ namespace Cbl::Demo::AnimationLab
                         InOutConfig.RunSpeeds[index] = clip.AuthoredSpeedMps;
                         break;
                     }
+                }
+            }
+            // 侧移 Jog 以主发力脚为准：左移左腿、右移右腿。两只脚交叉发力，
+            // 主发力脚踩实时副腿本来就悬空，目标速度应是主脚的支撑速度，而不是
+            // 平均步幅（平均步幅会对齐到较慢的拖后脚）。
+            for (const std::size_t index : {2U, 6U})
+            {
+                const Anim::ClipData* sourceClip{nullptr};
+                for (const Anim::ClipData& clip : InApp.MotionAssets.Clips)
+                {
+                    if (clip.Name == DirectionalRunNames[index])
+                    {
+                        sourceClip = &clip;
+                        break;
+                    }
+                }
+                if (sourceClip == nullptr)
+                {
+                    continue;
+                }
+                const Anim::Vec3 direction{sourceClip->InPlaceDirection};
+                const float directionLength{glm::length(glm::vec3{direction.X, 0.0F, direction.Z})};
+                if (directionLength < 0.5F)
+                {
+                    continue;
+                }
+                const char* footName{(direction.X > 0.0F) ? "left" : "right"};
+                std::uint32_t footIndex{0U};
+                for (std::uint32_t foot{0U}; foot < InApp.MotionAssets.Skeleton.Feet.size(); ++foot)
+                {
+                    if (InApp.MotionAssets.Skeleton.Feet[foot].Name.find(footName) != std::string::npos)
+                    {
+                        footIndex = foot;
+                        break;
+                    }
+                }
+                const Anim::ClipInfo* clipInfo{nullptr};
+                for (const Anim::ClipInfo& clip : database.Clips)
+                {
+                    if (clip.Name == DirectionalRunNames[index])
+                    {
+                        clipInfo = &clip;
+                        break;
+                    }
+                }
+                if (clipInfo == nullptr)
+                {
+                    continue;
+                }
+                std::vector<float> speeds;
+                const std::uint32_t first{clipInfo->FirstFrame};
+                const std::uint32_t last{
+                    std::min(first + clipInfo->FrameCount, static_cast<std::uint32_t>(database.Frames.size()))};
+                for (std::uint32_t frameIndex{first}; frameIndex < last; ++frameIndex)
+                {
+                    const Anim::MotionFrame& frame{database.Frames[frameIndex]};
+                    if ((footIndex < frame.FootCount) && (frame.Feet[footIndex].Phase == Anim::FootPhase::Support))
+                    {
+                        const Anim::Vec3 velocity{frame.Feet[footIndex].VelocityLocal};
+                        const float projected{std::fabs((velocity.X * direction.X) + (velocity.Z * direction.Z)) /
+                                              directionLength};
+                        if (projected > 0.10F)
+                        {
+                            speeds.push_back(projected);
+                        }
+                    }
+                }
+                if (!speeds.empty())
+                {
+                    std::sort(speeds.begin(), speeds.end());
+                    const float dominantSpeed{speeds[speeds.size() / 2U]};
+                    InOutConfig.RunSpeeds[index] = dominantSpeed;
                 }
             }
         }

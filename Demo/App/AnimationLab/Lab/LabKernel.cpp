@@ -393,11 +393,9 @@ namespace Cbl::Demo::AnimationLab
                 const Math::Vec3 requestVelocity{InOutApp.Movement.RequestedVelocity};
                 const bool stopping{(requestVelocity.x * requestVelocity.x) + (requestVelocity.z * requestVelocity.z) <
                                     1.0e-4F};
-                // 起步/反向蓄力期间，进入支撑相的第一帧只落脚：表面速度仍跟随身体，
-                // 不让传送带先把身体拖走；蓄力完成后正常步态不再逐帧停顿。
-                const bool windupActive{kernel.Settings.ContactGating && (kernel.Settings.ForceWindupSeconds > 0.0F) &&
-                                        (InOutApp.Movement.InputHoldSeconds < kernel.Settings.ForceWindupSeconds)};
-                const bool stanceReady{driving && (!windupActive || (kernel.Feet[footIndex].StanceTicks > 1U))};
+                // 落脚第一帧只建立接触：表面速度仍跟随身体，不让传送带先把身体拖走。
+                // 之后完全由实际 StanceTicks（动画支撑时间）决定发力前摇，不再用输入保持时间。
+                const bool stanceReady{driving && (kernel.Feet[footIndex].StanceTicks > 1U)};
                 // 非支撑脚：正常移动时跟随身体速度（不拖不推）；玩家请求停止/急停时
                 // 取 0，让仍然接触地面的脚也参与制动。否则跑步腾空后只剩支撑脚能刹，
                 // 快速换向会多滑半米。
@@ -787,9 +785,22 @@ namespace Cbl::Demo::AnimationLab
         // 请求速度等于当前速度（只保留惯性）。这样位移与 §13.6 的分母同源，支撑脚
         // 不会因为“身体按输入走、动画按片段走”被拖出滑步。
         Math::Vec3 requested{InRequestedVelocity};
+        // 过渡状态：Run/Jog 非侧移已由支撑脚接触状态反推请求速度（movement-state
+        // authority），腾空保持当前速度。Walk 仍保留输入目标；纯侧移 Jog 暂用
+        // 主发力脚目标速度，避免双脚换步时两个支撑速度不同把身体拉偏。
+        const Math::Vec3 strideDesired{InOutApp.Movement.DesiredVelocity};
+        const float strideYawCos{std::cos(InOutApp.Movement.Yaw)};
+        const float strideYawSin{std::sin(InOutApp.Movement.Yaw)};
+        const float strideLocalX{(strideYawCos * strideDesired.x) - (strideYawSin * strideDesired.z)};
+        const float strideLocalZ{(strideYawSin * strideDesired.x) + (strideYawCos * strideDesired.z)};
+        const bool sideLocomotion{(std::fabs(strideLocalX) > 0.15F) &&
+                                  (std::fabs(strideLocalX) > (std::fabs(strideLocalZ) * 1.20F))};
+        const bool runStrideAuthority{kernel.Settings.StrideAuthority && !sideLocomotion &&
+                                      ((InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active())};
         kernel.StrideFootCount = 0U;
-        Math::Vec3 strideModelSum{0.0F, 0.0F, 0.0F};
-        float strideWeightSum{0.0F};
+        std::uint32_t strideFoot{0xFFFFFFFFU};
+        float strideLoad{0.0F};
+        std::uint32_t strideTicks{0U};
         for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
         {
             const LabFootContact& foot{kernel.Feet[footIndex]};
@@ -797,25 +808,31 @@ namespace Cbl::Demo::AnimationLab
             {
                 ++kernel.StrideFootCount;
             }
-            if (!kernel.Settings.StrideAuthority || !foot.Stance || (kernel.FootValid[footIndex] == 0U) ||
-                (foot.StanceTicks < 2U))
+            if (!runStrideAuthority || !foot.Stance || (kernel.FootValid[footIndex] == 0U) || (foot.StanceTicks < 2U))
             {
                 continue;
             }
-            const float weight{std::max(0.05F, foot.LoadShare)};
-            strideModelSum += (-kernel.FootModelVelocity[footIndex]) * weight;
-            strideWeightSum += weight;
-        }
-        if (kernel.Settings.StrideAuthority)
-        {
-            if (strideWeightSum > 1.0e-4F)
+            // 取当前承重最大的那只脚作为不滑约束脚；双脚不会同时满足两个不同的
+            // 支撑速度，平均会把两只脚都拖出滑移。主发力脚踩实时副腿本来就悬空。
+            const float load{std::max(0.01F, foot.LoadShare)};
+            if ((strideFoot == 0xFFFFFFFFU) || (load > strideLoad) ||
+                ((load == strideLoad) && (foot.StanceTicks > strideTicks)))
             {
-                const Math::Vec3 modelAverage{strideModelSum / strideWeightSum};
+                strideFoot = footIndex;
+                strideLoad = load;
+                strideTicks = foot.StanceTicks;
+            }
+        }
+        if (runStrideAuthority)
+        {
+            if (strideFoot != 0xFFFFFFFFU)
+            {
+                const Math::Vec3 modelStride{-kernel.FootModelVelocity[strideFoot]};
                 const float yawCosine{std::cos(InOutApp.Movement.Yaw)};
                 const float yawSine{std::sin(InOutApp.Movement.Yaw)};
-                const Math::Vec3 worldStride{(modelAverage.x * yawCosine) + (modelAverage.z * yawSine),
+                const Math::Vec3 worldStride{(modelStride.x * yawCosine) + (modelStride.z * yawSine),
                                              0.0F,
-                                             (-modelAverage.x * yawSine) + (modelAverage.z * yawCosine)};
+                                             (-modelStride.x * yawSine) + (modelStride.z * yawCosine)};
                 // 上限跟着步幅参考走：片段自带的瞬时脚速尖峰（换步/落脚）不能把请求
                 // 速度拉飞；停步时 GaitTarget→0，身体跟着脚一起停。
                 const float cap{std::max(0.20F, InOutApp.Movement.GaitTarget * 1.5F)};
@@ -888,9 +905,20 @@ namespace Cbl::Demo::AnimationLab
         }
         if (windupConfigured)
         {
-            // 没有进入 Support：不发力。已经进入 Support：按完整接触力分配，
-            // 不再把第一次落脚乘成蓄力进度的一半。
-            forceCharge = (windupFoot == 0xFFFFFFFFU) ? 0.0F : 1.0F;
+            // 没有进入 Support：不发力。已经进入 Support：前摇按**实际动画支撑时间**
+            // 从 0 线性升到 1，不再看输入保持时间；脚一离地就归零。
+            if (windupFoot == 0xFFFFFFFFU)
+            {
+                forceCharge = 0.0F;
+            }
+            else
+            {
+                const float contactSeconds{static_cast<float>(windupTicks) * InDeltaSeconds};
+                forceCharge =
+                    std::clamp(contactSeconds / static_cast<float>(std::max(0.01F, kernel.Settings.ForceWindupSeconds)),
+                               0.0F,
+                               1.0F);
+            }
         }
         const bool propelling{(requestedSpeed + 0.02) >= currentSpeed};
         if (!propelling)
@@ -1352,7 +1380,6 @@ namespace Cbl::Demo::AnimationLab
             }
             kernel.FootModelPosition[footIndex] = Math::Vec3{sole.X, 0.0F, sole.Z};
             kernel.FootValid[footIndex] = 1U;
-
             // 趾骨速度（诊断）：支撑相的趾应当相对身体向后走 ≈ 身体速度。
             if (definition.Toe >= 0)
             {

@@ -184,7 +184,7 @@ namespace Cbl::Demo::AnimationLab
         /** 方向性融合位移探针：逐方向比较支撑脚滑移与姿态抖动。 */
         bool DirectionProbe{false};
         /** 融合档 A/B：位移速度由支撑脚步幅驱动（接触驱动），而不是输入意图。 */
-        bool StrideAuthority{false};
+        bool StrideAuthority{true};
         /** 反向输入的急停 A/B：关闭后新方向推进会立刻抵消制动。 */
         bool ReverseBrake{true};
         /** 反向急停探针：A 走稳 → D，检查制动期间不产生新方向速度。 */

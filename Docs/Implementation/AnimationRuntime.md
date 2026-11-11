@@ -235,6 +235,10 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
   因此加速、减速、制动、低牵引滑移只改变身体位移，不会让腿变慢/变快。身体速度仍是
   Jog 的 2.81/1.43 m/s，但 authored 支撑脚行程与身体速度的差不再由播放率补偿；
   `MotionReport::PlaybackScale` 用于探针确认实际速率为 1.000。
+- **侧移 Jog 目标速度**：`MotionFrame.Feet[].VelocityLocal` 已经保存逐脚模型空间速度。
+  宿主在 `FillDirectionalSpeeds` 中对侧移片段取主发力脚（左移左腿、右移右腿）支撑相的
+  投影速度中位数，作为该方向的 Run 目标速度；动画仍按 authored 1× 播放。副腿在主脚
+  发力时悬空，不对它做脚锁或播放率重定时，避免接地抖动。
 - **MM 方向过渡固定 1×**：旧 Demo 用“旧主片段 authored / 新 GaitTarget”补偿连续层，
   W→S 时旧 1.07、新 0.58 会把 `TimeScale` 瞬间抬到 1.84。宿主在 clip 变化、
   `TransitionActive` 或反向制动段把 `PlaybackRateOverride` 设为 1.0，过渡按 authored

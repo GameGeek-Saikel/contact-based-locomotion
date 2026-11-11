@@ -77,7 +77,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLAnimationLabCameraFollowProbe` | `--camera-follow-probe`：台阶 0.18 m / 平台落差 1.2 m 的相机竖直跟随平滑，断言单 tick 位移、残余与过冲 |
 | `CBLAnimationLabSprintProbe` | `--sprint-probe`：W→Shift+W→松 Shift→重新奔跑→全停，校验进入 Jog 8 向连续 Run、90° 换向时 `idle_run=0`、骨盆横向膝/踝扭转、直接回 Walk 与 Idle 收尾；融合档另检查前向 `SPRINT_PLAYBACK` 1×（`SPRINT_SLIP` 仅诊断） |
 | `CBLAnimationLabSprintProbeRootMotion` | `--sprint-probe --rm`：RM 资产下 Jog 改输入积分，正向 2.8 m/s、左向 1.43 m/s、8 向连续层与生命周期仍通过 |
-| `CBLDemoFusedSprintProbe` | 融合档同一条冲刺路径：接触门控/表面速度必须让正向身体到 2.81 m/s，左冲刺按 Jog 左向片段 1.43 m/s 对齐，换向不闪 Idle；Run/Jog 固定 1×，`SPRINT_PLAYBACK min=1.000 max=1.000`，`SPRINT_SLIP` 仅诊断 |
+| `CBLDemoFusedSprintProbe` | 融合档同一条冲刺路径：接触门控/表面速度必须让正向身体到 2.81 m/s，左冲刺按 Jog 左向片段 1.43 m/s 对齐，换向不闪 Idle；前向/反向 Run 固定 1×（`SPRINT_PLAYBACK min=1.000 max=1.000`），侧移目标速度由主发力脚支撑速度给出（左≈2.59 / 右≈2.97 m/s，动画 1×；`SPRINT_SIDE dominant≈0.26/0.56`），`SPRINT_SLIP` 仅诊断 |
 | `CBLDemoFusedContinuousProbe` | 融合档连续方向层：速度更快转向时方向权重跟上，关节步长不尖峰 |
 | `CBLDemoFusedKeyboard8WayProbe` | 融合档 W→WA→W→WD：动画方向与速度方向夹角 < 0.22 rad，无片段重开 |
 
