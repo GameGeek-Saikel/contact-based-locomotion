@@ -43,6 +43,7 @@ The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact bu
 - Root-motion extraction and 1-tick report to the coupling layer.
 - Run: the UAL eight-way Jog loops are manually bound and Shift uses the continuous eight-way blend; Run/Jog start/stop clips play when present, otherwise the loop uses an acceleration ramp. Sprint animations are removed from Animation Lab (source GLBs are kept). Under RM the run gaits fall back to input-driven motion while Walk/Turn keep root motion.
 - Fixed 1× run playback: Jog/Run clips always advance at the authored rate, independent of body speed. Accelerating, decelerating, braking, or moving on low-traction ground changes displacement only; it never slows or speeds up the animation. The body keeps the Jog's 2.81 m/s target (left 1.43).
+- 1× MM direction transitions: the old host ratio (old primary authored / new target speed) could raise W→S playback to 1.84×. Transitions now run at the authored rate for the full blend. W↔S asks the contact foot for force along the new input immediately; A↔D keeps the validated zero-request stop hold.
 
 ## Coupling design
 

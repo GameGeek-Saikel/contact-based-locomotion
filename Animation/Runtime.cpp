@@ -875,30 +875,40 @@ namespace Cbl::Anim
             if (LastSearch.Switched)
             {
                 const std::uint32_t previousClip{Database.Frames[CurrentFrameIndex].ClipIndex};
-                // source cursor 继续推进，只用于 root delta / root yaw 的权重混合；
-                // pose 过渡走 inertialization 时不再采样 source 姿态，而是把切换瞬间
-                // 的显示姿态（含上一段偏移）作为 old pose，避免连续切换时丢掉残余偏移。
-                BlendSourceFrameIndex = CurrentFrameIndex;
-                BlendSourceAlpha = FrameAlpha;
-                BlendElapsedSeconds = 0.0F;
-                BlendActive = true;
-                // 搜索切换是普通换片段过渡，不继承上一个大角度直切的短时长。
-                SnapTransitionActive = false;
-                clipChanged = previousClip != Database.Frames[LastSearch.BestFrame].ClipIndex;
-                if (const Pose* latest{History.Latest()}; latest != nullptr)
+                const std::uint32_t nextClip{Database.Frames[LastSearch.BestFrame].ClipIndex};
+                // Backward 循环内的帧修正不是换片段。每次 21 tick 冷却后重开会把
+                // 腿从当前相位 inertialize 到另一个相位，W→S 看起来就是第二次瞬移。
+                // 只对 Backward 循环抑制，Walk_Fwd→Idle、起步/停步仍照常过渡。
+                const bool sameBackwardLoop{(nextClip == previousClip) &&
+                                            HasTag(Database.Clips[nextClip].Tags, ClipTag::Backward) &&
+                                            HasTag(Database.Clips[nextClip].Tags, ClipTag::Loop)};
+                if (!sameBackwardLoop)
                 {
-                    TransitionOldPose = *latest;
+                    // source cursor 继续推进，只用于 root delta / root yaw 的权重混合；
+                    // pose 过渡走 inertialization 时不再采样 source 姿态，而是把切换瞬间
+                    // 的显示姿态（含上一段偏移）作为 old pose，避免连续切换时丢掉残余偏移。
+                    BlendSourceFrameIndex = CurrentFrameIndex;
+                    BlendSourceAlpha = FrameAlpha;
+                    BlendElapsedSeconds = 0.0F;
+                    BlendActive = true;
+                    // 搜索切换是普通换片段过渡，不继承上一个大角度直切的短时长。
+                    SnapTransitionActive = false;
+                    clipChanged = previousClip != nextClip;
+                    if (const Pose* latest{History.Latest()}; latest != nullptr)
+                    {
+                        TransitionOldPose = *latest;
+                    }
+                    else
+                    {
+                        TransitionOldPose = FinalPose;
+                    }
+                    BeginTransition = Config.UseInertialization;
+                    CurrentFrameIndex = LastSearch.BestFrame;
+                    FrameAlpha = 0.0F;
+                    TransitionStartedThisTick = true;
+                    switched = true;
                 }
-                else
-                {
-                    TransitionOldPose = FinalPose;
-                }
-                BeginTransition = Config.UseInertialization;
-                CurrentFrameIndex = LastSearch.BestFrame;
-                FrameAlpha = 0.0F;
-                TransitionStartedThisTick = true;
                 SearchCooldown = Config.Search.CooldownTicks;
-                switched = true;
             }
             if (LastSearch.NoCandidate)
             {

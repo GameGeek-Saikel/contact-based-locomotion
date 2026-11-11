@@ -377,6 +377,25 @@ namespace Cbl::Demo::AnimationLab
                 OutQuery.PlaybackRateOverride = 1.0F;
                 OutQuery.TimeScale = 1.0F;
             }
+            // MM 方向过渡也必须 1×：旧实现用“旧主片段 authored / 新 GaitTarget”
+            // 补偿方向混合，W→S 时旧片段 1.07、新目标 0.58，TimeScale 会瞬间升到
+            // 1.84，过渡反而被加速。过渡期间固定 1×，让 0.2–0.35 s 的混合按
+            // authored 速率播完；clip 变化也覆盖首个尚未标记 TransitionActive 的帧。
+            const std::uint32_t previousFrame{InApp.MotionReport.PreviousFrame};
+            const std::uint32_t previousClip{(previousFrame < playbackDatabase.Frames.size())
+                                                 ? playbackDatabase.Frames[previousFrame].ClipIndex
+                                                 : playbackClip};
+            const bool clipChanged{previousClip != playbackClip};
+            const bool transitioning{InApp.MotionReport.TransitionActive ||
+                                     (InApp.MotionReport.TransitionWeight > 0.01F)};
+            // 反向/大角度换向的第一个 tick 还没产生 TransitionActive，但 BrakeHold
+            // 已经建立；同样按 1× 过渡，避免旧主片段比率抢先加速一帧。
+            const bool reversing{(InApp.Movement.BrakeHoldSeconds > 0.0F) && InApp.Movement.HasMoveInput};
+            if (clipChanged || transitioning || reversing)
+            {
+                OutQuery.PlaybackRateOverride = 1.0F;
+                OutQuery.TimeScale = 1.0F;
+            }
         }
         const bool stopping{!sprintActive && !InApp.Movement.HasMoveInput && !InApp.Movement.TurnActive &&
                             (InApp.Movement.TurnRequestTimer <= 0.0F) && (horizontalSpeed < 0.20F)};
@@ -398,6 +417,24 @@ namespace Cbl::Demo::AnimationLab
         // 冲刺的候选标签、one-shot 起点窗口与选择锁全部由宿主给出；运行时不再
         // 内置 Sprint 阶段规则。
         ApplySprintQueryTags(InApp.Sprint, sprint, OutQuery);
+        // W/S 反向时把候选锁到 Backward 循环：连续层在同一相位把 Fwd 插到 Bwd
+        // 会让两只脚对穿；锁 Backward 后搜索会选一帧真正的 Bwd 姿态，再由
+        // inertialization 过渡，避免先过渡到 Walk_L 再二次切到 Walk_Bwd。
+        const Math::Vec3 desiredVelocity{InApp.Movement.DesiredVelocity};
+        const float desiredVelocityLength{
+            std::sqrt((desiredVelocity.x * desiredVelocity.x) + (desiredVelocity.z * desiredVelocity.z))};
+        const float desiredForward{(std::sin(InApp.Movement.Yaw) * desiredVelocity.x) +
+                                   (std::cos(InApp.Movement.Yaw) * desiredVelocity.z)};
+        if ((desiredVelocityLength > 0.10F) && ((desiredForward / desiredVelocityLength) < -0.90F))
+        {
+            const std::uint32_t gaitTag{(sprintActive || sprint.Intent) ? Anim::ToMask(Anim::ClipTag::Jog)
+                                                                        : Anim::ToMask(Anim::ClipTag::Walk)};
+            OutQuery.RequiredClipTags =
+                gaitTag | Anim::ToMask(Anim::ClipTag::Loop) | Anim::ToMask(Anim::ClipTag::Backward);
+            // 纯 S 只允许 cardinal Bwd；Bwd_L/Bwd_R 是斜向片段，先选它会再切一次。
+            OutQuery.ExcludedClipTags |=
+                Anim::ToMask(Anim::ClipTag::StrafeLeft) | Anim::ToMask(Anim::ClipTag::StrafeRight);
+        }
         // Turn-in-place 片段只适合站立/慢速。移动中播放 90/180 原地转身片段会把
         // 宽站姿/交叉步混进 Walk，正是快速点按 WASD 时罗圈腿的主要来源。
         // 移动转向改用限速面向跟随（默认 2.5 rad/s）+ locomotion 片段。

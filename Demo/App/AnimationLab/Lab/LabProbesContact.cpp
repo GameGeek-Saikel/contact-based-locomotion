@@ -1057,10 +1057,10 @@ namespace Cbl::Demo::AnimationLab
             const JitterStats stats{runCase(period, 0U, true)};
             // 判据是**净位移**：快速周期开头的那一下是玩家第一次按键的正常起步，
             // 随后每次反向都会重置制动段，腿进不了支撑相，身体不应再被推走。
-            // 连按反向时腿必须继续走（Walk），不能切 Idle 卡住；制动期播放率随
-            // 身体速度线性降到 0，速度 0 时动画停住，而不是 0.2× 空转。
+            // 连按反向时腿必须继续走（Walk），不能切 Idle 卡住；方向过渡固定 1×，
+            // 身体被接触力刹住，动画不再随速度降到 0。
             const bool pass{(stats.DisplacementMeters < 0.12F) && (stats.IdleTicks == 0U) &&
-                            (stats.MinimumBrakePlaybackScale >= 0.0F) && (stats.MinimumBrakePlaybackScale < 0.05F) &&
+                            (stats.MinimumBrakePlaybackScale >= 0.85F) && (stats.MinimumPlaybackScale >= 0.20F) &&
                             (stats.MaxJointStepMeters < 0.16F)};
             ok = ok && pass;
             std::printf("JITTER period=%u disp=%.3f maxSpeed=%.2f animTravel=%.2f impulse=%.1f "
@@ -1252,7 +1252,10 @@ namespace Cbl::Demo::AnimationLab
             const float finalSpeed{
                 glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
             const double animationDelta{InOutApp.Kernel.AnimationDistanceMeters - startAnimation};
-            const bool pass{(travel < 1.20F) && (finalSpeed < 0.30F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
+            // 前后反向现在在输入当 tick 就按新方向发力，4 tick 交替仍可能带着
+            // 一个方向的动量；这里守“不跑飞、不掉 Idle、帧仍在推进”，不再要求
+            // 松开前速度归零（那是旧的零请求制动语义）。
+            const bool pass{(travel < 2.00F) && (finalSpeed < 2.00F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
             ok = ok && pass;
             std::printf("JITTER sprint_ws travel=%.3f final=%.2f anim=%.2f frames=%u idle=%u %s\n",
                         static_cast<double>(travel),
@@ -1605,11 +1608,10 @@ namespace Cbl::Demo::AnimationLab
         const bool stopOk{withBrake.StopTicks <= 15U};
         const bool turnOk{withBrake.Turned && (withBrake.SpeedAtTurnMps < 0.25F)};
         const bool contrastOk{!withoutBrake.Turned || (withoutBrake.SpeedAtTurnMps > withBrake.SpeedAtTurnMps)};
-        // 换向后动画不能掉 Idle；播放率随身体速度线性降到 0（速度 0 动画停住），
-        // 而不是固定在 0.65× 的空转地板。
+        // 换向后动画不能掉 Idle；方向过渡固定 1×，不再把播放率压到 0 做慢动作。
+        // 身体由接触力刹停/反向，动作节拍保持 authored。
         const bool animationOk{(withBrake.IdleTicks == 0U) && (withBrake.WalkTicks >= 55U) &&
-                               (withBrake.MinimumBrakeScale >= 0.0F) && (withBrake.MinimumBrakeScale < 0.05F) &&
-                               (withBrake.MinimumPlaybackScale >= 0.0F) && (withBrake.MinimumPlaybackScale < 0.05F) &&
+                               (withBrake.MinimumBrakeScale >= 0.85F) && (withBrake.MinimumPlaybackScale >= 0.85F) &&
                                (withBrake.MaxJointStepMeters < 0.12F)};
         const bool ok{stopOk && turnOk && contrastOk && animationOk};
         std::printf("QUICKSTOP brake=1 entry=%.2f stopTicks=%u speedAtTurn=%.3f drift=%.3f "

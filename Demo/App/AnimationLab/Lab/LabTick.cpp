@@ -129,8 +129,9 @@ namespace Cbl::Demo::AnimationLab
         // 会看到明显的前移。0.18 s 让脚在新相位上的时间提前。
         config.Inertialization.StartBlendDurationSeconds = 0.18F;
         // A→D / W→S / WD→A 这类 >=90° 的键位换向不再按 6.5 rad/s 扫过整个 8 向周期，
-        // 直接切到目标方向并用 0.18 s 过渡；45° 的相邻方向仍走连续混合。
-        config.Inertialization.SnapBlendDurationSeconds = 0.18F;
+        // 直接切到目标方向；姿态过渡拉长到 0.35 s，避免 0.18 s 内把腿平移/瞬移过去。
+        // 45° 的相邻方向仍走连续混合。
+        config.Inertialization.SnapBlendDurationSeconds = 0.35F;
         // 目标片段全速播放，切换瞬间的姿态差作为衰减偏移叠加；不再把两个片段同时
         // 推进后按权重混合（后者会让目标速度在过渡里从 0 拉到 1，看起来忽快忽慢）。
         config.UseInertialization = InApp.Settings.Inertialization;

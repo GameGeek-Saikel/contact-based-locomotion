@@ -60,10 +60,10 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLDemoContactProbe` | `--contact-probe --scene full`：无接地零推进、四种材质到 0.9 m/s 的 tick 数递增、累计脚滑 ≤ 5% |
 | `CBLDemoContactProbeCourse` | `--contact-probe --scene course`：同一门控在楼梯/坡/障碍地形上通过 |
 | `CBLDemoFusedDirectionProbe` | `--direction-probe --scene flat`：W/A/S/D 与四个斜向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、片段切换/过渡、§13.6 比值与播放率对齐（“只有前进正常”的回归门禁） |
-| `CBLDemoFusedQuickStopProbe` | `--quick-stop-probe --scene flat`：A 走稳 → D，制动保持段内新方向速度为 0、方向层在刹停后才转；换向后保持 Walk、Idle 0、播放率随身体速度线性降到 0、关节步长 <0.12 m；`--no-reverse-brake` 对照必须在旧动量大时转向 |
+| `CBLDemoFusedQuickStopProbe` | `--quick-stop-probe --scene flat`：A 走稳 → D，制动保持段内新方向速度为 0、方向层在刹停后才转；换向后保持 Walk、Idle 0、方向过渡固定 1×、关节步长 <0.12 m；`--no-reverse-brake` 对照必须在旧动量大时转向 |
 | `CBLDemoDirectionPredictionProbe` | `--direction-prediction-probe --scene flat`：WASD 换向目标固定、方向跨度 <0.05 rad；按住方向以 2 rad/s 转视角的预测弯成圆弧；10 rad/s 快甩的预测跨度被 `PredictionTurnRate` 限幅在 <3.2 rad |
 | `CBLDemoInputBufferProbe` | `--input-buffer-probe --scene flat`：WA→S 的 W 过渡不进入移动、全松 3 帧不掉 Idle、A→D 一次直切并起 0.18 s 过渡 |
-| `CBLDemoJitterProbe` | `--jitter-probe --scene flat`：快速 A/D 来回（周期 1/2/4/8 tick）的净位移 <0.12 m、主动冲量接近 0、连按时保持 Walk/Idle 0、制动段播放率线性降到 0、关节步长 <0.16 m；`Blocked=1` 且速度 2.0 m/s 时 Idle 0，速度 0.10 m/s 时 Idle 1；平地无碰撞会清 Blocked，真实碰撞连续 0.10 s 才置位；走稳后快速 A/D 只再滑 <0.35 m；奔跑 2.8 m/s ADAD/WSWS 按接触物理停止距离 <1.2 m、WA/WD 继续行进且 Idle 0 |
+| `CBLDemoJitterProbe` | `--jitter-probe --scene flat`：快速 A/D 来回（周期 1/2/4/8 tick）的净位移 <0.12 m、主动冲量接近 0、连按时保持 Walk/Idle 0、方向过渡固定 1×、关节步长 <0.16 m；`Blocked=1` 且速度 2.0 m/s 时 Idle 0，速度 0.10 m/s 时 Idle 1；平地无碰撞会清 Blocked，真实碰撞连续 0.10 s 才置位；走稳后快速 A/D 只再滑 <0.35 m；奔跑 W/S 交替在输入当 tick 按新方向发力，末速可非零但不得跑飞，WA/WD 继续行进且 Idle 0 |
 | `CBLDemoFusedStartProbe` | `--start-probe --scene flat`：融合档 Idle 按 W，Walk 首次选中 ≤2 tick、选中前位移 <0.05 m、起步种植脚 <1.2 m/s；首次 Stance 前位移 <0.02 m、主动加速度 ≈0（<0.05 m/s²） |
 | `CBLDemoFusedOppositeProbe` | `--opposite-probe --scene flat`：融合档 WD→WA 与 W/S、A/D 快速来回；Walk/连续层 >95%、片段切换 ≤1、关节步长 <0.12 m |
 | `CBLDemoFusedStopProbe` | `--stop-probe --scene flat`：融合档满速行走后松键，播放率随速度线性下降、速度 <0.20 m/s 后 Idle ≤12 tick、关节步长 <0.12 m |

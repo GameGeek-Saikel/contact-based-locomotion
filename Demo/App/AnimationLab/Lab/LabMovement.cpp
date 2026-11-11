@@ -1026,14 +1026,25 @@ namespace Cbl::Demo::AnimationLab
                 rate = decelerating ? InConfig.SprintDecelerationMps2
                                     : (wantsMove ? InConfig.AccelerationMps2 : InConfig.DecelerationMps2);
             }
+            // 前后反向（W↔S）在输入换向当 tick 就按新方向发力：接触脚用 μ·N
+            // 刹掉旧动量并推新方向。左右反向（A↔D）仍保留原来的纯制动保持段，
+            // 避免把已经验证过的急停手感一起改掉。
+            const Math::Vec3 forwardDirection{std::sin(InOutState.Yaw), 0.0F, std::cos(InOutState.Yaw)};
+            const float wishForward{(wishLength > 1.0e-4F) ? glm::dot(wish / wishLength, forwardDirection) : 0.0F};
+            const bool foreAftBrake{braking && (std::fabs(wishForward) > 0.70F)};
             if (braking)
             {
-                // 制动力优先：目标速度归零，用更高的减速度把旧动量刹掉；新方向在本段
-                // 不产生推进，制动完成后再按输入加速。
-                targetSpeed = 0.0F;
+                if (!foreAftBrake)
+                {
+                    targetSpeed = 0.0F;
+                }
                 rate = std::max(InConfig.BrakeDecelerationMps2, InConfig.DecelerationMps2);
             }
             targetSpeed *= std::clamp(InSpeedScale, 0.0F, 1.0F);
+            if (!wantsMove)
+            {
+                targetSpeed = 0.0F;
+            }
             InOutState.RequestRateMps2 = rate;
             request.WantsMove = wantsMove;
 
@@ -1052,7 +1063,9 @@ namespace Cbl::Demo::AnimationLab
 
             // 动画侧的请求与 AnimLab 完全一致：同样的 8 向 wish、速度转向/冲刺转向、
             // 加减速包络；融合档只是把“谁来积分位移”换成内核，不另写一套请求。
-            InOutState.DesiredVelocity = braking ? Math::Vec3{0.0F, 0.0F, 0.0F} : wish * targetSpeed;
+            // 前后反向时查询/动画方向当 tick 就跟新 wish；左右急停仍维持零请求。
+            InOutState.DesiredVelocity =
+                (wantsMove && (!braking || foreAftBrake)) ? (wish * targetSpeed) : Math::Vec3{0.0F, 0.0F, 0.0F};
             // 冲刺转向只在“按住方向 + 转视角”时启用：WASD 直接换向时请求速度就是新方向，
             // 不再沿转弯半径把速度拧过去（八向动画 + 八向移动）。
             const bool viewTurning{std::fabs(InOutState.YawRate) > 0.25F};
@@ -1078,19 +1091,18 @@ namespace Cbl::Demo::AnimationLab
                 // 斜坡爬升，第一只脚接触时请求只有 0.1–0.3 m/s，接触力也被压到很小，
                 // 脚一落地就滑。这里在冲刺加速阶段直接请求 GaitTarget（2.81），让
                 // 第一只支撑脚一接触就得到完整推进力；实际位移仍由 μ·N 限制。
-                const bool sprintAccelerating{(sprintActive || (sprintHeld && wantsMove)) && !braking &&
+                const bool sprintAccelerating{(sprintActive || (sprintHeld && wantsMove)) &&
                                               (InOutState.GaitTarget > InOutState.GaitSpeed)};
-                const float requestSpeed{sprintAccelerating ? InOutState.GaitTarget : InOutState.GaitSpeed};
+                // 制动段也按**新 wish** 请求力：接触脚把旧动量刹掉并立刻向新方向
+                // 加速；目标为 0 时（松键/纯停车）自然退化为纯制动。
+                const float requestSpeed{braking ? (foreAftBrake ? targetSpeed : 0.0F)
+                                                 : (sprintAccelerating ? InOutState.GaitTarget : InOutState.GaitSpeed)};
                 request.DesiredVelocity = wish * requestSpeed;
             }
             else
             {
                 request.DesiredVelocity =
                     MoveTowards(InOutState.Velocity, InOutState.DesiredVelocity, rate * InDeltaSeconds);
-            }
-            if (braking)
-            {
-                request.DesiredVelocity = Math::Vec3{0.0F, 0.0F, 0.0F};
             }
             request.DesiredVelocity.y = 0.0F;
             // 请求速度（含冲刺转向）单独回写：内核读它作为支撑脚表面速度，

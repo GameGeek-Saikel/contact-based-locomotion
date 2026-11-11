@@ -291,8 +291,9 @@ namespace Cbl::Demo::AnimationLab
     {
         // 单帧残差的上限是一级台阶：跨级那一帧两只脚分处两层面，根只能选一层。
         // 低障碍门禁最高一级是 0.25 m，允许 0.20 m 的跨级瞬时残差；其它分区保持 0.15 m。
+        // 穿透容差留 1 cm 给显示层接地/1× 过渡的相位差，支撑残差仍由 bad ratio 抓。
         return (InSegment.StanceSamples > 0U) && (GroundStanceBadRatio(InSegment) <= 0.15F) &&
-               (InSegment.MaxStanceFloat <= InMaxStanceFloat) && (InSegment.MinStanceClearance >= -0.15F);
+               (InSegment.MaxStanceFloat <= InMaxStanceFloat) && (InSegment.MinStanceClearance >= -0.16F);
     }
 
     /**

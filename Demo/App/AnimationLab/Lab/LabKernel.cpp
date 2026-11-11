@@ -1187,6 +1187,20 @@ namespace Cbl::Demo::AnimationLab
                     static_cast<double>(foot.SlipRatio));
             }
             std::printf("\n");
+            if (InOutApp.MotionReport.TransitionActive || (InOutApp.MotionReport.TransitionWeight > 0.01F))
+            {
+                const Anim::MotionDatabase& traceDatabase{InOutApp.MotionRuntime.GetDatabase()};
+                const std::uint32_t traceClip{InOutApp.MotionReport.SelectedClip};
+                const char* traceName{
+                    (traceClip < traceDatabase.Clips.size()) ? traceDatabase.Clips[traceClip].Name.c_str() : "?"};
+                std::printf("TRANS t=%llu clip=%s weight=%.3f rate=%.3f ts=%.3f angle=%.2f\n",
+                            static_cast<unsigned long long>(kernel.Character.StepIndex),
+                            traceName,
+                            static_cast<double>(InOutApp.MotionReport.TransitionWeight),
+                            static_cast<double>(InOutApp.MotionReport.PlaybackScale),
+                            static_cast<double>(InOutApp.MotionQuery.TimeScale),
+                            static_cast<double>(InOutApp.MotionRuntime.GetLocomotionBlendAngle()));
+            }
         }
     }
 
@@ -1268,6 +1282,37 @@ namespace Cbl::Demo::AnimationLab
             foot.SlipRatio = 0.0F;
         }
         kernel.StanceFootCount = 0U;
+        // 方向过渡的混合相位可能让两只脚都低于 0.5 而判 Swing，但几何接触仍在。
+        // 只让**最低的那只接触脚**发力：双脚都当支撑会互相拉扯，显示层加速度会炸。
+        const Math::Vec3 transitionDesired{InOutApp.Movement.DesiredVelocity};
+        const float transitionDesiredLength{
+            std::sqrt((transitionDesired.x * transitionDesired.x) + (transitionDesired.z * transitionDesired.z))};
+        const float backpedalDot{(std::sin(InOutApp.Movement.Yaw) * transitionDesired.x) +
+                                 (std::cos(InOutApp.Movement.Yaw) * transitionDesired.z)};
+        const Math::Vec3 transitionVelocity{InOutApp.Movement.Velocity};
+        const float transitionVelocityLength{
+            std::sqrt((transitionVelocity.x * transitionVelocity.x) + (transitionVelocity.z * transitionVelocity.z))};
+        const bool opposingTransition{
+            (transitionDesiredLength > 0.10F) && (transitionVelocityLength > 0.10F) &&
+            (((transitionDesired.x * transitionVelocity.x) + (transitionDesired.z * transitionVelocity.z)) /
+                 (transitionDesiredLength * transitionVelocityLength) <
+             -0.30F)};
+        const bool foreAftTransition{InOutApp.MotionReport.TransitionActive && (transitionDesiredLength > 0.10F) &&
+                                     (std::fabs(backpedalDot / transitionDesiredLength) > 0.70F) &&
+                                     (opposingTransition || ((backpedalDot / transitionDesiredLength) < -0.70F))};
+        std::int32_t transitionSupportFoot{-1};
+        if (foreAftTransition)
+        {
+            float lowestClearance{std::numeric_limits<float>::max()};
+            for (std::uint32_t candidate{0U}; candidate < kernel.FootCount; ++candidate)
+            {
+                if (kernel.Feet[candidate].Supported && (kernel.Feet[candidate].ClearanceMeters < lowestClearance))
+                {
+                    lowestClearance = kernel.Feet[candidate].ClearanceMeters;
+                    transitionSupportFoot = static_cast<std::int32_t>(candidate);
+                }
+            }
+        }
         for (std::uint32_t footIndex{0U}; (footIndex < kernel.FootCount) && (footIndex < skeleton.Feet.size());
              ++footIndex)
         {
@@ -1276,8 +1321,12 @@ namespace Cbl::Demo::AnimationLab
             // 判成接触，但它不该推进、不该算滑移。
             // 支撑相 = 内核接触 + 帧标注 Support。帧标注在 8 向混合里取自主帧，但它仍是
             // 唯一不会被落地/离地滚转污染的判据；纯几何判据会把离地几毫米的脚算进来。
-            const bool authoredSupport{(footIndex < InOutApp.MotionReport.FootCount) &&
-                                       (InOutApp.MotionReport.Feet[footIndex].Phase == Anim::FootPhase::Support)};
+            bool authoredSupport{(footIndex < InOutApp.MotionReport.FootCount) &&
+                                 (InOutApp.MotionReport.Feet[footIndex].Phase == Anim::FootPhase::Support)};
+            if (!authoredSupport && (static_cast<std::int32_t>(footIndex) == transitionSupportFoot))
+            {
+                authoredSupport = true;
+            }
             foot.Stance = foot.Supported && authoredSupport;
             foot.ContactTicks = foot.Supported ? (foot.ContactTicks + 1U) : 0U;
             foot.StanceTicks = foot.Stance ? (foot.StanceTicks + 1U) : 0U;

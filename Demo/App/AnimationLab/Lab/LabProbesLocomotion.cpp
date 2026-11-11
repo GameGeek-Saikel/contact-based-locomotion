@@ -2794,9 +2794,27 @@ namespace Cbl::Demo::AnimationLab
         const Math::Vec3 positionBeforeS{InOutApp.Movement.Position};
         keys[SDL_SCANCODE_W] = false;
         keys[SDL_SCANCODE_S] = true;
+        LabMotionMetrics sMetrics{};
+        sMetrics.Reset();
+        float minimumTransitionPlayback{10.0F};
+        float maximumTransitionPlayback{0.0F};
+        bool sawTransition{false};
+        bool sawReverseForce{false};
         for (std::uint32_t index{0U}; index < 120U; ++index)
         {
             tick();
+            sMetrics.Sample(InOutApp, DeltaSeconds);
+            if (InOutApp.MotionReport.TransitionActive)
+            {
+                sawTransition = true;
+                minimumTransitionPlayback = std::min(minimumTransitionPlayback, InOutApp.MotionReport.PlaybackScale);
+                maximumTransitionPlayback = std::max(maximumTransitionPlayback, InOutApp.MotionReport.PlaybackScale);
+                const float requestedForward{glm::dot(InOutApp.Movement.RequestedVelocity, forward)};
+                if ((requestedForward < -0.10F) && (InOutApp.Kernel.StanceFootCount > 0U))
+                {
+                    sawReverseForce = true;
+                }
+            }
         }
         const float sBodyDrift{std::fabs(std::remainder(InOutApp.Movement.Yaw - bodyBeforeS, 2.0F * Pi))};
         const Math::Vec3 sMoved{InOutApp.Movement.Position - positionBeforeS};
@@ -2819,13 +2837,18 @@ namespace Cbl::Demo::AnimationLab
         const float aVelocityRight{glm::dot(InOutApp.Movement.Velocity, right)};
         const std::string aClip{ClipNameAt(InOutApp, InOutApp.Player.GetClipIndex())};
 
+        const bool transitionOk{sawTransition && (minimumTransitionPlayback > 0.98F) &&
+                                (maximumTransitionPlayback < 1.02F)};
+        const bool forceOk{!IsLabKernelActive(InOutApp) || sawReverseForce};
         const bool sOk{(sBodyDrift < 0.20F) && (std::fabs(sLateral) < 0.30F) && (sForward < -0.50F) &&
-                       (sVelocityForward < -0.50F) && (sClip.find("Bwd") != std::string::npos)};
+                       (sVelocityForward < -0.50F) && (sClip.find("Bwd") != std::string::npos) && transitionOk &&
+                       forceOk};
         const bool aOk{(aBodyDrift < 0.20F) && (aLateral < -0.40F) && (aVelocityRight < -0.50F) &&
                        (aClip.find("Walk_L") != std::string::npos)};
         const bool ok{InOutApp.MotionMatchingReady && sOk && aOk};
         std::printf("FORE_AFT sBodyDrift=%.3f sForward=%.2f sLateral=%.2f sClip=%s aBodyDrift=%.3f "
-                    "aLateral=%.2f aClip=%s %s\n",
+                    "aLateral=%.2f aClip=%s transition=%.3f..%.3f force=%u "
+                    "sStep=%.4f sTrans=%u sAccel=%.1f sStepTick=%u sStepClip=%u sStepFrame=%u %s\n",
                     static_cast<double>(sBodyDrift),
                     static_cast<double>(sForward),
                     static_cast<double>(sLateral),
@@ -2833,6 +2856,15 @@ namespace Cbl::Demo::AnimationLab
                     static_cast<double>(aBodyDrift),
                     static_cast<double>(aLateral),
                     aClip.c_str(),
+                    static_cast<double>(minimumTransitionPlayback),
+                    static_cast<double>(maximumTransitionPlayback),
+                    sawReverseForce ? 1U : 0U,
+                    static_cast<double>(sMetrics.MaxJointStepMeters),
+                    sMetrics.MaxJointStepTransition ? 1U : 0U,
+                    static_cast<double>(sMetrics.MaxDisplayJointAccelerationMps2),
+                    sMetrics.MaxJointStepTick,
+                    sMetrics.MaxJointStepClip,
+                    sMetrics.MaxJointStepFrame,
                     (sOk && aOk) ? "ok" : "FAIL");
         std::printf("%s\n", ok ? "FORE_AFT_OK" : "FORE_AFT_FAIL");
         return ok;
