@@ -771,6 +771,7 @@ namespace Cbl::Demo::AnimationLab
                                 displayPose,
                                 InOutApp.GroundingDebug);
         }
+        UpdateSecondaryFootLock(InOutApp, displayPose, InDeltaSeconds);
         if (!HostAnim::ApplyMotionPose(
                 InOutApp.Player, InOutApp.Asset, InOutApp.MotionAssets, displayPose, InOutApp.JointMatrices))
         {

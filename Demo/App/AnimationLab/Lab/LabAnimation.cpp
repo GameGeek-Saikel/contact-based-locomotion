@@ -306,6 +306,83 @@ namespace Cbl::Demo::AnimationLab
         }
     }
 
+
+    /**
+     * @brief 双支撑副脚锚定：主脚由 MovementAuthority 约束，副脚用 IK 吸收残差。
+     *
+     * 只修改显示姿态，不写运行时搜索状态；与站立 Turn 的 PivotLock 互斥。
+     */
+    void UpdateSecondaryFootLock(LabApp& InOutApp, Anim::Pose& InOutPose, float InDeltaSeconds) noexcept
+    {
+        const auto reset = [&InOutApp]() noexcept
+        {
+            InOutApp.SecondaryLockActive = false;
+            InOutApp.SecondaryLockFoot = -1;
+            InOutApp.SecondaryLockWeight = 0.0F;
+        };
+        if (InOutApp.PivotActive || InOutApp.PivotPreviousActive || !InOutApp.Kernel.Active)
+        {
+            reset();
+            return;
+        }
+        const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
+        const std::int32_t mainFoot{static_cast<std::int32_t>(InOutApp.Movement.MovementAuthority.SupportFoot)};
+        std::int32_t secondary{-1};
+        for (std::uint32_t foot{0U}; foot < InOutApp.MotionReport.FootCount; ++foot)
+        {
+            if ((static_cast<std::int32_t>(foot) != mainFoot) &&
+                (InOutApp.MotionReport.Feet[foot].Phase == Anim::FootPhase::Support) &&
+                (foot < skeleton.Feet.size()))
+            {
+                secondary = static_cast<std::int32_t>(foot);
+                break;
+            }
+        }
+        if ((secondary < 0) || (mainFoot < 0))
+        {
+            reset();
+            return;
+        }
+        const Anim::FootDefinition& foot{skeleton.Feet[static_cast<std::size_t>(secondary)]};
+        const Anim::Quat bodyYaw{Anim::FromAxisAngle(Anim::UpAxis, InOutApp.Movement.Yaw)};
+        const Anim::Vec3 footWorld{Anim::Rotate(bodyYaw, FootContactPoint(InOutPose, foot))};
+        const Anim::Vec3 world{InOutApp.Movement.Position.x + footWorld.X,
+                               InOutApp.Movement.Position.y + footWorld.Y,
+                               InOutApp.Movement.Position.z + footWorld.Z};
+        if (!InOutApp.SecondaryLockActive || (InOutApp.SecondaryLockFoot != secondary))
+        {
+            InOutApp.SecondaryLockActive = true;
+            InOutApp.SecondaryLockFoot = secondary;
+            InOutApp.SecondaryLockAnchorWorld = world;
+            InOutApp.SecondaryLockWeight = 0.0F;
+        }
+        const bool sideInput{(std::fabs(InOutApp.Movement.CleanInput.x) > 0.15F) &&
+                             (std::fabs(InOutApp.Movement.CleanInput.x) >
+                              (std::fabs(InOutApp.Movement.CleanInput.y) * 1.20F))};
+        const float maxWeight{sideInput ? 0.35F : 0.70F};
+        InOutApp.SecondaryLockWeight =
+            std::min(maxWeight, InOutApp.SecondaryLockWeight + (InDeltaSeconds / 0.05F));
+        const Anim::Quat inverseYaw{Anim::FromAxisAngle(Anim::UpAxis, -InOutApp.Movement.Yaw)};
+        const Anim::Vec3 anchorLocal{Anim::Rotate(
+            inverseYaw,
+            InOutApp.SecondaryLockAnchorWorld -
+                Anim::Vec3{InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z})};
+        const Anim::Vec3 reference{FootContactPoint(InOutPose, foot)};
+        Anim::Vec3 target{Anim::Lerp(reference, anchorLocal, InOutApp.SecondaryLockWeight)};
+        target.Y = reference.Y;
+        Anim::FootLockConfig config{};
+        config.MaxReachScale = 0.985F;
+        bool clamped{false};
+        if (Anim::SolveTwoBoneIk(InOutPose, skeleton, foot, target, config, &clamped))
+        {
+            InOutPose.ComputeGlobals(skeleton);
+        }
+        else
+        {
+            reset();
+        }
+    }
+
     void StepFacing(LabMoveState& InOutState,
                     const Scene::Camera& InCamera,
                     float InDeltaSeconds,

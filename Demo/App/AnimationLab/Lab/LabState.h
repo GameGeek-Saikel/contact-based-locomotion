@@ -672,6 +672,11 @@ namespace Cbl::Demo::AnimationLab
         std::int32_t PivotPreviousFoot{-1};
         Anim::Vec3 PivotPreviousAnchorWorld{};
         float PivotPreviousWeight{0.0F};
+        /** 双支撑的副脚锚点：主脚由位移层约束，副脚用 IK 吸收残余滑移。 */
+        bool SecondaryLockActive{false};
+        std::int32_t SecondaryLockFoot{-1};
+        Anim::Vec3 SecondaryLockAnchorWorld{};
+        float SecondaryLockWeight{0.0F};
         std::uint64_t Tick{0U};
     };
 
