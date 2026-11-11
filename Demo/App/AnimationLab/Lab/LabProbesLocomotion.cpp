@@ -1437,6 +1437,7 @@ namespace Cbl::Demo::AnimationLab
         const float sprintDistance{glm::length(InOutApp.Movement.Position - sprintStart)};
         std::sort(runSlips.begin(), runSlips.end());
         float meanRunSlip{0.0F};
+        float medianRunSlip{0.0F};
         float p95RunSlip{0.0F};
         const float maxRunSlip{runSlips.empty() ? 0.0F : runSlips.back()};
         if (!runSlips.empty())
@@ -1447,6 +1448,7 @@ namespace Cbl::Demo::AnimationLab
                 sum += static_cast<double>(value);
             }
             meanRunSlip = static_cast<float>(sum / static_cast<double>(runSlips.size()));
+            medianRunSlip = runSlips[runSlips.size() / 2U];
             const std::size_t index{std::min(runSlips.size() - 1U, (runSlips.size() * 95U) / 100U)};
             p95RunSlip = runSlips[index];
         }
@@ -1678,10 +1680,11 @@ namespace Cbl::Demo::AnimationLab
                     sideOk ? 1U : 0U);
         // 1× 播放会保留 authored 支撑脚行程与身体速度的差；这里只做诊断，
         // 不再用滑移门禁反向逼播放率随速度变化。
-        std::printf("SPRINT_SLIP ratio=%.3f alarms=%u mean=%.2f p95=%.2f max=%.2f n=%zu\n",
+        std::printf("SPRINT_SLIP ratio=%.3f alarms=%u mean=%.2f median=%.2f p95=%.2f max=%.2f n=%zu\n",
                     static_cast<double>(runSlipRatio),
                     runSlipAlarms,
                     static_cast<double>(meanRunSlip),
+                    static_cast<double>(medianRunSlip),
                     static_cast<double>(p95RunSlip),
                     static_cast<double>(maxRunSlip),
                     runSlips.size());
