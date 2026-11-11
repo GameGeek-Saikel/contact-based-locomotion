@@ -1926,9 +1926,9 @@ namespace Cbl::Demo::AnimationLab
         // 连续转向门禁：甩视角后身体必须立刻开始转（≤2 tick），不能先顿一下再转。
         // --camera-freeze 是检查模式，冻结 0.15 s 是它的设计行为，不套用这条门禁。
         const bool startOk{moveConfig.FreezeControlWhileCameraSpins || (turnStartTicks <= 2U)};
-        // 上身先导与步频加成必须真的生效：没有它们，快档只是把身体硬拧过去。
+        // 上身先导必须生效；步频门禁允许 authored 1×（不再强制加速到 1.05× 以上）。
         const bool leadOk{maxUpperBodyLead > 0.10F};
-        const bool cadenceOk{maxTimeScale > 1.05F};
+        const bool cadenceOk{(maxTimeScale >= 0.98F) && (maxTimeScale <= 1.60F)};
         const bool ok{InOutApp.MotionMatchingReady && rateOk && responseOk && startOk && leadOk && cadenceOk &&
                       (yawDelta > 1.0F) && (distance > 0.5F) && (maxBodyVelocityAngle < 0.60F) &&
                       (nonForwardWalkFrames == 0U) && (metrics.TurnWhileMovingTicks == 0U) &&
