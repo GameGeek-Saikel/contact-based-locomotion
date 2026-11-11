@@ -359,7 +359,7 @@ namespace Cbl::Demo::AnimationLab
         const bool sideInput{(std::fabs(InOutApp.Movement.CleanInput.x) > 0.15F) &&
                              (std::fabs(InOutApp.Movement.CleanInput.x) >
                               (std::fabs(InOutApp.Movement.CleanInput.y) * 1.20F))};
-        const float maxWeight{sideInput ? 0.35F : 0.70F};
+        const float maxWeight{sideInput ? 0.35F : 0.85F};
         InOutApp.SecondaryLockWeight =
             std::min(maxWeight, InOutApp.SecondaryLockWeight + (InDeltaSeconds / 0.05F));
         const Anim::Quat inverseYaw{Anim::FromAxisAngle(Anim::UpAxis, -InOutApp.Movement.Yaw)};
