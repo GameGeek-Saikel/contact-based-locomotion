@@ -132,6 +132,8 @@ namespace Cbl::Demo::AnimationLab
         bool ForeAftProbe{false};
         /** Jog 后退对齐诊断。 */
         bool JogBackwardProbe{false};
+        /** 全八向 Walk/Jog 滑移与速度测量。 */
+        bool SpeedSlipProbe{false};
         bool ContinuousProbe{false};
         bool Native8Probe{false};
         bool OppositeProbe{false};

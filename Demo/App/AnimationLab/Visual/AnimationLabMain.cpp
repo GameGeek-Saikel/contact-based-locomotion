@@ -181,6 +181,7 @@ namespace Cbl::Demo::AnimationLab
                         "  --camera-spin-probe\n"
                         "  --fore-aft-probe\n"
                         "  --jog-backward-probe\n"
+                        "  --speed-slip-probe\n"
                         "  --continuous-probe\n"
                         "  --native-8-probe\n"
                         "  --opposite-probe\n"
@@ -340,6 +341,11 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--jog-backward-probe") == 0)
                 {
                     OutOptions.JogBackwardProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--speed-slip-probe") == 0)
+                {
+                    OutOptions.SpeedSlipProbe = true;
                     continue;
                 }
                 if (std::strcmp(argument, "--continuous-probe") == 0)
@@ -1047,7 +1053,7 @@ namespace Cbl::Demo
             LabProbeFn Run;
             int32_t FailureCode;
         };
-        constexpr std::array<ProbeBinding, 27> ProbeBindings{{
+        constexpr std::array<ProbeBinding, 28> ProbeBindings{{
             {&Options::ContactProbe, RunContactProbe, 3},
             {&Options::DirectionProbe, RunDirectionProbe, 3},
             {&Options::QuickStopProbe, RunQuickStopProbe, 3},
@@ -1070,6 +1076,7 @@ namespace Cbl::Demo
             {&Options::CameraSpinProbe, RunCameraSpinProbe, 3},
             {&Options::ForeAftProbe, RunForeAftProbe, 3},
             {&Options::JogBackwardProbe, RunJogBackwardProbe, 3},
+            {&Options::SpeedSlipProbe, RunSpeedSlipProbe, 3},
             {&Options::ContinuousProbe, RunContinuousProbe, 3},
             {&Options::Native8Probe, RunNative8Probe, 3},
             {&Options::OppositeProbe, RunOppositeProbe, 3},

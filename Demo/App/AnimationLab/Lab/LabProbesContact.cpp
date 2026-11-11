@@ -766,6 +766,62 @@ namespace Cbl::Demo::AnimationLab
         return ok;
     }
 
+
+    [[nodiscard]] bool RunSpeedSlipProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        constexpr float CameraYaw{3.0F};
+        constexpr std::uint32_t WarmupTicks{40U};
+        constexpr std::uint32_t SampleTicks{180U};
+        struct SpeedDirection
+        {
+            const char* Name;
+            bool W;
+            bool A;
+            bool S;
+            bool D;
+        };
+        constexpr std::array<SpeedDirection, 8> SpeedDirections{{
+            {"W", true, false, false, false},  {"WA", true, true, false, false},
+            {"A", false, true, false, false},  {"SA", false, true, true, false},
+            {"S", false, false, true, false},  {"SD", false, false, true, true},
+            {"D", false, false, false, true},  {"WD", true, false, false, true},
+        }};
+        for (const bool jog : {false, true})
+        {
+            for (const SpeedDirection& direction : SpeedDirections)
+            {
+                PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+                (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+                std::array<bool, SDL_SCANCODE_COUNT> keys{};
+                keys[SDL_SCANCODE_W] = direction.W;
+                keys[SDL_SCANCODE_A] = direction.A;
+                keys[SDL_SCANCODE_S] = direction.S;
+                keys[SDL_SCANCODE_D] = direction.D;
+                keys[SDL_SCANCODE_LSHIFT] = jog;
+                const DirectionRunStats stats{
+                    RunDirectionScripted(InOutApp, keys.data(), WarmupTicks, SampleTicks, CameraYaw)};
+                const auto& clips{InOutApp.MotionRuntime.GetDatabase().Clips};
+                const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
+                const char* clipName{(selected < clips.size()) ? clips[selected].Name.c_str() : "?"};
+                std::printf("MOVE_SLIP gait=%s dir=%s speed=%.2f driftMean=%.3f driftMax=%.3f\n",
+                            jog ? "Jog" : "Walk",
+                            direction.Name,
+                            static_cast<double>(stats.FinalSpeedMps),
+                            static_cast<double>(stats.PlantDriftMeanMeters),
+                            static_cast<double>(stats.PlantDriftMaxMeters));
+                std::printf("MOVE_SLIP_DETAIL gait=%s dir=%s ratio=%.3f contact=%.2f clip=%s\n",
+                            jog ? "Jog" : "Walk",
+                            direction.Name,
+                            static_cast<double>(stats.DistanceSlipRatio),
+                            static_cast<double>(stats.ContactPointSpeedMeanMps),
+                            clipName);
+            }
+        }
+        std::printf("SPEED_SLIP_OK\n");
+        return true;
+    }
+
     namespace
     {
         /** @brief 反向急停（A→D）的读数。 */
