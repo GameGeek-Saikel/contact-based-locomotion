@@ -1318,10 +1318,19 @@ namespace Cbl::Demo::AnimationLab
                 minimumRunPlayback = std::min(minimumRunPlayback, InOutApp.MotionReport.PlaybackScale);
                 maximumRunPlayback = std::max(maximumRunPlayback, InOutApp.MotionReport.PlaybackScale);
             }
-            if (trackRunSlip && (sprint.Phase == LabSprintPhase::Loop) && (speed > 2.0F) &&
-                (InOutApp.Kernel.MaxSlipRatio > 0.0F))
+            if (trackRunSlip && (sprint.Phase == LabSprintPhase::Loop) && (speed > 2.0F))
             {
-                runSlips.push_back(std::fabs(InOutApp.Kernel.FootWorldSlipMps));
+                // 支撑脚世界滑移取锚点漂移的增量速度；FootWorldSlipMps 是鞋底
+                // 瞬时速度，包含 toe-off 滚动，不能当整段滑步误差。
+                float anchorSlip{0.0F};
+                for (const LabFootContact& foot : InOutApp.Kernel.Feet)
+                {
+                    if (foot.Stance)
+                    {
+                        anchorSlip = std::max(anchorSlip, std::fabs(foot.SlipSpeedMps));
+                    }
+                }
+                runSlips.push_back(anchorSlip);
             }
             if (trackSideSlip && (sprint.Phase == LabSprintPhase::Loop) && (speed > 0.5F))
             {

@@ -1530,6 +1530,20 @@ namespace Cbl::Demo::AnimationLab
                                        0.0F,
                                        bodyVelocity.z - (modelVelocity.x * yawSine) + (modelVelocity.z * yawCosine)};
             signedFootSlip = glm::dot(worldFoot, travelDirection);
+            // 鞋底中心会随脚掌滚动移动；真正与地面接触的是趾/跟中更静止的那个点。
+            // 用趾骨世界速度修正，避免把 toe-off 的脚掌滚动误记成整脚滑移。
+            if (kernel.ToeValid[slipFoot] != 0U)
+            {
+                const Math::Vec3& toeVelocity{kernel.ToeModelVelocity[slipFoot]};
+                const Math::Vec3 worldToe{bodyVelocity.x + (toeVelocity.x * yawCosine) + (toeVelocity.z * yawSine),
+                                          0.0F,
+                                          bodyVelocity.z - (toeVelocity.x * yawSine) + (toeVelocity.z * yawCosine)};
+                const float toeSlip{glm::dot(worldToe, travelDirection)};
+                if (std::fabs(toeSlip) < std::fabs(signedFootSlip))
+                {
+                    signedFootSlip = toeSlip;
+                }
+            }
         }
         kernel.FootWorldSlipMps = signedFootSlip;
         kernel.FootSlipRatio = (bodySpeedNow > 0.20F) ? (signedFootSlip / bodySpeedNow) : 0.0F;
