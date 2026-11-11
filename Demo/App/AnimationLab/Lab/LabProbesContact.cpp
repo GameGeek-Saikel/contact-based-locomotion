@@ -804,10 +804,15 @@ namespace Cbl::Demo::AnimationLab
                 const auto& clips{InOutApp.MotionRuntime.GetDatabase().Clips};
                 const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
                 const char* clipName{(selected < clips.size()) ? clips[selected].Name.c_str() : "?"};
-                std::printf("MOVE_SLIP gait=%s dir=%s speed=%.2f driftMean=%.3f driftMax=%.3f\n",
+                std::printf("MOVE_SLIP gait=%s dir=%s speed=%.2f range=%.2f-%.2f switches=%u trans=%u "
+                            "driftMean=%.3f driftMax=%.3f\n",
                             jog ? "Jog" : "Walk",
                             direction.Name,
                             static_cast<double>(stats.FinalSpeedMps),
+                            static_cast<double>(stats.BodySpeedMinMps),
+                            static_cast<double>(stats.BodySpeedMaxMps),
+                            stats.ClipSwitches,
+                            stats.Transitions,
                             static_cast<double>(stats.PlantDriftMeanMeters),
                             static_cast<double>(stats.PlantDriftMaxMeters));
                 std::printf("MOVE_SLIP_DETAIL gait=%s dir=%s ratio=%.3f contact=%.2f clip=%s\n",
