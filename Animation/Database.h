@@ -72,6 +72,20 @@ namespace Cbl::Anim
         FootPhase Phase{FootPhase::None};
     };
 
+    /** @brief 预处理的单次脚接触事件；Demo 直接消费，不在运行时反推。 */
+    struct ContactEvent
+    {
+        std::uint32_t ClipIndex{0U};
+        std::uint32_t Foot{0U};
+        std::uint32_t FirstFrame{0U};
+        std::uint32_t FrameCount{0U};
+        Vec3 AnchorLocal{};
+        Vec3 ReleaseLocal{};
+        float SpeedMps{0.0F};
+        float DurationSeconds{0.0F};
+        float ImpulsePerKilogram{0.0F};
+    };
+
     struct MotionFrame
     {
         std::uint32_t ClipIndex{0U};
@@ -120,6 +134,8 @@ namespace Cbl::Anim
     public:
         Skeleton SkeletonData;
         std::vector<ClipInfo> Clips;
+        /** 预处理接触事件；按 ClipIndex / FirstFrame 排序。 */
+        std::vector<ContactEvent> Contacts;
         std::vector<MotionFrame> Frames;
         std::vector<FeatureBox> Boxes16;
         std::vector<FeatureBox> Boxes64;

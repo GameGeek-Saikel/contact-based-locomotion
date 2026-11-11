@@ -26,8 +26,8 @@ namespace
     // v2: 6 段轨迹特征（57 维）与随库序列化的 TrajectoryTimes；旧 36 维布局不兼容。
     // v3: 原地片段 authoring 速度改为步幅估计（Sprint 8.18 → 3.66 m/s），旧库速度字段失效；
     //     Sprint_Enter/Exit 转场按 1× 播放（authoring speed 0）。
-    // v4: ClipInfo 增加接触速度/时长/单位质量冲量（预处理字段）。
-    constexpr std::uint32_t Version{4U};
+    // v5: MotionDatabase 增加逐次接触事件（锚点/时长/冲量）。
+    constexpr std::uint32_t Version{5U};
     constexpr std::uint32_t MaxJointCount{1024U};
     constexpr std::uint32_t MaxClipCount{4096U};
     constexpr std::uint32_t MaxFrameCount{8U * 1024U * 1024U};
@@ -654,6 +654,19 @@ namespace Cbl::Anim
             WriteUint32(stream, clip.FirstFrame);
             WriteUint32(stream, clip.FrameCount);
         }
+        WriteUint32(stream, static_cast<std::uint32_t>(Contacts.size()));
+        for (const ContactEvent& contact : Contacts)
+        {
+            WriteUint32(stream, contact.ClipIndex);
+            WriteUint32(stream, contact.Foot);
+            WriteUint32(stream, contact.FirstFrame);
+            WriteUint32(stream, contact.FrameCount);
+            WriteVec3(stream, contact.AnchorLocal);
+            WriteVec3(stream, contact.ReleaseLocal);
+            WriteFloat(stream, contact.SpeedMps);
+            WriteFloat(stream, contact.DurationSeconds);
+            WriteFloat(stream, contact.ImpulsePerKilogram);
+        }
 
         WriteUint32(stream, static_cast<std::uint32_t>(Frames.size()));
         for (const MotionFrame& frame : Frames)
@@ -842,6 +855,24 @@ namespace Cbl::Anim
             }
             clip.Looping = looping != 0U;
             clip.RootPolicy = static_cast<RootMotionPolicy>(policy);
+        }
+
+        std::uint32_t contactCount{0U};
+        if (!ReadUint32(stream, contactCount) || (contactCount > MaxFrameCount))
+        {
+            return false;
+        }
+        Contacts.resize(contactCount);
+        for (ContactEvent& contact : Contacts)
+        {
+            if (!ReadUint32(stream, contact.ClipIndex) || !ReadUint32(stream, contact.Foot) ||
+                !ReadUint32(stream, contact.FirstFrame) || !ReadUint32(stream, contact.FrameCount) ||
+                !ReadVec3(stream, contact.AnchorLocal) || !ReadVec3(stream, contact.ReleaseLocal) ||
+                !ReadFloat(stream, contact.SpeedMps) || !ReadFloat(stream, contact.DurationSeconds) ||
+                !ReadFloat(stream, contact.ImpulsePerKilogram))
+            {
+                return false;
+            }
         }
 
         std::uint32_t frameCount{0U};
@@ -1311,6 +1342,72 @@ namespace Cbl::Anim
                 coverage.MinSpeedMps = 0.0F;
             }
             OutDatabase.Coverage.push_back(coverage);
+            const std::uint32_t contactClipIndex{static_cast<std::uint32_t>(OutDatabase.Clips.size())};
+            // 单次接触事件：锚点、释放点、时长、速度与单位质量冲量。按脚分别记录，
+            // 双支撑不会被平均掉。
+            std::array<bool, MaxFeet> eventActive{};
+            std::array<std::uint32_t, MaxFeet> eventFirst{};
+            std::array<std::uint32_t, MaxFeet> eventFrames{};
+            std::array<float, MaxFeet> eventSpeedSum{};
+            std::array<Vec3, MaxFeet> eventAnchor{};
+            std::array<Vec3, MaxFeet> eventRelease{};
+            for (std::uint32_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
+            {
+                const MotionFrame& frame{clipFrames[frameIndex]};
+                for (std::uint32_t foot{0U}; foot < frame.FootCount; ++foot)
+                {
+                    const bool support{frame.Feet[foot].Phase == FootPhase::Support};
+                    if (support)
+                    {
+                        if (!eventActive[foot])
+                        {
+                            eventActive[foot] = true;
+                            eventFirst[foot] = frameIndex;
+                            eventFrames[foot] = 0U;
+                            eventSpeedSum[foot] = 0.0F;
+                            eventAnchor[foot] = frame.Feet[foot].PositionLocal;
+                        }
+                        ++eventFrames[foot];
+                        eventSpeedSum[foot] += Length(frame.Feet[foot].VelocityLocal);
+                        eventRelease[foot] = frame.Feet[foot].PositionLocal;
+                    }
+                    else if (eventActive[foot] && (eventFrames[foot] > 0U))
+                    {
+                        ContactEvent event{};
+                        event.ClipIndex = contactClipIndex;
+                        event.Foot = foot;
+                        event.FirstFrame = eventFirst[foot];
+                        event.FrameCount = eventFrames[foot];
+                        event.AnchorLocal = eventAnchor[foot];
+                        event.ReleaseLocal = eventRelease[foot];
+                        event.SpeedMps = eventSpeedSum[foot] / static_cast<float>(eventFrames[foot]);
+                        event.DurationSeconds =
+                            static_cast<float>(eventFrames[foot]) / static_cast<float>(OutDatabase.FrameRate);
+                        event.ImpulsePerKilogram = event.SpeedMps;
+                        OutDatabase.Contacts.push_back(event);
+                        eventActive[foot] = false;
+                    }
+                }
+            }
+            for (std::uint32_t foot{0U}; foot < MaxFeet; ++foot)
+            {
+                if (!eventActive[foot] || (eventFrames[foot] == 0U))
+                {
+                    continue;
+                }
+                ContactEvent event{};
+                event.ClipIndex = contactClipIndex;
+                event.Foot = foot;
+                event.FirstFrame = eventFirst[foot];
+                event.FrameCount = eventFrames[foot];
+                event.AnchorLocal = eventAnchor[foot];
+                event.ReleaseLocal = eventRelease[foot];
+                event.SpeedMps = eventSpeedSum[foot] / static_cast<float>(eventFrames[foot]);
+                event.DurationSeconds =
+                    static_cast<float>(eventFrames[foot]) / static_cast<float>(OutDatabase.FrameRate);
+                event.ImpulsePerKilogram = event.SpeedMps;
+                OutDatabase.Contacts.push_back(event);
+            }
             OutDatabase.Clips.push_back(info);
             OutDatabase.Frames.insert(OutDatabase.Frames.end(), clipFrames.begin(), clipFrames.end());
         }
