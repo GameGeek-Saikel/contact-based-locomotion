@@ -570,6 +570,8 @@ namespace Cbl::Demo::AnimationLab
         /** 上一 tick RM 的根位移速度（m/s）；0 表示当前片段无根运动。 */
         float RootDistanceMps{0.0F};
         bool RootDistanceValid{false};
+        /** 本 tick 是否走 Walk 1×（RM 前向/后退）。 */
+        bool WalkOneX{false};
         /** 输入意图；只表达方向/起步/停止/冲刺，不表达速度权威。 */
         LabMotionIntent Intent{};
         /** 本 tick 的移动状态权威快照；内核/动画查询从这里读支撑脚。 */

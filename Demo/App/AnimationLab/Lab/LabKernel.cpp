@@ -925,6 +925,15 @@ namespace Cbl::Demo::AnimationLab
         {
             kernel.StrideVelocity = requested;
         }
+        if (InOutApp.Movement.WalkOneX && InOutApp.Movement.RootDistanceValid)
+        {
+            const float rootCap{InOutApp.Movement.RootDistanceMps * 1.02F};
+            const float requestedSpeed{glm::length(Math::Vec3{requested.x, 0.0F, requested.z})};
+            if ((requestedSpeed > rootCap) && (rootCap > 0.05F))
+            {
+                requested *= rootCap / requestedSpeed;
+            }
+        }
         // 内核系 (X, Y) = Demo (X, Z)。
         const double deltaKernelX{static_cast<double>(requested.x) - currentX};
         const double deltaKernelY{static_cast<double>(requested.z) - currentY};

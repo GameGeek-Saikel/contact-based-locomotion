@@ -365,6 +365,13 @@ namespace Cbl::Demo::AnimationLab
             // 用片段标签而不只是 Sprint 状态，保证收跑/制动期间仍在播 Jog 的帧也是 1×。
             const Anim::MotionDatabase& playbackDatabase{InApp.MotionRuntime.GetDatabase()};
             const std::uint32_t playbackClip{InApp.MotionReport.SelectedClip};
+            const bool walkClip{(playbackClip < playbackDatabase.Clips.size()) &&
+                                Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::Walk) &&
+                                !Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::Jog) &&
+                                !Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::Run)};
+            const bool walkForward{(std::fabs(InApp.Movement.CleanInput.y) > 0.80F) &&
+                                   (std::fabs(InApp.Movement.CleanInput.x) < 0.20F)};
+            InApp.Movement.WalkOneX = walkClip && walkForward && InApp.Movement.RootDistanceValid;
             const bool runClip{(playbackClip < playbackDatabase.Clips.size()) &&
                                (Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::Jog) ||
                                 Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::Run) ||
@@ -372,7 +379,7 @@ namespace Cbl::Demo::AnimationLab
                                 Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::RunExit) ||
                                 Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::SprintEnter) ||
                                 Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::SprintExit))};
-            if (runClip || sprintActive || sprint.Intent)
+            if (InApp.Movement.WalkOneX || runClip || sprintActive || sprint.Intent)
             {
                 OutQuery.PlaybackRateOverride = 1.0F;
                 OutQuery.TimeScale = 1.0F;
