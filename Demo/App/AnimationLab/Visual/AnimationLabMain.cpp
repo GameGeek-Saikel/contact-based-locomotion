@@ -180,6 +180,7 @@ namespace Cbl::Demo::AnimationLab
                         "  --camera-follow-probe (verify smoothed camera follow on stair steps/deep drops)\n"
                         "  --camera-spin-probe\n"
                         "  --fore-aft-probe\n"
+                        "  --jog-backward-probe\n"
                         "  --continuous-probe\n"
                         "  --native-8-probe\n"
                         "  --opposite-probe\n"
@@ -334,6 +335,11 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--fore-aft-probe") == 0)
                 {
                     OutOptions.ForeAftProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--jog-backward-probe") == 0)
+                {
+                    OutOptions.JogBackwardProbe = true;
                     continue;
                 }
                 if (std::strcmp(argument, "--continuous-probe") == 0)
@@ -1041,7 +1047,7 @@ namespace Cbl::Demo
             LabProbeFn Run;
             int32_t FailureCode;
         };
-        constexpr std::array<ProbeBinding, 26> ProbeBindings{{
+        constexpr std::array<ProbeBinding, 27> ProbeBindings{{
             {&Options::ContactProbe, RunContactProbe, 3},
             {&Options::DirectionProbe, RunDirectionProbe, 3},
             {&Options::QuickStopProbe, RunQuickStopProbe, 3},
@@ -1063,6 +1069,7 @@ namespace Cbl::Demo
             {&Options::ReverseProbe, RunReverseProbe, 3},
             {&Options::CameraSpinProbe, RunCameraSpinProbe, 3},
             {&Options::ForeAftProbe, RunForeAftProbe, 3},
+            {&Options::JogBackwardProbe, RunJogBackwardProbe, 3},
             {&Options::ContinuousProbe, RunContinuousProbe, 3},
             {&Options::Native8Probe, RunNative8Probe, 3},
             {&Options::OppositeProbe, RunOppositeProbe, 3},

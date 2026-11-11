@@ -130,6 +130,8 @@ namespace Cbl::Demo::AnimationLab
         bool CameraFollowProbe{false};
         bool CameraSpinProbe{false};
         bool ForeAftProbe{false};
+        /** Jog 后退对齐诊断。 */
+        bool JogBackwardProbe{false};
         bool ContinuousProbe{false};
         bool Native8Probe{false};
         bool OppositeProbe{false};

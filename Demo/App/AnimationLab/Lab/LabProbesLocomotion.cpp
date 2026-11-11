@@ -3540,6 +3540,55 @@ namespace Cbl::Demo::AnimationLab
         std::printf("%s\n", ok ? "HEADLESS_OK" : "HEADLESS_FAIL");
         return ok;
     }
+
+    /** @brief Jog 后退对齐诊断：身体速度、RM 距离、片段与支撑脚滑移。 */
+    [[nodiscard]] bool RunJogBackwardProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        constexpr float DeltaSeconds{1.0F / 60.0F};
+        Scene::Camera camera{};
+        camera.SetDistance(5.5F);
+        camera.SetOrbitAngles(3.0F, 0.28F);
+        camera.SetTarget({0.0F, 1.0F, 0.0F});
+        const Math::Vec3 view{camera.GetForwardDirection()};
+        InOutApp.Movement = LabMoveState{};
+        InOutApp.Movement.Yaw = std::atan2(view.x, view.z);
+        InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
+        InOutApp.Movement.ControlValid = true;
+        ResetPivot(InOutApp);
+        (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, false));
+        InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+        InOutApp.Player.SetTime(0.0F);
+        (void)ConfigureContinuousLocomotion(InOutApp, true, true);
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+        std::array<bool, SDL_SCANCODE_COUNT> keys{};
+        keys[SDL_SCANCODE_S] = true;
+        keys[SDL_SCANCODE_LSHIFT] = true;
+        for (std::uint32_t index{0U}; index < 180U; ++index)
+        {
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), DeltaSeconds, moveConfig);
+            camera.SetTarget(
+                {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+        }
+        const auto& clips{InOutApp.MotionRuntime.GetDatabase().Clips};
+        const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
+        const char* clip{(selected < clips.size()) ? clips[selected].Name.c_str() : "?"};
+        const float authored{(selected < clips.size()) ? clips[selected].AuthoredSpeedMps : 0.0F};
+        const float speed{
+            glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+        std::printf("JOG_BACK speed=%.2f authored=%.2f clip=%s root=%.2f slip=%.2f foot=%.2f playback=%.3f\n",
+                    static_cast<double>(speed),
+                    static_cast<double>(authored),
+                    clip,
+                    static_cast<double>(InOutApp.Movement.RootDistanceMps),
+                    static_cast<double>(InOutApp.Kernel.FootWorldSlipMps),
+                    static_cast<double>(InOutApp.Kernel.LastSpeedMps),
+                    static_cast<double>(InOutApp.MotionReport.PlaybackScale));
+        const bool ok{(speed > 0.50F) && (std::strstr(clip, "Bwd") != nullptr)};
+        std::printf("%s\n", ok ? "JOG_BACK_OK" : "JOG_BACK_FAIL");
+        return ok;
+    }
+
 }  // namespace Cbl::Demo::AnimationLab
 // 相机竖直跟随是纯数学探针，不需要 LabApp/资产；放在文件末尾避免打断主探针。
 namespace Cbl::Demo::AnimationLab

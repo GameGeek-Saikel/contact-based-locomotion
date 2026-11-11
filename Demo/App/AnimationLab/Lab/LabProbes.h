@@ -34,6 +34,8 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunNative8Probe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunContinuousProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunForeAftProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** Jog 后退对齐诊断：身体速度、片段 authored、支撑脚滑移。 */
+    [[nodiscard]] bool RunJogBackwardProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunCameraSpinProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunTurnProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunTerrainProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
