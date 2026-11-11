@@ -1413,8 +1413,19 @@ namespace Cbl::Anim
                         sample.BodyVelocityLocal =
                             Vec3{-frame.Feet[foot].VelocityLocal.X, -frame.Feet[foot].VelocityLocal.Y,
                                  -frame.Feet[foot].VelocityLocal.Z};
+                        // 动画本身的身体速度：RM 用 root 位移；原地片段用
+                        // 方向 × authored speed。冲量 = 无滑移目标 - 动画身体速度。
+                        Vec3 animatedBodyVelocity{frame.RootDelta.X / targetDelta,
+                                                  frame.RootDelta.Y / targetDelta,
+                                                  frame.RootDelta.Z / targetDelta};
+                        if (Length(animatedBodyVelocity) < 1.0e-4F)
+                        {
+                            const Vec3 moveDirection{
+                                Normalize(clip.InPlaceDirection, Vec3{0.0F, 0.0F, 1.0F})};
+                            animatedBodyVelocity = moveDirection * frame.AuthoredSpeedMps;
+                        }
                         sample.ImpulsePerKilogramLocal =
-                            previousContactVelocity[foot] - frame.Feet[foot].VelocityLocal;
+                            sample.BodyVelocityLocal - animatedBodyVelocity;
                         previousContactVelocity[foot] = frame.Feet[foot].VelocityLocal;
                         OutDatabase.ContactFrames.push_back(sample);
                     }
