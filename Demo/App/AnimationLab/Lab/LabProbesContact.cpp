@@ -393,6 +393,9 @@ namespace Cbl::Demo::AnimationLab
             /** 一次接触从落脚到离地的净水平漂移（米）；比重叠滚动更接近肉眼看到的滑步。 */
             float PlantDriftMaxMeters{0.0F};
             float PlantDriftMeanMeters{0.0F};
+            /** 已锚定支撑脚的锚点漂移速度中位数/最大值（m/s）；换脚瞬态不计。 */
+            float AnchorSlipMedianMps{0.0F};
+            float AnchorSlipMaxMps{0.0F};
             std::uint32_t PlantRuns{0U};
             float ContactPointSpeedP95Mps{0.0F};
             float ContactPointSpeedMaxMps{0.0F};
@@ -474,6 +477,8 @@ namespace Cbl::Demo::AnimationLab
             std::array<bool, Anim::MaxFeet> previousLowValid{};
             std::vector<float> contactSpeeds{};
             contactSpeeds.reserve(InSampleTicks);
+            std::vector<float> anchorSlips{};
+            anchorSlips.reserve(InSampleTicks);
             float plantDriftSum{0.0F};
             float blendStepSum{0.0F};
             bool blendPreviousValid{false};
@@ -492,6 +497,16 @@ namespace Cbl::Demo::AnimationLab
                 // 会把基线初始化读成数百 m/s² 的假抖动。预热末尾清一次统计与 §13.6
                 // 累计窗口，传送、Idle→Walk 起步与发力前摇都不会混进方向门禁。
                 metrics.Sample(InOutApp, DeltaSeconds);
+                if (tick >= InWarmupTicks)
+                {
+                    for (const LabFootContact& foot : InOutApp.Kernel.Feet)
+                    {
+                        if (foot.Stance && (foot.StanceTicks >= 4U) && foot.HasAnchor)
+                        {
+                            anchorSlips.push_back(std::fabs(foot.SlipSpeedMps));
+                        }
+                    }
+                }
                 if (tick < InWarmupTicks)
                 {
                     if ((tick + 1U) == InWarmupTicks)
@@ -640,6 +655,12 @@ namespace Cbl::Demo::AnimationLab
             if (stats.PlantRuns > 0U)
             {
                 stats.PlantDriftMeanMeters = plantDriftSum / static_cast<float>(stats.PlantRuns);
+            }
+            if (!anchorSlips.empty())
+            {
+                std::sort(anchorSlips.begin(), anchorSlips.end());
+                stats.AnchorSlipMedianMps = anchorSlips[anchorSlips.size() / 2U];
+                stats.AnchorSlipMaxMps = anchorSlips.back();
             }
             if (stats.ContactPointSamples > 0U)
             {
@@ -804,15 +825,18 @@ namespace Cbl::Demo::AnimationLab
                 const auto& clips{InOutApp.MotionRuntime.GetDatabase().Clips};
                 const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
                 const char* clipName{(selected < clips.size()) ? clips[selected].Name.c_str() : "?"};
-                std::printf("MOVE_SLIP gait=%s dir=%s speed=%.2f range=%.2f-%.2f switches=%u trans=%u "
-                            "driftMean=%.3f driftMax=%.3f\n",
+                std::printf("MOVE_SLIP gait=%s dir=%s speed=%.2f range=%.2f-%.2f footMax=%.2f "
+                            "switches=%u trans=%u anchor=%.3f/%.3f driftMean=%.3f driftMax=%.3f\n",
                             jog ? "Jog" : "Walk",
                             direction.Name,
                             static_cast<double>(stats.FinalSpeedMps),
                             static_cast<double>(stats.BodySpeedMinMps),
                             static_cast<double>(stats.BodySpeedMaxMps),
+                            static_cast<double>(stats.MaxPlantedFootSpeedMps),
                             stats.ClipSwitches,
                             stats.Transitions,
+                            static_cast<double>(stats.AnchorSlipMedianMps),
+                            static_cast<double>(stats.AnchorSlipMaxMps),
                             static_cast<double>(stats.PlantDriftMeanMeters),
                             static_cast<double>(stats.PlantDriftMaxMeters));
                 std::printf("MOVE_SLIP_DETAIL gait=%s dir=%s ratio=%.3f contact=%.2f clip=%s\n",

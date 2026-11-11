@@ -69,7 +69,7 @@ namespace Cbl::Demo::AnimationLab
         /** 包含层胶囊半径，单位 m。 */
         double CapsuleRadiusMeters{0.30};
         /** 设计牵引系数 μ_pattern；\c MaterialFriction 关闭时作为唯一 μ。 */
-        double PatternFriction{0.90};
+        double PatternFriction{1.0};
         /** 主动通道的功率预算系数：P = m · a · v。 */
         double PowerPerKilogram{24.0};
         /** 滑移比门限：超过它开始降低目标速度。 */
