@@ -88,6 +88,18 @@ namespace Cbl::Anim
         float ImpulsePerKilogram{0.0F};
     };
 
+    /** @brief 接触相逐帧预处理样本；Demo 按当前帧查表。 */
+    struct ContactFrame
+    {
+        std::uint32_t ClipIndex{0U};
+        std::uint32_t Foot{0U};
+        /** clip 内帧号（相对 ClipInfo::FirstFrame）。 */
+        std::uint32_t Frame{0U};
+        Vec3 AnchorLocal{};
+        Vec3 FootVelocityLocal{};
+        Vec3 BodyVelocityLocal{};
+    };
+
     struct MotionFrame
     {
         std::uint32_t ClipIndex{0U};
@@ -138,6 +150,8 @@ namespace Cbl::Anim
         std::vector<ClipInfo> Clips;
         /** 预处理接触事件；按 ClipIndex / FirstFrame 排序。 */
         std::vector<ContactEvent> Contacts;
+        /** 预处理接触相逐帧样本；按 ClipIndex / Foot / Frame 排序。 */
+        std::vector<ContactFrame> ContactFrames;
         std::vector<MotionFrame> Frames;
         std::vector<FeatureBox> Boxes16;
         std::vector<FeatureBox> Boxes64;

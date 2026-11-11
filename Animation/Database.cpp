@@ -26,8 +26,8 @@ namespace
     // v2: 6 段轨迹特征（57 维）与随库序列化的 TrajectoryTimes；旧 36 维布局不兼容。
     // v3: 原地片段 authoring 速度改为步幅估计（Sprint 8.18 → 3.66 m/s），旧库速度字段失效；
     //     Sprint_Enter/Exit 转场按 1× 播放（authoring speed 0）。
-    // v6: ContactEvent 增加预处理无滑移身体速度向量。
-    constexpr std::uint32_t Version{6U};
+    // v7: 增加接触相逐帧样本（锚点/脚速/身体目标速度）。
+    constexpr std::uint32_t Version{7U};
     constexpr std::uint32_t MaxJointCount{1024U};
     constexpr std::uint32_t MaxClipCount{4096U};
     constexpr std::uint32_t MaxFrameCount{8U * 1024U * 1024U};
@@ -668,6 +668,16 @@ namespace Cbl::Anim
             WriteFloat(stream, contact.DurationSeconds);
             WriteFloat(stream, contact.ImpulsePerKilogram);
         }
+        WriteUint32(stream, static_cast<std::uint32_t>(ContactFrames.size()));
+        for (const ContactFrame& sample : ContactFrames)
+        {
+            WriteUint32(stream, sample.ClipIndex);
+            WriteUint32(stream, sample.Foot);
+            WriteUint32(stream, sample.Frame);
+            WriteVec3(stream, sample.AnchorLocal);
+            WriteVec3(stream, sample.FootVelocityLocal);
+            WriteVec3(stream, sample.BodyVelocityLocal);
+        }
 
         WriteUint32(stream, static_cast<std::uint32_t>(Frames.size()));
         for (const MotionFrame& frame : Frames)
@@ -872,6 +882,21 @@ namespace Cbl::Anim
                 !ReadVec3(stream, contact.BodyVelocityLocal) || !ReadFloat(stream, contact.SpeedMps) ||
                 !ReadFloat(stream, contact.DurationSeconds) ||
                 !ReadFloat(stream, contact.ImpulsePerKilogram))
+            {
+                return false;
+            }
+        }
+        std::uint32_t contactFrameCount{0U};
+        if (!ReadUint32(stream, contactFrameCount) || (contactFrameCount > MaxFrameCount))
+        {
+            return false;
+        }
+        ContactFrames.resize(contactFrameCount);
+        for (ContactFrame& sample : ContactFrames)
+        {
+            if (!ReadUint32(stream, sample.ClipIndex) || !ReadUint32(stream, sample.Foot) ||
+                !ReadUint32(stream, sample.Frame) || !ReadVec3(stream, sample.AnchorLocal) ||
+                !ReadVec3(stream, sample.FootVelocityLocal) || !ReadVec3(stream, sample.BodyVelocityLocal))
             {
                 return false;
             }
@@ -1375,6 +1400,16 @@ namespace Cbl::Anim
                         eventSpeedSum[foot] += Length(frame.Feet[foot].VelocityLocal);
                         eventVelocitySum[foot] -= frame.Feet[foot].VelocityLocal;
                         eventRelease[foot] = frame.Feet[foot].PositionLocal;
+                        ContactFrame sample{};
+                        sample.ClipIndex = contactClipIndex;
+                        sample.Foot = foot;
+                        sample.Frame = frameIndex;
+                        sample.AnchorLocal = eventAnchor[foot];
+                        sample.FootVelocityLocal = frame.Feet[foot].VelocityLocal;
+                        sample.BodyVelocityLocal =
+                            Vec3{-frame.Feet[foot].VelocityLocal.X, -frame.Feet[foot].VelocityLocal.Y,
+                                 -frame.Feet[foot].VelocityLocal.Z};
+                        OutDatabase.ContactFrames.push_back(sample);
                     }
                     else if (eventActive[foot] && (eventFrames[foot] > 0U))
                     {
