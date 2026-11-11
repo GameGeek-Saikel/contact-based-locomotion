@@ -319,6 +319,24 @@ namespace Cbl::Demo::AnimationLab
             InOutApp.SecondaryLockActive = false;
             InOutApp.SecondaryLockFoot = -1;
             InOutApp.SecondaryLockWeight = 0.0F;
+            InOutApp.SecondaryPreviousActive = false;
+            InOutApp.SecondaryPreviousFoot = -1;
+            InOutApp.SecondaryPreviousWeight = 0.0F;
+        };
+        const auto moveActiveToPrevious = [&InOutApp]() noexcept
+        {
+            if (!InOutApp.SecondaryLockActive)
+            {
+                return;
+            }
+            InOutApp.SecondaryPreviousActive = true;
+            InOutApp.SecondaryPreviousFoot = InOutApp.SecondaryLockFoot;
+            InOutApp.SecondaryPreviousAnchorWorld = InOutApp.SecondaryLockAnchorWorld;
+            InOutApp.SecondaryPreviousWeight =
+                std::max(InOutApp.SecondaryPreviousWeight, InOutApp.SecondaryLockWeight);
+            InOutApp.SecondaryLockActive = false;
+            InOutApp.SecondaryLockFoot = -1;
+            InOutApp.SecondaryLockWeight = 0.0F;
         };
         if (InOutApp.PivotActive || InOutApp.PivotPreviousActive || !InOutApp.Kernel.Active)
         {
@@ -327,8 +345,6 @@ namespace Cbl::Demo::AnimationLab
         }
         const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
         const std::int32_t mainFoot{static_cast<std::int32_t>(InOutApp.Movement.MovementAuthority.SupportFoot)};
-        // Run：双支撑时锁主脚；Walk：锁非主脚。Walk 主脚留给位移层，
-        // 避免贴墙/碰撞时显示脚锁和位移层打架。
         const bool runGait{(InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active()};
         bool otherSupport{false};
         std::int32_t otherFoot{-1};
@@ -344,9 +360,22 @@ namespace Cbl::Demo::AnimationLab
             }
         }
         const std::int32_t secondary{runGait ? (otherSupport ? mainFoot : -1) : otherFoot};
+        if (InOutApp.SecondaryLockActive && ((secondary < 0) || (InOutApp.SecondaryLockFoot != secondary)))
+        {
+            moveActiveToPrevious();
+        }
+        if (InOutApp.SecondaryPreviousActive)
+        {
+            InOutApp.SecondaryPreviousWeight =
+                std::max(0.0F, InOutApp.SecondaryPreviousWeight - (InDeltaSeconds / 0.20F));
+            if (InOutApp.SecondaryPreviousWeight <= 0.0F)
+            {
+                InOutApp.SecondaryPreviousActive = false;
+                InOutApp.SecondaryPreviousFoot = -1;
+            }
+        }
         if ((secondary < 0) || (mainFoot < 0))
         {
-            reset();
             return;
         }
         const Anim::FootDefinition& foot{skeleton.Feet[static_cast<std::size_t>(secondary)]};
@@ -368,24 +397,41 @@ namespace Cbl::Demo::AnimationLab
         const float maxWeight{sideInput ? 0.35F : (runGait ? 0.55F : 0.85F)};
         InOutApp.SecondaryLockWeight =
             std::min(maxWeight, InOutApp.SecondaryLockWeight + (InDeltaSeconds / 0.05F));
-        const Anim::Quat inverseYaw{Anim::FromAxisAngle(Anim::UpAxis, -InOutApp.Movement.Yaw)};
-        const Anim::Vec3 anchorLocal{Anim::Rotate(
-            inverseYaw,
-            InOutApp.SecondaryLockAnchorWorld -
-                Anim::Vec3{InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z})};
-        const Anim::Vec3 reference{FootContactPoint(InOutPose, foot)};
-        Anim::Vec3 target{Anim::Lerp(reference, anchorLocal, InOutApp.SecondaryLockWeight)};
-        target.Y = reference.Y;
-        Anim::FootLockConfig config{};
-        config.MaxReachScale = 0.985F;
-        bool clamped{false};
-        if (Anim::SolveTwoBoneIk(InOutPose, skeleton, foot, target, config, &clamped))
+        const auto applySlot = [&](std::int32_t InFoot, const Anim::Vec3& InAnchorWorld, float InWeight) noexcept
+        {
+            if ((InWeight <= 0.0F) || (InFoot < 0) ||
+                (static_cast<std::size_t>(InFoot) >= skeleton.Feet.size()))
+            {
+                return false;
+            }
+            const Anim::FootDefinition& slotFoot{skeleton.Feet[static_cast<std::size_t>(InFoot)]};
+            const Anim::Quat inverseYaw{Anim::FromAxisAngle(Anim::UpAxis, -InOutApp.Movement.Yaw)};
+            const Anim::Vec3 anchorLocal{Anim::Rotate(
+                inverseYaw,
+                InAnchorWorld - Anim::Vec3{InOutApp.Movement.Position.x, InOutApp.Movement.Position.y,
+                                           InOutApp.Movement.Position.z})};
+            const Anim::Vec3 reference{FootContactPoint(InOutPose, slotFoot)};
+            Anim::Vec3 target{Anim::Lerp(reference, anchorLocal, InWeight)};
+            target.Y = reference.Y;
+            Anim::FootLockConfig config{};
+            config.MaxReachScale = 0.985F;
+            bool clamped{false};
+            return Anim::SolveTwoBoneIk(InOutPose, skeleton, slotFoot, target, config, &clamped);
+        };
+        bool anyIk{false};
+        if (InOutApp.SecondaryPreviousActive)
+        {
+            anyIk = applySlot(InOutApp.SecondaryPreviousFoot,
+                              InOutApp.SecondaryPreviousAnchorWorld,
+                              InOutApp.SecondaryPreviousWeight) ||
+                    anyIk;
+        }
+        anyIk = applySlot(InOutApp.SecondaryLockFoot, InOutApp.SecondaryLockAnchorWorld,
+                          InOutApp.SecondaryLockWeight) ||
+                anyIk;
+        if (anyIk)
         {
             InOutPose.ComputeGlobals(skeleton);
-        }
-        else
-        {
-            reset();
         }
     }
 

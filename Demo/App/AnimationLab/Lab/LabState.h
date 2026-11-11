@@ -684,6 +684,11 @@ namespace Cbl::Demo::AnimationLab
         std::int32_t SecondaryLockFoot{-1};
         Anim::Vec3 SecondaryLockAnchorWorld{};
         float SecondaryLockWeight{0.0F};
+        /** 换脚时上一只副脚的锚点，按权重衰减释放，避免 IK 瞬移。 */
+        bool SecondaryPreviousActive{false};
+        std::int32_t SecondaryPreviousFoot{-1};
+        Anim::Vec3 SecondaryPreviousAnchorWorld{};
+        float SecondaryPreviousWeight{0.0F};
         std::uint64_t Tick{0U};
     };
 
