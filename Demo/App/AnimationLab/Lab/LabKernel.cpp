@@ -776,6 +776,32 @@ namespace Cbl::Demo::AnimationLab
 
         WriteProbeOffsets(InOutApp, InDeltaSeconds);
 
+        // 移动状态权威快照：身体速度 + 当前主支撑脚 + 接触时间。输入不在这个结构里。
+        LabMovementAuthority& authority{InOutApp.Movement.MovementAuthority};
+        authority.BodyVelocity = InOutApp.Movement.Velocity;
+        authority.HasSupport = false;
+        authority.SupportFoot = 0xFFFFFFFFU;
+        authority.ContactSeconds = 0.0F;
+        authority.SupportModelVelocity = Math::Vec3{0.0F, 0.0F, 0.0F};
+        float authorityLoad{0.0F};
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            const LabFootContact& foot{kernel.Feet[footIndex]};
+            if (!foot.Stance || (kernel.FootValid[footIndex] == 0U) || (foot.StanceTicks < 2U))
+            {
+                continue;
+            }
+            const float load{std::max(0.01F, foot.LoadShare)};
+            if (!authority.HasSupport || (load > authorityLoad))
+            {
+                authority.HasSupport = true;
+                authority.SupportFoot = footIndex;
+                authority.ContactSeconds = static_cast<float>(foot.StanceTicks) * InDeltaSeconds;
+                authority.SupportModelVelocity = -kernel.FootModelVelocity[footIndex];
+                authorityLoad = load;
+            }
+        }
+
         const Physics::VelocityVector velocity{Physics::GetVelocity(kernel.Character.State)};
         const double currentX{velocity.X};
         const double currentY{velocity.Y};
@@ -798,36 +824,20 @@ namespace Cbl::Demo::AnimationLab
         const bool runStrideAuthority{kernel.Settings.StrideAuthority && !sideLocomotion &&
                                       ((InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active())};
         kernel.StrideFootCount = 0U;
-        std::uint32_t strideFoot{0xFFFFFFFFU};
-        float strideLoad{0.0F};
-        std::uint32_t strideTicks{0U};
-        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        for (const LabFootContact& foot : kernel.Feet)
         {
-            const LabFootContact& foot{kernel.Feet[footIndex]};
             if (foot.Stance)
             {
                 ++kernel.StrideFootCount;
             }
-            if (!runStrideAuthority || !foot.Stance || (kernel.FootValid[footIndex] == 0U) || (foot.StanceTicks < 2U))
-            {
-                continue;
-            }
-            // 取当前承重最大的那只脚作为不滑约束脚；双脚不会同时满足两个不同的
-            // 支撑速度，平均会把两只脚都拖出滑移。主发力脚踩实时副腿本来就悬空。
-            const float load{std::max(0.01F, foot.LoadShare)};
-            if ((strideFoot == 0xFFFFFFFFU) || (load > strideLoad) ||
-                ((load == strideLoad) && (foot.StanceTicks > strideTicks)))
-            {
-                strideFoot = footIndex;
-                strideLoad = load;
-                strideTicks = foot.StanceTicks;
-            }
         }
+        const std::uint32_t strideFoot{(runStrideAuthority && authority.HasSupport) ? authority.SupportFoot
+                                                                                    : 0xFFFFFFFFU};
         if (runStrideAuthority)
         {
             if (strideFoot != 0xFFFFFFFFU)
             {
-                const Math::Vec3 modelStride{-kernel.FootModelVelocity[strideFoot]};
+                const Math::Vec3 modelStride{authority.SupportModelVelocity};
                 const float yawCosine{std::cos(InOutApp.Movement.Yaw)};
                 const float yawSine{std::sin(InOutApp.Movement.Yaw)};
                 const Math::Vec3 worldStride{(modelStride.x * yawCosine) + (modelStride.z * yawSine),

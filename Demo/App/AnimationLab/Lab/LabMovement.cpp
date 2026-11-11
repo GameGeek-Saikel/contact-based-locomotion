@@ -884,6 +884,9 @@ namespace Cbl::Demo::AnimationLab
             }
 
             InOutState.HasMoveInput = wantsMove;
+            InOutState.Intent.WishDirection = wish;
+            InOutState.Intent.WantsMove = wantsMove;
+            InOutState.Intent.SprintHeld = sprintHeld;
             const float currentSpeed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
 
             // 反向输入的急停：新 wish 与上一 tick 的 wish 反向（>90°）且还在动，就先刹车
@@ -923,6 +926,7 @@ namespace Cbl::Demo::AnimationLab
                 InOutState.PreviousWishValid = true;
             }
             const bool braking{InOutState.BrakeHoldSeconds > 0.0F};
+            InOutState.Intent.Braking = braking;
             // 制动结束后保留一小段播放率下限：GaitSpeed 从 0 重新爬升时，距离匹配会
             // 先把 Walk 压回 0.2×，观感是刹停后又慢放一下。保持段覆盖重新起步的加速窗口。
             // CBL §8.2：蓄力按移动输入保持时间累计；方向输入归零/进入制动时清零。

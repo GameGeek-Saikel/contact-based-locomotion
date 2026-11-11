@@ -477,6 +477,25 @@ namespace Cbl::Demo::AnimationLab
         bool ReverseBrake{true};
     };
 
+    /** @brief 输入层只产生这些意图；不携带速度权威。 */
+    struct LabMotionIntent
+    {
+        Math::Vec3 WishDirection{0.0F, 0.0F, 0.0F};
+        bool WantsMove{false};
+        bool SprintHeld{false};
+        bool Braking{false};
+    };
+
+    /** @brief 移动状态权威快照：身体速度与当前支撑脚，不读输入目标速度。 */
+    struct LabMovementAuthority
+    {
+        Math::Vec3 BodyVelocity{0.0F, 0.0F, 0.0F};
+        bool HasSupport{false};
+        std::uint32_t SupportFoot{0xFFFFFFFFU};
+        float ContactSeconds{0.0F};
+        Math::Vec3 SupportModelVelocity{0.0F, 0.0F, 0.0F};
+    };
+
     struct LabMoveState
     {
         Math::Vec3 Position{0.0F, 0.0F, 0.0F};
@@ -548,6 +567,10 @@ namespace Cbl::Demo::AnimationLab
          * 与 @c DesiredVelocity 分开：预测要看“玩家想去哪”，摩擦要看“这一 tick 想走多快”。
          */
         Math::Vec3 RequestedVelocity{0.0F, 0.0F, 0.0F};
+        /** 输入意图；只表达方向/起步/停止/冲刺，不表达速度权威。 */
+        LabMotionIntent Intent{};
+        /** 本 tick 的移动状态权威快照；内核/动画查询从这里读支撑脚。 */
+        LabMovementAuthority MovementAuthority{};
         /** 本 tick 是否有 WASD 输入；用于区分“站立转身”和“移动中转向”。 */
         bool HasMoveInput{false};
         /** 本段移动输入已保持的时间，单位 s；CBL §8.2 的蓄力时长，制動/松键清零。 */
