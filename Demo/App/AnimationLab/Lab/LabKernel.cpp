@@ -396,11 +396,29 @@ namespace Cbl::Demo::AnimationLab
                 // 落脚第一帧只建立接触：表面速度仍跟随身体，不让传送带先把身体拖走。
                 // 之后完全由实际 StanceTicks（动画支撑时间）决定发力前摇，不再用输入保持时间。
                 const bool stanceReady{driving && (kernel.Feet[footIndex].StanceTicks > 1U)};
+                // 支撑脚：每个探针给它自己的 -FootModelVelocity 作为表面速度，
+                // 内核因此按真实脚速分别求摩擦/接触力，而不是把所有脚当成同一个
+                // 身体速度的传送带。这是双接触能独立结算的关键。
+                Math::Vec3 stanceSurface{requestVelocity};
+                const bool walkContact{kernel.Settings.PerFootSurfaceVelocity &&
+                                       !InOutApp.Movement.Sprint.Active() &&
+                                       (InOutApp.Movement.GaitTarget <= 1.5F)};
+                if (walkContact && stanceReady && (kernel.FootValid[footIndex] != 0U))
+                {
+                    const Math::Vec3 modelFootVelocity{-kernel.FootModelVelocity[footIndex]};
+                    const float yawCos{std::cos(InOutApp.Movement.Yaw)};
+                    const float yawSin{std::sin(InOutApp.Movement.Yaw)};
+                    const Math::Vec3 footSurface{
+                        (modelFootVelocity.x * yawCos) + (modelFootVelocity.z * yawSin),
+                        0.0F,
+                        (-modelFootVelocity.x * yawSin) + (modelFootVelocity.z * yawCos)};
+                    stanceSurface = glm::mix(requestVelocity, footSurface, 0.5F);
+                }
                 // 非支撑脚：正常移动时跟随身体速度（不拖不推）；玩家请求停止/急停时
                 // 取 0，让仍然接触地面的脚也参与制动。否则跑步腾空后只剩支撑脚能刹，
                 // 快速换向会多滑半米。
                 const Math::Vec3 surfaceVelocity{
-                    stanceReady ? requestVelocity
+                    stanceReady ? stanceSurface
                                 : (stopping ? Math::Vec3{0.0F, 0.0F, 0.0F} : InOutApp.Movement.Velocity)};
                 if ((surfaceVelocity.x * surfaceVelocity.x) + (surfaceVelocity.z * surfaceVelocity.z) > 1.0e-4F)
                 {

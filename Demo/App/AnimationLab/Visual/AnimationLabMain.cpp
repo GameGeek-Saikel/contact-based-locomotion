@@ -577,6 +577,11 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.JitterProbe = true;
                     continue;
                 }
+                if (std::strcmp(argument, "--per-foot-surface") == 0)
+                {
+                    OutOptions.PerFootSurfaceVelocity = true;
+                    continue;
+                }
                 if (std::strcmp(argument, "--no-reverse-brake") == 0)
                 {
                     OutOptions.ReverseBrake = false;
@@ -745,6 +750,7 @@ namespace Cbl::Demo::AnimationLab
             settings.SlipGovernor = InOptions.SlipGovernor;
             settings.FootLock = InOptions.FootLock;
             settings.TraceContact = InOptions.TraceContact;
+            settings.PerFootSurfaceVelocity = InOptions.PerFootSurfaceVelocity;
             const LabMoveConfig defaults{};
             settings.HeightMeters = static_cast<double>(defaults.HeightMeters);
             settings.CapsuleRadiusMeters = static_cast<double>(defaults.RadiusMeters);
