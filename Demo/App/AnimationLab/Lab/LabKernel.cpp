@@ -887,8 +887,8 @@ namespace Cbl::Demo::AnimationLab
         const float strideLocalZ{(strideYawSin * strideDesired.x) + (strideYawCos * strideDesired.z)};
         const bool sideLocomotion{(std::fabs(strideLocalX) > 0.15F) &&
                                   (std::fabs(strideLocalX) > (std::fabs(strideLocalZ) * 1.20F))};
-        const bool runStrideAuthority{!sideLocomotion &&
-                                      ((InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active())};
+        const bool runGait{(InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active()};
+        const bool runStrideAuthority{!sideLocomotion && runGait};
         kernel.StrideFootCount = 0U;
         for (const LabFootContact& foot : kernel.Feet)
         {
@@ -910,7 +910,9 @@ namespace Cbl::Demo::AnimationLab
                                              0.0F,
                                              (-modelStride.x * yawSine) + (modelStride.z * yawCosine)};
                 // 不硬夹峰值：支撑脚真实脚速就是物理约束，尖峰交给摩擦/功率预算。
-                const float strideAlpha{1.0F - std::exp(-InDeltaSeconds / std::max(0.01F, 0.05F))};
+                const float strideAlpha{runGait
+                                            ? 1.0F
+                                            : (1.0F - std::exp(-InDeltaSeconds / std::max(0.01F, 0.05F)))};
                 kernel.StrideVelocity = glm::mix(kernel.StrideVelocity, worldStride, strideAlpha);
             }
             else
@@ -960,7 +962,9 @@ namespace Cbl::Demo::AnimationLab
         // 侧移实测身体速度 0.55↔0.62 m/s 每帧交替，整身和播放率一起抖。响应时间让推力在
         // 目标附近衰减，死区吃掉毫米级误差。
         constexpr double VelocityDeadbandMps{0.02};
-        const double responseSeconds{static_cast<double>(InConfig.VelocityResponseSeconds)};
+        const double responseSeconds{runGait
+                                         ? std::max(deltaSeconds, 0.04)
+                                         : static_cast<double>(InConfig.VelocityResponseSeconds)};
         const double speedError{std::max(0.0, deltaMagnitude - VelocityDeadbandMps)};
         const double responseRate{(responseSeconds > 1.0e-3) ? (speedError / responseSeconds)
                                                              : (deltaMagnitude / deltaSeconds)};
@@ -995,10 +999,8 @@ namespace Cbl::Demo::AnimationLab
             else
             {
                 const float contactSeconds{static_cast<float>(windupTicks) * InDeltaSeconds};
-                forceCharge =
-                    std::clamp(contactSeconds / static_cast<float>(std::max(0.01F, kernel.Settings.ForceWindupSeconds)),
-                               0.0F,
-                               1.0F);
+                const float windupSeconds{runGait ? 0.03F : kernel.Settings.ForceWindupSeconds};
+                forceCharge = std::clamp(contactSeconds / std::max(0.01F, windupSeconds), 0.0F, 1.0F);
             }
         }
         const bool propelling{(requestedSpeed + 0.02) >= currentSpeed};
