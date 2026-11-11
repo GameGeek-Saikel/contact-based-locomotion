@@ -1383,6 +1383,7 @@ namespace Cbl::Anim
             std::array<Vec3, MaxFeet> eventAnchor{};
             std::array<Vec3, MaxFeet> eventRelease{};
             std::array<Vec3, MaxFeet> previousContactVelocity{};
+            std::array<Vec3, MaxFeet> contactBodyVelocity{};
             std::array<std::uint32_t, MaxFeet> eventSampleStart{};
             const auto finalizeContact = [&](std::uint32_t InFoot) noexcept
             {
@@ -1454,8 +1455,15 @@ namespace Cbl::Anim
                                 Normalize(clip.InPlaceDirection, Vec3{0.0F, 0.0F, 1.0F})};
                             animatedBodyVelocity = moveDirection * frame.AuthoredSpeedMps;
                         }
+                        if (eventFrames[foot] == 1U)
+                        {
+                            contactBodyVelocity[foot] = animatedBodyVelocity;
+                        }
                         sample.ImpulsePerKilogramLocal =
-                            sample.BodyVelocityLocal - animatedBodyVelocity;
+                            sample.BodyVelocityLocal - contactBodyVelocity[foot];
+                        // 离线积分：这一帧冲量施加后，身体速度就是无滑移目标；
+                        // 下一帧的冲量只补脚速继续变化的部分。
+                        contactBodyVelocity[foot] += sample.ImpulsePerKilogramLocal;
                         previousContactVelocity[foot] = frame.Feet[foot].VelocityLocal;
                         OutDatabase.ContactFrames.push_back(sample);
                     }
