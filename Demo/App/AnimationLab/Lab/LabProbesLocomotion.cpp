@@ -1325,7 +1325,7 @@ namespace Cbl::Demo::AnimationLab
                 float anchorSlip{0.0F};
                 for (const LabFootContact& foot : InOutApp.Kernel.Feet)
                 {
-                    if (foot.Stance)
+                    if (foot.Stance && (foot.StanceTicks >= 4U) && foot.HasAnchor)
                     {
                         anchorSlip = std::max(anchorSlip, std::fabs(foot.SlipSpeedMps));
                     }
