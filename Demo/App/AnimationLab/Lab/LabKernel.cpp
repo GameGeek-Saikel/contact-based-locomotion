@@ -819,14 +819,14 @@ namespace Cbl::Demo::AnimationLab
             {
                 continue;
             }
-            const float load{std::max(0.01F, foot.LoadShare)};
-            if (!authority.HasSupport || (load > authorityLoad))
+            const float score{glm::length(kernel.FootModelVelocity[footIndex])};
+            if (!authority.HasSupport || (score > authorityLoad))
             {
                 authority.HasSupport = true;
                 authority.SupportFoot = footIndex;
                 authority.ContactSeconds = static_cast<float>(foot.StanceTicks) * InDeltaSeconds;
                 authority.SupportModelVelocity = -kernel.FootModelVelocity[footIndex];
-                authorityLoad = load;
+                authorityLoad = score;
             }
         }
 
@@ -909,13 +909,9 @@ namespace Cbl::Demo::AnimationLab
                 const Math::Vec3 worldStride{(modelStride.x * yawCosine) + (modelStride.z * yawSine),
                                              0.0F,
                                              (-modelStride.x * yawSine) + (modelStride.z * yawCosine)};
-                // 上限跟着步幅参考走：片段自带的瞬时脚速尖峰（换步/落脚）不能把请求
-                // 速度拉飞；停步时 GaitTarget→0，身体跟着脚一起停。
-                const float cap{std::max(0.20F, InOutApp.Movement.GaitTarget * 1.5F)};
-                const float strideSpeed{glm::length(worldStride)};
-                const Math::Vec3 clampedStride{(strideSpeed > cap) ? (worldStride * (cap / strideSpeed)) : worldStride};
+                // 不硬夹峰值：支撑脚真实脚速就是物理约束，尖峰交给摩擦/功率预算。
                 const float strideAlpha{1.0F - std::exp(-InDeltaSeconds / std::max(0.01F, 0.05F))};
-                kernel.StrideVelocity = glm::mix(kernel.StrideVelocity, clampedStride, strideAlpha);
+                kernel.StrideVelocity = glm::mix(kernel.StrideVelocity, worldStride, strideAlpha);
             }
             else
             {

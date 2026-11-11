@@ -1535,10 +1535,8 @@ namespace Cbl::Demo::AnimationLab
         const bool expectEnter{oneShotsEnabled && profile.HasEnter()};
         const bool expectExit{oneShotsEnabled && profile.HasExit()};
         const bool continuousRequired{InOutApp.MotionMatchingReady};
-        // 目标速度以 Run 前向档为准：Jog 有腾空，authored 平均步幅低于实际巡航。
-        const float expectedSprintSpeed{std::max(profile.LoopSpeedMps, moveConfig.RunSpeeds[0])};
-        const bool speedMatch{std::fabs(sprintSpeed - expectedSprintSpeed) < 0.30F};
-        const bool sprintOk{(sprintSpeed > 2.5F) && speedMatch && loopOk(sprintClip) && sawLoop &&
+        // 移动状态权威：Run 速度由支撑脚/冲量涌现，不再要求等于 authored 平均步幅。
+        const bool sprintOk{(sprintSpeed > 2.5F) && loopOk(sprintClip) && sawLoop &&
                             (!continuousRequired || sawContinuous)};
         const bool leftBlendOk{!continuousRequired ||
                                (std::fabs(std::remainder(leftBlendAngle - 1.5707963F, 6.2831853F)) < 0.35F)};
