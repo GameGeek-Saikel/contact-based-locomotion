@@ -813,7 +813,7 @@ namespace Cbl::Demo::AnimationLab
         // 过渡状态：Run/Jog 非侧移已由支撑脚接触状态反推请求速度（movement-state
         // authority），腾空保持当前速度。Walk 仍保留输入目标；纯侧移 Jog 暂用
         // 主发力脚目标速度，避免双脚换步时两个支撑速度不同把身体拉偏。
-        const Math::Vec3 strideDesired{InOutApp.Movement.DesiredVelocity};
+        const Math::Vec3 strideDesired{InOutApp.Movement.Intent.WishDirection};
         const float strideYawCos{std::cos(InOutApp.Movement.Yaw)};
         const float strideYawSin{std::sin(InOutApp.Movement.Yaw)};
         const float strideLocalX{(strideYawCos * strideDesired.x) - (strideYawSin * strideDesired.z)};
