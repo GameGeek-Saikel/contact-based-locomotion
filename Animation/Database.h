@@ -55,6 +55,12 @@ namespace Cbl::Anim
         std::uint32_t Tags{0U};
         RootMotionPolicy RootPolicy{RootMotionPolicy::Auto};
         float AuthoredSpeedMps{0.0F};
+        /** 预处理：支撑脚在接触相的平均世界速度，供 Demo 直接读取。 */
+        float ContactSpeedMps{0.0F};
+        /** 预处理：一次支撑相的平均持续时间（秒）。 */
+        float ContactSeconds{0.0F};
+        /** 预处理：单位质量接触冲量（m/s），按 1×、μ=1 反推。 */
+        float ContactImpulsePerKilogram{0.0F};
         std::uint32_t FirstFrame{0U};
         std::uint32_t FrameCount{0U};
     };

@@ -26,7 +26,8 @@ namespace
     // v2: 6 段轨迹特征（57 维）与随库序列化的 TrajectoryTimes；旧 36 维布局不兼容。
     // v3: 原地片段 authoring 速度改为步幅估计（Sprint 8.18 → 3.66 m/s），旧库速度字段失效；
     //     Sprint_Enter/Exit 转场按 1× 播放（authoring speed 0）。
-    constexpr std::uint32_t Version{3U};
+    // v4: ClipInfo 增加接触速度/时长/单位质量冲量（预处理字段）。
+    constexpr std::uint32_t Version{4U};
     constexpr std::uint32_t MaxJointCount{1024U};
     constexpr std::uint32_t MaxClipCount{4096U};
     constexpr std::uint32_t MaxFrameCount{8U * 1024U * 1024U};
@@ -647,6 +648,9 @@ namespace Cbl::Anim
             WriteUint32(stream, clip.Tags);
             WriteUint32(stream, static_cast<std::uint32_t>(clip.RootPolicy));
             WriteFloat(stream, clip.AuthoredSpeedMps);
+            WriteFloat(stream, clip.ContactSpeedMps);
+            WriteFloat(stream, clip.ContactSeconds);
+            WriteFloat(stream, clip.ContactImpulsePerKilogram);
             WriteUint32(stream, clip.FirstFrame);
             WriteUint32(stream, clip.FrameCount);
         }
@@ -830,7 +834,9 @@ namespace Cbl::Anim
             if (!ReadString(stream, clip.Name) || !ReadFloat(stream, clip.Duration) ||
                 !ReadFloat(stream, clip.SampleRate) || !ReadUint32(stream, looping) || !ReadUint32(stream, clip.Tags) ||
                 !ReadUint32(stream, policy) || !ReadFloat(stream, clip.AuthoredSpeedMps) ||
-                !ReadUint32(stream, clip.FirstFrame) || !ReadUint32(stream, clip.FrameCount))
+                !ReadFloat(stream, clip.ContactSpeedMps) || !ReadFloat(stream, clip.ContactSeconds) ||
+                !ReadFloat(stream, clip.ContactImpulsePerKilogram) || !ReadUint32(stream, clip.FirstFrame) ||
+                !ReadUint32(stream, clip.FrameCount))
             {
                 return false;
             }
@@ -1226,6 +1232,56 @@ namespace Cbl::Anim
             // 被强制清零，front() 会让整条 RM 片段的 AuthoredSpeedMps 恒为 0，
             // distance matching 的播放率与 Coverage 的速度区间随之失效。
             info.AuthoredSpeedMps = MedianAuthoredSpeed(clipFrames);
+            // 预处理：支撑相速度与接触时长。Demo 只消费这些数值，不再逐帧从姿态反推。
+            std::vector<float> contactSpeeds{};
+            std::array<bool, MaxFeet> contactActive{};
+            std::array<std::uint32_t, MaxFeet> contactRunFrames{};
+            std::uint32_t contactRuns{0U};
+            double contactSecondsTotal{0.0};
+            for (const MotionFrame& frame : clipFrames)
+            {
+                for (std::uint32_t foot{0U}; foot < frame.FootCount; ++foot)
+                {
+                    const bool support{frame.Feet[foot].Phase == FootPhase::Support};
+                    if (support)
+                    {
+                        contactSpeeds.push_back(Length(frame.Feet[foot].VelocityLocal));
+                        if (!contactActive[foot])
+                        {
+                            contactActive[foot] = true;
+                            contactRunFrames[foot] = 0U;
+                        }
+                        ++contactRunFrames[foot];
+                    }
+                    else if (contactActive[foot])
+                    {
+                        contactActive[foot] = false;
+                        contactSecondsTotal +=
+                            static_cast<double>(contactRunFrames[foot]) / static_cast<double>(OutDatabase.FrameRate);
+                        ++contactRuns;
+                    }
+                }
+            }
+            for (std::uint32_t foot{0U}; foot < MaxFeet; ++foot)
+            {
+                if (contactActive[foot])
+                {
+                    contactSecondsTotal +=
+                        static_cast<double>(contactRunFrames[foot]) / static_cast<double>(OutDatabase.FrameRate);
+                    ++contactRuns;
+                }
+            }
+            if (!contactSpeeds.empty())
+            {
+                const std::size_t middle{contactSpeeds.size() / 2U};
+                std::nth_element(contactSpeeds.begin(), contactSpeeds.begin() + middle, contactSpeeds.end());
+                info.ContactSpeedMps = contactSpeeds[middle];
+                info.ContactImpulsePerKilogram = info.ContactSpeedMps;
+            }
+            if (contactRuns > 0U)
+            {
+                info.ContactSeconds = static_cast<float>(contactSecondsTotal / static_cast<double>(contactRuns));
+            }
             info.FirstFrame = static_cast<std::uint32_t>(OutDatabase.Frames.size());
             info.FrameCount = static_cast<std::uint32_t>(clipFrames.size());
 
