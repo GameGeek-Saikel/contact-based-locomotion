@@ -327,17 +327,23 @@ namespace Cbl::Demo::AnimationLab
         }
         const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
         const std::int32_t mainFoot{static_cast<std::int32_t>(InOutApp.Movement.MovementAuthority.SupportFoot)};
-        std::int32_t secondary{-1};
+        // Run：双支撑时锁主脚；Walk：锁非主脚。Walk 主脚留给位移层，
+        // 避免贴墙/碰撞时显示脚锁和位移层打架。
+        const bool runGait{(InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active()};
+        bool otherSupport{false};
+        std::int32_t otherFoot{-1};
         for (std::uint32_t foot{0U}; foot < InOutApp.MotionReport.FootCount; ++foot)
         {
             if ((static_cast<std::int32_t>(foot) != mainFoot) &&
                 (InOutApp.MotionReport.Feet[foot].Phase == Anim::FootPhase::Support) &&
                 (foot < skeleton.Feet.size()))
             {
-                secondary = static_cast<std::int32_t>(foot);
+                otherSupport = true;
+                otherFoot = static_cast<std::int32_t>(foot);
                 break;
             }
         }
+        const std::int32_t secondary{runGait ? (otherSupport ? mainFoot : -1) : otherFoot};
         if ((secondary < 0) || (mainFoot < 0))
         {
             reset();
@@ -359,7 +365,7 @@ namespace Cbl::Demo::AnimationLab
         const bool sideInput{(std::fabs(InOutApp.Movement.CleanInput.x) > 0.15F) &&
                              (std::fabs(InOutApp.Movement.CleanInput.x) >
                               (std::fabs(InOutApp.Movement.CleanInput.y) * 1.20F))};
-        const float maxWeight{sideInput ? 0.35F : 0.85F};
+        const float maxWeight{sideInput ? 0.35F : (runGait ? 0.55F : 0.85F)};
         InOutApp.SecondaryLockWeight =
             std::min(maxWeight, InOutApp.SecondaryLockWeight + (InDeltaSeconds / 0.05F));
         const Anim::Quat inverseYaw{Anim::FromAxisAngle(Anim::UpAxis, -InOutApp.Movement.Yaw)};
