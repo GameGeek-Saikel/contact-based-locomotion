@@ -26,8 +26,8 @@ namespace
     // v2: 6 段轨迹特征（57 维）与随库序列化的 TrajectoryTimes；旧 36 维布局不兼容。
     // v3: 原地片段 authoring 速度改为步幅估计（Sprint 8.18 → 3.66 m/s），旧库速度字段失效；
     //     Sprint_Enter/Exit 转场按 1× 播放（authoring speed 0）。
-    // v8: ContactFrame 增加逐帧接触冲量增量。
-    constexpr std::uint32_t Version{8U};
+    // v9: ContactFrame 增加按实际接触时长归一化的前摇。
+    constexpr std::uint32_t Version{9U};
     constexpr std::uint32_t MaxJointCount{1024U};
     constexpr std::uint32_t MaxClipCount{4096U};
     constexpr std::uint32_t MaxFrameCount{8U * 1024U * 1024U};
@@ -678,6 +678,7 @@ namespace Cbl::Anim
             WriteVec3(stream, sample.FootVelocityLocal);
             WriteVec3(stream, sample.BodyVelocityLocal);
             WriteVec3(stream, sample.ImpulsePerKilogramLocal);
+            WriteFloat(stream, sample.WindupScale);
         }
 
         WriteUint32(stream, static_cast<std::uint32_t>(Frames.size()));
@@ -898,7 +899,7 @@ namespace Cbl::Anim
             if (!ReadUint32(stream, sample.ClipIndex) || !ReadUint32(stream, sample.Foot) ||
                 !ReadUint32(stream, sample.Frame) || !ReadVec3(stream, sample.AnchorLocal) ||
                 !ReadVec3(stream, sample.FootVelocityLocal) || !ReadVec3(stream, sample.BodyVelocityLocal) ||
-                !ReadVec3(stream, sample.ImpulsePerKilogramLocal))
+                !ReadVec3(stream, sample.ImpulsePerKilogramLocal) || !ReadFloat(stream, sample.WindupScale))
             {
                 return false;
             }
@@ -1382,6 +1383,34 @@ namespace Cbl::Anim
             std::array<Vec3, MaxFeet> eventAnchor{};
             std::array<Vec3, MaxFeet> eventRelease{};
             std::array<Vec3, MaxFeet> previousContactVelocity{};
+            std::array<std::uint32_t, MaxFeet> eventSampleStart{};
+            const auto finalizeContact = [&](std::uint32_t InFoot) noexcept
+            {
+                const std::uint32_t total{eventFrames[InFoot]};
+                if ((total == 0U) || (eventSampleStart[InFoot] >= OutDatabase.ContactFrames.size()))
+                {
+                    return;
+                }
+                const float maxImpulse{9.81F * targetDelta};
+                std::uint32_t done{0U};
+                for (std::size_t index{eventSampleStart[InFoot]};
+                     (index < OutDatabase.ContactFrames.size()) && (done < total); ++index)
+                {
+                    ContactFrame& sample{OutDatabase.ContactFrames[index]};
+                    if (sample.Foot != InFoot)
+                    {
+                        continue;
+                    }
+                    ++done;
+                    sample.WindupScale = static_cast<float>(done) / static_cast<float>(total);
+                    const float length{Length(sample.ImpulsePerKilogramLocal)};
+                    if (length > maxImpulse)
+                    {
+                        sample.ImpulsePerKilogramLocal =
+                            sample.ImpulsePerKilogramLocal * (maxImpulse / length);
+                    }
+                }
+            };
             for (std::uint32_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
             {
                 const MotionFrame& frame{clipFrames[frameIndex]};
@@ -1399,6 +1428,7 @@ namespace Cbl::Anim
                             eventVelocitySum[foot] = Vec3{};
                             eventAnchor[foot] = frame.Feet[foot].PositionLocal;
                             previousContactVelocity[foot] = frame.Feet[foot].VelocityLocal;
+                            eventSampleStart[foot] = static_cast<std::uint32_t>(OutDatabase.ContactFrames.size());
                         }
                         ++eventFrames[foot];
                         eventSpeedSum[foot] += Length(frame.Feet[foot].VelocityLocal);
@@ -1431,6 +1461,7 @@ namespace Cbl::Anim
                     }
                     else if (eventActive[foot] && (eventFrames[foot] > 0U))
                     {
+                        finalizeContact(foot);
                         ContactEvent event{};
                         event.ClipIndex = contactClipIndex;
                         event.Foot = foot;
@@ -1455,6 +1486,7 @@ namespace Cbl::Anim
                 {
                     continue;
                 }
+                finalizeContact(foot);
                 ContactEvent event{};
                 event.ClipIndex = contactClipIndex;
                 event.Foot = foot;
