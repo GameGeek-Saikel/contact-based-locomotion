@@ -819,13 +819,22 @@ namespace Cbl::Demo::AnimationLab
             {
                 continue;
             }
-            const float score{glm::length(kernel.FootModelVelocity[footIndex])};
+            // 支撑速度来自预处理的 MotionFrame.Feet，而不是运行时姿态反推。
+            Math::Vec3 supportVelocity{kernel.FootModelVelocity[footIndex]};
+            if (const Anim::MotionFrame* frame{
+                    InOutApp.MotionRuntime.GetDatabase().GetFrame(InOutApp.MotionReport.SelectedFrame)};
+                (frame != nullptr) && (footIndex < frame->FootCount))
+            {
+                const Anim::Vec3& velocity{frame->Feet[footIndex].VelocityLocal};
+                supportVelocity = Math::Vec3{velocity.X, velocity.Y, velocity.Z};
+            }
+            const float score{glm::length(supportVelocity)};
             if (!authority.HasSupport || (score > authorityLoad))
             {
                 authority.HasSupport = true;
                 authority.SupportFoot = footIndex;
                 authority.ContactSeconds = static_cast<float>(foot.StanceTicks) * InDeltaSeconds;
-                authority.SupportModelVelocity = -kernel.FootModelVelocity[footIndex];
+                authority.SupportModelVelocity = -supportVelocity;
                 authorityLoad = score;
             }
         }
