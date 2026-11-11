@@ -344,13 +344,12 @@ namespace Cbl::Demo::AnimationLab
      * 探针偏移取上一 tick 的最终显示姿态（规范 FramePipeline 的 1 tick 闩锁）；接地读数
      * 在本步末尾更新，供下一 tick 的推进与动画查询使用。
      *
-     * @param InRequestedVelocity 输入层算出的期望水平速度（Demo 系，m/s）。
+     * 请求速度从 @c Movement.RequestedVelocity 读取；调用方不再直接传速度。
      */
     void StepLabKernelMovement(LabApp& InOutApp,
                                const Scene::SceneCollision& InCollision,
                                float InDeltaSeconds,
-                               const LabMoveConfig& InConfig,
-                               const Math::Vec3& InRequestedVelocity) noexcept;
+                               const LabMoveConfig& InConfig) noexcept;
 
     /**
      * @brief 动画求值之后更新逐脚接触与滑移读数。

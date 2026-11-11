@@ -1168,7 +1168,7 @@ namespace Cbl::Demo::AnimationLab
 
         // 融合档：位移权威在内核。Blocked 只看真实水平位移与请求位移的比值。
         const Math::Vec3 previousPosition{state.Position};
-        StepLabKernelMovement(InOutApp, InCollision, InDeltaSeconds, InConfig, request.DesiredVelocity);
+        StepLabKernelMovement(InOutApp, InCollision, InDeltaSeconds, InConfig);
         const Math::Vec3 moved{state.Position - previousPosition};
         // 期望位移取自**步幅解算结果**（支撑脚踝），不是输入的 wish：顶墙时步幅仍在走，
         // 实际位移为 0，Blocked 才会正确触发。
