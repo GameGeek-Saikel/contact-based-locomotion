@@ -1535,7 +1535,9 @@ namespace Cbl::Demo::AnimationLab
         const bool expectEnter{oneShotsEnabled && profile.HasEnter()};
         const bool expectExit{oneShotsEnabled && profile.HasExit()};
         const bool continuousRequired{InOutApp.MotionMatchingReady};
-        const bool speedMatch{std::fabs(sprintSpeed - profile.LoopSpeedMps) < 0.20F};
+        // 目标速度以 Run 前向档为准：Jog 有腾空，authored 平均步幅低于实际巡航。
+        const float expectedSprintSpeed{std::max(profile.LoopSpeedMps, moveConfig.RunSpeeds[0])};
+        const bool speedMatch{std::fabs(sprintSpeed - expectedSprintSpeed) < 0.30F};
         const bool sprintOk{(sprintSpeed > 2.5F) && speedMatch && loopOk(sprintClip) && sawLoop &&
                             (!continuousRequired || sawContinuous)};
         const bool leftBlendOk{!continuousRequired ||

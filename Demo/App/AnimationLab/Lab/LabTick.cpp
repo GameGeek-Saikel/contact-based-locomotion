@@ -70,6 +70,14 @@ namespace Cbl::Demo::AnimationLab
                     }
                 }
             }
+            // Jog 前向有腾空；authored 平均步幅把落地/支撑相平均掉，实际巡航
+            // 应高于这个平均值。这里提高前向目标，由内核冲量加速，不做速度硬夹。
+            if (InOutConfig.RunSpeeds[0] > 0.5F)
+            {
+                InOutConfig.RunSpeeds[0] = std::max(InOutConfig.RunSpeeds[0], 3.40F);
+                InOutConfig.Sprint.LoopSpeedMps =
+                    std::max(InOutConfig.Sprint.LoopSpeedMps, InOutConfig.RunSpeeds[0]);
+            }
             // Jog 后退与前进同属腾空步态；后退片段的 authored 平均步幅偏小，
             // 直接当目标会明显比左右平移慢。目标统一到前向 Jog 速度，实际加速
             // 仍由内核冲量完成，不做速度硬夹。
