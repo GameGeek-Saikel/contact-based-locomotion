@@ -659,6 +659,11 @@ namespace Cbl::Demo::AnimationLab
         BuildMotionQuery(InOutApp, InCollision, InDeltaSeconds, InConfig, InOutApp.MotionQuery);
         InOutApp.MotionRuntime.Tick(InOutApp.MotionQuery, InDeltaSeconds);
         InOutApp.MotionReport = InOutApp.MotionRuntime.GetReport();
+        const float rootDistance{
+            glm::length(Math::Vec3{InOutApp.MotionReport.RootDelta.X, 0.0F, InOutApp.MotionReport.RootDelta.Z}) /
+            std::max(InDeltaSeconds, 1.0e-5F)};
+        InOutApp.Movement.RootDistanceMps = rootDistance;
+        InOutApp.Movement.RootDistanceValid = rootDistance > 0.05F;
         if (InConfig.RootMotionDriven && !sprint.Active() &&
             (InOutApp.MotionReport.SelectedClip < database.Clips.size()) &&
             (database.Clips[InOutApp.MotionReport.SelectedClip].RootPolicy == Anim::RootMotionPolicy::Extract))

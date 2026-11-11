@@ -185,7 +185,9 @@ namespace Cbl::Demo::AnimationLab
     {
         Anim::RuntimeConfig config{};
         config.EnableDiagonalClips = InAllowDiagonal;
-        config.EnableRootMotionExtraction = InApp.RootMotionDriven && !InApp.Settings.ContactLocomotion;
+        // 接触模式下仍提取 RM 根运动，作为 Coupling 的距离参考；位置是否由
+        // RootDelta 驱动仍由 RootMotionDriven 决定，二者分离。
+        config.EnableRootMotionExtraction = InApp.RootMotionDriven;
         // 10 Hz 搜索 + 350 ms 过渡。200 ms 时方向切换的偏移必须在 0.2 s 内把脚从
         // 旧相位拉到新相位，实测过渡期踝速度是稳态的 1.86×（crossfade 2.01×）。
         // 350 ms + inertialization + 直接 cardinal 切换（不再让速度按 2.5 rad/s 扫圆）
