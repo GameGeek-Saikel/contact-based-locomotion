@@ -285,7 +285,7 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--contact-probe` | 融合位移门禁（支撑相门控、材质摩擦、驱动脚滑移、停车）；见上文 |
 | `--direction-probe` | 方向性融合位移门禁：W/A/S/D 与四个斜向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、切换/过渡、§13.6 比值与播放率对齐（`--scene flat`） |
 | `--quick-stop-probe` | 反向急停：A 走稳 → D，检查制动保持段内不产生新方向速度、方向层在刹停后才转；换向后保持 Walk、Idle 0、方向过渡固定 1×、关节步长 <0.12 m；`--no-reverse-brake` 跑对照 |
-| `--stride-authority` | A/B：位移速度由支撑脚步幅驱动（接触驱动）；默认输入意图驱动 |
+| `--stride-authority` | 已移除；Run/Jog 非侧移固定由支撑脚步幅驱动 |
 | `--no-reverse-brake` | 关闭反向输入的急停保持段（对照用） |
 | `--input-buffer-probe` | 输入缓冲：WA→S 的松键噪声（W 过渡）、全松土狼时间、A→D 的直接换向与方向层直切 |
 | `--jitter-probe` | 快速 A/D 来回：腿来不及发力时身体不应有净位移；连按必须保持 Walk、Idle 0、制动段播放率线性降到 0、无单 tick 跳变；走稳后快速反向的动量应被制动吃掉；另覆盖平地无碰撞清 Blocked、真实碰撞 0.10 s 才置 Blocked，以及 2.0 m/s 不切 Idle、0.10 m/s 才切 Idle |

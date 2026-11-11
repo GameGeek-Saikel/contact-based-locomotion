@@ -805,10 +805,9 @@ namespace Cbl::Demo::AnimationLab
         const double currentX{velocity.X};
         const double currentY{velocity.Y};
 
-        // 位移权威默认是输入意图（CBL §8.3）；--stride-authority 时改由**支撑脚的
-        // 实际步幅**驱动：鞋底在模型空间向后走多少，身体就走多少；腾空时没有支撑脚，
-        // 请求速度等于当前速度（只保留惯性）。这样位移与 §13.6 的分母同源，支撑脚
-        // 不会因为“身体按输入走、动画按片段走”被拖出滑步。
+        // Run/Jog 非侧移由**支撑脚的实际步幅**驱动：鞋底在模型空间向后走多少，
+        // 身体就走多少；腾空时没有支撑脚，请求速度等于当前速度（只保留惯性）。
+        // Walk/侧移仍走输入目标，作为迁移中的过渡路径。
         // 腾空没有接触点：不读输入速度目标，只保留当前速度；支撑相才进入
         // 输入/支撑脚约束路径（后续会完全改成支撑脚约束）。
         Math::Vec3 requested{authority.HasSupport ? InOutApp.Movement.RequestedVelocity
@@ -823,7 +822,7 @@ namespace Cbl::Demo::AnimationLab
         const float strideLocalZ{(strideYawSin * strideDesired.x) + (strideYawCos * strideDesired.z)};
         const bool sideLocomotion{(std::fabs(strideLocalX) > 0.15F) &&
                                   (std::fabs(strideLocalX) > (std::fabs(strideLocalZ) * 1.20F))};
-        const bool runStrideAuthority{kernel.Settings.StrideAuthority && !sideLocomotion &&
+        const bool runStrideAuthority{!sideLocomotion &&
                                       ((InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active())};
         kernel.StrideFootCount = 0U;
         for (const LabFootContact& foot : kernel.Feet)

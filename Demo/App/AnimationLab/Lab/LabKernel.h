@@ -98,7 +98,6 @@ namespace Cbl::Demo::AnimationLab
          * 仍走各自的过渡路径。开启后 §13.6 的滑移分母与位移同源，支撑脚不会因为
          * “身体按输入走、动画按片段走”而被拖出滑步。
          */
-        bool StrideAuthority{true};
         /** 支撑脚制动系数 μ_b；无推进/减速请求时按 μ_b·N 施加反向冲量。 */
         float BrakeCoefficient{0.70F};
     };
