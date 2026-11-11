@@ -573,8 +573,6 @@ namespace Cbl::Demo::AnimationLab
         LabMovementAuthority MovementAuthority{};
         /** 本 tick 是否有 WASD 输入；用于区分“站立转身”和“移动中转向”。 */
         bool HasMoveInput{false};
-        /** 本段移动输入已保持的时间，单位 s；CBL §8.2 的蓄力时长，制動/松键清零。 */
-        float InputHoldSeconds{0.0F};
         /**
          * @brief 反向输入的急停保持时间，单位 s；>0 时只制动，不接受新方向的推进。
          *

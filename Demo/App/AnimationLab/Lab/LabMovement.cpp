@@ -927,14 +927,6 @@ namespace Cbl::Demo::AnimationLab
             }
             const bool braking{InOutState.BrakeHoldSeconds > 0.0F};
             InOutState.Intent.Braking = braking;
-            // 制动结束后保留一小段播放率下限：GaitSpeed 从 0 重新爬升时，距离匹配会
-            // 先把 Walk 压回 0.2×，观感是刹停后又慢放一下。保持段覆盖重新起步的加速窗口。
-            // CBL §8.2：蓄力按移动输入保持时间累计；方向输入归零/进入制动时清零。
-            // 它只用于起步/反向后的发力前摇，不会在每个支撑相重新蓄力（否则跑步
-            // 的短支撑帧永远到不了满力）。
-            InOutState.InputHoldSeconds =
-                (braking || !wantsMove) ? 0.0F : (InOutState.InputHoldSeconds + InDeltaSeconds);
-
             // 输入沿只决定“进入/退出哪个冲刺阶段”；Enter→Loop / Exit→None 由动画播放
             // 进度在 AdvanceSprintPhaseFromAnimation() 中推进，避免阶段时长与 10 Hz 搜索、
             // 距离匹配播放率脱节。
