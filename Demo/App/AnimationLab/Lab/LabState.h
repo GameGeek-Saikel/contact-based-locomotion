@@ -178,7 +178,7 @@ namespace Cbl::Demo::AnimationLab
         /** 命令行是否显式给过 \c --contact / \c --no-contact；子集默认值据此让位。 */
         bool ContactExplicit{false};
         /** A/B：逐探针写入 -FootModelVelocity 作为表面速度。 */
-        bool PerFootSurfaceVelocity{false};
+        bool PerFootSurfaceVelocity{true};
         /** 逐 tick 打印接触、牵引、滑移读数。 */
         bool TraceContact{false};
         /** 融合位移探针：接地门控 + 地形摩擦 + 滑步门禁。 */

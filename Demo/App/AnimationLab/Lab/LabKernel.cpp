@@ -352,6 +352,11 @@ namespace Cbl::Demo::AnimationLab
             step.ProbeOffsetCount = 0U;
             const std::size_t jointCount{InOutApp.JointMatrices.size()};
             (void)InDeltaSeconds;
+            std::uint32_t stanceCount{0U};
+            for (const LabFootContact& foot : kernel.Feet)
+            {
+                stanceCount += foot.Stance ? 1U : 0U;
+            }
             for (std::uint32_t probe{0U};
                  (probe < kernel.HostConfig.ProbeCount) && (step.ProbeOffsetCount < HostBackend::MaxDemoProbes);
                  ++probe)
@@ -400,8 +405,11 @@ namespace Cbl::Demo::AnimationLab
                 // 内核因此按真实脚速分别求摩擦/接触力，而不是把所有脚当成同一个
                 // 身体速度的传送带。这是双接触能独立结算的关键。
                 Math::Vec3 stanceSurface{requestVelocity};
-                const bool walkContact{kernel.Settings.PerFootSurfaceVelocity &&
+                const bool walkContact{kernel.Settings.PerFootSurfaceVelocity && (stanceCount >= 2U) &&
                                        !InOutApp.Movement.Sprint.Active() &&
+                                       (InOutApp.Movement.BrakeHoldSeconds <= 0.0F) &&
+                                       !InOutApp.MotionReport.TransitionActive &&
+                                       (glm::length(InOutApp.Movement.Velocity) > 0.55F) &&
                                        (InOutApp.Movement.GaitTarget <= 1.5F)};
                 if (walkContact && stanceReady && (kernel.FootValid[footIndex] != 0U))
                 {
@@ -412,7 +420,7 @@ namespace Cbl::Demo::AnimationLab
                         (modelFootVelocity.x * yawCos) + (modelFootVelocity.z * yawSin),
                         0.0F,
                         (-modelFootVelocity.x * yawSin) + (modelFootVelocity.z * yawCos)};
-                    stanceSurface = glm::mix(requestVelocity, footSurface, 0.5F);
+                    stanceSurface = glm::mix(requestVelocity, footSurface, 0.25F);
                 }
                 // 非支撑脚：正常移动时跟随身体速度（不拖不推）；玩家请求停止/急停时
                 // 取 0，让仍然接触地面的脚也参与制动。否则跑步腾空后只剩支撑脚能刹，

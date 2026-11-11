@@ -99,7 +99,7 @@ namespace Cbl::Demo::AnimationLab
          * “身体按输入走、动画按片段走”而被拖出滑步。
          */
         /** 实验：逐探针把 -FootModelVelocity 写入表面速度（默认关闭）。 */
-        bool PerFootSurfaceVelocity{false};
+        bool PerFootSurfaceVelocity{true};
         /** 支撑脚制动系数 μ_b；无推进/减速请求时按 μ_b·N 施加反向冲量。 */
         float BrakeCoefficient{0.70F};
     };
