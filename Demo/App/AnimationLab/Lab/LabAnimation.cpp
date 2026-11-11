@@ -346,6 +346,11 @@ namespace Cbl::Demo::AnimationLab
         const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
         const std::int32_t mainFoot{static_cast<std::int32_t>(InOutApp.Movement.MovementAuthority.SupportFoot)};
         const bool runGait{(InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active()};
+        if (runGait)
+        {
+            reset();
+            return;
+        }
         bool otherSupport{false};
         std::int32_t otherFoot{-1};
         for (std::uint32_t foot{0U}; foot < InOutApp.MotionReport.FootCount; ++foot)

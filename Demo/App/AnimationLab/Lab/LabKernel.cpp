@@ -934,17 +934,6 @@ namespace Cbl::Demo::AnimationLab
                 requested *= rootCap / requestedSpeed;
             }
         }
-        // Run/Jog 非侧移：身体速度不得超过该方向输入目标（同时是 clip authored
-        // 速度包络），避免支撑脚冲量把身体推得比动画步幅快。
-        if (!sideLocomotion && (InOutApp.Movement.GaitTarget > 1.5F))
-        {
-            const float runCap{InOutApp.Movement.GaitTarget * 1.02F};
-            const float requestedSpeed{glm::length(Math::Vec3{requested.x, 0.0F, requested.z})};
-            if ((requestedSpeed > runCap) && (runCap > 0.05F))
-            {
-                requested *= runCap / requestedSpeed;
-            }
-        }
         // 内核系 (X, Y) = Demo (X, Z)。
         const double deltaKernelX{static_cast<double>(requested.x) - currentX};
         const double deltaKernelY{static_cast<double>(requested.z) - currentY};
