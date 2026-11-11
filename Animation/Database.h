@@ -98,6 +98,8 @@ namespace Cbl::Anim
         Vec3 AnchorLocal{};
         Vec3 FootVelocityLocal{};
         Vec3 BodyVelocityLocal{};
+        /** 预处理的逐帧接触冲量增量（m/s per kg）：支撑脚速度变化量。 */
+        Vec3 ImpulsePerKilogramLocal{};
     };
 
     struct MotionFrame
