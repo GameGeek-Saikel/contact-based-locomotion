@@ -812,6 +812,42 @@ namespace Cbl::Demo::AnimationLab
         // 输入/支撑脚约束路径（后续会完全改成支撑脚约束）。
         Math::Vec3 requested{authority.HasSupport ? InOutApp.Movement.RequestedVelocity
                                                   : InOutApp.Movement.Velocity};
+        // Walk 稳定双支撑：用两只支撑脚的接触速度做加权校正，只在起步/输入边沿/
+        // 冲刺/过渡之外启用，避免破坏前摇和输入缓冲。
+        const bool walkGaitForContact{!InOutApp.Movement.Sprint.Active() && !InOutApp.Movement.Sprint.Intent &&
+                                      (InOutApp.Movement.GaitTarget <= 1.5F) &&
+                                      (InOutApp.Movement.BrakeHoldSeconds <= 0.0F) &&
+                                      InOutApp.Movement.HasMoveInput &&
+                                      !InOutApp.MotionReport.TransitionActive};
+        if (walkGaitForContact)
+        {
+            Math::Vec3 contactSum{0.0F, 0.0F, 0.0F};
+            float contactWeight{0.0F};
+            std::uint32_t contactCount{0U};
+            for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+            {
+                const LabFootContact& foot{kernel.Feet[footIndex]};
+                if (!foot.Stance || (kernel.FootValid[footIndex] == 0U) || (foot.StanceTicks < 6U))
+                {
+                    continue;
+                }
+                const float weight{std::max(0.01F, foot.LoadShare)};
+                const Math::Vec3 modelVelocity{-kernel.FootModelVelocity[footIndex]};
+                const float yawCos{std::cos(InOutApp.Movement.Yaw)};
+                const float yawSin{std::sin(InOutApp.Movement.Yaw)};
+                contactSum += Math::Vec3{(modelVelocity.x * yawCos) + (modelVelocity.z * yawSin),
+                                         0.0F,
+                                         (-modelVelocity.x * yawSin) + (modelVelocity.z * yawCos)} *
+                              weight;
+                contactWeight += weight;
+                ++contactCount;
+            }
+            if ((contactCount >= 2U) && (contactWeight > 1.0e-4F))
+            {
+                const Math::Vec3 contactVelocity{contactSum / contactWeight};
+                requested = glm::mix(requested, contactVelocity, 0.5F);
+            }
+        }
         // 过渡状态：Run/Jog 非侧移已由支撑脚接触状态反推请求速度（movement-state
         // authority），腾空保持当前速度。Walk 仍保留输入目标；纯侧移 Jog 暂用
         // 主发力脚目标速度，避免双脚换步时两个支撑速度不同把身体拉偏。
