@@ -242,6 +242,49 @@ TEST(AnimationRuntime, HostTagOverrideSelectsSprintAndClampsOneShot)
     EXPECT_LE(runtimeDatabase.Frames[enterReport.SelectedFrame].FrameIndex, 1U);
 }
 
+TEST(AnimationRuntime, PlaybackRateOverrideIsIndependentOfBodySpeed)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+
+    RuntimeConfig config{};
+    config.SearchRateHz = 60.0F;
+    config.Search.CooldownTicks = 0U;
+    config.EnableEnvironment = false;
+    config.EnableFootLock = false;
+    config.EnableGroundRebase = false;
+    config.EnableRootLedger = false;
+    config.UseInertialization = false;
+    MotionRuntime runtime{};
+    ASSERT_TRUE(runtime.Initialize(std::move(database), config));
+
+    constexpr float DeltaSeconds{1.0F / 60.0F};
+    MotionQuery slowQuery{MakeFlatQuery(1U, 0.2F)};
+    slowQuery.Flags |= MotionQueryFlagLockSelection;
+    // 片段切换当帧不会推进播放率（switched 分支固定 1），先让选择稳定。
+    for (std::uint32_t tick{0U}; tick < 12U; ++tick)
+    {
+        slowQuery.Tick = tick + 1U;
+        runtime.Tick(slowQuery, DeltaSeconds);
+    }
+    const float authored{runtime.GetDatabase().Clips[runtime.GetReport().SelectedClip].AuthoredSpeedMps};
+    ASSERT_GT(authored, 0.05F);
+    EXPECT_NEAR(runtime.GetReport().PlaybackScale, std::clamp(0.2F / authored, 0.2F, 1.5F), 0.05F);
+
+    // 固定 1× 覆盖必须跳过 body/authored，即使身体速度变化也保持同样的动作节拍。
+    MotionQuery fixedSlow{MakeFlatQuery(20U, 0.2F)};
+    fixedSlow.Flags |= MotionQueryFlagLockSelection;
+    fixedSlow.PlaybackRateOverride = 1.0F;
+    runtime.Tick(fixedSlow, DeltaSeconds);
+    EXPECT_NEAR(runtime.GetReport().PlaybackScale, 1.0F, 1.0e-4F);
+
+    MotionQuery fixedFast{MakeFlatQuery(21U, 3.0F)};
+    fixedFast.Flags |= MotionQueryFlagLockSelection;
+    fixedFast.PlaybackRateOverride = 1.0F;
+    runtime.Tick(fixedFast, DeltaSeconds);
+    EXPECT_NEAR(runtime.GetReport().PlaybackScale, 1.0F, 1.0e-4F);
+}
+
 TEST(AnimationRuntime, MaySearchThisTickMatchesActualSearch)
 {
     MotionDatabase database{};

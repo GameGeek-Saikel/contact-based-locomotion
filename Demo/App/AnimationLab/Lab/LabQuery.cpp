@@ -321,8 +321,8 @@ namespace Cbl::Demo::AnimationLab
         const bool sprintActive{sprint.Active()};
         // 快速移动转身时加快步频：同样的身体角速度下支撑相更短，脚被身体拖着扫过的
         // 距离更小。只调播放率，位移仍由输入速度积分；RM 路径不调（根位移由片段给出，
-        // 加速播放会连带改变实际位移）。前向 Run 额外在支撑帧按实测接触点速度重定时
-        // （不改变 2.81 m/s 的身体目标），腾空段恢复 1×，避免整段慢放。
+        // 加速播放会连带改变实际位移）。Run/Jog 走 PlaybackRateOverride 固定 1×，
+        // 身体速度只影响位移，不再改变动作节拍。
         {
             const float turnDemand{std::min(
                 1.0F, std::fabs(InApp.Movement.YawRate) / std::max(InConfig.FastMovingTurnRateRadPerSec, 1.0e-3F))};
@@ -348,34 +348,6 @@ namespace Cbl::Demo::AnimationLab
                 // 侧移时主片段可能是 Walk_Fwd（1.07），而目标速度是 Walk_L 的 0.58，
                 // body/authored 会把动画压到 0.54×。用“主片段 authoring / 本动作目标速度”
                 // 抵消掉这层差异，让播放率回到 bodySpeed / GaitTarget。
-                float playbackDenominator{InApp.Movement.GaitTarget};
-                // 只对**前向 Run** 做支撑相重定时：身体仍按 2.8 m/s 慢跑，支撑帧
-                // 按实测接触点速度把播放率压到 body/support，脚钉在世界里；腾空
-                // 帧恢复 1×，步频不被整体拖慢。侧移/后退保持 authored 播放，避免
-                // 改变玩家已经认可的 Jog_Left/Jog_Right 手感。
-                if (sprintActive && (InApp.Movement.GaitTarget > 0.20F) && (actualSpeed > 1.0F) &&
-                    (sprint.PhaseSeconds > 0.35F))
-                {
-                    const Math::Vec3 direction{
-                        (glm::dot(InApp.Movement.DesiredVelocity, InApp.Movement.DesiredVelocity) > 1.0e-6F)
-                            ? InApp.Movement.DesiredVelocity
-                            : queryVelocity};
-                    const float directionLength{std::sqrt((direction.x * direction.x) + (direction.z * direction.z))};
-                    const float forwardDot{(std::sin(InApp.Movement.Yaw) * direction.x) +
-                                           (std::cos(InApp.Movement.Yaw) * direction.z)};
-                    bool anySupport{false};
-                    for (std::uint32_t foot{0U}; foot < InApp.MotionReport.FootCount; ++foot)
-                    {
-                        anySupport = anySupport || (InApp.MotionReport.Feet[foot].Phase == Anim::FootPhase::Support);
-                    }
-                    if (anySupport && (directionLength > 0.10F) && ((forwardDot / directionLength) > 0.94F) &&
-                        (InApp.Kernel.SupportSpeed1x > 0.10F))
-                    {
-                        const float retimeWeight{std::clamp((actualSpeed - 0.80F) / 0.80F, 0.0F, 1.0F)};
-                        playbackDenominator =
-                            std::lerp(InApp.Movement.GaitTarget, InApp.Kernel.SupportSpeed1x, retimeWeight);
-                    }
-                }
                 float authoredScale{1.0F};
                 const std::uint32_t selected{InApp.MotionReport.SelectedClip};
                 const Anim::MotionDatabase& database{InApp.MotionRuntime.GetDatabase()};
@@ -384,10 +356,26 @@ namespace Cbl::Demo::AnimationLab
                     const float primaryAuthored{database.Clips[selected].AuthoredSpeedMps};
                     if (primaryAuthored > 0.05F)
                     {
-                        authoredScale = primaryAuthored / std::max(playbackDenominator, 0.05F);
+                        authoredScale = primaryAuthored / InApp.Movement.GaitTarget;
                     }
                 }
                 OutQuery.TimeScale = (turning ? cadence : 1.0F) * playbackAlign * authoredScale;
+            }
+            // Run/Jog 固定 1× 播放：身体加速/减速/制动只改变位移，不改变动作节拍。
+            // 用片段标签而不只是 Sprint 状态，保证收跑/制动期间仍在播 Jog 的帧也是 1×。
+            const Anim::MotionDatabase& playbackDatabase{InApp.MotionRuntime.GetDatabase()};
+            const std::uint32_t playbackClip{InApp.MotionReport.SelectedClip};
+            const bool runClip{(playbackClip < playbackDatabase.Clips.size()) &&
+                               (Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::Jog) ||
+                                Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::Run) ||
+                                Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::RunEnter) ||
+                                Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::RunExit) ||
+                                Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::SprintEnter) ||
+                                Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::SprintExit))};
+            if (runClip || sprintActive || sprint.Intent)
+            {
+                OutQuery.PlaybackRateOverride = 1.0F;
+                OutQuery.TimeScale = 1.0F;
             }
         }
         const bool stopping{!sprintActive && !InApp.Movement.HasMoveInput && !InApp.Movement.TurnActive &&

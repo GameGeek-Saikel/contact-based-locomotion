@@ -276,6 +276,13 @@ namespace Cbl::Anim
         float Gravity{9.81F};
         float TimeScale{1.0F};
         /**
+         * @brief 固定播放率覆盖；>0 时跳过距离匹配，直接按该速率推进片段。
+         *
+         * 1 = authored 1×。Demo 的 Run/Jog 用它保证动作速率不随线性速度变化：
+         * 加速/减速/制动只改变身体位移，不改变动画节拍与步频。
+         */
+        float PlaybackRateOverride{0.0F};
+        /**
          * @brief 距离匹配使用的播放速度，单位 m/s；0 表示用 @c Velocity 的模长。
          *
          * 融合档的身体速度由接触冲量/摩擦积分，逐 tick 有接触纹波（实测侧移
@@ -325,7 +332,7 @@ namespace Cbl::Anim
 
     struct MotionReport
     {
-        /** 本次求值实际使用的播放率（1× 基准）；前向 Run 的支撑相重定时读取。 */
+        /** 本次求值实际使用的播放率（1× 基准）；Run/Jog 固定 1× 探针读取。 */
         float PlaybackScale{1.0F};
         std::uint64_t Tick{0U};
         std::uint32_t SelectedClip{0U};

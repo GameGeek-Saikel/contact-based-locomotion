@@ -308,12 +308,6 @@ namespace Cbl::Demo::AnimationLab
         float FootSlipRatio{0.0F};
         /** 播放率对齐系数：用支撑脚的世界滑移慢速校正播放率，高牵引时生效。 */
         float PlaybackAlign{1.0F};
-        /**
-         * @brief 支撑脚接触点的 1× 播放速度（m/s）：显示速度 / 当前播放率。
-         *
-         * 前向 Run 的支撑相重定时用它把脚钉在世界里；不改变身体目标速度。
-         */
-        float SupportSpeed1x{0.0F};
 
         /** 上一次由内核同步回来的水平速度，单位 m/s（诊断用）。 */
         float LastSpeedMps{0.0F};

@@ -227,14 +227,14 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
   Demo 的 `DirectionalSpeed` 按输入方向在八向速度表里插值（侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s），
   不再让所有方向共用 `MaxSpeedMps`。authored 速度按“2 × 足部峰峰值 / 周期”标定，支撑
   占空比大于 50% 的片段会被高估（前向 1.075 对 0.94、侧移 0.583 对 0.52），因此
-  `PlaybackAlign` **对所有方向**启用（0.80–1.35、支撑脚平均速度、3/s 低通）；旧实现只在
+  Walk 的 `PlaybackAlign` **对所有方向**启用（0.80–1.35、支撑脚平均速度、3/s 低通）；旧实现只在
   `GaitTarget > 0.8` 且下界锁死 1.0，侧移/斜向拿不到修正，正是“只有前进正常”的滑步来源。
-- **前向 Run 支撑相重定时**：身体速度仍是 Jog 的 2.81/1.43 m/s。`MotionReport::PlaybackScale`
-  报告本 tick 实际播放率；Kernel 用支撑脚接触点显示速度 / 播放率反推 1×
-  `SupportSpeed1x`。LabQuery 只在前向（局部角 <20°）、有支撑脚、速度 >1 m/s 时把
-  `TimeScale` 分母从 `GaitTarget` 换成 `SupportSpeed1x`：支撑帧 `bodySpeed / supportSpeed`，
-  脚钉在世界里；腾空帧恢复 `bodySpeed / authored`，步频不被整体拖慢。侧移和后退不进入
-  该分支，Jog_Left/Jog_Right 保持原有 1× 播放。
+- **Run/Jog 固定 1×**：`MotionQuery.PlaybackRateOverride > 0` 时，运行时直接按该速率
+  推进片段，跳过 `bodySpeed / authoredSpeed`、`TimeScale` 与距离匹配钳位；Demo 对
+  Jog/Run 片段（含 RunEnter/RunExit/SprintEnter/SprintExit）或 Sprint 意图填 `1.0`。
+  因此加速、减速、制动、低牵引滑移只改变身体位移，不会让腿变慢/变快。身体速度仍是
+  Jog 的 2.81/1.43 m/s，但 authored 支撑脚行程与身体速度的差不再由播放率补偿；
+  `MotionReport::PlaybackScale` 用于探针确认实际速率为 1.000。
 - 查询支撑面来自 HostCharacter.SubBodySupport，按 ProbeIndex/BoneNode 映射到左右脚；转换到模型空间。
 - 环境代理来自 SceneCollision 的静态盒体（6 m 内，最多 8 个），查询/代价里参与 2D 椭圆与垂直范围罚。
 - 足骨到鞋底偏移从 Idle 片段的趾/跟最低点标定（UAL 约 6 cm）；没有这个偏移时地面重基会把根向下拉 7 cm，脚锁随后不可达。
@@ -443,12 +443,12 @@ ctest --test-dir Build/out/dev --output-on-failure
     Build\out\dev\Demo\CBLDemo.exe --mode animation --monkey --seed 1 --no-diagonal
     Build\out\dev\Demo\CBLDemo.exe --mode animation --terrain-probe --scene course
 
-Test/Animation/AnimationTests.cpp 覆盖数据库往返、InPlaceFacing/轨迹朝向、原地脚特征不漂移、AABB/BruteForce 同解、环境罚、RequiredTags 强制选择、递归 beam、过渡连续性/结束、脚锁世界锚点/种植/释放/禁用种植、IK 目标夹紧、重基平地/斜坡、运行时确定性、foot lock 不改变搜索选帧、checkpoint 回放、账本低通不累加。CouplingBridgeTest.cpp 覆盖上行量化与 1 tick 闩锁。
+Test/Animation/AnimationTests.cpp 覆盖数据库往返、InPlaceFacing/轨迹朝向、原地脚特征不漂移、AABB/BruteForce 同解、环境罚、RequiredTags 强制选择、递归 beam、过渡连续性/结束、脚锁世界锚点/种植/释放/禁用种植、IK 目标夹紧、重基平地/斜坡、运行时确定性、foot lock 不改变搜索选帧、checkpoint 回放、账本低通不累加；`AnimationRuntime.PlaybackRateOverrideIsIndependentOfBodySpeed` 锁定固定 1× 不随身体速度变化。CouplingBridgeTest.cpp 覆盖上行量化与 1 tick 闩锁。
 
 ## 当前验证状态
 
 - `CBLAnimationTests`、`CBLDemo`（三种模式同一二进制）、`CBLAnimationBench` 均以 MSVC `/W4 /WX` 与 clang-cl 门禁构建通过。
-- 本轮重跑全量 CTest：589/589 通过（MSVC + clang）；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
+- 本轮重跑全量 CTest：590/590 通过（MSVC + clang）；`AnimationRuntime.MaySearchThisTickMatchesActualSearch` 覆盖查询节流，
   `CBLDemoFusedDirectionProbe` 覆盖八向滑移/膝抖，`CBLDemoFusedQuickStopProbe` 覆盖反向急停与制动段 Walk，
   `CBLDemoJitterProbe` / `CBLDemoFusedOppositeProbe` / `CBLDemoFusedStartProbe` 覆盖连按反向、键盘对按与起步，
   `CBLDemoDirectionPredictionProbe` 覆盖 WASD 对齐直线、转视角圆弧与 10 rad/s 快甩限幅，`AnimationTrajectory.WasdChangeGoesStraightToWish` /

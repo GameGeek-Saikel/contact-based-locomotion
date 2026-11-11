@@ -85,8 +85,9 @@ A/B 证据（门禁不是空转）：
 | `--mode animation --contact` | `CONTACT_OK` | 融合档可以从子集入口显式开启 |
 
 已知边界：逐接触点 `J_k`/力矩（§5.4b）尚未实现，推腿转向不会涌现；奔跑速度仍是 Jog 的
-2.81 m/s（左向 1.43）。只有**前向 Run** 在支撑帧按实测接触点速度重定时，侧移/后退保持
-authored 播放，Jog_Left/Jog_Right 不进入该分支；起步第一个支撑相的点火滑移仍在。
+2.81 m/s（左向 1.43）。Run/Jog 有意固定 1×，动画不再随线性速度变慢；`SPRINT_SLIP`
+因此只作诊断（1× 的 authored 支撑脚行程大于 2.81 m/s 身体速度，世界滑移约 2.9 m/s）。
+要消掉该残差需要资产重定向、落脚规划或逐脚锁定，不能靠播放率补偿。
 
 ## 可视化控制
 
@@ -383,9 +384,9 @@ CTest 的动画子集用例都跑真实 `TickLab()`；融合位移另有
 - `CBLAnimationLabStopProbe`：`--stop-probe`，满速行走后松键，检查播放率随速度下降、速度 <0.20 m/s 后切 Idle（9 tick）、Walk 最低 0.45×、关节步长 0.048 m；
 - `CBLAnimationLabStartProbe`：`--start-probe`，Idle 按 W，检查 Walk 首次选中 tick、选中前位移、起步种植脚速度；融合档 `CBLDemoFusedStartProbe` 额外检查首次 Stance 前位移与主动加速度；
 - `CBLAnimationLabTransitionProbe`：`--transition-probe`，交替 W/A/D，检查过渡期踝速度/关节步长相对稳态是否异常放大；
-- `CBLAnimationLabSprintProbe`：`--sprint-probe`，校验正向 Walk ≈1.07 m/s（侧移 0.58 m/s）、Shift+W 后速度 >2.5 m/s 且进入 `Jog_*_Loop`、Shift+A 后保持 8 向连续 Run、`idle_run=0`（换向不闪 Idle）、左向速度与该向 Jog 片段 1.43 m/s 对齐、90° 切向沿原前进方向漂移 <0.70 m、转弯半径 <0.80 m、身体控制误差 <0.35 rad、过渡窗口骨盆横向膝 <0.14 m / 踝扭转 <1.2 rad、松 Shift 直接回 Walk、全停后进入 `Idle_Loop` 且速度 <0.2 m/s；融合档另打印 `SPRINT_SLIP`（前向巡航 §13.6 比值 ±10%、≤1 窗口报警、滑移均值 <0.50 / P95 <1.20 m/s）。有 Run/Jog 起止时校验 one-shot，没有时校验 Loop+斜坡；
+- `CBLAnimationLabSprintProbe`：`--sprint-probe`，校验正向 Walk ≈1.07 m/s（侧移 0.58 m/s）、Shift+W 后速度 >2.5 m/s 且进入 `Jog_*_Loop`、Shift+A 后保持 8 向连续 Run、`idle_run=0`（换向不闪 Idle）、左向速度与该向 Jog 片段 1.43 m/s 对齐、90° 切向沿原前进方向漂移 <0.70 m、转弯半径 <0.80 m、身体控制误差 <0.35 rad、过渡窗口骨盆横向膝 <0.14 m / 踝扭转 <1.2 rad、松 Shift 直接回 Walk、全停后进入 `Idle_Loop` 且速度 <0.2 m/s；融合档另检查 `SPRINT_PLAYBACK min/max` 在 1.00±0.02（加速到巡航全程 1×），`SPRINT_SLIP` 只打印诊断。有 Run/Jog 起止时校验 one-shot，没有时校验 Loop+斜坡；
 - `CBLAnimationLabSprintProbeRootMotion`：`--sprint-probe --rm`，验证 RM 资产仍能奔跑；Jog 改输入积分后正向 ≈2.81 m/s、左向 ≈1.43 m/s、8 向连续层激活、Walk/Turn 的 RM 路径不回归；
-- `CBLDemoFusedSprintProbe`：融合档 `--sprint-probe`，检查接触门控/表面速度下正向身体到 2.81 m/s、左向按 Jog 片段 1.43 m/s、左冲刺 90° 与收跑；前向 Run 支撑相重定时后 `SPRINT_SLIP` 实测约 `ratio=0.951 alarms=0 mean=0.13 p95=0.41`；
+- `CBLDemoFusedSprintProbe`：融合档 `--sprint-probe`，检查接触门控/表面速度下正向身体到 2.81 m/s、左向按 Jog 片段 1.43 m/s、左冲刺 90° 与收跑；Run/Jog 固定 1× 后 `SPRINT_PLAYBACK min=1.000 max=1.000`，`SPRINT_SLIP` 为诊断（约 ratio 0.5 / 世界滑移 2.9 m/s）；
 - `CBLDemoFusedKeyboard8WayProbe`：融合档 `--keyboard-8way-probe`，检查左右换向时动画方向与速度方向夹角 < 0.22 rad；
 - `CBLDemoFusedDirectionProbe`：融合档 `--direction-probe --scene flat`，八向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、切换/过渡、§13.6 比值与播放率对齐（“只有前进正常”的回归门禁）；
 - `CBLDemoFusedQuickStopProbe`：融合档 `--quick-stop-probe --scene flat`，A 走稳 → D；急停时方向层在速度 <0.25 m/s 后才开始转，关闭急停的对照在 >0.25 m/s 时就转向；换向后 Walk 60/60、Idle 0、播放率随速度线性降到 0、关节步长 0.064 m、种植脚世界速度均值/峰值 0.30/1.27 m/s；
@@ -592,7 +593,7 @@ Lab 关闭 velocity steering 后速度方向瞬间对齐 wish，整条轨迹永�
 | 坡体侧面 | contact=240，headOn=1，endZ=3.098（侧缘 3.40，中心停 0.30 m），idle=230 |
 | W→A 转向 | 直行 baseline=0.000 rad，切换后 peak≈0.398 rad（有界短弧，不再是瞬时 90° 折角） |
 
-**回归**：39 项 animation CTest（含 `CBLAnimationLabPredictionProbe`）、全量 589 项 CTest 在 MSVC 与 clang-cl 下全通过；
+**回归**：39 项 animation CTest（含 `CBLAnimationLabPredictionProbe`）、全量 590 项 CTest 在 MSVC 与 clang-cl 下全通过；
 录制的轨迹列随 `TrajectorySampleCount` 动态生成，6 段 CSV 可被 `--record-selftest` 重新解析并 0 mismatch 重放。
 合成 3552 帧基准（`CBLAnimationBench`）：普通搜索 84.5–87.5 µs、长时程 1.26–1.31 ms、数据库构建 0.65–0.68 ms。
 

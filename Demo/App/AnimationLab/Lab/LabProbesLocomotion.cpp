@@ -1240,6 +1240,9 @@ namespace Cbl::Demo::AnimationLab
         bool trackRunSlip{false};
         float runSlipRatio{1.0F};
         std::uint32_t runSlipAlarms{0U};
+        /** 前向 Run 巡航窗口的实际播放率；固定 1× 时应在 1.0 附近。 */
+        float minimumRunPlayback{10.0F};
+        float maximumRunPlayback{0.0F};
 
         const auto sample = [&]() noexcept
         {
@@ -1304,6 +1307,11 @@ namespace Cbl::Demo::AnimationLab
             if (name.find("Walk_Bwd") != std::string::npos)
             {
                 sawBackward = true;
+            }
+            if (sprint.Phase != LabSprintPhase::None)
+            {
+                minimumRunPlayback = std::min(minimumRunPlayback, InOutApp.MotionReport.PlaybackScale);
+                maximumRunPlayback = std::max(maximumRunPlayback, InOutApp.MotionReport.PlaybackScale);
             }
             if (trackRunSlip && (sprint.Phase == LabSprintPhase::Loop) && (speed > 2.0F) &&
                 (InOutApp.Kernel.MaxSlipRatio > 0.0F))
@@ -1413,9 +1421,8 @@ namespace Cbl::Demo::AnimationLab
             const std::size_t index{std::min(runSlips.size() - 1U, (runSlips.size() * 95U) / 100U)};
             p95RunSlip = runSlips[index];
         }
-        const bool runSlipOk{!IsLabKernelActive(InOutApp) ||
-                             ((std::fabs(runSlipRatio - 1.0F) <= 0.10F) && (runSlipAlarms <= 1U) &&
-                              (meanRunSlip < 0.50F) && (p95RunSlip < 1.20F) && !runSlips.empty())};
+        // 播放率门禁：Jog_Fwd_Loop 必须按 1× authored 速率推进；身体速度不参与。
+        const bool playbackOk{!trackRunSlip && (minimumRunPlayback > 0.98F) && (maximumRunPlayback < 1.02F)};
         // 后续 Walk 段还会继续采样同一个 metrics；先快照，门禁只看 Walk→Sprint 窗口。
         const LabLegMetrics entryLegsSnapshot{entryLegs};
         const auto dbClipName = [&InOutApp](std::uint32_t InClip) noexcept -> const char*
@@ -1607,21 +1614,26 @@ namespace Cbl::Demo::AnimationLab
                     bodyOk ? 1U : 0U,
                     backwardOk ? 1U : 0U,
                     distanceOk ? 1U : 0U);
-        std::printf("SPRINT_SLIP ratio=%.3f alarms=%u mean=%.2f p95=%.2f max=%.2f n=%zu ok=%u\n",
+        std::printf("SPRINT_PLAYBACK min=%.3f max=%.3f ok=%u\n",
+                    static_cast<double>(minimumRunPlayback),
+                    static_cast<double>(maximumRunPlayback),
+                    playbackOk ? 1U : 0U);
+        // 1× 播放会保留 authored 支撑脚行程与身体速度的差；这里只做诊断，
+        // 不再用滑移门禁反向逼播放率随速度变化。
+        std::printf("SPRINT_SLIP ratio=%.3f alarms=%u mean=%.2f p95=%.2f max=%.2f n=%zu\n",
                     static_cast<double>(runSlipRatio),
                     runSlipAlarms,
                     static_cast<double>(meanRunSlip),
                     static_cast<double>(p95RunSlip),
                     static_cast<double>(maxRunSlip),
-                    runSlips.size(),
-                    runSlipOk ? 1U : 0U);
+                    runSlips.size());
         std::printf("SPRINT_TIMING phase_last=%s stopStart=%llu idleTick=%d exitDuration=%d\n",
                     phaseName(InOutApp.Movement.Sprint.Phase),
                     static_cast<unsigned long long>(stopStart),
                     idleTick,
                     exitDuration);
         const bool ok{walkOk && sprintOk && leftOk && releaseOk && stopOk && idleOk && enterOk && movingEntryOk &&
-                      exitOk && legsOk && bodyOk && backwardOk && distanceOk && sprintIdleOk && runSlipOk};
+                      exitOk && legsOk && bodyOk && backwardOk && distanceOk && sprintIdleOk && playbackOk};
         std::printf("%s\n", ok ? "SPRINT_OK" : "SPRINT_FAIL");
         return ok;
     }

@@ -42,7 +42,7 @@ The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact bu
 - Embed-then-lift ground rebase for slopes, stairs, and moving platforms.
 - Root-motion extraction and 1-tick report to the coupling layer.
 - Run: the UAL eight-way Jog loops are manually bound and Shift uses the continuous eight-way blend; Run/Jog start/stop clips play when present, otherwise the loop uses an acceleration ramp. Sprint animations are removed from Animation Lab (source GLBs are kept). Under RM the run gaits fall back to input-driven motion while Walk/Turn keep root motion.
-- Forward-run stance retime: the body keeps the Jog's 2.81 m/s target (left 1.43). On forward support frames the playback denominator is replaced by the measured contact-point speed, so the planted foot stays still; flight frames play at the authored rate, preserving cadence. Side/back run keeps the authored 1× playback (Jog_Left/Jog_Right unchanged).
+- Fixed 1× run playback: Jog/Run clips always advance at the authored rate, independent of body speed. Accelerating, decelerating, braking, or moving on low-traction ground changes displacement only; it never slows or speeds up the animation. The body keeps the Jog's 2.81 m/s target (left 1.43).
 
 ## Coupling design
 
@@ -57,14 +57,14 @@ The fused demo runs the kernel as the only writer of body position (spec §1, §
 1. **Surface data**: each material stores one **surface id**; a shared table holds three numbers per id — static friction μ_s, kinetic friction μ_k, and resistance ratio ρ. This follows the AAA pattern (Source `surfaceprop` + `surfaceproperties.txt`; UE Physical Material + `SurfaceType`).
 2. **Force split** (per contact point, share of N_k): `T = min(F_req, μ_s·N)` when the foot sticks, otherwise `T = μ_k·N` and the excess `F_slip = F_req − T` goes into the leg, not the body. `R = ρ·N` is the ground resistance. Only `F_body = max(0, T − R)` accelerates the body.
 3. **Stance gate**: only a kernel-confirmed foot whose animation frame marks support may carry force. A swing foot cannot push.
-4. **Playback**: the input sets the intended stride speed; clip playback is `gaitSpeed / authoredSpeed` and is modulated by the measured slip/resistance (`1 + 0.30·s − 0.35·r`, clamped 0.6–1.4). On ice the legs spin faster; in sand the legs slow down.
+4. **Playback**: Walk keeps distance matching, but **Run/Jog is fixed at 1×**. The input and contact physics set body displacement; they do not retime the animation. A slower relative speed therefore does not produce slow-motion legs.
 5. **Braking**: besides the passive friction cone, a touching foot applies a μ_b=0.70 reverse brake impulse; when the leg is not propelling, ground contact eats the old inertia. The runtime foot lock is **off**; it only stretched the legs (285 m/s² display acceleration) without fixing the cause.
 6. **Per-channel anchor drive** (spec §4 5.4b): the active impulse is split by each probe's net force share and applied at its contact anchor; the kernel reports `TActive = Σ r×J` (0.05–0.92 N·m measured during acceleration). Yaw integration into the facing is not wired yet — the demo's yaw remains input-driven.
 7. **Slip health** (spec §13.6): code displacement / stance-foot animation travel, compared every 1 s, must stay within ±5%.
 
-Measured with `--contact-probe` (MSVC dev, 60 Hz): 0 active-impulse ticks without a support foot; net propulsion strictly ordered asphalt 7.06 > wetgrass 4.02 > sand 1.67 > ice 0.98 m/s²; the §13.6 ratio (denominator = stance-foot animation travel) is 1.000 with zero window alarms (per-direction probe: 0.967–1.112); the loaded foot's world slip (mean 0.11 m/s, P95 0.77–0.82) is reported as a diagnostic; stop slide about 11 cm. Forward-run gate `--sprint-probe`: body 2.81 m/s, `SPRINT_SLIP ratio=0.951 alarms=0 mean=0.13 p95=0.41` (before the stance retime the same run reported a 0.39–0.50 ratio and −2.7…−3.5 m/s planted-foot sweep). The animation side matches AnimLab: 8-way `maxAngleError` 0.047 (`CONTINUOUS_OK`), moving-turn `bodyVelAngle` 0.04, rapid reverse `pairError` 0.000. Tick cost: 30–34 µs flat, 95–105 µs on the course.
+Measured with `--contact-probe` (MSVC dev, 60 Hz): 0 active-impulse ticks without a support foot; net propulsion strictly ordered asphalt 7.06 > wetgrass 4.02 > sand 1.67 > ice 0.98 m/s²; the §13.6 ratio (denominator = stance-foot animation travel) is 1.000 with zero window alarms (per-direction probe: 0.967–1.112); the loaded foot's world slip (mean 0.11 m/s, P95 0.77–0.82) is reported as a diagnostic; stop slide about 11 cm. Forward-run probe `--sprint-probe`: body 2.81 m/s, `SPRINT_PLAYBACK min=1.000 max=1.000` (playback is constant 1× through acceleration and cruise). The `SPRINT_SLIP` line is now diagnostic: at 1× the authored stance sweep is still larger than the 2.81 m/s body speed, so the reported planted-foot slip is ~2.9 m/s; the animation no longer compensates for it by slowing down. The animation side matches AnimLab: 8-way `maxAngleError` 0.047 (`CONTINUOUS_OK`), moving-turn `bodyVelAngle` 0.04, rapid reverse `pairError` 0.000. Tick cost: 30–34 µs flat, 95–105 µs on the course.
 
-Known limits: per-contact `J_k`/torque (spec §5.4b) is not implemented yet — the active impulse is still body-level, so push-leg turning does not emerge; the stance retime is forward-only, Jog_Left/Jog_Right keep the authored playback, and the first support phase after a standing start still uses the ignition playback.
+Known limits: per-contact `J_k`/torque (spec §5.4b) is not implemented yet — the active impulse is still body-level, so push-leg turning does not emerge; Run/Jog is intentionally fixed at 1×, so the authored stance sweep and the 2.81 m/s body speed do not match at the foot; removing that residual requires asset retargeting, foot placement, or per-foot locking, not playback modulation.
 
 ## Status
 
@@ -190,7 +190,7 @@ Full documentation index: [Docs/README.md](Docs/README.md).
 ## Testing
 
 ~~~cmd
-Build\cbl.bat -Task test            # 589 tests
+Build\cbl.bat -Task test            # 590 tests
 Build\cbl.bat -Task gate            # clang-cl strict warnings
 Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 baseline
 ~~~

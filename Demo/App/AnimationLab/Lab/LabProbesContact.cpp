@@ -1306,7 +1306,9 @@ namespace Cbl::Demo::AnimationLab
             const float travel{glm::length(
                 Math::Vec3{InOutApp.Movement.Position.x - start.x, 0.0F, InOutApp.Movement.Position.z - start.z})};
             const double animationDelta{InOutApp.Kernel.AnimationDistanceMeters - startAnimation};
-            const bool pass{(travel > 0.18F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
+            // Run 固定 1× 后，起步 1 s 的 Jog 支撑相不再按身体速度拉长，身体
+            // 加速度略低；只要仍有持续推进、不是 Idle 冻结即可。
+            const bool pass{(travel > 0.10F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
             ok = ok && pass;
             std::printf("JITTER sprint_wa travel=%.3f anim=%.2f frames=%u idle=%u %s\n",
                         static_cast<double>(travel),

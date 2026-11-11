@@ -934,8 +934,16 @@ namespace Cbl::Anim
             // 仍是 Walk_Fwd（1.07），body 0.58 时 body/authored 只有 0.54，但反向的
             // 情况（主片段 0.58、斜向 body 1.07）会撞到 1.5 上限，TimeScale 再乘也
             // 补不回来，脚在斜向/后退步态里永远慢一截（实测 §13.6 比值 1.14–1.40）。
-            const auto playbackFor = [bodySpeed, queryTimeScale, &distanceConfig](const MotionFrame& InFrame) noexcept
+            const float fixedRate{InQuery.PlaybackRateOverride};
+            const auto playbackFor =
+                [bodySpeed, queryTimeScale, &distanceConfig, fixedRate](const MotionFrame& InFrame) noexcept
             {
+                // 固定播放率是绝对速率，不再乘 TimeScale / 距离匹配：Run/Jog 的
+                // 动作节拍由 authored 片段决定，身体速度只影响位移。
+                if (fixedRate > 0.0F)
+                {
+                    return Clamp(fixedRate, 0.1F, 10.0F);
+                }
                 const float distanceScale{(InFrame.AuthoredSpeedMps > 1.0e-3F) ? (bodySpeed / InFrame.AuthoredSpeedMps)
                                                                                : 1.0F};
                 return Clamp(distanceScale * queryTimeScale, distanceConfig.MinScale, distanceConfig.MaxScale);

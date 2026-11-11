@@ -57,9 +57,9 @@ tick N
 | 大角度换向 | 连续方向层目标差 ≥90° 时直接切目标并起 0.18 s inertialization（不扫过中间八向）；45° 仍走 Catmull-Rom |
 | 腾空 | 主动冲量按当前接触预算的法向载荷门控；§13.6 只在有支撑脚的 tick 累计，跑步腾空不产生假滑移 |
 | 逐腿力 | 各接触点按 `N_k` 份额算 `T_k/R_k/F_body,k`，`LabFootContact.BodyForceNewtons` 输出每腿净推进；5.4b 通道冲量按同一份额施加在接触锚点 |
-| 目标速度 | 每个八向片段有自己的 `AuthoredSpeedMps`（由足部行程实测：侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；输入方向在速度表里插值得到本 tick 的目标速度，不再所有方向共用 1.1 m/s。Jog 仍是 2.8 m/s 的慢跑；支撑相接触点速度只用于播放重定时，不作为身体目标 |
+| 目标速度 | 每个八向片段有自己的 `AuthoredSpeedMps`（由足部行程实测：侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；输入方向在速度表里插值得到本 tick 的目标速度，不再所有方向共用 1.1 m/s。Jog 仍是 2.8 m/s 的慢跑；支撑相接触点速度不作为身体目标，也不参与 Run/Jog 播放率 |
 | 脚相位 | 连续方向层显示的是 4 条片段加权的姿态，`MotionReport` 的 `FootPhase` 也按同一组 Catmull-Rom 权重混合，不再沿用主帧；内核 Stance、§13.6 分母与播放率对齐因此看的是同一只脚 |
-| 播放率 | `bodySpeed / 本动作 GaitTarget`；连续方向层的主片段可能仍是 Walk_Fwd（authoring 1.07），宿主用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消。authored 速度按“2 × 峰峰值 / 周期”会被支撑占空比高估，`PlaybackAlign` 因此对所有方向启用（0.80–1.35、支撑脚最大速度、3/s 低通）。速度源是 `MotionQuery.PlaybackSpeedMps = GaitSpeed`；制动期改为实际身体速度并随速度线性下降。**前向 Run** 的支撑帧把分母换成内核实测 `SupportSpeed1x`（接触点速度 / 当前播放率），脚静止而身体仍 2.81 m/s；腾空帧恢复 average speed，侧移/后退不进入该分支 |
+| 播放率 | Walk：`bodySpeed / 本动作 GaitTarget`；连续方向层的主片段可能仍是 Walk_Fwd（authoring 1.07），宿主用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消。authored 速度按“2 × 峰峰值 / 周期”会被支撑占空比高估，`PlaybackAlign` 因此对所有 Walk 方向启用（0.80–1.35、支撑脚最大速度、3/s 低通）。**Run/Jog：`MotionQuery.PlaybackRateOverride = 1.0`**，运行时跳过距离匹配与 `TimeScale`，始终 1× authored；加速/减速/制动只改位移，不改动画节拍。检测依据是当前片段 Jog/Run/RunEnter/RunExit/SprintEnter/SprintExit 或 Sprint 意图 |
 | 表面速度 | 支撑相探针写**请求速度**（`RequestedVelocity`：含冲刺转向与加减速斜坡）；非支撑脚写身体速度（请求为 0 时写 0，让接触脚参与制动），因此脚还没踩实不会被传送带拖着走。跑步落地首帧也不会被静止地面刹停 |
 | 查询/轨迹 | 用**意图速度**（`DesiredVelocity`）而不是身体速度或请求速度：预测要看玩家想去哪；低牵引地面上 MM 不会退回 Idle。WASD 直接换向目标固定、速度方向按 `PredictionTurnRateRadPerSec` 有界收敛（已对齐时是直线）；按住方向 + 转视角按限幅后的角速度前推圆弧，避免快甩外推成回环 |
 | 脚锁 | 默认关闭；它把误差吸成腿拉伸（285 m/s²），不解决根因 |
