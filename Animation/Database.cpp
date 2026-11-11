@@ -26,8 +26,8 @@ namespace
     // v2: 6 段轨迹特征（57 维）与随库序列化的 TrajectoryTimes；旧 36 维布局不兼容。
     // v3: 原地片段 authoring 速度改为步幅估计（Sprint 8.18 → 3.66 m/s），旧库速度字段失效；
     //     Sprint_Enter/Exit 转场按 1× 播放（authoring speed 0）。
-    // v5: MotionDatabase 增加逐次接触事件（锚点/时长/冲量）。
-    constexpr std::uint32_t Version{5U};
+    // v6: ContactEvent 增加预处理无滑移身体速度向量。
+    constexpr std::uint32_t Version{6U};
     constexpr std::uint32_t MaxJointCount{1024U};
     constexpr std::uint32_t MaxClipCount{4096U};
     constexpr std::uint32_t MaxFrameCount{8U * 1024U * 1024U};
@@ -663,6 +663,7 @@ namespace Cbl::Anim
             WriteUint32(stream, contact.FrameCount);
             WriteVec3(stream, contact.AnchorLocal);
             WriteVec3(stream, contact.ReleaseLocal);
+            WriteVec3(stream, contact.BodyVelocityLocal);
             WriteFloat(stream, contact.SpeedMps);
             WriteFloat(stream, contact.DurationSeconds);
             WriteFloat(stream, contact.ImpulsePerKilogram);
@@ -868,7 +869,8 @@ namespace Cbl::Anim
             if (!ReadUint32(stream, contact.ClipIndex) || !ReadUint32(stream, contact.Foot) ||
                 !ReadUint32(stream, contact.FirstFrame) || !ReadUint32(stream, contact.FrameCount) ||
                 !ReadVec3(stream, contact.AnchorLocal) || !ReadVec3(stream, contact.ReleaseLocal) ||
-                !ReadFloat(stream, contact.SpeedMps) || !ReadFloat(stream, contact.DurationSeconds) ||
+                !ReadVec3(stream, contact.BodyVelocityLocal) || !ReadFloat(stream, contact.SpeedMps) ||
+                !ReadFloat(stream, contact.DurationSeconds) ||
                 !ReadFloat(stream, contact.ImpulsePerKilogram))
             {
                 return false;
@@ -1349,6 +1351,7 @@ namespace Cbl::Anim
             std::array<std::uint32_t, MaxFeet> eventFirst{};
             std::array<std::uint32_t, MaxFeet> eventFrames{};
             std::array<float, MaxFeet> eventSpeedSum{};
+            std::array<Vec3, MaxFeet> eventVelocitySum{};
             std::array<Vec3, MaxFeet> eventAnchor{};
             std::array<Vec3, MaxFeet> eventRelease{};
             for (std::uint32_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
@@ -1365,10 +1368,12 @@ namespace Cbl::Anim
                             eventFirst[foot] = frameIndex;
                             eventFrames[foot] = 0U;
                             eventSpeedSum[foot] = 0.0F;
+                            eventVelocitySum[foot] = Vec3{};
                             eventAnchor[foot] = frame.Feet[foot].PositionLocal;
                         }
                         ++eventFrames[foot];
                         eventSpeedSum[foot] += Length(frame.Feet[foot].VelocityLocal);
+                        eventVelocitySum[foot] -= frame.Feet[foot].VelocityLocal;
                         eventRelease[foot] = frame.Feet[foot].PositionLocal;
                     }
                     else if (eventActive[foot] && (eventFrames[foot] > 0U))
@@ -1381,6 +1386,8 @@ namespace Cbl::Anim
                         event.AnchorLocal = eventAnchor[foot];
                         event.ReleaseLocal = eventRelease[foot];
                         event.SpeedMps = eventSpeedSum[foot] / static_cast<float>(eventFrames[foot]);
+                        event.BodyVelocityLocal =
+                            eventVelocitySum[foot] / static_cast<float>(eventFrames[foot]);
                         event.DurationSeconds =
                             static_cast<float>(eventFrames[foot]) / static_cast<float>(OutDatabase.FrameRate);
                         event.ImpulsePerKilogram = event.SpeedMps;
@@ -1403,6 +1410,7 @@ namespace Cbl::Anim
                 event.AnchorLocal = eventAnchor[foot];
                 event.ReleaseLocal = eventRelease[foot];
                 event.SpeedMps = eventSpeedSum[foot] / static_cast<float>(eventFrames[foot]);
+                event.BodyVelocityLocal = eventVelocitySum[foot] / static_cast<float>(eventFrames[foot]);
                 event.DurationSeconds =
                     static_cast<float>(eventFrames[foot]) / static_cast<float>(OutDatabase.FrameRate);
                 event.ImpulsePerKilogram = event.SpeedMps;

@@ -81,6 +81,8 @@ namespace Cbl::Anim
         std::uint32_t FrameCount{0U};
         Vec3 AnchorLocal{};
         Vec3 ReleaseLocal{};
+        /** 预处理的无滑移身体速度（模型空间），由接触相脚速反推。 */
+        Vec3 BodyVelocityLocal{};
         float SpeedMps{0.0F};
         float DurationSeconds{0.0F};
         float ImpulsePerKilogram{0.0F};
