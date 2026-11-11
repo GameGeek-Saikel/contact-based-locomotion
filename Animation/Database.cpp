@@ -1393,6 +1393,7 @@ namespace Cbl::Anim
                     return;
                 }
                 const float maxImpulse{9.81F * targetDelta};
+                Vec3 totalImpulse{};
                 std::uint32_t done{0U};
                 for (std::size_t index{eventSampleStart[InFoot]};
                      (index < OutDatabase.ContactFrames.size()) && (done < total); ++index)
@@ -1403,13 +1404,42 @@ namespace Cbl::Anim
                         continue;
                     }
                     ++done;
-                    sample.WindupScale = static_cast<float>(done) / static_cast<float>(total);
                     const float length{Length(sample.ImpulsePerKilogramLocal)};
                     if (length > maxImpulse)
                     {
                         sample.ImpulsePerKilogramLocal =
                             sample.ImpulsePerKilogramLocal * (maxImpulse / length);
                     }
+                    totalImpulse += sample.ImpulsePerKilogramLocal;
+                }
+                // 接触内归一化：每帧份额之和为 1，总冲量只在 Kernel 合并一次。
+                float weightSum{0.0F};
+                done = 0U;
+                for (std::size_t index{eventSampleStart[InFoot]};
+                     (index < OutDatabase.ContactFrames.size()) && (done < total); ++index)
+                {
+                    ContactFrame& sample{OutDatabase.ContactFrames[index]};
+                    if (sample.Foot != InFoot)
+                    {
+                        continue;
+                    }
+                    ++done;
+                    sample.WindupScale = static_cast<float>(done) / static_cast<float>(total);
+                    weightSum += sample.WindupScale;
+                }
+                done = 0U;
+                for (std::size_t index{eventSampleStart[InFoot]};
+                     (index < OutDatabase.ContactFrames.size()) && (done < total); ++index)
+                {
+                    ContactFrame& sample{OutDatabase.ContactFrames[index]};
+                    if (sample.Foot != InFoot)
+                    {
+                        continue;
+                    }
+                    ++done;
+                    const float weight{sample.WindupScale / std::max(weightSum, 1.0e-6F)};
+                    sample.WindupScale = weight;
+                    sample.ImpulsePerKilogramLocal = totalImpulse * weight;
                 }
             };
             for (std::uint32_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
