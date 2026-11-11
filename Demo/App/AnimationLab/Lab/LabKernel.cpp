@@ -809,7 +809,10 @@ namespace Cbl::Demo::AnimationLab
         // 实际步幅**驱动：鞋底在模型空间向后走多少，身体就走多少；腾空时没有支撑脚，
         // 请求速度等于当前速度（只保留惯性）。这样位移与 §13.6 的分母同源，支撑脚
         // 不会因为“身体按输入走、动画按片段走”被拖出滑步。
-        Math::Vec3 requested{InOutApp.Movement.RequestedVelocity};
+        // 腾空没有接触点：不读输入速度目标，只保留当前速度；支撑相才进入
+        // 输入/支撑脚约束路径（后续会完全改成支撑脚约束）。
+        Math::Vec3 requested{authority.HasSupport ? InOutApp.Movement.RequestedVelocity
+                                                  : InOutApp.Movement.Velocity};
         // 过渡状态：Run/Jog 非侧移已由支撑脚接触状态反推请求速度（movement-state
         // authority），腾空保持当前速度。Walk 仍保留输入目标；纯侧移 Jog 暂用
         // 主发力脚目标速度，避免双脚换步时两个支撑速度不同把身体拉偏。
