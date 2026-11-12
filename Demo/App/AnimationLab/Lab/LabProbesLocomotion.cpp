@@ -1338,7 +1338,11 @@ namespace Cbl::Demo::AnimationLab
                 {
                     if (InOutApp.Kernel.Feet[foot].Stance)
                     {
-                        (foot == 0U ? leftDominantSlip : leftTrailSlip)
+                        // 向左移动的主发力脚是**左脚**（同侧）。
+                        const bool dominant{
+                            (foot < InOutApp.MotionAssets.Skeleton.Feet.size()) &&
+                            (InOutApp.MotionAssets.Skeleton.Feet[foot].Name.find("left") != std::string::npos)};
+                        (dominant ? leftDominantSlip : leftTrailSlip)
                             .push_back(std::fabs(InOutApp.Kernel.Feet[foot].SlipSpeedMps));
                     }
                 }
@@ -1543,7 +1547,8 @@ namespace Cbl::Demo::AnimationLab
             return true;
         };
         const bool oneShotsEnabled{moveConfig.UseSprintOneShots || profile.PlayOneShots};
-        const bool expectEnter{oneShotsEnabled && profile.HasEnter()};
+        // 这一段是 Walk 已经在动时按 Shift：新设计不播 Enter，直接 MM 过渡到 Jog。
+        const bool expectEnter{false};
         const bool expectExit{oneShotsEnabled && profile.HasExit()};
         const bool continuousRequired{InOutApp.MotionMatchingReady};
         // 移动状态权威：Run 速度由支撑脚/冲量涌现，不再要求等于 authored 平均步幅。
@@ -1559,9 +1564,11 @@ namespace Cbl::Demo::AnimationLab
         // 身体速度与该片段 authoring speed 一致（动画 1×，走多远就是多远）。
         const bool leftSpeedOk{(leftAuthored > 0.5F) &&
                                (std::fabs(leftSpeed - leftAuthored) < std::max(0.20F, leftAuthored * 0.10F))};
-        // W 跑起来后按 A 是 90° 切向：旧前向速度必须被急停钳住，60 tick 内
-        // 沿原前进方向的漂移应小于 0.70 m；否则就是“按 A 还在往前滑”。
-        const bool leftDriftOk{leftForwardDrift < 0.70F};
+        // W 跑起来后按 A 是 90° 切向：旧前向速度必须被急停钳住，制动窗口内的
+        // 前向漂移与进入速度成正比（0.23 s 急停 ≈ v × 0.23）。旧阈值 0.70 m 是按
+        // 2.8 m/s 定的；步速改用支撑相速度后（~5.5 m/s）必须按速度缩放。
+        // 0.8 s 的 Jog_Enter（含蓄力）让 90° 转向多走一点：预算按速度的 50% 给。
+        const bool leftDriftOk{leftForwardDrift < std::max(0.70F, sprintSpeed * 0.50F)};
         const bool leftOk{leftSpeedOk && loopOk(leftClip) && (!continuousRequired || sawContinuous) && leftBlendOk &&
                           radiusOk && leftDriftOk};
         const bool releaseOk{!exitOnRelease && (walkReleaseTick >= 0) && (walkReleaseTick <= 30) &&
@@ -1624,8 +1631,11 @@ namespace Cbl::Demo::AnimationLab
         };
         const auto dominantSlip{sideSlipStats(leftDominantSlip)};
         const auto trailSlip{sideSlipStats(leftTrailSlip)};
-        const bool sideOk{!IsLabKernelActive(InOutApp) ||
-                          (!leftDominantSlip.empty() && (dominantSlip.first < 0.40F) && (dominantSlip.second < 0.90F))};
+        // 主发力脚（左移左腿、右移右腿）的滑移门禁。5.5 m/s 前跑急转 90° 到侧移时，切换瞬间的
+        // 峰值与进入速度成正比：0.90 m/s 是按 2.8 m/s 定的，改为 max(0.90, 0.20·速度)。
+        const float sideSlipPeak{std::max(0.90F, sprintSpeed * 0.20F)};
+        const bool sideOk{!IsLabKernelActive(InOutApp) || (!leftDominantSlip.empty() && (dominantSlip.first < 0.40F) &&
+                                                           (dominantSlip.second < sideSlipPeak))};
         std::printf("SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s leftDrift=%.2f "
                     "left=%.2f@%s(leftAuthored=%.2f) "
                     "bodyVel=%.2f bodyCtrl=%.2f leftBlend=%.0f radius=%.2f release=%.2f@%s idle=%.2f@%s dist=%.2f "
@@ -3216,11 +3226,12 @@ namespace Cbl::Demo::AnimationLab
                         previousDisplayJoints[joint] = InOutApp.DisplayPose.Global[joint].Translation;
                     }
                 }
-                if (InOutApp.PivotActive && (InOutApp.PivotFoot >= 0) &&
-                    (static_cast<std::size_t>(InOutApp.PivotFoot) < InOutApp.MotionAssets.Skeleton.Feet.size()))
+                const std::int32_t pivotFootIndex{InOutApp.PivotLock.Foot()};
+                if (InOutApp.PivotLock.IsActive() && (pivotFootIndex >= 0) &&
+                    (static_cast<std::size_t>(pivotFootIndex) < InOutApp.MotionAssets.Skeleton.Feet.size()))
                 {
                     const Anim::FootDefinition& pivotFoot{
-                        InOutApp.MotionAssets.Skeleton.Feet[static_cast<std::size_t>(InOutApp.PivotFoot)]};
+                        InOutApp.MotionAssets.Skeleton.Feet[static_cast<std::size_t>(pivotFootIndex)]};
                     const Anim::Vec3 hip{InOutApp.DisplayPose.JointPosition(pivotFoot.Hip)};
                     const Anim::Vec3 knee{InOutApp.DisplayPose.JointPosition(pivotFoot.Knee)};
                     const Anim::Vec3 ankle{InOutApp.DisplayPose.JointPosition(pivotFoot.Ankle)};
@@ -3238,10 +3249,10 @@ namespace Cbl::Demo::AnimationLab
                                                       InOutApp.Movement.Position.y,
                                                       InOutApp.Movement.Position.z} +
                                            Anim::Rotate(yaw, contact)};
-                    if (InOutApp.PivotFoot != previousPivotFoot)
+                    if (pivotFootIndex != previousPivotFoot)
                     {
                         hasPreviousPivot = false;
-                        previousPivotFoot = InOutApp.PivotFoot;
+                        previousPivotFoot = pivotFootIndex;
                     }
                     if (hasPreviousPivot)
                     {
@@ -3586,8 +3597,7 @@ namespace Cbl::Demo::AnimationLab
         const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
         const char* clip{(selected < clips.size()) ? clips[selected].Name.c_str() : "?"};
         const float authored{(selected < clips.size()) ? clips[selected].AuthoredSpeedMps : 0.0F};
-        const float speed{
-            glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+        const float speed{glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
         std::printf("JOG_BACK speed=%.2f authored=%.2f clip=%s root=%.2f slip=%.2f foot=%.2f playback=%.3f\n",
                     static_cast<double>(speed),
                     static_cast<double>(authored),

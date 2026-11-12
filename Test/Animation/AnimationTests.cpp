@@ -56,6 +56,24 @@ namespace
     }
 }  // namespace
 
+TEST(AnimationPose, RootBoneYawOffsetIsRelativeToBindPose)
+{
+    const Skeleton skeleton{MakeAnimationSkeleton()};
+    Pose pose{};
+    pose.Resize(skeleton.Joints.size());
+    pose.Reset(skeleton);
+    pose.ComputeGlobals(skeleton);
+    // 绑定姿势：偏移为 0，而不是恒定的 π（UAL 的绑定根骨朝 -Z）。
+    EXPECT_NEAR(RootBoneYawOffset(pose, skeleton), 0.0F, 1.0e-5F);
+
+    pose.Local[0].Rotation = FromAxisAngle(UpAxis, 0.3F);
+    pose.ComputeGlobals(skeleton);
+    EXPECT_NEAR(RootBoneYawOffset(pose, skeleton), 0.3F, 1.0e-4F);
+
+    pose.Local[0].Rotation = FromAxisAngle(UpAxis, -0.2F);
+    pose.ComputeGlobals(skeleton);
+    EXPECT_NEAR(RootBoneYawOffset(pose, skeleton), -0.2F, 1.0e-4F);
+}
 TEST(AnimationDatabase, BuildsFeaturesAndCoverage)
 {
     MotionDatabase database{};
@@ -74,6 +92,43 @@ TEST(AnimationDatabase, BuildsFeaturesAndCoverage)
     }
 }
 
+TEST(AnimationDatabase, PreprocessedContactImpulsesAreFiniteAndIndexed)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    ASSERT_FALSE(database.Contacts.empty());
+    ASSERT_FALSE(database.ContactFrames.empty());
+
+    for (const ContactEvent& event : database.Contacts)
+    {
+        EXPECT_LT(event.ClipIndex, database.Clips.size());
+        EXPECT_LT(event.Foot, MaxFeet);
+        EXPECT_GT(event.DurationSeconds, 0.0F);
+        EXPECT_GT(event.FrameCount, 0U);
+        EXPECT_TRUE(std::isfinite(event.SpeedMps));
+        EXPECT_TRUE(std::isfinite(event.ImpulsePerKilogram));
+        EXPECT_TRUE(std::isfinite(event.BodyVelocityLocal.X));
+        EXPECT_TRUE(std::isfinite(event.BodyVelocityLocal.Z));
+        EXPECT_LE(event.FirstFrame + event.FrameCount, database.Clips[event.ClipIndex].FrameCount);
+    }
+    for (const ContactFrame& sample : database.ContactFrames)
+    {
+        EXPECT_LT(sample.ClipIndex, database.Clips.size());
+        EXPECT_GE(sample.WindupScale, 0.0F);
+        EXPECT_LE(sample.WindupScale, 1.0F);
+        EXPECT_GT(sample.ContactSeconds, 0.0F);
+        EXPECT_TRUE(std::isfinite(sample.BodyVelocityLocal.X));
+        EXPECT_TRUE(std::isfinite(sample.BodyVelocityLocal.Z));
+        const ContactFrame* found{database.FindContactFrame(sample.ClipIndex, sample.Foot, sample.Frame)};
+        ASSERT_NE(found, nullptr);
+        EXPECT_FLOAT_EQ(found->WindupScale, sample.WindupScale);
+        const ContactEvent* event{database.FindContactEvent(sample.ClipIndex, sample.Foot, sample.Frame)};
+        ASSERT_NE(event, nullptr);
+        EXPECT_GE(sample.Frame, event->FirstFrame);
+        EXPECT_LT(sample.Frame, event->FirstFrame + event->FrameCount);
+    }
+}
+
 TEST(AnimationDatabase, SaveLoadRoundTrip)
 {
     MotionDatabase database{};
@@ -87,6 +142,19 @@ TEST(AnimationDatabase, SaveLoadRoundTrip)
     EXPECT_EQ(loaded.FrameCount(), database.FrameCount());
     EXPECT_EQ(loaded.Clips.size(), database.Clips.size());
     EXPECT_EQ(loaded.Coverage.size(), database.Coverage.size());
+    ASSERT_EQ(loaded.Contacts.size(), database.Contacts.size());
+    ASSERT_EQ(loaded.ContactFrames.size(), database.ContactFrames.size());
+    for (std::size_t index{0U}; index < database.Contacts.size(); ++index)
+    {
+        EXPECT_FLOAT_EQ(loaded.Contacts[index].SpeedMps, database.Contacts[index].SpeedMps);
+        EXPECT_FLOAT_EQ(loaded.Contacts[index].ImpulsePerKilogram, database.Contacts[index].ImpulsePerKilogram);
+        EXPECT_FLOAT_EQ(loaded.Contacts[index].BodyVelocityLocal.X, database.Contacts[index].BodyVelocityLocal.X);
+    }
+    for (std::size_t index{0U}; index < database.ContactFrames.size(); ++index)
+    {
+        EXPECT_FLOAT_EQ(loaded.ContactFrames[index].WindupScale, database.ContactFrames[index].WindupScale);
+        EXPECT_FLOAT_EQ(loaded.ContactFrames[index].ContactSeconds, database.ContactFrames[index].ContactSeconds);
+    }
     EXPECT_FALSE(loaded.Boxes16.empty());
     for (std::uint32_t sample{0U}; sample < TrajectorySampleCount; ++sample)
     {

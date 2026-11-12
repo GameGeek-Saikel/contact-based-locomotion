@@ -766,7 +766,8 @@ namespace Cbl::Demo::AnimationLab
                                                            float InDeltaSeconds,
                                                            const LabMoveConfig& InConfig,
                                                            float InSpeedScale,
-                                                           bool InKernelMode) noexcept
+                                                           bool InKernelMode,
+                                                           std::uint64_t InTick) noexcept
         {
             // 融合档与 AnimLab 共用同一套请求（8 向 wish、速度转向、冲刺转向、加减速包络），
             // 内核只替换位移积分者。
@@ -883,10 +884,38 @@ namespace Cbl::Demo::AnimationLab
                 }
             }
 
+            // 输入归并交给内核（规范 §11.1 的 L4）：径向死区、模长归一与量化一次完成。
+            // 去抖与相机参照系变换是宿主职责（§11.5），已经在上面的 cleanLocal 里完成；
+            // 摇杆保留模拟量幅度（死区配置为 0），键盘是单位向量。
+            Locomotion::RawInputSample sample{};
+            sample.MoveX = static_cast<double>(InOutState.AnalogValid ? rightInput : cleanLocal.x);
+            sample.MoveY = static_cast<double>(InOutState.AnalogValid ? forwardInput : cleanLocal.y);
+            sample.Buttons = sprintHeld ? Locomotion::WithIntentButton(0U, Locomotion::IntentButton::Sprint) : 0U;
+            const Locomotion::InputMergeResult merged{
+                Locomotion::MergeInputSnapshot(&sample, 1U, InOutState.InputMerge)};
+            InOutState.Input = merged.Snapshot;
+            const float mergedX{static_cast<float>(Locomotion::SnapshotMoveX(merged.Snapshot))};
+            const float mergedY{static_cast<float>(Locomotion::SnapshotMoveY(merged.Snapshot))};
+            wantsMove = InOutState.CleanInputValid && ((std::fabs(mergedX) + std::fabs(mergedY)) > 1.0e-4F);
+            wish = (cameraForward * mergedY) + (cameraRight * mergedX);
+            // Q0.15/±127 量化会把对角方向的模长抬到 1.002；恢复“模长不超过 1”的旧口径。
+            if (glm::length(wish) > 1.0F)
+            {
+                wish = Math::SafeNormalize(wish);
+            }
+            const float wishMagnitude{glm::length(wish)};
+            const Math::Vec3 intentDirection{(wishMagnitude > 1.0e-6F) ? (wish / wishMagnitude)
+                                                                       : Math::Vec3{0.0F, 0.0F, 0.0F}};
+
             InOutState.HasMoveInput = wantsMove;
-            InOutState.Intent.WishDirection = wish;
+            // 内核意图（规范 §11 L2）：方向是内核系单位向量（X/Y 水平、Z 上），
+            // 幅度折算进 DesiredSpeedMps；不携带速度权威。
+            InOutState.Intent = LabIntent{};
+            InOutState.Intent.Motion.DesiredDirX = static_cast<double>(intentDirection.x);
+            InOutState.Intent.Motion.DesiredDirY = static_cast<double>(intentDirection.z);
+            InOutState.Intent.Motion.TimestampTicks = InTick;
+            InOutState.Intent.Motion.Buttons = sample.Buttons;
             InOutState.Intent.WantsMove = wantsMove;
-            InOutState.Intent.SprintHeld = sprintHeld;
             const float currentSpeed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
 
             // 反向输入的急停：新 wish 与上一 tick 的 wish 反向（>90°）且还在动，就先刹车
@@ -927,6 +956,7 @@ namespace Cbl::Demo::AnimationLab
             }
             const bool braking{InOutState.BrakeHoldSeconds > 0.0F};
             InOutState.Intent.Braking = braking;
+            InOutState.WindupHold = false;
             // 输入沿只决定“进入/退出哪个冲刺阶段”；Enter→Loop / Exit→None 由动画播放
             // 进度在 AdvanceSprintPhaseFromAnimation() 中推进，避免阶段时长与 10 Hz 搜索、
             // 距离匹配播放率脱节。
@@ -977,10 +1007,24 @@ namespace Cbl::Demo::AnimationLab
                 {
                     case LabSprintPhase::Enter:
                     {
-                        targetSpeed = sprintSpeed;
+                        // 蓄力段：双脚在地、身体不动；蓄力结束后才按剩余进入时间加速。
                         const float enterSeconds{std::max(InConfig.Sprint.EnterSeconds, 0.10F)};
-                        const float delta{std::fabs(sprintSpeed - sprint.EntrySpeedMps)};
-                        rate = std::clamp(delta / enterSeconds, 1.0F, 24.0F);
+                        const float windup{std::clamp(InConfig.Sprint.EnterWindupSeconds, 0.0F, enterSeconds * 0.8F)};
+                        if (sprint.PhaseSeconds < windup)
+                        {
+                            // 查询目标保持 sprintSpeed（动画仍选 Jog/Enter），只让内核停推。
+                            targetSpeed = sprintSpeed;
+                            rate = 24.0F;
+                            InOutState.WindupHold = true;
+                        }
+                        else
+                        {
+                            targetSpeed = sprintSpeed;
+                            const float remaining{std::max(enterSeconds - windup, 0.05F)};
+                            const float delta{std::fabs(sprintSpeed - sprint.EntrySpeedMps)};
+                            // 0.6 s 推出段要从 0 到 5.5：约 9.2 m/s²，和 Enter 片段一致。
+                            rate = std::clamp(delta / remaining, 1.0F, 24.0F);
+                        }
                         break;
                     }
                     case LabSprintPhase::Loop:
@@ -1028,21 +1072,53 @@ namespace Cbl::Demo::AnimationLab
             const Math::Vec3 forwardDirection{std::sin(InOutState.Yaw), 0.0F, std::cos(InOutState.Yaw)};
             const float wishForward{(wishLength > 1.0e-4F) ? glm::dot(wish / wishLength, forwardDirection) : 0.0F};
             const bool foreAftBrake{braking && (std::fabs(wishForward) > 0.70F)};
+            // ===== 内核权威层（规范 §10）：把“前进”与“急停”建成两个 act =====
+            // 仲裁只决定**授权速率**：急停 act 优先级更高、VMax = 0；没有它时 locomotion
+            // 的 VMax 就是本 tick 的目标速率。接触门控由接触预算逐通道负责，因此这里
+            // 两个 act 都用 GateKind::Always。W↔S 的前后反向是“按新方向发力”，不投急停 act。
+            const float locomotionSpeed{targetSpeed};
+            const float speedScale{std::clamp(InSpeedScale, 0.0F, 1.0F)};
+            const auto makeGrant = [](std::uint32_t InActId, std::int32_t InPriority, float InSpeed) noexcept
+            {
+                Locomotion::AuthorityGrant grant{};
+                grant.ActId = InActId;
+                grant.Priority = InPriority;
+                grant.BudgetPRaw = 0;
+                grant.VMaxRaw = Locomotion::QuantizeVMaxRaw(static_cast<double>(InSpeed));
+                grant.LinearOwner = Locomotion::OwnerKind::ActId;
+                grant.Gate = Locomotion::GateKind::Always;
+                grant.Accumulate = Locomotion::AccumulateMode::Override;
+                grant.BudgetScope = Locomotion::OwnerBudget::VMaxOnly;
+                return grant;
+            };
+            Locomotion::AuthorityGrant candidates[2]{};
+            std::size_t candidateCount{0U};
+            candidates[candidateCount++] = makeGrant(1U, Locomotion::PriorityNormal, locomotionSpeed * speedScale);
+            if (braking && !foreAftBrake)
+            {
+                candidates[candidateCount++] = makeGrant(2U, Locomotion::PriorityHigh, 0.0F);
+            }
+            Locomotion::AuthorityGrant accepted[2]{};
+            Locomotion::ArbitrationReport arbitrationReport{};
+            const Locomotion::AuthorityError arbitrationError{
+                Locomotion::Arbitrate(candidates, candidateCount, accepted, 2U, arbitrationReport)};
+            float authorizedSpeed{locomotionSpeed * speedScale};
+            if ((arbitrationError == Locomotion::AuthorityError::None) && (arbitrationReport.AcceptedCount > 0U))
+            {
+                // 全序最前的授权（优先级降序、actId 升序）给出本 tick 的速率上限。
+                authorizedSpeed = static_cast<float>(Locomotion::DequantizeVMaxRaw(accepted[0].VMaxRaw));
+                InOutState.AuthorizedGrant = accepted[0];
+            }
+            InOutState.AuthorityReport = arbitrationReport;
             if (braking)
             {
-                if (!foreAftBrake)
-                {
-                    targetSpeed = 0.0F;
-                }
                 rate = std::max(InConfig.BrakeDecelerationMps2, InConfig.DecelerationMps2);
             }
-            targetSpeed *= std::clamp(InSpeedScale, 0.0F, 1.0F);
-            if (!wantsMove)
-            {
-                targetSpeed = 0.0F;
-            }
+            targetSpeed = wantsMove ? authorizedSpeed : 0.0F;
             InOutState.RequestRateMps2 = rate;
             request.WantsMove = wantsMove;
+            // 意图速率：目标速率 × 输入幅度（摇杆模拟量折算进速率，方向保持单位向量）。
+            InOutState.Intent.Motion.DesiredSpeedMps = static_cast<double>(targetSpeed * wishMagnitude);
 
             // 步幅速度参考独立积分：它不读身体速度，因此不会出现“身体先动、脚再被拽住”
             // 的反馈回路。没输入时目标为 0，按减速包络收回。
@@ -1061,7 +1137,9 @@ namespace Cbl::Demo::AnimationLab
             // 加减速包络；融合档只是把“谁来积分位移”换成内核，不另写一套请求。
             // 前后反向时查询/动画方向当 tick 就跟新 wish；左右急停仍维持零请求。
             InOutState.DesiredVelocity =
-                (wantsMove && (!braking || foreAftBrake)) ? (wish * targetSpeed) : Math::Vec3{0.0F, 0.0F, 0.0F};
+                (wantsMove && (!braking || foreAftBrake))
+                    ? (intentDirection * static_cast<float>(InOutState.Intent.Motion.DesiredSpeedMps))
+                    : Math::Vec3{0.0F, 0.0F, 0.0F};
             // 冲刺转向只在“按住方向 + 转视角”时启用：WASD 直接换向时请求速度就是新方向，
             // 不再沿转弯半径把速度拧过去（八向动画 + 八向移动）。
             const bool viewTurning{std::fabs(InOutState.YawRate) > 0.25F};
@@ -1093,7 +1171,7 @@ namespace Cbl::Demo::AnimationLab
                 // 加速；目标为 0 时（松键/纯停车）自然退化为纯制动。
                 const float requestSpeed{braking ? (foreAftBrake ? targetSpeed : 0.0F)
                                                  : (sprintAccelerating ? InOutState.GaitTarget : InOutState.GaitSpeed)};
-                request.DesiredVelocity = wish * requestSpeed;
+                request.DesiredVelocity = intentDirection * (requestSpeed * wishMagnitude);
             }
             else
             {
@@ -1158,7 +1236,7 @@ namespace Cbl::Demo::AnimationLab
         const bool kernelDriven{IsLabKernelActive(InOutApp)};
         const float speedScale{kernelDriven ? InOutApp.Kernel.SpeedScale : 1.0F};
         const LabMoveRequest request{
-            ResolveLabMoveRequest(state, InKeys, InDeltaSeconds, InConfig, speedScale, kernelDriven)};
+            ResolveLabMoveRequest(state, InKeys, InDeltaSeconds, InConfig, speedScale, kernelDriven, InOutApp.Tick)};
 
         if (!kernelDriven)
         {

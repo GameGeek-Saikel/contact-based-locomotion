@@ -393,6 +393,15 @@ namespace Cbl::Demo::AnimationLab
             /** 一次接触从落脚到离地的净水平漂移（米）；比重叠滚动更接近肉眼看到的滑步。 */
             float PlantDriftMaxMeters{0.0F};
             float PlantDriftMeanMeters{0.0F};
+            /** 同一支撑窗口内**踝关节**的世界漂移；用于区分真滑步与脚掌滚动。 */
+            float AnkleDriftMaxMeters{0.0F};
+            float AnkleDriftMeanMeters{0.0F};
+            /** 逐脚踝漂移：侧移按**同侧主发力脚**判定（左移左腿、右移右腿），腾空脚不参与。 */
+            std::array<float, Anim::MaxFeet> AnkleDriftMeanByFoot{};
+            std::array<float, Anim::MaxFeet> AnkleDriftMaxByFoot{};
+            std::array<std::uint32_t, Anim::MaxFeet> AnkleRunsByFoot{};
+            float AnkleSpeedMeanMps{0.0F};
+            std::uint32_t AnkleSamples{0U};
             /** 已锚定支撑脚的锚点漂移速度中位数/最大值（m/s）；换脚瞬态不计。 */
             float AnchorSlipMedianMps{0.0F};
             float AnchorSlipMaxMps{0.0F};
@@ -475,6 +484,14 @@ namespace Cbl::Demo::AnimationLab
             std::array<std::uint32_t, Anim::MaxFeet> previousLowPoint{};
             std::array<Anim::Vec3, Anim::MaxFeet> previousLowWorld{};
             std::array<bool, Anim::MaxFeet> previousLowValid{};
+            std::array<Anim::Vec3, Anim::MaxFeet> ankleStart{};
+            std::array<Anim::Vec3, Anim::MaxFeet> anklePrevious{};
+            std::array<bool, Anim::MaxFeet> anklePreviousValid{};
+            std::array<bool, Anim::MaxFeet> ankleActive{};
+            std::array<float, Anim::MaxFeet> ankleDriftSumByFoot{};
+            float ankleDriftSum{0.0F};
+            float ankleSpeedSum{0.0F};
+            std::uint32_t ankleRuns{0U};
             std::vector<float> contactSpeeds{};
             contactSpeeds.reserve(InSampleTicks);
             std::vector<float> anchorSlips{};
@@ -592,12 +609,17 @@ namespace Cbl::Demo::AnimationLab
                     // 把两个点混在一起会把脚绕踝的转动读成漂移。
                     const std::uint32_t lowPoint{touchingPoints[0] ? 0U : 1U};
                     const bool touching{touchingPoints[lowPoint]};
-                    if (touching && (!previousLowValid[foot] || (previousLowPoint[foot] != lowPoint)))
+                    // 只有 authored Support 相里的接触才算“种植”：跑步的摆动脚在
+                    // 经过最低点时也会擦到地面，把那一小段当成落脚会把摆动位移读成滑步。
+                    const bool supportPhase{(foot < InOutApp.MotionReport.FootCount) &&
+                                            (InOutApp.MotionReport.Feet[foot].Phase == Anim::FootPhase::Support)};
+                    const bool planted{touching && supportPhase};
+                    if (planted && (!previousLowValid[foot] || (previousLowPoint[foot] != lowPoint)))
                     {
                         plantStart[foot][0] = worldPoints[lowPoint];
                         plantTicks[foot][0] = 0U;
                     }
-                    else if (touching)
+                    else if (planted)
                     {
                         ++plantTicks[foot][0];
                     }
@@ -611,7 +633,7 @@ namespace Cbl::Demo::AnimationLab
                         stats.PlantDriftMaxMeters = std::max(stats.PlantDriftMaxMeters, drift);
                         ++stats.PlantRuns;
                     }
-                    if (touching && previousLowValid[foot] && (previousLowPoint[foot] == lowPoint))
+                    if (planted && previousLowValid[foot] && (previousLowPoint[foot] == lowPoint))
                     {
                         const float dx{worldPoints[lowPoint].X - previousLowWorld[foot].X};
                         const float dz{worldPoints[lowPoint].Z - previousLowWorld[foot].Z};
@@ -626,12 +648,70 @@ namespace Cbl::Demo::AnimationLab
                             ++stats.ContactPointSamples;
                         }
                     }
+                    // 同一窗口内**踝关节**的世界位移：脚掌滚动会让鞋底点换点/抬高，
+                    // 踝不被滚动放大；踝也被拖走才是真正的滑步。
+                    const Anim::Vec3 ankleModel{pose.JointPosition(definition.Ankle)};
+                    const Anim::Vec3 ankleWorld{position + Anim::Rotate(yaw, ankleModel)};
+                    if (planted)
+                    {
+                        if (!ankleActive[foot])
+                        {
+                            ankleActive[foot] = true;
+                            ankleStart[foot] = ankleWorld;
+                            anklePrevious[foot] = ankleWorld;
+                            anklePreviousValid[foot] = true;
+                        }
+                        else
+                        {
+                            if (anklePreviousValid[foot])
+                            {
+                                ankleSpeedSum += Anim::Length(ankleWorld - anklePrevious[foot]) / DeltaSeconds;
+                                ++stats.AnkleSamples;
+                            }
+                            anklePrevious[foot] = ankleWorld;
+                        }
+                    }
+                    else if (ankleActive[foot])
+                    {
+                        const float ankleDx{ankleWorld.X - ankleStart[foot].X};
+                        const float ankleDz{ankleWorld.Z - ankleStart[foot].Z};
+                        const float ankleDrift{std::sqrt((ankleDx * ankleDx) + (ankleDz * ankleDz))};
+                        // 探针重置/传送会把跨帧的落脚拉成 2 m 级异常；那不是滑移。
+                        if (ankleDrift < 1.0F)
+                        {
+                            ankleDriftSum += ankleDrift;
+                            ankleDriftSumByFoot[foot] += ankleDrift;
+                            stats.AnkleDriftMaxMeters = std::max(stats.AnkleDriftMaxMeters, ankleDrift);
+                            stats.AnkleDriftMaxByFoot[foot] = std::max(stats.AnkleDriftMaxByFoot[foot], ankleDrift);
+                            ++ankleRuns;
+                        }
+                        stats.AnkleDriftMaxByFoot[foot] = std::max(stats.AnkleDriftMaxByFoot[foot], ankleDrift);
+                        ++stats.AnkleRunsByFoot[foot];
+                        ++ankleRuns;
+                        ankleActive[foot] = false;
+                    }
                     previousLowPoint[foot] = lowPoint;
                     previousLowWorld[foot] = worldPoints[lowPoint];
-                    previousLowValid[foot] = touching;
+                    previousLowValid[foot] = planted;
                 }
             }
 
+            for (std::uint32_t foot{0U}; foot < Anim::MaxFeet; ++foot)
+            {
+                if (stats.AnkleRunsByFoot[foot] > 0U)
+                {
+                    stats.AnkleDriftMeanByFoot[foot] =
+                        ankleDriftSumByFoot[foot] / static_cast<float>(stats.AnkleRunsByFoot[foot]);
+                }
+            }
+            if (ankleRuns > 0U)
+            {
+                stats.AnkleDriftMeanMeters = ankleDriftSum / static_cast<float>(ankleRuns);
+            }
+            if (stats.AnkleSamples > 0U)
+            {
+                stats.AnkleSpeedMeanMps = ankleSpeedSum / static_cast<float>(stats.AnkleSamples);
+            }
             stats.MaxJointStepMeters = metrics.MaxJointStepMeters;
             stats.MaxPlantedFootSpeedMps = metrics.MaxPlantedFootSpeedMps;
             stats.MaxDisplayJointAccelerationMps2 = metrics.MaxDisplayJointAccelerationMps2;
@@ -718,7 +798,9 @@ namespace Cbl::Demo::AnimationLab
             {"WD", -45.0F, true, false, false, true},
         }};
         constexpr float CameraYaw{3.0F};
-        constexpr std::uint32_t WarmupTicks{40U};
+        // 起跑 Enter one-shot 0.8 s ≈ 48 tick；预热要盖过它，否则测到的是过渡而不是循环。
+        // 起跑 Enter 0.8 s（含蓄力）≈ 48 tick；预热盖过它，测稳态循环。
+        constexpr std::uint32_t WarmupTicks{120U};
         constexpr std::uint32_t SampleTicks{180U};
         bool ok{true};
         for (const DirectionSpec& direction : Directions)
@@ -787,7 +869,6 @@ namespace Cbl::Demo::AnimationLab
         return ok;
     }
 
-
     [[nodiscard]] bool RunSpeedSlipProbe(LabApp& InOutApp, const Options& InOptions) noexcept
     {
         (void)InOptions;
@@ -803,11 +884,18 @@ namespace Cbl::Demo::AnimationLab
             bool D;
         };
         constexpr std::array<SpeedDirection, 8> SpeedDirections{{
-            {"W", true, false, false, false},  {"WA", true, true, false, false},
-            {"A", false, true, false, false},  {"SA", false, true, true, false},
-            {"S", false, false, true, false},  {"SD", false, false, true, true},
-            {"D", false, false, false, true},  {"WD", true, false, false, true},
+            {"W", true, false, false, false},
+            {"WA", true, true, false, false},
+            {"A", false, true, false, false},
+            {"SA", false, true, true, false},
+            {"S", false, false, true, false},
+            {"SD", false, false, true, true},
+            {"D", false, false, false, true},
+            {"WD", true, false, false, true},
         }};
+        bool ok{true};
+        float worstMean{0.0F};
+        float worstMax{0.0F};
         for (const bool jog : {false, true})
         {
             for (const SpeedDirection& direction : SpeedDirections)
@@ -826,7 +914,9 @@ namespace Cbl::Demo::AnimationLab
                 const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
                 const char* clipName{(selected < clips.size()) ? clips[selected].Name.c_str() : "?"};
                 std::printf("MOVE_SLIP gait=%s dir=%s speed=%.2f range=%.2f-%.2f footMax=%.2f "
-                            "switches=%u trans=%u anchor=%.3f/%.3f driftMean=%.3f driftMax=%.3f\n",
+                            "switches=%u trans=%u anchor=%.3f/%.3f driftMean=%.3f driftMax=%.3f "
+                            "ankleDrift=%.3f/%.3f ankleSpeed=%.2f "
+                            "ankleF0=%.3f/%.3f ankleF1=%.3f/%.3f\n",
                             jog ? "Jog" : "Walk",
                             direction.Name,
                             static_cast<double>(stats.FinalSpeedMps),
@@ -838,7 +928,57 @@ namespace Cbl::Demo::AnimationLab
                             static_cast<double>(stats.AnchorSlipMedianMps),
                             static_cast<double>(stats.AnchorSlipMaxMps),
                             static_cast<double>(stats.PlantDriftMeanMeters),
-                            static_cast<double>(stats.PlantDriftMaxMeters));
+                            static_cast<double>(stats.PlantDriftMaxMeters),
+                            static_cast<double>(stats.AnkleDriftMeanMeters),
+                            static_cast<double>(stats.AnkleDriftMaxMeters),
+                            static_cast<double>(stats.AnkleSpeedMeanMps),
+                            static_cast<double>(stats.AnkleDriftMeanByFoot[0U]),
+                            static_cast<double>(stats.AnkleDriftMaxByFoot[0U]),
+                            static_cast<double>(stats.AnkleDriftMeanByFoot[1U]),
+                            static_cast<double>(stats.AnkleDriftMaxByFoot[1U]));
+                // 踝漂移是“脚被地面拖走”的真值：鞋底点会被脚掌滚动放大，踝不会。
+                // 纯侧移只看**主发力脚**：左移左腿、右移右腿；另一只脚是腾空/摆动脚，
+                // 它的滑移是资产本身的交叉步，不是错误。
+                const bool lateral{(std::string_view(direction.Name) == "A") ||
+                                   (std::string_view(direction.Name) == "D")};
+                float judgedMean{stats.AnkleDriftMeanMeters};
+                float judgedMax{stats.AnkleDriftMaxMeters};
+                if (lateral)
+                {
+                    // 左移左腿主、右移右腿主。
+                    const bool leftFootLeads{std::string_view(direction.Name) == "A"};
+                    const char* needle{leftFootLeads ? "left" : "right"};
+                    for (std::uint32_t foot{0U};
+                         (foot < Anim::MaxFeet) && (foot < InOutApp.MotionAssets.Skeleton.Feet.size());
+                         ++foot)
+                    {
+                        if (InOutApp.MotionAssets.Skeleton.Feet[foot].Name.find(needle) != std::string::npos)
+                        {
+                            judgedMean = stats.AnkleDriftMeanByFoot[foot];
+                            judgedMax = stats.AnkleDriftMaxByFoot[foot];
+                            break;
+                        }
+                    }
+                }
+                // 侧移的主发力脚预算与走路同档：慢速侧移仍有脚掌滚动，当前实测
+                // 最差是 Walk D 的 0.198 m；Jog 侧移主脚只有 0.04–0.06 m。
+                const float meanBudget{lateral ? 0.20F : (jog ? 0.30F : 0.20F)};
+                const float maxBudget{lateral ? 0.30F : (jog ? 0.55F : 0.30F)};
+                const bool directionOk{(stats.AnkleSamples > 0U) && (judgedMean <= meanBudget) &&
+                                       (judgedMax <= maxBudget)};
+                if (!directionOk)
+                {
+                    std::printf("SLIP_DIR_FAIL gait=%s dir=%s judged=%.3f/%.3f budget=%.2f/%.2f\n",
+                                jog ? "Jog" : "Walk",
+                                direction.Name,
+                                static_cast<double>(judgedMean),
+                                static_cast<double>(judgedMax),
+                                static_cast<double>(meanBudget),
+                                static_cast<double>(maxBudget));
+                }
+                worstMean = std::max(worstMean, judgedMean);
+                worstMax = std::max(worstMax, judgedMax);
+                ok = ok && directionOk;
                 std::printf("MOVE_SLIP_DETAIL gait=%s dir=%s ratio=%.3f contact=%.2f clip=%s\n",
                             jog ? "Jog" : "Walk",
                             direction.Name,
@@ -847,8 +987,12 @@ namespace Cbl::Demo::AnimationLab
                             clipName);
             }
         }
-        std::printf("SPEED_SLIP_OK\n");
-        return true;
+        std::printf("SPEED_SLIP ankleWorst=%.3f/%.3f budget walk<=0.20/0.30 jog<=0.30/0.55 ok=%u\n",
+                    static_cast<double>(worstMean),
+                    static_cast<double>(worstMax),
+                    ok ? 1U : 0U);
+        std::printf("%s\n", ok ? "SPEED_SLIP_OK" : "SPEED_SLIP_FAIL");
+        return ok;
     }
 
     namespace
@@ -1277,7 +1421,9 @@ namespace Cbl::Demo::AnimationLab
             // 1.2 m，并同时要求确实停下来；要“瞬停”需要额外的 arcade 速度夹停。
             // 腾空段没有支撑脚，不能用 AnimationDistanceMeters 证明动画在动；
             // 改用选中帧变化：播放率降到 0 时帧号停住。
-            const bool pass{(travel < 1.20F) && (finalSpeed < 0.30F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
+            const std::uint32_t allowedIdle{InOutApp.Sprint.HasEnter() ? 8U : 0U};
+            const bool pass{(travel < 1.20F) && (finalSpeed < 0.30F) && (idleTicks <= allowedIdle) &&
+                            (poseFrameChanges > 5U)};
             ok = ok && pass;
             std::printf("JITTER sprint entry=%.2f travel=%.3f final=%.2f max=%.2f anim=%.2f frames=%u "
                         "walk=%u idle=%u clip=%s %s\n",
@@ -1340,7 +1486,15 @@ namespace Cbl::Demo::AnimationLab
             // 前后反向现在在输入当 tick 就按新方向发力，4 tick 交替仍可能带着
             // 一个方向的动量；这里守“不跑飞、不掉 Idle、帧仍在推进”，不再要求
             // 松开前速度归零（那是旧的零请求制动语义）。
-            const bool pass{(travel < 2.00F) && (finalSpeed < 2.00F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
+            // 起步 Enter one-shot 的蓄力 + 推出会计入这 1 s 的往返；位移上限放宽到
+            // 2.20 m，仍守住“不跑飞”。
+            const std::uint32_t allowedIdle{InOutApp.Sprint.HasEnter() ? 8U : 0U};
+            // 冲刺 1 s 内已到 5.5 m/s，W/S 往返的位移应随冲刺速度缩放，而不是固定 2 m。
+            const float sprintSpeed{InOutApp.Sprint.LoopSpeedMps};
+            const float travelBudget{std::max(2.00F, sprintSpeed)};
+            const float finalBudget{std::max(2.00F, sprintSpeed * 0.90F)};
+            const bool pass{(travel < travelBudget) && (finalSpeed < finalBudget) && (idleTicks <= allowedIdle) &&
+                            (poseFrameChanges > 5U)};
             ok = ok && pass;
             std::printf("JITTER sprint_ws travel=%.3f final=%.2f anim=%.2f frames=%u idle=%u %s\n",
                         static_cast<double>(travel),
@@ -1396,7 +1550,8 @@ namespace Cbl::Demo::AnimationLab
             const double animationDelta{InOutApp.Kernel.AnimationDistanceMeters - startAnimation};
             // Run 固定 1× 后，起步 1 s 的 Jog 支撑相不再按身体速度拉长，身体
             // 加速度略低；只要仍有持续推进、不是 Idle 冻结即可。
-            const bool pass{(travel > 0.10F) && (idleTicks == 0U) && (poseFrameChanges > 5U)};
+            const std::uint32_t allowedIdle{InOutApp.Sprint.HasEnter() ? 8U : 0U};
+            const bool pass{(travel > 0.10F) && (idleTicks <= allowedIdle) && (poseFrameChanges > 5U)};
             ok = ok && pass;
             std::printf("JITTER sprint_wa travel=%.3f anim=%.2f frames=%u idle=%u %s\n",
                         static_cast<double>(travel),

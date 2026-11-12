@@ -164,5 +164,22 @@ Outputs:
 - CBLAnimationLabMonkey simulates WASD + camera turns through the same TickLab path in MM mode;
   CBLAnimationLabMonkeyRootMotion and CBLAnimationLabMonkeyCustomModel cover `--rm` and `--model`.
   They require Idle, the four cardinal Walk clips, all four turn clips, and actual displacement.
-- CBLDemo --list-anims reads UAL1 directly; UAL2 stays available as a
-  source-only library.
+- CBLDemo 直接读取 UAL1 资产；UAL2 保持 source-only 库。
+
+## 生成的补充包：`UAL_JogEntry.glb`
+
+UAL1 没有 `Jog_Enter`。补充包在独立目录 `Demo/Assets/JogEntrySupplement/`，与 UAL 的
+RM 约定一致，两份文件各含三个片段：
+
+- `Jog_Enter`：前后向起跑；
+- `Jog_Fwd_L_Enter` / `Jog_Fwd_R_Enter`：±45° 对角起跑，各自向对应对角循环收敛；
+- `UAL_JogEntry.glb` 原地（root 位移 0），`UAL_JogEntry_RM.glb` 带 root motion，
+  `--rm` 时加载。
+
+生成方式：采样 `Sprint_Enter`（首帧与前 0.2 s 双脚着地），对每个目标循环做世界空间
+对齐与相位混合，末段收敛到该循环首帧；三个片段在数据库中注册为 `NativeActionClips`，
+只在 `Sprint.Phase::Enter` 被钉选，Walk 已经在动时不播（直接 MM 过渡到 Jog）。
+起跑中途加 A/D 会按当前相对时间切换到对应方向的 Enter。
+
+生成器：`Tools/GenerateJogEntry.py`；蓄力期间 `WindupHold` 清零物理速度/接触表面速度/
+动画播种；不做 `Jog_Exit`。

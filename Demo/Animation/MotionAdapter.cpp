@@ -419,6 +419,8 @@ namespace Cbl::Demo::Animation
         {"Run_Exit", 0U},
         {"Jog_Start", 0U},
         {"Jog_Enter", 0U},
+        {"Jog_Fwd_L_Enter", 0U},
+        {"Jog_Fwd_R_Enter", 0U},
         {"Jog_Entry", 0U},
         {"Jog_Stop", 0U},
         {"Jog_End", 0U},

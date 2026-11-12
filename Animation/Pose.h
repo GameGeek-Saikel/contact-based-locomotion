@@ -25,6 +25,7 @@ namespace Cbl::Anim
 {
     class Pose
     {
+
     public:
         std::vector<Transform> Local;
         std::vector<Transform> Global;
@@ -43,6 +44,37 @@ namespace Cbl::Anim
         [[nodiscard]] Quat JointRotation(std::int32_t InJoint) const noexcept;
     };
 
+    /**
+     * @brief 脚的接触参考点：趾/跟中点（缺一取一个）、趾或踝，再加鞋底偏移。
+     *
+     * 查询支撑面、脚锁、接地与指标都读同一个点；分散实现会在某一处漏掉 Toe/Heel
+     * 的回退顺序，支撑高度与滑移读数随之分叉。
+     */
+    [[nodiscard]] inline Vec3 FootSolePoint(const Pose& InPose, const FootDefinition& InFoot) noexcept
+    {
+        if ((InFoot.Toe >= 0) && (InFoot.Heel >= 0))
+        {
+            return ((InPose.JointPosition(InFoot.Toe) + InPose.JointPosition(InFoot.Heel)) * 0.5F) + InFoot.SoleOffset;
+        }
+        if (InFoot.Toe >= 0)
+        {
+            return InPose.JointPosition(InFoot.Toe) + InFoot.SoleOffset;
+        }
+        if (InFoot.Heel >= 0)
+        {
+            return InPose.JointPosition(InFoot.Heel) + InFoot.SoleOffset;
+        }
+        return InPose.JointPosition(InFoot.Ankle) + InFoot.SoleOffset;
+    }
+
+    /**
+     * @brief 根骨前向相对**绑定姿势**根骨前向的偏航，弧度，已归一到 [-π, π]。
+     *
+     * 规范 §13.3 的 `RootBoneDelta` 要的是“根骨相对代理的偏航”；代理前向由资产的绑定
+     * 根骨给出，而不是硬编码模型 +Z：UAL 一类资产绑定根骨朝 -Z，直接对模型 +Z 取夹角
+     * 会得到恒定的 π，50° 阈值永远为真。
+     */
+    [[nodiscard]] float RootBoneYawOffset(const Pose& InPose, const Skeleton& InSkeleton) noexcept;
     /** 在两个同拓扑局部姿态之间插值；目标帧缺失时退回 alpha=0。 */
     void SamplePose(const std::vector<Transform>& InFrom,
                     const std::vector<Transform>* InTo,

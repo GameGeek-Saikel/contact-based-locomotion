@@ -11,3 +11,4 @@
 | [数学验证报告](math-verification.md) | 命题账本、Stage A 均衡求解、修复项、非声明与残余风险 |
 | [动画场景与已知问题](animation-industry-bugs.md) | 台阶、侧移、预测、过渡、碰撞与公开 bug |
 | [3A 移动动画与 Motion Matching](aaa-locomotion-and-mm.md) | 3A 方向动作库、Lyra 规范、MM 数据前提与验收门槛 |
+| [接触冲量驱动原型](contact-impulse-drive.md) | 预处理接触目标、锚点滑移验收、原型实测与回退原因 |

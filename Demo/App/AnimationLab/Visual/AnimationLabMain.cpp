@@ -162,76 +162,86 @@ namespace Cbl::Demo::AnimationLab
 
         void PrintUsage() noexcept
         {
-            std::printf("CBLAnimationLab: motion matching animation lab\n"
-                        "  --model PATH\n"
-                        "  --supplement PATH\n"
-                        "  --no-supplement\n"
-                        "  --headless\n"
-                        "  --frames N\n"
-                        "  --hidden\n"
-                        "  --monkey\n"
-                        "  --steady\n"
-                        "  --stop-probe\n"
-                        "  --start-probe\n"
-                        "  --transition-probe\n"
-                        "  --run-probe / --sprint-probe (W walk -> Shift+W / Shift+A run -> release Shift/W)\n"
-                        "  --crossfade (compare legacy source/target crossfade)\n"
-                        "  --camera-freeze (freeze the control frame during over-speed camera spins; check mode)\n"
-                        "  --camera-follow-probe (verify smoothed camera follow on stair steps/deep drops)\n"
-                        "  --camera-spin-probe\n"
-                        "  --fore-aft-probe\n"
-                        "  --jog-backward-probe\n"
-                        "  --speed-slip-probe\n"
-                        "  --continuous-probe\n"
-                        "  --native-8-probe\n"
-                        "  --opposite-probe\n"
-                        "  --keyboard-8way-probe (keyboard W->WA->W->WD gate)\n"
-                        "  --no-continuous (single-clip MM; default is 8-way continuous blend)\n"
-                        "  --cost-probe\n"
-                        "  --spin\n"
-                        "  --turn-probe\n"
-                        "  --turn-move-probe\n"
-                        "  --reverse-probe\n"
-                        "  --replay PATH (replay a recorded input CSV)\n"
-                        "  --record-selftest\n"
-                        "  --pivot-lock\n"
-                        "  --no-pivot-lock\n"
-                        "  --auto-walk\n"
-                        "  --auto-sprint (hold W+Shift to inspect Run/Jog loop; legacy name)\n"
-                        "  --auto-move-turn (hold W and pan the camera to inspect moving turns)\n"
-                        "  --auto-spin\n"
-                        "  --auto-turn\n"
-                        "  --rm (use root-motion assets)\n"
-                        "  --no-rm-turn\n"
-                        "  --scene flat|full|course (interactive default: course)\n"
-                        "  --terrain-probe (walk every course zone; forces course when --scene is unset)\n"
-                        "  --prediction-probe (wall stop/slide + 0.45 m block)\n"
-                        "  --diagonal (native 8-way Walk search; default)\n"
-                        "  --no-diagonal (4-cardinal Walk search A/B)\n"
-                        "  --seed N\n"
-                        "  --spawn X,Z (start position; default 0,0)\n"
-                        "  --move-turn-rate RAD (moving turn rate for small corrections; default 2.5)\n"
-                        "  --fast-turn-rate RAD (moving turn rate for large turns; default 6.0)\n"
-                        "  --cam-yaw RAD (orbit eye azimuth; default 3.0)\n"
-                        "  --cam-pitch RAD (orbit eye elevation; default 0.28)\n"
-                        "  --cam-distance M (orbit distance; default 5.5)\n"
-                        "  --no-trajectory\n"
-                        "  --no-foot-grounding\n"
-                        "  --no-contact (pure-animation subset: input-driven movement)\n"
-                        "  --no-contact-gating / --no-material-friction / --no-slip-governor (contact A/B)\n"
-                        "  --foot-lock (enable the runtime foot lock in the fused build; A/B only)\n"
-                        "  --trace-contact (per-tick contact / traction / slip trace)\n"
-                        "  --contact-probe (grounding gate + terrain friction + foot-slip gate)\n"
-                        "  --direction-probe (per-direction W/A/S/D foot slip + pose jitter)\n"
-                        "  --quick-stop-probe (A -> D reverse brake: stop before turning)\n"
-                        "  --direction-prediction-probe (WASD straight vs view-turn arc prediction)\n"
-                        "  --input-buffer-probe (WA->S key noise, release grace, A->D snap)\n"
-                        "  --jitter-probe (fast A/D alternation must not translate)\n"
-                        "  --foot-debug\n"
-                        "      画脚底→目标、目标→支撑面与支撑法线；--trace-ground 逐 tick 打印同样的数值\n"
-                        "  --fixed-control-yaw <rad> (debug side view)\n"
-                        "  --fixed-dt 0.0166667\n"
-                        "  --screenshot PATH\n");
+            std::printf(
+                "CBLAnimationLab: motion matching animation lab\n"
+                "  --model PATH\n"
+                "  --supplement PATH\n"
+                "  --no-supplement\n"
+                "  --headless\n"
+                "  --frames N\n"
+                "  --hidden\n"
+                "  --monkey\n"
+                "  --steady\n"
+                "  --stop-probe\n"
+                "  --start-probe\n"
+                "  --transition-probe\n"
+                "  --run-probe / --sprint-probe (W walk -> Shift+W / Shift+A run -> release Shift/W)\n"
+                "  --crossfade (compare legacy source/target crossfade)\n"
+                "  --camera-freeze (freeze the control frame during over-speed camera spins; check mode)\n"
+                "  --camera-follow-probe (verify smoothed camera follow on stair steps/deep drops)\n"
+                "  --camera-spin-probe\n"
+                "  --fore-aft-probe\n"
+                "  --jog-backward-probe\n"
+                "  --speed-slip-probe\n"
+                "  --continuous-probe\n"
+                "  --native-8-probe\n"
+                "  --opposite-probe\n"
+                "  --keyboard-8way-probe (keyboard W->WA->W->WD gate)\n"
+                "  --no-continuous (single-clip MM; default is 8-way continuous blend)\n"
+                "  --cost-probe\n"
+                "  --spin\n"
+                "  --turn-probe\n"
+                "  --turn-move-probe\n"
+                "  --reverse-probe\n"
+                "  --replay PATH (replay a recorded input CSV)\n"
+                "  --replay-visual (replay with the visual loop)\n"
+                "  --record-selftest\n"
+                "  --pivot-lock\n"
+                "  --no-pivot-lock\n"
+                "  --auto-walk\n"
+                "  --auto-sprint (hold W+Shift to inspect Run/Jog loop; legacy name)\n"
+                "  --auto-move-turn (hold W and pan the camera to inspect moving turns)\n"
+                "  --auto-spin\n"
+                "  --auto-turn\n"
+                "  --rm (use root-motion assets)\n"
+                "  --no-rm-turn\n"
+                "  --scene flat|full|course (interactive default: course)\n"
+                "  --terrain-probe (walk every course zone; forces course when --scene is unset)\n"
+                "  --prediction-probe (wall stop/slide + 0.45 m block)\n"
+                "  --diagonal (native 8-way Walk search; default)\n"
+                "  --no-diagonal (4-cardinal Walk search A/B)\n"
+                "  --seed N\n"
+                "  --spawn X,Z (start position; default 0,0)\n"
+                "  --move-turn-rate RAD (moving turn rate for small corrections; default 2.5)\n"
+                "  --fast-turn-rate RAD (moving turn rate for large turns; default 6.0)\n"
+                "  --cam-yaw RAD (orbit eye azimuth; default 3.0)\n"
+                "  --cam-pitch RAD (orbit eye elevation; default 0.28)\n"
+                "  --cam-distance M (orbit distance; default 5.5)\n"
+                "  --no-trajectory\n"
+                "  --no-foot-grounding\n"
+                "  --contact / --no-contact (contact-driven kernel displacement; fused default on)\n"
+                "  --no-contact-gating / --no-material-friction (contact A/B)\n"
+                "  --slip-governor / --no-slip-governor (contact slip governor A/B; default off)\n"
+                "  --no-reverse-brake (A/B: no reverse braking; the body turns while still moving)\n"
+                "  --per-foot-surface (write -FootModelVelocity per probe; default on)\n"
+                "  --foot-lock / --no-foot-lock (runtime foot lock A/B; default off)\n"
+                "  --contact-impulse (ankle-anchored foot-lock constraint impulse; no speed cap)\n"
+                "  --trace-contact (per-tick contact / traction / slip trace)\n"
+                "  --trace-coupling (per-tick coupling reconcile: residual / offset / height)\n"
+                "  --trace-timing (per-120-tick phase timings: move / query / runtime / pose / ground / contacts)\n"
+                "  --trace-mm (per-tick motion matching: clip / frame / cost / evaluated / search us / foot lock / "
+                "quality)\n"
+                "  --contact-probe (grounding gate + terrain friction + foot-slip gate)\n"
+                "  --direction-probe (per-direction W/A/S/D foot slip + pose jitter)\n"
+                "  --quick-stop-probe (A -> D reverse brake: stop before turning)\n"
+                "  --direction-prediction-probe (WASD straight vs view-turn arc prediction)\n"
+                "  --input-buffer-probe (WA->S key noise, release grace, A->D snap)\n"
+                "  --jitter-probe (fast A/D alternation must not translate)\n"
+                "  --foot-debug\n"
+                "      画脚底→目标、目标→支撑面与支撑法线；--trace-ground 逐 tick 打印同样的数值\n"
+                "  --fixed-control-yaw <rad> (debug side view)\n"
+                "  --fixed-dt 0.0166667\n"
+                "  --screenshot PATH\n");
         }
 
         [[nodiscard]] bool ParseOptions(int argc, char** argv, Options& OutOptions) noexcept
@@ -559,6 +569,21 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.TraceContact = true;
                     continue;
                 }
+                if (std::strcmp(argument, "--trace-coupling") == 0)
+                {
+                    OutOptions.TraceCoupling = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--trace-timing") == 0)
+                {
+                    OutOptions.TraceTiming = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--trace-mm") == 0)
+                {
+                    OutOptions.TraceMm = true;
+                    continue;
+                }
                 if (std::strcmp(argument, "--contact-probe") == 0)
                 {
                     OutOptions.ContactProbe = true;
@@ -567,6 +592,11 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--direction-probe") == 0)
                 {
                     OutOptions.DirectionProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--contact-impulse") == 0)
+                {
+                    OutOptions.ContactImpulse = true;
                     continue;
                 }
                 if (std::strcmp(argument, "--quick-stop-probe") == 0)
@@ -761,6 +791,7 @@ namespace Cbl::Demo::AnimationLab
             settings.MaterialFriction = InOptions.MaterialFriction;
             settings.SlipGovernor = InOptions.SlipGovernor;
             settings.FootLock = InOptions.FootLock;
+            settings.ContactImpulseDrive = InOptions.ContactImpulse;
             settings.TraceContact = InOptions.TraceContact;
             settings.PerFootSurfaceVelocity = InOptions.PerFootSurfaceVelocity;
             const LabMoveConfig defaults{};
@@ -804,6 +835,33 @@ namespace Cbl::Demo::AnimationLab
                 else
                 {
                     std::fprintf(stderr, "animation supplement missing: %s\n", secondaryPath.c_str());
+                }
+            }
+
+            // 生成的 Jog_Enter 补充包放在独立目录 Demo/Assets/JogEntrySupplement/。
+            if (!InOptions.NoSupplement)
+            {
+                std::string entrySupplement{modelPath};
+                const std::size_t slash{entrySupplement.find_last_of("/\\")};
+                if (slash != std::string::npos)
+                {
+                    entrySupplement.resize(slash + 1U);
+                    const std::size_t parent{entrySupplement.find_last_of("/\\", entrySupplement.size() - 2U)};
+                    if (parent != std::string::npos)
+                    {
+                        entrySupplement.resize(parent + 1U);
+                        entrySupplement += "JogEntrySupplement/UAL_JogEntry.glb";
+                    }
+                }
+                // 与 UAL 一致：--rm 用 _RM 变体（root 带位移），否则用原地版。
+                const std::string inPlace{"Demo/Assets/JogEntrySupplement/UAL_JogEntry.glb"};
+                const std::string rootMotion{"Demo/Assets/JogEntrySupplement/UAL_JogEntry_RM.glb"};
+                const std::string preferred{InOptions.RootMotionAssets ? rootMotion : inPlace};
+                entrySupplement =
+                    FileExists(preferred.c_str()) ? preferred : (InOptions.RootMotionAssets ? inPlace : rootMotion);
+                if (FileExists(entrySupplement.c_str()))
+                {
+                    (void)Asset::LoadAnimationSupplement(entrySupplement.c_str(), InOutApp.Asset);
                 }
             }
 
@@ -1108,6 +1166,9 @@ namespace Cbl::Demo
         settings.FootLock = options.FootLock;
         settings.ReverseBrake = options.ReverseBrake;
         settings.CameraFreeze = options.CameraFreeze;
+        settings.TraceCoupling = options.TraceCoupling;
+        settings.TraceTiming = options.TraceTiming;
+        settings.TraceMm = options.TraceMm;
         settings.MoveTurnRate = options.MoveTurnRate;
         settings.FastTurnRate = options.FastTurnRate;
         settings.FixedControlYaw = options.FixedControlYaw;

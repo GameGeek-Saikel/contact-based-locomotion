@@ -7,7 +7,7 @@ Cbl 的模块、依赖与系统表。
 | 模块 | 命名空间 | 内容 |
 |---|---|---|
 | `Cbl/Core/Contacts` | `Cbl::Kernel::Contacts` | 快照、探针、支撑、预算、求解、对等耦合、collide-and-slide |
-| `Cbl/Core/Coupling` | `Cbl::Kernel::Coupling` | `AnimGaitState`、`CouplingLatch`、`PoseOffsetLedger` |
+| `Cbl/Core/Coupling` | `Cbl::Kernel::Coupling` | 量化契约（`MotionQuery` / `MotionReport` / `MotionLedger` / `HeightRequest`）、`CouplingScheduler`、`AnimGaitState`（`MotionReport` 的 §9.13 投影，经 Bridge）、`PoseOffsetLedger`、脚滑比 |
 | `Cbl/Core/Locomotion` | `Cbl::Kernel::Locomotion` | 权威、输入归并、意图、冲量档、运动模式 |
 | `Cbl/Core/Physics` | `Cbl::Kernel::Physics` | 规范化状态、工位层、介质、能量预算、积分器 |
 | `Cbl/Core/Replay` | `Cbl::Kernel::Replay` | XXH64、状态哈希、回放帧 |

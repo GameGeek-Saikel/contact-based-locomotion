@@ -59,9 +59,15 @@ function(cbl_apply_host_settings InTarget)
     endif()
 endfunction()
 
-# 声明并取得 GoogleTest，仅供测试目标链接。
+# 声明并取得 GoogleTest，并把测试目标注册成 CTest 项。
+#
+# 注册粒度：默认**每个测试目标一项**。gtest 在进程内跑完全部用例并打印逐例结果，
+# CTest 只需要一个稳定的入口；逐用例注册会把测试清单推到几百项（本仓库曾到 610 项），
+# 淹没真正的门禁信息。排查单个用例时用 `<target> --gtest_filter=<suite>.<case>`，
+# 需要 CTest 级并行时用 -DCBL_GTEST_PER_CASE=ON 回到逐用例注册。
 #
 # @param InTarget 测试目标名。
+# @param InLabel  可选的 CTest 标签（如 kernel / animation）；缺省为 unit。
 function(cbl_link_googletest InTarget)
     include(FetchContent)
 
@@ -89,8 +95,19 @@ function(cbl_link_googletest InTarget)
     target_include_directories(${InTarget} SYSTEM PRIVATE ${gtest_SOURCE_DIR}/include)
     target_link_libraries(${InTarget} PRIVATE GTest::gtest_main)
 
-    include(GoogleTest)
-    gtest_discover_tests(${InTarget})
+    set(label "unit")
+    if(ARGC GREATER 1 AND NOT "${ARGV1}" STREQUAL "")
+        set(label "${ARGV1}")
+    endif()
+
+    if(CBL_GTEST_PER_CASE)
+        include(GoogleTest)
+        gtest_discover_tests(${InTarget} PROPERTIES LABELS ${label})
+        return()
+    endif()
+
+    add_test(NAME ${InTarget} COMMAND ${InTarget})
+    set_tests_properties(${InTarget} PROPERTIES LABELS ${label} TIMEOUT 900)
 endfunction()
 
 #[[ 头文件自包含检查（手册 2.2.1）

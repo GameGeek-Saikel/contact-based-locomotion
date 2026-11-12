@@ -16,7 +16,7 @@ Demo 默认是**融合档**：动画 Lab 的呈现与 Motion Matching 运行时�
 |---|---|---|
 | Kernel | 规范化状态、权威、接触预算、摩擦、冲量、collide-and-slide | `Cbl/` |
 | Animation | Motion Matching、inertialization、根运动、脚锁、地面重基 | `Animation/`；Demo 适配在 `Demo/Animation` |
-| Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`、固定 tick、1 tick 闩锁 | `Cbl/Core/Coupling` 种子 |
+| Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`、固定 tick、1 tick 闩锁 | `Cbl/Core/Coupling`（契约 + 调度） |
 | 融合位移 | 接地门控、地形摩擦、逐脚探针、滑移门禁 | `Demo/App/AnimationLab/Lab/LabKernel.*` |
 
 内核提供 48 字节量化状态、固定频率调度、带摩擦锥的接触预算、能量投影、回放哈希、C ABI 与 LDF 数据格式。动画运行时采用 57 维 Motion Matching 特征（39 基础 + 18 环境）、确定性 AABB 搜索、inertialization 过渡、两骨脚锁与先埋后抬的地面重基；参考宿主始终运行 Motion Matching。协同层由契约、调度与账本组成。
@@ -67,6 +67,8 @@ Demo 默认是**融合档**：动画 Lab 的呈现与 Motion Matching 运行时�
 
 已知边界：逐接触点 `J_k`/力矩（规范 §5.4b）尚未实现——主动冲量仍是身体级，推腿转向不会涌现；Run/Jog 有意固定 1×，所以 authored 支撑脚行程与 2.81 m/s 的身体速度在脚下并不一致；要消掉这个残差，需要资产重定向、落脚规划或逐脚锁定，而不是让播放率跟速度变。
 
+数据库现在预计算了冲量求解所需的接触契约（v10）：每个支撑段记录最低鞋底点、鞋底材料点速度（踝线速度 + ω×r）、踝线速度、相对根速度的逐帧前馈，以及按**实际接触时长**归一化的前摇；`MotionDatabase::FindContactFrame` / `FindContactEvent` 可直接查表。融合 Demo 的 Run/Jog 非侧移已改读预处理 `ContactEvent` 的平均根速度；Walk/侧移、转向与逐肢体冲量求解仍用 `MotionFrame::Feet[]` 与速度伺服。把全部接触目标直接灌进冲量求解的原型在平地实测锚点漂移均值 0.1–2.8 cm，但 A/D、侧向 Jog 与方向门禁出现回归，因此未作为默认路径。
+
 ## 状态
 
 | 部分 | 状态 |
@@ -75,7 +77,7 @@ Demo 默认是**融合档**：动画 Lab 的呈现与 Motion Matching 运行时�
 | 内核 M1 宿主后端 | `Cbl/Host/Backend` 已实现 |
 | 动画采样器 | `Demo/Animation/AnimationPlayer` 已实现；可接收运行时外部姿态 |
 | 动画运行时 | `Animation/` 已实现：57 维 MM、AABB、inertialization、脚锁、地面重基、根账本；Demo 始终运行 MM |
-| 协同契约 | 设计完成；`AnimGaitState` + 1 tick 闩锁种子已实现 |
+| 协同契约 | 量化 `MotionQuery` / `MotionReport` / `MotionLedger` / `HeightRequest` 与 `CouplingScheduler`（闩锁、对账、模式迟滞）已实现；Demo 接线属 Stage C |
 | 融合演示 | 默认 Demo：内核力驱动位移、表面表（μ_s/μ_k/ρ）、§13.6 滑移比 |
 
 ## 平台
@@ -178,7 +180,7 @@ Build\run-demo.bat -Check            # 探针 + 截图，不开窗口
 | `Cbl/Core/Contacts` | 快照、探针、支撑、预算、求解、slide |
 | `Cbl/Core/Locomotion` | 权威、输入归并、意图、冲量档 |
 | `Cbl/Core/Physics` | 状态、工位层、介质、能量、积分器 |
-| `Cbl/Core/Coupling` | Gait state、闩锁、姿态偏移账 |
+| `Cbl/Core/Coupling` | 契约、调度、gait state、闩锁、姿态偏移账 |
 | `Cbl/Math` | 量子、量化、定点算术 |
 | `Cbl/Abi` | 稳定 C ABI 门面 |
 | `Demo/` | 参考宿主：`Kit/`（共享窗口/渲染/场景，`CBLDemoKit`）、`Animation/`（播放、动作适配、足部探针拟合）+ `Asset/`、`App/{AnimationLab,PhysicsLab}`；融合档由 Animation Lab 承载（`Lab/LabKernel`、`Lab/LabProbesContact`） |
@@ -190,7 +192,7 @@ Build\run-demo.bat -Check            # 探针 + 截图，不开窗口
 ## 测试
 
 ~~~cmd
-Build\cbl.bat -Task test            # 590 项
+Build\cbl.bat -Task test            # 54 项
 Build\cbl.bat -Task gate            # clang-cl 严格告警门禁
 Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 基准
 ~~~

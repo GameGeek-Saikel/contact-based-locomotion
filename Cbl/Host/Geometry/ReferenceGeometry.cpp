@@ -175,14 +175,13 @@ namespace Cbl::Host::Geometry
             return maximum > InC ? maximum : InC;
         }
 
-        /** @return 三角形的世界 AABB。 */
-        [[nodiscard]] Aabb3 TriangleAabb(const RefTriangle& InTriangle) noexcept
+        /** @return 三角形的世界 AABB（装配期预存，查询只做 6 次定点换算）。 */
+        [[nodiscard]] Aabb3 TriangleAabb(const ReferenceWorld& InWorld, std::uint32_t InIndex) noexcept
         {
-            const Vec3d a{ToVec(InTriangle.A)};
-            const Vec3d b{ToVec(InTriangle.B)};
-            const Vec3d c{ToVec(InTriangle.C)};
-            return MakeAabb(MakeVec(Min3(a.X, b.X, c.X), Min3(a.Y, b.Y, c.Y), Min3(a.Z, b.Z, c.Z)),
-                            MakeVec(Max3(a.X, b.X, c.X), Max3(a.Y, b.Y, c.Y), Max3(a.Z, b.Z, c.Z)));
+            const KernelRaw3& minimum{InWorld.TriangleMin[InIndex]};
+            const KernelRaw3& maximum{InWorld.TriangleMax[InIndex]};
+            return MakeAabb(MakeVec(Meters(minimum.X), Meters(minimum.Y), Meters(minimum.Z)),
+                            MakeVec(Meters(maximum.X), Meters(maximum.Y), Meters(maximum.Z)));
         }
 
         /** @return 球从 @p InFrom 扫到 @p InTo 的保守世界 AABB（含半径与粗筛余量）。 */
@@ -1114,13 +1113,14 @@ namespace Cbl::Host::Geometry
 
         /** 球对三角形的扫掠：平面平板解析求交 + 面内判断，掠边 / 掠角退化到细分。 */
         [[nodiscard]] SweepCandidate SweepSphereTriangle(const RefTriangle& InTriangle,
+                                                         const Aabb3& InBounds,
                                                          const Vec3d& InFrom,
                                                          const Vec3d& InTo,
                                                          double InRadius) noexcept
         {
             // 细分回退会反复调用本函数；先在包围盒层面挡掉远处的三角形，
             // 后面的平面求交与面内判断才是真正昂贵的那一段。
-            if (!AabbOverlaps(SweptSphereAabb(InFrom, InTo, InRadius), TriangleAabb(InTriangle)))
+            if (!AabbOverlaps(SweptSphereAabb(InFrom, InTo, InRadius), InBounds))
             {
                 return SweepCandidate{};
             }
@@ -1179,12 +1179,37 @@ namespace Cbl::Host::Geometry
          * @param InIncludeTriangles 是否参与三角面。同理：盒扫掠对三角面已走精确的
          *        @ref SweepOrientedBoxTriangle，回退必须传 false。
          */
+        /**
+         * @brief 胶囊扫掠的保守并集 AABB：四个端点 + 半径 + 粗筛余量。
+         *
+         * 9 个采样球的扫掠路径都在这个盒内，因此「与并集不相交」的图元对任何采样球都不可能
+         * 相交；用它做一次粗筛比逐采样重复 9 遍整世界便宜一个数量级。
+         */
+        [[nodiscard]] Aabb3 CapsuleSweptAabb(const Vec3d& InFromA,
+                                             const Vec3d& InFromB,
+                                             const Vec3d& InToA,
+                                             const Vec3d& InToB,
+                                             double InRadius) noexcept
+        {
+            const double padding{InRadius + BroadphasePadding};
+            const double minX{Min3(Min3(InFromA.X, InFromB.X, InToA.X), InToB.X, InToB.X)};
+            const double minY{Min3(Min3(InFromA.Y, InFromB.Y, InToA.Y), InToB.Y, InToB.Y)};
+            const double minZ{Min3(Min3(InFromA.Z, InFromB.Z, InToA.Z), InToB.Z, InToB.Z)};
+            const double maxX{Max3(Max3(InFromA.X, InFromB.X, InToA.X), InToB.X, InToB.X)};
+            const double maxY{Max3(Max3(InFromA.Y, InFromB.Y, InToA.Y), InToB.Y, InToB.Y)};
+            const double maxZ{Max3(Max3(InFromA.Z, InFromB.Z, InToA.Z), InToB.Z, InToB.Z)};
+            return MakeAabb(MakeVec(minX - padding, minY - padding, minZ - padding),
+                            MakeVec(maxX + padding, maxY + padding, maxZ + padding));
+        }
+
         [[nodiscard]] PrimitiveSweep SweepSphereAllDetailed(const ReferenceWorld& InWorld,
                                                             const Vec3d& InFrom,
                                                             const Vec3d& InTo,
                                                             double InRadius,
                                                             bool InIncludeBoxes = true,
-                                                            bool InIncludeTriangles = true) noexcept
+                                                            bool InIncludeTriangles = true,
+                                                            std::uint32_t InBoxMask = 0xFFFFFFFFU,
+                                                            std::uint64_t InTriangleMask = ~std::uint64_t{0U}) noexcept
         {
             PrimitiveSweep best{};
             // 命中必须连「是谁被命中」一起带出来：扫掠补写的接触要填材质 / 标志位 / 表面速度，
@@ -1203,6 +1228,10 @@ namespace Cbl::Host::Geometry
             {
                 for (std::uint32_t index = 0U; index < InWorld.BoxCount; ++index)
                 {
+                    if ((InBoxMask & (1U << index)) == 0U)
+                    {
+                        continue;
+                    }
                     const RefBox& box{InWorld.Boxes[index]};
                     if (!AabbOverlaps(swept, BoxAabb(box)))
                     {
@@ -1231,12 +1260,16 @@ namespace Cbl::Host::Geometry
             {
                 for (std::uint32_t index = 0U; index < InWorld.TriangleCount; ++index)
                 {
-                    const RefTriangle& triangle{InWorld.Triangles[index]};
-                    if (!AabbOverlaps(swept, TriangleAabb(triangle)))
+                    if ((InTriangleMask & (1ULL << index)) == 0ULL)
                     {
                         continue;
                     }
-                    consider(SweepSphereTriangle(triangle, InFrom, InTo, InRadius),
+                    const RefTriangle& triangle{InWorld.Triangles[index]};
+                    if (!AabbOverlaps(swept, TriangleAabb(InWorld, index)))
+                    {
+                        continue;
+                    }
+                    consider(SweepSphereTriangle(triangle, TriangleAabb(InWorld, index), InFrom, InTo, InRadius),
                              TriangleOwnerAttributes(InWorld, index));
                 }
             }
@@ -1620,7 +1653,7 @@ namespace Cbl::Host::Geometry
             for (std::uint32_t index = 0U; index < InWorld.TriangleCount; ++index)
             {
                 const RefTriangle& triangle{InWorld.Triangles[index]};
-                if (!AabbOverlaps(swept, TriangleAabb(triangle)))
+                if (!AabbOverlaps(swept, TriangleAabb(InWorld, index)))
                 {
                     continue;
                 }
@@ -1666,6 +1699,27 @@ namespace Cbl::Host::Geometry
             {
                 return PrimitiveSweep{};
             }
+            const double radius{Meters(InRadius)};
+            // 粗筛只做一次：9 个采样球的扫掠并集 AABB 覆盖整颗胶囊的扫掠体积。
+            const Aabb3 capsuleSwept{
+                CapsuleSweptAabb(ToVec(InFromA), ToVec(InFromB), ToVec(InToA), ToVec(InToB), radius)};
+            std::uint32_t boxMask{0U};
+            for (std::uint32_t index = 0U; index < InWorld.BoxCount; ++index)
+            {
+                if (AabbOverlaps(capsuleSwept, BoxAabb(InWorld.Boxes[index])))
+                {
+                    boxMask |= (1U << index);
+                }
+            }
+            std::uint64_t triangleMask{0ULL};
+            for (std::uint32_t index = 0U; index < InWorld.TriangleCount; ++index)
+            {
+                if (AabbOverlaps(capsuleSwept, TriangleAabb(InWorld, index)))
+                {
+                    triangleMask |= (1ULL << index);
+                }
+            }
+
             PrimitiveSweep best{};
             for (std::uint32_t sample = 0U; sample < CapsuleSampleCount; ++sample)
             {
@@ -1673,7 +1727,11 @@ namespace Cbl::Host::Geometry
                     SweepSphereAllDetailed(InWorld,
                                            ToVec(CapsuleAxisSample(InFromA, InFromB, sample)),
                                            ToVec(CapsuleAxisSample(InToA, InToB, sample)),
-                                           Meters(InRadius))};
+                                           radius,
+                                           true,
+                                           true,
+                                           boxMask,
+                                           triangleMask)};
                 if (candidate.Candidate.Hit && (!best.Candidate.Hit || (candidate.Candidate.Tau < best.Candidate.Tau)))
                 {
                     best = candidate;
@@ -1821,7 +1879,12 @@ namespace Cbl::Host::Geometry
         triangle.A = InA;
         triangle.B = InB;
         triangle.C = InC;
-        InOutWorld.Triangles[InOutWorld.TriangleCount] = triangle;
+        const std::uint32_t index{InOutWorld.TriangleCount};
+        InOutWorld.Triangles[index] = triangle;
+        InOutWorld.TriangleMin[index] = KernelRaw3{
+            std::min({InA.X, InB.X, InC.X}), std::min({InA.Y, InB.Y, InC.Y}), std::min({InA.Z, InB.Z, InC.Z})};
+        InOutWorld.TriangleMax[index] = KernelRaw3{
+            std::max({InA.X, InB.X, InC.X}), std::max({InA.Y, InB.Y, InC.Y}), std::max({InA.Z, InB.Z, InC.Z})};
         ++InOutWorld.TriangleCount;
         ++InOutWorld.Meshes[InMeshIndex].TriangleCount;
         return true;
@@ -2032,7 +2095,7 @@ namespace Cbl::Host::Geometry
         for (std::uint32_t index = 0U; index < InWorld.TriangleCount; ++index)
         {
             const RefTriangle& triangle{InWorld.Triangles[index]};
-            if (!AabbOverlaps(bounds, TriangleAabb(triangle)))
+            if (!AabbOverlaps(bounds, TriangleAabb(InWorld, index)))
             {
                 continue;
             }

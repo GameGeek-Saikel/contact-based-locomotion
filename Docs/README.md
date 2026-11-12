@@ -49,6 +49,7 @@ CBL 文档按模块组织。第一次阅读从[架构总览](Architecture/Overvi
 | [内核数学审计](Research/kernel-math-audit.md) | 量化、积分、能量、接触载荷、验证矩阵 |
 | [数学验证报告](Research/math-verification.md) | 命题账本、Stage A 均衡求解、修复项、非声明与残余风险 |
 | [动画场景与已知问题](Research/animation-industry-bugs.md) | 台阶、侧移、预测、过渡、碰撞与公开 bug |
+| [接触冲量驱动原型](Research/contact-impulse-drive.md) | 预处理接触目标、锚点滑移验收与回退原因 |
 
 ## 计划
 

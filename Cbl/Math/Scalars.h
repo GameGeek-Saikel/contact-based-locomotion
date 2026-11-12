@@ -47,6 +47,9 @@ namespace Cbl::Kernel::Math
     /** 角速度：1/65536 rad/s。 */
     using YawRateScalar = cnl::scaled_integer<std::int32_t, cnl::power<-16>>;
 
+    /** 角度：1/65536 rad；与角速度同刻度，积分与差值不需要再换算。 */
+    using AngleScalar = cnl::scaled_integer<std::int32_t, cnl::power<-16>>;
+
     /** 质量：1 g。 */
     using MassScalar = cnl::scaled_integer<std::uint32_t, cnl::power<0>>;
 
@@ -66,5 +69,6 @@ namespace Cbl::Kernel::Math
     static_assert(sizeof(PositionScalar) == 8U, "位置必须由 64 位承载，才能在全域保持 1/4096 m 分辨率");
     static_assert(sizeof(SpeedScalar) == 4U, "速率必须由 32 位承载");
     static_assert(sizeof(DirectionAxisScalar) == 2U, "方向单轴必须由 16 位承载");
+    static_assert(sizeof(AngleScalar) == 4U, "角度必须由 32 位承载");
     static_assert(sizeof(WorkingPositionScalar) == 8U, "工位层位置必须保持 64 位承载");
 }  // namespace Cbl::Kernel::Math

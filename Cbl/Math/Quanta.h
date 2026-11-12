@@ -47,6 +47,11 @@ namespace Cbl::Kernel::Math
     inline constexpr double YawRateScale{65536.0};
     inline constexpr double YawRateQuantum{1.0 / YawRateScale};
 
+    /** 角度：1/65536 rad；与角速度同刻度，差值/积分不需要再换算。 */
+    inline constexpr int AngleFractionBits{16};
+    inline constexpr double AngleScale{65536.0};
+    inline constexpr double AngleQuantum{1.0 / AngleScale};
+
     /** 质量：1 g。 */
     inline constexpr double MassScale{1000.0};
     inline constexpr double MassQuantum{1.0 / MassScale};

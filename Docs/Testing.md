@@ -8,7 +8,19 @@ Cbl 与 Demo 的测试命令、目标与验收来源。
 Build\cbl.bat -Task test
 ~~~
 
-当前全量 590 项（`ctest --preset dev`）。单个目标可用 `--gtest_filter` 收窄。
+当前全量 54 项（`ctest --preset dev`）：每个测试目标一项，Demo 探针与基准各占一项。
+
+CTest 的粒度是**测试目标**而不是 gtest 用例：断言在目标进程内全部执行，失败信息照常输出。
+排查单个套件/用例时直接带过滤键运行目标：
+
+~~~cmd
+Build\out\dev\Test\CBLKernelTests.exe --gtest_filter=CouplingContract.*
+Build\out\dev\Test\CBLKernelTests.exe --gtest_filter=GoldenVector/FixedPoint.*
+~~~
+
+需要 CTest 级逐用例并行时用 `-DCBL_GTEST_PER_CASE=ON` 重新配置，恢复逐用例注册。
+测试目标带 CTest 标签（`kernel`、`animation`、`acceptance`、`demo`、`bench`、`physics`），
+可用 `ctest --preset dev -L kernel` 收窄。
 
 融合位移门禁：
 
@@ -30,7 +42,7 @@ ctest --preset dev
 Demo 冒烟：
 
 ~~~bash
-Build\out\dev\Demo\CBLDemo.exe --frames 3 --hidden --no-vsync
+Build\out\dev\Demo\CBLDemo.exe --frames 3 --hidden
 ~~~
 
 动画 Lab：
@@ -51,6 +63,8 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLAnimationTests` | 动画数据库、搜索、过渡、脚锁、重基、运行时与上行桥 |
 | `CBLPhysicsLabTests` | 纯物理 Lab：确定性、方向、台阶、斜坡网格查询 |
 | `CBLCAbiCSmoke` | C ABI 头文件由 C 编译器编译 |
+| `GtestSuites` | 读各测试目标的 `--gtest_list_tests`，断言关键套件没有静默消失（注册粒度改为每目标一项后的清单守卫） |
+| `GoldenVectorFixedPoint` | 定点黄金向量（`GoldenVector/FixedPoint.*`）：跨平台逐位一致的外部证据 |
 | `CBLKernelBench` | 单步成本、AoS 吞吐、多线程扩展性 |
 | `CBLAnimationBench` | 动画 DB 构建、AABB 搜索、长时程搜索、单 tick；222 帧与 3552 帧两档 |
 | `CBLPhysicsLab` | 纯物理 headless CLI；固定 tick、脚本、StateHash |
@@ -77,7 +91,8 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLAnimationLabCameraFollowProbe` | `--camera-follow-probe`：台阶 0.18 m / 平台落差 1.2 m 的相机竖直跟随平滑，断言单 tick 位移、残余与过冲 |
 | `CBLAnimationLabSprintProbe` | `--sprint-probe`：W→Shift+W→松 Shift→重新奔跑→全停，校验进入 Jog 8 向连续 Run、90° 换向时 `idle_run=0`、骨盆横向膝/踝扭转、直接回 Walk 与 Idle 收尾；融合档另检查前向 `SPRINT_PLAYBACK` 1×（`SPRINT_SLIP` 仅诊断） |
 | `CBLAnimationLabSprintProbeRootMotion` | `--sprint-probe --rm`：RM 资产下 Jog 改输入积分，正向 2.8 m/s、左向 1.43 m/s、8 向连续层与生命周期仍通过 |
-| `CBLDemoFusedSprintProbe` | 融合档同一条冲刺路径：接触门控/表面速度必须让正向身体到 2.81 m/s，左冲刺按 Jog 左向片段 1.43 m/s 对齐，换向不闪 Idle；前向/反向 Run 固定 1×（`SPRINT_PLAYBACK min=1.000 max=1.000`），侧移目标速度由主发力脚支撑速度给出（左≈2.59 / 右≈2.97 m/s，动画 1×；`SPRINT_SIDE dominant≈0.26/0.56`），`SPRINT_SLIP` 仅诊断 |
+| `CBLDemoFusedSprintProbe` | 融合档同一条冲刺路径：接触门控/表面速度必须让正向身体到 ≈5.5 m/s（支撑相测速），左冲刺按 Jog 左向片段 ≈2.6 m/s 对齐，换向不闪 Idle；前向/反向 Run 固定 1×（`SPRINT_PLAYBACK min=1.000 max=1.000`），侧移目标速度由主发力脚支撑速度给出（左≈2.59 / 右≈2.97 m/s，动画 1×；`SPRINT_SIDE dominant≈0.26/0.56`），`SPRINT_SLIP` 仅诊断 |
+| `CBLDemoFusedSpeedSlipProbe` | 逐方向跑步脚滑门禁：按 authored Support 相位门控落脚窗口，测**踝关节**世界漂移（鞋底点会被脚掌滚动放大）；预算 Walk 均值 ≤0.20 / 峰值 ≤0.30 m、Jog ≤0.30 / ≤0.55 m，超预算失败 |
 | `CBLDemoFusedContinuousProbe` | 融合档连续方向层：速度更快转向时方向权重跟上，关节步长不尖峰 |
 | `CBLDemoFusedKeyboard8WayProbe` | 融合档 W→WA→W→WD：动画方向与速度方向夹角 < 0.22 rad，无片段重开 |
 
@@ -91,8 +106,12 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | 接触 | 预算、支撑帧、冲量、滑动、对等耦合 |
 | 权威 | 仲裁规则、顺序独立 |
 | 宿主 | 探针、扫掠、快照、端到端约束 |
-| 动画接口 | `AnimGaitState`、1 tick 闩锁、脚滑比、MotionReport 桥接 |
-| 动画运行时 | 57 维数据库、轨迹预测、InPlaceFacing、AABB/BruteForce、环境罚、RequiredTags、inertialization/过渡权重、脚锁、地面重基、根账本、checkpoint 回放、30/60 调度 |
+| 动画接口 | `AnimGaitState`、1 tick 闩锁、脚滑比、MotionReport 桥接、Q0.15 方向原始值 |
+| 协同契约 | `MotionQuery` / `MotionReport` / `MotionLedger` 布局与校验、报告闩锁、根残差裁剪与旋转、根运动/距离曲线两种位移来源、模式迟滞、传送/过期降级、高度请求夹紧、对账逐位确定性 |
+| 输入/意图 | 内核 `MergeInputSnapshot`（死区/模长归一/量化一次完成）、`MotionIntent`；宿主去抖与相机参照系；对角线经 ±127 量化后仍为 45°，八向方向滑移门禁稳定 |
+| 权威 | 参考实现每 tick 投 locomotion + brake 两个 `AuthorityGrant` 并跑 `Arbitrate`；急停保持段内 brake（High，VMax=0）胜出，W↔S 反向不投 brake；`--trace-mm` 输出 accepted/rejected/冲突位 |
+| 清单 | 测试入口注册、套件清单守卫（`GtestSuites`）、定点黄金向量独立入口 |
+| 动画运行时 | 57 维数据库、轨迹预测、InPlaceFacing、AABB/BruteForce、环境罚、RequiredTags、inertialization/过渡权重、脚锁、脚锚原语（渐入渐出/换脚/释放）、地面重基、显示层接地（探针回调/先埋后抬/禁用与缺探针）、根账本、checkpoint 回放、30/60 调度 |
 | 融合位移 | 逐脚接地门控、材质 μ → 牵引预算、脚表面速度、脚锁残差与累计滑移比；八向逐向滑移/膝抖（`CBLDemoFusedDirectionProbe`） |
 | 健壮性边界 | 快照头被写坏时按空段返回（不越界）、非有限输入不得进入被动通道、各向异性主轴表按元素数解释、脚滑标志互斥位 |
 | 数据 | LDF 校验与二进制往返、.cblmm 数据库往返 |
@@ -103,7 +122,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 
 - `ctest --output-on-failure`
 - 黄金向量与状态哈希
-- Demo 诊断输出：`--trace-height`、`--trace-velocity`、`--trace-contacts`、`--trace-foot-slip`、`--trace-coupling`、`--trace-mm`；融合档另有 `--trace-contact`
+- Demo 诊断输出：`--trace-mm`（代价/评估帧/脚锁相位/质量标记）、`--trace-coupling`（协同对账）、`--trace-timing`（分段耗时）、`--trace-ground`（接地读数）；融合档另有 `--trace-contact`（接触/牵引/滑移）
 
 纯物理 Lab 的证据：[PhysicsLab.md](Testing/PhysicsLab.md)，含固定脚本、StateHash 和 headless 命令。
 

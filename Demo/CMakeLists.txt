@@ -194,12 +194,12 @@ else()
     message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::HostBackend（CBL_BUILD_KERNEL=ON）。")
 endif()
 
-# 动画运行时：Demo 只是参考宿主，运行时本体在 Animation/。协同桥（Bridge/）当前只有
-# 测试消费，Demo 不包含它——链接它只会把一份无人调用的库带进可执行文件。
-if(TARGET CBL::Animation)
-    target_link_libraries(CBLDemoSettings INTERFACE CBL::Animation)
+# 动画运行时 + 协同桥：Demo 是参考宿主，运行时本体在 Animation/；协同桥（Bridge/）把
+# 动画查询/报告与内核契约互转，融合档每 tick 走一次对账（--trace-coupling 可观测）。
+if(TARGET CBL::MotionCoupling)
+    target_link_libraries(CBLDemoSettings INTERFACE CBL::MotionCoupling)
 else()
-    message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::Animation（CBL_BUILD_ANIMATION=ON）。")
+    message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::MotionCoupling（CBL_BUILD_ANIMATION 与 CBL_BUILD_KERNEL）。")
 endif()
 
 # ===== 唯一的 Demo 可执行文件 =====
@@ -315,6 +315,11 @@ endif()
 
         # 融合档的同一条冲刺路径：接触门控/表面速度必须让身体真正跑到 2.8 m/s；
         # 这是“跑步卡死”的回归用例（动画子集不经过内核，覆盖不到）。
+        # 逐方向跑步脚滑门禁：踝漂移预算（Walk 0.20/0.30、Jog 0.30/0.55 m）。
+        add_test(NAME CBLDemoFusedSpeedSlipProbe
+            COMMAND CBLDemo --speed-slip-probe --scene flat)
+        set_tests_properties(CBLDemoFusedSpeedSlipProbe PROPERTIES LABELS "animation;demo")
+
         add_test(NAME CBLDemoFusedSprintProbe
             COMMAND CBLDemo --sprint-probe)
         set_tests_properties(CBLDemoFusedSprintProbe PROPERTIES LABELS "demo;contact;animation")

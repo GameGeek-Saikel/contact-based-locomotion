@@ -16,6 +16,7 @@
 #include <cstdio>
 #include <limits>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace
@@ -27,7 +28,8 @@ namespace
     // v3: 原地片段 authoring 速度改为步幅估计（Sprint 8.18 → 3.66 m/s），旧库速度字段失效；
     //     Sprint_Enter/Exit 转场按 1× 播放（authoring speed 0）。
     // v9: ContactFrame 增加按实际接触时长归一化的前摇。
-    constexpr std::uint32_t Version{9U};
+    // v10: 接触点改为鞋底最低点；冲量改为逐帧前馈差额，事件增加模型空间净冲量。
+    constexpr std::uint32_t Version{10U};
     constexpr std::uint32_t MaxJointCount{1024U};
     constexpr std::uint32_t MaxClipCount{4096U};
     constexpr std::uint32_t MaxFrameCount{8U * 1024U * 1024U};
@@ -135,20 +137,79 @@ namespace
      * `--measure-gait` 同一口径；支撑相逐样本速度会被 ball 骨在支撑带边缘的
      * 快速滚动抬高（Sprint 实测 8.2 vs 步幅估计 3.7），不适合当参考速度。
      */
+    /**
+     * @brief 用步幅/周期估计 in-place 片段的 authoring 速度。
+     *
+     * 一个循环两步：`v = 2 × 平均足水平峰峰位移 / 周期`。与 Demo 的
+     * `--measure-gait` 同一口径；支撑相逐样本速度会被 ball 骨在支撑带边缘的
+     * 快速滚动抬高（Sprint 实测 8.2 vs 步幅估计 3.7），不适合当参考速度。
+     */
+    /**
+     * @brief 用步幅/周期估计 in-place 片段的 authoring 速度。
+     *
+     * 一个循环两步：`v = 2 × 平均足水平峰峰位移 / 周期`。与 Demo 的
+     * `--measure-gait` 同一口径；支撑相逐样本速度会被 ball 骨在支撑带边缘的
+     * 快速滚动抬高（Sprint 实测 8.2 vs 步幅估计 3.7），不适合当参考速度。
+     */
+    /**
+     * @brief 估计 in-place 片段的 authoring 速度。
+     *
+     * 无腾空的走路（单脚支撑占空比 >= 0.4）用 `2 × 足峰峰行程 / 周期`：这是
+     * 一路验证过的口径，侧移/正向都稳定。有腾空的跑步（占空比 < 0.4）改用
+     * **支撑相鞋底速度的中位数**：此时峰峰行程含腾空摆腿，会把速度算成一半。
+     */
     [[nodiscard]] float MeasureInPlaceSpeed(const Skeleton& InSkeleton,
                                             const std::vector<MotionFrame>& InFrames,
-                                            float InDeltaSeconds) noexcept
+                                            float InDeltaSeconds,
+                                            const Vec3& InDirection) noexcept
     {
-        if (InFrames.size() < 3U || !(InDeltaSeconds > 0.0F))
+        if ((InFrames.size() < 3U) || !(InDeltaSeconds > 0.0F))
         {
             return 0.0F;
         }
-
+        const Vec3 direction{Normalize(InDirection, Vec3{0.0F, 0.0F, 1.0F})};
+        const float twoDelta{2.0F * InDeltaSeconds};
+        const float frameCount{static_cast<float>(InFrames.size())};
+        std::vector<float> flightSpeeds{};
         float excursionSum{0.0F};
-        std::uint32_t validFeet{0U};
+        std::uint32_t excursionFeet{0U};
         for (std::size_t footIndex{0U}; footIndex < InSkeleton.Feet.size(); ++footIndex)
         {
+            std::uint32_t supportFrames{0U};
+            std::vector<float> speeds{};
             float excursion{0.0F};
+            for (std::size_t frameIndex{0U}; frameIndex < InFrames.size(); ++frameIndex)
+            {
+                if (footIndex >= InFrames[frameIndex].FootCount)
+                {
+                    continue;
+                }
+                if (InFrames[frameIndex].Feet[footIndex].Phase != FootPhase::Support)
+                {
+                    continue;
+                }
+                ++supportFrames;
+                if ((frameIndex > 0U) && ((frameIndex + 1U) < InFrames.size()))
+                {
+                    const Vec3 delta{InFrames[frameIndex + 1U].Feet[footIndex].PositionLocal -
+                                     InFrames[frameIndex - 1U].Feet[footIndex].PositionLocal};
+                    const float along{((delta.X * direction.X) + (delta.Z * direction.Z)) / twoDelta};
+                    if (std::fabs(along) > 0.10F)
+                    {
+                        speeds.push_back(std::fabs(along));
+                    }
+                }
+            }
+            const float duty{supportFrames / frameCount};
+            if (duty < 0.40F)
+            {
+                if (!speeds.empty())
+                {
+                    std::sort(speeds.begin(), speeds.end());
+                    flightSpeeds.push_back(speeds[speeds.size() / 2U]);
+                }
+                continue;
+            }
             for (std::size_t from{0U}; from < InFrames.size(); ++from)
             {
                 if (footIndex >= InFrames[from].FootCount)
@@ -171,17 +232,21 @@ namespace
             if (excursion > 0.0F)
             {
                 excursionSum += excursion;
-                ++validFeet;
+                ++excursionFeet;
             }
         }
-        if (validFeet == 0U)
+        if (!flightSpeeds.empty())
+        {
+            std::sort(flightSpeeds.begin(), flightSpeeds.end());
+            return flightSpeeds[flightSpeeds.size() / 2U];
+        }
+        if (excursionFeet == 0U)
         {
             return 0.0F;
         }
-        const float duration{InDeltaSeconds * static_cast<float>(InFrames.size())};
-        return (2.0F * (excursionSum / static_cast<float>(validFeet))) / duration;
+        const float duration{InDeltaSeconds * frameCount};
+        return (2.0F * (excursionSum / static_cast<float>(excursionFeet))) / duration;
     }
-
     void ComputeFootPhases(const Skeleton& InSkeleton,
                            const DatabaseBuildOptions& InOptions,
                            std::vector<MotionFrame>& InOutFrames,
@@ -489,6 +554,69 @@ namespace Cbl::Anim
         return low;
     }
 
+    const ContactFrame* MotionDatabase::FindContactFrame(std::uint32_t InClipIndex,
+                                                         std::uint32_t InFoot,
+                                                         std::uint32_t InLocalFrame) const noexcept
+    {
+        const auto lower =
+            std::lower_bound(ContactFrames.begin(),
+                             ContactFrames.end(),
+                             std::tuple{InClipIndex, InFoot, InLocalFrame},
+                             [](const ContactFrame& InSample,
+                                const std::tuple<std::uint32_t, std::uint32_t, std::uint32_t>& InKey) noexcept
+                             {
+                                 if (InSample.ClipIndex != std::get<0U>(InKey))
+                                 {
+                                     return InSample.ClipIndex < std::get<0U>(InKey);
+                                 }
+                                 if (InSample.Foot != std::get<1U>(InKey))
+                                 {
+                                     return InSample.Foot < std::get<1U>(InKey);
+                                 }
+                                 return InSample.Frame < std::get<2U>(InKey);
+                             });
+        if ((lower == ContactFrames.end()) || (lower->ClipIndex != InClipIndex) || (lower->Foot != InFoot) ||
+            (lower->Frame != InLocalFrame))
+        {
+            return nullptr;
+        }
+        return &*lower;
+    }
+
+    const ContactEvent* MotionDatabase::FindContactEvent(std::uint32_t InClipIndex,
+                                                         std::uint32_t InFoot,
+                                                         std::uint32_t InLocalFrame) const noexcept
+    {
+        for (const ContactEvent& event : Contacts)
+        {
+            if (event.ClipIndex != InClipIndex)
+            {
+                if (event.ClipIndex > InClipIndex)
+                {
+                    break;
+                }
+                continue;
+            }
+            if (event.Foot < InFoot)
+            {
+                continue;
+            }
+            if (event.Foot > InFoot)
+            {
+                break;
+            }
+            if ((InLocalFrame >= event.FirstFrame) && (InLocalFrame < (event.FirstFrame + event.FrameCount)))
+            {
+                return &event;
+            }
+            if (event.FirstFrame > InLocalFrame)
+            {
+                break;
+            }
+        }
+        return nullptr;
+    }
+
     void MotionDatabase::BuildSearchIndex()
     {
         Boxes16.clear();
@@ -664,6 +792,7 @@ namespace Cbl::Anim
             WriteVec3(stream, contact.AnchorLocal);
             WriteVec3(stream, contact.ReleaseLocal);
             WriteVec3(stream, contact.BodyVelocityLocal);
+            WriteVec3(stream, contact.ImpulsePerKilogramLocal);
             WriteFloat(stream, contact.SpeedMps);
             WriteFloat(stream, contact.DurationSeconds);
             WriteFloat(stream, contact.ImpulsePerKilogram);
@@ -679,6 +808,7 @@ namespace Cbl::Anim
             WriteVec3(stream, sample.BodyVelocityLocal);
             WriteVec3(stream, sample.ImpulsePerKilogramLocal);
             WriteFloat(stream, sample.WindupScale);
+            WriteFloat(stream, sample.ContactSeconds);
         }
 
         WriteUint32(stream, static_cast<std::uint32_t>(Frames.size()));
@@ -881,8 +1011,8 @@ namespace Cbl::Anim
             if (!ReadUint32(stream, contact.ClipIndex) || !ReadUint32(stream, contact.Foot) ||
                 !ReadUint32(stream, contact.FirstFrame) || !ReadUint32(stream, contact.FrameCount) ||
                 !ReadVec3(stream, contact.AnchorLocal) || !ReadVec3(stream, contact.ReleaseLocal) ||
-                !ReadVec3(stream, contact.BodyVelocityLocal) || !ReadFloat(stream, contact.SpeedMps) ||
-                !ReadFloat(stream, contact.DurationSeconds) ||
+                !ReadVec3(stream, contact.BodyVelocityLocal) || !ReadVec3(stream, contact.ImpulsePerKilogramLocal) ||
+                !ReadFloat(stream, contact.SpeedMps) || !ReadFloat(stream, contact.DurationSeconds) ||
                 !ReadFloat(stream, contact.ImpulsePerKilogram))
             {
                 return false;
@@ -899,7 +1029,8 @@ namespace Cbl::Anim
             if (!ReadUint32(stream, sample.ClipIndex) || !ReadUint32(stream, sample.Foot) ||
                 !ReadUint32(stream, sample.Frame) || !ReadVec3(stream, sample.AnchorLocal) ||
                 !ReadVec3(stream, sample.FootVelocityLocal) || !ReadVec3(stream, sample.BodyVelocityLocal) ||
-                !ReadVec3(stream, sample.ImpulsePerKilogramLocal) || !ReadFloat(stream, sample.WindupScale))
+                !ReadVec3(stream, sample.ImpulsePerKilogramLocal) || !ReadFloat(stream, sample.WindupScale) ||
+                !ReadFloat(stream, sample.ContactSeconds))
             {
                 return false;
             }
@@ -1042,6 +1173,40 @@ namespace Cbl::Anim
         }
         const float targetDelta{1.0F / OutDatabase.FrameRate};
 
+        // 近似骨骼质量：以绑定姿势的骨段长度作权重（根骨为 0）。总质量在运行时
+        // 由 m 统一乘；这里只存归一化权重，避免资产格式新增质量字段。
+        std::vector<float> jointWeights(InSkeleton.Joints.size(), 0.0F);
+        double weightSum{0.0};
+        for (std::size_t jointIndex{0U}; jointIndex < InSkeleton.Joints.size(); ++jointIndex)
+        {
+            const std::int32_t parent{InSkeleton.Joints[jointIndex].Parent};
+            if ((parent < 0) || (static_cast<std::size_t>(parent) >= InSkeleton.Joints.size()))
+            {
+                continue;
+            }
+            const Vec3 head{InSkeleton.GetBindGlobal(static_cast<std::int32_t>(jointIndex)).Translation};
+            const Vec3 tail{InSkeleton.GetBindGlobal(parent).Translation};
+            const float length{Length(head - tail)};
+            jointWeights[jointIndex] = length;
+            weightSum += static_cast<double>(length);
+        }
+        if (weightSum > 1.0e-6)
+        {
+            const float inverse{static_cast<float>(1.0 / weightSum)};
+            for (float& weight : jointWeights)
+            {
+                weight *= inverse;
+            }
+        }
+        else
+        {
+            const float uniform{1.0F / static_cast<float>(std::max<std::size_t>(1U, InSkeleton.Joints.size()))};
+            for (float& weight : jointWeights)
+            {
+                weight = uniform;
+            }
+        }
+
         for (std::size_t clipIndex{0U}; clipIndex < InClips.size(); ++clipIndex)
         {
             const ClipData& clip{InClips[clipIndex]};
@@ -1063,9 +1228,20 @@ namespace Cbl::Anim
                 MotionFrame Frame;
                 std::array<Vec3, MaxFeet> FootAbsolute{};
                 std::array<Vec3, MaxFeet> FootLocal{};
+                /** 鞋底球部/跟部（模型空间，含根位移）；接触点取其中更低的一个。 */
+                std::array<Vec3, MaxFeet> ToePoint{};
+                std::array<Vec3, MaxFeet> HeelPoint{};
+                /** 踝位置与朝向；用于求脚刚体角速度，避免把“接触点位置漂移”当材料点速度。 */
+                std::array<Vec3, MaxFeet> AnklePoint{};
+                std::array<Quat, MaxFeet> AnkleRotation{};
                 Vec3 HipPosition{};
             };
 
+            std::array<FootSoleFrame, MaxFeet> soleFrames{};
+            for (std::uint32_t foot{0U}; (foot < InSkeleton.Feet.size()) && (foot < MaxFeet); ++foot)
+            {
+                soleFrames[foot] = ComputeFootSoleFrame(InSkeleton, InSkeleton.Feet[foot]);
+            }
             std::vector<TempFrame> tempFrames;
             tempFrames.reserve(targetCount);
             float previousYaw{0.0F};
@@ -1132,8 +1308,26 @@ namespace Cbl::Anim
                     static_cast<std::uint32_t>(std::min<std::size_t>(InSkeleton.Feet.size(), MaxFeet));
                 for (std::uint32_t foot{0U}; foot < temp.Frame.FootCount; ++foot)
                 {
-                    temp.FootAbsolute[foot] = FootReference(pose, InSkeleton.Feet[foot]);
+                    const FootDefinition& definition{InSkeleton.Feet[foot]};
+                    temp.FootAbsolute[foot] = FootReference(pose, definition);
                     temp.Frame.Feet[foot].PositionLocal = temp.FootAbsolute[foot];
+                    if (soleFrames[foot].Valid && (definition.Ankle >= 0) &&
+                        (static_cast<std::size_t>(definition.Ankle) < pose.Global.size()))
+                    {
+                        const Vec3 ankle{pose.JointPosition(definition.Ankle)};
+                        const Quat rotation{pose.Global[static_cast<std::size_t>(definition.Ankle)].Rotation};
+                        temp.AnklePoint[foot] = ankle;
+                        temp.AnkleRotation[foot] = rotation;
+                        temp.ToePoint[foot] = ankle + Rotate(rotation, soleFrames[foot].ToeLocal);
+                        temp.HeelPoint[foot] = ankle + Rotate(rotation, soleFrames[foot].HeelLocal);
+                    }
+                    else
+                    {
+                        temp.AnklePoint[foot] = temp.FootAbsolute[foot];
+                        temp.AnkleRotation[foot] = Quat{};
+                        temp.ToePoint[foot] = temp.FootAbsolute[foot];
+                        temp.HeelPoint[foot] = temp.FootAbsolute[foot];
+                    }
                 }
 
                 tempFrames.push_back(temp);
@@ -1146,29 +1340,76 @@ namespace Cbl::Anim
                 clipFrames.push_back(temp.Frame);
             }
 
+            // 先算脚相位与伪支撑清理，再测速度：腾空步态要用支撑相数据。
+            ComputeFootPhases(InSkeleton, InOptions, clipFrames, targetDelta);
+
+            if (!extract)
+            {
+                const Vec3 intended{Normalize(clip.InPlaceDirection, Vec3{0.0F, 0.0F, 1.0F})};
+                for (std::uint32_t foot{0U}; foot < clipFrames.front().FootCount; ++foot)
+                {
+                    std::uint32_t runStart{0U};
+                    bool active{false};
+                    const auto evaluateRun = [&](std::uint32_t InFirst, std::uint32_t InLast) noexcept
+                    {
+                        const std::uint32_t count{InLast - InFirst + 1U};
+                        if (count == 0U)
+                        {
+                            return;
+                        }
+                        Vec3 sum{};
+                        for (std::uint32_t index{InFirst}; index <= InLast; ++index)
+                        {
+                            sum += clipFrames[index].Feet[foot].VelocityLocal;
+                        }
+                        const Vec3 average{sum / static_cast<float>(count)};
+                        if (((average.X * intended.X) + (average.Z * intended.Z)) > 0.0F)
+                        {
+                            for (std::uint32_t index{InFirst}; index <= InLast; ++index)
+                            {
+                                clipFrames[index].Feet[foot].Phase = FootPhase::Swing;
+                            }
+                        }
+                    };
+                    for (std::uint32_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
+                    {
+                        const bool support{clipFrames[frameIndex].Feet[foot].Phase == FootPhase::Support};
+                        if (support && !active)
+                        {
+                            active = true;
+                            runStart = frameIndex;
+                        }
+                        else if (!support && active)
+                        {
+                            evaluateRun(runStart, frameIndex - 1U);
+                            active = false;
+                        }
+                    }
+                    if (active)
+                    {
+                        evaluateRun(runStart, static_cast<std::uint32_t>(clipFrames.size() - 1U));
+                    }
+                }
+            }
+
             // Enter/Exit 是转场 one-shot，没有可距离匹配的行进速度：按 1× 播放。
-            // 若沿用步幅速度，停止收跑时 bodySpeed→0 会把 Exit 压到 0.2× 并停住。
             const bool sprintTransition{HasTag(clip.Tags, ClipTag::SprintEnter) ||
                                         HasTag(clip.Tags, ClipTag::SprintExit)};
             float authoredSpeed{sprintTransition ? 0.0F : clip.InPlaceSpeedMps};
             if (!extract && !sprintTransition)
             {
+                const Vec3 direction{Normalize(clip.InPlaceDirection, Vec3{0.0F, 0.0F, 1.0F})};
                 if (!(authoredSpeed > 0.0F))
                 {
-                    authoredSpeed = MeasureInPlaceSpeed(InSkeleton, clipFrames, targetDelta);
+                    authoredSpeed = MeasureInPlaceSpeed(InSkeleton, clipFrames, targetDelta, direction);
                 }
                 authoredSpeed = std::max(0.0F, authoredSpeed);
                 if (authoredSpeed < InOptions.InPlaceSpeedFloorMps)
                 {
                     authoredSpeed = 0.0F;
                 }
-                const Vec3 direction{Normalize(clip.InPlaceDirection, Vec3{0.0F, 0.0F, 1.0F})};
                 const Vec3 facing{Normalize(clip.InPlaceFacing, Vec3{0.0F, 0.0F, 1.0F})};
                 const float facingYaw{YawFromDirection(facing)};
-                // 原地片段的姿态根骨没有位移，脚特征必须表达为“相对模型原点”的位置。
-                // 这里曾把合成 RootDelta 累加到 RootPosition 再拿脚绝对位置去减，结果
-                // 每条原地 Walk 的脚特征在循环内被拉出 1.4 m 的斜坡；查询侧没有这个
-                // 合成根，脚位置/速度特征从第二帧起就与数据库错位。
                 for (std::size_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
                 {
                     MotionFrame& frame{clipFrames[frameIndex]};
@@ -1195,8 +1436,6 @@ namespace Cbl::Anim
                     frame.AuthoredSpeedMps = Length(Vec3{frame.RootDelta.X, 0.0F, frame.RootDelta.Z}) / targetDelta;
                 }
             }
-
-            ComputeFootPhases(InSkeleton, InOptions, clipFrames, targetDelta);
 
             for (std::size_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
             {
@@ -1293,56 +1532,6 @@ namespace Cbl::Anim
             // 被强制清零，front() 会让整条 RM 片段的 AuthoredSpeedMps 恒为 0，
             // distance matching 的播放率与 Coverage 的速度区间随之失效。
             info.AuthoredSpeedMps = MedianAuthoredSpeed(clipFrames);
-            // 预处理：支撑相速度与接触时长。Demo 只消费这些数值，不再逐帧从姿态反推。
-            std::vector<float> contactSpeeds{};
-            std::array<bool, MaxFeet> contactActive{};
-            std::array<std::uint32_t, MaxFeet> contactRunFrames{};
-            std::uint32_t contactRuns{0U};
-            double contactSecondsTotal{0.0};
-            for (const MotionFrame& frame : clipFrames)
-            {
-                for (std::uint32_t foot{0U}; foot < frame.FootCount; ++foot)
-                {
-                    const bool support{frame.Feet[foot].Phase == FootPhase::Support};
-                    if (support)
-                    {
-                        contactSpeeds.push_back(Length(frame.Feet[foot].VelocityLocal));
-                        if (!contactActive[foot])
-                        {
-                            contactActive[foot] = true;
-                            contactRunFrames[foot] = 0U;
-                        }
-                        ++contactRunFrames[foot];
-                    }
-                    else if (contactActive[foot])
-                    {
-                        contactActive[foot] = false;
-                        contactSecondsTotal +=
-                            static_cast<double>(contactRunFrames[foot]) / static_cast<double>(OutDatabase.FrameRate);
-                        ++contactRuns;
-                    }
-                }
-            }
-            for (std::uint32_t foot{0U}; foot < MaxFeet; ++foot)
-            {
-                if (contactActive[foot])
-                {
-                    contactSecondsTotal +=
-                        static_cast<double>(contactRunFrames[foot]) / static_cast<double>(OutDatabase.FrameRate);
-                    ++contactRuns;
-                }
-            }
-            if (!contactSpeeds.empty())
-            {
-                const std::size_t middle{contactSpeeds.size() / 2U};
-                std::nth_element(contactSpeeds.begin(), contactSpeeds.begin() + middle, contactSpeeds.end());
-                info.ContactSpeedMps = contactSpeeds[middle];
-                info.ContactImpulsePerKilogram = info.ContactSpeedMps;
-            }
-            if (contactRuns > 0U)
-            {
-                info.ContactSeconds = static_cast<float>(contactSecondsTotal / static_cast<double>(contactRuns));
-            }
             info.FirstFrame = static_cast<std::uint32_t>(OutDatabase.Frames.size());
             info.FrameCount = static_cast<std::uint32_t>(clipFrames.size());
 
@@ -1373,171 +1562,293 @@ namespace Cbl::Anim
             }
             OutDatabase.Coverage.push_back(coverage);
             const std::uint32_t contactClipIndex{static_cast<std::uint32_t>(OutDatabase.Clips.size())};
-            // 单次接触事件：锚点、释放点、时长、速度与单位质量冲量。按脚分别记录，
-            // 双支撑不会被平均掉。
-            std::array<bool, MaxFeet> eventActive{};
-            std::array<std::uint32_t, MaxFeet> eventFirst{};
-            std::array<std::uint32_t, MaxFeet> eventFrames{};
-            std::array<float, MaxFeet> eventSpeedSum{};
-            std::array<Vec3, MaxFeet> eventVelocitySum{};
-            std::array<Vec3, MaxFeet> eventAnchor{};
-            std::array<Vec3, MaxFeet> eventRelease{};
-            std::array<Vec3, MaxFeet> previousContactVelocity{};
-            std::array<Vec3, MaxFeet> contactBodyVelocity{};
-            std::array<std::uint32_t, MaxFeet> eventSampleStart{};
-            const auto finalizeContact = [&](std::uint32_t InFoot) noexcept
+            const std::size_t contactFrameStart{OutDatabase.ContactFrames.size()};
+            const std::uint32_t clipFootCount{
+                clipFrames.empty() ? 0U : std::min<std::uint32_t>(clipFrames.front().FootCount, MaxFeet)};
+            // 鞋底接触点：球部/跟部里当前更低的一个。脚掌滚动时接触点会从跟换到球，
+            // 用中点会把滚动本身读成滑移；用更低点才和显示层/滑移判据同一口径。
+            // 近似 COM：等权平均全部关节。资产没有逐骨骼质量/惯量，等权是当前
+            // 可用的最简近似；水平加速度给出接触净冲量 J/m = a_com·dt。
+            std::vector<Vec3> comLocal(clipFrames.size());
+            for (std::size_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
             {
-                const std::uint32_t total{eventFrames[InFoot]};
-                if ((total == 0U) || (eventSampleStart[InFoot] >= OutDatabase.ContactFrames.size()))
+                Pose pose{};
+                pose.Local = clipFrames[frameIndex].Local;
+                pose.ComputeGlobals(InSkeleton);
+                Vec3 sum{};
+                for (std::size_t jointIndex{0U}; jointIndex < pose.Global.size(); ++jointIndex)
                 {
-                    return;
+                    sum += pose.Global[jointIndex].Translation *
+                           ((jointIndex < jointWeights.size()) ? jointWeights[jointIndex] : 0.0F);
                 }
-                const float maxImpulse{9.81F * targetDelta};
-                Vec3 totalImpulse{};
-                std::uint32_t done{0U};
-                for (std::size_t index{eventSampleStart[InFoot]};
-                     (index < OutDatabase.ContactFrames.size()) && (done < total); ++index)
-                {
-                    ContactFrame& sample{OutDatabase.ContactFrames[index]};
-                    if (sample.Foot != InFoot)
-                    {
-                        continue;
-                    }
-                    ++done;
-                    const float length{Length(sample.ImpulsePerKilogramLocal)};
-                    if (length > maxImpulse)
-                    {
-                        sample.ImpulsePerKilogramLocal =
-                            sample.ImpulsePerKilogramLocal * (maxImpulse / length);
-                    }
-                    totalImpulse += sample.ImpulsePerKilogramLocal;
-                }
-                // 接触内归一化：每帧份额之和为 1，总冲量只在 Kernel 合并一次。
-                float weightSum{0.0F};
-                done = 0U;
-                for (std::size_t index{eventSampleStart[InFoot]};
-                     (index < OutDatabase.ContactFrames.size()) && (done < total); ++index)
-                {
-                    ContactFrame& sample{OutDatabase.ContactFrames[index]};
-                    if (sample.Foot != InFoot)
-                    {
-                        continue;
-                    }
-                    ++done;
-                    sample.WindupScale = static_cast<float>(done) / static_cast<float>(total);
-                    weightSum += sample.WindupScale;
-                }
-                done = 0U;
-                for (std::size_t index{eventSampleStart[InFoot]};
-                     (index < OutDatabase.ContactFrames.size()) && (done < total); ++index)
-                {
-                    ContactFrame& sample{OutDatabase.ContactFrames[index]};
-                    if (sample.Foot != InFoot)
-                    {
-                        continue;
-                    }
-                    ++done;
-                    const float weight{sample.WindupScale / std::max(weightSum, 1.0e-6F)};
-                    sample.WindupScale = weight;
-                    sample.ImpulsePerKilogramLocal = totalImpulse * weight;
-                }
-            };
-            for (std::uint32_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
+                const Vec3 com{sum};
+                const float yaw{YawFromDirection(Rotate(clipFrames[frameIndex].RootRotation, Vec3{0.0F, 0.0F, 1.0F}))};
+                comLocal[frameIndex] = Rotate(FromAxisAngle(UpAxis, -yaw), com - clipFrames[frameIndex].RootPosition);
+            }
+            std::vector<Vec3> comVelocity(clipFrames.size());
+            std::vector<Vec3> comAcceleration(clipFrames.size());
+            for (std::size_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
             {
-                const MotionFrame& frame{clipFrames[frameIndex]};
-                for (std::uint32_t foot{0U}; foot < frame.FootCount; ++foot)
+                const std::size_t previous{(frameIndex > 0U) ? (frameIndex - 1U) : frameIndex};
+                const std::size_t next{(frameIndex + 1U < clipFrames.size()) ? (frameIndex + 1U) : frameIndex};
+                const float span{targetDelta * static_cast<float>(next - previous)};
+                comVelocity[frameIndex] = (span > 1.0e-6F) ? ((comLocal[next] - comLocal[previous]) / span) : Vec3{};
+            }
+            for (std::size_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
+            {
+                const std::size_t previous{(frameIndex > 0U) ? (frameIndex - 1U) : frameIndex};
+                const std::size_t next{(frameIndex + 1U < clipFrames.size()) ? (frameIndex + 1U) : frameIndex};
+                const float span{targetDelta * static_cast<float>(next - previous)};
+                const Vec3 acceleration{(span > 1.0e-6F) ? ((comVelocity[next] - comVelocity[previous]) / span)
+                                                         : Vec3{}};
+                comAcceleration[frameIndex] = Vec3{acceleration.X, 0.0F, acceleration.Z};
+            }
+
+            std::array<std::vector<Vec3>, MaxFeet> toeModel{};
+            std::array<std::vector<Vec3>, MaxFeet> heelModel{};
+            std::array<std::vector<Vec3>, MaxFeet> pointModel{};
+            std::array<std::vector<Vec3>, MaxFeet> pointVelocity{};
+            std::array<std::vector<Vec3>, MaxFeet> ankleVelocityTrack{};
+            std::vector<float> clipContactSpeeds{};
+            std::vector<float> clipContactSeconds{};
+            std::vector<float> clipContactImpulses{};
+            for (std::uint32_t foot{0U}; foot < clipFootCount; ++foot)
+            {
+                toeModel[foot].reserve(clipFrames.size());
+                heelModel[foot].reserve(clipFrames.size());
+                pointModel[foot].resize(clipFrames.size());
+                pointVelocity[foot].resize(clipFrames.size());
+                std::vector<Vec3> ankleModel(clipFrames.size());
+                std::vector<Quat> ankleRotation(clipFrames.size());
+                for (std::size_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
                 {
-                    const bool support{frame.Feet[foot].Phase == FootPhase::Support};
-                    if (support)
+                    const TempFrame& temp{tempFrames[frameIndex]};
+                    const float yaw{YawFromDirection(Rotate(temp.Frame.RootRotation, Vec3{0.0F, 0.0F, 1.0F}))};
+                    const Quat inverseYaw{FromAxisAngle(UpAxis, -yaw)};
+                    ankleModel[frameIndex] = Rotate(inverseYaw, temp.AnklePoint[foot] - temp.Frame.RootPosition);
+                    ankleRotation[frameIndex] = inverseYaw * temp.AnkleRotation[foot];
+                    toeModel[foot].push_back(Rotate(inverseYaw, temp.ToePoint[foot] - temp.Frame.RootPosition));
+                    heelModel[foot].push_back(Rotate(inverseYaw, temp.HeelPoint[foot] - temp.Frame.RootPosition));
+                }
+                std::vector<Vec3> ankleVelocity(clipFrames.size());
+                std::vector<Vec3> angularVelocity(clipFrames.size());
+                const auto finiteDifference = [&](const std::vector<Vec3>& InTrack,
+                                                  std::size_t InIndex) noexcept -> Vec3
+                {
+                    const std::size_t previous{(InIndex > 0U) ? (InIndex - 1U) : InIndex};
+                    const std::size_t next{(InIndex + 1U < InTrack.size()) ? (InIndex + 1U) : InIndex};
+                    const float divisor{targetDelta * static_cast<float>(next - previous)};
+                    return (divisor > 1.0e-6F) ? ((InTrack[next] - InTrack[previous]) / divisor) : Vec3{};
+                };
+                for (std::size_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
+                {
+                    ankleVelocity[frameIndex] = finiteDifference(ankleModel, frameIndex);
+                    const std::size_t previous{(frameIndex > 0U) ? (frameIndex - 1U) : frameIndex};
+                    const std::size_t next{(frameIndex + 1U < clipFrames.size()) ? (frameIndex + 1U) : frameIndex};
+                    const float sampleSpan{targetDelta * static_cast<float>(next - previous)};
+                    Quat delta{ankleRotation[next] * Inverse(ankleRotation[previous])};
+                    if (delta.W < 0.0F)
                     {
-                        if (!eventActive[foot])
-                        {
-                            eventActive[foot] = true;
-                            eventFirst[foot] = frameIndex;
-                            eventFrames[foot] = 0U;
-                            eventSpeedSum[foot] = 0.0F;
-                            eventVelocitySum[foot] = Vec3{};
-                            eventAnchor[foot] = frame.Feet[foot].PositionLocal;
-                            previousContactVelocity[foot] = frame.Feet[foot].VelocityLocal;
-                            eventSampleStart[foot] = static_cast<std::uint32_t>(OutDatabase.ContactFrames.size());
-                        }
-                        ++eventFrames[foot];
-                        eventSpeedSum[foot] += Length(frame.Feet[foot].VelocityLocal);
-                        eventVelocitySum[foot] -= frame.Feet[foot].VelocityLocal;
-                        eventRelease[foot] = frame.Feet[foot].PositionLocal;
+                        delta = Quat{-delta.X, -delta.Y, -delta.Z, -delta.W};
+                    }
+                    const Vec3 vectorPart{delta.X, delta.Y, delta.Z};
+                    const float vectorLength{Length(vectorPart)};
+                    if ((sampleSpan > 1.0e-6F) && (vectorLength > 1.0e-6F))
+                    {
+                        const float angle{2.0F * std::acos(std::clamp(delta.W, -1.0F, 1.0F))};
+                        angularVelocity[frameIndex] = vectorPart * (angle / (vectorLength * sampleSpan));
+                    }
+                }
+                std::vector<Vec3> toeVelocity(clipFrames.size());
+                std::vector<Vec3> heelVelocity(clipFrames.size());
+                for (std::size_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
+                {
+                    // 接触点的**材料点**速度 = 踝线速度 + ω × r。直接对“最低点”
+                    // 做差分会把接触点在鞋底上的移动也算进去，Jog 会读出 5–7 m/s；
+                    // 正确值应约为 3.4 m/s，身体不需要跟到 5.9。
+                    toeVelocity[frameIndex] =
+                        ankleVelocity[frameIndex] +
+                        Cross(angularVelocity[frameIndex], toeModel[foot][frameIndex] - ankleModel[frameIndex]);
+                    heelVelocity[frameIndex] =
+                        ankleVelocity[frameIndex] +
+                        Cross(angularVelocity[frameIndex], heelModel[foot][frameIndex] - ankleModel[frameIndex]);
+                    const bool toeLower{toeModel[foot][frameIndex].Y <= heelModel[foot][frameIndex].Y};
+                    pointModel[foot][frameIndex] = toeLower ? toeModel[foot][frameIndex] : heelModel[foot][frameIndex];
+                    pointVelocity[foot][frameIndex] = toeLower ? toeVelocity[frameIndex] : heelVelocity[frameIndex];
+                }
+                ankleVelocityTrack[foot] = ankleVelocity;
+            }
+
+            // 一次接触 = 连续 Support 帧。逐帧记录“脚不动时身体应有的速度”与相对动画
+            // 根速度的差额；前摇按实际接触帧数归一化，不再使用配置的固定蓄力时间。
+            for (std::uint32_t foot{0U}; foot < clipFootCount; ++foot)
+            {
+                bool active{false};
+                std::uint32_t first{0U};
+                const auto appendRun = [&](std::uint32_t InFirst, std::uint32_t InLast) noexcept
+                {
+                    const std::uint32_t count{InLast - InFirst + 1U};
+                    if (count == 0U)
+                    {
+                        return;
+                    }
+                    const float duration{static_cast<float>(count) / OutDatabase.FrameRate};
+                    const std::size_t sampleStart{OutDatabase.ContactFrames.size()};
+                    Vec3 rootSum{};
+                    for (std::uint32_t index{InFirst}; index <= InLast; ++index)
+                    {
+                        const MotionFrame& frame{clipFrames[index]};
+                        const float yaw{YawFromDirection(Rotate(frame.RootRotation, Vec3{0.0F, 0.0F, 1.0F}))};
+                        const Quat inverseYaw{FromAxisAngle(UpAxis, -yaw)};
+                        Vec3 contactVelocity{pointVelocity[foot][index].X, 0.0F, pointVelocity[foot][index].Z};
+                        // 身体推进取**踝/腿根**的线速度，不是鞋底材料点速度。脚掌滚动时
+                        // 趾/跟点可以到 6–7 m/s，踝只有约 3.4 m/s；把点速当身体速度会
+                        // 把身体推快，再靠刹车拉回。
+                        const Vec3 ankleVelocity{
+                            ankleVelocityTrack[foot][index].X, 0.0F, ankleVelocityTrack[foot][index].Z};
+                        // 原地片段里踝在模型空间向后走；身体前进方向取其反。
+                        const Vec3 bodyVelocity{-ankleVelocity.X, 0.0F, -ankleVelocity.Z};
+                        const Vec3 animatedLocal{Rotate(inverseYaw, frame.RootDelta / targetDelta)};
+                        const Vec3 animatedBodyVelocity{animatedLocal.X, 0.0F, animatedLocal.Z};
                         ContactFrame sample{};
                         sample.ClipIndex = contactClipIndex;
                         sample.Foot = foot;
-                        sample.Frame = frameIndex;
-                        sample.AnchorLocal = eventAnchor[foot];
-                        sample.FootVelocityLocal = frame.Feet[foot].VelocityLocal;
-                        sample.BodyVelocityLocal =
-                            Vec3{-frame.Feet[foot].VelocityLocal.X, -frame.Feet[foot].VelocityLocal.Y,
-                                 -frame.Feet[foot].VelocityLocal.Z};
-                        // 动画本身的身体速度：RM 用 root 位移；原地片段用
-                        // 方向 × authored speed。冲量 = 无滑移目标 - 动画身体速度。
-                        Vec3 animatedBodyVelocity{frame.RootDelta.X / targetDelta,
-                                                  frame.RootDelta.Y / targetDelta,
-                                                  frame.RootDelta.Z / targetDelta};
-                        if (Length(animatedBodyVelocity) < 1.0e-4F)
+                        sample.Frame = index;
+                        sample.AnchorLocal = pointModel[foot][index];
+                        sample.FootVelocityLocal = contactVelocity;
+                        sample.BodyVelocityLocal = bodyVelocity;
+                        std::uint32_t supportCount{0U};
+                        for (std::uint32_t other{0U}; other < frame.FootCount; ++other)
                         {
-                            const Vec3 moveDirection{
-                                Normalize(clip.InPlaceDirection, Vec3{0.0F, 0.0F, 1.0F})};
-                            animatedBodyVelocity = moveDirection * frame.AuthoredSpeedMps;
+                            supportCount += (frame.Feet[other].Phase == FootPhase::Support) ? 1U : 0U;
                         }
-                        if (eventFrames[foot] == 1U)
-                        {
-                            contactBodyVelocity[foot] = animatedBodyVelocity;
-                        }
-                        sample.ImpulsePerKilogramLocal =
-                            sample.BodyVelocityLocal - contactBodyVelocity[foot];
-                        // 离线积分：这一帧冲量施加后，身体速度就是无滑移目标；
-                        // 下一帧的冲量只补脚速继续变化的部分。
-                        contactBodyVelocity[foot] += sample.ImpulsePerKilogramLocal;
-                        previousContactVelocity[foot] = frame.Feet[foot].VelocityLocal;
+                        const float contactShare{1.0F / static_cast<float>(std::max(1U, supportCount))};
+                        sample.ImpulsePerKilogramLocal = comAcceleration[index] * (targetDelta * contactShare);
+                        sample.WindupScale = static_cast<float>(index - InFirst + 1U) / static_cast<float>(count);
+                        sample.ContactSeconds = duration;
                         OutDatabase.ContactFrames.push_back(sample);
+                        rootSum += animatedBodyVelocity;
                     }
-                    else if (eventActive[foot] && (eventFrames[foot] > 0U))
+                    // 接触首/末帧可能还带着摆动相的高速滚动（支撑标注有两帧迟滞），
+                    // 单帧 8 m/s 的步速不是可执行的腿冲量。以本次接触的中位速度为基准
+                    // 限幅；正常步态的中位速度就是 authored 步速，不受影响。
+                    std::vector<float> speeds{};
+                    speeds.reserve(count);
+                    for (std::size_t index{sampleStart}; index < OutDatabase.ContactFrames.size(); ++index)
                     {
-                        finalizeContact(foot);
-                        ContactEvent event{};
-                        event.ClipIndex = contactClipIndex;
-                        event.Foot = foot;
-                        event.FirstFrame = eventFirst[foot];
-                        event.FrameCount = eventFrames[foot];
-                        event.AnchorLocal = eventAnchor[foot];
-                        event.ReleaseLocal = eventRelease[foot];
-                        event.SpeedMps = eventSpeedSum[foot] / static_cast<float>(eventFrames[foot]);
-                        event.BodyVelocityLocal =
-                            eventVelocitySum[foot] / static_cast<float>(eventFrames[foot]);
-                        event.DurationSeconds =
-                            static_cast<float>(eventFrames[foot]) / static_cast<float>(OutDatabase.FrameRate);
-                        event.ImpulsePerKilogram = event.SpeedMps;
-                        OutDatabase.Contacts.push_back(event);
-                        eventActive[foot] = false;
+                        speeds.push_back(Length(OutDatabase.ContactFrames[index].BodyVelocityLocal));
                     }
+                    const std::size_t middle{speeds.size() / 2U};
+                    std::nth_element(
+                        speeds.begin(), speeds.begin() + static_cast<std::ptrdiff_t>(middle), speeds.end());
+                    const float maxBodySpeed{std::max(0.35F, speeds[middle] * 2.0F)};
+                    Vec3 impulseSum{};
+                    for (std::size_t index{sampleStart}; index < OutDatabase.ContactFrames.size(); ++index)
+                    {
+                        ContactFrame& sample{OutDatabase.ContactFrames[index]};
+                        const float bodySpeed{Length(sample.BodyVelocityLocal)};
+                        if (bodySpeed > maxBodySpeed)
+                        {
+                            const float scale{maxBodySpeed / bodySpeed};
+                            sample.BodyVelocityLocal = sample.BodyVelocityLocal * scale;
+                            sample.ImpulsePerKilogramLocal = sample.ImpulsePerKilogramLocal * scale;
+                        }
+                        impulseSum += sample.ImpulsePerKilogramLocal;
+                    }
+                    ContactEvent event{};
+                    event.ClipIndex = contactClipIndex;
+                    event.Foot = foot;
+                    event.FirstFrame = InFirst;
+                    event.FrameCount = count;
+                    event.AnchorLocal = pointModel[foot][InFirst];
+                    event.ReleaseLocal = pointModel[foot][InLast];
+                    event.DurationSeconds = duration;
+                    // 事件平均速度取**动画根速度**（身体平移）；ContactFrame 里
+                    // 另存踝线速度与鞋底材料点速度，分别服务腿根/脚掌约束。
+                    event.BodyVelocityLocal = rootSum / static_cast<float>(count);
+                    event.ImpulsePerKilogramLocal = impulseSum;
+                    event.ImpulsePerKilogram = Length(impulseSum);
+                    clipContactSpeeds.push_back(event.SpeedMps);
+                    clipContactSeconds.push_back(event.DurationSeconds);
+                    clipContactImpulses.push_back(event.ImpulsePerKilogram);
+                    OutDatabase.Contacts.push_back(event);
+                };
+                for (std::uint32_t frameIndex{0U}; frameIndex < clipFrames.size(); ++frameIndex)
+                {
+                    const bool support{clipFrames[frameIndex].Feet[foot].Phase == FootPhase::Support};
+                    if (support && !active)
+                    {
+                        active = true;
+                        first = frameIndex;
+                    }
+                    else if (!support && active)
+                    {
+                        appendRun(first, frameIndex - 1U);
+                        active = false;
+                    }
+                }
+                if (active)
+                {
+                    appendRun(first, static_cast<std::uint32_t>(clipFrames.size() - 1U));
                 }
             }
-            for (std::uint32_t foot{0U}; foot < MaxFeet; ++foot)
+            if (clip.Looping && (OutDatabase.ContactFrames.size() > contactFrameStart))
             {
-                if (!eventActive[foot] || (eventFrames[foot] == 0U))
+                Vec3 sum{};
+                for (std::size_t index{contactFrameStart}; index < OutDatabase.ContactFrames.size(); ++index)
                 {
-                    continue;
+                    sum += OutDatabase.ContactFrames[index].ImpulsePerKilogramLocal;
                 }
-                finalizeContact(foot);
-                ContactEvent event{};
-                event.ClipIndex = contactClipIndex;
-                event.Foot = foot;
-                event.FirstFrame = eventFirst[foot];
-                event.FrameCount = eventFrames[foot];
-                event.AnchorLocal = eventAnchor[foot];
-                event.ReleaseLocal = eventRelease[foot];
-                event.SpeedMps = eventSpeedSum[foot] / static_cast<float>(eventFrames[foot]);
-                event.BodyVelocityLocal = eventVelocitySum[foot] / static_cast<float>(eventFrames[foot]);
-                event.DurationSeconds =
-                    static_cast<float>(eventFrames[foot]) / static_cast<float>(OutDatabase.FrameRate);
-                event.ImpulsePerKilogram = event.SpeedMps;
-                OutDatabase.Contacts.push_back(event);
+                const Vec3 mean{sum / static_cast<float>(OutDatabase.ContactFrames.size() - contactFrameStart)};
+                for (std::size_t index{contactFrameStart}; index < OutDatabase.ContactFrames.size(); ++index)
+                {
+                    OutDatabase.ContactFrames[index].ImpulsePerKilogramLocal -= mean;
+                }
+                // 事件净冲量同步重算：循环的净冲量必须为零，否则身体会被缓慢刹停。
+                for (ContactEvent& event : OutDatabase.Contacts)
+                {
+                    if (event.ClipIndex != contactClipIndex)
+                    {
+                        continue;
+                    }
+                    Vec3 eventSum{};
+                    for (std::size_t index{contactFrameStart}; index < OutDatabase.ContactFrames.size(); ++index)
+                    {
+                        const ContactFrame& sample{OutDatabase.ContactFrames[index]};
+                        if ((sample.Foot == event.Foot) && (sample.Frame >= event.FirstFrame) &&
+                            (sample.Frame < (event.FirstFrame + event.FrameCount)))
+                        {
+                            eventSum += sample.ImpulsePerKilogramLocal;
+                        }
+                    }
+                    event.ImpulsePerKilogramLocal = eventSum;
+                    event.ImpulsePerKilogram = Length(eventSum);
+                }
+            }
+            if (!clipContactSpeeds.empty())
+            {
+                const std::size_t middle{clipContactSpeeds.size() / 2U};
+                std::nth_element(clipContactSpeeds.begin(),
+                                 clipContactSpeeds.begin() + static_cast<std::ptrdiff_t>(middle),
+                                 clipContactSpeeds.end());
+                info.ContactSpeedMps = clipContactSpeeds[middle];
+            }
+            if (!clipContactSeconds.empty())
+            {
+                double sum{0.0};
+                for (const float value : clipContactSeconds)
+                {
+                    sum += static_cast<double>(value);
+                }
+                info.ContactSeconds = static_cast<float>(sum / static_cast<double>(clipContactSeconds.size()));
+            }
+            if (!clipContactImpulses.empty())
+            {
+                const std::size_t middle{clipContactImpulses.size() / 2U};
+                std::nth_element(clipContactImpulses.begin(),
+                                 clipContactImpulses.begin() + static_cast<std::ptrdiff_t>(middle),
+                                 clipContactImpulses.end());
+                info.ContactImpulsePerKilogram = clipContactImpulses[middle];
             }
             OutDatabase.Clips.push_back(info);
             OutDatabase.Frames.insert(OutDatabase.Frames.end(), clipFrames.begin(), clipFrames.end());
@@ -1549,6 +1860,36 @@ namespace Cbl::Anim
             OutDatabase.Clear();
             return result;
         }
+
+        // 接触样本按 (片段, 足, 帧) 排序，运行时二分查表；事件按 (片段, 足, 首帧) 排序。
+        std::sort(OutDatabase.ContactFrames.begin(),
+                  OutDatabase.ContactFrames.end(),
+                  [](const ContactFrame& InA, const ContactFrame& InB) noexcept
+                  {
+                      if (InA.ClipIndex != InB.ClipIndex)
+                      {
+                          return InA.ClipIndex < InB.ClipIndex;
+                      }
+                      if (InA.Foot != InB.Foot)
+                      {
+                          return InA.Foot < InB.Foot;
+                      }
+                      return InA.Frame < InB.Frame;
+                  });
+        std::sort(OutDatabase.Contacts.begin(),
+                  OutDatabase.Contacts.end(),
+                  [](const ContactEvent& InA, const ContactEvent& InB) noexcept
+                  {
+                      if (InA.ClipIndex != InB.ClipIndex)
+                      {
+                          return InA.ClipIndex < InB.ClipIndex;
+                      }
+                      if (InA.Foot != InB.Foot)
+                      {
+                          return InA.Foot < InB.Foot;
+                      }
+                      return InA.FirstFrame < InB.FirstFrame;
+                  });
 
         OutDatabase.ComputeNormalization();
         OutDatabase.BuildSearchIndex();

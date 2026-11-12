@@ -23,6 +23,8 @@ namespace Cbl::Anim
 {
     inline constexpr std::int32_t InvalidJoint{-1};
 
+    class Skeleton;
+
     struct Joint
     {
         std::string Name;
@@ -57,6 +59,23 @@ namespace Cbl::Anim
         /** 单脚接触判定高度带，单位 m。 */
         float ContactHeight{0.03F};
     };
+
+    /**
+     * @brief 踝关节局部空间里的两个鞋底点：球部与跟部。
+     *
+     * 两个点都在绑定姿势的同一鞋底平面上，运行时随踝旋转。脚滑判据、接触点选择与
+     * 地面重基必须读同一对点；各自用关节位置加 @c SoleOffset 会得到一高一低的两个
+     * 伪接触点。
+     */
+    struct FootSoleFrame
+    {
+        bool Valid{false};
+        Vec3 ToeLocal{};
+        Vec3 HeelLocal{};
+    };
+
+    /** @return 该足的鞋底点（踝局部空间）；缺趾/跟骨时 @c Valid 为 false。 */
+    [[nodiscard]] FootSoleFrame ComputeFootSoleFrame(const Skeleton& InSkeleton, const FootDefinition& InFoot) noexcept;
 
     class Skeleton
     {

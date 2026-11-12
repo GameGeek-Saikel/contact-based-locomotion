@@ -12,14 +12,16 @@ Animation/ 是引擎无关的动画运行时。Demo 只负责把 glTF、Kernel �
 | Animation/Database.* | ClipData、MotionDatabase、DatabaseBuilder、AABB、.cblmm 读写 |
 | Animation/Search.* | 特征提取、代价、环境罚、AABB/BruteForce |
 | Animation/Pose.* | 姿态、PoseHistory、inertialization |
+| Animation/FootAnchor.* | 单脚世界锚定原语：渐入/渐出、换脚交叉淡化、可选重锚、两骨 IK；站立 pivot 与双支撑副脚共用 |
 | Animation/FootLock.* | 两骨解析 IK、Pending/Planted/Release/Swing |
-| Animation/GroundRebase.* | 先埋后抬、逐脚抬升、二次迭代 |
+| Animation/GroundRebase.* | 先埋后抬、逐脚抬升、二次迭代（支撑面来自查询） |
+| Animation/FootGrounding.* | 显示层接地：逐点支撑探针（宿主回调）→ 接触闩锁 → 显示根重基 → 逐脚竖直 IK；引擎无关，Demo 只装接场景查询 |
 | Animation/RootMotion.* | 根运动账本、distance matching 播放率 |
 | Animation/Runtime.* | 30 Hz 搜索 / 60 Hz 姿态、过渡、降级、LOD |
 | Animation/Trajectory.* | 宿主侧前向轨迹预测：限速积分 + 圆 vs AABB 截断/滑动 |
-| Bridge/MotionCoupling.* | MotionReport → Cbl::Kernel::Coupling::AnimGaitState |
+| Bridge/MotionCoupling.* | 内核 `MotionQuery` → `Anim::MotionQuery`；`Anim::MotionReport` → 内核 `MotionReport`；姿态修正写根骨；`Anim::MotionReport` → `AnimGaitState` |
 | Demo/Animation/MotionAdapter.* | glTF 骨架/片段采样、最终姿态写回 |
-| Test/Animation/ | 数据库、搜索、过渡、脚锁、重基、运行时测试 |
+| Test/Animation/ | 数据库、搜索、过渡、脚锁、重基、接地、运行时测试 |
 
 ## 坐标与空间
 
@@ -37,7 +39,7 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 1. 按 60 Hz 重采样。
 2. 自动判定真实根运动：只看根关节平移；否则用支撑相速度生成 Synthetic distance track。
 3. 足接触标注：最低带 + 垂直速度 + 2 帧迟滞。
-   原地片段的 authoring 速度用 **2 × 平均足水平峰峰位移 / 周期**（与 `--measure-gait` 同口径）；支撑相逐样本速度会被 ball 骨滚动抬高，Sprint 实测 8.2 vs 步幅估计 3.66，因此不作为参考速度。
+   原地片段的 authoring 速度用 **2 × 平均足水平峰峰位移 / 周期**（与 Demo 的步幅测速同口径）；支撑相逐样本速度会被 ball 骨滚动抬高，Sprint 实测 8.2 vs 步幅估计 3.66，因此不作为参考速度。
 4. 计算 57 维特征：
    - 0–11 轨迹位置（0.2/0.4/0.6/0.8/1.0/1.2 s 局部 x,z）
    - 12–23 轨迹方向：角色**朝向**，不是位移方向；侧移/后退时两者不同
@@ -50,8 +52,29 @@ ClipData 是采样后的片段（局部 TRS 数组）。DatabaseBuilder：
 5. 统计 Mean/StdDev（带按特征组的 stddev 下限，防止小样本放大噪声）。
 6. 建 16/64 帧 AABB。
 7. 输出 Coverage（片段、速度区间、支撑/摆动帧数）与构建警告。
+8. 接触冲量预处理（v10，见下）。
 
-.cblmm 是小端二进制：magic/version/帧率/骨架/片段/帧/归一化/权重/覆盖率。当前版本 3：原地片段 authoring 速度改为步幅估计，旧 v2 文件不兼容。Load 时重建搜索索引；损坏文件返回 false，由 Demo 回落 legacy。当前没有写入内容校验和，版本/长度/有限值校验仍保留。UAL1_RM/UAL2_RM 的 Jog 根速度与原地步幅不一致；`--rm` 下由 Lab 把 Jog 帧速度改写为 2.8/0 并改走输入积分（见“根运动提取”）。Sprint 不再加载。
+### 接触冲量预处理（v10）
+
+每个 @c FootPhase::Support 连续段是一条 @c ContactEvent；逐帧存 @c ContactFrame。两者都在构建期算好，运行时不从姿态反推：
+
+| 量 | 定义 |
+|---|---|
+| 接触点 | 鞋底球部/跟部里**模型空间 Y 更低**的一个（脚掌滚动时切换） |
+| @c ContactFrame::FootVelocityLocal | 接触点**材料点**速度 = 踝线速度 + ω×r；含脚掌转动 |
+| @c ContactFrame::BodyVelocityLocal | **踝/腿根线速度**；身体平移基准，不是 @c -FootVelocityLocal |
+| @c ImpulsePerKilogramLocal | 踝线速度 - 动画根速度；补腿根相对身体的平移差 |
+| @c WindupScale | 本次接触已过帧数 / 总帧数；按**实际动画接触时间**归一化 |
+| @c ContactEvent::BodyVelocityLocal | 整段接触的**动画根速度平均**，身体推进基准 |
+| @c ContactEvent::ImpulsePerKilogram | 整段前馈冲量模长，用于诊断/标定 |
+
+Jog 实测：趾/跟材料点约 6.9 m/s、踝线速度约 3.5 m/s、根速度 2.81 m/s。三者不能混用；把趾点速度当身体速度会把身体推快。
+
+构建期限制首末帧滚动尖峰：单帧材料点速度超过本次接触中位速度 2 倍时按比例收住。样本按 (片段, 足, 片段内帧) 排序，@c MotionDatabase::FindContactFrame / @c FindContactEvent 二分/区间查表；@c ContactFrame::WindupScale 与 @c ContactSeconds 随 .cblmm v10 序列化。
+
+运行时 Run/Jog 非侧移的支撑速度已改读 @c ContactEvent 的平均根速度；Walk/侧移、转向与逐肢体冲量求解仍走旧的 @c MotionFrame::Feet[] 路径。@c ContactFrame 已具备“无滑移目标 + 实际接触时间前摇”的数据契约。原型（接触目标 + 漂移反馈）在八向平地实测锚点误差均值 0.1–2.8 cm，但 A/D 与奔跑侧向的推腿方向/速度匹配仍不稳定，回退为数据层先行。
+
+.cblmm 是小端二进制：magic/version/帧率/骨架/片段/帧/归一化/权重/覆盖率。当前版本 10：接触冲量预处理（v10）。v2/v3 旧文件不兼容。Load 时重建搜索索引；损坏文件返回 false，由 Demo 回落 legacy。当前没有写入内容校验和，版本/长度/有限值校验仍保留。UAL1_RM/UAL2_RM 的 Jog 根速度与原地步幅不一致；`--rm` 下由 Lab 把 Jog 帧速度改写为 2.8/0 并改走输入积分（见“根运动提取”）。Sprint 不再加载。
 
 ## 搜索
 
@@ -117,6 +140,14 @@ rollout 的记忆化是精确的：前瞻结果只取决于 `(horizon, 当前帧
 
 Animation Lab 的 `--rm` 打开该开关，并把 `StepMovement` 切到 `RootMotionDriven`：不再按输入速度积分位置，而是把 `Report.RootDelta` 加到角色位置后重做水平碰撞与地面吸附。
 
+报告同时给出 `DistanceDelta`（距离曲线本 tick 推进量）与质量标记 `RootMotionExtracted`：
+原地片段的根位移为 0，协同层用距离曲线对账（只含水平），提取根运动的片段用根位移对账。
+两者的选择在桥接层折成契约的 `MotionReport::DeltaSource`。
+根骨偏航以**绑定姿势**的根骨前向为基准（`Anim::RootBoneYawOffset`）：UAL 一类资产的绑定根骨
+朝 -Z，直接对模型 +Z 取夹角会得到恒定的 π，50° 判定永远为真。基准来自资产而不是硬编码轴，
+因此换骨架不需要改判定。
+
+
 奔跑是例外：UAL RM 的 Sprint 根速度约 8.25 m/s，但 Sprint 已不加载；Jog 的 RM 根速度与原地步幅也不一致。`--rm` 下 Lab 在数据库交给运行时之前把 Run/Jog 循环速度改写为 2.8（one-shot 为 0），并在 Run 阶段改回输入积分；姿势仍剥离水平根位移，Walk/Turn 继续消费 RM。
 
 ### Animation Lab 移动转向
@@ -155,9 +186,12 @@ UAL retarget 的 root 恒定 -90° X，pelvis net pitch 会让 Walk/Turn 整身�
 
 ### Animation Lab 站立 Turn 单脚 pivot
 
-`--pivot-lock` 默认关闭，仅作为实验项。当前原型按数据库 `FootPhase::Support` 在两只脚之间切换锚点，并每 0.4 s 把锚点贴回当前脚位；目标是避免整段转身锁死一只脚。实测换脚/重锚时仍会产生 18–26 m/s 的脚速尖峰和 0.3–0.4 m 的显示姿态关节步长，不能作为默认路径。
+`--pivot-lock` 默认关闭，仅作为实验项。它按数据库 `FootPhase::Support` 选脚，经 `Animation::FootAnchorLock`
+做世界锚点：锚定超过 0.4 s 按当前脚位重锚；换脚时旧锚点进入释放槽按 0.20 s 渐出、新锚点渐入（两套
+锚点交叉淡化已实现）。但换脚/重锚时仍有 18–26 m/s 的脚速尖峰和 0.3–0.4 m 的显示姿态关节步长：权重
+从 0 起，IK 仍会在第一 tick 就把脚拉向新锚点，软渐变消不掉位置跳变。因此仍是 A/B 项，不进默认路径。
 
-它只修改最终 `DisplayPose` / `JointMatrices`，不写 `MotionReport`、搜索或运行时状态；`--pivot-lock` 可开启做 A/B。正确做法需要旧/新支撑脚两套锚点交叉淡化，而不是直接换脚；当前原型尚未做到。
+它只修改最终 `DisplayPose` / `JointMatrices`，不写 `MotionReport`、搜索或运行时状态。
 
 ### ±180° 目标归一
 `StepFacing` 的 `targetDelta = remainder(desired + turnProgress)` 在半圈处可能返回 +π 或 -π。之前 180° 转身在 progress 约 20° 时，+π 与负 progress 异号，被误判成相机反向而取消 TurnActive；随后控制器以 8 rad/s 无动画补转，表现为踉跄。现在 `targetDelta` 接近 ±π 时用 `turnProgress` 的符号归一，再判断 opposite/passed。
@@ -224,7 +258,7 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 - 启动时采样 Idle / Walk / Run / Jog / Crouch / Jump / Roll / Swim 等片段，构建运行时 DB；Sprint 片段不再采样。当前搜索排除 Jump/Land/Roll/Swim/Crouch，避免 locomotion 查询误选非循环动作。Run 资产缺失时 Shift 使用 UAL 的 8 个 Jog 循环。
 - UAL1 只有前向 in-place 片段。方向补丁资产 `Demo/Assets/AIAnimationLibrary` 已移除，Demo 不再加载补充资产，缺失的 Walk 方向回退到运行时程序化生成。Back 为时间反转；StrafeL/R 保持躯干朝前，把每条腿的足参考绕髋旋转 ±90°，再用两骨 IK 放回同长度横向目标；TurnL/R 仍由 Idle root 在片段内旋转。运行时占位**不是动捕质量**，也不写出任何新资产。
 - 每条 Walk/Jog 片段的目标速度来自数据库构建时的自身足部行程测量：
-  Demo 的 `DirectionalSpeed` 按输入方向在八向速度表里插值（侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s），
+  Demo 的 `DirectionalSpeed` 按输入方向在八向速度表里插值（Walk 侧移 0.58、正向 1.07；Jog 正向 ≈5.5、后向 ≈4.7、侧移 ≈2.6/3.0 m/s；侧移/斜向以正向为上限），
   不再让所有方向共用 `MaxSpeedMps`。authored 速度按“2 × 足部峰峰值 / 周期”标定，支撑
   占空比大于 50% 的片段会被高估（前向 1.075 对 0.94、侧移 0.583 对 0.52），因此
   Walk 的 `PlaybackAlign` **对所有方向**启用（0.80–1.35、支撑脚平均速度、3/s 低通）；旧实现只在
@@ -233,7 +267,7 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
   推进片段，跳过 `bodySpeed / authoredSpeed`、`TimeScale` 与距离匹配钳位；Demo 对
   Jog/Run 片段（含 RunEnter/RunExit/SprintEnter/SprintExit）或 Sprint 意图填 `1.0`。
   因此加速、减速、制动、低牵引滑移只改变身体位移，不会让腿变慢/变快。身体速度仍是
-  Jog 的 2.81/1.43 m/s，但 authored 支撑脚行程与身体速度的差不再由播放率补偿；
+  Jog 的支撑相步速（正向 ≈5.5、侧移 ≈2.6/3.0 m/s），但 authored 支撑脚行程与身体速度的差不再由播放率补偿；
   `MotionReport::PlaybackScale` 用于探针确认实际速率为 1.000。
 - **侧移 Jog 目标速度**：`MotionFrame.Feet[].VelocityLocal` 已经保存逐脚模型空间速度。
   宿主在 `FillDirectionalSpeeds` 中对侧移片段取主发力脚（左移左腿、右移右腿）支撑相的
@@ -249,7 +283,7 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 - 环境代理来自 SceneCollision 的静态盒体（6 m 内，最多 8 个），查询/代价里参与 2D 椭圆与垂直范围罚。
 - 足骨到鞋底偏移从 Idle 片段的趾/跟最低点标定（UAL 约 6 cm）；没有这个偏移时地面重基会把根向下拉 7 cm，脚锁随后不可达。
 - 轨迹由当前速度 + 输入目标速度预测 0.2–1.2 s；集成模式的线性查询尚未接障碍截断，动画 Lab 使用共享预测器。
-- facing 由水平速度方向按最大 8 rad/s 平滑；`--strafe` 时锁定朝向。
+- facing 由水平速度方向按最大 8 rad/s 平滑；移动中跟控制帧，Run 的八向循环相对身体取方向权重，站立/原地转身才跟原始视角。
 - 只有**没有 WASD 输入**且速度 < 0.2 m/s 时，朝向误差 > 60° 才带 TurnLeft/TurnRight flag；移动输入一出现就取消 turn 片段并恢复普通搜索。移动中的转向由 8 rad/s 朝向跟随（orientation warp）完成，不播 Turn90/180。
 - 运行时最终 local pose 经 AnimationPlayer::ApplyLocalTransforms 写回；不再调用 legacy ApplyPoseReturn/ApplySubBodyIk。
 - HUD 显示 MM 状态、MM 片段、代价、支撑面/环境数、过渡权重、根偏移；`--trace-mm` 额外输出当前代价、评估帧数、脚锁相位/释放原因、质量标记。

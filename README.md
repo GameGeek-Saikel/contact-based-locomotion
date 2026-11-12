@@ -16,7 +16,7 @@ The default demo is the **fused** build: the Animation Lab presentation and Moti
 |---|---|---|
 | Kernel | Canonical state, authority, contact budget, friction, impulses, collide-and-slide | `Cbl/` |
 | Animation runtime | Motion Matching, inertialization, root motion, foot lock, ground rebase | `Animation/`; Demo adapter in `Demo/Animation` |
-| Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`, fixed tick, 1-tick latch | `Cbl/Core/Coupling` seed |
+| Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`, fixed tick, 1-tick latch | `Cbl/Core/Coupling` (contract + scheduler) |
 | Fused demo | Contact-gated displacement, terrain friction, per-foot probes, slip gate | `Demo/App/AnimationLab/Lab/LabKernel.*` |
 
 The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact budgets with friction cones, energy projection, replay hashing, a C ABI, and an LDF data format. The animation runtime is built around a 57-feature (39 base + 18 environment) Motion Matching database, deterministic AABB search, inertialized transitions, two-bone foot locking, and an embed-then-lift ground rebase. The reference host always runs Motion Matching. The coupling layer is specified as a contract, a scheduler, and a ledger.
@@ -67,6 +67,8 @@ Measured with `--contact-probe` (MSVC dev, 60 Hz): 0 active-impulse ticks withou
 
 Known limits: per-contact `J_k`/torque (spec §5.4b) is not implemented yet — the active impulse is still body-level, so push-leg turning does not emerge; Run/Jog is intentionally fixed at 1×, so the authored stance sweep and the 2.81 m/s body speed do not match at the foot; removing that residual requires asset retargeting, foot placement, or per-foot locking, not playback modulation.
 
+The database now precomputes the contact contract the solver needs (v10): each support run stores its lowest sole point, the foot material-point velocity (ankle linear + ω×r), the ankle line velocity, root-relative feedforward, and wind-up normalized by the actual contact duration. `MotionDatabase::FindContactFrame` / `FindContactEvent` expose them. The fused demo's Run/Jog stride now reads the preprocessed `ContactEvent` average root speed; Walk/strafe, turning, and the per-limb impulse solve still use `MotionFrame::Feet[]` and the velocity servo. A prototype that fed all targets into the impulse solve reduced flat-ground anchor drift to 0.1–2.8 cm mean but regressed side/back and Jog direction probes, so it is not the default path.
+
 ## Status
 
 | Area | State |
@@ -75,7 +77,7 @@ Known limits: per-contact `J_k`/torque (spec §5.4b) is not implemented yet — 
 | Kernel M1 host backend | Implemented in `Cbl/Host/Backend` |
 | Animation sampler | Implemented in `Demo/Animation/AnimationPlayer`; accepts external runtime poses |
 | Animation runtime | `Animation/` implemented: 57-feature MM, AABB, inertialization, foot lock, ground rebase, root ledger; the Demo always runs MM |
-| Coupling contract | Design complete; `AnimGaitState` + 1-tick latch seed implemented |
+| Coupling contract | Quantized `MotionQuery` / `MotionReport` / `MotionLedger` / `HeightRequest` and `CouplingScheduler` (latch, reconcile, mode hysteresis) implemented; Demo wiring is Stage C |
 | Fused demonstration | Default demo: kernel-owned force-driven displacement, surface table (μ_s/μ_k/ρ), §13.6 slip ratio |
 
 ## Platforms
@@ -179,7 +181,7 @@ Full documentation index: [Docs/README.md](Docs/README.md).
 | `Cbl/Core/Contacts` | Snapshots, probes, support, budgets, solving, slide |
 | `Cbl/Core/Locomotion` | Authority, input merge, intent, impulse profiles |
 | `Cbl/Core/Physics` | State, working state, medium, energy, integrators |
-| `Cbl/Core/Coupling` | Gait state, latch, pose-offset ledger |
+| `Cbl/Core/Coupling` | Contract, scheduler, gait state, latch, pose-offset ledger |
 | `Cbl/Math` | Quanta, quantisation, fixed-point arithmetic |
 | `Cbl/Abi` | Stable C ABI facade |
 | `Demo/` | Reference host: `Kit/` (shared window/render/scene, `CBLDemoKit`), `Animation/` (playback, motion adapter, foot-probe fit) + `Asset/`, `App/{AnimationLab,PhysicsLab}`; the Animation Lab owns the fused demo (`Lab/LabKernel`, `Lab/LabProbesContact`) |
@@ -191,7 +193,7 @@ Full documentation index: [Docs/README.md](Docs/README.md).
 ## Testing
 
 ~~~cmd
-Build\cbl.bat -Task test            # 590 tests
+Build\cbl.bat -Task test            # 54 CTest entries
 Build\cbl.bat -Task gate            # clang-cl strict warnings
 Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 baseline
 ~~~

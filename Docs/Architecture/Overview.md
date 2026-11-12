@@ -6,7 +6,7 @@
 |---|---|---|
 | Kernel | 规范化状态、权威、冲量、摩擦、接触、collide-and-slide | `Cbl/` |
 | Animation | Motion Matching、环境特征、长时程查询、过渡、根运动、脚锁、地面重基、姿态求值 | `Animation/`（已实现）；Demo 适配在 `Demo/Animation` |
-| Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`、固定 tick、1 tick 闩锁、降级 | `Cbl/Core/Coupling` 种子 |
+| Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`、固定 tick、1 tick 闩锁、降级 | `Cbl/Core/Coupling`（契约 + 调度） |
 
 ## 所有权
 
@@ -55,7 +55,7 @@ tick N
 | 动画采样器 | `Demo/Animation/AnimationPlayer`：采样、批处理、外部 local pose 写回 |
 | 动画运行时 | `Animation/`：57 维 MM、轨迹预测、AABB、inertialization、脚锁、地面重基、根账本；已接入 Demo |
 | 融合 Demo | 默认入口：内核力驱动位移 + 表面表（μ_s/μ_k/ρ）+ §13.6 滑移门禁（`Demo/App/AnimationLab/Lab/LabKernel.*`） |
-| Coupling | 种子：`AnimGaitState`、`CouplingLatch`、`PoseOffsetLedger` |
+| Coupling | 量化契约与调度已实现：`Contract.h`、`Scheduler.h`；`AnimGaitState`、`CouplingLatch`、`PoseOffsetLedger` |
 | 完整 Bridge | Stage C 实现 `MotionQuery` / `MotionReport` / `MotionLedger` |
 
 接口与数据流细节见 [Animation.md](Animation.md)、[Coupling.md](Coupling.md)、[FramePipeline.md](FramePipeline.md)。

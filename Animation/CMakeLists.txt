@@ -7,6 +7,8 @@
 
 add_library(CBLAnimation STATIC
     Database.cpp
+    FootAnchor.cpp
+    FootGrounding.cpp
     FootLock.cpp
     GroundRebase.cpp
     Pose.cpp

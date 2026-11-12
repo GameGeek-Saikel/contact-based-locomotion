@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -70,76 +71,19 @@ namespace Cbl::Demo::AnimationLab
                     }
                 }
             }
-            // 侧移 Jog 以主发力脚为准：左移左腿、右移右腿。两只脚交叉发力，
-            // 主发力脚踩实时副腿本来就悬空，目标速度应是主脚的支撑速度，而不是
-            // 平均步幅（平均步幅会对齐到较慢的拖后脚）。
-            for (const std::size_t index : {2U, 6U})
+            // 前跑是参考速度：侧移主脚的支撑速度可能高于前跑（实测右移 2.97 > 前跑 2.81），
+            // 参考实现不允许侧移/斜向跑得比前跑快，统一钳到正向 authored 速度。
+            const float forwardWalk{InOutConfig.WalkSpeeds[0U]};
+            const float forwardRun{InOutConfig.RunSpeeds[0U]};
+            for (std::size_t index{1U}; index < InOutConfig.WalkSpeeds.size(); ++index)
             {
-                const Anim::ClipData* sourceClip{nullptr};
-                for (const Anim::ClipData& clip : InApp.MotionAssets.Clips)
+                if (forwardWalk > 0.20F)
                 {
-                    if (clip.Name == DirectionalRunNames[index])
-                    {
-                        sourceClip = &clip;
-                        break;
-                    }
+                    InOutConfig.WalkSpeeds[index] = std::min(InOutConfig.WalkSpeeds[index], forwardWalk);
                 }
-                if (sourceClip == nullptr)
+                if (forwardRun > 0.20F)
                 {
-                    continue;
-                }
-                const Anim::Vec3 direction{sourceClip->InPlaceDirection};
-                const float directionLength{glm::length(glm::vec3{direction.X, 0.0F, direction.Z})};
-                if (directionLength < 0.5F)
-                {
-                    continue;
-                }
-                const char* footName{(direction.X > 0.0F) ? "left" : "right"};
-                std::uint32_t footIndex{0U};
-                for (std::uint32_t foot{0U}; foot < InApp.MotionAssets.Skeleton.Feet.size(); ++foot)
-                {
-                    if (InApp.MotionAssets.Skeleton.Feet[foot].Name.find(footName) != std::string::npos)
-                    {
-                        footIndex = foot;
-                        break;
-                    }
-                }
-                const Anim::ClipInfo* clipInfo{nullptr};
-                for (const Anim::ClipInfo& clip : database.Clips)
-                {
-                    if (clip.Name == DirectionalRunNames[index])
-                    {
-                        clipInfo = &clip;
-                        break;
-                    }
-                }
-                if (clipInfo == nullptr)
-                {
-                    continue;
-                }
-                std::vector<float> speeds;
-                const std::uint32_t first{clipInfo->FirstFrame};
-                const std::uint32_t last{
-                    std::min(first + clipInfo->FrameCount, static_cast<std::uint32_t>(database.Frames.size()))};
-                for (std::uint32_t frameIndex{first}; frameIndex < last; ++frameIndex)
-                {
-                    const Anim::MotionFrame& frame{database.Frames[frameIndex]};
-                    if ((footIndex < frame.FootCount) && (frame.Feet[footIndex].Phase == Anim::FootPhase::Support))
-                    {
-                        const Anim::Vec3 velocity{frame.Feet[footIndex].VelocityLocal};
-                        const float projected{std::fabs((velocity.X * direction.X) + (velocity.Z * direction.Z)) /
-                                              directionLength};
-                        if (projected > 0.10F)
-                        {
-                            speeds.push_back(projected);
-                        }
-                    }
-                }
-                if (!speeds.empty())
-                {
-                    std::sort(speeds.begin(), speeds.end());
-                    const float dominantSpeed{speeds[speeds.size() / 2U]};
-                    InOutConfig.RunSpeeds[index] = dominantSpeed;
+                    InOutConfig.RunSpeeds[index] = std::min(InOutConfig.RunSpeeds[index], forwardRun);
                 }
             }
         }
@@ -222,11 +166,25 @@ namespace Cbl::Demo::AnimationLab
         // 融合档打开脚锁：支撑脚钉在世界锚点上，位移与动画步幅的残差由两骨 IK 吸收，
         // 这是“脚不滑”的直接手段。纯动画子集仍关闭——快速换向时脚锁会把
         // 膝盖横向拉出，那条路径先保证腿型；脚锁的单元测试与引擎路径保留。
-        config.EnableFootLock = InApp.Settings.ContactLocomotion && InApp.Settings.FootLock;
+        // Enter 是一次性起跑：脚型从站立切到蹬地，foot-lock 会把支撑脚钉住、
+        // 让脚看起来被锁死；起跑相位不启用脚锁。
+        config.EnableFootLock = InApp.Settings.ContactLocomotion && InApp.Settings.FootLock &&
+                                (InApp.Movement.Sprint.Phase != LabSprintPhase::Enter);
         config.EnableRootLedger = false;
+        // Run/Sprint 的 Enter/Exit 是一次性蹬地/收跑片段，由冲刺状态机播放；
+        // 放进 MM 候选会在普通行走里被选中，造成脚够不着/夹紧。
         config.Search.ExcludedTags = Anim::ToMask(Anim::ClipTag::Jump) | Anim::ToMask(Anim::ClipTag::Land) |
                                      Anim::ToMask(Anim::ClipTag::Roll) | Anim::ToMask(Anim::ClipTag::Swim) |
                                      Anim::ToMask(Anim::ClipTag::Crouch);
+        // Enter/Exit 只在对应相位可被 MM 选中；否则一次性片段会污染循环。
+        if (InApp.Movement.Sprint.Phase != LabSprintPhase::Enter)
+        {
+            config.Search.ExcludedTags |= Anim::ToMask(Anim::ClipTag::RunEnter);
+        }
+        if (InApp.Movement.Sprint.Phase != LabSprintPhase::Exit)
+        {
+            config.Search.ExcludedTags |= Anim::ToMask(Anim::ClipTag::RunExit);
+        }
         config.Search.ImprovementThreshold = 0.82F;
         config.Search.IgnoreSurroundingFrames = 12U;
         // 冷却必须覆盖一次姿态过渡，否则 10 Hz 搜索会在 0.35 s 过渡内反复重开，
@@ -239,15 +197,7 @@ namespace Cbl::Demo::AnimationLab
 
     void ResetPivot(LabApp& InOutApp) noexcept
     {
-        InOutApp.PivotActive = false;
-        InOutApp.PivotFoot = -1;
-        InOutApp.PivotAnchorWorld = Anim::Vec3{};
-        InOutApp.PivotWeight = 0.0F;
-        InOutApp.PivotPlantedSeconds = 0.0F;
-        InOutApp.PivotPreviousActive = false;
-        InOutApp.PivotPreviousFoot = -1;
-        InOutApp.PivotPreviousAnchorWorld = Anim::Vec3{};
-        InOutApp.PivotPreviousWeight = 0.0F;
+        InOutApp.PivotLock.Reset();
     }
 
     [[nodiscard]] bool ConfigureContinuousLocomotion(LabApp& InOutApp, bool InEnabled, bool InVerbose)
@@ -359,12 +309,40 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.Movement.BlockStarted = false;
         InOutApp.Movement.BlockReleased = false;
         const float speed{glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+        const bool timedTiming{InOutApp.Settings.TraceTiming};
+        const std::chrono::steady_clock::time_point tickStart{std::chrono::steady_clock::now()};
         UpdateControlYaw(
             InOutApp.Movement, InCamera, InDeltaSeconds, InConfig, (hasMoveInput != 0U) || (speed >= 0.20F));
         StepMovement(InOutApp, InCollision, InKeys, InDeltaSeconds, InConfig);
+        if (timedTiming)
+        {
+            InOutApp.Timing.Movement += MicrosecondsSince(tickStart);
+        }
         if (InOutApp.MotionMatchingReady)
         {
             TickMotionMatching(InOutApp, InCollision, InCamera, InDeltaSeconds, InConfig);
         }
+        if (!timedTiming)
+        {
+            return;
+        }
+        InOutApp.Timing.Total += MicrosecondsSince(tickStart);
+        ++InOutApp.Timing.Ticks;
+        if (InOutApp.Timing.Ticks < 120U)
+        {
+            return;
+        }
+        const double inverse{1.0 / static_cast<double>(InOutApp.Timing.Ticks)};
+        std::printf("TIMING ticks=%u move=%.1fus query=%.1fus runtime=%.1fus pose=%.1fus ground=%.1fus "
+                    "contacts=%.1fus total=%.1fus\n",
+                    InOutApp.Timing.Ticks,
+                    InOutApp.Timing.Movement * inverse,
+                    InOutApp.Timing.Query * inverse,
+                    InOutApp.Timing.Runtime * inverse,
+                    InOutApp.Timing.Pose * inverse,
+                    InOutApp.Timing.Grounding * inverse,
+                    InOutApp.Timing.Contacts * inverse,
+                    InOutApp.Timing.Total * inverse);
+        InOutApp.Timing = LabTickTiming{};
     }
 }  // namespace Cbl::Demo::AnimationLab

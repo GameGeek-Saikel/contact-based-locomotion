@@ -15,7 +15,9 @@ add_library(CBLKernel STATIC
     Core/Contacts/Slide.cpp
     Core/Contacts/Solve.cpp
     Core/Contacts/Support.cpp
+    Core/Coupling/Contract.cpp
     Core/Coupling/Coupling.cpp
+    Core/Coupling/Scheduler.cpp
     Core/Data/Ldf.cpp
     Ecs/SystemContract.cpp
     Core/Locomotion/Authority.cpp

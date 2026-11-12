@@ -48,7 +48,8 @@
 - 课程地形单 tick 95–105 µs（A-1 预算 0.07–0.15 ms）。
 
 剩余：把 `MotionQuery` / `MotionReport` / `MotionLedger` 的完整契约接进这条回路（当前融合档
-用 Lab 内部状态与 1 tick 接触闩锁，协同桥仍是历史路径）。
+用 Lab 内部状态与 1 tick 接触闩锁，协同桥仍是历史路径）。契约与调度本体已在
+`Cbl/Core/Coupling` 落地（量化字段、闩锁、对账、模式迟滞、高度请求），差的是宿主接线。
 
 ## Stage C：Coupling 融合
 
@@ -78,8 +79,8 @@
 
 ## 当前实现顺序
 
-1. 扩展 `Cbl/Core/Coupling` 为 Contract / Scheduler。
-2. 定义 `MotionQuery` / `MotionReport` / `MotionLedger` 字段与容量。
+1. ~~扩展 `Cbl/Core/Coupling` 为 Contract / Scheduler。~~ 已完成：`Contract.h` + `Scheduler.h`。
+2. ~~定义 `MotionQuery` / `MotionReport` / `MotionLedger` 字段与容量。~~ 已完成，布局冻结并测试。
 3. Demo support table / telemetry 接入新契约。
 4. 姿态求值 60 Hz；搜索独立降频。
 5. 数据库构建 + MM 搜索 + inertialization。

@@ -140,8 +140,9 @@ A/B 证据（门禁不是空转）：
 ## 显示层接地（2026-11）
 
 UAL 只有平地 Walk，没有台阶/斜坡专用片段。默认显示姿态在 MM 之后经过一层显示层接地
-（`Demo/App/AnimationLab/Lab/LabFootGrounding.*`）。它只改最终显示姿态，不写查询、搜索、
-`MotionReport` 或运行时脚锁状态；平地、台阶与坡面走**同一条**路径。
+（算法在 `Animation/FootGrounding.*`，Demo 侧只用 `Lab/LabFootGrounding.*` 装接
+`SceneCollision` 探针）。它只改最终显示姿态，不写查询、搜索、`MotionReport` 或运行时
+脚锁状态；平地、台阶与坡面走**同一条**路径。
 
 旧实现（“抬高某一项再修穿透”）在楼梯上的实测：支撑相有 58% 的帧悬空 >2 cm、35% 的帧
 悬空 >5 cm，脚在每级踏面上方浮着；根在行走时恒为 0，不参与高度。原因是三处结构性缺陷：

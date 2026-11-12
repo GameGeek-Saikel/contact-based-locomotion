@@ -316,6 +316,16 @@ namespace Cbl::Host::Geometry
 
         RefTriangle Triangles[MaxGeometryTriangles]{};
 
+        /**
+         * @brief 逐三角形的世界 AABB（原始定标），与 @c Triangles 同步写入。
+         *
+         * 查询用它做一次粗筛；不预存时每次查询都要把三个端点换成米再取 min/max，
+         * 课程地形（64 个三角面 × 每 tick 数百次查询）里这一项是热路径上的主要常数成本。
+         */
+        KernelRaw3 TriangleMin[MaxGeometryTriangles]{};
+
+        KernelRaw3 TriangleMax[MaxGeometryTriangles]{};
+
         std::uint32_t MaterialCount{0U};
 
         /** 材质摩擦表，Q0.15；索引 = @c ContactCold::Material。 */

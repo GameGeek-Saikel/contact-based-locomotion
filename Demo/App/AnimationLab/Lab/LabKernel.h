@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <Animation/Skeleton.h>
 #include <Animation/Types.h>
 
 #include <Cbl/Core/Coupling/FootSlip.h>
@@ -62,6 +63,8 @@ namespace Cbl::Demo::AnimationLab
         bool SlipGovernor{false};
         /** 运行时脚锁是否参与滑移门禁（关闭时退回“已确认支撑”判据）。 */
         bool FootLock{false};
+        /** 用预处理 ContactFrame 的踝线速度做逐腿冲量；无身体速度上限。 */
+        bool ContactImpulseDrive{false};
         /** 角色质量，单位 kg。 */
         double MassKilograms{80.0};
         /** 角色高度，单位 m；与 \c LabMoveConfig::HeightMeters 同口径。 */
@@ -90,14 +93,6 @@ namespace Cbl::Demo::AnimationLab
         float ForceWindupSeconds{0.10F};
         /** 逐 tick 打印接触/牵引/滑移读数。 */
         bool TraceContact{false};
-        /**
-         * @brief 位移速度由支撑脚的实际步幅驱动，而不是输入意图。
-         *
-         * CBL §1/§9 的接触驱动位移：鞋底在模型空间向后走多少，身体就向前走多少；
-         * 没有支撑脚（腾空）时只保留惯性。默认开启（Run/Jog 非侧移）；Walk 与纯侧移
-         * 仍走各自的过渡路径。开启后 §13.6 的滑移分母与位移同源，支撑脚不会因为
-         * “身体按输入走、动画按片段走”而被拖出滑步。
-         */
         /** 实验：逐探针把 -FootModelVelocity 写入表面速度（默认关闭）。 */
         bool PerFootSurfaceVelocity{true};
         /** 支撑脚制动系数 μ_b；无推进/减速请求时按 μ_b·N 施加反向冲量。 */
@@ -149,6 +144,9 @@ namespace Cbl::Demo::AnimationLab
         /** 本帧落脚的显示鞋底世界锚点。 */
         bool HasAnchor{false};
         Anim::Vec3 AnchorWorld{};
+        /** 踝/腿根锚点：脚锁约束用它，避免把鞋底材料点的 ω×r 当成身体速度。 */
+        bool HasAnkleAnchor{false};
+        Anim::Vec3 AnkleAnchorWorld{};
         /** 显示鞋底相对锚点的水平漂移，单位 m。 */
         float DriftMeters{0.0F};
         /** 上一帧的锚点漂移，用来取**增量**滑移速度（累计漂移不是滑步）。 */
@@ -193,6 +191,10 @@ namespace Cbl::Demo::AnimationLab
         std::array<Math::Vec3, Anim::MaxFeet> FootModelPosition{};
         std::array<Math::Vec3, Anim::MaxFeet> FootModelVelocity{};
         std::array<std::uint8_t, Anim::MaxFeet> FootValid{};
+        /** 踝在模型空间的上一帧位置/速度；用于逐腿踝线速度接触目标。 */
+        std::array<Math::Vec3, Anim::MaxFeet> AnkleModelPosition{};
+        std::array<Math::Vec3, Anim::MaxFeet> AnkleModelVelocity{};
+        std::array<std::uint8_t, Anim::MaxFeet> AnkleValid{};
         /** 趾骨（ball）在模型空间的上一帧位置、速度与有效位；只用于诊断与滑移判据。 */
         std::array<Math::Vec3, Anim::MaxFeet> ToeModelPosition{};
         std::array<Math::Vec3, Anim::MaxFeet> ToeModelVelocity{};
@@ -222,6 +224,9 @@ namespace Cbl::Demo::AnimationLab
         };
         std::array<FootProbeBinding, 8> Bindings{};
         std::uint32_t BindingCount{0U};
+
+        /** 逐脚鞋底点（踝局部空间）；装配时算一次。 */
+        std::array<Anim::FootSoleFrame, Anim::MaxFeet> SoleFrames{};
 
         /** 逐脚接地读数（Demo 世界系）。 */
         std::array<LabFootContact, Anim::MaxFeet> Feet{};

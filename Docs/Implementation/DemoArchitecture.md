@@ -20,20 +20,39 @@ Motion Matching 运行时与 CBL 内核位移层装在同一条主循环里。�
 
 ```text
 tick N
-  1. InputCapture        输入采样、控制帧、冲刺阶段
+  1. InputCapture        键位/摇杆采样、相机参照系变换、键盘去抖（宿主 L0–L1）
+  1b. InputMerge         MergeInputSnapshot：径向死区、模长归一、量化一次完成 → 8 字节快照
+  1c. Intent             内核 MotionIntent：内核系单位方向 + 请求速率 + Sprint 按钮 + 时间戳
+  1d. Authority          Arbitrate(locomotion, brake)：优先级降序 / actId 升序，给出本 tick 速率上限
   2. Gait                意图步幅速度（独立积分，不读身体速度）
   3. Stance              上一 tick 的逐脚支撑相（内核接触 + 帧 Support 标注，1 tick 闩锁）
   4. Force               接触预算 → T/R/F_slip/F_body；净推进 a_body = F_body/m 封顶请求加速度
   5. Kernel.Step         接触预算、摩擦锥、能量投影、collide-and-slide
   6. Sync                内核状态 → LabMoveState（模型原点位置 + 水平速度）
   7. Animation           MotionQuery（内核支撑平面、意图速度）→ MM → 姿态（脚锁默认关）
-  8. FootGrounding       显示层坡面/台阶修正
-  9. ContactSample       逐脚支撑相、§13.6 滑移比、打滑/阻力比例
- 10. ProbeOffsets        显示姿态 → 下一 tick 的趾/跟探针偏移与表面速度
+  8. Coupling            下行查询 + 上行报告 → CouplingScheduler：闩锁、根残差、姿态偏移、高度请求
+  8b. Gait               MotionReport → §9.13 白名单快照（ProjectGaitState），单槽闩锁
+  9. PoseAdjust          账本姿态偏移写进显示姿态根（Blended，有界）；锚点失效时释放脚锁/pivot
+ 10. FootGrounding       显示层坡面/台阶修正
+ 11. ContactSample       逐脚支撑相、§13.6 滑移比、打滑/阻力比例
+ 12. ProbeOffsets        显示姿态 → 下一 tick 的趾/跟探针偏移与表面速度
 ```
 
 与 [FramePipeline](../Architecture/FramePipeline.md) 的规范顺序一致：内核先写状态，动画读
 同一 tick 的状态与上一 tick 的接触。把动画放在内核之前是旧 Demo 的历史顺序，融合档不再沿用。
+输入层按规范 §11 分层：采集、去抖与相机参照系变换是宿主职责（L0–L1），归并与量化交给内核
+`Locomotion::MergeInputSnapshot`（L4），意图用内核 `MotionIntent`（L2）。宿主只保留
+「是否请求移动 / 是否处于急停」这类内核意图没有的移动状态标志；请求速度由意图的
+`DesiredDir` × `DesiredSpeedMps` 给出，摇杆幅度折算进速率、方向保持单位向量。
+上行白名单快照（§9.13）是支撑相判据的唯一来源：内核接触确认 + 快照相位共同决定
+`Stance`，滑移统计、表面速度与推进门控都读它；求解层在下一 tick 的步进里读同一个槽位。
+权威层（规范 §10）在参考实现里有两个 act：`locomotion`（优先级 Normal，`VMax = 目标速率`）与
+`brake`（优先级 High，`VMax = 0`，只在 A↔D 这类非前后反向的急停保持段投入）。两个 act 的
+`LinearOwner = ActId`，因此并存；`Arbitrate` 的全序把 brake 排在前面，本 tick 的请求速率取
+全序最前授权的 `VMax`。W↔S 的前后反向是“按新方向发力”，不投 brake act。接触门控仍由接触
+预算逐通道负责，所以两个 act 都用 `GateKind::Always`。
+
+
 
 ## 位移层
 
@@ -57,13 +76,14 @@ tick N
 | 大角度换向 | 连续方向层目标差 ≥90° 时直接切目标并起 0.18–0.35 s inertialization（不扫过中间八向），过渡按 authored 1× 播放；45° 仍走 Catmull-Rom |
 | 腾空 | 主动冲量按当前接触预算的法向载荷门控；§13.6 只在有支撑脚的 tick 累计，跑步腾空不产生假滑移 |
 | 逐腿力 | 各接触点按 `N_k` 份额算 `T_k/R_k/F_body,k`，`LabFootContact.BodyForceNewtons` 输出每腿净推进；5.4b 通道冲量按同一份额施加在接触锚点 |
-| 目标速度 | 每个八向片段有自己的 `AuthoredSpeedMps`（由足部行程实测：侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；输入方向在速度表里插值得到本 tick 的目标速度，不再所有方向共用 1.1 m/s。Jog 仍是 2.8 m/s 的慢跑；支撑相接触点速度不作为身体目标，也不参与 Run/Jog 播放率 |
+| 目标速度 | 每个八向片段有自己的 `AuthoredSpeedMps`：Walk 用峰峰行程/周期（侧移 0.58、正向 1.07）；Run/Jog 有腾空相，用**支撑相鞋底速度中位数**（正向 ≈5.5、后向 ≈4.7、斜后 ≈3.6、侧移 ≈2.6/3.0 m/s）。输入方向在速度表里插值得到目标速度；侧移/斜向以正向为上限。零滑步要求支撑相身体速度等于鞋底后扫速度，峰峰公式对跑步会算成一半 |
 | 脚相位 | 连续方向层显示的是 4 条片段加权的姿态，`MotionReport` 的 `FootPhase` 也按同一组 Catmull-Rom 权重混合，不再沿用主帧；内核 Stance、§13.6 分母与播放率对齐因此看的是同一只脚 |
 | 播放率 | Walk：`bodySpeed / 本动作 GaitTarget`；连续方向层的主片段可能仍是 Walk_Fwd（authoring 1.07），宿主用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消。authored 速度按“2 × 峰峰值 / 周期”会被支撑占空比高估，`PlaybackAlign` 因此对所有 Walk 方向启用（0.80–1.35、支撑脚最大速度、3/s 低通）。**Run/Jog：`MotionQuery.PlaybackRateOverride = 1.0`**，运行时跳过距离匹配与 `TimeScale`，始终 1× authored；加速/减速/制动只改位移，不改动画节拍。检测依据是当前片段 Jog/Run/RunEnter/RunExit/SprintEnter/SprintExit 或 Sprint 意图 |
 | 表面速度 | 支撑相探针写**请求速度**（`RequestedVelocity`：含冲刺转向与加减速斜坡）；非支撑脚写身体速度（请求为 0 时写 0，让接触脚参与制动），因此脚还没踩实不会被传送带拖着走。跑步落地首帧也不会被静止地面刹停 |
 | 查询/轨迹 | 用**意图速度**（`DesiredVelocity`）而不是身体速度或请求速度：预测要看玩家想去哪；低牵引地面上 MM 不会退回 Idle。WASD 直接换向目标固定、速度方向按 `PredictionTurnRateRadPerSec` 有界收敛（已对齐时是直线）；按住方向 + 转视角按限幅后的角速度前推圆弧，避免快甩外推成回环 |
 | 脚锁 | 默认关闭；它把误差吸成腿拉伸（285 m/s²），不解决根因 |
 | 滑移门禁 | §13.6：代码累计位移 / 支撑脚动画行程，每秒 ±5%；承重脚世界滑移单列诊断 |
+| 协同对账 | 每 tick 把动画查询/报告经 `Bridge/MotionCoupling` 换成内核契约，`CouplingScheduler` 做 1 tick 闩锁与根残差对账：原地片段按**距离曲线**（只含水平）对账，RM 片段按根位移；姿态偏移写显示姿态根，`ReleaseFootLocks` 事件释放脚锁/pivot。`--trace-coupling` 打印同一份账本 |
 
 支撑读数：Lab 把 `SupportProbeRangeRaw` 设为 0，由内核接触直接提供支撑点、法线、
 材质与坡度判据（`Cbl/Host/Backend` 的 `MergeKernelSupportContact`）。这样每只脚只做
@@ -127,9 +147,9 @@ Demo/
 | `Lab/LabMovement.cpp` | 输入意图、位移权威分派（内核 / 输入积分）、出生点落地 |
 | `Lab/LabKernel.*` | 内核位移：世界装配、足部探针、接地门控、材质摩擦、滑移测量 |
 | `Lab/LabQuery.cpp` | `MotionQuery` 组装、内核支撑平面、轨迹预测、MM 逐 tick 推进 |
-| `Lab/LabAnimation.cpp` | 动画集解析、面向控制、pivot 软锁 |
+| `Lab/LabAnimation.cpp` | 动画集解析、面向控制；pivot 与双支撑副脚锚定只保留策略，锚点/渐变/IK 用 `Animation::FootAnchorLock`（同一原语） |
 | `Lab/LabTick.cpp` | 移动/动画配置、连续层装配、唯一 `TickLab()` 入口 |
-| `Lab/LabFootGrounding.*` | 显示层接地：坡面脚掌、显示根重基、逐脚两骨 IK |
+| `Lab/LabFootGrounding.*` | 接地适配：把 `SceneCollision` 竖直查询接进 `Animation/FootGrounding`；算法只有一份，Demo 不再自带实现 |
 | `Lab/LabProbes*.cpp` | 无窗口探针；统一 `bool(LabApp&, const Options&)` 签名 |
 | `Lab/LabProbesContact.cpp` | 融合位移门禁：接地门控、地形摩擦、脚滑 |
 | `Lab/LabRecording.cpp` | 流式 CSV、回放与自检 |

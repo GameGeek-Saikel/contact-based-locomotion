@@ -130,6 +130,21 @@ namespace Cbl::Anim
         return Normalize(Global[static_cast<std::size_t>(InJoint)].Rotation);
     }
 
+    float RootBoneYawOffset(const Pose& InPose, const Skeleton& InSkeleton) noexcept
+    {
+        const std::int32_t rootJoint{InSkeleton.RootJoint};
+        if ((rootJoint < 0) || (static_cast<std::size_t>(rootJoint) >= InPose.Global.size()))
+        {
+            return 0.0F;
+        }
+        const Vec3 forward{
+            Rotate(Normalize(InPose.Global[static_cast<std::size_t>(rootJoint)].Rotation), Vec3{0.0F, 0.0F, 1.0F})};
+        const Vec3 bindForward{Rotate(Normalize(InSkeleton.GetBindGlobal(rootJoint).Rotation), Vec3{0.0F, 0.0F, 1.0F})};
+        const float currentYaw{static_cast<float>(std::atan2(forward.X, forward.Z))};
+        const float bindYaw{static_cast<float>(std::atan2(bindForward.X, bindForward.Z))};
+        const float delta{currentYaw - bindYaw};
+        return static_cast<float>(std::atan2(std::sin(delta), std::cos(delta)));
+    }
     void SamplePose(const std::vector<Transform>& InFrom,
                     const std::vector<Transform>* InTo,
                     float InAlpha,

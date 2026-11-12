@@ -10,12 +10,14 @@ add_executable(CBLFrameworkTests
 )
 
 cbl_apply_host_settings(CBLFrameworkTests)
-cbl_link_googletest(CBLFrameworkTests)
+cbl_link_googletest(CBLFrameworkTests "framework")
 
 # 动画运行时测试：只依赖 CBL::Animation，不链接 SDL/glTF/渲染。
 if(TARGET CBL::Animation)
     add_executable(CBLAnimationTests
         Animation/AnimationTests.cpp
+        Animation/FootAnchorTest.cpp
+        Animation/FootGroundingTest.cpp
     )
     target_include_directories(CBLAnimationTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Fixtures")
     target_link_libraries(CBLAnimationTests PRIVATE CBL::Animation)
@@ -27,9 +29,7 @@ if(TARGET CBL::Animation)
     if(MSVC)
         target_compile_definitions(CBLAnimationTests PRIVATE _CRT_SECURE_NO_WARNINGS)
     endif()
-    cbl_link_googletest(CBLAnimationTests)
-    add_test(NAME CBLAnimationTests COMMAND CBLAnimationTests)
-    set_tests_properties(CBLAnimationTests PROPERTIES LABELS "animation")
+    cbl_link_googletest(CBLAnimationTests "animation")
 endif()
 
 # §5.2 D5 的配置期形式：内核测试目标（含其全部传递依赖）不得链接任何引擎 / 图形库。
@@ -94,6 +94,7 @@ if(CBL_BUILD_KERNEL)
         Consistency/ReplayTest.cpp
         Consistency/RollbackTest.cpp
         Consistency/TickRateMatrixTest.cpp
+        Coupling/CouplingContractTest.cpp
         Coupling/CouplingTest.cpp
         Data/LdfTest.cpp
         Demo/HostBackendTest.cpp
@@ -132,7 +133,7 @@ if(CBL_BUILD_KERNEL)
     endif()
     cbl_assert_no_engine_dependency(CBLKernelTests)
     cbl_apply_host_settings(CBLKernelTests)
-    cbl_link_googletest(CBLKernelTests)
+    cbl_link_googletest(CBLKernelTests "kernel")
 
     # M0 退出门槛验收套件（M0-B / B7）：搜索器攻击（§7.5 / S6）、§12.1 连跳三档与
     # 20/60/64/128 tps 一致性、§18 的其余条目与 §5.2 D1–D5。独立目标，既有 300 条不受影响。
@@ -145,7 +146,22 @@ if(CBL_BUILD_KERNEL)
     target_link_libraries(CBLAcceptanceTests PRIVATE CBL::TestFixtures)
     cbl_assert_no_engine_dependency(CBLAcceptanceTests)
     cbl_apply_host_settings(CBLAcceptanceTests)
-    cbl_link_googletest(CBLAcceptanceTests)
+    cbl_link_googletest(CBLAcceptanceTests "acceptance")
+
+    # 测试清单守卫：CTest 每目标只有一项，套件被删除/改名不会让构建或测试变红。
+    # 这里读各目标真实的 --gtest_list_tests 输出，要求关键门禁套件仍然存在。
+    add_test(NAME GtestSuites
+        COMMAND "${CMAKE_COMMAND}"
+            "-DCBL_GTEST_BINARIES=$<TARGET_FILE:CBLKernelTests>|$<TARGET_FILE:CBLAcceptanceTests>"
+            "-DCBL_REQUIRED_SUITES=InputMerge|ImpulseProfile|LocomotionPattern|ForcedMomentum|HostBackend|HostAdversarial|HostAnalytic|HostReplay|HostConvention|HostInvariant|CouplingContract|GoldenVector|BunnyHop|Robustness|SearcherAttack|SpecAcceptance"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/CMake/CheckGtestSuites.cmake"
+    )
+    set_tests_properties(GtestSuites PROPERTIES LABELS "kernel;constraints")
+
+    # 跨平台位一致性的外部证据：定点黄金向量单独成一个 CTest 项，三平台同名。
+    # 用例名是类型化套件：GoldenVector/FixedPoint（TYPED_TEST 的类型后缀进入套件名）。
+    add_test(NAME GoldenVectorFixedPoint COMMAND CBLKernelTests --gtest_filter=GoldenVector/FixedPoint.*)
+    set_tests_properties(GoldenVectorFixedPoint PROPERTIES LABELS "kernel;constraints")
 
     # C ABI 纯 C 编译单元烟雾测试：必须由 C 编译器编译，证明 CblAbi.h 是合法 C。
     #

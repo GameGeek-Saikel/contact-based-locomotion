@@ -662,6 +662,30 @@ namespace Cbl::Tests
 
     // 强制位移（击飞）通道按规范 §12.2 独立记账：既不要求授权，也不受功率预算约束。
     // 旧实现把它并进接触主动冲量，于是"没按移动键"（无授权）时被整条丢弃、有授权时被预算缩放。
+    // 零主动/零接触时，水平速度必须严格保留；否则演示层的任何"无冲量滑行"都会自行衰减。
+    TEST(HostBackend, ZeroImpulseInAirPreservesHorizontalVelocity)
+    {
+        const DemoGroundRegion region{MakeFlatRegion()};
+        const HostGeometry::ReferenceWorld world{BuildDemoHostWorld(&region, 1U)};
+        DemoHostCharacterConfig config{MakeDemoHostCharacterConfig(StandardMass)};
+        config.ProbeCount = 0U;
+        CanonicalStateSpec spec{};
+        spec.PositionZ = 10.0;
+        spec.Velocity.X = 1.0;
+        spec.MassKilograms = StandardMass;
+        DemoHostCharacter character{};
+        character.State = MakeCanonicalState(spec);
+        const DemoStepInput input{MakeStepInput(world, Physics::ImpulseVector{}, 1.0e9)};
+        for (std::uint32_t step = 0U; step < 10U; ++step)
+        {
+            (void)StepDemoHostCharacter(character, config, input);
+        }
+        const Physics::VelocityVector velocity{Physics::GetVelocity(character.State)};
+        // 位置/速度是定点量；10 步后只允许量化误差，不允许出现物理衰减。
+        EXPECT_NEAR(velocity.X, 1.0, 1.0e-3);
+        EXPECT_NEAR(velocity.Y, 0.0, 1.0e-3);
+    }
+
     TEST(HostBackend, ForcedImpulseIgnoresAuthorizationAndPowerBudget)
     {
         const DemoGroundRegion region{MakeFlatRegion(RawMeters(1000))};

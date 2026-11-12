@@ -42,6 +42,7 @@ list(APPEND CMAKE_MODULE_PATH "${CBL_BUILD_DIR}/CMake")
 option(CBL_WARNINGS_AS_ERRORS "把编译器警告视为错误（手册 8.8）" ON)
 option(CBL_DISABLE_EXCEPTIONS "在库目标上关闭 C++ 异常（手册 5.1）" ON)
 option(CBL_BUILD_TESTS "构建测试" ON)
+option(CBL_GTEST_PER_CASE "把每个 GoogleTest 用例注册成独立 CTest 项（默认每个测试目标一项）" OFF)
 option(CBL_BUILD_DEMO "构建 3D 测试场景 Demo" ON)
 option(CBL_CHECK_HEADER_SELF_CONTAINMENT
     "为每个头文件生成只包含它的探针源文件并编译（手册 2.2.1）" OFF)

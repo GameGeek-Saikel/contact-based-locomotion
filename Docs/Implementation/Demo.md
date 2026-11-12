@@ -49,9 +49,18 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
 | `--contact-probe` | 融合位移门禁：接地门控、地形摩擦 A/B、脚滑 |
 | `--no-contact-gating` | A/B：不按支撑相门控主动冲量（牵引预算仍然生效） |
 | `--no-material-friction` | A/B：材质 μ 统一为设计牵引，只保留几何 |
-| `--slip-governor` | A/B：打开防滑调速器（默认关闭，会把步幅本身压小） |
-| `--foot-lock` | A/B：打开运行时脚锁（默认关闭；接触驱动下 IK 只会拉腿） |
+| `--slip-governor` / `--no-slip-governor` | A/B：防滑调速器开关（默认关闭，会把步幅本身压小） |
+| `--foot-lock` / `--no-foot-lock` | A/B：运行时脚锁开关（默认关闭；接触驱动下 IK 只会拉腿） |
+| `--contact-impulse` | 实验：踝锚定脚锁约束冲量（不加速度上限） |
+| `--replay-visual` | 回放可视化：按记录逐帧重放姿态与相机 |
+| `--auto-turn` | 演示：相机固定在身体侧向 90°，观察 turn 片段 |
+| `--jog-backward-probe` | 探针：Jog 后退方向的片段选择与速度门禁 |
+| `--speed-slip-probe` | 探针：步幅速度与身体速度/脚滑一致性 |
+| `--help` | 打印全部选项 |
 | `--trace-contact` | 逐 tick 打印接触、牵引预算、请求/实际加速度、滑移与内核步耗时 |
+| `--trace-coupling` | 逐 tick 打印协同层对账：模式、根残差、姿态偏移、高度请求、事件位 |
+| `--trace-mm` | 逐 tick 打印 Motion Matching：片段/帧、代价、评估帧数、搜索耗时、过渡权重、双脚相位/脚锁/释放原因、质量标记、权威仲裁的 accepted/rejected/冲突位、连续方向混合角（`ba`） |
+| `--trace-timing` | 每 120 tick 打印分段耗时：移动（内核步）/查询/运行时/姿态/接地/接触/总计 |
 | `--scene flat\|full\|course` | 场景；交互默认 course，探针默认 flat |
 | `--spawn X,Z` | 出生点 |
 | `--rm` | 使用 RM 资产；融合档下位移仍由内核接管，RM 只影响片段与姿态 |
@@ -138,7 +147,7 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   `Idle_Loop` 从 215 tick 降到开头 17 tick，中段 Idle 区间消失。
 - **脚滑**：§13.6 的代码累计位移 / **支撑脚鞋底动画行程**，每秒 ±5%；Walk 正向前进实测 1.000、
   0 个窗口报警，八向探针 0.967–1.112。承重脚世界滑移均值 0.12 m/s（P95 0.80），
-  主要是脚掌滚动与 toe-off。Run/Jog 固定 1×（侧移主发力脚支撑相除外），`SPRINT_SLIP` 只作诊断：2.81 m/s 巡航下
+  主要是脚掌滚动与 toe-off。Run/Jog 固定 1×（侧移主发力脚支撑相除外），`SPRINT_SLIP` 只作诊断：≈5.5 m/s 巡航下
   authored 支撑脚行程大于身体速度，世界滑移约 2.9 m/s；这是“动画不随速度变慢”的代价，
   不再用播放率降速掩盖。运行时脚锁默认关闭：它把残差吸成腿拉伸（显示姿态加速度 285 m/s²），
   不解决根因。
@@ -146,10 +155,10 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   做 30 Hz 搜索与 60 Hz 姿态求值；查询轨迹 6 段 0.2–1.2 s，融合档用内核支撑平面。
   WASD 直接换向的目标固定，速度方向按 `PredictionTurnRateRadPerSec` 有界收敛（已对齐时仍是直线）；按住方向 + 转视角
   才按身体角速度把目标方向前推成圆弧。
-- **逐动作速度**：Walk/Jog 每条八向片段按自身足部行程测速（侧移 0.58、正向 1.07、Jog 正向 2.81 / 左向 1.43 m/s）；移动目标速度按输入方向在表里插值，侧移不再用正向 1.1 m/s。Jog 仍是慢跑，不把支撑脚扫过的速度当成身体速度。
+- **逐动作速度**：Walk 用峰峰行程/周期（侧移 0.58、正向 1.07 m/s）；Run/Jog 有腾空相，改用**支撑相鞋底速度的中位数**（Jog 正向 ≈5.5、后向 ≈4.7、斜后 ≈3.6、侧移 ≈2.6/3.0 m/s）。零滑步要求支撑相内身体速度等于鞋底后扫速度，峰峰行程会把跑步速度算成一半。
 - **播放率**：Walk 仍按 `bodySpeed / authored` 距离匹配，连续层主片段与目标方向不一致时用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消；`PlaybackAlign`（0.80–1.35、支撑脚接触速度、3/s 低通）吸收脚掌滚动残差。Walk 的播放率仍随实际速度收放。
   **Run/Jog 例外**：宿主在 `MotionQuery.PlaybackRateOverride = 1.0` 时，运行时直接按 authored 1× 推进片段，跳过距离匹配与 `TimeScale`。因此加速、减速、制动、低牵引滑动都不会让腿变慢/变快；身体速度只决定位移。检测依据是当前片段标签（Jog/Run/RunEnter/RunExit/SprintEnter/SprintExit）或 Sprint 意图，覆盖收跑/制动期仍播 Jog 的帧。
-  **侧移 Jog 目标速度**：左右动画是交叉发力，主发力脚（左移左腿、右移右腿）支撑时副腿悬空。`FillDirectionalSpeeds` 从每个侧移片段的 `MotionFrame.Feet[].VelocityLocal` 取主脚支撑相速度，写成侧移目标速度（`Jog_Left≈2.59`、`Jog_Right≈2.97 m/s`），动画仍按 authored 1× 播放；不对副腿做脚锁或重定时，避免接地抖动。`SPRINT_SIDE` 门禁主发力脚滑移均值 <0.40 / 峰值 <0.90 m/s。
+  **侧移 Jog 目标速度**：左右动画是交叉发力，主发力脚（左移左腿、右移右腿）支撑时副腿悬空。`FillDirectionalSpeeds` 从每个侧移片段的 `MotionFrame.Feet[].VelocityLocal` 取主脚支撑相速度，写成侧移目标速度（`Jog_Left≈2.59`、`Jog_Right≈2.97`，再统一钳到前跑 2.81 m/s，避免侧移跑得比前跑快），动画仍按 authored 1× 播放；不对副腿做脚锁或重定时，避免接地抖动。`SPRINT_SIDE` 门禁主发力脚滑移均值 <0.40 / 峰值 <0.90 m/s。
 - **奔跑收跑**：`SprintAccelerationMps2=10`、`SprintDecelerationMps2=18`，奔跑反向用 `SprintBrakeSeconds=0.05`（走路仍 0.10）。速度跌破 0.80 m/s 时暂时退回 Walk，恢复到 0.50 m/s 以上再进 Run；Run/Jog 前向/反向固定 1×，收跑只切换片段/速度，不再把播放率压到 0.2×。
 - **奔跑**：Shift+移动 是奔跑，UAL 的 8 个 Jog 循环手动绑定为 Run 并走连续 8 向混合；
   Run/Jog 起止片段存在就播放，UAL 没有则用循环 + 加速斜坡。Sprint 动画已从 Lab 的数据库

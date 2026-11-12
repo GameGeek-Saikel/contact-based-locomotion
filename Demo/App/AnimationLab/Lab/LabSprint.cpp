@@ -172,7 +172,7 @@ namespace Cbl::Demo::AnimationLab
             profile.GaitTag = Anim::ToMask(Anim::ClipTag::Run);
             profile.EnterTag = Anim::ToMask(Anim::ClipTag::RunEnter);
             profile.ExitTag = Anim::ToMask(Anim::ClipTag::RunExit);
-            profile.EnterMaxEntrySpeedMps = 1.5F;
+            profile.EnterMaxEntrySpeedMps = 0.5F;
         }
         else if (useJog)
         {
@@ -182,7 +182,7 @@ namespace Cbl::Demo::AnimationLab
             profile.GaitTag = Anim::ToMask(Anim::ClipTag::Jog);
             profile.EnterTag = Anim::ToMask(Anim::ClipTag::RunEnter);
             profile.ExitTag = Anim::ToMask(Anim::ClipTag::RunExit);
-            profile.EnterMaxEntrySpeedMps = 1.5F;
+            profile.EnterMaxEntrySpeedMps = 0.5F;
         }
 
         profile.Enabled = profile.LoopClip >= 0;
@@ -286,6 +286,14 @@ namespace Cbl::Demo::AnimationLab
             {
                 // Run/Jog 资产提供起跑片段时从 Walk 也能播；没有起跑片段时直接进 Loop。
                 const bool useOneShots{InConfig.UseSprintOneShots || InConfig.Sprint.PlayOneShots};
+                // 只给纯前后起跑播 Enter；对角/侧向用 Jog 循环起步。
+                const Math::Vec3 sprintWish{InOutState.Intent.WishDirection()};
+                const float forwardDot{(sprintWish.x * std::sin(InOutState.Yaw)) +
+                                       (sprintWish.z * std::cos(InOutState.Yaw))};
+                // 静止起步不再按“角色朝向 vs 输入”过滤：真实镜头下角色朝向和相机
+                // 不总是一致，0.5 的点积门槛会把 Shift+W+A/W+D 判掉。方向由片段的
+                // 左右选择处理，纯侧移也用同一套起跑。
+                (void)forwardDot;
                 const bool useEnter{useOneShots && InConfig.Sprint.HasEnter() &&
                                     (InCurrentSpeedMps <= InConfig.Sprint.EnterMaxEntrySpeedMps)};
                 BeginSprintPhase(sprint, useEnter ? LabSprintPhase::Enter : LabSprintPhase::Loop, InCurrentSpeedMps);

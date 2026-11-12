@@ -109,6 +109,18 @@ sample clip / MM frame
 
 ## 脚锁
 
+脚部修正分三层，共用同一个两骨解析 IK（`SolveTwoBoneIk`），职责不重叠：
+
+| 层 | 实现 | 输入 | 职责 |
+|---|---|---|---|
+| 运行时脚锁 | `FootLockSolver` | 查询支撑面、片段相位、平台速度 | Pending/Planted/Release/Swing 状态机、模型空间锚点、释放原因与夹紧报告 |
+| 显示层锚点 | `FootAnchorLock` | 宿主选定的脚 + 世界参考点 | 站立 pivot 与双支撑副脚：锚点建立/保持/重锚、渐入渐出、换脚交叉淡化 |
+| 显示层接地 | `FootGrounding` | 宿主探针回调 | 逐点支撑探测、显示根重基、逐脚竖直 IK、坡面脚掌与台阶净空 |
+
+宿主每 tick 只给出“希望锚定的脚 + 该脚当前世界参考点”，锚点/权重/IK 都在原语里。pivot 与
+副脚只差配置：pivot `MaxWeight=1.0`、`RefreshSeconds=0.40`；副脚 `MaxWeight=0.85`、不重锚。
+
+
 ~~~
 Swing -> Pending -> Planted -> Release -> Swing
 ~~~
@@ -235,9 +247,11 @@ p_i = f_i + h_embed * u + l_i * n_i
 动画子集（`--mode animation`）仍关闭脚锁：快速换向时脚锁会把膝盖横向拉出，
 那条路径先保证腿型。脚锁的单测与引擎路径不受影响。
 
-### 2026-11 显示层接地（Animation Lab）
+### 显示层接地（Animation/FootGrounding）
 
-当前没有台阶专用片段。Animation Lab 只在最终显示姿态上做接地：逐脚三点（球/跟/脚底
+当前没有台阶专用片段。接地算法在 `Animation/FootGrounding`，引擎无关：宿主用
+`GroundProbe`（`原点 + 距离 -> 命中点/法线`）提供竖直查询，Demo 只装接
+`SceneCollision`。运行时与任何宿主因此共用同一份实现。它只在最终显示姿态上工作：逐脚三点（球/跟/脚底
 中点）向下探针，探针窗口是一级台阶（脚底上方 0.24 m），不会命中脚上方的更高踏面；
 静止位移取三点最大（刚体踩在最高支撑面上）。接触状态由几何判据维护（运行时的足相位
 在连续混合与惯性化过渡里与显示姿态不一致），接触期间冻结支撑平面，脚随身体在踏面上

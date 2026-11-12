@@ -89,10 +89,11 @@ jobs:
           # 断言的名字必须是 **ctest 注册出来的真实名字**：写一个不存在的名字会让这一步在
           # 任何平台上无条件失败，而写一个"看起来对"的名字（例如曾经用过的
           # CBLAnimationLabCoreTests）永远不会通过，等于门禁长期红/长期空转。
-          for name in KernelConstraints SourcePatterns CBLCAbiCSmoke CBLKernelBenchContact \
-                      CBLKernelBenchHost InputMerge ImpulseProfile LocomotionPattern ForcedMomentum \
-                      HostBackend HostAdversarial HostAnalytic HostReplay HostConvention HostInvariant \
-                      BunnyHop Robustness SearcherAttack SpecAcceptance GoldenVector CBLAnimationTests \
+          # 注册粒度是“每个测试目标一项”；套件是否还在由 GtestSuites 这项自检负责
+          # （它读各目标真实的 --gtest_list_tests 输出），这里只断言入口没有整块消失。
+          for name in KernelConstraints SourcePatterns GtestSuites GoldenVectorFixedPoint \
+                      CBLCAbiCSmoke CBLKernelBenchContact CBLKernelBenchHost \
+                      CBLFrameworkTests CBLKernelTests CBLAcceptanceTests CBLAnimationTests \
                       CBLPhysicsLabTests; do
             grep -q "$name" ctest-list.txt || { echo "缺少测试：$name"; exit 1; }
           done
@@ -110,16 +111,13 @@ jobs:
         run: ctest --test-dir Build/ci --output-on-failure --no-tests=error -C RelWithDebInfo
 
       # 定点路径全程整数，黄金向量必须在各系统上逐位一致——这是跨平台一致性的外部证据。
-      # 黄金向量合并成一个 TYPED_TEST 套件后，ctest 注册出来的定点用例名带上类型后缀，形如
-      #   GoldenVector.ScriptedHashesAreStable<Cbl::Tests::TFixedStepper>
-      # 因此过滤键是类型后缀。先断言确实选到了用例：ctest -R 选不到任何用例时既不报错也不是
-      # 失败，这一步会静默变成空跑，跨平台证据随之消失。
+      # 用例是 TYPED_TEST 套件 GoldenVector/FixedPoint，单独注册成 GoldenVectorFixedPoint，
+      # 名字在三平台一致；--no-tests=error 保证选不到用例时直接失败，而不是静默空跑。
       - name: Fixed-point golden vectors (${{ matrix.os }})
         shell: bash
         run: |
-          ctest --test-dir Build/ci -N -C RelWithDebInfo -R 'GoldenVector.*TFixedStepper' | tee golden-list.txt
-          grep -q 'GoldenVector.*TFixedStepper' golden-list.txt || { echo "未选到定点黄金向量"; exit 1; }
-          ctest --test-dir Build/ci -R 'GoldenVector.*TFixedStepper' --output-on-failure --no-tests=error -C RelWithDebInfo
+          ctest --test-dir Build/ci --output-on-failure --no-tests=error -C RelWithDebInfo \
+            -R '^GoldenVectorFixedPoint$'
 
   cross-platform:
     # macOS 计费 10×。跨平台位一致性由定点黄金向量保证，日常推送无需每次都花 10 倍预算复证；
@@ -148,9 +146,8 @@ jobs:
       - name: Fixed-point golden vectors (macos-latest)
         shell: bash
         run: |
-          ctest --test-dir Build/ci -N -C RelWithDebInfo -R 'GoldenVector.*TFixedStepper' | tee golden-list.txt
-          grep -q 'GoldenVector.*TFixedStepper' golden-list.txt || { echo "未选到定点黄金向量"; exit 1; }
-          ctest --test-dir Build/ci -R 'GoldenVector.*TFixedStepper' --output-on-failure --no-tests=error -C RelWithDebInfo
+          ctest --test-dir Build/ci --output-on-failure --no-tests=error -C RelWithDebInfo \
+            -R '^GoldenVectorFixedPoint$'
 
   format:
     # 格式化门禁很便宜（1× 且只需秒级），但纯文档改动已被 paths-ignore 拦在作业之外。

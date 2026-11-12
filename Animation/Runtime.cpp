@@ -462,7 +462,7 @@ namespace Cbl::Anim
 
     void MotionRuntime::AdvanceFrame(float InDeltaSeconds, float InPlaybackScale) noexcept
     {
-        AdvanceFrameAt(CurrentFrameIndex, FrameAlpha, InDeltaSeconds, InPlaybackScale);
+        AdvanceFrameAt(CurrentFrameIndex, FrameAlpha, Paused ? 0.0F : InDeltaSeconds, InPlaybackScale);
     }
 
     /**
@@ -682,6 +682,39 @@ namespace Cbl::Anim
         BlendFootSupportValid = true;
         OutPose.ComputeGlobals(Database.SkeletonData);
         return OutPose.IsValid(Database.SkeletonData.Joints.size());
+    }
+
+    void MotionRuntime::SetPaused(bool InPaused) noexcept
+    {
+        Paused = InPaused;
+    }
+
+    void MotionRuntime::SetCurrentFrame(std::uint32_t InFrame) noexcept
+    {
+        if (!Initialized || !DatabaseValid || (InFrame >= Database.Frames.size()))
+        {
+            return;
+        }
+        // 与搜索切换一致：保留上一帧姿态作为 inertialization 的起点，
+        // 让 Idle→Enter 这类宿主强制切换也走平滑过渡，而不是瞬间换姿势。
+        const Pose* latest{History.Latest()};
+        TransitionOldPose = (latest != nullptr) ? *latest : FinalPose;
+        BeginTransition = Config.UseInertialization;
+        // inertialization 的启动块在 if (BlendActive) 内：保留源帧并置 BlendActive，
+        // 否则 BeginTransition 永远不会被消费，切换仍是瞬切。
+        BlendSourceFrameIndex = CurrentFrameIndex;
+        BlendSourceAlpha = FrameAlpha;
+        BlendActive = true;
+        BlendElapsedSeconds = 0.0F;
+        CurrentFrameIndex = InFrame;
+        PreviousFrameIndex = InFrame;
+        FrameAlpha = 0.0F;
+        SnapTransitionActive = false;
+        const auto& frame{Database.Frames[InFrame]};
+        Report.SelectedClip = frame.ClipIndex;
+        Report.SelectedFrame = InFrame;
+        Report.PreviousFrame = InFrame;
+        Report.FrameTime = frame.Time;
     }
 
     void MotionRuntime::RequestSearch() noexcept
@@ -1259,6 +1292,10 @@ namespace Cbl::Anim
         Report.RootDeltaYaw = animationYawDelta;
         Report.DistanceDelta =
             extracted ? Length(animationDeltaWorld) : (frame->AuthoredSpeedMps * delta * playbackScale);
+        if (extracted)
+        {
+            Report.QualityFlags |= static_cast<std::uint32_t>(QualityFlag::RootMotionExtracted);
+        }
         Report.PoseOffset = Ledger.GetState().PoseOffset;
         Report.Height = HeightRequest{
             -rebase.RootOffset, static_cast<std::uint32_t>(std::max(0.0F, Config.Rebase.HeightPriority)), rebase.Flags};
@@ -1305,14 +1342,9 @@ namespace Cbl::Anim
             minimumFootHeight = std::min(minimumFootHeight, reference.Y);
         }
         Report.MinFootHeight = std::isfinite(minimumFootHeight) ? minimumFootHeight : 0.0F;
-        // §13.3 的 RootBoneDelta：根骨前向与代理前向（模型 +Z）的夹角。
-        const std::int32_t rootJoint{Database.SkeletonData.RootJoint};
-        if ((rootJoint >= 0) && (static_cast<std::size_t>(rootJoint) < FinalPose.Global.size()))
-        {
-            const Vec3 forward{Rotate(Normalize(FinalPose.Global[static_cast<std::size_t>(rootJoint)].Rotation),
-                                      Vec3{0.0F, 0.0F, 1.0F})};
-            Report.RootBoneYawOffset = std::atan2(forward.X, forward.Z);
-        }
+        // §13.3 的 RootBoneDelta：根骨前向相对**绑定姿势**根骨前向的偏航。
+        // 代理前向不是硬编码的模型 +Z：资产绑定根骨可能朝别的轴（UAL 为 -Z）。
+        Report.RootBoneYawOffset = RootBoneYawOffset(FinalPose, Database.SkeletonData);
         Report.BalanceProjection = InQuery.Position;
         // 脚滑：支撑脚世界锚点在本 tick 的位移速度 / 身体水平速度。
         // 旧公式是 bodySpeed / (authoredSpeed * playbackScale)，而 playbackScale 正是

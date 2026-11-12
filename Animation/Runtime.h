@@ -63,6 +63,12 @@ namespace Cbl::Anim
         /** 请求下一次搜索并绕过改进阈值；不取消 crossfade。 */
         void RequestSearch() noexcept;
 
+        /** 宿主强制切到数据库中的某一帧（用于 Jog_Enter 这类 one-shot 的显示与推进）。 */
+        void SetCurrentFrame(std::uint32_t InFrame) noexcept;
+
+        /** 暂停/恢复动画时间推进（起跑蓄力段冻结 Enter 姿态，脚不再原地扫）。 */
+        void SetPaused(bool InPaused) noexcept;
+
         /** 立即取消当前 crossfade 并请求下一次搜索（用于移动输入打断站立转身）。 */
         void CancelTransition() noexcept;
 
@@ -164,6 +170,7 @@ namespace Cbl::Anim
         bool LocomotionDirectionSnapped{false};
         /** 当前进行中的过渡是否为大角度换向的快过渡（决定过渡时长）。 */
         bool SnapTransitionActive{false};
+        bool Paused{false};
         float SearchAccumulator{0.0F};
         std::uint32_t SearchCooldown{0U};
         bool Initialized{false};

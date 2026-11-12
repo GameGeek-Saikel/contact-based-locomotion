@@ -405,12 +405,11 @@ namespace Cbl::Demo::AnimationLab
                 // 内核因此按真实脚速分别求摩擦/接触力，而不是把所有脚当成同一个
                 // 身体速度的传送带。这是双接触能独立结算的关键。
                 Math::Vec3 stanceSurface{requestVelocity};
-                const bool sideInput{(std::fabs(InOutApp.Movement.CleanInput.x) > 0.15F) &&
-                                     (std::fabs(InOutApp.Movement.CleanInput.x) >
-                                      (std::fabs(InOutApp.Movement.CleanInput.y) * 1.20F))};
-                const bool walkContact{kernel.Settings.PerFootSurfaceVelocity && !sideInput &&
-                                       (stanceCount >= 2U) && !InOutApp.Movement.Sprint.Active() &&
-                                       (InOutApp.Movement.BrakeHoldSeconds <= 0.0F) &&
+                const bool sideInput{
+                    (std::fabs(InOutApp.Movement.CleanInput.x) > 0.15F) &&
+                    (std::fabs(InOutApp.Movement.CleanInput.x) > (std::fabs(InOutApp.Movement.CleanInput.y) * 1.20F))};
+                const bool walkContact{kernel.Settings.PerFootSurfaceVelocity && !sideInput && (stanceCount >= 2U) &&
+                                       !InOutApp.Movement.Sprint.Active() && !InOutApp.Movement.Intent.Braking &&
                                        !InOutApp.MotionReport.TransitionActive &&
                                        (glm::length(InOutApp.Movement.Velocity) > 0.55F) &&
                                        (InOutApp.Movement.GaitTarget <= 1.5F)};
@@ -419,18 +418,22 @@ namespace Cbl::Demo::AnimationLab
                     const Math::Vec3 modelFootVelocity{-kernel.FootModelVelocity[footIndex]};
                     const float yawCos{std::cos(InOutApp.Movement.Yaw)};
                     const float yawSin{std::sin(InOutApp.Movement.Yaw)};
-                    const Math::Vec3 footSurface{
-                        (modelFootVelocity.x * yawCos) + (modelFootVelocity.z * yawSin),
-                        0.0F,
-                        (-modelFootVelocity.x * yawSin) + (modelFootVelocity.z * yawCos)};
+                    const Math::Vec3 footSurface{(modelFootVelocity.x * yawCos) + (modelFootVelocity.z * yawSin),
+                                                 0.0F,
+                                                 (-modelFootVelocity.x * yawSin) + (modelFootVelocity.z * yawCos)};
                     stanceSurface = glm::mix(requestVelocity, footSurface, 0.25F);
                 }
                 // 非支撑脚：正常移动时跟随身体速度（不拖不推）；玩家请求停止/急停时
                 // 取 0，让仍然接触地面的脚也参与制动。否则跑步腾空后只剩支撑脚能刹，
                 // 快速换向会多滑半米。
-                const Math::Vec3 surfaceVelocity{
-                    stanceReady ? stanceSurface
-                                : (stopping ? Math::Vec3{0.0F, 0.0F, 0.0F} : InOutApp.Movement.Velocity)};
+                const Math::Vec3 bodySurface{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+                const Math::Vec3 surfaceVelocity{InOutApp.Movement.WindupHold
+                                                     ? Math::Vec3{0.0F, 0.0F, 0.0F}
+                                                     : (kernel.Settings.ContactImpulseDrive
+                                                            ? bodySurface
+                                                            : (stanceReady ? stanceSurface
+                                                                           : (stopping ? Math::Vec3{0.0F, 0.0F, 0.0F}
+                                                                                       : InOutApp.Movement.Velocity)))};
                 if ((surfaceVelocity.x * surfaceVelocity.x) + (surfaceVelocity.z * surfaceVelocity.z) > 1.0e-4F)
                 {
                     position.SurfaceVelocity =
@@ -585,6 +588,166 @@ namespace Cbl::Demo::AnimationLab
                               static_cast<float>(Cbl::Kernel::Math::DequantizePosition(InState.PositionY))};
         }
 
+        /** @brief 预处理净接触冲量直接施加；身体速度只由 J/m 积分。 */
+        void StepContactImpulseDrive(LabApp& InOutApp, double InDeltaSeconds) noexcept
+        {
+            LabKernelState& kernel{InOutApp.Kernel};
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            const std::uint32_t clip{InOutApp.MotionReport.SelectedClip};
+            const std::uint32_t frameIndex{InOutApp.MotionReport.SelectedFrame};
+            const float yaw{InOutApp.Movement.Yaw};
+            const Anim::Quat rotation{Anim::FromAxisAngle(Anim::UpAxis, yaw)};
+            std::uint32_t localFrame{0U};
+            const bool hasFrame{(clip < database.Clips.size()) && (frameIndex < database.Frames.size()) &&
+                                (database.Frames[frameIndex].ClipIndex == clip)};
+            if (hasFrame)
+            {
+                localFrame = frameIndex - database.Clips[clip].FirstFrame;
+            }
+
+            // 起步：循环动画的净冲量在稳态周期内互相抵消，必须给一个来自动画的
+            // 初始速度（不是每 tick 的速度目标/上限）。之后只加净接触冲量。
+            const Physics::VelocityVector before{Physics::GetVelocity(kernel.Character.State)};
+            const float beforeSpeed{static_cast<float>(std::sqrt(before.X * before.X + before.Y * before.Y))};
+            // 蓄力段不允许用动画接触事件给身体播种速度（会冒出 0.15 m/s 的起步漂移）。
+            if (hasFrame && InOutApp.Movement.HasMoveInput && (beforeSpeed < 0.20F) && !InOutApp.Movement.WindupHold)
+            {
+                for (std::uint32_t foot{0U}; foot < kernel.FootCount; ++foot)
+                {
+                    if (const Anim::ContactEvent* event{database.FindContactEvent(clip, foot, localFrame)};
+                        (event != nullptr) && (event->SpeedMps > 0.10F))
+                    {
+                        Math::Vec3 direction{
+                            InOutApp.Movement.RequestedVelocity.x, 0.0F, InOutApp.Movement.RequestedVelocity.z};
+                        if (glm::length(direction) < 0.05F)
+                        {
+                            const Anim::Vec3 body{Anim::Rotate(rotation, event->BodyVelocityLocal)};
+                            direction = Math::Vec3{body.X, 0.0F, body.Z};
+                        }
+                        direction = glm::normalize(direction);
+                        const Math::Vec3 seed{direction * event->SpeedMps};
+                        kernel.Character.State = Physics::SetVelocity(
+                            kernel.Character.State,
+                            Physics::VelocityVector{static_cast<double>(seed.x), 0.0, static_cast<double>(seed.z)});
+                        // SetVelocity 只改规范化状态；工位层的速度残差会把种子抵消。
+                        // 清零残差并从状态重载，下一步才真的以 seed 速度起步。
+                        kernel.Character.Working.PositionResidualX = 0.0;
+                        kernel.Character.Working.PositionResidualY = 0.0;
+                        kernel.Character.Working.PositionResidualZ = 0.0;
+                        kernel.Character.Working.VelocityResidualX = 0.0;
+                        kernel.Character.Working.VelocityResidualY = 0.0;
+                        kernel.Character.Working.VelocityResidualZ = 0.0;
+                        Physics::LoadFromCanonical(kernel.Character.State, kernel.Character.Working);
+                        InOutApp.Movement.Velocity = seed;
+                        break;
+                    }
+                }
+            }
+
+            // 先播种速度，再写探针表面速度：否则表面速度还是播种前的旧值，
+            // 被动摩擦会把刚播下的速度按 μN 拉回去。
+            WriteProbeOffsets(InOutApp, static_cast<float>(InDeltaSeconds));
+            Math::Vec3 impulse{0.0F, 0.0F, 0.0F};
+            float weightSum{0.0F};
+            if (hasFrame)
+            {
+                // 双支撑时两只脚的锚点会给出相反的身体修正，互相抵消。
+                // 每 tick 只让最低/最贴地的一只支撑脚驱动身体，另一只留给动画。
+                std::uint32_t driveFoot{0xFFFFFFFFU};
+                float lowestClearance{std::numeric_limits<float>::max()};
+                for (std::uint32_t foot{0U}; foot < kernel.FootCount; ++foot)
+                {
+                    if (kernel.Feet[foot].Stance && kernel.Feet[foot].HasAnkleAnchor &&
+                        (kernel.Feet[foot].ClearanceMeters < lowestClearance))
+                    {
+                        lowestClearance = kernel.Feet[foot].ClearanceMeters;
+                        driveFoot = foot;
+                    }
+                }
+                for (std::uint32_t foot{0U}; foot < kernel.FootCount; ++foot)
+                {
+                    if (foot != driveFoot)
+                    {
+                        continue;
+                    }
+                    // 脚锁约束：支撑脚的踝/腿根世界锚点固定，身体必须走到让踝回到锚点。
+                    // 这是动画-only 的腿部约束近似，不依赖动画 COM 里的推进相。
+                    if (!kernel.Feet[foot].Stance || !kernel.Feet[foot].HasAnkleAnchor)
+                    {
+                        continue;
+                    }
+                    const Anim::Vec3 ankleModel{kernel.AnkleModelPosition[foot].x,
+                                                kernel.AnkleModelPosition[foot].y,
+                                                kernel.AnkleModelPosition[foot].z};
+                    const Anim::Vec3 ankleWorld{Anim::Rotate(rotation, ankleModel)};
+                    const Math::Vec3 current{
+                        InOutApp.Movement.Position.x + ankleWorld.X, 0.0F, InOutApp.Movement.Position.z + ankleWorld.Z};
+                    const Anim::Vec3 anchor{kernel.Feet[foot].AnkleAnchorWorld};
+                    const Math::Vec3 error{
+                        current.x - static_cast<float>(anchor.X), 0.0F, current.z - static_cast<float>(anchor.Z)};
+                    // 身体目标取预处理的踝线速度，不取运行时显示姿态的踝速度：
+                    // 显示脚锁会把踝按住，形成“脚锁→踝速变小→身体更慢”的反馈。
+                    Math::Vec3 desiredBody{0.0F, 0.0F, 0.0F};
+                    if (const Anim::ContactFrame* frame{database.FindContactFrame(clip, foot, localFrame)};
+                        frame != nullptr)
+                    {
+                        const Anim::Vec3 desired{Anim::Rotate(
+                            rotation, Anim::Vec3{frame->BodyVelocityLocal.X, 0.0F, frame->BodyVelocityLocal.Z})};
+                        desiredBody = Math::Vec3{desired.X, 0.0F, desired.Z};
+                    }
+                    const Math::Vec3 relative{static_cast<float>(before.X - desiredBody.x),
+                                              0.0F,
+                                              static_cast<float>(before.Y - desiredBody.z)};
+                    const float inverseDelta{1.0F / std::max(static_cast<float>(InDeltaSeconds), 1.0e-4F)};
+                    const Math::Vec3 correction{relative.x + (error.x * 0.02F * inverseDelta),
+                                                0.0F,
+                                                relative.z + (error.z * 0.02F * inverseDelta)};
+                    const Math::Vec3 footJ{-correction.x * static_cast<float>(kernel.HostConfig.MassKilograms) * 0.15F,
+                                           0.0F,
+                                           -correction.z * static_cast<float>(kernel.HostConfig.MassKilograms) * 0.15F};
+                    impulse += footJ;
+                    weightSum += 1.0F;
+                }
+            }
+            kernel.StrideFootCount = (weightSum > 0.0F) ? kernel.FootCount : 0U;
+            kernel.StrideVelocity = InOutApp.Movement.Velocity;
+
+            // 预处理净冲量原样走强制冲量通道：主动通道的能量投影会按功率预算
+            // 缩放正冲量、却完整放行负冲量，均值零的振荡会被整流成净刹车。
+            // 这里不缩放、不投影；速度只由 ΣJ/m 积分。
+            const Math::Vec3 appliedImpulse{impulse};
+            kernel.Character.PendingForced = Locomotion::ForcedMomentum{};
+            kernel.Character.PendingForced.Impulse = Physics::ImpulseVector{
+                static_cast<double>(appliedImpulse.x), static_cast<double>(appliedImpulse.z), 0.0};
+            kernel.Character.PendingForced.DecayPerSecond = 0.0;
+            impulse = Math::Vec3{0.0F, 0.0F, 0.0F};
+            kernel.AvailableTractionNewtons = 0.0;
+            kernel.AvailableAccelMps2 = 0.0;
+            kernel.RequestedAccelMps2 = 0.0;
+            kernel.AppliedAccelMps2 = 0.0;
+            kernel.PropulsionAccelMps2 = 0.0;
+            kernel.HostConfig.Solve.Budget = Locomotion::MakeContactBudgetConfig(
+                kernel.HostConfig.MassKilograms, kernel.HostConfig.Gravity, 0.0, 0.0);
+            kernel.HostConfig.Solve.PowerBudgetWatts = kernel.PowerBudgetWatts;
+            kernel.HostConfig.Thrust = HostBackend::MakeThrustGrant(
+                kernel.PowerBudgetWatts, std::max(1.0, kernel.HostConfig.PatternFriction * 6.0), 1U);
+            kernel.StepInput.BaseImpulse =
+                Physics::ImpulseVector{static_cast<double>(impulse.x), static_cast<double>(impulse.z), 0.0};
+            kernel.StepInput.ChannelImpulseCount = 0U;
+            kernel.StepInput.PowerBudgetWatts = kernel.PowerBudgetWatts;
+
+            const HostBackend::DemoStepResult result{
+                HostBackend::StepDemoHostCharacter(kernel.Character, kernel.HostConfig, kernel.StepInput)};
+            kernel.ContactCount = result.ContactCount;
+            kernel.ShapeSweepCount = result.ShapeSweepCount;
+            kernel.ActiveTorqueZ = result.ActiveTorque.Z;
+            InOutApp.Movement.Position = StateToModelOrigin(kernel, kernel.Character.State);
+            const Physics::VelocityVector after{Physics::GetVelocity(kernel.Character.State)};
+            InOutApp.Movement.Velocity = Math::Vec3{static_cast<float>(after.X), 0.0F, static_cast<float>(after.Y)};
+            kernel.LastSpeedMps = static_cast<float>(std::sqrt(after.X * after.X + after.Y * after.Y));
+            RefreshFootContacts(InOutApp);
+        }
+
         [[nodiscard]] const Anim::Skeleton& LabSkeleton(const LabApp& InApp) noexcept
         {
             return InApp.MotionMatchingReady ? InApp.MotionRuntime.GetDatabase().SkeletonData
@@ -637,6 +800,13 @@ namespace Cbl::Demo::AnimationLab
             return false;
         }
         kernel.FootCount = footCount;
+        const Anim::Skeleton& soleSkeleton{LabSkeleton(InOutApp)};
+        for (std::uint32_t foot{0U};
+             (foot < kernel.FootCount) && (foot < soleSkeleton.Feet.size()) && (foot < Anim::MaxFeet);
+             ++foot)
+        {
+            kernel.SoleFrames[foot] = Anim::ComputeFootSoleFrame(soleSkeleton, soleSkeleton.Feet[foot]);
+        }
 
         // 设计牵引从地形材质来：alpha = 0 时 B_eff = B_actual = Σ μ_k·N_k，没有接地就没有推进。
         kernel.HostConfig.Pattern.Alpha = 0.0;
@@ -652,6 +822,8 @@ namespace Cbl::Demo::AnimationLab
         // 额外做一次向下扫掠。内核接触点就是脚真的踩到的那一点，接地门控与支撑平面都读它。
         kernel.HostConfig.SupportProbeRangeRaw = 0;
         kernel.StepInput = HostBackend::DemoStepInput{};
+        // 参考世界装配后不可变：这里绑一次，步进循环里不再逐 tick 复制（ReferenceWorld
+        // 约 12 KB，按值复制是热路径上纯浪费的带宽）。重建世界时必须同时重绑。
         kernel.StepInput.World = kernel.World;
 
         // 主动通道的功率预算：P = m · a · v。取设计加速度与目标速率，避免 ProjectEnergy 把
@@ -734,6 +906,9 @@ namespace Cbl::Demo::AnimationLab
         kernel.FootModelPosition.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
         kernel.FootModelVelocity.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
         kernel.FootValid.fill(0U);
+        kernel.AnkleModelPosition.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
+        kernel.AnkleModelVelocity.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
+        kernel.AnkleValid.fill(0U);
         kernel.ToeModelPosition.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
         kernel.ToeModelVelocity.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
         kernel.ToeValid.fill(0U);
@@ -793,6 +968,17 @@ namespace Cbl::Demo::AnimationLab
         }
         const double deltaSeconds{std::max(static_cast<double>(InDeltaSeconds), 1.0e-5)};
 
+        // 起跑蓄力：查询目标仍是冲刺速度（动画选 Jog/Enter），但身体必须完全静止。
+        // 只清请求不够——上一 tick 的冲量/接触残余会让身体继续漂 0.1–0.2 m/s；
+        // 这里每个蓄力 tick 都把物理速度与残差清零。
+        if (InOutApp.Movement.WindupHold)
+        {
+            kernel.Character.State =
+                Physics::SetVelocity(kernel.Character.State, Physics::VelocityVector{0.0, 0.0, 0.0});
+            kernel.Character.Working.VelocityResidualX = 0.0;
+            kernel.Character.Working.VelocityResidualY = 0.0;
+        }
+
         // 传送/重置/探针落位：Movement 被外部改写后与内核状态相差一整个身位，
         // 这时按 Movement 重建内核状态，而不是把角色拽回上一帧的位置。
         const Math::Vec3 kernelOrigin{StateToModelOrigin(kernel, kernel.Character.State)};
@@ -802,7 +988,24 @@ namespace Cbl::Demo::AnimationLab
             SyncLabKernelFromMovement(InOutApp);
         }
 
+        if (kernel.Settings.ContactImpulseDrive)
+        {
+            StepContactImpulseDrive(InOutApp, deltaSeconds);
+            return;
+        }
+
         WriteProbeOffsets(InOutApp, InDeltaSeconds);
+
+        // 纯侧移的支撑相很短，单帧鞋底速度与周期平均差别大；前向/对角则相反，
+        // 用单帧尖峰会把对角片段拽停（实测 SA 掉到 0.08 m/s）。这里先判定，
+        // 让权威层按步态选择速度源。
+        const Math::Vec3 strideWish{InOutApp.Movement.Intent.WishDirection()};
+        const float strideCos{std::cos(InOutApp.Movement.Yaw)};
+        const float strideSin{std::sin(InOutApp.Movement.Yaw)};
+        const float strideLocalX{(strideCos * strideWish.x) - (strideSin * strideWish.z)};
+        const float strideLocalZ{(strideSin * strideWish.x) + (strideCos * strideWish.z)};
+        const bool sideLocomotion{(std::fabs(strideLocalX) > 0.15F) &&
+                                  (std::fabs(strideLocalX) > (std::fabs(strideLocalZ) * 1.20F))};
 
         // 移动状态权威快照：身体速度 + 当前主支撑脚 + 接触时间。输入不在这个结构里。
         LabMovementAuthority& authority{InOutApp.Movement.MovementAuthority};
@@ -819,14 +1022,33 @@ namespace Cbl::Demo::AnimationLab
             {
                 continue;
             }
-            // 支撑速度来自预处理的 MotionFrame.Feet，而不是运行时姿态反推。
+            // 侧移取**本帧**鞋底速度（支撑相短，周期平均跟不上换脚）；前向/对角取
+            // 接触事件平均（单帧尖峰会把对角步态拽停）。缺数据时互相兜底。
             Math::Vec3 supportVelocity{kernel.FootModelVelocity[footIndex]};
-            if (const Anim::MotionFrame* frame{
-                    InOutApp.MotionRuntime.GetDatabase().GetFrame(InOutApp.MotionReport.SelectedFrame)};
-                (frame != nullptr) && (footIndex < frame->FootCount))
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            const std::uint32_t clip{InOutApp.MotionReport.SelectedClip};
+            const std::uint32_t frameIndex{InOutApp.MotionReport.SelectedFrame};
+            if ((clip < database.Clips.size()) && (frameIndex < database.Frames.size()) &&
+                (database.Frames[frameIndex].ClipIndex == clip))
             {
-                const Anim::Vec3& velocity{frame->Feet[footIndex].VelocityLocal};
-                supportVelocity = Math::Vec3{velocity.X, velocity.Y, velocity.Z};
+                const std::uint32_t localFrame{frameIndex - database.Clips[clip].FirstFrame};
+                const Anim::ContactEvent* event{database.FindContactEvent(clip, footIndex, localFrame)};
+                const Anim::MotionFrame* frame{database.GetFrame(frameIndex)};
+                const bool hasFrame{(frame != nullptr) && (footIndex < frame->FootCount)};
+                if (sideLocomotion && hasFrame)
+                {
+                    const Anim::Vec3& velocity{frame->Feet[footIndex].VelocityLocal};
+                    supportVelocity = Math::Vec3{velocity.X, velocity.Y, velocity.Z};
+                }
+                else if (event != nullptr)
+                {
+                    supportVelocity = Math::Vec3{-event->BodyVelocityLocal.X, 0.0F, -event->BodyVelocityLocal.Z};
+                }
+                else if (hasFrame)
+                {
+                    const Anim::Vec3& velocity{frame->Feet[footIndex].VelocityLocal};
+                    supportVelocity = Math::Vec3{velocity.X, velocity.Y, velocity.Z};
+                }
             }
             const float score{glm::length(supportVelocity)};
             if (!authority.HasSupport || (score > authorityLoad))
@@ -845,18 +1067,16 @@ namespace Cbl::Demo::AnimationLab
 
         // Run/Jog 非侧移由**支撑脚的实际步幅**驱动：鞋底在模型空间向后走多少，
         // 身体就走多少；腾空时没有支撑脚，请求速度等于当前速度（只保留惯性）。
-        // Walk/侧移仍走输入目标，作为迁移中的过渡路径。
-        // 腾空没有接触点：不读输入速度目标，只保留当前速度；支撑相才进入
-        // 输入/支撑脚约束路径（后续会完全改成支撑脚约束）。
-        Math::Vec3 requested{authority.HasSupport ? InOutApp.Movement.RequestedVelocity
-                                                  : InOutApp.Movement.Velocity};
+        // Walk/侧移走输入目标 + 双支撑校正（见下）；为什么不让主脚速度当身体速度
+        // 见 Docs/Architecture/MovementAuthority.md 的 A/B 记录。
+        Math::Vec3 requested{authority.HasSupport ? InOutApp.Movement.RequestedVelocity : InOutApp.Movement.Velocity};
         // Walk 稳定双支撑：用两只支撑脚的接触速度做加权校正，只在起步/输入边沿/
         // 冲刺/过渡之外启用，避免破坏前摇和输入缓冲。
+        // 为什么不直接改成“主发力脚速度就是身体速度”见 Docs/Architecture/MovementAuthority.md：
+        // 原地八向片段在换向过渡中支撑脚速度滞后于输入方向，单脚约束会让身体朝向/位移对不上。
         const bool walkGaitForContact{!InOutApp.Movement.Sprint.Active() && !InOutApp.Movement.Sprint.Intent &&
-                                      (InOutApp.Movement.GaitTarget <= 1.5F) &&
-                                      (InOutApp.Movement.BrakeHoldSeconds <= 0.0F) &&
-                                      InOutApp.Movement.HasMoveInput &&
-                                      !InOutApp.MotionReport.TransitionActive};
+                                      (InOutApp.Movement.GaitTarget <= 1.5F) && !InOutApp.Movement.Intent.Braking &&
+                                      InOutApp.Movement.HasMoveInput && !InOutApp.MotionReport.TransitionActive};
         if (walkGaitForContact)
         {
             Math::Vec3 contactSum{0.0F, 0.0F, 0.0F};
@@ -889,15 +1109,17 @@ namespace Cbl::Demo::AnimationLab
         // 过渡状态：Run/Jog 非侧移已由支撑脚接触状态反推请求速度（movement-state
         // authority），腾空保持当前速度。Walk 仍保留输入目标；纯侧移 Jog 暂用
         // 主发力脚目标速度，避免双脚换步时两个支撑速度不同把身体拉偏。
-        const Math::Vec3 strideDesired{InOutApp.Movement.Intent.WishDirection};
-        const float strideYawCos{std::cos(InOutApp.Movement.Yaw)};
-        const float strideYawSin{std::sin(InOutApp.Movement.Yaw)};
-        const float strideLocalX{(strideYawCos * strideDesired.x) - (strideYawSin * strideDesired.z)};
-        const float strideLocalZ{(strideYawSin * strideDesired.x) + (strideYawCos * strideDesired.z)};
-        const bool sideLocomotion{(std::fabs(strideLocalX) > 0.15F) &&
-                                  (std::fabs(strideLocalX) > (std::fabs(strideLocalZ) * 1.20F))};
         const bool runGait{(InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active()};
-        const bool runStrideAuthority{!sideLocomotion && runGait};
+        // 纯侧移也走支撑脚步幅权威：侧移目标是整周期中位速度，逐 tick 的换脚/交叉
+        // 支撑相会偏离它；用支撑脚瞬时速度才能把落地脚按住。
+        // 侧移由输入层的**主发力脚速度表**驱动（1.0–1.3 m/s），不走步幅权威：
+        // 单帧脚速会把身体拉到 2 m/s 以上，和主脚的实际踩踏速度脱节。
+        // Enter 是一次性起跑片段，步幅权威从 Loop 才开始接管；否则 Enter 阶段会用
+        // 还在 Walk/Idle 的支撑脚速度（约 0.1 m/s）盖掉冲刺输入，身体卡在起步速度。
+        // 无移动输入时必须关掉步幅权威，否则支撑脚速度（5.5）会拖着身体不停，
+        // 停步阶段永远进不了 Idle。
+        const bool runStrideAuthority{!sideLocomotion && runGait && InOutApp.Movement.HasMoveInput &&
+                                      (InOutApp.Movement.Sprint.Phase != LabSprintPhase::Enter)};
         kernel.StrideFootCount = 0U;
         for (const LabFootContact& foot : kernel.Feet)
         {
@@ -918,14 +1140,25 @@ namespace Cbl::Demo::AnimationLab
                 const Math::Vec3 worldStride{(modelStride.x * yawCosine) + (modelStride.z * yawSine),
                                              0.0F,
                                              (-modelStride.x * yawSine) + (modelStride.z * yawCosine)};
-                // 不硬夹峰值：支撑脚真实脚速就是物理约束，尖峰交给摩擦/功率预算。
-                const float strideAlpha{1.0F - std::exp(-InDeltaSeconds / std::max(0.01F, 0.05F))};
-                kernel.StrideVelocity = glm::mix(kernel.StrideVelocity, worldStride, strideAlpha);
+                // 侧移支撑相只有 ~0.1 s，低通会把单帧脚速抹成周期平均，身体跟不
+                // 上换脚；侧移直接取本帧速度。前向/对角仍用低通压尖峰。
+                if (sideLocomotion)
+                {
+                    kernel.StrideVelocity = worldStride;
+                }
+                else
+                {
+                    const float strideAlpha{1.0F - std::exp(-InDeltaSeconds / std::max(0.01F, 0.05F))};
+                    kernel.StrideVelocity = glm::mix(kernel.StrideVelocity, worldStride, strideAlpha);
+                }
             }
             else
             {
-                // 腾空：没有支撑脚，不请求任何推进；保持当前速度让惯性接管。
-                kernel.StrideVelocity = InOutApp.Movement.Velocity;
+                // 腾空：没有支撑相，不请求推进；保持当前速度让惯性接管。
+                // 例外：脚已经贴地（有接触）却没有任何 authored 支撑相——相位与姿态错位、
+                // 刚落地或反向急停后的恢复帧。用输入请求把身体重新推动起来。
+                kernel.StrideVelocity =
+                    (kernel.SupportedFootCount > 0U) ? InOutApp.Movement.RequestedVelocity : InOutApp.Movement.Velocity;
             }
             requested = kernel.StrideVelocity;
         }
@@ -1018,14 +1251,56 @@ namespace Cbl::Demo::AnimationLab
         kernel.ForceCharge = forceCharge;
         kernel.ForceWindupTicks = windupTicks;
         kernel.ForceWindupFoot = windupFoot;
+        // 步幅驱动的 Run/Jog：支撑相只有 0.1 s 左右，0.1 s 的起步前摇几乎占满整个
+        // 支撑相，脚已踩实但力还没上来，落地脚就会滑。支撑脚本身已经提供目标速度，
+        // 这里不再叠加前摇；Walk/原地起步仍保留 charge。
+        const bool strideDriven{
+            (runStrideAuthority && (strideFoot != 0xFFFFFFFFU)) ||
+            ((InOutApp.Movement.Sprint.Phase == LabSprintPhase::Enter) && !InOutApp.Movement.WindupHold)};
+        if (strideDriven)
+        {
+            forceCharge = 1.0F;
+            kernel.ForceCharge = 1.0F;
+        }
         requestedAcceleration *= static_cast<double>(forceCharge);
         // 起步第一只支撑脚：请求速度还在 GaitSpeed 的 0.5 m/s 斜坡上，接触力
         // 会被压到几十牛；这里给一个短促的起步力下限，防止脚一落地就滑。
         // 只作用于 Sprint 已激活、第一次支撑且速度仍低的情况，其他步态不变。
         if (InOutApp.Movement.Sprint.Active() && (InOutApp.Movement.GaitTarget > 1.5F) && (currentSpeed < 2.0))
         {
+            // 人类起跑峰值约 5.77 m/s²；8 m/s² 会让身体 0.6 s 就冲到 5.5，观感过猛。
             requestedAcceleration =
-                std::max(requestedAcceleration, static_cast<double>(std::min(InConfig.SprintAccelerationMps2, 8.0F)));
+                std::max(requestedAcceleration, static_cast<double>(std::min(InConfig.SprintAccelerationMps2, 6.0F)));
+        }
+        // 起跑蓄力：动画查询保持冲刺目标（MM 仍选 Jog/Enter），但身体不移动。
+        if (InOutApp.Movement.WindupHold)
+        {
+            requestedAcceleration = 0.0;
+            kernel.StrideVelocity = InOutApp.Movement.Velocity;
+            kernel.ForceCharge = 0.0F;
+        }
+        // Enter 的推出段：片段按 1× 播，脚速 5.5，而身体还在 1.5 左右时脚落不到
+        // 身体下方，接触一丢推进就被清零，身体卡在中速。推出段按输入补一个启动
+        // 冲量（仅在无支撑时），让身体在片段结束前跟上循环速度。
+        // 推出段：有 authored 支撑相时只走接触力（Enter 速率 6 m/s²）；没有支撑相
+        // （Enter 片段常见的 stance=0）才补同样 6 m/s² 的启动冲量，避免两者叠加。
+        std::uint32_t enterStanceCount{0U};
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            if (kernel.Feet[footIndex].Stance)
+            {
+                ++enterStanceCount;
+            }
+        }
+        const bool enterPush{(InOutApp.Movement.Sprint.Phase == LabSprintPhase::Enter) &&
+                             !InOutApp.Movement.WindupHold && (currentSpeed < 5.6) && (enterStanceCount == 0U)};
+        if (enterPush)
+        {
+            const Math::Vec3 enterWish{InOutApp.Movement.Intent.WishDirection()};
+            const double enterAccel{9.2};
+            const double enterImpulse{kernel.HostConfig.MassKilograms * enterAccel * deltaSeconds};
+            kernel.Character.PendingForced.Impulse.X += enterImpulse * static_cast<double>(enterWish.x);
+            kernel.Character.PendingForced.Impulse.Y += enterImpulse * static_cast<double>(enterWish.z);
         }
 
         const Contacts::TractionBudget traction{Contacts::MakeTractionBudget(kernel.Character.Budget,
@@ -1160,7 +1435,6 @@ namespace Cbl::Demo::AnimationLab
         kernel.HostConfig.Solve.PowerBudgetWatts = kernel.PowerBudgetWatts;
         kernel.HostConfig.Thrust = HostBackend::MakeThrustGrant(
             kernel.PowerBudgetWatts, std::max(1.0, kernel.HostConfig.PatternFriction * 6.0), 1U);
-        kernel.StepInput.World = kernel.World;
         kernel.StepInput.BaseImpulse = impulse;
         // 制动法向取**所有实际接触点**，不只动画 Support：脚刚落地、腿还没进入
         // 发力相时同样应该用 μ_b 吃掉旧动量；推进仍只给 Stance。
@@ -1439,8 +1713,10 @@ namespace Cbl::Demo::AnimationLab
             // 判成接触，但它不该推进、不该算滑移。
             // 支撑相 = 内核接触 + 帧标注 Support。帧标注在 8 向混合里取自主帧，但它仍是
             // 唯一不会被落地/离地滚转污染的判据；纯几何判据会把离地几毫米的脚算进来。
-            bool authoredSupport{(footIndex < InOutApp.MotionReport.FootCount) &&
-                                 (InOutApp.MotionReport.Feet[footIndex].Phase == Anim::FootPhase::Support)};
+            // 支撑相判据来自 §9.13 的白名单快照（MotionReport 的投影），而不是直接读
+            // 动画报告：求解层、滑移统计与表面速度因此共用同一条上行链路。
+            bool authoredSupport{(footIndex < InOutApp.ServedGait.ChannelCount) &&
+                                 (InOutApp.ServedGait.Phases[footIndex] == CouplingKernel::FootPhase::Support)};
             if (!authoredSupport && (static_cast<std::int32_t>(footIndex) == transitionSupportFoot))
             {
                 authoredSupport = true;
@@ -1470,6 +1746,20 @@ namespace Cbl::Demo::AnimationLab
             }
             kernel.FootModelPosition[footIndex] = Math::Vec3{sole.X, 0.0F, sole.Z};
             kernel.FootValid[footIndex] = 1U;
+            // 踝线速度：逐腿接触冲量的身体目标；与鞋底材料点速度分开。
+            if (definition.Ankle >= 0)
+            {
+                const Anim::Vec3 ankle{pose.JointPosition(definition.Ankle)};
+                if (kernel.AnkleValid[footIndex] != 0U)
+                {
+                    kernel.AnkleModelVelocity[footIndex] = Math::Vec3{
+                        static_cast<float>((ankle.X - kernel.AnkleModelPosition[footIndex].x) / deltaSeconds),
+                        0.0F,
+                        static_cast<float>((ankle.Z - kernel.AnkleModelPosition[footIndex].z) / deltaSeconds)};
+                }
+                kernel.AnkleModelPosition[footIndex] = Math::Vec3{ankle.X, 0.0F, ankle.Z};
+                kernel.AnkleValid[footIndex] = 1U;
+            }
             // 趾骨速度（诊断）：支撑相的趾应当相对身体向后走 ≈ 身体速度。
             if (definition.Toe >= 0)
             {
@@ -1612,6 +1902,17 @@ namespace Cbl::Demo::AnimationLab
                                                  (reportFoot.Anchor.Z * yawCosine)};
                 }
             }
+            const auto captureAnkleAnchor = [&]() noexcept
+            {
+                const Anim::Vec3 ankleModel{kernel.AnkleModelPosition[footIndex].x,
+                                            kernel.AnkleModelPosition[footIndex].y,
+                                            kernel.AnkleModelPosition[footIndex].z};
+                const Anim::Quat yawRotation{Anim::FromAxisAngle(Anim::UpAxis, InOutApp.Movement.Yaw)};
+                const Anim::Vec3 ankleWorld{Anim::Rotate(yawRotation, ankleModel)};
+                foot.AnkleAnchorWorld = Anim::Vec3{
+                    InOutApp.Movement.Position.x + ankleWorld.X, 0.0F, InOutApp.Movement.Position.z + ankleWorld.Z};
+                foot.HasAnkleAnchor = true;
+            };
             // 落地/离地的前两帧里，脚还在被惯性化与地面修正带到接触面，属于过渡而不是
             // 滑步；跳过它们（与 LabMetrics 的 settledSupport 同一口径）。
             const bool settled{foot.StanceTicks >= 4U};
@@ -1620,6 +1921,7 @@ namespace Cbl::Demo::AnimationLab
             {
                 foot.PlantedLast = false;
                 foot.HasAnchor = false;
+                foot.HasAnkleAnchor = false;
                 foot.PreviousDriftMeters = 0.0F;
                 foot.AnchorWorld = Anim::Vec3{};
                 continue;
@@ -1632,6 +1934,7 @@ namespace Cbl::Demo::AnimationLab
                 {
                     foot.AnchorWorld = Anim::Vec3{world.x, world.y, world.z};
                     foot.HasAnchor = true;
+                    captureAnkleAnchor();
                     foot.PreviousDriftMeters = 0.0F;
                     foot.PlantedLast = true;
                     continue;
@@ -1644,6 +1947,8 @@ namespace Cbl::Demo::AnimationLab
                 {
                     // 驱动脚换脚/跨级时锚点会差很远：重设，不计入滑步。
                     foot.AnchorWorld = Anim::Vec3{world.x, world.y, world.z};
+                    foot.HasAnchor = true;
+                    captureAnkleAnchor();
                     anchorWorld = foot.AnchorWorld;
                     foot.PreviousDriftMeters = 0.0F;
                     foot.PlantedLast = true;
@@ -1654,6 +1959,10 @@ namespace Cbl::Demo::AnimationLab
             {
                 foot.HasAnchor = true;
                 foot.AnchorWorld = anchorWorld;
+                if (!foot.HasAnkleAnchor)
+                {
+                    captureAnkleAnchor();
+                }
             }
 
             const float dx{world.x - anchorWorld.X};

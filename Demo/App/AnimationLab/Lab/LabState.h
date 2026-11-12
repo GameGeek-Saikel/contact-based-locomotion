@@ -26,12 +26,18 @@
 #include <Animation/Runtime.h>
 #include <Animation/Trajectory.h>
 
+#include <Cbl/Core/Coupling/Scheduler.h>
+#include <Cbl/Core/Locomotion/Authority.h>
+#include <Cbl/Core/Locomotion/InputMerge.h>
+#include <Cbl/Core/Locomotion/Intent.h>
+
 #include <AnimationLab/Lab/LabFootGrounding.h>
 #include <AnimationLab/Lab/LabKernel.h>
 
 #include <glm/glm.hpp>
 
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -45,6 +51,8 @@ namespace Cbl::Demo::AnimationLab
     namespace Math = Cbl::Demo::Math;
     namespace Render = Cbl::Demo::Render;
     namespace Scene = Cbl::Demo::Scene;
+    namespace CouplingKernel = Cbl::Kernel::Coupling;
+    namespace Locomotion = Cbl::Kernel::Locomotion;
 
     /** 动画 Lab 的场景形态。 */
     enum class LabScene : std::uint8_t
@@ -101,6 +109,12 @@ namespace Cbl::Demo::AnimationLab
         bool ReverseBrake{true};
         /** --camera-freeze：相机快转时冻结控制帧（检查模式）。 */
         bool CameraFreeze{false};
+        /** --trace-coupling：逐 tick 打印协同层对账（残差/偏移/高度请求）。 */
+        bool TraceCoupling{false};
+        /** --trace-timing：每 120 tick 打印移动/查询/运行时/姿态/接地/接触的分段耗时。 */
+        bool TraceTiming{false};
+        /** --trace-mm：逐 tick 打印搜索代价、评估帧数、脚锁相位与质量标记。 */
+        bool TraceMm{false};
         /** --move-turn-rate / --fast-turn-rate 的覆盖值；0 表示用默认分档。 */
         float MoveTurnRate{0.0F};
         float FastTurnRate{0.0F};
@@ -179,12 +193,20 @@ namespace Cbl::Demo::AnimationLab
         bool SlipGovernor{false};
         /** \c --foot-lock：融合档打开运行时脚锁（默认关闭，对比滑移读数用）。 */
         bool FootLock{false};
+        /** \c --contact-impulse：用预处理踝线速度做逐腿接触冲量，不设速度上限。 */
+        bool ContactImpulse{false};
         /** 命令行是否显式给过 \c --contact / \c --no-contact；子集默认值据此让位。 */
         bool ContactExplicit{false};
         /** A/B：逐探针写入 -FootModelVelocity 作为表面速度。 */
         bool PerFootSurfaceVelocity{true};
         /** 逐 tick 打印接触、牵引、滑移读数。 */
         bool TraceContact{false};
+        /** 逐 tick 打印协同层对账（残差/偏移/高度请求）。 */
+        bool TraceCoupling{false};
+        /** 每 120 tick 打印分段耗时（微秒/次）。 */
+        bool TraceTiming{false};
+        /** 逐 tick 打印 Motion Matching 状态。 */
+        bool TraceMm{false};
         /** 融合位移探针：接地门控 + 地形摩擦 + 滑步门禁。 */
         bool ContactProbe{false};
         /** 方向性融合位移探针：逐方向比较支撑脚滑移与姿态抖动。 */
@@ -264,6 +286,8 @@ namespace Cbl::Demo::AnimationLab
          */
         float LoopSpeedMps{2.8F};
         float EnterSeconds{0.0F};
+        /** 进入片段开头的蓄力时长：双脚在地、身体不移动。 */
+        float EnterWindupSeconds{0.20F};
         float ExitSeconds{0.0F};
         /**
          * @brief 收跑步态的有效时长。
@@ -481,13 +505,24 @@ namespace Cbl::Demo::AnimationLab
         bool ReverseBrake{true};
     };
 
-    /** @brief 输入层只产生这些意图；不携带速度权威。 */
-    struct LabMotionIntent
+    /**
+     * @brief 输入层的唯一产物：内核 `MotionIntent`（规范 §11 L2）。
+     *
+     * 领域约定：`DesiredDirX/Y` 是**内核系**（X/Y 水平、Z 上）的单位方向，与 Lab 的
+     * 模型系 (X, Z) 对应；`DesiredSpeedMps` 是本 tick 的请求速率。移动/制动标志是
+     * 宿主状态（内核意图没有这两个字段），因此随结构一起放在 `LabMoveState` 里。
+     */
+    struct LabIntent
     {
-        Math::Vec3 WishDirection{0.0F, 0.0F, 0.0F};
+        Locomotion::MotionIntent Motion{};
         bool WantsMove{false};
-        bool SprintHeld{false};
         bool Braking{false};
+
+        /** @return 模型系的世界期望方向（Y 分量恒为 0）。 */
+        [[nodiscard]] Math::Vec3 WishDirection() const noexcept
+        {
+            return Math::Vec3{static_cast<float>(Motion.DesiredDirX), 0.0F, static_cast<float>(Motion.DesiredDirY)};
+        }
     };
 
     /** @brief 移动状态权威快照：身体速度与当前支撑脚，不读输入目标速度。 */
@@ -503,6 +538,8 @@ namespace Cbl::Demo::AnimationLab
     struct LabMoveState
     {
         Math::Vec3 Position{0.0F, 0.0F, 0.0F};
+        /** 起跑蓄力：动画查询保持冲刺目标，但内核不施加推进。 */
+        bool WindupHold{false};
         Math::Vec3 Velocity{0.0F, 0.0F, 0.0F};
         float Yaw{0.0F};
         /**
@@ -576,8 +613,20 @@ namespace Cbl::Demo::AnimationLab
         bool RootDistanceValid{false};
         /** 本 tick 是否走 Walk 1×（RM 前向/后退）。 */
         bool WalkOneX{false};
-        /** 输入意图；只表达方向/起步/停止/冲刺，不表达速度权威。 */
-        LabMotionIntent Intent{};
+        /** 输入意图（内核 MotionIntent + 宿主移动/制动标志）；不表达速度权威。 */
+        LabIntent Intent{};
+
+        /** 输入归并配置：死区 0 保留摇杆模拟量，量化在归并时一次完成（规范 §11.7）。 */
+        Locomotion::InputMergeConfig InputMerge{0.0, 1.0, 240U, 60U, 0U};
+
+        /** 本 tick 的只读输入快照（规范 §11.7 的 8 字节定长量，可写入回放/报文）。 */
+        Locomotion::InputSnapshot Input{};
+
+        /** 本 tick 的权威仲裁报告（规范 §10.3）：接受数、冲突位与首个校验错误。 */
+        Locomotion::ArbitrationReport AuthorityReport{};
+
+        /** 仲裁结果里全序最前的授权（本 tick 的速率上限来源）。 */
+        Locomotion::AuthorityGrant AuthorizedGrant{};
         /** 本 tick 的移动状态权威快照；内核/动画查询从这里读支撑脚。 */
         LabMovementAuthority MovementAuthority{};
         /** 本 tick 是否有 WASD 输入；用于区分“站立转身”和“移动中转向”。 */
@@ -629,6 +678,19 @@ namespace Cbl::Demo::AnimationLab
         float TurnRequestPeakYaw{0.0F};
     };
 
+    /** 分段耗时累计（微秒）；只在 --trace-timing 下累加，打印后清零。 */
+    struct LabTickTiming
+    {
+        double Movement{0.0};  /**< 输入/权威分派 + 内核步。 */
+        double Query{0.0};     /**< MotionQuery 组装（支撑面/轨迹/环境）。 */
+        double Runtime{0.0};   /**< MotionRuntime::Tick（搜索 + 姿态求值）。 */
+        double Pose{0.0};      /**< 显示姿态拷贝、上身扭转、pivot/副脚锚定。 */
+        double Grounding{0.0}; /**< 显示层接地（探针/重基/IK）。 */
+        double Contacts{0.0};  /**< 接地后接触/滑移采样与冲刺阶段推进。 */
+        double Total{0.0};     /**< 整个 tick。 */
+        std::uint32_t Ticks{0U};
+    };
+
     struct LabApp
     {
         /** 启动设置；MakeMoveConfig / MakeMotionConfig 从这里读取，避免进程级可变全局。 */
@@ -661,6 +723,18 @@ namespace Cbl::Demo::AnimationLab
         FootGroundingDebug GroundingDebug{};
         /** CBL 内核位移层：世界、足部探针、接地读数与滑移调速。 */
         LabKernelState Kernel{};
+        /** 分段耗时累计（--trace-timing）。 */
+        LabTickTiming Timing{};
+        /** 协同层调度：本 tick 的下行查询与上行报告对账（§13.4；姿态修正写显示姿态）。 */
+        CouplingKernel::CouplingScheduler Coupling{};
+        CouplingKernel::CouplingConfig CouplingConfig{CouplingKernel::MakeCouplingConfig()};
+        /** 本 tick 的对账输出；姿态修正由下一个显示姿态消费。 */
+        CouplingKernel::PoseAdjustment CouplingPose{};
+        std::uint32_t CouplingEvents{0U};
+        /** 本 tick 产出的 §9.13 白名单快照（MotionReport 的投影）。 */
+        CouplingKernel::AnimGaitState GaitState{};
+        /** 单槽闩锁：求解层在下一 tick 读它，动画采样阶段在本 tick 末尾读它。 */
+        CouplingKernel::AnimGaitState ServedGait{};
         /** 本次实际构建的场景；录制头与自检据此写入 scene 键。 */
         LabScene SceneKind{LabScene::Flat};
         Anim::Pose DisplayPose{};
@@ -670,27 +744,9 @@ namespace Cbl::Demo::AnimationLab
         bool MotionMatchingReady{false};
         bool RootMotionDriven{false};
         bool PivotLockEnabled{false};
-        bool PivotActive{false};
-        std::int32_t PivotFoot{-1};
-        Anim::Vec3 PivotAnchorWorld{};
-        float PivotWeight{0.0F};
-        /** 当前支撑脚已经锚定多久；超过短窗口就重新贴到当前脚位，避免整段转身拧腿。 */
-        float PivotPlantedSeconds{0.0F};
-        /** 上一只支撑脚：换脚时保留它的锚点，用权重交叉淡化释放。 */
-        bool PivotPreviousActive{false};
-        std::int32_t PivotPreviousFoot{-1};
-        Anim::Vec3 PivotPreviousAnchorWorld{};
-        float PivotPreviousWeight{0.0F};
-        /** 双支撑的副脚锚点：主脚由位移层约束，副脚用 IK 吸收残余滑移。 */
-        bool SecondaryLockActive{false};
-        std::int32_t SecondaryLockFoot{-1};
-        Anim::Vec3 SecondaryLockAnchorWorld{};
-        float SecondaryLockWeight{0.0F};
-        /** 换脚时上一只副脚的锚点，按权重衰减释放，避免 IK 瞬移。 */
-        bool SecondaryPreviousActive{false};
-        std::int32_t SecondaryPreviousFoot{-1};
-        Anim::Vec3 SecondaryPreviousAnchorWorld{};
-        float SecondaryPreviousWeight{0.0F};
+        /** 站立 Turn 的单脚世界锚定与双支撑副脚锚定：同一份 FootAnchorLock 原语。 */
+        Anim::FootAnchorLock PivotLock{};
+        Anim::FootAnchorLock SecondaryLock{};
         std::uint64_t Tick{0U};
     };
 
@@ -714,19 +770,16 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] inline Anim::Vec3 FootContactPoint(const Anim::Pose& InPose,
                                                      const Anim::FootDefinition& InFoot) noexcept
     {
-        if ((InFoot.Toe >= 0) && (InFoot.Heel >= 0))
-        {
-            return ((InPose.JointPosition(InFoot.Toe) + InPose.JointPosition(InFoot.Heel)) * 0.5F) + InFoot.SoleOffset;
-        }
-        if (InFoot.Toe >= 0)
-        {
-            return InPose.JointPosition(InFoot.Toe) + InFoot.SoleOffset;
-        }
-        if (InFoot.Heel >= 0)
-        {
-            return InPose.JointPosition(InFoot.Heel) + InFoot.SoleOffset;
-        }
-        return InPose.JointPosition(InFoot.Ankle) + InFoot.SoleOffset;
+        return Anim::FootSolePoint(InPose, InFoot);
+    }
+
+    /** @return 从 @p InStart 到现在的微秒数；仅用于 --trace-timing。 */
+    [[nodiscard]] inline double MicrosecondsSince(const std::chrono::steady_clock::time_point& InStart) noexcept
+    {
+        return static_cast<double>(
+                   std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - InStart)
+                       .count()) /
+               1000.0;
     }
 
     /** @return 移动参数；读取 LabApp::Settings 与 RootMotionDriven。 */

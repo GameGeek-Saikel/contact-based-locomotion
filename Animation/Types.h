@@ -196,6 +196,8 @@ namespace Cbl::Anim
         NoFootData = 1U << 11U,
         FootLockClamped = 1U << 15U,
         RootMotionClamped = 1U << 12U,
+        /** 本帧动画根位移来自**根运动提取**；未置位表示原地片段，用距离曲线对账。 */
+        RootMotionExtracted = 1U << 16U,
         CoupledRequest = 1U << 13U,
         ModeSwitched = 1U << 14U,
     };

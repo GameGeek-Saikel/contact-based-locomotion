@@ -72,19 +72,33 @@ namespace Cbl::Anim
         FootPhase Phase{FootPhase::None};
     };
 
-    /** @brief 预处理的单次脚接触事件；Demo 直接消费，不在运行时反推。 */
+    /**
+     * @brief 预处理的单次脚接触事件；Demo 直接消费，不在运行时反推。
+     *
+     * 一次接触 = 该脚连续处于 @c FootPhase::Support 的帧。事件平均存动画根速度；
+     * 逐帧样本另存踝线速度与鞋底材料点速度，三者不是同一个量。
+     */
     struct ContactEvent
     {
         std::uint32_t ClipIndex{0U};
         std::uint32_t Foot{0U};
         std::uint32_t FirstFrame{0U};
         std::uint32_t FrameCount{0U};
+        /** 接触首帧的鞋底接触点（模型空间）。 */
         Vec3 AnchorLocal{};
         Vec3 ReleaseLocal{};
-        /** 预处理的无滑移身体速度（模型空间），由接触相脚速反推。 */
+        /**
+         * @brief 整段接触的动画根速度平均（模型空间，水平）。
+         *
+         * 身体推进读这个值。脚掌滚动时鞋底材料点速度可远高于根速度
+         * （Jog 实测趾点约 6.9、踝约 3.5、根 2.81）；点速不能当身体速度。
+         */
         Vec3 BodyVelocityLocal{};
+        /** 接触相净前馈冲量（m/s per kg）；稳态循环接近 0。 */
+        Vec3 ImpulsePerKilogramLocal{};
         float SpeedMps{0.0F};
         float DurationSeconds{0.0F};
+        /** @c ImpulsePerKilogramLocal 的模长。 */
         float ImpulsePerKilogram{0.0F};
     };
 
@@ -95,13 +109,22 @@ namespace Cbl::Anim
         std::uint32_t Foot{0U};
         /** clip 内帧号（相对 ClipInfo::FirstFrame）。 */
         std::uint32_t Frame{0U};
+        /** 当前帧的鞋底接触点（模型空间）。 */
         Vec3 AnchorLocal{};
+        /** 鞋底接触点的**材料点**速度（模型空间，水平，含踝线速度与脚转动）。 */
         Vec3 FootVelocityLocal{};
+        /** 踝/腿根线速度（模型空间，水平）；身体平移基准，不是 -@c FootVelocityLocal。 */
         Vec3 BodyVelocityLocal{};
-        /** 预处理的逐帧接触冲量（m/s per kg）。 */
+        /**
+         * @brief 逐帧前馈冲量（m/s per kg）。
+         *
+         * 由“踝线速度 - 动画根速度”得到；它补腿根相对身体的平移差，不是总推进。
+         */
         Vec3 ImpulsePerKilogramLocal{};
-        /** 按实际接触时长归一化的发力前摇；接触末帧为 1。 */
+        /** 按实际接触时长归一化的发力前摇；首帧接近 0，末帧为 1。 */
         float WindupScale{1.0F};
+        /** 该次接触的总时长（秒），逐帧重复以便 O(1) 查表。 */
+        float ContactSeconds{0.0F};
     };
 
     struct MotionFrame
@@ -185,6 +208,16 @@ namespace Cbl::Anim
         [[nodiscard]] const MotionFrame* GetFrame(std::uint32_t InFrame) const noexcept;
 
         [[nodiscard]] std::uint32_t FindClipFrame(std::uint32_t InClipIndex, float InTimeSeconds) const noexcept;
+
+        /** @return 该片段/足/片段内帧的预处理接触样本；不是支撑帧时返回 nullptr。 */
+        [[nodiscard]] const ContactFrame* FindContactFrame(std::uint32_t InClipIndex,
+                                                           std::uint32_t InFoot,
+                                                           std::uint32_t InLocalFrame) const noexcept;
+
+        /** @return 包含该片段/足/片段内帧的接触事件；不是支撑帧时返回 nullptr。 */
+        [[nodiscard]] const ContactEvent* FindContactEvent(std::uint32_t InClipIndex,
+                                                           std::uint32_t InFoot,
+                                                           std::uint32_t InLocalFrame) const noexcept;
 
         /** 用当前特征重建 16/64 帧 AABB 与 root 位移前缀和。 */
         void BuildSearchIndex();

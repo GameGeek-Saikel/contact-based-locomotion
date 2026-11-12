@@ -14,6 +14,8 @@
 
 #include <Animation/RootMotion.h>
 
+#include <Bridge/MotionCoupling.h>
+
 #include <glm/glm.hpp>
 
 #include <algorithm>
@@ -280,7 +282,7 @@ namespace Cbl::Demo::AnimationLab
         // 身体速度**，等身体追上目标（≥85%）再平滑切回 GaitSpeed，避免接触纹波。
         float playbackSpeed{InApp.Movement.GaitSpeed};
         const float actualSpeed{glm::length(Math::Vec3{queryVelocity.x, 0.0F, queryVelocity.z})};
-        if (InApp.Movement.BrakeHoldSeconds > 0.0F)
+        if (InApp.Movement.Intent.Braking)
         {
             // 制动段播放率 = 实际身体速度：速度降到 0，动画按同一比例线性收住；
             // 不再用固定 0.65× 地板让腿在刹停后继续走，也不切 Idle。
@@ -301,7 +303,7 @@ namespace Cbl::Demo::AnimationLab
             playbackSpeed = actualSpeed;
         }
         OutQuery.PlaybackSpeedMps = playbackSpeed;
-        if (InApp.Movement.BrakeHoldSeconds > 0.0F)
+        if (InApp.Movement.Intent.Braking)
         {
             // 制动段允许播放率真正降到 0：有速度就播，没速度动画停住，不在 0.2×
             // 地板上空转。正常步态仍用运行时 0.2 下限。
@@ -397,7 +399,7 @@ namespace Cbl::Demo::AnimationLab
                                      (InApp.MotionReport.TransitionWeight > 0.01F)};
             // 反向/大角度换向的第一个 tick 还没产生 TransitionActive，但 BrakeHold
             // 已经建立；同样按 1× 过渡，避免旧主片段比率抢先加速一帧。
-            const bool reversing{(InApp.Movement.BrakeHoldSeconds > 0.0F) && InApp.Movement.HasMoveInput};
+            const bool reversing{InApp.Movement.Intent.Braking && InApp.Movement.HasMoveInput};
             if (clipChanged || transitioning || reversing)
             {
                 OutQuery.PlaybackRateOverride = 1.0F;
@@ -663,9 +665,176 @@ namespace Cbl::Demo::AnimationLab
             // 也立即搜索，尽快切回 Idle/Walk。
             InOutApp.MotionRuntime.RequestSearch();
         }
+        const bool timedTiming{InOutApp.Settings.TraceTiming};
+        std::chrono::steady_clock::time_point phaseStart{std::chrono::steady_clock::now()};
         BuildMotionQuery(InOutApp, InCollision, InDeltaSeconds, InConfig, InOutApp.MotionQuery);
+        if (timedTiming)
+        {
+            InOutApp.Timing.Query += MicrosecondsSince(phaseStart);
+            phaseStart = std::chrono::steady_clock::now();
+        }
+        {
+            // Enter 相位把当前帧钉到方向对应的起跑片段；W+A/W+D 用 45° 版本，
+            // 起跑中途加 A/D 时按当前相对时间换到对应方向。
+            static LabSprintPhase lastSprintPhase{LabSprintPhase::None};
+            static std::uint32_t enterFrames[3]{0xFFFFFFFFU, 0xFFFFFFFFU, 0xFFFFFFFFU};
+            static int lastEnterSelection{-1};
+            if (InOutApp.Movement.Sprint.Phase == LabSprintPhase::Enter)
+            {
+                const float strafe{InOutApp.Movement.CleanInput.x};
+                const int selection{(strafe < -0.20F) ? 1 : ((strafe > 0.20F) ? 2 : 0)};
+                static const char* const enterNames[3]{"Jog_Enter", "Jog_Fwd_L_Enter", "Jog_Fwd_R_Enter"};
+                if (enterFrames[selection] == 0xFFFFFFFFU)
+                {
+                    const auto& motionDatabase{InOutApp.MotionRuntime.GetDatabase()};
+                    for (const auto& clip : motionDatabase.Clips)
+                    {
+                        if (clip.Name == enterNames[selection])
+                        {
+                            enterFrames[selection] = clip.FirstFrame;
+                            break;
+                        }
+                    }
+                }
+                const bool phaseEdge{lastSprintPhase != LabSprintPhase::Enter};
+                if ((enterFrames[selection] != 0xFFFFFFFFU) && (phaseEdge || (selection != lastEnterSelection)))
+                {
+                    std::uint32_t offset{0U};
+                    if (!phaseEdge && (lastEnterSelection >= 0) &&
+                        (enterFrames[static_cast<std::size_t>(lastEnterSelection)] != 0xFFFFFFFFU))
+                    {
+                        const std::uint32_t current{InOutApp.MotionRuntime.GetCurrentFrame()};
+                        const std::uint32_t previousFirst{enterFrames[static_cast<std::size_t>(lastEnterSelection)]};
+                        offset = (current > previousFirst) ? (current - previousFirst) : 0U;
+                    }
+                    InOutApp.MotionRuntime.SetCurrentFrame(enterFrames[selection] + offset);
+                    lastEnterSelection = selection;
+                }
+            }
+            else
+            {
+                // 离开 Enter 时只请求一次搜索，让 MM 自己过渡；不要硬切到 Idle
+                // 首帧——那会把脚的位置瞬移，实测出现 18–47 m/s 的滑步尖峰。
+                if (lastEnterSelection >= 0)
+                {
+                    InOutApp.MotionRuntime.RequestSearch();
+                }
+                lastEnterSelection = -1;
+            }
+            lastSprintPhase = InOutApp.Movement.Sprint.Phase;
+        }
+        {
+            // 蓄力，或“身体已停但当前还是 Enter 片段”时冻结动画：MM 切回 Idle 有
+            // 约 0.15 s 搜索延迟，期间 Enter 的脚会在原地高速扫。转身片段不冻结。
+            bool freeze{InOutApp.Movement.WindupHold};
+            const float planarSpeed{
+                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
+            if (!InOutApp.Movement.HasMoveInput && (planarSpeed < 0.05F))
+            {
+                const auto& motionDatabase{InOutApp.MotionRuntime.GetDatabase()};
+                const std::uint32_t clip{InOutApp.MotionReport.SelectedClip};
+                if ((clip < motionDatabase.Clips.size()) &&
+                    Anim::HasTag(motionDatabase.Clips[clip].Tags, Anim::ClipTag::RunEnter))
+                {
+                    freeze = true;
+                }
+            }
+            InOutApp.MotionRuntime.SetPaused(freeze);
+        }
         InOutApp.MotionRuntime.Tick(InOutApp.MotionQuery, InDeltaSeconds);
+        if (timedTiming)
+        {
+            InOutApp.Timing.Runtime += MicrosecondsSince(phaseStart);
+            phaseStart = std::chrono::steady_clock::now();
+        }
         InOutApp.MotionReport = InOutApp.MotionRuntime.GetReport();
+        // ===== 协同层对账（规范 §13.4 / §13.7）：参考实现的固定步骤 =====
+        // 下行：本 tick 查询 -> 内核量化契约；上行：动画报告 -> 内核报告。
+        // 报告在这里闩锁（tick N 的产出在 N+1 被求解层读取），姿态修正在下一个
+        // 显示姿态里消费；--trace-coupling 只控制打印，不控制这段是否执行。
+        {
+            // 协同契约的 Position 是求解层的身体状态位置（胶囊中心）；动画查询的
+            // Position 是模型原点（脚底），两者相差半个身高。
+            InOutApp.CouplingConfig.ProxyHalfHeight =
+                Cbl::Kernel::Math::QuantizePosition(static_cast<double>(InConfig.HeightMeters) * 0.5);
+            const Anim::Vec3 bodyPosition{InOutApp.Movement.Position.x,
+                                          InOutApp.Movement.Position.y + (InConfig.HeightMeters * 0.5F),
+                                          InOutApp.Movement.Position.z};
+            CouplingKernel::MotionQuery couplingQuery{};
+            Bridge::BuildKernelMotionQuery(InOutApp.MotionQuery, bodyPosition, couplingQuery);
+            CouplingKernel::MotionReport couplingReport{};
+            Bridge::BuildKernelMotionReport(InOutApp.MotionReport, InOutApp.MotionQuery, couplingReport);
+            if (!InOutApp.Coupling.IsPrimed())
+            {
+                InOutApp.Coupling.Prime(couplingQuery);
+            }
+            (void)InOutApp.Coupling.Latch(couplingReport);
+            // §9.13 白名单快照是同一份上行报告的投影。单槽闩锁：求解层在下一 tick 的
+            // 步进里读 ServedGait（此时还是上一 tick 的产出），动画采样阶段在本 tick
+            // 末尾读同一个槽位（此时已是本 tick 的产出）。
+            Bridge::ProjectGaitState(couplingReport, InOutApp.GaitState);
+            InOutApp.ServedGait = InOutApp.GaitState;
+            const CouplingKernel::ReconcileResult reconciled{
+                InOutApp.Coupling.Reconcile(couplingQuery, couplingReport, InOutApp.CouplingConfig)};
+            InOutApp.CouplingPose = reconciled.Pose;
+            InOutApp.CouplingEvents = reconciled.Events;
+            if (CouplingKernel::HasCouplingEvent(reconciled.Events, CouplingKernel::CouplingEvent::ReleaseFootLocks))
+            {
+                // 规范 §13.3：锚点失效（裁剪/模式切换/传送/过期）时释放脚锁与 pivot。
+                ResetPivot(InOutApp);
+                InOutApp.SecondaryLock.Reset();
+            }
+            if (InOutApp.Settings.TraceCoupling)
+            {
+                const CouplingKernel::MotionLedger& ledger{InOutApp.Coupling.GetLedger()};
+                std::printf("COUPLING t=%llu mode=%u resid=(%.3f,%.3f,%.3f) yaw=%.3f offset=(%.3f,%.3f,%.3f) "
+                            "yawOff=%.3f height=%.3f events=0x%x err=%u gait=%u/0x%x\n",
+                            static_cast<unsigned long long>(InOutApp.Tick),
+                            static_cast<unsigned>(ledger.Mode),
+                            static_cast<double>(Cbl::Kernel::Math::DequantizePosition(ledger.RootResidualX)),
+                            static_cast<double>(Cbl::Kernel::Math::DequantizePosition(ledger.RootResidualY)),
+                            static_cast<double>(Cbl::Kernel::Math::DequantizePosition(ledger.RootResidualZ)),
+                            static_cast<double>(Cbl::Kernel::Math::DequantizeAngle(ledger.RootResidualYaw)),
+                            reconciled.Pose.Translation.X,
+                            reconciled.Pose.Translation.Y,
+                            reconciled.Pose.Translation.Z,
+                            static_cast<double>(reconciled.Pose.Yaw),
+                            static_cast<double>(Cbl::Kernel::Math::DequantizePosition(reconciled.Height.Delta)),
+                            static_cast<unsigned>(reconciled.Events),
+                            static_cast<unsigned>(reconciled.Error),
+                            static_cast<unsigned>(InOutApp.ServedGait.ChannelCount),
+                            static_cast<unsigned>(InOutApp.ServedGait.Flags));
+            }
+        }
+
+        if (InOutApp.Settings.TraceMm)
+        {
+            const Anim::MotionDatabase& traceDatabase{InOutApp.MotionRuntime.GetDatabase()};
+            const std::uint32_t clip{InOutApp.MotionReport.SelectedClip};
+            const char* clipName{(clip < traceDatabase.Clips.size()) ? traceDatabase.Clips[clip].Name.c_str() : "?"};
+            std::printf("MM t=%llu clip=%s frame=%u cost=%.4f current=%.4f eval=%u us=%.1f trans=%.2f "
+                        "f0=%u/%u/%u f1=%u/%u/%u quality=0x%x authority=%u/%u c=0x%x rbYaw=%.3f ba=%.2f\n",
+                        static_cast<unsigned long long>(InOutApp.Tick),
+                        clipName,
+                        InOutApp.MotionReport.SelectedFrame,
+                        static_cast<double>(InOutApp.MotionReport.Cost),
+                        static_cast<double>(InOutApp.MotionReport.CurrentCost),
+                        InOutApp.MotionReport.EvaluatedFrames,
+                        static_cast<double>(InOutApp.MotionReport.SearchMicroseconds),
+                        static_cast<double>(InOutApp.MotionReport.TransitionWeight),
+                        static_cast<unsigned>(InOutApp.MotionReport.Feet[0U].Phase),
+                        static_cast<unsigned>(InOutApp.MotionReport.Feet[0U].LockPhase),
+                        static_cast<unsigned>(InOutApp.MotionReport.Feet[0U].Release),
+                        static_cast<unsigned>(InOutApp.MotionReport.Feet[1U].Phase),
+                        static_cast<unsigned>(InOutApp.MotionReport.Feet[1U].LockPhase),
+                        static_cast<unsigned>(InOutApp.MotionReport.Feet[1U].Release),
+                        InOutApp.MotionReport.QualityFlags,
+                        static_cast<unsigned>(InOutApp.Movement.AuthorityReport.AcceptedCount),
+                        static_cast<unsigned>(InOutApp.Movement.AuthorityReport.RejectedCount),
+                        static_cast<unsigned>(InOutApp.Movement.AuthorityReport.ConflictFlags),
+                        static_cast<double>(InOutApp.MotionReport.RootBoneYawOffset),
+                        static_cast<double>(InOutApp.MotionRuntime.GetLocomotionBlendAngle()));
+        }
         const float rootDistance{
             glm::length(Math::Vec3{InOutApp.MotionReport.RootDelta.X, 0.0F, InOutApp.MotionReport.RootDelta.Z}) /
             std::max(InDeltaSeconds, 1.0e-5F)};
@@ -746,54 +915,76 @@ namespace Cbl::Demo::AnimationLab
                     }
                 }
             }
-        }
 
-        const int32_t assetClip{HostAnim::GetAssetClipIndex(InOutApp.MotionAssets, InOutApp.MotionReport.SelectedClip)};
-        if (assetClip >= 0)
-        {
-            const bool looping{(InOutApp.MotionReport.SelectedClip < database.Clips.size()) &&
-                               database.Clips[InOutApp.MotionReport.SelectedClip].Looping};
-            InOutApp.Player.SetClip(assetClip, looping);
-            InOutApp.Player.SetTime(InOutApp.MotionReport.FrameTime);
+            const int32_t assetClip{
+                HostAnim::GetAssetClipIndex(InOutApp.MotionAssets, InOutApp.MotionReport.SelectedClip)};
+            if (assetClip >= 0)
+            {
+                const bool looping{(InOutApp.MotionReport.SelectedClip < database.Clips.size()) &&
+                                   database.Clips[InOutApp.MotionReport.SelectedClip].Looping};
+                InOutApp.Player.SetClip(assetClip, looping);
+                InOutApp.Player.SetTime(InOutApp.MotionReport.FrameTime);
+            }
+            // 复用 LabApp 的显示姿态缓冲：局部/全局两个 vector 只在首帧分配，之后靠赋值
+            // 命中已有容量，避免每 tick 一次堆分配。
+            Anim::Pose& displayPose{InOutApp.DisplayPose};
+            displayPose = InOutApp.MotionRuntime.GetFinalPose();
+            // 协同账本的姿态修正（模型空间根偏移 + 朝向）写在接地与脚锁之前：修正量来自
+            // §13.4 的残差，Blended 模式下是低通后的有界值；零修正时不重算全局变换。
+            if ((InOutApp.CouplingPose.Translation.X != 0.0) || (InOutApp.CouplingPose.Translation.Y != 0.0) ||
+                (InOutApp.CouplingPose.Translation.Z != 0.0) || (InOutApp.CouplingPose.Yaw != 0.0F))
+            {
+                Bridge::ApplyPoseAdjustment(InOutApp.CouplingPose, displayPose, database.SkeletonData);
+            }
+            ApplyUpperBodyTwist(displayPose, InOutApp.UpperBodyJoints, InOutApp.Movement.UpperBodyYaw);
+            UpdatePivotLock(InOutApp, displayPose, selectedTurnClip, InDeltaSeconds);
+            if (timedTiming)
+            {
+                InOutApp.Timing.Pose += MicrosecondsSince(phaseStart);
+                phaseStart = std::chrono::steady_clock::now();
+            }
+            if (InConfig.EnableFootGrounding)
+            {
+                FootGroundingInput groundingInput{};
+                groundingInput.Collision = &InCollision;
+                groundingInput.Report = &InOutApp.MotionReport;
+                groundingInput.Position = Anim::Vec3{
+                    InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z};
+                groundingInput.Yaw = InOutApp.Movement.Yaw;
+                groundingInput.Velocity = Anim::Vec3{
+                    InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.y, InOutApp.Movement.Velocity.z};
+                groundingInput.HasMoveInput = InOutApp.Movement.HasMoveInput;
+                // 支撑/摆动一律按运行时的足相位；接地层再用探针几何做补充判定，
+                // 不再有“Idle 强制双脚 stance”这类会与相位打架的开关。
+                groundingInput.DeltaSeconds = InDeltaSeconds;
+                UpdateFootGrounding(InOutApp.Grounding,
+                                    MakeFootGroundingConfig(InConfig),
+                                    groundingInput,
+                                    database.SkeletonData,
+                                    displayPose,
+                                    InOutApp.GroundingDebug);
+            }
+            if (timedTiming)
+            {
+                InOutApp.Timing.Grounding += MicrosecondsSince(phaseStart);
+                phaseStart = std::chrono::steady_clock::now();
+            }
+            UpdateSecondaryFootLock(InOutApp, displayPose, InDeltaSeconds);
+            if (!HostAnim::ApplyMotionPose(
+                    InOutApp.Player, InOutApp.Asset, InOutApp.MotionAssets, displayPose, InOutApp.JointMatrices))
+            {
+                InOutApp.MotionMatchingReady = false;
+                std::fprintf(stderr, "motion matching pose apply failed; animation updates stopped\n");
+            }
+            // 接触与滑移读数：在最终显示姿态（含接地修正）之后采样，量的是玩家真正看到的脚。
+            SampleLabKernelContacts(InOutApp, InDeltaSeconds);
+            // 阶段以实际播放的片段进度推进；这里 Player 已写入本 tick 的 clip/time。
+            AdvanceSprintPhaseFromAnimation(InOutApp, InDeltaSeconds);
+            if (timedTiming)
+            {
+                InOutApp.Timing.Contacts += MicrosecondsSince(phaseStart);
+            }
         }
-        // 复用 LabApp 的显示姿态缓冲：局部/全局两个 vector 只在首帧分配，之后靠赋值
-        // 命中已有容量，避免每 tick 一次堆分配。
-        Anim::Pose& displayPose{InOutApp.DisplayPose};
-        displayPose = InOutApp.MotionRuntime.GetFinalPose();
-        ApplyUpperBodyTwist(displayPose, InOutApp.UpperBodyJoints, InOutApp.Movement.UpperBodyYaw);
-        UpdatePivotLock(InOutApp, displayPose, selectedTurnClip, InDeltaSeconds);
-        if (InConfig.EnableFootGrounding)
-        {
-            FootGroundingInput groundingInput{};
-            groundingInput.Collision = &InCollision;
-            groundingInput.Report = &InOutApp.MotionReport;
-            groundingInput.Position =
-                Anim::Vec3{InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z};
-            groundingInput.Yaw = InOutApp.Movement.Yaw;
-            groundingInput.Velocity =
-                Anim::Vec3{InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.y, InOutApp.Movement.Velocity.z};
-            groundingInput.HasMoveInput = InOutApp.Movement.HasMoveInput;
-            // 支撑/摆动一律按运行时的足相位；接地层再用探针几何做补充判定，
-            // 不再有“Idle 强制双脚 stance”这类会与相位打架的开关。
-            groundingInput.DeltaSeconds = InDeltaSeconds;
-            UpdateFootGrounding(InOutApp.Grounding,
-                                MakeFootGroundingConfig(InConfig),
-                                groundingInput,
-                                database.SkeletonData,
-                                displayPose,
-                                InOutApp.GroundingDebug);
-        }
-        UpdateSecondaryFootLock(InOutApp, displayPose, InDeltaSeconds);
-        if (!HostAnim::ApplyMotionPose(
-                InOutApp.Player, InOutApp.Asset, InOutApp.MotionAssets, displayPose, InOutApp.JointMatrices))
-        {
-            InOutApp.MotionMatchingReady = false;
-            std::fprintf(stderr, "motion matching pose apply failed; animation updates stopped\n");
-        }
-        // 接触与滑移读数：在最终显示姿态（含接地修正）之后采样，量的是玩家真正看到的脚。
-        SampleLabKernelContacts(InOutApp, InDeltaSeconds);
-        // 阶段以实际播放的片段进度推进；这里 Player 已写入本 tick 的 clip/time。
-        AdvanceSprintPhaseFromAnimation(InOutApp, InDeltaSeconds);
     }
 
     /** 脚部修正调试：脚底 -> 目标、目标 -> 支撑面、支撑法线。 */

@@ -36,6 +36,7 @@ ctest --preset dev
 | `CBL_WARNINGS_AS_ERRORS` | ON | 编译警告作为错误 |
 | `CBL_DISABLE_EXCEPTIONS` | ON | 内核关闭 C++ 异常 |
 | `CBL_BUILD_TESTS` | ON | 构建测试 |
+| `CBL_GTEST_PER_CASE` | OFF | 把每个 GoogleTest 用例注册成独立 CTest 项；默认每个测试目标一项 |
 | `CBL_BUILD_DEMO` | ON | 构建 3D 测试场景 |
 | `CBL_BUILD_KERNEL` | ON | 构建 `CBLKernel` |
 | `CBL_BUILD_ANIMATION` | ON | 构建引擎无关动画运行时 `CBLAnimation` |

@@ -85,6 +85,16 @@ namespace Cbl::Kernel::Math
         return QuantizeToNearest<Math::YawRateScalar, std::int32_t, YawRateFractionBits>(InRadiansPerSecond);
     }
 
+    [[nodiscard]] inline Math::AngleScalar QuantizeAngle(double InRadians) noexcept
+    {
+        return QuantizeToNearest<Math::AngleScalar, std::int32_t, AngleFractionBits>(InRadians);
+    }
+
+    [[nodiscard]] inline double DequantizeAngle(Math::AngleScalar InValue) noexcept
+    {
+        return static_cast<double>(cnl::to_rep<Math::AngleScalar>{}(InValue)) * AngleQuantum;
+    }
+
     [[nodiscard]] inline double DequantizeYawRate(Math::YawRateScalar InValue) noexcept
     {
         return static_cast<double>(cnl::to_rep<Math::YawRateScalar>{}(InValue)) * YawRateQuantum;
