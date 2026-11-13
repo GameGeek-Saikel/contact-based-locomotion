@@ -1,0 +1,1046 @@
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file LabProbesFused.cpp
+ * @brief 融合档的起跑、制动与转向门禁：Enter 蓄力、Enter 到 Loop 交接、腿部制动与相机转向。
+ *
+ * 这些探针只走真实的 TickLab() 路径（内核位移 + Motion Matching），因为要量的
+ * 就是接触力、动画相位与输入权威叠在一起之后的手感：
+ *
+ * * --enter-probe：Idle 到 Shift+方向 的 Enter 蓄力期身体位移、片段推进与 Loop 交接；
+ * * --key-brake-probe：只用移动键换向（W 与 S、A 到 D）的制动减速度；
+ * * --camera-turn-probe：按住方向转视角时身体速度方向与腿的支撑滑移；
+ * * --brake-foot-probe：制动/转向收尾的显示姿态加速度与种植脚漂移（粘脚/闪腿）。
+ */
+
+#include <AnimationLab/Lab/LabInternal.h>
+#include <AnimationLab/Lab/LabMetrics.h>
+#include <AnimationLab/Lab/LabProbes.h>
+
+#include <SDL3/SDL.h>
+#include <glm/glm.hpp>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+#include <vector>
+
+namespace Cbl::Demo::AnimationLab
+{
+    namespace
+    {
+        constexpr float ProbeDeltaSeconds{1.0F / 60.0F};
+        constexpr float Pi{3.141592653589793F};
+
+        /** @brief 把角色放到指定水平位置并让内核状态跟着落地。 */
+        void PlaceCharacter(LabApp& InOutApp, const Math::Vec3& InSpawn) noexcept
+        {
+            InOutApp.Movement = LabMoveState{};
+            InOutApp.Movement.Position = InSpawn;
+            ResetPivot(InOutApp);
+            SnapSpawnToGround(InOutApp);
+            (void)InOutApp.MotionRuntime.Restart(MakeMotionConfig(InOutApp, true));
+            (void)ConfigureContinuousLocomotion(InOutApp, true, false);
+            InOutApp.Player.SetClip(InOutApp.Animations.Idle);
+            InOutApp.Player.SetTime(0.0F);
+        }
+
+        /** @return 水平速度，单位 m/s。 */
+        [[nodiscard]] float HorizontalSpeed(const LabMoveState& InState) noexcept
+        {
+            return glm::length(Math::Vec3{InState.Velocity.x, 0.0F, InState.Velocity.z});
+        }
+
+        /** @return 当前数据库片段的分类信息；无效返回 nullptr。 */
+        [[nodiscard]] const Anim::ClipInfo* SelectedClipInfo(const LabApp& InApp) noexcept
+        {
+            if (!InApp.MotionMatchingReady)
+            {
+                return nullptr;
+            }
+            const Anim::MotionDatabase& database{InApp.MotionRuntime.GetDatabase()};
+            const std::uint32_t selected{InApp.MotionReport.SelectedClip};
+            return (selected < database.Clips.size()) ? &database.Clips[selected] : nullptr;
+        }
+
+        /** @return 身体速度方向与身体朝向的夹角，弧度；速度过低返回 0。 */
+        [[nodiscard]] float BodyVelocityError(const LabMoveState& InState) noexcept
+        {
+            const float speed{HorizontalSpeed(InState)};
+            if (speed < 0.10F)
+            {
+                return 0.0F;
+            }
+            const float velocityYaw{std::atan2(InState.Velocity.x, InState.Velocity.z)};
+            return std::fabs(std::remainder(velocityYaw - InState.Yaw, 2.0F * Pi));
+        }
+
+        /**
+         * @brief 支撑脚世界滑移：显示姿态里处于 Support 的脚，本 tick 接触点的位移速度。
+         *
+         * 与 LabMotionMetrics 的“稳定窗口”不同，这里在转向中也要量：相机快转时
+         * 支撑脚被身体拖着走正是要抓的问题。只跳过换相后的前两帧。
+         */
+        struct SupportSlipTracker
+        {
+            std::array<Anim::Vec3, Anim::MaxFeet> Previous{};
+            std::array<bool, Anim::MaxFeet> Valid{};
+            std::array<std::uint32_t, Anim::MaxFeet> Settled{};
+
+            void Reset() noexcept
+            {
+                Previous.fill(Anim::Vec3{});
+                Valid.fill(false);
+                Settled.fill(0U);
+            }
+
+            [[nodiscard]] float Sample(const LabApp& InApp) noexcept
+            {
+                const Anim::Pose& pose{InApp.MotionRuntime.GetFinalPose()};
+                const Anim::Skeleton& skeleton{InApp.MotionRuntime.GetDatabase().SkeletonData};
+                const Anim::Quat yaw{Anim::FromAxisAngle(Anim::UpAxis, InApp.Movement.Yaw)};
+                const Anim::Vec3 body{InApp.Movement.Position.x, InApp.Movement.Position.y, InApp.Movement.Position.z};
+                float maximum{0.0F};
+                for (std::uint32_t foot{0U}; (foot < InApp.MotionReport.FootCount) && (foot < skeleton.Feet.size());
+                     ++foot)
+                {
+                    const Anim::FootDefinition& definition{skeleton.Feet[foot]};
+                    const Anim::Vec3 local{FootContactPoint(pose, definition)};
+                    const Anim::Vec3 world{body + Anim::Rotate(yaw, local)};
+                    const bool support{InApp.MotionReport.Feet[foot].Phase == Anim::FootPhase::Support};
+                    Settled[foot] = support ? (Settled[foot] + 1U) : 0U;
+                    if (support && Valid[foot] && (Settled[foot] >= 3U))
+                    {
+                        maximum = std::max(maximum, Anim::Length(world - Previous[foot]) / ProbeDeltaSeconds);
+                    }
+                    Previous[foot] = world;
+                    Valid[foot] = support;
+                }
+                return maximum;
+            }
+        };
+
+        /** @brief 把相机对到给定偏航并让控制帧立即对齐（探针起点不带上一次的视角）。 */
+        void AlignCameraToBody(LabApp& InOutApp, Scene::Camera& InOutCamera, float InYaw) noexcept
+        {
+            InOutCamera.SetOrbitAngles(InYaw, 0.28F);
+            const Math::Vec3 view{InOutCamera.GetForwardDirection()};
+            InOutApp.Movement.Yaw = std::atan2(view.x, view.z);
+            InOutApp.Movement.ControlYaw = InOutApp.Movement.Yaw;
+            InOutApp.Movement.ControlValid = true;
+            InOutApp.Movement.LastViewYaw = InOutApp.Movement.Yaw;
+        }
+
+        /** @brief 探针共用的“跑起来”预热：先 Walk，再按 Shift 进入 Run 并加速到稳态。 */
+        void WarmupRun(LabApp& InOutApp,
+                       Scene::Camera& InOutCamera,
+                       const LabMoveConfig& InConfig,
+                       std::array<bool, SDL_SCANCODE_COUNT>& InOutKeys,
+                       std::uint32_t InWalkTicks,
+                       std::uint32_t InRunTicks) noexcept
+        {
+            const auto tick = [&InOutApp, &InOutCamera, &InConfig](const bool* InKeys)
+            { TickLab(InOutApp, InOutApp.Scene.GetCollision(), InOutCamera, InKeys, ProbeDeltaSeconds, InConfig); };
+            for (std::uint32_t index{0U}; index < InWalkTicks; ++index)
+            {
+                tick(InOutKeys.data());
+            }
+            InOutKeys[SDL_SCANCODE_LSHIFT] = true;
+            for (std::uint32_t index{0U}; index < InRunTicks; ++index)
+            {
+                tick(InOutKeys.data());
+            }
+            InOutCamera.SetTarget(
+                {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+        }
+    }  // namespace
+
+    /**
+     * @brief Idle 起步（Jog_Enter / 对角 Enter）的蓄力与 Loop 交接门禁。
+     *
+     * 逐方向从静止按 Shift+方向，量三件事：
+     *
+     * 1. **动画蓄力期间的身体位移**：Enter 片段前 EnterWindupSeconds 的片段时间内，
+     *    身体只允许有接触求解的毫米级漂移。旧实现把动画停在首帧、蓄力结束才播放，
+     *    片段开始蓄力时身体已经在加速，正是“动画还在蓄力、人已经走了”。
+     * 2. **片段推进**：Enter 片段必须从第一 tick 就推进；停在首帧就是冻结。
+     * 3. **交接**：Enter 末帧不得被钉住，进入 Loop 后不得有 2 tick 以上的停帧。
+     */
+    [[nodiscard]] bool RunEnterProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady || !IsLabKernelActive(InOutApp) || !InOutApp.Sprint.HasEnter())
+        {
+            std::printf("ENTER_FAIL requires fused kernel, motion matching and an authored Jog/Run enter clip\n");
+            return false;
+        }
+        struct Direction
+        {
+            const char* Name;
+            std::array<SDL_Scancode, 2> Keys;
+            std::uint32_t KeyCount;
+            /** 后退起跑没有 authored Enter（UAL 只有向前的起跑），直接从循环起步。 */
+            bool ExpectEnter;
+        };
+        constexpr std::array<Direction, 6> Directions{{
+            {"W", {SDL_SCANCODE_W, SDL_SCANCODE_UNKNOWN}, 1U, true},
+            {"WA", {SDL_SCANCODE_W, SDL_SCANCODE_A}, 2U, true},
+            {"WD", {SDL_SCANCODE_W, SDL_SCANCODE_D}, 2U, true},
+            {"A", {SDL_SCANCODE_A, SDL_SCANCODE_UNKNOWN}, 1U, true},
+            {"D", {SDL_SCANCODE_D, SDL_SCANCODE_UNKNOWN}, 1U, true},
+            {"S", {SDL_SCANCODE_S, SDL_SCANCODE_UNKNOWN}, 1U, false},
+        }};
+
+        if (InOutApp.Settings.TraceMm)
+        {
+            // 诊断：逐片段的支撑相帧数。缺支撑相的片段在接触门控下拿不到推进力，
+            // 身体会以恒定速度滑行（stance=0、a=0）。
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            for (const Anim::ClipInfo& clip : database.Clips)
+            {
+                if ((clip.Name.find("Jog") == std::string::npos) && (clip.Name.find("Walk") == std::string::npos))
+                {
+                    continue;
+                }
+                std::array<std::uint32_t, 2> support{0U, 0U};
+                for (std::uint32_t frame{clip.FirstFrame};
+                     (frame < (clip.FirstFrame + clip.FrameCount)) && (frame < database.Frames.size());
+                     ++frame)
+                {
+                    const Anim::MotionFrame& motion{database.Frames[frame]};
+                    for (std::uint32_t foot{0U}; (foot < 2U) && (foot < motion.FootCount); ++foot)
+                    {
+                        support[foot] += (motion.Feet[foot].Phase == Anim::FootPhase::Support) ? 1U : 0U;
+                    }
+                }
+                std::printf("CLIP_SUPPORT name=%s frames=%u support=%u/%u\n",
+                            clip.Name.c_str(),
+                            clip.FrameCount,
+                            support[0U],
+                            support[1U]);
+            }
+        }
+        const float windupSeconds{std::max(0.0F, InOutApp.Sprint.EnterWindupSeconds)};
+        const std::uint32_t windupTicks{static_cast<std::uint32_t>(std::round(windupSeconds * 60.0F))};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+        bool ok{true};
+
+        for (const Direction& direction : Directions)
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            AlignCameraToBody(InOutApp, camera, 3.0F);
+            camera.SetTarget({0.0F, 1.0F, 0.0F});
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            for (std::uint32_t index{0U}; index < direction.KeyCount; ++index)
+            {
+                keys[direction.Keys[index]] = true;
+            }
+            keys[SDL_SCANCODE_LSHIFT] = true;
+
+            LabMotionMetrics metrics{};
+            float windupTravel{0.0F};
+            Math::Vec3 windupOrigin{InOutApp.Movement.Position};
+            bool windupOriginValid{false};
+            std::uint32_t clipAdvanceTick{0xFFFFFFFFU};
+            std::uint32_t bodyStartTick{0xFFFFFFFFU};
+            std::uint32_t loopTick{0xFFFFFFFFU};
+            std::uint32_t enterTicks{0U};
+            std::uint32_t lastFrameTicks{0U};
+            std::uint32_t stalledTicks{0U};
+            std::uint32_t observedWindupTicks{0U};
+            std::uint32_t previousFrame{0xFFFFFFFFU};
+            std::uint32_t enterFirstFrame{0xFFFFFFFFU};
+            std::uint32_t enterLastFrame{0xFFFFFFFFU};
+            float windupClipSeconds{0.0F};
+            float bodySpeedAtLoop{0.0F};
+            bool loopReached{false};
+            bool enterSeen{false};
+            std::vector<Anim::Vec3> previousJointPositions{};
+            float maximumTorsoStep{0.0F};
+            float handoffTorsoStep{0.0F};
+            float steadyTorsoStep{0.0F};
+            std::array<float, 16> recentTorsoSteps{};
+            std::uint32_t recentStepIndex{0U};
+
+            for (std::uint32_t tick{0U}; tick < 150U; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                metrics.Sample(InOutApp, ProbeDeltaSeconds);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+
+                const Anim::ClipInfo* clip{SelectedClipInfo(InOutApp)};
+                // 诊断：逐 tick 找单帧关节跳变，打印关节名与所在片段/过渡；
+                // 正常步态的关节步长应在 0.05 m 量级，超过 0.08 就是接缝或采样问题。
+                {
+                    // 躯干关节（root/pelvis/spine/neck/head）的步长才是接缝判据：趾尖/手指
+                    // 在 5.5 m/s 的奔跑里单帧本来就走 0.1 m 以上，不能当跳变。
+                    const Anim::Pose& pose{InOutApp.MotionRuntime.GetFinalPose()};
+                    float step{0.0F};
+                    if (previousJointPositions.size() == pose.Global.size())
+                    {
+                        const std::size_t torsoJointCount{std::min<std::size_t>(11U, pose.Global.size())};
+                        for (std::size_t joint{0U}; joint < torsoJointCount; ++joint)
+                        {
+                            step = std::max(
+                                step, Anim::Length(pose.Global[joint].Translation - previousJointPositions[joint]));
+                        }
+                    }
+                    maximumTorsoStep = std::max(maximumTorsoStep, step);
+                    recentTorsoSteps[recentStepIndex % recentTorsoSteps.size()] = step;
+                    ++recentStepIndex;
+                    if ((loopTick != 0xFFFFFFFFU) && (tick > (loopTick + 10U)))
+                    {
+                        steadyTorsoStep = std::max(steadyTorsoStep, step);
+                    }
+                    previousJointPositions.resize(pose.Global.size());
+                    for (std::size_t joint{0U}; joint < pose.Global.size(); ++joint)
+                    {
+                        previousJointPositions[joint] = pose.Global[joint].Translation;
+                    }
+                }
+                const bool enterClip{(clip != nullptr) && Anim::HasTag(clip->Tags, Anim::ClipTag::RunEnter)};
+                const bool loopClip{(clip != nullptr) && Anim::HasTag(clip->Tags, Anim::ClipTag::Loop) &&
+                                    Anim::HasTag(clip->Tags, Anim::ClipTag::Jog)};
+                const float speed{HorizontalSpeed(InOutApp.Movement)};
+                const std::uint32_t frame{InOutApp.MotionReport.SelectedFrame};
+                const float clipTime{InOutApp.MotionReport.FrameTime};
+
+                if (enterClip)
+                {
+                    enterSeen = true;
+                    ++enterTicks;
+                    windupClipSeconds = std::max(windupClipSeconds, clipTime);
+                    if (enterFirstFrame == 0xFFFFFFFFU)
+                    {
+                        enterFirstFrame = frame;
+                        enterLastFrame = clip->FirstFrame + clip->FrameCount - 1U;
+                    }
+                    if ((clipAdvanceTick == 0xFFFFFFFFU) && (frame > enterFirstFrame))
+                    {
+                        clipAdvanceTick = tick;
+                    }
+                    if (clipTime < windupSeconds)
+                    {
+                        ++observedWindupTicks;
+                        if (!windupOriginValid)
+                        {
+                            windupOrigin = InOutApp.Movement.Position;
+                            windupOriginValid = true;
+                        }
+                        const Math::Vec3 moved{InOutApp.Movement.Position - windupOrigin};
+                        windupTravel = std::max(windupTravel, glm::length(Math::Vec3{moved.x, 0.0F, moved.z}));
+                    }
+                    if ((frame == enterLastFrame) && (clipTime >= windupSeconds))
+                    {
+                        ++lastFrameTicks;
+                    }
+                    // 交接窗口里的停帧：蓄力结束后片段不再推进就是冻结。
+                    if ((previousFrame == frame) && (clipTime >= windupSeconds))
+                    {
+                        ++stalledTicks;
+                    }
+                }
+                if ((bodyStartTick == 0xFFFFFFFFU) && (speed > 0.10F))
+                {
+                    bodyStartTick = tick;
+                }
+                if (loopClip && !loopReached)
+                {
+                    loopReached = true;
+                    loopTick = tick;
+                    bodySpeedAtLoop = speed;
+                    // 交接窗口：Loop 首帧之前的最后 16 个躯干步长。真正的接缝会在这里
+                    // 出现明显高于稳态的尖峰。
+                    float windowMaximum{0.0F};
+                    for (const float windowStep : recentTorsoSteps)
+                    {
+                        windowMaximum = std::max(windowMaximum, windowStep);
+                    }
+                    handoffTorsoStep = windowMaximum;
+                }
+                previousFrame = frame;
+            }
+
+            const std::uint32_t observedWindupTarget{std::max(windupTicks, 1U)};
+            const bool windupOk{windupTravel < 0.10F};
+            const bool clipOk{(clipAdvanceTick != 0xFFFFFFFFU) && (clipAdvanceTick <= 1U)};
+            const bool windupAligned{(bodyStartTick != 0xFFFFFFFFU) && (bodyStartTick + 3U >= observedWindupTarget) &&
+                                     (bodyStartTick <= (observedWindupTarget + 6U))};
+            const bool handoffOk{(lastFrameTicks <= 3U) && (stalledTicks <= 2U) && loopReached};
+            const bool legsOk{handoffTorsoStep <= std::max(0.08F, steadyTorsoStep * 1.60F)};
+            // 后退起跑没有 authored Enter：要求当帧进入循环、身体立刻起步、没有停帧。
+            const bool loopOnlyOk{!enterSeen && loopReached && (loopTick <= 4U) && (bodyStartTick <= 4U) &&
+                                  (handoffTorsoStep <= 0.10F)};
+            const bool directionOk{direction.ExpectEnter
+                                       ? (enterSeen && windupOk && clipOk && windupAligned && handoffOk && legsOk)
+                                       : loopOnlyOk};
+            ok = ok && directionOk;
+            std::printf("ENTER dir=%s enterTicks=%u clipTick=%d windupTravel=%.3f windupS=%.2f/%u bodyStart=%d "
+                        "loopTick=%d speedLoop=%.2f lastFrames=%u stalled=%u "
+                        "torsoStep=%.4f/%.4f jointStep=%.4f@t%u/j%u/c%u/f%u trans=%u rootYaw=%.2f %s\n",
+                        direction.Name,
+                        enterTicks,
+                        static_cast<std::int32_t>(clipAdvanceTick),
+                        static_cast<double>(windupTravel),
+                        static_cast<double>(windupClipSeconds),
+                        observedWindupTicks,
+                        static_cast<std::int32_t>(bodyStartTick),
+                        static_cast<std::int32_t>(loopTick),
+                        static_cast<double>(bodySpeedAtLoop),
+                        lastFrameTicks,
+                        stalledTicks,
+                        static_cast<double>(handoffTorsoStep),
+                        static_cast<double>(steadyTorsoStep),
+                        static_cast<double>(metrics.MaxJointStepMeters),
+                        metrics.MaxJointStepTick,
+                        metrics.MaxJointStepJoint,
+                        metrics.MaxJointStepClip,
+                        metrics.MaxJointStepFrame,
+                        metrics.MaxJointStepTransition ? 1U : 0U,
+                        static_cast<double>(InOutApp.MotionReport.RootBoneYawOffset),
+                        directionOk ? "ok" : "FAIL");
+        }
+        std::printf("%s\n", ok ? "ENTER_OK" : "ENTER_FAIL");
+        return ok;
+    }
+
+    /**
+     * @brief 只用移动键换向的制动门禁：W 与 S、W 到 A、A 到 D。
+     *
+     * 量三件事：
+     *
+     * 1. 峰值减速度（g）：腿部制动系数 μ_b 与反向/切向发力是否真的叠加；
+     * 2. 沿旧速度方向的制动分量：方向转了但旧速度没被吃掉就是溜冰；
+     * 3. 还在高速就反向：旧动量被新方向的推进反冲掉的现象。
+     */
+    [[nodiscard]] bool RunKeyBrakeProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady || !IsLabKernelActive(InOutApp))
+        {
+            std::printf("KEYBRAKE_FAIL kernel locomotion is not active (use the fused demo)\n");
+            return false;
+        }
+        constexpr float GravityMps2{9.80665F};
+        struct Scenario
+        {
+            const char* Name;
+            SDL_Scancode FirstKey;
+            SDL_Scancode SecondKey;
+            bool Sprint;
+            /** true = 前后反向（W↔S），必须停住再退；false = 90° 切向换向。 */
+            bool Reversal;
+            float RequiredG;
+            float MaximumSlipMps;
+        };
+        constexpr std::array<Scenario, 4> Scenarios{{
+            {"walk_ws", SDL_SCANCODE_W, SDL_SCANCODE_S, false, true, 0.90F, 3.0F},
+            {"run_ws", SDL_SCANCODE_W, SDL_SCANCODE_S, true, true, 1.20F, 10.0F},
+            {"walk_ad", SDL_SCANCODE_A, SDL_SCANCODE_D, false, false, 0.85F, 3.0F},
+            {"run_wa", SDL_SCANCODE_W, SDL_SCANCODE_A, true, false, 0.65F, 8.0F},
+        }};
+
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+        bool ok{true};
+        for (const Scenario& scenario : Scenarios)
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            AlignCameraToBody(InOutApp, camera, 3.0F);
+            camera.SetTarget({0.0F, 1.0F, 0.0F});
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[scenario.FirstKey] = true;
+            keys[SDL_SCANCODE_LSHIFT] = scenario.Sprint;
+            if (scenario.Sprint)
+            {
+                // 先步行稳定再按 Shift：起跑蓄力不参与制动读数。
+                for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+                {
+                    TickLab(
+                        InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                }
+                keys[SDL_SCANCODE_LSHIFT] = true;
+                for (std::uint32_t tick{0U}; tick < 150U; ++tick)
+                {
+                    TickLab(
+                        InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                }
+            }
+            else
+            {
+                for (std::uint32_t tick{0U}; tick < 90U; ++tick)
+                {
+                    TickLab(
+                        InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                }
+            }
+            const float entrySpeed{HorizontalSpeed(InOutApp.Movement)};
+            const Math::Vec3 entryVelocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+            const float entryLength{glm::length(entryVelocity)};
+            const Math::Vec3 entryDirection{(entryLength > 1.0e-4F) ? (entryVelocity / entryLength) : Math::Vec3{}};
+            const Math::Vec3 startPosition{InOutApp.Movement.Position};
+            keys[scenario.FirstKey] = false;
+            keys[scenario.SecondKey] = true;
+            Math::Vec3 previousVelocity{entryVelocity};
+            float peakAcceleration{0.0F};
+            std::uint32_t peakAccelerationTick{0U};
+            float peakAccelerationSpeed{0.0F};
+            float peakOpposingDeceleration{0.0F};
+            float minimumSpeed{1.0e9F};
+            float maximumVelocityAngle{0.0F};
+            float maximumLeanWeight{0.0F};
+            std::uint32_t stopTick{0xFFFFFFFFU};
+            std::uint32_t reverseWhileFastTicks{0U};
+            std::array<Anim::Vec3, Anim::MaxFeet> previousFeet{};
+            std::array<bool, Anim::MaxFeet> previousFeetValid{};
+            float maximumDriveFootSlip{0.0F};
+            for (std::uint32_t tick{0U}; tick < 60U; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                const Math::Vec3 velocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+                const float speed{glm::length(velocity)};
+                // 反向场景的“停住”按**沿旧方向的分量**过零判定：急停后身体可以直接
+                // 反向加速，速度模长不会长时间停在 0.1 m/s 以下。
+                const float forwardComponent{static_cast<float>(glm::dot(velocity, entryDirection))};
+                const Math::Vec3 delta{velocity - previousVelocity};
+                const float acceleration{glm::length(delta) / ProbeDeltaSeconds};
+                if (acceleration > peakAcceleration)
+                {
+                    peakAcceleration = acceleration;
+                    peakAccelerationTick = tick;
+                    peakAccelerationSpeed = speed;
+                }
+                // 单帧速度跳变超过 1 m/s 不是接触力能做到的（μ·g·dt ≈ 0.12 m/s），
+                // 一定是某处直接写了速度：打印本 tick 的控制器状态定位。
+                if (InOutApp.Settings.TraceMm &&
+                    ((scenario.Name == std::string{"run_wa"}) || (scenario.Name == std::string{"run_ws"})) &&
+                    (tick < 40U) && ((tick % 2U) == 0U))
+                {
+                    const Math::Vec3 request{
+                        InOutApp.Movement.RequestedVelocity.x, 0.0F, InOutApp.Movement.RequestedVelocity.z};
+                    const float forward{static_cast<float>(glm::dot(velocity, entryDirection))};
+                    const float lateral{
+                        static_cast<float>(glm::dot(velocity, Math::Vec3{-entryDirection.z, 0.0F, entryDirection.x}))};
+                    const Anim::ClipInfo* traceClip{SelectedClipInfo(InOutApp)};
+                    std::printf(
+                        "KEYBRAKE_TURN scene=%s t=%u v=(%.2f,%.2f) req=(%.2f,%.2f) hold=%.2f limit=%.2f "
+                        "turn=%.2f gait=%.2f stance=%u a=%.1f clip=%s f=%u trans=%.2f "
+                        "rep=%u/%u lock=%u/%u sup=%u foot0=t%u/c%.3f/k%u foot1=t%u/c%.3f/k%u\n",
+                        scenario.Name,
+                        tick,
+                        static_cast<double>(forward),
+                        static_cast<double>(lateral),
+                        static_cast<double>(glm::dot(request, entryDirection)),
+                        static_cast<double>(glm::dot(request, Math::Vec3{-entryDirection.z, 0.0F, entryDirection.x})),
+                        static_cast<double>(InOutApp.Movement.BrakeHoldSeconds),
+                        static_cast<double>(InOutApp.Movement.TurnSpeedLimitMps),
+                        static_cast<double>(InOutApp.Movement.TurnBrakeSeconds),
+                        static_cast<double>(InOutApp.Movement.GaitSpeed),
+                        InOutApp.Kernel.StanceFootCount,
+                        static_cast<double>(InOutApp.Kernel.AppliedAccelMps2),
+                        (traceClip != nullptr) ? traceClip->Name.c_str() : "?",
+                        InOutApp.MotionReport.SelectedFrame,
+                        static_cast<double>(InOutApp.MotionReport.TransitionWeight),
+                        static_cast<unsigned>(InOutApp.MotionReport.Feet[0U].Phase),
+                        static_cast<unsigned>(InOutApp.MotionReport.Feet[1U].Phase),
+                        static_cast<unsigned>(InOutApp.MotionReport.Feet[0U].LockPhase),
+                        static_cast<unsigned>(InOutApp.MotionReport.Feet[1U].LockPhase),
+                        InOutApp.Kernel.SupportedFootCount,
+                        InOutApp.Kernel.Feet[0U].Touching ? 1U : 0U,
+                        static_cast<double>(InOutApp.Kernel.Feet[0U].ClearanceMeters),
+                        InOutApp.Kernel.Feet[0U].KernelTouched ? 1U : 0U,
+                        InOutApp.Kernel.Feet[1U].Touching ? 1U : 0U,
+                        static_cast<double>(InOutApp.Kernel.Feet[1U].ClearanceMeters),
+                        InOutApp.Kernel.Feet[1U].KernelTouched ? 1U : 0U);
+                }
+                if (InOutApp.Settings.TraceMm && (glm::length(delta) > 1.0F))
+                {
+                    std::printf(
+                        "KEYBRAKE_JUMP scene=%s t=%u dv=%.2f speed=%.2f->%.2f req=%.2f limit=%.2f brake=%.2f "
+                        "turn=%.2f gait=%.2f kernel_a=%.2f/%.2f\n",
+                        scenario.Name,
+                        tick,
+                        static_cast<double>(glm::length(delta)),
+                        static_cast<double>(glm::length(previousVelocity)),
+                        static_cast<double>(speed),
+                        static_cast<double>(glm::length(Math::Vec3{
+                            InOutApp.Movement.RequestedVelocity.x, 0.0F, InOutApp.Movement.RequestedVelocity.z})),
+                        static_cast<double>(InOutApp.Movement.TurnSpeedLimitMps),
+                        static_cast<double>(InOutApp.Movement.BrakeHoldSeconds),
+                        static_cast<double>(InOutApp.Movement.Sprint.RunBrakeSeconds),
+                        static_cast<double>(InOutApp.Movement.GaitSpeed),
+                        static_cast<double>(InOutApp.Kernel.RequestedAccelMps2),
+                        static_cast<double>(InOutApp.Kernel.AppliedAccelMps2));
+                }
+                if (entryLength > 1.0e-4F)
+                {
+                    // 沿旧速度方向的负加速度：这就是“把旧动量吃掉”的腿部制动。
+                    const float opposing{-glm::dot(delta, entryDirection) / ProbeDeltaSeconds};
+                    peakOpposingDeceleration = std::max(peakOpposingDeceleration, opposing);
+                }
+                minimumSpeed = std::min(minimumSpeed, speed);
+                maximumLeanWeight = std::max(maximumLeanWeight, InOutApp.MotionReport.TurnInPlaceWeight);
+                if ((stopTick == 0xFFFFFFFFU) && (forwardComponent < 0.10F))
+                {
+                    stopTick = tick + 1U;
+                }
+                // 只在“还没停住”之前统计：成功反向之后身体当然在高速后退。
+                if ((stopTick == 0xFFFFFFFFU) && (speed > 0.60F) &&
+                    (glm::dot(velocity, entryVelocity) < -0.10F * speed * entrySpeed))
+                {
+                    ++reverseWhileFastTicks;
+                }
+                if (speed > 0.30F)
+                {
+                    const float velocityYaw{std::atan2(velocity.x, velocity.z)};
+                    maximumVelocityAngle =
+                        std::max(maximumVelocityAngle,
+                                 std::fabs(std::remainder(velocityYaw - InOutApp.Movement.Yaw, 2.0F * Pi)));
+                }
+                const Anim::Pose& pose{InOutApp.MotionRuntime.GetFinalPose()};
+                const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
+                const Anim::Quat yawQuat{Anim::FromAxisAngle(Anim::UpAxis, InOutApp.Movement.Yaw)};
+                const Anim::Vec3 body{
+                    InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z};
+                for (std::uint32_t foot{0U}; (foot < InOutApp.MotionReport.FootCount) && (foot < skeleton.Feet.size());
+                     ++foot)
+                {
+                    const Anim::Vec3 local{FootContactPoint(pose, skeleton.Feet[foot])};
+                    const Anim::Vec3 world{body + Anim::Rotate(yawQuat, local)};
+                    const bool support{InOutApp.MotionReport.Feet[foot].Phase == Anim::FootPhase::Support};
+                    if (support && previousFeetValid[foot] && (speed > 0.20F))
+                    {
+                        maximumDriveFootSlip = std::max(maximumDriveFootSlip,
+                                                        Anim::Length(world - previousFeet[foot]) / ProbeDeltaSeconds);
+                    }
+                    previousFeet[foot] = world;
+                    previousFeetValid[foot] = support;
+                }
+                previousVelocity = velocity;
+            }
+            const float entryYaw{std::atan2(entryVelocity.x, entryVelocity.z)};
+            const Math::Vec3 moved{InOutApp.Movement.Position - startPosition};
+            const Math::Vec3 forward{std::sin(entryYaw), 0.0F, std::cos(entryYaw)};
+            const Math::Vec3 lateral{-std::cos(entryYaw), 0.0F, std::sin(entryYaw)};
+            const float peakG{peakOpposingDeceleration / GravityMps2};
+            const bool brakeOk{peakG >= scenario.RequiredG};
+            // 反向场景必须真的停住再退；切向换向只要求"没有带着旧动量横滑"。
+            const bool quickStopOk{scenario.Reversal ? (stopTick <= 60U) : true};
+            // velAngle 只作诊断：键位换向时身体朝向本来就不变（8 向步态），
+            // 速度方向与朝向的夹角到 90–180° 是预期行为，不能当滑步判据。
+            const bool noSkateOk{reverseWhileFastTicks <= 4U};
+            const bool footOk{maximumDriveFootSlip < scenario.MaximumSlipMps};
+            // 只用移动键换向时身体偏航速率≈0，Turn-in-Place 的 Lean 不能被触发：
+            // 方向变化由 8 向步态覆盖；Lean 只属于相机转向。
+            const bool leanOk{maximumLeanWeight < 0.05F};
+            const bool scenarioOk{brakeOk && quickStopOk && noSkateOk && footOk && leanOk};
+            ok = ok && scenarioOk;
+            std::printf("KEYBRAKE scene=%s entry=%.2f peakG=%.2f peak=%.2f@t%u(v%.2f) minSpeed=%.2f stop=%d "
+                        "reverseFast=%u velAngle=%.2f lean=%.2f slip=%.2f drift=%.2f/%.2f %s\n",
+                        scenario.Name,
+                        static_cast<double>(entrySpeed),
+                        static_cast<double>(peakG),
+                        static_cast<double>(peakAcceleration),
+                        peakAccelerationTick,
+                        static_cast<double>(peakAccelerationSpeed),
+                        static_cast<double>(minimumSpeed),
+                        static_cast<std::int32_t>(stopTick),
+                        reverseWhileFastTicks,
+                        static_cast<double>(maximumVelocityAngle),
+                        static_cast<double>(maximumLeanWeight),
+                        static_cast<double>(maximumDriveFootSlip),
+                        static_cast<double>(glm::dot(moved, forward)),
+                        static_cast<double>(glm::dot(moved, lateral)),
+                        scenarioOk ? "ok" : "FAIL");
+        }
+        std::printf("%s\n", ok ? "KEYBRAKE_OK" : "KEYBRAKE_FAIL");
+        return ok;
+    }
+
+    /**
+     * @brief 按住方向转视角的门禁：身体速度必须跟着朝向转，脚不能一直滑。
+     *
+     * 旧表现：跑步中快转相机时身体朝向瞬间转过去，支撑脚还按旧方向扫，像溜冰。
+     * 门禁同时看身体速度与朝向的夹角、支撑脚世界滑移，以及 Turn-in-Place 混合权重。
+     */
+    [[nodiscard]] bool RunCameraTurnProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady || !IsLabKernelActive(InOutApp))
+        {
+            std::printf("CAMTURN_FAIL kernel locomotion is not active (use the fused demo)\n");
+            return false;
+        }
+        struct Scenario
+        {
+            const char* Name;
+            bool Sprint;
+            float RateRadPerSec;
+        };
+        constexpr std::array<Scenario, 4> Scenarios{{
+            {"walk_4", false, 4.0F},
+            {"walk_10", false, 10.0F},
+            {"run_4", true, 4.0F},
+            {"run_10", true, 10.0F},
+        }};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+        bool ok{true};
+        for (const Scenario& scenario : Scenarios)
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            AlignCameraToBody(InOutApp, camera, 3.0F);
+            camera.SetTarget({0.0F, 1.0F, 0.0F});
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_W] = true;
+            if (scenario.Sprint)
+            {
+                WarmupRun(InOutApp, camera, moveConfig, keys, 60U, 150U);
+            }
+            else
+            {
+                for (std::uint32_t tick{0U}; tick < 90U; ++tick)
+                {
+                    TickLab(
+                        InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                    camera.SetTarget({InOutApp.Movement.Position.x,
+                                      InOutApp.Movement.Position.y + 1.0F,
+                                      InOutApp.Movement.Position.z});
+                }
+            }
+            const float entrySpeed{HorizontalSpeed(InOutApp.Movement)};
+            SupportSlipTracker slip{};
+            slip.Reset();
+            float maximumVelocityError{0.0F};
+            float maximumSupportSlip{0.0F};
+            float maximumLeanWeight{0.0F};
+            float minimumSpeed{1.0e9F};
+            float maximumYawRate{0.0F};
+            float minimumPlayback{10.0F};
+            float maximumPlayback{0.0F};
+            double steadyVelocityErrorSum{0.0};
+            std::uint32_t steadyVelocityErrorTicks{0U};
+            float minimumTurnLimit{10.0F};
+            float maximumKernelSlip{0.0F};
+            std::vector<float> kernelSlips{};
+            float previousYaw{InOutApp.Movement.Yaw};
+            for (std::uint32_t tick{0U}; tick < 40U; ++tick)
+            {
+                camera.Orbit(scenario.RateRadPerSec * ProbeDeltaSeconds, 0.0F);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+                const float velocityError{BodyVelocityError(InOutApp.Movement)};
+                maximumVelocityError = std::max(maximumVelocityError, velocityError);
+                if (tick >= 25U)
+                {
+                    steadyVelocityErrorSum += static_cast<double>(velocityError);
+                    ++steadyVelocityErrorTicks;
+                }
+                maximumSupportSlip = std::max(maximumSupportSlip, slip.Sample(InOutApp));
+                maximumLeanWeight = std::max(maximumLeanWeight, InOutApp.MotionReport.TurnInPlaceWeight);
+                minimumSpeed = std::min(minimumSpeed, HorizontalSpeed(InOutApp.Movement));
+                minimumPlayback = std::min(minimumPlayback, InOutApp.MotionReport.PlaybackScale);
+                maximumPlayback = std::max(maximumPlayback, InOutApp.MotionReport.PlaybackScale);
+                if (InOutApp.Movement.TurnSpeedLimitMps > 0.0F)
+                {
+                    minimumTurnLimit = std::min(minimumTurnLimit, InOutApp.Movement.TurnSpeedLimitMps);
+                }
+                maximumKernelSlip = std::max(maximumKernelSlip, std::fabs(InOutApp.Kernel.FootWorldSlipMps));
+                if (InOutApp.Kernel.StanceFootCount > 0U)
+                {
+                    kernelSlips.push_back(std::fabs(InOutApp.Kernel.FootWorldSlipMps));
+                }
+                const float yawStep{std::fabs(std::remainder(InOutApp.Movement.Yaw - previousYaw, 2.0F * Pi))};
+                previousYaw = InOutApp.Movement.Yaw;
+                maximumYawRate = std::max(maximumYawRate, yawStep / ProbeDeltaSeconds);
+            }
+            const float steadyVelocityError{
+                (steadyVelocityErrorTicks > 0U)
+                    ? static_cast<float>(steadyVelocityErrorSum / static_cast<double>(steadyVelocityErrorTicks))
+                    : maximumVelocityError};
+            // 转向的稳态夹角才是玩家看到的“身体朝向与滑行方向差多少”；起步那几
+            // tick 的瞬时值受伺服收敛影响，只看上限会把正常收敛判成滑冰。
+            const bool velocityOk{steadyVelocityError < (scenario.Sprint ? 0.60F : 0.45F)};
+            // 脚滑用内核的驱动脚世界滑移（真实接触点）；显示姿态的接触点在换相与
+            // 脚掌滚动时会自己移动，只能做诊断。
+            // 取 95 分位而不是峰值：换相/换片段的一两帧鞋底速度本来就会跳，
+            // 门禁要抓的是整段转向里持续存在的滑移。
+            float p95KernelSlip{0.0F};
+            if (!kernelSlips.empty())
+            {
+                std::sort(kernelSlips.begin(), kernelSlips.end());
+                const std::size_t index{std::min(kernelSlips.size() - 1U, (kernelSlips.size() * 95U) / 100U)};
+                p95KernelSlip = kernelSlips[index];
+            }
+            const bool slipOk{p95KernelSlip < (scenario.Sprint ? 1.30F : 0.95F)};
+            const bool leanOk{!scenario.Sprint || (maximumLeanWeight > 0.20F)};
+            // 高角速度的相机转向本来就该刹车入弯：允许降到 TurnMinSpeedMps 附近，
+            // 只要不是停住（停住说明制动通道把推进也吃掉了）。
+            const bool movingOk{minimumSpeed > (scenario.Sprint ? 0.80F : 0.45F)};
+            const bool scenarioOk{velocityOk && slipOk && leanOk && movingOk};
+            ok = ok && scenarioOk;
+            std::printf("CAMTURN scene=%s rate=%.1f entry=%.2f velErr=%.2f slip=%.2f kSlip=%.2f/%.2f lean=%.2f "
+                        "minSpeed=%.2f yawRate=%.2f pb=%.2f..%.2f limit=%.2f %s\n",
+                        scenario.Name,
+                        static_cast<double>(scenario.RateRadPerSec),
+                        static_cast<double>(entrySpeed),
+                        static_cast<double>(steadyVelocityError),
+                        static_cast<double>(maximumSupportSlip),
+                        static_cast<double>(p95KernelSlip),
+                        static_cast<double>(maximumKernelSlip),
+                        static_cast<double>(maximumLeanWeight),
+                        static_cast<double>(minimumSpeed),
+                        static_cast<double>(maximumYawRate),
+                        static_cast<double>(minimumPlayback > 9.0F ? 0.0F : minimumPlayback),
+                        static_cast<double>(maximumPlayback),
+                        static_cast<double>(minimumTurnLimit > 9.0F ? 0.0F : minimumTurnLimit),
+                        scenarioOk ? "ok" : "FAIL");
+        }
+        std::printf("%s\n", ok ? "CAMTURN_OK" : "CAMTURN_FAIL");
+        return ok;
+    }
+
+    /**
+     * @brief 制动收尾的腿部门禁：显示姿态关节加速度、种植脚速度与副脚锚点拉伸。
+     *
+     * “脚粘在地板上、腿别扭地闪一下”来自显示层 IK 把脚锚在世界里，而身体还在
+     * 减速/转向：腿被逐渐拉长，释放时整条腿弹回去。这里把三个量放在同一窗口：
+     * 显示姿态的关节加速度、种植脚世界速度、副脚锚点的权重与拉伸距离。
+     */
+    [[nodiscard]] bool RunBrakeFootProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady || !IsLabKernelActive(InOutApp))
+        {
+            std::printf("BRAKEFOOT_FAIL kernel locomotion is not active (use the fused demo)\n");
+            return false;
+        }
+        struct Scenario
+        {
+            const char* Name;
+            bool Sprint;
+            bool Stop;
+            bool Reverse;
+            float TurnRateRadPerSec;
+        };
+        constexpr std::array<Scenario, 4> Scenarios{{
+            {"run_stop", true, true, false, 0.0F},
+            {"run_turn", true, false, false, 4.0F},
+            {"walk_stop", false, true, false, 0.0F},
+            {"walk_ad", false, false, true, 0.0F},
+        }};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+        bool ok{true};
+        for (const Scenario& scenario : Scenarios)
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            AlignCameraToBody(InOutApp, camera, 3.0F);
+            camera.SetTarget({0.0F, 1.0F, 0.0F});
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[scenario.Reverse ? SDL_SCANCODE_A : SDL_SCANCODE_W] = true;
+            if (scenario.Sprint)
+            {
+                WarmupRun(InOutApp, camera, moveConfig, keys, 60U, 150U);
+            }
+            else
+            {
+                for (std::uint32_t tick{0U}; tick < 90U; ++tick)
+                {
+                    TickLab(
+                        InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                    camera.SetTarget({InOutApp.Movement.Position.x,
+                                      InOutApp.Movement.Position.y + 1.0F,
+                                      InOutApp.Movement.Position.z});
+                }
+            }
+            if (scenario.Stop)
+            {
+                keys.fill(false);
+            }
+            else if (scenario.Reverse)
+            {
+                keys[SDL_SCANCODE_A] = false;
+                keys[SDL_SCANCODE_D] = true;
+            }
+            LabMotionMetrics metrics{};
+            float maximumAnchorStretch{0.0F};
+            float maximumAnchorWeight{0.0F};
+            std::uint32_t breakTicks{0U};
+            // 显示姿态与运行时姿态的逐关节加速度对比：区分“动画本身跳”与
+            // “显示层 IK（接地/副脚锚点）把腿拽跳”。
+            std::vector<Anim::Vec3> previousDisplay{};
+            std::vector<Anim::Vec3> previousDisplayVelocity{};
+            std::vector<Anim::Vec3> previousRuntime{};
+            std::vector<Anim::Vec3> previousRuntimeVelocity{};
+            float worstDisplayAcceleration{0.0F};
+            float worstRuntimeAcceleration{0.0F};
+            std::uint32_t worstAccelerationTick{0U};
+            std::uint32_t worstAccelerationJoint{0U};
+            std::uint32_t worstClip{0U};
+            std::uint32_t worstFrame{0U};
+            float worstTransition{0.0F};
+            float worstPlayback{0.0F};
+            float worstBlend{0.0F};
+            float worstRootOffset{0.0F};
+            float worstRootTarget{0.0F};
+            float worstLift0{0.0F};
+            float worstLift1{0.0F};
+            float worstClearance0{0.0F};
+            float worstClearance1{0.0F};
+            std::uint32_t worstGroundingFlags0{0U};
+            std::uint32_t worstGroundingFlags1{0U};
+            for (std::uint32_t tick{0U}; tick < 90U; ++tick)
+            {
+                if (scenario.TurnRateRadPerSec != 0.0F)
+                {
+                    camera.Orbit(scenario.TurnRateRadPerSec * ProbeDeltaSeconds, 0.0F);
+                }
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                metrics.Sample(InOutApp, ProbeDeltaSeconds);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+                maximumAnchorStretch = std::max(maximumAnchorStretch, InOutApp.SecondaryLockDebug.StretchMeters);
+                maximumAnchorWeight = std::max(maximumAnchorWeight, InOutApp.SecondaryLockDebug.Weight);
+                breakTicks += InOutApp.SecondaryLockDebug.Broke ? 1U : 0U;
+
+                const Anim::Pose& display{InOutApp.DisplayPose};
+                const Anim::Pose& runtime{InOutApp.MotionRuntime.GetFinalPose()};
+                if (display.Global.size() == previousDisplay.size())
+                {
+                    const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
+                    float worstDisplay{0.0F};
+                    float worstRuntime{0.0F};
+                    std::uint32_t worstJoint{0U};
+                    for (std::size_t joint{0U}; joint < display.Global.size(); ++joint)
+                    {
+                        const Anim::Vec3 point{display.Global[joint].Translation};
+                        const Anim::Vec3 stepVector{point - previousDisplay[joint]};
+                        const float step{Anim::Length(stepVector)};
+                        const Anim::Vec3 velocity{stepVector / ProbeDeltaSeconds};
+                        const float acceleration{
+                            Anim::Length((velocity - previousDisplayVelocity[joint]) / ProbeDeltaSeconds)};
+                        previousDisplay[joint] = point;
+                        previousDisplayVelocity[joint] = velocity;
+                        if ((joint < runtime.Global.size()) && (joint < previousRuntime.size()))
+                        {
+                            const Anim::Vec3 runtimePoint{runtime.Global[joint].Translation};
+                            const Anim::Vec3 runtimeVelocity{(runtimePoint - previousRuntime[joint]) /
+                                                             ProbeDeltaSeconds};
+                            worstRuntime = std::max(
+                                worstRuntime,
+                                Anim::Length((runtimeVelocity - previousRuntimeVelocity[joint]) / ProbeDeltaSeconds));
+                            previousRuntime[joint] = runtimePoint;
+                            previousRuntimeVelocity[joint] = runtimeVelocity;
+                        }
+                        bool legJoint{false};
+                        for (const Anim::FootDefinition& foot : skeleton.Feet)
+                        {
+                            legJoint = legJoint || (static_cast<std::int32_t>(joint) == foot.Hip) ||
+                                       (static_cast<std::int32_t>(joint) == foot.Knee) ||
+                                       (static_cast<std::int32_t>(joint) == foot.Ankle) ||
+                                       (static_cast<std::int32_t>(joint) == foot.Toe) ||
+                                       (static_cast<std::int32_t>(joint) == foot.Heel);
+                        }
+                        if (legJoint && (step < 0.25F) && (acceleration > worstDisplay))
+                        {
+                            worstDisplay = acceleration;
+                            worstJoint = static_cast<std::uint32_t>(joint);
+                        }
+                    }
+                    if (worstDisplay > worstDisplayAcceleration)
+                    {
+                        worstDisplayAcceleration = worstDisplay;
+                        worstRuntimeAcceleration = worstRuntime;
+                        worstAccelerationTick = tick;
+                        worstAccelerationJoint = worstJoint;
+                        worstClip = InOutApp.MotionReport.SelectedClip;
+                        worstFrame = InOutApp.MotionReport.SelectedFrame;
+                        worstTransition = InOutApp.MotionReport.TransitionWeight;
+                        worstPlayback = InOutApp.MotionReport.PlaybackScale;
+                        worstBlend = InOutApp.MotionRuntime.GetLocomotionBlendAngle();
+                        worstRootOffset = InOutApp.GroundingDebug.RootOffset;
+                        worstRootTarget = InOutApp.GroundingDebug.RootTarget;
+                        worstLift0 = InOutApp.GroundingDebug.Lift[0U];
+                        worstLift1 = InOutApp.GroundingDebug.Lift[1U];
+                        worstClearance0 = InOutApp.GroundingDebug.Clearance[0U];
+                        worstClearance1 = InOutApp.GroundingDebug.Clearance[1U];
+                        worstGroundingFlags0 = InOutApp.GroundingDebug.Flags[0U];
+                        worstGroundingFlags1 = InOutApp.GroundingDebug.Flags[1U];
+                    }
+                }
+                else
+                {
+                    previousDisplay.resize(display.Global.size());
+                    previousDisplayVelocity.assign(display.Global.size(), Anim::Vec3{});
+                    previousRuntime.resize(display.Global.size());
+                    previousRuntimeVelocity.assign(display.Global.size(), Anim::Vec3{});
+                    for (std::size_t joint{0U}; joint < display.Global.size(); ++joint)
+                    {
+                        previousDisplay[joint] = display.Global[joint].Translation;
+                        previousRuntime[joint] =
+                            (joint < runtime.Global.size()) ? runtime.Global[joint].Translation : Anim::Vec3{};
+                    }
+                }
+            }
+            // 285 m/s^2 是旧实现（副脚锚点把腿拉直）的实测峰值；平地步态的显示姿态
+            // 加速度应控制在一个数量级以内。
+            // 显示姿态与运行时姿态分开看：只有显示层明显放大运行时动画的加速度才算
+            // IK 问题（接地/副脚锚点把腿拽跳）。60 Hz 的冲刺片段里趾尖单帧本来就能
+            // 有 400 m/s² 量级的加速度，不能当门禁基准。
+            const bool accelerationOk{worstDisplayAcceleration <
+                                      std::max(200.0F, (worstRuntimeAcceleration * 1.20F) + 40.0F)};
+            const bool runtimeAccelerationOk{worstRuntimeAcceleration < 700.0F};
+            // 趾/跟骨在 5.5 m/s 的冲刺里单帧本来就能走 0.14 m；这里的门禁只拦
+            // “整段姿态瞬移”（>0.22 m），细粒度由上面的显示/运行时加速度对比负责。
+            const bool jointStepOk{metrics.MaxJointStepMeters < 0.22F};
+            const bool plantedOk{metrics.MaxPlantedFootSpeedMps < 1.40F};
+            const bool anchorOk{(maximumAnchorWeight < 0.30F) || (maximumAnchorStretch < 0.10F)};
+            const bool scenarioOk{accelerationOk && runtimeAccelerationOk && jointStepOk && plantedOk && anchorOk};
+            ok = ok && scenarioOk;
+            std::printf("BRAKEFOOT scene=%s accel=%.0f@t%u/j%u rt=%.0f clip=%u/f%u trans=%.2f pb=%.2f ba=%.2f "
+                        "jointStep=%.4f@t%u planted=%.2f/%u anchor=%.3f/%.2f brk=%u "
+                        "root=%.3f/%.3f lift=%.3f/%.3f clr=%.3f/%.3f gflag=%u/%u %s\n",
+                        scenario.Name,
+                        static_cast<double>(worstDisplayAcceleration),
+                        worstAccelerationTick,
+                        worstAccelerationJoint,
+                        static_cast<double>(worstRuntimeAcceleration),
+                        worstClip,
+                        worstFrame,
+                        static_cast<double>(worstTransition),
+                        static_cast<double>(worstPlayback),
+                        static_cast<double>(worstBlend),
+                        static_cast<double>(metrics.MaxJointStepMeters),
+                        metrics.MaxJointStepTick,
+                        static_cast<double>(metrics.MaxPlantedFootSpeedMps),
+                        static_cast<unsigned>(metrics.PlantedFootSamples),
+                        static_cast<double>(maximumAnchorStretch),
+                        static_cast<double>(maximumAnchorWeight),
+                        breakTicks,
+                        static_cast<double>(worstRootOffset),
+                        static_cast<double>(worstRootTarget),
+                        static_cast<double>(worstLift0),
+                        static_cast<double>(worstLift1),
+                        static_cast<double>(worstClearance0),
+                        static_cast<double>(worstClearance1),
+                        worstGroundingFlags0,
+                        worstGroundingFlags1,
+                        scenarioOk ? "ok" : "FAIL");
+        }
+        std::printf("%s\n", ok ? "BRAKEFOOT_OK" : "BRAKEFOOT_FAIL");
+        return ok;
+    }
+}  // namespace Cbl::Demo::AnimationLab

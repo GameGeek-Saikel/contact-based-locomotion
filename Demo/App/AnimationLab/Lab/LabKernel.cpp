@@ -1025,10 +1025,16 @@ namespace Cbl::Demo::AnimationLab
             // 侧移取**本帧**鞋底速度（支撑相短，周期平均跟不上换脚）；前向/对角取
             // 接触事件平均（单帧尖峰会把对角步态拽停）。缺数据时互相兜底。
             Math::Vec3 supportVelocity{kernel.FootModelVelocity[footIndex]};
+            // 连续方向层显示的是 8 段加权姿态，主帧只是一条方向片段。用主帧的
+            // 脚速当步幅方向，90° 换向时身体仍会被告知“向前跑”——姿态已经侧移，
+            // 位移却还朝前，前向漂移与滑步都从这里来。连续层生效时步幅方向必须
+            // 取**显示姿态**的支撑脚速度（FootModelVelocity，上一 tick 的最终姿态）。
+            const bool continuousGait{InOutApp.MotionMatchingReady &&
+                                      InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery)};
             const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
             const std::uint32_t clip{InOutApp.MotionReport.SelectedClip};
             const std::uint32_t frameIndex{InOutApp.MotionReport.SelectedFrame};
-            if ((clip < database.Clips.size()) && (frameIndex < database.Frames.size()) &&
+            if (!continuousGait && (clip < database.Clips.size()) && (frameIndex < database.Frames.size()) &&
                 (database.Frames[frameIndex].ClipIndex == clip))
             {
                 const std::uint32_t localFrame{frameIndex - database.Clips[clip].FirstFrame};
@@ -1173,6 +1179,18 @@ namespace Cbl::Demo::AnimationLab
             if ((requestedSpeed > rootCap) && (rootCap > 0.05F))
             {
                 requested *= rootCap / requestedSpeed;
+            }
+        }
+        // 相机转向的刹车入弯：请求速度按 a_turn / 需求角速度收住。步幅权威会把
+        // 请求速度写成支撑脚速度（5.5 m/s），必须在它**之后**收，否则跑步里转视角
+        // 时身体仍被要求按全速前进，接触力只能靠横向滑动去凑方向。
+        if (InOutApp.Movement.TurnSpeedLimitMps > 0.0F)
+        {
+            const float limit{InOutApp.Movement.TurnSpeedLimitMps};
+            const float requestedSpeed{glm::length(Math::Vec3{requested.x, 0.0F, requested.z})};
+            if (requestedSpeed > (limit + 0.02F))
+            {
+                requested *= limit / requestedSpeed;
             }
         }
         // 内核系 (X, Y) = Demo (X, Z)。
@@ -1462,12 +1480,41 @@ namespace Cbl::Demo::AnimationLab
         const double bodySpeed{std::sqrt((currentX * currentX) + (currentY * currentY))};
         const bool runBrake{InOutApp.Movement.Sprint.Active() || InOutApp.Movement.Sprint.BrakeWalk ||
                             InOutApp.Movement.Sprint.RunBraking};
-        if (runBrake && kernel.Settings.BrakeCoefficient > 0.0 && (bodySpeed > 1.0e-6) && (brakeNormal > 0.0) &&
-            (requestedSpeed < (bodySpeed - 0.05)))
+        // ===== 腿部制动通道（μ_b）=====
+        // 主动推进只能沿“合速度误差”方向施加力，能吃掉旧动量的分量被地形牵引
+        // （μ_k·N）与伺服速率同时限制。换向、相机转向刹车、急停保持段都需要**额外**
+        // 一份沿旧速度方向的强制冲量：这就是 μ_b·N，标定用的就是“腿部制动系数”。
+        // 旧实现只在奔跑段给这份力，走路换向与前后反向只剩主动通道，观感是刹不住。
+        const double requestX{static_cast<double>(requested.x)};
+        const double requestY{static_cast<double>(requested.z)};
+        const double requestLength{std::sqrt((requestX * requestX) + (requestY * requestY))};
+        double directionError{0.0};
+        if ((bodySpeed > 1.0e-6) && (requestLength > 1.0e-6))
         {
+            const double dot{(currentX * requestX) + (currentY * requestY)};
+            directionError = std::acos(std::clamp(dot / (bodySpeed * requestLength), -1.0, 1.0));
+        }
+        const bool speedBrake{
+            (runBrake || InOutApp.Movement.Intent.Braking || (InOutApp.Movement.TurnSpeedLimitMps > 0.0F)) &&
+            (requestedSpeed < (bodySpeed - 0.05))};
+        const bool directionBrake{(bodySpeed > 0.30) && (requestLength > 0.05) &&
+                                  (directionError > static_cast<double>(InConfig.LegBrakeAngleRad))};
+        if (((speedBrake || directionBrake) && (kernel.Settings.BrakeCoefficient > 0.0)) && (bodySpeed > 1.0e-6) &&
+            (brakeNormal > 0.0))
+        {
+            // 需要的反向减速度 = 速度误差在旧速度方向上的分量 ÷ 伺服响应时间。
+            // 用逐 tick 差值直接除 dt 会把任何 20° 的转向都算成饱和（一步转完），
+            // 制动通道就会在正常巡航里一直踩着刹车。
+            const double brakeResponseSeconds{
+                std::max(static_cast<double>(InConfig.VelocityResponseSeconds), std::max(deltaSeconds, 1.0e-6))};
+            const double opposingError{std::max(
+                0.0,
+                -((requestX - currentX) * (currentX / bodySpeed) + (requestY - currentY) * (currentY / bodySpeed)))};
+            const double desiredDeceleration{opposingError / brakeResponseSeconds};
             const double brakeForce{
-                std::min(kernel.Settings.BrakeCoefficient * brakeNormal,
-                         (kernel.HostConfig.MassKilograms * bodySpeed) / std::max(deltaSeconds, 1.0e-6))};
+                std::min({kernel.Settings.BrakeCoefficient * brakeNormal,
+                          kernel.HostConfig.MassKilograms * desiredDeceleration,
+                          (kernel.HostConfig.MassKilograms * bodySpeed) / std::max(deltaSeconds, 1.0e-6)})};
             const double brakeImpulse{brakeForce * deltaSeconds};
             kernel.Character.PendingForced.Impulse.X += -brakeImpulse * (currentX / bodySpeed);
             kernel.Character.PendingForced.Impulse.Y += -brakeImpulse * (currentY / bodySpeed);

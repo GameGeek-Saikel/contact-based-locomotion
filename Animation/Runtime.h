@@ -186,6 +186,16 @@ namespace Cbl::Anim
         float LocomotionBlendAngle{0.0F};
         bool LocomotionBlendAngleValid{false};
         /**
+         * @brief Turn-in-Place 平滑权重与方向；宿主请求按 0.08 s 响应收敛。
+         *
+         * 方向翻转时先把权重压回 0（12/s 的衰减），避免左右 Lean 在同一相位交叉
+         * 淡化出一个中间“S 形”姿态。
+         */
+        float TurnInPlaceBlend{0.0F};
+        std::int32_t TurnInPlaceDirection{0};
+        /** Lean 循环的采样缓冲；只在权重非零时使用。 */
+        Pose LeanPose{};
+        /**
          * @brief 连续方向层混合后的逐脚支撑权重（1 = 支撑相，0 = 摆动）。
          *
          * 8 向混合显示的是 4 个片段的加权姿态，但 MotionReport 的脚相位过去直接取

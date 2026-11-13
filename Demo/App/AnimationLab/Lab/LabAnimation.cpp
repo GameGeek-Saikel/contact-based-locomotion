@@ -227,20 +227,30 @@ namespace Cbl::Demo::AnimationLab
      */
     void UpdateSecondaryFootLock(LabApp& InOutApp, Anim::Pose& InOutPose, float InDeltaSeconds) noexcept
     {
-        if (InOutApp.PivotLock.IsActive() || !InOutApp.Kernel.Active)
+        if (!InOutApp.Settings.SecondaryFootLock || InOutApp.PivotLock.IsActive() || !InOutApp.Kernel.Active)
         {
             InOutApp.SecondaryLock.Reset();
+            InOutApp.SecondaryLockDebug = Anim::FootAnchorDebug{};
             return;
         }
         const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
         const std::int32_t mainFoot{static_cast<std::int32_t>(InOutApp.Movement.MovementAuthority.SupportFoot)};
-        const bool runGait{(InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active()};
+        const bool runGait{(InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active() ||
+                           InOutApp.Movement.Sprint.RunBraking};
+        // 双支撑副脚锚点只服务“慢速站定/走稳”的双脚支撑。奔跑收跑、急停保持段与
+        // 高速滑行里，身体要在一只脚上减速 0.2–0.5 m，锚点会把腿逐渐拉长，断裂
+        // 那一帧整条腿弹回——就是“脚粘在地板上、腿闪一下”。这些状态一律不锚。
+        const float planarSpeed{std::sqrt((InOutApp.Movement.Velocity.x * InOutApp.Movement.Velocity.x) +
+                                          (InOutApp.Movement.Velocity.z * InOutApp.Movement.Velocity.z))};
+        const bool anchorStateBlocked{InOutApp.Movement.Intent.Braking || (InOutApp.Movement.BrakeHoldSeconds > 0.0F) ||
+                                      (planarSpeed > 0.80F)};
         const bool sideInput{
             (std::fabs(InOutApp.Movement.CleanInput.x) > 0.15F) &&
             (std::fabs(InOutApp.Movement.CleanInput.x) > (std::fabs(InOutApp.Movement.CleanInput.y) * 1.20F))};
-        if (runGait || sideInput)
+        if (runGait || sideInput || anchorStateBlocked)
         {
             InOutApp.SecondaryLock.Reset();
+            InOutApp.SecondaryLockDebug = Anim::FootAnchorDebug{};
             return;
         }
         bool otherSupport{false};
@@ -268,8 +278,15 @@ namespace Cbl::Demo::AnimationLab
         }
 
         // 双支撑副脚：软权重上限 0.85，不重锚（换脚/释放由渐出承担）。
+        // 断裂距离按“腿被拉直之前”给：身体在减速/换向时脚被锚住，超过它就渐出，
+        // 脚回到动画轨迹。旧实现没有断裂判据，锚点把腿拉长到 IK 夹紧，
+        // 释放那一帧整条腿弹回，就是“脚粘在地板上、腿闪一下”。
         Anim::FootAnchorConfig config{};
-        config.MaxWeight = 0.85F;
+        config.MaxWeight = 0.75F;
+        config.FadeInSeconds = 0.08F;
+        config.FadeOutSeconds = 0.12F;
+        // 站定/走稳时身体相对支撑脚会移动 0.1–0.2 m，这是正常的重心转移，不是断裂。
+        config.BreakDistance = 0.18F;
         InOutApp.SecondaryLock.Tick(
             InOutPose,
             skeleton,
@@ -278,7 +295,8 @@ namespace Cbl::Demo::AnimationLab
             Anim::Vec3{InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z},
             InOutApp.Movement.Yaw,
             InDeltaSeconds,
-            config);
+            config,
+            &InOutApp.SecondaryLockDebug);
     }
 
     void StepFacing(LabMoveState& InOutState,

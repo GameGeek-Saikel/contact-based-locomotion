@@ -107,6 +107,14 @@ namespace Cbl::Demo::AnimationLab
         bool FootLock{false};
         /** 反向输入急停（A→D 等 >90° 换向先制动再加速）；探针可 A/B。 */
         bool ReverseBrake{true};
+        /**
+         * @brief 显示层双支撑副脚锚点（默认关闭）。
+         *
+         * 它把慢速双支撑的副脚锚在世界里，但减速/收跑时身体相对脚要移动 0.1–0.3 m，
+         * 锚点会把腿拉长、释放时整条腿弹回（实测显示姿态关节加速度 170–460 m/s²，
+         * 而运行时动画本身只有 20）。接触驱动位移下副脚本来就不需要水平锚定。
+         */
+        bool SecondaryFootLock{false};
         /** --camera-freeze：相机快转时冻结控制帧（检查模式）。 */
         bool CameraFreeze{false};
         /** --trace-coupling：逐 tick 打印协同层对账（残差/偏移/高度请求）。 */
@@ -193,6 +201,8 @@ namespace Cbl::Demo::AnimationLab
         bool SlipGovernor{false};
         /** \c --foot-lock：融合档打开运行时脚锁（默认关闭，对比滑移读数用）。 */
         bool FootLock{false};
+        /** \c --secondary-foot-lock：打开显示层双支撑副脚锚点（默认关闭，A/B 用）。 */
+        bool SecondaryFootLock{false};
         /** \c --contact-impulse：用预处理踝线速度做逐腿接触冲量，不设速度上限。 */
         bool ContactImpulse{false};
         /** 命令行是否显式给过 \c --contact / \c --no-contact；子集默认值据此让位。 */
@@ -221,6 +231,14 @@ namespace Cbl::Demo::AnimationLab
         bool InputBufferProbe{false};
         /** 快速 A/D 蠕动探针：方向切换快于步态周期时身体不应有净位移。 */
         bool JitterProbe{false};
+        /** Idle 起步门禁：Enter 蓄力期身体位移、片段推进与 Enter→Loop 交接。 */
+        bool EnterProbe{false};
+        /** 只用移动键换向的制动门禁：峰值减速度、急停与反向防滑。 */
+        bool KeyBrakeProbe{false};
+        /** 按住方向转视角的制动/转向门禁：身体速度跟随、支撑脚滑移与 Lean 混合。 */
+        bool CameraTurnProbe{false};
+        /** 制动收尾的腿部门禁：显示姿态关节加速度、种植脚速度与副脚锚点拉伸。 */
+        bool BrakeFootProbe{false};
         /** 绘制脚底/目标/坡面法线。 */
         bool DrawFootGrounding{false};
         /** 用录制逐 tick 驱动视觉循环（可截图/录像），用于复现报告里的画面。 */
@@ -322,6 +340,8 @@ namespace Cbl::Demo::AnimationLab
         bool ReachedRunSpeed{false};
         /** 急转制动期间临时退出 Run，播 Walk 的支撑相来产生制动接触。 */
         bool BrakeWalk{false};
+        /** 上一 tick 的 BrakeWalk；边沿上取消过渡并立即搜索 Walk。 */
+        bool PreviousBrakeWalk{false};
         /** 本轮 Run 已经建立速度；松键后仍让触地脚按 μ_b 制动到低速。 */
         bool RunBraking{false};
         /** Run 松键后的主动制动保持时间；避免走进 Walk 后仍套用跑步制动。 */
@@ -399,7 +419,7 @@ namespace Cbl::Demo::AnimationLab
          * Jog 进入低速摆腿、支撑相迟迟不出现，收跑后要等半秒才重新加速。奔跑只
          * 刹掉约 0.05 s，保留足够速度让支撑脚继续换步，恢复明显更短。
          */
-        float SprintBrakeSeconds{0.05F};
+        float SprintBrakeSeconds{0.30F};
         /**
          * @brief 奔跑中 60°–180° 急转的制动保持时间，单位 s。
          *
@@ -414,6 +434,38 @@ namespace Cbl::Demo::AnimationLab
         float ReverseBrakeCosine{-0.2F};
         /** 急停保持段的减速度，单位 m/s²；高于行走减速，保证“后摇”短。 */
         float BrakeDecelerationMps2{14.0F};
+        /**
+         * @brief 腿部能提供的横向牵引加速度，单位 m/s²（≈ μ_b·g）。
+         *
+         * 相机转向的角速度上限与“刹车入弯”的目标速度都从它来：速度 v 下的可用
+         * 转向角速度是 a_turn / v；相机要求转得更快时先把速度刹到 a_turn / ω。
+         * 触地脚的横向摩擦力只能给到这个量级，超过它一定滑。
+         */
+        float TurnTractionMps2{8.0F};
+        /**
+         * @brief 允许转向角速度超出腿部能力的比例；1.0 = 严格按 a_turn / v。
+         *
+         * 大于 1 会让身体比速度转得快：支撑脚被身体拖着扫、速度方向追不上，
+         * 实测 1.25 时相机 4 rad/s 的转向仍然留下 2.2 rad 的身体-速度夹角。
+         */
+        float TurnRateLeadScale{0.48F};
+        /** 相机转向刹速的下限，单位 m/s；低于它不再继续压速度。 */
+        float TurnMinSpeedMps{0.60F};
+        /** Turn-in-Place 混合的角速度死区与满权重角速度，单位 rad/s。 */
+        float TurnBlendStartRateRadPerSec{0.45F};
+        float TurnBlendFullRateRadPerSec{2.40F};
+        /** Turn-in-Place 混合要求的最小水平速度与前向输入。 */
+        float TurnBlendMinSpeedMps{1.80F};
+        float TurnBlendMinForwardInput{0.50F};
+        /**
+         * @brief 主动通道之外允许的腿部制动系数 μ_b（0 = 关闭）。
+         *
+         * 换向时主动推进只能沿“合速度误差”方向发力，吃掉旧动量的分量有限；
+         * μ_b 按法向载荷在反方向补一份强制冲量，才是急停/入弯需要的制动力。
+         */
+        float LegBrakeCoefficient{0.70F};
+        /** 触发腿部制动的速度方向误差，单位 rad；低于它只走主动通道。 */
+        float LegBrakeAngleRad{0.35F};
 
         /**
          * @brief 数字方向在“松键”过渡后要稳定多久才被采纳（去抖），单位 s。
@@ -493,6 +545,14 @@ namespace Cbl::Demo::AnimationLab
         float ControlFreezeRateRadPerSec{7.2F};
         /** 相机快速旋转时冻结控制帧（检查模式，--camera-freeze）；默认关闭，转向连续。 */
         bool FreezeControlWhileCameraSpins{false};
+        /**
+         * @brief 控制帧跟随视角的角速度也按腿部牵引限速（仅融合档）。
+         *
+         * 只限身体不限控制帧时，控制帧会跑在身体前面：wish 与身体的夹角越来越大，
+         * 8 向混合会先切成侧向跑，与“按住 W”矛盾。两者用同一个上限，输入方向
+         * 始终贴着身体，转向靠速度方向与 Lean 混合表达。
+         */
+        bool LimitControlTurnByLegs{false};
         /** --fixed-control-yaw 调试覆盖；Set 为 false 时控制帧正常跟随视角。 */
         float FixedControlYaw{0.0F};
         bool FixedControlYawSet{false};
@@ -553,6 +613,25 @@ namespace Cbl::Demo::AnimationLab
         /** 相机快速旋转后的短暂冻结计时；冻结期间控制帧不追视角，角色保持走向。 */
         float ControlFreezeTimer{0.0F};
         float LastViewYaw{0.0F};
+        /** 本 tick 视角的瞬时角速度，rad/s；相机转向的“需求角速度”从这里来。 */
+        float ViewYawRate{0.0F};
+        /** 本 tick 的视角偏航（控制帧/身体要追的目标），弧度。 */
+        float ViewYaw{0.0F};
+        /**
+         * @brief 本 tick 相机转向允许的最大身体速度，单位 m/s；0 表示不限。
+         *
+         * = a_turn / max(|需求角速度|, ε)：相机转得越快，角色越要先刹车，
+         * 之后才能在可用牵引内把速度方向转过去。内核在步幅权威之后按它收速度。
+         */
+        float TurnSpeedLimitMps{0.0F};
+        /**
+         * @brief 入弯刹车的释放滞后，单位 s。
+         *
+         * 速度被刹到低于 a_turn/ω 的下限后，限速条件会自己失效；如果播放率随之
+         * 在“距离匹配”和“authored 1×”之间逐帧来回切，腿会一时慢一时快，看起来
+         * 就是抖一下。刹车状态用 0.25 s 滞后保持，等速度恢复或转向结束后才退出。
+         */
+        float TurnBrakeSeconds{0.0F};
         /**
          * @brief 意图步幅速度（m/s），按输入与加减速包络独立积分；不读身体速度。
          *
@@ -747,6 +826,8 @@ namespace Cbl::Demo::AnimationLab
         /** 站立 Turn 的单脚世界锚定与双支撑副脚锚定：同一份 FootAnchorLock 原语。 */
         Anim::FootAnchorLock PivotLock{};
         Anim::FootAnchorLock SecondaryLock{};
+        /** 副脚锚定的逐 tick 读数（探针）：权重与拉伸距离，用来抓“脚粘住、腿被拉长”。 */
+        Anim::FootAnchorDebug SecondaryLockDebug{};
         std::uint64_t Tick{0U};
     };
 

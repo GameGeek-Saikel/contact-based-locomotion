@@ -225,6 +225,7 @@ namespace Cbl::Demo::AnimationLab
                 "  --no-reverse-brake (A/B: no reverse braking; the body turns while still moving)\n"
                 "  --per-foot-surface (write -FootModelVelocity per probe; default on)\n"
                 "  --foot-lock / --no-foot-lock (runtime foot lock A/B; default off)\n"
+                "  --secondary-foot-lock (display-layer double-support foot anchor; default off)\n"
                 "  --contact-impulse (ankle-anchored foot-lock constraint impulse; no speed cap)\n"
                 "  --trace-contact (per-tick contact / traction / slip trace)\n"
                 "  --trace-coupling (per-tick coupling reconcile: residual / offset / height)\n"
@@ -237,6 +238,10 @@ namespace Cbl::Demo::AnimationLab
                 "  --direction-prediction-probe (WASD straight vs view-turn arc prediction)\n"
                 "  --input-buffer-probe (WA->S key noise, release grace, A->D snap)\n"
                 "  --jitter-probe (fast A/D alternation must not translate)\n"
+                "  --enter-probe (Idle -> Shift+direction: Enter windup must not move, no handoff stall)\n"
+                "  --key-brake-probe (movement keys only: leg brake coefficient + reverse push)\n"
+                "  --camera-turn-probe (hold direction + spin camera: velocity follows, no skating)\n"
+                "  --brake-foot-probe (brake/stop/turn: no glued foot or leg flash)\n"
                 "  --foot-debug\n"
                 "      画脚底→目标、目标→支撑面与支撑法线；--trace-ground 逐 tick 打印同样的数值\n"
                 "  --fixed-control-yaw <rad> (debug side view)\n"
@@ -564,6 +569,11 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.FootLock = true;
                     continue;
                 }
+                if (std::strcmp(argument, "--secondary-foot-lock") == 0)
+                {
+                    OutOptions.SecondaryFootLock = true;
+                    continue;
+                }
                 if (std::strcmp(argument, "--trace-contact") == 0)
                 {
                     OutOptions.TraceContact = true;
@@ -617,6 +627,26 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--jitter-probe") == 0)
                 {
                     OutOptions.JitterProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--enter-probe") == 0)
+                {
+                    OutOptions.EnterProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--key-brake-probe") == 0)
+                {
+                    OutOptions.KeyBrakeProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--camera-turn-probe") == 0)
+                {
+                    OutOptions.CameraTurnProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--brake-foot-probe") == 0)
+                {
+                    OutOptions.BrakeFootProbe = true;
                     continue;
                 }
                 if (std::strcmp(argument, "--per-foot-surface") == 0)
@@ -839,26 +869,17 @@ namespace Cbl::Demo::AnimationLab
             }
 
             // 生成的 Jog_Enter 补充包放在独立目录 Demo/Assets/JogEntrySupplement/。
+            // 路径必须走资产根（CBL_DEMO_ASSET_DIR）而不是相对当前目录：ctest 从
+            // 构建目录启动宿主时，相对路径会在“文件不存在”分支里被静默跳过，
+            // 起跑片段整体消失。
             if (!InOptions.NoSupplement)
             {
-                std::string entrySupplement{modelPath};
-                const std::size_t slash{entrySupplement.find_last_of("/\\")};
-                if (slash != std::string::npos)
-                {
-                    entrySupplement.resize(slash + 1U);
-                    const std::size_t parent{entrySupplement.find_last_of("/\\", entrySupplement.size() - 2U)};
-                    if (parent != std::string::npos)
-                    {
-                        entrySupplement.resize(parent + 1U);
-                        entrySupplement += "JogEntrySupplement/UAL_JogEntry.glb";
-                    }
-                }
                 // 与 UAL 一致：--rm 用 _RM 变体（root 带位移），否则用原地版。
-                const std::string inPlace{"Demo/Assets/JogEntrySupplement/UAL_JogEntry.glb"};
-                const std::string rootMotion{"Demo/Assets/JogEntrySupplement/UAL_JogEntry_RM.glb"};
+                const std::string inPlace{ResolveRootMotionTurnPath("JogEntrySupplement", "UAL_JogEntry.glb")};
+                const std::string rootMotion{ResolveRootMotionTurnPath("JogEntrySupplement", "UAL_JogEntry_RM.glb")};
                 const std::string preferred{InOptions.RootMotionAssets ? rootMotion : inPlace};
-                entrySupplement =
-                    FileExists(preferred.c_str()) ? preferred : (InOptions.RootMotionAssets ? inPlace : rootMotion);
+                const std::string fallback{InOptions.RootMotionAssets ? inPlace : rootMotion};
+                const std::string& entrySupplement{FileExists(preferred.c_str()) ? preferred : fallback};
                 if (FileExists(entrySupplement.c_str()))
                 {
                     (void)Asset::LoadAnimationSupplement(entrySupplement.c_str(), InOutApp.Asset);
@@ -1111,13 +1132,17 @@ namespace Cbl::Demo
             LabProbeFn Run;
             int32_t FailureCode;
         };
-        constexpr std::array<ProbeBinding, 28> ProbeBindings{{
+        constexpr std::array<ProbeBinding, 32> ProbeBindings{{
             {&Options::ContactProbe, RunContactProbe, 3},
             {&Options::DirectionProbe, RunDirectionProbe, 3},
             {&Options::QuickStopProbe, RunQuickStopProbe, 3},
             {&Options::DirectionPredictionProbe, RunDirectionPredictionProbe, 3},
             {&Options::InputBufferProbe, RunInputBufferProbe, 3},
             {&Options::JitterProbe, RunJitterProbe, 3},
+            {&Options::EnterProbe, RunEnterProbe, 3},
+            {&Options::KeyBrakeProbe, RunKeyBrakeProbe, 3},
+            {&Options::CameraTurnProbe, RunCameraTurnProbe, 3},
+            {&Options::BrakeFootProbe, RunBrakeFootProbe, 3},
             {&Options::TerrainProbe, RunTerrainProbe, 3},
             {&Options::PredictionProbe, RunPredictionProbe, 3},
             {&Options::Monkey, RunMonkey, 3},
@@ -1164,6 +1189,7 @@ namespace Cbl::Demo
         settings.MaterialFriction = options.MaterialFriction;
         settings.SlipGovernor = options.SlipGovernor;
         settings.FootLock = options.FootLock;
+        settings.SecondaryFootLock = options.SecondaryFootLock;
         settings.ReverseBrake = options.ReverseBrake;
         settings.CameraFreeze = options.CameraFreeze;
         settings.TraceCoupling = options.TraceCoupling;

@@ -105,6 +105,7 @@ namespace Cbl::Demo::AnimationLab
         // 身体仍朝控制帧，动画按相对方向切 Walk_Fwd/L/R/Bwd。相机甩动由控制帧/
         // 检查冻结保护。
         config.EnableFootGrounding = InApp.Settings.FootGrounding;
+        config.LimitControlTurnByLegs = InApp.Settings.ContactLocomotion;
         config.ReverseBrakeSeconds = InApp.Settings.ReverseBrake ? 0.10F : 0.0F;
         // --move-turn-rate / --fast-turn-rate：只覆盖速率，分档区间保持默认。
         if (InApp.Settings.MoveTurnRate > 0.0F)
@@ -176,6 +177,9 @@ namespace Cbl::Demo::AnimationLab
         config.Search.ExcludedTags = Anim::ToMask(Anim::ClipTag::Jump) | Anim::ToMask(Anim::ClipTag::Land) |
                                      Anim::ToMask(Anim::ClipTag::Roll) | Anim::ToMask(Anim::ClipTag::Swim) |
                                      Anim::ToMask(Anim::ClipTag::Crouch);
+        // Lean 循环只服务 Turn-in-Place 混合，不能进入常规 8 向候选：一旦被搜索选中，
+        // 跑步姿态会突然整体倾斜。
+        config.Search.ExcludedTags |= Anim::ToMask(Anim::ClipTag::LeanLeft) | Anim::ToMask(Anim::ClipTag::LeanRight);
         // Enter/Exit 只在对应相位可被 MM 选中；否则一次性片段会污染循环。
         if (InApp.Movement.Sprint.Phase != LabSprintPhase::Enter)
         {
@@ -280,6 +284,30 @@ namespace Cbl::Demo::AnimationLab
         Anim::LocomotionBlendConfig run{};
         const bool walkOk{configure(WalkNames, walk, "walk")};
         const bool runOk{configure(RunNames, run, "run")};
+        // Turn-in-Place 的 Lean 循环：按名字显式取；缺失时保持 InvalidClipIndex，
+        // 运行时不会尝试混合。它们在数据库里带 LeanLeft/LeanRight 标签，只服务
+        // 这条混合路径。
+        const auto findClip = [&database](const char* InName) noexcept -> std::uint32_t
+        {
+            for (std::size_t clip{0U}; clip < database.Clips.size(); ++clip)
+            {
+                if (database.Clips[clip].Name == InName)
+                {
+                    return static_cast<std::uint32_t>(clip);
+                }
+            }
+            return Anim::InvalidClipIndex;
+        };
+        run.LeanClipIndices[0U] = findClip("Jog_Fwd_LeanL_Loop");
+        run.LeanClipIndices[1U] = findClip("Jog_Fwd_LeanR_Loop");
+        if (InVerbose)
+        {
+            if ((run.LeanClipIndices[0U] == Anim::InvalidClipIndex) ||
+                (run.LeanClipIndices[1U] == Anim::InvalidClipIndex))
+            {
+                std::printf("continuous locomotion: lean clips missing, turn-in-place blend disabled\n");
+            }
+        }
         InOutApp.MotionRuntime.SetLocomotionBlend(walkOk ? walk : Anim::LocomotionBlendConfig{});
         InOutApp.MotionRuntime.SetRunLocomotionBlend(runOk ? run : Anim::LocomotionBlendConfig{});
         if (InVerbose)

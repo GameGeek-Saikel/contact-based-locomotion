@@ -249,7 +249,11 @@ namespace Cbl::Demo::AnimationLab
         {
             if (InOutState.BrakeHoldSeconds > 0.0F)
             {
+                // 急转制动把阶段清回 None 时还要记住“这一轮已经跑起来过”：否则
+                // 速度掉到 0.5 m/s 以下、Shift 还按着，状态机会把它当成全新起步，
+                // 在转身中途重新钉回 Jog_Enter。
                 ResetSprintPhase(sprint);
+                sprint.LowSpeedExit = true;
                 sprint.BrakeWalk = true;
                 return;
             }
@@ -290,11 +294,13 @@ namespace Cbl::Demo::AnimationLab
                 const Math::Vec3 sprintWish{InOutState.Intent.WishDirection()};
                 const float forwardDot{(sprintWish.x * std::sin(InOutState.Yaw)) +
                                        (sprintWish.z * std::cos(InOutState.Yaw))};
-                // 静止起步不再按“角色朝向 vs 输入”过滤：真实镜头下角色朝向和相机
-                // 不总是一致，0.5 的点积门槛会把 Shift+W+A/W+D 判掉。方向由片段的
-                // 左右选择处理，纯侧移也用同一套起跑。
-                (void)forwardDot;
-                const bool useEnter{useOneShots && InConfig.Sprint.HasEnter() &&
+                // 只有“向前起跑”有 authored Enter（Jog_Enter / 45° 对角版本）。后退
+                // 起跑没有对应资产：继续播正向前蹬的 Enter 会让腿朝前、身体往后，
+                // 蓄力段还会把身体按住 0.2 s。后退直接从 Jog_Bwd 循环起步。
+                // 静止起步不再按“角色朝向 vs 相机”过滤：真实镜头下两者不总是一致，
+                // 0.5 的点积门槛会把 Shift+W+A/W+D 判掉；只排除明确的向后输入。
+                const bool forwardStart{forwardDot > -0.35F};
+                const bool useEnter{useOneShots && InConfig.Sprint.HasEnter() && forwardStart &&
                                     (InCurrentSpeedMps <= InConfig.Sprint.EnterMaxEntrySpeedMps)};
                 BeginSprintPhase(sprint, useEnter ? LabSprintPhase::Enter : LabSprintPhase::Loop, InCurrentSpeedMps);
             }
@@ -350,15 +356,42 @@ namespace Cbl::Demo::AnimationLab
         const float targetSeconds{(sprint.Phase == LabSprintPhase::Enter) ? InOutApp.Sprint.EnterSeconds
                                                                           : InOutApp.Sprint.StopSeconds};
         const bool hasTarget{(expected >= 0) && (targetSeconds > 0.0F)};
-        const bool playing{(expected >= 0) && (InOutApp.Player.GetClipIndex() == expected)};
-        const float clipTime{InOutApp.Player.GetTime()};
+        // 片段进度不能只看 Player 的资产片段：对角起跑是另外两条资产片段
+        // （Jog_Fwd_L_Enter / Jog_Fwd_R_Enter），Player.GetClipIndex() 与 profile 的
+        // EnterClip 不相等。旧实现因此判定“没在播”，只能等 target + 0.25 s 的兜底
+        // 计时器，片段在末帧被钉住 4–5 tick —— 这就是起步动画与 Loop 的接缝卡死。
+        // 现在按数据库当前片段的标签取时间，任何一条 Enter/Exit 都能闭合阶段。
+        float clipTime{-1.0F};
+        if (InOutApp.MotionMatchingReady)
+        {
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
+            if (selected < database.Clips.size())
+            {
+                const std::uint32_t phaseTag{(sprint.Phase == LabSprintPhase::Enter) ? InOutApp.Sprint.EnterTag
+                                                                                     : InOutApp.Sprint.ExitTag};
+                if (Anim::HasTag(database.Clips[selected].Tags, static_cast<Anim::ClipTag>(phaseTag)))
+                {
+                    clipTime = InOutApp.MotionReport.FrameTime;
+                }
+            }
+        }
+        if ((clipTime < 0.0F) && (expected >= 0) && (InOutApp.Player.GetClipIndex() == expected))
+        {
+            clipTime = InOutApp.Player.GetTime();
+        }
+        const bool playing{clipTime >= 0.0F};
         if (playing)
         {
             // 片段实际时间优先；搜索/过渡延迟时 PhaseSeconds 作为兜底，不让阶段卡死。
             sprint.PhaseSeconds = std::max(sprint.PhaseSeconds, clipTime);
         }
-        const bool endedByClip{playing && hasTarget && (clipTime >= std::max(0.0F, targetSeconds - 1.0e-3F))};
-        const bool endedByTimer{hasTarget && (sprint.PhaseSeconds >= (targetSeconds + 0.25F))};
+        // 交接提前一个采样：末帧不再被钉住。片段在最后一帧已经收敛到目标循环的首帧
+        // 姿态（生成器保证），所以提前一帧切 Loop 不会看到相位跳变。
+        constexpr float HandoffLeadSeconds{0.02F};
+        const bool endedByClip{playing && hasTarget &&
+                               (clipTime >= std::max(0.0F, targetSeconds - HandoffLeadSeconds))};
+        const bool endedByTimer{hasTarget && (sprint.PhaseSeconds >= (targetSeconds + 0.10F))};
         if (!endedByClip && !endedByTimer)
         {
             return;
@@ -366,6 +399,18 @@ namespace Cbl::Demo::AnimationLab
 
         if (sprint.Phase == LabSprintPhase::Enter)
         {
+            if (InOutApp.Settings.TraceMm)
+            {
+                std::printf("PHASE enter->loop t=%llu clipTime=%.3f target=%.3f playing=%u byClip=%u byTimer=%u "
+                            "phase=%.3f\n",
+                            static_cast<unsigned long long>(InOutApp.Tick),
+                            static_cast<double>(clipTime),
+                            static_cast<double>(targetSeconds),
+                            playing ? 1U : 0U,
+                            endedByClip ? 1U : 0U,
+                            endedByTimer ? 1U : 0U,
+                            static_cast<double>(sprint.PhaseSeconds));
+            }
             sprint.Phase = LabSprintPhase::Loop;
             // 标记加速斜坡已完成：Loop 阶段用 PhaseSeconds < EnterSeconds 判断是否
             // 还处于“跳过 Enter 后的追赶”窗口。

@@ -37,6 +37,30 @@ namespace Cbl::Anim
 
         /** >0：锚定持续超过它就按当前脚位重锚（站立 pivot 用 0.40 s，避免整段转身拧腿）。 */
         float RefreshSeconds{0.0F};
+
+        /**
+         * @brief 锚点与动画脚的距离超过它就释放，单位 m；<=0 表示不释放。
+         *
+         * 锚点是世界固定的：身体减速、转向或在踏面上滑动时，脚与锚点的距离会一直
+         * 变大，两骨 IK 只能把腿拉直，最后释放时整条腿弹回。这个阈值让锚点在腿被
+         * 拉直之前就渐出，脚按动画轨迹落地。
+         */
+        float BreakDistance{0.16F};
+    };
+
+    /** 锚定原语的逐 tick 读数：探针用它抓“脚粘住、腿被拉长”。 */
+    struct FootAnchorDebug
+    {
+        bool Active{false};
+        std::int32_t Foot{-1};
+        /** 当前锚定权重 [0, 1]。 */
+        float Weight{0.0F};
+        /** 锚点与动画脚在模型空间的水平距离，单位 m。 */
+        float StretchMeters{0.0F};
+        /** 连续锚定时间，单位 s。 */
+        float PlantedSeconds{0.0F};
+        /** 本 tick 是否因为超过 BreakDistance 释放。 */
+        bool Broke{false};
     };
 
     class FootAnchorLock
@@ -55,6 +79,7 @@ namespace Cbl::Anim
          * @param InBodyYaw 角色朝向，用于锚点世界/模型空间换算。
          * @param InDeltaSeconds 步长。
          * @param InConfig 渐入/渐出/权重/重锚配置。
+         * @param OutDebug 可选的逐 tick 读数；传 nullptr 时不写。
          */
         void Tick(Pose& InOutPose,
                   const Skeleton& InSkeleton,
@@ -63,7 +88,8 @@ namespace Cbl::Anim
                   const Vec3& InBodyPosition,
                   float InBodyYaw,
                   float InDeltaSeconds,
-                  const FootAnchorConfig& InConfig) noexcept;
+                  const FootAnchorConfig& InConfig,
+                  FootAnchorDebug* OutDebug = nullptr) noexcept;
 
         /** @return 当前或正在释放的锚点是否存在。 */
         [[nodiscard]] bool IsActive() const noexcept;

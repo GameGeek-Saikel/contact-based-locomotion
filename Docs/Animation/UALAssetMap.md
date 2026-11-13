@@ -37,7 +37,11 @@ no Jog start/stop clip, so the Lab uses the loops with an acceleration ramp
 instead of inventing a transition.
 
 Jog_Fwd_LeanL_Loop and Jog_Fwd_LeanR_Loop are lean variants, not extra
-directions. Keep them out of the base 8-way set unless a lean layer is needed.
+directions. They stay out of the base 8-way set. CBL loads them as a separate
+Turn-in-Place layer (tags `LeanLeft` / `LeanRight`, excluded from the search):
+when the camera turn demand exceeds the leg traction, the runtime samples them at
+the current locomotion phase and blends them into the 8-way pose. Pure WASD turns
+never trigger the layer.
 
 ### Crouch - UAL1, 8 directions
 
@@ -115,6 +119,8 @@ loaded by the Lab.
 
 MotionAdapter.cpp clip sources:
 
+- Turn-in-Place: UAL1 Jog_Fwd_LeanL/R loops, bound to the run blend's lean slots
+  (`LocomotionBlendConfig.LeanClipIndices`), never selected by the search.
 - Walk: UAL2 native eight-way clips (merged at runtime); no procedural variants.
   The Lab now enables all eight native direction loops in the Motion Matching
   search by default, and the continuous blend uses the same eight loops at a
@@ -140,7 +146,8 @@ The removed AIAnimationLibrary supplement is not probed by CBLDemo anymore.
 3. Use _Loop clips for loops, non-_Loop for one-shots.
 4. Prefer non-RM clips for in-place DB entries. Use _RM only when extracting
    root motion.
-5. Keep Jog_Fwd_LeanL/R out of the base direction set.
+5. Keep Jog_Fwd_LeanL/R out of the base direction set; they are only sampled by
+   the Turn-in-Place blend.
 6. Keep Zombie_* out of the player DB.
 
 ## Reproduce the inventory

@@ -54,6 +54,14 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunInputBufferProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     /** 快速 A/D 蠕动：方向切换快于步态周期时不应产生净位移。 */
     [[nodiscard]] bool RunJitterProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** Idle 起步：Enter 蓄力期不得移动，片段必须从首 tick 推进，Enter→Loop 不得停帧。 */
+    [[nodiscard]] bool RunEnterProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 只用移动键换向：腿部制动系数必须让旧动量在急停窗口内被吃掉。 */
+    [[nodiscard]] bool RunKeyBrakeProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 按住方向转视角：身体速度跟随朝向、支撑脚不滑、Lean 混合生效。 */
+    [[nodiscard]] bool RunCameraTurnProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 制动收尾：显示姿态不能因为副脚锚点把腿拉长而闪腿。 */
+    [[nodiscard]] bool RunBrakeFootProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
 
     [[nodiscard]] bool RunHeadless(LabApp& InOutApp, const Options& InOptions) noexcept;
 

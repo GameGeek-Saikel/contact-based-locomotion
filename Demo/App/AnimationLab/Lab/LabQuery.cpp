@@ -317,10 +317,26 @@ namespace Cbl::Demo::AnimationLab
         {
             OutQuery.SteeringDirection = Anim::Vec3{wishVelocity.x / wishSpeed, 0.0F, wishVelocity.z / wishSpeed};
         }
-
         const float horizontalSpeed{glm::length(Math::Vec3{queryVelocity.x, 0.0F, queryVelocity.z})};
         const LabSprintState& sprint{InApp.Movement.Sprint};
         const bool sprintActive{sprint.Active()};
+        // Turn-in-Place：只认“身体自己在转”（相机转向）。仅用 WASD 换向时 YawRate 为 0，
+        // 8 向步态已经覆盖方向变化，不能再叠 Lean。方向取偏航速率的符号：左转为 +1。
+        {
+            const float yawRateMagnitude{std::fabs(InApp.Movement.YawRate)};
+            const float forwardInput{InApp.Movement.CleanInput.y};
+            const bool eligible{InApp.Movement.HasMoveInput && (horizontalSpeed > InConfig.TurnBlendMinSpeedMps) &&
+                                (forwardInput > InConfig.TurnBlendMinForwardInput) &&
+                                (yawRateMagnitude > InConfig.TurnBlendStartRateRadPerSec)};
+            if (eligible)
+            {
+                const float span{
+                    std::max(InConfig.TurnBlendFullRateRadPerSec - InConfig.TurnBlendStartRateRadPerSec, 0.10F)};
+                OutQuery.TurnInPlaceWeight =
+                    std::clamp((yawRateMagnitude - InConfig.TurnBlendStartRateRadPerSec) / span, 0.0F, 1.0F);
+                OutQuery.TurnInPlaceDirection = (InApp.Movement.YawRate > 0.0F) ? 1 : -1;
+            }
+        }
         // 快速移动转身时加快步频：同样的身体角速度下支撑相更短，脚被身体拖着扫过的
         // 距离更小。只调播放率，位移仍由输入速度积分；RM 路径不调（根位移由片段给出，
         // 加速播放会连带改变实际位移）。Run/Jog 走 PlaybackRateOverride 固定 1×，
@@ -381,10 +397,22 @@ namespace Cbl::Demo::AnimationLab
                                 Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::RunExit) ||
                                 Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::SprintEnter) ||
                                 Anim::HasTag(playbackDatabase.Clips[playbackClip].Tags, Anim::ClipTag::SprintExit))};
+            // 入弯刹车（相机转向把速度收住）是 Run 固定 1× 的唯一例外：身体从
+            // 5.5 m/s 刹到 2.4 m/s 时腿仍按 authored 全速迈步，支撑脚会相对地面
+            // 往后扫，看起来就是“腿没刹、人在滑”。这里交给距离匹配按实际速度
+            // 收放；转完、速度回来后又回到 authored 1×。
+            const bool turnBraking{InApp.Movement.TurnBrakeSeconds > 0.0F};
             if (InApp.Movement.WalkOneX || runClip || sprintActive || sprint.Intent)
             {
-                OutQuery.PlaybackRateOverride = 1.0F;
+                OutQuery.PlaybackRateOverride = turnBraking ? 0.0F : 1.0F;
                 OutQuery.TimeScale = 1.0F;
+            }
+            if (turnBraking)
+            {
+                OutQuery.PlaybackSpeedMps = horizontalSpeed;
+                OutQuery.PlaybackRateOverride = 0.0F;
+                OutQuery.TimeScale = 1.0F;
+                OutQuery.DistanceMatchingMinScale = 0.0F;
             }
             // MM 方向过渡也必须 1×：旧实现用“旧主片段 authored / 新 GaitTarget”
             // 补偿方向混合，W→S 时旧片段 1.07、新目标 0.58，TimeScale 会瞬间升到
@@ -400,7 +428,7 @@ namespace Cbl::Demo::AnimationLab
             // 反向/大角度换向的第一个 tick 还没产生 TransitionActive，但 BrakeHold
             // 已经建立；同样按 1× 过渡，避免旧主片段比率抢先加速一帧。
             const bool reversing{InApp.Movement.Intent.Braking && InApp.Movement.HasMoveInput};
-            if (clipChanged || transitioning || reversing)
+            if ((clipChanged || transitioning || reversing) && !turnBraking)
             {
                 OutQuery.PlaybackRateOverride = 1.0F;
                 OutQuery.TimeScale = 1.0F;
@@ -434,7 +462,12 @@ namespace Cbl::Demo::AnimationLab
             std::sqrt((desiredVelocity.x * desiredVelocity.x) + (desiredVelocity.z * desiredVelocity.z))};
         const float desiredForward{(std::sin(InApp.Movement.Yaw) * desiredVelocity.x) +
                                    (std::cos(InApp.Movement.Yaw) * desiredVelocity.z)};
-        if ((desiredVelocityLength > 0.10F) && ((desiredForward / desiredVelocityLength) < -0.90F))
+        // Enter 阶段不参与这条覆盖：后退起跑没有 authored Enter，但一旦进入 Enter
+        // （例如转身后的斜后起步），把候选改成 Jog|Loop|Backward 会让起跑片段在
+        // 第一个过渡结束时被循环片段顶掉，阶段却还停在 Enter —— 身体被按住、
+        // 原地跑完剩下的一整段。
+        if ((sprint.Phase != LabSprintPhase::Enter) && (desiredVelocityLength > 0.10F) &&
+            ((desiredForward / desiredVelocityLength) < -0.90F))
         {
             const std::uint32_t gaitTag{(sprintActive || sprint.Intent) ? Anim::ToMask(Anim::ClipTag::Jog)
                                                                         : Anim::ToMask(Anim::ClipTag::Walk)};
@@ -548,6 +581,15 @@ namespace Cbl::Demo::AnimationLab
             InOutApp.Movement.DirectionSearchCooldown = 0.0F;
         }
         LabSprintState& sprint{InOutApp.Movement.Sprint};
+        if (sprint.BrakeWalk && !sprint.PreviousBrakeWalk)
+        {
+            // 制动保持段的第一个 tick：立即取消当前过渡并搜索 Walk。等 10 Hz 搜索
+            // 自己过去，保持段（0.30 s）里前 5–6 tick 还在播 Jog，腾空相没有接触脚，
+            // 制动窗口一半被浪费。
+            InOutApp.MotionRuntime.CancelTransition();
+            InOutApp.Movement.DirectionSearchCooldown = 0.0F;
+        }
+        sprint.PreviousBrakeWalk = sprint.BrakeWalk;
         if (sprint.Phase != sprint.PreviousPhase)
         {
             // Enter/Loop/Exit 每次切换都取消当前过渡并立即搜索，避免 10 Hz 搜索与
@@ -615,6 +657,16 @@ namespace Cbl::Demo::AnimationLab
             const float viewError{std::remainder(ViewYawOf(InCamera) - InOutApp.Movement.Yaw, 6.2831853F)};
             const float rateError{std::max(std::fabs(viewError), std::fabs(controlError))};
             turnRateRadPerSec = std::min(turnRateRadPerSec, EvaluateMovingTurnRate(InConfig, rateError));
+        }
+        // 相机转向的身体角速度上限：速度 v 下腿部只能提供 a_turn 的横向牵引，
+        // 对应角速度 a_turn / v。超过它时身体转过去、速度转不过去，支撑脚就被身体
+        // 拖着扫（溜冰）。这里按牵引限速，差额由 TurnInPlace 的 Lean 混合与入弯
+        // 刹车补上；纯 WASD 换向不改变控制帧，因此不受这条限制影响。
+        if (IsLabKernelActive(InOutApp) && InOutApp.Movement.HasMoveInput && (movingSpeed > 0.40F))
+        {
+            const float legTurnRate{(InConfig.TurnTractionMps2 / std::max(movingSpeed, 0.60F)) *
+                                    InConfig.TurnRateLeadScale};
+            turnRateRadPerSec = std::min(turnRateRadPerSec, std::max(legTurnRate, 1.0F));
         }
         InOutApp.Movement.DirectionSearchCooldown =
             std::max(0.0F, InOutApp.Movement.DirectionSearchCooldown - InDeltaSeconds);
@@ -723,24 +775,11 @@ namespace Cbl::Demo::AnimationLab
             }
             lastSprintPhase = InOutApp.Movement.Sprint.Phase;
         }
-        {
-            // 蓄力，或“身体已停但当前还是 Enter 片段”时冻结动画：MM 切回 Idle 有
-            // 约 0.15 s 搜索延迟，期间 Enter 的脚会在原地高速扫。转身片段不冻结。
-            bool freeze{InOutApp.Movement.WindupHold};
-            const float planarSpeed{
-                glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
-            if (!InOutApp.Movement.HasMoveInput && (planarSpeed < 0.05F))
-            {
-                const auto& motionDatabase{InOutApp.MotionRuntime.GetDatabase()};
-                const std::uint32_t clip{InOutApp.MotionReport.SelectedClip};
-                if ((clip < motionDatabase.Clips.size()) &&
-                    Anim::HasTag(motionDatabase.Clips[clip].Tags, Anim::ClipTag::RunEnter))
-                {
-                    freeze = true;
-                }
-            }
-            InOutApp.MotionRuntime.SetPaused(freeze);
-        }
+        // 起跑蓄力不再冻结动画：冻结会让 Enter 片段的蓄力段整体推迟（身体先动、动画
+        // 后播），并在片段时间与阶段时钟之间拉开一个蓄力时长的错位，收尾只能等
+        // 兜底计时器。位移由 WindupHold 负责（内核每 tick 清零速度），动画始终按
+        // authored 1× 推进，蓄力结束的那一帧就是蹬地开始的那一帧。
+        InOutApp.MotionRuntime.SetPaused(false);
         InOutApp.MotionRuntime.Tick(InOutApp.MotionQuery, InDeltaSeconds);
         if (timedTiming)
         {

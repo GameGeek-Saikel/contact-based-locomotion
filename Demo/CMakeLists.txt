@@ -214,6 +214,7 @@ add_executable(CBLDemo
     App/AnimationLab/Lab/LabKernel.cpp
     App/AnimationLab/Lab/LabMovement.cpp
     App/AnimationLab/Lab/LabProbesContact.cpp
+    App/AnimationLab/Lab/LabProbesFused.cpp
     App/AnimationLab/Lab/LabProbesLocomotion.cpp
     App/AnimationLab/Lab/LabProbesTerrain.cpp
     App/AnimationLab/Lab/LabQuery.cpp
@@ -391,6 +392,30 @@ endif()
         add_test(NAME CBLDemoJitterProbe
             COMMAND CBLDemo --scene flat --jitter-probe)
         set_tests_properties(CBLDemoJitterProbe PROPERTIES LABELS "demo;contact;animation")
+
+        # Idle 起步：Enter 蓄力期间身体不得移动，片段必须从首 tick 推进，
+        # Enter→Loop 不得在末帧停帧，交接不得有躯干跳变。
+        add_test(NAME CBLDemoFusedEnterProbe
+            COMMAND CBLDemo --scene flat --enter-probe)
+        set_tests_properties(CBLDemoFusedEnterProbe PROPERTIES LABELS "demo;contact;animation")
+
+        # 只用移动键换向：W↔S 与 A↔D 必须在急停窗口内刹停（腿部 μ_b + 反向发力），
+        # 且不得带着旧动量先转向。
+        add_test(NAME CBLDemoFusedKeyBrakeProbe
+            COMMAND CBLDemo --scene flat --key-brake-probe)
+        set_tests_properties(CBLDemoFusedKeyBrakeProbe PROPERTIES LABELS "demo;contact;animation")
+
+        # 按住方向转视角：身体速度跟随朝向、支撑脚不持续滑移、Turn-in-Place 的
+        # Lean 混合必须生效。
+        add_test(NAME CBLDemoFusedCameraTurnProbe
+            COMMAND CBLDemo --scene flat --camera-turn-probe)
+        set_tests_properties(CBLDemoFusedCameraTurnProbe PROPERTIES LABELS "demo;contact;animation")
+
+        # 制动收尾：显示层 IK（接地/副脚锚点）不得把运行时动画的关节加速度放大，
+        # 也不得出现单帧 >0.22 m 的姿态瞬移。
+        add_test(NAME CBLDemoFusedBrakeFootProbe
+            COMMAND CBLDemo --scene flat --brake-foot-probe)
+        set_tests_properties(CBLDemoFusedBrakeFootProbe PROPERTIES LABELS "demo;contact;animation")
 
         # 融合档的起步：内核速度伺服 + 接触发力下，Walk 仍要在按下当帧选中，
         # 起步种植脚速度不得超过 1.2 m/s（纯动画子集的同一条门禁见上）。

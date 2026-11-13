@@ -661,6 +661,28 @@ namespace Cbl::Demo::Animation
             }
         }
 
+        // 移动转向的 Lean 循环：与 8 向 Jog 同相位的左右倾斜变体。它们只由
+        // Turn-in-Place 混合按相位采样，不进常规 8 向搜索（Lab 在 ExcludedTags 里排除）。
+        struct NativeLeanClip
+        {
+            const char* Name;
+            std::uint32_t ExtraTags;
+        };
+        constexpr NativeLeanClip NativeLeanClips[] = {
+            {"Jog_Fwd_LeanL_Loop", Anim::ToMask(Anim::ClipTag::LeanLeft)},
+            {"Jog_Fwd_LeanR_Loop", Anim::ToMask(Anim::ClipTag::LeanRight)},
+        };
+        for (const NativeLeanClip& spec : NativeLeanClips)
+        {
+            if (appendAssetClip(spec.Name, spec.ExtraTags) < 0)
+            {
+                continue;
+            }
+            Anim::ClipData& clip{OutAssets.Clips.back()};
+            clip.InPlaceDirection = Anim::Vec3{0.0F, 0.0F, 1.0F};
+            clip.InPlaceSpeedMps = 0.0F;
+        }
+
         // 原生 one-shot：转身、Run/Jog 起止、Sprint 进出、蹲伏进出。它们没有水平根方向，
         // 由动作本身的 root rotation 提供转向。
         for (const NativeActionClip& spec : NativeActionClips)

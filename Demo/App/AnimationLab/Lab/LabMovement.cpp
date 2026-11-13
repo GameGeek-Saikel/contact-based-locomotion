@@ -403,6 +403,8 @@ namespace Cbl::Demo::AnimationLab
         }
         const float viewDelta{std::remainder(viewYaw - InOutState.LastViewYaw, 6.2831853F)};
         InOutState.LastViewYaw = viewYaw;
+        InOutState.ViewYaw = viewYaw;
+        InOutState.ViewYawRate = viewDelta / deltaSeconds;
         if (!InMoving)
         {
             InOutState.ControlFreezeTimer = 0.0F;
@@ -420,8 +422,15 @@ namespace Cbl::Demo::AnimationLab
         const float error{std::remainder(viewYaw - InOutState.ControlYaw, 6.2831853F)};
         const float speed{std::sqrt((InOutState.Velocity.x * InOutState.Velocity.x) +
                                     (InOutState.Velocity.z * InOutState.Velocity.z))};
-        const float movingRate{InOutState.Sprint.Active() ? EvaluateRunTurnRate(InConfig, speed)
-                                                          : EvaluateMovingTurnRate(InConfig, error)};
+        float movingRate{InOutState.Sprint.Active() ? EvaluateRunTurnRate(InConfig, speed)
+                                                    : EvaluateMovingTurnRate(InConfig, error)};
+        if (InConfig.LimitControlTurnByLegs && InMoving)
+        {
+            // 与身体同一上限：控制帧不能跑到身体和速度前面，否则 wish 与身体的
+            // 夹角会先触发 8 向侧移，而不是“转身”。
+            const float legRate{(InConfig.TurnTractionMps2 * InConfig.TurnRateLeadScale) / std::max(speed, 0.60F)};
+            movingRate = std::min(movingRate, std::max(legRate, 1.0F));
+        }
         const float rate{InMoving ? movingRate : 8.0F};
         InOutState.ControlYaw = ApproachAngle(InOutState.ControlYaw, viewYaw, rate * deltaSeconds);
     }
@@ -918,6 +927,35 @@ namespace Cbl::Demo::AnimationLab
             InOutState.Intent.WantsMove = wantsMove;
             const float currentSpeed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
 
+            // 转向的刹车入弯需求：速度与 wish 的夹角、视角与身体的夹角、视角角速度
+            // 三者都要求身体以某个角速度把速度方向拧过去。腿部横向牵引 a_turn 给不出
+            // v·ω 时先把速度收住，转过去之后再加速；这就是“先制动旧方向、再快速
+            // 变向”的物理来源，相机转向与 WASD 换向共用同一条规则。
+            InOutState.TurnSpeedLimitMps = 0.0F;
+            if (InKernelMode && wantsMove && (currentSpeed > 0.35F))
+            {
+                // 只量“镜头在转”导致的转向需求。只用 WASD 换向时控制帧不变，身体
+                // 朝向不需要转：那是八向步态 + 急停保持段的工作，不该被当成入弯刹车。
+                const float viewError{std::fabs(std::remainder(InOutState.ViewYaw - InOutState.Yaw, 6.2831853F))};
+                const float demand{
+                    std::clamp(std::max(viewError / 0.30F, std::fabs(InOutState.ViewYawRate)), 0.20F, 6.0F)};
+                // 身体转向角速度按 a_turn·lead / v 限速；要跟上需求角速度，速度上限
+                // 就是同一条式子的反解。lead < 1 留出“身体不超前于速度”的滞后余量。
+                const float limit{(InConfig.TurnTractionMps2 * InConfig.TurnRateLeadScale) / demand};
+                if (limit < (currentSpeed * 0.98F))
+                {
+                    InOutState.TurnSpeedLimitMps = std::max(InConfig.TurnMinSpeedMps, limit);
+                }
+            }
+            if (InOutState.TurnSpeedLimitMps > 0.0F)
+            {
+                InOutState.TurnBrakeSeconds = 0.25F;
+            }
+            else
+            {
+                InOutState.TurnBrakeSeconds = std::max(0.0F, InOutState.TurnBrakeSeconds - InDeltaSeconds);
+            }
+
             // 反向输入的急停：新 wish 与上一 tick 的 wish 反向（>90°）且还在动，就先刹车
             // 一段时间，期间请求速度为 0。否则新方向的推进会在同一 tick 与旧动量对消，
             // 制动“后摇”被发力反冲掉，手感粘滞。
@@ -940,9 +978,10 @@ namespace Cbl::Demo::AnimationLab
                          (glm::dot(unitWish, InOutState.PreviousWish) < InConfig.SprintTurnBrakeCosine) &&
                          (InConfig.SprintTurnBrakeSeconds > 0.0F))
                 {
-                    // 90° 切向不是反向，旧的 >101° 判断不会制动；2.8 m/s 的前向分量
-                    // 会继续把身体带出去，脚是横着滑的。这里给一次 0.18 s 急停，
-                    // 把旧速度刹掉后再让新方向起步。
+                    // 90° 切向不是反向，旧的 >101° 判断不会制动；前向动量会继续把
+                    // 身体带出去。这里给一次短急停：请求速度归零，支撑脚按 μ_b 制动，
+                    // 刹掉旧速度后再让新方向起步。相机转向走 TurnSpeedLimitMps 的
+                    // 刹车入弯，不经过这条保持段。
                     InOutState.BrakeHoldSeconds =
                         std::max(InOutState.BrakeHoldSeconds, InConfig.SprintTurnBrakeSeconds);
                 }
@@ -982,6 +1021,15 @@ namespace Cbl::Demo::AnimationLab
                 InOutState.Sprint.RunBraking = false;
                 InOutState.Sprint.RunBrakeSeconds = 0.0F;
             }
+            // 前后反向（W↔S）与左右反向（A↔D）都先进入零请求急停保持段；差别只在
+            // 查询速度：前后反向时查询当 tick 指向新 wish（动画提前掉头），左右反向
+            // 维持零请求。这里先算出 foreAft，供请求/授权与步态切换共用。
+            const Math::Vec3 forwardDirection{std::sin(InOutState.Yaw), 0.0F, std::cos(InOutState.Yaw)};
+            const float wishForward{(wishLength > 1.0e-4F) ? glm::dot(wish / wishLength, forwardDirection) : 0.0F};
+            const bool foreAftBrake{braking && (std::fabs(wishForward) > 0.70F)};
+            // 急停保持段临时播 Walk：Jog 的支撑相只占 12–14%，腾空段没有接触脚，
+            // 纯 Jog 会带着 5.5 m/s 的动量滑出去 3.5 m。Walk 的支撑相占空比 55–70%，
+            // 制动接触足够；保持段结束后冲刺状态机重新进 Jog Loop。
             if (InKernelMode && braking && InOutState.Sprint.Active())
             {
                 InOutState.Sprint.BrakeWalk = true;
@@ -1066,12 +1114,6 @@ namespace Cbl::Demo::AnimationLab
                 rate = decelerating ? InConfig.SprintDecelerationMps2
                                     : (wantsMove ? InConfig.AccelerationMps2 : InConfig.DecelerationMps2);
             }
-            // 前后反向（W↔S）在输入换向当 tick 就按新方向发力：接触脚用 μ·N
-            // 刹掉旧动量并推新方向。左右反向（A↔D）仍保留原来的纯制动保持段，
-            // 避免把已经验证过的急停手感一起改掉。
-            const Math::Vec3 forwardDirection{std::sin(InOutState.Yaw), 0.0F, std::cos(InOutState.Yaw)};
-            const float wishForward{(wishLength > 1.0e-4F) ? glm::dot(wish / wishLength, forwardDirection) : 0.0F};
-            const bool foreAftBrake{braking && (std::fabs(wishForward) > 0.70F)};
             // ===== 内核权威层（规范 §10）：把“前进”与“急停”建成两个 act =====
             // 仲裁只决定**授权速率**：急停 act 优先级更高、VMax = 0；没有它时 locomotion
             // 的 VMax 就是本 tick 的目标速率。接触门控由接触预算逐通道负责，因此这里
@@ -1136,6 +1178,10 @@ namespace Cbl::Demo::AnimationLab
             // 动画侧的请求与 AnimLab 完全一致：同样的 8 向 wish、速度转向/冲刺转向、
             // 加减速包络；融合档只是把“谁来积分位移”换成内核，不另写一套请求。
             // 前后反向时查询/动画方向当 tick 就跟新 wish；左右急停仍维持零请求。
+            // 注意查询速度与请求速度分离：保持段内**请求速度**为 0（下面 requestSpeed），
+            // 查询速度只决定动画选哪条片段。前后反向如果连查询都停在旧方向，姿态会
+            // 和已经翻过去的 wish 打架；如果连请求也翻过去，身体还带着 5 m/s 的旧
+            // 速度、支撑脚却在按新方向迈步，结果是原地掉头而不是急停。
             InOutState.DesiredVelocity =
                 (wantsMove && (!braking || foreAftBrake))
                     ? (intentDirection * static_cast<float>(InOutState.Intent.Motion.DesiredSpeedMps))
@@ -1167,9 +1213,9 @@ namespace Cbl::Demo::AnimationLab
                 // 第一只支撑脚一接触就得到完整推进力；实际位移仍由 μ·N 限制。
                 const bool sprintAccelerating{(sprintActive || (sprintHeld && wantsMove)) &&
                                               (InOutState.GaitTarget > InOutState.GaitSpeed)};
-                // 制动段也按**新 wish** 请求力：接触脚把旧动量刹掉并立刻向新方向
-                // 加速；目标为 0 时（松键/纯停车）自然退化为纯制动。
-                const float requestSpeed{braking ? (foreAftBrake ? targetSpeed : 0.0F)
+                // 保持段内请求速度为 0：只制动、不推新方向，否则新方向的推进会在
+                // 同一 tick 把制动冲量反冲掉。保持段结束后按新 wish 请求接触力。
+                const float requestSpeed{braking ? 0.0F
                                                  : (sprintAccelerating ? InOutState.GaitTarget : InOutState.GaitSpeed)};
                 request.DesiredVelocity = intentDirection * (requestSpeed * wishMagnitude);
             }

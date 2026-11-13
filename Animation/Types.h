@@ -20,6 +20,8 @@ namespace Cbl::Anim
 {
     inline constexpr std::uint32_t MaxFeet{8U};
     inline constexpr std::uint32_t MaxSupports{8U};
+    /** 片段/关节数组里的无效下标。 */
+    inline constexpr std::uint32_t InvalidClipIndex{0xFFFFFFFFU};
     inline constexpr std::uint32_t MaxEnvironmentProxies{8U};
     inline constexpr std::uint32_t MotionQueryFlagTeleport{1U};
     inline constexpr std::uint32_t MotionQueryFlagReset{2U};
@@ -111,6 +113,14 @@ namespace Cbl::Anim
         RunEnter = 8388608U,
         /** 奔跑收跑 one-shot（Run_Stop/Run_End/Run_Exit）。 */
         RunExit = 16777216U,
+        /**
+         * @brief 移动转向的 Lean 循环（左/右）。
+         *
+         * 它们是与 8 向跑步同相位的循环变体（Jog_Fwd_LeanL/R），只在宿主请求
+         * Turn-in-Place 混合时按相位混进当前步态；不参与常规 8 向搜索。
+         */
+        LeanLeft = 33554432U,
+        LeanRight = 67108864U,
     };
 
     [[nodiscard]] constexpr std::uint32_t ToMask(ClipTag InTag) noexcept
@@ -308,6 +318,15 @@ namespace Cbl::Anim
          * 填进来后，姿态方向立即跟随输入；身体仍按物理加速。
          */
         Vec3 SteeringDirection{};
+        /**
+         * @brief 移动转向时 Turn-in-Place/Lean 混合的请求权重 [0, 1]。
+         *
+         * 宿主在“按住方向 + 转视角”时按身体偏航速率填写；仅用移动键换向时保持 0，
+         * 8 向步态本身已经覆盖方向变化。运行时按相位把 Lean 循环混进当前姿态。
+         */
+        float TurnInPlaceWeight{0.0F};
+        /** Lean 混合方向：+1 左转，-1 右转，0 未指定。 */
+        std::int32_t TurnInPlaceDirection{0};
         std::uint32_t Flags{0U};
     };
 
@@ -373,6 +392,15 @@ namespace Cbl::Anim
          */
         float FootSlipRatio{0.0F};
         HeightRequest Height{};
+        /**
+         * @brief 移动转向时 Turn-in-Place/Lean 混合的权重 [0, 1]。
+         *
+         * 宿主在“按住方向 + 转视角”时把它写进查询；运行时按同一归一化相位把
+         * Lean 循环混进当前步态。0 表示纯 8 向步态（只用移动键换向时就是这条路径）。
+         */
+        float TurnInPlaceWeight{0.0F};
+        /** Lean 混合方向：+1 左转，-1 右转，0 未启用。 */
+        std::int32_t TurnInPlaceDirection{0};
         std::uint32_t QualityFlags{0U};
         std::uint32_t TransitionFlags{0U};
         bool TransitionActive{false};
@@ -561,6 +589,13 @@ namespace Cbl::Anim
     {
         bool Enabled{false};
         std::array<std::uint32_t, 8> ClipIndices{};
+        /**
+         * @brief Turn-in-Place 的 Lean 循环片段：[0] 左转、[1] 右转。
+         *
+         * 与 \c ClipIndices 的片段同周期；运行时按当前归一化相位采样，再按查询的
+         * \c TurnInPlaceWeight 混进 8 向混合姿态。\c InvalidClipIndex 表示未配置。
+         */
+        std::array<std::uint32_t, 2> LeanClipIndices{InvalidClipIndex, InvalidClipIndex};
         /** 与 ClipIndices 对应的局部方向（弧度；0=前，+π/2=左，π=后，-π/2=右）。 */
         std::array<float, 8> DirectionsRadians{};
         float MinSpeedMps{0.10F};

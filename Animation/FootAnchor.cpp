@@ -50,10 +50,20 @@ namespace Cbl::Anim
                               const Vec3& InBodyPosition,
                               float InBodyYaw,
                               float InDeltaSeconds,
-                              const FootAnchorConfig& InConfig) noexcept
+                              const FootAnchorConfig& InConfig,
+                              FootAnchorDebug* OutDebug) noexcept
     {
         const float delta{std::max(0.0F, InDeltaSeconds)};
+        bool broke{false};
+        // 断裂后同一只脚不要立刻重锚：上一槽还在渐出，两个槽同时对同一只脚下 IK
+        // 会把目标来回拉，表现为腿部闪动。等渐出权重降到 0.15 以下再接。
+        const bool deferReanchor{!Active.Active && Previous.Active && (Previous.Foot == InFoot) &&
+                                 (Previous.Weight > 0.15F)};
         if (InFoot < 0)
+        {
+            MoveActiveToPrevious();
+        }
+        else if (deferReanchor)
         {
             MoveActiveToPrevious();
         }
@@ -74,6 +84,31 @@ namespace Cbl::Anim
                 // 站立 pivot：整段转身不拧腿，超过窗口就贴回当前脚位。
                 Active.AnchorWorld = InFootWorld;
                 Active.PlantedSeconds = 0.0F;
+            }
+        }
+
+        // 断裂判据：锚点在世界上不动，脚已经被动画/身体带远时优先释放，别让 IK 把腿
+        // 拉直。只比较水平距离：竖直方向由地面重基负责。
+        if (Active.Active && (InConfig.BreakDistance > 0.0F) &&
+            (static_cast<std::size_t>(Active.Foot) < InSkeleton.Feet.size()))
+        {
+            const FootDefinition& foot{InSkeleton.Feet[static_cast<std::size_t>(Active.Foot)]};
+            if (InSkeleton.IsFootValid(foot))
+            {
+                const Quat inverseYaw{FromAxisAngle(UpAxis, -InBodyYaw)};
+                const Vec3 anchorLocal{Rotate(inverseYaw, Active.AnchorWorld - InBodyPosition)};
+                const Vec3 reference{FootSolePoint(InOutPose, foot)};
+                const float dx{anchorLocal.X - reference.X};
+                const float dz{anchorLocal.Z - reference.Z};
+                if (std::sqrt((dx * dx) + (dz * dz)) > InConfig.BreakDistance)
+                {
+                    // 断裂时把即将渐出的锚点贴到**当前脚位**：直接保留旧锚点会把
+                    // 这只脚在 0.12 s 的渐出里继续往远处拽，随后整条腿弹回。
+                    Active.AnchorWorld = InBodyPosition + Rotate(FromAxisAngle(UpAxis, InBodyYaw),
+                                                                 Vec3{reference.X, reference.Y, reference.Z});
+                    MoveActiveToPrevious();
+                    broke = true;
+                }
             }
         }
 
@@ -105,6 +140,34 @@ namespace Cbl::Anim
         if (applied)
         {
             InOutPose.ComputeGlobals(InSkeleton);
+        }
+
+        if (OutDebug != nullptr)
+        {
+            OutDebug->Active = Active.Active || Previous.Active;
+            OutDebug->Foot = Active.Active ? Active.Foot : (Previous.Active ? Previous.Foot : -1);
+            OutDebug->Weight = Active.Active ? Active.Weight : Previous.Weight;
+            OutDebug->PlantedSeconds = Active.PlantedSeconds;
+            OutDebug->Broke = broke;
+            OutDebug->StretchMeters = 0.0F;
+            if (OutDebug->Foot >= 0)
+            {
+                const std::size_t footIndex{static_cast<std::size_t>(OutDebug->Foot)};
+                if (footIndex < InSkeleton.Feet.size())
+                {
+                    const FootDefinition& foot{InSkeleton.Feet[footIndex]};
+                    if (InSkeleton.IsFootValid(foot))
+                    {
+                        const Slot& slot{Active.Active ? Active : Previous};
+                        const Quat inverseYaw{FromAxisAngle(UpAxis, -InBodyYaw)};
+                        const Vec3 anchorLocal{Rotate(inverseYaw, slot.AnchorWorld - InBodyPosition)};
+                        const Vec3 reference{FootSolePoint(InOutPose, foot)};
+                        const float dx{anchorLocal.X - reference.X};
+                        const float dz{anchorLocal.Z - reference.Z};
+                        OutDebug->StretchMeters = std::sqrt((dx * dx) + (dz * dz));
+                    }
+                }
+            }
         }
     }
 

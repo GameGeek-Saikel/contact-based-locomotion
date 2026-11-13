@@ -680,6 +680,43 @@ namespace Cbl::Anim
             BlendFootSupport[foot] = Clamp(support, 0.0F, 1.0F);
         }
         BlendFootSupportValid = true;
+
+        // Turn-in-Place：把 Lean 循环按**同一归一化相位**混进 8 向姿态。只对 Run
+        // 的混合生效（Lean 片段正是 Jog 的同周期变体）；权重由 Tick 平滑。
+        if ((TurnInPlaceBlend > 1.0e-3F) && (TurnInPlaceDirection != 0))
+        {
+            const std::size_t side{TurnInPlaceDirection > 0 ? 0U : 1U};
+            const std::uint32_t leanClipIndex{blend.LeanClipIndices[side]};
+            if ((leanClipIndex < Database.Clips.size()) && (activeBlend == &Config.RunLocomotionBlend))
+            {
+                const ClipInfo& leanClip{Database.Clips[leanClipIndex]};
+                if (leanClip.FrameCount > 1U)
+                {
+                    // 用主片段的归一化相位映射到 Lean 片段的时长：两者周期接近但不
+                    // 保证逐帧相等，按时间比例采样才能保持蹬地相位对齐。
+                    const float leanPhase{
+                        leanClip.Duration > 1.0e-5F ? (wrappedPhase * primaryClip.Duration / leanClip.Duration) : 0.0F};
+                    const float wrappedLeanPhase{leanPhase - std::floor(leanPhase)};
+                    const float position{wrappedLeanPhase * static_cast<float>(leanClip.FrameCount)};
+                    const std::uint32_t local{static_cast<std::uint32_t>(std::floor(position)) % leanClip.FrameCount};
+                    const float alpha{position - std::floor(position)};
+                    if (SampleFrame(leanClip.FirstFrame + local, alpha, LeanPose, false) &&
+                        (LeanPose.Local.size() == OutPose.Local.size()))
+                    {
+                        const float weight{Clamp(TurnInPlaceBlend, 0.0F, 1.0F)};
+                        for (std::size_t joint{0U}; joint < OutPose.Local.size(); ++joint)
+                        {
+                            Transform& target{OutPose.Local[joint]};
+                            const Transform& lean{LeanPose.Local[joint]};
+                            target.Translation = Lerp(target.Translation, lean.Translation, weight);
+                            target.Rotation = Slerp(target.Rotation, lean.Rotation, weight);
+                            target.Scale = Lerp(target.Scale, lean.Scale, weight);
+                        }
+                    }
+                }
+            }
+        }
+
         OutPose.ComputeGlobals(Database.SkeletonData);
         return OutPose.IsValid(Database.SkeletonData.Joints.size());
     }
@@ -771,6 +808,40 @@ namespace Cbl::Anim
 
         SearchCooldown = (SearchCooldown > 0U) ? (SearchCooldown - 1U) : 0U;
         PreviousFrameIndex = CurrentFrameIndex;
+
+        // Turn-in-Place 权重：宿主只给“想要多少”，运行时负责平滑与换向。
+        {
+            const float targetWeight{Clamp(InQuery.TurnInPlaceWeight, 0.0F, 1.0F)};
+            const std::int32_t targetDirection{(InQuery.TurnInPlaceDirection > 0)   ? 1
+                                               : (InQuery.TurnInPlaceDirection < 0) ? -1
+                                                                                    : 0};
+            const bool directionFlip{(targetDirection != 0) && (TurnInPlaceDirection != 0) &&
+                                     (targetDirection != TurnInPlaceDirection)};
+            if (directionFlip)
+            {
+                // 左右换向先把权重压回 0，再换片段：直接换会在同一相位交叉淡化出
+                // 一个两侧同时倾斜的中间姿态。
+                TurnInPlaceBlend = std::max(0.0F, TurnInPlaceBlend - (delta * 12.0F));
+                if (TurnInPlaceBlend <= 0.0F)
+                {
+                    TurnInPlaceDirection = targetDirection;
+                }
+            }
+            else
+            {
+                if (targetDirection != 0)
+                {
+                    TurnInPlaceDirection = targetDirection;
+                }
+                const float target{(targetDirection == 0) ? 0.0F : targetWeight};
+                const float response{1.0F - std::exp2(-delta / 0.08F)};
+                TurnInPlaceBlend += (target - TurnInPlaceBlend) * response;
+                if (TurnInPlaceBlend < 1.0e-3F)
+                {
+                    TurnInPlaceBlend = 0.0F;
+                }
+            }
+        }
 
         const bool turnLeftRequested{(InQuery.Flags & MotionQueryFlagTurnLeft) != 0U};
         const bool turnRightRequested{(InQuery.Flags & MotionQueryFlagTurnRight) != 0U};
@@ -1052,8 +1123,12 @@ namespace Cbl::Anim
             const std::uint32_t turnMask{ToMask(ClipTag::TurnLeft) | ToMask(ClipTag::TurnRight)};
             const bool turnInvolved{((sourceFrame != nullptr) && ((sourceFrame->Tags & turnMask) != 0U)) ||
                                     ((frame->Tags & turnMask) != 0U)};
+            // 起步不只 Idle→Walk：Idle→Jog_Enter / Idle→Jog 循环也是起步。用长过渡
+            // （0.35 s）会让身体已经蹬地而腿还留在 Idle 站姿，看起来像前移。
+            const bool startTarget{HasTag(frame->Tags, ClipTag::Walk) || HasTag(frame->Tags, ClipTag::Jog) ||
+                                   HasTag(frame->Tags, ClipTag::Run) || HasTag(frame->Tags, ClipTag::RunEnter)};
             const bool startInvolved{(sourceFrame != nullptr) && HasTag(sourceFrame->Tags, ClipTag::Idle) &&
-                                     HasTag(frame->Tags, ClipTag::Walk)};
+                                     startTarget};
             InertializationConfig transitionConfig{Config.Inertialization};
             if (SnapTransitionActive)
             {
@@ -1290,6 +1365,8 @@ namespace Cbl::Anim
         Report.Tick = InQuery.Tick;
         Report.RootDelta = animationDeltaWorld;
         Report.RootDeltaYaw = animationYawDelta;
+        Report.TurnInPlaceWeight = TurnInPlaceBlend;
+        Report.TurnInPlaceDirection = TurnInPlaceDirection;
         Report.DistanceDelta =
             extracted ? Length(animationDeltaWorld) : (frame->AuthoredSpeedMps * delta * playbackScale);
         if (extracted)
