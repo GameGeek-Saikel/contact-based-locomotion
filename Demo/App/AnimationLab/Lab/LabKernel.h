@@ -202,6 +202,8 @@ namespace Cbl::Demo::AnimationLab
 
         /** 本 tick 由支撑脚踝解出的期望身体速度（Demo 系，水平），调试与门控用。 */
         Math::Vec3 StrideVelocity{};
+        /** 零脚滑锁速的平滑目标（世界系，m/s）；只在 StrideLockedVelocity 开启时更新。 */
+        Math::Vec3 StrideLockVelocity{};
         /** 参与解算的支撑脚数。 */
         std::uint32_t StrideFootCount{0U};
 

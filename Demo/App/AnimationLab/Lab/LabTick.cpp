@@ -253,8 +253,12 @@ namespace Cbl::Demo::AnimationLab
             OutConfig.MaxDirectionRateRadPerSec = InOutApp.Settings.ContactLocomotion ? 6.5F : 4.5F;
             OutConfig.DirectionRateGain = InOutApp.Settings.ContactLocomotion ? 0.5F : 0.0F;
             OutConfig.MaxDirectionRateLimitRadPerSec = 10.0F;
+
             // >=90° 的键位换向直接切目标方向 + 一次短过渡；45° 相邻方向仍走连续混合。
-            OutConfig.SnapAngleRadians = 1.5707964F;
+            // 90° 的移动键换向（W+A→W+D）走连续层扫过去（约 0.35 s），不再直切：
+            // 直切会让身体朝向瞬间到位、速度还在旧方向。明显反向（>110°，如 A→D、
+            // W→S）仍直切，避免扫过整个 8 向周期。
+            OutConfig.SnapAngleRadians = 1.92F;
             for (std::size_t index{0U}; index < InNames.size(); ++index)
             {
                 std::uint32_t clipIndex{0U};

@@ -196,6 +196,14 @@ namespace Cbl::Anim
         /** Lean 循环的采样缓冲；只在权重非零时使用。 */
         Pose LeanPose{};
         /**
+         * @brief 上一 tick 连续方向层是否激活。
+         *
+         * 连续层开/关会整体换掉 WorkingPose（8 向混合 ↔ 主片段姿态）。如果这一 tick
+         * 没有发生片段切换，就必须从上一帧最终姿态起一次过渡，否则姿态一帧跳过去
+         * （表现为“过渡丢失/硬切”）。
+         */
+        bool WasContinuousBlend{false};
+        /**
          * @brief 连续方向层混合后的逐脚支撑权重（1 = 支撑相，0 = 摆动）。
          *
          * 8 向混合显示的是 4 个片段的加权姿态，但 MotionReport 的脚相位过去直接取

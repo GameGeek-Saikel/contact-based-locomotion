@@ -1154,7 +1154,10 @@ namespace Cbl::Demo::AnimationLab
                 }
                 else
                 {
-                    const float strideAlpha{1.0F - std::exp(-InDeltaSeconds / std::max(0.01F, 0.05F))};
+                    // 0.012 s：转向时步幅方向变化要尽快写进请求速度，否则身体比动画
+                    // 慢半拍、支撑脚在世界里横拖。旧值 0.05 s 实测转向脚滑 0.67–1.84，
+                    // 0.012 s 降到 0.52–1.07；再短会把换脚尖峰带进身体速度（抖动）。
+                    const float strideAlpha{1.0F - std::exp(-InDeltaSeconds / std::max(0.008F, 0.012F))};
                     kernel.StrideVelocity = glm::mix(kernel.StrideVelocity, worldStride, strideAlpha);
                 }
             }
@@ -1582,6 +1585,34 @@ namespace Cbl::Demo::AnimationLab
         kernel.ContactCount = result.ContactCount;
         kernel.ShapeSweepCount = result.ShapeSweepCount;
         kernel.ActiveTorqueZ = result.ActiveTorque.Z;
+
+        // ===== 零脚滑：运动循环的步幅速度权威 =====
+        // 方向层已把目标方向限速到 a_turn/v；把身体水平速度直接写成支撑脚步幅后，
+        // 支撑脚的世界速度≈0（转向时不再靠摩擦追平）。只锁 Walk/Jog 循环：Enter/Exit
+        // 一次性片段与制动段的速度由输入/制动通道给，锁了会互相拖。目标做 0.03 s
+        // 低通，避免换脚瞬态（单帧步幅方向跳变）被直接写进身体速度。
+        if (InOutApp.Settings.StrideLockedVelocity && runStrideAuthority && (strideFoot != 0xFFFFFFFFU) &&
+            !InOutApp.Movement.Intent.Braking && (InOutApp.Movement.Sprint.Phase != LabSprintPhase::Enter) &&
+            (InOutApp.Movement.Sprint.Phase != LabSprintPhase::Exit))
+        {
+            const Anim::MotionDatabase& lockDatabase{InOutApp.MotionRuntime.GetDatabase()};
+            const std::uint32_t lockClip{InOutApp.MotionReport.SelectedClip};
+            const bool loopClip{(lockClip < lockDatabase.Clips.size()) &&
+                                Anim::HasTag(lockDatabase.Clips[lockClip].Tags, Anim::ClipTag::Loop) &&
+                                !Anim::HasTag(lockDatabase.Clips[lockClip].Tags, Anim::ClipTag::RunEnter) &&
+                                !Anim::HasTag(lockDatabase.Clips[lockClip].Tags, Anim::ClipTag::RunExit)};
+            if (loopClip && (glm::length(kernel.StrideVelocity) > 0.30F))
+            {
+                const float lockAlpha{1.0F - std::exp(-InDeltaSeconds / 0.03F)};
+                kernel.StrideLockVelocity = glm::mix(kernel.StrideLockVelocity, kernel.StrideVelocity, lockAlpha);
+                const Physics::VelocityVector stepped{Physics::GetVelocity(kernel.Character.State)};
+                kernel.Character.State =
+                    Physics::SetVelocity(kernel.Character.State,
+                                         Physics::VelocityVector{static_cast<double>(kernel.StrideLockVelocity.x),
+                                                                 static_cast<double>(kernel.StrideLockVelocity.z),
+                                                                 stepped.Z});
+            }
+        }
 
         // 回写：位移由内核决定；LabMoveState 只持有模型原点位置与水平速度。
         InOutApp.Movement.Position = StateToModelOrigin(kernel, kernel.Character.State);

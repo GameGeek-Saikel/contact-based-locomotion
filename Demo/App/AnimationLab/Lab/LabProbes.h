@@ -64,6 +64,10 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunBrakeFootProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     /** 侧移奔跑的发力对齐：加速只能由主发力脚（左移左腿、右移右腿）的支撑相承担。 */
     [[nodiscard]] bool RunSideDriveProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 奔跑中换向：W↔WA↔WD 必须逐步转向，不能先停到 Idle。 */
+    [[nodiscard]] bool RunRunSteerProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 片段切换不得硬切：切换那一 tick 必须有活动过渡。 */
+    [[nodiscard]] bool RunHardCutProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
 
     [[nodiscard]] bool RunHeadless(LabApp& InOutApp, const Options& InOptions) noexcept;
 

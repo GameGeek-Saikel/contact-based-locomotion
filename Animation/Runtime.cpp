@@ -225,6 +225,7 @@ namespace Cbl::Anim
         LocomotionBlendAngleValid = false;
         BlendFootSupport.fill(0.0F);
         BlendFootSupportValid = false;
+        WasContinuousBlend = false;
     }
 
     bool MotionRuntime::Restart(const RuntimeConfig& InConfig) noexcept
@@ -537,9 +538,13 @@ namespace Cbl::Anim
                     // 让 8 段权重真正扫过相邻的原生方向，而不是整体 pose crossfade。
                     constexpr float SmallAngle{0.2617993878F};  // 15°
                     const float extraAngle{std::max(0.0F, std::fabs(targetDelta) - SmallAngle)};
-                    const float rate{std::min(Config.LocomotionBlend.MaxDirectionRateRadPerSec +
-                                                  (Config.LocomotionBlend.DirectionRateGain * extraAngle),
-                                              Config.LocomotionBlend.MaxDirectionRateLimitRadPerSec)};
+                    // 宿主给了“方向速率上限”（a_turn / v）时以它为准：步幅方向必须
+                    // 跟得上身体速度，否则转向时脚会在世界里横拖。
+                    const float rate{(InQuery.DirectionRateOverrideRadPerSec > 1.0e-4F)
+                                         ? InQuery.DirectionRateOverrideRadPerSec
+                                         : std::min(Config.LocomotionBlend.MaxDirectionRateRadPerSec +
+                                                        (Config.LocomotionBlend.DirectionRateGain * extraAngle),
+                                                    Config.LocomotionBlend.MaxDirectionRateLimitRadPerSec)};
                     const float maxStep{rate * std::max(InQuery.DeltaSeconds, 0.0F)};
                     LocomotionBlendAngle += (maxStep > 0.0F) ? std::clamp(targetDelta, -maxStep, maxStep) : targetDelta;
                     LocomotionBlendAngle = std::remainder(LocomotionBlendAngle, TwoPi);
@@ -798,6 +803,7 @@ namespace Cbl::Anim
             BlendActive = false;
             SnapTransitionActive = false;
             BlendElapsedSeconds = 0.0F;
+            WasContinuousBlend = false;
             FootLocks.Reset();
             Ledger.Reset();
             SearchCooldown = 0U;
@@ -1080,6 +1086,24 @@ namespace Cbl::Anim
         // 速度方向插值。入口 Idle→Walk 的切换帧同样会把目标 pose 换成混合姿态，
         // 因此 inertialization 的 old/target 连续。
         const bool continuousBlend{IsContinuousLocomotionActive(InQuery)};
+        // 连续层开/关会整体换掉姿态；没有片段切换时也要从上一帧最终姿态起一次过渡，
+        // 否则 8 向混合 ↔ 主片段会在一帧内硬切。
+        const bool continuousToggled{continuousBlend != WasContinuousBlend};
+        WasContinuousBlend = continuousBlend;
+        // 运行时第一 tick 没有历史姿态：此时没有“上一帧”要保持，直接按连续层
+        // 首帧生效（否则会从空姿态/主片段起步，白跑一段过渡）。
+        const Pose* previousFinal{History.Latest()};
+        // 只有 inertialization 才做“层开关”过渡：crossfade 路径的 source 是主片段
+        // 本身，起过渡会把 8 向混合拉回主片段，破坏连续层的 C1 性质。
+        if (continuousToggled && !switched && (previousFinal != nullptr) && Config.UseInertialization)
+        {
+            TransitionOldPose = *previousFinal;
+            BlendSourceFrameIndex = CurrentFrameIndex;
+            BlendSourceAlpha = FrameAlpha;
+            BlendActive = true;
+            BeginTransition = true;
+            SnapTransitionActive = false;
+        }
         // 连续分支会整体覆盖主帧的局部姿态并重新求全局变换：先算一遍主帧全局
         // 等于每 tick 多一次全骨架求值。
         if (!SampleFrame(CurrentFrameIndex, FrameAlpha, WorkingPose, !continuousBlend))

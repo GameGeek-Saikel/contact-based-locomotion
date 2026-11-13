@@ -317,6 +317,22 @@ namespace Cbl::Demo::AnimationLab
         {
             OutQuery.SteeringDirection = Anim::Vec3{wishVelocity.x / wishSpeed, 0.0F, wishVelocity.z / wishSpeed};
         }
+        // 方向层每秒能转多少：ω ≤ a_turn / v。步幅方向必须跟得上身体速度，否则
+        // 转向时脚会在世界里横拖（键位 90° 换向实测脚滑 3.6 m/s）。速度越高转得
+        // 越慢，这就是“边跑边转”的物理上限；低速时退回配置的固定速率。
+        {
+            const float planarSpeed{glm::length(Math::Vec3{queryVelocity.x, 0.0F, queryVelocity.z})};
+            // 只约束奔跑：走路的支撑相占空比高，身体跟得上 45° 键位跳变；加速度
+            // 受限的是跑步的短支撑相，那里才需要按 a_turn/v 限制方向层速率。
+            const bool running{(InApp.Movement.GaitTarget > 1.5F) || InApp.Movement.Sprint.Active() ||
+                               InApp.Movement.Sprint.Intent};
+            if (running && InApp.Settings.ContactLocomotion && (planarSpeed > 0.60F) &&
+                (InConfig.TurnDirectionTractionMps2 > 0.2F))
+            {
+                OutQuery.DirectionRateOverrideRadPerSec =
+                    std::clamp(InConfig.TurnDirectionTractionMps2 / planarSpeed, 0.50F, 6.5F);
+            }
+        }
         const float horizontalSpeed{glm::length(Math::Vec3{queryVelocity.x, 0.0F, queryVelocity.z})};
         const LabSprintState& sprint{InApp.Movement.Sprint};
         const bool sprintActive{sprint.Active()};

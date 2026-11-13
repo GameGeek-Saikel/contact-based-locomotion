@@ -327,6 +327,13 @@ namespace Cbl::Anim
         float TurnInPlaceWeight{0.0F};
         /** Lean 混合方向：+1 左转，-1 右转，0 未指定。 */
         std::int32_t TurnInPlaceDirection{0};
+        /**
+         * @brief 连续方向层每秒允许的最大方向变化，单位 rad/s；0 = 用配置值。
+         *
+         * 宿主按“步幅方向必须跟得上身体速度”给出上限（a_turn / v）。速度越高，
+         * 方向转得越慢——脚才不会在转向时横向拖。
+         */
+        float DirectionRateOverrideRadPerSec{0.0F};
         std::uint32_t Flags{0U};
     };
 

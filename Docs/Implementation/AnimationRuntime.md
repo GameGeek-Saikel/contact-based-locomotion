@@ -205,6 +205,38 @@ UAL retarget 的 root 恒定 -90° X，pelvis net pitch 会让 Walk/Turn 整身�
 只用 WASD 换向时身体偏航速率≈0，请求权重为 0，8 向步态独立覆盖方向变化；
 `--camera-turn-probe` 覆盖两种相机转速下的闭环。
 
+### 连续方向层的开/关与直切阈值
+
+连续方向层（8 向混合）开或关会整体换掉 WorkingPose。如果那一 tick 没有发生片段
+切换，运行时（inertialization 路径）会从上一帧最终姿态起一次过渡，避免 8 向混合
+↔ 主片段在一帧内硬切；第一 tick 没有历史姿态时直接按连续层首帧生效。crossfade
+路径不做这件事：它的 source 是主片段本身，起过渡会把混合拉回主片段，破坏连续层
+的 C1 性质（`ContinuousDirectionBlendIsC1AtAnchors` 覆盖）。
+
+`LocomotionBlendConfig.SnapAngleRadians` 从 90° 提到 110°：90° 的移动键换向
+（W+A→W+D）改为按速率扫过去，只有明显反向（A↔D、W↔S）才直切，避免扫过整个 8 向
+周期。
+
+### 方向速率上限（零脚滑）
+
+`MotionQuery.DirectionRateOverrideRadPerSec` 非零时，方向层按它扫向目标方向，
+不再用配置的固定速率。Animation Lab 在奔跑中填 `a_turn / v`（`TurnDirectionTractionMps2`
+/ 当前速度，0.5–6.5 rad/s）：速度越高方向转得越慢，支撑脚的步幅方向才跟得上身体
+速度，脚不会在转向时横向拖。走路的支撑相占空比高、身体跟得上 45° 键位跳变，不填
+这个上限。
+
+Animation Lab 的方向层速率 = `TurnDirectionTractionMps2 / 当前速度`，默认 3.5（≈ 跑步
+支撑相能提供的峰值横向加速度）：5 m/s 下 0.7 rad/s，90° 约 2.2 s。这是物理上限——
+想更快只能刹车降速。
+
+支撑脚步幅的低通从 0.05 s 收到 0.012 s：转向时步幅方向变化尽快写进请求速度，身体
+不再比动画慢半拍（转向脚滑 p95 0.61–1.69 → 0.38–0.96 m/s）；再短会把换脚尖峰带进
+身体速度。
+
+`StrideLockedVelocity`（`--stride-lock`，**默认关闭**）在运动循环里把身体水平速度直接
+写成支撑脚步幅：视觉零滑移，但它绕开接触冲量预算（16 m/s² 的转向是 12–14% 支撑相
+占空比提供不了的），观感是浮空转向，仅保留为 A/B。
+
 ### 移动相机转向的支撑脚 pivot 锁
 
 `UpdateTurnPivotLock` 在相机转向/入弯刹车且奔跑时，选**载荷最大、StanceTicks ≥3**
@@ -242,6 +274,10 @@ UAL retarget 的 root 恒定 -90° X，pelvis net pitch 会让 Walk/Turn 整身�
 脚锁状态：Swing → Pending → Planted → Release → Swing。
 
 释放条件：支撑丢失、锚点距离、法线角、根位移超阈值、传送/回滚、片段切换、超时、IK 不可达。
+
+片段切换以前直接把 `HasAnchor=false`、`Blend=0`：脚锁的 IK 偏移不在 MM 过渡里，瞬间归零会让
+脚从锚点弹回动画位置（“过渡丢失/硬切”）。现在切换片段时进入 Release，按 `ReleaseDuration`
+渐出到新片段脚位，渐出期间不重锚。Animation Lab 默认不开脚锁（`--foot-lock` 可开）。
 
 Crossfade 期间脚锁/重基不再直接读 target frame 的 FootPhase：Runtime 生成 effectiveFrame，按 blend 权重取 source/target 相位；source 或 target 任一为 Turn 片段时整段过渡都跳过脚锁，避免 Turn→Idle 时用 Idle 相位锁住 Turn 姿势。
 

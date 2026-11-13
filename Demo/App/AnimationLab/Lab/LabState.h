@@ -91,6 +91,15 @@ namespace Cbl::Demo::AnimationLab
          * 驱动滑移测量；false = 纯动画子集：沿用输入积分位移（\c --mode animation）。
          */
         bool ContactLocomotion{true};
+        /**
+         * @brief 运动循环里把身体水平速度锁到支撑脚步幅（非物理，默认关闭）。
+         *
+         * 锁速把速度方向直接写成步幅方向，绕开了接触冲量预算：CBL 里横向加速度
+         * 只能来自 μ·N，跑步支撑相占空比 12–14% 时平均只有 ~1.5 m/s²；锁速能做出
+         * 16 m/s² 的转向，视觉上是“浮空转向”。保留为 A/B（`--stride-lock`），
+         * 默认走物理的接触驱动。
+         */
+        bool StrideLockedVelocity{false};
         /** 只允许已接地的脚产生主动冲量（规范 §9 的接触驱动）。 */
         bool ContactGating{true};
         /** 材料摩擦表进入接触预算；关闭后统一按设计牵引。 */
@@ -250,6 +259,12 @@ namespace Cbl::Demo::AnimationLab
         bool BrakeFootProbe{false};
         /** 侧移奔跑的发力对齐门禁：加速必须落在主发力脚的支撑相。 */
         bool SideDriveProbe{false};
+        /** 奔跑中换向门禁：W↔WA↔WD 必须逐步转向，不能先停到 Idle。 */
+        bool RunSteerProbe{false};
+        /** 片段切换硬切门禁：切换那一 tick 必须有活动过渡。 */
+        bool HardCutProbe{false};
+        /** 零脚滑（非物理）：运动循环里把身体水平速度锁到支撑脚步幅。 */
+        bool StrideLockedVelocity{false};
         /** 绘制脚底/目标/坡面法线。 */
         bool DrawFootGrounding{false};
         /** 用录制逐 tick 驱动视觉循环（可截图/录像），用于复现报告里的画面。 */
@@ -485,6 +500,16 @@ namespace Cbl::Demo::AnimationLab
         float LegBrakeCoefficient{0.70F};
         /** 触发腿部制动的速度方向误差，单位 rad；低于它只走主动通道。 */
         float LegBrakeAngleRad{0.35F};
+        /**
+         * @brief 转向时方向层的等效横向牵引，单位 m/s²。
+         *
+         * 方向层（8 向混合的目标方向）每秒最多转 `该值 / 当前速度` rad。取接触
+         * 实际能提供的量级：跑步支撑相占空比 12–14%、μ≈1.2，平均横向加速度
+         * ~1.5 m/s²，支撑相峰值约 3–4 m/s²；取 3.5 → 5 m/s 下 0.7 rad/s，90° 约 2.2 s。
+         * 想要更快的转向必须靠刹车降速（物理上唯一的加速手段），把值调高就等于
+         * 绕开接触预算，观感是“浮空转向”。
+         */
+        float TurnDirectionTractionMps2{3.5F};
 
         /**
          * @brief 数字方向在“松键”过渡后要稳定多久才被采纳（去抖），单位 s。

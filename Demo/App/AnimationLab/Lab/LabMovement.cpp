@@ -927,6 +927,22 @@ namespace Cbl::Demo::AnimationLab
             InOutState.Intent.WantsMove = wantsMove;
             const float currentSpeed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
 
+            // ===== 移动键换向（前向家族内的转向）=====
+            // W↔WA↔WD、S↔SA↔SD 是“在同一前进/后退方向上转个角度”，不是反向：
+            // 正常奔跑不会停下来再换方向，应该带着速度逐步转过去。判据只看新旧
+            // wish 在身体前后轴上的分量：同号且都够大 = 同一家族内的转向。
+            const Math::Vec3 forwardDirection{std::sin(InOutState.Yaw), 0.0F, std::cos(InOutState.Yaw)};
+            const float wishLength{glm::length(wish)};
+            const Math::Vec3 unitWish{(wishLength > 1.0e-4F) ? (wish / wishLength) : Math::Vec3{0.0F, 0.0F, 0.0F}};
+            const float currentForward{(wishLength > 1.0e-4F) ? glm::dot(unitWish, forwardDirection) : 0.0F};
+            const float previousForward{
+                InOutState.PreviousWishValid ? glm::dot(InOutState.PreviousWish, forwardDirection) : 0.0F};
+            const float previousWishDot{InOutState.PreviousWishValid ? glm::dot(unitWish, InOutState.PreviousWish)
+                                                                     : 1.0F};
+            const bool familyTurn{InOutState.PreviousWishValid && wantsMove && (std::fabs(currentForward) > 0.30F) &&
+                                  (std::fabs(previousForward) > 0.30F) &&
+                                  ((currentForward * previousForward) > 0.09F) && (previousWishDot < 0.995F)};
+
             // 转向的刹车入弯需求：速度与 wish 的夹角、视角与身体的夹角、视角角速度
             // 三者都要求身体以某个角速度把速度方向拧过去。腿部横向牵引 a_turn 给不出
             // v·ω 时先把速度收住，转过去之后再加速；这就是“先制动旧方向、再快速
@@ -960,12 +976,9 @@ namespace Cbl::Demo::AnimationLab
             // 一段时间，期间请求速度为 0。否则新方向的推进会在同一 tick 与旧动量对消，
             // 制动“后摇”被发力反冲掉，手感粘滞。
             InOutState.BrakeHoldSeconds = std::max(0.0F, InOutState.BrakeHoldSeconds - InDeltaSeconds);
-            const float wishLength{glm::length(wish)};
             if (wantsMove && (wishLength > 1.0e-4F))
             {
-                const Math::Vec3 unitWish{wish / wishLength};
-                const bool reversing{InOutState.PreviousWishValid &&
-                                     (glm::dot(unitWish, InOutState.PreviousWish) < InConfig.ReverseBrakeCosine)};
+                const bool reversing{InOutState.PreviousWishValid && (previousWishDot < InConfig.ReverseBrakeCosine)};
                 if ((InConfig.ReverseBrakeSeconds > 0.0F) && reversing)
                 {
                     // 每次反向都**重置**保持段，而不是只在空闲时触发：快速 A/D、W/S 来回切
@@ -975,17 +988,16 @@ namespace Cbl::Demo::AnimationLab
                         InOutState.Sprint.Active() ? InConfig.SprintBrakeSeconds : InConfig.ReverseBrakeSeconds;
                 }
                 else if (InKernelMode && InOutState.Sprint.Active() && InOutState.PreviousWishValid &&
-                         (glm::dot(unitWish, InOutState.PreviousWish) < InConfig.SprintTurnBrakeCosine) &&
+                         (previousWishDot < InConfig.SprintTurnBrakeCosine) && !familyTurn &&
                          (InConfig.SprintTurnBrakeSeconds > 0.0F))
                 {
-                    // 90° 切向不是反向，旧的 >101° 判断不会制动；前向动量会继续把
-                    // 身体带出去。这里给一次短急停：请求速度归零，支撑脚按 μ_b 制动，
-                    // 刹掉旧速度后再让新方向起步。相机转向走 TurnSpeedLimitMps 的
-                    // 刹车入弯，不经过这条保持段。
+                    // 只有“跨家族”的大角度切向（例如 W→A 这种从正向到纯侧移）才需要
+                    // 短急停；W↔WA↔WD、S↔SA↔SD 的同家族转向走上面的入弯限速，
+                    // 带速度逐步转过去，不再把请求清零。
                     InOutState.BrakeHoldSeconds =
                         std::max(InOutState.BrakeHoldSeconds, InConfig.SprintTurnBrakeSeconds);
                 }
-                if (InOutState.PreviousWishValid && (glm::dot(unitWish, InOutState.PreviousWish) < 0.50F))
+                if (InOutState.PreviousWishValid && (previousWishDot < 0.50F))
                 {
                     // >60° 换向：沿新 wish 的位移投影会短暂接近 0，不能当成撞墙。
                     InOutState.BlockGraceSeconds = std::max(InOutState.BlockGraceSeconds, 0.25F);
@@ -1034,9 +1046,7 @@ namespace Cbl::Demo::AnimationLab
             // 前后反向（W↔S）与左右反向（A↔D）都先进入零请求急停保持段；差别只在
             // 查询速度：前后反向时查询当 tick 指向新 wish（动画提前掉头），左右反向
             // 维持零请求。这里先算出 foreAft，供请求/授权与步态切换共用。
-            const Math::Vec3 forwardDirection{std::sin(InOutState.Yaw), 0.0F, std::cos(InOutState.Yaw)};
-            const float wishForward{(wishLength > 1.0e-4F) ? glm::dot(wish / wishLength, forwardDirection) : 0.0F};
-            const bool foreAftBrake{braking && (std::fabs(wishForward) > 0.70F)};
+            const bool foreAftBrake{braking && (std::fabs(currentForward) > 0.70F)};
             // 急停保持段临时播 Walk：Jog 的支撑相只占 12–14%，腾空段没有接触脚，
             // 纯 Jog 会带着 5.5 m/s 的动量滑出去 3.5 m。Walk 的支撑相占空比 55–70%，
             // 制动接触足够；保持段结束后冲刺状态机重新进 Jog Loop。

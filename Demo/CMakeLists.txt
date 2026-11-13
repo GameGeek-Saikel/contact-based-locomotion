@@ -423,6 +423,16 @@ endif()
             COMMAND CBLDemo --scene flat --side-drive-probe)
         set_tests_properties(CBLDemoFusedSideDriveProbe PROPERTIES LABELS "demo;contact;animation")
 
+        # 奔跑中换向：W↔WA↔WD 必须带着速度逐步转过去，不能先停到 Idle 再切。
+        add_test(NAME CBLDemoFusedRunSteerProbe
+            COMMAND CBLDemo --scene flat --run-steer-probe)
+        set_tests_properties(CBLDemoFusedRunSteerProbe PROPERTIES LABELS "demo;contact;animation")
+
+        # 片段切换不能硬切：切换那一 tick 必须有活动过渡（含连续方向层开/关）。
+        add_test(NAME CBLDemoFusedHardCutProbe
+            COMMAND CBLDemo --scene flat --hardcut-probe)
+        set_tests_properties(CBLDemoFusedHardCutProbe PROPERTIES LABELS "demo;contact;animation")
+
         # 融合档的起步：内核速度伺服 + 接触发力下，Walk 仍要在按下当帧选中，
         # 起步种植脚速度不得超过 1.2 m/s（纯动画子集的同一条门禁见上）。
         add_test(NAME CBLDemoFusedStartProbe

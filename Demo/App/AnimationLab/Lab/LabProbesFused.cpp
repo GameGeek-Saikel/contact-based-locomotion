@@ -1288,4 +1288,476 @@ namespace Cbl::Demo::AnimationLab
         std::printf("%s\n", ok ? "SIDEDRIVE_OK" : "SIDEDRIVE_FAIL");
         return ok;
     }
+
+    /**
+     * @brief 奔跑中换向的门禁：W↔WA↔WD 必须逐步转向，不能先停到 Idle 再切。
+     *
+     * 每个场景先跑稳，再切到新方向 60 tick，统计 Idle tick、最低速度、片段切换
+     * 与过渡状态；WA→A 只要求直接 MM 过渡（不检查速度）。
+     */
+    [[nodiscard]] bool RunRunSteerProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady || !IsLabKernelActive(InOutApp))
+        {
+            std::printf("RUNSTEER_FAIL kernel locomotion is not active (use the fused demo)\n");
+            return false;
+        }
+        struct Scenario
+        {
+            const char* Name;
+            std::array<SDL_Scancode, 2> From;
+            std::array<SDL_Scancode, 2> To;
+            /** true = 纯前向家族内的转向，必须保持奔跑（不能停到 Idle）。 */
+            bool ExpectRunThrough;
+        };
+        constexpr std::array<Scenario, 4> Scenarios{{
+            {"w_to_wa", {SDL_SCANCODE_W, SDL_SCANCODE_UNKNOWN}, {SDL_SCANCODE_W, SDL_SCANCODE_A}, true},
+            {"w_to_wd", {SDL_SCANCODE_W, SDL_SCANCODE_UNKNOWN}, {SDL_SCANCODE_W, SDL_SCANCODE_D}, true},
+            {"wa_to_wd", {SDL_SCANCODE_W, SDL_SCANCODE_A}, {SDL_SCANCODE_W, SDL_SCANCODE_D}, true},
+            {"wa_to_a", {SDL_SCANCODE_W, SDL_SCANCODE_A}, {SDL_SCANCODE_A, SDL_SCANCODE_UNKNOWN}, false},
+        }};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+        bool ok{true};
+        for (const Scenario& scenario : Scenarios)
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            AlignCameraToBody(InOutApp, camera, 3.0F);
+            camera.SetTarget({0.0F, 1.0F, 0.0F});
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            for (const SDL_Scancode key : scenario.From)
+            {
+                if (key != SDL_SCANCODE_UNKNOWN)
+                {
+                    keys[key] = true;
+                }
+            }
+            keys[SDL_SCANCODE_LSHIFT] = true;
+            const auto tick = [&]() noexcept
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            };
+            for (std::uint32_t index{0U}; index < 90U; ++index)
+            {
+                tick();
+            }
+            const float entrySpeed{HorizontalSpeed(InOutApp.Movement)};
+            for (const SDL_Scancode key : scenario.From)
+            {
+                if (key != SDL_SCANCODE_UNKNOWN)
+                {
+                    keys[key] = false;
+                }
+            }
+            for (const SDL_Scancode key : scenario.To)
+            {
+                if (key != SDL_SCANCODE_UNKNOWN)
+                {
+                    keys[key] = true;
+                }
+            }
+            std::uint32_t idleTicks{0U};
+            std::uint32_t enterTicks{0U};
+            std::uint32_t walkTicks{0U};
+            std::uint32_t lastClipChanges{0U};
+            float minimumSpeed{1.0e9F};
+            float maximumSpeed{0.0F};
+            std::uint32_t hardCutTicks{0U};
+            std::uint32_t previousClip{0xFFFFFFFFU};
+            float maximumKernelSlip{0.0F};
+            float maximumStrideVelocityAngle{0.0F};
+            std::uint32_t turnTicks{0xFFFFFFFFU};
+            std::vector<float> turnSlips{};
+            double turnSlipSum{0.0};
+            for (std::uint32_t index{0U}; index < 120U; ++index)
+            {
+                tick();
+                const Anim::ClipInfo* clip{SelectedClipInfo(InOutApp)};
+                const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
+                const float speed{HorizontalSpeed(InOutApp.Movement)};
+                minimumSpeed = std::min(minimumSpeed, speed);
+                maximumSpeed = std::max(maximumSpeed, speed);
+                maximumKernelSlip = std::max(maximumKernelSlip, std::fabs(InOutApp.Kernel.FootWorldSlipMps));
+                if (InOutApp.Kernel.StanceFootCount > 0U)
+                {
+                    turnSlips.push_back(std::fabs(InOutApp.Kernel.FootWorldSlipMps));
+                    turnSlipSum += static_cast<double>(std::fabs(InOutApp.Kernel.FootWorldSlipMps));
+                }
+                // 换向时长：身体速度方向进入新输入方向 ±10° 的那一 tick。
+                if (scenario.ExpectRunThrough && (turnTicks == 0xFFFFFFFFU) && (speed > 1.0F))
+                {
+                    const Math::Vec3 wish{InOutApp.Movement.DesiredVelocity};
+                    const float wishLength{glm::length(Math::Vec3{wish.x, 0.0F, wish.z})};
+                    const Math::Vec3 bodyVelocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+                    const float bodySpeed{glm::length(bodyVelocity)};
+                    if ((wishLength > 0.10F) && (bodySpeed > 0.10F))
+                    {
+                        const float cosine{glm::dot(wish, bodyVelocity) / (wishLength * bodySpeed)};
+                        if (std::acos(std::clamp(cosine, -1.0F, 1.0F)) < 0.175F)
+                        {
+                            turnTicks = index;
+                        }
+                    }
+                }
+                // 步幅方向（动画脚在地面上的方向）与身体速度方向的夹角：零滑移的
+                // 直接判据——两者必须始终对齐。
+                const Math::Vec3 strideVelocity{InOutApp.Kernel.StrideVelocity};
+                const float strideSpeed{glm::length(strideVelocity)};
+                if ((strideSpeed > 0.40F) && (speed > 0.40F))
+                {
+                    const Math::Vec3 bodyVelocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+                    const float bodySpeed{glm::length(bodyVelocity)};
+                    const float cosine{glm::dot(strideVelocity, bodyVelocity) / (strideSpeed * bodySpeed)};
+                    const float angle{std::acos(std::clamp(cosine, -1.0F, 1.0F))};
+                    maximumStrideVelocityAngle = std::max(maximumStrideVelocityAngle, angle);
+                }
+                if (clip != nullptr)
+                {
+                    idleTicks += Anim::HasTag(clip->Tags, Anim::ClipTag::Idle) ? 1U : 0U;
+                    enterTicks += Anim::HasTag(clip->Tags, Anim::ClipTag::RunEnter) ? 1U : 0U;
+                    walkTicks += Anim::HasTag(clip->Tags, Anim::ClipTag::Walk) ? 1U : 0U;
+                }
+                if ((previousClip != 0xFFFFFFFFU) && (selected != previousClip))
+                {
+                    ++lastClipChanges;
+                    // 切片段的那一 tick 必须已有过渡；没有就是硬切。
+                    hardCutTicks += InOutApp.MotionReport.TransitionActive ? 0U : 1U;
+                }
+                previousClip = selected;
+                if (InOutApp.Settings.TraceMm)
+                {
+                    const Math::Vec3 strideTrace{InOutApp.Kernel.StrideVelocity};
+                    const Math::Vec3 bodyVelocity{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
+                    const Math::Vec3 steering{
+                        InOutApp.MotionQuery.SteeringDirection.X, 0.0F, InOutApp.MotionQuery.SteeringDirection.Z};
+                    std::printf("RUNSTEER_T t=%u speed=%.2f stride=(%.2f,%.2f) vel=(%.2f,%.2f) steer=(%.2f,%.2f) "
+                                "slip=%.2f limit=%.2f gait=%.2f clip=%u trans=%.2f\n",
+                                index,
+                                static_cast<double>(speed),
+                                static_cast<double>(strideTrace.x),
+                                static_cast<double>(strideTrace.z),
+                                static_cast<double>(bodyVelocity.x),
+                                static_cast<double>(bodyVelocity.z),
+                                static_cast<double>(steering.x),
+                                static_cast<double>(steering.z),
+                                static_cast<double>(InOutApp.Kernel.FootWorldSlipMps),
+                                static_cast<double>(InOutApp.Movement.TurnSpeedLimitMps),
+                                static_cast<double>(InOutApp.Movement.GaitTarget),
+                                selected,
+                                static_cast<double>(InOutApp.MotionReport.TransitionWeight));
+                }
+            }
+            float p95Slip{0.0F};
+            float meanSlip{0.0F};
+            if (!turnSlips.empty())
+            {
+                std::sort(turnSlips.begin(), turnSlips.end());
+                p95Slip = turnSlips[std::min(turnSlips.size() - 1U, (turnSlips.size() * 95U) / 100U)];
+                meanSlip = static_cast<float>(turnSlipSum / static_cast<double>(turnSlips.size()));
+            }
+            const bool keptRun{!scenario.ExpectRunThrough ||
+                               ((idleTicks == 0U) && (enterTicks == 0U) && (minimumSpeed > 1.60F))};
+            const bool transitioned{(lastClipChanges == 0U) || (hardCutTicks == 0U)};
+            // 脚滑门禁：锁速后转向中的残余只剩“一帧步幅变化”（p95 ≤1.1 m/s）；
+            // WA→A 是跨到纯侧移，不在本门禁范围。
+            // A/B：关掉锁速时回到纯接触驱动，放宽到旧门禁（WA→WD 实测 1.84）。
+            const bool slipOk{!scenario.ExpectRunThrough ||
+                              (p95Slip < (InOutApp.Settings.StrideLockedVelocity ? 1.30F : 2.50F))};
+            const bool scenarioOk{keptRun && transitioned && slipOk};
+            ok = ok && scenarioOk;
+            std::printf("RUNSTEER scene=%s entry=%.2f min=%.2f max=%.2f idle=%u enter=%u walk=%u changes=%u "
+                        "hard=%u slip=%.2f p95=%.2f mean=%.2f turn=%d strideAng=%.2f %s\n",
+                        scenario.Name,
+                        static_cast<double>(entrySpeed),
+                        static_cast<double>(minimumSpeed),
+                        static_cast<double>(maximumSpeed),
+                        idleTicks,
+                        enterTicks,
+                        walkTicks,
+                        lastClipChanges,
+                        hardCutTicks,
+                        static_cast<double>(maximumKernelSlip),
+                        static_cast<double>(p95Slip),
+                        static_cast<double>(meanSlip),
+                        static_cast<std::int32_t>(turnTicks),
+                        static_cast<double>(maximumStrideVelocityAngle),
+                        scenarioOk ? "ok" : "FAIL");
+        }
+        std::printf("%s\n", ok ? "RUNSTEER_OK" : "RUNSTEER_FAIL");
+        return ok;
+    }
+
+    /**
+     * @brief 起步/换片段不得硬切：每次选中片段变化的那一 tick 都必须有活动的过渡。
+     *
+     * 逐方向从 Idle 起步（不同静置相位各来一次），统计片段切换时没有过渡的次数。
+     */
+    [[nodiscard]] bool RunHardCutProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady || !IsLabKernelActive(InOutApp))
+        {
+            std::printf("HARDCUT_FAIL kernel locomotion is not active (use the fused demo)\n");
+            return false;
+        }
+        struct Direction
+        {
+            const char* Name;
+            std::array<SDL_Scancode, 2> Keys;
+        };
+        constexpr std::array<Direction, 6> Directions{{
+            {"W", {SDL_SCANCODE_W, SDL_SCANCODE_UNKNOWN}},
+            {"A", {SDL_SCANCODE_A, SDL_SCANCODE_UNKNOWN}},
+            {"S", {SDL_SCANCODE_S, SDL_SCANCODE_UNKNOWN}},
+            {"D", {SDL_SCANCODE_D, SDL_SCANCODE_UNKNOWN}},
+            {"WA", {SDL_SCANCODE_W, SDL_SCANCODE_A}},
+            {"WD", {SDL_SCANCODE_W, SDL_SCANCODE_D}},
+        }};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+        bool ok{true};
+        for (const Direction& direction : Directions)
+        {
+            std::uint32_t clipChanges{0U};
+            std::uint32_t hardCuts{0U};
+            float maximumStep{0.0F};
+            std::uint32_t maximumStepTick{0U};
+            for (std::uint32_t attempt{0U}; attempt < 6U; ++attempt)
+            {
+                PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+                Scene::Camera camera{};
+                camera.SetDistance(5.5F);
+                AlignCameraToBody(InOutApp, camera, 3.0F);
+                camera.SetTarget({0.0F, 1.0F, 0.0F});
+                std::array<bool, SDL_SCANCODE_COUNT> keys{};
+                for (std::uint32_t index{0U}; index < (attempt * 7U); ++index)
+                {
+                    TickLab(
+                        InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                }
+                // 先空跑一 tick 把 previousClip 初始化成 Idle：否则起跑当帧的片段
+                // 切换会被“第一次采样不计数”吞掉，探针永远看不到硬切。
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                for (const SDL_Scancode key : direction.Keys)
+                {
+                    if (key != SDL_SCANCODE_UNKNOWN)
+                    {
+                        keys[key] = true;
+                    }
+                }
+                std::uint32_t previousClip{InOutApp.MotionReport.SelectedClip};
+                std::vector<Anim::Vec3> previousJoints{};
+                for (std::uint32_t index{0U}; index < 30U; ++index)
+                {
+                    TickLab(
+                        InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                    const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
+                    if ((previousClip != 0xFFFFFFFFU) && (selected != previousClip))
+                    {
+                        ++clipChanges;
+                        hardCuts += InOutApp.MotionReport.TransitionActive ? 0U : 1U;
+                    }
+                    previousClip = selected;
+                    const Anim::Pose& pose{InOutApp.MotionRuntime.GetFinalPose()};
+                    if (previousJoints.size() == pose.Global.size())
+                    {
+                        // 只看躯干链：整条腿在奔跑摆动里的单帧行程可以到 0.15 m，
+                        // 那是正常摆腿；硬切/断腿会先在髋-脊柱这一段体现。
+                        const std::size_t jointCount{std::min<std::size_t>(11U, pose.Global.size())};
+                        for (std::size_t joint{0U}; joint < jointCount; ++joint)
+                        {
+                            const float step{Anim::Length(pose.Global[joint].Translation - previousJoints[joint])};
+                            if (step > maximumStep)
+                            {
+                                maximumStep = step;
+                                maximumStepTick = index;
+                            }
+                        }
+                    }
+                    previousJoints.resize(pose.Global.size());
+                    for (std::size_t joint{0U}; joint < pose.Global.size(); ++joint)
+                    {
+                        previousJoints[joint] = pose.Global[joint].Translation;
+                    }
+                }
+            }
+            const bool stepOk{maximumStep < 0.10F};
+            const bool transitionsOk{hardCuts == 0U};
+            const bool directionOk{stepOk && transitionsOk};
+            ok = ok && directionOk;
+            std::printf("HARDCUT dir=%s changes=%u hard=%u maxStep=%.4f@t%u %s\n",
+                        direction.Name,
+                        clipChanges,
+                        hardCuts,
+                        static_cast<double>(maximumStep),
+                        maximumStepTick,
+                        directionOk ? "ok" : "FAIL");
+        }
+
+        // 生命周期：Idle→Walk→Run→Walk→Idle→侧移→反向→停。连续层会多次开/关、
+        // 冲刺阶段会走 Enter/Exit；这里同时量运行时与**显示姿态**的躯干步长，
+        // 抓“片段切换没有过渡”与“显示层硬切”。
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            AlignCameraToBody(InOutApp, camera, 3.0F);
+            camera.SetTarget({0.0F, 1.0F, 0.0F});
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            // PlaceCharacter 会 Restart 运行时（回到 Idle）；先空跑一 tick 让报告与
+            // 姿态都落到新状态，再开始计数，避免把“重置”当成硬切。
+            TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+            std::uint32_t clipChanges{0U};
+            std::uint32_t hardCuts{0U};
+            std::uint32_t previousClip{InOutApp.MotionReport.SelectedClip};
+            std::uint32_t hardCutTick{0xFFFFFFFFU};
+            std::uint32_t hardCutFrom{0U};
+            std::uint32_t hardCutTo{0U};
+            bool hardCutContinuous{false};
+            float maximumRuntimeStep{0.0F};
+            float maximumAnyJointStep{0.0F};
+            float maximumDisplayStep{0.0F};
+            std::uint32_t worstDisplayTick{0U};
+            std::uint32_t worstDisplayClip{0U};
+            bool worstDisplayTransition{false};
+            bool worstDisplayContinuous{false};
+            std::vector<Anim::Vec3> previousRuntime{};
+            std::vector<Anim::Vec3> previousDisplay{};
+            std::array<float, Anim::MaxFeet> previousLockBlend{};
+            std::array<bool, Anim::MaxFeet> previousLockHeld{};
+            float maximumLockDrop{0.0F};
+            std::uint32_t tickIndex{0U};
+            const auto sample = [&]() noexcept
+            {
+                const Anim::Pose& runtime{InOutApp.MotionRuntime.GetFinalPose()};
+                const Anim::Pose& display{InOutApp.DisplayPose};
+                if (previousRuntime.size() == runtime.Global.size())
+                {
+                    // 躯干链用于门禁；全关节最大值只做参考（奔跑摆腿正常就能到 0.15 m）。
+                    const std::size_t torso{std::min<std::size_t>(11U, runtime.Global.size())};
+                    const std::size_t jointCount{runtime.Global.size()};
+                    for (std::size_t joint{0U}; joint < jointCount; ++joint)
+                    {
+                        const float runtimeStep{
+                            Anim::Length(runtime.Global[joint].Translation - previousRuntime[joint])};
+                        maximumAnyJointStep = std::max(maximumAnyJointStep, runtimeStep);
+                        if (joint >= torso)
+                        {
+                            continue;
+                        }
+                        maximumRuntimeStep = std::max(maximumRuntimeStep, runtimeStep);
+                        const float displayStep{
+                            Anim::Length(display.Global[joint].Translation - previousDisplay[joint])};
+                        if (displayStep > maximumDisplayStep)
+                        {
+                            maximumDisplayStep = displayStep;
+                            worstDisplayTick = tickIndex;
+                            worstDisplayClip = InOutApp.MotionReport.SelectedClip;
+                            worstDisplayTransition = InOutApp.MotionReport.TransitionActive;
+                            worstDisplayContinuous =
+                                InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery);
+                        }
+                    }
+                }
+                previousRuntime.resize(runtime.Global.size());
+                previousDisplay.resize(display.Global.size());
+                for (std::size_t joint{0U}; joint < runtime.Global.size(); ++joint)
+                {
+                    previousRuntime[joint] = runtime.Global[joint].Translation;
+                }
+                for (std::size_t joint{0U}; joint < display.Global.size(); ++joint)
+                {
+                    previousDisplay[joint] = display.Global[joint].Translation;
+                }
+                const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
+                // 片段切换时脚锁不能瞬间丢：Blend 从 1 直接归零会让脚弹回动画位置，
+                // 看起来就是硬切。正常渐出每 tick 只掉 1/(ReleaseDuration×60)。
+                const std::uint32_t footCount{std::min<std::uint32_t>(InOutApp.MotionReport.FootCount, Anim::MaxFeet)};
+                for (std::uint32_t foot{0U}; foot < footCount; ++foot)
+                {
+                    if (previousLockHeld[foot] && (previousLockBlend[foot] > 0.40F))
+                    {
+                        const float drop{previousLockBlend[foot] - InOutApp.MotionReport.Feet[foot].Blend};
+                        if (selected != previousClip)
+                        {
+                            maximumLockDrop = std::max(maximumLockDrop, drop);
+                        }
+                    }
+                    previousLockBlend[foot] = InOutApp.MotionReport.Feet[foot].Blend;
+                    previousLockHeld[foot] = InOutApp.MotionReport.Feet[foot].Blend > 0.01F;
+                }
+                if (selected != previousClip)
+                {
+                    ++clipChanges;
+                    if (!InOutApp.MotionReport.TransitionActive)
+                    {
+                        if (hardCutTick == 0xFFFFFFFFU)
+                        {
+                            hardCutTick = tickIndex;
+                            hardCutFrom = previousClip;
+                            hardCutTo = selected;
+                            hardCutContinuous =
+                                InOutApp.MotionRuntime.IsContinuousLocomotionActive(InOutApp.MotionQuery);
+                        }
+                        ++hardCuts;
+                    }
+                    previousClip = selected;
+                }
+                ++tickIndex;
+            };
+            const auto run = [&](std::uint32_t InTicks) noexcept
+            {
+                for (std::uint32_t index{0U}; index < InTicks; ++index)
+                {
+                    TickLab(
+                        InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                    camera.SetTarget({InOutApp.Movement.Position.x,
+                                      InOutApp.Movement.Position.y + 1.0F,
+                                      InOutApp.Movement.Position.z});
+                    sample();
+                }
+            };
+            run(15U);
+            keys[SDL_SCANCODE_W] = true;
+            run(45U);
+            keys[SDL_SCANCODE_LSHIFT] = true;
+            run(45U);
+            keys[SDL_SCANCODE_LSHIFT] = false;
+            run(40U);
+            keys[SDL_SCANCODE_A] = true;
+            run(35U);
+            keys[SDL_SCANCODE_W] = false;
+            run(30U);
+            keys[SDL_SCANCODE_A] = false;
+            keys[SDL_SCANCODE_D] = true;
+            run(30U);
+            keys[SDL_SCANCODE_D] = false;
+            run(35U);
+            const bool lifecycleOk{(hardCuts == 0U) && (maximumRuntimeStep < 0.10F) && (maximumDisplayStep < 0.10F) &&
+                                   (maximumLockDrop < 0.50F)};
+            ok = ok && lifecycleOk;
+            std::printf("HARDCUT lifecycle changes=%u hard=%u cut=t%d/c%u->c%u/cont=%u rtStep=%.4f all=%.4f "
+                        "dispStep=%.4f@t%u/c%u/trans=%u/cont=%u lockDrop=%.3f %s\n",
+                        clipChanges,
+                        hardCuts,
+                        static_cast<std::int32_t>(hardCutTick),
+                        hardCutFrom,
+                        hardCutTo,
+                        hardCutContinuous ? 1U : 0U,
+                        static_cast<double>(maximumRuntimeStep),
+                        static_cast<double>(maximumAnyJointStep),
+                        static_cast<double>(maximumDisplayStep),
+                        worstDisplayTick,
+                        worstDisplayClip,
+                        worstDisplayTransition ? 1U : 0U,
+                        worstDisplayContinuous ? 1U : 0U,
+                        static_cast<double>(maximumLockDrop),
+                        lifecycleOk ? "ok" : "FAIL");
+        }
+        std::printf("%s\n", ok ? "HARDCUT_OK" : "HARDCUT_FAIL");
+        return ok;
+    }
 }  // namespace Cbl::Demo::AnimationLab

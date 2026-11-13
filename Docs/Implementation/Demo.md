@@ -63,6 +63,8 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
 | `--camera-turn-probe` | 门禁：按住方向转视角的速度跟随、支撑脚滑移与 Lean 混合 |
 | `--brake-foot-probe` | 门禁：制动收尾的显示姿态加速度、种植脚与副脚锚点拉伸 |
 | `--side-drive-probe` | 门禁：侧移奔跑的加速必须落在主发力脚的支撑相 |
+| `--run-steer-probe` | 门禁：W↔WA↔WD 奔跑中换向必须逐步转向，不能先停到 Idle |
+| `--hardcut-probe` | 门禁：片段切换那一 tick 必须有活动过渡（Idle 起步 + 走/跑/停生命周期） |
 | `--help` | 打印全部选项 |
 | `--trace-contact` | 逐 tick 打印接触、牵引预算、请求/实际加速度、滑移与内核步耗时 |
 | `--trace-coupling` | 逐 tick 打印协同层对账：模式、根残差、姿态偏移、高度请求、事件位 |
@@ -202,6 +204,21 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   `--camera-turn-probe` 的门禁：1.5/4/10 rad/s 与 90° 鼠标急转下身体-速度稳态夹角
   ≤0.50 rad、驱动脚世界滑移 P95 ≤0.12 m/s、支撑脚横向速度 ≤0.52 m/s、Lean 权重
   0.67–0.90。
+- **移动键换向**：W↔WA↔WD、S↔SA↔SD 是“同一前进/后退方向上转个角度”，不是
+  反向。旧实现里 90° 换向（WA→WD）会触发 0.30 s 零请求急停 + BrakeWalk，速度掉到
+  0.7 m/s 再重新起步，看起来就是“先停到 Idle 再切”。现在只对**跨家族**的大角度
+  切向（如 W→A）保留短急停；同家族转向不做零请求保持、也不预置速度上限——奔跑中
+  方向层每秒最多转 `a_turn/v`（`TurnDirectionTractionMps2=3.5`，通过
+  `MotionQuery.DirectionRateOverrideRadPerSec` 下发），步幅方向跟得上身体速度，
+  身体带着速度逐步转过去。连续方向层对 90° 换向也改为扫过去（`SnapAngleRadians`
+  90°→110°），只有明显反向（A↔D、W↔S）才直切。
+  `--run-steer-probe`：WA→WD 最低速 3.09 m/s（旧 0.74），不出现 Idle/Enter/Walk 片段。
+  方向层速率 = `TurnDirectionTractionMps2 / v`（默认 3.5 → 5 m/s 下 0.7 rad/s，45° 约
+  1.8 s、90° 约 2.2 s），这就是 CBL 接触预算允许的上限（跑步支撑相占空比 12–14%、
+  μ≈1.2 → 峰值 ~3–4 m/s²）。想要更快的转向只能靠**刹车降速**（物理上唯一的动能
+  转移途径），不能靠 `--stride-lock`：锁速会把速度方向直接写成步幅方向，绕开接触
+  冲量预算（把 `TurnDirectionTractionMps2` 调到 16 能做出 0.43 s 的 90°，但那是
+  浮空转向，不符合 CBL 物理）。锁速保留为非物理 A/B 项，默认关闭。
 - **侧移发力**：UAL 的侧移 Jog 是交叉发力（左移左腿、右移右腿）。加速段与片段
   过渡期（含刚刹停的 0.30 s 释放窗口），主动冲量只由**主发力脚**承担，主发力脚由
   局部 wish 的左右决定、不看当前片段相位（过渡期旧片段的支撑相还指着旧方向）。

@@ -310,10 +310,23 @@ namespace Cbl::Anim
 
             if (InClipChanged)
             {
-                state.Phase = FootLockPhase::Swing;
-                state.Release = ReleaseReason::ClipSwitch;
-                state.HasAnchor = false;
-                state.Blend = 0.0F;
+                // 片段切换时不能把锚点瞬间丢掉：脚锁的 IK 偏移不在 MM 过渡里，
+                // Blend 直接归零会让脚从锚点弹回动画位置——看起来就是“过渡丢失、
+                // 动画硬切”。改为进入 Release，按 ReleaseDuration 渐出到新片段的
+                // 脚位；渐出期间保持 HasAnchor，避免同一 tick 又被重新种植。
+                if (state.HasAnchor)
+                {
+                    state.Phase = FootLockPhase::Release;
+                    state.Release = ReleaseReason::ClipSwitch;
+                    state.ReleaseSeconds = 0.0F;
+                    state.Blend = 1.0F;
+                }
+                else
+                {
+                    state.Phase = FootLockPhase::Swing;
+                    state.Release = ReleaseReason::ClipSwitch;
+                    state.Blend = 0.0F;
+                }
             }
 
             if (!state.HasAnchor)

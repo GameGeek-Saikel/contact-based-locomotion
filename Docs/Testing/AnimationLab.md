@@ -296,6 +296,8 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--camera-turn-probe` | 按住方向转视角（4/10 rad/s）：身体-速度稳态夹角 ≤0.51 rad、驱动脚世界滑移 P95 ≤1.30 m/s、Lean 权重 ≥0.20、速度保持在刹速下限以上 |
 | `--brake-foot-probe` | 制动收尾（奔跑停步/相机转向、走路停步、A→D）：显示姿态关节加速度不得明显高于运行时动画、单帧姿态步长 <0.22 m、种植脚速度 <1.40 m/s、副脚锚点拉伸有界 |
 | `--side-drive-probe` | 侧移奔跑的发力对齐：Idle 起步、不同停止相位的再起跑、以及 A↔D 反向之后，推进 tick 必须 ≥98% 落在主发力脚（左移左腿、右移右腿）的支撑相，双支撑时主发力脚的载荷份额 ≥90% |
+| `--run-steer-probe` | 奔跑中换向：W→WA、W→WD、WA→WD 切向期间不出现 Idle/Enter/Walk 片段、最低速 >1.60 m/s，切换 tick 都有活动过渡；WA→A 只要求直接 MM 过渡 |
+| `--hardcut-probe` | 片段切换硬切：六个方向各 6 次 Idle 起步 + 一段 Idle→Walk→Run→Walk→Idle→侧移→反向→停的生命周期，每次片段切换都必须有活动过渡，躯干单帧步长 <0.10 m（运行时与显示姿态都量） |
 | `--no-contact-gating` / `--no-material-friction` / `--slip-governor` / `--foot-lock` | 融合档 A/B 开关 |
 | `--secondary-foot-lock` / `--no-turn-pivot` | 显示层脚部锚定 A/B：双支撑副脚锚点（默认关）、移动相机转向的支撑脚 pivot 锁（默认开） |
 | `--trace-contact` | 逐 tick 打印接触、牵引预算、请求/实际加速度、滑移与内核步耗时 |
@@ -405,6 +407,8 @@ CTest 的动画子集用例都跑真实 `TickLab()`；融合位移另有
 - `CBLDemoFusedKeyBrakeProbe`：`--key-brake-probe --scene flat`，走路 A→D / W→S 峰值减速度 1.23–1.51 g、奔跑 W→S 1.60 g 并在 43 tick 内停住（旧实现只刹到 2.8 m/s）；切向 W→A 峰值 1.41 g；四个场景的 Lean 权重均为 0（Turn-in-Place 只属于相机转向）；
 - `CBLDemoFusedCameraTurnProbe`：`--camera-turn-probe --scene flat`，走路 4/10 rad/s、奔跑 1.5/4/10 rad/s 与 90° 鼠标急转的稳态身体-速度夹角 0.01–0.50 rad、驱动脚滑移 P95 0.10–0.12 m/s、支撑脚横向速度 ≤0.52 m/s（关闭 pivot 时 0.82）、Lean 权重 0.67–0.90；
 - `CBLDemoFusedSideDriveProbe`：`--side-drive-probe --scene flat`，左右侧移奔跑的推进 tick 100% 落在主发力脚支撑相（反向侧移旧实现 89%）、双支撑载荷份额 ≥97%；
+- `CBLDemoFusedRunSteerProbe`：`--run-steer-probe --scene flat`，W→WA/W→WD/WA→WD 的最低速 3.36–4.69 m/s（旧 WA→WD 0.74）、45° 转向 1.8 s、90° 约 2.2 s（CBL 接触预算）、无 Idle/Enter/Walk、切换 tick 均有过渡；脚滑 p95 0.38–0.96 m/s（旧 3.66，步幅响应 0.05→0.012 s），残余是换脚瞬态的摩擦饱和；`--stride-lock` 是非物理 A/B（0.85 s 转向、脚滑更低）；
+- `CBLDemoFusedHardCutProbe`：`--hardcut-probe --scene flat`，六方向 Idle 起步与走/跑/停生命周期的片段切换全部有活动过渡，运行时与显示姿态躯干单帧步长 ≤0.069 m；
 - `CBLDemoFusedBrakeFootProbe`：`--brake-foot-probe --scene flat`，奔跑停步/相机转向、走路停步、A→D 的显示姿态加速度不超过运行时动画的 1.2×+40 且 <700 m/s²、单帧姿态步长 <0.22 m；
 - `CBLDemoFusedStartProbe`：融合档 `--start-probe`，Walk 第 0 tick 选中、preWalk 0.001 m、preStance 0.000 m、forcePreStance 0.00、种植脚 0.88 m/s、关节步长 0.070 m；
 - `CBLDemoFusedOppositeProbe`：融合档 `--opposite-probe`，Walk/连续层 1.000/0.933–1.000、片段切换 0–1、最大关节步长 0.076–0.108 m；

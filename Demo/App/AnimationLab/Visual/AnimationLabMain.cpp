@@ -227,6 +227,8 @@ namespace Cbl::Demo::AnimationLab
                 "  --foot-lock / --no-foot-lock (runtime foot lock A/B; default off)\n"
                 "  --secondary-foot-lock (display-layer double-support foot anchor; default off)\n"
                 "  --no-turn-pivot (A/B: disable the support-foot pivot lock during camera turns)\n"
+                "  --no-stride-lock (A/B: disable the zero-slip stride velocity lock)\n"
+                "  --stride-lock (A/B: force the non-physical zero-slip stride velocity lock)\n"
                 "  --contact-impulse (ankle-anchored foot-lock constraint impulse; no speed cap)\n"
                 "  --trace-contact (per-tick contact / traction / slip trace)\n"
                 "  --trace-coupling (per-tick coupling reconcile: residual / offset / height)\n"
@@ -244,6 +246,8 @@ namespace Cbl::Demo::AnimationLab
                 "  --camera-turn-probe (hold direction + spin camera: velocity follows, no skating)\n"
                 "  --brake-foot-probe (brake/stop/turn: no glued foot or leg flash)\n"
                 "  --side-drive-probe (side run: acceleration must land on the drive leg's stance)\n"
+                "  --run-steer-probe (run direction change: WA->WD / W->WA must steer, not stop at Idle)\n"
+                "  --hardcut-probe (clip switch must keep an active transition)\n"
                 "  --foot-debug\n"
                 "      画脚底→目标、目标→支撑面与支撑法线；--trace-ground 逐 tick 打印同样的数值\n"
                 "  --fixed-control-yaw <rad> (debug side view)\n"
@@ -581,6 +585,16 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.TurnPivot = false;
                     continue;
                 }
+                if (std::strcmp(argument, "--no-stride-lock") == 0)
+                {
+                    OutOptions.StrideLockedVelocity = false;
+                    continue;
+                }
+                if (std::strcmp(argument, "--stride-lock") == 0)
+                {
+                    OutOptions.StrideLockedVelocity = true;
+                    continue;
+                }
                 if (std::strcmp(argument, "--trace-contact") == 0)
                 {
                     OutOptions.TraceContact = true;
@@ -659,6 +673,16 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--side-drive-probe") == 0)
                 {
                     OutOptions.SideDriveProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--run-steer-probe") == 0)
+                {
+                    OutOptions.RunSteerProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--hardcut-probe") == 0)
+                {
+                    OutOptions.HardCutProbe = true;
                     continue;
                 }
                 if (std::strcmp(argument, "--per-foot-surface") == 0)
@@ -1144,7 +1168,7 @@ namespace Cbl::Demo
             LabProbeFn Run;
             int32_t FailureCode;
         };
-        constexpr std::array<ProbeBinding, 33> ProbeBindings{{
+        constexpr std::array<ProbeBinding, 35> ProbeBindings{{
             {&Options::ContactProbe, RunContactProbe, 3},
             {&Options::DirectionProbe, RunDirectionProbe, 3},
             {&Options::QuickStopProbe, RunQuickStopProbe, 3},
@@ -1156,6 +1180,8 @@ namespace Cbl::Demo
             {&Options::CameraTurnProbe, RunCameraTurnProbe, 3},
             {&Options::BrakeFootProbe, RunBrakeFootProbe, 3},
             {&Options::SideDriveProbe, RunSideDriveProbe, 3},
+            {&Options::RunSteerProbe, RunRunSteerProbe, 3},
+            {&Options::HardCutProbe, RunHardCutProbe, 3},
             {&Options::TerrainProbe, RunTerrainProbe, 3},
             {&Options::PredictionProbe, RunPredictionProbe, 3},
             {&Options::Monkey, RunMonkey, 3},
@@ -1204,6 +1230,7 @@ namespace Cbl::Demo
         settings.FootLock = options.FootLock;
         settings.SecondaryFootLock = options.SecondaryFootLock;
         settings.TurnPivot = options.TurnPivot;
+        settings.StrideLockedVelocity = options.StrideLockedVelocity;
         settings.ReverseBrake = options.ReverseBrake;
         settings.CameraFreeze = options.CameraFreeze;
         settings.TraceCoupling = options.TraceCoupling;
