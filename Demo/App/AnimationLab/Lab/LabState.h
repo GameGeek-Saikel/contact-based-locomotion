@@ -440,6 +440,14 @@ namespace Cbl::Demo::AnimationLab
         /** 松 Shift 后从奔跑速度回落到 Walk 的减速度。 */
         float SprintDecelerationMps2{18.0F};
         /**
+         * @brief 奔跑→行走的减速，单位 m/s²。
+         *
+         * 松开 Shift 仍按着方向键是“收油”，不是急停：18 m/s² 收 4.4 m/s 只要
+         * 0.25 s，观感像被瞬间拽住。这里单独给温和包络（~0.7 s），让动画有缓冲；
+         * 急停/反向仍走 SprintDecelerationMps2 与 μ_b。
+         */
+        float RunToWalkDecelerationMps2{6.0F};
+        /**
          * @brief 奔跑/冲刺中速度转向与身体跟随共用的角速度上限。
          *
          * Run/Sprint 只锁前向姿态；WASD 改变方向时速度按这段角速度画弧，身体跟随同一方向。
