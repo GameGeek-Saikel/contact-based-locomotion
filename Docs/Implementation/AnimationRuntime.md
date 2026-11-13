@@ -195,13 +195,25 @@ UAL retarget 的 root 恒定 -90° X，pelvis net pitch 会让 Walk/Turn 整身�
 （`Jog_Fwd_LeanL/R_Loop`，数据库里带 `LeanLeft`/`LeanRight` 标签，宿主用
 `Search.ExcludedTags` 把它们挡在常规搜索之外）。`MotionQuery.TurnInPlaceWeight` 与
 `TurnInPlaceDirection` 由宿主给请求，运行时按 0.08 s 响应平滑；左右换向时先把权重
-压回 0 再换片段，避免同一相位交叉淡化出“两侧同时倾斜”的中间姿态。权重非零时，
+压回 0 再换片段，避免同一相位交叉淡化出“两侧同时倾斜”的中间姿态。宿主的权重取
+“身体偏航速率”与“转向需求”（镜头角速度/视角差角 × 速度 ÷ 腿部横向牵引）的较大
+者：大速度下身体角速度被牵引限住，需求项让 Lean 先于身体转过去出现。权重非零时，
 `BuildContinuousLocomotionPose` 在主片段归一化相位映射出的 Lean 相位上采样 Lean
 片段，逐关节 lerp/slerp 混进 8 向姿态（只对 Run 混合生效）。`MotionReport` 回写
 平滑后的权重与方向，探针据此判定 Lean 是否真的生效。
 
 只用 WASD 换向时身体偏航速率≈0，请求权重为 0，8 向步态独立覆盖方向变化；
 `--camera-turn-probe` 覆盖两种相机转速下的闭环。
+
+### 移动相机转向的支撑脚 pivot 锁
+
+`UpdateTurnPivotLock` 在相机转向/入弯刹车且奔跑时，选**载荷最大、StanceTicks ≥3**
+的支撑脚，用 `FootAnchorLock`（`MaxWeight=0.65`、0.06 s 渐入、0.10 s 渐出、
+`BreakDistance=0.10 m`）把鞋底锚在世界里，让身体绕它转。只改显示姿态；探针与
+内核探针偏移都从显示姿态取，所以内核看到的也是被按住的脚。只服务奔跑：走路的
+支撑相占空比高，锚定会和动画抢脚位（实测走路相机转向的驱动脚滑移从 0.79 涨到
+3.3 m/s）。`--no-turn-pivot` 可 A/B；实测奔跑相机转向的支撑脚横向速度从
+0.82 m/s 降到 0.51 m/s，驱动脚滑移 P95 从 0.26 降到约 0.11 m/s。
 
 ### 双支撑副脚锚点的断裂判据
 

@@ -417,6 +417,12 @@ endif()
             COMMAND CBLDemo --scene flat --brake-foot-probe)
         set_tests_properties(CBLDemoFusedBrakeFootProbe PROPERTIES LABELS "demo;contact;animation")
 
+        # 侧移奔跑的发力对齐：制动后的再加速必须落在主发力脚（左移左腿、右移右腿）
+        # 的支撑相，而不是被副腿推着走。
+        add_test(NAME CBLDemoFusedSideDriveProbe
+            COMMAND CBLDemo --scene flat --side-drive-probe)
+        set_tests_properties(CBLDemoFusedSideDriveProbe PROPERTIES LABELS "demo;contact;animation")
+
         # 融合档的起步：内核速度伺服 + 接触发力下，Walk 仍要在按下当帧选中，
         # 起步种植脚速度不得超过 1.2 m/s（纯动画子集的同一条门禁见上）。
         add_test(NAME CBLDemoFusedStartProbe

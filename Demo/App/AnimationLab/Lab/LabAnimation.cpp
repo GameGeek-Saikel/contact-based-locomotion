@@ -158,6 +158,87 @@ namespace Cbl::Demo::AnimationLab
     }
 
     /**
+     * @brief 移动相机转向的支撑脚 pivot 锁。
+     *
+     * 相机转向时身体在转、支撑脚在世界里本该静止：纯动画姿态会把鞋底跟着身体一起
+     * 横移（实测支撑脚横向 0.8 m/s）。这里把承重最大的支撑脚锚在世界里，让身体绕它
+     * 转；换脚/离开支撑相时锚点按 0.10 s 渐出，同一只脚在渐出完成前不重锚。断距
+     * 0.14 m：超过它说明身体已经走出这一步的范围，先把锚点贴回脚位再渐出。
+     *
+     * 只在“身体自己在转”（相机转向/入弯刹车）时启用；纯 WASD 换向时身体偏航
+     * 速率为 0，8 向步态已经覆盖方向变化，不需要 pivot。
+     */
+    void UpdateTurnPivotLock(LabApp& InOutApp, Anim::Pose& InOutPose, float InDeltaSeconds) noexcept
+    {
+        InOutApp.TurnPivotDebug = Anim::FootAnchorDebug{};
+        if (!InOutApp.Settings.TurnPivot || InOutApp.PivotLock.IsActive() || !InOutApp.Kernel.Active)
+        {
+            InOutApp.TurnPivotLock.Reset();
+            return;
+        }
+        const float planarSpeed{std::sqrt((InOutApp.Movement.Velocity.x * InOutApp.Movement.Velocity.x) +
+                                          (InOutApp.Movement.Velocity.z * InOutApp.Movement.Velocity.z))};
+        const bool running{(InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active() ||
+                           InOutApp.Movement.Sprint.RunBraking};
+        const bool turning{(InOutApp.Movement.TurnBrakeSeconds > 0.0F) ||
+                           (InOutApp.MotionReport.TurnInPlaceWeight > 0.10F) ||
+                           (std::fabs(InOutApp.Movement.YawRate) > 0.60F)};
+        // 只服务奔跑：走路的支撑相占空比高、脚本来就在地面上滚，锚定会和动画抢
+        // 脚位（实测走路相机转向的驱动脚滑移从 0.79 涨到 3.3 m/s）。
+        if (!running || !turning || !InOutApp.Movement.HasMoveInput || (planarSpeed < 1.20F))
+        {
+            InOutApp.TurnPivotLock.Reset();
+            return;
+        }
+
+        const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
+        // 选**已 settled 且载荷最大**的支撑脚：刚落地的前两帧脚还在被惯性化带到
+        // 接触面，这时锚定会把脚拽向还没站稳的位置；权威层的 SupportFoot 按脚速
+        // 选出，换步瞬间会在两脚之间跳。
+        std::int32_t support{-1};
+        float bestLoad{0.0F};
+        for (std::uint32_t foot{0U}; (foot < InOutApp.Kernel.FootCount) && (foot < skeleton.Feet.size()); ++foot)
+        {
+            const LabFootContact& contact{InOutApp.Kernel.Feet[foot]};
+            if (!contact.Stance || (InOutApp.Kernel.FootValid[foot] == 0U) || (contact.StanceTicks < 3U))
+            {
+                continue;
+            }
+            if (contact.LoadShare > bestLoad)
+            {
+                bestLoad = contact.LoadShare;
+                support = static_cast<std::int32_t>(foot);
+            }
+        }
+        // 没有权威支撑脚时传 -1：锚点按 0.10 s 渐出，比在两只脚之间来回跳更稳。
+        Anim::Vec3 footWorld{};
+        if (support >= 0)
+        {
+            const Anim::Quat yaw{Anim::FromAxisAngle(Anim::UpAxis, InOutApp.Movement.Yaw)};
+            const Anim::Vec3 bodyPosition{
+                InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z};
+            footWorld =
+                bodyPosition +
+                Anim::Rotate(yaw, FootContactPoint(InOutPose, skeleton.Feet[static_cast<std::size_t>(support)]));
+        }
+        Anim::FootAnchorConfig config{};
+        config.MaxWeight = 0.65F;
+        config.FadeInSeconds = 0.06F;
+        config.FadeOutSeconds = 0.10F;
+        config.BreakDistance = 0.10F;
+        InOutApp.TurnPivotLock.Tick(
+            InOutPose,
+            skeleton,
+            support,
+            footWorld,
+            Anim::Vec3{InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z},
+            InOutApp.Movement.Yaw,
+            InDeltaSeconds,
+            config,
+            &InOutApp.TurnPivotDebug);
+    }
+
+    /**
      * @brief 站立 Turn 的单脚 pivot 支撑锁。
      *
      * 用软权重把脚接触点从 authored 轨迹拉向世界锚点：权重 0 时完全跟随动画，权重 1 时
@@ -227,7 +308,8 @@ namespace Cbl::Demo::AnimationLab
      */
     void UpdateSecondaryFootLock(LabApp& InOutApp, Anim::Pose& InOutPose, float InDeltaSeconds) noexcept
     {
-        if (!InOutApp.Settings.SecondaryFootLock || InOutApp.PivotLock.IsActive() || !InOutApp.Kernel.Active)
+        if (!InOutApp.Settings.SecondaryFootLock || InOutApp.PivotLock.IsActive() ||
+            InOutApp.TurnPivotLock.IsActive() || !InOutApp.Kernel.Active)
         {
             InOutApp.SecondaryLock.Reset();
             InOutApp.SecondaryLockDebug = Anim::FootAnchorDebug{};

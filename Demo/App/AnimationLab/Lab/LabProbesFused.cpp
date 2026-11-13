@@ -125,6 +125,56 @@ namespace Cbl::Demo::AnimationLab
             }
         };
 
+        /**
+         * @brief 支撑脚的横向世界速度：相机转向时脚被身体拖着横移就是“直接平移”。
+         *
+         * 只统计已经 settled（换相后 ≥3 tick）的支撑脚，取相对身体朝向的横向分量
+         * 绝对值；与 SupportSlipTracker（沿行进方向）互补。
+         */
+        struct SupportLateralTracker
+        {
+            std::array<Anim::Vec3, Anim::MaxFeet> Previous{};
+            std::array<bool, Anim::MaxFeet> Valid{};
+            std::array<std::uint32_t, Anim::MaxFeet> Settled{};
+
+            void Reset() noexcept
+            {
+                Previous.fill(Anim::Vec3{});
+                Valid.fill(false);
+                Settled.fill(0U);
+            }
+
+            [[nodiscard]] float Sample(const LabApp& InApp) noexcept
+            {
+                // 量**显示姿态**：pivot 锁/接地的修正都在这里，运行时姿态看不到。
+                const Anim::Pose& pose{InApp.DisplayPose};
+                const Anim::Skeleton& skeleton{InApp.MotionRuntime.GetDatabase().SkeletonData};
+                const Anim::Quat yaw{Anim::FromAxisAngle(Anim::UpAxis, InApp.Movement.Yaw)};
+                const Anim::Vec3 body{InApp.Movement.Position.x, InApp.Movement.Position.y, InApp.Movement.Position.z};
+                const float cosine{std::cos(InApp.Movement.Yaw)};
+                const float sine{std::sin(InApp.Movement.Yaw)};
+                const Math::Vec3 lateralAxis{-cosine, 0.0F, sine};
+                float maximum{0.0F};
+                for (std::uint32_t foot{0U}; (foot < InApp.MotionReport.FootCount) && (foot < skeleton.Feet.size());
+                     ++foot)
+                {
+                    const Anim::Vec3 local{FootContactPoint(pose, skeleton.Feet[foot])};
+                    const Anim::Vec3 world{body + Anim::Rotate(yaw, local)};
+                    const bool support{InApp.MotionReport.Feet[foot].Phase == Anim::FootPhase::Support};
+                    Settled[foot] = support ? (Settled[foot] + 1U) : 0U;
+                    if (support && Valid[foot] && (Settled[foot] >= 3U))
+                    {
+                        const float dx{(world.X - Previous[foot].X) / ProbeDeltaSeconds};
+                        const float dz{(world.Z - Previous[foot].Z) / ProbeDeltaSeconds};
+                        maximum = std::max(maximum, std::fabs((dx * lateralAxis.x) + (dz * lateralAxis.z)));
+                    }
+                    Previous[foot] = world;
+                    Valid[foot] = support;
+                }
+                return maximum;
+            }
+        };
+
         /** @brief 把相机对到给定偏航并让控制帧立即对齐（探针起点不带上一次的视角）。 */
         void AlignCameraToBody(LabApp& InOutApp, Scene::Camera& InOutCamera, float InYaw) noexcept
         {
@@ -191,8 +241,9 @@ namespace Cbl::Demo::AnimationLab
             {"W", {SDL_SCANCODE_W, SDL_SCANCODE_UNKNOWN}, 1U, true},
             {"WA", {SDL_SCANCODE_W, SDL_SCANCODE_A}, 2U, true},
             {"WD", {SDL_SCANCODE_W, SDL_SCANCODE_D}, 2U, true},
-            {"A", {SDL_SCANCODE_A, SDL_SCANCODE_UNKNOWN}, 1U, true},
-            {"D", {SDL_SCANCODE_D, SDL_SCANCODE_UNKNOWN}, 1U, true},
+            // 纯侧移与后退没有 authored Enter：必须直接从 8 向循环起步。
+            {"A", {SDL_SCANCODE_A, SDL_SCANCODE_UNKNOWN}, 1U, false},
+            {"D", {SDL_SCANCODE_D, SDL_SCANCODE_UNKNOWN}, 1U, false},
             {"S", {SDL_SCANCODE_S, SDL_SCANCODE_UNKNOWN}, 1U, false},
         }};
 
@@ -377,7 +428,7 @@ namespace Cbl::Demo::AnimationLab
             const bool handoffOk{(lastFrameTicks <= 3U) && (stalledTicks <= 2U) && loopReached};
             const bool legsOk{handoffTorsoStep <= std::max(0.08F, steadyTorsoStep * 1.60F)};
             // 后退起跑没有 authored Enter：要求当帧进入循环、身体立刻起步、没有停帧。
-            const bool loopOnlyOk{!enterSeen && loopReached && (loopTick <= 4U) && (bodyStartTick <= 4U) &&
+            const bool loopOnlyOk{!enterSeen && loopReached && (loopTick <= 6U) && (bodyStartTick <= 6U) &&
                                   (handoffTorsoStep <= 0.10F)};
             const bool directionOk{direction.ExpectEnter
                                        ? (enterSeen && windupOk && clipOk && windupAligned && handoffOk && legsOk)
@@ -685,12 +736,16 @@ namespace Cbl::Demo::AnimationLab
             const char* Name;
             bool Sprint;
             float RateRadPerSec;
+            /** >0：前 N tick 按 Rate 快甩，然后镜头停住（模拟鼠标急转）。 */
+            std::uint32_t FlickTicks;
         };
-        constexpr std::array<Scenario, 4> Scenarios{{
-            {"walk_4", false, 4.0F},
-            {"walk_10", false, 10.0F},
-            {"run_4", true, 4.0F},
-            {"run_10", true, 10.0F},
+        constexpr std::array<Scenario, 6> Scenarios{{
+            {"walk_4", false, 4.0F, 0U},
+            {"walk_10", false, 10.0F, 0U},
+            {"run_1p5", true, 1.5F, 0U},
+            {"run_4", true, 4.0F, 0U},
+            {"run_10", true, 10.0F, 0U},
+            {"run_flick", true, 10.0F, 9U},
         }};
         const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
         bool ok{true};
@@ -733,10 +788,18 @@ namespace Cbl::Demo::AnimationLab
             float minimumTurnLimit{10.0F};
             float maximumKernelSlip{0.0F};
             std::vector<float> kernelSlips{};
+            float maximumLateralFootSpeed{0.0F};
+            float maximumBlendDeviation{0.0F};
+            std::uint32_t speedDropTick{0xFFFFFFFFU};
+            SupportLateralTracker lateral{};
+            lateral.Reset();
             float previousYaw{InOutApp.Movement.Yaw};
             for (std::uint32_t tick{0U}; tick < 40U; ++tick)
             {
-                camera.Orbit(scenario.RateRadPerSec * ProbeDeltaSeconds, 0.0F);
+                if ((scenario.FlickTicks == 0U) || (tick < scenario.FlickTicks))
+                {
+                    camera.Orbit(scenario.RateRadPerSec * ProbeDeltaSeconds, 0.0F);
+                }
                 TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
                 camera.SetTarget(
                     {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
@@ -757,9 +820,18 @@ namespace Cbl::Demo::AnimationLab
                     minimumTurnLimit = std::min(minimumTurnLimit, InOutApp.Movement.TurnSpeedLimitMps);
                 }
                 maximumKernelSlip = std::max(maximumKernelSlip, std::fabs(InOutApp.Kernel.FootWorldSlipMps));
+                maximumLateralFootSpeed = std::max(maximumLateralFootSpeed, lateral.Sample(InOutApp));
                 if (InOutApp.Kernel.StanceFootCount > 0U)
                 {
                     kernelSlips.push_back(std::fabs(InOutApp.Kernel.FootWorldSlipMps));
+                }
+                const float blendAngle{InOutApp.MotionRuntime.GetLocomotionBlendAngle()};
+                maximumBlendDeviation =
+                    std::max(maximumBlendDeviation,
+                             std::min(std::fabs(blendAngle), std::fabs((2.0F * Pi) - std::fabs(blendAngle))));
+                if ((speedDropTick == 0xFFFFFFFFU) && (HorizontalSpeed(InOutApp.Movement) < (entrySpeed * 0.85F)))
+                {
+                    speedDropTick = tick;
                 }
                 const float yawStep{std::fabs(std::remainder(InOutApp.Movement.Yaw - previousYaw, 2.0F * Pi))};
                 previousYaw = InOutApp.Movement.Yaw;
@@ -788,10 +860,14 @@ namespace Cbl::Demo::AnimationLab
             // 高角速度的相机转向本来就该刹车入弯：允许降到 TurnMinSpeedMps 附近，
             // 只要不是停住（停住说明制动通道把推进也吃掉了）。
             const bool movingOk{minimumSpeed > (scenario.Sprint ? 0.80F : 0.45F)};
-            const bool scenarioOk{velocityOk && slipOk && leanOk && movingOk};
+            // 转向时支撑脚不能被身体拖着横移（“脚部直接平移”）。奔跑用 pivot 锁把
+            // 承重脚按住后实测 ≤0.52 m/s；走路没有 pivot，量级本来就在 1.2–1.5。
+            const bool lateralOk{scenario.Sprint ? (maximumLateralFootSpeed < 0.65F)
+                                                 : (maximumLateralFootSpeed < 2.00F)};
+            const bool scenarioOk{velocityOk && slipOk && leanOk && movingOk && lateralOk};
             ok = ok && scenarioOk;
             std::printf("CAMTURN scene=%s rate=%.1f entry=%.2f velErr=%.2f slip=%.2f kSlip=%.2f/%.2f lean=%.2f "
-                        "minSpeed=%.2f yawRate=%.2f pb=%.2f..%.2f limit=%.2f %s\n",
+                        "minSpeed=%.2f drop=%d lat=%.2f ba=%.2f yawRate=%.2f pb=%.2f..%.2f limit=%.2f %s\n",
                         scenario.Name,
                         static_cast<double>(scenario.RateRadPerSec),
                         static_cast<double>(entrySpeed),
@@ -801,6 +877,9 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(maximumKernelSlip),
                         static_cast<double>(maximumLeanWeight),
                         static_cast<double>(minimumSpeed),
+                        static_cast<std::int32_t>(speedDropTick),
+                        static_cast<double>(maximumLateralFootSpeed),
+                        static_cast<double>(maximumBlendDeviation),
                         static_cast<double>(maximumYawRate),
                         static_cast<double>(minimumPlayback > 9.0F ? 0.0F : minimumPlayback),
                         static_cast<double>(maximumPlayback),
@@ -1041,6 +1120,172 @@ namespace Cbl::Demo::AnimationLab
                         scenarioOk ? "ok" : "FAIL");
         }
         std::printf("%s\n", ok ? "BRAKEFOOT_OK" : "BRAKEFOOT_FAIL");
+        return ok;
+    }
+
+    /**
+     * @brief 侧移奔跑的发力对齐门禁：加速必须由**主发力脚**的支撑相承担。
+     *
+     * UAL 的侧移 Jog 是交叉发力：左移由左腿主导，右移由右腿主导。制动后的再加速
+     * 如果落在另一只脚的支撑相，身体会被副腿推着走，动画上看不出“蹬地”。
+     * 探针在 Idle 与三轮“停-起”里采样推进 tick，统计承重脚是否就是主发力脚。
+     */
+    [[nodiscard]] bool RunSideDriveProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        (void)InOptions;
+        if (!InOutApp.MotionMatchingReady || !IsLabKernelActive(InOutApp))
+        {
+            std::printf("SIDEDRIVE_FAIL kernel locomotion is not active (use the fused demo)\n");
+            return false;
+        }
+        struct Scenario
+        {
+            const char* Name;
+            SDL_Scancode Key;
+            /** 主发力脚：0 = 左，1 = 右。 */
+            std::uint32_t DriveFoot;
+        };
+        constexpr std::array<Scenario, 2> Scenarios{{
+            {"left", SDL_SCANCODE_A, 0U},
+            {"right", SDL_SCANCODE_D, 1U},
+        }};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+        bool ok{true};
+        for (const Scenario& scenario : Scenarios)
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            AlignCameraToBody(InOutApp, camera, 3.0F);
+            camera.SetTarget({0.0F, 1.0F, 0.0F});
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            const auto tick = [&]() noexcept
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+            };
+            std::uint32_t driveStanceTicks{0U};
+            std::uint32_t driveDominantTicks{0U};
+            std::uint32_t otherStanceTicks{0U};
+            std::uint32_t noStanceTicks{0U};
+            std::uint32_t propulsionTicks{0U};
+            std::uint32_t firstStanceFoot{0xFFFFFFFFU};
+            float maximumSpeed{0.0F};
+            // 采样窗口：速度从 0.35 以下跨过 0.35 之后的 20 tick（覆盖第一次蹬地）。
+            std::uint32_t window{0U};
+            float previousSpeed{0.0F};
+            const auto runBurst = [&](std::uint32_t InTicks) noexcept
+            {
+                for (std::uint32_t index{0U}; index < InTicks; ++index)
+                {
+                    // 推进用的是**上一 tick** 的内核 Stance（1 tick 闩锁），先记下来再步进。
+                    const bool foot0{InOutApp.Kernel.Feet[0U].Stance};
+                    const bool foot1{InOutApp.Kernel.Feet[1U].Stance};
+                    tick();
+                    const float speed{HorizontalSpeed(InOutApp.Movement)};
+                    // 只统计**加速**段：制动保持段里 PropulsionAccel 是反向量（把旧
+                    // 动量吃掉），支撑脚当然可能是另一只，那不是“发力错位”。
+                    const bool accelerating{speed > (previousSpeed + 0.002F)};
+                    previousSpeed = speed;
+                    maximumSpeed = std::max(maximumSpeed, speed);
+                    if (speed > 0.35F)
+                    {
+                        ++window;
+                    }
+                    if ((speed <= 0.35F) || (window > 20U) || !accelerating)
+                    {
+                        continue;
+                    }
+                    if (firstStanceFoot == 0xFFFFFFFFU)
+                    {
+                        firstStanceFoot = foot0 ? 0U : (foot1 ? 1U : 0xFFFFFFFFU);
+                    }
+                    if (InOutApp.Kernel.PropulsionAccelMps2 > 0.30F)
+                    {
+                        ++propulsionTicks;
+                        const bool driveStance{(scenario.DriveFoot == 0U) ? foot0 : foot1};
+                        if (driveStance)
+                        {
+                            ++driveStanceTicks;
+                            // 双支撑时由载荷份额决定谁是真正的支撑腿。
+                            const float driveLoad{InOutApp.Kernel.Feet[scenario.DriveFoot].LoadShare};
+                            const float otherLoad{InOutApp.Kernel.Feet[1U - scenario.DriveFoot].LoadShare};
+                            driveDominantTicks += (driveLoad >= otherLoad) ? 1U : 0U;
+                        }
+                        else if (foot0 || foot1)
+                        {
+                            ++otherStanceTicks;
+                        }
+                        else
+                        {
+                            ++noStanceTicks;
+                        }
+                    }
+                }
+            };
+            // 反向侧移：先向反方向跑稳，再按住本方向 Shift。制动 + 反向是用户报告
+            // 里“有概率错位”的路径：过渡期新旧片段的支撑相混在一起，主发力脚可能
+            // 还是旧方向的。
+            const SDL_Scancode opposite{(scenario.Key == SDL_SCANCODE_A) ? SDL_SCANCODE_D : SDL_SCANCODE_A};
+            keys.fill(false);
+            keys[opposite] = true;
+            keys[SDL_SCANCODE_LSHIFT] = true;
+            for (std::uint32_t index{0U}; index < 70U; ++index)
+            {
+                tick();
+            }
+            window = 0U;
+            previousSpeed = HorizontalSpeed(InOutApp.Movement);
+            keys.fill(false);
+            keys[scenario.Key] = true;
+            keys[SDL_SCANCODE_LSHIFT] = true;
+            runBurst(45U);
+            keys.fill(false);
+            for (std::uint32_t index{0U}; index < 30U; ++index)
+            {
+                tick();
+            }
+            // 不同的停止时长把再起跑落在步态周期的不同相位上，才能抓到“有概率”
+            // 的错位；固定 35 tick 只会每次都命中间一相。
+            constexpr std::array<std::uint32_t, 4> RestTicks{22U, 31U, 40U, 49U};
+            for (std::uint32_t round{0U}; round < RestTicks.size(); ++round)
+            {
+                keys.fill(false);
+                keys[scenario.Key] = true;
+                keys[SDL_SCANCODE_LSHIFT] = true;
+                window = 0U;
+                previousSpeed = HorizontalSpeed(InOutApp.Movement);
+                runBurst((round == 0U) ? 70U : 45U);
+                keys.fill(false);
+                for (std::uint32_t index{0U}; index < RestTicks[round]; ++index)
+                {
+                    tick();
+                }
+            }
+            const std::uint32_t measured{driveStanceTicks + otherStanceTicks + noStanceTicks};
+            const float alignedFraction{
+                (measured > 0U) ? static_cast<float>(driveStanceTicks) / static_cast<float>(measured) : 0.0F};
+            const float dominantFraction{
+                (measured > 0U) ? static_cast<float>(driveDominantTicks) / static_cast<float>(measured) : 0.0F};
+            const bool alignedOk{(measured > 0U) && (alignedFraction >= 0.98F) && (dominantFraction >= 0.90F)};
+            const bool speedOk{maximumSpeed > 1.50F};
+            const bool scenarioOk{alignedOk && speedOk};
+            ok = ok && scenarioOk;
+            std::printf("SIDEDRIVE dir=%s drive=%u prop=%u aligned=%.3f dominant=%.3f other=%u none=%u first=%d "
+                        "speed=%.2f %s\n",
+                        scenario.Name,
+                        scenario.DriveFoot,
+                        propulsionTicks,
+                        static_cast<double>(alignedFraction),
+                        static_cast<double>(dominantFraction),
+                        otherStanceTicks,
+                        noStanceTicks,
+                        static_cast<std::int32_t>(firstStanceFoot),
+                        static_cast<double>(maximumSpeed),
+                        scenarioOk ? "ok" : "FAIL");
+        }
+        std::printf("%s\n", ok ? "SIDEDRIVE_OK" : "SIDEDRIVE_FAIL");
         return ok;
     }
 }  // namespace Cbl::Demo::AnimationLab

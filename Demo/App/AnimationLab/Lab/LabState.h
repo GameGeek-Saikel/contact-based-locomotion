@@ -115,6 +115,13 @@ namespace Cbl::Demo::AnimationLab
          * 而运行时动画本身只有 20）。接触驱动位移下副脚本来就不需要水平锚定。
          */
         bool SecondaryFootLock{false};
+        /**
+         * @brief 移动相机转向时把支撑脚锚在世界里（默认开启）。
+         *
+         * 转向时身体绕支撑脚转，而不是让鞋底跟着身体横移；关闭后回到纯动画姿态，
+         * 横向脚速会直接等于身体旋转在该脚的线速度。
+         */
+        bool TurnPivot{true};
         /** --camera-freeze：相机快转时冻结控制帧（检查模式）。 */
         bool CameraFreeze{false};
         /** --trace-coupling：逐 tick 打印协同层对账（残差/偏移/高度请求）。 */
@@ -203,6 +210,8 @@ namespace Cbl::Demo::AnimationLab
         bool FootLock{false};
         /** \c --secondary-foot-lock：打开显示层双支撑副脚锚点（默认关闭，A/B 用）。 */
         bool SecondaryFootLock{false};
+        /** \c --no-turn-pivot：关闭移动相机转向的支撑脚 pivot 锁（A/B 用）。 */
+        bool TurnPivot{true};
         /** \c --contact-impulse：用预处理踝线速度做逐腿接触冲量，不设速度上限。 */
         bool ContactImpulse{false};
         /** 命令行是否显式给过 \c --contact / \c --no-contact；子集默认值据此让位。 */
@@ -239,6 +248,8 @@ namespace Cbl::Demo::AnimationLab
         bool CameraTurnProbe{false};
         /** 制动收尾的腿部门禁：显示姿态关节加速度、种植脚速度与副脚锚点拉伸。 */
         bool BrakeFootProbe{false};
+        /** 侧移奔跑的发力对齐门禁：加速必须落在主发力脚的支撑相。 */
+        bool SideDriveProbe{false};
         /** 绘制脚底/目标/坡面法线。 */
         bool DrawFootGrounding{false};
         /** 用录制逐 tick 驱动视觉循环（可截图/录像），用于复现报告里的画面。 */
@@ -293,6 +304,14 @@ namespace Cbl::Demo::AnimationLab
         bool PlayOneShots{false};
         /** 进入 one-shot 的最大水平速度；Run 允许从 Walk 直接起跑。 */
         float EnterMaxEntrySpeedMps{0.35F};
+        /**
+         * @brief 允许播 authored Enter 的最小“输入前向分量”，wish·bodyForward。
+         *
+         * 只有 W / W+A / W+D 这类向前起跑有对应片段；纯侧移（A/D）与后退（S、
+         * A+S、D+S）没有 authored 版本，应该直接从 8 向循环起步。0.55 ≈ 57°，
+         * 让 45° 的对角起跑通过、90° 侧移与后退被排除。
+         */
+        float EnterMinForwardCosine{0.55F};
         std::int32_t EnterClip{-1};
         std::int32_t LoopClip{-1};
         std::int32_t ExitClip{-1};
@@ -633,6 +652,14 @@ namespace Cbl::Demo::AnimationLab
          */
         float TurnBrakeSeconds{0.0F};
         /**
+         * @brief 急停保持段结束后的释放窗口，单位 s。
+         *
+         * 侧移的门控要覆盖“刚刹停、正在反向起跑”这一段：此时速度可能已经接近
+         * 目标，按速度/需求角速度判据都不会触发，但动画还在过渡，副腿仍可能
+         * 承担推进。
+         */
+        float BrakeReleaseSeconds{0.0F};
+        /**
          * @brief 意图步幅速度（m/s），按输入与加减速包络独立积分；不读身体速度。
          *
          * 它决定**动画的步频**（播放率 = GaitSpeed / 片段标定速度）与内核的请求加速度，
@@ -828,6 +855,14 @@ namespace Cbl::Demo::AnimationLab
         Anim::FootAnchorLock SecondaryLock{};
         /** 副脚锚定的逐 tick 读数（探针）：权重与拉伸距离，用来抓“脚粘住、腿被拉长”。 */
         Anim::FootAnchorDebug SecondaryLockDebug{};
+        /**
+         * @brief 移动相机转向的支撑脚 pivot 锁。
+         *
+         * 身体绕支撑脚转，支撑鞋底在世界里按住；换脚时新旧锚点交叉淡化。它只写显示
+         * 姿态（探针/接触从显示姿态取，所以内核看到的也是被按住的脚）。
+         */
+        Anim::FootAnchorLock TurnPivotLock{};
+        Anim::FootAnchorDebug TurnPivotDebug{};
         std::uint64_t Tick{0U};
     };
 

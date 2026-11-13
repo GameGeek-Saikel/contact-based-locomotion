@@ -995,6 +995,16 @@ namespace Cbl::Demo::AnimationLab
             }
             const bool braking{InOutState.BrakeHoldSeconds > 0.0F};
             InOutState.Intent.Braking = braking;
+            // 制动结束后的 0.30 s 释放窗口：侧移门控用它覆盖“刚刹停、正在反向
+            // 起跑”的过渡段（此时速度已接近目标，速度判据不触发）。
+            if (braking)
+            {
+                InOutState.BrakeReleaseSeconds = 0.30F;
+            }
+            else
+            {
+                InOutState.BrakeReleaseSeconds = std::max(0.0F, InOutState.BrakeReleaseSeconds - InDeltaSeconds);
+            }
             InOutState.WindupHold = false;
             // 输入沿只决定“进入/退出哪个冲刺阶段”；Enter→Loop / Exit→None 由动画播放
             // 进度在 AdvanceSprintPhaseFromAnimation() 中推进，避免阶段时长与 10 Hz 搜索、

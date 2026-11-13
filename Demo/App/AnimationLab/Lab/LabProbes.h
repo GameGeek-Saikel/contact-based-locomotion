@@ -62,6 +62,8 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunCameraTurnProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     /** 制动收尾：显示姿态不能因为副脚锚点把腿拉长而闪腿。 */
     [[nodiscard]] bool RunBrakeFootProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 侧移奔跑的发力对齐：加速只能由主发力脚（左移左腿、右移右腿）的支撑相承担。 */
+    [[nodiscard]] bool RunSideDriveProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
 
     [[nodiscard]] bool RunHeadless(LabApp& InOutApp, const Options& InOptions) noexcept;
 

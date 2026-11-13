@@ -166,6 +166,14 @@ namespace Cbl::Demo::AnimationLab
     /** 双支撑副脚锚定；只改显示姿态，主脚仍由 MovementAuthority 约束。 */
     void UpdateSecondaryFootLock(LabApp& InOutApp, Anim::Pose& InOutPose, float InDeltaSeconds) noexcept;
 
+    /**
+     * @brief 移动相机转向的支撑脚 pivot 锁：身体绕支撑脚转，鞋底按住。
+     *
+     * 只改显示姿态；换脚时由 c FootAnchorLock 的交叉淡化处理。纯 WASD 换向时
+     * 身体偏航速率为 0，不触发（8 向步态自己覆盖方向）。
+     */
+    void UpdateTurnPivotLock(LabApp& InOutApp, Anim::Pose& InOutPose, float InDeltaSeconds) noexcept;
+
     /** 控制帧/身体朝向与上身先导。 */
     void StepFacing(LabMoveState& InOutState,
                     const Scene::Camera& InCamera,

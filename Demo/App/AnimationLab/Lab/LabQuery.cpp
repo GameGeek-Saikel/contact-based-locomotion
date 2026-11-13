@@ -320,21 +320,37 @@ namespace Cbl::Demo::AnimationLab
         const float horizontalSpeed{glm::length(Math::Vec3{queryVelocity.x, 0.0F, queryVelocity.z})};
         const LabSprintState& sprint{InApp.Movement.Sprint};
         const bool sprintActive{sprint.Active()};
-        // Turn-in-Place：只认“身体自己在转”（相机转向）。仅用 WASD 换向时 YawRate 为 0，
-        // 8 向步态已经覆盖方向变化，不能再叠 Lean。方向取偏航速率的符号：左转为 +1。
+        // Turn-in-Place：只认“镜头在转”（相机转向）。仅用 WASD 换向时视角不变，
+        // 身体偏航速率为 0，8 向步态已经覆盖方向变化，不能再叠 Lean。
+        //
+        // 权重有两个来源，取大者：
+        // 1. 已经转起来的身体角速度（平滑、反应慢）；
+        // 2. **转向需求**：镜头角速度/视角差角换算出的需求角速度乘以速度，就是
+        //    这一转需要的向心加速度；除以腿部横向牵引 a_turn 得到“用掉多少抓地力”。
+        //    大速度下身体角速度被限住时，Lean 已经按需求压下去——否则玩家先看到
+        //    “镜头转了、人还在直着滑”，Lean 要等半秒才出现。
         {
+            const float viewError{std::remainder(InApp.Movement.ViewYaw - InApp.Movement.Yaw, 6.2831853F)};
+            const float demandRate{std::max(std::fabs(InApp.Movement.ViewYawRate), std::fabs(viewError) / 0.35F)};
+            const float requiredAccel{demandRate * horizontalSpeed};
+            const float demandLean{(InConfig.TurnTractionMps2 > 0.5F)
+                                       ? std::clamp(requiredAccel / InConfig.TurnTractionMps2, 0.0F, 1.0F)
+                                       : 0.0F};
             const float yawRateMagnitude{std::fabs(InApp.Movement.YawRate)};
+            const float span{
+                std::max(InConfig.TurnBlendFullRateRadPerSec - InConfig.TurnBlendStartRateRadPerSec, 0.10F)};
+            const float rateLean{
+                std::clamp((yawRateMagnitude - InConfig.TurnBlendStartRateRadPerSec) / span, 0.0F, 1.0F)};
+            const float weight{std::max(rateLean, demandLean * 0.90F)};
             const float forwardInput{InApp.Movement.CleanInput.y};
             const bool eligible{InApp.Movement.HasMoveInput && (horizontalSpeed > InConfig.TurnBlendMinSpeedMps) &&
-                                (forwardInput > InConfig.TurnBlendMinForwardInput) &&
-                                (yawRateMagnitude > InConfig.TurnBlendStartRateRadPerSec)};
+                                (forwardInput > InConfig.TurnBlendMinForwardInput) && (weight > 0.05F)};
             if (eligible)
             {
-                const float span{
-                    std::max(InConfig.TurnBlendFullRateRadPerSec - InConfig.TurnBlendStartRateRadPerSec, 0.10F)};
-                OutQuery.TurnInPlaceWeight =
-                    std::clamp((yawRateMagnitude - InConfig.TurnBlendStartRateRadPerSec) / span, 0.0F, 1.0F);
-                OutQuery.TurnInPlaceDirection = (InApp.Movement.YawRate > 0.0F) ? 1 : -1;
+                OutQuery.TurnInPlaceWeight = weight;
+                // 方向取视角差角（意图）的符号；差角很小（已经对准）时退回偏航速率。
+                const float directionSource{(std::fabs(viewError) > 0.05F) ? viewError : InApp.Movement.YawRate};
+                OutQuery.TurnInPlaceDirection = (directionSource > 0.0F) ? 1 : -1;
             }
         }
         // 快速移动转身时加快步频：同样的身体角速度下支撑相更短，脚被身体拖着扫过的
@@ -1009,6 +1025,7 @@ namespace Cbl::Demo::AnimationLab
                 phaseStart = std::chrono::steady_clock::now();
             }
             UpdateSecondaryFootLock(InOutApp, displayPose, InDeltaSeconds);
+            UpdateTurnPivotLock(InOutApp, displayPose, InDeltaSeconds);
             if (!HostAnim::ApplyMotionPose(
                     InOutApp.Player, InOutApp.Asset, InOutApp.MotionAssets, displayPose, InOutApp.JointMatrices))
             {

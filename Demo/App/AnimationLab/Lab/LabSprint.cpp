@@ -294,12 +294,11 @@ namespace Cbl::Demo::AnimationLab
                 const Math::Vec3 sprintWish{InOutState.Intent.WishDirection()};
                 const float forwardDot{(sprintWish.x * std::sin(InOutState.Yaw)) +
                                        (sprintWish.z * std::cos(InOutState.Yaw))};
-                // 只有“向前起跑”有 authored Enter（Jog_Enter / 45° 对角版本）。后退
-                // 起跑没有对应资产：继续播正向前蹬的 Enter 会让腿朝前、身体往后，
-                // 蓄力段还会把身体按住 0.2 s。后退直接从 Jog_Bwd 循环起步。
-                // 静止起步不再按“角色朝向 vs 相机”过滤：真实镜头下两者不总是一致，
-                // 0.5 的点积门槛会把 Shift+W+A/W+D 判掉；只排除明确的向后输入。
-                const bool forwardStart{forwardDot > -0.35F};
+                // 只有“向前起跑”有 authored Enter（Jog_Enter / 45° 对角版本）。纯侧移
+                // （A/D）与后退（S、A+S、D+S）没有对应资产：继续播正向前蹬的 Enter
+                // 会让腿朝前、身体横移/往后，蓄力段还会把身体按住 0.2 s。这些方向
+                // 直接从对应 8 向循环起步。
+                const bool forwardStart{forwardDot >= InConfig.Sprint.EnterMinForwardCosine};
                 const bool useEnter{useOneShots && InConfig.Sprint.HasEnter() && forwardStart &&
                                     (InCurrentSpeedMps <= InConfig.Sprint.EnterMaxEntrySpeedMps)};
                 BeginSprintPhase(sprint, useEnter ? LabSprintPhase::Enter : LabSprintPhase::Loop, InCurrentSpeedMps);

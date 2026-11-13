@@ -226,6 +226,7 @@ namespace Cbl::Demo::AnimationLab
                 "  --per-foot-surface (write -FootModelVelocity per probe; default on)\n"
                 "  --foot-lock / --no-foot-lock (runtime foot lock A/B; default off)\n"
                 "  --secondary-foot-lock (display-layer double-support foot anchor; default off)\n"
+                "  --no-turn-pivot (A/B: disable the support-foot pivot lock during camera turns)\n"
                 "  --contact-impulse (ankle-anchored foot-lock constraint impulse; no speed cap)\n"
                 "  --trace-contact (per-tick contact / traction / slip trace)\n"
                 "  --trace-coupling (per-tick coupling reconcile: residual / offset / height)\n"
@@ -242,6 +243,7 @@ namespace Cbl::Demo::AnimationLab
                 "  --key-brake-probe (movement keys only: leg brake coefficient + reverse push)\n"
                 "  --camera-turn-probe (hold direction + spin camera: velocity follows, no skating)\n"
                 "  --brake-foot-probe (brake/stop/turn: no glued foot or leg flash)\n"
+                "  --side-drive-probe (side run: acceleration must land on the drive leg's stance)\n"
                 "  --foot-debug\n"
                 "      画脚底→目标、目标→支撑面与支撑法线；--trace-ground 逐 tick 打印同样的数值\n"
                 "  --fixed-control-yaw <rad> (debug side view)\n"
@@ -574,6 +576,11 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.SecondaryFootLock = true;
                     continue;
                 }
+                if (std::strcmp(argument, "--no-turn-pivot") == 0)
+                {
+                    OutOptions.TurnPivot = false;
+                    continue;
+                }
                 if (std::strcmp(argument, "--trace-contact") == 0)
                 {
                     OutOptions.TraceContact = true;
@@ -647,6 +654,11 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--brake-foot-probe") == 0)
                 {
                     OutOptions.BrakeFootProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--side-drive-probe") == 0)
+                {
+                    OutOptions.SideDriveProbe = true;
                     continue;
                 }
                 if (std::strcmp(argument, "--per-foot-surface") == 0)
@@ -1132,7 +1144,7 @@ namespace Cbl::Demo
             LabProbeFn Run;
             int32_t FailureCode;
         };
-        constexpr std::array<ProbeBinding, 32> ProbeBindings{{
+        constexpr std::array<ProbeBinding, 33> ProbeBindings{{
             {&Options::ContactProbe, RunContactProbe, 3},
             {&Options::DirectionProbe, RunDirectionProbe, 3},
             {&Options::QuickStopProbe, RunQuickStopProbe, 3},
@@ -1143,6 +1155,7 @@ namespace Cbl::Demo
             {&Options::KeyBrakeProbe, RunKeyBrakeProbe, 3},
             {&Options::CameraTurnProbe, RunCameraTurnProbe, 3},
             {&Options::BrakeFootProbe, RunBrakeFootProbe, 3},
+            {&Options::SideDriveProbe, RunSideDriveProbe, 3},
             {&Options::TerrainProbe, RunTerrainProbe, 3},
             {&Options::PredictionProbe, RunPredictionProbe, 3},
             {&Options::Monkey, RunMonkey, 3},
@@ -1190,6 +1203,7 @@ namespace Cbl::Demo
         settings.SlipGovernor = options.SlipGovernor;
         settings.FootLock = options.FootLock;
         settings.SecondaryFootLock = options.SecondaryFootLock;
+        settings.TurnPivot = options.TurnPivot;
         settings.ReverseBrake = options.ReverseBrake;
         settings.CameraFreeze = options.CameraFreeze;
         settings.TraceCoupling = options.TraceCoupling;

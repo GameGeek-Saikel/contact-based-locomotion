@@ -1350,6 +1350,31 @@ namespace Cbl::Demo::AnimationLab
             foot.BodyForceNewtons = 0.0F;
         }
 
+        // ===== 侧移的主发力脚门控 =====
+        // UAL 的侧移 Jog 是交叉发力：左移由左腿主导、右移由右腿主导。主动冲量按
+        // 载荷份额分给**所有**支撑脚时，制动后的再加速会落在另一只脚的支撑相上，
+        // 动画上看不出“蹬地”（实测反向侧移 11% 的推进 tick 落在副脚）。
+        // 加速段（以及片段过渡期）只让主发力脚承担推进；到速后恢复双脚分担。
+        // 主发力脚由**输入意图**（局部 wish 的左右）决定，而不是当前片段相位：
+        // 过渡期旧片段的支撑相还指着旧方向。
+        const Math::Vec3 gateWish{InOutApp.Movement.Intent.WishDirection()};
+        const float gateWishLength{glm::length(Math::Vec3{gateWish.x, 0.0F, gateWish.z})};
+        float wishError{0.0F};
+        if (gateWishLength > 1.0e-4F)
+        {
+            const float wishYaw{std::atan2(gateWish.x, gateWish.z)};
+            const float velocityYaw{std::atan2(static_cast<float>(currentX), static_cast<float>(currentY))};
+            wishError = std::fabs(std::remainder(wishYaw - velocityYaw, 6.2831853F));
+        }
+        const bool sideDriveGate{
+            sideLocomotion && (runGait || InOutApp.Movement.Sprint.Intent || (InOutApp.Movement.GaitTarget > 1.5F)) &&
+            InOutApp.Movement.HasMoveInput && !InOutApp.Movement.Intent.Braking &&
+            (InOutApp.Movement.Sprint.Phase != LabSprintPhase::Enter) &&
+            ((currentSpeed + 0.15 < requestedSpeed) || InOutApp.MotionReport.TransitionActive || (wishError > 0.45F) ||
+             (InOutApp.Movement.BrakeReleaseSeconds > 0.0F))};
+        // 局部 +X 是角色的**左侧**：左移（strideLocalX > 0）由左腿（脚 0）主导，
+        // 右移由右腿（脚 1）主导。写反会让门控把推进压在副腿上，比不门控更糟。
+        const std::uint32_t driveFoot{(strideLocalX > 0.0F) ? 0U : 1U};
         double totalNormal{0.0};
         for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
         {
@@ -1370,6 +1395,10 @@ namespace Cbl::Demo::AnimationLab
                 {
                     // 摆动脚/刚擦地但还没进入 Support 的脚不承担主动冲量：否则身体
                     // 会被一只还在抬离/落下的脚推走，支撑脚相对地面滑动。
+                    continue;
+                }
+                if (sideDriveGate && (footIndex != driveFoot))
+                {
                     continue;
                 }
             }
@@ -1405,7 +1434,8 @@ namespace Cbl::Demo::AnimationLab
                 }
                 const std::uint32_t footIndex{kernel.ProbeFoot[probe]};
                 if ((footIndex >= kernel.FootCount) ||
-                    (kernel.Settings.ContactGating && !kernel.Feet[footIndex].Stance))
+                    (kernel.Settings.ContactGating && !kernel.Feet[footIndex].Stance) ||
+                    (sideDriveGate && (footIndex != driveFoot)))
                 {
                     continue;
                 }
