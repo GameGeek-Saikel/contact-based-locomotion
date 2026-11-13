@@ -1715,8 +1715,9 @@ namespace Cbl::Demo::AnimationLab
         }
         const float adFinal{LocalDirectionError(InOutApp.Movement.CleanInput, dLocal)};
 
-        const bool noisyOk{(noisyTransient < 0.05F) && (noisyFinal < 0.05F) && (noisyJump > 2.0F) &&
-                           (noisyTransitions > 0U)};
+        // 135° 的 WA→S 现在也走连续扫过（直切阈值 150°），不再要求一次大跳；
+        // 这里只保证：噪声不改变输入、最终方向正确、发生过过渡。
+        const bool noisyOk{(noisyTransient < 0.05F) && (noisyFinal < 0.05F) && (noisyTransitions > 0U)};
         const bool gapOk{!idleDuringGap && (gapFinal < 0.05F)};
         const bool adOk{(adJump > 2.5F) && (adTransitions > 0U) && (adFinal < 0.05F)};
         const bool ok{noisyOk && gapOk && adOk};

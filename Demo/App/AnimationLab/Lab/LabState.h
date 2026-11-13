@@ -364,6 +364,8 @@ namespace Cbl::Demo::AnimationLab
         LabSprintPhase PreviousPhase{LabSprintPhase::None};
         /** 阶段时钟；以实际片段时间为准，搜索滞后时做兜底。 */
         float PhaseSeconds{0.0F};
+        /** 本轮起步是否已经播过 Enter；输入顺序容错用它判断能否补播。 */
+        bool EnterPlayed{false};
         /** 进入 Enter 时的水平速度，用来把加速斜坡对齐片段时长。 */
         float EntrySpeedMps{0.0F};
         /** 进入 Exit 时的水平速度，用来把制动斜坡对齐 StopSeconds。 */
@@ -428,6 +430,13 @@ namespace Cbl::Demo::AnimationLab
         float SprintCruiseSpeedMps{1.00F};
         /** 退回 Walk 后，速度重新达到该值才恢复 Run。 */
         float SprintReenterSpeedMps{0.50F};
+        /**
+         * @brief 起步窗口，单位 s：这段窗口内补按到前向输入仍可补播 Enter。
+         *
+         * 玩家按 Shift+A 再按 W、或 Shift 晚一拍都是常态；窗口让输入顺序不影响
+         * 起跑表现（“土狼时间”）。
+         */
+        float SprintEnterGraceSeconds{0.20F};
         /** 松 Shift 后从奔跑速度回落到 Walk 的减速度。 */
         float SprintDecelerationMps2{18.0F};
         /**

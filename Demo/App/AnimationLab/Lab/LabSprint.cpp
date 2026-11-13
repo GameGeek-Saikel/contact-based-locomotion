@@ -46,6 +46,7 @@ namespace Cbl::Demo::AnimationLab
             InOutState.EntrySpeedMps = 0.0F;
             InOutState.ExitSpeedMps = 0.0F;
             InOutState.ReachedRunSpeed = false;
+            InOutState.EnterPlayed = false;
         }
 
         void BeginSprintPhase(LabSprintState& InOutState, LabSprintPhase InPhase, float InCurrentSpeedMps) noexcept
@@ -57,6 +58,7 @@ namespace Cbl::Demo::AnimationLab
             {
                 InOutState.EntrySpeedMps = InCurrentSpeedMps;
                 InOutState.ExitSpeedMps = 0.0F;
+                InOutState.EnterPlayed = true;
             }
             else if (InPhase == LabSprintPhase::Exit)
             {
@@ -286,22 +288,31 @@ namespace Cbl::Demo::AnimationLab
                 sprint.LowSpeedExit = true;
                 return;
             }
+            // 只给纯前后起跑播 Enter；对角/侧向用 Jog 循环起步。
+            const Math::Vec3 sprintWish{InOutState.Intent.WishDirection()};
+            const float forwardDot{(sprintWish.x * std::sin(InOutState.Yaw)) +
+                                   (sprintWish.z * std::cos(InOutState.Yaw))};
+            // 只有“向前起跑”有 authored Enter（Jog_Enter / 45° 对角版本）。纯侧移
+            // （A/D）与后退（S、A+S、D+S）没有对应资产：继续播正向前蹬的 Enter
+            // 会让腿朝前、身体横移/往后，蓄力段还会把身体按住 0.2 s。这些方向
+            // 直接从对应 8 向循环起步。
+            const bool forwardStart{forwardDot >= InConfig.Sprint.EnterMinForwardCosine};
             if ((sprint.Phase == LabSprintPhase::None) || (sprint.Phase == LabSprintPhase::Exit))
             {
                 // Run/Jog 资产提供起跑片段时从 Walk 也能播；没有起跑片段时直接进 Loop。
                 const bool useOneShots{InConfig.UseSprintOneShots || InConfig.Sprint.PlayOneShots};
-                // 只给纯前后起跑播 Enter；对角/侧向用 Jog 循环起步。
-                const Math::Vec3 sprintWish{InOutState.Intent.WishDirection()};
-                const float forwardDot{(sprintWish.x * std::sin(InOutState.Yaw)) +
-                                       (sprintWish.z * std::cos(InOutState.Yaw))};
-                // 只有“向前起跑”有 authored Enter（Jog_Enter / 45° 对角版本）。纯侧移
-                // （A/D）与后退（S、A+S、D+S）没有对应资产：继续播正向前蹬的 Enter
-                // 会让腿朝前、身体横移/往后，蓄力段还会把身体按住 0.2 s。这些方向
-                // 直接从对应 8 向循环起步。
-                const bool forwardStart{forwardDot >= InConfig.Sprint.EnterMinForwardCosine};
                 const bool useEnter{useOneShots && InConfig.Sprint.HasEnter() && forwardStart &&
                                     (InCurrentSpeedMps <= InConfig.Sprint.EnterMaxEntrySpeedMps)};
                 BeginSprintPhase(sprint, useEnter ? LabSprintPhase::Enter : LabSprintPhase::Loop, InCurrentSpeedMps);
+            }
+            else if ((sprint.Phase == LabSprintPhase::Loop) && !sprint.EnterPlayed &&
+                     (sprint.PhaseSeconds < InConfig.SprintEnterGraceSeconds) && InConfig.Sprint.HasEnter() &&
+                     forwardStart && (InCurrentSpeedMps <= (InConfig.Sprint.EnterMaxEntrySpeedMps + 0.30F)))
+            {
+                // 输入顺序容错：Shift+A 先起了侧移循环（A 没有 authored Enter），随后
+                // 才补按 W 变成 Shift+A+W。只要还在起步窗口内、速度没起来，补播
+                // authored Enter，让“W 先按还是 A 先按”得到一致的表现。
+                BeginSprintPhase(sprint, LabSprintPhase::Enter, InCurrentSpeedMps);
             }
             return;
         }

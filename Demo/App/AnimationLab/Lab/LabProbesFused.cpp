@@ -459,6 +459,63 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(InOutApp.MotionReport.RootBoneYawOffset),
                         directionOk ? "ok" : "FAIL");
         }
+        // 输入顺序容错（土狼时间）：Shift+A 先按 3 tick，再补 W。侧移起步本身没有
+        // authored Enter，但补到前向输入后应仍在起步窗口内补播 Enter。
+        {
+            PlaceCharacter(InOutApp, Math::Vec3{0.0F, 0.0F, 0.0F});
+            Scene::Camera camera{};
+            camera.SetDistance(5.5F);
+            AlignCameraToBody(InOutApp, camera, 3.0F);
+            camera.SetTarget({0.0F, 1.0F, 0.0F});
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_A] = true;
+            keys[SDL_SCANCODE_LSHIFT] = true;
+            std::uint32_t enterTicks{0U};
+            std::uint32_t loopTick{0xFFFFFFFFU};
+            float loopTorsoStep{0.0F};
+            std::vector<Anim::Vec3> previousJoints{};
+            for (std::uint32_t tick{0U}; tick < 90U; ++tick)
+            {
+                if (tick == 3U)
+                {
+                    keys[SDL_SCANCODE_W] = true;
+                }
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
+                camera.SetTarget(
+                    {InOutApp.Movement.Position.x, InOutApp.Movement.Position.y + 1.0F, InOutApp.Movement.Position.z});
+                const Anim::ClipInfo* clip{SelectedClipInfo(InOutApp)};
+                const bool enterClip{(clip != nullptr) && Anim::HasTag(clip->Tags, Anim::ClipTag::RunEnter)};
+                const bool loopClip{(clip != nullptr) && Anim::HasTag(clip->Tags, Anim::ClipTag::Loop) &&
+                                    Anim::HasTag(clip->Tags, Anim::ClipTag::Jog)};
+                enterTicks += enterClip ? 1U : 0U;
+                if (loopClip && (loopTick == 0xFFFFFFFFU) && (tick > 12U))
+                {
+                    loopTick = tick;
+                }
+                const Anim::Pose& pose{InOutApp.MotionRuntime.GetFinalPose()};
+                if ((loopTick != 0xFFFFFFFFU) && (previousJoints.size() == pose.Global.size()))
+                {
+                    const std::size_t torso{std::min<std::size_t>(11U, pose.Global.size())};
+                    for (std::size_t joint{0U}; joint < torso; ++joint)
+                    {
+                        loopTorsoStep = std::max(loopTorsoStep,
+                                                 Anim::Length(pose.Global[joint].Translation - previousJoints[joint]));
+                    }
+                }
+                previousJoints.resize(pose.Global.size());
+                for (std::size_t joint{0U}; joint < pose.Global.size(); ++joint)
+                {
+                    previousJoints[joint] = pose.Global[joint].Translation;
+                }
+            }
+            const bool orderOk{(enterTicks > 0U) && (loopTick != 0xFFFFFFFFU) && (loopTorsoStep < 0.10F)};
+            ok = ok && orderOk;
+            std::printf("ENTER_ORDER enterTicks=%u loopTick=%u torsoStep=%.4f %s\n",
+                        enterTicks,
+                        loopTick,
+                        static_cast<double>(loopTorsoStep),
+                        orderOk ? "ok" : "FAIL");
+        }
         std::printf("%s\n", ok ? "ENTER_OK" : "ENTER_FAIL");
         return ok;
     }
@@ -1311,11 +1368,14 @@ namespace Cbl::Demo::AnimationLab
             /** true = 纯前向家族内的转向，必须保持奔跑（不能停到 Idle）。 */
             bool ExpectRunThrough;
         };
-        constexpr std::array<Scenario, 4> Scenarios{{
+        constexpr std::array<Scenario, 5> Scenarios{{
             {"w_to_wa", {SDL_SCANCODE_W, SDL_SCANCODE_UNKNOWN}, {SDL_SCANCODE_W, SDL_SCANCODE_A}, true},
             {"w_to_wd", {SDL_SCANCODE_W, SDL_SCANCODE_UNKNOWN}, {SDL_SCANCODE_W, SDL_SCANCODE_D}, true},
             {"wa_to_wd", {SDL_SCANCODE_W, SDL_SCANCODE_A}, {SDL_SCANCODE_W, SDL_SCANCODE_D}, true},
             {"wa_to_a", {SDL_SCANCODE_W, SDL_SCANCODE_A}, {SDL_SCANCODE_A, SDL_SCANCODE_UNKNOWN}, false},
+            // 135°：以前超过 110° 直切阈值，一次瞬移把脚甩过去；现在扫过去。
+            // 135° 近似反向：速度会掉到 Walk 档以下（物理上要重新起步），只作诊断。
+            {"wa_to_d", {SDL_SCANCODE_W, SDL_SCANCODE_A}, {SDL_SCANCODE_D, SDL_SCANCODE_UNKNOWN}, false},
         }};
         const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
         bool ok{true};
@@ -1435,7 +1495,8 @@ namespace Cbl::Demo::AnimationLab
                     const Math::Vec3 steering{
                         InOutApp.MotionQuery.SteeringDirection.X, 0.0F, InOutApp.MotionQuery.SteeringDirection.Z};
                     std::printf("RUNSTEER_T t=%u speed=%.2f stride=(%.2f,%.2f) vel=(%.2f,%.2f) steer=(%.2f,%.2f) "
-                                "slip=%.2f limit=%.2f gait=%.2f clip=%u trans=%.2f\n",
+                                "slip=%.2f limit=%.2f gait=%.2f clip=%u trans=%.2f reqA=%.2f appA=%.2f prop=%.0f "
+                                "slipFrac=%.2f\n",
                                 index,
                                 static_cast<double>(speed),
                                 static_cast<double>(strideTrace.x),
@@ -1448,7 +1509,11 @@ namespace Cbl::Demo::AnimationLab
                                 static_cast<double>(InOutApp.Movement.TurnSpeedLimitMps),
                                 static_cast<double>(InOutApp.Movement.GaitTarget),
                                 selected,
-                                static_cast<double>(InOutApp.MotionReport.TransitionWeight));
+                                static_cast<double>(InOutApp.MotionReport.TransitionWeight),
+                                static_cast<double>(InOutApp.Kernel.RequestedAccelMps2),
+                                static_cast<double>(InOutApp.Kernel.AppliedAccelMps2),
+                                static_cast<double>(InOutApp.Kernel.PropulsionForceNewtons),
+                                static_cast<double>(InOutApp.Kernel.SlipFraction));
                 }
             }
             float p95Slip{0.0F};

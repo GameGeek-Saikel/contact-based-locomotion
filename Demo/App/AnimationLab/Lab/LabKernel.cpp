@@ -1544,10 +1544,17 @@ namespace Cbl::Demo::AnimationLab
                 0.0,
                 -((requestX - currentX) * (currentX / bodySpeed) + (requestY - currentY) * (currentY / bodySpeed)))};
             const double desiredDeceleration{opposingError / brakeResponseSeconds};
-            const double brakeForce{
+            double brakeForce{
                 std::min({kernel.Settings.BrakeCoefficient * brakeNormal,
                           kernel.HostConfig.MassKilograms * desiredDeceleration,
                           (kernel.HostConfig.MassKilograms * bodySpeed) / std::max(deltaSeconds, 1.0e-6)})};
+            // 主动通道和腿部制动通道用的是**同一份**地面摩擦：两路各自按摩擦上限给力
+            // 时总减速度会到 1.7×μ·g（实测奔跑急停 ~15 m/s²、0.37 s 就停住，比
+            // μ≈1.2 允许的 ~11.8 m/s² 还高）。这里给两路之和封顶，急停回到
+            // “~0.5 s 缓冲”的物理量级。
+            constexpr double MaxBrakeDecelerationMps2{11.0};
+            const double maxTotalForce{kernel.HostConfig.MassKilograms * MaxBrakeDecelerationMps2};
+            brakeForce = std::min(brakeForce, std::max(0.0, maxTotalForce - kernel.PropulsionForceNewtons));
             const double brakeImpulse{brakeForce * deltaSeconds};
             kernel.Character.PendingForced.Impulse.X += -brakeImpulse * (currentX / bodySpeed);
             kernel.Character.PendingForced.Impulse.Y += -brakeImpulse * (currentY / bodySpeed);

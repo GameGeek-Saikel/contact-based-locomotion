@@ -1407,7 +1407,46 @@ namespace Cbl::Demo::AnimationLab
         entryLegs.Reset();
         // 前 120 tick 起步/加速（含第一个支撑相的快速点火），后 90 tick 稳态窗口；
         // §13.6 只量稳态接触，不把起跑点火算进巡航滑移。
-        step(sprintKeys.data(), 120U);
+        // Walk→Run 的加速过程单独量：从按 Shift 到 5.0 m/s 的 tick 数，以及
+        // 加速段的脚滑峰值（用户反馈这段“明显太慢且有滑步”）。
+        std::uint32_t accelReach{0xFFFFFFFFU};
+        float accelSlipMax{0.0F};
+        for (std::uint32_t index{0U}; index < 120U; ++index)
+        {
+            advance(sprintKeys.data());
+            const float speedNow{speedOf()};
+            if ((accelReach == 0xFFFFFFFFU) && (speedNow > 5.0F))
+            {
+                accelReach = index;
+            }
+            if (InOutApp.Kernel.StanceFootCount > 0U)
+            {
+                accelSlipMax = std::max(accelSlipMax, std::fabs(InOutApp.Kernel.FootWorldSlipMps));
+            }
+            if (InOutApp.Settings.TraceMm)
+            {
+                std::printf("SPRINT_ACCEL_T t=%u speed=%.2f gaitSpeed=%.2f gaitTarget=%.2f req=%.2f stride=(%.2f,%.2f) "
+                            "playback=%.2f phase=%.2f slip=%.2f reqA=%.2f appA=%.2f prop=%.0f slipFrac=%.2f "
+                            "stance=%u charge=%.2f\n",
+                            index,
+                            static_cast<double>(speedNow),
+                            static_cast<double>(InOutApp.Movement.GaitSpeed),
+                            static_cast<double>(InOutApp.Movement.GaitTarget),
+                            static_cast<double>(glm::length(Math::Vec3{
+                                InOutApp.Movement.RequestedVelocity.x, 0.0F, InOutApp.Movement.RequestedVelocity.z})),
+                            static_cast<double>(InOutApp.Kernel.StrideVelocity.x),
+                            static_cast<double>(InOutApp.Kernel.StrideVelocity.z),
+                            static_cast<double>(InOutApp.MotionReport.PlaybackScale),
+                            static_cast<double>(InOutApp.Movement.Sprint.PhaseSeconds),
+                            static_cast<double>(InOutApp.Kernel.FootWorldSlipMps),
+                            static_cast<double>(InOutApp.Kernel.RequestedAccelMps2),
+                            static_cast<double>(InOutApp.Kernel.AppliedAccelMps2),
+                            static_cast<double>(InOutApp.Kernel.PropulsionForceNewtons),
+                            static_cast<double>(InOutApp.Kernel.SlipFraction),
+                            InOutApp.Kernel.StanceFootCount,
+                            static_cast<double>(InOutApp.Kernel.ForceCharge));
+            }
+        }
         ResetLabKernelSlipWindow(InOutApp);
         runSlips.clear();
         trackRunSlip = true;
@@ -1495,6 +1534,7 @@ namespace Cbl::Demo::AnimationLab
         // 3. 松 Shift、保持 W：应直接回 Walk，不应播 Sprint_Exit 的静止尾巴。
         const std::int32_t releaseStart{static_cast<std::int32_t>(tick)};
         std::int32_t walkReleaseTick{-1};
+        std::int32_t walkReachTick{-1};
         for (std::uint32_t index{0U}; index < 90U; ++index)
         {
             advance(walkKeys.data());
@@ -1503,7 +1543,15 @@ namespace Cbl::Demo::AnimationLab
             {
                 walkReleaseTick = (static_cast<std::int32_t>(tick) - 1) - releaseStart;
             }
+            if ((walkReachTick < 0) && (speedOf() < 1.30F))
+            {
+                walkReachTick = (static_cast<std::int32_t>(tick) - 1) - releaseStart;
+            }
         }
+        std::printf("SPRINT_RELEASE walkClip=%d walkReach=%d speed=%.2f\n",
+                    walkReleaseTick,
+                    walkReachTick,
+                    static_cast<double>(speedOf()));
         const float releaseSpeed{speedOf()};
         const std::string releaseClip{clipOf()};
 
@@ -1636,6 +1684,9 @@ namespace Cbl::Demo::AnimationLab
         const float sideSlipPeak{std::max(0.90F, sprintSpeed * 0.20F)};
         const bool sideOk{!IsLabKernelActive(InOutApp) || (!leftDominantSlip.empty() && (dominantSlip.first < 0.40F) &&
                                                            (dominantSlip.second < sideSlipPeak))};
+        std::printf("SPRINT_ACCEL walkTo5=%d ticks slip=%.2f\n",
+                    static_cast<std::int32_t>(accelReach),
+                    static_cast<double>(accelSlipMax));
         std::printf("SPRINT_STATS mode=%s authored=%.2f oneshot=%u walk=%.2f@%s sprint=%.2f@%s leftDrift=%.2f "
                     "left=%.2f@%s(leftAuthored=%.2f) "
                     "bodyVel=%.2f bodyCtrl=%.2f leftBlend=%.0f radius=%.2f release=%.2f@%s idle=%.2f@%s dist=%.2f "
