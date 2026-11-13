@@ -1049,6 +1049,10 @@ namespace Cbl::Anim
             {
                 distanceConfig.MinScale = InQuery.DistanceMatchingMinScale;
             }
+            if (InQuery.DistanceMatchingMaxScale >= 0.0F)
+            {
+                distanceConfig.MaxScale = InQuery.DistanceMatchingMaxScale;
+            }
             // 距离匹配的钳位必须作用在**最终**播放率上。先在 body/authored 上钳位再乘
             // TimeScale 会在“主片段与当前方向不一致”时截断：侧移/斜向的主片段可能
             // 仍是 Walk_Fwd（1.07），body 0.58 时 body/authored 只有 0.54，但反向的

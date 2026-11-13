@@ -303,6 +303,9 @@ namespace Cbl::Demo::AnimationLab
             playbackSpeed = actualSpeed;
         }
         OutQuery.PlaybackSpeedMps = playbackSpeed;
+        // 急停/制动段放宽距离匹配上限：Walk 才能按身体速度播（默认 1.5× 只能到
+        // 1.6 m/s，5 m/s 的制动段脚必滑）。
+        OutQuery.DistanceMatchingMaxScale = InApp.Movement.Intent.Braking ? 4.0F : -1.0F;
         if (InApp.Movement.Intent.Braking)
         {
             // 制动段允许播放率真正降到 0：有速度就播，没速度动画停住，不在 0.2×
@@ -545,7 +548,9 @@ namespace Cbl::Demo::AnimationLab
         // 有速度时继续播当前 Walk/Jog：撞墙/贴墙滑行可能让沿 wish 的进度很低，
         // 但身体还在移动，不能切 Idle（日志里出现速度 2.5 m/s 却播 Idle_Loop）。
         // 只有速度也降到停步阈值以下，Blocked 才允许 Idle-only 查询。
-        if (InApp.Movement.Blocked && (horizontalSpeed < 0.20F))
+        // 急停保持段（反向/大角度换向）例外：位移故意落后于指令是“腿部制动”，
+        // 这段播 WALK 制动姿态（脚踩住、腿几乎不动），绝不能切 Idle。
+        if (InApp.Movement.Blocked && !InApp.Movement.Intent.Braking && (horizontalSpeed < 0.20F))
         {
             forceIdleQuery();
         }

@@ -1131,12 +1131,8 @@ namespace Cbl::Demo::AnimationLab
             else
             {
                 const bool decelerating{currentSpeed > (walkSpeed + 0.01F)};
-                // 松 Shift 仍按方向键 = 奔跑收油回走路，用温和包络；急停/无输入
-                // 仍用冲刺减速（再由内核 μ_b 吃掉旧动量）。
-                const bool runToWalk{decelerating && wantsMove && (InOutState.Sprint.RunBrakeSeconds > 0.0F)};
-                rate = runToWalk ? std::max(InConfig.RunToWalkDecelerationMps2, 0.1F)
-                                 : (decelerating ? InConfig.SprintDecelerationMps2
-                                                 : (wantsMove ? InConfig.AccelerationMps2 : InConfig.DecelerationMps2));
+                rate = decelerating ? InConfig.SprintDecelerationMps2
+                                    : (wantsMove ? InConfig.AccelerationMps2 : InConfig.DecelerationMps2);
             }
             // ===== 内核权威层（规范 §10）：把“前进”与“急停”建成两个 act =====
             // 仲裁只决定**授权速率**：急停 act 优先级更高、VMax = 0；没有它时 locomotion

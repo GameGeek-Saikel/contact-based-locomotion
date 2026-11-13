@@ -334,6 +334,13 @@ namespace Cbl::Anim
          * 方向转得越慢——脚才不会在转向时横向拖。
          */
         float DirectionRateOverrideRadPerSec{0.0F};
+        /**
+         * @brief 距离匹配的最大播放率覆盖；<0 使用默认值（1.5）。
+         *
+         * 急停/制动段把 Walk 的播放率放宽（按身体速度），脚才跟得上位移；默认
+         * 1.5 会让 5 m/s 的制动只能把 Walk 播到 1.6 m/s，脚必滑。
+         */
+        float DistanceMatchingMaxScale{-1.0F};
         std::uint32_t Flags{0U};
     };
 

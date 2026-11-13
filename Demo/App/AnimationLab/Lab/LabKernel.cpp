@@ -1124,14 +1124,8 @@ namespace Cbl::Demo::AnimationLab
         // 还在 Walk/Idle 的支撑脚速度（约 0.1 m/s）盖掉冲刺输入，身体卡在起步速度。
         // 无移动输入时必须关掉步幅权威，否则支撑脚速度（5.5）会拖着身体不停，
         // 停步阶段永远进不了 Idle。
-        // Run→Walk 收油段不交给步幅权威：Jog/Walk 片段在 1× 播放下的瞬时步幅是
-        // 固定值，反写成推进目标会把身体卡在片段速度；这段交给输入减速包络。
-        const float gaitPlanarSpeed{std::sqrt((InOutApp.Movement.Velocity.x * InOutApp.Movement.Velocity.x) +
-                                              (InOutApp.Movement.Velocity.z * InOutApp.Movement.Velocity.z))};
-        const bool runDecelerating{!InOutApp.Movement.Sprint.Active() && InOutApp.Movement.HasMoveInput &&
-                                   (gaitPlanarSpeed > (InOutApp.Movement.GaitTarget + 0.30F))};
         const bool runStrideAuthority{!sideLocomotion && runGait && InOutApp.Movement.HasMoveInput &&
-                                      (InOutApp.Movement.Sprint.Phase != LabSprintPhase::Enter) && !runDecelerating};
+                                      (InOutApp.Movement.Sprint.Phase != LabSprintPhase::Enter)};
         kernel.StrideFootCount = 0U;
         for (const LabFootContact& foot : kernel.Feet)
         {
@@ -1517,10 +1511,8 @@ namespace Cbl::Demo::AnimationLab
             brakeNormal = kernel.HostConfig.MassKilograms * kernel.HostConfig.Gravity;
         }
         const double bodySpeed{std::sqrt((currentX * currentX) + (currentY * currentY))};
-        // 松 Shift 仍按方向键（收油回走路）只走伺服减速包络，不叠 μ_b；
-        // 急停/无输入才用腿部制动吃掉整份动能。
         const bool runBrake{InOutApp.Movement.Sprint.Active() || InOutApp.Movement.Sprint.BrakeWalk ||
-                            (InOutApp.Movement.Sprint.RunBraking && !InOutApp.Movement.HasMoveInput)};
+                            InOutApp.Movement.Sprint.RunBraking};
         // ===== 腿部制动通道（μ_b）=====
         // 主动推进只能沿“合速度误差”方向施加力，能吃掉旧动量的分量被地形牵引
         // （μ_k·N）与伺服速率同时限制。换向、相机转向刹车、急停保持段都需要**额外**
@@ -1587,14 +1579,6 @@ namespace Cbl::Demo::AnimationLab
                 channel.Impulse = Physics::ImpulseVector{impulse.X * share, impulse.Y * share, 0.0};
                 ++kernel.StepInput.ChannelImpulseCount;
             }
-        }
-        // 奔跑的急停保持段只走 μ_b 制动通道：主动通道再推/再刹会与 μ_b 共用摩擦锥，
-        // 实测合计 15 m/s²、slipFrac 50%，脚在地上搓；这段让腿“只制动不发力”。
-        // 走路反向（quick-stop）仍保留主动通道，否则 A→D 的先行制动会变慢。
-        if (InOutApp.Movement.Intent.Braking && InOutApp.Movement.Sprint.Active())
-        {
-            kernel.StepInput.BaseImpulse = Physics::ImpulseVector{0.0, 0.0, 0.0};
-            kernel.StepInput.ChannelImpulseCount = 0U;
         }
         kernel.StepInput.PowerBudgetWatts = kernel.PowerBudgetWatts;
 

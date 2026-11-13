@@ -1547,6 +1547,24 @@ namespace Cbl::Demo::AnimationLab
             {
                 walkReachTick = (static_cast<std::int32_t>(tick) - 1) - releaseStart;
             }
+            if (InOutApp.Settings.TraceMm)
+            {
+                std::printf("SPRINT_RELEASE_T t=%d speed=%.2f gaitSpeed=%.2f gaitTarget=%.2f sprint=%d phase=%.2f "
+                            "braking=%u runBrake=%.2f reqA=%.2f appA=%.2f prop=%.0f stance=%u clip=%s\n",
+                            static_cast<std::int32_t>(tick) - 1 - releaseStart,
+                            static_cast<double>(speedOf()),
+                            static_cast<double>(InOutApp.Movement.GaitSpeed),
+                            static_cast<double>(InOutApp.Movement.GaitTarget),
+                            InOutApp.Movement.Sprint.Active() ? 1 : 0,
+                            static_cast<double>(InOutApp.Movement.Sprint.PhaseSeconds),
+                            InOutApp.Movement.Intent.Braking ? 1U : 0U,
+                            static_cast<double>(InOutApp.Movement.Sprint.RunBrakeSeconds),
+                            static_cast<double>(InOutApp.Kernel.RequestedAccelMps2),
+                            static_cast<double>(InOutApp.Kernel.AppliedAccelMps2),
+                            static_cast<double>(InOutApp.Kernel.PropulsionForceNewtons),
+                            InOutApp.Kernel.StanceFootCount,
+                            clipOf().c_str());
+            }
         }
         std::printf("SPRINT_RELEASE walkClip=%d walkReach=%d speed=%.2f\n",
                     walkReleaseTick,
