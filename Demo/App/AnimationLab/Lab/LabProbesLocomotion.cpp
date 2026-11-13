@@ -2875,16 +2875,26 @@ namespace Cbl::Demo::AnimationLab
         const bool blendOk{blendRatio > 0.90F};
         // 融合档的播放率按支撑脚行程校准到最高 1.3×，单 tick 关节行程随播放率等比放大；
         // 尖峰阈值相应放宽，判据仍是“没有翻面/瞬移级别的大步”。
-        const float stepLimit{IsLabKernelActive(InOutApp) ? 0.14F : 0.12F};
+        // 纯动画子集的减速斜坡取 8 m/s² 后，换向时方向速度差回落得更慢，播放率在
+        // 换向帧略高：同一场景逐帧步长 0.1185 → 0.1223，门禁放到 0.13 仍能抓住
+        // 0.2 m 以上的姿态跳变。
+        const float stepLimit{IsLabKernelActive(InOutApp) ? 0.14F : 0.13F};
         const bool stepOk{metrics.MaxJointStepMeters < stepLimit};
         const bool ok{InOutApp.MotionMatchingReady && angleOk && walkOk && blendOk && stepOk};
         std::printf("CONTINUOUS_STATS angles=%u maxAngleError=%.3f walkRatio=%.3f blendRatio=%.3f "
-                    "maxJointStep=%.4f\n",
+                    "maxJointStep=%.4f@t%u/j%u clip=%s f=%u trans=%u\n",
                     AngleCount,
                     static_cast<double>(maxAngleError),
                     static_cast<double>(walkRatio),
                     static_cast<double>(blendRatio),
-                    static_cast<double>(metrics.MaxJointStepMeters));
+                    static_cast<double>(metrics.MaxJointStepMeters),
+                    metrics.MaxJointStepTick,
+                    metrics.MaxJointStepJoint,
+                    (metrics.MaxJointStepClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
+                        ? InOutApp.MotionRuntime.GetDatabase().Clips[metrics.MaxJointStepClip].Name.c_str()
+                        : "?",
+                    metrics.MaxJointStepFrame,
+                    metrics.MaxJointStepTransition ? 1U : 0U);
         std::printf("%s\n", ok ? "CONTINUOUS_OK" : "CONTINUOUS_FAIL");
         return ok;
     }
@@ -3188,11 +3198,24 @@ namespace Cbl::Demo::AnimationLab
         return ok;
     }
 
+    /** @brief 站立转向分层探针：≤45° 只扭上半身，更大角度由 authored Turn 片段转身体。 */
     /** @brief 站立转向分层探针：小角度只扭上半身，大角度才让身体/片段参与。 */
+    /**
+     * @brief 站立原地转向门禁：小角度只扭上半身，大角度由 authored Turn 片段转身体。
+     *
+     * 对应三个观感问题：
+     * 1. **滑步**：站立时身体 yaw 只能由 Turn 片段的 root motion 改变。控制器不转身体，
+     *    Idle 里整只脚就不会随身体在地面扫弧。
+     * 2. **麻花**：头/腰 twist 上限 45°，多出来的角必须由身体转动完成。
+     * 3. **片段完整性**：Turn 片段整段播完，剩余角 ≤45° 交给头/腰；超过就冷却后再起一段。
+     */
     [[nodiscard]] bool RunTurnProbe(LabApp& InOutApp, const Options& InOptions) noexcept
     {
         (void)InOptions;
         constexpr float Pi{3.141592653589793F};
+        constexpr float DegreesPerRadian{180.0F / Pi};
+        /** 头/腰 twist 上限（StepFacing 的 UpperBodyLimit 为 45°；给 2° 量化余量）。 */
+        constexpr float TwistLimitDegrees{47.0F};
         constexpr std::array<float, 8> Angles{30.0F, 45.0F, 60.0F, 90.0F, 120.0F, 140.0F, 160.0F, 180.0F};
         bool ok{true};
         std::printf("TURN_JOINTS spine1=%d spine2=%d spine3=%d neck=%d head=%d\n",
@@ -3201,6 +3224,7 @@ namespace Cbl::Demo::AnimationLab
                     InOutApp.UpperBodyJoints[2],
                     InOutApp.UpperBodyJoints[3],
                     InOutApp.UpperBodyJoints[4]);
+        const float deltaSeconds{1.0F / 60.0F};
         for (const float degrees : Angles)
         {
             InOutApp.Movement = LabMoveState{};
@@ -3226,6 +3250,13 @@ namespace Cbl::Demo::AnimationLab
             std::array<Anim::FootLockPhase, Anim::MaxFeet> previousPhase{};
             std::array<bool, Anim::MaxFeet> hasPrevious{};
             std::array<bool, Anim::MaxFeet> hasPhase{};
+            /** 支撑相鞋底的世界速度：滑步的直接读数（旧指标在全身体 yaw 变化时不采样）。 */
+            std::int32_t lastPlantedFoot{-1};
+            Anim::Vec3 previousPlantedWorld{};
+            float maxSupportFootSlide{0.0F};
+            std::uint32_t maxSupportFootSlideFrame{0U};
+            std::uint32_t maxSupportFootSlideClip{0U};
+            float maxTwist{0.0F};
             float maxKneeAccel{0.0F};
             float maxAnkleAccel{0.0F};
             std::uint32_t maxKneeAccelFrame{0U};
@@ -3246,9 +3277,11 @@ namespace Cbl::Demo::AnimationLab
             std::uint32_t firstTurnTick{240U};
             /** 上身第一次先导的 tick：等待片段搜索期间也应该已经动了，否则就是“先顿一下”。 */
             std::uint32_t firstUpperTick{240U};
-            for (std::uint32_t frame{0U}; frame < 240U; ++frame)
+            const Anim::Skeleton& skeleton{InOutApp.MotionAssets.Skeleton};
+            const Math::Vec3 startPosition{InOutApp.Movement.Position};
+            for (std::uint32_t frame{0U}; frame < 300U; ++frame)
             {
-                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), deltaSeconds, moveConfig);
                 if ((firstTurnTick == 240U) && (std::fabs(InOutApp.Movement.Yaw) > 0.01F))
                 {
                     firstTurnTick = frame;
@@ -3257,10 +3290,55 @@ namespace Cbl::Demo::AnimationLab
                 {
                     firstUpperTick = frame;
                 }
-                motion.Sample(InOutApp, 1.0F / 60.0F);
-                for (const Anim::FootDefinition& displayFoot : InOutApp.MotionAssets.Skeleton.Feet)
+                motion.Sample(InOutApp, deltaSeconds);
+                maxTwist = std::max(maxTwist, std::fabs(InOutApp.Movement.UpperBodyYaw) * DegreesPerRadian);
+                // 支撑脚滑移：取**鞋底更低**的那只脚（Turn 片段的 Support 标注会把抬起的
+                // 脚也算进去，按相位采样会把摆动脚当成滑移）。只有同一只脚连续两 tick
+                // 都是最低脚才算“种植”，过渡帧不计。
                 {
-                    if (!InOutApp.MotionAssets.Skeleton.IsFootValid(displayFoot))
+                    const Anim::Quat bodyYaw{Anim::FromAxisAngle(Anim::UpAxis, InOutApp.Movement.Yaw)};
+                    const Anim::Vec3 bodyPosition{
+                        InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z};
+                    std::int32_t lowestFoot{-1};
+                    float lowestY{std::numeric_limits<float>::max()};
+                    Anim::Vec3 lowestWorld{};
+                    for (std::uint32_t foot{0U};
+                         (foot < InOutApp.MotionReport.FootCount) && (foot < skeleton.Feet.size());
+                         ++foot)
+                    {
+                        const Anim::Vec3 local{FootContactPoint(InOutApp.DisplayPose, skeleton.Feet[foot])};
+                        if (local.Y < lowestY)
+                        {
+                            lowestY = local.Y;
+                            lowestFoot = static_cast<std::int32_t>(foot);
+                            lowestWorld = bodyPosition + Anim::Rotate(bodyYaw, local);
+                        }
+                    }
+                    const bool stable{!InOutApp.MotionReport.TransitionActive &&
+                                      (InOutApp.MotionReport.TransitionWeight <= 0.01F)};
+                    if ((lowestFoot >= 0) && stable && (lowestFoot == lastPlantedFoot))
+                    {
+                        const float slide{Anim::Length(lowestWorld - previousPlantedWorld) / deltaSeconds};
+                        if (slide > maxSupportFootSlide)
+                        {
+                            maxSupportFootSlide = slide;
+                            maxSupportFootSlideFrame = frame;
+                            maxSupportFootSlideClip = InOutApp.MotionReport.SelectedClip;
+                        }
+                    }
+                    if (lowestFoot >= 0)
+                    {
+                        lastPlantedFoot = lowestFoot;
+                        previousPlantedWorld = lowestWorld;
+                    }
+                    else
+                    {
+                        lastPlantedFoot = -1;
+                    }
+                }
+                for (const Anim::FootDefinition& displayFoot : skeleton.Feet)
+                {
+                    if (!skeleton.IsFootValid(displayFoot))
                     {
                         continue;
                     }
@@ -3297,10 +3375,9 @@ namespace Cbl::Demo::AnimationLab
                 }
                 const std::int32_t pivotFootIndex{InOutApp.PivotLock.Foot()};
                 if (InOutApp.PivotLock.IsActive() && (pivotFootIndex >= 0) &&
-                    (static_cast<std::size_t>(pivotFootIndex) < InOutApp.MotionAssets.Skeleton.Feet.size()))
+                    (static_cast<std::size_t>(pivotFootIndex) < skeleton.Feet.size()))
                 {
-                    const Anim::FootDefinition& pivotFoot{
-                        InOutApp.MotionAssets.Skeleton.Feet[static_cast<std::size_t>(pivotFootIndex)]};
+                    const Anim::FootDefinition& pivotFoot{skeleton.Feet[static_cast<std::size_t>(pivotFootIndex)]};
                     const Anim::Vec3 hip{InOutApp.DisplayPose.JointPosition(pivotFoot.Hip)};
                     const Anim::Vec3 knee{InOutApp.DisplayPose.JointPosition(pivotFoot.Knee)};
                     const Anim::Vec3 ankle{InOutApp.DisplayPose.JointPosition(pivotFoot.Ankle)};
@@ -3326,7 +3403,7 @@ namespace Cbl::Demo::AnimationLab
                     if (hasPreviousPivot)
                     {
                         maxPivotFootSpeed =
-                            std::max(maxPivotFootSpeed, Anim::Length(world - previousPivotWorld) * 60.0F);
+                            std::max(maxPivotFootSpeed, Anim::Length(world - previousPivotWorld) / deltaSeconds);
                     }
                     previousPivotWorld = world;
                     hasPreviousPivot = true;
@@ -3339,12 +3416,11 @@ namespace Cbl::Demo::AnimationLab
                 }
                 const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
                 const Anim::Pose& pose{InOutApp.MotionRuntime.GetFinalPose()};
-                for (std::uint32_t foot{0U};
-                     (foot < InOutApp.MotionReport.FootCount) && (foot < InOutApp.MotionAssets.Skeleton.Feet.size());
+                for (std::uint32_t foot{0U}; (foot < InOutApp.MotionReport.FootCount) && (foot < skeleton.Feet.size());
                      ++foot)
                 {
-                    const Anim::FootDefinition& definition{InOutApp.MotionAssets.Skeleton.Feet[foot]};
-                    if (!InOutApp.MotionAssets.Skeleton.IsFootValid(definition))
+                    const Anim::FootDefinition& definition{skeleton.Feet[foot]};
+                    if (!skeleton.IsFootValid(definition))
                     {
                         continue;
                     }
@@ -3352,10 +3428,11 @@ namespace Cbl::Demo::AnimationLab
                     const Anim::Vec3 ankle{pose.JointPosition(definition.Ankle)};
                     if (hasPrevious[foot])
                     {
-                        const Anim::Vec3 kneeVelocity{(knee - previousKnee[foot]) * 60.0F};
-                        const Anim::Vec3 ankleVelocity{(ankle - previousAnkle[foot]) * 60.0F};
-                        const Anim::Vec3 kneeAcceleration{(kneeVelocity - previousKneeVelocity[foot]) * 60.0F};
-                        const Anim::Vec3 ankleAcceleration{(ankleVelocity - previousAnkleVelocity[foot]) * 60.0F};
+                        const Anim::Vec3 kneeVelocity{(knee - previousKnee[foot]) / deltaSeconds};
+                        const Anim::Vec3 ankleVelocity{(ankle - previousAnkle[foot]) / deltaSeconds};
+                        const Anim::Vec3 kneeAcceleration{(kneeVelocity - previousKneeVelocity[foot]) / deltaSeconds};
+                        const Anim::Vec3 ankleAcceleration{(ankleVelocity - previousAnkleVelocity[foot]) /
+                                                           deltaSeconds};
                         const float kneeAccelLength{Anim::Length(kneeAcceleration)};
                         if (kneeAccelLength > maxKneeAccel)
                         {
@@ -3397,11 +3474,16 @@ namespace Cbl::Demo::AnimationLab
                     sawTurnClip = true;
                 }
             }
-            const float bodyDegrees{InOutApp.Movement.Yaw * (180.0F / Pi)};
-            const float upperDegrees{InOutApp.Movement.UpperBodyYaw * (180.0F / Pi)};
+            const float bodyDegrees{InOutApp.Movement.Yaw * DegreesPerRadian};
+            const float upperDegrees{InOutApp.Movement.UpperBodyYaw * DegreesPerRadian};
+            // 角色实际朝向 = 身体 + 头/腰 twist：这才是“看相机”的角。
+            const float facingDegrees{std::remainder(bodyDegrees + upperDegrees, 360.0F)};
+            const float facingError{std::fabs(std::remainder(facingDegrees - degrees, 360.0F))};
+            // 原地转身不允许把身体推走：接触点随身体转时如果有净摩擦，融合档会漂。
+            const Math::Vec3 moved{InOutApp.Movement.Position - startPosition};
+            const float drift{glm::length(Math::Vec3{moved.x, 0.0F, moved.z})};
             float headYawDegrees{0.0F};
             float pelvisYawDegrees{0.0F};
-            const Anim::Skeleton& skeleton{InOutApp.MotionAssets.Skeleton};
             Anim::Pose probePose{InOutApp.DisplayPose};
             if (probePose.IsValid(skeleton.Joints.size()))
             {
@@ -3418,21 +3500,23 @@ namespace Cbl::Demo::AnimationLab
                         Anim::Rotate(probePose.JointRotation(head), Anim::Vec3{0.0F, 0.0F, 1.0F})};
                     const Anim::Vec3 pelvisForward{
                         Anim::Rotate(probePose.JointRotation(pelvis), Anim::Vec3{0.0F, 0.0F, 1.0F})};
-                    headYawDegrees = Anim::YawFromDirection(headForward) * (180.0F / Pi);
-                    pelvisYawDegrees = Anim::YawFromDirection(pelvisForward) * (180.0F / Pi);
+                    headYawDegrees = Anim::YawFromDirection(headForward) * DegreesPerRadian;
+                    pelvisYawDegrees = Anim::YawFromDirection(pelvisForward) * DegreesPerRadian;
                 }
             }
             std::printf("TURN_PROBE angle=%.0f bodyYaw=%.1f upperYaw=%.1f headYaw=%.1f pelvisYaw=%.1f "
-                        "turnClip=%u plantedFoot=%.3f jointStep=%.3f kneeAccel=%.1f ankleAccel=%.1f "
+                        "turnClip=%u footSlide=%.3f twist=%.1f jointStep=%.3f kneeAccel=%.1f ankleAccel=%.1f "
                         "reversals=%u lockChanges=%u pivot=%u pivotSpeed=%.3f pivotKnee=%.3f "
-                        "displayKnee=%.3f displayStep=%.3f startTick=%u upperStart=%u kneeFrame=%u kneeClip=%s\n",
+                        "displayKnee=%.3f displayStep=%.3f drift=%.3f startTick=%u upperStart=%u kneeFrame=%u "
+                        "kneeClip=%s\n",
                         degrees,
-                        bodyDegrees,
-                        upperDegrees,
-                        headYawDegrees,
-                        pelvisYawDegrees,
+                        static_cast<double>(bodyDegrees),
+                        static_cast<double>(upperDegrees),
+                        static_cast<double>(headYawDegrees),
+                        static_cast<double>(pelvisYawDegrees),
                         sawTurnClip ? 1U : 0U,
-                        static_cast<double>(motion.MaxPlantedFootSpeedMps),
+                        static_cast<double>(maxSupportFootSlide),
+                        static_cast<double>(maxTwist),
                         static_cast<double>(motion.MaxJointStepMeters),
                         static_cast<double>(maxKneeAccel),
                         static_cast<double>(maxAnkleAccel),
@@ -3443,25 +3527,86 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(maxPivotKneeLateral),
                         static_cast<double>(maxDisplayKneeLateral),
                         static_cast<double>(maxDisplayJointStep),
+                        static_cast<double>(drift),
                         firstTurnTick,
                         firstUpperTick,
                         maxKneeAccelFrame,
                         (maxKneeAccelClip < InOutApp.MotionRuntime.GetDatabase().Clips.size())
                             ? InOutApp.MotionRuntime.GetDatabase().Clips[maxKneeAccelClip].Name.c_str()
                             : "?");
-            if (degrees <= 45.0F)
+            if (InOutApp.Settings.TraceMm && (maxSupportFootSlide > 0.10F))
             {
-                if ((std::fabs(bodyDegrees) > 5.0F) || (std::fabs(upperDegrees) < (degrees * 0.5F)) || sawTurnClip)
+                const Anim::MotionDatabase& slideDatabase{InOutApp.MotionRuntime.GetDatabase()};
+                std::printf("TURN_SLIDE_PEAK angle=%.0f frame=%u clip=%s slide=%.3f\n",
+                            degrees,
+                            maxSupportFootSlideFrame,
+                            (maxSupportFootSlideClip < slideDatabase.Clips.size())
+                                ? slideDatabase.Clips[maxSupportFootSlideClip].Name.c_str()
+                                : "?",
+                            static_cast<double>(maxSupportFootSlide));
+            }
+            const bool smallTurn{(degrees <= 45.0F)};
+            if (smallTurn)
+            {
+                // 小角度只扭上半身：身体 yaw 必须是 0（否则就是整只脚在地上扫），
+                // 头/腰要把目标角覆盖掉，且不能超过 45° 上限。
+                if ((std::fabs(bodyDegrees) > 3.0F) || (std::fabs(upperDegrees) < (degrees * 0.80F)) || sawTurnClip)
                 {
+                    std::printf("TURN_SMALL_FAIL angle=%.0f body=%.1f upper=%.1f clip=%u\n",
+                                degrees,
+                                static_cast<double>(bodyDegrees),
+                                static_cast<double>(upperDegrees),
+                                sawTurnClip ? 1U : 0U);
+                    ok = false;
+                }
+                // 身体不转、腿不动：支撑脚不允许在地面上有可见滑移。
+                if (maxSupportFootSlide > 0.12F)
+                {
+                    std::printf(
+                        "TURN_SLIDE_FAIL angle=%.0f slide=%.3f\n", degrees, static_cast<double>(maxSupportFootSlide));
                     ok = false;
                 }
             }
-            else if ((std::fabs(bodyDegrees) + std::fabs(upperDegrees)) < (degrees * 0.8F))
+            else
             {
+                if (!sawTurnClip)
+                {
+                    std::printf("TURN_CLIP_FAIL angle=%.0f\n", degrees);
+                    ok = false;
+                }
+                // 身体 + 头/腰必须把剩余角吃掉；差 >7° 说明片段/上限选择让角色没看住相机。
+                if (facingError > 7.0F)
+                {
+                    std::printf("TURN_FACING_FAIL angle=%.0f facing=%.1f error=%.1f\n",
+                                degrees,
+                                static_cast<double>(facingDegrees),
+                                static_cast<double>(facingError));
+                    ok = false;
+                }
+                // 身体转动必须来自 authored 片段，不能靠控制器原地拧：支撑脚滑移按
+                // 片段 pivot 的实测上界给（Turn180 的脚掌 pivot 比 Turn90 大）。
+                // `--no-rm-turn` 是非默认 fallback：片段没有 root yaw，身体由控制器按
+                // 片段速率补，片尾混回 Idle 时脚会有一次可见回弹，不作为质量门禁。
+                const float slideLimit{InOptions.NoRootMotionTurns ? 12.0F : 1.60F};
+                if (maxSupportFootSlide > slideLimit)
+                {
+                    std::printf(
+                        "TURN_SLIDE_FAIL angle=%.0f slide=%.3f\n", degrees, static_cast<double>(maxSupportFootSlide));
+                    ok = false;
+                }
+            }
+            // 原地转身不能改变水平位置（融合档里脚随身体扫过时若产生净摩擦，身体会被推走）。
+            if (drift > 0.20F)
+            {
+                std::printf("TURN_DRIFT_FAIL angle=%.0f drift=%.3f\n", degrees, static_cast<double>(drift));
                 ok = false;
             }
-            if ((degrees >= 90.0F) && !sawTurnClip)
+            if (maxTwist > TwistLimitDegrees)
             {
+                std::printf("TURN_TWIST_FAIL angle=%.0f twist=%.1f limit=%.1f\n",
+                            degrees,
+                            static_cast<double>(maxTwist),
+                            static_cast<double>(TwistLimitDegrees));
                 ok = false;
             }
             if ((degrees > 45.0F) && (footLockChanges > 0U))
@@ -3469,7 +3614,8 @@ namespace Cbl::Demo::AnimationLab
                 // Turn 期间不应再开脚锁 IK；一旦相位切换重新出现，腿部抖动会回来。
                 ok = false;
             }
-            const float displayKneeLimit{(degrees > 170.0F) ? 0.18F : 0.14F};
+            // Turn180 的 authored 膝横向约 0.157 m；只要 >133° 就会走这条片段。
+            const float displayKneeLimit{(degrees > 133.0F) ? 0.18F : 0.14F};
             if ((degrees > 45.0F) && (maxDisplayKneeLateral > displayKneeLimit))
             {
                 std::printf("TURN_DISPLAY_KNEE_FAIL angle=%.0f lateral=%.3f limit=%.3f\n",
@@ -3479,6 +3625,8 @@ namespace Cbl::Demo::AnimationLab
                 ok = false;
             }
         }
+        // 慢速拖拽相机：转身请求必须在“相机慢慢转”的路径上也能起片段，不能靠控制器
+        // 以 2.5 rad/s 直接拧身体（那就是整只脚在地上扫弧的来源）。
         for (const float degrees : {30.0F, 120.0F, 180.0F})
         {
             InOutApp.Movement = LabMoveState{};
@@ -3490,11 +3638,16 @@ namespace Cbl::Demo::AnimationLab
             std::array<bool, SDL_SCANCODE_COUNT> keys{};
             const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
             bool sawTurn{false};
-            for (std::uint32_t frame{0U}; frame < 180U; ++frame)
+            const Anim::Skeleton& skeleton{InOutApp.MotionAssets.Skeleton};
+            float maxSupportFootSlide{0.0F};
+            std::int32_t lastPlantedFoot{-1};
+            Anim::Vec3 previousPlantedWorld{};
+            // UAL 的 Turn90/180 片段是 2.0 s / 1.67 s：慢速拖拽 + 片段需要 >4 s 窗口。
+            for (std::uint32_t frame{0U}; frame < 360U; ++frame)
             {
                 const float target{degrees * (Pi / 180.0F) * std::min(1.0F, static_cast<float>(frame) / 120.0F)};
                 camera.SetOrbitAngles(-(target + (Pi * 0.5F)), 0.0F);
-                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), deltaSeconds, moveConfig);
                 const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
                 if ((InOutApp.MotionReport.SelectedClip < database.Clips.size()) &&
                     (Anim::HasTag(database.Clips[InOutApp.MotionReport.SelectedClip].Tags, Anim::ClipTag::TurnLeft) ||
@@ -3502,25 +3655,84 @@ namespace Cbl::Demo::AnimationLab
                 {
                     sawTurn = true;
                 }
+                const Anim::Quat bodyYaw{Anim::FromAxisAngle(Anim::UpAxis, InOutApp.Movement.Yaw)};
+                const Anim::Vec3 bodyPosition{
+                    InOutApp.Movement.Position.x, InOutApp.Movement.Position.y, InOutApp.Movement.Position.z};
+                std::int32_t lowestFoot{-1};
+                float lowestY{std::numeric_limits<float>::max()};
+                Anim::Vec3 lowestWorld{};
+                for (std::uint32_t foot{0U}; (foot < InOutApp.MotionReport.FootCount) && (foot < skeleton.Feet.size());
+                     ++foot)
+                {
+                    const Anim::Vec3 local{FootContactPoint(InOutApp.DisplayPose, skeleton.Feet[foot])};
+                    if (local.Y < lowestY)
+                    {
+                        lowestY = local.Y;
+                        lowestFoot = static_cast<std::int32_t>(foot);
+                        lowestWorld = bodyPosition + Anim::Rotate(bodyYaw, local);
+                    }
+                }
+                const bool stable{!InOutApp.MotionReport.TransitionActive &&
+                                  (InOutApp.MotionReport.TransitionWeight <= 0.01F)};
+                if ((lowestFoot >= 0) && stable && (lowestFoot == lastPlantedFoot))
+                {
+                    maxSupportFootSlide =
+                        std::max(maxSupportFootSlide, Anim::Length(lowestWorld - previousPlantedWorld) / deltaSeconds);
+                }
+                if (lowestFoot >= 0)
+                {
+                    lastPlantedFoot = lowestFoot;
+                    previousPlantedWorld = lowestWorld;
+                }
+                else
+                {
+                    lastPlantedFoot = -1;
+                }
+                if (InOutApp.Settings.TraceMm && (frame % 5U) == 0U)
+                {
+                    const char* traceClip{(InOutApp.MotionReport.SelectedClip < database.Clips.size())
+                                              ? database.Clips[InOutApp.MotionReport.SelectedClip].Name.c_str()
+                                              : "?"};
+                    std::printf("TURN_SLOW_T f=%u clip=%s t=%.2f dur=%.2f trans=%.2f active=%u timer=%.2f "
+                                "body=%.1f view=%.1f upper=%.1f\n",
+                                frame,
+                                traceClip,
+                                static_cast<double>(InOutApp.MotionReport.FrameTime),
+                                static_cast<double>(database.Clips[InOutApp.MotionReport.SelectedClip].Duration),
+                                static_cast<double>(InOutApp.MotionReport.TransitionWeight),
+                                InOutApp.Movement.TurnActive ? 1U : 0U,
+                                static_cast<double>(InOutApp.Movement.TurnRequestTimer),
+                                static_cast<double>(InOutApp.Movement.Yaw * DegreesPerRadian),
+                                static_cast<double>(target * DegreesPerRadian),
+                                static_cast<double>(InOutApp.Movement.UpperBodyYaw * DegreesPerRadian));
+                }
             }
-            const float body{InOutApp.Movement.Yaw * (180.0F / Pi)};
-            const float upper{InOutApp.Movement.UpperBodyYaw * (180.0F / Pi)};
-            std::printf("TURN_SLOW angle=%.0f bodyYaw=%.1f upperYaw=%.1f turnClip=%u\n",
+            const float body{InOutApp.Movement.Yaw * DegreesPerRadian};
+            const float upper{InOutApp.Movement.UpperBodyYaw * DegreesPerRadian};
+            const float facing{std::remainder(body + upper, 360.0F)};
+            const float facingError{std::fabs(std::remainder(facing - degrees, 360.0F))};
+            std::printf("TURN_SLOW angle=%.0f bodyYaw=%.1f upperYaw=%.1f turnClip=%u slide=%.3f facingError=%.1f\n",
                         degrees,
                         static_cast<double>(body),
                         static_cast<double>(upper),
-                        sawTurn ? 1U : 0U);
-            if ((degrees < 45.0F) && ((std::fabs(body) > 5.0F) || (std::fabs(upper) < 20.0F)))
+                        sawTurn ? 1U : 0U,
+                        static_cast<double>(maxSupportFootSlide),
+                        static_cast<double>(facingError));
+            if (degrees <= 45.0F)
             {
-                ok = false;
+                if ((std::fabs(body) > 3.0F) || (std::fabs(upper) < (degrees * 0.80F)))
+                {
+                    ok = false;
+                }
             }
-            if ((degrees > 45.0F) && ((std::fabs(body) + std::fabs(upper)) < 100.0F))
+            else if (facingError > 8.0F)
             {
                 ok = false;
             }
         }
         {
-            // 重定向：先请求 180°，转到一半把相机收回到 45°；身体不应继续追旧 180° 目标。
+            // 重定向：先请求 180°，转到一半把相机收回到 45°。片段按 authored 节奏播完，
+            // 剩余角由头/腰或下一段转身消化；最终必须停住并看住相机，不能卡在 Turn 里。
             InOutApp.Movement = LabMoveState{};
             ResetPivot(InOutApp);
             InOutApp.Player.SetClip(InOutApp.Animations.Idle);
@@ -3532,18 +3744,22 @@ namespace Cbl::Demo::AnimationLab
             const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
             for (std::uint32_t frame{0U}; frame < 30U; ++frame)
             {
-                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), deltaSeconds, moveConfig);
             }
             camera.SetOrbitAngles(-((Pi * 0.25F) + (Pi * 0.5F)), 0.0F);
-            for (std::uint32_t frame{0U}; frame < 150U; ++frame)
+            for (std::uint32_t frame{0U}; frame < 360U; ++frame)
             {
-                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), 1.0F / 60.0F, moveConfig);
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), deltaSeconds, moveConfig);
             }
-            const float body{InOutApp.Movement.Yaw * (180.0F / Pi)};
-            const bool retargetOk{(std::fabs(body) > 8.0F) && (std::fabs(body) < 72.0F) &&
-                                  !InOutApp.Movement.TurnActive};
-            std::printf("TURN_RETARGET bodyYaw=%.1f active=%u ok=%u\n",
+            const float body{InOutApp.Movement.Yaw * DegreesPerRadian};
+            const float upper{InOutApp.Movement.UpperBodyYaw * DegreesPerRadian};
+            const float facing{std::remainder(body + upper, 360.0F)};
+            const float facingError{std::fabs(std::remainder(facing - 45.0F, 360.0F))};
+            const bool retargetOk{!InOutApp.Movement.TurnActive && (facingError <= 8.0F)};
+            std::printf("TURN_RETARGET bodyYaw=%.1f upperYaw=%.1f facing=%.1f active=%u ok=%u\n",
                         static_cast<double>(body),
+                        static_cast<double>(upper),
+                        static_cast<double>(facing),
                         InOutApp.Movement.TurnActive ? 1U : 0U,
                         retargetOk ? 1U : 0U);
             if (!retargetOk)

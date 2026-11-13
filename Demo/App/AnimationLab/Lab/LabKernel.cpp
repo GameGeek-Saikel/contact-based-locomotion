@@ -960,7 +960,6 @@ namespace Cbl::Demo::AnimationLab
                                float InDeltaSeconds,
                                const LabMoveConfig& InConfig) noexcept
     {
-        (void)InCollision;
         LabKernelState& kernel{InOutApp.Kernel};
         if (!kernel.Ready || !kernel.Active)
         {
@@ -1592,6 +1591,27 @@ namespace Cbl::Demo::AnimationLab
         kernel.ContactCount = result.ContactCount;
         kernel.ShapeSweepCount = result.ShapeSweepCount;
         kernel.ActiveTorqueZ = result.ActiveTorque.Z;
+
+        // 地面投影（规范 §9.4 / StateOps::SetVelocity 的用途注释）：本宿主的胶囊是包含层
+        // 形状，脚步腾空时没有任何接触点承担体重。重力会在奔跑腾空相把竖直速度累计到
+        // −4 m/s（位置由包含层压住，速度没有出口）；落地首帧的被动通道把这份入射动量
+        // 当成法向冲量吸收，摩擦锥 μ·J_n 随同一份冲量放大，一帧就能吃掉 3–4 m/s 水平
+        // 动量——这正是“奔跑转行走/停止一帧刹死、而继续奔跑却要缓冲”的非物理来源
+        // （实测单帧减速 185 m/s²）。胶囊贴地时竖直速度由位置层吸收，不进入接触账本；
+        // 真正离地（下台阶/坠落）时保留重力，落地冲击仍按入射动量吸收。
+        {
+            const Math::Vec3 steppedOrigin{StateToModelOrigin(kernel, kernel.Character.State)};
+            const Scene::SurfaceHit ground{
+                InCollision.RaycastDown(Math::Vec3{steppedOrigin.x, steppedOrigin.y + 1.0F, steppedOrigin.z}, 3.0F)};
+            const Physics::VelocityVector postStep{Physics::GetVelocity(kernel.Character.State)};
+            if (ground.HasHit && (steppedOrigin.y <= (ground.Point.y + 0.02F)) && (postStep.Z < 0.0))
+            {
+                kernel.Character.State =
+                    Physics::SetVelocity(kernel.Character.State, Physics::VelocityVector{postStep.X, postStep.Y, 0.0});
+                kernel.Character.Working.VelocityZ = 0.0;
+                kernel.Character.Working.VelocityResidualZ = 0.0;
+            }
+        }
 
         // ===== 零脚滑：运动循环的步幅速度权威 =====
         // 方向层已把目标方向限速到 a_turn/v；把身体水平速度直接写成支撑脚步幅后，

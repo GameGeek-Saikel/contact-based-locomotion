@@ -486,6 +486,15 @@ namespace Cbl::Demo::AnimationLab
         {
             OutQuery.Flags |= Anim::MotionQueryFlagLocomotion;
         }
+        // 制动步态：奔跑减速期间临时播 Walk。Jog 的支撑相只占 12–14%，腾空段没有
+        // 任何接触点能按 μ_b·N 制动，5.5 m/s 的动量只能靠惯性滑；Walk 的 55–70%
+        // 才有足够的接触预算。只在这段查询里改候选，不切冲刺状态机——保持段结束
+        // 后仍按原阶段回到 Jog。
+        if (InApp.Movement.Sprint.BrakeWalk)
+        {
+            OutQuery.Flags &= ~(Anim::MotionQueryFlagRun | Anim::MotionQueryFlagLockSelection);
+            OutQuery.Flags |= Anim::MotionQueryFlagLocomotion;
+        }
         // 冲刺的候选标签、one-shot 起点窗口与选择锁全部由宿主给出；运行时不再
         // 内置 Sprint 阶段规则。
         ApplySprintQueryTags(InApp.Sprint, sprint, OutQuery);
@@ -524,7 +533,10 @@ namespace Cbl::Demo::AnimationLab
                                     ? InApp.Movement.TurnRequestPeakYaw
                                     : InApp.Movement.TurnRequestYaw};
             OutQuery.Flags |= (turnYaw > 0.0F) ? Anim::MotionQueryFlagTurnLeft : Anim::MotionQueryFlagTurnRight;
-            if (std::fabs(turnYaw) > 1.75F)
+            // 选“终点角最接近请求”的片段：Turn90 的 root 约 92°、Turn180 约 172°，
+            // 分界取 133°（两侧剩余角都在 45° 头/腰上限内）。旧阈值 170° 会让
+            // 140°/160° 都播 Turn90，剩余 48°/68° 只能压给脊柱——那就是“麻花”。
+            if (std::fabs(turnYaw) > 2.3213F)
             {
                 OutQuery.Flags |= Anim::MotionQueryFlagTurn180;
             }
@@ -750,9 +762,18 @@ namespace Cbl::Demo::AnimationLab
                    InConfig.MovingTurnUpperBodyLeadRad);
         if (wasTurnActive != InOutApp.Movement.TurnActive)
         {
-            // 新请求立即强制搜索，避免“先停 0.25 s 再突然开始转”；重定向取消时
-            // 也立即搜索，尽快切回 Idle/Walk。
-            InOutApp.MotionRuntime.RequestSearch();
+            // 新请求立即取消过渡并强制搜索：Idle 的周期性帧切换（350 ms inertialization）
+            // 会把 0.25 s 的 Turn 请求窗口整段挡住，转身片段永远等不到搜索机会。
+            // 结束请求时只请求搜索、**不**取消过渡：非 RM fallback 的片尾收势要靠
+            // inertialization 混回 Idle，硬切会把脚从最后一步直接弹回站姿。
+            if (InOutApp.Movement.TurnActive)
+            {
+                InOutApp.MotionRuntime.CancelTransition();
+            }
+            else
+            {
+                InOutApp.MotionRuntime.RequestSearch();
+            }
         }
         const bool timedTiming{InOutApp.Settings.TraceTiming};
         std::chrono::steady_clock::time_point phaseStart{std::chrono::steady_clock::now()};
@@ -888,11 +909,13 @@ namespace Cbl::Demo::AnimationLab
             const Anim::MotionDatabase& traceDatabase{InOutApp.MotionRuntime.GetDatabase()};
             const std::uint32_t clip{InOutApp.MotionReport.SelectedClip};
             const char* clipName{(clip < traceDatabase.Clips.size()) ? traceDatabase.Clips[clip].Name.c_str() : "?"};
-            std::printf("MM t=%llu clip=%s frame=%u cost=%.4f current=%.4f eval=%u us=%.1f trans=%.2f "
+            std::printf("MM t=%llu clip=%s frame=%u pb=%.2f ts=%.2f cost=%.4f current=%.4f eval=%u us=%.1f trans=%.2f "
                         "f0=%u/%u/%u f1=%u/%u/%u quality=0x%x authority=%u/%u c=0x%x rbYaw=%.3f ba=%.2f\n",
                         static_cast<unsigned long long>(InOutApp.Tick),
                         clipName,
                         InOutApp.MotionReport.SelectedFrame,
+                        static_cast<double>(InOutApp.MotionReport.PlaybackScale),
+                        static_cast<double>(InOutApp.MotionQuery.TimeScale),
                         static_cast<double>(InOutApp.MotionReport.Cost),
                         static_cast<double>(InOutApp.MotionReport.CurrentCost),
                         InOutApp.MotionReport.EvaluatedFrames,
@@ -942,53 +965,40 @@ namespace Cbl::Demo::AnimationLab
             const Anim::ClipInfo& selected{database.Clips[InOutApp.MotionReport.SelectedClip]};
             selectedTurnClip = Anim::HasTag(selected.Tags, Anim::ClipTag::TurnLeft) ||
                                Anim::HasTag(selected.Tags, Anim::ClipTag::TurnRight);
-            if ((selected.RootPolicy == Anim::RootMotionPolicy::Extract) &&
-                (Anim::HasTag(selected.Tags, Anim::ClipTag::TurnLeft) ||
-                 Anim::HasTag(selected.Tags, Anim::ClipTag::TurnRight)))
+            if (selectedTurnClip && (selected.RootPolicy == Anim::RootMotionPolicy::Extract))
             {
                 // RM Turn：pose 已剥离 root yaw，这里把 root yaw 加回角色。
-                // 直接应用是为了让模型和 Turn 片段的步态保持同一节奏；
-                // 之前按 crossfade 权重延迟应用会让腿先进入 Turn、身体还没转，反而更明显。
-                InOutApp.Movement.Yaw =
-                    std::remainder(InOutApp.Movement.Yaw + InOutApp.MotionReport.RootDeltaYaw, 6.2831853F);
-                InOutApp.Movement.YawRate = 0.0F;
+                // 转身期间身体角度只能沿本次转向继续走：片段的过渡/收势如果给出反向
+                // 的 root delta，直接丢弃，避免身体瞬间往回甩（“转角瞬间回来”）。
+                float turnDeltaYaw{InOutApp.MotionReport.RootDeltaYaw};
                 if (InOutApp.Movement.TurnActive)
                 {
-                    const float targetYaw{
-                        std::remainder(InOutApp.Movement.TurnStartYaw + InOutApp.Movement.TurnRequestYaw, 6.2831853F)};
-                    const float remaining{std::remainder(targetYaw - InOutApp.Movement.Yaw, 6.2831853F)};
-                    const bool reached{(std::fabs(remaining) <= 0.035F)};
-                    const bool clipEnded{InOutApp.MotionReport.FrameTime >= (selected.Duration - 1.0e-3F)};
-                    if (reached || clipEnded)
+                    const float turnDirection{(InOutApp.Movement.TurnRequestYaw >= 0.0F) ? 1.0F : -1.0F};
+                    if ((turnDirection * turnDeltaYaw) < 0.0F)
                     {
-                        const Math::Vec3 view{InCamera.GetForwardDirection()};
-                        const float viewYaw{std::atan2(view.x, view.z)};
-                        const float remainingCamera{std::remainder(viewYaw - InOutApp.Movement.Yaw, 6.2831853F)};
-                        if (reached && !clipEnded && (std::fabs(remainingCamera) > 0.35F))
-                        {
-                            // 120°/140°/160° 的第一段 Turn90 到 90° 后立即接下一段，
-                            // 不回到 Idle、也不吃 0.2 s cooldown；否则身体会停一下再转，
-                            // 看起来像轻微踉跄。
-                            const float segment{
-                                std::copysign(std::min(std::fabs(remainingCamera), 1.5707963F), remainingCamera)};
-                            InOutApp.Movement.TurnStartYaw = InOutApp.Movement.Yaw;
-                            InOutApp.Movement.TurnRequestYaw = segment;
-                            InOutApp.Movement.TurnRequestPeakYaw = segment;
-                            InOutApp.Movement.TurnRequestTimer = 0.25F;
-                            InOutApp.Movement.TurnCooldown = 0.0F;
-                            InOutApp.MotionRuntime.RequestSearch();
-                        }
-                        else
-                        {
-                            // 到达最终目标角，或者片段自然结束：清请求并强制下一次搜索。
-                            InOutApp.Movement.TurnActive = false;
-                            InOutApp.Movement.TurnRequestTimer = 0.0F;
-                            InOutApp.Movement.TurnRequestYaw = 0.0F;
-                            InOutApp.Movement.TurnRequestPeakYaw = 0.0F;
-                            InOutApp.Movement.TurnCooldown = 0.20F;
-                            InOutApp.MotionRuntime.RequestSearch();
-                        }
+                        turnDeltaYaw = 0.0F;
                     }
+                }
+                InOutApp.Movement.Yaw = std::remainder(InOutApp.Movement.Yaw + turnDeltaYaw, 6.2831853F);
+                InOutApp.Movement.YawRate = 0.0F;
+            }
+            if (selectedTurnClip && InOutApp.Movement.TurnActive && (InOutApp.Movement.TurnRequestYaw != 0.0F))
+            {
+                // 片段完整播完（片段 root 就是 90/180），不按剩余角截断：截断会在
+                // 抬脚相把片段掐断，收势的整个人体位移靠 inertialization 抹平，实测
+                // 末帧关节跳变 0.24 m。片段结束后剩余角（≤45°）交给头/腰，不再
+                // 起第二段、也不保持末帧——直接回 Idle，头/腰继续朝相机。
+                // 非 RM Turn 片段（缺 RM 资产时的 fallback）同样在这里结束：它的身体
+                // 角度由 StepFacing 的控制器补，片段结束不结束请求会让查询永远要求 Turn。
+                const bool clipEnded{InOutApp.MotionReport.FrameTime >= (selected.Duration - 1.0e-3F)};
+                if (clipEnded)
+                {
+                    InOutApp.Movement.TurnActive = false;
+                    InOutApp.Movement.TurnRequestTimer = 0.0F;
+                    InOutApp.Movement.TurnRequestYaw = 0.0F;
+                    InOutApp.Movement.TurnRequestPeakYaw = 0.0F;
+                    InOutApp.Movement.TurnCooldown = 0.20F;
+                    InOutApp.MotionRuntime.RequestSearch();
                 }
             }
 

@@ -976,6 +976,22 @@ namespace Cbl::Demo::AnimationLab
             // 一段时间，期间请求速度为 0。否则新方向的推进会在同一 tick 与旧动量对消，
             // 制动“后摇”被发力反冲掉，手感粘滞。
             InOutState.BrakeHoldSeconds = std::max(0.0F, InOutState.BrakeHoldSeconds - InDeltaSeconds);
+            // 保持段按**动量**续期：固定的 0.30 s 只够把 2 m/s 的步行速度刹住；奔跑
+            // 5.5 m/s 的保持段一结束，身体通常还有 4 m/s，而 reverse 的新方向推进
+            // 与旧动量对消、Jog 的腾空相又没有接触点，剩下的动量只能靠惯性滑出去
+            // （实测 3.5 m 后才停）。旧动量还没吃掉时逐 tick 续期，直到速度进入
+            // 步行档或身体已经转向新方向。
+            if (InKernelMode && wantsMove && (InOutState.BrakeHoldSeconds <= 0.0F) && InOutState.PreviousWishValid)
+            {
+                const Math::Vec3 velocity{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z};
+                const float alongWish{glm::dot(velocity, unitWish)};
+                // 只认**反向**（旧速度与新 wish 夹角 >120°）。90° 换向的 alongWish≈0，
+                // 不能用它续期，否则每次 W→A 都会被刹停。
+                if ((currentSpeed > 1.50F) && (alongWish < (-0.50F * currentSpeed)))
+                {
+                    InOutState.BrakeHoldSeconds = 0.05F;
+                }
+            }
             if (wantsMove && (wishLength > 1.0e-4F))
             {
                 const bool reversing{InOutState.PreviousWishValid && (previousWishDot < InConfig.ReverseBrakeCosine)};

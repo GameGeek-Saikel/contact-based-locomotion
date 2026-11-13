@@ -879,9 +879,15 @@ namespace Cbl::Demo::Animation
                 clip.AuthoredRootYaw[frame] = yaw;
 
                 // 从 pose 里剥掉 root yaw：运行时用 RootYawDelta 驱动角色 yaw，
-                // 避免“动画转 90° + 控制器再转 90°”的双转。
+                // 避免“动画转 90° + 控制器再转 90°”的双转。剥到**绑定朝向**，
+                // 不是世界 0：UAL 的绑定根骨朝 -Z，剥到世界 0 会让 Turn 片段的
+                // 姿势相对 Idle/Walk 翻 180°，片段一开始身体就“回正/转回去”。
+                const Anim::Vec3 bindForward{
+                    Anim::Rotate(InOutAssets.Skeleton.GetBindGlobal(simBone).Rotation, Anim::Vec3{0.0F, 0.0F, 1.0F})};
+                const float bindYaw{Anim::YawFromDirection(bindForward)};
+                const float relativeYaw{std::remainder(yaw - bindYaw, 6.2831853F)};
                 Anim::Transform& root{clipFrame.Local[static_cast<std::size_t>(InOutAssets.Skeleton.RootJoint)]};
-                const Anim::Quat strip{Anim::FromAxisAngle(Anim::UpAxis, -yaw)};
+                const Anim::Quat strip{Anim::FromAxisAngle(Anim::UpAxis, -relativeYaw)};
                 root.Rotation = Anim::Normalize(strip * root.Rotation);
                 root.Translation = Anim::Rotate(strip, root.Translation);
             }

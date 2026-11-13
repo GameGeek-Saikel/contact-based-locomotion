@@ -437,8 +437,15 @@ namespace Cbl::Demo::AnimationLab
          * 起跑表现（“土狼时间”）。
          */
         float SprintEnterGraceSeconds{0.20F};
-        /** 松 Shift 后从奔跑速度回落到 Walk 的减速度。 */
-        float SprintDecelerationMps2{18.0F};
+        /**
+         * @brief 松 Shift 后从奔跑速度回落到 Walk 的目标减速度。
+         *
+         * 融合档里真正的减速由接触预算给出（μ_b·N/m ≈ 7 m/s²；实测 5.5 → 1.3 用
+         * 0.72 s）。请求速度掉得比腿能兑现的速度快时，支撑脚会被地面拖着滑。取
+         * 8 m/s² 与步行的 `DecelerationMps2` 同量级：融合档由接触封顶，纯动画子集
+         * 也不会出现“奔跑转行走一帧落回步行档”的双标准。
+         */
+        float SprintDecelerationMps2{8.0F};
         /**
          * @brief 奔跑/冲刺中速度转向与身体跟随共用的角速度上限。
          *
@@ -801,18 +808,16 @@ namespace Cbl::Demo::AnimationLab
         bool PrevD{false};
         std::int8_t LateralKey{0};
         std::int8_t ForwardKey{0};
-        /** 站立小角度转向的脊柱/颈/头 twist，脚和骨盆不动。 */
+        /** 站立小角度转向的脊柱/颈/头 twist（上限 45°），脚和骨盆不动。 */
         float UpperBodyYaw{0.0F};
-        bool UpperBodyTurnActive{true};
         bool TurnActive{false};
-        float TurnStartYaw{0.0F};
-        /** Turn 结束后的冷却，避免相机在 45° 阈值附近抖动时反复起停片段。 */
+        /** Turn 结束后的冷却，避免相机在 50° 起手阈值附近抖动时反复起停片段。 */
         float TurnCooldown{0.0F};
         /** 移动方向相对身体偏转时，绕过 18% 改进阈值的强制搜索冷却。 */
         float DirectionSearchCooldown{0.0F};
         float YawRate{0.0F};
         float TurnRequestTimer{0.0F};
-        /** 相对 TurnStartYaw 的当前目标角；相机移动时可重定向。 */
+        /** 起手时的目标角（相对当时身体）；只用于 RootYawDelta 的方向过滤。 */
         float TurnRequestYaw{0.0F};
         /** 本次请求期间的最大目标角；只用于 Turn90/Turn180 片段分类。 */
         float TurnRequestPeakYaw{0.0F};

@@ -392,20 +392,10 @@ namespace Cbl::Demo::AnimationLab
                     float InMovingLeadRad) noexcept
     {
         const bool inTurn{InTurnClip || InRootMotionTurn};
-        constexpr float UpperBodyLimit{0.7853982F};     // 45°：再大就让身体/骨盆参与
-        constexpr float TurnClipThreshold{0.7853982F};  // >45° 就让 RM Turn 片段按目标角部分播放
-        constexpr float HalfTurnLimit{1.5707963F};
-        constexpr float FullTurnThreshold{3.0F};
-        // 100°–170° 用 Turn90 分段完成，只有接近 180° 才用 Turn180。
-        // UAL 的 Turn180 中段膝横向偏移约 0.159 m，直接播 120°/140°/160° 会明显拐腿。
-        const auto capTurnTarget = [](float InTarget, float InPeak) noexcept
-        {
-            if ((std::fabs(InPeak) < FullTurnThreshold) && (std::fabs(InTarget) > HalfTurnLimit))
-            {
-                return std::copysign(HalfTurnLimit, InTarget);
-            }
-            return InTarget;
-        };
+        /** 站立时头/腰最多扭 45°；再大的角必须由 Turn 片段的身体转动完成。 */
+        constexpr float UpperBodyLimit{0.7853982F};
+        /** 超过 50° 才起 Turn 片段；与 45° 上限留 5° 迟滞，避免相机在阈值上抖动。 */
+        constexpr float TurnStartLimit{0.8727F};
         const float viewYaw{ViewYawOf(InCamera)};
         const float speed{glm::length(Math::Vec3{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z})};
         const bool sprintActive{InOutState.Sprint.Active()};
@@ -415,132 +405,62 @@ namespace Cbl::Demo::AnimationLab
         const float desiredDelta{std::remainder(desiredYaw - InOutState.Yaw, 6.2831853F)};
         const bool stationary{!InOutState.HasMoveInput && (speed < 0.20F)};
         InOutState.TurnCooldown = std::max(0.0F, InOutState.TurnCooldown - InDeltaSeconds);
-        // 45° 附近加迟滞，避免相机在阈值上轻微移动时上半身/全身来回切。
-        if (!stationary || InTurnClip)
-        {
-            InOutState.UpperBodyTurnActive = false;
-        }
-        else if (std::fabs(desiredDelta) > 0.80F)
-        {
-            InOutState.UpperBodyTurnActive = false;
-        }
-        else if (std::fabs(desiredDelta) < 0.65F)
-        {
-            InOutState.UpperBodyTurnActive = true;
-        }
-        const bool smallTurn{stationary && !inTurn && InOutState.UpperBodyTurnActive &&
-                             (std::fabs(desiredDelta) <= UpperBodyLimit) && (InOutState.TurnRequestTimer <= 0.0F)};
 
-        const float turnProgress{std::remainder(InOutState.Yaw - InOutState.TurnStartYaw, 6.2831853F)};
+        // 站立转身只走 authored Turn 片段：身体 yaw 由片段的 root motion 驱动
+        // （LabQuery 消费 RootDeltaYaw）。控制器在站立时**不再**直接转身体——旧实现
+        // 用 2.5 rad/s 追相机，Idle 里整只脚会在地面上扫弧（滑步），而且 turn 片段
+        // 永远等不到起手条件。剩余角由头/腰承担，上限 45°。
+        if ((InOutState.TurnRequestTimer <= 0.0F) && !inTurn && InOutState.TurnActive)
+        {
+            // 搜索窗口内没拿到 Turn 片段：放弃本次请求，冷却后重试；身体原地不动。
+            InOutState.TurnActive = false;
+            InOutState.TurnRequestYaw = 0.0F;
+            InOutState.TurnRequestPeakYaw = 0.0F;
+            InOutState.TurnCooldown = 0.20F;
+        }
+        if (stationary && !inTurn && !sprintActive && !InOutState.TurnActive && (InOutState.TurnCooldown <= 0.0F) &&
+            (std::fabs(desiredDelta) > TurnStartLimit))
+        {
+            InOutState.TurnActive = true;
+            InOutState.TurnRequestYaw = desiredDelta;
+            InOutState.TurnRequestPeakYaw = desiredDelta;
+            InOutState.TurnRequestTimer = 0.25F;
+        }
+        const bool rootMotionTurn{InRootMotionTurn};
         if (inTurn && InOutState.TurnActive)
         {
-            // 片段播放期间目标角仍然跟随相机，而不是锁死在起手时的最大角。
-            // TurnRequestYaw 始终是“相对 TurnStartYaw 的目标角”，所以要把当前
-            // 剩余角差 desiredDelta 加上已经转过的 progress。
-            float targetDelta{std::remainder(desiredDelta + turnProgress, 6.2831853F)};
-            // ±180° 在 remainder 里会落到同一角，符号可能和已转方向相反；把半圈目标
-            // 归一到当前 progress 的方向，避免把正常的 180° 转身误判成相机反向而取消。
-            if ((std::fabs(std::fabs(targetDelta) - 3.141592653589793F) < 0.01F) && (std::fabs(turnProgress) > 1.0e-4F))
-            {
-                targetDelta = std::copysign(3.141592653589793F, turnProgress);
-            }
-            targetDelta = capTurnTarget(targetDelta, InOutState.TurnRequestPeakYaw);
-            const bool opposite{(turnProgress * targetDelta) < 0.0F};
-            const bool passed{(std::fabs(targetDelta) + 0.10F < std::fabs(turnProgress))};
-            if ((std::fabs(turnProgress) > 0.10F) && (opposite || passed))
-            {
-                // 相机已经回到身体已转过的位置：停止 RootYawDelta，不再追旧目标。
-                InOutState.TurnActive = false;
-                InOutState.TurnRequestTimer = 0.0F;
-                InOutState.TurnRequestYaw = 0.0F;
-                InOutState.TurnRequestPeakYaw = 0.0F;
-                InOutState.TurnCooldown = 0.20F;
-            }
-            else if ((std::fabs(targetDelta) < 0.02F) && (std::fabs(turnProgress) < 0.10F))
-            {
-                // 相机在身体尚未转起来时回到原位：这次转身不再需要。
-                InOutState.TurnActive = false;
-                InOutState.TurnRequestTimer = 0.0F;
-                InOutState.TurnRequestYaw = 0.0F;
-                InOutState.TurnRequestPeakYaw = 0.0F;
-                InOutState.TurnCooldown = 0.20F;
-            }
-            else
-            {
-                if ((targetDelta * InOutState.TurnRequestPeakYaw) < 0.0F)
-                {
-                    // 身体还没转起来，相机已经换到反方向：以当前身体为新的起点。
-                    InOutState.TurnStartYaw = InOutState.Yaw;
-                    InOutState.TurnRequestYaw = desiredDelta;
-                    InOutState.TurnRequestPeakYaw = desiredDelta;
-                }
-                else
-                {
-                    InOutState.TurnRequestYaw = targetDelta;
-                    if (std::fabs(targetDelta) > std::fabs(InOutState.TurnRequestPeakYaw))
-                    {
-                        InOutState.TurnRequestPeakYaw = targetDelta;
-                    }
-                }
-                InOutState.TurnRequestTimer = std::max(InOutState.TurnRequestTimer, 0.25F);
-            }
-        }
-        if (!inTurn && !sprintActive && !InOutState.HasMoveInput && (InOutState.TurnCooldown <= 0.0F) &&
-            (std::fabs(desiredDelta) > TurnClipThreshold))
-        {
-            const float requested{capTurnTarget(desiredDelta, desiredDelta)};
-            const bool sameDirection{(InOutState.TurnRequestPeakYaw * requested) > 0.0F};
-            if (!InOutState.TurnActive)
-            {
-                InOutState.TurnActive = true;
-                InOutState.TurnStartYaw = InOutState.Yaw;
-                InOutState.TurnRequestYaw = requested;
-                InOutState.TurnRequestPeakYaw = requested;
-            }
-            else if (!sameDirection)
-            {
-                InOutState.TurnStartYaw = InOutState.Yaw;
-                InOutState.TurnRequestYaw = requested;
-                InOutState.TurnRequestPeakYaw = requested;
-            }
-            else
-            {
-                InOutState.TurnRequestYaw = requested;
-                if (std::fabs(requested) > std::fabs(InOutState.TurnRequestPeakYaw))
-                {
-                    InOutState.TurnRequestPeakYaw = requested;
-                }
-            }
+            // 片段一旦开播就完整播完：目标角在起手时固定，身体角度只能沿片段 root
+            // 继续走。相机回摆不取消、不反向、也不重新起一段；片段结束后剩余角
+            // 交给头/腰（≤45°），超过上限时由冷却后的下一次请求再起一段。
             InOutState.TurnRequestTimer = std::max(InOutState.TurnRequestTimer, 0.25F);
         }
         else if (!inTurn && (InOutState.TurnRequestTimer > 0.0F))
         {
             InOutState.TurnRequestTimer = std::max(0.0F, InOutState.TurnRequestTimer - InDeltaSeconds);
         }
-
-        const bool waitingForTurnClip{(InOutState.TurnRequestTimer > 0.0F) && stationary && !inTurn};
-        // 没有 Turn 片段可播时不能永远停在原地：搜索冷却/等待窗口结束后退回控制器追视角。
-        // 非 RM Turn 片段（RootPolicy != Extract）也不提供 RootYawDelta，同样由控制器按片段速率补角。
-        if (!inTurn && (InOutState.TurnRequestTimer <= 0.0F) && InOutState.TurnActive)
+        // 非 RM fallback：没有 RootYawDelta，身体由下面的控制器按片段速率补角。补到
+        // 相机方向后结束请求——这类片段的末帧检测可能因为循环播放永远等不到，请求
+        // 不结束会让查询一直只允许 Turn 片段。
+        if (inTurn && !rootMotionTurn && InOutState.TurnActive && stationary && (std::fabs(desiredDelta) < 0.10F))
         {
             InOutState.TurnActive = false;
+            InOutState.TurnRequestTimer = 0.0F;
             InOutState.TurnRequestYaw = 0.0F;
             InOutState.TurnRequestPeakYaw = 0.0F;
             InOutState.TurnCooldown = 0.20F;
         }
-        const bool rootMotionTurn{InRootMotionTurn};
-        const bool holdForTurnSearch{waitingForTurnClip && !InTurnClip};
+
         const float previousYaw{InOutState.Yaw};
-        // RM Turn 的 yaw 由 RootYawDelta 提供；控制器只在没有 root yaw 的路径上补角：
-        // 等待搜索的 0.25 s 内保持不动，窗口结束或片段是非 RM 时按片段/回退速率追视角。
-        const float appliedRate{(smallTurn || rootMotionTurn || holdForTurnSearch) ? 0.0F : InTurnRateRadPerSec};
+        // 站立：控制器不写 yaw（Turn 片段的 root motion 在 LabQuery 里消费）；
+        // 移动：按控制帧角速度转身。非 RM Turn 片段（缺 RM 资产时的 fallback）没有
+        // RootYawDelta，仍然由控制器按片段速率补角，否则身体永远不转。
+        const bool waitingForClip{stationary && !inTurn};
+        const float appliedRate{(rootMotionTurn || waitingForClip) ? 0.0F : InTurnRateRadPerSec};
         InOutState.Yaw = ApproachAngle(InOutState.Yaw, desiredYaw, appliedRate * InDeltaSeconds);
         InOutState.YawRate = (InDeltaSeconds > 1.0e-5F) ? ((InOutState.Yaw - previousYaw) / InDeltaSeconds) : 0.0F;
 
         // 移动转身：头胸先导。身体追控制帧期间上身提前朝目标方向偏一点，身体跟上后
         // 误差自然收敛、先导也收回；直行时误差≈0，先导带有 0.05 rad 死区不会来回扭。
-        // 小角度站立转向仍用完整 desiredDelta 只扭上身；进入大角度/片段转身时 twist
-        // 快速收回，避免叠加成双转（此时 stationary 分支给 0）。
         // 先导方向取“视角 − 身体”的剩余角：身体追控制帧很紧，控制帧−身体的瞬时差很小，
         // 用它会算出几乎没有先导；视角误差才是玩家感知的“还要转多少”。
         // Run 是全身前倾的步态，不再叠加“上半身追视角”的先导，避免
@@ -550,9 +470,10 @@ namespace Cbl::Demo::AnimationLab
                                             : std::remainder(viewYaw - InOutState.Yaw, 6.2831853F)};
         const float leadMagnitude{std::clamp(std::fabs(leadSource) - 0.05F, 0.0F, InMovingLeadRad)};
         const float lead{std::copysign(leadMagnitude, leadSource)};
-        // 站立大角度转身要先等 Turn 片段搜索（约 4–5 tick），这几帧如果全身完全不动就是
-        // “先顿一下再转”。等待窗口里让头胸先导，片段一起来再收回；移动转身全程先导。
-        const float upperBodyTarget{smallTurn ? desiredDelta : (stationary ? (holdForTurnSearch ? lead : 0.0F) : lead)};
+        // 站立：头/腰直接对齐相机，但**限幅 45°**。多出来的角只能由身体（Turn 片段）
+        // 完成；旧实现把 140°/160° 的 48°/68° 剩余角全压到脊柱上，就是“拧成麻花”。
+        // 片段播放期间同一条限幅：身体在转，头/腰保持朝相机先导，剩余角自然收敛。
+        const float upperBodyTarget{stationary ? std::clamp(desiredDelta, -UpperBodyLimit, UpperBodyLimit) : lead};
         const float upperBodyRate{(upperBodyTarget == 0.0F) ? (inTurn ? 4.0F : 10.0F) : 8.0F};
         InOutState.UpperBodyYaw =
             ApproachAngle(InOutState.UpperBodyYaw, upperBodyTarget, upperBodyRate * InDeltaSeconds);

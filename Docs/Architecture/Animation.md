@@ -68,7 +68,8 @@ C_env = Σ_j log_barrier(distance(ellipse_j, obstacle))
 | 忽略窗口 | 当前片段末尾与候选周围帧 |
 | 冷却 | 切换后的稳定窗口 |
 | 标签 | 落地、起步、停止、攀爬事件过滤 |
-| 转向角度 | `TurnLeft/Right` + `Turn90/Turn180` 标签；查询带 `Turn90/Turn180` flag 时用 RequiredTags 过滤，避免 90° 与 180° 片段互相抢占 |
+| 转向角度 | `TurnLeft/Right` + `Turn90/Turn180` 标签；查询带 `Turn90/Turn180` flag 时用 RequiredTags 过滤，避免 90° 与 180° 片段互相抢占。分界按“片段终点角最接近请求”：Turn90 约 92°、Turn180 约 172°，在 133° 处切换 |
+| 站立原地转向 | 控制器站立时**不写身体 yaw**，身体角度只由 Turn 片段 root motion 改变；≤45° 只扭 spine/neck/head（限幅 45°），更大角度播完整片段，剩余角继续由头/腰承担。片段不按剩余角截断；新请求/取消立即取消过渡并强制搜索 |
 | 查询姿态 | Character Pose / Continuing Pose 按通道选择 |
 | 过渡顺序 | Inertialization 位于 PoseHistory 之前；PoseHistory 记录最终姿势 |
 | 过渡结束 | 指数衰减到可忽略后结束；不做固定时长硬 Reset（转身残余经手臂杠杆仍可能可见） |
@@ -235,8 +236,9 @@ p_i = f_i + h_embed * u + l_i * n_i
 表现就是“只有前进正常”。现在对齐覆盖所有步态（0.80–1.35、支撑脚最大速度、3/s 低通），
 距离匹配钳位作用在**最终**播放率上，播放速度源改用独立积分的 `GaitSpeed`，连续方向层
 报告混合后的脚相位；方向层跟随输入的 `SteeringDirection`（不等身体动量）。W↔S 在输入
-方向层当 tick 就转到新 wish（查询速度跟新方向），请求速度在 0.30 s 零请求急停保持段内为 0，
-保持段结束后接触脚先刹旧动量再推新方向；A↔D 用 0.10 s 保持段；MM 方向过渡固定 1×，
+方向层当 tick 就转到新 wish（查询速度跟新方向），请求速度在 0.30 s 零请求急停保持段内为 0
+（保持段按动量续期：仍 >1.5 m/s 且与新 wish 反向时逐 tick 续 0.05 s），保持段结束后接触脚
+先刹旧动量再推新方向；A↔D 用 0.10 s 保持段；MM 方向过渡固定 1×，
 不再用旧主片段/new GaitTarget 比率加速；停步/Walk 制动仍按距离匹配收放，不切 Idle；
 `--direction-probe`（`CBLDemoFusedDirectionProbe`）是这条路径的
 回归门禁，并输出 `plantDrift`（一次接触最低鞋底点的净漂移）区分“整段步态速度误差”与

@@ -1416,13 +1416,14 @@ namespace Cbl::Demo::AnimationLab
             const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
             const char* clipName{(selected < clips.size()) ? clips[selected].Name.c_str() : "?"};
             const double animationDelta{InOutApp.Kernel.AnimationDistanceMeters - startAnimation};
-            // 2.8 m/s 的动量只能靠接触期制动：μ=0.9、跑步腾空占约三成，实测停止
-            // 距离约 0.9 m（纯动画子集/瞬时夹停在物理上做不到）。这里只守物理上界
-            // 1.2 m，并同时要求确实停下来；要“瞬停”需要额外的 arcade 速度夹停。
+            // 5 m/s 的动量只能靠接触期制动：Jog 腾空相没有接触点，制动窗口只有支撑相。
+            // 与 v10 的竖直速度修正（贴地时不再累积 −4 m/s 的假入射动量）一起，实测
+            // 停止距离约 1.3 m / 0.6 s。这里只守物理上界 1.6 m，并同时要求确实停下来；
+            // 要“瞬停”需要额外的 arcade 速度夹停。
             // 腾空段没有支撑脚，不能用 AnimationDistanceMeters 证明动画在动；
             // 改用选中帧变化：播放率降到 0 时帧号停住。
             const std::uint32_t allowedIdle{InOutApp.Sprint.HasEnter() ? 8U : 0U};
-            const bool pass{(travel < 1.20F) && (finalSpeed < 0.30F) && (idleTicks <= allowedIdle) &&
+            const bool pass{(travel < 1.60F) && (finalSpeed < 0.30F) && (idleTicks <= allowedIdle) &&
                             (poseFrameChanges > 5U)};
             ok = ok && pass;
             std::printf("JITTER sprint entry=%.2f travel=%.3f final=%.2f max=%.2f anim=%.2f frames=%u "

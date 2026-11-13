@@ -548,12 +548,18 @@ namespace Cbl::Demo::AnimationLab
             bool Reversal;
             float RequiredG;
             float MaximumSlipMps;
+            /** true = 只松开 Shift（保留 FirstKey）：奔跑转行走。 */
+            bool ReleaseSprint{false};
         };
-        constexpr std::array<Scenario, 4> Scenarios{{
-            {"walk_ws", SDL_SCANCODE_W, SDL_SCANCODE_S, false, true, 0.90F, 3.0F},
-            {"run_ws", SDL_SCANCODE_W, SDL_SCANCODE_S, true, true, 1.20F, 10.0F},
-            {"walk_ad", SDL_SCANCODE_A, SDL_SCANCODE_D, false, false, 0.85F, 3.0F},
-            {"run_wa", SDL_SCANCODE_W, SDL_SCANCODE_A, true, false, 0.65F, 8.0F},
+        constexpr std::array<Scenario, 6> Scenarios{{
+            {"walk_ws", SDL_SCANCODE_W, SDL_SCANCODE_S, false, true, 0.90F, 3.0F, false},
+            {"run_ws", SDL_SCANCODE_W, SDL_SCANCODE_S, true, true, 1.20F, 10.0F, false},
+            {"walk_ad", SDL_SCANCODE_A, SDL_SCANCODE_D, false, false, 0.85F, 3.0F, false},
+            {"run_wa", SDL_SCANCODE_W, SDL_SCANCODE_A, true, false, 0.65F, 8.0F, false},
+            // 奔跑转行走与奔跑转停止必须与反向制动同一量级（同一份接触预算），不能出现
+            // “转行走一帧刹死、继续跑却要缓冲”的双标准。
+            {"run_walk", SDL_SCANCODE_W, SDL_SCANCODE_W, true, false, 0.00F, 10.0F, true},
+            {"run_stop", SDL_SCANCODE_W, SDL_SCANCODE_UNKNOWN, true, false, 0.00F, 10.0F, false},
         }};
 
         const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
@@ -596,8 +602,19 @@ namespace Cbl::Demo::AnimationLab
             const float entryLength{glm::length(entryVelocity)};
             const Math::Vec3 entryDirection{(entryLength > 1.0e-4F) ? (entryVelocity / entryLength) : Math::Vec3{}};
             const Math::Vec3 startPosition{InOutApp.Movement.Position};
-            keys[scenario.FirstKey] = false;
-            keys[scenario.SecondKey] = true;
+            if (scenario.ReleaseSprint)
+            {
+                // 奔跑转行走：松开 Shift、保留方向键。
+                keys[SDL_SCANCODE_LSHIFT] = false;
+            }
+            else
+            {
+                keys[scenario.FirstKey] = false;
+                if (scenario.SecondKey != SDL_SCANCODE_UNKNOWN)
+                {
+                    keys[scenario.SecondKey] = true;
+                }
+            }
             Math::Vec3 previousVelocity{entryVelocity};
             float peakAcceleration{0.0F};
             std::uint32_t peakAccelerationTick{0U};
@@ -607,6 +624,9 @@ namespace Cbl::Demo::AnimationLab
             float maximumVelocityAngle{0.0F};
             float maximumLeanWeight{0.0F};
             std::uint32_t stopTick{0xFFFFFFFFU};
+            /** 速度回到步行档（run_walk）与完全停住（run_stop）的 tick。 */
+            std::uint32_t walkTick{0xFFFFFFFFU};
+            std::uint32_t zeroTick{0xFFFFFFFFU};
             std::uint32_t reverseWhileFastTicks{0U};
             std::array<Anim::Vec3, Anim::MaxFeet> previousFeet{};
             std::array<bool, Anim::MaxFeet> previousFeetValid{};
@@ -642,7 +662,7 @@ namespace Cbl::Demo::AnimationLab
                     std::printf(
                         "KEYBRAKE_TURN scene=%s t=%u v=(%.2f,%.2f) req=(%.2f,%.2f) hold=%.2f limit=%.2f "
                         "turn=%.2f gait=%.2f stance=%u a=%.1f clip=%s f=%u trans=%.2f "
-                        "rep=%u/%u lock=%u/%u sup=%u foot0=t%u/c%.3f/k%u foot1=t%u/c%.3f/k%u\n",
+                        "rep=%u/%u lock=%u/%u sup=%u foot0=t%u/c%.3f/k%u foot1=t%u/c%.3f/k%u bw=%u qf=0x%x\n",
                         scenario.Name,
                         tick,
                         static_cast<double>(forward),
@@ -668,7 +688,9 @@ namespace Cbl::Demo::AnimationLab
                         InOutApp.Kernel.Feet[0U].KernelTouched ? 1U : 0U,
                         InOutApp.Kernel.Feet[1U].Touching ? 1U : 0U,
                         static_cast<double>(InOutApp.Kernel.Feet[1U].ClearanceMeters),
-                        InOutApp.Kernel.Feet[1U].KernelTouched ? 1U : 0U);
+                        InOutApp.Kernel.Feet[1U].KernelTouched ? 1U : 0U,
+                        InOutApp.Movement.Sprint.BrakeWalk ? 1U : 0U,
+                        static_cast<unsigned>(InOutApp.MotionQuery.Flags));
                 }
                 if (InOutApp.Settings.TraceMm && (glm::length(delta) > 1.0F))
                 {
@@ -696,6 +718,14 @@ namespace Cbl::Demo::AnimationLab
                     peakOpposingDeceleration = std::max(peakOpposingDeceleration, opposing);
                 }
                 minimumSpeed = std::min(minimumSpeed, speed);
+                if ((walkTick == 0xFFFFFFFFU) && (speed <= 1.30F))
+                {
+                    walkTick = tick + 1U;
+                }
+                if ((zeroTick == 0xFFFFFFFFU) && (speed <= 0.25F))
+                {
+                    zeroTick = tick + 1U;
+                }
                 maximumLeanWeight = std::max(maximumLeanWeight, InOutApp.MotionReport.TurnInPlaceWeight);
                 if ((stopTick == 0xFFFFFFFFU) && (forwardComponent < 0.10F))
                 {
@@ -725,7 +755,11 @@ namespace Cbl::Demo::AnimationLab
                     const Anim::Vec3 local{FootContactPoint(pose, skeleton.Feet[foot])};
                     const Anim::Vec3 world{body + Anim::Rotate(yawQuat, local)};
                     const bool support{InOutApp.MotionReport.Feet[foot].Phase == Anim::FootPhase::Support};
-                    if (support && previousFeetValid[foot] && (speed > 0.20F))
+                    // 过渡帧的显示姿态是两条片段的混合，脚点会随权重跳；那不是“支撑脚在
+                    // 地面上滑”，把它算进来只会把 Jog→Walk 的制动换脚误判成 11 m/s 滑移。
+                    const bool stable{!InOutApp.MotionReport.TransitionActive &&
+                                      (InOutApp.MotionReport.TransitionWeight <= 0.01F)};
+                    if (support && stable && previousFeetValid[foot] && (speed > 0.20F))
                     {
                         maximumDriveFootSlip = std::max(maximumDriveFootSlip,
                                                         Anim::Length(world - previousFeet[foot]) / ProbeDeltaSeconds);
@@ -750,10 +784,20 @@ namespace Cbl::Demo::AnimationLab
             // 只用移动键换向时身体偏航速率≈0，Turn-in-Place 的 Lean 不能被触发：
             // 方向变化由 8 向步态覆盖；Lean 只属于相机转向。
             const bool leanOk{maximumLeanWeight < 0.05F};
-            const bool scenarioOk{brakeOk && quickStopOk && noSkateOk && footOk && leanOk};
+            // 单 tick 速度跳变上限：接触力最多给出 μ·g·dt（≈0.15 m/s/step）。实测旧实现
+            // 在“奔跑落地首帧”出现了 3–4 m/s 的单帧跳变（185 m/s²），根因是腾空相累积的
+            // −4 m/s 竖直速度被当成落地入射动量、摩擦锥随之放大。这个上限就是它的回归门禁。
+            constexpr float MaximumSingleTickAccelerationMps2{30.0F};
+            const bool jerkOk{peakAcceleration < MaximumSingleTickAccelerationMps2};
+            // 奔跑转行走 / 奔跑转停止：必须走完整的接触制动缓冲（≥0.2 s），不能一帧刹死。
+            const bool transitionOk{(walkTick >= 12U) && (walkTick <= 110U)};
+            const bool stopOk{(zeroTick >= 12U) && (zeroTick <= 140U)};
+            const bool passOk{scenario.ReleaseSprint ? transitionOk
+                                                     : ((scenario.SecondKey == SDL_SCANCODE_UNKNOWN) ? stopOk : true)};
+            const bool scenarioOk{brakeOk && quickStopOk && noSkateOk && footOk && leanOk && jerkOk && passOk};
             ok = ok && scenarioOk;
             std::printf("KEYBRAKE scene=%s entry=%.2f peakG=%.2f peak=%.2f@t%u(v%.2f) minSpeed=%.2f stop=%d "
-                        "reverseFast=%u velAngle=%.2f lean=%.2f slip=%.2f drift=%.2f/%.2f %s\n",
+                        "walk=%d zero=%d reverseFast=%u velAngle=%.2f lean=%.2f slip=%.2f drift=%.2f/%.2f %s\n",
                         scenario.Name,
                         static_cast<double>(entrySpeed),
                         static_cast<double>(peakG),
@@ -762,6 +806,8 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(peakAccelerationSpeed),
                         static_cast<double>(minimumSpeed),
                         static_cast<std::int32_t>(stopTick),
+                        static_cast<std::int32_t>(walkTick > 1000U ? -1 : walkTick),
+                        static_cast<std::int32_t>(zeroTick > 1000U ? -1 : zeroTick),
                         reverseWhileFastTicks,
                         static_cast<double>(maximumVelocityAngle),
                         static_cast<double>(maximumLeanWeight),

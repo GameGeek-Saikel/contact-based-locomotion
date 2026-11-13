@@ -178,9 +178,9 @@ Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转
 
 过渡质量：`--transition-probe` 交替 W/A/D，比较稳态行走与过渡期踝/膝速度。旧 200 ms crossfade 的踝速度是稳态的 2.01×；200 ms inertialization 1.86×；350 ms inertialization + 直接 cardinal 切换降到 **1.12×**（300 ms 时 1.25×，300 ms crossfade 1.29×），过渡步长 0.041 m（稳态 0.037）。Turn 片段保留 200 ms，避免慢速转身在片段结束前没送到目标角。Lab 可用 `--crossfade` 回退做 A/B。`--transition-probe` 门禁：过渡踝速度 ≤ 稳态 1.20×、过渡关节步长 < 0.06 m。
 
-前后/左右：`StepMovement` 不再把速度方向按 2.5 rad/s 旋转（满速 W→S 会扫半径 0.48 m 的半圆），而是直接向 wish 向量加减速。反向输入先进入零请求保持段（走路 0.10 s、奔跑 0.30 s），保持段内**请求速度为 0**、查询速度仍跟新 wish（动画提前转过去）；保持段结束后接触脚用 μ·N 先刹旧动量再推新方向；W→A/D 直接侧移。奔跑保持段临时播 Walk 以获得接触脚（支撑相占空比 55–70%，Jog 只有 12–14%），并在保持段首个 tick 取消过渡、立即搜索。身体保持朝控制帧，动画按相对方向切 Fwd/Bwd/L/R，方向过渡固定 1×。纯 S 时宿主把候选锁到 `Walk/Jog | Loop | Backward` 并排除 `Bwd_L/Bwd_R`，搜索直接选 cardinal Bwd，避免先过渡到斜向再二次切 Bwd。`--fore-aft-probe` 实测 W→S：body 漂移 0.000 rad、横向 0.00 m、后退 1.79 m、`Walk_Bwd_Loop`，过渡播放率 1.000、接触脚反向发力=1；W→A：body 漂移 0.000 rad、左移 1.64 m、`Walk_L_Loop`。
+前后/左右：`StepMovement` 不再把速度方向按 2.5 rad/s 旋转（满速 W→S 会扫半径 0.48 m 的半圆），而是直接向 wish 向量加减速。反向输入先进入零请求保持段（走路 0.10 s、奔跑 0.30 s），保持段内**请求速度为 0**、查询速度仍跟新 wish（动画提前转过去）；保持段结束后接触脚用 μ·N 先刹旧动量再推新方向；W→A/D 直接侧移。**保持段按动量续期**：奔跑 5.5 m/s 时固定的 0.30 s 只够刹掉约 2 m/s，保持段一结束新方向推进就与旧动量对消，剩下的动量在 Jog 腾空相里只能靠惯性滑（实测 3.5 m）。现在只要速度仍 >1.5 m/s 且旧速度与新 wish 夹角 >120°，保持段逐 tick 续期到速度进入步行档。保持段内临时播 Walk 以获得接触脚（支撑相占空比 55–70%，Jog 只有 12–14%），并在保持段首个 tick 取消过渡、立即搜索。身体保持朝控制帧，动画按相对方向切 Fwd/Bwd/L/R，方向过渡固定 1×。纯 S 时宿主把候选锁到 `Walk/Jog | Loop | Backward` 并排除 `Bwd_L/Bwd_R`，搜索直接选 cardinal Bwd，避免先过渡到斜向再二次切 Bwd。`--fore-aft-probe` 实测 W→S：body 漂移 0.000 rad、横向 0.00 m、后退 1.79 m、`Walk_Bwd_Loop`，过渡播放率 1.000、接触脚反向发力=1；W→A：body 漂移 0.000 rad、左移 1.64 m、`Walk_L_Loop`。
 
-连续方向混合：`RuntimeConfig::LocomotionBlend` / `RunLocomotionBlend`（`LocomotionBlendConfig`）可在 Walk 或 Run/Jog 状态下用 8 个方向循环做无级混合。配置由宿主在数据库构建后填入 8 个 `ClipIndices` 和对应局部方向；运行时用当前 Walk 片段的归一化相位采样全部 8 段，按 `MotionQuery.Velocity`（或轨迹第一采样）相对 `Yaw` 的局部角度取相邻两段，并用**4 个相邻片段的周期性 Catmull-Rom** 插值。段两端的切线都由 `(next - previous) / 2` 给出，因此 45° 锚点处位置与速度都连续（C1），360° 换向没有接缝；两段线性会在锚点折角，smoothstep 端点斜率为 0 会“停一下”，正是键盘 WA→W→WD 卡顿的两个来源。混合方向以 `MaxDirectionRateRadPerSec` 跟随输入；运行时默认 3 rad/s，方向差超过 15° 的部分按 `DirectionRateGain` 加速，封顶 `MaxDirectionRateLimitRadPerSec`。Lab 覆盖为 4.5 rad/s、gain 0、封顶 10 rad/s，让方向层紧跟加速度限速后的速度方向，同时把键盘换向的关节步长压在 0.12 m 内（实测最大方向夹角 0.185 rad、步长 0.071 m），而不是在速度方向之后再串一个慢低通。速度过零（W↔S、A↔D 反向）时保留上一混合方向，不再重置/交给搜索，主片段保持 Walk；Lab 的 A/D、W/S 对按还以最后按下的键为准。大角度跳变不再开 inertialization；Inertialization 只负责 Idle/Walk/停步/转向这些状态切换。当前片段只保留状态、脚相与根 delta 主参考。连续 Walk 时跳过 Walk→Walk 搜索，停步/转向查询仍照常；脚锁在连续层激活时跳过（当前实现只锁主片段，和混合脚不一致）。Lab 默认 `EnableDiagonalClips=true`，搜索主片段可以是原生对角；8 个原生片段由 `--native-8-probe` 验证（8/8 命中）。`--no-diagonal` 回退 4 cardinal 搜索，`--no-continuous` 回退纯原生 8 向。`--continuous-probe`（24 个 15° 角度 + WD→WA 90° + W→S 135°）实测方向误差 0.000、Walk/混合占比 1.000、关节步长 0.098 m，作为 CTest；`--keyboard-8way-probe` 覆盖 W→WA→W→WD，要求连续层全程激活、无过渡重开、方向夹角 < 0.22 rad；`AnimationRuntime.ContinuousDirectionBlendIsC1AtAnchors` 用非均匀标记值直接验证 45° 锚点平移与旋转的左右导数连续且非零。
+连续方向混合：`RuntimeConfig::LocomotionBlend` / `RunLocomotionBlend`（`LocomotionBlendConfig`）可在 Walk 或 Run/Jog 状态下用 8 个方向循环做无级混合。配置由宿主在数据库构建后填入 8 个 `ClipIndices` 和对应局部方向；运行时用当前 Walk 片段的归一化相位采样全部 8 段，按 `MotionQuery.Velocity`（或轨迹第一采样）相对 `Yaw` 的局部角度取相邻两段，并用**4 个相邻片段的周期性 Catmull-Rom** 插值。段两端的切线都由 `(next - previous) / 2` 给出，因此 45° 锚点处位置与速度都连续（C1），360° 换向没有接缝；两段线性会在锚点折角，smoothstep 端点斜率为 0 会“停一下”，正是键盘 WA→W→WD 卡顿的两个来源。混合方向以 `MaxDirectionRateRadPerSec` 跟随输入；运行时默认 3 rad/s，方向差超过 15° 的部分按 `DirectionRateGain` 加速，封顶 `MaxDirectionRateLimitRadPerSec`。Lab 覆盖为 4.5 rad/s、gain 0、封顶 10 rad/s，让方向层紧跟加速度限速后的速度方向，同时把键盘换向的关节步长压在 0.12 m 内（实测最大方向夹角 0.185 rad、步长 0.071 m），而不是在速度方向之后再串一个慢低通。速度过零（W↔S、A↔D 反向）时保留上一混合方向，不再重置/交给搜索，主片段保持 Walk；Lab 的 A/D、W/S 对按还以最后按下的键为准。大角度跳变不再开 inertialization；Inertialization 只负责 Idle/Walk/停步/转向这些状态切换。当前片段只保留状态、脚相与根 delta 主参考。连续 Walk 时跳过 Walk→Walk 搜索，停步/转向查询仍照常；脚锁在连续层激活时跳过（当前实现只锁主片段，和混合脚不一致）。Lab 默认 `EnableDiagonalClips=true`，搜索主片段可以是原生对角；8 个原生片段由 `--native-8-probe` 验证（8/8 命中）。`--no-diagonal` 回退 4 cardinal 搜索，`--no-continuous` 回退纯原生 8 向。`--continuous-probe`（24 个 15° 角度 + WD→WA 90° + W→S 135°）实测方向误差 0.003、Walk/混合占比 1.000、关节步长 0.122 m（换向帧的播放率放大，纯动画子集门禁 0.13 m），作为 CTest；`--keyboard-8way-probe` 覆盖 W→WA→W→WD，要求连续层全程激活、无过渡重开、方向夹角 < 0.22 rad；`AnimationRuntime.ContinuousDirectionBlendIsC1AtAnchors` 用非均匀标记值直接验证 45° 锚点平移与旋转的左右导数连续且非零。
 
 起步：Idle 阶段 10 Hz 搜索也可能正在进行 Idle→Idle 帧切换（`BlendActive=true`），按 W 后搜索被 `!BlendActive` 挡住，角色先加速、动画还停在 Idle。Lab 在移动输入的上升沿 `CancelTransition()` 并立即搜索，起步 Idle→Walk 过渡固定 180 ms。实测 Walk 在按下后的第 0 tick 选中，选中前位移 0.001–0.002 m（旧逻辑 0.13 m）；剩余 0.18 s 的偏移衰减把脚带到新相位，起步种植脚速度约 0.88–0.92 m/s。`--start-probe` 门禁：walkTick ≤ 2、preWalk < 0.05 m、种植脚 < 1.2 m/s、关节步长 < 0.10 m；融合档额外要求首次 Stance 前 `preStance < 0.02 m`、`AppliedAccelMps2 < 0.05`（`CBLDemoFusedStartProbe`）。
 
@@ -395,13 +395,13 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 9. **IK 极点翻面**：固定世界 +Z 作 pole，侧后方向膝盖翻面。改用当前膝盖方向。
 10. **搜索抖动**：30 Hz 搜索 + 0.78 阈值 + 8 tick 冷却导致过渡未收敛就被覆盖。Lab 改为 10 Hz、0.82、12 tick，并加方向项；cardinal Walk 稳定 4/4。对角变体 body yaw 平均 20°–45°，与相机朝向 strafe 不一致，默认用 `ClipTag::Diagonal` 排除。
 11. **对角 Walk 的朝向约定不一致**：UAL2 的 Fwd_L/Fwd_R/Bwd_L/Bwd_R 平均 body yaw 为 20°–45°，不是“躯干朝前”的 strafe。把它们和相机朝向混用会直接产生罗圈腿/膝内扣。默认只启用 4 个 body-forward cardinal Walk；`--diagonal` 仅用于对比。
-12. **转向策略**：站立 <45° 只扭 spine/neck/head（骨盆/脚不动）；>45° 播 RM Turn；100°–170° 用 Turn90 分段完成（先 90°，剩余角立即接第二段，不回到 Idle/cooldown），只有约 ≥172° 才选 Turn180；到目标角（或片段末帧）立即停并 `RequestSearch` 回 Idle/Walk。目标角不是起手峰值：峰值角只用于 Turn90/180 片段分类，目标角随相机重定向；相机回到身体已转过的位置时取消剩余 root yaw，新请求/取消立即 `RequestSearch`。默认从 `UAL1_RM` + `UAL2_RM` 合并 Turn：采样时剥离 pose 的 root yaw，保留 `AuthoredRootYaw`/`RootYawDelta`，运行时把 root yaw 加回角色 yaw；Turn 期间控制器不再按固定角速度转，避免双转。移动中不播原地 turn；移动输入会取消 turn/crossfade 并强制切回 Walk。
+12. **转向策略（C）**：站立转身身体 yaw 只由 Turn 片段 root motion 改变，控制器**不写身体 yaw**。旧实现用 2.5 rad/s 追相机，Idle 里整只脚会在地面扫弧（滑步），而且 turn 片段永远等不到起手条件。分档按“片段终点角最接近请求”选：≤45° 只做头/腰 twist（腰→胸→颈→头，骨盆/脚不动）；45°–133° 完整播 Turn90（终点约 92°）；>133° 完整播 Turn180（终点约 172°）。剩余角由头/腰 twist 承担并**限幅 45°**——旧实现把 140°/160° 的 48°/68° 剩余角全压到脊柱，就是“拧成麻花”。片段整段播完，不按剩余角截断（截断会在抬脚相掐断片段，末帧关节跳变 0.24 m）；到末帧才 `RequestSearch` 回 Idle，之后相机仍有 >45° 剩余时，冷却 0.2 s 后再起一段。峰值角只用于 Turn90/Turn180 分类。新请求/取消时 `CancelTransition` + 搜索：Idle 的 350 ms 帧切换过渡会把 0.25 s 的请求窗口整段挡住。默认从 `UAL1_RM` + `UAL2_RM` 合并 Turn：采样时剥离 pose 的 root yaw，保留 `AuthoredRootYaw`/`RootYawDelta`，运行时把 root yaw 加回角色 yaw。移动中不播原地 turn；移动输入会取消 turn 并强制切回 Walk。
 13. **过渡改为 O3DE 式双实例 crossfade**：source/target 两个播放游标都继续推进；每 tick 直接混合 pose（Translation/Rotation/Scale），并用**同一个权重**混合两边的 `RootDelta` 与 `RootYawDelta`。不再用单目标偏移衰减，也不会把已经应用的 root yaw 重新缩放。搜索冷却覆盖整个过渡。取消 turn 时使用 `ForceSwitch`，不再被 18% 改进阈值卡住。
 14. **Lab 过渡改回 inertialization（target 全速 + 衰减偏移）**：crossfade 把 target 速度按权重从 0 拉到 1，方向切换时偏移还要在 200 ms 内把脚从旧相位拉到新相位，实测过渡踝速度是稳态 1.86–2.01×。Lab 现在默认 `UseInertialization=true`、350 ms（Turn 200 ms、起步 180 ms）；target 全速播放，切换瞬间的显示姿态差作为偏移按 smoothstep 衰减，旧 pose 用上一 tick 的 FinalPose，连续切换不跳变。350 ms + 直接 cardinal 切换实测踝速度 1.12×、过渡步长 0.041 m；crossfade 仍可用 `--crossfade` 回退。
 15. **步行 W/S/A/D 直接切动画，不再扫圆**：旧速度方向限速 2.5 rad/s，满速 W→S 会沿半径 0.48 m 的半圆掉头，W→A 扫四分之一圆。现在速度直接向 wish 向量加减速、身体只朝控制帧：W→S 输入当 tick 请求新方向，接触脚先刹旧动量再推新方向并切 `Walk_Bwd`，W→A/D 直接侧移切 `Walk_L/R`；MM 方向过渡固定 1×。`--fore-aft-probe` 门禁 body 漂移 < 0.20 rad、S 横向 < 0.30 m 且后退 > 0.50 m、过渡播放率 1.00、接触脚反向发力，A 左移 > 0.40 m，末片段必须是 Bwd/L。
 14. **原地转身腿抖**：Turn 片段期间额外开位置脚锁，会让支撑脚在 Support/Swing 间反复 release/replant；`--turn-probe` 实测每 4 s 有 9–26 次 lock 相位切换，膝/踝方向反转 7–14 次。RM Turn 自带 authored pivot，因此 Turn 期间关闭脚锁：lockChanges=0，方向反转降到 2–7 次，jointStep 0.04–0.07 m。若后续要更硬的脚底接触，应做“单脚固定支撑 + 朝向锁”的专用 pivot，而不是重新启用通用 FootLock。
 15. **Turn 起始 root yaw 改为逐帧 delta 混合**：不是把“累计 yaw × 权重”回缩（那会让身体 yaw 倒退），而是每帧把 source/target 的 `RootYawDelta` 按同一 blend 权重混合后再累加。这样起始帧不会出现模型先完整转、腿还在 Idle 的拖拽。
-16. **Turn180 中段拐腿/分段停步**：UAL Turn180 的膝横向偏移约 0.159 m，120°/140°/160° 直接播 Turn180 会落在宽膝帧；改为 100°–170° 用 Turn90 分段，第一段到 90° 后立即 ForceSwitch 接第二段，不回到 Idle/cooldown；只有约 ≥172° 才用 Turn180，并增加最终显示姿态膝横向门禁。
+16. **Turn180 中段拐腿**：UAL Turn180 的膝横向偏移约 0.157 m 是 authored 的，**不会**因为片段被截断而消失；旧实现让 140°–160° 播 Turn90，把 48°–68° 剩余角压给脊柱（麻花），并用“截断片段”回避宽膝帧，结果末帧关节跳变 0.240 m。现在按“片段终点角最接近请求”在 133° 处切换 Turn90/Turn180，片段整段播完，剩余角限幅 45° 交给头/腰；140°/160° 的显示膝横向 0.158 m（门禁 0.18）、关节步长 0.039 m。
 17. **FootPhase 抖动/crossfade 相位错配**：接触标注增加 2 帧迟滞；crossfade 期间脚锁/重基使用 source/target 加权的 effectiveFrame 相位，source 或 target 为 Turn 时跳过脚锁。
 18. **Turn 收尾倒迈**：站立 Turn 结束的下一帧用 `MotionQueryFlagIdle` 强制只搜 Idle，避免 Turn 末帧脚特征选中 Walk_Bwd。
 19. **启动鼠标 warp**：窗口进入相对鼠标模式时，后端可能补发大 xrel motion，瞬间把相机/角色转 90°；Lab 在切模式/重新获得焦点后的 150 ms 内忽略鼠标 motion。
@@ -442,7 +442,7 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
    仍只剩地形牵引 `μ_k·N`。现在：反向输入先进入零请求保持段（走路 0.10 s、奔跑 0.30 s，
    奔跑保持段播 Walk 以获得接触脚），内核在 `Intent.Braking`、方向误差 >0.35 rad 或入弯
    刹车时按 `μ_b·N`（`BrakeCoefficient=0.70`）沿旧速度方向补强制冲量。实测峰值减速度
-   走路 A→D 1.23 g、W→S 1.51 g；奔跑 W→S 1.60 g、5.5 m/s 在 43 tick 内停住
+   走路 A→D 1.23 g、W→S 1.42 g；奔跑 W→S 1.41 g、5.5 m/s 在 47 tick（0.78 s）内停住
    （`--key-brake-probe`）。`--no-reverse-brake` 可 A/B。
 9. **腾空段被算进 §13.6**：跑步有腾空；旧累计口径把腾空的身体位移除以 0 动画行程，比值
    跳到 1.5–2.2（看起来像滑步）。现在只在有支撑脚的 tick 累计分子/分母；286 个腾空帧的
@@ -559,6 +559,46 @@ W+A/W+D 换向时，身体还带着旧方向动量，沿新 wish 的投影会短
 ctest --test-dir Build/out/dev --output-on-failure
 ```
 
+### 2026-11 原地转身滑步/麻花与奔跑制动的非物理急停
+
+两个观感问题，两条独立的根因链：
+
+**原地转身（Idle 场景）**。旧实现站立时用控制器 2.5 rad/s 把身体拧向相机：Idle 姿势里的
+整只脚随身体在地面上扫弧，就是“滑步”；同时 `>85°` 才起 Turn 片段，剩余角（140°/160° 的
+48°/68°）全部压给 spine/neck/head，就是“拧成麻花”。现在：
+
+- 站立时控制器**不写身体 yaw**，身体角度只由 Turn 片段的 root motion 改变（`StepFacing`
+  的 `appliedRate=0`）。
+- 头/腰 twist 限幅 45°；更大的角必须由片段完成。片段按“终点角最接近请求”选：≤45° 纯
+  twist，45°–133° Turn90，>133° Turn180（`TurnRequestPeakYaw` 只做分类）。
+- Turn 片段整段播完，不按剩余角截断；到末帧才回 Idle。新请求/取消时
+  `CancelTransition()`：Idle 的 350 ms 帧切换过渡会把 0.25 s 的请求窗口整段挡住，这是
+  “慢速拖拽相机时角色完全不动”的原因。
+- `--turn-probe` 新增支撑脚滑移（取鞋底更低的脚、排除过渡帧）、twist 上限与
+  “身体+头/腰 = 相机角”的 facing 门禁；30°/45° 实测滑移 0.001 m/s。
+
+**奔跑制动**。旧实现的“奔跑转行走/停止一帧刹死”来自一个竖直方向的伪影：胶囊是包含层
+形状，脚腾空时没有接触点承担体重，重力在腾空相把 Z 速度累计到 **−4 m/s**（位置被包含层
+压住，速度没有出口）。落地首帧的被动通道把这份入射动量当成法向冲量吸收
+（m·|v_n| ≈ 327 N·s），摩擦锥 μ·J_n 随同一份冲量放大，一帧就能吃掉 3–4 m/s 水平动量
+（`--key-brake-probe` 实测单帧减速 185 m/s²）。修法按规范 §9.4 的地面投影：胶囊贴地时用
+`SetVelocity` 把竖直速度投到地面（真正离地/下台阶时保留重力），入射动量只在真实落地时
+产生。修完单帧跳变消失（峰值 12–15 m/s²）。
+
+顺带把制动链路补齐，让“转行走 / 停止 / 反向”走同一份接触预算：
+
+- `Sprint.BrakeWalk` 期间查询强制 Walk（支撑相 55–70%，Jog 只有 12–14%）。旧实现只在
+  0.30 s 保持段内把 `runBrake` 打开，动画仍是 Jog，腾空段没有任何接触点能制动。
+- 反向保持段按**动量**续期：速度仍 >1.5 m/s 且旧速度与新 wish 夹角 >120° 时逐 tick 续
+  0.05 s；固定 0.30 s 在 5.5 m/s 下只够刹掉 2 m/s，保持段一结束就只剩惯性滑（实测
+  3.5 m 才停）。
+- `--key-brake-probe` 新增 `run_walk`（松 Shift）与 `run_stop`（松键）场景，并给所有场景
+  加 30 m/s² 的单 tick 跳变上限（旧实现 185 m/s² 会直接失败）。实测 5.53 m/s：转行走
+  44 tick（0.73 s / 3.33 m）、停止 50 tick（0.83 s / 3.06 m）、反向 47 tick（0.78 s /
+  2.54 m），峰值减速度 1.2–1.5 g；90° 奔跑换向（W→A）不制动、保持 4.55 m/s。
+  松 Shift 的目标减速度也从 18 收到 8 m/s²（与步行同量级）：融合档由接触封顶，纯动画
+  子集不再出现“奔跑转行走一帧落回步行档”的双标准。
+
 ## 验证
 
     ctest --test-dir Build/out/dev --output-on-failure
@@ -579,8 +619,8 @@ Test/Animation/AnimationTests.cpp 覆盖数据库往返、InPlaceFacing/轨迹�
 - AnimationTests 与 CouplingBridgeTest 共 23 项通过（新增「空片段被跳过时其余片段仍可寻址」）；新增 crossfade 端点、轨迹朝向、原地脚特征、脚锁世界锚点、foot lock 不改变搜索选帧、账本低通不累加等回归。
 - `CBLAnimationBench`：合成 DB 222 帧构建约 0.65 ms、AABB 搜索约 8.6 µs、单 tick 约 9.8 µs；3552 帧大库搜索约 67 µs、单 tick 约 105 µs；长时程大库约 1.1 ms（本机参考，不作为硬门槛）。
 - Animation Lab：10 seeds × MM 全部通过，另 10 seeds × `--rm` 通过；cardinal Walk 4/4，Turn90_L/R + Turn180_L/R 全覆盖；`--spin` 快速点按/转圈诊断中 kneeLateral≈0.077 m、bad lateral frames=0、脚踝扭转 >1.2 rad 的帧为 0，移动中输入时选中 Turn 片段的 tick 数为 0。
-- `--turn-probe`：30°/45° bodyYaw=0、upperYaw=30°/45°、无 Turn 片段；60° body≈60 + upper≈0；90° body≈82 + upper≈8；120° body≈90 + upper≈30；140° body≈105 + upper≈35；160° body≈128 + upper≈32；180° body≈-165 + upper≈-15（总 180）。120/140/160 不再进入 Turn180 中段；显示姿态膝横向 0.088 m，180° 为 0.138 m。慢速相机 30° 仍 body=0/upper=30；慢速 120° body≈88 + upper≈32，慢速 180° body≈171 + upper≈0（3 s 窗口内还差约 9°）。Turn 期间不做脚锁，lockChanges=0；jointStep 约 0.028–0.044 m。`TURN_JOINTS` 现在解析到 `Head`（head=6），headYaw 不再等于 neckYaw。
-- `TURN_RETARGET`：先请求 180°，转到 ~45° 时相机收回到 45°，最终 `bodyYaw≈9.4`、`active=0`；目标角重定向/取消生效。
+- `--turn-probe`（C）：30°/45° bodyYaw=0、upperYaw=30°/45°、无 Turn 片段、支撑脚滑移 0.001 m/s、身体漂移 0.000 m；60°/90°/120° 完整 Turn90（body≈89，upper -29°/1°/31°，facing 误差 0）；140°/160° 完整 Turn180（body≈166、upper -26°/-6°）；180° body≈-170 + upper≈-10。头/腰 twist 全程 ≤45°（140°/160° 不再出现 48°/68° 的麻花）。Turn90 路径逐帧关节跳变 0.031 m、膝加速度 86 m/s²；Turn180 路径 0.039 m / 194 m/s²。慢速相机 30° body=0/upper=30；慢速 120° body≈90 + upper≈30；慢速 180° body≈178 + upper≈2。Turn 期间不做脚锁，lockChanges=0。
+- `TURN_RETARGET`：先请求 180°，转到一半时相机收回到 45°；片段播完后 facing≈45°、`active=0`（剩余角由头/腰或下一段转向消化，不再卡在 Turn 里）。
 - `--pivot-lock`（实验，默认关闭）：固定单脚在大角度仍会把膝/踝拉出体侧，因此不进入默认门禁；默认 `pivot=0`，腿部完全走 authored Turn/Idle。
 - `--turn-move-probe`：W 保持移动并在 tick 90 把相机甩 180°；`maxYawRate=2.50`、`bodyVelAngle=0.00`、`nonForward=0`、`clips=2`、`turnMoving=0`、`jointStep≈0.072 m`；速度方向限速转向，始终 Forward Walk。
 - 默认 Turn 片段来自 RM 资产：`RootYawDelta=±90/180`，pose 已剥离 root yaw，运行时把 yaw 加回角色。非 RM 片段只作为 RM 资产缺失时的 fallback（无 root yaw，不作为默认路径）。
