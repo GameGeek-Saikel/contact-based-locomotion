@@ -174,6 +174,10 @@ namespace Cbl::Demo::AnimationLab
             profile.GaitTag = Anim::ToMask(Anim::ClipTag::Run);
             profile.EnterTag = Anim::ToMask(Anim::ClipTag::RunEnter);
             profile.ExitTag = Anim::ToMask(Anim::ClipTag::RunExit);
+            // 只在静止起步（≤0.5 m/s）播 authored Enter：Jog_Enter 的开头是蓄力蹲姿，
+            // 从步行速度直接播会先顿一下。代价是从步行按 Shift 直接进 Jog Loop（支撑相
+            // 只有 12–14%）时起跑加速慢、支撑脚滑；见 AnimationRuntime 的“步态切换脚滑”
+            // 已知限制（需要独立的 run-up 片段或斜坡步态）。
             profile.EnterMaxEntrySpeedMps = 0.5F;
         }
         else if (useJog)
@@ -184,6 +188,10 @@ namespace Cbl::Demo::AnimationLab
             profile.GaitTag = Anim::ToMask(Anim::ClipTag::Jog);
             profile.EnterTag = Anim::ToMask(Anim::ClipTag::RunEnter);
             profile.ExitTag = Anim::ToMask(Anim::ClipTag::RunExit);
+            // 只在静止起步（≤0.5 m/s）播 authored Enter：Jog_Enter 的开头是蓄力蹲姿，
+            // 从步行速度直接播会先顿一下。代价是从步行按 Shift 直接进 Jog Loop（支撑相
+            // 只有 12–14%）时起跑加速慢、支撑脚滑；见 AnimationRuntime 的“步态切换脚滑”
+            // 已知限制（需要独立的 run-up 片段或斜坡步态）。
             profile.EnterMaxEntrySpeedMps = 0.5F;
         }
 

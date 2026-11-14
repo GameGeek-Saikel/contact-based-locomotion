@@ -290,13 +290,13 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--per-foot-surface` | 逐探针把 `-FootModelVelocity` 写入表面速度；默认开启（双支撑稳定段，速度 >0.55，非刹车/过渡） |
 | `--no-reverse-brake` | 关闭反向输入的急停保持段（对照用） |
 | `--input-buffer-probe` | 输入缓冲：WA→S 的松键噪声（W 过渡）、全松土狼时间、A→D 的直接换向与方向层直切 |
-| `--jitter-probe` | 快速 A/D 来回：腿来不及发力时身体不应有净位移；连按必须保持 Walk、Idle 0、制动段播放率线性降到 0、无单 tick 跳变；走稳后快速反向的动量应被制动吃掉；另覆盖平地无碰撞清 Blocked、真实碰撞 0.10 s 才置 Blocked，以及 2.0 m/s 不切 Idle、0.10 m/s 才切 Idle |
+| `--jitter-probe` | 快速 A/D 来回：腿来不及发力时身体不应有净位移；连按必须保持 Walk、Idle 0、制动段播放率线性降到 0、无单 tick 跳变；走稳后快速反向的动量应被制动吃掉；奔跑 A/D 连按的滑行上界 2.6 m（第一次 W→A 是保留 Jog 的 90° 切向，不再先刹成 Walk）；另覆盖平地无碰撞清 Blocked、真实碰撞 0.10 s 才置 Blocked，以及 2.0 m/s 不切 Idle、0.10 m/s 才切 Idle |
 | `--enter-probe` | Idle 起步：W / W+A / W+D 播 Enter（蓄力期间身体位移 <0.10 m、片段从首 tick 推进、蓄力结束那一帧才起步、Enter 末帧不滞留、Loop 交接无停帧）；A / D / S 没有 authored Enter，当帧进 8 向循环 |
 | `--key-brake-probe` | 只用移动键换向：走路 A→D 峰值减速度 ≥0.85 g、W→S ≥0.90 g，奔跑 W→S ≥1.20 g 并在 60 tick 内停住；切向 W→A 不得带着旧动量横滑；驱动脚滑移有上限；另含奔跑转行走（松 Shift，12–110 tick 回到步行档）与奔跑转停止（松键，12–140 tick 停住），所有场景单 tick 速度跳变 <30 m/s² |
 | `--camera-turn-probe` | 按住方向转视角（4/10 rad/s）：身体-速度稳态夹角 ≤0.51 rad、驱动脚世界滑移 P95 ≤1.30 m/s、Lean 权重 ≥0.20、速度保持在刹速下限以上 |
 | `--brake-foot-probe` | 制动收尾（奔跑停步/相机转向、走路停步、A→D）：显示姿态关节加速度不得明显高于运行时动画、单帧姿态步长 <0.22 m、种植脚速度 <1.40 m/s、副脚锚点拉伸有界 |
 | `--side-drive-probe` | 侧移奔跑的发力对齐：Idle 起步、不同停止相位的再起跑、以及 A↔D 反向之后，推进 tick 必须 ≥98% 落在主发力脚（左移左腿、右移右腿）的支撑相，双支撑时主发力脚的载荷份额 ≥90% |
-| `--run-steer-probe` | 奔跑中换向：W→WA、W→WD、WA→WD 切向期间不出现 Idle/Enter/Walk 片段、最低速 >1.60 m/s，切换 tick 都有活动过渡；WA→A 只要求直接 MM 过渡 |
+| `--run-steer-probe` | 奔跑中换向：W→WA、W→WD、WA→WD 切向期间不出现 Idle/Enter/Walk 片段、最低速 >1.60 m/s，切换 tick 都有活动过渡；WA→D（135°）必须保留 Jog（walk tick=0、片段切换=0），W→A 允许短急停但同样不切 Walk；WA→A 只要求直接 MM 过渡 |
 | `--hardcut-probe` | 片段切换硬切：六个方向各 6 次 Idle 起步 + 一段 Idle→Walk→Run→Walk→Idle→侧移→反向→停的生命周期，每次片段切换都必须有活动过渡，躯干单帧步长 <0.10 m（运行时与显示姿态都量） |
 | `--no-contact-gating` / `--no-material-friction` / `--slip-governor` / `--foot-lock` | 融合档 A/B 开关 |
 | `--secondary-foot-lock` / `--no-turn-pivot` | 显示层脚部锚定 A/B：双支撑副脚锚点（默认关）、移动相机转向的支撑脚 pivot 锁（默认开） |
@@ -396,7 +396,7 @@ CTest 的动画子集用例都跑真实 `TickLab()`；融合位移另有
 - `CBLAnimationLabTransitionProbe`：`--transition-probe`，交替 W/A/D，检查过渡期踝速度/关节步长相对稳态是否异常放大；
 - `CBLAnimationLabSprintProbe`：`--sprint-probe`，校验正向 Walk ≈1.07 m/s（侧移 0.58 m/s）、Shift+W 后速度 >2.5 m/s 且进入 `Jog_*_Loop`、Shift+A 后保持 8 向连续 Run、`idle_run=0`（换向不闪 Idle）、左向速度与该向 Jog 片段 1.43 m/s 对齐、90° 切向沿原前进方向漂移 <0.70 m、转弯半径 <0.80 m、身体控制误差 <0.35 rad、过渡窗口骨盆横向膝 <0.14 m / 踝扭转 <1.2 rad、松 Shift 直接回 Walk、全停后进入 `Idle_Loop` 且速度 <0.2 m/s；融合档另检查前向 `SPRINT_PLAYBACK` 1.00±0.02，以及侧移主发力脚 `SPRINT_SIDE` 滑移均值 <0.40 / 峰值 <0.90 m/s；侧移目标速度由主脚支撑速度给出（左≈2.59 / 右≈2.97 m/s），1× 播放；`SPRINT_SLIP` 只打印诊断。有 Run/Jog 起止时校验 one-shot，没有时校验 Loop+斜坡；
 - `CBLAnimationLabSprintProbeRootMotion`：`--sprint-probe --rm`，验证 RM 资产仍能奔跑；Jog 改输入积分后正向 ≈2.81 m/s、左向 ≈1.43 m/s、8 向连续层激活、Walk/Turn 的 RM 路径不回归；
-- `CBLDemoFusedSprintProbe`：融合档 `--sprint-probe`，检查接触门控/表面速度下正向身体到 2.81 m/s、左向按 Jog 片段 1.43 m/s、左冲刺 90° 与收跑；前向/反向 Run 固定 1×（`SPRINT_PLAYBACK min=1.000 max=1.000`），侧移目标速度由主发力脚支撑速度给出（左≈2.59 / 右≈2.97 m/s），动画 1×；`SPRINT_SIDE` 实测约 `dominant=0.26/0.56`，副腿不计滑移，`SPRINT_SLIP` 为诊断；
+- `CBLDemoFusedSprintProbe`：融合档 `--sprint-probe`，检查接触门控/表面速度下正向身体到 2.81 m/s、左向按 Jog 片段 1.43 m/s、左冲刺 90° 与收跑；前向/反向 Run 固定 1×（`SPRINT_PLAYBACK min=1.000 max=1.000`），侧移目标速度由主发力脚支撑速度给出（左≈2.59 / 右≈2.97 m/s），动画 1×；90° 切向保留 Jog 后前向冲量更久：`leftDrift` 4.61 m（门禁 1.10·v）、`SPRINT_SIDE dominant=0.39/2.04`（门禁 0.40·v 峰值），副腿不计滑移，`SPRINT_SLIP` 为诊断；
 - `CBLDemoFusedKeyboard8WayProbe`：融合档 `--keyboard-8way-probe`，检查左右换向时动画方向与速度方向夹角 < 0.22 rad；
 - `CBLDemoFusedDirectionProbe`：融合档 `--direction-probe --scene flat`，八向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、切换/过渡、§13.6 比值与播放率对齐（“只有前进正常”的回归门禁）；
 - `CBLDemoFusedQuickStopProbe`：融合档 `--quick-stop-probe --scene flat`，A 走稳 → D；急停时方向层在速度 <0.25 m/s 后才开始转，关闭急停的对照在 >0.25 m/s 时就转向；换向后 Walk 60/60、Idle 0、方向过渡固定 1×（不再把播放率压到 0）、关节步长约 0.075 m、种植脚世界速度均值/峰值 0.30/1.23 m/s；
@@ -407,7 +407,7 @@ CTest 的动画子集用例都跑真实 `TickLab()`；融合位移另有
 - `CBLDemoFusedKeyBrakeProbe`：`--key-brake-probe --scene flat`，走路 A→D / W→S 峰值减速度 1.23–1.42 g、奔跑 W→S 1.41 g 并在 47 tick 内停住（旧实现只刹到 2.8 m/s）；5.53 m/s 下奔跑转行走 44 tick（0.73 s / 3.33 m）、奔跑转停止 50 tick（0.83 s / 3.06 m）；切向 W→A 峰值 1.47 g、不制动（保持 4.55 m/s）；所有场景单 tick 速度跳变 ≤16 m/s²（修竖直动量伪影前 185 m/s²）；Lean 权重均为 0（Turn-in-Place 只属于相机转向）；
 - `CBLDemoFusedCameraTurnProbe`：`--camera-turn-probe --scene flat`，走路 4/10 rad/s、奔跑 1.5/4/10 rad/s 与 90° 鼠标急转的稳态身体-速度夹角 0.01–0.50 rad、驱动脚滑移 P95 0.10–0.12 m/s、支撑脚横向速度 ≤0.52 m/s（关闭 pivot 时 0.82）、Lean 权重 0.67–0.90；
 - `CBLDemoFusedSideDriveProbe`：`--side-drive-probe --scene flat`，左右侧移奔跑的推进 tick 100% 落在主发力脚支撑相（反向侧移旧实现 89%）、双支撑载荷份额 ≥97%；
-- `CBLDemoFusedRunSteerProbe`：`--run-steer-probe --scene flat`，W→WA/W→WD/WA→WD 的最低速 3.36–4.69 m/s（旧 WA→WD 0.74）、45° 转向 1.8 s、90° 约 2.2 s（CBL 接触预算）、无 Idle/Enter/Walk、切换 tick 均有过渡；脚滑 p95 0.38–0.96 m/s（旧 3.66，步幅响应 0.05→0.012 s），残余是换脚瞬态的摩擦饱和；`--stride-lock` 是非物理 A/B（0.85 s 转向、脚滑更低）；
+- `CBLDemoFusedRunSteerProbe`：`--run-steer-probe --scene flat`，W→WA/W→WD/WA→WD 的最低速 3.36–4.69 m/s（旧 WA→WD 0.74）、45° 转向 1.8 s、90° 约 2.2 s（CBL 接触预算）、无 Idle/Enter/Walk、切换 tick 均有过渡；脚滑 p95 0.38–0.96 m/s（旧 3.66，步幅响应 0.05→0.012 s），残余是换脚瞬态的摩擦饱和；**WA→D（135°）现在保留 Jog**：walk tick=0、片段切换=0、最低 0.81 m/s（旧实现掉到 0.29 m/s 并临时播 Walk），切向只会因矢量重定向短暂掉速；`--stride-lock` 是非物理 A/B（0.85 s 转向、脚滑更低）；
 - `CBLDemoFusedHardCutProbe`：`--hardcut-probe --scene flat`，六方向 Idle 起步与走/跑/停生命周期的片段切换全部有活动过渡，运行时与显示姿态躯干单帧步长 ≤0.069 m；
 - `CBLDemoFusedBrakeFootProbe`：`--brake-foot-probe --scene flat`，奔跑停步/相机转向、走路停步、A→D 的显示姿态加速度不超过运行时动画的 1.2×+40 且 <700 m/s²、单帧姿态步长 <0.22 m；
 - `CBLDemoFusedStartProbe`：融合档 `--start-probe`，Walk 第 0 tick 选中、preWalk 0.001 m、preStance 0.000 m、forcePreStance 0.00、种植脚 0.88 m/s、关节步长 0.070 m；

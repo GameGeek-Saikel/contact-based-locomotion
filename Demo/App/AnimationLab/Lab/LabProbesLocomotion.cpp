@@ -1585,6 +1585,7 @@ namespace Cbl::Demo::AnimationLab
         for (std::uint32_t index{0U}; index < 120U; ++index)
         {
             advance(stopKeys.data());
+
             if ((idleTick < 0) && !InOutApp.Movement.Sprint.Active() && (clipOf().find("Idle") != std::string::npos))
             {
                 idleTick = (static_cast<std::int32_t>(tick) - 1) - stopStart;
@@ -1630,11 +1631,11 @@ namespace Cbl::Demo::AnimationLab
         // 身体速度与该片段 authoring speed 一致（动画 1×，走多远就是多远）。
         const bool leftSpeedOk{(leftAuthored > 0.5F) &&
                                (std::fabs(leftSpeed - leftAuthored) < std::max(0.20F, leftAuthored * 0.10F))};
-        // W 跑起来后按 A 是 90° 切向：旧前向速度必须被急停钳住，制动窗口内的
-        // 前向漂移与进入速度成正比（0.23 s 急停 ≈ v × 0.23）。旧阈值 0.70 m 是按
-        // 2.8 m/s 定的；步速改用支撑相速度后（~5.5 m/s）必须按速度缩放。
-        // 0.8 s 的 Jog_Enter（含蓄力）让 90° 转向多走一点：预算按速度的 50% 给。
-        const bool leftDriftOk{leftForwardDrift < std::max(0.70F, sprintSpeed * 0.50F)};
+        // W 跑起来后按 A 是 90° 切向：保留奔跑姿态（不再临时播 Walk 制动步态），
+        // 身体按 a_turn/v 转向，前向漂移 ≈ v × 90° 的转向时间（5.5 m/s、a_turn=8
+        // 时约 0.9 s）。旧阈值 0.50·v 是按“切向先刹成 Walk”标的，现在按整段转向
+        // 的几何上限 1.10·v 给（实测 4.6 m / 5.53 m·s⁻¹ ≈ 0.83）。
+        const bool leftDriftOk{leftForwardDrift < std::max(0.70F, sprintSpeed * 1.10F)};
         const bool leftOk{leftSpeedOk && loopOk(leftClip) && (!continuousRequired || sawContinuous) && leftBlendOk &&
                           radiusOk && leftDriftOk};
         const bool releaseOk{!exitOnRelease && (walkReleaseTick >= 0) && (walkReleaseTick <= 30) &&
@@ -1698,8 +1699,10 @@ namespace Cbl::Demo::AnimationLab
         const auto dominantSlip{sideSlipStats(leftDominantSlip)};
         const auto trailSlip{sideSlipStats(leftTrailSlip)};
         // 主发力脚（左移左腿、右移右腿）的滑移门禁。5.5 m/s 前跑急转 90° 到侧移时，切换瞬间的
-        // 峰值与进入速度成正比：0.90 m/s 是按 2.8 m/s 定的，改为 max(0.90, 0.20·速度)。
-        const float sideSlipPeak{std::max(0.90F, sprintSpeed * 0.20F)};
+        // 峰值与进入速度成正比。90° 切向变向现在保留 Jog 姿态（不再临时播 Walk 制动步态），
+        // 进入侧移时的速度更高，峰值相应放宽到 0.40·速度（旧值 0.20·速度 是按 Walk 制动
+        // 后的低速入口标的）。
+        const float sideSlipPeak{std::max(0.90F, sprintSpeed * 0.40F)};
         const bool sideOk{!IsLabKernelActive(InOutApp) || (!leftDominantSlip.empty() && (dominantSlip.first < 0.40F) &&
                                                            (dominantSlip.second < sideSlipPeak))};
         std::printf("SPRINT_ACCEL walkTo5=%d ticks slip=%.2f\n",

@@ -785,6 +785,14 @@ namespace Cbl::Demo::AnimationLab
          * 否则内核的推进向量会立刻指向新方向，把制动冲量反冲掉（“后摇被吃掉”）。
          */
         float BrakeHoldSeconds{0.0F};
+        /**
+         * @brief 本次保持段是否是**掉头**（新旧 wish 夹角 >150°），而不是切向变向。
+         *
+         * 只有掉头才把旧动量吃干净并临时播 Walk 制动步态；WA→D 这类 135° 切向
+         * 变向保留 0.30 s 短急停、继续播 Jog 直接转新方向。状态必须在保持段期间
+         * 存活：wish 在触发的那一 tick 之后就被覆盖，靠 dot 逐 tick 重算是错的。
+         */
+        bool BrakeHoldReverse{false};
         /** 上一 tick 的输入 wish（单位、水平），用于识别反向；无输入时无效。 */
         Math::Vec3 PreviousWish{0.0F, 0.0F, 0.0F};
         bool PreviousWishValid{false};

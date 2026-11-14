@@ -942,6 +942,16 @@ namespace Cbl::Demo::AnimationLab
             const bool familyTurn{InOutState.PreviousWishValid && wantsMove && (std::fabs(currentForward) > 0.30F) &&
                                   (std::fabs(previousForward) > 0.30F) &&
                                   ((currentForward * previousForward) > 0.09F) && (previousWishDot < 0.995F)};
+            /**
+             * @brief 真正的“掉头”（新旧 wish 夹角 >150°）。
+             *
+             * 90°–135° 的换向（W→A、WA→D）是切向变向：保留奔跑姿态、只压一小段制动，
+             * 不能当成急停。只有 W↔S、A↔D 这类接近 180° 的输入才需要把旧动量吃干净、
+             * 并临时切 Walk 制动步态（Jog 的支撑相只占 12–14%，腾空段没有接触点）。
+             */
+            const bool hardReverse{InOutState.PreviousWishValid && (previousWishDot < -0.87F)};
+            // 本次保持段是否属于“掉头”：触发时写入，保持段期间沿用（wish 每 tick
+            // 都会被覆盖成新方向，不能靠 per-tick dot 判断）。
 
             // 转向的刹车入弯需求：速度与 wish 的夹角、视角与身体的夹角、视角角速度
             // 三者都要求身体以某个角速度把速度方向拧过去。腿部横向牵引 a_turn 给不出
@@ -981,13 +991,12 @@ namespace Cbl::Demo::AnimationLab
             // 与旧动量对消、Jog 的腾空相又没有接触点，剩下的动量只能靠惯性滑出去
             // （实测 3.5 m 后才停）。旧动量还没吃掉时逐 tick 续期，直到速度进入
             // 步行档或身体已经转向新方向。
-            if (InKernelMode && wantsMove && (InOutState.BrakeHoldSeconds <= 0.0F) && InOutState.PreviousWishValid)
+            if (InKernelMode && wantsMove && (InOutState.BrakeHoldSeconds <= 0.0F) && InOutState.BrakeHoldReverse)
             {
+                // 只给**掉头**续期：切向变向（含 WA→D 的 135°）保持 0.30 s 短急停，
+                // 不能续到速度掉进 Walk 档——那是“直接切 Jog 新方向”的损失。
                 const Math::Vec3 velocity{InOutState.Velocity.x, 0.0F, InOutState.Velocity.z};
-                const float alongWish{glm::dot(velocity, unitWish)};
-                // 只认**反向**（旧速度与新 wish 夹角 >120°）。90° 换向的 alongWish≈0，
-                // 不能用它续期，否则每次 W→A 都会被刹停。
-                if ((currentSpeed > 1.50F) && (alongWish < (-0.50F * currentSpeed)))
+                if ((currentSpeed > 1.50F) && (glm::dot(velocity, unitWish) < 0.0F))
                 {
                     InOutState.BrakeHoldSeconds = 0.05F;
                 }
@@ -997,6 +1006,7 @@ namespace Cbl::Demo::AnimationLab
                 const bool reversing{InOutState.PreviousWishValid && (previousWishDot < InConfig.ReverseBrakeCosine)};
                 if ((InConfig.ReverseBrakeSeconds > 0.0F) && reversing)
                 {
+                    InOutState.BrakeHoldReverse = (previousWishDot < -0.87F);
                     // 每次反向都**重置**保持段，而不是只在空闲时触发：快速 A/D、W/S 来回切
                     // 向时，旧逻辑会在两次 0.10 s 保持之间漏出 1–2 帧推进，身体被推着蠕动。
                     // 现在只要换向就重新计时，腿来不及进入支撑相，动量由制动段吃掉。
@@ -1009,9 +1019,11 @@ namespace Cbl::Demo::AnimationLab
                 {
                     // 只有“跨家族”的大角度切向（例如 W→A 这种从正向到纯侧移）才需要
                     // 短急停；W↔WA↔WD、S↔SA↔SD 的同家族转向走上面的入弯限速，
-                    // 带速度逐步转过去，不再把请求清零。
+                    // 带速度逐步转过去，不再把请求清零。切向变向不算掉头：保留
+                    // Jog 姿态，只有 0.30 s 的短制动。
                     InOutState.BrakeHoldSeconds =
                         std::max(InOutState.BrakeHoldSeconds, InConfig.SprintTurnBrakeSeconds);
+                    InOutState.BrakeHoldReverse = false;
                 }
                 if (InOutState.PreviousWishValid && (previousWishDot < 0.50F))
                 {
@@ -1066,7 +1078,7 @@ namespace Cbl::Demo::AnimationLab
             // 急停保持段临时播 Walk：Jog 的支撑相只占 12–14%，腾空段没有接触脚，
             // 纯 Jog 会带着 5.5 m/s 的动量滑出去 3.5 m。Walk 的支撑相占空比 55–70%，
             // 制动接触足够；保持段结束后冲刺状态机重新进 Jog Loop。
-            if (InKernelMode && braking && InOutState.Sprint.Active())
+            if (InKernelMode && braking && InOutState.Sprint.Active() && hardReverse)
             {
                 InOutState.Sprint.BrakeWalk = true;
             }

@@ -650,8 +650,9 @@ namespace Cbl::Demo::AnimationLab
                 // 单帧速度跳变超过 1 m/s 不是接触力能做到的（μ·g·dt ≈ 0.12 m/s），
                 // 一定是某处直接写了速度：打印本 tick 的控制器状态定位。
                 if (InOutApp.Settings.TraceMm &&
-                    ((scenario.Name == std::string{"run_wa"}) || (scenario.Name == std::string{"run_ws"})) &&
-                    (tick < 40U) && ((tick % 2U) == 0U))
+                    ((scenario.Name == std::string{"run_wa"}) || (scenario.Name == std::string{"run_ws"}) ||
+                     (scenario.Name == std::string{"run_walk"}) || (scenario.Name == std::string{"run_stop"})) &&
+                    (tick < 60U) && ((tick % 2U) == 0U))
                 {
                     const Math::Vec3 request{
                         InOutApp.Movement.RequestedVelocity.x, 0.0F, InOutApp.Movement.RequestedVelocity.z};
@@ -662,7 +663,8 @@ namespace Cbl::Demo::AnimationLab
                     std::printf(
                         "KEYBRAKE_TURN scene=%s t=%u v=(%.2f,%.2f) req=(%.2f,%.2f) hold=%.2f limit=%.2f "
                         "turn=%.2f gait=%.2f stance=%u a=%.1f clip=%s f=%u trans=%.2f "
-                        "rep=%u/%u lock=%u/%u sup=%u foot0=t%u/c%.3f/k%u foot1=t%u/c%.3f/k%u bw=%u qf=0x%x\n",
+                        "rep=%u/%u lock=%u/%u sup=%u foot0=t%u/c%.3f/k%u foot1=t%u/c%.3f/k%u bw=%u qf=0x%x "
+                        "pb=%.2f ts=%.2f\n",
                         scenario.Name,
                         tick,
                         static_cast<double>(forward),
@@ -690,7 +692,9 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(InOutApp.Kernel.Feet[1U].ClearanceMeters),
                         InOutApp.Kernel.Feet[1U].KernelTouched ? 1U : 0U,
                         InOutApp.Movement.Sprint.BrakeWalk ? 1U : 0U,
-                        static_cast<unsigned>(InOutApp.MotionQuery.Flags));
+                        static_cast<unsigned>(InOutApp.MotionQuery.Flags),
+                        static_cast<double>(InOutApp.MotionReport.PlaybackScale),
+                        static_cast<double>(InOutApp.MotionQuery.TimeScale));
                 }
                 if (InOutApp.Settings.TraceMm && (glm::length(delta) > 1.0F))
                 {

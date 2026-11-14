@@ -282,10 +282,15 @@ namespace Cbl::Demo::AnimationLab
         // 身体速度**，等身体追上目标（≥85%）再平滑切回 GaitSpeed，避免接触纹波。
         float playbackSpeed{InApp.Movement.GaitSpeed};
         const float actualSpeed{glm::length(Math::Vec3{queryVelocity.x, 0.0F, queryVelocity.z})};
-        if (InApp.Movement.Intent.Braking)
+        /**
+         * @brief 制动段（反向急停保持段）：Walk 按**身体实际速度**播放。
+         *
+         * 保持段里身体带着旧动量，播放率跟实际速度收放：速度降到 0，动画按同一比例
+         * 线性收住；不再用固定 0.65× 地板让腿在刹停后继续走，也不切 Idle。
+         */
+        const bool brakeGait{InApp.Movement.Intent.Braking && (actualSpeed > 0.20F)};
+        if (brakeGait)
         {
-            // 制动段播放率 = 实际身体速度：速度降到 0，动画按同一比例线性收住；
-            // 不再用固定 0.65× 地板让腿在刹停后继续走，也不切 Idle。
             playbackSpeed = actualSpeed;
         }
         else if (InApp.Movement.Sprint.Active() && (InApp.Movement.GaitSpeed > 0.30F) &&
@@ -303,13 +308,11 @@ namespace Cbl::Demo::AnimationLab
             playbackSpeed = actualSpeed;
         }
         OutQuery.PlaybackSpeedMps = playbackSpeed;
-        // 急停/制动段放宽距离匹配上限：Walk 才能按身体速度播（默认 1.5× 只能到
-        // 1.6 m/s，5 m/s 的制动段脚必滑）。
-        OutQuery.DistanceMatchingMaxScale = InApp.Movement.Intent.Braking ? 4.0F : -1.0F;
-        if (InApp.Movement.Intent.Braking)
+        // 制动段放宽距离匹配上限：Walk 才能按身体速度播（默认 1.5× 只能到 1.6 m/s，
+        // 5 m/s 的制动段脚必滑）。下限放到 0 让刹停时动画真正停住。
+        OutQuery.DistanceMatchingMaxScale = brakeGait ? 4.0F : -1.0F;
+        if (brakeGait)
         {
-            // 制动段允许播放率真正降到 0：有速度就播，没速度动画停住，不在 0.2×
-            // 地板上空转。正常步态仍用运行时 0.2 下限。
             OutQuery.DistanceMatchingMinScale = 0.0F;
         }
         // 连续方向层跟**输入意图**而不是身体动量：WASD 反向/侧移时姿态立即转向，
@@ -404,7 +407,7 @@ namespace Cbl::Demo::AnimationLab
                 float authoredScale{1.0F};
                 const std::uint32_t selected{InApp.MotionReport.SelectedClip};
                 const Anim::MotionDatabase& database{InApp.MotionRuntime.GetDatabase()};
-                if ((InApp.Movement.GaitTarget > 0.20F) && (selected < database.Clips.size()))
+                if (!brakeGait && (InApp.Movement.GaitTarget > 0.20F) && (selected < database.Clips.size()))
                 {
                     const float primaryAuthored{database.Clips[selected].AuthoredSpeedMps};
                     if (primaryAuthored > 0.05F)
@@ -486,18 +489,22 @@ namespace Cbl::Demo::AnimationLab
         {
             OutQuery.Flags |= Anim::MotionQueryFlagLocomotion;
         }
-        // 制动步态：奔跑减速期间临时播 Walk。Jog 的支撑相只占 12–14%，腾空段没有
-        // 任何接触点能按 μ_b·N 制动，5.5 m/s 的动量只能靠惯性滑；Walk 的 55–70%
-        // 才有足够的接触预算。只在这段查询里改候选，不切冲刺状态机——保持段结束
-        // 后仍按原阶段回到 Jog。
-        if (InApp.Movement.Sprint.BrakeWalk)
-        {
-            OutQuery.Flags &= ~(Anim::MotionQueryFlagRun | Anim::MotionQueryFlagLockSelection);
-            OutQuery.Flags |= Anim::MotionQueryFlagLocomotion;
-        }
         // 冲刺的候选标签、one-shot 起点窗口与选择锁全部由宿主给出；运行时不再
         // 内置 Sprint 阶段规则。
         ApplySprintQueryTags(InApp.Sprint, sprint, OutQuery);
+        // 制动步态：奔跑减速期间临时改播 Walk 家族。Jog 的支撑相只占 12–14%，
+        // 腾空段没有任何接触点能按 μ_b·N 制动；Walk 的 55–70% 才有足够的接触预算，
+        // 配合按身体速度的距离匹配（见 brakeGait），支撑脚滑移从 3.5–3.8 m/s 降下来。
+        // 放在 ApplySprintQueryTags 之后：冲刺标签会写 RequiredClipTags，覆盖必须最后生效。
+        if (InApp.Movement.Sprint.BrakeWalk)
+        {
+            OutQuery.Flags &=
+                ~(Anim::MotionQueryFlagRun | Anim::MotionQueryFlagLockSelection | Anim::MotionQueryFlagIdle);
+            OutQuery.Flags |= Anim::MotionQueryFlagLocomotion;
+            OutQuery.RequiredClipTags = 0U;
+            OutQuery.ExcludedClipTags = 0U;
+            OutQuery.MaxCandidateFrameOffset = 0xFFFFFFFFU;
+        }
         // W/S 反向时把候选锁到 Backward 循环：连续层在同一相位把 Fwd 插到 Bwd
         // 会让两只脚对穿；锁 Backward 后搜索会选一帧真正的 Bwd 姿态，再由
         // inertialization 过渡，避免先过渡到 Walk_L 再二次切到 Walk_Bwd。
