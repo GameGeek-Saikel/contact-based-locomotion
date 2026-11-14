@@ -1672,7 +1672,7 @@ namespace Cbl::Demo::AnimationLab
         // 正前方——相机与移动同向转时每秒 2.5 rad 的“回正”和侧移动画互相打架，
         // 表现就是滑步 + 腿部动画跳变。
         const LabMoveState::LabSteeringIntent& steering{InOutApp.Movement.Steering};
-        if (steering.Valid && steering.CameraTurn)
+        if (steering.Valid && steering.FastTurn)
         {
             const Physics::VelocityVector stepped{Physics::GetVelocity(kernel.Character.State)};
             const float speed{static_cast<float>(std::sqrt((stepped.X * stepped.X) + (stepped.Y * stepped.Y)))};

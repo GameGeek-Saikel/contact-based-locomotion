@@ -180,14 +180,19 @@ namespace Cbl::Demo::AnimationLab
                                           (InOutApp.Movement.Velocity.z * InOutApp.Movement.Velocity.z))};
         const bool running{(InOutApp.Movement.GaitTarget > 1.5F) || InOutApp.Movement.Sprint.Active() ||
                            InOutApp.Movement.Sprint.RunBraking};
-        // 只认“镜头在转”：WASD 换向（含同家族转向）身体偏航不变，脚该跟着步态
-        // 走，不该被锚住绕圈。
+        // 只认“身体绕支撑脚在转”：相机转向或身体自己的偏航速率。冲刺键位换向
+        // （W→WA/WD）身体朝向不变、只有行进方向被 Lean 转向拉过去，支撑脚应该跟着
+        // 步幅走，锚定反而会把脚钉住再弹回（粘连 + 腿部跳变）。
         const float viewError{std::fabs(std::remainder(InOutApp.Movement.ViewYaw - InOutApp.Movement.Yaw, 6.2831853F))};
         const bool turning{(std::fabs(InOutApp.Movement.ViewYawRate) > 0.40F) || (viewError > 0.15F) ||
-                           (InOutApp.MotionReport.TurnInPlaceWeight > 0.10F)};
+                           (std::fabs(InOutApp.Movement.YawRate) > 0.60F)};
+        // 横移（纯 A/D 或侧向为主的斜向）不锚：身体在转（跟随相机），但行进方向在
+        // 侧面——把承重脚钉住会让腿在侧移中越拉越长，释放时弹回（粘连 + 腿部跳变）。
+        // pivot 只服务“面朝方向≈行进方向”的转弯。
+        const bool forwardTravel{InOutApp.Movement.CleanInput.y > 0.30F};
         // 只服务奔跑：走路的支撑相占空比高、脚本来就在地面上滚，锚定会和动画抢
         // 脚位（实测走路相机转向的驱动脚滑移从 0.79 涨到 3.3 m/s）。
-        if (!running || !turning || !InOutApp.Movement.HasMoveInput || (planarSpeed < 1.20F))
+        if (!running || !turning || !forwardTravel || !InOutApp.Movement.HasMoveInput || (planarSpeed < 1.20F))
         {
             InOutApp.TurnPivotLock.Reset();
             return;

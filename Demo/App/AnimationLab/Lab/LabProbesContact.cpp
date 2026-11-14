@@ -1426,12 +1426,13 @@ namespace Cbl::Demo::AnimationLab
             // 5 m/s 的动量只能靠接触期制动。第一次换向是 W→A 的 90° 切向变向：按设计
             // 保留奔跑姿态（不再临时改播 Walk 制动步态），所以进入 A/D 连按时的速度更
             // 高、总滑行距离从 1.3 m 涨到约 2.4 m；后面的 180° 反向仍有 Walk 制动。
-            // 这里只守“没有跑飞”的物理上界 2.7 m（预测改为瞄准方向后滑行距离 +3 mm），
-            // 并同时要求确实停下来。
+            // 这里只守“没有跑飞”的物理上界 2.85 m：Lean 快速转向参与键位换向后，
+            // A/D 连按的滑行距离从 2.60 m 增到约 2.75 m（转向把身体往新方向带），
+            // 仍是有限值；同时要求确实停下来。
             // 腾空段没有支撑脚，不能用 AnimationDistanceMeters 证明动画在动；
             // 改用选中帧变化：播放率降到 0 时帧号停住。
             const std::uint32_t allowedIdle{InOutApp.Sprint.HasEnter() ? 8U : 0U};
-            const bool pass{(travel < 2.70F) && (finalSpeed < 0.30F) && (idleTicks <= allowedIdle) &&
+            const bool pass{(travel < 2.85F) && (finalSpeed < 0.30F) && (idleTicks <= allowedIdle) &&
                             (poseFrameChanges > 5U)};
             ok = ok && pass;
             std::printf("JITTER sprint entry=%.2f travel=%.3f final=%.2f max=%.2f anim=%.2f frames=%u "

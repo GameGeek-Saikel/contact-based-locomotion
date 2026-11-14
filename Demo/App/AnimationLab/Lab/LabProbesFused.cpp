@@ -1625,6 +1625,7 @@ namespace Cbl::Demo::AnimationLab
             std::uint32_t previousClip{0xFFFFFFFFU};
             float maximumKernelSlip{0.0F};
             float maximumStrideVelocityAngle{0.0F};
+            float maximumLeanWeight{0.0F};
             std::uint32_t turnTicks{0xFFFFFFFFU};
             float minimumPlayback{1.0e9F};
             float maximumPlayback{0.0F};
@@ -1641,6 +1642,7 @@ namespace Cbl::Demo::AnimationLab
                 minimumSpeed = std::min(minimumSpeed, speed);
                 maximumSpeed = std::max(maximumSpeed, speed);
                 maximumKernelSlip = std::max(maximumKernelSlip, std::fabs(InOutApp.Kernel.FootWorldSlipMps));
+                maximumLeanWeight = std::max(maximumLeanWeight, InOutApp.MotionReport.TurnInPlaceWeight);
                 if (InOutApp.Kernel.StanceFootCount > 0U)
                 {
                     turnSlips.push_back(std::fabs(InOutApp.Kernel.FootWorldSlipMps));
@@ -1723,7 +1725,7 @@ namespace Cbl::Demo::AnimationLab
                                 static_cast<double>(InOutApp.Kernel.SlipFraction));
                     const Anim::ClipInfo* traceClip{SelectedClipInfo(InOutApp)};
                     std::printf("RUNSTEER_PB t=%u clip=%s pb=%.3f ts=%.3f ov=%.0f ps=%.2f spr=%u trans=%u w=%.2f "
-                                "align=%.2f bodyAuthored=%.2f\n",
+                                "align=%.2f lean=%.2f leanDir=%d bodyAuthored=%.2f\n",
                                 index,
                                 (traceClip != nullptr) ? traceClip->Name.c_str() : "?",
                                 static_cast<double>(InOutApp.MotionReport.PlaybackScale),
@@ -1734,6 +1736,8 @@ namespace Cbl::Demo::AnimationLab
                                 InOutApp.MotionReport.TransitionActive ? 1U : 0U,
                                 static_cast<double>(InOutApp.MotionReport.TransitionWeight),
                                 static_cast<double>(InOutApp.Kernel.PlaybackAlign),
+                                static_cast<double>(InOutApp.MotionReport.TurnInPlaceWeight),
+                                static_cast<std::int32_t>(InOutApp.MotionReport.TurnInPlaceDirection),
                                 static_cast<double>(InOutApp.Movement.GaitTarget));
                 }
             }
@@ -1757,10 +1761,14 @@ namespace Cbl::Demo::AnimationLab
             // 距离匹配/对齐抬起来。逐 tick 记 min/max，超过 1.05 直接失败。
             const bool playbackOk{!scenario.ExpectRunThrough ||
                                   ((maximumPlayback <= 1.05F) && (minimumPlayback >= 0.95F))};
-            const bool scenarioOk{keptRun && transitioned && slipOk && playbackOk};
+            // 冲刺键位换向必须真的用上 Lean 快速转向：权重起来、转向在 40 tick 内完成。
+            const bool leanSteerOk{!scenario.ExpectRunThrough || (maximumLeanWeight > 0.30F)};
+            const bool turnOk{!scenario.ExpectRunThrough || ((turnTicks != 0xFFFFFFFFU) && (turnTicks < 40U))};
+            const bool scenarioOk{keptRun && transitioned && slipOk && playbackOk && leanSteerOk && turnOk};
             ok = ok && scenarioOk;
             std::printf("RUNSTEER scene=%s entry=%.2f min=%.2f max=%.2f idle=%u enter=%u walk=%u changes=%u "
-                        "hard=%u slip=%.2f p95=%.2f mean=%.2f turn=%d strideAng=%.2f pb=%.2f..%.2f@%u/%u %s\n",
+                        "hard=%u slip=%.2f p95=%.2f mean=%.2f turn=%d strideAng=%.2f lean=%.2f "
+                        "pb=%.2f..%.2f@%u/%u %s\n",
                         scenario.Name,
                         static_cast<double>(entrySpeed),
                         static_cast<double>(minimumSpeed),
@@ -1775,6 +1783,7 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(meanSlip),
                         static_cast<std::int32_t>(turnTicks),
                         static_cast<double>(maximumStrideVelocityAngle),
+                        static_cast<double>(maximumLeanWeight),
                         static_cast<double>(minimumPlayback > 9.0F ? 0.0F : minimumPlayback),
                         static_cast<double>(maximumPlayback),
                         maximumPlaybackTick,

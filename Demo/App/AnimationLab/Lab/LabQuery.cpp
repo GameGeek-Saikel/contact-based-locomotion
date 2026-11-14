@@ -234,8 +234,8 @@ namespace Cbl::Demo::AnimationLab
             // 查询不再自己解析 `ViewYaw + 输入角`：那份解析只存在于移动层的状态里，
             // 避免“移动按一份意图转、动画按另一份算”的分叉。
             const bool viewTurning{InApp.Movement.HasMoveInput &&
-                                   (InApp.Movement.Steering.Valid && (InApp.Movement.Steering.CameraTurn ||
-                                                                      (std::fabs(InApp.Movement.YawRate) > 0.25F)))};
+                                   (InApp.Movement.Steering.Valid &&
+                                    (InApp.Movement.Steering.FastTurn || (std::fabs(InApp.Movement.YawRate) > 0.25F)))};
             prediction.MaxCurveAngleRadians = 0.0F;
             prediction.DesiredYawRateRadPerSec = 0.0F;
             prediction.TurnRateRadPerSec = InConfig.PredictionTurnRateRadPerSec;
@@ -399,13 +399,13 @@ namespace Cbl::Demo::AnimationLab
                 // 键位换向按接触预算 a_turn / v 扫过 8 向。相机转向时控制帧本身已经
                 // 按腿部牵引限速，方向层至少要一样快：否则步幅方向落后身体与速度，
                 // 支撑脚被身体拖着横移（“滑步”），而 Lean/pivot 还在按身体转速工作。
-                const bool cameraTurn{
-                    (std::fabs(InApp.Movement.ViewYawRate) > 0.40F) ||
-                    (std::fabs(std::remainder(InApp.Movement.ViewYaw - InApp.Movement.Yaw, 6.2831853F)) > 0.20F)};
+                // 方向层跟状态意图走：相机转向与冲刺键位换向都按 Lean 快速档，
+                // 步幅方向才追得上身体/速度，支撑脚不再被横拖。
+                const bool fastTurn{InApp.Movement.Steering.Valid && InApp.Movement.Steering.FastTurn};
                 float directionRate{InConfig.TurnDirectionTractionMps2 / planarSpeed};
-                if (std::fabs(InApp.Movement.ControlYawRate) > 0.10F)
+                if (fastTurn || (std::fabs(InApp.Movement.ControlYawRate) > 0.10F))
                 {
-                    directionRate = std::max(directionRate, LegTurnRateLimit(InConfig, planarSpeed, cameraTurn));
+                    directionRate = std::max(directionRate, LegTurnRateLimit(InConfig, planarSpeed, fastTurn));
                 }
                 OutQuery.DirectionRateOverrideRadPerSec = std::clamp(directionRate, 0.50F, 6.5F);
             }
@@ -424,7 +424,17 @@ namespace Cbl::Demo::AnimationLab
         //    “镜头转了、人还在直着滑”，Lean 要等半秒才出现。
         {
             const float viewError{std::remainder(InApp.Movement.ViewYaw - InApp.Movement.Yaw, 6.2831853F)};
-            const float demandRate{std::max(std::fabs(InApp.Movement.ViewYawRate), std::fabs(viewError) / 0.35F)};
+            // 冲刺键位换向（W→WA/WD）没有相机转动，需求来自**状态意图与速度的夹角**：
+            // 45° 的换向按 0.35 s 收敛，需求角速度 2.24 rad/s × 速度 = 需要的向心加速度。
+            // 不把这段算进 Lean，玩家看到的是“人已经斜着走、身体还是直的”。
+            const float velocityYaw{std::atan2(InApp.Movement.Velocity.x, InApp.Movement.Velocity.z)};
+            const float travelError{
+                (InApp.Movement.Steering.Valid && (horizontalSpeed > 0.20F))
+                    ? std::fabs(std::remainder(InApp.Movement.Steering.Yaw - velocityYaw, 6.2831853F))
+                    : 0.0F};
+            const float travelDemandRate{travelError / 0.35F};
+            const float demandRate{std::max(
+                std::max(std::fabs(InApp.Movement.ViewYawRate), std::fabs(viewError) / 0.35F), travelDemandRate)};
             const float requiredAccel{demandRate * horizontalSpeed};
             const float demandLean{(InConfig.TurnTractionMps2 > 0.5F)
                                        ? std::clamp(requiredAccel / InConfig.TurnTractionMps2, 0.0F, 1.0F)
@@ -441,8 +451,16 @@ namespace Cbl::Demo::AnimationLab
             if (eligible)
             {
                 OutQuery.TurnInPlaceWeight = weight;
-                // 方向取视角差角（意图）的符号；差角很小（已经对准）时退回偏航速率。
-                const float directionSource{(std::fabs(viewError) > 0.05F) ? viewError : InApp.Movement.YawRate};
+                // 方向取视角差角（意图）的符号；没有相机转动时取**状态意图与速度的
+                // 夹角**（键位换向的左右），最后退回偏航速率。只看 viewError/YawRate
+                // 会让 W+A 与 W+D 都用同一个 Lean 片段（方向源恒为 0）。
+                const float travelDelta{(InApp.Movement.Steering.Valid)
+                                            ? std::remainder(InApp.Movement.Steering.Yaw - velocityYaw, 6.2831853F)
+                                            : 0.0F};
+                const float directionSource{
+                    (std::fabs(viewError) > 0.05F)
+                        ? viewError
+                        : ((std::fabs(travelDelta) > 0.05F) ? travelDelta : InApp.Movement.YawRate)};
                 OutQuery.TurnInPlaceDirection = (directionSource > 0.0F) ? 1 : -1;
             }
         }

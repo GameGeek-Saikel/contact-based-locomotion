@@ -123,8 +123,9 @@ MotionAdapter.cpp clip sources:
   (`LocomotionBlendConfig.LeanClipIndices`), never selected by the search. The supporting
   foot is held by the display-layer pivot lock while the camera turns (anchored on the
   landing tick, weight 0.90, 0.22 m break). A camera turn while sprinting keeps the speed
-  and steers the body/velocity at `RunCameraTurnRateRadPerSec`; the Lean loops are the
-  turn animation for that steering.
+  and steers the body/velocity at `RunCameraTurnRateRadPerSec`; a sprint keyboard turn
+  (Shift+W then A/D) uses the same Lean steering without the pivot anchor. The Lean loops
+  are the turn animation for both paths.
 - Walk: UAL2 native eight-way clips (merged at runtime); no procedural variants.
   The Lab now enables all eight native direction loops in the Motion Matching
   search by default, and the continuous blend uses the same eight loops at a

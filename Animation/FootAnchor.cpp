@@ -102,10 +102,13 @@ namespace Cbl::Anim
                 const float dz{anchorLocal.Z - reference.Z};
                 if (std::sqrt((dx * dx) + (dz * dz)) > InConfig.BreakDistance)
                 {
-                    // 断裂时把即将渐出的锚点贴到**当前脚位**：直接保留旧锚点会把
-                    // 这只脚在 0.12 s 的渐出里继续往远处拽，随后整条腿弹回。
-                    Active.AnchorWorld = InBodyPosition + Rotate(FromAxisAngle(UpAxis, InBodyYaw),
-                                                                 Vec3{reference.X, reference.Y, reference.Z});
+                    // 断裂时把锚点放到**当前显示目标**——pose 与锚点按当前权重插值的结果，
+                    // 而不是 pose 本身。贴 pose 会让刚才还钉住的脚一帧跳回动画（实测
+                    // 0.2 m 的腿部瞬移）；贴显示目标则目标连续，渐出从当前脚位平滑
+                    // 滑回动画轨迹（残余距离乘了权重，只剩几厘米）。
+                    const float weight{std::clamp(Active.Weight, 0.0F, 1.0F)};
+                    const Vec3 displayLocal{Lerp(reference, anchorLocal, weight)};
+                    Active.AnchorWorld = InBodyPosition + Rotate(FromAxisAngle(UpAxis, InBodyYaw), displayLocal);
                     MoveActiveToPrevious();
                     broke = true;
                 }

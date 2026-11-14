@@ -868,9 +868,11 @@ namespace Cbl::Demo::AnimationLab
          *
          * - `Yaw`：输入在**视角坐标系**下的方向（W → 视角方向，A → 相对视角向左），
          *   与速度夹角 >120° 时退回 wish（仍在 >120° 则保持当前速度方向，不掉头）；
-         * - `RateRadPerSec`：该方向允许的角速度——相机转向取 Lean 快速档，其余走
-         *   接触预算/最小转弯半径；
-         * - `CameraTurn`：需求来自相机转向（Lean 前导路径），不是键位换向。
+         * - `RateRadPerSec`：该方向允许的角速度——Lean 快速转向取 `RunCameraTurnRate`，
+         *   其余走接触预算/最小转弯半径；
+         * - `CameraTurn`：需求来自相机转向（支撑脚 pivot 只在身体真的绕脚转时启用）；
+         * - `FastTurn`：使用 Lean 快速转向——相机转向，或冲刺中按住前向再按 A/D 的
+         *   键位换向。两条路径共用 `Jog_Fwd_LeanL/R`，让行进方向追上步幅方向。
          */
         struct LabSteeringIntent
         {
@@ -878,6 +880,7 @@ namespace Cbl::Demo::AnimationLab
             float RateRadPerSec{0.0F};
             bool Valid{false};
             bool CameraTurn{false};
+            bool FastTurn{false};
         };
         LabSteeringIntent Steering{};
         /** 上一 tick 的输入 wish（单位、水平），用于识别反向；无输入时无效。 */

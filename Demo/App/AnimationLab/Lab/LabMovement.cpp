@@ -1382,7 +1382,13 @@ namespace Cbl::Demo::AnimationLab
                 InOutState.Sprint.Active() &&
                 ((std::fabs(InOutState.ViewYawRate) > 0.40F) ||
                  (std::fabs(std::remainder(InOutState.ViewYaw - InOutState.Yaw, 6.2831853F)) > 0.20F));
-            InOutState.Steering.RateRadPerSec = InOutState.Steering.CameraTurn
+            // 冲刺中按住前向再按 A/D：行进方向要比步幅方向晚 45°，接触预算下要转 1.8 s，
+            // 支撑脚在这段时间里被横拖。这里和相机转向共用 Lean 快速转向：状态意图的
+            // 转速提到 RunCameraTurnRate，内核把速度按它转向，Lean 承接倾角。
+            const bool keyboardTurn{InOutState.Sprint.Active() && (InOutState.CleanInput.y > 0.50F) &&
+                                    (aimLead > 0.12F)};
+            InOutState.Steering.FastTurn = InOutState.Steering.CameraTurn || keyboardTurn;
+            InOutState.Steering.RateRadPerSec = InOutState.Steering.FastTurn
                                                     ? InConfig.RunCameraTurnRateRadPerSec
                                                     : LegTurnRateLimit(InConfig, InSpeedMps, false);
             InOutState.Steering.Valid = true;
