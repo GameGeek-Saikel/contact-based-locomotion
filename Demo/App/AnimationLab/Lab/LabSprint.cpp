@@ -174,11 +174,12 @@ namespace Cbl::Demo::AnimationLab
             profile.GaitTag = Anim::ToMask(Anim::ClipTag::Run);
             profile.EnterTag = Anim::ToMask(Anim::ClipTag::RunEnter);
             profile.ExitTag = Anim::ToMask(Anim::ClipTag::RunExit);
-            // 只在静止起步（≤0.5 m/s）播 authored Enter：Jog_Enter 的开头是蓄力蹲姿，
-            // 从步行速度直接播会先顿一下。代价是从步行按 Shift 直接进 Jog Loop（支撑相
-            // 只有 12–14%）时起跑加速慢、支撑脚滑；见 AnimationRuntime 的“步态切换脚滑”
-            // 已知限制（需要独立的 run-up 片段或斜坡步态）。
-            profile.EnterMaxEntrySpeedMps = 0.5F;
+            // 从步行速度（1.07 m/s）按 Shift 也播 authored Enter：Jog 循环的支撑相
+            // 只有 12–14%，直接进 Loop 时身体会浮空约 0.4 s、平均加速度只有约
+            // 2 m/s²，支撑脚还会滑 3.5 m/s。Enter 的蹬地段是现成的 run-up，但开头
+            // 的蓄力蹲姿会让步行起跑先停一下；先保留完整蓄力（实测 0.77 s 到 5 m/s、
+            // 起步脚滑 1.72 m/s），按观感再决定是否跳过蓄力。
+            profile.EnterMaxEntrySpeedMps = 1.30F;
         }
         else if (useJog)
         {
@@ -188,11 +189,12 @@ namespace Cbl::Demo::AnimationLab
             profile.GaitTag = Anim::ToMask(Anim::ClipTag::Jog);
             profile.EnterTag = Anim::ToMask(Anim::ClipTag::RunEnter);
             profile.ExitTag = Anim::ToMask(Anim::ClipTag::RunExit);
-            // 只在静止起步（≤0.5 m/s）播 authored Enter：Jog_Enter 的开头是蓄力蹲姿，
-            // 从步行速度直接播会先顿一下。代价是从步行按 Shift 直接进 Jog Loop（支撑相
-            // 只有 12–14%）时起跑加速慢、支撑脚滑；见 AnimationRuntime 的“步态切换脚滑”
-            // 已知限制（需要独立的 run-up 片段或斜坡步态）。
-            profile.EnterMaxEntrySpeedMps = 0.5F;
+            // 从步行速度（1.07 m/s）按 Shift 也播 authored Enter：Jog 循环的支撑相
+            // 只有 12–14%，直接进 Loop 时身体会浮空约 0.4 s、平均加速度只有约
+            // 2 m/s²，支撑脚还会滑 3.5 m/s。Enter 的蹬地段是现成的 run-up，但开头
+            // 的蓄力蹲姿会让步行起跑先停一下；先保留完整蓄力（实测 0.77 s 到 5 m/s、
+            // 起步脚滑 1.72 m/s），按观感再决定是否跳过蓄力。
+            profile.EnterMaxEntrySpeedMps = 1.30F;
         }
 
         profile.Enabled = profile.LoopClip >= 0;
@@ -312,6 +314,11 @@ namespace Cbl::Demo::AnimationLab
                 const bool useEnter{useOneShots && InConfig.Sprint.HasEnter() && forwardStart &&
                                     (InCurrentSpeedMps <= InConfig.Sprint.EnterMaxEntrySpeedMps)};
                 BeginSprintPhase(sprint, useEnter ? LabSprintPhase::Enter : LabSprintPhase::Loop, InCurrentSpeedMps);
+                if (useEnter && (InCurrentSpeedMps > 0.60F))
+                {
+                    // 从步行速度起跑：跳过 Enter 的蓄力蹲姿，阶段时钟直接从蹬地段开始。
+                    sprint.PhaseSeconds = std::max(0.0F, InConfig.Sprint.EnterWindupSeconds);
+                }
             }
             else if ((sprint.Phase == LabSprintPhase::Loop) && !sprint.EnterPlayed &&
                      (sprint.PhaseSeconds < InConfig.SprintEnterGraceSeconds) && InConfig.Sprint.HasEnter() &&

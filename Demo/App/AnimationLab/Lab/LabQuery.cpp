@@ -856,6 +856,12 @@ namespace Cbl::Demo::AnimationLab
                         const std::uint32_t previousFirst{enterFrames[static_cast<std::size_t>(lastEnterSelection)]};
                         offset = (current > previousFirst) ? (current - previousFirst) : 0U;
                     }
+                    if (InOutApp.Movement.Sprint.EntrySpeedMps > 0.60F)
+                    {
+                        const float windupFrames{std::max(0.0F, InOutApp.Sprint.EnterWindupSeconds) *
+                                                 InOutApp.MotionRuntime.GetDatabase().FrameRate};
+                        offset += static_cast<std::uint32_t>(std::lround(windupFrames));
+                    }
                     InOutApp.MotionRuntime.SetCurrentFrame(enterFrames[selection] + offset);
                     lastEnterSelection = selection;
                 }

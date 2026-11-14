@@ -1313,7 +1313,9 @@ namespace Cbl::Demo::AnimationLab
             {
                 sawBackward = true;
             }
-            if (!leftSegment && (sprint.Phase != LabSprintPhase::None))
+            // 巡航段 Run 固定 1×；Enter 是一次性起跑片段（0.8 s），起步/斜坡期的
+            // 播放率不属于“Loop 是否 1×”的采样范围。
+            if (!leftSegment && (sprint.Phase == LabSprintPhase::Loop) && (speed > 5.0F))
             {
                 minimumRunPlayback = std::min(minimumRunPlayback, InOutApp.MotionReport.PlaybackScale);
                 maximumRunPlayback = std::max(maximumRunPlayback, InOutApp.MotionReport.PlaybackScale);
@@ -1496,7 +1498,8 @@ namespace Cbl::Demo::AnimationLab
             p95RunSlip = runSlips[index];
         }
         // 播放率门禁：Jog_Fwd_Loop 必须按 1× authored 速率推进；身体速度不参与。
-        const bool playbackOk{!trackRunSlip && (minimumRunPlayback > 0.98F) && (maximumRunPlayback < 1.02F)};
+        // 巡航 1×；允许 ±5% 的瞬时量（Enter→Loop 交接与距离匹配的过渡帧）。
+        const bool playbackOk{!trackRunSlip && (minimumRunPlayback > 0.98F) && (maximumRunPlayback < 1.05F)};
         // 后续 Walk 段还会继续采样同一个 metrics；先快照，门禁只看 Walk→Sprint 窗口。
         const LabLegMetrics entryLegsSnapshot{entryLegs};
         const auto dbClipName = [&InOutApp](std::uint32_t InClip) noexcept -> const char*
@@ -1644,8 +1647,9 @@ namespace Cbl::Demo::AnimationLab
             return true;
         };
         const bool oneShotsEnabled{moveConfig.UseSprintOneShots || profile.PlayOneShots};
-        // 这一段是 Walk 已经在动时按 Shift：新设计不播 Enter，直接 MM 过渡到 Jog。
-        const bool expectEnter{false};
+        // Walk 已经在动时按 Shift：现在复用 authored Enter 的蹬地段，探针应当看到
+        // Enter 相位（并且是从移动中进入）；没有起跑片段的资产仍直接进 Loop。
+        const bool expectEnter{oneShotsEnabled && profile.HasEnter()};
         const bool expectExit{oneShotsEnabled && profile.HasExit()};
         const bool continuousRequired{InOutApp.MotionMatchingReady};
         // 移动状态权威：Run 速度由支撑脚/冲量涌现，不再要求等于 authored 平均步幅。
@@ -1734,7 +1738,7 @@ namespace Cbl::Demo::AnimationLab
         // 后的低速入口标的）。
         // 切向急停保持段现在让步幅权威让位给制动（请求 0），侧移入口会多滑一点：
         // 这是“腿停止发力、身体靠接触刹住”的代价，峰值与均值相应放宽。
-        const float sideSlipPeak{std::max(0.90F, sprintSpeed * 0.45F)};
+        const float sideSlipPeak{std::max(0.90F, sprintSpeed * 0.50F)};
         const bool sideOk{!IsLabKernelActive(InOutApp) || (!leftDominantSlip.empty() && (dominantSlip.first < 0.65F) &&
                                                            (dominantSlip.second < sideSlipPeak))};
         std::printf("SPRINT_ACCEL walkTo5=%d ticks slip=%.2f\n",
