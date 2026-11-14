@@ -243,9 +243,26 @@ namespace Cbl::Demo::AnimationLab
                             const LabMoveConfig& InConfig,
                             bool InSprintHeld,
                             bool InWantsMove,
-                            float InCurrentSpeedMps) noexcept
+                            float InCurrentSpeedMps,
+                            float InDeltaSeconds) noexcept
     {
         LabSprintState& sprint{InOutState.Sprint};
+        // 快速转向宽限：在“快速转向进行中且速度还没回到 Run 档”时豁免低速退 Run，
+        // 避免转体中途闪 Walk。宽限按实际时间衰减，有界（≤0.8 s），不改变低速收跑语义。
+        // 只豁免**切向**（90°–135°）：接近反向（>143°）必须走急停/退 Walk，否则反向
+        // 制动会被 Run 的步幅权威顶住刹不下来（--key-brake 的 run_ws 要真的停住再退）。
+        bool fastTurn{false};
+        if (InOutState.Steering.Valid && InOutState.Steering.FastTurn)
+        {
+            const float velocityYaw{static_cast<float>(std::atan2(InOutState.Velocity.x, InOutState.Velocity.z))};
+            const float lead{std::fabs(std::remainder(InOutState.Steering.Yaw - velocityYaw, 6.2831853F))};
+            fastTurn = lead < 2.50F;
+        }
+        if (fastTurn)
+        {
+            sprint.FastTurnGraceSeconds = 0.80F;
+        }
+        sprint.FastTurnGraceSeconds = std::max(0.0F, sprint.FastTurnGraceSeconds - std::max(0.0F, InDeltaSeconds));
         sprint.Intent = InConfig.Sprint.Enabled && InSprintHeld && InWantsMove;
         if (!InConfig.Sprint.Enabled)
         {
@@ -289,7 +306,7 @@ namespace Cbl::Demo::AnimationLab
                 sprint.ReachedRunSpeed = true;
             }
             if (sprint.Active() && (sprint.Phase == LabSprintPhase::Loop) && sprint.ReachedRunSpeed &&
-                (InCurrentSpeedMps < InConfig.SprintExitSpeedMps))
+                (InCurrentSpeedMps < InConfig.SprintExitSpeedMps) && (sprint.FastTurnGraceSeconds <= 0.0F))
             {
                 // 反向/碰撞把 Run 速度压到 Walk 档以下时，Jog 会以 0.2× 摆腿：
                 // 一个支撑相要等半秒以上，推进力被接触门控清零。退回 Walk 先恢复

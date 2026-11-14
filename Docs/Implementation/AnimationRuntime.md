@@ -162,6 +162,23 @@ Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转
 这条上限。旧实现身体用 `a_turn·lead/v`（`TurnRateLeadScale=0.48`）另加 1.0 rad/s 下限，
 5.5 m/s 下比接触预算快 57%，速度方向永远追不上，承重脚被横拖 1.2 m/s。
 
+**冲刺大角度切向（WA→D / WA→A）**：动画与制动分开处理。显示姿态在输入变化的当帧按
+**意图**直切（连续方向层 `SnapAngleRadians` 直切 + inertialization，不跟身体动量慢慢
+扫）；制动照旧发生：90°–135° 走 `SprintTurnBrake`（`SprintTurnBrakeCosine` 0.50，
+0.30 s 零请求保持），只有 >143° 才算反向（`ReverseBrakeCosine` -0.80——旧值 -0.2
+把 135° 误判成反向，只走 0.10 s 且不置 `BrakeWalk`，制动窗口里几乎没有接触冲量，
+玩家看到的是“完全没有制动效果、脚在滑”）。制动段置 `Sprint.BrakeWalk`：查询用
+`RequiredClipTags = Walk` 强制切 Walk（Jog 支撑占空比 ~14% vs Walk 55–70%），踩地的
+支撑相吃掉旧动量；同时查询的方向仍取输入意图（`DesiredVelocity` 在制动段被清 0，
+方向层改读 `MotionIntent` 的方向），所以 Shift+D 的腿部发力从第一帧就在——腿部制动
+与腿部发力叠加。大角度输入切向还会立即置零方向搜索冷却并 `RequestSearch`。冲刺状态机
+在快速转向把速度压到 Walk 档以下时有 ≤0.8 s 的免退 Run 宽限（只对 <143° 的切向），
+避免转体中途闪 Walk/换片段。实测 `--run-steer` 的 wa_to_d：Walk 片段 0 → **18 tick**
+（制动段）、切换 0 → **1**、驱动脚滑移 5.70 → **4.50 m/s**（p95 5.52 → 4.25）、最低速
+0.33 → 0.37。残余滑移来自 5 m/s 下 Walk 播放率被距离匹配放大到 4×：动画脚速 2.3 m/s
+仍低于身体 5 m/s，0.30 s 制动窗口内先滑后停；继续压低需要在制动段播静态踩地的 Stop
+片段（`ExitClip`），而不是 Walk 的步幅。
+
 **冲刺中的键位换向也走 Lean 快速转向**：Shift+W 时按 A/D（W→WA/WD），斜向片段的
 target 速度低于前跑、接触预算下要 1.8 s 才转过去，支撑脚在这段时间被横拖（stride 与
 velocity 夹角 0.78 rad、p95 滑移 0.42）。状态意图 `Steering.FastTurn` 对“冲刺 + 前向输入 +

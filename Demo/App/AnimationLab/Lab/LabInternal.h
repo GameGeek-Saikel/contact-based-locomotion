@@ -143,7 +143,8 @@ namespace Cbl::Demo::AnimationLab
                             const LabMoveConfig& InConfig,
                             bool InSprintHeld,
                             bool InWantsMove,
-                            float InCurrentSpeedMps) noexcept;
+                            float InCurrentSpeedMps,
+                            float InDeltaSeconds) noexcept;
 
     /** 按当前播放片段推进 Enter/Exit 阶段；Motion Matching 每 tick 调用一次。 */
     void AdvanceSprintPhaseFromAnimation(LabApp& InOutApp, float InDeltaSeconds) noexcept;

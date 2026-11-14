@@ -1075,6 +1075,25 @@ namespace Cbl::Demo::AnimationLab
         // Walk/侧移走输入目标 + 双支撑校正（见下）；为什么不让主脚速度当身体速度
         // 见 Docs/Architecture/MovementAuthority.md 的 A/B 记录。
         Math::Vec3 requested{authority.HasSupport ? InOutApp.Movement.RequestedVelocity : InOutApp.Movement.Velocity};
+        // Lean 快速转向（相机转向 / 冲刺大角度切向）：**请求速度**按状态意图的转速逐步
+        // 转过去、保持当前速度大小，而不是直接请求目标方向——直接请求时伺服会把旧方向
+        // 的分量当多余速度刹掉，135° 切向的向量和弦让身体速度在中点掉到 0.3 m/s。
+        // 注意这里只处理**身体位移**：显示姿态的方向由连续方向层按意图当帧直切
+        // （SnapAngleRadians + inertialization），不会跟着速度慢慢转。
+        {
+            const LabMoveState::LabSteeringIntent& intent{InOutApp.Movement.Steering};
+            const float motionSpeed{
+                static_cast<float>(std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)))};
+            const bool braking{InOutApp.Movement.Intent.Braking || (InOutApp.Movement.BrakeHoldSeconds > 0.0F)};
+            if (intent.Valid && intent.FastTurn && !braking && (motionSpeed > 1.0F) && (intent.RateRadPerSec > 0.0F))
+            {
+                const float currentYaw{static_cast<float>(std::atan2(velocity.X, velocity.Y))};
+                const float deltaYaw{static_cast<float>(std::remainder(intent.Yaw - currentYaw, 6.2831853F))};
+                const float maxStep{intent.RateRadPerSec * InDeltaSeconds};
+                const float steeredYaw{currentYaw + std::clamp(deltaYaw, -maxStep, maxStep)};
+                requested = Math::Vec3{std::sin(steeredYaw) * motionSpeed, 0.0F, std::cos(steeredYaw) * motionSpeed};
+            }
+        }
         // Walk 稳定双支撑：用两只支撑脚的接触速度做加权校正，只在起步/输入边沿/
         // 冲刺/过渡之外启用，避免破坏前摇和输入缓冲。
         // 为什么不直接改成“主发力脚速度就是身体速度”见 Docs/Architecture/MovementAuthority.md：

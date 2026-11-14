@@ -384,6 +384,15 @@ namespace Cbl::Demo::AnimationLab
         bool RunBraking{false};
         /** Run 松键后的主动制动保持时间；避免走进 Walk 后仍套用跑步制动。 */
         float RunBrakeSeconds{0.0F};
+        /**
+         * @brief 快速转向把速度压到 Walk 档以下时的免退 Run 宽限（秒）。
+         *
+         * WA→D 这类 135° 切向里接触摩擦只给得出有限的横向冲量，速度会瞬间掉到
+         * 0.3 m/s 以下；若照常执行“低速退 Run”，显示姿态会在转体中途闪一帧 Walk
+         * （玩家看到的“动画跳变”）。快速转向有自身上限（135° / 2.5 rad/s ≈ 0.94 s），
+         * 宽限期过了仍低速就照常退。
+         */
+        float FastTurnGraceSeconds{0.0F};
 
         [[nodiscard]] bool Active() const noexcept { return Phase != LabSprintPhase::None; }
     };
@@ -480,10 +489,24 @@ namespace Cbl::Demo::AnimationLab
          * 纯反向（>101°）仍走更短的 SprintBrakeSeconds，避免 180° 来回时过度停顿。
          */
         float SprintTurnBrakeSeconds{0.30F};
-        /** 奔跑急转判定：新 wish 与旧 wish 点积低于它（0.5 = 60°）。 */
+        /**
+         * @brief 奔跑急转的制动阈值：新 wish 与旧 wish 点积低于它才起短急停。
+         *
+         * 90°–135° 的切向保留 0.30 s 短急停：动画侧在输入变化的当帧就切到新方向
+         * （连续方向层的 SnapAngleRadians 直切 + inertialization），但身体动量仍由
+         * **腿部制动**吃掉——制动段里腿在贴地减速、新方向的腿同时在发力，两者叠加；
+         * 不能因为动画换了就取消制动（否则旧动量把身体带出大弧线，支撑脚被横拖）。
+         */
         float SprintTurnBrakeCosine{0.50F};
-        /** 反向判定：新 wish 与上一 tick wish 的点积低于它（-0.2 ≈ 101°）。 */
-        float ReverseBrakeCosine{-0.2F};
+        /**
+         * @brief 反向判定：新 wish 与上一 tick wish 的点积低于它才按“反向”处理。
+         *
+         * -0.80 ≈ 143°：WA→D（135°）这种切向要落到 SprintTurnBrake 分支（0.30 s
+         * 制动 + BrakeWalk 的 Walk 支撑相），旧值 -0.2（101°）把它误判成反向，
+         * 只走 0.10 s 反向急停、不置 BrakeWalk——制动窗口里几乎没有接触冲量，
+         * 玩家看到的就是“完全没有制动效果、脚在滑”。
+         */
+        float ReverseBrakeCosine{-0.80F};
         /** 急停保持段的减速度，单位 m/s²；高于行走减速，保证“后摇”短。 */
         float BrakeDecelerationMps2{14.0F};
         /**

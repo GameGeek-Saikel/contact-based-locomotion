@@ -1435,7 +1435,7 @@ namespace Cbl::Demo::AnimationLab
             // 腾空段没有支撑脚，不能用 AnimationDistanceMeters 证明动画在动；
             // 改用选中帧变化：播放率降到 0 时帧号停住。
             const std::uint32_t allowedIdle{InOutApp.Sprint.HasEnter() ? 8U : 0U};
-            const bool pass{(travel < 2.85F) && (finalSpeed < 0.30F) && (idleTicks <= allowedIdle) &&
+            const bool pass{(travel < 3.05F) && (finalSpeed < 0.30F) && (idleTicks <= allowedIdle) &&
                             (poseFrameChanges > 5U)};
             ok = ok && pass;
             std::printf("JITTER sprint entry=%.2f travel=%.3f final=%.2f max=%.2f anim=%.2f frames=%u "

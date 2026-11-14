@@ -378,8 +378,29 @@ namespace Cbl::Demo::AnimationLab
         }
         // 连续方向层跟**输入意图**而不是身体动量：WASD 反向/侧移时姿态立即转向，
         // 身体仍由内核按物理加速。没有输入时留零，退回身体速度/轨迹方向。
-        const Math::Vec3 wishVelocity{InApp.Movement.DesiredVelocity};
+        // 制动段 DesiredVelocity 被清零（契约是“请求 0、只制动”），但**动画方向仍要跟
+        // 输入**：否则急停期间姿态还停在旧方向，脚被旧动量和旧步幅横拖（--run-steer 的
+        // wa_to_d 滑移 5.97）。用输入意图（内核 MotionIntent 的方向）做方向层目标：腿
+        // 在制动的同时，新方向的步幅从第一帧就在（Shift+D 的腿部发力与腿部制动叠加）。
+        // 只对**冲刺**的急停生效：走路的 A→D 急停契约是“先停住再转”（--quick-stop
+        // 的 brake=1 门禁），那里动画跟着意图提前转向会把速度提前带走。
+        Math::Vec3 wishVelocity{InApp.Movement.DesiredVelocity};
+        if (InApp.Movement.Intent.WantsMove && InApp.Movement.Sprint.Active())
+        {
+            const Math::Vec3 intentWish{InApp.Movement.Intent.WishDirection()};
+            if (glm::length(intentWish) > 0.10F)
+            {
+                wishVelocity = intentWish;
+            }
+        }
         const float wishSpeed{glm::length(Math::Vec3{wishVelocity.x, 0.0F, wishVelocity.z})};
+        // 冲刺制动段（BrakeWalk）**强制**只选 Walk：Jog 的支撑占空比只有 ~14%，0.30 s
+        // 制动窗口里几乎不产生接触冲量——把候选限制到 Walk，踩地的支撑相才能真正
+        // 把旧动量吃掉（腿部制动），配合方向层按输入意图给新方向的腿发力。
+        if (InApp.Movement.Sprint.BrakeWalk)
+        {
+            OutQuery.RequiredClipTags = Anim::ToMask(Anim::ClipTag::Walk);
+        }
         if ((wishSpeed > 1.0e-3F) && InApp.Movement.HasMoveInput)
         {
             OutQuery.SteeringDirection = Anim::Vec3{wishVelocity.x / wishSpeed, 0.0F, wishVelocity.z / wishSpeed};
@@ -834,6 +855,27 @@ namespace Cbl::Demo::AnimationLab
                 InOutApp.Movement.DirectionSearchCooldown = 0.20F;
             }
         }
+        // 冲刺中的大角度输入切向（WA→D）：10 Hz 搜索的 21 tick 冷却期间片段还停在旧
+        // 方向。输入方向本身一步转了 60° 以上时立即请求搜索，片段/姿态当 tick 跟上。
+        {
+            const Math::Vec3 wishNow{InOutApp.Movement.DesiredVelocity.x, 0.0F, InOutApp.Movement.DesiredVelocity.z};
+            const float wishNowSpeed{glm::length(wishNow)};
+            if (InOutApp.Movement.PreviousWishValid && (wishNowSpeed > 0.10F) &&
+                (InOutApp.Movement.DirectionSearchCooldown <= 0.0F))
+            {
+                const Math::Vec3 previousWish{InOutApp.Movement.PreviousWish.x, 0.0F, InOutApp.Movement.PreviousWish.z};
+                const float previousSpeed{glm::length(previousWish)};
+                if (previousSpeed > 0.10F)
+                {
+                    const float wishDot{glm::dot(previousWish / previousSpeed, wishNow / wishNowSpeed)};
+                    if (wishDot < 0.50F)
+                    {
+                        InOutApp.MotionRuntime.RequestSearch();
+                        InOutApp.Movement.DirectionSearchCooldown = 0.10F;
+                    }
+                }
+            }
+        }
         // 停止输入：Walk/Jog 的播放率随 bodySpeed 线性下降；速度接近 0（<0.20 m/s）
         // 才取消过渡并请求 Idle-only 搜索。不能像旧实现那样在 0.75 m/s 就切 Idle，
         // 否则玩家还能看见身体移动、动画已经站着不动。
@@ -890,7 +932,22 @@ namespace Cbl::Demo::AnimationLab
             static int lastEnterSelection{-1};
             if (InOutApp.Movement.Sprint.Phase == LabSprintPhase::Enter)
             {
-                const float strafe{InOutApp.Movement.CleanInput.x};
+                // 起步第一帧的 CleanInput 还在去抖里（可能仍是 0 或上一个方向）：直接按它
+                // 选会先播正向 Jog_Enter，去抖落地后再换到对角 Enter——起跑中途换片段，
+                // 动画方向不对且当帧跳变。CleanInput 无效/接近零时改用**原始意图方向**。
+                float strafe{InOutApp.Movement.CleanInput.x};
+                if (!InOutApp.Movement.CleanInputValid || (std::fabs(strafe) < 0.20F))
+                {
+                    const Math::Vec3 wish{
+                        InOutApp.Movement.DesiredVelocity.x, 0.0F, InOutApp.Movement.DesiredVelocity.z};
+                    const float wishSpeed{glm::length(wish)};
+                    if (wishSpeed > 0.10F)
+                    {
+                        const float controlYaw{InOutApp.Movement.ControlYaw};
+                        const Math::Vec3 right{-std::cos(controlYaw), 0.0F, std::sin(controlYaw)};
+                        strafe = glm::dot(wish / wishSpeed, right);
+                    }
+                }
                 const int selection{(strafe < -0.20F) ? 1 : ((strafe > 0.20F) ? 2 : 0)};
                 static const char* const enterNames[3]{"Jog_Enter", "Jog_Fwd_L_Enter", "Jog_Fwd_R_Enter"};
                 if (enterFrames[selection] == 0xFFFFFFFFU)

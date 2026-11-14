@@ -179,6 +179,7 @@ pelvis = next((i for i, n in enumerate(names) if n == "pelvis"), None)
 def build_clip(loop_ch):
     """世界空间：Sprint_Enter 的蹬地起手对齐到目标循环的朝向，四肢按相位向该循环压，
     末段收敛到该循环首帧。"""
+    root_idx = next((i for i, n in enumerate(names) if n in ("root", "Root")), None)
     g_loop0 = global_pose(loop_ch, 0.0)
     target_yaw = yaw_of(g_loop0[pelvis]) if pelvis is not None else 0.0
     yaw_fix = target_yaw - yaw_of(g_sprint0[pelvis]) if pelvis is not None else 0.0
@@ -216,6 +217,15 @@ def build_clip(loop_ch):
             local = bg[i] if p < 0 else mat_mul(rigid_inv(bg[p]), bg[i])
             T = (local[0][3], local[1][3], local[2][3])
             R = mat_to_q(local)
+            # 偏航修正烘焙到**根关节的本地旋转**：整身刚体旋转对每个关节是同一个世界
+            # 旋转，写成本地通道时会被父子关系约掉（Armature 不在骨架 joints 里，运行时
+            # 不读它的通道），生成片段的全局姿态仍是未对齐的 Sprint_Enter——三个方向的
+            # Enter 首帧全朝正前（-0.23 rad），到末尾才被 k 混合拽向目标方向（WA/WD
+            # 起步方向不对 + 转身跳变）。根关节在 joints 里，按 (1-k) 加在这里：
+            # 首帧精确对齐目标循环，末帧精确回到循环姿态。
+            if (root_idx is not None) and (i == root_idx):
+                half = (yaw_fix * (1.0 - k)) * 0.5
+                R = qmul((0.0, math.sin(half), 0.0, math.cos(half)), R)
             S = tuple(math.sqrt(sum(local[r][c]**2 for r in range(3))) for c in range(3))
             if i in _joints:
                 e = by_node.setdefault(i, {"translation": [None]*FRAMES, "rotation": [None]*FRAMES, "scale": [None]*FRAMES})

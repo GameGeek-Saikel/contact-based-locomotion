@@ -1033,6 +1033,11 @@ namespace Cbl::Demo::AnimationLab
                     InOutState.BrakeHoldSeconds =
                         std::max(InOutState.BrakeHoldSeconds, InConfig.SprintTurnBrakeSeconds);
                     InOutState.BrakeHoldReverse = false;
+                    // 切向急停也走**腿部制动**：制动段播 Walk（支撑相占空比 55–70%，
+                    // 贴地接触足够把半吨的旧动量吃掉），同时方向层已经直切到新方向
+                    // （Shift+D 的腿部发力从第一帧就在）。继续播 Jog 只有 ~14% 支撑
+                    // 占空比，制动窗口里几乎不产生接触冲量，脚被横拖（wa_to_d 滑移 5.97）。
+                    InOutState.Sprint.BrakeWalk = true;
                 }
                 if (InOutState.PreviousWishValid && (previousWishDot < 0.50F))
                 {
@@ -1091,8 +1096,12 @@ namespace Cbl::Demo::AnimationLab
             {
                 InOutState.Sprint.BrakeWalk = true;
             }
-            UpdateSprintIntent(
-                InOutState, InConfig, sprintHeld, wantsMove && (!braking || InOutState.Sprint.Active()), currentSpeed);
+            UpdateSprintIntent(InOutState,
+                               InConfig,
+                               sprintHeld,
+                               wantsMove && (!braking || InOutState.Sprint.Active()),
+                               currentSpeed,
+                               InDeltaSeconds);
             const LabSprintState& sprint{InOutState.Sprint};
             const bool sprintActive{sprint.Active()};
 
@@ -1385,8 +1394,12 @@ namespace Cbl::Demo::AnimationLab
             // 冲刺中按住前向再按 A/D：行进方向要比步幅方向晚 45°，接触预算下要转 1.8 s，
             // 支撑脚在这段时间里被横拖。这里和相机转向共用 Lean 快速转向：状态意图的
             // 转速提到 RunCameraTurnRate，内核把速度按它转向，Lean 承接倾角。
-            const bool keyboardTurn{InOutState.Sprint.Active() && (InOutState.CleanInput.y > 0.50F) &&
-                                    (aimLead > 0.12F)};
+            // 冲刺键位换向：前向为主的换向（W→WA/WD）或**大角度切向**（WA→D、WA→A 这种
+            // 行进方向差 > 35° 的跨家族转）都走快速转向。后者只有侧向输入，不满足前向
+            // 条件；不接管时身体按 a_turn/v（5 m/s 下 0.7 rad/s）慢慢扫过去，旧动量把
+            // 身体带出 135° 的大弧线。
+            const bool keyboardTurn{InOutState.Sprint.Active() &&
+                                    ((InOutState.CleanInput.y > 0.50F) || (aimLead > 0.60F)) && (aimLead > 0.12F)};
             InOutState.Steering.FastTurn = InOutState.Steering.CameraTurn || keyboardTurn;
             InOutState.Steering.RateRadPerSec = InOutState.Steering.FastTurn
                                                     ? InConfig.RunCameraTurnRateRadPerSec
