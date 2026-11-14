@@ -289,7 +289,19 @@ namespace Cbl::Demo::AnimationLab
          * 线性收住；不再用固定 0.65× 地板让腿在刹停后继续走，也不切 Idle。
          */
         const bool brakeGait{InApp.Movement.Intent.Braking && (actualSpeed > 0.20F)};
-        if (brakeGait)
+        /**
+         * @brief 收油减速：Walk 按身体速度重定时。
+         *
+         * Walk 的 authored 只有 1.07 m/s，1.5× 上限只能到 1.6 m/s，奔跑减速到
+         * 5.5 m/s 时支撑脚被拖滑 3–4 m/s。这里把播放率交给身体速度，让鞋底行程
+         * 等于身体位移（“刹车快速踱两步”）；上限 3.2× 受单帧关节步长门禁约束。
+         */
+        const bool transitionGait{InApp.Movement.GaitTransition && (actualSpeed > 0.20F)};
+        if (transitionGait)
+        {
+            playbackSpeed = actualSpeed;
+        }
+        else if (brakeGait)
         {
             playbackSpeed = actualSpeed;
         }
@@ -310,10 +322,18 @@ namespace Cbl::Demo::AnimationLab
         OutQuery.PlaybackSpeedMps = playbackSpeed;
         // 制动段放宽距离匹配上限：Walk 才能按身体速度播（默认 1.5× 只能到 1.6 m/s，
         // 5 m/s 的制动段脚必滑）。下限放到 0 让刹停时动画真正停住。
-        OutQuery.DistanceMatchingMaxScale = brakeGait ? 4.0F : -1.0F;
-        if (brakeGait)
+        if (transitionGait)
         {
+            OutQuery.DistanceMatchingMaxScale = InConfig.TransitionWalkMaxPlayback;
             OutQuery.DistanceMatchingMinScale = 0.0F;
+        }
+        else
+        {
+            OutQuery.DistanceMatchingMaxScale = brakeGait ? 4.0F : -1.0F;
+            if (brakeGait)
+            {
+                OutQuery.DistanceMatchingMinScale = 0.0F;
+            }
         }
         // 连续方向层跟**输入意图**而不是身体动量：WASD 反向/侧移时姿态立即转向，
         // 身体仍由内核按物理加速。没有输入时留零，退回身体速度/轨迹方向。
@@ -407,7 +427,8 @@ namespace Cbl::Demo::AnimationLab
                 float authoredScale{1.0F};
                 const std::uint32_t selected{InApp.MotionReport.SelectedClip};
                 const Anim::MotionDatabase& database{InApp.MotionRuntime.GetDatabase()};
-                if (!brakeGait && (InApp.Movement.GaitTarget > 0.20F) && (selected < database.Clips.size()))
+                if (!brakeGait && !transitionGait && (InApp.Movement.GaitTarget > 0.20F) &&
+                    (selected < database.Clips.size()))
                 {
                     const float primaryAuthored{database.Clips[selected].AuthoredSpeedMps};
                     if (primaryAuthored > 0.05F)
@@ -440,7 +461,7 @@ namespace Cbl::Demo::AnimationLab
             // 往后扫，看起来就是“腿没刹、人在滑”。这里交给距离匹配按实际速度
             // 收放；转完、速度回来后又回到 authored 1×。
             const bool turnBraking{InApp.Movement.TurnBrakeSeconds > 0.0F};
-            if (InApp.Movement.WalkOneX || runClip || sprintActive || sprint.Intent)
+            if ((InApp.Movement.WalkOneX || runClip || sprintActive || sprint.Intent) && !transitionGait)
             {
                 OutQuery.PlaybackRateOverride = turnBraking ? 0.0F : 1.0F;
                 OutQuery.TimeScale = 1.0F;
@@ -466,7 +487,7 @@ namespace Cbl::Demo::AnimationLab
             // 反向/大角度换向的第一个 tick 还没产生 TransitionActive，但 BrakeHold
             // 已经建立；同样按 1× 过渡，避免旧主片段比率抢先加速一帧。
             const bool reversing{InApp.Movement.Intent.Braking && InApp.Movement.HasMoveInput};
-            if ((clipChanged || transitioning || reversing) && !turnBraking)
+            if ((clipChanged || transitioning || reversing) && !turnBraking && !transitionGait)
             {
                 OutQuery.PlaybackRateOverride = 1.0F;
                 OutQuery.TimeScale = 1.0F;

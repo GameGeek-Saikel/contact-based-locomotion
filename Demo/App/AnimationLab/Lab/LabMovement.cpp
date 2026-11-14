@@ -1097,6 +1097,14 @@ namespace Cbl::Demo::AnimationLab
             // 恰好发生在这个边沿。这里提前把请求目标设为 sprintSpeed，否则第一次
             // 接触仍按 Walk 的 0.5 m/s 请求，接触力被压小、脚一落地就滑。
             const bool sprintRequested{sprintActive || (sprintHeld && wantsMove)};
+            // 收油减速（目标速度低于身体速度）：Walk 按身体速度重定时，让支撑相
+            // 鞋底行程等于身体位移。只覆盖奔跑档的减速（>1.3 m/s），正常步行收步
+            // 仍走运行时默认的距离匹配；反向急停由 brakeGait 负责，不在这里重复。
+            {
+                const float decelIntent{sprintRequested ? sprintSpeed : (wantsMove ? walkSpeed : 0.0F)};
+                InOutState.GaitTransition =
+                    !braking && (currentSpeed > 1.30F) && (decelIntent < (currentSpeed - 0.10F));
+            }
             if (sprintRequested)
             {
                 switch (sprint.Phase)

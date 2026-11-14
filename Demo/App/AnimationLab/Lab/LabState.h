@@ -485,6 +485,14 @@ namespace Cbl::Demo::AnimationLab
         /** 急停保持段的减速度，单位 m/s²；高于行走减速，保证“后摇”短。 */
         float BrakeDecelerationMps2{14.0F};
         /**
+         * @brief 收油减速时 Walk 的播放率上限（1.07 × 3.2 ≈ 3.4 m/s）。
+         *
+         * Walk 的 authored 只有 1.07 m/s，1.5× 上限只能到 1.6 m/s；奔跑减速时
+         * 支撑脚被身体拖着滑 3–4 m/s。播放率跟身体速度让鞋底行程等于身体位移，
+         * 上限 3.2× 是姿态门禁（单帧关节步长 0.22 m）允许的最大值。
+         */
+        float TransitionWalkMaxPlayback{2.45F};
+        /**
          * @brief 腿部能提供的横向牵引加速度，单位 m/s²（≈ μ_b·g）。
          *
          * 相机转向的角速度上限与“刹车入弯”的目标速度都从它来：速度 v 下的可用
@@ -793,6 +801,13 @@ namespace Cbl::Demo::AnimationLab
          * 存活：wish 在触发的那一 tick 之后就被覆盖，靠 dot 逐 tick 重算是错的。
          */
         bool BrakeHoldReverse{false};
+        /**
+         * @brief 收油减速（奔跑→行走/停止）：动画按身体速度重定时。
+         *
+         * 减速期间鞋底行程 = 身体位移（消除滑步），步幅权威让位给输入请求。
+         * 只覆盖目标速度低于身体速度的减速，不碰加速与切向变向。
+         */
+        bool GaitTransition{false};
         /** 上一 tick 的输入 wish（单位、水平），用于识别反向；无输入时无效。 */
         Math::Vec3 PreviousWish{0.0F, 0.0F, 0.0F};
         bool PreviousWishValid{false};

@@ -1123,8 +1123,11 @@ namespace Cbl::Demo::AnimationLab
         // 还在 Walk/Idle 的支撑脚速度（约 0.1 m/s）盖掉冲刺输入，身体卡在起步速度。
         // 无移动输入时必须关掉步幅权威，否则支撑脚速度（5.5）会拖着身体不停，
         // 停步阶段永远进不了 Idle。
+        // 收油减速的 Walk 按身体速度重定时：支撑脚速度 ≈ 身体速度，不能再当步幅
+        // 权威（否则身体被“自己当前的脚速”锁住，减速变慢）。让位给输入请求。
         const bool runStrideAuthority{!sideLocomotion && runGait && InOutApp.Movement.HasMoveInput &&
-                                      (InOutApp.Movement.Sprint.Phase != LabSprintPhase::Enter)};
+                                      (InOutApp.Movement.Sprint.Phase != LabSprintPhase::Enter) &&
+                                      !InOutApp.Movement.GaitTransition};
         kernel.StrideFootCount = 0U;
         for (const LabFootContact& foot : kernel.Feet)
         {
