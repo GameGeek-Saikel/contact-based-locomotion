@@ -1574,7 +1574,11 @@ namespace Cbl::Demo::AnimationLab
         const std::string releaseClip{clipOf()};
 
         // 4. 重新冲刺到 Loop，然后全停：默认直接减速到 Idle，不应进入 Sprint_Exit。
-        step(sprintKeys.data(), 180U);
+        // 平地场景的碰撞地面只有 ±40 m；前面的走/跑/侧移累计位移已接近边缘，若再
+        // 冲刺 180 tick（约 15 m），角色会跑出地面并坠落（y 变负、接触预算为空、
+        // 身体无摩擦匀速滑行），看起来像“停止段不减速”。90 tick 足够从行走加速到
+        // Loop，又留出离边界的安全距离。
+        step(sprintKeys.data(), 90U);
         exitTick = -1;
         exitEndTick = -1;
         exitPhaseTicks = 0U;
@@ -1585,6 +1589,32 @@ namespace Cbl::Demo::AnimationLab
         for (std::uint32_t index{0U}; index < 120U; ++index)
         {
             advance(stopKeys.data());
+            if (InOutApp.Settings.TraceMm && ((index % 4U) == 0U))
+            {
+                std::printf("SPRINT_STOP_T t=%u speed=%.2f step=%llu ready=%u budget=%u contacts=%u sweep=%u "
+                            "pv0=%u clr0=%.3f samp0=%u touch0=%u sup0=%u pos=(%.2f,%.2f) sup=%u "
+                            "jm=%zu pj0=%d skelJ=%zu y=%.3f probeCount=%u\n",
+                            index,
+                            static_cast<double>(speedOf()),
+                            static_cast<unsigned long long>(InOutApp.Kernel.Character.StepIndex),
+                            InOutApp.Kernel.Ready ? 1U : 0U,
+                            static_cast<unsigned>(InOutApp.Kernel.Character.Budget.PointCount),
+                            InOutApp.Kernel.Character.LastContactCount,
+                            InOutApp.Kernel.Character.LastSweepCount,
+                            InOutApp.Kernel.ProbeModelValid[0U],
+                            static_cast<double>(InOutApp.Kernel.Feet[0U].ClearanceMeters),
+                            InOutApp.Kernel.Feet[0U].HasClearanceSample ? 1U : 0U,
+                            InOutApp.Kernel.Feet[0U].Touching ? 1U : 0U,
+                            InOutApp.Kernel.Feet[0U].Supported ? 1U : 0U,
+                            static_cast<double>(InOutApp.Movement.Position.x),
+                            static_cast<double>(InOutApp.Movement.Position.z),
+                            InOutApp.Kernel.SupportedFootCount,
+                            InOutApp.JointMatrices.size(),
+                            InOutApp.Kernel.ProbeJoints[0U],
+                            InOutApp.MotionRuntime.GetDatabase().SkeletonData.Joints.size(),
+                            static_cast<double>(InOutApp.Movement.Position.y),
+                            static_cast<unsigned>(InOutApp.Kernel.StepInput.ProbeOffsetCount));
+            }
 
             if ((idleTick < 0) && !InOutApp.Movement.Sprint.Active() && (clipOf().find("Idle") != std::string::npos))
             {
