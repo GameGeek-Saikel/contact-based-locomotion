@@ -381,6 +381,11 @@ endif()
             COMMAND CBLDemo --scene flat --direction-prediction-probe)
         set_tests_properties(CBLDemoDirectionPredictionProbe PROPERTIES LABELS "demo;contact;animation")
 
+        # 预测轨迹一致性：青色曲线必须等于角色接下来 0.2–1.2 s 真正走的路。
+        add_test(NAME CBLDemoPredictionTrackProbe
+            COMMAND CBLDemo --scene flat --prediction-track-probe)
+        set_tests_properties(CBLDemoPredictionTrackProbe PROPERTIES LABELS "demo;contact;animation")
+
         # 输入缓冲：WA→S 的松键过渡不许进入移动/动画，全松 3 帧不掉 Idle，
         # A→D 直接对按要一次直切并起过渡。
         add_test(NAME CBLDemoInputBufferProbe

@@ -60,7 +60,9 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
 | `--speed-slip-probe` | 探针：步幅速度与身体速度/脚滑一致性 |
 | `--enter-probe` | 门禁：Idle 起步的 Enter 蓄力、片段推进与 Enter→Loop 交接 |
 | `--key-brake-probe` | 门禁：只用移动键换向的制动减速度、急停与反向防滑 |
-| `--camera-turn-probe` | 门禁：按住方向转视角的速度跟随、支撑脚滑移与 Lean 混合 |
+| `--camera-turn-probe` | 门禁：按住方向转视角的速度保持、支撑脚滑移、pivot 与 Lean 混合 |
+| `--prediction-track-probe` | 门禁：MM 前向预测（青色曲线）与 0.2–1.2 s 后实际位移的一致性 |
+| `--direction-prediction-probe` | 门禁：WASD 换向直线预测、转视角圆弧预测与快甩限幅 |
 | `--brake-foot-probe` | 门禁：制动收尾的显示姿态加速度、种植脚与副脚锚点拉伸 |
 | `--side-drive-probe` | 门禁：侧移奔跑的加速必须落在主发力脚的支撑相 |
 | `--run-steer-probe` | 门禁：W↔WA↔WD 奔跑中换向必须逐步转向，不能先停到 Idle |
@@ -68,7 +70,7 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
 | `--help` | 打印全部选项 |
 | `--trace-contact` | 逐 tick 打印接触、牵引预算、请求/实际加速度、滑移与内核步耗时 |
 | `--trace-coupling` | 逐 tick 打印协同层对账：模式、根残差、姿态偏移、高度请求、事件位 |
-| `--trace-mm` | 逐 tick 打印 Motion Matching：片段/帧、代价、评估帧数、搜索耗时、过渡权重、双脚相位/脚锁/释放原因、质量标记、权威仲裁的 accepted/rejected/冲突位、连续方向混合角（`ba`） |
+| `--trace-mm` | 逐 tick 打印 Motion Matching：片段/帧、代价、评估帧数、搜索耗时、过渡权重、双脚相位/脚锁/释放原因、质量标记、权威仲裁的 accepted/rejected/冲突位、连续方向混合角（`ba`）；`--camera-turn-probe` 下追加 `CAMTURN_TICK`（速度/朝向/速度方向转速/Lean/pivot/步幅请求） |
 | `--trace-timing` | 每 120 tick 打印分段耗时：移动（内核步）/查询/运行时/姿态/接地/接触/总计 |
 | `--scene flat\|full\|course` | 场景；交互默认 course，探针默认 flat |
 | `--spawn X,Z` | 出生点 |
@@ -141,7 +143,7 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   过渡期间即使混合相位把两只脚判成 Swing，只要几何接触仍在，也允许接触脚发力。
   **腿部制动通道 μ_b**：主动推进只能沿合速度误差方向发力，换向/急停需要的反向分量
   被地形牵引（μ_k·N）卡住。内核在 `Intent.Braking`、速度方向误差 >0.35 rad 或
-  入弯刹车时，按 `μ_b·N`（`BrakeCoefficient=0.70`）沿旧速度方向补一份强制冲量，
+  反向/碰撞制动时，按 `μ_b·N`（`BrakeCoefficient=0.70`）沿旧速度方向补一份强制冲量，
   上限是“本 tick 能把速度吃光”和伺服所需减速度。实测峰值减速度：走路 A→D 1.23 g、
   W→S 1.51 g；奔跑 W→S 1.60 g，5.5 m/s 在 43 tick 内停住（旧实现只刹到 2.8 m/s
   就掉头）。
@@ -157,7 +159,10 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   Loop 并立即搜索，末帧不再被钉住。**只有向前起跑**有 authored Enter：纯侧移
   （A/D）与后退（S、A+S、D+S）的前向分量不足 `EnterMinForwardCosine=0.55`，直接
   从对应 8 向循环起步——否则会播一条正向前蹬的起跑，身体却横移/后退，起步的
-  发力腿和动画对不上。`--enter-probe` 是这条路径的门禁。
+  发力腿和动画对不上。`--enter-probe` 是这条路径的门禁。补充包只对齐**偏航**：逐帧把
+  Sprint_Enter 绕世界 Y 转到目标 Loop 首帧的朝向，保留 authored 的俯仰/侧倾。旧实现
+  钉住骨盆的完整旋转，把 Jog 首帧 5.5° 的步态侧倾写进直立的起手姿势，第一帧整身右倾
+  （探针 `lean=+5.2deg`，现在 0.0°）。
   奔跑与走路共用同一套反向逻辑；90° 的 WA/WD 换向继续按 Run 8 向混合转向。
   快速连按 W/S（SWSW）保持 Walk 与连续方向层，不再切 Idle。**MM 方向过渡固定 1×**：
   旧实现用旧主片段 authored / 新 GaitTarget 补偿，W→S 时会瞬间升到 1.84×；现在按
@@ -182,28 +187,35 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   锚点拉，并在渐出完成前不重锚同一只脚。
 - **动画**：从 UAL1/UAL2 采样骨架与片段构建 `Anim::MotionDatabase`，`MotionRuntime`
   做 30 Hz 搜索与 60 Hz 姿态求值；查询轨迹 6 段 0.2–1.2 s，融合档用内核支撑平面。
-  WASD 直接换向的目标固定，速度方向按 `PredictionTurnRateRadPerSec` 有界收敛（已对齐时仍是直线）；按住方向 + 转视角
-  才按身体角速度把目标方向前推成圆弧。
+  WASD 直接换向的目标固定，速度方向按 `PredictionTurnRateRadPerSec` 有界收敛（已对齐时仍是直线）。
+  转视角时预测是**目标驱动曲线**：目标方向取**状态意图** `Movement.Steering`（移动层已把输入
+  解析成视角坐标系下的世界方向：W → 视角方向，A → 相对视角向左；不是限速后的控制帧——
+  控制帧只是中间量，慢速对视角时会落后 1 rad 以上），
+  速度方向从当前方向按可达转速收敛到它，**到达后沿瞄准方向直行**。可达转速取三者的较大者：速度方向的实际转速（0.20 s 低通）、“身体领先
+  速度的差角 × `PredictionLeadRatePerRadian`”、Walk/低速大角度时的身体转速，再按
+  `PredictionTurnRate` 限幅。这样"视角转 45° 就停手"的预测是一段短弧后直线，而不是把当前
+  转速外推到 1.2 s 画成一个圈。视角/意图与当前速度夹角超过 120° 时按"掉头保持直线"
+  处理（不拿反向的视角当目标，避免搜索去匹配倒退步态）。实测（`--prediction-track-probe`，
+  转视角后停手）：walk 0.01 m、walk 4 rad/s 快甩 0.01 m、run 转视角 0.03 m、4 rad/s 急甩 0.21 m。
 - **逐动作速度**：Walk 用峰峰行程/周期（侧移 0.58、正向 1.07 m/s）；Run/Jog 有腾空相，改用**支撑相鞋底速度的中位数**（Jog 正向 ≈5.5、后向 ≈4.7、斜后 ≈3.6、侧移 ≈2.6/3.0 m/s）。零滑步要求支撑相内身体速度等于鞋底后扫速度，峰峰行程会把跑步速度算成一半。
 - **播放率**：Walk 仍按 `bodySpeed / authored` 距离匹配，连续层主片段与目标方向不一致时用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消；`PlaybackAlign`（0.80–1.35、支撑脚接触速度、3/s 低通）吸收脚掌滚动残差。Walk 的播放率仍随实际速度收放。
   **Run/Jog 例外**：宿主在 `MotionQuery.PlaybackRateOverride = 1.0` 时，运行时直接按 authored 1× 推进片段，跳过距离匹配与 `TimeScale`。因此加速、减速、制动、低牵引滑动都不会让腿变慢/变快；身体速度只决定位移。检测依据是当前片段标签（Jog/Run/RunEnter/RunExit/SprintEnter/SprintExit）或 Sprint 意图，覆盖收跑/制动期仍播 Jog 的帧。
   **侧移 Jog 目标速度**：左右动画是交叉发力，主发力脚（左移左腿、右移右腿）支撑时副腿悬空。`FillDirectionalSpeeds` 从每个侧移片段的 `MotionFrame.Feet[].VelocityLocal` 取主脚支撑相速度，写成侧移目标速度（`Jog_Left≈2.59`、`Jog_Right≈2.97`，再统一钳到前跑 2.81 m/s，避免侧移跑得比前跑快），动画仍按 authored 1× 播放；不对副腿做脚锁或重定时，避免接地抖动。`SPRINT_SIDE` 门禁主发力脚滑移均值 <0.40 / 峰值 <0.90 m/s。
-- **相机转向 / Turn-in-Place**：按住方向转视角时，视角与身体的差角、视角角速度给出
-  需求角速度 ω；腿部可用横向牵引 a_turn=8 m/s² 决定身体的实际转向角速度上限
-  `a_turn·lead / v`（lead=0.48），速度上限是同一式子的反解 `a_turn·lead / ω`
-  （下限 0.60 m/s）。相机转得越快，角色先把速度刹到“转得过去”的范围再转过去，
-  不再出现“身体瞬间转 90°、速度还在原方向”的溜冰。控制帧与身体用同一个上限，
-  wish 不会跑到身体前面去触发 8 向侧移。**支撑脚 pivot 锁**：转向时把承重最大的
-  已 settled 支撑脚锚在世界里（`--no-turn-pivot` 可关），身体绕它转，鞋底不再跟着
-  身体横移；只对奔跑生效（走路的支撑相占空比高，锚定会和动画抢脚位），换脚时
-  新旧锚点 0.10 s 交叉淡化。Turn-in-Place 的 Lean 权重有两个来源、取大者：身体
-  偏航速率，以及**转向需求**（镜头角速度/视角差角 × 速度 ÷ 腿部牵引），所以大速度
-  下身体还没来得及转时 Lean 已经压下去；运行时按同一归一化相位混入
-  `Jog_Fwd_LeanL/R`（0.08 s 响应，左右换向先压回 0）。只用 WASD 换向时视角不变、
-  身体偏航速率≈0，Lean 权重为 0（8 向步态已覆盖）。
-  `--camera-turn-probe` 的门禁：1.5/4/10 rad/s 与 90° 鼠标急转下身体-速度稳态夹角
-  ≤0.50 rad、驱动脚世界滑移 P95 ≤0.12 m/s、支撑脚横向速度 ≤0.52 m/s、Lean 权重
-  0.67–0.90。
+- **相机转向 / Turn-in-Place（Lean 快速转向）**：奔跑中按住方向转视角时**不降速**
+  （速度保持 authored 5.4–5.5 m/s、播放率恒 1×）。5.5 m/s 下接触预算只允许 0.64 rad/s
+  （8.6 m 半径），而 90°/0.6 s 需要 14 m/s² 横向加速度——12–14% 的支撑占空比给不出。因此
+  相机转向期间走 **Lean 前导**：控制帧、身体与 8 向方向层按 `RunCameraTurnRateRadPerSec`
+  （2.5 rad/s）快速拧向视角，内核把水平速度按身体朝向**同步旋转**（保持速度大小、每 tick
+  上限同一转速），由 `Jog_Fwd_LeanL/R` 的倾角承接观感；只在用户主动转视角（`|ViewYawRate|>0.4`
+  或视角差角 >0.20 rad）时启用，其余情况仍完全由接触预算支配。**支撑脚 pivot 锁**把承重脚
+  锚在世界里（落地当 tick 就锚；权重 0.90、断裂距离 0.22 m、渐入 0.04 s），身体绕它转；
+  `--no-turn-pivot` 可关。Turn-in-Place 的 Lean 权重有两个来源、取大者：身体偏航速率与
+  **转向需求**（镜头角速度/视角差角 × 速度 ÷ 腿部牵引），运行时不压回 0、只对 Run 混合生效。
+  只做键位换向时视角不变、身体偏航速率≈0，Lean 权重为 0；Walk 的相机转向仍按
+  `min(TurnDirectionTractionMps2/v, v/0.60)`（1.8 rad/s）。
+  `--camera-turn-probe` 的门禁（1.5/4/10 rad/s 与 90° 鼠标急转）：奔跑速度 5.40–5.51 m/s、
+  播放率恒 1.00、转速 1.5–2.5 rad/s、Lean 0.90–1.00、身体-速度夹角 ≤0.05 rad、支撑脚
+  横向速度 0.06–0.12 m/s、驱动脚滑移 P95 0.14–0.22 m/s；走路 1.8 rad/s、横向 ≤0.57。
 - **移动键换向**：W↔WA↔WD、S↔SA↔SD 是“同一前进/后退方向上转个角度”，不是
   反向。旧实现里 90° 换向（WA→WD）会触发 0.30 s 零请求急停 + BrakeWalk，速度掉到
   0.7 m/s 再重新起步，看起来就是“先停到 Idle 再切”。现在只对**跨家族**的大角度
@@ -223,7 +235,7 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   过渡期（含刚刹停的 0.30 s 释放窗口），主动冲量只由**主发力脚**承担，主发力脚由
   局部 wish 的左右决定、不看当前片段相位（过渡期旧片段的支撑相还指着旧方向）。
   实测反向侧移从 89% 对齐提升到 100%（`--side-drive-probe`）。
-- **奔跑收跑**：`SprintAccelerationMps2=10`、`SprintDecelerationMps2=18`，奔跑反向急停保持 `SprintBrakeSeconds=0.30`（走路 0.10）。速度跌破 0.80 m/s 时暂时退回 Walk，恢复到 0.50 m/s 以上再进 Run；Run/Jog 前向/反向固定 1×，收跑只切换片段/速度，不再把播放率压到 0.2×。入弯刹车（相机转向把速度收住）是唯一例外：这一段交给距离匹配按实际速度收放播放率，转完恢复 1×。
+- **奔跑收跑**：`SprintAccelerationMps2=10`、`SprintDecelerationMps2=18`，奔跑反向急停保持 `SprintBrakeSeconds=0.30`（走路 0.10）。速度跌破 0.80 m/s 时暂时退回 Walk，恢复到 0.50 m/s 以上再进 Run；Run/Jog 前向/反向固定 1×，收跑只切换片段/速度，不再把播放率压到 0.2×。反向急停保持段是唯一例外：这一段交给距离匹配按实际速度收放播放率；相机转向不刹车、也不改播放率。
 - **奔跑**：Shift+移动 是奔跑，UAL 的 8 个 Jog 循环手动绑定为 Run 并走连续 8 向混合；
   Run/Jog 起止片段存在就播放，UAL 没有则用循环 + 加速斜坡。Sprint 动画已从 Lab 的数据库
   与播放路径移除，源 GLB 保留。

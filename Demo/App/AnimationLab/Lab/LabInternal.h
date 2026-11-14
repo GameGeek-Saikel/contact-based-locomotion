@@ -68,6 +68,15 @@ namespace Cbl::Demo::AnimationLab
     /** @return Run 的转向角速度：用目标转弯半径把速度换算成角速度，再做上下限。 */
     [[nodiscard]] float EvaluateRunTurnRate(const LabMoveConfig& InConfig, float InSpeedMps) noexcept;
 
+    /**
+     * @brief 腿部横向牵引允许的身体/控制帧转向角速度上限，单位 rad/s。
+     *
+     * @f$ \omega = a_{turn} / v @f$（@c TurnDirectionTractionMps2 ）。控制帧、身体与
+     * 8 向方向层共用这条上限，转向时三者转速一致、速度方向也追得上，脚不会在两层
+     * 之间被拧。（旧实现的 1 rad/s 下限在高速下高于接触预算，速度方向永远落后。）
+     */
+    [[nodiscard]] float LegTurnRateLimit(const LabMoveConfig& InConfig, float InSpeedMps, bool InCameraTurn) noexcept;
+
     /** 更新相机相对控制帧；相机快转时按配置冻结。 */
     void UpdateControlYaw(LabMoveState& InOutState,
                           const Scene::Camera& InCamera,

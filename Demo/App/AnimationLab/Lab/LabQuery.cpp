@@ -224,18 +224,47 @@ namespace Cbl::Demo::AnimationLab
             }
             prediction.AccelerationMps2 = sprintDemand ? sprintAccel : InConfig.AccelerationMps2;
             prediction.DecelerationMps2 = sprintDemand ? sprintAccel : InConfig.DecelerationMps2;
-            // 预测分两种换向来源：
-            //  * 直接 WASD：从当前速度方向朝 wish 以 PredictionTurnRateRadPerSec 收敛，
-            //    不再在第一个子步折到 wish（蓝线看似原地硬拐 90°）。
-            //  * 按住方向 + 转视角：wish 随控制帧旋转，预测按**限幅后的** YawRate 前推；
-            //    上限仍是 PredictionTurnRateRadPerSec，不能把 6–9 rad/s 的快甩外推 1.2 s
-            //    转好几圈（蓝线回环/过度激进）。
-            const bool viewTurning{InApp.Movement.HasMoveInput && (std::fabs(InApp.Movement.YawRate) > 0.25F)};
-            const float predictionYawRate{std::clamp(
-                InApp.Movement.YawRate, -InConfig.PredictionTurnRateRadPerSec, InConfig.PredictionTurnRateRadPerSec)};
-            prediction.TurnRateRadPerSec = viewTurning ? 1.0e6F : InConfig.PredictionTurnRateRadPerSec;
+            // 预测的职责是“接下来会走的路”，不是把当前转速外推到整段 1.2 s：玩家把
+            // 视角转 45° 后停手，角色转完 45° 就一直走直线，不会继续绕圈。目标方向
+            // 直接取**状态意图** `Movement.Steering`（输入已在移动层解析成世界方向），
+            // 速度方向按**可达转速**收敛，到达目标后沿它直行。
+            //  * WASD 直接换向：Steering 已换向，按 PredictionTurnRate 收敛（对齐时直线）；
+            //  * 转视角：Steering 是输入在视角坐标系下的方向，按可达转速收敛；
+            //  * 无输入：Steering 无效，沿当前速度滑行减速。
+            // 查询不再自己解析 `ViewYaw + 输入角`：那份解析只存在于移动层的状态里，
+            // 避免“移动按一份意图转、动画按另一份算”的分叉。
+            const bool viewTurning{InApp.Movement.HasMoveInput &&
+                                   (InApp.Movement.Steering.Valid && (InApp.Movement.Steering.CameraTurn ||
+                                                                      (std::fabs(InApp.Movement.YawRate) > 0.25F)))};
             prediction.MaxCurveAngleRadians = 0.0F;
-            prediction.DesiredYawRateRadPerSec = viewTurning ? predictionYawRate : 0.0F;
+            prediction.DesiredYawRateRadPerSec = 0.0F;
+            prediction.TurnRateRadPerSec = InConfig.PredictionTurnRateRadPerSec;
+            if (viewTurning && (horizontalSpeed > 0.10F))
+            {
+                // 可达转速：Jog 的支撑相只占 12–14%，速度方向平均只转身体转速的 1/3，
+                // 取速度方向自己的 0.20 s 低通 + 身体领先差角前瞻；Walk/低速大角度时
+                // 接触占空比 55–70%，速度跟得住身体，直接取身体转速。
+                const float velocityYaw{std::atan2(InApp.Movement.Velocity.x, InApp.Movement.Velocity.z)};
+                const float bodyLead{std::remainder(InApp.Movement.Yaw - velocityYaw, 6.2831853F)};
+                const float leadRate{InConfig.PredictionLeadRatePerRadian * std::fabs(bodyLead)};
+                float turnRate{std::max(std::fabs(InApp.Movement.VelocityYawRate), leadRate)};
+                const Anim::MotionDatabase& predictDatabase{InApp.MotionRuntime.GetDatabase()};
+                const std::uint32_t predictClip{InApp.MotionReport.SelectedClip};
+                const bool walkGait{(predictClip < predictDatabase.Clips.size()) &&
+                                    Anim::HasTag(predictDatabase.Clips[predictClip].Tags, Anim::ClipTag::Walk) &&
+                                    !Anim::HasTag(predictDatabase.Clips[predictClip].Tags, Anim::ClipTag::Jog)};
+                const bool lowSpeedTurn{(horizontalSpeed < 3.50F) && (std::fabs(InApp.Movement.YawRate) > 0.50F)};
+                if (walkGait || lowSpeedTurn)
+                {
+                    turnRate = std::max(turnRate, std::fabs(InApp.Movement.YawRate));
+                }
+                prediction.TurnRateRadPerSec = std::clamp(turnRate, 0.05F, InConfig.PredictionTurnRateRadPerSec);
+                // 目标方向直接读状态意图（输入已在移动层解析，含 >120° 掉头回退），
+                // 查询不再重新解析输入。
+                const float targetYaw{InApp.Movement.Steering.Valid ? InApp.Movement.Steering.Yaw : velocityYaw};
+                prediction.DesiredVelocity =
+                    Anim::Vec3{std::sin(targetYaw), InApp.Movement.DesiredVelocity.y, std::cos(targetYaw)};
+            }
             prediction.CharacterRadiusMeters = InConfig.RadiusMeters;
             prediction.CharacterHeightMeters = InConfig.HeightMeters;
             prediction.StepHeightMeters = InConfig.StepHeightMeters;
@@ -289,6 +318,7 @@ namespace Cbl::Demo::AnimationLab
          * 线性收住；不再用固定 0.65× 地板让腿在刹停后继续走，也不切 Idle。
          */
         const bool brakeGait{InApp.Movement.Intent.Braking && (actualSpeed > 0.20F)};
+
         /**
          * @brief 收油减速：Walk 按身体速度重定时。
          *
@@ -366,8 +396,18 @@ namespace Cbl::Demo::AnimationLab
             if (running && InApp.Settings.ContactLocomotion && (planarSpeed > 0.60F) &&
                 (InConfig.TurnDirectionTractionMps2 > 0.2F))
             {
-                OutQuery.DirectionRateOverrideRadPerSec =
-                    std::clamp(InConfig.TurnDirectionTractionMps2 / planarSpeed, 0.50F, 6.5F);
+                // 键位换向按接触预算 a_turn / v 扫过 8 向。相机转向时控制帧本身已经
+                // 按腿部牵引限速，方向层至少要一样快：否则步幅方向落后身体与速度，
+                // 支撑脚被身体拖着横移（“滑步”），而 Lean/pivot 还在按身体转速工作。
+                const bool cameraTurn{
+                    (std::fabs(InApp.Movement.ViewYawRate) > 0.40F) ||
+                    (std::fabs(std::remainder(InApp.Movement.ViewYaw - InApp.Movement.Yaw, 6.2831853F)) > 0.20F)};
+                float directionRate{InConfig.TurnDirectionTractionMps2 / planarSpeed};
+                if (std::fabs(InApp.Movement.ControlYawRate) > 0.10F)
+                {
+                    directionRate = std::max(directionRate, LegTurnRateLimit(InConfig, planarSpeed, cameraTurn));
+                }
+                OutQuery.DirectionRateOverrideRadPerSec = std::clamp(directionRate, 0.50F, 6.5F);
             }
         }
         const float horizontalSpeed{glm::length(Math::Vec3{queryVelocity.x, 0.0F, queryVelocity.z})};
@@ -752,9 +792,11 @@ namespace Cbl::Demo::AnimationLab
         // 刹车补上；纯 WASD 换向不改变控制帧，因此不受这条限制影响。
         if (IsLabKernelActive(InOutApp) && InOutApp.Movement.HasMoveInput && (movingSpeed > 0.40F))
         {
-            const float legTurnRate{(InConfig.TurnTractionMps2 / std::max(movingSpeed, 0.60F)) *
-                                    InConfig.TurnRateLeadScale};
-            turnRateRadPerSec = std::min(turnRateRadPerSec, std::max(legTurnRate, 1.0F));
+            const bool cameraTurn{
+                sprintActive &&
+                ((std::fabs(InOutApp.Movement.ViewYawRate) > 0.40F) ||
+                 (std::fabs(std::remainder(InOutApp.Movement.ViewYaw - InOutApp.Movement.Yaw, 6.2831853F)) > 0.20F))};
+            turnRateRadPerSec = std::min(turnRateRadPerSec, LegTurnRateLimit(InConfig, movingSpeed, cameraTurn));
         }
         InOutApp.Movement.DirectionSearchCooldown =
             std::max(0.0F, InOutApp.Movement.DirectionSearchCooldown - InDeltaSeconds);

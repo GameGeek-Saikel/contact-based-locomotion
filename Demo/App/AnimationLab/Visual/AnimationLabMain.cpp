@@ -239,6 +239,7 @@ namespace Cbl::Demo::AnimationLab
                 "  --direction-probe (per-direction W/A/S/D foot slip + pose jitter)\n"
                 "  --quick-stop-probe (A -> D reverse brake: stop before turning)\n"
                 "  --direction-prediction-probe (WASD straight vs view-turn arc prediction)\n"
+                "  --prediction-track-probe (predicted 0.2-1.2 s path vs actual displacement)\n"
                 "  --input-buffer-probe (WA->S key noise, release grace, A->D snap)\n"
                 "  --jitter-probe (fast A/D alternation must not translate)\n"
                 "  --enter-probe (Idle -> Shift+direction: Enter windup must not move, no handoff stall)\n"
@@ -638,6 +639,11 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--direction-prediction-probe") == 0)
                 {
                     OutOptions.DirectionPredictionProbe = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--prediction-track-probe") == 0)
+                {
+                    OutOptions.PredictionTrackProbe = true;
                     continue;
                 }
                 if (std::strcmp(argument, "--input-buffer-probe") == 0)
@@ -1168,7 +1174,7 @@ namespace Cbl::Demo
             LabProbeFn Run;
             int32_t FailureCode;
         };
-        constexpr std::array<ProbeBinding, 35> ProbeBindings{{
+        constexpr std::array<ProbeBinding, 36> ProbeBindings{{
             {&Options::ContactProbe, RunContactProbe, 3},
             {&Options::DirectionProbe, RunDirectionProbe, 3},
             {&Options::QuickStopProbe, RunQuickStopProbe, 3},
@@ -1184,6 +1190,7 @@ namespace Cbl::Demo
             {&Options::HardCutProbe, RunHardCutProbe, 3},
             {&Options::TerrainProbe, RunTerrainProbe, 3},
             {&Options::PredictionProbe, RunPredictionProbe, 3},
+            {&Options::PredictionTrackProbe, RunPredictionTrackProbe, 3},
             {&Options::Monkey, RunMonkey, 3},
             {&Options::Steady, RunSteady, 3},
             {&Options::StopProbe, RunStopProbe, 3},

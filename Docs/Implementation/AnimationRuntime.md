@@ -156,15 +156,25 @@ Animation Lab 的 `--rm` 打开该开关，并把 `StepMovement` 切到 `RootMot
 
 相机本体可以比角色转得快得多（鼠标甩动实测可达 1000°/s 以上）。Lab 因此把 WASD/朝向的参考系做成**控制帧**：`LabMoveState::ControlYaw` Walk 按误差分档（2.5 → 6.0 rad/s）、Run 用 4–9 rad/s 的半径档、站立 8 rad/s 跟随原始视角；移动、朝向、查询方向特征全部用控制帧。这样相机甩到角色正面时，原始视角与身体的夹角仍可到 180°（`bv`），W 的 wish 仍是控制帧前方，不会把 Walk_Bwd 触发出来；S/A/D 则按输入方向直接切 Bwd/L/R。
 
-Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转弯半径反算角速度（`ω = speed / 0.35`，钳到 4–9 rad/s），但融合档再按腿部横向牵引**限速**：
-`ω_max = a_turn·lead / v`（`TurnTractionMps2=8`、`TurnRateLeadScale=0.48`），同时把请求速度收到
-`a_turn·lead / ω`（下限 0.60 m/s）。5.5 m/s 下实际约 2.4 rad/s（半径 2.3 m），不再出现
-“身体 8 rad/s、速度 2.5 rad/s”的溜冰；控制帧跟随用同一上限。`StepMovement` 的速度方向、`StepFacing` 的身体控制帧、`LabQuery` 的预测轨迹共用同一角速度；Run 的大范围相机转向让身体也按这个 8 rad/s 档追控制帧，不再被 Walk 的 6 rad/s 快速档截断，A/D 仍保持 8 向横移；步幅/播放率仍由速度匹配，8 向循环负责方向姿态。
+Run 的速度方向不再用固定角速度：`EvaluateRunTurnRate` 以目标转弯半径反算角速度（`ω = speed / 0.35`，钳到 4–9 rad/s），但融合档再按接触预算**限速**：
+`LegTurnRateLimit = min(TurnDirectionTractionMps2 / v, v / MinTurnRadiusMeters)`（默认 3.5、
+0.60 m → 5.5 m/s 下 0.64 rad/s、1.07 m/s 下 1.78 rad/s），控制帧、身体与 8 向方向层共用
+这条上限。旧实现身体用 `a_turn·lead/v`（`TurnRateLeadScale=0.48`）另加 1.0 rad/s 下限，
+5.5 m/s 下比接触预算快 57%，速度方向永远追不上，承重脚被横拖 1.2 m/s。
+
+**奔跑的相机转向不降速**：5.5 m/s 下接触预算只允许 0.64 rad/s（8.6 m 半径），而
+90°/0.6 s 需要 14 m/s² 横向加速度——12–14% 的支撑占空比给不出。相机转向期间改走
+**Lean 前导**：控制帧/身体/方向层按 `RunCameraTurnRateRadPerSec`（2.5 rad/s）拧向视角，
+内核把水平速度按身体朝向同步旋转（保持速度大小、每 tick 同一转速上限），由
+`Jog_Fwd_LeanL/R` 的倾角承接观感，支撑脚 pivot 按住承重脚。只对“用户主动转视角”
+（`|ViewYawRate| > 0.4` 或视角差角 > 0.20 rad）生效；键位换向与走路仍按接触预算与
+最小半径。实测奔跑相机转向：速度 5.40–5.51 m/s、播放率 1.00、支撑脚横向速度
+0.06–0.12 m/s、驱动脚滑移 P95 0.14–0.22 m/s。
 控制帧冻结是“相机比角色转得还快”时的**检查模式**，默认关闭：相机只要在动，角色就连续转向——甩视角当帧起步（`startTicks=0`），没有“先顿一下再转”的死时间。`--camera-freeze` 打开冻结后，单 tick 角速度超过 `ControlFreezeRateRadPerSec`（由 `MakeMoveConfig` 取快速档 × 1.2，默认 7.2 rad/s）才冻结 0.15 s，角色保持当前走向、相机只负责观察；停手后控制帧再按分档追上视角。`--camera-spin-probe`（W + 10 rad/s 转 0.5 s，高于快速档 6 rad/s）同时跑 Walk/Run 与连续/冻结四种组合：默认连续跟转要求起步 ≤ 2 tick、平均角速度 > 3 rad/s、停手 1.5 s 内与最终视角差 < 0.35 rad、连续层激活且无 `Bwd`；Run 额外要求身体/速度夹角 < 0.60 rad、前进 > 0.80 m；`--camera-freeze` 模式要求 spin 段 body 漂移 < 0.30 rad 并同样收敛。
 
 同样的转向能力必须进入 Motion Matching 查询：轨迹从**当前速度**出发，按 `AccelerationMps2`/`DecelerationMps2` 预测 0.2–1.2 s 的可达位置，而不是直接外推相机相对的 `DesiredVelocity`（启用 velocity steering 时转向速率取同一分档；Lab 默认关闭 steering，速度直接向 wish 加减速）。否则移动中把视角甩到角色正面时，输入意图瞬间反 180°、身体/速度还在原方向，查询轨迹整条向后，搜索会选 `Walk_Bwd`（前进/侧移却播倒退步态），并随 10 Hz 搜索反复换片段，表现为向后摔倒般的倾斜抖动。静止起步时控制器直接在 wish 方向加速，预测起点也用 wish；松开输入时沿当前速度滑行减速，不把方向拉回世界轴。
 
-预测器在 `Animation/Trajectory.*`：W/A/S/D 直接换向的目标方向固定，速度方向按 `PredictionTurnRateRadPerSec`（2.5 rad/s）从当前速度收敛到 wish；当前速度已对齐时仍是直线，但不会再在第一个子步瞬时折 90°（`MaxCurveAngleRadians=0`、`DesiredYawRateRadPerSec=0`）。只有“按住方向 + 转视角”时控制帧在转、wish 在世界里随之旋转，预测把目标方向按 `wishYaw + clamp(YawRate, ±PredictionTurnRate)·t` 前推：快甩 6–9 rad/s 不再外推整段转成回环，普通 2 rad/s 连续转视角仍得到圆弧；`MaxCurveAngleRadians` 的 O3DE 位置曲线仍保留给显式开启的调用方（与当前方向 > 120° 时保持直线，S 后撤不绕半圆）。固定子步积分 0.2–1.2 s；0.2 s 前的实际积分点写入 `TrajectoryPredictionResult::LeadIn*`，只用于调试绘制：它们每 25 ms 一个，只连成线、不画箭头/十字，标记只落在等间隔的 0.2–1.2 s 查询采样上，否则高速 Run 会在脚边堆出一团预测点；再用与移动壳同一条**圆 vs AABB / 陡峭三角形墙**规则做 collide-and-slide。坡体在 `SceneCollision` 里除顶面外还登记两张竖直侧墙三角形（`AddRampCollision`）；移动壳按与角色位置对应的**局部顶缘高度**判定，低侧缘当台阶、高侧缘才按二维圆推出，因此能从坡脚低侧缘走上坡体，而不会从高侧穿进渲染的坡面。可行走坡顶仍交给 `StickToGround`。宿主提供 `TrajectoryGroundProbe`（向下 trace 场景）后，可行走坡让脚底与采样点跟坡面抬升，陡于 `MaxWalkableSlopeCos` 的上坡只保留沿坡缘分量；移动壳与预测器都在运动方向 `RadiusMeters` 处做前缘探针，陡坡前提前停，避免胶囊前半插进坡面。`SurfaceHitKind` 把三角面顶面和盒体顶面分开：前缘遇到**三角面**且高度差 > `StepHeightMeters` 时按墙整步退回（坡体侧面），盒体顶面仍交给 AABB，避免把沿墙滑动误判成撞墙。迎面被墙、0.45 m 台阶或 50° 斜坡挡死（自由距离减实际距离 > 0.2 m、末速 < 0.3 m/s）时，宿主把查询改走 Idle-only，角色不再原地踏步；斜向撞墙则沿墙滑动并保持 Walk。移动壳另有实际位移兜底：只有 `ResolveHorizontalCollisions` 本 tick 真的发生碰撞时，连续 0.10 s 实际水平位移低于指令 25% 才置 `Blocked`；平地换向的动量投影不再触发。融合档内核不走场景水平解算，不产生这种 `Blocked`，墙前减速由 `headOnBlocked` 负责。动画 Lab 的 `--prediction-probe` 覆盖开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、低台阶忽略、50°/12° 斜坡与 W→A 转向曲线；`--terrain-probe` 额外覆盖低侧缘进入、只含三角形墙的 `Blocked + Idle` 路径。
+预测器在 `Animation/Trajectory.*`：W/A/S/D 直接换向的目标方向固定，速度方向按 `PredictionTurnRateRadPerSec`（2.5 rad/s）从当前速度收敛到 wish；当前速度已对齐时仍是直线，但不会再在第一个子步瞬时折 90°（`MaxCurveAngleRadians=0`、`DesiredYawRateRadPerSec=0`）。只有“按住方向 + 转视角”时是**目标驱动曲线**：目标方向取**状态意图** `Movement.Steering`（移动层已把输入解析成视角坐标系下的世界方向；按住 W 就是视角方向，按住 A 就是相对视角向左；不是限速后的控制帧——控制帧只是中间量，慢速对视角时可能落后 1 rad 以上），速度方向从当前方向按可达转速收敛，**到达后沿瞄准方向直行**。这样“视角转 45° 后停手”的预测是短弧后直线，而不是把当前转速外推到 1.2 s 画成一个圈。可达转速 = max(速度方向实际转速（0.20 s 低通）、身体领先差角 × `PredictionLeadRatePerRadian`（2/s）、Walk/低速大角度时的身体转速)，按 `PredictionTurnRate` 限幅。`--prediction-track-probe`（转视角后停手）：walk 0.01 m、walk 4 rad/s 快甩 0.01 m、run 转视角 0.03 m、急甩 0.21 m。`MaxCurveAngleRadians` 的 O3DE 位置曲线仍保留给显式开启的调用方（与当前方向 > 120° 时保持直线，S 后撤不绕半圆）。固定子步积分 0.2–1.2 s；0.2 s 前的实际积分点写入 `TrajectoryPredictionResult::LeadIn*`，只用于调试绘制：它们每 25 ms 一个，只连成线、不画箭头/十字，标记只落在等间隔的 0.2–1.2 s 查询采样上，否则高速 Run 会在脚边堆出一团预测点；再用与移动壳同一条**圆 vs AABB / 陡峭三角形墙**规则做 collide-and-slide。坡体在 `SceneCollision` 里除顶面外还登记两张竖直侧墙三角形（`AddRampCollision`）；移动壳按与角色位置对应的**局部顶缘高度**判定，低侧缘当台阶、高侧缘才按二维圆推出，因此能从坡脚低侧缘走上坡体，而不会从高侧穿进渲染的坡面。可行走坡顶仍交给 `StickToGround`。宿主提供 `TrajectoryGroundProbe`（向下 trace 场景）后，可行走坡让脚底与采样点跟坡面抬升，陡于 `MaxWalkableSlopeCos` 的上坡只保留沿坡缘分量；移动壳与预测器都在运动方向 `RadiusMeters` 处做前缘探针，陡坡前提前停，避免胶囊前半插进坡面。`SurfaceHitKind` 把三角面顶面和盒体顶面分开：前缘遇到**三角面**且高度差 > `StepHeightMeters` 时按墙整步退回（坡体侧面），盒体顶面仍交给 AABB，避免把沿墙滑动误判成撞墙。迎面被墙、0.45 m 台阶或 50° 斜坡挡死（自由距离减实际距离 > 0.2 m、末速 < 0.3 m/s）时，宿主把查询改走 Idle-only，角色不再原地踏步；斜向撞墙则沿墙滑动并保持 Walk。移动壳另有实际位移兜底：只有 `ResolveHorizontalCollisions` 本 tick 真的发生碰撞时，连续 0.10 s 实际水平位移低于指令 25% 才置 `Blocked`；平地换向的动量投影不再触发。融合档内核不走场景水平解算，不产生这种 `Blocked`，墙前减速由 `headOnBlocked` 负责。动画 Lab 的 `--prediction-probe` 覆盖开阔地 1.2 s 可视距离、墙面零穿透、贴墙滑动、低台阶忽略、50°/12° 斜坡与 W→A 转向曲线；`--terrain-probe` 额外覆盖低侧缘进入、只含三角形墙的 `Blocked + Idle` 路径。
 
 实测（47 s 录制：W 按住 + 鼠标 1000°/s 甩动 + W/D 点按）：旧逻辑 295 帧 `Walk_Bwd`、`maxWishBody=177.5°`、11 次换片段；控制帧修复后同一份输入 0 帧 `Walk_Bwd`、`maxWishBody=90°`，只剩 `Walk_Fwd`（以及松开按键时的 1 帧 `Turn90`）。
 
@@ -197,7 +207,9 @@ UAL retarget 的 root 恒定 -90° X，pelvis net pitch 会让 Walk/Turn 整身�
 `TurnInPlaceDirection` 由宿主给请求，运行时按 0.08 s 响应平滑；左右换向时先把权重
 压回 0 再换片段，避免同一相位交叉淡化出“两侧同时倾斜”的中间姿态。宿主的权重取
 “身体偏航速率”与“转向需求”（镜头角速度/视角差角 × 速度 ÷ 腿部横向牵引）的较大
-者：大速度下身体角速度被牵引限住，需求项让 Lean 先于身体转过去出现。权重非零时，
+者：大速度下身体角速度被牵引限住，需求项让 Lean 先于身体转过去出现。相机转向不再
+为了“转得过去”把奔跑速度压到走路档（那会让权重条件 `> 1.80 m/s` 失效、Lean 与
+pivot 双双退出），转速由 `TurnDirectionTractionMps2/v` 限制。权重非零时，
 `BuildContinuousLocomotionPose` 在主片段归一化相位映射出的 Lean 相位上采样 Lean
 片段，逐关节 lerp/slerp 混进 8 向姿态（只对 Run 混合生效）。`MotionReport` 回写
 平滑后的权重与方向，探针据此判定 Lean 是否真的生效。
@@ -227,7 +239,9 @@ UAL retarget 的 root 恒定 -90° X，pelvis net pitch 会让 Walk/Turn 整身�
 
 Animation Lab 的方向层速率 = `TurnDirectionTractionMps2 / 当前速度`，默认 3.5（≈ 跑步
 支撑相能提供的峰值横向加速度）：5 m/s 下 0.7 rad/s，90° 约 2.2 s。这是物理上限——
-想更快只能刹车降速。
+想更快只能刹车降速。相机转向时控制帧、身体与方向层共用同一条上限；旧实现身体用
+`a_turn·lead/v` 另加 1.0 rad/s 下限（5.5 m/s 下是 1.0，比接触预算快 57%），速度方向
+永远追不上，承重脚被横拖 1.2 m/s。
 
 支撑脚步幅的低通从 0.05 s 收到 0.012 s：转向时步幅方向变化尽快写进请求速度，身体
 不再比动画慢半拍（转向脚滑 p95 0.61–1.69 → 0.38–0.96 m/s）；再短会把换脚尖峰带进
@@ -239,13 +253,15 @@ Animation Lab 的方向层速率 = `TurnDirectionTractionMps2 / 当前速度`，
 
 ### 移动相机转向的支撑脚 pivot 锁
 
-`UpdateTurnPivotLock` 在相机转向/入弯刹车且奔跑时，选**载荷最大、StanceTicks ≥3**
-的支撑脚，用 `FootAnchorLock`（`MaxWeight=0.65`、0.06 s 渐入、0.10 s 渐出、
-`BreakDistance=0.10 m`）把鞋底锚在世界里，让身体绕它转。只改显示姿态；探针与
-内核探针偏移都从显示姿态取，所以内核看到的也是被按住的脚。只服务奔跑：走路的
-支撑相占空比高，锚定会和动画抢脚位（实测走路相机转向的驱动脚滑移从 0.79 涨到
-3.3 m/s）。`--no-turn-pivot` 可 A/B；实测奔跑相机转向的支撑脚横向速度从
-0.82 m/s 降到 0.51 m/s，驱动脚滑移 P95 从 0.26 降到约 0.11 m/s。
+`UpdateTurnPivotLock` 在相机转向且奔跑时，选**载荷最大**的支撑脚，用
+`FootAnchorLock`（`MaxWeight=0.90`、0.04 s 渐入、0.10 s 渐出、`BreakDistance=0.22 m`）
+把鞋底锚在世界里，让身体绕它转。落地当 tick 就锚：奔跑支撑相只有 5–7 tick，等
+`StanceTicks ≥3` 再锚会把落地那两 tick 的 1.2 m/s 横向速度漏过去（探针的横向速度
+峰值就落在这两 tick）。只改显示姿态；探针与内核探针偏移都从显示姿态取，所以内核
+看到的也是被按住的脚。只服务奔跑：走路的支撑相占空比高，锚定会和动画抢脚位
+（实测走路相机转向的驱动脚滑移从 0.79 涨到 3.3 m/s）。`--no-turn-pivot` 可 A/B；
+实测奔跑相机转向的支撑脚横向速度 ≤0.20 m/s（旧 0.61–0.82），内核驱动脚滑移
+P95 0.07 m/s（旧 0.18）。
 
 ### 双支撑副脚锚点的断裂判据
 
@@ -345,7 +361,8 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
   Jog/Run 片段（含 RunEnter/RunExit/SprintEnter/SprintExit）或 Sprint 意图填 `1.0`。
   因此加速、减速、制动、低牵引滑移只改变身体位移，不会让腿变慢/变快。身体速度仍是
   Jog 的支撑相步速（正向 ≈5.5、侧移 ≈2.6/3.0 m/s），但 authored 支撑脚行程与身体速度的差不再由播放率补偿；
-  `MotionReport::PlaybackScale` 用于探针确认实际速率为 1.000。
+  `MotionReport::PlaybackScale` 用于探针确认实际速率为 1.000。相机转向不降速、也不改
+  播放率（Lean 快速转向直接拧身体/速度）；只有反向急停保持段会把播放率交给距离匹配。
 - **侧移 Jog 目标速度**：`MotionFrame.Feet[].VelocityLocal` 已经保存逐脚模型空间速度。
   宿主在 `FillDirectionalSpeeds` 中对侧移片段取主发力脚（左移左腿、右移右腿）支撑相的
   投影速度中位数，作为该方向的 Run 目标速度；动画仍按 authored 1× 播放。副腿在主脚
@@ -360,6 +377,9 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 - 环境代理来自 SceneCollision 的静态盒体（6 m 内，最多 8 个），查询/代价里参与 2D 椭圆与垂直范围罚。
 - 足骨到鞋底偏移从 Idle 片段的趾/跟最低点标定（UAL 约 6 cm）；没有这个偏移时地面重基会把根向下拉 7 cm，脚锁随后不可达。
 - 轨迹由当前速度 + 输入目标速度预测 0.2–1.2 s；集成模式的线性查询尚未接障碍截断，动画 Lab 使用共享预测器。
+  Lab 在相机转向时沿**当前速度方向**外推，转速 = max(速度方向实际转速, 身体领先差角 × 2/s)，
+  上限是身体转速；身体朝向可以转 0.64 rad/s，速度方向平均只转 ~0.2 rad/s（接触只在支撑相），
+  用身体角速度画弧会让青色曲线与真实路径分叉（`--prediction-track-probe`：run_turn 2.16 m → 0.10 m）。
 - facing 由水平速度方向按最大 8 rad/s 平滑；移动中跟控制帧，Run 的八向循环相对身体取方向权重，站立/原地转身才跟原始视角。
 - 只有**没有 WASD 输入**且速度 < 0.2 m/s 时，朝向误差 > 60° 才带 TurnLeft/TurnRight flag；移动输入一出现就取消 turn 片段并恢复普通搜索。移动中的转向由 8 rad/s 朝向跟随（orientation warp）完成，不播 Turn90/180。
 - 运行时最终 local pose 经 AnimationPlayer::ApplyLocalTransforms 写回；不再调用 legacy ApplyPoseReturn/ApplySubBodyIk。
@@ -604,12 +624,18 @@ ctest --test-dir Build/out/dev --output-on-failure
   松 Shift 的目标减速度也从 18 收到 8 m/s²（与步行同量级）：融合档由接触封顶，纯动画
   子集不再出现“奔跑转行走一帧落回步行档”的双标准。
 - **收油减速按身体速度重定时**：Walk 的 authored 只有 1.07 m/s，默认 1.5× 上限只能到
-  1.6 m/s，5.5 m/s 的制动段支撑脚被拖滑 3.8 m/s。目标速度低于身体速度（且 >1.3 m/s、
-  非反向保持段）时，查询把距离匹配上限放到 2.45×、下限放到 0，播放率 = 身体速度：
+  1.6 m/s，5.5 m/s 的制动段支撑脚被拖滑 3.8 m/s。**松开冲刺意图后**目标速度低于身体速度
+  （且 >1.3 m/s、非反向保持段）时，查询把距离匹配上限放到 2.45×、下限放到 0，播放率 = 身体速度：
   鞋底行程等于身体位移，观感是“刹车快速踱两步”。2.45× 是姿态门禁（单帧关节步长
   0.22 m）允许的上限（2.6× 实测 0.229 m 超限），更高只会换来摆腿尖峰。实测 5.53 m/s：
   转行走 42 tick / 3.18 m、脚滑 3.77 → **2.14 m/s**；停止 46 tick / 2.75 m、脚滑 2.84 →
   **1.91 m/s**；停止距离没有变长。步幅权威在重定时期间关闭（否则身体被当前脚速锁住）。
+
+  判定必须带“已松开冲刺意图”（`!sprintRequested`）：Shift+W 中按 A/D 转 WA/WD 时，斜向片段
+  的 authored 目标速度（4.5）低于当前前跑速度（5.53），旧条件把它当成收油减速，Jog 被距离
+  匹配重定时到 0.91×、身体落到斜向目标后又跳回 1×——换向瞬间的“动画突然加速/减速”。
+  方向变化不改变步态节拍：Run/Jog 在换向全程保持 1×（`--run-steer-probe` 逐 tick 门禁
+  `PlaybackScale` 0.95–1.05）。
 
 **已知限制：步态切换的脚滑（下一轮）**。收油减速（奔跑→行走/停止）与起跑斜坡（行走→
 奔跑）的脚滑不是参数问题，而是内容/架构问题：

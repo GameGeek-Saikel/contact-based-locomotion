@@ -205,6 +205,8 @@ namespace Cbl::Demo::AnimationLab
         bool TerrainProbe{false};
         /** 预测探针：校验 1.2 s 前向可视距离、墙面截断与贴墙滑动。 */
         bool PredictionProbe{false};
+        /** 预测轨迹的一致性门禁：0.2–1.2 s 后的实际位置必须落在预测点上。 */
+        bool PredictionTrackProbe{false};
         /** 宿主侧保守脚部修正：穿透抬脚 + 坡面脚掌朝向；--no-foot-grounding 关闭。 */
         bool FootGrounding{true};
         /** 融合位移层：默认开启；\c --mode animation 由分发层关掉。 */
@@ -493,20 +495,13 @@ namespace Cbl::Demo::AnimationLab
          */
         float TransitionWalkMaxPlayback{2.45F};
         /**
-         * @brief 腿部能提供的横向牵引加速度，单位 m/s²（≈ μ_b·g）。
+         * @brief 腿部能提供的峰值横向牵引加速度，单位 m/s²（≈ μ_b·g）。
          *
-         * 相机转向的角速度上限与“刹车入弯”的目标速度都从它来：速度 v 下的可用
-         * 转向角速度是 a_turn / v；相机要求转得更快时先把速度刹到 a_turn / ω。
-         * 触地脚的横向摩擦力只能给到这个量级，超过它一定滑。
+         * 入弯刹车的速度上限是它的反解：v <= a_turn / ω。只在身体真的跟不上控制帧
+         * （差角持续）时才生效——正常奔跑转视角由 @ref TurnDirectionTractionMps2 的
+         * 转速上限表达，不掉速。8 m/s² 是触地脚的横向摩擦量级，超过它一定滑。
          */
         float TurnTractionMps2{8.0F};
-        /**
-         * @brief 允许转向角速度超出腿部能力的比例；1.0 = 严格按 a_turn / v。
-         *
-         * 大于 1 会让身体比速度转得快：支撑脚被身体拖着扫、速度方向追不上，
-         * 实测 1.25 时相机 4 rad/s 的转向仍然留下 2.2 rad 的身体-速度夹角。
-         */
-        float TurnRateLeadScale{0.48F};
         /** 相机转向刹速的下限，单位 m/s；低于它不再继续压速度。 */
         float TurnMinSpeedMps{0.60F};
         /** Turn-in-Place 混合的角速度死区与满权重角速度，单位 rad/s。 */
@@ -525,15 +520,40 @@ namespace Cbl::Demo::AnimationLab
         /** 触发腿部制动的速度方向误差，单位 rad；低于它只走主动通道。 */
         float LegBrakeAngleRad{0.35F};
         /**
-         * @brief 转向时方向层的等效横向牵引，单位 m/s²。
+         * @brief 转向的等效横向牵引预算，单位 m/s²；控制帧、身体、方向层共用。
          *
-         * 方向层（8 向混合的目标方向）每秒最多转 `该值 / 当前速度` rad。取接触
-         * 实际能提供的量级：跑步支撑相占空比 12–14%、μ≈1.2，平均横向加速度
-         * ~1.5 m/s²，支撑相峰值约 3–4 m/s²；取 3.5 → 5 m/s 下 0.7 rad/s，90° 约 2.2 s。
-         * 想要更快的转向必须靠刹车降速（物理上唯一的加速手段），把值调高就等于
-         * 绕开接触预算，观感是“浮空转向”。
+         * 三层每秒最多转 `该值 / 当前速度` rad。取接触实际能提供的量级：跑步支撑相
+         * 占空比 12–14%、μ≈1.2，平均横向加速度 ~1.5 m/s²，支撑相峰值约 3–4 m/s²；
+         * 取 3.5 → 5 m/s 下 0.7 rad/s，90° 约 2.2 s。想要更快的转向必须靠刹车降速
+         * （物理上唯一的动能转移途径），把值调高就等于绕开接触预算（“浮空转向”）。
          */
         float TurnDirectionTractionMps2{3.5F};
+        /**
+         * @brief 低速转向的最小转弯半径，单位 m。
+         *
+         * Walk / 制动段的支撑相长（55–70%），身体每转 1 rad/s，鞋底就以"脚到髋的
+         * 横向偏移 × ω"在世界里扫。接触预算 3.5/v 在 1 m/s 下给 3.27 rad/s、半径
+         * 只有 0.33 m（像原地打转）；按最小半径再压一档，走路既转得动，也留得住
+         * 承重脚。
+         */
+        float MinTurnRadiusMeters{0.60F};
+        /**
+         * @brief 相机转向时身体/控制帧/方向层的目标转速，单位 rad/s。
+         *
+         * Jog 的接触预算只有 0.64 rad/s（5.5 m/s），照它转要绕 8.6 m 半径的大圈。
+         * 相机转向不改速度，改用 Lean 前导把身体快速拧向视角：身体按这个转速转，
+         * 速度方向由接触冲量按支撑相逐步追（产生身体领先速度的倾角，正是 Lean 的
+         * 观感），再用支撑脚 pivot 把鞋底按住。想更快/更慢调这个值。
+         */
+        float RunCameraTurnRateRadPerSec{2.5F};
+        /**
+         * @brief 步幅速度锁的加速度上限，单位 m/s²。
+         *
+         * 锁直接把身体速度写成支撑脚步幅，换脚/换相时步幅方向会跳 0.3–0.5 rad；
+         * 不限速就是一帧 0.22 m 的横向瞬移（探针的支撑脚横向速度 13 m/s）。按
+         * 这个上限逐 tick 追赶，方向变化仍有 ~5 rad/s，足够跟上 2.5 rad/s 的 Lean。
+         */
+        float StrideLockAccelerationMps2{30.0F};
 
         /**
          * @brief 数字方向在“松键”过渡后要稳定多久才被采纳（去抖），单位 s。
@@ -580,6 +600,14 @@ namespace Cbl::Demo::AnimationLab
          * 跟随但不会超前循环。
          */
         float PredictionTurnRateRadPerSec{2.5F};
+        /**
+         * @brief 预测跟踪速度转向的前瞻增益，单位 1/s。
+         *
+         * 速度方向朝身体朝向收敛的角速度约等于“身体领先速度的角度 × 该增益”
+         * （0.22 rad 差角 ≈ 0.44 rad/s）。低通后的实际转速在转向刚开始时还接近 0，
+         * 用差角补上前瞻，预测才不会在 1.2 s 后少拐 0.4 rad。
+         */
+        float PredictionLeadRatePerRadian{2.0F};
         /**
          * @brief 移动中大角度转身的朝向跟随速率（rad/s）。
          *
@@ -685,6 +713,27 @@ namespace Cbl::Demo::AnimationLab
         float ViewYawRate{0.0F};
         /** 本 tick 的视角偏航（控制帧/身体要追的目标），弧度。 */
         float ViewYaw{0.0F};
+        /**
+         * @brief 本 tick 控制帧的实际角速度，单位 rad/s。
+         *
+         * 控制帧已经按腿部牵引限速（@c TurnDirectionTractionMps2 ），因此它才是
+         * 角色真正被要求转多快：相机甩得再快，输入方向也不会超过身体能力。
+         * 入弯刹车用它而不是原始视角角速度，否则奔跑中任何快速转视角都会把身体压到
+         * 走路档，Turn-in-Place 的 Lean 与支撑脚 pivot 也就永远不生效。
+         */
+        float ControlYawRate{0.0F};
+        /**
+         * @brief 身体**水平速度方向**的低通角速度，单位 rad/s。
+         *
+         * 跑步的转向冲量只在支撑相出现（占空比 12–14%），速度方向是脉冲式地转过去
+         * 的：身体朝向可以按 a_turn/v 转 0.64 rad/s，速度方向的平均转速只有 ~0.2。
+         * MM 的前向预测必须按这条**实际**转速外推，否则青色轨迹会比身体真正走的
+         * 路多拐 0.4 rad（实测 1.2 s 后偏 2.16 m），搜索也会按转不过去的弧选片段。
+         */
+        float VelocityYawRate{0.0F};
+        /** @brief 上一次采样的速度偏航与有效性，供 @ref VelocityYawRate 差分。 */
+        float LastVelocityYaw{0.0F};
+        bool VelocityYawValid{false};
         /**
          * @brief 本 tick 相机转向允许的最大身体速度，单位 m/s；0 表示不限。
          *
@@ -808,6 +857,29 @@ namespace Cbl::Demo::AnimationLab
          * 只覆盖目标速度低于身体速度的减速，不碰加速与切向变向。
          */
         bool GaitTransition{false};
+        /**
+         * @brief 状态意图：输入意图解析成的“角色此刻要走向哪个世界方向”。
+         *
+         * 分层契约（[MovementAuthority](../Docs/Architecture/MovementAuthority.md)）：
+         * 输入 → `MotionIntent`（控制帧相对的原始输入）→ **本结构**（世界方向 +
+         * 允许转速 + 是否相机转向）→ 移动权威/内核 → 位移。内核、查询预测都不再
+         * 自己读 `Intent` 或 `ViewYaw` 重新解析一遍输入：输入只在一处被翻译成状态，
+         * 动画与移动读同一份状态，避免“移动按意图转、动画按另一套算”的分叉。
+         *
+         * - `Yaw`：输入在**视角坐标系**下的方向（W → 视角方向，A → 相对视角向左），
+         *   与速度夹角 >120° 时退回 wish（仍在 >120° 则保持当前速度方向，不掉头）；
+         * - `RateRadPerSec`：该方向允许的角速度——相机转向取 Lean 快速档，其余走
+         *   接触预算/最小转弯半径；
+         * - `CameraTurn`：需求来自相机转向（Lean 前导路径），不是键位换向。
+         */
+        struct LabSteeringIntent
+        {
+            float Yaw{0.0F};
+            float RateRadPerSec{0.0F};
+            bool Valid{false};
+            bool CameraTurn{false};
+        };
+        LabSteeringIntent Steering{};
         /** 上一 tick 的输入 wish（单位、水平），用于识别反向；无输入时无效。 */
         Math::Vec3 PreviousWish{0.0F, 0.0F, 0.0F};
         bool PreviousWishValid{false};

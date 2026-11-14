@@ -202,7 +202,9 @@ namespace Cbl::Demo::AnimationLab
         for (std::uint32_t foot{0U}; (foot < InOutApp.Kernel.FootCount) && (foot < skeleton.Feet.size()); ++foot)
         {
             const LabFootContact& contact{InOutApp.Kernel.Feet[foot]};
-            if (!contact.Stance || (InOutApp.Kernel.FootValid[foot] == 0U) || (contact.StanceTicks < 3U))
+            // 奔跑支撑相只有 5–7 tick：等 3 tick 再锚，落地那两 tick 的横向速度
+            // （1.2 m/s）已经漏过去了。落地当 tick 就锚，渐入 0.04 s 把落脚的冲量抹平。
+            if (!contact.Stance || (InOutApp.Kernel.FootValid[foot] == 0U))
             {
                 continue;
             }
@@ -224,10 +226,14 @@ namespace Cbl::Demo::AnimationLab
                 Anim::Rotate(yaw, FootContactPoint(InOutPose, skeleton.Feet[static_cast<std::size_t>(support)]));
         }
         Anim::FootAnchorConfig config{};
-        config.MaxWeight = 0.65F;
-        config.FadeInSeconds = 0.06F;
+        // 奔跑转向时身体/速度会落后步幅方向 0.2 rad 左右（1.2 m/s 横拖），pivot 要
+        // 真把承重脚按在世界里：0.65 权重挡不住，断裂距离 0.10 m 又在一个支撑相内
+        // 就被跨过。加大权重与断裂窗口，让腿吸收残差（正常关节弯曲范围内），换脚
+        // 仍由渐出承担。
+        config.MaxWeight = 0.90F;
+        config.FadeInSeconds = 0.04F;
         config.FadeOutSeconds = 0.10F;
-        config.BreakDistance = 0.10F;
+        config.BreakDistance = 0.22F;
         InOutApp.TurnPivotLock.Tick(
             InOutPose,
             skeleton,

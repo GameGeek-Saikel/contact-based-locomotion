@@ -147,23 +147,25 @@ def global_pose(ch, t):
         return m
     return [glob(i) for i in range(len(nodes))]
 
-def pinned_sprint_pose(t, pin_rotation):
-    """Sprint_Enter 的四肢/位移，但骨盆朝向固定为目标 Loop 的方向，
-    片段内不再发生转身。"""
-    loc = []
-    for i in range(len(nodes)):
-        T, R, S = local_trs_at(sprint_ch, i, t)
-        if (i == pelvis) and (pin_rotation is not None):
-            R = pin_rotation
-        loc.append(trs(T, R, S))
-    memo = {}
-    def glob(i):
-        if i in memo: return memo[i]
-        p = parent[i]
-        m = loc[i] if p < 0 else mat_mul(glob(p), loc[i])
-        memo[i] = m
-        return m
-    return [glob(i) for i in range(len(nodes))]
+def rot_y(angle):
+    """绕世界 Y 轴的刚体旋转（与 yaw_of / rot_xz 同一约定：yaw 递增 = 顺时针）。"""
+    c, s = math.cos(angle), math.sin(angle)
+    return [[c, 0.0, s, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [-s, 0.0, c, 0.0],
+            [0.0, 0.0, 0.0, 1.0]]
+
+def yaw_aligned_sprint_pose(t, target_yaw):
+    """Sprint_Enter 的全球姿态绕世界 Y 旋转，使骨盆朝向恒为 target_yaw。
+
+    只修正**偏航**：整身刚体绕世界 Y 转，不改变骨盆/脊柱相对身体右轴的俯仰与侧倾。
+    旧实现把骨盆朝向钉成目标 Loop 第 0 帧的完整旋转，等于把 Jog 循环的步态侧倾
+    （约 5.5°）写进了本来直立的 Sprint_Enter，起跑第一帧整身右倾。
+    """
+    gp = global_pose(sprint_ch, t)
+    correction = target_yaw - yaw_of(gp[pelvis])
+    m = rot_y(correction)
+    return [mat_mul(m, node) for node in gp]
 
 FPS = 30; WINDUP = 0.20; BLEND = 0.60; DURATION = WINDUP + BLEND
 FRAMES = int(round(DURATION * FPS)) + 1
@@ -178,19 +180,16 @@ def build_clip(loop_ch):
     """世界空间：Sprint_Enter 的蹬地起手对齐到目标循环的朝向，四肢按相位向该循环压，
     末段收敛到该循环首帧。"""
     g_loop0 = global_pose(loop_ch, 0.0)
-    yaw_fix = (yaw_of(g_loop0[pelvis]) - yaw_of(g_sprint0[pelvis])) if pelvis is not None else 0.0
-
-    # 骨盆朝向固定为目标 Loop 第 0 帧的朝向：片段第 0 帧就正对 45°，
-    # 不会像 Sprint_Enter 那样在起跑过程中转身。
-    pin_rotation = None
-    if (pelvis is not None) and ((pelvis, "rotation") in loop_ch):
-        pin_times, pin_vals = loop_ch[(pelvis, "rotation")]
-        pin_rotation = pin_vals[0]
+    target_yaw = yaw_of(g_loop0[pelvis]) if pelvis is not None else 0.0
+    yaw_fix = target_yaw - yaw_of(g_sprint0[pelvis]) if pelvis is not None else 0.0
+    g_sprint0_aligned = yaw_aligned_sprint_pose(0.0, target_yaw)
     by_node = {}
     root_translation = [None] * FRAMES
     for f, t in enumerate(times):
         src_t = min(t / DURATION * SPRINT_DUR, SPRINT_DUR)
-        g_src = pinned_sprint_pose(src_t, pin_rotation)
+        # 逐帧只对齐偏航：片段第 0 帧就正对目标方向，片段内不再发生转身，
+        # 但骨盆/脊柱的俯仰与侧倾保持 Sprint_Enter 的 authored 值。
+        g_src = yaw_aligned_sprint_pose(src_t, target_yaw)
         k = 0.0 if t < WINDUP else 0.50 * smooth((t - WINDUP) / (DURATION - WINDUP))
         k = max(k, smooth((t - (DURATION - 0.15)) / 0.15))
         phase = (t / DURATION) * max((max(v[0]) for v in loop_ch.values()), default=0.86)
@@ -204,8 +203,10 @@ def build_clip(loop_ch):
             sb = tuple(math.sqrt(sum(b[r][c]**2 for r in range(3))) for c in range(3))
             S = tuple(sa[c] + (sb[c] - sa[c]) * k for c in range(3))
             bg.append(trs(T, R, S))
-        sp = global_pose(sprint_ch, src_t)[pelvis]
-        sp0 = g_sprint0[pelvis]
+        # 骨盆水平位移在原地片段里要扣掉；姿态已经做过偏航对齐，扣的是对齐后的位移，
+        # root motion 因此与姿态同向（写入时不再第二次旋转）。
+        sp = g_src[pelvis]
+        sp0 = g_sprint0_aligned[pelvis]
         dx = sp[0][3] - sp0[0][3]; dz = sp[2][3] - sp0[2][3]
         root_translation[f] = (dx, 0.0, dz)
         for m in bg:
@@ -262,7 +263,8 @@ def write_variant(out_path, with_root_motion):
                 vals = list(vals)
                 if (path == "translation") and (node == root_index):
                     if with_root_motion:
-                        vals = [rot_xz(root_t[f], math.radians(yaw)) for f in range(FRAMES)]
+                        # 位移在 build_clip 里已经按逐帧偏航对齐旋转过，这里直接写。
+                        vals = [root_t[f] for f in range(FRAMES)]
                     else:
                         vals = [(0.0, 0.0, 0.0)] * FRAMES
                 typ = "VEC4" if path == "rotation" else "VEC3"

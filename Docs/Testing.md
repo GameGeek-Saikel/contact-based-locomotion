@@ -75,7 +75,9 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLDemoContactProbeCourse` | `--contact-probe --scene course`：同一门控在楼梯/坡/障碍地形上通过 |
 | `CBLDemoFusedDirectionProbe` | `--direction-probe --scene flat`：W/A/S/D 与四个斜向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、片段切换/过渡、§13.6 比值与播放率对齐（“只有前进正常”的回归门禁） |
 | `CBLDemoFusedQuickStopProbe` | `--quick-stop-probe --scene flat`：A 走稳 → D，制动保持段内新方向速度为 0、方向层在刹停后才转；换向后保持 Walk、Idle 0、方向过渡固定 1×、关节步长 <0.12 m；`--no-reverse-brake` 对照必须在旧动量大时转向 |
-| `CBLDemoDirectionPredictionProbe` | `--direction-prediction-probe --scene flat`：WASD 换向目标固定、方向跨度 <0.05 rad；按住方向以 2 rad/s 转视角的预测弯成圆弧；10 rad/s 快甩的预测跨度被 `PredictionTurnRate` 限幅在 <3.2 rad |
+| `CBLDemoDirectionPredictionProbe` | `--direction-prediction-probe --scene flat`：WASD 换向目标固定、方向跨度 <0.05 rad；按住方向以 2 rad/s 转视角的预测弯成圆弧（0.81 rad）；10 rad/s 快甩的预测跨度被 `PredictionTurnRate` 限幅在 <3.2 rad（1.06 rad） |
+| `CBLDemoPredictionTrackProbe` | `--prediction-track-probe --scene flat`（转视角后停手）：前向预测（青色曲线）必须等于角色 0.2–1.2 s 后真正走到的位置；直线 walk/run 与四个转视角/快甩场景均 <0.30 m |
+| `CBLDemoFusedCameraTurnProbe` | `--camera-turn-probe --scene flat`：按住方向转视角（走路 4/10、奔跑 1.5/4/10 rad/s 与 90° 急转）：Lean 快速转向、不降速；奔跑保持 5.40–5.51 m/s、播放率 1.00、转速 1.5–2.5 rad/s、Lean 0.90–1.00、身体-速度夹角 ≤0.05、支撑脚横向 0.06–0.12、驱动脚滑移 P95 0.14–0.22；走路转速 1.78–1.80 rad/s（最小转弯半径 0.60 m）、横向 ≤0.57 |
 | `CBLDemoInputBufferProbe` | `--input-buffer-probe --scene flat`：WA→S 的 W 过渡不进入移动、全松 3 帧不掉 Idle、A→D 一次直切并起 0.18 s 过渡 |
 | `CBLDemoJitterProbe` | `--jitter-probe --scene flat`：快速 A/D 来回（周期 1/2/4/8 tick）的净位移 <0.12 m、主动冲量接近 0、连按时保持 Walk/Idle 0、方向过渡固定 1×、关节步长 <0.16 m；`Blocked=1` 且速度 2.0 m/s 时 Idle 0，速度 0.10 m/s 时 Idle 1；平地无碰撞会清 Blocked，真实碰撞连续 0.10 s 才置位；走稳后快速 A/D 只再滑 <0.35 m；奔跑 W/S 交替在输入当 tick 按新方向发力，末速可非零但不得跑飞，WA/WD 继续行进且 Idle 0 |
 | `CBLDemoFusedStartProbe` | `--start-probe --scene flat`：融合档 Idle 按 W，Walk 首次选中 ≤2 tick、选中前位移 <0.05 m、起步种植脚 <1.2 m/s；首次 Stance 前位移 <0.02 m、主动加速度 ≈0（<0.05 m/s²） |

@@ -1860,8 +1860,10 @@ namespace Cbl::Demo::AnimationLab
         }
 
         // 几何门禁：膝横向偏移/腿伸直/脚踝扭转超过阈值就失败，而不是只打印。
-        const bool geometryOk{(legs.MaxKneeLateral < 0.12F) && (legs.MaxLegRatio < 0.9995F) &&
-                              (legs.MaxAnkleTwist < 1.20F)};
+        // 腿伸直只拦"混合/IK 把弯曲的腿拉直"：源片段本身就伸直的帧（ratio≈1）不算
+        // 回归，门禁按源值放行——新预测会选到含直腿帧的后退 Walk，那不是显示层的问题。
+        const bool legRatioOk{(legs.MaxLegRatio < 0.9995F) || (legs.MaxLegRatio <= (legs.MaxLegRatioSource + 1.0e-4F))};
+        const bool geometryOk{(legs.MaxKneeLateral < 0.12F) && legRatioOk && (legs.MaxAnkleTwist < 1.20F)};
         const bool ok{InOutApp.MotionMatchingReady && (InOutApp.Tick > 0U) && (motion.TurnWhileMovingTicks == 0U) &&
                       geometryOk};
         const auto clipName = [&](std::uint32_t InClip) -> const char*

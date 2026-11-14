@@ -381,6 +381,23 @@ namespace Cbl::Demo::AnimationLab
         return std::clamp(radiusRate, InConfig.SprintTurnRateRadPerSec, InConfig.RunMaxTurnRateRadPerSec);
     }
 
+    float LegTurnRateLimit(const LabMoveConfig& InConfig, float InSpeedMps, bool InCameraTurn) noexcept
+    {
+        // 相机转向：速度不变，身体/控制帧按固定转速快速拧向视角（Lean 前导），
+        // 速度方向交给接触冲量按支撑相追。Jog 的接触预算（0.64 rad/s @5.5）会把
+        // 转弯半径拉到 8.6 m，观感上就是“绕大圈”。
+        if (InCameraTurn)
+        {
+            return InConfig.RunCameraTurnRateRadPerSec;
+        }
+        // 键位换向 / 非相机转向：与 8 向方向层共用接触预算（TurnDirectionTractionMps2
+        // / v）与最小转弯半径 v/r_min。低速支撑相长，身体每转 1 rad/s 鞋底就按
+        // “脚到髋的横向偏移 × ω”扫过地面；r_min 让走圈不退化成原地打转。
+        const float tractionRate{InConfig.TurnDirectionTractionMps2 / std::max(InSpeedMps, 0.60F)};
+        const float radiusRate{InSpeedMps / std::max(InConfig.MinTurnRadiusMeters, 0.10F)};
+        return std::min(tractionRate, radiusRate);
+    }
+
     void UpdateControlYaw(LabMoveState& InOutState,
                           const Scene::Camera& InCamera,
                           float InDeltaSeconds,
@@ -388,6 +405,7 @@ namespace Cbl::Demo::AnimationLab
                           bool InMoving) noexcept
     {
         const float deltaSeconds{std::max(InDeltaSeconds, 1.0e-5F)};
+        InOutState.ControlYawRate = 0.0F;
         if (InConfig.FixedControlYawSet)
         {
             InOutState.ControlYaw = InConfig.FixedControlYaw;
@@ -426,13 +444,18 @@ namespace Cbl::Demo::AnimationLab
                                                     : EvaluateMovingTurnRate(InConfig, error)};
         if (InConfig.LimitControlTurnByLegs && InMoving)
         {
-            // 与身体同一上限：控制帧不能跑到身体和速度前面，否则 wish 与身体的
-            // 夹角会先触发 8 向侧移，而不是“转身”。
-            const float legRate{(InConfig.TurnTractionMps2 * InConfig.TurnRateLeadScale) / std::max(speed, 0.60F)};
-            movingRate = std::min(movingRate, std::max(legRate, 1.0F));
+            // 相机转向（仅奔跑）用固定快档：速度不减，身体/控制帧快速对准视角，
+            // 由 Lean 前导 + 支撑脚 pivot 承担；键位换向仍按接触预算与最小半径。
+            const bool cameraTurn{InOutState.Sprint.Active() &&
+                                  ((std::fabs(InOutState.ViewYawRate) > 0.40F) ||
+                                   (std::fabs(std::remainder(viewYaw - InOutState.Yaw, 6.2831853F)) > 0.20F))};
+            movingRate = std::min(movingRate, LegTurnRateLimit(InConfig, speed, cameraTurn));
         }
         const float rate{InMoving ? movingRate : 8.0F};
+        const float previousControlYaw{InOutState.ControlYaw};
         InOutState.ControlYaw = ApproachAngle(InOutState.ControlYaw, viewYaw, rate * deltaSeconds);
+        InOutState.ControlYawRate =
+            std::remainder(InOutState.ControlYaw - previousControlYaw, 6.2831853F) / deltaSeconds;
     }
 
     void StickToGround(LabMoveState& InOutState,
@@ -770,6 +793,8 @@ namespace Cbl::Demo::AnimationLab
          * @param InKernelMode true 时走**接触驱动**：c LabMoveState::GaitSpeed 独立积分，
          *        期望速度 = 方向 × 步幅速度；false 时保留纯动画子集的输入积分/限速转向。
          */
+        void ResolveSteeringIntent(LabMoveState& InOutState, const LabMoveConfig& InConfig, float InSpeedMps) noexcept;
+
         [[nodiscard]] LabMoveRequest ResolveLabMoveRequest(LabMoveState& InOutState,
                                                            const bool* InKeys,
                                                            float InDeltaSeconds,
@@ -953,26 +978,10 @@ namespace Cbl::Demo::AnimationLab
             // 本次保持段是否属于“掉头”：触发时写入，保持段期间沿用（wish 每 tick
             // 都会被覆盖成新方向，不能靠 per-tick dot 判断）。
 
-            // 转向的刹车入弯需求：速度与 wish 的夹角、视角与身体的夹角、视角角速度
-            // 三者都要求身体以某个角速度把速度方向拧过去。腿部横向牵引 a_turn 给不出
-            // v·ω 时先把速度收住，转过去之后再加速；这就是“先制动旧方向、再快速
-            // 变向”的物理来源，相机转向与 WASD 换向共用同一条规则。
+            // 相机转向不刹车：速度保持 authored，转向由 Lean 前导 + 支撑脚 pivot
+            // 表达。入弯降速会把转弯半径压小，但也会让奔跑的步幅/播放率失去一致性；
+            // 需要"先刹后转"的场合（掉头、急停）走反向输入那条制动路径。
             InOutState.TurnSpeedLimitMps = 0.0F;
-            if (InKernelMode && wantsMove && (currentSpeed > 0.35F))
-            {
-                // 只量“镜头在转”导致的转向需求。只用 WASD 换向时控制帧不变，身体
-                // 朝向不需要转：那是八向步态 + 急停保持段的工作，不该被当成入弯刹车。
-                const float viewError{std::fabs(std::remainder(InOutState.ViewYaw - InOutState.Yaw, 6.2831853F))};
-                const float demand{
-                    std::clamp(std::max(viewError / 0.30F, std::fabs(InOutState.ViewYawRate)), 0.20F, 6.0F)};
-                // 身体转向角速度按 a_turn·lead / v 限速；要跟上需求角速度，速度上限
-                // 就是同一条式子的反解。lead < 1 留出“身体不超前于速度”的滞后余量。
-                const float limit{(InConfig.TurnTractionMps2 * InConfig.TurnRateLeadScale) / demand};
-                if (limit < (currentSpeed * 0.98F))
-                {
-                    InOutState.TurnSpeedLimitMps = std::max(InConfig.TurnMinSpeedMps, limit);
-                }
-            }
             if (InOutState.TurnSpeedLimitMps > 0.0F)
             {
                 InOutState.TurnBrakeSeconds = 0.25F;
@@ -1096,14 +1105,21 @@ namespace Cbl::Demo::AnimationLab
             // Shift 已按下、Sprint 阶段可能要到本 tick 后面才建立；第一只脚接触
             // 恰好发生在这个边沿。这里提前把请求目标设为 sprintSpeed，否则第一次
             // 接触仍按 Walk 的 0.5 m/s 请求，接触力被压小、脚一落地就滑。
-            const bool sprintRequested{sprintActive || (sprintHeld && wantsMove)};
+            // Walk 制动段（掉头/入弯）由 Walk 目标与制动通道接管：Shift 还按着也不能把
+            // 目标速度写回 5.5，否则步态已经是 Walk、身体还在按奔跑目标推。
+            const bool sprintRequested{!sprint.BrakeWalk && (sprintActive || (sprintHeld && wantsMove))};
             // 收油减速（目标速度低于身体速度）：Walk 按身体速度重定时，让支撑相
             // 鞋底行程等于身体位移。只覆盖奔跑档的减速（>1.3 m/s），正常步行收步
             // 仍走运行时默认的距离匹配；反向急停由 brakeGait 负责，不在这里重复。
+            //
+            // 必须只在**松开冲刺意图**时成立：W→WA/WD 的方向目标速度低于当前前跑速度
+            // （斜向 authored 4.5 < 5.53），若按速度差判成减速，Jog 会被距离匹配重定时
+            // 到 0.91×，等身体落到斜向目标后播放率又跳回 1×——表现就是换向瞬间
+            // “动画突然加速/减速”。方向变化不改变步态节拍。
             {
                 const float decelIntent{sprintRequested ? sprintSpeed : (wantsMove ? walkSpeed : 0.0F)};
                 InOutState.GaitTransition =
-                    !braking && (currentSpeed > 1.30F) && (decelIntent < (currentSpeed - 0.10F));
+                    !braking && !sprintRequested && (currentSpeed > 1.30F) && (decelIntent < (currentSpeed - 0.10F));
             }
             if (sprintRequested)
             {
@@ -1242,6 +1258,8 @@ namespace Cbl::Demo::AnimationLab
                 (wantsMove && (!braking || foreAftBrake))
                     ? (intentDirection * static_cast<float>(InOutState.Intent.Motion.DesiredSpeedMps))
                     : Math::Vec3{0.0F, 0.0F, 0.0F};
+            // 输入意图 → 状态意图：之后内核/查询只读 Steering，不再解析 Intent。
+            ResolveSteeringIntent(InOutState, InConfig, currentSpeed);
             // 冲刺转向只在“按住方向 + 转视角”时启用：WASD 直接换向时请求速度就是新方向，
             // 不再沿转弯半径把速度拧过去（八向动画 + 八向移动）。
             const bool viewTurning{std::fabs(InOutState.YawRate) > 0.25F};
@@ -1303,6 +1321,73 @@ namespace Cbl::Demo::AnimationLab
             return request;
         }
 
+        /**
+         * @brief 采样身体速度方向的角速度（0.20 s 低通）。
+         *
+         * 跑步的转向冲量只在支撑相出现，速度方向是脉冲式转过去的；MM 的前向预测要的是
+         * “平均还会怎么转”，所以对逐 tick 差分做低通。速度过低时方向无意义，直接清零。
+         */
+        void UpdateVelocityYawRate(LabMoveState& InOutState, float InDeltaSeconds) noexcept
+        {
+            const float deltaSeconds{std::max(InDeltaSeconds, 1.0e-5F)};
+            const float speed{std::sqrt((InOutState.Velocity.x * InOutState.Velocity.x) +
+                                        (InOutState.Velocity.z * InOutState.Velocity.z))};
+            if (speed <= 0.35F)
+            {
+                InOutState.VelocityYawRate = 0.0F;
+                InOutState.VelocityYawValid = false;
+                return;
+            }
+            const float yaw{std::atan2(InOutState.Velocity.x, InOutState.Velocity.z)};
+            if (InOutState.VelocityYawValid)
+            {
+                const float instantaneous{std::remainder(yaw - InOutState.LastVelocityYaw, 6.2831853F) / deltaSeconds};
+                const float response{1.0F - std::exp(-deltaSeconds / 0.20F)};
+                InOutState.VelocityYawRate += (instantaneous - InOutState.VelocityYawRate) * response;
+            }
+            InOutState.LastVelocityYaw = yaw;
+            InOutState.VelocityYawValid = true;
+        }
+
+        /**
+         * @brief 把输入意图解析成**状态意图**：角色此刻要走向哪个世界方向。
+         *
+         * 输入在控制帧里，视角可以比控制帧转得快；本函数把“输入在视角坐标系下的
+         * 方向”解析出来，并给出该方向的允许转速（相机转向 = Lean 快速档，其余 =
+         * 接触预算/最小转弯半径）。内核与查询预测只读这份状态，不再各自解析输入。
+         */
+        void ResolveSteeringIntent(LabMoveState& InOutState, const LabMoveConfig& InConfig, float InSpeedMps) noexcept
+        {
+            InOutState.Steering = LabMoveState::LabSteeringIntent{};
+            const Math::Vec3 wish{InOutState.DesiredVelocity.x, 0.0F, InOutState.DesiredVelocity.z};
+            const float wishSpeed{glm::length(wish)};
+            if (!InOutState.HasMoveInput || !(wishSpeed > 0.05F))
+            {
+                return;
+            }
+            const float wishYaw{std::atan2(wish.x, wish.z)};
+            const float controlYaw{InOutState.ControlValid ? InOutState.ControlYaw : InOutState.Yaw};
+            const float velocityYaw{(InSpeedMps > 0.10F) ? std::atan2(InOutState.Velocity.x, InOutState.Velocity.z)
+                                                         : InOutState.Yaw};
+            // 输入角在控制帧里定义，再放到**视角坐标系**：W 朝视角跑，A 相对视角向左。
+            const float inputAngle{std::remainder(wishYaw - controlYaw, 6.2831853F)};
+            const float aimYaw{InOutState.ViewYaw + inputAngle};
+            const float aimLead{std::fabs(std::remainder(aimYaw - velocityYaw, 6.2831853F))};
+            const float wishLead{std::fabs(std::remainder(wishYaw - velocityYaw, 6.2831853F))};
+            // >120° 是甩视角掉头：先退回控制帧 wish，再不行就保持当前速度方向
+            // （预测/动画都不该把角色画成原地掉头）。
+            InOutState.Steering.Yaw =
+                (aimLead < 2.0943951F) ? aimYaw : ((wishLead < 2.0943951F) ? wishYaw : velocityYaw);
+            InOutState.Steering.CameraTurn =
+                InOutState.Sprint.Active() &&
+                ((std::fabs(InOutState.ViewYawRate) > 0.40F) ||
+                 (std::fabs(std::remainder(InOutState.ViewYaw - InOutState.Yaw, 6.2831853F)) > 0.20F));
+            InOutState.Steering.RateRadPerSec = InOutState.Steering.CameraTurn
+                                                    ? InConfig.RunCameraTurnRateRadPerSec
+                                                    : LegTurnRateLimit(InConfig, InSpeedMps, false);
+            InOutState.Steering.Valid = true;
+        }
+
         /** 纯动画档：把请求速度写回移动壳，并按输入积分位移。 */
         void StepKinematicMovement(LabMoveState& InOutState,
                                    const Scene::SceneCollision& InCollision,
@@ -1351,6 +1436,7 @@ namespace Cbl::Demo::AnimationLab
         if (!kernelDriven)
         {
             StepKinematicMovement(state, InCollision, request, InDeltaSeconds, InConfig);
+            UpdateVelocityYawRate(state, InDeltaSeconds);
             return;
         }
 
@@ -1374,6 +1460,7 @@ namespace Cbl::Demo::AnimationLab
         // headOnBlocked，这里传 false，避免平地换向被误判。
         UpdateMovementBlocked(
             state, request.WantsMove, false, expectedSpeed * InDeltaSeconds, progress, InDeltaSeconds);
+        UpdateVelocityYawRate(state, InDeltaSeconds);
     }
 
     void SnapSpawnToGround(LabApp& InOutApp) noexcept

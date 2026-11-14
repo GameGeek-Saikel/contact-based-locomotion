@@ -1625,6 +1625,11 @@ namespace Cbl::Demo::AnimationLab
         // 支撑脚的世界速度≈0（转向时不再靠摩擦追平）。只锁 Walk/Jog 循环：Enter/Exit
         // 一次性片段与制动段的速度由输入/制动通道给，锁了会互相拖。目标做 0.03 s
         // 低通，避免换脚瞬态（单帧步幅方向跳变）被直接写进身体速度。
+        //
+        // 奔跑的相机转向额外走这条锁：5.5 m/s 下接触预算只允许 0.64 rad/s（8.6 m
+        // 半径），而 90°/0.6 s 需要 14 m/s² 横向加速度，支撑相占空比 12–14% 根本给
+        // 不出。这里按 Lean 前导的步幅方向直接写速度（身体领先速度的倾角就是 Lean
+        // 的观感），鞋底与步幅同步、不再被接触拖着扫；只在用户主动转视角时启用。
         if (InOutApp.Settings.StrideLockedVelocity && runStrideAuthority && (strideFoot != 0xFFFFFFFFU) &&
             !InOutApp.Movement.Intent.Braking && (InOutApp.Movement.Sprint.Phase != LabSprintPhase::Enter) &&
             (InOutApp.Movement.Sprint.Phase != LabSprintPhase::Exit))
@@ -1640,11 +1645,51 @@ namespace Cbl::Demo::AnimationLab
                 const float lockAlpha{1.0F - std::exp(-InDeltaSeconds / 0.03F)};
                 kernel.StrideLockVelocity = glm::mix(kernel.StrideLockVelocity, kernel.StrideVelocity, lockAlpha);
                 const Physics::VelocityVector stepped{Physics::GetVelocity(kernel.Character.State)};
-                kernel.Character.State =
-                    Physics::SetVelocity(kernel.Character.State,
-                                         Physics::VelocityVector{static_cast<double>(kernel.StrideLockVelocity.x),
-                                                                 static_cast<double>(kernel.StrideLockVelocity.z),
-                                                                 stepped.Z});
+                // 限速追赶：直接在换脚那一帧写入新步幅方向，身体会横向瞬移 0.2 m。
+                const Math::Vec3 current{static_cast<float>(stepped.X), 0.0F, static_cast<float>(stepped.Y)};
+                Math::Vec3 target{kernel.StrideLockVelocity.x, 0.0F, kernel.StrideLockVelocity.z};
+                const Math::Vec3 delta{target - current};
+                const float deltaLength{glm::length(delta)};
+                const float maxStep{std::max(1.0F, InConfig.StrideLockAccelerationMps2) * InDeltaSeconds};
+                if (deltaLength > maxStep)
+                {
+                    target = current + (delta * (maxStep / deltaLength));
+                }
+                kernel.Character.State = Physics::SetVelocity(
+                    kernel.Character.State,
+                    Physics::VelocityVector{static_cast<double>(target.x), static_cast<double>(target.z), stepped.Z});
+            }
+        }
+
+        // ===== Lean 快速转向：相机转向时速度按**状态意图**旋转 =====
+        // 5.5 m/s 下接触预算只允许 0.64 rad/s（8.6 m 半径），90°/0.6 s 需要
+        // 14 m/s² 横向加速度，12–14% 的支撑占空比给不出。这里在**用户主动转视角**
+        // 时把水平速度绕目标方向旋转（保持速度大小，转速上限 RunCameraTurnRate），
+        // 由 Jog_Fwd_LeanL/R 的倾角承接观感；不转视角时仍完全由接触预算支配。
+        //
+        // 目标取状态意图（`Movement.Steering`：输入在移动层解析一次），不是身体朝向：
+        // 横移时身体朝控制帧（≈正前方），速度在侧面 90°，绕身体转等于把速度拽向
+        // 正前方——相机与移动同向转时每秒 2.5 rad 的“回正”和侧移动画互相打架，
+        // 表现就是滑步 + 腿部动画跳变。
+        const LabMoveState::LabSteeringIntent& steering{InOutApp.Movement.Steering};
+        if (steering.Valid && steering.CameraTurn)
+        {
+            const Physics::VelocityVector stepped{Physics::GetVelocity(kernel.Character.State)};
+            const float speed{static_cast<float>(std::sqrt((stepped.X * stepped.X) + (stepped.Y * stepped.Y)))};
+            if (speed > 0.50F)
+            {
+                const float velocityYaw{static_cast<float>(std::atan2(stepped.X, stepped.Y))};
+                const float deltaYaw{static_cast<float>(std::remainder(steering.Yaw - velocityYaw, 6.2831853F))};
+                const float maxStep{std::max(0.0F, steering.RateRadPerSec) * InDeltaSeconds};
+                if ((maxStep > 0.0F) && (std::fabs(deltaYaw) > 1.0e-4F))
+                {
+                    const float steeredYaw{velocityYaw + std::clamp(deltaYaw, -maxStep, maxStep)};
+                    kernel.Character.State =
+                        Physics::SetVelocity(kernel.Character.State,
+                                             Physics::VelocityVector{static_cast<double>(std::sin(steeredYaw) * speed),
+                                                                     static_cast<double>(std::cos(steeredYaw) * speed),
+                                                                     stepped.Z});
+                }
             }
         }
 

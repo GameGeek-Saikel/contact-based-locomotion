@@ -42,6 +42,8 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunTurnProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunTerrainProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunPredictionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+    /** 前向预测与实际位移的一致性（青色曲线必须就是角色接下来要走的路）。 */
+    [[nodiscard]] bool RunPredictionTrackProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     /** 融合位移层验收：接地门控、地形摩擦与脚滑上限。 */
     [[nodiscard]] bool RunContactProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     /** 方向性融合位移诊断：逐方向比较支撑脚滑移与姿态抖动。 */

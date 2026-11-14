@@ -120,7 +120,11 @@ loaded by the Lab.
 MotionAdapter.cpp clip sources:
 
 - Turn-in-Place: UAL1 Jog_Fwd_LeanL/R loops, bound to the run blend's lean slots
-  (`LocomotionBlendConfig.LeanClipIndices`), never selected by the search.
+  (`LocomotionBlendConfig.LeanClipIndices`), never selected by the search. The supporting
+  foot is held by the display-layer pivot lock while the camera turns (anchored on the
+  landing tick, weight 0.90, 0.22 m break). A camera turn while sprinting keeps the speed
+  and steers the body/velocity at `RunCameraTurnRateRadPerSec`; the Lean loops are the
+  turn animation for that steering.
 - Walk: UAL2 native eight-way clips (merged at runtime); no procedural variants.
   The Lab now enables all eight native direction loops in the Motion Matching
   search by default, and the continuous blend uses the same eight loops at a
@@ -187,6 +191,12 @@ RM 约定一致，两份文件各含三个片段：
 对齐与相位混合，末段收敛到该循环首帧；三个片段在数据库中注册为 `NativeActionClips`，
 只在 `Sprint.Phase::Enter` 被钉选，Walk 已经在动时不播（直接 MM 过渡到 Jog）。
 起跑中途加 A/D 会按当前相对时间切换到对应方向的 Enter。
+
+对齐只改**偏航**：逐帧把 Sprint_Enter 的整身姿态绕世界 Y 旋转，使骨盆朝向恒为目标
+循环首帧的偏航，同时保留 authored 的俯仰与侧倾。旧实现把骨盆朝向钉成目标 Loop 第 0
+帧的**完整**旋转：Jog 循环首帧含约 5.5° 的步态侧倾，这份侧倾被写进本来直立的
+Sprint_Enter，起跑第一帧整身右倾（`--enter-probe` 实测 5.2°，现为 0.0°）。root motion
+的骨盆水平位移也按同一逐帧偏航旋转，写入时不再做第二次旋转。
 
 生成器：`Tools/GenerateJogEntry.py`；蓄力期间 `WindupHold` 清零物理速度/接触表面速度/
 动画播种；不做 `Jog_Exit`。

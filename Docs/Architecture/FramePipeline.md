@@ -7,15 +7,16 @@ render frame
   input sample
   fixed tick loop
     tick N
-      1. Intent      = Resolve(input, state N-1)
-      2. Authority   = Arbitrate(Intent, state N-1)
-      3. Kernel.Step(state N-1, contact snapshot N-1) -> state N
-      4. MotionQuery = BuildMotionQuery(state N, trajectory, support N)
-      5. Animation   = Search / Advance / Evaluate(MotionQuery) -> raw pose N + report N
-      6. Reconcile   = Coupling(MotionQuery, report N, ledger) -> height request + pose adjustment
-      7. Pose.Apply  = GroundRebase + FootLock -> final pose N
-      8. Latch       = report N served at tick N+1
-      9. Snapshot    = shape/contact snapshot N
+      1. Intent        = Resolve(input, state N-1)
+      2. StateIntent   = ResolveSteering(Intent, view/control, state N-1)
+      3. Authority     = Arbitrate(StateIntent, state N-1)
+      4. Kernel.Step(state N-1, contact snapshot N-1) -> state N
+      5. MotionQuery   = BuildMotionQuery(state N, trajectory, support N)
+      6. Animation     = Search / Advance / Evaluate(MotionQuery) -> raw pose N + report N
+      7. Reconcile     = Coupling(MotionQuery, report N, ledger) -> height request + pose adjustment
+      8. Pose.Apply    = GroundRebase + FootLock -> final pose N
+      9. Latch         = report N served at tick N+1
+     10. Snapshot      = shape/contact snapshot N
   render interpolation final pose N-1 / N
 ~~~
 

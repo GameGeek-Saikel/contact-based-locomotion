@@ -198,7 +198,7 @@ Build\cbl.bat -Task gate            # clang-cl 严格告警门禁
 Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 基准
 ~~~
 
-融合位移门禁：`CBLDemoContactProbe`（平地，门控 + 滑移）、`CBLDemoContactProbeCourse`（课程地形）、`CBLDemoFusedDirectionProbe`（`--direction-probe`：逐方向滑移、姿态抖动与播放率对齐）、`CBLDemoFusedQuickStopProbe`（`--quick-stop-probe`：反向输入的急停制动，制动段保持 Walk）、`CBLDemoDirectionPredictionProbe`（WASD 换向直线预测、转视角圆弧预测）、`CBLDemoInputBufferProbe`（WA→S 松键噪声、土狼时间、A→D 直切）、`CBLDemoJitterProbe`（快速 A/D 来回不得产生位移、保持 Walk、不退回 0.2×）、`CBLDemoFusedStartProbe`（Idle→Walk 当帧选中、种植脚 <1.2 m/s）、`CBLDemoFusedOppositeProbe`（键盘对按与快速反向保持 Walk/连续层）与 `CBLDemoFusedStopProbe`（松键及时回 Idle、不掉 0.2×、不产生姿态跳变）。套件、验收矩阵与实测：[Docs/Testing.md](Docs/Testing.md)。
+融合位移门禁：`CBLDemoContactProbe`（平地，门控 + 滑移）、`CBLDemoContactProbeCourse`（课程地形）、`CBLDemoFusedDirectionProbe`（`--direction-probe`：逐方向滑移、姿态抖动与播放率对齐）、`CBLDemoFusedQuickStopProbe`（`--quick-stop-probe`：反向输入的急停制动，制动段保持 Walk）、`CBLDemoDirectionPredictionProbe`（WASD 换向直线预测、转视角圆弧预测）、`CBLDemoPredictionTrackProbe`（预测的 0.2–1.2 s 路径必须等于实际位移）、`CBLDemoFusedCameraTurnProbe`（Lean 快速转向不降速、支撑脚横向速度与滑移）、`CBLDemoInputBufferProbe`（WA→S 松键噪声、土狼时间、A→D 直切）、`CBLDemoJitterProbe`（快速 A/D 来回不得产生位移、保持 Walk、不退回 0.2×）、`CBLDemoFusedStartProbe`（Idle→Walk 当帧选中、种植脚 <1.2 m/s）、`CBLDemoFusedOppositeProbe`（键盘对按与快速反向保持 Walk/连续层）与 `CBLDemoFusedStopProbe`（松键及时回 Idle、不掉 0.2×、不产生姿态跳变）。套件、验收矩阵与实测：[Docs/Testing.md](Docs/Testing.md)。
 
 ## 许可
 

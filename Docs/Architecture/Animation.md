@@ -74,7 +74,7 @@ C_env = Σ_j log_barrier(distance(ellipse_j, obstacle))
 | 过渡顺序 | Inertialization 位于 PoseHistory 之前；PoseHistory 记录最终姿势 |
 | 过渡结束 | 指数衰减到可忽略后结束；不做固定时长硬 Reset（转身残余经手臂杠杆仍可能可见） |
 | 大角度换向 | 连续方向层目标差 ≥ `SnapAngleRadians`（Lab 90°）时直接切目标方向并起一次短 inertialization（`SnapBlendDurationSeconds` 0.18 s），不再按角速度扫过中间 8 向；45° 相邻方向仍走 Catmull-Rom 连续混合 |
-| 移动转向（Turn-in-Place） | 相机转向的角速度需求超过腿部横向牵引（`a_turn·lead/v`）时，宿主先按 `a_turn·lead/ω` 收速度，再把 `Jog_Fwd_LeanL/R` 按同一归一化相位混进当前 8 向姿态（权重 0–1、0.08 s 响应）；只用 WASD 换向不触发 |
+| 移动转向（Turn-in-Place） | 奔跑相机转向**不降速**：控制帧/身体/方向层按 `RunCameraTurnRateRadPerSec`（2.5 rad/s）拧向视角，速度按身体朝向同步旋转（Lean 前导），`Jog_Fwd_LeanL/R` 按同一归一化相位混进 8 向姿态（权重 0–1、0.08 s 响应），承重脚由显示层 pivot 按住；键位换向仍用 `min(TurnDirectionTractionMps2/v, v/r_min)`。只用 WASD 换向不触发 |
 | montage | Coupled 模式接管；事件窗口内锁定 locomotion 选择 |
 | 回退 | 候选为空或资源为空时保持当前片段 |
 
@@ -120,7 +120,8 @@ sample clip / MM frame
 | 显示层接地 | `FootGrounding` | 宿主探针回调 | 逐点支撑探测、显示根重基、逐脚竖直 IK、坡面脚掌与台阶净空 |
 
 宿主每 tick 只给出“希望锚定的脚 + 该脚当前世界参考点”，锚点/权重/IK 都在原语里。pivot 与
-副脚只差配置：pivot `MaxWeight=1.0`、`RefreshSeconds=0.40`；副脚 `MaxWeight=0.75`、不重锚。
+副脚只差配置：站立 pivot `MaxWeight=1.0`、`RefreshSeconds=0.40`；移动相机转向的支撑脚 pivot
+`MaxWeight=0.90`、落地当 tick 就锚（奔跑支撑相 5–7 tick）；副脚 `MaxWeight=0.75`、不重锚。
 
 锚点带断裂判据（`BreakDistance`）：锚点与动画脚的距离超过阈值时释放，并把渐出槽贴到
 当前脚位，避免“脚粘在地板上、释放时整条腿弹回”；渐出完成前不重锚同一只脚。副脚锚定
