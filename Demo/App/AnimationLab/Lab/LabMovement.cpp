@@ -1271,8 +1271,16 @@ namespace Cbl::Demo::AnimationLab
                                               (InOutState.GaitTarget > InOutState.GaitSpeed)};
                 // 保持段内请求速度为 0：只制动、不推新方向，否则新方向的推进会在
                 // 同一 tick 把制动冲量反冲掉。保持段结束后按新 wish 请求接触力。
-                const float requestSpeed{braking ? 0.0F
-                                                 : (sprintAccelerating ? InOutState.GaitTarget : InOutState.GaitSpeed)};
+                float requestSpeed{braking ? 0.0F
+                                           : (sprintAccelerating ? InOutState.GaitTarget : InOutState.GaitSpeed)};
+                // 减速时请求速度直接用**目标速度**，不用加速包络：请求速度就是支撑相的
+                // 表面速度（跑步机），包络从旧速度往目标插值时高于身体，接触会把身体
+                // 往前“拉”（该减速反而加速）。表面停在目标速度上，相对滑移始终为正，
+                // 摩擦单调制动；到达目标后过渡结束，回到正常步态包络。
+                if (InOutState.GaitTransition && !braking)
+                {
+                    requestSpeed = targetSpeed;
+                }
                 request.DesiredVelocity = intentDirection * (requestSpeed * wishMagnitude);
             }
             else

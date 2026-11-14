@@ -292,7 +292,7 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--input-buffer-probe` | 输入缓冲：WA→S 的松键噪声（W 过渡）、全松土狼时间、A→D 的直接换向与方向层直切 |
 | `--jitter-probe` | 快速 A/D 来回：腿来不及发力时身体不应有净位移；连按必须保持 Walk、Idle 0、制动段播放率线性降到 0、无单 tick 跳变；走稳后快速反向的动量应被制动吃掉；奔跑 A/D 连按的滑行上界 2.6 m（第一次 W→A 是保留 Jog 的 90° 切向，不再先刹成 Walk）；另覆盖平地无碰撞清 Blocked、真实碰撞 0.10 s 才置 Blocked，以及 2.0 m/s 不切 Idle、0.10 m/s 才切 Idle |
 | `--enter-probe` | Idle 起步：W / W+A / W+D 播 Enter（蓄力期间身体位移 <0.10 m、片段从首 tick 推进、蓄力结束那一帧才起步、Enter 末帧不滞留、Loop 交接无停帧）；A / D / S 没有 authored Enter，当帧进 8 向循环 |
-| `--key-brake-probe` | 只用移动键换向：走路 A→D 峰值减速度 ≥0.85 g、W→S ≥0.90 g，奔跑 W→S ≥1.20 g 并在 60 tick 内停住；切向 W→A 不得带着旧动量横滑；驱动脚滑移有上限；另含奔跑转行走（松 Shift，12–110 tick 回到步行档）与奔跑转停止（松键，12–140 tick 停住），所有场景单 tick 速度跳变 <30 m/s² |
+| `--key-brake-probe` | 只用移动键换向：走路 A→D 峰值减速度 ≥0.85 g、W→S ≥0.90 g，奔跑 W→S ≥1.20 g 并在 60 tick 内停住；切向 W→A 不得带着旧动量横滑；驱动脚滑移有上限；另含奔跑转行走（松 Shift，12–110 tick 回到步行档）、起步途中松 Shift（run_walk_early：减速段速度不得高于释放瞬间 +0.05 m/s）与奔跑转停止（松键，12–140 tick 停住），所有场景单 tick 速度跳变 <30 m/s² |
 | `--camera-turn-probe` | 按住方向转视角（4/10 rad/s）：身体-速度稳态夹角 ≤0.51 rad、驱动脚世界滑移 P95 ≤1.30 m/s、Lean 权重 ≥0.20、速度保持在刹速下限以上 |
 | `--brake-foot-probe` | 制动收尾（奔跑停步/相机转向、走路停步、A→D）：显示姿态关节加速度不得明显高于运行时动画、单帧姿态步长 <0.22 m、种植脚速度 <1.40 m/s、副脚锚点拉伸有界 |
 | `--side-drive-probe` | 侧移奔跑的发力对齐：Idle 起步、不同停止相位的再起跑、以及 A↔D 反向之后，推进 tick 必须 ≥98% 落在主发力脚（左移左腿、右移右腿）的支撑相，双支撑时主发力脚的载荷份额 ≥90% |

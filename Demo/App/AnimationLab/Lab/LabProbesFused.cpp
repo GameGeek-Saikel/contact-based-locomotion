@@ -550,8 +550,10 @@ namespace Cbl::Demo::AnimationLab
             float MaximumSlipMps;
             /** true = 只松开 Shift（保留 FirstKey）：奔跑转行走。 */
             bool ReleaseSprint{false};
+            /** 冲刺加速的 tick 数；默认在巡航速度后再测制动。 */
+            std::uint32_t SprintTicks{150U};
         };
-        constexpr std::array<Scenario, 6> Scenarios{{
+        constexpr std::array<Scenario, 7> Scenarios{{
             {"walk_ws", SDL_SCANCODE_W, SDL_SCANCODE_S, false, true, 0.90F, 3.0F, false},
             {"run_ws", SDL_SCANCODE_W, SDL_SCANCODE_S, true, true, 1.20F, 10.0F, false},
             {"walk_ad", SDL_SCANCODE_A, SDL_SCANCODE_D, false, false, 0.85F, 3.0F, false},
@@ -560,6 +562,9 @@ namespace Cbl::Demo::AnimationLab
             // “转行走一帧刹死、继续跑却要缓冲”的双标准。
             {"run_walk", SDL_SCANCODE_W, SDL_SCANCODE_W, true, false, 0.00F, 10.0F, true},
             {"run_stop", SDL_SCANCODE_W, SDL_SCANCODE_UNKNOWN, true, false, 0.00F, 10.0F, false},
+            // 起步途中松 Shift：身体还在 Walk→Jog 的加速斜坡上（约 2.5 m/s），
+            // 此时切减速不能出现“速度反向增加”或单帧跳变。
+            {"run_walk_early", SDL_SCANCODE_W, SDL_SCANCODE_W, true, false, 0.00F, 10.0F, true, 18U},
         }};
 
         const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
@@ -573,7 +578,10 @@ namespace Cbl::Demo::AnimationLab
             camera.SetTarget({0.0F, 1.0F, 0.0F});
             std::array<bool, SDL_SCANCODE_COUNT> keys{};
             keys[scenario.FirstKey] = true;
-            keys[SDL_SCANCODE_LSHIFT] = scenario.Sprint;
+            // 起步途中松 Shift 的场景（SprintTicks < 150）先步行稳定，再按 Shift
+            // 加速到中途；其余场景一开始就按住 Shift（起跑蓄力不参与制动读数）。
+            const bool earlySprint{scenario.Sprint && (scenario.SprintTicks < 150U)};
+            keys[SDL_SCANCODE_LSHIFT] = scenario.Sprint && !earlySprint;
             if (scenario.Sprint)
             {
                 // 先步行稳定再按 Shift：起跑蓄力不参与制动读数。
@@ -583,7 +591,7 @@ namespace Cbl::Demo::AnimationLab
                         InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
                 }
                 keys[SDL_SCANCODE_LSHIFT] = true;
-                for (std::uint32_t tick{0U}; tick < 150U; ++tick)
+                for (std::uint32_t tick{0U}; tick < scenario.SprintTicks; ++tick)
                 {
                     TickLab(
                         InOutApp, InOutApp.Scene.GetCollision(), camera, keys.data(), ProbeDeltaSeconds, moveConfig);
@@ -621,6 +629,8 @@ namespace Cbl::Demo::AnimationLab
             float peakAccelerationSpeed{0.0F};
             float peakOpposingDeceleration{0.0F};
             float minimumSpeed{1.0e9F};
+            /** 减速段沿旧方向的最大速度：用来抓“该减速反而加速”（表面速度高于身体）。 */
+            float maximumForwardSpeed{-1.0e9F};
             float maximumVelocityAngle{0.0F};
             float maximumLeanWeight{0.0F};
             std::uint32_t stopTick{0xFFFFFFFFU};
@@ -651,7 +661,8 @@ namespace Cbl::Demo::AnimationLab
                 // 一定是某处直接写了速度：打印本 tick 的控制器状态定位。
                 if (InOutApp.Settings.TraceMm &&
                     ((scenario.Name == std::string{"run_wa"}) || (scenario.Name == std::string{"run_ws"}) ||
-                     (scenario.Name == std::string{"run_walk"}) || (scenario.Name == std::string{"run_stop"})) &&
+                     (scenario.Name == std::string{"run_walk"}) || (scenario.Name == std::string{"run_stop"}) ||
+                     (scenario.Name == std::string{"run_walk_early"})) &&
                     (tick < 60U) && ((tick % 2U) == 0U))
                 {
                     const Math::Vec3 request{
@@ -730,6 +741,7 @@ namespace Cbl::Demo::AnimationLab
                 {
                     zeroTick = tick + 1U;
                 }
+                maximumForwardSpeed = std::max(maximumForwardSpeed, forwardComponent);
                 maximumLeanWeight = std::max(maximumLeanWeight, InOutApp.MotionReport.TurnInPlaceWeight);
                 if ((stopTick == 0xFFFFFFFFU) && (forwardComponent < 0.10F))
                 {
@@ -778,12 +790,16 @@ namespace Cbl::Demo::AnimationLab
             const Math::Vec3 forward{std::sin(entryYaw), 0.0F, std::cos(entryYaw)};
             const Math::Vec3 lateral{-std::cos(entryYaw), 0.0F, std::sin(entryYaw)};
             const float peakG{peakOpposingDeceleration / GravityMps2};
+            const bool earlyRelease{std::string{scenario.Name} == std::string{"run_walk_early"}};
             const bool brakeOk{peakG >= scenario.RequiredG};
             // 反向场景必须真的停住再退；切向换向只要求"没有带着旧动量横滑"。
             const bool quickStopOk{scenario.Reversal ? (stopTick <= 60U) : true};
             // velAngle 只作诊断：键位换向时身体朝向本来就不变（8 向步态），
             // 速度方向与朝向的夹角到 90–180° 是预期行为，不能当滑步判据。
             const bool noSkateOk{reverseWhileFastTicks <= 4U};
+            // 起步途中松 Shift：表面速度直接停在目标速度上，速度必须单调下降，
+            // 不能出现“请求包络还在旧速度上方、接触把身体往前拉”的加速段。
+            const bool earlyReleaseOk{!earlyRelease || (maximumForwardSpeed <= (entrySpeed + 0.05F))};
             const bool footOk{maximumDriveFootSlip < scenario.MaximumSlipMps};
             // 只用移动键换向时身体偏航速率≈0，Turn-in-Place 的 Lean 不能被触发：
             // 方向变化由 8 向步态覆盖；Lean 只属于相机转向。
@@ -794,11 +810,14 @@ namespace Cbl::Demo::AnimationLab
             constexpr float MaximumSingleTickAccelerationMps2{30.0F};
             const bool jerkOk{peakAcceleration < MaximumSingleTickAccelerationMps2};
             // 奔跑转行走 / 奔跑转停止：必须走完整的接触制动缓冲（≥0.2 s），不能一帧刹死。
-            const bool transitionOk{(walkTick >= 12U) && (walkTick <= 110U)};
+            // 起步途中松 Shift 的入口速度只有 ~2.5 m/s，回到步行档的窗口相应更短。
+            const bool transitionOk{earlyRelease ? ((walkTick >= 1U) && (walkTick <= 60U))
+                                                 : ((walkTick >= 12U) && (walkTick <= 110U))};
             const bool stopOk{(zeroTick >= 12U) && (zeroTick <= 140U)};
             const bool passOk{scenario.ReleaseSprint ? transitionOk
                                                      : ((scenario.SecondKey == SDL_SCANCODE_UNKNOWN) ? stopOk : true)};
-            const bool scenarioOk{brakeOk && quickStopOk && noSkateOk && footOk && leanOk && jerkOk && passOk};
+            const bool scenarioOk{brakeOk && quickStopOk && noSkateOk && footOk && leanOk && jerkOk && passOk &&
+                                  earlyReleaseOk};
             ok = ok && scenarioOk;
             std::printf("KEYBRAKE scene=%s entry=%.2f peakG=%.2f peak=%.2f@t%u(v%.2f) minSpeed=%.2f stop=%d "
                         "walk=%d zero=%d reverseFast=%u velAngle=%.2f lean=%.2f slip=%.2f drift=%.2f/%.2f %s\n",
