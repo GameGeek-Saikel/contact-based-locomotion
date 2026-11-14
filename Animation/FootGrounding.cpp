@@ -354,6 +354,7 @@ namespace Cbl::Anim
         if (teleported)
         {
             InOutState.RootOffset = 0.0F;
+            InOutState.RootVelocity = 0.0F;
             for (GroundingFootState& state : InOutState.Feet)
             {
                 state = GroundingFootState{};
@@ -646,14 +647,40 @@ namespace Cbl::Anim
         // 向下重基**立刻**生效：它抵消的是胶囊跨上一级台阶的单帧瞬移，慢慢沉下去只会
         // 让角色被弹起来再慢慢落回。向上重基要慢（1.6 m/s）：那是重心随另一只脚离地
         // 抬升，快了就是整个人往上弹。
+        // 向下的瞬移补偿只在**胶囊真的跳了一级**（capsuleSnap，>5 cm）时立刻生效；
+        // 其余向下的修正（姿态里脚略高于支撑面）走和向上一样的低通/限速。旧实现所有
+        // 向下修正都瞬移，后向步态的脚高抖动被写进显示根，整具姿态一帧沉 3–5 cm
+        // （--direction-probe 的 S/SA 显示姿态加速度 282–290，关掉接地只有 101）。
         float nextRoot{rootTarget};
-        if (rootTarget > InOutState.RootOffset)
+        const bool instantRoot{rootTarget <= InOutState.RootOffset && capsuleSnap};
+        if (!instantRoot)
         {
             const float rootAlpha{SmoothAlpha(delta, InConfig.RootHalfLife)};
             nextRoot = InOutState.RootOffset + ((rootTarget - InOutState.RootOffset) * rootAlpha);
-            nextRoot = std::min(nextRoot, InOutState.RootOffset + (InConfig.RootRiseRateMps * delta));
+            if (rootTarget > InOutState.RootOffset)
+            {
+                nextRoot = std::min(nextRoot, InOutState.RootOffset + (InConfig.RootRiseRateMps * delta));
+            }
+            else
+            {
+                nextRoot = std::max(nextRoot, InOutState.RootOffset - (InConfig.RootRiseRateMps * delta));
+            }
         }
         nextRoot = std::clamp(nextRoot, -std::max(0.0F, InConfig.MaxRootLower), 0.0F);
+        // 加速度限幅：换脚/接触闩锁切换时根目标是阶跃，只限速度会让根逐帧在 ±1.6 m/s
+        // 之间翻（显示根两帧速度反号，加速度约 2×1.6/dt）。给速度本身加上限，根
+        // 的换脚过渡变成连续加减速；胶囊跳级的瞬移路径不受限（那是同帧补偿）。
+        {
+            const float previousVelocity{InOutState.RootVelocity};
+            const float desiredVelocity{(delta > 1.0e-5F) ? ((nextRoot - InOutState.RootOffset) / delta) : 0.0F};
+            const float maxDeltaV{std::max(0.0F, InConfig.RootAccelerationMps2) * delta};
+            const float clampedVelocity{
+                instantRoot ? desiredVelocity
+                            : std::clamp(desiredVelocity, previousVelocity - maxDeltaV, previousVelocity + maxDeltaV)};
+            nextRoot = InOutState.RootOffset + (clampedVelocity * delta);
+            nextRoot = std::clamp(nextRoot, -std::max(0.0F, InConfig.MaxRootLower), 0.0F);
+            InOutState.RootVelocity = (delta > 1.0e-5F) ? ((nextRoot - InOutState.RootOffset) / delta) : 0.0F;
+        }
         if ((rootTarget == 0.0F) && (std::fabs(nextRoot) < 0.0005F))
         {
             nextRoot = 0.0F;
@@ -749,7 +776,6 @@ namespace Cbl::Anim
             // 必须同帧反向补偿，否则会先插进踏面/悬空，再由限速慢慢追回来。
             const float rateStep{std::max(0.0F, InConfig.MaxLiftRateMps) * delta};
             const float bodyDelta{capsuleDelta + (nextRoot - previousRoot)};
-            const float teleportStep{std::fabs(capsuleDelta) + std::fabs(nextRoot - previousRoot)};
             float nextLift{0.0F};
             if ((bodyDelta > 0.02F) && (stance || (targetLift <= 0.10F)))
             {
@@ -774,6 +800,31 @@ namespace Cbl::Anim
             Vec3 targetModel{FootSolePoint(InOutPose, foot)};
             if (std::fabs(nextLift) > 0.001F)
             {
+                // 软腿长上限：腿接近伸直时（后向步态的支撑相）IK 目标会撞上
+                // MaxReachScale 的硬夹紧，目标在两帧间从“夹紧点”跳回“原位”，
+                // 表现为 ~100 m/s² 的踝/膝抽动。按剩余腿长余量把抬脚量平滑缩到 0，
+                // 夹紧点前后连续，IK 不再触底。
+                const float l1{Length(InOutPose.JointPosition(foot.Knee) - InOutPose.JointPosition(foot.Hip))};
+                const float l2{Length(InOutPose.JointPosition(foot.Ankle) - InOutPose.JointPosition(foot.Knee))};
+                if ((l1 > 1.0e-4F) && (l2 > 1.0e-4F))
+                {
+                    const Vec3 ankleModel{InOutPose.JointPosition(foot.Ankle)};
+                    const Vec3 hipModel{InOutPose.JointPosition(foot.Hip)};
+                    const float reachNow{Length(ankleModel - hipModel)};
+                    const float reachTarget{Length(ankleModel + Vec3{0.0F, nextLift, 0.0F} - hipModel)};
+                    const float reachLimit{(l1 + l2) * 0.995F};
+                    if ((reachTarget > reachLimit) && (reachTarget > (reachNow + 1.0e-5F)))
+                    {
+                        const float headroom{
+                            std::clamp((reachLimit - reachNow) / (reachTarget - reachNow), 0.0F, 1.0F)};
+                        nextLift *= headroom;
+                        footState.Lift = nextLift;
+                        if (headroom < 0.999F)
+                        {
+                            flags[footIndex] |= ToMask(GroundingFlag::IkClamped);
+                        }
+                    }
+                }
                 targetModel.Y += nextLift;
                 FootLockConfig ikConfig{};
                 ikConfig.MaxReachScale = 0.995F;
@@ -796,7 +847,10 @@ namespace Cbl::Anim
                 const FootMeasure post{measureFoot(InOutPose, footIndex)};
                 if (clampedFirst && post.HasSurface && (post.RestShift > skin + InConfig.PenetrationTolerance))
                 {
-                    const float extra{std::min(std::min(post.RestShift, std::max(rateStep, teleportStep)),
+                    // 第二次抬升只按胶囊的真实跨级放大，**不**按显示根自己的平滑移动：
+                    // 根每帧 <=2.7 cm 的低通会让这里每帧补 2.7 cm，IK 被腿长夹紧时
+                    // 后向步态的踝就一帧一跳（~110 m/s²）。
+                    const float extra{std::min(std::min(post.RestShift, std::max(rateStep, std::fabs(capsuleDelta))),
                                                std::max(0.0F, InConfig.MaxFootLift - footState.Lift))};
                     if (extra > 0.001F)
                     {

@@ -1036,6 +1036,7 @@ namespace Cbl::Demo::AnimationLab
                     {
                         PrepareSprintDatabaseForRootMotion(database);
                     }
+                    NormalizeLocomotionPhase(database);
                     if (!InOutApp.MotionRuntime.Initialize(std::move(database),
                                                            MakeMotionConfig(InOutApp, InOptions.DiagonalClips)))
                     {

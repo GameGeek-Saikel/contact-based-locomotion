@@ -110,7 +110,7 @@ namespace Cbl::Anim
         float MaxFootLift{0.24F};
         /** 单脚向下沉的上限：根重基之后仍够不到的少量悬空才向下修。 */
         float MaxFootLower{0.04F};
-        /** 抬脚/落脚速度上限，约 0.05 m/tick。 */
+        /** 抬脚速度上限，约 0.05 m/tick（穿透/台阶要快）。 */
         float MaxLiftRateMps{3.0F};
         /** 抬脚量低通半衰期。 */
         float LiftHalfLife{0.04F};
@@ -119,6 +119,8 @@ namespace Cbl::Anim
         /** 显示根重基低通半衰期与向上升速；向下直接生效（抵消胶囊跨级），回升要慢。 */
         float RootHalfLife{0.02F};
         float RootRiseRateMps{1.6F};
+        /** 显示根重基的竖直加速度上限，m/s²；换脚时根目标的阶跃被摊成连续过渡。 */
+        float RootAccelerationMps2{20.0F};
         /** 根重基死区：小于它的重基不写姿态。 */
         float RootTolerance{0.005F};
         /**
@@ -223,6 +225,14 @@ namespace Cbl::Anim
         std::array<GroundingFootState, MaxFeet> Feet{};
         /** 显示根竖直偏移；由接触脚里最低的那只驱动，向下直接生效、向上慢回升。 */
         float RootOffset{0.0F};
+        /**
+         * @brief 显示根重基的竖直速度（m/s），用于加速度限幅。
+         *
+         * 根目标是多只接触脚里**最低**的那个需求；换脚/接触闩锁切换时目标会阶跃，
+         * 只限速度会让根在两帧间 ±1.6 m/s 来回翻（显示姿态 209 m/s²，关节 0）。
+         * 给速度再加一条加速度上限，根的换脚过渡变成连续的加减速。
+         */
+        float RootVelocity{0.0F};
         /** 上一 tick 的胶囊位置；用来识别移动壳的跨级瞬移与传送。 */
         Vec3 PreviousPosition{};
         bool HasPositionSample{false};

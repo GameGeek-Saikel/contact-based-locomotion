@@ -122,6 +122,15 @@ namespace Cbl::Demo::AnimationLab
      */
     void PrepareSprintDatabaseForRootMotion(Anim::MotionDatabase& InOutDatabase) noexcept;
 
+    /**
+     * @brief 把八向运动循环的落脚步相位对齐到片段起点（原地循环按帧循环旋转）。
+     *
+     * 运行时的 8 向混合按同一归一化相位采样所有方向片段；片段的落脚步不同步时，
+     * 混合姿态里的脚位会错开（UAL 的后退 Jog 比前进晚 ~0.32 周期）。旋转发生在
+     * DB 构建后、运行时初始化前，采样/主片段帧/根增量都随之自洽。
+     */
+    void NormalizeLocomotionPhase(Anim::MotionDatabase& InOutDatabase) noexcept;
+
     /** 从动画集与数据库解析 Run/Jog/Sprint 片段、时长和速度；加载后调用一次。 */
     void ResolveSprintProfile(LabApp& InOutApp) noexcept;
 

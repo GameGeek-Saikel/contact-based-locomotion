@@ -199,7 +199,7 @@ W+A 与 W+D 的 Lean 方向分别取状态意图差角的符号（+1/−1），�
 
 前后/左右：`StepMovement` 不再把速度方向按 2.5 rad/s 旋转（满速 W→S 会扫半径 0.48 m 的半圆），而是直接向 wish 向量加减速。反向输入先进入零请求保持段（走路 0.10 s、奔跑 0.30 s），保持段内**请求速度为 0**、查询速度仍跟新 wish（动画提前转过去）；保持段结束后接触脚用 μ·N 先刹旧动量再推新方向；W→A/D 直接侧移。**保持段按动量续期**：奔跑 5.5 m/s 时固定的 0.30 s 只够刹掉约 2 m/s，保持段一结束新方向推进就与旧动量对消，剩下的动量在 Jog 腾空相里只能靠惯性滑（实测 3.5 m）。现在只要速度仍 >1.5 m/s 且旧速度与新 wish 夹角 >120°，保持段逐 tick 续期到速度进入步行档。保持段内临时播 Walk 以获得接触脚（支撑相占空比 55–70%，Jog 只有 12–14%），并在保持段首个 tick 取消过渡、立即搜索。身体保持朝控制帧，动画按相对方向切 Fwd/Bwd/L/R，方向过渡固定 1×。纯 S 时宿主把候选锁到 `Walk/Jog | Loop | Backward` 并排除 `Bwd_L/Bwd_R`，搜索直接选 cardinal Bwd，避免先过渡到斜向再二次切 Bwd。`--fore-aft-probe` 实测 W→S：body 漂移 0.000 rad、横向 0.00 m、后退 1.79 m、`Walk_Bwd_Loop`，过渡播放率 1.000、接触脚反向发力=1；W→A：body 漂移 0.000 rad、左移 1.64 m、`Walk_L_Loop`。
 
-连续方向混合：`RuntimeConfig::LocomotionBlend` / `RunLocomotionBlend`（`LocomotionBlendConfig`）可在 Walk 或 Run/Jog 状态下用 8 个方向循环做无级混合。配置由宿主在数据库构建后填入 8 个 `ClipIndices` 和对应局部方向；运行时用当前 Walk 片段的归一化相位采样全部 8 段，按 `MotionQuery.Velocity`（或轨迹第一采样）相对 `Yaw` 的局部角度取相邻两段，并用**4 个相邻片段的周期性 Catmull-Rom** 插值。段两端的切线都由 `(next - previous) / 2` 给出，因此 45° 锚点处位置与速度都连续（C1），360° 换向没有接缝；两段线性会在锚点折角，smoothstep 端点斜率为 0 会“停一下”，正是键盘 WA→W→WD 卡顿的两个来源。混合方向以 `MaxDirectionRateRadPerSec` 跟随输入；运行时默认 3 rad/s，方向差超过 15° 的部分按 `DirectionRateGain` 加速，封顶 `MaxDirectionRateLimitRadPerSec`。Lab 覆盖为 4.5 rad/s、gain 0、封顶 10 rad/s，让方向层紧跟加速度限速后的速度方向，同时把键盘换向的关节步长压在 0.12 m 内（实测最大方向夹角 0.185 rad、步长 0.071 m），而不是在速度方向之后再串一个慢低通。速度过零（W↔S、A↔D 反向）时保留上一混合方向，不再重置/交给搜索，主片段保持 Walk；Lab 的 A/D、W/S 对按还以最后按下的键为准。大角度跳变不再开 inertialization；Inertialization 只负责 Idle/Walk/停步/转向这些状态切换。当前片段只保留状态、脚相与根 delta 主参考。连续 Walk 时跳过 Walk→Walk 搜索，停步/转向查询仍照常；脚锁在连续层激活时跳过（当前实现只锁主片段，和混合脚不一致）。Lab 默认 `EnableDiagonalClips=true`，搜索主片段可以是原生对角；8 个原生片段由 `--native-8-probe` 验证（8/8 命中）。`--no-diagonal` 回退 4 cardinal 搜索，`--no-continuous` 回退纯原生 8 向。`--continuous-probe`（24 个 15° 角度 + WD→WA 90° + W→S 135°）实测方向误差 0.003、Walk/混合占比 1.000、关节步长 0.122 m（换向帧的播放率放大，纯动画子集门禁 0.13 m），作为 CTest；`--keyboard-8way-probe` 覆盖 W→WA→W→WD，要求连续层全程激活、无过渡重开、方向夹角 < 0.22 rad；`AnimationRuntime.ContinuousDirectionBlendIsC1AtAnchors` 用非均匀标记值直接验证 45° 锚点平移与旋转的左右导数连续且非零。
+连续方向混合：`RuntimeConfig::LocomotionBlend` / `RunLocomotionBlend`（`LocomotionBlendConfig`）可在 Walk 或 Run/Jog 状态下用 8 个方向循环做无级混合。配置由宿主在数据库构建后填入 8 个 `ClipIndices` 和对应局部方向；**八向片段的落脚步相位由宿主在 DB 构建后归一化**（`NormalizeLocomotionPhase`：按第一只脚的支撑相起点对原地循环做帧的循环旋转）。UAL 的 Walk 八向片段本来就同步（落脚步都在相位 0），但 Jog 的后退三条比前进晚 ~0.32 周期——不归一化时同一个归一化相位下混合姿态的脚位错开 1/3 周期（实测单帧关节步长 0.11 m、反向制动让步幅权威拿到错位脚速）。归一化后侧移冲刺的驱动脚滑移均值 0.61 → 0.28 m/s、峰值 2.38 → 1.21 m/s，`--key-brake`/`--side-drive`/`--enter` 全部保持通过。旋转只作用于 `RootMotionPolicy::InPlace` 的循环，避免根位移片段在循环接缝跳变；运行时用当前 Walk 片段的归一化相位采样全部 8 段，按 `MotionQuery.Velocity`（或轨迹第一采样）相对 `Yaw` 的局部角度取相邻两段，并用**4 个相邻片段的周期性 Catmull-Rom** 插值。段两端的切线都由 `(next - previous) / 2` 给出，因此 45° 锚点处位置与速度都连续（C1），360° 换向没有接缝；两段线性会在锚点折角，smoothstep 端点斜率为 0 会“停一下”，正是键盘 WA→W→WD 卡顿的两个来源。混合方向以 `MaxDirectionRateRadPerSec` 跟随输入；运行时默认 3 rad/s，方向差超过 15° 的部分按 `DirectionRateGain` 加速，封顶 `MaxDirectionRateLimitRadPerSec`。Lab 覆盖为 4.5 rad/s、gain 0、封顶 10 rad/s，让方向层紧跟加速度限速后的速度方向，同时把键盘换向的关节步长压在 0.12 m 内（实测最大方向夹角 0.185 rad、步长 0.071 m），而不是在速度方向之后再串一个慢低通。速度过零（W↔S、A↔D 反向）时保留上一混合方向，不再重置/交给搜索，主片段保持 Walk；Lab 的 A/D、W/S 对按还以最后按下的键为准。大角度跳变不再开 inertialization；Inertialization 只负责 Idle/Walk/停步/转向这些状态切换。当前片段只保留状态、脚相与根 delta 主参考。连续 Walk 时跳过 Walk→Walk 搜索，停步/转向查询仍照常；脚锁在连续层激活时跳过（当前实现只锁主片段，和混合脚不一致）。Lab 默认 `EnableDiagonalClips=true`，搜索主片段可以是原生对角；8 个原生片段由 `--native-8-probe` 验证（8/8 命中）。`--no-diagonal` 回退 4 cardinal 搜索，`--no-continuous` 回退纯原生 8 向。`--continuous-probe`（24 个 15° 角度 + WD→WA 90° + W→S 135°）实测方向误差 0.003、Walk/混合占比 1.000、关节步长 0.122 m（换向帧的播放率放大，纯动画子集门禁 0.13 m），作为 CTest；`--keyboard-8way-probe` 覆盖 W→WA→W→WD，要求连续层全程激活、无过渡重开、方向夹角 < 0.22 rad；`AnimationRuntime.ContinuousDirectionBlendIsC1AtAnchors` 用非均匀标记值直接验证 45° 锚点平移与旋转的左右导数连续且非零。
 
 起步：Idle 阶段 10 Hz 搜索也可能正在进行 Idle→Idle 帧切换（`BlendActive=true`），按 W 后搜索被 `!BlendActive` 挡住，角色先加速、动画还停在 Idle。Lab 在移动输入的上升沿 `CancelTransition()` 并立即搜索，起步 Idle→Walk 过渡固定 180 ms。实测 Walk 在按下后的第 0 tick 选中，选中前位移 0.001–0.002 m（旧逻辑 0.13 m）；剩余 0.18 s 的偏移衰减把脚带到新相位，起步种植脚速度约 0.88–0.92 m/s。`--start-probe` 门禁：walkTick ≤ 2、preWalk < 0.05 m、种植脚 < 1.2 m/s、关节步长 < 0.10 m；融合档额外要求首次 Stance 前 `preStance < 0.02 m`、`AppliedAccelMps2 < 0.05`（`CBLDemoFusedStartProbe`）。
 
@@ -340,9 +340,18 @@ Animation Lab 在 `GetFinalPose()` 之后、写回 `AnimationPlayer` 之前，�
 4. 显示根取接触脚（以及静止跨级时的脚）里**最低**的那只向下重基（限幅 0.30 m），让最低
    脚够得着自己的支撑面，高脚由抬脚 IK 抬起。连续行走的参与窗口为 6 cm；同一层地面收紧
    到 1.5 cm，因为接触闩锁会保留刚离地的脚 0.08 s，否则每步起步会把根拽下 3–4 cm。向下
-   直接生效以抵消胶囊跨级，向上按 1.6 m/s 回升；胶囊/显示根本 tick 有竖向瞬移时，支撑脚
-   的小修正同帧生效，脚原地不动。
-5. 逐脚把整只脚送到支撑面 + 6 mm，抬脚/落脚共用 3 m/s 限速，IK 被腿长夹紧时补抬一次；
+   只在胶囊真的跳了一级（竖向瞬移 >5 cm）时同帧生效，其余向下修正与向上一样走 RootHalfLife
+   低通 + 1.6 m/s 限速，再叠一条 RootAccelerationMps2（20 m/s²）的加速度上限：根目标是
+   多只接触脚里最低的需求，换脚/接触闩锁切换时它会阶跃，只限速度会让根逐帧在 ±1.6 m/s
+   之间翻（后向步态显示根 209 m/s²、关节 0）；加速度限幅后 S 173（S/SA 之间是此消彼长，
+   但根不再逐帧翻向）；旧实现所有向下修正都瞬移，后向步态的脚高抖动被写进显示根，整具
+   姿态一帧沉 3–5 cm（direction-probe 的 S/SA 显示姿态加速度 282–290 m/s²，关掉接地后只有
+   101；平滑后 S 209、SA 222、W 94）。胶囊/显示根本 tick 有竖向瞬移时，支撑脚的小修正
+   同帧生效，脚原地不动。
+5. 逐脚把整只脚送到支撑面 + 6 mm，抬脚/落脚共用 3 m/s 限速，IK 被腿长夹紧时补抬一次
+   （补抬量只按胶囊的真实跨级放大，不按显示根的低通移动）；接近腿长上限时按剩余余量把
+   抬脚量平滑缩到 0（软腿长上限，避免硬夹紧点在两帧间跳变）——后向步态 SA 的显示姿态
+   加速度从 222 降到 177 m/s²；
    摆动脚前方 0.22 m 有更高台阶时提前抬脚（用脚自己的支撑平面预测前方高度，坡面不会
    误触发），已经插进立面（>5 cm）的脚按正常限速抬出。
 6. 坡面**先转脚掌再判接触**：静止位移按当前脚掌姿态测量，脚掌不转到坡面时 32° 坡上会

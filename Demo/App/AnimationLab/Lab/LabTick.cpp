@@ -89,6 +89,75 @@ namespace Cbl::Demo::AnimationLab
         }
     }  // namespace
 
+    /**
+     * @brief 把八向运动循环的落脚步相位对齐到片段起点（0）。
+     *
+     * UAL 的 Walk 八向片段同步（落脚步都在 0），但 Jog 的后退变体比前进晚 ~0.32
+     * 周期。运行时按同一归一化相位采样 8 个方向，片段不同步时混合姿态里的脚落位置
+     * 错开 1/3 周期——单帧关节步长可达 0.11 m，反向制动还会让步幅权威拿到错位脚速
+     * （实测滑移 8.7 m/s）。在 DB 构建后对循环做一次**帧的循环旋转**，把片段本身
+     * 的相位对齐；运行时的采样、主片段帧、根增量都随之自洽。
+     *
+     * 只处理原地循环（@c RootMotionPolicy::InPlace）：根位移片段旋转会在循环接缝
+     * 处让根位置跳变。
+     */
+    void NormalizeLocomotionPhase(Anim::MotionDatabase& InOutDatabase) noexcept
+    {
+        std::size_t rotated{0U};
+        for (Anim::ClipInfo& clip : InOutDatabase.Clips)
+        {
+            const bool locomotionLoop{Anim::HasTag(clip.Tags, Anim::ClipTag::Loop) &&
+                                      (Anim::HasTag(clip.Tags, Anim::ClipTag::Walk) ||
+                                       Anim::HasTag(clip.Tags, Anim::ClipTag::Jog) ||
+                                       Anim::HasTag(clip.Tags, Anim::ClipTag::Run))};
+            if (!locomotionLoop || (clip.RootPolicy != Anim::RootMotionPolicy::InPlace) || (clip.FrameCount < 4U) ||
+                (clip.FrameCount > InOutDatabase.Frames.size()))
+            {
+                continue;
+            }
+            // 第一只脚的落脚步（Support 起点）就是该片段的步态相位 0。
+            std::uint32_t footfall{0U};
+            bool previousSupport{false};
+            bool found{false};
+            for (std::uint32_t local{0U}; local < clip.FrameCount; ++local)
+            {
+                const Anim::MotionFrame* frame{InOutDatabase.GetFrame(clip.FirstFrame + local)};
+                if ((frame == nullptr) || (frame->FootCount == 0U))
+                {
+                    continue;
+                }
+                const bool support{frame->Feet[0U].Phase == Anim::FootPhase::Support};
+                if (support && !previousSupport)
+                {
+                    footfall = local;
+                    found = true;
+                    break;
+                }
+                previousSupport = support;
+            }
+            if (!found || (footfall == 0U))
+            {
+                continue;
+            }
+            const auto begin{InOutDatabase.Frames.begin() + static_cast<std::ptrdiff_t>(clip.FirstFrame)};
+            std::rotate(begin,
+                        begin + static_cast<std::ptrdiff_t>(footfall),
+                        begin + static_cast<std::ptrdiff_t>(clip.FrameCount));
+            const float frameRate{std::max(InOutDatabase.FrameRate, 1.0F)};
+            for (std::uint32_t local{0U}; local < clip.FrameCount; ++local)
+            {
+                Anim::MotionFrame& frame{InOutDatabase.Frames[clip.FirstFrame + local]};
+                frame.FrameIndex = local;
+                frame.Time = static_cast<float>(local) / frameRate;
+            }
+            ++rotated;
+        }
+        if (rotated > 0U)
+        {
+            std::printf("locomotion phase normalized: %zu clips rotated to footfall phase 0\n", rotated);
+        }
+    }
+
     [[nodiscard]] LabMoveConfig MakeMoveConfig(const LabApp& InApp) noexcept
     {
         LabMoveConfig config{};

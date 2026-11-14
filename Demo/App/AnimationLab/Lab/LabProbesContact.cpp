@@ -411,6 +411,8 @@ namespace Cbl::Demo::AnimationLab
             std::uint32_t ContactPointSamples{0U};
             float MaxJointStepMeters{0.0F};
             float MaxDisplayJointAccelerationMps2{0.0F};
+            std::uint32_t MaxDisplayAccelerationJoint{0U};
+            std::uint32_t MaxDisplayAccelerationTick{0U};
             float MaxPlantedFootSpeedMps{0.0F};
             std::uint32_t ClipSwitches{0U};
             std::uint32_t Transitions{0U};
@@ -833,7 +835,7 @@ namespace Cbl::Demo::AnimationLab
             ok = ok && directionPass;
             std::printf("DIRECTION dir=%s clip=%s dist=%.2f speed=%.2f dirDeg=%.0f slide=%.3f/%.3f/%.3f(%u) "
                         "plantDrift=%.3f/%.3f(%u) bodyStep=%.3f/%.3f range=%.2f-%.2f "
-                        "jointStep=%.3f displayAccel=%.1f planted=%.2f slip=%.3f alarms=%u align=%.2f ts=%.2f "
+                        "jointStep=%.3f displayAccel=%.1f@j%u planted=%.2f slip=%.3f alarms=%u align=%.2f ts=%.2f "
                         "blendStep=%.3f/%.3f switches=%u trans=%u clamp=%u ok=%u\n",
                         direction.Name,
                         (selected < database.Clips.size()) ? database.Clips[selected].Name.c_str() : "?",
@@ -853,6 +855,7 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(stats.BodySpeedMaxMps),
                         static_cast<double>(stats.MaxJointStepMeters),
                         static_cast<double>(stats.MaxDisplayJointAccelerationMps2),
+                        stats.MaxDisplayAccelerationJoint,
                         static_cast<double>(stats.MaxPlantedFootSpeedMps),
                         static_cast<double>(stats.DistanceSlipRatio),
                         stats.SlipAlarmWindows,

@@ -1108,7 +1108,13 @@ namespace Cbl::Demo::AnimationLab
             if ((contactCount >= 2U) && (contactWeight > 1.0e-4F))
             {
                 const Math::Vec3 contactVelocity{contactSum / contactWeight};
-                requested = glm::mix(requested, contactVelocity, 0.5F);
+                // 侧移：支撑相占空比高、两只脚几乎一直在地面上，输入目标只给方向、
+                // 不保证鞋底在世界里静止；把支撑脚反速的权重从 0.5 提到 0.75，身体
+                // 更跟实际步幅，种植脚的净漂移（--direction-probe 的 plantDrift）下降
+                // （A 0.236→0.172 m）。权重 1.0 实测反而在换脚帧把身体拉偏（速度掉到
+                // 0.48），所以保留 0.25 的输入目标。前向/对角仍 0.5。
+                const float contactBlend{sideLocomotion ? 0.75F : 0.5F};
+                requested = glm::mix(requested, contactVelocity, contactBlend);
             }
         }
         // 过渡状态：Run/Jog 非侧移已由支撑脚接触状态反推请求速度（movement-state
