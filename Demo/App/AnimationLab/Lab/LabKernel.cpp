@@ -1125,9 +1125,13 @@ namespace Cbl::Demo::AnimationLab
         // 停步阶段永远进不了 Idle。
         // 收油减速的 Walk 按身体速度重定时：支撑脚速度 ≈ 身体速度，不能再当步幅
         // 权威（否则身体被“自己当前的脚速”锁住，减速变慢）。让位给输入请求。
+        // 急停保持段（Intent.Braking / BrakeWalk）的契约是“请求 0、只制动”：步幅
+        // 权威接管后会把 0 覆盖成支撑脚后扫速度（正向推进），这就是切向制动段
+        // “腿还在跑、身体刹不住”的来源。保持段只走 μ/被动摩擦。
         const bool runStrideAuthority{!sideLocomotion && runGait && InOutApp.Movement.HasMoveInput &&
                                       (InOutApp.Movement.Sprint.Phase != LabSprintPhase::Enter) &&
-                                      !InOutApp.Movement.GaitTransition};
+                                      !InOutApp.Movement.GaitTransition && !InOutApp.Movement.Intent.Braking &&
+                                      !InOutApp.Movement.Sprint.BrakeWalk};
         kernel.StrideFootCount = 0U;
         for (const LabFootContact& foot : kernel.Feet)
         {

@@ -297,7 +297,18 @@ namespace Cbl::Demo::AnimationLab
          * 等于身体位移（“刹车快速踱两步”）；上限 3.2× 受单帧关节步长门禁约束。
          */
         const bool transitionGait{InApp.Movement.GaitTransition && (actualSpeed > 0.20F)};
-        if (transitionGait)
+        /**
+         * @brief 切向急停（90°–135° 切向，非掉头）：Jog 按身体速度重定时。
+         *
+         * 保持段请求为 0（只制动），但动画若仍按 1× 播 Jog，腿以 5.5 m/s 迈步而身体
+         * 在减速——支撑脚被拖着滑，直到速度掉到 2 m/s 左右才“看起来刹住”。这里让
+         * 播放率跟身体速度（1→0.2×）：腿随身体一起收住，支撑脚与地面同速，观感是
+         * 刹车而不是继续跑。掉头（BrakeWalk）仍走 brakeGait 的 4× 路径。
+         */
+        // 只覆盖奔跑档（>2.0 m/s）的切向急停：走路反向/急停的播放规则由 brakeGait
+        // 与 1× 过渡负责，不能被这里的重定时改写。
+        const bool cutBrake{InApp.Movement.Intent.Braking && !InApp.Movement.Sprint.BrakeWalk && (actualSpeed > 2.00F)};
+        if (transitionGait || cutBrake)
         {
             playbackSpeed = actualSpeed;
         }
@@ -427,7 +438,7 @@ namespace Cbl::Demo::AnimationLab
                 float authoredScale{1.0F};
                 const std::uint32_t selected{InApp.MotionReport.SelectedClip};
                 const Anim::MotionDatabase& database{InApp.MotionRuntime.GetDatabase()};
-                if (!brakeGait && !transitionGait && (InApp.Movement.GaitTarget > 0.20F) &&
+                if (!brakeGait && !transitionGait && !cutBrake && (InApp.Movement.GaitTarget > 0.20F) &&
                     (selected < database.Clips.size()))
                 {
                     const float primaryAuthored{database.Clips[selected].AuthoredSpeedMps};
@@ -461,7 +472,7 @@ namespace Cbl::Demo::AnimationLab
             // 往后扫，看起来就是“腿没刹、人在滑”。这里交给距离匹配按实际速度
             // 收放；转完、速度回来后又回到 authored 1×。
             const bool turnBraking{InApp.Movement.TurnBrakeSeconds > 0.0F};
-            if ((InApp.Movement.WalkOneX || runClip || sprintActive || sprint.Intent) && !transitionGait)
+            if ((InApp.Movement.WalkOneX || runClip || sprintActive || sprint.Intent) && !transitionGait && !cutBrake)
             {
                 OutQuery.PlaybackRateOverride = turnBraking ? 0.0F : 1.0F;
                 OutQuery.TimeScale = 1.0F;
@@ -487,7 +498,7 @@ namespace Cbl::Demo::AnimationLab
             // 反向/大角度换向的第一个 tick 还没产生 TransitionActive，但 BrakeHold
             // 已经建立；同样按 1× 过渡，避免旧主片段比率抢先加速一帧。
             const bool reversing{InApp.Movement.Intent.Braking && InApp.Movement.HasMoveInput};
-            if ((clipChanged || transitioning || reversing) && !turnBraking && !transitionGait)
+            if ((clipChanged || transitioning || reversing) && !turnBraking && !transitionGait && !cutBrake)
             {
                 OutQuery.PlaybackRateOverride = 1.0F;
                 OutQuery.TimeScale = 1.0F;

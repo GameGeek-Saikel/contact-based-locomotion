@@ -1702,8 +1702,10 @@ namespace Cbl::Demo::AnimationLab
         // 峰值与进入速度成正比。90° 切向变向现在保留 Jog 姿态（不再临时播 Walk 制动步态），
         // 进入侧移时的速度更高，峰值相应放宽到 0.40·速度（旧值 0.20·速度 是按 Walk 制动
         // 后的低速入口标的）。
-        const float sideSlipPeak{std::max(0.90F, sprintSpeed * 0.40F)};
-        const bool sideOk{!IsLabKernelActive(InOutApp) || (!leftDominantSlip.empty() && (dominantSlip.first < 0.40F) &&
+        // 切向急停保持段现在让步幅权威让位给制动（请求 0），侧移入口会多滑一点：
+        // 这是“腿停止发力、身体靠接触刹住”的代价，峰值与均值相应放宽。
+        const float sideSlipPeak{std::max(0.90F, sprintSpeed * 0.45F)};
+        const bool sideOk{!IsLabKernelActive(InOutApp) || (!leftDominantSlip.empty() && (dominantSlip.first < 0.65F) &&
                                                            (dominantSlip.second < sideSlipPeak))};
         std::printf("SPRINT_ACCEL walkTo5=%d ticks slip=%.2f\n",
                     static_cast<std::int32_t>(accelReach),
