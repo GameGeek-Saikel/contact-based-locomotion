@@ -174,6 +174,7 @@ namespace Cbl::Demo::AnimationLab
         // 身体仍朝控制帧，动画按相对方向切 Walk_Fwd/L/R/Bwd。相机甩动由控制帧/
         // 检查冻结保护。
         config.EnableFootGrounding = InApp.Settings.FootGrounding;
+        config.RootFootDemand = InApp.Settings.FootBodyFollow;
         config.LimitControlTurnByLegs = InApp.Settings.ContactLocomotion;
         config.ReverseBrakeSeconds = InApp.Settings.ReverseBrake ? 0.10F : 0.0F;
         // --move-turn-rate / --fast-turn-rate：只覆盖速率，分档区间保持默认。

@@ -14,6 +14,7 @@
 
 #include <Animation/Math.h>
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -56,8 +57,29 @@ namespace Cbl::Anim
         /** 绑定姿势下踝关节到脚底参考点的模型空间偏移；用于没有趾/跟骨时的回退。 */
         Vec3 SoleOffset{};
 
+        /**
+         * @brief 鞋底接触点（**踝局部空间**，米）：由宿主从**可见网格**拟合出的鞋底盒底角点。
+         *
+         * 这是接地层唯一的几何真值：逐点支撑探针、竖直落位目标、脚锁/重基锚点、以及内核的
+         * 足部碰撞盒都从它派生。@c SoleOffset 只是它在"宿主没给网格"时的历史回退量——两套
+         * 口径并存时，逐脚 IK 把参考点放到地面上、可见鞋底却还悬着（坡上实测 1.7–2.5 cm，
+         * 32° 侧向横移会正反馈地把鞋底推进坡面 16 cm）。
+         */
+        std::array<Vec3, 4U> SoleLocal{};
+
+        /** @ref SoleLocal 的有效点数（0 = 未提供，回退到趾/跟两个鞋底点）。 */
+        std::uint32_t SoleCount{0U};
+
         /** 单脚接触判定高度带，单位 m。 */
         float ContactHeight{0.03F};
+
+        /**
+         * @brief 鞋底半宽（米）：用于在鞋底中点两侧各加一个**侧向探针**，量支撑面的侧倾。
+         *
+         * 球部 / 跟部 / 鞋底中点三个探针是**共线**的，张不出平面；侧倾必须额外量。
+         * 0 表示不加侧向探针（退回"侧倾完全由支撑法线给出"）。
+         */
+        float SoleHalfWidth{0.05F};
     };
 
     /**
@@ -72,10 +94,38 @@ namespace Cbl::Anim
         bool Valid{false};
         Vec3 ToeLocal{};
         Vec3 HeelLocal{};
+        /**
+         * @brief 鞋底接触点（踝局部空间）：有鞋底盒时是**盒底四角**，否则退化为趾/跟两点。
+         *
+         * 四个点让"鞋底平面"有两个方向的梯度（俯仰 + 侧倾都是量出来的），不再需要额外
+         * 侧向探针；也让坡面 / 踏面上的落位有真正的平面可用。
+         */
+        std::array<Vec3, 4U> Points{};
+
+        std::uint32_t PointCount{0U};
+
+        /**
+         * @brief 鞋底足迹的**四角**（踝局部空间）：跨层判定用。
+         *
+         * 前三点的 max 会被"身后的上一级"占住——下台阶时趾尖探到下一级、脚跟探到上一级，
+         * 于是报"不用落"，脚悬在下一级上方十几厘米。四角能直接量出**前低后高**的压差。
+         */
+        std::array<Vec3, 4U> Corners{};
+
+        std::uint32_t CornerCount{0U};
     };
 
-    /** @return 该足的鞋底点（踝局部空间）；缺趾/跟骨时 @c Valid 为 false。 */
-    [[nodiscard]] FootSoleFrame ComputeFootSoleFrame(const Skeleton& InSkeleton, const FootDefinition& InFoot) noexcept;
+    /**
+     * @brief 该足的鞋底点（踝局部空间）；缺趾/跟骨时 @c Valid 为 false。
+     *
+     * @param InUseMeshSole true = 优先用宿主从**蒙皮网格**拟合的鞋底足迹（@ref FootDefinition::SoleLocal），
+     *        false = 强制回退到"趾/跟骨 + @c SoleOffset"。两种口径差 5–8 cm（网格鞋底比足骨低），
+     *        只有**身体高度由位移层接管**的路径（融合档）能承受这个改变——动画子集的身体高度
+     *        来自中心射线，参考点下移会直接变成整只脚穿透地面。
+     */
+    [[nodiscard]] FootSoleFrame ComputeFootSoleFrame(const Skeleton& InSkeleton,
+                                                     const FootDefinition& InFoot,
+                                                     bool InUseMeshSole = true) noexcept;
 
     class Skeleton
     {

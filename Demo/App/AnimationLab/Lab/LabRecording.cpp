@@ -180,6 +180,61 @@ namespace Cbl::Demo::AnimationLab
                      stats.BackwardWithForwardInput,
                      stats.BlendFrames);
         std::fprintf(file, "max_body_view_deg=%.1f\n", static_cast<double>(stats.MaxBodyViewRadians * 57.2957795F));
+        // 脚与地面：支撑相残差（p50/p90/max）与世界脚位单帧跳变。这两个数就是"脚是否浮空、
+        // 是否被硬吸附"的直接读数，和 --fused-terrain-probe 的 soleGap/liftStep 同口径。
+        if (stats.StanceGapSamples > 0U)
+        {
+            std::uint32_t total{0U};
+            for (const std::uint32_t count : stats.StanceGapBuckets)
+            {
+                total += count;
+            }
+            std::uint32_t running{0U};
+            // 用 sentinel 而不是 0：0 号桶本身是合法取值（残差 < 1 cm），拿 0 当"未设置"
+            // 会让 p50 永远报成 1 cm（实测侧向横移的支撑脚其实在 0 号桶）。
+            constexpr std::uint32_t Unset{0xFFFFFFFFU};
+            std::uint32_t p50Bucket{Unset};
+            std::uint32_t p90Bucket{Unset};
+            for (std::uint32_t bucket{0U}; bucket < stats.StanceGapBuckets.size(); ++bucket)
+            {
+                running += stats.StanceGapBuckets[bucket];
+                if ((p50Bucket == Unset) && ((running * 2U) >= total))
+                {
+                    p50Bucket = bucket;
+                }
+                if ((p90Bucket == Unset) && ((running * 10U) >= (total * 9U)))
+                {
+                    p90Bucket = bucket;
+                }
+            }
+            if (p50Bucket == Unset)
+            {
+                p50Bucket = 0U;
+            }
+            if (p90Bucket == Unset)
+            {
+                p90Bucket = 0U;
+            }
+            std::fprintf(file,
+                         "foot_stance_gap_m: samples=%u p50=%.2f p90=%.2f max=%.3f@t%u/f%u\n",
+                         stats.StanceGapSamples,
+                         static_cast<double>(p50Bucket) * 0.01,
+                         static_cast<double>(p90Bucket) * 0.01,
+                         static_cast<double>(stats.StanceGapMaxMeters),
+                         stats.StanceGapMaxTick,
+                         stats.StanceGapMaxFoot);
+        }
+        std::fprintf(file,
+                     "foot_touch_gap_m: samples=%u max=%.3f@t%u (lowest contact point, not sole centre)\n",
+                     stats.TouchdownSamples,
+                     static_cast<double>(stats.TouchdownGapMaxMeters),
+                     stats.TouchdownGapMaxTick);
+        std::fprintf(file,
+                     "foot_world_step: max=%.3f@t%u/f%u jumps=%u (threshold 0.04 m/tick)\n",
+                     static_cast<double>(stats.FootWorldStepMaxMeters),
+                     stats.FootWorldStepMaxTick,
+                     stats.FootWorldStepMaxFoot,
+                     stats.FootWorldStepJumpFrames);
         std::fprintf(file, "clip_counts:\n");
         for (const auto& entry : stats.ClipCounts)
         {
@@ -227,6 +282,67 @@ namespace Cbl::Demo::AnimationLab
 
         // 摘要按 tick 增量更新；WriteRecordingSummary 不再遍历整个 Samples。
         LabRecordingStats& stats{InOutRecorder.Stats};
+        {
+            // 脚与地面：支撑相残差进分桶，世界脚位单帧变化记峰值。量的是**显示姿态**（玩家
+            // 真正看到的脚），与 --fused-terrain-probe 的 soleGap/liftStep 同口径。
+            const FootGroundingDebug& ground{InApp.GroundingDebug};
+            for (std::uint32_t foot{0U}; (foot < ground.FootCount) && (foot < Anim::MaxFeet); ++foot)
+            {
+                if (ground.Phase[foot] == FootGroundingPhase::Stance)
+                {
+                    const float gap{std::max(0.0F, ground.Clearance[foot])};
+                    const std::uint32_t bucket{
+                        std::min<std::uint32_t>(static_cast<std::uint32_t>(gap * 100.0F),
+                                                static_cast<std::uint32_t>(stats.StanceGapBuckets.size() - 1U))};
+                    ++stats.StanceGapBuckets[bucket];
+                    ++stats.StanceGapSamples;
+                    if (gap > stats.StanceGapMaxMeters)
+                    {
+                        stats.StanceGapMaxMeters = gap;
+                        stats.StanceGapMaxTick = static_cast<std::uint32_t>(InOutRecorder.Samples.size());
+                        stats.StanceGapMaxFoot = foot;
+                    }
+                }
+                // 落地那一帧的接触点间隙：这是"脚是不是踩在地面上"的直接量（按最低接触点，
+                // 不是鞋底中点——下楼梯是趾先着地，中点天然高出十几厘米）。
+                if (stats.PreviousSoleValid[foot] && !stats.PreviousStance[foot] &&
+                    (static_cast<std::uint32_t>(ground.Phase[foot]) == 1U))
+                {
+                    const float gap{ground.TouchdownGapMeters[foot]};
+                    if (gap > stats.TouchdownGapMaxMeters)
+                    {
+                        stats.TouchdownGapMaxMeters = gap;
+                        stats.TouchdownGapMaxTick = static_cast<std::uint32_t>(InOutRecorder.Samples.size());
+                    }
+                    ++stats.TouchdownSamples;
+                }
+                // 只在**连续两帧都是支撑相**时统计，并且量**三维**位移：只量竖直会把落地
+                // 那一帧的落脚速度当成滑移，也看不见横向滑移（实测三维是竖直的 4 倍）。
+                if (stats.PreviousSoleValid[foot] && stats.PreviousStance[foot] &&
+                    (static_cast<std::uint32_t>(ground.Phase[foot]) == 1U))
+                {
+                    const float stepX{static_cast<float>(ground.SoleWorld[foot].X) - stats.PreviousSoleX[foot]};
+                    const float stepY{static_cast<float>(ground.SoleWorld[foot].Y) - stats.PreviousSoleY[foot]};
+                    const float stepZ{static_cast<float>(ground.SoleWorld[foot].Z) - stats.PreviousSoleZ[foot]};
+                    const float step{std::sqrt((stepX * stepX) + (stepY * stepY) + (stepZ * stepZ))};
+                    if (step > stats.FootWorldStepMaxMeters)
+                    {
+                        stats.FootWorldStepMaxMeters = step;
+                        stats.FootWorldStepMaxTick = static_cast<std::uint32_t>(InOutRecorder.Samples.size());
+                        stats.FootWorldStepMaxFoot = foot;
+                    }
+                    if (step > 0.04F)
+                    {
+                        ++stats.FootWorldStepJumpFrames;
+                    }
+                }
+                stats.PreviousSoleX[foot] = static_cast<float>(ground.SoleWorld[foot].X);
+                stats.PreviousSoleY[foot] = static_cast<float>(ground.SoleWorld[foot].Y);
+                stats.PreviousSoleZ[foot] = static_cast<float>(ground.SoleWorld[foot].Z);
+                stats.PreviousStance[foot] = (static_cast<std::uint32_t>(ground.Phase[foot]) == 1U);
+                stats.PreviousSoleValid[foot] = true;
+            }
+        }
         const char* clipName{ClipNameAt(InApp, sample.Clip)};
         bool counted{false};
         for (auto& entry : stats.ClipCounts)
@@ -660,13 +776,15 @@ namespace Cbl::Demo::AnimationLab
                             static_cast<double>(InOutApp.MotionReport.TransitionWeight));
                 for (std::uint32_t foot{0U}; foot < ground.FootCount; ++foot)
                 {
-                    std::printf(" | f%u ph%u clr%+.3f lift%+.3f rest%+.3f p%.2f flags=%u",
+                    std::printf(" | f%u ph%u clr%+.3f lift%+.3f rest%+.3f p%.2f sole=%.3f surf=%.3f flags=%u",
                                 foot,
                                 static_cast<unsigned>(ground.Phase[foot]),
                                 static_cast<double>(ground.Clearance[foot]),
                                 static_cast<double>(ground.Lift[foot]),
                                 static_cast<double>(ground.RestShift[foot]),
                                 static_cast<double>(ground.PitchWeight[foot]),
+                                static_cast<double>(ground.SoleWorld[foot].Y),
+                                static_cast<double>(ground.SurfaceHeight[foot]),
                                 ground.Flags[foot]);
                 }
                 std::printf("\n");

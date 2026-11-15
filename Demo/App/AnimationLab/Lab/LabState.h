@@ -84,6 +84,8 @@ namespace Cbl::Demo::AnimationLab
         bool Inertialization{true};
         /** 宿主侧保守脚部修正；平地无穿透时不做任何 IK。 */
         bool FootGrounding{true};
+        /** 身体高度按脚部需求跟随（下台阶预判下探）；`--no-foot-body-follow` 关闭。 */
+        bool FootBodyFollow{true};
         /**
          * @brief 是否由 CBL 内核接管位移。
          *
@@ -181,6 +183,8 @@ namespace Cbl::Demo::AnimationLab
         bool Continuous{true};
         bool CostProbe{false};
         bool AutoWalk{false};
+        /** `--auto-strafe`：按住 A 自动侧移（横移上/下坡的 A/B 与截图用）。 */
+        bool AutoStrafe{false};
         /** 可视化自动演示：按住 W+Shift 展示奔跑生命周期（内部沿用 sprint 命名）。 */
         bool AutoSprint{false};
         /** 可视化自动演示：按住 W 并以固定角速度转相机，用来看移动转向的手感。 */
@@ -211,6 +215,8 @@ namespace Cbl::Demo::AnimationLab
         bool PredictionTrackProbe{false};
         /** 宿主侧保守脚部修正：穿透抬脚 + 坡面脚掌朝向；--no-foot-grounding 关闭。 */
         bool FootGrounding{true};
+        /** 身体高度按脚部需求跟随时序（下台阶预判下探）；--no-foot-body-follow 关闭。 */
+        bool FootBodyFollow{true};
         /** 融合位移层：默认开启；\c --mode animation 由分发层关掉。 */
         bool ContactLocomotion{true};
         /** \c --no-contact-gating：让所有接触（含未知支撑）承担推进，仅用于 A/B。 */
@@ -684,6 +690,8 @@ namespace Cbl::Demo::AnimationLab
         bool RootMotionDriven{false};
         /** 宿主侧保守脚部修正；默认开启，平地无穿透时不做任何 IK。 */
         bool EnableFootGrounding{true};
+        /** 身体高度按脚部需求跟随（脚部软吸附 + 下台阶预判）；A/B 开关。 */
+        bool RootFootDemand{true};
         /** 反向输入急停（A→D 等 >90° 换向先制动再加速）；探针可 A/B。 */
         bool ReverseBrake{true};
     };

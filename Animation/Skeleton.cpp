@@ -173,10 +173,70 @@ namespace Cbl::Anim
         return valid(InFoot.Hip) && valid(InFoot.Knee) && valid(InFoot.Ankle);
     }
 
-    FootSoleFrame ComputeFootSoleFrame(const Skeleton& InSkeleton, const FootDefinition& InFoot) noexcept
+    FootSoleFrame ComputeFootSoleFrame(const Skeleton& InSkeleton,
+                                       const FootDefinition& InFoot,
+                                       bool InUseMeshSole) noexcept
     {
         FootSoleFrame frame{};
-        if ((InFoot.Ankle < 0) || (InFoot.Toe < 0) || (InFoot.Heel < 0))
+        if (InFoot.Ankle < 0)
+        {
+            return frame;
+        }
+
+        // 宿主给了网格拟合的鞋底足迹：折算成**三点口径**（前缘中点 / 后缘中点 / 质心）。
+        //
+        // 三个点仍在同一鞋底平面上（角点对边中点共线），因此下游的三点落位、max 位移、
+        // 趾-跟连线判据都照旧工作；变的只是这层平面**由网格给出**，不再由"Idle 片段最低
+        // 足骨 + 常量偏移"标定——后者在坡上会与可见鞋底差 1.7–2.5 cm。
+        if (InUseMeshSole && (InFoot.SoleCount >= 4U))
+        {
+            const Vec3& corner0{InFoot.SoleLocal[0U]};
+            const Vec3& corner1{InFoot.SoleLocal[1U]};
+            const Vec3& corner2{InFoot.SoleLocal[2U]};
+            const Vec3& corner3{InFoot.SoleLocal[3U]};
+            // 三点接触集（前缘中点 / 后缘中点 / 质心）+ 四角（跨层判定用）。
+            //
+            // 注：把**四角**直接当接触集试过（配合四点最小二乘定脚掌朝向）。问题是测量发生在
+            // **俯仰对齐之前**：上坡时靠前的两个角在竖直方向上比后角高 halfLength·tanθ
+            // （32° 时 10 cm），"刚体上界"的 max 于是把整只脚抬 10 cm（实测 32° 直行
+            // soleGap 0.007 → 0.174）。通用解要求"先对齐、再测量"，那是重排而不是换集合。
+            frame.Corners[0U] = corner0;
+            frame.Corners[1U] = corner1;
+            frame.Corners[2U] = corner2;
+            frame.Corners[3U] = corner3;
+            frame.CornerCount = 4U;
+            // 三点接触集（前缘中点 / 后缘中点 / 质心）+ 四角（跨层判定用）。
+            //
+            // 四角直接当接触集试过三次（配四点平面、配宽对齐范围、配测量内平面拟合），
+            // 每次都是坡上过抬：四点平面与"刚体上界"要求**精确**对齐，而对齐权重是渐变
+            // 渲染出来的（残差 1–2°，0.32 m 跨度就是 7 cm）。三点（共线）对这个残差不敏感。
+            frame.Corners[0U] = corner0;
+            frame.Corners[1U] = corner1;
+            frame.Corners[2U] = corner2;
+            frame.Corners[3U] = corner3;
+            frame.CornerCount = 4U;
+            frame.Points[0U] = (corner0 + corner1) * 0.5F;
+            frame.Points[1U] = (corner2 + corner3) * 0.5F;
+            frame.Points[2U] = (corner0 + corner1 + corner2 + corner3) * 0.25F;
+            frame.PointCount = 3U;
+            frame.ToeLocal = frame.Points[0U];
+            frame.HeelLocal = frame.Points[1U];
+            frame.Valid = true;
+            return frame;
+        }
+        if (InUseMeshSole && (InFoot.SoleCount >= 3U))
+        {
+            frame.PointCount = std::min(InFoot.SoleCount, static_cast<std::uint32_t>(frame.Points.size()));
+            for (std::uint32_t index{0U}; index < frame.PointCount; ++index)
+            {
+                frame.Points[index] = InFoot.SoleLocal[index];
+            }
+            frame.ToeLocal = frame.Points[0U];
+            frame.HeelLocal = frame.Points[1U];
+            frame.Valid = true;
+            return frame;
+        }
+        if ((InFoot.Toe < 0) || (InFoot.Heel < 0))
         {
             return frame;
         }
@@ -191,6 +251,9 @@ namespace Cbl::Anim
             Rotate(inverseAnkle, Vec3{toeBind.Translation.X, soleY, toeBind.Translation.Z} - ankleBind.Translation);
         frame.HeelLocal =
             Rotate(inverseAnkle, Vec3{heelBind.Translation.X, soleY, heelBind.Translation.Z} - ankleBind.Translation);
+        frame.Points[0U] = frame.ToeLocal;
+        frame.Points[1U] = frame.HeelLocal;
+        frame.PointCount = 2U;
         frame.Valid = true;
         return frame;
     }

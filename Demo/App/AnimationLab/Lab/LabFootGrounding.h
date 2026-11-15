@@ -56,16 +56,24 @@ namespace Cbl::Demo::AnimationLab
         bool HasMoveInput{false};
 
         float DeltaSeconds{0.0F};
+
+        /** 身体脚下支撑面的法线（世界空间）；融合档由内核地面跟随给出。 */
+        Anim::Vec3 SupportNormal{0.0F, 1.0F, 0.0F};
+
+        bool HasSupportNormal{false};
     };
 
     /**
      * @brief 由移动配置换算出的动画层接地配置（探针窗口覆盖一级台阶）。
      *
-     * @param InRootFollowFeet 行走时显示根是否追最低的那只脚：身体高度由内核地面跟随**连续**
-     *        给出时（融合档）传 false；身体高度来自中心射线时（动画子集）传 true。
+     * @param InBodyOwnsHeight 身体竖向是否由位移层**逐 tick 精确**给出（融合档 = true、动画子集
+     *        = false）。两种模式都让显示根追最低的那只脚，但融合档只在**倾斜**支撑面上追：
+     *        坡面上前后脚的支撑面相差 跨距 × tanθ（32°、跨距 0.2 m 时 12 cm），直立的姿态里
+     *        后面的腿会够不到地，需要根微蹲几厘米把腿放回可达范围；平地与踏面（法线竖直）
+     *        追脚只会把连续曲线拽回锯齿。
      */
     [[nodiscard]] FootGroundingConfig MakeFootGroundingConfig(const LabMoveConfig& InMove,
-                                                              bool InRootFollowFeet = true) noexcept;
+                                                              bool InBodyOwnsHeight = false) noexcept;
 
     /**
      * @brief 对显示姿态做支撑面探测、显示根重基与逐脚竖直 IK。

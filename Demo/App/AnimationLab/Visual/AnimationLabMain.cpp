@@ -220,6 +220,7 @@ namespace Cbl::Demo::AnimationLab
                 "  --cam-distance M (orbit distance; default 5.5)\n"
                 "  --no-trajectory\n"
                 "  --no-foot-grounding\n"
+                "  --no-foot-body-follow (A/B: root absorbs capsule step jumps only; no foot-driven body descent)\n"
                 "  --contact / --no-contact (contact-driven kernel displacement; fused default on)\n"
                 "  --no-contact-gating / --no-material-friction (contact A/B)\n"
                 "  --slip-governor / --no-slip-governor (contact slip governor A/B; default off)\n"
@@ -412,6 +413,11 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.AutoSprint = true;
                     continue;
                 }
+                if (std::strcmp(argument, "--auto-strafe") == 0)
+                {
+                    OutOptions.AutoStrafe = true;
+                    continue;
+                }
                 if (std::strcmp(argument, "--auto-move-turn") == 0)
                 {
                     OutOptions.AutoMoveTurn = true;
@@ -529,6 +535,12 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--no-foot-grounding") == 0)
                 {
                     OutOptions.FootGrounding = false;
+                    continue;
+                }
+                if (std::strcmp(argument, "--no-foot-body-follow") == 0)
+                {
+                    // A/B：关掉"身体按脚部需求预判下探"，退回只吸收胶囊跳变的旧时序。
+                    OutOptions.FootBodyFollow = false;
                     continue;
                 }
                 if (std::strcmp(argument, "--foot-debug") == 0)
@@ -774,6 +786,14 @@ namespace Cbl::Demo::AnimationLab
                     float spawnZ{0.0F};
                     if (std::sscanf(value, "%f,%f", &spawnX, &spawnZ) != 2)
                     {
+                        // 也接受 "x z" 两个 token：cmd 会把逗号当参数分隔符，启动器虽然会把
+                        // 它们拼回去，但直接调 exe 的人会踩同一个坑。
+                        if (((index + 1) < argc) && (std::sscanf(value, "%f", &spawnX) == 1) &&
+                            (std::sscanf(argv[++index], "%f", &spawnZ) == 1))
+                        {
+                            OutOptions.Spawn = Math::Vec3{spawnX, 0.0F, spawnZ};
+                            continue;
+                        }
                         std::fprintf(stderr, "invalid --spawn (expected x,z): %s\n", value);
                         return false;
                     }
@@ -1252,6 +1272,7 @@ namespace Cbl::Demo
         settings.Inertialization =
             (options.ReplayPath != nullptr) ? replayHeader.Inertialization : !options.CrossfadeTransition;
         settings.FootGrounding = options.FootGrounding;
+        settings.FootBodyFollow = options.FootBodyFollow;
         settings.ContactLocomotion = options.ContactLocomotion;
         settings.ContactGating = options.ContactGating;
         settings.MaterialFriction = options.MaterialFriction;
@@ -1457,6 +1478,13 @@ namespace Cbl::Demo
         std::uint64_t previousCounter{SDL_GetPerformanceCounter()};
         std::array<bool, SDL_SCANCODE_COUNT> autoWalkKeys{};
         autoWalkKeys[SDL_SCANCODE_W] = true;
+        if (options.AutoStrafe)
+        {
+            // **纯横移**：只按 A/D，不按 W。身体朝向控制帧（侧对斜坡），位移沿坡向——
+            // 这是"侧着走上斜坡"的验收姿势（正对斜坡按 W 是另一条路径）。
+            autoWalkKeys[SDL_SCANCODE_W] = false;
+            autoWalkKeys[SDL_SCANCODE_A] = true;
+        }
         std::array<bool, SDL_SCANCODE_COUNT> autoSprintKeys{};
         autoSprintKeys[SDL_SCANCODE_W] = true;
         autoSprintKeys[SDL_SCANCODE_LSHIFT] = true;
@@ -1585,11 +1613,19 @@ namespace Cbl::Demo
                     ? autoMoveTurnKeys.data()
                     : (options.AutoTurn
                            ? autoTurnKeys.data()
-                           : (options.AutoSpin
-                                  ? autoSpinKeys.data()
-                                  : (options.AutoSprint
-                                         ? autoSprintKeys.data()
-                                         : (options.AutoWalk ? autoWalkKeys.data() : SDL_GetKeyboardState(nullptr)))))};
+                           : (options.AutoSpin ? autoSpinKeys.data()
+                                               : (options.AutoSprint ? autoSprintKeys.data()
+                                                                     : ((options.AutoWalk || options.AutoStrafe)
+                                                                            ? autoWalkKeys.data()
+                                                                            : SDL_GetKeyboardState(nullptr)))))};
+            if (options.AutoStrafe)
+            {
+                // "来回横着走"：每 240 tick（≈4 s）在 A 与 D 之间换向——换向太快（0.67 s）时
+                // 加减速吃掉了整段位移，角色原地踏步（实测 4.5 s 只走 0.25 m）。
+                const bool leftward{((app.Tick / 240U) % 2U) == 0U};
+                autoWalkKeys[SDL_SCANCODE_A] = leftward;
+                autoWalkKeys[SDL_SCANCODE_D] = !leftward;
+            }
             if (options.ReplayVisual || options.Hidden)
             {
                 // 回放与隐藏窗口按**帧**推进而不是按墙钟：每个渲染帧正好一个固定 tick，
@@ -1755,7 +1791,6 @@ namespace Cbl::Demo
                 app.CharacterModel.SetJointMatrices(app.JointMatrices);
                 app.CharacterModel.Render(model, viewProjection);
             }
-
             app.TrajectoryDraw.BeginFrame();
             app.TrajectoryDraw.SetDepthTestEnabled(false);
             if (options.DrawFootGrounding && app.MotionMatchingReady)

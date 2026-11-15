@@ -7,13 +7,22 @@
  * @brief 身体地面跟随（坡面 / 台阶）的端到端回归。
  *
  * 这一层是**位移**的正确性门禁，不是动画门禁：它锁的是"角色在坡上与台阶上到底走不走得动"。
- * 修复前的实测（`CBLDemo --headless --scene course --spawn 4,8.9 --trace-contact`）：
  *
- *   * 32° 坡：身体被胶囊底部球面沿法线抬起（切点比中线高 5.4 cm），重力再拉回，形成
- *     6–7 cm、约 8 Hz 的高度极限环；水平剩余量每 tick 被投影掉 sin²θ，400 tick 只走了 2.3 m
- *     （平地 7.0 m），支撑相 0%。
- *   * 0.18 m 楼梯：球面在踢面棱前 0.275 m 就接触，法线随挤入变陡；越过 45° 后连抬步判据都不成立，
- *     身体被挤在棱上沿踢面横向滑走（300 tick 原地不动、z 漂 0.6 m）。
+ * 口径（2026-11 起的模型）：身体竖向 = 实测支撑面，**逐 tick 精确落位**，不低通、不限速。
+ *   * 坡面：单 tick 坡升 = v·dt·tanθ，任何速度都直接贴；
+ *   * 踏面：一级 0.15–0.30 m，同帧落位；落差超出 ±@c ProbeUp 才算离地；
+ *   * 离地后按重力下落，落地那一帧按"一 tick 的下落量"对齐。
+ * 身体的竖向因此是地形的一个**精确分段函数**（坡面连续、踏面离散）；连续由动画层的显示根
+ * 吸收（见 `Test/Animation/FootGroundingTest.cpp` 与 `--fused-terrain-probe` 的可见高度）。
+ *
+ * 已经修掉的两个位移层缺陷（下面的用例是它们的回归）：
+ *
+ *   * 胶囊底部球面决定高度：32° 坡上球面切点比中线高 5.4 cm，"推开 → 重力拉回"形成
+ *     6–7 cm、约 8 Hz 的极限环；水平剩余量每 tick 被投影掉 sin²θ，400 tick 只走 2.3 m。
+ *     0.18 m 楼梯上球面在踢面棱前 0.275 m 就接触，身体被挤在棱上沿踢面横向滑走。
+ *   * 给**身体**加低通（旧 120 ms 跟随）：走路时坡升 1.1 cm/tick 落在直贴带内看不出问题，
+ *     冲刺时 32° 坡升 5.7 cm/tick 超出按走路标定的 4 cm 带宽 ⇒ 身体一路沉进坡面 0.25 m，
+ *     包含层再把可站立面判成陡坡、抬步判据把下一级踢面量成墙，身体上下抖 0.16 m。
  *
  * 用例用**包含层单胶囊 + 恒定水平速度**驱动：不含接触，因此不依赖牵引求解，只测位移层本身。
  */
@@ -26,6 +35,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include <Cbl/Tests/KernelAliases.h>
@@ -143,6 +153,40 @@ namespace Cbl::Tests
             EXPECT_TRUE(AddMeshTriangle(InOutWorld, mesh, a, c, d));
         }
 
+        /**
+         * @brief 追加一段**任意坡度**的斜面：从 `(InStartX, InStartZ)` 到 `(InEndX, InEndZ)`，沿 ±Z 展开。
+         *
+         * 与 @ref AddRamp 的区别是端点高度由调用方给出，因此可以拼出下坡与屋脊；三角形绕序按高度差的
+         * 符号选择，保证法线始终朝上（绕序反了面就变成"从下面顶"）。
+         */
+        void AddSlopeSegment(
+            ReferenceWorld& InOutWorld, double InStartX, double InStartZ, double InEndX, double InEndZ) noexcept
+        {
+            const auto ToRawX = [](double InMeters) noexcept
+            { return RawLength(static_cast<std::int64_t>(std::llround(InMeters * 1000.0)), 1000); };
+            const std::int64_t y0{-RawMeters(3)};
+            const std::int64_t y1{RawMeters(3)};
+            const KernelRaw3 a{ToRawX(InStartX), y0, ToRawX(InStartZ)};
+            const KernelRaw3 b{ToRawX(InEndX), y0, ToRawX(InEndZ)};
+            const KernelRaw3 c{ToRawX(InEndX), y1, ToRawX(InEndZ)};
+            const KernelRaw3 d{ToRawX(InStartX), y1, ToRawX(InStartZ)};
+            const std::uint32_t mesh{AddMesh(InOutWorld,
+                                             InOutWorld.BoxCount + 1U,
+                                             static_cast<std::uint16_t>(0),
+                                             static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable))};
+            ASSERT_LT(mesh, HostGeometry::MaxGeometryMeshes);
+            if (InEndZ >= InStartZ)
+            {
+                EXPECT_TRUE(AddMeshTriangle(InOutWorld, mesh, a, b, c));
+                EXPECT_TRUE(AddMeshTriangle(InOutWorld, mesh, a, c, d));
+            }
+            else
+            {
+                EXPECT_TRUE(AddMeshTriangle(InOutWorld, mesh, a, c, b));
+                EXPECT_TRUE(AddMeshTriangle(InOutWorld, mesh, a, d, c));
+            }
+        }
+
         /** @brief 一次脚本化直行的逐 tick 采样。 */
         struct WalkReport
         {
@@ -151,6 +195,7 @@ namespace Cbl::Tests
             std::array<std::uint8_t, 4096> Grounded{};
             std::uint32_t Count{0U};
             std::uint32_t GroundedTicks{0U};
+            double PeakHeight{std::numeric_limits<double>::lowest()};
             double MaxRisePerTick{0.0};
             double MaxDropPerTick{0.0};
             /** 沿 +X 的单 tick 位移里，低于 0.5 × 期望值的 tick 数（"卡住"）。 */
@@ -189,6 +234,7 @@ namespace Cbl::Tests
                 report.Height[report.Count] = height;
                 report.X[report.Count] = x;
                 report.Grounded[report.Count] = result.Ground.Grounded;
+                report.PeakHeight = std::max(report.PeakHeight, height);
                 if (result.Ground.Grounded != 0U)
                 {
                     ++report.GroundedTicks;
@@ -330,28 +376,32 @@ namespace Cbl::Tests
             const double level{std::floor(local) + 1.0};
             return (level < 1.0) ? 0.0 : (std::min(level, static_cast<double>(StepCount)) * RiseMeters);
         };
-        // 身体高度是**连续**的：踏面是离散的，带外低通把一级 0.18 m 摊成一段连续上升，身体因此
-        // 停在线性过渡上，也就是**略低于**它中心所在的那一级（"先埋后抬"里"埋"的那部分）。
-        // 脚由逐脚 IK 各自抬到支撑面，所以身体低一点不会让脚陷进去。
-        // 包络：下界 = 中心所在踏面 − 一级（埋的极限），上界 = 前缘所在踏面（正在跨向的那一级）。
+        // 身体高度是地形的**精确分段函数**：落在哪一级踏面上就停在哪一级，中间没有过渡高度。
+        // 探针是半径 2 cm 的球，踢面棱会被提前命中，因此比"中心越过踢面"早约一个探针半径升起来；
+        // 这个提前量是吸附的正常行为（脚也按同一个面落位），误差窗口取 5 cm。
         std::uint32_t offLevelTicks{0U};
+        double maxLevelError{0.0};
         for (std::uint32_t tick{0U}; tick < report.Count; ++tick)
         {
-            const double lower{ExpectedLevelHeight(report.X[tick])};
-            const double upper{std::max(lower, ExpectedLevelHeight(report.X[tick] + CapsuleRadiusMeters))};
-            const double height{report.Height[tick]};
-            if ((height < (lower - RiseMeters)) || (height > (upper + 0.05)))
+            // 探针是半径 2 cm 的球，身体会比中心越过踢面早约一个半径升起；因此允许它取
+            // "中心所在的那一级"或"前缘那一级"（只差一个探针半径的水平偏移）。
+            const double current{ExpectedLevelHeight(report.X[tick])};
+            const double ahead{ExpectedLevelHeight(report.X[tick] + 0.03)};
+            const double error{
+                std::min(std::fabs(report.Height[tick] - current), std::fabs(report.Height[tick] - ahead))};
+            maxLevelError = std::max(maxLevelError, error);
+            if (error > 0.05)
             {
                 ++offLevelTicks;
             }
         }
-        // 身体必须始终落在"中心所在踏面 − 一级 … 前缘所在踏面"这个包络里。
         EXPECT_LE(offLevelTicks, report.Count / 50U) << "台阶落脚高度";
-        // 连续性：身体竖向按低通摊开，单 tick 抬升必须是过渡量（一级的 1/3 以内），不能一整级瞬移。
-        EXPECT_LT(report.MaxRisePerTick, (RiseMeters / 3.0)) << "台阶抬升必须连续";
+        EXPECT_LE(maxLevelError, 0.05) << "身体高度必须等于脚下那一级踏面";
+        // 身体竖向**允许**一级一跳（一级 0.18 m/0.0167 s = 10.8 m/s）：连续性由动画层的显示根
+        // 吸收（--fused-terrain-probe 的 maxVis），位移层在这里只保证"不超过一级"。
+        EXPECT_LE(report.MaxRisePerTick, RiseMeters + 0.01) << "单 tick 抬升";
         // 顶端必须真的站上最后一级平台。
         EXPECT_NEAR(report.Height[report.Count - 1U], static_cast<double>(StepCount) * RiseMeters, 0.01);
-        EXPECT_LE(report.MaxRisePerTick, RiseMeters + 0.01) << "单 tick 抬升";
         EXPECT_GT(report.GroundedTicks, report.Count / 2U);
     }
 
@@ -371,8 +421,9 @@ namespace Cbl::Tests
         EXPECT_LT(report.Height[report.Count - 1U], 0.02);
     }
 
-    // 台沿：1.2 m 落差必须真的落下去（逐 tick 限速下降，不是一次瞬移），落地后继续站在地上。
-    TEST(HostBackend, GroundFollowFallsOffALedgeAtABoundedRate)
+    // 台沿：1.2 m 落差必须**真的落下去**（重力 + 逐 tick 位移），不是一次瞬移；落地后继续站在地上。
+    // 吸附只负责"一 tick 的下落量"以内的对齐，深过它的落差交给重力——否则走出台沿等于瞬移。
+    TEST(HostBackend, GroundFollowFallsOffALedgeUnderGravity)
     {
         constexpr std::int64_t PlatformTopRaw{RawLength(6, 5)};  // 1.2 m
         const DemoGroundRegion region{MakeFlatRegion()};
@@ -384,15 +435,199 @@ namespace Cbl::Tests
         boxes.push_back(platform);
         const ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U, boxes.data(), boxes.size())};
 
-        DemoHostCharacter character{MakeCharacter(MetersOf(PlatformTopRaw))};
+        // 站在台面上（x = 2.0），沿 +X 走出远边（x = 3.0）。
+        DemoHostCharacter character{MakeCharacter(MetersOf(PlatformTopRaw), 2.0)};
         const DemoHostCharacterConfig config{MakeConfig(true)};
         const WalkReport report{Walk(world, character, config, 1.0, 240U)};
 
-        // 下落的单 tick 位移受 MaxFollowSpeed（6 m/s）限制：每步 ≤ 0.10 m + 一个台阶的量。
-        EXPECT_LE(report.MaxDropPerTick, 0.10 + 0.02);
+        // 走出去之前必须**站在台面上**：吸附把身体放在 1.2 m，而不是掉到地面。
+        std::uint32_t platformTicks{0U};
+        for (std::uint32_t tick{0U}; tick < report.Count; ++tick)
+        {
+            if (report.X[tick] < 2.9)
+            {
+                EXPECT_NEAR(report.Height[tick], MetersOf(PlatformTopRaw), 0.02) << "tick " << tick;
+                ++platformTicks;
+            }
+        }
+        EXPECT_GT(platformTicks, 50U);
+
+        // 下落是多 tick 的自由落体：1.2 m 从静止落下要 0.50 s（30 tick），单 tick 位移受重力积分限制。
+        // 落地那一帧是对齐到面（位移 = 本 tick 下落量 + 剩余距离），因此上界取"末速 × dt + 吸附容差"。
+        EXPECT_LE(report.MaxDropPerTick, 0.11) << "单 tick 下落";
+        EXPECT_GE(report.MaxDropPerTick, 0.05) << "不能是瞬移下落（应当多 tick 落下）";
         // 最终落回地面并保持接地。
         EXPECT_NEAR(report.Height[report.Count - 1U], 0.0, 0.01);
         EXPECT_EQ(report.Grounded[report.Count - 1U], 1U);
+    }
+
+    // 冲刺上坡：32°、5.5 m/s 时单 tick 坡升 5.7 cm，**必须**逐 tick 精确跟随。
+    // 旧实现给身体加 120 ms 低通（直贴带 ±4 cm 按走路标定），冲刺时每 tick 都走进低通分支：
+    // 身体一路沉进坡面 0.25 m，包含层把可站立面判成陡坡、抬步判据把下一级踢面量成墙，
+    // 高度上下抖 0.16 m，水平位移也被包含层吃掉。
+    TEST(HostBackend, GroundFollowTracksSlopeAtSprintSpeed)
+    {
+        constexpr double AngleDegrees{32.0};
+        constexpr double SpeedMps{5.5};
+        const DemoGroundRegion region{MakeFlatRegion()};
+        ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U)};
+        AddRamp(world, RampStartX, 12.0, AngleDegrees);
+
+        DemoHostCharacter character{MakeCharacter(0.0)};
+        const DemoHostCharacterConfig config{MakeConfig(true)};
+        const WalkReport report{Walk(world, character, config, SpeedMps, 90U)};
+
+        const double slope{std::tan(AngleDegrees * 3.14159265358979323846 / 180.0)};
+        double maxHeightError{0.0};
+        double maxRise{0.0};
+        double maxDrop{0.0};
+        for (std::uint32_t tick{0U}; tick < report.Count; ++tick)
+        {
+            const double surface{(report.X[tick] > RampStartX) ? ((report.X[tick] - RampStartX) * slope) : 0.0};
+            maxHeightError = std::max(maxHeightError, std::fabs(report.Height[tick] - surface));
+            if (tick > 0U)
+            {
+                maxRise = std::max(maxRise, report.Height[tick] - report.Height[tick - 1U]);
+                maxDrop = std::max(maxDrop, report.Height[tick - 1U] - report.Height[tick]);
+            }
+        }
+        // 身高必须始终落在坡面上（旧实现下沉到 -0.25 m 后才被包含层弹回）。
+        EXPECT_LE(maxHeightError, 0.01) << "冲刺坡面高度误差";
+        // 每 tick 抬升 = 理想坡升；上下抖动会把这个数顶到坡升的数倍。
+        const double idealRise{SpeedMps * DeltaSeconds * slope};
+        EXPECT_LE(maxRise, 1.15 * idealRise) << "冲刺坡面单 tick 抬升";
+        EXPECT_LE(maxDrop, 0.005) << "上坡不该出现下落";
+        // 全程站在地上、水平位移不被法线投影吃掉。
+        EXPECT_EQ(report.GroundedTicks, report.Count);
+        EXPECT_EQ(report.StalledTicks, 0U);
+    }
+
+    // 冲刺下坡：与上坡同一条坡的下降段。身体必须贴着坡面下降（不悬空、不追不上地面）。
+    TEST(HostBackend, GroundFollowTracksDownhillAtSprintSpeed)
+    {
+        constexpr double AngleDegrees{32.0};
+        constexpr double SpeedMps{5.5};
+        const DemoGroundRegion region{MakeFlatRegion()};
+        ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U)};
+        // 从 (RampStartX, 0) 升到 (RampStartX + 4, 4·tanθ)，再从那里降回来。
+        AddSlopeSegment(world, RampStartX, 0.0, RampStartX + 4.0, 4.0 * std::tan(AngleDegrees * 0.0174532925));
+        AddSlopeSegment(world, RampStartX + 4.0, 4.0 * std::tan(AngleDegrees * 0.0174532925), RampStartX + 8.0, 0.0);
+
+        DemoHostCharacter character{MakeCharacter(0.0)};
+        const DemoHostCharacterConfig config{MakeConfig(true)};
+        const WalkReport report{Walk(world, character, config, SpeedMps, 120U)};
+
+        const double slope{std::tan(AngleDegrees * 3.14159265358979323846 / 180.0)};
+        const double peak{4.0 * slope};
+        double maxHeightError{0.0};
+        double maxDrop{0.0};
+        for (std::uint32_t tick{0U}; tick < report.Count; ++tick)
+        {
+            const double local{report.X[tick] - RampStartX};
+            double surface{0.0};
+            if ((local > 0.0) && (local <= 4.0))
+            {
+                surface = local * slope;
+            }
+            else if ((local > 4.0) && (local <= 8.0))
+            {
+                surface = peak - ((local - 4.0) * slope);
+            }
+            maxHeightError = std::max(maxHeightError, std::fabs(report.Height[tick] - surface));
+            if (tick > 0U)
+            {
+                maxDrop = std::max(maxDrop, report.Height[tick - 1U] - report.Height[tick]);
+            }
+        }
+        EXPECT_LE(maxHeightError, 0.01) << "冲刺下坡高度误差";
+        // 每 tick 下降 = 理想坡降（5.7 cm）；悬空会让它变成"先不动、再掉一大段"。
+        const double idealDrop{SpeedMps * DeltaSeconds * slope};
+        EXPECT_LE(maxDrop, 1.15 * idealDrop) << "冲刺下坡单 tick 下落";
+        EXPECT_EQ(report.GroundedTicks, report.Count);
+    }
+
+    // 冲刺上楼梯：一级 0.18 m、踏面 0.35 m，5.5 m/s 时每级只有 4 个 tick。
+    // 身体允许一级一跳，但**每一级都必须踩准**、不许在踢面棱上被挡住或掉在两级之间。
+    TEST(HostBackend, GroundFollowClimbsStepsAtSprintSpeed)
+    {
+        constexpr double RiseMeters{0.18};
+        constexpr double TreadMeters{0.35};
+        constexpr std::int32_t StepCount{6};
+        constexpr std::int64_t StartX{RawMeters(1)};
+
+        const DemoGroundRegion region{MakeFlatRegion()};
+        std::vector<Host::Backend::DemoWorldBox> steps{};
+        for (std::int32_t step{0}; step < StepCount; ++step)
+        {
+            Host::Backend::DemoWorldBox box{};
+            box.Min =
+                KernelRaw3{StartX + RawLength(static_cast<std::int64_t>(step) * 35, 100), -RawMeters(3), -RawMeters(1)};
+            box.Max = KernelRaw3{StartX + RawLength(static_cast<std::int64_t>(step + 1) * 35, 100),
+                                 RawMeters(3),
+                                 RawLength(static_cast<std::int64_t>(step + 1) * 18, 100)};
+            box.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
+            steps.push_back(box);
+        }
+        // 顶端接一块平台：没有它，走过最后一级就落回地面，"爬到顶"的断言会拿 0 去比 1.08。
+        {
+            Host::Backend::DemoWorldBox landing{};
+            landing.Min = KernelRaw3{
+                StartX + RawLength(static_cast<std::int64_t>(StepCount) * 35, 100), -RawMeters(3), -RawMeters(1)};
+            landing.Max =
+                KernelRaw3{RawMeters(8), RawMeters(3), RawLength(static_cast<std::int64_t>(StepCount) * 18, 100)};
+            landing.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
+            steps.push_back(landing);
+        }
+        const ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U, steps.data(), steps.size())};
+
+        DemoHostCharacter character{MakeCharacter(0.0)};
+        const DemoHostCharacterConfig config{MakeConfig(true)};
+        // 50 tick × 5.5 m/s = 4.6 m：从 x = 0 跑到楼梯顶的平台上（楼梯占 x = 1.0–3.1）。
+        const WalkReport report{Walk(world, character, config, 5.5, 50U)};
+
+        // 必须爬完整段（6 级 = 1.08 m）并站上顶层平台：被踢面棱挡住或卡在两级之间都会让这两条失败。
+        EXPECT_NEAR(report.Height[report.Count - 1U], static_cast<double>(StepCount) * RiseMeters, 0.03);
+        EXPECT_GT(report.X[report.Count - 1U], (RampStartX + (TreadMeters * StepCount) + 0.3));
+        // 单 tick 抬升不超过一级（身体是离散的），也不该比一级多抬。
+        EXPECT_LE(report.MaxRisePerTick, RiseMeters + 0.02);
+        // 冲刺上台阶时允许极短的离地（探针在棱上的一两帧），但不能"飞上去"。
+        EXPECT_GT(report.GroundedTicks, (report.Count * 9U) / 10U);
+    }
+
+    // 冲刺下楼梯：每级只有 4 个 tick，必须**逐级**落下去；一次掉两级 = 播放器看到的一帧两级。
+    TEST(HostBackend, GroundFollowDescendsStepsAtSprintSpeed)
+    {
+        constexpr double RiseMeters{0.18};
+        constexpr std::int32_t StepCount{6};
+        constexpr std::int64_t StartX{RawMeters(1)};
+
+        const DemoGroundRegion region{MakeFlatRegion()};
+        std::vector<Host::Backend::DemoWorldBox> steps{};
+        // 下行楼梯：最左一级最高（1.08 m），向右逐级降；最后一级 0.18 m，再往前是地面。
+        for (std::int32_t step{0}; step < StepCount; ++step)
+        {
+            Host::Backend::DemoWorldBox box{};
+            box.Min =
+                KernelRaw3{StartX + RawLength(static_cast<std::int64_t>(step) * 35, 100), -RawMeters(3), -RawMeters(1)};
+            box.Max = KernelRaw3{StartX + RawLength(static_cast<std::int64_t>(step + 1) * 35, 100),
+                                 RawMeters(3),
+                                 RawLength(static_cast<std::int64_t>(StepCount - step) * 18, 100)};
+            box.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
+            steps.push_back(box);
+        }
+        const ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U, steps.data(), steps.size())};
+
+        // 站在最高一级的踏面上起跑。
+        const double topHeight{static_cast<double>(StepCount) * RiseMeters};
+        DemoHostCharacter character{MakeCharacter(topHeight, 1.10)};
+        const DemoHostCharacterConfig config{MakeConfig(true)};
+        const WalkReport report{Walk(world, character, config, 5.5, 120U)};
+
+        // 单 tick 下落不超过一级：这是"逐级落下去"的结构性判据（自由落体一级也才 0.18 m）。
+        EXPECT_LE(report.MaxDropPerTick, RiseMeters + 0.02) << "冲刺下楼必须逐级落";
+        // 走到地面并保持接地。
+        EXPECT_NEAR(report.Height[report.Count - 1U], 0.0, 0.02);
+        EXPECT_GT(report.GroundedTicks, (report.Count * 9U) / 10U);
     }
 
     // 关闭开关 ⇒ 旧行为：胶囊底部球面决定高度，坡上身体被抬到切点高度（高于坡面 4–5 cm）且水平吃紧。
@@ -415,4 +650,5 @@ namespace Cbl::Tests
         // 旧口径的球面接触还会产生 2 cm 以上、远高于理想坡升（1.1 cm）的单 tick 抬升。
         EXPECT_GT(report.MaxRisePerTick, 0.015);
     }
+
 }  // namespace Cbl::Tests

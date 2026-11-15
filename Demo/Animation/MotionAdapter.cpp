@@ -9,6 +9,8 @@
 
 #include <Demo/Animation/MotionAdapter.h>
 
+#include <Demo/Animation/FootProbeFit.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -318,6 +320,92 @@ namespace
         definition.Ankle = FindJointByNode(InJointNodes, InAsset.FindNode(InFoot));
         definition.Toe = FindJointByNode(InJointNodes, InAsset.FindNode(InToe));
         definition.Heel = definition.Ankle;
+
+        // ===== 鞋底接触点：从**蒙皮顶点**拟合，接地层唯一的几何真值 =====
+        //
+        // 取权重落在踝/球骨上的顶点（整只鞋），取最低那一层（鞋底）的包围盒四角，转到踝
+        // 局部空间。逐点探针、静止位移、平面拟合、落位目标全部由这四个点派生，因此"可见
+        // 鞋底"与"接地判定"不再分家（旧口径按 Idle 片段最低足骨标定 SoleOffset，坡上差
+        // 1.7–2.5 cm）。
+        {
+            // 鞋底足迹：**从蒙皮顶点拟合**。只取权重落在踝/球骨上的顶点（即整只鞋），
+            // 找最低那一层（鞋底），取该层的包围盒四角。
+            //
+            // 不能用"两根骨骼盒的并集"：那是轴对齐包围盒，角点会跑到鞋面之外，坡上四角探针
+            // 会踩到鞋外的面（实测 soleGap 0.22、接触闩锁直接掉）。
+            const std::int32_t ankleNode{InAsset.FindNode(InFoot)};
+            const std::int32_t toeNode{InAsset.FindNode(InToe)};
+            const auto jointOfNode = [&InJointNodes](std::int32_t InNode) noexcept -> std::int32_t
+            {
+                for (std::size_t joint{0U}; joint < InJointNodes.size(); ++joint)
+                {
+                    if (InJointNodes[joint] == InNode)
+                    {
+                        return static_cast<std::int32_t>(joint);
+                    }
+                }
+                return -1;
+            };
+            const std::int32_t ankleJoint{jointOfNode(ankleNode)};
+            const std::int32_t toeJoint{jointOfNode(toeNode)};
+            if ((ankleJoint >= 0) && (definition.Ankle >= 0))
+            {
+                float lowest{std::numeric_limits<float>::max()};
+                for (const Asset::SkinnedVertex& vertex : InAsset.Vertices)
+                {
+                    for (int32_t channel{0}; channel < 4; ++channel)
+                    {
+                        const std::int32_t joint{static_cast<std::int32_t>(vertex.JointIndices[channel])};
+                        if ((joint == ankleJoint || joint == toeJoint) && (vertex.JointWeights[channel] >= 0.5F))
+                        {
+                            lowest = std::min(lowest, vertex.Position.y);
+                            break;
+                        }
+                    }
+                }
+                if (std::isfinite(lowest))
+                {
+                    constexpr float SoleBandMeters{0.004F};
+                    Math::Vec3 lower{1.0e9F, 1.0e9F, 1.0e9F};
+                    Math::Vec3 upper{-1.0e9F, -1.0e9F, -1.0e9F};
+                    bool any{false};
+                    for (const Asset::SkinnedVertex& vertex : InAsset.Vertices)
+                    {
+                        if (vertex.Position.y > (lowest + SoleBandMeters))
+                        {
+                            continue;
+                        }
+                        for (int32_t channel{0}; channel < 4; ++channel)
+                        {
+                            const std::int32_t joint{static_cast<std::int32_t>(vertex.JointIndices[channel])};
+                            if ((joint == ankleJoint || joint == toeJoint) && (vertex.JointWeights[channel] >= 0.5F))
+                            {
+                                lower = glm::min(lower, vertex.Position);
+                                upper = glm::max(upper, vertex.Position);
+                                any = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (any)
+                    {
+                        const Math::Mat4 toAnkleLocal{
+                            InAsset.Skin.InverseBindMatrices[static_cast<std::size_t>(definition.Ankle)]};
+                        const std::array<Math::Vec3, 4U> corners{Math::Vec3{lower.x, lowest, lower.z},
+                                                                 Math::Vec3{lower.x, lowest, upper.z},
+                                                                 Math::Vec3{upper.x, lowest, lower.z},
+                                                                 Math::Vec3{upper.x, lowest, upper.z}};
+                        for (std::size_t index{0U}; index < corners.size(); ++index)
+                        {
+                            const Math::Vec4 local{toAnkleLocal * Math::Vec4{corners[index], 1.0F}};
+                            definition.SoleLocal[index] = Anim::Vec3{local.x, local.y, local.z};
+                        }
+                        definition.SoleCount = 4U;
+                    }
+                }
+            }
+        }
+
         if (InOutSkeleton.IsFootValid(definition))
         {
             InOutSkeleton.Feet.push_back(definition);

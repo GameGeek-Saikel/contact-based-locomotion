@@ -98,6 +98,31 @@ namespace Cbl::Demo::AnimationLab
         std::size_t BlendFrames{0U};
         float MaxBodyViewRadians{0.0F};
         std::int32_t PreviousClip{-1};
+
+        // ===== 脚与地面的关系（summary 里逐次落盘，事后不用再猜）=====
+        /** 支撑相逐帧残差的分桶：1 cm 一桶，0..20 cm；p90 就是"脚浮空"的量级。 */
+        std::array<std::uint32_t, 21> StanceGapBuckets{};
+        std::uint32_t StanceGapSamples{0U};
+        float StanceGapMaxMeters{0.0F};
+        /** 世界鞋底单帧竖直位移峰值（含摆动相）与超过 4 cm 的帧数：>4 cm 就是"脚被硬吸附"。 */
+        float FootWorldStepMaxMeters{0.0F};
+        std::uint32_t FootWorldStepJumpFrames{0U};
+        /** 上面两个峰值出现的 tick / 脚，便于事后定位与回放。 */
+        std::uint32_t FootWorldStepMaxTick{0U};
+        std::uint32_t FootWorldStepMaxFoot{0U};
+        std::uint32_t StanceGapMaxTick{0U};
+        std::uint32_t StanceGapMaxFoot{0U};
+        /** 上一帧各脚的世界鞋底高度；只用于算 @c FootWorldStepMaxMeters。 */
+        std::array<float, Anim::MaxFeet> PreviousSoleX{};
+        std::array<float, Anim::MaxFeet> PreviousSoleY{};
+        std::array<float, Anim::MaxFeet> PreviousSoleZ{};
+        /** 上一帧是否支撑相：单帧位移只在"连续两帧支撑"时才有意义。 */
+        std::array<bool, Anim::MaxFeet> PreviousStance{};
+        /** 落地（摆动→支撑）那一帧的接触点间隙峰值与样本数。 */
+        float TouchdownGapMaxMeters{0.0F};
+        std::uint32_t TouchdownSamples{0U};
+        std::uint32_t TouchdownGapMaxTick{0U};
+        std::array<bool, Anim::MaxFeet> PreviousSoleValid{};
     };
 
     struct LabRecorder

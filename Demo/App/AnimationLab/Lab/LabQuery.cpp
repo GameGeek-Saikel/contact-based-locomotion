@@ -27,6 +27,8 @@
 
 namespace Cbl::Demo::AnimationLab
 {
+    namespace Contacts = Cbl::Kernel::Contacts;
+
     [[nodiscard]] Anim::TrajectoryGroundSample ProbeTrajectoryGround(const Anim::Vec3& InPosition,
                                                                      const void* InUserData) noexcept
     {
@@ -1202,11 +1204,23 @@ namespace Cbl::Demo::AnimationLab
                 groundingInput.Velocity = Anim::Vec3{
                     InOutApp.Movement.Velocity.x, InOutApp.Movement.Velocity.y, InOutApp.Movement.Velocity.z};
                 groundingInput.HasMoveInput = InOutApp.Movement.HasMoveInput;
+                // 身体支撑面：内核地面跟随本 tick 探到的那个面。显示根用它把身体的竖向位移
+                // 分解成"沿坡面的量"与"跨级的跳变"（见 Animation/FootGrounding.h 的
+                // RootJumpThreshold）。用逐脚法线会在屋脊上错判成每 tick 一次 5 cm 的跳变。
+                if (IsLabKernelActive(InOutApp) && (InOutApp.Kernel.Ground.Grounded != 0U) &&
+                    (InOutApp.Kernel.Ground.Walkable != 0U))
+                {
+                    groundingInput.SupportNormal =
+                        Anim::Vec3{static_cast<float>(Contacts::DequantizeNormalAxis(InOutApp.Kernel.Ground.NormalX)),
+                                   static_cast<float>(Contacts::DequantizeNormalAxis(InOutApp.Kernel.Ground.NormalZ)),
+                                   static_cast<float>(Contacts::DequantizeNormalAxis(InOutApp.Kernel.Ground.NormalY))};
+                    groundingInput.HasSupportNormal = true;
+                }
                 // 支撑/摆动一律按运行时的足相位；接地层再用探针几何做补充判定，
                 // 不再有“Idle 强制双脚 stance”这类会与相位打架的开关。
                 groundingInput.DeltaSeconds = InDeltaSeconds;
                 UpdateFootGrounding(InOutApp.Grounding,
-                                    MakeFootGroundingConfig(InConfig, !IsLabKernelActive(InOutApp)),
+                                    MakeFootGroundingConfig(InConfig, IsLabKernelActive(InOutApp)),
                                     groundingInput,
                                     database.SkeletonData,
                                     displayPose,

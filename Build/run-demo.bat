@@ -27,7 +27,7 @@ set "NOSHOT=0"
 set "DETACHED=0"
 set "FRAMES=600"
 set "NOPAUSE=0"
-set "APPARGS="
+set APPARGS=
 
 :parse
 if "%~1"=="" goto :parsed
@@ -67,13 +67,21 @@ if /i "%~1"=="-NoPause" (
     shift
     goto :parse
 )
+rem cmd 把逗号当参数分隔符：`--spawn 6.4,4.5` 会变成两个参数，这里重新拼回去。
+if /i "%~1"=="--spawn" (
+    set APPARGS=!APPARGS! --spawn "%~2,%~3"
+    shift
+    shift
+    shift
+    goto :parse
+)
 if /i "%~1"=="-Frames" (
     set "FRAMES=%~2"
     shift
     shift
     goto :parse
 )
-set "APPARGS=!APPARGS! "%~1""
+set APPARGS=!APPARGS! "%~1"
 shift
 goto :parse
 :parsed
@@ -143,6 +151,7 @@ if "!CHECK!"=="1" (
 )
 
 rem ---- 启动 ------------------------------------------------------------
+echo [ 启动 ] %EXE% --mode !MODE! ... !APPARGS!
 set "ARGS=--mode !MODE!"
 if "!HEADLESS!"=="1" set "ARGS=!ARGS! --headless"
 set "ARGS=!ARGS! !APPARGS!"

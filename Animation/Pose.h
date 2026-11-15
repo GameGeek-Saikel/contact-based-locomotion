@@ -68,6 +68,34 @@ namespace Cbl::Anim
     }
 
     /**
+     * @brief 鞋底参考点（模型空间）：有鞋底帧时取**随踝旋转**的鞋底接触点质心，否则回退
+     *        @ref FootSolePoint。
+     *
+     * @ref FootSolePoint 加的是**世界竖直**的常量偏移：脚掌一俯仰（坡面、楼梯、落脚相），
+     * 它就和可见鞋底分家——32° 坡上差 7 cm。逐脚 IK 用前者做目标、探针用后者做起点时，
+     * 坡面上会形成"探针沿坡多走一截 → 目标更低 → 脚再往下"的正反馈（实测侧向横移 32°
+     * 3 帧把鞋底推下去 16 cm）。接地的几何真值必须只有一个：鞋底帧的接触点。
+     */
+    [[nodiscard]] inline Vec3 FootSoleMid(const Pose& InPose,
+                                          const FootDefinition& InFoot,
+                                          const FootSoleFrame& InFrame) noexcept
+    {
+        if (InFrame.Valid && (InFrame.PointCount > 0U) && (InFoot.Ankle >= 0) &&
+            (static_cast<std::size_t>(InFoot.Ankle) < InPose.Global.size()))
+        {
+            const Vec3 ankle{InPose.JointPosition(InFoot.Ankle)};
+            const Quat rotation{InPose.Global[static_cast<std::size_t>(InFoot.Ankle)].Rotation};
+            Vec3 sum{0.0F, 0.0F, 0.0F};
+            for (std::uint32_t index{0U}; index < InFrame.PointCount; ++index)
+            {
+                sum = sum + Rotate(rotation, InFrame.Points[index]);
+            }
+            return ankle + (sum * (1.0F / static_cast<float>(InFrame.PointCount)));
+        }
+        return FootSolePoint(InPose, InFoot);
+    }
+
+    /**
      * @brief 根骨前向相对**绑定姿势**根骨前向的偏航，弧度，已归一到 [-π, π]。
      *
      * 规范 §13.3 的 `RootBoneDelta` 要的是“根骨相对代理的偏航”；代理前向由资产的绑定

@@ -494,17 +494,12 @@ namespace Cbl::Host::Backend
             std::int16_t WalkableCosRaw{Contacts::DefaultMaxSlopeCosRaw};
             std::int64_t ProbeUpRaw{0};
             std::int64_t ProbeDownRaw{DefaultGroundProbeDownRaw};
-            std::int64_t MaxFollowSpeedRaw{DefaultGroundFollowSpeedRaw};
             std::int64_t ProbeRadiusRaw{DefaultGroundProbeRadiusRaw};
             std::int64_t LandToleranceRaw{DefaultGroundLandToleranceRaw};
-            /** 单步允许的吸附下降量 = MaxFollowSpeed·dt，1/2^24 m。 */
-            std::int64_t DropPerStepRaw{0};
-            /** 身体竖向跟随的低通半衰期（ms）；0 = 用 @ref DefaultGroundFollowHalfLifeMilliseconds。 */
-            std::int64_t FollowHalfLifeMilliseconds{0};
         };
 
         /**
-         * @brief 解析地面跟随参数：把配置里的 0 值换成默认量，并把速度折算成每步位移。
+         * @brief 解析地面跟随参数：把配置里的 0 值换成默认量。
          *
          * @param InConfig 角色配置；@c Support.MaxStepHeight 是 @c ProbeUpRaw 的默认来源，与内核抬步
          *        同值才不会出现"包含层抬得上、吸附抬不上"。
@@ -520,23 +515,19 @@ namespace Cbl::Host::Backend
                                     : static_cast<std::int64_t>(InConfig.Support.MaxStepHeight);
             follow.ProbeDownRaw =
                 (InConfig.Ground.ProbeDownRaw > 0) ? InConfig.Ground.ProbeDownRaw : DefaultGroundProbeDownRaw;
-            follow.MaxFollowSpeedRaw = (InConfig.Ground.MaxFollowSpeedRaw > 0) ? InConfig.Ground.MaxFollowSpeedRaw
-                                                                               : DefaultGroundFollowSpeedRaw;
             follow.ProbeRadiusRaw =
                 (InConfig.Ground.ProbeRadiusRaw > 0) ? InConfig.Ground.ProbeRadiusRaw : DefaultGroundProbeRadiusRaw;
             follow.LandToleranceRaw = (InConfig.Ground.LandToleranceRaw > 0) ? InConfig.Ground.LandToleranceRaw
                                                                              : DefaultGroundLandToleranceRaw;
-            follow.FollowHalfLifeMilliseconds = InConfig.Ground.FollowHalfLifeMilliseconds;
+            // 探测量程必须严格大于吸附窗口，否则"台阶以内 / 台阶以外"无法区分（见配置注释）。
+            if (follow.ProbeDownRaw <= follow.ProbeUpRaw)
+            {
+                follow.ProbeDownRaw = follow.ProbeUpRaw + DefaultGroundProbeRadiusRaw;
+            }
             // SweepSphere 把半径 ≤ 0 当作未命中：探针半径归零会静默丢掉整条地面通道。
             if (follow.ProbeRadiusRaw < 1)
             {
                 follow.ProbeRadiusRaw = 1;
-            }
-            const double deltaSeconds{Time::GetDeltaSeconds(InConfig.Delta)};
-            if (deltaSeconds > 0.0)
-            {
-                follow.DropPerStepRaw = static_cast<std::int64_t>(
-                    std::llround(static_cast<double>(follow.MaxFollowSpeedRaw) * deltaSeconds));
             }
             return follow;
         }
@@ -1812,26 +1803,38 @@ namespace Cbl::Host::Backend
         result.ShapeSweepCount = shapeSweeps;
         result.SlideFlags = slideResult.Flags;
 
-        // ===== 地面吸附（Rapier `snap_to_ground` / Jolt `mStickToFloorStepDown`）=====
-        // 水平扫掠决定 X/Y（以及抬步时的临时 Z），竖直由**实测支撑面**决定：把包含组下包络放到
-        // 探针命中的面上。三件事靠它成立：
-        //   * 坡面高度跟着坡走，不再由胶囊底部球面决定（32° 坡上少 5.4 cm 的悬空）；
-        //   * 台阶上一步跨上去之后**精确落到踏面**（内核抬步按抬满台阶高再下扫，此处再对齐一次）；
-        //   * 竖直速度归零，重力不再逐 tick 累积成"推开→拉回"的高度极限环。
+        // ===== 地面跟随（Rapier `snap_to_ground` / Jolt `StickToFloor` / UE `AdjustFloorHeight`）=====
+        // 身体竖向 = **实测支撑面**，逐 tick 精确落位，不低通、不限速：
+        //   * 坡面：单 tick 坡升 = |v_h|·dt·tanθ（45°、5.5 m/s 时 9.2 cm），远在台阶窗口内；
+        //   * 踏面：一级 0.18–0.30 m，也同帧落位；
+        //   * 落差超出 ±@c ProbeUpRaw ⇒ **离地**：竖直速度保留，交给重力（走出台沿、跳下）。
+        // 身体的竖向因此是地形的一个精确**分段函数**：坡面连续、踏面离散。离散的那一段由显示层
+        // （`Animation::UpdateGrounding` 的显示根重基）摊成连续曲线，脚由逐脚 IK 各自落位——
+        // 这就是"先埋后抬"里身体与姿态的分工：**身体贴地，姿态连续**。
+        // 反向做法（给身体加低通）在上坡等于让胶囊沉进坡面：包含层的可站立面判据与探针法线同时
+        // 失效，抬步判据又把下一个踢面量成墙（实测 5.5 m/s 上 32° 坡时 0.16 m 的上下抖动）。
         std::int64_t finalZ{slideResult.Position.Z};
         if (follow.Enabled)
         {
             const HostGeometry::KernelRaw3 after{slideResult.Position.X, slideResult.Position.Y, finalZ};
             // 抬步的 @c StepDescend 已经改过 Z ⇒ 用扫掠后的位置重新取一次下包络。
             const std::int64_t footBottom{ContainmentBottomRaw(InConfig, InInput, after)};
-            const GroundSample sample{ProbeGroundSurface(InInput.World,
-                                                         after.X,
-                                                         after.Y,
-                                                         footBottom + follow.ProbeUpRaw,
-                                                         follow.ProbeUpRaw + follow.ProbeDownRaw,
-                                                         follow.ProbeRadiusRaw)};
+            const double fallDistanceMeters{(velocity.Z < 0.0) ? (-velocity.Z * deltaSeconds) : 0.0};
+            const std::int64_t fallStampRaw{static_cast<std::int64_t>(
+                std::llround(fallDistanceMeters * static_cast<double>(HostGeometry::RawMeters(1))))};
+            // 探针窗口：
+            //   * 接地：脚底上方一个台阶高（抬步）到底下 `ProbeDown`（判出"台阶以外");
+            //   * 离地：向上要覆盖**一 tick 的下落量**——穿过的面在步末位于包络**上方**，窗口
+            //     收不进去就永远落不了地（自由落体直接穿地）；向下只留落地容差，不做提前落地，
+            //     否则"落地那一帧"会把本 tick 的下落量与提前对齐量叠成两倍。
+            const std::int64_t upWindow{groundedBefore ? follow.ProbeUpRaw : (fallStampRaw + follow.LandToleranceRaw)};
+            const std::int64_t downWindow{groundedBefore ? follow.ProbeDownRaw : follow.LandToleranceRaw};
+            const GroundSample sample{ProbeGroundSurface(
+                InInput.World, after.X, after.Y, footBottom + upWindow, upWindow + downWindow, follow.ProbeRadiusRaw)};
             ground.FootBottomZRaw = footBottom;
             ground.HasProbe = sample.HasHit;
+            ground.NormalX = sample.NormalX;
+            ground.NormalY = sample.NormalY;
             ground.NormalZ = sample.NormalZ;
             ground.SurfaceZRaw = sample.SurfaceZRaw;
             const bool walkable{(sample.HasHit != 0U) && (sample.NormalZ >= follow.WalkableCosRaw)};
@@ -1839,69 +1842,40 @@ namespace Cbl::Host::Backend
             ground.Steep = ((sample.HasHit != 0U) && !walkable) ? 1U : 0U;
             if (walkable)
             {
-                // ===== 身体竖向跟随：低通，不是直接吸附 =====
-                //
-                // 支撑面是**离散**的（0.18 m 的踏面、0.20 m 的台阶），身体必须是**连续**的：直接吸附时
-                // 每上一级都是一次单 tick 阶跃，显示层只能事后吸收（整具姿态被搬下去、脚再靠 IK 抬
-                // 回来），那就是玩家看到的"上下抖动 + 穿模"。
-                //
-                // 低通之后身体像被**压进地形**里一样连续跟随，踏面的离散跳变摊成一段连续上升；
-                // 身体相对每只脚的支撑面的差（上坡时脚高于身体、下坡时脚低于身体）全部交给逐脚
-                // IK——这正是"先埋后抬"在工程上的稳定形态：埋的深度由低通给出，抬的量由每只脚
-                // 自己的支撑面给出。
-                const std::int64_t terrain{sample.SurfaceZRaw};
-                const std::int64_t delta{terrain - footBottom};
+                const std::int64_t delta{sample.SurfaceZRaw - footBottom};
                 ground.SnapDeltaRaw = delta;
-                const std::int64_t halfLifeMs{(follow.FollowHalfLifeMilliseconds > 0)
-                                                  ? follow.FollowHalfLifeMilliseconds
-                                                  : DefaultGroundFollowHalfLifeMilliseconds};
-                // 1 - 2^(-dt/tau) 用级数而不是 std::exp：宿主后端禁掉超越函数（确定性约束）。
-                // x = ln2·dt/τ 在 60 Hz、τ = 120 ms 时约 0.096，五项级数误差 < 1e-8；dt 较大时
-                // 夹在 [0, 1]，低通退化成"直接贴"而不是过冲。
-                const double halfLifeRatio{0.6931472 * deltaSeconds * 1000.0 /
-                                           static_cast<double>(std::max<std::int64_t>(1, halfLifeMs))};
-                const double x{std::min(halfLifeRatio, 8.0)};
-                const double alpha{std::clamp(x - (x * x * 0.5) + (x * x * x / 6.0) - (x * x * x * x / 24.0) +
-                                                  (x * x * x * x * x / 120.0),
-                                              0.0,
-                                              1.0)};
-                // 上界放宽到一个台阶高的两倍：跟随有滞后时"身体到踏面"的差可以到两级（0.36 m），
-                // 按 @c ProbeUp 判会让角色在楼梯上被判成"悬空 → 再落地"，落地那一帧又是整级瞬移。
-                const bool inBand{(delta <= (follow.ProbeUpRaw * 2)) && (delta >= -follow.ProbeDownRaw)};
-                if (groundedBefore && inBand && (deltaSeconds > 0.0))
+                // 接地后上抬窗口由 @c ProbeUpRaw 封顶（探针窗口本身 = 台阶高），下落的窗口
+                // 同理：一级台阶以内算"跟着台阶走"，再深的落差是**台沿**，必须真的落下去。
+                const bool inReach{(delta <= follow.ProbeUpRaw) && (delta >= -follow.ProbeUpRaw)};
+                if (groundedBefore)
                 {
-                    // **连续地面直接贴、离散踏面按低通摊开。**
-                    //
-                    // 一阶低通跟连续坡面有恒定滞后（速率 × 时间常数，32° 坡冲刺 4 cm），坡上身体
-                    // 会一直比坡面低、脚的接触判定整体失效（实测 22° 坡 contact 归零）。真正的
-                    // 区别在**落差的大小**：坡面在跟随状态下的单 tick 落差是坡升量级（≤1.2 cm），
-                    // 直接贴；踏面 / 台阶的落差是一整级（15–30 cm），按 @c FollowHalfLife 摊开。
-                    // 于是坡面零滞后、台阶零阶跃，动画层不需要再吸收跳变。
-                    constexpr std::int64_t RampBandRaw{HostGeometry::RawLength(4, 100)};
-                    const std::int64_t applied{
-                        ((delta <= RampBandRaw) && (delta >= -RampBandRaw))
-                            ? delta
-                            : static_cast<std::int64_t>(std::llround(static_cast<double>(delta) * alpha))};
-                    finalZ += applied;
-                    ground.AppliedDeltaRaw = applied;
-                    ground.Grounded = 1U;
-                    ground.FollowZRaw = footBottom + applied;
+                    if (inReach)
+                    {
+                        finalZ += delta;
+                        ground.AppliedDeltaRaw = delta;
+                        ground.Grounded = 1U;
+                        ground.FollowZRaw = footBottom + delta;
+                    }
+                    // 落差超出一级台阶：保持接地标记会让身体悬在半空/埋在台沿里，下一 tick 再
+                    // 由重力落下去；这里直接放行，竖直速度保持（吸附分支会在零化速度时跳过）。
                 }
-                else if (!groundedBefore && inBand && (delta >= -follow.LandToleranceRaw))
+                else if (((velocity.Z <= 0.0) || (delta >= 0)) && ((delta >= 0) || (-delta <= follow.LandToleranceRaw)))
                 {
-                    // 空中转落地：这一帧**直接贴到面**（落地不能有跟随滞后），跟随状态从支撑面重新起算。
+                    // 空中转落地：本 tick 落到（或已经穿过）支撑面 ⇒ 同帧对齐并清竖直速度。
+                    // "穿过"（delta ≥ 0）必须按**一 tick 的下落量**认出来：6 m/s 下落时单 tick 就是
+                    // 0.10 m，固定 3 cm 容差会让角色穿地一帧再被推上来。
                     finalZ += delta;
                     ground.AppliedDeltaRaw = delta;
                     ground.Grounded = 1U;
-                    ground.FollowZRaw = terrain;
+                    ground.FollowZRaw = footBottom + delta;
                 }
             }
-            else if (groundedBefore)
+            else if (groundedBefore && (sample.HasHit != 0U))
             {
-                // 脚下这一帧探到的是**棱**（踏面棱、坡沿）：法线不可站立，但那不是"离地"。
-                // 判成空中会让下一帧走"空中转落地"分支，把一整级踏面在单帧里吸上去——那正是
-                // 每级台阶一次 0.18 m 瞬移的来源（实测 420 tick 里有 2 次）。这里保持接地、
-                // 高度不动，下一帧探针越过棱之后由带内/带外跟随正常接管。
+                // 探到了面、但法线不可站立（**棱**：踏面棱、坡沿、陡坡接缝）。那不是"离地"：
+                // 判成空中会让下一帧走"空中转落地"分支，把一整级踏面在单帧里吸上去。这里保持
+                // 接地、高度不动，下一帧探针越过棱之后由正常吸附接管。
+                // 注意与"**什么都没探到**"的区别：后者是走出台沿 / 跳下，必须真的开始下落。
                 ground.Grounded = 1U;
             }
         }

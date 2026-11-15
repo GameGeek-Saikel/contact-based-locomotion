@@ -829,7 +829,6 @@ namespace Cbl::Demo::AnimationLab
         kernel.HostConfig.Ground.WalkableCosRaw = kernel.HostConfig.Support.MaxSlopeCosRaw;
         kernel.HostConfig.Ground.ProbeUpRaw = static_cast<std::int64_t>(kernel.HostConfig.Support.MaxStepHeight);
         kernel.HostConfig.Ground.ProbeDownRaw = HostBackend::DefaultGroundProbeDownRaw;
-        kernel.HostConfig.Ground.MaxFollowSpeedRaw = HostBackend::DefaultGroundFollowSpeedRaw;
         // 支撑面读数改由**内核接触**提供（同一世界、同一点、同一帧）：Lab 不再对每只脚
         // 额外做一次向下扫掠。内核接触点就是脚真的踩到的那一点，接地门控与支撑平面都读它。
         kernel.HostConfig.SupportProbeRangeRaw = 0;

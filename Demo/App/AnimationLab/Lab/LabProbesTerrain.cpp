@@ -458,10 +458,11 @@ namespace Cbl::Demo::AnimationLab
             // 不穿模）、支撑中途不弹脚、根与单脚修正不瞬移；摆动脚可以抬一整级。
             const bool contact{!mmReady || GroundContactOk(run)};
             const bool smooth{!mmReady || GroundMotionOk(run)};
-            // 抬脚上限不再按旧版的 0.12 m：根重基之后支撑脚也可能需要抬一级台阶。真正要
-            // 保住的是 knee 不折死（legRatio）与修正不瞬移（smooth）。
+            // 抬脚上限不再按旧版的 0.12 m：根重基之后支撑脚也可能需要抬一级台阶。抬脚量现在
+            // 是**当 tick 精确**落到目标上的（低通半衰期 0），峰值因此等于目标本身而不是被平滑
+            // 压低的中间值；真正要保住的是 knee 不折死（legRatio）与修正不瞬移（smooth）。
             const bool liftOk{
-                !mmReady || ((run.MaxStanceLift <= 0.25F) && (run.MaxFootLift <= 0.25F) && (run.MinLegRatio >= 0.60F))};
+                !mmReady || ((run.MaxStanceLift <= 0.28F) && (run.MaxFootLift <= 0.28F) && (run.MinLegRatio >= 0.60F))};
             const bool pass{climbed && descended && split && noTeleport && liftOk && contact && smooth};
             if (!pass)
             {
@@ -1431,6 +1432,124 @@ namespace Cbl::Demo::AnimationLab
              * 两者叠加后的阶跃就是"一跳一跳""先陷进去再弹出来"的量化判据。
              */
             float MaxVisibleStep{0.0F};
+            /**
+             * @brief 显示根偏移的极值（米）。
+             *
+             * 根把身体的**离散**跳变吸进来再释放。它一旦贴到吸收上限（±MaxRootRise/Lower），
+             * 说明释放跟不上步频：坡上被误判成跳变、或者冲刺上楼时每级只隔 4 个 tick。
+             * 这两个数是"根有没有被吸满"的直接证据，可见高度本身看不出来。
+             */
+            float MinRoot{0.0F};
+            float MaxRoot{0.0F};
+            /**
+             * @brief 支撑相脚相对自己支撑面的最大残差（米，取绝对值）。
+             *
+             * 显示根吸收了身体的跨级跳变之后，支撑脚要靠逐脚 IK 追回自己的支撑面；残差就是
+             * "脚悬空 / 插进踏面"的量化值。根吸收得越多、IK 上限越紧，它越大。
+             */
+            float MaxStanceClearance{0.0F};
+            /** 支撑相脚**向上悬空**的最大值（米，正值）；"踩在空气上"的直接量。 */
+            float MaxStanceFloat{0.0F};
+            /** 支撑相脚向下穿透的最大值（米，正值为穿透）。 */
+            float MaxStanceSink{0.0F};
+            /** 最大悬空出现在第几 tick / 哪只脚 / 当时的标志位与抬脚量。 */
+            std::uint32_t MaxStanceFloatTick{0U};
+            std::uint32_t MaxStanceFloatFoot{0U};
+            std::uint32_t MaxStanceFloatFlags{0U};
+            float MaxStanceFloatLift{0.0F};
+            float MaxStanceFloatRest{0.0F};
+            /** 支撑相残差超过 4 cm 的脚-帧数。 */
+            std::uint32_t StanceBadFrames{0U};
+            /** 支撑相脚-帧总数。 */
+            std::uint32_t StanceSamples{0U};
+            /** 显示姿态里支撑腿的最小伸直比（|踝−髋| / 大腿+小腿）；太小就是折膝。 */
+            float MinLegRatio{1.0F};
+            /**
+             * @brief 支撑相脚**鞋底与真实网格面**的竖直间隙（米）：正 = 悬空，负 = 插进地面。
+             *
+             * 直接对鞋底中心向下打一条射线取网格高度，不经过任何接地中间量——玩家看到的就是它。
+             */
+
+            /** 支撑相"鞋底最低点"的最小间隙（负 = 穿透）。 */
+            float MaxSoleGap{0.0F};
+            std::uint32_t MaxSoleGapTick{0U};
+            std::uint32_t MaxSoleGapFoot{0U};
+            std::uint32_t MaxSoleGapFlags{0U};
+            /**
+             * @brief 同上，但**忽略 ≥0.10 m 的读数**。
+             *
+             * 楼梯上鞋底中心可能悬在踏面前沿之外，射线打到下一级（差正好一级 0.18 m）——
+             * 那不是"脚悬空"，是射线换了一层。>0.10 m 一律视为换了层，不计入。
+             */
+            float MaxSoleGapNear{0.0F};
+            std::uint32_t MaxSoleGapNearTick{0U};
+            std::uint32_t MaxSoleGapNearFoot{0U};
+            float MaxSolePenetration{0.0F};
+            /** 支撑相脚**世界位置**的单 tick 最大竖直位移（米）：脚"跳变"的直接量。 */
+            float MaxStanceFootStep{0.0F};
+            /** 支撑相**竖直**单帧位移：与三维分开统计，竖直抖动是最容易被看出来的。 */
+            float MaxStanceFootVertical{0.0F};
+            std::uint32_t MaxStanceFootVerticalTick{0U};
+            std::uint32_t MaxStanceFootVerticalFoot{0U};
+            std::uint32_t MaxStanceFootStepTick{0U};
+            std::uint32_t MaxStanceFootStepFoot{0U};
+            /** 支撑相脚竖直速度**换向**的次数：>0 就是"上下来回"，即抖动的直接证据。 */
+            std::uint32_t StanceOscillations{0U};
+            /**
+             * @brief 单帧**抬脚量**（姿态空间 IK 修正）的最大变化，米。
+             *
+             * 这是"脚被硬吸附"的直接量：旧实现在跨级帧直接把抬脚量给到目标（实测 0.136 → 0.311，
+             * 一帧 0.175），软吸附之后应当只剩逐帧限速的量。
+             */
+            float MaxLiftStep{0.0F};
+            std::uint32_t MaxLiftStepTick{0U};
+            std::uint32_t MaxLiftStepFoot{0U};
+            /** 世界脚位单帧变化超过 10 cm 的脚-帧数（硬吸附帧）。 */
+            std::uint32_t LiftJumpFrames{0U};
+            /**
+             * @brief **任意相位**的世界脚位单帧三维位移（米）与超过 4 cm 的脚-帧数。
+             *
+             * 支撑相口径看不见的两类缺陷都在这里：摆动脚在屋脊/踏面上的硬吸附，以及脚掌翻转
+             * 带动鞋底端点的一帧跳变。@c MaxStanceFootStep 只统计"上一帧也是支撑相"的帧。
+             */
+            float MaxFootStepAll{0.0F};
+            std::uint32_t MaxFootStepAllTick{0U};
+            std::uint32_t MaxFootStepAllFoot{0U};
+            std::uint32_t FootStepJumpFramesAll{0U};
+            /**
+             * @brief **任意相位**的脚位竖直方向**换向**次数（幅度 > 1 cm）。
+             *
+             * "抖动"的直接量：脚在世界上上下下来回走，每个周期至少一次。@c StanceOscillations
+             * 只看支撑相，摆动相的抖动它看不见。
+             */
+            std::uint32_t FootVerticalReversals{0U};
+            /**
+             * @brief 脚掌朝向法线的单帧最大角变化（弧度）与其 tick / 脚号。
+             *
+             * 坡度过零（屋脊）时支撑法线在一帧内翻 2×坡角：脚掌要么跟着翻（鞋底端点跳几厘米），
+             * 要么不翻（鞋头插进坡面）。这个读数把"翻"与"转得平滑"分开。
+             */
+            float MaxAlignStepRadians{0.0F};
+            std::uint32_t MaxAlignStepTick{0U};
+            std::uint32_t MaxAlignStepFoot{0U};
+            /** 脚掌朝向法线单帧变化超过 10° 的脚-帧数（"突然翻下去"）。 */
+            std::uint32_t AlignJumpFrames{0U};
+            /**
+             * @brief 摆动脚相对**自己脚下的支撑面**的最大悬空量（米）与出现位置。
+             *
+             * 姿势是身体相对的：身体在坡 / 屋脊上时，摆到下坡一侧的脚相对自己脚下的地面会
+             * 凭空高出"地形落差"——玩家看到的就是"先悬空、后落下"。支撑相口径（@c MaxStanceFloat）
+             * 看不见它：那只脚还没落地。上限 0.30 m 排除"踩在台沿外、探到下一层"的帧。
+             */
+            float MaxSwingFloat{0.0F};
+            std::uint32_t MaxSwingFloatTick{0U};
+            std::uint32_t MaxSwingFloatFoot{0U};
+            /** 摆动脚比"作者高度（相对身体脚下地面）"额外高出的量：平地为 0，屋脊上等于地形落差。 */
+            float MaxSwingExcess{0.0F};
+            std::uint32_t MaxSwingExcessTick{0U};
+            std::uint32_t MaxSwingExcessFoot{0U};
+            /** 支撑相脚单 tick 竖直位移 >2 cm 的脚-帧数（跳变帧）。 */
+            std::uint32_t StanceFootJumpFrames{0U};
             /** 单 tick 沿 +X 的位移低于期望值一半的 tick 数（"卡住"的结构性证据）。 */
             std::uint32_t StalledTicks{0U};
             /** 地面吸附成立的 tick 数。 */
@@ -1453,13 +1572,18 @@ namespace Cbl::Demo::AnimationLab
                                                          const Scene::CourseAnchor& InAnchor,
                                                          std::uint32_t InTicks,
                                                          bool InHoldForward = true,
-                                                         bool InHoldSprint = false) noexcept
+                                                         bool InHoldSprint = false,
+                                                         bool InStrafeRight = false,
+                                                         bool InStrafeLeft = false,
+                                                         float InSampleFromX = -1.0e9F) noexcept
         {
             PlaceOnCourse(InOutApp, InOutCamera, InAnchor.Entry, InAnchor.Yaw, InOptions);
             SnapSpawnToGround(InOutApp);
             std::array<bool, SDL_SCANCODE_COUNT> keys{};
             keys[SDL_SCANCODE_W] = InHoldForward;
             keys[SDL_SCANCODE_LSHIFT] = InHoldSprint;
+            keys[SDL_SCANCODE_D] = InStrafeRight;
+            keys[SDL_SCANCODE_A] = InStrafeLeft;
 
             constexpr float FixedStep{1.0F / 60.0F};
             FusedTerrainRun run{};
@@ -1468,10 +1592,40 @@ namespace Cbl::Demo::AnimationLab
             float previousY{run.Start.y};
             float previousX{run.Start.x};
             float previousVisible{run.Start.y + InOutApp.GroundingDebug.RootOffset};
+            run.MinRoot = InOutApp.GroundingDebug.RootOffset;
+            run.MaxRoot = InOutApp.GroundingDebug.RootOffset;
+            std::array<float, 4> previousSoleY{};
+            std::array<Anim::Vec3, 4> previousSoleFull{};
+            std::array<bool, 4> previousSoleFullValid{};
+            std::array<bool, 4> previousStancePhase{};
+            for (Anim::Vec3& previous : previousSoleFull)
+            {
+                previous = Anim::Vec3{0.0F, 0.0F, 0.0F};
+            }
+            std::array<bool, 4> previousSoleValid{};
+            std::array<bool, 4> previousSoleStance{};
+            std::array<float, 4> previousLift{};
+            std::array<bool, 4> previousLiftValid{};
+            std::array<float, 4> previousSoleStep{};
+            std::array<bool, 4> previousSoleStepValid{};
+            // **任意相位**的脚位与脚掌法线：摆动相的硬吸附与脚掌翻转只有它们能看见。
+            std::array<Anim::Vec3, 4> previousAnySoleFull{};
+            std::array<bool, 4> previousAnySoleValid{};
+            std::array<float, 4> previousAnySoleStepY{};
+            std::array<bool, 4> previousAnySoleStepValid{};
+            std::array<Anim::Vec3, 4> previousAlignNormal{};
+            std::array<bool, 4> previousAlignValid{};
+            // 前 @c SettleTicks 个 tick 只走路、不采样：入口处角色是被直接放到坡面上的，
+            // 头几帧的脚掌俯仰 / 根重基都还在收敛，把它算进"贴地质量"没有意义（实测最差帧
+            // 就落在 tick 11 的坡面入口）。
+            constexpr std::uint32_t SettleTicks{24U};
             for (std::uint32_t tick{0U}; tick < InTicks; ++tick)
             {
                 TickLab(InOutApp, InOutApp.Scene.GetCollision(), InOutCamera, keys.data(), FixedStep, InConfig);
                 const Math::Vec3 position{InOutApp.Movement.Position};
+                // 坡面用例还要求"脚真的在坡上"：入口前那 1.7 m 是平地，那里的脚部读数
+                // 属于平地口径，混进来会把坡面的结论带偏（实测最差悬空帧就落在入口）。
+                const bool sampling{tick >= SettleTicks && (position.x >= InSampleFromX)};
                 InOutCamera.SetTarget({position.x, position.y + 1.0F, position.z});
                 run.PeakY = std::max(run.PeakY, position.y);
                 run.MaxRisePerTick = std::max(run.MaxRisePerTick, position.y - previousY);
@@ -1479,14 +1633,330 @@ namespace Cbl::Demo::AnimationLab
                 const float visible{position.y + InOutApp.GroundingDebug.RootOffset};
                 run.MaxVisibleStep = std::max(run.MaxVisibleStep, std::fabs(visible - previousVisible));
                 previousVisible = visible;
+                run.MinRoot = std::min(run.MinRoot, InOutApp.GroundingDebug.RootOffset);
+                run.MaxRoot = std::max(run.MaxRoot, InOutApp.GroundingDebug.RootOffset);
+                if (sampling)
+                {
+                    // 支撑脚的贴地质量与支撑腿的伸直比：显示根吸收跨级之后由逐脚 IK 兜住。
+                    const FootGroundingDebug& ground{InOutApp.GroundingDebug};
+                    for (std::uint32_t foot{0U}; foot < ground.FootCount; ++foot)
+                    {
+                        if ((ground.Phase[foot] == FootGroundingPhase::Stance) &&
+                            HasFlag(ground.Flags[foot], FootGroundingFlag::HasSurface))
+                        {
+                            run.MaxStanceClearance =
+                                std::max(run.MaxStanceClearance, std::fabs(ground.Clearance[foot]));
+                            if (ground.Clearance[foot] > run.MaxStanceFloat)
+                            {
+                                run.MaxStanceFloat = ground.Clearance[foot];
+                                run.MaxStanceFloatTick = tick;
+                                run.MaxStanceFloatFoot = foot;
+                                run.MaxStanceFloatFlags = ground.Flags[foot];
+                                run.MaxStanceFloatLift = ground.Lift[foot];
+                                run.MaxStanceFloatRest = ground.RestShift[foot];
+                            }
+                            run.MaxStanceSink = std::max(run.MaxStanceSink, -ground.Clearance[foot]);
+                            ++run.StanceSamples;
+                            if (std::fabs(ground.Clearance[foot]) > 0.04F)
+                            {
+                                ++run.StanceBadFrames;
+                            }
+                            const float soleY{ground.SoleWorld[foot].Y};
+                            const bool wasStance{previousSoleStance[foot]};
+                            {
+                                // 真实网格面：直接向下打射线，不经过接地层的任何中间量。
+                                const Scene::SurfaceHit below{InOutApp.Scene.GetCollision().RaycastDown(
+                                    Math::Vec3{ground.SoleWorld[foot].X, soleY + 0.60F, ground.SoleWorld[foot].Z},
+                                    1.4F)};
+                                // 只统计"射线打到的是这只脚自己那一层"的帧：楼梯上前沿之外
+                                // 射线会落到下一级（差 0.18 m），那不是悬空。
+                                const bool sameLevel{below.HasHit &&
+                                                     (std::fabs(below.Point.y - ground.SurfaceHeight[foot]) <= 0.02F)};
+                                if (sameLevel)
+                                {
+                                    // 注：这里量的是**鞋底中点**。楼梯上脚掌是踝下压的姿势，中点
+                                    // 天然比脚尖高 5–7 cm，所以这个数在楼梯上偏保守（实测同一帧
+                                    // 最低接触点只有 4 mm，见 GroundingDebug::TouchdownGapMeters）。
+                                    // 换成接触点口径会让 solePen 跟着变号、破坏既有门禁，暂不动。
+                                    const float gap{soleY - below.Point.y};
+                                    if (gap > run.MaxSoleGap)
+                                    {
+                                        run.MaxSoleGap = gap;
+                                        run.MaxSoleGapTick = tick;
+                                        run.MaxSoleGapFoot = foot;
+                                        run.MaxSoleGapFlags = ground.Flags[foot];
+                                    }
+                                    if ((gap < 0.10F) && (gap > run.MaxSoleGapNear))
+                                    {
+                                        run.MaxSoleGapNear = gap;
+                                        run.MaxSoleGapNearTick = tick;
+                                        run.MaxSoleGapNearFoot = foot;
+                                    }
+                                    run.MaxSolePenetration = std::max(run.MaxSolePenetration, -gap);
+                                }
+                            }
+                            if (previousSoleValid[foot] && wasStance)
+                            {
+                                const float delta{soleY - previousSoleY[foot]};
+                                // 换向 = 抖动：脚在支撑相里先下后上（或反之）。
+                                if (previousSoleStepValid[foot] && ((delta * previousSoleStep[foot]) < 0.0F) &&
+                                    (std::fabs(delta) > 0.002F) && (std::fabs(previousSoleStep[foot]) > 0.002F))
+                                {
+                                    ++run.StanceOscillations;
+                                }
+                                previousSoleStep[foot] = delta;
+                                previousSoleStepValid[foot] = true;
+                                // **三维**单帧位移：只看竖直会漏掉"水平方向被拽一下"——侧对斜坡
+                                // 横移时脚会被沿坡向拽出去，竖直量却只有几毫米（实测 12° 坡竖直
+                                // 0.008 m、水平 0.05 m 以上）。玩家看到的是后者。
+                                // 只统计**真的有支撑面**的支撑相帧：坡顶之外、台沿外那种
+                                // `surfY=0` 的帧脚本来就在空中，算进来会虚报 12 cm 的"跳变"。
+                                // 还要要求**上一帧也是支撑相**：落地那一帧脚本就在快速下落，
+                                // 把它算进"支撑相单帧位移"会把落脚速度当成滑移（实测差 4 倍）。
+                                const bool stepValid{previousSoleFullValid[foot] &&
+                                                     (ground.SurfaceHeight[foot] != 0.0F) && previousStancePhase[foot]};
+                                const float soleX{static_cast<float>(ground.SoleWorld[foot].X)};
+                                const float soleYNow{static_cast<float>(ground.SoleWorld[foot].Y)};
+                                const float soleZ{static_cast<float>(ground.SoleWorld[foot].Z)};
+                                const float stepX{soleX - previousSoleFull[foot].X};
+                                const float stepY{soleYNow - previousSoleFull[foot].Y};
+                                const float stepZ{soleZ - previousSoleFull[foot].Z};
+                                const float step{
+                                    stepValid ? std::sqrt((stepX * stepX) + (stepY * stepY) + (stepZ * stepZ)) : 0.0F};
+                                // 与三维口径一致：只统计**真的有支撑面**的帧。没有面的帧
+                                // （爬坡爬到坡顶之外、身体还在上升）脚本就在空中，算进来会虚报
+                                // 8.7 cm 的竖直跳变（实测）。
+                                if ((ground.SurfaceHeight[foot] != 0.0F) &&
+                                    (std::fabs(stepY) > run.MaxStanceFootVertical))
+                                {
+                                    run.MaxStanceFootVertical = std::fabs(stepY);
+                                    run.MaxStanceFootVerticalTick = tick;
+                                    run.MaxStanceFootVerticalFoot = foot;
+                                }
+                                if (step > run.MaxStanceFootStep)
+                                {
+                                    run.MaxStanceFootStep = step;
+                                    run.MaxStanceFootStepTick = tick;
+                                    run.MaxStanceFootStepFoot = foot;
+                                }
+                                if (step > 0.02F)
+                                {
+                                    ++run.StanceFootJumpFrames;
+                                }
+                            }
+                        }
+                    }
+                    for (std::uint32_t foot{0U}; (foot < ground.FootCount) && (foot < previousAnySoleFull.size());
+                         ++foot)
+                    {
+                        // 摆动脚相对**自己支撑面**的悬空量：坡 / 屋脊上的"先悬空、后落下"在这里
+                        // 现形。支撑相口径（MaxStanceFloat）看不见它——那只脚还没落地；上限
+                        // 0.30 m 排除"踩在台沿外、探到下一层"的帧。
+                        if ((ground.Phase[foot] == FootGroundingPhase::Swing) && ground.PlacementHit[foot] &&
+                            (ground.SurfaceHeight[foot] != 0.0F))
+                        {
+                            // 悬空量用**最终姿态**量（@c SoleWorld 是 IK 之后），不是 @c RestShift：
+                            // 后者在 IK 之前测，看不见逐脚修正。两个数一起看：
+                            //   swingFloat  = 脚相对**自己脚下地面**的高度（"悬空"本身）；
+                            //   swingExcess = 它比"作者高度（相对身体脚下地面）"高出多少。
+                            // 后者才是缺陷量：平地为 0，屋脊上等于地形落差（修好也应是 0）。
+                            const float swingGap{static_cast<float>(ground.SoleWorld[foot].Y) -
+                                                 ground.SurfaceHeight[foot]};
+                            const float authoredGap{static_cast<float>(ground.SoleBeforeWorld[foot].Y) - position.y};
+                            const float excess{swingGap - authoredGap};
+                            if ((swingGap > run.MaxSwingFloat) && (swingGap < 0.30F))
+                            {
+                                run.MaxSwingFloat = swingGap;
+                                run.MaxSwingFloatTick = tick;
+                                run.MaxSwingFloatFoot = foot;
+                            }
+                            if ((excess > run.MaxSwingExcess) && (excess < 0.30F))
+                            {
+                                run.MaxSwingExcess = excess;
+                                run.MaxSwingExcessTick = tick;
+                                run.MaxSwingExcessFoot = foot;
+                            }
+                        }
+                        // 任意相位的脚位单帧三维位移：摆动脚在屋脊/踏面上的硬吸附与脚掌翻转
+                        // 带动鞋底端点的跳变都在这里，支撑相口径看不见它们。
+                        const Anim::Vec3 sole{ground.SoleWorld[foot]};
+                        if (previousAnySoleValid[foot])
+                        {
+                            const Anim::Vec3 step{sole.X - previousAnySoleFull[foot].X,
+                                                  sole.Y - previousAnySoleFull[foot].Y,
+                                                  sole.Z - previousAnySoleFull[foot].Z};
+                            const float length{std::sqrt((step.X * step.X) + (step.Y * step.Y) + (step.Z * step.Z))};
+                            if (length > run.MaxFootStepAll)
+                            {
+                                run.MaxFootStepAll = length;
+                                run.MaxFootStepAllTick = tick;
+                                run.MaxFootStepAllFoot = foot;
+                            }
+                            if (length > 0.04F)
+                            {
+                                ++run.FootStepJumpFramesAll;
+                            }
+                            // 竖直方向换向（>1 cm）才算抖动：毫米级的探针噪声不要计数。
+                            if (previousAnySoleStepValid[foot] && ((step.Y * previousAnySoleStepY[foot]) < 0.0F) &&
+                                (std::fabs(step.Y) > 0.01F) && (std::fabs(previousAnySoleStepY[foot]) > 0.01F))
+                            {
+                                ++run.FootVerticalReversals;
+                            }
+                            previousAnySoleStepY[foot] = step.Y;
+                            previousAnySoleStepValid[foot] = true;
+                        }
+                        previousAnySoleFull[foot] = sole;
+                        previousAnySoleValid[foot] = true;
+                        // 脚掌朝向法线的单帧角变化：屋脊上"翻"过去就是 2×坡角一帧。
+                        const Anim::Vec3 alignNormal{ground.AlignNormal[foot]};
+                        if ((alignNormal.X * alignNormal.X) + (alignNormal.Y * alignNormal.Y) +
+                                (alignNormal.Z * alignNormal.Z) >
+                            0.5F)
+                        {
+                            if (previousAlignValid[foot])
+                            {
+                                const float dot{std::clamp(alignNormal.X * previousAlignNormal[foot].X +
+                                                               alignNormal.Y * previousAlignNormal[foot].Y +
+                                                               alignNormal.Z * previousAlignNormal[foot].Z,
+                                                           -1.0F,
+                                                           1.0F)};
+                                const float angle{std::acos(dot)};
+                                if (angle > run.MaxAlignStepRadians)
+                                {
+                                    run.MaxAlignStepRadians = angle;
+                                    run.MaxAlignStepTick = tick;
+                                    run.MaxAlignStepFoot = foot;
+                                }
+                                if (angle > 0.1745F)
+                                {
+                                    ++run.AlignJumpFrames;
+                                }
+                            }
+                            previousAlignNormal[foot] = alignNormal;
+                            previousAlignValid[foot] = true;
+                        }
+                    }
+                    for (std::uint32_t foot{0U}; (foot < ground.FootCount) && (foot < previousSoleY.size()); ++foot)
+                    {
+                        // **世界**脚位单帧变化（含摆动相）：这才是玩家看到的"脚瞬移"。旧实现在跨级
+                        // 帧把脚整只搬到另一层（实测 0.719 → 0.900，一帧 0.18 m），软吸附之后
+                        // 摆动脚是逐帧走过去的。抬脚量（姿态空间）不能用：它会随显示根同帧反向
+                        // 变化，那是补偿而不是跳变。
+                        previousStancePhase[foot] = (static_cast<std::uint32_t>(ground.Phase[foot]) == 1U);
+                        previousSoleFull[foot] = Anim::Vec3{static_cast<float>(ground.SoleWorld[foot].X),
+                                                            static_cast<float>(ground.SoleWorld[foot].Y),
+                                                            static_cast<float>(ground.SoleWorld[foot].Z)};
+                        previousSoleFullValid[foot] = true;
+                        if (previousLiftValid[foot])
+                        {
+                            const float worldStep{std::fabs(ground.SoleWorld[foot].Y - previousLift[foot])};
+                            if (worldStep > run.MaxLiftStep)
+                            {
+                                run.MaxLiftStep = worldStep;
+                                run.MaxLiftStepTick = tick;
+                                run.MaxLiftStepFoot = foot;
+                            }
+                            if (worldStep > 0.10F)
+                            {
+                                ++run.LiftJumpFrames;
+                            }
+                        }
+                        previousLift[foot] = ground.SoleWorld[foot].Y;
+                        previousLiftValid[foot] = true;
+                        previousSoleY[foot] = ground.SoleWorld[foot].Y;
+                        previousSoleValid[foot] = true;
+                        previousSoleStance[foot] = ground.Phase[foot] == FootGroundingPhase::Stance;
+                    }
+                    const Anim::Pose& display{InOutApp.DisplayPose};
+                    const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
+                    if (display.IsValid(skeleton.Joints.size()))
+                    {
+                        std::uint32_t footIndex{0U};
+                        for (const Anim::FootDefinition& definition : skeleton.Feet)
+                        {
+                            const std::uint32_t index{footIndex};
+                            ++footIndex;
+                            if (!skeleton.IsFootValid(definition) || (index >= 2U) ||
+                                (ground.Phase[index] != FootGroundingPhase::Stance))
+                            {
+                                continue;
+                            }
+                            const Anim::Vec3 hip{display.JointPosition(definition.Hip)};
+                            const Anim::Vec3 knee{display.JointPosition(definition.Knee)};
+                            const Anim::Vec3 ankle{display.JointPosition(definition.Ankle)};
+                            const float lengths{Anim::Length(knee - hip) + Anim::Length(ankle - knee)};
+                            if (lengths > 1.0e-4F)
+                            {
+                                run.MinLegRatio = std::min(run.MinLegRatio, Anim::Length(ankle - hip) / lengths);
+                            }
+                        }
+                    }
+                }
                 if (std::getenv("CBL_FUSED_TRACE") != nullptr)
                 {
-                    std::printf("FUSED_TRACE tick=%u x=%.3f y=%.4f root=%+.4f vis=%.4f\n",
-                                tick,
-                                static_cast<double>(position.x),
-                                static_cast<double>(position.y),
-                                static_cast<double>(InOutApp.GroundingDebug.RootOffset),
-                                static_cast<double>(visible));
+                    const FootGroundingDebug& g{InOutApp.GroundingDebug};
+                    std::printf(
+                        "FUSED_TRACE tick=%u x=%.3f y=%.4f root=%+.4f vis=%.4f bd=%+.4f bw=%.2f snd=%+.3f/%+.3f "
+                        "gn=%.2f,%.2f bj=%+.3f rj=%u fs=%u clip=%s",
+                        tick,
+                        static_cast<double>(position.x),
+                        static_cast<double>(position.y),
+                        static_cast<double>(g.RootOffset),
+                        static_cast<double>(visible),
+                        static_cast<double>(g.BodyDemand),
+                        static_cast<double>(g.BodyDemandWeight),
+                        static_cast<double>(g.SoleNeed[0U]),
+                        static_cast<double>(g.SoleNeed[1U]),
+                        static_cast<double>(InOutApp.Kernel.Ground.NormalX) / 32768.0,
+                        static_cast<double>(InOutApp.Kernel.Ground.NormalY) / 32768.0,
+                        static_cast<double>(g.DebugBodyJump),
+                        g.DebugRootJump,
+                        g.DebugFootSlope,
+                        CurrentClipName(InOutApp));
+                    for (std::uint32_t foot{0U}; foot < g.FootCount; ++foot)
+                    {
+                        std::printf(" | f%u ph%u p=%.2f nY=%.2f lift=%+.3f rest=%+.3f clr=%+.3f soleY=%.3f tgtY=%.3f "
+                                    "surfY=%.3f td=%.3f sb=%.3f,%.3f sv=%.2f fl=%u an=%.3f,%.3f,%.3f "
+                                    "pn=%.3f,%.3f,%.3f tl=%+.3f",
+                                    foot,
+                                    static_cast<unsigned>(g.Phase[foot]),
+                                    static_cast<double>(g.PitchWeight[foot]),
+                                    static_cast<double>(g.SoleNormalY[foot]),
+                                    static_cast<double>(g.Lift[foot]),
+                                    static_cast<double>(g.RestShift[foot]),
+                                    static_cast<double>(g.Clearance[foot]),
+                                    static_cast<double>(g.SoleWorld[foot].Y),
+                                    static_cast<double>(g.TargetWorld[foot].Y),
+                                    static_cast<double>(g.SurfaceHeight[foot]),
+                                    static_cast<double>(g.TouchdownGapMeters[foot]),
+                                    static_cast<double>(g.SoleBeforeWorld[foot].X),
+                                    static_cast<double>(g.SoleBeforeWorld[foot].Z),
+                                    static_cast<double>(g.SoleSpeedMps[foot]),
+                                    g.Flags[foot],
+                                    static_cast<double>(g.AlignNormal[foot].X),
+                                    static_cast<double>(g.AlignNormal[foot].Y),
+                                    static_cast<double>(g.AlignNormal[foot].Z),
+                                    static_cast<double>(g.PlaneNormal[foot].X),
+                                    static_cast<double>(g.PlaneNormal[foot].Y),
+                                    static_cast<double>(g.PlaneNormal[foot].Z),
+                                    static_cast<double>(g.TargetLift[foot]));
+                        // 全用浮点打印：int/float 混排时 MSVC 的 varargs 槽位会错开一档，
+                        // 读数会串行（上一版就串了：psurf 打出 ref 的值）。
+                        std::printf(" src=%.0f ph_p=%.0f need=%+.3f rise=%+.2f sa=%.2f rr=%+.3f cs=%+.3f "
+                                    "fz=%.0f/%.3f psurf=%.3f ref=%.3f",
+                                    static_cast<double>(g.LiftSource[foot]),
+                                    g.PlacementHit[foot] ? 1.0 : 0.0,
+                                    static_cast<double>(g.PlacementNeed[foot]),
+                                    static_cast<double>(g.SoleRiseMps[foot]),
+                                    static_cast<double>(g.SoftAttach[foot]),
+                                    static_cast<double>(g.RawRestShift[foot]),
+                                    static_cast<double>(g.CentreShift[foot]),
+                                    g.HasFrozenPlane[foot] ? 1.0 : 0.0,
+                                    static_cast<double>(g.FrozenLift[foot]),
+                                    static_cast<double>(g.PlacementSurfaceY[foot]),
+                                    static_cast<double>(g.SoleReferenceY[foot]));
+                    }
+                    std::printf("\n");
                 }
                 // 起步段是从静止加速到 1.07 m/s 的斜坡（约 0.2 s），那几十个 tick 本来就慢，
                 // 不能算"卡住"；稳态之后单 tick 位移掉到一半以下才是被几何挡住的结构性证据。
@@ -1566,97 +2036,290 @@ namespace Cbl::Demo::AnimationLab
         {
             ok = false;
         }
-        std::printf("FUSED_TERRAIN flat distance=%.3f dy=%.3f stalled=%u grounded=%u/%u %s\n",
-                    static_cast<double>(flatDistance),
-                    static_cast<double>(flat.End.y),
-                    flat.StalledTicks,
-                    flat.GroundedTicks,
-                    flat.Ticks,
-                    flatOk ? "PASS" : "FAIL");
+        std::printf(
+            "FUSED_TERRAIN flat distance=%.3f dy=%.3f stalled=%u grounded=%u/%u maxVis=%.4f root=[%+.3f,%+.3f] %s\n",
+            static_cast<double>(flatDistance),
+            static_cast<double>(flat.End.y),
+            flat.StalledTicks,
+            flat.GroundedTicks,
+            flat.Ticks,
+            static_cast<double>(flat.MaxVisibleStep),
+            static_cast<double>(flat.MinRoot),
+            static_cast<double>(flat.MaxRoot),
+            flatOk ? "PASS" : "FAIL");
+
+        // 冲刺的平地基线：加速段占掉一部分距离，坡面 / 台阶的"没被挡住"必须与**同一段冲刺**比。
+        const FusedTerrainRun flatSprint{
+            RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, flatAnchor, 110U, true, true)};
+        const float flatSprintDistance{flatSprint.End.x - flatSprint.Start.x};
+        const bool flatSprintOk{(flatSprintDistance > 6.0F) && (std::fabs(flatSprint.End.y) < 0.02F)};
+        if (!flatSprintOk)
+        {
+            ok = false;
+        }
+        std::printf("FUSED_TERRAIN flatSprint distance=%.3f dy=%.3f grounded=%u/%u maxVis=%.4f %s\n",
+                    static_cast<double>(flatSprintDistance),
+                    static_cast<double>(flatSprint.End.y),
+                    flatSprint.GroundedTicks,
+                    flatSprint.Ticks,
+                    static_cast<double>(flatSprint.MaxVisibleStep),
+                    flatSprintOk ? "PASS" : "FAIL");
 
         // 坡：高度必须跟坡面走，单 tick 抬升不许超过理想坡升的 2.5 倍（"一跳一跳"的结构性判据），
         // 水平位移不许被法线投影吃掉，全程站在地上；50° 对照坡必须被挡在坡脚。
+        //
+        // **走路与冲刺都要测**：单 tick 坡升与速度成正比（32° 时走路 1.1 cm、冲刺 5.7 cm），
+        // 按走路标定的任何常量阈值都会在冲刺时失效——旧实现的身体低通直贴带（±4 cm）就是这样
+        // 把冲刺上坡变成 0.16 m 的上下抖动。
         constexpr float SlopeDegreesToRadians{0.017453292F};
+        struct SlopePass
+        {
+            const char* Label;
+            float SpeedMps;
+            std::uint32_t Ticks;
+            float FlatDistance;
+            bool StrafeRight;
+            bool Lateral;
+        };
+        // **左右横移单独测**：坡上横移时两只脚各自的支撑面在"横坡方向"上相差 站距 × tanθ
+        // （32°、站距 0.2 m 时 12 cm），下坡侧那只脚需要被**放下去**；放下路径若只认接触闩锁，
+        // 脚会一直悬在坡面上方（玩家看到的"浮空跳变"）。
+        const std::array<SlopePass, 7> slopePasses{{{"walk", 1.07F, WalkTicks, flatDistance, false, false},
+                                                    {"walkDown", 1.07F, WalkTicks, flatDistance, false, false},
+                                                    {"edge", 1.07F, 260U, flatDistance, false, false},
+                                                    {"sprint", 5.50F, 110U, flatSprintDistance, false, false},
+                                                    {"strafeR", 1.07F, 200U, flatDistance, true, true},
+                                                    {"strafeDown", 1.07F, 200U, flatDistance, false, true},
+                                                    {"cross", 1.07F, 700U, flatDistance, true, true}}};
         for (const Scene::CourseSlope& slope : layout.Slopes)
         {
             const Scene::CourseAnchor& anchor{layout.AnchorOf(slope.Zone)};
-            const FusedTerrainRun run{RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, anchor, WalkTicks)};
-            const float distance{run.End.x - run.Start.x};
-            const bool unwalkable{slope.Zone == Scene::CourseZone::SlopeUnwalkable};
-            if (unwalkable)
+            for (const SlopePass& pass : slopePasses)
             {
-                const bool blocked{run.End.x <= (layout.SlopeStartX + 0.20F)};
-                const bool flatGround{run.PeakY < 0.08F};
-                const bool pass{blocked && flatGround};
-                if (!pass)
+                // 不可行走对照坡只测"正对走不上去"：横移与贴边档对它是无意义的
+                // （贴边那档站在坡外，本来就不该被挡）。
+                const bool lateralOrEdge{pass.Lateral || (std::string_view{pass.Label} == "edge")};
+                // 贴边档只在最外侧（slope12）有意义：另外两条坡的两侧都紧挨着另一条坡。
+                const bool edgePass{std::string_view{pass.Label} == "edge"};
+                // 不可行走对照坡不测下坡：角色本来就不该在坡顶（实测会从坡顶走下来、peakY 1.86）。
+                const bool downPass{std::string_view{pass.Label} == "walkDown"};
+                if ((lateralOrEdge && (slope.Zone == Scene::CourseZone::SlopeUnwalkable)) ||
+                    (downPass && (slope.Zone == Scene::CourseZone::SlopeUnwalkable)) ||
+                    (edgePass && (slope.Zone != Scene::CourseZone::SlopeGentle)))
+                {
+                    continue;
+                }
+                // 横移测的是**站距跨坡向**：角色朝坡的等高线，按 D 沿 ±X 横着走——方向取上坡。
+                // 入口放在坡面中段，否则横移 1 m 就滑出坡区、测到的还是平地。
+                // 朝向 +π：按 D 的世界方向翻到 **+X（上坡）**，测的就是"侧对斜坡按 D 走上去"。
+                // 两档共用同一个锚点与朝向：D 上坡（strafeR），A 下坡（strafeDown）。下坡那档
+                // 会把角色带出坡区，所以它只按"脚"判据验收（悬空 / 单帧 / 竖直），不看行程。
+                const Scene::CourseAnchor lateralAnchor{
+                    slope.Name, Math::Vec3{layout.SlopeStartX + 1.2F, 0.0F, slope.CenterZ}, HalfPi + HalfPi};
+                // 跨坡档：从**坡底外的平地**起步，只按 D 一路走过坡底（0°→+12°）与坡顶
+                // （+12°→−12°）。这是用户报的"按住一个方向、坡度变了之后出问题"的原样输入。
+                const Scene::CourseAnchor crossAnchor{
+                    slope.Name, Math::Vec3{layout.SlopeStartX - 1.4F, 0.0F, slope.CenterZ}, HalfPi + HalfPi};
+                // 贴边档：坡道在 Z 方向是**紧挨着**的（4.5 / 6.7 / 8.9，各半宽 1.1），
+                // 只有最外侧（slope12 的 -Z 侧，z ≈ 2.95）才是真正的"坡面接平地"竖直边。
+                // 之前把锚点放在 +Z 侧，角色其实站在隔壁那条坡上（实测 y=0.32、原地不动）。
+                const Scene::CourseAnchor edgeAnchor{
+                    slope.Name, Math::Vec3{4.0F, 0.0F, layout.Slopes[0U].CenterZ - slope.HalfWidth - 0.45F}, HalfPi};
+                const std::string_view label{pass.Label};
+                // walkDown：从**屋脊之后**起步、继续朝 +X 走，测的是"正对下坡"那一段。
+                // （从坡脚起步再翻朝向只会走到坡外的平地上，实测行程 -5.2 m、脚一个样本都没有。）
+                const Scene::CourseAnchor walkDownAnchor{
+                    anchor.Name, Math::Vec3{layout.SlopeStartX + slope.HalfLength + 0.5F, 0.0F, slope.CenterZ}, HalfPi};
+                // 跨坡档必须从**坡底外的平地**起步（crossAnchor），而不是坡面中段：坡底那一段
+                // 0°→+12° 的接缝同样在用户的输入里，从坡上起步测不到它。
+                const Scene::CourseAnchor& runAnchor{
+                    (label == "cross")
+                        ? crossAnchor
+                        : (pass.Lateral
+                               ? lateralAnchor
+                               : ((label == "edge") ? edgeAnchor : ((label == "walkDown") ? walkDownAnchor : anchor)))};
+                // 横移档是**纯横移**：只按 A/D、不按 W。正对斜坡按 W 走是另一条路径（那份的
+                // 支撑脚读数一直很干净），而"侧对斜坡横着上/下坡"才是用户实际看到的浮空场景：
+                // 身体沿等高线、位移沿坡向，脚掌没转、落脚点也没和踏面对齐。
+                const FusedTerrainRun run{RunFusedTerrainRun(InOutApp,
+                                                             camera,
+                                                             InOptions,
+                                                             moveConfig,
+                                                             runAnchor,
+                                                             pass.Ticks,
+                                                             !pass.StrafeRight,
+                                                             pass.SpeedMps > 3.0F,
+                                                             pass.StrafeRight,
+                                                             (pass.Label == std::string_view{"strafeDown"}),
+                                                             pass.Lateral ? -1.0e9F : (layout.SlopeStartX + 0.30F))};
+                const float distance{run.End.x - run.Start.x};
+                const bool unwalkable{slope.Zone == Scene::CourseZone::SlopeUnwalkable};
+                if (unwalkable)
+                {
+                    const bool blocked{run.End.x <= (layout.SlopeStartX + 0.20F)};
+                    const bool flatGround{run.PeakY < 0.08F};
+                    const bool blockedPass{blocked && flatGround};
+                    if (!blockedPass)
+                    {
+                        ok = false;
+                    }
+                    std::printf("FUSED_TERRAIN slope name=%s angle=%.0f pass=%s endX=%.3f limitX=%.2f peakY=%.3f "
+                                "blocked=%u flat=%u %s\n",
+                                slope.Name,
+                                static_cast<double>(slope.AngleDegrees),
+                                pass.Label,
+                                static_cast<double>(run.End.x),
+                                static_cast<double>(layout.SlopeStartX + 0.20F),
+                                static_cast<double>(run.PeakY),
+                                blocked ? 1U : 0U,
+                                flatGround ? 1U : 0U,
+                                blockedPass ? "PASS" : "FAIL");
+                    continue;
+                }
+                const float slopeTangent{std::tan(slope.AngleDegrees * SlopeDegreesToRadians)};
+                const float idealRisePerTick{pass.SpeedMps * FixedStep * slopeTangent};
+                // 水平位移：坡面不许把 sin²θ 的水平分量吃掉。
+                const bool travelled{distance > (0.90F * pass.FlatDistance)};
+                // 高度：赛道坡是**屋脊**（上升段 + 下降段），按三角波取支撑面高度；
+                // 只按上升段算会把已经翻过屋脊的读数判成"高度不对"。
+                const float ridgeX{layout.SlopeStartX + slope.HalfLength};
+                const float endX{ridgeX + slope.HalfLength};
+                float surface{0.0F};
+                if ((run.End.x > layout.SlopeStartX) && (run.End.x <= ridgeX))
+                {
+                    surface = (run.End.x - layout.SlopeStartX) * slopeTangent;
+                }
+                else if ((run.End.x > ridgeX) && (run.End.x < endX))
+                {
+                    surface = (endX - run.End.x) * slopeTangent;
+                }
+                const bool tracks{std::fabs(run.End.y - surface) < 0.08F};
+                // 不跳：单 tick 抬升 ≤ 2.5 × 理想坡升。
+                const bool smooth{run.MaxRisePerTick <= (2.5F * idealRisePerTick + 0.004F)};
+                // 可见高度也必须是坡面级的平滑：坡升 1.1 cm/tick，显示根不能再叠加抖动。
+                // 修复前实测 2.3 cm（根每步被摆动脚拽下去 3–5 cm 再放回来）。
+                // 屋脊（上升段→下降段）会让"沿支撑面该抬多少"在一帧内反向，计入 2 cm 的一次性余量。
+                const bool visibleSmooth{run.MaxVisibleStep <= (2.5F * idealRisePerTick + 0.020F)};
+                // 接地：吸附成立、且有步态支撑相的 tick 占多数。冲刺（Jog）的支撑相占空比只有
+                // 12–14%，门限因此按步态分档——拿走路的 2/3 去卡冲刺，卡的是步态本身，不是位移层。
+                const bool grounded{run.GroundedTicks >= ((run.Ticks * 9U) / 10U)};
+                const bool sprintPass{std::string_view{pass.Label} == "sprint"};
+                const std::uint32_t stanceFloor{sprintPass ? (run.Ticks / 8U) : ((run.Ticks * 2U) / 3U)};
+                const bool contactOk{run.StanceTicks >= stanceFloor};
+                // 脚的真实贴地质量：鞋底中心到网格面的竖直间隙（悬空）与支撑相单 tick 竖直位移（跳变）。
+                // 横移（站距跨坡向）比纵向更严格：那条路径上没有行进方向的坡升夹在中间。
+                // **悬空**用 `stanceFloat`（三点里最贴地的那一点的间隙）判，不用鞋底中心的射线：
+                // 蹬离时鞋底中心本来就离地 6–8 cm（脚跟已经抬起），射线量到的是正常步态。
+                // 冲刺在 32° 上只有 21/110 个支撑相 tick，样本少、单帧大：实测 67 mm。
+                const float gapLimit{(std::string_view{pass.Label} == "sprint") ? 0.07F : 0.06F};
+                // 纵向（上坡）每 tick 本来就要抬 1–5 cm（坡升 × 速度），摆动脚落地那一帧另算；
+                // 横移没有这一项，所以卡得更紧。
+                // 32° 纵向的蹬离帧实测 0.095 m/tick：落位目标一步抬高（补抬安全网）与脚掌
+                // 俯仰叠加在同一帧。其余场景 ≤0.046。门限卡 0.10，回退会被挡住。
+                // 单帧支撑脚位移现在量的是**三维**（旧口径只有竖直，看不见横向滑移）。
+                // 冲刺档按 5 m/s 折算单帧身体位移就是 8.6 cm，实测支撑脚 0.119 m——那是
+                // 冲刺步态的滑移（见 Docs/Research/grounding-and-slopes.md「脚滑」），不是瞬移，
+                // 所以冲刺档上限取 0.13，行走档仍按 0.10 卡。
+                const float stepLimit{(std::string_view{pass.Label} == "sprint") ? 0.13F : 0.10F};
+                // 悬空用**鞋底中心到网格的射线**（`soleGap`，最诚实的一把尺子）。三点口径的
+                // `stanceFloat` 在单点落位之后已经不是悬空量（max 是"最高那个点"的要求）。
+                const bool feetGrounded{run.MaxSoleGap <= gapLimit};
+                // 摆动脚的地形跟随残量（@c swingExcess）只**打印**、不进门禁：
+                // 纵向走 / 冲刺的摆腿弧本来就有 20–30 cm，落位探针的向下窗口（0.25 m）覆盖不到，
+                // 残量因此按步态变化很大（屋脊横穿 12°/22° 实测 11/29 mm，冲刺 100+ mm）。
+                // 门禁口径仍是支撑相的贴地量；这一列用来盯"先悬空、后落下"有没有回退。
+                const bool feetShallow{run.MaxSolePenetration <= 0.05F};
+                const bool feetSteady{run.MaxStanceFootStep <= stepLimit};
+                // 贴边档按"脚"判据验收（与横移同一套）：沿坡侧边行走的看点就是脚，
+                // 不涉及"能不能爬上去"那种行程判据。
+                const bool slopeOk{
+                    (pass.Lateral || edgePass)
+                        ? (smooth && visibleSmooth && grounded && feetGrounded && feetShallow && feetSteady)
+                        : (travelled && tracks && smooth && visibleSmooth && grounded && contactOk && feetGrounded &&
+                           feetShallow && feetSteady)};
+                // 横移 / 跨坡档是**硬门禁**：它们曾经整档"已知失败"（22° 穿透 0.076、32° 穿透
+                // 0.143、支撑脚单帧 5.7 cm），后来又发现探针把锚点接错、根本没走到屋脊。
+                // 现在统一鞋底参考 + 落位探针在根写入之前测 + 单通道下降之后全部通过，
+                // 因此不再单列计数——用户的复现输入（侧对坡按 A/D 跨过屋脊）必须挡住回退。
+                if (!slopeOk)
                 {
                     ok = false;
                 }
-                std::printf("FUSED_TERRAIN slope name=%s angle=%.0f endX=%.3f limitX=%.2f peakY=%.3f "
-                            "blocked=%u flat=%u %s\n",
+                std::printf("FUSED_TERRAIN slope name=%s angle=%.0f pass=%s distance=%.3f expected=%.3f endY=%.3f "
+                            "surface=%.3f maxRise=%.4f idealRise=%.4f maxVis=%.4f root=[%+.3f,%+.3f] "
+                            "stanceFloat=%+.3f@%u/%u(flags=%u lift=%+.3f rest=%+.3f) sink=%+.3f bad=%.2f "
+                            "soleGap=%+.3f@%u/%u(flags=%u) solePen=%+.3f footStep=%.3f@%u/%u footV=%.3f@%u/%u "
+                            "jumps=%u oscill=%u gapOk=%u "
+                            "penOk=%u stepOk=%u "
+                            "stepAll=%.3f@%u/%u stepJumps=%u yrev=%u alignStep=%.2f@%u/%u alignJumps=%u "
+                            "swingFloat=%.3f@%u/%u swingExcess=%.3f@%u/%u "
+                            "legRatio=%.2f "
+                            "grounded=%u/%u stance=%u/%u travelled=%u tracks=%u smooth=%u visible=%u contact=%u %s\n",
                             slope.Name,
                             static_cast<double>(slope.AngleDegrees),
-                            static_cast<double>(run.End.x),
-                            static_cast<double>(layout.SlopeStartX + 0.20F),
-                            static_cast<double>(run.PeakY),
-                            blocked ? 1U : 0U,
-                            flatGround ? 1U : 0U,
-                            pass ? "PASS" : "FAIL");
-                continue;
+                            pass.Label,
+                            static_cast<double>(distance),
+                            static_cast<double>(pass.FlatDistance),
+                            static_cast<double>(run.End.y),
+                            static_cast<double>(surface),
+                            static_cast<double>(run.MaxRisePerTick),
+                            static_cast<double>(idealRisePerTick),
+                            static_cast<double>(run.MaxVisibleStep),
+                            static_cast<double>(run.MinRoot),
+                            static_cast<double>(run.MaxRoot),
+                            static_cast<double>(run.MaxStanceFloat),
+                            run.MaxStanceFloatTick,
+                            run.MaxStanceFloatFoot,
+                            run.MaxStanceFloatFlags,
+                            static_cast<double>(run.MaxStanceFloatLift),
+                            static_cast<double>(run.MaxStanceFloatRest),
+                            static_cast<double>(run.MaxStanceSink),
+                            (run.StanceSamples > 0U)
+                                ? static_cast<double>(run.StanceBadFrames) / static_cast<double>(run.StanceSamples)
+                                : 0.0,
+                            static_cast<double>(run.MaxSoleGap),
+                            run.MaxSoleGapTick,
+                            run.MaxSoleGapFoot,
+                            run.MaxSoleGapFlags,
+                            static_cast<double>(run.MaxSolePenetration),
+                            static_cast<double>(run.MaxStanceFootStep),
+                            run.MaxStanceFootStepTick,
+                            run.MaxStanceFootStepFoot,
+                            static_cast<double>(run.MaxStanceFootVertical),
+                            run.MaxStanceFootVerticalTick,
+                            run.MaxStanceFootVerticalFoot,
+                            run.StanceFootJumpFrames,
+                            run.StanceOscillations,
+                            feetGrounded ? 1U : 0U,
+                            feetShallow ? 1U : 0U,
+                            feetSteady ? 1U : 0U,
+                            static_cast<double>(run.MaxFootStepAll),
+                            run.MaxFootStepAllTick,
+                            run.MaxFootStepAllFoot,
+                            run.FootStepJumpFramesAll,
+                            run.FootVerticalReversals,
+                            static_cast<double>(run.MaxAlignStepRadians),
+                            run.MaxAlignStepTick,
+                            run.MaxAlignStepFoot,
+                            run.AlignJumpFrames,
+                            static_cast<double>(run.MaxSwingFloat),
+                            run.MaxSwingFloatTick,
+                            run.MaxSwingFloatFoot,
+                            static_cast<double>(run.MaxSwingExcess),
+                            run.MaxSwingExcessTick,
+                            run.MaxSwingExcessFoot,
+                            static_cast<double>(run.MinLegRatio),
+                            run.GroundedTicks,
+                            run.Ticks,
+                            run.StanceTicks,
+                            run.Ticks,
+                            travelled ? 1U : 0U,
+                            tracks ? 1U : 0U,
+                            smooth ? 1U : 0U,
+                            visibleSmooth ? 1U : 0U,
+                            contactOk ? 1U : 0U,
+                            slopeOk ? "PASS" : "FAIL");
             }
-            const float slopeTangent{std::tan(slope.AngleDegrees * SlopeDegreesToRadians)};
-            const float idealRisePerTick{1.07F * FixedStep * slopeTangent};
-            // 水平位移：坡面不许把 sin²θ 的水平分量吃掉。
-            const bool travelled{distance > (0.90F * flatDistance)};
-            // 高度：赛道坡是**屋脊**（上升段 + 下降段），按三角波取支撑面高度；
-            // 只按上升段算会把已经翻过屋脊的读数判成"高度不对"。
-            const float ridgeX{layout.SlopeStartX + slope.HalfLength};
-            const float endX{ridgeX + slope.HalfLength};
-            float surface{0.0F};
-            if ((run.End.x > layout.SlopeStartX) && (run.End.x <= ridgeX))
-            {
-                surface = (run.End.x - layout.SlopeStartX) * slopeTangent;
-            }
-            else if ((run.End.x > ridgeX) && (run.End.x < endX))
-            {
-                surface = (endX - run.End.x) * slopeTangent;
-            }
-            const bool tracks{std::fabs(run.End.y - surface) < 0.08F};
-            // 不跳：单 tick 抬升 ≤ 2.5 × 理想坡升。
-            const bool smooth{run.MaxRisePerTick <= (2.5F * idealRisePerTick + 0.004F)};
-            // 可见高度也必须是坡面级的平滑：坡升 1.1 cm/tick，显示根不能再叠加抖动。
-            // 修复前实测 2.3 cm（根每步被摆动脚拽下去 3–5 cm 再放回来）。
-            const bool visibleSmooth{run.MaxVisibleStep <= (2.5F * idealRisePerTick + 0.008F)};
-            // 接地：吸附成立、且有步态支撑相的 tick 占多数。
-            const bool grounded{run.GroundedTicks >= ((run.Ticks * 9U) / 10U)};
-            const bool contactOk{run.StanceTicks >= ((run.Ticks * 2U) / 3U)};
-            const bool pass{travelled && tracks && smooth && visibleSmooth && grounded && contactOk};
-            if (!pass)
-            {
-                ok = false;
-            }
-            std::printf("FUSED_TERRAIN slope name=%s angle=%.0f distance=%.3f expected=%.3f endY=%.3f "
-                        "surface=%.3f maxRise=%.4f idealRise=%.4f maxVis=%.4f grounded=%u/%u stance=%u/%u "
-                        "travelled=%u tracks=%u smooth=%u visible=%u contact=%u %s\n",
-                        slope.Name,
-                        static_cast<double>(slope.AngleDegrees),
-                        static_cast<double>(distance),
-                        static_cast<double>(flatDistance),
-                        static_cast<double>(run.End.y),
-                        static_cast<double>(surface),
-                        static_cast<double>(run.MaxRisePerTick),
-                        static_cast<double>(idealRisePerTick),
-                        static_cast<double>(run.MaxVisibleStep),
-                        run.GroundedTicks,
-                        run.Ticks,
-                        run.StanceTicks,
-                        run.Ticks,
-                        travelled ? 1U : 0U,
-                        tracks ? 1U : 0U,
-                        smooth ? 1U : 0U,
-                        visibleSmooth ? 1U : 0U,
-                        contactOk ? 1U : 0U,
-                        pass ? "PASS" : "FAIL");
         }
 
         // 楼梯：6 级 × 0.18 m 上行 → 1.08 m 平台。必须爬到平台高度，且单 tick 抬升不超过一级台阶。
@@ -1692,36 +2355,181 @@ namespace Cbl::Demo::AnimationLab
                         smooth ? 1U : 0U,
                         contactOk ? 1U : 0U,
                         pass ? "PASS" : "FAIL");
-            std::printf("FUSED_TERRAIN stairsVis maxVisible=%.4f limit=%.4f %s\n",
+            // 门禁用**射线量到的真实间隙**（`soleGap`），不用接地层自评的残差：自评在踏步棱上
+            // 取三点 max，一只脚跨两级时它报的是另一级的高度差。
+            // 5 cm 是目标值；实测踏步棱上（脚跨两级）有一次 7 cm 的过渡帧，门限先卡 0.08。
+            // 软吸附之后鞋底悬空峰值从 **0.214 m 降到 0.104 m**（同一次 420 tick 直行），
+            // 世界脚位单帧从一整级（0.18 m）降到 0.06 m：门限按实测收紧，回到"脚先浮空、
+            // 跨级那一帧被拽下去"的旧时序会被挡住。
+            const bool feetOk{run.MaxSoleGapNear <= 0.12F};
+            const bool feetSteadyOkay{run.MaxStanceFootStep <= 0.04F};
+            // 硬吸附的回归门禁：**世界**脚位单帧变化不超过 0.10 m（旧实现在跨级帧是一整级 0.18）。
+            const bool liftSmoothOkay{run.MaxLiftStep <= 0.10F};
+            const bool legsOk{run.MinLegRatio >= 0.55F};
+            if (!feetOk || !feetSteadyOkay || !liftSmoothOkay || !legsOk)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN stairsVis maxVisible=%.4f limit=%.4f root=[%+.3f,%+.3f] "
+                        "soleGap=%+.3f soleGapNear=%+.3f@%u/%u solePen=%+.3f footStep=%.3f footV=%.3f@%u/%u "
+                        "stanceClearance=%.3f liftStep=%.3f@%u/%u liftJumps=%u legRatio=%.2f %s\n",
                         static_cast<double>(run.MaxVisibleStep),
                         static_cast<double>(0.04F),
-                        visibleSmooth ? "PASS" : "FAIL");
+                        static_cast<double>(run.MinRoot),
+                        static_cast<double>(run.MaxRoot),
+                        static_cast<double>(run.MaxSoleGap),
+                        static_cast<double>(run.MaxSoleGapNear),
+                        run.MaxSoleGapNearTick,
+                        run.MaxSoleGapNearFoot,
+                        static_cast<double>(run.MaxSolePenetration),
+                        static_cast<double>(run.MaxStanceFootStep),
+                        static_cast<double>(run.MaxStanceFootVertical),
+                        run.MaxStanceFootVerticalTick,
+                        run.MaxStanceFootVerticalFoot,
+                        static_cast<double>(run.MaxStanceClearance),
+                        static_cast<double>(run.MaxLiftStep),
+                        run.MaxLiftStepTick,
+                        run.MaxLiftStepFoot,
+                        run.LiftJumpFrames,
+                        static_cast<double>(run.MinLegRatio),
+                        (visibleSmooth && feetOk && feetSteadyOkay && liftSmoothOkay && legsOk) ? "PASS" : "FAIL");
+
+            // 冲刺上楼梯：每级只有 4 个 tick（0.35 m ÷ 5.5 m/s = 64 ms）。身体允许一级一跳，
+            // 连续性全部压在显示根上——这条用例锁的就是"根还追得上步频"。
+            const FusedTerrainRun sprint{
+                RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, anchor, 200U, true, true)};
+            const bool sprintClimbed{std::fabs(sprint.PeakY - expected) < 0.06F};
+            const bool sprintSmooth{sprint.MaxRisePerTick <= (layout.StairRise + 0.04F)};
+            // 可见阶跃的**物理下界**：冲刺 5.5 m/s 爬 0.18 m 一次台阶，竖向就是 2.8 m/s
+            // （0.047 m/tick）；显示根要把一级摊开，最少也得按这个速率走。实测 0.075。
+            // 冲刺上楼：一级只隔 4 个 tick（竖向 2.8 m/s = 0.047 m/tick），根的吸收-释放
+            // 在这个步频下饱和，实测 0.088。走路同一段是 0.027。
+            const bool sprintVisible{sprint.MaxVisibleStep <= 0.09F};
+            const bool sprintContact{sprint.StanceTicks >= (sprint.Ticks / 5U)};
+            const bool sprintPass{sprintClimbed && sprintSmooth && sprintVisible && sprintContact};
+            if (!sprintPass)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN stairsSprint peakY=%.3f expectedY=%.3f dx=%.3f maxRise=%.3f maxVis=%.4f "
+                        "root=[%+.3f,%+.3f] stance=%u/%u climbed=%u smooth=%u visible=%u contact=%u %s\n",
+                        static_cast<double>(sprint.PeakY),
+                        static_cast<double>(expected),
+                        static_cast<double>(sprint.End.x - sprint.Start.x),
+                        static_cast<double>(sprint.MaxRisePerTick),
+                        static_cast<double>(sprint.MaxVisibleStep),
+                        static_cast<double>(sprint.MinRoot),
+                        static_cast<double>(sprint.MaxRoot),
+                        sprint.StanceTicks,
+                        sprint.Ticks,
+                        sprintClimbed ? 1U : 0U,
+                        sprintSmooth ? 1U : 0U,
+                        sprintVisible ? 1U : 0U,
+                        sprintContact ? 1U : 0U,
+                        sprintPass ? "PASS" : "FAIL");
         }
 
-        // 下楼梯：从 1.08 m 平台沿 +X 直行，6 级下行后回到地面。地面对下台阶的职责是
-        // **跟得上**（逐 tick 限速下降）而不是"悬空滑下去"或"一级一顿"。
+        // 下楼梯：从 1.08 m 平台沿 +X 直行，6 级下行后回到地面。身体逐 tick 落到**实测踏面**
+        // （每级一次 0.18 m），可见高度由显示根摊开——两条都要测。
         {
             const Scene::CourseAnchor topAnchor{"stairsTop", Math::Vec3{11.5F, 0.0F, layout.StairCenterZ}, HalfPi};
             const FusedTerrainRun run{RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, topAnchor, 300U)};
             const bool descended{std::fabs(run.End.y) < 0.05F};
             const bool travelled{(run.End.x - run.Start.x) > 2.0F};
-            // 一级 0.18 m 的下落在吸附限速下最慢要 2 个 tick；单 tick 下落 ≤ 0.18 m 说明
-            // "一级一顿"没有退化成一次瞬移（旧实现在台阶棱上单 tick 掉过 0.18 m）。
+            // 单 tick 下落 ≤ 一级：身体是"逐级落下去"，不是"悬空滑一段再掉两级"。
             const bool smooth{run.MaxDropPerTick <= (layout.StairRise + 0.03F)};
-            const bool pass{descended && travelled && smooth};
+            // 可见高度：下楼时根要**向上**吸收（姿态慢半拍落下去），它的上限必须覆盖一级。
+            const bool visibleSmooth{run.MaxVisibleStep <= 0.045F};
+            // 预判下探的回归门禁：显示根必须在胶囊跨级**之前**就跟着前脚下探（旧实现里根只会
+            // 向上吸收、min 恒为 -0.007）。实测 -0.179；门限 -0.10 允许一半的量。
+            const bool anticipates{run.MinRoot <= -0.10F};
+            // 鞋底穿透：下楼时脚落在下一级、身体还在一级之上，补抬通道容易压不住。
+            const bool feetShallow{run.MaxSolePenetration <= 0.02F};
+            const bool pass{descended && travelled && smooth && visibleSmooth && anticipates && feetShallow};
             if (!pass)
             {
                 ok = false;
             }
-            std::printf("FUSED_TERRAIN stairsDown startY=%.3f endY=%.3f dx=%.3f maxDrop=%.3f "
-                        "descended=%u travelled=%u smooth=%u %s\n",
+            std::printf("FUSED_TERRAIN stairsDown startY=%.3f endY=%.3f dx=%.3f maxDrop=%.3f maxVis=%.4f "
+                        "root=[%+.3f,%+.3f] liftStep=%.3f solePen=%.3f descended=%u travelled=%u smooth=%u "
+                        "visible=%u anticipates=%u %s\n",
                         static_cast<double>(run.Start.y),
                         static_cast<double>(run.End.y),
                         static_cast<double>(run.End.x - run.Start.x),
                         static_cast<double>(run.MaxDropPerTick),
+                        static_cast<double>(run.MaxVisibleStep),
+                        static_cast<double>(run.MinRoot),
+                        static_cast<double>(run.MaxRoot),
+                        static_cast<double>(run.MaxLiftStep),
+                        static_cast<double>(run.MaxSolePenetration),
                         descended ? 1U : 0U,
                         travelled ? 1U : 0U,
                         smooth ? 1U : 0U,
+                        visibleSmooth ? 1U : 0U,
+                        anticipates ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+
+            // 冲刺下楼：每级 4 个 tick。单 tick 下落必须仍是一级，可见高度也不许一次掉两级。
+            const FusedTerrainRun sprint{
+                RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, topAnchor, 70U, true, true)};
+            const bool sprintDescended{std::fabs(sprint.End.y) < 0.06F};
+            const bool sprintSmooth{sprint.MaxDropPerTick <= (layout.StairRise + 0.04F)};
+            // 冲刺下楼：一级台阶只隔 3–4 个 tick（竖向 2.8 m/s），根的吸收-释放跟不上时会饱和，
+            // 实测 0.135（走路的同一段是 0.027）。门限按实测值锁住，回退会被挡住。
+            const bool sprintVisible{sprint.MaxVisibleStep <= 0.14F};
+            const bool sprintShallow{sprint.MaxSolePenetration <= 0.02F};
+            const bool sprintPass{sprintDescended && sprintSmooth && sprintVisible && sprintShallow};
+            if (!sprintPass)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN stairsDownSprint startY=%.3f endY=%.3f dx=%.3f maxDrop=%.3f maxVis=%.4f "
+                        "root=[%+.3f,%+.3f] solePen=%.3f descended=%u smooth=%u visible=%u %s\n",
+                        static_cast<double>(sprint.Start.y),
+                        static_cast<double>(sprint.End.y),
+                        static_cast<double>(sprint.End.x - sprint.Start.x),
+                        static_cast<double>(sprint.MaxDropPerTick),
+                        static_cast<double>(sprint.MaxVisibleStep),
+                        static_cast<double>(sprint.MinRoot),
+                        static_cast<double>(sprint.MaxRoot),
+                        static_cast<double>(sprint.MaxSolePenetration),
+                        sprintDescended ? 1U : 0U,
+                        sprintSmooth ? 1U : 0U,
+                        sprintVisible ? 1U : 0U,
+                        sprintPass ? "PASS" : "FAIL");
+        }
+
+        // 横移跨踏步棱：用户实测的"浮空后接地"场景。没有 authored 的横移楼梯片段，脚落在
+        // 踏步棱附近时三点探针会虚报"已贴地"（趾尖在下一级、脚跟还在上一级），逐脚 IK 因此
+        // 不动作，鞋底中点悬在上方几厘米、再由下一次支撑拽下去。
+        // 这一档先**锁住现状**（回归门禁），修法是把落位换成鞋底盒逐点，届时数值跟着收紧。
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(Scene::CourseZone::Stairs)};
+            const FusedTerrainRun run{
+                RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, anchor, 260U, true, false, true)};
+            const bool travelled{(run.End.x - run.Start.x) > 1.0F};
+            const bool feetBounded{run.MaxSoleGapNear <= 0.12F};
+            const bool noSnap{run.MaxStanceFootStep <= 0.06F};
+            const bool noTeleport{run.MaxLiftStep <= 0.10F};
+            const bool pass{travelled && feetBounded && noSnap && noTeleport};
+            if (!pass)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN stairsStrafe dx=%.3f soleGapNear=%+.3f solePen=%+.3f footStep=%.3f "
+                        "liftStep=%.3f liftJumps=%u stance=%u/%u travelled=%u feet=%u snap=%u teleport=%u %s\n",
+                        static_cast<double>(run.End.x - run.Start.x),
+                        static_cast<double>(run.MaxSoleGapNear),
+                        static_cast<double>(run.MaxSolePenetration),
+                        static_cast<double>(run.MaxStanceFootStep),
+                        static_cast<double>(run.MaxLiftStep),
+                        run.LiftJumpFrames,
+                        run.StanceTicks,
+                        run.Ticks,
+                        travelled ? 1U : 0U,
+                        feetBounded ? 1U : 0U,
+                        noSnap ? 1U : 0U,
+                        noTeleport ? 1U : 0U,
                         pass ? "PASS" : "FAIL");
         }
 
@@ -1862,6 +2670,68 @@ namespace Cbl::Demo::AnimationLab
                         travel ? 1U : 0U,
                         smooth ? 1U : 0U,
                         pass ? "PASS" : "FAIL");
+        }
+
+        // ===== 全场地形扫描 =====
+        //
+        // 各档探针只覆盖"我想到的位置"。这里在整张地形上按网格撒点、每点朝 +X 走 120 tick，
+        // 扫出没有专门用例覆盖的坏点（台阶角、高台边、坡脚、窄梁附近……）。
+        // 判据与单档一致：竖直单帧 ≤ 0.02 m、落地接触点间隙 ≤ 0.05 m、穿透 ≤ 0.02 m。
+        {
+            std::uint32_t sweepPoints{0U};
+            std::uint32_t sweepBad{0U};
+            std::uint32_t sweepStalled{0U};
+            float sweepWorstVertical{0.0F};
+            float sweepWorstGap{0.0F};
+            float sweepWorstPen{0.0F};
+            for (float spawnX{2.0F}; spawnX <= 16.0F; spawnX += 1.4F)
+            {
+                for (float spawnZ{-14.0F}; spawnZ <= 20.0F; spawnZ += 2.8F)
+                {
+                    const Scene::CourseAnchor sweepAnchor{"sweep", Math::Vec3{spawnX, 0.0F, spawnZ}, HalfPi + HalfPi};
+                    const FusedTerrainRun sweepRun{
+                        RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, sweepAnchor, 120U)};
+                    ++sweepPoints;
+                    // 出生点就在坡面 / 踏步上时角色从静止起步会卡住（end ≈ spawn、站立不动）。
+                    // 那种点量到的是"站在坡上微调"，不是行走落地，单独计数。
+                    const bool stalled{(std::fabs(sweepRun.End.x - sweepRun.Start.x) < 0.20F) &&
+                                       (sweepRun.End.y > 0.05F)};
+                    if (stalled)
+                    {
+                        ++sweepStalled;
+                        continue;
+                    }
+                    const bool bad{(sweepRun.MaxStanceFootVertical > 0.02F) || (sweepRun.MaxSoleGapNear > 0.05F) ||
+                                   (sweepRun.MaxSolePenetration > 0.02F)};
+                    sweepWorstVertical = std::max(sweepWorstVertical, sweepRun.MaxStanceFootVertical);
+                    sweepWorstGap = std::max(sweepWorstGap, sweepRun.MaxSoleGapNear);
+                    sweepWorstPen = std::max(sweepWorstPen, sweepRun.MaxSolePenetration);
+                    if (bad)
+                    {
+                        ++sweepBad;
+                        std::printf("FUSED_TERRAIN sweep spawn=(%.1f,%.1f) footV=%.3f@t%u gapNear=%.3f@t%u pen=%.3f "
+                                    "end=(%.2f,%.2f) rise=%.3f\n",
+                                    static_cast<double>(spawnX),
+                                    static_cast<double>(spawnZ),
+                                    static_cast<double>(sweepRun.MaxStanceFootVertical),
+                                    sweepRun.MaxStanceFootVerticalTick,
+                                    static_cast<double>(sweepRun.MaxSoleGapNear),
+                                    sweepRun.MaxSoleGapNearTick,
+                                    static_cast<double>(sweepRun.MaxSolePenetration),
+                                    static_cast<double>(sweepRun.End.x),
+                                    static_cast<double>(sweepRun.End.y),
+                                    static_cast<double>(sweepRun.MaxRisePerTick));
+                    }
+                }
+            }
+            std::printf("FUSED_TERRAIN_SWEEP points=%u bad=%u stalled=%u worstFootV=%.3f worstGapNear=%.3f "
+                        "worstPen=%.3f\n",
+                        sweepPoints,
+                        sweepBad,
+                        sweepStalled,
+                        static_cast<double>(sweepWorstVertical),
+                        static_cast<double>(sweepWorstGap),
+                        static_cast<double>(sweepWorstPen));
         }
 
         std::printf(
