@@ -13,7 +13,7 @@
 | 量 | 写者 | 读者 | 延迟 |
 |---|---|---|---|
 | 身体位置、速度、朝向 | Kernel | Animation、Coupling、渲染 | 当前 tick |
-| 身体高度 | Kernel | Animation、Coupling | 当前 tick |
+| 身体高度 | Kernel（宿主的包含层扫掠 + 地面吸附，见 [Kernel.md](Kernel.md)） | Animation、Coupling | 当前 tick |
 | 接触平面、法线、摩擦 | Kernel | Animation、Coupling | 当前 tick |
 | 骨架姿态、关节变换 | Animation | 渲染、形状快照、Coupling | 当前 tick |
 | 脚锚、脚相位 | Animation | Kernel、Coupling | 1 tick |

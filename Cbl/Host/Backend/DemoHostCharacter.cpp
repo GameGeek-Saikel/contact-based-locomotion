@@ -389,6 +389,16 @@ namespace Cbl::Host::Backend
 
             /** 包含组的全局最低点。 */
             std::int64_t GlobalBottomZ{0};
+
+            /**
+             * @brief 包含组的水平足迹半径（各形状的最大水平半长），1/2^24 m。
+             *
+             * 台阶前视用它把探测点放到胶囊**前缘**：前缘一旦越过立面就抬身体，包含层因此不会
+             * 先插进踏步里再被推出来（那种"陷入→弹出"是用户能看见的穿模）。
+             */
+            std::int64_t GlobalFootprintX{0};
+
+            std::int64_t GlobalFootprintY{0};
         };
 
         /**
@@ -460,6 +470,8 @@ namespace Cbl::Host::Backend
                 {
                     sample.GlobalBottomZ = bottom;
                 }
+                sample.GlobalFootprintX = (footprintX > sample.GlobalFootprintX) ? footprintX : sample.GlobalFootprintX;
+                sample.GlobalFootprintY = (footprintY > sample.GlobalFootprintY) ? footprintY : sample.GlobalFootprintY;
                 sample.Valid = 1U;
                 if ((AbsRaw(InX - center.X) <= footprintX) && (AbsRaw(InY - center.Y) <= footprintY))
                 {
@@ -473,6 +485,213 @@ namespace Cbl::Host::Backend
 
             sample.LocalBottomZ = (localFound != 0U) ? localBottom : sample.GlobalBottomZ;
             return sample;
+        }
+
+        /** 生效的地面跟随参数：0 值字段换成默认值，@c ProbeUpRaw 回落支撑策略的台阶高。 */
+        struct ResolvedGroundFollow
+        {
+            bool Enabled{false};
+            std::int16_t WalkableCosRaw{Contacts::DefaultMaxSlopeCosRaw};
+            std::int64_t ProbeUpRaw{0};
+            std::int64_t ProbeDownRaw{DefaultGroundProbeDownRaw};
+            std::int64_t MaxFollowSpeedRaw{DefaultGroundFollowSpeedRaw};
+            std::int64_t ProbeRadiusRaw{DefaultGroundProbeRadiusRaw};
+            std::int64_t LandToleranceRaw{DefaultGroundLandToleranceRaw};
+            /** 单步允许的吸附下降量 = MaxFollowSpeed·dt，1/2^24 m。 */
+            std::int64_t DropPerStepRaw{0};
+            /** 身体竖向跟随的低通半衰期（ms）；0 = 用 @ref DefaultGroundFollowHalfLifeMilliseconds。 */
+            std::int64_t FollowHalfLifeMilliseconds{0};
+        };
+
+        /**
+         * @brief 解析地面跟随参数：把配置里的 0 值换成默认量，并把速度折算成每步位移。
+         *
+         * @param InConfig 角色配置；@c Support.MaxStepHeight 是 @c ProbeUpRaw 的默认来源，与内核抬步
+         *        同值才不会出现"包含层抬得上、吸附抬不上"。
+         */
+        [[nodiscard]] ResolvedGroundFollow ResolveGroundFollow(const DemoHostCharacterConfig& InConfig) noexcept
+        {
+            ResolvedGroundFollow follow{};
+            follow.Enabled = InConfig.Ground.Enabled;
+            follow.WalkableCosRaw =
+                (InConfig.Ground.WalkableCosRaw > 0) ? InConfig.Ground.WalkableCosRaw : Contacts::DefaultMaxSlopeCosRaw;
+            follow.ProbeUpRaw = (InConfig.Ground.ProbeUpRaw > 0)
+                                    ? InConfig.Ground.ProbeUpRaw
+                                    : static_cast<std::int64_t>(InConfig.Support.MaxStepHeight);
+            follow.ProbeDownRaw =
+                (InConfig.Ground.ProbeDownRaw > 0) ? InConfig.Ground.ProbeDownRaw : DefaultGroundProbeDownRaw;
+            follow.MaxFollowSpeedRaw = (InConfig.Ground.MaxFollowSpeedRaw > 0) ? InConfig.Ground.MaxFollowSpeedRaw
+                                                                               : DefaultGroundFollowSpeedRaw;
+            follow.ProbeRadiusRaw =
+                (InConfig.Ground.ProbeRadiusRaw > 0) ? InConfig.Ground.ProbeRadiusRaw : DefaultGroundProbeRadiusRaw;
+            follow.LandToleranceRaw = (InConfig.Ground.LandToleranceRaw > 0) ? InConfig.Ground.LandToleranceRaw
+                                                                             : DefaultGroundLandToleranceRaw;
+            follow.FollowHalfLifeMilliseconds = InConfig.Ground.FollowHalfLifeMilliseconds;
+            // SweepSphere 把半径 ≤ 0 当作未命中：探针半径归零会静默丢掉整条地面通道。
+            if (follow.ProbeRadiusRaw < 1)
+            {
+                follow.ProbeRadiusRaw = 1;
+            }
+            const double deltaSeconds{Time::GetDeltaSeconds(InConfig.Delta)};
+            if (deltaSeconds > 0.0)
+            {
+                follow.DropPerStepRaw = static_cast<std::int64_t>(
+                    std::llround(static_cast<double>(follow.MaxFollowSpeedRaw) * deltaSeconds));
+            }
+            return follow;
+        }
+
+        /** 一次地面探针的读数（世界 Z，1/2^24 m）。 */
+        struct GroundSample
+        {
+            std::uint8_t HasHit{0U};
+            std::int16_t NormalX{0};
+            std::int16_t NormalY{0};
+            std::int16_t NormalZ{0};
+            /** 命中点（支撑面）在探针中心水平位置上的世界 Z，1/2^24 m。 */
+            std::int64_t SurfaceZRaw{0};
+            std::int64_t PenetrationRaw{0};
+        };
+
+        /**
+         * @brief 从身体中心竖直向下扫一个小球，取支撑面高度。
+         *
+         * 球半径远小于台阶深度（@ref DefaultGroundProbeRadiusRaw = 2 cm），因此命中点的高度就是
+         * "身体中心正下方的支撑面高度"。用球扫掠而不是自造射线：几何层已经提供确定性的解析球扫掠
+         * （AABB / 球 / 胶囊 / 三角汤全覆盖），宿主不需要第二条查询路径。
+         *
+         * @param InStartZRaw 起点球心 Z（= 包含组下包络 + 向上窗口），1/2^24 m。
+         * @param InRangeRaw 向下量程，1/2^24 m；≤ 0 时不做查询。
+         */
+        [[nodiscard]] GroundSample ProbeGroundSurface(const HostGeometry::ReferenceWorld& InWorld,
+                                                      std::int64_t InX,
+                                                      std::int64_t InY,
+                                                      std::int64_t InStartZRaw,
+                                                      std::int64_t InRangeRaw,
+                                                      std::int64_t InRadiusRaw) noexcept
+        {
+            GroundSample sample{};
+            if (!(InRangeRaw > 0))
+            {
+                return sample;
+            }
+            const HostGeometry::KernelRaw3 from{InX, InY, InStartZRaw};
+            const HostGeometry::KernelRaw3 to{InX, InY, InStartZRaw - InRangeRaw};
+            const Contacts::SweepHit hit{HostGeometry::SweepSphere(InWorld, from, to, InRadiusRaw)};
+            if (hit.HasHit == 0U)
+            {
+                return sample;
+            }
+            sample.HasHit = 1U;
+            sample.NormalX = hit.NormalX;
+            sample.NormalY = hit.NormalY;
+            sample.NormalZ = hit.NormalZ;
+            sample.SurfaceZRaw = hit.HitPoint.Z;
+            sample.PenetrationRaw = hit.Penetration;
+            // 命中点是**过球心法线**在面上的垂足，落在探针中心的上坡/下坡侧 r·sinθ 处；
+            // 直接用它的 Z 会让坡上的身体系统性高 1 cm 量级（32°、r = 2 cm 时约 6.6 mm）。
+            // 按命中平面的法线把高度换算回探针中心的水平位置：
+            // n·(p − hit) = 0 ⇒ z = hit.z − (nx·Δx + ny·Δy) / nz。
+            if (sample.NormalZ > 0)
+            {
+                const double normalX{Contacts::DequantizeNormalAxis(hit.NormalX)};
+                const double normalY{Contacts::DequantizeNormalAxis(hit.NormalY)};
+                const double normalZ{Contacts::DequantizeNormalAxis(hit.NormalZ)};
+                const double deltaX{static_cast<double>(InX - hit.HitPoint.X)};
+                const double deltaY{static_cast<double>(InY - hit.HitPoint.Y)};
+                const double alongNormal{((normalX * deltaX) + (normalY * deltaY)) / normalZ};
+                sample.SurfaceZRaw = hit.HitPoint.Z - static_cast<std::int64_t>(std::llround(alongNormal));
+            }
+            return sample;
+        }
+
+        /**
+         * @brief 包含组的读数（下包络 + 水平足迹）：地面吸附把下包络放到支撑面上。
+         *
+         * Demo 的 @c stand 装配里下包络就是模型脚底平面（胶囊底 = 状态位置 − (半高 + 半径)），
+         * 因此"下包络贴地"与"脚底贴地"是同一件事。没有包含体时下包络回落到状态位置本身。
+         */
+        [[nodiscard]] ContainmentEnvelopeSample SampleContainment(
+            const DemoHostCharacterConfig& InConfig,
+            const DemoStepInput& InInput,
+            const HostGeometry::KernelRaw3& InStateOrigin) noexcept
+        {
+            DemoSubBodySupportInput supportInput{};
+            supportInput.Probes = InConfig.Probes;
+            supportInput.ProbeCount = InConfig.ProbeCount;
+            supportInput.Poses = InInput.ProbeOffsets;
+            supportInput.PoseCount = InInput.ProbeOffsetCount;
+            supportInput.StateOrigin = InStateOrigin;
+            ContainmentEnvelopeSample envelope{
+                SampleContainmentEnvelope(supportInput, InStateOrigin.X, InStateOrigin.Y)};
+            if (envelope.Valid == 0U)
+            {
+                envelope.GlobalBottomZ = InStateOrigin.Z;
+            }
+            return envelope;
+        }
+
+        /** @return 包含组的下包络（世界 Z，1/2^24 m）；没有包含体时回落到状态位置。 */
+        [[nodiscard]] std::int64_t ContainmentBottomRaw(const DemoHostCharacterConfig& InConfig,
+                                                        const DemoStepInput& InInput,
+                                                        const HostGeometry::KernelRaw3& InStateOrigin) noexcept
+        {
+            return SampleContainment(InConfig, InInput, InStateOrigin).GlobalBottomZ;
+        }
+
+        /** @return 命中法线是否可站立（`n·up ≥ 阈值`，up = 内核 +Z ⇒ 点积就是法线 Z 分量）。 */
+        [[nodiscard]] bool IsWalkableGroundNormal(const Contacts::SweepHit& InHit, std::int16_t InCosRaw) noexcept
+        {
+            return InHit.NormalZ >= InCosRaw;
+        }
+
+        /**
+         * @brief 台阶判据（Jolt @c mWalkStairsStepForwardTest 的等价物）：这个命中是不是**能跨过去的
+         *        低障碍**？
+         *
+         * 判据分两步，缺一不可：
+         *   1. 命中点不高于 `脚底 + 台阶高`——比脚底高一整级的东西是墙 / 高台，照常阻挡；
+         *   2. 从命中点沿法线的水平反方向往里挪 @ref DefaultGroundStepAheadRaw，向下探一次支撑面：
+         *      它的顶面必须可站立，且落在同一台阶窗口内。
+         *
+         * 为什么第 2 步必须存在：胶囊底部是球面，陡坡的接触点同样贴近脚底（50° 坡上约 0.11 m），
+         * 只看命中点高度会把 50° 坡当成台阶放过去，角色就会沿任意陡的坡面走上去。第 2 步里
+         * 陡坡的顶面法线不可站立，判据因此不成立。
+         */
+        [[nodiscard]] bool IsSteppableLowObstacle(const HostGeometry::ReferenceWorld& InWorld,
+                                                  const Contacts::SweepHit& InHit,
+                                                  const ResolvedGroundFollow& InFollow,
+                                                  std::int64_t InFootBottomZRaw) noexcept
+        {
+            // 命中点在顶边上：量化、皮肤与球面接触会让它比理论顶面高几个毫米，给一个接触量级的容差。
+            if (InHit.HitPoint.Z > (InFootBottomZRaw + InFollow.ProbeUpRaw + DefaultGroundStepAheadRaw))
+            {
+                return false;
+            }
+            const double normalX{Contacts::DequantizeNormalAxis(InHit.NormalX)};
+            const double normalY{Contacts::DequantizeNormalAxis(InHit.NormalY)};
+            const double horizontalLength{std::sqrt((normalX * normalX) + (normalY * normalY))};
+            if (!(horizontalLength > 1.0e-3))
+            {
+                // 法线竖直（顶面 / 底面）：不按低障碍处理，交给可站立面判据与常规阻挡。
+                return false;
+            }
+            const auto Inward = [horizontalLength](std::int64_t InComponent, std::int64_t InPoint) noexcept
+            {
+                const double unit{(static_cast<double>(InComponent) / 32768.0) / horizontalLength};
+                return InPoint -
+                       static_cast<std::int64_t>(std::llround(unit * static_cast<double>(DefaultGroundStepAheadRaw)));
+            };
+            // 探针起点 + 量程都要留出球半径：命中的支撑面可能正好落在窗口上沿。
+            const std::int64_t start{InFootBottomZRaw + InFollow.ProbeUpRaw + InFollow.ProbeRadiusRaw};
+            const GroundSample ahead{ProbeGroundSurface(InWorld,
+                                                        Inward(InHit.NormalX, InHit.HitPoint.X),
+                                                        Inward(InHit.NormalY, InHit.HitPoint.Y),
+                                                        start,
+                                                        InFollow.ProbeUpRaw + InFollow.ProbeRadiusRaw,
+                                                        InFollow.ProbeRadiusRaw)};
+            return (ahead.HasHit != 0U) && (ahead.NormalZ >= InFollow.WalkableCosRaw) &&
+                   (ahead.SurfaceZRaw <= (InFootBottomZRaw + InFollow.ProbeUpRaw));
         }
     }  // namespace
 
@@ -1195,16 +1414,20 @@ namespace Cbl::Host::Backend
                 supportInput, InOutCharacter.SubBodySupport, InOutCharacter.SubBodySupport);
         };
 
+        // 接触层查询。**没有接触层探针也要继续往下走**：位置层（重力、包含层 collide-and-slide、
+        // 地面吸附）的职责不依赖接触查询，整步早退会让"只有包含层的角色"完全不动。这里只把
+        // 上一帧的快照清掉（否则求解层会拿旧接触继续算），支撑表按"无内核接触"重建。
+        HostGeometry::ProbeQueryReport report{};
         if (requests == 0U)
         {
-            // 没有接触请求时快照不一定是本步的，因此不合并内核接触，只保留宿主向下查询。
-            buildSupport(nullptr);
-            return result;
+            InOutCharacter.Snapshot = Contacts::CollisionSnapshot{};
+            result.ContactCount = 0U;
         }
-
-        const HostGeometry::ProbeQueryReport report{
-            HostGeometry::FillSnapshotFromProbeBatch(InInput.World, batch, InOutCharacter.Snapshot)};
-        result.ContactCount = report.ContactsWritten;
+        else
+        {
+            report = HostGeometry::FillSnapshotFromProbeBatch(InInput.World, batch, InOutCharacter.Snapshot);
+            result.ContactCount = report.ContactsWritten;
+        }
 
         // 逐探针附加表面速度（支撑脚的“传送带”）：宿主给出脚相对身体的速度，摩擦因此
         // 作用在脚与地面的真实滑移上，而不是把身体当成在地面上滑动。
@@ -1367,14 +1590,52 @@ namespace Cbl::Host::Backend
         InOutCharacter.State = stepped.State;
         InOutCharacter.Working = stepped.Working;
 
-        // 位置层：容纳扫掠是位置非穿透的唯一保证。
-        const Contacts::SlideConfig slideConfig{
-            Contacts::MakeSlideConfigFromSupportPolicy(InConfig.Support, InConfig.Delta)};
         const HostGeometry::KernelRaw3 start{baseX, baseY, baseZ};
         const std::int64_t endX{PositionToContactRaw(InOutCharacter.State.PositionX)};
         const std::int64_t endY{PositionToContactRaw(InOutCharacter.State.PositionY)};
         const std::int64_t endZ{PositionToContactRaw(InOutCharacter.State.PositionZ)};
-        const HostGeometry::KernelRaw3 displacement{endX - start.X, endY - start.Y, endZ - start.Z};
+
+        // ===== 地面跟随（坡面 / 台阶）：本步生效参数、起始下包络与"上一步是否站在地上" =====
+        // 竖直位置的权威在**吸附**而不是重力：站在地上时水平扫掠只带走水平位移，竖直由支撑面
+        // 给出；空中仍走全 3D 扫掠（重力 + 真实几何阻挡）。
+        const ResolvedGroundFollow follow{ResolveGroundFollow(InConfig)};
+        DemoGroundState ground{};
+        ground.FollowEnabled = follow.Enabled ? 1U : 0U;
+        const ContainmentEnvelopeSample containment{follow.Enabled ? SampleContainment(InConfig, InInput, start)
+                                                                   : ContainmentEnvelopeSample{}};
+        const std::int64_t startFootBottom{follow.Enabled ? containment.GlobalBottomZ : baseZ};
+        ground.FootBottomZRaw = startFootBottom;
+        const bool groundedBefore{follow.Enabled && (InOutCharacter.Ground.Grounded != 0U)};
+
+        HostGeometry::KernelRaw3 displacement{endX - start.X, endY - start.Y, endZ - start.Z};
+        if (groundedBefore)
+        {
+            displacement.Z = 0;
+        }
+        // 台阶不在这里抬身体：身体由**低通跟随**（见下面的吸附）连续抬上去，前视 / 锁存都不需要。
+        // 低通让身体像被"压进地形"一样跟随，踏面的离散跳变被摊成连续上升；脚的差异全部由
+        // 逐脚 IK 吸收（先埋后抬）。包含层扫掠本来就放过可站立面与低障碍，身体暂时比踏面低
+        // 不会挡住水平位移，也不会把角色卡在立面棱上。
+        // 位置层：容纳扫掠是位置非穿透的唯一保证。
+        Contacts::SlideConfig slideConfig{Contacts::MakeSlideConfigFromSupportPolicy(InConfig.Support, InConfig.Delta)};
+        if (follow.Enabled)
+        {
+            // 抬步由宿主的**台阶前视**完成（前缘越过立面就把身体抬到踏面，见 @ref ProbeStepAhead）。
+            // 内核的"抬满 @c MaxStepHeight 再重试"只会盲抬一整级：0.45 m 的障碍够不着、它的抬升
+            // 照样发生，身体被抬到半空再摔回来（实测冲刺撞 0.45 m 障碍时单 tick 竖向瞬移 0.19 m）；
+            // 0.18 m 的台阶又多抬 0.12 m 再落回。两条路径同时开就会互相打架。
+            slideConfig.MaxStepHeight = 0U;
+        }
+
+        // 可站立面**始终**按地面处理（只要开了地面跟随）：身体高度由吸附决定，坡面在任何状态下都
+        // 不该把身体沿法线推开。只在"已接地"的步里放过会留下一个死循环——站在坡上时胶囊底部球面
+        // 比切点低 r·(1/cosθ − 1)（32° 时 5.4 cm），首个 tick 不接地就只做穿透恢复，于是被推开 5 cm、
+        // 超出落地容差、永远接不了地（实测坡上 Idle 180 tick 全部 grounded=0）。
+        // 空中也不会因此穿地：吸附探针的窗口覆盖身体上方一个台阶高，逐 tick 的下落量（6 m/s 时 0.1 m）
+        // 远小于它。
+        const bool passWalkable{follow.Enabled};
+        // 抬步的"下扫到接触"阶段（内核 @c SlidePhase::StepDescend）必须看到真实地面，不放行可站立面。
+        const std::uint8_t descendPhase{static_cast<std::uint8_t>(Contacts::SlidePhase::StepDescend)};
 
         Contacts::SlideState slideState{Contacts::MakeSlideState(slideConfig, start, displacement)};
         Contacts::SlideResult slideResult{};
@@ -1518,6 +1779,23 @@ namespace Cbl::Host::Backend
                     }
                     // 一个子体 = 一次几何扫掠（胶囊内部的球采样不算额外的"子体"）。
                     ++shapeSweeps;
+                    // **放过两类"地面"，它们不阻挡水平位移。** 依据：包含层是胶囊，底部球面与坡面 /
+                    // 踏步棱接触时，解得沿法线的竖直分量会把身体抬起（坡上 r·(1/cosθ−1) = 5.4 cm），
+                    // 水平剩余量又被投影到法线上少 sin²θ；竖直由吸附接管之后，这一层阻挡只剩副作用。
+                    //   * 可站立面（`n·up ≥ WalkableCosRaw`）——坡面 / 平地；
+                    //   * 能跨过去的低障碍（台阶 / 路缘）——顶面可站立且在台阶窗口内，水平直接过去，
+                    //     身体高度等中心越过踏面边缘时由吸附抬起（与动画子集的 @c StickToGround 同口径）。
+                    // 墙、高台与陡坡（> 可站立角）仍按真实几何阻挡；抬步的**下扫**阶段（@c StepDescend）
+                    // 必须看到真实地面，所以那一相不放行。
+                    const bool groundLike{
+                        passWalkable && (candidate.HasHit != 0U) && (command.Phase != descendPhase) &&
+                        (IsWalkableGroundNormal(candidate, follow.WalkableCosRaw) ||
+                         IsSteppableLowObstacle(InInput.World, candidate, follow, ground.FootBottomZRaw))};
+                    if (groundLike)
+                    {
+                        ++ground.WalkableHits;
+                        continue;
+                    }
                     if ((candidate.HasHit != 0U) && ((hit.HasHit == 0U) || (candidate.Tau < hit.Tau)))
                     {
                         hit = candidate;
@@ -1532,16 +1810,130 @@ namespace Cbl::Host::Backend
         }
         result.SweepCount = slideResult.SweepCount;
         result.ShapeSweepCount = shapeSweeps;
+        result.SlideFlags = slideResult.Flags;
 
-        if (slideResult.SweepCount > 0U)
+        // ===== 地面吸附（Rapier `snap_to_ground` / Jolt `mStickToFloorStepDown`）=====
+        // 水平扫掠决定 X/Y（以及抬步时的临时 Z），竖直由**实测支撑面**决定：把包含组下包络放到
+        // 探针命中的面上。三件事靠它成立：
+        //   * 坡面高度跟着坡走，不再由胶囊底部球面决定（32° 坡上少 5.4 cm 的悬空）；
+        //   * 台阶上一步跨上去之后**精确落到踏面**（内核抬步按抬满台阶高再下扫，此处再对齐一次）；
+        //   * 竖直速度归零，重力不再逐 tick 累积成"推开→拉回"的高度极限环。
+        std::int64_t finalZ{slideResult.Position.Z};
+        if (follow.Enabled)
+        {
+            const HostGeometry::KernelRaw3 after{slideResult.Position.X, slideResult.Position.Y, finalZ};
+            // 抬步的 @c StepDescend 已经改过 Z ⇒ 用扫掠后的位置重新取一次下包络。
+            const std::int64_t footBottom{ContainmentBottomRaw(InConfig, InInput, after)};
+            const GroundSample sample{ProbeGroundSurface(InInput.World,
+                                                         after.X,
+                                                         after.Y,
+                                                         footBottom + follow.ProbeUpRaw,
+                                                         follow.ProbeUpRaw + follow.ProbeDownRaw,
+                                                         follow.ProbeRadiusRaw)};
+            ground.FootBottomZRaw = footBottom;
+            ground.HasProbe = sample.HasHit;
+            ground.NormalZ = sample.NormalZ;
+            ground.SurfaceZRaw = sample.SurfaceZRaw;
+            const bool walkable{(sample.HasHit != 0U) && (sample.NormalZ >= follow.WalkableCosRaw)};
+            ground.Walkable = walkable ? 1U : 0U;
+            ground.Steep = ((sample.HasHit != 0U) && !walkable) ? 1U : 0U;
+            if (walkable)
+            {
+                // ===== 身体竖向跟随：低通，不是直接吸附 =====
+                //
+                // 支撑面是**离散**的（0.18 m 的踏面、0.20 m 的台阶），身体必须是**连续**的：直接吸附时
+                // 每上一级都是一次单 tick 阶跃，显示层只能事后吸收（整具姿态被搬下去、脚再靠 IK 抬
+                // 回来），那就是玩家看到的"上下抖动 + 穿模"。
+                //
+                // 低通之后身体像被**压进地形**里一样连续跟随，踏面的离散跳变摊成一段连续上升；
+                // 身体相对每只脚的支撑面的差（上坡时脚高于身体、下坡时脚低于身体）全部交给逐脚
+                // IK——这正是"先埋后抬"在工程上的稳定形态：埋的深度由低通给出，抬的量由每只脚
+                // 自己的支撑面给出。
+                const std::int64_t terrain{sample.SurfaceZRaw};
+                const std::int64_t delta{terrain - footBottom};
+                ground.SnapDeltaRaw = delta;
+                const std::int64_t halfLifeMs{(follow.FollowHalfLifeMilliseconds > 0)
+                                                  ? follow.FollowHalfLifeMilliseconds
+                                                  : DefaultGroundFollowHalfLifeMilliseconds};
+                // 1 - 2^(-dt/tau) 用级数而不是 std::exp：宿主后端禁掉超越函数（确定性约束）。
+                // x = ln2·dt/τ 在 60 Hz、τ = 120 ms 时约 0.096，五项级数误差 < 1e-8；dt 较大时
+                // 夹在 [0, 1]，低通退化成"直接贴"而不是过冲。
+                const double halfLifeRatio{0.6931472 * deltaSeconds * 1000.0 /
+                                           static_cast<double>(std::max<std::int64_t>(1, halfLifeMs))};
+                const double x{std::min(halfLifeRatio, 8.0)};
+                const double alpha{std::clamp(x - (x * x * 0.5) + (x * x * x / 6.0) - (x * x * x * x / 24.0) +
+                                                  (x * x * x * x * x / 120.0),
+                                              0.0,
+                                              1.0)};
+                // 上界放宽到一个台阶高的两倍：跟随有滞后时"身体到踏面"的差可以到两级（0.36 m），
+                // 按 @c ProbeUp 判会让角色在楼梯上被判成"悬空 → 再落地"，落地那一帧又是整级瞬移。
+                const bool inBand{(delta <= (follow.ProbeUpRaw * 2)) && (delta >= -follow.ProbeDownRaw)};
+                if (groundedBefore && inBand && (deltaSeconds > 0.0))
+                {
+                    // **连续地面直接贴、离散踏面按低通摊开。**
+                    //
+                    // 一阶低通跟连续坡面有恒定滞后（速率 × 时间常数，32° 坡冲刺 4 cm），坡上身体
+                    // 会一直比坡面低、脚的接触判定整体失效（实测 22° 坡 contact 归零）。真正的
+                    // 区别在**落差的大小**：坡面在跟随状态下的单 tick 落差是坡升量级（≤1.2 cm），
+                    // 直接贴；踏面 / 台阶的落差是一整级（15–30 cm），按 @c FollowHalfLife 摊开。
+                    // 于是坡面零滞后、台阶零阶跃，动画层不需要再吸收跳变。
+                    constexpr std::int64_t RampBandRaw{HostGeometry::RawLength(4, 100)};
+                    const std::int64_t applied{
+                        ((delta <= RampBandRaw) && (delta >= -RampBandRaw))
+                            ? delta
+                            : static_cast<std::int64_t>(std::llround(static_cast<double>(delta) * alpha))};
+                    finalZ += applied;
+                    ground.AppliedDeltaRaw = applied;
+                    ground.Grounded = 1U;
+                    ground.FollowZRaw = footBottom + applied;
+                }
+                else if (!groundedBefore && inBand && (delta >= -follow.LandToleranceRaw))
+                {
+                    // 空中转落地：这一帧**直接贴到面**（落地不能有跟随滞后），跟随状态从支撑面重新起算。
+                    finalZ += delta;
+                    ground.AppliedDeltaRaw = delta;
+                    ground.Grounded = 1U;
+                    ground.FollowZRaw = terrain;
+                }
+            }
+            else if (groundedBefore)
+            {
+                // 脚下这一帧探到的是**棱**（踏面棱、坡沿）：法线不可站立，但那不是"离地"。
+                // 判成空中会让下一帧走"空中转落地"分支，把一整级踏面在单帧里吸上去——那正是
+                // 每级台阶一次 0.18 m 瞬移的来源（实测 420 tick 里有 2 次）。这里保持接地、
+                // 高度不动，下一帧探针越过棱之后由带内/带外跟随正常接管。
+                ground.Grounded = 1U;
+            }
+        }
+        result.SweepCount = slideResult.SweepCount;
+        result.ShapeSweepCount = shapeSweeps;
+
+        if ((slideResult.SweepCount > 0U) || (finalZ != baseZ))
         {
             InOutCharacter.State.PositionX = cnl::from_rep<Math::PositionScalar, std::int64_t>{}(
                 Contacts::ScaleRawNearest(slideResult.Position.X, 1, PositionToContactScale));
             InOutCharacter.State.PositionY = cnl::from_rep<Math::PositionScalar, std::int64_t>{}(
                 Contacts::ScaleRawNearest(slideResult.Position.Y, 1, PositionToContactScale));
             InOutCharacter.State.PositionZ = cnl::from_rep<Math::PositionScalar, std::int64_t>{}(
-                Contacts::ScaleRawNearest(slideResult.Position.Z, 1, PositionToContactScale));
+                Contacts::ScaleRawNearest(finalZ, 1, PositionToContactScale));
         }
+
+        // 吸附成立 ⇒ 竖直速度归零（规范 §9.4 的地面投影）：坡上不再累积重力，落地首帧也不会把
+        // 入射动量交给摩擦锥。工作位层的竖直速度残差一并清掉，否则下一步会把它偷偷加回来。
+        if (follow.Enabled && (ground.Grounded != 0U) && InConfig.Ground.ZeroVerticalSpeed)
+        {
+            const Physics::VelocityVector current{Physics::GetVelocity(InOutCharacter.State)};
+            if (current.Z != 0.0)
+            {
+                InOutCharacter.State =
+                    Physics::SetVelocity(InOutCharacter.State, Physics::VelocityVector{current.X, current.Y, 0.0});
+            }
+            InOutCharacter.Working.VelocityResidualZ = 0.0;
+        }
+
+        result.Ground = ground;
+        result.SlideFlags = static_cast<std::uint32_t>(slideResult.Flags);
+        InOutCharacter.Ground = ground;
 
         InOutCharacter.PreviousSnapshot = InOutCharacter.Snapshot;
         InOutCharacter.LastContactCount = report.ContactsWritten;

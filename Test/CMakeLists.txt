@@ -97,6 +97,7 @@ if(CBL_BUILD_KERNEL)
         Coupling/CouplingContractTest.cpp
         Coupling/CouplingTest.cpp
         Data/LdfTest.cpp
+        Demo/GroundFollowTest.cpp
         Demo/HostBackendTest.cpp
         Ecs/ComponentSchemaTest.cpp
         Ecs/ConformanceKitTest.cpp

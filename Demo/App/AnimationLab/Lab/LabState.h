@@ -205,6 +205,8 @@ namespace Cbl::Demo::AnimationLab
         bool TerrainProbe{false};
         /** 预测探针：校验 1.2 s 前向可视距离、墙面截断与贴墙滑动。 */
         bool PredictionProbe{false};
+        /** 融合档地形门禁：坡面高度跟随、台阶跨越、陡坡阻挡（走的是内核位移层）。 */
+        bool FusedTerrainProbe{false};
         /** 预测轨迹的一致性门禁：0.2–1.2 s 后的实际位置必须落在预测点上。 */
         bool PredictionTrackProbe{false};
         /** 宿主侧保守脚部修正：穿透抬脚 + 坡面脚掌朝向；--no-foot-grounding 关闭。 */
@@ -229,6 +231,8 @@ namespace Cbl::Demo::AnimationLab
         bool ContactExplicit{false};
         /** A/B：逐探针写入 -FootModelVelocity 作为表面速度。 */
         bool PerFootSurfaceVelocity{true};
+        /** 融合档的身体地面跟随（坡面 / 台阶）；`--no-ground-follow` 退回胶囊球面定高。 */
+        bool GroundFollow{true};
         /** 逐 tick 打印接触、牵引、滑移读数。 */
         bool TraceContact{false};
         /** 逐 tick 打印协同层对账（残差/偏移/高度请求）。 */

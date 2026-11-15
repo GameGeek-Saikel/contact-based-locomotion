@@ -47,6 +47,8 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
 |---|---|
 | `--contact` / `--no-contact` | 开启 / 关闭内核位移（`--no-contact` 等价于纯动画子集的位移壳） |
 | `--contact-probe` | 融合位移门禁：接地门控、地形摩擦 A/B、脚滑 |
+| `--fused-terrain-probe` | 融合位移地形门禁：坡面高度跟随（无高度极限环）、楼梯上/下、陡坡与墙阻挡 |
+| `--no-ground-follow` | A/B：关掉身体地面跟随，退回"胶囊底部球面决定身体高度"（坡上悬空 + 台阶被踢面棱挤住） |
 | `--no-contact-gating` | A/B：不按支撑相门控主动冲量（牵引预算仍然生效） |
 | `--no-material-friction` | A/B：材质 μ 统一为设计牵引，只保留几何 |
 | `--slip-governor` / `--no-slip-governor` | A/B：防滑调速器开关（默认关闭，会把步幅本身压小） |

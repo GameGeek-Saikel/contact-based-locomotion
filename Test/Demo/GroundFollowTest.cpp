@@ -1,0 +1,418 @@
+// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file GroundFollowTest.cpp
+ * @brief 身体地面跟随（坡面 / 台阶）的端到端回归。
+ *
+ * 这一层是**位移**的正确性门禁，不是动画门禁：它锁的是"角色在坡上与台阶上到底走不走得动"。
+ * 修复前的实测（`CBLDemo --headless --scene course --spawn 4,8.9 --trace-contact`）：
+ *
+ *   * 32° 坡：身体被胶囊底部球面沿法线抬起（切点比中线高 5.4 cm），重力再拉回，形成
+ *     6–7 cm、约 8 Hz 的高度极限环；水平剩余量每 tick 被投影掉 sin²θ，400 tick 只走了 2.3 m
+ *     （平地 7.0 m），支撑相 0%。
+ *   * 0.18 m 楼梯：球面在踢面棱前 0.275 m 就接触，法线随挤入变陡；越过 45° 后连抬步判据都不成立，
+ *     身体被挤在棱上沿踢面横向滑走（300 tick 原地不动、z 漂 0.6 m）。
+ *
+ * 用例用**包含层单胶囊 + 恒定水平速度**驱动：不含接触，因此不依赖牵引求解，只测位移层本身。
+ */
+
+#include <Cbl/Host/Backend/DemoHostCharacter.h>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+#include <Cbl/Tests/KernelAliases.h>
+
+namespace Cbl::Tests
+{
+    namespace HostGeometry = Cbl::Host::Geometry;
+
+    using Host::Backend::DemoContactProbe;
+    using Host::Backend::DemoGroundRegion;
+    using Host::Backend::DemoHostCharacter;
+    using Host::Backend::DemoHostCharacterConfig;
+    using Host::Backend::DemoStepInput;
+    using Host::Backend::DemoStepResult;
+    using Host::Backend::MakeDemoHostCharacterConfig;
+    using Host::Backend::StepDemoHostCharacter;
+    using HostGeometry::KernelRaw3;
+    using HostGeometry::RawLength;
+    using HostGeometry::RawMeters;
+    using HostGeometry::ReferenceWorld;
+    using Physics::CanonicalStateSpec;
+    using Physics::MakeCanonicalState;
+
+    namespace
+    {
+        constexpr double StandardMass{80.0};
+        constexpr double DeltaSeconds{1.0 / 60.0};
+        /** 包含层胶囊：半径 0.30 m、半高 0.55 m ⇒ 下包络 = 状态位置 − 0.85 m（与 Demo stand 同口径）。 */
+        constexpr double CapsuleRadiusMeters{0.30};
+        constexpr double CapsuleHalfHeightMeters{0.55};
+        constexpr double CapsuleBottomOffsetMeters{CapsuleRadiusMeters + CapsuleHalfHeightMeters};
+        /** 平地与斜坡共用的地面半边长。 */
+        constexpr std::int64_t GroundHalfRaw{RawMeters(20)};
+        /** 斜坡起点；走路测试从这个 x 之前起跑，保证先站到地上再上坡。 */
+        constexpr double RampStartX{1.0};
+
+        /** @return 1/2^24 m 的原始值换算成米。 */
+        [[nodiscard]] double MetersOf(std::int64_t InRaw) noexcept
+        {
+            return Contacts::DequantizeContactPosition(InRaw);
+        }
+
+        /** @return 覆盖 [-h, h]^2、顶面 z = 0 的地面分区。 */
+        [[nodiscard]] DemoGroundRegion MakeFlatRegion() noexcept
+        {
+            DemoGroundRegion region{};
+            region.MinX = -GroundHalfRaw;
+            region.MaxX = GroundHalfRaw;
+            region.MinY = -GroundHalfRaw;
+            region.MaxY = GroundHalfRaw;
+            region.Height = 0;
+            region.Material = 0U;
+            region.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
+            return region;
+        }
+
+        /**
+         * @brief 地面跟随测试的配置：**一个**包含层胶囊（@c Containment ⇒ 不写接触）。
+         *
+         * 不含接触通道是刻意的：本套件测的是位移层，用恒定水平速度驱动，牵引求解不参与。
+         */
+        [[nodiscard]] DemoHostCharacterConfig MakeConfig(bool InGroundFollow) noexcept
+        {
+            DemoHostCharacterConfig config{MakeDemoHostCharacterConfig(StandardMass)};
+            config.ProbeCount = 1U;
+            config.Probes[0] = DemoContactProbe{};
+            config.Probes[0].ProbeIndex = 0U;
+            config.Probes[0].Role = Contacts::ProbeRole::Containment;
+            config.Probes[0].Kind = Contacts::ContactKind::Hip;
+            config.Probes[0].Shape = Contacts::ShapeKind::Capsule;
+            config.Probes[0].RadiusRaw = RawLength(3, 10);
+            config.Probes[0].CapsuleHalfHeightRaw = RawLength(55, 100);
+            config.Probes[0].BoneNode = -1;
+            config.Probes[0].Offset = KernelRaw3{0, 0, 0};
+            // 内核抬步与地面吸附必须同高：0.30 m 覆盖课程地形的一级台阶（0.18–0.20 m）并留余量。
+            config.Support.MaxStepHeight = static_cast<std::uint32_t>(RawLength(3, 10));
+            config.Ground.Enabled = InGroundFollow;
+            return config;
+        }
+
+        /** @return 站在世界地面上的角色（包含组下包络在 z = 0）。 */
+        [[nodiscard]] DemoHostCharacter MakeCharacter(double InFootPlaneZ, double InX = 0.0) noexcept
+        {
+            DemoHostCharacter character{};
+            CanonicalStateSpec spec{};
+            spec.PositionX = InX;
+            spec.PositionY = 0.0;
+            spec.PositionZ = InFootPlaneZ + CapsuleBottomOffsetMeters;
+            spec.MassKilograms = StandardMass;
+            character.State = MakeCanonicalState(spec);
+            return character;
+        }
+
+        /** 追加一段斜面：顶面法线朝上、沿 +X 上升。 */
+        void AddRamp(ReferenceWorld& InOutWorld, double InStartX, double InEndX, double InAngleDegrees) noexcept
+        {
+            const double radians{InAngleDegrees * 3.14159265358979323846 / 180.0};
+            const std::int64_t y0{-RawMeters(3)};
+            const std::int64_t y1{RawMeters(3)};
+            const std::int64_t x0{RawLength(static_cast<std::int64_t>(std::llround(InStartX * 1000.0)), 1000)};
+            const std::int64_t x1{RawLength(static_cast<std::int64_t>(std::llround(InEndX * 1000.0)), 1000)};
+            const std::int64_t top{RawLength(
+                static_cast<std::int64_t>(std::llround((InEndX - InStartX) * std::tan(radians) * 1000.0)), 1000)};
+            const std::uint32_t mesh{AddMesh(InOutWorld,
+                                             InOutWorld.BoxCount + 1U,
+                                             static_cast<std::uint16_t>(0),
+                                             static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable))};
+            ASSERT_LT(mesh, HostGeometry::MaxGeometryMeshes);
+            const KernelRaw3 a{x0, y0, 0};
+            const KernelRaw3 b{x1, y0, top};
+            const KernelRaw3 c{x1, y1, top};
+            const KernelRaw3 d{x0, y1, 0};
+            // 顶点序决定法线：三角形 (a,b,c) 与 (a,c,d) 的叉积都指向 (-sinθ, 0, cosθ)。
+            EXPECT_TRUE(AddMeshTriangle(InOutWorld, mesh, a, b, c));
+            EXPECT_TRUE(AddMeshTriangle(InOutWorld, mesh, a, c, d));
+        }
+
+        /** @brief 一次脚本化直行的逐 tick 采样。 */
+        struct WalkReport
+        {
+            std::array<double, 4096> Height{};
+            std::array<double, 4096> X{};
+            std::array<std::uint8_t, 4096> Grounded{};
+            std::uint32_t Count{0U};
+            std::uint32_t GroundedTicks{0U};
+            double MaxRisePerTick{0.0};
+            double MaxDropPerTick{0.0};
+            /** 沿 +X 的单 tick 位移里，低于 0.5 × 期望值的 tick 数（"卡住"）。 */
+            std::uint32_t StalledTicks{0U};
+        };
+
+        /**
+         * @brief 以恒定水平速度沿 +X 走 @p InTicks 个物理步，记录高度 / 位置 / 接地。
+         *
+         * 只写水平速度（竖直分量保留），因此地面跟随的竖直速度清零仍然生效。
+         */
+        [[nodiscard]] WalkReport Walk(const ReferenceWorld& InWorld,
+                                      DemoHostCharacter& InOutCharacter,
+                                      const DemoHostCharacterConfig& InConfig,
+                                      double InSpeedMps,
+                                      std::uint32_t InTicks) noexcept
+        {
+            WalkReport report{};
+            DemoStepInput input{};
+            input.World = InWorld;
+            input.ProbeOffsetCount = 0U;
+            const double expectedStep{InSpeedMps * DeltaSeconds};
+            double previousX{Math::DequantizePosition(InOutCharacter.State.PositionX)};
+            double previousHeight{0.0};
+            for (std::uint32_t tick{0U}; (tick < InTicks) && (tick < report.Height.size()); ++tick)
+            {
+                const Physics::VelocityVector current{Physics::GetVelocity(InOutCharacter.State)};
+                InOutCharacter.State =
+                    Physics::SetVelocity(InOutCharacter.State, Physics::VelocityVector{InSpeedMps, 0.0, current.Z});
+                InOutCharacter.Working.VelocityResidualX = 0.0;
+                InOutCharacter.Working.VelocityResidualY = 0.0;
+                const DemoStepResult result{StepDemoHostCharacter(InOutCharacter, InConfig, input)};
+                const double x{Math::DequantizePosition(InOutCharacter.State.PositionX)};
+                const double height{Math::DequantizePosition(InOutCharacter.State.PositionZ) -
+                                    CapsuleBottomOffsetMeters};
+                report.Height[report.Count] = height;
+                report.X[report.Count] = x;
+                report.Grounded[report.Count] = result.Ground.Grounded;
+                if (result.Ground.Grounded != 0U)
+                {
+                    ++report.GroundedTicks;
+                }
+                if (report.Count > 0U)
+                {
+                    report.MaxRisePerTick = std::max(report.MaxRisePerTick, height - previousHeight);
+                    report.MaxDropPerTick = std::max(report.MaxDropPerTick, previousHeight - height);
+                    if ((x - previousX) < (0.5 * expectedStep))
+                    {
+                        ++report.StalledTicks;
+                    }
+                }
+                previousHeight = height;
+                previousX = x;
+                ++report.Count;
+            }
+            return report;
+        }
+    }  // namespace
+
+    // 平地上地面跟随不改变任何竖直行为：包络就停在 0，水平位移与关闭时逐 tick 一致。
+    // 这条锁住"新层不能顺手改掉已经验收过的平地手感"。
+    TEST(HostBackend, GroundFollowKeepsFlatGroundUntouched)
+    {
+        const DemoGroundRegion region{MakeFlatRegion()};
+        const ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U)};
+
+        DemoHostCharacter withFollow{MakeCharacter(0.0)};
+        DemoHostCharacter without{MakeCharacter(0.0)};
+        const DemoHostCharacterConfig followConfig{MakeConfig(true)};
+        const DemoHostCharacterConfig plainConfig{MakeConfig(false)};
+        const WalkReport followWalk{Walk(world, withFollow, followConfig, 1.0, 180U)};
+        const WalkReport plainWalk{Walk(world, without, plainConfig, 1.0, 180U)};
+
+        ASSERT_EQ(followWalk.Count, plainWalk.Count);
+        EXPECT_EQ(followWalk.StalledTicks, 0U);
+        for (std::uint32_t tick{0U}; tick < followWalk.Count; ++tick)
+        {
+            // 平地：下包络逐位停在 0（位置量子 1/4096 m，容许一个量子的差）。
+            EXPECT_NEAR(followWalk.Height[tick], 0.0, 1.0e-3) << "tick " << tick;
+            EXPECT_NEAR(followWalk.X[tick], plainWalk.X[tick], 1.0e-3) << "tick " << tick;
+        }
+    }
+
+    // 坡面：身体高度跟着坡度走（不是被胶囊球面抬起），水平位移不再被法线投影吃掉。
+    // 修复前 32° 坡 400 tick 只走 2.3 m 且高度在 ±3 cm 之间来回跳。
+    TEST(HostBackend, GroundFollowTracksSlopeHeightWithoutHopping)
+    {
+        constexpr double AngleDegrees{32.0};
+        constexpr double Rise{};
+        (void)Rise;
+        const DemoGroundRegion region{MakeFlatRegion()};
+        ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U)};
+        AddRamp(world, RampStartX, 5.0, AngleDegrees);
+
+        DemoHostCharacter character{MakeCharacter(0.0)};
+        const DemoHostCharacterConfig config{MakeConfig(true)};
+        constexpr double SpeedMps{1.0};
+        constexpr std::uint32_t Ticks{240U};
+        const WalkReport report{Walk(world, character, config, SpeedMps, Ticks)};
+
+        const double slope{std::tan(AngleDegrees * 3.14159265358979323846 / 180.0)};
+        const double idealRisePerTick{SpeedMps * DeltaSeconds * slope};
+
+        // 1) 走完全程：水平位移 ≈ 速度 × 时间（坡面不再吃掉 sin²θ 的水平分量）。
+        const double expectedDistance{SpeedMps * DeltaSeconds * static_cast<double>(Ticks)};
+        EXPECT_NEAR(report.X[report.Count - 1U], expectedDistance, 0.02 * expectedDistance);
+        EXPECT_EQ(report.StalledTicks, 0U);
+
+        // 2) 高度贴合坡面：脚底平面 = (x − 起点) × tanθ（平地段为 0）。
+        double maxHeightError{0.0};
+        double maxRise{0.0};
+        for (std::uint32_t tick{0U}; tick < report.Count; ++tick)
+        {
+            const double surface{(report.X[tick] > RampStartX) ? ((report.X[tick] - RampStartX) * slope) : 0.0};
+            maxHeightError = std::max(maxHeightError, std::fabs(report.Height[tick] - surface));
+            maxRise = std::max(maxRise, report.Height[tick] - ((tick > 0U) ? report.Height[tick - 1U] : 0.0));
+        }
+        EXPECT_LE(maxHeightError, 0.010) << "坡面高度误差";
+
+        // 3) 不跳：单 tick 抬升不许超过理想坡升的 50%（修复前是 6–7 cm 的极限环，理想值 1.1 cm）。
+        EXPECT_LE(maxRise, 1.5 * idealRisePerTick) << "坡面单 tick 抬升";
+
+        // 4) 全程站在地上（吸附每 tick 成立）。
+        EXPECT_EQ(report.GroundedTicks, report.Count);
+    }
+
+    // 台阶：0.18 m 一级、0.35 m 踏面。修复前角色被踢面棱挤住（300 tick 原地不动）。
+    TEST(HostBackend, GroundFollowClimbsSteps)
+    {
+        constexpr double RiseMeters{0.18};
+        constexpr double TreadMeters{0.35};
+        constexpr std::int32_t StepCount{4};
+        constexpr std::int64_t StartX{RawMeters(1)};
+
+        const DemoGroundRegion region{MakeFlatRegion()};
+        std::vector<Host::Backend::DemoWorldBox> steps{};
+        for (std::int32_t step{0}; step < StepCount; ++step)
+        {
+            Host::Backend::DemoWorldBox box{};
+            box.Min =
+                KernelRaw3{StartX + RawLength(static_cast<std::int64_t>(step) * 35, 100), -RawMeters(3), -RawMeters(1)};
+            box.Max = KernelRaw3{StartX + RawLength(static_cast<std::int64_t>(step + 1) * 35, 100),
+                                 RawMeters(3),
+                                 RawLength(static_cast<std::int64_t>(step + 1) * 18, 100)};
+            box.Material = 0U;
+            box.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
+            steps.push_back(box);
+        }
+        // 顶端接一块平台：没有它，角色走完最后一级就落回地面，"落脚高度"断言会拿 0 去比 0.72。
+        {
+            Host::Backend::DemoWorldBox landing{};
+            landing.Min = KernelRaw3{
+                StartX + RawLength(static_cast<std::int64_t>(StepCount) * 35, 100), -RawMeters(3), -RawMeters(1)};
+            landing.Max =
+                KernelRaw3{RawMeters(8), RawMeters(3), RawLength(static_cast<std::int64_t>(StepCount) * 18, 100)};
+            landing.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
+            steps.push_back(landing);
+        }
+        const ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U, steps.data(), steps.size())};
+
+        DemoHostCharacter character{MakeCharacter(0.0)};
+        const DemoHostCharacterConfig config{MakeConfig(true)};
+        const WalkReport report{Walk(world, character, config, 1.0, 300U)};
+
+        // 必须越过第一级：修复前卡在 x ≈ 起点 − 0.275 m 处。
+        const double finalX{report.X[report.Count - 1U]};
+        EXPECT_GT(finalX, RampStartX + (TreadMeters * 2.0));
+        // 允许个别 tick 停在踢面棱上（一级台阶的接触几何有一帧的过渡），但不能"整体卡住"。
+        EXPECT_LE(report.StalledTicks, 2U);
+
+        // 每处落脚都在对应踏面上，且单 tick 抬升不超过一级台阶 + 1 cm。
+        // 期望值按"身体中心 + 探针半径"取：地面探针是半径 2 cm 的球，踢面棱在一级台阶内会被提前命中，
+        // 抬升因此比中心越过踢面早约一个探针半径。
+        const auto ExpectedLevelHeight = [](double InX) noexcept
+        {
+            const double local{(InX - RampStartX) / TreadMeters};
+            const double level{std::floor(local) + 1.0};
+            return (level < 1.0) ? 0.0 : (std::min(level, static_cast<double>(StepCount)) * RiseMeters);
+        };
+        // 身体高度是**连续**的：踏面是离散的，带外低通把一级 0.18 m 摊成一段连续上升，身体因此
+        // 停在线性过渡上，也就是**略低于**它中心所在的那一级（"先埋后抬"里"埋"的那部分）。
+        // 脚由逐脚 IK 各自抬到支撑面，所以身体低一点不会让脚陷进去。
+        // 包络：下界 = 中心所在踏面 − 一级（埋的极限），上界 = 前缘所在踏面（正在跨向的那一级）。
+        std::uint32_t offLevelTicks{0U};
+        for (std::uint32_t tick{0U}; tick < report.Count; ++tick)
+        {
+            const double lower{ExpectedLevelHeight(report.X[tick])};
+            const double upper{std::max(lower, ExpectedLevelHeight(report.X[tick] + CapsuleRadiusMeters))};
+            const double height{report.Height[tick]};
+            if ((height < (lower - RiseMeters)) || (height > (upper + 0.05)))
+            {
+                ++offLevelTicks;
+            }
+        }
+        // 身体必须始终落在"中心所在踏面 − 一级 … 前缘所在踏面"这个包络里。
+        EXPECT_LE(offLevelTicks, report.Count / 50U) << "台阶落脚高度";
+        // 连续性：身体竖向按低通摊开，单 tick 抬升必须是过渡量（一级的 1/3 以内），不能一整级瞬移。
+        EXPECT_LT(report.MaxRisePerTick, (RiseMeters / 3.0)) << "台阶抬升必须连续";
+        // 顶端必须真的站上最后一级平台。
+        EXPECT_NEAR(report.Height[report.Count - 1U], static_cast<double>(StepCount) * RiseMeters, 0.01);
+        EXPECT_LE(report.MaxRisePerTick, RiseMeters + 0.01) << "单 tick 抬升";
+        EXPECT_GT(report.GroundedTicks, report.Count / 2U);
+    }
+
+    // 陡坡（> 可站立角）仍然把角色挡在坡脚：可站立面判据不能把 50° 坡也放过。
+    TEST(HostBackend, GroundFollowBlocksUnwalkableSlope)
+    {
+        const DemoGroundRegion region{MakeFlatRegion()};
+        ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U)};
+        AddRamp(world, RampStartX, 4.0, 50.0);
+
+        DemoHostCharacter character{MakeCharacter(0.0)};
+        const DemoHostCharacterConfig config{MakeConfig(true)};
+        const WalkReport report{Walk(world, character, config, 1.0, 240U)};
+
+        // 停在坡脚附近（胶囊半径 0.30 m 以内），高度不起坡。
+        EXPECT_LT(report.X[report.Count - 1U], RampStartX + 0.35);
+        EXPECT_LT(report.Height[report.Count - 1U], 0.02);
+    }
+
+    // 台沿：1.2 m 落差必须真的落下去（逐 tick 限速下降，不是一次瞬移），落地后继续站在地上。
+    TEST(HostBackend, GroundFollowFallsOffALedgeAtABoundedRate)
+    {
+        constexpr std::int64_t PlatformTopRaw{RawLength(6, 5)};  // 1.2 m
+        const DemoGroundRegion region{MakeFlatRegion()};
+        std::vector<Host::Backend::DemoWorldBox> boxes{};
+        Host::Backend::DemoWorldBox platform{};
+        platform.Min = KernelRaw3{RawMeters(1), -RawMeters(3), -RawMeters(1)};
+        platform.Max = KernelRaw3{RawMeters(3), RawMeters(3), PlatformTopRaw};
+        platform.Flags = static_cast<std::uint16_t>(Contacts::SurfaceFlag::SupportCapable);
+        boxes.push_back(platform);
+        const ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U, boxes.data(), boxes.size())};
+
+        DemoHostCharacter character{MakeCharacter(MetersOf(PlatformTopRaw))};
+        const DemoHostCharacterConfig config{MakeConfig(true)};
+        const WalkReport report{Walk(world, character, config, 1.0, 240U)};
+
+        // 下落的单 tick 位移受 MaxFollowSpeed（6 m/s）限制：每步 ≤ 0.10 m + 一个台阶的量。
+        EXPECT_LE(report.MaxDropPerTick, 0.10 + 0.02);
+        // 最终落回地面并保持接地。
+        EXPECT_NEAR(report.Height[report.Count - 1U], 0.0, 0.01);
+        EXPECT_EQ(report.Grounded[report.Count - 1U], 1U);
+    }
+
+    // 关闭开关 ⇒ 旧行为：胶囊底部球面决定高度，坡上身体被抬到切点高度（高于坡面 4–5 cm）且水平吃紧。
+    // 这条锁住 A/B 开关本身，避免"关掉还是一样的行为"这种静默失效。
+    TEST(HostBackend, GroundFollowDisabledKeepsCapsuleSphereHeight)
+    {
+        const DemoGroundRegion region{MakeFlatRegion()};
+        ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U)};
+        AddRamp(world, RampStartX, 5.0, 32.0);
+
+        DemoHostCharacter character{MakeCharacter(0.0)};
+        const DemoHostCharacterConfig config{MakeConfig(false)};
+        const WalkReport report{Walk(world, character, config, 1.0, 240U)};
+
+        const double slope{std::tan(32.0 * 3.14159265358979323846 / 180.0)};
+        const double finalX{report.X[report.Count - 1U]};
+        const double surface{(finalX > RampStartX) ? ((finalX - RampStartX) * slope) : 0.0};
+        // 旧口径：身体停在球面切点高度（比坡面高 r·(1/cosθ − 1) ≈ 5.4 cm），而不是坡面上。
+        EXPECT_GT(report.Height[report.Count - 1U], surface + 0.02);
+        // 旧口径的球面接触还会产生 2 cm 以上、远高于理想坡升（1.1 cm）的单 tick 抬升。
+        EXPECT_GT(report.MaxRisePerTick, 0.015);
+    }
+}  // namespace Cbl::Tests

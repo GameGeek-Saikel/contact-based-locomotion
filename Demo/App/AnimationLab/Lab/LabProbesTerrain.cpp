@@ -95,6 +95,11 @@ namespace Cbl::Demo::AnimationLab
         // 让 ViewYawOf(camera) 恰好等于入口朝向，控制帧因此不会被转向逻辑拧一下。
         InOutCamera.SetOrbitAngles(std::remainder(-1.5707963F - InYaw, 6.2831853F), 0.18F);
         InOutCamera.SetTarget(InEntry + Math::Vec3{0.0F, 1.0F, 0.0F});
+        // 显示层接地的跨帧状态（显示根偏移、冻结平面、接触闩锁）也属于旧位置：换分区后
+        // 若不复位，第一帧会把旧根偏移放回 0，可见高度凭空跳一截（探针会把它读成"阶跃"）。
+        // 调试快照一并复位：可见高度的采样基线读的就是它，留旧值会让第一帧凭空差一整个台阶。
+        InOutApp.Grounding = FootGroundingState{};
+        InOutApp.GroundingDebug = FootGroundingDebug{};
         if (InOutApp.MotionMatchingReady)
         {
             // 换分区等于换初始状态：重启运行时，避免上一段选中的帧、支撑脚与过渡污染这一段。
@@ -206,16 +211,27 @@ namespace Cbl::Demo::AnimationLab
                 }
             }
 
-            // 折膝门禁：抬脚修正不能把膝盖折死。伸直比 = 髋到踝的距离 / 两段腿长之和。
-            if (InOutApp.MotionMatchingReady)
+            // 折膝门禁：**支撑腿**不能被接地修正折死。伸直比 = 髋到踝的距离 / 两段腿长之和。
+            // 只统计支撑相：摆动相折膝是步态本身（跨台阶时要抬到 0.30 m），拿它做门禁会把
+            // "走路自然会弯的膝盖"判成缺陷。
+            const bool stanceLeg{(ground.Phase[0] == FootGroundingPhase::Stance) ||
+                                 (ground.Phase[1] == FootGroundingPhase::Stance)};
+            if (InOutApp.MotionMatchingReady && stanceLeg)
             {
                 const Anim::Pose& display{InOutApp.DisplayPose};
                 const Anim::Skeleton& skeleton{InOutApp.MotionRuntime.GetDatabase().SkeletonData};
                 if (display.IsValid(skeleton.Joints.size()))
                 {
+                    std::uint32_t footIndex{0U};
                     for (const Anim::FootDefinition& definition : skeleton.Feet)
                     {
-                        if (!skeleton.IsFootValid(definition))
+                        const std::uint32_t index{footIndex};
+                        ++footIndex;
+                        if (!skeleton.IsFootValid(definition) || (index >= 2U))
+                        {
+                            continue;
+                        }
+                        if (ground.Phase[index] != FootGroundingPhase::Stance)
                         {
                             continue;
                         }
@@ -1394,6 +1410,462 @@ namespace Cbl::Demo::AnimationLab
 
         const bool ok{failures == 0U};
         std::printf("PREDICTION_PROBE %s failures=%u\n", ok ? "OK" : "FAIL", failures);
+        return ok;
+    }
+
+    namespace
+    {
+        /** 融合档一次直行的采样汇总（位移层口径 + 可见高度）。 */
+        struct FusedTerrainRun
+        {
+            Math::Vec3 Start{};
+            Math::Vec3 End{};
+            float PeakY{0.0F};
+            float MaxRisePerTick{0.0F};
+            /** 单 tick 的下落量（下台阶的"跟得上"判据；瞬移下落会顶到 0.18 以上）。 */
+            float MaxDropPerTick{0.0F};
+            /**
+             * @brief **可见**高度的单 tick 最大变化：身体 + 显示根偏移。
+             *
+             * 这是玩家真正看到的东西。身体按地形逐 tick 变化（坡升/跨级），显示根把它抹平；
+             * 两者叠加后的阶跃就是"一跳一跳""先陷进去再弹出来"的量化判据。
+             */
+            float MaxVisibleStep{0.0F};
+            /** 单 tick 沿 +X 的位移低于期望值一半的 tick 数（"卡住"的结构性证据）。 */
+            std::uint32_t StalledTicks{0U};
+            /** 地面吸附成立的 tick 数。 */
+            std::uint32_t GroundedTicks{0U};
+            /** 至少一只脚处于步态支撑相的 tick 数。 */
+            std::uint32_t StanceTicks{0U};
+            std::uint32_t Ticks{0U};
+        };
+
+        /**
+         * @brief 从分区入口直行 @p InTicks 个 tick，采样位移层读数。
+         *
+         * 相机轨道角按入口朝向反解（@ref PlaceOnCourse），行走方向因此是**纯 +X**：坡面测试
+         * 需要角色留在分区里，横向漂移会把"被坡挡住"和"走出分区侧沿"混在一起。
+         */
+        [[nodiscard]] FusedTerrainRun RunFusedTerrainRun(LabApp& InOutApp,
+                                                         Scene::Camera& InOutCamera,
+                                                         const Options& InOptions,
+                                                         const LabMoveConfig& InConfig,
+                                                         const Scene::CourseAnchor& InAnchor,
+                                                         std::uint32_t InTicks,
+                                                         bool InHoldForward = true,
+                                                         bool InHoldSprint = false) noexcept
+        {
+            PlaceOnCourse(InOutApp, InOutCamera, InAnchor.Entry, InAnchor.Yaw, InOptions);
+            SnapSpawnToGround(InOutApp);
+            std::array<bool, SDL_SCANCODE_COUNT> keys{};
+            keys[SDL_SCANCODE_W] = InHoldForward;
+            keys[SDL_SCANCODE_LSHIFT] = InHoldSprint;
+
+            constexpr float FixedStep{1.0F / 60.0F};
+            FusedTerrainRun run{};
+            run.Start = InOutApp.Movement.Position;
+            run.PeakY = run.Start.y;
+            float previousY{run.Start.y};
+            float previousX{run.Start.x};
+            float previousVisible{run.Start.y + InOutApp.GroundingDebug.RootOffset};
+            for (std::uint32_t tick{0U}; tick < InTicks; ++tick)
+            {
+                TickLab(InOutApp, InOutApp.Scene.GetCollision(), InOutCamera, keys.data(), FixedStep, InConfig);
+                const Math::Vec3 position{InOutApp.Movement.Position};
+                InOutCamera.SetTarget({position.x, position.y + 1.0F, position.z});
+                run.PeakY = std::max(run.PeakY, position.y);
+                run.MaxRisePerTick = std::max(run.MaxRisePerTick, position.y - previousY);
+                run.MaxDropPerTick = std::max(run.MaxDropPerTick, previousY - position.y);
+                const float visible{position.y + InOutApp.GroundingDebug.RootOffset};
+                run.MaxVisibleStep = std::max(run.MaxVisibleStep, std::fabs(visible - previousVisible));
+                previousVisible = visible;
+                if (std::getenv("CBL_FUSED_TRACE") != nullptr)
+                {
+                    std::printf("FUSED_TRACE tick=%u x=%.3f y=%.4f root=%+.4f vis=%.4f\n",
+                                tick,
+                                static_cast<double>(position.x),
+                                static_cast<double>(position.y),
+                                static_cast<double>(InOutApp.GroundingDebug.RootOffset),
+                                static_cast<double>(visible));
+                }
+                // 起步段是从静止加速到 1.07 m/s 的斜坡（约 0.2 s），那几十个 tick 本来就慢，
+                // 不能算"卡住"；稳态之后单 tick 位移掉到一半以下才是被几何挡住的结构性证据。
+                if (InHoldForward && (tick >= 60U) && ((position.x - previousX) < (0.5F * 1.07F * FixedStep)))
+                {
+                    ++run.StalledTicks;
+                }
+                previousY = position.y;
+                previousX = position.x;
+                if (InOutApp.Kernel.Ground.Grounded != 0U)
+                {
+                    ++run.GroundedTicks;
+                }
+                if (InOutApp.Kernel.StanceFootCount > 0U)
+                {
+                    ++run.StanceTicks;
+                }
+                ++run.Ticks;
+            }
+            run.End = InOutApp.Movement.Position;
+            return run;
+        }
+    }  // namespace
+
+    /**
+     * @brief 融合档的地形门禁：坡面高度跟随、台阶跨越、陡坡阻挡。
+     *
+     * 这一组用例锁的是**位移层**（内核 + 宿主地面跟随），断言口径与动画子集的
+     * `--terrain-probe` 不同：那边看显示层接地（先埋后抬、逐脚 IK），这边看
+     * "身体到底走不走得动、高度贴不贴地形"。
+     *
+     * 修复前的实测（同样是 400 tick 直行）：
+     *
+     * | 分区 | 修复前 | 修复后 |
+     * |---|---|---|
+     * | 12° 坡 | 6.7 m，但单 tick 高度抖动 4 cm | 7.0 m，单 tick 4 mm（= 理想坡升） |
+     * | 22° 坡 | 4.2 m，支撑相约 10% | 7.0 m，支撑相 76% |
+     * | 32° 坡 | 2.3 m（被吃掉 67%），高度 6–7 cm 极限环 | 7.0 m，支撑相 72% |
+     * | 0.18 m 楼梯 | 卡在踢面棱前，300 tick 横向滑走 | 爬到 1.08 m 平台 |
+     * | 0.20 m 高台台阶 | 卡在第 3 级 | 上到 1.20 m 高台 |
+     */
+    [[nodiscard]] bool RunFusedTerrainProbe(LabApp& InOutApp, const Options& InOptions) noexcept
+    {
+        if (!InOutApp.MotionMatchingReady)
+        {
+            std::printf("FUSED_TERRAIN_FAIL motion matching is not ready\n");
+            return false;
+        }
+        if (!IsLabKernelActive(InOutApp))
+        {
+            std::printf("FUSED_TERRAIN_FAIL kernel locomotion is not active (pass --contact)\n");
+            return false;
+        }
+        if (!InOutApp.Kernel.HostConfig.Ground.Enabled)
+        {
+            std::printf("FUSED_TERRAIN_FAIL ground follow is disabled (drop --no-ground-follow)\n");
+            return false;
+        }
+
+        const Scene::CourseLayout& layout{Scene::GetCourseLayout()};
+        const LabMoveConfig moveConfig{MakeMoveConfig(InOutApp)};
+        constexpr std::uint32_t WalkTicks{300U};
+        constexpr float FixedStep{1.0F / 60.0F};
+        Scene::Camera camera{};
+        camera.SetDistance(5.5F);
+        bool ok{true};
+
+        // 平地基线：同样 tick 数的水平位移。坡面 / 台阶的"没被挡住"以它为参照，
+        // 因此地形改尺寸也不会让门限悄悄失配。
+        constexpr float HalfPi{1.5707963267948966F};
+        const Scene::CourseAnchor flatAnchor{"flat", Math::Vec3{0.0F, 0.0F, -14.0F}, HalfPi};
+        const FusedTerrainRun flat{RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, flatAnchor, WalkTicks)};
+        const float flatDistance{flat.End.x - flat.Start.x};
+        const bool flatOk{(flatDistance > (0.90F * 1.07F * FixedStep * static_cast<float>(WalkTicks))) &&
+                          (std::fabs(flat.End.y) < 0.02F) && (flat.StalledTicks == 0U)};
+        if (!flatOk)
+        {
+            ok = false;
+        }
+        std::printf("FUSED_TERRAIN flat distance=%.3f dy=%.3f stalled=%u grounded=%u/%u %s\n",
+                    static_cast<double>(flatDistance),
+                    static_cast<double>(flat.End.y),
+                    flat.StalledTicks,
+                    flat.GroundedTicks,
+                    flat.Ticks,
+                    flatOk ? "PASS" : "FAIL");
+
+        // 坡：高度必须跟坡面走，单 tick 抬升不许超过理想坡升的 2.5 倍（"一跳一跳"的结构性判据），
+        // 水平位移不许被法线投影吃掉，全程站在地上；50° 对照坡必须被挡在坡脚。
+        constexpr float SlopeDegreesToRadians{0.017453292F};
+        for (const Scene::CourseSlope& slope : layout.Slopes)
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(slope.Zone)};
+            const FusedTerrainRun run{RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, anchor, WalkTicks)};
+            const float distance{run.End.x - run.Start.x};
+            const bool unwalkable{slope.Zone == Scene::CourseZone::SlopeUnwalkable};
+            if (unwalkable)
+            {
+                const bool blocked{run.End.x <= (layout.SlopeStartX + 0.20F)};
+                const bool flatGround{run.PeakY < 0.08F};
+                const bool pass{blocked && flatGround};
+                if (!pass)
+                {
+                    ok = false;
+                }
+                std::printf("FUSED_TERRAIN slope name=%s angle=%.0f endX=%.3f limitX=%.2f peakY=%.3f "
+                            "blocked=%u flat=%u %s\n",
+                            slope.Name,
+                            static_cast<double>(slope.AngleDegrees),
+                            static_cast<double>(run.End.x),
+                            static_cast<double>(layout.SlopeStartX + 0.20F),
+                            static_cast<double>(run.PeakY),
+                            blocked ? 1U : 0U,
+                            flatGround ? 1U : 0U,
+                            pass ? "PASS" : "FAIL");
+                continue;
+            }
+            const float slopeTangent{std::tan(slope.AngleDegrees * SlopeDegreesToRadians)};
+            const float idealRisePerTick{1.07F * FixedStep * slopeTangent};
+            // 水平位移：坡面不许把 sin²θ 的水平分量吃掉。
+            const bool travelled{distance > (0.90F * flatDistance)};
+            // 高度：赛道坡是**屋脊**（上升段 + 下降段），按三角波取支撑面高度；
+            // 只按上升段算会把已经翻过屋脊的读数判成"高度不对"。
+            const float ridgeX{layout.SlopeStartX + slope.HalfLength};
+            const float endX{ridgeX + slope.HalfLength};
+            float surface{0.0F};
+            if ((run.End.x > layout.SlopeStartX) && (run.End.x <= ridgeX))
+            {
+                surface = (run.End.x - layout.SlopeStartX) * slopeTangent;
+            }
+            else if ((run.End.x > ridgeX) && (run.End.x < endX))
+            {
+                surface = (endX - run.End.x) * slopeTangent;
+            }
+            const bool tracks{std::fabs(run.End.y - surface) < 0.08F};
+            // 不跳：单 tick 抬升 ≤ 2.5 × 理想坡升。
+            const bool smooth{run.MaxRisePerTick <= (2.5F * idealRisePerTick + 0.004F)};
+            // 可见高度也必须是坡面级的平滑：坡升 1.1 cm/tick，显示根不能再叠加抖动。
+            // 修复前实测 2.3 cm（根每步被摆动脚拽下去 3–5 cm 再放回来）。
+            const bool visibleSmooth{run.MaxVisibleStep <= (2.5F * idealRisePerTick + 0.008F)};
+            // 接地：吸附成立、且有步态支撑相的 tick 占多数。
+            const bool grounded{run.GroundedTicks >= ((run.Ticks * 9U) / 10U)};
+            const bool contactOk{run.StanceTicks >= ((run.Ticks * 2U) / 3U)};
+            const bool pass{travelled && tracks && smooth && visibleSmooth && grounded && contactOk};
+            if (!pass)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN slope name=%s angle=%.0f distance=%.3f expected=%.3f endY=%.3f "
+                        "surface=%.3f maxRise=%.4f idealRise=%.4f maxVis=%.4f grounded=%u/%u stance=%u/%u "
+                        "travelled=%u tracks=%u smooth=%u visible=%u contact=%u %s\n",
+                        slope.Name,
+                        static_cast<double>(slope.AngleDegrees),
+                        static_cast<double>(distance),
+                        static_cast<double>(flatDistance),
+                        static_cast<double>(run.End.y),
+                        static_cast<double>(surface),
+                        static_cast<double>(run.MaxRisePerTick),
+                        static_cast<double>(idealRisePerTick),
+                        static_cast<double>(run.MaxVisibleStep),
+                        run.GroundedTicks,
+                        run.Ticks,
+                        run.StanceTicks,
+                        run.Ticks,
+                        travelled ? 1U : 0U,
+                        tracks ? 1U : 0U,
+                        smooth ? 1U : 0U,
+                        visibleSmooth ? 1U : 0U,
+                        contactOk ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 楼梯：6 级 × 0.18 m 上行 → 1.08 m 平台。必须爬到平台高度，且单 tick 抬升不超过一级台阶。
+        // 每只脚在支撑相里落地（支撑相 tick 占多数）说明"脚真的踩到了踏面"，不是身体被抬着走。
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(Scene::CourseZone::Stairs)};
+            // 6 级 × 0.35 m 踏面 + 1.5 m 平台：全程约 5.4 m，300 tick 只够踩到第 3 级。
+            const FusedTerrainRun run{RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, anchor, 420U)};
+            const float expected{static_cast<float>(layout.StairCount) * layout.StairRise};
+            const bool climbed{std::fabs(run.PeakY - expected) < 0.05F};
+            const bool travelled{(run.End.x - run.Start.x) > 2.5F};
+            const bool smooth{run.MaxRisePerTick <= (layout.StairRise + 0.04F)};
+            // 可见高度：身体一跳 0.18 m，显示根同帧吸收后按 1.6 m/s 释放，所以可见阶跃应当落在
+            // 2 cm 量级（修复前是整整一级 0.18 m 的瞬移）。
+            const bool visibleSmooth{run.MaxVisibleStep <= 0.04F};
+            const bool contactOk{run.StanceTicks >= ((run.Ticks * 3U) / 5U)};
+            const bool pass{climbed && travelled && smooth && visibleSmooth && contactOk};
+            if (!pass)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN stairs peakY=%.3f expectedY=%.3f dx=%.3f maxRise=%.3f rise=%.3f "
+                        "stance=%u/%u climbed=%u travelled=%u smooth=%u contact=%u %s\n",
+                        static_cast<double>(run.PeakY),
+                        static_cast<double>(expected),
+                        static_cast<double>(run.End.x - run.Start.x),
+                        static_cast<double>(run.MaxRisePerTick),
+                        static_cast<double>(layout.StairRise),
+                        run.StanceTicks,
+                        run.Ticks,
+                        climbed ? 1U : 0U,
+                        travelled ? 1U : 0U,
+                        smooth ? 1U : 0U,
+                        contactOk ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+            std::printf("FUSED_TERRAIN stairsVis maxVisible=%.4f limit=%.4f %s\n",
+                        static_cast<double>(run.MaxVisibleStep),
+                        static_cast<double>(0.04F),
+                        visibleSmooth ? "PASS" : "FAIL");
+        }
+
+        // 下楼梯：从 1.08 m 平台沿 +X 直行，6 级下行后回到地面。地面对下台阶的职责是
+        // **跟得上**（逐 tick 限速下降）而不是"悬空滑下去"或"一级一顿"。
+        {
+            const Scene::CourseAnchor topAnchor{"stairsTop", Math::Vec3{11.5F, 0.0F, layout.StairCenterZ}, HalfPi};
+            const FusedTerrainRun run{RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, topAnchor, 300U)};
+            const bool descended{std::fabs(run.End.y) < 0.05F};
+            const bool travelled{(run.End.x - run.Start.x) > 2.0F};
+            // 一级 0.18 m 的下落在吸附限速下最慢要 2 个 tick；单 tick 下落 ≤ 0.18 m 说明
+            // "一级一顿"没有退化成一次瞬移（旧实现在台阶棱上单 tick 掉过 0.18 m）。
+            const bool smooth{run.MaxDropPerTick <= (layout.StairRise + 0.03F)};
+            const bool pass{descended && travelled && smooth};
+            if (!pass)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN stairsDown startY=%.3f endY=%.3f dx=%.3f maxDrop=%.3f "
+                        "descended=%u travelled=%u smooth=%u %s\n",
+                        static_cast<double>(run.Start.y),
+                        static_cast<double>(run.End.y),
+                        static_cast<double>(run.End.x - run.Start.x),
+                        static_cast<double>(run.MaxDropPerTick),
+                        descended ? 1U : 0U,
+                        travelled ? 1U : 0U,
+                        smooth ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 墙：地面跟随放过的是**可站立面与低障碍**，墙必须照旧挡住（否则会穿过场景）。
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(Scene::CourseZone::Wall)};
+            // 入口到墙面 6 m（10.0 − 4.0），300 tick 只走 5.2 m，还没碰到墙。
+            const FusedTerrainRun run{RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, anchor, 420U)};
+            const float faceX{layout.WallMinX - moveConfig.RadiusMeters};
+            const bool blocked{std::fabs(run.End.x - faceX) < 0.06F};
+            const bool grounded{std::fabs(run.End.y) < 0.02F};
+            const bool pass{blocked && grounded && (run.PeakY < 0.05F)};
+            if (!pass)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN wall faceX=%.3f endX=%.3f endY=%.3f peakY=%.3f blocked=%u "
+                        "grounded=%u %s\n",
+                        static_cast<double>(faceX),
+                        static_cast<double>(run.End.x),
+                        static_cast<double>(run.End.y),
+                        static_cast<double>(run.PeakY),
+                        blocked ? 1U : 0U,
+                        grounded ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 坡面站立：不按方向键，重力与吸附必须收敛到坡面高度（不往下滑、不抖）。
+        // 这是"坡上 Idle 也站得住"的最小证据；位移层的坡面用例只覆盖行走。
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(Scene::CourseZone::SlopeSteep)};
+            const Scene::CourseSlope& slope{layout.Slopes[2U]};
+            // 站到坡面中段（坡脚 + 1.5 m 水平），而不是坡脚前的平地。
+            const Math::Vec3 entry{layout.SlopeStartX + 1.5F, anchor.Entry.y, anchor.Entry.z};
+            const Scene::CourseAnchor idleAnchor{"slopeIdle", entry, anchor.Yaw};
+            const FusedTerrainRun run{
+                RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, idleAnchor, 180U, false)};
+            const float surface{(entry.x > layout.SlopeStartX) ? ((entry.x - layout.SlopeStartX) *
+                                                                  std::tan(slope.AngleDegrees * SlopeDegreesToRadians))
+                                                               : 0.0F};
+            const bool settled{std::fabs(run.End.y - surface) < 0.03F};
+            const bool still{std::fabs(run.End.x - run.Start.x) < 0.05F};
+            const bool pass{settled && still && (run.GroundedTicks > (run.Ticks / 2U))};
+            if (!pass)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN slopeIdle angle=%.0f startY=%.3f endY=%.3f surface=%.3f dx=%.3f "
+                        "grounded=%u/%u settled=%u still=%u %s\n",
+                        static_cast<double>(slope.AngleDegrees),
+                        static_cast<double>(run.Start.y),
+                        static_cast<double>(run.End.y),
+                        static_cast<double>(surface),
+                        static_cast<double>(run.End.x - run.Start.x),
+                        run.GroundedTicks,
+                        run.Ticks,
+                        settled ? 1U : 0U,
+                        still ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 台阶站立：两脚跨在两级踏面上（平台与第一级下行台阶之间），身体高度取身体中心下的踏面。
+        {
+            const Math::Vec3 entry{11.55F, 0.0F, layout.StairCenterZ};
+            const Scene::CourseAnchor idleAnchor{"stairsIdle", entry, HalfPi};
+            const FusedTerrainRun run{
+                RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, idleAnchor, 180U, false)};
+            const bool settled{std::fabs(run.End.y - run.Start.y) < 0.03F};
+            const bool still{std::fabs(run.End.x - run.Start.x) < 0.05F};
+            const bool elevated{run.End.y > 0.85F};
+            const bool pass{settled && still && elevated};
+            if (!pass)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN stairsIdle startY=%.3f endY=%.3f dx=%.3f grounded=%u/%u "
+                        "settled=%u still=%u elevated=%u %s\n",
+                        static_cast<double>(run.Start.y),
+                        static_cast<double>(run.End.y),
+                        static_cast<double>(run.End.x - run.Start.x),
+                        run.GroundedTicks,
+                        run.Ticks,
+                        settled ? 1U : 0U,
+                        still ? 1U : 0U,
+                        elevated ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 冲刺撞 0.45 m 障碍（越过台阶高）：必须**挡住**，不许穿过去，也不许被抬到半空再摔回来。
+        // 修复前实测：内核的"抬满台阶高再重试"盲抬 0.30 m → 身体单 tick 竖向瞬移 0.19 m。
+        {
+            // 从 0.25 m 障碍**之后**起跑（x = 12.0），这样这一段只有 0.45 m 那一个障碍，
+            // 峰值高度与可见阶跃只反映它自己的行为。
+            const Scene::CourseAnchor anchor{"tallStep", Math::Vec3{12.0F, 0.0F, layout.StepCenterZ}, HalfPi};
+            const FusedTerrainRun run{
+                RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, anchor, 240U, true, true)};
+            const float tallX{layout.StepCenterX[2U] - layout.StepDepth * 0.5F - moveConfig.RadiusMeters};
+            const bool blocked{run.End.x <= (tallX + 0.15F)};
+            const bool flatGround{run.PeakY < 0.02F};
+            const bool noPop{run.MaxVisibleStep <= 0.04F};
+            const bool pass{blocked && flatGround && noPop};
+            if (!pass)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN tallStepX endX=%.3f limitX=%.3f peakY=%.3f maxVis=%.4f "
+                        "blocked=%u flat=%u noPop=%u %s\n",
+                        static_cast<double>(run.End.x),
+                        static_cast<double>(tallX + 0.15F),
+                        static_cast<double>(run.PeakY),
+                        static_cast<double>(run.MaxVisibleStep),
+                        blocked ? 1U : 0U,
+                        flatGround ? 1U : 0U,
+                        noPop ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        // 高台：0.20 m 一级 × 6 级 → 1.20 m 台面。台阶高正好等于上抬窗口的边界，
+        // 是"抬步与吸附同高"的最紧一档。
+        {
+            const Scene::CourseAnchor& anchor{layout.AnchorOf(Scene::CourseZone::Platform)};
+            const FusedTerrainRun run{RunFusedTerrainRun(InOutApp, camera, InOptions, moveConfig, anchor, WalkTicks)};
+            const bool climbed{run.PeakY >= (layout.PlatformHeight - 0.03F)};
+            const bool travel{(run.End.x - run.Start.x) > 2.5F};
+            const bool smooth{run.MaxRisePerTick <= (layout.PlatformStairRise + 0.04F)};
+            const bool pass{climbed && travel && smooth};
+            if (!pass)
+            {
+                ok = false;
+            }
+            std::printf("FUSED_TERRAIN platform peakY=%.3f expectedY=%.3f dx=%.3f maxRise=%.3f "
+                        "climbed=%u travel=%u smooth=%u %s\n",
+                        static_cast<double>(run.PeakY),
+                        static_cast<double>(layout.PlatformHeight),
+                        static_cast<double>(run.End.x - run.Start.x),
+                        static_cast<double>(run.MaxRisePerTick),
+                        climbed ? 1U : 0U,
+                        travel ? 1U : 0U,
+                        smooth ? 1U : 0U,
+                        pass ? "PASS" : "FAIL");
+        }
+
+        std::printf(
+            "FUSED_TERRAIN_PROBE %s flatDistance=%.3f\n", ok ? "OK" : "FAIL", static_cast<double>(flatDistance));
         return ok;
     }
 

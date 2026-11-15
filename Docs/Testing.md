@@ -8,7 +8,7 @@ Cbl 与 Demo 的测试命令、目标与验收来源。
 Build\cbl.bat -Task test
 ~~~
 
-当前全量 54 项（`ctest --preset dev`）：每个测试目标一项，Demo 探针与基准各占一项。
+当前全量 63 项（`ctest --preset dev`）：每个测试目标一项，Demo 探针与基准各占一项。
 
 CTest 的粒度是**测试目标**而不是 gtest 用例：断言在目标进程内全部执行，失败信息照常输出。
 排查单个套件/用例时直接带过滤键运行目标：
@@ -28,6 +28,7 @@ Build\out\dev\Test\CBLKernelTests.exe --gtest_filter=GoldenVector/FixedPoint.*
 Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
 Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene course
 Build\out\dev\Demo\CBLDemo.exe --direction-probe --scene flat
+Build\out\dev\Demo\CBLDemo.exe --fused-terrain-probe --scene course
 ~~~
 
 CMake：
@@ -57,7 +58,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 
 | 目标 | 覆盖 |
 |---|---|
-| `CBLKernelTests` | 内核单元、接触、积分、回放、宿主一致性、Coupling、LDF、形态 |
+| `CBLKernelTests` | 内核单元、接触、积分、回放、宿主一致性、Coupling、LDF、形态；`HostBackend.GroundFollow*` 覆盖坡面高度跟随、台阶跨越、陡坡阻挡、台沿限速下落与开关 A/B |
 | `CBLAcceptanceTests` | M0 退出门槛、搜索器攻击、连跳、鲁棒性 |
 | `CBLFrameworkTests` | 工程框架与依赖 |
 | `CBLAnimationTests` | 动画数据库、搜索、过渡、脚锁、重基、运行时与上行桥 |
@@ -73,6 +74,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLDemo`（默认） | 融合档：动画 Lab + 内核位移；力驱动、表面表（μ_s/μ_k/ρ）、§13.6 滑移门禁 |
 | `CBLDemoContactProbe` | `--contact-probe --scene full`：无接地零推进、四种材质到 0.9 m/s 的 tick 数递增、累计脚滑 ≤ 5% |
 | `CBLDemoContactProbeCourse` | `--contact-probe --scene course`：同一门控在楼梯/坡/障碍地形上通过 |
+| `CBLDemoFusedTerrainProbe` | `--fused-terrain-probe --scene course`：位移层地形门禁——12/22/32° 坡的单 tick 抬升 ≤ 2.5× 理想坡升且**可见高度**（身体 + 显示根）同量级（高度极限环 / 根抖动的回归）、水平位移 ≥ 平地 90%、全程接地；0.18 m 楼梯与 0.20 m 高台台阶能上且身体单 tick 竖向变化 ≤ 4 cm（连续跟随，"先埋后抬"）、下楼梯单 tick 下落 ≤ 一级；冲刺撞 0.45 m 障碍必须挡住且不起坡（"盲抬后摔回"的回归）；50° 对照坡与墙仍被挡住 |
 | `CBLDemoFusedDirectionProbe` | `--direction-probe --scene flat`：W/A/S/D 与四个斜向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、片段切换/过渡、§13.6 比值与播放率对齐（“只有前进正常”的回归门禁） |
 | `CBLDemoFusedQuickStopProbe` | `--quick-stop-probe --scene flat`：A 走稳 → D，制动保持段内新方向速度为 0、方向层在刹停后才转；换向后保持 Walk、Idle 0、方向过渡固定 1×、关节步长 <0.12 m；`--no-reverse-brake` 对照必须在旧动量大时转向 |
 | `CBLDemoDirectionPredictionProbe` | `--direction-prediction-probe --scene flat`：WASD 换向目标固定、方向跨度 <0.05 rad；按住方向以 2 rad/s 转视角的预测弯成圆弧（0.81 rad）；10 rad/s 快甩的预测跨度被 `PredictionTurnRate` 限幅在 <3.2 rad（1.06 rad） |

@@ -546,19 +546,37 @@ namespace Cbl::Anim
             measures[footIndex] = measure;
         }
 
-        // ===== 2. 显示根重基：先埋到接触脚里最低的那只，再让逐脚 IK 抬高其余脚 =====
-        // 台阶上胶囊中心一跳就抬 0.18 m，而两只脚可能都还在下一级踏面上。只按脚去压低
-        // 脚时腿长不够（两骨 IK 的 MaxReachScale 会夹紧），脚只能悬在半空；根跟着最低的
-        // 接触脚走，最低脚才够得着，高脚由抬脚 IK 折膝上去。
-        // 胶囊跨级（单 tick 竖向位移超过台阶高的一半）时放宽参与窗口：这一帧两只脚都
-        // 可能离支撑面一整个台阶，根必须跟下去抵消瞬移。连续行走（坡面/平地）只让真正
-        // 贴地的脚驱动根，已经离地的后脚不许把根拽下来。
-        const bool capsuleSnap{std::fabs(capsuleDelta) > 0.05F};
+        // ===== 2. 显示根：只吸收**身体**的竖向跳变 =====
 
+        //
+
+        // 这一层的分工是固定的，别再让根去追脚：
+        //   * **身体**（胶囊）按地形走：坡面是连续的坡升 / 坡降，跨级是一次 0.18–0.30 m 的离散跳变。
+        //   * **显示根**只把那次离散跳变摊成坡道式上升：跳变帧整段吸进根（同帧生效），随后按
+        //     @c RootHalfLife 低通释放；向上、向下对称（下山时同样是身体先掉、姿态后落）。
+        //   * **逐脚 IK** 负责每只脚与它自己支撑面的差。脚的修正上限 @c MaxFootLower /
+        //     @c MaxFootLift 必须覆盖根的偏移量，否则脚够不着支撑面。
+        //
+        // 为什么根**不**跟"最低的那只接触脚"（旧实现）：坡面 / 台阶上两只脚的支撑面每步都在换
+        // （差 4–18 cm），跟着最低脚走等于每换一次脚让骨盆上下摆一次——坡上"一直有小抖动"、
+        // 台阶上"先陷进去再弹出来"，都出在这条规则上。脚与支撑面的差本来就该由逐脚 IK 吸收，
+        // 而不是拿整具姿态去追。
+        // 胶囊整级瞬移（跨级 / 抬步）：这一帧两只脚都可能离支撑面一整级，参与窗口要放开。
+        const bool capsuleSnap{std::fabs(capsuleDelta) > 0.05F};
+        const float rootJumpThreshold{std::max(0.0F, InConfig.RootJumpThreshold)};
+        const bool rootJump{InOutState.HasPositionSample && (capsuleDelta > rootJumpThreshold)};
+        const float maxRootLower{std::max(0.0F, InConfig.MaxRootLower)};
+        const float maxRootRise{std::max(0.0F, InConfig.MaxRootRise)};
         float rootTarget{0.0F};
-        // 两脚的支撑面是否在同一层：平地上两只脚踩的是同一块地面，其中一只抬高只是
-        // 换重心，不能拿它把根拽下去（实测会埋掉另一只支撑脚 13 cm）。台阶/坡面上两脚
-        // 支撑面本来就分层，悬空的那只多半是腿长够不着，必须照样参与重基。
+        bool rootRebased{false};
+        if (rootJump)
+        {
+            // 身体一帧**升**了一级（跨级 / 抬步）：这一跳整段吸进根，随后按 @c RootHalfLife 释放。
+            // 向下的落差不需要吸收——身体已经按带外低通摊开了（见 DemoHostCharacter 的吸附）。
+            rootTarget = std::clamp(InOutState.RootOffset - capsuleDelta, -maxRootLower, 0.0F);
+            rootRebased = true;
+        }
+        // 两脚的支撑面是否在同一层（平地）：同一层时抬起来的那只只是换重心，不能拿它压根。
         float lowestSurface{std::numeric_limits<float>::max()};
         float highestSurface{std::numeric_limits<float>::lowest()};
         for (std::uint32_t footIndex{0U}; footIndex < footCount; ++footIndex)
@@ -570,26 +588,31 @@ namespace Cbl::Anim
             }
         }
         const bool sameGroundLevel{(footCount >= 2U) && ((highestSurface - lowestSurface) <= 0.03F)};
-        bool rootRebased{false};
+        // 同一层地面上的参与窗口：接触闩锁有 0.08 s 保持，刚离地的脚仍带"接触"标记，
+        // 沿用 @c RootContactWindow（6 cm）会让每步起步都把根拽下去。1.5 cm 只覆盖真正的贴地。
+        constexpr float SameLevelRootWindow{0.015F};
+
+        // 根跟**最低的那只参与脚**：让最低脚够得着支撑面，高脚由逐脚 IK 抬起来。
+        // 身体自己已经连续跟随地形（见 DemoHostCharacter 的带内直贴 / 带外低通），这里跟的
+        // 只是"两只脚相对身体的残差"，量级是几厘米，不会再把骨盆拽出可见的抖动。
         for (std::uint32_t footIndex{0U}; footIndex < footCount; ++footIndex)
         {
             const FootMeasure& measure{measures[footIndex]};
             GroundingFootState& footState{InOutState.Feet[footIndex]};
             const bool stillFoot{slowFooting};
-            if (!measure.HasSurface || !(footState.Contact || stillFoot))
+            // 身体高度已经连续跟随地形时（@c RootFollowFeet = false）不拿脚去拽根；
+            // 站立（含静止跨级）仍然要让根去够最低的那只脚。
+            if ((!stillFoot && !InConfig.RootFollowFeet) || !measure.HasSurface || !(footState.Contact || stillFoot))
             {
                 continue;
             }
-            // 同一层地面上的悬空脚不参与：它只是抬起来了，跟着它会把另一只支撑脚压进
-            // 地面。分层地面（台阶/坡面）照旧参与。
+            // 同一层地面上的悬空脚不参与：它只是抬起来了，跟着它会把另一只支撑脚压进地面。
             if (!footState.Contact && sameGroundLevel && (measure.RestShift < -0.02F))
             {
                 continue;
             }
-            // 胶囊跨级与静止跨级放宽窗口；连续行走只让离支撑面 6 cm 内的脚参与。
-            // 同一层地面再收紧到 1.5 cm：接触闩锁有 0.08 s 保持，刚离地的脚仍带“接触”
-            // 标记；若沿用 6 cm，每步起步都会把根拽下去（实测 -3.4 cm）。
-            constexpr float SameLevelRootWindow{0.015F};
+            // 分层地面的窗口放到整级台阶：下面取的是**平均**，一整级的差被两只脚平分，不会
+            // 出现"追最低脚"那种把高脚膝盖压折的结果。
             const float window{
                 (capsuleSnap || stillFoot)
                     ? std::max(0.0F, InConfig.MaxRootLower)
@@ -598,8 +621,11 @@ namespace Cbl::Anim
             {
                 continue;
             }
-            const float need{std::max(measure.RestShift, -std::max(0.0F, InConfig.MaxRootLower))};
-            rootTarget = std::min(rootTarget, std::min(need, 0.0F));
+            const float need{std::clamp(measure.RestShift, -maxRootLower, maxRootRise)};
+            // 分层地面（坡面 / 台阶）取**平均**而不是最低：取最低会把一整级的差全部压到高脚
+            // 的膝盖上（实测抬脚 0.24 m、腿折到 0.48），取平均则两只脚各分担一半，膝盖自然。
+            // 同一层地面仍取最低：那里"高"的那只只是抬起来了，压平均会把支撑脚埋进地面。
+            rootTarget = std::min(rootTarget, need);
             rootRebased = rootRebased || (need < -InConfig.RootTolerance);
         }
         // 兜底：**两只脚都**明确悬在支撑面上方（>2 cm）且没有任何接触脚时，整具姿态
@@ -609,7 +635,9 @@ namespace Cbl::Anim
         // 只要求“全部悬空”是为了避开台阶：跨级那一帧总有一只脚插在踏面里，不能触发；
         // 另外两脚必须**在模型空间静止**，否则会把跑步的腾空帧当作姿态偏移，整个人被
         // 拽向地面。
-        if (!rootRebased && (footCount >= 2U))
+        // 只在"根基本回中"时做这件事：正在吸收一次跨级跳变时两脚本来就都悬着，兜底会把
+        // 刚抬起来的姿态再压下去。
+        if (!rootJump && !rootRebased && (footCount >= 2U))
         {
             float highestRest{std::numeric_limits<float>::lowest()};
             std::uint32_t supportedFeet{0U};
@@ -632,7 +660,7 @@ namespace Cbl::Anim
             }
             if (allHovering && (supportedFeet >= 2U))
             {
-                rootTarget = std::max(highestRest, -std::max(0.0F, InConfig.MaxRootLower));
+                rootTarget = std::clamp(highestRest, -maxRootLower, 0.0F);
                 rootRebased = true;
                 for (std::uint32_t footIndex{0U}; footIndex < footCount; ++footIndex)
                 {
@@ -640,33 +668,23 @@ namespace Cbl::Anim
                 }
             }
         }
-        if (rootTarget > -std::max(0.0F, InConfig.RootTolerance))
+        if (std::fabs(rootTarget) < std::max(0.0F, InConfig.RootTolerance))
         {
             rootTarget = 0.0F;
         }
-        // 向下重基**立刻**生效：它抵消的是胶囊跨上一级台阶的单帧瞬移，慢慢沉下去只会
-        // 让角色被弹起来再慢慢落回。向上重基要慢（1.6 m/s）：那是重心随另一只脚离地
-        // 抬升，快了就是整个人往上弹。
-        // 向下的瞬移补偿只在**胶囊真的跳了一级**（capsuleSnap，>5 cm）时立刻生效；
-        // 其余向下的修正（姿态里脚略高于支撑面）走和向上一样的低通/限速。旧实现所有
-        // 向下修正都瞬移，后向步态的脚高抖动被写进显示根，整具姿态一帧沉 3–5 cm
-        // （--direction-probe 的 S/SA 显示姿态加速度 282–290，关掉接地只有 101）。
+        // 跳变帧**同帧**吸收（延迟一帧就是先弹起来再落回去）；其余情形一律低通 + 限速，
+        // 上下对称：吸收完的那一截按 @c RootHalfLife 平滑回到 0，于是骨盆是坡道式跟随，
+        // 而不是一帧 0.18 m 的台阶。
         float nextRoot{rootTarget};
-        const bool instantRoot{rootTarget <= InOutState.RootOffset && capsuleSnap};
+        const bool instantRoot{rootJump};
         if (!instantRoot)
         {
             const float rootAlpha{SmoothAlpha(delta, InConfig.RootHalfLife)};
             nextRoot = InOutState.RootOffset + ((rootTarget - InOutState.RootOffset) * rootAlpha);
-            if (rootTarget > InOutState.RootOffset)
-            {
-                nextRoot = std::min(nextRoot, InOutState.RootOffset + (InConfig.RootRiseRateMps * delta));
-            }
-            else
-            {
-                nextRoot = std::max(nextRoot, InOutState.RootOffset - (InConfig.RootRiseRateMps * delta));
-            }
+            const float rateStep{std::max(0.0F, InConfig.RootRiseRateMps) * delta};
+            nextRoot = std::clamp(nextRoot, InOutState.RootOffset - rateStep, InOutState.RootOffset + rateStep);
         }
-        nextRoot = std::clamp(nextRoot, -std::max(0.0F, InConfig.MaxRootLower), 0.0F);
+        nextRoot = std::clamp(nextRoot, -maxRootLower, 0.0F);
         // 加速度限幅：换脚/接触闩锁切换时根目标是阶跃，只限速度会让根逐帧在 ±1.6 m/s
         // 之间翻（显示根两帧速度反号，加速度约 2×1.6/dt）。给速度本身加上限，根
         // 的换脚过渡变成连续加减速；胶囊跳级的瞬移路径不受限（那是同帧补偿）。
@@ -678,8 +696,12 @@ namespace Cbl::Anim
                 instantRoot ? desiredVelocity
                             : std::clamp(desiredVelocity, previousVelocity - maxDeltaV, previousVelocity + maxDeltaV)};
             nextRoot = InOutState.RootOffset + (clampedVelocity * delta);
-            nextRoot = std::clamp(nextRoot, -std::max(0.0F, InConfig.MaxRootLower), 0.0F);
-            InOutState.RootVelocity = (delta > 1.0e-5F) ? ((nextRoot - InOutState.RootOffset) / delta) : 0.0F;
+            nextRoot = std::clamp(nextRoot, -maxRootLower, 0.0F);
+            // 同帧瞬移补偿是**位移**，不是速度：把它写进 RootVelocity 会让加速度限幅在随后几帧里
+            // 继续按 -10 m/s 往下推（跨一级 0.18 m 台阶的等效速度），根直接撞到 -MaxRootLower，
+            // 可见高度反而比身体先掉 0.12 m——这就是"先陷进楼梯再被弹出去"的另一半来源。
+            InOutState.RootVelocity =
+                instantRoot ? 0.0F : ((delta > 1.0e-5F) ? ((nextRoot - InOutState.RootOffset) / delta) : 0.0F);
         }
         if ((rootTarget == 0.0F) && (std::fabs(nextRoot) < 0.0005F))
         {
@@ -762,7 +784,7 @@ namespace Cbl::Anim
                 if (ahead.HasHit && (rise > InConfig.SwingMinRise))
                 {
                     const float clearanceLift{std::min(ahead.SurfaceY + InConfig.SwingClearance - soleWorld.Y,
-                                                       std::max(0.0F, InConfig.MaxFootLift))};
+                                                       std::max(0.0F, InConfig.SwingMaxLift))};
                     if (clearanceLift > targetLift)
                     {
                         targetLift = clearanceLift;
@@ -777,12 +799,17 @@ namespace Cbl::Anim
             const float rateStep{std::max(0.0F, InConfig.MaxLiftRateMps) * delta};
             const float bodyDelta{capsuleDelta + (nextRoot - previousRoot)};
             float nextLift{0.0F};
-            if ((bodyDelta > 0.02F) && (stance || (targetLift <= 0.10F)))
+            // 三种情形必须**同帧**反补，不能走限速：
+            //   * 胶囊 / 显示根本 tick 把身体抬了一大段（跨级）——脚要原地不动；
+            //   * 根吸收了跨级跳变——同样的道理，此时 bodyDelta 恰好抵消成 0，只看它会漏；
+            //   * 支撑脚已经埋进踏面 >10 cm——那是玩家直接看到的穿模，限速 0.05 m/tick 要 3–4 帧
+            //     才追回来，中途就是一个整脚插在踏步里（实测 -0.13 m）。
+            // 支撑脚已经偏出 10 cm 以上（下坡时脚够不到支撑面、冲刺下坡时反过来插进踏面）：
+            // 限速 3 m/s 要 3–4 帧才追回来，中途是可见的浮空 / 穿模（实测浮空 86 mm、
+            // 冲刺穿模 155 mm）。这一档直接同帧对齐。
+            const bool deepOff{stance && (std::fabs(targetLift) > 0.10F)};
+            if (deepOff || (((bodyDelta > 0.02F) || rootJump) && (stance || rootJump || (targetLift <= 0.10F))))
             {
-                // 胶囊/显示根本 tick 把身体**抬**上去（跨上一层台阶），脚要在同一帧里原地
-                // 不动，所以小修正直接生效、不过低通也不限速。需要从踏面里抬出 0.1 m 以上
-                // 的脚仍然按限速处理：那是把脚从立面里抽出来，一瞬间弹到半空更难看。
-                // 向下的瞬移（下台阶、走出台沿）同样不走这条：那是落脚过程。
                 nextLift = targetLift;
             }
             else

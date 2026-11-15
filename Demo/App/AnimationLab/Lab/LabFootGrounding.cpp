@@ -42,14 +42,18 @@ namespace
 
 namespace Cbl::Demo::AnimationLab
 {
-    FootGroundingConfig MakeFootGroundingConfig(const LabMoveConfig& InMove) noexcept
+    FootGroundingConfig MakeFootGroundingConfig(const LabMoveConfig& InMove, bool InRootFollowFeet) noexcept
     {
         FootGroundingConfig config{};
         config.Enabled = InMove.EnableFootGrounding;
+        config.RootFollowFeet = InRootFollowFeet;
         // 探针窗口覆盖一级台阶（见 GroundingConfig::ProbeUp），不能取满移动壳的
         // 台阶高：球部本身比脚底低 4.5 cm，取 0.30 m 会看到上两级的踏面。
         config.ProbeUp = std::min(config.ProbeUp, std::max(0.05F, InMove.StepHeightMeters));
         config.MaxRootLower = std::max(config.MaxRootLower, InMove.StepHeightMeters);
+        // 摆动脚跨台阶的净空上限跟着移动壳的台阶高走：0.30 m 的台阶要抬得比 @c MaxFootLift 高，
+        // 否则摆动脚还没抬过立面就已经插进去了（"程序化抬脚没跟上台阶"）。
+        config.SwingMaxLift = std::max(config.SwingMaxLift, InMove.StepHeightMeters + 0.06F);
         return config;
     }
 

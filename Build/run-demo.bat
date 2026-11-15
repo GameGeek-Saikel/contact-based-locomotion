@@ -173,6 +173,7 @@ if "!QUICK!"=="0" (
 rem 融合档门禁很便宜（每次约 1 s），不受 -Quick 影响。
 call :CheckCase "融合位移门禁" "--contact-probe --scene full" "CONTACT_OK" ""
 call :CheckCase "融合位移（课程地形）" "--contact-probe --scene course" "CONTACT_OK" ""
+call :CheckCase "融合地形（坡面/台阶）" "--fused-terrain-probe --scene course" "FUSED_TERRAIN_PROBE OK" ""
 
 if "!NOSHOT!"=="0" call :CheckScreenshot
 

@@ -207,6 +207,7 @@ namespace Cbl::Demo::AnimationLab
                 "  --no-rm-turn\n"
                 "  --scene flat|full|course (interactive default: course)\n"
                 "  --terrain-probe (walk every course zone; forces course when --scene is unset)\n"
+                "  --fused-terrain-probe (fused displacement gate: slope height follow, stairs, steep block)\n"
                 "  --prediction-probe (wall stop/slide + 0.45 m block)\n"
                 "  --diagonal (native 8-way Walk search; default)\n"
                 "  --no-diagonal (4-cardinal Walk search A/B)\n"
@@ -224,6 +225,7 @@ namespace Cbl::Demo::AnimationLab
                 "  --slip-governor / --no-slip-governor (contact slip governor A/B; default off)\n"
                 "  --no-reverse-brake (A/B: no reverse braking; the body turns while still moving)\n"
                 "  --per-foot-surface (write -FootModelVelocity per probe; default on)\n"
+                "  --no-ground-follow (A/B: capsule-sphere body height; no slope/step ground snap)\n"
                 "  --foot-lock / --no-foot-lock (runtime foot lock A/B; default off)\n"
                 "  --secondary-foot-lock (display-layer double-support foot anchor; default off)\n"
                 "  --no-turn-pivot (A/B: disable the support-foot pivot lock during camera turns)\n"
@@ -504,6 +506,11 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.PredictionProbe = true;
                     continue;
                 }
+                if (std::strcmp(argument, "--fused-terrain-probe") == 0)
+                {
+                    OutOptions.FusedTerrainProbe = true;
+                    continue;
+                }
                 if (std::strcmp(argument, "--terrain-probe") == 0)
                 {
                     OutOptions.TerrainProbe = true;
@@ -554,6 +561,12 @@ namespace Cbl::Demo::AnimationLab
                 if (std::strcmp(argument, "--no-material-friction") == 0)
                 {
                     OutOptions.MaterialFriction = false;
+                    continue;
+                }
+                if (std::strcmp(argument, "--no-ground-follow") == 0)
+                {
+                    // A/B：退回"胶囊底部球面接触决定身体高度"的旧行为（坡上悬空 + 台阶被挤住）。
+                    OutOptions.GroundFollow = false;
                     continue;
                 }
                 if (std::strcmp(argument, "--no-slip-governor") == 0)
@@ -866,8 +879,10 @@ namespace Cbl::Demo::AnimationLab
             settings.ContactImpulseDrive = InOptions.ContactImpulse;
             settings.TraceContact = InOptions.TraceContact;
             settings.PerFootSurfaceVelocity = InOptions.PerFootSurfaceVelocity;
+            settings.GroundFollow = InOptions.GroundFollow;
             const LabMoveConfig defaults{};
             settings.HeightMeters = static_cast<double>(defaults.HeightMeters);
+            settings.StepHeightMeters = static_cast<double>(defaults.StepHeightMeters);
             settings.CapsuleRadiusMeters = static_cast<double>(defaults.RadiusMeters);
             return settings;
         }
@@ -1107,14 +1122,19 @@ namespace Cbl::Demo
         {
             options.ContactLocomotion = false;
         }
-        if ((options.TerrainProbe || options.PredictionProbe) && !options.SceneSpecified)
+        if ((options.TerrainProbe || options.PredictionProbe || options.FusedTerrainProbe) && !options.SceneSpecified)
         {
-            // 两个探针都按测试地形的墙/台阶读数；未显式指定场景时自动切过去。
+            // 三个探针都按测试地形的墙/台阶/坡读数；未显式指定场景时自动切过去。
             options.Scene = LabScene::Course;
         }
         if (options.TerrainProbe && (options.Scene != LabScene::Course))
         {
             std::fprintf(stderr, "--terrain-probe requires --scene course\n");
+            return 2;
+        }
+        if (options.FusedTerrainProbe && (options.Scene != LabScene::Course))
+        {
+            std::fprintf(stderr, "--fused-terrain-probe requires --scene course\n");
             return 2;
         }
         if (options.PredictionProbe && (options.Scene != LabScene::Course))
@@ -1175,7 +1195,7 @@ namespace Cbl::Demo
             LabProbeFn Run;
             int32_t FailureCode;
         };
-        constexpr std::array<ProbeBinding, 36> ProbeBindings{{
+        constexpr std::array<ProbeBinding, 37> ProbeBindings{{
             {&Options::ContactProbe, RunContactProbe, 3},
             {&Options::DirectionProbe, RunDirectionProbe, 3},
             {&Options::QuickStopProbe, RunQuickStopProbe, 3},
@@ -1190,6 +1210,7 @@ namespace Cbl::Demo
             {&Options::RunSteerProbe, RunRunSteerProbe, 3},
             {&Options::HardCutProbe, RunHardCutProbe, 3},
             {&Options::TerrainProbe, RunTerrainProbe, 3},
+            {&Options::FusedTerrainProbe, RunFusedTerrainProbe, 3},
             {&Options::PredictionProbe, RunPredictionProbe, 3},
             {&Options::PredictionTrackProbe, RunPredictionTrackProbe, 3},
             {&Options::Monkey, RunMonkey, 3},
@@ -1619,7 +1640,15 @@ namespace Cbl::Demo
                 if (options.TraceGround)
                 {
                     const FootGroundingDebug& ground{app.GroundingDebug};
-                    std::printf("GROUND root=%+.3f", static_cast<double>(ground.RootOffset));
+                    // 身体（胶囊模型原点）与可见高度（身体 + 显示根偏移）逐 tick 打印：坡面 / 台阶的
+                    // "一跳一跳"是这两列的组合，缺一列就分不清是位移层还是显示层。
+                    std::printf("GROUND x=%.3f y=%.4f vis=%.4f root=%+.4f tgt=%+.4f foot=%+.3f",
+                                static_cast<double>(app.Movement.Position.x),
+                                static_cast<double>(app.Movement.Position.y),
+                                static_cast<double>(app.Movement.Position.y + ground.RootOffset),
+                                static_cast<double>(ground.RootOffset),
+                                static_cast<double>(ground.RootTarget),
+                                static_cast<double>(app.Kernel.Ground.FootBottomZRaw) / 16777216.0);
                     for (std::uint32_t foot{0U}; foot < ground.FootCount; ++foot)
                     {
                         std::printf(" | f%u ph%u clr%+.3f lift%+.3f rest%+.3f p%.2f soleY=%.3f tgtY=%.3f surfY=%.3f "

@@ -29,6 +29,7 @@
 #include <Cbl/Core/Physics/WorkingState.h>
 #include <Cbl/Core/Time/TickConfig.h>
 
+#include <cmath>
 #include <cstdint>
 
 namespace Cbl::Host::Backend
@@ -173,6 +174,178 @@ namespace Cbl::Host::Backend
 
     /** 足部子体表的容量（@ref DemoSubBodySupportInput::Feet）。 */
     inline constexpr std::size_t MaxDemoFeet{4U};
+
+    /**
+     * @brief 地面探针向下窗口的默认值，1/2^24 m：**0.45 m**（Rapier `snap_to_ground` / Jolt
+     *        `mStickToFloorStepDown` 同量级）。
+     *
+     * 量纲是长度。它决定"脚下多深以内还算站在地上"：走路一步的竖直落差是
+     * `v·dt·tan(slope)`（5.5 m/s、32° 时 5.7 cm），下楼梯一级是 0.18–0.20 m。取 0.45 m 覆盖
+     * 一级台阶并留余量，同时短于"从 1.2 m 高台走下来"的落差——走出台沿时必须真的开始下落。
+     */
+    inline constexpr std::int64_t DefaultGroundProbeDownRaw{HostGeometry::RawLength(45, 100)};
+
+    /**
+     * @brief 地面吸附的单 tick 下降速度上限，1/2^24 m/s：**6 m/s**。
+     *
+     * 量纲是长度/秒。吸附把身体放到实测支撑面上；没有这条限速时，走下一级 0.18 m 的台阶会在
+     * 1/60 s 内把身体瞬移 0.18 m（等效 10.8 m/s）。4 m/s 对应每步 0.067 m：一级台阶 3 步落定，
+     * 而 32° 坡以冲刺速度（5.5 m/s）下行每步只掉 0.057 m，仍在限速之内——再低就会在坡上
+     * 追不上地面、越飘越高。
+     */
+    inline constexpr std::int64_t DefaultGroundFollowSpeedRaw{HostGeometry::RawLength(4, 1)};
+
+    /**
+     * @brief 地面探针的球半径，1/2^24 m：**0.02 m**。
+     *
+     * 探针只回答"身体中心正下方的支撑面高度"，所以形状越小越好；半径 0 会让
+     * @c HostGeometry::SweepSphere 直接返回未命中，因此取一个远小于台阶深度的可见球。
+     */
+    inline constexpr std::int64_t DefaultGroundProbeRadiusRaw{HostGeometry::RawLength(2, 100)};
+
+    /** 身体竖向跟随的低通半衰期默认值，单位 ms：**120 ms**（见 @c DemoGroundFollowConfig）。 */
+    inline constexpr std::int64_t DefaultGroundFollowHalfLifeMilliseconds{120};
+
+    /**
+     * @brief 低障碍判据的向内探测偏移，1/2^24 m：**0.02 m**。
+     *
+     * 判定"这个命中是不是能跨过去的低障碍"时，要从命中点沿法线的水平反方向往里挪一点再向下
+     * 探一次：障碍的**顶面**必须可站立并落在上台阶窗口内。只按命中点高度判会把陡坡也算成台阶
+     * ——50° 坡上胶囊底部球面的接触点同样贴近脚底（约 0.11 m）。
+     */
+    inline constexpr std::int64_t DefaultGroundStepAheadRaw{HostGeometry::RawLength(2, 100)};
+
+    /**
+     * @brief 落地判定的容差，1/2^24 m：**0.03 m**（台阶高与坡面球面余差之上）。
+     *
+     * 空中转地面时，探针给出的支撑面通常就在包含组下包络上方 0–5.4 cm（坡面上是胶囊底部
+     * 球面与切点的高度差 `r·(1/cosθ − 1)`）；这个窗口内的差算"已经站上"，直接对齐并清掉
+     * 竖直速度，否则会每 tick 多推一段下落位移。
+     */
+    inline constexpr std::int64_t DefaultGroundLandToleranceRaw{HostGeometry::RawLength(3, 100)};
+
+    /**
+     * @brief 身体高度的**地面跟随**参数（宿主层；规范 §9.7 的逐脚地面判定之外的"身体"通道）。
+     *
+     * **为什么需要单独一层。** 包含层是胶囊，它底部的球面与坡面 / 踏步棱接触时，求解沿接触法线
+     * 把身体推开，法线带竖直分量 ⇒ 身体被抬起；下一 tick 重力又把它拉回。两个问题都从这里来：
+     *
+     *   * **坡面**：球面与斜坡的切点比身体中线高 `r·(1/cosθ − 1)`（32° 时 5.4 cm），逐 tick
+     *     "推开 → 重力拉回"形成高度极限环（实测 32° 坡上 6–7 cm、约 8 Hz），脚底同时离地；
+     *     包含层的剩余位移同时被投影到坡面法线上，水平分量每 tick 少 `sin²θ`，角色爬不上坡。
+     *   * **台阶**：球面在踢面棱前 `√(r² − (r − rise)²)`（r = 0.30、rise = 0.18 时 0.275 m）
+     *     就接触，法线随挤入越来越竖直；越过 45° 后内核的抬步判据（@c IsStepEligibleNormal）
+     *     不再成立，身体被挤在棱上，只能沿踢面横向滑走（实测 300 tick 原地不动、z 方向漂 0.6 m）。
+     *
+     * **做法**（与 Rapier `snap_to_ground`、Jolt `CharacterVirtual::stickToFloor` 同一套原语）：
+     *
+     *   1. **可站立面不进包含层阻挡**：命中法线 `n·up ≥ WalkableCosRaw` 时，它按"地面"处理而不是
+     *      "墙"，水平位移照常走完。这一条让坡面不再推身体、也不再吃掉水平位移。
+     *   2. **地面吸附**：水平扫掠之后，从**包含组下包络**向上 `probeUp`、向下 `probeDown` 探一次
+     *      支撑面，把下包络放到该面上（下降按 @c MaxFollowSpeedRaw 限速）。下包络在 Demo 的
+     *      `stand` 装配里就是模型脚底平面，因此脚始终踩在地面上。
+     *   3. **竖直速度归零**：吸附成立时清掉竖直速度，坡上不再累积重力（旧实现靠宿主 RaycastDown
+     *      加 2 cm 阈值的补丁，坡上 5 cm 的悬空正好在阈值外，补丁不触发）。
+     *
+     * 关闭时行为与旧实现逐位一致：纯胶囊代理（物理 Lab 的 @c --world slope / stairs）继续由
+     * 球面接触决定高度。
+     *
+     * @note 抬步仍由内核 @c Slide 的"抬满 @c MaxStepHeight 再重试"完成：地面吸附只负责"落到
+     *       实测踏面"，它不替水平扫掠越过踢面。
+     */
+    struct DemoGroundFollowConfig
+    {
+        /** 是否启用地面跟随；默认关闭，融合 Demo 显式打开。 */
+        bool Enabled{false};
+
+        /**
+         * @brief 可站立坡度的余弦，Q0.15，默认 cos(45°)。
+         *
+         * 与 @c SupportPolicy::MaxSlopeCosRaw 同口径（默认值相同）：包含层命中的法线 `n·up` ≥ 本值
+         * 时按地面处理，不阻挡水平位移；更深的面仍按墙处理，角色停在坡脚。
+         */
+        std::int16_t WalkableCosRaw{Contacts::DefaultMaxSlopeCosRaw};
+
+        /**
+         * @brief 地面探针的向上窗口，1/2^24 m；**0 表示取 @c SupportPolicy::MaxStepHeight**。
+         *
+         * 它是"这一 tick 允许把身体抬多高"。与内核抬步同值，才不会出现"包含层抬得上、吸附抬不上"。
+         */
+        std::int64_t ProbeUpRaw{0};
+
+        /** 地面探针的向下窗口，1/2^24 m；0 取 @ref DefaultGroundProbeDownRaw。 */
+        std::int64_t ProbeDownRaw{0};
+
+        /**
+         * @brief 身体竖向跟随支撑面的低通半衰期（秒）；0 取 @ref DefaultGroundFollowHalfLifeSeconds。
+         *
+         * **这是"如履平地"的关键一项。** 身体高度直接吸附到踏面时，每一步都是一次 0.18 m 的
+         * 单 tick 阶跃；靠显示层去吸收只能事后补救（脚被一起搬下去、再靠 IK 抬回来，中间就是
+         * 玩家看到的"上下抖动 + 穿模"）。把低通放在**身体**上：身体像被压进地形里一样连续跟随，
+         * 脚的差异全部由逐脚 IK（先埋后抬）吸收，显示根不需要再做任何吸收。
+         *
+         * 0.12 s 让 0.18 m 的一级台阶摊成约 0.15 s 的连续上升（第一 tick 约 1.4 cm），比一级
+         * 台阶的自然步频（0.33 s）快一点、不会在连续上楼时累积滞后。
+         */
+        std::int64_t FollowHalfLifeMilliseconds{0};
+
+        /** 单 tick 吸附下降速度上限，1/2^24 m/s；0 取 @ref DefaultGroundFollowSpeedRaw。 */
+        std::int64_t MaxFollowSpeedRaw{0};
+
+        /** 地面探针的球半径，1/2^24 m；0 取 @ref DefaultGroundProbeRadiusRaw。 */
+        std::int64_t ProbeRadiusRaw{0};
+
+        /** 落地判定容差，1/2^24 m；0 取 @ref DefaultGroundLandToleranceRaw。 */
+        std::int64_t LandToleranceRaw{0};
+
+        /** 吸附成立时把竖直速度清零（规范 §9.4 的地面投影）。 */
+        bool ZeroVerticalSpeed{true};
+    };
+
+    /** 本步的地面跟随读数；@ref StepDemoHostCharacter 每步改写一次。 */
+    struct DemoGroundState
+    {
+        /** 本步是否启用地面跟随。 */
+        std::uint8_t FollowEnabled{0U};
+
+        /** 本步是否有可站立的地面（吸附成立）。 */
+        std::uint8_t Grounded{0U};
+
+        /** 本步的支撑面探针是否命中。 */
+        std::uint8_t HasProbe{0U};
+
+        /** 命中的支撑面是否可站立（`n·up ≥ WalkableCosRaw`）。 */
+        std::uint8_t Walkable{0U};
+
+        /** 命中的支撑面坡度余弦是否够陡（用于诊断"被陡坡挡住"）。 */
+        std::uint8_t Steep{0U};
+
+        /** 包含组下包络（世界 Z），1/2^24 m；= 模型脚底平面。 */
+        std::int64_t FootBottomZRaw{0};
+
+        /** 命中支撑面的高度（世界 Z），1/2^24 m；未命中为 0。 */
+        std::int64_t SurfaceZRaw{0};
+
+        /** 支撑面 − 下包络，1/2^24 m；正值要把身体抬高。 */
+        std::int64_t SnapDeltaRaw{0};
+
+        /** 本步实际施加的竖直修正，1/2^24 m；与 @c SnapDeltaRaw 不等即为限速截断。 */
+        std::int64_t AppliedDeltaRaw{0};
+
+        /** 命中法线的竖直分量，Q0.15。 */
+        std::int16_t NormalZ{0};
+
+        /** 本步被"按地面放过"的包含层命中数（诊断：坡面 / 踏步面不再阻挡）。 */
+        std::uint32_t WalkableHits{0U};
+
+        /**
+         * @brief 身体竖向的**连续**高度（低通后的支撑面），1/2^24 m。
+         *
+         * 身体跟随的是它，而不是支撑面的瞬时值：踏面是离散的（每级 0.18 m），身体必须是连续的，
+         * 否则每上一级都是一次单 tick 阶跃，显示层只能事后吸收。
+         */
+        std::int64_t FollowZRaw{0};
+    };
 
     // 包含层容量口径：**当前默认档 = 规范 §9.3 的默认**「每套 ≤4 凸体、相对根固定」。
     //
@@ -511,6 +684,13 @@ namespace Cbl::Host::Backend
         std::int64_t ProxyFollowRateRaw{DefaultProxyFollowRateRaw};
 
         /**
+         * @brief 身体高度的地面跟随（坡面 / 台阶）；默认关闭，融合 Demo 与测试显式打开。
+         *
+         * 关闭时行为与旧实现逐位一致：身体高度只由接触、重力与包含层扫掠决定。
+         */
+        DemoGroundFollowConfig Ground{};
+
+        /**
          * 主动通道的授权。
          *
          * @c Contacts::SolveContacts 只对**通过门控**的接触开放主动通道：`Grants` 为空时
@@ -563,6 +743,14 @@ namespace Cbl::Host::Backend
          * （ImplementationNotes §9），逐子体支撑的帧确认只能由宿主跨帧保存。
          */
         DemoSubBodySupportTable SubBodySupport{};
+
+        /**
+         * @brief 地面跟随状态（跨步保持）：上一步是否站在地上与上一次的支撑面读数。
+         *
+         * @c Grounded 是**下一步**决定"水平扫掠是否放过可站立面"的依据，因此必须跨步保持；
+         * 内核不引入持久状态（ImplementationNotes §9），与 @c SubBodySupport 的去抖状态同理。
+         */
+        DemoGroundState Ground{};
     };
 
     /** 一条探针在角色局部坐标系里的位置与姿态（由调用方从动画姿态算出）。 */
@@ -744,6 +932,12 @@ namespace Cbl::Host::Backend
          * 内核账本数不出这个量：它只发命令、不碰形状（规范 §9.1 的分层）。
          */
         std::uint32_t ShapeSweepCount{0U};
+
+        /** 本步的地面跟随读数（坡面 / 台阶吸附）；未启用时全 0。 */
+        DemoGroundState Ground{};
+
+        /** 本步容纳扫掠的标志位，取值见 @c Contacts::SlideFlag（诊断 / 台账口径）。 */
+        std::uint32_t SlideFlags{0U};
     };
 
     /**

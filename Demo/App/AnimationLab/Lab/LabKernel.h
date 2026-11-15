@@ -69,6 +69,14 @@ namespace Cbl::Demo::AnimationLab
         double MassKilograms{80.0};
         /** 角色高度，单位 m；与 \c LabMoveConfig::HeightMeters 同口径。 */
         double HeightMeters{1.70};
+        /**
+         * @brief 可抬升 / 可跨过的台阶高，单位 m；与 \c LabMoveConfig::StepHeightMeters 同口径。
+         *
+         * 三处必须同值，否则会出现"包含层跨得过去、地面吸附抬不起来"或相反：
+         * 内核 @c SupportPolicy::MaxStepHeight（抬步与支撑表 @c StepMaxRaw）、地面吸附的上抬窗口、
+         * 显示层接地探针的上方窗口。
+         */
+        double StepHeightMeters{0.30};
         /** 包含层胶囊半径，单位 m。 */
         double CapsuleRadiusMeters{0.30};
         /** 设计牵引系数 μ_pattern；\c MaterialFriction 关闭时作为唯一 μ。 */
@@ -97,6 +105,13 @@ namespace Cbl::Demo::AnimationLab
         bool PerFootSurfaceVelocity{true};
         /** 支撑脚制动系数 μ_b；无推进/减速请求时按 μ_b·N 施加反向冲量。 */
         float BrakeCoefficient{0.70F};
+        /**
+         * @brief 身体高度的地面跟随（坡面 / 台阶）；默认开启。
+         *
+         * 关掉它退回"胶囊底部球面接触决定高度"的旧行为：坡上 5 cm 悬空 + 6–7 cm 高度极限环、
+         * 台阶上被踢面棱挤住横向滑走。保留开关只为 A/B 与诊断（`--no-ground-follow`）。
+         */
+        bool GroundFollow{true};
     };
 
     /** 一只脚在某一帧的接地读数；由内核支撑表与接触预算合并而成。 */
@@ -251,6 +266,10 @@ namespace Cbl::Demo::AnimationLab
         // ===== 本步诊断（A-1/A-2 口径）=====
         std::uint32_t ContactCount{0U};
         std::uint32_t ShapeSweepCount{0U};
+        /** 本步容纳扫掠标志位（@c Contacts::SlideFlag）；慢速爬台阶时用它看抬步/下扫是否发生。 */
+        std::uint32_t SlideFlags{0U};
+        /** 本步地面跟随读数（坡面 / 台阶吸附）。 */
+        HostBackend::DemoGroundState Ground{};
         /** 接触预算里的可用牵引，单位 N。 */
         double AvailableTractionNewtons{0.0};
         /** 可用加速度上限 a_eff = B_eff / m，单位 m/s²。 */

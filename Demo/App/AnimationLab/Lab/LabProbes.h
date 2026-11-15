@@ -41,6 +41,14 @@ namespace Cbl::Demo::AnimationLab
     [[nodiscard]] bool RunCameraSpinProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunTurnProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunTerrainProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
+
+    /**
+     * @brief 融合档地形门禁：坡面高度跟随、台阶跨越、陡坡阻挡（位移层口径）。
+     *
+     * 与 @ref RunTerrainProbe 的区别：那个测**显示层接地**（先埋后抬、逐脚 IK、显示根重基），
+     * 这个测**身体到底走不走得动**——坡上水平位移不被法线投影吃掉、高度跟坡面、台阶能上。
+     */
+    [[nodiscard]] bool RunFusedTerrainProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     [[nodiscard]] bool RunPredictionProbe(LabApp& InOutApp, const Options& InOptions) noexcept;
     /** 前向预测与实际位移的一致性（青色曲线必须就是角色接下来要走的路）。 */
     [[nodiscard]] bool RunPredictionTrackProbe(LabApp& InOutApp, const Options& InOptions) noexcept;

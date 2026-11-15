@@ -740,6 +740,8 @@ namespace Cbl::Demo::AnimationLab
                 HostBackend::StepDemoHostCharacter(kernel.Character, kernel.HostConfig, kernel.StepInput)};
             kernel.ContactCount = result.ContactCount;
             kernel.ShapeSweepCount = result.ShapeSweepCount;
+            kernel.SlideFlags = result.SlideFlags;
+            kernel.Ground = result.Ground;
             kernel.ActiveTorqueZ = result.ActiveTorque.Z;
             InOutApp.Movement.Position = StateToModelOrigin(kernel, kernel.Character.State);
             const Physics::VelocityVector after{Physics::GetVelocity(kernel.Character.State)};
@@ -817,7 +819,17 @@ namespace Cbl::Demo::AnimationLab
         kernel.HostConfig.Solve.DeltaSeconds = Time::GetDeltaSeconds(kernel.HostConfig.Delta);
         kernel.HostConfig.Solve.Budget =
             Locomotion::MakeContactBudgetConfig(InSettings.MassKilograms, StandardGravityMps2, 0.0, 0.0);
-        kernel.HostConfig.Support.MaxStepHeight = static_cast<std::uint32_t>(RawFromMeters(0.20));
+        kernel.HostConfig.Support.MaxStepHeight =
+            static_cast<std::uint32_t>(RawFromMeters(InSettings.StepHeightMeters));
+        // 身体高度由**支撑面**决定，而不是胶囊底部球面：坡面不再把身体沿法线抬起（32° 坡上
+        // 球面切点比中线高 5.4 cm），台阶上也不会在踢面棱前 0.27 m 就被顶住。
+        // 可站立面不进包含层阻挡 + 水平扫掠后向下吸附一次，与内核抬步（抬满台阶高再下扫）互补：
+        // 抬步负责越过踢面，吸附负责精确落到踏面。
+        kernel.HostConfig.Ground.Enabled = InSettings.GroundFollow;
+        kernel.HostConfig.Ground.WalkableCosRaw = kernel.HostConfig.Support.MaxSlopeCosRaw;
+        kernel.HostConfig.Ground.ProbeUpRaw = static_cast<std::int64_t>(kernel.HostConfig.Support.MaxStepHeight);
+        kernel.HostConfig.Ground.ProbeDownRaw = HostBackend::DefaultGroundProbeDownRaw;
+        kernel.HostConfig.Ground.MaxFollowSpeedRaw = HostBackend::DefaultGroundFollowSpeedRaw;
         // 支撑面读数改由**内核接触**提供（同一世界、同一点、同一帧）：Lab 不再对每只脚
         // 额外做一次向下扫掠。内核接触点就是脚真的踩到的那一点，接地门控与支撑平面都读它。
         kernel.HostConfig.SupportProbeRangeRaw = 0;
@@ -900,6 +912,9 @@ namespace Cbl::Demo::AnimationLab
         kernel.Character.Snapshot = Contacts::CollisionSnapshot{};
         kernel.Character.PreviousSnapshot = Contacts::CollisionSnapshot{};
         kernel.Character.Budget = Contacts::ContactBudget{};
+        // 地面跟随的"上一步是否站在地上"同样属于旧位置：传送/落位后必须重新判定，否则
+        // 新位置的第一 tick 会拿旧位置的可站立面放行包含层扫掠。
+        kernel.Character.Ground = HostBackend::DemoGroundState{};
         kernel.SpeedScale = 1.0F;
         kernel.ProbeModelCenters.fill(Math::Vec3{0.0F, 0.0F, 0.0F});
         kernel.ProbeModelValid.fill(0U);
@@ -1622,6 +1637,8 @@ namespace Cbl::Demo::AnimationLab
                                       1000.0;
         kernel.ContactCount = result.ContactCount;
         kernel.ShapeSweepCount = result.ShapeSweepCount;
+        kernel.SlideFlags = result.SlideFlags;
+        kernel.Ground = result.Ground;
         kernel.ActiveTorqueZ = result.ActiveTorque.Z;
 
         // 地面投影（规范 §9.4 / StateOps::SetVelocity 的用途注释）：本宿主的胶囊是包含层
@@ -1631,6 +1648,12 @@ namespace Cbl::Demo::AnimationLab
         // 动量——这正是“奔跑转行走/停止一帧刹死、而继续奔跑却要缓冲”的非物理来源
         // （实测单帧减速 185 m/s²）。胶囊贴地时竖直速度由位置层吸收，不进入接触账本；
         // 真正离地（下台阶/坠落）时保留重力，落地冲击仍按入射动量吸收。
+        //
+        // 地面跟随打开时，这件事已经搬到宿主后端：吸附成立时
+        // 竖直速度在那里清零，且判据是**实测支撑面**而不是"脚底在面高 2 cm 以内"——坡面上
+        // 胶囊底部球面比坡面高 5.4 cm（32°），旧补丁的 2 cm 阈值根本不会触发，重力因此逐 tick
+        // 累积成"推开→拉回"的高度极限环。这里只在关闭地面跟随时保留旧补丁。
+        if (!kernel.HostConfig.Ground.Enabled)
         {
             const Math::Vec3 steppedOrigin{StateToModelOrigin(kernel, kernel.Character.State)};
             const Scene::SurfaceHit ground{
@@ -1731,6 +1754,7 @@ namespace Cbl::Demo::AnimationLab
             const Math::Vec3 position{InOutApp.Movement.Position};
             std::printf("CONTACT t=%llu pos=(%.2f,%.3f,%.2f) v=%.2f support=%u stance=%u B=%.1fN aeq=%.2f aavail=%.2f "
                         "aapp=%.2f gov=%.2f slip=%.3f drift=%.3f drive=%.2f/%.2f "
+                        "gnd=%u/%u/%u wkh=%u gsnap=%+.3f gsurf=%.3f gfoot=%.3f nb=%.2f sf=0x%x sw=%u "
                         "T=%.0f R=%.0f Fb=%.0f fs=%.0f s=%.2f r=%.2f tcon=%.2f tramp=%.2f charge=%.2f "
                         "wf=%u/%u sr=%.3f fws=%.2f fsr=%.2f align=%.2f tqz=%.2f us=%.0f",
                         static_cast<unsigned long long>(kernel.Character.StepIndex),
@@ -1749,6 +1773,16 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(kernel.MaxDriftMeters),
                         static_cast<double>(glm::length(kernel.StrideVelocity)),
                         static_cast<double>(InOutApp.Movement.GaitSpeed),
+                        kernel.Ground.Grounded,
+                        kernel.Ground.HasProbe,
+                        kernel.Ground.Walkable,
+                        kernel.Ground.WalkableHits,
+                        MetersFromRaw(kernel.Ground.AppliedDeltaRaw),
+                        MetersFromRaw(kernel.Ground.SurfaceZRaw),
+                        MetersFromRaw(kernel.Ground.FootBottomZRaw),
+                        static_cast<double>(Contacts::DequantizeNormalAxis(kernel.Ground.NormalZ)),
+                        kernel.SlideFlags,
+                        kernel.ShapeSweepCount,
                         kernel.AdhesionForceNewtons,
                         kernel.ResistanceForceNewtons,
                         kernel.PropulsionForceNewtons,

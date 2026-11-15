@@ -266,6 +266,12 @@ endif()
             COMMAND CBLDemo --mode animation --terrain-probe --scene course)
         set_tests_properties(CBLAnimationLabTerrainProbe PROPERTIES LABELS "animation;demo")
 
+        # 融合档地形门禁（位移层口径）：坡面高度跟随（单 tick 抬升 = 理想坡升，没有高度极限环）、
+        # 0.18 m 楼梯与 0.20 m 高台台阶能上、50° 对照坡仍被挡在坡脚。
+        add_test(NAME CBLDemoFusedTerrainProbe
+            COMMAND CBLDemo --fused-terrain-probe --scene course)
+        set_tests_properties(CBLDemoFusedTerrainProbe PROPERTIES LABELS "demo;contact;animation")
+
         # 预测探针：1.2 s 前向可视距离、墙面截断（不穿墙）、贴墙滑动与 0.45 m 台阶阻挡。
         add_test(NAME CBLAnimationLabPredictionProbe
             COMMAND CBLDemo --mode animation --prediction-probe --scene course)

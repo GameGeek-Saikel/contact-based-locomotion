@@ -58,8 +58,14 @@ namespace Cbl::Demo::AnimationLab
         float DeltaSeconds{0.0F};
     };
 
-    /** @return 由移动配置换算出的动画层接地配置（探针窗口覆盖一级台阶）。 */
-    [[nodiscard]] FootGroundingConfig MakeFootGroundingConfig(const LabMoveConfig& InMove) noexcept;
+    /**
+     * @brief 由移动配置换算出的动画层接地配置（探针窗口覆盖一级台阶）。
+     *
+     * @param InRootFollowFeet 行走时显示根是否追最低的那只脚：身体高度由内核地面跟随**连续**
+     *        给出时（融合档）传 false；身体高度来自中心射线时（动画子集）传 true。
+     */
+    [[nodiscard]] FootGroundingConfig MakeFootGroundingConfig(const LabMoveConfig& InMove,
+                                                              bool InRootFollowFeet = true) noexcept;
 
     /**
      * @brief 对显示姿态做支撑面探测、显示根重基与逐脚竖直 IK。

@@ -1206,7 +1206,7 @@ namespace Cbl::Demo::AnimationLab
                 // 不再有“Idle 强制双脚 stance”这类会与相位打架的开关。
                 groundingInput.DeltaSeconds = InDeltaSeconds;
                 UpdateFootGrounding(InOutApp.Grounding,
-                                    MakeFootGroundingConfig(InConfig),
+                                    MakeFootGroundingConfig(InConfig, !IsLabKernelActive(InOutApp)),
                                     groundingInput,
                                     database.SkeletonData,
                                     displayPose,

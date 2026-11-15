@@ -15,6 +15,7 @@ intent -> authority -> contact budget -> impulse / friction -> integrate -> coll
 | 冲量 | `JActive` 过功率预算；`JPassive` 过摩擦锥与执行器上限 |
 | 积分 | 瞬时冲量、持续加速度、隐式阻尼；位置用梯形 |
 | 位移 | collide-and-slide；包含层负责非穿透 |
+| 地面通道 | 内核只管"谁挡路"：宿主扫掠把**可站立面**（`n·up ≥ MaxSlopeCos`）与**能跨过去的低障碍**按地面处理、不报给 `Slide`，扫掠之后再向下探一次支撑面把身体放到面上（`DemoGroundFollowConfig`，坡度余弦与台阶高都取 `SupportPolicy` 的同名字段）。形状与几何是宿主义务（`Slide.h`），内核因此保持零几何 |
 
 ## 接触载荷模型
 

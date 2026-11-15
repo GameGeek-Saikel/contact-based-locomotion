@@ -278,6 +278,10 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 除分区的直行用例外，探针还覆盖坡脚低侧缘进入（`slopeSideLow`）与只由竖直三角形组成的墙
 （`blockedWall`，预测障碍列表里没有该墙，专门验证实际位移 `Blocked` 兜底）。
 
+融合档另有**位移层**地形门禁 `--fused-terrain-probe`（同场景、同 `TickLab()`，但不看显示层
+接地，只看身体走不走得动）：坡面高度必须跟坡面、单 tick 抬升等于理想坡升，台阶能上能下，
+陡坡与墙仍被挡住。断言与实测见 [Research/grounding-and-slopes.md](../Research/grounding-and-slopes.md)。
+
 ## 参数
 
 | 参数 | 作用 |
@@ -298,6 +302,8 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--side-drive-probe` | 侧移奔跑的发力对齐：Idle 起步、不同停止相位的再起跑、以及 A↔D 反向之后，推进 tick 必须 ≥98% 落在主发力脚（左移左腿、右移右腿）的支撑相，双支撑时主发力脚的载荷份额 ≥90% |
 | `--run-steer-probe` | 奔跑中换向：W→WA、W→WD、WA→WD 切向期间不出现 Idle/Enter/Walk 片段、最低速 >1.60 m/s，切换 tick 都有活动过渡；**全程 1× 播放率（0.95–1.05，含斜向目标速度低于身体速度的帧）**；WA→D（135°）必须保留 Jog（walk tick=0、片段切换=0），W→A 允许短急停但同样不切 Walk；WA→A 只要求直接 MM 过渡 |
 | `--hardcut-probe` | 片段切换硬切：六个方向各 6 次 Idle 起步 + 一段 Idle→Walk→Run→Walk→Idle→侧移→反向→停的生命周期，每次片段切换都必须有活动过渡，躯干单帧步长 <0.10 m（运行时与显示姿态都量） |
+| `--fused-terrain-probe` | 融合档地形门禁（**位移层**口径，与 `--terrain-probe` 的显示层接地互补）：12/22/32° 坡的单 tick 抬升必须 = 理想坡升（高度极限环回归），**可见高度**（身体 + 显示根）单 tick ≤ 2.5× 理想坡升 + 8 mm、水平位移 ≥ 平地 90%、全程吸附；0.18 m 楼梯上到 1.08 m 且**身体**单 tick ≤ 4 cm（修复前是一整级 18 cm）、下楼梯 4 cm/tick；冲刺撞 0.45 m 障碍挡在面 − 半径、身体不起坡；0.20 m 高台台阶上到 1.20 m；50° 对照坡与墙照旧阻挡 |
+| `--no-ground-follow` | A/B：关掉身体地面跟随，退回"胶囊底部球面决定身体高度"（坡上悬空 5.4 cm + 高度极限环、台阶被踢面棱挤住） |
 | `--no-contact-gating` / `--no-material-friction` / `--slip-governor` / `--foot-lock` | 融合档 A/B 开关 |
 | `--secondary-foot-lock` / `--no-turn-pivot` | 显示层脚部锚定 A/B：双支撑副脚锚点（默认关）、移动相机转向的支撑脚 pivot 锁（默认开） |
 | `--trace-contact` | 逐 tick 打印接触、牵引预算、请求/实际加速度、滑移与内核步耗时 |
