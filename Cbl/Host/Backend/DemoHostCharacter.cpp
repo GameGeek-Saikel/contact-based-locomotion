@@ -1892,17 +1892,78 @@ namespace Cbl::Host::Backend
                 Contacts::ScaleRawNearest(finalZ, 1, PositionToContactScale));
         }
 
-        // 吸附成立 ⇒ 竖直速度归零（规范 §9.4 的地面投影）：坡上不再累积重力，落地首帧也不会把
-        // 入射动量交给摩擦锥。工作位层的竖直速度残差一并清掉，否则下一步会把它偷偷加回来。
-        if (follow.Enabled && (ground.Grounded != 0U) && InConfig.Ground.ZeroVerticalSpeed)
+        // 吸附成立 ⇒ 支撑面法向的速度响应（规范 §9.4 的 @c J_n = m·max(0, −v_n)）。
+        //
+        // 旧口径清零的是**竖直**分量：斜面上下坡时它把切向动量一起削掉（`v` 沿坡向，清掉 `v_z`
+        // 之后 `v·n ≠ 0`，下一 tick 又被约束吃掉一截），落地入射动量也被静默删除、账本上没有记录。
+        // 现在沿**支撑面法线**吸收压向地面的那一部分：切向速度完整保留，法向速度一次到位，
+        // 冲量记在 @ref DemoGroundState::SupportImpulseNewtonSeconds 里（回放与探针可读）。
+        //
+        // 陡棱帧（探到了面但不可站立）仍按旧口径清 `v_z`：那里的"法线"是棱的，不是支撑面。
+        // 工作位层的竖直速度残差一并清掉，否则下一步会把它偷偷加回来。
+        if (follow.Enabled && (ground.Grounded != 0U))
         {
             const Physics::VelocityVector current{Physics::GetVelocity(InOutCharacter.State)};
-            if (current.Z != 0.0)
+            bool handled{false};
+            if ((ground.Walkable != 0U) && InConfig.Ground.ProjectSupportNormal)
+            {
+                // 法线以 Q0.15 存；归一再投影，避免量化误差让投影后的速度带上毫米级切向抖动。
+                const double rawX{static_cast<double>(ground.NormalX) / 32768.0};
+                const double rawY{static_cast<double>(ground.NormalY) / 32768.0};
+                const double rawZ{static_cast<double>(ground.NormalZ) / 32768.0};
+                const double length{std::sqrt((rawX * rawX) + (rawY * rawY) + (rawZ * rawZ))};
+                if (length > 1.0e-6)
+                {
+                    const double nx{rawX / length};
+                    const double ny{rawY / length};
+                    const double nz{rawZ / length};
+                    const double normalSpeed{(current.X * nx) + (current.Y * ny) + (current.Z * nz)};
+                    // **上坡不做冲量投影**：支撑面把身体抬起来的那一截势能来自地面跟随的运动学
+                    // 吸附（驱动/摩擦预算里没有"抬升功"这一项）。实测换成纯投影后，22° 上坡只剩
+                    // 平地 83%、32° 只剩 54% 的行程——那不是抖动，是物理上确实推不上去。下坡与
+                    // 平地不需要注入能量，投影只保留切向动量，因此用冲量口径。
+                    const double horizontalSpeed{std::sqrt((current.X * current.X) + (current.Y * current.Y))};
+                    const double slopeAlong{
+                        (horizontalSpeed > 0.05) ? (((nx * current.X) + (ny * current.Y)) / horizontalSpeed) : 0.0};
+                    const bool climbing{slopeAlong < -0.05};
+                    const double absorbed{((normalSpeed < 0.0) && !climbing) ? -normalSpeed : 0.0};
+                    if (absorbed > 0.0)
+                    {
+                        // 法向分量一次到位；切向方向保留，**速率重新归一**回原速（UE
+                        // `PhysWalking` 的 maintain-speed 口径）：只投影会按 @c cos^2(theta)
+                        // 吃掉水平进度（32° 实测只走 2.96 m / 平地 5.20 m），而真实走路是"沿坡
+                        // 同样快的步幅、水平分量按 @c cos(theta) 缩短"。归一化不注入法向速度，
+                        // 只把被约束掉的切向长度补回去，等价于驱动在这一 tick 提供的能量。
+                        const double tangentX{current.X + (absorbed * nx)};
+                        const double tangentY{current.Y + (absorbed * ny)};
+                        const double tangentZ{current.Z + (absorbed * nz)};
+                        const double tangentLength{
+                            std::sqrt((tangentX * tangentX) + (tangentY * tangentY) + (tangentZ * tangentZ))};
+                        const double speed{
+                            std::sqrt((current.X * current.X) + (current.Y * current.Y) + (current.Z * current.Z))};
+                        const double scale{(tangentLength > 1.0e-6) ? (speed / tangentLength) : 1.0};
+                        InOutCharacter.State = Physics::SetVelocity(
+                            InOutCharacter.State,
+                            Physics::VelocityVector{tangentX * scale, tangentY * scale, tangentZ * scale});
+                    }
+                    ground.SupportImpulseNewtonSeconds = static_cast<float>(InConfig.MassKilograms * absorbed);
+                    ground.AbsorbedNormalMps = static_cast<float>(absorbed);
+                    ground.SupportNormalX = static_cast<float>(nx);
+                    ground.SupportNormalY = static_cast<float>(ny);
+                    ground.SupportNormalZ = static_cast<float>(nz);
+                    handled = true;
+                }
+            }
+            if (!handled && InConfig.Ground.ZeroVerticalSpeed && (current.Z != 0.0))
             {
                 InOutCharacter.State =
                     Physics::SetVelocity(InOutCharacter.State, Physics::VelocityVector{current.X, current.Y, 0.0});
+                handled = true;
             }
-            InOutCharacter.Working.VelocityResidualZ = 0.0;
+            if (handled)
+            {
+                InOutCharacter.Working.VelocityResidualZ = 0.0;
+            }
         }
 
         result.Ground = ground;

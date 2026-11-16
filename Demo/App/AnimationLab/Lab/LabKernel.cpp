@@ -826,6 +826,7 @@ namespace Cbl::Demo::AnimationLab
         // 可站立面不进包含层阻挡 + 水平扫掠后向下吸附一次，与内核抬步（抬满台阶高再下扫）互补：
         // 抬步负责越过踢面，吸附负责精确落到踏面。
         kernel.HostConfig.Ground.Enabled = InSettings.GroundFollow;
+        kernel.HostConfig.Ground.ProjectSupportNormal = InSettings.SupportImpulse;
         kernel.HostConfig.Ground.WalkableCosRaw = kernel.HostConfig.Support.MaxSlopeCosRaw;
         kernel.HostConfig.Ground.ProbeUpRaw = static_cast<std::int64_t>(kernel.HostConfig.Support.MaxStepHeight);
         kernel.HostConfig.Ground.ProbeDownRaw = HostBackend::DefaultGroundProbeDownRaw;
@@ -1248,6 +1249,7 @@ namespace Cbl::Demo::AnimationLab
 
         double directionX{0.0};
         double directionY{0.0};
+
         if (deltaMagnitude > 1.0e-6)
         {
             directionX = deltaKernelX / deltaMagnitude;

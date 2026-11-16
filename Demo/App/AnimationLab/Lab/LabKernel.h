@@ -112,6 +112,13 @@ namespace Cbl::Demo::AnimationLab
          * 台阶上被踢面棱挤住横向滑走。保留开关只为 A/B 与诊断（`--no-ground-follow`）。
          */
         bool GroundFollow{true};
+        /**
+         * @brief 接地时把法向速度做成沿支撑面法线的支撑冲量（`--vertical-snap` 关）。
+         *
+         * 见 `DemoGroundFollowConfig::ProjectSupportNormal`：下坡 / 平地保留切向动量，上坡仍走
+         * 旧的竖直清速（抬升势能由运动学吸附提供）。
+         */
+        bool SupportImpulse{true};
     };
 
     /** 一只脚在某一帧的接地读数；由内核支撑表与接触预算合并而成。 */

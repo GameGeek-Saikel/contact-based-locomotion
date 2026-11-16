@@ -200,6 +200,11 @@ namespace Cbl::Tests
             double MaxDropPerTick{0.0};
             /** 沿 +X 的单 tick 位移里，低于 0.5 × 期望值的 tick 数（"卡住"）。 */
             std::uint32_t StalledTicks{0U};
+            /** 本段最大的支撑冲量（kg·m/s）与它吸收的法向速度（m/s）。 */
+            float MaxSupportImpulse{0.0F};
+            float MaxAbsorbedNormalMps{0.0F};
+            /** 有支撑冲量的 tick 数（法向速度被吸收的那些帧）。 */
+            std::uint32_t SupportImpulseTicks{0U};
         };
 
         /**
@@ -234,6 +239,13 @@ namespace Cbl::Tests
                 report.Height[report.Count] = height;
                 report.X[report.Count] = x;
                 report.Grounded[report.Count] = result.Ground.Grounded;
+                if (result.Ground.SupportImpulseNewtonSeconds > 0.0F)
+                {
+                    ++report.SupportImpulseTicks;
+                }
+                report.MaxSupportImpulse =
+                    std::max(report.MaxSupportImpulse, result.Ground.SupportImpulseNewtonSeconds);
+                report.MaxAbsorbedNormalMps = std::max(report.MaxAbsorbedNormalMps, result.Ground.AbsorbedNormalMps);
                 report.PeakHeight = std::max(report.PeakHeight, height);
                 if (result.Ground.Grounded != 0U)
                 {
@@ -544,6 +556,93 @@ namespace Cbl::Tests
         const double idealDrop{SpeedMps * DeltaSeconds * slope};
         EXPECT_LE(maxDrop, 1.15 * idealDrop) << "冲刺下坡单 tick 下落";
         EXPECT_EQ(report.GroundedTicks, report.Count);
+    }
+
+    /**
+     * @brief 支撑冲量：下坡 / 平地沿支撑面法线吸收（保留切向动量），上坡仍走旧的竖直清速。
+     *
+     * 规范 §9.4 的接触法则是 `J_n = N_k·dt + m·max(0, −v_n)`，沿**支撑面法线**作用。旧口径清零的
+     * 是**竖直**分量：沿坡向的动量被一起削掉（下坡 32° 实测行程只有 5.17 m，冲量口径 5.96 m），
+     * 落地入射动量也被静默删除。上坡不动：抬升那截势能来自地面跟随的运动学吸附，纯投影会把
+     * 上坡速度压到平地的 54–83%（驱动/摩擦预算里没有"抬升功"这一项）。
+     */
+    TEST(HostBackend, SupportImpulseKeepsDownhillMomentum)
+    {
+        constexpr double AngleDegrees{32.0};
+        constexpr double SpeedMps{1.07};
+        const DemoGroundRegion region{MakeFlatRegion()};
+        ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U)};
+        const double rise{4.0 * std::tan(AngleDegrees * 0.0174532925)};
+        AddSlopeSegment(world, RampStartX, 0.0, RampStartX + 4.0, rise);
+        AddSlopeSegment(world, RampStartX + 4.0, rise, RampStartX + 8.0, 0.0);
+
+        DemoHostCharacter impulsive{MakeCharacter(0.0)};
+        DemoHostCharacter snapping{MakeCharacter(0.0)};
+        DemoHostCharacterConfig impulseConfig{MakeConfig(true)};
+        DemoHostCharacterConfig snapConfig{MakeConfig(true)};
+        impulseConfig.Ground.ProjectSupportNormal = true;
+        snapConfig.Ground.ProjectSupportNormal = false;
+        const WalkReport withImpulse{Walk(world, impulsive, impulseConfig, SpeedMps, 420U)};
+        const WalkReport withSnap{Walk(world, snapping, snapConfig, SpeedMps, 420U)};
+
+        // 屋脊之后的下坡段把法向速度吸收成冲量（不是静默删掉竖直速度）。
+        EXPECT_GT(withImpulse.MaxSupportImpulse, 0.0F) << "下坡必须有支撑冲量";
+        EXPECT_GT(withImpulse.MaxAbsorbedNormalMps, 0.0F) << "支撑冲量必须吸收法向速度";
+        EXPECT_GT(withImpulse.SupportImpulseTicks, 0U);
+        // 本套件用**恒速**水平驱动（不含驱动/摩擦求解），因此这里只锁"竖直动量"这一半：下坡不再
+        // 逐 tick 删掉竖直速度，身体真的按重力下降。切向动量保留带来的行程收益在整机门禁里
+        // （`--fused-terrain-probe`：32° 下坡 5.17 → 5.96 m）。
+        EXPECT_GE(withImpulse.MaxDropPerTick, withSnap.MaxDropPerTick) << "下坡不该被竖直清速拖住";
+        const double impulseX{withImpulse.X[withImpulse.Count - 1U]};
+        const double snapX{withSnap.X[withSnap.Count - 1U]};
+        EXPECT_NEAR(impulseX, snapX, 0.05) << "高度约束不变，水平进度不该被冲量口径改变";
+        // 高度仍然贴着地形：冲量口径不放松"身体贴地"这条。
+        const double slope{std::tan(AngleDegrees * 3.14159265358979323846 / 180.0)};
+        double maxHeightError{0.0};
+        for (std::uint32_t tick{0U}; tick < withImpulse.Count; ++tick)
+        {
+            const double local{withImpulse.X[tick] - RampStartX};
+            double surface{0.0};
+            if ((local > 0.0) && (local <= 4.0))
+            {
+                surface = local * slope;
+            }
+            else if ((local > 4.0) && (local <= 8.0))
+            {
+                surface = rise - ((local - 4.0) * slope);
+            }
+            maxHeightError = std::max(maxHeightError, std::fabs(withImpulse.Height[tick] - surface));
+        }
+        EXPECT_LE(maxHeightError, 0.02) << "冲量口径下的坡面高度误差";
+    }
+
+    /**
+     * @brief 上坡不走冲量口径：抬升势能由地面跟随提供，速度不许被约束吃掉。
+     *
+     * 纯投影会把 32° 上坡的行程压到平地的 47–54%（水平冲量的法向分量被投影掉、驱动预算里没有
+     * 抬升功）。因此上坡保持旧的竖直清速；这条用例锁住"上坡行程不受 A/B 影响"。
+     */
+    TEST(HostBackend, SupportImpulseDoesNotSlowTheClimb)
+    {
+        constexpr double AngleDegrees{32.0};
+        constexpr double SpeedMps{1.07};
+        const DemoGroundRegion region{MakeFlatRegion()};
+        ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U)};
+        AddRamp(world, RampStartX, 12.0, AngleDegrees);
+
+        DemoHostCharacter impulsive{MakeCharacter(0.0)};
+        DemoHostCharacter snapping{MakeCharacter(0.0)};
+        DemoHostCharacterConfig impulseConfig{MakeConfig(true)};
+        DemoHostCharacterConfig snapConfig{MakeConfig(true)};
+        impulseConfig.Ground.ProjectSupportNormal = true;
+        snapConfig.Ground.ProjectSupportNormal = false;
+        const WalkReport withImpulse{Walk(world, impulsive, impulseConfig, SpeedMps, 240U)};
+        const WalkReport withSnap{Walk(world, snapping, snapConfig, SpeedMps, 240U)};
+
+        const double impulseX{withImpulse.X[withImpulse.Count - 1U]};
+        const double snapX{withSnap.X[withSnap.Count - 1U]};
+        EXPECT_NEAR(impulseX, snapX, 0.02) << "上坡行程不该被支撑冲量改变";
+        EXPECT_EQ(withImpulse.StalledTicks, withSnap.StalledTicks);
     }
 
     // 冲刺上楼梯：一级 0.18 m、踏面 0.35 m，5.5 m/s 时每级只有 4 个 tick。

@@ -239,6 +239,14 @@ namespace Cbl::Demo::AnimationLab
         bool PerFootSurfaceVelocity{true};
         /** 融合档的身体地面跟随（坡面 / 台阶）；`--no-ground-follow` 退回胶囊球面定高。 */
         bool GroundFollow{true};
+        /**
+         * @brief 接地时把法向速度做成支撑冲量（沿支撑面法线），`--vertical-snap` 退回只清 `v_z`。
+         *
+         * 下坡 / 平地：冲量口径保留切向动量（下坡 32° 实测行程 5.18 → 5.96 m），落地入射动量进
+         * 诊断账本；上坡：仍走旧口径——抬升那截势能由运动学吸附提供，纯投影会把上坡速度压到
+         * 平地的 54–83%（驱动/摩擦预算里没有"抬升功"这一项）。
+         */
+        bool SupportImpulse{true};
         /** 逐 tick 打印接触、牵引、滑移读数。 */
         bool TraceContact{false};
         /** 逐 tick 打印协同层对账（残差/偏移/高度请求）。 */

@@ -288,6 +288,19 @@ namespace Cbl::Host::Backend
 
         /** 吸附成立时把竖直速度清零（规范 §9.4 的地面投影）。 */
         bool ZeroVerticalSpeed{true};
+
+        /**
+         * @brief 接地时把**法向速度**做成一次支撑冲量，而不是直接清零竖直速度（默认开）。
+         *
+         * 规范 §9.4 的接触法则是 @c J_n = N_k·dt + m·max(0, −v_n)，沿**支撑面法线** n 作用。
+         * `ZeroVerticalSpeed` 清零的是**竖直**分量：斜面上下坡时它会把切向动量一起削掉
+         * （`v` 沿坡向，清零 `v_z` 之后 `v·n ≠ 0`，下一 tick 再被约束吸掉一截），而且落地入射动量
+         * 被静默删除、账本上没有任何记录。改成沿 n 吸收 @c m·max(0, −v_n)：切向速度完整保留，
+         * 法向速度一次到位，冲量写进 @ref DemoGroundState::SupportImpulseRaw 供诊断与回放。
+         *
+         * 关闭时逐位退回旧口径（只清 `v_z`），供 A/B 与回放对照。
+         */
+        bool ProjectSupportNormal{true};
     };
 
     /** 本步的地面跟随读数；@ref StepDemoHostCharacter 每步改写一次。 */
@@ -331,6 +344,20 @@ namespace Cbl::Host::Backend
         std::int16_t NormalY{0};
 
         std::int16_t NormalZ{0};
+
+        /**
+         * @brief 本步的**支撑冲量**（kg·m/s，沿支撑面法线），以及被它吸收的法向速度（m/s）。
+         *
+         * 值 = @c m·max(0, −v_n)：这是规范 §9.4 接触法则里"吸收入射动量"的那一项，在身体层由
+         * 地面跟随施加。落地那一帧它等于完整的入射法向动量（旧口径清零 `v_z` 时这个量被静默
+         * 删除、账本上看不到）。
+         */
+        float SupportImpulseNewtonSeconds{0.0F};
+        float AbsorbedNormalMps{0.0F};
+        /** 施加支撑冲量时使用的面法线（世界轴、单位向量）：与 @ref NormalX/Y/Z 同源。 */
+        float SupportNormalX{0.0F};
+        float SupportNormalY{1.0F};
+        float SupportNormalZ{0.0F};
 
         /** 本步被"按地面放过"的包含层命中数（诊断：坡面 / 踏步面不再阻挡）。 */
         std::uint32_t WalkableHits{0U};

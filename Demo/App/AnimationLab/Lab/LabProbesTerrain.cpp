@@ -1897,7 +1897,7 @@ namespace Cbl::Demo::AnimationLab
                     const FootGroundingDebug& g{InOutApp.GroundingDebug};
                     std::printf(
                         "FUSED_TRACE tick=%u x=%.3f y=%.4f root=%+.4f vis=%.4f bd=%+.4f bw=%.2f snd=%+.3f/%+.3f "
-                        "gn=%.2f,%.2f bj=%+.3f rj=%u fs=%u clip=%s",
+                        "gn=%.2f,%.2f bj=%+.3f rj=%u fs=%u snap=%+.4f jn=%.2f vab=%.3f clip=%s",
                         tick,
                         static_cast<double>(position.x),
                         static_cast<double>(position.y),
@@ -1912,6 +1912,9 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(g.DebugBodyJump),
                         g.DebugRootJump,
                         g.DebugFootSlope,
+                        static_cast<double>(InOutApp.Kernel.Ground.AppliedDeltaRaw) / 16777216.0,
+                        static_cast<double>(InOutApp.Kernel.Ground.SupportImpulseNewtonSeconds),
+                        static_cast<double>(InOutApp.Kernel.Ground.AbsorbedNormalMps),
                         CurrentClipName(InOutApp));
                     for (std::uint32_t foot{0U}; foot < g.FootCount; ++foot)
                     {

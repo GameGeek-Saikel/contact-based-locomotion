@@ -581,6 +581,12 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.GroundFollow = false;
                     continue;
                 }
+                if (std::strcmp(argument, "--vertical-snap") == 0)
+                {
+                    // A/B：接地只清竖直速度（旧口径），不做沿支撑面法线的支撑冲量。
+                    OutOptions.SupportImpulse = false;
+                    continue;
+                }
                 if (std::strcmp(argument, "--no-slip-governor") == 0)
                 {
                     OutOptions.SlipGovernor = false;
@@ -900,6 +906,7 @@ namespace Cbl::Demo::AnimationLab
             settings.TraceContact = InOptions.TraceContact;
             settings.PerFootSurfaceVelocity = InOptions.PerFootSurfaceVelocity;
             settings.GroundFollow = InOptions.GroundFollow;
+            settings.SupportImpulse = InOptions.SupportImpulse;
             const LabMoveConfig defaults{};
             settings.HeightMeters = static_cast<double>(defaults.HeightMeters);
             settings.StepHeightMeters = static_cast<double>(defaults.StepHeightMeters);
