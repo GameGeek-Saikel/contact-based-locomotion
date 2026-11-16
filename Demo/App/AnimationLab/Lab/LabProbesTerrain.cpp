@@ -2224,15 +2224,19 @@ namespace Cbl::Demo::AnimationLab
         // **左右横移单独测**：坡上横移时两只脚各自的支撑面在"横坡方向"上相差 站距 × tanθ
         // （32°、站距 0.2 m 时 12 cm），下坡侧那只脚需要被**放下去**；放下路径若只认接触闩锁，
         // 脚会一直悬在坡面上方（玩家看到的"浮空跳变"）。
-        const std::array<SlopePass, 9> slopePasses{{{"walk", 1.07F, WalkTicks, flatDistance, false, false},
-                                                    {"walkDown", 1.07F, WalkTicks, flatDistance, false, false},
-                                                    {"walkUpBack", 1.07F, 240U, flatDistance, false, false},
-                                                    {"walkDiag", 1.07F, 150U, flatDistance, false, false},
-                                                    {"edge", 1.07F, 260U, flatDistance, false, false},
-                                                    {"sprint", 5.50F, 110U, flatSprintDistance, false, false},
-                                                    {"strafeR", 1.07F, 200U, flatDistance, true, true},
-                                                    {"strafeDown", 1.07F, 200U, flatDistance, false, true},
-                                                    {"cross", 1.07F, 700U, flatDistance, true, true}}};
+        const std::array<SlopePass, 10> slopePasses{{{"walk", 1.07F, WalkTicks, flatDistance, false, false},
+                                                     {"walkDown", 1.07F, WalkTicks, flatDistance, false, false},
+                                                     {"walkUpBack", 1.07F, 240U, flatDistance, false, false},
+                                                     {"walkDiag", 1.07F, 150U, flatDistance, false, false},
+                                                     {"edge", 1.07F, 260U, flatDistance, false, false},
+                                                     {"sprint", 5.50F, 110U, flatSprintDistance, false, false},
+                                                     // 下坡冲刺：录像里"腿部抖动"最明显的输入（Shift 冲向屋脊
+                                                     // 之后的下坡段，竖向 2.9 m/s）。走路档覆盖不到它——步态
+                                                     // 占空比、单帧脚位与抬脚量都高一个量级。
+                                                     {"sprintDown", 5.50F, 110U, flatSprintDistance, false, false},
+                                                     {"strafeR", 1.07F, 200U, flatDistance, true, true},
+                                                     {"strafeDown", 1.07F, 200U, flatDistance, false, true},
+                                                     {"cross", 1.07F, 700U, flatDistance, true, true}}};
         for (const Scene::CourseSlope& slope : layout.Slopes)
         {
             const Scene::CourseAnchor& anchor{layout.AnchorOf(slope.Zone)};
@@ -2245,14 +2249,19 @@ namespace Cbl::Demo::AnimationLab
                 const bool edgePass{std::string_view{pass.Label} == "edge"};
                 // 不可行走对照坡不测下坡：角色本来就不该在坡顶（实测会从坡顶走下来、peakY 1.86）。
                 const bool downPass{std::string_view{pass.Label} == "walkDown"};
+                const bool sprintDownPass{std::string_view{pass.Label} == "sprintDown"};
                 // 反向坡档：从坡的**远端**平面起步、朝 −X 走上背面（用户录像里的那条路径）。
                 // 它单独成一档是因为行程判据要翻符号，验收改成"侧向漂移"（行走左右滑移）。
                 const bool backPass{std::string_view{pass.Label} == "walkUpBack"};
-                // 斜向上坡档：朝 +X+Z 的 45° 方向走上坡。切平面投影一旦把水平方向拧偏，
-                // 这一档立刻表现为"前进极慢 + 侧向速度大"（录像里 44–61°）。
+                // 斜向上坡档：切平面投影一旦把水平方向拧偏，这一档立刻表现为"前进极慢 +
+                // 侧向速度大"（录像里 44–61°）。**已知缺口**：档位仍从正的坡道锚点
+                // （yaw = +X）起步，走的是正对上坡，不是 45° 斜向。斜向锚点（SlopeStartX +
+                // 0.6、中心线 −0.75、yaw 45°）从未接进锚点选择；实测接上后 22°/32° 两档会
+                // 失败（32° 甚至倒退 0.07 m）。斜向输入的真实缺陷目前只在录像里复现。
                 const bool diagPass{std::string_view{pass.Label} == "walkDiag"};
                 if ((lateralOrEdge && (slope.Zone == Scene::CourseZone::SlopeUnwalkable)) ||
                     (downPass && (slope.Zone == Scene::CourseZone::SlopeUnwalkable)) ||
+                    (sprintDownPass && (slope.Zone == Scene::CourseZone::SlopeUnwalkable)) ||
                     (backPass && (slope.Zone == Scene::CourseZone::SlopeUnwalkable)) ||
                     (diagPass && (slope.Zone == Scene::CourseZone::SlopeUnwalkable)) ||
                     (edgePass && (slope.Zone != Scene::CourseZone::SlopeGentle)))
@@ -2287,16 +2296,14 @@ namespace Cbl::Demo::AnimationLab
                     anchor.Name,
                     Math::Vec3{layout.SlopeStartX + (2.0F * slope.HalfLength) + 0.8F, 0.0F, slope.CenterZ},
                     -HalfPi};
-                const Scene::CourseAnchor diagAnchor{
-                    anchor.Name, Math::Vec3{layout.SlopeStartX + 0.6F, 0.0F, slope.CenterZ - 0.75F}, HalfPi * 0.5F};
                 const Scene::CourseAnchor& runAnchor{
                     (label == "cross")
                         ? crossAnchor
-                        : (pass.Lateral
-                               ? lateralAnchor
-                               : ((label == "edge")
-                                      ? edgeAnchor
-                                      : ((label == "walkDown") ? walkDownAnchor : (backPass ? backAnchor : anchor))))};
+                        : (pass.Lateral ? lateralAnchor
+                                        : ((label == "edge") ? edgeAnchor
+                                                             : (((label == "walkDown") || sprintDownPass)
+                                                                    ? walkDownAnchor
+                                                                    : (backPass ? backAnchor : anchor))))};
                 // 横移档是**纯横移**：只按 A/D、不按 W。正对斜坡按 W 走是另一条路径（那份的
                 // 支撑脚读数一直很干净），而"侧对斜坡横着上/下坡"才是用户实际看到的浮空场景：
                 // 身体沿等高线、位移沿坡向，脚掌没转、落脚点也没和踏面对齐。
@@ -2343,6 +2350,8 @@ namespace Cbl::Demo::AnimationLab
                 // 标定出来的，换成切平面驱动后必须同步；否则会把正确的 cosθ 判成失败。
                 const float expectedHorizontal{pass.FlatDistance * slopeCosine};
                 const bool sprintPass{std::string_view{pass.Label} == "sprint"};
+                // 冲刺两档（上坡 / 下坡）共用"瞬态"口径：110 tick 到不了巡航，步态占空比低。
+                const bool fastPass{sprintPass || sprintDownPass};
                 // 冲刺只跑 110 tick（1.83 s），在 32° 上净加速度只有 μ_s·g·cosθ − g·sinθ
                 // ≈ 2.3 m/s²，到不了 5.5 m/s 巡航——这是**瞬态**，门禁只锁"确实在爬"。
                 // 稳态由 walk（300 tick）覆盖；0.55 仍能挡住旧实现的 3.27 m。
@@ -2350,12 +2359,16 @@ namespace Cbl::Demo::AnimationLab
                 // 球底回正（见 LabKernel 的 kSphereSlopeLiftScale）后 32° 的接触载荷少了一点，
                 // 实测 3.949 / 4.409 = 0.896·expected。门限取 0.88 并锁住实测值，
                 // 这样 32° 行走的"球底回正"收益（漂移 0.365 → 0.124 m）不被行程门限挡回去。
-                const float travelFloor{expectedHorizontal * (sprintPass ? 0.55F : 0.88F)};
+                const float travelFloor{
+                    sprintPass ? (expectedHorizontal * 0.55F)
+                               : (sprintDownPass ? (pass.FlatDistance * 0.55F) : (expectedHorizontal * 0.88F))};
                 const bool travelled{distance > travelFloor};
                 // 上坡不许比沿坡目标更快（说明支撑面做了切向功 / 脚在滑）；下坡允许重力
-                // 加速，但不得超过平地的 1.30 倍，否则就是没被摩擦/制动管住。
-                const bool notOverspeed{downPass ? (distance < (1.30F * pass.FlatDistance))
-                                                 : (distance < (1.20F * expectedHorizontal))};
+                // 加速，但不得超过平地的 1.30 倍，否则就是没被摩擦/制动管住。下坡**冲刺**从
+                // 静止起步，110 tick 只够加速到 5–6 m/s，上限按平地的 1.60 倍卡。
+                const bool notOverspeed{sprintDownPass ? (distance < (1.60F * pass.FlatDistance))
+                                                       : (downPass ? (distance < (1.30F * pass.FlatDistance))
+                                                                   : (distance < (1.20F * expectedHorizontal)))};
                 // 高度：赛道坡是**屋脊**（上升段 + 下降段），按三角波取支撑面高度；
                 // 只按上升段算会把已经翻过屋脊的读数判成"高度不对"。
                 const float ridgeX{layout.SlopeStartX + slope.HalfLength};
@@ -2379,14 +2392,14 @@ namespace Cbl::Demo::AnimationLab
                 // 接地：吸附成立、且有步态支撑相的 tick 占多数。冲刺（Jog）的支撑相占空比只有
                 // 12–14%，门限因此按步态分档——拿走路的 2/3 去卡冲刺，卡的是步态本身，不是位移层。
                 const bool grounded{run.GroundedTicks >= ((run.Ticks * 9U) / 10U)};
-                const std::uint32_t stanceFloor{sprintPass ? (run.Ticks / 8U) : ((run.Ticks * 2U) / 3U)};
+                const std::uint32_t stanceFloor{fastPass ? (run.Ticks / 8U) : ((run.Ticks * 2U) / 3U)};
                 const bool contactOk{run.StanceTicks >= stanceFloor};
                 // 脚的真实贴地质量：鞋底中心到网格面的竖直间隙（悬空）与支撑相单 tick 竖直位移（跳变）。
                 // 横移（站距跨坡向）比纵向更严格：那条路径上没有行进方向的坡升夹在中间。
                 // **悬空**用 `stanceFloat`（三点里最贴地的那一点的间隙）判，不用鞋底中心的射线：
                 // 蹬离时鞋底中心本来就离地 6–8 cm（脚跟已经抬起），射线量到的是正常步态。
                 // 冲刺在 32° 上只有 21/110 个支撑相 tick，样本少、单帧大：实测 67 mm。
-                const float gapLimit{(std::string_view{pass.Label} == "sprint") ? 0.07F : 0.06F};
+                const float gapLimit{fastPass ? 0.07F : 0.06F};
                 // 纵向（上坡）每 tick 本来就要抬 1–5 cm（坡升 × 速度），摆动脚落地那一帧另算；
                 // 横移没有这一项，所以卡得更紧。
                 // 32° 纵向的蹬离帧实测 0.095 m/tick：落位目标一步抬高（补抬安全网）与脚掌
@@ -2395,7 +2408,7 @@ namespace Cbl::Demo::AnimationLab
                 // 冲刺档按 5 m/s 折算单帧身体位移就是 8.6 cm，实测支撑脚 0.119 m——那是
                 // 冲刺步态的滑移（见 Docs/Research/grounding-and-slopes.md「脚滑」），不是瞬移，
                 // 所以冲刺档上限取 0.13，行走档仍按 0.10 卡。
-                const float stepLimit{(std::string_view{pass.Label} == "sprint") ? 0.13F : 0.10F};
+                const float stepLimit{fastPass ? 0.13F : 0.10F};
                 // 悬空用**鞋底中心到网格的射线**（`soleGap`，最诚实的一把尺子）。三点口径的
                 // `stanceFloat` 在单点落位之后已经不是悬空量（max 是"最高那个点"的要求）。
                 const bool feetGrounded{run.MaxSoleGap <= gapLimit};
@@ -2410,7 +2423,7 @@ namespace Cbl::Demo::AnimationLab
                 // 冲刺/下坡/横移的播放率口径不同，不纳入。
                 const float averagePlayback{(run.Ticks > 0U) ? (run.SumPlaybackSpeedMps / static_cast<float>(run.Ticks))
                                                              : 0.0F};
-                const bool playbackOk{pass.Lateral || edgePass || downPass || sprintPass || backPass ||
+                const bool playbackOk{pass.Lateral || edgePass || downPass || fastPass || backPass ||
                                       (averagePlayback < (0.99F * pass.SpeedMps))};
                 // 当前实测（240 tick，行程 3.1–4.2 m）：12° 0.012、22° 0.110、32° 0.277 m。
                 // 平地直行的侧向漂移 <=2 cm，所以 12° 已达标、22–32° 仍偏大——门限按实测
@@ -2424,19 +2437,22 @@ namespace Cbl::Demo::AnimationLab
                 const float meanLateral{(run.Ticks > 0U) ? (run.SumLateralSpeed / static_cast<float>(run.Ticks))
                                                          : 0.0F};
                 const bool diagonalOk{(meanLateral <= 0.25F) && (distance > 1.60F)};
+                // **腿部抽动**（显示姿态膝关节单帧步长 >0.20 m）是用户的原始症状，进硬门禁：
+                // 32° 冲刺修前 2 帧（单帧 0.56 m，膝盖在髋→踝轴两侧翻面），修后全部档位 0 帧。
+                const bool kneeOk{run.KneeJumpFrames == 0U};
                 // 贴边档按"脚"判据验收（与横移同一套）：沿坡侧边行走的看点就是脚，
                 // 不涉及"能不能爬上去"那种行程判据。
                 const bool slopeOk{diagPass
                                        ? (smooth && visibleSmooth && grounded && feetGrounded && feetShallow &&
-                                          feetSteady && diagonalOk)
+                                          feetSteady && kneeOk && diagonalOk)
                                        : (backPass ? (smooth && visibleSmooth && grounded && feetGrounded &&
-                                                      feetShallow && feetSteady && lateralOk && contactOk)
+                                                      feetShallow && feetSteady && kneeOk && lateralOk && contactOk)
                                                    : ((pass.Lateral || edgePass)
                                                           ? (smooth && visibleSmooth && grounded && feetGrounded &&
-                                                             feetShallow && feetSteady)
+                                                             feetShallow && feetSteady && kneeOk)
                                                           : (travelled && notOverspeed && tracks && smooth &&
                                                              visibleSmooth && grounded && contactOk && playbackOk &&
-                                                             feetGrounded && feetShallow && feetSteady)))};
+                                                             feetGrounded && feetShallow && feetSteady && kneeOk)))};
                 // 横移 / 跨坡档是**硬门禁**：它们曾经整档"已知失败"（22° 穿透 0.076、32° 穿透
                 // 0.143、支撑脚单帧 5.7 cm），后来又发现探针把锚点接错、根本没走到屋脊。
                 // 现在统一鞋底参考 + 落位探针在根写入之前测 + 单通道下降之后全部通过，

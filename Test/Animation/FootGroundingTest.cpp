@@ -84,6 +84,37 @@ namespace
         return sample;
     }
 
+    /**
+     * @brief 单侧斜坡：高度 = x·tanθ，法线朝 +X 上方倾斜。@c Blind 用来模拟"探针整帧打空"。
+     *
+     * 真实探针在坡上有两类打空：脚被作者弧线压到坡面以下（起点在面里），以及屋脊上中线
+     * 压在两个三角形的接缝里。两者都表现为"这一 tick 没有任何命中"，而不是"测得 0"。
+     */
+    struct RampGround
+    {
+        float Tangent{0.0F};
+        bool Blind{false};
+    };
+
+    [[nodiscard]] GroundProbeSample RampProbe(const Vec3& InOrigin, float InDistance, const void* InUserData) noexcept
+    {
+        const auto* ground{static_cast<const RampGround*>(InUserData)};
+        GroundProbeSample sample{};
+        if ((ground == nullptr) || ground->Blind)
+        {
+            return sample;
+        }
+        const float surface{InOrigin.X * ground->Tangent};
+        if ((surface > (InOrigin.Y + 1.0e-4F)) || ((InOrigin.Y - surface) > InDistance))
+        {
+            return sample;
+        }
+        sample.HasHit = true;
+        sample.Point = Vec3{InOrigin.X, surface, InOrigin.Z};
+        sample.Normal = Normalize(Vec3{-ground->Tangent, 1.0F, 0.0F}, UpAxis);
+        return sample;
+    }
+
     [[nodiscard]] float LowestSole(const Pose& InPose, const Skeleton& InSkeleton) noexcept
     {
         float lowest{1.0e9F};
@@ -529,4 +560,96 @@ TEST(FootGrounding, RidgeCrossingKeepsFeetOnTheSurface)
     EXPECT_LT(maxSoleStep, 0.025F) << "脚在世界里的单帧位移必须有界";
     // 可见高度（身体 + 显示根）只允许坡度级的连续变化。
     EXPECT_LT(maxVisibleStep, 0.025F) << "可见高度的单帧变化必须有界";
+}
+
+TEST(FootGrounding, SupportMemoryHoldsTargetWhenTheProbeDropsOut)
+{
+    MotionDatabase database{};
+    ASSERT_TRUE(BuildAnimationDatabase(database).Success);
+    const Skeleton& skeleton{database.SkeletonData};
+    Pose pose{PoseFromFrame(database, 0U)};
+    ASSERT_TRUE(pose.IsValid(skeleton.Joints.size()));
+
+    MotionReport report{};
+    report.FootCount = 2U;
+    report.Feet[0].Phase = FootPhase::Support;
+    report.Feet[1].Phase = FootPhase::Support;
+
+    // 32° 上坡：身体比支撑面低 8 cm，脚因此被压进坡面（抬脚量 8 cm 量级）。用 8 cm 而不是
+    // 2 cm：接触窗口（4 cm）之外的脚不会被闩成支撑相，抬脚量就完全由落位通道给出——正是
+    // 失效帧里会塌掉的那条路径。
+    constexpr float Tangent{0.6249F};
+    constexpr float BodyBelow{0.08F};
+    constexpr float Step{1.0F / 60.0F};
+    constexpr float Speed{1.07F};
+
+    // 身体高度按**绑定姿势的最低鞋底**换算：只按模型原点摆位时，Idle 的鞋底本来就在
+    // 原点上方几厘米，2 cm 的"压进坡面"会被这个常量吃掉。
+    const float soleOffset{LowestSole(pose, skeleton)};
+
+    RampGround ground{};
+    ground.Tangent = Tangent;
+    GroundingInput input{};
+    input.Probe = RampProbe;
+    input.ProbeUserData = &ground;
+    input.Report = &report;
+    input.Yaw = 0.0F;
+    input.Velocity = Vec3{Speed, 0.0F, 0.0F};
+    input.HasMoveInput = true;
+    input.DeltaSeconds = Step;
+    input.HasSupportNormal = true;
+    input.SupportNormal = Normalize(Vec3{-Tangent, 1.0F, 0.0F}, UpAxis);
+
+    GroundingState state{};
+    GroundingDebug debug{};
+    GroundingConfig config{};
+
+    float x{0.0F};
+    const auto stepSimulation = [&](bool InBlind)
+    {
+        ground.Blind = InBlind;
+        x += Speed * Step;
+        input.Position = Vec3{x, (x * Tangent) - soleOffset - BodyBelow, 0.0F};
+        pose = PoseFromFrame(database, 0U);
+        UpdateGrounding(state, config, input, skeleton, pose, debug);
+    };
+
+    // 收敛：脚掌转到坡面、抬脚量稳定。
+    for (std::uint32_t tick{0U}; tick < 180U; ++tick)
+    {
+        stepSimulation(false);
+    }
+    ASSERT_GT(debug.FootCount, 0U);
+    const float settledLift{debug.Lift[0U]};
+    const float settledPitch{debug.PitchWeight[0U]};
+    EXPECT_GT(settledLift, 0.02F) << "脚被压进坡面时抬脚量必须为正";
+    EXPECT_GT(settledPitch, 0.80F) << "32° 坡上的支撑脚必须转到坡面朝向";
+
+    // 探针整帧打空 8 个 tick（0.13 s，落在 0.20 s 的记忆窗口内）：目标必须**保持**，
+    // 而不是塌到 0。旧口径的抬脚量按 40 ms 半衰期衰减，8 个 tick 后只剩 7%。
+    float previousLift{settledLift};
+    float previousPitch{settledPitch};
+    for (std::uint32_t tick{0U}; tick < 8U; ++tick)
+    {
+        stepSimulation(true);
+        EXPECT_TRUE(debug.UsedSupportMemory[0U]) << "打空帧必须标记为走支撑记忆";
+        EXPECT_LT(std::fabs(debug.Lift[0U] - previousLift), 0.020F) << "打空帧的抬脚量必须连续";
+        EXPECT_LT(std::fabs(debug.PitchWeight[0U] - previousPitch), 0.15F) << "打空帧的脚掌朝向必须连续";
+        previousLift = debug.Lift[0U];
+        previousPitch = debug.PitchWeight[0U];
+    }
+    EXPECT_GT(debug.Lift[0U], settledLift - 0.020F) << "探针失效时抬脚量不许塌掉";
+    EXPECT_GT(debug.PitchWeight[0U], settledPitch - 0.15F) << "探针失效时脚掌不许放平再抬起";
+
+    // 探针恢复：目标回到测量值，全程仍然连续（没有"失而复得"的硬吸附）。
+    float maxRecoveryStep{0.0F};
+    previousLift = debug.Lift[0U];
+    for (std::uint32_t tick{0U}; tick < 30U; ++tick)
+    {
+        stepSimulation(false);
+        maxRecoveryStep = std::max(maxRecoveryStep, std::fabs(debug.Lift[0U] - previousLift));
+        previousLift = debug.Lift[0U];
+    }
+    EXPECT_FALSE(debug.UsedSupportMemory[0U]) << "探针恢复后不再使用支撑记忆";
+    EXPECT_LT(maxRecoveryStep, 0.030F) << "探针恢复时抬脚量必须连续";
 }

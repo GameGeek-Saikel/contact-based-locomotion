@@ -129,7 +129,25 @@ namespace
         /** 四角个数（前两个是趾侧、后两个是跟侧，见 @c FootSoleFrame::Corners 的排序）。 */
         std::uint32_t CornerCount{0U};
         bool HasCorners{false};
+        /** 任一点命中（含四角；只用于调试与平面诊断）。 */
         bool HasSurface{false};
+        /**
+         * @brief **接触点**（趾/跟/中点）里有真实命中：@c RestShift 是一个测量值。
+         *
+         * 与 @c HasSurface 分开：四角命中点只为跨层诊断服务，四角命中而接触点全空时
+         * @c RestShift 会退化成 @c Centre.Shift 的 0。把这种 0 当成测量值，扣掉显示根偏移
+         * 后就是"穿透 6 cm"，落位目标随即塌掉（坡上腿抖的直接原因）。
+         */
+        bool HasContactPoint{false};
+        /**
+         * @brief 本 tick 的测量**足以驱动连续通道**（落位 / 软落位 / 身体需求）。
+         *
+         * 判据是"鞋底中心命中，或所有接触点都命中"。屋脊横穿时脚掌横跨两个面，中线正好
+         * 压在脊线上：中心射线会从两个三角形的接缝漏过去，而趾/跟各自命中一侧——三点 max
+         * 于是在 +0.24 与 −0.01 之间逐 tick 翻（实测 32° 横跨 0.36 m 的目标跳变）。
+         * 这种"打空"必须走支撑记忆，而不是把半组命中当成完整测量。
+         */
+        bool HasRest{false};
         /**
          * @brief 整只脚静止时需要的竖直位移：三个点里**最大**的那个。
          *
@@ -286,7 +304,17 @@ namespace
         measure.SoleY = measure.Centre.WorldY;
         measure.SoleSurfaceY = measure.Centre.SurfaceY;
         measure.SoleNormal = measure.Centre.Normal;
-        if (!measure.HasSurface)
+        bool allPointsHit{measure.PointCount > 0U};
+        for (std::uint32_t index{0U}; index < measure.PointCount; ++index)
+        {
+            measure.HasContactPoint = measure.HasContactPoint || measure.Points[index].HasHit;
+            allPointsHit = allPointsHit && measure.Points[index].HasHit;
+        }
+        measure.HasContactPoint = measure.HasContactPoint || measure.Centre.HasHit;
+        measure.HasRest = measure.Centre.HasHit || allPointsHit;
+        // 只有四角命中（接触点全空）时 @c RestShift 没有测量值可用：按"没有信息"返回，
+        // 让接地层走支撑记忆 / 保持，而不是把一个 0 当成"鞋底正好在支撑面上"。
+        if (!measure.HasContactPoint)
         {
             return measure;
         }
@@ -702,8 +730,59 @@ namespace Cbl::Anim
             GroundingFootState& footState{InOutState.Feet[footIndex]};
             footState.PreviousContact = footState.Contact;
             FootMeasure measure{measureFoot(InOutPose, footIndex)};
+
+            /**
+             * @brief 用一次真实测量刷新**支撑记忆**（平面法线 + 偏移）。
+             *
+             * 接触期优先用冻结平面：脚沿踏面滑动时新测的面会低一级，而脚实际还站在原来那层。
+             * 摆动相用实测支撑面（重锚）。
+             */
+            const auto rememberSupport = [&footState](const FootMeasure& InMeasure) noexcept
+            {
+                if (!InMeasure.HasRest || !InMeasure.HasSupport)
+                {
+                    return;
+                }
+                if (footState.Contact && footState.HasPlane)
+                {
+                    footState.LandingNormal = footState.PlaneNormal;
+                    footState.LandingOffset = footState.PlaneOffset;
+                }
+                else
+                {
+                    footState.LandingNormal = InMeasure.SupportNormal;
+                    footState.LandingOffset = Dot(InMeasure.SupportNormal, InMeasure.SupportAnchor);
+                }
+                footState.HasLandingPlane = true;
+                footState.LandingAgeSeconds = 0.0F;
+            };
+            /**
+             * @brief 本 tick 能否用记忆平面代替测量。
+             *
+             * 除了时间窗口，还要卡**距离**：走出台沿 / 传送后脚会迅速远离记忆平面，那时继续
+             * 沿用旧平面等于把角色钉在已经不存在的台阶上。
+             */
+            const auto supportRemembered = [&footState, &InConfig](const FootMeasure& InMeasure) noexcept
+            {
+                if (InMeasure.HasRest || !footState.HasLandingPlane)
+                {
+                    return false;
+                }
+                const float normalY{std::max(0.25F, footState.LandingNormal.Y)};
+                const float height{(Dot(footState.LandingNormal, InMeasure.Centre.World) - footState.LandingOffset) /
+                                   normalY};
+                return std::fabs(height) <= std::max(0.0F, InConfig.SupportMemoryRangeMeters);
+            };
+            // 记忆按 tick 老化一次；有测量时刷新（见 rememberSupport）。
+            footState.LandingAgeSeconds += delta;
+            if (footState.HasLandingPlane &&
+                (footState.LandingAgeSeconds > std::max(0.0F, InConfig.SupportMemorySeconds)))
+            {
+                footState.HasLandingPlane = false;
+            }
+            rememberSupport(measure);
             measurePlacement(InOutPose, footIndex, measure);
-            if (measure.HasSurface)
+            if (measure.HasContactPoint)
             {
                 flags[footIndex] |= ToMask(GroundingFlag::HasSurface);
             }
@@ -749,8 +828,28 @@ namespace Cbl::Anim
             // 先按支撑法线把脚掌转过去，再重测，最后才判接触。
 
             const bool bearing{footState.PreviousContact || slowFooting};
+            // 探针失效但记忆平面还在：脚掌朝向沿用上一 tick 的地形法线。旧口径这时
+            // @c alignNormal 退回竖直、@c desiredPitch 掉到 0，脚掌在 3–4 帧里放下再抬起，
+            // 就是玩家看到的"脚掌闪一下"。
+            const bool alignFromMemory{supportRemembered(measure)};
             Vec3 alignNormal{measure.PlaneNormal};
             bool hasAlignNormal{measure.HasPlaneNormal};
+            float supportHeight{0.0F};
+            bool hasSupportHeight{false};
+            if (measure.HasContactPoint)
+            {
+                supportHeight = -measure.RestShift;
+                hasSupportHeight = true;
+            }
+            if (alignFromMemory && !hasAlignNormal)
+            {
+                alignNormal = footState.LandingNormal;
+                hasAlignNormal = true;
+                const float normalY{std::max(0.25F, footState.LandingNormal.Y)};
+                supportHeight =
+                    (Dot(footState.LandingNormal, measure.Centre.World) - footState.LandingOffset) / normalY;
+                hasSupportHeight = true;
+            }
             // ===== 曲率修正：用**相对当前支撑平面**的残差补一个俯仰 / 侧倾 =====
             //
             // 只在**曲率**处起作用（屋脊 / 凹角）：平面地形上，两个探针点都落在当前平面里，
@@ -760,7 +859,7 @@ namespace Cbl::Anim
             // 绝对量：坡面上两个点本来就一高一低，于是"已经转好的坡度"被再算一遍——横移时
             // 坡向恰好落在两点连线上，脚掌多转半个坡角（12° 坡实测应用 18°），上坡侧边缘插进
             // 地面、下坡侧边缘悬空。改成残差后平面项自动为 0，只留曲率项。
-            if (InConfig.PointFitPitch && measure.HasSurface && (measure.PointCount >= 3U) &&
+            if (InConfig.PointFitPitch && measure.HasRest && (measure.PointCount >= 3U) &&
                 (measure.SoleNormal.Y < 0.995F) && measure.Centre.HasHit)
             {
                 const FootPoint& ahead{measure.Points[0U]};
@@ -797,14 +896,18 @@ namespace Cbl::Anim
                 }
             }
             float desiredPitch{0.0F};
-            if (InConfig.AlignFeet && measure.HasSurface && measure.Centre.HasHit && hasAlignNormal &&
+            if (InConfig.AlignFeet && (measure.HasRest || alignFromMemory) && hasAlignNormal &&
                 (alignNormal.Y < 0.995F))
             {
                 // 脚掌朝向是**地形属性**：只要脚下有这个面、且离它一个台阶以内，就该跟着它转。
                 // 旧门限只有 @c PitchContactRange（0.12 m），坡上摆动相大半时间不满足，权重只能
                 // 在 0/1 之间闪，实测坡面平均权重只有 0.43–0.49（部分档 0.00）——脚掌只转一半，
                 // 鞋头切进坡面（视频里看到的就是这个）。
-                const bool near{bearing || (measure.RestShift >= -std::max(InConfig.PitchContactRange, 0.35F))};
+                //
+                // 离地高度在失面帧由记忆平面给出（@c supportHeight）：把"没有信息"当成"脚很高"
+                // 会让权重在失面那一帧掉到 0，脚掌就是一次可见的"放下再抬起"。
+                const bool near{bearing ||
+                                (hasSupportHeight && (supportHeight >= -std::max(InConfig.PitchContactRange, 0.35F)))};
                 if (near)
                 {
                     desiredPitch = bearing ? InConfig.StanceAlignWeight : InConfig.SwingAlignWeight;
@@ -820,10 +923,11 @@ namespace Cbl::Anim
             // 脚掌就从 32° **一帧翻回 0°**——玩家看到的就是"闪一下"。这里退回上一 tick 的
             // 法线取转角，失面帧同样受限速约束。
             float maxWeightStep{1.0F};
-            const bool hasAttitude{measure.HasPlaneNormal || footState.HasPreviousAlignNormal};
+            const bool hasAttitude{measure.HasPlaneNormal || alignFromMemory || footState.HasPreviousAlignNormal};
             if (hasAttitude)
             {
-                const Vec3 attitudeNormal{measure.HasPlaneNormal ? alignNormal : footState.PreviousAlignNormal};
+                const Vec3 attitudeNormal{(measure.HasPlaneNormal || alignFromMemory) ? alignNormal
+                                                                                      : footState.PreviousAlignNormal};
                 const float attitude{std::acos(std::clamp(attitudeNormal.Y, -1.0F, 1.0F))};
                 if (attitude > 1.0e-4F)
                 {
@@ -894,6 +998,8 @@ namespace Cbl::Anim
                 // 用旧姿态求新目标（坡面 / 屋脊上差几厘米）。
                 measurePlacement(InOutPose, footIndex, measure);
                 flags[footIndex] |= ToMask(GroundingFlag::Adjusted);
+                // 脚掌转完后的测量更准（鞋底点随踝旋转），重记一次记忆。
+                rememberSupport(measure);
             }
 
             // 摆动峰值：落位权重按"从最高点下落了多少"给（见下面的软吸附权重）。接触时
@@ -935,14 +1041,14 @@ namespace Cbl::Anim
             // 射线，鞋底参考与它不同口径，套用会把楼梯转身的穿透从 2 mm 推到 13 mm。
             const bool soleRests{!InConfig.UseMeshSole || !measure.HasSoleNeed ||
                                  (measure.SoleNeed >= -std::max(0.04F, contactWindow))};
-            const bool slopeSurface{measure.HasSurface && (measure.SupportNormal.Y < 0.96F)};
+            const bool slopeSurface{measure.HasContactPoint && (measure.SupportNormal.Y < 0.96F)};
             footState.SwingLockoutSeconds = std::max(0.0F, footState.SwingLockoutSeconds - delta);
             // 支撑的定义是"脚在世界里不动"：**支撑判据本身**就要看世界速度，不能等闩上再释放。
             // 陡坡上（32°）有大量"从地面掠过"的摆动脚满足几何窗口，被闩成支撑后又被按回地面，
             // 支撑帧只剩 73/200（12° 是 163/200），玩家看到的就是拖拽与跳变。
             const bool slowEnough{(InConfig.ContactSlipMps <= 0.0F) ||
                                   (footState.SoleWorldSpeedMps <= InConfig.ContactSlipMps)};
-            const bool geometricResting{measure.HasSurface && (footState.SwingLockoutSeconds <= 0.0F) &&
+            const bool geometricResting{measure.HasContactPoint && (footState.SwingLockoutSeconds <= 0.0F) &&
                                         (measure.RestShift >= -contactWindow) && soleRests &&
                                         (measure.RestShift <= std::max(0.0F, InConfig.EmbedTolerance))};
             const bool earlySlopeContact{InConfig.EarlySlopeContact && slopeSurface && !footState.Contact &&
@@ -971,7 +1077,7 @@ namespace Cbl::Anim
                 // 几何释放：三点里要求最低的那个都在支撑面上方 @c ContactReleaseMeters 之上，
                 // 说明脚真的离地了。速度判据（@c lifting）要过 30 Hz 低通，坡上蹬离后 4–8 tick
                 // 才越线，那几帧脚已经离地 4–7 cm 却还挂着"支撑相"（悬浮峰值实测 6.4 cm）。
-                const bool leftGround{InConfig.UseMeshSole && measure.HasSurface &&
+                const bool leftGround{InConfig.UseMeshSole && measure.HasContactPoint &&
                                       (measure.RestShift < -std::max(0.0F, InConfig.ContactReleaseMeters))};
                 // 世界滑移超限：脚正在世界里移动，就不是支撑（见 GroundingConfig::ContactSlipMps）。
                 // 落地那一帧脚本就在快速下落，只看速度会把它误判成滑移；要求已经连续支撑
@@ -979,7 +1085,9 @@ namespace Cbl::Anim
                 const bool slipping{(InConfig.ContactSlipMps > 0.0F) && footState.PreviousContact &&
                                     !footState.EarlySlopeContact &&
                                     (footState.SoleWorldSpeedMps > InConfig.ContactSlipMps) && !lifting};
-                if (!measure.HasSurface || lifting || leftGround || slipping ||
+                // 探针失效但支撑记忆还在时**不**释放：那几帧脚仍站在同一层上，按旧口径
+                // （失面即放）会在坡上每几步丢一次支撑，根跟着沉一下——正是"吸附不连续"。
+                if ((!measure.HasContactPoint && !supportRemembered(measure)) || lifting || leftGround || slipping ||
                     (measure.RestShift < -std::max(0.0F, InConfig.ContactLoseWindow)) ||
                     (measure.RestShift > std::max(0.0F, InConfig.EmbedTolerance)) ||
                     (footState.ContactSeconds > std::max(0.0F, InConfig.ContactHoldSeconds)))
@@ -1028,13 +1136,48 @@ namespace Cbl::Anim
             OutDebug.RawRestShift[footIndex] = measure.RestShift;
             OutDebug.CentreShift[footIndex] = measure.Centre.Shift;
             OutDebug.HasFrozenPlane[footIndex] = footState.HasPlane;
-            if (measure.HasSurface && footState.HasPlane)
+            if (measure.HasContactPoint && footState.HasPlane)
             {
                 // 冻结平面给出的支撑误差；新测的更高表面（滑进立面）仍然生效。
                 const float frozen{frozenLift(footState, measure)};
                 OutDebug.FrozenLift[footIndex] = frozen;
                 measure.RestShift = std::max(measure.RestShift, frozen);
             }
+
+            // ===== 探针失效：沿用支撑记忆，而不是把"没有信息"当成"测得零" =====
+            //
+            // 竖直探针从鞋底上方 @c ProbeUp 起投。冲刺上 32° 坡时摆动脚的作者位置比它自己
+            // 脚下的坡面低 20–30 cm（片段按平地编），探针起点整个落在坡面以下，整帧打空；
+            // 落到下一级踢面里、探针穿过薄壳也是同一类。旧口径此时：
+            //   * @c RestShift 退化成 0，扣掉显示根偏移后变成"穿透 6–7 cm"（@c RestFirst 接管）；
+            //   * @c HasPlacement 为假 ⇒ 坡面落位整段失效，目标塌到 0；
+            //   * @c AlignNormal 退回竖直 ⇒ 脚掌在 3–4 帧内放平再抬起。
+            // 三项叠在一起就是玩家看到的"腿抖 + 脚掌闪"。这里用上一 tick 的平面把这些量补上，
+            // 让目标和姿态在失面帧上**连续**；平面本身按 @c SupportMemorySeconds 老化，走出
+            // 台沿后会自然失效。
+            const bool memoryUsed{!measure.HasRest && supportRemembered(measure)};
+            float memoryNeed{0.0F};
+            if (memoryUsed)
+            {
+                const Vec3 soleMid{FootSoleMid(InOutPose, foot, soleFrames[footIndex])};
+                const Vec3 world{ToWorld(soleMid, InInput.Position, InInput.Yaw)};
+                const float normalY{std::max(0.25F, footState.LandingNormal.Y)};
+                const float distance{Dot(footState.LandingNormal, world) - footState.LandingOffset};
+                memoryNeed = (skin - distance) / normalY;
+                if (!measure.HasPlacement)
+                {
+                    measure.HasPlacement = true;
+                    measure.PlacementSoleY = world.Y;
+                    measure.PlacementSurfaceY = world.Y - (distance / normalY);
+                    measure.PlacementNeed = memoryNeed;
+                }
+                if (!measure.HasPlaneNormal)
+                {
+                    measure.PlaneNormal = footState.LandingNormal;
+                    measure.HasPlaneNormal = true;
+                }
+            }
+            OutDebug.UsedSupportMemory[footIndex] = memoryUsed;
 
             // ===== 软吸附与身体高度需求：以**鞋底中点**为准的连续支撑信号 =====
             //
@@ -1057,7 +1200,14 @@ namespace Cbl::Anim
                     measure.SoleNeed = solePoint.Shift;
                     measure.HasSoleNeed = true;
                 }
-                else if (measure.HasSurface)
+                else if (memoryUsed)
+                {
+                    // 鞋底中心没有可用测量（整帧打空、或屋脊上中线压在接缝里）：走记忆平面。
+                    // 连续量才可能连续下探，软吸附与身体高度需求都读它。
+                    measure.SoleNeed = memoryNeed;
+                    measure.HasSoleNeed = true;
+                }
+                else if (measure.HasContactPoint)
                 {
                     // 鞋底中点正下方**探不到面**（站在坡沿 / 台阶棱外侧）：不能因此让落位失去
                     // 目标——那样身体需求会被顶到下限、脚悬在半空、角色走不动（实测悬空 43 cm、
@@ -1128,7 +1278,15 @@ namespace Cbl::Anim
         bool footSlope{false};
         for (std::uint32_t footIndex{0U}; footIndex < footCount; ++footIndex)
         {
-            if (measures[footIndex].Centre.HasHit && (measures[footIndex].Centre.Normal.Y < 0.99F))
+            const GroundingFootState& footState{InOutState.Feet[footIndex]};
+            const bool measuredSlope{measures[footIndex].Centre.HasHit &&
+                                     (measures[footIndex].Centre.Normal.Y < 0.99F)};
+            // 失面帧沿用记忆法线：否则一只脚的单帧打空会把整层从"坡面模式"翻成"平地模式"
+            // （坡面落位、静态微蹲、按脚部需求跟随同时失效），根与脚的目标在一个 tick 里
+            // 换一整套口径——那是一次可见的高度跳变。
+            const bool rememberedSlope{!measures[footIndex].HasRest && footState.HasLandingPlane &&
+                                       (footState.LandingNormal.Y < 0.99F)};
+            if (measuredSlope || rememberedSlope)
             {
                 footSlope = true;
                 break;
@@ -1257,7 +1415,14 @@ namespace Cbl::Anim
         float highestSurface{std::numeric_limits<float>::lowest()};
         for (std::uint32_t footIndex{0U}; footIndex < footCount; ++footIndex)
         {
-            if (measures[footIndex].HasSurface)
+            // 失面帧用记忆平面给出的高度参与分层判定：只看测量值会让"一层"与"两层"在
+            // 单帧打空时翻面，@c demandDriven 随之开关，根目标跳一次。
+            if (measures[footIndex].HasPlacement && OutDebug.UsedSupportMemory[footIndex])
+            {
+                lowestSurface = std::min(lowestSurface, measures[footIndex].PlacementSurfaceY);
+                highestSurface = std::max(highestSurface, measures[footIndex].PlacementSurfaceY);
+            }
+            else if (measures[footIndex].Centre.HasHit)
             {
                 lowestSurface = std::min(lowestSurface, measures[footIndex].SoleSurfaceY);
                 highestSurface = std::max(highestSurface, measures[footIndex].SoleSurfaceY);
@@ -1319,7 +1484,7 @@ namespace Cbl::Anim
             // 融合档只在**倾斜**支撑面上追脚（坡上微蹲，让靠后的腿够得着）；平地与踏面不追。
             const bool followFeet{InConfig.RootFollowFeet &&
                                   (!InConfig.RootFollowFeetOnSlopesOnly || (supportNormalY < 0.99F))};
-            if ((!stillFoot && !followFeet) || !measure.HasSurface || !(footState.Contact || stillFoot))
+            if ((!stillFoot && !followFeet) || !measure.Centre.HasHit || !(footState.Contact || stillFoot))
             {
                 continue;
             }
@@ -1376,8 +1541,8 @@ namespace Cbl::Anim
             for (std::uint32_t footIndex{0U}; footIndex < footCount; ++footIndex)
             {
                 const FootMeasure& measure{measures[footIndex]};
-                if (!measure.HasSurface || !(std::fabs(InOutState.Feet[footIndex].SoleModelRiseMps) <
-                                             std::max(0.0F, InConfig.StaticRiseLimitMps)))
+                if (!measure.HasContactPoint || !(std::fabs(InOutState.Feet[footIndex].SoleModelRiseMps) <
+                                                  std::max(0.0F, InConfig.StaticRiseLimitMps)))
                 {
                     allHovering = false;
                     break;
@@ -1511,6 +1676,11 @@ namespace Cbl::Anim
             GroundingFootState& footState{InOutState.Feet[footIndex]};
             const FootMeasure& measure{measures[footIndex]};
             const bool stance{footState.Contact};
+            // 本 tick 是否靠**支撑记忆**顶替了失效的探针（见第 1 步）：失效帧的所有通道都
+            // 要读同一份平面，不能在"有测量"和"没测量"两套口径之间来回切。
+            const bool memoryUsed{OutDebug.UsedSupportMemory[footIndex]};
+            // 失效帧的落位量在第 1 步由记忆平面合成：只在 @c memoryUsed 时参与下面的通道。
+            const float memoryNeed{measure.HasPlacement ? measure.PlacementNeed : 0.0F};
             footState.BodyDemand = 0.0F;
             footState.BodyDemandWeight = 0.0F;
 
@@ -1578,7 +1748,7 @@ namespace Cbl::Anim
                     flags[footIndex] |= ToMask(GroundingFlag::Adjusted);
                 }
             }
-            else if (measure.HasSurface)
+            else if (measure.HasRest)
             {
                 // 旧口径（@c FootPlacement 关闭、或单点探针在踏面上不可用的帧）：三点残差。
                 if (contactError > std::max(0.0F, InConfig.PenetrationTolerance))
@@ -1594,13 +1764,21 @@ namespace Cbl::Anim
                     flags[footIndex] |= ToMask(GroundingFlag::Adjusted);
                 }
             }
+            else
+            {
+                // **没有信息**：保持上一 tick 的修正量。旧口径在这里隐含 target = 0，脚会在
+                // 几个 tick 里自己掉下去（坡上实测 3 tick 掉 16 cm），探针重新命中后再被
+                // 安全网抬回来——一次完整的"抖"。保持不动才是无信息时的正确答案；记忆平面
+                // 存在时上面的落位通道已经接管，走不到这里。
+                targetLift = footState.Lift;
+            }
             // ===== 没有软落位的路径：进入接触窗口就整量贴地 =====
             //
             // @c SoftAttachMeters = 0 表示"根跟着脚走"的子集（动画子集）：它的根高度本来就是
             // 由脚的需求驱动的，没有"根把脚带离地面"的问题，落地的最后几厘米沿用旧口径——
             // 三点残差进入 @c ContactWindow 就整量给到位。融合档（有软落位）不走这里，那条路径
             // 的目标由下面的连续权重收敛（见上）。
-            if (!stance && measure.HasSurface && (footState.SoftAttach <= 0.0F) && (contactError >= -contactWindow) &&
+            if (!stance && measure.HasRest && (footState.SoftAttach <= 0.0F) && (contactError >= -contactWindow) &&
                 (-contactError > std::max(0.0F, InConfig.ContactTolerance)))
             {
                 targetLift = std::max(contactError, -std::max(0.0F, InConfig.MaxFootLower));
@@ -1638,7 +1816,7 @@ namespace Cbl::Anim
             // 权重（第 1 步算的 @c SoftAttach）落地时等于 1，因此接地的最后几厘米也由它负责：
             // 目标从"悬空量的一部分"连续收敛到"完整落位"，没有门限、没有第二条通道。
             // 只**往下**叠加：穿透修正仍然由上面两条通道优先。
-            if (!stance && measure.HasSurface && (footState.SoftAttach > 0.0F))
+            if (!stance && (measure.HasRest || usePlacement) && (footState.SoftAttach > 0.0F))
             {
                 const float descentNeed{usePlacement ? placementNeed : contactError};
                 if (descentNeed < 0.0F)
@@ -1656,14 +1834,18 @@ namespace Cbl::Anim
 
             // 安全网：脚是刚体，坡面 / 踏步棱上只按鞋底中心落位会让趾或跟插进更高的面。
             // 只有**穿透超过 3 cm** 才补抬——阈值让同一平面内的毫米级差异不会来回切换。
-            if (slopePlacement && measure.HasSurface)
+            if (slopePlacement && (measure.HasRest || memoryUsed))
             {
                 // **按支撑平面量三个点**，不是各自竖直探针。坡上趾尖正下方的面比脚底高
                 // 0.1 m × tanθ（32° 时 6 cm）：脚掌已经贴在坡面上时，三个点的竖直 `Shift`
                 // 仍会凭空报出 +6 cm 的"穿透"，补抬把整只脚顶起来——这就是悬空的主因。
                 // 平面上的距离才是真实的穿透量。
-                const Vec3 planeNormal{measure.Centre.Normal};
-                const float planeOffset{Dot(planeNormal, measure.Centre.Support)};
+                //
+                // 失面帧用记忆平面：脚陷在坡面以下时探针打空，安全网如果不跑，脚会在几个
+                // tick 里继续往下掉（这一条是"脚插进坡面"的直接闸门）。
+                const Vec3 planeNormal{measure.HasRest ? measure.Centre.Normal : footState.LandingNormal};
+                const float planeOffset{measure.HasRest ? Dot(planeNormal, measure.Centre.Support)
+                                                        : footState.LandingOffset};
                 const float normalY{std::max(0.25F, planeNormal.Y)};
                 const auto pointNeed = [&](std::uint32_t InIndex) noexcept
                 {
@@ -1703,7 +1885,7 @@ namespace Cbl::Anim
             // 看到更低的面，于是把脚下**压**进去（实测下坡支撑脚一帧扎进坡面 7 cm，随后三帧
             // 被拉出来——玩家看到的就是竖直跳变）。穿透修正必须压过落位：三点里最高的要求
             // 已经说明脚在里面，就不许再往下走。
-            if (measure.HasSurface && (contactError > std::max(0.0F, InConfig.PenetrationTolerance)) &&
+            if (measure.HasRest && (contactError > std::max(0.0F, InConfig.PenetrationTolerance)) &&
                 (targetLift < contactError))
             {
                 // 与落位通道共用一个抬脚上限：需求可能因为显示根整级下沉而变大（根偏移 + 真实
@@ -1762,9 +1944,33 @@ namespace Cbl::Anim
                     nextLift = std::clamp(smoothed, footState.Lift - stepLimit, footState.Lift + stepLimit);
                 }
             }
+            // ===== 抬脚量的**加速度**上限：速度本身也要连续 =====
+            //
+            // 上面的限速只保证"单帧位移有界"，不保证速度连续：目标在相邻两帧反向时
+            // （通道接管、坡面换层、探针失而复得），脚会以 +3.8 m/s 抬、下一帧以 −3 m/s 落
+            // （实测 −0.064 → +0.050 m/tick），玩家看到的就是"腿在抽"。这里对抬脚量本身做
+            // 加速度限幅，把换向摊到至少两个 tick。
+            if (!hadPositionSample || !(delta > 1.0e-5F) || !(InConfig.LiftAccelerationMps2 > 0.0F))
+            {
+                footState.LiftVelocity = 0.0F;
+            }
+            else
+            {
+                // 只限**抬脚量本身**的加速度。显示根的竖直偏移是与它相加的另一个量
+                // （根搬的是整具姿态、脚在世界里不动），把它折进来会正好抵消跨级补偿：
+                // 楼梯上根一帧落 0.18 m，脚就会在一帧里跟着掉 0.18 m（实测 0.152 m/tick）。
+                const float desiredVelocity{(nextLift - footState.Lift) / delta};
+                const float maxDeltaVelocity{std::max(0.0F, InConfig.LiftAccelerationMps2) * delta};
+                const float limitedVelocity{std::clamp(desiredVelocity,
+                                                       footState.LiftVelocity - maxDeltaVelocity,
+                                                       footState.LiftVelocity + maxDeltaVelocity)};
+                nextLift = footState.Lift + (limitedVelocity * delta);
+                footState.LiftVelocity = limitedVelocity;
+            }
             if ((targetLift == 0.0F) && (std::fabs(nextLift) < 0.001F))
             {
                 nextLift = 0.0F;
+                footState.LiftVelocity = 0.0F;
             }
             footState.Lift = nextLift;
 
@@ -1848,7 +2054,33 @@ namespace Cbl::Anim
                 FootLockConfig ikConfig{};
                 ikConfig.MaxReachScale = 0.995F;
                 bool clamped{false};
-                if (!SolveTwoBoneIk(InOutPose, InSkeleton, foot, targetModel, ikConfig, &clamped))
+                // 极点：运行时姿态的膝方向只有在**腿明显弯曲**时才可信。摆动段腿接近伸直时
+                // 膝到髋→踝轴的垂距只有 0.07 m（大腿长的 18%），方向被毫米级噪声主导，逐
+                // tick 重采会让膝盖在髋→踝轴两侧翻面（全库 42% 的解算落在这一档，32° 冲刺
+                // 实测单帧 0.56 m）。这一档改用**上一 tick 解出来的**髋→膝偏移作极点：弯曲
+                // 平面在 tick 之间保持，膝盖不会翻面；腿明显弯曲时仍用运行时方向（平地步态
+                // 的膝弯曲平面因此完全不变）。
+                const Vec3 hipBefore{InOutPose.JointPosition(foot.Hip)};
+                const Vec3 kneeBefore{InOutPose.JointPosition(foot.Knee)};
+                const Vec3 ankleBefore{InOutPose.JointPosition(foot.Ankle)};
+                const float thighLength{Length(kneeBefore - hipBefore)};
+                const Vec3 ankleTarget{targetModel + (ankleBefore - FootSolePoint(InOutPose, foot))};
+                Vec3 axis{ankleTarget - hipBefore};
+                const float axisLength{Length(axis)};
+                float poleLength{0.0F};
+                if ((axisLength > 1.0e-4F) && (thighLength > 1.0e-4F))
+                {
+                    Vec3 kneeOffset{kneeBefore - hipBefore};
+                    kneeOffset = kneeOffset - (axis * (Dot(kneeOffset, axis) / (axisLength * axisLength)));
+                    poleLength = Length(kneeOffset);
+                }
+                // 只在"腿接近伸直 **且** 这一 tick 有大幅抬脚"时用记忆极点：平地步态的抬脚量
+                // 只有几厘米，那种帧的膝弯曲平面必须完全按动画（换极点会让侧移的两骨解在
+                // 平面内外跳，方向探针的显示加速度从 55 涨到 387 m/s²）。坡上冲刺的抬脚是
+                // 0.25–0.32 m，正是膝盖会翻面的那段。
+                const bool degeneratePole{(poleLength < (0.35F * thighLength)) && (std::fabs(nextLift) > 0.15F)};
+                const Vec3* pole{(degeneratePole && footState.HasKneePole) ? &footState.KneePoleModel : nullptr};
+                if (!SolveTwoBoneIk(InOutPose, InSkeleton, foot, targetModel, ikConfig, &clamped, pole))
                 {
                     flags[footIndex] |= ToMask(GroundingFlag::Unreachable);
                 }
@@ -1864,7 +2096,7 @@ namespace Cbl::Anim
                 const bool clampedFirst{HasFlag(flags[footIndex], GroundingFlag::IkClamped) ||
                                         HasFlag(flags[footIndex], GroundingFlag::Unreachable)};
                 const FootMeasure post{measureFoot(InOutPose, footIndex)};
-                if (clampedFirst && post.HasSurface && (post.RestShift > skin + InConfig.PenetrationTolerance))
+                if (clampedFirst && post.HasContactPoint && (post.RestShift > skin + InConfig.PenetrationTolerance))
                 {
                     // 第二次抬升只按胶囊的真实跨级放大，**不**按显示根自己的平滑移动：
                     // 根每帧 <=2.7 cm 的低通会让这里每帧补 2.7 cm，IK 被腿长夹紧时
@@ -1878,7 +2110,7 @@ namespace Cbl::Anim
                         FootLockConfig extraConfig{};
                         extraConfig.MaxReachScale = 0.995F;
                         bool extraClamped{false};
-                        if (!SolveTwoBoneIk(InOutPose, InSkeleton, foot, targetModel, extraConfig, &extraClamped))
+                        if (!SolveTwoBoneIk(InOutPose, InSkeleton, foot, targetModel, extraConfig, &extraClamped, pole))
                         {
                             flags[footIndex] |= ToMask(GroundingFlag::Unreachable);
                         }
@@ -1895,21 +2127,35 @@ namespace Cbl::Anim
                 flags[footIndex] |= ToMask(GroundingFlag::RootRebased);
             }
 
+            // 记录本 tick **解出来**的髋→膝偏移，作为下一 tick 的 IK 极点。
+            // 不归一化：腿伸直时它到髋→踝轴的垂距自然趋零，@c SolveTwoBoneIk 里的
+            // 模型前向接管是连续的（归一化会永远给出单位长度，接管分支就永远不生效）。
+            {
+                const Vec3 hipNow{InOutPose.JointPosition(foot.Hip)};
+                const Vec3 kneeNow{InOutPose.JointPosition(foot.Knee)};
+                const Vec3 poleOffset{kneeNow - hipNow};
+                if (Length(poleOffset) > 1.0e-4F)
+                {
+                    footState.KneePoleModel = poleOffset;
+                    footState.HasKneePole = true;
+                }
+            }
+
             // 调试与门禁统一到**可见鞋底中点**：@c SoleWorld 与 @c SoleBeforeWorld 必须是同一个
             // 刚体点，否则两者之差里混着一个随俯仰变化的参考点偏移，读数无法归因。
             const Vec3 finalSole{FootSoleMid(InOutPose, foot, soleFrames[footIndex])};
             OutDebug.SoleWorld[footIndex] = ToWorld(finalSole, InInput.Position, InInput.Yaw);
             // IK **之前**的鞋底中点与平滑后的世界水平速度：用来分离"姿态滑"与"IK 抬"。
             OutDebug.SoleBeforeWorld[footIndex] = measure.Centre.World;
-            OutDebug.SoleSpeedMps[footIndex] = measures[footIndex].HasSurface ? footState.SoleWorldSpeedMps : 0.0F;
+            OutDebug.SoleSpeedMps[footIndex] = measures[footIndex].HasContactPoint ? footState.SoleWorldSpeedMps : 0.0F;
             // 落地间隙按**最低接触点**给：RestShift 是"最高的要求"，负号即最低点离面的量。
             OutDebug.TouchdownGapMeters[footIndex] =
-                measures[footIndex].HasSurface ? (-measures[footIndex].RestShift) : 0.0F;
+                measures[footIndex].HasContactPoint ? (-measures[footIndex].RestShift) : 0.0F;
             // 目标是**可见鞋底**要去的位置（驱动点目标 + 同一平移），这样 SoleWorld /
             // SoleBeforeWorld / TargetWorld 是同一个刚体点，差值可以逐项归因。
             OutDebug.TargetWorld[footIndex] = ToWorld(
                 soleMidModel + Vec3{0.0F, targetModel.Y - solePointModel.Y, 0.0F}, InInput.Position, InInput.Yaw);
-            if (measure.HasSurface)
+            if (measure.Centre.HasHit)
             {
                 OutDebug.SurfacePoint[footIndex] =
                     Vec3{OutDebug.SoleWorld[footIndex].X, measure.SoleSurfaceY, OutDebug.SoleWorld[footIndex].Z};
@@ -1945,9 +2191,13 @@ namespace Cbl::Anim
                 }
                 OutDebug.SoleGapMin[footIndex] = (gapMin == std::numeric_limits<float>::max()) ? 0.0F : gapMin;
             }
-            OutDebug.Clearance[footIndex] = measure.HasSurface ? (applied + nextRoot - measure.RestShift) : 0.0F;
+            // 残差净空（正 = 悬空，负 = 仍穿透）：有测量时按三点残差，失面帧按记忆平面的
+            // 单点需求——身体高度需求读这个量，失面帧不能突然变成 0（那会让根放松一下）。
+            OutDebug.Clearance[footIndex] = measure.HasRest ? (applied + nextRoot - measure.RestShift)
+                                                            : (memoryUsed ? (applied + nextRoot - memoryNeed) : 0.0F);
             OutDebug.RestShift[footIndex] = measure.RestShift;
             OutDebug.Applied[footIndex] = applied;
+            OutDebug.LiftVelocity[footIndex] = footState.LiftVelocity;
             // ===== 身体高度需求：脚**已经放到极限**仍然悬空的那一截 =====
             //
             // 判据是逐脚 IK 之后的**实际残差**，不是"探针看到下一层"：
@@ -1962,8 +2212,11 @@ namespace Cbl::Anim
             // 脚在身后、下一级在它下面。身体要跟的是**要踩上去**的那只脚（前脚），蹬离脚的那一截
             // 由逐脚 IK 与抬脚净空负责。
             const float ahead{Dot(measure.Centre.World - InInput.Position, moveDirection)};
-            if (measure.HasSurface && (bodyGap > 0.02F) && (bodyGap < bodyWindow) && (ahead > 0.05F) &&
-                (measure.SoleSurfaceY < (InInput.Position.Y - 0.05F)))
+            const float supportSurfaceY{measure.Centre.HasHit
+                                            ? measure.SoleSurfaceY
+                                            : (measure.HasPlacement ? measure.PlacementSurfaceY : InInput.Position.Y)};
+            if ((measure.HasRest || memoryUsed) && (bodyGap > 0.02F) && (bodyGap < bodyWindow) && (ahead > 0.05F) &&
+                (supportSurfaceY < (InInput.Position.Y - 0.05F)))
             {
                 const float bodyWeight{stance ? 1.0F : SmoothStep01(1.0F - (bodyGap / bodyWindow))};
                 footState.BodyDemand = -std::min(bodyGap, std::max(0.0F, InConfig.MaxRootLower));

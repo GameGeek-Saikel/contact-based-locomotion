@@ -518,6 +518,38 @@ namespace Cbl::Anim
          * （实测支撑脚单 tick 世界位移 86 mm）。6 rad/s 把一级台阶的俯仰摊到 5–6 帧。
          */
         float MaxAlignRateRadPerSec{20.0F};
+
+        /**
+         * @brief 探针**失效**时允许沿用上一 tick 支撑面的时长（秒，0 = 关闭记忆）。
+         *
+         * 竖直探针只从鞋底上方 @ref ProbeUp 起投：冲刺上 32° 坡时摆动脚的作者位置比它自己
+         * 脚下的坡面低 20–30 cm（片段是按平地编的），探针起点因此落在坡面**以下**，整帧
+         * 打空。旧口径把"打空"当成"测得 0"：三点残差 = 0，扣掉显示根偏移后正好超过穿透容差，
+         * 于是落位目标从 0.31 m 塌到 0.06 m，脚在 4 个 tick 里掉 16 cm，探针重新命中后再被
+         * 安全网抬回来——玩家看到的就是坡上"腿一抖"、脚掌"闪一下"。
+         *
+         * 记忆的作用是把"没有信息"和"测得零"分开：窗口内沿用上一 tick 的支撑平面继续给目标
+         * （连续），窗口外才真正放开（走出台沿 / 腾空）。
+         */
+        float SupportMemorySeconds{0.20F};
+        /** 沿用法线时脚步与记忆平面的最大竖直距离（米）：超过它说明已经离开那一层。 */
+        float SupportMemoryRangeMeters{0.50F};
+
+        /**
+         * @brief 逐脚竖直修正的**加速度上限**（m/s²，0 = 关闭）。
+         *
+         * 抬脚量的速度上限（@ref MaxLiftRateMps）只保证单帧位移有界，不保证速度连续：目标在
+         * 相邻两帧反向时（通道接管、坡面换层），脚会以 +3 m/s 抬、下一帧以 -3 m/s 落，玩家
+         * 看到的是"腿在抽"。这一项把**速度变化率**封顶，换向因此至少跨两个 tick。
+         *
+         * 取 200 m/s²（每 tick 3.3 m/s）：正常步态与坡面落位的单帧变化都低于它，只有病理帧
+         * （探针失而复得、目标整段反向）才会被削。压到 90 会让 32° 冲刺的行程从 5.68 m 掉到
+         * 5.15 m——那时它限制的已经不是抖动，而是必需的落位。
+         *
+         * 只作用于**抬脚量本身**：显示根同帧搬走的位移是姿态空间换算（脚在世界里没动），
+         * 必须在同一 tick 精确补掉，不能被限速。
+         */
+        float LiftAccelerationMps2{200.0F};
     };
 
     struct GroundingFootState
@@ -606,6 +638,41 @@ namespace Cbl::Anim
         bool HasPlane{false};
         Vec3 PlaneNormal{0.0F, 1.0F, 0.0F};
         float PlaneOffset{0.0F};
+
+        /**
+         * @brief 最近一次**真实测到**的支撑平面（摆动脚探针失效的帧用它代替"零"）。
+         *
+         * 与 @ref PlaneNormal / @ref PlaneOffset（接触期冻结）分开：冻结平面只在接触期存在，
+         * 而"失效帧"大多发生在摆动相——那正是脚被抬到坡面以上、探针起点埋在坡面里的时段。
+         * 平面每 tick 有测量就刷新；没有测量就按 @c GroundingConfig::SupportMemorySeconds
+         * 老化，超时或步离平面超过 @c SupportMemoryRangeMeters 即丢弃。
+         */
+        bool HasLandingPlane{false};
+        Vec3 LandingNormal{0.0F, 1.0F, 0.0F};
+        float LandingOffset{0.0F};
+        /** 上一次真实测量到现在的时长（秒）。 */
+        float LandingAgeSeconds{0.0F};
+
+        /**
+         * @brief 两骨 IK 的极点载体（模型空间）：上一 tick 解出来的**髋→膝偏移**。
+         *
+         * 旧口径每 tick 拿**运行时姿态**的膝方向当极点。Jog 的摆动段腿接近伸直（膝到髋→踝轴
+         * 的垂距只有 0.07 m，占大腿长 18%），方向被毫米级噪声主导：相邻两帧的极点可以在
+         * 髋→踝轴两侧翻转，膝盖随之单帧跳 0.56 m（32° 冲刺实测）——玩家看到的就是"腿抽"。
+         * 全库 42% 的 IK 解算落在这一档。
+         *
+         * 用上一 tick **解出来的**髋→膝偏移当极点后，腿伸直时垂距连续趋零、模型前向平滑接管，
+         * 弯曲平面在 tick 之间保持不变，膝盖不会翻面。
+         */
+        Vec3 KneePoleModel{0.0F, 0.0F, 0.0F};
+        bool HasKneePole{false};
+
+        /**
+         * @brief 抬脚量的速度（m/s），配合 @c GroundingConfig::LiftAccelerationMps2 做加速度限幅。
+         *
+         * 它记的是**姿态空间**的修正量速度（脚相对身体），显示根同帧搬走的位移不在其中。
+         */
+        float LiftVelocity{0.0F};
     };
 
     struct GroundingState
@@ -716,6 +783,16 @@ namespace Cbl::Anim
         /** 逐脚静止位移（本 tick 的修正目标之前）与实际写回姿态的位移。 */
         std::array<float, MaxFeet> RestShift{};
         std::array<float, MaxFeet> Applied{};
+        /**
+         * @brief 本 tick 是否用了**支撑记忆**（探针失效、沿用上一 tick 的支撑面）。
+         *
+         * 给探针读数用：坡上连续出现这个标记说明探针窗口与地形不匹配（脚陷进坡面 /
+         * 抬得太高），而不是接地层在乱动。
+         */
+        std::array<bool, MaxFeet> UsedSupportMemory{};
+        /** 本 tick 的竖直修正速度（m/s），调试与回放用。 */
+        std::array<float, MaxFeet> LiftVelocity{};
+
         /** 当前显示根偏移与本 tick 的重基目标。 */
         float RootOffset{0.0F};
         float RootTarget{0.0F};
