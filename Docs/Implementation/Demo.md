@@ -36,10 +36,26 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
 | `W/A/S/D` | 驱动角色 | 前后左右平移 |
 | `Q/E` | — | 下降/上升 |
 | `Shift` | 奔跑（融合档 / 动画子集） | 加速 |
-| `F` | 跟随轨道 -> 固定轨道 -> 自由 | 自由 -> 跟随轨道 -> 固定轨道 |
-| `Esc` | 退出 | 退出 |
+| `F1` | 显示 / 隐藏调试面板 | 同左 |
+| `F2` | 收起 / 展开调试面板 | 同左 |
+| `F3` | 中文 / English | 同左 |
+| `F4` | 恢复调试默认 | 同左 |
+| `F5` | 接触驱动 ↔ 非物理位移 | 同左 |
+| `F6` / `F7` / `F8` | 骨骼 / MM 曲线 / 胶囊体 | 同左 |
+| `Esc` | **收起调试面板，不退出** | **收起调试面板，不退出** |
+| `Ctrl+Q` | 退出 | 退出 |
 
-三个状态构成一个循环；长按 F 的键盘自动重复已被过滤，不会在一帧内跳过多档。
+面板可见时鼠标使用绝对模式：在 3D 视图里按住左/右键拖动才旋转轨道相机，面板区域不响应；
+隐藏面板后回到相对模式。`Esc` 从不直接退出进程；退出用 `Ctrl+Q` 或关窗。
+
+## 调试面板
+
+交互运行默认打开面板，包含四个页签：选项（叠加层 + 物理/非物理开关）、动画（逐片段
+逐腿推进力/前摇/后摇/发力方向/制动/滑移门限）、性能（分段耗时 + 折线图）、物理与脚部（物理校验、
+逐腿滑移门限、逐脚接触/接地）。完整说明见 [DebugUi.md](DebugUi.md)。
+
+`--screenshot` 默认不盖面板（文档截图保持干净）；加 `--debug-ui` 强制打开。
+`--debug-page` / `--debug-language` / `--debug-collapsed` 只决定启动状态。
 
 ## 融合档参数
 
@@ -74,6 +90,10 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
 | `--trace-coupling` | 逐 tick 打印协同层对账：模式、根残差、姿态偏移、高度请求、事件位 |
 | `--trace-mm` | 逐 tick 打印 Motion Matching：片段/帧、代价、评估帧数、搜索耗时、过渡权重、双脚相位/脚锁/释放原因、质量标记、权威仲裁的 accepted/rejected/冲突位、连续方向混合角（`ba`）；`--camera-turn-probe` 下追加 `CAMTURN_TICK`（速度/朝向/速度方向转速/Lean/pivot/步幅请求） |
 | `--trace-timing` | 每 120 tick 打印分段耗时：移动（内核步）/查询/运行时/姿态/接地/接触/总计 |
+| `--debug-ui` / `--no-debug-ui` | 强制显示/隐藏调试面板；交互默认显示，`--screenshot` 默认隐藏 |
+| `--debug-page options\|animation\|performance\|physics` | 启动页签 |
+| `--debug-language zh\|en` | 启动语言 |
+| `--debug-collapsed` | 启动时收起面板 |
 | `--scene flat\|full\|course` | 场景；交互默认 course，探针默认 flat |
 | `--spawn X,Z` | 出生点 |
 | `--rm` | 使用 RM 资产；融合档下位移仍由内核接管，RM 只影响片段与姿态 |
@@ -86,13 +106,16 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
 
 | 名称 | 内容 |
 |---|---|
-| `skeleton` / `joints` / `axes` | 骨骼线、关节十字、关键节点轴 |
-| `rays` / `probes` | 逐脚地面射线与命中点 |
-| `collision` | 碰撞代理：青色查询半径、橙色物理盒 |
-| `support` | 支撑法线与内核接触点 |
-| `state` | 规范状态位置与轴 |
-| `trails` | 脚部轨迹 |
-| `mm` / `motion` | 查询轨迹与选中候选未来轨迹 |
+| 骨骼 / 关节十字 / 身体轴 | 显示姿态骨骼线、关节标记与模型轴 |
+| 胶囊体预览 | 与内核半高/半径同口径的线框胶囊 |
+| MM 预测曲线 / 候选轨迹 | 查询轨迹与选中候选的未来轨迹 |
+| 脚部接地探针 | 鞋底 → 接触点、支撑面与法线 |
+| 脚部接地贴花 | 支撑平面上的脚印矩形与同心环 |
+| 接地调试箭头 | 脚底 → IK 目标、目标 → 支撑面 |
+| 接触法线 / 接触点 | 内核逐脚支撑法线与接触点 |
+
+这些是宿主侧绘制内容，不是命令行开关；由调试面板的“叠加显示”页控制（见
+[DebugUi.md](DebugUi.md)）。
 
 ## 场景
 

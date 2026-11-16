@@ -38,11 +38,14 @@
 #include <cstring>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 #include <AnimationLab/Lab/LabRecording.h>
 #include <AnimationLab/Lab/LabState.h>
+#include <AnimationLab/Lab/LabTuning.h>
+#include <AnimationLab/Visual/LabDebugUi.h>
 
 #include <AnimationLab/Lab/LabInternal.h>
 #include <AnimationLab/Lab/LabProbes.h>
@@ -97,7 +100,9 @@ namespace Cbl::Demo::AnimationLab
                                   const Anim::MotionQuery& InQuery,
                                   const Anim::MotionReport& InReport,
                                   const Anim::MotionDatabase& InDatabase,
-                                  const Anim::TrajectoryPredictionResult& InPrediction) noexcept
+                                  const Anim::TrajectoryPredictionResult& InPrediction,
+                                  bool InDrawCandidate,
+                                  bool InDrawQuery) noexcept
         {
             const Math::Vec3 origin{InQuery.Position.X, InQuery.Position.Y + 0.04F, InQuery.Position.Z};
             const glm::mat3 yawMatrix{glm::mat3_cast(glm::angleAxis(InQuery.Yaw, Math::Vec3{0.0F, 1.0F, 0.0F}))};
@@ -111,18 +116,26 @@ namespace Cbl::Demo::AnimationLab
             constexpr Math::Vec3 QueryColor{0.15F, 0.85F, 1.0F};
             constexpr Math::Vec3 ContactColor{1.0F, 0.24F, 0.18F};
             Math::Vec3 previous{origin};
-            if (const Anim::MotionFrame* frame{InDatabase.GetFrame(InReport.SelectedFrame)}; frame != nullptr)
+            if (InDrawCandidate)
             {
-                constexpr Math::Vec3 CandidateColor{1.0F, 0.72F, 0.12F};
-                previous = origin;
-                for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
+                if (const Anim::MotionFrame* frame{InDatabase.GetFrame(InReport.SelectedFrame)}; frame != nullptr)
                 {
-                    const Math::Vec3 point{toWorld(
-                        frame->Features[(sample * 2U) + 0U], frame->Features[(sample * 2U) + 1U], InQuery.Position.Y)};
-                    InOutDraw.AddArrow(previous, point, CandidateColor, 0.04F);
-                    InOutDraw.AddCross(point, 0.035F, CandidateColor);
-                    previous = point;
+                    constexpr Math::Vec3 CandidateColor{1.0F, 0.72F, 0.12F};
+                    previous = origin;
+                    for (std::uint32_t sample{0U}; sample < Anim::TrajectorySampleCount; ++sample)
+                    {
+                        const Math::Vec3 point{toWorld(frame->Features[(sample * 2U) + 0U],
+                                                       frame->Features[(sample * 2U) + 1U],
+                                                       InQuery.Position.Y)};
+                        InOutDraw.AddArrow(previous, point, CandidateColor, 0.04F);
+                        InOutDraw.AddCross(point, 0.035F, CandidateColor);
+                        previous = point;
+                    }
                 }
+            }
+            if (!InDrawQuery)
+            {
+                return;
             }
             // 先画候选、再画查询：候选轨迹（橙）与蓝色预测线重合时，蓝色必须在上层。
             previous = origin;
@@ -157,6 +170,398 @@ namespace Cbl::Demo::AnimationLab
                     firstContactDrawn = true;
                 }
                 previous = point;
+            }
+        }
+
+        /** 骨骼线按肢体分组着色：手臂青、腿琥珀、躯干灰；姿态是模型空间，必须乘角色变换。 */
+        void DrawSkeleton(Debug::DebugDraw& InOutDraw,
+                          const Anim::Pose& InPose,
+                          const Anim::Skeleton& InSkeleton,
+                          const Math::Mat4& InModel,
+                          bool InDrawMarkers) noexcept
+        {
+            if (!InPose.IsValid(InSkeleton.Joints.size()))
+            {
+                return;
+            }
+            constexpr Math::Vec3 ArmColor{0.30F, 0.78F, 0.74F};
+            constexpr Math::Vec3 LegColor{0.91F, 0.64F, 0.23F};
+            constexpr Math::Vec3 TorsoColor{0.66F, 0.72F, 0.78F};
+            for (std::size_t joint{0U}; joint < InSkeleton.Joints.size(); ++joint)
+            {
+                const std::int32_t parent{InSkeleton.Joints[joint].Parent};
+                if ((parent < 0) || (static_cast<std::size_t>(parent) >= InPose.Global.size()))
+                {
+                    continue;
+                }
+                const std::string_view name{InSkeleton.Joints[joint].Name};
+                const Math::Vec3 color{(name.starts_with("clavicle") || name.starts_with("upperarm") ||
+                                        name.starts_with("lowerarm") || name.starts_with("hand"))
+                                           ? ArmColor
+                                           : ((name.starts_with("thigh") || name.starts_with("calf") ||
+                                               name.starts_with("foot") || name.starts_with("ball"))
+                                                  ? LegColor
+                                                  : TorsoColor)};
+                const Anim::Vec3 from{InPose.Global[static_cast<std::size_t>(parent)].Translation};
+                const Anim::Vec3 to{InPose.Global[joint].Translation};
+                const Math::Vec3 fromWorld{InModel * Math::Vec4{from.X, from.Y, from.Z, 1.0F}};
+                const Math::Vec3 toWorld{InModel * Math::Vec4{to.X, to.Y, to.Z, 1.0F}};
+                InOutDraw.AddLine(fromWorld, toWorld, color);
+                if (InDrawMarkers)
+                {
+                    InOutDraw.AddCross(toWorld, 0.022F, color);
+                }
+            }
+        }
+
+        /** 胶囊体预览：与内核使用的半高/半径同口径；画完整圆柱 + 半球端盖线框。 */
+        void DrawCapsule(Debug::DebugDraw& InOutDraw, const LabApp& InApp, const LabMoveConfig& InConfig) noexcept
+        {
+            constexpr float Pi{3.14159265358979323846F};
+            constexpr std::uint32_t RingSegments{24U};
+            constexpr std::uint32_t MeridianCount{8U};
+            constexpr std::uint32_t CapSteps{6U};
+            const LabKernelState& kernel{InApp.Kernel};
+            const float radius{std::max(
+                kernel.Ready ? static_cast<float>(kernel.Settings.CapsuleRadiusMeters) : InConfig.RadiusMeters, 0.05F)};
+            const float halfHeight{kernel.Ready
+                                       ? std::max(0.0F, static_cast<float>(kernel.Settings.HeightMeters * 0.5) - radius)
+                                       : std::max(0.0F, (InConfig.HeightMeters * 0.5F) - radius)};
+            const float centerY{kernel.Ready
+                                    ? (InApp.Movement.Position.y - static_cast<float>(kernel.ModelOriginOffsetMeters))
+                                    : (InApp.Movement.Position.y + halfHeight + radius)};
+            const Math::Vec3 center{InApp.Movement.Position.x, centerY, InApp.Movement.Position.z};
+            constexpr Math::Vec3 CapsuleColor{0.35F, 0.82F, 0.86F};
+            constexpr Math::Vec3 CapColor{0.55F, 0.92F, 0.92F};
+
+            const auto ringPoint = [&center, radius](float InAngle, float InHeight) noexcept -> Math::Vec3
+            {
+                return Math::Vec3{center.x + (std::cos(InAngle) * radius),
+                                  center.y + InHeight,
+                                  center.z + (std::sin(InAngle) * radius)};
+            };
+            // 圆柱两端和腰部的水平环。
+            for (const float height : {halfHeight, 0.0F, -halfHeight})
+            {
+                Math::Vec3 previous{ringPoint(0.0F, height)};
+                for (std::uint32_t segment{1U}; segment <= RingSegments; ++segment)
+                {
+                    const float angle{(static_cast<float>(segment) / static_cast<float>(RingSegments)) * 2.0F * Pi};
+                    const Math::Vec3 point{ringPoint(angle, height)};
+                    InOutDraw.AddLine(previous, point, CapsuleColor);
+                    previous = point;
+                }
+            }
+            // 经线 + 上下半球弧：胶囊不是“三个圆环”，端盖必须画出来。
+            for (std::uint32_t meridian{0U}; meridian < MeridianCount; ++meridian)
+            {
+                const float angle{(static_cast<float>(meridian) / static_cast<float>(MeridianCount)) * 2.0F * Pi};
+                const Math::Vec3 bottomRing{ringPoint(angle, -halfHeight)};
+                const Math::Vec3 topRing{ringPoint(angle, halfHeight)};
+                InOutDraw.AddLine(bottomRing, topRing, CapsuleColor);
+                Math::Vec3 previousTop{topRing};
+                Math::Vec3 previousBottom{bottomRing};
+                for (std::uint32_t step{1U}; step <= CapSteps; ++step)
+                {
+                    const float phi{(static_cast<float>(step) / static_cast<float>(CapSteps)) * (Pi * 0.5F)};
+                    const float horizontal{radius * std::cos(phi)};
+                    const float vertical{radius * std::sin(phi)};
+                    const Math::Vec3 topPoint{center.x + (std::cos(angle) * horizontal),
+                                              center.y + halfHeight + vertical,
+                                              center.z + (std::sin(angle) * horizontal)};
+                    const Math::Vec3 bottomPoint{center.x + (std::cos(angle) * horizontal),
+                                                 center.y - halfHeight - vertical,
+                                                 center.z + (std::sin(angle) * horizontal)};
+                    InOutDraw.AddLine(previousTop, topPoint, CapColor);
+                    InOutDraw.AddLine(previousBottom, bottomPoint, CapColor);
+                    previousTop = topPoint;
+                    previousBottom = bottomPoint;
+                }
+            }
+            InOutDraw.AddLine(Math::Vec3{center.x, center.y - halfHeight, center.z},
+                              Math::Vec3{center.x, center.y + halfHeight, center.z},
+                              CapsuleColor);
+            InOutDraw.AddCross(Math::Vec3{center.x, center.y + halfHeight + radius, center.z}, 0.04F, CapColor);
+            InOutDraw.AddCross(Math::Vec3{center.x, center.y - halfHeight - radius, center.z}, 0.04F, CapColor);
+            InOutDraw.AddCross(center, 0.025F, CapsuleColor);
+        }
+
+        /** @return 该脚的脚印颜色；左脚青、右脚琥珀。 */
+        [[nodiscard]] Math::Vec3 FootDecalColor(bool InLeft, float InFade) noexcept
+        {
+            const Math::Vec3 base{InLeft ? Math::Vec3{0.30F, 0.86F, 0.55F} : Math::Vec3{0.95F, 0.66F, 0.22F}};
+            const float faded{std::clamp(InFade, 0.25F, 1.0F)};
+            return base * faded;
+        }
+
+        void PushFootDecal(LabFootDecalState& InOutState, const LabFootDecal& InDecal) noexcept
+        {
+            int index{0};
+            if (InOutState.Count < LabFootDecalState::Capacity)
+            {
+                index = (InOutState.Head + InOutState.Count) % LabFootDecalState::Capacity;
+                ++InOutState.Count;
+            }
+            else
+            {
+                index = InOutState.Head;
+                InOutState.Head = (InOutState.Head + 1) % LabFootDecalState::Capacity;
+            }
+            InOutState.Decals[static_cast<std::size_t>(index)] = InDecal;
+        }
+
+        /**
+         * @brief 在脚从离地变为贴地的边沿盖章；至少保留 10 个脚印。
+         *
+         * 脚印只读显示姿态与接触读数，不写内核；容量 32 的环形缓冲在正常步频下
+         * 留有 10 个以上的历史，超过 30 s 且还有 10 个以上时才丢弃最旧的一个。
+         */
+        void UpdateFootDecals(LabApp& InOutApp, float InDeltaSeconds) noexcept
+        {
+            LabFootDecalState& state{InOutApp.FootDecals};
+            const float delta{std::max(InDeltaSeconds, 0.0F)};
+            for (int index{0}; index < state.Count; ++index)
+            {
+                LabFootDecal& decal{
+                    state.Decals[static_cast<std::size_t>((state.Head + index) % LabFootDecalState::Capacity)]};
+                decal.AgeSeconds += delta;
+            }
+            while ((state.Count > 10) && (state.Decals[static_cast<std::size_t>(state.Head)].AgeSeconds > 30.0F))
+            {
+                state.Head = (state.Head + 1) % LabFootDecalState::Capacity;
+                --state.Count;
+            }
+
+            const LabKernelState& kernel{InOutApp.Kernel};
+            const FootGroundingDebug& ground{InOutApp.GroundingDebug};
+            const std::uint32_t footCount{std::min<std::uint32_t>(kernel.Ready ? kernel.FootCount : ground.FootCount,
+                                                                  static_cast<std::uint32_t>(Anim::MaxFeet))};
+            if (footCount == 0U)
+            {
+                state.WasTouching.fill(false);
+                state.WasStance.fill(false);
+                return;
+            }
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            const Anim::Skeleton& skeleton{database.SkeletonData};
+            const Anim::Pose& pose{InOutApp.DisplayPose};
+            const Math::Mat4 model{MakeModelTransform(InOutApp.Movement)};
+            for (std::uint32_t foot{0U}; foot < footCount; ++foot)
+            {
+                bool touching{false};
+                bool stance{false};
+                Anim::Vec3 surface{};
+                Anim::Vec3 normal{0.0F, 1.0F, 0.0F};
+                Anim::Vec3 sole{};
+                bool hasPlane{false};
+                if (kernel.Ready && (foot < kernel.FootCount))
+                {
+                    const LabFootContact& contact{kernel.Feet[foot]};
+                    touching = contact.Touching || contact.Supported;
+                    stance = contact.Stance;
+                    surface = contact.ContactWorld;
+                    normal = contact.NormalWorld;
+                    hasPlane = contact.Supported || contact.Touching;
+                }
+                if ((foot < ground.FootCount) && ground.HasSole[foot])
+                {
+                    touching = touching || (ground.Phase[foot] == FootGroundingPhase::Stance);
+                    stance = stance || (ground.Phase[foot] == FootGroundingPhase::Stance);
+                    surface = ground.SurfacePoint[foot];
+                    normal = ground.SurfaceNormal[foot];
+                    sole = ground.SoleWorld[foot];
+                    hasPlane = true;
+                }
+                else if (kernel.Ready && (foot < kernel.FootCount))
+                {
+                    sole = kernel.Feet[foot].ContactWorld;
+                }
+                const bool wasStance{state.WasStance[foot]};
+                state.WasTouching[foot] = touching;
+                state.WasStance[foot] = stance;
+                if (!stance || wasStance || !hasPlane ||
+                    (glm::length(Math::Vec3{normal.X, normal.Y, normal.Z}) < 1.0e-4F))
+                {
+                    continue;
+                }
+                Math::Vec3 planeNormal{Math::SafeNormalize(Math::Vec3{normal.X, normal.Y, normal.Z})};
+                const Math::Vec3 surfaceWorld{surface.X, surface.Y, surface.Z};
+                const Math::Vec3 soleWorld{sole.X, sole.Y, sole.Z};
+                Math::Vec3 position{soleWorld - (planeNormal * glm::dot(soleWorld - surfaceWorld, planeNormal)) +
+                                    (planeNormal * 0.006F)};
+                // 脚尖方向取显示姿态的趾/跟连线，投影到支撑平面；没有足骨时退回身体朝向。
+                Math::Vec3 forward{std::sin(InOutApp.Movement.Yaw), 0.0F, std::cos(InOutApp.Movement.Yaw)};
+                float halfLength{0.14F};
+                float halfWidth{0.055F};
+                if (pose.IsValid(skeleton.Joints.size()) && (foot < skeleton.Feet.size()))
+                {
+                    const Anim::FootDefinition& definition{skeleton.Feet[foot]};
+                    if ((definition.Toe >= 0) && (definition.Heel >= 0))
+                    {
+                        const Anim::Vec3 toeModel{pose.JointPosition(definition.Toe) + definition.SoleOffset};
+                        const Anim::Vec3 heelModel{pose.JointPosition(definition.Heel) + definition.SoleOffset};
+                        const Math::Vec3 toeWorld{model * Math::Vec4{toeModel.X, toeModel.Y, toeModel.Z, 1.0F}};
+                        const Math::Vec3 heelWorld{model * Math::Vec4{heelModel.X, heelModel.Y, heelModel.Z, 1.0F}};
+                        const Math::Vec3 rawForward{toeWorld - heelWorld};
+                        const Math::Vec3 projected{rawForward - (planeNormal * glm::dot(rawForward, planeNormal))};
+                        if (glm::length(projected) > 1.0e-4F)
+                        {
+                            forward = glm::normalize(projected);
+                        }
+                        const float length{std::clamp(glm::length(rawForward), 0.16F, 0.34F)};
+                        halfLength = std::max(0.10F, length * 0.55F);
+                        halfWidth = std::clamp(length * 0.21F, 0.040F, 0.085F);
+                    }
+                }
+                forward -= planeNormal * glm::dot(forward, planeNormal);
+                if (glm::length(forward) < 1.0e-4F)
+                {
+                    forward = Math::Vec3{0.0F, 0.0F, 1.0F};
+                }
+                forward = glm::normalize(forward);
+                LabFootDecal decal{};
+                decal.Position = position;
+                decal.Normal = planeNormal;
+                decal.Forward = forward;
+                decal.HalfLength = halfLength;
+                decal.HalfWidth = halfWidth;
+                decal.AgeSeconds = 0.0F;
+                decal.LeftFoot = foot == 0U;
+                PushFootDecal(state, decal);
+            }
+        }
+
+        /** 脚部接地贴花：在支撑平面上画脚印轮廓、脚跟环与中心十字。 */
+        void DrawFootDecals(Debug::DebugDraw& InOutDraw, const LabApp& InApp) noexcept
+        {
+            const LabFootDecalState& state{InApp.FootDecals};
+            constexpr float Pi{3.14159265358979323846F};
+            constexpr std::uint32_t RingSegments{18U};
+            for (int index{0}; index < state.Count; ++index)
+            {
+                const LabFootDecal& decal{
+                    state.Decals[static_cast<std::size_t>((state.Head + index) % LabFootDecalState::Capacity)]};
+                const float fade{std::clamp(1.0F - (decal.AgeSeconds / 30.0F), 0.28F, 1.0F)};
+                const Math::Vec3 color{FootDecalColor(decal.LeftFoot, fade)};
+                const Math::Vec3 right{Math::SafeNormalize(glm::cross(decal.Normal, decal.Forward))};
+                const auto local = [&decal, &right](float InSide, float InAlong) noexcept -> Math::Vec3
+                {
+                    return decal.Position + (right * (InSide * decal.HalfWidth)) +
+                           (decal.Forward * (InAlong * decal.HalfLength));
+                };
+                // 鞋底轮廓：趾部宽、跟部窄，避免看起来像一块矩形贴片。
+                constexpr std::array<std::array<float, 2>, 10> outline{{
+                    {-0.72F, -1.00F},
+                    {-1.00F, -0.55F},
+                    {-0.92F, 0.35F},
+                    {-0.58F, 0.86F},
+                    {-0.24F, 1.00F},
+                    {0.24F, 1.00F},
+                    {0.58F, 0.86F},
+                    {0.92F, 0.35F},
+                    {1.00F, -0.55F},
+                    {0.72F, -1.00F},
+                }};
+                for (std::size_t point{0U}; point < outline.size(); ++point)
+                {
+                    const std::array<float, 2>& next{outline[(point + 1U) % outline.size()]};
+                    InOutDraw.AddLine(local(outline[point][0], outline[point][1]), local(next[0], next[1]), color);
+                }
+                // 脚跟的同心环让前后脚印在重叠时仍分得清。
+                Math::Vec3 previous{local(0.0F, -0.52F) + (right * (decal.HalfWidth * 0.55F))};
+                for (std::uint32_t segment{1U}; segment <= RingSegments; ++segment)
+                {
+                    const float angle{(static_cast<float>(segment) / static_cast<float>(RingSegments)) * 2.0F * Pi};
+                    const Math::Vec3 point{local(0.0F, -0.52F) + (right * (std::cos(angle) * decal.HalfWidth * 0.55F)) +
+                                           (decal.Forward * (std::sin(angle) * decal.HalfWidth * 0.45F))};
+                    InOutDraw.AddLine(previous, point, color);
+                    previous = point;
+                }
+                InOutDraw.AddCross(decal.Position, 0.030F, color);
+            }
+        }
+
+        /** 脚部接地探针：鞋底 → 接触点、支撑面与法线。 */
+        void DrawFootProbes(Debug::DebugDraw& InOutDraw, const LabApp& InApp) noexcept
+        {
+            const FootGroundingDebug& ground{InApp.GroundingDebug};
+            const LabKernelState& kernel{InApp.Kernel};
+            for (std::uint32_t foot{0U}; (foot < ground.FootCount) && (foot < Anim::MaxFeet); ++foot)
+            {
+                const Anim::Vec3 sole{ground.SoleWorld[foot]};
+                const Math::Vec3 soleWorld{sole.X, sole.Y, sole.Z};
+                const Anim::Vec3 target{(kernel.Ready && (foot < kernel.FootCount)) ? kernel.Feet[foot].ContactWorld
+                                                                                    : ground.TargetWorld[foot]};
+                const Math::Vec3 targetWorld{target.X, target.Y, target.Z};
+                constexpr Math::Vec3 ProbeColor{0.95F, 0.42F, 0.30F};
+                InOutDraw.AddLine(soleWorld, targetWorld, ProbeColor);
+                InOutDraw.AddCross(soleWorld, 0.025F, ProbeColor);
+                InOutDraw.AddCross(targetWorld, 0.035F, ProbeColor);
+                if (ground.HasSole[foot])
+                {
+                    const Anim::Vec3 surface{ground.SurfacePoint[foot]};
+                    const Anim::Vec3 normal{ground.SurfaceNormal[foot]};
+                    const Math::Vec3 surfaceWorld{surface.X, surface.Y, surface.Z};
+                    constexpr Math::Vec3 SurfaceColor{0.35F, 0.75F, 1.0F};
+                    InOutDraw.AddLine(targetWorld, surfaceWorld, SurfaceColor);
+                    InOutDraw.AddArrow(surfaceWorld,
+                                       surfaceWorld + Math::Vec3{normal.X, normal.Y, normal.Z} * 0.18F,
+                                       SurfaceColor,
+                                       0.03F);
+                }
+            }
+        }
+
+        /** 内核支撑法线：逐脚接触点的真实法线。 */
+        void DrawSupportNormals(Debug::DebugDraw& InOutDraw, const LabApp& InApp) noexcept
+        {
+            const LabKernelState& kernel{InApp.Kernel};
+            if (!kernel.Ready)
+            {
+                return;
+            }
+            constexpr Math::Vec3 NormalColor{0.30F, 0.86F, 0.96F};
+            for (std::uint32_t foot{0U}; (foot < kernel.FootCount) && (foot < Anim::MaxFeet); ++foot)
+            {
+                const LabFootContact& contact{kernel.Feet[foot]};
+                if (!contact.Supported && !contact.Touching)
+                {
+                    continue;
+                }
+                const Math::Vec3 point{contact.ContactWorld.X, contact.ContactWorld.Y, contact.ContactWorld.Z};
+                const Math::Vec3 normal{contact.NormalWorld.X, contact.NormalWorld.Y, contact.NormalWorld.Z};
+                InOutDraw.AddArrow(point, point + (Math::SafeNormalize(normal) * 0.22F), NormalColor, 0.03F);
+            }
+        }
+
+        /** 接触点：内核支撑点与接地层的面点各画一个十字。 */
+        void DrawContactPoints(Debug::DebugDraw& InOutDraw, const LabApp& InApp) noexcept
+        {
+            constexpr Math::Vec3 KernelColor{1.0F, 0.55F, 0.20F};
+            constexpr Math::Vec3 SurfaceColor{0.35F, 0.75F, 1.0F};
+            const LabKernelState& kernel{InApp.Kernel};
+            if (kernel.Ready)
+            {
+                for (std::uint32_t foot{0U}; (foot < kernel.FootCount) && (foot < Anim::MaxFeet); ++foot)
+                {
+                    const LabFootContact& contact{kernel.Feet[foot]};
+                    if (contact.Supported)
+                    {
+                        InOutDraw.AddCross(
+                            Math::Vec3{contact.ContactWorld.X, contact.ContactWorld.Y, contact.ContactWorld.Z},
+                            0.035F,
+                            KernelColor);
+                    }
+                }
+            }
+            const FootGroundingDebug& ground{InApp.GroundingDebug};
+            for (std::uint32_t foot{0U}; (foot < ground.FootCount) && (foot < Anim::MaxFeet); ++foot)
+            {
+                if (ground.HasSole[foot])
+                {
+                    const Anim::Vec3 point{ground.SurfacePoint[foot]};
+                    InOutDraw.AddCross(Math::Vec3{point.X, point.Y, point.Z}, 0.045F, SurfaceColor);
+                }
             }
         }
 
@@ -219,6 +624,10 @@ namespace Cbl::Demo::AnimationLab
                 "  --cam-pitch RAD (orbit eye elevation; default 0.28)\n"
                 "  --cam-distance M (orbit distance; default 5.5)\n"
                 "  --no-trajectory\n"
+                "  --debug-ui / --no-debug-ui (show the ImGui tuning / profiling / physics panel)\n"
+                "  --debug-page options|animation|performance|physics (initial panel page)\n"
+                "  --debug-language zh|en (initial panel language)\n"
+                "  --debug-collapsed (start with the panel collapsed)\n"
                 "  --no-foot-grounding\n"
                 "  --no-foot-body-follow (A/B: root absorbs capsule step jumps only; no foot-driven body descent)\n"
                 "  --contact / --no-contact (contact-driven kernel displacement; fused default on)\n"
@@ -760,6 +1169,69 @@ namespace Cbl::Demo::AnimationLab
                     OutOptions.DrawTrajectory = false;
                     continue;
                 }
+                if (std::strcmp(argument, "--no-debug-ui") == 0)
+                {
+                    OutOptions.DebugUi = false;
+                    OutOptions.DebugUiExplicit = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--debug-ui") == 0)
+                {
+                    OutOptions.DebugUi = true;
+                    OutOptions.DebugUiExplicit = true;
+                    continue;
+                }
+                if ((std::strcmp(argument, "--debug-page") == 0) && ((index + 1) < argc))
+                {
+                    const char* page = argv[++index];
+                    if (std::strcmp(page, "options") == 0)
+                    {
+                        OutOptions.DebugPageIndex = 0;
+                    }
+                    else if (std::strcmp(page, "animation") == 0)
+                    {
+                        OutOptions.DebugPageIndex = 1;
+                    }
+                    else if ((std::strcmp(page, "performance") == 0) || (std::strcmp(page, "perf") == 0))
+                    {
+                        OutOptions.DebugPageIndex = 2;
+                    }
+                    else if (std::strcmp(page, "physics") == 0)
+                    {
+                        OutOptions.DebugPageIndex = 3;
+                    }
+                    else
+                    {
+                        std::fprintf(stderr, "unknown debug page: %s\n", page);
+                        return false;
+                    }
+                    OutOptions.DebugPageExplicit = true;
+                    continue;
+                }
+                if ((std::strcmp(argument, "--debug-language") == 0) && ((index + 1) < argc))
+                {
+                    const char* language = argv[++index];
+                    if (std::strcmp(language, "zh") == 0)
+                    {
+                        OutOptions.DebugLanguageEnglish = false;
+                    }
+                    else if (std::strcmp(language, "en") == 0)
+                    {
+                        OutOptions.DebugLanguageEnglish = true;
+                    }
+                    else
+                    {
+                        std::fprintf(stderr, "unknown debug language: %s\n", language);
+                        return false;
+                    }
+                    OutOptions.DebugLanguageExplicit = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--debug-collapsed") == 0)
+                {
+                    OutOptions.DebugUiCollapsed = true;
+                    continue;
+                }
                 if ((std::strcmp(argument, "--seed") == 0) && ((index + 1) < argc))
                 {
                     OutOptions.Seed = static_cast<std::uint32_t>(std::max(1, std::atoi(argv[++index])));
@@ -1143,6 +1615,11 @@ namespace Cbl::Demo
             PrintUsage();
             return 2;
         }
+        if (!options.DebugUiExplicit)
+        {
+            // 截图默认不盖面板（文档截图保持干净）；交互运行默认可见，F1 可隐藏。
+            options.DebugUi = (options.ScreenshotPath == nullptr) && !options.Hidden;
+        }
         // --mode animation 是 Demo 的纯动画子集：不启动内核角色。显式 --contact 仍可覆盖，
         // 用于在同一入口下对比融合档。
         if (InAnimationSubset && !options.ContactExplicit)
@@ -1283,6 +1760,10 @@ namespace Cbl::Demo
         settings.ContactLocomotion = options.ContactLocomotion;
         settings.ContactGating = options.ContactGating;
         settings.MaterialFriction = options.MaterialFriction;
+        settings.GroundFollow = options.GroundFollow;
+        settings.SupportImpulse = options.SupportImpulse;
+        settings.PerFootSurfaceVelocity = options.PerFootSurfaceVelocity;
+        settings.TraceContact = options.TraceContact;
         settings.SlipGovernor = options.SlipGovernor;
         settings.FootLock = options.FootLock;
         settings.SecondaryFootLock = options.SecondaryFootLock;
@@ -1304,6 +1785,8 @@ namespace Cbl::Demo
         {
             return 1;
         }
+        // 逐片段调参表在数据库就绪后建一次；之后只 resize 不重建数据库。
+        ResetLabClipTuning(app);
         if (options.RecordSelfTest)
         {
             return RunRecordSelfTest(app) ? 0 : 3;
@@ -1319,6 +1802,12 @@ namespace Cbl::Demo
                 return binding.Run(app, options) ? 0 : binding.FailureCode;
             }
         }
+
+        // 视觉路径默认开启逐 tick 分段采样；探针/headless 不付这份开销。启动快照用于
+        // 面板的“恢复默认”：命令行给出的 --mode animation / --no-foot-grounding 等仍被尊重。
+        app.Settings.ProfileTick = true;
+        app.StartupSettings = app.Settings;
+        app.StartupKernelSettings = app.Kernel.Settings;
 
         const bool continuousEnabled{ConfigureContinuousLocomotion(app, options.Continuous)};
         if (!continuousEnabled && options.Continuous)
@@ -1354,6 +1843,30 @@ namespace Cbl::Demo
             return 1;
         }
 
+        LabDebugUiState debugUi{};
+        debugUi.Visible = options.DebugUi;
+        debugUi.Expanded = !options.DebugUiCollapsed;
+        debugUi.ExpandRequested = options.DebugUiCollapsed;
+        if (options.DebugLanguageExplicit)
+        {
+            debugUi.Language = options.DebugLanguageEnglish ? LabDebugLanguage::English : LabDebugLanguage::Chinese;
+        }
+        if (options.DebugPageExplicit)
+        {
+            debugUi.Page = static_cast<LabDebugPage>(std::clamp<std::int32_t>(options.DebugPageIndex, 0, 3));
+            debugUi.PageRequested = true;
+        }
+        debugUi.SelectedClip = static_cast<std::int32_t>(app.MotionReport.SelectedClip);
+        debugUi.Layers.MotionTrajectory = options.DrawTrajectory;
+        debugUi.Layers.CandidateTrajectory = options.DrawTrajectory;
+        debugUi.Layers.FootGrounding = options.DrawFootGrounding;
+        debugUi.DefaultLayers = debugUi.Layers;
+        if (!InitializeLabDebugUi(window))
+        {
+            std::fprintf(stderr, "debug ui initialization failed; continuing without the panel\n");
+            debugUi.Visible = false;
+        }
+
         // 视觉回放：把录制里的按键与相机逐 tick 喂给同一条渲染路径，截图/录像能直接
         // 复现报告里的那一帧。
         if (options.ReplayVisual)
@@ -1369,11 +1882,19 @@ namespace Cbl::Demo
 
         // 切到相对鼠标模式时，部分窗口后端会补发一次带大 xrel 的 warp motion；
         // 若不丢弃，启动瞬间会把相机/角色直接拧出 90°，随后再走 Walk，看起来就是踉跄。
+        // 面板可见时必须用绝对鼠标，否则 ImGui 收不到可点击的位置。
         std::uint64_t mouseIgnoreUntilMs{SDL_GetTicks() + 150U};
-        if (!options.Hidden)
+        bool relativeMouseMode{!debugUi.Visible};
+        const auto setRelativeMouseMode = [&](bool InRelative) noexcept
         {
-            (void)SDL_SetWindowRelativeMouseMode(window.GetHandle(), true);
-        }
+            relativeMouseMode = InRelative;
+            if (!options.Hidden)
+            {
+                (void)SDL_SetWindowRelativeMouseMode(window.GetHandle(), InRelative);
+                mouseIgnoreUntilMs = SDL_GetTicks() + 150U;
+            }
+        };
+        setRelativeMouseMode(relativeMouseMode);
 
         Scene::Camera camera{};
         Scene::CameraFollowState cameraFollow{};
@@ -1386,7 +1907,7 @@ namespace Cbl::Demo
         const Math::Vec3 initialView{camera.GetForwardDirection()};
         app.Movement.Yaw = std::atan2(initialView.x, initialView.z);
 
-        const LabMoveConfig moveConfig{MakeMoveConfig(app)};
+        LabMoveConfig moveConfig{MakeMoveConfig(app)};
 
         // 输入录制从启动第一帧开始；F9 落盘并把路径放进剪贴板，--replay 可逐帧复现。
         LabRecorder recorder{};
@@ -1458,6 +1979,22 @@ namespace Cbl::Demo
                     "F9 only flushes and copies the CSV path\n");
         (void)std::fflush(stdout);
 
+        // F4 与面板页脚的“恢复默认”共用同一份语义：回到启动快照（尊重命令行开关），
+        // 清空调参与历史；语言、页签与面板可见性不属于数据，保持不变。
+        const auto resetDebugDefaults = [&]() -> void
+        {
+            ResetLabDebugState(app);
+            ResetLabDebugUiLayers(debugUi);
+            debugUi.History.Clear();
+            debugUi.LastSampleTick = 0xFFFFFFFFU;
+            debugUi.FollowCurrentClip = true;
+            debugUi.ClipFilter.fill('\0');
+            debugUi.SelectedClip =
+                app.MotionMatchingReady ? static_cast<std::int32_t>(app.MotionReport.SelectedClip) : 0;
+            debugUi.SettingsDirty = true;
+            NotifyLabDebugUi(debugUi, "已恢复启动默认", "Startup defaults restored");
+        };
+
         // 视觉回放的游标与按键缓冲。
         std::size_t replayTick{0U};
         std::array<bool, SDL_SCANCODE_COUNT> replayKeys{};
@@ -1509,22 +2046,88 @@ namespace Cbl::Demo
             SDL_Event event{};
             while (SDL_PollEvent(&event))
             {
+                (void)ProcessLabDebugUiEvent(event);
                 if (event.type == SDL_EVENT_QUIT)
                 {
                     running = false;
                 }
-                else if ((event.type == SDL_EVENT_KEY_DOWN) && (event.key.repeat == 0) &&
-                         (event.key.key == SDLK_ESCAPE))
+                else if ((event.type == SDL_EVENT_KEY_DOWN) && (event.key.repeat == 0))
                 {
-                    running = false;
-                }
-                else if ((event.type == SDL_EVENT_KEY_DOWN) && (event.key.repeat == 0) && (event.key.key == SDLK_F9))
-                {
-                    saveRecording();
+                    const bool controlHeld{(SDL_GetModState() & SDL_KMOD_CTRL) != 0};
+                    switch (event.key.key)
+                    {
+                        case SDLK_F1:
+                            debugUi.Visible = !debugUi.Visible;
+                            if (debugUi.Visible)
+                            {
+                                debugUi.Expanded = true;
+                                debugUi.ExpandRequested = true;
+                            }
+                            break;
+                        case SDLK_F2:
+                            if (debugUi.Visible)
+                            {
+                                debugUi.Expanded = !debugUi.Expanded;
+                                debugUi.ExpandRequested = true;
+                            }
+                            break;
+                        case SDLK_F3:
+                            debugUi.Language = (debugUi.Language == LabDebugLanguage::Chinese)
+                                                   ? LabDebugLanguage::English
+                                                   : LabDebugLanguage::Chinese;
+                            break;
+                        case SDLK_F4:
+                            resetDebugDefaults();
+                            break;
+                        case SDLK_F5:
+                        {
+                            const bool nextPhysical{!IsLabKernelActive(app)};
+                            const bool applied{SetLabContactLocomotion(app, nextPhysical)};
+                            if (nextPhysical && !applied)
+                            {
+                                NotifyLabDebugUi(debugUi, "内核装配失败", "kernel initialization failed");
+                            }
+                            debugUi.SettingsDirty = true;
+                            break;
+                        }
+                        case SDLK_F6:
+                            debugUi.Layers.Skeleton = !debugUi.Layers.Skeleton;
+                            break;
+                        case SDLK_F7:
+                            debugUi.Layers.MotionTrajectory = !debugUi.Layers.MotionTrajectory;
+                            break;
+                        case SDLK_F8:
+                            debugUi.Layers.Capsule = !debugUi.Layers.Capsule;
+                            break;
+                        case SDLK_F9:
+                            saveRecording();
+                            break;
+                        case SDLK_ESCAPE:
+                            // Esc 只收起面板：验收要求它绝不直接退出。输入框获得焦点时
+                            // 先让 ImGui 处理 Esc，不折叠面板。
+                            if (!LabDebugUiWantsKeyboard() && debugUi.Visible)
+                            {
+                                debugUi.Expanded = false;
+                                debugUi.ExpandRequested = true;
+                            }
+                            break;
+                        case SDLK_Q:
+                            if (controlHeld)
+                            {
+                                running = false;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
                 }
                 else if (event.type == SDL_EVENT_MOUSE_MOTION)
                 {
-                    if (SDL_GetTicks() >= mouseIgnoreUntilMs)
+                    const SDL_MouseButtonFlags buttons{SDL_GetMouseState(nullptr, nullptr)};
+                    const bool dragOrbit{
+                        !LabDebugUiWantsMouse() &&
+                        (relativeMouseMode || ((buttons & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0U))};
+                    if (dragOrbit && (SDL_GetTicks() >= mouseIgnoreUntilMs))
                     {
                         camera.Orbit(static_cast<float>(event.motion.xrel) * 0.006F,
                                      static_cast<float>(event.motion.yrel) * 0.006F);
@@ -1532,15 +2135,14 @@ namespace Cbl::Demo
                 }
                 else if (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED)
                 {
-                    if (!options.Hidden)
-                    {
-                        (void)SDL_SetWindowRelativeMouseMode(window.GetHandle(), true);
-                        mouseIgnoreUntilMs = SDL_GetTicks() + 150U;
-                    }
+                    setRelativeMouseMode(!debugUi.Visible);
                 }
                 else if (event.type == SDL_EVENT_MOUSE_WHEEL)
                 {
-                    camera.Zoom(1.0F + (event.wheel.y * 0.10F));
+                    if (!LabDebugUiWantsMouse())
+                    {
+                        camera.Zoom(1.0F + (event.wheel.y * 0.10F));
+                    }
                 }
                 else if (event.type == SDL_EVENT_GAMEPAD_ADDED)
                 {
@@ -1557,6 +2159,18 @@ namespace Cbl::Demo
                         gamepad = nullptr;
                     }
                 }
+            }
+
+            // 面板可见性变化后同步鼠标模式：显示面板必须用绝对鼠标，隐藏后回到相对模式。
+            if (!options.Hidden && (relativeMouseMode != !debugUi.Visible))
+            {
+                setRelativeMouseMode(!debugUi.Visible);
+            }
+            if (debugUi.SettingsDirty)
+            {
+                moveConfig = MakeMoveConfig(app);
+                (void)ConfigureContinuousLocomotion(app, continuousEnabled, false);
+                debugUi.SettingsDirty = false;
             }
 
             const std::uint64_t now{SDL_GetPerformanceCounter()};
@@ -1615,7 +2229,9 @@ namespace Cbl::Demo
             {
                 app.Movement.AnalogInput = analogInput;
             }
-            const bool* keys{
+            const bool automation{options.AutoMoveTurn || options.AutoTurn || options.AutoSpin || options.AutoSprint ||
+                                  options.AutoWalk || options.AutoStrafe};
+            const bool* rawKeys{
                 options.AutoMoveTurn
                     ? autoMoveTurnKeys.data()
                     : (options.AutoTurn
@@ -1625,6 +2241,22 @@ namespace Cbl::Demo
                                                                      : ((options.AutoWalk || options.AutoStrafe)
                                                                             ? autoWalkKeys.data()
                                                                             : SDL_GetKeyboardState(nullptr)))))};
+            std::array<bool, SDL_SCANCODE_COUNT> keyBuffer{};
+            if (rawKeys != nullptr)
+            {
+                std::copy(rawKeys, rawKeys + SDL_SCANCODE_COUNT, keyBuffer.begin());
+            }
+            // 面板里的输入框/滑条获得焦点时，WASD 不能再驱动角色；自动化演示不受影响。
+            if (!automation && LabDebugUiWantsKeyboard())
+            {
+                keyBuffer[SDL_SCANCODE_W] = false;
+                keyBuffer[SDL_SCANCODE_A] = false;
+                keyBuffer[SDL_SCANCODE_S] = false;
+                keyBuffer[SDL_SCANCODE_D] = false;
+                keyBuffer[SDL_SCANCODE_LSHIFT] = false;
+                keyBuffer[SDL_SCANCODE_RSHIFT] = false;
+            }
+            const bool* keys{keyBuffer.data()};
             if (options.AutoStrafe)
             {
                 // "来回横着走"：每 240 tick（≈4 s）在 A 与 D 之间换向——换向太快（0.67 s）时
@@ -1716,6 +2348,7 @@ namespace Cbl::Demo
                     accumulator = 0.0F;
                 }
             }
+            UpdateFootDecals(app, wallDelta);
             const Math::Mat4 model{MakeModelTransform(app.Movement)};
             char windowTitle[256]{};
             if (!savedRecordingPath.empty() && (SDL_GetTicks() < savedRecordingUntilMs))
@@ -1800,19 +2433,67 @@ namespace Cbl::Demo
             }
             app.TrajectoryDraw.BeginFrame();
             app.TrajectoryDraw.SetDepthTestEnabled(false);
-            if (options.DrawFootGrounding && app.MotionMatchingReady)
+            // 叠加层是面板的唯一权威：命令行只负责启动时的初值，之后 F6–F8 与复选框
+            // 独立开关，不会出现“选项是开着的但画不出来”。
+            const bool drawQueryCurve{debugUi.Layers.MotionTrajectory};
+            const bool drawCandidateCurve{debugUi.Layers.CandidateTrajectory};
+            if (debugUi.Layers.FootGrounding && app.MotionMatchingReady)
             {
                 DrawFootGrounding(app.TrajectoryDraw, app.GroundingDebug);
             }
-            if (options.DrawTrajectory && app.MotionMatchingReady)
+            if ((drawQueryCurve || drawCandidateCurve) && app.MotionMatchingReady)
             {
                 DrawMotionTrajectory(app.TrajectoryDraw,
                                      app.MotionQuery,
                                      app.MotionReport,
                                      app.MotionRuntime.GetDatabase(),
-                                     app.LastPrediction);
+                                     app.LastPrediction,
+                                     drawCandidateCurve,
+                                     drawQueryCurve);
+            }
+            if (app.MotionMatchingReady)
+            {
+                if (debugUi.Layers.Skeleton)
+                {
+                    DrawSkeleton(app.TrajectoryDraw,
+                                 app.DisplayPose,
+                                 app.MotionRuntime.GetDatabase().SkeletonData,
+                                 model,
+                                 debugUi.Layers.JointMarkers);
+                }
+            }
+            if (debugUi.Layers.Capsule)
+            {
+                DrawCapsule(app.TrajectoryDraw, app, moveConfig);
+            }
+            if (debugUi.Layers.FootDecals)
+            {
+                DrawFootDecals(app.TrajectoryDraw, app);
+            }
+            if (debugUi.Layers.FootProbes)
+            {
+                DrawFootProbes(app.TrajectoryDraw, app);
+            }
+            if (debugUi.Layers.SupportNormals)
+            {
+                DrawSupportNormals(app.TrajectoryDraw, app);
+            }
+            if (debugUi.Layers.ContactPoints)
+            {
+                DrawContactPoints(app.TrajectoryDraw, app);
+            }
+            if (debugUi.Layers.BodyAxes)
+            {
+                app.TrajectoryDraw.AddAxes(MakeModelTransform(app.Movement), 0.80F);
             }
             app.TrajectoryDraw.Submit(viewProjection);
+
+            if (LabDebugUiIsInitialized())
+            {
+                BeginLabDebugUiFrame();
+                DrawLabDebugUi(debugUi, app, moveConfig, wallDelta);
+                EndLabDebugUiFrame();
+            }
 
             ++renderedFrames;
             const bool finish{(options.FrameLimit > 0) && (renderedFrames >= options.FrameLimit)};
@@ -1866,6 +2547,7 @@ namespace Cbl::Demo
                     static_cast<double>(app.Movement.Position.x),
                     static_cast<double>(app.Movement.Position.y),
                     static_cast<double>(app.Movement.Position.z));
+        ShutdownLabDebugUi();
         return 0;
     }
 }  // namespace Cbl::Demo

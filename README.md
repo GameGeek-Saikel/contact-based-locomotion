@@ -147,6 +147,12 @@ Build\run-demo.bat -Check            # probes + screenshot, no window
 
 Scripted use: `Build\cbl.bat -Task run -Mode animation`.
 
+Interactive runs open a Dear ImGui debug panel by default (F1 hides it): overlay toggles,
+per-clip / per-leg kernel drive tuning in physical units (N, s, deg, μ, slip limit), performance
+charts, and a physics / foot-slip analysis page. The panel scales with the window; only clips
+wired into the locomotion graph are listed (Jump/Land/Roll/Swim/Crouch are excluded). `Esc` only collapses the panel; `Ctrl+Q` quits. See
+[DebugUi.md](Docs/Implementation/DebugUi.md).
+
 ## Integration
 
 | Consumer | Entry point |
@@ -198,7 +204,7 @@ Full documentation index: [Docs/README.md](Docs/README.md).
 ## Testing
 
 ~~~cmd
-Build\cbl.bat -Task test            # 63 CTest entries
+Build\cbl.bat -Task test            # 64 CTest entries
 Build\cbl.bat -Task gate            # clang-cl strict warnings
 Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 baseline
 ~~~

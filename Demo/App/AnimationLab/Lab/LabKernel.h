@@ -83,8 +83,14 @@ namespace Cbl::Demo::AnimationLab
         double PatternFriction{1.0};
         /** 主动通道的功率预算系数：P = m · a · v。 */
         double PowerPerKilogram{24.0};
-        /** 滑移比门限：超过它开始降低目标速度。 */
+        /** 全局调速器门限：平均滑移比超过它开始降低目标速度（实验项）。 */
         float SlipRatioLimit{0.05F};
+        /**
+         * @brief 逐腿滑移速度参考门限，单位 m/s。
+         *
+         * 只用于面板着色与逐腿覆盖的默认起点；不是 §13.6 的累计距离门限。
+         */
+        float PerLegSlipSpeedLimitMps{0.30F};
         /** 防滑调速器的回落速率（每秒恢复的比例）。 */
         float SlipGovernorRecoveryPerSecond{0.35F};
         /** 单脚锚点漂移超过它视为换步/传送，重设锚点，不计入滑移。 */
@@ -189,8 +195,16 @@ namespace Cbl::Demo::AnimationLab
         float SlipSpeedMps{0.0F};
         /** 漂移速度 ÷ 身体水平速度；0 表示完全锁死。 */
         float SlipRatio{0.0F};
-        /** 本 tick 该腿的净推进力（N），各腿之和就是身体推进力。 */
+        /** 本 tick 是否真的算出了滑移样本（而非换步/建锚帧的占位 0）。 */
+        bool SlipSampleValid{false};
+        /** 本 tick 该腿请求的推进力（N），已含逐腿覆盖与前摇，尚未受摩擦锥封顶。 */
+        float RequestedForceNewtons{0.0F};
+        /** 本 tick 该腿实际净推进力（N），各腿之和就是身体推进力。 */
         float BodyForceNewtons{0.0F};
+        /** 本 tick 该腿的蓄力系数 [0, 1]；逐腿前摇覆盖时用于诊断。 */
+        float ForceCharge{1.0F};
+        /** 本 tick 该腿生效的滑移速度门限，单位 m/s。 */
+        float SlipSpeedLimitMps{0.30F};
     };
 
     /** 融合位移层的全部运行期状态；值语义，可整块快照。 */
@@ -264,6 +278,14 @@ namespace Cbl::Demo::AnimationLab
 
         /** 逐脚接地读数（Demo 世界系）。 */
         std::array<LabFootContact, Anim::MaxFeet> Feet{};
+        /**
+         * @brief 逐脚“后摇”剩余时间，单位 s。
+         *
+         * 只在逐腿调参的 @c LabLegTuning::FollowThroughSeconds > 0 时累计：脚离开支撑相后仍保持
+         * 几何接触的这段时间里，推进请求按剩余时间线性收敛到 0，而不是当帧断力。
+         * 默认 0，行为和 authored 完全相同。
+         */
+        std::array<float, Anim::MaxFeet> FollowThroughRemaining{};
         std::uint32_t FootCount{0U};
         std::uint32_t SupportedFootCount{0U};
         /** 处于步态支撑相（接触 + Support 帧标注）的脚数；推进门控只认它。 */
@@ -328,6 +350,10 @@ namespace Cbl::Demo::AnimationLab
         float MaxSlipRatio{0.0F};
         /** 本帧平均滑移比（支撑脚中）。 */
         float MeanSlipRatio{0.0F};
+        /** 本帧逐腿滑移速度门限平均，单位 m/s（面板用；全局调速器仍读 @c Settings.SlipRatioLimit）。 */
+        float SlipSpeedLimitEffectiveMps{0.30F};
+        /** 本帧生效的腿部制动系数（逐腿覆盖的载荷加权平均）。 */
+        float BrakeCoefficientEffective{0.70F};
         /** 本帧支撑脚的最大漂移，单位 m。 */
         float MaxDriftMeters{0.0F};
         /** 累计的种植脚漂移距离与身体水平位移，单位 m（规范 §13.6 的累计比值口）。 */
@@ -387,6 +413,8 @@ namespace Cbl::Demo::AnimationLab
         float LastSpeedMps{0.0F};
         /** 上一次内核步耗时，单位 µs（A-1 诊断）。 */
         double LastStepMicroseconds{0.0};
+        /** 上一次内核位移层调用的总耗时（含力拆分与同步），单位 µs；性能面板用。 */
+        double LastMovementMicroseconds{0.0};
     };
 
     /**

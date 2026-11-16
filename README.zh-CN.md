@@ -149,6 +149,11 @@ Build\run-demo.bat -Check            # 探针 + 截图，不开窗口
 
 脚本化调用：`Build\cbl.bat -Task run -Mode animation`。
 
+交互运行默认打开 Dear ImGui 调试面板（F1 隐藏）：叠加层开关、逐片段逐腿的内核发力调参
+（N / s / deg / μ / 滑移门限）、性能折线图与物理/脚部滑移解析。面板随窗口缩放；片段列表
+只含运动图实际接入的片段（Jump/Land/Roll/Swim/Crouch 不出现）。`Esc` 只收起面板，`Ctrl+Q` 退出；
+见 [DebugUi.md](Docs/Implementation/DebugUi.md)。
+
 ## 接入
 
 | 消费者 | 入口 |
@@ -200,7 +205,7 @@ Build\run-demo.bat -Check            # 探针 + 截图，不开窗口
 ## 测试
 
 ~~~cmd
-Build\cbl.bat -Task test            # 63 项
+Build\cbl.bat -Task test            # 64 项
 Build\cbl.bat -Task gate            # clang-cl 严格告警门禁
 Build\cbl.bat -Task format -Fix     # clang-format 23.1.2 基准
 ~~~

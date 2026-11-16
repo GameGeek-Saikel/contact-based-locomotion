@@ -209,7 +209,9 @@ endif()
 add_executable(CBLDemo
     App/Main.cpp
     App/AnimationLab/Visual/AnimationLabMain.cpp
+    App/AnimationLab/Visual/LabDebugUi.cpp
     App/AnimationLab/Lab/LabAnimation.cpp
+    App/AnimationLab/Lab/LabDebugControls.cpp
     App/AnimationLab/Lab/LabFootGrounding.cpp
     App/AnimationLab/Lab/LabKernel.cpp
     App/AnimationLab/Lab/LabMovement.cpp
@@ -221,6 +223,7 @@ add_executable(CBLDemo
     App/AnimationLab/Lab/LabRecording.cpp
     App/AnimationLab/Lab/LabSprint.cpp
     App/AnimationLab/Lab/LabTick.cpp
+    App/AnimationLab/Lab/LabTuning.cpp
     App/PhysicsLab/Visual/PhysicsLabVisualMain.cpp
     App/PhysicsLab/Core/PhysicsLabMain.cpp
     Animation/AnimationPlayer.cpp
@@ -238,6 +241,15 @@ endif()
 
 # 三种模式的冒烟与探针用例：全部经统一二进制以 --mode animation 运行。
     if(CBL_BUILD_TESTS)
+        # 逐片段逐腿发力调参的纯宿主侧回归：不加载资产、不开窗口，验证默认值/重置与连接性过滤。
+        add_executable(CBLDemoLabTuningTests
+            ${CMAKE_SOURCE_DIR}/Test/Demo/LabTuningTest.cpp
+            App/AnimationLab/Lab/LabTuning.cpp
+        )
+        cbl_apply_host_settings(CBLDemoLabTuningTests)
+        target_link_libraries(CBLDemoLabTuningTests PRIVATE CBLDemoSettings)
+        cbl_link_googletest(CBLDemoLabTuningTests "demo")
+
         add_test(NAME CBLAnimationLabHeadlessSmoke
             COMMAND CBLDemo --mode animation --headless --frames 10)
         set_tests_properties(CBLAnimationLabHeadlessSmoke PROPERTIES LABELS "animation;demo")

@@ -106,6 +106,14 @@ namespace Cbl::Demo::AnimationLab
         bool ContactGating{true};
         /** 材料摩擦表进入接触预算；关闭后统一按设计牵引。 */
         bool MaterialFriction{true};
+        /** 身体高度由支撑面决定（坡面 / 台阶）；关闭后回到胶囊球面定高。 */
+        bool GroundFollow{true};
+        /** 接地时沿支撑面法线吸收法向速度；关闭后退回只清竖直速度。 */
+        bool SupportImpulse{true};
+        /** 逐探针把 -FootModelVelocity 写进表面速度。 */
+        bool PerFootSurfaceVelocity{true};
+        /** 逐 tick 打印接触/牵引/滑移读数。 */
+        bool TraceContact{false};
         /** 滑移超过门限时降低目标速度（实验项，默认关闭：它会把步幅本身压小）。 */
         bool SlipGovernor{false};
         /**
@@ -147,6 +155,42 @@ namespace Cbl::Demo::AnimationLab
         /** 调试：固定控制帧偏航，便于从侧面观察楼梯脚部。 */
         float FixedControlYaw{0.0F};
         bool FixedControlYawSet{false};
+        /** 逐 tick 记录分段耗时（调试面板的性能页）；不改变 TraceTiming 的 120 tick 汇总。 */
+        bool ProfileTick{false};
+    };
+
+    /**
+     * @brief 单条腿的内核发力覆盖（调试面板）。
+     *
+     * 这些值是**直接物理量**，不是动画数据或倍率：力用 N，时间用 s，方向用 deg，
+     * 制动/滑移用无量纲系数。-1 表示继续使用速度伺服或内核全局值，因此默认覆盖
+     * 与未接入面板时逐位一致。
+     */
+    struct LabLegTuning
+    {
+        /** 该腿请求的总推进力，单位 N；负值 = 使用速度伺服算出的请求份额。 */
+        float ForceNewtons{-1.0F};
+        /** 从支撑相开始到满力的时间，单位 s；负值 = 使用内核全局前摇。 */
+        float WindupSeconds{-1.0F};
+        /** 离开支撑相后仍允许接触发力的收敛时间，单位 s；0 = 立即断力。 */
+        float FollowThroughSeconds{0.0F};
+        /** 该腿推进力绕世界 Y 轴的偏转，单位 deg。 */
+        float DirectionDegrees{0.0F};
+        /** 该腿的制动系数 μ_b；负值 = 使用内核全局值。 */
+        float BrakeCoefficient{-1.0F};
+        /** 该腿的滑移速度门限，单位 m/s；负值 = 使用逐腿默认参考值。 */
+        float SlipSpeedLimitMps{-1.0F};
+    };
+
+    /**
+     * @brief 单个动画片段的内核发力覆盖（调试面板）。
+     *
+     * 覆盖只写宿主侧调参表；动画片段、数据库与 authored 资产保持不变。每条腿
+     * 独立保存参数，左/右腿的差异就是面板要观察的“发力不均”。
+     */
+    struct LabClipTuning
+    {
+        std::array<LabLegTuning, 2> Legs{};
     };
 
     struct Options
@@ -297,6 +341,17 @@ namespace Cbl::Demo::AnimationLab
         /** 原生 8 向 Walk 默认进入搜索；--no-diagonal 可回退 4 cardinal A/B。 */
         bool DiagonalClips{true};
         bool DrawTrajectory{true};
+        /** 启动时显示调试面板；--no-debug-ui / --debug-ui 显式覆盖。 */
+        bool DebugUi{true};
+        bool DebugUiExplicit{false};
+        /** 启动页签：0 选项、1 动画、2 性能、3 物理与脚部；--debug-page 覆盖。 */
+        int32_t DebugPageIndex{0};
+        bool DebugPageExplicit{false};
+        /** 启动语言：false 中文、true 英文；--debug-language 覆盖。 */
+        bool DebugLanguageEnglish{false};
+        bool DebugLanguageExplicit{false};
+        /** 启动时收起面板（验证展开/收回与折叠标题）。 */
+        bool DebugUiCollapsed{false};
         std::uint32_t Seed{1U};
         int32_t FrameLimit{0};
         float FixedDeltaSeconds{1.0F / 60.0F};
@@ -977,6 +1032,33 @@ namespace Cbl::Demo::AnimationLab
         std::uint32_t Ticks{0U};
     };
 
+    /** 一脚踩地留下的脚印；渲染层只读，不参与仿真。 */
+    struct LabFootDecal
+    {
+        Math::Vec3 Position{0.0F, 0.0F, 0.0F};
+        Math::Vec3 Normal{0.0F, 1.0F, 0.0F};
+        /** 鞋尖朝向（切平面内单位向量）。 */
+        Math::Vec3 Forward{0.0F, 0.0F, 1.0F};
+        float HalfLength{0.14F};
+        float HalfWidth{0.055F};
+        float AgeSeconds{0.0F};
+        bool LeftFoot{true};
+    };
+
+    /** 固定容量的脚印环形缓冲；旧脚印超过容量后才被覆盖。 */
+    struct LabFootDecalState
+    {
+        static constexpr int Capacity{32};
+
+        std::array<LabFootDecal, Capacity> Decals{};
+        int Head{0};
+        int Count{0};
+        /** 上一帧每只脚是否贴地，用于接触面/支撑面采样。 */
+        std::array<bool, Anim::MaxFeet> WasTouching{};
+        /** 上一帧每只脚是否处于步态支撑相，用于只在落脚边沿盖章。 */
+        std::array<bool, Anim::MaxFeet> WasStance{};
+    };
+
     struct LabApp
     {
         /** 启动设置；MakeMoveConfig / MakeMotionConfig 从这里读取，避免进程级可变全局。 */
@@ -1011,6 +1093,13 @@ namespace Cbl::Demo::AnimationLab
         LabKernelState Kernel{};
         /** 分段耗时累计（--trace-timing）。 */
         LabTickTiming Timing{};
+        /** 逐 tick 分段耗时（调试面板的性能页）；ProfileTick 关闭时保持零值。 */
+        LabTickTiming TickTiming{};
+        /** 逐片段内核发力调参；与 MotionRuntime 数据库片段一一对应，加载资产后一次性建表。 */
+        std::vector<LabClipTuning> ClipTuning{};
+        /** 启动时的设置快照：调参面板的“恢复默认”回到这份状态。 */
+        LabSettings StartupSettings{};
+        LabKernelSettings StartupKernelSettings{};
         /** 协同层调度：本 tick 的下行查询与上行报告对账（§13.4；姿态修正写显示姿态）。 */
         CouplingKernel::CouplingScheduler Coupling{};
         CouplingKernel::CouplingConfig CouplingConfig{CouplingKernel::MakeCouplingConfig()};
@@ -1027,6 +1116,8 @@ namespace Cbl::Demo::AnimationLab
         std::array<std::int32_t, 5> UpperBodyJoints{
             Anim::InvalidJoint, Anim::InvalidJoint, Anim::InvalidJoint, Anim::InvalidJoint, Anim::InvalidJoint};
         Debug::DebugDraw TrajectoryDraw{};
+        /** 脚部接地贴花历史；只在可视化宿主更新，不改变仿真。 */
+        LabFootDecalState FootDecals{};
         bool MotionMatchingReady{false};
         bool RootMotionDriven{false};
         bool PivotLockEnabled{false};
@@ -1045,6 +1136,22 @@ namespace Cbl::Demo::AnimationLab
         Anim::FootAnchorDebug TurnPivotDebug{};
         std::uint64_t Tick{0U};
     };
+
+    /**
+     * @return 当前选中片段的调参覆盖；数据库未就绪或下标越界时返回 nullptr。
+     *
+     * 移动层在动画求值之前读取的是上一 tick 的 @c MotionReport，这正是 1 tick 闩锁的
+     * 规范顺序；调参面板本身也只写这份覆盖，不直接改数据库。
+     */
+    [[nodiscard]] inline const LabClipTuning* ActiveClipTuning(const LabApp& InApp) noexcept
+    {
+        const std::uint32_t clip{InApp.MotionReport.SelectedClip};
+        if (clip < InApp.ClipTuning.size())
+        {
+            return &InApp.ClipTuning[clip];
+        }
+        return nullptr;
+    }
 
     /** @return 片段分类；越界返回安全默认值。 */
     [[nodiscard]] inline const LabClipMeta& ClipMetaAt(const LabApp& InApp, std::int32_t InClip) noexcept

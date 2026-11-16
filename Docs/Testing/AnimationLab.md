@@ -100,15 +100,33 @@ A/B 证据（门禁不是空转）：
 | 移动鼠标 | 锁定光标旋转视角 |
 | 滚轮 | 缩放 |
 | F9 | 强制 flush 当前自动 CSV、刷新 summary，并把 CSV 绝对路径复制到剪贴板 |
-| Esc | 退出（写 final summary；CSV 已实时落盘） |
+| F1 / F2 / F3 | 调试面板显示/隐藏、收起/展开、中英切换 |
+| F4 / F5 | 恢复启动默认、接触驱动↔非物理位移 |
+| F6 / F7 / F8 | 骨骼、MM 预测曲线、胶囊体预览 |
+| Esc | **收起调试面板，不退出**（CSV 已实时落盘） |
+| Ctrl+Q | 退出 Demo |
 
-启动后自动锁定光标；鼠标移动直接转动视角，角色朝向跟随视角。Shift 是**奔跑**：UAL 的 8 个 Jog 循环手动绑定为 Run，使用连续 8 向混合；身体跟控制帧，速度方向相对身体取 8 向权重。Jog 没有起止片段，因此没有 authored 起跑/收跑，只有循环 + 加速斜坡。Sprint 已从 Lab 的数据库/播放路径删除；没有跳跃、场景切换、暂停、单步或 HUD 控件。
+启动后默认打开调试面板，因此鼠标使用绝对模式：在 3D 视图里按住左/右键拖动才转视角，
+面板区域不响应；`F1` 隐藏面板后回到相对鼠标模式，移动鼠标直接转视角。Shift 是**奔跑**：
+UAL 的 8 个 Jog 循环手动绑定为 Run，使用连续 8 向混合；身体跟控制帧，速度方向相对身体
+取 8 向权重。Jog 没有起止片段，因此没有 authored 起跑/收跑，只有循环 + 加速斜坡。Sprint
+已从 Lab 的数据库/播放路径删除；没有跳跃、场景切换或暂停控件。
+
+## 调试面板
+
+面板与快捷键的完整说明见 [DebugUi.md](../Implementation/DebugUi.md)。交互运行默认打开，
+`--screenshot` 默认隐藏（加 `--debug-ui` 强制显示）。四个页签：
+
+- **选项**：骨骼/胶囊/脚部贴花/接地探针/MM 曲线等叠加层、物理开关、trace 开关。
+- **动画**：只列运动图接入的片段；逐片段、逐腿调推进力（N）、前摇/后摇（s）、发力方向（deg）、制动 μ_b 与滑移门限；逐腿滑移读数/门限在动画页与物理逐脚表分开显示。参数直接写内核输入，不改动画数据；物理/非物理切换在选项页与 F5。
+- **性能**：`TickTiming` 分段耗时、内核求解/位移、MM 搜索、自绘折线图。
+- **物理与脚部**：摩擦锥/请求力账本/接触载荷/§13.6 门禁四项校验、滑移折线、逐脚接触与接地表。
 
 ## 输入录制与回放
 
 - 可视化模式**从启动第一帧开始自动录制**，不再需要按 F9：CSV 逐 tick 写到 `Build/out/recordings/anim-lab-recording-<时间戳>.csv`，每 60 tick flush 一次；列包含 WASD + Shift、轨道相机角度/俯仰/距离/目标点、角色位置与朝向、速度与 wish、查询轨迹 6 个采样、当前片段、cost、blend。头部 `# automatic=1` 标记流式文件，`# continuous=0/1` 记录是否启用 8 段 Walk/Run 混合，`# move_turn_rate` / `# fast_turn_rate` 记录移动转向速率覆盖（0 = 默认分档）；`--replay` 会按这些值恢复。旧日志没有这些键，默认按单片段、默认分档回放。
 - 同目录的 `<csv>.summary.txt` 每 2 s 自动刷新一次，退出时写 final：片段分布、Walk_Bwd 帧、带前进输入却选 Bwd 的帧、Turn 帧、换片段次数、移动/过渡帧、body/view 最大夹角。直接把这个 summary 或 CSV 发出来即可。
-- 启动时控制台打印 `ANIM_RECORDING` / `ANIM_RECORDING_SUMMARY` 绝对路径；标题显示 `REC`。**F9 只是可选**：强制 flush、刷新 summary 并复制 CSV 路径；Esc/关窗会写 final summary，CSV 在运行中已经落盘（杀进程也保留已写部分）。`--hidden` 的截图/自动测试不生成录制文件。
+- 启动时控制台打印 `ANIM_RECORDING` / `ANIM_RECORDING_SUMMARY` 绝对路径；标题显示 `REC`。**F9 只是可选**：强制 flush、刷新 summary 并复制 CSV 路径；Ctrl+Q/关窗会写 final summary，CSV 在运行中已经落盘（杀进程也保留已写部分）。`--hidden` 的截图/自动测试不生成录制文件。
 - `--replay PATH` 无窗口重放：按录制头里的资产与运行配置加载，恢复同一初始状态，逐 tick 设置相机与按键后调用真实 `TickLab()`。输出 `REPLAY_T`（换片段）、`REPLAY_MISMATCH`（片段不一致）、`REPLAY_SUMMARY`（tick/换片段/Walk_Bwd/Turn 帧数、最大 body-view 与 body-wish 夹角、末位置误差）和 `REPLAY_OK/FAIL`。日志含 MM 时还输出 `REPLAY_LEGS`（膝横向/源帧/踝扭转/连续层角）与 `REPLAY_GROUND` / `REPLAY_LAST_GROUND`（单脚竖直修正峰值、根偏移（当前恒 0）、最后 500 tick）；排查台阶折膝先看最后一行 `liftMax` 与 `bodyMax`。
 - 重放要求 `mismatches=0`；满足即说明这份日志的输入、相机与状态足以逐帧复现现场。CSV 首部是 `#` 元数据，列名是第二行，纯文本可直接复制或作为附件发送。
 - **跨行为版本**回放旧日志会 `REPLAY_FAIL`（片段/末位置不同），这是行为已改变，不代表日志损坏；同一构建内录制→回放必须 0 mismatch。
@@ -319,7 +337,12 @@ Build\cbl.bat -Task run -Mode animation --terrain-probe
 | `--headless` | 不创建窗口，用固定步长驱动 `TickLab()`，打印 `ANIM_HEADLESS` / `HEADLESS_OK` |
 | `--frames N` | headless 帧数；可视化模式下为自动退出前的渲染帧数 |
 | `--hidden` | 创建隐藏窗口，用于离屏截图 |
-| `--no-trajectory` | 关闭查询/候选轨迹调试绘制 |
+| `--no-trajectory` | 启动时关闭查询/候选轨迹绘制（面板里仍可再打开） |
+| `--debug-ui` / `--no-debug-ui` | 强制显示/隐藏调试面板；交互默认显示，`--screenshot` 默认隐藏 |
+| `--debug-page options\|animation\|performance\|physics` | 启动页签 |
+| `--debug-language zh\|en` | 启动语言 |
+| `--debug-collapsed` | 启动时收起面板 |
+| `--foot-debug` | 启动时打开脚部接地调试叠加（等价于面板里的“接地调试箭头”） |
 | `--no-foot-grounding` | 关闭显示层接地（支撑探针 / 根重基 / 逐脚 IK，默认开启） |
 | `--foot-debug` | 绘制脚底→抬脚目标、目标→支撑面与支撑法线 |
 | `--fixed-control-yaw RAD` | 调试：固定控制帧偏航，便于把相机放到侧面观察楼梯脚部 |
@@ -506,7 +529,7 @@ ctest --test-dir Build/out/dev --output-on-failure
 - UAL1/UAL2 没有 Walk_Start / Walk_Stop，也没有 Jog/Run 收跑；Walk 起步靠 MM + 惯性化，Run 起跑用生成的 `Jog_Enter`（有 authored Enter 时按片段进度切 Loop），收跑靠循环 + 减速。自定义资产若提供 Run_Start/Run_Stop，会按 one-shot 播放；
 - 移动没有跳跃、重力或完整角色胶囊；坡度只做“不可行走上坡阻挡”，没有贴坡姿态、摩擦滑落与下坡限速；
 - 前向预测只做**碰撞截断/贴墙/陡坡阻挡**，不做绕行避障或导航：移动壳不会绕路，预测也不该提前弯向空隙；预测是目标驱动曲线 + 地形探针，不是完整胶囊物理模拟；只处理“向下可命中的地面/坡面 + 盒体”，任意竖直三角形墙不在预测障碍列表里（移动壳的 `Blocked` 兜底，预测线在这类墙上可能短暂显示畅通）；悬挑/天花板依赖盒体代理；场景盒体超过 64 个时预测只看最近一批；
-- 没有 HUD 或调试叠加；
+- 调试面板与叠加层是宿主侧绘制，不属于仿真；探针/headless 不初始化 ImGui。默认叠加层只有 MM 查询/候选与关节十字，见 [DebugUi.md](../Implementation/DebugUi.md)；
 - 动画质量仍需人眼判断；数值门禁只能抓跳变/脚滑，不替代观感。
 
 ## 2026-10 连续性修复

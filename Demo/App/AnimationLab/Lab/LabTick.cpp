@@ -411,24 +411,37 @@ namespace Cbl::Demo::AnimationLab
         InOutApp.Movement.BlockStarted = false;
         InOutApp.Movement.BlockReleased = false;
         const float speed{glm::length(Math::Vec3{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z})};
-        const bool timedTiming{InOutApp.Settings.TraceTiming};
+        const bool profiling{InOutApp.Settings.TraceTiming || InOutApp.Settings.ProfileTick};
+        const bool traceTiming{InOutApp.Settings.TraceTiming};
+        InOutApp.TickTiming = LabTickTiming{};
         const std::chrono::steady_clock::time_point tickStart{std::chrono::steady_clock::now()};
         UpdateControlYaw(
             InOutApp.Movement, InCamera, InDeltaSeconds, InConfig, (hasMoveInput != 0U) || (speed >= 0.20F));
         StepMovement(InOutApp, InCollision, InKeys, InDeltaSeconds, InConfig);
-        if (timedTiming)
+        if (profiling)
         {
-            InOutApp.Timing.Movement += MicrosecondsSince(tickStart);
+            const double movementMicros{MicrosecondsSince(tickStart)};
+            InOutApp.TickTiming.Movement += movementMicros;
+            if (traceTiming)
+            {
+                InOutApp.Timing.Movement += movementMicros;
+            }
         }
         if (InOutApp.MotionMatchingReady)
         {
             TickMotionMatching(InOutApp, InCollision, InCamera, InDeltaSeconds, InConfig);
         }
-        if (!timedTiming)
+        const double totalMicros{profiling ? MicrosecondsSince(tickStart) : 0.0};
+        if (profiling)
+        {
+            InOutApp.TickTiming.Total = totalMicros;
+            InOutApp.TickTiming.Ticks = 1U;
+        }
+        if (!traceTiming)
         {
             return;
         }
-        InOutApp.Timing.Total += MicrosecondsSince(tickStart);
+        InOutApp.Timing.Total += totalMicros;
         ++InOutApp.Timing.Ticks;
         if (InOutApp.Timing.Ticks < 120U)
         {

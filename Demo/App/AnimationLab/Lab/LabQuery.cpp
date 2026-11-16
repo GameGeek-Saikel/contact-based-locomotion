@@ -11,6 +11,7 @@
  */
 
 #include <AnimationLab/Lab/LabInternal.h>
+#include <AnimationLab/Lab/LabTuning.h>
 
 #include <Animation/RootMotion.h>
 
@@ -948,14 +949,28 @@ namespace Cbl::Demo::AnimationLab
                 InOutApp.MotionRuntime.RequestSearch();
             }
         }
-        const bool timedTiming{InOutApp.Settings.TraceTiming};
+        const bool profiling{InOutApp.Settings.TraceTiming || InOutApp.Settings.ProfileTick};
+        const bool traceTiming{InOutApp.Settings.TraceTiming};
         std::chrono::steady_clock::time_point phaseStart{std::chrono::steady_clock::now()};
-        BuildMotionQuery(InOutApp, InCollision, InDeltaSeconds, InConfig, InOutApp.MotionQuery);
-        if (timedTiming)
+        // 每个阶段同时写两份账：TickTiming 是最近一 tick（性能面板），Timing 是
+        // --trace-timing 的 120 tick 汇总。关闭 ProfileTick 时两块都不动。
+        const auto recordPhase =
+            [&profiling, &traceTiming, &phaseStart](double& InOutTickMicros, double& InOutTraceMicros) noexcept
         {
-            InOutApp.Timing.Query += MicrosecondsSince(phaseStart);
+            if (!profiling)
+            {
+                return;
+            }
+            const double micros{MicrosecondsSince(phaseStart)};
+            InOutTickMicros += micros;
+            if (traceTiming)
+            {
+                InOutTraceMicros += micros;
+            }
             phaseStart = std::chrono::steady_clock::now();
-        }
+        };
+        BuildMotionQuery(InOutApp, InCollision, InDeltaSeconds, InConfig, InOutApp.MotionQuery);
+        recordPhase(InOutApp.TickTiming.Query, InOutApp.Timing.Query);
         {
             // Enter 相位把当前帧钉到方向对应的起跑片段；W+A/W+D 用 45° 版本，
             // 起跑中途加 A/D 时按当前相对时间换到对应方向。
@@ -1033,11 +1048,7 @@ namespace Cbl::Demo::AnimationLab
         // authored 1× 推进，蓄力结束的那一帧就是蹬地开始的那一帧。
         InOutApp.MotionRuntime.SetPaused(false);
         InOutApp.MotionRuntime.Tick(InOutApp.MotionQuery, InDeltaSeconds);
-        if (timedTiming)
-        {
-            InOutApp.Timing.Runtime += MicrosecondsSince(phaseStart);
-            phaseStart = std::chrono::steady_clock::now();
-        }
+        recordPhase(InOutApp.TickTiming.Runtime, InOutApp.Timing.Runtime);
         InOutApp.MotionReport = InOutApp.MotionRuntime.GetReport();
         // ===== 协同层对账（规范 §13.4 / §13.7）：参考实现的固定步骤 =====
         // 下行：本 tick 查询 -> 内核量化契约；上行：动画报告 -> 内核报告。
@@ -1218,11 +1229,7 @@ namespace Cbl::Demo::AnimationLab
             }
             ApplyUpperBodyTwist(displayPose, InOutApp.UpperBodyJoints, InOutApp.Movement.UpperBodyYaw);
             UpdatePivotLock(InOutApp, displayPose, selectedTurnClip, InDeltaSeconds);
-            if (timedTiming)
-            {
-                InOutApp.Timing.Pose += MicrosecondsSince(phaseStart);
-                phaseStart = std::chrono::steady_clock::now();
-            }
+            recordPhase(InOutApp.TickTiming.Pose, InOutApp.Timing.Pose);
             if (InConfig.EnableFootGrounding)
             {
                 FootGroundingInput groundingInput{};
@@ -1259,11 +1266,7 @@ namespace Cbl::Demo::AnimationLab
                     displayPose,
                     InOutApp.GroundingDebug);
             }
-            if (timedTiming)
-            {
-                InOutApp.Timing.Grounding += MicrosecondsSince(phaseStart);
-                phaseStart = std::chrono::steady_clock::now();
-            }
+            recordPhase(InOutApp.TickTiming.Grounding, InOutApp.Timing.Grounding);
             UpdateSecondaryFootLock(InOutApp, displayPose, InDeltaSeconds);
             UpdateTurnPivotLock(InOutApp, displayPose, InDeltaSeconds);
             if (!HostAnim::ApplyMotionPose(
@@ -1276,10 +1279,7 @@ namespace Cbl::Demo::AnimationLab
             SampleLabKernelContacts(InOutApp, InDeltaSeconds);
             // 阶段以实际播放的片段进度推进；这里 Player 已写入本 tick 的 clip/time。
             AdvanceSprintPhaseFromAnimation(InOutApp, InDeltaSeconds);
-            if (timedTiming)
-            {
-                InOutApp.Timing.Contacts += MicrosecondsSince(phaseStart);
-            }
+            recordPhase(InOutApp.TickTiming.Contacts, InOutApp.Timing.Contacts);
         }
     }
 

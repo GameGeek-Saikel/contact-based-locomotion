@@ -29,6 +29,7 @@ CBL 文档按模块组织。第一次阅读从[架构总览](Architecture/Overvi
 | [Animation runtime](Implementation/AnimationRuntime.md) | Animation/ 运行时、数据库、搜索、脚锁、重基与 Demo 接入 |
 | [Demo](Implementation/Demo.md) | 运行、控制、参数、调试图层 |
 | [Demo architecture](Implementation/DemoArchitecture.md) | 一个 Demo、融合档与两个子集、位移层与单帧顺序 |
+| [Debug UI](Implementation/DebugUi.md) | 四页 ImGui 调参面板、快捷键、逐片段逐腿发力覆盖、性能与物理读数 |
 | [Physics Lab](Testing/PhysicsLab.md) | 纯物理 headless 命令、哈希和测试 |
 | [Animation Lab](Testing/AnimationLab.md) | UAL1+UAL2 经典 Motion Matching、WASD/C&S、轨道相机 |
 | [Testing](Testing.md) | 测试命令、目标、验收 |

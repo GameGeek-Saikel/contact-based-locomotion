@@ -12,6 +12,7 @@
  */
 
 #include <AnimationLab/Lab/LabInternal.h>
+#include <AnimationLab/Lab/LabTuning.h>
 
 #include <Animation/FootLock.h>
 
@@ -485,6 +486,11 @@ namespace Cbl::Demo::AnimationLab
                 // 内核因此按真实脚速分别求摩擦/接触力，而不是把所有脚当成同一个
                 // 身体速度的传送带。这是双接触能独立结算的关键。
                 Math::Vec3 stanceSurface{requestVelocity};
+                // 直接力覆盖（调试直测）：不再给该腿写 authored 步幅的表面速度，
+                // 否则地面“传送带”会把身体锁在原速度上，推进力只剩打滑、看起来不生效。
+                const LabClipTuning* forceTuning{ActiveClipTuning(InOutApp)};
+                const bool forceOverride{(forceTuning != nullptr) && (footIndex < 2U) &&
+                                         (LegTuningForFoot(*forceTuning, footIndex).ForceNewtons >= 0.0F)};
                 const bool sideInput{
                     (std::fabs(InOutApp.Movement.CleanInput.x) > 0.15F) &&
                     (std::fabs(InOutApp.Movement.CleanInput.x) > (std::fabs(InOutApp.Movement.CleanInput.y) * 1.20F))};
@@ -509,13 +515,13 @@ namespace Cbl::Demo::AnimationLab
                 // 取 0，让仍然接触地面的脚也参与制动。否则跑步腾空后只剩支撑脚能刹，
                 // 快速换向会多滑半米。
                 const Math::Vec3 bodySurface{InOutApp.Movement.Velocity.x, 0.0F, InOutApp.Movement.Velocity.z};
-                const Math::Vec3 surfaceVelocity{InOutApp.Movement.WindupHold
-                                                     ? Math::Vec3{0.0F, 0.0F, 0.0F}
-                                                     : (kernel.Settings.ContactImpulseDrive
-                                                            ? bodySurface
-                                                            : (stanceReady ? stanceSurface
-                                                                           : (stopping ? Math::Vec3{0.0F, 0.0F, 0.0F}
-                                                                                       : InOutApp.Movement.Velocity)))};
+                const Math::Vec3 surfaceVelocity{
+                    InOutApp.Movement.WindupHold ? Math::Vec3{0.0F, 0.0F, 0.0F}
+                                                 : (kernel.Settings.ContactImpulseDrive
+                                                        ? bodySurface
+                                                        : (stanceReady ? (forceOverride ? bodySurface : stanceSurface)
+                                                                       : (stopping ? Math::Vec3{0.0F, 0.0F, 0.0F}
+                                                                                   : InOutApp.Movement.Velocity)))};
                 if ((surfaceVelocity.x * surfaceVelocity.x) + (surfaceVelocity.z * surfaceVelocity.z) > 1.0e-4F)
                 {
                     position.SurfaceVelocity =
@@ -1022,10 +1028,18 @@ namespace Cbl::Demo::AnimationLab
             foot.PreviousDriftMeters = 0.0F;
             foot.SlipSpeedMps = 0.0F;
             foot.SlipRatio = 0.0F;
+            foot.SlipSampleValid = false;
+            foot.RequestedForceNewtons = 0.0F;
+            foot.BodyForceNewtons = 0.0F;
+            foot.ForceCharge = 1.0F;
+            foot.SlipSpeedLimitMps = kernel.Settings.PerLegSlipSpeedLimitMps;
         }
         kernel.MaxSlipRatio = 0.0F;
         kernel.MeanSlipRatio = 0.0F;
+        kernel.SlipSpeedLimitEffectiveMps = kernel.Settings.PerLegSlipSpeedLimitMps;
+        kernel.BrakeCoefficientEffective = kernel.Settings.BrakeCoefficient;
         kernel.MaxDriftMeters = 0.0F;
+        kernel.FollowThroughRemaining.fill(0.0F);
         kernel.PropulsionAccelMps2 = 0.0;
         kernel.PropulsionForceNewtons = 0.0;
         kernel.ResistanceForceNewtons = 0.0;
@@ -1092,6 +1106,42 @@ namespace Cbl::Demo::AnimationLab
         }
 
         WriteProbeOffsets(InOutApp, InDeltaSeconds);
+
+        // 逐片段调参：调试面板写的是**内核输入侧物理量**（N/s/deg/μ/比值），不是
+        // 动画倍率。所有覆盖都用 -1 表示自动值，因此默认路径与原实现逐位一致。
+        const LabClipTuning* clipTuning{ActiveClipTuning(InOutApp)};
+        const auto legTuningOf = [clipTuning](std::uint32_t InFoot) noexcept -> const LabLegTuning&
+        {
+            static const LabLegTuning fallback{};
+            return (clipTuning != nullptr) ? LegTuningForFoot(*clipTuning, InFoot) : fallback;
+        };
+        bool perLegForceOverrides{false};
+        bool perLegWindupOverrides{false};
+        bool perLegDirectionOverrides{false};
+        bool perLegBrakeOverrides{false};
+        for (std::uint32_t foot{0U}; foot < 2U; ++foot)
+        {
+            const LabLegTuning& leg{legTuningOf(foot)};
+            perLegForceOverrides = perLegForceOverrides || (leg.ForceNewtons >= 0.0F);
+            perLegWindupOverrides = perLegWindupOverrides || (leg.WindupSeconds >= 0.0F);
+            perLegDirectionOverrides = perLegDirectionOverrides || (std::fabs(leg.DirectionDegrees) > 1.0e-3F);
+            perLegBrakeOverrides = perLegBrakeOverrides || (leg.BrakeCoefficient >= 0.0F);
+        }
+        // 后摇计时按腿独立：支撑相里重置为该腿的后摇值，离开支撑相后线性衰减；只有
+        // 仍与地面接触的脚才允许继续出力（接触驱动不变，见下面的 forceEligible）。
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            const float followThrough{std::max(legTuningOf(footIndex).FollowThroughSeconds, 0.0F)};
+            if (kernel.Feet[footIndex].Stance)
+            {
+                kernel.FollowThroughRemaining[footIndex] = followThrough;
+            }
+            else
+            {
+                kernel.FollowThroughRemaining[footIndex] =
+                    std::max(0.0F, kernel.FollowThroughRemaining[footIndex] - InDeltaSeconds);
+            }
+        }
 
         // 纯侧移的支撑相很短，单帧鞋底速度与周期平均差别大；前向/对角则相反，
         // 用单帧尖峰会把对角片段拽停（实测 SA 掉到 0.08 m/s）。这里先判定，
@@ -1567,7 +1617,8 @@ namespace Cbl::Demo::AnimationLab
         // 蓄力本身不按支撑相重置——跑步的支撑帧很短，逐帧重置会让每步都到不了满力；
         // 支撑相只负责“脚没踩实不发力”的门控和第一帧落脚。
         float forceCharge{1.0F};
-        const bool windupConfigured{kernel.Settings.ContactGating && (kernel.Settings.ForceWindupSeconds > 0.0F)};
+        const bool windupConfigured{kernel.Settings.ContactGating && !perLegWindupOverrides &&
+                                    (kernel.Settings.ForceWindupSeconds > 0.0F)};
         // 主导支撑脚只用于“第一帧落脚”门控与诊断；max 取已建立的支撑脚，避免
         // 双支撑换脚时把已经在承重的脚误判成刚落脚。
         std::uint32_t windupTicks{0U};
@@ -1593,9 +1644,7 @@ namespace Cbl::Demo::AnimationLab
             {
                 const float contactSeconds{static_cast<float>(windupTicks) * InDeltaSeconds};
                 forceCharge =
-                    std::clamp(contactSeconds / static_cast<float>(std::max(0.01F, kernel.Settings.ForceWindupSeconds)),
-                               0.0F,
-                               1.0F);
+                    std::clamp(contactSeconds / std::max(0.01F, kernel.Settings.ForceWindupSeconds), 0.0F, 1.0F);
             }
         }
         const bool propelling{(requestedSpeed + 0.02) >= currentSpeed};
@@ -1603,9 +1652,24 @@ namespace Cbl::Demo::AnimationLab
         {
             forceCharge = 1.0F;
         }
-        kernel.ForceCharge = forceCharge;
-        kernel.ForceWindupTicks = windupTicks;
-        kernel.ForceWindupFoot = windupFoot;
+        // 后摇尾段没有支撑相，前摇会把 charge 压到 0；这里给仍贴地的尾段解除前摇门控，
+        // 衰减由逐脚的 shareScale 负责（逐腿前摇覆盖时由逐腿 charge 处理）。
+        if (!perLegWindupOverrides && (forceCharge <= 0.0F))
+        {
+            for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+            {
+                if ((legTuningOf(footIndex).FollowThroughSeconds > 0.0F) &&
+                    (kernel.FollowThroughRemaining[footIndex] > 0.0F) && kernel.Feet[footIndex].Touching)
+                {
+                    forceCharge = 1.0F;
+                    break;
+                }
+            }
+        }
+        // 逐腿前摇：全局 charge 不再缩放请求，改由每个接触点按所属腿的支撑时间蓄力。
+        // 默认路径（没有逐腿覆盖）完全保留上面的全局 charge 语义。
+        std::array<float, Anim::MaxFeet> legCharge{};
+        legCharge.fill(forceCharge);
         // 步幅驱动的 Run/Jog：支撑相只有 0.1 s 左右，0.1 s 的起步前摇几乎占满整个
         // 支撑相，脚已踩实但力还没上来，落地脚就会滑。支撑脚本身已经提供目标速度，
         // 这里不再叠加前摇；Walk/原地起步仍保留 charge。
@@ -1615,9 +1679,42 @@ namespace Cbl::Demo::AnimationLab
         if (strideDriven)
         {
             forceCharge = 1.0F;
+            legCharge.fill(1.0F);
             kernel.ForceCharge = 1.0F;
         }
-        requestedAcceleration *= static_cast<double>(forceCharge);
+        else if (perLegWindupOverrides)
+        {
+            bool hasStanceFoot{false};
+            float minimumCharge{1.0F};
+            for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+            {
+                const float configuredWindup{legTuningOf(footIndex).WindupSeconds};
+                const float windup{configuredWindup >= 0.0F ? configuredWindup : kernel.Settings.ForceWindupSeconds};
+                const LabFootContact& foot{kernel.Feet[footIndex]};
+                float charge{0.0F};
+                if (foot.Stance)
+                {
+                    charge =
+                        (windup > 1.0e-4F)
+                            ? std::clamp(static_cast<float>(foot.StanceTicks) * InDeltaSeconds / windup, 0.0F, 1.0F)
+                            : 1.0F;
+                    hasStanceFoot = true;
+                    minimumCharge = std::min(minimumCharge, charge);
+                }
+                else if ((kernel.FollowThroughRemaining[footIndex] > 0.0F) && foot.Touching)
+                {
+                    charge = 1.0F;
+                    minimumCharge = std::min(minimumCharge, charge);
+                }
+                legCharge[footIndex] = charge;
+            }
+            kernel.ForceCharge = hasStanceFoot ? minimumCharge : 0.0F;
+        }
+        if (!perLegWindupOverrides)
+        {
+            requestedAcceleration *= static_cast<double>(forceCharge);
+            kernel.ForceCharge = forceCharge;
+        }
         // 坡度重力前馈在蓄力之后叠加（见上：它不随 charge 缩放）。
         if (slopeDrive)
         {
@@ -1658,10 +1755,12 @@ namespace Cbl::Demo::AnimationLab
         if (enterPush)
         {
             const Math::Vec3 enterWish{InOutApp.Movement.Intent.WishDirection()};
+            double enterX{static_cast<double>(enterWish.x)};
+            double enterY{static_cast<double>(enterWish.z)};
             const double enterAccel{9.2};
             const double enterImpulse{kernel.HostConfig.MassKilograms * enterAccel * deltaSeconds};
-            kernel.Character.PendingForced.Impulse.X += enterImpulse * static_cast<double>(enterWish.x);
-            kernel.Character.PendingForced.Impulse.Y += enterImpulse * static_cast<double>(enterWish.z);
+            kernel.Character.PendingForced.Impulse.X += enterImpulse * enterX;
+            kernel.Character.PendingForced.Impulse.Y += enterImpulse * enterY;
         }
 
         const Contacts::TractionBudget traction{Contacts::MakeTractionBudget(kernel.Character.Budget,
@@ -1688,7 +1787,9 @@ namespace Cbl::Demo::AnimationLab
         std::array<double, HostBackend::MaxDemoProbes> probeForces{};
         for (LabFootContact& foot : kernel.Feet)
         {
+            foot.RequestedForceNewtons = 0.0F;
             foot.BodyForceNewtons = 0.0F;
+            foot.ForceCharge = forceCharge;
         }
 
         // ===== 侧移的主发力脚门控 =====
@@ -1716,6 +1817,38 @@ namespace Cbl::Demo::AnimationLab
         // 局部 +X 是角色的**左侧**：左移（strideLocalX > 0）由左腿（脚 0）主导，
         // 右移由右腿（脚 1）主导。写反会让门控把推进压在副腿上，比不门控更糟。
         const std::uint32_t driveFoot{(strideLocalX > 0.0F) ? 0U : 1U};
+        // 后摇只延长“仍在地面上的那只脚”的出力窗口：eligible 默认等于支撑相，
+        // 只有逐片段调参把 FollowThroughSeconds 调高时才把尾段算进来。
+        std::array<bool, Anim::MaxFeet> forceEligible{};
+        std::array<float, Anim::MaxFeet> forceShareScale{};
+        forceShareScale.fill(1.0F);
+        std::uint32_t forceEligibleCount{0U};
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            const LabFootContact& foot{kernel.Feet[footIndex]};
+            const float followThrough{std::max(legTuningOf(footIndex).FollowThroughSeconds, 0.0F)};
+            if (foot.Stance)
+            {
+                forceEligible[footIndex] = true;
+            }
+            else if ((followThrough > 0.0F) && (kernel.FollowThroughRemaining[footIndex] > 0.0F) && foot.Touching)
+            {
+                forceEligible[footIndex] = true;
+                forceShareScale[footIndex] =
+                    std::clamp(kernel.FollowThroughRemaining[footIndex] / followThrough, 0.0F, 1.0F);
+            }
+            if (forceEligible[footIndex])
+            {
+                ++forceEligibleCount;
+            }
+        }
+        // 材质摩擦开关在运行中可切：力拆分始终按当前开关选表，不依赖装配时的缓存。
+        const auto staticFrictionOf = [&kernel](std::uint32_t InMaterial) noexcept -> double
+        {
+            return static_cast<double>(kernel.Settings.MaterialFriction ? kernel.MaterialFriction[InMaterial]
+                                                                        : kernel.Settings.PatternFriction);
+        };
+        std::array<double, Anim::MaxFeet> eligibleNormal{};
         double totalNormal{0.0};
         double carriedNormal{0.0};
         double supportStaticCapacity{0.0};
@@ -1746,8 +1879,8 @@ namespace Cbl::Demo::AnimationLab
             }
             const std::uint32_t material{
                 std::min<std::uint32_t>(kernel.Feet[footIndex].Material, HostGeometry::MaxMaterialEntries - 1U)};
-            carriedStaticCapacity += static_cast<double>(kernel.MaterialFriction[material]) * normal;
-            if (kernel.Settings.ContactGating && !kernel.Feet[footIndex].Stance)
+            carriedStaticCapacity += staticFrictionOf(material) * normal;
+            if (kernel.Settings.ContactGating && !forceEligible[footIndex])
             {
                 // 摆动脚/刚擦地但还没进入 Support 的脚不承担主动冲量：否则身体
                 // 会被一只还在抬离/落下的脚推走，支撑脚相对地面滑动。
@@ -1758,7 +1891,8 @@ namespace Cbl::Demo::AnimationLab
                 continue;
             }
             totalNormal += normal;
-            supportStaticCapacity += static_cast<double>(kernel.MaterialFriction[material]) * normal;
+            eligibleNormal[footIndex] += normal;
+            supportStaticCapacity += staticFrictionOf(material) * normal;
         }
         const double loadTransfer{(totalNormal > 1.0e-6) ? std::clamp(carriedNormal / totalNormal, 1.0, 4.0) : 1.0};
         // 奔跑上坡：支撑相 GRF 是动态的，静力 m·g·cosθ 不是上限；只放大支撑载荷，
@@ -1813,7 +1947,7 @@ namespace Cbl::Demo::AnimationLab
         // 交集，且带一 tick 的接触闩锁；没有支撑脚（腾空/落地过渡）不施加主动冲量。
         // 蓄力按输入保持时间（不按 StanceTicks），跑步的短支撑帧才能达到满力。
         const bool gated{kernel.Settings.ContactGating &&
-                         ((kernel.StanceFootCount == 0U) || (forceCharge <= 0.0F) || !(totalNormal > 0.0))};
+                         ((forceEligibleCount == 0U) || (forceCharge <= 0.0F) || !(totalNormal > 0.0))};
         bool slopeFeedForwardOnly{false};
         if (gated)
         {
@@ -1837,12 +1971,15 @@ namespace Cbl::Demo::AnimationLab
         kernel.SlopeFeedForwardOnly = slopeFeedForwardOnly;
         kernel.RequestedAccelMps2 = requestedAcceleration;
         const double requestedForce{mass * requestedAcceleration};
-        if (!gated && (requestedForce > 0.0) && (totalNormal > 0.0))
+        std::array<double, Anim::MaxFeet> legRequestedForce{};
+        double totalRequestedForce{requestedForce};
+        if (!gated && ((requestedForce > 0.0) || perLegForceOverrides) && (totalNormal > 0.0))
         {
             double adhesion{0.0};
             double resistance{0.0};
             double slipForce{0.0};
             double propulsion{0.0};
+            totalRequestedForce = 0.0;
             for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
             {
                 const Contacts::BudgetPoint& point{kernel.Character.Budget.Points[index]};
@@ -1856,8 +1993,7 @@ namespace Cbl::Demo::AnimationLab
                     continue;
                 }
                 const std::uint32_t footIndex{kernel.ProbeFoot[probe]};
-                if ((footIndex >= kernel.FootCount) ||
-                    (kernel.Settings.ContactGating && !kernel.Feet[footIndex].Stance) ||
+                if ((footIndex >= kernel.FootCount) || (kernel.Settings.ContactGating && !forceEligible[footIndex]) ||
                     (sideDriveGate && (footIndex != driveFoot)))
                 {
                     continue;
@@ -1865,14 +2001,55 @@ namespace Cbl::Demo::AnimationLab
                 const std::uint32_t material{
                     std::min<std::uint32_t>(kernel.Feet[footIndex].Material, HostGeometry::MaxMaterialEntries - 1U)};
                 const double normal{Contacts::DequantizeForceRaw(point.NormalForceRaw)};
-                const double muStatic{static_cast<double>(kernel.MaterialFriction[material])};
-                const double muKinetic{static_cast<double>(kernel.MaterialKinetic[material])};
-                const double rho{static_cast<double>(kernel.MaterialResistance[material])};
+                const double muStatic{staticFrictionOf(material)};
+                const double muKinetic{static_cast<double>(kernel.Settings.MaterialFriction
+                                                               ? kernel.MaterialKinetic[material]
+                                                               : kernel.Settings.PatternFriction)};
+                const double rho{
+                    static_cast<double>(kernel.Settings.MaterialFriction ? kernel.MaterialResistance[material] : 0.0F)};
                 // 逐点再按**转移后**的本点锥面封顶：异质材质时"总容量"是加权平均，单点 μ 可能更低。
                 // 粘着判据必须用同一个锥面——拿未转移的 μ_s·N_k 判会把转移后的请求误判成打滑，
                 // 又退回 μ_k·N_k，载荷转移就白做了。
                 const double staticCone{muStatic * normal * loadTransfer * runLoadScale};
-                const double request{std::min(requestedForce * (normal / totalNormal), staticCone)};
+                const double shareScale{static_cast<double>(forceShareScale[footIndex])};
+                const LabLegTuning& leg{legTuningOf(footIndex)};
+                double rawRequest{requestedForce * (normal / totalNormal) * shareScale};
+                // 逐腿直接力：该腿的 N 按自己的接触点法向份额分配；-1 继续走伺服份额。
+                if (perLegForceOverrides && (leg.ForceNewtons >= 0.0F))
+                {
+                    const double footNormal{eligibleNormal[footIndex]};
+                    rawRequest = (footNormal > 1.0e-9) ? std::max(0.0, static_cast<double>(leg.ForceNewtons)) *
+                                                             (normal / footNormal) * shareScale
+                                                       : 0.0;
+                }
+                if (perLegWindupOverrides)
+                {
+                    rawRequest *= static_cast<double>(legCharge[footIndex]);
+                }
+                else if (perLegForceOverrides && (leg.ForceNewtons >= 0.0F))
+                {
+                    // 直接力替换了已经按全局 charge 缩放过的伺服份额，必须补回同一段
+                    // 前摇；否则一打开覆盖就把起步前摇绕过去了。
+                    rawRequest *= static_cast<double>(forceCharge);
+                }
+                // 逐腿滑移限制：该腿滑移超过自己的门限时，只衰减这条腿的推进力。
+                // 没有显式覆盖（-1）时保留原来的全局滑移门禁/调速器语义。
+                if ((leg.SlipSpeedLimitMps >= 0.0F) && kernel.Feet[footIndex].SlipSampleValid)
+                {
+                    const double limit{std::max(static_cast<double>(leg.SlipSpeedLimitMps), 1.0e-3)};
+                    const double slip{std::max(0.0, static_cast<double>(kernel.Feet[footIndex].SlipSpeedMps))};
+                    if (slip > limit)
+                    {
+                        rawRequest *= std::clamp(1.0 - ((slip - limit) / limit), 0.0, 1.0);
+                    }
+                }
+                // 默认路径保留原来的“先按静摩擦锥封顶再判定”口径（逐位不变）；直接力
+                // 覆盖时保留原始请求，超过锥面的部分如实进入打滑账本。
+                const double request{perLegForceOverrides ? rawRequest : std::min(rawRequest, staticCone)};
+                kernel.Feet[footIndex].RequestedForceNewtons += static_cast<float>(request);
+                kernel.Feet[footIndex].ForceCharge = perLegWindupOverrides ? legCharge[footIndex] : forceCharge;
+                legRequestedForce[footIndex] += request;
+                totalRequestedForce += request;
                 const bool sticks{request <= staticCone};
                 const double transmitted{sticks ? request : (muKinetic * normal * loadTransfer * runLoadScale)};
                 const double groundResistance{rho * normal};
@@ -1884,17 +2061,73 @@ namespace Cbl::Demo::AnimationLab
                 probeForces[std::min<std::uint32_t>(probe, HostBackend::MaxDemoProbes - 1U)] += bodyForce;
                 kernel.Feet[footIndex].BodyForceNewtons += static_cast<float>(bodyForce);
             }
+            // 默认路径的分母仍是原始请求力（原来的 slip 记账口径）；直接力路径用
+            // 逐腿实际请求之和。
+            if (!perLegForceOverrides)
+            {
+                totalRequestedForce = requestedForce;
+            }
             const double bodyAcceleration{(mass > 0.0) ? (propulsion / mass) : 0.0};
             kernel.PropulsionAccelMps2 = bodyAcceleration;
             kernel.AdhesionForceNewtons = adhesion;
             kernel.ResistanceForceNewtons = resistance;
             kernel.SlipForceNewtons = slipForce;
             kernel.PropulsionForceNewtons = propulsion;
-            kernel.SlipFraction = (requestedForce > 0.0) ? static_cast<float>(slipForce / requestedForce) : 0.0F;
+            kernel.SlipFraction =
+                (totalRequestedForce > 0.0) ? static_cast<float>(slipForce / totalRequestedForce) : 0.0F;
             kernel.ResistanceFraction = (staticCapacity > 0.0) ? static_cast<float>(resistance / staticCapacity) : 0.0F;
-            requestedAcceleration = std::min(requestedAcceleration, bodyAcceleration);
+            // 直接逐腿力必须把实际合力写回身体请求；默认路径仍按旧的 min(请求, 实际) 口径。
+            requestedAcceleration =
+                perLegForceOverrides ? bodyAcceleration : std::min(requestedAcceleration, bodyAcceleration);
         }
-        kernel.RequestedForceNewtons = mass * requestedAcceleration;
+        else
+        {
+            totalRequestedForce = 0.0;
+        }
+        if (perLegForceOverrides)
+        {
+            kernel.RequestedForceNewtons = totalRequestedForce;
+            kernel.RequestedAccelMps2 = (mass > 0.0) ? (totalRequestedForce / mass) : 0.0;
+        }
+        else
+        {
+            kernel.RequestedForceNewtons = mass * requestedAcceleration;
+        }
+        // 逐腿发力方向：按每条腿的请求力加权旋转基准方向。只有存在非零覆盖时才
+        // 进入这条路径，默认方向和冲量逐位不变。
+        if (perLegDirectionOverrides)
+        {
+            constexpr double DegreesToRadians{3.14159265358979323846 / 180.0};
+            double sumX{0.0};
+            double sumY{0.0};
+            double sumZ{0.0};
+            double weightSum{0.0};
+            for (std::uint32_t foot{0U}; (foot < kernel.FootCount) && (foot < Anim::MaxFeet); ++foot)
+            {
+                const double weight{legRequestedForce[foot]};
+                if (weight <= 1.0e-9)
+                {
+                    continue;
+                }
+                const double radians{static_cast<double>(legTuningOf(foot).DirectionDegrees) * DegreesToRadians};
+                const double cosine{std::cos(radians)};
+                const double sine{std::sin(radians)};
+                sumX += weight * ((directionX * cosine) - (directionY * sine));
+                sumY += weight * ((directionX * sine) + (directionY * cosine));
+                sumZ += weight * directionZ;
+                weightSum += weight;
+            }
+            if (weightSum > 1.0e-9)
+            {
+                const double length{std::sqrt((sumX * sumX) + (sumY * sumY) + (sumZ * sumZ))};
+                if (length > 1.0e-9)
+                {
+                    directionX = sumX / length;
+                    directionY = sumY / length;
+                    directionZ = sumZ / length;
+                }
+            }
+        }
         kernel.AvailableAccelMps2 = kernel.PropulsionAccelMps2;
 
         // 斜面上冲量**沿切平面**（含竖直分量）：水平冲量的法向分量会被支撑约束吃掉，
@@ -1908,6 +2141,13 @@ namespace Cbl::Demo::AnimationLab
         Physics::ImpulseVector impulse{};
         if (slopeDrive)
         {
+            const double magnitude{requestedAcceleration * kernel.HostConfig.MassKilograms * deltaSeconds};
+            impulse = Physics::ImpulseVector{directionX * magnitude, directionY * magnitude, directionZ * magnitude};
+        }
+        else if (perLegForceOverrides)
+        {
+            // 直接力已经按逐接触点静摩擦锥/载荷转移算成 bodyAcceleration；不要再套
+            // MakeTractionBudget 的旧预算，否则同一份摩擦被二次打折，力调大也推不动。
             const double magnitude{requestedAcceleration * kernel.HostConfig.MassKilograms * deltaSeconds};
             impulse = Physics::ImpulseVector{directionX * magnitude, directionY * magnitude, directionZ * magnitude};
         }
@@ -1966,6 +2206,33 @@ namespace Cbl::Demo::AnimationLab
             // 产生反向冲量；推进仍只走 Stance，不会被这个等效载荷加速。
             brakeNormal = kernel.HostConfig.MassKilograms * kernel.HostConfig.Gravity;
         }
+        // 逐腿 μ_b：按接触脚的载荷份额加权成身体级系数；默认路径仍用全局值。
+        double brakeCoefficient{kernel.Settings.BrakeCoefficient};
+        if (perLegBrakeOverrides)
+        {
+            double weightedCoefficient{0.0};
+            double weightSum{0.0};
+            for (std::uint32_t foot{0U}; foot < kernel.FootCount; ++foot)
+            {
+                const LabFootContact& contact{kernel.Feet[foot]};
+                if (!contact.Touching && !contact.Stance)
+                {
+                    continue;
+                }
+                const LabLegTuning& leg{legTuningOf(foot)};
+                const double coefficient{leg.BrakeCoefficient >= 0.0F
+                                             ? std::clamp(static_cast<double>(leg.BrakeCoefficient), 0.0, 2.0)
+                                             : static_cast<double>(kernel.Settings.BrakeCoefficient)};
+                const double weight{std::max(static_cast<double>(contact.LoadShare), 1.0e-3)};
+                weightedCoefficient += coefficient * weight;
+                weightSum += weight;
+            }
+            if (weightSum > 1.0e-9)
+            {
+                brakeCoefficient = weightedCoefficient / weightSum;
+            }
+        }
+        kernel.BrakeCoefficientEffective = static_cast<float>(brakeCoefficient);
         const double bodySpeed{std::sqrt((currentX * currentX) + (currentY * currentY))};
         const bool runBrake{InOutApp.Movement.Sprint.Active() || InOutApp.Movement.Sprint.BrakeWalk ||
                             InOutApp.Movement.Sprint.RunBraking};
@@ -1988,8 +2255,7 @@ namespace Cbl::Demo::AnimationLab
             (requestedSpeed < (bodySpeed - 0.05))};
         const bool directionBrake{(bodySpeed > 0.30) && (requestLength > 0.05) &&
                                   (directionError > static_cast<double>(InConfig.LegBrakeAngleRad))};
-        if (((speedBrake || directionBrake) && (kernel.Settings.BrakeCoefficient > 0.0)) && (bodySpeed > 1.0e-6) &&
-            (brakeNormal > 0.0))
+        if (((speedBrake || directionBrake) && (brakeCoefficient > 0.0)) && (bodySpeed > 1.0e-6) && (brakeNormal > 0.0))
         {
             // 需要的反向减速度 = 速度误差在旧速度方向上的分量 ÷ 伺服响应时间。
             // 用逐 tick 差值直接除 dt 会把任何 20° 的转向都算成饱和（一步转完），
@@ -2001,7 +2267,7 @@ namespace Cbl::Demo::AnimationLab
                 -((requestX - currentX) * (currentX / bodySpeed) + (requestY - currentY) * (currentY / bodySpeed)))};
             const double desiredDeceleration{opposingError / brakeResponseSeconds};
             double brakeForce{
-                std::min({kernel.Settings.BrakeCoefficient * brakeNormal,
+                std::min({brakeCoefficient * brakeNormal,
                           kernel.HostConfig.MassKilograms * desiredDeceleration,
                           (kernel.HostConfig.MassKilograms * bodySpeed) / std::max(deltaSeconds, 1.0e-6)})};
             // 主动通道和腿部制动通道用的是**同一份**地面摩擦：两路各自按摩擦上限给力
@@ -2268,6 +2534,14 @@ namespace Cbl::Demo::AnimationLab
 
         const double deltaSeconds{std::max(static_cast<double>(InDeltaSeconds), 1.0e-5)};
         const float slipDenominator{std::max(0.20F, kernel.LastSpeedMps)};
+        const LabClipTuning* clipTuning{ActiveClipTuning(InOutApp)};
+        const auto legTuningOf = [clipTuning](std::uint32_t InFoot) noexcept -> const LabLegTuning&
+        {
+            static const LabLegTuning fallback{};
+            return (clipTuning != nullptr) ? LegTuningForFoot(*clipTuning, InFoot) : fallback;
+        };
+        // 两只支撑脚都建锚并量滑移，供逐腿读数/门限使用；身体级统计仍只取驱动脚，
+        // 保持原来的 §13.6/调速器口径。
         // 累计口径（规范 §13.6）：种植脚累计漂移 ÷ 身体累计位移。单帧比值会被换步、IK
         // 夹紧的毫米级修正放大成一个尖峰，累计比值才是“这段路一共滑了多少”。
         const Anim::Vec3 bodyNow{InOutApp.Movement.Position.x, 0.0F, InOutApp.Movement.Position.z};
@@ -2328,6 +2602,14 @@ namespace Cbl::Demo::AnimationLab
             foot.DriftMeters = 0.0F;
             foot.SlipSpeedMps = 0.0F;
             foot.SlipRatio = 0.0F;
+            foot.SlipSampleValid = false;
+        }
+        for (std::uint32_t footIndex{0U}; (footIndex < kernel.FootCount) && (footIndex < Anim::MaxFeet); ++footIndex)
+        {
+            const LabLegTuning& leg{legTuningOf(footIndex)};
+            kernel.Feet[footIndex].SlipSpeedLimitMps = (leg.SlipSpeedLimitMps >= 0.0F)
+                                                           ? std::clamp(leg.SlipSpeedLimitMps, 0.0F, 5.0F)
+                                                           : kernel.Settings.PerLegSlipSpeedLimitMps;
         }
         kernel.StanceFootCount = 0U;
         // 方向过渡的混合相位可能让两只脚都低于 0.5 而判 Swing，但几何接触仍在。
@@ -2584,7 +2866,7 @@ namespace Cbl::Demo::AnimationLab
             // 落地/离地的前两帧里，脚还在被惯性化与地面修正带到接触面，属于过渡而不是
             // 滑步；跳过它们（与 LabMetrics 的 settledSupport 同一口径）。
             const bool settled{foot.StanceTicks >= 4U};
-            const bool measured{planted || (!kernel.Settings.FootLock && (footIndex == driveFoot) && settled)};
+            const bool measured{planted || (!kernel.Settings.FootLock && foot.Stance && settled)};
             if (!measured)
             {
                 foot.PlantedLast = false;
@@ -2648,14 +2930,35 @@ namespace Cbl::Demo::AnimationLab
             foot.DriftMeters = drift;
             foot.SlipSpeedMps = driftDelta / static_cast<float>(deltaSeconds);
             foot.SlipRatio = foot.SlipSpeedMps / slipDenominator;
-            kernel.SlipDistanceMeters += static_cast<double>(driftDelta);
-            maxDrift = std::max(maxDrift, drift);
-            maxSlip = std::max(maxSlip, foot.SlipRatio);
-            sumSlip += foot.SlipRatio;
-            ++slipSamples;
+            foot.SlipSampleValid = true;
+            // 身体级统计仍取驱动脚（脚锁 A/B 时取全部种植脚），避免副脚的锚点波动
+            // 改变原来的 Max/Mean/累计滑移；逐腿值已经写在 foot 上供面板显示。
+            if (planted || (footIndex == driveFoot))
+            {
+                kernel.SlipDistanceMeters += static_cast<double>(driftDelta);
+                maxDrift = std::max(maxDrift, drift);
+                maxSlip = std::max(maxSlip, foot.SlipRatio);
+                sumSlip += foot.SlipRatio;
+                ++slipSamples;
+            }
         }
         kernel.MaxSlipRatio = maxSlip;
         kernel.MeanSlipRatio = (slipSamples > 0U) ? (sumSlip / static_cast<float>(slipSamples)) : 0.0F;
+        // 调速器的门限取**全部支撑脚**的平均；滑移采样只量驱动脚，但左右腿的
+        // 门限覆盖都应参与判定。
+        float sumStanceSlipLimit{0.0F};
+        std::uint32_t stanceSlipLimitCount{0U};
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            if (kernel.Feet[footIndex].Stance)
+            {
+                sumStanceSlipLimit += kernel.Feet[footIndex].SlipSpeedLimitMps;
+                ++stanceSlipLimitCount;
+            }
+        }
+        kernel.SlipSpeedLimitEffectiveMps = (stanceSlipLimitCount > 0U)
+                                                ? (sumStanceSlipLimit / static_cast<float>(stanceSlipLimitCount))
+                                                : kernel.Settings.PerLegSlipSpeedLimitMps;
         kernel.MaxDriftMeters = maxDrift;
 
         // 两段前摇的读数：t_contact（支撑确认）与 t_ramp = v_target / a_body。

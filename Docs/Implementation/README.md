@@ -54,6 +54,7 @@ ctest --preset dev
 - [Animation runtime](AnimationRuntime.md)
 - [Demo](Demo.md)
 - [Demo architecture](DemoArchitecture.md)
+- [Debug UI](DebugUi.md)
 - [Physics Lab](../Testing/PhysicsLab.md)
 - [Animation Lab](../Testing/AnimationLab.md)
 - [测试](../Testing.md)

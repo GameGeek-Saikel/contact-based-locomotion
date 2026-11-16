@@ -8,7 +8,7 @@ Cbl 与 Demo 的测试命令、目标与验收来源。
 Build\cbl.bat -Task test
 ~~~
 
-当前全量 63 项（`ctest --preset dev`）：每个测试目标一项，Demo 探针与基准各占一项。
+当前全量 64 项（`ctest --preset dev`）：每个测试目标一项，Demo 探针与基准各占一项。
 
 CTest 的粒度是**测试目标**而不是 gtest 用例：断言在目标进程内全部执行，失败信息照常输出。
 排查单个套件/用例时直接带过滤键运行目标：
@@ -72,6 +72,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLDemo --mode physics` | 纯物理可视化：胶囊、探针、支撑点；人工观察用 |
 | `CBLDemo --mode animation` | 动画子集：UAL1+UAL2 Motion Matching、WASD/C&S、轨道相机、默认测试地形 |
 | `CBLDemo`（默认） | 融合档：动画 Lab + 内核位移；力驱动、表面表（μ_s/μ_k/ρ）、§13.6 滑移门禁 |
+| `CBLDemoLabTuningTests` | 不加载资产/不开窗口：逐腿发力调参默认值、重置后片段数不变、逐腿访问器不越界、连接性过滤排除 Jump/Land/Roll/Swim/Crouch/Sprint |
 | `CBLDemoContactProbe` | `--contact-probe --scene full`：无接地零推进、四种材质到 0.9 m/s 的 tick 数递增、累计脚滑 ≤ 5% |
 | `CBLDemoContactProbeCourse` | `--contact-probe --scene course`：同一门控在楼梯/坡/障碍地形上通过 |
 | `CBLDemoFusedTerrainProbe` | `--fused-terrain-probe --scene course`：位移层 + 脚部地形门禁——12/22/32° 坡按**走路、冲刺、下坡冲刺**三档检查单 tick 抬升 = 理想坡升、**可见高度**（身体 + 显示根）同量级、全程接地；水平进度按沿坡速率验收（上坡 `0.90–1.20·flat·cosθ`，下坡 `≤1.30·flat`，冲刺瞬态 `≥0.55·flat·cosθ`，下坡冲刺 `≤1.60·flat`）；坡上播放率必须跟实际水平速度（walk 均值 `<0.99×` 沿坡目标）；坡面 9 条路径（上/下/**下冲刺**/冲刺/贴边/横移上/横移下/**屋脊横穿**/斜向）的脚部读数为硬门禁；0.18 m 楼梯与 0.20 m 高台台阶能上（身体逐 tick 落到实测踏面、可见高度 ≤ 4 cm、支撑脚残差 ≤ 6 cm、支撑腿伸直比 ≥ 0.55）、下楼梯逐级落；冲刺上/下楼梯可见阶跃 ≤ 7 cm（竖向爬升率的物理下界）；冲刺撞 0.45 m 障碍必须挡住且不起坡（"盲抬后摔回"的回归）；50° 对照坡与墙仍被挡住。读数里的 `knee`/`jumps` 是显示姿态膝关节单帧步长及其 >0.20 m 的帧数（腿部抽动**硬门禁**，全部坡档必须为 0），`alignJumps` 是脚掌朝向法线 >10° 的单帧翻转帧数；探针失效帧由 `SupportMemorySeconds` 的支撑记忆保持连续（见 [grounding-and-slopes.md](Research/grounding-and-slopes.md)） |

@@ -132,8 +132,8 @@ Demo/
 │  ├─ Main.cpp        --mode 分发；默认融合档
 │  ├─ Modes.h         各模式入口声明
 │  ├─ AnimationLab/
-│  │  ├─ Lab/         状态、指标、移动、动画、查询、内核位移、探针、录制回放
-│  │  └─ Visual/      窗口、渲染、命令行、资产加载与交互循环
+│  │  ├─ Lab/         状态、指标、移动、动画、查询、内核位移、调参、探针、录制回放
+│  │  └─ Visual/      窗口、渲染、命令行、资产加载、调试面板与交互循环
 │  └─ PhysicsLab/     物理子集：Core（会话 + headless CLI）+ Visual
 └─ Assets/   UAL1 / UAL2（CC0，只读）
 ~~~
@@ -162,9 +162,22 @@ Demo/
 | `Lab/LabProbes*.cpp` | 无窗口探针；统一 `bool(LabApp&, const Options&)` 签名 |
 | `Lab/LabProbesContact.cpp` | 融合位移门禁：接地门控、地形摩擦、脚滑 |
 | `Lab/LabRecording.cpp` | 流式 CSV、回放与自检 |
-| `Visual/AnimationLabMain.cpp` | 窗口/渲染/命令行/资产加载/交互循环 |
+| `Lab/LabTuning.*` | 逐片段逐腿发力覆盖表、连接性过滤、片段名；不依赖内核，单元测试单独编译 |
+| `Lab/LabDebugControls.cpp` | 物理/非物理切换、材质摩擦表重写、启动默认恢复 |
+| `Visual/LabDebugUi.*` | ImGui 面板：四页、双语、自绘图表、叠加层开关 |
+| `Visual/AnimationLabMain.cpp` | 窗口/渲染/命令行/资产加载/交互循环/调试绘制 |
 
 探针由 `RunAnimationLab` 里的一张 `{flag, entry, failureCode}` 表分发，新增探针只加一行。
+
+## 调试面板
+
+`LabDebugUi.*` 是渲染帧上的 ImGui 覆盖层，不属于 tick：它在 `TickLab` 之后读取
+`LabApp::TickTiming`、`MotionReport` 与 `LabKernelState`，只写宿主侧的
+`LabClipTuning`、`LabSettings` 和叠加层开关。默认配置下这些覆盖全部是恒等值，仿真与
+未接面板时逐位一致；探针与 headless 路径不初始化 ImGui，也不付逐 tick 采样/绘制开销。
+
+面板分为选项、动画、性能、物理与脚部四页；`Esc` 只收起不退出，`Ctrl+Q` 退出。逐片段
+覆盖与快捷键的完整语义见 [DebugUi.md](DebugUi.md)。
 
 ## 构建选项
 
@@ -183,6 +196,7 @@ Demo/
 | `CBLDemoFusedCameraTurnProbe` | `--camera-turn-probe --scene flat`：速度保持、支撑脚横向速度、pivot 与 Lean |
 | `CBLDemoPredictionTrackProbe` | `--prediction-track-probe --scene flat`：前向预测与 0.2–1.2 s 实际位移一致 |
 | `CBLAnimationLab*` | 动画子集探针（历史名字保留，命令改为 `CBLDemo --mode animation ...`） |
+| `CBLDemoLabTuningTests` | 不开窗口/不加载资产：默认覆盖、重置、逐腿访问器与连接性过滤的纯宿主侧回归 |
 | `CBLPhysicsLabTests` | 物理子集确定性回归 |
 
 ## 结构债
