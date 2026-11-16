@@ -408,7 +408,7 @@ namespace Cbl::Demo::AnimationLab
         // 冲刺制动段（BrakeWalk）**强制**只选 Walk：Jog 的支撑占空比只有 ~14%，0.30 s
         // 制动窗口里几乎不产生接触冲量——把候选限制到 Walk，踩地的支撑相才能真正
         // 把旧动量吃掉（腿部制动），配合方向层按输入意图给新方向的腿发力。
-        if (InApp.Movement.Sprint.BrakeWalk || InApp.Movement.ClimbWalk)
+        if (InApp.Movement.Sprint.BrakeWalk)
         {
             OutQuery.RequiredClipTags = Anim::ToMask(Anim::ClipTag::Walk);
         }
@@ -618,7 +618,7 @@ namespace Cbl::Demo::AnimationLab
         // 腾空段没有任何接触点能按 μ_b·N 制动；Walk 的 55–70% 才有足够的接触预算，
         // 配合按身体速度的距离匹配（见 brakeGait），支撑脚滑移从 3.5–3.8 m/s 降下来。
         // 放在 ApplySprintQueryTags 之后：冲刺标签会写 RequiredClipTags，覆盖必须最后生效。
-        if (InApp.Movement.Sprint.BrakeWalk || InApp.Movement.ClimbWalk)
+        if (InApp.Movement.Sprint.BrakeWalk)
         {
             OutQuery.Flags &=
                 ~(Anim::MotionQueryFlagRun | Anim::MotionQueryFlagLockSelection | Anim::MotionQueryFlagIdle);

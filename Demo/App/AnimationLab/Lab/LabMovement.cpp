@@ -810,9 +810,7 @@ namespace Cbl::Demo::AnimationLab
             const bool keyA{InKeys[SDL_SCANCODE_A]};
             const bool keyS{InKeys[SDL_SCANCODE_S]};
             const bool keyD{InKeys[SDL_SCANCODE_D]};
-            const bool sprintHeldRaw{InKeys[SDL_SCANCODE_LSHIFT] || InKeys[SDL_SCANCODE_RSHIFT]};
-            // 陡坡上 Shift 只到 Walk：Jog 支撑占空比不足以对抗 g·sinθ。
-            const bool sprintHeld{sprintHeldRaw && !InOutState.ClimbWalk};
+            const bool sprintHeld{InKeys[SDL_SCANCODE_LSHIFT] || InKeys[SDL_SCANCODE_RSHIFT]};
             if (keyW && !InOutState.PrevW)
             {
                 InOutState.ForwardKey = 1;
@@ -1118,8 +1116,7 @@ namespace Cbl::Demo::AnimationLab
             // 接触仍按 Walk 的 0.5 m/s 请求，接触力被压小、脚一落地就滑。
             // Walk 制动段（掉头/入弯）由 Walk 目标与制动通道接管：Shift 还按着也不能把
             // 目标速度写回 5.5，否则步态已经是 Walk、身体还在按奔跑目标推。
-            const bool sprintRequested{!sprint.BrakeWalk && !InOutState.ClimbWalk &&
-                                       (sprintActive || (sprintHeld && wantsMove))};
+            const bool sprintRequested{!sprint.BrakeWalk && (sprintActive || (sprintHeld && wantsMove))};
             // 收油减速（目标速度低于身体速度）：Walk 按身体速度重定时，让支撑相
             // 鞋底行程等于身体位移。只覆盖奔跑档的减速（>1.3 m/s），正常步行收步
             // 仍走运行时默认的距离匹配；反向急停由 brakeGait 负责，不在这里重复。

@@ -739,16 +739,6 @@ namespace Cbl::Demo::AnimationLab
         Math::Vec3 Position{0.0F, 0.0F, 0.0F};
         /** 起跑蓄力：动画查询保持冲刺目标，但内核不施加推进。 */
         bool WindupHold{false};
-
-        /**
-         * @brief 陡坡上强制 Walk（Shift 不进入冲刺）。
-         *
-         * 由内核上一 tick 的支撑法线决定：`cosθ < 0.94`（约 20°）进入，回升到 0.96
-         * （约 16°）退出。32° 上 Jog 的 12–14% 支撑占空比无法持续对抗
-         * `g·sinθ`，冲刺只会冲到中途再滑回来；这里把 Shift 降级为 Walk，
-         * 不注入能量，也不改变平地的冲刺。
-         */
-        bool ClimbWalk{false};
         Math::Vec3 Velocity{0.0F, 0.0F, 0.0F};
         float Yaw{0.0F};
         /**
