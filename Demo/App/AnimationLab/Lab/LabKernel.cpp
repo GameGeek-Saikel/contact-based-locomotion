@@ -580,6 +580,13 @@ namespace Cbl::Demo::AnimationLab
                 foot.Friction = kernel.Settings.MaterialFriction ? kernel.MaterialFriction[materialIndex]
                                                                  : static_cast<float>(kernel.Settings.PatternFriction);
             }
+
+            // 坡上 Shift→Walk 的策略开关：由上一 tick 的支撑法线给出，带 20°/16° 迟滞。
+            // 只影响输入层（`ClimbWalk`），不改内核冲量；平地的冲刺仍逐位不变。
+            const float climbEnterCos{0.94F};
+            const float climbExitCos{0.96F};
+            const float threshold{InOutApp.Movement.ClimbWalk ? climbExitCos : climbEnterCos};
+            InOutApp.Movement.ClimbWalk = kernel.SlopeDrive && (kernel.SlopeCosTheta < threshold);
         }
 
         /** @return 状态（胶囊中心）→ 模型原点（脚底）的 Demo 世界位置。 */

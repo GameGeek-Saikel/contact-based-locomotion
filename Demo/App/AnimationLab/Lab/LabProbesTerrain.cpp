@@ -2291,13 +2291,17 @@ namespace Cbl::Demo::AnimationLab
                                                              : 0.0F};
                 const bool playbackOk{pass.Lateral || edgePass || downPass || sprintPass ||
                                       (averagePlayback < (0.99F * pass.SpeedMps))};
+                // 陡坡冲刺必须已经降级为 Walk：Jog 的支撑占空比 12–14%，32° 冲刺只会滑回。
+                // 22°/32° sprint 的 stance 帧数要从旧实现的 25–26/110 回到 ≥30%。
+                const bool climbOk{!sprintPass || (slope.AngleDegrees < 20.0F) ||
+                                   (run.StanceTicks >= ((run.Ticks * 30U) / 100U))};
                 // 贴边档按"脚"判据验收（与横移同一套）：沿坡侧边行走的看点就是脚，
                 // 不涉及"能不能爬上去"那种行程判据。
                 const bool slopeOk{
                     (pass.Lateral || edgePass)
                         ? (smooth && visibleSmooth && grounded && feetGrounded && feetShallow && feetSteady)
                         : (travelled && notOverspeed && tracks && smooth && visibleSmooth && grounded && contactOk &&
-                           playbackOk && feetGrounded && feetShallow && feetSteady)};
+                           playbackOk && climbOk && feetGrounded && feetShallow && feetSteady)};
                 // 横移 / 跨坡档是**硬门禁**：它们曾经整档"已知失败"（22° 穿透 0.076、32° 穿透
                 // 0.143、支撑脚单帧 5.7 cm），后来又发现探针把锚点接错、根本没走到屋脊。
                 // 现在统一鞋底参考 + 落位探针在根写入之前测 + 单通道下降之后全部通过，
@@ -2317,7 +2321,7 @@ namespace Cbl::Demo::AnimationLab
                     "swingFloat=%.3f@%u/%u swingExcess=%.3f@%u/%u "
                     "legRatio=%.2f "
                     "grounded=%u/%u stance=%u/%u travelled=%u tracks=%u smooth=%u visible=%u "
-                    "contact=%u pbOk=%u pbs=%.2f/%.2f %s\n",
+                    "contact=%u pbOk=%u climbOk=%u pbs=%.2f/%.2f %s\n",
                     slope.Name,
                     static_cast<double>(slope.AngleDegrees),
                     pass.Label,
@@ -2383,6 +2387,7 @@ namespace Cbl::Demo::AnimationLab
                     visibleSmooth ? 1U : 0U,
                     contactOk ? 1U : 0U,
                     playbackOk ? 1U : 0U,
+                    climbOk ? 1U : 0U,
                     static_cast<double>(averagePlayback),
                     static_cast<double>(run.MaxPlaybackSpeedMps),
                     slopeOk ? "PASS" : "FAIL");
