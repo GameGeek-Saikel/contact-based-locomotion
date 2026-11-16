@@ -408,9 +408,13 @@ namespace Cbl::Demo::AnimationLab
                 const bool sideInput{
                     (std::fabs(InOutApp.Movement.CleanInput.x) > 0.15F) &&
                     (std::fabs(InOutApp.Movement.CleanInput.x) > (std::fabs(InOutApp.Movement.CleanInput.y) * 1.20F))};
+                // 坡上**不**混入 foot-model 速度：authored 片段在 8 向混合里的横向脚速会被
+                // 当成"地面在动"，在 32° 上把身体往侧面推（实测 W 直行时出现 0.5–0.9 m/s
+                // 的横向速度，最后从坡侧滑出去）。坡上地面速度只取请求方向；横向纠偏交给
+                // 主动冲量与被动摩擦。
                 const bool walkContact{kernel.Settings.PerFootSurfaceVelocity && !sideInput && (stanceCount >= 2U) &&
                                        !InOutApp.Movement.Sprint.Active() && !InOutApp.Movement.Intent.Braking &&
-                                       !InOutApp.MotionReport.TransitionActive &&
+                                       !InOutApp.MotionReport.TransitionActive && !kernel.SlopeDrive &&
                                        (glm::length(InOutApp.Movement.Velocity) > 0.55F) &&
                                        (InOutApp.Movement.GaitTarget <= 1.5F)};
                 if (walkContact && stanceReady && (kernel.FootValid[footIndex] != 0U))
@@ -1084,6 +1088,7 @@ namespace Cbl::Demo::AnimationLab
         const Physics::VelocityVector velocity{Physics::GetVelocity(kernel.Character.State)};
         const double currentX{velocity.X};
         const double currentY{velocity.Y};
+        const double currentZ{velocity.Z};
 
         // Run/Jog 非侧移由**支撑脚的实际步幅**驱动：鞋底在模型空间向后走多少，
         // 身体就走多少；腾空时没有支撑脚，请求速度等于当前速度（只保留惯性）。
@@ -1242,18 +1247,59 @@ namespace Cbl::Demo::AnimationLab
                 requested *= limit / requestedSpeed;
             }
         }
-        // 内核系 (X, Y) = Demo (X, Z)。
-        const double deltaKernelX{static_cast<double>(requested.x) - currentX};
-        const double deltaKernelY{static_cast<double>(requested.z) - currentY};
-        const double deltaMagnitude{std::sqrt((deltaKernelX * deltaKernelX) + (deltaKernelY * deltaKernelY))};
-
-        double directionX{0.0};
-        double directionY{0.0};
-
-        if (deltaMagnitude > 1.0e-6)
+        // ===== 支撑面法向 / 切向分解（规范 §9.4.1，上下坡）=====
+        // 身体支撑面（上一 tick 的地面跟随结果）给出法线 n；把水平意图投影到切平面得到
+        // 切向 t。驱动沿 t 施加，而不是沿水平方向：水平冲量的法向分量会被支撑约束吸掉
+        // （32° 时只有 cosθ 的力落在切平面内），而重力沿 t 的分量由前馈抵消。
+        double supportNormalX{0.0};
+        double supportNormalY{0.0};
+        double supportNormalZ{1.0};
+        if (kernel.Ground.Walkable != 0U)
         {
-            directionX = deltaKernelX / deltaMagnitude;
-            directionY = deltaKernelY / deltaMagnitude;
+            const double rawX{static_cast<double>(kernel.Ground.NormalX) / 32768.0};
+            const double rawY{static_cast<double>(kernel.Ground.NormalY) / 32768.0};
+            const double rawZ{static_cast<double>(kernel.Ground.NormalZ) / 32768.0};
+            const double length{std::sqrt((rawX * rawX) + (rawY * rawY) + (rawZ * rawZ))};
+            if (length > 1.0e-6)
+            {
+                supportNormalX = rawX / length;
+                supportNormalY = rawY / length;
+                supportNormalZ = rawZ / length;
+            }
+        }
+        double intentHorizontalX{static_cast<double>(requested.x)};
+        double intentHorizontalY{static_cast<double>(requested.z)};
+        const double intentHorizontalLength{
+            std::sqrt((intentHorizontalX * intentHorizontalX) + (intentHorizontalY * intentHorizontalY))};
+        if (intentHorizontalLength > 1.0e-6)
+        {
+            intentHorizontalX /= intentHorizontalLength;
+            intentHorizontalY /= intentHorizontalLength;
+        }
+        else
+        {
+            const double currentHorizontalSpeed{std::sqrt((currentX * currentX) + (currentY * currentY))};
+            if (currentHorizontalSpeed > 1.0e-6)
+            {
+                intentHorizontalX = currentX / currentHorizontalSpeed;
+                intentHorizontalY = currentY / currentHorizontalSpeed;
+            }
+        }
+        const double horizontalNormal{(intentHorizontalX * supportNormalX) + (intentHorizontalY * supportNormalY)};
+        double slopeTangentX{intentHorizontalX - (horizontalNormal * supportNormalX)};
+        double slopeTangentY{intentHorizontalY - (horizontalNormal * supportNormalY)};
+        double slopeTangentZ{-(horizontalNormal * supportNormalZ)};
+        const double slopeTangentLength{std::sqrt((slopeTangentX * slopeTangentX) + (slopeTangentY * slopeTangentY) +
+                                                  (slopeTangentZ * slopeTangentZ))};
+        // 只在**沿坡向上 / 向下**时切到切向伺服；沿等高线横移（t_z ≈ 0）保持原水平伺服，
+        // 那里的坡度不改变步幅方向，切过去只会把已经调好的侧移门禁重新标定一次。
+        const bool slopeDrive{(slopeTangentLength > 1.0e-6) && (std::fabs(slopeTangentZ) > 0.05) &&
+                              (supportNormalZ > 0.0) && (intentHorizontalLength > 1.0e-6)};
+        if (slopeDrive)
+        {
+            slopeTangentX /= slopeTangentLength;
+            slopeTangentY /= slopeTangentLength;
+            slopeTangentZ /= slopeTangentLength;
         }
 
         const double currentSpeed{std::sqrt((currentX * currentX) + (currentY * currentY))};
@@ -1271,10 +1317,51 @@ namespace Cbl::Demo::AnimationLab
         // 目标附近衰减，死区吃掉毫米级误差。
         constexpr double VelocityDeadbandMps{0.02};
         const double responseSeconds{static_cast<double>(InConfig.VelocityResponseSeconds)};
-        const double speedError{std::max(0.0, deltaMagnitude - VelocityDeadbandMps)};
-        const double responseRate{(responseSeconds > 1.0e-3) ? (speedError / responseSeconds)
-                                                             : (deltaMagnitude / deltaSeconds)};
-        double requestedAcceleration{std::min(responseRate, rate)};
+        double directionX{0.0};
+        double directionY{0.0};
+        double directionZ{0.0};
+        double requestedAcceleration{0.0};
+        double slopeServoAccel{0.0};
+        double slopeFeedForward{0.0};
+        double slopeSinTheta{0.0};
+        double slopeTangentSpeed{0.0};
+        if (slopeDrive)
+        {
+            // 伺服目标 = **沿坡速率**（片段的 authored 步幅速度），不是水平速率：
+            // 沿坡 1.07 m/s 的水平进度是 1.07·cosθ，拿水平误差去伺服会一路顶到静摩擦锥。
+            const double speedAlongSlope{(currentX * slopeTangentX) + (currentY * slopeTangentY) +
+                                         (currentZ * slopeTangentZ)};
+            slopeTangentSpeed = speedAlongSlope;
+            const double signedError{requestedSpeed - speedAlongSlope};
+            slopeServoAccel = (responseSeconds > 1.0e-3)
+                                  ? (std::min(std::max(0.0, signedError - VelocityDeadbandMps) / responseSeconds, rate))
+                                  : std::min(std::max(0.0, signedError), rate);
+            // 重力前馈：g·t = −g·t_z。抵消它需要 +g·t_z；上坡为正、下坡为负（重力帮忙）。
+            // 前馈**不乘蓄力**：它抵消的是重力，不是推进力；乘上 charge 会让角色在蓄力
+            // 期间顺着坡往下滑，脚一离地 charge 归零、再滑，形成"站不住"的循环。
+            slopeFeedForward = static_cast<double>(kernel.HostConfig.Gravity) * slopeTangentZ;
+            requestedAcceleration = std::max(0.0, slopeServoAccel);
+            slopeSinTheta = std::max(0.0, slopeTangentZ);
+            directionX = slopeTangentX;
+            directionY = slopeTangentY;
+            directionZ = slopeTangentZ;
+        }
+        else
+        {
+            // 内核系 (X, Y) = Demo (X, Z)。
+            const double deltaKernelX{static_cast<double>(requested.x) - currentX};
+            const double deltaKernelY{static_cast<double>(requested.z) - currentY};
+            const double deltaMagnitude{std::sqrt((deltaKernelX * deltaKernelX) + (deltaKernelY * deltaKernelY))};
+            if (deltaMagnitude > 1.0e-6)
+            {
+                directionX = deltaKernelX / deltaMagnitude;
+                directionY = deltaKernelY / deltaMagnitude;
+            }
+            const double speedError{std::max(0.0, deltaMagnitude - VelocityDeadbandMps)};
+            const double responseRate{(responseSeconds > 1.0e-3) ? (speedError / responseSeconds)
+                                                                 : (deltaMagnitude / deltaSeconds)};
+            requestedAcceleration = std::min(responseRate, rate);
+        }
 
         // CBL §8.2 的 charge：按移动输入保持时间蓄力，方向输入归零/制动时清零。
         // 蓄力本身不按支撑相重置——跑步的支撑帧很短，逐帧重置会让每步都到不了满力；
@@ -1331,10 +1418,16 @@ namespace Cbl::Demo::AnimationLab
             kernel.ForceCharge = 1.0F;
         }
         requestedAcceleration *= static_cast<double>(forceCharge);
+        // 坡度重力前馈在蓄力之后叠加（见上：它不随 charge 缩放）。
+        if (slopeDrive)
+        {
+            requestedAcceleration = std::max(0.0, requestedAcceleration + slopeFeedForward);
+        }
         // 起步第一只支撑脚：请求速度还在 GaitSpeed 的 0.5 m/s 斜坡上，接触力
         // 会被压到几十牛；这里给一个短促的起步力下限，防止脚一落地就滑。
         // 只作用于 Sprint 已激活、第一次支撑且速度仍低的情况，其他步态不变。
-        if (InOutApp.Movement.Sprint.Active() && (InOutApp.Movement.GaitTarget > 1.5F) && (currentSpeed < 2.0))
+        if (!slopeDrive && InOutApp.Movement.Sprint.Active() && (InOutApp.Movement.GaitTarget > 1.5F) &&
+            (currentSpeed < 2.0))
         {
             // 人类起跑峰值约 5.77 m/s²；8 m/s² 会让身体 0.6 s 就冲到 5.5，观感过猛。
             requestedAcceleration =
@@ -1377,7 +1470,6 @@ namespace Cbl::Demo::AnimationLab
                                                                              kernel.HostConfig.Pattern.Alpha,
                                                                              kernel.HostConfig.PatternFriction)};
         kernel.AvailableTractionNewtons = traction.ActualTractionNewtons;
-        kernel.RequestedAccelMps2 = requestedAcceleration;
 
         // 发力/阻力/打滑：把请求的推进力按 N_k 分到各接触点（规范 §9.4 的推进形态）。
         //   粘着  T_k = F_req,k                       （F_req,k ≤ μ_s·N_k）
@@ -1386,7 +1478,6 @@ namespace Cbl::Demo::AnimationLab
         //   净推进 F_body,k = max(0, T_k − R_k)
         // 打滑的力进腿（腿空转，播放率加快），阻力把推进吃掉（腿变沉，播放率放慢）。
         const double mass{kernel.HostConfig.MassKilograms};
-        const double requestedForce{mass * requestedAcceleration};
         kernel.PropulsionAccelMps2 = 0.0;
         kernel.AdhesionForceNewtons = 0.0;
         kernel.ResistanceForceNewtons = 0.0;
@@ -1426,6 +1517,9 @@ namespace Cbl::Demo::AnimationLab
         // 右移由右腿（脚 1）主导。写反会让门控把推进压在副腿上，比不门控更糟。
         const std::uint32_t driveFoot{(strideLocalX > 0.0F) ? 0U : 1U};
         double totalNormal{0.0};
+        double carriedNormal{0.0};
+        double supportStaticCapacity{0.0};
+        double carriedStaticCapacity{0.0};
         for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
         {
             const Contacts::BudgetPoint& point{kernel.Character.Budget.Points[index]};
@@ -1433,43 +1527,110 @@ namespace Cbl::Demo::AnimationLab
             {
                 continue;
             }
-            if (kernel.Settings.ContactGating)
+            const double normal{Contacts::DequantizeForceRaw(point.NormalForceRaw)};
+            // 预算的 @c LoadShare 按**所有接触点**等分体重；摆动脚、包含层胶囊即使不参与
+            // 发力也会分走 N_k。发力门控只留支撑脚之后，支撑脚就只剩一部分体重，静摩擦锥
+            // 跟着变小——上坡时连重力切向分量都托不住。物理上体重由支撑脚承担：把未参与
+            // 发力的接触份额**转移**给支撑脚（只在支撑脚之间按 N_k 比例重分配），
+            // 转移倍率封顶 4（最大脚数）。
+            carriedNormal += normal;
+            const std::uint32_t probe{point.Key.ProbeIndex};
+            if ((probe >= kernel.ProbeFoot.size()) || (kernel.ProbeFoot[probe] == 0xFFU))
             {
-                const std::uint32_t probe{point.Key.ProbeIndex};
-                if ((probe >= kernel.ProbeFoot.size()) || (kernel.ProbeFoot[probe] == 0xFFU))
+                continue;
+            }
+            const std::uint32_t footIndex{kernel.ProbeFoot[probe]};
+            if (footIndex >= kernel.FootCount)
+            {
+                continue;
+            }
+            const std::uint32_t material{
+                std::min<std::uint32_t>(kernel.Feet[footIndex].Material, HostGeometry::MaxMaterialEntries - 1U)};
+            carriedStaticCapacity += static_cast<double>(kernel.MaterialFriction[material]) * normal;
+            if (kernel.Settings.ContactGating && !kernel.Feet[footIndex].Stance)
+            {
+                // 摆动脚/刚擦地但还没进入 Support 的脚不承担主动冲量：否则身体
+                // 会被一只还在抬离/落下的脚推走，支撑脚相对地面滑动。
+                continue;
+            }
+            if (sideDriveGate && (footIndex != driveFoot))
+            {
+                continue;
+            }
+            totalNormal += normal;
+            supportStaticCapacity += static_cast<double>(kernel.MaterialFriction[material]) * normal;
+        }
+        const double loadTransfer{(totalNormal > 1.0e-6) ? std::clamp(carriedNormal / totalNormal, 1.0, 4.0) : 1.0};
+        const double staticCapacity{supportStaticCapacity * loadTransfer};
+        kernel.BudgetParticipantCount = 0U;
+        for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
+        {
+            kernel.BudgetParticipantCount += (kernel.Character.Budget.Points[index].GateOpen != 0U) ? 1U : 0U;
+        }
+        kernel.BudgetPointCount = kernel.Character.Budget.PointCount;
+        kernel.CarriedNormalNewtons = carriedNormal;
+        kernel.SupportNormalNewtons = totalNormal;
+        kernel.LoadTransfer = loadTransfer;
+        // **请求力按静摩擦锥封顶**（规范 §9.4.1）：上坡的请求一旦超过 μ_s·ΣN_k，逐点判据会整体
+        // 掉进动摩擦分支，富余被 slip 吃掉（32° 实测请求 10.4、实际 5.99 m/s²，位置卡住）。
+        // 在**分配之前**把沿切平面的总请求压到 0.98·μ_s·ΣN_k/m，解始终停在粘着分支。
+        // 0.98 是数值余量：逐点份额按 N_k 分配，浮点舍入不应让某一点刚好越过锥面。
+        double slopeStaticLimit{0.0};
+        if (slopeDrive && (mass > 0.0))
+        {
+            // 有支撑脚时用转移后的支撑载荷；没有支撑脚但仍有几何接触时用全部接触载荷，
+            // 只允许重力前馈（见 @c slopeFeedForwardOnly），不开放推进。
+            const double capacity{(staticCapacity > 0.0) ? staticCapacity : carriedStaticCapacity};
+            if (capacity > 0.0)
+            {
+                slopeStaticLimit = 0.98 * capacity / mass;
+                if (requestedAcceleration > slopeStaticLimit)
                 {
-                    continue;
-                }
-                const std::uint32_t footIndex{kernel.ProbeFoot[probe]};
-                if ((footIndex >= kernel.FootCount) || !kernel.Feet[footIndex].Stance)
-                {
-                    // 摆动脚/刚擦地但还没进入 Support 的脚不承担主动冲量：否则身体
-                    // 会被一只还在抬离/落下的脚推走，支撑脚相对地面滑动。
-                    continue;
-                }
-                if (sideDriveGate && (footIndex != driveFoot))
-                {
-                    continue;
+                    requestedAcceleration = slopeStaticLimit;
                 }
             }
-            totalNormal += Contacts::DequantizeForceRaw(point.NormalForceRaw);
         }
+        kernel.SlopeDrive = slopeDrive;
+        kernel.SlopeCosTheta = supportNormalZ;
+        kernel.SlopeSinTheta = slopeSinTheta;
+        kernel.SlopeFeedForwardMps2 = slopeFeedForward;
+        kernel.SlopeStaticLimitMps2 = slopeStaticLimit;
+        kernel.SlopeTangentSpeedMps = slopeTangentSpeed;
+        kernel.SlopeServoAccelMps2 = slopeServoAccel;
         // 门控用**步态支撑相 + 实际法向载荷**：Stance 是内核接触与动画 Support 相位的
         // 交集，且带一 tick 的接触闩锁；没有支撑脚（腾空/落地过渡）不施加主动冲量。
         // 蓄力按输入保持时间（不按 StanceTicks），跑步的短支撑帧才能达到满力。
         const bool gated{kernel.Settings.ContactGating &&
                          ((kernel.StanceFootCount == 0U) || (forceCharge <= 0.0F) || !(totalNormal > 0.0))};
+        bool slopeFeedForwardOnly{false};
         if (gated)
         {
-            requestedAcceleration = 0.0;
+            // 支撑相相位与几何接触错开（换步 / 过渡帧）时，推进必须关掉；但坡度重力前馈
+            // 仍要施加——否则每个换步间隙身体都被 g·sinθ 拉下去，32° 上坡会反复
+            // "上一步、滑回来"。前馈只抵消重力、不产生推进；门控用**几何接触**
+            // （@c carriedNormal 或支撑表 @c SupportedFootCount）而不是 authored Support。
+            // 支撑表已确认、但接触预算还在两帧迟滞里的帧也要给前馈，否则 32° 每步都
+            // 在"支撑表有脚、B=0"的过渡帧掉速。
+            if (slopeDrive && (slopeFeedForward > 0.0) && ((carriedNormal > 0.0) || (kernel.SupportedFootCount > 0U)))
+            {
+                requestedAcceleration =
+                    std::min(slopeFeedForward, (slopeStaticLimit > 0.0) ? slopeStaticLimit : slopeFeedForward);
+                slopeFeedForwardOnly = true;
+            }
+            else
+            {
+                requestedAcceleration = 0.0;
+            }
         }
-        else if ((requestedForce > 0.0) && (totalNormal > 0.0))
+        kernel.SlopeFeedForwardOnly = slopeFeedForwardOnly;
+        kernel.RequestedAccelMps2 = requestedAcceleration;
+        const double requestedForce{mass * requestedAcceleration};
+        if (!gated && (requestedForce > 0.0) && (totalNormal > 0.0))
         {
             double adhesion{0.0};
             double resistance{0.0};
             double slipForce{0.0};
             double propulsion{0.0};
-            double staticCapacity{0.0};
             for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
             {
                 const Contacts::BudgetPoint& point{kernel.Character.Budget.Points[index]};
@@ -1492,15 +1653,18 @@ namespace Cbl::Demo::AnimationLab
                 const std::uint32_t material{
                     std::min<std::uint32_t>(kernel.Feet[footIndex].Material, HostGeometry::MaxMaterialEntries - 1U)};
                 const double normal{Contacts::DequantizeForceRaw(point.NormalForceRaw)};
-                const double request{requestedForce * (normal / totalNormal)};
                 const double muStatic{static_cast<double>(kernel.MaterialFriction[material])};
                 const double muKinetic{static_cast<double>(kernel.MaterialKinetic[material])};
                 const double rho{static_cast<double>(kernel.MaterialResistance[material])};
-                const bool sticks{request <= (muStatic * normal)};
-                const double transmitted{sticks ? request : (muKinetic * normal)};
+                // 逐点再按**转移后**的本点锥面封顶：异质材质时"总容量"是加权平均，单点 μ 可能更低。
+                // 粘着判据必须用同一个锥面——拿未转移的 μ_s·N_k 判会把转移后的请求误判成打滑，
+                // 又退回 μ_k·N_k，载荷转移就白做了。
+                const double staticCone{muStatic * normal * loadTransfer};
+                const double request{std::min(requestedForce * (normal / totalNormal), staticCone)};
+                const bool sticks{request <= staticCone};
+                const double transmitted{sticks ? request : (muKinetic * normal * loadTransfer)};
                 const double groundResistance{rho * normal};
                 adhesion += transmitted;
-                staticCapacity += muStatic * normal;
                 resistance += groundResistance;
                 slipForce += std::max(0.0, request - transmitted);
                 const double bodyForce{std::max(0.0, transmitted - groundResistance)};
@@ -1518,18 +1682,51 @@ namespace Cbl::Demo::AnimationLab
             kernel.ResistanceFraction = (staticCapacity > 0.0) ? static_cast<float>(resistance / staticCapacity) : 0.0F;
             requestedAcceleration = std::min(requestedAcceleration, bodyAcceleration);
         }
-        kernel.RequestedForceNewtons = requestedForce;
+        kernel.RequestedForceNewtons = mass * requestedAcceleration;
         kernel.AvailableAccelMps2 = kernel.PropulsionAccelMps2;
 
-        const Physics::VelocityVector intentDir{directionX, directionY, 0.0};
-        const Physics::ImpulseVector impulse{Locomotion::ComputeBlendedTractionImpulse(
-            traction, intentDir, requestedAcceleration, kernel.HostConfig.MassKilograms, deltaSeconds)};
-        kernel.AppliedAccelMps2 = (deltaSeconds > 0.0) ? (std::sqrt((impulse.X * impulse.X) + (impulse.Y * impulse.Y)) /
-                                                          (kernel.HostConfig.MassKilograms * deltaSeconds))
-                                                       : 0.0;
+        // 斜面上冲量**沿切平面**（含竖直分量）：水平冲量的法向分量会被支撑约束吃掉，
+        // 那正是"请求 479 N、只有 406 N 落在切平面内"的来源。
+        //
+        // 斜面上**不再**套用 @c MakeTractionBudget 的 @c EffectiveAccelMps2：那个预算按
+        // 接触预算的 @c ΣμN 算，摆动脚擦地时同样只给支撑脚一半载荷；本 tick 的静摩擦锥
+        // 已经按支撑脚载荷转移后的 @c staticCapacity 封顶，再套一层会重复打折。
+        // 平地 / 无坡仍走原路径，逐位不变。
+        const Physics::VelocityVector intentDir{directionX, directionY, directionZ};
+        Physics::ImpulseVector impulse{};
+        if (slopeDrive)
+        {
+            const double magnitude{requestedAcceleration * kernel.HostConfig.MassKilograms * deltaSeconds};
+            impulse = Physics::ImpulseVector{directionX * magnitude, directionY * magnitude, directionZ * magnitude};
+        }
+        else
+        {
+            impulse = Locomotion::ComputeBlendedTractionImpulse(
+                traction, intentDir, requestedAcceleration, kernel.HostConfig.MassKilograms, deltaSeconds);
+        }
+        if (slopeDrive)
+        {
+            kernel.AvailableTractionNewtons = staticCapacity;
+        }
+        kernel.AppliedAccelMps2 =
+            (deltaSeconds > 0.0)
+                ? (std::sqrt((impulse.X * impulse.X) + (impulse.Y * impulse.Y) + (impulse.Z * impulse.Z)) /
+                   (kernel.HostConfig.MassKilograms * deltaSeconds))
+                : 0.0;
 
+        // 牵引账本：伺服项走 @c RequestedAcceleration，重力切向项走 @c SlopeSinTheta，
+        // 两者相加才是这一 tick 的切向需求；把前馈重复记进伺服项会误报"超预算"。
+        double budgetAcceleration{requestedAcceleration};
+        double budgetSlopeSin{0.0};
+        if (slopeDrive)
+        {
+            const double feedForward{static_cast<double>(kernel.HostConfig.Gravity) * slopeTangentZ};
+            budgetAcceleration = std::max(0.0, requestedAcceleration - std::max(0.0, feedForward));
+            budgetSlopeSin = slopeSinTheta;
+        }
         kernel.HostConfig.Solve.Budget = Locomotion::MakeContactBudgetConfig(
-            kernel.HostConfig.MassKilograms, kernel.HostConfig.Gravity, requestedAcceleration, 0.0);
+            kernel.HostConfig.MassKilograms, kernel.HostConfig.Gravity, budgetAcceleration, 0.0);
+        kernel.HostConfig.Solve.Budget.SlopeSinTheta = budgetSlopeSin;
         kernel.HostConfig.Solve.PowerBudgetWatts = kernel.PowerBudgetWatts;
         kernel.HostConfig.Thrust = HostBackend::MakeThrustGrant(
             kernel.PowerBudgetWatts, std::max(1.0, kernel.HostConfig.PatternFriction * 6.0), 1U);

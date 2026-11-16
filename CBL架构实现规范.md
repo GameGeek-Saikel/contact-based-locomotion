@@ -200,6 +200,23 @@ v' = v + J / m
 
 `N_k = (m * g / C) * cos(theta_k)`，`C` 为参与接触数。摩擦锥：`|Jt| <= mu * Jn`。参与集使用两帧迟滞。站/滑由 `tan(theta) <= mu` 判定。适用域：平地、单一坡面、法线方向一致的接触集；异质法线由 Stage A 约束求解扩展。数学审计见 [Docs/Research/kernel-math-audit.md](Docs/Research/kernel-math-audit.md)。
 
+#### 9.4.1 法向 / 切向分解
+
+接触点的局部标架：`n_k` 指向角色一侧（单位向量）；`t` 是意图方向在切平面上的单位投影；`b = n × t`。`up` 是参考上方向，`cos(theta_k) = n_k · up`，`t_z = t · up`。
+
+1. **载荷**：`N_k = (m·g/C)·cos(theta_k)`，只分配给已确认、`SupportCapable`、法线朝 up 的接触；`Sum(N_k) = m·g·cos(theta)`。
+2. **法向**：`J_n,k = N_k·dt + (m/C_geo)·max(0, -v_n,k)`，沿 `n_k` 作用；`C_geo` 是几何有效接触点数；接触只推、不拉。
+3. **切向需求**：`a_t = a_servo + g·t_z`。`a_servo` 只处理"沿切平面的目标速率 - 当前切向速率"的残差；`F_t = m·a_t`，按 `N_k / Sum(N_k)` 分给支撑点。
+4. **摩擦锥**：先在分配前按总静摩擦锥封顶 `F_t <= 0.98·mu_s·Sum(N_k)`，再逐点按 `mu_s·N_k` 封顶。粘着时 `J_t,k = F_t,k·dt`；超锥时 `J_t,k = mu_k·N_k·dt`，`F_slip = F_t - J_t/dt` 进腿、不进身体。
+5. **方向**：主动冲量沿 `t`（含 `t_z`）施加，不得沿水平方向施加。水平冲量落在切平面内的分量只有 `F_h·cos(theta)`，法向分量会被支撑约束吃掉。
+6. **重力前馈**：`a_ff = g·t_z` 抵消重力切向分量，**不随推进蓄力缩放**；只在至少一个几何接触存在时施加。上坡 `t_z > 0`，下坡 `t_z < 0`（重力帮忙，伺服只制动）。
+7. **身体约束**：`v <- v - min(0, v·n)·n`；切向速度原样保留。**不得**把切向速率归一化回入射值——那是支撑面凭空做切向功。平坡入射的非弹性速率损失由驱动在后续 tick 补回。
+8. **台阶**：踏面 `n ≈ up`、`t` 水平；法向冲量吸收重力与落地，切向冲量水平。上台阶的 `Delta h` 是约束位移，做功能 `W_lift = m·g·Delta h` 记入支撑账本；棱（`n` 不可站立）不参与切向驱动。
+9. **载荷转移**：预算的 `LoadShare` 按所有接触点均分体重；只有支撑脚能发力时，宿主必须把未参与发力的接触份额按 `N_k` 比例转移给支撑脚，否则静摩擦锥只有一部分体重。转移倍率封顶 4。
+10. **能量**：支撑只做法向约束、不做切向功；`W_lift` 与 `J_n` 入账。主动通道仍受 §7 的功率预算投影。
+
+适用域：单一坡面、台阶踏面、法线方向一致的接触集。异质法线的多接触力平衡 / 力矩平衡仍按 §9.9 的 Stage A。实测边界与验收口径见 [grounding-and-slopes.md](Docs/Research/grounding-and-slopes.md) 的"上坡切平面驱动"一节。
+
 ### 9.5 接触驱动型与介质驱动型
 
 接触驱动型使用支撑与摩擦推进。介质驱动型使用介质推进（飞行、水生、悬停）。
@@ -369,6 +386,8 @@ v' = v + J / m
 
 动画保留根运动；播放位置按距离对齐；位移权威留在求解层。
 
+坡面上距离匹配的 `bodySpeed` 取**实际水平速度**，不取设定 `GaitSpeed`。沿坡目标低于平地步频时（静摩擦锥/重力前馈把身体压慢），动画必须同步放慢；否则腿按平地步频走、身体每 tick 只前进 `cosθ` 那么多，支撑脚在接触相里被拖着滑。
+
 ### 13.6 脚滑健康度
 
 `ratio = 代码累计位移 / 动画距离累计推进`。阈值 ±5%，每秒比较一次。
@@ -477,8 +496,11 @@ C++ 宿主包含 `Cbl/Cbl.h`。C ABI 消费者包含 `Cbl/Abi/CblAbi.h`。
 | S17 | 坡面站/滑判据 |
 | S18 | 异质法线接触满足力平衡、力矩平衡与摩擦锥（Stage A 静力 QP；全局速度级 LCP/角动量另列） |
 | S19 | C ≥ 4 接触满足静力互补条件与固定迭代顺序（速度级全局互补另列） |
+| S20 | 坡面沿坡恒速驱动：水平进度 = v·cosθ；单步切向损失 = g·sinθ·dt，法向投影无切向增益 |
+| S21 | 上坡请求 ≤ μ_s·ΣN_k/m；粘着分支 slip = 0；32° 走路水平进度 ≥ 0.90·flat·cosθ，下坡 ≤ 1.30·flat |
+| S22 | 台阶：W_lift = m·g·Δh 入账；单 tick 抬升 ≤ 一级；上下行全程接地 |
 
-验收证据见 [Docs/Testing.md](Docs/Testing.md)；S18/S19 的当前实现边界与残余风险见 [math-verification.md](Docs/Research/math-verification.md)。
+验收证据见 [Docs/Testing.md](Docs/Testing.md)；S18/S19 的当前实现边界与残余风险见 [math-verification.md](Docs/Research/math-verification.md)；S20–S22 的实测见 [grounding-and-slopes.md](Docs/Research/grounding-and-slopes.md)。
 
 ## 附录 A：默认参数
 

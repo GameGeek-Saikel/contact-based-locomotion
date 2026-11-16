@@ -24,7 +24,10 @@
  *     冲刺时 32° 坡升 5.7 cm/tick 超出按走路标定的 4 cm 带宽 ⇒ 身体一路沉进坡面 0.25 m，
  *     包含层再把可站立面判成陡坡、抬步判据把下一级踢面量成墙，身体上下抖 0.16 m。
  *
- * 用例用**包含层单胶囊 + 恒定水平速度**驱动：不含接触，因此不依赖牵引求解，只测位移层本身。
+ * 用例用**包含层单胶囊**驱动：不含接触，因此不依赖牵引求解，只测位移层本身。
+ *   * @ref Cbl::Tests::WalkReport 的 `Walk` 用恒定水平速度，测"水平输入下地形把法向吃掉多少"；
+ *   * `WalkTangent` 用恒定**沿坡速率**，测规范 §9.4 的法向 / 切向分解：法向吸收、切向只被
+ *     重力改变、抬升功进账本。
  */
 
 #include <Cbl/Host/Backend/DemoHostCharacter.h>
@@ -62,6 +65,7 @@ namespace Cbl::Tests
     namespace
     {
         constexpr double StandardMass{80.0};
+        constexpr double StandardGravity{9.80665};
         constexpr double DeltaSeconds{1.0 / 60.0};
         /** 包含层胶囊：半径 0.30 m、半高 0.55 m ⇒ 下包络 = 状态位置 − 0.85 m（与 Demo stand 同口径）。 */
         constexpr double CapsuleRadiusMeters{0.30};
@@ -205,6 +209,12 @@ namespace Cbl::Tests
             float MaxAbsorbedNormalMps{0.0F};
             /** 有支撑冲量的 tick 数（法向速度被吸收的那些帧）。 */
             std::uint32_t SupportImpulseTicks{0U};
+            /** 地面跟随把身体抬升所做的势能功之和（J）与单步最大值。 */
+            double LiftWorkJoules{0.0};
+            double MaxLiftWorkJoules{0.0};
+            /** 切向驱动时，单步切向速度的**增益**最大值与重力造成的损失均值（m/s）。 */
+            double MaxTangentialGainMps{0.0};
+            double MeanTangentialLossMps{0.0};
         };
 
         /**
@@ -246,6 +256,9 @@ namespace Cbl::Tests
                 report.MaxSupportImpulse =
                     std::max(report.MaxSupportImpulse, result.Ground.SupportImpulseNewtonSeconds);
                 report.MaxAbsorbedNormalMps = std::max(report.MaxAbsorbedNormalMps, result.Ground.AbsorbedNormalMps);
+                report.LiftWorkJoules += static_cast<double>(result.Ground.SupportLiftWorkJoules);
+                report.MaxLiftWorkJoules =
+                    std::max(report.MaxLiftWorkJoules, static_cast<double>(result.Ground.SupportLiftWorkJoules));
                 report.PeakHeight = std::max(report.PeakHeight, height);
                 if (result.Ground.Grounded != 0U)
                 {
@@ -264,6 +277,81 @@ namespace Cbl::Tests
                 previousX = x;
                 ++report.Count;
             }
+            return report;
+        }
+
+        /**
+         * @brief 以恒定**沿坡速率**驱动：每 tick 把速度写成切平面方向 `t = (n_z, 0, -n_x)`。
+         *
+         * 与 @ref Walk 的区别是速度不再水平：法向投影因此是**无损**的（v·n = 0），
+         * 唯一改变切向速度的是重力沿坡分量 `g·sinθ·dt`。用来区分"法向约束"与
+         * "切向被偷偷归一化"这两种行为。
+         */
+        [[nodiscard]] WalkReport WalkTangent(const ReferenceWorld& InWorld,
+                                             DemoHostCharacter& InOutCharacter,
+                                             const DemoHostCharacterConfig& InConfig,
+                                             double InSpeedMps,
+                                             double InNormalX,
+                                             double InNormalZ,
+                                             std::uint32_t InTicks) noexcept
+        {
+            WalkReport report{};
+            DemoStepInput input{};
+            input.World = InWorld;
+            input.ProbeOffsetCount = 0U;
+            const double tangentX{InNormalZ};
+            const double tangentZ{-InNormalX};
+            const double expectedStep{InSpeedMps * tangentX * DeltaSeconds};
+            double previousX{Math::DequantizePosition(InOutCharacter.State.PositionX)};
+            double previousHeight{0.0};
+            double totalLoss{0.0};
+            for (std::uint32_t tick{0U}; (tick < InTicks) && (tick < report.Height.size()); ++tick)
+            {
+                InOutCharacter.State = Physics::SetVelocity(
+                    InOutCharacter.State, Physics::VelocityVector{InSpeedMps * tangentX, 0.0, InSpeedMps * tangentZ});
+                InOutCharacter.Working.VelocityResidualX = 0.0;
+                InOutCharacter.Working.VelocityResidualY = 0.0;
+                const DemoStepResult result{StepDemoHostCharacter(InOutCharacter, InConfig, input)};
+                const Physics::VelocityVector after{Physics::GetVelocity(InOutCharacter.State)};
+                const double tangentSpeedAfter{(after.X * tangentX) + (after.Z * tangentZ)};
+                const double loss{InSpeedMps - tangentSpeedAfter};
+                report.MaxTangentialGainMps = std::max(report.MaxTangentialGainMps, -loss);
+                totalLoss += loss;
+                const double x{Math::DequantizePosition(InOutCharacter.State.PositionX)};
+                const double height{Math::DequantizePosition(InOutCharacter.State.PositionZ) -
+                                    CapsuleBottomOffsetMeters};
+                report.Height[report.Count] = height;
+                report.X[report.Count] = x;
+                report.Grounded[report.Count] = result.Ground.Grounded;
+                if (result.Ground.SupportImpulseNewtonSeconds > 0.0F)
+                {
+                    ++report.SupportImpulseTicks;
+                }
+                report.MaxSupportImpulse =
+                    std::max(report.MaxSupportImpulse, result.Ground.SupportImpulseNewtonSeconds);
+                report.MaxAbsorbedNormalMps = std::max(report.MaxAbsorbedNormalMps, result.Ground.AbsorbedNormalMps);
+                report.LiftWorkJoules += static_cast<double>(result.Ground.SupportLiftWorkJoules);
+                report.MaxLiftWorkJoules =
+                    std::max(report.MaxLiftWorkJoules, static_cast<double>(result.Ground.SupportLiftWorkJoules));
+                report.PeakHeight = std::max(report.PeakHeight, height);
+                if (result.Ground.Grounded != 0U)
+                {
+                    ++report.GroundedTicks;
+                }
+                if (report.Count > 0U)
+                {
+                    report.MaxRisePerTick = std::max(report.MaxRisePerTick, height - previousHeight);
+                    report.MaxDropPerTick = std::max(report.MaxDropPerTick, previousHeight - height);
+                    if ((x - previousX) < (0.5 * expectedStep))
+                    {
+                        ++report.StalledTicks;
+                    }
+                }
+                previousHeight = height;
+                previousX = x;
+                ++report.Count;
+            }
+            report.MeanTangentialLossMps = (report.Count > 0U) ? (totalLoss / static_cast<double>(report.Count)) : 0.0;
             return report;
         }
     }  // namespace
@@ -415,6 +503,9 @@ namespace Cbl::Tests
         // 顶端必须真的站上最后一级平台。
         EXPECT_NEAR(report.Height[report.Count - 1U], static_cast<double>(StepCount) * RiseMeters, 0.01);
         EXPECT_GT(report.GroundedTicks, report.Count / 2U);
+        // 上台阶的势能功必须进账本：W = m·g·ΣΔh（4 级 × 0.18 m）。
+        const double expectedLiftWork{StandardMass * StandardGravity * static_cast<double>(StepCount) * RiseMeters};
+        EXPECT_NEAR(report.LiftWorkJoules, expectedLiftWork, 0.05 * expectedLiftWork) << "上台阶抬升功";
     }
 
     // 陡坡（> 可站立角）仍然把角色挡在坡脚：可站立面判据不能把 50° 坡也放过。
@@ -559,12 +650,12 @@ namespace Cbl::Tests
     }
 
     /**
-     * @brief 支撑冲量：下坡 / 平地沿支撑面法线吸收（保留切向动量），上坡仍走旧的竖直清速。
+     * @brief 支撑冲量：上坡 / 下坡 / 平地都沿支撑面法线吸收，切向动量保留。
      *
-     * 规范 §9.4 的接触法则是 `J_n = N_k·dt + m·max(0, −v_n)`，沿**支撑面法线**作用。旧口径清零的
-     * 是**竖直**分量：沿坡向的动量被一起削掉（下坡 32° 实测行程只有 5.17 m，冲量口径 5.96 m），
-     * 落地入射动量也被静默删除。上坡不动：抬升那截势能来自地面跟随的运动学吸附，纯投影会把
-     * 上坡速度压到平地的 54–83%（驱动/摩擦预算里没有"抬升功"这一项）。
+     * 规范 §9.4.1 的接触法则是 `J_n = N_k·dt + m·max(0, −v_n)`，沿**支撑面法线**作用。旧口径清零的
+     * 是**竖直**分量：沿坡向的动量被一起削掉（下坡 32° 实测行程只有 5.17 m），落地入射动量也被
+     * 静默删除。本用例走屋脊（上坡 4 m + 下坡 4 m），锁下坡的 `J_n` 与切向动量；
+     * 上坡的法向 / 切向分解另见 `SupportImpulseSeparatesNormalAndTangentOnUphill`。
      */
     TEST(HostBackend, SupportImpulseKeepsDownhillMomentum)
     {
@@ -617,32 +708,53 @@ namespace Cbl::Tests
     }
 
     /**
-     * @brief 上坡不走冲量口径：抬升势能由地面跟随提供，速度不许被约束吃掉。
+     * @brief 上坡的法向 / 切向分解：法向吸收，切向只被重力改变，不被约束归一化。
      *
-     * 纯投影会把 32° 上坡的行程压到平地的 47–54%（水平冲量的法向分量被投影掉、驱动预算里没有
-     * 抬升功）。因此上坡保持旧的竖直清速；这条用例锁住"上坡行程不受 A/B 影响"。
+     * 规范 §9.4.1：沿支撑面法线吸收 `m·max(0, −v_n)`，切向速度原样保留。旧实现上坡仍走
+     * `v_z = 0`（水平进度 = 平地速度），并曾用 maintain-speed 把切向速率归一化回入射值——
+     * 那等于支撑面凭空做切向功。本用例用**沿坡速率**驱动，锁三件事：
+     *
+     * 1. 水平进度 = 沿坡速率 × cosθ（不是平地速率）；
+     * 2. 单步切向损失 = g·sinθ·dt（只有重力），没有任何归一化增益；
+     * 3. 抬升功 = m·g·Δh（地面跟随的运动学抬升必须进账本）。
      */
-    TEST(HostBackend, SupportImpulseDoesNotSlowTheClimb)
+    TEST(HostBackend, SupportImpulseSeparatesNormalAndTangentOnUphill)
     {
         constexpr double AngleDegrees{32.0};
         constexpr double SpeedMps{1.07};
+        constexpr double StartX{2.0};
+        constexpr std::uint32_t Ticks{240U};
+        const double radians{AngleDegrees * 3.14159265358979323846 / 180.0};
+        const double slope{std::tan(radians)};
+        const double cosine{std::cos(radians)};
+        const double sine{std::sin(radians)};
+
         const DemoGroundRegion region{MakeFlatRegion()};
         ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U)};
         AddRamp(world, RampStartX, 12.0, AngleDegrees);
 
-        DemoHostCharacter impulsive{MakeCharacter(0.0)};
-        DemoHostCharacter snapping{MakeCharacter(0.0)};
-        DemoHostCharacterConfig impulseConfig{MakeConfig(true)};
-        DemoHostCharacterConfig snapConfig{MakeConfig(true)};
-        impulseConfig.Ground.ProjectSupportNormal = true;
-        snapConfig.Ground.ProjectSupportNormal = false;
-        const WalkReport withImpulse{Walk(world, impulsive, impulseConfig, SpeedMps, 240U)};
-        const WalkReport withSnap{Walk(world, snapping, snapConfig, SpeedMps, 240U)};
+        DemoHostCharacter character{MakeCharacter((StartX - RampStartX) * slope, StartX)};
+        const DemoHostCharacterConfig config{MakeConfig(true)};
+        const WalkReport report{WalkTangent(world, character, config, SpeedMps, -sine, cosine, Ticks)};
 
-        const double impulseX{withImpulse.X[withImpulse.Count - 1U]};
-        const double snapX{withSnap.X[withSnap.Count - 1U]};
-        EXPECT_NEAR(impulseX, snapX, 0.02) << "上坡行程不该被支撑冲量改变";
-        EXPECT_EQ(withImpulse.StalledTicks, withSnap.StalledTicks);
+        const double distance{report.X[report.Count - 1U] - StartX};
+        const double expectedHorizontal{SpeedMps * cosine * DeltaSeconds * static_cast<double>(Ticks)};
+        EXPECT_NEAR(distance, expectedHorizontal, 0.03 * expectedHorizontal) << "水平进度 = 沿坡速率 × cosθ";
+
+        // 重力沿坡损失 g·sinθ·dt；法向投影不应引入任何切向增益。
+        const double expectedLoss{StandardGravity * sine * DeltaSeconds};
+        EXPECT_NEAR(report.MeanTangentialLossMps, expectedLoss, 0.015) << "切向只被重力改变";
+        EXPECT_LE(report.MaxTangentialGainMps, 0.002) << "法向投影不得归一化切向速度";
+
+        // 法向冲量 = 重力法向分量；地面跟随逐 tick 吸收它。
+        EXPECT_GT(report.MaxSupportImpulse, 0.0F);
+        EXPECT_NEAR(report.MaxAbsorbedNormalMps, StandardGravity * cosine * DeltaSeconds, 0.01);
+
+        // 抬升功进账本：W = m·g·Δh。
+        const double expectedWork{StandardMass * StandardGravity * (distance * slope)};
+        EXPECT_NEAR(report.LiftWorkJoules, expectedWork, 0.05 * expectedWork) << "抬升功 = m·g·Δh";
+        EXPECT_EQ(report.GroundedTicks, report.Count);
+        EXPECT_EQ(report.StalledTicks, 0U);
     }
 
     // 冲刺上楼梯：一级 0.18 m、踏面 0.35 m，5.5 m/s 时每级只有 4 个 tick。
@@ -727,6 +839,8 @@ namespace Cbl::Tests
         // 走到地面并保持接地。
         EXPECT_NEAR(report.Height[report.Count - 1U], 0.0, 0.02);
         EXPECT_GT(report.GroundedTicks, (report.Count * 9U) / 10U);
+        // 下台阶只释放势能；允许毫米级的踏面棱修正（实测 1.6 J ≈ 2 mm），但不许有整级抬升功。
+        EXPECT_LT(report.LiftWorkJoules, 5.0) << "下台阶不应有整级抬升功";
     }
 
     // 关闭开关 ⇒ 旧行为：胶囊底部球面决定高度，坡上身体被抬到切点高度（高于坡面 4–5 cm）且水平吃紧。

@@ -23,6 +23,8 @@ intent -> authority -> contact budget -> impulse / friction -> integrate -> coll
 N_k = (m * g / C) * cos(theta_k)
 ~~~
 
+法向 / 切向分解：驱动沿切平面 `t` 施加，重力切向分量由 `g·t_z` 前馈抵消，请求先按静摩擦锥封顶；支撑只做法向约束（规范 §9.4.1）。
+
 适用域：平地、单一坡面、法线方向一致的接触集。异质法线、台阶边缘、多材质接触由 Stage A 的约束求解扩展：
 
 ~~~

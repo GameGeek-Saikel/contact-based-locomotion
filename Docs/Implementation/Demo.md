@@ -125,9 +125,13 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   同步 → 动画查询/求值 → 显示层接地 → §13.6 采样 → 下一 tick 的探针偏移。内核先写状态，
   动画读同一 tick 的状态；接触读数是上一 tick 的（1 tick 闩锁），与
   [FramePipeline](../Architecture/FramePipeline.md) 一致。
-- **发力**：主动力门控用内核确认的接触（跑步的 authored 支撑帧很短，不能把接触帧的主动力关掉）；逐接触点按 `N_k` 份额分 `F_req`；粘着 `T = min(F_req, μ_s·N)`，打滑
+- **发力（法向 / 切向分解）**：主动力门控用内核确认的接触（跑步的 authored 支撑帧很短，不能把接触帧的主动力关掉）。**平地**逐接触点按 `N_k` 份额分 `F_req`；粘着 `T = min(F_req, μ_s·N)`，打滑
   `T = μ_k·N` 且多出的 `F_slip` 进腿；`R = ρ·N`；`F_body = max(0, T−R)`，
-  `a_req` 被 `F_body/m` 封顶。碰撞、重力、摩擦与最终位置仍由内核写。查询速度与预测轨迹
+  `a_req` 被 `F_body/m` 封顶。**上下坡**（规范 §9.4.1）：身体支撑面法线 `n` 与水平意图在切平面上的投影 `t`
+  构成标架；伺服目标改成**沿坡速率**，`a_t = a_servo + g·t_z`。前馈不乘蓄力；分配前按
+  `0.98·μ_s·ΣN_k/m` 封顶、逐点再按转移后的 `μ_s·N_k` 封顶。预算的 `LoadShare` 会把体重分给
+  摆动脚 / 包含层胶囊，宿主要把未发力接触的 `N_k` 份额按比例**转移**给支撑脚，否则单支撑时
+  静摩擦锥只有半个体重。authored Support 与几何接触错开的换步帧只施加前馈、不推进。碰撞、重力、摩擦与最终位置仍由内核写。查询速度与预测轨迹
   用**意图速度**：否则低牵引地面上 MM 会掉进 Idle，腿停、摩擦把身体刹死。速度伺服是
   比例 + 死区（0.18 s / 0.02 m/s），请求速度在内核档为开环 `wish × GaitSpeed`：旧的
   `误差/dt` bang-bang 会让侧移身体速度每帧在 0.55↔0.62 m/s 之间翻，整身和播放率一起抖。
@@ -135,7 +139,9 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   不发力；移动输入保持 0.10 s 内 smoothstep 蓄力（方向归零/制动清零），冲量只分给
   `Stance` 探针；
   摆动脚擦地也不推进。表面速度同样只给支撑脚，非支撑脚跟随身体（请求为 0 时静止），脚没踩实不会
-  被传送带拖走。每条腿的净推进力在 `LabFootContact.BodyForceNewtons`。
+  被传送带拖走。每条腿的净推进力在 `LabFootContact.BodyForceNewtons`。地面跟随把身体抬上坡 /
+  台阶的势能功（`m·g·Δh`）记在 `DemoGroundState::SupportLiftWorkJoules`；身体速度只做法向约束
+  `v ← v − min(0, v·n)·n`，**不做** maintain-speed 归一化。
   键盘换向先经过一层**局部方向去抖**：纯按下换向立即采纳；松键引起的候选方向稳定
   40 ms 才生效；全松后保留 100 ms 土狼方向。>=90° 的换向在方向层直接切目标并起
   0.18–0.35 s 过渡（不扫过中间八向）。**急停保持段**：反向输入（W↔S、A↔D）先进入
@@ -200,7 +206,7 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   处理（不拿反向的视角当目标，避免搜索去匹配倒退步态）。实测（`--prediction-track-probe`，
   转视角后停手）：walk 0.01 m、walk 4 rad/s 快甩 0.01 m、run 转视角 0.03 m、4 rad/s 急甩 0.21 m。
 - **逐动作速度**：Walk 用峰峰行程/周期（侧移 0.58、正向 1.07 m/s）；Run/Jog 有腾空相，改用**支撑相鞋底速度的中位数**（Jog 正向 ≈5.5、后向 ≈4.7、斜后 ≈3.6、侧移 ≈2.6/3.0 m/s）。零滑步要求支撑相内身体速度等于鞋底后扫速度，峰峰行程会把跑步速度算成一半。
-- **播放率**：Walk 仍按 `bodySpeed / authored` 距离匹配，连续层主片段与目标方向不一致时用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消；`PlaybackAlign`（0.80–1.35、支撑脚接触速度、3/s 低通）吸收脚掌滚动残差。Walk 的播放率仍随实际速度收放。
+- **播放率**：Walk 仍按 `bodySpeed / authored` 距离匹配，连续层主片段与目标方向不一致时用 `MotionQuery.TimeScale = 主片段 authored / GaitTarget` 抵消；`PlaybackAlign`（0.80–1.35、支撑脚接触速度、3/s 低通）吸收脚掌滚动残差。Walk 的播放率仍随实际速度收放。**上下坡例外**：`PlaybackSpeedMps` 直接取**实际水平速度**，不跟 `GaitSpeed`。坡上身体被静摩擦锥与重力前馈压成慢加速曲线，若腿仍按 1.07 的 authore 步频播，支撑脚会被身体拖着滑；改后 32° walk 的播放率从约 1.15 降到 0.76，动画随发力变慢。坡上同时关闭 `walkContact` 的 foot-model 横向表面速度，避免 8 向片段的横向脚速被当成地面运动、把身体推离坡线。
   **Run/Jog 例外**：宿主在 `MotionQuery.PlaybackRateOverride = 1.0` 时，运行时直接按 authored 1× 推进片段，跳过距离匹配与 `TimeScale`。因此加速、减速、制动、低牵引滑动都不会让腿变慢/变快；身体速度只决定位移。检测依据是当前片段标签（Jog/Run/RunEnter/RunExit/SprintEnter/SprintExit）或 Sprint 意图，覆盖收跑/制动期仍播 Jog 的帧。
   **侧移 Jog 目标速度**：左右动画是交叉发力，主发力脚（左移左腿、右移右腿）支撑时副腿悬空。`FillDirectionalSpeeds` 从每个侧移片段的 `MotionFrame.Feet[].VelocityLocal` 取主脚支撑相速度，写成侧移目标速度（`Jog_Left≈2.59`、`Jog_Right≈2.97`，再统一钳到前跑 2.81 m/s，避免侧移跑得比前跑快），动画仍按 authored 1× 播放；不对副腿做脚锁或重定时，避免接地抖动。`SPRINT_SIDE` 门禁主发力脚滑移均值 <0.40 / 峰值 <0.90 m/s。
 - **相机转向 / Turn-in-Place（Lean 快速转向）**：奔跑中按住方向转视角时**不降速**

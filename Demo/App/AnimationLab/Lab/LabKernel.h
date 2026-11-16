@@ -113,10 +113,10 @@ namespace Cbl::Demo::AnimationLab
          */
         bool GroundFollow{true};
         /**
-         * @brief 接地时把法向速度做成沿支撑面法线的支撑冲量（`--vertical-snap` 关）。
+         * @brief 接地时沿支撑面法线吸收法向速度（`--vertical-snap` 关，退回清 v_z）。
          *
-         * 见 `DemoGroundFollowConfig::ProjectSupportNormal`：下坡 / 平地保留切向动量，上坡仍走
-         * 旧的竖直清速（抬升势能由运动学吸附提供）。
+         * 见 `DemoGroundFollowConfig::ProjectSupportNormal`：上坡 / 下坡 / 平地同一条法向
+         * 约束，切向动量保留；驱动侧的坡度前馈与静摩擦锥封顶由 `LabKernel` 负责。
          */
         bool SupportImpulse{true};
     };
@@ -285,6 +285,33 @@ namespace Cbl::Demo::AnimationLab
         double RequestedAccelMps2{0.0};
         /** 本步实际写进冲量的加速度，单位 m/s²。 */
         double AppliedAccelMps2{0.0};
+
+        // ===== 支撑面法向 / 切向分解（规范 §9.4.1；斜面与台阶）=====
+        /** 本 tick 是否走切平面驱动（沿坡上 / 下；沿等高线横移保持水平伺服）。 */
+        bool SlopeDrive{false};
+        /** 支撑面法线的竖直分量 cosθ = n·up。 */
+        double SlopeCosTheta{1.0};
+        /** 沿坡方向的正弦 sinθ = |t·up|。 */
+        double SlopeSinTheta{0.0};
+        /** 重力沿切平面的前馈 g·t_z，单位 m/s²；上坡为正。 */
+        double SlopeFeedForwardMps2{0.0};
+        /** 静摩擦锥给出的切向加速度上限 0.98·μ_s·ΣN_k/m，单位 m/s²。 */
+        double SlopeStaticLimitMps2{0.0};
+        /** 身体速度在切平面上的分量，单位 m/s。 */
+        double SlopeTangentSpeedMps{0.0};
+        /** 切向伺服（不含重力前馈）的请求加速度，单位 m/s²。 */
+        double SlopeServoAccelMps2{0.0};
+        /** 接触预算里通过门控的参与者数（@c GateOpen）与全部点数（诊断：载荷转移的输入）。 */
+        std::uint32_t BudgetParticipantCount{0U};
+        std::uint32_t BudgetPointCount{0U};
+        /** 全部接触点的法向载荷之和（N），用于载荷转移。 */
+        double CarriedNormalNewtons{0.0};
+        /** 发力门控后支撑点的法向载荷之和（N）。 */
+        double SupportNormalNewtons{0.0};
+        /** 载荷转移倍率；1 = 无转移。 */
+        double LoadTransfer{1.0};
+        /** 本 tick 只施加了坡度重力前馈（没有 authored 支撑相，靠几何接触托住）。 */
+        bool SlopeFeedForwardOnly{false};
 
         // ===== 滑移与调速 =====
         /** 本帧最大滑移比（支撑脚中）。 */

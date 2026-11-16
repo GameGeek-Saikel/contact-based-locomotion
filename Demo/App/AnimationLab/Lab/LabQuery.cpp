@@ -340,7 +340,16 @@ namespace Cbl::Demo::AnimationLab
         // 只覆盖奔跑档（>2.0 m/s）的切向急停：走路反向/急停的播放规则由 brakeGait
         // 与 1× 过渡负责，不能被这里的重定时改写。
         const bool cutBrake{InApp.Movement.Intent.Braking && !InApp.Movement.Sprint.BrakeWalk && (actualSpeed > 2.00F)};
-        if (transitionGait || cutBrake)
+        // 上下坡：身体被静摩擦锥与重力前馈压成"发力慢"的加速曲线，水平速度长期低于
+        // GaitSpeed。距离匹配必须跟**实际水平速度**，否则腿按 1.07 的 authored 步频走、
+        // 身体每 tick 只前进 cosθ 那么多——脚在支撑相里被拖着滑。平地的 85% 迟滞保留，
+        // 它挡的是接触纹波；坡上直接用实际速度，动画随发力自然变慢。
+        const bool slopePlayback{InApp.Kernel.Active && InApp.Kernel.SlopeDrive};
+        if (slopePlayback)
+        {
+            playbackSpeed = actualSpeed;
+        }
+        else if (transitionGait || cutBrake)
         {
             playbackSpeed = actualSpeed;
         }

@@ -1487,6 +1487,11 @@ namespace Cbl::Demo::AnimationLab
             float MaxSolePenetration{0.0F};
             /** 支撑相脚**世界位置**的单 tick 最大竖直位移（米）：脚"跳变"的直接量。 */
             float MaxStanceFootStep{0.0F};
+            /** 支撑脚**世界水平**单帧位移（只看 XZ；竖直台阶/坡升不混进来）。 */
+            float MaxStanceFootHorizontalStep{0.0F};
+            /** 逐 tick 的 `PlaybackSpeedMps` 均值/最大值：坡上必须跟实际水平速度，不跟 GaitSpeed。 */
+            float SumPlaybackSpeedMps{0.0F};
+            float MaxPlaybackSpeedMps{0.0F};
             /** 支撑相**竖直**单帧位移：与三维分开统计，竖直抖动是最容易被看出来的。 */
             float MaxStanceFootVertical{0.0F};
             std::uint32_t MaxStanceFootVerticalTick{0U};
@@ -1739,6 +1744,8 @@ namespace Cbl::Demo::AnimationLab
                                     run.MaxStanceFootStepTick = tick;
                                     run.MaxStanceFootStepFoot = foot;
                                 }
+                                run.MaxStanceFootHorizontalStep = std::max(
+                                    run.MaxStanceFootHorizontalStep, std::sqrt((stepX * stepX) + (stepZ * stepZ)));
                                 if (step > 0.02F)
                                 {
                                     ++run.StanceFootJumpFrames;
@@ -1897,7 +1904,11 @@ namespace Cbl::Demo::AnimationLab
                     const FootGroundingDebug& g{InOutApp.GroundingDebug};
                     std::printf(
                         "FUSED_TRACE tick=%u x=%.3f y=%.4f root=%+.4f vis=%.4f bd=%+.4f bw=%.2f snd=%+.3f/%+.3f "
-                        "gn=%.2f,%.2f bj=%+.3f rj=%u fs=%u snap=%+.4f jn=%.2f vab=%.3f clip=%s",
+                        "gn=%.2f,%.2f bj=%+.3f rj=%u fs=%u snap=%+.4f jn=%.2f vab=%.3f "
+                        "req=%.2f prop=%.2f adh=%.0f res=%.0f slip=%.2f avail=%.0f "
+                        "sc=%.3f ss=%.3f aff=%.2f slim=%.2f vt=%.2f sv=%.2f lw=%.1f "
+                        "bc=%u/%u cn=%.0f sn=%.0f lf=%.2f sfo=%u "
+                        "pa=%.2f pb=%.2f pbs=%.2f fws=%+.2f fsr=%+.2f clip=%s",
                         tick,
                         static_cast<double>(position.x),
                         static_cast<double>(position.y),
@@ -1915,6 +1926,30 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(InOutApp.Kernel.Ground.AppliedDeltaRaw) / 16777216.0,
                         static_cast<double>(InOutApp.Kernel.Ground.SupportImpulseNewtonSeconds),
                         static_cast<double>(InOutApp.Kernel.Ground.AbsorbedNormalMps),
+                        static_cast<double>(InOutApp.Kernel.RequestedAccelMps2),
+                        static_cast<double>(InOutApp.Kernel.PropulsionAccelMps2),
+                        static_cast<double>(InOutApp.Kernel.AdhesionForceNewtons),
+                        static_cast<double>(InOutApp.Kernel.ResistanceForceNewtons),
+                        static_cast<double>(InOutApp.Kernel.SlipFraction),
+                        static_cast<double>(InOutApp.Kernel.AvailableAccelMps2),
+                        InOutApp.Kernel.SlopeCosTheta,
+                        InOutApp.Kernel.SlopeSinTheta,
+                        InOutApp.Kernel.SlopeFeedForwardMps2,
+                        InOutApp.Kernel.SlopeStaticLimitMps2,
+                        InOutApp.Kernel.SlopeTangentSpeedMps,
+                        InOutApp.Kernel.SlopeServoAccelMps2,
+                        static_cast<double>(InOutApp.Kernel.Ground.SupportLiftWorkJoules),
+                        InOutApp.Kernel.BudgetParticipantCount,
+                        InOutApp.Kernel.BudgetPointCount,
+                        InOutApp.Kernel.CarriedNormalNewtons,
+                        InOutApp.Kernel.SupportNormalNewtons,
+                        InOutApp.Kernel.LoadTransfer,
+                        InOutApp.Kernel.SlopeFeedForwardOnly ? 1U : 0U,
+                        static_cast<double>(InOutApp.Kernel.PlaybackAlign),
+                        static_cast<double>(InOutApp.MotionQuery.TimeScale),
+                        static_cast<double>(InOutApp.MotionQuery.PlaybackSpeedMps),
+                        static_cast<double>(InOutApp.Kernel.FootWorldSlipMps),
+                        static_cast<double>(InOutApp.Kernel.FootSlipRatio),
                         CurrentClipName(InOutApp));
                     for (std::uint32_t foot{0U}; foot < g.FootCount; ++foot)
                     {
@@ -1977,6 +2012,8 @@ namespace Cbl::Demo::AnimationLab
                 {
                     ++run.StanceTicks;
                 }
+                run.SumPlaybackSpeedMps += InOutApp.MotionQuery.PlaybackSpeedMps;
+                run.MaxPlaybackSpeedMps = std::max(run.MaxPlaybackSpeedMps, InOutApp.MotionQuery.PlaybackSpeedMps);
                 ++run.Ticks;
             }
             run.End = InOutApp.Movement.Position;
@@ -2039,17 +2076,19 @@ namespace Cbl::Demo::AnimationLab
         {
             ok = false;
         }
-        std::printf(
-            "FUSED_TERRAIN flat distance=%.3f dy=%.3f stalled=%u grounded=%u/%u maxVis=%.4f root=[%+.3f,%+.3f] %s\n",
-            static_cast<double>(flatDistance),
-            static_cast<double>(flat.End.y),
-            flat.StalledTicks,
-            flat.GroundedTicks,
-            flat.Ticks,
-            static_cast<double>(flat.MaxVisibleStep),
-            static_cast<double>(flat.MinRoot),
-            static_cast<double>(flat.MaxRoot),
-            flatOk ? "PASS" : "FAIL");
+        std::printf("FUSED_TERRAIN flat distance=%.3f dy=%.3f stalled=%u grounded=%u/%u maxVis=%.4f "
+                    "footStep=%.4f footH=%.4f root=[%+.3f,%+.3f] %s\n",
+                    static_cast<double>(flatDistance),
+                    static_cast<double>(flat.End.y),
+                    flat.StalledTicks,
+                    flat.GroundedTicks,
+                    flat.Ticks,
+                    static_cast<double>(flat.MaxVisibleStep),
+                    static_cast<double>(flat.MaxStanceFootStep),
+                    static_cast<double>(flat.MaxStanceFootHorizontalStep),
+                    static_cast<double>(flat.MinRoot),
+                    static_cast<double>(flat.MaxRoot),
+                    flatOk ? "PASS" : "FAIL");
 
         // 冲刺的平地基线：加速段占掉一部分距离，坡面 / 台阶的"没被挡住"必须与**同一段冲刺**比。
         const FusedTerrainRun flatSprint{
@@ -2180,9 +2219,22 @@ namespace Cbl::Demo::AnimationLab
                     continue;
                 }
                 const float slopeTangent{std::tan(slope.AngleDegrees * SlopeDegreesToRadians)};
+                const float slopeCosine{std::cos(slope.AngleDegrees * SlopeDegreesToRadians)};
                 const float idealRisePerTick{pass.SpeedMps * FixedStep * slopeTangent};
-                // 水平位移：坡面不许把 sin²θ 的水平分量吃掉。
-                const bool travelled{distance > (0.90F * pass.FlatDistance)};
+                // 水平进度的物理口径：以**沿坡步幅速度**驱动时，水平分量 = flat·cosθ
+                // （32° 是 0.848），不是平地 1.0。旧门禁的 0.90·flat 是"竖直吸附白送势能"
+                // 标定出来的，换成切平面驱动后必须同步；否则会把正确的 cosθ 判成失败。
+                const float expectedHorizontal{pass.FlatDistance * slopeCosine};
+                const bool sprintPass{std::string_view{pass.Label} == "sprint"};
+                // 冲刺只跑 110 tick（1.83 s），在 32° 上净加速度只有 μ_s·g·cosθ − g·sinθ
+                // ≈ 2.3 m/s²，到不了 5.5 m/s 巡航——这是**瞬态**，门禁只锁"确实在爬"。
+                // 稳态由 walk（300 tick）覆盖；0.55 仍能挡住旧实现的 3.27 m。
+                const float travelFloor{expectedHorizontal * (sprintPass ? 0.55F : 0.90F)};
+                const bool travelled{distance > travelFloor};
+                // 上坡不许比沿坡目标更快（说明支撑面做了切向功 / 脚在滑）；下坡允许重力
+                // 加速，但不得超过平地的 1.30 倍，否则就是没被摩擦/制动管住。
+                const bool notOverspeed{downPass ? (distance < (1.30F * pass.FlatDistance))
+                                                 : (distance < (1.20F * expectedHorizontal))};
                 // 高度：赛道坡是**屋脊**（上升段 + 下降段），按三角波取支撑面高度；
                 // 只按上升段算会把已经翻过屋脊的读数判成"高度不对"。
                 const float ridgeX{layout.SlopeStartX + slope.HalfLength};
@@ -2206,7 +2258,6 @@ namespace Cbl::Demo::AnimationLab
                 // 接地：吸附成立、且有步态支撑相的 tick 占多数。冲刺（Jog）的支撑相占空比只有
                 // 12–14%，门限因此按步态分档——拿走路的 2/3 去卡冲刺，卡的是步态本身，不是位移层。
                 const bool grounded{run.GroundedTicks >= ((run.Ticks * 9U) / 10U)};
-                const bool sprintPass{std::string_view{pass.Label} == "sprint"};
                 const std::uint32_t stanceFloor{sprintPass ? (run.Ticks / 8U) : ((run.Ticks * 2U) / 3U)};
                 const bool contactOk{run.StanceTicks >= stanceFloor};
                 // 脚的真实贴地质量：鞋底中心到网格面的竖直间隙（悬空）与支撑相单 tick 竖直位移（跳变）。
@@ -2233,13 +2284,20 @@ namespace Cbl::Demo::AnimationLab
                 // 门禁口径仍是支撑相的贴地量；这一列用来盯"先悬空、后落下"有没有回退。
                 const bool feetShallow{run.MaxSolePenetration <= 0.05F};
                 const bool feetSteady{run.MaxStanceFootStep <= stepLimit};
+                // 坡上播放率必须跟实际水平速度：旧实现取 GaitSpeed 1.07，32° 上腿比身体快 30%，
+                // 支撑脚被拖滑。走路档断言均值 < 0.99×沿坡目标（12° 约 1.04、22° 约 0.94、32° 约 0.83）；
+                // 冲刺/下坡/横移的播放率口径不同，不纳入。
+                const float averagePlayback{(run.Ticks > 0U) ? (run.SumPlaybackSpeedMps / static_cast<float>(run.Ticks))
+                                                             : 0.0F};
+                const bool playbackOk{pass.Lateral || edgePass || downPass || sprintPass ||
+                                      (averagePlayback < (0.99F * pass.SpeedMps))};
                 // 贴边档按"脚"判据验收（与横移同一套）：沿坡侧边行走的看点就是脚，
                 // 不涉及"能不能爬上去"那种行程判据。
                 const bool slopeOk{
                     (pass.Lateral || edgePass)
                         ? (smooth && visibleSmooth && grounded && feetGrounded && feetShallow && feetSteady)
-                        : (travelled && tracks && smooth && visibleSmooth && grounded && contactOk && feetGrounded &&
-                           feetShallow && feetSteady)};
+                        : (travelled && notOverspeed && tracks && smooth && visibleSmooth && grounded && contactOk &&
+                           playbackOk && feetGrounded && feetShallow && feetSteady)};
                 // 横移 / 跨坡档是**硬门禁**：它们曾经整档"已知失败"（22° 穿透 0.076、32° 穿透
                 // 0.143、支撑脚单帧 5.7 cm），后来又发现探针把锚点接错、根本没走到屋脊。
                 // 现在统一鞋底参考 + 落位探针在根写入之前测 + 单通道下降之后全部通过，
@@ -2248,80 +2306,86 @@ namespace Cbl::Demo::AnimationLab
                 {
                     ok = false;
                 }
-                std::printf("FUSED_TERRAIN slope name=%s angle=%.0f pass=%s distance=%.3f expected=%.3f endY=%.3f "
-                            "surface=%.3f maxRise=%.4f idealRise=%.4f maxVis=%.4f root=[%+.3f,%+.3f] "
-                            "stanceFloat=%+.3f@%u/%u(flags=%u lift=%+.3f rest=%+.3f) sink=%+.3f bad=%.2f "
-                            "soleGap=%+.3f@%u/%u(flags=%u) solePen=%+.3f footStep=%.3f@%u/%u footV=%.3f@%u/%u "
-                            "jumps=%u oscill=%u gapOk=%u "
-                            "penOk=%u stepOk=%u "
-                            "stepAll=%.3f@%u/%u stepJumps=%u yrev=%u alignStep=%.2f@%u/%u alignJumps=%u "
-                            "swingFloat=%.3f@%u/%u swingExcess=%.3f@%u/%u "
-                            "legRatio=%.2f "
-                            "grounded=%u/%u stance=%u/%u travelled=%u tracks=%u smooth=%u visible=%u contact=%u %s\n",
-                            slope.Name,
-                            static_cast<double>(slope.AngleDegrees),
-                            pass.Label,
-                            static_cast<double>(distance),
-                            static_cast<double>(pass.FlatDistance),
-                            static_cast<double>(run.End.y),
-                            static_cast<double>(surface),
-                            static_cast<double>(run.MaxRisePerTick),
-                            static_cast<double>(idealRisePerTick),
-                            static_cast<double>(run.MaxVisibleStep),
-                            static_cast<double>(run.MinRoot),
-                            static_cast<double>(run.MaxRoot),
-                            static_cast<double>(run.MaxStanceFloat),
-                            run.MaxStanceFloatTick,
-                            run.MaxStanceFloatFoot,
-                            run.MaxStanceFloatFlags,
-                            static_cast<double>(run.MaxStanceFloatLift),
-                            static_cast<double>(run.MaxStanceFloatRest),
-                            static_cast<double>(run.MaxStanceSink),
-                            (run.StanceSamples > 0U)
-                                ? static_cast<double>(run.StanceBadFrames) / static_cast<double>(run.StanceSamples)
-                                : 0.0,
-                            static_cast<double>(run.MaxSoleGap),
-                            run.MaxSoleGapTick,
-                            run.MaxSoleGapFoot,
-                            run.MaxSoleGapFlags,
-                            static_cast<double>(run.MaxSolePenetration),
-                            static_cast<double>(run.MaxStanceFootStep),
-                            run.MaxStanceFootStepTick,
-                            run.MaxStanceFootStepFoot,
-                            static_cast<double>(run.MaxStanceFootVertical),
-                            run.MaxStanceFootVerticalTick,
-                            run.MaxStanceFootVerticalFoot,
-                            run.StanceFootJumpFrames,
-                            run.StanceOscillations,
-                            feetGrounded ? 1U : 0U,
-                            feetShallow ? 1U : 0U,
-                            feetSteady ? 1U : 0U,
-                            static_cast<double>(run.MaxFootStepAll),
-                            run.MaxFootStepAllTick,
-                            run.MaxFootStepAllFoot,
-                            run.FootStepJumpFramesAll,
-                            run.FootVerticalReversals,
-                            static_cast<double>(run.MaxAlignStepRadians),
-                            run.MaxAlignStepTick,
-                            run.MaxAlignStepFoot,
-                            run.AlignJumpFrames,
-                            static_cast<double>(run.MaxSwingFloat),
-                            run.MaxSwingFloatTick,
-                            run.MaxSwingFloatFoot,
-                            static_cast<double>(run.MaxSwingExcess),
-                            run.MaxSwingExcessTick,
-                            run.MaxSwingExcessFoot,
-                            static_cast<double>(run.MinLegRatio),
-                            run.GroundedTicks,
-                            run.Ticks,
-                            run.StanceTicks,
-                            run.Ticks,
-                            travelled ? 1U : 0U,
-                            tracks ? 1U : 0U,
-                            smooth ? 1U : 0U,
-                            visibleSmooth ? 1U : 0U,
-                            contactOk ? 1U : 0U,
-                            slopeOk ? "PASS" : "FAIL");
+                std::printf(
+                    "FUSED_TERRAIN slope name=%s angle=%.0f pass=%s distance=%.3f expected=%.3f endY=%.3f "
+                    "surface=%.3f maxRise=%.4f idealRise=%.4f maxVis=%.4f root=[%+.3f,%+.3f] "
+                    "stanceFloat=%+.3f@%u/%u(flags=%u lift=%+.3f rest=%+.3f) sink=%+.3f bad=%.2f "
+                    "soleGap=%+.3f@%u/%u(flags=%u) solePen=%+.3f footStep=%.3f footH=%.3f@%u/%u footV=%.3f@%u/%u "
+                    "jumps=%u oscill=%u gapOk=%u "
+                    "penOk=%u stepOk=%u "
+                    "stepAll=%.3f@%u/%u stepJumps=%u yrev=%u alignStep=%.2f@%u/%u alignJumps=%u "
+                    "swingFloat=%.3f@%u/%u swingExcess=%.3f@%u/%u "
+                    "legRatio=%.2f "
+                    "grounded=%u/%u stance=%u/%u travelled=%u tracks=%u smooth=%u visible=%u "
+                    "contact=%u pbOk=%u pbs=%.2f/%.2f %s\n",
+                    slope.Name,
+                    static_cast<double>(slope.AngleDegrees),
+                    pass.Label,
+                    static_cast<double>(distance),
+                    static_cast<double>(expectedHorizontal),
+                    static_cast<double>(run.End.y),
+                    static_cast<double>(surface),
+                    static_cast<double>(run.MaxRisePerTick),
+                    static_cast<double>(idealRisePerTick),
+                    static_cast<double>(run.MaxVisibleStep),
+                    static_cast<double>(run.MinRoot),
+                    static_cast<double>(run.MaxRoot),
+                    static_cast<double>(run.MaxStanceFloat),
+                    run.MaxStanceFloatTick,
+                    run.MaxStanceFloatFoot,
+                    run.MaxStanceFloatFlags,
+                    static_cast<double>(run.MaxStanceFloatLift),
+                    static_cast<double>(run.MaxStanceFloatRest),
+                    static_cast<double>(run.MaxStanceSink),
+                    (run.StanceSamples > 0U)
+                        ? static_cast<double>(run.StanceBadFrames) / static_cast<double>(run.StanceSamples)
+                        : 0.0,
+                    static_cast<double>(run.MaxSoleGap),
+                    run.MaxSoleGapTick,
+                    run.MaxSoleGapFoot,
+                    run.MaxSoleGapFlags,
+                    static_cast<double>(run.MaxSolePenetration),
+                    static_cast<double>(run.MaxStanceFootStep),
+                    static_cast<double>(run.MaxStanceFootHorizontalStep),
+                    run.MaxStanceFootStepTick,
+                    run.MaxStanceFootStepFoot,
+                    static_cast<double>(run.MaxStanceFootVertical),
+                    run.MaxStanceFootVerticalTick,
+                    run.MaxStanceFootVerticalFoot,
+                    run.StanceFootJumpFrames,
+                    run.StanceOscillations,
+                    feetGrounded ? 1U : 0U,
+                    feetShallow ? 1U : 0U,
+                    feetSteady ? 1U : 0U,
+                    static_cast<double>(run.MaxFootStepAll),
+                    run.MaxFootStepAllTick,
+                    run.MaxFootStepAllFoot,
+                    run.FootStepJumpFramesAll,
+                    run.FootVerticalReversals,
+                    static_cast<double>(run.MaxAlignStepRadians),
+                    run.MaxAlignStepTick,
+                    run.MaxAlignStepFoot,
+                    run.AlignJumpFrames,
+                    static_cast<double>(run.MaxSwingFloat),
+                    run.MaxSwingFloatTick,
+                    run.MaxSwingFloatFoot,
+                    static_cast<double>(run.MaxSwingExcess),
+                    run.MaxSwingExcessTick,
+                    run.MaxSwingExcessFoot,
+                    static_cast<double>(run.MinLegRatio),
+                    run.GroundedTicks,
+                    run.Ticks,
+                    run.StanceTicks,
+                    run.Ticks,
+                    travelled ? 1U : 0U,
+                    tracks ? 1U : 0U,
+                    smooth ? 1U : 0U,
+                    visibleSmooth ? 1U : 0U,
+                    contactOk ? 1U : 0U,
+                    playbackOk ? 1U : 0U,
+                    static_cast<double>(averagePlayback),
+                    static_cast<double>(run.MaxPlaybackSpeedMps),
+                    slopeOk ? "PASS" : "FAIL");
             }
         }
 

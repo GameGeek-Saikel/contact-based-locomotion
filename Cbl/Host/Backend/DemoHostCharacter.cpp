@@ -681,8 +681,12 @@ namespace Cbl::Host::Backend
                                                         start,
                                                         InFollow.ProbeUpRaw + InFollow.ProbeRadiusRaw,
                                                         InFollow.ProbeRadiusRaw)};
+            // 向里探到的顶面还必须**不低于命中点**：低障碍/踢面时，顶面就是命中棱的顶；
+            // 坡体**侧面**时，向里探到的是相邻低坡的顶面（低于命中的侧沿），那不是"能跨过去
+            // 的台阶"，而是墙。缺这一条会在坡侧把角色放进实体内，随后卡在坡里穿模。
             return (ahead.HasHit != 0U) && (ahead.NormalZ >= InFollow.WalkableCosRaw) &&
-                   (ahead.SurfaceZRaw <= (InFootBottomZRaw + InFollow.ProbeUpRaw));
+                   (ahead.SurfaceZRaw <= (InFootBottomZRaw + InFollow.ProbeUpRaw)) &&
+                   ((ahead.SurfaceZRaw + DefaultGroundStepAheadRaw) >= InHit.HitPoint.Z);
         }
     }  // namespace
 
@@ -1778,8 +1782,15 @@ namespace Cbl::Host::Backend
                     //     身体高度等中心越过踏面边缘时由吸附抬起（与动画子集的 @c StickToGround 同口径）。
                     // 墙、高台与陡坡（> 可站立角）仍按真实几何阻挡；抬步的**下扫**阶段（@c StepDescend）
                     // 必须看到真实地面，所以那一相不放行。
+                    // 只有**脚底台阶窗口以内**的命中才算"地面放行"。角色在坡体下方（下行
+                    // 落地、从侧沿掉下）时，包含球会从下面顶到坡的顶面：法线朝上、可站立，
+                    // 旧实现把它当"地面"整块放过，角色于是钻进坡体，之后卡在实体里持续
+                    // 滑步 / 穿模。命中点高于脚底 + 台阶高 ⇒ 这是墙/坡的顶面，照常阻挡。
+                    const bool hitWithinStep{(candidate.HasHit != 0U) &&
+                                             (candidate.HitPoint.Z <=
+                                              (ground.FootBottomZRaw + follow.ProbeUpRaw + DefaultGroundStepAheadRaw))};
                     const bool groundLike{
-                        passWalkable && (candidate.HasHit != 0U) && (command.Phase != descendPhase) &&
+                        passWalkable && hitWithinStep && (command.Phase != descendPhase) &&
                         (IsWalkableGroundNormal(candidate, follow.WalkableCosRaw) ||
                          IsSteppableLowObstacle(InInput.World, candidate, follow, ground.FootBottomZRaw))};
                     if (groundLike)
@@ -1855,6 +1866,11 @@ namespace Cbl::Host::Backend
                         ground.AppliedDeltaRaw = delta;
                         ground.Grounded = 1U;
                         ground.FollowZRaw = footBottom + delta;
+                        if (delta > 0)
+                        {
+                            ground.SupportLiftWorkJoules += static_cast<float>(
+                                InConfig.MassKilograms * InConfig.Gravity * Contacts::DequantizeContactPosition(delta));
+                        }
                     }
                     // 落差超出一级台阶：保持接地标记会让身体悬在半空/埋在台沿里，下一 tick 再
                     // 由重力落下去；这里直接放行，竖直速度保持（吸附分支会在零化速度时跳过）。
@@ -1868,6 +1884,11 @@ namespace Cbl::Host::Backend
                     ground.AppliedDeltaRaw = delta;
                     ground.Grounded = 1U;
                     ground.FollowZRaw = footBottom + delta;
+                    if (delta > 0)
+                    {
+                        ground.SupportLiftWorkJoules += static_cast<float>(InConfig.MassKilograms * InConfig.Gravity *
+                                                                           Contacts::DequantizeContactPosition(delta));
+                    }
                 }
             }
             else if (groundedBefore && (sample.HasHit != 0U))
@@ -1896,8 +1917,18 @@ namespace Cbl::Host::Backend
         //
         // 旧口径清零的是**竖直**分量：斜面上下坡时它把切向动量一起削掉（`v` 沿坡向，清掉 `v_z`
         // 之后 `v·n ≠ 0`，下一 tick 又被约束吃掉一截），落地入射动量也被静默删除、账本上没有记录。
-        // 现在沿**支撑面法线**吸收压向地面的那一部分：切向速度完整保留，法向速度一次到位，
-        // 冲量记在 @ref DemoGroundState::SupportImpulseNewtonSeconds 里（回放与探针可读）。
+        // 现在沿**支撑面法线**吸收压向地面的那一部分：
+        //
+        //     v ← v − min(0, v·n)·n
+        //
+        // 这是一次**法向约束冲量**：法向速度一次到位，切向速度**原样保留**。上坡与下坡同一条
+        // 规则——上坡时 `v` 沿坡向，`v·n = 0`，没有可吸收的分量；平地则退化为原来的消 v_z。
+        // **不做 maintain-speed 归一化**：把切向速度重新缩放到入射速率等于凭空注入切向动能，
+        // 支撑面只做法向约束、不做切向功。平坡入射时损失的那一点速率是法向投影的物理结果
+        // （非弹性落面），由驱动在后续 tick 补回。
+        //
+        // 冲量记在 @ref DemoGroundState::SupportImpulseNewtonSeconds 里（回放与探针可读）；
+        // 地面跟随把身体抬上坡 / 台阶的势能功记在 @ref DemoGroundState::SupportLiftWorkJoules。
         //
         // 陡棱帧（探到了面但不可站立）仍按旧口径清 `v_z`：那里的"法线"是棱的，不是支撑面。
         // 工作位层的竖直速度残差一并清掉，否则下一步会把它偷偷加回来。
@@ -1918,33 +1949,13 @@ namespace Cbl::Host::Backend
                     const double ny{rawY / length};
                     const double nz{rawZ / length};
                     const double normalSpeed{(current.X * nx) + (current.Y * ny) + (current.Z * nz)};
-                    // **上坡不做冲量投影**：支撑面把身体抬起来的那一截势能来自地面跟随的运动学
-                    // 吸附（驱动/摩擦预算里没有"抬升功"这一项）。实测换成纯投影后，22° 上坡只剩
-                    // 平地 83%、32° 只剩 54% 的行程——那不是抖动，是物理上确实推不上去。下坡与
-                    // 平地不需要注入能量，投影只保留切向动量，因此用冲量口径。
-                    const double horizontalSpeed{std::sqrt((current.X * current.X) + (current.Y * current.Y))};
-                    const double slopeAlong{
-                        (horizontalSpeed > 0.05) ? (((nx * current.X) + (ny * current.Y)) / horizontalSpeed) : 0.0};
-                    const bool climbing{slopeAlong < -0.05};
-                    const double absorbed{((normalSpeed < 0.0) && !climbing) ? -normalSpeed : 0.0};
+                    const double absorbed{(normalSpeed < 0.0) ? -normalSpeed : 0.0};
                     if (absorbed > 0.0)
                     {
-                        // 法向分量一次到位；切向方向保留，**速率重新归一**回原速（UE
-                        // `PhysWalking` 的 maintain-speed 口径）：只投影会按 @c cos^2(theta)
-                        // 吃掉水平进度（32° 实测只走 2.96 m / 平地 5.20 m），而真实走路是"沿坡
-                        // 同样快的步幅、水平分量按 @c cos(theta) 缩短"。归一化不注入法向速度，
-                        // 只把被约束掉的切向长度补回去，等价于驱动在这一 tick 提供的能量。
-                        const double tangentX{current.X + (absorbed * nx)};
-                        const double tangentY{current.Y + (absorbed * ny)};
-                        const double tangentZ{current.Z + (absorbed * nz)};
-                        const double tangentLength{
-                            std::sqrt((tangentX * tangentX) + (tangentY * tangentY) + (tangentZ * tangentZ))};
-                        const double speed{
-                            std::sqrt((current.X * current.X) + (current.Y * current.Y) + (current.Z * current.Z))};
-                        const double scale{(tangentLength > 1.0e-6) ? (speed / tangentLength) : 1.0};
                         InOutCharacter.State = Physics::SetVelocity(
                             InOutCharacter.State,
-                            Physics::VelocityVector{tangentX * scale, tangentY * scale, tangentZ * scale});
+                            Physics::VelocityVector{
+                                current.X + (absorbed * nx), current.Y + (absorbed * ny), current.Z + (absorbed * nz)});
                     }
                     ground.SupportImpulseNewtonSeconds = static_cast<float>(InConfig.MassKilograms * absorbed);
                     ground.AbsorbedNormalMps = static_cast<float>(absorbed);

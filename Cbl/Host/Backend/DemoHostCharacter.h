@@ -286,17 +286,29 @@ namespace Cbl::Host::Backend
         /** 落地判定容差，1/2^24 m；0 取 @ref DefaultGroundLandToleranceRaw。 */
         std::int64_t LandToleranceRaw{0};
 
-        /** 吸附成立时把竖直速度清零（规范 §9.4 的地面投影）。 */
+        /**
+         * @brief 非可站立棱帧的**兜底**：把竖直速度清零（规范 §9.4.1 的地面约束）。
+         *
+         * 正常斜面 / 踏面走 @ref ProjectSupportNormal 的沿法线吸收；只有探到面但法线不可站立
+         * （踏面棱、坡沿）或关闭 @ref ProjectSupportNormal 时才走这条旧口径。棱的法线不是支撑面，
+         * 拿它做投影会把身体往棱的斜面方向推。
+         */
         bool ZeroVerticalSpeed{true};
 
         /**
-         * @brief 接地时把**法向速度**做成一次支撑冲量，而不是直接清零竖直速度（默认开）。
+         * @brief 接地时沿**支撑面法线**吸收法向速度，而不是直接清零竖直速度（默认开）。
          *
-         * 规范 §9.4 的接触法则是 @c J_n = N_k·dt + m·max(0, −v_n)，沿**支撑面法线** n 作用。
+         * 规范 §9.4.1 的接触法则（法向 / 切向分解）：
+         *
+         *     v ← v − min(0, v·n)·n,   J_n = m·max(0, −v_n)
+         *
          * `ZeroVerticalSpeed` 清零的是**竖直**分量：斜面上下坡时它会把切向动量一起削掉
          * （`v` 沿坡向，清零 `v_z` 之后 `v·n ≠ 0`，下一 tick 再被约束吸掉一截），而且落地入射动量
-         * 被静默删除、账本上没有任何记录。改成沿 n 吸收 @c m·max(0, −v_n)：切向速度完整保留，
-         * 法向速度一次到位，冲量写进 @ref DemoGroundState::SupportImpulseRaw 供诊断与回放。
+         * 被静默删除、账本上没有任何记录。沿 n 吸收则只削法向、**不改切向**：上坡 / 下坡 / 平地
+         * 同一条规则，冲量写进 @ref DemoGroundState::SupportImpulseNewtonSeconds 供诊断与回放。
+         *
+         * 这里**不做** maintain-speed 归一化：把切向速率重新缩回入射值等于支撑面凭空做切向功。
+         * 平坡入射损失的那一点速率是非弹性法向投影的物理结果，由驱动在后续 tick 补回。
          *
          * 关闭时逐位退回旧口径（只清 `v_z`），供 A/B 与回放对照。
          */
@@ -354,6 +366,15 @@ namespace Cbl::Host::Backend
          */
         float SupportImpulseNewtonSeconds{0.0F};
         float AbsorbedNormalMps{0.0F};
+
+        /**
+         * @brief 本步地面跟随把身体**抬升**所做的势能功，J：@c m·g·max(0, Δh)。
+         *
+         * 坡面与踏面上的身体高度是地形约束（不是冲量积分）给的；上台阶时这一项是"台阶约束"
+         * 注入的势能，必须进账本，否则上坡 / 上楼梯看起来像凭空获得能量。下坡与下台阶通常为 0
+         * （踏面棱的毫米级修正除外）。
+         */
+        float SupportLiftWorkJoules{0.0F};
         /** 施加支撑冲量时使用的面法线（世界轴、单位向量）：与 @ref NormalX/Y/Z 同源。 */
         float SupportNormalX{0.0F};
         float SupportNormalY{1.0F};

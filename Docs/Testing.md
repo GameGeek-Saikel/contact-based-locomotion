@@ -58,7 +58,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 
 | 目标 | 覆盖 |
 |---|---|
-| `CBLKernelTests` | 内核单元、接触、积分、回放、宿主一致性、Coupling、LDF、形态；`HostBackend.GroundFollow*` 覆盖坡面高度跟随、台阶跨越、陡坡阻挡、台沿限速下落与开关 A/B |
+| `CBLKernelTests` | 内核单元、接触、积分、回放、宿主一致性、Coupling、LDF、形态；`HostBackend.GroundFollow*` 覆盖坡面高度跟随、台阶跨越、陡坡阻挡、台沿限速下落与开关 A/B；`SupportImpulse*` 覆盖坡面法向 / 切向分解（切向只被重力改变、水平进度 = v·cosθ、抬升功 = m·g·Δh） |
 | `CBLAcceptanceTests` | M0 退出门槛、搜索器攻击、连跳、鲁棒性 |
 | `CBLFrameworkTests` | 工程框架与依赖 |
 | `CBLAnimationTests` | 动画数据库、搜索、过渡、脚锁、重基、运行时与上行桥 |
@@ -74,7 +74,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLDemo`（默认） | 融合档：动画 Lab + 内核位移；力驱动、表面表（μ_s/μ_k/ρ）、§13.6 滑移门禁 |
 | `CBLDemoContactProbe` | `--contact-probe --scene full`：无接地零推进、四种材质到 0.9 m/s 的 tick 数递增、累计脚滑 ≤ 5% |
 | `CBLDemoContactProbeCourse` | `--contact-probe --scene course`：同一门控在楼梯/坡/障碍地形上通过 |
-| `CBLDemoFusedTerrainProbe` | `--fused-terrain-probe --scene course`：位移层 + 脚部地形门禁——12/22/32° 坡按**走路与冲刺两档**检查单 tick 抬升 = 理想坡升、**可见高度**（身体 + 显示根）同量级、水平位移 ≥ 同速平地 90%、全程接地；坡面 7 条路径（上/下/冲刺/贴边/横移上/横移下/**屋脊横穿**）的脚部读数为硬门禁；0.18 m 楼梯与 0.20 m 高台台阶能上（身体逐 tick 落到实测踏面、可见高度 ≤ 4 cm、支撑脚残差 ≤ 6 cm、支撑腿伸直比 ≥ 0.55）、下楼梯逐级落；冲刺上/下楼梯可见阶跃 ≤ 7 cm（竖向爬升率的物理下界）；冲刺撞 0.45 m 障碍必须挡住且不起坡（"盲抬后摔回"的回归）；50° 对照坡与墙仍被挡住 |
+| `CBLDemoFusedTerrainProbe` | `--fused-terrain-probe --scene course`：位移层 + 脚部地形门禁——12/22/32° 坡按**走路与冲刺两档**检查单 tick 抬升 = 理想坡升、**可见高度**（身体 + 显示根）同量级、全程接地；水平进度按沿坡速率验收（上坡 `0.90–1.20·flat·cosθ`，下坡 `≤1.30·flat`，冲刺瞬态 `≥0.55·flat·cosθ`）；坡上播放率必须跟实际水平速度（walk 均值 `<0.99×` 沿坡目标）；坡面 7 条路径（上/下/冲刺/贴边/横移上/横移下/**屋脊横穿**）的脚部读数为硬门禁；0.18 m 楼梯与 0.20 m 高台台阶能上（身体逐 tick 落到实测踏面、可见高度 ≤ 4 cm、支撑脚残差 ≤ 6 cm、支撑腿伸直比 ≥ 0.55）、下楼梯逐级落；冲刺上/下楼梯可见阶跃 ≤ 7 cm（竖向爬升率的物理下界）；冲刺撞 0.45 m 障碍必须挡住且不起坡（"盲抬后摔回"的回归）；50° 对照坡与墙仍被挡住 |
 | `CBLDemoFusedDirectionProbe` | `--direction-probe --scene flat`：W/A/S/D 与四个斜向逐向检查位移方向、支撑脚世界滑移、关节步长/加速度、片段切换/过渡、§13.6 比值与播放率对齐（“只有前进正常”的回归门禁） |
 | `CBLDemoFusedQuickStopProbe` | `--quick-stop-probe --scene flat`：A 走稳 → D，制动保持段内新方向速度为 0、方向层在刹停后才转；换向后保持 Walk、Idle 0、方向过渡固定 1×、关节步长 <0.12 m；`--no-reverse-brake` 对照必须在旧动量大时转向 |
 | `CBLDemoDirectionPredictionProbe` | `--direction-prediction-probe --scene flat`：WASD 换向目标固定、方向跨度 <0.05 rad；按住方向以 2 rad/s 转视角的预测弯成圆弧（0.81 rad）；10 rad/s 快甩的预测跨度被 `PredictionTurnRate` 限幅在 <3.2 rad（1.06 rad） |

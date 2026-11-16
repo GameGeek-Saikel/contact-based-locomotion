@@ -26,6 +26,7 @@ The kernel provides a 48-byte quantized state, fixed-rate scheduling, contact bu
 - Deterministic contact/impulse kernel with fixed 60 Hz physics and integer tick scheduling.
 - Authority grants with priority arbitration and per-channel gating.
 - Contact budgets: normal load with slope cosine, friction cones, anisotropic friction, attraction contacts.
+- Normal / tangential split (spec §9.4.1): slope drive is applied in the tangent plane, with gravity feed-forward and a pre-clamped static cone; support only constrains the normal, and lift work is booked.
 - Collide-and-slide with step handling, teleport events, and support frames.
 - Energy budget projection with braking priority.
 - Replay frames, state hashing, rollback, golden vectors, and tick-rate matrix tests.
