@@ -42,7 +42,7 @@ namespace
 
 namespace Cbl::Demo::AnimationLab
 {
-    FootGroundingConfig MakeFootGroundingConfig(const LabMoveConfig& InMove, bool InBodyOwnsHeight) noexcept
+    FootGroundingConfig MakeFootGroundingConfig(const LabMoveConfig& InMove, bool InBodyOwnsHeight, bool InRun) noexcept
     {
         FootGroundingConfig config{};
         config.Enabled = InMove.EnableFootGrounding;
@@ -85,6 +85,10 @@ namespace Cbl::Demo::AnimationLab
             // 腿被反复拉扯。要重做必须先把闩锁做成单调的（支撑期不许中途释放），见
             // Docs/Research/grounding-and-slopes.md「脚滑」。
             config.StanceAnchorMeters = 0.0F;
+            // 坡上**奔跑**摆动脚提前接地：首次进入接触窗口就锚定，支撑相不再等 authored
+            // Support。行走已有 55–70% 支撑占空比，不需要这套锚定（会改变 Walk 的落脚）。
+            config.EarlySlopeContact = InRun;
+            config.SlopeEarlyAnchorMeters = 0.20F;
             // 支撑相的世界滑移上限：实测滑移脚 1.4 m/s、真踩住的脚 < 0.15 m/s，取 0.5 m/s。
             config.ContactSlipMps = 0.30F;
             // 坡面朝向要跟得上：12° 的一级变化在 6 rad/s 下要 2 帧，叠加门限切换就是"转一半"。

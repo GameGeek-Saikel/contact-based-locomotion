@@ -787,6 +787,47 @@ namespace Cbl::Demo::AnimationLab
                                 static_cast<double>(ground.SurfaceHeight[foot]),
                                 ground.Flags[foot]);
                 }
+                // 内核侧逐 tick 读数：坡上驱动走切平面（SlopeDrive）还是水平伺服，
+                // 以及请求/实际推进与沿坡速率。行走上坡往左右飘只有这几个量能区分。
+                {
+                    const Math::Vec3 velocity{InOutApp.Movement.Velocity};
+                    const float yaw{InOutApp.Movement.Yaw};
+                    const float lateral{(-velocity.x * std::cos(yaw)) + (velocity.z * std::sin(yaw))};
+                    const LabKernelState& kernel{InOutApp.Kernel};
+                    const Math::Vec3 wish{InOutApp.Movement.RequestedVelocity};
+                    const float wishSpeed{std::sqrt((wish.x * wish.x) + (wish.z * wish.z))};
+                    const float velocitySpeed{std::sqrt((velocity.x * velocity.x) + (velocity.z * velocity.z))};
+                    float wishAngle{0.0F};
+                    if ((wishSpeed > 1.0e-4F) && (velocitySpeed > 1.0e-4F))
+                    {
+                        const float dot{(velocity.x * wish.x) + (velocity.z * wish.z)};
+                        wishAngle = std::acos(std::clamp(dot / (wishSpeed * velocitySpeed), -1.0F, 1.0F)) * 57.2957795F;
+                    }
+                    std::printf(" k p=%.2f,%.2f n=%.2f,%.2f yaw=%.0f wish=%.2f,%.2f wang=%.0f v=%.2f,%.2f lat=%+.2f "
+                                "req=%.2f prop=%.2f vt=%.2f sc=%.3f ss=%.3f sd=%u "
+                                "sfo=%u bc=%u cn=%.0f st=%u",
+                                static_cast<double>(InOutApp.Movement.Position.x),
+                                static_cast<double>(InOutApp.Movement.Position.z),
+                                static_cast<double>(kernel.Ground.NormalX) / 32768.0,
+                                static_cast<double>(kernel.Ground.NormalY) / 32768.0,
+                                static_cast<double>(yaw * 57.2957795F),
+                                static_cast<double>(wish.x),
+                                static_cast<double>(wish.z),
+                                static_cast<double>(wishAngle),
+                                static_cast<double>(velocity.x),
+                                static_cast<double>(velocity.z),
+                                static_cast<double>(lateral),
+                                static_cast<double>(kernel.RequestedAccelMps2),
+                                static_cast<double>(kernel.PropulsionAccelMps2),
+                                static_cast<double>(kernel.SlopeTangentSpeedMps),
+                                static_cast<double>(kernel.SlopeCosTheta),
+                                static_cast<double>(kernel.SlopeSinTheta),
+                                kernel.SlopeDrive ? 1U : 0U,
+                                kernel.SlopeFeedForwardOnly ? 1U : 0U,
+                                kernel.BudgetPointCount,
+                                static_cast<double>(kernel.CarriedNormalNewtons),
+                                static_cast<unsigned>(kernel.StanceFootCount));
+                }
                 std::printf("\n");
             }
             if (trackLegs)

@@ -43,6 +43,18 @@ namespace Cbl::Demo::AnimationLab
     {
         constexpr double StandardGravityMps2{9.80665};
 
+        /**
+         * @brief 斜面球心抬升量的比例（1 = 正好把球底放回鞋底平面）。
+         *
+         * 取满值时接触点偏置消失得最干净（32° 位移漂移 0.365 → 0.124 m、屋脊横穿 0.002）。
+         * 0.8 实测两项都更差（32° 直行 3.688 m / 漂移 0.536 m），因此保留满值；代价是
+         * 去掉原先那 5.4 cm 的"伪穿透"，32° 直行行程随之降约 3%（见探针的 travel 门限注释）。
+         */
+        constexpr float kSphereSlopeLiftScale{1.0F};
+
+        /** @brief 坡上横向阻尼与沿坡推进方向的最大夹角（rad）：0.50 约为 29 度。 */
+        constexpr double MaxLateralDampingRadians{0.50};
+
         /** 足部子体表：趾盒与跟盒分别绑定，合起来才是“一只脚”。 */
         struct FootBoneBinding
         {
@@ -352,6 +364,16 @@ namespace Cbl::Demo::AnimationLab
             step.ProbeOffsetCount = 0U;
             const std::size_t jointCount{InOutApp.JointMatrices.size()};
             (void)InDeltaSeconds;
+            // **探针偏移必须是世界轴**：显示姿态的关节矩阵在模型空间求值（模型前向 = +Z），
+            // 机身朝向由 c Movement.Yaw 在渲染时施加。把模型空间的盒中心直接当代价偏移写进
+            // 内核，等于把"前向"当成了"侧向"：平地看不出差别（地面水平），坡面 / 台阶上偏差
+            // 正好落在高度变化最大的方向上——奔跑的大跨步（0.6–0.8 m）因此把脚盒放到坡面
+            // 上方 0.4 m，接触层一个点都探不到，上坡的推进力随之整段丢失。关节坐标系里的
+            // 盒姿态同理，必须一起转。
+            const float yawCos{std::cos(InOutApp.Movement.Yaw)};
+            const float yawSin{std::sin(InOutApp.Movement.Yaw)};
+            // 绕 +Y 转 yaw 的点变换矩阵：x' = x·cos + z·sin，z' = −x·sin + z·cos。
+            const glm::mat3 yawMatrix{yawCos, 0.0F, -yawSin, 0.0F, 1.0F, 0.0F, yawSin, 0.0F, yawCos};
             std::uint32_t stanceCount{0U};
             for (const LabFootContact& foot : kernel.Feet)
             {
@@ -381,10 +403,68 @@ namespace Cbl::Demo::AnimationLab
                                        static_cast<float>(MetersFromRaw(entry.LocalOffset.Y)),
                                        static_cast<float>(MetersFromRaw(entry.LocalOffset.Z)),
                                        1.0F};
-                const Math::Vec4 model{bone * local};
-                position.Offset = HostBackend::MakeStateRelativeProbeOffset(static_cast<double>(model.x),
-                                                                            static_cast<double>(model.y),
-                                                                            static_cast<double>(model.z),
+                Math::Vec4 model{bone * local};
+                // **接触几何取运行时骨架，不取显示姿态**：显示姿态里的逐脚 IK（抬脚量、脚掌
+                // 俯仰、坡上早期锚定）只服务观感，把它喂回内核会让接触探针随步态相位横向
+                // 挪动——实测 32° 坡直行每 3 m 横漂 0.28 m（关掉接地时 0.001 m）。
+                // 做法：把显示姿态下的探针中心退回**关节局部**坐标，再用运行时姿态的关节
+                // 全局变换送出；两步的逆绑定互相抵消，因此不需要资产的 InverseBind。
+                // 探针是球（DemoContactProbe::Shape == Sphere），朝向不参与接触，故只换位置。
+                {
+                    const Anim::Pose& runtimePose{InOutApp.MotionRuntime.GetFinalPose()};
+                    const Anim::Pose& displayPose{InOutApp.DisplayPose};
+                    const std::size_t jointIndex{static_cast<std::size_t>(joint)};
+                    if (runtimePose.IsValid(InOutApp.JointMatrices.size()) &&
+                        displayPose.IsValid(InOutApp.JointMatrices.size()) &&
+                        (jointIndex < runtimePose.Global.size()) && (jointIndex < displayPose.Global.size()))
+                    {
+                        const Anim::Transform& displayed{displayPose.Global[jointIndex]};
+                        const Anim::Transform& runtime{runtimePose.Global[jointIndex]};
+                        const Anim::Vec3 shown{model.x, model.y, model.z};
+                        const Anim::Vec3 inJoint{
+                            Anim::Rotate(Anim::Conjugate(displayed.Rotation), shown - displayed.Translation)};
+                        const Anim::Vec3 tracked{runtime.Translation + Anim::Rotate(runtime.Rotation, inJoint)};
+                        // **水平取运行时、竖直取显示**。纯运行时（X/Y/Z 全换）实测把上坡的接触
+                        // 整个丢掉：authored 的脚在坡面**以下** 20–30 cm，探针钻进地里后内核
+                        // 判不出可用支撑，32° 直行行程 4.28 → 1.78 m。竖直方向本来就不是
+                        // "观感修正"——逐脚 IK 的抬脚量正是"脚实际站在坡面哪一层"的答案；
+                        // 而水平方向的锚定/俯仰位移只是让画面对齐，正是它把接触探针横着拖走。
+                        model = Math::Vec4{tracked.X, shown.Y, tracked.Z, 1.0F};
+                    }
+                }
+                Math::Vec3 worldModel{
+                    (model.x * yawCos) + (model.z * yawSin), model.y, (-model.x * yawSin) + (model.z * yawCos)};
+                // ===== 球探针的斜面接触点偏置 =====
+                // 球与斜面接触时，切点的**竖直**距离是 r/cosθ（不是 r），球心正下方因此比切点
+                // 高 r·(1/cosθ − 1)——32°、r = 0.11 m 时 5.4 cm。内核拿到的接触点于是落在
+                // 鞋底平面的下方、沿法线偏向坡的下坡侧，接触反作用力带上横向分量，身体被推着
+                // 横走（实测 32° 直行每 3 m 漂 0.28–0.37 m）。把球心沿支撑法线**竖直**抬起
+                // 同样的量，球底重新落在鞋底平面上；平地上这项恒为 0（逐位不变）。
+                {
+                    const double radius{MetersFromRaw(entry.RadiusRaw)};
+                    double supportNormalZ{1.0};
+                    if (radius > 0.0)
+                    {
+                        for (std::uint32_t support{0U}; support < kernel.Character.SubBodySupport.Count; ++support)
+                        {
+                            const HostBackend::DemoSubBodySupport& sample{
+                                kernel.Character.SubBodySupport.Entries[support]};
+                            if ((sample.ProbeIndex == entry.ProbeIndex) && (sample.HasSupport != 0U))
+                            {
+                                supportNormalZ = Contacts::DequantizeNormalAxis(sample.NormalZ);
+                                break;
+                            }
+                        }
+                    }
+                    if ((radius > 0.0) && (supportNormalZ > 0.30) && (supportNormalZ < 0.995))
+                    {
+                        worldModel.y +=
+                            static_cast<float>(radius * ((1.0 / supportNormalZ) - 1.0) * kSphereSlopeLiftScale);
+                    }
+                }
+                position.Offset = HostBackend::MakeStateRelativeProbeOffset(static_cast<double>(worldModel.x),
+                                                                            static_cast<double>(worldModel.y),
+                                                                            static_cast<double>(worldModel.z),
                                                                             kernel.ModelOriginOffsetMeters);
 
                 // 表面速度：只有**步态支撑相**的脚是传送带，取请求速度；摆动/刚擦地但
@@ -420,8 +500,6 @@ namespace Cbl::Demo::AnimationLab
                 if (walkContact && stanceReady && (kernel.FootValid[footIndex] != 0U))
                 {
                     const Math::Vec3 modelFootVelocity{-kernel.FootModelVelocity[footIndex]};
-                    const float yawCos{std::cos(InOutApp.Movement.Yaw)};
-                    const float yawSin{std::sin(InOutApp.Movement.Yaw)};
                     const Math::Vec3 footSurface{(modelFootVelocity.x * yawCos) + (modelFootVelocity.z * yawSin),
                                                  0.0F,
                                                  (-modelFootVelocity.x * yawSin) + (modelFootVelocity.z * yawCos)};
@@ -458,7 +536,8 @@ namespace Cbl::Demo::AnimationLab
                                    static_cast<float>(Contacts::DequantizeNormalAxis(entry.LocalRotationY)),
                                    static_cast<float>(Contacts::DequantizeNormalAxis(entry.LocalRotationZ)),
                                    static_cast<float>(Contacts::DequantizeNormalAxis(entry.LocalRotationW)))};
-                const Math::Quat kernelOrientation{KernelOrientationOf(glm::quat_cast(basis) * localRotation)};
+                const Math::Quat kernelOrientation{
+                    KernelOrientationOf(glm::quat_cast(yawMatrix * basis) * localRotation)};
                 position.OrientationX = Contacts::QuantizeNormalAxis(static_cast<double>(kernelOrientation.x));
                 position.OrientationY = Contacts::QuantizeNormalAxis(static_cast<double>(kernelOrientation.y));
                 position.OrientationZ = Contacts::QuantizeNormalAxis(static_cast<double>(kernelOrientation.z));
@@ -1042,6 +1121,13 @@ namespace Cbl::Demo::AnimationLab
             }
             // 侧移取**本帧**鞋底速度（支撑相短，周期平均跟不上换脚）；前向/对角取
             // 接触事件平均（单帧尖峰会把对角步态拽停）。缺数据时互相兜底。
+            //
+            // 符号：@c FootModelVelocity 是鞋底在**模型空间**的速度，支撑相里脚相对身体
+            // 向后走，因此身体的前进步幅是它的**相反数**。本文件其余三处（表面速度、
+            // 双支撑校正、逐脚滑移）都已是这个口径；这里漏了取反，兜底路径给出的
+            // "步幅速度"于是指向身后。平地看不出（脚速≈0 或走接触事件），坡上它在
+            // 连续方向层生效时直接决定切平面方向：意图被判成下坡，重力前馈变成
+            // 沿坡往下推、伺服目标速度也跟着错——整段上坡的推进力就是这样丢的。
             Math::Vec3 supportVelocity{kernel.FootModelVelocity[footIndex]};
             // 连续方向层显示的是 8 段加权姿态，主帧只是一条方向片段。用主帧的
             // 脚速当步幅方向，90° 换向时身体仍会被告知“向前跑”——姿态已经侧移，
@@ -1118,9 +1204,20 @@ namespace Cbl::Demo::AnimationLab
         // 冲刺/过渡之外启用，避免破坏前摇和输入缓冲。
         // 为什么不直接改成“主发力脚速度就是身体速度”见 Docs/Architecture/MovementAuthority.md：
         // 原地八向片段在换向过渡中支撑脚速度滞后于输入方向，单脚约束会让身体朝向/位移对不上。
+        //
+        // **坡上必须关掉**：这条校正把身体请求拉向"支撑脚在模型空间的反速"，而坡上那只脚
+        // 的速度里混着接地层的 IK（抬脚量 + 脚掌俯仰 + 早期锚定），方向不是步幅方向——
+        // 32° 无输入侧向的直行实测每 3 m 横漂 0.25 m（用户报的"行走左右滑移"）。平地的脚
+        // 速就是步幅本身，这条校正才有意义。
         const bool walkGaitForContact{!InOutApp.Movement.Sprint.Active() && !InOutApp.Movement.Sprint.Intent &&
                                       (InOutApp.Movement.GaitTarget <= 1.5F) && !InOutApp.Movement.Intent.Braking &&
-                                      InOutApp.Movement.HasMoveInput && !InOutApp.MotionReport.TransitionActive};
+                                      InOutApp.Movement.HasMoveInput && !InOutApp.MotionReport.TransitionActive &&
+                                      // **坡上必须关掉**：这条校正把身体请求拉向"支撑脚在模型空间的反速"。
+                                      // 平地那正好是步幅方向；坡上补步时动画可能已经是侧向片段
+                                      // （`Walk_R/L`），脚的横摆速度于是被当成身体请求，叠上切平面驱动
+                                      // 形成"越走越横、越横越切侧向片段"的自激——录像里速度与意图夹角
+                                      // 均值 60°、峰值 102°。
+                                      !kernel.SlopeDrive};
         if (walkGaitForContact)
         {
             Math::Vec3 contactSum{0.0F, 0.0F, 0.0F};
@@ -1221,6 +1318,15 @@ namespace Cbl::Demo::AnimationLab
                     (kernel.SupportedFootCount > 0U) ? InOutApp.Movement.RequestedVelocity : InOutApp.Movement.Velocity;
             }
             requested = kernel.StrideVelocity;
+            // 坡上**不**用步幅权威：方向与大小都取输入意图（authored 步幅速度）。
+            // 坡上的提前接地把脚按在世界里，@c FootModelVelocity 于是变成"身体相对被
+            // 按住的脚"的反馈量：方向可能指向身后（切平面因此被判成下坡、重力前馈
+            // 变成往下推），大小又恒等于当前速度（目标=当前速度，自锁，加速不起来）。
+            // 切平面伺服要的是"玩家想往哪儿跑"，那是输入意图，不是被锚住的脚的残差。
+            if (runStrideAuthority && kernel.SlopeDrive)
+            {
+                requested = InOutApp.Movement.RequestedVelocity;
+            }
         }
         else
         {
@@ -1286,9 +1392,18 @@ namespace Cbl::Demo::AnimationLab
             }
         }
         const double horizontalNormal{(intentHorizontalX * supportNormalX) + (intentHorizontalY * supportNormalY)};
-        double slopeTangentX{intentHorizontalX - (horizontalNormal * supportNormalX)};
-        double slopeTangentY{intentHorizontalY - (horizontalNormal * supportNormalY)};
-        double slopeTangentZ{-(horizontalNormal * supportNormalZ)};
+        // **切向目标必须保持水平方向 = 玩家意图**。把 3D 意图投到切平面（旧实现）在
+        // 斜向行进时会把水平方向拧偏：32° 坡上斜 45° 走，水平方向偏 25°（法线在 X 上的
+        // 分量把 X 减得比 Z 多）。玩家看到的就是"上坡一直往左右飘"——录像里 44–61°。
+        // 正解是按法线的**竖直分量**归一：v = wish_h − up·(wish_h·n_h)/n_up，这样水平部分
+        // 与意图严格同向，竖直部分自然落在坡面上。沿坡线直行时两式恒等，读数不变。
+        double slopeTangentX{intentHorizontalX};
+        double slopeTangentY{intentHorizontalY};
+        double slopeTangentZ{0.0};
+        if (supportNormalZ > 1.0e-3)
+        {
+            slopeTangentZ = -horizontalNormal / supportNormalZ;
+        }
         const double slopeTangentLength{std::sqrt((slopeTangentX * slopeTangentX) + (slopeTangentY * slopeTangentY) +
                                                   (slopeTangentZ * slopeTangentZ))};
         // 只在**沿坡向上 / 向下**时切到切向伺服；沿等高线横移（t_z ≈ 0）保持原水平伺服，
@@ -1325,6 +1440,7 @@ namespace Cbl::Demo::AnimationLab
         double slopeFeedForward{0.0};
         double slopeSinTheta{0.0};
         double slopeTangentSpeed{0.0};
+        double slopeRunDuty{1.0};
         if (slopeDrive)
         {
             // 伺服目标 = **沿坡速率**（片段的 authored 步幅速度），不是水平速率：
@@ -1339,12 +1455,96 @@ namespace Cbl::Demo::AnimationLab
             // 重力前馈：g·t = −g·t_z。抵消它需要 +g·t_z；上坡为正、下坡为负（重力帮忙）。
             // 前馈**不乘蓄力**：它抵消的是重力，不是推进力；乘上 charge 会让角色在蓄力
             // 期间顺着坡往下滑，脚一离地 charge 归零、再滑，形成"站不住"的循环。
-            slopeFeedForward = static_cast<double>(kernel.HostConfig.Gravity) * slopeTangentZ;
+            //
+            // 跑步的支撑相只占 12–14%，前馈若只给 g·t_z，按周期平均只剩 duty·g·t_z，
+            // 必然被重力拉回。这里按**实际支撑占空比**放大前馈：duty 0.14 时单脚
+            // 给 g·t_z/0.14，周期平均正好抵掉重力；行走 duty≈1，口径不变。这不是
+            // maintain-speed，也不补额外水平速度，只是把同一份支撑力集中在触地帧。
+            const double runDuty{InOutApp.Movement.Sprint.Active()
+                                     ? std::clamp(static_cast<double>(kernel.StanceDuty), 0.10, 0.90)
+                                     : 1.0};
+            slopeRunDuty = runDuty;
+            slopeFeedForward = (static_cast<double>(kernel.HostConfig.Gravity) * slopeTangentZ) / runDuty;
             requestedAcceleration = std::max(0.0, slopeServoAccel);
             slopeSinTheta = std::max(0.0, slopeTangentZ);
             directionX = slopeTangentX;
             directionY = slopeTangentY;
             directionZ = slopeTangentZ;
+            // ===== 切平面内的横向阻尼 =====
+            //
+            // 沿坡伺服只看 "沿 t 的速率"（`speedAlongSlope`），t 的**垂直分量**完全交给被动
+            // 摩擦。可上坡时驱动几乎占满静/动摩擦锥（实测 `req` 长期顶在 7.33 m/s²），横向
+            // 滑移没有摩擦预算可衰减：转向、W+D 换向留下的侧向动量一直挂着，身体每 2 s 横移
+            // 1 m（录像里速度与意图夹角均值 60°、侧向 0.4–0.8 m/s）。这里把它作为**同一个**
+            // 请求预算的一部分补上：把速度在切平面内分解成 t 与 t⊥，对 t⊥ 请求反向加速度；
+            // 总量仍走 @c requestedAcceleration，因此仍被摩擦锥与功率预算封顶，不是瞬移。
+            {
+                const double normalLengthSquared{(supportNormalX * supportNormalX) + (supportNormalY * supportNormalY) +
+                                                 (supportNormalZ * supportNormalZ)};
+                if (normalLengthSquared > 1.0e-6)
+                {
+                    const double normalSpeed{(currentX * supportNormalX) + (currentY * supportNormalY) +
+                                             (currentZ * supportNormalZ)};
+                    const double tangentX{currentX - (normalSpeed * supportNormalX)};
+                    const double tangentY{currentY - (normalSpeed * supportNormalY)};
+                    const double tangentZ{currentZ - (normalSpeed * supportNormalZ)};
+                    const double alongSpeed{(tangentX * slopeTangentX) + (tangentY * slopeTangentY) +
+                                            (tangentZ * slopeTangentZ)};
+                    const double lateralX{tangentX - (alongSpeed * slopeTangentX)};
+                    const double lateralY{tangentY - (alongSpeed * slopeTangentY)};
+                    const double lateralZ{tangentZ - (alongSpeed * slopeTangentZ)};
+                    const double lateralSpeed{
+                        std::sqrt((lateralX * lateralX) + (lateralY * lateralY) + (lateralZ * lateralZ))};
+                    // 只处理超过死区的横向速度；响应用同一 @c VelocityResponseSeconds，
+                    // 上限用同一 @c rate，和沿坡伺服完全同口径。
+                    if (lateralSpeed > (3.0 * VelocityDeadbandMps))
+                    {
+                        const double lateralAccel{
+                            std::min((lateralSpeed - VelocityDeadbandMps) / std::max(responseSeconds, 1.0e-3), rate)};
+                        const double inverse{1.0 / lateralSpeed};
+                        directionX = (slopeTangentX * requestedAcceleration) - (lateralX * inverse * lateralAccel);
+                        directionY = (slopeTangentY * requestedAcceleration) - (lateralY * inverse * lateralAccel);
+                        directionZ = (slopeTangentZ * requestedAcceleration) - (lateralZ * inverse * lateralAccel);
+                        requestedAcceleration = std::sqrt((directionX * directionX) + (directionY * directionY) +
+                                                          (directionZ * directionZ));
+                        const double inverseAccel{requestedAcceleration > 1.0e-6 ? (1.0 / requestedAcceleration) : 0.0};
+                        directionX *= inverseAccel;
+                        directionY *= inverseAccel;
+                        directionZ *= inverseAccel;
+                        // 横向阻尼不能抢掉沿坡推进的牵引预算：预算是同一份，合成方向偏得越多，
+                        // 沿 t 的分量越小。32 度坡上锥面只剩约 8% 余量，所以把合成方向限制在
+                        // 离 t 至多 MaxLateralDampingRadians 的锥内：横向仍被压住，推进力不至于
+                        // 被腰斩（实测录像里的前进速度因此回升）。
+                        const double alongDot{(directionX * slopeTangentX) + (directionY * slopeTangentY) +
+                                              (directionZ * slopeTangentZ)};
+                        if (std::acos(std::clamp(alongDot, -1.0, 1.0)) > MaxLateralDampingRadians)
+                        {
+                            const double tangentShare{(alongDot > 1.0e-6) ? alongDot : 1.0e-6};
+                            const double lateralShare{std::sqrt(std::max(0.0, 1.0 - (alongDot * alongDot)))};
+                            const double allowedLateral{tangentShare * std::tan(MaxLateralDampingRadians)};
+                            if (lateralShare > 1.0e-9)
+                            {
+                                const double scale{std::min(1.0, allowedLateral / lateralShare)};
+                                directionX = (slopeTangentX * tangentShare) +
+                                             ((directionX - (slopeTangentX * tangentShare)) * scale);
+                                directionY = (slopeTangentY * tangentShare) +
+                                             ((directionY - (slopeTangentY * tangentShare)) * scale);
+                                directionZ = (slopeTangentZ * tangentShare) +
+                                             ((directionZ - (slopeTangentZ * tangentShare)) * scale);
+                                const double length{std::sqrt((directionX * directionX) + (directionY * directionY) +
+                                                              (directionZ * directionZ))};
+                                if (length > 1.0e-6)
+                                {
+                                    requestedAcceleration *= length;
+                                    directionX /= length;
+                                    directionY /= length;
+                                    directionZ /= length;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
         else
         {
@@ -1561,7 +1761,19 @@ namespace Cbl::Demo::AnimationLab
             supportStaticCapacity += static_cast<double>(kernel.MaterialFriction[material]) * normal;
         }
         const double loadTransfer{(totalNormal > 1.0e-6) ? std::clamp(carriedNormal / totalNormal, 1.0, 4.0) : 1.0};
-        const double staticCapacity{supportStaticCapacity * loadTransfer};
+        // 奔跑上坡：支撑相 GRF 是动态的，静力 m·g·cosθ 不是上限；只放大支撑载荷，
+        // 不补水平速度，功率预算仍会限制坡上跑速。
+        // 奔跑的动态支撑载荷（物理口径）：支撑相法向冲量必须托住整整一个周期的体重，
+        // 因此支撑相内的**平均**法向力是 m·g/duty，摩擦锥 μ·N 随之放大 1/duty 倍。
+        // 重力前馈用的也是同一个 duty（见上），两者必须同源：前馈按 1/duty 集中到触地帧、
+        // 锥面却按静力体重给，请求就永远被锥面截在 duty·g·sinθ 上——32° 实测每个支撑帧
+        // 都被压到 18.3 m/s²，周期平均只剩 3.2，补不满 5.2 的重力切向分量。倍率取
+        // @c RunSlopeLoadScale（1 = 纯物理；>1 是刻意超配的调参档）。
+        const bool runSlopeLoad{slopeDrive && (slopeTangentZ > 0.05) && InOutApp.Movement.Sprint.Active() &&
+                                (kernel.Settings.RunSlopeLoadScale > 0.0)};
+        const double runLoadScale{
+            runSlopeLoad ? (kernel.Settings.RunSlopeLoadScale / std::clamp(slopeRunDuty, 0.10, 0.90)) : 1.0};
+        const double staticCapacity{supportStaticCapacity * loadTransfer * runLoadScale};
         kernel.BudgetParticipantCount = 0U;
         for (std::uint32_t index{0U}; index < kernel.Character.Budget.PointCount; ++index)
         {
@@ -1659,10 +1871,10 @@ namespace Cbl::Demo::AnimationLab
                 // 逐点再按**转移后**的本点锥面封顶：异质材质时"总容量"是加权平均，单点 μ 可能更低。
                 // 粘着判据必须用同一个锥面——拿未转移的 μ_s·N_k 判会把转移后的请求误判成打滑，
                 // 又退回 μ_k·N_k，载荷转移就白做了。
-                const double staticCone{muStatic * normal * loadTransfer};
+                const double staticCone{muStatic * normal * loadTransfer * runLoadScale};
                 const double request{std::min(requestedForce * (normal / totalNormal), staticCone)};
                 const bool sticks{request <= staticCone};
-                const double transmitted{sticks ? request : (muKinetic * normal * loadTransfer)};
+                const double transmitted{sticks ? request : (muKinetic * normal * loadTransfer * runLoadScale)};
                 const double groundResistance{rho * normal};
                 adhesion += transmitted;
                 resistance += groundResistance;
@@ -2165,7 +2377,12 @@ namespace Cbl::Demo::AnimationLab
             {
                 authoredSupport = true;
             }
-            foot.Stance = foot.Supported && authoredSupport;
+            // 坡上**几何提前接地**也算支撑相：上坡时大跨步的摆动脚会被升高的坡面提前
+            // 接住，FootGrounding 首次接触即锚定；这里连内核已接触（KernelTouched）也算，
+            // 不再等 authored Support 或 Confirmed 去抖。平地仍要求 authored Support。
+            const bool earlySlopeStance{kernel.SlopeDrive && InOutApp.Movement.Sprint.Active() && foot.Touching &&
+                                        foot.KernelTouched};
+            foot.Stance = earlySlopeStance || (foot.Supported && authoredSupport);
             foot.ContactTicks = foot.Supported ? (foot.ContactTicks + 1U) : 0U;
             foot.StanceTicks = foot.Stance ? (foot.StanceTicks + 1U) : 0U;
             if (foot.Stance)
@@ -2224,6 +2441,13 @@ namespace Cbl::Demo::AnimationLab
                            InOutApp.Movement.Position.y + local.Y,
                            InOutApp.Movement.Position.z - (local.X * yawSine) + (local.Z * yawCosine)};
             samples[footIndex].AnkleSpeed = glm::length(kernel.FootModelVelocity[footIndex]);
+        }
+
+        // 奔跑支撑占空比低通：陡坡前馈按 1/duty 集中到触地帧。
+        {
+            const float stanceTarget{(kernel.StanceFootCount > 0U) ? 1.0F : 0.0F};
+            const float dutyRate{std::min(1.0F, InDeltaSeconds * 2.0F)};
+            kernel.StanceDuty += (stanceTarget - kernel.StanceDuty) * dutyRate;
         }
 
         // 2) 步幅驱动脚 = 后移最快的支撑脚。滑移只量它：另一只脚在双支撑/离地阶段

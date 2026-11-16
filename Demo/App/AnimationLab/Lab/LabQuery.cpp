@@ -517,6 +517,9 @@ namespace Cbl::Demo::AnimationLab
                 // 标定，支撑占空比大于 50% 的片段会被高估（前向实测 1.075 vs 0.94，
                 // 侧移 0.583 vs 0.52）。只在 >0.8 m/s 启用时，侧移与斜向永远拿不到修正，
                 // 身体相对脚必然前滑——这就是“只有前进正常”的直接来源。
+                // Run/Jog **不**做支撑脚行程对齐：它们走 PlaybackRateOverride = 1×（见下），
+                // 坡上也不例外。让奔跑按身体速度重定时会把坡上动画压成慢动作，
+                // 而"坡上跑不快"是接触预算问题，不是动画节拍问题。
                 const bool alignAllowed{!sprintActive && !sprint.Intent && (InApp.Movement.GaitTarget > 0.20F) &&
                                         (InApp.Kernel.SlipFraction < 0.15F)};
                 // 上下界覆盖高估与低估两侧；正常收敛后应接近 1×。
@@ -562,9 +565,27 @@ namespace Cbl::Demo::AnimationLab
             // 往后扫，看起来就是“腿没刹、人在滑”。这里交给距离匹配按实际速度
             // 收放；转完、速度回来后又回到 authored 1×。
             const bool turnBraking{InApp.Movement.TurnBrakeSeconds > 0.0F};
+            // Run/Jog 固定 1× …巡航段。**起步段例外**（只在坡上）：
+            // 上坡时接触预算只允许 μ·g·cosθ − g·sinθ（32° 约 2–3.6 m/s²）的切向加速度，
+            // 身体从静止到 5.5 m/s 要 1.5–2.6 s。这段时间若仍按 authored 1× 播，腿在
+            // 全速迈步而身体几乎没动——玩家看到的就是"原地蹬腿"。起步段因此交给距离
+            // 匹配（下限 0.55×，避免真变成慢动作），身体到速后平滑回到 1×：
+            // 权重按 速度/目标速度 的 smoothstep 在 0.75→1.00 之间过渡，边界处两侧相等，
+            // 不会在阈值上跳节拍。平地没有这一段（没有切平面限速），保持逐位 1×。
+            float slopeStartPlayback{1.0F};
+            bool slopeStartActive{false};
+            if (InApp.Kernel.SlopeDrive && (sprintActive || sprint.Intent) && (InApp.Movement.GaitTarget > 0.20F))
+            {
+                const float ratio{horizontalSpeed / InApp.Movement.GaitTarget};
+                const float blend{std::clamp((ratio - 0.75F) / 0.25F, 0.0F, 1.0F)};
+                const float smooth{blend * blend * (3.0F - (2.0F * blend))};
+                const float matched{std::clamp(ratio, 0.55F, 1.0F)};
+                slopeStartPlayback = (matched * (1.0F - smooth)) + (1.0F * smooth);
+                slopeStartActive = smooth < 0.999F;
+            }
             if ((InApp.Movement.WalkOneX || runClip || sprintActive || sprint.Intent) && !transitionGait && !cutBrake)
             {
-                OutQuery.PlaybackRateOverride = turnBraking ? 0.0F : 1.0F;
+                OutQuery.PlaybackRateOverride = turnBraking ? 0.0F : (slopeStartActive ? slopeStartPlayback : 1.0F);
                 OutQuery.TimeScale = 1.0F;
             }
             if (turnBraking)
@@ -1228,12 +1249,15 @@ namespace Cbl::Demo::AnimationLab
                 // 支撑/摆动一律按运行时的足相位；接地层再用探针几何做补充判定，
                 // 不再有“Idle 强制双脚 stance”这类会与相位打架的开关。
                 groundingInput.DeltaSeconds = InDeltaSeconds;
-                UpdateFootGrounding(InOutApp.Grounding,
-                                    MakeFootGroundingConfig(InConfig, IsLabKernelActive(InOutApp)),
-                                    groundingInput,
-                                    database.SkeletonData,
-                                    displayPose,
-                                    InOutApp.GroundingDebug);
+                UpdateFootGrounding(
+                    InOutApp.Grounding,
+                    MakeFootGroundingConfig(InConfig,
+                                            IsLabKernelActive(InOutApp),
+                                            InOutApp.Movement.Sprint.Active() || InOutApp.Movement.Sprint.Intent),
+                    groundingInput,
+                    database.SkeletonData,
+                    displayPose,
+                    InOutApp.GroundingDebug);
             }
             if (timedTiming)
             {

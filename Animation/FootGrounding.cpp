@@ -814,10 +814,17 @@ namespace Cbl::Anim
             // 角速度上限：脚掌绕踝转 32° 时鞋底前端要挪 0.2 × sin32° ≈ 10 cm。权重一步到位
             // （实测 0.13 → 1.00 一帧）就是玩家看到的"脚突然翻下去"。6 rad/s 把一级台阶的
             // 俯仰摊到 5–6 帧，期间鞋底的竖直位移每帧 ≤ 2 cm。
+            // 限速用的"要转多少"必须在**本 tick 没有支撑面**时也拿得到：步态里经常出现
+            // 单帧探针失效（脚正好在落位窗口外），那一帧没有平面法线，旧实现把
+            // @c maxWeightStep 留在默认的 1.0（= 不限速），再叠上下面被误判的 normalFlip，
+            // 脚掌就从 32° **一帧翻回 0°**——玩家看到的就是"闪一下"。这里退回上一 tick 的
+            // 法线取转角，失面帧同样受限速约束。
             float maxWeightStep{1.0F};
-            if (measure.HasPlaneNormal)
+            const bool hasAttitude{measure.HasPlaneNormal || footState.HasPreviousAlignNormal};
+            if (hasAttitude)
             {
-                const float attitude{std::acos(std::clamp(alignNormal.Y, -1.0F, 1.0F))};
+                const Vec3 attitudeNormal{measure.HasPlaneNormal ? alignNormal : footState.PreviousAlignNormal};
+                const float attitude{std::acos(std::clamp(attitudeNormal.Y, -1.0F, 1.0F))};
                 if (attitude > 1.0e-4F)
                 {
                     maxWeightStep = (std::max(0.0F, InConfig.MaxAlignRateRadPerSec) * delta) / attitude;
@@ -829,8 +836,16 @@ namespace Cbl::Anim
             // 翻 2×坡角（32° 坡是 64°），限速要十几帧才转过去——这十几帧里脚掌按**上一条坡**
             // 的姿态、却站在**下一条坡**上，落位与补抬全部按错的平面算。
             // 识别到法线突变（夹角 > 25°）就跳过限速，直接取目标权重。
-            const bool normalFlip{footState.HasPreviousAlignNormal &&
-                                  (Dot(footState.PreviousAlignNormal, alignNormal) < 0.90F)};
+            // **只在本 tick 真的有法线时**判突变：没有支撑面时 @c alignNormal 会退回 up，
+            // 与坡面法线点乘 0.845 < 0.90，于是"探针失效一帧"被当成"屋脊翻面"，权重
+            // 直接归零——那正是脚掌闪一下的另一半原因。
+            // "坡度突变"只适用于**两面都陡**的几何（屋脊、坡脚）：那时按上一条坡的姿态站
+            // 在下一条坡上，落位与补抬会全按错的平面算，必须当帧到位。坡→平地（跑出坡顶、
+            // 踏面接坡面）也是 25°+ 的法线变化，但它不是突变，而是脚**离开**了斜面——
+            // 一帧把 32° 的俯仰放平就是玩家看到的"闪一下"。判据因此加上"两面都陡"。
+            const bool prevSteep{footState.HasPreviousAlignNormal && (footState.PreviousAlignNormal.Y < 0.96F)};
+            const bool nowSteep{measure.HasPlaneNormal && (alignNormal.Y < 0.96F)};
+            const bool normalFlip{prevSteep && nowSteep && (Dot(footState.PreviousAlignNormal, alignNormal) < 0.90F)};
             const float weightStep{(desiredPitch - footState.PitchWeight) * pitchAlpha};
             if (normalFlip)
             {
@@ -909,6 +924,7 @@ namespace Cbl::Anim
             // 几何判据每帧成立时释放分支根本不执行，滑移判据永远不生效（实测 70/167 帧
             // 判成支撑却在世界里以 2.7 m/s 移动，改了四下代码输出一模一样——就是这个原因）。
             const bool slippingNow{(InConfig.ContactSlipMps > 0.0F) && footState.PreviousContact &&
+                                   !footState.EarlySlopeContact &&
                                    (footState.SoleWorldSpeedMps > InConfig.ContactSlipMps) && !lifting};
             // 支撑判据要**同时**满足两点：
             //   - 三点里要求最高的那个（RestShift）在窗口内；
@@ -919,18 +935,23 @@ namespace Cbl::Anim
             // 射线，鞋底参考与它不同口径，套用会把楼梯转身的穿透从 2 mm 推到 13 mm。
             const bool soleRests{!InConfig.UseMeshSole || !measure.HasSoleNeed ||
                                  (measure.SoleNeed >= -std::max(0.04F, contactWindow))};
+            const bool slopeSurface{measure.HasSurface && (measure.SupportNormal.Y < 0.96F)};
             footState.SwingLockoutSeconds = std::max(0.0F, footState.SwingLockoutSeconds - delta);
             // 支撑的定义是"脚在世界里不动"：**支撑判据本身**就要看世界速度，不能等闩上再释放。
             // 陡坡上（32°）有大量"从地面掠过"的摆动脚满足几何窗口，被闩成支撑后又被按回地面，
             // 支撑帧只剩 73/200（12° 是 163/200），玩家看到的就是拖拽与跳变。
             const bool slowEnough{(InConfig.ContactSlipMps <= 0.0F) ||
                                   (footState.SoleWorldSpeedMps <= InConfig.ContactSlipMps)};
-            const bool resting{measure.HasSurface && (footState.SwingLockoutSeconds <= 0.0F) && slowEnough &&
-                               (measure.RestShift >= -contactWindow) && soleRests &&
-                               (measure.RestShift <= std::max(0.0F, InConfig.EmbedTolerance))};
-            if (resting && !slippingNow)
+            const bool geometricResting{measure.HasSurface && (footState.SwingLockoutSeconds <= 0.0F) &&
+                                        (measure.RestShift >= -contactWindow) && soleRests &&
+                                        (measure.RestShift <= std::max(0.0F, InConfig.EmbedTolerance))};
+            const bool earlySlopeContact{InConfig.EarlySlopeContact && slopeSurface && !footState.Contact &&
+                                         !footState.PreviousContact && geometricResting};
+            const bool resting{geometricResting && slowEnough};
+            if ((resting && !slippingNow) || (earlySlopeContact && !slippingNow))
             {
-                if (!footState.PreviousContact && (InConfig.StanceAnchorMeters > 0.0F) && measure.Centre.HasHit)
+                const bool anchorNeeded{earlySlopeContact || (InConfig.StanceAnchorMeters > 0.0F)};
+                if (!footState.PreviousContact && anchorNeeded && measure.Centre.HasHit)
                 {
                     // 进入支撑的那一帧把脚底中点的**世界位置**记成锚点：支撑期内脚的 XZ
                     // 不许跟着身体走（见 GroundingConfig::StanceAnchorMeters）。
@@ -938,6 +959,7 @@ namespace Cbl::Anim
                     footState.HasAnchor = true;
                 }
                 footState.Contact = true;
+                footState.EarlySlopeContact = footState.EarlySlopeContact || earlySlopeContact;
                 footState.ContactSeconds = 0.0F;
             }
             else if (footState.Contact)
@@ -955,6 +977,7 @@ namespace Cbl::Anim
                 // 落地那一帧脚本就在快速下落，只看速度会把它误判成滑移；要求已经连续支撑
                 // 至少一帧（@ref GroundingFootState::PreviousContact）。
                 const bool slipping{(InConfig.ContactSlipMps > 0.0F) && footState.PreviousContact &&
+                                    !footState.EarlySlopeContact &&
                                     (footState.SoleWorldSpeedMps > InConfig.ContactSlipMps) && !lifting};
                 if (!measure.HasSurface || lifting || leftGround || slipping ||
                     (measure.RestShift < -std::max(0.0F, InConfig.ContactLoseWindow)) ||
@@ -962,12 +985,14 @@ namespace Cbl::Anim
                     (footState.ContactSeconds > std::max(0.0F, InConfig.ContactHoldSeconds)))
                 {
                     footState.Contact = false;
+                    footState.EarlySlopeContact = false;
                 }
             }
 
             if (slippingNow && footState.Contact)
             {
                 footState.Contact = false;
+                footState.EarlySlopeContact = false;
                 footState.HasAnchor = false;
                 footState.SwingLockoutSeconds = std::max(0.0F, InConfig.ContactRelatchCooldown);
             }
@@ -1753,7 +1778,9 @@ namespace Cbl::Anim
             //
             // 只动 XZ、只解膝/踝（不动骨盆），并且限速 + 限幅：腿够不着时 IK 自己夹紧，
             // 不会把腿拽长。
-            if ((InConfig.StanceAnchorMeters > 0.0F) && footState.Contact && footState.HasAnchor)
+            const float anchorMeters{footState.EarlySlopeContact ? InConfig.SlopeEarlyAnchorMeters
+                                                                 : InConfig.StanceAnchorMeters};
+            if ((anchorMeters > 0.0F) && footState.Contact && footState.HasAnchor)
             {
                 const Vec3 anchorModel{ToLocal(footState.AnchorWorld, InInput.Position, InInput.Yaw)};
                 const Vec3 soleModel{FootSoleMid(InOutPose, foot, soleFrames[footIndex])};
@@ -1761,8 +1788,10 @@ namespace Cbl::Anim
                 const float length{Length(offset)};
                 if (length > 1.0e-5F)
                 {
-                    const float budget{std::max(0.0F, InConfig.StanceAnchorRateMps) * delta};
-                    const float limit{std::min(std::max(0.0F, InConfig.StanceAnchorMeters), budget)};
+                    const float anchorRate{footState.EarlySlopeContact ? InConfig.SlopeEarlyAnchorRateMps
+                                                                       : InConfig.StanceAnchorRateMps};
+                    const float budget{std::max(0.0F, anchorRate) * delta};
+                    const float limit{std::min(std::max(0.0F, anchorMeters), budget)};
                     if (length > limit)
                     {
                         offset = offset * (limit / length);
@@ -1790,6 +1819,19 @@ namespace Cbl::Anim
                     const float reachNow{Length(ankleModel - hipModel)};
                     const float reachTarget{Length(ankleModel + Vec3{0.0F, nextLift, 0.0F} - hipModel)};
                     const float reachLimit{(l1 + l2) * 0.995F};
+                    // 抬脚的**上界**：踝不能被抬到髋部以上。超过它已经不是"把脚放回地面"，
+                    // 而是把整条腿折起来；腿一折，两骨 IK 的膝盖解就在髋→踝轴两侧之间变成
+                    // 双稳，逐 tick 可能在两个解之间翻面——实测 32° 冲刺 calf（膝）单帧
+                    // 0.55 m（60 Hz 下 33 m/s），玩家看到的就是"腿部抽动"。
+                    {
+                        const float allowed{std::max(0.0F, (hipModel.Y - 0.05F) - ankleModel.Y)};
+                        if (nextLift > allowed)
+                        {
+                            nextLift = allowed;
+                            footState.Lift = nextLift;
+                            flags[footIndex] |= ToMask(GroundingFlag::IkClamped);
+                        }
+                    }
                     if ((reachTarget > reachLimit) && (reachTarget > (reachNow + 1.0e-5F)))
                     {
                         const float headroom{

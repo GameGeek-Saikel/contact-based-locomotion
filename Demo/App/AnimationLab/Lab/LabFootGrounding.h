@@ -73,7 +73,8 @@ namespace Cbl::Demo::AnimationLab
      *        追脚只会把连续曲线拽回锯齿。
      */
     [[nodiscard]] FootGroundingConfig MakeFootGroundingConfig(const LabMoveConfig& InMove,
-                                                              bool InBodyOwnsHeight = false) noexcept;
+                                                              bool InBodyOwnsHeight = false,
+                                                              bool InRun = false) noexcept;
 
     /**
      * @brief 对显示姿态做支撑面探测、显示根重基与逐脚竖直 IK。

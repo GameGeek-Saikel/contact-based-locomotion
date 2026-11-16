@@ -453,6 +453,19 @@ namespace Cbl::Anim
         /** 滑移 / 离地释放后，至少保持摆动的时长（秒）。 */
         float ContactRelatchCooldown{0.12F};
 
+        /**
+         * @brief 坡上允许**摆动脚提前接地**：首次鞋底进入接触窗口就锚定并进入接触。
+         *
+         * 上坡时大跨步的摆动脚会被升高的坡面提前接住；如果只认 authored Support，
+         * 这段接触会被丢掉，跑步只能靠加大 GRF 硬顶。打开后首次接触即锚定 XZ，
+         * 但仍受 @ref SlopeEarlyAnchorMeters 与离地/抬脚释放约束。
+         */
+        bool EarlySlopeContact{false};
+        /** 提前接地脚的最大世界锚定修正（米）。 */
+        float SlopeEarlyAnchorMeters{0.20F};
+        /** 提前接地脚的锚定速率上限（米/秒）；要跟得上跑步触地时的脚速。 */
+        float SlopeEarlyAnchorRateMps{20.0F};
+
         /** 相邻 tick 的鞋底世界位移超过它，就当作传送（换片段 / 重建），不计入速度。 */
         float SoleTeleportMeters{0.30F};
         /** 锚点修正的速率上限（米/秒）。 */
@@ -575,6 +588,8 @@ namespace Cbl::Anim
         float DetachedSeconds{0.0F};
         /** 本 tick 之前是否在接触；用来识别“刚落地”的一帧。 */
         bool PreviousContact{false};
+        /** 本次接触是否由坡上摆动脚提前落地建立。 */
+        bool EarlySlopeContact{false};
         /** 脚底在模型空间的高度与上升速度（不含胶囊/显示根位移）。 */
         float SoleModelY{0.0F};
         float SoleModelRiseMps{0.0F};

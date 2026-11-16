@@ -95,7 +95,9 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 | `CBLAnimationLabCameraFollowProbe` | `--camera-follow-probe`：台阶 0.18 m / 平台落差 1.2 m 的相机竖直跟随平滑，断言单 tick 位移、残余与过冲 |
 | `CBLAnimationLabSprintProbe` | `--sprint-probe`：W→Shift+W→松 Shift→重新奔跑→全停，校验进入 Jog 8 向连续 Run、90° 换向时 `idle_run=0`、骨盆横向膝/踝扭转、直接回 Walk 与 Idle 收尾；融合档另检查前向 `SPRINT_PLAYBACK` 1×（`SPRINT_SLIP` 仅诊断） |
 | `CBLAnimationLabSprintProbeRootMotion` | `--sprint-probe --rm`：RM 资产下 Jog 改输入积分，正向 2.8 m/s、左向 1.43 m/s、8 向连续层与生命周期仍通过 |
-| `CBLDemoFusedSprintProbe` | 融合档同一条冲刺路径：接触门控/表面速度必须让正向身体到 ≈5.5 m/s（支撑相测速），左冲刺按 Jog 左向片段 ≈2.6 m/s 对齐，换向不闪 Idle；前向/反向 Run 固定 1×（`SPRINT_PLAYBACK min=1.000 max=1.000`），侧移目标速度由主发力脚支撑速度给出（左≈2.59 / 右≈2.97 m/s，动画 1×；`SPRINT_SIDE dominant≈0.26/0.56`），`SPRINT_SLIP` 仅诊断 |
+| `--replay --trace-ground`（扩展） | 逐 tick 现在同时打印内核读数：`k v=`（身体速度）、`lat`（相对朝向的侧向速度）、`wish`/`wang`（意图与速度夹角）、`n`（支撑法线）、`sd`（SlopeDrive）、`sfo`、`bc`/`cn`（预算点与载荷）、`st`（支撑脚数）——坡上"横飘"只能靠这几个量区分是驱动方向、摩擦预算还是腾空段 |
+| `CBLDemoFusedTerrainProbe`（坡上奔跑/行走新增列） | `--fused-terrain-probe` 的 slope 档每行新增 `pbr=`（生效播放率）、`knee=`/`jumps=`（显示姿态膝关节模型空间单 tick 步长及其 >0.20 m 的帧数）、`lat=`/`drift=`（身体侧向速度与整段侧向位移）；`pass=walkUpBack` 从坡远端平地朝 −X 走上背面，`drift` 门禁 0.32 m（目标 0.10，见 [grounding-and-slopes.md](Research/grounding-and-slopes.md)） |
+| `CBLDemoFusedSprintProbe` | 融合档同一条冲刺路径：接触门控/表面速度必须让正向身体到 ≈5.5 m/s（支撑相测速），左冲刺按 Jog 左向片段 ≈2.6 m/s 对齐，换向不闪 Idle；前向/反向平地 Run 固定 1×（`SPRINT_PLAYBACK min=1.000 max=1.000`）；坡上 Run/Jog 巡航仍 1×、只有起步段重定时（`pbr` 均值/最小值），摆动脚首次接地即锚定并算支撑相，侧移目标速度由主发力脚支撑速度给出（左≈2.59 / 右≈2.97 m/s，动画 1×；`SPRINT_SIDE dominant≈0.26/0.56`），`SPRINT_SLIP` 仅诊断 |
 | `CBLDemoFusedSpeedSlipProbe` | 逐方向跑步脚滑门禁：按 authored Support 相位门控落脚窗口，测**踝关节**世界漂移（鞋底点会被脚掌滚动放大）；预算 Walk 均值 ≤0.20 / 峰值 ≤0.30 m、Jog ≤0.30 / ≤0.55 m，超预算失败 |
 | `CBLDemoFusedContinuousProbe` | 融合档连续方向层：速度更快转向时方向权重跟上，关节步长不尖峰 |
 | `CBLDemoFusedKeyboard8WayProbe` | 融合档 W→WA→W→WD：动画方向与速度方向夹角 < 0.22 rad，无片段重开 |

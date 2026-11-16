@@ -106,6 +106,16 @@ namespace Cbl::Demo::AnimationLab
         /** 支撑脚制动系数 μ_b；无推进/减速请求时按 μ_b·N 施加反向冲量。 */
         float BrakeCoefficient{0.70F};
         /**
+         * @brief 奔跑上坡时的动态支撑载荷**附加**倍率：实际倍率 = 本值 / 支撑占空比。
+         *
+         * 支撑相的平均法向力是 `m·g/duty`（duty = 支撑相占空比，Jog 实测 0.12–0.18），
+         * 摩擦容量 `μ·N` 因此按 1/duty 放大：这是"跑步为什么能在 12–14% 的触地时间里
+         * 托住身体"的物理来源，不是经验系数。本值 1 表示纯物理口径；>1 是刻意超配的
+         * 调参档（会把坡上跑速顶到超过 authored 步幅）。只放大支撑载荷与摩擦锥，
+         * 不补水平速度，功率预算 `P=m·a·v` 仍然生效。
+         */
+        double RunSlopeLoadScale{1.0};
+        /**
          * @brief 身体高度的地面跟随（坡面 / 台阶）；默认开启。
          *
          * 关掉它退回"胶囊底部球面接触决定高度"的旧行为：坡上 5 cm 悬空 + 6–7 cm 高度极限环、
@@ -353,6 +363,8 @@ namespace Cbl::Demo::AnimationLab
         float WindupSeconds{0.0F};
         /** 本步主动冲量的蓄力系数 [0, 1]；按移动输入保持时间计算。 */
         float ForceCharge{1.0F};
+        /** 奔跑支撑占空比的低通估计 [0,1]：陡坡按 `g·sinθ/duty` 做前馈。 */
+        float StanceDuty{0.30F};
         /** 计算 ForceCharge 时的主导支撑脚与它的支撑相 tick 数（诊断）。 */
         std::uint32_t ForceWindupTicks{0U};
         std::uint32_t ForceWindupFoot{0xFFFFFFFFU};
