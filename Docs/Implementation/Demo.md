@@ -140,7 +140,7 @@ Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
   `Stance` 探针；
   摆动脚擦地也不推进。表面速度同样只给支撑脚，非支撑脚跟随身体（请求为 0 时静止），脚没踩实不会
   被传送带拖走。每条腿的净推进力在 `LabFootContact.BodyForceNewtons`。地面跟随把身体抬上坡 /
-  台阶的势能功（`m·g·Δh`）记在 `DemoGroundState::SupportLiftWorkJoules`；身体速度只做法向约束
+  台阶的势能功（`m·g·Δh`）记在 `DemoGroundState::SupportLiftWorkJoules`；水平位移后还会从脚底上方 2 m 下探一次，命中斜面且高于脚底一级台阶时拒绝该步并清水平速度（坡体内部兜底）；身体速度只做法向约束
   `v ← v − min(0, v·n)·n`，**不做** maintain-speed 归一化。
   键盘换向先经过一层**局部方向去抖**：纯按下换向立即采纳；松键引起的候选方向稳定
   40 ms 才生效；全松后保留 100 ms 土狼方向。>=90° 的换向在方向层直接切目标并起

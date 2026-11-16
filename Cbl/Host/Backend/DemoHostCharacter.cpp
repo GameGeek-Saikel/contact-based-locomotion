@@ -1814,6 +1814,38 @@ namespace Cbl::Host::Backend
         result.ShapeSweepCount = shapeSweeps;
         result.SlideFlags = slideResult.Flags;
 
+        // ===== 坡体内部的兜底：水平位移后，从脚底上方 2 m 向下探一次 =====
+        // 坡面是**可站立**的斜面；角色从下方/侧面挤进坡体后，包含扫掠可能因为"可站立面
+        // 放行"而把人留在楔形实体里。这里用一次向下的顶面探针判断"脚下其实在实体内部"：
+        // 命中面是斜面（n·up < 0.99）且比脚底高出一级台阶以上 ⇒ 这一步的水平位移不
+        // 接受，退回步首 X/Y。它不负责把已经陷进去的身体挖出来（那需要闭合实体/脱困），
+        // 但能挡住"从坡侧钻进去"这一帧，避免随后 800 tick 的实体内部滑步。
+        if (follow.Enabled)
+        {
+            const HostGeometry::KernelRaw3 candidatePosition{
+                slideResult.Position.X, slideResult.Position.Y, slideResult.Position.Z};
+            const GroundSample overhead{ProbeGroundSurface(InInput.World,
+                                                           candidatePosition.X,
+                                                           candidatePosition.Y,
+                                                           startFootBottom + HostGeometry::RawLength(20, 10),
+                                                           HostGeometry::RawLength(25, 10),
+                                                           follow.ProbeRadiusRaw)};
+            const bool insideInclinedSolid{
+                (overhead.HasHit != 0U) && (overhead.NormalZ < static_cast<std::int16_t>(0.99 * 32768.0)) &&
+                (overhead.SurfaceZRaw > (startFootBottom + follow.ProbeUpRaw + DefaultGroundStepAheadRaw))};
+            if (insideInclinedSolid)
+            {
+                slideResult.Position.X = start.X;
+                slideResult.Position.Y = start.Y;
+                // 位置退回步首、水平速度清掉：否则下一步仍以原速度撞同一面，表现为原地抖动。
+                const Physics::VelocityVector currentVelocity{Physics::GetVelocity(InOutCharacter.State)};
+                InOutCharacter.State =
+                    Physics::SetVelocity(InOutCharacter.State, Physics::VelocityVector{0.0, 0.0, currentVelocity.Z});
+                InOutCharacter.Working.VelocityResidualX = 0.0;
+                InOutCharacter.Working.VelocityResidualY = 0.0;
+            }
+        }
+
         // ===== 地面跟随（Rapier `snap_to_ground` / Jolt `StickToFloor` / UE `AdjustFloorHeight`）=====
         // 身体竖向 = **实测支撑面**，逐 tick 精确落位，不低通、不限速：
         //   * 坡面：单 tick 坡升 = |v_h|·dt·tanθ（45°、5.5 m/s 时 9.2 cm），远在台阶窗口内；

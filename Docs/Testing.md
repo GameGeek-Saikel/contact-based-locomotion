@@ -58,7 +58,7 @@ Build\cbl.bat -Task run -Mode animation --monkey --seed 1
 
 | 目标 | 覆盖 |
 |---|---|
-| `CBLKernelTests` | 内核单元、接触、积分、回放、宿主一致性、Coupling、LDF、形态；`HostBackend.GroundFollow*` 覆盖坡面高度跟随、台阶跨越、陡坡阻挡、台沿限速下落与开关 A/B；`SupportImpulse*` 覆盖坡面法向 / 切向分解（切向只被重力改变、水平进度 = v·cosθ、抬升功 = m·g·Δh） |
+| `CBLKernelTests` | 内核单元、接触、积分、回放、宿主一致性、Coupling、LDF、形态；`HostBackend.GroundFollow*` 覆盖坡面高度跟随、台阶跨越、陡坡阻挡、台沿限速下落与开关 A/B；`SupportImpulse*` 覆盖坡面法向 / 切向分解（切向只被重力改变、水平进度 = v·cosθ、抬升功 = m·g·Δh）；`GroundFollowBlocksRampFromBelow` 覆盖从坡面下方钻入的拒绝 |
 | `CBLAcceptanceTests` | M0 退出门槛、搜索器攻击、连跳、鲁棒性 |
 | `CBLFrameworkTests` | 工程框架与依赖 |
 | `CBLAnimationTests` | 动画数据库、搜索、过渡、脚锁、重基、运行时与上行桥 |

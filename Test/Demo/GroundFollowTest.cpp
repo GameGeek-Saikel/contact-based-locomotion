@@ -508,6 +508,24 @@ namespace Cbl::Tests
         EXPECT_NEAR(report.LiftWorkJoules, expectedLiftWork, 0.05 * expectedLiftWork) << "上台阶抬升功";
     }
 
+    // 从坡面**下方**接近可站立坡面：顶面法线朝上，但脚底在坡面下方时它是实体内部，不是
+    // "可以踩上去的地面"。旧实现放行后角色会钻进坡体、卡在实体里持续滑步/穿模
+    // （录屏 anim-lab-recording-20261116-194758 的坡侧段）。
+    TEST(HostBackend, GroundFollowBlocksRampFromBelow)
+    {
+        const DemoGroundRegion region{MakeFlatRegion()};
+        ReferenceWorld world{Host::Backend::BuildDemoHostWorld(&region, 1U)};
+        AddRamp(world, 1.0, 5.0, 32.0);
+
+        // 从坡面下方起步（x=2 的坡高 ≈0.62 m，远高于台阶窗口）；水平走 +X 不应穿过坡面。
+        DemoHostCharacter character{MakeCharacter(0.0, 2.0)};
+        const DemoHostCharacterConfig config{MakeConfig(true)};
+        const WalkReport report{Walk(world, character, config, 1.0, 240U)};
+
+        EXPECT_LT(report.X[report.Count - 1U], 3.0) << "不得从下方穿过可站立坡面";
+        EXPECT_LT(report.Height[report.Count - 1U], 0.05) << "被挡住时仍站在地面，不该被坡面抬起";
+    }
+
     // 陡坡（> 可站立角）仍然把角色挡在坡脚：可站立面判据不能把 50° 坡也放过。
     TEST(HostBackend, GroundFollowBlocksUnwalkableSlope)
     {
