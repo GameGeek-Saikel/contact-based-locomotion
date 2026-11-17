@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+# CBL - Contact-Based Locomotion (https://github.com/GameGeek-Saikel/contact-based-locomotion)
 # SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 # SPDX-License-Identifier: MIT
 r"""源码模式扫描：把「MSVC 过、GCC/clang 才报」的静态盲区前移成一份可扩展的规则清单。

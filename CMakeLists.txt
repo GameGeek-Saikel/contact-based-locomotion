@@ -1,4 +1,4 @@
-# CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-locomotion)
+# CBL - Contact-Based Locomotion (https://github.com/GameGeek-Saikel/contact-based-locomotion)
 # SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 # SPDX-License-Identifier: MIT
 #
@@ -15,7 +15,7 @@ cmake_minimum_required(VERSION 3.24)
 project(CBL
     VERSION 0.1.0
     DESCRIPTION "Contact-Based Locomotion (engine-agnostic core + 3D test scene)"
-    HOMEPAGE_URL "https://github.com/Saikel-Orado-Liu/contact-based-locomotion"
+    HOMEPAGE_URL "https://github.com/GameGeek-Saikel/contact-based-locomotion"
     LANGUAGES C CXX
 )
 

@@ -1,4 +1,4 @@
-// CBL - Contact-Based Locomotion (https://github.com/Saikel-Orado-Liu/contact-based-Locomotion)
+// CBL - Contact-Based Locomotion (https://github.com/GameGeek-Saikel/contact-based-Locomotion)
 // SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 // SPDX-License-Identifier: MIT
 
