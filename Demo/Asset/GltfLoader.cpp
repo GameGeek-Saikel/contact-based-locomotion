@@ -148,13 +148,13 @@ namespace
         const cgltf_accessor* PositionAccessor{cgltf_find_accessor(&InPrimitive, cgltf_attribute_type_position, 0)};
         if (PositionAccessor == nullptr)
         {
-            std::fprintf(stderr, "GltfLoader: 图元缺少 POSITION 属性。\n");
+            std::fprintf(stderr, "GltfLoader: primitive is missing the POSITION attribute.\n");
             return false;
         }
 
         if (!ReadAccessorFloats(PositionAccessor, 3, OutAttributes.Positions))
         {
-            std::fprintf(stderr, "GltfLoader: 读取 POSITION 失败。\n");
+            std::fprintf(stderr, "GltfLoader: failed to read POSITION.\n");
             return false;
         }
 
@@ -250,7 +250,7 @@ namespace
     {
         if (InPrimitive.type != cgltf_primitive_type_triangles)
         {
-            std::fprintf(stderr, "GltfLoader: 跳过非三角图元。\n");
+            std::fprintf(stderr, "GltfLoader: skipping non-triangle primitive.\n");
             return true;
         }
 
@@ -290,7 +290,7 @@ namespace
         const cgltf_result BufferResult{cgltf_load_buffers(&Options, Data, InFilePath)};
         if (BufferResult != cgltf_result_success)
         {
-            std::fprintf(stderr, "GltfLoader: 加载缓冲失败（错误码 %d）。\n", static_cast<int32_t>(BufferResult));
+            std::fprintf(stderr, "GltfLoader: failed to load buffer (error %d).\n", static_cast<int32_t>(BufferResult));
             cgltf_free(Data);
             return nullptr;
         }
@@ -313,7 +313,7 @@ namespace
 
         if ((MeshNode == nullptr) || (MeshNode->mesh == nullptr))
         {
-            std::fprintf(stderr, "GltfLoader: 找不到带网格的节点。\n");
+            std::fprintf(stderr, "GltfLoader: no node with a mesh was found.\n");
             return false;
         }
 
@@ -337,7 +337,8 @@ namespace
         {
             if (!Math::DecomposeTrs(LocalTransformOf(InNode), Result.Translation, Result.Rotation, Result.Scale))
             {
-                std::fprintf(stderr, "GltfLoader: 节点 %zu 的矩阵无法分解，改用默认 TRS。\n", InNodeIndex);
+                std::fprintf(
+                    stderr, "GltfLoader: matrix of node %zu cannot be decomposed; using default TRS.\n", InNodeIndex);
             }
             return Result;
         }
@@ -391,7 +392,7 @@ namespace
         const cgltf_skin* Skin{InMeshNode.skin};
         if (Skin == nullptr)
         {
-            std::fprintf(stderr, "GltfLoader: 网格没有绑定骨架。\n");
+            std::fprintf(stderr, "GltfLoader: mesh has no bound skeleton.\n");
             return false;
         }
 
@@ -519,13 +520,13 @@ namespace
 
     void PrintAssetSummary(const GltfAsset& InAsset)
     {
-        std::printf("GltfLoader: %zu 顶点 / %zu 索引 / %zu 节点 / %zu 关节 / %zu 动画\n",
+        std::printf("GltfLoader: %zu vertices / %zu indices / %zu nodes / %zu joints / %zu animations\n",
                     InAsset.Vertices.size(),
                     InAsset.Indices.size(),
                     InAsset.NodeLocalTransforms.size(),
                     InAsset.Skin.JointNodes.size(),
                     InAsset.Animations.size());
-        std::printf("GltfLoader: 包围盒 min=(%.3f, %.3f, %.3f) max=(%.3f, %.3f, %.3f)\n",
+        std::printf("GltfLoader: bounds min=(%.3f, %.3f, %.3f) max=(%.3f, %.3f, %.3f)\n",
                     static_cast<double>(InAsset.BoundsMin.x),
                     static_cast<double>(InAsset.BoundsMin.y),
                     static_cast<double>(InAsset.BoundsMin.z),
@@ -636,7 +637,7 @@ namespace Cbl::Demo::Asset
         const bool Loaded{!OutAsset.NodeNames.empty() && !OutAsset.Animations.empty()};
         if (Loaded)
         {
-            std::printf("GltfLoader: 动画资产 %zu 节点 / %zu 动画（未加载网格）\n",
+            std::printf("GltfLoader: animation asset %zu nodes / %zu animations (mesh not loaded)\n",
                         OutAsset.NodeNames.size(),
                         OutAsset.Animations.size());
         }
@@ -706,10 +707,10 @@ namespace Cbl::Demo::Asset
         cgltf_free(Data);
         if (mergedCount == 0U)
         {
-            std::fprintf(stderr, "GltfLoader: 补充资产没有可合并的动画：%s\n", InFilePath);
+            std::fprintf(stderr, "GltfLoader: supplement asset has no animations to merge: %s\n", InFilePath);
             return false;
         }
-        std::printf("GltfLoader: 合并 %u 个补充动画：%s\n", mergedCount, InFilePath);
+        std::printf("GltfLoader: merged %u supplement animations: %s\n", mergedCount, InFilePath);
         return true;
     }
 }  // namespace Cbl::Demo::Asset

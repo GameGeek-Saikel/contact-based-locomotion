@@ -1229,7 +1229,7 @@ namespace Cbl::Demo::AnimationLab
         // Run/Jog 非侧移由**支撑脚的实际步幅**驱动：鞋底在模型空间向后走多少，
         // 身体就走多少；腾空时没有支撑脚，请求速度等于当前速度（只保留惯性）。
         // Walk/侧移走输入目标 + 双支撑校正（见下）；为什么不让主脚速度当身体速度
-        // 见 Docs/Architecture/MovementAuthority.md 的 A/B 记录。
+        // 见 Docs/Architecture/Kernel.md 的 A/B 记录。
         Math::Vec3 requested{authority.HasSupport ? InOutApp.Movement.RequestedVelocity : InOutApp.Movement.Velocity};
         // Lean 快速转向（相机转向 / 冲刺大角度切向）：**请求速度**按状态意图的转速逐步
         // 转过去、保持当前速度大小，而不是直接请求目标方向——直接请求时伺服会把旧方向
@@ -1252,7 +1252,7 @@ namespace Cbl::Demo::AnimationLab
         }
         // Walk 稳定双支撑：用两只支撑脚的接触速度做加权校正，只在起步/输入边沿/
         // 冲刺/过渡之外启用，避免破坏前摇和输入缓冲。
-        // 为什么不直接改成“主发力脚速度就是身体速度”见 Docs/Architecture/MovementAuthority.md：
+        // 为什么不直接改成“主发力脚速度就是身体速度”见 Docs/Architecture/Kernel.md：
         // 原地八向片段在换向过渡中支撑脚速度滞后于输入方向，单脚约束会让身体朝向/位移对不上。
         //
         // **坡上必须关掉**：这条校正把身体请求拉向"支撑脚在模型空间的反速"，而坡上那只脚

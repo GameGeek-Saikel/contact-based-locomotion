@@ -39,7 +39,7 @@ namespace
             {
                 if ((read + 1) >= InOutArgc)
                 {
-                    std::fprintf(stderr, "--mode 需要一个值：fused | animation | physics\n");
+                    std::fprintf(stderr, "--mode requires a value: fused | animation | physics\n");
                     return false;
                 }
                 const char* value{InOutArgv[++read]};
@@ -57,7 +57,7 @@ namespace
                 }
                 else
                 {
-                    std::fprintf(stderr, "未知 --mode 值：%s\n", value);
+                    std::fprintf(stderr, "unknown --mode value: %s\n", value);
                     return false;
                 }
                 continue;

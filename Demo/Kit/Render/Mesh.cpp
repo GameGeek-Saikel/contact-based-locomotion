@@ -72,7 +72,7 @@ namespace Cbl::Demo::Render
         if ((InDesc.Vertices == nullptr) || (InDesc.VertexBytes == 0U) || (InDesc.Indices == nullptr) ||
             (InDesc.IndexCount == 0U) || (InDesc.Layout.Attributes == nullptr))
         {
-            std::fprintf(stderr, "Mesh::Upload 收到无效描述。\n");
+            std::fprintf(stderr, "Mesh::Upload received an invalid descriptor.\n");
             return false;
         }
 
@@ -106,7 +106,7 @@ namespace Cbl::Demo::Render
     {
         if (InData.Vertices.empty() || InData.Indices.empty())
         {
-            std::fprintf(stderr, "Mesh::Upload 收到空网格。\n");
+            std::fprintf(stderr, "Mesh::Upload received an empty mesh.\n");
             return false;
         }
 

@@ -1,68 +1,91 @@
-# 实现
+# Implementation
 
-构建、测试与接入文档。
+Build, test, and integration documentation for CBL.
 
-## 构建
+## Build
 
-~~~cmd
-Build\cbl.bat -Task all          # 配置 + 构建 + 测试（MSVC 门禁）
-Build\cbl.bat -Task gate         # clang-cl 严格告警门禁
-Build\cbl.bat -Task format -Fix  # 就地格式化
-Build\cbl.bat -Task lint         # 源码模式扫描
-Build\cbl.bat -Task run               # 构建并启动融合 Demo（动画 Lab + CBL 内核）
-Build\cbl.bat -Task run -Mode physics --scenario walk
+The repository uses one developer entry point:
+
+```bat
+Build\cbl.bat -Task all
+Build\cbl.bat -Task gate
+Build\cbl.bat -Task format -Fix
+Build\cbl.bat -Task lint
+Build\cbl.bat -Task run
 Build\cbl.bat -Task run -Mode animation
-~~~
+Build\cbl.bat -Task run -Mode physics --scenario walk
+```
 
-`cbl.bat` 只是任务分发：真正的构建逻辑在 `build.bat` / `build-clang.bat` 里，
-也可以直接调用它们。四道门禁共用的工具链解析、git 非交互与网络预检在
-`Build\lib\CblToolchain.bat`，避免"改一处、另一处漂移"。
+`cbl.bat` only dispatches. The build logic lives in `Build\build.bat` and
+`Build\build-clang.bat`; the demo launcher lives in `Build\run-demo.bat`.
+Toolchain discovery, non-interactive Git, and the network preflight are shared in
+`Build\lib\CblToolchain.bat`.
 
-CMake 预设（预置文件在 `Build/`，因此必须在 `Build/` 下执行）：
+| Task | Action |
+|---|---|
+| `configure` | Configure CMake |
+| `build` | Build the configured preset |
+| `test` | Run CTest |
+| `all` | Configure, build, and test |
+| `gate` | clang-cl strict-warning gate |
+| `format` | Check clang-format; add `-Fix` to rewrite files |
+| `lint` | Scan source patterns |
+| `artifacts` | Reject tracked build outputs |
+| `anim` | Run headless demo probes and a screenshot check |
+| `run` | Build, then start `CBLDemo` |
+| `clean` | Remove `Build/out` |
 
-~~~bash
-cd Build
+`-Preset dev|debug|release` selects the CMake preset. `-Mode fused|animation|physics`
+selects the demo mode; `fused` is the default. `-Detached` starts the demo in a
+separate process. `-SshGit` configures dependencies through SSH when HTTPS to
+GitHub is not available.
+
+CMake presets live at the repository root:
+
+```bash
 cmake --preset dev
 cmake --build --preset dev
 ctest --preset dev
-~~~
+```
 
-首次配置需要网络。GitHub HTTPS 受限时使用 `-SshGit`。
+Outputs go to `Build/out/<preset>`. The first configure needs network access and
+Python 3; the demo generates its glad loader at configure time.
 
-## CMake 选项
+## CMake options
 
-| 选项 | 默认 | 作用 |
+| Option | Default | Effect |
 |---|---|---|
-| `CBL_WARNINGS_AS_ERRORS` | ON | 编译警告作为错误 |
-| `CBL_DISABLE_EXCEPTIONS` | ON | 内核关闭 C++ 异常 |
-| `CBL_BUILD_TESTS` | ON | 构建测试 |
-| `CBL_GTEST_PER_CASE` | OFF | 把每个 GoogleTest 用例注册成独立 CTest 项；默认每个测试目标一项 |
-| `CBL_BUILD_DEMO` | ON | 构建 3D 测试场景 |
-| `CBL_BUILD_KERNEL` | ON | 构建 `CBLKernel` |
-| `CBL_BUILD_ANIMATION` | ON | 构建引擎无关动画运行时 `CBLAnimation` |
-| `CBL_BUILD_PHYSICS_LAB` | ON | 构建纯物理 headless Lab（要求 Kernel） |
-| `CBL_BUILD_PHYSICS_LAB_VISUAL` | ON | 构建纯物理可视化宿主；要求 Demo 与 `CBL_BUILD_PHYSICS_LAB`，缺依赖时配置直接失败 |
-| `CBL_BUILD_ANIMATION_LAB_VISUAL` | ON | 构建经典 Motion Matching Lab（要求 Demo） |
-| `CBL_BUILD_BENCH` | OFF | 构建微基准 |
-| `CBL_CHECK_HEADER_SELF_CONTAINMENT` | ON（预设） | 公共头独立编译 |
-| `CBL_INSTALL` | ON | 导出 CMake 包 |
-| `CBL_DISABLE_RTTI` | ON | 内核关闭 RTTI |
-| `CBL_STRICT_FP` | ON | 固定浮点纪律 |
+| `CBL_WARNINGS_AS_ERRORS` | `ON` | Treat compiler warnings as errors |
+| `CBL_DISABLE_EXCEPTIONS` | `ON` | Disable C++ exceptions in library targets |
+| `CBL_DISABLE_RTTI` | `ON` | Disable RTTI in the kernel target |
+| `CBL_STRICT_FP` | `ON` | Disable FMA contraction and fast math in the kernel target |
+| `CBL_BUILD_TESTS` | `ON` | Build tests |
+| `CBL_GTEST_PER_CASE` | `OFF` | Register each GoogleTest case as a separate CTest entry |
+| `CBL_BUILD_KERNEL` | `ON` | Build `CBLKernel` |
+| `CBL_BUILD_ANIMATION` | `ON` | Build the engine-independent `CBLAnimation` runtime |
+| `CBL_BUILD_DEMO` | `ON` | Build `CBLDemo`; requires the kernel and animation targets |
+| `CBL_BUILD_PHYSICS_LAB` | `ON` | Build `CBL::PhysicsLabCore` |
+| `CBL_BUILD_BENCH` | `OFF` | Build micro-benchmarks |
+| `CBL_CHECK_HEADER_SELF_CONTAINMENT` | `OFF` (`ON` in presets) | Compile each public header in isolation |
+| `CBL_INSTALL` | `ON` | Export the CMake package |
 
-## 文档
+## Documentation
 
-- [Animation runtime](AnimationRuntime.md)
-- [Demo](Demo.md)
-- [Demo architecture](DemoArchitecture.md)
-- [Debug UI](DebugUi.md)
-- [Physics Lab](../Testing/PhysicsLab.md)
-- [Animation Lab](../Testing/AnimationLab.md)
-- [测试](../Testing.md)
-- [构建门禁](../BuildGates.md)
-- [宿主接入](../HostIntegration.md)
-- [C ABI](../CAbi.md)
-- [ECS 契约](../EcsContract.md)
-- [LDF](../LdfSchema.md)
-- [依赖](../Dependencies.md)
-- [数值模型](../NumericModel.md)
-- [性能预算](../PerformanceBudget.md)
+| Document | Contents |
+|---|---|
+| [Animation runtime](AnimationRuntime.md) | Database, search, pose pipeline, root motion, foot lock, grounding, demo integration, replay |
+| [Demo](Demo.md) | Run the demo, controls, command-line options, scenes |
+| [Demo architecture](DemoArchitecture.md) | Modes, fused tick order, displacement layer, source layout |
+| [Debug UI](DebugUi.md) | Debug panel pages, shortcuts, per-leg tuning, profiling, physics readouts |
+| [Testing](../Testing/README.md) | Test targets and commands |
+| [Animation Lab](../Testing/AnimationLab.md) | Animation subset and Motion Matching probes |
+| [Physics Lab](../Testing/PhysicsLab.md) | Headless physics commands and StateHash |
+| [Build gates](../Reference/BuildGates.md) | Compiler, format, source-pattern, and sanitizer gates |
+| [Host integration](../Reference/HostIntegration.md) | Host deliverables and integration steps |
+| [C ABI](../Reference/CAbi.md) | C binary interface |
+| [ECS contract](../Reference/EcsContract.md) | Component and system contracts |
+| [LDF schema](../Reference/LdfSchema.md) | Locomotion description fields |
+| [Dependencies](../Reference/Dependencies.md) | Third-party allowlist |
+| [Numeric model](../Reference/NumericModel.md) | Quantization and fixed-point model |
+| [Performance budget](../Reference/PerformanceBudget.md) | Runtime budgets |
+| [Architecture overview](../Architecture/Overview.md) | Layer responsibilities and tick data flow |

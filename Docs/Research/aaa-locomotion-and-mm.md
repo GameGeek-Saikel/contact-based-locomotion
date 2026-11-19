@@ -1,184 +1,165 @@
-# 3A 移动动画与 Motion Matching 研究
+# AAA locomotion and motion matching
 
-本文记录外部 3A 动画/MM 资料对当前 Lab 方向补全的结论。重点是：Motion Matching 是检索器，不是动作生成器；没有高质量方向动作库，MM 只会更快地选出错误姿势。
+Motion matching is a retriever, not a motion generator. It selects frames from a database; it never synthesizes a gait. A database without a directional clip cannot produce that direction, so a weak clip library only makes the search return the wrong pose faster and with smoother blending.
 
-## 结论先行
+## Production order
 
-当前项目的错误不是“MM 参数没调好”，而是输入数据不成立：
+AAA projects build content before search:
 
-- UAL1 只有前向 in-place 基础片段；
-- 我们用时间反转、髋部旋转、两骨 IK 程序化造出 Back/Strafe；
-- 这些片段没有 authored 支撑相、没有正确 root motion、没有方向性步伐；
-- MM 只能从数据库里选帧，所以它只能选出“看起来像侧移的走路帧”。
+1. Author a directional clip library that covers Start, Loop, Stop, Pivot, and Turn in 8 directions for walk, jog, and sprint.
+2. Give every clip root motion, foot contact phases, and sync markers or distance curves.
+3. Build the Pose Search or motion matching database from those clips.
+4. Select frames at runtime with a query trajectory and pose cost, then blend with inertialization.
 
-这正是 3A 项目不会采用的做法。3A 的顺序是：
+## How motion matching selects poses
 
-1. 先有覆盖完整的方向动作库（Start / Loop / Stop / Pivot / Turn，8 向，走/跑/冲刺）；
-2. 动作带 root motion、足部接触相、sync marker / distance curve；
-3. 再建立 Pose Search / Motion Matching 数据库；
-4. 最后用查询轨迹 + 姿态代价选帧，用 inertialization 过渡。
+Epic's documentation describes query-based pose selection:
 
-## Motion Matching 的实际结构
+- The Pose Search Schema defines the query channels.
+- The default locomotion schema contains a Trajectory Channel and a Pose Channel.
+- The Pose Channel samples the left and right foot bones by default.
+- The Database stores poses and features; the runtime selects the closest pose for the query.
+- Adding clips to the database increases coverage and fidelity without adding state-machine transitions.
 
-Epic 的 Motion Matching 文档描述的是 query-based pose selection：
+Epic's Game Animation Sample is a full reference implementation. It depends on the animation set, IK Rig and retargeting, Pose Search Databases, and a Motion Trajectory component.
 
-- Pose Search Schema 定义查询通道；
-- 默认 locomotion schema 包含 Trajectory Channel 和 Pose Channel；
-- Pose Channel 默认采样左右脚骨骼；
-- Database 存动画姿态/特征，运行时按查询选择最接近的姿态；
-- 增加数据库里的动画数据可以直接提高覆盖与保真度，而不需要增加状态机转移逻辑。
+Sources:
 
-因此，“数据库里没有侧移”时，MM 不可能凭空生成侧移。
+- [Motion Matching in Unreal Engine](https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine)
+- [Game Animation Sample Project](https://dev.epicgames.com/documentation/en-us/unreal-engine/game-animation-sample-project-in-unreal-engine)
 
-参考：
+## For Honor
 
-- https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine
-- https://dev.epicgames.com/documentation/en-us/unreal-engine/game-animation-sample-project-in-unreal-engine
+Simon Clavet's GDC 2016 talk describes the core of the system:
 
-Epic 的 Game Animation Sample 是官方参考实现，不是“只靠 MM 节点”的 demo。它依赖完整的动画数据、IK Rig / Retarget、Pose Search Database 与 Motion Trajectory。
+- Large volumes of unedited mocap data matched by brute force.
+- Runtime comparison of the character's current state with future trajectories.
+- Continuous trajectory and pose matching instead of a large set of transitions.
+- Visual quality from mocap density and motion coverage, not from transition weights.
 
-## For Honor / Ubisoft 的 MM
+Source: [GameAnim: Motion Matching in Ubisoft's For Honor](https://www.gameanim.com/2016/05/03/motion-matching-ubisofts-honor/).
 
-Simon Clavet 的 GDC 2016 分享给出的核心是：
+## Lyra directional animation spec
 
-- 大量未编辑 mocap 数据 + 暴力匹配；
-- 运行时比较“角色当前状态”和“未来轨迹”；
-- 用连续轨迹/姿态匹配选择下一帧，而不是维护海量 transition；
-- 视觉质量来自 mocap 密度和动作覆盖，不是来自过渡权重。
+The Lyra locomotion art guidelines define concrete requirements:
 
-参考：https://www.gameanim.com/2016/05/03/motion-matching-ubisofts-honor/
+- Author all locomotion animations with root motion.
+- Encode character, weapon, gait, direction, and the Start/Loop/Stop phase in the asset name.
+- Provide Start, Loop, and Stop for every direction; one loop is not enough.
+- Give each loop at least two pairs of left/right sync markers.
+- A loop does not need to match the Start or Stop clip exactly at its first or last frame.
+- Because runtime does not always consume root motion directly, agree on a loop base speed with the animator and scale it in the 0.8–1.3 range at runtime.
+- A Stop clip spends roughly the first 50% on the stop; the rest settles into idle, with root motion reaching zero at the end.
+- Pivot clips need at least two pairs of left/right markers.
+- IK bones `ik_foot_l`, `ik_foot_r`, `ik_hand_l`, and `ik_hand_r` follow their target bones and carry animation data.
 
-## Lyra 的方向动作规范
+Source: [Lyra Locomotion Animation Art Guidelines](https://banming.github.io/GameEngine/Unreal/animation/LyraLocomotionAnimation.html).
 
-Lyra locomotion 美术规范给出了非常具体的要求：
+## Foot sliding
 
-- 所有 locomotion 动画都制作 Root Motion；
-- 命名规范包含角色、武器、步态、方向、Start/Loop/Stop；
-- 每个方向都需要 Start / Loop / Stop，不能只做一个循环；
-- Loop 动画至少形成两对左右脚 sync marker；
-- Loop 的起始帧不必严格衔接 Start，结束帧也不必严格衔接 Stop；
-- 因为运行时不一定直接使用 root motion，需要和动画师确定 Loop 基础速度，运行时再在 0.8–1.3 范围内缩放；
-- Stop 动画前 50% 左右用于停步，后半段进入 Idle；root 在最后归零；
-- Pivot 需要至少两对 LR marker；
-- IK 骨骼 ik_foot_l/r、ik_hand_l/r 需要跟随对应骨骼并有动画数据。
+UE5 motion matching diagnostics for starts, stops, and pivots define foot sliding as movement distance that does not match animation time. The usual causes are missing planted-foot poses, mismatched distance curves, and insufficient database coverage for stops and turns. Longer blends and inertialization hide the mismatch but do not fix contact.
 
-参考：https://banming.github.io/GameEngine/Unreal/animation/LyraLocomotionAnimation.html
+A directional clip that lacks a support phase shows these symptoms:
 
-这套规范直接说明：只做一段 5 个关键姿态的 Walk_Loop_StrafeL 不够，更不用说用 IK 从 Walk 旋转出来的侧移。
+- The support foot is not locked in world space.
+- Stride length does not match animation time.
+- The clip has no contact, down, passing, and up phases.
+- The swing foot has no toe clearance.
+- The pelvis does not shift over the support foot.
 
-## 脚滑的根因
+Source: [SEELE: UE5 Motion Matching Starts, Stops, and Pivots](https://www.seeles.ai/resources/blogs/unreal-motion-matching-pose-search-guide).
 
-UE5 Motion Matching 的 start/stop/pivot 诊断资料把脚滑定义为：
+## Minimum directional coverage
 
-> 移动距离与动画时间不一致；通常是缺少 planted-foot 姿态、distance curve 不匹配，或停止/转向时数据库覆盖不足。
+- Walk, jog, and sprint × forward, back, strafe left, and strafe right.
+- Start, Loop, and Stop for each combination.
+- Pivot, Turn180, and TurnInPlace where the game needs them.
+- Root motion, foot contact, and sync markers on every clip.
 
-常见错误修法是加长 blend、加 inertialization，但这些只能掩盖问题，不能修复接触。
+## Acceptance gates for directional clips
 
-参考：https://www.seeles.ai/resources/blogs/unreal-motion-matching-pose-search-guide
+| Check | Criterion |
+|---|---|
+| Support foot during contact | World-space drift < 1 cm |
+| Swing foot | Toe clearance > 2 cm; no sole penetration before landing |
+| Pelvis | Center of mass over the support foot; torso counter-balances |
+| Displacement | Distance curve and root motion match the velocity curve |
+| Loop | First and last pose and foot phase are continuous |
+| Sync markers | At least two pairs of left and right foot markers |
+| Review | Three-view render plus in-engine foot lock screenshot |
 
-这也解释了当前 Contact Sheet 里看到的现象：
+## Hand-keyed vertical slice
 
-- 支撑脚没有锁在世界空间；
-- 步幅和动画时间不匹配；
-- 没有 contact / down / passing / up 的支撑相；
-- 抬脚没有 toe clearance；
-- 骨盆重心没有真正移到支撑脚上方。
+Start with one clip and build it in phases:
 
-## 对当前项目的行动结论
+1. Block `contact`, `down`, `passing`, and `up` for `Walk_StrafeL`.
+2. Lock the support foot to a world-space target.
+3. Add pelvis shift, torso counter-lean, and opposite arm swing.
+4. Render three views frame by frame and check sole contact and sliding.
 
-### 不能继续做的
+Extend to a full directional set only after the clip passes the acceptance gates. Do not scale a single blocking pass into nine clips and call it a direction set.
 
-- 不能再用 UAL1 前向片段做时间反转/髋部旋转/IK 造方向变体，并称其为 3A 方向资产。
-- 不能只改 MM 权重、blend 时间或 foot lock 参数来掩盖缺失的方向动作。
-- 不能拿一个 5-key 的手 K 侧移作为完整方向集。
+## Asset sources and licenses
 
-### 可以做的
+In the packs surveyed below, no single CC0 source combines true AAA quality with complete 8-direction locomotion. CC0 locomotion libraries are mostly stylized or forward-only; AAA libraries ship under engine or commercial licenses.
 
-1. 内容优先：引入/制作完整的方向动作库。
-   - 最低覆盖：Walk / Jog / Sprint × Forward / Back / StrafeL / StrafeR；
-   - 每类至少 Start / Loop / Stop；
-   - 最好有 Pivot / Turn180 / TurnInPlace；
-   - 全部带 root motion、足部接触和 sync marker。
-2. 授权与来源：
-   - Epic Game Animation Sample（UE 许可，需确认项目分发方式）；
-   - 商业 mocap 包 / 自录 mocap；
-   - AI 动作生成（MDM / MotionGPT 类）后做 retarget 与人工清理；
-   - 不建议直接把 Mixamo 资产作为 3A 基准提交，需先核对许可与风格。
-3. 手 K 只做垂直切片：
-   - 先做一段 Walk_StrafeL 的 contact/down/passing/up blocking；
-   - 用世界空间脚目标锁定支撑脚；
-   - 加骨盆重心转移、躯干反向侧倾、手臂反向摆；
-   - 逐帧渲三视图，检查脚底接触和滑步；
-   - 通过验收后再扩展，不是先批量生成 9 段。
-
-### 验收门槛（方向片段）
-
-- 支撑脚在 contact 相内不滑（脚底世界位置漂移 < 1 cm）；
-- 摆动脚有明确 toe clearance（> 2 cm），落地前脚掌不穿地；
-- 骨盆重心在支撑脚上方，躯干有反向平衡；
-- 动画位移与速度曲线一致（distance curve / root motion）；
-- Loop 首尾姿态和 foot phase 连续；
-- 至少两对左右脚 sync marker；
-- Blender 三视图 + 引擎内 foot lock 截图双重验收。
-
-## CC0 资产调研（2026-10）
-
-结论：**“CC0 + 真正 3A 级 + 完整 8 向 locomotion”目前基本不存在。** CC0 动作库大多是风格化/低模或只覆盖前向移动；3A 动作库通常有 UE/商业许可。
-
-| 来源 | 许可 | 内容 | 结论 |
+| Source | License | Contents | Note |
 |---|---|---|---|
-| Quaternius UAL Standard（当前项目使用的免费版） | CC0 | 46 个动画，只有前向 Walk/Jog/Sprint 等，没有 Strafe/Back 循环 | 残缺的正是方向片段 |
-| Quaternius UAL Source / PRO（付费版） | CC0 | 120+ 动画，官方描述包含 “Locomotion in 8 directions” | 最接近需求的合法 CC0 来源，但需要购买/取得 Source |
-| Quaternius UAL 2 Standard / Source | CC0 | 130+，偏战斗/跑酷/农业/僵尸，免费版 42 个 | 不是方向 locomotion 的主要补全 |
-| KayKit Character Animations | CC0 | 133 个风格化动画，包含 Dash Front/Back/Left/Right，但没有连续 Strafe/Back locomotion 循环 | 风格化，不是 3A |
-| Cinevva Free Animation Library | 基于 Quaternius UAL 的 CC0 动作 | 260 个动作，可在线 retarget；导出 GLB 需要 Standard/Pro 计划 | 可能含方向动作，但依赖其服务/账号 |
-| CMU Motion Capture Database | 非 CC0；可商用、不可直接转售数据 | 2605 trials，真实 mocap，有走/跑/转身 | 质量可用但需 retarget，许可不是 CC0 |
-| Epic Game Animation Sample | UE 许可，非 CC0 | 500+ AAA 动作 | 质量最高，但不能作为 CC0 资产提交 |
-| Mixamo | Adobe royalty-free，非 CC0 | 有 Strafe/Back，但许可与再分发需核对 | 不能当作 CC0 基准 |
+| Quaternius UAL Standard | CC0 | 46 animations; forward walk, jog, and sprint only, no strafe or back loops | The directional clips are missing |
+| Quaternius UAL Source / PRO | CC0 (paid) | 120+ animations; the publisher lists locomotion in 8 directions | Closest legal CC0 source for directional locomotion |
+| Quaternius UAL 2 Standard / Source | CC0 | 130+ animations focused on combat, parkour, farming, and zombies; 42 in the free tier | Not a primary source for directional locomotion |
+| KayKit Character Animations | CC0 | 133 stylized animations including dash front, back, left, and right; no continuous strafe or back locomotion loops | Stylized, not AAA |
+| Cinevva Free Animation Library | CC0 clips derived from Quaternius UAL | 260 clips; online retargeting; GLB export requires a Standard or Pro plan | Availability depends on the service and account |
+| CMU Motion Capture Database | Not CC0; commercial use allowed, resale of the data is not | 2,605 trials of real mocap with walking, running, and turning | Usable after retargeting |
+| Epic Game Animation Sample | Unreal Engine license, not CC0 | 500+ AAA animations | Highest quality; not a CC0 asset |
+| Mixamo | Adobe royalty-free, not CC0 | Includes strafe and back clips; redistribution terms need review | Not a CC0 baseline |
 
-关键事实：**CC0 是版权许可，不等于免费获取。** Quaternius 的 Source/PRO 版是付费的，但购买后仍是 CC0，可以合法用于本项目。当前免费 Standard 版缺少的正是付费版里的方向 locomotion。
+Key facts:
 
-参考：
+- CC0 is a copyright license, not a price. A paid pack can still be CC0 and legal to use.
+- For Quaternius UAL, the free Standard tier omits the directional clips that the Source and PRO tiers include.
 
-- Quaternius UAL: https://quaternius.com/packs/universalanimationlibrary.html
-- Quaternius UAL Godot Standard: https://store.godotengine.org/asset/quaternius/universal-animation-library/
-- KayKit Character Animations: https://kaylousberg.com/game-assets/character-animations
-- Cinevva Free Animation Library: https://app.cinevva.com/tools/animations
-- CMU Motion Capture Database: http://mocap.cs.cmu.edu/
-- Epic Game Animation Sample license note: https://www.cgchannel.com/2024/06/get-500-free-game-ready-animations-for-use-in-unreal-engine/
-- Mixamo FAQ: https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html
+Sources:
 
-## 复刻边界（clean-room）
+- [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html)
+- [Quaternius UAL for Godot](https://store.godotengine.org/asset/quaternius/universal-animation-library/)
+- [KayKit Character Animations](https://kaylousberg.com/game-assets/character-animations)
+- [Cinevva Free Animation Library](https://app.cinevva.com/tools/animations)
+- [CMU Motion Capture Database](http://mocap.cs.cmu.edu/)
+- [Epic Game Animation Sample license note](https://www.cgchannel.com/2024/06/get-500-free-game-ready-animations-for-use-in-unreal-engine/)
+- [Mixamo FAQ](https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html)
 
-公开 viewer 可以作为**视觉参考**，但不能把 viewer 包里的 Source 动画、网格或关键帧数据解包后改名使用。
+## Clean-room reproduction
 
-允许：
+A public viewer is a visual reference only. Do not unpack, rename, or reuse Source animations, meshes, or keyframe data from a viewer package.
 
-- 观看公开 viewer，记录节奏、方向、接触相和过渡结构；
-- 在 UAL1 骨架上自己重新摆关键姿态、自己设置 root motion 和脚部目标；
-- 用公开的免费 CC0 片段，遵守其许可。
+Allowed:
 
-不允许：
+- Watch a public viewer and record timing, direction, contact phase, and transition structure.
+- Re-pose keyframes on the UAL1 skeleton and author root motion and foot targets.
+- Use free CC0 clips under their license.
 
-- 从 PCK/GLB/FBX 中提取付费 Source 动画并改名；
-- 复制 Source 的关键帧数据、曲线或网格；
-- 把 viewer 的付费资源提交到本仓库。
+Not allowed:
 
-复刻八向过渡需要先拿到“参考表现”，再自己重做动作。建议至少录下：
+- Extract paid Source animations from PCK, GLB, or FBX files and rename them.
+- Copy keyframe data, curves, or meshes from Source.
+- Add paid viewer assets to a public repository.
 
-1. Idle → 八个方向的起步；
-2. 八个方向 Loop 的脚步与躯干姿态；
-3. 方向 A → 方向 B 的换向；
-4. 各方向 → Idle 的制动；
-5. 45°/90°/135°/180° 的转身或 pivot。
+Capture the reference before rebuilding an 8-direction set:
 
-## 引用
+1. Idle to a start in each of the eight directions.
+2. Foot and torso poses in each directional loop.
+3. Direction A to direction B transitions.
+4. Braking from each direction to idle.
+5. 45°, 90°, 135°, and 180° turns or pivots.
 
-- Epic, Motion Matching in Unreal Engine: https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine
-- Epic, Game Animation Sample Project: https://dev.epicgames.com/documentation/en-us/unreal-engine/game-animation-sample-project-in-unreal-engine
-- Lyra Locomotion Animation Art Guidelines: https://banming.github.io/GameEngine/Unreal/animation/LyraLocomotionAnimation.html
-- GameAnim, Motion-Matching in Ubisoft's For Honor: https://www.gameanim.com/2016/05/03/motion-matching-ubisofts-honor/
-- SEELE, UE5 Motion Matching Starts, Stops, and Pivots: https://www.seeles.ai/resources/blogs/unreal-motion-matching-pose-search-guide
-- Ubisoft La Forge, Learned Motion Matching (ACM TOG): https://dl.acm.org/doi/10.1145/3386569.3392440
-- Daniel Holden, Motion-Matching reference implementation: https://github.com/orangeduck/Motion-Matching
-- Ubisoft, La Forge Animation Dataset: https://github.com/ubisoft/ubisoft-laforge-animation-dataset
+## References
+
+- Epic, [Motion Matching in Unreal Engine](https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine)
+- Epic, [Game Animation Sample Project](https://dev.epicgames.com/documentation/en-us/unreal-engine/game-animation-sample-project-in-unreal-engine)
+- [Lyra Locomotion Animation Art Guidelines](https://banming.github.io/GameEngine/Unreal/animation/LyraLocomotionAnimation.html)
+- GameAnim, [Motion Matching in Ubisoft's For Honor](https://www.gameanim.com/2016/05/03/motion-matching-ubisofts-honor/)
+- SEELE, [UE5 Motion Matching Starts, Stops, and Pivots](https://www.seeles.ai/resources/blogs/unreal-motion-matching-pose-search-guide)
+- Ubisoft La Forge, [Learned Motion Matching](https://dl.acm.org/doi/10.1145/3386569.3392440)
+- Daniel Holden, [Motion-Matching reference implementation](https://github.com/orangeduck/Motion-Matching)
+- Ubisoft, [La Forge Animation Dataset](https://github.com/ubisoft/ubisoft-laforge-animation-dataset)

@@ -30,7 +30,7 @@ namespace
 
         if (LogLength <= 1)
         {
-            std::fprintf(stderr, "%s 失败，但未提供日志。\n", InStageName);
+            std::fprintf(stderr, "%s failed without a log.\n", InStageName);
             return;
         }
 
@@ -44,7 +44,7 @@ namespace
             glGetShaderInfoLog(InObject, LogLength, nullptr, Log.data());
         }
 
-        std::fprintf(stderr, "%s 失败:\n%s\n", InStageName, Log.data());
+        std::fprintf(stderr, "%s failed:\n%s\n", InStageName, Log.data());
     }
 }  // namespace
 

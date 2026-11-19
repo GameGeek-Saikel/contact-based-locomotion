@@ -103,7 +103,7 @@ namespace Cbl::Tests
         EXPECT_NEAR(HumanoidNormal, 80.0 * 9.81, 0.1);
         // **修正记录（vNext Stage 1）**：此处原先断言 `6.0 * 80.0 * 9.81`（每点承担全重）。
         // 那违反平衡 ΣN_k = m·g·cosθ，等于把"法向托底过量 6 倍"锁成验收期望——D-2 因此长期潜伏
-        // （见 Docs/ImplementationNotes.md §29）。本用例的**原意**是"人形与六足只差数据、不差代码
+        // （见 Docs/Reference/KernelArchitecture.md §29）。本用例的**原意**是"人形与六足只差数据、不差代码
         // 路径"，与载荷模型无关，故改为断言物理正确值：同一组竖直接触（cosθ = 1）下两者给出同一个
         // N_total = m·g，并且静不定模型置出 TractionUpperBound 诊断位。
         EXPECT_NEAR(HexapodNormal, 80.0 * 9.81, 0.1);

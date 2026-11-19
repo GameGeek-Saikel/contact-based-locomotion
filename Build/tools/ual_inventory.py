@@ -99,9 +99,9 @@ def category(name: str) -> str:
     return "Other"
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--out", type=Path, default=ROOT / "Build/out/dev/ual_inventory.json")
-    parser.add_argument("--md", type=Path, default=ROOT / "Build/out/dev/ual_inventory.md")
+    parser = argparse.ArgumentParser(description="Inventory every animation clip in the UAL1/UAL2 GLBs and classify it for CBL.")
+    parser.add_argument("--out", type=Path, default=ROOT / "Build/out/dev/ual_inventory.json", help="path of the JSON inventory to write")
+    parser.add_argument("--md", type=Path, default=ROOT / "Build/out/dev/ual_inventory.md", help="path of the Markdown summary to write")
     args = parser.parse_args()
     rows = []
     for library, path in DEFAULT_INPUTS:

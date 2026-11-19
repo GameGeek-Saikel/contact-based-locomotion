@@ -662,7 +662,8 @@ namespace Cbl::Demo::AnimationLab
                 "  --run-steer-probe (run direction change: WA->WD / W->WA must steer, not stop at Idle)\n"
                 "  --hardcut-probe (clip switch must keep an active transition)\n"
                 "  --foot-debug\n"
-                "      画脚底→目标、目标→支撑面与支撑法线；--trace-ground 逐 tick 打印同样的数值\n"
+                "      Draw sole -> target, target -> support plane and support normal; --trace-ground prints the same "
+                "values per tick.\n"
                 "  --fixed-control-yaw <rad> (debug side view)\n"
                 "  --fixed-dt 0.0166667\n"
                 "  --screenshot PATH\n");

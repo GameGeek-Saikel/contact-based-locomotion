@@ -1,0 +1,459 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,array}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{siunitx}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  citecolor=blue!50!black,
+  urlcolor=blue!50!black,
+  pdftitle={Contact-Based Locomotion: A Deterministic Contact--Animation Architecture for Real-Time Characters},
+  pdfauthor={Saikel-Orado-Liu}
+}
+
+\graphicspath{{../Assets/}}
+\setlength{\parskip}{0.3em}
+\setlength{\parindent}{0pt}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible
+}
+
+\title{Contact-Based Locomotion: A Deterministic Contact--Animation Architecture for Real-Time Characters}
+\author{Saikel-Orado-Liu}
+\date{2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Character locomotion in modern games must satisfy two competing requirements. The animation layer must select plausible poses from a large motion database, while the movement layer must produce displacement that is stable, replayable, and independent of the render rate. We present Contact-Based Locomotion (CBL), a three-layer architecture that separates these concerns. A deterministic contact--impulse kernel owns body displacement; a Motion Matching runtime owns pose selection, foot contact, and ground adaptation; a typed coupling layer defines ownership, timing, and error accounting between the two. The kernel represents the canonical state as a 48-byte quantized value, resolves authority through priority arbitration, distributes normal load with a slope-aware contact budget, applies a normal/tangential split with friction cones, projects active impulses against a power budget, and advances the body with a fixed-step integrator followed by collide-and-slide. Contact is the only source of propulsion: a swing foot cannot push, and a loaded foot receives force only after the animation marks support. We describe the contract, the mathematical invariants, the C~ABI and LDF data path, and the evaluation suite. The reference implementation passes its quantized-state, integration, energy, equilibrium, replay, and host-consistency tests, and the fused demonstration runs on slopes, stairs, and rough terrain at a kernel cost of tens of microseconds per character per tick. We also report a negative result: a per-leg contact-impulse prototype reduced anchor drift but violated the runtime authority of the animation layer, so it remains an optional experiment rather than the default path.
+\end{abstract}
+
+\tableofcontents
+
+\section{Introduction}
+
+A character controller answers a deceptively simple question: where is the body after this tick? In an animation-driven system the answer comes from a root-motion clip. In a physics-driven system it comes from a rigid-body solver. Both answers are useful, and both fail in familiar ways. Root motion cannot react to a wall that was not authored into the clip. A rigid-body solver produces motion that looks correct but may not match the selected gait, and its results can depend on solver order, collision geometry, and frame rate.
+
+CBL takes a third position. The body is moved by contacts, but the contacts are described by the animation layer. A deterministic kernel turns the contact set into impulses, integrates the canonical state, and resolves collisions. The animation runtime decides which pose to display and which feet are in support. A typed coupling layer carries the decisions in both directions and accounts for their disagreement.
+
+The design has three consequences.
+\begin{enumerate}
+  \item \textbf{Displacement is reproducible.} The kernel is a pure function of its input snapshot and the fixed tick index. Replaying the same inputs produces the same state hash.
+  \item \textbf{Support is explicit.} A foot contributes force only when the animation says it is planted and the kernel confirms a contact. Airborne feet cannot accelerate the body.
+  \item \textbf{Ownership is testable.} Every quantity that crosses the layer boundary has a fixed layout, a capacity, and a one-tick latch. A host can replace the animation runtime without rewriting the kernel.
+\end{enumerate}
+
+This paper documents the kernel specification and its implementation in the CBL repository. Section~\ref{sec:related} positions the work against existing controllers and animation systems. Section~\ref{sec:architecture} gives the layer model. Section~\ref{sec:kernel} derives the state, contact, impulse, and determinism contracts. Section~\ref{sec:animation} describes the Motion Matching runtime and the coupling contract. Section~\ref{sec:implementation} covers the code structure, C~ABI, and LDF format. Section~\ref{sec:evaluation} reports the verification evidence and a rejected prototype. Section~\ref{sec:limitations} lists the boundaries of the current claims.
+
+\section{Related work}
+\label{sec:related}
+
+\textbf{Character controllers.} Kinematic character controllers such as those in Unity, Unreal Engine, Jolt Physics, and Rapier separate a movement capsule from the render mesh. They provide sweep tests, slope limits, step offsets, and snap-to-ground. CBL reuses these primitives but adds a contact budget, a friction model, and an authority layer, so that the controller can explain why a character accelerates rather than only where it may move. The ground-follow behavior follows the same embed-then-lift pattern used by snap-to-ground controllers: place the body on the measured surface, then let the animation absorb the discontinuity.
+
+\textbf{Motion Matching.} Motion Matching selects the next pose by minimizing a feature distance over a motion database \cite{clavet2016}. Learned Motion Matching replaces the database search with a compact network \cite{holden2020}. CBL uses a 57-dimensional feature vector (39 base features and 18 environment features), a two-level AABB index, and inertialized transitions \cite{bollo2018}. The runtime is engine-agnostic and exposes a small query/report interface.
+
+\textbf{Contact models.} Rigid-body engines solve contact with sequential impulses, projected Gauss--Seidel, or velocity-level complementarity. CBL does not attempt a general rigid-body simulation. It solves a locomotion-specific problem: a small contact set, a known support phase, and a body whose orientation is partially controlled by animation. The static contact equilibrium is a small quadratic program; the dynamic path uses per-point cone projection and a normal-incidence term. This keeps the cost bounded and the result deterministic.
+
+\textbf{Determinism.} Fixed-point arithmetic and integer tick scheduling are standard tools for replay and rollback. CBL uses a quantized canonical state on the boundary and an unquantized working state inside the step. Cross-platform bitwise identity is claimed only for the fixed-point path and is guarded by golden vectors.
+
+\section{Architecture}
+\label{sec:architecture}
+
+\subsection{Layers and ownership}
+
+CBL has three layers. Table~\ref{tab:layers} lists their responsibilities and code locations.
+
+\begin{table}[htbp]
+\centering
+\caption{CBL layers.}
+\label{tab:layers}
+\begin{tabular}{@{}p{0.20\linewidth}p{0.52\linewidth}p{0.20\linewidth}@{}}
+\toprule
+Layer & Responsibility & Code \\
+\midrule
+Kernel & Canonical state, authority, contact budget, friction, impulses, collide-and-slide & \texttt{Cbl/} \\
+Animation runtime & Motion Matching, inertialization, root motion, foot lock, ground rebase & \texttt{Animation/} \\
+Coupling & \texttt{MotionQuery}, \texttt{MotionReport}, \texttt{MotionLedger}, fixed tick, one-tick latch & \texttt{Cbl/Core/Coupling}, \texttt{Bridge/} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\linewidth]{debug-view.png}
+  \caption{The fused reference demo: the CBL kernel owns body displacement while the Motion Matching runtime selects the pose.}
+  \label{fig:demo}
+\end{figure}
+
+The kernel is the only writer of body position. The animation runtime is the only writer of pose and foot phase. The coupling layer does not own state; it transports quantized decisions and records residuals.
+
+\subsection{Frame pipeline}
+
+One tick executes the following stages in a fixed order:
+\begin{enumerate}
+  \item Sample devices and merge them into a normalized input snapshot.
+  \item Resolve the input into a \texttt{MotionIntent}.
+  \item Read the collision snapshot published by the host.
+  \item Arbitrate authority grants into one \texttt{AuthorityGrant}.
+  \item Solve impulses: medium, forced, contact, budget projection, integration, collide-and-slide, teleport events, angular update, quantized write-back.
+  \item Publish the new collision snapshot.
+  \item Evaluate the animation and publish \texttt{AnimGaitState} for the next tick.
+\end{enumerate}
+
+The order is part of the contract. Reordering stages changes the result even when the same inputs are used.
+
+\subsection{Authority}
+
+Input produces intent and a traction request. It never writes displacement. The layers are input, steering intent, authority, movement state, support constraint, and solve. An \texttt{AuthorityGrant} carries linear momentum, angular momentum, propulsion rights, a budget, and a gate mask. Arbitration orders grants by descending priority and, for equal priority, by ascending action identifier. A gate mask filters channels; budgets merge by scope.
+
+The reference host submits two grants per tick: locomotion and brake. During a quick-stop hold, the brake grant has high priority and a zero speed limit, so it wins arbitration. A forward-to-reverse transition does not submit a brake grant.
+
+\subsection{Support constraint}
+
+For a single support foot, the body velocity follows the model-space foot velocity:
+\begin{equation}
+  v_{\text{body}} = -v_{\text{foot,model}}, \qquad
+  J = m\,\bigl(v_{\text{body}} - v_{\text{current}}\bigr).
+  \label{eq:support}
+\end{equation}
+During flight the requested velocity equals the current velocity; the servo does not add speed without contact.
+
+Walk and strafe use the input target plus a dual-support correction. When both feet are stably planted, a load-weighted average of the reverse foot velocities is blended into the requested velocity: weight $0.5$ for forward and diagonal motion, and $0.75$ for strafe. The secondary foot uses a world anchor and a two-bone IK residual; that residual never enters body velocity. A single-foot constraint that replaced the input target entirely was rejected because it broke opposite-direction, quick-stop, and continuous-blend probes.
+
+\section{Kernel model}
+\label{sec:kernel}
+
+\subsection{Canonical state and units}
+
+\texttt{CanonicalState} is a 48-byte value type. It contains position, velocity, orientation, angular velocity, and reserved fields. The working state inside a step keeps higher-precision values and the residual feedback term. Table~\ref{tab:quanta} lists the quantization used at the boundary.
+
+\begin{table}[htbp]
+\centering
+\caption{Boundary quanta and error bounds.}
+\label{tab:quanta}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Quantity & Quantum & Bound \\
+\midrule
+Position & $1/4096$\,m & one half-quantum per conversion \\
+Speed & $1/65536$\,m/s & one half-quantum per conversion \\
+Direction & Q0.15 per axis & axis error accumulates with length \\
+Angular speed & $1/65536$\,rad/s & one half-quantum \\
+Mass & 1\,g & exact in the supported range \\
+Impulse & $1/65536$\,kg\,m/s & one half-quantum \\
+Normal force (diagnostic) & $1/1024$\,N & host diagnostics only \\
+Power & $1/1024$\,W & one half-quantum \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The solver uses unquantized \texttt{double} values for normal force. Quantizing the solver load caused light characters to drift; the diagnostic field remains quantized for the host.
+
+\subsection{Impulse integration}
+
+The total impulse is the sum of medium, forced, and contact terms:
+\begin{equation}
+  J = J_{\text{medium}} + J_{\text{forced}} + J_{\text{int}}, \qquad
+  v' = v + \frac{J}{m}.
+\end{equation}
+Position uses trapezoidal integration:
+\begin{equation}
+  p' = p + \tfrac{1}{2}(v + v')\,\Delta t.
+\end{equation}
+Under constant acceleration this equals
+\begin{equation}
+  p' = p + v\,\Delta t + \tfrac{1}{2}a\,\Delta t^{2},
+\end{equation}
+so the result matches the analytic solution. The implicit damping path $v' = v/(1+k\Delta t)$ keeps second-order position accuracy.
+
+\subsection{Energy projection}
+
+The kinetic-energy change of an impulse is
+\begin{equation}
+  \Delta E = J\cdot v + \frac{\lVert J\rVert^{2}}{2m}.
+\end{equation}
+The active budget is $B = P\Delta t$. Scaling the impulse by $\alpha$ gives
+\begin{equation}
+  \alpha (J\cdot v) + \alpha^{2}\frac{\lVert J\rVert^{2}}{2m} \le B.
+\end{equation}
+With $L = J\cdot v$ and $Q = \lVert J\rVert^{2}/(2m)$, the positive root is
+\begin{equation}
+  \alpha = \frac{-L + \sqrt{L^{2} + 4QB}}{2Q}.
+\end{equation}
+Projection order is brake, then turn, then accelerate. Non-finite inputs are rejected, and a zero or invalid step is a fail-closed no-op.
+
+\subsection{Contact budget and load}
+
+Contact, containment, and medium are separate layers. The contact layer classifies ground, support, propulsion, and friction. The containment layer prevents penetration. The medium layer supplies gravity, buoyancy, drag, and medium friction.
+
+For $C$ participating contacts, the normal load at contact $k$ is
+\begin{equation}
+  N_k = \frac{mg}{C}\cos\theta_k,
+  \label{eq:load}
+\end{equation}
+where $\theta_k$ is the angle between the contact normal and the reference up direction. On flat ground $\sum_k N_k = mg$. On a single slope $\sum_k N_k = mg\cos\theta$. For heterogeneous normals the sum follows the mean cosine, and a static equilibrium solve is required for an exact load distribution.
+
+The normal impulse at a point is
+\begin{equation}
+  J_{n,k} = N_k\Delta t + \frac{m}{C_{\text{geo}}}\max(0,-v_{n,k}),
+\end{equation}
+where $C_{\text{geo}}$ is the number of geometric contacts. A contact pushes but never pulls.
+
+\subsection{Normal and tangential split}
+
+At each contact point, let $n_k$ be the unit normal pointing toward the character, let $t$ be the unit projection of the intent direction onto the tangent plane, and let $b = n_k \times t$. Let $t_z = t\cdot u$ for reference up $u$.
+
+The tangential acceleration demand is
+\begin{equation}
+  a_t = a_{\text{servo}} + g\,t_z, \qquad F_t = m a_t.
+\end{equation}
+The feed-forward term $g t_z$ cancels the tangential component of gravity and is not scaled by propulsion charge. It applies only while at least one geometric contact exists. The demand is distributed over the support points by $N_k/\sum N_k$.
+
+The friction cone is enforced twice: first on the total demand,
+\begin{equation}
+  F_t \le 0.98\,\mu_s \sum_k N_k,
+\end{equation}
+and then per point, $\lVert J_{t,k}\rVert \le \mu_s N_k \Delta t$. When the demand exceeds the cone, the point slides with $\mu_k N_k$ and the excess $F_{\text{slip}} = F_t - J_t/\Delta t$ enters the leg, not the body. Only the net tangential force after ground resistance accelerates the body.
+
+The support constraint removes the inward normal velocity and preserves tangential velocity:
+\begin{equation}
+  v \leftarrow v - \min(0, v\cdot n_k)\,n_k.
+\end{equation}
+The tangential speed is not renormalized to its incoming value; doing so would create tangential work from the support surface. The non-elastic loss on flat ground is restored by propulsion on later ticks. A step riser contributes a constraint displacement $\Delta h$ and books lift work $W_{\text{lift}} = mg\Delta h$; a non-walkable edge does not participate in tangential drive.
+
+\subsection{Static contact equilibrium}
+
+For heterogeneous normals and $C \ge 4$, the kernel offers a small static equilibrium program:
+\begin{equation}
+\begin{aligned}
+  \min_{N_k,t_k}\quad & \sum_k \left[ w_n (N_k - N_k^{0})^{2} + w_t \lVert t_k\rVert^{2} \right] \\
+  \text{s.t.}\quad & \sum_k (N_k n_k + t_k) = mg\,e_z, \\
+  & \sum_k r_k \times (N_k n_k + t_k) = 0, \\
+  & N_k \ge 0, \qquad \lVert t_k\rVert \le \mu_k N_k,
+\end{aligned}
+\end{equation}
+with $N_k^{0} = mg\cos\theta_k/C$. The implementation uses projected dual gradient descent with Nesterov acceleration, a step bound from $\operatorname{trace}(A W^{-1} A^{T})$, a fixed iteration cap, and a force/torque residual tolerance. An infeasible configuration returns a not-converged status instead of a fabricated balance. The static model is optional; the default path uses the load-share rule of Equation~\eqref{eq:load}. The dynamic normal-incidence term is added per point after the static solve, and the tangential dynamic correction is not yet unified with the static cone.
+
+\subsection{Collide-and-slide and time}
+
+Collision resolution is kinematic. The body is swept against the collision snapshot, the blocking normal removes the inward velocity component, and the remaining motion slides along the surface. Step handling is a separate probe: walkable surfaces and low obstacles within the step height do not block the horizontal sweep. Teleport events are explicit and bypass the sweep.
+
+The physics rate is fixed at 60\,Hz. The submission rate is 60 ticks per second by default and supports 20, 60, 64, and 128\,tps. The integrator consumes integer tick indices, and the tick-to-time conversion uses quotient/remainder decomposition to avoid overflow at large tick counts. Animation search runs at 30\,Hz and pose evaluation at 60\,Hz.
+
+\subsection{Determinism and replay}
+
+The fixed-point path is bitwise reproducible across platforms and is guarded by golden vectors. The floating-point path is reproducible for the same binary and platform. Replay uses state hashes, frame bytes, and rollback snapshots. The step function is pure with respect to its input snapshot; all ordering that affects tie-breaking uses the action identifier rather than registration order.
+
+\section{Animation runtime and coupling}
+\label{sec:animation}
+
+\subsection{Motion Matching runtime}
+
+The runtime stores a database of clips with root motion, simulated bones, contact labels, and resampled features. A frame is described by 39 base features and 18 environment features: trajectory, facing, foot positions and velocities, and environment cues such as footprint ellipses, obstacle penalties, and height. A two-level AABB index (16-frame and 64-frame boxes) narrows the search, and a brute-force path is kept for validation.
+
+Selection minimizes a weighted feature distance with a future-horizon term. Transitions use inertialization, which decays the difference between the previous and the new pose instead of cross-fading the clips. The runtime supports in-place and root-motion modes, foot lock with world anchors, and a ground rebase that embeds the pose into the surface and then lifts it to the support plane.
+
+\subsection{Foot lock and ground rebase}
+
+Foot lock stores a world anchor when a foot enters support, drives the leg with a two-bone IK solve, and releases the anchor under a distance or phase rule. The residual is reported to the coupling layer. Ground rebase treats the support plane as the reference: the pose is first embedded below the surface, then lifted until the lowest relevant foot point reaches the plane. This avoids the slow height servo that sinks a capsule into an uphill slope.
+
+\subsection{Coupling contract}
+
+The downlink query carries the canonical state, a short future trajectory, the support plane, and environment flags. The uplink report carries foot phase, support anchors, the root-motion delta, the center-of-mass projection, and quality flags. Both directions use fixed-capacity, quantized fields. A one-tick latch ensures that the solver sees the report from the previous tick, not a value that changed mid-step.
+
+The scheduler supports three modes. In \emph{Coupled} mode the animation root motion owns displacement and the kernel follows. In \emph{Blended} mode the kernel owns displacement and the animation supplies a correction. In \emph{Decoupled} mode the kernel owns displacement and the animation is purely cosmetic. Mode changes use hysteresis. Teleport and stale-report paths degrade to the safe mode and clear the ledger.
+
+The foot-slip health metric compares code displacement with stance-foot animation travel over a one-second window:
+\begin{equation}
+  \rho = \frac{\text{code displacement}}{\text{animation travel}}.
+\end{equation}
+The target band is $\pm 5\%$. The metric is a diagnostic gate, not a correction: a failed ratio changes a test result, not the motion.
+
+\section{Implementation}
+\label{sec:implementation}
+
+\subsection{Modules}
+
+The kernel is organized under \texttt{Cbl/}. \texttt{Core/Contacts} contains snapshots, probes, support, budgets, the equilibrium solver, and slide. \texttt{Core/Locomotion} contains authority, input merge, intent, impulse profiles, and locomotion patterns. \texttt{Core/Physics} contains the canonical and working states, medium, energy budget, and integrators. \texttt{Core/Coupling} contains the contract and scheduler. \texttt{Math} contains quanta, quantization, and fixed-point arithmetic. \texttt{Abi} contains the stable C facade. \texttt{Ecs} contains component and system contracts.
+
+The animation runtime lives in \texttt{Animation/}; the bridge from \texttt{MotionReport} to \texttt{AnimGaitState} lives in \texttt{Bridge/}. The demo is a reference host, not part of the installed library. It provides a shared window and scene kit, an animation player, and three modes: fused (default), animation, and physics.
+
+\subsection{C ABI and LDF}
+
+The C~ABI exposes opaque handles, versioned structs, capacity queries, and error codes. A C smoke test compiles the header with a C compiler, so C++ name mangling and header self-containment are checked independently of the C++ tests. The LDF format stores locomotion patterns, turn curves, impulse profiles, and media. The edit format is JSON; the baked block is binary and versioned. The reader validates lengths and padding before accepting a block.
+
+\subsection{Performance}
+
+The kernel budget is 0.07--0.15\,ms per character per tick for common humanoid motion, 0.15--0.35\,ms for complex motion, and 0.12--0.25\,ms for very large contact sets. The measured fused demo costs 30--34\,$\mu$s per tick on flat ground and 95--105\,$\mu$s on the course terrain on the reference machine. Scene collision uses box and triangle bounds; a broad phase rejects boxes that cannot intersect the sweep.
+
+\section{Evaluation}
+\label{sec:evaluation}
+
+\subsection{Method}
+
+Verification uses three layers. The default build registers 64 CTest entries; its six GoogleTest binaries contain 602 cases. Unit and property tests run under GoogleTest and are registered as CTest targets. Acceptance tests cover the exit criteria and adversarial input. Demo probes drive the real host with scripted input and assert displacement, foot slip, playback rate, joint step, and terrain contact. Golden vectors and replay hashes cover the deterministic path.
+
+\subsection{Mathematical properties}
+
+Table~\ref{tab:properties} summarizes the verified properties. Each row names the property and the test family that guards it.
+
+\begin{table}[htbp]
+\centering
+\caption{Verified mathematical properties.}
+\label{tab:properties}
+\begin{tabular}{@{}p{0.06\linewidth}p{0.56\linewidth}p{0.30\linewidth}@{}}
+\toprule
+ID & Property & Evidence \\
+\midrule
+C1 & Quantize/dequantize round trip within $q/2$, including saturation and sign boundaries & \texttt{QuantizationTest}, \texttt{KernelHardening} \\
+C2 & Fixed-point multiply/divide, shift, and integer square root have no undefined behavior & \texttt{FixedMathTest} \\
+C3 & Trapezoidal integration matches the analytic solution; zero or invalid step fails closed & \texttt{IntegratorTest}, \texttt{KernelHardening} \\
+C4 & Active energy projection satisfies $\Delta E \le P\Delta t$; brake wins; non-finite input is rejected & \texttt{EnergyBudgetTest}, \texttt{NoSpeedGainTest} \\
+C5 & Normal support does not drift from the force quantum & \texttt{SearcherAttack} \\
+C6 & Heterogeneous normals satisfy force/torque balance and the friction cone & \texttt{ContactEquilibrium} \\
+C7 & $C\ge4$ uses a deterministic QP independent of input order & \texttt{ContactEquilibrium} \\
+C8 & Unit conversion separates length powers for torque, angular impulse, and angular speed & \texttt{ContactContract} \\
+C9 & Input merge is permutation-independent at the quantization boundary & \texttt{InputMerge} \\
+C10 & Resetting the working state drops stale residuals & \texttt{KernelHardening} \\
+C11 & Large tick indices do not overflow the time conversion & \texttt{StepSchedule} \\
+C12 & The fixed-point path supports sustained impulse at the same order as the float path & \texttt{Integrator} \\
+C13 & Non-finite decay, tiny animation advance, and LDF padding do not create invalid state & \texttt{ForcedMomentum}, \texttt{FootSlip}, \texttt{Ldf} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Contact equilibrium}
+
+On the reference MSVC build, the static solver reports force and torque residuals below $6\times10^{-7}$ for flat, heterogeneous, slope, and eight-contact cases, and zero cone violation. An infeasible case with $\mu < \tan\theta$ returns \texttt{NotConverged} with the expected flag instead of a fabricated equilibrium. These results validate the static load model; they do not claim a velocity-level complementarity solution.
+
+\subsection{Terrain and scenarios}
+
+The fused demo is exercised on flat ground, 12$^\circ$, 22$^\circ$, and 32$^\circ$ slopes, 0.18\,m stairs, 0.20\,m platforms, a 50$^\circ$ control slope, and walls. On flat ground the body travels 5.20\,m in the probe window. On the slopes the body rise per tick tracks the ideal surface rise, and the display root absorbs the step discontinuity. At walk speed the visible stair step is about 27\,mm; at sprint speed it is about 65\,mm, which is close to the physical lower bound for the vertical rate. A 0.45\,m obstacle blocks the sprint without climbing, and the 50$^\circ$ slope and walls remain blocked.
+
+Material traction is ordered as expected: asphalt, wet grass, sand, and ice produce strictly decreasing net propulsion. The contact gate produces no propulsion without a support foot, and the foot-slip ratio stays inside the target band in the gated scenarios.
+
+\subsection{Negative result: per-leg contact impulse}
+
+A prototype replaced the speed servo with a per-contact no-slip target and per-leg impulses. It reduced mean anchor error to below 1\,cm and foot slip to 0.03--0.22\,m/s. When enabled by default, however, it failed seven fused probes: stride and slip gates, sideways jog targets, continuous eight-way direction error, A/D anchor tail, and joint-step limits. The cause was authority, not preprocessing. A rolling foot has a contact-point speed much larger than body speed, so per-frame tracking produced a velocity ripple. The blended eight-way layer does not share the primary frame's direction, so rotating by the primary frame pulled diagonal motion back. Toe/heel switches and display-layer IK moved the contact point by centimeters between frames.
+
+A fixed ankle constraint raised flat Jog speed to about 5.3\,m/s, above the authored 2.81\,m/s, because the equilibrium of a fixed ankle requires body speed to match the ankle's model-space speed. The prototype is therefore documented as an experiment. Returning to the authored speed would require retargeting, foot placement, or a rolling contact IK, not a stronger gain.
+
+\section{Limitations}
+\label{sec:limitations}
+
+\begin{enumerate}
+  \item The default load path remains the load-share rule. The static equilibrium QP is implemented and tested but is not the default, and its dynamic tangential correction is not unified with the static cone.
+  \item A global velocity-level LCP is not implemented. The current complementarity claim is limited to the static load: non-negative normal force, active set, and fixed iteration order.
+  \item Contact torque does not drive angular momentum. Yaw remains input-driven in the demo. The torque balance in the equilibrium test is a static wrench balance, not a full rigid-body dynamics claim.
+  \item The fixed-point contact QP is not implemented. The fixed-point path covers sustained impulse, but cross-platform bitwise identity for contact solving is not claimed.
+  \item Run and Jog playback is intentionally fixed at 1$\times$. At the authored stance sweep and the 2.81\,m/s body speed, the foot still slips; removing that residual requires asset retargeting, foot placement, or per-foot locking, not playback modulation.
+  \item The ground-follow capsule overlaps a walkable slope by up to $r(1/\cos\theta-1)$, which is 5.4\,cm at 32$^\circ$. The capsule exists for walls; the feet own the ground.
+\end{enumerate}
+
+\section{Conclusion}
+
+CBL separates pose from displacement without hiding either. The kernel owns a quantized canonical state and a small, testable contact model. The animation runtime owns the motion database, foot phase, and pose. The coupling layer makes the boundary explicit with fixed-capacity messages, a one-tick latch, and a residual ledger. The result is a locomotion system that can be replayed, tested, and hosted by an engine without giving up responsive contact-driven movement.
+
+The current implementation is complete for the kernel, the Motion Matching runtime, and the fused demonstration. The remaining work is concentrated in the dynamic contact layer: a velocity-level complementarity solver, contact-driven angular momentum, a fixed-point contact path, and a principled resolution of the 1$\times$ playback slip.
+
+\appendix
+
+\section{Default parameters}
+
+\begin{table}[htbp]
+\centering
+\caption{Default parameters.}
+\begin{tabular}{@{}ll@{}}
+\toprule
+Parameter & Default \\
+\midrule
+Physics rate & 60\,Hz \\
+Submission rate & 60 ticks per second \\
+Maximum step height & 0.3\,m \\
+Maximum walkable slope & $\cos 45^\circ$ \\
+Contact skin & 6\,mm \\
+Containment skin & 6\,mm \\
+Relock period & 60 ticks \\
+Contact hysteresis & 2 frames \\
+Foot-slip band & $\pm 5\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Acceptance criteria}
+
+The acceptance suite covers three classes. \emph{Kernel}: pure step, identical input sequences, render-rate independence, registration-order independence, and an engine-decoupled build. \emph{Contact}: shared data across morphologies, jump timing, slip ratio from kernel displacement, emergent push-leg turning, ledger detection of injected speed, searcher attack, multi-shape budget, replay and rollback identity, one-tick latch, morphology-neutral channels, stair and slope classification, budget conservation, friction-angle reversal, $\cos\theta$ load, non-empty contact points, and slope stick/slide classification. \emph{Extended}: heterogeneous-normal equilibrium, $C\ge4$ complementarity, slope drive with horizontal progress $v\cos\theta$, uphill request bounded by $\mu_s\sum N_k/m$, and lift work $W_{\text{lift}} = mg\Delta h$ for steps. The dynamic velocity-level and angular-momentum extensions are explicitly outside the current claim.
+
+\begin{thebibliography}{9}
+
+\bibitem{clavet2016}
+S.~Clavet.
+\newblock Motion Matching and the road to next-gen animation.
+\newblock In \emph{Game Developers Conference}, 2016.
+
+\bibitem{holden2020}
+D.~Holden, O.~Kanoun, M.~Perepichka, and T.~Popa.
+\newblock Learned Motion Matching.
+\newblock \emph{ACM Transactions on Graphics}, 39(4), 2020.
+
+\bibitem{bollo2018}
+D.~Bollo.
+\newblock Inertialization: high-performance animation transitions.
+\newblock In \emph{Game Developers Conference}, 2018.
+
+\bibitem{ericsson2004}
+C.~Ericson.
+\newblock \emph{Real-Time Collision Detection}.
+\newblock Morgan Kaufmann, 2004.
+
+\bibitem{jolt}
+J.~Rundberg.
+\newblock Jolt Physics: character virtual.
+\newblock \url{https://github.com/jrouwe/JoltPhysics}, 2024.
+
+\bibitem{rapier}
+Dimforge.
+\newblock Rapier: 2D and 3D physics engines.
+\newblock \url{https://rapier.rs}, 2024.
+
+\bibitem{unity}
+Unity Technologies.
+\newblock Character Controller.
+\newblock \url{https://docs.unity3d.com}, 2024.
+
+\bibitem{unreal}
+Epic Games.
+\newblock Unreal Engine: walkable slope and motion warping.
+\newblock \url{https://dev.epicgames.com/documentation}, 2024.
+
+\bibitem{source}
+Valve Corporation.
+\newblock Source surface properties.
+\newblock \url{https://developer.valvesoftware.com}, 2024.
+
+\bibitem{gtest}
+Google.
+\newblock GoogleTest.
+\newblock \url{https://github.com/google/googletest}, 2024.
+
+\bibitem{cnl}
+J.~McFarlane.
+\newblock Compositional Numeric Library (CNL).
+\newblock \url{https://github.com/johnmcfarlane/cnl}, 2024.
+
+\end{thebibliography}
+
+\end{document}

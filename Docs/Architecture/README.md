@@ -1,13 +1,13 @@
-# 架构
+# Architecture
 
-系统架构文档。
+Architecture documents describe how CBL separates displacement, pose, and the contract between them.
 
-| 文档 | 内容 |
+| Document | Content |
 |---|---|
-| [系统总览](Overview.md) | 三层职责、所有权、tick 数据流 |
-| [内核](Kernel.md) | 内核职责、保证、Coupling 接口 |
-| [动画运行时](Animation.md) | Motion Matching、LMM、脚锁、地面重基 |
-| [协同层](Coupling.md) | 契约、时间线、权限、根运动账本 |
-| [移动状态权威](MovementAuthority.md) | 输入意图与移动状态/支撑脚约束的边界 |
-| [帧管线](FramePipeline.md) | tick 顺序、频率、回退、回放 |
-| [内核规范](../../CBL架构实现规范.md) | 内核流水线、状态、接触、权威、验收 |
+| [Overview](Overview.md) | Layer responsibilities, ownership, tick data flow |
+| [Kernel](Kernel.md) | Displacement authority, stride constraints, contact model, guarantees |
+| [Animation](Animation.md) | Motion Matching, transitions, foot lock, ground adaptation |
+| [Coupling](Coupling.md) | Contracts, scheduler, authority modes, residual ledger |
+| [Frame pipeline](FramePipeline.md) | Stage order, frequencies, one-tick semantics, replay |
+
+For module layout, numeric conventions, and terminology, see [Kernel architecture](../Reference/KernelArchitecture.md), [Numeric model](../Reference/NumericModel.md), and [Glossary](../Reference/Glossary.md).

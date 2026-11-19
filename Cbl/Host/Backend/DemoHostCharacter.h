@@ -398,7 +398,7 @@ namespace Cbl::Host::Backend
     // @c RootFixed | @c BoneAttached，并要求取非默认值时按 §14.1 记录实测成本与理由。本仓库的取值是：
     // Demo 的 @c stand（**默认**）用 **1** 个包含体（根固定躯干胶囊）+ 4 个跟骨骼的**接触**探针，
     // 两层几何分开（vNext Stage 5 把那 2 个根固定合并脚盒移出了包含层，理由与实测见
-    // Docs/ContractGaps.md 第 31、40 条与 Docs/ImplementationNotes.md §22.4）。
+    // Docs/Reference/KernelArchitecture.md 第 31、40 条与 Docs/Reference/KernelArchitecture.md §22.4）。
     // `--both-feet` 实验档才把四个趾 / 跟盒切成 @c Both（包含体 5、有意偏离）；
     // `DemoStandAssemblyInput::ContainmentFootBoxes` 保留 Stage 5 之前的根固定合并盒作为**回退开关**。
     //
@@ -426,7 +426,7 @@ namespace Cbl::Host::Backend
      * 在 worst-case 帧间位移之上留 **1.3 mm** 余量。
      *
      * @note 它只约束**接触层**（Overlap 查询）的信号连续性；**包含组**按自身形状尺度的 10% 取、决定
-     *       允许的静止互穿上限，两层可以不同值（见 [Docs/ImplementationNotes.md](../../../Docs/ImplementationNotes.md)
+     *       允许的静止互穿上限，两层可以不同值（见 [Docs/Reference/KernelArchitecture.md](../../../Docs/Reference/KernelArchitecture.md)
      *       §22）。只有同一个子体 @c role = @c Both 时，两层才要求读同一个值。
      */
     inline constexpr std::int64_t MinimumFootSkinRaw{HostGeometry::RawLength(8, 1000)};
@@ -1045,7 +1045,7 @@ namespace Cbl::Host::Backend
      * 它就是 `Demo/Animation/FootProbeFit` 的拟合产物。把它做成公开的**纯数据**接口，
      * 是为了让 Demo 与测试装配出**同一份** @c stand 形状组——此前宿主内联装配、测试另抄一份
      * 手写配置，两者已经漂移（测试锁的还是 Stage 5 之前的 3 个包含体），这正是 R7 / R8 无法自动化的
-     * 直接原因（见 [Docs/ContractGaps.md](../../../Docs/ContractGaps.md) §6.2）。
+     * 直接原因（见 [Docs/Reference/KernelArchitecture.md](../../../Docs/Reference/KernelArchitecture.md) §6.2）。
      *
      * 空间约定：@c LocalCenter / @c HalfExtents / @c LocalRotation* 是**骨骼局部 / 盒局部**量；
      * @c ModelCenter 是绑定姿势下的**模型空间**盒心，只被 @c ContainmentFootBoxes 回退档的合并盒使用。

@@ -141,7 +141,7 @@ namespace Cbl::Tests
     // **修正记录（vNext Stage 1）**：本用例原名 `StaticallyDeterminateGivesEachPointFullWeight`，
     // 断言"每点承担全重、N_total = C·m·g"。那违反平衡（ΣN 是体重的 C 倍），等于把"法向托底过量
     // C 倍 + 摩擦容量虚高 C 倍"锁成期望行为——这是 D-2 长期未被发现的直接原因。
-    // 见 Docs/ImplementationNotes.md §29 与 Docs/ContractGaps.md 第 27 条。
+    // 见 Docs/Reference/KernelArchitecture.md §29 与 Docs/Reference/KernelArchitecture.md 第 27 条。
     TEST(ContactBudget, StaticallyDeterminateSharesWeightAndFlagsItself)
     {
         ContactList list{FlatContacts(4U)};

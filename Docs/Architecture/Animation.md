@@ -1,428 +1,169 @@
-# 动画运行时
+# Animation runtime
 
-动画运行时负责姿势选择、过渡、根运动提取、脚锁、地面重基与姿态求值。
+The animation runtime selects poses, plays transitions, locks feet, and adapts the pose to the ground. It is engine-independent: `Animation/` does not include engine or kernel types. The Demo adapter in `Demo/Animation` converts glTF assets and kernel state.
 
-## 实现状态
+## Runtime model
 
-Stage B 主体已实现：引擎无关库位于 `Animation/`，协同桥位于 `Bridge/`，Demo 适配位于 `Demo/Animation` 与 `Demo/App/AnimationLab`。实现、数据格式、已知限制与验证命令见 [AnimationRuntime.md](../Implementation/AnimationRuntime.md)。本文保留设计契约与场景矩阵；若实现与本文有出入，以实现文档的“已知限制”为准。
-
-## 数据
-
-| 数据 | 内容 |
+| Component | Responsibility |
 |---|---|
-| 数据库帧 | 骨骼姿势、根/模拟骨、速度、接触相位、片段 ID、时间、标签、特征 |
-| 曲线 | FootSpeed、RootSpeed、Phase、接触相位 |
-| 查询 | 身体状态、未来轨迹、支撑平面、环境障碍、身高范围 |
-| 报告 | 脚相位、脚锚、根运动差、质心、质量标记 |
-| 资产校验 | 根骨轴向、绑定姿势、镜像表、接触标注 |
+| `MotionDatabase` | Clip data, sampled frames, 57 features, contact events, normalization, AABB index |
+| `MotionSearch` | Feature query, cost, environment penalty, AABB and brute-force search |
+| `MotionRuntime` | Search cadence, transition, continuous direction blend, pose evaluation, report |
+| `RootMotionLedger` | Root delta and distance matching reconciliation |
+| `FootLockSolver` | Pending, planted, release, and swing states with two-bone IK |
+| `FootAnchorLock` | World anchor for stance pivot and the secondary support foot |
+| `FootGrounding` | Display-layer support probes, display root rebase, per-foot placement |
 
-## 特征
+`RuntimeConfig` defaults to 30 Hz search and 60 Hz pose evaluation. The host can lower the search rate without changing the pose rate.
 
-| 组 | 维度 | 内容 |
+## Database and features
+
+The database builder resamples clips at 60 Hz, classifies support frames, computes features, and builds the search index. The feature vector has 57 dimensions: 39 base and 18 environment.
+
+| Group | Dimensions | Content |
 |---|---|---|
-| 轨迹位置 | 12 | 0.2 / 0.4 / 0.6 / 0.8 / 1.0 / 1.2 s，局部 (x,z) |
-| 轨迹方向 | 12 | 六个时刻，局部 (x,z) |
-| 左脚 | 6 | 位置 + 速度 |
-| 右脚 | 6 | 位置 + 速度 |
-| 髋速度 | 3 | 局部 |
-| 环境足迹 | 18 | 六个未来时刻的 2D 椭圆 |
-| 合计 | 57 | 39 基础 + 18 环境；可扩展脚相位、手、身高 |
+| Trajectory position | 12 | Six samples at 0.2, 0.4, 0.6, 0.8, 1.0, and 1.2 s; local `(x, z)` |
+| Trajectory direction | 12 | The same six samples; character facing, not displacement direction |
+| Left foot | 6 | Position and velocity |
+| Right foot | 6 | Position and velocity |
+| Hip velocity | 3 | Local |
+| Environment | 18 | Six future samples; footprint ellipse center `(x, z)` and body height |
 
-每维执行 `(x - mean) / std * weight` 归一化。
+Each feature is normalized as `(x - mean) / std * weight`.
 
-## 代价与搜索
+In-place clips keep the root position at zero. The feature builder does not accumulate a synthetic root delta into foot features, so foot positions stay in model space across a loop.
 
-~~~
-C(f) = Σ_i w_i * ((q_i - f_i) / s_i)^2 + C_env + C_transition + C_bias
-C_env = Σ_j log_barrier(distance(ellipse_j, obstacle))
-~~~
+## Search
 
-环境项把障碍物距离转成代价；距离接近零时罚函数快速上升。
+```text
+C(f) = Σ_i w_i * ((q_i - f_i) / s_i)^2 + C_dir + C_env + C_turn + C_horizon
+```
 
-| 搜索 | 使用场景 | 结构 |
+`C_dir` is the explicit direction term, `C_turn` is the turn-candidate bias, `C_env` penalizes footprint proximity and vertical overlap, and `C_horizon` is the long-horizon term. The search traverses frames in index order. Equal costs resolve to the lower frame index.
+
+| Search | Use | Structure |
 |---|---|---|
-| 暴力 + AABB | 原型、可调试 | 16 帧小盒 / 64 帧大盒 |
-| PCA + KD-tree | 大规模 | 取 K 邻居，再做全代价 |
-| VP-tree | 中大规模 | 近似搜索，再做全代价 |
+| Brute force | Reference and tests | Full scan |
+| AABB | Runtime | 16-frame small boxes and 64-frame large boxes, then exact cost |
+| Long horizon | Runtime option | Bounded recursive beam rollout over future query intervals |
 
-遍历顺序固定；距离相同按帧索引升序。
+The AABB path and the brute-force path select the same frame with the same cost.
 
-## 查询与预测
+## Selection and transitions
 
-| 项 | 实现 |
-|---|---|
-| 轨迹来源 | WASD 直接换向：目标方向固定，速度方向按 `PredictionTurnRateRadPerSec` 收敛（当前速度已对齐时是直线）；按住方向 + 转视角：目标方向按限幅后的角速度前推圆弧，不把瞬时 YawRate 外推整段；O3DE 位置曲线仍可显式开启 + 加减速限速 + 碰撞/地形约束 |
-| 采样时刻 | 0.2 / 0.4 / 0.6 / 0.8 / 1.0 / 1.2 s；长时程从最后两段续推 1.4/1.6/1.8 s |
-| 障碍约束 | 盒体用圆 vs AABB 截断/贴墙滑动；三角面坡体侧面按前缘高度差 > `StepHeightMeters` 截断；迎面被挡死时查询转 Idle |
-| 地形约束 | `TrajectoryGroundProbe` 返回高度/法线与来源：可行走坡跟随，陡坡只保留坡缘分量，前缘按角色半径提前停 |
-| 查询姿态 | Character Pose 使用 PoseHistory；Continuing Pose 使用当前片段下一帧 |
-| 采样率 | PoseHistory 每帧采样；快速转身与 180 pivot 依赖该采样 |
-| 长时程 | 递归评估未来区间总距离，选择长区间代价最低的帧 |
-| 输入延迟 | 查询使用当前输入与身体状态；搜索节流与姿态求值分离 |
+Candidates are filtered by tags, clip windows, the improvement threshold, cooldown, and turn flags. Host tag overrides in `MotionQuery` can force or exclude candidates for a query.
 
-## 选择与过渡
+The runtime supports two transitions:
 
-| 参数 | 作用 |
-|---|---|
-| 改进阈值 | 新候选代价低于当前帧的比例 |
-| 忽略窗口 | 当前片段末尾与候选周围帧 |
-| 冷却 | 切换后的稳定窗口 |
-| 标签 | 落地、起步、停止、攀爬事件过滤 |
-| 转向角度 | `TurnLeft/Right` + `Turn90/Turn180` 标签；查询带 `Turn90/Turn180` flag 时用 RequiredTags 过滤，避免 90° 与 180° 片段互相抢占。分界按“片段终点角最接近请求”：Turn90 约 92°、Turn180 约 172°，在 133° 处切换 |
-| 站立原地转向 | 控制器站立时**不写身体 yaw**，身体角度只由 Turn 片段 root motion 改变；≤45° 只扭 spine/neck/head（限幅 45°），更大角度播完整片段，剩余角继续由头/腰承担。片段不按剩余角截断；新请求/取消立即取消过渡并强制搜索 |
-| 查询姿态 | Character Pose / Continuing Pose 按通道选择 |
-| 过渡顺序 | Inertialization 位于 PoseHistory 之前；PoseHistory 记录最终姿势 |
-| 过渡结束 | 指数衰减到可忽略后结束；不做固定时长硬 Reset（转身残余经手臂杠杆仍可能可见） |
-| 大角度换向 | 连续方向层目标差 ≥ `SnapAngleRadians`（Lab 90°）时直接切目标方向并起一次短 inertialization（`SnapBlendDurationSeconds` 0.18 s），不再按角速度扫过中间 8 向；45° 相邻方向仍走 Catmull-Rom 连续混合 |
-| 移动转向（Turn-in-Place） | 奔跑相机转向**不降速**：控制帧/身体/方向层按 `RunCameraTurnRateRadPerSec`（2.5 rad/s）拧向视角，速度按状态意图同步旋转（Lean 前导），`Jog_Fwd_LeanL/R` 按同一归一化相位混进 8 向姿态（权重 0–1、0.08 s 响应），承重脚由显示层 pivot 按住（仅前向为主的转弯；横移不锚）。**冲刺键位换向**（Shift+W 后按 A/D）走同一套 Lean 快速转向（速度按状态意图转向、方向层追步幅），但不启用 pivot（身体不绕脚转，锚定会把脚钉住再弹回）。 |
-| montage | Coupled 模式接管；事件窗口内锁定 locomotion 选择 |
-| 回退 | 候选为空或资源为空时保持当前片段 |
+- Crossfade blends the source and target clips by weight. This is the default.
+- Inertialization keeps the target at its authored rate, turns the visible difference into a translation and rotation offset, and decays the offset while integrating the velocity difference. Set `RuntimeConfig::UseInertialization` to enable it. The reference demo uses it.
 
-切换使用 inertialization：记录旧姿势相对新姿势的位置/旋转偏移与速度差；偏移按半衰期衰减，速度差积分进偏移；新片段继续播放。
+`PoseHistory` records the final local pose after transition, foot lock, and ground rebase. Search reads the raw query pose, not the corrected final pose. This prevents a foot lock from changing the next search decision.
 
-## LMM
+## Pose pipeline
 
-| 网络 | 输入 | 输出 |
-|---|---|---|
-| Projector | 归一化查询 | 投影特征 + latent |
-| Stepper | 特征 + latent | 特征/latent 导数 |
-| Decompressor | 特征 + latent + 根 | 骨骼位置/旋转/速度/接触 |
-
-参考实现：27 维特征、32 维 latent、ReLU MLP。本项目数据库扩展到 57 维输入（39 基础 + 18 环境），LMM 设计同步采用该维度。运行时内存存网络权重；训练数据来自数据库版。
-
-## 姿态求值
-
-~~~
-sample clip / MM frame
+```text
+sample database frame
   -> local TRS
-  -> global transforms (one traversal)
-  -> root offset / ground rebase
-  -> foot lock IK (batch writes)
-  -> final global transforms + joint matrices
-  -> shape snapshot (same traversal)
-~~~
+  -> transition offset
+  -> root ledger
+  -> ground rebase
+  -> foot lock
+  -> PoseHistory
+  -> global transforms
+  -> joint matrices and shape snapshot
+```
 
-实现规则：
+The runtime evaluates one pose per physics tick. It recomputes the root offset from the raw pose, so the offset does not accumulate across frames. Render, contact probes, and the shape snapshot read the same final pose.
 
-- 每个渲染帧执行一次完整求值。
-- 根骨偏移与 IK 节点写入合并为一批，批次结束时解算一次。
-- 渲染、接触探针、形状快照读取同一份最终姿势。
-- 根偏移每帧从原始姿势重算，跨帧累计值为零。
+## Foot lock
 
-## 脚锁
+The solver uses an analytic two-bone IK chain for hip, knee, and ankle. The pole vector follows the current knee direction, so the bend plane matches the animation. An unreachable target clamps to the leg length, but the world anchor stays fixed.
 
-脚部修正分三层，共用同一个两骨解析 IK（`SolveTwoBoneIk`），职责不重叠：
-
-| 层 | 实现 | 输入 | 职责 |
-|---|---|---|---|
-| 运行时脚锁 | `FootLockSolver` | 查询支撑面、片段相位、平台速度 | Pending/Planted/Release/Swing 状态机、模型空间锚点、释放原因与夹紧报告 |
-| 显示层锚点 | `FootAnchorLock` | 宿主选定的脚 + 世界参考点 | 站立 pivot 与双支撑副脚：锚点建立/保持/重锚、渐入渐出、换脚交叉淡化 |
-| 显示层接地 | `FootGrounding` | 宿主探针回调 | 逐点支撑探测、显示根重基、逐脚竖直 IK、坡面脚掌与台阶净空 |
-
-宿主每 tick 只给出“希望锚定的脚 + 该脚当前世界参考点”，锚点/权重/IK 都在原语里。pivot 与
-副脚只差配置：站立 pivot `MaxWeight=1.0`、`RefreshSeconds=0.40`；移动相机转向的支撑脚 pivot
-`MaxWeight=0.90`、落地当 tick 就锚（奔跑支撑相 5–7 tick）；副脚 `MaxWeight=0.75`、不重锚。
-
-锚点带断裂判据（`BreakDistance`）：锚点与动画脚的距离超过阈值时释放，并把渐出槽贴到
-**当前显示目标**（pose 与锚点按当前权重的插值），而不是 pose 本身——贴 pose 会让刚钉住
-的脚一帧跳回动画（实测 0.2 m 腿部瞬移）；贴显示目标则目标连续，渐出从当前脚位平滑滑回
-动画轨迹。渐出完成前不重锚同一只脚。副脚锚定默认关闭，减速/收跑时身体相对支撑脚要移动
-0.1–0.3 m，锚定只会把腿拉直。
-
-
-~~~
+```text
 Swing -> Pending -> Planted -> Release -> Swing
-~~~
+```
 
-| 状态 | 行为 |
+| State | Behavior |
 |---|---|
-| Pending | 脚接近地面；使用动画脚；准备锚点 |
-| Planted | 锚点 = 接触点投影到支撑面；目标 = 锚点 + 平台速度 × dt；IK 解算 |
-| Release | 锚点与动画脚距离超过阈值、支撑面角度变化、传送或片段切换时解除；inertialization 过渡回动画 |
-| Swing | 使用动画脚；执行穿透保护 |
+| Pending | The foot approaches the ground; the animation pose drives the foot and the solver prepares an anchor. |
+| Planted | The anchor is the contact point projected onto the support plane. The IK target follows the anchor plus platform velocity. |
+| Release | The foot releases when the anchor distance, normal angle, root delta, clip change, teleport, or timeout exceeds its limit. The offset fades back to the animation. |
+| Swing | The animation pose drives the foot, with penetration protection. |
 
-IK 规则：
+The fused demo disables runtime foot lock. Contact-driven displacement leaves no horizontal residual for the lock to correct, and IK would stretch the leg against the pose.
 
-- 两骨解析解（髋-膝-踝），极向量确定膝方向。
-- 目标超出腿长时夹到可达范围；不自动降骨盆，脚锁锚点保持世界固定。
-- 脚朝向按支撑面法线做 pitch/roll，并限制在关节范围。
-- 趾/跟双接触点使用双骨 + 脚掌旋转。
-- 锚点为世界坐标；根偏移改变髋位置，IK 补偿脚位置。
+## Ground rebase
 
-释放条件：
+Inputs:
 
-- 锚点与动画脚距离超过 `breakDistance`。
-- 支撑面法线变化超过阈值。
-- 根运动差超过阈值。
-- 传送、回滚、片段切换。
-- 移动平台锚点更新延迟。
-
-## 地面重基
-
-输入：
-
-| 符号 | 含义 |
+| Symbol | Meaning |
 |---|---|
-| `q_i, n_i` | 支撑平面点与单位法线 |
-| `f_i` | 脚参考点（脚盒最低点/趾/跟） |
-| `u` | 世界 up |
-| `h_embed` | 姿势根竖直偏移 |
-| `l_i` | 单脚抬升量 |
+| `q_i, n_i` | Support plane point and unit normal |
+| `f_i` | Foot reference point |
+| `u` | World up |
+| `h_embed` | Vertical root offset |
+| `l_i` | Per-foot lift |
 
-步骤：
+The solver uses feet in the animation support phase with a confirmed support plane:
 
-1. 取已确认支撑脚；根偏移从原始姿势重算。
-2. 计算 `d_i = n_i · (f_i - q_i)`，`c_i = n_i · u`。
-3. 计算嵌入偏移：
-
-~~~
-h_embed = -min_i(d_i / max(c_i, eps)) - epsilon
-h_embed = clamp(h_embed, -maxEmbed, 0)
-~~~
-
-4. 计算单脚抬升：
-
-~~~
-l_i = max(0, -(d_i + h_embed * c_i))
-l_i = min(l_i, maxLift)
+```text
+d_i = n_i · (f_i - q_i)
+c_i = n_i · u
+h_embed = clamp(-min_i(d_i / max(c_i, eps)) - epsilon, -maxEmbed, 0)
+l_i = clamp(max(0, -(d_i + h_embed * c_i)), 0, maxLift)
 p_i = f_i + h_embed * u + l_i * n_i
-~~~
+```
 
-5. 两骨 IK 将脚送到 `p_i`。
-6. 重算 `d_i'`：
-   - `d_i' < -skin`：`l_i += -d_i'`，再解一次；最多 2 次。
-   - `d_i' > floatTolerance`：释放该脚，或增大 `|h_embed|`。
-7. `h_embed` 写入姿势根偏移；高度请求写入 Coupling。
+It moves each foot to `p_i`, recomputes `d_i`, and iterates up to `MaxIterations`. A foot that still penetrates sets `RebaseClamped`; a foot above `FloatTolerance` sets `FootUnreachable`.
 
-## 斜坡与台阶
+Swing feet do not participate. A downward probe on a swing foot can hit the ground and pull the root to the swing-foot height, which pushes the support foot through the surface.
 
-| 场景 | 处理 |
+## Display-layer grounding
+
+`Animation/FootGrounding` works on the final display pose. It does not write the body position, the search query, or `MotionReport`. The host supplies a `GroundProbe` callback.
+
+| Mechanism | Behavior |
 |---|---|
-| 平地 | `h_embed ≈ -epsilon`；`l_i ≈ epsilon` |
-| 上坡 | `c_i < 1`；按法线换算竖直偏移；脚掌按法线旋转 |
-| 下坡 | 逐脚支撑面；腿长超限的脚释放 |
-| 两级台阶 | 逐脚平面；先埋到最低支撑面；低脚少抬、高脚多抬 |
-| 台阶边缘 | 使用脚实际接触的平面 |
-| 陡坡 | 支撑分类过滤；Kernel 摩擦锥决定滑落 |
-| 移动平台 | 锚点与平面按平台速度更新 |
-| 跳跃/落地 | 空中关闭重基；落地首帧 `h_embed = 0`；压缩走 landing 曲线 |
-| 蹲/滑铲 | 多接触；骨盆高度由支撑多边形/COM 给出 |
-| 低 ceiling / 墙 | 根偏移后执行包含扫掠与夹紧 |
+| Support probes | Ball, heel, and sole center probe downward from above the sole. A contact latch holds the plane while the foot is planted. |
+| Support memory | When a probe misses, the foot reuses its last measured plane for 0.20 s (`SupportMemorySeconds`). A miss is not treated as a zero-height surface. |
+| Display root jumps | The root absorbs a discrete step in the same tick. The criterion is `jump = Δbody_y - (-n_xz · Δp_xz / n_y)`, where `n` is the support normal under the body. Slope motion cancels; a stair riser does not. |
+| Root release | The absorbed offset releases at `max(RootRiseRateMps, horizontal speed * RootRiseRatePerSpeed)`, with an acceleration limit. |
+| Slope crouch | On slopes, the root target is limited to `-0.12 * tan(theta)` (`SlopeCrouchMeters`) so the trailing leg stays reachable. |
+| Foot placement | The sole center probes a short window and places the foot on the visible sole, not on a bone midpoint. Soft attach fades the last `0.12 m` (`SoftAttachMeters`) before contact. |
+| Body height demand | The remaining gap after per-foot IK drives the display root, up to `0.30 m` (`BodyDemandMeters`). Only a foot ahead of the body and below the capsule plane contributes. |
 
-## 台阶专项
+The runtime has no stair-specific clips. Stairs use the same Walk clips; the display layer places each foot on its own tread.
 
-| 项 | 实现 |
-|---|---|
-| 碰撞面 | 台阶下方放置简化平面；台阶网格使用复杂 trace 通道 |
-| 逐脚查询 | 每只脚从趾/跟分别向下 trace，取实际支撑面 |
-| 台阶边缘 | 使用脚实际接触的平面；脚掌前后点分别判定 |
-| 两级台阶 | 逐脚平面；骨盆高度由支撑多边形/COM 给出 |
-| 下行 | 预判下一落点；释放脚锁后再切换支撑 |
-| 数据 | 台阶上行/下行/跨级/急停片段与接触标注 |
+## Root ledger and distance matching
 
-### 2026-11 融合档的发力驱动与滑移门禁
+`RootMotionLedger` reconciles animation displacement with body displacement. It writes a bounded pose offset or a request; it never writes `CanonicalState`.
 
-融合 Demo（默认入口）的位移是**发力驱动**：意图步幅只决定动画步频与请求加速度；逐接触点
-按 `N_k` 份额做力拆分（粘着 `μ_s·N`、打滑 `μ_k·N`、阻力 `ρ·N`），净推进
-`F_body = max(0, T−R)` 封顶 `a_req`。动画播放率 = `bodySpeed / 标定速度`，再由支撑脚
-行程对齐（`PlaybackAlign`）吸收标定误差；打滑/阻力比例保留为诊断与防滑调速器（默认关闭）。
-
-滑移门禁用规范 §13.6 的**代码累计位移 / 支撑脚鞋底动画行程**，每秒比较一次，±5%。正向前进
-实测 1.000、0 个窗口报警（承重脚世界滑移均值 0.12 m/s）；八向逐向门禁
-`CBLDemoFusedDirectionProbe` 实测 0.967–1.112，后退方向略高。
-
-运行时脚锁在融合档**默认关闭**：它把身体/动画的错位吸成腿的拉伸（实测显示姿态关节加速度
-285 m/s²、种植脚速度 3 m/s）；接触驱动下没有要修的残差，IK 只会在过渡帧与姿态对抗。
-
-**方向性滑移**：authored 速度按“2 × 足部峰峰值 / 周期”标定，支撑占空比大于 50% 的片段
-会被高估；播放率对齐又只在 `GaitTarget > 0.8` 启用且下界锁死 1.0，侧移/斜向拿不到修正，
-表现就是“只有前进正常”。现在对齐覆盖所有步态（0.80–1.35、支撑脚最大速度、3/s 低通），
-距离匹配钳位作用在**最终**播放率上，播放速度源改用独立积分的 `GaitSpeed`，连续方向层
-报告混合后的脚相位；方向层跟随输入的 `SteeringDirection`（不等身体动量）。W↔S 在输入
-方向层当 tick 就转到新 wish（查询速度跟新方向），请求速度在 0.30 s 零请求急停保持段内为 0
-（保持段按动量续期：仍 >1.5 m/s 且与新 wish 反向时逐 tick 续 0.05 s），保持段结束后接触脚
-先刹旧动量再推新方向；A↔D 用 0.10 s 保持段；MM 方向过渡固定 1×，
-不再用旧主片段/new GaitTarget 比率加速；停步/Walk 制动仍按距离匹配收放，不切 Idle；
-`--direction-probe`（`CBLDemoFusedDirectionProbe`）是这条路径的
-回归门禁，并输出 `plantDrift`（一次接触最低鞋底点的净漂移）区分“整段步态速度误差”与
-“片段自带的落脚拖拽”。
-
-融合档的**动画侧与 AnimLab 完全一致**：查询速度、预测轨迹、8 向 wish、速度/冲刺转向、
-播放率距离匹配、身体朝向跟控制帧——内核只替换位移积分者。真正的接缝在**接触表面速度**：
-支撑脚的传送带取**输入意图速度**（`DesiredVelocity`），被动摩擦把身体伺服到意图；不用脚速
-（身体被拽到脚上、方向滞后），也不用身体速度（失去刹车/转向）。改后：`--continuous-probe`
-`maxAngleError` 1.352 → **0.000**、`CONTINUOUS_OK`；`--turn-move-probe` `bodyVelAngle`
-1.77 → **0.04**、`turnFootSpeed` 2.33（纯动画 2.10）、`jointStep` 0.082；快速反向
-`pairError` 1.571 → **0.000**。
-
-动画子集（`--mode animation`）仍关闭脚锁：快速换向时脚锁会把膝盖横向拉出，
-那条路径先保证腿型。脚锁的单测与引擎路径不受影响。
-
-### 显示层接地（Animation/FootGrounding）
-
-当前没有台阶专用片段。接地算法在 `Animation/FootGrounding`，引擎无关：宿主用
-`GroundProbe`（`原点 + 距离 -> 命中点/法线`）提供竖直查询，Demo 只装接
-`SceneCollision`。运行时与任何宿主因此共用同一份实现。它只在最终显示姿态上工作：逐脚三点（球/跟/脚底
-中点）向下探针，探针窗口是一级台阶（脚底上方 0.24 m），不会命中脚上方的更高踏面；
-静止位移取三点最大（刚体踩在最高支撑面上）。接触状态由几何判据维护（运行时的足相位
-在连续混合与惯性化过渡里与显示姿态不一致），接触期间冻结支撑平面，脚随身体在踏面上
-滑动也不会把根拽下去。平面锚在探针实际命中的支撑点，不取脚参考点（脚掌俯仰时参考点
-高出鞋底 7–8 cm，锚错会把整只脚抬到半空）。显示根重基分三条规则：
-
-1. **只吸收离散跳变，不吸收沿支撑面的量**：判据是几何的——
-   `jump = Δbody_y − (−n_xz·Δp_xz / n_y)`（`n` 是**身体**脚下的支撑法线，由宿主随输入给出）。
-   坡面上第二项正好等于身体的抬升，`jump ≈ 0`，根不动；踏面上法线竖直、第二项为 0，
-   `jump` 就是一整级（±0.15–0.30 m），整段同帧吸进根（`bodyRise`），随后按
-   `max(RootRiseRateMps, 水平速度 × RootRiseRatePerSpeed)` 释放。向上、向下对称。
-   固定阈值（旧口径 `|Δbody_y| > 5 cm`）在冲刺上 32° 坡时每 tick 都成立（坡升 5.7 cm），
-   根被一路吸到下限再弹回——坡上"上下抖"的一半来自这里。
-2. **释放必须追得上步频**：台阶间距固定，步频因此与水平速度成正比（走路一级 0.33 s、冲刺
-   5.5 m/s 时 0.064 s）。释放速率按水平速度放大，并在根快贴到吸收上限时再加速一档；否则欠量
-   累积到上限，可见高度就在上限处跳一整级。
-3. **同帧吸收不计入 `RootVelocity`**：跨一级的等效速度是 10.8 m/s，写进去会让加速度限幅顺着它
-   继续往下推、根撞到限幅，可见高度反而比身体先掉一整级；但释放速度要**保留**（清零会让每一级
-   都从 0 重新加速）。
-4. **坡面上根微蹲**（`SlopeCrouchMeters`）：`rootTarget ← min(rootTarget, -0.12 × tanθ)`，
-   只依赖支撑法线、与脚的闩锁无关（逐脚追根会形成"根 ↔ 脚"反馈，实测把支撑脚顶出 80 mm
-   的单 tick 跳）。作用是把靠后的腿放回可达范围：前后脚的支撑面差 = 站距 × tanθ，
-   腿长夹紧时 IK 的 headroom 会把抬脚量缩到近 0，脚必然悬空。
-5. **支撑脚按可见鞋底中心单点落位**（`FootPlacement`）：短窗口探针（上 6 cm / 下 25 cm）取
-   鞋底正下方的地面，目标在地形连续时连续，因此**直接到位**——不需要低通（浮空的来源）
-   也不需要限速（跳变的来源）。趾/跟的穿透由补抬安全网处理（阈值 3 cm）。
-   探针必须从**可见鞋底**（随踝旋转）出发，不能用 `FootSolePoint`（趾/跟骨中点 + 世界竖直
-   偏移）：后者脚掌一俯仰就和鞋底分家（32° 坡差 6 cm），差值会把 6 cm 的向上窗口吃光，
-   探针穿过自己的坡面打到世界地面，`need` 变成"再往下落 7 cm"——脚被埋进坡面。
-6. **落位量在显示根写入之前测**：根偏移最多一级台阶，写进姿势以后鞋底可能已经沉到"短窗口
-   看不到自己那层地面"的深度。全部需求（三点残差 / 落位量 / 安全网）都在根写入之前测，
-   消费时统一减掉根偏移，换算成 IK 的**相对**抬脚量；门限也只卡在根写入之前的穿透量上。
-6a. **摆动脚的地形参考基线**：姿势是身体相对的，身体在坡 / 屋脊上时摆到下坡一侧的脚会凭空
-   高出"地形落差"（22° 屋脊实测 13–18 cm、持续约 0.5 s）。基线把脚的**作者高度**（相对
-   身体脚下地面）搬到脚自己脚下：`lift = 脚下方支撑面 − 身体脚下地面 − 根偏移`，只向下；
-   落地最后几厘米用 `SoftAttach` 权重过渡到完整落位。平地恒为 0，Jog 的摆腿弧不受影响。
-7. **脚掌朝向**：先按支撑法线把脚掌转到支撑面，再重测（否则趾/跟在 32° 坡上虚报 ±8 cm）。
-   曲率修正（`PointFitPitch`）按**相对当前支撑平面**的残差补一个俯仰/侧倾：平面地形上残差
-   恒为 0，只有屋脊 / 凹角处起作用。旧口径直接用两点竖直探针的高度差构造法线，坡面上把
-   已经转好的坡度再算一遍（横移时多转半个坡角）。角速度上限 `MaxAlignRateRadPerSec` 负责
-   把脚掌翻转摊到几帧。
-8. **行走时追脚的范围由 `RootFollowFeet` / `RootFollowFeetOnSlopesOnly` 决定**：动画子集（身体
-   高度来自中心射线）一律追——射线只给出中心处的高度，两脚各自的支撑面差要由根补偿；融合档
-   只在**倾斜**支撑面上追（见第 4 条），平地与踏面上不追。站立/静止跨级两种情形一律追最低脚
-   （`MaxRootLower`）。
-9. **"没有信息"不等于"测得零"**（`SupportMemorySeconds` 0.20 s）：竖直探针从鞋底上方
-   `ProbeUp` 起投，脚陷到坡面以下、或屋脊上中线压在三角形接缝里时整帧打空。旧口径把打空
-   当成"三点残差 = 0"：扣掉显示根偏移后正好超过穿透容差，落位目标从 0.31 m 塌到 0.06 m，
-   脚在 4 个 tick 里掉 16 cm，探针重新命中后再被安全网抬回来——坡上"腿一抖、脚掌闪一下"。
-   现在每只脚记住上一次**真实测到**的支撑平面（法线 + 偏移）：失效帧的落位量、软落位、
-   安全网与脚掌朝向都读这份记忆，平面按时间（0.20 s）与距离（0.50 m）老化，走出台沿后
-   自然失效。接触闩锁与"三层判定"同样按记忆保持，避免单帧打空把整层从坡面模式翻成平地模式。
-   判据也分成三档：`HasSurface`（任一点命中，含四角，仅诊断）、`HasContactPoint`（趾/跟/中点
-   命中，`RestShift` 是测量值）、`HasRest`（中心命中或所有接触点命中，才允许驱动连续通道）。
-10. **抬脚量按加速度连续**（`LiftAccelerationMps2`）：速度上限只保证单帧位移有界，不保证
-   速度连续；目标在相邻两帧反向时脚会以 +3.8 m/s 抬、下一帧以 −3 m/s 落。200 m/s² 的上限
-   把换向摊到至少两个 tick，正常步态与坡面落位不受影响。
-11. **两骨 IK 的极点不逐 tick 重采退化方向**：摆动段腿接近伸直时，膝到髋→踝轴的垂距只有
-   0.07 m（大腿长的 18%），运行时膝方向被毫米级噪声主导，相邻两帧可以在轴两侧翻面，膝盖
-   单帧跳 0.56 m（32° 冲刺实测；全库 42% 的解算落在这条带里）。腿接近伸直**且**这一 tick
-   抬脚超过 0.15 m 时，改用上一 tick **解出来的**髋→膝偏移作极点——弯曲平面在 tick 之间
-   保持；腿明显弯曲时仍按运行时方向（平地步态的膝弯曲平面不变）。
-
-高脚由逐脚 IK 抬起；逐脚竖直修正 3 m/s 限速，胶囊跨级的瞬移在同一帧抵消。摆动脚过台阶的
-净空**没有**独立的前视抬脚通道：它来自 authored 动画弧 + 落位 / 软落位 + 安全网（前视 0.22–
-0.40 m 的方案试过并回退：短的先插进立面、长的把整段摆动折着膝盖）。
-这一层不改变查询/搜索/脚锁报告，平地 Idle 与关闭该层逐字节一致。真正的台阶步态仍需 authored
-片段或独立 foot placement；支撑脚水平锁、踏面落脚规划与棱边脚掌俯仰都还没有。
-
-### 显示层接地的时序：脚决定身体多低
-
-身体高度是地形的**精确分段函数**（坡面连续、踏面离散），而脚比身体早知道下一级在哪儿：
-下楼梯时前脚整段摆动都悬在下一级踏面上方一级台阶，腿长不够（逐脚 IK 夹紧）。只让显示根
-吸收胶囊的跨级跳变，脚就会"先浮空、再被吸下去"。
-
-接地的时序因此翻过来，两层都在 `Animation/FootGrounding`：
-
-| 层 | 输入 | 作用 |
+| `DeltaSource` | Source | Reconciliation |
 |---|---|---|
-| 脚部软落位 | 鞋底到自己支撑面的距离（`SoftAttachMeters` 0.12） | 摆动脚在落地前**逐帧**下探，落点位置与速度连续；穿透立即修正，抬起相不吸附。权重取两个连续量的较大者：下落进度（从摆动最高点算）与落位窗口接近度（离地 ≤ `PlacementApproachMeters` 6 cm），接地时等于 1 |
-| 身体高度需求 | 逐脚 IK 之后仍然悬空的那一截残差（`BodyDemandMeters` 0.30） | 显示根的目标偏移 = 残差（绝对目标，脚落地就自动回 0），限速 `RootFootDemandRateMps`；只认前进方向前方、且支撑面比胶囊脚底平面低的那只脚 |
+| `RootMotion` | `RootDelta` from extracted root motion | Full 3D delta |
+| `DistanceCurve` | `DistanceDelta` along character forward | Horizontal only; vertical comes from ground rebase |
 
-只有"往下一侧"有需求：脚在支撑面上方只能靠身体下探解决；脚被抬得比身体高（上楼梯时前
-脚先踩到上一级）由逐脚 IK 屈膝吸收即可，身体上抬仍走胶囊的地面跟随——它的时机正好是
-身体中心越过踏面边缘那一帧。
+Distance matching computes playback as `bodySpeed / authoredSpeed`, clamped to `[MinScale, MaxScale]`. The reference demo uses in-place Walk and Jog clips, so it reconciles them through `DistanceCurve`. Root-motion clips use `RootMotion`.
 
-跨级帧不再把抬脚量直接给到目标（旧实现单帧 0.136 → 0.311，脚的世界高度一帧走完一级），
-只允许精确补掉**显示根**本帧搬走的量：那是姿态空间的换算，脚在世界里并没有动。
+## Collision ownership
 
-动画子集（`--mode animation`）不启用：它的身体高度来自中心射线 + `StickToGround`，根本来
-就在追脚。A/B：`--no-foot-body-follow`。
-
-## 碰撞范围
-
-| 对象 | 通道 |
+| Object | Channel |
 |---|---|
-| 身体胶囊 | Kernel 包含层；世界静态/动态 |
-| 骨骼网格 | 动画层或宿主 collision channel；第一人称使用 |
-| 头/相机 | 球体 trace + 输入取消 |
-| 脚/腿 | 逐脚 trace；台阶与斜坡贴合 |
-| 武器/装备 | query-only 通道；角色胶囊保持独立 |
+| Body capsule | Kernel containment layer |
+| Skeleton mesh | Animation or host collision channel |
+| Head and camera | Host sphere trace with input cancel |
+| Feet and legs | Per-foot probes and IK |
 
-## 根运动制作
+## Verification
 
-~~~
-胶囊移动模型 -> 手感调参 -> 录制轨迹 -> 导出轨迹
--> 动画根运动制作/修正 -> 数据库烘焙 -> Coupling 账本
-~~~
-
-动画根运动与胶囊轨迹的偏差进入 Coupling 残差账本；脚锁负责支撑相贴合。
-
-## 报告
-
-动画运行时输出：
-
-- `MotionReport`：脚相位、脚锚、根运动差、质心、脚滑比、质量标记。
-- `PoseAdjustment`：根偏移、脚锁目标、过渡偏移。
-- `HeightRequest`：身体代理下包络目标；由支撑面与包含层偏置给出。
-
-## 测试
-
-| 场景 | 断言 |
+| Test | Assertion |
 |---|---|
-| 平地走/跑/停 | 脚滑 ≤ 5%；根高度连续 |
-| 10°–40° 上/下坡 | 脚穿透 ≤ skin；支撑脚悬空 ≤ 2 cm；根高度连续 |
-| 屋脊横穿（+12° → −12°，纯 A/D） | 支撑相残差 ≤ 3 cm；任意相位不许埋入；脚位与可见高度单帧 ≤ 2.5 cm；单测 `FootGrounding.RidgeCrossingKeepsFeetOnTheSurface` |
-| 台阶上/下 | 两脚贴面；骨盆居中；复杂 trace 与简化碰撞面对齐 |
-| 台阶边缘/窄梁 | 支撑平面来自实际接触；脚掌前后点分别判定 |
-| 侧移/斜向 | 45°/135° 片段可选；脚滑 ≤ 5%；根骨朝向正确 |
-| 转身/起步/急停 | 切换稳定；脚锁长度在腿长范围；PoseHistory 采样连续 |
-| 180 pivot | 左右 pivot 选择正确；查询方向连续 |
-| 长时程预测 | 转弯/减速提前；路径跟随误差在阈值内 |
-| montage/攀爬 | Coupled 模式接管；事件窗口内 locomotion 锁定 |
-| 贴墙/第一人称 | 头/相机/网格碰撞通道生效；输入取消平滑 |
-| 武器/装备 | query-only 通道；角色胶囊保持独立；物理力由装备通道处理 |
-| 跳跃/落地 | 空中重基关闭；落地穿透 ≤ skin |
-| 蹲/滑铲 | 多接触稳定 |
-| 移动平台 | 脚锚跟随平台 |
-| 墙/低 ceiling | 根偏移后穿透 ≤ skin |
-| LOD 切换 | 身体位移一致；脚锁平滑降级 |
-| 回放/回滚 | 动画状态逐位复现 |
+| `AnimationSearch.AabbMatchesBruteForce` | AABB and brute force select the same frame and cost. |
+| `AnimationTransition.InertializationIsContinuousThenDecays` | The offset is continuous at the switch and decays. |
+| `AnimationFootLock.WorldAnchorStaysFixedWhenCharacterMoves` | A planted anchor stays in the world. |
+| `AnimationGroundRebase.FlatAndSlopeStayOutOfGround` | Flat and sloped support stay above the surface. |
+| `FootGrounding.RidgeCrossingKeepsFeetOnTheSurface` | A ridge crossing keeps both feet on the surface. |
+| `AnimationRootMotion.LedgerClampsAndCoupledStoresRequest` | The ledger clamps residuals and stores coupled requests. |
 
-## 实施顺序
-
-1. 契约与时钟：`MotionQuery` / `MotionReport` / `MotionLedger`；60 Hz 姿态求值、30 Hz 搜索。
-2. 数据库版 MM：构建管线、39 维基础特征、AABB 搜索、inertialization。
-3. 环境扩展：18 维足迹（6 段 × 3）、障碍罚函数、height feature。
-4. 长时程查询：20/40/60 帧递归与查询修正。
-5. 数据曲线：FootSpeed、RootSpeed、Phase、接触标注。
-6. 脚锁：状态机、两骨 IK、锚点释放。
-7. 地面重基：嵌入、抬升、夹紧、逐脚释放；台阶简化碰撞面 + 复杂 trace。
-8. 根运动账本：Blended / Coupled / Decoupled；胶囊轨迹到根运动制作。
-9. 碰撞范围：骨骼网格、头/相机、武器通道。
-10. LMM：数据库版稳定后训练与替换。
-11. LOD、回放、调试工具。
-
-## 参考
-
-- [Motion Matching 与 LMM](../Research/motion-matching.md)
-- [动画工程](../Research/animation-engineering.md)
-- [斜坡接地](../Research/grounding-and-slopes.md)
-- [动画场景与已知问题](../Research/animation-industry-bugs.md)
-- [协同层](Coupling.md)
+For data formats, host integration, and known limits, see [Animation runtime implementation](../Implementation/AnimationRuntime.md). For probes and command lines, see [Animation Lab](../Testing/AnimationLab.md). For algorithm background, see [Motion Matching](../Research/motion-matching.md) and [Grounding and slopes](../Research/grounding-and-slopes.md).

@@ -104,7 +104,7 @@ namespace Cbl::Tests
 
     // 无偏随机游走取 q·sqrt(N/12)。NumericModel 记录的另一口径与同一量子成
     // 3.874 倍的正比关系（对应 q·sqrt(N/40)），与本函数相差 0.548 倍，
-    // 该差异在 Docs/NumericModel.md 中显式记录。
+    // 该差异在 Docs/Reference/NumericModel.md 中显式记录。
     TEST(Quanta, RandomWalkSigmaUsesUnbiasedFormula)
     {
         constexpr std::uint32_t ticks{600};

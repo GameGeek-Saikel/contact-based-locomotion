@@ -41,7 +41,7 @@ namespace Cbl::Demo::Render
     {
         if ((InFilePath == nullptr) || (InWidth <= 0) || (InHeight <= 0))
         {
-            std::fprintf(stderr, "WritePngRgb 收到非法参数。\n");
+            std::fprintf(stderr, "WritePngRgb received invalid arguments.\n");
             return false;
         }
 
@@ -60,11 +60,11 @@ namespace Cbl::Demo::Render
 
         if (Result == 0)
         {
-            std::fprintf(stderr, "PNG 写入失败: %s\n", InFilePath);
+            std::fprintf(stderr, "PNG write failed: %s\n", InFilePath);
             return false;
         }
 
-        std::printf("已写出截图: %s (%dx%d)\n", InFilePath, InWidth, InHeight);
+        std::printf("Screenshot written: %s (%dx%d)\n", InFilePath, InWidth, InHeight);
         return true;
     }
 }  // namespace Cbl::Demo::Render

@@ -86,3 +86,17 @@ imgui.ini
 # --record-selftest 默认写到仓库根；被测链路会重新生成，不纳入版本控制。
 /anim-record-selftest.csv
 /anim-record-selftest.csv.summary.txt
+
+# ===== LaTeX 构建产物 =====
+# 论文只提交 .tex 源码；PDF 与辅助文件由本地 TeX 构建生成。
+Docs/Paper/*.aux
+Docs/Paper/*.bbl
+Docs/Paper/*.blg
+Docs/Paper/*.fdb_latexmk
+Docs/Paper/*.fls
+Docs/Paper/*.log
+Docs/Paper/*.out
+Docs/Paper/*.pdf
+Docs/Paper/*.synctex.gz
+Docs/Paper/*.toc
+Docs/Paper/*.xdv

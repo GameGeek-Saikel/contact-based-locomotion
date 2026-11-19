@@ -1,129 +1,127 @@
-# 动画工程
+# Animation engineering
 
-外部证据与实现参考。
+Published techniques for combining code-driven displacement with animation data: simulated bones, foot lock, inertialization, stair contact, root motion authoring, and engine update order.
 
-## 代码位移与数据位移
+## Code-driven and data-driven displacement
 
-Daniel Holden 将任务拆成两个对象：
+Daniel Holden splits the problem into two objects:
 
-| 对象 | 作用 | 移动来源 |
+| Object | Role | Source of movement |
 |---|---|---|
-| Simulation Object | 世界物理代理 | 代码、输入、物理 |
-| Character Entity | 可见角色 | 动画数据 |
+| Simulation object | World-space physics proxy | Code, input, physics |
+| Character entity | Visible character | Animation data |
 
-工程手段：
+Production techniques:
 
-| 手段 | 做法 |
+| Technique | Approach |
 |---|---|
-| 轨迹匹配 | Motion Matching 使用模拟对象的未来轨迹作为查询 |
-| 直接同步 | 角色每帧对齐模拟对象 |
-| 阻尼修正 | 角色以半衰期向模拟对象靠拢；位置与旋转分别调 |
-| 速度夹紧 | 修正量按角色速度比例限制 |
-| 偏差夹紧 | 位置/角度偏差设上限 |
-| 脚锁 + IK | 支撑脚锚定世界点；IK 贴合 |
+| Trajectory matching | Motion matching queries with the simulation object's future trajectory |
+| Direct sync | Align the character to the simulation object every frame |
+| Damped correction | Move the character toward the simulation object with a half-life; tune position and rotation separately |
+| Velocity clamp | Limit the correction by a fraction of character speed |
+| Deviation clamp | Cap position and angle deviation |
+| Foot lock and IK | Anchor the support foot to a world point; solve IK to reach it |
 
-来源：<https://theorangeduck.com/page/code-vs-data-driven-displacement>
+Source: [Code vs Data-Driven Displacement](https://theorangeduck.com/page/code-vs-data-driven-displacement).
 
-## 模拟骨
+### Simulated bone
 
-Holden 的生成方法：
+Holden's construction:
 
-1. 取上脊柱骨，投影到地面。
-2. 用 Savitzky-Golay 平滑位置。
-3. 取髋骨 forward，投影到地面并平滑。
-4. 转成绕竖直轴的旋转。
-5. 作为骨架根/模拟骨。
+1. Take the upper spine bone and project it to the ground.
+2. Smooth the position with a Savitzky-Golay filter.
+3. Take the hip forward vector, project it to the ground, and smooth it.
+4. Convert the result to a rotation about the vertical axis.
+5. Use it as the skeleton root or simulated bone.
 
-用途：让动画数据的根运动风格接近代码驱动的模拟对象。
+Purpose: make the root motion style of the animation data match a code-driven simulation object.
 
-## 脚锁
+### Foot lock
 
-流程：
+1. The foot enters contact; record the contact point.
+2. The inertializer blends from the animated foot to the fixed contact point at zero velocity.
+3. Contact ends; blend back to the animated foot.
+4. Unlock when the distance between the locked point and the animated foot exceeds a threshold.
+5. Drive the toe and heel to the locked point with two-bone IK.
+6. Add ground penetration prevention and toe bend.
 
-1. 脚进入接触，记录接触点。
-2. inertializer 从动画脚过渡到固定接触点（零速度）。
-3. 接触结束，过渡回动画脚。
-4. 锁定点与动画脚距离超过阈值时解锁。
-5. IK 将趾/跟钉到锁定点。
-6. 附加：防穿地、脚趾弯曲。
+Source: [Code vs Data-Driven Displacement](https://theorangeduck.com/page/code-vs-data-driven-displacement).
 
-来源：<https://theorangeduck.com/page/code-vs-data-driven-displacement>
+### Inertialization
 
-## Inertialization
+GDC 2018 *Inertialization: High-Performance Animation Transitions in Gears of War* introduces offset-and-velocity transitions:
 
-GDC 2018 *Inertialization: High-Performance Animation Transitions in Gears of War* 提出偏移 + 速度的过渡方式：
+1. Record the offset and velocity of the old pose relative to the new pose at the switch.
+2. Decay the offset by half-life.
+3. Integrate velocity difference into the offset.
+4. Keep playing the new pose.
 
-1. 切换时记录旧姿势相对新姿势的偏移与速度。
-2. 偏移按半衰期衰减。
-3. 速度差积分进偏移。
-4. 新姿势继续播放。
+UE node: `FAnimNode_Inertialization`. Reference functions: `inertialize_pose_transition` and `inertialize_pose_update`.
 
-UE 节点：`FAnimNode_Inertialization`。参考实现：`inertialize_pose_transition` / `inertialize_pose_update`。
+Source: <https://gdcvault.com/play/1025331/>
 
-来源：<https://gdcvault.com/play/1025331/>
+#### Transition order and truncation
 
-### 过渡顺序与截断
-
-| 项 | 实现 |
+| Item | Implementation |
 |---|---|
-| PoseHistory 位置 | Inertialization 位于 PoseHistory 之前；历史记录最终姿势 |
-| 连续切换 | `a.AnimNode.Inertialization.IgnoreDeficit` 控制过渡截断 |
-| BlendTime | 按搜索率与切换频率调短 |
-| 180 pivot | Character Pose / Continuing Pose 按通道选择；PoseHistory 每帧采样 |
+| PoseHistory position | Inertialization runs before PoseHistory; the history records the final pose |
+| Consecutive switches | `a.AnimNode.Inertialization.IgnoreDeficit` controls transition truncation |
+| BlendTime | Shorten it as search rate and switch frequency rise |
+| 180° pivot | Select Character Pose or Continuing Pose per channel; PoseHistory samples every frame |
 
-来源：<https://forums.unrealengine.com/t/motionmatching/2593002>、<https://forums.unrealengine.com/t/motion-matching-heading-channel-issues-with-input-query-pose/2688884>
+Sources: [UE forum: Motion Matching](https://forums.unrealengine.com/t/motionmatching/2593002), [UE forum: heading channel](https://forums.unrealengine.com/t/motion-matching-heading-channel-issues-with-input-query-pose/2688884).
 
-## 台阶与 Foot Placement
+### Stairs and foot placement
 
-Foot Placement 以胶囊平面为基准；台阶会让脚部目标向下拉。生产做法：
+Foot Placement measures from the capsule plane, so stairs pull foot targets downward. Production approach:
 
-1. 台阶下方放置简化碰撞平面，作为胶囊/Foot Placement 的基准。
-2. 台阶网格使用复杂 trace 通道。
-3. 每只脚从趾/跟分别 trace，取实际支撑面。
-4. 台阶边缘使用脚掌前后点分别判定。
-5. 台阶下行预判下一落点，释放脚锁后再切换支撑。
+1. Place a simplified collision plane below the stair to anchor the capsule and Foot Placement.
+2. Put the stair mesh on a complex trace channel.
+3. Trace from the toe and heel of each foot separately and take the actual support surface.
+4. Judge stair edges with separate points on the front and back of the sole.
+5. On descent, predict the next landing and release the foot lock before switching support.
 
-来源：<https://forums.unrealengine.com/t/footplacement-doesnt-work-well-on-stairs/2675526>
+Source: [UE forum: Foot Placement on stairs](https://forums.unrealengine.com/t/footplacement-doesnt-work-well-on-stairs/2675526).
 
-## 根运动制作
+### Root motion authoring
 
-UE GASP 工作流：
+UE Game Animation Sample workflow:
 
-1. 制作胶囊移动模型与手感。
-2. 录制胶囊轨迹并导出。
-3. 动画根运动按胶囊轨迹制作或修正。
-4. 运行时轨迹由胶囊驱动，动画根运动进入账本。
+1. Build the capsule movement model and tune the feel.
+2. Record the capsule trajectory and export it.
+3. Author or correct animation root motion against the capsule trajectory.
+4. At runtime the capsule drives the trajectory and animation root motion enters the ledger.
 
-来源：<https://forums.unrealengine.com/t/how-to-perfectly-align-animation-root-motion-with-the-movercomponents-trajectory/2746566>
+Source: [UE forum: aligning root motion with the mover trajectory](https://forums.unrealengine.com/t/how-to-perfectly-align-animation-root-motion-with-the-movercomponents-trajectory/2746566).
 
-## Motion Warping 与 Distance Matching
+### Motion warping and distance matching
 
-| 手段 | 作用 | 来源 |
+| Technique | Effect | Source |
 |---|---|---|
-| Motion Warping | 修改根运动，使动画终点/朝向对齐目标 | <https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-warping-in-unreal-engine> |
-| Distance Matching | 按已走/剩余距离对齐动画播放位置 | <https://dev.epicgames.com/documentation/en-us/unreal-engine/distance-matching-in-unreal-engine> |
+| Motion Warping | Modify root motion so the clip's end position and heading align with a target | [Epic documentation](https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-warping-in-unreal-engine) |
+| Distance Matching | Align clip playback with the distance traveled or remaining | [Epic documentation](https://dev.epicgames.com/documentation/en-us/unreal-engine/distance-matching-in-unreal-engine) |
 
-组合顺序：选段 -> warping / 距离对齐 -> 根运动账本 -> 脚锁 -> IK。
+Order of operations: select the clip, apply warping or distance matching, update the root motion ledger, resolve foot lock, then solve IK.
 
-## 引擎时序
+### Engine timing
 
-| 引擎 | 时序 |
+| Engine | Timing |
 |---|---|
-| UE | 动画与移动在 `TG_PrePhysics`；最终位置查询在 `TG_PostPhysics` |
-| Unity | `Animate Physics` 将动画锁到固定步；默认在 `Update` / `LateUpdate` 之间 |
-| Godot | `mixer -> modifiers -> skeleton`；deferred 单次更新 |
+| UE | Animation and movement in `TG_PrePhysics`; final position queries in `TG_PostPhysics` |
+| Unity | `Animate Physics` locks animation to the fixed step; otherwise animation runs between `Update` and `LateUpdate` |
+| Godot | `mixer -> modifiers -> skeleton`; one deferred update |
 
-共同模式：单向更新 + 延迟。
+Common pattern: one-way update with a one-frame delay.
 
-## 设计结论
+## Design conclusions
 
-- 代码位移与动画位移通过有界修正融合。
-- 模拟骨对齐两边的运动风格。
-- 脚锁用于支撑相脚部稳定。
-- 过渡使用 inertialization；PoseHistory 记录最终姿势；连续切换使用 IgnoreDeficit。
-- 动画搜索率与姿态求值率分离。
-- 时序采用单向更新与 1 tick 延迟。
-- 台阶使用简化碰撞面 + 复杂 trace + 逐脚查询。
-- 根运动按胶囊轨迹制作；运行时进入 Coupling 账本。
+- Fuse code and animation displacement through bounded correction.
+- Align both motion styles with a simulated bone.
+- Use foot lock to stabilize the foot during support.
+- Use inertialization for transitions; record the final pose in PoseHistory; use IgnoreDeficit for consecutive switches.
+- Separate animation search rate from pose evaluation rate.
+- Update in one direction with a one-tick delay.
+- On stairs, combine a simplified collision plane, complex traces, and per-foot queries.
+- Author root motion against the capsule trajectory and record it in the Coupling ledger.
 
-场景与公开 bug 汇总见 [animation-industry-bugs.md](animation-industry-bugs.md)。
+The bug scenarios that follow from these techniques are cataloged in [Animation industry bugs](animation-industry-bugs.md).

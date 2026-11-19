@@ -1,21 +1,21 @@
 @echo off
 chcp 65001 >nul
-rem 先记下脚本目录：shift 会把 %0 也移走，之后再读 %~dp0 会变成参数路径。
+rem Capture the script directory first: shift also consumes %0, so reading %~dp0 later returns an argument path.
 set "SCRIPT_DIR=%~dp0"
 rem CBL - Contact-Based Locomotion (https://github.com/GameGeek-Saikel/contact-based-locomotion)
 rem SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 rem SPDX-License-Identifier: MIT
 rem
 rem @file run-demo.bat
-rem @brief Demo 启动器；不带参数时显示菜单。
+rem @brief Demo launcher; shows a menu when run without arguments.
 rem
-rem 一个二进制；默认是融合 Demo（动画 Lab + CBL 内核），动画/物理 Lab 是子集：
-rem   Build\run-demo.bat                    菜单（默认融合档）
-rem   Build\run-demo.bat -Mode fused        融合 Demo：动画 Lab + 内核位移
-rem   Build\run-demo.bat -Mode animation    纯动画子集（输入积分位移）
+rem One binary. The default is the fused demo (animation Lab + CBL kernel); the animation and physics Labs are subsets:
+rem   Build\run-demo.bat                    menu (fused by default)
+rem   Build\run-demo.bat -Mode fused        fused demo: animation Lab + kernel locomotion
+rem   Build\run-demo.bat -Mode animation    animation-only subset (input-integrated motion)
 rem   Build\run-demo.bat -Mode physics -Headless --frames 600
-rem   Build\run-demo.bat -Check             探针自检：动画子集 + 融合位移门禁 + 截图
-rem 启动前会跑一次增量构建。
+rem   Build\run-demo.bat -Check             probe self-check: animation subset + fused motion gate + screenshot
+rem An incremental build runs before launch.
 
 setlocal EnableExtensions EnableDelayedExpansion
 
@@ -67,7 +67,7 @@ if /i "%~1"=="-NoPause" (
     shift
     goto :parse
 )
-rem cmd 把逗号当参数分隔符：`--spawn 6.4,4.5` 会变成两个参数，这里重新拼回去。
+rem cmd treats commas as argument separators, so `--spawn 6.4,4.5` arrives as two arguments; join them again here.
 if /i "%~1"=="--spawn" (
     set APPARGS=!APPARGS! --spawn "%~2,%~3"
     shift
@@ -87,34 +87,36 @@ goto :parse
 :parsed
 
 if /i not "!MODE!"=="menu" if /i not "!MODE!"=="fused" if /i not "!MODE!"=="animation" if /i not "!MODE!"=="physics" (
-    echo 未知的 Mode：!MODE!
+    echo Unknown Mode: !MODE!
+    echo Valid modes: fused, animation, physics.
     exit /b 2
 )
 
 pushd "%SCRIPT_DIR%.." >nul
 if errorlevel 1 (
-    echo 无法进入仓库根目录。
+    echo Cannot enter the repository root.
     exit /b 1
 )
 set "REPO=%CD%"
 set "BUILDDIR=%REPO%\Build\out\dev"
 set "EXE=%BUILDDIR%\Demo\CBLDemo.exe"
 
-rem ---- 菜单 ------------------------------------------------------------
+rem ---- Menu ----------------------------------------------------------------
 if /i "!MODE!"=="menu" if "!CHECK!"=="0" (
     echo.
-    echo   CBL Demo 启动器
-    echo   ----------------
-    echo    [1] 融合 Demo       动画 Lab + CBL 内核：接地门控 / 材质摩擦 / 滑移门禁（默认）
-    echo    [2] 纯动画 Lab      Motion Matching / 测试地形（输入积分位移）
-    echo    [3] 纯物理 Lab      可视化：胶囊代理 + 接触求解
-    echo    [4] 纯物理 CLI      headless：固定脚本 + StateHash
-    echo    [5] 探针自检        动画子集 + 融合位移门禁 + 截图（不建窗口）
-    echo    [q] 退出
+    echo   CBL Demo launcher
+    echo   ------------------
+    echo    [1] Fused demo       Animation Lab + CBL kernel: grounding gate / material friction / slip gate; default
+    echo    [2] Animation Lab    Motion Matching / test terrain; input-integrated motion
+    echo    [3] Physics Lab      Visualization: capsule proxy + contact solve
+    echo    [4] Physics CLI      Headless: scripted scenario + StateHash
+    echo    [5] Probe self-check Animation subset + fused motion gate + screenshot; no window
+    echo    [q] Quit
     echo.
     set "CHOICE="
-    set /p "CHOICE=  请选择 [1]"
+    set /p "CHOICE=  Select 1-5 or q (Enter = 1): "
     if not defined CHOICE set "CHOICE=1"
+    if defined CHOICE set "CHOICE=!CHOICE: =!"
     if /i "!CHOICE!"=="1" set "MODE=fused"
     if /i "!CHOICE!"=="2" set "MODE=animation"
     if /i "!CHOICE!"=="3" set "MODE=physics"
@@ -126,21 +128,22 @@ if /i "!MODE!"=="menu" if "!CHECK!"=="0" (
     if /i "!CHOICE!"=="q" goto :done
     if /i not "!CHOICE!"=="1" if /i not "!CHOICE!"=="2" if /i not "!CHOICE!"=="3" if /i not "!CHOICE!"=="4" if /i not "!CHOICE!"=="5" (
         if /i not "!CHOICE!"=="q" (
-            echo   无效选择：!CHOICE!
+            echo   Invalid choice: !CHOICE!
+            echo   Valid choices: 1-5 or q.
             goto :fail
         )
     )
 )
 
-rem ---- 构建（增量）-----------------------------------------------------
-echo [ 构建 ] 增量构建
+rem ---- Build (incremental) ----------------------------------------------------
+echo [ Build ] Incremental build
 call "%SCRIPT_DIR%build.bat" -Action Build -Preset dev -NoPause
 if errorlevel 1 (
-    echo 构建失败，无法启动 Demo。
+    echo Build failed; cannot launch the demo.
     goto :fail
 )
 if not exist "%EXE%" (
-    echo 找不到 %EXE%：确认预设启用了 CBL_BUILD_DEMO。
+    echo %EXE% not found. Make sure the preset enables CBL_BUILD_DEMO.
     goto :fail
 )
 
@@ -150,8 +153,8 @@ if "!CHECK!"=="1" (
     goto :done
 )
 
-rem ---- 启动 ------------------------------------------------------------
-echo [ 启动 ] %EXE% --mode !MODE! ... !APPARGS!
+rem ---- Launch ----------------------------------------------------------------
+echo [ Launch ] %EXE% --mode !MODE! ... !APPARGS!
 set "ARGS=--mode !MODE!"
 if "!HEADLESS!"=="1" set "ARGS=!ARGS! --headless"
 set "ARGS=!ARGS! !APPARGS!"
@@ -166,30 +169,30 @@ if "!DETACHED!"=="1" (
 if not "!LAUNCH_EXIT!"=="0" goto :fail
 goto :done
 
-rem ===== 动画自检 ========================================================
+rem ===== Animation self-check ================================================
 :RunAnimationCheck
 set "RESULT_INDEX=0"
 set "CHECK_OUT=%TEMP%\cbl-anim-check-%RANDOM%-%RANDOM%.txt"
 
-call :CheckCase "Motion Matching 冒烟" "--mode animation --headless --frames !FRAMES!" "HEADLESS_OK" "mmReady=1"
-call :CheckCase "8 向连续混合" "--mode animation --headless --native-8-probe --frames !FRAMES!" "NATIVE8_OK" ""
-call :CheckCase "转身探针" "--mode animation --headless --turn-probe --frames !FRAMES!" "TURN_PROBE_OK" ""
+call :CheckCase "Motion Matching smoke" "--mode animation --headless --frames !FRAMES!" "HEADLESS_OK" "mmReady=1"
+call :CheckCase "8-way blend" "--mode animation --headless --native-8-probe --frames !FRAMES!" "NATIVE8_OK" ""
+call :CheckCase "Turn probe" "--mode animation --headless --turn-probe --frames !FRAMES!" "TURN_PROBE_OK" ""
 if "!QUICK!"=="0" (
-    call :CheckCase "过渡质量" "--mode animation --headless --transition-probe --frames !FRAMES!" "TRANSITION_OK" ""
-    call :CheckCase "猴子压力测试" "--mode animation --headless --monkey --seed 1 --no-diagonal" "MONKEY_OK" ""
-    call :CheckCase "地形探针" "--mode animation --headless --terrain-probe --scene course" "TERRAIN_PROBE OK" ""
+    call :CheckCase "Transition quality" "--mode animation --headless --transition-probe --frames !FRAMES!" "TRANSITION_OK" ""
+    call :CheckCase "Monkey stress test" "--mode animation --headless --monkey --seed 1 --no-diagonal" "MONKEY_OK" ""
+    call :CheckCase "Terrain probe" "--mode animation --headless --terrain-probe --scene course" "TERRAIN_PROBE OK" ""
 )
-rem 融合档门禁很便宜（每次约 1 s），不受 -Quick 影响。
-call :CheckCase "融合位移门禁" "--contact-probe --scene full" "CONTACT_OK" ""
-call :CheckCase "融合位移（课程地形）" "--contact-probe --scene course" "CONTACT_OK" ""
-call :CheckCase "融合地形（坡面/台阶）" "--fused-terrain-probe --scene course" "FUSED_TERRAIN_PROBE OK" ""
+rem The fused gate is cheap (about 1 s per run), so -Quick does not skip it.
+call :CheckCase "Fused motion gate" "--contact-probe --scene full" "CONTACT_OK" ""
+call :CheckCase "Fused motion (course terrain)" "--contact-probe --scene course" "CONTACT_OK" ""
+call :CheckCase "Fused terrain (slopes/steps)" "--fused-terrain-probe --scene course" "FUSED_TERRAIN_PROBE OK" ""
 
 if "!NOSHOT!"=="0" call :CheckScreenshot
 
 del "!CHECK_OUT!" >nul 2>&1
 
 echo.
-echo ===== 探针自检结果 =====
+echo ===== Probe self-check results =====
 set "FAILED=0"
 set /a LAST=RESULT_INDEX-1
 for /l %%I in (0,1,!LAST!) do (
@@ -205,19 +208,19 @@ for /l %%I in (0,1,!LAST!) do (
 )
 echo.
 if !FAILED! GTR 0 (
-    echo 探针自检失败：!FAILED! 项未通过。
+    echo Probe self-check failed: !FAILED! checks did not pass.
     exit /b 1
 )
-echo 探针自检通过：!RESULT_INDEX! 项全部正常。
+echo Probe self-check passed: all !RESULT_INDEX! checks are normal.
 exit /b 0
 
-rem ---- 子过程：跑一项探针并记录结果 ------------------------------------
+rem ---- Subroutine: run one probe and record the result -------------------------
 :CheckCase
 set "CASE_NAME=%~1"
 set "CASE_ARGS=%~2"
 set "CASE_MARKER=%~3"
 set "CASE_REQ=%~4"
-echo [ 运行 ] %CASE_NAME%
+echo [ Run ] %CASE_NAME%
 "%EXE%" %CASE_ARGS% > "!CHECK_OUT!" 2>&1
 set "CASE_CODE=%ERRORLEVEL%"
 set "CASE_OK=1"
@@ -228,7 +231,7 @@ if not "%CASE_REQ%"=="" (
     findstr /C:"%CASE_REQ%" "!CHECK_OUT!" >nul
     if errorlevel 1 set "CASE_OK=0"
 )
-rem 明细取最后一条诊断行；没有则退回最后一条非空输出。
+rem Detail is the last diagnostic line, falling back to the last non-empty output line.
 set "CASE_DETAIL="
 for /f "usebackq delims=" %%L in (`findstr /R /C:"^ANIM_HEADLESS" /C:"^MONKEY_" /C:"^NATIVE8" /C:"^TURN_" /C:"^TRANSITION_" /C:"^TERRAIN_" /C:"^CONTACT_" "!CHECK_OUT!"`) do set "CASE_DETAIL=%%L"
 if not defined CASE_DETAIL (
@@ -237,11 +240,11 @@ if not defined CASE_DETAIL (
 call :RecordResult "%CASE_NAME%" "%CASE_OK%" "%CASE_DETAIL%"
 exit /b 0
 
-rem ---- 子过程：离屏截图并检查产物 --------------------------------------
+rem ---- Subroutine: take an offscreen screenshot and check the artifact ---------
 :CheckScreenshot
 set "SHOT=%BUILDDIR%\anim-check.png"
 if exist "%SHOT%" del "%SHOT%" >nul 2>&1
-echo [ 运行 ] 渲染截图
+echo [ Run ] Render screenshot
 "%EXE%" --mode animation --hidden --frames 90 --screenshot "%SHOT%" > "!CHECK_OUT!" 2>&1
 set "SHOT_OK=0"
 if exist "%SHOT%" (
@@ -249,10 +252,10 @@ if exist "%SHOT%" (
     for %%A in ("%SHOT%") do set "SHOT_SIZE=%%~zA"
     if !SHOT_SIZE! GTR 1024 set "SHOT_OK=1"
 )
-call :RecordResult "渲染截图" "%SHOT_OK%" "%SHOT%"
+call :RecordResult "Render screenshot" "%SHOT_OK%" "%SHOT%"
 exit /b 0
 
-rem ---- 子过程：保存一项结果 --------------------------------------------
+rem ---- Subroutine: store one result -------------------------------------------
 :RecordResult
 set "RESULT_NAME_%RESULT_INDEX%=%~1"
 set "RESULT_OK_%RESULT_INDEX%=%~2"
@@ -263,7 +266,7 @@ exit /b 0
 :fail
 popd
 if "%NOPAUSE%"=="0" (
-    echo 按任意键关闭窗口...
+    echo Press any key to close this window...
     pause >nul
 )
 exit /b 1
@@ -271,7 +274,7 @@ exit /b 1
 :done
 popd
 if "%NOPAUSE%"=="0" (
-    echo 按任意键关闭窗口...
+    echo Press any key to close this window...
     pause >nul
 )
 exit /b 0

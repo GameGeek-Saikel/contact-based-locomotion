@@ -154,7 +154,9 @@ namespace Cbl::Demo::AnimationLab
         }
         if (patched)
         {
-            std::fprintf(stderr, "animation lab: --rm 下奔跑/冲刺改用输入积分（RM 根位移与原地步幅不匹配）\n");
+            std::fprintf(stderr,
+                         "animation lab: --rm run/sprint uses input integration (RM root motion does not match "
+                         "in-place stride)\n");
         }
     }
 
@@ -234,7 +236,7 @@ namespace Cbl::Demo::AnimationLab
 
         if (!profile.Enabled)
         {
-            std::fprintf(stderr, "animation lab: 资产缺少 Run/Jog 循环；Shift 将保持步行\n");
+            std::fprintf(stderr, "animation lab: asset has no Run/Jog loop; Shift keeps walking\n");
         }
         InOutApp.Sprint = profile;
     }

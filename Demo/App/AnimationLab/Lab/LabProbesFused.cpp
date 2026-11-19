@@ -1393,8 +1393,9 @@ namespace Cbl::Demo::AnimationLab
             // 超过门禁，而同一帧的运行时姿态只有 20 m/s²。它不是接地层的新跳变（残差与
             // 种植脚都正常），而是起步过渡里逐脚 IK 把鞋底从中立姿态拉到支撑面的那一帧承担了
             // 全部位移。修法属于"起步过渡与接地的时序"，见 Docs/Research/grounding-and-slopes.md。
-            std::printf("BRAKEFOOT_KNOWN start_spike=%u（walk_stop 起步帧显示姿态加速度超门禁）\n",
-                        knownStartSpikeCount);
+            std::printf(
+                "BRAKEFOOT_KNOWN start_spike=%u (walk_stop start frame exceeds the display acceleration gate)\n",
+                knownStartSpikeCount);
         }
         std::printf("%s\n", ok ? "BRAKEFOOT_OK" : "BRAKEFOOT_FAIL");
         return ok;

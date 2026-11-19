@@ -251,7 +251,7 @@ endfunction()
 # 内核约束门禁：校验链接依赖落在白名单内，并注册静态检查测试。
 #
 # 白名单只有经认证的第三方实现（CNL、xxHash）与内核自身的设置目标；
-# 其他依赖必须先进入 Docs/ReuseAndDependencies.md 的白名单。
+# 其他依赖必须先进入 Docs/Reference/Dependencies.md 的白名单。
 #
 # 只看目标自身的 LINK_LIBRARIES 不够：CBLKernelSettings 是 INTERFACE 目标，它 PUBLIC 传播出去的
 # 接口依赖（INTERFACE_LINK_LIBRARIES）同样会进最终链接。在设置目标上挂一个新的第三方依赖就能整条

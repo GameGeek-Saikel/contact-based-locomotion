@@ -110,7 +110,7 @@ namespace Cbl::Demo::AnimationLab
         bool Expanded{true};
         /** 主循环按 F2 后置位；绘制路径消费一次。 */
         bool ExpandRequested{false};
-        LabDebugLanguage Language{LabDebugLanguage::Chinese};
+        LabDebugLanguage Language{LabDebugLanguage::English};
         LabDebugPage Page{LabDebugPage::Options};
         /** 下一页绘制时强制选中 Page（启动参数 / 外部跳转），消费一次。 */
         bool PageRequested{false};

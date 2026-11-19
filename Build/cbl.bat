@@ -1,27 +1,27 @@
 @echo off
 chcp 65001 >nul
-rem 先记下脚本目录：shift 会把 %0 也移走，之后再读 %~dp0 会变成参数路径。
+rem Capture the script directory first: shift also consumes %0, so reading %~dp0 later returns an argument path.
 set "SCRIPT_DIR=%~dp0"
 rem CBL - Contact-Based Locomotion (https://github.com/GameGeek-Saikel/contact-based-locomotion)
 rem SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 rem SPDX-License-Identifier: MIT
 rem
 rem @file cbl.bat
-rem @brief 仓库的单一开发者入口：配置 / 构建 / 测试 / 门禁 / 格式 / 源码模式 / 产物检查 / 动画自检 / 运行 Demo。
+rem @brief Single developer entry point: configure / build / test / gate / format / source patterns / artifacts / animation self-check / run demo.
 rem
-rem 这里只做分发：真正的构建逻辑在 build.bat / build-clang.bat，启动逻辑在 run-demo.bat。
-rem 门禁脚本要打印诊断汇总并决定退出码，把它们搬进本文件只会让两处都需要维护。
+rem This file only dispatches: build logic lives in build.bat and build-clang.bat, launch logic in run-demo.bat.
+rem Gate scripts print diagnostics and decide exit codes; moving them here would mean maintaining both copies.
 rem
-rem 用法：
+rem Usage:
 rem   Build\cbl.bat -Task all
 rem   Build\cbl.bat -Task anim
 rem   Build\cbl.bat -Task run -Mode physics -Headless --frames 600
 rem
 rem -Task    configure / build / test / all / gate / format / lint / artifacts / anim / clean / run
-rem -Preset  dev / debug / release（默认 dev；gate 用不到）
-rem -SshGit  首次配置走 SSH 拉取依赖（HTTPS 被重置时用）
-rem -Fix     format 任务原地格式化，而不是只检查
-rem -Mode    run 任务选择 Demo 模式：fused（默认，动画 Lab + CBL 内核）、animation、physics
+rem -Preset  dev / debug / release (default dev; unused by gate)
+rem -SshGit  download dependencies over SSH on the first configure (use when HTTPS is reset)
+rem -Fix     format task rewrites files in place instead of only checking them
+rem -Mode    demo mode for the run task: fused (default, animation Lab + CBL kernel), animation, physics
 
 setlocal EnableExtensions EnableDelayedExpansion
 
@@ -88,22 +88,24 @@ goto :parse
 :parsed
 
 if /i not "%TASK%"=="configure" if /i not "%TASK%"=="build" if /i not "%TASK%"=="test" if /i not "%TASK%"=="all" if /i not "%TASK%"=="gate" if /i not "%TASK%"=="format" if /i not "%TASK%"=="lint" if /i not "%TASK%"=="artifacts" if /i not "%TASK%"=="anim" if /i not "%TASK%"=="clean" if /i not "%TASK%"=="run" (
-    echo 未知的 Task：%TASK%
-    echo 可选：configure / build / test / all / gate / format / lint / artifacts / anim / clean / run
+    echo Unknown Task: %TASK%
+    echo Valid values: configure / build / test / all / gate / format / lint / artifacts / anim / clean / run
     exit /b 2
 )
 if /i not "%PRESET%"=="dev" if /i not "%PRESET%"=="debug" if /i not "%PRESET%"=="release" (
-    echo 未知的 Preset：%PRESET%
+    echo Unknown Preset: %PRESET%
+    echo Valid presets: dev, debug, release.
     exit /b 2
 )
 if /i not "%MODE%"=="fused" if /i not "%MODE%"=="animation" if /i not "%MODE%"=="physics" (
-    echo 未知的 Mode：%MODE%
+    echo Unknown Mode: %MODE%
+    echo Valid modes: fused, animation, physics.
     exit /b 2
 )
 
 pushd "%SCRIPT_DIR%.." >nul
 if errorlevel 1 (
-    echo 无法进入仓库根目录。
+    echo Cannot enter the repository root.
     exit /b 1
 )
 set "REPO=%CD%"
@@ -121,7 +123,7 @@ if /i "!TASK!"=="anim" goto :task_anim
 if /i "!TASK!"=="run" goto :task_run
 goto :fail
 
-rem ---- 配置 / 构建 / 测试 / 清理：交给 build.bat -------------------------
+rem ---- Configure / build / test / clean: delegated to build.bat ------------------
 :task_build
 set "BUILD_ACTION=All"
 if /i "!TASK!"=="configure" set "BUILD_ACTION=Configure"
@@ -135,13 +137,13 @@ call "%SCRIPT_DIR%build.bat" !BUILD_ARGS!
 if errorlevel 1 goto :fail
 goto :done
 
-rem ---- clang 门禁 --------------------------------------------------------
+rem ---- clang gate -----------------------------------------------------------
 :task_gate
 call "%SCRIPT_DIR%build-clang.bat" -Action All
 if errorlevel 1 goto :fail
 goto :done
 
-rem ---- 格式化门禁 --------------------------------------------------------
+rem ---- format gate ----------------------------------------------------------
 :task_format
 if "!FIX!"=="1" (
     call "%SCRIPT_DIR%format-check.bat" -Fix
@@ -151,25 +153,25 @@ if "!FIX!"=="1" (
 if errorlevel 1 goto :fail
 goto :done
 
-rem ---- 源码模式扫描（跨平台 PowerShell 脚本，CTest 的 SourcePatterns 也用它）--
+rem ---- Source pattern scan (cross-platform script, also used by the CTest SourcePatterns test) ----
 :task_lint
 call "%SCRIPT_DIR%lint-source-patterns.bat"
 if errorlevel 1 goto :fail
 goto :done
 
-rem ---- 产物检查：仓库里不允许出现构建产物或跟踪 Build/out ----------------
+rem ---- Artifact check: no build outputs or tracked Build/out files in the repository ----
 :task_artifacts
 set "TRACKED=%TEMP%\cbl-tracked-%RANDOM%-%RANDOM%.txt"
 set "OFFENDERS=%TEMP%\cbl-offenders-%RANDOM%-%RANDOM%.txt"
-git -c "safe.directory=%REPO%" ls-files > "!TRACKED!"
+git -c "safe.directory=%REPO:\=/%" ls-files > "!TRACKED!"
 if errorlevel 1 (
-    echo git ls-files 失败：%REPO% 不是可读的 git 仓库。
+    echo git ls-files failed: %REPO% is not a readable git repository.
     del "!TRACKED!" >nul 2>&1
     goto :fail
 )
 findstr /I /R /C:"\.exe$" /C:"\.dll$" /C:"\.lib$" /C:"\.obj$" /C:"\.o$" /C:"\.pdb$" /C:"\.ilk$" /C:"\.exp$" /C:"\.so$" /C:"\.dylib$" /C:"\.a$" /C:"\.ipdb$" /C:"\.iobj$" "!TRACKED!" > "!OFFENDERS!"
 if not errorlevel 1 (
-    echo 构建产物被提交进仓库（应只存在于 Build/out）：
+    echo Build artifacts are committed to the repository; they belong only in Build/out:
     type "!OFFENDERS!"
     del "!TRACKED!" >nul 2>&1
     del "!OFFENDERS!" >nul 2>&1
@@ -177,7 +179,7 @@ if not errorlevel 1 (
 )
 findstr /I /R /C:"^Build/out/" "!TRACKED!" > "!OFFENDERS!"
 if not errorlevel 1 (
-    echo Build/out 下有文件被跟踪：
+    echo Files under Build/out are tracked:
     type "!OFFENDERS!"
     del "!TRACKED!" >nul 2>&1
     del "!OFFENDERS!" >nul 2>&1
@@ -185,22 +187,22 @@ if not errorlevel 1 (
 )
 del "!TRACKED!" >nul 2>&1
 del "!OFFENDERS!" >nul 2>&1
-echo OK：仓库内没有构建产物。
+echo OK: no build artifacts in the repository.
 goto :done
 
-rem ---- 动画自检 ----------------------------------------------------------
+rem ---- Animation self-check --------------------------------------------------
 :task_anim
 call "%SCRIPT_DIR%run-demo.bat" -Check -NoPause
 if errorlevel 1 goto :fail
 goto :done
 
-rem ---- 构建并启动 Demo ---------------------------------------------------
+rem ---- Build and launch the demo ---------------------------------------------
 :task_run
 call "%SCRIPT_DIR%build.bat" -Action Build -Preset !PRESET! -NoPause
 if errorlevel 1 goto :fail
 set "EXE=%REPO%\Build\out\!PRESET!\Demo\CBLDemo.exe"
 if not exist "!EXE!" (
-    echo 找不到 !EXE!。检查该预设缓存里的 CBL_BUILD_DEMO 是否为 ON。
+    echo !EXE! not found. Check that CBL_BUILD_DEMO is ON in this preset's cache.
     goto :fail
 )
 set "RUN_ARGS=--mode !MODE!"
@@ -223,9 +225,9 @@ set "EXITCODE=0"
 
 :finish
 popd
-rem 双击启动（无参数）时停在结束处，避免报错信息随窗口一起消失。
+rem On double-click with no arguments, pause at the end so error messages do not vanish with the window.
 if "%NOPAUSE%"=="0" if "%PARAMCOUNT%"=="0" (
-    echo 按任意键关闭窗口...
+    echo Press any key to close this window...
     pause >nul
 )
 exit /b %EXITCODE%

@@ -29,7 +29,7 @@ namespace Cbl::Demo::Render
     {
         if (InAsset.Vertices.empty() || InAsset.Indices.empty())
         {
-            std::fprintf(stderr, "SkinnedModel: 资产没有可绘制的几何。\n");
+            std::fprintf(stderr, "SkinnedModel: asset has no drawable geometry.\n");
             return false;
         }
 

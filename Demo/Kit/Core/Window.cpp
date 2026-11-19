@@ -95,7 +95,7 @@ namespace Cbl::Demo::Core
     {
         if (!SDL_GL_MakeCurrent(Handle, Context))
         {
-            std::fprintf(stderr, "SDL_GL_MakeCurrent 失败: %s\n", SDL_GetError());
+            std::fprintf(stderr, "SDL_GL_MakeCurrent failed: %s\n", SDL_GetError());
             return;
         }
 
@@ -103,7 +103,7 @@ namespace Cbl::Demo::Core
         GlLoaded = gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress)) != 0;
         if (!GlLoaded)
         {
-            std::fprintf(stderr, "gladLoadGLLoader 失败，无法取得所需的 OpenGL 入口点。\n");
+            std::fprintf(stderr, "gladLoadGLLoader failed; required OpenGL entry points are unavailable.\n");
         }
 
         SDL_GL_SetSwapInterval(InConfig.VSync ? 1 : 0);
@@ -113,13 +113,13 @@ namespace Cbl::Demo::Core
     {
         if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMEPAD))
         {
-            std::fprintf(stderr, "SDL_Init 失败: %s\n", SDL_GetError());
+            std::fprintf(stderr, "SDL_Init failed: %s\n", SDL_GetError());
             return;
         }
 
         if (!CreateContextWithFallback(InConfig))
         {
-            std::fprintf(stderr, "无法创建 OpenGL core 上下文: %s\n", SDL_GetError());
+            std::fprintf(stderr, "Cannot create an OpenGL core context: %s\n", SDL_GetError());
             return;
         }
 

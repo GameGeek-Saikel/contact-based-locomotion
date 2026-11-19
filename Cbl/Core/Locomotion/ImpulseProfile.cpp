@@ -92,7 +92,7 @@ namespace Cbl::Kernel::Locomotion
             const double speedAlongIntent{(InVelocity.X * direction.X) + (InVelocity.Y * direction.Y) +
                                           (InVelocity.Z * direction.Z)};
             // 在 dt 内补齐速度差所需的加速度。旧实现漏了这次除法，返回的是速度差（量纲错误），
-            // 使包络恒被 v_target 钳到 v_target·dt 的量级——见 Docs/ImplementationNotes.md 的实现缺陷记录。
+            // 使包络恒被 v_target 钳到 v_target·dt 的量级——见 Docs/Reference/KernelArchitecture.md 的实现缺陷记录。
             const double targetAcceleration{(InProfile.VTargetMps - speedAlongIntent) / InDeltaSeconds};
             if (!(targetAcceleration > 0.0))
             {

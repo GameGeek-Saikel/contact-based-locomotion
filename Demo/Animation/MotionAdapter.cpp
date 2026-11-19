@@ -828,7 +828,7 @@ namespace Cbl::Demo::Animation
             if (std::isfinite(lowest))
             {
                 foot.SoleOffset = Anim::Vec3{0.0F, std::clamp(-lowest, -0.20F, 0.20F), 0.0F};
-                std::printf("动画运行时: 足 %s 鞋底偏移=%.4f m\n", foot.Name.c_str(), foot.SoleOffset.Y);
+                std::printf("animation runtime: foot %s sole offset=%.4f m\n", foot.Name.c_str(), foot.SoleOffset.Y);
             }
         }
 
@@ -837,7 +837,7 @@ namespace Cbl::Demo::Animation
             OutError = "没有可用的动画片段";
             return false;
         }
-        std::printf("动画运行时: 骨架 %zu 关节 / %zu 足，采样 %zu 个片段\n",
+        std::printf("animation runtime: skeleton %zu joints / %zu feet, sampled %zu clips\n",
                     skeleton.Joints.size(),
                     skeleton.Feet.size(),
                     OutAssets.Clips.size());

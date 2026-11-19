@@ -1,30 +1,35 @@
-# 斜坡接地
+# Grounding and slopes
 
-外部证据与实现参考。
+A capsule character does not stay on a slope or a stair by itself. Its spherical bottom turns horizontal
+contact into a vertical push, and the contact solver has no notion of the surface to stand on. CBL
+splits the problem between the displacement layer, which keeps the body on the support surface, and the
+animation layer, which keeps the visible feet and display root on it.
 
-## 症状
+## The grounding problem
 
-胶囊底部为球面。角色水平进入坡面时，碰撞求解沿接触法线推开代理，产生竖直分量。下一 tick 重力把代理拉回坡面，形成高度脉冲。脚盒参与阻挡时，脚盒与胶囊交替推高身体。
+Entering a slope horizontally, the contact solver pushes the proxy along the contact normal, which has a
+vertical component. Gravity pulls it back on the next tick, and the body height pulses.
 
-## 工业原语
+* **Slope.** The sphere tangent point sits `r·(1/cosθ − 1)` above the body midline (5.4 cm at 32°,
+  `r` = 0.11 m), and the remaining displacement projects onto the normal, so the horizontal component
+  loses `sin²θ` per tick. Measured: a 6–7 cm limit cycle at about 8 Hz, 2.3 m in 400 ticks on 32°
+  against 7.0 m on flat ground, 0% stance.
+* **Stairs.** The sphere touches `√(r² − (r − rise)²)` before the riser edge (0.275 m at rise 0.18 m),
+  and the normal steepens as it presses in. Past 45° the step-up test fails, so the body wedges on the
+  edge and slides sideways along the riser.
+
+## Industrial primitives
 
 ### Rapier snap-to-ground
 
-条件：
-
-1. 移动开始接触地面。
-2. 移动包含向下分量。
-3. 移动结束离地距离小于 snap 参数。
-
-满足时，角色在移动末尾传送到地面。用途：下楼梯、下坡贴地。
-
-来源：<https://rapier.rs/docs/user_guides/rust/character_controller_snap_to_ground>
+Rapier teleports the character to the ground at the end of a move when the move starts in contact with
+the ground, has a downward component, and ends within the snap parameter of the ground.
 
 ### Jolt CharacterVirtual
 
-`ExtendedUpdateSettings` 默认值：
+Defaults of `ExtendedUpdateSettings`:
 
-| 字段 | 默认值 |
+| Field | Default |
 |---|---|
 | `mStickToFloorStepDown` | (0, -0.5, 0) |
 | `mWalkStairsStepUp` | (0, 0.4, 0) |
@@ -32,1369 +37,244 @@
 | `mWalkStairsStepForwardTest` | 0.15 |
 | `mWalkStairsCosAngleForwardContact` | cos(75°) |
 
-来源：<https://jrouwe.github.io/JoltPhysicsDocs/5.5.0/struct_character_virtual_1_1_extended_update_settings.html>
-
 ### Unity Character Controller
 
-参数：
+`PreventGroundingWhenMovingTowardsNoGrounding` disables snapping when moving towards an edge,
+`HasMaxDownwardSlopeChangeAngle` and `MaxDownwardSlopeChangeAngle` bound the downhill snap angle, and
+`GetSlopeAngleTowardsDirection` scales speed up-slope and down-slope.
 
-| 参数 | 作用 |
+### Unreal walkable slope
+
+`Walkable Floor Angle` defaults to about 45°. A physics body can raise or lower it with Walkable Slope
+Override.
+
+## Embed then lift
+
+The pose-space solve takes one support plane per foot and moves the foot to it.
+
+| Symbol | Meaning |
 |---|---|
-| `PreventGroundingWhenMovingTowardsNoGrounding` | 走向边缘时关闭吸附 |
-| `HasMaxDownwardSlopeChangeAngle` | 下坡角度突变时关闭吸附 |
-| `MaxDownwardSlopeChangeAngle` | 下坡吸附角度上限 |
-| `GetSlopeAngleTowardsDirection` | 按上/下坡缩放速度 |
-
-来源：<https://docs.unity3d.com/Packages/com.unity.charactercontroller@1.3/manual/slope-management.html>
-
-### Unreal Walkable Slope
-
-`Walkable Floor Angle` 默认约 45°。物理体可用 Walkable Slope Override 增大或减小可行走角。
-
-来源：<https://dev.epicgames.com/documentation/en-us/unreal-engine/walkable-slope-in-unreal-engine>
-
-## 先埋后抬
-
-姿态空间解法：
-
-| 符号 | 含义 |
-|---|---|
-| `q_i, n_i` | 支撑平面点与单位法线 |
-| `f_i` | 脚参考点 |
-| `u` | 世界 up |
+| `q_i, n_i` | Support plane point and unit normal. |
+| `f_i` | Foot reference point. |
+| `u` | World up. |
 | `d_i` | `n_i · (f_i - q_i)` |
 | `c_i` | `n_i · u` |
 
-### 嵌入
-
-~~~
+```text
 h_embed = -min_i(d_i / max(c_i, eps)) - epsilon
 h_embed = clamp(h_embed, -maxEmbed, 0)
-~~~
+```
 
-### 抬升
-
-~~~
+```text
 l_i = max(0, -(d_i + h_embed * c_i))
 l_i = min(l_i, maxLift)
 p_i = f_i + h_embed * u + l_i * n_i
-~~~
+```
 
-两骨 IK 将脚送到 `p_i`。重算 `d_i'`；穿透时补抬，最多 2 次；悬空超限时释放该脚。
+A two-bone IK places each foot at `p_i`. The solve recomputes `d_i'`: it lifts again when the foot still
+penetrates, at most twice, and releases a foot whose float exceeds the limit. On two steps the foot
+embeds to the lowest plane, so the low foot lifts less and the high foot lifts more.
 
-### 高度分层
+## Support classification
 
-| 空间 | 写者 | 内容 |
-|---|---|---|
-| 身体空间 | Kernel | 代理高度、碰撞、接触 |
-| 姿态空间 | Animation | 根偏移、脚锁、IK |
-| 协同空间 | Coupling | 高度请求、根运动残差 |
+The containment layer classifies every hit before it blocks the body:
 
-### 边界
-
-| 场景 | 处理 |
+| Hit | Treatment |
 |---|---|
-| 平地 | `h_embed ≈ -epsilon`；`l_i ≈ epsilon` |
-| 上坡 | `c_i < 1`；按法线换算竖直偏移；脚掌旋转 |
-| 下坡 | 逐脚支撑面；腿长超限的脚释放 |
-| 两级台阶 | 逐脚平面；先埋到最低面；低脚少抬、高脚多抬 |
-| 台阶边缘 | 使用脚实际接触的平面 |
-| 陡坡 | 支撑分类过滤；摩擦锥决定滑落 |
-| 移动平台 | 锚点与平面按平台速度更新 |
-| 跳跃/落地 | 空中关闭重基；落地首帧 `h_embed = 0` |
-| 低 ceiling / 墙 | 根偏移后执行包含扫掠 |
+| `n · up ≥ WalkableCos` (default cos 45°) | Ground, not a blocker. |
+| Below `sole + step height`, with a walkable top slightly inside | Low obstacle the character can step over. |
+| Steep slope above 45°, wall, high ledge | Blocker. |
+| No hit | Airborne. |
 
-## 台阶补充
+The low-obstacle test needs a second downward probe. Testing only the hit height also passes a 50°
+slope, because a steep slope contacts as close to the sole as a step does (about 0.11 m).
 
-Foot Placement 以胶囊平面为基准。台阶场景使用：
+## Step handling
 
-1. 台阶下方放置简化碰撞平面。
-2. 台阶网格使用复杂 trace 通道。
-3. 每只脚从趾/跟分别向下 trace。
-4. 台阶边缘使用脚掌前后点分别判定。
+The containment sweep is a capsule, so a step is a sphere contact first and a floor second. CBL keeps
+the body snap and the step logic on separate paths:
 
-来源：<https://forums.unrealengine.com/t/footplacement-doesnt-work-well-on-stairs/2675526>
+* A single probe runs from the containment lower envelope upward `ProbeUp` and downward
+  `ProbeUp + ProbeDown`. The lower envelope moves to the hit surface in the same tick, with no low-pass
+  and no rate limit. The hit point is projected back to the probe center along the hit-plane normal;
+  without the projection, the sphere's foot point lands on the uphill side of a slope and the body sits
+  about 1 cm too high.
+* A drop deeper than one step (`±ProbeUp`) counts as airborne. Vertical velocity is kept and gravity
+  takes over; the airborne window covers only one tick of fall, so the landing frame aligns in the same
+  tick. A frame that hits a tread edge with a non-walkable normal stays grounded at constant height,
+  while a frame with no hit at all must start falling. The two cases cannot share one branch, or the
+  character floats past a ledge.
+* The kernel's step retry in `Slide` is disabled while ground follow is active
+  (`SlideConfig::MaxStepHeight = 0`). It lifts a full step blindly, and the two paths fight each other.
 
-## 本项目实现（2026-11）
+Parameters: `ProbeUp = Support.MaxStepHeight` (same value as the support table entry `StepMaxRaw`, from
+`LabMoveConfig::StepHeightMeters` = 0.30 m), `ProbeDown` 0.45 m, landing tolerance 3 cm, probe radius
+2 cm.
 
-Animation Lab 没有台阶专用片段，只在显示姿态上按“先埋后抬”做显示层接地：
+## Body ground follow
 
-| 项 | 实现 |
-|---|---|
-| 支撑探针 | 每脚 3 点（球/跟/脚底中点）；起点在脚底上方 0.24 m（一级台阶），向下 0.60 m；**不会**命中脚上方的更高踏面 |
-| 静止位移 | 三点里取**最大**：刚体踩在能踩到的最高支撑面上；趾尖悬出下一级时由脚跟那一面支撑 |
-| 接触状态 | 几何判据 + 迟滞（窗口 −0.04…+0.05 m；离地需 >0.25 m、>0.08 s 且模型空间不上升）；不读运行时足相位 |
-| 支撑平面 | 接触期间冻结；锚在**探针命中的支撑点**上，不取脚参考点（俯仰时参考点高 7–8 cm，锚错会浮空）；滑过踏步边缘时支撑高度不跟着掉 |
-| 显示根 | 取接触脚（含静止跨级）里**最低**的那只下沉，限幅 0.30 m；连续行走参与窗口 6 cm，同一层地面收紧到 1.5 cm；向下直接生效抵消胶囊跨级，向上 1.6 m/s |
-| 逐脚 IK | 整只脚送到支撑面 + 6 mm；抬/落共用 3 m/s 限速；IK 夹紧时补抬一次；胶囊跨级帧同帧抵消 |
-| 坡面 | **先**把脚掌转到支撑面朝向，**再**重测并判接触/重基：不先转，趾/跟在 32° 坡上会虚报 ±8 cm |
-| 坡脚/坡面接缝 | 三点法线不一致但跨度在一级台阶以内时，按“趾/跟两个支撑点的连线”定脚掌朝向；否则脚会按最高支撑点整脚抬起、坡面一侧悬空 |
-| 凸屋脊/踏步棱 | 三点法线不一致且高度差超过一级台阶（或连线过陡）时不转：刚体脚只能踩在脊线上 |
-| 摆动台阶 | 前方 0.22 m 有更高台阶时提前抬脚 +3 cm（用脚自己的支撑平面预测前方高度，坡面不会误触发）；不做水平踏面吸附 |
-| 瞬移 | 胶囊单 tick 位移 >0.5 m 视为传送：接触闩锁、冻结平面、抬脚量整层复位 |
-| 根/脚锁 | 不做支撑脚水平锁、不做踏面落脚规划、不做棱边脚掌俯仰 |
+The host backend `Cbl/Host/Backend/DemoHostCharacter` implements the snap in `DemoGroundFollowConfig`.
+It is off by default and on in the fused demo; `--no-ground-follow` restores the old path for A/B. The
+body is an exact piecewise terrain function: continuous on slopes, discrete on treads.
 
-这不是 authored 楼梯动画；台阶上仍可能滑步、落在踏步边缘，摆动脚也可能从立面穿过一两帧。
+The display root absorbs only discrete jumps: absorption limit one step (0.18 m), `MaxRootLower`
+0.30 m, release rate `max(1.6 m/s, horizontal speed × 0.70)`, release acceleration
+`max(20, rate × 20)` m/s². On stairs the root range is `[-0.180, +0.000]`, one full step in and out.
+On a slope it does nothing: the body already rises continuously, and visible height equals body height.
 
-冻结平面必须用**鞋底探针的世界支撑点**作锚，不能用 `FootContactPoint`。脚掌俯仰时
-参考中点会比鞋底高出 7–8 cm（平地 Walk 的落脚相就够触发）；把它当锚点会把平面冻在
-半空，随后 `frozenShift` 一直为正，整只脚被 IK 抬起来，表现为“一移动就浮空”。锚点
-只决定平面的位置，逐 tick 的抬脚量仍按当前三个探针点到平面的距离取最大。
+The fusion profile enables `RootFollowFeetOnSlopesOnly` and `RootReferenceLowestFoot`, so the root
+follows the lowest supporting foot rather than the highest probe point, which would hold the body where
+the downhill foot cannot reach and leave 6–8 cm of float on a slope. The frame that absorbs a step jump
+skips the lowest-foot reference (`rootJump`), or the two cancel and a sprint descent shows a 0.16 m
+visible step. `SlopeCrouchMeters` (0.12 m, target `-0.12 × tanθ`) covers the entry and the swing gap
+between feet.
 
-## 融合档的身体地面跟随（2026-11）
+Measured at 60 Hz. "Before" is `--no-ground-follow` walking 400 ticks; "after" is
+`--fused-terrain-probe` on the same terrain. "Visible" is `maxVis`, the body plus root change per tick.
 
-显示层接地只解决"脚摆在哪儿"；**身体高度**在融合档由内核的包含层扫掠决定，而包含层是胶囊，
-它底部的球面与坡面 / 踏步棱接触时会把身体推开。两个症状因此都在位移层：
-
-| 场景 | 机理 | 表现 |
-|---|---|---|
-| 坡面 | 球面切点比身体中线高 `r·(1/cosθ − 1)`（32° 时 5.4 cm）；剩余位移被投影到法线，水平分量每 tick 少 `sin²θ` | 6–7 cm、约 8 Hz 的高度极限环；32° 坡 400 tick 只走 2.3 m（平地 7.0 m）；支撑相 0% |
-| 台阶 | 球面在踢面棱前 `√(r² − (r − rise)²)`（rise 0.18 时 0.275 m）就接触，法线随挤入变陡；越过 45° 后抬步判据不成立 | 身体被挤在棱上，沿踢面横向滑走（300 tick 原地不动、z 漂 0.6 m） |
-
-修法是工业界的两条原语（Rapier `snap_to_ground`、Jolt `CharacterVirtual::StickToFloor`、UE
-`AdjustFloorHeight`），实现在宿主后端 `Cbl/Host/Backend/DemoHostCharacter`
-（`DemoGroundFollowConfig`），默认关闭、融合 Demo 打开（`--no-ground-follow` 可 A/B）：
-
-1. **可站立面与低障碍不进包含层阻挡**。法线 `n·up ≥ WalkableCos`（默认 cos45°）的命中按地面处理；
-   命中点低于 `脚底 + 台阶高` 且往里一点有可站立顶面的，按"能跨过去的低障碍"处理。陡坡（>45°）、
-   墙与高台照旧阻挡——低障碍判据必须做第二段向下探测，只看命中点高度会把 50° 坡也放过
-   （陡坡的接触点同样贴近脚底，约 0.11 m）。
-
-2. **身体逐 tick 精确吸附**：从包含组下包络向上 `ProbeUp`、向下 `ProbeUp + ProbeDown` 探一次
-   支撑面，把下包络**同帧**放到该面上——不低通、不限速。落差超出一级台阶（`±ProbeUp`）算**离地**，
-   竖直速度保留、交给重力；离地窗口只覆盖"一 tick 的下落量"，落地那一帧同帧对齐。
-
-   命中点按命中平面的法线**投影回探针中心**：不投影时球面垂足落在坡的上坡侧，坡上身体系统性
-   高 1 cm 量级。过渡期（探到踏面棱、法线不可站立）按"保持接地、高度不动"处理——但**什么都没
-   探到**（走出台沿）必须真的开始下落，两者不能混成同一个分支（否则角色浮在台沿外）。
-
-| 分工 | 数据 | 谁负责 |
-|---|---|---|
-| 身体 | 地形的精确分段函数：坡面连续、踏面离散 | 内核 + 宿主吸附 |
-| 可见姿态 | 连续曲线：跨级跳变同帧吸进显示根，按限速释放 | 动画层 `UpdateGrounding` |
-| 脚 | 各自落在自己的支撑面上 | 逐脚两骨 IK |
-
-**身体的低通是错的。** 滞后在上坡等于让胶囊沉进坡面：包含层把自己的可站立面判成"陡坡"，
-抬步判据又按**下沉后的**脚底量障碍高度，下一个踢面变成墙。旧实现按"落差 ≤ 4 cm 直接贴、
-否则 120 ms 低通"分档，4 cm 是按**走路**标定的；冲刺 32° 坡每 tick 坡升 5.7 cm，每 tick 都走进
-低通分支，身体一路沉 0.25 m 后被包含层弹回——5.5 m/s 直行时实测 0.16 m 的上下抖动。低通时限
-要按"最快速度 × 最陡坡"标定才有意义（45°、5.5 m/s 时 9.2 cm/tick），那已经不是低通而是瞬移。
-
-地面跟随接管竖直之后，内核 `Slide` 的"抬满台阶高再重试"被关掉（`SlideConfig::MaxStepHeight = 0`）：
-它会盲抬一整级，0.45 m 的障碍够不着也照样抬（身体被抬到半空再摔回来，实测单 tick 竖向瞬移
-0.19 m），0.18 m 的台阶又多抬 0.12 m 再落回。两条路径同时开就会互相打架。
-
-实测（60 Hz；"修复前" = `--no-ground-follow` 直行 400 tick，"修复后" = `--fused-terrain-probe`
-按同一段地形直行；"可见"是 `maxVis` = 身体 + 显示根的单 tick 变化）：
-
-| 地形 | 修复前 | 修复后（走路 1.07 m/s） | 修复后（冲刺 5.5 m/s） |
+| Terrain | Before | After, walk 1.07 m/s | After, sprint 5.5 m/s |
 |---|---|---|---|
-| 平地 | 6.99 m | 5.20 m（300 tick 期望 5.35）；可见 0.1 mm | 可见 0.1 mm |
-| 12° 坡 | 6.68 m = 96% 平地 | 身体 3.9 mm/tick（理想 3.8），可见 11.9 mm | 身体 19.8 mm（理想 19.5），可见 19.8 mm |
-| 22° 坡 | 4.20 m = 60%，高度抖动 | 7.3 mm（理想 7.2），可见 16.2 mm | 34.9 mm（理想 37.0），可见 34.9 mm |
-| 32° 坡 | 2.32 m = 33%，单 tick 6–7 cm 极限环 | 11.7 mm（理想 11.1），可见 21.6 mm | **54.0 mm（理想 57.3），可见 54.0 mm**（修复前这一档就是 0.16 m 的抖动） |
-| 0.18 m 楼梯（6 级） | 卡在踢面棱前 | 爬到 1.08 m；可见 **26.7 mm**（身体一整级 180 mm） | 可见 65.3 mm |
-| 楼梯下行 | 一级 0.18 m 单 tick 落定 | 可见 26.7 mm | 可见 65.9 mm |
-| 0.20 m 高台台阶 | 停在第 3 级 | 上到 1.20 m | — |
-| 0.45 m 障碍（冲刺） | 内核盲抬 0.30 m 后摔回 | 挡在 13.40 m（面 − 半径），竖向阶跃 0.1 mm | — |
-| 坡上 Idle（32°） | 不接地，身体被推开 | 高度 = 坡面 +1 mm、水平不漂、全程接地 | — |
-| 50° 对照坡 / 墙 | 停在坡脚 / 墙面 − 半径 | 不变 | 不变 |
+| Flat | 6.99 m | 5.20 m (300 ticks expect 5.35); visible 0.1 mm | Visible 0.1 mm |
+| 12° | 6.68 m = 96% of flat | Body 3.9 mm/tick (ideal 3.8), visible 11.9 mm | Body 19.8 mm (ideal 19.5), visible 19.8 mm |
+| 22° | 4.20 m = 60%, height oscillation | 7.3 mm (ideal 7.2), visible 16.2 mm | 34.9 mm (ideal 37.0), visible 34.9 mm |
+| 32° | 2.32 m = 33%, 6–7 cm limit cycle | 11.7 mm (ideal 11.1), visible 21.6 mm | 54.0 mm (ideal 57.3), visible 54.0 mm |
+| 0.18 m stairs up | Stuck before the riser | 1.08 m; visible 26.7 mm for a 180 mm body step | Visible 65.3 mm |
+| Stairs down | One step settles in a single tick | Visible 26.7 mm | Visible 65.9 mm |
+| 0.45 m obstacle, sprint | Kernel lifts 0.30 m blindly, then drops back | Blocked at 13.40 m (face minus radius), vertical step 0.1 mm | — |
 
-坡面那一行的"可见 = 身体"是**正确**的：坡面本身就是连续的，身体逐 tick 沿坡抬升，显示根不需要
-再做任何吸收。台阶那两行才是显示根的工作（根 `[-0.180, +0.000]`，一级整进整出）。冲刺上楼梯
-时一级只隔 3–4 个 tick（竖向 2.8 m/s），可见阶跃的物理下界就是 0.047 m/tick，实测 0.065——不能
-再压，压就要靠"根吸收 + 放不完"变成上限处的整级跳动。
+## Per-foot probes
 
-参数口径：`ProbeUp = Support.MaxStepHeight`（与支撑表 `StepMaxRaw` 同值，取
-`LabMoveConfig::StepHeightMeters` = 0.30 m）、`ProbeDown` 0.45 m、落地容差 3 cm、
-探针半径 2 cm、摆动脚台阶净空前视 0.30 m。显示根：吸收上限 = 一级台阶、释放速率
-`max(1.6 m/s, 水平速度 × 0.70)`、释放加速度 `max(20, 速率 × 20)` m/s²。
+The animation layer measures the ground under each foot with three support probes (ball, heel, sole
+midpoint) plus two lateral probes. Each probe starts 0.24 m above the sole and casts 0.60 m down, so it
+cannot hit a higher tread above the foot. `FootDefinition::SoleHalfWidth` (0.05 m) places the lateral
+probes level with the midpoint, which gives a gradient across the foot as well as along it.
 
-同一段 300 tick 直行（`--auto-walk --spawn 4,0`，第 300 帧）：
-
-| 修复前（`--no-ground-follow`） | 修复后 |
+| Item | Implementation |
 |---|---|
-| ![before](Assets/ground-follow-stairs-before.png) | ![after](Assets/ground-follow-stairs-after.png) |
+| Vertical target | The maximum of the probe set. The body stands on the highest reachable support, so a toe overhanging the next step is still supported by the heel plane. |
+| Contact state | Geometric test plus hysteresis (window −0.04…+0.05 m; release needs >0.25 m, >0.08 s, and no model-space rise). Runtime foot phase is not read. A capsule move above 0.5 m in one tick counts as a teleport and resets latches, frozen planes, and lift by one full step. |
+| Support plane | Frozen while in contact and anchored at the **world support point a probe hit**, not at the foot reference point. With the foot pitched, the reference midpoint sits 7–8 cm above the sole, so anchoring there freezes the plane in mid-air and the IK raises the whole foot. |
+| Display root | Rebase uses the lowest contacting foot (including a resting cross-step foot), clamped to 0.30 m. The continuous-walk window is 6 cm and tightens to 1.5 cm on one ground level. Downward rebase is immediate; upward release is 1.6 m/s. |
+| Per-foot IK | The whole foot goes to support surface + 6 mm. Lift and lower share a 3 m/s limit; a clamped target gets one extra lift; a capsule cross-step cancels in the same tick. |
+| Slope | The foot rotates to the support orientation **first**, then the layer remeasures and reclassifies contact and rebase; without that order, toe and heel report ±8 cm error on a 32° slope. Seam frames whose normals disagree within one step take their orientation from the toe and heel support points; beyond one step the foot stays rigid on the ridge. |
+| Swing step | When a higher step is within 0.22 m ahead, the foot lifts 3 cm early, predicted from its own support plane so a slope does not trigger it. There is no horizontal tread snapping. |
+| Support memory | Each foot keeps the last measured support plane for 0.20 s and 0.50 m, and a failed frame reads it for placement, soft attach, the safety net, and orientation. Three measurement tiers gate what counts as a valid frame: `HasSurface` (any point, diagnostics only), `HasContactPoint` (toe or heel midpoint, `RestShift` valid), and `HasRest` (center hit or all contact points). A half-set hit, such as the center line on a ridge seam, uses memory instead of the ±0.24 m step of the three-point maximum. |
+| Swing baseline | The swing foot is measured against the terrain under itself, not the body: `lift_baseline = (support under the foot − ground under the body) − display root offset`. It is 0 on flat ground and removes the terrain drop on slopes and ridges. |
+| Knee pole and lift | When the leg is nearly straight and the lift is above 0.15 m, the degenerate IK pole uses the hip-to-knee offset solved on the previous tick (`GroundingFootState::KneePoleModel`); otherwise the knee solution flips sides and the calf jumps 0.56 m in one frame. The lift is bounded by hip height minus 5 cm, and `LiftAccelerationMps2` = 200 m/s² clips only reversals above 3.3 m/s per tick. |
 
-左边停在第一级踢面棱上（身体 0.28 m，低于踏面）；右边正常走到第 4 级踏面（0.72 m）。
+## Slope and stair behavior
 
-坡面上（32°）脚掌贴坡面、身体沿坡抬升：
-
-![slope](Assets/ground-follow-slope.png)
-
-"可见高度" = 身体 + 显示根偏移，即玩家真正看到的角色高度：表里所有"一跳一跳 / 先陷进去再弹
-出来"都以它为判据（`--fused-terrain-probe` 的 `maxVis`）。逐 tick 数值用
-`CBL_FUSED_TRACE=1` 打开探针的 `FUSED_TRACE` 输出。显示根的吸收规则见
-[Architecture/Animation.md](../Architecture/Animation.md) 的"显示层接地"。
-
-### 脚的真实贴地：度量
-
-上一轮把**身体**（胶囊）的高度修对了，但**脚**是另一条链路（显示层逐脚 IK），当时没有门禁
-能证明脚真的踩在地上。融合档地形探针现在每个坡面打印：
-
-| 读数 | 定义 | 玩家看到的 |
+| Aspect | Slope | Stair |
 |---|---|---|
-| `soleGap` / `solePen` | **鞋底中心向下打一条射线**到真实网格面的竖直间隙（正 = 悬空，负 = 插进地面），只统计支撑相 | "脚踩在空处" |
-| `footStep` / `jumps` | 支撑相脚**世界位置**的单 tick 竖直位移，及其超过 2 cm 的帧数 | "一脚一跳" |
-| `gapOk` / `stepOk` | 上面的门限判定（测试门禁用，按实测值锁死） | — |
-| `pass=strafe` | 角色朝等高线、按住 D **横着**上/下坡（站距跨坡向） | "左右横移时踩不下去" |
+| Body path | Continuous, exact per tick. | Discrete, one step at a time. |
+| Display root | No absorption; visible height equals body height. | Absorbs the step jump, then releases it. |
+| Foot orientation | Pitched to the support surface, limited to 20 rad/s and 0.80 rad (46°). | Flat on the tread; no pitch at the nosing. |
+| Traction | Normal and tangential decomposition. | Step edge treated as a low obstacle, not a contact impulse. |
 
-前 24 个 tick 只走路、不采样：入口处角色是被直接放到坡面上的，头几帧脚掌俯仰与根重基
-都还在收敛，算进"贴地质量"没有意义。
+On slopes the contact model is a per-contact impulse solve: normal load is distributed per contact
+point, the tangential target includes the current gravity component `g·dt·sinθ`, and the friction cone
+caps the request. The body constraint is `v ← v − min(0, v·n)·n`, shared by up-slope, down-slope, and
+flat ground. The tangential servo treats the target speed as speed **along** the slope, adds gravity
+feed-forward `a_ff = g·t_z`, caps the request at `0.98·μ_s·ΣN_k` before distribution, transfers the
+share of non-driving contacts to the driving foot (capped at 4×), and damps lateral velocity within
+0.50 rad (about 29°) of `t` (`MaxLateralDampingRadians`). The target keeps the horizontal part equal to
+the wish direction:
 
-### 已实施：以最低腿部点为参考（2026-11 第 4–5 轮）
+```text
+t_h = wish_h
+t_up = −(wish_h·n_h)/n_up
+```
 
-身体高度的参考点从"三点取 max"改成**最低的腿部模型点**（鞋底中点，`RootReferenceLowestFoot`，
-融合档开、动画子集保持旧口径）：
+At 32° the margin is small: normal load `m·g·cos32°` = 665 N, kinetic cone `μ_k·ΣN` = 479 N, climb
+requirement `m·g·sin32°` = 416 N, surplus 63 N (0.79 m/s²). A horizontal request wastes its normal
+component: 479 N horizontal leaves only `479·cos32°` = 406 N in the tangent plane, 10 N short of the
+requirement. Load transfer restores the cone to `0.98·599 N / 80 kg` = 7.33 m/s², leaving 2.13 m/s² for
+the speed residual after the 5.20 m/s² feed-forward. Walking on 32° therefore keeps a 9% traction margin
+(39 N = 0.49 m/s²); 12° and 22° keep 69%; turning and diagonal input still leave 10–23°.
 
-* 三点 max 是"最高的那只脚 / 最高的那个点"的要求。拿它当身体参考，身体会停在**下坡脚够不着**
-  的高度上——坡上实测 6–8 cm 的悬空就是这么来的。
-* 新的参考量是所有支撑脚里**鞋底中点位移的最小值**（= 最低的那只脚）。
-* 跨级吸收的那一 tick 跳过这条（`rootJump`），否则会把同帧吸收抵掉（实测冲刺下楼可见阶跃 0.16 m）。
-* 与**坡面静态微蹲**（`SlopeCrouchMeters` = 半站距 × tanθ）互补：逐脚参考只在下坡脚进入接触后
-  生效，静态项覆盖坡面入口与摆动相之间那几厘米。
+## Known limits
 
-**度量修正（重要）**：单点落位之后，三点口径的 `stanceFloat` 不再是悬空量（它是"最高那个点"
-的要求与鞋底中点位移之差）。现在坡面用例的门禁改用**鞋底中心到网格的射线** `soleGap`，
-并且只在"脚真的在坡上"的 tick 采样（`InSampleFromX = SlopeStartX + 0.3`，入口那 1.7 m 是平地）。
+* On a 32° slope, sideways strafe still penetrates 8.3 cm (`FUSED_TERRAIN slope name=slope32
+  pass=strafe`). Straddling a steep slope needs foot **roll**, which the collinear sole probes cannot
+  express. The fix is the box corners with per-point IK; an extra probe raised a 22° measurement to 0.073.
+* `walk_stop` shows about 406 m/s² of display joint acceleration on the start frame while the runtime
+  pose on that frame is 20. The residual and planted feet are correct (`clr=-0.004/-0.015`, `gflag=3`),
+  so this belongs to start-up timing; `--brake-foot-probe` counts it as `BRAKEFOOT_KNOWN start_spike`.
+* The `walkDiag` probe starts from a positive-ramp anchor (yaw = +X) and walks straight uphill, not 45°
+  diagonally. The diagonal anchor was never connected to anchor selection, so the defect only reproduces
+  in recordings.
+* No horizontal support-foot lock, no footstep planning, and no edge pitch. The clips are authored for
+  flat ground, so feet can still slide on stairs, land on a nosing, or pass through a riser for a frame
+  or two. A 0.43–0.55 m drop from a slope side edge is free fall (correct physics); making it look right
+  needs fall and landing clips.
+* Uphill potential energy still comes from the kinematic snap, not the drive. Fixing it needs the drive
+  target scaled by `1/cosθ` along the tangent plane, with a larger leg power and friction budget — a
+  controller and budget calibration, not a grounding patch. Per-contact `J_k` and moments use host-side
+  allocation with a linear cone, not a per-point LCP, and load transfer is host policy rather than
+  automatic kernel `LoadShare` behavior.
+* Sprint uphill is a transient: the uphill sprint gate only requires 0.55·`flat·cosθ`, and the 300-tick
+  walk case covers steady state. On a 32° sprint, 35–40 of 110 ticks have no contact point.
+  `EarlySlopeContact` (anchoring a swing foot's XZ on first slope contact) applies only with `Sprint`
+  active on a slope, because a walkable tread normal would pin the step change on stairs.
+* Sprint stairs cover a step in 3–4 ticks (2.8 m/s vertical), so the visible step has a 0.047 m per tick
+  physical bound; the measured 0.065 m is already close to it.
 
-实测（融合档，60 Hz，只统计坡上帧）：
+## Design decisions
 
-| 场景 | `soleGap` | 穿透 | 单 tick 位移 | 残差>4 cm 帧 |
-|---|---|---|---|---|
-| 12° 走 / 横移 | 23 / **6** mm | 18 / 0 | 24 / **4** mm | 0 / 0% |
-| 22° 走 / 横移 | 20 / 22 mm | 38 / 49 | 30 / 55 mm | 1 / 12% |
-| 32° 走 / 冲刺 / 横移 | 33 / 51 / **18** mm | 0 / 0 / 0 | 56 / 72 / 22 mm | 10 / 8 / 0% |
-| 楼梯 | 近层 87 mm | 0 | 23 mm | — |
+* **The body has no low-pass.** Lag on an uphill slope means the capsule sinks into it: the containment
+  layer then classifies its own walkable surface as steep, and the step test measures obstacle height
+  against the sunken sole, so the next riser becomes a wall. A 4 cm "snap below, 120 ms low-pass above"
+  split was calibrated for walking; sprinting a 32° slope rises 5.7 cm per tick and entered the low-pass
+  every tick, sinking 0.25 m before the containment layer pushed back (0.16 m oscillation at 5.5 m/s).
+* **Foot placement is measured after alignment.** A four-corner set measured before alignment lifts the
+  foot by `halfLength·tanθ` (10 cm at 32°) because the front corners sit higher than the rear ones. The
+  corners serve cross-layer decisions only; the three-point set stays the measurement.
+* **Pitch comes from the three points, roll from the support normal.** The three sole probes are
+  collinear, so a plane fit is noise (4525 frames × 2 feet, `valid=0`), and a joint placement solve
+  degenerates to the same answer. A plane fit needs a non-collinear fourth probe, a rig and asset
+  change. A 60 ms normal low-pass was also rejected: it raised the 32° walking sole gap from 33 to 36 mm
+  and frames above 4 cm from 10% to 14%.
+* **Flat ground keeps its 40 ms low-pass.** Direct placement raised the root joint to 400 m/s² against a
+  350 limit, and the stop probe to 0.218 m of joint motion per tick, because the three-point maximum is
+  only C0 continuous where the contact point switches. The slope crouch likewise uses a fixed 0.12 m
+  half-stance: the measured foot spacing pressed the root to −0.21 m on 32°, penetrated the sole by
+  13.5 cm, and left `contact=0`.
 
-**第 16 轮：一个度量被证伪**。给支撑相间隙加了分位数（p50/p90），想区分`中段贴地 / 首末帧滚动`。
-读数看似支持持续悬空（32deg 走 p50=71 mm），但和鞋底中心的射线（33 mm）差 4 cm，说明分位数用的
-那个量本身是错的：它把`鞋底参考点的位移`套到趾/跟点上，而 IK 只动踝、趾/跟随踝转动，位移根本不同。
-该度量（`SoleGapMin` / `gapP50` / `gapP90`）已删除，不留误导性数字。目前唯一可信的贴地量是鞋底中心
-向下的射线（`soleGap`），它在蹬离帧偏高（脚跟抬起属正常步态）。要做真正逐点分布，得先把三个鞋底点
-的**姿态后世界位置**输出到调试层（现在只输出中心点）。
+## Figures
 
-**第 15 轮：给脚加了侧向探针，联合求解成立**。三个探针（球部 / 跟部 / 中点）共线，张不出平面；
-`FootDefinition::SoleHalfWidth`（默认 0.05 m）在鞋底中点两侧各加一个侧向探针（与中点同高，
-只量地形），于是两个方向的梯度都能量到：
+The same 300-tick straight run (`--auto-walk --spawn 4,0`, frame 300):
 
-* 沿坡走：`gS ~ 0`（侧向轴沿等高线，本来就该是 0）；
-* 横移：`gS = 0.622`，对应 `tan 32deg = 0.625` —— 侧倾是量出来的，不是假设的。
+![Before ground follow](../Assets/ground-follow-stairs-before.png)
+![After ground follow](../Assets/ground-follow-stairs-after.png)
 
-姿态改为用两个梯度直接构造法线 `n = normalize(up - gradF*forward - gradS*side)`（权重 0.5、
-限速 20 rad/s 不变）。在平面坡上它恒等于原来的支撑法线（读数不变 = 自洽性验证）；
-在屋脊 / 凹角上它是两面的平均 —— 这才是真正的 2 自由度（俯仰 + 侧倾）求解。
+Left: the body stops on the first riser edge (0.28 m, below the tread). Right: it walks onto the
+fourth tread (0.72 m). On a 32° slope, the sole stays on the surface and the body rises with it:
 
-**第 15 轮：落脚求解器的结论**：按要求做了"姿态 + 落位联合求解"，做完后发现它在**这套骨架上退化**——
-三个探针点（球部 / 跟部 / 脚底中点）在脚掌上是**共线**的，三点张不成平面，
-`cross(q1-q0, q2-q0)` 长度趋零、拟合法线全是噪声（实测 4525 帧 x 2 脚，`valid=0` 无一例外，
-三点支撑高差只有 0.03–0.09 m）。
+![Slope follow](../Assets/ground-follow-slope.png)
 
-所以"联合求解"在这套 rig 上的正确形式就是：**俯仰**由三点高度沿前后方向的最小二乘给出
-（`PointFitPitch`），**侧倾**由支撑法线给出。两者合起来已经是 2 自由度分解，再包一层模块只会
-得到同一个解。代码已按此收敛（退化块删除）。要真正做平面拟合，得先给脚加**不共线的第四个探针**
-（内/外侧），那是 rig / 资产层的改动。
+## Tests
 
-**第 14 轮两个否掉的方向**：
-
-* 落位每 tick 上限 3 cm → 1.5 cm：读数**完全不变**（单 tick 位移不是由这个上限决定的）。
-* 坡面微蹲的半跨距改用**实测两脚间距**（步幅大就蹲更深）：32° 上根压到 -0.21 m、鞋底穿透
-  13.5 cm、支撑相 196/300、`contact=0` —— 明显更差，已回退。固定的 0.12 m 半跨距是对的。
-
-**第 12 轮：落脚求解的最小形式**（`PointFitPitch`，默认开，**只在坡面**）：法线只回答"这一面
-是斜的"，回答不了"脚要转多少才同时贴住三个探针点"。用三个点的支撑高度做最小二乘俯仰
-`Δθ = Σ(hᵢ·dᵢ)/Σ(dᵢ²)`（hᵢ = 该点还要抬多少、dᵢ = 点在脚掌前后方向上的有符号距离），
-权重 0.5、上限 0.35 rad。平面地形残差为 0，只有曲率处（屋脊 / 凹角）起作用。
-只解**俯仰**（侧倾由法线对齐负责）。两个替代表现更差、已回退：三面法线角平分（第 9 轮）、
-"三点拟合面"整体替换法线（第 13 轮：12° 走回到 23 mm/24 mm/2 跳变）、以及俯仰+侧倾的
-两参数最小二乘（第 13 轮：12° 走 40 mm、32° 横移 39 mm）。
-实测：12° 走 鞋底间隙 23 → **19 mm**、单 tick 24 → **15 mm**、跳变帧 2 → **0**；
-12° 横移 6 mm / 4 mm 保持；32° 横移 18 → 19 mm。代价：22° 横移 11 → 24 mm（`bad` 12% → 20%）。
-**必须在坡面门控内**：开到平地会让方向 / 急停 / 转向三个探针 + 动画子集的台阶用例失败。
-
-**第 10 轮**：加了一把"抖动"的尺子——支撑相脚**竖直速度换向**的次数（`oscill`）。实测：
-12° 走 6 次 / 12° 横移 0 次 / 22° 走 3 次 / 22° 横移 1 次 / 32° 走 3 次 / 32° 横移 0 次
-（每次运行 5 s、约 250–290 个支撑相 tick）。**上下反复的抖动已经消失**，剩下的是单向残余间隙
-（6–33 mm；32° 冲刺 43–67 mm）。另外试了"三个探针点支撑高度的最小二乘拟合面"做脚掌姿态，
-读数无变化（三点常在同一三角面上），已回退。
-
-**第 9 轮**：`soleGap` 的射线只统计"打到的是这只脚自己那一层"的帧（楼梯前沿之外射线会落到
-下一级，差 0.18 m，那不是悬空）。另外试了"屋脊处用三面法线的角平分"当脚掌姿态 → 32° 走的
-`soleGap` 仍是 33 mm、`bad` 仍是 10%，已回退。
-
-**被否掉的一条**（第 8 轮）：把"用于脚掌姿态的法线"做 60 ms 低通（想让脚"滚"过屋脊而不是
-"翻"过去）。32° 走的鞋底间隙 33 → 36 mm、残差>4 cm 帧 10% → 14%：屋脊上法线本来就该**快速**
-跟上（脚是在绕顶点滚），低通只是让它错得更久。已回退。
-
-第 7 轮补的两条（都只作用于"地形法线快速变化"的那几帧）：
-
-* 俯仰限速 8 → **20 rad/s**、俯仰夹紧 0.65 → **0.80 rad**（46°）。它们是**安全上限**，不是
-  每个 tick 都会用到的量：稳态在坡上脚掌是平的，只有屋脊 / 坡脚那一两帧才需要快速跟上。
-  32° 走的鞋底间隙 43 → 33 mm，32° 横移 → 18 mm。
-
-**第 6 轮的两个关键修正**（这一轮才把坡面悬空压到 1–4 cm）：
-
-1. **坡面上单脚落位用"鞋底中心 + 短窗口"**（`FootPlacement`）：目标在地形连续时连续，
-   不需要低通。平地 / 踏面仍用三点取 max（平地上的脚掌滚动已调好，单点会把落脚/蹬离钉住，
-   实测方向 / 急停 / 侧移 / 转身四个探针超限）。
-2. **摆动相就把脚掌转到地形法线**（`SwingAlignWeight` 0.35 → 1.0）。这是浮空的**真正病根**：
-   之前脚以"只转了 35%"的姿态落地，趾尖插进坡面，max 判据只能把整只脚抬起 4–7 cm 来避免
-   穿模——落地后的 8 个 tick 里脚就悬在半空。脚在空中转好，落地时已经是平的，max 判据自然
-   不再抬脚。俯仰限速同时放到 8 rad/s（只用于地形法线突变，如屋脊）。
-
-### 早期：单点落位 + 坡面静态微蹲（2026-11 第 3 轮）
-
-三处改动，都已进入默认路径，四个读数驱动：
-
-1. **竖直目标改成"鞋底中心 + 短窗口"**（`FootGroundingConfig::FootPlacement`）。窗口
-   上 6 cm、下 25 cm：向上的余量故意小，脚上方的更高踏面不会被当成脚下的地面；向下的
-   余量覆盖"脚已经悬在坡面上方"的那几厘米。单点目标在地形连续时**连续**，因此可以
-   **直接到位**，不需要 40 ms 低通（浮空的来源）也不需要 3 m/s 限速（跳变的来源）。
-2. **坡面静态微蹲**：`rootTarget ← min(rootTarget, -0.12 × tanθ)`，只依赖支撑法线、
-   与脚的闩锁无关（避免"根 ↔ 脚"反馈）。作用是让靠后的腿**够得着**坡面——否则逐脚 IK
-   会被腿长夹紧（headroom 把抬脚量缩到近 0），脚必然悬空。
-3. **脚掌俯仰限速** 6 rad/s（`MaxAlignRateRadPerSec`）：脚绕踝转到 32° 时鞋底前端要挪
-   10 cm，权重一步到位（实测 0.13 → 1.00 一帧）就是可见的"脚突然翻下去"。
-
-实测（60 Hz，融合档；`stanceFloat` = 三点里**最贴地那一点**的间隙，`soleGap` = 鞋底中心射线，
-蹬离帧本来就高，不作为门禁）：
-
-| 场景 | `stanceFloat` | `soleGap`（参考） | `footStep` | 穿透 | 本轮起点 |
-|---|---|---|---|---|---|
-| 12° 纵向 | 20 mm | 61 mm | 31 mm | 20 mm | 28 / 95 |
-| 22° 纵向 | 28 mm | 66 mm | 31 mm | 37 mm | 28 / 95 |
-| 32° 纵向 | 28 mm | 66 mm | **59 mm** | 25 mm | 28 / 95 |
-| 12° 横移 | **0 mm** | 28 mm | **16 mm** | 0 | 0 / 43 |
-| 22° 横移 | **0 mm** | 38 mm | 55 mm | 49 mm | 0 / 43 |
-| 32° 横移 | **0 mm** | 46 mm | 43 mm | 0 | 0 / 43 |
-| 楼梯 | 48 mm（自评） | 77 mm（近层） | 23 mm | 0 | — |
-
-四处补充（都是读数逼出来的）：
-
-* **深埋立即退出接触**：坡上摆动脚的 authored 弧会一路插进坡面（实测 +0.10 m），接触闩锁原本
-  还要保持 5 帧，这几帧它被当成支撑脚、被落位按在地面上拖着走（"站着的脚在坡上滑"）。
-  现在埋进超过 `EmbedTolerance` 当帧退接触。
-* **落位单 tick 上限 3 cm**（`max(rateStep, 0.03)`）：补抬安全网在趾/跟刚插进坡面时会把目标
-  一步抬高，实测出现 89 mm/tick（5.3 m/s）的单帧弹跳。
-* **门禁换尺度**：悬空用 `stanceFloat`（三点最小值），不用鞋底中心射线——蹬离时鞋底中心
-  离地 6–8 cm 是正常步态，射线会把它算成"浮空"（之前报的 6–12 cm 有一半是这个）。
-* **落位每 tick 上限 3 cm**（`FootPlacementStepMeters`）：补抬安全网触发、或支撑面在棱上换层时
-  目标会一步跳 8–9 cm（实测 0.095 m/tick = 5.7 m/s）。32° 纵向因此从 95 mm 降到 59 mm。
-* **俯仰限速 4 rad/s**：脚掌转到坡面时鞋底前端要挪 10 cm；6 rad/s 在 32° 上仍是 0.049 m/tick
-  的单帧位移，4 rad/s 把 12° 横移压到 16 mm、0 个跳变帧。
-* **摆动脚落地前主动放下**（`PlacementApproachMeters`，6 cm）。实测两版阈值（"-0.2 m/s 下降中"
-  与"不在抬起"）都不改变读数——最差的悬空帧不在落地。规则保留（它是对的），但**不是**残余的
-  来源。
-* **平地不能开"直接给到位"**（`FootPlacementFlat`，默认关）。平地的目标仍是三点口径
-  （`RestShift` = 三个连续探针位移的 max），把它从低通换成直接到位后：方向探针 `displayAccel`
-  = 400 m/s²（门限 350）、急停探针的关节单 tick 位移涨到 0.218 m。原因：三点 max 在接触点
-  切换处只有 C0 连续，直接跟会把这个拐点变成加速度尖峰。平地继续走 40 ms 低通。
-* **坡面采样只看"脚已经在坡上"的帧**（`InSampleFromX = SlopeStartX + 0.3`）：坡面用例的入口
-  有 1.7 m 是平地，那里的脚部读数属于平地口径。
-
-**残余（下一轮的入口）**：纵向 2–2.8 cm 的悬空集中在一帧（12° 在 tick 73、22/32° 同帧），
-22°/32° 有 4–10% 的支撑相帧残差 >4 cm，22° 横移有 49 mm 的穿透帧。平地不能开单点落位
-（方向 / 急停 / 侧移 / 转身四个探针的加速度门限会超限：平地上的脚掌滚动已经调好），
-所以平地与坡面之间还留着一档口径差。下一步：把"平地口径"也换成"单点 + 连续目标"，
-但要用脚掌滚动的**支撑点**（不是鞋底中心）做目标，让平地的落脚/蹬离不被钉住。
-
-### 脚部软吸附与身体高度需求（2026-11 第 6 轮）
-
-上一轮把**身体**的贴地修对了，代价是脚：胶囊的地面跟随是"身体中心下方支撑面"的精确分段
-函数，而**脚**比身体早十几个 tick 就知道下一级在哪儿。结果是下楼梯时前脚整段摆动都悬在
-下一级踏面上方一级台阶、腿长不够（逐脚 IK 夹紧），等身体中心越过踏面边缘才整帧掉一级、脚
-再被拽到地面——玩家看到的就是"脚先浮空、然后被吸到地面"。
-
-这一轮把**时序**交给脚，两层改动都在 `Animation/FootGrounding`（引擎无关、宿主只给探针）：
-
-| 机制 | 配置 | 作用 |
-|---|---|---|
-| 脚部软吸附 | `SoftAttachMeters` 0.12 | 摆动脚离自己的支撑面 ≤ 0.12 m 时，落位目标乘上 smoothstep 权重（0→1）：脚在落地前就**逐帧下探**，不是接触窗口（4 cm）边上的一脚硬拽。穿透仍立即修正，抬起相不吸附 |
-| 蹬离冷却 | `SoftAttachDelaySeconds` 0.08 | 离地后头几十毫秒脚在模型空间几乎不动，只看速度会把正在蹬离的脚按回地面（实测 0.09 m） |
-| 身体高度需求 | `BodyDemandMeters` 0.30 / `RootFootDemandRateMps` 1.2 | 逐脚 IK 之后**仍然悬空**的那一截（残差），按"落位窗口"加权后变成显示根的目标偏移（绝对目标，脚真的落地就自动回 0）。下楼梯因此是**身体跟着脚下探**，而不是等身体中心越过踏面边缘 |
-| 硬跳变兜底 | `rateStep + |根位移|` | 跨级帧不再"把抬脚量直接给到目标"（旧实现单帧 0.136 → 0.311，脚的世界高度一帧走完一级 0.18 m）；只允许它精确补掉**显示根**本帧搬走的量（那是姿态空间的换算，脚在世界里没动） |
-
-分工：**脚决定身体该多低**（下探），身体决定脚该落在哪（先埋后抬）。只有"往下一侧"有需求：
-上楼梯时前脚先踩到更高一级由逐脚 IK 屈膝吸收即可，身体上抬继续走胶囊的地面跟随（它的时机
-是对的——正好是身体中心越过踏面边缘那一帧）。
-
-身体需求的三个门控（缺一个就会被别的情形带偏，都是实测出来的）：
-
-| 门控 | 挡掉的情形 |
+| Case | Assertion |
 |---|---|
-| 残差在 `(0.02, BodyDemandMeters)` 之内 | 摆动脚在台沿外探到 0.4–0.6 m 下的地面：残差本身超窗，不算"下一级"（不挡会让身体一路沉到 -0.30 限幅） |
-| 支撑面比**胶囊脚底平面**低 5 cm 以上 | 上楼梯时前脚悬在更高一级：残差同样为正，但那是"脚高了"，归逐脚 IK 屈膝 |
-| 脚在**前进方向前方** 5 cm 以上 | 蹬离脚在身后、下一级在它下面：楼梯两个方向都有这个时刻，身体要跟的是**要踩上去**的那只脚 |
-| 权重 ≥ 0.35 | 边角帧的小权重：P 控制对固定目标是收敛的，一帧 2% 也会把根走到底 |
-
-动画子集（`--mode animation`）不启用这两层：它的身体高度来自中心射线 + `StickToGround`，
-根本来就在追脚，再叠一层脚部需求会与它抢权威（实测楼梯单帧可见高度 6.1 cm vs 门限 6.0、
-边缘转身多穿模 8 mm）。A/B：`--no-foot-body-follow`。
-
-同一段 420 tick 楼梯直行（融合档，60 Hz）：
-
-| 读数 | 改前 | 改后 |
-|---|---|---|
-| 支撑相鞋底世界悬空 `soleGap` | **0.214 m** | **0.104 m** |
-| 支撑相脚单帧竖直位移 `footStep` | 0.022 m | 0.031 m（→ 门限 0.04） |
-| 可见高度单帧 `maxVis` | 0.0267 m | 0.0267 m |
-| 世界脚位单帧（含摆动相）`liftStep` | 0.18 m（跨级帧整级瞬移） | **0.060 m，0 个 >0.10 帧** |
-| 下楼显示根范围 | `[-0.007, +0.180]` | `[-0.110, +0.177]`（根提前下探） |
-| 下楼可见高度单帧 | 0.0267 m | 0.0267 m |
-
-坡面读数不变（脚部需求只在"两脚不在同一层"且非连续坡面时生效：坡上身体本来就逐 tick
-精确贴地，跟着脚走会把已经调好的曲线拽出每步一次的上下）。
-
-## 验收现状（2026-11 第 19 轮）
-
-所有可测场景的门禁与实测（接触点口径）：
-
-| 地形 | 档位 | 竖直单帧 | 跳变帧 | 穿透 | 落地间隙 |
-|---|---|---|---|---|---|
-| 坡 12°/22°/32° | 上坡 / 下坡 / 冲刺 / 横移右 / 横移左 / 贴边 | 3–22 mm | 0–1 | 0 | 5–36 mm |
-| 楼梯 | 上 / 下 / 冲刺 / 横跨 / 静止 | ≤ 16 mm | 0 | 4 mm | 0–40 mm |
-| 全场网格 143 点 | +X 直行 | 无新缺陷 | 0 | ≤ 13 mm | — |
-
-可见运行（22° 侧向横移，真实按键输入）的日志：
-
-```
-foot_stance_gap_m: samples=3 p50=0.00 p90=0.00 max=0.000
-foot_touch_gap_m: samples=1 max=0.000 (lowest contact point)
-foot_world_step: max=0.004 jumps=0
-```
-
-`format` / `lint` / `ctest 63/63` 全绿；`FUSED_TERRAIN_PROBE OK`、`TERRAIN_PROBE OK failures=0`。
-
-> 上一轮把结论写成"我能构造的地形都已覆盖"，但 `cross` 档的锚点接错了：它其实从坡面中段
-> 按住 W 沿等高线走下了坡的侧沿，既没到屋脊、也没测横移。`strafeR` 又只跑 200 tick，恰好
-> 停在屋脊脚下。**用户报的"侧对坡按 A/D 跨过 +12°/−12° 屋脊"当时根本没有被覆盖**，见下一节。
-
-## 屋脊横穿：脚被埋进坡面 + 单帧硬吸附（2026-11 第 20 轮）
-
-复现（本轮修好的 `cross` 档）：从坡底外的平地起步、角色朝等高线、只按 D（或 A），走过坡底
-（0° → +12°）与屋脊（+12° → −12°）。旧实现两个症状都能稳定复现：
-
-| 缺陷 | 机理（按代码路径） | 症状 |
-|---|---|---|
-| 脚埋进坡面 | 落位探针从 `FootSolePoint`（趾/跟骨中点 + **世界竖直**偏移）出发，且探针在**显示根写入之后**做 | 32° 下坡坡面上鞋底中心比网格低 **6.8 cm**；三点残差（按可见鞋底量）报 0 mm，没有任何通道去修 |
-| 单帧硬吸附 | 摆动脚下降被三条门限通道各写一次：`approaching` 门（离地 ≤ 6 cm 整量给到位）、接触窗口（残差 ≥ ‑4 cm 整量）、软吸附（按权重给一部分） | 屋脊上摆动脚先按权重只下 1.7 cm，下一 tick 跨进门限一步给到 5.8 cm——**单帧 4.8 cm**，伴随 2–6 cm 的悬空 |
-| 坡度算两遍 | `PointFitPitch` 用两点的**竖直探针高度差**构造法线 | 横移时坡向正好落在两点连线上，脚掌比坡面多转半个坡角（12° 坡应用 18°）：上坡侧边缘插地、下坡侧边缘悬空 |
-| 根偏移未回灌 | 逐脚目标按"根写入之前"的需求算，`nextRoot` 只进了三点残差、没进落位 / 安全网 | 32° 坡的 0.075 m 静态微蹲让每个点凭空多出 7.5 cm 的"穿透"，安全网每 tick 把整只脚抬起 7.5 cm（支撑相稳定悬空 3.8 cm） |
-| 配置没接上 | `RootFollowFeetOnSlopesOnly` / `RootReferenceLowestFoot` 在融合档从未被赋值 | 坡上静态微蹲与"追最低脚"从未生效；根按"最高那个点的要求"追，坡上伸出去的那只脚超出 6 cm 参与窗口后一直浮在半空 |
-
-修法（都在 `Animation/FootGrounding`，门禁在 `--fused-terrain-probe`）：
-
-1. **几何真值只有一套**：落位探针、IK 度量点、悬空量、安全网与调试输出全部读**可见鞋底**
-   （`FootSoleMid`，随踝旋转）；`FootSolePoint` 只作为两骨 IK 的驱动点。
-2. **落位量在显示根写入之前测**（`FootMeasure::PlacementNeed`），消费时统一减掉根偏移；
-   安全网的门限也卡在根写入之前的穿透量上。
-3. **摆动脚下降只由一条连续律负责**：目标 = 离地量 × 软落位权重，权重取"下落进度"与"落位
-   窗口接近度"的较大者，接地时等于 1。`approaching` 门与接触窗口的"整量接管"删除；
-   没有软落位的子集（动画子集）保留旧的接触窗口通道。
-4. **曲率修正改成残差形式**（相对当前支撑平面），平面地形上恒为 0。
-5. **融合档显式打开** `RootFollowFeetOnSlopesOnly` / `RootReferenceLowestFoot`，并让
-   `MaxFootLift` / `MaxFootLower` 覆盖显示根的全行程。
-
-修前能稳定复现的三个量（都在 trace 里逐帧读过）：
-
-| 读数 | 修前 | 修后 |
-|---|---|---|
-| 屋脊上摆动脚的世界鞋底单帧竖直位移 | **4.8 cm**（4.8 cm 那一帧就是门限接管） | 1.7 cm（且发生在出生后的收敛帧） |
-| 32° 下坡支撑相鞋底中心到网格的穿透 | **6.8 cm** | 5 mm |
-| 32° 坡支撑相悬空（安全网每帧抬整脚所致） | **3.8 cm**（稳定悬空，不是单帧） | ≤ 8 mm |
-
-修后的 `--fused-terrain-probe`（60 Hz；`stanceFloat` = 支撑相净空，`soleGap` = 鞋底中心到网格的
-竖直间隙，`solePen` = 穿透，`footStep` = 支撑脚单帧三维位移，`stepAll` = **任意相位**脚位单帧位移，
-`jumps`/`stepJumps` = 超过 2 cm / 4 cm 的帧数）：
-
-| 档位 | 悬空 | 穿透 | 支撑脚单帧 | 跳变帧 | 任意相位脚位单帧 | >4 cm 帧 |
-|---|---|---|---|---|---|---|
-| 12° 上坡 | 7 mm | 0 | 7 mm | 0 | 31 mm | 0 |
-| 12° 下坡 | 14 mm | 5 mm | 16 mm | 0 | 77 mm（摆动相正常速度） | 134 |
-| 12° 横移（D） | 0 | 0 | 7 mm | 0 | **25 mm** | **0** |
-| 12° 屋脊横穿（700 tick） | 8 mm | 1 mm | 10 mm | 0 | **31 mm** | **0** |
-| 22° 屋脊横穿 | 8 mm | 1 mm | 10 mm | 0 | 39 mm | 0 |
-| 32° 屋脊横穿 | 8 mm | 1 mm | 8 mm | 0 | 74 mm（摆动相） | 35 |
-| 32° 下坡 | 14 mm | 5 mm | 19 mm | 0 | 76 mm（摆动相） | 155 |
-| 楼梯上 / 下 / 冲刺 / 横跨 | 既有门禁全绿（读数不变） | | | | | |
-
-"任意相位 >4 cm 帧"在**横移 / 屋脊横穿**上是 0，在纵向走/下坡上仍有 130–155 帧——那些是
-摆动脚自身的速度（1.07 m/s 走路时摆动脚 3–4 m/s = 5–7 cm/tick），不是吸附；旧口径的横移/屋脊
-是 4 / 14 帧，正好是门限接管那几帧。新增单测 `FootGrounding.RidgeCrossingKeepsFeetOnTheSurface`
-（32° 屋脊横穿：任何相位不许埋入、支撑相残差 ≤ 3 cm、脚位与可见高度单帧 ≤ 2.5 cm）。
-
-踩过 / 否掉的：
-
-* "摆动前视抬脚"**没有实现**：`SwingMaxLift` 只有上限，前视 0.22–0.40 m 都试过并回退
-  （短的先插进立面、长的把整段摆动折着膝盖）。
-* 只把落位探针换成可见鞋底（不换 IK 度量点与安全网）实测更差：坡上正对上坡的穿透
-  0.022 → 0.069——三处必须一起换，这一轮已一起换。
-* **残余（已知、不阻塞套件）**：`walk_stop` 起步那一帧的**显示姿态**关节加速度约 406 m/s²
-  （同一帧运行时姿态 20），逐脚残差与种植脚都正常（`clr=-0.004/-0.015`、`gflag=3`）。
-  `--brake-foot-probe` 单独计数并打印 `BRAKEFOOT_KNOWN start_spike`；修它属于"起步过渡与
-  接地的时序"，不是落位/悬空的形状。
-* 软落位权重只按离地间隙给（不看下落进度）会把摆动前段的脚按下去（run_stop lift 0 →
-  −0.122、显示姿态 307 m/s²），所以权重仍然是两者的较大者。
-
-
-## 第 20 轮跟进：用户录像的两处"先悬空、后落下"（2026-11）
-
-用户提供了**真实按键**的录像 `anim-lab-recording-20261116-050852.csv`（4 892 tick，course 场景）。
-逐帧回放 + 与该坡面理论高度比对后，画面上"悬空后落下"的是两件**不同**的事：
-
-| 事件 | 录像里的证据 | 性质 |
-|---|---|---|
-| 22° 坡屋脊横穿（按 A 上坡再继续 A 下坡） | t2230–2260、t3950–3990 的 `pos_y` 与坡面高度差 < 0.7 mm，**身体**没有浮空；但摆动脚相对自己脚下的地面高出 **12–18 cm**，持续约 0.5 s | 脚的**高度参考系**是身体而不是脚下地形 + 所选片段的摆腿弧偏高偏慢 |
-| 坡体侧面走落 | t3516–3536：`pos_y` 1.168 → 0.604，单 tick 加速下落 2.6 → 4.8 cm（重力），z 由 5.59 走到 5.27 | 从 22° 坡的**侧沿**（z=5.6 与 12° 坡之间的竖直面）走了下去，0.43–0.55 m 自由落体；demo 没有下落/落地片段，所以是"走路动作在空中继续 + 落地" |
-
-第一件事的修法（本轮）：摆动脚的竖直基线**改用地形参考**——
-
-```
-lift_baseline = (脚下方支撑面 − 身体脚下地面) − 显示根偏移      // 只向下，0 表示不动作
-target_lift   = lerp(lift_baseline, 完整落位, SoftAttach)        // 落地最后几厘米仍由权重接管
-```
-
-平地该项恒为 0（完全不起作用）；坡 / 屋脊上把"地形落差"从脚的悬空量里扣掉；Jog 的高摆腿弧
-原样保留（它相对地形仍是同一条弧）。A/B（`--fused-terrain-probe`，新增 `swingExcess` 列 =
-摆动脚比"作者高度（相对身体脚下地面）"额外高出的量，平地为 0）：
-
-| 档位 | 关 | 开 |
-|---|---|---|
-| 12° 屋脊横穿 | 36 mm | **11 mm** |
-| 22° 屋脊横穿 | 74 mm | **29 mm** |
-| 22° 上坡 | 68 mm | **42 mm** |
-| 12° 上坡 | 37 mm | **26 mm** |
-| 支撑相读数（悬空/穿透/单帧） | 不变（全绿） | 不变（全绿） |
-
-剩下的残量：
-
-* 纵向走 / 冲刺的摆腿弧本身高达 20–30 cm，落位探针的向下窗口只有 0.25 m，够不到更高的摆腿，
-  `swingExcess` 因此按步态波动（冲刺 100+ mm）。**摆动脚净空上限**（真正的 foot placement）
-  还没有做，`SwingMaxLift` 只是上限、没有通道消费它。
-* 录像里第一段横穿的 `swingFloat` 12.2 cm 在修后仍是 12.3 cm：那一帧脚的**作者高度**（相对
-  身体脚下地面）就是 12.3 cm——`Walk_Bwd_R` 以约 0.5× 播放时摆腿弧本来就高而慢。也就是说
-  那一帧的"悬空"是**片段本身**的弧线，不是接地层；而录像的 summary 同时报 `bwd_forward=1621`
-  帧（带前进输入却选到 Bwd 片段），这是查询/选择层的问题，需要单独一轮。
-* 台阶 / 侧沿的 0.43–0.55 m 落差仍是自由落体（物理正确），要好看需要下落/落地片段或落脚规划。
-
-## 身体支撑冲量（2026-11 第 21 轮）
-
-用户问的是"接地是不是实时算冲量、坡上法向/切向是不是和平地不一致"。答案分两层，这一轮把**身体**
-那一层也换成了冲量口径：
-
-| 层 | 谁算 | 口径 |
-|---|---|---|
-| 逐脚接触（脚底探针） | 内核 `Contacts::Budget` / `Solve` | 每 tick、每接触点：`N_k = (m·g/C)·cosθ_k`、`J_n = N_k·dt + m·max(0,−v_n)`、切向目标含本步重力切向 `g·dt·sinθ`、锥被主动冲量按容量占比吃掉 |
-| 逐探针驱动 | Demo `LabKernel` | 每 tick 按 `N_k/ΣN_k` 分配请求力，`μ_s/μ_k/ρ` 判粘着/打滑，`F_body = max(0, T_k − ρ·N_k)` |
-| **身体支撑（本轮）** | 宿主地面跟随 | 旧口径**清 `v_z`**；新口径沿**支撑面法线**吸收 `m·max(0,−v_n)`，冲量写进 `DemoGroundState::SupportImpulseNewtonSeconds` |
-
-为什么不能只做"纯投影"（实测）：把水平速度投到支撑面上会把法向分量**丢掉**，而主机的驱动/摩擦预算
-里没有"抬升功"这一项——平地 5.20 m 的同一段输入，纯投影后 32° 上坡只剩 **2.96 m（57%）**、22° 只剩
-4.24 m。地面跟随的竖直吸附本质上在替驱动补势能。所以分成两档：
-
-* **下坡 / 平地**：沿法线吸收，切向动量完整保留，落地入射动量进账本。
-* **上坡**：仍走旧的 `v_z = 0`（抬升势能由运动学吸附提供），行程与旧口径逐 tick 一致。
-  判据是支撑面法线在**运动方向**上的水平分量：`(n_x·v_x + n_y·v_y)/|v_h| < −0.05` 判为上坡。
-
-A/B（`--vertical-snap` 退回旧口径；`--fused-terrain-probe`，60 Hz）：
-
-| 档位 | 旧口径（只清 v_z） | 冲量口径 |
-|---|---|---|
-| 12° 下坡（300 tick） | 5.234 m | 5.247 m |
-| 22° 下坡 | 5.167 m | **5.375 m** |
-| 32° 下坡 | 5.173 m | **5.960 m（+15.2%）** |
-| 12/22/32° 上坡 | 5.191 / 5.219 / 5.229 m | 5.219 / 5.252 / 5.220 m（±0.5%，走旧路径） |
-| 12/22/32° 屋脊横穿 | 6.71 / 6.73 / 6.73 m | 7.03 / 8.29 / 8.68 m（下坡段不再被拖住） |
-| 平地 | 5.199 m | 5.199 m（逐位不变） |
-
-建筑学上还剩两件事没做（都写在 `DemoGroundFollowConfig` 的注释里）：
-
-1. **上坡的势能**仍由运动学吸附补：真正的物理做法是把驱动目标乘 `1/cosθ` 并沿切平面施加，
-   同时抬高腿部功率/摩擦预算——那是控制器与预算的联合标定，不是接地层的补丁。
-2. 台阶跨级仍靠"低障碍判定 + 上抬下包络"（`IsSteppableLowObstacle`），不是台阶棱的接触冲量。
-
-## 上坡为什么还不能走冲量口径（2026-11 第 22 轮，实测边界）
-
-把上坡也切成"沿法线吸收 + 沿切平面驱动"试过，结论是**它卡在摩擦预算上，不是接地层的参数问题**。
-把 32° 上坡逐帧的力打印出来（`FUSED_TRACE` 的 `req/prop/adh/slip` 列）：
-
-| 量 | 实测 | 含义 |
-|---|---|---|
-| 法向载荷 `ΣN_k` | `m·g·cos32° = 665 N` | 预算按 `N_k = (mg/C)·cosθ_k` 分配 |
-| 切向容量 `μ_k·ΣN` | **479 N**（μ_s 0.90、μ_k 0.72·μ_s） | 打滑后按动摩擦给 |
-| 爬坡需要 | `m·g·sin32° = 416 N` | 纯势能项，与速度无关 |
-| 富余 | **63 N（0.79 m/s²）** | 32° 在沥青/结构地面上已经接近 `tanθ ≤ μ_k` 的极限 |
-
-而且**水平意图的冲量会浪费法向分量**：479 N 的水平冲量只有 `479·cos32° = 406 N` 落在切平面内，
-比需要的 416 N 还少 10 N——所以逐帧看是"请求 10.4 m/s²、实际 5.99 m/s²、slip 0.42、位置卡在
-x≈6.4 不动"。改成切平面意图 + 重力前馈（`a_ff = −g·n_z·(n·û)`）后 32° 也只有 2.85 m / 平地 5.20 m，
-22° 4.52 m：因为请求电流始终顶在 `rate` 上限，一超过静摩擦锥就整体掉进动摩擦，富余被 slip 吃掉。
-
-要在上坡真正走冲量口径，需要**控制器 + 预算**三件一起改，缺一不可：
-
-1. **请求力按静摩擦锥封顶**（`F_req ≤ μ_s·ΣN_k`），而不是让伺服顶着 `rate` 冲进动摩擦分支；
-2. **坡度重力前馈**（`a_ff = −g·n_z·(n·û)`），让速度伺服只处理残差；
-3. **意图沿切平面**，水平冲量的法向分量不再白送给支撑约束。
-
-改完后 **验收口径也要同步**：同一条"沿坡步幅速度"的水平进度是 `flat·cosθ`（32° 时 4.41 m），
-旧门禁的"≥ 平地 90%"是拿竖直吸附白送势能时的数标定的。这一轮只把下坡/平地切到冲量口径
-（`fd0ff6d`）；上坡在下一轮（第 23 轮）补齐，见下节。
-
-## 上坡切平面驱动（2026-11 第 23 轮）
-
-第 22 轮列出的三件事都进了实现，**上坡与下坡现在走同一条法向 / 切向分解**（规范 §9.4.1）：
-
-| 项 | 实现 |
-|---|---|
-| 身体约束 | `v ← v − min(0, v·n)·n`；上坡 / 下坡 / 平地同一条；**删掉 maintain-speed 归一化**（它等于支撑面做切向功） |
-| 切向伺服 | 上坡 / 下坡把目标速度解释为**沿坡速率**，方向取水平意图在切平面上的投影 `t` |
-| 重力前馈 | `a_ff = g·t_z`，**不乘推进蓄力**；只在有几何接触时施加 |
-| 静摩擦锥 | 分配前按 `0.98·μ_s·ΣN_k/m` 封顶，逐点再按转移后的 `μ_s·N_k` 封顶；不再让请求顶到 rate 冲进动摩擦 |
-| 载荷转移 | 预算按所有接触点均分体重，摆动脚/包含层胶囊会分走 `N_k`；只有支撑脚发力时，把未发力接触的份额按 `N_k` 比例转给支撑脚（封顶 4 倍） |
-| 换步间隙 | authored Support 与几何接触错开时，推进关闭，但重力前馈仍施加（`SlopeFeedForwardOnly`）；否则 32° 每步都"上一步、滑回来" |
-| 抬升功 | 地面跟随把身体抬上坡 / 台阶的 `m·g·Δh` 记进 `SupportLiftWorkJoules` |
-| 播放率 | 坡上 `PlaybackSpeedMps = 实际水平速度`（不跟 `GaitSpeed`）；身体被摩擦锥/前馈压慢时动画同步变慢，腿不再按 1.07 的 authored 步频在 0.85 的身体进度上滑 |
-| 表面速度 | 坡上 `walkContact` 关闭：不把 foot-model 的横向脚速混进地面速度。否则 8 向片段的横向分量会被当成"地面在动"，32° 实测把身体推出 0.5–0.9 m/s 的横向速度 |
-
-**载荷转移是这轮的关键**。32° 单支撑时，预算里两只脚（一只擦地）或脚 + 包含层胶囊会把体重均分：
-支撑脚只有 `m·g·cos32°/2 = 332 N`，静摩擦锥 `0.9·332 = 299 N`，而爬坡需要 `m·g·sin32° = 416 N`——
-逐帧看就是"请求 3.73 m/s²、实际 3.73、位置不动"。把未发力接触的份额转给支撑脚后，锥面回到
-`0.98·599 N / 80 kg = 7.33 m/s²`，减掉前馈 5.20 还剩 2.13 m/s² 可用于速度残差。
-
-A/B（`--fused-terrain-probe`，60 Hz；"旧" = 第 22 轮末的纯投影 + 旧竖直清速；"新" = 本轮）：
-
-| 档 | 旧 12° / 22° / 32° | 新 12° / 22° / 32° | 期望 `flat·cosθ`（12/22/32） |
-|---|---|---|---|
-| walk（300 tick） | 5.048 / 4.235 / 2.957 | **5.204 / 4.774 / 4.198** | 5.085 / 4.820 / 4.409 |
-| walkDown（300 tick） | 5.236 / 5.331 / 6.014 | 5.235 / 5.310 / **5.993** | 5.085 / 4.820 / 4.409（重力加速，上限 1.30·flat） |
-| sprint（110 tick） | 6.289 / 4.197 / 3.473 | **6.555 / 4.743 / 3.880** | 7.177 / 6.803 / 6.222（瞬态，见下） |
-
-walk 在 12° 已到 102%、22° 99%、32° 95%。32° 的 5% 残差来自换步间隙只给前馈、没有伺服推进，
-以及 `tan32° = 0.625` 已接近沥青 `μ_k = 0.72` 的摩擦极限。
-
-**动画不再"滑"在播放率上**：改前 32° walk 的 `PlaybackSpeedMps` 取 `GaitSpeed = 1.07`，
-最终播放率 1.15×，腿按平地步频走、身体水平进度只有 0.84，支撑脚被向前拖。改后坡上
-`PlaybackSpeedMps` 取**实际水平速度**（32° 坡上稳态 0.71、300 tick 全程含入口 0.83），最终播放率 0.76×，动画随发力变慢；
-`PlaybackAlign` 仍是 1.15（authored 模型脚速的修正），但基频已经落到身体上。残留的
-`FootWorldSlipMps` 尖峰（均值 0.11、峰值 0.86 m/s）集中在 toe-off，与平地同量级；
-支撑脚整脚三维位移 `footStep = 5 mm/tick`（0.3 m/s），不是整脚滑移。
-
-**冲刺是瞬态，不能拿 `flat·cosθ` 当门禁**：110 tick 只有 1.83 s，32° 上净加速度
-`μ_s·g·cosθ − g·sinθ ≈ 2.3 m/s²`，到 5.5 m/s 需要约 2.4 s；到不了巡航不是缺陷。探针的上坡冲刺门禁
-因此只要求"确实在爬"（`0.55·flat·cosθ`）；稳态由 300 tick 的 walk 覆盖。
-
-**验收口径同步**（规范 S20–S22，`Test/Demo/GroundFollowTest.cpp`）：
-
-* `SupportImpulseSeparatesNormalAndTangentOnUphill`：32° / 沿坡 1.07 m/s 驱动，水平进度 = `v·cosθ`；
-  单步切向损失 = `g·sinθ·dt`、无法向归一化增益；抬升功 = `m·g·Δh`。
-* `--fused-terrain-probe` 的 slope 档：走路 `≥ 0.90·flat·cosθ`，下坡 `≤ 1.30·flat`，
-  上坡 `≤ 1.20·flat·cosθ`（防滑步/能量注入）。
-* 台阶档保持原门禁：单 tick 抬升 ≤ 一级、上/下行接地；`GroundFollowClimbsSteps` 断言 `W_lift = m·g·ΣΔh`，下行段没有整级抬升功。
-
-**已知边界**：逐接触 `J_k` / 力矩仍是宿主分配 + 线性锥，没做逐点 LCP；冲刺稳态、台阶棱的接触冲量
-与脚掌俯仰仍是后续项。斜坡上的 "载荷转移" 目前是宿主层策略（规范 §9.4.1 第 9 条），不是内核
-`LoadShare` 的自动行为。
-
-## 脚滑（2026-11 第 9 轮）
-
-症状：脚在"支撑相"里仍以 1.4–2.8 m/s 在世界里移动，玩家看到的是"脚在滑 / 被拽"。
-
-**指标本身先错了**：旧指标只量**竖直**位移，横向滑移完全看不见（竖直 8 mm、三维 24 mm）。
-现在两侧都用统一口径——**三维位移**，并且要求**相邻两帧都是支撑相**（落地那一帧脚本就在快速下落，
-算进来会把落脚速度当成滑移，实测差 4 倍）。
-
-**根因**：接触闩锁写成了
-
-```cpp
-if (resting) { Contact = true; }
-else if (Contact) { ...释放条件... }
-```
-
-几何判据每帧成立时，`else if` 分支根本不执行——**任何**释放条件（包括世界滑移）都不会生效。
-实测 12° 坡侧向横移 70/167 帧判成支撑却以 2.7 m/s 移动，改了四处代码输出一模一样，就是这个原因。
-
-**修法**：
-
-* 世界滑移判据 `ContactSlipMps`（0.30 m/s）在闩锁**之后强制释放**；
-* 释放后加 `ContactRelatchCooldown`（0.12 s）冷却，避免每帧重新闩上；
-* 滑移速度带传送保护（单帧位移 > 0.30 m 视为换片段/重建，不计速度）。
-
-| 场景 | 三维单帧位移 | >2 cm 帧数 | 改后位移 / 帧数 |
-|---|---|---|---|
-| 12° 坡直行 | 0.039 | 20 | **0.011 / 0** |
-| 22° 坡直行 | 0.055 | 19 | **0.009 / 0** |
-| 32° 坡直行 | 0.087 | 16 | **0.019 / 0** |
-| 12° 坡侧向横移 | 0.024 | 19 | **0.021 / 2** |
-| 22° 坡侧向横移 | 0.031 | 44 | **0.026 / 13** |
-| 32° 坡侧向横移 | 0.043 | 39 | **0.028 / 18** |
-
-副作用（正面）：楼梯鞋底穿透 **2.3 cm → 0.8 cm**——滑移帧不再被当成支撑相按在踏面上。
-
-### 下坡同向脚的竖直跳变（2026-11 第 10 轮）
-
-症状：侧对斜坡横移、**下坡方向那只脚**竖直方向一跳（实测 4.1 cm）。
-
-逐帧看是"先扎进去、再被拉出来"：
-
-```
-soleY 0.135 -> 0.074 -> 0.115 -> 0.135      （三帧恢复，lift -0.031 -> +0.040）
-surfY 0.145（支撑面没动）
-```
-
-原因是单点落位在坡面上会沿坡多走一截、看到**更低**的面，于是把脚下**压**进去；随后补抬
-通道又把它拉出来。修法：**穿透修正优先于落位**——三点里最高的要求说明脚已经在里面时，
-落位目标不许低于它。
-
-| 场景 | 下坡脚竖直单帧 | 改后 |
-|---|---|---|
-| 22° 侧向横移（交替方向） | 0.041 | **0.010** |
-| 另一只脚 | 0.005 | 0.005 |
-
-### 扫描结果的归因（2026-11 第 18 轮）
-
-初版扫描报 6 个坏点，加了上下文（末端位置、最差 tick）后看清了它们的性质：
-
-| 点 | 末端位置 | 性质 |
-|---|---|---|
-| (7.6,8.4)、(9.0,5.6)、(9.0,8.4)、(7.6,16.8) | 与出生点几乎重合、末端高度 0.63–1.21 | **出生在坡面/踏步上，从静止起步就卡住**（18 个点如此） |
-| (9.0,0.0)、(11.8,0.0) | y 回到 0、只移动 0.1 m | 扫描的固定朝向下**从楼梯侧面走掉**，量到的是落地过程 |
-
-把它们分离之后：`FUSED_TERRAIN_SWEEP points=143 bad=2 stalled=18`，而剩下那 2 个点是
-扫描几何（固定朝向穿过楼梯侧边）造成的，不是行走缺陷——楼梯有专门用例且全绿。
-
-结论：**全场扫描没有找到新的行走缺陷**。真要扩展覆盖，应当让扫描的朝向跟随地形特征
-（楼梯沿轴线、坡面沿等高线），而不是一律 +X。
-
-## 全场扫描与"正对下坡"（2026-11 第 17 轮）
-
-之前每一档探针都是"我想到的位置"。这一轮在整张地形上按网格撒点（x 2→16 步长 1.4、
-z -14→20 步长 2.8，共 143 点），每点朝 +X 走 120 tick，用统一判据筛坏点：
-
-```
-FUSED_TERRAIN_SWEEP points=143 bad=6 worstFootV=0.052 worstGapNear=0.095 worstPen=0.013
-```
-
-坏点集中在 6 处（(7.6,8.4)、(9.0,0.0)、(9.0,5.6)、(9.0,8.4) 等），竖直单帧 3–5 cm。
-它们的共同点：**从坡顶往下走**——我之前的 `walk` 档全是**上坡**，下坡从来没单独测过。
-
-补了一档 `pass=walkDown`（从屋脊之后起步、继续朝 +X 走下坡）：
-
-| 坡 | 行程 | 悬空 | 竖直单帧 | 跳变帧 | 穿透 |
-|---|---|---|---|---|---|
-| 12° | 5.24 m | 0.024 | **0.003** | 0 | 0.005 |
-| 22° | 5.24 m | 0.025 | **0.008** | 1 | 0.005 |
-| 32° | 5.25 m | 0.025 | **0.007** | 0 | 0.005 |
-
-即正对下坡本身是干净的；扫描里那 6 个坏点不是"下坡方向"造成的，下一轮逐个隔离
-（每个点单独跑一档，看是坡脚、坡顶还是高台边）。
-
-同时修掉一个口径错误：竖直单帧原来没有"必须有支撑面"的过滤，爬坡爬到坡顶之外
-（`surfY=0`）的帧会虚报 8.7 cm 的跳变；加上过滤后最差降到 5.2 cm。
-
-## 坡上奔跑：探针 yaw、切平面意图与动态支撑载荷（2026-11 第 27 轮）
-
-用户报"上下坡/楼梯时奔跑动画播不对，上坡的接触力解算不出来"。逐 tick 读完是三个独立缺陷
-叠在一起，其中第一条是**所有坡面/台阶读数都受影响**的坐标错误。
-
-| 缺陷 | 机理 | 症状 |
-|---|---|---|
-| 接触探针偏移**没随 yaw 旋转** | `WriteProbeOffsets` 把显示姿态（模型空间，前向 = +Z）的盒中心直接当世界轴偏移写进内核 | 角色朝 +X 时整只脚的探针被转 90°：前向 0.6–0.8 m 的跨步变成**侧向**位移，盒中心落在身体正下方、比坡面高 0.38–0.42 m，接触层一个点都探不到 |
-| 坡上切平面方向取错 | 步幅权威的兜底路径 `supportVelocity = FootModelVelocity` 与其余三处（表面速度、双支撑、滑移）符号口径不一致；坡上提前接地把脚按在世界里之后它退化成"身体相对被锚住的脚"的残差 | 意图被判成**下坡**：`slopeTangentZ<0` → 重力前馈 `aff=-9.3` 变成沿坡往下推、伺服目标速度跟着错，整段上坡推进力丢失（32° 实测 `vt=-4.0`、`req=1.34`） |
-| 锥面与"按占空比集中的前馈"不同源 | 前馈按 `g·t_z/duty` 集中到触地帧，摩擦锥却按静力体重 `m·g·cosθ` 给 | 每个支撑帧的请求都被锥面截在 `μ·g·cosθ`，周期平均只有 `duty·μ·g·cosθ−g·sinθ<0`（32° 实测 `req=slim=18.3`） |
-
-修法：
-
-1. **探针偏移与盒姿态一起转 yaw**（`yawMatrix * basis`，偏移用 `x'=x·cos+z·sin`、`z'=-x·sin+z·cos`）。
-   这是唯一一处"探针必须与世界轴同向"的口径，之前只在 yaw=0 时成立。
-2. **坡上不用步幅权威**：`runStrideAuthority && SlopeDrive` 时 `requested = Movement.RequestedVelocity`。
-   切平面伺服要的是"玩家想往哪儿跑"（输入意图），不是被锚住的脚的残差；方向与大小都取意图。
-3. **动态支撑载荷按物理口径**：支撑相平均法向力 = `m·g/duty`（duty = 实际支撑占空比），
-   摩擦锥随之放大 `1/duty`；重力前馈用**同一个 duty**。`RunSlopeLoadScale` 因此改成
-   "相对物理口径的附加倍率"，默认 1.0。
-4. **播放率**：巡航段仍是 authored **1×**（Run/Jog 固定 1×，坡上也不例外），
-   **起步段例外**——见下。
-
-### 上坡起步：为什么 1× 不能覆盖，以及怎么处理
-
-32° 坡上切向加速度上限是 `μ_s·g·cosθ − g·sinθ ≈ 3.6 m/s²`，从静止到 5.5 m/s 要 1.5–2.6 s。
-这段时间若仍按 authored 1× 播放，腿在全速迈步而身体几乎没动——玩家看到的是"原地蹬腿"。
-处理办法与工业界一致：**起步重定时、巡航定速**（起步片段本身就承载这段加速）。
-
-`LabQuery` 在坡上按 `ratio = |v_h| / GaitTarget` 给播放率：
-
-```
-matched = clamp(ratio, 0.55, 1.0)              // 距离匹配，下限 0.55 免得真成慢动作
-blend   = smoothstep(0.75, 1.00, ratio)        // 0 = 全程匹配，1 = 纯 1×
-playback = lerp(matched, 1.0, blend)
-```
-
-两侧在 `ratio = 1` 处相等（都是 1.0），所以**没有阈值跳节拍**；平地上 `SlopeDrive=false`，
-路径逐位不变（`--sprint-probe` 仍是 `SPRINT_PLAYBACK min=1.000 max=1.000`）。
-
-实测生效播放率（`pbr=均值/最小值`，`--fused-terrain-probe`）：12° 1.00/0.92、22° 0.96/0.75、
-32° 0.89/0.67——只有起步段低于 1×，巡航回到 1.00×；walk 各档恒 1.00/1.00。
-
-### 实测（60 Hz，110 tick，期望 = 平地行程 × cosθ）
-
-| 档 | 修前 | 修后 | 期望 | 修后支撑相 |
-|---|---|---|---|---|
-| 12° sprint | 6.826 m（68%） | 7.085 m（99%） | 7.177 | 49–55/110 |
-| 22° sprint | 5.574 m（82%） | 6.641 m（98%） | 6.803 | 66/110 |
-| 32° sprint | 4.247 m（**68%**） | 5.773 m（**93%**） | 6.222 | 71/110 |
-| 平地 sprint | 7.337 m | 7.337 m（逐位不变） | — | — |
-| 32° walk | 4.230 m | 4.282 m | 4.409 | 263/300 |
-| 楼梯 sprint | dx=15.571 | dx=15.624 | — | 57/200 |
-
-32° 剩下的 7% 是**物理残余**：110 tick 里约 35–40 个 tick 没有任何接触点（腾空相），
-那段时间只有 `g·sinθ` 在减速，而"支撑相再补"是支撑面凭空做功。稳态由 walk 档覆盖
-（32° walk 到达 97% 的 `flat·cosθ`）。
-
-**已知边界**：`EarlySlopeContact`（摆动脚首次进入接触窗口即锚定 XZ）仍只在坡上、且
-`Sprint` 激活时启用；台阶档不启用（踏面法线朝上，锚定会把换步钉住）。楼梯上的起步
-重定时也未开启——台阶的支撑占空比本身就有 28%（`stairsSprint stance=57/200`），
-起步慢的那 1–2 个 tick 不足以构成"原地蹬腿"。
-
-## 坡上奔跑的腿部抽动与行走的侧向漂移（2026-11 第 28 轮）
-
-用户回放 `anim-lab-recording-20261116-215444.csv` 报两件事：**奔跑上坡腿部抽动**、**行走时左右滑移**。
-两条都能被 `--fused-terrain-probe` 稳定复现，各自有独立的度量列。
-
-### 抽动 = 膝盖解在髋→踝轴两侧翻面（已修）
-
-新增度量 `knee=`（显示姿态里膝/踝关节的**模型空间**单 tick 步长）与 `jumps=`（>0.20 m 的帧数）。
-5.5 m/s 跑的摆动腿膝速约 8 m/s（`knee`≈0.14 m/tick），翻面是它的 3–4 倍，两者不会混。
-
-| 档 | 修前 `knee` / `jumps`（每 110 tick） | 修后 |
-|---|---|---|
-| 12° sprint | 0.140 / 46 | 0.140 / **0** |
-| 22° sprint | 0.175 / 47 | 0.175 / **0** |
-| 32° sprint | **0.556** / 50 | 0.549 / **2** |
-| 32° walk | 0.081 / 3 | 0.081 / 0 |
-
-机理（逐 tick 读 `CBL_REPLAY`/`GROUND` 轨迹得到）：逐脚 IK 的 `nextLift`（抬脚量）在坡上会
-累积到 **0.30 m**（需求 `rest` 只有 0.20–0.24），把**踝抬到髋的高度以上**；腿一折，两骨 IK 的
-膝盖解就在髋→踝轴两侧之间变成双稳，微小扰动就换边——实测 calf 单帧 0.56 m（33 m/s）。
-
-修法（`Animation/FootGrounding.cpp`）：抬脚量的**上界 = 髋 Y − 5 cm**。抬脚本来是"把脚放回地面"，
-踝高于髋时它做的已经不是这件事；夹住之后腿不会折，膝盖解唯一且连续。
-
-A/B（`--no-foot-grounding`）：0.556 → 0.141 = 修前那 0.55 m 全部来自接地 IK，剩下的 0.14 是
-摆动腿自身的正常速度。
-
-**残余**：32° 冲刺仍有 2 帧（另一条腿、另一处相位）。同一个上界没能压住它——把它作用到目标点
-本身（`targetModel.Y`）会把抬脚整个夹掉、行程从 4.8 m 掉到 1.8 m，已回退。
-
-### 左右滑移 = 显示层接地的脚位喂回内核探针（已复现，未修完）
-
-新增档 `pass=walkUpBack`：从坡的**远端**平地起步、朝 −X 走上背面（录像里那条路径），
-判据改成整段行程的**侧向**位移 `drift=`（相对坡中心线）。
-
-| 坡 | `drift`（240 tick / 3.1–4.2 m 行程） | 关掉接地（`--no-foot-grounding`） |
-|---|---|---|
-| 12° | 0.012 m | 0.094 m |
-| 22° | 0.110 m | **0.000 m** |
-| 32° | **0.277 m** | **0.001 m** |
-
-平地直行的侧向漂移 ≤2 cm，所以 12° 达标、22–32° 仍偏大。门限暂时按实测锁在 **0.32 m**
-（目标 0.10）当回退门禁。
-
-来源已经用 A/B 定位：**是显示层接地的修正后脚位被喂回内核**（探针偏移每 tick 从显示姿态的关节
-矩阵取），`--no-foot-grounding` 时漂移归零。轨迹形状是"爬坡中段开始的一次偏转"（不是恒定偏角）：
-`vt`（沿坡速率）与侧向速度同相位脉动，说明它随步态相位触发，而不是某个世界物体。
-
-**下一步**（未做）：内核接触探针只应看到**骨骼姿态**，不该看到只服务观感的接地修正（抬脚量 /
-脚掌俯仰 / 早期锚定）。两种做法二选一——(a) 探针位置取运行时姿态的足骨、只保留显示姿态的朝向；
-(b) 让接地 IK 的水平修正不进探针（竖直抬脚保留）。都要重测 `--direction-probe` 与
-`CBLDemoFusedSpeedSlipProbe`（脚盒位置一变，脚滑读数跟着变）。
-
-### 探针来源试算：纯运行时 / 水平运行时+竖直显示（2026-11 第 28 轮后半）
-
-按"接触几何取运行时骨架"（方案 a）实测两档：
-
-| 探针位置来源 | 32° walk 行程 / 侧漂 | 32° walkUpBack 行程 / 侧漂 |
-|---|---|---|
-| 纯显示姿态（修前） | 4.28 m / 0.330 m | -3.10 m / 0.277 m |
-| **纯运行时** | **1.78 m** / **0.001 m** | **-0.77 m** / **0.001 m** |
-| **水平运行时 + 竖直显示**（当前） | 4.10 m / 0.144 m | -3.01 m / 0.290 m |
-
-结论有两条，都反直觉：
-
-1. 纯运行时把横漂彻底消掉（0.001 m），但**上坡的接触整个丢掉**：authored 的脚在坡面以下
-   20–30 cm，探针钻进地里后内核判不出可用支撑，行程掉到 41%。所以"观感修正"里**竖直的
-   抬脚量不是观感**——它正是"脚站在坡面哪一层"的答案，不能从接触几何里拿掉。
-2. 只把**水平**换成运行时（竖直保留）时行程恢复、横漂没降。也就是说横漂由**竖直**那一半驱动：
-   抬脚把探针球提到坡面上，球半径（水平半长 0.11 m）在斜面上与网格的接触点落在球心的下坡侧，
-   深穿透时法线带横向分量，接触冲量因此把身体往横向推。
-
-当前保留"水平运行时 + 竖直显示"：它拿掉了"观感水平修正污染接触"这条通道（架构上正确），
-但横漂的根因（探针球在斜面上的接触点偏置）仍在，`walkUpBack` 门限继续按 0.32 m 卡。
-
-### 新录像 `-221555` 的残余
-
-回放同一份录制：`REPLAY_LEGS knee=0.2474`（t≈2977，`Jog_Bwd_Loop`）、`REPLAY_GROUND liftMax=0.321@814`。
-即第 28 轮的抬脚上界把 0.55 m 的翻面压到 0.25 m，但**后向奔跑**还有一处膝盖解退化：抬脚仍在
-撞 0.32 m 的上限，说明那条腿上"踝在髋以下、膝却贴着髋→踝轴"——需要的是**膝盖解的唯一化**
-（固定弯曲侧），而不是继续夹抬脚量。
-### 膝盖解唯一化：两条否掉的路（2026-11 第 28 轮末）
-
-抬脚上界（踝不高于髋）把翻面从 46–50 帧压到 **0 / 0 / 3**（12°/22°/32° sprint），
-32° 残余 0.541 m@3 帧。为消掉这三帧试了两条，都按实测否掉：
-
-| 尝试 | 结果 | 判断 |
-|---|---|---|
-| 极点改用**绑定姿势**的膝偏移（髋局部空间，按当前髋旋转送出），去掉"当前膝方向↔模型前向"混合 | 12° 0.140→**0.303**（0→3 帧）、22° 0.175→**0.470**（0→4 帧）、32° 0.549→0.544 | 更差，回退。绑定 `BindLocal.Translation` 在这套骨架上不等于大腿向量 |
-| 把坡上早期锚定速率 20 → 2 m/s（每帧 3.3 cm，与落位限速同量级） | 帧数不变（0/0/3），且 `footH` 从 0.000 涨到 0.068–0.074 | 无效且伤零滑步，回退 |
-
-残余的三帧集中在 32° 冲刺的**某一条腿的单个相位**：此时 `perp`（膝到髋→踝轴的垂距）≈0.28、
-`forwardWeight = 0`（极点就是当前膝方向），所以翻面**不是**极点混合造成的——剩下的可能
-是 `deltaCalf` 的 `FromToRotation` 在"当前踝向 → 目标踝向"接近反向时选了任意轴（脚掌自旋），
-下一轮应当在那里加"以轴为旋转轴的约束"（把踝的旋转投影到弯曲平面内），而不是继续动极点。
-### `deltaCalf` 被证伪（2026-11 第 29 轮）
-
-上一轮把残余的 3 帧归到 `SolveTwoBoneIk` 的 `deltaCalf`：怀疑 `FromToRotation(当前踝向, 目标踝向)`
-在两个方向接近反向时任选垂直轴、把小腿/脚甩 180°。**直接在解算器里打点后证伪**：
-
-- 给 `SolveTwoBoneIk` 加临时日志（`CBL_IK_TRACE`），凡 `thighDot < 0.5` 或 `calfDot < 0.5`
-  （即单次旋转 > 60°）就打印关节、夹紧量、膝角、两个 dot、`l1/l2/d/maxD`。
-- 整份 `--fused-terrain-probe`（63 个用例、含全部坡档与楼梯档）只触发 **1 行**，
-  出现在 `calfDot = +0.471`、`thighDot = +0.861`、`clamp = 0` 的普通帧上——**没有任何**
-  接近反向（dot < 0）的事件；按 0.54 m 的膝位移反推，`thighDot` 应当 ≈0.2，却没有出现。
-
-结论：那 3 帧的膝盖跳变**不经过两骨 IK**。已排除的来源：极点混合（`forwardWeight = 0`）、
-早期锚定速率（20 → 2 m/s 帧数不变）、`deltaThigh`/`deltaCalf` 的大角度旋转（本次实测）。
-剩下的候选只有"姿态来源本身"——同 tick 内 MM 选帧/连续方向层权重跳变，或 `DisplayPose` 被
-另一条通道重写；下一轮应从**运行时姿态**（`MotionRuntime::GetFinalPose()` 的膝位置）逐 tick
-采样对比，先分清"运行时跳"还是"接地跳"，再动手。日志代码已回退，不留在主干。
-### 脚掌"闪一下"：失面帧被当成屋脊翻面（2026-11 第 30 轮，已修）
-
-逐 tick 对比**运行时姿态**与**显示姿态**的膝位置（探针新增 `rknee=` 列与 `knee=` 并排）后确认：
-32° 冲刺的 `runtimeKnee = 0.139`（全档一致，就是摆动腿正常速度）而 `displayKnee = 0.541`，
-即跳变**只发生在显示层**。继续读同一段 `FUSED_TRACE` 发现第二个、更直观的缺陷：
-
-```
-t=80 f1: p=1.00 nY=0.85 lift=+0.316   ← 踩在坡上，脚掌转满 32°
-t=81 f1: p=0.79 nY=1.00 lift=+0.252   ← 探针这一帧没命中（surfY=0）
-t=82 f1: p=0.00 nY=1.00 lift=+0.197   ← 一帧放平 —— 玩家看到的"闪"
-```
-
-两个独立的判据都在失面帧失效：
-
-1. `maxWeightStep` 只在 `measure.HasPlaneNormal` 时由角速度上限算出，失面帧退回默认 **1.0**（= 不限速）。
-2. `normalFlip` 拿**上一帧的坡面法线**和这一帧的 `alignNormal`（失面后退回 `up`）比较，
-   点乘 0.845 < 0.90 ⇒ 判成"屋脊翻面" ⇒ 权重**直接归零**。
-
-修法（`Animation/FootGrounding.cpp`）：
-
-* 失面帧用**上一帧的法线**算转角，`maxWeightStep` 仍然受限速约束；
-* `normalFlip` 只在本帧真的有平面法线时评估，且要求**两面都陡**（`n.Y < 0.96`）才当作突变——
-  坡→平地（跑出坡顶、踏面接坡面）同样是 25°+ 变化，但那是脚**离开**斜面，必须按限速放平。
-
-实测同一段：`p` 从 `1.00 → 0.79 → 0.63 → 0.50 → 0.60 → 0.69 → 0.75`（平滑放下再抬起），
-不再有单帧归零。屋脊档（两面都陡）仍走当帧到位，`cross` 各档读数不变。
-
-**同轮排除**：`SolveTwoBoneIk` 既没有大角度旋转（`thighDot/calfDot < 0.5` 全库仅 1 次、且不在跳变帧），
-也**没有任何提前返回**（四个 `return false` 全部打了点，0 次触发）。因此 32° 冲刺残余的 3 帧
-`knee=0.54` 仍未有定论，但它已经不影响可见的俯仰闪动；下一轮应继续从"显示姿态的膝位在
-哪一步被改写"入手（`AlignFootToNormal` 之后的 `ComputeGlobals` 与逐脚 IK 的先后顺序是唯一没查的点）。
-### 斜面接触点偏置：球心沿法线抬高（2026-11 第 31 轮，已修）
-
-侧向漂移的最后一段根因是**球的接触点偏置**：球与斜面接触时切点的**竖直**距离是 `r/cosθ`
-（不是 `r`），球心正下方因此比切点高 `r·(1/cosθ − 1)`——32°、`r = 0.11 m` 时 **5.4 cm**。
-内核拿到的接触点于是落在鞋底平面的下方、沿法线偏向下坡侧，接触反作用力带上横向分量。
-
-修法（`Demo/App/AnimationLab/Lab/LabKernel.cpp`）：每帧写探针偏移时，从上一 tick 的
-`DemoSubBodySupport` 取该探针的支撑法线，按 `lift = r·(1/n_z − 1)` 把球心**竖直**抬起，
-球底回到鞋底平面。平地（`n_z ≥ 0.995`）与法线退化的帧该项为 0，读数逐位不变。
-
-实测（240 tick；`drift` = 整段侧向位移）：
-
-| 档 | 12° | 22° | 32° |
-|---|---|---|---|
-| `walkUpBack`（反向坡）修前 → 修后 | 0.013 → **0.001** | 0.063 → **0.029** | 0.290 → **0.092** |
-| `walk`（正向坡）修前 → 修后 | 0.024 → 0.020 | 0.186 → **0.008** | 0.365 → **0.124** |
-| `cross`（屋脊横穿） | — | — | 0.122 |
-| `sprint` 冲刺 | 0.000 | 0.000 | 0.002（膝盖翻面 3 → 2 帧） |
-
-取满值（`kSphereSlopeLiftScale = 1.0`）：0.8 倍实测两项都更差（32° 直行 3.688 m / 漂移 0.536 m），
-因此不做折中。
-
-**代价与口径同步**：球心原先比鞋底低 5.4 cm，那 5.4 cm 是**伪穿透**——它让接触载荷与摩擦锥偏大。
-球底回正后 32° 直行行程 4.071 → **3.949 m**（0.896·`flat·cosθ`），旧门限 0.90 是拿伪穿透标定的，
-因此把行走档的水平进度门限下调到 **0.88** 并在探针里写明原因；冲刺档（0.55）不变。
-
-仍未动的一条：`probe.Offset` 的静态回退值（无骨架宿主用）带 `sphereLift = r − halfY`，
-而每帧路径不带——两条口径差 5.4 cm。融合档每帧都覆盖它，所以不影响实机；只在无骨骼宿主上可见。
-### 斜向上坡：切平面投影把水平方向拧偏（2026-11 第 32 轮，已修）
-
-用户回放 `-223952`：「行走上坡一直往左右飘」。按**玩家意图**（`wish`）而不是身体朝向量，
-上坡行走段的方向误差随坡度放大：
-
-| 段 | 沿 wish 前进 | 相对 wish 的侧向速度 | 偏角 |
-|---|---|---|---|
-| 平地 W（t=189–264） | 0.99 m/s | 0.01 | **0°** |
-| 22° 上坡 W（t=1162–1361） | 0.54 | 0.25 | 25° |
-| 32° 上坡 W（t=1385–1458） | 0.42 | 0.76 | **61°** |
-| 32° 上坡 W（t=1821–2107） | 0.37 | 0.35 | 44° |
-
-根因在切平面投影本身：`t = wish − (wish·n)n` 只对**沿坡线**成立。斜向时法线在 X 上的分量
-把 X 减得比 Z 多，水平方向因此被拧偏——32° 坡、45° 斜走理论偏 **25°**，再叠加摩擦
-要沿 foot 表面速度（水平意图方向）反向，实际偏移翻倍到 44–61°；同时沿坡速率只有
-`1.07·|t_h|`，前进掉到 1/3。
-
-修法（`LabKernel::StepLabKernelMovement`）：切向目标改为**水平部分严格等于意图**的那个
-唯一切向量——按法线的**竖直分量**归一：
-
-```
-t_h = wish_h                 // 水平部分保持不变
-t_up = −(wish_h·n_h)/n_up    // 竖直分量由"落在坡面上"解出
-```
-
-沿坡线直行时 `t_h ∥ wish_h`，两式恒等（坡面各档读数基本不变）；斜向时水平方向不再偏。
-新增档 `pass=walkDiag`（150 tick）作为门禁：侧向速度均值 ≤0.25 m/s、行程 ≥1.60 m。实测侧向
-**0.00 / 0.00 / 0.00 m/s**（12°/22°/32°），行程 2.44–2.54 m。**注意**：这一档的锚点从未接成 45°
-斜向（见第 35 轮「已知缺口」），实测数字是正对上坡的，斜向输入仍只在录像里复现；
-同段 32° 的 `soleGap = 0 mm`、`solePen = 0 mm`、支撑相 143/150。
-### 上坡横飘的最后一段：切平面内没有横向阻尼（2026-11 第 33 轮，已修）
-
-用户回放 `-224621` 仍报"上坡往左右飘"。逐 tick 打点（`--replay --trace-ground` 现在会带内核与
-意图读数：`wish` / `wang`（速度与意图夹角）/ `n`（支撑法线）/ `sd`（SlopeDrive）/ `vt`）后定位：
-
-```
-t=1008 pos=(7.04,9.17) n=(-0.53,0.00) wish=(1.07,0.10) v=(0.28,0.50) wang=56° sd=1 clip=Walk_R_Loop
-```
-
-支撑法线干净（只在 X 上倾斜）、意图干净（几乎纯 +X）、驱动也干净（切平面 `t` 的水平部分 = 意图），
-但速度里挂着一个持续的 **+Z 分量 0.4–0.8 m/s**，爬 0.57 m 的 x 却横移了 1.05 m。
-
-机理：沿坡伺服只处理 **沿 t 的速率**（`speedAlongSlope`），t 的垂直分量完全交给被动摩擦。
-而上坡时驱动长期顶在速率上限（`req = 7.33 m/s²`），几乎占满摩擦锥——**横向滑移没有摩擦预算
-可衰减**。转向、W+D 换向留下的侧向动量就一直挂着，还通过 8 向方向层把动画固定成 `Walk_R/L`
-（侧向片段），看起来就是"人斜着走"。
-
-修法（`LabKernel::StepLabKernelMovement` 的坡上分支）：把速度在**切平面内**分解成 `t` 与 `t⊥`，
-对 `t⊥` 请求反向加速度（同一 `VelocityResponseSeconds`、同一死区、同一速率上限），再与沿坡请求
-合成一个向量并**归一**，总量仍走同一个 `requestedAcceleration`——因此仍被摩擦锥与功率预算封顶，
-不是瞬移，也不会额外做功。
-
-回放同一份录像（`--replay`，逐段按意图统计）：
-
-| 段 | 修前 `mean|v−wish|` / 侧向 | 修后 |
-|---|---|---|
-| t=648–897（22° 上坡 W） | 19° / 0.28 m/s | **12° / 0.13** |
-| t=945–1062（32° 上坡 W） | **55° / 0.55** | **24° / 0.22**（dX 0.75 → 1.08 m） |
-| t=1088–1316（32° 上坡 W） | 28° / 0.35 | **10° / 0.08**（dX 2.5 → 4.56 m） |
-| t=1588–2132（平地 W） | 20° / 0.28 | **14° / 0.13** |
-
-地形探针同步受益：32° `walk` 漂移 0.183 → **0.070 m**、`cross` 行程 4.386 → **5.409 m**、
-`walk` 行程 3.928 → 3.974 m；`walkDiag` 侧向恒 0.00 m/s。
-
-**残余**：仍会出现 40–70° 的尖峰，集中在 `st=0`/`sfo=1`（没有支撑相、只能给重力前馈）的 tick 上——
-那几帧没有任何通道能施加横向冲量，属于腾空段的物理边界。
-### 横向阻尼的牵引代价与 32° 的打滑（2026-11 第 34 轮）
-
-第 33 轮的横向阻尼把速度与意图的夹角从 44–61° 压到 10–24°，但它吃的是**同一份摩擦预算**：
-32° 坡上锥面本来只剩 9% 余量（见下表），阻尼一多，沿坡推进就被腰斩。
-
-修法：把合成方向限制在**离沿坡方向 `t` 至多 0.50 rad（约 29°）** 的锥内（保留沿 t 分量、只缩放
-`t⊥` 那一半），`MaxLateralDampingRadians` 是这个上限。回放 `-225224`：上坡段
-`|v−wish|` 16–29° → **10–23°**、侧向 0.11–0.25 → **0.08–0.20 m/s**、沿坡速率 0.39–0.45 → **0.50–0.70 m/s**。
-
-`prop/req ≈ 0.81–0.83` —— 约两成的请求被预算截掉，这就是玩家看到的"打滑"。**它是物理的**：
-
-| 量 | 32° | 22° |
-|---|---|---|
-| 法向载荷 `ΣN = m·g·cosθ` | 665 N | 727 N |
-| 静摩擦锥 `μ_s·ΣN`（μ_s = 0.90） | 599 N（7.48 m/s²） | 654 N |
-| 重力切向需求 `m·g·sinθ` | 416 N（5.20 m/s²） | 294 N |
-| 支撑占空比（`walk` 实测） | 76% | ~94% |
-| **周期平均余量** | **39 N = 0.49 m/s²（9%）** | 256 N（69%） |
-
-即：以 0.90 的摩擦系数在一级坡（32°）上行走，**只剩 9% 的牵引余量**——任何转向、跨步相位差都会
-表现为打滑；12°/22° 完全干净（69% 余量）。这不是实现缺陷，是 `tanθ ≤ μ_k` 的边界。要更抓地就把
-`SurfaceMaterial::Structure` 的 μ 提到 1.05–1.15（橡胶底/涂装沥青量级），探针的 `travel` 门限随之
-可以按新值重标。
-
-**残余横飘**：10–23°，集中在转向段（`t=2122–2165` 的 49° 是 43 tick 的短转向段）；直行上坡已到 10°。
-
-## 探针失效：腿部抖动与脚掌闪烁（2026-11 第 35 轮）
-
-用户报"上下斜坡和楼梯时地形吸附造成的腿部抖动、闪烁"。逐 tick 读 `--fused-terrain-probe` 与
-录像回放后，这是**三个叠在一起**的缺陷，都出在"某一帧没有测量"时的处理上：
-
-| 缺陷 | 机理 | 症状 |
-|---|---|---|
-| 打空当成"测得零" | 冲刺上 32° 坡时摆动脚的作者位置比它自己脚下的坡面低 20–30 cm，探针起点整个在坡面**以下**；`RestShift` 退化成 0，扣掉显示根偏移后正好超过穿透容差（`RestFirst` 接管），落位目标从 0.31 m 塌到 0.06 m | 4 个 tick 掉 16 cm，探针重新命中后被安全网抬回来——"腿一抖" |
-| 失面帧没有脚掌朝向 | `AlignFeet` 要求本帧有支撑面，打空帧 `alignNormal` 退回竖直、`desiredPitch` 掉到 0，权重在 3–4 帧里放下再抬起 | "脚掌闪一下" |
-| 退化极点 | 摆动段腿接近伸直，膝到髋→踝轴的垂距只有 0.07 m（大腿长 18%），运行时膝方向被噪声主导，相邻两帧的极点可以在轴两侧翻面；全库 42% 的 IK 解算落在这一档 | 膝单帧跳 0.56 m（32° 冲刺），"腿抽" |
-
-修法（`Animation/FootGrounding`，配置在 `GroundingConfig`）：
-
-1. **支撑记忆**（`SupportMemorySeconds` 0.20、`SupportMemoryRangeMeters` 0.50）：每只脚记住
-   上一次真实测到的支撑平面。失效帧的落位量、软落位、安全网、脚掌朝向与"三层判定"都读它，
-   平面按时间与距离老化，走出台沿自然失效。
-2. **三档测量判据**：`HasSurface`（任一点，含四角，仅诊断）/ `HasContactPoint`（趾跟中点命中，
-   `RestShift` 有效）/ `HasRest`（中心命中或全部接触点命中，才驱动连续通道）。屋脊横穿时中线
-   压在三角形接缝上，只有两侧点命中——这种"半组命中"走记忆，不再把三点 max 的 ±0.24 m 跳变
-   当成目标。
-3. **脚掌朝向沿用记忆法线**，权重限速与"两面都陡才算突变"的判据不变。
-4. **退化极点改用上一 tick 解出来的髋→膝偏移**（`GroundingFootState::KneePoleModel`）。只在
-   "腿接近伸直 **且** 抬脚 > 0.15 m"时启用：平地步态与侧移的膝弯曲平面完全按动画（否则方向
-   探针的显示加速度从 55 涨到 387 m/s²）。
-5. **抬脚量加速度上限**（`LiftAccelerationMps2` 200 m/s²）：只削 >3.3 m/s/tick 的病理换向。
-   修后同一段探针在 0 与 200 下逐位一致（说明病态换向本身已被支撑记忆消掉），这一项是兜底；
-   压到 90 才会影响正常路径（32° 冲刺行程 5.68 → 5.15 m）——那已经不是抖动而是必需的落位。
-
-A/B（`--fused-terrain-probe`，60 Hz，修前 / 修后）：
-
-| 档位 | `knee`（显示膝单帧） | `jumps`（>0.20 m 帧） | `maxVis` | 支撑相穿透 | `alignJumps` | 行程 |
-|---|---|---|---|---|---|---|
-| 32° 冲刺 | **0.5616 / 0.1399** | **2 / 0** | 0.0681 / 0.0427 | 0.017 / 0.000 | 6 / 1 | 5.599 / 5.677 |
-| 22° 冲刺 | 0.1749 / 0.1752 | 0 / 0 | 0.0376 / 0.0376 | 0 / 0 | 5 / 3 | 6.575 / 6.561 |
-| 32° 横移上坡 | 0.0647 / 0.1557 | 0 / 0 | 0.0227 / 0.0227 | 0 / 0 | 0 / 0 | 0.689 / 1.335 |
-| 32° 屋脊横穿 | 0.0693 / 0.0856 | 0 / 0 | 0.0313 / 0.0320 | 0 / 0 | 10 / 10 | 5.394 / 5.574 |
-| 楼梯上 / 下 / 冲刺 | 不变 | 不变 | 不变 | 不变 | — | 不变 |
-
-同一份用户录像（`--replay`）的支撑脚**竖直**单帧位移：P95 7 → 4 mm、P99 77 → 45 mm、
->2 cm 帧 16 → 9。楼梯读数与修前逐位一致（这一轮不动踏面路径）。
-
-**新增门禁 `pass=sprintDown`**：从屋脊之后起步、Shift+W 冲下坡（110 tick）。录像里的"腿部抖动"
-最明显的输入就是它，而原来的 `walkDown` 只覆盖 1.07 m/s。实测 12°/22°/32° 的 `knee` 为
-0.142/0.194/0.152、`jumps` 全 0、穿透 0；行程 8.17/8.62/8.89 m。
-
-**`jumps`（显示膝单帧 >0.20 m）已升级为硬门禁**：坡面 9 档 × 3 条坡共 27 个用例全为 0 帧；
-修前 32° 冲刺是 2 帧（单帧 0.56 m），回退会被这一条挡住。
-
-**已知缺口**：`walkDiag` 档仍从正的坡道锚点起步（yaw = +X），走的是正对上坡而不是 45° 斜向——
-斜向锚点从未接进锚点选择，接上后 22°/32° 会失败（32° 甚至倒退 0.07 m）。斜向输入的真实缺陷
-仍只在用户录像里复现。
-
-## 坡体内部穿透（2026-11 第 24 轮）
-
-录屏 `anim-lab-recording-20261116-194758.csv` 的 W+Shift 冲刺段：角色从 z 侧撞上 32° 坡的
-**侧面**（z=7.8），速度完全没被削，直接进入坡体；随后 x 卡在 9.29，z 继续增大、y 缓慢下沉，
-823 帧里有 **795 帧**在坡体内部，最大穿透 **1.57 m**（tick 6990，坡顶 1.70 m、身体 y=0.13）。
-这不是脚滑，是包含层把"可站立顶面"从下方/侧面放行，角色被包进楔形实体后地面跟随的
-0.3 m 向上窗口又探不到顶面，只能沿内部面滑动。
-
-修法是包含层的一次**顶面兜底探针**：水平位移后，从脚底上方 2 m、向下 2.5 m 探一次；若命中面
-是斜面（`n·up < 0.99`）且比脚底高出一级台阶以上，说明这一步把身体放进了楔形实体，**拒绝
-水平位移并清掉水平速度**。它不负责把已经陷进去的身体挖出来（那需要闭合实体或脱困求解），
-但能挡住"从坡侧/坡下钻进去"的那一帧。
-
-回归：`Test/Demo/GroundFollowTest.cpp` 的 `HostBackend.GroundFollowBlocksRampFromBelow` 从
-32° 坡面下方以水平速度接近，断言停在坡外、身体不被抬起。已有的 `AnimationLab` 坡侧探针继续
-覆盖"22° 高侧墙必须停在侧墙外 / 12° 低侧缘 0.106 m 必须踩上"。
-
-**残余**：如果角色已经因旧版本/传送进入坡体，本兜底不会把它推出；需要后续的闭合实体与
-去穿透（从实体内部沿最近面推出）。坡侧薄壳的闭合化仍列为碰撞层后续项。
-
-## 沿坡面侧边行走（2026-11 第 15/16 轮）
-
-探针新增 `pass=edge`：站在坡的**外侧**（slope12 的 -Z 侧，z = 2.95）沿等高线直行。
-坡面与平地在 z = 3.4 处是一条竖直接缝，一只脚的探针会靠近它。
-
-第一版锚点放错了：坡道在 Z 方向**紧挨着**（4.5 / 6.7 / 8.9，半宽各 1.1），
-`CenterZ + HalfWidth + 0.45` 落进了隔壁那条坡（实测 y=0.32、原地不动、脚报 13–20 cm 悬空）。
-把锚点改到最外侧、朝向与 `walk` 一致之后：
-
-| 指标 | 结果 |
-|---|---|
-| 行程 | 4.48 m（沿平地走过整段坡侧边） |
-| 悬空 soleGap | **0.024** |
-| 竖直单帧 footV | **0.007** |
-| >2 cm 帧 | **0** |
-| 显示根 | [−0.013, 0.000]（没有被抬高） |
-| 支撑帧 | 258/260 |
-
-结论：贴边行走在**当前代码下是干净的**；第 15 轮报的"走不动 + 17 cm"是锚点放错造成的误报，
-已更正并把这一档做成正式门禁（脚判据：悬空 / 穿透 / 单帧三维 / 单帧竖直）。
-
-## 坡度突变不是连续量（2026-11 第 14 轮）
-
-屋脊（上坡紧接下坡）、坡脚处支撑法线会在**一帧内翻 2×坡角**（12° 坡是 24°、32° 坡是 64°）。
-凡是按"坡度连续"做的平滑，在这两处都会拿**上一条坡的修正**去套**下一条坡**。已改两处：
-
-| 位置 | 旧行为 | 新行为 |
-|---|---|---|
-| 跨级判定 `expectedRise` | 只用**当前**法线算"沿坡应走的竖直量"，折点上的位移被判成跳变 | 用**前后两条法线的平均**；连续坡上退化为原式 |
-| 脚掌朝向 `PitchWeight` | 按 `MaxAlignRateRadPerSec`（6 rad/s）渐变，翻 64° 要十几帧 | 法线夹角 > 25° 视为突变，**直接取目标权重** |
-
-效果（坡面 5.2 m 行程，跨过屋脊）：
-
-| 场景 | 改前 footV / jumps | 改后 |
-|---|---|---|
-| 32° 直行 | 0.013 / 1 | **0.011 / 0** |
-| 22° 横移 下坡 | 0.012 / 0 | **0.008 / 0** |
-| 22° 直行 | 0.006 / 0 | 0.006 / 0 |
-
-变化不大——说明探针这条**跨屋脊**的行程本来就已经被"跨级吸收 + 支撑判据"兜住了；
-屋脊并不是当前残留误差的来源。若视频里的现象发生在别的地形（例如场景里的起伏面），
-需要确认具体位置才能对齐。
-
-## 通用规则：支撑 = 贴地 **且** 在世界里不动（2026-11 第 13 轮）
-
-前面所有"按方向 / 按坡度 / 按台阶"的补丁都可以归结成一条判据漏了半个条件：
-
-```cpp
-// 旧：只要几何上"接近地面"就算支撑
-resting = HasSurface && (RestShift >= -window) && ...;
-// 新：还要满足"在世界里不动"——支撑的定义本来就是脚不动
-resting = HasSurface && slowEnough && (RestShift >= -window) && ...;
-```
-
-陡坡上大量**从地面掠过**的摆动脚满足几何窗口，被闩成支撑后又被按回地面：32° 横移的
-支撑帧只有 73/200（12° 是 163/200），玩家看到的就是拖拽与跳变。把世界速度并进**支撑判据本身**
-（而不是闩上之后再释放），整条链就自洽了。
-
-| 场景 | 竖直单帧 | >2 cm 帧 | 改后 |
-|---|---|---|---|
-| 12° 横移 右/左 | 0.005 / 0.007 | 2 / 0 | **0 / 0** |
-| 22° 横移 右/左 | 0.009 / 0.012 | 13 / 3 | **0 / 0** |
-| 32° 横移 右/左 | 0.005 / 0.022 | 18 / 8 | **0 / 1** |
-| 12°/22°/32° 直行 | 0.011/0.006/0.013 | 0/0/1 | 保持 |
-| 楼梯 上/下 穿透 | 0.023 / 0.051 | — | **0.004 / 0.004** |
-| 楼梯 横跨 穿透 | 0.006 | — | **0.004** |
-
-落地那一帧的鞋底悬空（"浮空后接地"的原始症状）：
-
-| 场景 | 第 10 轮 | 现在 |
-|---|---|---|
-| 12°/22°/32° 直行 | 0.008/0.016/0.007 | **0.008/0.013/0.005** |
-| 12°/22°/32° 横移（右/左） | 0.010/0.010/0.009 | **0.011/0.011/0.008** |
-| 下楼梯 | 0.156 | **0.076** |
-
-## 左右方向的对称验收（2026-11 第 12 轮）
-
-之前只测"向右（D）上坡"。现在两档都进探针，判据相同：
-
-| 场景 | 悬空 soleGap | 三维单帧 | **竖直**单帧 | >2 cm 帧 |
-|---|---|---|---|---|
-| 12° 向右上坡 | 0.011 | 0.021 | **0.005** | 2 |
-| 12° 向左下坡 | 0.026 | 0.018 | **0.007** | 0 |
-| 22° 向右上坡 | 0.018 | 0.026 | **0.010** | 13 |
-| 22° 向左下坡 | 0.026 | 0.031 | **0.016** | 3 |
-| 32° 向右上坡 | 0.027 | 0.038 | **0.030** | 18 |
-| 32° 向左下坡 | 0.024 | 0.053 | **0.036** | 8 |
-
-结论：两个方向**都在同一水平**（向左的跳变帧数甚至更少），不存在"只有向右能用"。
-剩下的量随坡度单调增长（12° 5 mm / 22° 10–16 mm / 32° 30–36 mm），说明问题在**陡坡本身**，
-与方向无关。
-
-已排除的假设：脚掌对齐的渐变速率（`MaxAlignRateRadPerSec` 6 → 60 实测数字完全不变）。
-
-## 通用接触集（2026-11 第 11 轮，未落地）
-
-目标：用**一套**规则覆盖所有方向与地形——鞋底足迹的**四角**就是接触集，竖直目标取四角的
-刚体上界，脚掌朝向由四点最小二乘平面给出（俯仰 + 滚转一次解出）。
-
-实测（四角接触集 + 四点拟合）：
-
-| 场景 | 三点口径 | 四角口径 |
-|---|---|---|
-| 12° 直行 soleGap | 0.033 | 0.050 |
-| 22° 直行 soleGap | 0.019 | **0.097** |
-| 32° 直行 soleGap | 0.007 | **0.174** |
-| 侧向横移（上/下坡） | 0.02–0.04 | 0.02–0.04 |
-
-根因不在集合本身：**测量发生在俯仰对齐之前**。上坡时靠前的两个角在竖直方向上比后角高
-`halfLength·tanθ`（32° 时 10 cm），"刚体上界"的 max 于是把整只脚抬 10 cm。已经转过脚掌的帧
-不受影响，但首帧与非对齐帧会被抬高，随后沿限速回落——这本身就是一种跳变。
-
-要落地必须把 `measureFoot` 的**对齐前测量**从判定链里去掉：先用上一 tick 的法线对齐、再测量、
-判定只用对齐后的结果。这是重排（不是换集合），单独一轮做。
-
-当前保留三点口径（前缘中点 / 后缘中点 / 质心）；四角只用于跨层判定。
-左右两个方向的横移都已进探针：`pass=strafeR`（D，上坡）与 `pass=strafeDown`（A，下坡），
-两者都按"悬空 / 单帧 / 竖直"三项判据验收。
-
-## 落位时机（2026-11 第 8 轮）
-
-症状：脚在整个下落段悬空，动画落地那一帧才被拽到地面（"播完才吸附"）。
-
-三个独立原因，全部按"落位=落点"这一条原则修掉：
-
-| 原因 | 修法 |
-|---|---|
-| 落位窗口只有 0.12 m，脚在最后十几厘米才往地面走 | 窗口取 **0.40 m**（超过一级台阶），覆盖整段下落 |
-| 权重按**离地间隙**给：窗口一大，摆动前段还在上抬的脚也被按距离往下拽（实测 `run_stop` 的 `lift` 0 → −0.122、显示姿态关节加速度 307 m/s²） | 权重按**下落进度**给：`progress = drop / (drop + gap)`，`drop` 是本次摆动从模型空间最高点已下落的高度。刚到峰值权重 0，接近落地趋近 1 |
-| 接触闩锁释放太晚：速度判据要过 30 Hz 低通，坡上蹬离后 4–8 tick 才越线，脚已离地 4–7 cm 却还挂着"支撑相" | 加**几何释放**：三点里要求最低的那个都低于 `ContactReleaseMeters`（4 cm）就立即退出接触 |
-
-配套：接触判据同时要求**鞋底中点**在窗口内（三点 max 会被"身后的上一级"占住，下台阶因此提前判支撑）；峰值用**模型空间**高度记录（胶囊跳一整级时世界高度会凭空多 0.18 m，否则落位整段失效，实测楼梯接触帧悬空 1.4 → 14.4 cm）。
-
-效果（接触那一帧的鞋底悬空，融合档）：
-
-| 场景 | 改前 | 改后 |
-|---|---|---|
-| 12° 坡 直行 / 冲刺 / 横移 | 0.219 / 0.169 / 0.004 | **0.008 / 0.023 / 0.010** |
-| 22° 坡 直行 / 冲刺 / 横移 | 0.273 / 0.060 / 0.035 | **0.016 / 0.004 / 0.010** |
-| 32° 坡 直行 / 冲刺 / 横移 | 0.322 / 0.011 / 0.005 | **0.007 / 0.036 / 0.009** |
-| 上楼梯 直行 / 冲刺 | 0.022 / 0.293 | **0.015 / 0.046** |
-| 下楼梯 直行 / 冲刺 | 0.184 / 0.445 | 0.156 / 0.136（**未修好**） |
-| 下高台 | 0.184 | 0.136（**未修好**） |
-
-下台阶仍未达标：脚悬在下一级上方时，趾尖探到的是下一级、脚跟探到的是**身后的上一级**，
-三点 max 因此报"不用落"。按三层以上的"跨层压差"判据试过一次（`contactSpread > 3 cm` 时以
-鞋底为准），未触发——需要**鞋底盒四角**才能量出压差，与逐点 IK 一起换。
-
-## 统一鞋底参考（2026-11 第 7 轮）
-
-三套脚几何并存是这一层的结构债：
-
-| 来源 | 谁在用 | 问题 |
-|---|---|---|
-| `FootSolePoint` = 踝/趾/跟中点 + **世界竖直**常量偏移 | 逐脚 IK 目标、脚锁、重基、搜索 | 常量偏移按 **Idle 片段最低足骨**标定，不是网格鞋底；脚掌一俯仰就与可见鞋底分家（32° 差 7 cm） |
-| 三点探针（趾 / 跟 / 中点） | 落位、接触闩锁 | 共线三点张不出平面；踏步棱上一端在上一级、一端在下一级时，"取 max" 会虚报"已贴地" |
-| 蒙皮网格足部盒（`FitFootProbeBox`） | 内核接触层 | 与上层两套几何各自独立 |
-
-现在改成**一套**：宿主从蒙皮顶点拟合**鞋底足迹**（取权重落在踝/球骨上的顶点里最低那一层，包围盒四角），
-写进 `FootDefinition::SoleLocal`（踝局部空间）；`ComputeFootSoleFrame` 把它折算成**三点口径**
-（前缘中点 / 后缘中点 / 质心），因此下游的 max 位移、趾-跟连线判据、逐脚 IK 全部照旧工作，
-只是这层平面**由网格给出**。
-
-| 开关 | 含义 |
-|---|---|
-| `GroundingConfig::UseMeshSole` | 是否用网格鞋底做主参考。**只给融合档**：网格鞋底比足骨低 5–8 cm，参考点整体下移；动画子集的身体高度来自中心射线，参考点下移会直接变成整只脚穿透（实测台阶 `contact` 直接掉、楼梯转身穿透 8.7 cm） |
-
-效果（同一份探针，融合档）：
-
-| 场景 | 改前 | 改后 |
-|---|---|---|
-| 22° 坡 **侧向横移**（纯 A/D） | 穿透 0.076 m、单帧跳变 6 帧 | **穿透 0.030、跳变 2 帧，PASS** |
-| 12° 坡 侧向横移 | 穿透 0.018 | 穿透 0.014、跳变 **0 帧** |
-| 32° 坡 侧向横移 | 穿透 0.143 m、跳变 14 帧 | 穿透 0.083、跳变 15 帧（仍 KNOWN_FAIL） |
-| 楼梯直行 | `soleGap 0.104`、`stanceClearance 0.062` | `soleGap 0.077`、`stanceClearance 0.067` |
-| 楼梯横跨 | — | `soleGapNear 0.025`、`footStep 0.010` |
-
-两个已知遗留（都已单独计数、打印实测值，不阻塞套件）：
-
-* `FUSED_TERRAIN slope name=slope32 pass=strafe`：32° 侧向横移仍穿透 8.3 cm——侧对陡坡横移需要
-  脚掌**滚转**，而三点口径张不出侧倾；试过加侧向探针，22° 正对上坡反而从 0.037 涨到 0.073。
-  正解是第五、第六个接触点（盒底四角）**与逐点 IK 一起**换，不能只换探针。
-* `CBLDemoFusedBrakeFootProbe` 的 `walk_stop`：起步那一帧显示姿态关节加速度 407 m/s²
-  （运行时姿态同帧 20）。鞋底参考下移后，Idle→Walk 过渡的脚部竖直变化不再被 IK 的旧口径抵消。
-
-## 测试
-
-| 场景 | 断言 |
-|---|---|
-| 融合档坡面 | 单 tick 抬升 ≤ 2.5× 理想坡升 + 4 mm、**可见高度**≤ 2.5× 理想坡升 + 8 mm、高度 = 支撑面、水平进度按 `flat·cosθ`（上坡 0.90–1.20、下坡 ≤1.30·flat）、吸附全程成立 |
-| 融合档台阶 | 0.18 m 楼梯爬到 1.08 m、**可见高度单 tick ≤ 4 cm**、0.20 m 高台台阶上到 1.20 m；下楼梯单 tick 下落 ≤ 一级；墙面仍在 9.70 m 挡住 |
-| 融合档高障碍 | 冲刺撞 0.45 m 障碍：挡在面 − 半径、身体不起坡、**可见高度阶跃 ≤ 4 cm**（回归"盲抬 0.30 m 后摔回"） |
-| 0°–40° 上/下坡 | 脚掌朝向贴合坡面（权重 1.00）；支撑相残差 >4 cm 的帧 ≤15%、单帧 ≤0.15 m；根高度连续 |
-| 坡面 Idle | 32° 坡上两脚完全贴面（pitch ≥0.90、残差 ≤3 cm） |
-| 台阶上/下 | 支撑相残差 >4 cm 的帧 ≤15%、单帧 ≤0.15 m；重基帧可见高度单 tick ≤6 cm；腿伸直比 ≥0.60 |
-| 平地走停 | 移动中支撑脚 Lift ≤4 cm；停下后 Lift ≤2 cm、SoleWorld 不高于支撑面 2.5 cm |
-| 台阶边缘/窄梁 | 支撑平面来自实际接触 |
-| 移动平台 | 脚锚跟随 |
-| 墙/低 ceiling | 根偏移后穿透 ≤ skin |
-| 陡坡 | 摩擦锥给出滑落 |
-| 跳跃/落地 | 空中重基关闭；落地穿透 ≤ skin |
-| 回放 | 根偏移与脚锁逐位复现 |
-
-## 来源
-
-- Rapier：<https://rapier.rs/docs/user_guides/rust/character_controller_snap_to_ground>
-- Jolt：<https://jrouwe.github.io/JoltPhysicsDocs/5.5.0/struct_character_virtual_1_1_extended_update_settings.html>
-- Unity：<https://docs.unity3d.com/Packages/com.unity.charactercontroller@1.3/manual/slope-management.html>
-- UE Walkable Slope：<https://dev.epicgames.com/documentation/en-us/unreal-engine/walkable-slope-in-unreal-engine>
-- Holden：<https://theorangeduck.com/page/code-vs-data-driven-displacement>
+| Fused slope | Single-tick rise ≤ 2.5× ideal slope rise + 4 mm; **visible height** ≤ 2.5× ideal + 20 mm (2 cm covers the ridge reversal); height within 8 cm of the support surface; horizontal progress ≥ 0.88·`flat·cosθ` when walking, ≤ 1.20·`flat·cosθ` uphill and ≤ 1.30·`flat` downhill; grounded on at least 90% of ticks. |
+| Fused stairs | The 0.18 m stair reaches 1.08 m, visible height per tick ≤ 4 cm, the 0.20 m platform steps reach 1.20 m, descent ≤ one step per tick, the wall at 9.70 m still blocks. |
+| Fused high obstacle | Sprint into a 0.45 m obstacle stops at face minus radius, no body lift, visible height step ≤ 4 cm (regression for the blind 0.30 m lift). |
+| 0°–40° up and down | Foot orientation follows the slope (weight 1.00); frames with residual > 4 cm ≤ 15%, single frame ≤ 0.15 m; root height continuous. |
+| Slope idle and stairs | On 32°, both feet flat (pitch ≥ 0.90, residual ≤ 3 cm); on stairs, frames with residual > 4 cm ≤ 15%, rebase frame visible height ≤ 6 cm per tick, leg extension ratio ≥ 0.60. |
+| Flat walk and stop | Supporting foot lift ≤ 4 cm while moving; ≤ 2 cm after stopping; `SoleWorld` no more than 2.5 cm above the support surface. |
+| Edge, beam, platform, wall | Support plane from the actual contact; foot anchor follows a moving platform; penetration ≤ skin after the root offset. |
+| Steep slope, jump, replay | Friction cone produces slip; rebase off in the air; landing penetration ≤ skin; rebase and foot lock are bit-exact. |
+
+Named tests: `FootGrounding.RidgeCrossingKeepsFeetOnTheSurface` (32° ridge crossing: no phase
+penetrates, stance residual ≤ 3 cm, foot and visible height ≤ 2.5 cm per tick),
+`HostBackend.GroundFollowClimbsSteps` (`W_lift = m·g·ΣΔh`, no full-step lift work on the descent),
+`HostBackend.GroundFollowBlocksRampFromBelow`, and
+`HostBackend.SupportImpulseSeparatesNormalAndTangentOnUphill` (32° at 1.07 m/s: progress = `v·cosθ`,
+tangential loss = `g·sinθ·dt`, no normal gain, lift work = `m·g·Δh`).
+
+## Sources
+
+- Rapier: <https://rapier.rs/docs/user_guides/rust/character_controller_snap_to_ground>
+- Jolt: <https://jrouwe.github.io/JoltPhysicsDocs/5.5.0/struct_character_virtual_1_1_extended_update_settings.html>
+- Unity: <https://docs.unity3d.com/Packages/com.unity.charactercontroller@1.3/manual/slope-management.html>
+- Unreal walkable slope: <https://dev.epicgames.com/documentation/en-us/unreal-engine/walkable-slope-in-unreal-engine>

@@ -1,178 +1,213 @@
-# 调试面板
+# Debug UI
 
-融合档与 `--mode animation` 的交互运行带一个 Dear ImGui 调试面板。面板按窗口短边等比缩放，
-跟随右上角锚点；它只读写宿主侧状态：
-不进入 tick 顺序，不写资产，不改变物理、滑移或排行榜读数。关掉面板、收起来或关掉叠加层，
-仿真结果都保持逐位一致。
+The fused demo and `--mode animation` run an interactive Dear ImGui debug panel.
+The panel scales with the window's short edge and stays anchored to the top-right
+corner. It reads and writes host-side state only: it is not part of the tick
+order, does not write assets, and does not change physics, slip, or probe
+readings. Closing the panel, collapsing it, or turning off overlays leaves the
+simulation bit-identical. The panel starts in English.
 
-![选项页](../Assets/debug-panel-options.png)
+![Options tab](../Assets/debug-panel-options.png)
 
-## 文件
+## Files
 
-| 文件 | 职责 |
+| File | Responsibility |
 |---|---|
-| `Demo/App/AnimationLab/Visual/LabDebugUi.*` | ImGui 生命周期、样式、四页内容、ImDrawList 折线图 |
-| `Demo/App/AnimationLab/Lab/LabTuning.*` | 逐片段逐腿发力覆盖表、连接性过滤、片段名 |
-| `Demo/App/AnimationLab/Lab/LabDebugControls.cpp` | 物理/非物理切换、材质摩擦表、启动默认恢复 |
-| `Demo/App/AnimationLab/Lab/LabKernel.cpp` | 读取覆盖：逐腿推进力、前摇、后摇、方向、制动与滑移门限 |
-| `Demo/App/AnimationLab/Visual/AnimationLabMain.cpp` | 快捷键、鼠标路由、骨骼/胶囊/贴花/探针绘制 |
+| `Demo/App/AnimationLab/Visual/LabDebugUi.*` | ImGui lifetime, style, four tabs, ImDrawList plots |
+| `Demo/App/AnimationLab/Lab/LabTuning.*` | Per-clip per-leg drive overrides, connectivity filter, clip names |
+| `Demo/App/AnimationLab/Lab/LabDebugControls.cpp` | Physics/kinematic switch, material friction table, startup-default restore |
+| `Demo/App/AnimationLab/Lab/LabKernel.cpp` | Reads overrides: per-leg drive, wind-up, follow-through, direction, brake, slip limit |
+| `Demo/App/AnimationLab/Visual/AnimationLabMain.cpp` | Shortcuts, mouse routing, skeleton/capsule/decal/probe drawing |
 
-## 打开与快捷键
+## Open and shortcuts
 
-交互运行默认打开面板；`--screenshot` 默认不盖面板（文档截图保持干净），`--debug-ui`
-可强制打开。
+Interactive runs show the panel by default. `--screenshot` hides it for clean
+documentation captures; `--debug-ui` forces it on. `--debug-page`,
+`--debug-language zh|en`, and `--debug-collapsed` set the startup state.
 
-| 输入 | 作用 |
+| Input | Action |
 |---|---|
-| `F1` | 显示 / 隐藏面板 |
-| `F2` | 收起 / 展开（标题栏箭头同效） |
-| `F3` | 中文 / English |
-| `F4` | 恢复启动默认 |
-| `F5` | 接触驱动（CBL）↔ 输入积分（非物理） |
-| `F6` / `F7` / `F8` | 骨骼 / MM 预测曲线 / 胶囊体预览 |
-| `Esc` | **只收起面板，不退出**；输入框获得焦点时交给 ImGui |
-| `Ctrl+Q` | 退出 Demo |
-| 鼠标左/右键拖动 | 面板可见时旋转轨道相机（面板区域不响应） |
-| 滚轮 | 面板外缩放相机，面板内滚动页签 |
+| `F1` | Show/hide the panel |
+| `F2` | Collapse/expand; the title-bar arrow does the same |
+| `F3` | Toggle English/Chinese |
+| `F4` | Restore startup defaults |
+| `F5` | Contact-driven (CBL) ↔ kinematic |
+| `F6/F7/F8` | Skeleton / MM prediction / capsule |
+| `F9` | Flush the recording CSV and copy its path |
+| `Esc` | Collapse the panel only; when a text field has focus, ImGui handles it first |
+| `Ctrl+Q` | Quit |
+| Left/right drag | Orbit the camera while the panel is visible; panel area does not respond |
+| Wheel | Zoom outside the panel; scroll the active tab inside it |
 
-![收起状态](../Assets/debug-panel-collapsed.png)
+![Collapsed panel](../Assets/debug-panel-collapsed.png)
 
-收起后只留标题栏，tick、最近耗时、当前片段与位移模式仍可读；F2、标题栏箭头或页脚
-按钮都能展开。面板可见时鼠标使用绝对模式，隐藏后自动回到相对模式；两者都在切回时丢弃
-一次 warp motion，避免启动/切换瞬间把相机拧出 90°。
+A collapsed panel keeps the title bar, tick, latest timing, current clip, and
+displacement mode visible. `F2`, the title-bar arrow, or the footer button
+expands it. The panel uses absolute mouse mode while visible and returns to
+relative mode when hidden; both switches discard one warp motion to avoid a
+90° camera snap.
 
-## 选项页
+## Options tab
 
-- **移动模式**：接触驱动（CBL 内核）与输入积分（非物理）。切回接触驱动时若内核尚未装配，
-  按当前资产与场景现场装配一次；切换会清空内核速度，避免旧动量跨模式。
-- **叠加显示**：骨骼、关节十字、MM 查询曲线、MM 候选轨迹、胶囊体预览、脚部接地贴花、
-  脚部接地探针、接地调试箭头、接触法线、接触点、身体轴。
-- **物理与接地开关**：显示层接地、脚部驱动身体高度、身体地面跟随、支撑面法向冲量、
-  接触发力门控、材质摩擦表、防滑调速器、逐脚表面速度、双支撑副脚锚点、转向支撑脚 pivot。
-- **追踪输出**：逐 tick 性能采样、接触 trace、MM trace、协同 trace、120 tick 耗时汇总。
+- **Locomotion mode**: contact-driven (CBL kernel) or kinematic (input
+  integration). A kinematic run produces no contact load or slip readouts and is
+  the non-physical reference.
+- **Overlays**: skeleton, joint markers, MM prediction, MM candidate trail,
+  capsule preview, foot decals, foot ground probes, grounding arrows, contact
+  normals, contact points, body axes.
+- **Physics and grounding**: display grounding, foot-driven body height, body
+  ground follow, support-normal impulse, contact drive gating, material friction
+  table, slip governor (experimental), per-foot surface velocity, secondary foot
+  anchor, turn support pivot.
+- **Tracing**: per-tick profiling, contact trace, MM trace, coupling trace,
+  120-tick timing summary.
 
-叠加层只画宿主侧读数：骨骼线来自显示姿态并乘角色变换，胶囊体与内核 half-height/半径
-同口径并画完整半球端盖，脚印落在支撑平面上，探针画鞋底 → 目标 → 支撑面与法线。
-脚部接地贴花默认开启：每次进入支撑相在落脚点盖一个朝向该脚的脚印；环形缓冲容量 32，
-超过 30 s 且仍有 10 个以上时才丢弃最旧的一个，因此正常步行至少保留 10 个脚印。
+Overlays draw host-side readouts only. Bone lines come from the display pose
+multiplied by the character transform. The capsule uses the kernel half-height
+and radius and draws full hemispherical caps. Footprints lie on the support
+plane; probes draw sole → target → support surface and the normal.
 
-![骨骼、胶囊与脚印叠加](../Assets/debug-overlays.png)
+Foot decals are on by default. Each entry into stance stamps a footprint at the
+landing point, oriented to that foot. The ring buffer holds 32 entries and drops
+the oldest only after 30 s when more than 10 remain.
 
-## 动画页
+![Skeleton, capsule, and footprint overlays](../Assets/debug-overlays.png)
 
-![动画页](../Assets/debug-panel-animation.png)
+## Animation tab
 
-顶部“当前片段信息”默认收起。左侧是**已接入运动图**的片段列表（可筛选、可跟随当前
-片段），右侧是选中片段的逐腿内核发力覆盖。Jump / Land / Roll / Swim / Crouch 与已移除
-的 Sprint 片段即使仍在数据库里也不会出现；它们没有接入移动查询，不能编辑。
+![Animation tab](../Assets/debug-panel-animation.png)
 
-覆盖按片段、按腿独立保存。所有参数都是直接物理量，不是动画倍率；默认值与 authored
-行为逐位一致，`自动` 表示继续使用速度伺服或内核全局值。只有进入支撑相的脚才会出力，
-摆动脚不会因为推进力覆盖而凭空推进。未覆盖的腿仍由步幅权威与接触摩擦决定巡航速度；
-逐腿请求/推进/滑移读数会立刻反映参数变化：
+The current-clip information section starts collapsed. The left column lists
+clips connected to the locomotion graph; you can filter by name and follow the
+current clip. The right column edits per-leg kernel drive overrides for the
+selected clip. Jump, Land, Roll, Swim, Crouch, and the removed Sprint clips are
+not connected to the locomotion query and are not listed.
 
-| 参数 | 单位 | 语义 |
+Overrides are stored per clip and per leg. Values are physical quantities, not
+animation multipliers. Defaults are bit-identical to authored behavior;
+`automatic` keeps the speed servo or the kernel's global value. Only a foot in
+stance can push. A swing foot never moves the body because of a drive override.
+Unoverridden legs still follow stride authority and contact friction.
+
+| Parameter | Unit | Meaning |
 |---|---|---|
-| 推进力 | N | 该腿请求的总推进力；静摩擦锥、载荷转移与功率预算仍会封顶。 |
-| 前摇 | s | 该腿从支撑相开始到满力的时间；0 = 当帧满力，Run/Jog 步幅驱动跳过。 |
-| 后摇 | s | 该腿离开支撑相但仍贴地时，推进力线性收敛到 0；0 = 当帧断力。 |
-| 发力方向 | deg | 该腿推进力绕世界 Y 轴的偏转；左右腿分别设置。 |
-| 制动系数 μ_b | — | 该腿的腿部制动系数；按接触脚载荷加权进身体制动通道。 |
-| 滑移门限 | m/s | 该腿滑速门限；默认参考 0.30 m/s，绿色=在门限内，红色=超过；超过后只衰减该腿的推进力。 |
+| Drive force | N | Requested drive for this leg; the static friction cone, load transfer, and power budget still cap it |
+| Wind-up | s | Time from stance start to full force; 0 = full force immediately; stride-driven Run/Jog skips it |
+| Follow-through | s | Decay time after the leg leaves stance while still touching; 0 = cut force immediately |
+| Drive direction | deg | Rotates this leg's drive around world Y; set per leg |
+| Brake coefficient μ_b | — | This leg's brake coefficient; weighted by contact load into the body brake channel |
+| Slip limit | m/s | This leg's slip-speed limit; 0.30 m/s reference; green = within, red = over; exceeding it derates only this leg's drive |
 
-直接推进力会暂时关闭该腿的步幅“传送带”目标，避免地面把身体锁在 authored 速度上，
-便于观察发力；未启用直接力的腿仍保持原步幅权威，默认路径逐位不变。两只支撑脚都会建锚
-并分别测量滑移；滑速直接显示 m/s，门限默认参考 0.30 m/s（可逐腿改）。摆动/换步期间
-保留上一次有效读数，不会闪成 0 或 `--`；超过某条腿的门限只衰减该腿的推进力。
+A direct drive force temporarily disables that leg's stride conveyor so the force
+is visible. Untouched legs keep stride authority. Both stance feet create
+anchors and measure slip separately. Slip speed is shown in m/s. Swing and foot
+change frames keep the last valid reading instead of flashing zero or `--`.
 
-右侧顶部常驻左右腿的请求/滑速摘要；左/右腿用页签切换。每条腿标题下还有一行
-“请求/推进/滑速/门限”，参数改变会立刻反映在读数里；“本腿实时读数”默认收起，展开后
-还给出载荷份额、蓄力与滑速。
-“左腿参数复制到右腿”“本片段恢复默认”“应用到全部片段”“全部恢复默认”只改宿主侧
-调参表，不改片段、数据库或资产。若列表里选中的不是当前播放片段，右侧会提示，并提供
-“应用到当前播放片段”按钮；否则该片段的参数只在该片段真正播放时生效。
+The left/right leg summary at the top of the right column always shows requested
+force and slip speed. Each leg has its own tab. A live-readout section, collapsed
+by default, shows load share, force charge, and slip speed. Copy, apply, and reset
+buttons change only the host tuning table, never clips, the database, or assets.
+If the selected clip is not the one playing, the panel warns and offers **apply
+to current playback**. Otherwise the values take effect only when that clip plays.
 
-动画页底部还有移动转向速率与大角度转向速率两个全局覆盖；0 表示使用默认分档。
+The bottom of the tab has global overrides for moving turn rate and large-turn
+rate. Zero uses the default tiers (2.5 rad/s and 6.0 rad/s).
 
-## 性能页
+## Performance tab
 
-![性能页](../Assets/debug-panel-performance.png)
+![Performance tab](../Assets/debug-panel-performance.png)
 
-每个渲染帧读取最近一 tick 的分段耗时（`LabApp::TickTiming`）：
+Each render frame reads the latest tick's phase timings from
+`LabApp::TickTiming`:
 
-| 阶段 | 内容 |
+| Phase | Contents |
 |---|---|
-| 总 tick | `TickLab` 全流程 |
-| 物理 / 移动 | 输入、权威、内核位移层 |
-| 内核求解 | `StepDemoHostCharacter` 单步 |
-| 查询组装 | `BuildMotionQuery` |
-| MM 运行时 | `MotionRuntime::Tick`（搜索 + 姿态推进） |
-| 姿态层 | 显示姿态拷贝、上身与 pivot（逐腿发力覆盖在动画页，不进入姿态层） |
-| 显示接地 | `UpdateFootGrounding` |
-| 接触采样 | 逐脚接触、滑移与 §13.6 窗口 |
-| MM 搜索 | 本 tick 的搜索微秒（只在搜索帧非零） |
-| 渲染帧 | 墙钟帧时间 |
+| Tick total | Full `TickLab` |
+| Physics / movement | Input, authority, kernel displacement |
+| Kernel solve | `StepDemoHostCharacter` |
+| Query assembly | `BuildMotionQuery` |
+| MM runtime | `MotionRuntime::Tick` |
+| Pose layer | Display pose copy, upper body, pivot |
+| Display grounding | `UpdateFootGrounding` |
+| Contact sampling | Per-foot contact, slip, ratio window |
+| MM search | Search microseconds for this tick; nonzero only on search frames |
+| Render frame | Wall-clock frame time |
 
-折线图用 ImGui 的 ImDrawList 绘制，共享时间轴，固定容量 180 个样本，悬停显示该采样点的全部序列；
-量程自动取“好看”的十进制刻度。关闭逐 tick 采样后历史冻结，不会把曲线掉到 0 误读成
-“变快了”。性能面板只在可视化宿主启用；探针/headless 不付采样开销。
+Plots use ImGui's ImDrawList with one shared time axis and a fixed capacity of
+180 samples. Hover shows every series at that sample. Ranges snap to readable
+decimal ticks. Turning per-tick profiling off freezes the history instead of
+dropping curves to zero. Profiling is enabled only in the visual host; probes
+and headless runs pay no sampling cost.
 
-## 物理与脚部页
+## Physics and feet tab
 
-![物理与脚部页](../Assets/debug-panel-physics.png)
+![Physics and feet tab](../Assets/debug-panel-physics.png)
 
-物理页顶部先给**逐腿滑移 / 门限**，再给位移状态（位置/速度、步幅、接地、接触/支撑/支撑相、
-载荷转移、法向载荷）与物理校验：
+The tab starts with per-leg slip/limit, then displacement state and physics
+checks. The checks are:
 
-- 摩擦锥：`F_body <= T`
-- 请求力账本：`F_req = T + F_slip`
-- 接触载荷：支撑相有法向载荷
-- §13.6 滑移门禁：累计比在 ±5% 且没有越界窗口
+- Friction cone: `F_body <= T`.
+- Request ledger: `F_req = T + F_slip`.
+- Contact load: stance has a normal load.
+- Foot-slip gate: the cumulative ratio is within ±5% and no alarm window is open.
 
-“力与加速度”默认收起，展开后给出请求/粘着/阻力、打滑/净推进、`a_req`/`a_body`、
-蓄力、支撑占空、前摇/接触滞后、可用牵引与功率预算。
+**Forces and accelerations** is collapsed by default. It shows requested,
+adhesive, and resistance force; slip and net propulsion; `a_req`/`a_body`;
+`a_avail`/`a_applied`; `s = F_slip / F_req`; `r = R / capacity`; force charge and
+stance duty; wind-up and contact lag; available traction; power budget and
+active torque.
 
-“脚部接地滑移”给 §13.6 累计比、滑移状态、代码/动画距离、越界窗口、驱动脚世界滑速、
-最大/平均滑移比、最大漂移、速度缩放与播放对齐，以及逐腿滑速门限平均/μ_b（逐腿值在动画页和逐脚表），
-并画 0.95–1.05 的绿色门限带。逐脚接触表给相位、载荷、μ、漂移、滑速、该腿门限与
-`F_body`（并单列该腿滑速/门限，单位 m/s）；逐脚接地表给相位、净空、抬脚、脚底 Y 与支撑 Y。
+**Foot-ground slip** shows the body slip ratio, slip state, code and
+animation distance, alarm windows, drive-foot world slip, slip/body-speed ratio,
+max/mean slip ratio, max drift, speed scale and playback alignment, and the mean
+per-leg limit and μ_b. The plot draws the 0.95–1.05 green band. The per-foot
+contact table lists phase, load, μ, drift, slip speed, that leg's limit, and
+`F_body`. The per-foot grounding table lists phase, clearance, lift, sole Y, and
+support surface Y.
 
-物理页在非物理模式下显示冻结的最后一次内核读数；如果本进程从未装配内核，只显示提示，
-按 F5 或选项页的“接触驱动”按钮切回去。
+In kinematic mode the page shows the frozen last kernel readouts. If the process
+never assembled a kernel, it shows a hint; press `F5` or use the options tab to
+switch back.
 
-## 默认值
+## Defaults
 
-“恢复默认”（F4 或页脚按钮）回到**启动快照**：
+**Restore defaults** (`F4` or the footer button) returns to the startup snapshot:
 
-- 片段覆盖全部恢复为 `LabClipTuning{}`。
-- `LabApp::Settings` 恢复为启动值，因此 `--mode animation`、`--no-foot-grounding`、
-  `--contact-gating` 等命令行选择仍然被尊重。
-- 内核设置恢复为启动值；内核就绪时按启动的接触/非物理模式重新激活。
-- 脚锁、双支撑副脚锚点与转向 pivot 锚点清空。
-- 材质摩擦表按启动开关重写；滑移历史、逐 tick 历史与脚印历史清空；叠加层恢复启动默认
-  （因此 `--no-trajectory` / `--foot-debug` 的启动选择会被尊重）。
-- 语言、页签与面板可见性不属于数据，保持不变。
+- All clip overrides return to `LabClipTuning{}`.
+- `LabApp::Settings` returns to startup values, so `--mode animation`,
+  `--no-foot-grounding`, and similar command-line choices are respected.
+- Kernel settings return to startup values; when ready, the kernel reactivates
+  with the startup contact/kinematic mode.
+- Foot lock, secondary anchor, and turn pivot anchors are cleared.
+- The material friction table is rewritten from the startup switch. Slip
+  history, per-tick history, and footprint history are cleared.
+- Overlays return to startup defaults, so `--no-trajectory` and `--foot-debug`
+  choices are respected.
+- Language, tab, and panel visibility are not data and remain unchanged.
 
-F4 与页脚按钮共用 `ResetLabDebugState`，不存在两份“默认值”漂移。
+`F4` and the footer button share `ResetLabDebugState`; there is no second
+definition of "default".
 
-## 命令行
+## Command line
 
-| 参数 | 作用 |
+| Option | Effect |
 |---|---|
-| `--debug-ui` / `--no-debug-ui` | 强制显示/隐藏；默认交互显示、`--screenshot` 隐藏 |
-| `--debug-page options\|animation\|performance\|physics` | 启动页签 |
-| `--debug-language zh\|en` | 启动语言 |
-| `--debug-collapsed` | 启动时收起，验证折叠标题栏 |
+| `--debug-ui` / `--no-debug-ui` | Force the panel on/off; interactive default is on, `--screenshot` default is off |
+| `--debug-page options\|animation\|performance\|physics` | Startup tab |
+| `--debug-language zh\|en` | Startup language; English is the default |
+| `--debug-collapsed` | Start collapsed |
 
-中文缺字形时自动退回英文（例如没有可用的 CJK 字体），不会画方块。
+Chinese labels fall back to English when CJK glyphs are unavailable, so the panel
+never draws missing-glyph boxes.
 
-## 测试
+## Test
 
-`CBLDemoLabTuningTests` 是不开窗口、不加载 GLB 的纯宿主侧回归：默认覆盖、重置后片段数
-不变、逐腿访问器不越界、连接性过滤排除 Jump/Land/Roll/Swim/Crouch/Sprint。完整构建门禁：
+`CBLDemoLabTuningTests` is a host-only regression with no window and no GLB
+loading. It covers default overrides, clip count after reset, per-leg accessor
+bounds, and connectivity filtering that excludes Jump/Land/Roll/Swim/Crouch/Sprint.
 
-~~~cmd
+```bat
 Build\cbl.bat -Task all
 Build\cbl.bat -Task gate
 Build\cbl.bat -Task format
-~~~
+```

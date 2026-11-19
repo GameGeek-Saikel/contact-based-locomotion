@@ -63,7 +63,7 @@ namespace Cbl::Tests
     TEST(LocomotionPattern, LayoutIsFrozen)
     {
         // vNext Stage 0.5：新增 Contacts::SupportPolicy Support（24 字节）⇒ 152 → 176。
-        // 变更理由见规范 §9.10 与 [ContractGaps.md](../Docs/ContractGaps.md) 第 33 条。
+        // 变更理由见规范 §9.10 与 [ContractGaps.md](../../Docs/Reference/KernelArchitecture.md) 第 33 条。
         EXPECT_EQ(sizeof(LocomotionPattern), 176U);
         EXPECT_EQ(alignof(LocomotionPattern), 8U);
         EXPECT_EQ(offsetof(LocomotionPattern, Support), 148U);

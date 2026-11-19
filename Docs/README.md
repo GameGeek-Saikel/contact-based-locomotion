@@ -1,60 +1,74 @@
-# 文档
+# Documentation
 
-CBL 文档按模块组织。第一次阅读从[架构总览](Architecture/Overview.md)开始；运行示例见[Demo](Implementation/Demo.md)。
+CBL documentation is organized by layer and topic. Start with the [architecture overview](Architecture/Overview.md). For a runnable example, see the [Demo](Implementation/Demo.md).
 
-## 架构
+## Architecture
 
-| 文档 | 内容 |
+| Document | Content |
 |---|---|
-| [Overview](Architecture/Overview.md) | 三层职责、融合 Demo、所有权、tick 数据流 |
-| [Kernel](Architecture/Kernel.md) | 内核职责、保证、Coupling 接口 |
-| [Animation](Architecture/Animation.md) | Motion Matching、LMM、脚锁、地面重基 |
-| [Coupling](Architecture/Coupling.md) | 契约、时间线、权限、根运动账本 |
-| [Frame pipeline](Architecture/FramePipeline.md) | tick 顺序、频率、回退、回放 |
+| [Architecture index](Architecture/README.md) | Section index |
+| [Overview](Architecture/Overview.md) | Three layers, ownership, tick data flow |
+| [Kernel](Architecture/Kernel.md) | Kernel responsibilities, guarantees, Coupling interface |
+| [Animation](Architecture/Animation.md) | Motion Matching, transitions, foot lock, ground rebase |
+| [Coupling](Architecture/Coupling.md) | Contracts, timeline, authority, root-motion ledger |
+| [Frame pipeline](Architecture/FramePipeline.md) | Tick order, rates, fallback, replay |
 
-## 内核规范
+## Implementation
 
-| 文档 | 内容 |
+| Document | Content |
 |---|---|
-| [CBL 内核规范](../CBL架构实现规范.md) | 流水线、状态、冲量、接触、权威、时间、验收 |
-| [Kernel modules](KernelArchitecture.md) | 模块、依赖、系统表 |
-| [Numeric model](NumericModel.md) | 量子、表示、误差、更新率 |
-| [LDF](LdfSchema.md) | 移动模式、转向、冲量档、介质 |
+| [Implementation](Implementation/README.md) | Build, test, integration |
+| [Animation runtime](Implementation/AnimationRuntime.md) | `Animation/` runtime, database, search, foot lock, rebase, Demo integration |
+| [Demo](Implementation/Demo.md) | Run, controls, parameters, debug overlays |
+| [Demo architecture](Implementation/DemoArchitecture.md) | One Demo, fused mode and two subsets, displacement layer, single-tick order |
+| [Debug UI](Implementation/DebugUi.md) | Four-page ImGui panel, shortcuts, per-clip per-leg force overrides, performance and physics readouts |
 
-## 实现
+## Testing
 
-| 文档 | 内容 |
+| Document | Content |
 |---|---|
-| [Implementation](Implementation/README.md) | 构建、测试、接入 |
-| [Animation runtime](Implementation/AnimationRuntime.md) | Animation/ 运行时、数据库、搜索、脚锁、重基与 Demo 接入 |
-| [Demo](Implementation/Demo.md) | 运行、控制、参数、调试图层 |
-| [Demo architecture](Implementation/DemoArchitecture.md) | 一个 Demo、融合档与两个子集、位移层与单帧顺序 |
-| [Debug UI](Implementation/DebugUi.md) | 四页 ImGui 调参面板、快捷键、逐片段逐腿发力覆盖、性能与物理读数 |
-| [Physics Lab](Testing/PhysicsLab.md) | 纯物理 headless 命令、哈希和测试 |
-| [Animation Lab](Testing/AnimationLab.md) | UAL1+UAL2 经典 Motion Matching、WASD/C&S、轨道相机 |
-| [Testing](Testing.md) | 测试命令、目标、验收 |
-| [Build gates](BuildGates.md) | 编译、格式、源码模式、消毒器 |
-| [Host integration](HostIntegration.md) | 宿主交付物与接入步骤 |
-| [C ABI](CAbi.md) | C 二进制接口 |
-| [ECS contract](EcsContract.md) | 组件与系统契约 |
-| [Dependencies](Dependencies.md) | 第三方白名单与复用规则 |
-| [Performance](PerformanceBudget.md) | 性能指标与预算 |
+| [Testing](Testing/README.md) | Test commands, targets, acceptance |
+| [Animation Lab](Testing/AnimationLab.md) | UAL1 and UAL2 classic Motion Matching, WASD and camera-relative steering, orbit camera |
+| [Physics Lab](Testing/PhysicsLab.md) | Headless physics CLI, state hashes, tests |
 
-## 调研
+## Research
 
-| 文档 | 内容 |
+| Document | Content |
 |---|---|
-| [Motion Matching 与 LMM](Research/motion-matching.md) | 算法、工业实现、LMM |
-| [动画工程](Research/animation-engineering.md) | 代码/数据位移、脚锁、inertialization |
-| [斜坡接地](Research/grounding-and-slopes.md) | 工业原语与先埋后抬 |
-| [内核数学审计](Research/kernel-math-audit.md) | 量化、积分、能量、接触载荷、验证矩阵 |
-| [数学验证报告](Research/math-verification.md) | 命题账本、Stage A 均衡求解、修复项、非声明与残余风险 |
-| [动画场景与已知问题](Research/animation-industry-bugs.md) | 台阶、侧移、预测、过渡、碰撞与公开 bug |
-| [接触冲量驱动原型](Research/contact-impulse-drive.md) | 预处理接触目标、锚点滑移验收与回退原因 |
+| [Research index](Research/README.md) | Section index |
+| [Motion Matching and LMM](Research/motion-matching.md) | Algorithms, industry implementations, LMM |
+| [Animation engineering](Research/animation-engineering.md) | Code and data displacement, foot lock, inertialization |
+| [3A locomotion and Motion Matching](Research/aaa-locomotion-and-mm.md) | AAA direction sets, Lyra conventions, Motion Matching data requirements and acceptance gates |
+| [Animation industry bugs](Research/animation-industry-bugs.md) | Stairs, strafing, prediction, transitions, collision, public bug reports |
+| [Grounding and slopes](Research/grounding-and-slopes.md) | Industry primitives and embed-then-lift rebasing |
 
-## 计划
+## Reference
 
-| 文档 | 内容 |
+| Document | Content |
 |---|---|
-| [Roadmap](Roadmap.md) | Stage A–E 与实现顺序 |
-| [Glossary](Glossary.md) | 术语 |
+| [Build gates](Reference/BuildGates.md) | Compiler, format, source-pattern, and sanitizer gates |
+| [C ABI](Reference/CAbi.md) | Stable C binary interface |
+| [Dependencies](Reference/Dependencies.md) | Third-party whitelist and reuse rules |
+| [ECS contract](Reference/EcsContract.md) | Component and system contracts |
+| [Glossary](Reference/Glossary.md) | Terms and abbreviations |
+| [Host integration](Reference/HostIntegration.md) | Host deliverables and integration steps |
+| [Kernel architecture](Reference/KernelArchitecture.md) | Kernel modules, dependencies, tick stages |
+| [LDF schema](Reference/LdfSchema.md) | Locomotion patterns, turns, impulse profiles, media |
+| [Numeric model](Reference/NumericModel.md) | Quantization, representation, error bounds, update rates |
+| [Performance budget](Reference/PerformanceBudget.md) | Metrics, budgets, measured ranges |
+
+## Animation production
+
+| Document | Content |
+|---|---|
+| [Locomotion production](Animation/LocomotionProduction.md) | Clean-room authoring brief, skeleton measurements, stride calibration |
+| [Transition matrix](Animation/TransitionMatrix.md) | Transition classes, priority, naming, contact rules |
+| [UAL asset map](Animation/UALAssetMap.md) | UAL1 and UAL2 clip coverage, direction sets, transitions |
+
+## Paper
+
+| Document | Content |
+|---|---|
+| [Paper](Paper/README.md) | CBL architecture paper: build notes and scope |
+
+LaTeX sources: `Docs/Paper/cbl-kernel-en.tex` and `Docs/Paper/cbl-kernel-zh.tex`.

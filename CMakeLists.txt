@@ -3,9 +3,9 @@
 # SPDX-License-Identifier: MIT
 #
 # @file CMakeLists.txt
-# @brief CBL 顶层构建脚本：工程框架、测试与 3D 测试场景。
+# @brief CBL 顶层构建脚本：内核、动画运行时、测试与 3D 测试场景。
 #
-# 当前阶段只搭工程框架与测试所需的 3D 场景，locomotion 内核尚未实现。
+# 源码根即本文件所在目录；Build/ 只放构建辅助与生成物。
 
 # 3.24 是本工程对外声明的工具链下限（README 同口径），也是 CMakePresets.json 的 schema 版本下限：
 # presets 固定用 schema 版本 5（CMake 3.24 起支持），不用需要 CMake 3.25 的版本 6，

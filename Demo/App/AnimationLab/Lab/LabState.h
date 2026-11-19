@@ -348,7 +348,7 @@ namespace Cbl::Demo::AnimationLab
         int32_t DebugPageIndex{0};
         bool DebugPageExplicit{false};
         /** 启动语言：false 中文、true 英文；--debug-language 覆盖。 */
-        bool DebugLanguageEnglish{false};
+        bool DebugLanguageEnglish{true};
         bool DebugLanguageExplicit{false};
         /** 启动时收起面板（验证展开/收回与折叠标题）。 */
         bool DebugUiCollapsed{false};
@@ -958,7 +958,7 @@ namespace Cbl::Demo::AnimationLab
         /**
          * @brief 状态意图：输入意图解析成的“角色此刻要走向哪个世界方向”。
          *
-         * 分层契约（[MovementAuthority](../Docs/Architecture/MovementAuthority.md)）：
+         * 分层契约（[MovementAuthority](../../../../Docs/Architecture/Kernel.md)）：
          * 输入 → `MotionIntent`（控制帧相对的原始输入）→ **本结构**（世界方向 +
          * 允许转速 + 是否相机转向）→ 移动权威/内核 → 位移。内核、查询预测都不再
          * 自己读 `Intent` 或 `ViewYaw` 重新解析一遍输入：输入只在一处被翻译成状态，

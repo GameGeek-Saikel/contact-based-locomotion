@@ -1,171 +1,135 @@
-# 纯物理 Lab
+# Physics lab
 
-## 定位
+## Purpose
 
-物理 Lab 是 Demo 的**物理子集**：同一份内核、同一套宿主适配器，只是去掉动画层。
-有两个产品，共享同一套 CBLPhysicsLabCore：
+The Physics Lab is the physics subset of the Demo. It uses the same kernel and host adapters without the animation layer. Both modes run inside `CBLDemo` and share `CBLPhysicsLabCore`:
 
-- **纯物理可视化模式**（`CBLDemo --mode physics`）：打开窗口，画胶囊、探针、支撑点和参考世界。
-- **CBLPhysicsLab**：headless CLI，给服务端、客户端回放和确定性测试用。
+- Visual mode (`CBLDemo --mode physics`): opens a window and draws the capsule, probes, support points, and reference world.
+- Headless mode (`CBLDemo --mode physics --headless`): fixed-tick CLI for deterministic tests and replay.
 
-两者都只依赖：
+The core links only:
 
-- CBL::Kernel
-- CBL::HostGeometry
-- CBL::HostBackend
+- `CBL::Kernel`
+- `CBL::HostGeometry`
+- `CBL::HostBackend`
 
-都不链接：
+It does not link `CBL::Animation`, `CBL::MotionCoupling`, or `CBLDemo`. The visual path uses `CBLDemoKit` for SDL3, OpenGL, and ImGui. Headless runs do not create a window.
 
-- CBL::Animation
-- CBL::MotionCoupling
-- CBL::Bridge
+## Build
 
-Visual 额外链接 SDL / OpenGL / ImGui；headless 不创建窗口。
+Both modes are built with the Demo binary. Relevant CMake options and defaults:
 
-## 构建
+| Option | Default | Effect |
+|---|---|---|
+| `CBL_BUILD_PHYSICS_LAB` | `ON` | Builds `CBLPhysicsLabCore` and `CBLPhysicsLabTests`. |
+| `CBL_BUILD_DEMO` | `ON` | Builds `CBLDemo`, which hosts the visual and headless paths. |
+| `CBL_BUILD_KERNEL` | `ON` | Required by the core. |
+| `CBL_BUILD_TESTS` | `ON` | Registers `CBLPhysicsLabTests` when the core is built. |
 
-默认开启：
+There is no separate Physics Lab executable.
 
-~~~cmake
--DCBL_BUILD_PHYSICS_LAB=ON
-~~~
+Build the Demo through the repository entry point:
 
-要求：
+```cmd
+Build\cbl.bat -Task build
+```
 
-~~~cmake
--DCBL_BUILD_KERNEL=ON
-~~~
+## Run
 
-Visual 还需要：
+Open the visual lab:
 
-~~~cmake
--DCBL_BUILD_DEMO=ON
-~~~
-
-CBL_BUILD_DEMO=OFF 时仍可构建 headless：
-
-~~~powershell
-cmake -S . -B Build/out/physics-only -G Ninja -DCBL_BUILD_DEMO=OFF -DCBL_BUILD_PHYSICS_LAB=ON
-cmake --build Build/out/physics-only --target CBLPhysicsLab
-~~~
-
-## 运行
-
-默认打开可视化窗口：
-
-~~~cmd
+```cmd
 Build\cbl.bat -Task run -Mode physics
-~~~
+```
 
-指定场景：
+Select a scenario or world:
 
-~~~cmd
+```cmd
 Build\cbl.bat -Task run -Mode physics --scenario walk
 Build\cbl.bat -Task run -Mode physics --scenario stairs
-~~~
+Build\cbl.bat -Task run -Mode physics --scenario slope --world slope
+```
 
-headless：
+Run headless:
 
-~~~cmd
+```cmd
 Build\cbl.bat -Task run -Mode physics --headless --scenario walk --frames 600 --hash-every 60
-~~~
+```
 
-直接运行：
+## Visual controls
 
-~~~cmd
-Build/out/dev/Demo/CBLDemo.exe --mode physics --scenario walk
-Build/out/dev/Demo/CBLDemo.exe --mode physics --headless --scenario walk --frames 600
-~~~
-
-## 可视化控制
-
-| 输入 | 作用 |
+| Input | Action |
 |---|---|
-| W / A / S / D | 前后左右移动；覆盖自动脚本 |
-| Shift | 冲刺 |
-| Space | 暂停 / 继续 |
-| . | 单步 |
-| R | 重置 |
-| 1..8 | 切换场景 |
-| F1 | 显示 / 隐藏 HUD |
-| F2 | 显示 / 隐藏探针 |
-| 鼠标拖动 | 旋转轨道相机 |
-| 滚轮 | 缩放 |
-| Esc | 退出 |
+| W / A / S / D | Move forward, left, back, or right. Overrides the automatic scenario script. |
+| Shift | Sprint. |
+| Space | Pause or resume. |
+| `.` | Single step. |
+| R | Reset. |
+| 1..8 | Switch scenario. |
+| F1 | Show or hide the HUD. |
+| F2 | Show or hide probes. |
+| Mouse drag | Orbit the camera. |
+| Wheel | Zoom. |
+| Esc | Exit. |
 
-HUD 显示：
+The HUD shows the current scenario and world, tick and pause state, position, speed, grounded state, contact count, shape sweep count, world box and triangle counts, `StateHash`, and the input hints.
 
-- 当前场景、世界；
-- tick、暂停状态；
-- 位置、速度、Grounded；
-- 接触数、几何扫掠数；
-- StateHash；
-- 操作提示。
+## Visual options
 
-## 可视化参数
-
-| 参数 | 作用 |
+| Option | Effect |
 |---|---|
-| --scenario idle|walk|strafe_left|strafe_right|turn|stop|slope|stairs | 起始场景 |
-| --world flat|slope|stairs | 覆盖世界 |
-| --frames N | 渲染 N 帧后退出，用于截图 / 冒烟 |
-| --hidden | 隐藏窗口，用于离屏截图 |
-| --screenshot FILE | 最后一帧写 PNG，必须配合 --frames |
+| `--scenario` (`idle`, `walk`, `strafe_left`, `strafe_right`, `turn`, `stop`, `slope`, `stairs`) | Select the input script. |
+| `--world` (`flat`, `slope`, `stairs`) | Override the world. `slope` and `stairs` scenarios select their world when `--world` is omitted. |
+| `--frames N` | Render N frames, then exit. Use for screenshots and smoke runs. |
+| `--hidden` | Create a hidden window for offscreen capture. |
+| `--screenshot FILE` | Write the last frame as a PNG. Requires `--frames`. |
 
-## headless 参数
+## Headless options
 
-| 参数 | 作用 |
+| Option | Effect |
 |---|---|
-| --scenario ... | 固定输入脚本 |
-| --world ... | 覆盖世界 |
-| --frames N | 物理 tick 数 |
-| --hash-every N | 每 N tick 输出 StateHash |
-| --trace-physics | 每个 tick 输出一行 |
+| `--scenario ...` | Select the fixed input script. |
+| `--world ...` | Override the world. |
+| `--frames N` | Number of physics ticks. Default is 600. |
+| `--hash-every N` | Print `StateHash` every N ticks. Default is 60. |
+| `--trace-physics` | Print one line per tick. |
+| `--help` | Print usage. |
 
-headless 输出：
+Headless output starts with `PHYS start`, prints `PHYS tick=` lines with tick, hash, kernel position, horizontal speed, grounded state, contact count, and shape sweep count, and ends with `PHYS done`. A non-finite state exits with a failure.
 
-- tick；
-- StateHash；
-- 内核位置；
-- 水平速度；
-- Grounded；
-- 接触数；
-- 几何扫掠数。
+Run the same command twice. The `StateHash` sequence must be identical.
 
-同一条命令运行两次，StateHash 序列必须完全一致。
+## Tests
 
-## 测试
+`CBLPhysicsLabTests` is a GoogleTest target labeled `physics`. It covers:
 
-~~~cmd
-Build/out/dev/Test/CBLPhysicsLabTests.exe
-~~~
+- `PhysicsLab.FlatWalkIsFiniteAndGrounded`: flat walking stays finite, grounded, at a positive height, and moves forward.
+- `PhysicsLab.ResetAndReplayAreBitIdentical`: two identical sessions produce the same hash and position; reset returns both to the same hash.
+- `PhysicsLab.SlopeMeshIsQueryable`: the slope mesh returns contacts with an upward normal.
+- `PhysicsLab.StrafeMovesLateralAndStairsSupport`: strafing moves laterally, and the stairs world supports the character above 0.92 m.
 
-覆盖：
+Run the full suite through the repository entry point:
 
-- 平地行走有限、着地、前进；
-- 两次相同输入 StateHash 一致；
-- Reset 后重放逐位一致；
-- 侧移方向；
-- 台阶支撑；
-- 斜坡网格可被参考几何查询命中。
+```cmd
+Build\cbl.bat -Task test
+```
 
-Visual 冒烟：
+Visual smoke test:
 
-~~~cmd
-Build/out/dev/Demo/CBLDemo.exe --mode physics --scenario walk --frames 30 --hidden --screenshot Build/out/dev/physics-lab.png
-~~~
+```cmd
+Build\cbl.bat -Task run -Mode physics --scenario walk --frames 30 --hidden --screenshot Build/out/dev/physics-lab.png
+```
 
-## 当前边界
+## Constraints
 
-- 角色是纯物理胶囊 + 静态足探针，不跟随动画骨骼；脚部接触细节仍以 CBLDemo 为准。
-- 斜坡网格已验证可查询；完整坡面行走验收仍在后续调参。
-- 不实现网络传输；只提供固定 tick + 固定输入 + StateHash 的确定性会话。
-- Visual 只画参考世界的线框和胶囊，不画角色皮肤。
+CMake checks these link closures at configure time:
 
-## 约束
+- `CBLPhysicsLabCore` must not reach `CBL::Animation`, `CBL::MotionCoupling`, or `CBLDemo`.
+- `CBLPhysicsLabTests` links only the core and GoogleTest.
 
-以下约束在 CMake configure 阶段执行：
+## Current limits
 
-- `CBLDemo --mode physics` 与 `CBL::PhysicsLabCore` 的链接闭包不得出现 CBL::Animation、CBL::MotionCoupling。
-- CBLPhysicsLab 的链接闭包不得出现 CBL::Animation、CBL::MotionCoupling、CBLDemo、CBLDemoCommon。
-- CBLPhysicsLabCore 同样不得出现这些依赖。
+- The character is a pure physics capsule with static foot probes. It does not follow an animation skeleton; detailed foot contact remains the responsibility of the main Demo.
+- The slope world is covered by a mesh query test. It has no dedicated slope-walk acceptance gate.
+- The lab does not implement network transport. It provides deterministic sessions with a fixed tick, fixed input, and `StateHash`.
+- Visual mode draws reference geometry wireframes and the capsule. It does not draw a character skin.

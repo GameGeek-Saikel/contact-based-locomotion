@@ -1,75 +1,123 @@
-# 内核
+# Kernel
 
-Kernel 是身体位移的唯一写者。输入：上一 tick 状态、本 tick 意图与授权、接触快照。输出：本 tick 规范化状态。
+The kernel is the only writer of body displacement. It consumes the previous canonical state, the current intent and grants, and the previous contact snapshot. It produces the canonical state for the current tick.
 
-## 单帧求解
+## Single-frame solve
 
-~~~
-intent -> authority -> contact budget -> impulse / friction -> integrate -> collide-and-slide
-~~~
+```text
+intent -> AuthorityGrant -> contact budget -> impulse / friction -> integrate -> collide-and-slide
+```
 
-| 阶段 | 实现 |
+| Stage | Implementation |
 |---|---|
-| 权威 | `AuthorityGrant`：线/角动量、发力权、预算、门控 |
-| 接触预算 | `BuildContactBudget`：参与集、法向载荷、摩擦容量 |
-| 冲量 | `JActive` 过功率预算；`JPassive` 过摩擦锥与执行器上限 |
-| 积分 | 瞬时冲量、持续加速度、隐式阻尼；位置用梯形 |
-| 位移 | collide-and-slide；包含层负责非穿透 |
-| 地面通道 | 内核只管"谁挡路"：宿主扫掠把**可站立面**（`n·up ≥ MaxSlopeCos`）与**能跨过去的低障碍**按地面处理、不报给 `Slide`，扫掠之后再向下探一次支撑面把身体放到面上（`DemoGroundFollowConfig`，坡度余弦与台阶高都取 `SupportPolicy` 的同名字段）。形状与几何是宿主义务（`Slide.h`），内核因此保持零几何 |
+| Authority | `Arbitrate` sorts `AuthorityGrant` values by priority, then act ID. |
+| Contact budget | `BuildContactBudget` selects participants, normal load, and friction capacity. |
+| Impulse and integration | `SolveContacts` builds the active and passive channels. `StepWithContacts` splits them by source and integrates them, including continuous acceleration and implicit damping; position uses the trapezoidal rule. |
+| Displacement | `Slide` performs collide-and-slide. The host owns shape geometry and non-penetration. |
+| Ground | The host containment sweep classifies standable surfaces and low obstacles, then probes down after the sweep to place the body proxy on the support. |
 
-## 接触载荷模型
+## Displacement authority
 
-~~~
+Input produces a `MotionIntent` plus a traction request. Input never writes displacement.
+
+| Stage | Output |
+|---|---|
+| Input | `MotionIntent`, traction request |
+| Steering intent | World direction and allowed turn rate |
+| `AuthorityGrant` arbitration | Ordered grants and the tick speed cap |
+| Movement authority | Body velocity, support foot, contact time, support-foot model velocity |
+| Support constraint | Requested body velocity |
+| Kernel solve | Canonical state |
+| Animation | Pose and `MotionReport` |
+
+The reference host stores movement-authority state in `LabMovementAuthority`. That state reads body velocity and support feet from the kernel and contact data. It does not read the input target speed.
+
+`AuthorityGrant` carries linear and angular ownership, force authority, power budget, and channel gates. Arbitration is deterministic: priority descending, then act ID ascending.
+
+## Stride and support constraints
+
+With one support foot, body velocity follows the reverse support-foot velocity in model space:
+
+```text
+v_body = -v_foot_model
+J = m * (v_body - v_current)
+```
+
+The minus sign is required because the support foot moves backward relative to the body during stance. The impulse `J` closes the gap between the requested and current velocity. Contact budget, friction cone, and power budget can reduce it.
+
+During flight there is no support foot. The requested speed equals the current speed, so momentum alone carries the body.
+
+Walk and strafe use the input target plus a dual-support correction:
+
+- The correction is the load-weighted average of the reverse foot speed.
+- The blend weight is 0.5 for forward and diagonal gaits, and 0.75 for strafe.
+- The secondary foot uses a world anchor and two-bone IK. Its residual never enters body velocity.
+
+Do not drive body velocity from a single support foot. A single-foot constraint fails opposite-input, quick-stop, and continuous-direction probes because in-place clips lag the new direction during a transition.
+
+## Contact load model
+
+For a load-share budget with `C` participants:
+
+```text
 N_k = (m * g / C) * cos(theta_k)
-~~~
+```
 
-法向 / 切向分解：驱动沿切平面 `t` 施加，重力切向分量由 `g·t_z` 前馈抵消，请求先按静摩擦锥封顶；支撑只做法向约束（规范 §9.4.1）。
+The drive is applied along the tangent plane `t`. Gravity feed-forward cancels the tangential component `g·t_z`, and the request is capped by the static friction cone. Support constrains the normal direction only.
 
-适用域：平地、单一坡面、法线方向一致的接触集。异质法线、台阶边缘、多材质接触由 Stage A 的约束求解扩展：
+`BudgetModel::Equilibrium` solves the static contact problem as a convex QP:
 
-~~~
-Σ (N_k n_k + t_k) = m g e_z
-Σ r_k × (N_k n_k + t_k) = 0
-||t_k|| <= mu_k N_k
-~~~
+```text
+Σ_k (N_k * n_k + t_k) = m * g * e_z
+Σ_k r_k × (N_k * n_k + t_k) = 0
+N_k >= 0
+||t_k|| <= mu_k * N_k
+```
 
-数学审计与验证矩阵见 [kernel-math-audit.md](../Research/kernel-math-audit.md)；Stage A 静力均衡 QP 与残余风险见 [math-verification.md](../Research/math-verification.md)。
+Flat ground and a single slope reduce to the analytic load share. Heterogeneous normals and four or more contacts use the same QP.
 
-## 保证
+## Ground channel
 
-| # | 保证 | 证据 |
+The kernel decides what blocks movement. The host sweep treats standable surfaces (`n·up >= MaxSlopeCos`) and low obstacles within the step height as ground, not as walls. After the horizontal sweep, the host probes once more for a support surface and places the body proxy on it. `DemoGroundFollowConfig` and `SupportPolicy` hold the slope and step limits.
+
+Shape geometry stays in `Slide.h`. The kernel remains geometry-free.
+
+## Guarantees
+
+| # | Guarantee | Evidence |
 |---|---|---|
-| K1 | 相同输入序列产生相同状态序列 | 回放、黄金向量、tick 率矩阵 |
-| K2 | 状态为值语义；`Step` 为纯函数 | 静态检查、回滚测试 |
-| K3 | 物理更新率恒定；提交率与渲染帧率独立 | `StepSchedule` |
-| K4 | 摩擦角决定站/滑 | 接触预算与坡面验收 |
-| K5 | 内核链接闭包包含 CNL 与 xxHash | 配置期依赖检查 |
-| K6 | 状态布局与 C ABI 稳定 | POD 断言、C ABI 测试 |
+| K1 | The same input sequence produces the same state sequence. | Replay, golden vectors, tick-rate matrix |
+| K2 | State has value semantics. `Step` is a pure function. | Static checks, rollback tests |
+| K3 | The physics update rate is constant. Submission and render rates are independent. | `StepSchedule` |
+| K4 | The friction angle decides whether the character stands or slides. | Contact budget and slope acceptance |
+| K5 | The kernel link closure contains CNL and xxHash. | Configure-time dependency check |
+| K6 | State layout and the C ABI are stable. | POD assertions, C ABI tests |
 
-## 对 Coupling 的接口
+## Coupling interface
 
-下行：
+Downlink:
 
-- 身体状态：位置、速度、朝向、角速度、模式、接触摘要。
-- 接触几何：支撑平面、法线、点、置信度、材质、载荷份额。
-- 未来轨迹：0.2 / 0.4 / 0.6 / 0.8 / 1.0 / 1.2 s 六段采样。
+- Body state: position, velocity, facing, angular velocity, mode, contact summary.
+- Contact geometry: support planes, normals, points, confidence, material, load share.
+- Future trajectory: six samples at 0.2, 0.4, 0.6, 0.8, 1.0, and 1.2 s.
 
-上行：
+Uplink:
 
-- 高度请求：身体代理下包络目标。
-- 脚相位与锚点：接触预算与锚点驱动输入。
-- 修正请求：teleport、网络修正、根运动差。
+- Height request: target for the lower envelope of the body proxy.
+- Foot phase and anchors: inputs for the contact budget and anchor drive.
+- Correction requests: teleport, network correction, root-motion delta.
 
-## 当前实现
+## Implementation
 
-| 能力 | 位置 |
+| Capability | Location |
 |---|---|
-| 规范化状态、时间、积分 | `Cbl/Core/Physics`、`Cbl/Core/Time` |
-| 接触预算、求解、支撑帧 | `Cbl/Core/Contacts` |
-| collide-and-slide、台阶、teleport | `Cbl/Core/Contacts/Slide` |
-| 权威仲裁、输入归并、冲量档 | `Cbl/Core/Locomotion` |
-| LDF 加载/烘焙 | `Cbl/Core/Data` |
-| 六足切片 | `Test/Morphology/HexapodTest.cpp` |
-| 接触 QP、多形状包含组 | Stage A 计划 |
+| Canonical state, time, integration | `Cbl/Core/Physics`, `Cbl/Core/Time` |
+| Contact budget, solve, support frame | `Cbl/Core/Contacts` |
+| Collide-and-slide, steps, teleport | `Cbl/Core/Contacts/Slide.h` |
+| Authority arbitration, input merge, impulse profiles | `Cbl/Core/Locomotion` |
+| LDF load and bake | `Cbl/Core/Data` |
+| Coupling contract and scheduler | `Cbl/Core/Coupling` |
+| Host ground follow | `Cbl/Host/Backend` |
+| Six-leg slice | `Test/Morphology/HexapodTest.cpp` |
 
-规范条款见 [CBL架构实现规范.md](../../CBL架构实现规范.md)；模块与依赖见 [KernelArchitecture.md](../KernelArchitecture.md)；数值口径见 [NumericModel.md](../NumericModel.md)；数学审计见 [kernel-math-audit.md](../Research/kernel-math-audit.md)。
+The normative kernel model is the LaTeX paper in [the paper directory](../Paper/README.md). For modules and dependencies, see [Kernel architecture](../Reference/KernelArchitecture.md). For quanta and error bounds, see [Numeric model](../Reference/NumericModel.md). For the stable interface, see [C ABI](../Reference/CAbi.md).

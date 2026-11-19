@@ -1,18 +1,18 @@
 @echo off
 chcp 65001 >nul
-rem 先记下脚本目录：shift 会把 %0 也移走，之后再读 %~dp0 会变成参数路径。
+rem Capture the script directory first: shift also consumes %0, so reading %~dp0 later returns an argument path.
 set "SCRIPT_DIR=%~dp0"
 rem CBL - Contact-Based Locomotion (https://github.com/GameGeek-Saikel/contact-based-locomotion)
 rem SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 rem SPDX-License-Identifier: MIT
 rem
 rem @file format-check.bat
-rem @brief clang-format 门禁：检查或就地格式化仓库 C++ 源码。
+rem @brief clang-format gate: check or rewrite the repository C++ sources in place.
 rem
-rem 格式化基准固定为本机 LLVM 23.1.2 的 clang-format，与 clang 编译门禁共用同一套 LLVM：
-rem 不同 clang-format 版本给出不同排版，基准必须唯一。
+rem The formatting baseline is clang-format from the local LLVM 23.1.2 install, shared with the clang build gate:
+rem different clang-format versions lay out code differently, so the baseline must be unique.
 rem
-rem 用法：
+rem Usage:
 rem   Build\format-check.bat
 rem   Build\format-check.bat -Fix
 rem   Build\format-check.bat -ClangFormat "C:\LLVM\bin\clang-format.exe" -AllowAnyVersion
@@ -60,8 +60,8 @@ if /i "%~1"=="-Root" (
     shift
     goto :parse
 )
-echo 未知参数：%~1
-echo 用法：format-check.bat [-ClangFormat PATH] [-Fix] [-AllowAnyVersion] [-Paths "Cbl,Demo"]
+echo Unknown argument: %~1
+echo Usage: format-check.bat [-ClangFormat PATH] [-Fix] [-AllowAnyVersion] [-Paths "Cbl,Demo"]
 exit /b 2
 :parsed
 
@@ -71,15 +71,15 @@ if defined ROOT (
     pushd "%SCRIPT_DIR%.." >nul
 )
 if errorlevel 1 (
-    echo 无法进入仓库根目录。
+    echo Cannot enter the repository root.
     exit /b 1
 )
 set "REPO=%CD%"
 
-rem ===== 定位 clang-format =====
+rem ===== Locate clang-format =====
 if defined CLANG_FORMAT (
     if not exist "%CLANG_FORMAT%" (
-        echo -ClangFormat 指向的文件不存在：%CLANG_FORMAT%
+        echo -ClangFormat points to a missing file: %CLANG_FORMAT%
         exit /b 1
     )
 ) else (
@@ -90,27 +90,27 @@ if not defined CLANG_FORMAT (
     for /f "delims=" %%P in ('where clang-format 2^>nul') do if not defined CLANG_FORMAT set "CLANG_FORMAT=%%P"
 )
 if not defined CLANG_FORMAT (
-    echo 未找到 clang-format 23.1.2。请安装 LLVM 23.1.2，把安装根目录设为 CBL_CLANG_ROOT，
-    echo 或用 -ClangFormat 显式指定。
+    echo clang-format 23.1.2 not found. Install LLVM 23.1.2 and set CBL_CLANG_ROOT to its install root,
+    echo or pass it explicitly with -ClangFormat.
     exit /b 1
 )
 
 set "VERSION_TEXT="
 for /f "delims=" %%V in ('"!CLANG_FORMAT!" --version 2^>^&1') do if not defined VERSION_TEXT set "VERSION_TEXT=%%V"
 echo clang-format: !CLANG_FORMAT!
-echo 版本: !VERSION_TEXT!
+echo Version: !VERSION_TEXT!
 if "!ALLOWANY!"=="0" (
     echo !VERSION_TEXT! | findstr /C:"23.1.2" >nul
     if errorlevel 1 (
-        echo clang-format 版本不匹配：门禁基准是 LLVM 23.1.2，当前是 !VERSION_TEXT!。
-        echo 请改用 LLVM 23.1.2 自带的 clang-format，或用 -AllowAnyVersion 临时绕过。
+        echo clang-format version mismatch: the gate baseline is LLVM 23.1.2, found !VERSION_TEXT!.
+        echo Use the clang-format shipped with LLVM 23.1.2, or pass -AllowAnyVersion to bypass this check.
         exit /b 1
     )
 )
 
-rem ===== 收集受检文件 =====
-rem 目录清单与扩展名必须与 Build/tools/lint_source_patterns.py 和 .github/workflows/ci.yml 的
-rem format 作业逐字一致，三处任一改动都要同步，否则会出现「本地过、CI 炸」的盲区。
+rem ===== Collect files to check =====
+rem The directory list and extensions must match Build/tools/lint_source_patterns.py and the
+rem format job in .github/workflows/ci.yml exactly. Keep all three in sync or local passes break in CI.
 set "FILELIST=%TEMP%\cbl-format-files-%RANDOM%-%RANDOM%.txt"
 type nul > "!FILELIST!"
 set "FILECOUNT=0"
@@ -122,23 +122,23 @@ if defined PATHS (
 for /f %%C in ('type "!FILELIST!" ^| find /c /v ""') do set "FILECOUNT=%%C"
 if "!FILECOUNT!"=="0" (
     del "!FILELIST!" >nul 2>&1
-    echo 没有找到需要检查的源文件。
+    echo No source files found to check.
     exit /b 1
 )
-echo 检查 !FILECOUNT! 个文件
+echo Checking !FILECOUNT! files
 
 if "!FIX!"=="1" (
-    echo 就地格式化...
+    echo Formatting in place...
     for /f "usebackq delims=" %%F in ("!FILELIST!") do (
         "!CLANG_FORMAT!" -i "%%F"
         if errorlevel 1 (
             del "!FILELIST!" >nul 2>&1
-            echo clang-format 就地格式化失败：%%F
+            echo clang-format failed to format in place: %%F
             popd
             exit /b 1
         )
     )
-    echo 已就地格式化。
+    echo Formatted in place.
 )
 
 set "VIOLATIONS=0"
@@ -159,17 +159,17 @@ del "!CHECKOUT!" >nul 2>&1
 
 if not "!VIOLATIONS!"=="0" (
     echo.
-    echo 发现 !VIOLATIONS! 个文件格式违规（示例最多 20 行）。
-    echo 用 -Fix 就地格式化后再提交。
+    echo !VIOLATIONS! files violate the formatting rules; showing at most 20.
+    echo Run -Fix to format them in place before committing.
     popd
     exit /b 1
 )
 
-echo clang-format 门禁通过。
+echo clang-format gate passed.
 popd
 exit /b 0
 
-rem ===== 子过程：把一个目录（或单个文件）的源文件追加到清单 =====
+rem ===== Subroutine: append the source files of one directory (or a single file) to the list =====
 :CollectDir
 set "TARGET=%~1"
 if "%TARGET%"=="" exit /b 0
