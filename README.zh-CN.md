@@ -147,7 +147,6 @@ CTest 每个测试目标注册一项。64 项覆盖内核、验收、动画、�
 | Contract v2 | [Docs/Architecture/ContractV2.md](Docs/Architecture/ContractV2.md) |
 | 场资产 | [Docs/Architecture/FieldAsset.md](Docs/Architecture/FieldAsset.md) |
 | 状态矩阵 | [Docs/Architecture/Status.md](Docs/Architecture/Status.md) |
-| 架构改进清单 | [Docs/Architecture/ImprovementBacklog.md](Docs/Architecture/ImprovementBacklog.md) |
 | PCMF 规范 | [Docs/Architecture/MotionAdaptation.md](Docs/Architecture/MotionAdaptation.md) |
 | PCMF 验收门槛 | [Docs/Architecture/AnimationSystemReview.md](Docs/Architecture/AnimationSystemReview.md) |
 | 脚部滑移度量 | [Docs/Architecture/SlipMetric.md](Docs/Architecture/SlipMetric.md) |
