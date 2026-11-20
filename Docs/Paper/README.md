@@ -29,4 +29,10 @@ Both documents use `article`/`ctexart`, `amsmath`, `booktabs`, `graphicx`, `hype
 
 ## Scope
 
-The paper describes the system architecture, the kernel contract, the contact and impulse model, the animation and coupling interface, the implementation, and the verified properties. It replaces the former Markdown specification. Architecture and implementation details that change with the code remain in [`../Architecture/`](../Architecture/README.md) and [`../Implementation/`](../Implementation/README.md).
+The paper describes the system architecture, the kernel contract, the contact and impulse model, the coupling interface, the implementation, and the verified properties. It also states the claim boundary:
+
+- What is fully physical and what is animation-driven.
+- Which animation, controller, IK, and grounding components are borrowed.
+- Which parts are implemented and which are target designs (one-tick latency, motion adaptation).
+
+The paper is not a claim that the borrowed demo stack is CBL's contribution. See [Borrowed components](../Reference/BorrowedComponents.md) and [Positioning](../Architecture/Positioning.md). Architecture and implementation details that change with the code remain in [`../Architecture/`](../Architecture/README.md) and [`../Implementation/`](../Implementation/README.md).

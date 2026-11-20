@@ -1,17 +1,21 @@
 # Documentation
 
-CBL documentation is organized by layer and topic. Start with the [architecture overview](Architecture/Overview.md). For a runnable example, see the [Demo](Implementation/Demo.md).
+CBL documentation is organized by layer and topic. Start with the [positioning statement](Architecture/Positioning.md) for the claim boundary, then the [architecture overview](Architecture/Overview.md). For a runnable example, see the [Demo](Implementation/Demo.md).
 
 ## Architecture
 
 | Document | Content |
 |---|---|
 | [Architecture index](Architecture/README.md) | Section index |
+| [Positioning](Architecture/Positioning.md) | Claim boundary: fully physical displacement, contact programs, morphology, borrowed stack, target status |
 | [Overview](Architecture/Overview.md) | Three layers, ownership, tick data flow |
 | [Kernel](Architecture/Kernel.md) | Kernel responsibilities, guarantees, Coupling interface |
-| [Animation](Architecture/Animation.md) | Motion Matching, transitions, foot lock, ground rebase |
+| [Animation](Architecture/Animation.md) | Borrowed Motion Matching baseline, transitions, foot lock, ground rebase |
 | [Coupling](Architecture/Coupling.md) | Contracts, timeline, authority, root-motion ledger |
 | [Frame pipeline](Architecture/FramePipeline.md) | Tick order, rates, fallback, replay |
+| [Latency](Architecture/Latency.md) | One-tick report staleness and the target predictor-corrector design |
+| [Motion adaptation](Architecture/MotionAdaptation.md) | Target contact-constrained animation adaptation layer |
+| [Foot slip metric](Architecture/SlipMetric.md) | Absolute contact-to-anchor slip: current defect, required metric, migration plan |
 
 ## Implementation
 
@@ -47,6 +51,7 @@ CBL documentation is organized by layer and topic. Start with the [architecture 
 | Document | Content |
 |---|---|
 | [Build gates](Reference/BuildGates.md) | Compiler, format, source-pattern, and sanitizer gates |
+| [Borrowed components](Reference/BorrowedComponents.md) | Motion Matching, controller, foot IK/grounding, assets: what is borrowed and not claimed |
 | [C ABI](Reference/CAbi.md) | Stable C binary interface |
 | [Dependencies](Reference/Dependencies.md) | Third-party whitelist and reuse rules |
 | [ECS contract](Reference/EcsContract.md) | Component and system contracts |
@@ -69,6 +74,6 @@ CBL documentation is organized by layer and topic. Start with the [architecture 
 
 | Document | Content |
 |---|---|
-| [Paper](Paper/README.md) | CBL architecture paper: build notes and scope |
+| [Paper](Paper/README.md) | CBL architecture paper: positioning, claim boundary, build notes |
 
 LaTeX sources: `Docs/Paper/cbl-kernel-en.tex` and `Docs/Paper/cbl-kernel-zh.tex`.

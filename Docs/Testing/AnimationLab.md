@@ -198,3 +198,4 @@ Animation CTest entries run the real `TickLab()` through `CBLDemo --mode animati
 - Forward prediction handles collision truncation, wall sliding, and steep-slope blocking. It does not avoid or navigate around obstacles. It handles downward ground and slope hits plus box proxies; arbitrary vertical triangle walls are covered by the movement shell's `Blocked` fallback.
 - The debug panel and overlays are host-side drawing. Probes and headless runs do not initialize ImGui.
 - Numeric gates catch jumps and foot slip. They do not replace visual review of animation quality.
+- The current per-leg force cut and several probes use the rate of anchor drift. The required absolute contact-to-anchor metric is an identified defect and a follow-up; see [Foot slip metric](../Architecture/SlipMetric.md).

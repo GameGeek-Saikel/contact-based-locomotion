@@ -3,9 +3,15 @@
 The fused demo and `--mode animation` run an interactive Dear ImGui debug panel.
 The panel scales with the window's short edge and stays anchored to the top-right
 corner. It reads and writes host-side state only: it is not part of the tick
-order, does not write assets, and does not change physics, slip, or probe
-readings. Closing the panel, collapsing it, or turning off overlays leaves the
-simulation bit-identical. The panel starts in English.
+order, does not write assets, and with default settings it does not change
+physics, slip, or probe readings. The per-leg drive and slip overrides are the
+exception: editing them intentionally changes host tuning. Closing the panel,
+collapsing it, or turning off overlays leaves the simulation bit-identical. The
+panel starts in English.
+
+The per-leg slip limit currently controls a speed-based warning and force derate.
+The required absolute contact-to-anchor metric is an identified defect and a
+follow-up; see [Foot slip metric](../Architecture/SlipMetric.md).
 
 ![Options tab](../Assets/debug-panel-options.png)
 

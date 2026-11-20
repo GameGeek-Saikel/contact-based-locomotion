@@ -14,7 +14,7 @@
   linkcolor=blue!50!black,
   citecolor=blue!50!black,
   urlcolor=blue!50!black,
-  pdftitle={基于接触的移动：面向实时角色的确定性接触与动画协同架构},
+  pdftitle={基于接触的移动：面向设计师编排与形态无关角色的完全物理位移内核},
   pdfauthor={Saikel-Orado-Liu}
 }
 
@@ -29,7 +29,7 @@
   columns=fullflexible
 }
 
-\title{基于接触的移动：面向实时角色的确定性接触与动画协同架构}
+\title{基于接触的移动：面向设计师编排与形态无关角色的完全物理位移内核}
 \author{Saikel-Orado-Liu}
 \date{2026}
 
@@ -37,34 +37,112 @@
 \maketitle
 
 \begin{abstract}
-现代游戏中的角色移动必须同时满足两个相互竞争的要求。动画层需要从大规模运动数据库中选出可信的姿态；移动层需要产生稳定、可回放、与渲染帧率无关的位移。本文提出基于接触的移动（Contact-Based Locomotion，CBL），用三层架构分离这两类职责。确定性的接触—冲量内核负责身体位移；Motion Matching 运行时负责姿态选择、脚部接触与地面适配；类型化协同层定义两者的所有权、时序与误差账本。内核以 48 字节的量化状态表示唯一真值，通过优先级仲裁解析权威，以坡度感知的接触预算分配法向载荷，按法向/切向分解施加摩擦锥，用功率预算投影主动冲量，并以固定步长积分和 collide-and-slide 推进身体。接触是唯一的推进来源：摆动脚不能发力，支撑脚只有在动画标记支撑后才能承载。本文给出契约、数学不变量、C ABI 与 LDF 数据通路，以及验收体系。参考实现通过量化状态、积分、能量、均衡、回放与宿主一致性测试；融合演示在斜坡、台阶与凹凸地形上运行，内核单角色单 tick 成本为数十微秒。本文同时报告一个否定结果：逐腿接触冲量原型降低了锚点漂移，却破坏了动画运行时的权威，因此只保留为可选实验，而非默认路径。
+现代角色的动画优先移动栈已经商品化。Motion Matching 从动画数据库中选姿态，胶囊控制器积分输入并处理坡度、台阶与碰撞，根运动、motion warping、脚部 IK 与显示层接地吸收偏差。这些组件成熟，本文不主张它们；参考 Demo 借用它们以保持可玩。本文的贡献是一个完全物理的位移内核：身体每一米位移都由确定性的接触—冲量求解产生，输入与动画都不写规范状态。设计师用接触程序设计移动技巧——移动模式、转向曲线、冲量档、支撑策略与逐肢发力点——平衡性因此成为权威、法向载荷、摩擦与功率的显式、可测试结果，而不是隐式的片段混合。同一套逐肢契约也服务非人体角色；六足站姿与人形走同一套预算、支撑、求解与协同路径，没有物种分支。本文给出三层解耦（物理内核、动画层、协同/桥）、契约、数学不变量与已验证性质；同时明确尚未实现的两项：消除 1 tick 报告陈旧的预测—矫正器，以及用一个求解替代逐问题脚锁/接地的接触约束动画适配层。两者作为目标设计给出验收标准，不作为结果报告。参考实现通过量化状态、积分、能量、均衡、回放、形态与宿主一致性测试；融合 Demo 在斜坡、台阶与凹凸地形上运行，内核单角色单 tick 成本为数十微秒。本文还报告一个否定结果：逐腿接触冲量原型降低了锚点漂移，却破坏了动画运行时的权威，因此只保留为可选实验。
 \end{abstract}
 
 \tableofcontents
 
 \section{引言}
 
-角色控制器要回答一个看似简单的问题：本 tick 之后身体在哪里？动画驱动系统从根运动片段得到答案，物理驱动系统从刚体求解器得到答案。两者都有用，也都以熟悉的方式失败。根运动无法对片段中没有编写的墙作出反应；刚体求解器产生的运动在物理上正确，却未必匹配当前步态，而且结果可能依赖求解顺序、碰撞几何和帧率。
+角色控制器要回答一个看似简单的问题：本 tick 之后身体在哪里？现代引擎用动画优先栈回答：Motion Matching 从大规模数据库选姿态；胶囊控制器积分输入，处理坡度、台阶与碰撞；根运动、motion warping 与 distance matching 对齐片段；脚部 IK、脚锁与显示层接地把脚贴到表面。这些组件成熟、广泛部署，覆盖大多数生产场景；UE5.9、Unity、Godot 都已内置，本文不主张它们。
 
-CBL 采取第三种立场：身体由接触推动，而接触由动画层描述。确定性内核把接触集转换为冲量，积分规范状态并处理碰撞；动画运行时决定显示哪个姿态、哪只脚处于支撑；类型化协同层双向传递决策并记录两者之间的差异。
+CBL 问的是另一个问题：哪一层拥有位移，这个答案带来什么？在动画优先栈里，位移是片段选择与胶囊积分的副产物，平衡性隐含在片段、混合与控制器参数中；系统可以说明角色“能去哪里”，却说不清身体为何加速、刹车或在坡上打滑。CBL 让位移成为物理结果：规范状态只由接触—冲量内核写；动画层报告姿态、支撑相位与接触几何，从不写位移；类型化协同层传递报告并记录差异。
 
-这一设计有三个直接结果。
+我们称之为\emph{完全物理位移}。这个说法指位移，不指整个角色。内核不是通用刚体仿真器：它求解移动专用接触问题——小接触集、已知支撑相位、量化规范状态、固定 tick。姿态仍由动画驱动；主张的是根运动、输入积分或脚本位移都不能移动身体，只有经过权威、接触预算、摩擦、功率与碰撞的接触冲量可以。
+
+完全物理位移改变作者模型。一个移动技巧变成\emph{接触程序}：移动模式、转向曲线、冲量档、支撑策略与逐肢发力点。设计师陈述物理意图，求解器产生响应；平衡性变得显式可测——权威授予、法向载荷、摩擦容量与功率预算解释角色为何加速或打滑。同一套逐肢契约也向非人体角色开放：六足站姿是六个通道加一个步态模式，不是新的求解分支；内核与协同路径形态中立。
+
+性能论证来自同一设计。位移层没有神经网络、训练数据、模型权重与推理；成本按 tick 固定，随接触与几何增长，而不是随动画数据库或模型增长。这正是本文瞄准的差距：一个便宜、确定、可控的小物理模型，而不是一个更大的、模仿运动的模型。我们不主张与学习式运动合成在视觉上等同；那是另一个问题、另一种成本。
+
+本文明确边界。Motion Matching、inertialization、脚部 IK、脚锁、地面重基、胶囊移动与动画资产都是为完成参考 Demo 而借用；它们是可玩集成所必需，不是本文贡献。目标架构还有两项未实现：消除 1 tick 报告陈旧的预测—矫正器，以及接触约束的动画适配层。它们作为目标设计给出验收标准，不作为结果报告。
+
+贡献如下：
 \begin{enumerate}
-  \item \textbf{位移可复现。} 内核是其输入快照与固定 tick 索引的纯函数。相同输入回放得到相同状态哈希。
-  \item \textbf{支撑显式。} 只有动画声明支撑且内核确认接触时，脚才贡献力；腾空脚不能加速身体。
-  \item \textbf{所有权可测试。} 每个跨层量都有固定布局、容量与 1 tick 闩锁；宿主可以替换动画运行时而不重写内核。
+  \item 完全物理位移内核：量化规范状态、权威仲裁、接触预算、摩擦锥、能量投影、支撑约束与 collide-and-slide。
+  \item 面向设计师的接触程序模型：移动技巧是数据，平衡性是物理模型的显式结果。
+  \item 形态中立的逐肢契约：六足站姿走同一套预算、求解与协同路径。
+  \item 三层解耦：类型化协同契约与可替换动画层，并显式声明借用部分。
+  \item 1 tick 延迟消除与接触约束动画适配的目标设计，各自带不变量与验收标准。
+  \item 位移层的实测性能刻画：无学习式推理，固定单 tick 预算。
 \end{enumerate}
 
-本文记录 CBL 仓库中的内核规范与实现。第~\ref{sec:related} 节对照已有控制器与动画系统；第~\ref{sec:architecture} 节给出分层模型；第~\ref{sec:kernel} 节推导状态、接触、冲量与确定性契约；第~\ref{sec:animation} 节描述 Motion Matching 运行时与协同契约；第~\ref{sec:implementation} 节说明代码结构、C ABI 与 LDF；第~\ref{sec:evaluation} 节报告验证证据与被否决的原型；第~\ref{sec:limitations} 节列出当前声明的边界。
+第~\ref{sec:positioning} 节给出主张边界与借用组件；第~\ref{sec:related} 节对照动画优先控制器与学习式运动；第~\ref{sec:architecture} 节给出三层与接触程序模型；第~\ref{sec:kernel} 节推导状态、接触、冲量与确定性契约；第~\ref{sec:animation} 节描述借用的动画基线与协同契约；第~\ref{sec:latency} 与第~\ref{sec:adaptation} 节定义目标延迟与适配设计；第~\ref{sec:implementation} 节说明代码结构、C ABI 与 LDF；第~\ref{sec:evaluation} 节报告已验证性质与否定结果；第~\ref{sec:limitations} 节列出当前主张的边界。
+
+\section{定位与贡献}
+\label{sec:positioning}
+
+\subsection{主张边界}
+
+CBL 主张位移内核、协同契约、形态中立通道模型，以及这套核心的验证；不主张动画栈。表~\ref{tab:claims-zh} 给出各项状态。
+
+\begin{table}[htbp]
+\centering
+\caption{主张状态。“目标”表示本文给出的设计，不是已实现结果。}
+\label{tab:claims-zh}
+\begin{tabular}{@{}p{0.34\linewidth}p{0.17\linewidth}p{0.40\linewidth}@{}}
+\toprule
+主张 & 状态 & 证据 \\
+\midrule
+身体每一米位移都来自接触—冲量求解 & 已实现 & 融合 Demo；\texttt{NoSpeedGain}；接触门控探针 \\
+设计师编排的接触程序 & 部分实现 & LDF 模式、转向、冲量档；Demo 逐腿发力覆盖 \\
+绝对锚点滑移门禁 & 已识别缺陷；目标 & Demo 使用漂移速率；配套滑移口径说明 \\
+形态中立逐肢契约 & 内核边界已实现 & \texttt{Hexapod} 预算、支撑、求解与闩锁测试 \\
+三层解耦且动画栈可替换 & 已实现 & \texttt{Cbl/}、\texttt{Animation/}、\texttt{Bridge/}；内核不链接动画 \\
+消除 1 tick 报告陈旧 & 目标 & 第~\ref{sec:latency} 节 \\
+接触约束动画适配 & 目标 & 第~\ref{sec:adaptation} 节 \\
+内核确定性回放 & 已实现 & 黄金向量、状态哈希、回放帧 \\
+小且无模型的位移成本 & 内核已实测 & 表~\ref{tab:kerneltime-zh} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{完全物理位移}
+
+“完全物理”指位移，不指整个角色。规范状态只由内核写。输入产生意图与牵引请求；动画产生姿态、支撑相位、锚点与接触几何；两者都不写位移。移动身体的力是经过权威、接触预算、摩擦锥、功率预算与碰撞的接触冲量。内核权威路径中没有根运动注入、输入积分或脚本位移。
+
+内核不是通用刚体仿真器。它求解移动专用问题：小接触集、已知支撑相位、姿态部分由动画控制的身体、固定 tick。姿态仍由动画驱动；“完全物理”不等于“没有动画”。
+
+\subsection{借用组件}
+
+表~\ref{tab:borrowed-zh} 列出为让 Demo 可玩而使用的组件。它们被引用与致谢，不是本文贡献。
+
+\begin{table}[htbp]
+\centering
+\caption{借用的 Demo 栈。这些都不是 CBL 贡献。}
+\label{tab:borrowed-zh}
+\begin{tabular}{@{}p{0.25\linewidth}p{0.38\linewidth}p{0.27\linewidth}@{}}
+\toprule
+组件 & 来源 & 在本文中的角色 \\
+\midrule
+Motion Matching & Clavet \cite{clavet2016}；Holden \cite{holden2020}；Epic Pose Search \cite{ueposesearch} & 姿态搜索、数据库、过渡 \\
+Inertialization & Bollo \cite{bollo2018} & 过渡连续性 \\
+脚锁、脚部 IK、地面重基 & Holden 的 code-vs-data 笔记 \cite{holdendisplacement}；行业实践 & 让显示姿态贴住表面 \\
+胶囊控制器 & Unity、Unreal、Jolt、Rapier \cite{unity,unreal,jolt,rapier} & 扫掠、坡度、台阶、贴地 \\
+动画资产 & Quaternius Universal Animation Library（CC0） & Demo 角色与片段 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{非目标}
+
+\begin{itemize}
+  \item CBL 不是通用刚体仿真器、布娃娃或完整接触动力学引擎。
+  \item 它不是 Motion Matching 或动画数据库产品的替代品。
+  \item 它不主张与学习式运动合成在视觉上等同；本文也没有报告与学习式运动系统的实测对比。
+  \item 六足切片证明内核与协同路径，不证明完整非人体资产管线或可渲染角色。
+  \item 延迟与动画适配设计是目标，不作为已实现行为报告。
+\end{itemize}
 
 \section{相关工作}
 \label{sec:related}
 
-\textbf{角色控制器。} Unity、Unreal Engine、Jolt Physics 与 Rapier 等引擎的运动学角色控制器把移动胶囊与渲染网格分离，提供扫掠、坡度限制、台阶偏移与贴地。CBL 复用这些原语，但增加了接触预算、摩擦模型与权威层，使控制器能够解释角色为何加速，而不仅是指出角色可以去哪里。地面跟随沿用贴地控制器的“先埋后抬”模式：先把身体放到实测表面，再让动画吸收不连续。
+\textbf{动画优先移动。} Unreal Engine 5.9、Unity 与 Godot 都提供成熟的移动栈：Motion Matching 或动画树选姿态，胶囊控制器积分输入并处理坡度、台阶与碰撞，根运动、motion warping、脚部 IK 与接地把片段对齐到世界 \cite{ueposesearch,unity,godot}。这些组件覆盖大多数生产场景，且已商品化。CBL 不替代它们，而是可以承载它们；参考 Demo 正是这样做的。贡献在它们下方的位移层，不在它们上方的动画层。
 
-\textbf{Motion Matching。} Motion Matching 通过在运动数据库上最小化特征距离来选择下一姿态 \cite{clavet2016}。Learned Motion Matching 用紧凑网络替代数据库搜索 \cite{holden2020}。CBL 使用 57 维特征（39 维基础特征与 18 维环境特征）、两级 AABB 索引与 inertialization 过渡 \cite{bollo2018}。运行时与引擎解耦，只暴露很小的查询/报告接口。
+\textbf{物理驱动与学习式运动。} 物理驱动角色动画与学习式控制器通过仿真或学习策略产生响应灵敏的高质量运动 \cite{drecon,deepmimic,ase}。它们需要训练数据、网络或策略、推理与模型内存，质量取决于训练分布。CBL 瞄准更窄的问题：无学习策略、由确定性接触模型产生身体位移。两类方法不可互换；本文没有报告与它们的视觉或实测性能对比。相关比较是位移层的成本、确定性与作者可控性。
 
-\textbf{接触模型。} 刚体引擎通常用序列冲量、投影 Gauss--Seidel 或速度级互补求解接触。CBL 不试图做通用刚体仿真，而是求解移动专用的子问题：接触集小、支撑相位已知、身体朝向部分由动画控制。静态接触均衡是一个小型二次规划；动态路径使用逐点锥投影与法向入射项。这样成本有界，结果确定。
+\textbf{Motion Matching。} Motion Matching 通过在运动数据库上最小化特征距离选择下一姿态 \cite{clavet2016}。Learned Motion Matching 用紧凑网络替代数据库搜索 \cite{holden2020}。CBL 的动画运行时实现经典数据库路径：57 维特征、两级 AABB 索引与 inertialization 过渡 \cite{bollo2018}。该运行时是借用的 Demo 基线，不是贡献；目标替代是第~\ref{sec:adaptation} 节的接触约束适配层。
+
+\textbf{接触模型。} 刚体引擎通常用序列冲量、投影 Gauss--Seidel 或速度级互补求解接触。CBL 不试图做通用刚体仿真，而是求解移动专用子问题：接触集小、支撑相位已知、身体朝向部分由动画控制。静态接触均衡是一个小型二次规划；动态路径使用逐点锥投影与法向入射项。通用原语属于先验工作；移动专用表述让成本有界、结果确定。
 
 \textbf{确定性。} 定点算术与整数 tick 调度是回放与回滚的常用工具。CBL 在边界使用量化规范状态，在步内使用未量化工作状态。跨平台逐位一致只对定点路径声明，并由黄金向量守护。
 
@@ -73,31 +151,62 @@ CBL 采取第三种立场：身体由接触推动，而接触由动画层描述�
 
 \subsection{分层与所有权}
 
-CBL 分为三层。表~\ref{tab:layers} 列出职责与代码位置。
+CBL 分为三个逻辑层。表~\ref{tab:layers-zh} 列出职责、代码位置与状态。
 
 \begin{table}[htbp]
 \centering
-\caption{CBL 的三层。}
-\label{tab:layers}
-\begin{tabular}{@{}p{0.18\linewidth}p{0.56\linewidth}p{0.20\linewidth}@{}}
+\caption{CBL 的三层。动画运行时是借用的 Demo 基线；内核与协同契约是 CBL 贡献。}
+\label{tab:layers-zh}
+\begin{tabular}{@{}p{0.14\linewidth}p{0.40\linewidth}p{0.22\linewidth}p{0.12\linewidth}@{}}
 \toprule
-层 & 职责 & 代码 \\
+层 & 职责 & 代码 & 状态 \\
 \midrule
-内核 & 规范状态、权威、接触预算、摩擦、冲量、collide-and-slide & \texttt{Cbl/} \\
-动画运行时 & Motion Matching、inertialization、根运动、脚锁、地面重基 & \texttt{Animation/} \\
-协同 & \texttt{MotionQuery}、\texttt{MotionReport}、\texttt{MotionLedger}、固定 tick、1 tick 闩锁 & \texttt{Cbl/Core/Coupling}、\texttt{Bridge/} \\
+内核 & 规范状态、权威、接触预算、摩擦、冲量、collide-and-slide & \texttt{Cbl/} & 贡献 \\
+动画运行时 & Motion Matching、inertialization、根运动、脚锁、地面重基 & \texttt{Animation/} & 借用基线 \\
+协同与桥 & \texttt{MotionQuery}、\texttt{MotionReport}、\texttt{MotionLedger}、固定 tick、闩锁或预测 & \texttt{Cbl/Core/Coupling}、\texttt{Bridge/} & 贡献 \\
 \bottomrule
 \end{tabular}
 \end{table}
 
+内核是身体位置的唯一写者；动画运行时是姿态与脚相位的唯一写者；协同层不拥有状态，只传输量化决策并记录残差。
+
+契约类型放在 \texttt{Cbl/Core/Coupling}，因为它属于内核稳定 C~ABI 的一部分。这是打包决定，不是层的合并：协同层拥有边界，并作为独立契约测试；动画运行时可替换，内核不链接它也能构建与测试。
+
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\linewidth]{debug-view.png}
-  \caption{融合参考演示：CBL 内核拥有身体位移，Motion Matching 运行时选择姿态。}
+  \caption{融合参考演示：CBL 内核拥有身体位移，借用的 Motion Matching 运行时选择姿态。}
   \label{fig:demo-zh}
 \end{figure}
 
-内核是身体位置的唯一写者；动画运行时是姿态与脚相位的唯一写者；协同层不拥有状态，只传输量化决策并记录残差。
+\subsection{接触程序与发力点}
+
+移动技巧是数据，不是代码分支。表~\ref{tab:contactprogram-zh} 列出作者面。
+
+\begin{table}[htbp]
+\centering
+\caption{接触程序数据。求解器没有物种分支。}
+\label{tab:contactprogram-zh}
+\begin{tabular}{@{}p{0.24\linewidth}p{0.34\linewidth}p{0.34\linewidth}@{}}
+\toprule
+数据 & 内容 & 作用 \\
+\midrule
+\texttt{LocomotionPattern} & 接触驱动或无接触、平衡约束、姿态与角自由度、目标速度、力/功率包络、牵引、接触门控、支撑策略 & 选择物理体制 \\
+\texttt{TurnConstraint} & $a(v)=A_0+A_1v+A_2v^2$、原地转向加速度与速度、偏航角速度上限 & 设定转向响应 \\
+\texttt{ImpulseProfile} & 力上限、蓄力、最短按住、目标速度、释放策略、预算归属、相位掩码 & 设定推、刹、爆发的体感 \\
+逐肢发力点 & 力、方向、前摇、后摇、制动系数、滑移门限 & 让一条腿与另一条腿不同载 \\
+介质与表面 & 重力、浮力、阻力、摩擦、阻力系数 & 让同一技巧在不同材质上不同 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+设计师陈述物理意图；内核解析权威、载荷、摩擦、功率与碰撞。平衡性因此不藏在片段混合里：权威授予、法向载荷、摩擦容量与功率预算解释角色为何加速、停下或打滑。参考 Demo 在调试面板暴露逐片段、逐腿发力覆盖；统一编辑器与接触程序运行时热重载是未来工作。
+
+\subsection{形态}
+
+协同契约最多承载 8 个逐肢通道。接触预算、支撑帧与求解都按接触迭代，不知道通道是腿、手臂还是别的。\texttt{Test/Morphology/HexapodTest.cpp} 让六足站姿走同一套预算、支撑、求解与 1 tick 协同路径；\texttt{MakeHexapodPattern} 以数据给出六个发力点与支撑多边形平衡。
+
+限制在资产侧。参考 Demo 是人形动画；非人体生产仍需要骨架、运动先验、接触标注与重定向映射。内核与逐肢契约不需要物种分支。
 
 \subsection{帧流水线}
 
@@ -112,7 +221,7 @@ CBL 分为三层。表~\ref{tab:layers} 列出职责与代码位置。
   \item 求值动画，并为下一 tick 发布 \texttt{AnimGaitState}。
 \end{enumerate}
 
-顺序是契约的一部分。即使输入相同，重排阶段也会改变结果。
+顺序是契约的一部分。即使输入相同，重排阶段也会改变结果。这里列的是当前带闩锁的管线：内核读取上一 tick 的报告。第~\ref{sec:latency} 节定义用预测替代陈旧报告、再用真实报告矫正的目标时序。
 
 \subsection{权威}
 
@@ -256,22 +365,24 @@ Walk 与侧移使用输入目标加双支撑校正。双脚稳定着地时，把
 
 定点路径跨平台逐位可复现，并由黄金向量守护。浮点路径在同一二进制、同一平台上可复现。回放使用状态哈希、帧字节与回滚快照。步进函数对输入快照是纯函数；所有影响平局排序的规则使用动作标识，而不是注册顺序。
 
-\section{动画运行时与协同}
+\section{动画层与协同}
 \label{sec:animation}
+
+动画运行时是借用基线。它是 CBL 对已发表 Motion Matching、inertialization、脚锁与接地技术的实现，用于让内核 Demo 可玩、可测；不是本文贡献。协同契约与残差账本是 CBL 的，它们让借用层可替换。动画层的目标替代是第~\ref{sec:adaptation} 节的动画适配设计。
 
 \subsection{Motion Matching 运行时}
 
-运行时存储带根运动、模拟骨、接触标注与重采样特征的片段数据库。一帧由 39 维基础特征与 18 维环境特征描述：轨迹、朝向、脚部位置与速度，以及足迹椭圆、障碍罚函数、高度等环境线索。两级 AABB 索引（16 帧盒与 64 帧盒）缩小搜索范围，同时保留暴力路径用于验证。
+运行时存储带根运动、模拟骨、接触标注与重采样特征的片段数据库。一帧由 39 维基础特征与 18 维环境特征描述；环境特征块沿用 environment-aware Motion Matching 的足迹椭圆与高度特征思路 \cite{envmm}。两级 AABB 索引（16 帧盒与 64 帧盒）缩小搜索范围，同时保留暴力路径用于验证，并提供有界长时域搜索选项 \cite{longhorizon}。
 
 选择过程最小化加权特征距离，并包含未来时域项。过渡使用 inertialization：衰减旧姿态与新姿态之间的差，而不是交叉淡化片段。运行时支持原地与根运动两种模式、带世界锚点的脚锁，以及先埋后抬的地面重基。
 
 \subsection{脚锁与地面重基}
 
-脚锁在脚进入支撑时记录世界锚点，用两骨 IK 驱动腿，并按距离或相位规则释放锚点；残差上报协同层。地面重基以支撑平面为参考：先把姿态嵌入表面，再抬升到最低相关脚点接触平面。这样避免缓慢的高度伺服把胶囊压入上坡。
+这些是借用的姿态矫正技术。脚锁在脚进入支撑时记录世界锚点，用两骨 IK 驱动腿，并按距离或相位规则释放锚点；残差上报协同层。地面重基以支撑平面为参考：先把姿态嵌入表面，再抬升到最低相关脚点接触平面。这样避免缓慢的高度伺服把胶囊压入上坡。
 
 \subsection{协同契约}
 
-下行查询携带规范状态、短未来轨迹、支撑平面与环境标志；上行报告携带脚相位、支撑锚点、根运动增量、质心投影与质量标志。两个方向都使用固定容量、量化字段。1 tick 闩锁保证求解器看到上一 tick 的报告，而不是在步内被改写的值。
+下行查询携带规范状态、短未来轨迹、支撑平面与环境标志；上行报告携带脚相位、支撑锚点、根运动增量、质心投影与质量标志。两个方向都使用固定容量、量化字段。当前管线用 1 tick 闩锁保证求解器看到上一 tick 的报告，而不是在步内被改写的值。第~\ref{sec:latency} 节定义消除陈旧报告的目标预测—矫正器。
 
 调度器支持三种模式。\emph{Coupled} 模式下动画根运动拥有位移，内核跟随；\emph{Blended} 模式下内核拥有位移，动画提供修正；\emph{Decoupled} 模式下内核拥有位移，动画只负责呈现。模式切换带迟滞。传送与过期报告降级到安全模式并清空账本。
 
@@ -281,6 +392,135 @@ Walk 与侧移使用输入目标加双支撑校正。双脚稳定着地时，把
 \end{equation}
 目标区间为 $\pm 5\%$。该指标是诊断门禁，不是修正项：比值失败改变测试结果，不改变运动本身。
 
+第二项要求的逐腿诊断量是\emph{绝对锚点滑移}：当前接触点与支撑开始时记录的接触位置之间的距离。门禁必须使用这个距离，而不是它的变化率。60\,Hz 下一 tick 移动 2\,cm 会产生 1.2\,m/s 的大速率，而绝对位移只有 2\,cm；一秒缓慢漂移 5\,cm 的速率很小，绝对误差却更大。参考 Demo 的逐腿发力衰减与部分探针仍使用速率，而不是这个距离；这是已识别的缺陷。目标口径、锚点生命周期与验收用例见配套说明\footnote{\texttt{Docs/Architecture/SlipMetric.md}。}。本文不把绝对门禁报告为已实现。
+
+\section{延迟目标：消除 1 tick 报告陈旧}
+\label{sec:latency}
+
+60\,Hz 下一 tick 是 16.7\,ms。当前管线先求解后动画，闭合接触回路的报告晚一 tick。输入可以在 tick $N$ 改变意图，但求解使用的支撑相位与锚点来自 $N-1$。闩锁是确定且诚实的，但在稳态下可以避免：种植脚通常继续种植，锚点不动，支撑平面缓慢变化。目标是预测—矫正器，而不是更快的闩锁。
+
+\subsection{当前与目标时序}
+
+\begin{verbatim}
+current:
+  tick N: intent -> kernel(report N-1) -> query N -> animation -> report N
+          latch(report N) -> served at N+1
+
+target:
+  tick N: intent -> predict report N* from report N-1 and state N-1
+          -> kernel(report N*) -> query N -> animation -> actual report N
+          -> reconcile(predicted N*, actual N)
+               pose correction -> final pose N, before render
+               contact correction -> tick N+1
+\end{verbatim}
+
+内核读预测的本 tick 报告。动画仍在求解之后，因为它需要状态 $N$；预测器填补空隙，而不是反转管线。反转顺序会让姿态基于 $N-1$ 并产生另一种延迟。
+
+\subsection{预测}
+
+预测器是上一份真实报告、规范状态、当前意图与 tick 增量的纯函数。输出预测报告、逐通道有效掩码与原因位。
+
+\begin{table}[htbp]
+\centering
+\caption{预测规则。预测器只保持或回退，不凭空发明接触。}
+\label{tab:prediction-zh}
+\begin{tabular}{@{}p{0.36\linewidth}p{0.34\linewidth}p{0.22\linewidth}@{}}
+\toprule
+通道状态 & 预测 & 有效性 \\
+\midrule
+支撑、锚点已确认、相位稳定至少两 tick & 锚点保持世界位置；支撑平面保持；叠加平台速度 & 稳定 \\
+支撑、刚进入相位 & 该通道保留上一份真实报告 & 不确定 \\
+摆动 & 保持摆动；锚点不用于推进 & 按相位年龄稳定或不确定 \\
+接触数变化、锚点释放或质量标志置位 & 该通道不预测；用上一份真实报告 & 回退 \\
+首 tick、传送、回滚、模式切换或报告过期 & 整份报告不预测；用闩锁 & 回退 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+锚点保持，不外推。种植脚不应相对地面移动；用身体速度外推会预测脚在滑动，正是系统要消除的误差。只有宿主报告移动平台时支撑平面才移动。接触快照可以在后续阶段用预测身体位置在步前探测；报告预测是必需变更。
+
+\subsection{矫正}
+
+真实报告 $N$ 与预测 $N^{*}$ 比较。残差不丢弃，也不允许成为第二个位移写者。
+
+\begin{itemize}
+  \item \emph{姿态矫正。} 用现有两骨 IK 与姿态偏移路径把种植脚移到真实锚点，作用在形状快照与渲染之前。脚掌在俯仰限内转到真实平面。相位变化释放锚点，不把脚瞬移过台阶。
+  \item \emph{接触矫正。} 把有界矫正带入下一 tick 的接触输入，而不是直接写身体。矫正经过与普通步相同的权威与能量预算；会凭空加能量的矫正被裁剪并置位标志。
+  \item \emph{回退。} 残差超过姿态矫正门限，或出现大不连续（落地、台阶边缘、墙、传送），释放锚点并清空账本。可见的瞬移比小残差更糟。
+\end{itemize}
+
+账本增加版本化扩展：预测标志、锚点误差、姿态矫正、接触矫正与预测年龄。既有字段保留。
+
+\subsection{不变量与验收}
+
+\begin{table}[htbp]
+\centering
+\caption{延迟目标不变量。}
+\label{tab:latencyinvariants-zh}
+\begin{tabular}{@{}p{0.06\linewidth}p{0.86\linewidth}@{}}
+\toprule
+编号 & 不变量 \\
+\midrule
+L1 & 预测是显式输入的纯函数；回放包含预测报告与矫正。 \\
+L2 & 内核仍是规范状态的唯一写者；预测与矫正从不直接写位置、速度或朝向。 \\
+L3 & 预测不能加能量；任何速度矫正都经过权威与能量预算。 \\
+L4 & 预测失败可观测，并回退到真实报告；永不静默。 \\
+L5 & 动画报告仍是支撑相位与锚点的来源；预测只保持或回退，不发明接触。 \\
+L6 & 姿态矫正有界，并作用在形状快照与渲染之前。 \\
+L7 & 相同输入、预测决策与真实报告产生相同状态哈希。 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+验收在同一组探针上比较预测路径与闩锁基线：接触输入年龄、锚点与相位误差、矫正幅度、无振荡、无能量增益、绝对锚点滑移、穿透、悬空、关节步长、输入到可见响应、失败用例、确定性与成本。改善延迟但回退脚部接触的预测被拒绝。
+
+\textbf{状态。} 这是目标设计。参考实现仍使用 1 tick 闩锁。该设计消除陈旧的接触决策，但不消除输入到位移之间的因果步。
+
+\section{动画适配目标}
+\label{sec:adaptation}
+
+借用的动画层把滑步、接触与 IK 分开打补丁：脚锁、显示接地、地面重基、播放率对齐。每个补丁有自己的门限与失效模式，同一视觉缺陷可能来自多个补丁。目标是一个接触约束适配求解。
+
+\subsection{论点}
+
+以移动数据为主信号。内核给出身体轨迹、支撑平面、接触时序与逐肢发力点。紧凑运动先验提供风格：典型循环与姿态，而不是覆盖所有地形的数据库。一个求解把先验投影到当前接触约束：锚点、支撑平面、脚部可达性、关节限位、根高度与过渡。结果是姿态与报告；内核仍是唯一位移写者。
+
+这是片段驱动移动的反向。层不再问“哪个片段匹配轨迹”，而是问“哪个姿态满足接触计划且仍像先验”。滑步、接触与 IK 可达性成为同一个求解的约束。
+
+\subsection{单一约束求解}
+
+\begin{table}[htbp]
+\centering
+\caption{适配约束集。这些约束替代独立后处理补丁。}
+\label{tab:adaptation-zh}
+\begin{tabular}{@{}p{0.23\linewidth}p{0.46\linewidth}p{0.25\linewidth}@{}}
+\toprule
+约束 & 形式 & 替代 \\
+\midrule
+支撑锚点 & 种植接触点保持接触位置；移动平台叠加表面速度 & 脚锁漂移、滑步修正 \\
+地面接触 & 鞋底点在平面内或平面上方一个 skin 内；不穿透、不悬空 & 显示接地、地面重基 \\
+IK 可达 & 目标在肢体可达集内；膝极点与关节限位；不可达目标在支撑平面内移动 & 逐肢 IK 钳制与反向解修复 \\
+根高度 & 身体高度由支撑平面与骨盆几何决定，受腿长限制 & 选姿态后再打根重基 \\
+相位 & 相位跟随内核接触与动画支撑标注；不一致被报告而不是隐藏 & 独立的接地与动画相位检查 \\
+过渡 & 偏移与速度衰减；接触事件跨越混合 & 逐片段混合调参 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+约束不是独立后处理。不可达的脚目标在支撑平面内移动，而不是被静默钳制；移动的支撑平面同时传播到锚点与根；相位不一致释放锚点，而不是拉伸腿。
+
+\subsection{地形与形态}
+
+Walk 先验可以适应楼梯与斜坡，不需要楼梯专用片段。支撑平面来自内核接触或宿主探针；坡上是斜面，台阶上是踏面。脚目标是接触点在该平面上的投影。摆动弧线按相位抬脚以越过台阶边缘。根高度与骨盆偏移跟随支撑多边形；后腿可达性限制下蹲。相位随身体速度与 authored 步幅推进。趾/跟接触按脚部几何与平面滚动。
+
+接口按肢体。两条、四条、六条或八条通道共享同一套相位、锚点、平面与发力点契约；步态是数据（相位偏移、占空比、步幅、支撑多边形）。内核侧已经形态中立。限制在资产侧：非人体角色仍需要骨架、先验、接触标注与重定向映射。
+
+\subsection{资产缩减与状态}
+
+目标降低对穷举动画数据库的依赖，而不是消除 authored 运动。地形与形态变化来自约束与小参数集；风格仍需要基础集。比较指标是固定质量预算下的覆盖与数据库规模：片段数、内存、搜索成本、绝对锚点滑移、可达误差与评审分数。
+
+\textbf{状态。} 这是研究目标。参考 Demo 使用 Motion Matching 加脚锁、显示接地与重基。建议第一阶段先把这三个补丁统一成一个约束投影，同时保留 Motion Matching 作为姿态源；紧凑先验与形态阶段只在验收探针通过后推进。本文不报告数据库缩减结果。
+
 \section{实现}
 \label{sec:implementation}
 
@@ -288,7 +528,7 @@ Walk 与侧移使用输入目标加双支撑校正。双脚稳定着地时，把
 
 内核位于 \texttt{Cbl/}。\texttt{Core/Contacts} 包含快照、探针、支撑、预算、均衡求解与滑动；\texttt{Core/Locomotion} 包含权威、输入归并、意图、冲量档与移动模式；\texttt{Core/Physics} 包含规范状态、工作状态、介质、能量预算与积分器；\texttt{Core/Coupling} 包含契约与调度；\texttt{Math} 包含量子、量化与定点算术；\texttt{Abi} 包含稳定 C 外观；\texttt{Ecs} 包含组件与系统契约。
 
-动画运行时位于 \texttt{Animation/}；\texttt{MotionReport} 到 \texttt{AnimGaitState} 的桥梁位于 \texttt{Bridge/}。Demo 是参考宿主，不属于安装库；它提供共享窗口与场景工具、动画播放器，以及融合（默认）、动画、物理三种模式。
+动画运行时位于 \texttt{Animation/}；\texttt{MotionReport} 到 \texttt{AnimGaitState} 的桥梁位于 \texttt{Bridge/}。内核与协同契约是 CBL 贡献；动画运行时是借用基线。Demo 是参考宿主，不属于安装库；它提供共享窗口与场景工具、动画播放器，以及融合（默认）、动画、物理三种模式。
 
 \subsection{C ABI 与 LDF}
 
@@ -296,7 +536,25 @@ C ABI 暴露不透明句柄、带版本的机构体、容量查询与错误码�
 
 \subsection{性能}
 
-内核预算为：普通人形每角色每 tick 0.07--0.15\,ms；复杂动作 0.15--0.35\,ms；超大接触集 0.12--0.25\,ms。参考机器上融合 Demo 平地 30--34\,$\mu$s/tick，课程地形 95--105\,$\mu$s/tick。场景碰撞使用盒体与三角面边界，粗筛拒绝不可能与扫掠相交的盒体。
+位移层是性能主张。表~\ref{tab:kerneltime-zh} 把内核成本与完整 Demo 成本分开；动画搜索与姿态成本是借用的，不属于内核主张。
+
+\begin{table}[htbp]
+\centering
+\caption{参考成本测量。完整 Demo 行包含借用的动画栈，不能当作内核成本。}
+\label{tab:kerneltime-zh}
+\begin{tabular}{@{}p{0.38\linewidth}p{0.34\linewidth}p{0.22\linewidth}@{}}
+\toprule
+路径 & 单角色单 tick 成本 & 范围 \\
+\midrule
+内核，常见人形 & 0.07--0.15\,ms & 内核贡献 \\
+内核，复杂运动 & 0.15--0.35\,ms & 内核贡献 \\
+融合 Demo，平地 & 总计 31--33\,$\mu$s；内核步约 12\,$\mu$s & 完整 Demo，含借用动画 \\
+融合 Demo，课程地形 & 总计 108--113\,$\mu$s；内核步约 45\,$\mu$s & 完整 Demo，含借用动画 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+内核没有神经网络、训练数据、模型权重与推理；成本随接触与几何图元数增长，而不是随数据库或模型增长。本文没有报告与学习式运动系统的实测对比；同类位移层的比较是未来工作。完整 Demo 成本包含 Motion Matching 搜索与姿态求值，那是借用栈的成本，也是动画适配目标的动机。
 
 \section{评估}
 \label{sec:evaluation}
@@ -304,6 +562,30 @@ C ABI 暴露不透明句柄、带版本的机构体、容量查询与错误码�
 \subsection{方法}
 
 验证分为三层。默认构建注册 64 个 CTest 项，六个 GoogleTest 二进制共 602 个用例。单元与性质测试在 GoogleTest 下运行，并注册为 CTest 目标；验收测试覆盖退出门槛与对抗输入；Demo 探针用脚本输入驱动真实宿主，断言位移、脚滑、播放率、关节步长与地形接触。黄金向量与回放哈希覆盖确定性路径。
+
+\subsection{主张与证据}
+
+表~\ref{tab:claimevidence-zh} 把已实现主张映射到证据。目标设计不作为已验证行为列出。
+
+\begin{table}[htbp]
+\centering
+\caption{已实现主张的证据。部分实现与目标主张见表~\ref{tab:claims-zh}。}
+\label{tab:claimevidence-zh}
+\begin{tabular}{@{}p{0.28\linewidth}p{0.44\linewidth}p{0.18\linewidth}@{}}
+\toprule
+主张 & 证据 & 范围 \\
+\midrule
+接触是唯一推进来源 & \texttt{NoSpeedGainTest}；融合接触门控探针；无支撑探针 & 内核与融合 Demo \\
+每一米位移由内核拥有 & 融合 Demo 路径；内核不链接动画可构建；C~ABI 冒烟 & 内核与宿主 \\
+形态中立通道 & \texttt{Hexapod} 预算、支撑、求解与协同测试 & 内核与协同 \\
+三层解耦 & 内核测试不链接 \texttt{Animation/}；契约布局测试 & 内核与协同 \\
+设计师接触程序 & LDF 校验与烘焙；\texttt{CBLDemoLabTuningTests}；六足模式 & 部分实现 \\
+确定性回放 & C1--C13；黄金向量；状态哈希回放 & 内核 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+绝对锚点滑移门禁刻意不在此表中。Demo 当前的逐腿发力衰减与部分探针使用锚点漂移速率；要求的接触点—锚点距离口径是已识别缺陷与目标，见配套滑移口径说明。
 
 \subsection{数学性质}
 
@@ -330,9 +612,13 @@ C10 & 重置工作状态会丢弃旧残差 & \texttt{KernelHardening} \\
 C11 & 大 tick 索引不会使时间换算溢出 & \texttt{StepSchedule} \\
 C12 & 定点路径支持持续冲量，与浮点同阶 & \texttt{Integrator} \\
 C13 & 非有限衰减、极小动画推进与 LDF 填充不会产生非法状态 & \texttt{ForcedMomentum}、\texttt{FootSlip}、\texttt{Ldf} \\
+C14 & 六足站姿分配载荷、聚合支撑、托住重力，并让六通道步态走同一协同路径 & \texttt{Hexapod} \\
+C15 & 没有支撑接触时内核不产生推进；摆动脚不能加速身体 & \texttt{NoSpeedGainTest}、接触门控探针 \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+绝对锚点滑移门禁不在已验证性质中。它是目标：Demo 当前的逐腿发力衰减与部分探针使用锚点漂移速率，而要求的量是接触点—锚点距离。配套滑移口径说明定义验收用例。
 
 \subsection{接触均衡}
 
@@ -342,7 +628,13 @@ C13 & 非有限衰减、极小动画推进与 LDF 填充不会产生非法状态
 
 融合 Demo 在平地、12$^\circ$、22$^\circ$、32$^\circ$ 斜坡、0.18\,m 楼梯、0.20\,m 平台、50$^\circ$ 对照坡与墙体上测试。平地探针窗口内身体行程 5.20\,m；各坡档的单 tick 身体抬升跟随理想表面抬升，显示根吸收台阶不连续。走路时可见台阶约 27\,mm，冲刺时约 65\,mm，接近竖向速率的物理下界。0.45\,m 障碍在冲刺时挡住且不起坡；50$^\circ$ 坡与墙仍被挡住。
 
-材质牵引顺序符合预期：沥青、湿草、沙、冰的净推进严格递减。没有支撑脚时接触门控不产生推进；在门控场景中脚滑比保持在目标区间内。
+材质牵引顺序符合预期：沥青、湿草、沙、冰的净推进严格递减。没有支撑脚时接触门控不产生推进；在门控场景中代码—动画行程比保持在目标区间内。当前逐腿滑移门禁使用锚点漂移速率：一 tick 2\,cm 会被读成 1.2\,m/s，而一秒缓慢漂移 5\,cm 只会被读成 0.05\,m/s，低于所有速率门禁。要求的绝对接触点—锚点检查见配套滑移口径说明，尚未实现。
+
+\subsection{目标与缺陷状态}
+
+一 tick 预测器与动画适配层没有评估，因为尚未实现。它们的不变量与验收标准在第~\ref{sec:latency} 与第~\ref{sec:adaptation} 节。当前带闩锁的管线是这些设计必须在同一组探针上超过的基线。把设计当作结果报告是范畴错误。
+
+脚部滑移口径不是目标设计，而是已识别缺陷：当前发力衰减与部分探针使用漂移速率，而要求的量是绝对接触点—锚点距离。配套说明定义口径、锚点生命周期与验收用例；本文不把绝对门禁报告为已修复。
 
 \subsection{否定结果：逐腿接触冲量}
 
@@ -354,19 +646,27 @@ C13 & 非有限衰减、极小动画推进与 LDF 填充不会产生非法状态
 \label{sec:limitations}
 
 \begin{enumerate}
+  \item 参考管线仍把动画报告闩锁一 tick。预测—矫正是目标设计，不是已实现结果；它也不能消除输入与身体位移之间的因果步。
+  \item 动画适配层是目标设计。Demo 使用借用的 Motion Matching 运行时加脚锁、显示接地与地面重基，不报告数据库缩减结果。
+  \item 借用的动画与控制器栈占 Demo 大部分。本文主张仅限内核、协同契约、逐肢通道模型及其验证。
+  \item 没有测量学习式运动基线。性能主张是内核固定、无模型的成本，不是与完整学习动画系统的对比。
   \item 默认载荷路径仍是载荷分摊。静态均衡 QP 已实现并测试，但不是默认路径；其动态切向修正尚未与静态锥统一。
   \item 未实现全局速度级 LCP。当前互补性声明仅限于静态载荷：法向力非负、主动集与固定迭代顺序。
   \item 接触力矩不驱动角动量。Demo 的偏航仍由输入驱动。均衡测试中的力矩平衡是静力扳手平衡，不是完整刚体动力学声明。
   \item 未实现定点接触 QP。定点路径覆盖持续冲量，但不声明接触求解的跨平台逐位一致。
   \item Run 与 Jog 播放率故意固定为 1$\times$。在 authored 支撑相扫描与 2.81\,m/s 身体速度下，脚仍有滑移；消除残余需要资产重定向、脚部落位或逐脚锁定，而不是调制播放率。
   \item 地面跟随的胶囊会与可站立坡面重叠最多 $r(1/\cos\theta-1)$，32$^\circ$ 时为 5.4\,cm。胶囊用于墙体，地面由脚负责。
+  \item 六足结果验证内核与协同路径，不验证可渲染非人体角色、非人体运动先验或生产重定向管线。
+  \item 当前逐腿发力衰减与部分探针使用锚点漂移速率，而不是要求的绝对接触点—锚点距离。一 tick 2\,cm 会被读成 1.2\,m/s 的速率，而缓慢 5\,cm 漂移可以通过所有速率门禁。绝对口径及其验收用例见配套滑移口径说明，属于后续实现。代码—动画行程比是独立诊断，不能替代它。
 \end{enumerate}
 
 \section{结论}
 
-CBL 分离姿态与位移，同时不隐藏任何一方。内核拥有量化规范状态与小型、可测试的接触模型；动画运行时拥有运动数据库、脚相位与姿态；协同层用固定容量消息、1 tick 闩锁与残差账本使边界显式。由此得到的移动系统可以回放、可以测试，也可以在不放弃接触驱动响应性的前提下接入引擎。
+CBL 让身体位移成为物理结果，而不是片段选择与胶囊参数的副产物。内核拥有量化规范状态与小型、可测试的接触模型。设计师用接触程序编排移动技巧，平衡性成为权威、载荷、摩擦与功率的显式结果。逐肢契约把同一求解扩展到非人体角色；六足站姿走同一套预算、支撑、求解与协同路径。动画层可替换，在参考 Demo 中是借用的。
 
-当前实现已覆盖内核、Motion Matching 运行时与融合演示。剩余工作集中在动态接触层：速度级互补求解、接触驱动的角动量、定点接触路径，以及 1$\times$ 播放残余滑移的原则性解决。
+本文刻意说明不主张什么。Motion Matching、inertialization、脚部 IK、脚锁、地面重基、胶囊移动与动画资产都是为完成 Demo 而借用。一 tick 预测器与动画适配层是带不变量与验收标准的目标设计，不是已实现结果。已验证主张是内核、协同契约、形态中立通道及其性能与确定性。
+
+剩余工作集中在四处。第一，动态接触层：速度级互补求解、接触驱动角动量、定点接触路径。第二，延迟目标：预测报告、有界矫正与可观测回退。第三，动画适配目标：在紧凑先验上用一个接触约束求解，并与当前 Motion Matching 基线对比。第四，脚部滑移口径：把基于速率的发力衰减与探针检查改为绝对接触点—锚点距离，包含一 tick 2\,cm 与缓慢 5\,cm 验收用例。每一项都有明确的验收路径；通过之前不作主张。
 
 \appendix
 
@@ -394,7 +694,7 @@ CBL 分离姿态与位移，同时不隐藏任何一方。内核拥有量化规�
 
 \section{验收判据}
 
-验收套件覆盖三类。\emph{内核}：纯步进、相同输入序列、渲染帧率无关、注册顺序无关、与引擎解耦的构建。\emph{接触}：跨形态共享数据、连跳时序、由内核位移计算脚滑比、推腿转向涌现、账本检测注入速度、搜索器攻击、多形状预算、回放与回滚一致、1 tick 闩锁、形态中立通道、台阶/坡面分类、预算守恒、摩擦角翻转、$\cos\theta$ 载荷、接触点非空、坡面站/滑分类。\emph{扩展}：异质法线均衡、$C\ge4$ 互补、坡面驱动水平进度 $v\cos\theta$、上坡请求受 $\mu_s\sum N_k/m$ 限制、台阶抬升功 $W_{\text{lift}} = mg\Delta h$。动态速度级与角动量扩展明确不在当前声明内。
+验收套件覆盖三类。\emph{内核}：纯步进、相同输入序列、渲染帧率无关、注册顺序无关、与引擎解耦的构建。\emph{接触}：跨形态共享数据、六足站姿走同一预算/求解/协同路径、连跳时序、代码—动画行程比、推腿转向涌现、账本检测注入速度、搜索器攻击、多形状预算、回放与回滚一致、1 tick 闩锁、台阶/坡面分类、预算守恒、摩擦角翻转、$\cos\theta$ 载荷、接触点非空、坡面站/滑分类。\emph{扩展}：异质法线均衡、$C\ge4$ 互补、坡面驱动水平进度 $v\cos\theta$、上坡请求受 $\mu_s\sum N_k/m$ 限制、台阶抬升功 $W_{\text{lift}} = mg\Delta h$。动态速度级与角动量扩展明确不在当前声明内。延迟与动画适配目标在第~\ref{sec:latency} 与第~\ref{sec:adaptation} 节有各自验收标准；绝对锚点滑移门禁是目标，验收用例见配套滑移口径说明。它们都不属于当前通过声明。
 
 \begin{thebibliography}{9}
 
@@ -452,6 +752,46 @@ Google.
 J.~McFarlane.
 \newblock Compositional Numeric Library (CNL).
 \newblock \url{https://github.com/johnmcfarlane/cnl}, 2024.
+
+\bibitem{ueposesearch}
+Epic Games.
+\newblock Motion Matching in Unreal Engine.
+\newblock \url{https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine}, 2025.
+
+\bibitem{godot}
+Godot Engine contributors.
+\newblock AnimationTree and CharacterBody3D documentation.
+\newblock \url{https://docs.godotengine.org/en/stable/}, 2025.
+
+\bibitem{holdendisplacement}
+D.~Holden.
+\newblock Code vs data-driven displacement.
+\newblock \url{https://theorangeduck.com/page/code-vs-data-driven-displacement}, 2024.
+
+\bibitem{drecon}
+D.~Holden, T.~Komura, and J.~Saito.
+\newblock DReCon: data-driven responsive control of physics-based characters.
+\newblock \emph{ACM Transactions on Graphics}, 38(6), 2019.
+
+\bibitem{deepmimic}
+X.~B. Peng, P.~Abbeel, S.~Levine, and M.~van de Panne.
+\newblock DeepMimic: example-guided deep reinforcement learning of physics-based character skills.
+\newblock \emph{ACM Transactions on Graphics}, 37(4), 2018.
+
+\bibitem{ase}
+X.~B. Peng, Y.~Guo, L.~Halper, S.~Levine, and S.~Fidler.
+\newblock ASE: large-scale reusable adversarial skill embeddings for physically simulated characters.
+\newblock \emph{ACM Transactions on Graphics}, 41(4), 2022.
+
+\bibitem{envmm}
+\newblock Environment-aware motion matching.
+\newblock \emph{ACM Transactions on Graphics}, 2025.
+\newblock DOI: 10.1145/3763334.
+
+\bibitem{longhorizon}
+\newblock Long-horizon motion matching.
+\newblock \emph{IEEE Access}, 2023.
+\newblock DOI: 10.1109/ACCESS.2023.3240589.
 
 \end{thebibliography}
 

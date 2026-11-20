@@ -2,6 +2,8 @@
 
 The kernel is the only writer of body displacement. It consumes the previous canonical state, the current intent and grants, and the previous contact snapshot. It produces the canonical state for the current tick.
 
+**Status: CBL contribution.** This is the fully physical part of the system: every meter of displacement is produced by the contact-impulse solve. It is not a general rigid-body simulator. The animation runtime is a borrowed demo stack; see [Positioning](Positioning.md) and [Borrowed components](../Reference/BorrowedComponents.md).
+
 ## Single-frame solve
 
 ```text
@@ -81,6 +83,26 @@ Flat ground and a single slope reduce to the analytic load share. Heterogeneous 
 The kernel decides what blocks movement. The host sweep treats standable surfaces (`n·up >= MaxSlopeCos`) and low obstacles within the step height as ground, not as walls. After the horizontal sweep, the host probes once more for a support surface and places the body proxy on it. `DemoGroundFollowConfig` and `SupportPolicy` hold the slope and step limits.
 
 Shape geometry stays in `Slide.h`. The kernel remains geometry-free.
+
+## Contact program
+
+A movement technique is selected by data, not by a code branch:
+
+| Data | Source | Effect |
+|---|---|---|
+| `LocomotionPattern` | `Cbl/Core/Locomotion/LocomotionPattern.h` | Contact-driven or non-contact regime, balance constraint, posture and angular freedom, target speed, force/power envelope, traction, contact gate, support policy |
+| `TurnConstraint` | Inside the pattern | Acceleration curve `a(v) = A0 + A1 v + A2 v²`, pivot acceleration and speed, yaw-rate cap |
+| `ImpulseProfile` | `Cbl/Core/Locomotion/ImpulseProfile.h` | Force cap, charge, minimum hold, target speed, release policy, budget owner, phase mask |
+| Per-limb force site | Host tuning; `Demo/App/AnimationLab/Lab/LabState.h` | Force, direction, wind-up, follow-through, brake coefficient, slip limit |
+| Medium and surface | LDF media and host material table | Gravity, buoyancy, drag, friction, resistance |
+
+The solver contains no species branch. Adding a movement technique is a data change; adding a morphology is a channel-count and asset change. The current demo exposes per-clip per-leg force overrides in the debug panel. A unified authoring tool and runtime hot reload are future work.
+
+## Morphology
+
+The coupling contract carries up to eight per-limb channels. The contact budget, support frame, and solve iterate contacts; they do not know whether the channels are legs, arms, or something else. `Test/Morphology/HexapodTest.cpp` runs a six-leg stance through the same budget, support, solve, and coupling latch. `LocomotionPattern::MakeHexapodPattern` is data: six force points, support-polygon balance, full posture and angular freedom.
+
+The limit is asset-side: the reference demo has humanoid animation. A non-humanoid production still needs retargeting, contact annotation, and a pose source for that body.
 
 ## Guarantees
 

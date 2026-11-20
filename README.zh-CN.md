@@ -4,28 +4,54 @@
   <img src="Docs/Assets/debug-view.png" alt="CBL 参考演示" width="100%"/>
 </p>
 
-CBL 是面向 3D 游戏的引擎无关移动系统，由确定性接触/冲量内核、Motion Matching 动画运行时与类型化协同层组成。内核负责身体位移；动画运行时负责姿态选择、脚部接触与地面适配；协同层定义两者的所有权、时序与误差账本。
+CBL 是面向 3D 角色的引擎无关、**完全物理**移动内核。身体每一米位移都来自确定性的接触—冲量求解；动画层只提供姿态、支撑相位与接触几何，从不写位移。类型化协同层显式维护所有权、时序与误差账本。
 
-系统在斜坡、台阶与凹凸地形上提供响应灵敏的移动，同时保持可回放、可测试。摆动脚永不推进身体；支撑脚只有在动画标记支撑且内核确认接触后才贡献力。
+参考 Demo 使用 Motion Matching、脚锁与显示层接地，让内核可以实际运行和验收。这些组件是为完成 Demo 而**借用**的，不是项目的技术路线；见 [Borrowed components](Docs/Reference/BorrowedComponents.md)。
 
-## 特性
+## 定位
 
-- 确定性内核：48 字节量化规范状态、60 Hz 固定 tick、权威仲裁、接触预算、摩擦锥、能量投影、回放哈希与稳定 C ABI。
-- Motion Matching 运行时：57 维特征（39 基础 + 18 环境）、两级 AABB 搜索、inertialization 过渡、两骨脚锁与先埋后抬的地面重基。
-- 协同契约：固定容量 `MotionQuery`、`MotionReport`、`MotionLedger`，1 tick 闩锁、权限模式与残差账本。
+| 问题 | CBL 的回答 | 状态 |
+|---|---|---|
+| 身体位移从哪里来？ | 接触冲量经过权威、接触预算、摩擦锥、功率预算与碰撞后推动身体。根运动、输入积分与脚本位移都不写规范状态。 | 已实现 |
+| 设计师如何构建移动技巧？ | 用接触程序设计：移动模式、转向曲线、冲量档、逐肢发力点、表面响应。求解器产生运动，平衡性显式且可测试。 | 部分实现 |
+| 只支持人形吗？ | 契约提供 8 个逐肢通道；六足站姿走同一套预算、支撑、求解与协同路径。步态是数据，不在求解器里分物种。 | 内核边界已实现 |
+| 1 tick 延迟怎么办？ | 目标：从上一份真实报告预测本 tick 报告，再用真实报告在同帧矫正。当前参考管线仍使用 1 tick 闩锁。 | 目标设计 |
+| 动画层怎么办？ | Motion Matching 与脚锁是借用的基线；目标是统一的接触约束动画适配层，把滑步、可达性与接触作为一个问题求解。 | 借用基线；目标设计 |
+| 为什么不用学习模型？ | 位移层没有网络、训练数据或推理；成本按 tick 固定，随接触数增长，而不是随模型或数据库增长。 | 内核已有实测 |
+
+完整口径见 [Positioning](Docs/Architecture/Positioning.md)。简版：CBL 只主张位移内核、协同契约、形态中立通道模型，以及这套核心的性能与验证；不主张 Motion Matching、inertialization、脚部 IK、脚锁、地面重基、胶囊移动或动画资产。
+
+## 已实现
+
+- 确定性内核：48 字节量化规范状态、60 Hz 固定 tick、权威仲裁、接触预算、摩擦锥、能量投影、支撑约束、collide-and-slide、回放哈希与稳定 C ABI。
+- 协同契约：固定容量 `MotionQuery`、`MotionReport`、`MotionLedger`；1 tick 闩锁；权威模式；残差账本。
+- 形态中立协同：8 个逐肢通道；六足切片走同一套预算、求解与闩锁。
 - 参考 Demo 三种模式：融合（默认）、动画、物理。融合模式中内核是身体位置的唯一写者。
 - C++20、CMake 3.24+、OpenGL 3.3，并为 C#、GDScript、Rust 与引擎插件提供 C ABI。
 
+已知限制：Demo 当前的脚部滑移发力衰减与部分探针使用锚点漂移速率。要求的绝对接触点—锚点距离口径（含一 tick 2 cm 与缓慢 5 cm 两类情形）见 [Foot slip metric](Docs/Architecture/SlipMetric.md)，属于本次文档改口径后的后续实现。
+
+## 借用栈
+
+| 组件 | 在 Demo 中的角色 | 是否主张 |
+|---|---|---|
+| Motion Matching 运行时 | 姿态选择、搜索、过渡 | 否 |
+| Inertialization | 过渡连续性 | 否 |
+| 胶囊控制器原语 | 扫掠、坡度、台阶、贴地 | 否 |
+| 脚锁、脚部 IK、地面重基 | 让显示姿态贴住表面 | 否 |
+| Universal Animation Library 资产 | 角色与动画片段 | 否 |
+
+内核可以换接其它动画栈。如果替换动画层会让内核测试失败，说明边界划错了。
+
 ## 架构
 
-| 层 | 职责 | 代码 |
-|---|---|---|
-| 内核 | 规范状态、权威、接触预算、摩擦、冲量、collide-and-slide | `Cbl/` |
-| 动画运行时 | Motion Matching、inertialization、根运动、脚锁、地面重基 | `Animation/`；Demo 适配在 `Demo/Animation` |
-| 协同 | `MotionQuery` / `MotionReport` / `MotionLedger`、固定 tick、1 tick 闩锁 | `Cbl/Core/Coupling` 与 `Bridge/` |
-| 融合 Demo | 接地门控位移、地形摩擦、逐脚探针、滑移门禁 | `Demo/App/AnimationLab/Lab/LabKernel.*` |
+| 层 | 职责 | 代码 | 状态 |
+|---|---|---|---|
+| 物理内核 | 规范状态、权威、接触预算、摩擦、冲量、能量、collide-and-slide | `Cbl/` | CBL 贡献 |
+| 动画 | Motion Matching 或其它姿态源、脚锁、接地 | `Animation/`；Demo 适配在 `Demo/Animation` | 借用的 Demo 基线 |
+| 协同与桥 | `MotionQuery` / `MotionReport` / `MotionLedger`、固定 tick、闩锁或预测、残差账本 | `Cbl/Core/Coupling` 与 `Bridge/` | CBL 贡献 |
 
-完整设计从 [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) 开始；内核规范见 [Docs/Paper/](Docs/Paper/README.md) 的 LaTeX 论文。
+设计从 [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) 开始；口径与目标设计见 [Positioning](Docs/Architecture/Positioning.md)、[Latency](Docs/Architecture/Latency.md)、[Motion adaptation](Docs/Architecture/MotionAdaptation.md)。规范长文见 [Docs/Paper/](Docs/Paper/README.md) 的中英 LaTeX 论文。
 
 ## 要求
 
@@ -87,7 +113,7 @@ Build\cbl.bat -Task run -Mode animation     rem 脚本化启动
 | 路径 | 内容 |
 |---|---|
 | `Cbl/` | 引擎无关内核库；安装目标 |
-| `Animation/` | 引擎无关动画运行时 |
+| `Animation/` | 引擎无关动画运行时（借用基线） |
 | `Bridge/` | `MotionReport` 到 `AnimGaitState` 的协同桥 |
 | `Demo/` | 参考宿主：共享工具、动画适配器与三种 Demo 模式 |
 | `Test/` | 内核、验收、宿主与框架测试 |
@@ -111,8 +137,13 @@ CTest 每个测试目标注册一项。64 项覆盖内核、验收、动画、�
 | 主题 | 文档 |
 |---|---|
 | 文档索引 | [Docs/README.md](Docs/README.md) |
+| 定位与主张边界 | [Docs/Architecture/Positioning.md](Docs/Architecture/Positioning.md) |
 | 架构总览 | [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) |
-| 内核模型 | [Docs/Paper/README.md](Docs/Paper/README.md) |
+| 延迟目标 | [Docs/Architecture/Latency.md](Docs/Architecture/Latency.md) |
+| 动画适配目标 | [Docs/Architecture/MotionAdaptation.md](Docs/Architecture/MotionAdaptation.md) |
+| 脚部滑移口径 | [Docs/Architecture/SlipMetric.md](Docs/Architecture/SlipMetric.md) |
+| 借用组件 | [Docs/Reference/BorrowedComponents.md](Docs/Reference/BorrowedComponents.md) |
+| 架构论文 | [Docs/Paper/README.md](Docs/Paper/README.md) |
 | 动画运行时 | [Docs/Architecture/Animation.md](Docs/Architecture/Animation.md) |
 | 协同层 | [Docs/Architecture/Coupling.md](Docs/Architecture/Coupling.md) |
 | 帧管线 | [Docs/Architecture/FramePipeline.md](Docs/Architecture/FramePipeline.md) |

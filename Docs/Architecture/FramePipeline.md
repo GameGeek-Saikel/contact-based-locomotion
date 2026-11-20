@@ -48,6 +48,8 @@ Search and pose are separate. A search tick can select a frame while every physi
 
 The first tick has an empty report. A stale report invalidates anchors, and the kernel falls back to its own contact data.
 
+This table describes the current latched pipeline. The target replaces the stale report with a predicted current-tick report and corrects against the actual report in the same frame; see [Latency](Latency.md). The contact snapshot latency is a separate, lower-priority target.
+
 ## Rendering interpolation
 
 A host that renders faster than the tick rate must:
@@ -80,7 +82,7 @@ input -> MergeInputSnapshot -> MotionIntent -> steering -> Arbitrate
   -> contact sample and probe offsets for the next tick
 ```
 
-The kernel is the only writer of body position. Only contact force that carries weight, minus ground resistance, can accelerate the body. Animation reads the same tick state and the previous tick's contact. Contact data and `MotionReport` cross the layer boundary with a one-tick latch.
+The kernel is the only writer of body position. Only contact force that carries weight, minus ground resistance, can accelerate the body. Animation reads the same tick state and the previous tick's contact. Contact data and `MotionReport` cross the layer boundary with a one-tick latch in the current pipeline; the target is in [Latency](Latency.md).
 
 ## Surface velocity
 
@@ -99,4 +101,4 @@ Without this term, rigid-body friction treats the whole body as sliding on the g
 
 Physics steps and near-character foot lock keep their fixed rate.
 
-For the demo stage sequence, see [Demo architecture](../Implementation/DemoArchitecture.md). For authority modes and the ledger, see [Coupling](Coupling.md). For the kernel solve, see [Kernel](Kernel.md).
+For the demo stage sequence, see [Demo architecture](../Implementation/DemoArchitecture.md). For authority modes and the ledger, see [Coupling](Coupling.md). For the kernel solve, see [Kernel](Kernel.md). For the target predictor-corrector schedule, see [Latency](Latency.md).

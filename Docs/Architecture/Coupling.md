@@ -2,6 +2,10 @@
 
 The coupling layer connects the kernel and animation runtime. It owns the typed contract, the fixed tick schedule, the one-tick latch, the authority mode, and residual accounting.
 
+It is the third logical layer and a CBL contribution. The contract types live in `Cbl/Core/Coupling` because they are part of the kernel's stable C ABI, but the layer is not a kernel subsystem: it defines the boundary and is tested as a separate contract. The runtime bridge is in `Bridge/`. It writes neither body displacement nor pose; it can request a pose offset, release anchors, or clamp a residual.
+
+The one-tick latch described below is the current implementation, not a permanent invariant. The target predictor-corrector schedule is in [Latency](Latency.md).
+
 ## Contract
 
 The contract has a semantic shape and a quantized transport form. `Cbl/Core/Coupling/Contract.h` defines the transport types. The bridge converts axis order, space, and quanta.
@@ -36,7 +40,7 @@ The host tag overrides replace the runtime Walk rules for that query. `MotionQue
 | `RootBoneYawOffset` | Root-bone yaw relative to the bind-pose root, in `[-π, π]` |
 | `BalanceProjection` | Balance reference point |
 | `MinFootHeight` | Lowest foot height |
-| `FootSlipRatio` | Support-foot slip speed divided by body horizontal speed |
+| `FootSlipRatio` | Support-foot slip **rate** divided by body horizontal speed; a speed diagnostic, not the absolute anchor distance. The required absolute gate is specified in [Foot slip metric](SlipMetric.md). |
 | `QualityFlags`, `DeltaSource` | Animation quality bits and displacement source |
 
 Three quantities are easy to confuse:
@@ -45,7 +49,7 @@ Three quantities are easy to confuse:
 |---|---|---|
 | `RootDelta` / `RootDeltaYaw` | Animation root displacement and yaw increment for this tick | Root ledger and root-motion hosts |
 | `RootBoneYawOffset` | Yaw of the root bone relative to the bind pose, not an increment | Feeds `AnimGaitState::RootBoneDelta` for the 50-degree standing-turn test |
-| `FootSlipRatio` | Support-foot anchor slip per tick divided by body horizontal speed; zero means fully locked | Slip diagnostic |
+| `FootSlipRatio` | Support-foot anchor slip **rate** divided by body horizontal speed; zero means fully locked. This is a speed diagnostic, not the absolute slip distance. The required health gate uses the contact-point distance from the initial support anchor; the demo's current per-leg force cut still uses the rate, which is an identified defect. See [Foot slip metric](SlipMetric.md). | Speed diagnostic |
 
 Do not fill `RootBoneDelta` from `RootDeltaYaw`. A 50-degree per-tick value at 60 Hz is 3000 degrees per second, so the turn threshold never triggers.
 
@@ -68,6 +72,8 @@ Using `RootDelta` on an in-place clip treats the body's own displacement as resi
 
 ## Timeline
 
+Current latched schedule:
+
 ```text
 tick N
   Kernel.Step uses contact snapshot N-1 and served report N-1
@@ -78,6 +84,8 @@ tick N
 tick N+1
   Kernel uses MotionReport N
 ```
+
+The target replaces the served report with a predicted current-tick report and corrects against the actual report; see [Latency](Latency.md).
 
 | Data | Latency |
 |---|---|

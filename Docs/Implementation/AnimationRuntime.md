@@ -2,6 +2,8 @@
 
 `Animation/` is the engine-independent animation runtime. The demo connects glTF assets, kernel state, support surfaces, and rendering; the runtime does not know SDL, OpenGL, glm, or kernel types.
 
+**Status: borrowed baseline.** The runtime implements published Motion Matching, inertialization, foot-lock, and grounding techniques. It is not the project's claimed contribution; see [Borrowed components](../Reference/BorrowedComponents.md). The target replacement is the [motion adaptation layer](../Architecture/MotionAdaptation.md).
+
 ## Code map
 
 | Path | Contents |
