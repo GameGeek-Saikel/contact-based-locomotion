@@ -1,5 +1,7 @@
 # Animation lab
 
+This page describes the reference Motion Matching test scene. It is a comparison baseline, not the target animation architecture; the target is the physics-coupled motion field in [Motion adaptation](../Architecture/MotionAdaptation.md).
+
 ## Purpose
 
 `CBLDemo --mode animation` is the classic Motion Matching lab:
@@ -189,7 +191,7 @@ Animation CTest entries run the real `TickLab()` through `CBLDemo --mode animati
 - The animation subset does not run kernel contact solving. The fused Demo does.
 - The course in the animation subset is a movement shell with rendering and box or triangle collision. It has no jump, gravity, slope-conforming pose, or slide down steep slopes. Slope limits block uphill motion only.
 - The terrain animation is still flat Walk content. Display grounding fixes the support surface, display root, and per-foot IK, but there is no authored stair gait, horizontal stance-foot lock, or footstep planning. Feet can slide, land on tread edges, or let a swing foot pass through a riser for a frame.
-- Reported visible stair steps are 27 mm walk / 88 mm sprint up / 135 mm sprint down; the current gates are regression locks, not goal-5 acceptance. There is no body lean/pelvis shift from load, no stair nosing pitch, no swing-clearance channel, and no rough-terrain scene. The five-requirement verdict and proposed acceptance matrix are in [Animation system review](../Architecture/AnimationSystemReview.md).
+- This is the reference Motion Matching baseline. It is not the target PCMF; its stair numbers, grounding behavior, and probes are comparison data, not goal acceptance. The PCMF specification and gates are in [Motion adaptation](../Architecture/MotionAdaptation.md).
 - The display root rebase does not write `Movement.Position`. The capsule height still comes from the movement shell, so the visible pose and the physical proxy can differ by up to 0.30 m. Camera follow smoothing is separate.
 - Slope foot pitch is a single rotation. There is no per-toe or per-heel twist. On a steep slope the trailing foot can leave the surface by a few centimeters when leg length runs out. A rigid foot on a convex ridge touches only the ridge line.
 - A foot beyond an edge has no support within 0.60 m below it and keeps its authored pose outside the edge. This is the physical result of extending a foot over a drop, not a grounding failure.

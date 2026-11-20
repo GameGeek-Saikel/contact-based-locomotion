@@ -29,11 +29,11 @@ Both documents use `article`/`ctexart`, `amsmath`, `booktabs`, `graphicx`, `hype
 
 ## Scope
 
-The paper describes the system architecture, the kernel contract, the contact and impulse model, the coupling interface, the implementation, and the verified properties. It also states the claim boundary:
+The paper describes the CBL architecture: the physical kernel, the physics-coupled motion field (PCMF), the coupling contract, the latency predictor-corrector, and the validation plan. It states the claim boundary explicitly:
 
-- What is fully physical and what is animation-driven; the current reference demo is fully physical in horizontal/contact displacement, but vertical terrain height is a host ground-follow path and the animation stack is a borrowed baseline.
-- Which animation, controller, IK, and grounding components are borrowed.
-- Which parts are implemented and which are target designs (one-tick latency, motion adaptation, the physics-coupled motion field).
-- The independent animation-system review: the current stack is not approved against the five owner requirements; the PCMF is conditionally approved for a prototype.
+- The kernel is implemented and verified; the PCMF is the specified target animation architecture.
+- The PCMF is a compact field of phase-parameterized primitives, evaluated by continuous weights and projected by one contact-constrained solve, with per-limb force feedback.
+- The one-tick report staleness is removed by a predictor-corrector, not a permanent latch.
+- Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, and the assets are borrowed reference components, not the target architecture.
 
-The paper is not a claim that the borrowed demo stack is CBL's contribution. See [Borrowed components](../Reference/BorrowedComponents.md), [Positioning](../Architecture/Positioning.md), and [Animation system review](../Architecture/AnimationSystemReview.md). Architecture and implementation details that change with the code remain in [`../Architecture/`](../Architecture/README.md) and [`../Implementation/`](../Implementation/README.md).
+The paper is not a claim that the borrowed demo stack is CBL's contribution. See [Borrowed components](../Reference/BorrowedComponents.md), [Positioning](../Architecture/Positioning.md), [Motion adaptation](../Architecture/MotionAdaptation.md), and [Animation system review](../Architecture/AnimationSystemReview.md). Architecture and implementation details that change with the code remain in [`../Architecture/`](../Architecture/README.md) and [`../Implementation/`](../Implementation/README.md).

@@ -96,11 +96,11 @@ A movement technique is selected by data, not by a code branch:
 | Per-limb force site | Host tuning; `Demo/App/AnimationLab/Lab/LabState.h` | Force, direction, wind-up, follow-through, brake coefficient, slip limit |
 | Medium and surface | LDF media and host material table | Gravity, buoyancy, drag, friction, resistance |
 
-The solver contains no species branch. Adding a movement technique is a data change; adding a morphology is a channel-count and asset change. The current demo exposes per-clip per-leg force overrides in the debug panel. A unified authoring tool and runtime hot reload are future work.
+The solver contains no species branch. Adding a movement technique is a data change; adding a morphology is a channel-count and asset change. Per-limb force sites are contact-program data and are carried to the PCMF through the contract; a unified authoring tool and runtime hot reload are future work.
 
 ## Morphology
 
-The coupling contract carries up to eight per-limb channels. The contact budget, support frame, and solve iterate contacts; they do not know whether the channels are legs, arms, or something else. `Test/Morphology/HexapodTest.cpp` runs a six-leg stance through the same budget, support, solve, and coupling latch. `LocomotionPattern::MakeHexapodPattern` is data: six force points, support-polygon balance, full posture and angular freedom.
+The coupling contract carries up to eight per-limb channels. The contact budget, support frame, and solve iterate contacts; they do not know whether the channels are legs, arms, or something else. `Test/Morphology/HexapodTest.cpp` runs a six-leg stance through the same budget, support, solve, and coupling path. `LocomotionPattern::MakeHexapodPattern` is data: six force points, support-polygon balance, full posture and angular freedom.
 
 The limit is asset-side: the reference demo has humanoid animation. A non-humanoid production still needs retargeting, contact annotation, and a pose source for that body.
 
@@ -117,19 +117,24 @@ The limit is asset-side: the reference demo has humanoid animation. A non-humano
 
 ## Coupling interface
 
+The target is a versioned `MotionQueryV2` / `MotionReportV2` contract. The V1 layout remains readable for compatibility; new fields live in a fixed-capacity extension with a schema version and layout checks.
+
 Downlink:
 
-- Body state: position, velocity, mode, contact summary. Facing is not a `CanonicalState` field in the reference demo; it is host/animation-owned.
-- Contact geometry: support planes, normals, points, confidence, material, friction. The current contract carries no load share or force; per-limb normal/tangential force, load share, impulse, traction, and authority are target contract-v2 fields. See [Animation system review](AnimationSystemReview.md).
-- Future trajectory: six samples at 0.2, 0.4, 0.6, 0.8, 1.0, and 1.2 s. The current demo predicts this kinematically from steering/gait target; a force-limited kernel prediction is the target.
+- Body state: position, velocity, facing, vertical height, mode, mode epoch, contact summary.
+- Contact geometry: support planes, normals, points, confidence, material, friction, normal force, load share, traction budget, anchor age.
+- Per-limb physical data: phase confirmed by contact, contact ticks, normal/tangential force, propulsion impulse, force charge/windup, contact lag, slip speed/ratio, available traction, authority scale, support polygon/CoP.
+- Reachable trajectory: six or more samples at 0.2, 0.4, 0.6, 0.8, 1.0, and 1.2 s. Each sample carries position, velocity, facing, contact-phase mask, available acceleration/traction, required impulse, and saturation flags. It is integrated under the physical envelope, not from an input target.
+- Environment and aim: current footprints, heights, confidence, aim/torso target, host hints in a separate non-physical block.
 
 Uplink:
 
-- Height request: target for the lower envelope of the body proxy; produced but not consumed by the reference host.
-- Foot phase and anchors: inputs for the contact budget and anchor drive. With foot lock off, report anchors are authored local positions, not world anchors; the scheduler does not consume them.
-- Correction requests: teleport, network correction, root-motion delta.
+- Pose and phase proposal: per-limb `ProposedPhase`, confidence, and proposal-vs-confirmed flag. The kernel's contact/force state remains authoritative; a proposal cannot veto a valid contact.
+- Anchors: stable world anchor while planted, anchor age, plant id, release reason, absolute anchor slip, per-plant maximum, foot travel.
+- Displacement report: actual root delta/yaw and travel from the evaluated pose, not authored speed times playback.
+- Corrections: bounded pose correction, next-step contact/force correction, prediction flags, prediction age, quality flags.
 
-The current coupling contract does not support the force-feedback goal. The review records the gaps and the target v2 fields; do not describe load share or force feedback as implemented.
+The coupling layer never writes canonical state. It may apply a bounded pose offset and send a bounded next-step contact/force correction; both pass authority and energy checks. The predictor serves the current report; the actual report corrects it. See [Coupling](Coupling.md) and [Latency](Latency.md).
 
 ## Implementation
 
@@ -141,7 +146,7 @@ The current coupling contract does not support the force-feedback goal. The revi
 | Authority arbitration, input merge, impulse profiles | `Cbl/Core/Locomotion` |
 | LDF load and bake | `Cbl/Core/Data` |
 | Coupling contract and scheduler | `Cbl/Core/Coupling` |
-| Host ground follow | `Cbl/Host/Backend` |
+| Host containment and height plan | `Cbl/Host/Backend` |
 | Six-leg slice | `Test/Morphology/HexapodTest.cpp` |
 
-The normative kernel model is the LaTeX paper in [the paper directory](../Paper/README.md). For modules and dependencies, see [Kernel architecture](../Reference/KernelArchitecture.md). For quanta and error bounds, see [Numeric model](../Reference/NumericModel.md). For the stable interface, see [C ABI](../Reference/CAbi.md). For the animation-system review, claim corrections, and target contract, see [Animation system review](AnimationSystemReview.md).
+The normative kernel model is the LaTeX paper in [the paper directory](../Paper/README.md). For modules and dependencies, see [Kernel architecture](../Reference/KernelArchitecture.md). For quanta and error bounds, see [Numeric model](../Reference/NumericModel.md). For the stable interface, see [C ABI](../Reference/CAbi.md). For the PCMF design and review, see [Motion adaptation](MotionAdaptation.md) and [Animation system review](AnimationSystemReview.md).

@@ -142,7 +142,7 @@ Fused probes run against the default Demo, where the kernel owns displacement. C
 | Coupling contract | `MotionQuery`, `MotionReport`, and `MotionLedger` layout and validation; report latch; root residual clamp and rotation; root-motion and distance-curve displacement sources; mode hysteresis; teleport and stale degradation; height request clamp; bit-identical reconciliation. |
 | Input and intent | Kernel `MergeInputSnapshot` (dead zone, magnitude normalization, quantization in one pass), `MotionIntent`, host debounce, camera frame, and diagonal quantization. |
 | Animation runtime | Motion Matching database, search, trajectory prediction, continuous direction blend, inertialization, foot lock, foot anchor, ground rebase, display grounding, root ledger, checkpoint replay, and 30/60 scheduling. |
-| Fused displacement | Per-foot contact gating, material friction to traction budget, foot surface velocity, foot-lock residual, code-vs-animation travel ratio, and per-direction slip and knee jitter. Absolute anchor slip is a target metric (see [Foot slip metric](../Architecture/SlipMetric.md)), not a current gate. |
+| Fused displacement | Per-foot contact gating, material friction to traction budget, foot surface velocity, foot-lock residual, code-vs-animation travel ratio, and per-direction slip and knee jitter. Absolute anchor slip is the target contact gate (see [Foot slip metric](../Architecture/SlipMetric.md)); the reference probes are a comparison baseline. |
 | Robustness | Corrupt snapshot headers, non-finite input, anisotropic scale tables, and foot-slip flag exclusivity. |
 | Data | LDF validation and binary round trip; `.cblmm` database round trip. |
 

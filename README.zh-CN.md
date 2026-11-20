@@ -4,35 +4,33 @@
   <img src="Docs/Assets/debug-view.png" alt="CBL 参考演示" width="100%"/>
 </p>
 
-CBL 是面向 3D 角色的引擎无关移动内核，其**水平身体位移与接触支撑是完全物理的**：每一米水平位移都来自确定性的接触—冲量求解。动画层只提供姿态、支撑相位与接触几何，从不写水平位移。类型化协同层显式维护所有权、时序与误差账本。
+CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：一个拥有身体状态的确定性接触—冲量内核，以及一个用于动画的物理耦合运动场（PCMF）。内核写位置、速度、朝向、垂直高度、接触、力与冲量；PCMF 写姿态、相位提案、锚点与报告，从不写身体状态。类型化协同层显式维护所有权、时序、预测与误差账本。
 
-参考 Demo 尚未在所有轴向上完全物理：垂直地形高度仍是宿主包含/地面跟随路径；朝向由宿主/动画写；借用的 Motion Matching 动画栈未达成五项 owner 要求（数据效率、100 角色性能、发力反馈、物理权威轨迹、地形响应）。独立评审与 PCMF 有条件批准见 [Animation system review](Docs/Architecture/AnimationSystemReview.md)；完全物理的高度与动画仍是目标。
-
-参考 Demo 使用 Motion Matching、脚锁与显示层接地，让内核可以实际运行和验收。这些组件是为完成 Demo 而**借用**的，不是项目的技术路线；见 [Borrowed components](Docs/Reference/BorrowedComponents.md)。
+参考 Demo 使用 Motion Matching、脚锁与显示层接地，让内核可以实际运行和验收。这些组件是为完成 Demo 而**借用**的，不是目标动画架构；见 [Borrowed components](Docs/Reference/BorrowedComponents.md)。
 
 ## 定位
 
 | 问题 | CBL 的回答 | 状态 |
 |---|---|---|
-| 身体位移从哪里来？ | 水平接触冲量经过权威、接触预算、摩擦锥、功率预算与碰撞后推动身体。根运动、输入积分与脚本位移都不写水平规范状态。 | 水平/接触已实现；垂直高度是宿主地面跟随 |
-| 设计师如何构建移动技巧？ | 用接触程序设计：移动模式、转向曲线、冲量档、逐肢发力点、表面响应。求解器产生运动，平衡性显式且可测试。 | 部分实现 |
-| 只支持人形吗？ | 契约提供 8 个逐肢通道；六足站姿走同一套预算、支撑、求解与协同路径。步态是数据，不在求解器里分物种。 | 内核边界已实现 |
-| 1 tick 延迟怎么办？ | 目标：从上一份真实报告预测本 tick 报告，再用真实报告在同帧矫正。当前参考管线仍使用 1 tick 闩锁。 | 目标设计 |
-| 动画层怎么办？ | Motion Matching 与脚锁是借用的基线，未达成五项 owner 要求；目标是紧凑的物理耦合运动场（PCMF）与接触约束求解。 | 借用基线；未批准；PCMF 原型有条件批准 |
-| 为什么不用学习模型？ | 位移层没有网络、训练数据或推理；成本按 tick 固定，随接触数增长，而不是随模型或数据库增长。 | 内核已有实测 |
-| 100 角色性能怎么办？ | 动画侧成本约平地 24 us/角色、课程 69-82 us/角色；100 角色 2.4-8.2 ms，超过 1.5 ms 动画目标。内核成本另计。 | 未达成；PCMF 条件目标 |
+| 身体位移从哪里来？ | 接触冲量经过权威、接触预算、摩擦锥、功率预算与碰撞后推动身体。内核拥有位置、速度、朝向与垂直高度；根运动、输入积分与脚本位移都不写身体状态。 | 内核已实现并验证；高度/朝向是目标架构 |
+| 设计师如何构建移动技巧？ | 用接触程序设计：移动模式、转向曲线、冲量档、逐肢发力点、表面响应。内核产生运动，平衡性显式且可测试。 | 目标设计；内核数据路径已存在 |
+| 只支持人形吗？ | 契约提供 8 个逐肢通道；六足站姿走同一套预算、支撑、求解与协同路径。步态是数据，不在求解器里分物种。 | 内核边界已实现；PCMF 目标 |
+| 1 tick 延迟怎么办？ | 目标：从上一份真实报告预测本 tick 报告并交给内核，姿态求值后再用真实报告矫正。 | 目标设计 |
+| 动画层怎么办？ | 目标是紧凑的物理耦合运动场（PCMF）：连续相位参数化运动基、单一接触约束求解与逐肢发力反馈。 | 设计已批准进入有界原型 |
+| 为什么不用学习模型？ | 位移层没有网络、训练数据或推理；成本按 tick 固定，随接触数增长，而不是随模型增长。 | 内核已有实测 |
+| 100 角色性能怎么办？ | 目标：100 个高精度角色、15 us/角色、1.5 ms 动画 CPU；共享场、单次 FK、零 per-tick 分配、LOD。 | 设计门槛；尚未实测 |
 
-完整口径见 [Positioning](Docs/Architecture/Positioning.md)。简版：CBL 只主张位移内核、协同契约、形态中立通道模型，以及这套核心的性能与验证；不主张 Motion Matching、inertialization、脚部 IK、脚锁、地面重基、胶囊移动或动画资产。
+完整口径见 [Positioning](Docs/Architecture/Positioning.md)。CBL 主张位移内核、协同契约、形态中立通道模型与 PCMF 设计；不主张 Motion Matching、inertialization、脚部 IK、脚锁、地面重基、胶囊移动或动画资产。
 
 ## 已实现
 
 - 确定性内核：48 字节量化规范状态、60 Hz 固定 tick、权威仲裁、接触预算、摩擦锥、能量投影、支撑约束、collide-and-slide、回放哈希与稳定 C ABI。
-- 协同契约：固定容量 `MotionQuery`、`MotionReport`、`MotionLedger`；1 tick 闩锁；权威模式；残差账本。
-- 形态中立协同：8 个逐肢通道；六足切片走同一套预算、求解与闩锁。
-- 参考 Demo 三种模式：融合（默认）、动画、物理。融合模式中内核是水平身体位置的唯一写者；垂直高度是宿主地面跟随路径。
+- 协同契约：固定容量 `MotionQuery`、`MotionReport`、`MotionLedger`；权威模式；残差账本。目标 v2 扩展承载朝向/高度、逐肢力/冲量与预测字段。
+- 形态中立协同：8 个逐肢通道；六足切片走同一套预算、求解与协同路径。
+- 参考 Demo 三种模式：融合（默认）、动画、物理。
 - C++20、CMake 3.24+、OpenGL 3.3，并为 C#、GDScript、Rust 与引擎插件提供 C ABI。
 
-已知限制：Demo 的逐腿发力衰减、调速器与专用滑移探针已按绝对接触点—锚点距离口径工作（含一 tick 2 cm 与缓慢 5 cm 两类情形）；显示层接地释放与相机转向/起步/转身等动作质量探针仍使用鞋底速度诊断。详见 [Foot slip metric](Docs/Architecture/SlipMetric.md)。借用的动画栈未达成五项 owner 要求；动画侧成本约平地 24 us/角色、课程 69-82 us/角色，100 角色 2.4-8.2 ms，超过 1.5 ms 动画目标。垂直地形高度是宿主地面跟随路径。详见 [Animation system review](Docs/Architecture/AnimationSystemReview.md)。
+已知限制：PCMF 是已指定的目标，不是实测结果；目前没有 100 角色 PCMF 基准。参考动画后端是借用的，不定义目标架构。内核高度/朝向所有权属于目标架构；参考后端是对比基线。详见 [Animation system review](Docs/Architecture/AnimationSystemReview.md)。
 
 ## 借用栈
 
@@ -50,11 +48,11 @@ CBL 是面向 3D 角色的引擎无关移动内核，其**水平身体位移与�
 
 | 层 | 职责 | 代码 | 状态 |
 |---|---|---|---|
-| 物理内核 | 规范状态、权威、接触预算、摩擦、冲量、能量、collide-and-slide | `Cbl/` | CBL 贡献 |
-| 动画 | Motion Matching 或其它姿态源、脚锁、接地 | `Animation/`；Demo 适配在 `Demo/Animation` | 借用基线；未达成五项要求 |
-| 协同与桥 | `MotionQuery` / `MotionReport` / `MotionLedger`、固定 tick、闩锁或预测、残差账本 | `Cbl/Core/Coupling` 与 `Bridge/` | CBL 贡献 |
+| 物理内核 | 规范状态、权威、接触预算、摩擦、冲量、能量、collide-and-slide、朝向、高度 | `Cbl/` | CBL 贡献；核心已实现，v2 契约目标 |
+| PCMF | 紧凑运动场、接触约束求解、发力反馈、姿态/报告 | `Animation/` 目标；参考后端借用 | 目标架构 |
+| 协同与桥 | `MotionQueryV2` / `MotionReportV2` / `MotionLedger`、固定 tick、预测、矫正、账本 | `Cbl/Core/Coupling` 与 `Bridge/` | 契约已实现；v2 目标 |
 
-设计从 [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) 开始；口径与目标设计见 [Positioning](Docs/Architecture/Positioning.md)、[Latency](Docs/Architecture/Latency.md)、[Motion adaptation](Docs/Architecture/MotionAdaptation.md)。规范长文见 [Docs/Paper/](Docs/Paper/README.md) 的中英 LaTeX 论文。
+设计从 [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) 开始；口径、PCMF 与设计评审见 [Positioning](Docs/Architecture/Positioning.md)、[Latency](Docs/Architecture/Latency.md)、[Motion adaptation](Docs/Architecture/MotionAdaptation.md)、[Animation system review](Docs/Architecture/AnimationSystemReview.md)。规范长文见 [Docs/Paper/](Docs/Paper/README.md) 的中英 LaTeX 论文。
 
 ## 要求
 

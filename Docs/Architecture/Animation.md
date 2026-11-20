@@ -1,171 +1,95 @@
-# Animation runtime
+# Animation layer
 
-The animation runtime selects poses, plays transitions, locks feet, and adapts the pose to the ground. It is engine-independent: `Animation/` does not include engine or kernel types. The Demo adapter in `Demo/Animation` converts glTF assets and kernel state.
+The animation layer is the **physics-coupled motion field (PCMF)**. It consumes the kernel query and produces pose, a phase proposal, anchors, and a report. It does not write body state. This page is the layer summary; the full representation, equations, data construction, and validation are in [Motion adaptation](MotionAdaptation.md).
 
-**Status: borrowed baseline, not approved as the final animation architecture.** The implementation in this directory is a CBL implementation of published Motion Matching, inertialization, foot-lock, and grounding techniques. Motion Matching, foot IK, and ground rebase are not the project's claimed contribution; they exist to make the kernel demo playable and testable. The independent review finds it does not meet the five owner requirements; see [Animation system review](AnimationSystemReview.md). See also [Borrowed components](../Reference/BorrowedComponents.md). The target replacement is the [physics-coupled motion field](MotionAdaptation.md).
+The `Animation/` backend is a borrowed Motion Matching baseline used to keep the reference demo playable. It is a replaceable backend, not the target architecture. Its implementation notes remain in [Animation runtime](../Implementation/AnimationRuntime.md); they are reference material, not the design.
 
-## Runtime model
-
-| Component | Responsibility |
-|---|---|
-| `MotionDatabase` | Clip data, sampled frames, nominally 57 features (about 30 unique; only two feet enter the search), contact events, normalization, AABB index |
-| `MotionSearch` | Feature query, cost, environment penalty, AABB and brute-force search |
-| `MotionRuntime` | Search cadence, transition, continuous direction blend, pose evaluation, report |
-| `RootMotionLedger` | Root delta and distance matching reconciliation |
-| `FootLockSolver` | Pending, planted, release, and swing states with two-bone IK |
-| `FootAnchorLock` | World anchor for stance pivot and the secondary support foot |
-| `FootGrounding` | Display-layer support probes, display root rebase, per-foot placement |
-
-`RuntimeConfig` defaults to 30 Hz search and 60 Hz pose evaluation. The host can lower the search rate without changing the pose rate.
-
-## Database and features
-
-The database builder resamples clips at 60 Hz, classifies support frames, computes features, and builds the search index. The feature vector has 57 dimensions: 39 base and 18 environment.
-
-| Group | Dimensions | Content |
-|---|---|---|
-| Trajectory position | 12 | Six samples at 0.2, 0.4, 0.6, 0.8, 1.0, and 1.2 s; local `(x, z)` |
-| Trajectory direction | 12 | The same six samples; character facing, not displacement direction |
-| Left foot | 6 | Position and velocity |
-| Right foot | 6 | Position and velocity |
-| Hip velocity | 3 | Local |
-| Environment | 18 | Six future samples; footprint ellipse center `(x, z)` and body height |
-
-Each feature is normalized as `(x - mean) / std * weight`.
-
-In-place clips keep the root position at zero. The feature builder does not accumulate a synthetic root delta into foot features, so foot positions stay in model space across a loop.
-
-## Search
+## Role
 
 ```text
-C(f) = Σ_i w_i * ((q_i - f_i) / s_i)^2 + C_dir + C_env + C_turn + C_horizon
+Kernel query v2
+  state, reachable trajectory, contact/force, supports, environment, aim
+        |
+        v
+PCMF
+  field weights -> base pose -> contact-constrained solve -> force response
+        |
+        v
+MotionReport v2
+  pose, phase proposal, anchors, root travel, absolute slip, quality
 ```
 
-`C_dir` is the explicit direction term, `C_turn` is the turn-candidate bias, `C_env` penalizes footprint proximity and vertical overlap, and `C_horizon` is the long-horizon term. The search traverses frames in index order. Equal costs resolve to the lower frame index.
+The kernel remains the only body writer. The PCMF phase is a proposal; kernel contact and force are authoritative. The coupling layer predicts and corrects; it does not become a second writer.
 
-| Search | Use | Structure |
-|---|---|---|
-| Brute force | Reference and tests | Full scan |
-| AABB | Runtime | 16-frame small boxes and 64-frame large boxes, then exact cost |
-| Long horizon | Runtime option | Bounded recursive beam rollout over future query intervals |
+## Inputs
 
-The AABB path and the brute-force path select the same frame with the same cost.
+The query is solver-authored and contains:
 
-## Selection and transitions
+- canonical body state: position, velocity, facing, height, contact summary;
+- a reachable, force-limited trajectory with saturation flags;
+- per-limb phase/contact, normal/tangential force, impulse, load share, traction, windup, and slip;
+- support planes with point, normal, surface velocity, friction, and confidence;
+- environment height/step data and an aim/torso target;
+- mode, epoch, and freshness.
 
-Candidates are filtered by tags, clip windows, the improvement threshold, cooldown, and turn flags. Host tag overrides in `MotionQuery` can force or exclude candidates for a query.
+Host hints (style, search tags, playback hints) are a separate non-physical block.
 
-The runtime supports two transitions:
+## Field and solve
 
-- Crossfade blends the source and target clips by weight. This is the default.
-- Inertialization keeps the target at its authored rate, turns the visible difference into a translation and rotation offset, and decays the offset while integrating the velocity difference. Set `RuntimeConfig::UseInertialization` to enable it. The reference demo uses it.
+The field is a compact set of phase-parameterized primitives evaluated by continuous weights in a control space (body speed, yaw rate, lateral velocity, phase/phase rate, support normal, step height, path, aim, per-limb load/force, style). It is not a frame database search.
 
-`PoseHistory` records the final local pose after transition, foot lock, and ground rebase. Search reads the raw query pose, not the corrected final pose. This prevents a foot lock from changing the next search decision.
+The solve:
 
-## Pose pipeline
+1. blends the base pose, contact schedule, and foot/root targets;
+2. projects the pose onto world anchors, support planes, joint limits, reach, root height, torso/aim, and force response;
+3. rolls the foot, shifts the pelvis, and leans the body from the support/force state;
+4. applies a bounded transition offset;
+5. evaluates one FK and writes the report.
+
+The solve is deterministic, allocation-free after initialization, and does not run separate foot-lock, display-grounding, and ground-rebase passes.
+
+## Outputs
+
+The report carries:
+
+- final pose and one FK;
+- per-limb phase proposal and contact confidence;
+- stable world anchors, plant/release events, and absolute anchor slip;
+- actual root travel/delta, not authored speed times playback;
+- force-response offsets and quality flags;
+- prediction/correction validity for the coupling layer.
+
+The report never writes canonical state. A bounded pose correction is applied before the shape snapshot; a contact/force correction is sent to the next kernel step.
+
+## Force feedback
+
+Per-limb normal/tangential force, impulse, load share, traction, windup, and slip drive:
+
+- pelvis shift/roll, knee flexion, foot pitch/roll, torso lean;
+- phase rate, foot placement timing, swing clearance, arm/torso counter-motion.
+
+They never write root displacement. A force step must change pose/phase and must not move the body except through the kernel's own force. The response is filtered, deadbanded, and clamped.
+
+## Terrain and morphology
+
+Support normal, step height, and the future ground path enter the field and the solve. On a slope the plane is tilted; on a stair it is a tread; the foot rolls, the root/pelvis moves within reach, and the swing arc clears the edge. Rough and moving support are validation classes, not separate clip sets.
+
+The interface is per limb. Two, four, six, or eight channels share phase, anchor, plane, and force semantics. Gait is data (phase offsets, duty factor, stride, support polygon). A non-humanoid asset needs a skeleton, a field prior, contact annotation, and a retarget map; the layer does not need a species branch.
+
+## Backend contract
+
+A backend implements one operation:
 
 ```text
-sample database frame
-  -> local TRS
-  -> transition offset
-  -> root ledger
-  -> ground rebase
-  -> foot lock
-  -> PoseHistory
-  -> global transforms
-  -> joint matrices and shape snapshot
+Evaluate(const MotionQueryV2& query, PoseBuffer& pose) -> MotionReportV2
 ```
 
-The runtime evaluates one pose per physics tick. It recomputes the root offset from the raw pose, so the offset does not accumulate across frames. Render, contact probes, and the shape snapshot read the same final pose.
+It has no kernel types, host globals, or direct kernel reads. The bridge is the only translator. Three backends should be testable: PCMF, the borrowed Motion Matching baseline, and a null/pose-hold backend. Swapping backends for the same contact input must not change the kernel state.
 
-## Foot lock
+## Performance
 
-The solver uses an analytic two-bone IK chain for hip, knee, and ankle. The pole vector follows the current knee direction, so the bend plane matches the animation. An unreachable target clamps to the leg length, but the world anchor stays fixed.
+The target is 15 us/character and 1.5 ms for 100 high-precision characters at 60 Hz, animation CPU. The field is shared; characters use LOD, one FK, one contact pass, no per-tick allocation, and deterministic job stagger. See [Performance budget](../Reference/PerformanceBudget.md).
 
-```text
-Swing -> Pending -> Planted -> Release -> Swing
-```
+## Status
 
-| State | Behavior |
-|---|---|
-| Pending | The foot approaches the ground; the animation pose drives the foot and the solver prepares an anchor. |
-| Planted | The anchor is the contact point projected onto the support plane. The IK target follows the anchor plus platform velocity. |
-| Release | The foot releases when the anchor distance, normal angle, root delta, clip change, teleport, or timeout exceeds its limit. The offset fades back to the animation. |
-| Swing | The animation pose drives the foot, with penetration protection. |
-
-The fused demo disables runtime foot lock. Contact-driven displacement leaves no horizontal residual for the lock to correct, and IK would stretch the leg against the pose.
-
-## Ground rebase
-
-Inputs:
-
-| Symbol | Meaning |
-|---|---|
-| `q_i, n_i` | Support plane point and unit normal |
-| `f_i` | Foot reference point |
-| `u` | World up |
-| `h_embed` | Vertical root offset |
-| `l_i` | Per-foot lift |
-
-The solver uses feet in the animation support phase with a confirmed support plane:
-
-```text
-d_i = n_i · (f_i - q_i)
-c_i = n_i · u
-h_embed = clamp(-min_i(d_i / max(c_i, eps)) - epsilon, -maxEmbed, 0)
-l_i = clamp(max(0, -(d_i + h_embed * c_i)), 0, maxLift)
-p_i = f_i + h_embed * u + l_i * n_i
-```
-
-It moves each foot to `p_i`, recomputes `d_i`, and iterates up to `MaxIterations`. A foot that still penetrates sets `RebaseClamped`; a foot above `FloatTolerance` sets `FootUnreachable`.
-
-Swing feet do not participate. A downward probe on a swing foot can hit the ground and pull the root to the swing-foot height, which pushes the support foot through the surface.
-
-## Display-layer grounding
-
-`Animation/FootGrounding` works on the final display pose. It does not write the body position, the search query, or `MotionReport`. The host supplies a `GroundProbe` callback.
-
-| Mechanism | Behavior |
-|---|---|
-| Support probes | Ball, heel, and sole center probe downward from above the sole. A contact latch holds the plane while the foot is planted. |
-| Support memory | When a probe misses, the foot reuses its last measured plane for 0.20 s (`SupportMemorySeconds`). A miss is not treated as a zero-height surface. |
-| Display root jumps | The root absorbs a discrete step in the same tick. The criterion is `jump = Δbody_y - (-n_xz · Δp_xz / n_y)`, where `n` is the support normal under the body. Slope motion cancels; a stair riser does not. |
-| Root release | The absorbed offset releases at `max(RootRiseRateMps, horizontal speed * RootRiseRatePerSpeed)`, with an acceleration limit. |
-| Slope crouch | On slopes, the root target is limited to `-0.12 * tan(theta)` (`SlopeCrouchMeters`) so the trailing leg stays reachable. |
-| Foot placement | The sole center probes a short window and places the foot on the visible sole, not on a bone midpoint. Soft attach fades the last `0.12 m` (`SoftAttachMeters`) before contact. |
-| Body height demand | The remaining gap after per-foot IK drives the display root, up to `0.30 m` (`BodyDemandMeters`). Only a foot ahead of the body and below the capsule plane contributes. |
-
-The runtime has no stair-specific clips. Stairs use the same Walk clips; the display layer places each foot on its own tread.
-
-## Root ledger and distance matching
-
-`RootMotionLedger` reconciles animation displacement with body displacement. It writes a bounded pose offset or a request; it never writes `CanonicalState`.
-
-| `DeltaSource` | Source | Reconciliation |
-|---|---|---|
-| `RootMotion` | `RootDelta` from extracted root motion | Full 3D delta |
-| `DistanceCurve` | `DistanceDelta` along character forward | Horizontal only; vertical comes from ground rebase |
-
-Distance matching computes playback as `bodySpeed / authoredSpeed`, clamped to `[MinScale, MaxScale]`. The reference demo uses in-place Walk and Jog clips, so it reconciles them through `DistanceCurve`. Root-motion clips use `RootMotion`.
-
-## Collision ownership
-
-| Object | Channel |
-|---|---|
-| Body capsule | Kernel containment layer |
-| Skeleton mesh | Animation or host collision channel |
-| Head and camera | Host sphere trace with input cancel |
-| Feet and legs | Per-foot probes and IK |
-
-## Verification
-
-| Test | Assertion |
-|---|---|
-| `AnimationSearch.AabbMatchesBruteForce` | AABB and brute force select the same frame and cost. |
-| `AnimationTransition.InertializationIsContinuousThenDecays` | The offset is continuous at the switch and decays. |
-| `AnimationFootLock.WorldAnchorStaysFixedWhenCharacterMoves` | A planted anchor stays in the world. |
-| `AnimationGroundRebase.FlatAndSlopeStayOutOfGround` | Flat and sloped support stay above the surface. |
-| `FootGrounding.RidgeCrossingKeepsFeetOnTheSurface` | A ridge crossing keeps both feet on the surface. |
-| `AnimationRootMotion.LedgerClampsAndCoupledStoresRequest` | The ledger clamps residuals and stores coupled requests. |
-
-For data formats, host integration, and known limits, see [Animation runtime implementation](../Implementation/AnimationRuntime.md). For probes and command lines, see [Animation Lab](../Testing/AnimationLab.md). For algorithm background, see [Motion Matching](../Research/motion-matching.md) and [Grounding and slopes](../Research/grounding-and-slopes.md). For the target adaptation layer and the claim boundary, see [Motion adaptation](MotionAdaptation.md) and [Positioning](Positioning.md).
+The PCMF is specified and approved for a bounded implementation prototype; it is not a measured result yet. The current Motion Matching backend is a borrowed baseline for comparison. The paper states the same boundary.

@@ -1,70 +1,73 @@
 # System overview
 
-CBL has three logically separate parts. The kernel solves horizontal body displacement and contact support. The animation runtime solves pose and ground contact. The coupling layer defines the contract, schedule, and error accounting between them.
+CBL has three logically separate layers. The kernel owns body state and physical contact. The physics-coupled motion field (PCMF) owns pose, phase proposal, anchors, and the animation report. The coupling layer owns the typed contract, schedule, prediction, correction, and ledger between them.
 
-The kernel is the project's contribution and the horizontal/contact displacement authority. The animation runtime in the reference demo is a borrowed Motion Matching, foot-lock, and grounding stack; a host may replace it. The coupling layer is the boundary that makes the replacement testable. The reference demo is not fully physical in every axis: vertical height is a host ground-follow path and the animation stack does not meet the five owner requirements. See [Positioning](Positioning.md) and [Animation system review](AnimationSystemReview.md).
+The kernel is the project's contribution and the only body-state writer. The PCMF is the target animation architecture; a host may replace it behind the contract. The coupling layer makes the replacement testable and is never a second body writer.
 
 | Layer | Responsibility | Code | Status |
 |---|---|---|---|
-| Kernel | Canonical state, authority, contact budget, friction, impulses, collide-and-slide | `Cbl/` | CBL contribution |
-| Animation | Motion Matching, transitions, foot lock, ground rebase, pose evaluation | `Animation/`; the demo adapter is in `Demo/Animation` | Borrowed demo baseline |
-| Coupling and bridge | `MotionQuery` / `MotionReport` / `MotionLedger`, fixed tick, one-tick latch, fallback | `Cbl/Core/Coupling`; the bridge is in `Bridge/` | CBL contribution |
+| Kernel | Canonical state, authority, contact budget, friction, impulse, energy, collision, facing, vertical height | `Cbl/` | Core implemented; contract v2 target |
+| PCMF | Pose, phase proposal, anchors, contact-constrained solve, force feedback | `Animation/` target; a reference backend is borrowed | Target architecture |
+| Coupling and bridge | `MotionQuery` / `MotionReport` / `MotionLedger`, fixed tick, prediction, correction, fallback | `Cbl/Core/Coupling`; bridge in `Bridge/` | Contract implemented; v2 target |
 
-The contract types are installed with the kernel because they are part of the stable C ABI. That is a packaging decision, not a merge of the layers: the coupling layer owns the boundary and is tested as a separate contract. The animation layer is replaceable; the kernel does not include the animation runtime.
+The contract types are installed with the kernel because they are part of the stable C ABI. That is a packaging decision, not a merge of the layers: the coupling layer owns the boundary and is tested as a separate contract. The PCMF is replaceable; the kernel does not include the animation runtime.
 
 ## Ownership
 
-Each quantity has one nominal writer, but the reference demo has explicit boundary exceptions. The review in [Animation system review](AnimationSystemReview.md) records the evidence.
+Each quantity has one writer.
 
-| Quantity | Nominal writer | Current boundary in the reference demo | Latency |
+| Quantity | Writer | Readers | Latency |
 |---|---|---|---|
-| Body position, velocity | Kernel | Horizontal position/velocity are kernel-written in the fused default; vertical terrain height is a host containment/ground-follow snap; several host paths (sprint Lean, windup hold, forced launch, brake impulse, auto-resync) write velocity/impulse outside the contact solve | Current tick |
-| Body facing / yaw | Not in `CanonicalState` | Host/animation-owned (`Movement.Yaw`); root-motion turn clips can write it | Current tick |
-| Body height | Kernel, through the host containment sweep and ground follow | Host ground-follow, not a contact impulse; a stair is a one-tick 0.18 m state jump | Current tick |
-| Contact plane, normal, friction | Kernel | Kernel support planes; the animation display grounding uses separate scene raycasts | Current tick |
-| Skeleton pose, joint transforms | Animation | Animation runtime, coupling pose offset, upper-body twist, pivot/secondary locks, display grounding | Current tick |
-| Foot anchors, foot phase | Animation | Authored phase is projected to `AnimGaitState`; the kernel uses it as a hard force gate (`Stance = Supported && authoredSupport`) | 1 tick |
-| Root delta | Animation | Report delta; two ledgers exist, one disabled; `BalanceProjection` is not a CoM | 1 tick |
-| Future trajectory | Intent or Kernel | Kinematic host predictor from steering/gait target, not a force-limited kernel prediction | Up to ~0.1 s stale |
-| Coupling mode | Coupling | `Blended` hardcoded in the real query; `Coupled` has no consumer; `HeightRequest` is unused | Current tick |
+| Body position, velocity, facing, height | Kernel | PCMF, coupling, render | Current tick |
+| Contact plane, normal, friction, support | Kernel | PCMF, coupling | Current tick |
+| Per-limb force, impulse, load, traction, slip | Kernel | PCMF, coupling | Current tick |
+| Skeleton pose, joint transforms | PCMF | Render, shape snapshot, coupling | Current tick |
+| Foot anchors, phase proposal | PCMF | Kernel (proposal), coupling | 1 tick or predicted |
+| Root delta / travel report | PCMF | Coupling | 1 tick or predicted |
+| Future trajectory / force envelope | Kernel | PCMF, coupling | Current tick |
+| Coupling mode, prediction, correction | Coupling | Kernel, PCMF | Current tick |
 | Tick time | Scheduler | All layers | Current tick |
 
-## Tick data flow
+The kernel query is solver-authored: it is generated from the canonical state and the physical envelope, not reconstructed from an input target. The PCMF phase is a proposal; the kernel's contact and force state is authoritative.
 
-Current latched pipeline:
+## Tick data flow
 
 ```text
 tick N
   input -> MotionIntent + traction request
   steering intent -> AuthorityGrant arbitration
-  movement authority -> body velocity, support foot
-  support constraint -> requested body velocity
-  Kernel.Step(state N-1, contact snapshot N-1) -> state N
-  MotionQuery = { state N, trajectory, support planes }
-  Animation.Tick(MotionQuery) -> raw pose N + MotionReport N
-  Coupling.Latch(MotionReport N) -> served at tick N+1
-  Coupling.Reconcile(MotionQuery, MotionReport N, ledger)
-    -> HeightRequest + PoseAdjustment
-  Animation.Apply(PoseAdjustment) -> final pose N
+  authority -> contact program + support policy
+  Kernel.Step(state N-1, contact/force plan) -> state N
+  MotionQuery v2 = {
+    state N, reachable trajectory, per-limb force/contact,
+    support planes, environment, aim, mode/epoch
+  }
+  PCMF.Evaluate(query N) -> base pose + contact plan
+  PCMF.Solve(contact constraints, force response) -> pose N
+  PCMF.Report(N) -> phase proposal, anchors, travel, slip, quality
+  Coupling.Predict(report N) -> report N* used by the next kernel step
+  Coupling.Correct(predicted N*, actual N)
+    -> bounded pose correction + next contact/force correction
   write shape snapshot N
 ```
 
-The report latch is the current latency compromise, not an architectural invariant. The target predictor-corrector schedule is in [Latency](Latency.md).
+The target has no production one-tick latch. The predictor serves the current report with a validity mask; the actual report corrects it after the pose is evaluated. A fallback to the last actual report is explicit and observable. See [Latency](Latency.md).
 
 ## Design rules
 
-- Input produces a `MotionIntent` and a traction request. It never writes horizontal displacement in the fused path.
-- The kernel integrates horizontal body displacement and contact support. **Current boundary:** the host containment sweep writes vertical terrain height, and several accounted host paths write velocity/impulse outside the contact solve. The target moves the height plan and those paths into the kernel contract.
-- Facing is not in `CanonicalState`; it is host/animation-owned in the reference demo. The target adds it to the kernel contract or an explicit authority field.
+- Input produces a `MotionIntent` and a traction request. It does not write body state.
+- The kernel writes position, velocity, facing, vertical height, contact geometry, force, and impulse.
+- Vertical height is a contact/step plan, not a host ground-follow snap.
+- Animation phase is a proposal. Kernel contact/force is authoritative; a phase report cannot veto a valid contact.
+- The PCMF writes pose, foot anchors, and a phase proposal; it never writes canonical state.
+- The coupling layer transports data and bounded corrections. It does not write body state or pose.
 - Cross-layer data is POD, fixed capacity, and expressed in one quantized domain.
-- Animation writes pose, foot anchors, and root delta. Kernel writes body state and contact geometry. **Current boundary:** animation phase can veto a valid kernel contact for a tick; the target makes phase a proposal, not a hard force gate.
-- Coupling keeps the authority mode, residual, latch, and fallback state. It does not write body state or pose. **Current boundary:** the real query hardcodes `Blended`; `Coupled` and `HeightRequest` are unconsumed; the production path bypasses the served report.
-- The kernel does not link the animation runtime. A host may replace the animation layer without changing the kernel contract.
-- Authority mode switches use hysteresis. A switch tick writes one mode.
+- The kernel does not link the animation runtime. A host may replace the PCMF backend without changing the kernel contract.
+- Authority mode switches use hysteresis. A switch tick writes one mode and a new mode epoch.
 - Render interpolation acts on the final pose. Gameplay reads the tick snapshot.
 - Borrowed components are labeled as borrowed, never as CBL contributions. See [Borrowed components](../Reference/BorrowedComponents.md).
-- The animation system is not approved against the five owner requirements; the physics-coupled motion field is conditionally approved for a prototype. See [Animation system review](AnimationSystemReview.md).
+- The PCMF design is approved for a bounded implementation prototype; production requires the gates in [Animation system review](AnimationSystemReview.md).
 
 ## Related documents
 
-Start with [Positioning](Positioning.md), then [Kernel](Kernel.md), [Animation](Animation.md), [Coupling](Coupling.md), and [Frame pipeline](FramePipeline.md). The target latency design is in [Latency](Latency.md); the target animation adaptation design is in [Motion adaptation](MotionAdaptation.md); the independent animation review and PCMF approval are in [Animation system review](AnimationSystemReview.md). Performance targets are in [Performance budget](../Reference/PerformanceBudget.md).
+Start with [Positioning](Positioning.md), then [Kernel](Kernel.md), [Animation](Animation.md), [Motion adaptation](MotionAdaptation.md), [Coupling](Coupling.md), and [Frame pipeline](FramePipeline.md). The target latency design is in [Latency](Latency.md); the design review and approval conditions are in [Animation system review](AnimationSystemReview.md). Performance targets are in [Performance budget](../Reference/PerformanceBudget.md).
