@@ -1,6 +1,6 @@
 # Architecture
 
-Architecture documents describe how CBL separates displacement, pose, and the contract between them. They also separate what is implemented from what is a target design. The canonical status matrix is [Status](Status.md); open work is tracked in [Improvement backlog](ImprovementBacklog.md).
+Architecture documents describe how CBL separates displacement, pose, and the contract between them. They also separate what is implemented from what is a target design. The canonical status matrix is [Status](Status.md).
 
 | Document | Content |
 |---|---|
@@ -17,7 +17,6 @@ Architecture documents describe how CBL separates displacement, pose, and the co
 | [Contract v2](ContractV2.md) | Fields, units, capacities, validation, pose transport, determinism, modes/network |
 | [Field asset](FieldAsset.md) | Field binary format, contact patterns, coverage, hot reload |
 | [Status matrix](Status.md) | Canonical status matrix for the architecture |
-| [Improvement backlog](ImprovementBacklog.md) | Open architecture issues with owners, closure conditions, and evidence links |
 | [Motion adaptation](MotionAdaptation.md) | Full PCMF specification: representation, equations, data, performance, validation |
 | [PCMF acceptance gates](AnimationSystemReview.md) | Data, performance, authority, force, terrain, and determinism gates |
 | [Foot slip metric](SlipMetric.md) | Absolute anchor slip: definition, lifecycle, gate, acceptance |
