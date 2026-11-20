@@ -10,18 +10,19 @@ render frame
       1. Input          -> MotionIntent + traction request
       2. Steering       -> state intent with world direction and turn rate
       3. Authority      -> AuthorityGrant arbitration
-      4. Movement       -> body velocity, support foot, contact time
-      5. Support        -> requested body velocity
-      6. Kernel.Step    -> state N from state N-1 and contact snapshot N-1
-      7. Query          -> MotionQuery from state N, trajectory, supports
-      8. Animation      -> raw pose N + MotionReport N
-      9. Coupling       -> latch report N, reconcile -> HeightRequest + PoseAdjustment
-     10. Pose.Apply     -> ground rebase + foot lock -> final pose N
-     11. Snapshot       -> shape and contact snapshot N
+      4. Contact program-> support policy, force/impulse plan
+      5. Kernel.Step    -> state N: position, velocity, facing, height,
+                           contacts, per-limb force/impulse
+      6. Query v2       -> state N, reachable trajectory, force/contact,
+                           supports, environment, aim
+      7. PCMF           -> field weights, base pose, contact solve, pose N
+      8. Report v2      -> phase proposal, anchors, travel, slip, quality
+      9. Coupling       -> predict N*, correct against N, bounded pose offset
+     10. Snapshot       -> shape and contact snapshot N
   render interpolation of final pose N-1 and N
 ```
 
-Input produces intent and a traction request. It never writes horizontal displacement. The movement-authority state holds body velocity and the support foot; the support constraint turns the input target and foot motion into a requested velocity. The kernel solve writes the horizontal canonical state. **Current boundary:** the host containment sweep writes vertical terrain height after the step, several host paths write velocity/impulse outside the solve, facing is host/animation-owned, and animation phase can gate force. The target removes these paths; see [Animation system review](AnimationSystemReview.md).
+Input produces intent and a traction request. It never writes body state. The authority grant sets what the character may attempt; the contact program turns it into a support/force plan. The kernel writes position, velocity, facing, vertical height, contact geometry, force, and impulse. The PCMF writes pose, a phase proposal, anchors, and the report. The coupling layer predicts/corrects and never becomes a second body writer.
 
 ## Frequencies
 
@@ -30,75 +31,56 @@ Input produces intent and a traction request. It never writes horizontal displac
 | Input sampling | Event-driven |
 | Intent and authority | Physics tick |
 | Kernel step | Physics tick, 60 Hz by default |
-| Motion Matching search | 30 Hz by default; configurable |
-| Pose evaluation | Physics tick |
-| Foot lock and ground rebase | Physics tick |
+| PCMF evaluation | Physics tick; LOD may lower distant pose/contact rates |
+| Contact solve | Physics tick for near characters; LOD may reduce swing probes |
 | Render | Variable rate, interpolated |
 
-Search and pose are separate. A search tick can select a frame while every physics tick still advances and evaluates the pose.
+There is no per-character database search. The field weights are O(K) and the pose decode is O(Jd); the kernel stays at 60 Hz for all characters.
 
-## One-tick semantics
+## Latency
 
 | Data | Produced | Applied |
 |---|---|---|
-| `MotionReport N` | Animation, tick N | Kernel, tick N+1 |
-| `HeightRequest N` | Coupling, tick N | Kernel, tick N+1 |
-| Contact snapshot N | Kernel, tick N | Kernel, tick N+1 |
-| Final pose N | Animation, tick N | Render, tick N |
+| `MotionReportV2 N*` (predicted) | Coupling, tick N | Kernel, tick N |
+| `MotionReportV2 N` (actual) | PCMF, tick N | Correction and next prediction |
+| `MotionQueryV2` | Kernel, tick N | PCMF, tick N |
+| Contact snapshot | Kernel, tick N | Kernel, tick N (current-tick probes; no stale latch) |
+| Final pose N | PCMF, tick N | Render, tick N |
 
-The first tick has an empty report. A stale report invalidates anchors, and the kernel falls back to its own contact data.
-
-This table describes the current latched pipeline. The target replaces the stale report with a predicted current-tick report and corrects against the actual report in the same frame; see [Latency](Latency.md). The contact snapshot latency is a separate, lower-priority target.
+The first tick, teleport, rollback, mode switch, stale report, phase change, or contact loss uses the last actual report and releases anchors. The predicted path is the normal path; the latch is a fallback, not the architecture. See [Latency](Latency.md).
 
 ## Rendering interpolation
 
 A host that renders faster than the tick rate must:
 
-- Interpolate position, facing, and skeleton pose between final pose N-1 and N.
-- Smooth the camera on render frames.
-- Fire animation events on ticks.
-- Read gameplay state from the tick snapshot.
+- interpolate position, facing, and skeleton pose between final pose N-1 and N;
+- smooth the camera on render frames;
+- fire animation events on ticks;
+- read gameplay state from the tick snapshot.
 
-The reference demo steps at a fixed 60 Hz with `--fixed-dt` and renders the latest tick pose after the accumulator catches up. It does not interpolate the pose. The pose, camera, probes, screenshots, and replay then read the same tick snapshot, which keeps frame-by-frame reproduction simple. This is a host choice, not a contract requirement.
+The reference demo may render the latest tick pose for deterministic replay; that is a host choice, not a contract requirement.
 
 ## Replay
 
-Kernel replay frames store the tick, input, and state hash. Animation replay restores the selected frame, pose history, transition state, foot-lock state, and root ledger.
+Kernel replay frames store the tick, input, and state hash. PCMF replay restores the field phase/weights, pose history, transitions, anchors, force-response state, and the correction ledger. A replay of the same input/field must produce the same pose and report.
 
-## Fused demo order
+## Reference demo
 
-The default demo runs the animation Lab and the kernel in one loop:
-
-```text
-input -> MergeInputSnapshot -> MotionIntent -> steering -> Arbitrate
-  -> gait speed and stance
-  -> contact force split (T, R, F_body)
-  -> Kernel.Step
-  -> ground follow
-  -> MotionQuery -> Animation.Tick
-  -> Coupling reconcile and latch
-  -> pose offset -> display root
-  -> FootGrounding
-  -> contact sample and probe offsets for the next tick
-```
-
-The kernel is the only writer of horizontal body position; vertical height is a host ground-follow path in the reference demo. Only contact force that carries weight, minus ground resistance, can accelerate the body horizontally. Animation reads the same tick state and the previous tick's contact. Contact data and `MotionReport` cross the layer boundary with a one-tick latch in the current pipeline; the production path bypasses the served report. The target is in [Latency](Latency.md); the current-boundary evidence is in [Animation system review](AnimationSystemReview.md).
+The reference demo currently runs Motion Matching plus foot lock/display grounding to keep the kernel playable. That pipeline is a comparison baseline, not the target. The target pipeline above is the PCMF; its field, solve, and report replace the search/lock/grounding stages.
 
 ## Surface velocity
 
-A stance foot moves backward relative to the body. The host writes `ContactCold::SurfaceVelocity` for each stance probe as the reverse of that relative velocity. The kernel then applies friction to the real foot-to-ground slip. When the foot matches the stride, friction is zero; when the body moves faster than the stride, friction pulls the speed difference back within the friction cone.
-
-Without this term, rigid-body friction treats the whole body as sliding on the ground and removes walking speed at `mu * N * dt`. A swing foot has no stance phase and uses a static surface.
+A stance foot moves backward relative to the body. The host writes `ContactCold::SurfaceVelocity` for each stance probe as the reverse of that relative velocity. The kernel then applies friction to the real foot-to-ground slip. When the foot matches the stride, friction is zero; when the body moves faster than the stride, friction pulls the speed difference back within the friction cone. A moving platform uses the same field. A swing foot uses a static surface.
 
 ## Degradation order
 
 | Order | Degradation |
 |---|---|
-| 1 | Motion Matching search rate or candidate count |
-| 2 | Distant-character IK |
-| 3 | Pose reuse |
-| 4 | Shared pose |
+| 1 | PCMF LOD: field top-k, pose rate, swing-probe count |
+| 2 | Distant-character contact/IK detail |
+| 3 | Shared/held pose at distance |
+| 4 | Field update rate |
 
-Physics steps and near-character foot lock keep their fixed rate.
+Physics steps and near-character contact solve keep their fixed rate. Degradation changes pose/contact quality, never kernel authority or displacement.
 
-For the demo stage sequence, see [Demo architecture](../Implementation/DemoArchitecture.md). For authority modes and the ledger, see [Coupling](Coupling.md). For the kernel solve, see [Kernel](Kernel.md). For the target predictor-corrector schedule, see [Latency](Latency.md).
+For the kernel solve, see [Kernel](Kernel.md). For the contract and corrections, see [Coupling](Coupling.md). For the PCMF, see [Motion adaptation](MotionAdaptation.md). For the predictor, see [Latency](Latency.md).

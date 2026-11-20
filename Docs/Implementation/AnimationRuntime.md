@@ -2,7 +2,7 @@
 
 `Animation/` is the engine-independent animation runtime. The demo connects glTF assets, kernel state, support surfaces, and rendering; the runtime does not know SDL, OpenGL, glm, or kernel types.
 
-**Status: borrowed baseline, not approved as the final animation architecture.** The runtime implements published Motion Matching, inertialization, foot-lock, and grounding techniques. It does not meet the five owner requirements (data efficiency, 100-character performance, physics-authoritative coupling, force feedback, terrain response); the independent verdict is in [Animation system review](../Architecture/AnimationSystemReview.md). It is not the project's claimed contribution; see [Borrowed components](../Reference/BorrowedComponents.md). The target replacement is the [physics-coupled motion field](../Architecture/MotionAdaptation.md).
+**Status: reference backend, not the target animation architecture.** This page describes the borrowed Motion Matching/foot-lock/grounding implementation used to keep the reference demo playable. The target is the [physics-coupled motion field](../Architecture/MotionAdaptation.md); the design review is in [Animation system review](../Architecture/AnimationSystemReview.md). The backend is a comparison baseline, not the project's claimed contribution.
 
 ## Code map
 
@@ -197,4 +197,4 @@ The blend angle must be in the snapshot: it persists across ticks and determines
 - LMM and a full Stage C authority/height write-back path are out of scope.
 - Runtime foot lock and the secondary foot anchor are off by default; under contact drive they stretch the leg instead of removing the residual.
 - Display grounding has no horizontal support lock, no stair-foot placement, and no foot pitch on stair edges. Stairs still use flat Walk clips; vertical body height is a host ground-follow snap, not a contact impulse.
-- The current animation-owned cost is about 24 us/character flat and 69-82 us/character course; 100 characters are 2.4-8.2 ms, 1.6x/4.0-5.4x over the 1.5 ms target. There is no 100-character benchmark or shared database.
+- This backend is a comparison baseline. It is not the PCMF and does not provide the target data/performance result; the PCMF budget is in [Performance budget](../Reference/PerformanceBudget.md).

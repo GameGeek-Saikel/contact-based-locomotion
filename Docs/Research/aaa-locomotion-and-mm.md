@@ -77,7 +77,7 @@ The Horizon strafe direction separates torso aim from movement direction and let
 
 Source: [Evolving the Horizon series: animating believable robots and characters](https://gdcvault.com/play/1027894/Evolving-the-Horizon-Series-Animating).
 
-These references are public descriptions and the owner's notes. They do not grant permission to copy proprietary code, animation data, or trained weights; any concrete algorithm needs independent implementation and a legal/licensing review. See [Animation system review](../Architecture/AnimationSystemReview.md) for the verdict and conditions.
+These references are public descriptions and the owner's notes. They do not grant permission to copy proprietary code, animation data, or trained weights; any concrete algorithm needs independent implementation and a legal/licensing review. See [Animation system review](../Architecture/AnimationSystemReview.md) for the design review and approval conditions.
 
 ## Foot sliding
 

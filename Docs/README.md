@@ -7,23 +7,23 @@ CBL documentation is organized by layer and topic. Start with the [positioning s
 | Document | Content |
 |---|---|
 | [Architecture index](Architecture/README.md) | Section index |
-| [Positioning](Architecture/Positioning.md) | Claim boundary: fully physical displacement, contact programs, morphology, borrowed stack, target status |
+| [Positioning](Architecture/Positioning.md) | Target architecture, claim boundary, contact programs, morphology, PCMF |
 | [Overview](Architecture/Overview.md) | Three layers, ownership, tick data flow |
 | [Kernel](Architecture/Kernel.md) | Kernel responsibilities, guarantees, Coupling interface |
-| [Animation](Architecture/Animation.md) | Borrowed Motion Matching baseline, transitions, foot lock, ground rebase |
+| [Animation](Architecture/Animation.md) | PCMF animation layer: inputs, field/solve, force feedback, report |
 | [Coupling](Architecture/Coupling.md) | Contracts, timeline, authority, root-motion ledger |
 | [Frame pipeline](Architecture/FramePipeline.md) | Tick order, rates, fallback, replay |
 | [Latency](Architecture/Latency.md) | One-tick report staleness and the target predictor-corrector design |
-| [Motion adaptation](Architecture/MotionAdaptation.md) | Target contact-constrained animation adaptation layer (PCMF) |
-| [Animation system review](Architecture/AnimationSystemReview.md) | Independent verdict against the five animation requirements, evidence, conditions, and validation matrix |
-| [Foot slip metric](Architecture/SlipMetric.md) | Absolute contact-to-anchor slip: implementation status and remaining speed-based gates |
+| [Motion adaptation](Architecture/MotionAdaptation.md) | Full PCMF specification: representation, equations, data, performance, validation |
+| [Animation system review](Architecture/AnimationSystemReview.md) | PCMF design review, approval conditions, risks, and acceptance gates |
+| [Foot slip metric](Architecture/SlipMetric.md) | Absolute anchor slip: definition, lifecycle, gate, acceptance |
 
 ## Implementation
 
 | Document | Content |
 |---|---|
 | [Implementation](Implementation/README.md) | Build, test, integration |
-| [Animation runtime](Implementation/AnimationRuntime.md) | `Animation/` runtime, database, search, foot lock, rebase, Demo integration |
+| [Animation runtime](Implementation/AnimationRuntime.md) | Reference Motion Matching backend (borrowed; not the target architecture) |
 | [Demo](Implementation/Demo.md) | Run, controls, parameters, debug overlays |
 | [Demo architecture](Implementation/DemoArchitecture.md) | One Demo, fused mode and two subsets, displacement layer, single-tick order |
 | [Debug UI](Implementation/DebugUi.md) | Four-page ImGui panel, shortcuts, per-clip per-leg force overrides, performance and physics readouts |
@@ -33,7 +33,7 @@ CBL documentation is organized by layer and topic. Start with the [positioning s
 | Document | Content |
 |---|---|
 | [Testing](Testing/README.md) | Test commands, targets, acceptance |
-| [Animation Lab](Testing/AnimationLab.md) | UAL1 and UAL2 classic Motion Matching, WASD and camera-relative steering, orbit camera |
+| [Animation Lab](Testing/AnimationLab.md) | Reference Motion Matching test scene (borrowed baseline) |
 | [Physics Lab](Testing/PhysicsLab.md) | Headless physics CLI, state hashes, tests |
 
 ## Research
@@ -75,6 +75,6 @@ CBL documentation is organized by layer and topic. Start with the [positioning s
 
 | Document | Content |
 |---|---|
-| [Paper](Paper/README.md) | CBL architecture paper: positioning, claim boundary, build notes |
+| [Paper](Paper/README.md) | CBL architecture paper: kernel, PCMF, coupling, validation, build notes |
 
 LaTeX sources: `Docs/Paper/cbl-kernel-en.tex` and `Docs/Paper/cbl-kernel-zh.tex`.

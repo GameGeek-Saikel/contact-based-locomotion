@@ -1,10 +1,10 @@
 # Latency
 
-The reference pipeline latches the animation report for one tick. This page states the problem, the current implementation, and the target predictor-corrector design. The target is a design contract, not an implemented result.
+Animation-first pipelines run movement before animation, so the report that closes the loop is one tick old. This page specifies the target predictor-corrector design. The reference backend still latches one tick; that is a comparison baseline, not the architecture.
 
 ## The problem
 
-At 60 Hz one tick is 16.7 ms. The current order is:
+At 60 Hz one tick is 16.7 ms. The latched baseline order is:
 
 ```text
 tick N
@@ -20,18 +20,9 @@ The kernel therefore decides contact forces from the previous tick's support pha
 
 The one-tick latch is honest and deterministic. It is also avoidable in steady state: a planted foot usually stays planted, its anchor does not move, and its support plane changes slowly. Prediction can carry those facts forward for one tick; correction can absorb the cases where the guess was wrong.
 
-## What is implemented
+## Reference baseline
 
-| Item | Current behavior |
-|---|---|
-| `CouplingScheduler::Serve` | Returns the most recent latched report; tick N reads report N-1 |
-| `CouplingScheduler::Latch` | Publishes report N to tick N+1 |
-| `MotionReport` | Per-channel phase, anchor, planted point, normal, ground offset, blend, slip; root delta; quality flags |
-| Contact snapshot | Published by the host at the end of tick N; the kernel reads snapshot N-1 |
-| Failure handling | First tick serves zero; a stale report releases anchors and the kernel uses its own contacts |
-| Measurement | `--trace-coupling` prints the served report and ledger; probes assert latch semantics |
-
-The contract layout is frozen. Prediction cannot be smuggled into the existing `MotionReport` fields without a versioned extension.
+The reference backend still serves the previous tick's report and the previous contact snapshot. It is deterministic and useful for comparison, but it is not the target. The target predicts the current report, serves it to the kernel, and corrects against the actual report after the pose is evaluated.
 
 ## Target schedule
 
@@ -138,7 +129,7 @@ The existing `MotionLedger` fields stay; the extension is additive and versioned
 | L2 | The kernel remains the only writer of the canonical state. Prediction and correction never write position, velocity, or facing directly. |
 | L3 | Prediction cannot add energy; any velocity correction passes the authority and energy budget. |
 | L4 | A prediction failure is observable and falls back to the last actual report; it is never silent. |
-| L5 | The animation report remains the only source of support phase and anchors. Prediction preserves or falls back; it does not invent contact. |
+| L5 | Kernel contact/force is authoritative and the animation phase is a proposal. Prediction preserves or falls back; it does not invent contact or veto a valid contact. |
 | L6 | Pose correction is bounded and is applied before the shape snapshot and render, never after. |
 | L7 | Same inputs, same prediction decisions, and same actual report produce the same state hash. |
 

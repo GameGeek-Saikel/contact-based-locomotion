@@ -7,7 +7,7 @@ animation lab presentation, the Motion Matching runtime, and the CBL kernel
 displacement layer run in one loop. The animation and physics labs are subsets of
 the same executable, not separate products.
 
-The fused demo is the reference integration for the fully physical horizontal/contact displacement path. Vertical terrain height is still a host containment/ground-follow path, and the borrowed animation stack is not approved against the five owner requirements. See [Borrowed components](../Reference/BorrowedComponents.md) and [Animation system review](../Architecture/AnimationSystemReview.md). The one-tick stance latch in the fused order is the current pipeline; the target predictor-corrector is in [Latency](../Architecture/Latency.md).
+The fused demo is the reference integration for the kernel. Its Motion Matching/foot-lock/grounding stack is a borrowed comparison backend, not the target animation architecture. The target is the physics-coupled motion field in [Motion adaptation](../Architecture/MotionAdaptation.md); the design review is in [Animation system review](../Architecture/AnimationSystemReview.md). The one-tick stance latch in the fused order is a baseline; the target predictor-corrector is in [Latency](../Architecture/Latency.md).
 
 | Mode | Entry | Contents | Dependencies |
 |---|---|---|---|
@@ -30,7 +30,7 @@ tick N
   1c. Intent             MotionIntent: kernel-space unit direction, requested speed, Sprint button
   1d. Authority          Arbitrate(locomotion, brake): priority then act id; per-tick speed cap
   2. Gait                intent stride speed, integrated independently of body speed
-  3. Stance              previous tick's per-foot stance (kernel contact + frame Support; 1-tick latch in the current pipeline)
+  3. Stance              previous tick's per-foot stance (reference pipeline; 1-tick latch)
   4. Force               contact budget -> T/R/F_slip/F_body; a_body caps the requested acceleration
   5. Kernel.Step         contact budget, friction cone, energy projection, collide-and-slide
   5b. GroundFollow       standable surfaces and low obstacles do not block; sweep then snap to support

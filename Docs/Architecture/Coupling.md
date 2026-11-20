@@ -1,179 +1,137 @@
 # Coupling
 
-The coupling layer connects the kernel and animation runtime. It owns the typed contract, the fixed tick schedule, the one-tick latch, the authority mode, and residual accounting.
+The coupling layer connects the kernel and the PCMF. It owns the typed contract, the fixed tick schedule, prediction and correction, the authority mode, and residual accounting.
 
-It is the third logical layer and a CBL contribution. The contract types live in `Cbl/Core/Coupling` because they are part of the kernel's stable C ABI, but the layer is not a kernel subsystem: it defines the boundary and is tested as a separate contract. The runtime bridge is in `Bridge/`. It writes neither body displacement nor pose; it can request a pose offset, release anchors, or clamp a residual.
-
-The one-tick latch described below is the current implementation, not a permanent invariant. The target predictor-corrector schedule is in [Latency](Latency.md).
+It is the third logical layer and a CBL contribution. The contract types live in `Cbl/Core/Coupling` because they are part of the kernel's stable C ABI, but the layer is not a kernel subsystem: it defines the boundary and is tested as a separate contract. The runtime bridge is in `Bridge/`. It writes neither body state nor pose; it can request a bounded pose offset, release anchors, or send a bounded next-step contact/force correction.
 
 ## Contract
 
-The contract has a semantic shape and a quantized transport form. `Cbl/Core/Coupling/Contract.h` defines the transport types. The bridge converts axis order, space, and quanta.
+The contract has a semantic shape and a quantized transport form. `MotionQueryV2` and `MotionReportV2` are fixed-capacity, versioned extensions of the V1 layout. The bridge converts axis order, space, and quanta.
 
 ### Downlink query
 
-`MotionQuery` carries:
+`MotionQueryV2` carries:
 
-| Field | Content |
+| Block | Content |
 |---|---|
-| `Tick`, `DeltaMicroseconds` | Tick identity and step duration |
-| `Position`, `Velocity`, `Facing`, `YawRate` | Body state after the kernel solve |
-| `Mode`, `Flags` | Authority mode and query flags |
-| `Trajectory[MaxTrajectorySamples]` | Six world samples at 0.2 to 1.2 s |
-| `Supports[MaxSupportPlanes]`, `SupportCount` | Support planes with point, normal, surface velocity, friction, and channel |
-| `Environment[MaxEnvironmentProxies]`, `EnvironmentCount` | 2D footprints with vertical range and confidence |
-| `RequiredClipTags`, `ExcludedClipTags`, `MaxCandidateFrameOffset` | Host candidate overrides |
-| `Gravity`, `TimeScale` | Gravity and animation time scale |
+| Identity | `Tick`, `StateEpoch`, `Mode`, `ModeEpoch`, `DeltaMicroseconds`, flags |
+| Body state | Position, velocity, facing, vertical height, yaw rate, grounded, contact count |
+| Reachable trajectory | Samples with position, velocity, facing, contact-phase mask, available acceleration/traction, required impulse, saturation flags |
+| Per-limb physical data | Confirmed phase, contact ticks, normal/tangential force, propulsion impulse, load share, force charge/windup, contact lag, slip speed/ratio, available traction, authority scale, support polygon/CoP |
+| Support planes | Point, normal, surface velocity, friction, normal force, load share, traction budget, anchor age, channel, flags |
+| Environment | Footprints, heights, confidence |
+| Aim/host | Aim/torso target, style, search/playback hints (non-physical block) |
 
-The host tag overrides replace the runtime Walk rules for that query. `MotionQueryFlagLockSelection` lets a query skip periodic search while its candidate tags still match. A phase change must use `RequestSearch` or `CancelTransition` with a forced switch.
+The query is solver-authored from the post-step canonical state and the physical envelope. It is not reconstructed from an input target. `StateTick`/`StateEpoch` lets the PCMF prove freshness; the host hint block is clearly separate from physical fields.
 
 ### Uplink report
 
-`MotionReport` carries:
+`MotionReportV2` carries:
 
-| Field | Content |
+| Block | Content |
 |---|---|
-| `Channels[MaxCouplingChannels]`, `ChannelCount` | Per-foot phase, lock phase, release reason, anchor, planted point, normal, ground offset, blend, and slip ratio |
-| `RootDelta` | Root displacement in character-local space, in meters |
-| `DistanceDelta` | Distance-curve advance along character forward, in meters |
-| `RootDeltaYaw` | Root yaw increment for this tick, in radians |
-| `RootBoneYawOffset` | Root-bone yaw relative to the bind-pose root, in `[-π, π]` |
-| `BalanceProjection` | Balance reference point |
-| `MinFootHeight` | Lowest foot height |
-| `FootSlipRatio` | Support-foot slip **rate** divided by body horizontal speed; a speed diagnostic, not the absolute anchor distance. The required absolute gate is specified in [Foot slip metric](SlipMetric.md). |
-| `QualityFlags`, `DeltaSource` | Animation quality bits and displacement source |
+| Pose | Final joint transforms (or a pose handle), root, one FK |
+| Phase proposal | Per-limb proposed phase, confidence, proposal-vs-confirmed flag, mismatch flags |
+| Anchors | Stable world anchor while planted, anchor age, plant id, release reason, absolute anchor slip, per-plant maximum, foot travel |
+| Displacement | Actual root delta/yaw and travel from the evaluated pose, not authored speed times playback |
+| Force response | Applied force-to-pose offsets and phase-rate response |
+| Correction/quality | Pose correction, next-step contact/force correction request, prediction flags/age, quality flags |
 
-Three quantities are easy to confuse:
+The report never writes canonical state. A bounded pose correction is applied before the shape snapshot; a contact/force correction is sent to the next kernel step.
+
+Three quantities stay distinct:
 
 | Field | Meaning | Use |
 |---|---|---|
-| `RootDelta` / `RootDeltaYaw` | Animation root displacement and yaw increment for this tick | Root ledger and root-motion hosts |
-| `RootBoneYawOffset` | Yaw of the root bone relative to the bind pose, not an increment | Feeds `AnimGaitState::RootBoneDelta` for the 50-degree standing-turn test |
-| `FootSlipRatio` | Support-foot anchor slip **rate** divided by body horizontal speed; zero means fully locked. This is a speed diagnostic, not the absolute slip distance. The demo's per-leg force gate uses the absolute contact-point distance host-side; the display grounding release remains a speed gate. See [Foot slip metric](SlipMetric.md). | Speed diagnostic |
+| `RootDelta` / `RootDeltaYaw` | Actual evaluated root displacement/yaw | Report and ledger; never a body write |
+| `RootBoneYawOffset` | Root-bone yaw relative to bind pose | Pose-space only |
+| Absolute anchor slip | Distance between current contact point and the plant point | Contact quality gate; not a rate |
 
-Do not fill `RootBoneDelta` from `RootDeltaYaw`. A 50-degree per-tick value at 60 Hz is 3000 degrees per second, so the turn threshold never triggers.
+`FootSlipRatio` is a speed diagnostic. The primary contact gate is absolute anchor slip, as specified in [Foot slip metric](SlipMetric.md).
 
-`MotionLedger` carries `Mode`, `ModeTicks`, `RootResidual`, `RootResidualYaw`, `ResidualDecay`, `MaxResidual`, and `Flags`.
+### Transport
 
-### Quantized transport
-
-Position uses 1/4096 m, speed uses 1/65536 m/s, angle uses 1/65536 rad, direction uses Q0.15, and ratios use Q1.15. Facing is a unit vector, so the kernel does not evaluate trigonometry for it. `Bridge/MotionCoupling.*` performs the conversion.
-
-## Displacement source
-
-`DeltaSource` selects how the report reconciles with body motion.
-
-| Source | Field | Meaning |
-|---|---|---|
-| `RootMotion` | `RootDelta` | The clip extracts root motion. The ledger reconciles the full 3D delta. |
-| `DistanceCurve` | `DistanceDelta` | The clip is in place. Distance matching advances it. The ledger reconciles horizontal motion only. |
-
-Using `RootDelta` on an in-place clip treats the body's own displacement as residual, so the pose offset saturates. The reference demo uses in-place Walk and Jog clips and therefore uses `DistanceCurve`. `--rm` assets use `RootMotion`.
+Position uses 1/4096 m, speed 1/65536 m/s, angle 1/65536 rad, direction Q0.15, ratios Q1.15. Facing is a unit vector. `Bridge/MotionCoupling.*` performs the conversion. A schema version and layout checks guard the extension.
 
 ## Timeline
 
-Current latched schedule:
+Target predictor-corrector schedule:
 
 ```text
 tick N
-  Kernel.Step uses contact snapshot N-1 and served report N-1
-  Animation.Tick produces MotionReport N
-  Coupling.Latch(MotionReport N)
-  Coupling.Reconcile(MotionQuery N, MotionReport N)
-
-tick N+1
-  Kernel uses MotionReport N
+  Coupling.Predict(report N-1, state N-1, intent N, force plan N) -> report N*
+  Kernel.Step(state N-1, contact/force plan from N*, query N-1) -> state N
+  MotionQueryV2 N = solver-authored state + reachable trajectory + force/contact
+  PCMF.Evaluate(query N) -> base pose + contact plan
+  PCMF.Solve(contact constraints, force response) -> pose N
+  MotionReportV2 N = actual pose, phase proposal, anchors, travel, slip
+  Coupling.Correct(report N*, report N) -> bounded pose correction + correction N+1
+  write shape snapshot N
 ```
 
-The target replaces the served report with a predicted current-tick report and corrects against the actual report; see [Latency](Latency.md).
+The kernel sees a predicted current report, not a one-tick-old report. The animation still runs after the kernel because it needs state N; the predictor fills the gap. The actual report corrects the prediction after the pose is evaluated.
 
 | Data | Latency |
 |---|---|
-| `MotionReport` | 1 tick |
-| `HeightRequest` | 1 tick |
-| Contact snapshot | 1 tick |
-| `MotionQuery` | 0 ticks |
+| `MotionReportV2` on the predicted path | 0 ticks (predicted), corrected after evaluation |
+| `MotionReportV2` on the fallback path | 1 tick (last actual) |
+| `MotionQueryV2` | 0 ticks |
+| Contact snapshot | 0 ticks (current-tick probe/prediction; no stale latch) |
 
-The first tick has no report. A stale report releases anchors, and the kernel uses its own contact data.
+The first tick, teleport, rollback, mode switch, stale report, phase change, contact loss, or a large correction releases anchors, clears the ledger, and uses the last actual report.
 
 ## Scheduler
 
-`CouplingScheduler` in `Cbl/Core/Coupling/Scheduler.h` is the only execution point. It runs three steps per tick.
+`CouplingScheduler` is the only execution point. Per tick:
 
 | Step | Call | Semantics |
 |---|---|---|
-| 1 | `Serve()` | Returns the most recent latched report. The solve runs before animation, so tick N reads the report from tick N-1. The first tick returns zero. |
-| 2 | `Latch(report N)` | Publishes report N to tick N+1. |
-| 3 | `Reconcile(query N, report N, config)` | Applies mode hysteresis, root residual, pose offset, and height request. |
+| 1 | `Predict(state N-1, report N-1, intent N, force plan N)` | Produce report N* with per-channel validity (`Stable`/`Uncertain`/`Fallback`) |
+| 2 | `Serve()` | Return the predicted report to the kernel; no direct `GaitState` bypass |
+| 3 | `Latch(report N)` | Publish the actual report for the next prediction/correction |
+| 4 | `Reconcile(query N, report N*, report N, config)` | Mode hysteresis, absolute anchor error, bounded pose correction, next contact/force correction, ledger |
 
-Reconciliation:
+The predictor never invents contact. A planted foot with an unchanged anchor keeps its anchor; a swing foot stays swing; a contact change is `Fallback`. The corrector never adds energy or teleports the body.
 
-```text
-kernelDelta    = query.Position - previousQuery.Position
-animDeltaWorld = R(facing) * (report.DeltaSource == RootMotion ? report.RootDelta : report.DistanceDelta)
-residual       = clampLength(animDeltaWorld - kernelDelta, MaxResidual)
-```
+## Modes
 
-For `DistanceCurve`, the vertical component is zero.
+| Mode | Body state | PCMF role |
+|---|---|---|
+| `Kernel` | Kernel | Pose only; no root offset |
+| `Blended` | Kernel | Pose + bounded pose correction; no body write |
+| `Decoupled` | Kernel | Pose only; diagnostics/debug |
+| `Coupled` | Kernel | Removed from the target contract, or implemented as a bounded request with a consumer; it is not a hidden displacement path |
 
-| Mode | Pose offset |
-|---|---|
-| `Kernel` / `Decoupled` | `PoseOffset = residual` |
-| `Blended` | Low-pass to `residual * gain`; the host converts the decay factor from `2^(-dt/halfLife)` to Q1.15 |
-| `Coupled` | No pose offset; set `CoupledRequest` |
+Mode switches use hysteresis. A switch tick writes one mode and a new mode epoch. The PCMF sees the mode/epoch in the query.
 
-A clipped residual, stale report, teleport, rollback, or mode switch sets `ReleaseFootLocks`. The host clears foot anchors and transitions on that event. A teleport or rollback report belongs to the old position and does not participate in reconciliation; the position baseline is reseeded from the post-teleport query.
+## Height
 
-## Height request
-
-The scheduler takes the equal-weight height of confirmed support planes:
-
-```text
-supportHeight = mean(plane.PointZ)                      // Confirmed planes only
-bodyBottom    = query.PositionZ - ProxyHalfHeight
-delta         = clamp(supportHeight + ProxyOffset - bodyBottom, -MaxDropHeight, +MaxStepHeight) * HeightRatePerTick
-```
-
-The events are `ModeSwitched`, `ResidualClamped`, `ReleaseFootLocks`, `CoupledRequest`, `HeightClamped`, `LedgerReset`, `StaleReport`, and `NoSupport`. `MotionLedger::Flags` contains current-tick events only, not cumulative history.
-
-The reference demo resolves body height through the containment sweep. `CouplingScheduler` still produces `HeightRequest`, visible with `--trace-coupling`, but the demo does not apply it a second time: applying it on top of the same support geometry fights the sweep. Hosts without a containment sweep can apply the request after their sweep.
+Vertical height is a kernel contact/step plan, not a separate host height request. The kernel query carries the height plan and support planes; the PCMF uses them for root height and foot targets. A compatibility `HeightRequest` may be produced for hosts without a height plan, but it is not a second body writer.
 
 ## Surface velocity
 
-`DemoProbePosition::SurfaceVelocity` and `ContactCold::SurfaceVelocity` use the same meaning: the reverse of the foot's velocity relative to the body. The host writes it into the contact snapshot, and the kernel applies it to that probe's contact during the step.
-
-A stance foot moves backward relative to the body. Passing that motion to the kernel makes friction act on the real foot-to-ground slip instead of treating the body as sliding on a static floor. A moving platform uses the same field. A swing foot has no stance phase, so it uses a static ground surface.
-
-## Authority modes
-
-| Mode | Body displacement | Animation root motion |
-|---|---|---|
-| `Kernel` | Kernel | Pose offset |
-| `Blended` | Kernel | Bounded pose offset and small velocity requests |
-| `Coupled` | Kernel decides | Root motion request |
-| `Decoupled` | Kernel | Pose offset |
-
-The default mode is `Blended`. Mode switches use hysteresis, and a switch tick writes one mode.
+`DemoProbePosition::SurfaceVelocity` and `ContactCold::SurfaceVelocity` use the same meaning: the reverse of the foot's velocity relative to the body. The host writes it into the contact snapshot, and the kernel applies it to that probe's contact during the step. A moving platform uses the same field. A swing foot uses a static ground surface.
 
 ## Degradation
 
 | Case | Behavior |
 |---|---|
-| Empty animation assets | Procedural pose; kernel keeps full authority; set the fallback flag |
-| Empty candidate set | Keep the current clip; lower the quality flags |
-| Budget exceeded | Lower search rate or LOD; keep the physics step |
-| Out-of-range data | Keep the last valid value; clear foot locks; set quality flags |
-| Teleport or rollback | Clear ledger, foot locks, and transitions; latch again |
+| Empty animation assets | Procedural pose; kernel keeps full authority; fallback flag |
+| Empty field/backend | Hold pose; lower quality flags; keep the kernel step |
+| Budget exceeded | Lower LOD/field top-k; keep the kernel step |
+| Out-of-range data | Keep the last valid value; release anchors; quality flags |
+| Teleport or rollback | Clear ledger, anchors, transitions; reseed prediction |
 | Network correction | Kernel mode; release anchors; blend back |
+| Stale report / phase change | Release anchors; use last actual report; no stale pose correction |
 
 ## Implementation
 
 | File | Role |
 |---|---|
-| `Cbl/Core/Coupling/Contract.h` | Quantized `MotionQuery`, `MotionReport`, `MotionLedger`, and `HeightRequest`; layout is frozen |
-| `Cbl/Core/Coupling/Scheduler.h` | `CouplingScheduler`: latch, reconciliation, mode hysteresis, height request |
-| `Cbl/Core/Coupling/Coupling.h` | `AnimGaitState`, `CouplingLatch`, `PoseOffsetLedger` |
-| `Cbl/Core/Coupling/FootSlip.h` | Foot-slip ratio |
-| `Bridge/MotionCoupling.*` | Kernel query to animation query, animation report to kernel report, pose adjustment to the root bone, and `MotionReport` projection to `AnimGaitState` |
+| `Cbl/Core/Coupling/Contract.h` | Quantized V1 contract and versioned V2 extension |
+| `Cbl/Core/Coupling/Scheduler.h` | `CouplingScheduler`: predict, serve, latch, reconcile, mode hysteresis |
+| `Cbl/Core/Coupling/Coupling.h` | `AnimGaitState`, latch, pose-offset ledger |
+| `Cbl/Core/Coupling/FootSlip.h` | Slip ratio diagnostic |
+| `Bridge/MotionCoupling.*` | Query/report conversion and pose adjustment |
 
-Tests cover contract layout, the one-tick latch, bounded residual in `Blended` mode, height clamping, mode hysteresis, anchor release, and replay. See [Frame pipeline](FramePipeline.md) for stage order.
+Tests cover contract layout, freshness, prediction validity, bounded correction, absolute anchor error, mode hysteresis, anchor release, fallback, and replay. See [Frame pipeline](FramePipeline.md) for stage order.
