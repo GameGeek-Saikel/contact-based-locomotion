@@ -137,7 +137,7 @@ CTest registers one entry per test target. The 64 entries cover the kernel, acce
 
 | Topic | Document |
 |---|---|
-| Documentation index | [Docs/README.md](Docs/README.md) |
+| Documentation index and conventions | [Docs/README.md](Docs/README.md) |
 | Positioning and claim boundary | [Docs/Architecture/Positioning.md](Docs/Architecture/Positioning.md) |
 | Architecture overview | [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) |
 | Latency target | [Docs/Architecture/Latency.md](Docs/Architecture/Latency.md) |

@@ -93,7 +93,7 @@ It has no kernel types, host globals, or direct kernel reads. The bridge is the 
 
 ## Performance
 
-The future planning reference is 15 us/character and 1.5 ms field/solve animation CPU for 100 characters at 60 Hz. The field is shared; characters use LOD, one FK, one contact pass, no per-tick allocation, and deterministic job stagger. This excludes the planner, kernel/coupling/probes; the end-to-end planning reference is in [Performance budget](../Reference/PerformanceBudget.md). It is not a hard gate and no measured PCMF result is claimed.
+The future planning reference is 15 µs/character and 1.5 ms field/solve animation CPU for 100 characters at 60 Hz. The field is shared; characters use LOD, one FK, one contact pass, no per-tick allocation, and deterministic job stagger. This excludes the planner, kernel/coupling/probes; the end-to-end planning reference is in [Performance budget](../Reference/PerformanceBudget.md). It is not a hard gate and no measured PCMF result is claimed.
 
 ## Status
 

@@ -1,5 +1,7 @@
 \documentclass[10pt,a4paper]{article}
 
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
 \usepackage[margin=25mm]{geometry}
 \usepackage{amsmath,amssymb,booktabs,array}
 \usepackage{graphicx}
@@ -8,7 +10,10 @@
 \usepackage{xcolor}
 \usepackage{listings}
 \usepackage{caption}
+\usepackage{float}
 \usepackage{siunitx}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 
 \hypersetup{
   colorlinks=true,
@@ -16,13 +21,15 @@
   citecolor=blue!50!black,
   urlcolor=blue!50!black,
   pdftitle={Contact-Based Locomotion: A Contact-Impulse Kernel and Physics-Coupled Motion Field for Upright Character Movement},
-  pdfauthor={Saikel-Orado-Liu}
+  pdfauthor={Saikel-Orado-Liu},
+  pdfkeywords={character animation, locomotion, contact simulation, motion matching, motion field, deterministic simulation}
 }
 
 \graphicspath{{../Assets/}}
-\setlength{\parskip}{0.3em}
-\setlength{\parindent}{0pt}
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{0pt}
 \setlength{\emergencystretch}{3em}
+\captionsetup{font=small,labelfont=bf}
 
 \lstset{
   basicstyle=\ttfamily\small,
@@ -39,62 +46,59 @@
 \maketitle
 
 \begin{abstract}
-Animation-first character locomotion is a commodity: Motion Matching selects poses, a capsule controller integrates input, and root motion, warping, foot IK, and display grounding absorb the mismatch. This paper specifies an alternative architecture with two contributions. A deterministic contact--impulse kernel owns horizontal/contact body state: position, velocity, contact geometry, force, and impulse. The target body is upright, yaw-only, and quasi-static for load: the dynamics use no CoM offset, no inertia tensor, no pitch/roll, no falling or recovery, and no contact torque. Vertical height, facing, and collision are accounted kinematic channels with explicit writers, budgets, and failure modes. A physics-coupled motion field (PCMF) owns animation: a compact field of phase-parameterized motion primitives, a discrete contact-pattern/phase model, a contact plan, a kernel-predicted force-limited query, one contact-constrained pose solve, and per-limb force feedback. The kernel is implemented and verified for quantized state, impulse integration, the active energy budget, the current load path, replay, morphology, and host consistency. The PCMF is a specified design; this paper gives its representation, equations, data construction, per-tick algorithm, and contract. It does not claim a measured PCMF result or the borrowed Motion Matching/foot-lock/grounding stack as the architecture. The design aims at a compact field, physical authority, kernel force/impulse feedback, and terrain response. A predictor--corrector applies the plan committed at the previous tick, validates phase/anchor/confidence, caps impulse/debt, and permits only a bounded plan-confirmed pre-contact ramp. Contact holes are reported by rate, impulse, and duration rather than by an absolute no-hole claim. The kernel remains the only body writer; display-root motion is separate and cannot write canonical state. The load solve uses a per-loaded-limb CoP/support-polygon QP for three or more loaded limbs or materially different normals; single support remains feasible. The energy budget admits negative-work braking with a capped regenerative sink, and friction/impact losses are kept separate. The paper also specifies a normative predict-before-step tick, a versioned contract, and a determinism scope. Field performance and scaling are left to future work.
+Animation-first character locomotion is mature: Motion Matching selects poses, a capsule controller integrates input, and root motion, warping, foot IK, and display grounding hide the mismatch. This paper specifies an alternative architecture with two contributions. A deterministic contact-impulse kernel owns horizontal/contact body state---position, velocity, contact geometry, force, and impulse---after authority, contact budget, friction, power, and collision. The body is upright, yaw-only, and quasi-static for load; vertical height, facing, and collision are accounted kinematic channels with explicit writers, budgets, and failure modes. A physics-coupled motion field (PCMF) owns animation: a compact field of phase-parameterized primitives, a discrete contact pattern and contact plan, a kernel-predicted force-limited query, one contact-constrained pose solve, and per-limb force feedback. The kernel is implemented and verified for quantized state, impulse integration, the positive energy budget, the current load path, replay, morphology, and host consistency. The PCMF and its predictor--corrector are specified designs; the paper gives their representation, equations, data construction, per-tick algorithm, contract, and validation plan, but reports no measured PCMF result. It also does not claim the borrowed Motion Matching, foot-lock, or grounding stack. The predictor--corrector validates the committed plan's phase, anchors, and confidence, caps impulse and debt, and reports contact holes by rate, impulse, and duration instead of claiming that none occur. The kernel remains the only body writer; display-root motion is separate and cannot write canonical state. The design targets a compact field, explicit physical authority, per-limb force feedback, and terrain response. Field performance and scaling are future work.
 \end{abstract}
 
-\tableofcontents
+\vspace{0.5em}
+\noindent\textbf{Keywords:} character animation, locomotion, contact simulation, motion matching, motion field, deterministic simulation
 
 \section{Introduction}
 
-A character controller answers a deceptively simple question: where is the body after this tick? Modern engines answer it with an animation-first stack. Motion Matching selects a pose from a large database; a capsule controller integrates input and resolves slopes, steps, and collisions; root motion, warping, and distance matching align the clip; foot IK, foot lock, and display grounding keep the foot near the surface. These components are mature and widely deployed, and they cover most production cases. They are also commodity: Unreal Engine 5.9, Unity, and Godot ship them, and this paper does not claim them.
+A character controller answers a deceptively simple question: where is the body after this tick? Modern engines answer with an animation-first stack \cite{ueposesearch,unity,godot}. Motion Matching selects a pose from a large database \cite{clavet2016}; a capsule controller integrates input and resolves slopes, steps, and collisions; root motion, warping, and distance matching align the clip; foot IK, foot lock, and display grounding keep the foot near the surface. These components are mature, widely deployed, and commodity. This paper does not claim them.
 
-CBL separates the question into two ownership problems. The \emph{physical kernel} owns horizontal/contact body state: position, velocity, contact geometry, force, and impulse. Vertical height, facing, and collision are \emph{accounted kinematic channels}; each has a writer, budget, and failure mode. The \emph{physics-coupled motion field} (PCMF) owns pose: it reads the kernel query, selects a discrete contact pattern, evaluates a compact field, builds a contact plan, projects the pose onto the contact constraints, and reports a phase/plan proposal, anchors, and travel. A typed coupling layer predicts/validates/corrects and is never a second body writer.
+CBL (Contact-Based Locomotion) separates the problem into two ownership questions. The \emph{physical kernel} owns horizontal/contact body state: position, velocity, contact geometry, force, and impulse. Vertical height, facing, and collision are \emph{accounted kinematic channels}, each with a declared writer, budget, and failure mode. The \emph{physics-coupled motion field} (PCMF) owns pose: it reads the kernel query, selects a discrete contact pattern, evaluates a compact field, drafts a contact plan, projects the pose onto the contact constraints, and reports a phase/plan proposal, anchors, and travel. A typed coupling layer predicts, validates, and corrects; it is never a second body writer.
 
-We call the horizontal/contact target \emph{fully physical} in a narrow sense. The target body is upright, yaw-only, and quasi-static for load; there is no CoM offset in the dynamics, no inertia tensor, no pitch/roll, no falling/recovery, and no contact torque. The kernel writes horizontal position/velocity through contact impulses after authority, contact budget, friction cone, power budget, and collision. Vertical height is an accounted support-height plan with booked lift work; facing is an accounted yaw controller; collision slide is an accounted kinematic projection. Pitch/roll, CoM dynamics, falling, jump, and landing impulse are outside the model. These are not claimed as contact-impulse physics. Input produces intent and a traction request; animation produces pose, a phase/plan proposal, anchors, and contact geometry; neither writes body state. Animation phase is a proposal; kernel contact and force are authoritative, so a phase report cannot veto a valid contact. The pose remains animation-driven: ``fully physical'' does not mean ``no animation''.
+We call the horizontal/contact target \emph{fully physical} in a narrow sense. The body is upright, yaw-only, and quasi-static for load: the dynamics have no CoM offset, no inertia tensor, no pitch/roll, no falling or recovery, and no contact torque. The kernel writes horizontal position and velocity through contact impulses after authority, contact budget, friction cone, power budget, and collision. Vertical height is an accounted support-height plan with booked lift work; facing is an accounted yaw controller; collision slide is an accounted kinematic projection. Pitch/roll, CoM dynamics, falling, jumping, and landing impulses are outside the model and are not claimed as contact-impulse physics. Input produces intent and a traction request; animation produces pose, a phase/plan proposal, anchors, and contact geometry; neither writes body state. Phase is a proposal, while kernel contact and force are authoritative, so a phase report cannot veto a valid contact. The pose remains animation-driven: ``fully physical'' does not mean ``no animation''.
 
-The animation architecture follows from three design principles. First, the field is compact: phase-parameterized primitives selected by continuous weights over a coverage grid, not a per-frame database search. Second, physics authority is explicit: the kernel-predicted, force-limited trajectory is the query, the kernel contact/force state is authoritative, and the animation phase/plan is a proposal. Tick $N$ executes the plan committed at the end of $N-1$; a support prediction is \emph{confirmed}, \emph{plan-confirmed speculative} with a bounded pre-contact ramp, or an \emph{unpredicted transition}; predicted impulse is capped, debt is booked, and holes are measured by rate, impulse, and duration. Third, terrain response is part of the representation: a contact plan selects footholds; support frames, step height, surface normal, and contact frames enter the field and solve; foot roll, body lean, pelvis shift, and reach are constraints, not post-hoc corrections. Per-limb force feedback shapes pose and phase, never displacement.
+Three design principles follow. First, the field is compact: phase-parameterized primitives are selected by continuous weights over a coverage grid rather than by a per-frame database search. Second, physical authority is explicit: the kernel-predicted, force-limited trajectory is the query; kernel contact and force are authoritative; the animation phase and plan are proposals. Tick $N$ executes the plan committed at the end of $N-1$. A support prediction is \emph{confirmed}, \emph{plan-confirmed speculative} with a bounded pre-contact ramp, or an \emph{unpredicted transition}; predicted impulse is capped, debt is booked, and holes are measured by rate, impulse, and duration. Third, terrain response is part of the representation: the contact plan selects footholds, and support frames, step height, surface normal, and contact frames enter the field and solve. Foot roll, body lean, pelvis shift, and reach are constraints, not post-hoc corrections. Per-limb force feedback shapes pose and phase, never displacement.
 
-The displacement layer has no neural network, no training data, no model weights, and no inference; its cost scales with contacts and geometry, not with an animation database or a model. The PCMF has no per-character database search; its cost is the compact field, the pose decode, and the contact solve. Quantitative performance and scaling are not evaluated in this paper and are future work. We do not claim visual parity with learned motion synthesis; that is a different problem and a different cost.
+The displacement layer has no neural network, training data, model weights, or inference; its cost scales with contacts and geometry, not with an animation database or a model. The PCMF has no per-character database search; its cost is the compact field, pose decode, and contact solve. This paper does not evaluate field performance or scaling, and it does not claim visual parity with learned motion synthesis, which is a different problem at a different cost.
 
-The paper is explicit about the boundary. Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, and the animation assets are borrowed to complete the reference demo. They are a comparison baseline, not the target architecture. The kernel is implemented and verified. The PCMF and the predictor--corrector are specified designs; no measured PCMF result is claimed.
+The boundary is explicit. Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, and the animation assets are borrowed to complete the reference demo. They are a comparison baseline, not the target architecture. The kernel is implemented and verified; the PCMF and predictor--corrector are specified designs; no measured PCMF result is claimed.
 
 The contributions are:
 \begin{enumerate}
-  \item A fully physical horizontal/contact kernel with accounted height/facing/collision channels: quantized state, authority, contact budget, friction cone, energy projection, support constraint, and collide-and-slide.
-  \item A designer-facing contact-program model: movement techniques are data, and load distribution, support polygon, and slip are explicit solve results; pitch/roll and falling dynamics are out of scope.
+  \item A contact-impulse kernel that is fully physical for horizontal/contact state, with accounted height, facing, and collision channels: quantized state, authority, contact budget, friction cone, energy projection, support constraint, and collide-and-slide.
+  \item A designer-facing contact-program model: movement techniques are data, and load distribution, support polygon, and slip are explicit solve results. Pitch/roll and falling dynamics are out of scope.
   \item A morphology-neutral per-limb contract, demonstrated by a static six-leg stance through the same budget, solve, and coupling path.
-  \item A PCMF animation architecture: compact phase-parameterized field, discrete contact patterns, a contact plan, kernel-predicted query, one contact-constrained solve, force-modulated pose/phase, and the station-boundary loop; pose does not write force or body state.
-  \item A typed contract with phase/plan, capacity/validation, determinism scope, a strict predicted-report subset, pre-contact request/expected load, visible-root composition, and one writer per quantity.
+  \item A PCMF architecture: compact phase-parameterized field, discrete contact patterns, contact plan, kernel-predicted query, one contact-constrained solve, force-modulated pose and phase, and the station-boundary loop. Pose does not write force or body state.
+  \item A typed contract with phase and plan, capacity and validation, determinism scope, a strict predicted-report subset, pre-contact request and expected load, visible-root composition, and one writer per quantity.
   \item A measured kernel performance characterization and a specified PCMF construction and validation approach.
 \end{enumerate}
 
-Section~\ref{sec:positioning} states the claim boundary. Section~\ref{sec:related} positions the work. Section~\ref{sec:architecture} gives the layers and contact-program model. Section~\ref{sec:kernel} derives the kernel contract. Section~\ref{sec:animation} specifies the PCMF and its computation. Section~\ref{sec:latency} specifies the predictor--corrector. Section~\ref{sec:adaptation} gives the PCMF field, contract, and data construction. Section~\ref{sec:implementation} covers the code structure, C~ABI, and LDF. Section~\ref{sec:evaluation} reports verified kernel properties. Section~\ref{sec:limitations} states the design/measurement boundary.
+Section~\ref{sec:positioning} states the claim boundary. Section~\ref{sec:related} positions the work against animation-first and physics-based approaches. Section~\ref{sec:architecture} gives the layers and contact-program model. Section~\ref{sec:kernel} derives the kernel contract. Section~\ref{sec:animation} specifies the PCMF and its computation. Section~\ref{sec:latency} specifies the predictor--corrector. Section~\ref{sec:adaptation} gives the field construction and validation approach. Section~\ref{sec:implementation} covers modules, the C~ABI, and the LDF. Section~\ref{sec:evaluation} reports verified kernel properties. Section~\ref{sec:limitations} states the design and measurement boundary.
 
-\section{Positioning and contributions}
+\section{Positioning}
 \label{sec:positioning}
 
-\subsection{The claim boundary}
+\subsection{Claim boundary}
 
-CBL claims the physical kernel, the coupling contract, the morphology-neutral channel model, and the PCMF architecture. The kernel side is implemented and evaluated: the horizontal/contact state is contact--impulse driven, the contact gate produces no propulsion without support, the fixed-point path is bitwise, and the measured kernel cost is reported in Section~\ref{sec:evaluation}. Height, facing, collision, and display motion are accounted channels, not additional contact impulses.
+CBL claims the physical kernel, the coupling contract, the morphology-neutral channel model, and the PCMF architecture. The kernel side is implemented and evaluated: horizontal/contact state is contact-impulse driven, the contact gate produces no propulsion without support, the fixed-point path is bitwise, and kernel cost is measured in Section~\ref{sec:evaluation}. The PCMF side is specified: its field, phase/contact-pattern composition, two-slot contact plan, contact-constrained solve, predictor--corrector, contract, and display-root residual are described but not evaluated. The per-loaded-limb CoP QP and its infeasibility handling, the signed braking and regenerative ledger, the plan lifecycle and lease, the strict predicted-report subset, and the visible-root composition are design rules; only the paths identified in the evaluation are verified. Field performance, scaling, and crowd behavior are future work. The borrowed Motion Matching, foot-lock, and grounding stack remains a comparison baseline, not part of the design.
 
-The PCMF side is a specified design. Its field, phase/contact-pattern composition, two-slot contact plan, contact-constrained solve, predictor--corrector, contract, and display-root residual are described but not evaluated. The per-loaded-limb CoP QP and its infeasibility handling, the signed braking and regenerative ledger, the plan lifecycle/lease, the strict predicted-report subset, and the visible-root composition are design rules; only the paths identified in the evaluation are verified. Field performance, scaling, and crowd behavior are future work. The borrowed Motion Matching/foot-lock/grounding stack remains a comparison baseline, not part of the design.
-
-\subsection{Claim boundary and accounted channels}
-
-``Fully physical'' refers to the horizontal/contact channel, not to the whole body state. The kernel writes horizontal position/velocity through contact impulses after authority, contact budget, friction cone, power budget, and collision. Vertical height, facing, and collision are \textbf{accounted kinematic channels}, not contact impulses:
+``Fully physical'' refers to the horizontal/contact channel, not to the whole body state. The kernel writes horizontal position and velocity through contact impulses after authority, contact budget, friction cone, power budget, and collision. Vertical height, facing, and collision are \textbf{accounted kinematic channels}, not contact impulses:
 
 \begin{table}[htbp]
 \centering
 \caption{Accounted kinematic channels. These are not contact-impulse physics.}
 \label{tab:accounted}
-\begin{tabular}{@{}p{0.16\linewidth}p{0.25\linewidth}p{0.30\linewidth}p{0.17\linewidth}@{}}
+\begin{tabular}{@{}L{0.16\linewidth}L{0.20\linewidth}L{0.36\linewidth}L{0.20\linewidth}@{}}
 \toprule
 Channel & Writer & Accounting & Failure \\
 \midrule
-Vertical height & Kernel support-height plan & Lift work $mg\,\Delta h$ booked & Missing support: hold/fallback \\
-Facing/yaw & Kernel yaw controller & $\Delta L=\tau\,\Delta t$; turn cap; contact torque not modeled & Saturation/slip \\
-Collision slide & Kernel & Normal impulse + kinematic slide & Tunneling/block \\
-Visible root & Pose/display stage & \texttt{PoseCorrection} + \texttt{DisplayRootResidual}, one cap/ledger & Clamp/flag; canonical state unchanged \\
+Vertical height & Kernel height plan & Lift work $mg\,\Delta h$ booked & Hold or fallback \\
+Facing/yaw & Kernel yaw controller & $\Delta L=\tau\,\Delta t$; turn cap; no contact torque & Saturation or slip \\
+Collision slide & Kernel & Normal impulse; kinematic slide & Tunneling or block \\
+Visible root & Pose/display stage & \texttt{PoseCorrection} + \texttt{DisplayRootResidual}; one ledger & Clamp; canonical state fixed \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -105,17 +109,23 @@ Display motion is separate from body state. The \emph{canonical body proxy} is t
 
 Contact torque is not part of the model. The load QP has no moment equation; it enforces quasi-static vertical equilibrium and a CoP inside the support polygon. Yaw is an accounted non-contact channel: the kernel yaw controller writes it under turn authority and books $\Delta L=\tau\,\Delta t$; contact forces do not drive yaw.
 
-The kernel is not a general rigid-body simulator. It solves a locomotion-specific problem: a small contact set, a clipped station-foot interval, a yaw-only controller, a quasi-static load distribution, and a fixed tick. Pitch/roll, CoM dynamics, falling, jump, and landing impulse are outside the model. The pose is still animation-driven. ``Fully physical'' does not mean ``no animation''; it means the animation cannot write canonical state, but it influences state through the stance boundary and accounted impulses. See the companion claim-boundary, phase, and contact-plan documents.
+The kernel is not a general rigid-body simulator. It solves a locomotion-specific problem: a small contact set, a clipped station-foot interval, a yaw-only controller, a quasi-static load distribution, and a fixed tick. Pitch/roll, CoM dynamics, falling, jump, and landing impulse are outside the model. The pose is still animation-driven. ``Fully physical'' does not mean ``no animation''; it means the animation cannot write canonical state, but it influences state through the stance boundary and accounted impulses. The project's design documents elaborate the claim boundary, phase model, and contact plan \cite{cblrepo}.
 
 \subsection{Borrowed components}
 
 Table~\ref{tab:borrowed} lists the components used to make the reference demo playable. They are cited and credited; they are not contributions of this work and they are not the target animation architecture.
 
-\begin{table}[htbp]
+
+
+\subsection{Non-goals}
+
+CBL is not a general rigid-body simulator, a ragdoll, or a full contact-dynamics engine, and it is not a replacement for Motion Matching or an animation database product: the PCMF is a different architecture, not a retriever. The paper does not claim visual parity with learned motion synthesis and reports no measured comparison with a learned system. The six-leg slice proves the kernel and coupling path, not a complete non-humanoid asset pipeline or a rendered character. The PCMF and predictor--corrector are designs; no measured PCMF result is claimed.
+
+\begin{table}[!t]
 \centering
 \caption{Borrowed reference stack. None of these is claimed as a CBL contribution.}
 \label{tab:borrowed}
-\begin{tabular}{@{}p{0.25\linewidth}p{0.38\linewidth}p{0.27\linewidth}@{}}
+\begin{tabular}{@{}L{0.25\linewidth}L{0.38\linewidth}L{0.27\linewidth}@{}}
 \toprule
 Component & Source & Role in this work \\
 \midrule
@@ -128,30 +138,26 @@ Animation assets & Quaternius Universal Animation Library (CC0) & Reference char
 \end{tabular}
 \end{table}
 
-\subsection{Non-goals}
-
-\begin{itemize}
-  \item CBL is not a general rigid-body simulator, a ragdoll, or a full contact-dynamics engine.
-  \item It is not a replacement for Motion Matching or an animation database product. The PCMF is a different architecture, not a retriever.
-  \item It does not claim visual parity with learned motion synthesis, and this paper reports no measured comparison with a learned motion system.
-  \item The six-leg slice proves the kernel and coupling path, not a complete non-humanoid asset pipeline or rendered character.
-  \item The PCMF and predictor--corrector are designs; no measured PCMF result is claimed.
-\end{itemize}
-
 \section{Related work}
 \label{sec:related}
 
-\textbf{Animation-first locomotion.} Unreal Engine 5.9, Unity, and Godot ship mature locomotion stacks: Motion Matching or an animation tree selects poses, a capsule controller integrates input and resolves slope, step, and collision, and root motion, motion warping, foot IK, and grounding align the clip to the world \cite{ueposesearch,unity,godot}. These components cover most production cases and are commodity. CBL uses a different split: a physical kernel owns horizontal/contact body state and accounted height/facing/collision channels, and a compact PCMF owns animation. The reference backend borrows these components only for comparison and demo playability; the contribution is the kernel plus the PCMF, not the borrowed stack.
+\paragraph{Animation-first locomotion.}
+Unreal Engine, Unity, and Godot ship mature locomotion stacks: Motion Matching or an animation tree selects poses, a capsule controller integrates input and resolves slopes, steps, and collisions, and root motion, motion warping, foot IK, and grounding align the clip to the world \cite{ueposesearch,unity,godot}. These components cover most production cases and are commodity. CBL uses a different split: a physical kernel owns horizontal/contact body state and accounted height, facing, and collision channels, and a compact PCMF owns animation. The reference backend borrows these components only for comparison and demo playability; the contribution is the kernel and the PCMF, not the borrowed stack.
 
-\textbf{Physics-based and learned motion.} Physics-based character animation and learned controllers produce responsive, high-quality motion by simulating or learning a policy \cite{drecon,deepmimic,ase}. They require training data, a network or policy, inference, and model memory, and their quality depends on the training distribution. CBL targets a narrower problem: body displacement from a deterministic contact model with no learned policy. The two approaches are not interchangeable, and this paper reports no visual or measured performance comparison with them. The relevant comparison is cost, determinism, and authoring control for the displacement layer.
+\paragraph{Physics-based and learned motion.}
+Physics-based character animation and learned controllers produce responsive motion by simulating or learning a policy \cite{drecon,deepmimic,ase}. They require training data, a network or policy, inference, and model memory, and their quality depends on the training distribution. CBL targets a narrower problem: body displacement from a deterministic contact model without a learned policy. The approaches are complementary rather than interchangeable; this paper reports no visual or measured performance comparison with them. The relevant comparison is cost, determinism, and authoring control for the displacement layer.
 
-\textbf{Motion Matching.} Motion Matching selects the next pose by minimizing a feature distance over a motion database \cite{clavet2016}; Learned Motion Matching compresses the search with a network \cite{holden2020}. These are retrieval architectures: the database coverage and the chosen frame set the motion, and separate foot-lock/grounding passes repair the contact. The PCMF instead evaluates a compact field of phase-parameterized primitives and solves the contact constraints in the same pass. The reference backend uses Motion Matching for comparison; it is not the target data model.
+\paragraph{Motion Matching.}
+Motion Matching selects the next pose by minimizing a feature distance over a motion database \cite{clavet2016}; Learned Motion Matching compresses the search with a network \cite{holden2020}. Environment-aware variants extend the query with obstacle and crowd features \cite{envmm}, and long-horizon variants evaluate several future levels recursively \cite{longhorizon}. These are retrieval architectures: database coverage and the chosen frame set the motion, and separate foot-lock or grounding passes repair contact. The PCMF instead evaluates a compact field of phase-parameterized primitives and solves the contact constraints in the same pass. The reference backend uses Motion Matching for comparison; it is not the target data model.
 
-\textbf{AAA animation references.} Reference directions from The Last of Us Part II, Red Dead Redemption 2, and Horizon Forbidden West point to intent-layer trajectory prediction, continuous feature-space blending, and torso-facing strafe \cite{tlou2,rdr2,horizon}. CBL does not copy these implementations; it adapts the high-level ideas into the PCMF: a kernel-predicted, force-limited trajectory, a compact feature-space field, and a torso/aim split.
+\paragraph{AAA animation practice.}
+Reference directions from The Last of Us Part II, Red Dead Redemption 2, and Horizon Forbidden West point to intent-layer trajectory prediction, continuous feature-space blending, and torso-facing strafe \cite{tlou2,rdr2,horizon}. CBL does not copy these implementations; it adapts the high-level ideas into the PCMF as a kernel-predicted, force-limited trajectory, a compact feature-space field, and a torso/aim split.
 
-\textbf{Contact models.} Rigid-body engines solve contact with sequential impulses, projected Gauss--Seidel, or velocity-level complementarity. CBL does not attempt a general rigid-body simulation. It solves a locomotion-specific problem: a small contact set, a known support phase, and a body whose orientation is partly controlled by animation. The static contact equilibrium is a small quadratic program; the dynamic path uses per-point cone projection and a normal-incidence term. The general primitives are prior art; the locomotion-specific formulation keeps the cost bounded and the result deterministic.
+\paragraph{Contact models.}
+Rigid-body engines solve contact with sequential impulses, projected Gauss--Seidel, or velocity-level complementarity \cite{baraff1994,anitescu1997}. CBL does not attempt a general rigid-body simulation. It solves a locomotion-specific problem: a small contact set, a known support phase, and a body whose orientation is partly controlled by animation. Static contact equilibrium is a small quadratic program; the dynamic path uses per-point cone projection and a normal-incidence term. The general primitives are prior art; the locomotion-specific formulation keeps the cost bounded and the result deterministic.
 
-\textbf{Determinism.} Fixed-point arithmetic and integer tick scheduling are standard tools for replay and rollback. CBL uses a quantized canonical state on the boundary and an unquantized working state inside the step. Cross-platform bitwise identity is claimed only for the fixed-point path and is guarded by golden vectors.
+\paragraph{Determinism.}
+Fixed-point arithmetic and integer tick scheduling are standard tools for replay and rollback. CBL uses a quantized canonical state at the boundary and an unquantized working state inside the step. Cross-platform bitwise identity is claimed only for the fixed-point path and is guarded by golden vectors. The implementation uses a fixed-point integer library for the quantized path \cite{cnl}.
 
 \section{Architecture}
 \label{sec:architecture}
@@ -164,7 +170,7 @@ CBL has three logically separate layers. Table~\ref{tab:layers} lists their resp
 \centering
 \caption{CBL layers. The kernel is implemented and verified; the PCMF is the target animation architecture; the coupling contract is implemented with a versioned v2 extension.}
 \label{tab:layers}
-\begin{tabular}{@{}p{0.14\linewidth}p{0.42\linewidth}p{0.20\linewidth}p{0.13\linewidth}@{}}
+\begin{tabular}{@{}L{0.14\linewidth}L{0.42\linewidth}L{0.20\linewidth}L{0.13\linewidth}@{}}
 \toprule
 Layer & Responsibility & Code & Status \\
 \midrule
@@ -194,7 +200,7 @@ A movement technique is data, not a code branch. Table~\ref{tab:contactprogram} 
 \centering
 \caption{Contact-program data. The solver contains no species branch.}
 \label{tab:contactprogram}
-\begin{tabular}{@{}p{0.24\linewidth}p{0.34\linewidth}p{0.34\linewidth}@{}}
+\begin{tabular}{@{}L{0.24\linewidth}L{0.34\linewidth}L{0.34\linewidth}@{}}
 \toprule
 Data & Content & Effect \\
 \midrule
@@ -202,7 +208,7 @@ Data & Content & Effect \\
 \texttt{TurnConstraint} & $a(v)=A_0+A_1v+A_2v^2$, pivot acceleration and speed, yaw-rate cap & Sets the turn response \\
 \texttt{ImpulseProfile} & Force cap, charge, minimum hold, target speed, release policy, budget holder, phase mask & Sets the feel of a push, brake, or burst \\
 Per-limb force site & Force, direction, wind-up, follow-through, brake coefficient, slip limit & Loads one limb differently; carried to the PCMF as a force/impulse channel \\
-Medium and surface & Gravity, buoyancy, drag, friction, resistance & Makes the same technique behave differently on different materials \\
+Medium and surface & Gravity, buoyancy, drag, friction, resistance & Makes the same technique behave differently on different materials \cite{source} \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -248,7 +254,7 @@ For a single support foot, the stance is a \textbf{prescribed-velocity contact b
   J = m\,\bigl(v_{\text{body}} - v_{\text{current}}\bigr).
   \label{eq:support}
 \end{equation}
-During a support gap the requested velocity equals the current velocity; the servo does not add speed without contact. The animation can propose the foot velocity, but it cannot write canonical state or force. The kernel clips the proposal to a feasible interval derived from actuator force/torque, traction, positive power, and brake authority, turns the clipped boundary into impulses, and reports \texttt{FootVelocitySource}/\texttt{AuthorityTag} and the authored fraction. See the companion claim-boundary document.
+During a support gap the requested velocity equals the current velocity; the servo does not add speed without contact. The animation can propose the foot velocity, but it cannot write canonical state or force. The kernel clips the proposal to a feasible interval derived from actuator force/torque, traction, positive power, and brake authority, turns the clipped boundary into impulses, and reports \texttt{FootVelocitySource}/\texttt{AuthorityTag} and the authored fraction. The project's design documents record this boundary in more detail \cite{cblrepo}.
 
 Falsification: at fixed friction and positive power, scale the authored foot speed by 2x. The body-speed response must be sublinear/saturating; a linear response means the station authority was bypassed.
 
@@ -344,7 +350,7 @@ $E_{\mathrm{regen,cap}}$ is a per-tick and per-plant cap. \texttt{RegenStored} i
 \centering
 \caption{Energy ledger. Braking moves energy out of the body; it does not consume the positive budget.}
 \label{tab:energyledger}
-\begin{tabular}{@{}p{0.34\linewidth}p{0.56\linewidth}@{}}
+\begin{tabular}{@{}L{0.34\linewidth}L{0.56\linewidth}@{}}
 \toprule
 Field & Sign and meaning \\
 \midrule
@@ -434,7 +440,7 @@ A feasible distribution exists for a supported upright body with non-negative no
 
 \subsection{Collide-and-slide and time}
 
-Collision resolution is kinematic. The body is swept against the collision snapshot, the blocking normal removes the inward velocity component, and the remaining motion slides along the surface. Step handling is a separate probe: walkable surfaces and low obstacles within the step height do not block the horizontal sweep. Teleport events are explicit and bypass the sweep.
+Collision resolution is kinematic. The body is swept against the collision snapshot, the blocking normal removes the inward velocity component, and the remaining motion slides along the surface. Step handling is a separate probe: walkable surfaces and low obstacles within the step height do not block the horizontal sweep. Teleport events are explicit and bypass the sweep. The sweep and slide primitives follow standard collision-detection practice \cite{ericsson2004}.
 
 The physics rate is fixed at 60\,Hz. The submission rate is 60 ticks per second by default and supports 20, 60, 64, and 128\,tps. The integrator consumes integer tick indices, and the tick-to-time conversion uses quotient/remainder decomposition to avoid overflow at large tick counts. The reference backend has its own search cadence; the target PCMF has no per-character database search. Pose evaluation is at the fixed tick.
 
@@ -485,7 +491,7 @@ r^0=\sum_i w_i r_i(\phi),\qquad
 c=\operatorname{contact}(p_t),
 \label{eq:blend}
 \end{equation}
-Evaluation is O($K$) for weights and O($Jd$) for the pose; it is independent of any frame database. The contact pattern $p_t$ is selected from a small discrete set with hysteresis; pose weights never blend support bits into fractional contact. Phase is defined in the companion phase model; the pattern/plan in the contact-plan model.
+Evaluation is O($K$) for weights and O($Jd$) for the pose; it is independent of any frame database. The contact pattern $p_t$ is selected from a small discrete set with hysteresis; pose weights never blend support bits into fractional contact. Phase and the pattern/plan are defined in the project's phase and contact-plan documents \cite{cblrepo}.
 
 \subsection{Phase, contact pattern, and contact plan}
 \label{sec:phaseplan}
@@ -500,7 +506,7 @@ The plan uses two slots. \texttt{PlanDraft} is produced by the PCMF from query $
 
 A contact transition is classified as \emph{confirmed}, \emph{plan-confirmed speculative}, or \emph{unpredicted}. A plan-confirmed plant may use a bounded normal pre-contact ramp with no tangential propulsion; the ramp is booked as prediction debt and is not confirmed contact. An unpredicted transition records a contact hole with rate, impulse, and duration rather than assuming holes are absent. The zero-age contact input claim is limited to steady support.
 
-The contract-v2 fields, capacities, units, validation, pose transport, and determinism scope are in the companion contract document. Position and root use one fixed-point statement: signed 20-bit, 12 fractional bits (1/4096\,m, range $\pm128$\,m); 45\,mm spans 184 quanta. Surface velocity uses 16.16 fixed m/s; brake authority is an impulse cap in 1/65536\,kg\,m/s. The contract carries \texttt{SnapshotAge}, the host probe/snapshot hashes, a per-tick support schedule, up to four foothold candidates per limb, a \texttt{ContactPointId} index with 32 per-point contact frames (8 limbs $\times$ 4 sole points), \texttt{SkeletonId}, \texttt{FieldEpoch}, plan validity/lease, applied/proposed plan ids, and the display-root residual. Contact frames are separate from the 8 support planes and carry frame id, plane id, sole-point index, point, normal, and gradient. The v2 PCMF boundary is C++-only; the stable C ABI subset remains the kernel step, contact, arbitrate, snapshot, and hash surface. The field asset carries the pose basis/coefficients, control anchors, metric/temperature, discrete patterns, coverage metadata, topology/retarget, skeleton id, and checksum; it is a versioned binary asset, not a host tuning table.
+The project contract document specifies the remaining fields, capacities, validation, pose transport, and determinism scope \cite{cblrepo}. The normative choices are: Position and root use one fixed-point statement: signed 20-bit, 12 fractional bits (1/4096\,m, range $\pm128$\,m); 45\,mm spans 184 quanta. Surface velocity uses 16.16 fixed m/s; brake authority is an impulse cap in 1/65536\,kg\,m/s. The contract carries \texttt{SnapshotAge}, the host probe/snapshot hashes, a per-tick support schedule, up to four foothold candidates per limb, a \texttt{ContactPointId} index with 32 per-point contact frames (8 limbs $\times$ 4 sole points), \texttt{SkeletonId}, \texttt{FieldEpoch}, plan validity/lease, applied/proposed plan ids, and the display-root residual. Contact frames are separate from the 8 support planes and carry frame id, plane id, sole-point index, point, normal, and gradient. The v2 PCMF boundary is C++-only; the stable C ABI subset remains the kernel step, contact, arbitrate, snapshot, and hash surface. The field asset carries the pose basis/coefficients, control anchors, metric/temperature, discrete patterns, coverage metadata, topology/retarget, skeleton id, and checksum; it is a versioned binary asset, not a host tuning table.
 
 \subsection{Kernel-predicted query}
 
@@ -579,6 +585,10 @@ The fixed order is:
 
 There is exactly one FK after all constraints. Pose history, anchors, and the phase proposal survive rollback. The kernel contact/force state is authoritative: if the proposal disagrees with a valid contact, the solve follows the contact and reports the mismatch; the phase cannot veto propulsion.
 
+\subsection{Foot contact frame}
+
+A single plane per limb is insufficient for a stair nosing, a ridge, or a rolled foot. The solve uses a per-limb contact frame: four sole points (toe, ball, heel, and edges), a support frame (point, normal, tangent, roll, and pitch), a plane gradient for a non-planar support patch, per-point penetration and float margins, and toe/heel roll events with anchor reseating rather than snapping. The foot target is the support frame and point set, not only the plane at the current pose. Root height uses the lowest valid support point plus pelvis height and is reach-clamped. Absolute slip is measured in the contact plane (horizontal component plus gradient) or in 3D and is normalized by foot length or stride for non-humanoid profiles. Coverage and scale are part of the field asset (Section~\ref{sec:adaptation}); outside coverage the solver holds the nearest valid pattern and reports low confidence. Fixed humanoid meters are defaults, not universal thresholds.
+
 \subsection{Force feedback}
 
 The kernel's per-limb force enters the solve as targets and offsets, never as a body translation. Table~\ref{tab:forcefeedback} lists the channels.
@@ -587,7 +597,7 @@ The kernel's per-limb force enters the solve as targets and offsets, never as a 
 \centering
 \caption{Force feedback channels. The response shapes pose/phase and never writes displacement.}
 \label{tab:forcefeedback}
-\begin{tabular}{@{}p{0.28\linewidth}p{0.42\linewidth}p{0.22\linewidth}@{}}
+\begin{tabular}{@{}L{0.28\linewidth}L{0.42\linewidth}L{0.22\linewidth}@{}}
 \toprule
 Input & Pose/phase response & Clamp \\
 \midrule
@@ -608,7 +618,9 @@ The response is a filtered, deadbanded function of the query:
 \dot\phi_f=\omega_0+K_\tau\,\tilde\tau_l,
 \label{eq:forceresp}
 \end{equation}
-where $\tilde f_l$ and $\tilde\tau_l$ are low-pass filtered force/impulse summaries. The animation never reads kernel internals directly. A force step must change pose/phase and must not change canonical position/velocity except through the kernel's own force. Force, phase, foot velocity, and prediction debt form a discrete-time loop. The design requirements are a scalar loop gain at most 0.5, phase margin at least \(45^\circ\), gain margin at least \(6\,\mathrm{dB}\), and delay margin at least 2 ticks, with a 2-tick force/phase filter, a 4-tick warp filter, a force deadband of 2% body weight, and a phase deadband of 1% cycle. Prediction debt is clamped, repaid over four ticks, and anti-windup freezes phase warp at the cap. A force step, prediction-error step, low-friction step, and contact-loss step are the required stability tests; no measured margin is claimed.
+where $\tilde f_l$ and $\tilde\tau_l$ are low-pass filtered force/impulse summaries. The animation never reads kernel internals directly. A force step must change pose/phase and must not change canonical position/velocity except through the kernel's own force. Force, phase, foot velocity, and prediction debt form a discrete-time loop.
+
+The design requirements are a scalar loop gain at most 0.5, phase margin at least \(45^\circ\), gain margin at least \(6\,\mathrm{dB}\), and delay margin at least 2 ticks, with a 2-tick force/phase filter, a 4-tick warp filter, a force deadband of 2% body weight, and a phase deadband of 1% cycle. Prediction debt is clamped, repaid over four ticks, and anti-windup freezes phase warp at the cap. A force step, prediction-error step, low-friction step, and contact-loss step are the required stability tests; no measured margin is claimed.
 
 \subsection{Torso/aim and terrain}
 
@@ -618,7 +630,7 @@ On a slope the support plane is tilted; on a stair it is a tread. The contact so
 
 \subsection{Report and coupling}
 
-The report carries the final pose, phase/contact-plan proposal and confidence, stable world anchors with plant/release, contact-frame absolute anchor slip, actual root travel/delta, force-response offsets, prediction/correction flags, prediction debt (impulse/energy), contact-state and contact-hole records, display-root residual and ledger, and quality flags. It never reports authored speed times playback as travel. Contract v2 fields, capacities, validation, pose transport, and determinism scope are specified in the companion contract document.
+The report carries the final pose, phase/contact-plan proposal and confidence, stable world anchors with plant/release, contact-frame absolute anchor slip, actual root travel/delta, force-response offsets, prediction/correction flags, prediction debt (impulse/energy), contact-state and contact-hole records, display-root residual and ledger, and quality flags. It never reports authored speed times playback as travel. The project contract document specifies the remaining fields, capacities, validation, pose transport, and determinism scope \cite{cblrepo}.
 
 The coupling predicts report $N^*$ from the last actual report, state, intent, and applied plan, and serves it to the kernel. After the animation, it compares $N^*$ with the actual report, applies a bounded pose correction before the shape snapshot, applies a bounded display-root residual, and sends a bounded contact/force correction to the next step. The kernel remains the only body writer; the correction cannot add net positive work and the display residual cannot write canonical state. A force step cannot create displacement outside the kernel force.
 
@@ -670,17 +682,17 @@ The predictor is a pure function of the last actual report, the canonical state,
 \centering
 \caption{Prediction rules. The predictor preserves, speculates only from the committed plan, or falls back; it never invents an unplanned contact.}
 \label{tab:prediction}
-\begin{tabular}{@{}p{0.36\linewidth}p{0.34\linewidth}p{0.22\linewidth}@{}}
+\begin{tabular}{@{}L{0.31\linewidth}L{0.39\linewidth}L{0.22\linewidth}@{}}
 \toprule
 Contact state & Prediction & Validity \\
 \midrule
-\texttt{Confirmed}: applied plan valid, phase window, anchor confirmed, steady for two ticks & Keep anchor/support plane; add platform velocity; cap impulse & Stable, current tick \\
-\texttt{PlanConfirmedSpeculative}: committed plan has the plant, phase/confidence pass & \texttt{PreContactImpulse} request; no tangential propulsion; speculative foothold anchor & Stable with speculative flag; not confirmed-contact age 0 \\
-\texttt{UnpredictedTransition}: transition not in the plan or a validity check fails & No force request; last actual contact; record hole rate/impulse/duration & Fallback \\
-Swing & Keep swing; anchor not used for propulsion & Stable/uncertain by phase age \\
-Contact count changed, anchor released, committed plan change, or quality flag & No prediction for that channel; last actual report & Fallback \\
+\texttt{Confirmed}: plan valid, phase window, anchor confirmed, two steady ticks & Keep anchor and support plane; add platform velocity; cap impulse & Stable; current tick \\
+\texttt{PlanConfirmedSpeculative}: plant in the committed plan; phase and confidence pass & \texttt{PreContactImpulse}; bounded normal ramp; no tangential propulsion; speculative anchor & Speculative; not confirmed age 0 \\
+\texttt{UnpredictedTransition}: transition not planned or a validity check fails & No force request; last actual contact; record hole & Fallback \\
+Swing & Keep swing; anchor not used for propulsion & Stable or uncertain by phase age \\
+Contact count changed, anchor released, plan change, or quality flag & No prediction for the channel; last actual report & Fallback \\
 First tick, teleport, rollback, mode switch, or stale report & No prediction for the whole report; use the latch & Fallback \\
-LOD-skipped pose tick with a valid lease & Keep committed plan and confirmed anchors; label \texttt{PlanLease} & Stable within the lease; not a fresh confirmation \\
+LOD-skipped pose tick with a valid lease & Keep plan and confirmed anchors; label \texttt{PlanLease} & Stable within lease; not a fresh confirmation \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -706,11 +718,18 @@ The ledger gains a versioned extension for prediction flags, applied/proposed pl
 
 \subsection{Invariants}
 
-\begin{table}[htbp]
+
+
+Evaluation compares the predicted path with the latched baseline at the same probes: plan timing and refresh, contact-input age in steady support, hole rate/impulse/duration, speculative-ramp error, anchor and phase error, correction magnitude, no oscillation, no net positive energy gain, absolute anchor slip, penetration, floating, joint step, display-residual caps, input-to-visible response, LOD lease, failure cases, determinism, and cost. A prediction that improves latency but regresses foot contact is rejected.
+
+\textbf{Status.} This is a target design. It resolves the stale contact decision; it does not remove the causal step between input and displacement. No measured predictor result is claimed.
+
+\noindent\begin{minipage}{\linewidth}
 \centering
-\caption{Latency-target invariants.}
+\small
+\captionof{table}{Latency-target invariants.}
 \label{tab:latencyinvariants}
-\begin{tabular}{@{}p{0.06\linewidth}p{0.86\linewidth}@{}}
+\begin{tabular}{@{}L{0.06\linewidth}L{0.86\linewidth}@{}}
 \toprule
 ID & Invariant \\
 \midrule
@@ -724,11 +743,7 @@ L7 & Same inputs, prediction decisions, and actual report produce the same state
 L8 & Tick $N$ executes the plan committed at the end of $N-1$; a refresh keeps \texttt{PlanId}/\texttt{PhaseEpoch} and releases no anchors; a committed change releases only changed anchors. \\
 \bottomrule
 \end{tabular}
-\end{table}
-
-Evaluation compares the predicted path with the latched baseline at the same probes: plan timing and refresh, contact-input age in steady support, hole rate/impulse/duration, speculative-ramp error, anchor and phase error, correction magnitude, no oscillation, no net positive energy gain, absolute anchor slip, penetration, floating, joint step, display-residual caps, input-to-visible response, LOD lease, failure cases, determinism, and cost. A prediction that improves latency but regresses foot contact is rejected.
-
-\textbf{Status.} This is a target design. It resolves the stale contact decision; it does not remove the causal step between input and displacement. No measured predictor result is claimed.
+\end{minipage}
 
 \section{PCMF construction and validation}
 \label{sec:adaptation}
@@ -776,19 +791,23 @@ The kernel is organized under \texttt{Cbl/}. \texttt{Core/Contacts} contains sna
 
 The PCMF target lives in \texttt{Animation/PCMF/}; the bridge lives in \texttt{Bridge/}; the versioned contract lives in \texttt{Cbl/Core}. The kernel and coupling contract are CBL contributions. The reference Motion Matching/foot-lock/grounding backend is a borrowed comparison implementation. The demo is a reference host, not part of the installed library; it provides a shared window and scene kit, an animation player, and three modes: fused (default), animation, and physics.
 
+\subsection{Artifacts and reproducibility}
+
+The reference implementation, test suite, and design documents are in the public repository \cite{cblrepo}. The paper's LaTeX sources are self-contained and build with pdfLaTeX or LuaLaTeX; generated PDFs are not committed. The kernel measurements are reproducible only relative to the reference build and the protocol above. The PCMF has no implementation to reproduce, and its evaluation is future work. The test counts in Section~\ref{sec:evaluation} are inventory evidence, not a quality metric.
+
 \subsection{C ABI and LDF}
 
 The C~ABI exposes opaque handles, versioned structs, capacity queries, and error codes. A C smoke test compiles the header with a C compiler, so C++ name mangling and header self-containment are checked independently of the C++ tests. The stable C ABI subset covers the kernel step, contact, arbitrate, snapshot, and hash surface; it does not cover the PCMF query/report boundary. The v2 PCMF boundary is C++-only with a fixed layout and an explicit schema/size check; no C wrapper is promised. The LDF format stores locomotion patterns, turn curves, impulse profiles, and media. The edit format is JSON; the baked block is binary and versioned. The reader validates lengths and padding before accepting a block.
 
 \subsection{Kernel cost}
 
-Table~\ref{tab:kerneltime} reports the measured kernel step cost on the reference build. These are kernel measurements, not animation cost. PCMF cost and scaling are not evaluated in this paper.
+Table~\ref{tab:kerneltime} reports the measured kernel step cost on the reference build. These are kernel measurements, not animation cost. PCMF cost and scaling are not evaluated in this paper. The ranges are kernel step-times from one reference host at 60\,Hz for a single character with the default scene data. They are order-of-magnitude values, not CI thresholds or a portable benchmark: this paper does not report the host, compiler flags, sample count, or percentile distribution. The project's performance budget records the measurement protocol and requires p50/p95/p99 reporting for any future claim \cite{cblrepo}.
 
 \begin{table}[htbp]
 \centering
 \caption{Measured kernel cost on the reference build.}
 \label{tab:kerneltime}
-\begin{tabular}{@{}p{0.44\linewidth}p{0.30\linewidth}p{0.20\linewidth}@{}}
+\begin{tabular}{@{}L{0.44\linewidth}L{0.30\linewidth}L{0.20\linewidth}@{}}
 \toprule
 Path & Cost per character per tick & Scope \\
 \midrule
@@ -805,7 +824,7 @@ The kernel has no neural network, no training data, no model weights, and no inf
 
 \subsection{Method}
 
-Verification uses three layers. The default build registers 64 CTest entries; its six GoogleTest binaries contain 612 cases. Unit and property tests run under GoogleTest and are registered as CTest targets. Verification tests cover the exit criteria and adversarial input. Demo probes drive the real host with scripted input and assert displacement, foot slip, playback rate, joint step, and terrain contact. Golden vectors and replay hashes cover the deterministic path.
+Verification uses three layers. At the time of writing, the default build registers 64 CTest entries and its six GoogleTest binaries contain 612 cases \cite{gtest}. Unit and property tests run under GoogleTest and are registered as CTest targets. Verification tests cover the exit criteria and adversarial input. Demo probes drive the real host with scripted input and assert displacement, foot slip, playback rate, joint step, and terrain contact. Golden vectors and replay hashes cover the deterministic path.
 
 \subsection{Claim-to-evidence}
 
@@ -815,7 +834,7 @@ Table~\ref{tab:claimevidence} maps the implemented claims to evidence. Target de
 \centering
 \caption{Evidence for the implemented kernel claims. Target designs are not listed as verified behavior.}
 \label{tab:claimevidence}
-\begin{tabular}{@{}p{0.30\linewidth}p{0.46\linewidth}p{0.16\linewidth}@{}}
+\begin{tabular}{@{}L{0.30\linewidth}L{0.46\linewidth}L{0.16\linewidth}@{}}
 \toprule
 Claim & Evidence & Scope \\
 \midrule
@@ -837,7 +856,7 @@ Table~\ref{tab:properties} summarizes the verified properties. Each row names th
 \centering
 \caption{Verified mathematical properties.}
 \label{tab:properties}
-\begin{tabular}{@{}p{0.06\linewidth}p{0.56\linewidth}p{0.30\linewidth}@{}}
+\begin{tabular}{@{}L{0.06\linewidth}L{0.56\linewidth}L{0.30\linewidth}@{}}
 \toprule
 ID & Property & Evidence \\
 \midrule
@@ -874,6 +893,10 @@ These are kernel contact/scenario tests, not a PCMF terrain result. The PCMF ter
 
 The verified results are the kernel properties above. The PCMF and the predictor--corrector are specified designs; their evaluation is future work. No PCMF implementation or measurement is reported. The borrowed Motion Matching backend is a comparison baseline, not evidence for the target.
 
+\subsection{Threats to validity}
+
+The evidence comes from a single implementation and test suite, not an independent replication. Test counts and test names show coverage of documented kernel claims, not animation quality or production readiness. The kernel cost is an order-of-magnitude range from one reference host and is not a portable benchmark. The PCMF, predictor--corrector, terrain matrix, morphology beyond a static six-leg stance, and crowd behavior are designs; no learned-motion baseline is measured. The conclusions are therefore bounded to the verified kernel properties and the specified architecture; they do not establish visual quality or production performance.
+
 \section{Limitations}
 \label{sec:limitations}
 
@@ -899,13 +922,29 @@ The verified results are the kernel properties above. The PCMF and the predictor
   \item The reference Motion Matching/foot-lock/grounding backend is borrowed for comparison and demo playability. It is not the target architecture, and its behavior does not define the PCMF data model, query, or performance.
 \end{enumerate}
 
-\subsection{Falsification cases}
 
-\begin{table}[htbp]
+
+\section{Conclusion}
+
+CBL makes horizontal/contact body state a physical result rather than a by-product of clip selection and capsule parameters. The kernel owns a quantized canonical state and contact/force/impulse; height, facing, collision, and display motion are accounted channels with explicit budgets. The load model distributes vertical force over loaded limbs with a CoP/support-polygon QP; single support is always feasible, and infeasibility holds support and replans rather than fabricating balance. The positive energy budget does not forbid negative-work braking; friction/impact losses are separate, and only actuator brake work may regenerate. Designers author movement techniques as contact programs, and load distribution and the support polygon become explicit consequences of authority, load, friction, and power. The per-limb contract extends the same solve to non-humanoid bodies; a static six-leg stance uses the same budget, support, solve, and coupling path; dynamic multi-leg gait is future work.
+
+The animation architecture is a physics-coupled motion field. A compact field of phase-parameterized primitives is evaluated by continuous weights inside a discrete contact pattern; a two-slot contact plan selects footholds/support windows. Tick $N$ executes the plan committed at the end of $N-1$; the PCMF drafts $N+1$ after query $N$, and the coupling layer validates and commits it at the boundary. A refresh keeps the plan and epoch; a committed change releases only changed anchors. The kernel supplies a force-limited query; one contact-constrained solve projects the pose onto contact frames/anchors, reach, lowest-support root height, torso/aim, and force response; one FK writes the pose and report. Per-limb force/impulse shapes pose and phase but never displacement. The predictor--corrector classifies contact as confirmed, plan-confirmed speculative, or unpredicted; it caps impulse, books debt, reports hole rate/impulse/duration, and keeps the kernel as the only body writer. Display-root motion is a separate, bounded, replayed residual.
+
+The paper is explicit about what it does not claim. Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, and the animation assets are borrowed to complete the reference demo. The kernel is implemented and verified; the PCMF, phase/contact plan, contract, and predictor--corrector are specified designs. No measured PCMF result is claimed.
+
+Future work is concentrated in the field implementation: phase/pattern, the two-slot contact plan, and the contact-constrained solve; a quality comparison against clips; terrain and force-causality evaluation; the per-loaded-limb CoP QP and its safe infeasibility handling; the signed braking and regenerative ledger; authoring, hot reload, and the visible-root ledger; the external authority-token handoff; and the dynamic contact layer (velocity-level complementarity, fixed-point contact). The predictor and plan lease require the same evaluation. The target is a small, deterministic, horizontal/contact-physical body layer coupled to a compact, force-aware motion field, not a larger learned model that imitates the result.
+
+\clearpage
+
+\appendix
+
+\section{Falsification cases}
+
+\begin{table}[H]
 \centering
 \caption{Design falsification cases. These are planned checks, not reported results.}
 \label{tab:falsification}
-\begin{tabular}{@{}p{0.30\linewidth}p{0.58\linewidth}@{}}
+\begin{tabular}{@{}L{0.30\linewidth}L{0.58\linewidth}@{}}
 \toprule
 Case & Expected \\
 \midrule
@@ -918,18 +957,6 @@ LOD change & Applied plan/lease and snapshot age explicit; no stale force presen
 \bottomrule
 \end{tabular}
 \end{table}
-
-\section{Conclusion}
-
-CBL makes horizontal/contact body state a physical result rather than a by-product of clip selection and capsule parameters. The kernel owns a quantized canonical state and contact/force/impulse; height, facing, collision, and display motion are accounted channels with explicit budgets. The load model distributes vertical force over loaded limbs with a CoP/support-polygon QP; single support is always feasible, and infeasibility holds support and replans rather than fabricating balance. The positive energy budget does not forbid negative-work braking; friction/impact losses are separate, and only actuator brake work may regenerate. Designers author movement techniques as contact programs, and load distribution and the support polygon become explicit consequences of authority, load, friction, and power. The per-limb contract extends the same solve to non-humanoid bodies; a static six-leg stance uses the same budget, support, solve, and coupling path; dynamic multi-leg gait is future work.
-
-The animation architecture is a physics-coupled motion field. A compact field of phase-parameterized primitives is evaluated by continuous weights inside a discrete contact pattern; a two-slot contact plan selects footholds/support windows. Tick $N$ executes the plan committed at the end of $N-1$; the PCMF drafts $N+1$ after query $N$, and the coupling layer validates and commits it at the boundary. A refresh keeps the plan and epoch; a committed change releases only changed anchors. The kernel supplies a force-limited query; one contact-constrained solve projects the pose onto contact frames/anchors, reach, lowest-support root height, torso/aim, and force response; one FK writes the pose and report. Per-limb force/impulse shapes pose and phase but never displacement. The predictor--corrector classifies contact as confirmed, plan-confirmed speculative, or unpredicted; it caps impulse, books debt, reports hole rate/impulse/duration, and keeps the kernel as the only body writer. Display-root motion is a separate, bounded, replayed residual.
-
-The paper is explicit about what it does not claim. Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, and the animation assets are borrowed to complete the reference demo. The kernel is implemented and verified; the PCMF, phase/contact plan, contract, and predictor--corrector are specified designs. No measured PCMF result is claimed.
-
-Future work is concentrated in the field implementation: phase/pattern, the two-slot contact plan, and the contact-constrained solve; a quality comparison against clips; terrain and force-causality evaluation; the per-loaded-limb CoP QP and its safe infeasibility handling; the signed braking and regenerative ledger; authoring, hot reload, and the visible-root ledger; the external authority-token handoff; and the dynamic contact layer (velocity-level complementarity, fixed-point contact). The predictor and plan lease require the same evaluation. The target is a small, deterministic, horizontal/contact-physical body layer coupled to a compact, force-aware motion field, not a larger learned model that imitates the result.
-
-\appendix
 
 \section{Default parameters}
 
@@ -953,83 +980,99 @@ Foot-slip band & $\pm 5\%$ \\
 \end{tabular}
 \end{table}
 
-\begin{thebibliography}{9}
+\begin{thebibliography}{25}
 \raggedright
+
+\bibitem{anitescu1997}
+M.~Anitescu and F.~A. Potra.
+\newblock Formulating dynamic multi-rigid-body contact problems with friction as solvable linear complementarity problems.
+\newblock \emph{Nonlinear Dynamics}, 14(3):231--247, 1997.
+\newblock \href{https://doi.org/10.1023/A:1008292328909}{doi:10.1023/A:1008292328909}.
+
+\bibitem{baraff1994}
+D.~Baraff.
+\newblock Fast contact force computation for nonpenetrating rigid bodies.
+\newblock In \emph{Proceedings of SIGGRAPH}, pages 23--34, 1994.
+\newblock \href{https://doi.org/10.1145/192161.192168}{doi:10.1145/192161.192168}.
+
+\bibitem{bollo2018}
+D.~Bollo.
+\newblock Inertialization: high-performance animation transitions in Gears of War.
+\newblock In \emph{Proceedings of the Game Developers Conference (GDC)}, 2018.
 
 \bibitem{clavet2016}
 S.~Clavet.
 \newblock Motion Matching and the road to next-gen animation.
-\newblock In \emph{Game Developers Conference}, 2016.
+\newblock In \emph{Proceedings of the Game Developers Conference (GDC)}, 2016.
 
-\bibitem{holden2020}
-D.~Holden, O.~Kanoun, M.~Perepichka, and T.~Popa.
-\newblock Learned Motion Matching.
-\newblock \emph{ACM Transactions on Graphics}, 39(4), 2020.
+\bibitem{rapier}
+Dimforge.
+\newblock Rapier: 2D and 3D physics engines.
+\newblock \url{https://rapier.rs}, 2024. Accessed: November 2026.
 
-\bibitem{bollo2018}
-D.~Bollo.
-\newblock Inertialization: high-performance animation transitions.
-\newblock In \emph{Game Developers Conference}, 2018.
+\bibitem{ueposesearch}
+Epic Games.
+\newblock Motion Matching in Unreal Engine.
+\newblock \url{https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine}, 2025. Accessed: November 2026.
+
+\bibitem{unreal}
+Epic Games.
+\newblock Unreal Engine: walkable slope and motion warping.
+\newblock \url{https://dev.epicgames.com/documentation}, 2024. Accessed: November 2026.
 
 \bibitem{ericsson2004}
 C.~Ericson.
 \newblock \emph{Real-Time Collision Detection}.
 \newblock Morgan Kaufmann, 2004.
 
-\bibitem{jolt}
-J.~Rundberg.
-\newblock Jolt Physics: character virtual.
-\newblock \url{https://github.com/jrouwe/JoltPhysics}, 2024.
-
-\bibitem{rapier}
-Dimforge.
-\newblock Rapier: 2D and 3D physics engines.
-\newblock \url{https://rapier.rs}, 2024.
-
-\bibitem{unity}
-Unity Technologies.
-\newblock Character Controller.
-\newblock \url{https://docs.unity3d.com}, 2024.
-
-\bibitem{unreal}
-Epic Games.
-\newblock Unreal Engine: walkable slope and motion warping.
-\newblock \url{https://dev.epicgames.com/documentation}, 2024.
-
-\bibitem{source}
-Valve Corporation.
-\newblock Source surface properties.
-\newblock \url{https://developer.valvesoftware.com}, 2024.
+\bibitem{godot}
+Godot Engine contributors.
+\newblock AnimationTree and CharacterBody3D documentation.
+\newblock \url{https://docs.godotengine.org/en/stable/}, 2025. Accessed: November 2026.
 
 \bibitem{gtest}
 Google.
 \newblock GoogleTest.
-\newblock \url{https://github.com/google/googletest}, 2024.
+\newblock \url{https://github.com/google/googletest}, 2024. Accessed: November 2026.
 
-\bibitem{cnl}
-J.~McFarlane.
-\newblock Compositional Numeric Library (CNL).
-\newblock \url{https://github.com/johnmcfarlane/cnl}, 2024.
-
-\bibitem{ueposesearch}
-Epic Games.
-\newblock Motion Matching in Unreal Engine.
-\newblock \url{https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine}, 2025.
-
-\bibitem{godot}
-Godot Engine contributors.
-\newblock AnimationTree and CharacterBody3D documentation.
-\newblock \url{https://docs.godotengine.org/en/stable/}, 2025.
+\bibitem{horizon}
+R.~Oud.
+\newblock Evolving the Horizon series: animating believable robots and characters.
+\newblock Game Developers Conference (GDC), 2022.
+\newblock \url{https://gdcvault.com/play/1027894/Evolving-the-Horizon-Series-Animating}. Accessed: November 2026.
 
 \bibitem{holdendisplacement}
 D.~Holden.
 \newblock Code vs data-driven displacement.
-\newblock \url{https://theorangeduck.com/page/code-vs-data-driven-displacement}, 2024.
+\newblock \url{https://theorangeduck.com/page/code-vs-data-driven-displacement}, 2024. Accessed: November 2026.
 
 \bibitem{drecon}
 D.~Holden, T.~Komura, and J.~Saito.
 \newblock DReCon: data-driven responsive control of physics-based characters.
 \newblock \emph{ACM Transactions on Graphics}, 38(6), 2019.
+
+\bibitem{holden2020}
+D.~Holden, O.~Kanoun, M.~Perepichka, and T.~Popa.
+\newblock Learned Motion Matching.
+\newblock \emph{ACM Transactions on Graphics}, 39(4), 2020.
+\newblock \href{https://doi.org/10.1145/3386569.3392440}{doi:10.1145/3386569.3392440}.
+
+\bibitem{longhorizon}
+J.~Lee, T.~Kwon, and Y.~Lee.
+\newblock Interactive character path-following using long-horizon Motion Matching with revised future queries.
+\newblock \emph{IEEE Access}, 11:9942--9956, 2023.
+\newblock \href{https://doi.org/10.1109/ACCESS.2023.3240589}{doi:10.1109/ACCESS.2023.3240589}.
+
+\bibitem{cnl}
+J.~McFarlane.
+\newblock Compositional Numeric Library (CNL).
+\newblock \url{https://github.com/johnmcfarlane/cnl}, 2024. Accessed: November 2026.
+
+\bibitem{tlou2}
+Naughty Dog.
+\newblock Motion Matching in The Last of Us Part II.
+\newblock GDC 2021.
+\newblock \url{https://www.naughtydog.com/blog/naughty_dog_at_gdc_2021}. Accessed: November 2026.
 
 \bibitem{deepmimic}
 X.~B. Peng, P.~Abbeel, S.~Levine, and M.~van de Panne.
@@ -1042,32 +1085,36 @@ X.~B. Peng, Y.~Guo, L.~Halper, S.~Levine, and S.~Fidler.
 \newblock \emph{ACM Transactions on Graphics}, 41(4), 2022.
 
 \bibitem{envmm}
-\newblock Environment-aware motion matching.
-\newblock \emph{ACM Transactions on Graphics}, 2025.
-\newblock DOI: 10.1145/3763334.
-
-\bibitem{longhorizon}
-\newblock Long-horizon motion matching.
-\newblock \emph{IEEE Access}, 2023.
-\newblock DOI: 10.1109/ACCESS.2023.3240589.
-
-\bibitem{tlou2}
-Naughty Dog.
-\newblock Motion Matching in The Last of Us Part II.
-\newblock GDC 2021.
-\newblock \url{https://www.naughtydog.com/blog/naughty_dog_at_gdc_2021}.
+J.~L. Ponton, S.~Andrews, C.~Andujar, and N.~Pelechano.
+\newblock Environment-aware Motion Matching.
+\newblock \emph{ACM Transactions on Graphics}, 44(6):1--18, 2025.
+\newblock \href{https://doi.org/10.1145/3763334}{doi:10.1145/3763334}.
 
 \bibitem{rdr2}
-Rockstar Games.
+T.~Kleanthous.
 \newblock Making the believable horses of Red Dead Redemption II.
-\newblock GDC.
-\newblock \url{https://gdconf.com/article/hoof-it-to-gdc-and-see-how-red-dead-redemption-2-s-horses-were-brought-to-life/}.
+\newblock Game Developers Conference (GDC), 2020.
+\newblock \url{https://gdconf.com/article/hoof-it-to-gdc-and-see-how-red-dead-redemption-2-s-horses-were-brought-to-life/}. Accessed: November 2026.
 
-\bibitem{horizon}
-Guerrilla Games.
-\newblock Evolving the Horizon series: animating believable robots and characters.
-\newblock GDC Vault.
-\newblock \url{https://gdcvault.com/play/1027894/Evolving-the-Horizon-Series-Animating}.
+\bibitem{jolt}
+J.~Rundberg.
+\newblock Jolt Physics: character virtual.
+\newblock \url{https://github.com/jrouwe/JoltPhysics}, 2024. Accessed: November 2026.
+
+\bibitem{cblrepo}
+Saikel-Orado-Liu.
+\newblock Contact-Based Locomotion (CBL): reference implementation and design documents.
+\newblock \url{https://github.com/GameGeek-Saikel/contact-based-locomotion}, 2026. Accessed: November 2026.
+
+\bibitem{unity}
+Unity Technologies.
+\newblock Character Controller.
+\newblock \url{https://docs.unity3d.com}, 2024. Accessed: November 2026.
+
+\bibitem{source}
+Valve Corporation.
+\newblock Source surface properties.
+\newblock \url{https://developer.valvesoftware.com}, 2024. Accessed: November 2026.
 
 \end{thebibliography}
 

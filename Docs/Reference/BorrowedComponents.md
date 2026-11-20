@@ -2,7 +2,7 @@
 
 This page separates the project's contribution from the animation and controller stack borrowed to build a complete demo. The rule is simple: if CBL did not invent it, this page says so. The README, the paper, and review replies must not present a borrowed component as a contribution.
 
-The owner estimates that borrowed animation and controller scaffolding accounts for roughly 80% of the demo. This page does not claim a line-count measurement; it records the boundary in engineering terms.
+Most of the demo's animation and controller scaffolding is borrowed. This page does not claim a line-count measurement; it records the boundary in engineering terms.
 
 The borrowed animation stack is a comparison baseline. The target animation architecture is the physics-coupled motion field (PCMF), specified in [Motion adaptation](../Architecture/MotionAdaptation.md) and gated in [PCMF acceptance gates](../Architecture/AnimationSystemReview.md). The borrowed stack does not define the target data model, query, force feedback, latency contract, or performance budget.
 
@@ -30,7 +30,7 @@ The animation runtime in `Animation/` is a CBL implementation of these published
 
 | Contribution | Location | Why it is claimed |
 |---|---|---|
-| Fully physical displacement kernel | `Cbl/Core/Physics`, `Cbl/Core/Contacts`, `Cbl/Core/Locomotion` | Canonical quantized state, authority arbitration, contact budget, friction cone, energy projection, support constraint, collide-and-slide, deterministic step |
+| Fully physical horizontal displacement kernel | `Cbl/Core/Physics`, `Cbl/Core/Contacts`, `Cbl/Core/Locomotion` | Canonical quantized state, authority arbitration, contact budget, friction cone, energy projection, support constraint, collide-and-slide, deterministic step |
 | Designer-facing contact program | LDF schema and `Cbl/Core/Locomotion`, host per-leg overrides | A movement technique is data: pattern, turn curve, impulse profile, support policy, force site |
 | Morphology-neutral coupling contract | `Cbl/Core/Coupling`, `Bridge/`, `Test/Morphology/HexapodTest.cpp` | Eight per-limb channels; a six-leg stance uses the same budget, solve, and latch |
 | Three-layer boundary and ledger | `Cbl/Core/Coupling`, `Bridge/` | One writer per quantity; typed contract; residual accounting; replaceable animation layer |

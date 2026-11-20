@@ -16,7 +16,7 @@ The kernel remains the only body-displacement writer. The PCMF produces pose, a 
 | # | Requirement | PCMF response |
 |---|---|---|
 | 1 | Good results from little data | A compact field of canonical cycles and key poses, selected by continuous weights, not a per-frame database search. Planning reference: at most 20 cycles / 300 key poses / 2 MB and a 95% valid-cell fraction; quality within a declared delta of the baseline. This is not a gate. |
-| 2 | Future performance reference: 100 characters, 1.5 ms field/solve animation CPU | Shared field, no per-character database, one FK, one contact pass, no per-tick allocation, LOD and deterministic job stagger. Planning reference 15 us/character; not a gate. |
+| 2 | Future performance reference: 100 characters, 1.5 ms field/solve animation CPU | Shared field, no per-character database, one FK, one contact pass, no per-tick allocation, LOD and deterministic job stagger. Planning reference 15 µs/character; not a gate. |
 | 3 | Continuous and physics-authoritative | The kernel state and its force-limited trajectory are the query. The animation phase is a proposal; kernel contact/force is authoritative. One writer per quantity. |
 | 4 | Kernel force/impulse as animation feedback | Contract v2 carries per-limb normal/tangential force, impulse, load share, traction, windup, and slip. They drive pose and phase, never displacement. |
 | 5 | Physical terrain response | Support planes, step height, and surface normal enter the field and the contact solve. Foot pitch/roll, body lean, pelvis shift, and reach are constraints, not post-hoc corrections. |
@@ -334,17 +334,17 @@ The planning reference is at most 20 cycles, 300 key poses, 2 MB, and a 95% vali
 
 ## Performance and LOD
 
-Field/solve-only planning reference; the planner is a separate 1-2 us amortized line and is **not** in this table. This is not a total animation or frame budget.
+Field/solve-only planning reference; the planner is a separate 1-2 µs amortized line and is **not** in this table. This is not a total animation or frame budget.
 
 | Stage | Budget per character per tick |
 |---|---:|
-| Query/control | 1 us |
-| Field weights | 4 us |
-| Pose decode + transition | 3 us |
-| Contact solve + IK | 4 us |
-| FK/report | 2 us |
-| Slack | 1 us |
-| **Field/solve total** | **15 us** |
+| Query/control | 1 µs |
+| Field weights | 4 µs |
+| Pose decode + transition | 3 µs |
+| Contact solve + IK | 4 µs |
+| FK/report | 2 µs |
+| Slack | 1 µs |
+| **Field/solve total** | **15 µs** |
 
 At 60 Hz, 100 characters at 1.5 ms field/solve animation CPU is a future planning reference, not a measured result. The field is shared; per-character state is pose, anchors, phase, history, and LOD. There is no per-character database search, no per-tick heap allocation, and no duplicate display-grounding pass. LOD may reduce pose rate, contact probes, or field top-k, but the kernel stays at 60 Hz for all characters. Searches/jobs are deterministic and staggered; p95 and p99 are measured, not just the average.
 
@@ -389,7 +389,7 @@ Each pattern is data: phase offsets, duty factor, stride, support polygon, swing
 | Area | Gate |
 |---|---|
 | Data | Planning reference: <=20 cycles / 300 key poses / 2 MB; 95% valid-cell fraction; quality within the declared delta; quality-vs-clips and leave-one-clip-out |
-| Performance | Future planning reference: 100 characters at about 1.5 ms field/solve animation CPU plus planner; 15 us/character; one FK; no per-tick allocation; shared field; declared LOD; not a hard gate |
+| Performance | Future planning reference: 100 characters at about 1.5 ms field/solve animation CPU plus planner; 15 µs/character; one FK; no per-tick allocation; shared field; declared LOD; not a hard gate |
 | Authority | Input-off and backend-swap: kernel state unchanged; animation cannot write canonical state; phase cannot veto a valid kernel contact |
 | Force | Per-leg force step changes pose/phase without body displacement; no feedback oscillation; force-response latency bounded |
 | Terrain | Flat, 12/22/32 degree slopes, 0.18 m stairs, platform, ridge/beam, rough, moving platform; bounded slip, penetration, floating, reach, lean; no teleport/limb stretch |

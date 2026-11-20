@@ -269,7 +269,7 @@ The contract is morphology-neutral (up to 8 limb channels). The field is not aut
 - Additive fields bump the minor; layout/capacity changes bump the major.
 - The V1 C ABI remains for kernel step/contact/arbitrate/snapshot/hash; it is the stable C ABI subset. The v2 PCMF boundary is C++-only and is not part of that subset. No C wrapper is promised; a host that needs C access uses the kernel C ABI plus a C++ shim for the PCMF.
 - Capacity changes are major-version changes; additive fields bump the minor.
-- Status is defined once in [Status](Status.md).
+- Status is defined in [Status](Status.md).
 
 ## Related documents
 

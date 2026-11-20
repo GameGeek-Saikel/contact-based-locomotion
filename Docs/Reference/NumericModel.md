@@ -172,7 +172,7 @@ J_repay_cap = r_max * J_brake_max
 
 `T_repay` defaults to 4 ticks; `D_max` is an impulse cap; `r_max` is dimensionless with default 0.25, so `J_repay_cap` is an impulse per tick derived from brake authority. At the cap, anti-windup reduces the predicted impulse cap, freezes phase warp, and sets `DebtSaturated`. If `B_pos = 0` and `D != 0`, the correction cannot add positive work: it is clipped/carried and flagged `DebtUnrepaid`; the debt is never repaid by hidden energy. A `B_pos=0, D!=0` test is required.
 
-## Braking cases## Braking cases
+## Braking cases
 
 - **High-speed quick-stop.** At high speed, `B_pos` is much smaller than the kinetic energy. A full-stop impulse has `L < 0` and `delta_E < 0`, so it passes the positive budget; it is limited only by `J_brake_max` and the stopping impulse. Multiple ticks are allowed when `J_brake_max` is smaller than the momentum.
 - **Downhill braking.** Gravity adds positive work along the slope. The brake must remove at least that gain to hold speed. `GravityWork` and `BrakeWork` are separate ledger entries; a brake impulse that removes more than the current kinetic energy is clamped to the stopping impulse, and the residual brake authority is reported.
@@ -236,7 +236,7 @@ subject to  sum_l (N_l n_l + t_l)_z = m g
 
 A feasible distribution exists for a supported upright body with non-negative normal loads and a CoP in the support polygon. Infeasibility or non-convergence sets `EquilibriumInfeasible`, keeps confirmed support, produces no propulsion from unresolved contacts, and requests replan/fallback after `K_infeasible` ticks; it does not stall the whole character by default. Contact torque is not modeled.
 
-## Units and dimensions## Units and dimensions
+## Units and dimensions
 
 `HostConvention` converts each quantity by its dimension. A single length scale cannot be applied to a general vector.
 
