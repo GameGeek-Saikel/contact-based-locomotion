@@ -63,8 +63,8 @@ The predictor is a pure function of explicit inputs. It does not read wall-clock
 
 ### Outputs
 
-- Predicted report N*: the same semantic fields as `MotionReport`.
-- A per-channel validity mask: `Stable`, `Uncertain`, or `Fallback`.
+- `PredictedReport N*`: per-limb contact state, anchor/foothold, support plane/contact-frame id, phase/confidence, applied plan id/epoch, validity mask, and reason bits. It does not contain pose, travel, slip, force, display, hole records, energy, or angular data.
+- A `PreContactImpulse` request for a plan-confirmed plant, separate from the predicted report; the kernel consumes it under its budget.
 - A per-limb contact state: `Confirmed`, `PlanConfirmedSpeculative`, or `UnpredictedTransition`.
 - A prediction reason bit set for diagnostics: first tick, phase change, anchor release, teleport, stale input, contact count change, state discontinuity, plan lease.
 
@@ -73,14 +73,14 @@ The predictor is a pure function of explicit inputs. It does not read wall-clock
 | Contact state | Prediction | Validity |
 |---|---|---|
 | `Confirmed`: support, anchor confirmed, same applied plan and phase for at least two ticks, `SnapshotAge = 0` | Keep the anchor fixed in world space; keep the support plane; advance a moving platform by its surface velocity | `Stable`, current-tick (age 0) |
-| `PlanConfirmedSpeculative`: committed plan has a plant/loaded window for the limb, the phase window contains the tick, the planned foothold/contact frame is valid, and confidence passes | Bounded normal pre-contact ramp from 0 to at most the planned limb load over at most `PreContactTicks`; no tangential propulsion and no confirmed anchor until the report confirms. The planned foothold is a speculative anchor; slip is charged only after confirmation | `Stable` with `Speculative` flag; age 0 for the plan, not for the contact |
+| `PlanConfirmedSpeculative`: committed plan has a plant/loaded window for the limb, the phase window contains the tick, the planned foothold/contact frame is valid, and confidence passes | Emit a bounded `PreContactImpulse` request up to the planned limb load over at most `PreContactTicks`; no predicted report force, no tangential propulsion, no confirmed anchor until the report confirms. The planned foothold is a speculative anchor; slip is charged only after confirmation | `Stable` with `Speculative` flag; age 0 for the plan, not for the contact |
 | `UnpredictedTransition`: plant/release/landing/flight not in the committed plan, or a validity gate fails | No predicted force for that channel; use the last actual contact state; record a contact hole | `Fallback` |
 | Swing | Keep the swing phase; do not use the anchor for propulsion; keep the last plane as a diagnostic only | `Stable` or `Uncertain` by phase age |
 | Contact count changed, anchor released, plan change, or quality flag raised | No prediction for that channel; use the last actual report | `Fallback` |
 | First tick, teleport, rollback, mode switch, or report older than one tick | No prediction for the whole report; use the existing latch and mark `PredictionFallback` | `Fallback` |
 | LOD-skipped pose tick with a valid plan lease | Keep the committed plan and confirmed anchors; label the channel `PlanLease` | `Stable` within the lease; not a fresh confirmation |
 
-A speculative contact is a plan-confirmed prediction, not an invented contact. The predictor may load it only when the plan committed the plant before the tick, the phase and confidence gates pass, and the ramp stays within the plan's limb load and impulse cap. A ramp that is not confirmed within `PreContactTicks` becomes an `UnpredictedTransition` hole. The ramp books prediction debt; the correction repays or clips it.
+A speculative contact is a plan-confirmed request, not an invented contact and not a predicted force. The predictor emits `PreContactImpulse` only when the plan committed the plant before the tick, the phase/confidence gates pass, and the request stays within the plan's limb load and impulse cap. The kernel may apply it under `B_pos`/brake authority; a request that is not confirmed within `PreContactTicks` becomes an `UnpredictedTransition` hole. Applied pre-contact impulse books prediction debt; the correction repays or clips it.
 
 A swing foot that is about to land stays swing unless the committed plan confirms the plant; the kernel does not pre-load an unplanned landing. A support foot that is about to lift stays support for the predicted tick unless the animation has already released it; the correction handles the one-tick error.
 
@@ -97,10 +97,10 @@ Every transition is classified, and holes are measured rather than assumed absen
 | Metric | Definition |
 |---|---|
 | Hole rate | Stance-limb-ticks with no applied normal impulse while the applied plan expects support and the state is `UnpredictedTransition`, divided by total stance-limb-ticks in the scenario |
-| Hole impulse | Missing normal impulse over one hole event, `|J_plan - J_applied|`, in kg*m/s |
+| Hole impulse | Missing normal impulse over one hole event, `|ExpectedNormalImpulse - AppliedNormalImpulse|`, in kg*m/s |
 | Hole duration | Consecutive ticks in one hole event |
 
-A hole record carries limb, start tick, duration, missing normal impulse, peak planned force, state, and reason. A failed plan-confirmed ramp is recorded as a speculative miss; it becomes a hole only if it persists beyond the pre-contact window. Acceptance reports hole rate, maximum hole impulse, and maximum hole duration per scenario against thresholds declared before the run. No hole may be silent.
+A hole record carries limb, start tick, duration, missing normal impulse, peak planned force, state, and reason. A failed plan-confirmed ramp is recorded as a speculative miss; it becomes a hole only if it persists beyond the pre-contact window. Evaluation reports hole rate, maximum hole impulse, and maximum hole duration per scenario against thresholds declared before the run; a missing `ExpectedNormalImpulse` makes the plan invalid. No hole may be silent.
 
 The zero-age claim is limited to steady support: `Confirmed` contact, same `AppliedPlanId`, unchanged anchor, `SnapshotAge = 0`, and the phase window present for at least two ticks. A plan-confirmed speculative contact, an LOD-leased tick, and an unpredicted transition do not claim confirmed-contact age 0.
 

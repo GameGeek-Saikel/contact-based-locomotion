@@ -2,7 +2,11 @@
 
 The kernel is the only body-state writer. It consumes the previous canonical state, the current intent/grants, and the predicted/current contact plan, and produces the canonical state for the current tick.
 
-**Status: CBL contribution; core implemented, v2 contract target.** Horizontal/contact displacement is contact-impulse physical. Vertical height, facing, and collision are **accounted kinematic channels** with explicit writers/budgets, not additional contact impulses. Contact torque is not modeled; yaw is one of those accounted channels. The kernel is not a general rigid-body simulator. The reference animation backend is a comparison baseline. See [Claim boundary](ClaimBoundary.md), [Status](Status.md), [Positioning](Positioning.md), and [Borrowed components](../Reference/BorrowedComponents.md).
+**Status: CBL contribution; core implemented, v2 contract target.** The target body is **upright, yaw-only, and quasi-static** for load. Horizontal/contact displacement is contact-impulse physical. Vertical height, facing, collision, and display are **accounted channels** with explicit writers/budgets. There is no CoM offset in the dynamics, no inertia tensor, no pitch/roll, no falling/recovery, and no contact torque. Balance is load distribution over the support polygon, not a rigid-body dynamics result. Ballistic flight, jump, fall, and landing impulse are out of scope; the reference gravity/airborne path is a debug path. The kernel is not a general rigid-body simulator. See [Claim boundary](ClaimBoundary.md), [Status](Status.md), [Positioning](Positioning.md), and [Borrowed components](../Reference/BorrowedComponents.md).
+
+## Model boundary
+
+The load model is quasi-static and vertical. It distributes normal and tangential force over the **loaded limbs** and keeps the CoP inside the support polygon. It has no free-body moment equation and no gravity-moment term. Sole points provide contact frames, support geometry, and slip measurement; they are not independent QP variables. Yaw is an accounted controller channel, not a contact-torque result.
 
 ## Single-frame solve
 
@@ -47,9 +51,13 @@ J = m * (v_body - v_current)
 
 The minus sign is required because the support foot moves backward relative to the body during stance. The impulse `J` closes the gap between the requested and current velocity. Contact budget, friction cone, and power budget can reduce it.
 
-This is not a free rigid-body contact: the prescribed foot velocity is the input to the boundary. The animation, contact program, terrain, balance, or playback can influence that input, but none writes canonical state. The causal claim is "animation cannot write canonical state; it influences it through the stance boundary and accounted contact impulses." See [Claim boundary](ClaimBoundary.md).
+`v_foot_model` is a **feasible interval**, not an arbitrary target. The kernel derives `[v_min, v_max]` from the support actuator force/torque envelope, traction `mu N`, the positive power budget `B_pos`, and brake authority `J_brake_max`. Playback, the contact program, balance, or the planner proposes a value; the kernel clips it. To keep the source auditable, the query/report carry `FootVelocitySource` (`Playback`, `ContactProgram`, `Balance`, `Planner`) and an `AuthorityTag`, plus the authored fraction and clipping flag.
 
-During flight there is no support foot. The requested speed equals the current speed, so momentum alone carries the body.
+This is not a free rigid-body contact: the feasible interval is the input to the boundary. The animation, contact program, terrain, balance, or playback can propose it, but none writes canonical state or force. The causal claim is "animation cannot write canonical state; it modulates phase and a clipped station-foot interval, which the station boundary turns into impulses." See [Claim boundary](ClaimBoundary.md).
+
+Falsification: at fixed `mu` and `P_act`, scale the authored foot speed by 2x. The body-speed response must be sublinear/saturating, and the report must show the authored fraction and the clipping source. A linear response means the station authority was bypassed.
+
+During a support gap (including run flight) there is no support foot. The requested speed equals the current speed, so horizontal momentum carries the body. This is not a ballistic vertical trajectory; vertical flight/jump/fall are out of scope.
 
 Walk and strafe use the input target plus a dual-support correction:
 
@@ -61,49 +69,53 @@ Do not drive body velocity from a single support foot. A single-foot constraint 
 
 ## Contact load model
 
-The contact budget selects the load model before it distributes force:
+The load model distributes quasi-static vertical force over the loaded limbs. Let `C_limb` be the number of loaded limbs and `ContactCount` the number of loaded sole points; the two are separate. The QP variables are per loaded limb: normal load `N_l` and tangential force `t_l`. Sole points are geometry/contact-frame/slip data, not independent QP variables.
 
-| Condition | Load model |
+| Condition | Model |
 |---|---|
-| `C <= 2` and all normals within `NormalDeviationTol` | Analytic load share, accepted only if the force and torque residuals are within `EquilibriumResidualTol` |
-| `C >= 3`, or normal spread above `NormalDeviationTol`, or the analytic residual above `EquilibriumResidualTol` | `BudgetModel::Equilibrium` QP; mandatory |
-| QP infeasible or not converged within the iteration cap | Fail closed: unresolved contacts provide no propulsion, confirmed support is held, and `EquilibriumNotConverged` is reported |
+| `C_limb <= 2`, normals within `NormalDeviationTol`, and analytic CoP inside the support polygon | Analytic load share |
+| `C_limb >= 3`, normal spread above `NormalDeviationTol`, or analytic CoP outside the support polygon | Per-limb CoP/support-polygon QP; mandatory |
+| QP infeasible, or not converged within the iteration cap | `EquilibriumInfeasible`: hold confirmed support, no propulsion from unresolved contacts, report, and replan/fallback after `K_infeasible` ticks |
 
-For the analytic candidate with `C` participants:
-
-```text
-N_k = (m * g / C) * cos(theta_k)
-```
-
-The candidate is only a proposal. It is accepted when the normalized residuals pass:
+For one or two loaded limbs with a common normal, the analytic candidate is
 
 ```text
-r_F = || Σ_k (N_k n_k + t_k) - m g e_z || / (m g) <= EquilibriumResidualTol
-r_T = || Σ_k r_k × (N_k n_k + t_k) || / (m g L_ref) <= EquilibriumResidualTol
+N_l = m g cos(theta_l) / C_limb
 ```
 
-`EquilibriumResidualTol` defaults to `1e-3`, and `L_ref` is the support-polygon radius or body height declared by the morphology profile. `NormalDeviationTol` defaults to 10 degrees between any pair of contact normals. A profile may tighten either tolerance, not loosen it.
+with tangential force chosen within the friction cone. **Single support is always feasible**: `N = m g cos(theta)` with slope tangentials inside the cone; it never fails closed merely because there is one contact.
 
-`BudgetModel::Equilibrium` solves the static contact problem as a convex QP:
+The analytic candidate is accepted only if its CoP lies inside the support polygon:
 
 ```text
-minimize    Σ_k [ w_n (N_k - N_k^0)^2 + w_t ||t_k||^2 ]
-subject to  Σ_k (N_k n_k + t_k) = m g e_z
-            Σ_k r_k × (N_k n_k + t_k) = 0
-            N_k >= 0
-            ||t_k|| <= mu_s,k N_k              (sticking)
-            t_k = -mu_k N_k s_hat_k            (sliding)
+f_l = N_l n_l + t_l
+p_CoP = sum_l (f_l^z / (m g)) p_l
+dist(p_CoP, P) / r_in <= CoPResidualTol
 ```
 
-`N_k^0` is the analytic/warm-start load. Sticking contacts use the static cone with `mu_s`; sliding contacts use the kinetic cone with `mu_k <= mu_s` and a known slip direction `s_hat_k`. A contact switches from sticking to sliding when the required tangential impulse exceeds `mu_s N_k`, and returns to sticking only when slip reaches zero and the required impulse is inside the static cone. The hysteresis prevents stick/slip chatter.
+`P` is the convex hull of the loaded sole contact points projected on the support plane, `r_in` is its inradius, and `CoPResidualTol` defaults to 0.05 (5% of the inradius), with a floor of 2 mm. The tolerance is a distance relative to the polygon, not a torque arm.
 
-The moment equation is a static wrench balance on the force distribution; it is not a contact-torque or rigid-body angular-momentum equation. Contact torque is **not modeled**. Yaw is an accounted non-contact channel: the kernel yaw controller writes facing under turn authority and books `ΔL = τ Δt`. Contact forces do not drive yaw, and no contact-torque field exists in v2.
+The QP is:
 
-Fail-closed behavior is observable: the kernel does not silently substitute the load-share rule for a failed QP, and it does not fabricate support. The current implementation exposes both paths and verifies the QP for multi-contact cases; the mandatory trigger and fail-closed contract are the v2 target, recorded in [Status](Status.md).
+```text
+minimize    sum_l [ w_n (N_l - N_l^0)^2 + w_t ||t_l||^2 ]
+subject to  sum_l (N_l n_l + t_l)_z = m g
+            p_CoP = sum_l ((N_l n_l + t_l)_z / m g) p_l
+            p_CoP in P
+            N_l >= 0
+            ||t_l|| <= mu_s,l N_l              (sticking)
+            t_l = -mu_l N_l s_hat_l            (sliding)
+```
+
+`N_l^0` is the analytic/warm-start load. The CoP constraint is linear in the per-limb forces because `p_l` is the chosen contact-frame point and total vertical force is `m g`. The QP has **no moment equation and no CoM term**. Sticking contacts use the static cone; sliding contacts use the kinetic cone with `mu_l <= mu_s` and slip direction `s_hat_l`; transitions use hysteresis. Only loaded limbs enter the active set, ordered by `ContactPointId` ascending then `LimbId` lower first, so the result is deterministic.
+
+A feasible distribution always exists for a supported upright body with non-negative normal loads and a support polygon containing the CoP; the kernel fails closed only when no such distribution exists. On infeasibility it keeps confirmed support, produces no propulsion from unresolved contacts, reports `EquilibriumInfeasible`, and requests a replan/fallback after `K_infeasible` ticks rather than stalling all movement by default. `LoadShare` (`f_l^z / m g`) and `CoP` are contract fields and are validated inside the polygon.
+
+Contact torque is not modeled; there is no contact-torque field and no angular momentum equation in the load solve. Yaw is an accounted non-contact channel with its own controller and ledger. See [Numeric model](../Reference/NumericModel.md) and [Contract v2](ContractV2.md).
 
 ## Energy and brake authority
 
-The per-tick active budget is `B_pos = max(0, P_act) * dt`. It bounds **positive** work added by the active/contact solve; it is not a bound on the magnitude of energy change. A brake request is capped by a separate brake authority `J_brake_max = min(J_brake_grant, J_traction)`, where `J_traction` is the friction/traction capacity of the confirmed support set over the tick. A negative-work impulse removes energy and is not zeroed at high speed or downhill; removed energy is booked to the `EnergyLedger`, with the regenerative part capped by `E_regen_cap` and the remainder dissipated. A non-finite input is rejected; a negative `P_act` yields `B_pos = 0` and is flagged. See [Numeric model](../Reference/NumericModel.md).
+The per-tick active budget is `B_pos = max(0, P_act) * dt`. It bounds **positive** work added by the active/contact solve; it is not a bound on the magnitude of energy change. A brake request is capped by a separate brake authority `J_brake_max = min(J_brake_grant, J_traction)`, where `J_traction` is the friction/traction capacity of the confirmed support set over the tick. A negative-work impulse removes energy and is not zeroed at high speed or downhill. Only actuator `BrakeWork` may feed `RegenStored`; `FrictionDissipation` and `ContactImpactLoss` are always dissipative and never regenerate. A `RegenGrant` releases at most `eta * RegenStored` into `RegenWorkIn`, which is not automatically added to `B_pos`. Prediction debt is an impulse with `D_max`, `T_repay`, and dimensionless `r_max`; if `B_pos = 0` and `D != 0`, the correction is clipped/carried and `DebtUnrepaid` is set. A non-finite input is rejected; a negative `P_act` yields `B_pos = 0` and is flagged. See [Numeric model](../Reference/NumericModel.md).
 
 ## Ground channel
 
@@ -157,7 +169,7 @@ The limit is asset-side: the reference demo has humanoid animation. A non-humano
 | K5 | The kernel link closure contains CNL and xxHash. | Configure-time dependency check |
 | K6 | State layout and the C ABI are stable. | POD assertions, C ABI tests |
 | K7 | The kernel fixed-point path is bitwise; the closed-loop PCMF is replay-deterministic, not bitwise. | [Contract v2](ContractV2.md); [Claim boundary](ClaimBoundary.md) |
-| K8 | Three or more contacts, materially different normals, or a failed analytic residual use the equilibrium QP; a non-converged QP fails closed. | `ContactEquilibrium` tests; target trigger in v2 |
+| K8 | Three or more loaded limbs, materially different normals, or an analytic CoP outside the polygon use the per-limb CoP QP; single support is always feasible; infeasibility holds support and reports. | `ContactEquilibrium` tests; target trigger in v2 |
 | K9 | The active energy budget bounds positive work only; braking removes energy under separate brake authority and books to the energy ledger. | `EnergyBudgetTest`; target braking rule |
 
 ## Coupling interface

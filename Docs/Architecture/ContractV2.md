@@ -14,6 +14,10 @@ Evaluate(const MotionQueryV2& query, PoseBuffer& pose) -> MotionReportV2
 
 The v2 PCMF boundary is **C++-only**. `MotionQueryV2`/`MotionReportV2` are standard-layout fixed-capacity types with an explicit schema version and size; no exceptions, RTTI, allocation, or ownership cross the boundary. The stable C ABI subset remains the kernel step/contact/arbitrate/snapshot/hash surface. Cross-language hosts use that subset for the kernel and a C++ shim for the PCMF; v2 is not a C ABI, and no C wrapper is provided by this contract.
 
+## Model boundary
+
+The contract is for an **upright, yaw-only, quasi-static** load model. It has no inertia tensor, no pitch/roll, no falling/recovery, no contact torque, and no ballistic vertical trajectory. `CoMOffset` is declared only for CoP/support geometry, not used as a dynamics state. `ContactCount` counts loaded sole points; `C_limb` counts loaded limbs. A contract that requests ballistic flight/jump/fall/landing impulse is out of scope.
+
 ## Fixed point and transport
 
 | Quantity | Representation | Quantum / range |
@@ -38,13 +42,14 @@ This table is the only v2 fixed-point statement. Position and root do not use a 
 | Identity | `Tick`, `StateEpoch`, `Mode`, `ModeEpoch`, `DeltaMicroseconds`, `FieldEpoch`, `SkeletonId`, `SnapshotAge`, `HostProbeHash`, `SnapshotHash` | u64/u32/u16 | - | - | epoch/ID/hash mismatch |
 | Body | `Position`, `Velocity` | 20.12 fixed m (1/4096 m), 16.16 fixed m/s | kernel world | - | non-finite, out of range |
 | Body | `Facing`, `YawRate`, `Height` | 15-bit fraction, 16.16 fixed rad/s, 20.12 fixed m | world | - | zero facing, height out of range |
-| Body | `Grounded`, `ContactCount` | flags/u8 | - | 32 | count > capacity |
+| Body | `Grounded`, `ContactCount` (loaded sole points), `C_limb` (loaded limbs) | flags/u8/u8 | - | 32 points, 8 limbs | count/capacity mismatch |
 | Trajectory | `Samples[H]` (position, velocity, facing, contact mask, available accel/traction, required impulse, flags) | fixed structs | world | H=8 | `Saturated`, `Unknown` |
-| Limbs | `Phase`, `PhaseRate`, `Contact`, `NormalForce`, `TangentialForce`, `Impulse`, `LoadShare`, `Traction`, `Windup`, `Slip` | 16-bit fraction/…/15-bit fraction | body/support | L=8 | `LimbInvalid` |
-| Supports | `SupportPlanes[P_s]` (point, normal, surface velocity, friction, load, traction, anchor age, first contact-frame index) | fixed structs | world | P_s=8 | count > capacity |
-| Contact frames | `ContactFrame[P_c]`: `FrameId`, `PlaneId`, `SolePointIndex`, point, normal, gradient | point 20.12 fixed m; normal 15-bit; gradient 16.16 | support/world | P_c=32 (8 limbs x 4 sole points) | frame/plane mismatch, missing point |
-| Authority | `BrakeAuthority` (impulse cap), `LinearAuthority`, `AngularAuthority`, `PowerBudget` | 1/65536 kg m/s, 16.16 force/torque, 1/1024 W | body | - | negative or non-finite rejects |
-| Plan | `TickKind`, `AppliedPlanId`, `ProposedPlanId`, `PlanValidFrom/To`, `PlanLeaseTicks`, `LeaseRemaining`, `MaxLeaseTicks`, `ContactRegimeId`, `DirectionId`, `TerrainId`, `PatternId`, `PhaseEpoch`, `SupportSchedule[H_plan]`, `FootholdCandidates[L][K]`, chosen footholds/frames/confidence/flags | fixed structs | world | L=8, K=4, H_plan=64 | invalid plan rejects |
+| Limbs | `Phase`, `PhaseRate`, `Contact`, `NormalForce`, `TangentialForce`, `Impulse`, `LoadShare`, `CoPValid`, `Traction`, `Windup`, `Slip` | 16-bit fraction/…/15-bit fraction | body/support | L=8 | `LimbInvalid` |
+| Contact index | `ContactPointId[P_c]` -> `LimbId`, `SolePointIndex`, `FrameId`, `PlaneId`, loaded flag | u8/u16 | support | P_c=32 | id/frame/plane mismatch |
+| Supports | `SupportPlanes[P_s]` per loaded limb (point, normal, surface velocity, friction, `N_limb`, `LoadShare`, `CoP`, traction, anchor age, contact-frame base) | fixed structs | world | P_s=8 | count > capacity; CoP outside polygon |
+| Contact frames | `ContactFrame[P_c]`: `ContactPointId`, `LimbId`, `SolePointIndex`, `FrameId`, `PlaneId`, point, normal, gradient | point 20.12 fixed m; normal 15-bit; gradient 16.16 | support/world | P_c=32 (8 limbs x 4 sole points) | frame/plane/id mismatch, missing point |
+| Authority | `BrakeAuthority` (impulse cap), `LinearAuthority`, `AngularAuthority`, `PowerBudget`, `FootVelocityMin/Max`, `FootVelocitySource`, `AuthorityTag` | 1/65536 kg m/s, 16.16 force/torque, 1/1024 W, 16.16 m/s, enum | body | - | negative or non-finite rejects; source unknown rejects |
+| Plan | `TickKind`, `AppliedPlanId`, `ProposedPlanId`, `PlanValidFrom/To`, `PlanLeaseTicks`, `LeaseRemaining`, `MaxLeaseTicks`, `ContactRegimeId`, `DirectionId`, `TerrainId`, `PatternId`, `PhaseEpoch`, `SupportSchedule[H_plan]`, `ExpectedNormalImpulse[L][H_plan]`, `ExpectedLoadShare[L][H_plan]`, `PreContactImpulse[L]`, `FootholdCandidates[L][K]`, chosen footholds/frames/confidence/flags | plan values 16.16 fixed; pre-contact impulse 1/65536 kg m/s | world | L=8, K=4, H_plan=64, expected arrays 512 | invalid plan rejects; expected load non-positive for a stance tick rejects |
 | Environment | `HeightWindow` samples, footprints, confidence | fixed arrays | world | W=64 | missing -> fallback |
 | Aim/host | `AimYaw`, `TorsoYaw`, style, hints | 15-bit fraction; POD | body | - | hints ignored if invalid |
 
@@ -78,23 +83,58 @@ The query is solver-authored. `StateTick`/`StateEpoch` prove freshness; `FieldEp
 | Block | Field | Type/unit | Capacity | Invalid |
 |---|---|---|---|---|
 | Pose | `Joints[J]` local transforms | 16.16 fixed TRS | J=128 | non-finite -> reject |
-| Root | `RootDelta`, `RootDeltaYaw`, actual travel | 20.12 fixed m, 16.16 fixed rad | - | teleport flag |
+| Root | `RootDelta`, `RootDeltaYaw` (canonical only), `PoseRootOffset`, `PoseCorrection`, visible-root composition, actual travel | 20.12 fixed m, 16.16 fixed rad | - | cap/teleport flag |
 | Display root | `DisplayRootResidual[3]`, `DisplayRootResidualYaw`, `DisplayRootLedger`, per-plant ledger, caps, flags | 20.12 fixed m, 16.16 rad | - | cap exceed -> clamp/flag |
 | Snapshot | `SnapshotAge`, `HostProbeHash`, `SnapshotHash` | u8 ticks / u64 | - | hash mismatch -> fallback |
 | Phase | `PhaseEpoch`, `BodyPhase`, `LimbPhase[L]`, `PhaseConfidence[L]`, `PhaseFlags` | 16-bit fraction | L=8 | conflict -> fallback |
-| Contact | `ContactState[L]`, `Anchors[L]` (world, age, plant id, release reason enum), contact frame ids, absolute slip, per-plant peak, `SlipDerate`, `GraceTicksElapsed`, `SlipControlMode`, roll-carry, hole records | fixed | L=8, P_c=32 | invalid anchor releases |
+| Predicted report | per-limb contact state, anchor/foothold, support plane/frame id, phase/confidence, applied plan id/epoch, validity mask, reason bits | fixed | L=8 | whitelist violation rejects |
+| Contact | `ContactState[L]`, `Anchors[L]` (world, age, plant id, release reason enum), contact frame ids, absolute slip, `PerPlantPeakAll`, `PerPlantPeakPostGrace`, `SlipDerate`, `GraceTicksElapsed`, `SlipControlMode`, roll-carry, hole records | fixed | L=8, P_c=32 | invalid anchor releases |
 | Plan | `PlanId`, `PlanState`, `TickKind`, `PlanValidFrom/To`, `PlanLeaseTicks`, `LeaseRemaining`, `MaxLeaseTicks`, `CommitTick`, `PlanFlags`, chosen footholds/confidence, `PlanDraft` schedule | fixed | L=8, K=4, H_plan=64 | rejected plan |
-| Force | applied response offsets, phase-rate response | 16.16 fixed | L=8 | clipped flag |
-| Correction | `PoseCorrection`, `ContactCorrection`, prediction flags/age, prediction debt (impulse/energy), energy ledger summary, `AngularMomentumLedgerSummary`, contact holes, quality | fixed | `AngularMomentumLedgerSummary`: 1 record | clipped |
+| Station | `FootVelocitySource`, `AuthorityTag`, authored fraction, clipped interval | 16.16 m/s, 15-bit fraction, enum | L=8 | source/clip mismatch rejects |
+| Force | applied response offsets, phase-rate response, `PreContactImpulseApplied` | 16.16 fixed / 1/65536 kg m/s | L=8 | clipped flag |
+| Correction | `PoseCorrection` (including pose root offset), `ContactCorrection`, `PredictedReport` validity, prediction flags/age, impulse debt `D`, `J_repay`, energy ledger summary (`BrakeWork`, `FrictionDissipation`, `ContactImpactLoss`, `RegenStored`, `RegenWorkIn`, `RegenGrant`), `AngularMomentumLedgerSummary`, contact holes, quality | fixed | angular summary 1; energy summary 1 | clipped; visible cap exceeded |
 | Pose lifetime | caller-owned buffer | J transforms | J=128 | capacity fail -> report |
 
 A report that fails validation is rejected; the kernel keeps its last valid contact/state and reports a quality flag. A buggy backend cannot inject a predicted impulse without passing the plan/phase/anchor/confidence gate. The report may carry a `PlanDraft`, but only the coupling layer can validate it against the corrected report and commit it at the tick boundary; the PCMF never commits.
 
 `DisplayRootResidual` is display-only. It is not added to `RootDelta`, query position, support, contact, or anchors; the kernel never reads it. The ledger records the per-tick and per-plant accumulation, and replay restores it.
 
+### PredictedReport is a strict subset
+
+`PredictedReport` is the only predicted block. It contains per-limb contact state, anchor or planned foothold, support plane/contact-frame id, phase/confidence, applied plan id/epoch, validity mask, and reason bits. It does **not** contain pose, travel, slip, force, display residual, hole records, energy, or angular ledgers. A predictor that fills any of those channels violates the contract.
+
+A plan-confirmed pre-contact ramp is a `PreContactImpulse` request consumed by the kernel under its positive budget and brake authority; it is not a `PredictedReport` force and not an applied force until the kernel accepts it. `ExpectedNormalImpulse[L][H_plan]` and `ExpectedLoadShare[L][H_plan]` are committed with the plan from gravity/duty/load share, so the hole impulse is `|ExpectedNormalImpulse - AppliedNormalImpulse|`; a plan that cannot supply them is invalid.
+
+### Visible pose composition
+
+The visible root is
+
+```text
+visible_root = canonical_body_proxy + PoseCorrection + DisplayRootResidual
+```
+
+`RootDelta`/`RootDeltaYaw` are canonical only. The report carries `PoseRootOffset` (the root part of `PoseCorrection`) separately from the joint pose correction. `PoseCorrection` is one bounded offset with a per-tick and per-plant cap and one ledger; it is not an independent solver root variable `delta_r`. The total visible offset is capped; replay records canonical, `PoseCorrection`, `PoseRootOffset`, and `DisplayRootResidual`. No component writes back to canonical state.
+
 ### Anchor release records
 
 An anchor release is an explicit report event with limb, tick, old/new anchor, reason, and solver residual. The reason enum is `ContactLost`, `PlanChanged`, `ReachLimit`, `SupportPolytope`, `SlipLimit`, `PhaseConflict`, `RollReseat`, `SolveFailed`, `Teleport`, and `PlanExpired`. A committed plan change is the only plan event that releases an anchor; expiry is a failure. A roll reseat carries the accumulated slip; it is not a zeroing reset.
+
+### Energy summary and debt
+
+The report carries one energy summary:
+
+| Field | Meaning |
+|---|---|
+| `BrakeWork` | Actuator brake work, `<= 0`; only source that may regenerate |
+| `FrictionDissipation` | Friction/slide loss, `>= 0`; never regenerated |
+| `ContactImpactLoss` | Contact-impact loss, `>= 0`; never regenerated |
+| `RegenStored` | Retained `BrakeWork` under `E_regen_cap` |
+| `RegenWorkIn` | Granted regen release, `E_out <= eta * RegenStored` |
+| `RegenGrant` | `{E_out, eta}`; separate source, not `ActuatorWorkIn` or `B_pos` |
+| `Dissipated` | Brake loss not regenerated plus friction/impact |
+| `D`, `J_repay` | Impulse debt (`kg*m/s`) and per-tick repayment |
+
+Debt uses impulse units; `D_max`, `T_repay`, and dimensionless `r_max` are profile fields. A `B_pos=0, D!=0` case clips/carries the debt and flags `DebtUnrepaid`.
 
 ### Angular ledger summary
 
@@ -111,6 +151,45 @@ The report carries one `AngularMomentumLedgerSummary` so a validator can audit c
 
 The closure `delta_YawMomentum = YawImpulseIn + ReactionImpulse + ContactTorqueImpulse` is checked within one quantum. A non-zero `ContactTorqueImpulse` rejects the report; `ReactionImpulse` is an accounted source/sink, not a contact torque.
 
+## MorphologyProfile
+
+The profile is versioned data; every gate and default reads it, not code branches. Mass and CoM offset are still declared for CoP geometry even though the dynamics do not use a CoM inertia.
+
+| Field | Unit/default |
+|---|---|
+| `Mass`, `ComHeight` | kg, m |
+| `CoMOffset` | body-frame 20.12 m; CoP geometry only |
+| `JointLimits`, `Reach`, `Footprint` | per joint/limb; 20.12 m |
+| `SolePointsPerLimb` | 4, fixed |
+| `StepHeight`, `MaxSlopeCos` | m, cosine |
+| `SlipLimit`, `GraceTicks`, `SlipDerateShape` | m, ticks, `{s0,s1}` |
+| `DisplayTickCap`, `DisplayPlantCap` | 20.12 m |
+| `E_regen_cap`, `RegenEta` | J per tick/plant, `[0,1]` |
+| `D_max`, `T_repay`, `r_max` | kg*m/s, ticks, dimensionless |
+| `c_min` | `[0,1]` |
+| `PreContactTicks` | ticks |
+| `MaxPoseCorrectionMeters`, `MaxVisibleRootMeters` | 20.12 m |
+| `MaxSurfaceSpeed`, `MinSupportArea` | m/s, m^2 |
+| `JointForceLimits`, `ProfileVersion` | per joint, u32 |
+
+Validation rejects missing fields, non-finite values, non-positive mass/footprint/reach, sole points not 4, and caps outside their declared ranges. Defaults are profile data, not universal constants.
+
+## Authoring schemas
+
+The field asset carries these versioned blocks; the LDF container carries the arrays.
+
+| Block | Content | Capacity |
+|---|---|---|
+| `patterns.compatibility` | allowed `(ContactRegimeId, DirectionId, TerrainId)` tuples and fallback order | 256 tuples |
+| `RetargetMap` | source/target `SkeletonId`, limb-role map, joint map, foot frame, reach/scale | 8 limbs, 128 joints |
+| `Style` | style anchors, stride, clearance, pelvis, arm/torso offsets, blend weights | 32 anchors |
+| `CoverageBlock` | query cells, expected-use weights, error, validity, nearest pattern | 4096 cells |
+| `LDF.Gait[]` | phase offsets, duty, stride, support polygon, pattern id | 64 entries |
+| `LDF.Style[]` | style id and parameters | 64 entries |
+| `LDF.ForceSite[]` | limb, force, direction, windup, follow-through, brake, slip limit | 128 entries |
+
+Each block has an offset/count/stride, schema version, and checksum contribution. Unknown versions/flags are rejected, not guessed. The field validator checks capacity, references (`PlaneId`, `FrameId`, `SkeletonId`), and compatibility tuples before use.
+
 ## Capacity and crowd
 
 | Item | Target |
@@ -120,14 +199,17 @@ The closure `delta_YawMomentum = YawImpulseIn + ReactionImpulse + ContactTorqueI
 | Contact frames | P_c=32 (8 x 4); separate from P_s=8 support planes |
 | Support schedule | H_plan=64 ticks; plan lease at least the horizon |
 | Foothold candidates | K=4 per limb, 32 total |
-| Contact count | up to 32 per character |
+| Contact points | `ContactPointId ∈ [0,32)`, each with `LimbId`/`SolePointIndex`; `ContactCount` is loaded points |
+| Loaded limbs | `C_limb <= 8`; only these enter the QP |
+| Active set | loaded limbs sorted by `ContactPointId` then `LimbId`; unloaded points excluded |
+| Support planes vs frames | 8 per-limb planes (`PlaneId`) and 32 per-point frames (`FrameId`); a frame references exactly one plane |
 | Snapshot | per character; 64 actors is a world default, not the PCMF target |
-| 100 characters | 100 per-character snapshots; no single 512-contact world pool |
+| Character count | 100 per-character snapshots is a planning reference, not a gate; no single 512-contact world pool |
 | Overflow | reject the plan/snapshot segment, never silently truncate support |
 | Contact LOD | at least one support contact per character; distant detail may drop swing probes |
 | Query/report | fixed capacity; size is part of the version |
 
-The capacity supports the worst case of 8 limbs with 4 sole points each without colliding with the 8 support planes: per-point frames reference planes by `PlaneId`. A plan, report, or support schedule that exceeds its fixed capacity is rejected as a whole. The transport round-trip test must cover the 8 x 4 capacity, including position/root quanta, so a value cannot overflow the 20-bit fixed-point field on the way out or back.
+The capacity supports 8 limbs x 4 sole points without reusing the 8 per-limb support planes: each point frame references a `PlaneId`, and `ContactPointId` is the single transport index. A plan, report, or support schedule that exceeds its fixed capacity is rejected as a whole. The transport round-trip test must cover the 8 x 4 capacity, including position/root quanta, so a value cannot overflow the 20-bit fixed-point field on the way out or back.
 
 The earlier `CollisionSnapshotT<64, 512>` is a host default. Crowd mode uses one snapshot per character or a partitioned pool, with explicit contact priority/eviction and a support-preserving LOD.
 
@@ -137,14 +219,18 @@ Validate before use:
 
 - schema/version/layout/size and fixed-capacity bounds;
 - finite floats and in-range quanta, including 20.12 position/root;
-- `ContactCount <= 32`, `L <= 8`, `P_c <= 32`, `P_s <= 8`, `K <= 4`, `H_plan <= 64`, pose joint count;
-- facing unit length, normal unit length, non-degenerate support, contact-frame `PlaneId` in range and `SolePointIndex < 4`;
+- `ContactCount <= 32`, `C_limb <= ContactCount <= 8`, `L <= 8`, `P_c <= 32`, `P_s <= 8`, `K <= 4`, `H_plan <= 64`, pose joint count;
+- facing unit length, normal unit length, non-degenerate support; every `ContactPointId` has a `LimbId`, `SolePointIndex < 4`, a `FrameId` and a `PlaneId` in range; unloaded points are not in the QP active set;
 - `SnapshotAge` in `[0, MaxSnapshotAge]`; a zero-age contact claim requires `SnapshotAge == 0` and a matching host probe/snapshot hash;
-- phase in `[0,1)`, epoch non-decreasing, `FieldEpoch` and `SkeletonId` matching the field asset;
+- phase in `[0,1)`, epoch non-decreasing, `FieldEpoch` and `SkeletonId` matching the field asset; `PreContactImpulse` and `ExpectedNormalImpulse`/`ExpectedLoadShare` present for every planned stance tick;
 - anchor/slip/force ranges; plan reach/penetration/step; support schedule covers every planned stance tick;
-- support evidence: footprint area/reach, surface velocity within `MaxSurfaceSpeed`, load shares non-negative and summing to 1, CoP inside the support polytope, and host probe/snapshot hash matching;
+- support evidence: footprint area/reach, surface velocity within `MaxSurfaceSpeed`, per-limb `N_l >= 0`, `LoadShare` non-negative and summing to 1, CoP inside the support polygon with `dist/r_in <= CoPResidualTol`, and host probe/snapshot hash matching; single support is accepted;
 - plan slot: `TickKind` is `Replan` or `Lease`; on `Replan`, `PlanState` is `Draft` before commit and `Committed` after; on `Lease`, `ProposedPlanId = 0` and `PlanValidTo`/`PlanLeaseTicks` extend together under `LeaseExtended`, capped by `MaxLeaseTicks = H_plan = 64`. The applied plan satisfies `PlanValidFrom <= N < PlanValidTo`; `PlanValidTo - PlanValidFrom <= PlanLeaseTicks <= MaxLeaseTicks`; `LeaseRemaining = PlanValidTo - N`; and `AppliedPlanId`/`ProposedPlanId` refer to known plans or zero. A lease test covers expiry at `PlanValidTo`, `LeaseExtended` incrementing both fields, and rejection beyond `MaxLeaseTicks`;
-- display residual within per-tick and per-plant caps; energy and angular ledger summaries close within one quantum, with `ContactTorqueImpulse = 0`;
+- `PredictedReport` carries only its whitelist; any pose/travel/slip/force/display/energy/angular field rejects the prediction;
+- visible root composition uses `PoseCorrection` (including `PoseRootOffset`) plus `DisplayRootResidual`; total per-tick/per-plant caps hold; canonical is never written back;
+- energy summary splits `BrakeWork`, `FrictionDissipation`, and `ContactImpactLoss`; `RegenWorkIn <= eta * RegenStored`; `D` is an impulse with `D_max`/`T_repay`/`r_max`; angular summary closes with `ContactTorqueImpulse = 0`;
+- ballistic flight/jump/fall/landing flags are absent from the target path; a host that requests them is out of contract;
+- `MorphologyProfile` fields/version present and valid (mass, footprint/reach, 4 sole points, slip/display/regen/debt caps, `c_min`, `PreContactTicks`);
 - mode/epoch consistency; pose buffer capacity.
 
 Failure: reject the report/plan, keep the last valid state, release anchors on a discontinuity, set quality flags. A rejected draft never replaces a valid committed plan; a rejected report cannot advance the plan slot. Do not "repair" a hostile or malformed report silently.

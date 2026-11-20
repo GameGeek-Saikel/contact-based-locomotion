@@ -42,7 +42,7 @@ Little-endian, aligned, fixed header:
 
 Every section has `offset`, `count`, `stride`; the loader validates bounds, alignment, version, counts, finite values, and checksum before use. Unknown version/flags are rejected, not guessed. The checksum covers the header and all sections. The loader assigns the runtime `FieldEpoch` and rejects `SkeletonId`/capacity mismatches before the swap.
 
-The contact-frame section defines sole-point frames per limb: frame id, plane id, sole-point index, local point, normal, and gradient. It has capacity for 8 limbs x 4 sole points; per-point frames are not stored in the 8-entry support-plane table.
+The contact-frame section is indexed by `ContactPointId ∈ [0,32)`: each entry has `LimbId`, `SolePointIndex`, `FrameId`, `PlaneId`, local point, normal, and gradient. `PlaneId` references one of the 8 per-limb support planes; `FrameId` is the per-point frame. Per-point frames are not stored in the support-plane table. Unloaded points are not in the load-QP active set.
 
 ## Build pipeline
 
@@ -54,9 +54,20 @@ The contact-frame section defines sole-point frames per limb: frame id, plane id
 6. Build style anchors and topology/retarget maps.
 7. Evaluate quality-vs-clips and leave-one-clip-out; reject if the declared quality delta is missed.
 
+## Versioning and migration
+
+| Change | Rule |
+|---|---|
+| Additive field/section | Minor bump; old readers reject unknown fields by length/version, new readers accept old defaults |
+| Layout or capacity change | Major bump; no in-place migration |
+| Pattern compatibility/retarget/style change | New field content hash and `SkeletonId` check; old cached decisions invalidated |
+| Checksum | Covers header and every section; a mismatch rejects the asset |
+
+`cbl-field validate` returns stable error codes: `schema`, `version`, `checksum`, `capacity`, `skeleton`, `annotation`, `compatibility`, `coverage`, `frame`, and `provenance`, with a per-section/per-limb diagnostic. A failed validation builds nothing and keeps the old field.
+
 ## Coverage and continuity
 
-A query cell is a bin over speed, yaw rate, lateral velocity, aim, support normal, step height, phase, load, and style, using profile-scaled widths. Cell weight is the expected-use distribution of the target gameplay set, not a uniform grid. The reconstruction error of cell `c` is
+A query cell is a bin over speed, yaw rate, lateral velocity, aim, support normal, step height, phase, load, and style, using profile-scaled widths. The minimum bin resolution is 0.1 m/s speed, 0.1 rad/s yaw rate, 0.05 m step height, and 5 degrees support-normal angle; finer bins are merged, not invented. Cell weight is the expected-use distribution of the target gameplay set, not a uniform grid. The reconstruction error of cell `c` is
 
 ```text
 e_c = mean_sample( ||p - p_ref|| / H
@@ -64,9 +75,9 @@ e_c = mean_sample( ||p - p_ref|| / H
                   + w_contact * ||sole - sole_ref|| / foot_length )
 ```
 
-where `H` is body height and `p_ref` is the reference clip pose at the same phase. A cell is valid when its nearest pattern is valid and `e_c <= e_max`; `e_max` defaults to 2% of body height and is scaled by the morphology profile. Coverage is the weighted fraction of valid cells and is reported per axis (direction, speed, aim, terrain).
+where `H` is body height and `p_ref` is the reference clip pose at the same phase. A cell is valid when its nearest pattern is valid and `e_c <= e_max`; `e_max` defaults to 2% of body height and is scaled by the morphology profile. Coverage is the weighted fraction of valid cells and is reported per axis (direction, speed, aim, terrain), with the worst cell and worst axis, not only the mean. A fixed holdout query set is built before fitting and is never used for anchor placement; contact-timing error (ticks) and penetration depth (m) are reported per holdout cell.
 
-The quality delta is defined against the same clips on the same query set: `delta_e = (e_field - e_clip) / max(e_clip, e_epsilon)`. The design target is `delta_e <= 0.05` with no contact-timing or penetration regression. These are design thresholds, not measured results.
+The quality delta is defined against the same clips on the same query set: `delta_e = (e_field - e_clip) / max(e_clip, e_epsilon)`. The design target is `delta_e <= 0.05` with at most one tick contact-timing error and no penetration regression. These are design thresholds, not measured results. A 95% valid-cell fraction is a planning reference, not a gate.
 
 **Cycle-direction rule.** A cycle covers a direction only if it was authored/annotated for that direction, or if a validated mirror/rotation/retarget map covers it. Otherwise the number of cycles scales with the direction count. Twenty cycles are not assumed to cover eight directions; the coverage grid reports the direction cells that exist, and absent cells fall back.
 
@@ -76,7 +87,19 @@ The quality delta is defined against the same clips on the same query set: `delt
 
 ## Authoring schema
 
-The LDF sub-schemas are required for:
+The field asset carries these minimal blocks; each has an offset/count/stride, version, and checksum contribution.
+
+| Block | Fields | Capacity |
+|---|---|---|
+| `patterns.compatibility` | allowed `(ContactRegimeId, DirectionId, TerrainId)` tuples, fallback order, hysteresis | 256 tuples |
+| `RetargetMap` | source/target `SkeletonId`, limb-role map, joint map, foot frame, reach/scale | 8 limbs, 128 joints |
+| `Style` | style anchors, stride, clearance, pelvis, arm/torso offsets, blend weights | 32 anchors |
+| `CoverageBlock` | query cells, expected-use weights, reconstruction error, contact-timing error, penetration, nearest pattern | 4096 cells |
+| `LDF.Gait[]` | phase offsets, duty, stride, support polygon, pattern id | 64 entries |
+| `LDF.Style[]` | style id and parameters | 64 entries |
+| `LDF.ForceSite[]` | limb, force, direction, windup, follow-through, brake, slip limit | 128 entries |
+
+The LDF sub-schemas are required for `MorphologyProfile` (contract) and:
 
 - `LocomotionPattern` (regime, balance, posture, force/power envelope, traction, contact gate, support policy);
 - `TurnConstraint` (turn curve, pivot, yaw-rate cap);
