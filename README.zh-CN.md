@@ -29,7 +29,7 @@ CBL 是面向 3D 角色的引擎无关、**完全物理**移动内核。身体�
 - 参考 Demo 三种模式：融合（默认）、动画、物理。融合模式中内核是身体位置的唯一写者。
 - C++20、CMake 3.24+、OpenGL 3.3，并为 C#、GDScript、Rust 与引擎插件提供 C ABI。
 
-已知限制：Demo 当前的脚部滑移发力衰减与部分探针使用锚点漂移速率。要求的绝对接触点—锚点距离口径（含一 tick 2 cm 与缓慢 5 cm 两类情形）见 [Foot slip metric](Docs/Architecture/SlipMetric.md)，属于本次文档改口径后的后续实现。
+已知限制：Demo 的逐腿发力衰减、调速器与专用滑移探针已按绝对接触点—锚点距离口径工作（含一 tick 2 cm 与缓慢 5 cm 两类情形）。显示层接地释放与相机转向/起步/转身等动作质量探针仍使用鞋底速度诊断。详见 [Foot slip metric](Docs/Architecture/SlipMetric.md)。
 
 ## 借用栈
 
@@ -124,13 +124,13 @@ Build\cbl.bat -Task run -Mode animation     rem 脚本化启动
 ## 测试
 
 ```cmd
-Build\cbl.bat -Task test       rem 64 个 CTest 项，602 个 GoogleTest 用例
+Build\cbl.bat -Task test       rem 64 个 CTest 项，612 个 GoogleTest 用例
 Build\cbl.bat -Task gate       rem clang-cl 严格告警
 Build\cbl.bat -Task format     rem clang-format 23.1.2 基线
 Build\cbl.bat -Task lint       rem 源码模式扫描
 ```
 
-CTest 每个测试目标注册一项。64 项覆盖内核、验收、动画、物理、Demo 探针与基准；六个 GoogleTest 二进制共 602 个用例。目标清单、探针矩阵与验收证据见 [Docs/Testing/README.md](Docs/Testing/README.md)。
+CTest 每个测试目标注册一项。64 项覆盖内核、验收、动画、物理、Demo 探针与基准；六个 GoogleTest 二进制共 612 个用例。目标清单、探针矩阵与验收证据见 [Docs/Testing/README.md](Docs/Testing/README.md)。
 
 ## 文档
 

@@ -9,9 +9,9 @@ exception: editing them intentionally changes host tuning. Closing the panel,
 collapsing it, or turning off overlays leaves the simulation bit-identical. The
 panel starts in English.
 
-The per-leg slip limit currently controls a speed-based warning and force derate.
-The required absolute contact-to-anchor metric is an identified defect and a
-follow-up; see [Foot slip metric](../Architecture/SlipMetric.md).
+The per-leg slip limit controls the absolute contact-to-anchor warning and force
+derate. The rate shown in parentheses is diagnostic; see
+[Foot slip metric](../Architecture/SlipMetric.md).
 
 ![Options tab](../Assets/debug-panel-options.png)
 
@@ -102,16 +102,20 @@ Unoverridden legs still follow stride authority and contact friction.
 | Follow-through | s | Decay time after the leg leaves stance while still touching; 0 = cut force immediately |
 | Drive direction | deg | Rotates this leg's drive around world Y; set per leg |
 | Brake coefficient μ_b | — | This leg's brake coefficient; weighted by contact load into the body brake channel |
-| Slip limit | m/s | This leg's slip-speed limit; 0.30 m/s reference; green = within, red = over; exceeding it derates only this leg's drive |
+| Slip limit | m | This leg's absolute slip limit; 0.045 m reference; green = within, red = over; exceeding it derates only this leg's drive |
 
 A direct drive force temporarily disables that leg's stride conveyor so the force
 is visible. Untouched legs keep stride authority. Both stance feet create
-anchors and measure slip separately. Slip speed is shown in m/s. Swing and foot
-change frames keep the last valid reading instead of flashing zero or `--`.
+anchors and measure slip separately. Slip is the horizontal distance from the
+current lowest sole contact point to the plant anchor (first recorded within 12 mm of the
+support plane), shown in mm; the rate in
+m/s is diagnostic only. Swing and foot change frames keep the last valid reading
+instead of flashing zero or `--`.
 
 The left/right leg summary at the top of the right column always shows requested
-force and slip speed. Each leg has its own tab. A live-readout section, collapsed
-by default, shows load share, force charge, and slip speed. Copy, apply, and reset
+force and absolute slip. Each leg has its own tab. A live-readout section, collapsed
+by default, shows load share, force charge, absolute slip, peak, limit, and the
+diagnostic rate. Copy, apply, and reset
 buttons change only the host tuning table, never clips, the database, or assets.
 If the selected clip is not the one playing, the panel warns and offers **apply
 to current playback**. Otherwise the values take effect only when that clip plays.
@@ -149,13 +153,15 @@ and headless runs pay no sampling cost.
 
 ![Physics and feet tab](../Assets/debug-panel-physics.png)
 
-The tab starts with per-leg slip/limit, then displacement state and physics
-checks. The checks are:
+The tab starts with per-leg absolute slip/limit, then displacement state and
+physics checks. The checks are:
 
 - Friction cone: `F_body <= T`.
 - Request ledger: `F_req = T + F_slip`.
 - Contact load: stance has a normal load.
-- Foot-slip gate: the cumulative ratio is within ±5% and no alarm window is open.
+- Foot-slip gate: the code/animation cumulative ratio is within ±5%, no alarm
+  window is open, and each plant's absolute contact slip peak is within its
+  per-leg limit.
 
 **Forces and accelerations** is collapsed by default. It shows requested,
 adhesive, and resistance force; slip and net propulsion; `a_req`/`a_body`;
@@ -164,12 +170,13 @@ stance duty; wind-up and contact lag; available traction; power budget and
 active torque.
 
 **Foot-ground slip** shows the body slip ratio, slip state, code and
-animation distance, alarm windows, drive-foot world slip, slip/body-speed ratio,
-max/mean slip ratio, max drift, speed scale and playback alignment, and the mean
-per-leg limit and μ_b. The plot draws the 0.95–1.05 green band. The per-foot
-contact table lists phase, load, μ, drift, slip speed, that leg's limit, and
-`F_body`. The per-foot grounding table lists phase, clearance, lift, sole Y, and
-support surface Y.
+animation distance, alarm windows, max/mean absolute slip, the maximum plant
+slip peak, teleport and roll-switch counts, speed scale and playback alignment,
+and the mean per-leg limit and μ_b. Drive-foot world slip and the slip-rate
+ratios are labelled diagnostic. The plot draws the 0.95–1.05 green band. The
+per-foot contact table lists phase, load, μ, absolute slip, plant peak, rate,
+that leg's limit, and `F_body`. The per-foot grounding table lists phase,
+clearance, lift, sole Y, and support surface Y.
 
 In kinematic mode the page shows the frozen last kernel readouts. If the process
 never assembled a kernel, it shows a hint; press `F5` or use the options tab to

@@ -29,7 +29,7 @@ The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). T
 - Reference demo in three modes: fused (default), animation, and physics. The fused mode makes the kernel the only writer of body position.
 - C++20, CMake 3.24 or newer, OpenGL 3.3, and a C ABI for C#, GDScript, Rust, and engine plugins.
 
-Known limitation: the demo's current foot-slip force cut and several probes use the rate of anchor drift. The required absolute contact-to-anchor metric, including the 2 cm one-tick versus slow 5 cm cases, is specified in [Foot slip metric](Docs/Architecture/SlipMetric.md) and is a follow-up to this documentation change.
+Known limitation: the demo's per-leg force cut, governor, and dedicated slip probes use the absolute contact-to-anchor distance, including the 2 cm one-tick versus slow 5 cm cases. Display grounding and the camera-turn/start/turn motion-quality probes still use sole-speed diagnostics. See [Foot slip metric](Docs/Architecture/SlipMetric.md).
 
 ## Demo stack: borrowed
 
@@ -124,13 +124,13 @@ The debug panel opens by default. It starts in English and switches to Chinese w
 ## Testing
 
 ```cmd
-Build\cbl.bat -Task test       rem 64 CTest entries, 602 GoogleTest cases
+Build\cbl.bat -Task test       rem 64 CTest entries, 612 GoogleTest cases
 Build\cbl.bat -Task gate       rem clang-cl strict warnings
 Build\cbl.bat -Task format     rem clang-format 23.1.2 baseline
 Build\cbl.bat -Task lint       rem source-pattern scan
 ```
 
-CTest registers one entry per test target. The 64 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the six GoogleTest binaries contain 602 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
+CTest registers one entry per test target. The 64 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the six GoogleTest binaries contain 612 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
 
 ## Documentation
 

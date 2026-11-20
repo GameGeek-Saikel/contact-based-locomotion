@@ -934,6 +934,8 @@ namespace Cbl::Demo::AnimationLab
             HostBackend::MakeThrustGrant(kernel.PowerBudgetWatts, std::max(1.0, InSettings.PatternFriction * 6.0), 1U);
 
         kernel.Feet = {};
+        kernel.SlipTrackers = {};
+        kernel.SlipContactPoint.fill(0xFFFFFFFFU);
         kernel.FootCount = std::min<std::uint32_t>(kernel.FootCount, Anim::MaxFeet);
 
         // 初始状态：胶囊中心 = 模型原点 + 半身高。水平位置沿用 Movement（出生点已落地）。
@@ -974,11 +976,39 @@ namespace Cbl::Demo::AnimationLab
         kernel.SlipDistanceMeters = 0.0;
         kernel.SlipAlarmWindows = 0U;
         kernel.DistanceSlipRatio = 1.0;
+        kernel.MaxSlipMeters = 0.0F;
+        kernel.MeanSlipMeters = 0.0F;
+        kernel.MaxPeakSlipMeters = 0.0F;
+        kernel.MaxSlipSpeedMps = 0.0F;
         kernel.MaxSlipRatio = 0.0F;
         kernel.MeanSlipRatio = 0.0F;
-        kernel.MaxDriftMeters = 0.0F;
+        kernel.SlipSampleCount = 0U;
+        kernel.SlipGateEligibleCount = 0U;
+        kernel.SlipTeleportCount = 0U;
+        kernel.SlipRollCount = 0U;
+        kernel.SlipLimitEffectiveMeters = std::max(0.0F, kernel.Settings.PerLegSlipLimitMeters);
         kernel.FootWorldSlipMps = 0.0F;
         kernel.FootSlipRatio = 0.0F;
+        // 探针的测量窗口从当前姿势重新建锚：保留旧锚点会把窗口开始前已累计的峰值
+        // 带进来（预热段一次 5 cm 落脚会让整个窗口看起来一直超标）。清锚点后下一
+        // 帧从当前接触点重新开始，宽限期照常生效。
+        kernel.SlipTrackers = {};
+        kernel.SlipContactPoint.fill(0xFFFFFFFFU);
+        for (LabFootContact& foot : kernel.Feet)
+        {
+            foot.SlipMeters = 0.0F;
+            foot.PeakSlipMeters = 0.0F;
+            foot.SlipPlantTicks = 0U;
+            foot.SlipGateEligible = false;
+            foot.SlipTeleported = false;
+            foot.SlipRollSwitch = false;
+            foot.SlipTeleportCount = 0U;
+            foot.SlipRollCount = 0U;
+            foot.SlipSpeedMps = 0.0F;
+            foot.SlipRatio = 0.0F;
+            foot.SlipSampleValid = false;
+            foot.HasAnkleAnchor = false;
+        }
         kernel.PreviousBodyPosition = Anim::Vec3{InOutApp.Movement.Position.x, 0.0F, InOutApp.Movement.Position.z};
     }
 
@@ -1023,22 +1053,36 @@ namespace Cbl::Demo::AnimationLab
         kernel.PreviousBodyPosition = Anim::Vec3{InOutApp.Movement.Position.x, 0.0F, InOutApp.Movement.Position.z};
         for (LabFootContact& foot : kernel.Feet)
         {
-            foot.HasAnchor = false;
-            foot.DriftMeters = 0.0F;
-            foot.PreviousDriftMeters = 0.0F;
+            foot.SlipMeters = 0.0F;
+            foot.PeakSlipMeters = 0.0F;
+            foot.SlipPlantTicks = 0U;
+            foot.SlipGateEligible = false;
+            foot.SlipTeleported = false;
+            foot.SlipRollSwitch = false;
+            foot.SlipTeleportCount = 0U;
+            foot.SlipRollCount = 0U;
             foot.SlipSpeedMps = 0.0F;
             foot.SlipRatio = 0.0F;
             foot.SlipSampleValid = false;
             foot.RequestedForceNewtons = 0.0F;
             foot.BodyForceNewtons = 0.0F;
             foot.ForceCharge = 1.0F;
-            foot.SlipSpeedLimitMps = kernel.Settings.PerLegSlipSpeedLimitMps;
+            foot.SlipLimitMeters = std::max(0.0F, kernel.Settings.PerLegSlipLimitMeters);
         }
+        kernel.SlipTrackers = {};
+        kernel.SlipContactPoint.fill(0xFFFFFFFFU);
+        kernel.MaxSlipMeters = 0.0F;
+        kernel.MeanSlipMeters = 0.0F;
+        kernel.MaxPeakSlipMeters = 0.0F;
+        kernel.MaxSlipSpeedMps = 0.0F;
         kernel.MaxSlipRatio = 0.0F;
         kernel.MeanSlipRatio = 0.0F;
-        kernel.SlipSpeedLimitEffectiveMps = kernel.Settings.PerLegSlipSpeedLimitMps;
+        kernel.SlipSampleCount = 0U;
+        kernel.SlipGateEligibleCount = 0U;
+        kernel.SlipTeleportCount = 0U;
+        kernel.SlipRollCount = 0U;
+        kernel.SlipLimitEffectiveMeters = std::max(0.0F, kernel.Settings.PerLegSlipLimitMeters);
         kernel.BrakeCoefficientEffective = kernel.Settings.BrakeCoefficient;
-        kernel.MaxDriftMeters = 0.0F;
         kernel.FollowThroughRemaining.fill(0.0F);
         kernel.PropulsionAccelMps2 = 0.0;
         kernel.PropulsionForceNewtons = 0.0;
@@ -2032,16 +2076,14 @@ namespace Cbl::Demo::AnimationLab
                     // 前摇；否则一打开覆盖就把起步前摇绕过去了。
                     rawRequest *= static_cast<double>(forceCharge);
                 }
-                // 逐腿滑移限制：该腿滑移超过自己的门限时，只衰减这条腿的推进力。
-                // 没有显式覆盖（-1）时保留原来的全局滑移门禁/调速器语义。
-                if ((leg.SlipSpeedLimitMps >= 0.0F) && kernel.Feet[footIndex].SlipSampleValid)
+                // 逐腿绝对滑移限制：本次落脚点到当前实际接触点的距离超过门限时，
+                // 只衰减这条腿的推进力。门禁只读距离，不读速率；落地宽限内的帧
+                // （SlipGateEligible=false）只测量、不改力，避免把落地修正当成滑移。
+                if (kernel.Feet[footIndex].SlipSampleValid && kernel.Feet[footIndex].SlipGateEligible)
                 {
-                    const double limit{std::max(static_cast<double>(leg.SlipSpeedLimitMps), 1.0e-3)};
-                    const double slip{std::max(0.0, static_cast<double>(kernel.Feet[footIndex].SlipSpeedMps))};
-                    if (slip > limit)
-                    {
-                        rawRequest *= std::clamp(1.0 - ((slip - limit) / limit), 0.0, 1.0);
-                    }
+                    rawRequest *= HostBackend::FootAnchorSlipDerateFactor(
+                        static_cast<double>(kernel.Feet[footIndex].SlipMeters),
+                        static_cast<double>(kernel.Feet[footIndex].SlipLimitMeters));
                 }
                 // 默认路径保留原来的“先按静摩擦锥封顶再判定”口径（逐位不变）；直接力
                 // 覆盖时保留原始请求，超过锥面的部分如实进入打滑账本。
@@ -2429,7 +2471,7 @@ namespace Cbl::Demo::AnimationLab
         {
             const Math::Vec3 position{InOutApp.Movement.Position};
             std::printf("CONTACT t=%llu pos=(%.2f,%.3f,%.2f) v=%.2f support=%u stance=%u B=%.1fN aeq=%.2f aavail=%.2f "
-                        "aapp=%.2f gov=%.2f slip=%.3f drift=%.3f drive=%.2f/%.2f "
+                        "aapp=%.2f gov=%.2f slip=%.3f slipM=%.3f/%.3f drive=%.2f/%.2f "
                         "gnd=%u/%u/%u wkh=%u gsnap=%+.3f gsurf=%.3f gfoot=%.3f nb=%.2f sf=0x%x sw=%u "
                         "T=%.0f R=%.0f Fb=%.0f fs=%.0f s=%.2f r=%.2f tcon=%.2f tramp=%.2f charge=%.2f "
                         "wf=%u/%u sr=%.3f fws=%.2f fsr=%.2f align=%.2f tqz=%.2f us=%.0f",
@@ -2446,7 +2488,8 @@ namespace Cbl::Demo::AnimationLab
                         kernel.AppliedAccelMps2,
                         static_cast<double>(kernel.SpeedScale),
                         static_cast<double>(kernel.MaxSlipRatio),
-                        static_cast<double>(kernel.MaxDriftMeters),
+                        static_cast<double>(kernel.MaxSlipMeters),
+                        static_cast<double>(kernel.MaxPeakSlipMeters),
                         static_cast<double>(glm::length(kernel.StrideVelocity)),
                         static_cast<double>(InOutApp.Movement.GaitSpeed),
                         kernel.Ground.Grounded,
@@ -2483,22 +2526,24 @@ namespace Cbl::Demo::AnimationLab
                     (footIndex < InOutApp.MotionReport.FootCount)
                         ? static_cast<std::uint32_t>(InOutApp.MotionReport.Feet[footIndex].LockPhase)
                         : 9U};
-                std::printf(
-                    " | f%u s%u t%u h%u k%u st%u av=%.2f tv=%.2f lock=%u mu=%.2f load=%.2f fb=%.0f clr=%+.3f slip=%.3f",
-                    footIndex,
-                    foot.Supported ? 1U : 0U,
-                    foot.ToeSupported ? 1U : 0U,
-                    foot.HeelSupported ? 1U : 0U,
-                    foot.KernelTouched ? 1U : 0U,
-                    foot.Stance ? 1U : 0U,
-                    static_cast<double>(glm::length(kernel.FootModelVelocity[footIndex])),
-                    static_cast<double>(glm::length(kernel.ToeModelVelocity[footIndex])),
-                    lock,
-                    static_cast<double>(foot.Friction),
-                    static_cast<double>(foot.LoadShare),
-                    static_cast<double>(foot.BodyForceNewtons),
-                    static_cast<double>(foot.ClearanceMeters),
-                    static_cast<double>(foot.SlipRatio));
+                std::printf(" | f%u s%u t%u h%u k%u st%u av=%.2f tv=%.2f lock=%u mu=%.2f load=%.2f fb=%.0f clr=%+.3f "
+                            "slip=%u g=%.3fm v=%.2f",
+                            footIndex,
+                            foot.Supported ? 1U : 0U,
+                            foot.ToeSupported ? 1U : 0U,
+                            foot.HeelSupported ? 1U : 0U,
+                            foot.KernelTouched ? 1U : 0U,
+                            foot.Stance ? 1U : 0U,
+                            static_cast<double>(glm::length(kernel.FootModelVelocity[footIndex])),
+                            static_cast<double>(glm::length(kernel.ToeModelVelocity[footIndex])),
+                            lock,
+                            static_cast<double>(foot.Friction),
+                            static_cast<double>(foot.LoadShare),
+                            static_cast<double>(foot.BodyForceNewtons),
+                            static_cast<double>(foot.ClearanceMeters),
+                            foot.SlipSampleValid ? 1U : 0U,
+                            static_cast<double>(foot.SlipMeters),
+                            static_cast<double>(foot.SlipSpeedMps));
             }
             std::printf("\n");
             if (InOutApp.MotionReport.TransitionActive || (InOutApp.MotionReport.TransitionWeight > 0.01F))
@@ -2593,13 +2638,22 @@ namespace Cbl::Demo::AnimationLab
         struct FootSample
         {
             Math::Vec3 World{};
+            /** 鞋底实际接触候选点：趾/跟在世界里的位置；用于绝对滑移的“最低点”。 */
+            Math::Vec3 ContactToeWorld{};
+            Math::Vec3 ContactHeelWorld{};
+            bool HasContactPair{false};
             float AnkleSpeed{0.0F};
         };
         std::array<FootSample, Anim::MaxFeet> samples{};
         for (LabFootContact& foot : kernel.Feet)
         {
             foot.Stance = false;
-            foot.DriftMeters = 0.0F;
+            foot.SlipMeters = 0.0F;
+            foot.PeakSlipMeters = 0.0F;
+            foot.SlipPlantTicks = 0U;
+            foot.SlipGateEligible = false;
+            foot.SlipTeleported = false;
+            foot.SlipRollSwitch = false;
             foot.SlipSpeedMps = 0.0F;
             foot.SlipRatio = 0.0F;
             foot.SlipSampleValid = false;
@@ -2607,9 +2661,9 @@ namespace Cbl::Demo::AnimationLab
         for (std::uint32_t footIndex{0U}; (footIndex < kernel.FootCount) && (footIndex < Anim::MaxFeet); ++footIndex)
         {
             const LabLegTuning& leg{legTuningOf(footIndex)};
-            kernel.Feet[footIndex].SlipSpeedLimitMps = (leg.SlipSpeedLimitMps >= 0.0F)
-                                                           ? std::clamp(leg.SlipSpeedLimitMps, 0.0F, 5.0F)
-                                                           : kernel.Settings.PerLegSlipSpeedLimitMps;
+            kernel.Feet[footIndex].SlipLimitMeters = (leg.SlipLimitMeters >= 0.0F)
+                                                         ? std::clamp(leg.SlipLimitMeters, 0.0F, 0.50F)
+                                                         : std::max(0.0F, kernel.Settings.PerLegSlipLimitMeters);
         }
         kernel.StanceFootCount = 0U;
         // 方向过渡的混合相位可能让两只脚都低于 0.5 而判 Swing，但几何接触仍在。
@@ -2722,6 +2776,26 @@ namespace Cbl::Demo::AnimationLab
                 Math::Vec3{InOutApp.Movement.Position.x + (local.X * yawCosine) + (local.Z * yawSine),
                            InOutApp.Movement.Position.y + local.Y,
                            InOutApp.Movement.Position.z - (local.X * yawSine) + (local.Z * yawCosine)};
+            // 绝对滑移量的是**实际最低的鞋底接触点**，不是鞋底中点：脚掌俯仰时中点会随
+            // 踝转动自己移动，只有趾/跟两点能回答“脚在地面上滑没滑”。两点的世界位置
+            // 与接地层同一套鞋底帧（SoleFrames），脚掌滚动时仍取真正贴地的一端。
+            const Anim::FootSoleFrame& soleFrame{kernel.SoleFrames[footIndex]};
+            if (soleFrame.Valid && (definition.Ankle >= 0) &&
+                (static_cast<std::size_t>(definition.Ankle) < pose.Global.size()))
+            {
+                const Anim::Vec3 ankle{pose.JointPosition(definition.Ankle)};
+                const Anim::Quat ankleRotation{pose.Global[static_cast<std::size_t>(definition.Ankle)].Rotation};
+                const auto worldOf = [&](const Anim::Vec3& InLocalPoint) noexcept -> Math::Vec3
+                {
+                    const Anim::Vec3 model{ankle + Anim::Rotate(ankleRotation, InLocalPoint)};
+                    return Math::Vec3{InOutApp.Movement.Position.x + (model.X * yawCosine) + (model.Z * yawSine),
+                                      InOutApp.Movement.Position.y + model.Y,
+                                      InOutApp.Movement.Position.z - (model.X * yawSine) + (model.Z * yawCosine)};
+                };
+                samples[footIndex].ContactToeWorld = worldOf(soleFrame.ToeLocal);
+                samples[footIndex].ContactHeelWorld = worldOf(soleFrame.HeelLocal);
+                samples[footIndex].HasContactPair = true;
+            }
             samples[footIndex].AnkleSpeed = glm::length(kernel.FootModelVelocity[footIndex]);
         }
 
@@ -2829,137 +2903,168 @@ namespace Cbl::Demo::AnimationLab
             kernel.PlaybackAlign += (1.0F - kernel.PlaybackAlign) * std::min(1.0F, InDeltaSeconds * 2.0F);
         }
 
-        float maxSlip{0.0F};
-        float sumSlip{0.0F};
-        float maxDrift{0.0F};
+        // 绝对滑移的权威口径：当前**实际最低**鞋底接触点到本次落脚锚点的水平距离。
+        // 速率只作诊断；门禁、探针与面板都读 distance，避免把一 tick 的 2 cm 修正
+        // 误判成 1.2 m/s 的滑移，也避免漏掉 1 mm/tick、持续一秒的 5 cm 慢拖。
+        const HostBackend::FootAnchorSlipConfig slipConfig{
+            std::max(0.0, static_cast<double>(kernel.Settings.SlipTeleportMeters)), kernel.Settings.SlipGraceTicks};
+        float maxSlipMeters{0.0F};
+        float sumSlipMeters{0.0F};
+        float maxPeakSlipMeters{0.0F};
+        float maxSlipSpeed{0.0F};
+        float maxSlipRatio{0.0F};
+        float sumSlipRatio{0.0F};
         std::uint32_t slipSamples{0U};
+        std::uint32_t gateEligible{0U};
+        std::uint32_t teleportCount{0U};
+        std::uint32_t rollCount{0U};
         for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
         {
             LabFootContact& foot{kernel.Feet[footIndex]};
-            // 脚锁打开时沿用锁的种植集合（A/B 用）；关闭时只量驱动脚。
-            bool planted{false};
-            Anim::Vec3 anchorWorld{};
-            if ((footIndex < InOutApp.MotionReport.FootCount) && kernel.Settings.FootLock)
+            const bool stanceNow{foot.Stance};
+
+            // 先选这一帧的**实际最低鞋底接触点**：脚掌俯仰时鞋底中点会随踝转动
+            // 自己移动，只有趾/跟两点能回答“脚在地面上滑没滑”。两点的世界位置与
+            // 接地层同一套鞋底帧。不能用内核支撑表的单点做锚：那个点会沿鞋底/支撑面
+            // 滚动，把脚掌滚动读成 10 cm 级滑移。
+            Math::Vec3 world{samples[footIndex].World};
+            std::uint32_t point{2U};
+            const std::uint32_t previousPoint{kernel.SlipContactPoint[footIndex]};
+            if (samples[footIndex].HasContactPair)
             {
-                const Anim::FootReport& reportFoot{InOutApp.MotionReport.Feet[footIndex]};
-                planted = (reportFoot.LockPhase == Anim::FootLockPhase::Planted) && ((reportFoot.Flags & 1U) != 0U);
-                if (planted)
+                const Math::Vec3& toe{samples[footIndex].ContactToeWorld};
+                const Math::Vec3& heel{samples[footIndex].ContactHeelWorld};
+                point = ((heel.y + 0.001F) < toe.y) ? 1U : 0U;
+                if ((previousPoint < 2U) && (previousPoint != point))
                 {
-                    anchorWorld = Anim::Vec3{InOutApp.Movement.Position.x + (reportFoot.Anchor.X * yawCosine) +
-                                                 (reportFoot.Anchor.Z * yawSine),
-                                             InOutApp.Movement.Position.y + reportFoot.Anchor.Y,
-                                             InOutApp.Movement.Position.z - (reportFoot.Anchor.X * yawSine) +
-                                                 (reportFoot.Anchor.Z * yawCosine)};
+                    const float previousY{(previousPoint == 0U) ? toe.y : heel.y};
+                    const float lowestY{(point == 0U) ? toe.y : heel.y};
+                    if (previousY <= (lowestY + 0.002F))
+                    {
+                        point = previousPoint;
+                    }
                 }
+                world = (point == 0U) ? toe : heel;
             }
+
+            // 脚锁 A/B 时沿用锁的种植集合；默认看内核+动画的步态支撑相。建锚还要等
+            // 显示鞋底点真正落到支撑面附近（12 mm）：支撑相可以从接触余量开始，而显示
+            // 姿态的脚可能还悬在前方 5 cm，把那一帧当锚点会把落地前的接近量记成滑移。
+            // 建锚后整段支撑相继续测量，不再要求每帧贴近地面。
+            const bool displayTouching{
+                foot.Supported &&
+                (glm::dot(world - Math::Vec3{foot.ContactWorld.X, foot.ContactWorld.Y, foot.ContactWorld.Z},
+                          Math::Vec3{foot.NormalWorld.X, foot.NormalWorld.Y, foot.NormalWorld.Z}) <=
+                 kernel.Settings.SlipAnchorContactMeters)};
+            const bool lockPlanted{((footIndex < InOutApp.MotionReport.FootCount) && kernel.Settings.FootLock) &&
+                                   (InOutApp.MotionReport.Feet[footIndex].LockPhase == Anim::FootLockPhase::Planted) &&
+                                   ((InOutApp.MotionReport.Feet[footIndex].Flags & 1U) != 0U)};
+            const bool planted{kernel.Settings.FootLock
+                                   ? lockPlanted
+                                   : (stanceNow && (kernel.SlipTrackers[footIndex].HasAnchor() || displayTouching))};
+            if (!planted)
+            {
+                (void)kernel.SlipTrackers[footIndex].Update(0.0, 0.0, false, deltaSeconds, slipConfig);
+                kernel.SlipContactPoint[footIndex] = 0xFFFFFFFFU;
+                foot.SlipSampleValid = false;
+                foot.SlipMeters = 0.0F;
+                foot.PeakSlipMeters = 0.0F;
+                foot.SlipPlantTicks = 0U;
+                foot.SlipGateEligible = false;
+                foot.SlipTeleported = false;
+                foot.SlipRollSwitch = false;
+                foot.SlipSpeedMps = 0.0F;
+                foot.SlipRatio = 0.0F;
+                foot.HasAnkleAnchor = false;
+                continue;
+            }
+
             const auto captureAnkleAnchor = [&]() noexcept
             {
+                const Anim::Quat yawRotation{Anim::FromAxisAngle(Anim::UpAxis, InOutApp.Movement.Yaw)};
                 const Anim::Vec3 ankleModel{kernel.AnkleModelPosition[footIndex].x,
                                             kernel.AnkleModelPosition[footIndex].y,
                                             kernel.AnkleModelPosition[footIndex].z};
-                const Anim::Quat yawRotation{Anim::FromAxisAngle(Anim::UpAxis, InOutApp.Movement.Yaw)};
                 const Anim::Vec3 ankleWorld{Anim::Rotate(yawRotation, ankleModel)};
                 foot.AnkleAnchorWorld = Anim::Vec3{
                     InOutApp.Movement.Position.x + ankleWorld.X, 0.0F, InOutApp.Movement.Position.z + ankleWorld.Z};
                 foot.HasAnkleAnchor = true;
             };
-            // 落地/离地的前两帧里，脚还在被惯性化与地面修正带到接触面，属于过渡而不是
-            // 滑步；跳过它们（与 LabMetrics 的 settledSupport 同一口径）。
-            const bool settled{foot.StanceTicks >= 4U};
-            const bool measured{planted || (!kernel.Settings.FootLock && foot.Stance && settled)};
-            if (!measured)
+            if (!foot.HasAnkleAnchor)
             {
-                foot.PlantedLast = false;
-                foot.HasAnchor = false;
-                foot.HasAnkleAnchor = false;
-                foot.PreviousDriftMeters = 0.0F;
-                foot.AnchorWorld = Anim::Vec3{};
-                continue;
-            }
-            const Math::Vec3 world{samples[footIndex].World};
-            if (!planted)
-            {
-                // 脚锁关闭：驱动脚进入支撑相的首帧建锚。
-                if (!foot.HasAnchor)
-                {
-                    foot.AnchorWorld = Anim::Vec3{world.x, world.y, world.z};
-                    foot.HasAnchor = true;
-                    captureAnkleAnchor();
-                    foot.PreviousDriftMeters = 0.0F;
-                    foot.PlantedLast = true;
-                    continue;
-                }
-                anchorWorld = foot.AnchorWorld;
-                const float fallbackDx{world.x - anchorWorld.X};
-                const float fallbackDz{world.z - anchorWorld.Z};
-                if (std::sqrt((fallbackDx * fallbackDx) + (fallbackDz * fallbackDz)) >
-                    kernel.Settings.SlipAnchorResetMeters)
-                {
-                    // 驱动脚换脚/跨级时锚点会差很远：重设，不计入滑步。
-                    foot.AnchorWorld = Anim::Vec3{world.x, world.y, world.z};
-                    foot.HasAnchor = true;
-                    captureAnkleAnchor();
-                    anchorWorld = foot.AnchorWorld;
-                    foot.PreviousDriftMeters = 0.0F;
-                    foot.PlantedLast = true;
-                    continue;
-                }
-            }
-            else
-            {
-                foot.HasAnchor = true;
-                foot.AnchorWorld = anchorWorld;
-                if (!foot.HasAnkleAnchor)
-                {
-                    captureAnkleAnchor();
-                }
+                captureAnkleAnchor();
             }
 
-            const float dx{world.x - anchorWorld.X};
-            const float dz{world.z - anchorWorld.Z};
-            const float drift{std::sqrt((dx * dx) + (dz * dz))};
-            if (!foot.PlantedLast)
+            if ((point < 2U) && (previousPoint < 2U) && (previousPoint != point))
             {
-                foot.PlantedLast = true;
-                foot.PreviousDriftMeters = drift;
-                foot.DriftMeters = drift;
+                // 趾/跟接触点切换是脚掌滚动，不是脚在地上的滑移：把锚点移到新点。
+                kernel.SlipTrackers[footIndex].Reanchor(world.x, world.z);
+                foot.SlipRollSwitch = true;
+                ++foot.SlipRollCount;
+            }
+            kernel.SlipContactPoint[footIndex] = (point < 2U) ? point : 0xFFFFFFFFU;
+
+            const HostBackend::FootAnchorSlipSample sample{
+                kernel.SlipTrackers[footIndex].Update(world.x, world.z, true, deltaSeconds, slipConfig)};
+            foot.SlipMeters = static_cast<float>(sample.SlipMeters);
+            foot.PeakSlipMeters = static_cast<float>(sample.PeakMeters);
+            foot.SlipPlantTicks = sample.PlantTicks;
+            foot.SlipGateEligible = sample.GateEligible;
+            foot.SlipTeleported = sample.Teleported;
+            foot.SlipTeleportCount = sample.TeleportCount;
+            foot.SlipSpeedMps = static_cast<float>(sample.RateMps);
+            foot.SlipRatio = (slipDenominator > 0.0F) ? (foot.SlipSpeedMps / slipDenominator) : 0.0F;
+            foot.SlipSampleValid = sample.Valid;
+            if (!sample.Valid)
+            {
                 continue;
             }
-            const float driftDelta{std::fabs(drift - foot.PreviousDriftMeters)};
-            foot.PreviousDriftMeters = drift;
-            foot.DriftMeters = drift;
-            foot.SlipSpeedMps = driftDelta / static_cast<float>(deltaSeconds);
-            foot.SlipRatio = foot.SlipSpeedMps / slipDenominator;
-            foot.SlipSampleValid = true;
-            // 身体级统计仍取驱动脚（脚锁 A/B 时取全部种植脚），避免副脚的锚点波动
-            // 改变原来的 Max/Mean/累计滑移；逐腿值已经写在 foot 上供面板显示。
-            if (planted || (footIndex == driveFoot))
+            maxSlipMeters = std::max(maxSlipMeters, foot.SlipMeters);
+            sumSlipMeters += foot.SlipMeters;
+            maxPeakSlipMeters = std::max(maxPeakSlipMeters, foot.PeakSlipMeters);
+            maxSlipSpeed = std::max(maxSlipSpeed, foot.SlipSpeedMps);
+            maxSlipRatio = std::max(maxSlipRatio, foot.SlipRatio);
+            sumSlipRatio += foot.SlipRatio;
+            if (sample.GateEligible)
             {
-                kernel.SlipDistanceMeters += static_cast<double>(driftDelta);
-                maxDrift = std::max(maxDrift, drift);
-                maxSlip = std::max(maxSlip, foot.SlipRatio);
-                sumSlip += foot.SlipRatio;
-                ++slipSamples;
+                ++gateEligible;
             }
+            if (footIndex == driveFoot)
+            {
+                // 累计口径只取驱动脚，保持 §13.6/调速器原来的统计范围。
+                kernel.SlipDistanceMeters += sample.RateMps * deltaSeconds;
+            }
+            ++slipSamples;
         }
-        kernel.MaxSlipRatio = maxSlip;
-        kernel.MeanSlipRatio = (slipSamples > 0U) ? (sumSlip / static_cast<float>(slipSamples)) : 0.0F;
-        // 调速器的门限取**全部支撑脚**的平均；滑移采样只量驱动脚，但左右腿的
-        // 门限覆盖都应参与判定。
+        kernel.MaxSlipMeters = maxSlipMeters;
+        kernel.MeanSlipMeters = (slipSamples > 0U) ? (sumSlipMeters / static_cast<float>(slipSamples)) : 0.0F;
+        kernel.MaxPeakSlipMeters = std::max(kernel.MaxPeakSlipMeters, maxPeakSlipMeters);
+        kernel.MaxSlipSpeedMps = maxSlipSpeed;
+        kernel.MaxSlipRatio = maxSlipRatio;
+        kernel.MeanSlipRatio = (slipSamples > 0U) ? (sumSlipRatio / static_cast<float>(slipSamples)) : 0.0F;
+        kernel.SlipSampleCount = slipSamples;
+        kernel.SlipGateEligibleCount = gateEligible;
+        for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
+        {
+            teleportCount += kernel.Feet[footIndex].SlipTeleportCount;
+            rollCount += kernel.Feet[footIndex].SlipRollCount;
+        }
+        kernel.SlipTeleportCount = teleportCount;
+        kernel.SlipRollCount = rollCount;
+        // 调速器的门限取**全部支撑脚**的平均；绝对滑移采样同样覆盖双脚。
         float sumStanceSlipLimit{0.0F};
         std::uint32_t stanceSlipLimitCount{0U};
         for (std::uint32_t footIndex{0U}; footIndex < kernel.FootCount; ++footIndex)
         {
             if (kernel.Feet[footIndex].Stance)
             {
-                sumStanceSlipLimit += kernel.Feet[footIndex].SlipSpeedLimitMps;
+                sumStanceSlipLimit += kernel.Feet[footIndex].SlipLimitMeters;
                 ++stanceSlipLimitCount;
             }
         }
-        kernel.SlipSpeedLimitEffectiveMps = (stanceSlipLimitCount > 0U)
-                                                ? (sumStanceSlipLimit / static_cast<float>(stanceSlipLimitCount))
-                                                : kernel.Settings.PerLegSlipSpeedLimitMps;
-        kernel.MaxDriftMeters = maxDrift;
+        kernel.SlipLimitEffectiveMeters = (stanceSlipLimitCount > 0U)
+                                              ? (sumStanceSlipLimit / static_cast<float>(stanceSlipLimitCount))
+                                              : std::max(0.0F, kernel.Settings.PerLegSlipLimitMeters);
 
         // 两段前摇的读数：t_contact（支撑确认）与 t_ramp = v_target / a_body。
         float contactLag{0.0F};
@@ -2980,10 +3085,12 @@ namespace Cbl::Demo::AnimationLab
                 ? std::min(5.0F, static_cast<float>(InOutApp.Movement.GaitTarget / kernel.PropulsionAccelMps2))
                 : 0.0F;
 
-        // 防滑调速器：**平均**滑移持续超门限（门限的 2 倍、0.12 s）才压速度。单帧换步、
-        // 落脚滚动和起步加速都会带来短促尖峰，用最大值触发会把正常速度误压到 0.55 倍。
+        // 防滑调速器：**平均绝对滑移**持续超门限（门限的 2 倍、0.12 s）才压速度。
+        // 单帧换步、落脚滚动和起步加速都会带来短促尖峰；绝对距离用最大值触发会把
+        // 正常落脚误压到 0.55 倍，因此仍取已过宽限期的支撑脚均值。
         const bool governorExcess{kernel.Settings.SlipGovernor && (kernel.StanceFootCount > 0U) &&
-                                  (kernel.MeanSlipRatio > (kernel.Settings.SlipRatioLimit * 2.0F))};
+                                  (kernel.SlipGateEligibleCount > 0U) &&
+                                  (kernel.MeanSlipMeters > (kernel.Settings.SlipGovernorLimitMeters * 2.0F))};
         if (governorExcess)
         {
             kernel.SlipExcessSeconds += InDeltaSeconds;

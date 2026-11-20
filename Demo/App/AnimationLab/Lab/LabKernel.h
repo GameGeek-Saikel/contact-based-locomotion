@@ -29,6 +29,7 @@
 
 #include <Cbl/Core/Coupling/FootSlip.h>
 #include <Cbl/Host/Backend/DemoHostCharacter.h>
+#include <Cbl/Host/Backend/FootAnchorSlip.h>
 #include <Cbl/Host/Geometry/ReferenceGeometry.h>
 
 #include <Demo/Kit/Math/Types.h>
@@ -83,18 +84,34 @@ namespace Cbl::Demo::AnimationLab
         double PatternFriction{1.0};
         /** 主动通道的功率预算系数：P = m · a · v。 */
         double PowerPerKilogram{24.0};
-        /** 全局调速器门限：平均滑移比超过它开始降低目标速度（实验项）。 */
-        float SlipRatioLimit{0.05F};
+        /** 全局调速器门限：平均**绝对**滑移超过它的两倍开始降低目标速度（实验项）。 */
+        float SlipGovernorLimitMeters{0.045F};
         /**
-         * @brief 逐腿滑移速度参考门限，单位 m/s。
+         * @brief 逐腿绝对滑移参考门限，单位 m。
          *
-         * 只用于面板着色与逐腿覆盖的默认起点；不是 §13.6 的累计距离门限。
+         * 当前接触点到本次落脚锚点的水平距离超过它后，按线性形状衰减该腿推进力；
+         * 落地后的前 \c SlipGraceTicks 帧只测量、不门控。速率（m/s）只作诊断，
+         * 不参与门禁：一 tick 内 2 cm 的位移在 60 Hz 是 1.2 m/s，但绝对滑移很小。
          */
-        float PerLegSlipSpeedLimitMps{0.30F};
+        float PerLegSlipLimitMeters{0.045F};
         /** 防滑调速器的回落速率（每秒恢复的比例）。 */
         float SlipGovernorRecoveryPerSecond{0.35F};
-        /** 单脚锚点漂移超过它视为换步/传送，重设锚点，不计入滑移。 */
-        float SlipAnchorResetMeters{0.18F};
+        /**
+         * @brief 单脚相邻 tick 位移超过它视为传送/换点，重锚并计数，单位 m；0 = 不识别。
+         *
+         * 只重锚这一跳，不把传送位移算成滑移；不再按累计距离重锚（0.18 m 的累计
+         * 重锚会藏掉真实的 18 cm 拖拽）。
+         */
+        float SlipTeleportMeters{0.30F};
+        /**
+         * @brief 建锚前显示鞋底点距支撑面的最大法向距离，单位 m。
+         *
+         * 支撑相可能从接触余量开始时脚还悬在前方；等显示鞋底落到这个窗口内再记录
+         * 锚点，跳过落地/耦合修正帧（实测差 5 cm 量级）。建锚后整段支撑相继续测量。
+         */
+        float SlipAnchorContactMeters{0.012F};
+        /** 落脚后的宽限 tick 数：距离照记，滑移门禁从下一帧起生效。 */
+        std::uint32_t SlipGraceTicks{2U};
         /** 无内核接触时，鞋底盒底到这个余量以内仍算踩实（悬空判定的容差），单位 m。 */
         float ContactToleranceMeters{0.025F};
         /**
@@ -179,23 +196,34 @@ namespace Cbl::Demo::AnimationLab
         std::uint16_t Material{0U};
         /** 该脚接触面的摩擦系数。 */
         float Friction{0.9F};
-        /** 本帧落脚的显示鞋底世界锚点。 */
-        bool HasAnchor{false};
-        Anim::Vec3 AnchorWorld{};
-        /** 踝/腿根锚点：脚锁约束用它，避免把鞋底材料点的 ω×r 当成身体速度。 */
+        /** 本帧踝/腿根锚点：脚锁约束用它，避免把鞋底材料点的 ω×r 当成身体速度。 */
         bool HasAnkleAnchor{false};
         Anim::Vec3 AnkleAnchorWorld{};
-        /** 显示鞋底相对锚点的水平漂移，单位 m。 */
-        float DriftMeters{0.0F};
-        /** 上一帧的锚点漂移，用来取**增量**滑移速度（累计漂移不是滑步）。 */
-        float PreviousDriftMeters{0.0F};
-        /** 上一帧是否处于脚锁种植态；换相帧不参与滑移统计。 */
-        bool PlantedLast{false};
-        /** 本帧漂移速度，单位 m/s。 */
+        /** 本次落脚点到当前**实际最低鞋底接触点**的绝对水平距离，单位 m。
+         *
+         * 绝对滑移的权威读数。门禁读它；@ref SlipSpeedMps 只是诊断。
+         */
+        float SlipMeters{0.0F};
+        /** 本次落脚至今的绝对滑移峰值，单位 m。 */
+        float PeakSlipMeters{0.0F};
+        /** 本 tick 该腿生效的绝对滑移门限，单位 m。 */
+        float SlipLimitMeters{0.045F};
+        /** 本次落脚已连续的支撑 tick 数。 */
+        std::uint32_t SlipPlantTicks{0U};
+        /** 本帧是否已过落地宽限、可参与推进力衰减。 */
+        bool SlipGateEligible{false};
+        /** 本帧是否因传送重锚；这一跳不计入滑移。 */
+        bool SlipTeleported{false};
+        /** 本帧是否因趾/跟滚动换点重锚；滚动不计入滑移。 */
+        bool SlipRollSwitch{false};
+        /** 该脚的累计传送重锚次数与滚动重锚次数。 */
+        std::uint32_t SlipTeleportCount{0U};
+        std::uint32_t SlipRollCount{0U};
+        /** 本帧绝对滑移的径向变化率，单位 m/s；**仅诊断**，不参与门禁。 */
         float SlipSpeedMps{0.0F};
-        /** 漂移速度 ÷ 身体水平速度；0 表示完全锁死。 */
+        /** 上述速率 ÷ 身体水平速度；**仅诊断**。 */
         float SlipRatio{0.0F};
-        /** 本 tick 是否真的算出了滑移样本（而非换步/建锚帧的占位 0）。 */
+        /** 本 tick 是否有有效滑移样本（支撑相内，含宽限帧）。 */
         bool SlipSampleValid{false};
         /** 本 tick 该腿请求的推进力（N），已含逐腿覆盖与前摇，尚未受摩擦锥封顶。 */
         float RequestedForceNewtons{0.0F};
@@ -203,8 +231,6 @@ namespace Cbl::Demo::AnimationLab
         float BodyForceNewtons{0.0F};
         /** 本 tick 该腿的蓄力系数 [0, 1]；逐腿前摇覆盖时用于诊断。 */
         float ForceCharge{1.0F};
-        /** 本 tick 该腿生效的滑移速度门限，单位 m/s。 */
-        float SlipSpeedLimitMps{0.30F};
     };
 
     /** 融合位移层的全部运行期状态；值语义，可整块快照。 */
@@ -346,17 +372,32 @@ namespace Cbl::Demo::AnimationLab
         bool SlopeFeedForwardOnly{false};
 
         // ===== 滑移与调速 =====
-        /** 本帧最大滑移比（支撑脚中）。 */
+        /** 本帧有效绝对滑移样本数。 */
+        std::uint32_t SlipSampleCount{0U};
+        /** 本帧支撑脚的最大绝对滑移，单位 m。 */
+        float MaxSlipMeters{0.0F};
+        /** 本帧支撑脚的平均绝对滑移，单位 m。 */
+        float MeanSlipMeters{0.0F};
+        /** 本次运行逐落脚峰值的最大值，单位 m；探针的绝对滑移门禁读它。 */
+        float MaxPeakSlipMeters{0.0F};
+        /** 本帧最大滑移速率与速率/身体速度比（m/s、无量纲）；**仅诊断**。 */
+        float MaxSlipSpeedMps{0.0F};
         float MaxSlipRatio{0.0F};
-        /** 本帧平均滑移比（支撑脚中）。 */
         float MeanSlipRatio{0.0F};
-        /** 本帧逐腿滑移速度门限平均，单位 m/s（面板用；全局调速器仍读 @c Settings.SlipRatioLimit）。 */
-        float SlipSpeedLimitEffectiveMps{0.30F};
+        /** 本帧逐腿绝对滑移门限平均，单位 m（面板用；全局调速器读 @c Settings.SlipGovernorLimitMeters）。 */
+        float SlipLimitEffectiveMeters{0.045F};
+        /** 本帧已过宽限、参与门禁的支撑脚数。 */
+        std::uint32_t SlipGateEligibleCount{0U};
+        /** 累计传送重锚与趾/跟滚动换点次数（诊断）。 */
+        std::uint32_t SlipTeleportCount{0U};
+        std::uint32_t SlipRollCount{0U};
+        /** 逐脚绝对滑移状态机；落脚锚点与峰值按脚独立维护。 */
+        std::array<HostBackend::FootAnchorSlip, Anim::MaxFeet> SlipTrackers{};
+        /** 上一帧选中的实际接触点编号：0 = 趾，1 = 跟，0xFFFFFFFF = 无效。 */
+        std::array<std::uint32_t, Anim::MaxFeet> SlipContactPoint{};
         /** 本帧生效的腿部制动系数（逐腿覆盖的载荷加权平均）。 */
         float BrakeCoefficientEffective{0.70F};
-        /** 本帧支撑脚的最大漂移，单位 m。 */
-        float MaxDriftMeters{0.0F};
-        /** 累计的种植脚漂移距离与身体水平位移，单位 m（规范 §13.6 的累计比值口）。 */
+        /** 累计的种植脚绝对滑移增量与身体水平位移，单位 m（规范 §13.6 的累计比值口）。 */
         double SlipDistanceMeters{0.0};
         double BodyDistanceMeters{0.0};
         /** 上一 tick 的身体位置，用于累计身体位移。 */
@@ -455,8 +496,10 @@ namespace Cbl::Demo::AnimationLab
     /**
      * @brief 动画求值之后更新逐脚接触与滑移读数。
      *
-     * 只在有最终姿态时有效：鞋底世界位置来自显示姿态，锚点按“接地首帧”记录；
-     * 漂移超过 \c LabKernelSettings::SlipAnchorResetMeters 时视为换步并重设锚点。
+     * 只在有最终姿态时有效：鞋底**实际最低接触点**的世界位置来自显示姿态；锚点按
+     * “支撑首帧”记录，距离从锚点累计。相邻 tick 位移超过
+     * \c LabKernelSettings::SlipTeleportMeters 时视为传送，只重锚并计数；脚掌
+     * 趾/跟滚动换点时同样重锚，不把滚动算成滑移。绝对距离是门禁口径，速率只作诊断。
      */
     void SampleLabKernelContacts(LabApp& InOutApp, float InDeltaSeconds) noexcept;
 

@@ -20,7 +20,7 @@ Use `-Preset debug` or `-Preset release` to select another preset. Build output 
 
 ## CTest target granularity
 
-The default build registers 64 CTest entries. The six GoogleTest binaries contain 602 cases in total. CTest registers one entry per test target; a GoogleTest target runs all its cases in one process, and assertions and failure messages stay in that process. This keeps the CTest list readable and makes each entry a stable gate.
+The default build registers 64 CTest entries. The six GoogleTest binaries contain 612 cases in total. CTest registers one entry per test target; a GoogleTest target runs all its cases in one process, and assertions and failure messages stay in that process. This keeps the CTest list readable and makes each entry a stable gate.
 
 To isolate a suite or case, pass `--gtest_filter` to the generated test executable under `Build/out/<preset>/Test/`. To register each case as its own CTest entry, set `CBL_GTEST_PER_CASE=ON` in the CMake cache before configuring. The default is one entry per target.
 
@@ -104,13 +104,13 @@ Fused probes run against the default Demo, where the kernel owns displacement. C
 
 | Probe | CTest entry | Gate |
 |---|---|---|
-| `--contact-probe --scene full` | `CBLDemoContactProbe` | Zero propulsion without support, material-dependent acceleration, code-vs-animation travel ratio, and stopping distance. Absolute anchor slip is a target metric, not yet gated here; see [Foot slip metric](../Architecture/SlipMetric.md). |
+| `--contact-probe --scene full` | `CBLDemoContactProbe` | Zero propulsion without support, material-dependent acceleration, per-plant absolute foot-slip budget, and stopping distance. See [Foot slip metric](../Architecture/SlipMetric.md). |
 | `--contact-probe --scene course` | `CBLDemoContactProbeCourse` | The same contact gates on stairs, slopes, and obstacles. |
 | `--fused-terrain-probe --scene course` | `CBLDemoFusedTerrainProbe` | Slope height following, stair ascent and descent, platform step, 50-degree blocking, and per-foot terrain gates. |
 | `--speed-slip-probe --scene flat` | `CBLDemoFusedSpeedSlipProbe` | Per-direction ankle drift budgets for Walk and Jog. |
 | `--sprint-probe` | `CBLDemoFusedSprintProbe` | Contact-gated sprint speed, Jog side speed, 1x playback, and turn while sprinting. |
 | `--continuous-probe` | `CBLDemoFusedContinuousProbe` | Continuous direction layer follows fast velocity turns without joint spikes. |
-| `--direction-probe --scene flat` | `CBLDemoFusedDirectionProbe` | Per-direction displacement, stance-foot drift, joint step and acceleration, transitions, and playback alignment. |
+| `--direction-probe --scene flat` | `CBLDemoFusedDirectionProbe` | Per-direction displacement, per-plant absolute slip peak, joint step and acceleration, transitions, and playback alignment. |
 | `--quick-stop-probe --scene flat` | `CBLDemoFusedQuickStopProbe` | Braking keeps the old direction until the character stops, then turns. |
 | `--direction-prediction-probe --scene flat` | `CBLDemoDirectionPredictionProbe` | WASD changes predict straight; camera turns predict a bounded arc. |
 | `--prediction-track-probe --scene flat` | `CBLDemoPredictionTrackProbe` | The predicted 0.2-1.2 s path matches the actual path after the camera stops. |

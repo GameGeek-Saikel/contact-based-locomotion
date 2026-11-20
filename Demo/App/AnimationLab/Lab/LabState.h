@@ -178,8 +178,8 @@ namespace Cbl::Demo::AnimationLab
         float DirectionDegrees{0.0F};
         /** 该腿的制动系数 μ_b；负值 = 使用内核全局值。 */
         float BrakeCoefficient{-1.0F};
-        /** 该腿的滑移速度门限，单位 m/s；负值 = 使用逐腿默认参考值。 */
-        float SlipSpeedLimitMps{-1.0F};
+        /** 该腿的绝对滑移门限，单位 m；负值 = 使用内核全局值。 */
+        float SlipLimitMeters{-1.0F};
     };
 
     /**

@@ -629,18 +629,20 @@ namespace Cbl::Demo::AnimationLab
                 if (kernel.Ready && (foot < kernel.FootCount))
                 {
                     const LabFootContact& contact{kernel.Feet[foot]};
-                    display.LimitMps = contact.SlipSpeedLimitMps;
+                    display.LimitMeters = contact.SlipLimitMeters;
                     // 只在有锚点、且已经进入稳定支撑相时刷新；摆动/换步期间保留
                     // 上一次有效值，面板不会在跑步时闪成 0 或“--”。
                     if (contact.Stance && contact.SlipSampleValid)
                     {
+                        display.SlipMeters = contact.SlipMeters;
+                        display.PeakMeters = contact.PeakSlipMeters;
                         display.SpeedMps = contact.SlipSpeedMps;
                         display.Valid = true;
                     }
                 }
                 else
                 {
-                    display.LimitMps = LabKernelSettings{}.PerLegSlipSpeedLimitMps;
+                    display.LimitMeters = LabKernelSettings{}.PerLegSlipLimitMeters;
                 }
             }
         }
@@ -1189,17 +1191,17 @@ namespace Cbl::Demo::AnimationLab
                 char readout[192]{};
                 std::snprintf(readout,
                               sizeof(readout),
-                              "%s %.0f/%.0f N  %s %.2f m/s / %s %.2f m/s",
+                              "%s %.0f/%.0f N  %s %.1f mm / %s %.1f mm",
                               Tr(InOutState, "请求/推进", "req/prop"),
                               (contact != nullptr) ? contact->RequestedForceNewtons : 0.0F,
                               (contact != nullptr) ? contact->BodyForceNewtons : 0.0F,
-                              Tr(InOutState, "滑速", "slip"),
-                              static_cast<double>(slip.SpeedMps),
+                              Tr(InOutState, "滑移", "slip"),
+                              static_cast<double>(slip.SlipMeters) * 1000.0,
                               Tr(InOutState, "门限", "limit"),
-                              static_cast<double>(slip.LimitMps));
+                              static_cast<double>(slip.LimitMeters) * 1000.0);
                 if (slip.Valid)
                 {
-                    const bool ok{slip.SpeedMps <= slip.LimitMps};
+                    const bool ok{slip.SlipMeters <= slip.LimitMeters};
                     ImGui::TextColored(ok ? GreenText : RedText, "%s", readout);
                 }
                 else
@@ -1311,34 +1313,36 @@ namespace Cbl::Demo::AnimationLab
                                        "channel."));
             }
 
-            bool slipAuto{InOutLeg.SlipSpeedLimitMps < 0.0F};
+            bool slipAuto{InOutLeg.SlipLimitMeters < 0.0F};
             if (ImGui::Checkbox(Tr(InOutState, "自动滑移门限", "automatic slip limit"), &slipAuto))
             {
-                InOutLeg.SlipSpeedLimitMps =
-                    slipAuto ? -1.0F
-                             : (InOutApp.Kernel.Ready ? InOutApp.Kernel.Settings.PerLegSlipSpeedLimitMps
-                                                      : LabKernelSettings{}.PerLegSlipSpeedLimitMps);
+                InOutLeg.SlipLimitMeters = slipAuto
+                                               ? -1.0F
+                                               : (InOutApp.Kernel.Ready ? InOutApp.Kernel.Settings.PerLegSlipLimitMeters
+                                                                        : LabKernelSettings{}.PerLegSlipLimitMeters);
             }
             if (slipAuto)
             {
-                const float referenceSlip{InOutApp.Kernel.Ready ? InOutApp.Kernel.Settings.PerLegSlipSpeedLimitMps
-                                                                : LabKernelSettings{}.PerLegSlipSpeedLimitMps};
-                AutoValueText(Tr(InOutState, "自动 %.2f m/s（逐腿参考）", "auto %.2f m/s (per-leg reference)"),
-                              static_cast<double>(referenceSlip));
+                const float referenceSlip{InOutApp.Kernel.Ready ? InOutApp.Kernel.Settings.PerLegSlipLimitMeters
+                                                                : LabKernelSettings{}.PerLegSlipLimitMeters};
+                AutoValueText(Tr(InOutState, "自动 %.1f mm（逐腿参考）", "auto %.1f mm (per-leg reference)"),
+                              static_cast<double>(referenceSlip) * 1000.0);
             }
             else
             {
-                (void)LabeledSlider(Tr(InOutState, "滑移门限（m/s）", "slip limit (m/s)"),
+                (void)LabeledSlider(Tr(InOutState, "滑移门限（m）", "slip limit (m)"),
                                     "leg-slip",
-                                    &InOutLeg.SlipSpeedLimitMps,
-                                    0.01F,
-                                    3.0F,
-                                    "%.2f m/s",
+                                    &InOutLeg.SlipLimitMeters,
+                                    0.005F,
+                                    0.30F,
+                                    "%.3f m",
                                     Tr(InOutState,
-                                       "该腿滑速门限；超过后只衰减这条腿的推进力，不影响另一条腿。"
-                                       "绿色=在门限内，红色=超限。",
-                                       "This leg's slip-speed limit; exceeding it derates only this leg's drive. "
-                                       "Green = within, red = over."));
+                                       "该腿的**绝对**滑移门限：当前接触点到本次落脚点的水平距离超过它后，"
+                                       "只衰减这条腿的推进力，不影响另一条腿。绿色=在门限内，红色=超限。"
+                                       "速率只在读数里作诊断，不参与门禁。",
+                                       "This leg's absolute slip limit: horizontal distance from the current "
+                                       "contact point to the plant anchor. Exceeding it derates only this leg's "
+                                       "drive. Green = within, red = over. Rate is diagnostic only."));
             }
             if ((contact != nullptr) && ImGui::CollapsingHeader(Tr(InOutState, "本腿实时读数", "live leg readout")))
             {
@@ -1350,12 +1354,16 @@ namespace Cbl::Demo::AnimationLab
                         contact->RequestedForceNewtons,
                         contact->BodyForceNewtons);
                     const LabFootSlipDisplay& slip{InOutState.FootSlip[InFoot]};
-                    Row(Tr(InOutState, "载荷 / 蓄力 / 滑速", "load / charge / slip speed"),
-                        "%.0f %% / %.2f / %.2f m/s",
+                    Row(Tr(InOutState, "载荷 / 蓄力 / 绝对滑移", "load / charge / absolute slip"),
+                        "%.0f %% / %.2f / %.1f mm",
                         loadShare * 100.0F,
                         contact->ForceCharge,
+                        static_cast<double>(slip.SlipMeters) * 1000.0);
+                    Row(Tr(InOutState, "滑移峰值 / 门限 / 速率", "slip peak / limit / rate"),
+                        "%.1f / %.1f mm / %.2f m/s",
+                        static_cast<double>(slip.PeakMeters) * 1000.0,
+                        static_cast<double>(slip.LimitMeters) * 1000.0,
                         static_cast<double>(slip.SpeedMps));
-                    Row(Tr(InOutState, "滑速门限", "slip speed limit"), "%.2f m/s", static_cast<double>(slip.LimitMps));
                     EndRows();
                 }
             }
@@ -1559,20 +1567,20 @@ namespace Cbl::Demo::AnimationLab
                 {
                     ImGui::Text("%c %.0fN", InTag, InForceNewtons);
                     ImGui::SameLine(0.0F, 5.0F);
-                    const bool ok{InDisplay.SpeedMps <= InDisplay.LimitMps};
+                    const bool ok{InDisplay.SlipMeters <= InDisplay.LimitMeters};
                     if (InDisplay.Valid)
                     {
                         ImGui::TextColored(ok ? GreenText : RedText,
-                                           "%s %.2f/%.2f m/s",
-                                           Tr(InOutState, "滑速", "slip"),
-                                           static_cast<double>(InDisplay.SpeedMps),
-                                           static_cast<double>(InDisplay.LimitMps));
+                                           "%s %.1f/%.1f mm",
+                                           Tr(InOutState, "滑移", "slip"),
+                                           static_cast<double>(InDisplay.SlipMeters) * 1000.0,
+                                           static_cast<double>(InDisplay.LimitMeters) * 1000.0);
                         return;
                     }
-                    ImGui::Text("%s %.2f/%.2f m/s",
-                                Tr(InOutState, "滑速", "slip"),
-                                static_cast<double>(InDisplay.SpeedMps),
-                                static_cast<double>(InDisplay.LimitMps));
+                    ImGui::Text("%s %.1f/%.1f mm",
+                                Tr(InOutState, "滑移", "slip"),
+                                static_cast<double>(InDisplay.SlipMeters) * 1000.0,
+                                static_cast<double>(InDisplay.LimitMeters) * 1000.0);
                 };
                 summaryLeg('L', InOutApp.Kernel.Feet[0U].RequestedForceNewtons, InOutState.FootSlip[0U]);
                 ImGui::SameLine(0.0F, 12.0F);
@@ -1817,20 +1825,21 @@ namespace Cbl::Demo::AnimationLab
         void DrawFootTable(const LabDebugUiState& InState, const LabKernelState& InKernel)
         {
             if (!ImGui::BeginTable("##foot-table",
-                                   8,
+                                   9,
                                    ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp |
                                        ImGuiTableFlags_NoPadOuterX))
             {
                 return;
             }
             ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_WidthStretch, 0.06F);
-            ImGui::TableSetupColumn(Tr(InState, "相位", "phase"), ImGuiTableColumnFlags_WidthStretch, 0.16F);
-            ImGui::TableSetupColumn(Tr(InState, "载荷", "load"), ImGuiTableColumnFlags_WidthStretch, 0.14F);
-            ImGui::TableSetupColumn("mu", ImGuiTableColumnFlags_WidthStretch, 0.09F);
-            ImGui::TableSetupColumn(Tr(InState, "漂移", "drift"), ImGuiTableColumnFlags_WidthStretch, 0.14F);
-            ImGui::TableSetupColumn(Tr(InState, "滑速 m/s", "slip m/s"), ImGuiTableColumnFlags_WidthStretch, 0.14F);
-            ImGui::TableSetupColumn(Tr(InState, "门限 m/s", "limit m/s"), ImGuiTableColumnFlags_WidthStretch, 0.12F);
-            ImGui::TableSetupColumn(Tr(InState, "F_body", "F_body"), ImGuiTableColumnFlags_WidthStretch, 0.12F);
+            ImGui::TableSetupColumn(Tr(InState, "相位", "phase"), ImGuiTableColumnFlags_WidthStretch, 0.14F);
+            ImGui::TableSetupColumn(Tr(InState, "载荷", "load"), ImGuiTableColumnFlags_WidthStretch, 0.11F);
+            ImGui::TableSetupColumn("mu", ImGuiTableColumnFlags_WidthStretch, 0.08F);
+            ImGui::TableSetupColumn(Tr(InState, "滑移 mm", "slip mm"), ImGuiTableColumnFlags_WidthStretch, 0.13F);
+            ImGui::TableSetupColumn(Tr(InState, "峰值 mm", "peak mm"), ImGuiTableColumnFlags_WidthStretch, 0.11F);
+            ImGui::TableSetupColumn(Tr(InState, "速率 m/s", "rate m/s"), ImGuiTableColumnFlags_WidthStretch, 0.11F);
+            ImGui::TableSetupColumn(Tr(InState, "门限 mm", "limit mm"), ImGuiTableColumnFlags_WidthStretch, 0.11F);
+            ImGui::TableSetupColumn(Tr(InState, "F_body", "F_body"), ImGuiTableColumnFlags_WidthStretch, 0.10F);
             ImGui::TableHeadersRow();
             for (std::uint32_t foot{0U}; (foot < InKernel.FootCount) && (foot < Anim::MaxFeet); ++foot)
             {
@@ -1850,22 +1859,24 @@ namespace Cbl::Demo::AnimationLab
                 ImGui::TableSetColumnIndex(3);
                 MonoText("%.3f", static_cast<double>(contact.Friction));
                 ImGui::TableSetColumnIndex(4);
-                MonoText("%.1f mm", static_cast<double>(contact.DriftMeters) * 1000.0);
-                ImGui::TableSetColumnIndex(5);
                 if (slip.Valid)
                 {
-                    const bool ok{slip.SpeedMps <= slip.LimitMps};
+                    const bool ok{slip.SlipMeters <= slip.LimitMeters};
                     ImGui::PushStyleColor(ImGuiCol_Text, ok ? GreenText : RedText);
-                    MonoText("%.2f", static_cast<double>(slip.SpeedMps));
+                    MonoText("%.1f", static_cast<double>(slip.SlipMeters) * 1000.0);
                     ImGui::PopStyleColor();
                 }
                 else
                 {
-                    MonoText("%.2f", static_cast<double>(slip.SpeedMps));
+                    MonoText("%.1f", static_cast<double>(slip.SlipMeters) * 1000.0);
                 }
+                ImGui::TableSetColumnIndex(5);
+                MonoText("%.1f", static_cast<double>(slip.PeakMeters) * 1000.0);
                 ImGui::TableSetColumnIndex(6);
-                MonoText("%.2f", static_cast<double>(slip.LimitMps));
+                MonoText("%.2f", static_cast<double>(slip.SpeedMps));
                 ImGui::TableSetColumnIndex(7);
+                MonoText("%.1f", static_cast<double>(slip.LimitMeters) * 1000.0);
+                ImGui::TableSetColumnIndex(8);
                 MonoText("%.3f", static_cast<double>(contact.BodyForceNewtons));
             }
             ImGui::EndTable();
@@ -1927,29 +1938,31 @@ namespace Cbl::Demo::AnimationLab
                         ImGui::TableSetColumnIndex(0);
                         LabelText(InLabel);
                         ImGui::TableSetColumnIndex(1);
-                        const bool ok{InDisplay.SpeedMps <= InDisplay.LimitMps};
+                        const bool ok{InDisplay.SlipMeters <= InDisplay.LimitMeters};
                         if (InDisplay.Valid)
                         {
                             ImGui::PushStyleColor(ImGuiCol_Text, ok ? GreenText : RedText);
                         }
-                        ImGui::Text("%.2f m/s  /  %s %.2f m/s",
-                                    static_cast<double>(InDisplay.SpeedMps),
+                        ImGui::Text("%.1f mm  /  %s %.1f mm  (%.2f m/s)",
+                                    static_cast<double>(InDisplay.SlipMeters) * 1000.0,
                                     Tr(InOutState, "门限", "limit"),
-                                    static_cast<double>(InDisplay.LimitMps));
+                                    static_cast<double>(InDisplay.LimitMeters) * 1000.0,
+                                    static_cast<double>(InDisplay.SpeedMps));
                         if (InDisplay.Valid)
                         {
                             ImGui::PopStyleColor();
                         }
                     };
-                    legRow(Tr(InOutState, "左腿 滑速 / 门限", "left slip / limit"), InOutState.FootSlip[0U]);
-                    legRow(Tr(InOutState, "右腿 滑速 / 门限", "right slip / limit"), InOutState.FootSlip[1U]);
+                    legRow(Tr(InOutState, "左腿 滑移 / 门限", "left slip / limit"), InOutState.FootSlip[0U]);
+                    legRow(Tr(InOutState, "右腿 滑移 / 门限", "right slip / limit"), InOutState.FootSlip[1U]);
                     EndRows();
                 }
                 MutedWrapped(Tr(InOutState,
-                                "滑速 = 支撑脚世界滑速，单位 m/s；门限 0.30 m/s 表示滑速不得超过 0.30 m/s。"
-                                "绿色 = 该腿在门限内，红色 = 该腿超过门限。",
-                                "Slip speed = stance-foot world slip in m/s; a 0.30 m/s limit means slip speed "
-                                "must stay below 0.30 m/s. Green = this leg is within its own limit; red = over."));
+                                "滑移 = 当前实际接触点到本次落脚锚点的水平绝对距离，单位 mm；门限默认 45 mm。"
+                                "括号里的速率只作诊断。绿色 = 该腿在门限内，红色 = 该腿超过门限。",
+                                "Slip = horizontal distance from the current contact point to the plant anchor "
+                                "in mm; the default limit is 45 mm. The rate in parentheses is diagnostic only. "
+                                "Green = this leg is within its own limit; red = over."));
             }
             SectionHeader(Tr(InOutState, "位移状态", "displacement state"));
             if (!kernel.Ready)
@@ -2066,26 +2079,34 @@ namespace Cbl::Demo::AnimationLab
                         kernel.CodeDistanceMeters,
                         kernel.AnimationDistanceMeters);
                     Row(Tr(InOutState, "越界窗口", "alarm windows"), "%u", kernel.SlipAlarmWindows);
-                    Row(Tr(InOutState, "驱动脚世界滑速", "drive foot world slip"),
+                    Row(Tr(InOutState, "最大 / 平均绝对滑移", "max / mean absolute slip"),
+                        "%.1f / %.1f mm",
+                        static_cast<double>(kernel.MaxSlipMeters) * 1000.0,
+                        static_cast<double>(kernel.MeanSlipMeters) * 1000.0);
+                    Row(Tr(InOutState, "本次运行最大落脚滑移峰值", "max plant slip peak"),
+                        "%.1f mm",
+                        static_cast<double>(kernel.MaxPeakSlipMeters) * 1000.0);
+                    Row(Tr(InOutState, "驱动脚世界滑速（诊断）", "drive foot world slip (diagnostic)"),
                         "%.3f m/s",
                         static_cast<double>(kernel.FootWorldSlipMps));
-                    Row(Tr(InOutState, "滑速 / 身体速度", "slip / body speed"),
+                    Row(Tr(InOutState, "滑速 / 身体速度（诊断）", "slip speed / body speed (diagnostic)"),
                         "%.3f",
                         static_cast<double>(kernel.FootSlipRatio));
-                    Row(Tr(InOutState, "最大 / 平均滑移比", "max / mean slip ratio"),
+                    Row(Tr(InOutState, "最大 / 平均滑移速率比（诊断）", "max / mean slip-rate ratio (diagnostic)"),
                         "%.3f / %.3f",
                         static_cast<double>(kernel.MaxSlipRatio),
                         static_cast<double>(kernel.MeanSlipRatio));
-                    Row(Tr(InOutState, "最大漂移", "max drift"),
-                        "%.1f mm",
-                        static_cast<double>(kernel.MaxDriftMeters) * 1000.0);
+                    Row(Tr(InOutState, "传送 / 滚动换点（次数）", "teleports / roll switches"),
+                        "%u / %u",
+                        kernel.SlipTeleportCount,
+                        kernel.SlipRollCount);
                     Row(Tr(InOutState, "速度缩放 / 播放对齐", "speed scale / playback align"),
                         "%.3f / %.3f",
                         static_cast<double>(kernel.SpeedScale),
                         static_cast<double>(kernel.PlaybackAlign));
-                    Row(Tr(InOutState, "逐腿滑速门限平均 / μ_b", "mean per-leg limit / μ_b"),
-                        "%.2f m/s / %.2f",
-                        static_cast<double>(kernel.SlipSpeedLimitEffectiveMps),
+                    Row(Tr(InOutState, "逐腿滑移门限平均 / μ_b", "mean per-leg limit / μ_b"),
+                        "%.1f mm / %.2f",
+                        static_cast<double>(kernel.SlipLimitEffectiveMeters) * 1000.0,
                         static_cast<double>(kernel.BrakeCoefficientEffective));
                     EndRows();
                 }
@@ -2160,34 +2181,43 @@ namespace Cbl::Demo::AnimationLab
                     ImGui::SameLine(0.0F, 8.0F);
                     if (!display.Valid)
                     {
-                        ImGui::TextDisabled("%c %.2f m/s", InTag, static_cast<double>(display.SpeedMps));
+                        ImGui::TextDisabled("%c %.1f mm", InTag, static_cast<double>(display.SlipMeters) * 1000.0);
                         return;
                     }
-                    const bool ok{display.SpeedMps <= display.LimitMps};
-                    ImGui::TextColored(
-                        ok ? GreenText : RedText, "%c %.2f m/s", InTag, static_cast<double>(display.SpeedMps));
+                    const bool ok{display.SlipMeters <= display.LimitMeters};
+                    ImGui::TextColored(ok ? GreenText : RedText,
+                                       "%c %.1f mm",
+                                       InTag,
+                                       static_cast<double>(display.SlipMeters) * 1000.0);
                 };
                 ImGui::SameLine(0.0F, 12.0F);
-                MutedLabel(Tr(InOutState, "滑速", "slip"));
+                MutedLabel(Tr(InOutState, "滑移", "slip"));
                 drawHeaderLeg('L', 0U);
                 drawHeaderLeg('R', 1U);
                 if (ImGui::IsItemHovered())
                 {
                     ImGui::BeginTooltip();
                     ImGui::TextUnformatted(Tr(InOutState,
-                                              "滑速 = 支撑脚世界滑速，单位 m/s；"
+                                              "滑移 = 当前实际接触点到本次落脚锚点的水平距离，单位 mm；"
                                               "L/R 各自与门限比较，绿色达标、红色超限。",
-                                              "Slip speed = stance-foot world slip in m/s; "
-                                              "L/R are compared with their own limits, green = within."));
+                                              "Slip = horizontal distance from the current contact point to the "
+                                              "plant anchor in mm; L/R are compared with their own limits, "
+                                              "green = within."));
                     ImGui::Separator();
                     const LabFootSlipDisplay& left{InOutState.FootSlip[0U]};
                     const LabFootSlipDisplay& right{InOutState.FootSlip[1U]};
-                    ImGui::Text(Tr(InOutState, "左：%.2f m/s / 门限 %.2f m/s", "left: %.2f m/s / limit %.2f m/s"),
-                                static_cast<double>(left.SpeedMps),
-                                static_cast<double>(left.LimitMps));
-                    ImGui::Text(Tr(InOutState, "右：%.2f m/s / 门限 %.2f m/s", "right: %.2f m/s / limit %.2f m/s"),
-                                static_cast<double>(right.SpeedMps),
-                                static_cast<double>(right.LimitMps));
+                    ImGui::Text(Tr(InOutState,
+                                   "左：%.1f mm / 门限 %.1f mm（峰值 %.1f mm）",
+                                   "left: %.1f mm / limit %.1f mm (peak %.1f mm)"),
+                                static_cast<double>(left.SlipMeters) * 1000.0,
+                                static_cast<double>(left.LimitMeters) * 1000.0,
+                                static_cast<double>(left.PeakMeters) * 1000.0);
+                    ImGui::Text(Tr(InOutState,
+                                   "右：%.1f mm / 门限 %.1f mm（峰值 %.1f mm）",
+                                   "right: %.1f mm / limit %.1f mm (peak %.1f mm)"),
+                                static_cast<double>(right.SlipMeters) * 1000.0,
+                                static_cast<double>(right.LimitMeters) * 1000.0,
+                                static_cast<double>(right.PeakMeters) * 1000.0);
                     ImGui::Text(Tr(InOutState, "身体级 §13.6 累计比 %.4f", "body-level §13.6 cumulative %.4f"),
                                 InApp.Kernel.DistanceSlipRatio);
                     ImGui::EndTooltip();

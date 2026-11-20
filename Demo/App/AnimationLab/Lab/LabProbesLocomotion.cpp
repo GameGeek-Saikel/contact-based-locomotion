@@ -1322,30 +1322,30 @@ namespace Cbl::Demo::AnimationLab
             }
             if (trackRunSlip && (sprint.Phase == LabSprintPhase::Loop) && (speed > 2.0F))
             {
-                // 支撑脚世界滑移取锚点漂移的增量速度；FootWorldSlipMps 是鞋底
-                // 瞬时速度，包含 toe-off 滚动，不能当整段滑步误差。
-                float anchorSlip{0.0F};
+                // 支撑脚滑移取**绝对距离**：当前实际接触点到本次落脚锚点的水平距离。
+                // FootWorldSlipMps 是鞋底瞬时速度，包含 toe-off 滚动，只作诊断。
+                float absoluteSlip{0.0F};
                 for (const LabFootContact& foot : InOutApp.Kernel.Feet)
                 {
-                    if (foot.Stance && (foot.StanceTicks >= 4U) && foot.HasAnchor)
+                    if (foot.Stance && foot.SlipSampleValid)
                     {
-                        anchorSlip = std::max(anchorSlip, std::fabs(foot.SlipSpeedMps));
+                        absoluteSlip = std::max(absoluteSlip, foot.SlipMeters);
                     }
                 }
-                runSlips.push_back(anchorSlip);
+                runSlips.push_back(absoluteSlip);
             }
             if (trackSideSlip && (sprint.Phase == LabSprintPhase::Loop) && (speed > 0.5F))
             {
                 for (std::uint32_t foot{0U}; foot < InOutApp.Kernel.FootCount; ++foot)
                 {
-                    if (InOutApp.Kernel.Feet[foot].Stance)
+                    // 只统计已过落地宽限的支撑帧：落脚/离地那两帧的脚位修正不是滑移。
+                    if (InOutApp.Kernel.Feet[foot].Stance && InOutApp.Kernel.Feet[foot].SlipGateEligible)
                     {
                         // 向左移动的主发力脚是**左脚**（同侧）。
                         const bool dominant{
                             (foot < InOutApp.MotionAssets.Skeleton.Feet.size()) &&
                             (InOutApp.MotionAssets.Skeleton.Feet[foot].Name.find("left") != std::string::npos)};
-                        (dominant ? leftDominantSlip : leftTrailSlip)
-                            .push_back(std::fabs(InOutApp.Kernel.Feet[foot].SlipSpeedMps));
+                        (dominant ? leftDominantSlip : leftTrailSlip).push_back(InOutApp.Kernel.Feet[foot].SlipMeters);
                     }
                 }
             }
@@ -1732,15 +1732,13 @@ namespace Cbl::Demo::AnimationLab
         };
         const auto dominantSlip{sideSlipStats(leftDominantSlip)};
         const auto trailSlip{sideSlipStats(leftTrailSlip)};
-        // 主发力脚（左移左腿、右移右腿）的滑移门禁。5.5 m/s 前跑急转 90° 到侧移时，切换瞬间的
-        // 峰值与进入速度成正比。90° 切向变向现在保留 Jog 姿态（不再临时播 Walk 制动步态），
-        // 进入侧移时的速度更高，峰值相应放宽到 0.40·速度（旧值 0.20·速度 是按 Walk 制动
-        // 后的低速入口标的）。
-        // 切向急停保持段现在让步幅权威让位给制动（请求 0），侧移入口会多滑一点：
-        // 这是“腿停止发力、身体靠接触刹住”的代价，峰值与均值相应放宽。
-        const float sideSlipPeak{std::max(0.90F, sprintSpeed * 0.50F)};
-        const bool sideOk{!IsLabKernelActive(InOutApp) || (!leftDominantSlip.empty() && (dominantSlip.first < 0.65F) &&
-                                                           (dominantSlip.second < sideSlipPeak))};
+        // 主发力脚（左移左腿、右移右腿）的**绝对**滑移门禁：当前接触点到本次落脚
+        // 锚点的水平距离。冲刺转向的落脚本身带速度，门限随速度缩放；速率只作诊断。
+        const float sideSlipMean{std::max(0.06F, sprintSpeed * 0.02F)};
+        const float sideSlipPeak{std::max(0.12F, sprintSpeed * 0.04F)};
+        const bool sideOk{
+            !IsLabKernelActive(InOutApp) ||
+            (!leftDominantSlip.empty() && (dominantSlip.first < sideSlipMean) && (dominantSlip.second < sideSlipPeak))};
         std::printf("SPRINT_ACCEL walkTo5=%d ticks slip=%.2f\n",
                     static_cast<std::int32_t>(accelReach),
                     static_cast<double>(accelSlipMax));
@@ -1788,7 +1786,7 @@ namespace Cbl::Demo::AnimationLab
                     static_cast<double>(minimumRunPlayback),
                     static_cast<double>(maximumRunPlayback),
                     playbackOk ? 1U : 0U);
-        std::printf("SPRINT_SIDE dominant=%.2f/%.2f trail=%.2f/%.2f n=%zu/%zu ok=%u\n",
+        std::printf("SPRINT_SIDE dominantM=%.3f/%.3f trailM=%.3f/%.3f n=%zu/%zu ok=%u\n",
                     static_cast<double>(dominantSlip.first),
                     static_cast<double>(dominantSlip.second),
                     static_cast<double>(trailSlip.first),
@@ -1798,7 +1796,7 @@ namespace Cbl::Demo::AnimationLab
                     sideOk ? 1U : 0U);
         // 1× 播放会保留 authored 支撑脚行程与身体速度的差；这里只做诊断，
         // 不再用滑移门禁反向逼播放率随速度变化。
-        std::printf("SPRINT_SLIP ratio=%.3f alarms=%u mean=%.2f median=%.2f p95=%.2f max=%.2f n=%zu\n",
+        std::printf("SPRINT_SLIP ratio=%.3f alarms=%u absMeanM=%.3f medianM=%.3f p95M=%.3f maxM=%.3f n=%zu\n",
                     static_cast<double>(runSlipRatio),
                     runSlipAlarms,
                     static_cast<double>(meanRunSlip),

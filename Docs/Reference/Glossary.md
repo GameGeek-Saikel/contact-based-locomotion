@@ -32,7 +32,7 @@ Terms and abbreviations used in this repository.
 | Inertialization | Transition that decays a pose offset and velocity difference |
 | One-tick latch | Current schedule where the kernel reads the previous tick's `MotionReport` |
 | Prediction / correction | Target schedule: predict the current report, then correct with the actual report |
-| Absolute anchor slip | Distance between the current foot contact point and the contact point captured when support began; a distance, not a speed. The target health metric; the current demo force cut still uses the drift rate (see [Slip metric](../Architecture/SlipMetric.md)) |
+| Absolute anchor slip | Distance between the current foot contact point and the contact point captured when support began; a distance, not a speed. Implemented in the demo per-leg force cut and dedicated slip probes; display grounding is a separate speed gate (see [Slip metric](../Architecture/SlipMetric.md)) |
 | Slip ratio | Support-foot displacement or slip speed divided by body displacement or speed; a diagnostic, not the absolute slip |
 | MotionQuery | Downward Coupling query: body state, trajectory, supports, environment |
 | MotionReport | Upward Coupling report: foot phases, anchors, root delta, quality flags |

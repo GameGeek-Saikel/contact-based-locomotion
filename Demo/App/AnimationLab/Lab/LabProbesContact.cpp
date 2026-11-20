@@ -61,8 +61,12 @@ namespace Cbl::Demo::AnimationLab
             std::uint32_t TicksToCruise{0U};
             /** 本次运行结束时的水平速度，单位 m/s。 */
             float FinalSpeedMps{0.0F};
-            /** 驱动脚锚点漂移的峰值，单位 m（抓“整只脚被拖走”的硬伤）。 */
-            float MaxDriftMeters{0.0F};
+            /** 本次运行最大绝对滑移与最大落脚峰值，单位 m；绝对滑移门禁读它们。 */
+            float MaxAbsoluteSlipMeters{0.0F};
+            float MaxPlantSlipPeakMeters{0.0F};
+            /** 有效绝对滑移样本数与已过落地宽限的样本数。 */
+            std::uint32_t SlipSampleTicks{0U};
+            std::uint32_t SlipGateEligibleTicks{0U};
             /** §13.6 的脚滑比（代码累计位移 / 动画距离累计推进），最后一个闭合窗口。 */
             float DistanceSlipRatio{1.0F};
             std::uint32_t SlipAlarmWindows{0U};
@@ -132,7 +136,10 @@ namespace Cbl::Demo::AnimationLab
                 TickLab(InOutApp, InOutApp.Scene.GetCollision(), camera, InKeys, ProbeDeltaSeconds, moveConfig);
                 const LabKernelState& kernel{InOutApp.Kernel};
                 stats.TopSpeedMps = std::max(stats.TopSpeedMps, kernel.LastSpeedMps);
-                stats.MaxDriftMeters = std::max(stats.MaxDriftMeters, kernel.MaxDriftMeters);
+                stats.MaxAbsoluteSlipMeters = std::max(stats.MaxAbsoluteSlipMeters, kernel.MaxSlipMeters);
+                stats.MaxPlantSlipPeakMeters = std::max(stats.MaxPlantSlipPeakMeters, kernel.MaxPeakSlipMeters);
+                stats.SlipSampleTicks += kernel.SlipSampleCount;
+                stats.SlipGateEligibleTicks += kernel.SlipGateEligibleCount;
                 stats.MaxSlipFraction = std::max(stats.MaxSlipFraction, kernel.SlipFraction);
                 stats.MaxResistanceFraction = std::max(stats.MaxResistanceFraction, kernel.ResistanceFraction);
                 stats.ContactLagSeconds = std::max(stats.ContactLagSeconds, kernel.ContactLagSeconds);
@@ -348,14 +355,24 @@ namespace Cbl::Demo::AnimationLab
         const Math::Vec3 slipSpawn{(InOutApp.SceneKind == LabScene::Full) ? Math::Vec3{24.0F, 0.0F, -20.0F}
                                                                           : Math::Vec3{0.0F, 0.0F, 0.0F}};
         PlaceCharacter(InOutApp, slipSpawn);
+        // 起步那几步的落脚是 Idle→Walk 过渡，不是稳态滑移；先走 2 s 预热，
+        // 清窗口后再测 5 s。绝对滑移的锚点在清窗口后从当前接触点重建。
+        (void)RunScripted(InOutApp, walkKeys.data(), 120U, CameraYaw);
+        ResetLabKernelSlipWindow(InOutApp);
         const ContactRunStats slipRun{RunScripted(InOutApp, walkKeys.data(), 300U, CameraYaw)};
-        // 门禁：规范 §13.6 的**代码累计位移 / 动画距离累计推进**，每个 1 s 窗口比较，
-        // 比值必须落在 1 ± 5%。锚点漂移只作为诊断（它会被脚掌滚转污染）。
-        const bool slipOk{(std::fabs(static_cast<double>(slipRun.DistanceSlipRatio) - 1.0) <= 0.05) &&
-                          (slipRun.Ticks > 0U)};
+        // 门禁分两层：规范 §13.6 的**代码累计位移 / 动画距离累计推进**（每 1 s 窗口
+        // ±5%），以及本次落脚的**绝对滑移**（当前实际接触点到锚点的水平距离）峰值
+        // 不超过逐腿门限。速率只作诊断：一 tick 2 cm 的修正不是门禁失败。
+        const double absoluteSlipLimit{
+            std::max(0.0, static_cast<double>(InOutApp.Kernel.Settings.PerLegSlipLimitMeters))};
+        const bool slipRatioOk{(std::fabs(static_cast<double>(slipRun.DistanceSlipRatio) - 1.0) <= 0.05)};
+        const bool absoluteSlipOk{(absoluteSlipLimit > 0.0) &&
+                                  (static_cast<double>(slipRun.MaxPlantSlipPeakMeters) <= absoluteSlipLimit) &&
+                                  (slipRun.SlipSampleTicks >= 100U)};
+        const bool slipOk{slipRatioOk && absoluteSlipOk && (slipRun.Ticks > 0U)};
         std::printf("CONTACT_SLIP scene=%s ratio=%.3f alarms=%u (slip=%.3fm body=%.2fm) s=%.2f r=%.2f "
-                    "tcon=%.2f tramp=%.2f drift=%.3f fws=%.2f/%.2f/%.2f distance=%.2f legStep=%.3f plantedSpeed=%.2f "
-                    "displayAccel=%.1f clamp=%u ok=%u\n",
+                    "tcon=%.2f tramp=%.2f abs=%.1f/%.1fmm n=%u/%u lim=%.1fmm fws=%.2f/%.2f/%.2f distance=%.2f "
+                    "legStep=%.3f plantedSpeed=%.2f displayAccel=%.1f clamp=%u ratioOk=%u absOk=%u ok=%u\n",
                     ToString(InOutApp.SceneKind),
                     static_cast<double>(slipRun.DistanceSlipRatio),
                     slipRun.SlipAlarmWindows,
@@ -365,7 +382,11 @@ namespace Cbl::Demo::AnimationLab
                     static_cast<double>(slipRun.MaxResistanceFraction),
                     static_cast<double>(slipRun.ContactLagSeconds),
                     static_cast<double>(slipRun.WindupSeconds),
-                    static_cast<double>(slipRun.MaxDriftMeters),
+                    static_cast<double>(slipRun.MaxAbsoluteSlipMeters) * 1000.0,
+                    static_cast<double>(slipRun.MaxPlantSlipPeakMeters) * 1000.0,
+                    slipRun.SlipSampleTicks,
+                    slipRun.SlipGateEligibleTicks,
+                    absoluteSlipLimit * 1000.0,
                     static_cast<double>(slipRun.MeanFootWorldSlipMps),
                     static_cast<double>(slipRun.P95FootWorldSlipMps),
                     static_cast<double>(slipRun.MaxFootWorldSlipMps),
@@ -374,6 +395,8 @@ namespace Cbl::Demo::AnimationLab
                     static_cast<double>(slipRun.MaxPlantedFootSpeedMps),
                     static_cast<double>(slipRun.MaxDisplayJointAccelerationMps2),
                     slipRun.ClampedFootTicks,
+                    slipRatioOk ? 1U : 0U,
+                    absoluteSlipOk ? 1U : 0U,
                     slipOk ? 1U : 0U);
         ok = ok && slipOk;
 
@@ -402,9 +425,12 @@ namespace Cbl::Demo::AnimationLab
             std::array<std::uint32_t, Anim::MaxFeet> AnkleRunsByFoot{};
             float AnkleSpeedMeanMps{0.0F};
             std::uint32_t AnkleSamples{0U};
-            /** 已锚定支撑脚的锚点漂移速度中位数/最大值（m/s）；换脚瞬态不计。 */
-            float AnchorSlipMedianMps{0.0F};
-            float AnchorSlipMaxMps{0.0F};
+            /** 已锚定支撑脚的**绝对**滑移中位数/最大值（m）；按落脚点距离，不读速率。 */
+            float AnchorSlipMedianMeters{0.0F};
+            float AnchorSlipMaxMeters{0.0F};
+            /** 本次运行的逐落脚绝对滑移峰值与有效样本数；方向门禁的主判据。 */
+            float AbsoluteSlipMaxMeters{0.0F};
+            std::uint32_t SlipSampleTicks{0U};
             std::uint32_t PlantRuns{0U};
             float ContactPointSpeedP95Mps{0.0F};
             float ContactPointSpeedMaxMps{0.0F};
@@ -518,11 +544,14 @@ namespace Cbl::Demo::AnimationLab
                 metrics.Sample(InOutApp, DeltaSeconds);
                 if (tick >= InWarmupTicks)
                 {
+                    stats.SlipSampleTicks += InOutApp.Kernel.SlipSampleCount;
+                    stats.AbsoluteSlipMaxMeters =
+                        std::max(stats.AbsoluteSlipMaxMeters, InOutApp.Kernel.MaxPeakSlipMeters);
                     for (const LabFootContact& foot : InOutApp.Kernel.Feet)
                     {
-                        if (foot.Stance && (foot.StanceTicks >= 4U) && foot.HasAnchor)
+                        if (foot.Stance && foot.SlipSampleValid)
                         {
-                            anchorSlips.push_back(std::fabs(foot.SlipSpeedMps));
+                            anchorSlips.push_back(foot.SlipMeters);
                         }
                     }
                 }
@@ -741,8 +770,8 @@ namespace Cbl::Demo::AnimationLab
             if (!anchorSlips.empty())
             {
                 std::sort(anchorSlips.begin(), anchorSlips.end());
-                stats.AnchorSlipMedianMps = anchorSlips[anchorSlips.size() / 2U];
-                stats.AnchorSlipMaxMps = anchorSlips.back();
+                stats.AnchorSlipMedianMeters = anchorSlips[anchorSlips.size() / 2U];
+                stats.AnchorSlipMaxMeters = anchorSlips.back();
             }
             if (stats.ContactPointSamples > 0U)
             {
@@ -824,7 +853,24 @@ namespace Cbl::Demo::AnimationLab
                 std::fabs(std::remainder(stats.BodyDirectionDegrees - direction.ExpectedDegrees, 360.0F))};
             const bool directionOk{directionError < 15.0F};
             const bool movementOk{stats.DistanceMeters > 1.20F};
-            const bool slideOk{stats.ContactPointSpeedMeanMps < 0.42F};
+            // 方向门禁的滑移口径是**绝对距离**：当前实际接触点到本次落脚锚点的
+            // 水平峰值。接触点速度只作诊断（toe-off 滚动与一 tick 修正会把它放大）。
+            // 纯侧移/后退的 authored 支撑脚行程与身体速度差本来就大（现有 speed-slip
+            // 探针的踝漂移预算也是 0.20/0.30 m），这里用同一量级的绝对预算；前进与
+            // 斜前用 5 cm（实测 3.6–4.1 cm）。力门禁另按逐腿 4 cm 生效。
+            const std::string_view directionName{direction.Name};
+            double directionSlipBudget{0.15};
+            if ((directionName == "A") || (directionName == "D"))
+            {
+                directionSlipBudget = 0.30;
+            }
+            else if ((directionName == "W") || (directionName == "WA") || (directionName == "WD"))
+            {
+                directionSlipBudget = 0.05;
+            }
+            const bool absoluteSlipOk{(static_cast<double>(stats.AbsoluteSlipMaxMeters) <= directionSlipBudget) &&
+                                      (stats.SlipSampleTicks >= 100U)};
+            const bool slideOk{absoluteSlipOk};
             const bool jitterOk{(stats.MaxJointStepMeters < 0.12F) && (stats.MaxDisplayJointAccelerationMps2 < 350.0F)};
             const bool stableOk{(stats.ClipSwitches == 0U) && (stats.Transitions == 0U)};
             const bool slipOk{std::fabs(stats.DistanceSlipRatio - 1.0F) <= 0.13F};
@@ -833,8 +879,8 @@ namespace Cbl::Demo::AnimationLab
             const bool directionPass{directionOk && movementOk && slideOk && jitterOk && stableOk && slipOk &&
                                      sampleOk};
             ok = ok && directionPass;
-            std::printf("DIRECTION dir=%s clip=%s dist=%.2f speed=%.2f dirDeg=%.0f slide=%.3f/%.3f/%.3f(%u) "
-                        "plantDrift=%.3f/%.3f(%u) bodyStep=%.3f/%.3f range=%.2f-%.2f "
+            std::printf("DIRECTION dir=%s clip=%s dist=%.2f speed=%.2f dirDeg=%.0f contactSpeed=%.3f/%.3f/%.3f(%u) "
+                        "abs=%.1fmm n=%u lim=%.1fmm plantDrift=%.3f/%.3f(%u) bodyStep=%.3f/%.3f range=%.2f-%.2f "
                         "jointStep=%.3f displayAccel=%.1f@j%u planted=%.2f slip=%.3f alarms=%u align=%.2f ts=%.2f "
                         "blendStep=%.3f/%.3f switches=%u trans=%u clamp=%u ok=%u\n",
                         direction.Name,
@@ -846,6 +892,9 @@ namespace Cbl::Demo::AnimationLab
                         static_cast<double>(stats.ContactPointSpeedP95Mps),
                         static_cast<double>(stats.ContactPointSpeedMaxMps),
                         stats.ContactPointSamples,
+                        static_cast<double>(stats.AbsoluteSlipMaxMeters) * 1000.0,
+                        stats.SlipSampleTicks,
+                        directionSlipBudget * 1000.0,
                         static_cast<double>(stats.PlantDriftMaxMeters),
                         static_cast<double>(stats.PlantDriftMeanMeters),
                         stats.PlantRuns,
@@ -917,7 +966,7 @@ namespace Cbl::Demo::AnimationLab
                 const std::uint32_t selected{InOutApp.MotionReport.SelectedClip};
                 const char* clipName{(selected < clips.size()) ? clips[selected].Name.c_str() : "?"};
                 std::printf("MOVE_SLIP gait=%s dir=%s speed=%.2f range=%.2f-%.2f footMax=%.2f "
-                            "switches=%u trans=%u anchor=%.3f/%.3f driftMean=%.3f driftMax=%.3f "
+                            "switches=%u trans=%u anchorM=%.3f/%.3f absMaxM=%.3f driftMean=%.3f driftMax=%.3f "
                             "ankleDrift=%.3f/%.3f ankleSpeed=%.2f "
                             "ankleF0=%.3f/%.3f ankleF1=%.3f/%.3f\n",
                             jog ? "Jog" : "Walk",
@@ -928,8 +977,9 @@ namespace Cbl::Demo::AnimationLab
                             static_cast<double>(stats.MaxPlantedFootSpeedMps),
                             stats.ClipSwitches,
                             stats.Transitions,
-                            static_cast<double>(stats.AnchorSlipMedianMps),
-                            static_cast<double>(stats.AnchorSlipMaxMps),
+                            static_cast<double>(stats.AnchorSlipMedianMeters),
+                            static_cast<double>(stats.AnchorSlipMaxMeters),
+                            static_cast<double>(stats.AbsoluteSlipMaxMeters),
                             static_cast<double>(stats.PlantDriftMeanMeters),
                             static_cast<double>(stats.PlantDriftMaxMeters),
                             static_cast<double>(stats.AnkleDriftMeanMeters),
