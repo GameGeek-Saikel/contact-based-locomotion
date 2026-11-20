@@ -2,6 +2,8 @@
 
 Third-party whitelist and reuse rules for CBL.
 
+This page covers code dependencies. It does not cover borrowed motion techniques such as Motion Matching, inertialization, foot lock, or ground rebase; those are published methods implemented in `Animation/` and are listed in [Borrowed components](BorrowedComponents.md). A source citation is not a contribution claim.
+
 ## Kernel whitelist
 
 | Dependency | Use | Version | License | Form |
@@ -39,6 +41,8 @@ Demo and test dependencies compile into their targets. Kernel test targets pass 
 4. In-house code: record the reason and the test.
 
 ## In-house components
+
+These are the parts CBL owns. They are not a claim that the underlying physical or numerical primitives were invented here; the locomotion-specific formulation, layout, and tests are repository-defined.
 
 | Component | Reason | Test |
 |---|---|---|

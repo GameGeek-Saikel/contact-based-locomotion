@@ -2,6 +2,8 @@
 
 The animation runtime selects poses, plays transitions, locks feet, and adapts the pose to the ground. It is engine-independent: `Animation/` does not include engine or kernel types. The Demo adapter in `Demo/Animation` converts glTF assets and kernel state.
 
+**Status: borrowed baseline.** The implementation in this directory is a CBL implementation of published Motion Matching, inertialization, foot-lock, and grounding techniques. Motion Matching, foot IK, and ground rebase are not the project's claimed contribution; they exist to make the kernel demo playable and testable. See [Borrowed components](../Reference/BorrowedComponents.md). The target replacement is the [motion adaptation layer](MotionAdaptation.md).
+
 ## Runtime model
 
 | Component | Responsibility |
@@ -166,4 +168,4 @@ Distance matching computes playback as `bodySpeed / authoredSpeed`, clamped to `
 | `FootGrounding.RidgeCrossingKeepsFeetOnTheSurface` | A ridge crossing keeps both feet on the surface. |
 | `AnimationRootMotion.LedgerClampsAndCoupledStoresRequest` | The ledger clamps residuals and stores coupled requests. |
 
-For data formats, host integration, and known limits, see [Animation runtime implementation](../Implementation/AnimationRuntime.md). For probes and command lines, see [Animation Lab](../Testing/AnimationLab.md). For algorithm background, see [Motion Matching](../Research/motion-matching.md) and [Grounding and slopes](../Research/grounding-and-slopes.md).
+For data formats, host integration, and known limits, see [Animation runtime implementation](../Implementation/AnimationRuntime.md). For probes and command lines, see [Animation Lab](../Testing/AnimationLab.md). For algorithm background, see [Motion Matching](../Research/motion-matching.md) and [Grounding and slopes](../Research/grounding-and-slopes.md). For the target adaptation layer and the claim boundary, see [Motion adaptation](MotionAdaptation.md) and [Positioning](Positioning.md).

@@ -4,28 +4,54 @@
   <img src="Docs/Assets/debug-view.png" alt="CBL reference demo" width="100%"/>
 </p>
 
-CBL is an engine-agnostic locomotion system for 3D games. It combines a deterministic contact and impulse kernel, a Motion Matching animation runtime, and a typed coupling layer. The kernel owns body displacement. The animation runtime owns pose selection, foot contact, and ground adaptation. The coupling layer defines ownership, timing, and error accounting between them.
+CBL is an engine-agnostic, **fully physical** locomotion kernel for 3D characters. Every meter of body displacement comes from a deterministic contact-impulse solve. The animation layer supplies pose, support phase, and contact geometry; it never writes displacement. A typed coupling layer keeps ownership, timing, and error accounting explicit.
 
-The result is responsive movement on slopes, stairs, and uneven terrain that remains replayable and testable. A swing foot never propels the body. A support foot contributes force only after the animation marks it as planted and the kernel confirms contact.
+The reference demo uses Motion Matching, foot lock, and display grounding so that the kernel can be played and tested. Those components are **borrowed** to complete the demo and are not the project's technical route. See [Borrowed components](Docs/Reference/BorrowedComponents.md).
 
-## Highlights
+## Positioning
 
-- Deterministic kernel with a 48-byte quantized canonical state, a 60 Hz fixed tick, authority arbitration, contact budgets, friction cones, energy projection, replay hashing, and a stable C ABI.
-- Motion Matching runtime with 57 features (39 base and 18 environment), a two-level AABB search, inertialized transitions, two-bone foot lock, and embed-then-lift ground rebase.
-- Coupling contract with fixed-capacity `MotionQuery`, `MotionReport`, and `MotionLedger` messages, a one-tick latch, authority modes, and a residual ledger.
+| Question | CBL's answer | Status |
+|---|---|---|
+| Where does body movement come from? | Contact impulses after authority, contact budget, friction cone, power budget, and collision. No root motion, input integration, or scripted translation writes the canonical state. | Implemented |
+| How does a designer build a movement technique? | As a contact program: locomotion pattern, turn curve, impulse profile, per-limb force site, surface response. The solver produces the motion; balance is explicit and testable. | Partially implemented |
+| Does it only work for humanoids? | The contract has eight per-limb channels; a six-leg stance uses the same budget, support, solve, and coupling path. Gait is data, not a species branch. | Kernel boundary implemented |
+| What about the one-tick delay? | Target: predict the current tick's report from the last actual report and correct against the actual report in the same frame. The reference pipeline still uses a one-tick latch. | Target design |
+| What about the animation stack? | Motion Matching and foot lock are a borrowed baseline. The target is one contact-constrained motion adaptation layer that treats sliding, foot reach, and contact as one problem. | Borrowed baseline; target design |
+| Why not a learned model? | The displacement layer has no network, training data, or inference. Cost is fixed per tick and scales with contacts, not with a model or database. | Measured for the kernel |
+
+The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). The short version: CBL claims the displacement kernel, the coupling contract, the morphology-neutral channel model, and the performance/verification of that core. It does not claim Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, or the animation assets.
+
+## What is implemented
+
+- Deterministic kernel: 48-byte quantized canonical state, 60 Hz fixed tick, authority arbitration, contact budget, friction cones, energy projection, support constraint, collide-and-slide, replay hashing, and a stable C ABI.
+- Contract: fixed-capacity `MotionQuery`, `MotionReport`, and `MotionLedger`; one-tick latch; authority modes; residual ledger.
+- Morphology-neutral coupling: eight per-limb channels; a six-leg slice through the same budget, solve, and latch.
 - Reference demo in three modes: fused (default), animation, and physics. The fused mode makes the kernel the only writer of body position.
 - C++20, CMake 3.24 or newer, OpenGL 3.3, and a C ABI for C#, GDScript, Rust, and engine plugins.
 
+Known limitation: the demo's current foot-slip force cut and several probes use the rate of anchor drift. The required absolute contact-to-anchor metric, including the 2 cm one-tick versus slow 5 cm cases, is specified in [Foot slip metric](Docs/Architecture/SlipMetric.md) and is a follow-up to this documentation change.
+
+## Demo stack: borrowed
+
+| Component | Role in the demo | Claimed? |
+|---|---|---|
+| Motion Matching runtime | Pose selection, search, transitions | No |
+| Inertialization | Transition continuity | No |
+| Capsule controller primitives | Sweep, slope, step, snap-to-ground | No |
+| Foot lock, foot IK, ground rebase | Keep the display pose on the surface | No |
+| Universal Animation Library assets | Character and clips | No |
+
+The kernel can be hosted with a different animation stack. If replacing the animation layer breaks a kernel test, the boundary is wrong.
+
 ## Architecture
 
-| Layer | Responsibility | Code |
-|---|---|---|
-| Kernel | Canonical state, authority, contact budget, friction, impulses, collide-and-slide | `Cbl/` |
-| Animation runtime | Motion Matching, inertialization, root motion, foot lock, ground rebase | `Animation/`; demo adapter in `Demo/Animation` |
-| Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`, fixed tick, one-tick latch | `Cbl/Core/Coupling` and `Bridge/` |
-| Fused demo | Contact-gated displacement, terrain friction, per-foot probes, slip gate | `Demo/App/AnimationLab/Lab/LabKernel.*` |
+| Layer | Responsibility | Code | Status |
+|---|---|---|---|
+| Physics kernel | Canonical state, authority, contact budget, friction, impulses, energy, collide-and-slide | `Cbl/` | CBL contribution |
+| Animation | Motion Matching or another pose source, foot lock, grounding | `Animation/`; demo adapter in `Demo/Animation` | Borrowed demo baseline |
+| Coupling and bridge | `MotionQuery` / `MotionReport` / `MotionLedger`, fixed tick, latch or prediction, residual ledger | `Cbl/Core/Coupling` and `Bridge/` | CBL contribution |
 
-For the full design, start with [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md). The normative kernel model is the LaTeX paper in [Docs/Paper/](Docs/Paper/README.md).
+For the design, start with [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md). The claim boundary and the target designs are in [Positioning](Docs/Architecture/Positioning.md), [Latency](Docs/Architecture/Latency.md), and [Motion adaptation](Docs/Architecture/MotionAdaptation.md). The normative long form is the LaTeX paper in [Docs/Paper/](Docs/Paper/README.md).
 
 ## Requirements
 
@@ -87,7 +113,7 @@ The debug panel opens by default. It starts in English and switches to Chinese w
 | Path | Content |
 |---|---|
 | `Cbl/` | Engine-agnostic kernel library; the installed target |
-| `Animation/` | Engine-agnostic animation runtime |
+| `Animation/` | Engine-agnostic animation runtime (borrowed baseline) |
 | `Bridge/` | `MotionReport` to `AnimGaitState` coupling bridge |
 | `Demo/` | Reference host: shared kit, animation adapter, and three demo modes |
 | `Test/` | Kernel, acceptance, host, and framework tests |
@@ -111,7 +137,12 @@ CTest registers one entry per test target. The 64 entries cover the kernel, acce
 | Topic | Document |
 |---|---|
 | Documentation index | [Docs/README.md](Docs/README.md) |
+| Positioning and claim boundary | [Docs/Architecture/Positioning.md](Docs/Architecture/Positioning.md) |
 | Architecture overview | [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) |
+| Latency target | [Docs/Architecture/Latency.md](Docs/Architecture/Latency.md) |
+| Motion adaptation target | [Docs/Architecture/MotionAdaptation.md](Docs/Architecture/MotionAdaptation.md) |
+| Foot slip metric | [Docs/Architecture/SlipMetric.md](Docs/Architecture/SlipMetric.md) |
+| Borrowed components | [Docs/Reference/BorrowedComponents.md](Docs/Reference/BorrowedComponents.md) |
 | Architecture paper | [Docs/Paper/README.md](Docs/Paper/README.md) |
 | Animation runtime | [Docs/Architecture/Animation.md](Docs/Architecture/Animation.md) |
 | Coupling | [Docs/Architecture/Coupling.md](Docs/Architecture/Coupling.md) |

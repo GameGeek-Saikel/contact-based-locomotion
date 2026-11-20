@@ -7,6 +7,8 @@ animation lab presentation, the Motion Matching runtime, and the CBL kernel
 displacement layer run in one loop. The animation and physics labs are subsets of
 the same executable, not separate products.
 
+The fused demo is the reference integration for the fully physical displacement path. The animation stack is borrowed; see [Borrowed components](../Reference/BorrowedComponents.md). The one-tick stance latch in the fused order is the current pipeline; the target predictor-corrector is in [Latency](../Architecture/Latency.md).
+
 | Mode | Entry | Contents | Dependencies |
 |---|---|---|---|
 | Fused (default) | `CBLDemo` | Animation lab + MM + kernel displacement + grounding gate + material friction + slip gate | Kernel + Animation |
@@ -28,7 +30,7 @@ tick N
   1c. Intent             MotionIntent: kernel-space unit direction, requested speed, Sprint button
   1d. Authority          Arbitrate(locomotion, brake): priority then act id; per-tick speed cap
   2. Gait                intent stride speed, integrated independently of body speed
-  3. Stance              previous tick's per-foot stance (kernel contact + frame Support, 1-tick latch)
+  3. Stance              previous tick's per-foot stance (kernel contact + frame Support; 1-tick latch in the current pipeline)
   4. Force               contact budget -> T/R/F_slip/F_body; a_body caps the requested acceleration
   5. Kernel.Step         contact budget, friction cone, energy projection, collide-and-slide
   5b. GroundFollow       standable surfaces and low obstacles do not block; sweep then snap to support
@@ -86,8 +88,8 @@ the contact kernel.
 | Surface speed | Stance probes write requested velocity; swing probes write body velocity (zero when no request), so a foot that has not settled is not carried by the conveyor. This also prevents the first landing frame from being stopped by static ground |
 | Query trajectory | Uses intent velocity, not body or requested velocity. WASD changes go straight to the new wish; camera turns produce a target-driven arc that becomes straight after alignment |
 | Foot lock | Off by default in the fused demo; it turns residual into leg stretch instead of removing the cause |
-| Slip gate | Code distance divided by support-foot animation travel, ±5% per second; loaded-foot world slip is reported separately |
-| Coupling ledger | `Bridge/MotionCoupling` converts the query and report. `CouplingScheduler` applies a one-tick latch and reconciles the root residual. In-place clips reconcile by distance curve (horizontal only); root-motion clips reconcile by root delta. Pose offsets write the display root; `ReleaseFootLocks` clears anchors |
+| Slip gate | Current: code distance divided by support-foot animation travel, ±5% per second; the per-leg force cut still uses the rate of anchor drift. The required per-leg check is the absolute contact-point distance from the initial contact position, not its rate; see [Foot slip metric](../Architecture/SlipMetric.md). Sole world velocity is a separate diagnostic |
+| Coupling ledger | `Bridge/MotionCoupling` converts the query and report. `CouplingScheduler` applies the current one-tick latch (target prediction in [Latency](../Architecture/Latency.md)) and reconciles the root residual. In-place clips reconcile by distance curve (horizontal only); root-motion clips reconcile by root delta. Pose offsets write the display root; `ReleaseFootLocks` clears anchors |
 
 Support readout: the Lab sets `SupportProbeRangeRaw` to 0 and takes support point,
 normal, material, and slope from kernel contact through

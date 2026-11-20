@@ -104,7 +104,7 @@ Fused probes run against the default Demo, where the kernel owns displacement. C
 
 | Probe | CTest entry | Gate |
 |---|---|---|
-| `--contact-probe --scene full` | `CBLDemoContactProbe` | Zero propulsion without support, material-dependent acceleration, foot-slip budget, and stopping distance. |
+| `--contact-probe --scene full` | `CBLDemoContactProbe` | Zero propulsion without support, material-dependent acceleration, code-vs-animation travel ratio, and stopping distance. Absolute anchor slip is a target metric, not yet gated here; see [Foot slip metric](../Architecture/SlipMetric.md). |
 | `--contact-probe --scene course` | `CBLDemoContactProbeCourse` | The same contact gates on stairs, slopes, and obstacles. |
 | `--fused-terrain-probe --scene course` | `CBLDemoFusedTerrainProbe` | Slope height following, stair ascent and descent, platform step, 50-degree blocking, and per-foot terrain gates. |
 | `--speed-slip-probe --scene flat` | `CBLDemoFusedSpeedSlipProbe` | Per-direction ankle drift budgets for Walk and Jog. |
@@ -142,7 +142,7 @@ Fused probes run against the default Demo, where the kernel owns displacement. C
 | Coupling contract | `MotionQuery`, `MotionReport`, and `MotionLedger` layout and validation; report latch; root residual clamp and rotation; root-motion and distance-curve displacement sources; mode hysteresis; teleport and stale degradation; height request clamp; bit-identical reconciliation. |
 | Input and intent | Kernel `MergeInputSnapshot` (dead zone, magnitude normalization, quantization in one pass), `MotionIntent`, host debounce, camera frame, and diagonal quantization. |
 | Animation runtime | Motion Matching database, search, trajectory prediction, continuous direction blend, inertialization, foot lock, foot anchor, ground rebase, display grounding, root ledger, checkpoint replay, and 30/60 scheduling. |
-| Fused displacement | Per-foot contact gating, material friction to traction budget, foot surface velocity, foot-lock residual, cumulative slip ratio, and per-direction slip and knee jitter. |
+| Fused displacement | Per-foot contact gating, material friction to traction budget, foot surface velocity, foot-lock residual, code-vs-animation travel ratio, and per-direction slip and knee jitter. Absolute anchor slip is a target metric (see [Foot slip metric](../Architecture/SlipMetric.md)), not a current gate. |
 | Robustness | Corrupt snapshot headers, non-finite input, anisotropic scale tables, and foot-slip flag exclusivity. |
 | Data | LDF validation and binary round trip; `.cblmm` database round trip. |
 

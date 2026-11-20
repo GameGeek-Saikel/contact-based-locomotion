@@ -5,6 +5,9 @@ Terms and abbreviations used in this repository.
 | Term | Meaning |
 |---|---|
 | CBL | Contact-Based Locomotion; the project name |
+| Fully physical displacement | Body displacement produced only by the contact-impulse solve; animation and input never write the canonical state |
+| Contact program | Data that defines a movement technique: pattern, turn curve, impulse profile, force site, surface response |
+| Force site | A per-limb point where a contact force may be applied; force, direction, wind-up, follow-through, brake, slip limit |
 | LDF | Locomotion Description Format; the locomotion data package |
 | ECS | Entity-Component-System; the kernel delivery contract |
 | ABI | Application Binary Interface; the stable C facade |
@@ -23,9 +26,14 @@ Terms and abbreviations used in this repository.
 | A-1 to A-4 | Performance metrics defined in [PerformanceBudget.md](PerformanceBudget.md) |
 | MM | Motion Matching; pose selection from a motion database |
 | LMM | Learned Motion Matching; a network-compressed or network-driven MM variant |
+| MAL | Motion adaptation layer; the target contact-constrained animation layer |
 | Foot lock | Anchoring the support foot and solving IK |
 | Ground rebase | Embed-then-lift pose-space grounding |
 | Inertialization | Transition that decays a pose offset and velocity difference |
+| One-tick latch | Current schedule where the kernel reads the previous tick's `MotionReport` |
+| Prediction / correction | Target schedule: predict the current report, then correct with the actual report |
+| Absolute anchor slip | Distance between the current foot contact point and the contact point captured when support began; a distance, not a speed. The target health metric; the current demo force cut still uses the drift rate (see [Slip metric](../Architecture/SlipMetric.md)) |
+| Slip ratio | Support-foot displacement or slip speed divided by body displacement or speed; a diagnostic, not the absolute slip |
 | MotionQuery | Downward Coupling query: body state, trajectory, supports, environment |
 | MotionReport | Upward Coupling report: foot phases, anchors, root delta, quality flags |
 | MotionLedger | Coupling authority, residual, and event ledger |
@@ -34,3 +42,4 @@ Terms and abbreviations used in this repository.
 | Distance curve | Authored displacement curve used for in-place clips |
 | Contact phase | Per-foot support or swing state reported by the animation runtime |
 | Support plane | Confirmed plane under a foot, with point, normal, and confidence |
+| Borrowed stack | Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule primitives, and assets used to complete the demo but not claimed |

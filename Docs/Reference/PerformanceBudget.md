@@ -2,6 +2,19 @@
 
 Performance metrics, budgets, and measured ranges for the kernel and the animation runtime.
 
+The displacement layer is the project's contribution and the performance claim. The animation layer is a borrowed demo stack; its search and pose cost are reported separately and must not be read as kernel cost. See [Positioning](../Architecture/Positioning.md) and [Borrowed components](BorrowedComponents.md).
+
+## Kernel versus borrowed stack
+
+| Part | Ownership | Cost driver |
+|---|---|---|
+| Contact, authority, impulse, energy, integration, collide-and-slide | CBL kernel | Contact, probe, and collision primitive count; contact set size |
+| Motion Matching search, pose evaluation, transitions | Borrowed animation stack | Database size, feature count, search rate, clip count |
+| Foot lock, grounding, display rebase | Borrowed animation stack | Probe count and IK chains |
+| Coupling contract and ledger | CBL coupling layer | Channel count (up to eight) and tick |
+
+The kernel has no neural network, no model weights, no training data, and no inference. Its cost does not grow with an animation database or a model. The animation search cost does grow with the database; that is one reason the motion adaptation target aims to reduce database dependence.
+
 ## Metrics
 
 | Metric | Content |
@@ -20,6 +33,8 @@ Performance metrics, budgets, and measured ranges for the kernel and the animati
 | Large creature (contact QP) | 0.12-0.25 ms |
 
 ## Animation layer
+
+Borrowed baseline. Do not read these costs as CBL's contribution.
 
 | Item | Budget |
 |---|---|
@@ -78,6 +93,16 @@ On the flat scene the kernel step is about 12 us and animation about 20 us. On t
 - The pose layer uses a translation-only fast path when the Coupling correction has no yaw residual below 1e-6 rad. Corrections with yaw run a full recompute.
 - Reference geometry stores triangle AABBs at insert time, and the capsule sweep tests the union AABB once before exact intersection.
 - The runtime validates the motion database once on load. `Tick` reads the cached valid flag instead of scanning every frame.
+
+## Comparison with learned motion
+
+No learned-motion baseline is measured in this repository. The comparison this page supports is narrower:
+
+- CBL's displacement layer has no training step, no network weights, no GPU inference, and no per-character learned policy.
+- Its cost is fixed per tick and scales with contacts and geometry, not with a database or model.
+- A learned animation or motion system may produce higher pose fidelity; that is a different cost and a different claim.
+
+Use like-for-like movement generation when comparing. Do not compare a kernel step with a full neural animation pipeline and call the difference a speedup.
 
 ## Demo host-side practices
 

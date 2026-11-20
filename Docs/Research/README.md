@@ -15,3 +15,4 @@ External evidence and design reference for CBL. The notes compare published meth
 - Engine-specific behavior names the engine and version where the source does.
 - Feature dimensions, parameter names, and defaults are quoted from the cited implementation.
 - A design conclusion describes a requirement. It does not report implementation status.
+- These notes document borrowed techniques and external evidence. They are not CBL contributions; see [Borrowed components](../Reference/BorrowedComponents.md).
