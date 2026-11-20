@@ -1,6 +1,6 @@
 # Status matrix
 
-This is the single status matrix for the architecture. Other documents link here instead of maintaining their own status tables. "Implemented" means code/tests exist; "Specified" means the target design is accepted but not measured; "Reference" is a borrowed comparison backend.
+This is the canonical status matrix for the architecture. Other documents may restate the local status of a component; if a summary conflicts with this page, this page wins. "Implemented" means code/tests exist; "Specified" means the target design is accepted but not measured; "Reference" is a borrowed comparison backend.
 
 | Area | Status | Source |
 |---|---|---|

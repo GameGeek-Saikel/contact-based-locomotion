@@ -19,7 +19,8 @@ CBL documentation is organized by layer and topic. Start with the [positioning s
 | [Contact plan](Architecture/ContactPlan.md) | Footholds, support schedule, failure/fallback |
 | [Contract v2](Architecture/ContractV2.md) | Fields, units, capacities, validation, pose transport, determinism, modes/network |
 | [Field asset](Architecture/FieldAsset.md) | Field binary format, contact patterns, coverage, hot reload |
-| [Status matrix](Architecture/Status.md) | Single status matrix for the architecture |
+| [Status matrix](Architecture/Status.md) | Canonical status matrix for the architecture |
+| [Improvement backlog](Architecture/ImprovementBacklog.md) | Open architecture issues with closure conditions |
 | [Motion adaptation](Architecture/MotionAdaptation.md) | Full PCMF specification: representation, equations, data, performance, validation |
 | [PCMF acceptance gates](Architecture/AnimationSystemReview.md) | Data, performance, authority, force, terrain, and determinism gates |
 | [Foot slip metric](Architecture/SlipMetric.md) | Absolute anchor slip: definition, lifecycle, gate, acceptance |
@@ -49,7 +50,7 @@ CBL documentation is organized by layer and topic. Start with the [positioning s
 | [Research index](Research/README.md) | Section index |
 | [Motion Matching and LMM](Research/motion-matching.md) | Algorithms, industry implementations, LMM |
 | [Animation engineering](Research/animation-engineering.md) | Code and data displacement, foot lock, inertialization |
-| [3A locomotion and Motion Matching](Research/aaa-locomotion-and-mm.md) | AAA direction sets, Lyra conventions, Motion Matching data requirements and acceptance gates |
+| [AAA locomotion and Motion Matching](Research/aaa-locomotion-and-mm.md) | AAA direction sets, Lyra conventions, Motion Matching data requirements and acceptance gates |
 | [Animation industry bugs](Research/animation-industry-bugs.md) | Stairs, strafing, prediction, transitions, collision, public bug reports |
 | [Grounding and slopes](Research/grounding-and-slopes.md) | Industry primitives and embed-then-lift rebasing |
 
@@ -77,10 +78,20 @@ CBL documentation is organized by layer and topic. Start with the [positioning s
 | [Transition matrix](Animation/TransitionMatrix.md) | Transition classes, priority, naming, contact rules |
 | [UAL asset map](Animation/UALAssetMap.md) | UAL1 and UAL2 clip coverage, direction sets, transitions |
 
+## Documentation conventions
+
+- Use sentence case for headings and a one-line purpose statement after the page title.
+- Write in the present tense and active voice. Name the actor when ownership matters; avoid "we" in reference text.
+- Keep one claim per sentence and label it as implemented, specified, or borrowed. [Status](Architecture/Status.md) is the canonical status matrix; local summaries must not contradict it.
+- Link to the owning document instead of repeating its tables or rules. Use relative links with descriptive labels.
+- Put code paths, types, fields, and units in backticks. Define an abbreviation at its first use.
+- Cite external methods and engine behavior in the research notes. Do not present a borrowed technique as a CBL contribution.
+- Keep documents short. If a section only restates another page, replace it with a link.
+
 ## Paper
 
 | Document | Content |
 |---|---|
 | [Paper](Paper/README.md) | CBL architecture paper: kernel, PCMF, coupling, validation, build notes |
 
-LaTeX sources: `Docs/Paper/cbl-kernel-en.tex` and `Docs/Paper/cbl-kernel-zh.tex`.
+LaTeX sources: `Docs/Paper/cbl-kernel-en.tex` (pdfLaTeX or LuaLaTeX) and `Docs/Paper/cbl-kernel-zh.tex` (XeLaTeX). Build and editing conventions are in [Paper](Paper/README.md).

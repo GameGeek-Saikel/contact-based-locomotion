@@ -37,17 +37,17 @@ Kernel cost includes contact/probe work and integration. It excludes animation, 
 
 ## PCMF budget
 
-The field/solve planning reference is 1.5 ms of **animation CPU** for 100 characters at 60 Hz, or 15 us/character/tick. It excludes the planner, kernel, rendering, and GPU skinning; the LOD and quality level must be declared. It is not a hard gate.
+The field/solve planning reference is 1.5 ms of **animation CPU** for 100 characters at 60 Hz, or 15 µs/character/tick. It excludes the planner, kernel, rendering, and GPU skinning; the LOD and quality level must be declared. It is not a hard gate.
 
 | Stage | Budget per character per tick |
 |---|---:|
-| Query/control | 1 us |
-| Field weights | 4 us |
-| Pose decode + transition | 3 us |
-| Contact solve + IK | 4 us |
-| FK/report | 2 us |
-| Slack | 1 us |
-| **Field/solve total** | **15 us** |
+| Query/control | 1 µs |
+| Field weights | 4 µs |
+| Pose decode + transition | 3 µs |
+| Contact solve + IK | 4 µs |
+| FK/report | 2 µs |
+| Slack | 1 µs |
+| **Field/solve total** | **15 µs** |
 
 | Aggregate | Target |
 |---|---|
@@ -64,7 +64,7 @@ LOD may lower field top-k, pose rate, or swing/contact detail for distant charac
 
 ### Planner planning reference
 
-The planner is not in the field/solve table. A planning reference budget is 1-2 us/character/tick amortized: near tier replans every 4 ticks (15 Hz), mid every 8, far every 16; K=4/3/2 candidates per limb; 1 height query per candidate plus one support confirmation; height-field resolution 2 cm near and 5 cm mid/far; the trajectory is resampled across the plan horizon at `max(1 tick, half the plant interval)`. With the planner, the animation-CPU planning reference is 16-17 us/character and about 1.6-1.7 ms for 100 characters. These are planning numbers, not gates or measurements.
+The planner is not in the field/solve table. A planning reference budget is 1-2 µs/character/tick amortized: near tier replans every 4 ticks (15 Hz), mid every 8, far every 16; K=4/3/2 candidates per limb; 1 height query per candidate plus one support confirmation; height-field resolution 2 cm near and 5 cm mid/far; the trajectory is resampled across the plan horizon at `max(1 tick, half the plant interval)`. With the planner, the animation-CPU planning reference is 16-17 µs/character and about 1.6-1.7 ms for 100 characters. These are planning numbers, not gates or measurements.
 
 ## End-to-end crowd budget
 
@@ -117,8 +117,8 @@ One reference host, 60 Hz, single character. These are order-of-magnitude ranges
 
 | Path | Kernel step |
 |---|---|
-| Flat scene | 6.9-7.6 us |
-| Course scene | 31-38 us |
+| Flat scene | 6.9-7.6 µs |
+| Course scene | 31-38 µs |
 
 The kernel cost is within the 0.07-0.15 ms common-humanoid budget. The measurement includes probes and collision primitives; the course scene has more triangles/boxes than the flat scene. Re-measure on the target host.
 

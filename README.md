@@ -137,7 +137,7 @@ CTest registers one entry per test target. The 64 entries cover the kernel, acce
 
 | Topic | Document |
 |---|---|
-| Documentation index | [Docs/README.md](Docs/README.md) |
+| Documentation index and conventions | [Docs/README.md](Docs/README.md) |
 | Positioning and claim boundary | [Docs/Architecture/Positioning.md](Docs/Architecture/Positioning.md) |
 | Architecture overview | [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) |
 | Latency target | [Docs/Architecture/Latency.md](Docs/Architecture/Latency.md) |
@@ -147,6 +147,7 @@ CTest registers one entry per test target. The 64 entries cover the kernel, acce
 | Contract v2 | [Docs/Architecture/ContractV2.md](Docs/Architecture/ContractV2.md) |
 | Field asset | [Docs/Architecture/FieldAsset.md](Docs/Architecture/FieldAsset.md) |
 | Status matrix | [Docs/Architecture/Status.md](Docs/Architecture/Status.md) |
+| Architecture backlog | [Docs/Architecture/ImprovementBacklog.md](Docs/Architecture/ImprovementBacklog.md) |
 | Motion adaptation | [Docs/Architecture/MotionAdaptation.md](Docs/Architecture/MotionAdaptation.md) |
 | PCMF acceptance gates | [Docs/Architecture/AnimationSystemReview.md](Docs/Architecture/AnimationSystemReview.md) |
 | Foot slip metric | [Docs/Architecture/SlipMetric.md](Docs/Architecture/SlipMetric.md) |
