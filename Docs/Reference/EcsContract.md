@@ -17,6 +17,8 @@ The host engine owns entities, archetypes, queries, and scheduling. This reposit
 | `ComponentId::CanonicalState` | `CanonicalState` | 48 B | Position 1/4096 m, speed 1/65536 m/s, direction Q0.15, yaw rate 1/65536 rad/s, mass 1 g |
 | `ComponentId::InputSnapshot` | `InputSnapshot` | 8 B | Normalized axes [-1, 1], charge [0, 1], button mask |
 | `ComponentId::Intent` | `MotionIntent` | 64 B | Desired direction, desired speed in m/s, yaw rate in rad/s, charge [0, 1] |
+| `ComponentId::WorkingState` | `WorkingState` | host-defined | Per-step residual/error-feedback state; required for rollback/replay |
+| `ComponentId::PCMFState` | `PCMFState` | host-defined | Pose/phase/plan/anchors/force response/prediction debt/LOD decisions |
 
 Every type is trivially copyable, standard layout, and canonical-serializable.
 
@@ -31,6 +33,8 @@ Every type is trivially copyable, standard layout, and canonical-serializable.
 | `Impulse` | `RelockQuantizedState` | 30 | `CanonicalState` | `CanonicalState` |
 
 Stages are declared in order: `Input`, `Intent`, `Authority`, `Impulse`, `Contact`, `Animation`.
+
+The `Animation` stage runs the PCMF predict/validate/evaluate/correct sequence. The host must store `WorkingState` and `PCMFState` in the replay/rollback snapshot; a canonical state alone is not a sufficient statistic. Determinism scope (kernel fixed-point vs PCMF decision replay) is in [Contract v2](../Architecture/ContractV2.md).
 
 ## Rules
 

@@ -9,11 +9,17 @@ CBL documentation is organized by layer and topic. Start with the [positioning s
 | [Architecture index](Architecture/README.md) | Section index |
 | [Positioning](Architecture/Positioning.md) | Target architecture, claim boundary, contact programs, morphology, PCMF |
 | [Overview](Architecture/Overview.md) | Three layers, ownership, tick data flow |
-| [Kernel](Architecture/Kernel.md) | Kernel responsibilities, guarantees, Coupling interface |
+| [Kernel](Architecture/Kernel.md) | Kernel responsibilities, prescribed-velocity stance, guarantees, coupling interface |
 | [Animation](Architecture/Animation.md) | PCMF animation layer: inputs, field/solve, force feedback, report |
 | [Coupling](Architecture/Coupling.md) | Contracts, timeline, authority, root-motion ledger |
 | [Frame pipeline](Architecture/FramePipeline.md) | Tick order, rates, fallback, replay |
-| [Latency](Architecture/Latency.md) | One-tick report staleness and the target predictor-corrector design |
+| [Latency](Architecture/Latency.md) | Predictor-corrector with plan/phase validity, impulse cap/debt, transitions |
+| [Claim boundary](Architecture/ClaimBoundary.md) | Physical horizontal/contact vs accounted height/facing/collision |
+| [Phase model](Architecture/PhaseModel.md) | Phase domain, patterns, windows, events/conflicts |
+| [Contact plan](Architecture/ContactPlan.md) | Footholds, support schedule, failure/fallback |
+| [Contract v2](Architecture/ContractV2.md) | Fields, units, capacities, validation, pose transport, determinism, modes/network |
+| [Field asset](Architecture/FieldAsset.md) | Field binary format, contact patterns, coverage, hot reload |
+| [Status matrix](Architecture/Status.md) | Single status matrix for the architecture |
 | [Motion adaptation](Architecture/MotionAdaptation.md) | Full PCMF specification: representation, equations, data, performance, validation |
 | [Animation system review](Architecture/AnimationSystemReview.md) | PCMF design review, approval conditions, risks, and acceptance gates |
 | [Architecture review](Architecture/ArchitectureReview.md) | Document-only review: physical claim boundary, predicted contact, phase plan, contract, determinism |

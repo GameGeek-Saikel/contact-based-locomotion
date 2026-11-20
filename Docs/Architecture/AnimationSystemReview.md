@@ -1,6 +1,6 @@
 # Animation system review
 
-Status: design review of the target architecture. The review covers the **physics-coupled motion field (PCMF)** specified in [Motion adaptation](MotionAdaptation.md), not the borrowed Motion Matching demo. The PCMF is approved for implementation as a bounded prototype, subject to the gates below. The borrowed demo is a comparison baseline, not the review target.
+Status: design review of the target architecture. The review covers the **physics-coupled motion field (PCMF)** specified in [Motion adaptation](MotionAdaptation.md), not the borrowed Motion Matching demo. The PCMF is approved for implementation as a bounded prototype, subject to the gates below. The borrowed demo is a comparison baseline, not the review target. The document-level findings and resolutions are tracked in [Architecture review](ArchitectureReview.md); the single status matrix is [Status](Status.md).
 
 ## Mandate
 

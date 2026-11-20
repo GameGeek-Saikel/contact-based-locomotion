@@ -2,12 +2,15 @@
 
 Absolute anchor slip is the primary foot-contact health metric. It is the distance between the current foot contact point and the point where that foot first established support, not a speed. A speed gate misclassifies both directions: a 2 cm correction in one tick is 1.2 m/s at 60 Hz but only 2 cm of slip, while a slow 5 cm drag has a small speed and passes a speed gate.
 
+The distance is measured in the **contact frame** (the support plane/tangent plus its gradient) or in 3D when the support is non-planar. A horizontal-only distance under-reports slip along a slope. The gate is normalized by foot length or stride for non-humanoid/morphology profiles; the 45 mm default is a humanoid starting value, not a universal constant.
+
 ## Definitions
 
 | Quantity | Definition | Role |
 |---|---|---|
-| Absolute anchor slip | Horizontal distance between the current lowest sole contact point and the contact point captured at the first confirmed support tick of the plant | Primary metric |
+| Absolute anchor slip | Contact-frame (or 3D) distance between the current sole contact point and the point captured at the first confirmed support tick of the plant | Primary metric |
 | Per-plant peak | Maximum absolute slip over one plant | Force/pose gate |
+| Normalized slip | Absolute slip divided by foot length or stride, per morphology profile | Cross-morphology gate |
 | Anchor slip rate | Change of slip per tick | Diagnostic only |
 | Sole world velocity | World velocity of the display sole | Diagnostic only |
 | Code/animation travel ratio | Body displacement divided by support-foot model travel over a window | Separate consistency diagnostic |
@@ -28,7 +31,7 @@ The rate is a diagnostic. It must not cut force, release an anchor, or fail an a
 
 ## Target metric
 
-1. **Primary:** per-plant absolute horizontal distance of the actual lowest sole contact point from the first confirmed support position.
+1. **Primary:** per-plant absolute distance in the contact frame (or 3D) of the actual lowest sole contact point from the first confirmed support position.
 2. **Secondary:** per-plant absolute ankle drift, for cases where foot roll makes the sole point noisy.
 3. **Diagnostics only:** slip rate, sole world velocity, code/animation travel ratio. They may inform a visual review but do not gate absolute slip.
 
@@ -43,7 +46,7 @@ The rate is a diagnostic. It must not cut force, release an anchor, or fail an a
 
 - Per limb: current absolute slip, per-plant peak, plant ticks, gate eligibility, teleport and roll counts.
 - Body: maximum and mean absolute slip across measured limbs, sample count, maximum plant peak.
-- Gate: per-limb absolute limit (the initial PCMF gate is 45 mm, configurable by morphology), applied after grace and only to valid samples. The derate shape is linear and must be documented.
+- Gate: per-limb absolute limit (initial humanoid default 45 mm, scaled by the morphology profile), applied after grace and only to valid samples. The derate shape is linear and documented. A multi-point foot frame/plane gradient is used for stairs, ridges, and roll; see [Motion adaptation](MotionAdaptation.md).
 
 ## Acceptance cases
 
@@ -60,7 +63,7 @@ The rate is a diagnostic. It must not cut force, release an anchor, or fail an a
 
 ## Contract
 
-The PCMF report carries per-limb `AbsoluteAnchorSlip`, `PerPlantPeak`, `AnchorAge`, `PlantId`, `ReleaseReason`, and reset counters. The kernel query/report v2 extension carries these fields; V1's `FootSlipRatio` is a speed ratio and is not a substitute. The acceptance path is:
+The PCMF report carries per-limb `AbsoluteAnchorSlip`, `NormalizedSlip`, `PerPlantPeak`, `AnchorAge`, `PlantId`, `ReleaseReason`, and reset counters, plus the contact-frame id/normal/gradient and the morphology profile id. The kernel query/report v2 extension carries these fields; V1's `FootSlipRatio` is a speed ratio and is not a substitute. The root-height policy is lowest support + pelvis, reach-clamped; a higher support does not overextend the lower leg. See [Motion adaptation](MotionAdaptation.md) and [Contract v2](ContractV2.md). The acceptance path is:
 
 ```text
 PCMF report slip + anchor state

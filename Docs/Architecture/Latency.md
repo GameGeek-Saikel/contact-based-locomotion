@@ -118,6 +118,9 @@ The body has already advanced using the predicted contact. The correction is app
 | `PoseCorrection` | Applied pose offset, bounded |
 | `ContactCorrection` | Correction carried into the next step, bounded |
 | `PredictionAge` | Ticks since the last actual report used for prediction; 0 in steady state |
+| `PredictionDebtImpulse` | Predicted minus actual impulse, per limb |
+| `PredictionDebtEnergy` | Predicted minus actual energy, bounded |
+| `PlanId` / `PhaseEpoch` | Plan/phase used by the prediction |
 
 The existing `MotionLedger` fields stay; the extension is additive and versioned.
 
@@ -127,9 +130,9 @@ The existing `MotionLedger` fields stay; the extension is additive and versioned
 |---|---|
 | L1 | Prediction is a pure function of explicit inputs; replay includes the predicted report and the correction. |
 | L2 | The kernel remains the only writer of the canonical state. Prediction and correction never write position, velocity, or facing directly. |
-| L3 | Prediction cannot add energy; any velocity correction passes the authority and energy budget. |
+| L3 | Predicted support/tangential impulse is capped; prediction debt is recorded and repaid/clipped within the authority/energy budget; prediction cannot add net energy. |
 | L4 | A prediction failure is observable and falls back to the last actual report; it is never silent. |
-| L5 | Kernel contact/force is authoritative and the animation phase is a proposal. Prediction preserves or falls back; it does not invent contact or veto a valid contact. |
+| L5 | Kernel contact/force is authoritative and the animation phase/plan is a proposal. Prediction preserves or falls back; it does not invent contact or veto a valid contact. |
 | L6 | Pose correction is bounded and is applied before the shape snapshot and render, never after. |
 | L7 | Same inputs, same prediction decisions, and same actual report produce the same state hash. |
 

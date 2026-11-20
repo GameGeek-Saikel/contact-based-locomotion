@@ -32,6 +32,22 @@ The Locomotion Description Format describes locomotion patterns, turns, impulse 
 
 Capacity: `MaxLdfPatterns = 8`, `MaxLdfTurns = 8`, `MaxLdfProfiles = 16`, `MaxLdfMedia = 8`. A count above capacity is a load error, not a silent truncation.
 
+## Sub-schemas
+
+The binary block above is the container; the authored sub-schemas are:
+
+| Sub-schema | Fields |
+|---|---|
+| `LocomotionPattern` | regime, balance/posture/angular freedom, target speed, force/power envelope, traction, contact gate, support policy, pattern id |
+| `TurnConstraint` | `A0/A1/A2`, pivot acceleration/speed, yaw-rate cap |
+| `ImpulseProfile` | force cap, charge, hold, target speed, release, budget owner, phase mask |
+| `MediumResponse` | gravity, buoyancy, drag, friction, resistance |
+| `Gait` | phase offsets, duty, stride, support polygon, contact pattern |
+| `ForceSite` | limb, force, direction, windup, follow-through, brake, slip limit |
+| `Style` | stride, clearance, pelvis, arm swing, torso lean, style anchors |
+
+Per-limb force sites are LDF data, not host tuning. The PCMF field asset (basis/coefficients/anchors/coverage/checksum) is specified in [Field asset](../Architecture/FieldAsset.md); the container above does not store the field asset.
+
 ## Validation
 
 `ValidateLdfDocument` checks in order: version, the four capacities, each pattern, each medium, then each impulse profile. It returns the first failing flag and its index.

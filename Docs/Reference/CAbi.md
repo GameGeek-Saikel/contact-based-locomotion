@@ -74,6 +74,9 @@ This is a defensive fallback, not validation. Call `cbl_validate_snapshot` befor
 | Nested mirror types | Query the size with `cbl_get_struct_size(kind)` |
 | Enum fields | Fixed-width integers |
 | Snapshot | `CblCollisionSnapshot` matches `CollisionSnapshotT<64, 512>` bit for bit: 37,928 B |
+| Crowd snapshot | Per-character in crowd mode; the 64-actor/512-contact default is a world default, not a 100-character budget |
+| PCMF boundary | `MotionQueryV2`/`MotionReportV2` are C++ backend types; the PCMF is not part of the stable C ABI until a C wrapper is added |
+| Pose transport | Caller-owned fixed-capacity pose buffer; no cross-library pose handle |
 | Version | ABI 0.3.0. The major version must match; minor and patch changes use `struct_size` |
 | Export macro | `CBL_API` expands for shared builds and is empty for static builds |
 | Error reporting | Return value; `cbl_arbitrate_ex` reports details through `FirstError` |
@@ -88,3 +91,5 @@ This is a defensive fallback, not validation. Call `cbl_validate_snapshot` befor
 | Kernel-internal types | C++ headers under `Cbl/Cbl.h` |
 
 Type kinds are stable: `CblStructKind_Count` is a sentinel, and `cbl_get_struct_size` returns 0 for it.
+
+Contract v2 capacities, validation, and determinism scope are in [Contract v2](../Architecture/ContractV2.md). The C ABI remains the kernel step/contact/arbitrate/snapshot/hash surface; it does not imply that the PCMF backend is C-ABI-stable.

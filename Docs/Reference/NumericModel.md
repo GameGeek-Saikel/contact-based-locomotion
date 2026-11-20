@@ -16,11 +16,11 @@ Most quanta are powers of two. Dequantization by a power-of-two scale is exact i
 | Mass | 1 g | `Math::MassScalar` |
 | Impulse | 1/65536 kg*m/s | `Math::ImpulseScalar` |
 | Power | 1/1024 W | `Math::PowerScalar` |
-| Contact normal force | 1/1024 N | `Contacts::ForceFractionBits = 10`; host diagnostic and replay only |
+| Contact normal force | 1/1024 N | `Contacts::ForceFractionBits = 10`; contract-v2 field and replay |
 | Working-layer position | 1/2^24 m | `Math::WorkingPositionScalar` |
 | Relock period | 60 ticks | `Math::RelockPeriodTicks` |
 
-`BudgetPoint::NormalForceRaw` is a quantized diagnostic view at 1/1024 N. The solver uses the unquantized `ComputeNormalLoadNewtons` value so that rounding does not accumulate into speed drift.
+`BudgetPoint::NormalForceRaw` is a quantized contract/replay view at 1/1024 N. The solver uses the unquantized `ComputeNormalLoadNewtons` value so that rounding does not accumulate into speed drift. The PCMF receives the quantized field; its floating math does not inherit the kernel bitwise guarantee.
 
 ## Representation layers
 
@@ -29,6 +29,10 @@ Most quanta are powers of two. Dequantization by a power-of-two scale is exact i
 | Working layer | `WorkingState` / `FixedWorkingState` | Per-step computation with error-feedback residuals |
 | State layer | `CanonicalState` (48-byte fixed-point) | Authoritative displacement, snapshots, rollback, network, hashing |
 | Exchange layer | Explicit field order, little-endian 48 bytes | Replay frames, messages, golden vectors |
+
+## Determinism scope
+
+The kernel fixed-point path is bitwise on supported platforms. The PCMF uses floating softmax/iterations/pose and is **replay-deterministic by decision record**, not bitwise cross-platform. Replay includes top-k/order, quantized weights/phase, LOD/mode, plan/phase epoch, and prediction debt. See [Contract v2](../Architecture/ContractV2.md) and [Claim boundary](../Architecture/ClaimBoundary.md).
 
 ## Error bounds
 
