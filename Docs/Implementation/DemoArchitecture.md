@@ -7,7 +7,7 @@ animation lab presentation, the Motion Matching runtime, and the CBL kernel
 displacement layer run in one loop. The animation and physics labs are subsets of
 the same executable, not separate products.
 
-The fused demo is the reference integration for the fully physical displacement path. The animation stack is borrowed; see [Borrowed components](../Reference/BorrowedComponents.md). The one-tick stance latch in the fused order is the current pipeline; the target predictor-corrector is in [Latency](../Architecture/Latency.md).
+The fused demo is the reference integration for the fully physical horizontal/contact displacement path. Vertical terrain height is still a host containment/ground-follow path, and the borrowed animation stack is not approved against the five owner requirements. See [Borrowed components](../Reference/BorrowedComponents.md) and [Animation system review](../Architecture/AnimationSystemReview.md). The one-tick stance latch in the fused order is the current pipeline; the target predictor-corrector is in [Latency](../Architecture/Latency.md).
 
 | Mode | Entry | Contents | Dependencies |
 |---|---|---|---|

@@ -5,7 +5,7 @@ the fused demo: the animation lab, Motion Matching runtime, and the CBL kernel
 displacement layer run in one loop. The animation and physics labs are subsets of
 the same executable, selected with `--mode`.
 
-The fused demo is the integration reference for the fully physical displacement path. The Motion Matching, foot-lock, and grounding stack is borrowed to make the kernel playable; it is not the project's technical route. See [Borrowed components](../Reference/BorrowedComponents.md) and [Positioning](../Architecture/Positioning.md).
+The fused demo is the integration reference for the fully physical horizontal/contact displacement path; vertical height is a host ground-follow path. The Motion Matching, foot-lock, and grounding stack is borrowed to make the kernel playable and is not approved as the final animation architecture. See [Borrowed components](../Reference/BorrowedComponents.md), [Positioning](../Architecture/Positioning.md), and [Animation system review](../Architecture/AnimationSystemReview.md).
 
 | Mode | Command | Contents |
 |---|---|---|

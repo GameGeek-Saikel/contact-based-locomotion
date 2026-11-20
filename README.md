@@ -4,7 +4,9 @@
   <img src="Docs/Assets/debug-view.png" alt="CBL reference demo" width="100%"/>
 </p>
 
-CBL is an engine-agnostic, **fully physical** locomotion kernel for 3D characters. Every meter of body displacement comes from a deterministic contact-impulse solve. The animation layer supplies pose, support phase, and contact geometry; it never writes displacement. A typed coupling layer keeps ownership, timing, and error accounting explicit.
+CBL is an engine-agnostic locomotion kernel whose **horizontal body displacement and contact support are fully physical**: every meter of horizontal movement comes from a deterministic contact-impulse solve. The animation layer supplies pose, support phase, and contact geometry; it never writes horizontal displacement. A typed coupling layer keeps ownership, timing, and error accounting explicit.
+
+The reference demo is not fully physical in every axis yet. Vertical terrain height is a host containment/ground-follow path, facing is host/animation-owned, and the borrowed Motion Matching animation stack does not meet the five owner requirements (data efficiency, 100-character performance, force feedback, physics-authoritative trajectory, terrain response). The independent review and conditional PCMF approval are in [Animation system review](Docs/Architecture/AnimationSystemReview.md); full physical height and animation remain targets.
 
 The reference demo uses Motion Matching, foot lock, and display grounding so that the kernel can be played and tested. Those components are **borrowed** to complete the demo and are not the project's technical route. See [Borrowed components](Docs/Reference/BorrowedComponents.md).
 
@@ -12,12 +14,13 @@ The reference demo uses Motion Matching, foot lock, and display grounding so tha
 
 | Question | CBL's answer | Status |
 |---|---|---|
-| Where does body movement come from? | Contact impulses after authority, contact budget, friction cone, power budget, and collision. No root motion, input integration, or scripted translation writes the canonical state. | Implemented |
+| Where does body movement come from? | Horizontal contact impulses after authority, contact budget, friction cone, power budget, and collision. No root motion, input integration, or scripted translation writes the horizontal canonical state. | Implemented for horizontal/contact; vertical height is host ground-follow |
 | How does a designer build a movement technique? | As a contact program: locomotion pattern, turn curve, impulse profile, per-limb force site, surface response. The solver produces the motion; balance is explicit and testable. | Partially implemented |
 | Does it only work for humanoids? | The contract has eight per-limb channels; a six-leg stance uses the same budget, support, solve, and coupling path. Gait is data, not a species branch. | Kernel boundary implemented |
 | What about the one-tick delay? | Target: predict the current tick's report from the last actual report and correct against the actual report in the same frame. The reference pipeline still uses a one-tick latch. | Target design |
-| What about the animation stack? | Motion Matching and foot lock are a borrowed baseline. The target is one contact-constrained motion adaptation layer that treats sliding, foot reach, and contact as one problem. | Borrowed baseline; target design |
+| What about the animation stack? | Motion Matching and foot lock are a borrowed baseline. It does not meet the five owner requirements; the target is a compact physics-coupled motion field (PCMF) with a contact-constrained solve. | Borrowed baseline; not approved; PCMF conditionally approved for a prototype |
 | Why not a learned model? | The displacement layer has no network, training data, or inference. Cost is fixed per tick and scales with contacts, not with a model or database. | Measured for the kernel |
+| What about 100-character performance? | The animation-owned cost is about 24 us/character flat and 69-82 us/character course; 100 characters are 2.4-8.2 ms, over the 1.5 ms animation target. The kernel is separate. | Not met; conditional PCMF target |
 
 The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). The short version: CBL claims the displacement kernel, the coupling contract, the morphology-neutral channel model, and the performance/verification of that core. It does not claim Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, or the animation assets.
 
@@ -26,10 +29,10 @@ The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). T
 - Deterministic kernel: 48-byte quantized canonical state, 60 Hz fixed tick, authority arbitration, contact budget, friction cones, energy projection, support constraint, collide-and-slide, replay hashing, and a stable C ABI.
 - Contract: fixed-capacity `MotionQuery`, `MotionReport`, and `MotionLedger`; one-tick latch; authority modes; residual ledger.
 - Morphology-neutral coupling: eight per-limb channels; a six-leg slice through the same budget, solve, and latch.
-- Reference demo in three modes: fused (default), animation, and physics. The fused mode makes the kernel the only writer of body position.
+- Reference demo in three modes: fused (default), animation, and physics. The fused mode makes the kernel the only writer of horizontal body position; vertical height is a host ground-follow path.
 - C++20, CMake 3.24 or newer, OpenGL 3.3, and a C ABI for C#, GDScript, Rust, and engine plugins.
 
-Known limitation: the demo's per-leg force cut, governor, and dedicated slip probes use the absolute contact-to-anchor distance, including the 2 cm one-tick versus slow 5 cm cases. Display grounding and the camera-turn/start/turn motion-quality probes still use sole-speed diagnostics. See [Foot slip metric](Docs/Architecture/SlipMetric.md).
+Known limitations: the demo's per-leg force cut, governor, and dedicated slip probes use the absolute contact-to-anchor distance, including the 2 cm one-tick versus slow 5 cm cases; display grounding and the camera-turn/start/turn motion-quality probes still use sole-speed diagnostics. See [Foot slip metric](Docs/Architecture/SlipMetric.md). The borrowed animation stack is not approved against the five owner requirements; its animation-owned cost is about 24 us/character flat and 69-82 us/character course, and 100 characters are 2.4-8.2 ms, over the 1.5 ms animation target. Vertical terrain height is a host ground-follow path. See [Animation system review](Docs/Architecture/AnimationSystemReview.md).
 
 ## Demo stack: borrowed
 
@@ -48,10 +51,10 @@ The kernel can be hosted with a different animation stack. If replacing the anim
 | Layer | Responsibility | Code | Status |
 |---|---|---|---|
 | Physics kernel | Canonical state, authority, contact budget, friction, impulses, energy, collide-and-slide | `Cbl/` | CBL contribution |
-| Animation | Motion Matching or another pose source, foot lock, grounding | `Animation/`; demo adapter in `Demo/Animation` | Borrowed demo baseline |
+| Animation | Motion Matching or another pose source, foot lock, grounding | `Animation/`; demo adapter in `Demo/Animation` | Borrowed baseline; not approved against the five requirements |
 | Coupling and bridge | `MotionQuery` / `MotionReport` / `MotionLedger`, fixed tick, latch or prediction, residual ledger | `Cbl/Core/Coupling` and `Bridge/` | CBL contribution |
 
-For the design, start with [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md). The claim boundary and the target designs are in [Positioning](Docs/Architecture/Positioning.md), [Latency](Docs/Architecture/Latency.md), and [Motion adaptation](Docs/Architecture/MotionAdaptation.md). The normative long form is the LaTeX paper in [Docs/Paper/](Docs/Paper/README.md).
+For the design, start with [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md). The claim boundary, the target designs, and the animation review are in [Positioning](Docs/Architecture/Positioning.md), [Latency](Docs/Architecture/Latency.md), [Motion adaptation](Docs/Architecture/MotionAdaptation.md), and [Animation system review](Docs/Architecture/AnimationSystemReview.md). The normative long form is the LaTeX paper in [Docs/Paper/](Docs/Paper/README.md).
 
 ## Requirements
 
@@ -141,6 +144,7 @@ CTest registers one entry per test target. The 64 entries cover the kernel, acce
 | Architecture overview | [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) |
 | Latency target | [Docs/Architecture/Latency.md](Docs/Architecture/Latency.md) |
 | Motion adaptation target | [Docs/Architecture/MotionAdaptation.md](Docs/Architecture/MotionAdaptation.md) |
+| Animation system review | [Docs/Architecture/AnimationSystemReview.md](Docs/Architecture/AnimationSystemReview.md) |
 | Foot slip metric | [Docs/Architecture/SlipMetric.md](Docs/Architecture/SlipMetric.md) |
 | Borrowed components | [Docs/Reference/BorrowedComponents.md](Docs/Reference/BorrowedComponents.md) |
 | Architecture paper | [Docs/Paper/README.md](Docs/Paper/README.md) |

@@ -36,15 +36,32 @@ The kernel has no neural network, no model weights, no training data, and no inf
 
 Borrowed baseline. Do not read these costs as CBL's contribution.
 
-| Item | Budget |
+| Item | Budget / measured range |
 |---|---|
-| Motion Matching search | 0.2-0.8 ms |
-| Pose evaluation | 0.1-0.3 ms |
-| Foot lock and rebase IK | 0.05-0.2 ms |
-| Display grounding | 3-7 rays per foot per tick: 3 probe points, a retest after aligning to the slope normal, a retest after lift, and forward clearance; at most 2 two-bone IK solves |
-| Root motion and ledger | < 0.05 ms |
+| Motion Matching search | 160-190 us per search on the real UAL database (300-440 us peak); 0.2-0.8 ms is the broad per-search budget |
+| Pose evaluation | 0.1-0.3 ms (budget) |
+| Foot lock and rebase IK | 0.05-0.2 ms (disabled in the fused demo) |
+| Display grounding | 9 probes per foot per pass (3 sole points + centre + 4 corners + placement); 18 probes/tick flat and 34-52 on slopes for two feet; 1-2 IK per foot and 1-4 FK passes. The earlier "3-7 rays per foot" figure understated the code by about 2.6x flat and 3.7-7.4x on slopes. |
+| Root motion and ledger | < 0.05 ms (disabled in the fused demo) |
 | Shape snapshot | 0.05-0.1 ms |
-| Animation microbenchmark | `Benchmarks/AnimationBench.cpp` (target `CBLAnimationBench`, synthetic database, report only) |
+| Animation microbenchmark | `Benchmarks/AnimationBench.cpp` (target `CBLAnimationBench`, synthetic 12-joint database, report only; not the production 65-joint pipeline) |
+
+## Animation system target: 100 characters
+
+The owner target is 1.5 ms of **animation CPU** for 100 high-precision characters, or 15 us/character/tick. It excludes the kernel, rendering, and GPU skinning; the scope and LOD must be stated.
+
+| Item | Current measured / derived | Target |
+|---|---|---|
+| Animation-owned per character, flat | 23.9-24.7 us | <=15 us |
+| Animation-owned per character, course | 68.6-81.5 us incl. engine apply/contact; 60.6-72.9 us excl. | <=15 us |
+| 100 characters, animation CPU | about 2.4 ms flat, 6.1-8.2 ms course | <=1.5 ms |
+| Search amortized at 10 Hz | 26.7-31.7 us/character/tick | <=4 us, or no per-character database search |
+| Per-tick heap allocation | at least one 67-node vector in `ApplyMotionPose` | 0 |
+| Database ownership | per runtime; 100 copies about 1.1 GB | one shared immutable copy <=16 MB |
+| FK passes/tick | 4-8 | 1 (plus optional worker/GPU) |
+| Display grounding probes/tick | 18 flat / 34-52 slope | <=8, kernel support planes, one pass |
+
+**Status: not met.** The realistic course path is 4.0-5.4x over; search alone is 1.8-2.1x the whole budget. A conditional path to 15 us exists with a compact/shared prior or batched search, 30 Hz pose, one FK, one grounding pass, kernel support planes, GPU/worker pose apply, no per-tick allocation, and staggered searches. It is not reachable with the current per-character 57-D Motion Matching path at 10 Hz and multi-pass display grounding. See [Animation system review](../Architecture/AnimationSystemReview.md).
 
 ## Reference measurements
 
@@ -65,13 +82,13 @@ These figures use the 57-dimensional feature layout with 6 trajectory segments. 
 
 Long-horizon search evaluates almost every frame because the horizon term raises candidate cost, so the basic-feature box lower bound cannot prune the tree. This is inherent to the mode. If a host needs a strict budget, lower `LongHorizonDepth` or `LongHorizonBeam`, or search less often.
 
-`CBLDemo` with the real UAL library (3621 frames, `EnableLongHorizon=true`) takes 160-190 us per search on average and 300-440 us at peak. The `--trace-mm` `us=` field reports these values.
+`CBLDemo` with the real UAL library (about 3.6-3.9k frames) takes 160-190 us per search on average and 300-440 us at peak without long-horizon search. The fused demo disables long horizon. The long-horizon bench is 1.26-1.40 ms per search, so 160-190 us must not be read as a long-horizon budget.
 
 ### Animation runtime
 
-`MotionRuntime::Tick` with the real UAL library takes about 0.03 ms per tick, including pose evaluation, the continuous direction layer, transitions, and the report.
+`MotionRuntime::Tick` is 6.6-6.7 us per tick on the flat scene (search suppressed by the continuous layer) and 43-54 us on the course scene including the 10 Hz search average. The older "about 0.03 ms" figure is not the current measured range; use the per-scene table below.
 
-The Animation Lab headless scene takes 30-38 us per tick on the course terrain (33-38 us MSVC dev, 30-31 us clang RelWithDebInfo) and 18-21 us on the flat scene. A 3000-frame headless run takes about 0.65 s, including about 0.56 s of asset and database startup.
+The Animation Lab headless scene takes 30-38 us per tick on the course terrain (33-38 us MSVC dev, 30-31 us clang RelWithDebInfo) and 18-21 us on the flat scene. A 3000-frame headless run takes about 0.65 s, including about 0.56 s of asset and database startup. These are animation-runtime subsets, not the full fused animation-owned cost.
 
 ### Fused Demo
 
@@ -84,7 +101,9 @@ Single tick in the default Demo: MSVC dev build, 60 Hz, animation and kernel dis
 
 `move` is the kernel step, `query` is query assembly, `runtime` is search plus pose advance, `pose` is display pose copy and transition, `ground` is display grounding, and `contacts` is contact sampling and write-back. `--trace-timing` prints these segments every 120 ticks.
 
-On the flat scene the kernel step is about 12 us and animation about 20 us. On the course scene the kernel step is about 45 us and animation about 60 us, including the 10 Hz search average. The course total is within the 0.07-0.15 ms A-1 budget for a common humanoid.
+The animation-owned total is about 23.9-24.7 us flat and 68.6-81.5 us course including engine pose apply/contact sampling (60.6-72.9 us excluding it). The kernel `move` segment is 6.9-7.6 us flat and 31-38 us course. The earlier text saying "kernel step 12 us / 45 us" exceeds the measured `move` segment that contains the kernel step; use the measured segment. The fused total is within the 0.07-0.15 ms A-1 budget for the kernel, but the animation side is 1.6x/4.0-5.4x over the 100-character animation target and the flat number is a best case because search is suppressed.
+
+**Measurement validity.** The fused config disables foot lock, ground rebase, root ledger, and long-horizon search, and the flat continuous layer suppresses search. The measured animation cost therefore excludes part of the documented stack; enabling those features adds cost. The 100-character figures are projections, not a crowd benchmark; there is no 100-character host or test in the repository.
 
 ### Cost drivers
 

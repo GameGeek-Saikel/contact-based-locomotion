@@ -21,7 +21,7 @@ render frame
   render interpolation of final pose N-1 and N
 ```
 
-Input produces intent and a traction request. It never writes displacement. The movement-authority state holds body velocity and the support foot; the support constraint turns the input target and foot motion into a requested velocity. Only the kernel solve changes the canonical state.
+Input produces intent and a traction request. It never writes horizontal displacement. The movement-authority state holds body velocity and the support foot; the support constraint turns the input target and foot motion into a requested velocity. The kernel solve writes the horizontal canonical state. **Current boundary:** the host containment sweep writes vertical terrain height after the step, several host paths write velocity/impulse outside the solve, facing is host/animation-owned, and animation phase can gate force. The target removes these paths; see [Animation system review](AnimationSystemReview.md).
 
 ## Frequencies
 
@@ -82,7 +82,7 @@ input -> MergeInputSnapshot -> MotionIntent -> steering -> Arbitrate
   -> contact sample and probe offsets for the next tick
 ```
 
-The kernel is the only writer of body position. Only contact force that carries weight, minus ground resistance, can accelerate the body. Animation reads the same tick state and the previous tick's contact. Contact data and `MotionReport` cross the layer boundary with a one-tick latch in the current pipeline; the target is in [Latency](Latency.md).
+The kernel is the only writer of horizontal body position; vertical height is a host ground-follow path in the reference demo. Only contact force that carries weight, minus ground resistance, can accelerate the body horizontally. Animation reads the same tick state and the previous tick's contact. Contact data and `MotionReport` cross the layer boundary with a one-tick latch in the current pipeline; the production path bypasses the served report. The target is in [Latency](Latency.md); the current-boundary evidence is in [Animation system review](AnimationSystemReview.md).
 
 ## Surface velocity
 

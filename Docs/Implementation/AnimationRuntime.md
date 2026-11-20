@@ -2,7 +2,7 @@
 
 `Animation/` is the engine-independent animation runtime. The demo connects glTF assets, kernel state, support surfaces, and rendering; the runtime does not know SDL, OpenGL, glm, or kernel types.
 
-**Status: borrowed baseline.** The runtime implements published Motion Matching, inertialization, foot-lock, and grounding techniques. It is not the project's claimed contribution; see [Borrowed components](../Reference/BorrowedComponents.md). The target replacement is the [motion adaptation layer](../Architecture/MotionAdaptation.md).
+**Status: borrowed baseline, not approved as the final animation architecture.** The runtime implements published Motion Matching, inertialization, foot-lock, and grounding techniques. It does not meet the five owner requirements (data efficiency, 100-character performance, physics-authoritative coupling, force feedback, terrain response); the independent verdict is in [Animation system review](../Architecture/AnimationSystemReview.md). It is not the project's claimed contribution; see [Borrowed components](../Reference/BorrowedComponents.md). The target replacement is the [physics-coupled motion field](../Architecture/MotionAdaptation.md).
 
 ## Code map
 
@@ -29,8 +29,8 @@ Animation uses Y-up, +Z forward, +X right (glTF and the demo). The kernel uses Z
 1. Resample at 60 Hz.
 2. Detect real root motion from root-joint translation; otherwise generate a synthetic distance track from support-phase speed.
 3. Annotate foot contact with a lowest-point band, vertical-speed threshold, and two-frame hysteresis. Authored speed for in-place clips is **2 × mean horizontal foot peak-to-peak displacement / period**; ball roll inflates per-sample support speed, so it is not used.
-4. Compute 57 features: trajectory position (12), trajectory direction (12), two feet (12), hip speed (3), environment footprint (18). In-place clips keep `RootPosition` at zero so foot features do not drift.
-5. Compute mean and standard deviation with a per-group standard-deviation floor, build 16/64-frame AABBs, and emit coverage plus warnings.
+4. Compute 57 nominal features: trajectory position (12), trajectory direction (12), two feet (12), hip speed (3), environment footprint (18). Only feet 0 and 1 enter the search; the 18 environment dimensions repeat trajectory position and body height, while the environment cost reads the query proxies directly. The effective control is closer to 30 unique values. In-place clips keep `RootPosition` at zero so foot features do not drift.
+5. Compute mean and standard deviation with a per-group standard-deviation floor, build 16/64-frame AABBs. Coverage is per clip only; missing-direction/query coverage warnings are not implemented (the current warnings are empty-clip only).
 6. Preprocess contact impulses (v10).
 
 ### Contact preprocessing (v10)
@@ -189,9 +189,12 @@ The blend angle must be in the snapshot: it persists across ticks and determines
 
 ## Limitations
 
+- The representation is humanoid: the search uses two feet, the 8-way blend is fixed at 8 directions, the adapter hard-codes left/right chains, and the solo anchor solver has one active foot. The kernel/contract capacity is eight channels; the animation representation is not.
+- The nominal 57-D vector has about 30 unique values; there is no angular/lateral velocity, torso/aim, contact-phase, support-normal, load/force, style, or morphology channel. Force/impulse data is not in the animation contract.
 - UAL clips are in-place and contain no authored stair, slope, or stop locomotion. Display grounding and Motion Matching transitions cover those cases. Synthesized directional loops are placeholders, not motion-capture quality.
 - Environment proxies cover static boxes only. Triangles, moving platforms, and complex meshes need host extensions.
 - Long-horizon search is a bounded recursive beam rollout, not an exhaustive expansion.
 - LMM and a full Stage C authority/height write-back path are out of scope.
 - Runtime foot lock and the secondary foot anchor are off by default; under contact drive they stretch the leg instead of removing the residual.
-- Display grounding has no horizontal support lock, no stair-foot placement, and no foot pitch on stair edges. Stairs still use flat Walk clips.
+- Display grounding has no horizontal support lock, no stair-foot placement, and no foot pitch on stair edges. Stairs still use flat Walk clips; vertical body height is a host ground-follow snap, not a contact impulse.
+- The current animation-owned cost is about 24 us/character flat and 69-82 us/character course; 100 characters are 2.4-8.2 ms, 1.6x/4.0-5.4x over the 1.5 ms target. There is no 100-character benchmark or shared database.
