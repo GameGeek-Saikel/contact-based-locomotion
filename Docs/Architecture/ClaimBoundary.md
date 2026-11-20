@@ -1,6 +1,6 @@
 # Claim boundary
 
-This page is the single claim boundary for the target architecture. It replaces the earlier "every meter is contact-physical" generalization. The kernel is fully physical for the horizontal/contact channel; vertical height, facing, and collision are **accounted kinematic channels**, not contact impulses. Each channel has an explicit writer, actuator, budget, and failure mode.
+This page is the claim boundary for the target architecture. The kernel is fully physical for the horizontal/contact channel; vertical height, facing, and collision are **accounted kinematic channels**, not contact impulses. Each channel has an explicit writer, actuator, budget, and failure mode.
 
 ## Physical channel
 
@@ -74,4 +74,3 @@ A floating PCMF in the loop does not inherit the kernel's bitwise guarantee. The
 - [Kernel](Kernel.md): stance boundary and contact model.
 - [Motion adaptation](MotionAdaptation.md): PCMF field/solve.
 - [Performance budget](../Reference/PerformanceBudget.md): end-to-end crowd budget.
-- [Architecture review](ArchitectureReview.md): findings F1, F2, F9.

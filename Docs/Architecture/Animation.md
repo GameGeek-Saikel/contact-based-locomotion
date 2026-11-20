@@ -1,6 +1,6 @@
 # Animation layer
 
-The animation layer is the **physics-coupled motion field (PCMF)**. It consumes the kernel query and produces pose, a phase proposal, anchors, and a report. It does not write body state. This page is the layer summary; the full representation, equations, data construction, and validation are in [Motion adaptation](MotionAdaptation.md).
+The animation layer is the **physics-coupled motion field (PCMF)**. It consumes the kernel query and produces pose, a phase proposal, anchors, and a report. It does not write body state. The layer summary is below; the full representation, equations, data construction, and validation are in [Motion adaptation](MotionAdaptation.md).
 
 The target PCMF module is `Animation/PCMF/`. The borrowed Motion Matching baseline lives in `Animation/`/`Demo/Animation` and is used only to keep the reference demo playable; it is a replaceable backend, not the target architecture. Its implementation notes remain in [Animation runtime](../Implementation/AnimationRuntime.md); they are reference material, not the design.
 
@@ -94,4 +94,4 @@ The target is 15 us/character and 1.5 ms animation CPU for 100 high-precision ch
 
 ## Status
 
-The PCMF is specified and approved for a bounded implementation prototype; it is not a measured result yet. The Motion Matching backend is a borrowed comparison baseline. The paper and [Status](Status.md) state the same boundary.
+The PCMF is specified for a bounded implementation prototype; it is not a measured result yet. The Motion Matching backend is a borrowed comparison baseline. The paper and [Status](Status.md) state the same boundary.

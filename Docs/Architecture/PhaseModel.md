@@ -1,6 +1,6 @@
 # Phase model
 
-Phase is the shared clock of the contact program, the PCMF, and the predictor. This page defines it; prior documents used "phase" without a domain or ownership rule.
+Phase is the shared clock of the contact program, the PCMF, and the predictor. The model below defines the domain, ownership, and events.
 
 ## Definitions
 
@@ -16,7 +16,7 @@ Phase is the shared clock of the contact program, the PCMF, and the predictor. T
 | Landing | A limb entering its contact window this tick | event |
 | Liftoff | A limb leaving its contact window this tick | event |
 | Phase age | Ticks since the last phase epoch/reset | ticks |
-| Phase confidence | Predictor/estimator confidence in the proposed phase | Q1.15 |
+| Phase confidence | Predictor/estimator confidence in the proposed phase | 15-bit fraction |
 
 `phase_epoch` increments on reset, teleport, mode switch, contact-plan replacement, or a phase discontinuity. Phase is **not** a pose-frame index and is **not** a fractional contact weight.
 
@@ -67,7 +67,7 @@ The v2 contract carries:
 | Field | Meaning |
 |---|---|
 | `PhaseEpoch` | Monotonic epoch; resets on discontinuity |
-| `BodyPhase` | Q0.16 phase in `[0,1)` |
+| `BodyPhase` | 16-bit fraction phase in `[0,1)` |
 | `LimbPhase[L]` | Per-limb phase |
 | `PhaseRate` | Phase/tick |
 | `PhaseConfidence[L]` | Proposal confidence |
@@ -91,4 +91,3 @@ The v2 contract carries:
 - [Latency](Latency.md): prediction rules using phase age/validity.
 - [Contract v2](ContractV2.md): phase fields.
 - [Motion adaptation](MotionAdaptation.md): field/pattern selection.
-- [Architecture review](ArchitectureReview.md): finding F4.

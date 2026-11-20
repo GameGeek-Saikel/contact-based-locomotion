@@ -20,7 +20,7 @@ Absolute slip is a world-space contact property. The PCMF report carries it per 
 
 ## Why the rate is not the gate
 
-| Case | Absolute slip | Slip rate | Required verdict |
+| Case | Absolute slip | Slip rate | Expected result |
 |---|---|---|---|
 | 2 cm in one tick, then stop | 2 cm | 1.2 m/s | Pass: small absolute slip |
 | 5 cm over one second | 5 cm | 0.05 m/s | Fail: real drag |
@@ -33,7 +33,7 @@ The rate is a diagnostic. It must not cut force, release an anchor, or fail an a
 
 1. **Primary:** per-plant absolute distance in the contact frame (or 3D) of the actual lowest sole contact point from the first confirmed support position.
 2. **Secondary:** per-plant absolute ankle drift, for cases where foot roll makes the sole point noisy.
-3. **Diagnostics only:** slip rate, sole world velocity, code/animation travel ratio. They may inform a visual review but do not gate absolute slip.
+3. **Diagnostics only:** slip rate, sole world velocity, code/animation travel ratio. They may inform a visual inspection but do not gate absolute slip.
 
 ### Anchor lifecycle
 
@@ -57,7 +57,7 @@ The rate is a diagnostic. It must not cut force, release an anchor, or fail an a
 | Oscillation | 2 cm out, 2 cm back | Peak 2 cm; no derate; rate diagnostic |
 | Teleport | 35 cm in one tick | Reset count 1; teleport not counted as slip |
 | Support loss | Swing then new plant | New anchor; previous plant maximum retained |
-| Tick rate | Same 2 cm at 30/60/120 Hz | Absolute verdict identical; rate differs and is not gated |
+| Tick rate | Same 2 cm at 30/60/120 Hz | Absolute result identical; rate differs and is not gated |
 | Roll switch | Toe/heel switch over 12 cm | Re-anchor without counting the roll as slip |
 | Invalid sample | No sample or too few plants | Fail closed or report insufficient data; do not pass on a default |
 

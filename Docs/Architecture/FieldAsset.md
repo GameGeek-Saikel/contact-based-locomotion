@@ -1,6 +1,6 @@
 # Field asset
 
-The PCMF field is a compact, versioned asset. This page defines its binary format, build pipeline, contact-pattern separation, coverage metric, and hot-reload rules. It is the missing authoring/data plane for the design.
+The PCMF field is a compact, versioned asset. This page defines its binary format, build pipeline, contact-pattern separation, coverage metric, and hot-reload rules. It defines the authoring and data plane.
 
 ## Separation of pose and contact
 
@@ -44,7 +44,7 @@ Every section has `offset`, `count`, `stride`; the loader validates bounds, alig
 4. Place control anchors `z_i` and fit `W`, `tau`, top-k. Check partition-of-unity, no negative weights, top-k boundary continuity, and phase-warp monotonicity.
 5. Build coverage metadata over the query distribution: for each cell, count, nearest anchors, expected support pattern, validity; define a fallback cell.
 6. Build style anchors and topology/retarget maps.
-7. Evaluate quality-vs-clips and leave-one-clip-out; reject if the declared review delta is missed.
+7. Evaluate quality-vs-clips and leave-one-clip-out; reject if the declared quality delta is missed.
 
 ## Coverage and continuity
 
@@ -89,4 +89,3 @@ Per-limb force sites leave host tuning; they are LDF data and are carried to the
 - [Phase model](PhaseModel.md): pattern/phase.
 - [Contract v2](ContractV2.md): fields/validation.
 - [LDF schema](../Reference/LdfSchema.md): authoring format.
-- [Architecture review](ArchitectureReview.md): findings F10, F12.

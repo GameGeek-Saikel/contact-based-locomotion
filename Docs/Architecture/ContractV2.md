@@ -1,6 +1,6 @@
 # Contract v2
 
-`MotionQueryV2` / `MotionReportV2` are the typed boundary between the kernel and the PCMF. This page closes the field, capacity, validation, determinism, and transport questions. It is a target contract; V1 remains a compatibility path.
+`MotionQueryV2` / `MotionReportV2` are the typed boundary between the kernel and the PCMF. The contract defines the field, capacity, validation, determinism, and transport. It is a target contract; V1 remains a compatibility path.
 
 ## Scope
 
@@ -17,15 +17,15 @@ Evaluate(const MotionQueryV2& query, PoseBuffer& pose) -> MotionReportV2
 | Block | Field | Type/unit | Frame | Capacity | Invalid |
 |---|---|---|---|---|---|
 | Identity | `Tick`, `StateEpoch`, `Mode`, `ModeEpoch`, `DeltaMicroseconds` | u64/u32/u16 | - | - | 0 tick = first |
-| Body | `Position`, `Velocity` | Q12.4 m, Q16.16 m/s | kernel world | - | non-finite, extreme |
-| Body | `Facing`, `YawRate`, `Height` | Q0.15, Q16.16 rad/s, Q12.4 m | world | - | zero facing |
+| Body | `Position`, `Velocity` | 12.4 fixed m, 16.16 fixed m/s | kernel world | - | non-finite, extreme |
+| Body | `Facing`, `YawRate`, `Height` | 15-bit fraction, 16.16 fixed rad/s, 12.4 fixed m | world | - | zero facing |
 | Body | `Grounded`, `ContactCount` | flags/u8 | - | 8 | count > capacity |
 | Trajectory | `Samples[H]` (position, velocity, facing, contact mask, available accel/traction, required impulse, flags) | fixed structs | world | H=8 | `Saturated`, `Unknown` |
-| Limbs | `Phase`, `PhaseRate`, `Contact`, `NormalForce`, `TangentialForce`, `Impulse`, `LoadShare`, `Traction`, `Windup`, `Slip` | Q0.16/…/Q1.15 | body/support | L=8 | `LimbInvalid` |
+| Limbs | `Phase`, `PhaseRate`, `Contact`, `NormalForce`, `TangentialForce`, `Impulse`, `LoadShare`, `Traction`, `Windup`, `Slip` | 16-bit fraction/…/15-bit fraction | body/support | L=8 | `LimbInvalid` |
 | Supports | `SupportPlanes[P]` (point, normal, surface velocity, friction, load, traction, anchor age) | fixed structs | world | P=8 | count > P |
 | Plan | `PlanId`, `PatternId`, `PhaseEpoch`, per-limb windows/footholds/confidence | fixed structs | world | L=8 | invalid plan rejects |
 | Environment | `HeightWindow` samples, footprints, confidence | fixed arrays | world | W=64 | missing -> fallback |
-| Aim/host | `AimYaw`, `TorsoYaw`, style, hints | Q0.15; POD | body | - | hints ignored if invalid |
+| Aim/host | `AimYaw`, `TorsoYaw`, style, hints | 15-bit fraction; POD | body | - | hints ignored if invalid |
 
 The query is solver-authored. `StateTick`/`StateEpoch` prove freshness; the host-hint block is non-physical and cannot carry authority.
 
@@ -33,12 +33,12 @@ The query is solver-authored. `StateTick`/`StateEpoch` prove freshness; the host
 
 | Block | Field | Type/unit | Capacity | Invalid |
 |---|---|---|---|---|
-| Pose | `Joints[J]` local transforms | Q16.16 TRS | J=128 | non-finite -> reject |
-| Root | `RootDelta`, `RootDeltaYaw`, actual travel | Q12.4 m, Q16.16 rad | - | teleport flag |
-| Phase | `PhaseEpoch`, `BodyPhase`, `LimbPhase[L]`, `PhaseConfidence[L]`, `PhaseFlags` | Q0.16 | L=8 | conflict -> fallback |
+| Pose | `Joints[J]` local transforms | 16.16 fixed TRS | J=128 | non-finite -> reject |
+| Root | `RootDelta`, `RootDeltaYaw`, actual travel | 12.4 fixed m, 16.16 fixed rad | - | teleport flag |
+| Phase | `PhaseEpoch`, `BodyPhase`, `LimbPhase[L]`, `PhaseConfidence[L]`, `PhaseFlags` | 16-bit fraction | L=8 | conflict -> fallback |
 | Contact | `Anchors[L]` (world, age, plant id, release reason), absolute slip, per-plant peak | fixed | L=8 | invalid anchor releases |
 | Plan | `PlanId`, `PlanFlags`, chosen footholds/confidence | fixed | L=8 | rejected plan |
-| Force | applied response offsets, phase-rate response | Q16.16 | L=8 | clipped flag |
+| Force | applied response offsets, phase-rate response | 16.16 fixed | L=8 | clipped flag |
 | Correction | `PoseCorrection`, `ContactCorrection`, prediction flags/age, quality | fixed | - | clipped |
 | Pose lifetime | caller-owned buffer | J transforms | J=128 | capacity fail -> report |
 
@@ -112,4 +112,3 @@ The contract is morphology-neutral (up to 8 limb channels). The field is not aut
 - [Claim boundary](ClaimBoundary.md): physical vs accounted.
 - [Coupling](Coupling.md): schedule/corrections.
 - [Motion adaptation](MotionAdaptation.md): PCMF.
-- [Architecture review](ArchitectureReview.md): findings F7, F8, F9, F13, F14, F15.

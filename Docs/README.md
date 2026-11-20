@@ -21,8 +21,7 @@ CBL documentation is organized by layer and topic. Start with the [positioning s
 | [Field asset](Architecture/FieldAsset.md) | Field binary format, contact patterns, coverage, hot reload |
 | [Status matrix](Architecture/Status.md) | Single status matrix for the architecture |
 | [Motion adaptation](Architecture/MotionAdaptation.md) | Full PCMF specification: representation, equations, data, performance, validation |
-| [Animation system review](Architecture/AnimationSystemReview.md) | PCMF design review, approval conditions, risks, and acceptance gates |
-| [Architecture review](Architecture/ArchitectureReview.md) | Document-only review: physical claim boundary, predicted contact, phase plan, contract, determinism |
+| [PCMF acceptance gates](Architecture/AnimationSystemReview.md) | Data, performance, authority, force, terrain, and determinism gates |
 | [Foot slip metric](Architecture/SlipMetric.md) | Absolute anchor slip: definition, lifecycle, gate, acceptance |
 
 ## Implementation

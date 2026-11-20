@@ -38,7 +38,7 @@
 \maketitle
 
 \begin{abstract}
-Animation-first character locomotion is a commodity: Motion Matching selects poses, a capsule controller integrates input, and root motion, warping, foot IK, and display grounding absorb the mismatch. This paper specifies an alternative architecture with two contributions. A deterministic contact--impulse kernel owns horizontal/contact body state: position, velocity, contact geometry, force, and impulse. Vertical height, facing, and collision are accounted kinematic channels with explicit writers, budgets, and failure modes. A physics-coupled motion field (PCMF) owns animation: a compact field of phase-parameterized motion primitives, a discrete contact-pattern/phase model, a contact plan, a kernel-predicted force-limited query, one contact-constrained pose solve, and per-limb force feedback. The kernel is implemented and verified for quantized state, impulse integration, energy, equilibrium, replay, morphology, and host consistency. The PCMF is specified and approved for a bounded implementation prototype; this paper gives its representation, equations, data construction, per-tick algorithm, 100-character performance budget, and acceptance gates. It does not claim a measured PCMF result or the borrowed Motion Matching/foot-lock/grounding stack as the architecture. The design targets five owner requirements: good results from little data, 100 high-precision characters within 1.5\,ms of animation CPU, physics-authoritative continuity, kernel force/impulse feedback, and physical terrain response. A predictor--corrector validates a predicted plan/phase/anchor/confidence and caps impulse/debt; the kernel remains the only body writer. The paper also specifies a normative predict-before-step tick, a versioned contract, a determinism scope, and an end-to-end crowd budget that includes the kernel.
+Animation-first character locomotion is a commodity: Motion Matching selects poses, a capsule controller integrates input, and root motion, warping, foot IK, and display grounding absorb the mismatch. This paper specifies an alternative architecture with two contributions. A deterministic contact--impulse kernel owns horizontal/contact body state: position, velocity, contact geometry, force, and impulse. Vertical height, facing, and collision are accounted kinematic channels with explicit writers, budgets, and failure modes. A physics-coupled motion field (PCMF) owns animation: a compact field of phase-parameterized motion primitives, a discrete contact-pattern/phase model, a contact plan, a kernel-predicted force-limited query, one contact-constrained pose solve, and per-limb force feedback. The kernel is implemented and verified for quantized state, impulse integration, energy, equilibrium, replay, morphology, and host consistency. The PCMF is specified for a bounded implementation prototype; this paper gives its representation, equations, data construction, per-tick algorithm, 100-character performance budget, and acceptance gates. It does not claim a measured PCMF result or the borrowed Motion Matching/foot-lock/grounding stack as the architecture. The design targets five owner requirements: good results from little data, 100 high-precision characters within 1.5\,ms of animation CPU, physics-authoritative continuity, kernel force/impulse feedback, and physical terrain response. A predictor--corrector validates a predicted plan/phase/anchor/confidence and caps impulse/debt; the kernel remains the only body writer. The paper also specifies a normative predict-before-step tick, a versioned contract, a determinism scope, and an end-to-end crowd budget that includes the kernel.
 \end{abstract}
 
 \tableofcontents
@@ -75,7 +75,7 @@ The contributions are:
   \item A measured kernel performance characterization and a concrete PCMF data/performance/terrain acceptance plan.
 \end{enumerate}
 
-Section~\ref{sec:positioning} states the claim boundary. Section~\ref{sec:related} positions the work. Section~\ref{sec:architecture} gives the layers and contact-program model. Section~\ref{sec:kernel} derives the kernel contract. Section~\ref{sec:animation} specifies the PCMF and its computation. Section~\ref{sec:latency} specifies the predictor--corrector. Section~\ref{sec:adaptation} gives the PCMF field/contract, data, performance, and validation plan. Section~\ref{sec:implementation} covers the code structure, C~ABI, and LDF. Section~\ref{sec:evaluation} reports verified kernel properties and the PCMF design review. Section~\ref{sec:limitations} states the design/measurement boundary.
+Section~\ref{sec:positioning} states the claim boundary. Section~\ref{sec:related} positions the work. Section~\ref{sec:architecture} gives the layers and contact-program model. Section~\ref{sec:kernel} derives the kernel contract. Section~\ref{sec:animation} specifies the PCMF and its computation. Section~\ref{sec:latency} specifies the predictor--corrector. Section~\ref{sec:adaptation} gives the PCMF field/contract, data, performance, and validation plan. Section~\ref{sec:implementation} covers the code structure, C~ABI, and LDF. Section~\ref{sec:evaluation} reports verified kernel properties and the PCMF acceptance gates. Section~\ref{sec:limitations} states the design/measurement boundary.
 
 \section{Positioning and contributions}
 \label{sec:positioning}
@@ -100,7 +100,7 @@ Contact plan/footholds & Specified & Section~\ref{sec:animation}; [Contact plan]
 Contract v2 (fields/capacity/validation) & Specified; V1 implemented & [Contract v2] \\
 Determinism scope & Kernel bitwise; full loop decision replay & [Contract v2] \\
 Morphology-neutral per-limb contract & Kernel boundary implemented; PCMF target & \texttt{Hexapod} budget, support, solve \\
-The PCMF meets the five owner requirements & Design approved for a bounded prototype & Section~\ref{sec:adaptation} \\
+The PCMF meets the five owner requirements & Design specified; prototype gates apply & Section~\ref{sec:adaptation} \\
 At most 20 cycles / 300 key poses / 2 MB & Design gate & Section~\ref{sec:adaptation} \\
 100 characters in 1.5\,ms animation CPU & Design gate & Section~\ref{sec:adaptation} \\
 One-tick report staleness removed with prediction/debt & Specified; reference latch is fallback & Section~\ref{sec:latency} \\
@@ -294,7 +294,7 @@ Quantity & Quantum & Bound \\
 \midrule
 Position & $1/4096$\,m & one half-quantum per conversion \\
 Speed & $1/65536$\,m/s & one half-quantum per conversion \\
-Direction & Q0.15 per axis & axis error accumulates with length \\
+Direction & 15-bit fraction per axis & axis error accumulates with length \\
 Angular speed & $1/65536$\,rad/s & one half-quantum \\
 Mass & 1\,g & exact in the supported range \\
 Impulse & $1/65536$\,kg\,m/s & one half-quantum \\
@@ -689,7 +689,7 @@ The field is built offline:
   \item Normalize phase, resample at the tick rate, and build the compact pose basis $B$ and coefficients $C_i(\phi)$.
   \item Place control anchors $z_i$ by k-means or a coverage optimizer; fit metric $W$ and temperature $\tau$.
   \item Build style anchors and the retarget map.
-  \item Evaluate quality-vs-clips and leave-one-clip-out; reject the field if it misses the declared review delta.
+  \item Evaluate quality-vs-clips and leave-one-clip-out; reject the field if it misses the declared quality delta.
 \end{enumerate}
 
 The initial gate is at most 20 cycles, 300 key poses, 2\,MB, and 95\% coverage. Data efficiency is measured by the quality-vs-clips curve and the coverage grid, not by storing more frames. The field is a versioned binary asset with a header, basis/coefficients, control anchors, metric/temperature, discrete contact patterns, coverage metadata, topology/retarget, and checksum; malformed/truncated assets are rejected. Coverage is measured over the query distribution, with a fallback cell and low-confidence hold outside coverage; it is not an assertion. Contact patterns are discrete; pose weights do not blend support bits. Terrain and morphology variation come from constraints/parameters and a scaled profile, not a clip per terrain or species. Style still needs a base set; the field must carry the character's identity.
@@ -736,29 +736,31 @@ The terrain gate covers flat, 12/22/32-degree slopes, 0.18\,m stairs, a platform
 
 The interface is per limb. Two, four, six, or eight channels share phase, anchor, plane, and force semantics. Gait is data: phase offsets, duty factor, stride, support polygon. A six-leg tripod is six channels with a phase pattern, not a solver branch. A non-humanoid asset needs a skeleton, a field prior, contact annotation, and a retarget map; the kernel and PCMF interface do not need a species branch. The contract is morphology-neutral; the field is not automatically neutral: topology/limb-role masks and scaled gates are required. Fixed humanoid meters are defaults, not universal gates.
 
-\subsection{Design review and approval}
+\subsection{Acceptance gates}
 \label{sec:animvalidation}
 
-An independent four-role review covered the design: data/representation, performance, physical authority/coupling, and terrain/validation. Table~\ref{tab:pcmfverdict} records the verdict.
+A PCMF prototype is ready for review only when these gates pass. Table~\ref{tab:pcmfgates} lists them; the full procedures are in the companion acceptance-gates document.
 
 \begin{table}[htbp]
 \centering
-\caption{PCMF design-review verdict. This is a design approval, not a measured prototype result.}
-\label{tab:pcmfverdict}
-\begin{tabular}{@{}p{0.05\linewidth}p{0.30\linewidth}p{0.27\linewidth}p{0.30\linewidth}@{}}
+\caption{PCMF acceptance gates. These are design gates, not measurements.}
+\label{tab:pcmfgates}
+\begin{tabular}{@{}p{0.34\linewidth}p{0.58\linewidth}@{}}
 \toprule
-\# & Requirement & Verdict & Gate \\
+Requirement & Gate \\
 \midrule
-1 & Little data & Accepted for prototype & Data gate above; blind A/B \\
-2 & 100 characters $\le1.5$\,ms & Conditionally accepted & Crowd benchmark p95/p99; one FK; no allocation \\
-3 & Physics authority & Accepted & Input-off, backend-swap, phase-proposal tests \\
-4 & Force feedback & Accepted & Force-step causality; no displacement; no oscillation \\
-5 & Terrain response & Accepted & Terrain matrix; absolute slip/penetration/lean \\
+Little data & At most 20 cycles / 300 key poses / 2\,MB; 95\% coverage; quality-vs-clips and leave-one-clip-out within the declared quality delta; blind A/B \\
+100 characters & Animation CPU p95 at most 1.5\,ms and p99 at most 2.0\,ms at a declared LOD; one FK; no per-tick allocation \\
+Physics authority & Input-off and backend-swap leave kernel state unchanged; a phase/plan proposal cannot veto a valid contact \\
+Force feedback & A per-leg force step changes pose/phase without body displacement; no oscillation; debt recorded/repaid \\
+Terrain response & Slopes, stairs, rough, and moving platform; bounded absolute slip, penetration, floating, reach, and lean; no teleport or limb stretch \\
+Determinism & Kernel fixed-point bitwise; PCMF decision-record replay; LOD/plan/phase/mode recorded \\
+Independent validation & Golden scenes, blind visual comparison, and a validator who did not write the PCMF \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The PCMF is approved for a bounded implementation prototype. Production requires the data, performance, authority, force, terrain, and independent-review gates. The authors do not approve their own implementation; the validator must be independent. No PCMF measurement is claimed in this paper.
+The kernel is implemented and verified. The PCMF is specified for a bounded prototype; no PCMF measurement is claimed in this paper.
 
 \subsection{Reference baseline}
 
@@ -870,13 +872,9 @@ The kernel contact path is exercised on flat ground, 12$^\circ$, 22$^\circ$, and
 
 These are kernel contact/scenario tests, not a PCMF terrain result. The PCMF terrain matrix (slopes, stairs, rough, moving platform, foot roll, body lean, absolute anchor slip) is specified in Section~\ref{sec:adaptation} and is not measured in this paper.
 
-\subsection{PCMF design review}
+\subsection{PCMF status}
 
-The independent four-role review in Section~\ref{sec:animvalidation} approves the PCMF design for a bounded implementation prototype, subject to the data, performance, authority, force, terrain, and independence gates. It does not evaluate a PCMF prototype, because none is implemented. The borrowed Motion Matching backend is a comparison baseline and is not evidence for the target architecture.
-
-\subsection{Status}
-
-The verified results are the kernel properties above. The PCMF and the predictor--corrector are designs; their invariants and acceptance gates are in Sections~\ref{sec:latency} and~\ref{sec:adaptation}. No design is reported as a measured result.
+The verified results are the kernel properties above. The PCMF and the predictor--corrector are specified designs; their gates are in Sections~\ref{sec:latency} and~\ref{sec:adaptation}. No PCMF prototype or measurement is reported. The borrowed Motion Matching backend is a comparison baseline, not evidence for the target.
 
 \section{Limitations}
 \label{sec:limitations}
@@ -904,7 +902,7 @@ CBL makes horizontal/contact body state a physical result rather than a by-produ
 
 The animation architecture is a physics-coupled motion field. A compact field of phase-parameterized primitives is evaluated by continuous weights inside a discrete contact pattern; a contact plan selects footholds/support windows. The kernel supplies a force-limited query; one contact-constrained solve projects the pose onto contact frames/anchors, reach, lowest-support root height, torso/aim, and force response; one FK writes the pose and report. Per-limb force/impulse shapes pose and phase but never displacement. The predictor--corrector validates plan/phase/anchor/confidence, caps impulse, books debt, and keeps the kernel as the only body writer.
 
-The paper is explicit about what it does not claim. Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, and the animation assets are borrowed to complete the reference demo. The kernel is implemented and verified; the PCMF, phase/contact plan, contract, and predictor--corrector are specified designs, approved for a bounded prototype, with data, performance, authority, force, terrain, determinism, and independence gates. No measured PCMF result is claimed.
+The paper is explicit about what it does not claim. Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, and the animation assets are borrowed to complete the reference demo. The kernel is implemented and verified; the PCMF, phase/contact plan, contract, and predictor--corrector are specified designs with data, performance, authority, force, terrain, determinism, and independent-validation gates. No measured PCMF result is claimed.
 
 The remaining work is concentrated in six places: implement the compact field, phase/pattern, contact plan, and contact solve; pass the animation p95/p99 gate and the end-to-end crowd budget with kernel LOD/spatial partition; demonstrate the data/coverage gate and quality-vs-clips; prove force causality and terrain response; implement/close authoring/field-asset/hot-reload and the external/network authority model; and complete the dynamic contact layer (velocity-level complementarity, contact-driven angular momentum, fixed-point contact). The latency predictor requires the same measured acceptance. The target is a small, deterministic, horizontal/contact-physical body layer coupled to a compact, force-aware motion field, not a larger learned model that imitates the result.
 
@@ -936,7 +934,7 @@ Foot-slip band & $\pm 5\%$ \\
 
 The kernel acceptance suite covers pure step, identical input sequences, render-rate independence, registration-order independence, an engine-decoupled build, shared data across morphologies, a six-leg stance through the same budget/solve/coupling path, jump timing, emergent push-leg turning, ledger detection of injected speed, searcher attack, multi-shape budget, replay/rollback identity, stair/slope classification, budget conservation, friction-angle reversal, $\cos\theta$ load, non-empty contact points, and slope stick/slide classification. Extended properties cover heterogeneous-normal equilibrium, $C\ge4$ complementarity, slope drive with horizontal progress $v\cos\theta$, uphill request bounded by $\mu_s\sum N_k/m$, and lift work $W_{\text{lift}} = mg\Delta h$ for steps. Dynamic velocity-level complementarity and contact-driven angular momentum are explicitly outside the current claim.
 
-The PCMF acceptance gates are data (at most 20 cycles / 300 key poses / 2\,MB, 95\% coverage, quality-vs-clips/leave-one-clip-out), performance (100 characters, animation CPU p95 $\le1.5$\,ms, p99 $\le2.0$\,ms, one FK, no per-tick allocation), authority (input-off and backend-swap leave kernel state unchanged; phase cannot veto a valid contact), force (per-leg force step changes pose/phase without body displacement; no oscillation), terrain (flat/slope/stairs/rough/moving platform; bounded absolute anchor slip, penetration, floating, reach, lean), continuity, determinism, and independent review. The predictor targets contact-input age 0 in steady state with an observable fallback. None of these target gates is part of the kernel pass claim.
+The PCMF acceptance gates are data (at most 20 cycles / 300 key poses / 2\,MB, 95\% coverage, quality-vs-clips/leave-one-clip-out), performance (100 characters, animation CPU p95 $\le1.5$\,ms, p99 $\le2.0$\,ms, one FK, no per-tick allocation), authority (input-off and backend-swap leave kernel state unchanged; phase cannot veto a valid contact), force (per-leg force step changes pose/phase without body displacement; no oscillation), terrain (flat/slope/stairs/rough/moving platform; bounded absolute anchor slip, penetration, floating, reach, lean), continuity, determinism, and independent validation. The predictor targets contact-input age 0 in steady state with an observable fallback. None of these target gates is part of the kernel pass claim.
 
 \begin{thebibliography}{9}
 \raggedright

@@ -18,8 +18,7 @@ Architecture documents describe how CBL separates displacement, pose, and the co
 | [Field asset](FieldAsset.md) | Field binary format, contact patterns, coverage, hot reload |
 | [Status matrix](Status.md) | Single status matrix for the architecture |
 | [Motion adaptation](MotionAdaptation.md) | Full PCMF specification: representation, equations, data, performance, validation |
-| [Animation system review](AnimationSystemReview.md) | PCMF design review, approval conditions, risks, and acceptance gates |
-| [Architecture review](ArchitectureReview.md) | Document-only review: physical claim boundary, predicted contact, phase plan, contract, determinism |
+| [PCMF acceptance gates](AnimationSystemReview.md) | Data, performance, authority, force, terrain, and determinism gates |
 | [Foot slip metric](SlipMetric.md) | Absolute anchor slip: definition, lifecycle, gate, acceptance |
 
 For module layout, numeric conventions, and terminology, see [Kernel architecture](../Reference/KernelArchitecture.md), [Numeric model](../Reference/NumericModel.md), and [Glossary](../Reference/Glossary.md). For borrowed components and credits, see [Borrowed components](../Reference/BorrowedComponents.md).

@@ -1,6 +1,6 @@
 # Physics-coupled motion field (PCMF)
 
-This page specifies the target animation architecture. It is the architecture the project is building; it is not a report on the borrowed Motion Matching demo. The reference implementation is a baseline for comparison, not the design.
+This page specifies the target animation architecture. The reference implementation is a comparison baseline, not the design.
 
 The PCMF is one contact-constrained motion field. It replaces the clip database search plus foot-lock, display-grounding, and ground-rebase patches with:
 
@@ -15,7 +15,7 @@ The kernel remains the only body-displacement writer. The PCMF produces pose, a 
 
 | # | Requirement | PCMF response |
 |---|---|---|
-| 1 | Good results from little data | A compact field of canonical cycles and key poses, selected by continuous weights, not a per-frame database search. Initial gate: at most 20 cycles / 300 key poses / 2 MB, 95% coverage grid, quality within a declared review delta of the baseline. |
+| 1 | Good results from little data | A compact field of canonical cycles and key poses, selected by continuous weights, not a per-frame database search. Initial gate: at most 20 cycles / 300 key poses / 2 MB, 95% coverage grid, quality within a declared quality delta of the baseline. |
 | 2 | 100 high-precision characters <=1.5 ms animation CPU | Shared field, no per-character database, one FK, one contact pass, no per-tick allocation, LOD and deterministic job stagger. Target 15 us/character. |
 | 3 | Continuous and physics-authoritative | The kernel state and its force-limited trajectory are the query. The animation phase is a proposal; kernel contact/force is authoritative. One writer per quantity. |
 | 4 | Kernel force/impulse as animation feedback | Contract v2 carries per-limb normal/tangential force, impulse, load share, traction, windup, and slip. They drive pose and phase, never displacement. |
@@ -230,7 +230,7 @@ The field is built offline:
 3. Normalize phases, resample at the tick rate, and build the compact pose basis \(B\) and coefficients \(C_i(\phi)\).
 4. Place control anchors \(z_i\) by k-means or a coverage optimizer; fit the metric \(W\) and temperature \(\tau\).
 5. Build style anchors and the retarget map.
-6. Evaluate quality-vs-clips and leave-one-clip-out; reject a field that misses the declared review delta.
+6. Evaluate quality-vs-clips and leave-one-clip-out; reject a field that misses the declared quality delta.
 
 The initial gate is at most 20 cycles, 300 key poses, 2 MB, and 95% coverage. Data efficiency is measured by the quality-vs-clips curve and the coverage grid, not by storing more frames.
 
@@ -281,9 +281,9 @@ The interface is per limb. Two, four, six, or eight channels share phase, anchor
 | Terrain | Flat, 12/22/32 degree slopes, 0.18 m stairs, platform, ridge/beam, rough, moving platform; bounded slip, penetration, floating, reach, lean; no teleport/limb stretch |
 | Continuity | Contact survives transitions and turns; no force hole, foot snap, or phase flicker; display-root offset bounded |
 | Determinism | Same inputs/field produce the same pose and report; no wall clock; fixed iteration order |
-| Independent review | Golden scenes, A/B, blind visual review, independent validator; authors do not approve their own system |
+| Independent validation | Golden scenes, A/B, blind visual comparison, independent validator |
 
-The design is approved for implementation when the target data/performance/terrain/force gates are accepted and an independent review signs off. The borrowed Motion Matching demo is not the PCMF and is not the approval target.
+Implementation starts when the data, performance, terrain, and force gates pass and an independent validator signs off. The borrowed Motion Matching demo is not the PCMF and is not the acceptance target.
 
 ## Legacy baseline
 
@@ -291,7 +291,7 @@ The reference demo currently uses Motion Matching plus foot lock, display ground
 
 ## Related documents
 
-- [Animation system review](AnimationSystemReview.md): design review and approval conditions for the PCMF.
+- [PCMF acceptance gates](AnimationSystemReview.md): gates for a prototype.
 - [Positioning](Positioning.md): claim boundary and target architecture.
 - [Overview](Overview.md): layers and ownership.
 - [Kernel](Kernel.md): physical state, contact, and coupling contract.

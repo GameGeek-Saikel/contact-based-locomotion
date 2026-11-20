@@ -2,8 +2,6 @@
 
 Status: document-only review of the CBL architecture. Scope: `Docs/**` and both paper sources. The review excludes code inspection, measurements, and experimental results. It asks whether the specified design is self-consistent, whether its boundaries are closed, and whether its invariants can hold.
 
-**Resolution.** The findings are closed as design decisions in the docs/paper; see [Resolution](#resolution).
-
 **Verdict.** The boundary discipline is sound. One writer per quantity, a quantized canonical state, and a typed coupling contract are the right skeleton. The design is not yet closed in four places: the physical claim boundary (height, facing, collision), the predicted-contact loop, the phase and contact-plan model, and the contract/data plane. These are design gaps, not measurement gaps.
 
 ## Findings
@@ -163,41 +161,16 @@ Status: document-only review of the CBL architecture. Scope: `Docs/**` and both 
 
 **P2, before integration with a game.** F13, F14. These expand the target beyond a humanoid locomotion slice.
 
-## Resolution
-
-The findings above are closed as **design decisions** in the docs/paper. This is a document resolution, not an implementation measurement.
-
-| Finding | Resolution | Status |
-|---|---|---|
-| F1 | Claim split into physical horizontal/contact + accounted height/facing/collision; writers/budgets/failure table; paper abstract/positioning updated | Closed (design) |
-| F2 | Stance documented as a prescribed-velocity contact boundary; velocity-source table; causal claim "animation cannot write canonical state" | Closed (design) |
-| F3 | Support prediction requires plan/phase window/anchor/confidence; impulse cap + prediction-debt ledger; contact transitions first-class; unpredicted transitions are reported one-tick holes | Closed (design) |
-| F4 | [Phase model](PhaseModel.md): body/limb phase, domain, windows, events, estimator, warp, conflict table, contract fields | Closed (design) |
-| F5 | [Contact plan](ContactPlan.md): horizon, candidates/footholds, support schedule, kernel acceptance, failure fallback | Closed (design) |
-| F6 | Solve parameterization, analytic FK/Jacobian + one full FK, `F(dq)` linearization, hard/soft priority, warm start/tie-break/failure, lowest-support root policy | Closed (design) |
-| F7 | [Contract v2](ContractV2.md): field/capacity/units, caller-owned pose buffer, validation, C-ABI scope | Closed (design) |
-| F8 | Per-character snapshot/contact capacity, 100-character budget, priority/eviction, support-preserving contact LOD | Closed (design) |
-| F9 | Determinism scope: kernel fixed-point bitwise; PCMF decision-record replay; ECS WorkingState/PCMFState; Numeric model updated | Closed (design) |
-| F10 | Discrete contact patterns + pose field; partition-of-unity/top-k/phase-warp rules; coverage metric/fallback in [Field asset](FieldAsset.md) | Closed (design) |
-| F11 | Multi-point foot frame/plane gradient/roll-pitch; lowest-support root; contact-frame/3D slip normalized by foot/stride; per-morphology gates | Closed (design) |
-| F12 | Field binary header/version/checksum, coverage metadata, hot reload; LDF sub-schemas including force site/gait/style | Closed (design) |
-| F13 | Contract neutrality vs field neutrality separated; topology/retarget/limb-role map; scaled gates | Closed (design) |
-| F14 | Mode matrix; external impulse grant/authority handoff; network model or removed claim; no hidden Coupled path | Closed (design); network implementation absent |
-| F15 | One normative predict-before-step tick in Overview/FramePipeline/Latency/paper; Status matrix added; 30 Hz search line removed; target module separated from reference backend | Closed |
-| F16 | End-to-end crowd budget (kernel 7-15 ms + coupling/PCMF/pose apply), quality tiers, kernel LOD/spatial partition, contact capacity | Closed (design) |
-
-The remaining residuals are explicit: height/facing/collision are accounted, not contact-impulse physical; PCMF/phase/plan/contract/field are specified but not measured; network reconciliation is not implemented; the 1.5 ms is animation-only and no end-to-end crowd claim is made. These are boundaries, not hidden assumptions.
-
 ## Required documents
 
-| Document | Content | Status |
-|---|---|---|
-| `PhaseModel.md` | Phase algebra, contact windows, events, estimator, warp rules, conflict resolution | Created |
-| `ContactPlan.md` | Foothold planner, horizon, candidate footholds, support schedule, failure fallback | Created |
-| `ClaimBoundary.md` | Physical versus kinematic channels, accounted work and impulse, determinism scope | Created |
-| `ContractV2.md` | Field table, units, frames, capacities, pose transport, validation, versioning | Created |
-| `FieldAsset.md` | Binary format, build pipeline, coverage metric, versioning, hot reload | Created |
-| `ArchitectureReview.md` | This review as a tracked checklist | Tracked |
+| Document | Content |
+|---|---|
+| `PhaseModel.md` | Phase algebra, contact windows, events, estimator, warp rules, conflict resolution |
+| `ContactPlan.md` | Foothold planner, horizon, candidate footholds, support schedule, failure fallback |
+| `ClaimBoundary.md` | Physical versus kinematic channels, accounted work and impulse, determinism scope |
+| `ContractV2.md` | Field table, units, frames, capacities, pose transport, validation, versioning |
+| `FieldAsset.md` | Binary format, build pipeline, coverage metric, versioning, hot reload |
+| `ArchitectureReview.md` | This review as a tracked checklist |
 
 ## What to keep
 
@@ -215,6 +188,6 @@ The remaining residuals are explicit: height/facing/collision are accounted, not
 - [Motion adaptation](MotionAdaptation.md): field representation, solve, and data construction.
 - [Coupling](Coupling.md): contract, schedule, modes, and degradation.
 - [Latency](Latency.md): predictor-corrector and its invariants.
-- [Animation system review](AnimationSystemReview.md): PCMF design review and gates.
+- [PCMF acceptance gates](AnimationSystemReview.md): gates for a prototype.
 - [Foot slip metric](SlipMetric.md): absolute anchor slip.
 - [Performance budget](../Reference/PerformanceBudget.md): kernel and PCMF budgets.

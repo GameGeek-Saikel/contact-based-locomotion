@@ -16,7 +16,7 @@ The reference demo uses Motion Matching, foot lock, and display grounding so tha
 | How does a designer build a movement technique? | As a contact program: locomotion pattern, turn curve, impulse profile, per-limb force site, surface response. The kernel produces the motion; balance is explicit and testable. | Target design; kernel data path exists |
 | Does it only work for humanoids? | The contract has eight per-limb channels; a six-leg stance uses the same budget, support, solve, and coupling path. Gait is data, not a species branch. | Kernel boundary implemented; PCMF target |
 | What about the one-tick delay? | The target predicts the current report from the last actual report, serves it to the kernel, and corrects against the actual report after the pose is evaluated. | Target design |
-| What about the animation stack? | The target is a compact physics-coupled motion field (PCMF): a continuous field of phase-parameterized primitives plus one contact-constrained solve and per-limb force feedback. | Design approved for a bounded prototype |
+| What about the animation stack? | The target is a compact physics-coupled motion field (PCMF): a continuous field of phase-parameterized primitives plus one contact-constrained solve and per-limb force feedback. | Design specified; prototype gates apply |
 | Why not a learned model? | The displacement layer has no network, training data, or inference. Cost is fixed per tick and scales with contacts, not with a model. | Measured for the kernel |
 | What about 100-character performance? | Target: 15 us/character and 1.5 ms animation CPU for 100 high-precision characters, with a shared field, one FK, no per-tick allocation, and LOD. | Design gate; not yet measured |
 
@@ -52,7 +52,7 @@ The kernel can be hosted with a different animation stack. If replacing the anim
 | PCMF | Compact motion field, contact-constrained solve, force feedback, pose/report | `Animation/PCMF/` target; reference backend in `Animation/`/`Demo/Animation` | Target architecture |
 | Coupling and bridge | `MotionQueryV2` / `MotionReportV2` / `MotionLedger`, fixed tick, prediction, correction, ledger | `Cbl/Core/Coupling` and `Bridge/` | Contract implemented; v2 target |
 
-For the design, start with [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md). The claim boundary, target designs, PCMF, and design review are in [Positioning](Docs/Architecture/Positioning.md), [Latency](Docs/Architecture/Latency.md), [Motion adaptation](Docs/Architecture/MotionAdaptation.md), and [Animation system review](Docs/Architecture/AnimationSystemReview.md). The normative long form is the LaTeX paper in [Docs/Paper/](Docs/Paper/README.md).
+For the design, start with [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md). The claim boundary, target designs, PCMF, and acceptance gates are in [Positioning](Docs/Architecture/Positioning.md), [Latency](Docs/Architecture/Latency.md), [Motion adaptation](Docs/Architecture/MotionAdaptation.md), and [PCMF acceptance gates](Docs/Architecture/AnimationSystemReview.md). The normative long form is the LaTeX paper in [Docs/Paper/](Docs/Paper/README.md).
 
 ## Requirements
 
@@ -148,7 +148,7 @@ CTest registers one entry per test target. The 64 entries cover the kernel, acce
 | Field asset | [Docs/Architecture/FieldAsset.md](Docs/Architecture/FieldAsset.md) |
 | Status matrix | [Docs/Architecture/Status.md](Docs/Architecture/Status.md) |
 | Motion adaptation | [Docs/Architecture/MotionAdaptation.md](Docs/Architecture/MotionAdaptation.md) |
-| Animation system review | [Docs/Architecture/AnimationSystemReview.md](Docs/Architecture/AnimationSystemReview.md) |
+| PCMF acceptance gates | [Docs/Architecture/AnimationSystemReview.md](Docs/Architecture/AnimationSystemReview.md) |
 | Foot slip metric | [Docs/Architecture/SlipMetric.md](Docs/Architecture/SlipMetric.md) |
 | Borrowed components | [Docs/Reference/BorrowedComponents.md](Docs/Reference/BorrowedComponents.md) |
 | Architecture paper | [Docs/Paper/README.md](Docs/Paper/README.md) |

@@ -97,7 +97,7 @@ The kernel cost is 0.07-0.15 ms/character for common humanoid motion, so 100 cha
 | Contact pattern is discrete | No fractional support reaches the force gate; pattern changes are events with hysteresis. |
 | Contact plan | Every stance tick has a plan/confirmation; plan failure falls back without invented support. |
 | Predictor | Contact-input age 0 in steady state; transitions either predicted with validity or reported as one-tick holes; impulse cap/debt observable. |
-| PCMF data/performance/terrain | Data gate, crowd p95/p99, force causality, terrain matrix, independent review. |
+| PCMF data/performance/terrain | Data gate, crowd p95/p99, force causality, terrain matrix, independent validation. |
 
 ## Related documents
 
@@ -105,4 +105,4 @@ The kernel cost is 0.07-0.15 ms/character for common humanoid motion, so 100 cha
 - [Phase model](PhaseModel.md), [Contact plan](ContactPlan.md), [Contract v2](ContractV2.md), [Field asset](FieldAsset.md).
 - [Status](Status.md): single status matrix.
 - [Kernel](Kernel.md), [Animation](Animation.md), [Motion adaptation](MotionAdaptation.md), [Coupling](Coupling.md), [Latency](Latency.md), [Frame pipeline](FramePipeline.md).
-- [Performance budget](../Reference/PerformanceBudget.md), [Architecture review](ArchitectureReview.md).
+- [Performance budget](../Reference/PerformanceBudget.md).

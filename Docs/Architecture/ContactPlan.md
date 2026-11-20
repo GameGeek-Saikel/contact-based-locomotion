@@ -80,4 +80,3 @@ Flat/slope: project onto the support plane with a small candidate window. Stairs
 - [Latency](Latency.md): prediction validity at transitions.
 - [Motion adaptation](MotionAdaptation.md): field/solve and terrain.
 - [Contract v2](ContractV2.md): plan fields/capacity.
-- [Architecture review](ArchitectureReview.md): finding F5.

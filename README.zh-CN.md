@@ -16,7 +16,7 @@ CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：拥有
 | 设计师如何构建移动技巧？ | 用接触程序设计：移动模式、转向曲线、冲量档、逐肢发力点、表面响应。内核产生运动，平衡性显式且可测试。 | 目标设计；内核数据路径已存在 |
 | 只支持人形吗？ | 契约提供 8 个逐肢通道；六足站姿走同一套预算、支撑、求解与协同路径。步态是数据，不在求解器里分物种。 | 内核边界已实现；PCMF 目标 |
 | 1 tick 延迟怎么办？ | 目标：从上一份真实报告预测本 tick 报告并交给内核，姿态求值后再用真实报告矫正。 | 目标设计 |
-| 动画层怎么办？ | 目标是紧凑的物理耦合运动场（PCMF）：连续相位参数化运动基、单一接触约束求解与逐肢发力反馈。 | 设计已批准进入有界原型 |
+| 动画层怎么办？ | 目标是紧凑的物理耦合运动场（PCMF）：连续相位参数化运动基、单一接触约束求解与逐肢发力反馈。 | 设计已指定；适用原型门槛 |
 | 为什么不用学习模型？ | 位移层没有网络、训练数据或推理；成本按 tick 固定，随接触数增长，而不是随模型增长。 | 内核已有实测 |
 | 100 角色性能怎么办？ | 目标：100 个高精度角色、15 us/角色、1.5 ms 动画 CPU；共享场、单次 FK、零 per-tick 分配、LOD。 | 设计门槛；尚未实测 |
 
@@ -52,7 +52,7 @@ CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：拥有
 | PCMF | 紧凑运动场、接触约束求解、发力反馈、姿态/报告 | `Animation/PCMF/` 目标；参考后端在 `Animation/`/`Demo/Animation` | 目标架构 |
 | 协同与桥 | `MotionQueryV2` / `MotionReportV2` / `MotionLedger`、固定 tick、预测、矫正、账本 | `Cbl/Core/Coupling` 与 `Bridge/` | 契约已实现；v2 目标 |
 
-设计从 [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) 开始；口径、PCMF 与设计评审见 [Positioning](Docs/Architecture/Positioning.md)、[Latency](Docs/Architecture/Latency.md)、[Motion adaptation](Docs/Architecture/MotionAdaptation.md)、[Animation system review](Docs/Architecture/AnimationSystemReview.md)。规范长文见 [Docs/Paper/](Docs/Paper/README.md) 的中英 LaTeX 论文。
+设计从 [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) 开始；口径、PCMF 与验收门槛见 [Positioning](Docs/Architecture/Positioning.md)、[Latency](Docs/Architecture/Latency.md)、[Motion adaptation](Docs/Architecture/MotionAdaptation.md)、[PCMF 验收门槛](Docs/Architecture/AnimationSystemReview.md)。规范长文见 [Docs/Paper/](Docs/Paper/README.md) 的中英 LaTeX 论文。
 
 ## 要求
 

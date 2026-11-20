@@ -68,11 +68,11 @@ The target has no production one-tick latch. The predictor serves the current re
 - Mode/plan/phase/LOD/prediction decisions are recorded for replay.
 - Authority mode switches use hysteresis; a switch writes one mode/epoch.
 - Borrowed components are comparison only. See [Borrowed components](../Reference/BorrowedComponents.md).
-- The PCMF is approved for a bounded implementation prototype; production requires the gates in [Animation system review](AnimationSystemReview.md).
+- The PCMF is specified for a bounded implementation prototype; production requires the gates in [PCMF acceptance gates](AnimationSystemReview.md).
 
 ## Related documents
 
 - [Claim boundary](ClaimBoundary.md), [Status](Status.md).
 - [Phase model](PhaseModel.md), [Contact plan](ContactPlan.md), [Contract v2](ContractV2.md), [Field asset](FieldAsset.md).
 - [Kernel](Kernel.md), [Animation](Animation.md), [Motion adaptation](MotionAdaptation.md), [Coupling](Coupling.md), [Latency](Latency.md), [Frame pipeline](FramePipeline.md).
-- [Performance budget](../Reference/PerformanceBudget.md), [Architecture review](ArchitectureReview.md).
+- [Performance budget](../Reference/PerformanceBudget.md).

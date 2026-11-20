@@ -53,7 +53,7 @@ Three quantities stay distinct:
 
 ### Transport
 
-Position uses 1/4096 m, speed 1/65536 m/s, angle 1/65536 rad, direction Q0.15, ratios Q1.15. Facing is a unit vector. `Bridge/MotionCoupling.*` performs the conversion. A schema version and layout checks guard the extension.
+Position uses 1/4096 m, speed 1/65536 m/s, angle 1/65536 rad, direction, 15-bit fraction, ratios 15-bit fraction. Facing is a unit vector. `Bridge/MotionCoupling.*` performs the conversion. A schema version and layout checks guard the extension.
 
 ## Timeline
 

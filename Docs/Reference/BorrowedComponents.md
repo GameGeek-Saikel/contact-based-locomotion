@@ -4,7 +4,7 @@ This page separates the project's contribution from the animation and controller
 
 The owner estimates that borrowed animation and controller scaffolding accounts for roughly 80% of the demo. This page does not claim a line-count measurement; it records the boundary in engineering terms.
 
-The borrowed animation stack is a comparison baseline. The target animation architecture is the physics-coupled motion field (PCMF), specified in [Motion adaptation](../Architecture/MotionAdaptation.md) and reviewed in [Animation system review](../Architecture/AnimationSystemReview.md). The borrowed stack does not define the target data model, query, force feedback, latency contract, or performance budget.
+The borrowed animation stack is a comparison baseline. The target animation architecture is the physics-coupled motion field (PCMF), specified in [Motion adaptation](../Architecture/MotionAdaptation.md) and gated in [PCMF acceptance gates](../Architecture/AnimationSystemReview.md). The borrowed stack does not define the target data model, query, force feedback, latency contract, or performance budget.
 
 ## Borrowed motion and controller stack
 
