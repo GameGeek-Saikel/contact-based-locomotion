@@ -35,7 +35,7 @@ The physical claim is **horizontal/contact**: X/Y body displacement and support 
 | Input does not write body state; it influences through the stance boundary | Target contract |
 | The PCMF is a compact field + one contact solve + force feedback | Specified |
 | Field <=20 cycles / 300 key poses / 2 MB | Design gate |
-| 100 characters, 1.5 ms animation CPU | Design gate |
+| 100 characters, 1.5 ms animation CPU | Future planning reference; not a gate |
 | One-tick predictor-corrector | Specified; reference latch is fallback |
 | End-to-end crowd budget | Design gate; kernel LOD/partition required |
 
@@ -81,11 +81,11 @@ The target module path and the borrowed reference backend are separate. The cont
 
 ## Tick order
 
-There is one normative sequence: predict the current report/plan, validate it (phase window, anchor, confidence, impulse cap), step the kernel, build query v2, evaluate PCMF, then correct against the actual report. The reference latch is a fallback only. See [Frame pipeline](FramePipeline.md) and [Latency](Latency.md).
+There is one normative sequence: apply the plan committed at the previous tick, predict the current report, validate it (phase window, anchor/foothold, contact state, confidence, impulse cap), step the kernel, build query v2, evaluate PCMF, correct against the actual report, then branch on `TickKind`: on a `ReplanTick` draft, validate, and commit the next plan; on a `LeaseTick` carry or extend the lease without a draft or commit. The reference latch is a fallback only. See [Frame pipeline](FramePipeline.md) and [Latency](Latency.md).
 
 ## Performance
 
-The kernel cost is 0.07-0.15 ms/character for common humanoid motion, so 100 characters are 7-15 ms before animation. The PCMF animation budget is 1.5 ms, but the end-to-end crowd budget must also include coupling, probes, collision, pose apply, and required kernel LOD/spatial partition. A 1.5 ms total claim is not made; see [Performance budget](../Reference/PerformanceBudget.md).
+The kernel cost is 0.07-0.15 ms/character for common humanoid motion, so 100 characters are 7-15 ms before animation. The PCMF field/solve planning reference is 1.5 ms, plus a planner line; the end-to-end crowd reference must also include coupling, probes, collision, pose apply, and kernel LOD/spatial partition. No 1.5 ms total claim is made; see [Performance budget](../Reference/PerformanceBudget.md). These are planning references, not gates.
 
 ## How to falsify
 
@@ -93,10 +93,12 @@ The kernel cost is 0.07-0.15 ms/character for common humanoid motion, so 100 cha
 |---|---|
 | Horizontal/contact is physical | Remove support; no propulsion. Replace the PCMF backend; horizontal kernel output unchanged for the same contact input. |
 | Height/facing/collision are accounted | Book lift work/yaw momentum/slide; inspect no unaccounted write beyond the declared writer/budget. |
-| One writer | No host path writes horizontal state; height/facing/collision writes are in the accounted table. |
+| One writer | No host path writes horizontal state; height/facing/collision writes are in the accounted table; the display root is canonical proxy plus a bounded display-only residual. |
 | Contact pattern is discrete | No fractional support reaches the force gate; pattern changes are events with hysteresis. |
-| Contact plan | Every stance tick has a plan/confirmation; plan failure falls back without invented support. |
-| Predictor | Contact-input age 0 in steady state; transitions either predicted with validity or reported as one-tick holes; impulse cap/debt observable. |
+| Contact model | Three or more contacts or heterogeneous normals use the equilibrium QP; non-convergence fails closed; yaw is accounted, not contact torque. |
+| Contact plan | Every stance tick has a committed plan/confirmation; tick N uses the plan committed at N-1; refresh does not release anchors; plan failure falls back without invented support. |
+| Predictor | Contact-input age 0 only in steady support; plan-confirmed speculative contacts use a bounded ramp; unpredicted transitions record hole rate, impulse, and duration; impulse cap/debt observable. |
+| Energy | Positive work is budgeted; braking removes energy under separate brake authority and a capped regenerative sink; a brake-only tick does not raise body energy. |
 | PCMF data/performance/terrain | Data gate, crowd p95/p99, force causality, terrain matrix, independent validation. |
 
 ## Related documents

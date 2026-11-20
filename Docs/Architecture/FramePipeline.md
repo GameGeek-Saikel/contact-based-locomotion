@@ -11,21 +11,34 @@ render frame
       2. Steering       -> state intent with world direction and turn rate
       3. Authority      -> AuthorityGrant arbitration
       4. Contact program-> support policy, force/impulse plan
-      5. Predict        -> report/plan N* from N-1/state N-1/phase+plan epoch
-                           validate: phase window, anchor, confidence,
-                           impulse cap
-      6. Kernel.Step    -> state N: horizontal/contact state, accounted height/facing
-      7. Query v2       -> state N, reachable trajectory, force/contact,
-                           supports, environment, phase/plan, aim
-      8. PCMF           -> pattern select -> field weights -> base pose
-                           -> contact plan -> contact solve -> pose N
-      9. Report v2      -> phase proposal, plan, anchors, travel, slip, quality
-     10. Coupling       -> correct N* against N; bounded pose offset; debt ledger
-     11. Snapshot       -> shape and contact snapshot N
+      5. Plan apply     -> AppliedPlanId: committed plan with
+                           PlanValidFrom <= N < PlanValidTo
+      6. Predict        -> report N* from N-1/state N-1/applied plan
+                           validate: plan/phase window, anchor, confidence,
+                           contact state, impulse cap
+      7. Kernel.Step    -> state N using the applied plan: horizontal/contact
+                           state, accounted height/facing
+      8. Query v2       -> state N, reachable trajectory, force/contact,
+                           supports, contact frames, environment, phase/plan, aim
+      9. PCMF           -> pattern select -> field weights -> base pose
+                           -> contact solve -> pose N
+                           on ReplanTick: draft plan N+1 -> validate
+     10. Report v2      -> phase proposal, draft plan (replan) or none (lease),
+                           anchors, travel, slip, quality
+     11. Coupling       -> correct N* against N; on ReplanTick validate the draft
+                           against the corrected report; on LeaseTick carry/extend
+                           the lease; bounded pose offset; debt ledger
+     12. Commit         -> on ReplanTick, coupling promotes the accepted draft to
+                           CommittedPlan for N+1; a refresh keeps PlanId; a change
+                           releases anchors. On LeaseTick, no commit (LeaseExtended)
+     13. Snapshot       -> shape/contact snapshot N, tick kind, plan slot,
+                           display-root residual
   render interpolation of final pose N-1 and N
 ```
 
-Input produces intent and a traction request. It never writes body state. The authority grant sets what the character may attempt; the contact program turns it into a support/force plan. The kernel writes horizontal/contact state and the accounted height/facing/collision channels. The PCMF writes pose, a phase proposal, a contact plan, anchors, and the report. The coupling layer predicts/validates/corrects and never becomes a second body writer.
+Input produces intent and a traction request. It never writes body state. The authority grant sets what the character may attempt; the contact program turns it into a support/force plan. The kernel writes horizontal/contact state and the accounted height/facing/collision channels. The PCMF writes pose, a phase proposal, a contact plan draft, anchors, and the report. The coupling layer predicts/validates/corrects and never becomes a second body writer.
+
+The plan slot is causal. On a `ReplanTick`, `N` executes the plan committed at the end of tick `N-1`; a draft produced at `N` cannot affect tick `N`. The coupling layer, as the sole plan committer, validates the draft against the corrected report and commits it after correction; the committed plan applies at the next tick boundary. A `LeaseTick` has no draft and no commit: the committed lease is carried or extended, and `ProposedPlanId` is 0. A refresh keeps `PlanId`/`PhaseEpoch`; a committed change releases only changed anchors. See [Contact plan](ContactPlan.md).
 
 This is the only normative tick sequence. The `Overview`, `Latency`, and paper use the same order; any other sequence is a baseline/example. See [Claim boundary](ClaimBoundary.md), [Phase model](PhaseModel.md), and [Contact plan](ContactPlan.md).
 
@@ -36,7 +49,8 @@ This is the only normative tick sequence. The `Overview`, `Latency`, and paper u
 | Input sampling | Event-driven |
 | Intent and authority | Physics tick |
 | Kernel step | Physics tick, 60 Hz by default |
-| PCMF evaluation | Physics tick; LOD may lower distant pose/contact rates |
+| PCMF pose/solve evaluation | Physics tick; LOD may lower distant pose/contact rates |
+| Plan draft/commit (`ReplanTick`) | Every 4/8/16 ticks by tier; other ticks are `LeaseTick` |
 | Contact solve | Physics tick for near characters; LOD may reduce swing probes |
 | Render | Variable rate, interpolated |
 
@@ -46,30 +60,49 @@ There is no per-character database search. The field weights are O(K) and the po
 
 | Data | Produced | Applied |
 |---|---|---|
+| `TickKind` for tick N | Coupling, tick N | Predictor, commit logic, replay |
+| `CommittedPlan` for tick N | Coupling, end of last `ReplanTick` (or lease) | Kernel, tick N |
+| `PlanDraft` for tick N+1 | PCMF, `ReplanTick` N | Validated and committed at the end of the replan tick; kernel N+1 |
+| Lease extension | Coupling, `LeaseTick` N | Kernel N+1; replay |
 | `MotionReportV2 N*` (predicted) | Coupling, tick N | Kernel, tick N |
-| `ContactPlan N*` (predicted) | Coupling/PCMF, tick N | Kernel, tick N |
-| `PhaseEpoch`/pattern | Coupling/PCMF, tick N | Kernel/PCMF, tick N |
-| `MotionReportV2 N` (actual) | PCMF, tick N | Correction and next prediction |
+| `PhaseEpoch`/pattern | Coupling/PCMF, end of tick N-1 | Kernel/PCMF, tick N |
+| `MotionReportV2 N` (actual) | PCMF, tick N | Correction, commit, and next prediction |
 | `MotionQueryV2` | Kernel, tick N | PCMF, tick N |
-| Contact snapshot | Kernel, tick N | Kernel, tick N (current-tick probes; no stale latch) |
+| Contact snapshot | Kernel, tick N | Kernel, tick N; `SnapshotAge=0` only on a current probe/predicted snapshot, otherwise age 1 fallback |
+| `DisplayRootResidual` | Display stage, tick N | Render, tick N; replay |
 | Final pose N | PCMF, tick N | Render, tick N |
 
-The first tick, teleport, rollback, mode switch, stale report, phase/plan change, or contact transition uses the last actual report and releases anchors. A support channel is predicted only when plan, phase window, anchor, and confidence are valid; predicted normal/tangential impulse is capped. Contact transitions that are not predicted are reported as one-tick holes. The predicted path is the normal path; the latch is a fallback. See [Latency](Latency.md).
+The plan for tick `N` is committed before the tick starts on a `ReplanTick`, or leased from the last replan tick on a `LeaseTick`, and never comes from a prediction made at `N`. The predictor serves report channels consistent with the applied plan: a support channel is predicted only when the plan is valid, the phase window contains the tick, the anchor or planned foothold is valid, and confidence passes; predicted impulse is capped. Contact prediction is `Confirmed`, `PlanConfirmedSpeculative`, or `UnpredictedTransition`; a zero-age claim requires `SnapshotAge=0`; a plan-confirmed speculative contact uses a bounded pre-contact ramp and books prediction debt, and an unpredicted transition records a hole (rate, impulse, duration) rather than assuming holes are absent. See [Latency](Latency.md) and [Contact plan](ContactPlan.md).
+
+A plan refresh keeps `PlanId` and `PhaseEpoch` and does not release anchors. A committed change is the only plan event that releases an anchored limb whose support or foothold changed. The first tick, teleport, rollback, mode switch, stale report, contact loss, or invalid plan uses the last actual report and releases anchors. The predicted path is the normal path; the latch is a fallback.
 
 ## Rendering interpolation
 
 A host that renders faster than the tick rate must:
 
 - interpolate position, facing, and skeleton pose between final pose N-1 and N;
+- interpolate the display root as canonical body proxy plus `DisplayRootResidual`; never fold the residual into canonical state;
 - smooth the camera on render frames;
 - fire animation events on ticks;
 - read gameplay state from the tick snapshot.
 
 The reference demo may render the latest tick pose for deterministic replay; that is a host choice, not a contract requirement.
 
+## Display root
+
+The canonical body proxy is the kernel position plus the accounted height/facing. It is the only body location used by queries, contact, gameplay, and acceptance. The display root is a render-only transform:
+
+```text
+display_root = canonical_body_proxy + DisplayRootResidual
+```
+
+`DisplayRootResidual` is a bounded translation (and optional yaw) produced by the display stage. It cannot write canonical state, query fields, support, contact, anchors, or phase. The cumulative ledger records the residual per tick and per plant; the per-tick and per-plant caps come from the morphology profile. A residual that would exceed a cap is clamped and flagged, never converted into canonical displacement.
+
+The reference display grounding and `--rm` root-motion path are debug/comparison paths. They are outside target authority, replay, and acceptance; acceptance runs with both disabled. The target display stage is the single residual writer.
+
 ## Replay
 
-Kernel replay frames store the tick, input, and state hash. PCMF replay restores the field phase/weights, pose history, transitions, anchors, force-response state, and the correction ledger. A replay of the same input/field must produce the same pose and report.
+Kernel replay frames store the tick, input, state hash, host probe/snapshot hash, and snapshot age. PCMF replay restores the field phase/weights, skeleton id, field epoch, geometry hash, pose history, transitions, tick kind (`Replan`/`Lease`), applied and proposed plan ids with plan validity, lease extension, anchors, force-response state, contact holes, energy and angular ledgers, display-root residual and ledger, job schedule/LOD, floating-point mode, and the correction ledger. A replay of the same input/field/evidence bundle must produce the same pose, report, and display root.
 
 ## Reference demo
 

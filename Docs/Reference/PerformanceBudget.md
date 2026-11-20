@@ -2,7 +2,7 @@
 
 Performance metrics, target budgets, and reference measurements for the kernel and the PCMF.
 
-The kernel is the project's implemented performance claim. The PCMF is the target animation architecture; its 100-character budget is a design gate, not a measured result. The reference Motion Matching backend is a comparison baseline and is not part of the target cost model.
+The kernel is the project's implemented performance claim. The PCMF is the target animation architecture; its character-count and animation-CPU numbers are a future planning reference, not a gate or a measured result. The reference Motion Matching backend is a comparison baseline and is not part of the target cost model.
 
 ## Ownership
 
@@ -37,7 +37,7 @@ Kernel cost includes contact/probe work and integration. It excludes animation, 
 
 ## PCMF budget
 
-The target is 1.5 ms of **animation CPU** for 100 high-precision characters at 60 Hz, or 15 us/character/tick. It excludes the kernel, rendering, and GPU skinning; the LOD and quality level must be declared.
+The field/solve planning reference is 1.5 ms of **animation CPU** for 100 characters at 60 Hz, or 15 us/character/tick. It excludes the planner, kernel, rendering, and GPU skinning; the LOD and quality level must be declared. It is not a hard gate.
 
 | Stage | Budget per character per tick |
 |---|---:|
@@ -47,20 +47,24 @@ The target is 1.5 ms of **animation CPU** for 100 high-precision characters at 6
 | Contact solve + IK | 4 us |
 | FK/report | 2 us |
 | Slack | 1 us |
-| **Total** | **15 us** |
+| **Field/solve total** | **15 us** |
 
 | Aggregate | Target |
 |---|---|
-| 100 characters, animation CPU p95 | <=1.5 ms |
-| 100 characters, p99 / worst | <=2.0 ms / <=2.5 ms |
+| 100 characters, field/solve animation CPU p95 | <=1.5 ms; planning reference |
+| 100 characters, field/solve p99 / worst | <=2.0 ms / <=2.5 ms; planning reference |
 | Field memory | one shared copy <=2 MB |
 | Per-character state | <=64 KB after compaction |
 | FK passes/tick | 1 |
 | Per-tick heap allocation | 0 |
 | Field search | none; O(K) weights, O(Jd) decode |
-| Data gate | <=20 cycles / 300 key poses / 2 MB; 95% coverage |
+| Data planning reference | <=20 cycles / 300 key poses / 2 MB; 95% valid-cell fraction; not a gate |
 
 LOD may lower field top-k, pose rate, or swing/contact detail for distant characters. The kernel tick stays at 60 Hz; contact/probe detail may be tiered. Jobs are deterministic and staggered so 100 characters never perform the same expensive update in one tick. See the end-to-end section for the crowd allocation and contact capacity.
+
+### Planner planning reference
+
+The planner is not in the field/solve table. A planning reference budget is 1-2 us/character/tick amortized: near tier replans every 4 ticks (15 Hz), mid every 8, far every 16; K=4/3/2 candidates per limb; 1 height query per candidate plus one support confirmation; height-field resolution 2 cm near and 5 cm mid/far; the trajectory is resampled across the plan horizon at `max(1 tick, half the plant interval)`. With the planner, the animation-CPU planning reference is 16-17 us/character and about 1.6-1.7 ms for 100 characters. These are planning numbers, not gates or measurements.
 
 ## End-to-end crowd budget
 

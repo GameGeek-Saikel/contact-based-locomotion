@@ -20,6 +20,8 @@ Most quanta are powers of two. Dequantization by a power-of-two scale is exact i
 | Working-layer position | 1/2^24 m | `Math::WorkingPositionScalar` |
 | Relock period | 60 ticks | `Math::RelockPeriodTicks` |
 
+The position and root state are signed 20-bit fixed-point values with 12 fractional bits: quantum `1/4096 m`, range `[-128, 128) m`. This range is sufficient for scene-scale travel and for the 45 mm slip gate (`45 mm = 184` quanta). Contract-v2 transport uses the same 20.12 statement; it does not use a separate `12.4` layout.
+
 `BudgetPoint::NormalForceRaw` is a quantized contract/replay view at 1/1024 N. The solver uses the unquantized `ComputeNormalLoadNewtons` value so that rounding does not accumulate into speed drift. The PCMF receives the quantized field; its floating math does not inherit the kernel bitwise guarantee.
 
 ## Representation layers
@@ -32,7 +34,7 @@ Most quanta are powers of two. Dequantization by a power-of-two scale is exact i
 
 ## Determinism scope
 
-The kernel fixed-point path is bitwise on supported platforms. The PCMF uses floating softmax/iterations/pose and is **replay-deterministic by decision record**, not bitwise cross-platform. Replay includes top-k/order, quantized weights/phase, LOD/mode, plan/phase epoch, and prediction debt. See [Contract v2](../Architecture/ContractV2.md) and [Claim boundary](../Architecture/ClaimBoundary.md).
+The kernel fixed-point path is bitwise on supported platforms. The PCMF uses floating softmax/iterations/pose and is **replay-deterministic by decision record**, not bitwise cross-platform. Replay includes top-k/order, quantized weights/phase, LOD/mode, applied/proposed plan ids and validity, `FieldEpoch`, `SkeletonId`, contact holes, prediction debt, display-root residual, and the energy ledger. See [Contract v2](../Architecture/ContractV2.md) and [Claim boundary](../Architecture/ClaimBoundary.md).
 
 ## Error bounds
 
@@ -91,24 +93,102 @@ The energy increment of an impulse `J` at velocity `v` is:
 delta_E = J . v + |J|^2 / (2m)
 ```
 
-The per-tick budget is `B = P * dt`. Define:
+The per-tick active budget is:
+
+```text
+B_pos = max(0, P_act) * dt,    B_pos >= 0
+```
+
+`B_pos` is the maximum **positive** mechanical work the active and contact solve may add in one tick. It is not a cap on `|delta_E|`, and it does not limit braking. Negative work removes energy and consumes no positive budget. A negative `P_act` is invalid and yields `B_pos = 0`; non-finite input is rejected.
+
+Define:
 
 ```text
 L = J . v
 Q = |J|^2 / (2m)
+delta_E = L + Q
 ```
 
-If `L < 0` and `0.5 * m * |v|^2 >= B`, the projection returns a zero impulse: braking cannot recover power budget. Otherwise, if `L + Q <= B`, the impulse passes unchanged. Otherwise the projected impulse is `alpha * J`, where:
+The projection is:
+
+1. Reject non-finite input and `dt <= 0`; a negative `P_act` sets `B_pos = 0` and is flagged. A non-finite or invalid step is a fail-closed no-op.
+2. A negative-work impulse (`L < 0`) is a brake or a dissipative contact impulse. It is bounded by brake authority `J_brake_max`, or by the friction cone for contact friction, and by the stopping impulse. `J_brake_max = min(J_brake_grant, J_traction)`, where `J_traction` is the friction/traction capacity of the confirmed support set over the tick. It is **not** zeroed because kinetic energy exceeds `B_pos`.
+3. If `delta_E <= B_pos`, pass the impulse unchanged, including all negative `delta_E`.
+4. Otherwise scale the impulse by `alpha * J`, with
 
 ```text
-alpha = (-L + sqrt(L^2 + 4 * Q * B)) / (2 * Q)
+alpha = (-L + sqrt(L^2 + 4 * Q * B_pos)) / (2 * Q)
 ```
 
-Clamp `alpha` to `[0, 1]`. Non-finite inputs produce a zero impulse.
+Clamp `alpha` to `[0, 1]`. For `B_pos = 0` this scales an over-strong brake to net-zero work rather than rejecting it.
+
+Projection order is brake, then turn, then accelerate. Braking spends no positive budget; the remaining `B_pos` bounds the turn and acceleration components. A brake never adds positive work beyond `B_pos`.
+
+## Regenerative sink
+
+Removed energy has two sinks:
+
+```text
+E_removed = max(0, -delta_E)
+E_regen   = min(E_removed, E_regen_cap)
+E_diss    = E_removed - E_regen
+```
+
+`E_regen_cap` is the smaller of the per-tick cap and the remaining per-plant cap declared by the morphology profile. The regenerative sink is accounting only: recovered energy is not returned to the body in the same tick and requires an explicit actuator grant to re-enter. If the cap clips, the ledger sets `RegenClipped`; the remaining `E_diss` is dissipated, so braking is not weakened by the cap.
+
+## Energy ledger
+
+| Field | Sign and meaning |
+|---|---|
+| `ActuatorWorkIn` | `>= 0`; positive work admitted under `B_pos` |
+| `GravityWork` | Signed work from gravity/medium feed-forward |
+| `ContactWork` | Signed work from contact/friction impulses |
+| `BrakeWork` | `<= 0`; mechanical work removed by negative-work impulses |
+| `RegenStored` | `>= 0`; `-BrakeWork` part retained under `E_regen_cap` |
+| `Dissipated` | `>= 0`; removed energy not retained |
+| `LiftWork` | `>= 0`; booked `m g delta_h` from the height plan |
+| `LiftActuatorBudget` | `>= 0`; per-tick and cumulative budget for lift work |
+| `SlideDissipation` | `>= 0`; collision/slide loss, included in `CollisionLoss` |
+| `CollisionLoss` | `>= 0`; normal/slide dissipation |
+| `PredictionDebtEnergy` | Signed; predicted minus actual energy, bounded |
+| `Flags` | `RegenClipped`, `BudgetClipped`, `InvalidInput`, `BrakeAuthorityLimited` |
+
+Closure is checked within one quantum. Braking does not make `E_body` increase, and kinetic energy never goes negative.
+
+## Braking cases
+
+- **High-speed quick-stop.** At high speed, `B_pos` is much smaller than the kinetic energy. A full-stop impulse has `L < 0` and `delta_E < 0`, so it passes the positive budget; it is limited only by `J_brake_max` and the stopping impulse. Multiple ticks are allowed when `J_brake_max` is smaller than the momentum.
+- **Downhill braking.** Gravity adds positive work along the slope. The brake must remove at least that gain to hold speed. `GravityWork` and `BrakeWork` are separate ledger entries; a brake impulse that removes more than the current kinetic energy is clamped to the stopping impulse, and the residual brake authority is reported.
+- **Brake plus propulsion.** A mixed request applies the brake component first, then charges the propulsive component against the remaining `B_pos`; the brake component cannot fund propulsion.
+
+## Angular momentum and actuator ledgers
+
+The angular ledger is separate from the energy ledger. Yaw is an accounted non-contact channel; contact torque is not modeled.
+
+| Field | Sign and meaning |
+|---|---|
+| `YawImpulseIn` | Signed `tau_act * dt` admitted under turn authority |
+| `ReactionImpulse` | Signed accounted reaction; the virtual sink/source for the yaw controller |
+| `ContactTorqueImpulse` | Fixed zero in v2; kept explicit so a future model cannot add it silently |
+| `YawMomentum` | Per-tick value and cumulative sum |
+| `YawCap` | Per-tick and cumulative authority cap |
+| `LiftActuatorBudget` | Per-tick and cumulative lift budget |
+| `LiftWork` | Booked `m g delta_h`; cannot exceed the lift budget |
+| `SlideDissipation` | Non-negative collision/slide loss, also counted in `CollisionLoss` |
+
+The closure is `delta_YawMomentum = YawImpulseIn + ReactionImpulse + ContactTorqueImpulse`, checked within one quantum. The reaction term is deliberately not claimed as a physical contact torque: the kernel yaw controller writes yaw under turn authority, and the ledger records where the reaction is accounted. The lift plan draws from `LiftActuatorBudget`; a missing or insufficient budget holds height instead of inventing lift. Slide dissipation is accumulated from the collision/slide path and is never negative. Acceptance checks yaw closure, cap compliance, lift-budget compliance, and monotone slide dissipation.
 
 ## Contact load
 
-The normal load at contact `k` is:
+The contact budget selects the load model:
+
+| Condition | Model |
+|---|---|
+| `C <= 2` and normal spread at most `NormalDeviationTol` | Analytic load share, accepted only if the force/torque residual passes |
+| `C >= 3`, normal spread above `NormalDeviationTol`, or analytic residual above `EquilibriumResidualTol` | Equilibrium QP; mandatory |
+| QP not converged or infeasible | Fail closed: unresolved contacts provide no propulsion; confirmed support is held |
+
+The analytic candidate at contact `k` is:
 
 ```text
 N_k = m * g * cos(theta_k) * s_k
@@ -116,18 +196,31 @@ cos(theta_k) = normalize(n_k) . normalize(up)
 sum(s_k) = 1
 ```
 
-`s_k` is the load share. The default static model gives every participant an equal share of `1/C`:
+`s_k` is the load share; the equal-share candidate is `1/C`. The candidate is accepted only if:
 
 ```text
-N_k = m * g * cos(theta_k) / C
-sum(N_k) = (m * g / C) * sum(cos(theta_k))
+r_F = || sum_k (N_k n_k + t_k) - m g e_z || / (m g) <= EquilibriumResidualTol
+r_T = || sum_k r_k x (N_k n_k + t_k) || / (m g L_ref) <= EquilibriumResidualTol
 ```
 
-For a common normal direction, `sum(N_k) = m * g * cos(theta)`. The friction capacity is `sum(mu_k * N_k)`.
+`EquilibriumResidualTol` defaults to `1e-3`; `L_ref` is the support-polygon radius or body height from the morphology profile. `NormalDeviationTol` defaults to 10 degrees between any pair of contact normals. A profile may tighten them, not loosen them.
 
-Compare the capacity with the tangential gravity impulse per step, `m * g * sin(theta) * dt`. On a single slope with a uniform coefficient, the stand-or-slide condition is `tan(theta) <= mu`.
+The equilibrium QP is:
 
-The static normal impulse for a step is `N_k * dt`. The passive contact channel uses `J_d = min(J_hold + m * max(0, -v_d), cap_d)`, where `J_hold = N_k * dt` for the normal and `J_hold = 0` for the tangent.
+```text
+minimize    sum_k [ w_n (N_k - N_k^0)^2 + w_t ||t_k||^2 ]
+subject to  sum_k (N_k n_k + t_k) = m g e_z
+            sum_k r_k x (N_k n_k + t_k) = 0
+            N_k >= 0
+            ||t_k|| <= mu_s,k N_k        (sticking)
+            t_k = -mu_k N_k s_hat_k      (sliding)
+```
+
+Sticking contacts use the static cone with `mu_s`; sliding contacts use the kinetic cone with `mu_k <= mu_s` and slip direction `s_hat_k`. A contact enters sliding when the required tangential impulse exceeds `mu_s N_k`, and returns to sticking only when slip reaches zero and the required impulse is inside the static cone. The hysteresis prevents stick/slip chatter. The solver does not fall back to the analytic share when the QP fails; it reports `EquilibriumNotConverged`, keeps confirmed support, and produces no propulsion from unresolved contacts.
+
+The QP moment equation is a static wrench balance, not a contact-torque or angular-momentum equation. Contact torque is not modeled; yaw is an accounted non-contact channel with its own controller and `delta_L = tau dt` ledger. See [Kernel](../Architecture/Kernel.md) and [Claim boundary](../Architecture/ClaimBoundary.md).
+
+For a single homogeneous slope, the capacity is `sum(mu_k * N_k)`, and the stand-or-slide condition is `tan(theta) <= mu`. The static normal impulse for a step is `N_k * dt`. The passive contact channel uses `J_d = min(J_hold + m * max(0, -v_d), cap_d)`, where `J_hold = N_k * dt` for the normal and `J_hold = 0` for the tangent.
 
 ## Units and dimensions
 

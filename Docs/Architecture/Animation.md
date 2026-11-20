@@ -29,9 +29,10 @@ The query is solver-authored and contains:
 - a reachable, force-limited trajectory with saturation flags;
 - per-limb phase/contact, normal/tangential force, impulse, load share, traction, windup, and slip;
 - support planes with point, normal, surface velocity, friction, and confidence;
+- per-point contact frames (frame id, plane id, sole-point index, point, normal, gradient);
 - environment height/step data and an aim/torso target;
-- phase epoch/pattern, contact-plan id/footholds/confidence;
-- mode, epoch, and freshness.
+- phase epoch/pattern, applied/proposed plan ids, plan validity/lease, footholds/confidence;
+- `FieldEpoch`, `SkeletonId`, mode, epoch, and freshness.
 
 Host hints (style, search tags, playback hints) are a separate non-physical block.
 
@@ -42,12 +43,13 @@ The field is a compact set of phase-parameterized primitives evaluated by contin
 The solve:
 
 1. selects a contact pattern, then blends the base pose and foot/root targets;
-2. projects the pose onto world anchors, support frames, joint limits, reach, lowest-support root height, torso/aim, and force response;
-3. rolls the foot, shifts the pelvis, and leans the body from the support/force state;
-4. applies a bounded transition offset;
-5. evaluates one FK and writes the report.
+2. on a `ReplanTick`, drafts and validates the next-tick plan; on a `LeaseTick`, carries the committed lease. The current tick uses the plan committed at the previous replan tick;
+3. projects the pose onto world anchors, support frames, joint limits, reach, lowest-support root height, torso/aim, and force response;
+4. rolls the foot, shifts the pelvis, and leans the body from the support/force state;
+5. applies a bounded transition offset and a bounded display-root residual;
+6. evaluates one FK and writes the report.
 
-The solve is deterministic, allocation-free after initialization, and does not run separate foot-lock, display-grounding, and ground-rebase passes.
+The solve is deterministic, allocation-free after initialization, and does not run separate foot-lock, display-grounding, and ground-rebase passes. The target has one display-residual stage downstream of the solve.
 
 ## Outputs
 
@@ -57,11 +59,12 @@ The report carries:
 - per-limb phase proposal and contact confidence;
 - stable world anchors, plant/release events, contact-frame/3D absolute slip;
 - actual root travel/delta, not authored speed times playback;
-- contact plan/phase id, confidence, and prediction-debt fields;
+- contact plan draft, applied/proposed plan ids, validity/lease, confidence, and prediction-debt fields;
+- `DisplayRootResidual`, per-tick/per-plant cumulative ledger, caps, and flags;
 - force-response offsets and quality flags;
-- prediction/correction validity for the coupling layer.
+- contact states, contact holes, and prediction/correction validity for the coupling layer.
 
-The report never writes canonical state. A bounded pose correction is applied before the shape snapshot; a contact/force correction and prediction debt are sent to the next kernel step. Contact transitions without a valid predicted plan are reported one-tick holes.
+The report never writes canonical state. A bounded pose correction and the display-root residual are applied before the shape snapshot; a contact/force correction and prediction debt are sent to the next kernel step. Only the committed plan is executable; a refresh keeps the plan active, and an unpredicted transition records a hole by rate, impulse, and duration. A plan-confirmed transition may use a bounded normal pre-contact ramp.
 
 ## Force feedback
 
@@ -86,11 +89,11 @@ A backend implements one operation:
 Evaluate(const MotionQueryV2& query, PoseBuffer& pose) -> MotionReportV2
 ```
 
-It has no kernel types, host globals, or direct kernel reads. The bridge is the only translator. Three backends should be testable: PCMF, the borrowed Motion Matching baseline, and a null/pose-hold backend. Swapping backends for the same contact input must not change the kernel state.
+It has no kernel types, host globals, or direct kernel reads. The bridge is the only translator. Three backends should be testable: PCMF, the borrowed Motion Matching baseline, and a null/pose-hold backend. The null backend has no plan source: it returns a held pose, `PlanState = NoPlan`, phase confidence 0, and no predicted force. The kernel then uses only confirmed contact and still completes the tick; this is an explicit no-plan fallback, not an invented plan. Bootstrap, field swap, and replay restore also start at confidence 0 until contact evidence exists. Swapping backends for the same contact input must not change the kernel state.
 
 ## Performance
 
-The target is 15 us/character and 1.5 ms animation CPU for 100 high-precision characters at 60 Hz. The field is shared; characters use LOD, one FK, one contact pass, no per-tick allocation, and deterministic job stagger. This excludes the kernel/coupling/probes; the end-to-end crowd budget is in [Performance budget](../Reference/PerformanceBudget.md).
+The future planning reference is 15 us/character and 1.5 ms field/solve animation CPU for 100 characters at 60 Hz. The field is shared; characters use LOD, one FK, one contact pass, no per-tick allocation, and deterministic job stagger. This excludes the planner, kernel/coupling/probes; the end-to-end planning reference is in [Performance budget](../Reference/PerformanceBudget.md). It is not a hard gate and no measured PCMF result is claimed.
 
 ## Status
 

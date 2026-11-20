@@ -2,7 +2,7 @@
 
 The kernel is the only body-state writer. It consumes the previous canonical state, the current intent/grants, and the predicted/current contact plan, and produces the canonical state for the current tick.
 
-**Status: CBL contribution; core implemented, v2 contract target.** Horizontal/contact displacement is contact-impulse physical. Vertical height, facing, and collision are **accounted kinematic channels** with explicit writers/budgets, not additional contact impulses. The kernel is not a general rigid-body simulator. The reference animation backend is a comparison baseline. See [Claim boundary](ClaimBoundary.md), [Status](Status.md), [Positioning](Positioning.md), and [Borrowed components](../Reference/BorrowedComponents.md).
+**Status: CBL contribution; core implemented, v2 contract target.** Horizontal/contact displacement is contact-impulse physical. Vertical height, facing, and collision are **accounted kinematic channels** with explicit writers/budgets, not additional contact impulses. Contact torque is not modeled; yaw is one of those accounted channels. The kernel is not a general rigid-body simulator. The reference animation backend is a comparison baseline. See [Claim boundary](ClaimBoundary.md), [Status](Status.md), [Positioning](Positioning.md), and [Borrowed components](../Reference/BorrowedComponents.md).
 
 ## Single-frame solve
 
@@ -34,7 +34,7 @@ Input produces a `MotionIntent` plus a traction request. Input never writes disp
 
 The reference host stores movement-authority state in `LabMovementAuthority`. That state reads body velocity and support feet from the kernel and contact data. It does not read the input target speed.
 
-`AuthorityGrant` carries linear and angular ownership, force authority, power budget, and channel gates. Arbitration is deterministic: priority descending, then act ID ascending.
+`AuthorityGrant` carries linear and angular ownership, force authority, positive power budget, **brake authority** `J_brake_max` (impulse, 1/65536 kg*m/s), and channel gates. Arbitration is deterministic: priority descending, then act ID ascending.
 
 ## Stride and support constraints
 
@@ -61,30 +61,70 @@ Do not drive body velocity from a single support foot. A single-foot constraint 
 
 ## Contact load model
 
-For a load-share budget with `C` participants:
+The contact budget selects the load model before it distributes force:
+
+| Condition | Load model |
+|---|---|
+| `C <= 2` and all normals within `NormalDeviationTol` | Analytic load share, accepted only if the force and torque residuals are within `EquilibriumResidualTol` |
+| `C >= 3`, or normal spread above `NormalDeviationTol`, or the analytic residual above `EquilibriumResidualTol` | `BudgetModel::Equilibrium` QP; mandatory |
+| QP infeasible or not converged within the iteration cap | Fail closed: unresolved contacts provide no propulsion, confirmed support is held, and `EquilibriumNotConverged` is reported |
+
+For the analytic candidate with `C` participants:
 
 ```text
 N_k = (m * g / C) * cos(theta_k)
 ```
 
-The drive is applied along the tangent plane `t`. Gravity feed-forward cancels the tangential component `g·t_z`, and the request is capped by the static friction cone. Support constrains the normal direction only.
+The candidate is only a proposal. It is accepted when the normalized residuals pass:
+
+```text
+r_F = || Σ_k (N_k n_k + t_k) - m g e_z || / (m g) <= EquilibriumResidualTol
+r_T = || Σ_k r_k × (N_k n_k + t_k) || / (m g L_ref) <= EquilibriumResidualTol
+```
+
+`EquilibriumResidualTol` defaults to `1e-3`, and `L_ref` is the support-polygon radius or body height declared by the morphology profile. `NormalDeviationTol` defaults to 10 degrees between any pair of contact normals. A profile may tighten either tolerance, not loosen it.
 
 `BudgetModel::Equilibrium` solves the static contact problem as a convex QP:
 
 ```text
-Σ_k (N_k * n_k + t_k) = m * g * e_z
-Σ_k r_k × (N_k * n_k + t_k) = 0
-N_k >= 0
-||t_k|| <= mu_k * N_k
+minimize    Σ_k [ w_n (N_k - N_k^0)^2 + w_t ||t_k||^2 ]
+subject to  Σ_k (N_k n_k + t_k) = m g e_z
+            Σ_k r_k × (N_k n_k + t_k) = 0
+            N_k >= 0
+            ||t_k|| <= mu_s,k N_k              (sticking)
+            t_k = -mu_k N_k s_hat_k            (sliding)
 ```
 
-Flat ground and a single slope reduce to the analytic load share. Heterogeneous normals and four or more contacts use the same QP.
+`N_k^0` is the analytic/warm-start load. Sticking contacts use the static cone with `mu_s`; sliding contacts use the kinetic cone with `mu_k <= mu_s` and a known slip direction `s_hat_k`. A contact switches from sticking to sliding when the required tangential impulse exceeds `mu_s N_k`, and returns to sticking only when slip reaches zero and the required impulse is inside the static cone. The hysteresis prevents stick/slip chatter.
+
+The moment equation is a static wrench balance on the force distribution; it is not a contact-torque or rigid-body angular-momentum equation. Contact torque is **not modeled**. Yaw is an accounted non-contact channel: the kernel yaw controller writes facing under turn authority and books `ΔL = τ Δt`. Contact forces do not drive yaw, and no contact-torque field exists in v2.
+
+Fail-closed behavior is observable: the kernel does not silently substitute the load-share rule for a failed QP, and it does not fabricate support. The current implementation exposes both paths and verifies the QP for multi-contact cases; the mandatory trigger and fail-closed contract are the v2 target, recorded in [Status](Status.md).
+
+## Energy and brake authority
+
+The per-tick active budget is `B_pos = max(0, P_act) * dt`. It bounds **positive** work added by the active/contact solve; it is not a bound on the magnitude of energy change. A brake request is capped by a separate brake authority `J_brake_max = min(J_brake_grant, J_traction)`, where `J_traction` is the friction/traction capacity of the confirmed support set over the tick. A negative-work impulse removes energy and is not zeroed at high speed or downhill; removed energy is booked to the `EnergyLedger`, with the regenerative part capped by `E_regen_cap` and the remainder dissipated. A non-finite input is rejected; a negative `P_act` yields `B_pos = 0` and is flagged. See [Numeric model](../Reference/NumericModel.md).
 
 ## Ground channel
 
 The kernel decides what blocks movement. The host sweep treats standable surfaces (`n·up >= MaxSlopeCos`) and low obstacles within the step height as ground, not as walls. After the horizontal sweep, the host probes once more for a support surface and places the body proxy on it. `DemoGroundFollowConfig` and `SupportPolicy` hold the slope and step limits.
 
 Vertical height is an **accounted kinematic channel**, not a contact impulse. The support-height plan books lift work `W_lift = m g Δh`; there is no free potential-energy change. A missing support holds/falls back rather than inventing a surface. See [Claim boundary](ClaimBoundary.md). Shape geometry stays in `Slide.h`; the kernel remains geometry-free.
+
+## Host trust and evidence
+
+The kernel is geometry-free and trusts the host for geometry queries, support classification, surface velocity, and load/CoP evidence. The trust is bounded, not absolute:
+
+| Evidence | Required check |
+|---|---|
+| Contact point/normal/frame | Finite, unit normal, plane/frame id in range, point within the declared footprint |
+| Support reach | Footprint at least `MinSupportArea`; point within the limb's reach envelope |
+| Surface velocity | Finite and within `MaxSurfaceSpeed`; a moving-platform velocity is consistent with its probe id |
+| Load share | Non-negative, sums to 1 within one quantum, and includes every participant |
+| Probe/snapshot identity | Host probe id and snapshot hash match the query; a mismatch rejects the snapshot |
+| Load/CoP | CoP inside the support polytope; otherwise the host evidence is rejected |
+
+The kernel does not reconstruct physics from a malformed host. A missing or out-of-envelope evidence set rejects the affected contact/plan, produces no propulsion from it, keeps the last confirmed support, and sets a quality flag. Host probe/snapshot hashes are part of the replay bundle. The supported envelope is 8 limbs x 4 sole points, a bounded probe count, and the morphology profile's reach/footprint limits; a host that exceeds it is out of contract. See [Contract v2](ContractV2.md) and [Claim boundary](ClaimBoundary.md).
 
 ## Contact program
 
@@ -102,7 +142,7 @@ The solver contains no species branch. Adding a movement technique is a data cha
 
 ## Morphology
 
-The coupling contract carries up to eight per-limb channels. The contact budget, support frame, and solve iterate contacts; they do not know whether the channels are legs, arms, or something else. Contract neutrality is not field neutrality: a topology/retarget map and scaled gates are required for a non-humanoid PCMF. See [Contract v2](ContractV2.md). `Test/Morphology/HexapodTest.cpp` runs a six-leg stance through the same budget, support, solve, and coupling path. `LocomotionPattern::MakeHexapodPattern` is data: six force points, support-polygon balance, full posture and angular freedom.
+The coupling contract carries up to eight per-limb channels. The contact budget, support frame, and solve iterate contacts; they do not know whether the channels are legs, arms, or something else. Contract neutrality is not field neutrality: a topology/retarget map and scaled gates are required for a non-humanoid PCMF. See [Contract v2](ContractV2.md). `Test/Morphology/HexapodTest.cpp` runs a six-leg **static stance** through the same budget, support, solve, and coupling path; it is not a dynamic gait result. `LocomotionPattern::MakeHexapodPattern` is data: six force points, support-polygon balance, full posture and angular freedom.
 
 The limit is asset-side: the reference demo has humanoid animation. A non-humanoid production still needs retargeting, contact annotation, and a pose source for that body.
 
@@ -117,6 +157,8 @@ The limit is asset-side: the reference demo has humanoid animation. A non-humano
 | K5 | The kernel link closure contains CNL and xxHash. | Configure-time dependency check |
 | K6 | State layout and the C ABI are stable. | POD assertions, C ABI tests |
 | K7 | The kernel fixed-point path is bitwise; the closed-loop PCMF is replay-deterministic, not bitwise. | [Contract v2](ContractV2.md); [Claim boundary](ClaimBoundary.md) |
+| K8 | Three or more contacts, materially different normals, or a failed analytic residual use the equilibrium QP; a non-converged QP fails closed. | `ContactEquilibrium` tests; target trigger in v2 |
+| K9 | The active energy budget bounds positive work only; braking removes energy under separate brake authority and books to the energy ledger. | `EnergyBudgetTest`; target braking rule |
 
 ## Coupling interface
 
@@ -124,8 +166,9 @@ The target is a versioned `MotionQueryV2` / `MotionReportV2` contract. The V1 la
 
 Downlink:
 
-- Body state: position, velocity, facing, vertical height, mode, mode epoch, contact summary.
-- Contact geometry: support planes, normals, points, confidence, material, friction, normal force, load share, traction budget, anchor age.
+- Body state: position (1/4096 m), velocity, facing, vertical height, mode, mode epoch, `FieldEpoch`, `SkeletonId`, contact summary.
+- Contact geometry: support planes (point, normal, confidence, material, friction, normal force, load share, traction budget, anchor age), per-point contact frames (frame id, plane id, sole-point index, point, normal, gradient), `SupportSchedule`, and `FootholdCandidates`.
+- Plan: `TickKind`, `AppliedPlanId`, `ProposedPlanId`, `PlanValidFrom/To`, `PlanLeaseTicks`, `LeaseRemaining`, per-limb contact state, chosen footholds, contact frame ids, flags.
 - Per-limb physical data: phase confirmed by contact, contact ticks, normal/tangential force, propulsion impulse, force charge/windup, contact lag, slip speed/ratio, available traction, authority scale, support polygon/CoP.
 - Reachable trajectory: six or more samples at 0.2, 0.4, 0.6, 0.8, 1.0, and 1.2 s. Each sample carries position, velocity, facing, contact-phase mask, available acceleration/traction, required impulse, and saturation flags. It is integrated under the physical envelope, not from an input target.
 - Environment and aim: current footprints, heights, confidence, aim/torso target, host hints in a separate non-physical block.
@@ -134,10 +177,11 @@ Uplink:
 
 - Pose and phase proposal: per-limb `ProposedPhase`, confidence, and proposal-vs-confirmed flag. The kernel's contact/force state remains authoritative; a proposal cannot veto a valid contact.
 - Anchors: stable world anchor while planted, anchor age, plant id, release reason, absolute anchor slip, per-plant maximum, foot travel.
-- Displacement report: actual root delta/yaw and travel from the evaluated pose, not authored speed times playback.
-- Corrections: bounded pose correction, next-step contact/force correction, prediction flags, prediction age, quality flags.
+- Displacement report: actual canonical root delta/yaw and travel from the evaluated pose, not authored speed times playback.
+- Display: `DisplayRootResidual`, cumulative per-tick/per-plant ledger, caps, flags. Display-only; never canonical.
+- Corrections: bounded pose correction, next-step contact/force correction, prediction flags/age, contact-state and contact-hole records, prediction debt, energy ledger, quality flags.
 
-The coupling layer never writes canonical state. It may apply a bounded pose offset and send a bounded next-step contact/force correction; both pass authority and energy checks. The predictor serves the current report/plan and caps predicted impulse; the actual report corrects it. Phase and contact-plan fields are defined in [Phase model](PhaseModel.md) and [Contact plan](ContactPlan.md); the full field table, capacities, validation, and determinism scope are in [Contract v2](ContractV2.md). See [Coupling](Coupling.md) and [Latency](Latency.md).
+The coupling layer never writes canonical state. It may apply a bounded pose offset, a bounded display-root residual, and a bounded next-step contact/force correction; these pass authority and energy checks. The predictor serves the current report against the applied plan and caps predicted impulse; the actual report corrects it. Phase and contact-plan fields are defined in [Phase model](PhaseModel.md) and [Contact plan](ContactPlan.md); the full field table, capacities, validation, and determinism scope are in [Contract v2](ContractV2.md). See [Coupling](Coupling.md) and [Latency](Latency.md).
 
 ## Implementation
 

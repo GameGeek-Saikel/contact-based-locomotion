@@ -5,25 +5,31 @@ This is the single status matrix for the architecture. Other documents link here
 | Area | Status | Source |
 |---|---|---|
 | Kernel fixed tick/state/quantization | Implemented | [Kernel](Kernel.md), [Numeric model](../Reference/NumericModel.md) |
-| Kernel contact budget/impulse/energy | Implemented | [Kernel](Kernel.md) |
+| Kernel contact budget/impulse | Implemented; mandatory equilibrium QP/fail-closed specified | [Kernel](Kernel.md), [Numeric model](../Reference/NumericModel.md) |
+| Kernel energy/braking ledger | Implemented active budget; signed braking/regen sink specified | [Numeric model](../Reference/NumericModel.md) |
+| Angular momentum and lift actuator ledger | Specified; yaw accounted, contact torque zero | [Numeric model](../Reference/NumericModel.md), [Claim boundary](ClaimBoundary.md) |
 | Horizontal/contact physical channel | Implemented for the kernel core; target contract v2 | [Claim boundary](ClaimBoundary.md) |
 | Vertical height accounted channel | Specified; reference path provides accounting | [Claim boundary](ClaimBoundary.md) |
 | Facing/yaw accounted channel | Specified; reference path provides accounting | [Claim boundary](ClaimBoundary.md) |
 | Collision accounted channel | Implemented kernel slide; accounting specified | [Claim boundary](ClaimBoundary.md) |
 | Phase model | Specified | [Phase model](PhaseModel.md) |
 | Contact plan | Specified | [Contact plan](ContactPlan.md) |
-| Contract v2 | Specified; V1 implemented | [Contract v2](ContractV2.md) |
+| Plan lifecycle and lease | Specified | [Contact plan](ContactPlan.md) |
+| Predicted contact states and hole records | Specified | [Latency](Latency.md) |
+| Display-root residual and ledger | Specified; reference grounding is not target | [Motion adaptation](MotionAdaptation.md), [Contract v2](ContractV2.md) |
+| Contract v2 | Specified; V1 implemented; v2 is C++-only with a stable C ABI subset | [Contract v2](ContractV2.md) |
 | Determinism scope | Kernel fixed-point implemented; full-loop decision replay specified | [Contract v2](ContractV2.md) |
 | PCMF field asset | Specified | [Field asset](FieldAsset.md) |
 | PCMF pose/solve | Specified | [Motion adaptation](MotionAdaptation.md) |
 | Force feedback | Specified; contract channel target | [Motion adaptation](MotionAdaptation.md) |
 | Predictor-corrector | Specified; reference latch is fallback | [Latency](Latency.md) |
-| 100-character animation budget | Design gate, not measured | [Performance budget](../Reference/PerformanceBudget.md) |
-| End-to-end crowd budget | Design gate; kernel LOD/partition required | [Performance budget](../Reference/PerformanceBudget.md) |
+| 100-character performance | Future planning reference, not a gate or measurement | [Performance budget](../Reference/PerformanceBudget.md) |
+| End-to-end crowd budget | Future planning reference; kernel LOD/partition is a planning assumption | [Performance budget](../Reference/PerformanceBudget.md) |
 | Terrain matrix | Specified, not measured | [Motion adaptation](MotionAdaptation.md) |
 | Morphology contract | Kernel boundary implemented; PCMF field/retarget specified | [Contract v2](ContractV2.md) |
 | Authoring/LDF/field format | Specified | [Field asset](FieldAsset.md), [LDF schema](../Reference/LdfSchema.md) |
-| Modes/external/network | Specified boundary; network model not implemented | [Coupling](Coupling.md) |
+| Modes/external authority | Specified; authority token and freeze/resume | [Coupling](Coupling.md) |
+| Network reconciliation | Out of scope; no wire/rollback claim | [Coupling](Coupling.md) |
 | Motion Matching/foot-lock backend | Reference/comparison | [Animation runtime](../Implementation/AnimationRuntime.md) |
 
 ## Status rules
@@ -31,4 +37,4 @@ This is the single status matrix for the architecture. Other documents link here
 - A component is "Implemented" only with code/tests; a design is not a result.
 - A target gate is not "passed" until the acceptance evidence exists.
 - A reference backend is never evidence for the target architecture.
-- The paper and README use this matrix's wording; they do not maintain parallel status tables.
+- The paper uses this matrix's implemented/specified distinction; it does not reproduce project budgets, performance targets, or acceptance gates. The README links here instead of maintaining a parallel status table.

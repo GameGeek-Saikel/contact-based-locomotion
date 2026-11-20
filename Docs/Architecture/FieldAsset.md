@@ -7,10 +7,12 @@ The PCMF field is a compact, versioned asset. This page defines its binary forma
 The field does **not** blend contact bits. It stores:
 
 1. **Pose field:** phase-parameterized pose primitives, coefficients, basis, style anchors.
-2. **Contact patterns:** a small discrete set of per-limb windows/offsets/order/duty. Each pattern has an id; the PCMF selects one pattern (hysteresis), then blends poses inside it.
+2. **Contact patterns:** a small discrete set of per-limb windows/offsets/order/duty plus a compatibility table (`patterns.compatibility`) over regime, direction/aim, and terrain. Each pattern has an id; the PCMF selects one compatible tuple (hysteresis), then blends poses inside it. The table is authoring data validated by the field validator.
 3. **Control anchors:** `z_i`, metric `W`, temperature `tau`, top-k.
 4. **Coverage metadata:** query-space cells, counts, nearest anchors, validity/fallback flags.
-5. **Topology/retarget:** limb-role mask, skeleton joint map, foot frame, reach/scale profile.
+5. **Topology/retarget:** `SkeletonId`, limb-role mask, skeleton joint map, foot/sole frame definitions, contact-frame plane ids, reach/scale profile.
+
+`SkeletonId` is a stable content id for the skeleton and topology the field targets. `FieldEpoch` is a runtime monotonic epoch assigned when a field is loaded and incremented on an atomic swap; it is carried in the contract and replay but is not baked into the asset. A field or plan whose `SkeletonId` does not match the character is rejected; a stale `FieldEpoch` invalidates cached decisions and forces re-evaluation.
 
 A pattern change is a contact event with a bounded transition, not a fractional support blend. A pose blend weight never multiplies a support bit into a fractional value used by the force gate.
 
@@ -30,11 +32,17 @@ Little-endian, aligned, fixed header:
 | 26 | `pattern_count` | u16 | P |
 | 28 | `control_dim` | u16 | D |
 | 30 | `top_k` | u8 | k |
-| 31 | `reserved` | u8 | 0 |
-| 32 | `basis_offset` / `position`, `coefficients_offset` / `count` | u64 | B/C data |
-| … | anchors, metric, temperature, patterns, coverage, topology, style, checksum | u64/u32/f32 | sections |
+| 31 | `limb_capacity` | u8 | L=8 |
+| 32 | `sole_points_per_foot` | u8 | 4 |
+| 33 | `contact_frame_capacity` | u8 | 32 |
+| 34 | `reserved` | u16 | 0 |
+| 36 | `skeleton_id` | u32 | stable skeleton/topology id |
+| 40 | `basis_offset` / `position`, `coefficients_offset` / `count` | u64 | B/C data |
+| … | anchors, metric, temperature, patterns, coverage, contact frames, topology, style, checksum | u64/u32/f32 | sections |
 
-Every section has `offset`, `count`, `stride`; the loader validates bounds, alignment, version, counts, finite values, and checksum before use. Unknown version/flags are rejected, not guessed. The checksum covers the header and all sections.
+Every section has `offset`, `count`, `stride`; the loader validates bounds, alignment, version, counts, finite values, and checksum before use. Unknown version/flags are rejected, not guessed. The checksum covers the header and all sections. The loader assigns the runtime `FieldEpoch` and rejects `SkeletonId`/capacity mismatches before the swap.
+
+The contact-frame section defines sole-point frames per limb: frame id, plane id, sole-point index, local point, normal, and gradient. It has capacity for 8 limbs x 4 sole points; per-point frames are not stored in the 8-entry support-plane table.
 
 ## Build pipeline
 
@@ -48,7 +56,20 @@ Every section has `offset`, `count`, `stride`; the loader validates bounds, alig
 
 ## Coverage and continuity
 
-- **Coverage metric:** fraction of query cells with a valid nearest pattern and a bounded reconstruction error; reported per dimension (direction, speed, aim, terrain) and weighted by expected use.
+A query cell is a bin over speed, yaw rate, lateral velocity, aim, support normal, step height, phase, load, and style, using profile-scaled widths. Cell weight is the expected-use distribution of the target gameplay set, not a uniform grid. The reconstruction error of cell `c` is
+
+```text
+e_c = mean_sample( ||p - p_ref|| / H
+                  + w_phase * |phase - phase_ref|
+                  + w_contact * ||sole - sole_ref|| / foot_length )
+```
+
+where `H` is body height and `p_ref` is the reference clip pose at the same phase. A cell is valid when its nearest pattern is valid and `e_c <= e_max`; `e_max` defaults to 2% of body height and is scaled by the morphology profile. Coverage is the weighted fraction of valid cells and is reported per axis (direction, speed, aim, terrain).
+
+The quality delta is defined against the same clips on the same query set: `delta_e = (e_field - e_clip) / max(e_clip, e_epsilon)`. The design target is `delta_e <= 0.05` with no contact-timing or penetration regression. These are design thresholds, not measured results.
+
+**Cycle-direction rule.** A cycle covers a direction only if it was authored/annotated for that direction, or if a validated mirror/rotation/retarget map covers it. Otherwise the number of cycles scales with the direction count. Twenty cycles are not assumed to cover eight directions; the coverage grid reports the direction cells that exist, and absent cells fall back.
+
 - **Partition of unity:** weights are non-negative and sum to 1 within a quantum; top-k renormalizes; a top-k insertion at the boundary is smoothed or hysteresis-gated.
 - **Phase warp:** monotonic within an epoch; bounded correction; a warp beyond the bound releases the anchor and flags `PhaseConflict`.
 - **Fallback:** outside coverage, hold the nearest valid pattern/pose and mark low confidence; never invent a contact or a foothold.
@@ -67,21 +88,41 @@ The LDF sub-schemas are required for:
 
 Per-limb force sites leave host tuning; they are LDF data and are carried to the PCMF through the contract-v2 force channel.
 
+## Contact annotation and provenance
+
+The build requires a contact annotation per clip and limb:
+
+| Field | Content |
+|---|---|
+| `ClipId`, `SourceHash`, `License` | Source identity and provenance; a clip without provenance is rejected |
+| `LimbId`, `SolePointIndex` | Limb and sole point the annotation applies to |
+| `PlantTick`, `ReleaseTick`, `Duty` | Contact window in ticks/phase; one producer feeds the pattern |
+| `PlaneId`, `Normal`, `Gradient`, `SupportArea` | Contact frame and support patch |
+| `FootRoll`, `Clearance`, `Confidence` | Roll event, swing clearance, annotation confidence |
+| `ToolVersion`, `Annotator` | Authoring tool and annotator identity |
+
+The annotation file is versioned and hashed. The build records the source hash, annotation hash, tool version, and field checksum in the asset provenance block. A validation command (`cbl-field validate`) checks schema, provenance, limb/sole ranges, window consistency, and contact-frame ids; it returns nonzero and prints per-limb diagnostics on failure. A field without valid annotations is not built, not silently filled from a default.
+
 ## Hot reload
 
-- Load/build into a new field, validate and checksum, then atomically swap at a tick boundary.
-- A swap increments `FieldEpoch`; anchors are reconciled by the contact plan/phase epoch, not silently kept across a pattern/topology change.
-- A failed swap keeps the old field and reports; no partial asset.
-- Invalidate cached decisions (top-k, coverage, pattern) on swap; replay records `FieldEpoch`.
+- Load/build into a new field, validate checksum/`SkeletonId`/capacity, assign a pending `FieldEpoch`, and mark it `Pending`. The old field stays live.
+- Each job or plan that reads a field acquires a reference on its epoch. The loader waits for all jobs on the old epoch to quiesce (refcount zero) before the atomic swap at a tick boundary. A job never mixes epochs within one decision.
+- A swap increments `FieldEpoch`; the query/report carries the new epoch, and anchors are reconciled by the contact plan/phase epoch, not silently kept across a pattern/topology change.
+- After the swap, the old field is reclaimed only when its refcount is zero; a pending load that fails keeps the old field and reports, with no partial asset.
+- Invalidate cached decisions (top-k, coverage, pattern, contact frames) on swap; replay records `FieldEpoch`, `SkeletonId`, and the field geometry hash.
 
 ## Acceptance
 
-- Header/version/checksum/bounds validation rejects malformed/truncated assets.
+- Header/version/checksum/bounds validation rejects malformed/truncated assets and capacity or `SkeletonId` mismatches.
+- `SkeletonId` and the runtime `FieldEpoch` survive query/report transport and replay.
 - Contact patterns are discrete; no fractional support; pattern changes have hysteresis/events.
-- Coverage metric and fallback are reported; the 95% gate is measured, not asserted.
-- Quality-vs-clips/leave-one-clip-out are reported; memory is at most 2 MB.
+- Contact-frame transport covers 8 limbs x 4 sole points without reusing support-plane capacity.
+- Coverage is reported with the cell error metric above and the expected-use distribution; a future 95% target is a planning reference, not a claim.
+- Quality-vs-clips/leave-one-clip-out use the `delta_e <= 0.05` design target and the cycle-direction rule; memory planning reference is at most 2 MB.
 - Hot reload is atomic and deterministic at the swap tick.
 - Per-limb force sites are present in LDF and survive the contract.
+- Contact annotations have schema/provenance, and `cbl-field validate` rejects missing or inconsistent annotations.
+- Dynamic multi-leg patterns are authored as data with phase/duty/retarget maps; the static six-leg slice is not presented as dynamic locomotion.
 
 ## Related documents
 

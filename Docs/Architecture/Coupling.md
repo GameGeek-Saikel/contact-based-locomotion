@@ -6,7 +6,7 @@ It is the third logical layer and a CBL contribution. The contract types live in
 
 ## Contract
 
-The contract has a semantic shape and a quantized transport form. `MotionQueryV2` and `MotionReportV2` are fixed-capacity, versioned extensions of the V1 layout. The full field table, units, frames, capacities, validation, pose transport, and determinism scope are in [Contract v2](ContractV2.md). The bridge converts axis order, space, and quanta.
+The contract has a semantic shape and a quantized transport form. `MotionQueryV2` and `MotionReportV2` are fixed-capacity, versioned extensions of the V1 layout. The v2 PCMF boundary is a C++ boundary; the stable C ABI subset remains the kernel step/contact/arbitrate/snapshot/hash surface. The full field table, units, frames, capacities, validation, pose transport, and determinism scope are in [Contract v2](ContractV2.md). The bridge converts axis order, space, and quanta.
 
 ### Downlink query
 
@@ -14,14 +14,17 @@ The contract has a semantic shape and a quantized transport form. `MotionQueryV2
 
 | Block | Content |
 |---|---|
-| Identity | `Tick`, `StateEpoch`, `Mode`, `ModeEpoch`, `DeltaMicroseconds`, flags |
-| Body state | Position, velocity, facing, vertical height, yaw rate, grounded, contact count |
-| Phase/plan | `PhaseEpoch`, `BodyPhase`, `LimbPhase[L]`, pattern id, `PlanId`, plan confidence |
+| Identity | `Tick`, `StateEpoch`, `Mode`, `ModeEpoch`, `DeltaMicroseconds`, `FieldEpoch`, `SkeletonId`, flags |
+| Body state | Position (1/4096 m), velocity, facing, vertical height, yaw rate, grounded, contact count, `SnapshotAge`, host probe/snapshot hash |
+| Authority | Linear/angular authority, positive power budget, `BrakeAuthority` (1/65536 kg*m/s), channel gates |
+| Phase/plan | `PhaseEpoch`, `BodyPhase`, `LimbPhase[L]`, pattern id, `AppliedPlanId`, `ProposedPlanId`, `PlanValidFrom/To`, `PlanLeaseTicks`, plan confidence |
 | Reachable trajectory | Samples with position, velocity, facing, contact-phase mask, available acceleration/traction, required impulse, saturation flags |
 | Per-limb physical data | Confirmed phase, contact ticks, normal/tangential force, propulsion impulse, load share, force charge/windup, contact lag, slip speed/ratio, available traction, authority scale, support polygon/CoP |
-| Support planes | Point, normal, surface velocity, friction, normal force, load share, traction budget, anchor age, channel, flags |
+| Support planes | Point, normal, surface velocity, friction, normal force, load share, traction budget, anchor age, channel, flags; capacity 8 |
+| Contact frames | Per sole point: frame id, plane id, sole-point index, point, normal, gradient; capacity 32 (8 limbs x 4 points) |
+| Plan schedule | `SupportSchedule`, `FootholdCandidates[L][K]`, chosen footholds/contact frame ids, per-limb contact state, plan flags |
 | Environment | Footprints, heights, confidence |
-| Aim/plan | Aim/torso target; per-limb contact plan/footholds/confidence; height-field window |
+| Aim | Aim/torso target; height-field window |
 | Host | Style, search/playback hints (non-physical block) |
 
 The query is solver-authored from the post-step canonical state and the physical envelope. It is not reconstructed from an input target. `StateTick`/`StateEpoch` lets the PCMF prove freshness; the host hint block is clearly separate from physical fields.
@@ -33,13 +36,14 @@ The query is solver-authored from the post-step canonical state and the physical
 | Block | Content |
 |---|---|
 | Pose | Final joint transforms in a caller-owned fixed-capacity pose buffer; root; one FK |
-| Phase/plan | Per-limb proposed phase, confidence, pattern/plan id, proposal-vs-confirmed flag, mismatch flags |
+| Phase/plan | Per-limb proposed phase, confidence, pattern id, `AppliedPlanId`, `ProposedPlanId`, `PlanDraft` with `PlanValidFrom/To`/lease, commit status, mismatch flags |
 | Anchors | Stable world anchor while planted, anchor age, plant id, release reason, absolute anchor slip, per-plant maximum, foot travel |
-| Displacement | Actual root delta/yaw and travel from the evaluated pose, not authored speed times playback |
+| Displacement | Actual canonical root delta/yaw and travel from the evaluated pose, not authored speed times playback |
+| Display root | `DisplayRootResidual`, per-tick/per-plant cumulative ledger, caps, flags; display-only |
 | Force response | Applied force-to-pose offsets and phase-rate response |
-| Correction/quality | Pose correction, next-step contact/force correction, prediction flags/age, prediction debt (impulse/energy), quality flags |
+| Correction/quality | Pose correction, next-step contact/force correction, prediction flags/age, prediction debt (impulse/energy), contact states, contact holes, quality flags |
 
-The report never writes canonical state. A bounded pose correction is applied before the shape snapshot; a contact/force correction is sent to the next kernel step.
+The report never writes canonical state. A bounded pose correction and the display-root residual are applied before the shape snapshot; a contact/force correction is sent to the next kernel step. The display-root residual is never added back to canonical state or the anchor.
 
 Three quantities stay distinct:
 
@@ -53,7 +57,7 @@ Three quantities stay distinct:
 
 ### Transport
 
-Position uses 1/4096 m, speed 1/65536 m/s, angle 1/65536 rad, direction, 15-bit fraction, ratios 15-bit fraction. Facing is a unit vector. `Bridge/MotionCoupling.*` performs the conversion. A schema version and layout checks guard the extension.
+Position and root use 1/4096 m (20-bit signed fixed point, 12 fractional bits); speed and surface velocity 1/65536 m/s, angle 1/65536 rad, direction 15-bit fraction, ratios 15-bit fraction, brake authority 1/65536 kg*m/s. Facing is a unit vector. `Bridge/MotionCoupling.*` performs the conversion. A schema version, layout, and capacity checks guard the extension; 8 limbs x 4 sole contact points per limb is the per-point capacity.
 
 ## Timeline
 
@@ -61,28 +65,36 @@ Target predictor-corrector schedule:
 
 ```text
 tick N
-  Coupling.Predict(report N-1, plan N-1, state N-1, intent N) -> report/plan N*
-  validate N*: plan/phase window, anchor, confidence, impulse cap
-  Kernel.Step(state N-1, predicted plan/contact N*) -> state N
+  apply the committed plan for N (committed at end of N-1, or leased)
+  Coupling.Predict(report N-1, applied plan N, state N-1, intent N) -> report N*
+  validate N*: plan/phase window, anchor/foothold, contact state, confidence, impulse cap
+  Kernel.Step(state N-1, applied plan N, predicted contact N*) -> state N
   MotionQueryV2 N = solver-authored state + reachable trajectory + force/contact + plan/phase
-  PCMF.Evaluate(query N) -> contact plan, base pose
-  PCMF.Solve(contact constraints, force response) -> pose N
-  MotionReportV2 N = actual pose, phase/plan, anchors, travel, slip
+  PCMF.Evaluate(query N) -> pattern, base pose, contact solve -> pose N
+    on ReplanTick: draft plan N+1, validate
+  MotionReportV2 N = actual pose, phase, draft (replan) or none (lease),
+                     anchors, travel, slip, display residual
   Coupling.Correct(report N*, report N) -> pose correction + debt/next-step correction
+    on ReplanTick: validate draft again and commit N+1 at the boundary
+    on LeaseTick: carry/extend lease; no draft, no commit
   write shape snapshot N
 ```
 
-The kernel sees a predicted current report/plan, not a one-tick-old report. The animation still runs after the kernel because it needs state N; the predictor fills the gap. A predicted support channel requires a valid plan, phase window, anchor, and confidence; predicted impulse is capped, and the difference is booked as prediction debt. The actual report corrects the prediction after the pose is evaluated.
+The kernel sees a predicted current report, not a one-tick-old report, and a committed plan, never a draft. The animation still runs after the kernel because it needs state N; the predictor fills the report gap. A predicted support channel requires a valid committed plan, phase window, anchor or planned foothold, contact state, and confidence; predicted impulse is capped, and the difference is booked as prediction debt. The actual report corrects the prediction after the pose is evaluated.
 
 | Data | Latency |
 |---|---|
 | `MotionReportV2` on the predicted path | 0 ticks (predicted), corrected after evaluation |
 | `MotionReportV2` on the fallback path | 1 tick (last actual) |
-| `ContactPlan` on the predicted path | 0 ticks (validated), fallback last valid |
+| `TickKind` | `Replan` or `Lease`; recorded for every tick |
+| `CommittedPlan` applied by the kernel | 0 ticks relative to its `PlanValidFrom`; committed at the last `ReplanTick`, or leased |
+| `PlanDraft` for the next tick | Not applied; drafted on a `ReplanTick`, committed at that tick boundary |
+| Lease extension | `LeaseTick` only; no draft/commit; `LeaseExtended` in replay |
 | `MotionQueryV2` | 0 ticks |
-| Contact snapshot | 0 ticks (current-tick probe/prediction; no stale latch) |
+| Contact snapshot | `SnapshotAge = 0` on a current probe/predicted snapshot; otherwise 1 tick (host snapshot) with explicit fallback |
+| `DisplayRootResidual` | Display-only, same tick; replay-recorded |
 
-The first tick, teleport, rollback, mode switch, stale report, phase/plan change, contact transition/loss, or a large correction releases anchors, clears the ledger, and uses the last actual report. A contact transition without a valid predicted plan is a reported one-tick hole, not a hidden impulse.
+A plan refresh keeps `PlanId`/`PhaseEpoch`, extends validity, and releases no anchors. A committed plan change releases anchors only for limbs whose support/foothold changed. The first tick, teleport, rollback, mode switch, stale report, contact loss, plan expiry, or a large correction releases anchors, clears the ledger, and uses the last actual report. A contact transition that the committed plan does not contain is an `UnpredictedTransition`; it records a contact hole (rate, impulse, duration), not a hidden impulse. A plan-confirmed transition may use a bounded normal pre-contact ramp.
 
 ## Scheduler
 
@@ -90,12 +102,44 @@ The first tick, teleport, rollback, mode switch, stale report, phase/plan change
 
 | Step | Call | Semantics |
 |---|---|---|
-| 1 | `Predict(state N-1, report N-1, intent N, force plan N)` | Produce report N* with per-channel validity (`Stable`/`Uncertain`/`Fallback`) |
-| 2 | `Serve()` | Return the predicted report to the kernel; no direct `GaitState` bypass |
-| 3 | `Latch(report N)` | Publish the actual report for the next prediction/correction |
-| 4 | `Reconcile(query N, report N*, report N, config)` | Mode hysteresis, absolute anchor error, bounded pose correction, next contact/force correction, ledger |
+| 1 | `ApplyPlan(N)` | Select the committed plan with `PlanValidFrom <= N < PlanValidTo`; a draft is rejected |
+| 2 | `Predict(state N-1, report N-1, applied plan N, intent N)` | Produce report N* with per-channel validity (`Stable`/`Uncertain`/`Fallback`) and contact state |
+| 3 | `Serve()` | Return the predicted report to the kernel; no direct `GaitState` bypass |
+| 4 | `Latch(report N)` | Publish the actual report and display residual for the next prediction/correction |
+| 5 | `Reconcile(query N, report N*, report N, config)` | Mode hysteresis, absolute anchor error, bounded pose correction, next contact/force correction, ledger |
+| 6 | `CommitPlan(draft N+1)` on `ReplanTick`; `CarryLease()` on `LeaseTick` | Replan: validate against the corrected report and promote; refresh keeps id/epoch, change releases changed anchors. Lease: carry/extend, no draft/commit |
 
-The predictor never invents contact. A planted foot with an unchanged anchor/plan/phase/confidence keeps its anchor; a swing foot stays swing; a contact transition is `Fallback` unless the plan explicitly confirms it. The corrector never adds energy or teleports the body; it caps predicted impulse and repays/clips prediction debt.
+The predictor never invents an unplanned contact. A planted foot with an unchanged anchor/plan/phase/confidence keeps its anchor; a swing foot stays swing; a plan-confirmed plant may use a bounded normal pre-contact ramp; any other transition is `Fallback` plus a contact hole. The corrector never adds net positive work or teleports the body; it caps predicted impulse, respects brake authority for negative work, and repays/clips prediction debt.
+
+## Plan slots and lease
+
+The coupling layer is the sole plan committer and owns the two-slot handoff. A `ReplanTick` is a PCMF evaluation tick that drafts `N+1`; the coupling layer validates the draft against the corrected report and commits it at the tick boundary. A `LeaseTick` creates no draft and performs no commit: it carries or extends the committed lease under `LeaseExtended`. `PlanDraft` is produced only on a `ReplanTick` and is not executable. `CommittedPlan` is written atomically for `[N+1, N+1+H)` and is the only plan the kernel and predictor may apply. `AppliedPlanId` and `ProposedPlanId` make the handoff observable; `ProposedPlanId = 0` on a lease tick.
+
+A committed plan remains valid through its lease, including pose ticks skipped by LOD. A lease tick may extend `PlanValidTo` and `PlanLeaseTicks` by one tick without changing `PlanId`, `PlanValidFrom`, support schedule, or anchors. A refresh on a replan tick extends the same `PlanId` without changing `PhaseEpoch` or releasing anchors. A change commits a new `PlanId` and releases anchors only for the limbs whose support/foothold changed. Both tick kinds are part of the decision record; replay restores the slots and the tick kind.
+
+## Ledgers
+
+Four ledgers stay separate:
+
+| Ledger | Contents | Rule |
+|---|---|---|
+| `MotionLedger` | Prediction flags/age, anchor error, pose correction, contact/force correction, prediction debt (impulse/energy), applied/proposed plan ids, contact holes, `AngularMomentumLedgerSummary` | Additive and versioned; replay-recorded; angular summary closes and has zero contact torque |
+| `EnergyLedger` | Positive actuator work, gravity/external work, brake removal, regenerative sink and cap, dissipation, lift work, collision loss | Closure and monotonicity checked; braking never adds positive work |
+| `AngularMomentumLedger` | `YawImpulseIn`, `ReactionImpulse`, zero `ContactTorqueImpulse`, per-tick/cumulative `YawMomentum`, caps | Closure checked; reaction accounted, not contact torque |
+| `DisplayRootLedger` | Per-tick and per-plant `DisplayRootResidual`, caps, cumulative residual, release reason | Display-only; never read by canonical state or contact |
+
+The energy ledger and display-root ledger are specified in [Numeric model](../Reference/NumericModel.md) and [Claim boundary](ClaimBoundary.md). Neither is a second body writer.
+
+## Replay bundle
+
+A replay bundle is the tuple of everything a deterministic replay needs beyond the input stream:
+
+- host probe and snapshot hashes, `SnapshotAge`, geometry hash, `FieldEpoch`, and `SkeletonId`;
+- job schedule, LOD/mode, FP mode, and tick rate;
+- applied/proposed plan ids, `TickKind`, validity/lease, draft/commit record or `LeaseExtended`, and anchor-release events;
+- pose history, anchors, force-response state, prediction debt, contact holes, energy and angular ledgers, display-root residual/ledger, and corrections.
+
+A bundle that omits the host evidence or the plan slot is incomplete and cannot claim replay identity. Kernel replay frames remain byte-comparable; the floating PCMF is replay-deterministic by decision record.
 
 ## Modes
 
@@ -106,7 +150,20 @@ The predictor never invents contact. A planted foot with an unchanged anchor/pla
 | `Decoupled` | Kernel | Pose only; diagnostics/debug |
 | `Coupled` | Kernel | Removed. A bounded request needs an explicit consumer and a test; it is not a hidden displacement path. |
 
-Mode switches use hysteresis; a switch tick writes one mode/epoch. External gameplay impulses, explosions, montage, clamber, ragdoll, and vehicles use an **external impulse grant** or an explicit authority handoff (freeze kernel, record external authority, resume with a state/teleport correction). Network: authoritative server/host; clients predict with the same predictor; reconcile by state/plan/phase epoch; rollback restores canonical state, plan/phase, anchors, prediction debt, LOD/mode. If the network model is not implemented, the docs do not claim it. See [Contract v2](ContractV2.md).
+Mode switches use hysteresis; a switch tick writes one mode/epoch.
+
+External gameplay impulses, explosions, montage, clamber, ragdoll, and vehicles use an `AuthorityToken` or an explicit handoff state machine:
+
+| State | Entry | Exit |
+|---|---|---|
+| `KernelOwned` | Default | A valid token enters `FreezePending` |
+| `FreezePending` | Token accepted | Snapshot state/anchors, then `ExternalOwned` |
+| `ExternalOwned` | Freeze complete | External writes a bounded state/teleport correction and requests resume |
+| `ResumePending` | Resume requested | Kernel validates correction, releases anchors, applies it, then `KernelOwned` |
+
+The token carries holder, scope, priority, `StartTick`, `ExpiryTick`, and a state serial. An expired, conflicting, or out-of-scope token is rejected. The external side never writes canonical state directly; it writes a correction that the kernel validates and applies, so there is no silent displacement.
+
+**Network reconciliation is out of scope for v2.** This design does not specify a wire format, client prediction, or rollback, and makes no network claim. The plan/phase/field epochs are reserved as future join keys; they are not evidence of a network model.
 
 ## Height
 
@@ -125,10 +182,14 @@ Vertical height is an **accounted support-height plan**, not a contact impulse. 
 | Budget exceeded | Lower LOD/field top-k; keep the kernel step |
 | Out-of-range data | Keep the last valid value; release anchors; quality flags |
 | Teleport or rollback | Clear ledger, anchors, transitions; reseed prediction |
-| Network correction | Kernel mode; release anchors; blend back |
-| Stale report / phase/plan change | Release anchors; use last actual report; no stale pose correction |
-| Contact transition without plan | One-tick hole; no predicted impulse; report/debt |
-| Network/rollback | Restore state/plan/phase/anchors/debt/LOD/mode |
+| Network correction | Out of scope; no client-prediction or network-correction path |
+| Stale report / committed plan change | Release only changed anchors; use last actual report; no stale pose correction |
+| Plan refresh | Keep plan/phase/anchor; extend validity; no fallback |
+| Contact transition without a committed plan | `UnpredictedTransition`; no predicted impulse; record hole rate/impulse/duration and debt |
+| Plan-confirmed transition | Bounded normal pre-contact ramp; no propulsion; debt booked and corrected |
+| Plan lease during LOD | Keep the applied plan and confirmed anchors; label `PlanLease`; no fresh-confirmation claim |
+| Display residual cap exceeded | Clamp the residual, flag, and keep canonical state unchanged |
+| Network/rollback | Out of scope; local replay/rollback only |
 
 ## Implementation
 
@@ -140,4 +201,4 @@ Vertical height is an **accounted support-height plan**, not a contact impulse. 
 | `Cbl/Core/Coupling/FootSlip.h` | Slip ratio diagnostic |
 | `Bridge/MotionCoupling.*` | Query/report conversion and pose adjustment |
 
-Tests cover contract layout/version/capacity/validation, pose buffer lifetime, freshness, plan/phase validity, impulse cap/debt, bounded correction, absolute anchor error, mode hysteresis, external handoff, anchor release, fallback, and replay. See [Contract v2](ContractV2.md) and [Frame pipeline](FramePipeline.md).
+Tests cover contract layout/version/capacity/validation, pose buffer lifetime, freshness, applied/proposed plan validity, refresh versus change, plan lease, contact-state classification, hole metrics, impulse cap/debt, braking/regen ledger, display-root caps, bounded correction, absolute anchor error, mode hysteresis, external handoff, anchor release, fallback, and replay. See [Contract v2](ContractV2.md) and [Frame pipeline](FramePipeline.md).

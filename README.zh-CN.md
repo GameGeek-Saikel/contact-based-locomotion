@@ -18,7 +18,7 @@ CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：拥有
 | 1 tick 延迟怎么办？ | 目标：从上一份真实报告预测本 tick 报告并交给内核，姿态求值后再用真实报告矫正。 | 目标设计 |
 | 动画层怎么办？ | 目标是紧凑的物理耦合运动场（PCMF）：连续相位参数化运动基、单一接触约束求解与逐肢发力反馈。 | 设计已指定；适用原型门槛 |
 | 为什么不用学习模型？ | 位移层没有网络、训练数据或推理；成本按 tick 固定，随接触数增长，而不是随模型增长。 | 内核已有实测 |
-| 100 角色性能怎么办？ | 目标：100 个高精度角色、15 us/角色、1.5 ms 动画 CPU；共享场、单次 FK、零 per-tick 分配、LOD。 | 设计门槛；尚未实测 |
+| 性能怎么办？ | PCMF 性能与规模化是未来工作；目前不强制角色数量或帧时间要求，也不主张 PCMF 基准。 | 未来工作；未实测 |
 
 完整口径见 [Positioning](Docs/Architecture/Positioning.md)。CBL 主张位移内核、协同契约、形态中立通道模型与 PCMF 设计；不主张 Motion Matching、inertialization、脚部 IK、脚锁、地面重基、胶囊移动或动画资产。
 
@@ -30,7 +30,7 @@ CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：拥有
 - 参考 Demo 三种模式：融合（默认）、动画、物理。
 - C++20、CMake 3.24+、OpenGL 3.3，并为 C#、GDScript、Rust 与引擎插件提供 C ABI。
 
-已知限制：PCMF 是已指定目标，不是实测结果；没有 100 角色 PCMF 基准。1.5 ms 只是动画 CPU；100 个常见人形内核本身是 7-15 ms，端到端 crowd 目标需要内核 LOD/空间分区。高度/朝向/碰撞是有账通道，不是接触冲量物理。内核定点逐位确定；闭环 PCMF 是决策记录回放确定。详见 [Claim boundary](Docs/Architecture/ClaimBoundary.md) 与 [Status](Docs/Architecture/Status.md)。
+已知限制：PCMF 是已指定目标，不是实测结果。性能与规模化是未来工作；目前不强制角色数量或帧时间要求。高度/朝向/碰撞是有账通道，不是接触冲量物理。内核定点逐位确定；闭环 PCMF 是决策记录回放确定。详见 [Claim boundary](Docs/Architecture/ClaimBoundary.md) 与 [Status](Docs/Architecture/Status.md)。
 
 ## 借用栈
 

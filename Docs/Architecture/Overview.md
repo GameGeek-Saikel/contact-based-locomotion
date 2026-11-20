@@ -23,6 +23,8 @@ The contract types are installed with the kernel because they are part of the st
 | Collision slide | Kernel | Normal impulse + kinematic slide | Accounted |
 | Skeleton pose | PCMF | Bounded pose correction | Never body state |
 | Phase proposal, contact plan, anchors | PCMF | Plan/phase epoch | Proposal; kernel contact authoritative |
+| Plan slots | PCMF + coupling | Draft/commit, validity, lease | Only a committed plan is executable |
+| Display root | Display stage | Bounded residual and ledger | Visible only; never canonical |
 | Root delta / travel report | PCMF | Actual evaluated travel | Report, not body write |
 | Trajectory/force envelope | Kernel | Solver-authored query | Not input-derived |
 | Prediction/correction | Coupling | Debt ledger; bounded | Not a body writer |
@@ -39,21 +41,28 @@ tick N
   input -> MotionIntent + traction request
   steering intent -> AuthorityGrant arbitration
   authority -> contact program + support policy
-  Predict report/plan N* from report N-1, state N-1, phase/plan epoch
-  validate N*: phase window, anchor, confidence, impulse cap
-  Kernel.Step(state N-1, predicted plan/contact N*) -> state N
+  apply committed plan for N (committed at the end of N-1, or leased)
+  TickKind = ReplanTick | LeaseTick
+  Predict report N* from report N-1, state N-1, applied plan
+  validate N*: phase window, anchor/foothold, contact state, confidence, impulse cap
+  Kernel.Step(state N-1, applied plan N, predicted contact N*) -> state N
   MotionQueryV2 = { state N, reachable trajectory, contact/force,
-                    supports, environment, phase/plan, aim, mode/epoch }
+                    supports, contact frames, environment, applied/proposed plan,
+                    field/skeleton epoch, aim }
   PCMF: select contact pattern -> field weights -> base pose
-        -> contact plan -> contact solve -> pose N
-  MotionReportV2 N = pose, phase proposal, plan, anchors, travel, slip
+        -> contact solve -> pose N
+        on ReplanTick: draft plan N+1 -> validate
+  MotionReportV2 N = pose, phase proposal, draft plan, anchors, travel, slip,
+                     display residual
   Correct(predicted N*, actual N):
     pose correction before snapshot; contact/force correction next tick;
     prediction-debt ledger
+  on ReplanTick, coupling commits plan N+1 at the boundary;
+  on LeaseTick, carry/extend the lease (no draft, no commit)
   write shape snapshot N
 ```
 
-The target has no production one-tick latch. The predictor serves the current report/plan with a validity mask; the actual report corrects it. A fallback to the last actual report is explicit. Contact transitions are first-class: a support channel without plan/anchor/phase/confidence is not predicted, and the resulting one-tick hole is reported. See [Latency](Latency.md), [Phase model](PhaseModel.md), and [Contact plan](ContactPlan.md).
+The target has no production one-tick latch. The predictor serves the current report with a validity mask; the actual report corrects it. A fallback to the last actual report is explicit. Contact prediction is `Confirmed`, `PlanConfirmedSpeculative`, or `UnpredictedTransition`; a plan-confirmed speculative contact may use a bounded pre-contact ramp, and an unpredicted transition records a hole with rate, impulse, and duration. See [Latency](Latency.md), [Phase model](PhaseModel.md), and [Contact plan](ContactPlan.md).
 
 ## Design rules
 
@@ -61,8 +70,9 @@ The target has no production one-tick latch. The predictor serves the current re
 - The kernel writes horizontal/contact state; height/facing/collision are accounted channels, not extra contact impulses.
 - Animation phase is a proposal. Kernel contact/force is authoritative; a phase report cannot veto a valid contact.
 - Contact is discrete: the field selects a contact pattern; pose weights do not blend support bits into fractional contact.
-- The PCMF writes pose, anchors, phase proposal, and contact plan; it never writes canonical state.
-- The coupling layer transports data and bounded corrections; it does not write body state or pose.
+- The PCMF writes pose, anchors, phase proposal, plan draft, and report; only the committed plan is executable, and it never writes canonical state.
+- The display stage writes a bounded display-root residual and ledger; visible-root motion cannot write canonical state.
+- The coupling layer transports data, commits the plan slot, and applies bounded corrections; it does not write body state or pose.
 - Cross-layer data is POD, fixed capacity, versioned, and validated.
 - The kernel does not link the animation backend. A host may replace the PCMF without changing the kernel contract.
 - Mode/plan/phase/LOD/prediction decisions are recorded for replay.

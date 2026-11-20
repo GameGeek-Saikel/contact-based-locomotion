@@ -33,8 +33,8 @@ The paper describes the CBL architecture: the physical kernel, the physics-coupl
 
 - The kernel is implemented/verified for horizontal/contact; vertical height, facing, and collision are accounted kinematic channels, not contact impulses.
 - The PCMF is the specified target animation architecture: compact field + discrete contact patterns + contact plan + one contact solve + force feedback.
-- Phase/contact-pattern, contact-plan, field-asset, contract-v2, determinism, and end-to-end crowd-budget models are specified; the borrowed Motion Matching backend is not the target.
-- The predictor-corrector validates plan/phase/anchor/confidence, caps impulse, books prediction debt, and reports unpredicted contact transitions as one-tick holes.
+- Phase/contact-pattern, contact-plan, field-asset, contract-v2, determinism, and validation models are specified; the borrowed Motion Matching backend is not the target. Performance and scaling are future work.
+- The predictor-corrector validates plan/phase/anchor/confidence, caps impulse, books prediction debt, and measures unpredicted contact transitions by hole rate, impulse, and duration; it does not claim an absolute no-hole path.
 - Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, and the assets are borrowed reference components, not the target architecture.
 
 The paper is not a claim that the borrowed demo stack is CBL's contribution. See [Borrowed components](../Reference/BorrowedComponents.md), [Positioning](../Architecture/Positioning.md), [Claim boundary](../Architecture/ClaimBoundary.md), [Phase model](../Architecture/PhaseModel.md), [Contact plan](../Architecture/ContactPlan.md), [Contract v2](../Architecture/ContractV2.md), [Field asset](../Architecture/FieldAsset.md), [Motion adaptation](../Architecture/MotionAdaptation.md), and [Status](../Architecture/Status.md). Architecture and implementation details that change with the code remain in [`../Architecture/`](../Architecture/README.md) and [`../Implementation/`](../Implementation/README.md).
