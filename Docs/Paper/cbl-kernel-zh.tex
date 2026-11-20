@@ -239,7 +239,7 @@ PCMF & 紧凑场、接触求解、发力反馈、姿态/报告 & \texttt{Animati
 
 \subsection{支撑约束}
 
-单支撑脚时，支撑是 \textbf{prescribed-velocity 接触边界}，不是自由刚体。身体速度跟随模型空间脚速：
+单支撑脚时，支撑是 \textbf{prescribed-velocity 接触边界}，不是自由刚体。身体速度跟随裁剪后的模型空间脚速：
 \begin{equation}
   v_{\text{body}} = -v_{\text{foot,model}}, \qquad
   J = m\,\bigl(v_{\text{body}} - v_{\text{current}}\bigr).

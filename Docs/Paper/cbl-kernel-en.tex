@@ -207,7 +207,7 @@ Medium and surface & Gravity, buoyancy, drag, friction, resistance & Makes the s
 \end{tabular}
 \end{table}
 
-The designer states the physical intent; the kernel resolves authority, load, friction, power, and collision. Balance is therefore not hidden in a clip blend: the authority grant, normal load, friction capacity, and power budget explain why the character accelerates, stops, or slides. A unified editor and runtime hot reload of a contact program are future work.
+The designer states the physical intent; the kernel resolves authority, load, friction, power, and collision. Load distribution and the support polygon are therefore not hidden in a clip blend: the authority grant, normal load, friction capacity, and power budget explain why the character accelerates, stops, or slides. A unified editor and runtime hot reload of a contact program are future work.
 
 \subsection{Morphology}
 
@@ -242,7 +242,7 @@ The reference host submits two grants per tick: locomotion and brake. During a q
 
 \subsection{Support constraint}
 
-For a single support foot, the stance is a \textbf{prescribed-velocity contact boundary}, not a free rigid body. The body velocity follows the model-space foot velocity:
+For a single support foot, the stance is a \textbf{prescribed-velocity contact boundary}, not a free rigid body. The body velocity follows the clipped model-space foot velocity:
 \begin{equation}
   v_{\text{body}} = -v_{\text{foot,model}}, \qquad
   J = m\,\bigl(v_{\text{body}} - v_{\text{current}}\bigr).
