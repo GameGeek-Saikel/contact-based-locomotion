@@ -12,6 +12,6 @@ Architecture documents describe how CBL separates displacement, pose, and the co
 | [Frame pipeline](FramePipeline.md) | Stage order, frequencies, one-tick semantics, replay |
 | [Latency](Latency.md) | One-tick report staleness, prediction and correction design, acceptance plan |
 | [Motion adaptation](MotionAdaptation.md) | Target contact-constrained animation adaptation layer |
-| [Foot slip metric](SlipMetric.md) | Absolute contact-to-anchor slip: review, required metric, and migration plan |
+| [Foot slip metric](SlipMetric.md) | Absolute contact-to-anchor slip: review, implementation status, and remaining speed-based gates |
 
 For module layout, numeric conventions, and terminology, see [Kernel architecture](../Reference/KernelArchitecture.md), [Numeric model](../Reference/NumericModel.md), and [Glossary](../Reference/Glossary.md). For borrowed components and credits, see [Borrowed components](../Reference/BorrowedComponents.md).

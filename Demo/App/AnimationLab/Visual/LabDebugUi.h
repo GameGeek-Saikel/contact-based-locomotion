@@ -96,10 +96,14 @@ namespace Cbl::Demo::AnimationLab
     /** 逐腿滑移的显示缓存；没有新接触数据时保留上一次有效值。 */
     struct LabFootSlipDisplay
     {
-        /** 支撑脚世界滑速，单位 m/s。 */
+        /** 本次落脚到当前实际接触点的绝对滑移，单位 m；面板着色的主指标。 */
+        float SlipMeters{0.0F};
+        /** 本次落脚的绝对滑移峰值，单位 m。 */
+        float PeakMeters{0.0F};
+        /** 该腿绝对滑移门限，单位 m。 */
+        float LimitMeters{0.045F};
+        /** 绝对滑移的径向变化率，单位 m/s；仅诊断。 */
         float SpeedMps{0.0F};
-        /** 该腿滑速门限，单位 m/s。 */
-        float LimitMps{0.30F};
         bool Valid{false};
     };
 

@@ -147,7 +147,7 @@ Key limits:
 | `--sprint-probe` | Walk to Run, 8-way run, turn while running, Shift release, and full stop. |
 | `--turn-probe` / `--turn-move-probe` / `--reverse-probe` / `--camera-spin-probe` | Standing turns, moving turns, camera reversal, and fast camera spin. |
 | `--fore-aft-probe` / `--continuous-probe` / `--native-8-probe` / `--opposite-probe` / `--keyboard-8way-probe` | Direct fore-aft and lateral switches, continuous blending, native 8-way selection, key pairs, and keyboard direction changes. |
-| `--contact-probe` / `--direction-probe` / `--quick-stop-probe` | Fused contact gates, per-direction displacement and slip, and reverse braking. |
+| `--contact-probe` / `--direction-probe` / `--quick-stop-probe` | Fused contact gates, per-direction displacement and absolute per-plant slip, and reverse braking. |
 | `--input-buffer-probe` / `--jitter-probe` / `--enter-probe` / `--key-brake-probe` | Key noise, fast alternation, Enter windup, and braking with movement keys only. |
 | `--camera-turn-probe` / `--brake-foot-probe` / `--side-drive-probe` / `--run-steer-probe` / `--hardcut-probe` | Turning while holding a direction, brake foot behavior, drive-leg alignment, run steering, and transition presence. |
 | `--monkey` / `--spin` / `--cost-probe` / `--record-selftest` | Randomized input, leg geometry, query cost diagnostics, and recording round trip. |
@@ -198,4 +198,4 @@ Animation CTest entries run the real `TickLab()` through `CBLDemo --mode animati
 - Forward prediction handles collision truncation, wall sliding, and steep-slope blocking. It does not avoid or navigate around obstacles. It handles downward ground and slope hits plus box proxies; arbitrary vertical triangle walls are covered by the movement shell's `Blocked` fallback.
 - The debug panel and overlays are host-side drawing. Probes and headless runs do not initialize ImGui.
 - Numeric gates catch jumps and foot slip. They do not replace visual review of animation quality.
-- The current per-leg force cut and several probes use the rate of anchor drift. The required absolute contact-to-anchor metric is an identified defect and a follow-up; see [Foot slip metric](../Architecture/SlipMetric.md).
+- The per-leg force cut and the dedicated slip probes use the absolute contact-to-anchor distance; the rate is diagnostic. Camera-turn, start, and turn remain motion-quality probes on sole-speed maxima. See [Foot slip metric](../Architecture/SlipMetric.md).

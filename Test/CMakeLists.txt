@@ -97,6 +97,7 @@ if(CBL_BUILD_KERNEL)
         Coupling/CouplingContractTest.cpp
         Coupling/CouplingTest.cpp
         Data/LdfTest.cpp
+        Demo/FootAnchorSlipTest.cpp
         Demo/GroundFollowTest.cpp
         Demo/HostBackendTest.cpp
         Ecs/ComponentSchemaTest.cpp
@@ -154,7 +155,7 @@ if(CBL_BUILD_KERNEL)
     add_test(NAME GtestSuites
         COMMAND "${CMAKE_COMMAND}"
             "-DCBL_GTEST_BINARIES=$<TARGET_FILE:CBLKernelTests>|$<TARGET_FILE:CBLAcceptanceTests>"
-            "-DCBL_REQUIRED_SUITES=InputMerge|ImpulseProfile|LocomotionPattern|ForcedMomentum|HostBackend|HostAdversarial|HostAnalytic|HostReplay|HostConvention|HostInvariant|CouplingContract|GoldenVector|BunnyHop|Robustness|SearcherAttack|SpecAcceptance"
+            "-DCBL_REQUIRED_SUITES=InputMerge|ImpulseProfile|LocomotionPattern|ForcedMomentum|FootAnchorSlip|HostBackend|HostAdversarial|HostAnalytic|HostReplay|HostConvention|HostInvariant|CouplingContract|GoldenVector|BunnyHop|Robustness|SearcherAttack|SpecAcceptance"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/CMake/CheckGtestSuites.cmake"
     )
     set_tests_properties(GtestSuites PROPERTIES LABELS "kernel;constraints")

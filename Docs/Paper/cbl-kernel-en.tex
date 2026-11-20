@@ -86,7 +86,7 @@ Claim & Status & Evidence \\
 \midrule
 Every meter of body displacement comes from the contact--impulse solve & Implemented & Fused demo; \texttt{NoSpeedGain}; contact-gate probes \\
 Designer-authored contact programs & Partial & LDF patterns, turns, profiles; demo per-leg force overrides \\
-Absolute anchor-slip gate & Identified defect; target & The demo uses the drift rate; companion slip-metric note \\
+Absolute anchor-slip gate & Implemented in the demo host & Per-leg force cut, governor, and dedicated slip probes use contact-to-anchor distance; display grounding and motion-quality probes remain speed-based \\
 Morphology-neutral per-limb contract & Kernel boundary implemented & \texttt{Hexapod} budget, support, solve, and latch tests \\
 Three decoupled layers with a replaceable animation stack & Implemented & \texttt{Cbl/}, \texttt{Animation/}, \texttt{Bridge/}; kernel builds without animation \\
 One-tick report staleness removed & Target & Section~\ref{sec:latency} \\
@@ -393,7 +393,7 @@ The foot-slip health metric compares code displacement with stance-foot animatio
 \end{equation}
 The target band is $\pm 5\%$. The metric is a diagnostic gate, not a correction: a failed ratio changes a test result, not the motion.
 
-Second, the required per-limb diagnostic is \emph{absolute anchor slip}: the distance between the current contact point and the contact position captured when support began. The gate must use this distance, not its rate. A foot that moves 2\,cm in one tick produces a large rate ($1.2$\,m/s at 60\,Hz) while the absolute displacement is only 2\,cm; a slow 5\,cm drift over one second has a small rate but a larger absolute error. The reference demo's per-leg force cut and several probes still use the rate, not this distance; that is an identified defect. The target metric, anchor lifecycle, and acceptance cases are specified in a companion design note.\footnote{\texttt{Docs/Architecture/SlipMetric.md}.} The paper does not report the absolute gate as implemented.
+Second, the required per-limb diagnostic is \emph{absolute anchor slip}: the distance between the current contact point and the contact position captured when support began. The gate must use this distance, not its rate. A foot that moves 2\,cm in one tick produces a large rate ($1.2$\,m/s at 60\,Hz) while the absolute displacement is only 2\,cm; a slow 5\,cm drift over one second has a small rate but a larger absolute error. The demo's per-leg force cut, governor, and dedicated slip probes now use this distance; the rate is diagnostic. The anchor lifecycle, acceptance cases, and the remaining speed-based gates are specified in a companion note.\footnote{\texttt{Docs/Architecture/SlipMetric.md}.}
 
 \section{Latency target: removing the one-tick report staleness}
 \label{sec:latency}
@@ -562,7 +562,7 @@ The kernel has no neural network, no training data, no model weights, and no inf
 
 \subsection{Method}
 
-Verification uses three layers. The default build registers 64 CTest entries; its six GoogleTest binaries contain 602 cases. Unit and property tests run under GoogleTest and are registered as CTest targets. Acceptance tests cover the exit criteria and adversarial input. Demo probes drive the real host with scripted input and assert displacement, foot slip, playback rate, joint step, and terrain contact. Golden vectors and replay hashes cover the deterministic path.
+Verification uses three layers. The default build registers 64 CTest entries; its six GoogleTest binaries contain 612 cases. Unit and property tests run under GoogleTest and are registered as CTest targets. Acceptance tests cover the exit criteria and adversarial input. Demo probes drive the real host with scripted input and assert displacement, foot slip, playback rate, joint step, and terrain contact. Golden vectors and replay hashes cover the deterministic path.
 
 \subsection{Claim-to-evidence}
 
@@ -581,12 +581,13 @@ Every meter of displacement is kernel-owned & Fused demo path; kernel build with
 Morphology-neutral channels & \texttt{Hexapod} budget, support, solve, and coupling tests & Kernel and coupling \\
 Three-layer decoupling & Kernel tests without \texttt{Animation/}; contract layout tests & Kernel and coupling \\
 Designer contact program & LDF validation and bake; \texttt{CBLDemoLabTuningTests}; hexapod pattern & Partial \\
+Absolute anchor-slip gate & \texttt{FootAnchorSlip} helper tests; contact and direction probes & Demo host \\
 Deterministic replay & C1--C13; golden vectors; state-hash replay & Kernel \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-An absolute anchor-slip gate is deliberately absent from this table. The demo's current per-leg force cut and several probes use the rate of anchor drift; the required contact-to-anchor distance metric is an identified defect and a target, described in the companion slip-metric note.
+The absolute anchor-slip gate is a host-side demo claim, not a kernel property: it is covered by the pure helper tests and the contact/direction probes. The companion slip-metric note records the anchor lifecycle and the gates that remain speed-based.
 
 \subsection{Mathematical properties}
 
@@ -619,7 +620,7 @@ C15 & Without a support contact the kernel produces no propulsion; a swing foot 
 \end{tabular}
 \end{table}
 
-The absolute anchor-slip gate is not listed as a verified property. It is a target: the demo's current per-leg force cut and several probes use the rate of anchor drift, while the required quantity is the contact-to-anchor distance. The companion slip-metric note defines the acceptance cases.
+The absolute anchor-slip gate is implemented in the demo host: the per-leg force cut, governor, and dedicated slip probes use the contact-to-anchor distance, while display grounding and several motion-quality probes remain speed-based. The companion slip-metric note defines the acceptance cases.
 
 \subsection{Contact equilibrium}
 
@@ -629,13 +630,13 @@ On the reference MSVC build, the static solver reports force and torque residual
 
 The fused demo is exercised on flat ground, 12$^\circ$, 22$^\circ$, and 32$^\circ$ slopes, 0.18\,m stairs, 0.20\,m platforms, a 50$^\circ$ control slope, and walls. On flat ground the body travels 5.20\,m in the probe window. On the slopes the body rise per tick tracks the ideal surface rise, and the display root absorbs the step discontinuity. At walk speed the visible stair step is about 27\,mm; at sprint speed it is about 65\,mm, which is close to the physical lower bound for the vertical rate. A 0.45\,m obstacle blocks the sprint without climbing, and the 50$^\circ$ slope and walls remain blocked.
 
-Material traction is ordered as expected: asphalt, wet grass, sand, and ice produce strictly decreasing net propulsion. The contact gate produces no propulsion without a support foot, and the code-versus-animation travel ratio stays inside the target band in the gated scenarios. The current per-leg slip gate uses the rate of anchor drift, which a 2\,cm one-tick displacement can read as 1.2\,m/s and a slow 5\,cm drift can read as 0.05\,m/s, below every speed gate. The required absolute contact-to-anchor check is specified in the companion slip-metric note and is not yet implemented.
+Material traction is ordered as expected: asphalt, wet grass, sand, and ice produce strictly decreasing net propulsion. The contact gate produces no propulsion without a support foot, and the code-versus-animation travel ratio stays inside the target band in the gated scenarios. The per-leg force gate and the dedicated slip probes now use the absolute contact-to-anchor distance: a 2\,cm one-tick displacement is 2\,cm, not 1.2\,m/s, and a slow 5\,cm drift derates at the 4.5\,cm limit. Display grounding and the camera-turn/start/turn motion-quality probes still use sole-speed diagnostics.
 
 \subsection{Target and defect status}
 
 The one-tick predictor and the motion adaptation layer are not evaluated because they are not implemented. Their invariants and acceptance criteria are stated in Sections~\ref{sec:latency} and~\ref{sec:adaptation}. The current latched pipeline is the baseline that those designs must beat on the same probes. Treating a design as a result would be a category error.
 
-The foot-slip metric is not a target design but an identified defect: the current force cut and several probes use the drift rate, while the required quantity is the absolute contact-to-anchor distance. The companion note defines the metric, anchor lifecycle, and acceptance cases; this paper does not report the absolute gate as fixed.
+The foot-slip metric is implemented for the demo's per-leg force cut, governor, and dedicated slip probes. Display grounding and several motion-quality probes still use sole-speed diagnostics; the companion note defines the anchor lifecycle, acceptance cases, and those remaining gates.
 
 \subsection{Negative result: per-leg contact impulse}
 
@@ -658,7 +659,7 @@ A fixed ankle constraint raised flat Jog speed to about 5.3\,m/s, above the auth
   \item Run and Jog playback is intentionally fixed at 1$\times$. At the authored stance sweep and the 2.81\,m/s body speed, the foot still slips; removing that residual requires asset retargeting, foot placement, or per-foot locking, not playback modulation.
   \item The ground-follow capsule overlaps a walkable slope by up to $r(1/\cos\theta-1)$, which is 5.4\,cm at 32$^\circ$. The capsule exists for walls; the feet own the ground.
   \item The six-leg result validates the kernel and coupling path. It does not validate a rendered non-humanoid character, a non-humanoid motion prior, or a production retargeting pipeline.
-  \item The current per-leg force cut and several probes use the rate of anchor drift, not the required absolute contact-to-anchor distance. A 2\,cm one-tick displacement can be read as a 1.2\,m/s rate, while a slow 5\,cm drift can pass every speed gate. The absolute metric and its acceptance cases are specified in the companion slip-metric note and are a follow-up. The code-versus-animation travel ratio is a separate diagnostic and must not be substituted for it.
+  \item Display grounding and the camera-turn/start/turn motion-quality probes still use sole-speed diagnostics rather than the absolute contact-to-anchor distance. The per-leg force cut, governor, and dedicated slip probes use the absolute metric; the code-versus-animation travel ratio remains a separate diagnostic and must not be substituted for it.
 \end{enumerate}
 
 \section{Conclusion}
@@ -667,7 +668,7 @@ CBL makes body displacement a physical result rather than a by-product of clip s
 
 The paper is deliberately explicit about what it does not claim. Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, and the animation assets are borrowed to complete the demo. The one-tick predictor and the motion adaptation layer are target designs with invariants and acceptance criteria, not implemented results. The verified claims are the kernel, the coupling contract, the morphology-neutral channels, and their performance and determinism.
 
-The remaining work is concentrated in four places. First, the dynamic contact layer: a velocity-level complementarity solver, contact-driven angular momentum, and a fixed-point contact path. Second, the latency target: a predicted report with a bounded correction and an observable fallback. Third, the motion adaptation target: one contact-constrained solve over a compact prior, measured against the current Motion Matching baseline. Fourth, the foot-slip metric: replace the rate-based force cut and probe checks with the absolute contact-to-anchor distance, including the 2\,cm one-tick and slow 5\,cm acceptance cases. Each has a stated acceptance path; none is claimed before it passes.
+The remaining work is concentrated in four places. First, the dynamic contact layer: a velocity-level complementarity solver, contact-driven angular momentum, and a fixed-point contact path. Second, the latency target: a predicted report with a bounded correction and an observable fallback. Third, the motion adaptation target: one contact-constrained solve over a compact prior, measured against the current Motion Matching baseline. Fourth, the remaining foot-slip surfaces: migrate display grounding and the camera-turn/start/turn motion-quality probes to the absolute contact-to-anchor distance. The per-leg force cut, governor, and dedicated slip probes already use it; the remaining gates have a stated acceptance path.
 
 \appendix
 
@@ -695,7 +696,7 @@ Foot-slip band & $\pm 5\%$ \\
 
 \section{Acceptance criteria}
 
-The acceptance suite covers three classes. \emph{Kernel}: pure step, identical input sequences, render-rate independence, registration-order independence, and an engine-decoupled build. \emph{Contact}: shared data across morphologies, a six-leg stance through the same budget, solve, and coupling path, jump timing, the code-versus-animation travel ratio, emergent push-leg turning, ledger detection of injected speed, searcher attack, multi-shape budget, replay and rollback identity, one-tick latch, stair and slope classification, budget conservation, friction-angle reversal, $\cos\theta$ load, non-empty contact points, and slope stick/slide classification. \emph{Extended}: heterogeneous-normal equilibrium, $C\ge4$ complementarity, slope drive with horizontal progress $v\cos\theta$, uphill request bounded by $\mu_s\sum N_k/m$, and lift work $W_{\text{lift}} = mg\Delta h$ for steps. The dynamic velocity-level and angular-momentum extensions are explicitly outside the current claim. The latency and motion-adaptation targets have their own acceptance criteria in Sections~\ref{sec:latency} and~\ref{sec:adaptation}; the absolute anchor-slip gate is a target with acceptance cases in the companion slip-metric note. None is part of the current pass claim.
+The acceptance suite covers three classes. \emph{Kernel}: pure step, identical input sequences, render-rate independence, registration-order independence, and an engine-decoupled build. \emph{Contact}: shared data across morphologies, a six-leg stance through the same budget, solve, and coupling path, jump timing, the code-versus-animation travel ratio, emergent push-leg turning, ledger detection of injected speed, searcher attack, multi-shape budget, replay and rollback identity, one-tick latch, stair and slope classification, budget conservation, friction-angle reversal, $\cos\theta$ load, non-empty contact points, and slope stick/slide classification. \emph{Extended}: heterogeneous-normal equilibrium, $C\ge4$ complementarity, slope drive with horizontal progress $v\cos\theta$, uphill request bounded by $\mu_s\sum N_k/m$, and lift work $W_{\text{lift}} = mg\Delta h$ for steps. The dynamic velocity-level and angular-momentum extensions are explicitly outside the current claim. The latency and motion-adaptation targets have their own acceptance criteria in Sections~\ref{sec:latency} and~\ref{sec:adaptation}; the absolute anchor-slip gate has helper tests and dedicated probe acceptance in the demo. None of the target designs is part of the current pass claim.
 
 \begin{thebibliography}{9}
 

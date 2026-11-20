@@ -30,7 +30,7 @@ namespace Cbl::Demo::AnimationLab
             EXPECT_FLOAT_EQ(leg.FollowThroughSeconds, 0.0F);
             EXPECT_FLOAT_EQ(leg.DirectionDegrees, 0.0F);
             EXPECT_LT(leg.BrakeCoefficient, 0.0F);
-            EXPECT_LT(leg.SlipSpeedLimitMps, 0.0F);
+            EXPECT_LT(leg.SlipLimitMeters, 0.0F);
         }
     }
 
@@ -40,7 +40,7 @@ namespace Cbl::Demo::AnimationLab
         app.ClipTuning.resize(3U);
         app.ClipTuning[1U].Legs[0].ForceNewtons = 640.0F;
         app.ClipTuning[2U].Legs[1].WindupSeconds = 0.20F;
-        app.ClipTuning[2U].Legs[1].SlipSpeedLimitMps = 0.08F;
+        app.ClipTuning[2U].Legs[1].SlipLimitMeters = 0.08F;
         ResetLabClipTuning(app);
         ASSERT_EQ(app.ClipTuning.size(), 3U);
         for (const LabClipTuning& tuning : app.ClipTuning)
@@ -50,7 +50,7 @@ namespace Cbl::Demo::AnimationLab
                 EXPECT_LT(leg.ForceNewtons, 0.0F);
                 EXPECT_LT(leg.WindupSeconds, 0.0F);
                 EXPECT_LT(leg.BrakeCoefficient, 0.0F);
-                EXPECT_LT(leg.SlipSpeedLimitMps, 0.0F);
+                EXPECT_LT(leg.SlipLimitMeters, 0.0F);
             }
         }
     }

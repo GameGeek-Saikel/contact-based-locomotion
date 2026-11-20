@@ -15,7 +15,7 @@ CBL documentation is organized by layer and topic. Start with the [positioning s
 | [Frame pipeline](Architecture/FramePipeline.md) | Tick order, rates, fallback, replay |
 | [Latency](Architecture/Latency.md) | One-tick report staleness and the target predictor-corrector design |
 | [Motion adaptation](Architecture/MotionAdaptation.md) | Target contact-constrained animation adaptation layer |
-| [Foot slip metric](Architecture/SlipMetric.md) | Absolute contact-to-anchor slip: current defect, required metric, migration plan |
+| [Foot slip metric](Architecture/SlipMetric.md) | Absolute contact-to-anchor slip: implementation status and remaining speed-based gates |
 
 ## Implementation
 

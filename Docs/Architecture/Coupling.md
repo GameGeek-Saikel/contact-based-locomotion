@@ -49,7 +49,7 @@ Three quantities are easy to confuse:
 |---|---|---|
 | `RootDelta` / `RootDeltaYaw` | Animation root displacement and yaw increment for this tick | Root ledger and root-motion hosts |
 | `RootBoneYawOffset` | Yaw of the root bone relative to the bind pose, not an increment | Feeds `AnimGaitState::RootBoneDelta` for the 50-degree standing-turn test |
-| `FootSlipRatio` | Support-foot anchor slip **rate** divided by body horizontal speed; zero means fully locked. This is a speed diagnostic, not the absolute slip distance. The required health gate uses the contact-point distance from the initial support anchor; the demo's current per-leg force cut still uses the rate, which is an identified defect. See [Foot slip metric](SlipMetric.md). | Speed diagnostic |
+| `FootSlipRatio` | Support-foot anchor slip **rate** divided by body horizontal speed; zero means fully locked. This is a speed diagnostic, not the absolute slip distance. The demo's per-leg force gate uses the absolute contact-point distance host-side; the display grounding release remains a speed gate. See [Foot slip metric](SlipMetric.md). | Speed diagnostic |
 
 Do not fill `RootBoneDelta` from `RootDeltaYaw`. A 50-degree per-tick value at 60 Hz is 3000 degrees per second, so the turn threshold never triggers.
 

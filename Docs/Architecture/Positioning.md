@@ -28,7 +28,7 @@ These are necessary to ship a complete demo, and CBL's reference demo uses them.
 | The three layers are logically separate and replaceable | Implemented in code and contract; the demo animation stack is borrowed | `Cbl/`, `Animation/`, `Bridge/`, animation-independent kernel build |
 | The one-tick report staleness is removed by prediction plus correction | Target; the reference pipeline still latches one tick | [Latency](Latency.md) |
 | A contact-constrained motion adaptation layer replaces per-problem foot lock and grounding patches | Target; the demo uses the borrowed Motion Matching plus foot lock and display rebase | [Motion adaptation](MotionAdaptation.md) |
-| The foot health gate uses absolute contact-to-anchor distance, not a drift rate | Identified defect; the reference demo still uses the rate in the per-leg force cut and several probes | [Foot slip metric](SlipMetric.md) |
+| The foot health gate uses absolute contact-to-anchor distance, not a drift rate | Implemented for the demo per-leg force cut, governor, and dedicated slip probes; display grounding and the camera-turn/start/turn motion-quality probes still use sole-speed diagnostics | [Foot slip metric](SlipMetric.md) |
 | Displacement cost is small, fixed per tick, and independent of a learned model | Measured for the kernel; no measured comparison with learned motion | [Performance budget](../Reference/PerformanceBudget.md) |
 | The fixed-point path is bitwise reproducible across platforms | Implemented and guarded | Golden vectors, replay hashes |
 
@@ -132,7 +132,7 @@ The animation stack is a separate cost and is borrowed. The project's performanc
 - [Coupling](Coupling.md): contract, scheduler, modes, residual ledger.
 - [Latency](Latency.md): one-tick problem and predictor-corrector design.
 - [Motion adaptation](MotionAdaptation.md): target animation adaptation layer.
-- [Foot slip metric](SlipMetric.md): absolute contact-to-anchor slip, current defect, migration.
+- [Foot slip metric](SlipMetric.md): absolute contact-to-anchor slip, implementation status, remaining speed gates.
 - [Borrowed components](../Reference/BorrowedComponents.md): what is not ours.
 - [Performance budget](../Reference/PerformanceBudget.md): measured ranges and budgets.
 - [Paper](../Paper/README.md): the normative long form in English and Chinese.
