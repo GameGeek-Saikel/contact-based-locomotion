@@ -55,6 +55,30 @@ The Lyra locomotion art guidelines define concrete requirements:
 
 Source: [Lyra Locomotion Animation Art Guidelines](https://banming.github.io/GameEngine/Unreal/animation/LyraLocomotionAnimation.html).
 
+## Reference directions from AAA
+
+Three public industry directions informed the animation-system review and the PCMF target. They are high-level references, not implementations CBL has copied.
+
+### The Last of Us Part II: MotionModel and future trajectory
+
+Naughty Dog's GDC 2021 material describes a locomotion intent layer that simulates the desired movement with damped springs per direction and predicts a future trajectory. The key lesson is that the query should represent what the character is trying to do before it is visible, not only the current input. CBL's target replaces the synthetic spring model with the kernel's authority, impulse schedule, support transitions, and traction limits, so the predicted trajectory is force-limited and reachable.
+
+Source: [Naughty Dog at GDC 2021](https://www.naughtydog.com/blog/naughty_dog_at_gdc_2021).
+
+### Red Dead Redemption 2: continuous feature-space blending
+
+The RDR2 reference direction organizes motion in a continuous multi-dimensional feature space (for example angular velocity, linear velocity XY, lateral velocity) and blends/interpolates in that space. The lesson is that a compact basis evaluated by continuous weights can cover direction/speed/style variation without a clip per combination. CBL's target control vector adds kernel dimensions: per-limb force/load, support normal, step height, travel/aim yaw, and phase.
+
+Source: [GDC: Making the believable horses of Red Dead Redemption II](https://gdconf.com/article/hoof-it-to-gdc-and-see-how-red-dead-redemption-2-s-horses-were-brought-to-life/).
+
+### Horizon Forbidden West: torso-facing strafe
+
+The Horizon strafe direction separates torso aim from movement direction and lets the query select a pose that satisfies both. The lesson is to make aim/torso a first-class query channel and solve the upper body independently, rather than hand-authoring a transition graph for every direction and speed. CBL's target adds a torso/aim channel and a lower-body/upper-body split.
+
+Source: [Evolving the Horizon series: animating believable robots and characters](https://gdcvault.com/play/1027894/Evolving-the-Horizon-Series-Animating).
+
+These references are public descriptions and the owner's notes. They do not grant permission to copy proprietary code, animation data, or trained weights; any concrete algorithm needs independent implementation and a legal/licensing review. See [Animation system review](../Architecture/AnimationSystemReview.md) for the verdict and conditions.
+
 ## Foot sliding
 
 UE5 motion matching diagnostics for starts, stops, and pivots define foot sliding as movement distance that does not match animation time. The usual causes are missing planted-foot poses, mismatched distance curves, and insufficient database coverage for stops and turns. Longer blends and inertialization hide the mismatch but do not fix contact.

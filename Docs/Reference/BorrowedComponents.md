@@ -4,6 +4,8 @@ This page separates the project's contribution from the animation and controller
 
 The owner estimates that borrowed animation and controller scaffolding accounts for roughly 80% of the demo. This page does not claim a line-count measurement; it records the boundary in engineering terms.
 
+The borrowed animation stack is a reference baseline, not an approved final architecture. The independent review finds that it does not meet the five owner requirements (data efficiency, 100-character performance, force feedback, physics-authoritative trajectory, terrain response); the physics-coupled motion field is conditionally approved for a prototype. See [Animation system review](../Architecture/AnimationSystemReview.md).
+
 ## Borrowed motion and controller stack
 
 | Component | Source and credit | What CBL uses | What CBL does not claim |

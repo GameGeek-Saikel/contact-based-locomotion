@@ -14,7 +14,8 @@ CBL documentation is organized by layer and topic. Start with the [positioning s
 | [Coupling](Architecture/Coupling.md) | Contracts, timeline, authority, root-motion ledger |
 | [Frame pipeline](Architecture/FramePipeline.md) | Tick order, rates, fallback, replay |
 | [Latency](Architecture/Latency.md) | One-tick report staleness and the target predictor-corrector design |
-| [Motion adaptation](Architecture/MotionAdaptation.md) | Target contact-constrained animation adaptation layer |
+| [Motion adaptation](Architecture/MotionAdaptation.md) | Target contact-constrained animation adaptation layer (PCMF) |
+| [Animation system review](Architecture/AnimationSystemReview.md) | Independent verdict against the five animation requirements, evidence, conditions, and validation matrix |
 | [Foot slip metric](Architecture/SlipMetric.md) | Absolute contact-to-anchor slip: implementation status and remaining speed-based gates |
 
 ## Implementation

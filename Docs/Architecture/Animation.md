@@ -2,13 +2,13 @@
 
 The animation runtime selects poses, plays transitions, locks feet, and adapts the pose to the ground. It is engine-independent: `Animation/` does not include engine or kernel types. The Demo adapter in `Demo/Animation` converts glTF assets and kernel state.
 
-**Status: borrowed baseline.** The implementation in this directory is a CBL implementation of published Motion Matching, inertialization, foot-lock, and grounding techniques. Motion Matching, foot IK, and ground rebase are not the project's claimed contribution; they exist to make the kernel demo playable and testable. See [Borrowed components](../Reference/BorrowedComponents.md). The target replacement is the [motion adaptation layer](MotionAdaptation.md).
+**Status: borrowed baseline, not approved as the final animation architecture.** The implementation in this directory is a CBL implementation of published Motion Matching, inertialization, foot-lock, and grounding techniques. Motion Matching, foot IK, and ground rebase are not the project's claimed contribution; they exist to make the kernel demo playable and testable. The independent review finds it does not meet the five owner requirements; see [Animation system review](AnimationSystemReview.md). See also [Borrowed components](../Reference/BorrowedComponents.md). The target replacement is the [physics-coupled motion field](MotionAdaptation.md).
 
 ## Runtime model
 
 | Component | Responsibility |
 |---|---|
-| `MotionDatabase` | Clip data, sampled frames, 57 features, contact events, normalization, AABB index |
+| `MotionDatabase` | Clip data, sampled frames, nominally 57 features (about 30 unique; only two feet enter the search), contact events, normalization, AABB index |
 | `MotionSearch` | Feature query, cost, environment penalty, AABB and brute-force search |
 | `MotionRuntime` | Search cadence, transition, continuous direction blend, pose evaluation, report |
 | `RootMotionLedger` | Root delta and distance matching reconciliation |

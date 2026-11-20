@@ -119,15 +119,17 @@ The limit is asset-side: the reference demo has humanoid animation. A non-humano
 
 Downlink:
 
-- Body state: position, velocity, facing, angular velocity, mode, contact summary.
-- Contact geometry: support planes, normals, points, confidence, material, load share.
-- Future trajectory: six samples at 0.2, 0.4, 0.6, 0.8, 1.0, and 1.2 s.
+- Body state: position, velocity, mode, contact summary. Facing is not a `CanonicalState` field in the reference demo; it is host/animation-owned.
+- Contact geometry: support planes, normals, points, confidence, material, friction. The current contract carries no load share or force; per-limb normal/tangential force, load share, impulse, traction, and authority are target contract-v2 fields. See [Animation system review](AnimationSystemReview.md).
+- Future trajectory: six samples at 0.2, 0.4, 0.6, 0.8, 1.0, and 1.2 s. The current demo predicts this kinematically from steering/gait target; a force-limited kernel prediction is the target.
 
 Uplink:
 
-- Height request: target for the lower envelope of the body proxy.
-- Foot phase and anchors: inputs for the contact budget and anchor drive.
+- Height request: target for the lower envelope of the body proxy; produced but not consumed by the reference host.
+- Foot phase and anchors: inputs for the contact budget and anchor drive. With foot lock off, report anchors are authored local positions, not world anchors; the scheduler does not consume them.
 - Correction requests: teleport, network correction, root-motion delta.
+
+The current coupling contract does not support the force-feedback goal. The review records the gaps and the target v2 fields; do not describe load share or force feedback as implemented.
 
 ## Implementation
 
@@ -142,4 +144,4 @@ Uplink:
 | Host ground follow | `Cbl/Host/Backend` |
 | Six-leg slice | `Test/Morphology/HexapodTest.cpp` |
 
-The normative kernel model is the LaTeX paper in [the paper directory](../Paper/README.md). For modules and dependencies, see [Kernel architecture](../Reference/KernelArchitecture.md). For quanta and error bounds, see [Numeric model](../Reference/NumericModel.md). For the stable interface, see [C ABI](../Reference/CAbi.md).
+The normative kernel model is the LaTeX paper in [the paper directory](../Paper/README.md). For modules and dependencies, see [Kernel architecture](../Reference/KernelArchitecture.md). For quanta and error bounds, see [Numeric model](../Reference/NumericModel.md). For the stable interface, see [C ABI](../Reference/CAbi.md). For the animation-system review, claim corrections, and target contract, see [Animation system review](AnimationSystemReview.md).
