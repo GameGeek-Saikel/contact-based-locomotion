@@ -4,7 +4,7 @@
   <img src="Docs/Assets/debug-view.png" alt="CBL reference demo" width="100%"/>
 </p>
 
-CBL is an engine-agnostic locomotion architecture with two contributions: a deterministic contact-impulse kernel that owns body state, and a physics-coupled motion field (PCMF) for animation. The kernel writes position, velocity, facing, vertical height, contact, force, and impulse. The PCMF writes pose, a phase proposal, anchors, and a report; it never writes body state. A typed coupling layer keeps ownership, timing, prediction, and error accounting explicit.
+CBL is an engine-agnostic locomotion architecture with two contributions: a deterministic contact-impulse kernel that owns horizontal/contact body state, and a physics-coupled motion field (PCMF) for animation. Vertical height, facing, and collision are accounted kinematic channels with explicit budgets. The PCMF writes pose, a phase/contact-plan proposal, anchors, and a report; it never writes body state. A typed coupling layer keeps ownership, tick order, prediction, and error accounting explicit.
 
 The reference demo uses Motion Matching, foot lock, and display grounding so that the kernel can be played and tested. Those components are **borrowed** to complete the demo and are not the target animation architecture. See [Borrowed components](Docs/Reference/BorrowedComponents.md).
 
@@ -12,11 +12,11 @@ The reference demo uses Motion Matching, foot lock, and display grounding so tha
 
 | Question | CBL's answer | Status |
 |---|---|---|
-| Where does body movement come from? | Contact impulses after authority, contact budget, friction cone, power budget, and collision. The kernel owns position, velocity, facing, and vertical height; no root motion, input integration, or scripted translation writes body state. | Kernel implemented and verified; height/facing are target architecture |
+| Where does body movement come from? | Horizontal/contact movement comes from contact impulses after authority, contact budget, friction cone, power budget, and collision. The kernel also owns accounted height/facing/collision channels; no root motion, input integration, or scripted translation writes body state. | Kernel core implemented; height/facing/collision accounted |
 | How does a designer build a movement technique? | As a contact program: locomotion pattern, turn curve, impulse profile, per-limb force site, surface response. The kernel produces the motion; balance is explicit and testable. | Target design; kernel data path exists |
 | Does it only work for humanoids? | The contract has eight per-limb channels; a six-leg stance uses the same budget, support, solve, and coupling path. Gait is data, not a species branch. | Kernel boundary implemented; PCMF target |
 | What about the one-tick delay? | The target predicts the current report from the last actual report, serves it to the kernel, and corrects against the actual report after the pose is evaluated. | Target design |
-| What about the animation stack? | The target is a compact physics-coupled motion field (PCMF): a continuous field of phase-parameterized primitives plus one contact-constrained solve and per-limb force feedback. | Design approved for a bounded prototype |
+| What about the animation stack? | The target is a compact physics-coupled motion field (PCMF): a continuous field of phase-parameterized primitives plus one contact-constrained solve and per-limb force feedback. | Design specified; prototype gates apply |
 | Why not a learned model? | The displacement layer has no network, training data, or inference. Cost is fixed per tick and scales with contacts, not with a model. | Measured for the kernel |
 | What about 100-character performance? | Target: 15 us/character and 1.5 ms animation CPU for 100 high-precision characters, with a shared field, one FK, no per-tick allocation, and LOD. | Design gate; not yet measured |
 
@@ -30,7 +30,7 @@ The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). C
 - Reference demo in three modes: fused (default), animation, and physics.
 - C++20, CMake 3.24 or newer, OpenGL 3.3, and a C ABI for C#, GDScript, Rust, and engine plugins.
 
-Known limitations: the PCMF is a specified target, not a measured result; there is no 100-character PCMF benchmark yet. The reference animation backend is borrowed and does not define the target. Kernel height/facing ownership is target architecture; the reference backend is a comparison baseline. See [Animation system review](Docs/Architecture/AnimationSystemReview.md).
+Known limitations: the PCMF is a specified target, not a measured result; there is no 100-character PCMF benchmark. The 1.5 ms budget is animation CPU only; the kernel alone is 7-15 ms for 100 common humanoids, so the end-to-end crowd target needs kernel LOD/spatial partition. Height/facing/collision are accounted, not contact-impulse physical. Kernel fixed-point is bitwise; the closed PCMF loop is decision-replay deterministic. See [Claim boundary](Docs/Architecture/ClaimBoundary.md) and [Status](Docs/Architecture/Status.md).
 
 ## Demo stack: borrowed
 
@@ -49,10 +49,10 @@ The kernel can be hosted with a different animation stack. If replacing the anim
 | Layer | Responsibility | Code | Status |
 |---|---|---|---|
 | Physics kernel | Canonical state, authority, contact budget, friction, impulses, energy, collide-and-slide, facing, height | `Cbl/` | CBL contribution; core implemented, v2 contract target |
-| PCMF | Compact motion field, contact-constrained solve, force feedback, pose/report | `Animation/` target; reference backend borrowed | Target architecture |
+| PCMF | Compact motion field, contact-constrained solve, force feedback, pose/report | `Animation/PCMF/` target; reference backend in `Animation/`/`Demo/Animation` | Target architecture |
 | Coupling and bridge | `MotionQueryV2` / `MotionReportV2` / `MotionLedger`, fixed tick, prediction, correction, ledger | `Cbl/Core/Coupling` and `Bridge/` | Contract implemented; v2 target |
 
-For the design, start with [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md). The claim boundary, target designs, PCMF, and design review are in [Positioning](Docs/Architecture/Positioning.md), [Latency](Docs/Architecture/Latency.md), [Motion adaptation](Docs/Architecture/MotionAdaptation.md), and [Animation system review](Docs/Architecture/AnimationSystemReview.md). The normative long form is the LaTeX paper in [Docs/Paper/](Docs/Paper/README.md).
+For the design, start with [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md). The claim boundary, target designs, PCMF, and acceptance gates are in [Positioning](Docs/Architecture/Positioning.md), [Latency](Docs/Architecture/Latency.md), [Motion adaptation](Docs/Architecture/MotionAdaptation.md), and [PCMF acceptance gates](Docs/Architecture/AnimationSystemReview.md). The normative long form is the LaTeX paper in [Docs/Paper/](Docs/Paper/README.md).
 
 ## Requirements
 
@@ -114,7 +114,7 @@ The debug panel opens by default. It starts in English and switches to Chinese w
 | Path | Content |
 |---|---|
 | `Cbl/` | Engine-agnostic kernel library; the installed target |
-| `Animation/` | PCMF target; borrowed reference backend |
+| `Animation/PCMF/` | PCMF target; borrowed backend in `Animation/`/`Demo/Animation` |
 | `Bridge/` | `MotionReport` to `AnimGaitState` coupling bridge |
 | `Demo/` | Reference host: shared kit, animation adapter, and three demo modes |
 | `Test/` | Kernel, acceptance, host, and framework tests |
@@ -141,8 +141,14 @@ CTest registers one entry per test target. The 64 entries cover the kernel, acce
 | Positioning and claim boundary | [Docs/Architecture/Positioning.md](Docs/Architecture/Positioning.md) |
 | Architecture overview | [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) |
 | Latency target | [Docs/Architecture/Latency.md](Docs/Architecture/Latency.md) |
-| Motion adaptation target | [Docs/Architecture/MotionAdaptation.md](Docs/Architecture/MotionAdaptation.md) |
-| Animation system review | [Docs/Architecture/AnimationSystemReview.md](Docs/Architecture/AnimationSystemReview.md) |
+| Claim boundary | [Docs/Architecture/ClaimBoundary.md](Docs/Architecture/ClaimBoundary.md) |
+| Phase model | [Docs/Architecture/PhaseModel.md](Docs/Architecture/PhaseModel.md) |
+| Contact plan | [Docs/Architecture/ContactPlan.md](Docs/Architecture/ContactPlan.md) |
+| Contract v2 | [Docs/Architecture/ContractV2.md](Docs/Architecture/ContractV2.md) |
+| Field asset | [Docs/Architecture/FieldAsset.md](Docs/Architecture/FieldAsset.md) |
+| Status matrix | [Docs/Architecture/Status.md](Docs/Architecture/Status.md) |
+| Motion adaptation | [Docs/Architecture/MotionAdaptation.md](Docs/Architecture/MotionAdaptation.md) |
+| PCMF acceptance gates | [Docs/Architecture/AnimationSystemReview.md](Docs/Architecture/AnimationSystemReview.md) |
 | Foot slip metric | [Docs/Architecture/SlipMetric.md](Docs/Architecture/SlipMetric.md) |
 | Borrowed components | [Docs/Reference/BorrowedComponents.md](Docs/Reference/BorrowedComponents.md) |
 | Architecture paper | [Docs/Paper/README.md](Docs/Paper/README.md) |

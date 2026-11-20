@@ -10,17 +10,17 @@ Most quanta are powers of two. Dequantization by a power-of-two scale is exact i
 |---|---|---|
 | Position | 1/4096 m | `Math::PositionScalar` |
 | Speed | 1/65536 m/s | `Math::SpeedScalar` |
-| Direction, per axis | Q0.15 | `Math::DirectionAxisScalar` |
+| Direction, per axis | 15-bit fraction | `Math::DirectionAxisScalar` |
 | Yaw rate | 1/65536 rad/s | `Math::YawRateScalar` |
 | Angle | 1/65536 rad | `Math::AngleScalar` |
 | Mass | 1 g | `Math::MassScalar` |
 | Impulse | 1/65536 kg*m/s | `Math::ImpulseScalar` |
 | Power | 1/1024 W | `Math::PowerScalar` |
-| Contact normal force | 1/1024 N | `Contacts::ForceFractionBits = 10`; host diagnostic and replay only |
+| Contact normal force | 1/1024 N | `Contacts::ForceFractionBits = 10`; contract-v2 field and replay |
 | Working-layer position | 1/2^24 m | `Math::WorkingPositionScalar` |
 | Relock period | 60 ticks | `Math::RelockPeriodTicks` |
 
-`BudgetPoint::NormalForceRaw` is a quantized diagnostic view at 1/1024 N. The solver uses the unquantized `ComputeNormalLoadNewtons` value so that rounding does not accumulate into speed drift.
+`BudgetPoint::NormalForceRaw` is a quantized contract/replay view at 1/1024 N. The solver uses the unquantized `ComputeNormalLoadNewtons` value so that rounding does not accumulate into speed drift. The PCMF receives the quantized field; its floating math does not inherit the kernel bitwise guarantee.
 
 ## Representation layers
 
@@ -29,6 +29,10 @@ Most quanta are powers of two. Dequantization by a power-of-two scale is exact i
 | Working layer | `WorkingState` / `FixedWorkingState` | Per-step computation with error-feedback residuals |
 | State layer | `CanonicalState` (48-byte fixed-point) | Authoritative displacement, snapshots, rollback, network, hashing |
 | Exchange layer | Explicit field order, little-endian 48 bytes | Replay frames, messages, golden vectors |
+
+## Determinism scope
+
+The kernel fixed-point path is bitwise on supported platforms. The PCMF uses floating softmax/iterations/pose and is **replay-deterministic by decision record**, not bitwise cross-platform. Replay includes top-k/order, quantized weights/phase, LOD/mode, plan/phase epoch, and prediction debt. See [Contract v2](../Architecture/ContractV2.md) and [Claim boundary](../Architecture/ClaimBoundary.md).
 
 ## Error bounds
 
@@ -146,4 +150,4 @@ Use `TransformAngularVelocity*` for angular velocity and `TransformTorque*` or `
 | Quantized interfaces | Snapshots, hashes, rollback, and messages are byte-comparable |
 | Arithmetic interfaces | Platform differences are bounded by the floating-point policy and the fixed-point path |
 
-Fixed working layer: position 1/2^24 m, velocity 1/2^24 m/s, damping factor Q24, and direction normalization at 20 bits. Position uses 12 guard bits above the state layer. Velocity is reconstructed from state speed and direction, then shifted to the 1/2^24 working scale.
+Fixed working layer: position 1/2^24 m, velocity 1/2^24 m/s, damping factor 24-bit fraction, and direction normalization at 20 bits. Position uses 12 guard bits above the state layer. Velocity is reconstructed from state speed and direction, then shifted to the 1/2^24 working scale.

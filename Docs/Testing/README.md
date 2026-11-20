@@ -138,7 +138,7 @@ Fused probes run against the default Demo, where the kernel owns displacement. C
 | Contacts | Budget, support frame, impulse, slide, and peer coupling. |
 | Authority | Arbitration rules and order independence. |
 | Host | Probes, sweeps, snapshots, end-to-end constraints. |
-| Animation interface | `AnimGaitState`, one-tick latch, foot-slip ratio, MotionReport bridge, Q0.15 direction raw values. |
+| Animation interface | `AnimGaitState`, one-tick latch, foot-slip ratio, MotionReport bridge, 15-bit fraction direction raw values. |
 | Coupling contract | `MotionQuery`, `MotionReport`, and `MotionLedger` layout and validation; report latch; root residual clamp and rotation; root-motion and distance-curve displacement sources; mode hysteresis; teleport and stale degradation; height request clamp; bit-identical reconciliation. |
 | Input and intent | Kernel `MergeInputSnapshot` (dead zone, magnitude normalization, quantization in one pass), `MotionIntent`, host debounce, camera frame, and diagonal quantization. |
 | Animation runtime | Motion Matching database, search, trajectory prediction, continuous direction blend, inertialization, foot lock, foot anchor, ground rebase, display grounding, root ledger, checkpoint replay, and 30/60 scheduling. |

@@ -2,7 +2,7 @@
 
 `Animation/` is the engine-independent animation runtime. The demo connects glTF assets, kernel state, support surfaces, and rendering; the runtime does not know SDL, OpenGL, glm, or kernel types.
 
-**Status: reference backend, not the target animation architecture.** This page describes the borrowed Motion Matching/foot-lock/grounding implementation used to keep the reference demo playable. The target is the [physics-coupled motion field](../Architecture/MotionAdaptation.md); the design review is in [Animation system review](../Architecture/AnimationSystemReview.md). The backend is a comparison baseline, not the project's claimed contribution.
+**Status: reference backend, not the target animation architecture.** This page describes the borrowed Motion Matching/foot-lock/grounding implementation used to keep the reference demo playable. The target is the [physics-coupled motion field](../Architecture/MotionAdaptation.md); the acceptance gates are in [PCMF acceptance gates](../Architecture/AnimationSystemReview.md). The backend is a comparison baseline, not the project's claimed contribution.
 
 ## Code map
 

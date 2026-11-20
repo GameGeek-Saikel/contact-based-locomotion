@@ -42,4 +42,13 @@ Terms and abbreviations used in this repository.
 | Distance curve | Authored displacement curve used for in-place clips |
 | Contact phase | Per-foot support/swing proposal from the PCMF; kernel contact/force is authoritative |
 | Support plane | Confirmed plane under a foot, with point, normal, and confidence |
+| Physical channel | Horizontal/contact body state produced by contact impulses |
+| Accounted channel | Vertical height, facing, or collision slide with an explicit writer, budget, and failure mode; not contact-impulse physics |
+| Phase epoch | Monotonic id for a phase/plan reset/discontinuity |
+| Contact pattern | Discrete per-limb windows/order/duty selected with hysteresis; not fractional support |
+| Contact plan | Horizon of plant/release ticks, footholds, support schedule, confidence |
+| Contract v2 | Versioned `MotionQueryV2`/`MotionReportV2` fields, capacities, validation, pose transport, determinism |
+| Field asset | Versioned PCMF binary: basis/coefficients, anchors, metric/temperature, patterns, coverage, retarget, checksum |
+| Prediction debt | Predicted minus actual impulse/energy, recorded and repaid/clipped by correction |
+| Status matrix | Single architecture status table in `Status.md` |
 | Borrowed stack | Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule primitives, and assets used as a comparison baseline; not the target architecture |

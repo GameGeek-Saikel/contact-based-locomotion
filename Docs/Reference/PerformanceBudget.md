@@ -60,7 +60,42 @@ The target is 1.5 ms of **animation CPU** for 100 high-precision characters at 6
 | Field search | none; O(K) weights, O(Jd) decode |
 | Data gate | <=20 cycles / 300 key poses / 2 MB; 95% coverage |
 
-LOD may lower field top-k, pose rate, or swing/contact detail for distant characters. The kernel stays at 60 Hz for all characters. Jobs are deterministic and staggered so 100 characters never perform the same expensive update in one tick.
+LOD may lower field top-k, pose rate, or swing/contact detail for distant characters. The kernel tick stays at 60 Hz; contact/probe detail may be tiered. Jobs are deterministic and staggered so 100 characters never perform the same expensive update in one tick. See the end-to-end section for the crowd allocation and contact capacity.
+
+## End-to-end crowd budget
+
+The 1.5 ms PCMF budget is **animation CPU only**. It is not a total frame or crowd budget. The end-to-end budget includes:
+
+| Item | 100 characters |
+|---|---|
+| Kernel step (0.07-0.15 ms/character) | 7-15 ms |
+| Kernel contact probes/collision (inside the step) | included above; aggregate separately |
+| Coupling/prediction/correction | budget 0.2-0.5 ms |
+| PCMF animation (field/solve/FK/report) | <=1.5 ms |
+| Pose apply/joint matrices (if CPU) | budget 0.2-0.5 ms |
+| Total before render/GPU skinning | 8.9-17.5 ms |
+
+At 60 Hz the frame is 16.7 ms. The crowd target fits only with the kernel at the low end or with a kernel LOD/spatial partition. A 1.5 ms total claim is not made.
+
+### Quality tiers and kernel LOD
+
+| Tier | Characters | Kernel | PCMF |
+|---|---:|---|---|
+| Near | 8 | 60 Hz full contacts/probes | 60 Hz full field/solve |
+| Mid | 32 | 60 Hz reduced probe set, contact LOD | 30 Hz pose, 5-10 Hz field update |
+| Far | 60 | 60 Hz single support contact, no swing probes | 15-30 Hz pose, shared/held field, no foot rays |
+
+The kernel tick stays 60 Hz; only contact/probe detail and pose rate are tiered. At least one support contact per character is preserved. Contact priority/eviction is explicit; overflow never silently drops support. A spatial partition or job system is required for the 100-character budget; the table is a design allocation, not a measurement.
+
+### Contact capacity
+
+| Item | Target |
+|---|---|
+| Contacts per character | 8 limbs x up to 4 sole points |
+| Snapshot | per character, fixed capacity |
+| 100 characters | 100 per-character snapshots, not one 512-contact world pool |
+| Overflow | reject segment/plan; keep support; quality flag |
+| Memory | per-character snapshot plus PCMF state; budget in the crowd test |
 
 ## Measurement protocol
 
@@ -89,7 +124,8 @@ The kernel cost is within the 0.07-0.15 ms common-humanoid budget. The measureme
 |---|---|
 | PCMF field | shared primitives, pose basis, control anchors, style, coverage metadata; <=2 MB target |
 | Per-character state | pose/history, phase, anchors, force-response state, LOD; <=64 KB target |
-| Kernel snapshot | `CblCollisionSnapshot`: 37,928 B |
+| Kernel snapshot | `CblCollisionSnapshot`: 37,928 B per character in crowd mode; 64-actor default is not a crowd budget |
+| Contact capacity | 8 limbs x up to 4 sole points per character |
 | Replay frame | 24 B plus PCMF state |
 
 ## Comparison with learned motion

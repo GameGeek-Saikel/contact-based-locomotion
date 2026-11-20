@@ -7,7 +7,7 @@ animation lab presentation, the Motion Matching runtime, and the CBL kernel
 displacement layer run in one loop. The animation and physics labs are subsets of
 the same executable, not separate products.
 
-The fused demo is the reference integration for the kernel. Its Motion Matching/foot-lock/grounding stack is a borrowed comparison backend, not the target animation architecture. The target is the physics-coupled motion field in [Motion adaptation](../Architecture/MotionAdaptation.md); the design review is in [Animation system review](../Architecture/AnimationSystemReview.md). The one-tick stance latch in the fused order is a baseline; the target predictor-corrector is in [Latency](../Architecture/Latency.md).
+The fused demo is the reference integration for the kernel. Its Motion Matching/foot-lock/grounding stack is a borrowed comparison backend, not the target animation architecture. The target is the physics-coupled motion field in [Motion adaptation](../Architecture/MotionAdaptation.md); the acceptance gates are in [PCMF acceptance gates](../Architecture/AnimationSystemReview.md). The one-tick stance latch in the fused order is a baseline; the target predictor-corrector is in [Latency](../Architecture/Latency.md).
 
 | Mode | Entry | Contents | Dependencies |
 |---|---|---|---|

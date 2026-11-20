@@ -188,6 +188,6 @@ Status: document-only review of the CBL architecture. Scope: `Docs/**` and both 
 - [Motion adaptation](MotionAdaptation.md): field representation, solve, and data construction.
 - [Coupling](Coupling.md): contract, schedule, modes, and degradation.
 - [Latency](Latency.md): predictor-corrector and its invariants.
-- [Animation system review](AnimationSystemReview.md): PCMF design review and gates.
+- [PCMF acceptance gates](AnimationSystemReview.md): gates for a prototype.
 - [Foot slip metric](SlipMetric.md): absolute anchor slip.
 - [Performance budget](../Reference/PerformanceBudget.md): kernel and PCMF budgets.

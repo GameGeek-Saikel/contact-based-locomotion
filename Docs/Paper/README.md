@@ -31,9 +31,10 @@ Both documents use `article`/`ctexart`, `amsmath`, `booktabs`, `graphicx`, `hype
 
 The paper describes the CBL architecture: the physical kernel, the physics-coupled motion field (PCMF), the coupling contract, the latency predictor-corrector, and the validation plan. It states the claim boundary explicitly:
 
-- The kernel is implemented and verified; the PCMF is the specified target animation architecture.
-- The PCMF is a compact field of phase-parameterized primitives, evaluated by continuous weights and projected by one contact-constrained solve, with per-limb force feedback.
-- The one-tick report staleness is removed by a predictor-corrector, not a permanent latch.
+- The kernel is implemented/verified for horizontal/contact; vertical height, facing, and collision are accounted kinematic channels, not contact impulses.
+- The PCMF is the specified target animation architecture: compact field + discrete contact patterns + contact plan + one contact solve + force feedback.
+- Phase/contact-pattern, contact-plan, field-asset, contract-v2, determinism, and end-to-end crowd-budget models are specified; the borrowed Motion Matching backend is not the target.
+- The predictor-corrector validates plan/phase/anchor/confidence, caps impulse, books prediction debt, and reports unpredicted contact transitions as one-tick holes.
 - Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, and the assets are borrowed reference components, not the target architecture.
 
-The paper is not a claim that the borrowed demo stack is CBL's contribution. See [Borrowed components](../Reference/BorrowedComponents.md), [Positioning](../Architecture/Positioning.md), [Motion adaptation](../Architecture/MotionAdaptation.md), and [Animation system review](../Architecture/AnimationSystemReview.md). Architecture and implementation details that change with the code remain in [`../Architecture/`](../Architecture/README.md) and [`../Implementation/`](../Implementation/README.md).
+The paper is not a claim that the borrowed demo stack is CBL's contribution. See [Borrowed components](../Reference/BorrowedComponents.md), [Positioning](../Architecture/Positioning.md), [Claim boundary](../Architecture/ClaimBoundary.md), [Phase model](../Architecture/PhaseModel.md), [Contact plan](../Architecture/ContactPlan.md), [Contract v2](../Architecture/ContractV2.md), [Field asset](../Architecture/FieldAsset.md), [Motion adaptation](../Architecture/MotionAdaptation.md), and [Status](../Architecture/Status.md). Architecture and implementation details that change with the code remain in [`../Architecture/`](../Architecture/README.md) and [`../Implementation/`](../Implementation/README.md).

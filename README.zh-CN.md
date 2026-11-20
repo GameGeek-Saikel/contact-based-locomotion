@@ -4,7 +4,7 @@
   <img src="Docs/Assets/debug-view.png" alt="CBL 参考演示" width="100%"/>
 </p>
 
-CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：一个拥有身体状态的确定性接触—冲量内核，以及一个用于动画的物理耦合运动场（PCMF）。内核写位置、速度、朝向、垂直高度、接触、力与冲量；PCMF 写姿态、相位提案、锚点与报告，从不写身体状态。类型化协同层显式维护所有权、时序、预测与误差账本。
+CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：拥有水平/接触身体状态的确定性接触—冲量内核，以及用于动画的物理耦合运动场（PCMF）。垂直高度、朝向与碰撞是有账运动学通道，各有预算。PCMF 写姿态、相位/接触计划提案、锚点与报告，从不写身体状态。类型化协同层显式维护所有权、tick 顺序、预测与误差账本。
 
 参考 Demo 使用 Motion Matching、脚锁与显示层接地，让内核可以实际运行和验收。这些组件是为完成 Demo 而**借用**的，不是目标动画架构；见 [Borrowed components](Docs/Reference/BorrowedComponents.md)。
 
@@ -12,11 +12,11 @@ CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：一个
 
 | 问题 | CBL 的回答 | 状态 |
 |---|---|---|
-| 身体位移从哪里来？ | 接触冲量经过权威、接触预算、摩擦锥、功率预算与碰撞后推动身体。内核拥有位置、速度、朝向与垂直高度；根运动、输入积分与脚本位移都不写身体状态。 | 内核已实现并验证；高度/朝向是目标架构 |
+| 身体位移从哪里来？ | 水平/接触运动来自接触冲量（权威、接触预算、摩擦锥、功率预算与碰撞）。内核也拥有有账高度/朝向/碰撞通道；根运动、输入积分与脚本位移都不写身体状态。 | 内核核心已实现；高度/朝向/碰撞有账 |
 | 设计师如何构建移动技巧？ | 用接触程序设计：移动模式、转向曲线、冲量档、逐肢发力点、表面响应。内核产生运动，平衡性显式且可测试。 | 目标设计；内核数据路径已存在 |
 | 只支持人形吗？ | 契约提供 8 个逐肢通道；六足站姿走同一套预算、支撑、求解与协同路径。步态是数据，不在求解器里分物种。 | 内核边界已实现；PCMF 目标 |
 | 1 tick 延迟怎么办？ | 目标：从上一份真实报告预测本 tick 报告并交给内核，姿态求值后再用真实报告矫正。 | 目标设计 |
-| 动画层怎么办？ | 目标是紧凑的物理耦合运动场（PCMF）：连续相位参数化运动基、单一接触约束求解与逐肢发力反馈。 | 设计已批准进入有界原型 |
+| 动画层怎么办？ | 目标是紧凑的物理耦合运动场（PCMF）：连续相位参数化运动基、单一接触约束求解与逐肢发力反馈。 | 设计已指定；适用原型门槛 |
 | 为什么不用学习模型？ | 位移层没有网络、训练数据或推理；成本按 tick 固定，随接触数增长，而不是随模型增长。 | 内核已有实测 |
 | 100 角色性能怎么办？ | 目标：100 个高精度角色、15 us/角色、1.5 ms 动画 CPU；共享场、单次 FK、零 per-tick 分配、LOD。 | 设计门槛；尚未实测 |
 
@@ -30,7 +30,7 @@ CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：一个
 - 参考 Demo 三种模式：融合（默认）、动画、物理。
 - C++20、CMake 3.24+、OpenGL 3.3，并为 C#、GDScript、Rust 与引擎插件提供 C ABI。
 
-已知限制：PCMF 是已指定的目标，不是实测结果；目前没有 100 角色 PCMF 基准。参考动画后端是借用的，不定义目标架构。内核高度/朝向所有权属于目标架构；参考后端是对比基线。详见 [Animation system review](Docs/Architecture/AnimationSystemReview.md)。
+已知限制：PCMF 是已指定目标，不是实测结果；没有 100 角色 PCMF 基准。1.5 ms 只是动画 CPU；100 个常见人形内核本身是 7-15 ms，端到端 crowd 目标需要内核 LOD/空间分区。高度/朝向/碰撞是有账通道，不是接触冲量物理。内核定点逐位确定；闭环 PCMF 是决策记录回放确定。详见 [Claim boundary](Docs/Architecture/ClaimBoundary.md) 与 [Status](Docs/Architecture/Status.md)。
 
 ## 借用栈
 
@@ -49,10 +49,10 @@ CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：一个
 | 层 | 职责 | 代码 | 状态 |
 |---|---|---|---|
 | 物理内核 | 规范状态、权威、接触预算、摩擦、冲量、能量、collide-and-slide、朝向、高度 | `Cbl/` | CBL 贡献；核心已实现，v2 契约目标 |
-| PCMF | 紧凑运动场、接触约束求解、发力反馈、姿态/报告 | `Animation/` 目标；参考后端借用 | 目标架构 |
+| PCMF | 紧凑运动场、接触约束求解、发力反馈、姿态/报告 | `Animation/PCMF/` 目标；参考后端在 `Animation/`/`Demo/Animation` | 目标架构 |
 | 协同与桥 | `MotionQueryV2` / `MotionReportV2` / `MotionLedger`、固定 tick、预测、矫正、账本 | `Cbl/Core/Coupling` 与 `Bridge/` | 契约已实现；v2 目标 |
 
-设计从 [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) 开始；口径、PCMF 与设计评审见 [Positioning](Docs/Architecture/Positioning.md)、[Latency](Docs/Architecture/Latency.md)、[Motion adaptation](Docs/Architecture/MotionAdaptation.md)、[Animation system review](Docs/Architecture/AnimationSystemReview.md)。规范长文见 [Docs/Paper/](Docs/Paper/README.md) 的中英 LaTeX 论文。
+设计从 [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) 开始；口径、PCMF 与验收门槛见 [Positioning](Docs/Architecture/Positioning.md)、[Latency](Docs/Architecture/Latency.md)、[Motion adaptation](Docs/Architecture/MotionAdaptation.md)、[PCMF 验收门槛](Docs/Architecture/AnimationSystemReview.md)。规范长文见 [Docs/Paper/](Docs/Paper/README.md) 的中英 LaTeX 论文。
 
 ## 要求
 
@@ -141,7 +141,13 @@ CTest 每个测试目标注册一项。64 项覆盖内核、验收、动画、�
 | 定位与主张边界 | [Docs/Architecture/Positioning.md](Docs/Architecture/Positioning.md) |
 | 架构总览 | [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) |
 | 延迟目标 | [Docs/Architecture/Latency.md](Docs/Architecture/Latency.md) |
-| 动画适配目标 | [Docs/Architecture/MotionAdaptation.md](Docs/Architecture/MotionAdaptation.md) |
+| 主张边界 | [Docs/Architecture/ClaimBoundary.md](Docs/Architecture/ClaimBoundary.md) |
+| 相位模型 | [Docs/Architecture/PhaseModel.md](Docs/Architecture/PhaseModel.md) |
+| 接触计划 | [Docs/Architecture/ContactPlan.md](Docs/Architecture/ContactPlan.md) |
+| Contract v2 | [Docs/Architecture/ContractV2.md](Docs/Architecture/ContractV2.md) |
+| 场资产 | [Docs/Architecture/FieldAsset.md](Docs/Architecture/FieldAsset.md) |
+| 状态矩阵 | [Docs/Architecture/Status.md](Docs/Architecture/Status.md) |
+| 动画适配 | [Docs/Architecture/MotionAdaptation.md](Docs/Architecture/MotionAdaptation.md) |
 | 动画系统评审 | [Docs/Architecture/AnimationSystemReview.md](Docs/Architecture/AnimationSystemReview.md) |
 | 脚部滑移口径 | [Docs/Architecture/SlipMetric.md](Docs/Architecture/SlipMetric.md) |
 | 借用组件 | [Docs/Reference/BorrowedComponents.md](Docs/Reference/BorrowedComponents.md) |
