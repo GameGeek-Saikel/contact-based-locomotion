@@ -19,10 +19,12 @@ The contract has a semantic shape and a quantized transport form. `MotionQueryV2
 | Authority | Linear/angular authority, positive power budget, `BrakeAuthority` (1/65536 kg*m/s), channel gates |
 | Phase/plan | `PhaseEpoch`, `BodyPhase`, `LimbPhase[L]`, pattern id, `AppliedPlanId`, `ProposedPlanId`, `PlanValidFrom/To`, `PlanLeaseTicks`, plan confidence |
 | Reachable trajectory | Samples with position, velocity, facing, contact-phase mask, available acceleration/traction, required impulse, saturation flags |
-| Per-limb physical data | Confirmed phase, contact ticks, normal/tangential force, propulsion impulse, load share, force charge/windup, contact lag, slip speed/ratio, available traction, authority scale, support polygon/CoP |
+| Per-limb physical data | Confirmed phase, contact ticks, normal/tangential force, propulsion impulse, load share, CoP, force charge/windup, contact lag, slip speed/ratio, available traction, authority scale, support polygon |
+| Contact index | `ContactPointId`, `LimbId`, `SolePointIndex`, `FrameId`, `PlaneId`, loaded flag |
+| Station authority | `FootVelocityMin/Max`, `FootVelocitySource`, `AuthorityTag`, authored fraction |
 | Support planes | Point, normal, surface velocity, friction, normal force, load share, traction budget, anchor age, channel, flags; capacity 8 |
 | Contact frames | Per sole point: frame id, plane id, sole-point index, point, normal, gradient; capacity 32 (8 limbs x 4 points) |
-| Plan schedule | `SupportSchedule`, `FootholdCandidates[L][K]`, chosen footholds/contact frame ids, per-limb contact state, plan flags |
+| Plan schedule | `SupportSchedule`, `FootholdCandidates[L][K]`, chosen footholds/contact frame ids, per-limb contact state, `ExpectedNormalImpulse`/`ExpectedLoadShare`, `PreContactImpulse`, plan flags |
 | Environment | Footprints, heights, confidence |
 | Aim | Aim/torso target; height-field window |
 | Host | Style, search/playback hints (non-physical block) |
@@ -35,15 +37,16 @@ The query is solver-authored from the post-step canonical state and the physical
 
 | Block | Content |
 |---|---|
-| Pose | Final joint transforms in a caller-owned fixed-capacity pose buffer; root; one FK |
-| Phase/plan | Per-limb proposed phase, confidence, pattern id, `AppliedPlanId`, `ProposedPlanId`, `PlanDraft` with `PlanValidFrom/To`/lease, commit status, mismatch flags |
+| Pose | Final joint transforms in a caller-owned fixed-capacity pose buffer; canonical root; `PoseRootOffset`/`PoseCorrection`; visible-root composition; one FK |
+| Predicted report | Strict whitelist: contact state, anchor/foothold, support plane/frame id, phase/confidence, applied plan id/epoch, validity, reason bits; no pose/travel/slip/force/display/energy/angular |
+| Phase/plan | Per-limb proposed phase, confidence, pattern id, `AppliedPlanId`, `ProposedPlanId`, `PlanDraft` with `PlanValidFrom/To`/lease, commit status, `PreContactImpulse`, mismatch flags |
 | Anchors | Stable world anchor while planted, anchor age, plant id, release reason, absolute anchor slip, per-plant maximum, foot travel |
 | Displacement | Actual canonical root delta/yaw and travel from the evaluated pose, not authored speed times playback |
 | Display root | `DisplayRootResidual`, per-tick/per-plant cumulative ledger, caps, flags; display-only |
 | Force response | Applied force-to-pose offsets and phase-rate response |
-| Correction/quality | Pose correction, next-step contact/force correction, prediction flags/age, prediction debt (impulse/energy), contact states, contact holes, quality flags |
+| Correction/quality | `PoseCorrection` (including `PoseRootOffset`), next-step contact/force correction, prediction flags/age, impulse debt `D`/`J_repay`, energy split and regen grant, contact states/holes, quality flags |
 
-The report never writes canonical state. A bounded pose correction and the display-root residual are applied before the shape snapshot; a contact/force correction is sent to the next kernel step. The display-root residual is never added back to canonical state or the anchor.
+The report never writes canonical state. The visible root is `canonical_body_proxy + PoseCorrection + DisplayRootResidual`; `RootDelta` is canonical only and `PoseRootOffset` is reported separately. The total visible offset is capped per tick and per plant, replay records all components, and nothing is added back to canonical state or anchors. A contact/force correction is sent to the next kernel step.
 
 Three quantities stay distinct:
 
@@ -123,8 +126,8 @@ Four ledgers stay separate:
 
 | Ledger | Contents | Rule |
 |---|---|---|
-| `MotionLedger` | Prediction flags/age, anchor error, pose correction, contact/force correction, prediction debt (impulse/energy), applied/proposed plan ids, contact holes, `AngularMomentumLedgerSummary` | Additive and versioned; replay-recorded; angular summary closes and has zero contact torque |
-| `EnergyLedger` | Positive actuator work, gravity/external work, brake removal, regenerative sink and cap, dissipation, lift work, collision loss | Closure and monotonicity checked; braking never adds positive work |
+| `MotionLedger` | Prediction flags/age, anchor error, `PoseCorrection`/`PoseRootOffset`, contact/force correction, impulse debt `D`/`J_repay`, applied/proposed plan ids, contact holes, `AngularMomentumLedgerSummary` | Additive and versioned; replay-recorded; debt units are impulse; angular summary closes with zero contact torque |
+| `EnergyLedger` | Positive actuator work, gravity/external work, `BrakeWork`, `FrictionDissipation`, `ContactImpactLoss`, `RegenStored`, `RegenWorkIn`, `RegenGrant`, lift work, impulse debt | Closure/monotonicity checked; only `BrakeWork` may regenerate; friction/impact never regenerate |
 | `AngularMomentumLedger` | `YawImpulseIn`, `ReactionImpulse`, zero `ContactTorqueImpulse`, per-tick/cumulative `YawMomentum`, caps | Closure checked; reaction accounted, not contact torque |
 | `DisplayRootLedger` | Per-tick and per-plant `DisplayRootResidual`, caps, cumulative residual, release reason | Display-only; never read by canonical state or contact |
 
@@ -188,6 +191,7 @@ Vertical height is an **accounted support-height plan**, not a contact impulse. 
 | Contact transition without a committed plan | `UnpredictedTransition`; no predicted impulse; record hole rate/impulse/duration and debt |
 | Plan-confirmed transition | Bounded normal pre-contact ramp; no propulsion; debt booked and corrected |
 | Plan lease during LOD | Keep the applied plan and confirmed anchors; label `PlanLease`; no fresh-confirmation claim |
+| Ballistic flight, jump, fall, landing impulse | Out of scope; height is a support plan; reference gravity path is debug only |
 | Display residual cap exceeded | Clamp the residual, flag, and keep canonical state unchanged |
 | Network/rollback | Out of scope; local replay/rollback only |
 

@@ -14,17 +14,17 @@ The kernel is the only body-state writer. The PCMF writes pose, foot anchors, a 
 
 ## Claim boundary
 
-The physical claim is **horizontal/contact**: X/Y body displacement and support contact are produced by the contact-impulse solve. Vertical height, facing, and collision are **accounted kinematic channels** with explicit writers, budgets, and failure modes. The detailed table is in [Claim boundary](ClaimBoundary.md).
+The target body is **upright, yaw-only, and quasi-static** for load: no CoM offset in the dynamics, no inertia tensor, no pitch/roll, no falling/recovery, and no contact torque. The physical claim is **horizontal/contact**: X/Y body displacement and support contact are produced by the contact-impulse solve. Vertical height, facing, collision, and display are **accounted channels** with explicit writers, budgets, and failure modes. Ballistic flight, jump, fall, and landing impulse are out of scope. The detailed table is in [Claim boundary](ClaimBoundary.md).
 
 | Channel | Physical? | Accounting |
 |---|---|---|
 | Horizontal X/Y displacement | Yes: contact impulse | Energy projection, impulse ledger |
 | Support/contact | Yes: contact budget | Normal/tangential split |
-| Vertical height | No: support-height plan | Lift work `mg Δh` booked; no free lift |
+| Vertical height | No: support-height plan | Lift work `mg Δh` booked; no ballistic flight/jump/fall/landing |
 | Facing/yaw | No: yaw controller | `ΔL = τ Δt`; turn/traction cap |
 | Collision slide | No: collide-and-slide | Normal impulse; kinematic tangential projection |
 
-"Fully physical" is not used for the whole body state. The kernel is fully physical for horizontal/contact; the other channels are accounted. A future version may promote height/facing to contact constraints; until then the claim stays horizontal/contact-physical.
+"Fully physical" is not used for the whole body state. The kernel is fully physical only for horizontal/contact; the other channels are accounted. A future version may add pitch/roll/falling or contact torque; until then the claim stays horizontal/contact-physical.
 
 ## What the project claims
 
@@ -32,12 +32,14 @@ The physical claim is **horizontal/contact**: X/Y body displacement and support 
 |---|---|
 | A deterministic contact-impulse kernel writes horizontal/contact state | Implemented core; v2 contract target |
 | Vertical height/facing/collision are accounted channels | Specified; reference accounting path |
-| Input does not write body state; it influences through the stance boundary | Target contract |
+| Input does not write body state; it proposes phase and a clipped station-foot interval | Target contract |
 | The PCMF is a compact field + one contact solve + force feedback | Specified |
-| Field <=20 cycles / 300 key poses / 2 MB | Design gate |
+| Field <=20 cycles / 300 key poses / 2 MB | Planning reference |
 | 100 characters, 1.5 ms animation CPU | Future planning reference; not a gate |
 | One-tick predictor-corrector | Specified; reference latch is fallback |
-| End-to-end crowd budget | Design gate; kernel LOD/partition required |
+| End-to-end crowd budget | Future planning reference |
+| Upright/yaw-only quasi-static load; no CoM/inertia/falling/contact torque | Target claim boundary |
+| Ballistic flight/jump/fall/landing | Out of scope; reference gravity path is debug |
 
 ## Contact programs
 

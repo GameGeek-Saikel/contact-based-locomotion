@@ -15,13 +15,14 @@
   linkcolor=blue!50!black,
   citecolor=blue!50!black,
   urlcolor=blue!50!black,
-  pdftitle={Contact-Based Locomotion: A Fully Physical Contact Kernel and Physics-Coupled Motion Field for Character Movement},
+  pdftitle={Contact-Based Locomotion: A Contact-Impulse Kernel and Physics-Coupled Motion Field for Upright Character Movement},
   pdfauthor={Saikel-Orado-Liu}
 }
 
 \graphicspath{{../Assets/}}
 \setlength{\parskip}{0.3em}
 \setlength{\parindent}{0pt}
+\setlength{\emergencystretch}{3em}
 
 \lstset{
   basicstyle=\ttfamily\small,
@@ -30,7 +31,7 @@
   columns=fullflexible
 }
 
-\title{Contact-Based Locomotion: A Fully Physical Contact Kernel and Physics-Coupled Motion Field for Character Movement}
+\title{Contact-Based Locomotion: A Contact-Impulse Kernel and Physics-Coupled Motion Field for Upright Character Movement}
 \author{Saikel-Orado-Liu}
 \date{2026}
 
@@ -38,7 +39,7 @@
 \maketitle
 
 \begin{abstract}
-Animation-first character locomotion is a commodity: Motion Matching selects poses, a capsule controller integrates input, and root motion, warping, foot IK, and display grounding absorb the mismatch. This paper specifies an alternative architecture with two contributions. A deterministic contact--impulse kernel owns horizontal/contact body state: position, velocity, contact geometry, force, and impulse. Vertical height, facing, and collision are accounted kinematic channels with explicit writers, budgets, and failure modes. A physics-coupled motion field (PCMF) owns animation: a compact field of phase-parameterized motion primitives, a discrete contact-pattern/phase model, a contact plan, a kernel-predicted force-limited query, one contact-constrained pose solve, and per-limb force feedback. The kernel is implemented and verified for quantized state, impulse integration, the active energy budget, equilibrium, replay, morphology, and host consistency. The PCMF is a specified design; this paper gives its representation, equations, data construction, per-tick algorithm, and contract. It does not claim a measured PCMF result or the borrowed Motion Matching/foot-lock/grounding stack as the architecture. The design aims at a compact field, physical authority, kernel force/impulse feedback, and terrain response. A predictor--corrector applies the plan committed at the previous tick, validates phase/anchor/confidence, caps impulse/debt, and permits only a bounded plan-confirmed pre-contact ramp. Contact holes are reported by rate, impulse, and duration rather than by an absolute no-hole claim. The kernel remains the only body writer; display-root motion is separate and cannot write canonical state. The contact solve uses a mandatory equilibrium program for three or more contacts or materially different normals, and the energy budget admits negative-work braking with a capped regenerative sink. The paper also specifies a normative predict-before-step tick, a versioned contract, and a determinism scope. Field performance and scaling are left to future work.
+Animation-first character locomotion is a commodity: Motion Matching selects poses, a capsule controller integrates input, and root motion, warping, foot IK, and display grounding absorb the mismatch. This paper specifies an alternative architecture with two contributions. A deterministic contact--impulse kernel owns horizontal/contact body state: position, velocity, contact geometry, force, and impulse. The target body is upright, yaw-only, and quasi-static for load: the dynamics use no CoM offset, no inertia tensor, no pitch/roll, no falling or recovery, and no contact torque. Vertical height, facing, and collision are accounted kinematic channels with explicit writers, budgets, and failure modes. A physics-coupled motion field (PCMF) owns animation: a compact field of phase-parameterized motion primitives, a discrete contact-pattern/phase model, a contact plan, a kernel-predicted force-limited query, one contact-constrained pose solve, and per-limb force feedback. The kernel is implemented and verified for quantized state, impulse integration, the active energy budget, the current load path, replay, morphology, and host consistency. The PCMF is a specified design; this paper gives its representation, equations, data construction, per-tick algorithm, and contract. It does not claim a measured PCMF result or the borrowed Motion Matching/foot-lock/grounding stack as the architecture. The design aims at a compact field, physical authority, kernel force/impulse feedback, and terrain response. A predictor--corrector applies the plan committed at the previous tick, validates phase/anchor/confidence, caps impulse/debt, and permits only a bounded plan-confirmed pre-contact ramp. Contact holes are reported by rate, impulse, and duration rather than by an absolute no-hole claim. The kernel remains the only body writer; display-root motion is separate and cannot write canonical state. The load solve uses a per-loaded-limb CoP/support-polygon QP for three or more loaded limbs or materially different normals; single support remains feasible. The energy budget admits negative-work braking with a capped regenerative sink, and friction/impact losses are kept separate. The paper also specifies a normative predict-before-step tick, a versioned contract, and a determinism scope. Field performance and scaling are left to future work.
 \end{abstract}
 
 \tableofcontents
@@ -49,7 +50,7 @@ A character controller answers a deceptively simple question: where is the body 
 
 CBL separates the question into two ownership problems. The \emph{physical kernel} owns horizontal/contact body state: position, velocity, contact geometry, force, and impulse. Vertical height, facing, and collision are \emph{accounted kinematic channels}; each has a writer, budget, and failure mode. The \emph{physics-coupled motion field} (PCMF) owns pose: it reads the kernel query, selects a discrete contact pattern, evaluates a compact field, builds a contact plan, projects the pose onto the contact constraints, and reports a phase/plan proposal, anchors, and travel. A typed coupling layer predicts/validates/corrects and is never a second body writer.
 
-We call the horizontal/contact target \emph{fully physical}. The kernel writes horizontal position/velocity through contact impulses after authority, contact budget, friction cone, power budget, and collision. Vertical height is an accounted support-height plan with booked lift work; facing is an accounted yaw controller; collision slide is an accounted kinematic projection. These are not claimed as contact-impulse physics. Input produces intent and a traction request; animation produces pose, a phase/plan proposal, anchors, and contact geometry; neither writes body state. Animation phase is a proposal; kernel contact and force are authoritative, so a phase report cannot veto a valid contact. The pose remains animation-driven: ``fully physical'' does not mean ``no animation''.
+We call the horizontal/contact target \emph{fully physical} in a narrow sense. The target body is upright, yaw-only, and quasi-static for load; there is no CoM offset in the dynamics, no inertia tensor, no pitch/roll, no falling/recovery, and no contact torque. The kernel writes horizontal position/velocity through contact impulses after authority, contact budget, friction cone, power budget, and collision. Vertical height is an accounted support-height plan with booked lift work; facing is an accounted yaw controller; collision slide is an accounted kinematic projection. Pitch/roll, CoM dynamics, falling, jump, and landing impulse are outside the model. These are not claimed as contact-impulse physics. Input produces intent and a traction request; animation produces pose, a phase/plan proposal, anchors, and contact geometry; neither writes body state. Animation phase is a proposal; kernel contact and force are authoritative, so a phase report cannot veto a valid contact. The pose remains animation-driven: ``fully physical'' does not mean ``no animation''.
 
 The animation architecture follows from three design principles. First, the field is compact: phase-parameterized primitives selected by continuous weights over a coverage grid, not a per-frame database search. Second, physics authority is explicit: the kernel-predicted, force-limited trajectory is the query, the kernel contact/force state is authoritative, and the animation phase/plan is a proposal. Tick $N$ executes the plan committed at the end of $N-1$; a support prediction is \emph{confirmed}, \emph{plan-confirmed speculative} with a bounded pre-contact ramp, or an \emph{unpredicted transition}; predicted impulse is capped, debt is booked, and holes are measured by rate, impulse, and duration. Third, terrain response is part of the representation: a contact plan selects footholds; support frames, step height, surface normal, and contact frames enter the field and solve; foot roll, body lean, pelvis shift, and reach are constraints, not post-hoc corrections. Per-limb force feedback shapes pose and phase, never displacement.
 
@@ -60,10 +61,10 @@ The paper is explicit about the boundary. Motion Matching, inertialization, foot
 The contributions are:
 \begin{enumerate}
   \item A fully physical horizontal/contact kernel with accounted height/facing/collision channels: quantized state, authority, contact budget, friction cone, energy projection, support constraint, and collide-and-slide.
-  \item A designer-facing contact-program model: movement techniques are data, and balance is an explicit consequence of the physical model.
+  \item A designer-facing contact-program model: movement techniques are data, and load distribution, support polygon, and slip are explicit solve results; pitch/roll and falling dynamics are out of scope.
   \item A morphology-neutral per-limb contract, demonstrated by a static six-leg stance through the same budget, solve, and coupling path.
-  \item A PCMF animation architecture: compact phase-parameterized field, discrete contact patterns, a contact plan, kernel-predicted query, one contact-constrained solve, per-limb force feedback, and torso/aim split.
-  \item A typed contract with phase/plan, capacity/validation, determinism scope, prediction/impulse cap/debt, bounded correction, absolute anchor slip, and one writer per quantity.
+  \item A PCMF animation architecture: compact phase-parameterized field, discrete contact patterns, a contact plan, kernel-predicted query, one contact-constrained solve, force-modulated pose/phase, and the station-boundary loop; pose does not write force or body state.
+  \item A typed contract with phase/plan, capacity/validation, determinism scope, a strict predicted-report subset, pre-contact request/expected load, visible-root composition, and one writer per quantity.
   \item A measured kernel performance characterization and a specified PCMF construction and validation approach.
 \end{enumerate}
 
@@ -76,7 +77,7 @@ Section~\ref{sec:positioning} states the claim boundary. Section~\ref{sec:relate
 
 CBL claims the physical kernel, the coupling contract, the morphology-neutral channel model, and the PCMF architecture. The kernel side is implemented and evaluated: the horizontal/contact state is contact--impulse driven, the contact gate produces no propulsion without support, the fixed-point path is bitwise, and the measured kernel cost is reported in Section~\ref{sec:evaluation}. Height, facing, collision, and display motion are accounted channels, not additional contact impulses.
 
-The PCMF side is a specified design. Its field, phase/contact-pattern composition, two-slot contact plan, contact-constrained solve, predictor--corrector, contract, and display-root residual are described but not evaluated. The mandatory equilibrium trigger for multi-contact load, the signed braking and regenerative ledger, the plan lifecycle/lease, the predicted contact states, and the display-root residual are design rules; only the paths identified in the evaluation are verified. Field performance, scaling, and crowd behavior are future work. The borrowed Motion Matching/foot-lock/grounding stack remains a comparison baseline, not part of the design.
+The PCMF side is a specified design. Its field, phase/contact-pattern composition, two-slot contact plan, contact-constrained solve, predictor--corrector, contract, and display-root residual are described but not evaluated. The per-loaded-limb CoP QP and its infeasibility handling, the signed braking and regenerative ledger, the plan lifecycle/lease, the strict predicted-report subset, and the visible-root composition are design rules; only the paths identified in the evaluation are verified. Field performance, scaling, and crowd behavior are future work. The borrowed Motion Matching/foot-lock/grounding stack remains a comparison baseline, not part of the design.
 
 \subsection{Claim boundary and accounted channels}
 
@@ -93,18 +94,18 @@ Channel & Writer & Accounting & Failure \\
 Vertical height & Kernel support-height plan & Lift work $mg\,\Delta h$ booked & Missing support: hold/fallback \\
 Facing/yaw & Kernel yaw controller & $\Delta L=\tau\,\Delta t$; turn cap; contact torque not modeled & Saturation/slip \\
 Collision slide & Kernel & Normal impulse + kinematic slide & Tunneling/block \\
-Display root & Display stage & Bounded residual + per-tick/per-plant ledger & Clamp/flag; canonical state unchanged \\
+Visible root & Pose/display stage & \texttt{PoseCorrection} + \texttt{DisplayRootResidual}, one cap/ledger & Clamp/flag; canonical state unchanged \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 Input produces a \texttt{MotionIntent} and a traction request. The PCMF produces pose, a phase/plan proposal, anchors, and contact geometry. Neither writes body state. There is no root-motion injection, no animation-distance shortcut, and no host velocity/impulse write outside the accounted table.
 
-Display motion is separate from body state. The \emph{canonical body proxy} is the kernel position plus accounted height/facing; it is the only location used by the query, contact, gameplay, and verification. The \emph{display root} is the canonical proxy plus \texttt{DisplayRootResidual}. The residual is produced by one display stage, bounded per tick and per plant, accumulated in a ledger, and replayed; it cannot write canonical position, velocity, facing, height, query, support, contact, or anchors. The borrowed display grounding and the \texttt{--rm} root-motion path are debug/comparison paths outside target authority, replay, and verification.
+Display motion is separate from body state. The \emph{canonical body proxy} is the kernel position plus accounted height/facing; it is the only location used by the query, contact, gameplay, and verification. The visible root is \texttt{canonical\_body\_proxy + PoseCorrection + DisplayRootResidual}; \texttt{RootDelta} is canonical only and \texttt{PoseRootOffset} is reported separately. There is no independent solver root variable. The total visible offset is bounded per tick and per plant, accumulated in one ledger, and replayed; no component writes canonical position, velocity, facing, height, query, support, contact, or anchors. The borrowed display grounding and the \texttt{--rm} root-motion path are debug/comparison paths outside target authority, replay, and verification.
 
-Contact torque is not part of the model. The equilibrium QP's moment equation is a static wrench balance on the contact-force distribution, not a yaw-dynamics equation. Yaw is an accounted non-contact channel: the kernel yaw controller writes it under turn authority and books $\Delta L=\tau\,\Delta t$; contact forces do not drive yaw.
+Contact torque is not part of the model. The load QP has no moment equation; it enforces quasi-static vertical equilibrium and a CoP inside the support polygon. Yaw is an accounted non-contact channel: the kernel yaw controller writes it under turn authority and books $\Delta L=\tau\,\Delta t$; contact forces do not drive yaw.
 
-The kernel is not a general rigid-body simulator. It solves a locomotion-specific problem: a small contact set, a known prescribed-velocity stance boundary, a body orientation controller, and a fixed tick. The pose is still animation-driven. ``Fully physical'' does not mean ``no animation''; it means the animation cannot write canonical state, but it influences state through the stance boundary and accounted impulses. See the companion claim-boundary, phase, and contact-plan documents.
+The kernel is not a general rigid-body simulator. It solves a locomotion-specific problem: a small contact set, a clipped station-foot interval, a yaw-only controller, a quasi-static load distribution, and a fixed tick. Pitch/roll, CoM dynamics, falling, jump, and landing impulse are outside the model. The pose is still animation-driven. ``Fully physical'' does not mean ``no animation''; it means the animation cannot write canonical state, but it influences state through the stance boundary and accounted impulses. See the companion claim-boundary, phase, and contact-plan documents.
 
 \subsection{Borrowed components}
 
@@ -206,7 +207,7 @@ Medium and surface & Gravity, buoyancy, drag, friction, resistance & Makes the s
 \end{tabular}
 \end{table}
 
-The designer states the physical intent; the kernel resolves authority, load, friction, power, and collision. Balance is therefore not hidden in a clip blend: the authority grant, normal load, friction capacity, and power budget explain why the character accelerates, stops, or slides. A unified editor and runtime hot reload of a contact program are future work.
+The designer states the physical intent; the kernel resolves authority, load, friction, power, and collision. Load distribution and the support polygon are therefore not hidden in a clip blend: the authority grant, normal load, friction capacity, and power budget explain why the character accelerates, stops, or slides. A unified editor and runtime hot reload of a contact program are future work.
 
 \subsection{Morphology}
 
@@ -241,13 +242,15 @@ The reference host submits two grants per tick: locomotion and brake. During a q
 
 \subsection{Support constraint}
 
-For a single support foot, the stance is a \textbf{prescribed-velocity contact boundary}, not a free rigid body. The body velocity follows the model-space foot velocity:
+For a single support foot, the stance is a \textbf{prescribed-velocity contact boundary}, not a free rigid body. The body velocity follows the clipped model-space foot velocity:
 \begin{equation}
   v_{\text{body}} = -v_{\text{foot,model}}, \qquad
   J = m\,\bigl(v_{\text{body}} - v_{\text{current}}\bigr).
   \label{eq:support}
 \end{equation}
-During flight the requested velocity equals the current velocity; the servo does not add speed without contact. The animation can influence the prescribed foot velocity, but it cannot write canonical state; the kernel turns the boundary into impulses. See the companion claim-boundary document.
+During a support gap the requested velocity equals the current velocity; the servo does not add speed without contact. The animation can propose the foot velocity, but it cannot write canonical state or force. The kernel clips the proposal to a feasible interval derived from actuator force/torque, traction, positive power, and brake authority, turns the clipped boundary into impulses, and reports \texttt{FootVelocitySource}/\texttt{AuthorityTag} and the authored fraction. See the companion claim-boundary document.
+
+Falsification: at fixed friction and positive power, scale the authored foot speed by 2x. The body-speed response must be sublinear/saturating; a linear response means the station authority was bypassed.
 
 Walk and strafe use the input target plus a dual-support correction. When both feet are stably planted, a load-weighted average of the reverse foot velocities is blended into the requested velocity: weight $0.5$ for forward and diagonal motion, and $0.75$ for strafe. The secondary foot uses a world anchor and a two-bone IK residual; that residual never enters body velocity. A single-foot constraint that replaced the input target entirely was rejected because it broke opposite-direction, quick-stop, and continuous-blend probes.
 
@@ -326,34 +329,40 @@ clamped to $[0,1]$. With $B_{\mathrm{pos}} = 0$, this scales an over-strong brak
 
 Projection order is brake, then turn, then accelerate. Braking spends no positive budget; the remaining $B_{\mathrm{pos}}$ bounds the turn and acceleration components. A brake never adds positive work.
 
-Removed energy is split into a regenerative sink and dissipation:
+Dissipation and actuator braking are separate. Friction and contact impact are always dissipative; only actuator \texttt{BrakeWork} may regenerate:
 \begin{equation}
-  E_{\mathrm{regen}} = \min\!\left(\max(0,-\Delta E),\, E_{\mathrm{regen,cap}}\right), \qquad
-  E_{\mathrm{diss}} = \max(0,-\Delta E) - E_{\mathrm{regen}}.
+  E_{\mathrm{brake}}=\max(0,-\texttt{BrakeWork}),\qquad
+  E_{\mathrm{regen}}=\min(E_{\mathrm{brake}},E_{\mathrm{regen,cap}}),
   \label{eq:regen}
 \end{equation}
-$E_{\mathrm{regen,cap}}$ is a per-tick and per-plant cap. The sink is accounting only: recovered energy is not returned to the body in the same tick. If the cap clips, the excess is dissipated and flagged; braking is not weakened by the cap.
+\begin{equation}
+  E_{\mathrm{diss}}=E_{\mathrm{brake}}-E_{\mathrm{regen}}+\texttt{FrictionDissipation}+\texttt{ContactImpactLoss}.
+\end{equation}
+$E_{\mathrm{regen,cap}}$ is a per-tick and per-plant cap. \texttt{RegenStored} is accounting only. A \texttt{RegenGrant} may release $E_{\mathrm{out}}\le\eta E_{\mathrm{regen}}$ into a separate \texttt{RegenWorkIn} source; it is not automatically added to \texttt{ActuatorWorkIn} or $B_{\mathrm{pos}}$, and friction/impact never regenerate.
 
 \begin{table}[htbp]
 \centering
 \caption{Energy ledger. Braking moves energy out of the body; it does not consume the positive budget.}
 \label{tab:energyledger}
-\begin{tabular}{@{}p{0.30\linewidth}p{0.60\linewidth}@{}}
+\begin{tabular}{@{}p{0.34\linewidth}p{0.56\linewidth}@{}}
 \toprule
 Field & Sign and meaning \\
 \midrule
-\texttt{ActuatorWorkIn} & $\ge 0$; positive work admitted under $B_{\mathrm{pos}}$ \\
+\texttt{ActuatorWorkIn} & $\ge 0$; positive work admitted under $B_{\mathrm{pos}}$, excluding regen \\
 \texttt{GravityWork}, \texttt{ContactWork} & Signed external/contact work \\
-\texttt{BrakeWork} & $\le 0$; work removed by negative-work impulses \\
-\texttt{RegenStored} & $\ge 0$; retained removed energy, capped \\
-\texttt{Dissipated} & $\ge 0$; removed energy not retained \\
-\texttt{LiftWork}, \texttt{CollisionLoss} & $\ge 0$; booked height-plan work and slide loss \\
-\texttt{PredictionDebtEnergy} & Signed; predicted minus actual energy, bounded \\
+\texttt{BrakeWork} & $\le 0$; actuator brake only; only source that may regenerate \\
+\texttt{FrictionDissipation}, \texttt{ContactImpactLoss} & $\ge 0$; never regenerated \\
+\texttt{RegenStored}, \texttt{RegenWorkIn}, \texttt{RegenGrant} & retained/granted regen, capped and separate \\
+\texttt{Dissipated} & $\ge 0$; brake loss not regenerated plus friction/impact loss \\
+\texttt{LiftWork}, \texttt{LiftActuatorBudget} & booked height-plan work and its budget \\
+\texttt{D}, \texttt{J\_repay} & impulse debt and per-tick repayment \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-An angular ledger records \texttt{YawImpulseIn}, \texttt{ReactionImpulse}, a zero \texttt{ContactTorqueImpulse}, per-tick and cumulative \texttt{YawMomentum}, and \texttt{YawCap}; closure is checked within one quantum. The reaction term is an accounted sink/source for the yaw controller, not a modeled contact torque. Height lift draws from a separate \texttt{LiftActuatorBudget}, and collision/slide dissipation is accumulated as a non-negative \texttt{SlideDissipation}. The ledger checks caps, lift-budget compliance, and monotone dissipation.
+An angular ledger records \texttt{YawImpulseIn}, \texttt{ReactionImpulse}, a zero \texttt{ContactTorqueImpulse}, per-tick and cumulative \texttt{YawMomentum}, and \texttt{YawCap}; closure is checked within one quantum. The reaction term is an accounted sink/source for the yaw controller, not a modeled contact torque. Height lift draws from a separate \texttt{LiftActuatorBudget}.
+
+Prediction debt is an impulse with $D_{\max}$, $T_{\mathrm{repay}}=4$ ticks, and dimensionless $r_{\max}=0.25$: $J_{\mathrm{repay}}=\min(|D|/T_{\mathrm{repay}},r_{\max}J_{\mathrm{brake,max}})$. If $B_{\mathrm{pos}}=0$ and $D\ne0$, the correction is clipped/carried and flagged \texttt{DebtUnrepaid}.
 
 High-speed quick-stop is allowed: at high speed $B_{\mathrm{pos}}$ is much smaller than the kinetic energy, but a full-stop impulse has $L<0$ and $\Delta E<0$, so it passes; it is limited only by $J_{\mathrm{brake,max}}$ and the stopping impulse. Downhill braking separates \texttt{GravityWork} from \texttt{BrakeWork}; the brake must remove at least the gravitational gain to hold speed, and an impulse that would remove more than the remaining kinetic energy is clamped to the stop. A mixed brake-plus-propulsion request applies the brake first and charges the propulsive remainder against $B_{\mathrm{pos}}$.
 
@@ -363,18 +372,25 @@ The implementation verifies the active positive budget and brake priority; the z
 
 Contact, containment, and medium are separate layers. The contact layer classifies ground, support, propulsion, and friction. The containment layer prevents penetration. The medium layer supplies gravity, buoyancy, drag, and medium friction.
 
-For $C$ participating contacts, the analytic load candidate at contact $k$ is
+Let $C_{\mathrm{limb}}$ be the number of loaded limbs and $C_{\mathrm{pt}}$ the number of loaded sole points; they are separate. The load model is quasi-static and vertical, with no CoM term and no moment equation. The analytic candidate for a loaded limb is
 \begin{equation}
-  N_k = \frac{mg}{C}\cos\theta_k,
+  N_l = \frac{mg}{C_{\mathrm{limb}}}\cos\theta_l,
   \label{eq:load}
 \end{equation}
-where $\theta_k$ is the angle between the contact normal and the reference up direction. On flat ground $\sum_k N_k = mg$; on a single slope $\sum_k N_k = mg\cos\theta$. Equation~\eqref{eq:load} is only a candidate: it is accepted for $C\le2$ with near-common normals, and only when its normalized force and torque residuals are within $\varepsilon_{\mathrm{eq}}$. For $C\ge3$, for a normal spread above \texttt{NormalDeviationTol}, or when the candidate residual exceeds $\varepsilon_{\mathrm{eq}}$, the equilibrium QP of Section~\ref{sec:equilibrium} is mandatory. The default $\varepsilon_{\mathrm{eq}}=10^{-3}$ is normalized by body weight and body-weight moment; a profile may tighten it, not loosen it.
-
-The normal impulse at a point is
+and single support is always feasible with $N=mg\cos\theta$ and slope tangentials inside the friction cone. The candidate is accepted only when the CoP lies inside the support polygon:
 \begin{equation}
-  J_{n,k} = N_k\Delta t + \frac{m}{C_{\text{geo}}}\max(0,-v_{n,k}),
+  f_l=N_l n_l+t_l,\qquad
+  p_{\mathrm{CoP}}=\sum_l \frac{f_l^z}{mg}p_l,\qquad
+  \frac{\operatorname{dist}(p_{\mathrm{CoP}},\mathcal{P})}{r_{\mathrm{in}}}\le \varepsilon_{\mathrm{CoP}}.
+  \label{eq:cop}
 \end{equation}
-where $C_{\text{geo}}$ is the number of geometric contacts. A contact pushes but never pulls.
+$\mathcal{P}$ is the convex hull of the loaded sole points, $r_{\mathrm{in}}$ its inradius, and $\varepsilon_{\mathrm{CoP}}=0.05$ (5% of the inradius, 2\,mm floor). When $C_{\mathrm{limb}}\ge3$, the normals differ by more than \texttt{NormalDeviationTol}, or the candidate CoP leaves the polygon, the CoP QP of Section~\ref{sec:equilibrium} is mandatory.
+
+The normal impulse of a loaded limb is
+\begin{equation}
+  J_{n,l}=N_l\Delta t+\frac{m}{C_{\mathrm{limb}}}\max(0,-v_{n,l}),
+\end{equation}
+where $v_{n,l}$ is the limb's normal-incidence speed. Sole points share the limb load by geometry; they are not independent QP variables.
 
 \subsection{Normal and tangential split}
 
@@ -398,32 +414,23 @@ The support constraint removes the inward normal velocity and preserves tangenti
 \end{equation}
 The tangential speed is not renormalized to its incoming value; doing so would create tangential work from the support surface. The non-elastic loss on flat ground is restored by propulsion on later ticks. A step riser contributes a constraint displacement $\Delta h$ and books lift work $W_{\text{lift}} = mg\Delta h$; a non-walkable edge does not participate in tangential drive.
 
-\subsection{Static contact equilibrium}
+\subsection{CoP load equilibrium}
 \label{sec:equilibrium}
 
-The equilibrium program is mandatory when $C\ge3$, when the contact normals differ by more than \texttt{NormalDeviationTol}, or when the analytic candidate of Equation~\eqref{eq:load} leaves a normalized force/torque residual above $\varepsilon_{\mathrm{eq}}$:
+The per-loaded-limb QP is mandatory when $C_{\mathrm{limb}}\ge3$, when normals differ by more than \texttt{NormalDeviationTol}\allowbreak, or when the analytic CoP leaves the support polygon:
 \begin{equation}
 \begin{aligned}
-  \min_{N_k,t_k}\quad & \sum_k \left[ w_n (N_k - N_k^{0})^{2} + w_t \lVert t_k\rVert^{2} \right] \\
-  \text{s.t.}\quad & \sum_k (N_k n_k + t_k) = mg\,e_z, \\
-  & \sum_k r_k \times (N_k n_k + t_k) = 0, \\
-  & N_k \ge 0, \\
-  & \lVert t_k\rVert \le \mu_{s,k} N_k \quad \text{(sticking)}, \\
-  & t_k = -\mu_k N_k \hat{s}_k \quad \text{(sliding)},
+  \min_{N_l,t_l}\quad & \sum_l \left[ w_n (N_l - N_l^{0})^{2} + w_t \lVert t_l\rVert^{2} \right] \\
+  \text{s.t.}\quad & \sum_l (N_l n_l + t_l)_z = mg, \\
+  & p_{\mathrm{CoP}}=\sum_l \frac{(N_l n_l+t_l)_z}{mg}p_l \in \mathcal{P}, \\
+  & N_l \ge 0, \qquad \lVert t_l\rVert \le \mu_{s,l}N_l \quad \text{(sticking)}, \\
+  & t_l = -\mu_l N_l\hat{s}_l \quad \text{(sliding)},
 \end{aligned}
 \label{eq:equilibrium}
 \end{equation}
-with $N_k^{0} = mg\cos\theta_k/C$. The normalized residual is
-\begin{equation}
-  r_F = \frac{\lVert\sum_k f_k - mg e_z\rVert}{mg}, \qquad
-  r_T = \frac{\lVert\sum_k r_k \times f_k\rVert}{mg L_{\mathrm{ref}}},
-  \label{eq:residual}
-\end{equation}
-where $L_{\mathrm{ref}}$ is the support-polygon radius or body height from the morphology profile. The default tolerance is $\varepsilon_{\mathrm{eq}}=10^{-3}$ and \texttt{NormalDeviationTol} is 10 degrees.
+with $N_l^{0}=mg\cos\theta_l/C_{\mathrm{limb}}$. The QP has no moment equation and no CoM term; only the loaded limbs are variables, ordered by contact-point id and limb id. The CoP constraint is linear in the per-limb forces.
 
-The implementation uses projected dual gradient descent with Nesterov acceleration, a step bound from $\operatorname{trace}(A W^{-1} A^{T})$, a fixed iteration cap, and a force/torque residual tolerance. An infeasible or non-converged configuration returns a not-converged status instead of a fabricated balance. The kernel then fails closed: unresolved contacts provide no propulsion, confirmed support is held, and no analytic load share is substituted. The dynamic normal-incidence term is added per point after the static solve. The static and kinetic cones are unified through the sticking/sliding split above.
-
-The QP moment equation is a static wrench balance on the force distribution. It is not a contact-torque or angular-momentum equation: contact torque is not modeled, and yaw is an accounted non-contact channel with its own controller and $\Delta L=\tau\,\Delta t$ ledger. The current implementation exposes both the load-share and equilibrium paths and verifies the QP on multi-contact cases; the mandatory trigger and fail-closed rule are the target contract.
+A feasible distribution exists for a supported upright body with non-negative normal loads and a CoP inside the polygon. On infeasibility or non-convergence the kernel does not fabricate balance: it holds confirmed support, produces no propulsion from unresolved contacts, reports \texttt{EquilibriumInfeasible}, and requests replan/fallback after $K_{\mathrm{infeasible}}$ ticks. Contact torque is not modeled; yaw is an accounted non-contact channel with its own controller and $\Delta L=\tau\,\Delta t$ ledger.
 
 \subsection{Collide-and-slide and time}
 
@@ -493,7 +500,7 @@ The plan uses two slots. \texttt{PlanDraft} is produced by the PCMF from query $
 
 A contact transition is classified as \emph{confirmed}, \emph{plan-confirmed speculative}, or \emph{unpredicted}. A plan-confirmed plant may use a bounded normal pre-contact ramp with no tangential propulsion; the ramp is booked as prediction debt and is not confirmed contact. An unpredicted transition records a contact hole with rate, impulse, and duration rather than assuming holes are absent. The zero-age contact input claim is limited to steady support.
 
-The contract-v2 fields, capacities, units, validation, pose transport, and determinism scope are in the companion contract document. Position and root use one fixed-point statement: signed 20-bit, 12 fractional bits (1/4096\,m, range $\pm128$\,m); 45\,mm spans 184 quanta. Surface velocity uses 16.16 fixed m/s; brake authority is an impulse cap in 1/65536\,kg\,m/s. The contract carries \texttt{SnapshotAge}, the host probe/snapshot hashes, a per-tick support schedule, up to four foothold candidates per limb, 32 per-point contact frames (8 limbs $\times$ 4 sole points), \texttt{SkeletonId}, \texttt{FieldEpoch}, plan validity/lease, applied/proposed plan ids, and the display-root residual. Contact frames are separate from the 8 support planes and carry frame id, plane id, sole-point index, point, normal, and gradient. The v2 PCMF boundary is C++-only; the stable C ABI subset remains the kernel step, contact, arbitrate, snapshot, and hash surface. The field asset carries the pose basis/coefficients, control anchors, metric/temperature, discrete patterns, coverage metadata, topology/retarget, skeleton id, and checksum; it is a versioned binary asset, not a host tuning table.
+The contract-v2 fields, capacities, units, validation, pose transport, and determinism scope are in the companion contract document. Position and root use one fixed-point statement: signed 20-bit, 12 fractional bits (1/4096\,m, range $\pm128$\,m); 45\,mm spans 184 quanta. Surface velocity uses 16.16 fixed m/s; brake authority is an impulse cap in 1/65536\,kg\,m/s. The contract carries \texttt{SnapshotAge}, the host probe/snapshot hashes, a per-tick support schedule, up to four foothold candidates per limb, a \texttt{ContactPointId} index with 32 per-point contact frames (8 limbs $\times$ 4 sole points), \texttt{SkeletonId}, \texttt{FieldEpoch}, plan validity/lease, applied/proposed plan ids, and the display-root residual. Contact frames are separate from the 8 support planes and carry frame id, plane id, sole-point index, point, normal, and gradient. The v2 PCMF boundary is C++-only; the stable C ABI subset remains the kernel step, contact, arbitrate, snapshot, and hash surface. The field asset carries the pose basis/coefficients, control anchors, metric/temperature, discrete patterns, coverage metadata, topology/retarget, skeleton id, and checksum; it is a versioned binary asset, not a host tuning table.
 
 \subsection{Kernel-predicted query}
 
@@ -526,10 +533,10 @@ a_{\mathrm{turn}}\Delta t/v_k, & v_k\ge v_\epsilon,\\
 
 \subsection{Contact-constrained solve}
 
-The solve variables are joint offsets $\Delta q$, root offset $\delta r$, foot targets $y_l$, and torso/aim yaw $\psi$. The objective is
+The solve variables are joint offsets $\Delta q$, foot targets $y_l$, and torso/aim yaw $\psi$. There is no independent root offset $\delta r$; a bounded pose correction is applied after the solve. The objective is
 \begin{equation}
 \begin{aligned}
-\min_{\Delta q,\delta r,\{y_l\},\psi}\quad
+\min_{\Delta q,\{y_l\},\psi}\quad
 &\|W_p(P(\Delta q)-P^0)\|^2
 +\lambda_a\sum_l\|y_l-a_l\|^2\\
 &+\lambda_s\sum_l\bigl(n_l^\top(y_l-p_l)\bigr)^2
@@ -552,7 +559,9 @@ h&=\min_{l,j}\left(n_l^\top p_{l,j}\right)+h_{\mathrm{pelvis}}\ \text{(lowest va
 \end{aligned}
 \label{eq:constraints}
 \end{equation}
-where $F(\Delta q)$ is the per-limb force response, $p_{l,j}$ the valid sole point $j$ of limb $l$, $o_l$ the limb origin, $\ell_l$ the reach, $h_{\mathrm{pelvis}}$ the pelvis height, and $\mathcal{P}_l$ the support polytope. The root height uses the lowest valid sole point, not a single plane point, and is reach-clamped; a higher support bends the higher limb instead of overextending the lower leg. The CoP must stay inside the support polytope; an infeasible polytope releases the lowest-priority contact and reports. $\Delta q$ is a local joint-rotation vector; $P(\Delta q)$ uses per-limb analytic FK/Jacobians during iteration; one full FK is evaluated after all constraints. $F(\Delta q)$ is linearized as $F_0 + J_F\,\Delta q$ with the limb force/load-transfer Jacobian and evaluated once at the final pose. Priority is hard (joint limits, non-penetration, confirmed anchor) > support polytope/CoP > reach/root height > aim > force response > pose prior. A hard infeasibility releases the lowest-priority soft constraint and reports; it never silently violates a joint limit or the support polytope. The solve is deterministic projected Gauss--Newton/active-set with a fixed count, warm start, fixed order, and lower-id tie-break; a residual above the profile threshold sets \texttt{SolveFailed} and falls back. A target outside reach moves on the support plane, not a silent clamp; a contact or polytope violation emits an explicit anchor-release event with a reason code.
+where $F(\Delta q)$ is pose shaping only; it does not feed force back into the kernel or write body state. The causal loop is force -> phase -> foot velocity -> station boundary -> impulse. Here $p_{l,j}$ is the valid sole point $j$ of limb $l$, $o_l$ the limb origin, $\ell_l$ the reach, $h_{\mathrm{pelvis}}$ the pelvis height, and $\mathcal{P}_l$ the support polytope. The root height uses the lowest valid sole point, not a single plane point, and is reach-clamped; a higher support bends the higher limb instead of overextending the lower leg. The CoP must stay inside the support polytope; an infeasible polytope releases the lowest-priority contact and reports. $\Delta q$ is a local joint-rotation vector; $P(\Delta q)$ uses per-limb analytic FK/Jacobians during iteration; one full FK is evaluated after all constraints. $F(\Delta q)$ is linearized as $F_0 + J_F\,\Delta q$ with the limb force/load-transfer Jacobian and evaluated once at the final pose. Priority is hard (joint limits, non-penetration, confirmed anchor) > support polytope/CoP > reach/root height > aim > force response > pose prior. A hard infeasibility releases the lowest-priority soft constraint and reports; it never silently violates a joint limit or the support polytope. The solve is deterministic projected Gauss--Newton/active-set with a fixed count, warm start, fixed order, and lower-id tie-break; a residual above the profile threshold sets \texttt{SolveFailed} and falls back. A target outside reach moves on the support plane, not a silent clamp; a contact or polytope violation emits an explicit anchor-release event with a reason code.
+
+After the solve, the visible offset is \texttt{PoseCorrection} plus \texttt{DisplayRootResidual} over the canonical body proxy. \texttt{RootDelta} is canonical only, \texttt{PoseRootOffset} is separate, and the total visible offset has per-tick/per-plant caps. No component writes canonical state.
 
 The fixed order is:
 \begin{enumerate}
@@ -613,7 +622,7 @@ The report carries the final pose, phase/contact-plan proposal and confidence, s
 
 The coupling predicts report $N^*$ from the last actual report, state, intent, and applied plan, and serves it to the kernel. After the animation, it compares $N^*$ with the actual report, applies a bounded pose correction before the shape snapshot, applies a bounded display-root residual, and sends a bounded contact/force correction to the next step. The kernel remains the only body writer; the correction cannot add net positive work and the display residual cannot write canonical state. A force step cannot create displacement outside the kernel force.
 
-The display root is the canonical body proxy plus \texttt{DisplayRootResidual}. The residual is display-only, bounded per tick and per plant, accumulated in a ledger, applied after the pose solve, and replayed. It cannot write canonical state, query fields, support, contact, or anchors. The target has exactly one residual stage; the borrowed display grounding and the \texttt{--rm} root-motion path are debug/comparison paths outside target authority, replay, and verification.
+The visible root is the canonical body proxy plus \texttt{PoseCorrection} plus \texttt{DisplayRootResidual}. \texttt{RootDelta} is canonical only and \texttt{PoseRootOffset} is reported separately. The total visible offset has one per-tick/per-plant cap and ledger, is applied after the pose solve, and is replayed. No component writes canonical state, query fields, support, contact, or anchors. The target has exactly one pose-correction and one display-residual stage; the borrowed display grounding and the \texttt{--rm} root-motion path are debug/comparison paths outside target authority, replay, and verification.
 
 \subsection{Per-tick algorithm}
 
@@ -638,9 +647,9 @@ At 60\,Hz one tick is 16.7\,ms. Animation-first pipelines step the body before t
 
 \begin{verbatim}
 tick N: apply committed plan N (committed at end of N-1, or leased)
-        -> predict report N* from N-1/state N-1/applied plan
+        -> predict PredictedReport N* from N-1/state N-1/applied plan
         -> validate plan/phase window, anchor/foothold, contact state,
-           confidence, impulse cap
+           confidence; emit PreContactImpulse request separately
         -> kernel(N*, applied plan N) -> query N -> PCMF
         -> PCMF drafts plan N+1, validates, solves pose N, writes report N
         -> reconcile(predicted N*, actual N)
@@ -649,13 +658,13 @@ tick N: apply committed plan N (committed at end of N-1, or leased)
         -> commit plan N+1 at the tick boundary
 \end{verbatim}
 
-The kernel consumes a predicted current report but a committed plan, not a fresh draft. Animation still runs after the kernel because it needs state $N$; the predictor fills the report gap rather than reversing the pipeline. A support channel is predicted only when the applied plan is valid for the tick, the phase window contains it, the anchor or planned foothold is valid, and confidence passes; predicted normal/tangential impulse is capped. The difference is booked as prediction debt.
+The kernel consumes a strict \texttt{PredictedReport} but a committed plan, not a fresh draft. Animation still runs after the kernel because it needs state $N$; the predictor fills the report gap rather than reversing the pipeline. A support channel is predicted only when the applied plan is valid for the tick, the phase window contains it, the anchor or planned foothold is valid, and confidence passes. \texttt{PredictedReport} contains contact state, anchor/foothold, support plane/frame id, phase/confidence, plan id/epoch, validity, and reason bits; it does not contain pose, travel, slip, force, display, energy, or angular data. A plan-confirmed plant emits a separate \texttt{PreContactImpulse} request, not a predicted force; the kernel applies it under its budget. Applied impulse books prediction debt.
 
-Contact transitions are first-class and use three states. \emph{Confirmed} contact keeps a confirmed anchor and support plane and claims current-tick input only in steady support (same applied plan, unchanged anchor, at least two ticks). \emph{PlanConfirmedSpeculative} contact is a plant already in the committed plan that the kernel has not confirmed; it may use a bounded normal pre-contact ramp with no tangential propulsion, and the planned foothold is a speculative anchor. \emph{UnpredictedTransition} has no predicted force and records a contact hole. A hole record carries rate, impulse, and duration; the zero-age claim is not extended to speculative, leased, or unpredicted channels.
+Contact transitions are first-class and use three states. \emph{Confirmed} contact keeps a confirmed anchor and support plane and claims current-tick input only in steady support (same applied plan, unchanged anchor, at least two ticks). \emph{PlanConfirmedSpeculative} contact is a plant already in the committed plan that the kernel has not confirmed; it emits a bounded \texttt{PreContactImpulse} request with no tangential propulsion, and the planned foothold is a speculative anchor. \emph{UnpredictedTransition} has no predicted force and records a contact hole. A hole record carries rate, impulse, and duration; the zero-age claim is not extended to speculative, leased, or unpredicted channels.
 
 \subsection{Prediction}
 
-The predictor is a pure function of the last actual report, the canonical state, the current intent, and the tick delta. It outputs a predicted report, a per-channel validity mask, and a reason bit set.
+The predictor is a pure function of the last actual report, the canonical state, the current intent, and the tick delta. It outputs \texttt{PredictedReport} (strict subset), a per-channel validity mask, a reason bit set, and a separate \texttt{PreContactImpulse} request.
 
 \begin{table}[htbp]
 \centering
@@ -666,8 +675,8 @@ The predictor is a pure function of the last actual report, the canonical state,
 Contact state & Prediction & Validity \\
 \midrule
 \texttt{Confirmed}: applied plan valid, phase window, anchor confirmed, steady for two ticks & Keep anchor/support plane; add platform velocity; cap impulse & Stable, current tick \\
-\texttt{PlanConfirmedSpeculative}: committed plan has the plant, phase/confidence pass & Bounded normal pre-contact ramp; no tangential propulsion; speculative foothold anchor & Stable with speculative flag; not confirmed-contact age 0 \\
-\texttt{UnpredictedTransition}: transition not in the plan or a validity check fails & No predicted force; last actual contact; record hole rate/impulse/duration & Fallback \\
+\texttt{PlanConfirmedSpeculative}: committed plan has the plant, phase/confidence pass & \texttt{PreContactImpulse} request; no tangential propulsion; speculative foothold anchor & Stable with speculative flag; not confirmed-contact age 0 \\
+\texttt{UnpredictedTransition}: transition not in the plan or a validity check fails & No force request; last actual contact; record hole rate/impulse/duration & Fallback \\
 Swing & Keep swing; anchor not used for propulsion & Stable/uncertain by phase age \\
 Contact count changed, anchor released, committed plan change, or quality flag & No prediction for that channel; last actual report & Fallback \\
 First tick, teleport, rollback, mode switch, or stale report & No prediction for the whole report; use the latch & Fallback \\
@@ -676,9 +685,9 @@ LOD-skipped pose tick with a valid lease & Keep committed plan and confirmed anc
 \end{tabular}
 \end{table}
 
-The anchor is kept, not extrapolated. A planted foot should not move relative to the ground; extrapolating it from body velocity would predict the foot sliding, which is the error the system removes. The support plane may move only when the host reports a moving platform. The contact snapshot can be predicted by probing the predicted body position before the step; only then is its \texttt{SnapshotAge} 0, and a zero-age contact claim requires both \texttt{SnapshotAge = 0} and steady support. The prediction-debt ledger records predicted minus actual impulse and energy; the next correction repays it within the authority and positive-energy budget or clips/flags it. A plan-confirmed ramp that is not confirmed within its window becomes an unpredicted transition and is recorded as a hole.
+The anchor is kept, not extrapolated. A planted foot should not move relative to the ground; extrapolating it from body velocity would predict the foot sliding, which is the error the system removes. The support plane may move only when the host reports a moving platform. The contact snapshot can be predicted by probing the predicted body position before the step; only then is its \texttt{SnapshotAge} 0, and a zero-age contact claim requires both \texttt{SnapshotAge = 0} and steady support. Prediction debt is an impulse (\texttt{D}, \texttt{D\_max}, \texttt{T\_repay}, \texttt{r\_max}); the next correction repays it within the authority and brake budget or clips/flags it. If \texttt{B\_pos=0} and \texttt{D!=0}, the debt is carried/clipped and \texttt{DebtUnrepaid} is set. A pre-contact request that is not confirmed within its window becomes an unpredicted transition and is recorded as a hole.
 
-A contact hole is measured by three quantities: \emph{hole rate}, the fraction of stance-limb-ticks with no applied normal impulse while the applied plan expects support and the state is \texttt{UnpredictedTransition}; \emph{hole impulse}, the missing normal impulse $\lvert J_{\mathrm{plan}}-J_{\mathrm{applied}}\rvert$ per event; and \emph{hole duration}, the number of consecutive ticks in the event. Every hole has a record with limb, start tick, duration, missing impulse, peak planned force, state, and reason. The evaluation reports the rate, maximum impulse, and maximum duration per scenario against thresholds declared before the run; no hole may be silent.
+A contact hole is measured by three quantities: \emph{hole rate}, the fraction of stance-limb-ticks with no applied normal impulse while the applied plan expects support and the state is \texttt{UnpredictedTransition}; \emph{hole impulse}, the missing normal impulse $\lvert \mathrm{ExpectedNormalImpulse}-\mathrm{AppliedNormalImpulse}\rvert$ per event, where expected load is committed with the plan; and \emph{hole duration}, the number of consecutive ticks in the event. Every hole has a record with limb, start tick, duration, missing impulse, peak planned force, state, and reason. The evaluation reports the rate, maximum impulse, and maximum duration per scenario against thresholds declared before the run; no hole may be silent.
 
 A committed plan carries a lease. When LOD skips pose evaluation for a distant character, the kernel still ticks and applies the same plan; the predictor may keep confirmed anchors and label the channel \texttt{PlanLease}. The lease preserves a schedule, does not confirm a new contact, and does not extend the zero-age claim. At the next PCMF evaluation the plan is refreshed or replaced.
 
@@ -688,12 +697,12 @@ The actual report $N$ is compared with the prediction $N^{*}$. The residual is n
 
 \begin{itemize}
   \item \emph{Pose correction.} Move the planted foot to the actual anchor through the existing two-bone IK and pose-offset path, before the shape snapshot and render. Rotate the foot to the actual plane within the foot pitch limit. A phase or committed plan change releases the anchor; it does not snap the foot across a step.
-  \item \emph{Display residual.} Apply the bounded display-root residual after the pose correction and before the snapshot; clamp to the per-tick and per-plant caps and never write it back to canonical state or the anchor.
+  \item \emph{Visible root.} Compose the visible root as the canonical body proxy plus \texttt{PoseCorrection}\allowbreak plus \texttt{DisplayRootResidual}\allowbreak; \texttt{RootDelta} is canonical only and \texttt{PoseRootOffset} is separate. Apply before the snapshot, clamp the total to the per-tick/per-plant caps, and never write any component back to canonical state or the anchor.
   \item \emph{Contact/force correction.} Carry a bounded correction into the next step's contact input, not directly into the body. The correction repays prediction debt and passes the same authority, brake authority, and positive-energy budget as a normal step. A correction that would add positive work beyond the budget is clipped and flagged; a negative-work correction may brake within brake authority. A plan-confirmed speculative ramp that is not confirmed stops, releases its speculative anchor, and is recorded; an unpredicted transition is recorded as a hole, not filled by a predicted impulse.
   \item \emph{Fallback.} A residual above the pose-correction threshold, or a large discontinuity (landing, step edge, wall, teleport), releases anchors and clears the ledger. A visible snap is worse than a small residual.
 \end{itemize}
 
-The ledger gains a versioned extension for prediction flags, applied/proposed plan ids and validity, plan lease, phase/field epoch, anchor error, pose correction, display residual and ledger, contact states and holes, contact/force correction, prediction debt (impulse/energy), and prediction age.
+The ledger gains a versioned extension for prediction flags, applied/proposed plan ids and validity, plan lease, phase/field epoch, anchor error, \texttt{PoseCorrection}/\texttt{PoseRootOffset}, display residual and ledger, contact states and holes, contact/pre-contact correction, impulse debt \texttt{D}/\texttt{J\_repay}, and prediction age.
 
 \subsection{Invariants}
 
@@ -738,7 +747,7 @@ The field is built offline:
   \item Evaluate the field against clips and with leave-one-clip-out; a field that misses its declared quality delta is rejected.
 \end{enumerate}
 
-The field is a versioned binary asset with a header, basis/coefficients, control anchors, metric/temperature, discrete contact patterns, coverage metadata, topology/retarget, \texttt{SkeletonId}, contact-frame definitions, and checksum; malformed or truncated assets are rejected. Contact annotations carry source/provenance, limb and sole-point ids, plane/frame ids, and contact windows; a validation step rejects missing or inconsistent annotations before the field is built. Coverage cells are weighted by the expected-use query distribution, not a uniform grid. The cell error combines normalized pose error, phase error, and sole-point error; the design target is a 5% relative increase over the clip reference with no contact-timing or penetration regression. A cycle covers a direction only if it is authored for that direction or a validated mirror/rotation/retarget map covers it, so a cycle count is not assumed to cover eight directions. Coverage is measured over the query distribution, with a fallback cell and a low-confidence hold outside coverage. Contact patterns are discrete; pose weights do not blend support bits. Terrain and morphology variation come from constraints/parameters and a scaled profile, not a clip per terrain or species. Style still needs a base set; the field must carry the character's identity.
+The field is a versioned binary asset with a header, basis/coefficients, control anchors, metric/temperature, discrete contact patterns, coverage metadata, topology/retarget, \texttt{SkeletonId}, contact-frame definitions, and checksum; malformed or truncated assets are rejected. The authoring plane also carries a \texttt{MorphologyProfile} (mass, CoM offset for CoP geometry, joint/reach/footprint limits, 4 sole points, step/slope/slip/display/regen/debt caps, confidence and pre-contact thresholds), a \texttt{patterns.compatibility}\allowbreak table, \texttt{RetargetMap}, \texttt{Style}, and \texttt{CoverageBlock}; LDF containers carry bounded arrays for gait, style, and force sites. Unknown versions, capacity overflow, and missing provenance are rejected. Contact annotations carry source/provenance, limb and sole-point ids, plane/frame ids, and contact windows; a validation step rejects missing or inconsistent annotations before the field is built. Coverage cells are weighted by the expected-use query distribution, not a uniform grid. The cell error combines normalized pose error, phase error, and sole-point error; the design target is a 5% relative increase over the clip reference with no contact-timing or penetration regression. A cycle covers a direction only if it is authored for that direction or a validated mirror/rotation/retarget map covers it, so a cycle count is not assumed to cover eight directions. Coverage is measured over the query distribution, with a fallback cell and a low-confidence hold outside coverage. Contact patterns are discrete; pose weights do not blend support bits. Terrain and morphology variation come from constraints/parameters and a scaled profile, not a clip per terrain or species. Style still needs a base set; the field must carry the character's identity.
 
 \subsection{Contract and capacity}
 
@@ -837,15 +846,15 @@ C2 & Fixed-point multiply/divide, shift, and integer square root have no undefin
 C3 & Trapezoidal integration matches the analytic solution; zero or invalid step fails closed & \texttt{IntegratorTest}, \texttt{KernelHardening} \\
 C4 & Active positive-work projection satisfies the active budget; brake wins; non-finite input is rejected. Signed negative-work braking and the regen sink are target rules & \texttt{EnergyBudgetTest}, \texttt{NoSpeedGainTest} \\
 C5 & Normal support does not drift from the force quantum & \texttt{SearcherAttack} \\
-C6 & Heterogeneous normals satisfy force/torque balance and the friction cone on the QP path & \texttt{ContactEquilibrium} \\
-C7 & $C\ge4$ uses a deterministic QP independent of input order; the target trigger is $C\ge3$, heterogeneous normals, or a failed analytic residual & \texttt{ContactEquilibrium} \\
+C6 & The current multi-contact path satisfies non-negative normal load and the friction cone on tested cases; the CoP QP is target, not measured & \texttt{ContactEquilibrium} \\
+C7 & The current QP active-set order is deterministic on tested cases; the target trigger is $C_{\mathrm{limb}}\ge3$, normal spread, or CoP outside the polygon & \texttt{ContactEquilibrium} \\
 C8 & Unit conversion separates length powers for torque, angular impulse, and angular speed & \texttt{ContactContract} \\
 C9 & Input merge is permutation-independent at the quantization boundary & \texttt{InputMerge} \\
 C10 & Resetting the working state drops stale residuals & \texttt{KernelHardening} \\
 C11 & Large tick indices do not overflow the time conversion & \texttt{StepSchedule} \\
 C12 & The fixed-point path supports sustained impulse at the same order as the float path & \texttt{Integrator} \\
 C13 & Non-finite decay, tiny animation advance, and LDF padding do not create invalid state & \texttt{ForcedMomentum}, \texttt{FootSlip}, \texttt{Ldf} \\
-C14 & Six-leg stance distributes load, aggregates support, balances gravity, and carries a six-channel gait through the same coupling path & \texttt{Hexapod} \\
+C14 & Static six-leg stance exercises load share, support aggregation, and the six-channel coupling path; dynamic gait is future work & \texttt{Hexapod} \\
 C15 & Without a support contact the kernel produces no propulsion; a swing foot cannot accelerate the body & \texttt{NoSpeedGainTest}, contact-gate probes \\
 \bottomrule
 \end{tabular}
@@ -853,7 +862,7 @@ C15 & Without a support contact the kernel produces no propulsion; a swing foot 
 
 \subsection{Contact equilibrium}
 
-On the reference MSVC build, the static solver reports force and torque residuals below $6\times10^{-7}$ for flat, heterogeneous, slope, and eight-contact cases, and zero cone violation. An infeasible case with $\mu < \tan\theta$ returns \texttt{NotConverged} with the expected flag instead of a fabricated equilibrium. These results validate the static load model; they do not claim a velocity-level complementarity solution.
+The evaluated static solver predates the CoP revision: it reports small force/torque residuals for flat, heterogeneous, slope, and eight-contact cases with zero cone violation. That is evidence for the earlier multi-contact path, not for the target per-loaded-limb CoP QP. The CoP QP, single-support feasibility, and safe infeasibility are specified targets and are not measured in this paper. No velocity-level complementarity solution is claimed.
 
 \subsection{Kernel terrain and contact scenarios}
 
@@ -869,20 +878,20 @@ The verified results are the kernel properties above. The PCMF and the predictor
 \label{sec:limitations}
 
 \begin{enumerate}
-  \item The physical claim is horizontal/contact. Vertical height, facing, and collision slide are accounted kinematic channels, not contact impulses; a future version may promote them to contact constraints. Lift work/yaw momentum/slide accounting is specified, not measured.
+  \item The physical claim is horizontal/contact. The target body is upright, yaw-only, and quasi-static for load: no CoM offset in the dynamics, no inertia tensor, no pitch/roll, no falling/recovery, and no contact torque. Vertical height, facing, collision, and display are accounted channels, not contact impulses. Ballistic flight, jump, fall, and landing impulse are out of scope; the reference gravity/airborne path is debug only. Lift/yaw/slide accounting is specified, not measured.
   \item The target contract that carries phase/plan, support schedule, contact frames, height/facing, per-limb force/impulse, prediction/debt, and display residual is the v2 design. The architecture assumes it; V1 compatibility is a migration concern, not a design constraint.
   \item Phase/contact-pattern, contact-plan lifecycle and lease, field-asset, coverage, and authoring schemas are specified, not measured. Network reconciliation is out of scope; no wire format, client prediction, or rollback is claimed.
   \item The PCMF is a specified architecture, not a measured result. Its representation, construction, and planned validation are described in Sections~\ref{sec:animation} and~\ref{sec:adaptation}; none is reported as evaluated.
   \item PCMF performance and scaling are not evaluated. This paper makes no character-count or animation-CPU claim; performance and scaling are future work.
   \item Kernel fixed-point determinism is bitwise; the closed PCMF loop is replay-deterministic by decision record, not bitwise cross-platform.
   \item No learned-motion baseline is measured. The performance claim is limited to the measured kernel cost; it is not a comparison with a full learned animation system, and the PCMF cost is not measured.
-  \item The current kernel defaults to load share for one or two near-common contacts. The mandatory equilibrium trigger at 3+ contacts, heterogeneous normals, or a failed analytic residual, and the fail-closed non-convergence rule, are target contract changes; the QP path itself is implemented and tested. The static/kinetic cone split is specified, not measured.
-  \item A global velocity-level LCP is not implemented. The complementarity claim is limited to the static load: non-negative normal force, active set, and fixed iteration order.
-  \item Contact torque is not modeled. The torque balance in the equilibrium test is a static wrench balance on the force distribution, not a yaw-dynamics claim. Yaw is an accounted non-contact channel.
+  \item The current kernel defaults to load share for one or two loaded limbs. The per-loaded-limb CoP/support-polygon QP trigger at 3+ loaded limbs, heterogeneous normals, or an analytic CoP outside the polygon, and its safe infeasibility handling, are target contract changes; the QP path itself is implemented and tested. Single support is always feasible. The static/kinetic cone split is specified, not measured.
+  \item A global velocity-level LCP is not implemented. The dynamic normal-incidence term is a heuristic; validation gates it by no energy gain and no penetration. The complementarity claim is limited to the static load: non-negative normal force, active set, and fixed iteration order.
+  \item Contact torque is not modeled. The load QP has no moment equation; it enforces vertical equilibrium and a CoP inside the support polygon. Yaw is an accounted non-contact channel, not a contact-torque result. Self-contact, inter-character contact, and object reaction are out of scope.
   \item The fixed-point contact QP is not implemented. The fixed-point path covers sustained impulse, but cross-platform bitwise identity for contact solving is not claimed.
-  \item The signed braking rule, separate brake authority, regenerative sink/cap, and monotone braking ledger are target rules. The implemented energy path verifies the positive active budget and brake priority; no high-speed or downhill braking measurement is claimed.
-  \item Plan draft/commit, validity/lease, refresh versus change, and predicted contact states are specified, not measured. The plan lease covers LOD-skipped pose ticks; no LOD predictor result is reported.
-  \item Display-root residual, caps, and ledger are specified; the reference display grounding and the \texttt{--rm} root-motion path are debug/comparison paths, not target authority, replay, or verification.
+  \item The signed braking rule, separate brake authority, friction/impact loss split, regen grant/efficiency, and impulse debt are target rules. Only \texttt{BrakeWork} may regenerate; \texttt{RegenWorkIn <= eta * RegenStored} is a separate source. \texttt{D} uses impulse units with \texttt{D\_max}/\texttt{T\_repay}/\texttt{r\_max}; \texttt{B\_pos=0, D!=0} clips/carries with \texttt{DebtUnrepaid}. The implemented energy path verifies the positive active budget and brake priority; no high-speed or downhill braking measurement is claimed.
+  \item Plan draft/commit, validity/lease, refresh versus change, and predicted contact states are specified, not measured. The predicted report is a strict whitelist with no pose, travel, slip, force, display, energy, or angular data. The pre-contact request and the expected-normal-impulse reference are separate fields. The visible root is the canonical proxy plus the pose correction and display residual. The plan lease covers LOD-skipped pose ticks; no LOD predictor result is reported.
+  \item Visible-root composition, \texttt{PoseCorrection} caps, and the display residual ledger are specified; there is no independent solver root offset. The reference display grounding and the \texttt{--rm} root-motion path are debug/comparison paths, not target authority, replay, or verification.
   \item Contract v2 is C++-only at the PCMF boundary, with a stable C ABI subset for kernel step, contact, arbitrate, snapshot, and hash. No C wrapper is claimed.
   \item The kernel trusts the host for geometry, support, surface velocity, and load/CoP evidence within the supported envelope. It validates units, ranges, footprint/reach, surface-speed bound, load-share sum, CoP containment, and probe/snapshot hash identity; it does not reconstruct a physically consistent world from malformed evidence. A rejected evidence set produces no propulsion and a quality flag.
   \item The six-leg result validates the kernel and coupling path for a static stance. It does not validate dynamic multi-leg gait, a rendered non-humanoid character, a non-humanoid PCMF field, or a production retargeting pipeline.
@@ -890,15 +899,35 @@ The verified results are the kernel properties above. The PCMF and the predictor
   \item The reference Motion Matching/foot-lock/grounding backend is borrowed for comparison and demo playability. It is not the target architecture, and its behavior does not define the PCMF data model, query, or performance.
 \end{enumerate}
 
+\subsection{Falsification cases}
+
+\begin{table}[htbp]
+\centering
+\caption{Design falsification cases. These are planned checks, not reported results.}
+\label{tab:falsification}
+\begin{tabular}{@{}p{0.30\linewidth}p{0.58\linewidth}@{}}
+\toprule
+Case & Expected \\
+\midrule
+2x authored foot speed at fixed friction/power & Body-speed response sublinear/saturating; authored fraction and source reported \\
+Injected host surface velocity & No energy gain; friction/impact losses accounted; no fabricated support \\
+Forced CoP QP infeasible & \texttt{EquilibriumInfeasible}; confirmed support held; no propulsion; replan/fallback after bounded ticks \\
+$B_{\mathrm{pos}}=0$ with nonzero debt & No hidden work; debt clipped/carried and \texttt{DebtUnrepaid} \\
+Pattern change & One contact-window producer; no double support from two sources; incompatible tuple falls back \\
+LOD change & Applied plan/lease and snapshot age explicit; no stale force presented as current \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \section{Conclusion}
 
-CBL makes horizontal/contact body state a physical result rather than a by-product of clip selection and capsule parameters. The kernel owns a quantized canonical state and contact/force/impulse; height, facing, collision, and display motion are accounted channels with explicit budgets. Multi-contact load uses a mandatory equilibrium QP when the analytic share is not valid and fails closed otherwise; the positive energy budget does not forbid negative-work braking, which books to a capped regenerative sink. Designers author movement techniques as contact programs, and balance becomes an explicit consequence of authority, load, friction, and power. The per-limb contract extends the same solve to non-humanoid bodies; a static six-leg stance uses the same budget, support, solve, and coupling path; dynamic multi-leg gait is future work.
+CBL makes horizontal/contact body state a physical result rather than a by-product of clip selection and capsule parameters. The kernel owns a quantized canonical state and contact/force/impulse; height, facing, collision, and display motion are accounted channels with explicit budgets. The load model distributes vertical force over loaded limbs with a CoP/support-polygon QP; single support is always feasible, and infeasibility holds support and replans rather than fabricating balance. The positive energy budget does not forbid negative-work braking; friction/impact losses are separate, and only actuator brake work may regenerate. Designers author movement techniques as contact programs, and load distribution and the support polygon become explicit consequences of authority, load, friction, and power. The per-limb contract extends the same solve to non-humanoid bodies; a static six-leg stance uses the same budget, support, solve, and coupling path; dynamic multi-leg gait is future work.
 
 The animation architecture is a physics-coupled motion field. A compact field of phase-parameterized primitives is evaluated by continuous weights inside a discrete contact pattern; a two-slot contact plan selects footholds/support windows. Tick $N$ executes the plan committed at the end of $N-1$; the PCMF drafts $N+1$ after query $N$, and the coupling layer validates and commits it at the boundary. A refresh keeps the plan and epoch; a committed change releases only changed anchors. The kernel supplies a force-limited query; one contact-constrained solve projects the pose onto contact frames/anchors, reach, lowest-support root height, torso/aim, and force response; one FK writes the pose and report. Per-limb force/impulse shapes pose and phase but never displacement. The predictor--corrector classifies contact as confirmed, plan-confirmed speculative, or unpredicted; it caps impulse, books debt, reports hole rate/impulse/duration, and keeps the kernel as the only body writer. Display-root motion is a separate, bounded, replayed residual.
 
 The paper is explicit about what it does not claim. Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, and the animation assets are borrowed to complete the reference demo. The kernel is implemented and verified; the PCMF, phase/contact plan, contract, and predictor--corrector are specified designs. No measured PCMF result is claimed.
 
-Future work is concentrated in the field implementation: phase/pattern, the two-slot contact plan, and the contact-constrained solve; a quality comparison against clips; terrain and force-causality evaluation; the mandatory equilibrium trigger and fail-closed rule; the signed braking and regenerative ledger; authoring, hot reload, and the display-root ledger; the external authority-token handoff; and the dynamic contact layer (velocity-level complementarity, fixed-point contact). The predictor and plan lease require the same evaluation. The target is a small, deterministic, horizontal/contact-physical body layer coupled to a compact, force-aware motion field, not a larger learned model that imitates the result.
+Future work is concentrated in the field implementation: phase/pattern, the two-slot contact plan, and the contact-constrained solve; a quality comparison against clips; terrain and force-causality evaluation; the per-loaded-limb CoP QP and its safe infeasibility handling; the signed braking and regenerative ledger; authoring, hot reload, and the visible-root ledger; the external authority-token handoff; and the dynamic contact layer (velocity-level complementarity, fixed-point contact). The predictor and plan lease require the same evaluation. The target is a small, deterministic, horizontal/contact-physical body layer coupled to a compact, force-aware motion field, not a larger learned model that imitates the result.
 
 \appendix
 

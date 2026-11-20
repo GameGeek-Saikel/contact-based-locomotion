@@ -1,13 +1,19 @@
 # Claim boundary
 
-This page is the claim boundary for the target architecture. The kernel is fully physical for the horizontal/contact channel; vertical height, facing, and collision are **accounted kinematic channels**, not contact impulses. Each channel has an explicit writer, actuator, budget, and failure mode.
+This page is the claim boundary for the target architecture.
+
+## Model boundary
+
+The target body model is **upright, yaw-only, and quasi-static** for load. It has no CoM offset in the dynamics, no inertia tensor, no pitch/roll, no falling or recovery, and no contact torque. "Fully physical" applies only to the horizontal/contact channel: position and horizontal velocity come from contact impulses. Vertical height is an accounted support-height plan; yaw is an accounted controller channel; collision slide is accounted; display motion is a bounded residual.
+
+Balance is a load-distribution and support-polygon result, not a rigid-body dynamics result. The load model distributes vertical force over loaded limbs and keeps the CoP inside the support polygon; it does not solve a free-body moment balance. Ballistic flight, jump, fall, and landing impulse are **out of scope** for the target. The reference demo's gravity/airborne path is a reference/debug path, not a target behavior.
 
 ## Physical channel
 
 | Channel | Writer | Actuator | Accounting | Failure |
 |---|---|---|---|---|
 | Horizontal X/Y body displacement | Kernel | Contact impulses after authority, contact budget, friction cone, positive power budget, brake authority, and collision | Signed energy projection with a capped regenerative sink; `NoSpeedGain` | No support -> no propulsion; budget/slip/brake flags |
-| Support/contact state | Kernel | Contact probes, normal load, friction capacity, equilibrium QP | Contact budget; static/kinetic cone; mandatory QP at 3+ contacts or heterogeneous normals | Missing/ambiguous/non-converged support -> fail closed, no invented contact |
+| Support/contact state | Kernel | Contact probes, per-limb normal load, friction capacity, support-polygon CoP QP | Contact budget; static/kinetic cone; QP on 3+ loaded limbs, materially different normals, or CoP outside the polygon | No feasible load distribution -> `EquilibriumInfeasible`, hold confirmed support, no propulsion, replan; no invented contact |
 | Horizontal velocity | Kernel | Same as above | Impulse/momentum ledger; brake removal | Saturation and slip reported |
 
 The kernel writes horizontal body state. Input produces intent and a traction request; the PCMF produces pose, phase proposal, anchors, and a report. Neither writes horizontal body state.
@@ -16,22 +22,22 @@ The kernel writes horizontal body state. Input produces intent and a traction re
 
 | Channel | Writer | Actuator | Budget/accounting | Failure |
 |---|---|---|---|---|
-| Vertical height | Kernel height plan (host sweep/probe in the reference) | Support-height plan; body proxy placed on the support; normal velocity absorbed | Lift work `W_lift = m g Δh` is booked; no potential-energy change outside the budget | Missing support -> hold/fallback, no free lift; step height capped |
+| Vertical height | Kernel height plan (host sweep/probe in the reference) | Support-height plan; body proxy placed on the support; normal velocity absorbed | Lift work `W_lift = m g Δh` is booked under `LiftActuatorBudget`; no potential-energy change outside the budget | Missing support -> hold/fallback, no ballistic motion; step height capped |
 | Facing / yaw | Kernel yaw controller | Turn authority/constraint; contact torque is not modeled | Angular momentum `ΔL = τ Δt`; turn-rate and traction caps | Saturation, slip, or blocked turn; no silent yaw write |
 | Collision response | Kernel | Collide-and-slide; normal impulse and kinematic tangential slide | Normal impulse/energy; slide is an accounted kinematic projection | Tunneling/penetration fallback; blocked state |
-| Display root | Display stage | Bounded `DisplayRootResidual` on top of the canonical body proxy | Per-tick and per-plant caps; cumulative ledger | Clamp and flag; canonical state never moves |
+| Display root | Pose/display stage | `PoseCorrection` + `DisplayRootResidual` on top of the canonical body proxy | One visible-offset cap per tick and per plant; cumulative ledger | Clamp and flag; canonical state never moves |
 
-These channels are **not** claimed as contact-impulse physics. They are accounted: the design names the writer, the energy/momentum budget, and the fallback. A future version may promote height/facing to contact constraints with impulses; until then the claim stays horizontal/contact-physical. Contact torque is not part of the model: the equilibrium QP's moment equation is a static wrench balance, not a yaw-dynamics claim.
+These channels are **not** claimed as contact-impulse physics. They are accounted: the design names the writer, the energy/momentum budget, and the fallback. Contact torque is not part of the model; the QP has no moment equation. The load model is quasi-static vertical equilibrium plus a CoP support-polygon constraint, not a rigid-body balance solve. A future version may add pitch/roll/falling or contact torque; until then the claim stays horizontal/contact-physical.
 
 ### Display root
 
-The canonical body proxy is the kernel position plus accounted height/facing. The display root is `canonical body proxy + DisplayRootResidual`. The residual is produced by one display stage, is bounded per tick and per plant, and is accumulated in a ledger. It cannot write canonical position, velocity, facing, height, query fields, support, contact, or anchors. Replay stores the residual and its ledger.
+The canonical body proxy is the kernel position plus accounted height/facing. The visible root is `canonical_body_proxy + PoseCorrection + DisplayRootResidual`; `RootDelta` is canonical only and `PoseRootOffset` is reported separately. There is no independent solver `delta_r`. The total visible offset is bounded per tick and per plant and accumulated in one ledger. No component can write canonical position, velocity, facing, height, query fields, support, contact, or anchors. Replay stores all components and their ledger.
 
 The borrowed display grounding and the `--rm` root-motion path are debug/comparison paths. They are outside target authority, replay, and acceptance, and acceptance runs with both disabled.
 
 ### Energy ledger
 
-The energy ledger separates `ActuatorWorkIn` (nonnegative positive work), `GravityWork`, `ContactWork`, `BrakeWork` (non-positive), `RegenStored`, `Dissipated`, `LiftWork`, `LiftActuatorBudget`, and `CollisionLoss`/`SlideDissipation`. `B_pos` bounds positive work only; braking is bounded by brake authority and the stopping impulse, not by `B_pos`. The regenerative sink is capped per tick and per plant; excess is dissipated. A brake-only tick cannot increase body energy. The `AngularMomentumLedger` records `YawImpulseIn`, `ReactionImpulse`, `ContactTorqueImpulse` (zero in v2), `YawMomentum`, and `YawCap`; the reaction is accounted, not a contact torque. See [Numeric model](../Reference/NumericModel.md).
+The energy ledger separates `ActuatorWorkIn` (nonnegative positive work), `GravityWork`, `ContactWork`, `BrakeWork` (non-positive actuator work), `FrictionDissipation`, `ContactImpactLoss`, `RegenStored`, `RegenWorkIn`, `RegenGrant`, `Dissipated`, `LiftWork`, and `LiftActuatorBudget`. Only `BrakeWork` may feed `RegenStored`; friction and impact never regenerate. A `RegenGrant` releases at most `eta * RegenStored` into `RegenWorkIn`, which is not automatically added to `ActuatorWorkIn` or `B_pos`. `B_pos` bounds positive work only; braking is bounded by brake authority and the stopping impulse, not by `B_pos`. A brake-only tick cannot increase body energy. Prediction debt is an impulse with `D_max`, `T_repay`, and `r_max`; `B_pos = 0, D != 0` clips/flags rather than repaying with hidden work. The `AngularMomentumLedger` records `YawImpulseIn`, `ReactionImpulse`, `ContactTorqueImpulse` (zero in v2), `YawMomentum`, and `YawCap`; the reaction is accounted, not a contact torque. See [Numeric model](../Reference/NumericModel.md).
 
 ## Stance boundary
 
@@ -42,16 +48,21 @@ v_{\text{body}} = -v_{\text{foot,model}}, \qquad
 J = m(v_{\text{body}} - v_{\text{current}}).
 \]
 
-Dual support blends the reverse foot velocities with load weights. The host writes the reverse foot-to-body velocity into the contact snapshot as surface velocity. The kernel turns the prescribed boundary into contact impulses; the source of the target is the contact program, terrain, balance, or playback. This is intentionally causal: the animation cannot write canonical state, but it influences the state through this boundary and the accounted impulses.
+Dual support blends the reverse foot velocities with load weights. The host writes the reverse foot-to-body velocity into the contact snapshot as surface velocity. The kernel turns the prescribed boundary into contact impulses.
+
+`v_foot_model` is not an arbitrary input. The kernel clips it to a feasible interval `[v_min, v_max]` derived from actuator force/torque, traction `mu N`, the positive power budget `B_pos`, and brake authority `J_brake_max`. Playback, the contact program, balance, or the planner proposes the target; the kernel alone clips it. The query/report carry `FootVelocitySource` (`Playback`, `ContactProgram`, `Balance`, `Planner`) and an `AuthorityTag` so the authored fraction is observable. This is intentionally causal: animation cannot write canonical state, and it does not write force; it influences state through phase, foot velocity, the station boundary, and accounted impulses.
+
+Falsification: at fixed `mu` and `P_act`, scale the authored foot speed by 2x. The body-speed response must be sublinear/saturating, and the report must show the authored fraction and the clipping source. A response that scales linearly means the station authority is bypassed.
 
 ### Velocity source
 
 | Source | What it provides | Where it enters | What it must not do |
 |---|---|---|---|
-| Contact program | Support policy, force/impulse envelope, gait | Kernel authority/contact plan | Write body state |
+| Contact program | Support policy, force/impulse envelope, gait (`FootVelocitySource=ContactProgram`) | Kernel authority/contact plan | Write body state |
 | Terrain | Support planes, slope, step height, surface velocity | Contact probes/support plan | Invent support |
-| Balance | Support polygon/CoP, load target | Kernel contact budget/PCMF pose | Add horizontal momentum |
-| Playback/animation | Foot motion, phase proposal, stride timing | Stance boundary, phase proposal | Bypass the contact budget |
+| Planner | Foothold/support schedule (`FootVelocitySource=Planner`) | Contact plan/station proposal | Bypass the feasible interval |
+| Balance | Support polygon/CoP, load target (`FootVelocitySource=Balance`) | Kernel contact budget/PCMF pose | Add horizontal momentum |
+| Playback/animation | Foot motion, phase proposal, stride timing (`FootVelocitySource=Playback`) | Feasible-interval proposal, phase proposal | Bypass the contact budget or write force |
 
 The null-backend test is the causal check: with a null pose backend, the kernel must not gain speed without a valid contact and the PCMF must not write body state. The prescribed-velocity boundary is documented so the result is not mistaken for a free rigid-body simulation.
 
@@ -77,11 +88,13 @@ The host is trusted for geometry, support, surface velocity, and load/CoP eviden
 | Horizontal/contact displacement is contact-impulse physical | Target; kernel core implemented |
 | Vertical height, facing, collision are accounted kinematic channels | Target design; reference path provides the accounting |
 | Contact torque does not drive yaw; yaw is accounted | Target claim; consistent with the current kernel |
-| Multi-contact load uses the equilibrium QP and fails closed | QP implemented/tested; mandatory trigger is a v2 target |
+| Multi-contact load uses a per-loaded-limb CoP/support-polygon QP; single support is always feasible | Target design; QP implemented for multi-contact cases |
 | Positive work is budgeted; braking removes energy under separate authority | Target rule; implemented energy path predates the braking change |
 | Animation cannot write canonical body state | Target contract invariant |
 | Display root cannot write canonical body state | Target contract invariant |
-| Animation influences through the stance boundary and accounted impulses | Target design |
+| Animation influences through phase and a clipped station-foot interval, not through force or body state | Target design |
+| Upright, yaw-only, quasi-static load model; no CoM/inertia/pitch/roll/falling | Target claim boundary |
+| Ballistic flight, jump, fall, and landing impulse | Out of scope; reference gravity path is debug only |
 | Current-tick contact input is limited to steady support and plan-confirmed speculative contact; other transitions record holes | Target design; steady support is the only zero-age claim |
 | Full-system bitwise determinism | Not claimed; the kernel fixed-point path is bitwise |
 | PCMF data/performance/terrain gates | Design gates, not measured |
