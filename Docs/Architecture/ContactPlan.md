@@ -31,6 +31,9 @@ The contact plan is the missing future schedule between the kernel trajectory an
 | `SupportSchedule[H]` | Per tick: support mask, double-support/flight state |
 | `FootholdCandidates[L][K]` | Candidate points, normals, score, validity |
 | `ContactFrame[P]` | Per sole point: frame id, plane id, sole-point index, point, normal, gradient |
+| `ExpectedNormalImpulse[L][H]` | Per planned stance limb/tick, from gravity/duty/load share; used for hole impulse |
+| `ExpectedLoadShare[L][H]` | Per planned stance limb/tick, sums to 1 per tick |
+| `PreContactImpulse[L]` | Bounded pre-contact request for a plan-confirmed plant; consumed by the kernel |
 | `PlanFlags` | Saturated, no-candidate, low-confidence, refresh, fallback |
 
 The plan is a **proposal** until it is committed. The kernel confirms contact from geometry/load; the plan cannot invent support. A plan failure falls back to the last valid committed plan or to the current kernel contact, with reduced confidence.
@@ -134,7 +137,7 @@ Flat/slope: project onto the support plane with a small candidate window. Stairs
 - Every stance tick in a validated plan has a support point/contact frame; no stance without a plan/confirmation.
 - Stair/rough tests show chosen footholds (not only a projected plane) and bounded slip/penetration.
 - A plan failure falls back without a teleport or a fabricated contact.
-- Contact holes are recorded with rate, impulse, and duration; a plan-confirmed ramp is not counted as an absolute hole.
+- Contact holes are recorded with rate, impulse (`|ExpectedNormalImpulse - AppliedNormalImpulse|`), and duration; a plan-confirmed pre-contact request is not a predicted force and is not counted as an absolute hole.
 - Same query/plan inputs/decision record produce the same plan.
 - Lease expiry: a plan at `PlanValidTo` without a replan falls back; `LeaseExtended` increments both validity and lease; extension beyond `MaxLeaseTicks` is rejected.
 

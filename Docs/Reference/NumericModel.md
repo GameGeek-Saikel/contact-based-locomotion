@@ -124,38 +124,55 @@ Clamp `alpha` to `[0, 1]`. For `B_pos = 0` this scales an over-strong brake to n
 
 Projection order is brake, then turn, then accelerate. Braking spends no positive budget; the remaining `B_pos` bounds the turn and acceleration components. A brake never adds positive work beyond `B_pos`.
 
-## Regenerative sink
+## Dissipation and regeneration
 
-Removed energy has two sinks:
+Dissipative losses and actuator braking are separate:
+
+- `FrictionDissipation` and `ContactImpactLoss` are always dissipative. Friction sliding and contact impact never feed regeneration.
+- `BrakeWork` is negative mechanical work by the brake actuator. Only `BrakeWork` may feed `RegenStored`.
 
 ```text
-E_removed = max(0, -delta_E)
-E_regen   = min(E_removed, E_regen_cap)
-E_diss    = E_removed - E_regen
+E_brake   = max(0, -BrakeWork)
+E_regen   = min(E_brake, E_regen_cap)
+E_diss    = E_brake - E_regen + FrictionDissipation + ContactImpactLoss
 ```
 
-`E_regen_cap` is the smaller of the per-tick cap and the remaining per-plant cap declared by the morphology profile. The regenerative sink is accounting only: recovered energy is not returned to the body in the same tick and requires an explicit actuator grant to re-enter. If the cap clips, the ledger sets `RegenClipped`; the remaining `E_diss` is dissipated, so braking is not weakened by the cap.
+`E_regen_cap` is the smaller of the per-tick cap and the remaining per-plant cap from the morphology profile. `RegenStored` is accounting only; it is not automatically returned to the body. A `RegenGrant` may release `E_out <= eta * E_regen` with efficiency `eta <= 1` into a separate `RegenWorkIn` source. It does **not** enter `ActuatorWorkIn` and does not increase `B_pos` unless a grant explicitly converts it; it never funds braking. `RegenClipped` is set when the cap clips.
 
 ## Energy ledger
 
 | Field | Sign and meaning |
 |---|---|
-| `ActuatorWorkIn` | `>= 0`; positive work admitted under `B_pos` |
+| `ActuatorWorkIn` | `>= 0`; positive work admitted under `B_pos`, excluding regen |
 | `GravityWork` | Signed work from gravity/medium feed-forward |
 | `ContactWork` | Signed work from contact/friction impulses |
-| `BrakeWork` | `<= 0`; mechanical work removed by negative-work impulses |
-| `RegenStored` | `>= 0`; `-BrakeWork` part retained under `E_regen_cap` |
-| `Dissipated` | `>= 0`; removed energy not retained |
+| `BrakeWork` | `<= 0`; actuator brake work only |
+| `FrictionDissipation` | `>= 0`; friction/slide loss, never regenerated |
+| `ContactImpactLoss` | `>= 0`; contact-impact loss, never regenerated |
+| `RegenStored` | `>= 0`; `BrakeWork` part retained under `E_regen_cap` |
+| `RegenWorkIn` | `>= 0`; granted regen released under `E_out <= eta E_regen` |
+| `RegenGrant` | Authorization/efficiency record for a regen release; not an energy source by itself |
+| `Dissipated` | `>= 0`; brake loss not regenerated plus friction/impact loss |
 | `LiftWork` | `>= 0`; booked `m g delta_h` from the height plan |
-| `LiftActuatorBudget` | `>= 0`; per-tick and cumulative budget for lift work |
-| `SlideDissipation` | `>= 0`; collision/slide loss, included in `CollisionLoss` |
-| `CollisionLoss` | `>= 0`; normal/slide dissipation |
-| `PredictionDebtEnergy` | Signed; predicted minus actual energy, bounded |
-| `Flags` | `RegenClipped`, `BudgetClipped`, `InvalidInput`, `BrakeAuthorityLimited` |
+| `LiftActuatorBudget` | `>= 0`; per-tick and cumulative lift budget |
+| `PredictionDebtImpulse` | Signed impulse debt, `kg*m/s`, bounded |
+| `Flags` | `RegenClipped`, `BudgetClipped`, `InvalidInput`, `BrakeAuthorityLimited`, `DebtUnrepaid` |
 
-Closure is checked within one quantum. Braking does not make `E_body` increase, and kinetic energy never goes negative.
+Closure is checked within one quantum. Braking does not make `E_body` increase, and kinetic energy never goes negative. `RegenWorkIn` is a separate source and is never counted as friction recovery.
 
-## Braking cases
+## Prediction debt
+
+Prediction debt is an impulse:
+
+```text
+D_{k+1} = clamp(D_k + J_pred - J_actual, -D_max, D_max)    [kg*m/s]
+J_repay  = min(|D_k| / T_repay, J_repay_cap)               [kg*m/s per tick]
+J_repay_cap = r_max * J_brake_max
+```
+
+`T_repay` defaults to 4 ticks; `D_max` is an impulse cap; `r_max` is dimensionless with default 0.25, so `J_repay_cap` is an impulse per tick derived from brake authority. At the cap, anti-windup reduces the predicted impulse cap, freezes phase warp, and sets `DebtSaturated`. If `B_pos = 0` and `D != 0`, the correction cannot add positive work: it is clipped/carried and flagged `DebtUnrepaid`; the debt is never repaid by hidden energy. A `B_pos=0, D!=0` test is required.
+
+## Braking cases## Braking cases
 
 - **High-speed quick-stop.** At high speed, `B_pos` is much smaller than the kinetic energy. A full-stop impulse has `L < 0` and `delta_E < 0`, so it passes the positive budget; it is limited only by `J_brake_max` and the stopping impulse. Multiple ticks are allowed when `J_brake_max` is smaller than the momentum.
 - **Downhill braking.** Gravity adds positive work along the slope. The brake must remove at least that gain to hold speed. `GravityWork` and `BrakeWork` are separate ledger entries; a brake impulse that removes more than the current kinetic energy is clamped to the stopping impulse, and the residual brake authority is reported.
@@ -172,57 +189,54 @@ The angular ledger is separate from the energy ledger. Yaw is an accounted non-c
 | `ContactTorqueImpulse` | Fixed zero in v2; kept explicit so a future model cannot add it silently |
 | `YawMomentum` | Per-tick value and cumulative sum |
 | `YawCap` | Per-tick and cumulative authority cap |
-| `LiftActuatorBudget` | Per-tick and cumulative lift budget |
-| `LiftWork` | Booked `m g delta_h`; cannot exceed the lift budget |
-| `SlideDissipation` | Non-negative collision/slide loss, also counted in `CollisionLoss` |
 
-The closure is `delta_YawMomentum = YawImpulseIn + ReactionImpulse + ContactTorqueImpulse`, checked within one quantum. The reaction term is deliberately not claimed as a physical contact torque: the kernel yaw controller writes yaw under turn authority, and the ledger records where the reaction is accounted. The lift plan draws from `LiftActuatorBudget`; a missing or insufficient budget holds height instead of inventing lift. Slide dissipation is accumulated from the collision/slide path and is never negative. Acceptance checks yaw closure, cap compliance, lift-budget compliance, and monotone slide dissipation.
+The closure is `delta_YawMomentum = YawImpulseIn + ReactionImpulse + ContactTorqueImpulse`, checked within one quantum. The reaction term is deliberately not claimed as a physical contact torque: the kernel yaw controller writes yaw under turn authority, and the ledger records where the reaction is accounted. The lift plan draws from `LiftActuatorBudget`; a missing or insufficient budget holds height instead of inventing lift. Friction/impact dissipation is accumulated in the energy ledger and is never negative. Acceptance checks yaw closure, cap compliance, lift-budget compliance, and monotone dissipation.
 
 ## Contact load
 
-The contact budget selects the load model:
+The load model is quasi-static and vertical. The body is upright and yaw-only; there is no CoM offset in the dynamics, no inertia tensor, no pitch/roll, and no free-body moment balance. `ContactCount` is the number of loaded sole points; `C_limb` is the number of loaded limbs. They are separate.
+
+The QP variables are per loaded limb: `N_l` (normal) and `t_l` (tangential). Sole points supply `p_l`, contact frames, support polygons, and slip geometry; they are not independent QP variables.
 
 | Condition | Model |
 |---|---|
-| `C <= 2` and normal spread at most `NormalDeviationTol` | Analytic load share, accepted only if the force/torque residual passes |
-| `C >= 3`, normal spread above `NormalDeviationTol`, or analytic residual above `EquilibriumResidualTol` | Equilibrium QP; mandatory |
-| QP not converged or infeasible | Fail closed: unresolved contacts provide no propulsion; confirmed support is held |
+| `C_limb <= 2`, normal spread at most `NormalDeviationTol`, analytic CoP inside the polygon | Analytic load share |
+| `C_limb >= 3`, normal spread above `NormalDeviationTol`, or analytic CoP outside the polygon | CoP/support-polygon QP; mandatory |
+| QP infeasible or not converged within the cap | `EquilibriumInfeasible`; hold confirmed support, no propulsion, replan/fallback after `K_infeasible` ticks |
 
-The analytic candidate at contact `k` is:
-
-```text
-N_k = m * g * cos(theta_k) * s_k
-cos(theta_k) = normalize(n_k) . normalize(up)
-sum(s_k) = 1
-```
-
-`s_k` is the load share; the equal-share candidate is `1/C`. The candidate is accepted only if:
+The analytic candidate is
 
 ```text
-r_F = || sum_k (N_k n_k + t_k) - m g e_z || / (m g) <= EquilibriumResidualTol
-r_T = || sum_k r_k x (N_k n_k + t_k) || / (m g L_ref) <= EquilibriumResidualTol
+N_l = m g cos(theta_l) / C_limb
+f_l = N_l n_l + t_l
+p_CoP = sum_l (f_l^z / (m g)) p_l
 ```
 
-`EquilibriumResidualTol` defaults to `1e-3`; `L_ref` is the support-polygon radius or body height from the morphology profile. `NormalDeviationTol` defaults to 10 degrees between any pair of contact normals. A profile may tighten them, not loosen them.
-
-The equilibrium QP is:
+For `C_limb = 1`, `N = m g cos(theta)` and the slope tangential is chosen within the cone; single support is always feasible and does not fail closed. The analytic CoP is accepted only if
 
 ```text
-minimize    sum_k [ w_n (N_k - N_k^0)^2 + w_t ||t_k||^2 ]
-subject to  sum_k (N_k n_k + t_k) = m g e_z
-            sum_k r_k x (N_k n_k + t_k) = 0
-            N_k >= 0
-            ||t_k|| <= mu_s,k N_k        (sticking)
-            t_k = -mu_k N_k s_hat_k      (sliding)
+dist(p_CoP, P) / r_in <= CoPResidualTol
 ```
 
-Sticking contacts use the static cone with `mu_s`; sliding contacts use the kinetic cone with `mu_k <= mu_s` and slip direction `s_hat_k`. A contact enters sliding when the required tangential impulse exceeds `mu_s N_k`, and returns to sticking only when slip reaches zero and the required impulse is inside the static cone. The hysteresis prevents stick/slip chatter. The solver does not fall back to the analytic share when the QP fails; it reports `EquilibriumNotConverged`, keeps confirmed support, and produces no propulsion from unresolved contacts.
+`P` is the convex hull of the loaded sole points projected on the support plane, `r_in` is its inradius, and `CoPResidualTol` defaults to 0.05 (5% of the inradius) with a 2 mm floor. This is a distance relative to the polygon, not a torque arm.
 
-The QP moment equation is a static wrench balance, not a contact-torque or angular-momentum equation. Contact torque is not modeled; yaw is an accounted non-contact channel with its own controller and `delta_L = tau dt` ledger. See [Kernel](../Architecture/Kernel.md) and [Claim boundary](../Architecture/ClaimBoundary.md).
+The QP is
 
-For a single homogeneous slope, the capacity is `sum(mu_k * N_k)`, and the stand-or-slide condition is `tan(theta) <= mu`. The static normal impulse for a step is `N_k * dt`. The passive contact channel uses `J_d = min(J_hold + m * max(0, -v_d), cap_d)`, where `J_hold = N_k * dt` for the normal and `J_hold = 0` for the tangent.
+```text
+minimize    sum_l [ w_n (N_l - N_l^0)^2 + w_t ||t_l||^2 ]
+subject to  sum_l (N_l n_l + t_l)_z = m g
+            p_CoP = sum_l ((N_l n_l + t_l)_z / m g) p_l
+            p_CoP in P
+            N_l >= 0
+            ||t_l|| <= mu_s,l N_l        (sticking)
+            t_l = -mu_l N_l s_hat_l      (sliding)
+```
 
-## Units and dimensions
+`N_l^0` is the analytic/warm start. The CoP constraint is linear because `p_l` is fixed and total vertical force is `m g`. There is no moment constraint and no `L_ref` torque residual. Load shares are `s_l = f_l^z / (m g)`, sum to 1, and are contract fields. Only loaded limbs enter the active set, ordered by `ContactPointId` ascending and then `LimbId`; unloaded sole points are excluded.
+
+A feasible distribution exists for a supported upright body with non-negative normal loads and a CoP in the support polygon. Infeasibility or non-convergence sets `EquilibriumInfeasible`, keeps confirmed support, produces no propulsion from unresolved contacts, and requests replan/fallback after `K_infeasible` ticks; it does not stall the whole character by default. Contact torque is not modeled.
+
+## Units and dimensions## Units and dimensions
 
 `HostConvention` converts each quantity by its dimension. A single length scale cannot be applied to a general vector.
 

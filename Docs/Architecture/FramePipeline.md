@@ -13,16 +13,16 @@ render frame
       4. Contact program-> support policy, force/impulse plan
       5. Plan apply     -> AppliedPlanId: committed plan with
                            PlanValidFrom <= N < PlanValidTo
-      6. Predict        -> report N* from N-1/state N-1/applied plan
+      6. Predict        -> PredictedReport N* from N-1/state N-1/applied plan
                            validate: plan/phase window, anchor, confidence,
-                           contact state, impulse cap
+                           contact state; PreContactImpulse is separate
       7. Kernel.Step    -> state N using the applied plan: horizontal/contact
                            state, accounted height/facing
       8. Query v2       -> state N, reachable trajectory, force/contact,
                            supports, contact frames, environment, phase/plan, aim
       9. PCMF           -> pattern select -> field weights -> base pose
                            -> contact solve -> pose N
-                           on ReplanTick: draft plan N+1 -> validate
+                           on ReplanTick: draft plan N+1 with expected load -> validate
      10. Report v2      -> phase proposal, draft plan (replan) or none (lease),
                            anchors, travel, slip, quality
      11. Coupling       -> correct N* against N; on ReplanTick validate the draft
@@ -81,7 +81,7 @@ A plan refresh keeps `PlanId` and `PhaseEpoch` and does not release anchors. A c
 A host that renders faster than the tick rate must:
 
 - interpolate position, facing, and skeleton pose between final pose N-1 and N;
-- interpolate the display root as canonical body proxy plus `DisplayRootResidual`; never fold the residual into canonical state;
+- interpolate the visible root as canonical body proxy plus `PoseCorrection` plus `DisplayRootResidual`; never fold either offset into canonical state;
 - smooth the camera on render frames;
 - fire animation events on ticks;
 - read gameplay state from the tick snapshot.
@@ -93,16 +93,17 @@ The reference demo may render the latest tick pose for deterministic replay; tha
 The canonical body proxy is the kernel position plus the accounted height/facing. It is the only body location used by queries, contact, gameplay, and acceptance. The display root is a render-only transform:
 
 ```text
-display_root = canonical_body_proxy + DisplayRootResidual
+visible_root = canonical_body_proxy + PoseCorrection + DisplayRootResidual
+RootDelta is canonical only; PoseRootOffset is reported separately.
 ```
 
-`DisplayRootResidual` is a bounded translation (and optional yaw) produced by the display stage. It cannot write canonical state, query fields, support, contact, anchors, or phase. The cumulative ledger records the residual per tick and per plant; the per-tick and per-plant caps come from the morphology profile. A residual that would exceed a cap is clamped and flagged, never converted into canonical displacement.
+`PoseCorrection` is the bounded pose offset including `PoseRootOffset`; `DisplayRootResidual` is the display-only residual. Together they form the visible offset, with one per-tick/per-plant cap from the morphology profile. They cannot write canonical state, query fields, support, contact, anchors, or phase. A cap exceed clamps and flags; neither component is converted into canonical displacement.
 
 The reference display grounding and `--rm` root-motion path are debug/comparison paths. They are outside target authority, replay, and acceptance; acceptance runs with both disabled. The target display stage is the single residual writer.
 
 ## Replay
 
-Kernel replay frames store the tick, input, state hash, host probe/snapshot hash, and snapshot age. PCMF replay restores the field phase/weights, skeleton id, field epoch, geometry hash, pose history, transitions, tick kind (`Replan`/`Lease`), applied and proposed plan ids with plan validity, lease extension, anchors, force-response state, contact holes, energy and angular ledgers, display-root residual and ledger, job schedule/LOD, floating-point mode, and the correction ledger. A replay of the same input/field/evidence bundle must produce the same pose, report, and display root.
+Kernel replay frames store the tick, input, state hash, host probe/snapshot hash, and snapshot age. PCMF replay restores the field phase/weights, skeleton id, field epoch, geometry hash, pose history, transitions, tick kind (`Replan`/`Lease`), applied and proposed plan ids with plan validity, lease extension, expected load, `PreContactImpulse` requests, anchors, force-response state, contact holes, energy and angular ledgers, `PoseCorrection`/`PoseRootOffset`, display-root residual and ledger, job schedule/LOD, floating-point mode, and the correction ledger. A replay of the same input/field/evidence bundle must produce the same pose, report, and display root.
 
 ## Reference demo
 

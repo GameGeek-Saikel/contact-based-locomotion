@@ -1,6 +1,6 @@
 # System overview
 
-CBL has three logically separate layers. The kernel owns horizontal/contact body state and the accounted height/facing/collision channels. The physics-coupled motion field (PCMF) owns pose, phase proposal, contact plan, anchors, and the report. The coupling layer owns the typed contract, tick order, prediction, correction, and ledger.
+CBL has three logically separate layers. Ballistic flight, jump, fall, and landing impulse are out of scope. The target body is upright, yaw-only, and quasi-static for load: no CoM offset in dynamics, no inertia tensor, no pitch/roll, no falling/recovery, and no contact torque. The kernel owns horizontal/contact body state and the accounted height/facing/collision/display channels. The physics-coupled motion field (PCMF) owns pose, phase proposal, contact plan, anchors, and the report. The coupling layer owns the typed contract, tick order, prediction, correction, and ledger.
 
 The kernel is the project's contribution and the only body-state writer. The PCMF is the target animation architecture; a host may replace it behind the contract. The coupling layer makes the replacement testable and is never a second body writer. Status is defined once in [Status](Status.md).
 
@@ -17,16 +17,16 @@ The contract types are installed with the kernel because they are part of the st
 | Quantity | Writer | Accounting | Notes |
 |---|---|---|---|
 | Horizontal position/velocity | Kernel | Contact impulse; energy projection | Physical channel |
-| Contact/support/force/impulse | Kernel | Contact budget | Physical channel |
-| Vertical height | Kernel height plan | Lift work `mg Δh` | Accounted, not contact impulse |
+| Contact/support/force/impulse | Kernel | Per-loaded-limb CoP/support-polygon load; contact budget | Physical channel |
+| Vertical height | Kernel height plan | Lift work `mg Δh`; no ballistic flight/jump/fall/landing | Accounted, not contact impulse |
 | Facing/yaw | Kernel yaw controller | `ΔL = τ Δt`; turn cap | Accounted, not contact torque |
 | Collision slide | Kernel | Normal impulse + kinematic slide | Accounted |
 | Skeleton pose | PCMF | Bounded pose correction | Never body state |
 | Phase proposal, contact plan, anchors | PCMF | Plan/phase epoch | Proposal; kernel contact authoritative |
 | Plan slots | PCMF + coupling | Draft/commit, validity, lease | Only a committed plan is executable |
-| Display root | Display stage | Bounded residual and ledger | Visible only; never canonical |
+| Visible root | Pose/display stage | `PoseCorrection` + `DisplayRootResidual`; caps/ledger | Visible only; never canonical |
 | Root delta / travel report | PCMF | Actual evaluated travel | Report, not body write |
-| Trajectory/force envelope | Kernel | Solver-authored query | Not input-derived |
+| Trajectory/force envelope | Kernel | Solver-authored query; station interval clipped to authority | Not input-derived |
 | Prediction/correction | Coupling | Debt ledger; bounded | Not a body writer |
 | Tick time | Scheduler | Fixed tick | All layers |
 
@@ -43,8 +43,9 @@ tick N
   authority -> contact program + support policy
   apply committed plan for N (committed at the end of N-1, or leased)
   TickKind = ReplanTick | LeaseTick
-  Predict report N* from report N-1, state N-1, applied plan
-  validate N*: phase window, anchor/foothold, contact state, confidence, impulse cap
+  Predict PredictedReport N* from report N-1, state N-1, applied plan
+  validate N*: phase window, anchor/foothold, contact state, confidence;
+  PreContactImpulse is a separate request
   Kernel.Step(state N-1, applied plan N, predicted contact N*) -> state N
   MotionQueryV2 = { state N, reachable trajectory, contact/force,
                     supports, contact frames, environment, applied/proposed plan,
@@ -52,7 +53,7 @@ tick N
   PCMF: select contact pattern -> field weights -> base pose
         -> contact solve -> pose N
         on ReplanTick: draft plan N+1 -> validate
-  MotionReportV2 N = pose, phase proposal, draft plan, anchors, travel, slip,
+  MotionReportV2 N = pose, phase proposal, draft/lease, anchors, travel, slip, visible root,
                      display residual
   Correct(predicted N*, actual N):
     pose correction before snapshot; contact/force correction next tick;

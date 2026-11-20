@@ -42,12 +42,29 @@ The rate is a diagnostic. It must not cut force, release an anchor, or fail an a
 - Reset only on support loss (a new plant starts a new anchor) or a teleport above the discontinuity threshold. A toe/heel roll is a reseat, not a reset: the contact-point displacement across the roll is carried into the plant accumulation, then the anchor is re-seated. Count resets and reseats separately; do not count a roll as slip.
 - A moving support plane updates the anchor by the surface velocity; a fixed plane keeps the anchor fixed.
 
+### Release reason and anchor handling
+
+| Release reason | Anchor handling |
+|---|---|
+| `ContactLost` | Reset: new plant starts a new anchor |
+| `Teleport` | Reset: discontinuity; teleport is not slip |
+| `PlanChanged` | Carry accumulated slip, then reseat |
+| `ReachLimit` | Carry accumulated slip, then reseat |
+| `SupportPolytope` | Carry accumulated slip, then reseat |
+| `SlipLimit` | Carry accumulated slip, then reseat |
+| `SolveFailed` | Carry accumulated slip, then reseat |
+| `PlanExpired` | Carry accumulated slip, then reseat |
+| `PhaseConflict` | Carry accumulated slip, then reseat |
+| `RollReseat` | Carry the contact-point displacement across the roll, then reseat; never reset |
+
+Only `ContactLost` and `Teleport` reset a plant. The post-grace peak is the gate; the all-tick peak is diagnostic.
+
 ### Per-limb and body statistics
 
-- Per limb: current absolute slip, per-plant peak, plant ticks, grace ticks elapsed, derate factor, reset/reseat counts.
+- Per limb: current absolute slip, `PerPlantPeakAll`, `PerPlantPeakPostGrace`, plant ticks, grace ticks elapsed, derate factor, reset/reseat counts.
 - Body: maximum and mean absolute slip across measured limbs, sample count, maximum plant peak.
 
-**Gate and derate.** The gate value is the per-plant peak; the current slip only updates that peak and raises an early-warning flag. The first `GraceTicks = 2` confirmed support ticks are measured and counted but not derated, so a landing correction is not mistaken for drag. Let `s` be the per-plant peak, `s_limit` the profile-scaled limit, `s0 = 0.5 s_limit`, and `s1 = s_limit`. The derate is
+**Gate and derate.** The gate value is `PerPlantPeakPostGrace`; the current slip only updates the peak and raises an early-warning flag. Grace is excluded from the gate but retained in `PerPlantPeakAll`. The first `GraceTicks = 2` confirmed support ticks are measured and counted but not derated, so a landing correction is not mistaken for drag. Let `s` be the per-plant peak, `s_limit` the profile-scaled limit, `s0 = 0.5 s_limit`, and `s1 = s_limit`. The derate is
 
 ```text
 d = 1                              s <= s0
@@ -55,7 +72,7 @@ d = 1 - (s - s0) / (s1 - s0)       s0 < s < s1
 d = 0                              s >= s1
 ```
 
-`d` scales reported contact confidence and the planner's safety margin; in v2 slip control is **report-only** and `d` does not scale kernel force. The coupling may release an anchor or apply a bounded pose correction, but there is no closed-loop slip force controller. A multi-point foot frame/plane gradient is used for stairs, ridges, and roll; see [Motion adaptation](MotionAdaptation.md).
+`d` scales reported contact confidence and the planner's safety margin; in v2 slip control is **report-only** and `d` does not scale kernel force. The only allowed responses are derate, anchor release, and replan; there is no closed-loop slip force controller. A multi-point foot frame/plane gradient is used for stairs, ridges, and roll; see [Motion adaptation](MotionAdaptation.md).
 
 ## Acceptance cases
 
