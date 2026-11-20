@@ -39,31 +39,40 @@ The rate is a diagnostic. It must not cut force, release an anchor, or fail an a
 
 - Capture at the first confirmed support tick. The sole must be within the contact window so the landing/coupling-correction frame is not counted; keep a grace period before the force gate but keep measuring.
 - Keep the anchor for the whole support phase. Do not reset at a cumulative distance threshold; a reset hides a real drag.
-- Reset only on support loss (a new plant starts a new anchor), a teleport above the discontinuity threshold, or a toe/heel roll switch. Count resets separately; do not count a roll as slip.
+- Reset only on support loss (a new plant starts a new anchor) or a teleport above the discontinuity threshold. A toe/heel roll is a reseat, not a reset: the contact-point displacement across the roll is carried into the plant accumulation, then the anchor is re-seated. Count resets and reseats separately; do not count a roll as slip.
 - A moving support plane updates the anchor by the surface velocity; a fixed plane keeps the anchor fixed.
 
 ### Per-limb and body statistics
 
-- Per limb: current absolute slip, per-plant peak, plant ticks, gate eligibility, teleport and roll counts.
+- Per limb: current absolute slip, per-plant peak, plant ticks, grace ticks elapsed, derate factor, reset/reseat counts.
 - Body: maximum and mean absolute slip across measured limbs, sample count, maximum plant peak.
-- Gate: per-limb absolute limit (initial humanoid default 45 mm, scaled by the morphology profile), applied after grace and only to valid samples. The derate shape is linear and documented. A multi-point foot frame/plane gradient is used for stairs, ridges, and roll; see [Motion adaptation](MotionAdaptation.md).
+
+**Gate and derate.** The gate value is the per-plant peak; the current slip only updates that peak and raises an early-warning flag. The first `GraceTicks = 2` confirmed support ticks are measured and counted but not derated, so a landing correction is not mistaken for drag. Let `s` be the per-plant peak, `s_limit` the profile-scaled limit, `s0 = 0.5 s_limit`, and `s1 = s_limit`. The derate is
+
+```text
+d = 1                              s <= s0
+d = 1 - (s - s0) / (s1 - s0)       s0 < s < s1
+d = 0                              s >= s1
+```
+
+`d` scales reported contact confidence and the planner's safety margin; in v2 slip control is **report-only** and `d` does not scale kernel force. The coupling may release an anchor or apply a bounded pose correction, but there is no closed-loop slip force controller. A multi-point foot frame/plane gradient is used for stairs, ridges, and roll; see [Motion adaptation](MotionAdaptation.md).
 
 ## Acceptance cases
 
 | Case | Setup | Expected |
 |---|---|---|
 | One-tick 2 cm | Anchor at 0; foot at 2 cm after one tick | Absolute 2 cm; rate 1.2 m/s diagnostic; no derate at a 4 cm test limit |
-| Slow 5 cm | 1 mm/tick for 50 ticks | Absolute 5 cm; derate at the 4 cm limit; no silent reset |
+| Slow 5 cm | 1 mm/tick for 50 ticks | Absolute 5 cm; derate after grace at the 4 cm test limit; no silent reset |
 | Oscillation | 2 cm out, 2 cm back | Peak 2 cm; no derate; rate diagnostic |
 | Teleport | 35 cm in one tick | Reset count 1; teleport not counted as slip |
 | Support loss | Swing then new plant | New anchor; previous plant maximum retained |
 | Tick rate | Same 2 cm at 30/60/120 Hz | Absolute result identical; rate differs and is not gated |
-| Roll switch | Toe/heel switch over 12 cm | Re-anchor without counting the roll as slip |
+| Roll switch | Toe/heel switch over 12 cm | Carry the reseat displacement into the plant; no reset and no zeroing |
 | Invalid sample | No sample or too few plants | Fail closed or report insufficient data; do not pass on a default |
 
 ## Contract
 
-The PCMF report carries per-limb `AbsoluteAnchorSlip`, `NormalizedSlip`, `PerPlantPeak`, `AnchorAge`, `PlantId`, `ReleaseReason`, and reset counters, plus the contact-frame id/normal/gradient and the morphology profile id. The kernel query/report v2 extension carries these fields; V1's `FootSlipRatio` is a speed ratio and is not a substitute. The root-height policy is lowest support + pelvis, reach-clamped; a higher support does not overextend the lower leg. See [Motion adaptation](MotionAdaptation.md) and [Contract v2](ContractV2.md). The acceptance path is:
+The PCMF report carries per-limb `AbsoluteAnchorSlip`, `NormalizedSlip`, `PerPlantPeak`, `SlipDerate`, `GraceTicksElapsed`, `SlipControlMode`, `AnchorAge`, `PlantId`, `ReleaseReason`, reset/reseat counters, and roll-carry distance, plus the contact-frame id/normal/gradient and the morphology profile id. The kernel query/report v2 extension carries these fields; V1's `FootSlipRatio` is a speed ratio and is not a substitute. The root-height policy is lowest support + pelvis, reach-clamped; a higher support does not overextend the lower leg. See [Motion adaptation](MotionAdaptation.md) and [Contract v2](ContractV2.md). The acceptance path is:
 
 ```text
 PCMF report slip + anchor state
@@ -75,8 +84,8 @@ PCMF report slip + anchor state
 
 ## Claim boundary
 
-- The target contact gate uses absolute anchor slip; slip rate and sole velocity are diagnostics.
-- A per-plant reset is allowed only for support loss, teleport/rollback, or a toe/heel roll; it is counted and reported.
+- The target contact gate uses absolute anchor slip; slip rate and sole velocity are diagnostics. Slip control is report-only in v2.
+- Only support loss or teleport/rollback starts a new plant and resets the anchor. A toe/heel roll is a reseat that carries the accumulated slip; it is not a reset and is counted separately.
 - The code/animation travel ratio is a separate consistency diagnostic; it is not foot slip.
 - The PCMF validation matrix uses this metric for flat, slope, stairs, rough, and moving-platform cases.
 

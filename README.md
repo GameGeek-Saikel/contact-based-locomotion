@@ -18,7 +18,7 @@ The reference demo uses Motion Matching, foot lock, and display grounding so tha
 | What about the one-tick delay? | The target predicts the current report from the last actual report, serves it to the kernel, and corrects against the actual report after the pose is evaluated. | Target design |
 | What about the animation stack? | The target is a compact physics-coupled motion field (PCMF): a continuous field of phase-parameterized primitives plus one contact-constrained solve and per-limb force feedback. | Design specified; prototype gates apply |
 | Why not a learned model? | The displacement layer has no network, training data, or inference. Cost is fixed per tick and scales with contacts, not with a model. | Measured for the kernel |
-| What about 100-character performance? | Target: 15 us/character and 1.5 ms animation CPU for 100 high-precision characters, with a shared field, one FK, no per-tick allocation, and LOD. | Design gate; not yet measured |
+| What about performance? | PCMF performance and scaling are future work. No current character-count or frame-time requirement is enforced, and no PCMF benchmark is claimed. | Future work; not measured |
 
 The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). CBL claims the displacement kernel, the coupling contract, the morphology-neutral channel model, and the PCMF design. It does not claim Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule movement, or the animation assets.
 
@@ -30,7 +30,7 @@ The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). C
 - Reference demo in three modes: fused (default), animation, and physics.
 - C++20, CMake 3.24 or newer, OpenGL 3.3, and a C ABI for C#, GDScript, Rust, and engine plugins.
 
-Known limitations: the PCMF is a specified target, not a measured result; there is no 100-character PCMF benchmark. The 1.5 ms budget is animation CPU only; the kernel alone is 7-15 ms for 100 common humanoids, so the end-to-end crowd target needs kernel LOD/spatial partition. Height/facing/collision are accounted, not contact-impulse physical. Kernel fixed-point is bitwise; the closed PCMF loop is decision-replay deterministic. See [Claim boundary](Docs/Architecture/ClaimBoundary.md) and [Status](Docs/Architecture/Status.md).
+Known limitations: the PCMF is a specified target, not a measured result. Performance and scaling are future work; no character-count or frame-time requirement is enforced. Height/facing/collision are accounted, not contact-impulse physical. Kernel fixed-point is bitwise; the closed PCMF loop is decision-replay deterministic. See [Claim boundary](Docs/Architecture/ClaimBoundary.md) and [Status](Docs/Architecture/Status.md).
 
 ## Demo stack: borrowed
 

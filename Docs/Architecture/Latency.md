@@ -29,19 +29,25 @@ The reference backend still serves the previous tick's report and the previous c
 ```text
 tick N
   1. Input, intent, authority
-  2. Predict report N* from actual report N-1, state N-1, intent, tick delta
-  3. Predict contact snapshot N* from snapshot N-1 and state N-1 (optional phase 3)
-  4. Kernel.Step(state N-1, snapshot N*, report N*) -> state N
-  5. MotionQuery N from state N
-  6. Animation.Tick(query N) -> raw pose N, actual report N
-  7. Reconcile(predicted N*, actual N):
+  2. Apply the committed plan for N (committed at the last ReplanTick, or a
+     carried/extended lease)
+  3. Predict report N* from actual report N-1, state N-1, intent, tick delta
+  4. Predict contact snapshot N* from snapshot N-1 and state N-1; tag SnapshotAge
+     (0 only when a pre-step probe or predicted snapshot is used)
+  5. Kernel.Step(state N-1, applied plan N, snapshot N*, report N*) -> state N
+  6. MotionQuery N from state N
+  7. Animation.Tick(query N) -> raw pose N, actual report N
+  8. PCMF solves pose N; on a ReplanTick it drafts plan N+1 and validates
+  9. Reconcile(predicted N*, actual N):
        a. same-frame pose correction -> final pose N, before shape snapshot and render
        b. bounded contact/velocity correction carried into tick N+1
        c. ledger update, flags, fallback
-  8. Publish contact snapshot N and actual report N for tick N+1
+ 10. On a ReplanTick, coupling commits the validated plan N+1 at the boundary;
+     on a LeaseTick, coupling carries/extends the lease (no draft, no commit)
+ 11. Publish contact snapshot N, actual report N, applied/proposed plan ids, and display residual for tick N+1
 ```
 
-The kernel now consumes a **current-tick predicted report** instead of a stale actual report. The animation still runs after the kernel, because it needs state N to pose the body; the predictor fills the gap rather than reversing the pipeline. Reversing the order would pose the body from state N-1 and create a different one-tick lag.
+The kernel consumes a **current-tick predicted report** instead of a stale actual report, but it consumes a **committed plan**, not a fresh prediction. A lease tick carries the plan; only a replan tick creates and commits a new one. The animation still runs after the kernel, because it needs state N to pose the body; the predictor fills the report gap rather than reversing the pipeline. A draft created at N cannot affect the kernel at N.
 
 ## Prediction
 
@@ -51,6 +57,7 @@ The predictor is a pure function of explicit inputs. It does not read wall-clock
 
 - Actual report N-1: per-channel phase, anchor, planted point, support normal, ground offset, blend, quality flags.
 - Canonical state N-1: position, velocity, facing, angular velocity.
+- The `CommittedPlan` in force for N, its `PlanValidFrom/To` and lease, `FieldEpoch`, and `SkeletonId`.
 - Current intent and authority: desired direction, speed, turn, support request.
 - Tick delta and contact snapshot age.
 
@@ -58,19 +65,44 @@ The predictor is a pure function of explicit inputs. It does not read wall-clock
 
 - Predicted report N*: the same semantic fields as `MotionReport`.
 - A per-channel validity mask: `Stable`, `Uncertain`, or `Fallback`.
-- A prediction reason bit set for diagnostics: first tick, phase change, anchor release, teleport, stale input, contact count change, state discontinuity.
+- A per-limb contact state: `Confirmed`, `PlanConfirmedSpeculative`, or `UnpredictedTransition`.
+- A prediction reason bit set for diagnostics: first tick, phase change, anchor release, teleport, stale input, contact count change, state discontinuity, plan lease.
 
 ### Rules
 
-| Channel state | Prediction | Validity |
+| Contact state | Prediction | Validity |
 |---|---|---|
-| Support, anchor confirmed, same phase for at least two ticks | Keep the anchor fixed in world space; keep the support plane; advance a moving platform by its surface velocity | `Stable` |
-| Support, phase just entered | Keep the last actual report for this channel; do not invent a new anchor | `Uncertain` |
+| `Confirmed`: support, anchor confirmed, same applied plan and phase for at least two ticks, `SnapshotAge = 0` | Keep the anchor fixed in world space; keep the support plane; advance a moving platform by its surface velocity | `Stable`, current-tick (age 0) |
+| `PlanConfirmedSpeculative`: committed plan has a plant/loaded window for the limb, the phase window contains the tick, the planned foothold/contact frame is valid, and confidence passes | Bounded normal pre-contact ramp from 0 to at most the planned limb load over at most `PreContactTicks`; no tangential propulsion and no confirmed anchor until the report confirms. The planned foothold is a speculative anchor; slip is charged only after confirmation | `Stable` with `Speculative` flag; age 0 for the plan, not for the contact |
+| `UnpredictedTransition`: plant/release/landing/flight not in the committed plan, or a validity gate fails | No predicted force for that channel; use the last actual contact state; record a contact hole | `Fallback` |
 | Swing | Keep the swing phase; do not use the anchor for propulsion; keep the last plane as a diagnostic only | `Stable` or `Uncertain` by phase age |
-| Contact count changed, anchor released, or quality flag raised | No prediction for that channel; use the last actual report | `Fallback` |
+| Contact count changed, anchor released, plan change, or quality flag raised | No prediction for that channel; use the last actual report | `Fallback` |
 | First tick, teleport, rollback, mode switch, or report older than one tick | No prediction for the whole report; use the existing latch and mark `PredictionFallback` | `Fallback` |
+| LOD-skipped pose tick with a valid plan lease | Keep the committed plan and confirmed anchors; label the channel `PlanLease` | `Stable` within the lease; not a fresh confirmation |
 
-The predictor never invents a contact. A swing foot that is about to land stays swing until the animation reports support; the kernel does not pre-load it. A support foot that is about to lift stays support for the predicted tick unless the animation has already released it; the correction handles the one-tick error.
+A speculative contact is a plan-confirmed prediction, not an invented contact. The predictor may load it only when the plan committed the plant before the tick, the phase and confidence gates pass, and the ramp stays within the plan's limb load and impulse cap. A ramp that is not confirmed within `PreContactTicks` becomes an `UnpredictedTransition` hole. The ramp books prediction debt; the correction repays or clips it.
+
+A swing foot that is about to land stays swing unless the committed plan confirms the plant; the kernel does not pre-load an unplanned landing. A support foot that is about to lift stays support for the predicted tick unless the animation has already released it; the correction handles the one-tick error.
+
+### Plan lease and LOD
+
+A committed plan is valid for `[PlanValidFrom, PlanValidTo)` and carries `PlanLeaseTicks`. On a `LeaseTick`, no draft or commit occurs; the coupling carries the plan or extends `PlanValidTo` by one tick. When the PCMF pose rate is reduced for a distant character, the kernel still ticks at its fixed rate and applies the same committed plan. The predictor may keep confirmed anchors and the plan for the lease, labeled `PlanLease`, instead of falling back on every skipped pose tick.
+
+The lease preserves a schedule; it does not confirm a new contact or extend the zero-age claim. At the next PCMF evaluation, the plan is refreshed or replaced under the normal rules. If the lease ends before a new commit, the channel falls back and releases anchors.
+
+### Contact holes
+
+Every transition is classified, and holes are measured rather than assumed absent:
+
+| Metric | Definition |
+|---|---|
+| Hole rate | Stance-limb-ticks with no applied normal impulse while the applied plan expects support and the state is `UnpredictedTransition`, divided by total stance-limb-ticks in the scenario |
+| Hole impulse | Missing normal impulse over one hole event, `|J_plan - J_applied|`, in kg*m/s |
+| Hole duration | Consecutive ticks in one hole event |
+
+A hole record carries limb, start tick, duration, missing normal impulse, peak planned force, state, and reason. A failed plan-confirmed ramp is recorded as a speculative miss; it becomes a hole only if it persists beyond the pre-contact window. Acceptance reports hole rate, maximum hole impulse, and maximum hole duration per scenario against thresholds declared before the run. No hole may be silent.
+
+The zero-age claim is limited to steady support: `Confirmed` contact, same `AppliedPlanId`, unchanged anchor, `SnapshotAge = 0`, and the phase window present for at least two ticks. A plan-confirmed speculative contact, an LOD-leased tick, and an unpredicted transition do not claim confirmed-contact age 0.
 
 ### Why the anchor is kept, not extrapolated
 
@@ -78,12 +110,13 @@ A planted foot should not move relative to the ground. Extrapolating the anchor 
 
 ### Contact snapshot
 
-The kernel also reads the host's contact snapshot, which is one tick old. Two options:
+The kernel also reads the host's contact snapshot. Its age is explicit in the query/report:
 
-1. **Report-only prediction (phase 1).** Keep snapshot N-1 and predict only the report. The contact geometry is already the previous tick's; the report prediction fixes the support state. This is the smallest change.
-2. **Snapshot prediction (phase 3).** Probe the predicted body position before the step, or advance the previous contacts by the predicted body delta, then re-probe after the step for the next tick. This adds one probe pass per tick and must be budgeted.
+1. **Report-only (phase 1).** Keep snapshot N-1 (`SnapshotAge = 1`) and predict only the report. The contact geometry is the previous tick's; the report prediction fixes the support state. This is the smallest change and the fallback for every tier.
+2. **Current-tick snapshot (phase 3).** Probe the predicted body position before the step, or advance the previous contacts by the predicted body delta, then re-probe after the step. This gives `SnapshotAge = 0` for the near tier within its probe budget.
+3. **Mid/far tiers.** Use the host snapshot with `SnapshotAge = 1` unless the declared probe budget includes a pre-step probe; never relabel an old snapshot as current.
 
-The target sequence uses option 2 only if the probe budget allows it. The report prediction is required; the snapshot prediction is an optimization.
+The report prediction is required. The current-tick snapshot is a near-tier option and a cost decision, not a global no-stale-latch claim. A zero-age contact-input claim requires `SnapshotAge = 0` plus the steady-support conditions above.
 
 ## Correction
 
@@ -97,15 +130,17 @@ The final pose is corrected before the shape snapshot and render:
 - Support plane residual: rotate the foot to the actual plane within the foot pitch limit.
 - Phase residual: if the actual phase differs, release the anchor and let the swing pose recover; do not snap the foot across a step.
 - If the residual exceeds `MaxPoseCorrectionMeters`, release the anchor, set a quality flag, and let the next tick's animation recover. A visible snap is worse than a small residual.
+- Display-root residual is applied after the pose correction and before the shape snapshot. It is clamped to the per-tick and per-plant caps and never written back into canonical state or the anchor.
 
 ### Contact and velocity correction
 
 The body has already advanced using the predicted contact. The correction is applied to the next step's contact input, not directly to the body:
 
-- Adjust the next contact budget or support constraint by the residual, bounded by the same authority and energy budget as a normal step.
-- Never add energy beyond `P dt`; a correction that would add energy is clipped and flagged.
+- Adjust the next contact budget or support constraint by the residual, bounded by the same authority, brake authority, and positive energy budget as a normal step.
+- Never add positive work beyond `B_pos`; a correction that would add energy is clipped and flagged. A negative-work correction may brake within brake authority.
 - Use a dead zone and a decay half-life so a one-tick prediction error does not oscillate.
 - If the residual is a large discontinuity (landing, step edge, wall, teleport), do not correct; release anchors, clear the ledger, and fall back.
+- A speculative contact that is not confirmed is not force-filled; its ramp stops, the speculative anchor releases, and the event is recorded as a speculative miss or hole.
 
 ### Ledger
 
@@ -120,9 +155,14 @@ The body has already advanced using the predicted contact. The correction is app
 | `PredictionAge` | Ticks since the last actual report used for prediction; 0 in steady state |
 | `PredictionDebtImpulse` | Predicted minus actual impulse, per limb |
 | `PredictionDebtEnergy` | Predicted minus actual energy, bounded |
-| `PlanId` / `PhaseEpoch` | Plan/phase used by the prediction |
+| `AppliedPlanId` / `ProposedPlanId` | Committed plan used by the prediction and the draft produced this tick |
+| `PlanValidFrom/To`, `PlanLeaseTicks` | Validity and lease of the applied plan |
+| `ContactState[L]` | `Confirmed`, `PlanConfirmedSpeculative`, or `UnpredictedTransition` |
+| `ContactHole` records | Rate, per-event impulse and duration, and reason for unpredicted transitions |
+| `DisplayRootResidual` | Display-only offset and cumulative per-plant ledger; never canonical |
+| `PhaseEpoch` / `FieldEpoch` | Phase and field versions used by the prediction |
 
-The existing `MotionLedger` fields stay; the extension is additive and versioned.
+The existing `MotionLedger` fields stay; the extension is additive and versioned. Replay includes all fields above, including the display residual.
 
 ## Invariants
 
@@ -130,26 +170,31 @@ The existing `MotionLedger` fields stay; the extension is additive and versioned
 |---|---|
 | L1 | Prediction is a pure function of explicit inputs; replay includes the predicted report and the correction. |
 | L2 | The kernel remains the only writer of the canonical state. Prediction and correction never write position, velocity, or facing directly. |
-| L3 | Predicted support/tangential impulse is capped; prediction debt is recorded and repaid/clipped within the authority/energy budget; prediction cannot add net energy. |
+| L3 | Predicted support/tangential impulse is capped; a speculative normal ramp stays within the plan/impulse cap; prediction debt is recorded and repaid/clipped within the authority/positive-energy budget; prediction cannot add net positive work. |
 | L4 | A prediction failure is observable and falls back to the last actual report; it is never silent. |
-| L5 | Kernel contact/force is authoritative and the animation phase/plan is a proposal. Prediction preserves or falls back; it does not invent contact or veto a valid contact. |
-| L6 | Pose correction is bounded and is applied before the shape snapshot and render, never after. |
+| L5 | Kernel contact/force is authoritative and the animation phase/plan is a proposal. Prediction preserves, speculates only from the committed plan, or falls back; it does not invent an unplanned contact or veto a valid contact. |
+| L6 | Pose correction is bounded and is applied before the shape snapshot and render, never after. Display-root residual is separate from canonical state and bounded per tick and per plant. |
 | L7 | Same inputs, same prediction decisions, and same actual report produce the same state hash. |
+| L8 | A plan draft never affects the current tick; a refresh keeps `PlanId`/`PhaseEpoch` and releases no anchors; a committed change releases only the changed anchors. |
 
 ## Acceptance
 
 | Area | Check |
 |---|---|
-| Contact-input age | The kernel's support input is predicted current-tick in steady state, not one tick old; the fallback path reports age 1 |
-| Prediction error | Anchor error, phase error, and plane error distributions over flat, slope, stair, turn, and stop scenarios |
-| Correction stability | No oscillation; correction decays; no energy gain; no foot snap beyond the threshold |
-| Physical quality | Absolute anchor slip, penetration, floating, joint step, and foot world velocity do not regress against the latched baseline |
+| Contact-input age | The kernel's support input is current-tick only in steady support with `SnapshotAge = 0`; plan-confirmed speculative and leased channels are labeled, and the fallback path reports age 1 |
+| Plan timing | Tick `N` executes only the plan committed on the last `ReplanTick` (or a carried/extended lease); a draft never affects `N`; a `LeaseTick` has `ProposedPlanId = 0` |
+| Plan refresh | Refresh on a `ReplanTick` keeps `PlanId`/`PhaseEpoch`, extends validity, releases no anchors, and does not trigger fallback. A `LeaseTick` only carries/extends, with no commit |
+| Contact holes | Hole rate, maximum hole impulse, and maximum hole duration are reported per scenario against declared thresholds; every hole has a record |
+| Prediction error | Anchor error, phase error, plane error, and speculative-ramp error distributions over flat, slope, stair, turn, and stop scenarios |
+| Correction stability | No oscillation; correction decays; no net positive energy gain; no foot snap beyond the threshold |
+| Physical quality | Absolute anchor slip, penetration, floating, joint step, foot world velocity, and display-root residual do not regress against the latched baseline |
 | Latency | Input-to-first-acceleration tick and input-to-visible-response do not regress; the predicted path should remove one tick of contact staleness |
-| Failure | First tick, teleport, rollback, phase change, contact loss, stale report, low tick rate, and 20/60/64/128 tps |
-| Determinism | Replay and state-hash identity with prediction enabled and disabled |
+| Failure | First tick, teleport, rollback, phase change, contact loss, stale report, plan expiry, low tick rate, and 20/60/64/128 tps |
+| LOD lease | 30/15 Hz pose LOD keeps the applied plan valid for the declared lease; the fallback stays within the declared prediction budget; `SnapshotAge` is 0 only where a current probe exists |
+| Determinism | Replay and state-hash identity with prediction enabled and disabled; replay includes plan slot, field epoch, skeleton id, and display residual |
 | Cost | Predictor and correction cost per tick, including the optional probe pass |
 
-The comparison baseline is the current latched pipeline with the same probes and the same assets. A prediction that improves latency but regresses foot contact is rejected.
+The comparison baseline is the current latched pipeline with the same probes and the same assets. A prediction that improves latency but regresses foot contact is rejected. The baseline's borrowed display grounding and `--rm` path are not acceptance evidence.
 
 ## Roadmap
 
@@ -165,10 +210,11 @@ Each phase is behind a configuration flag. The latch remains the fallback for th
 
 ## Non-goals
 
-- Predicting a phase change, a new contact, a landing, or a collision. Those are discontinuities; the fallback and correction handle them.
-- Predicting more than one tick. A two-tick prediction would hide larger errors and is outside the target.
+- Predicting an unplanned contact, landing, phase change, or collision. A contact is predicted only when the committed plan already contains it; every other transition is an `UnpredictedTransition`.
+- Predicting more than one tick of report. A plan has a horizon, but the predictor predicts the current report only; a plan lease preserves a committed schedule and is not a multi-tick force prediction.
 - Replacing the fixed tick or the deterministic schedule.
 - Removing the causal delay between input and displacement. A physical step still advances the body before the pose; the target removes the stale contact decision, not the step itself.
+- Treating the borrowed display grounding or `--rm` root-motion path as an authority, replay, or acceptance path.
 
 ## Related documents
 
