@@ -2,7 +2,7 @@
 
 CBL has three logically separate layers. Ballistic flight, jump, fall, and landing impulse are out of scope. The target body is upright, yaw-only, and quasi-static for load: no CoM offset in dynamics, no inertia tensor, no pitch/roll, no falling/recovery, and no contact torque. The kernel owns horizontal/contact body state and the accounted height/facing/collision/display channels. The physics-coupled motion field (PCMF) owns pose, phase proposal, contact plan, anchors, and the report. The coupling layer owns the typed contract, tick order, prediction, correction, and ledger.
 
-The kernel is the project's contribution and the only body-state writer. The PCMF is the target animation architecture; a host may replace it behind the contract. The coupling layer makes the replacement testable and is never a second body writer. Status is defined once in [Status](Status.md).
+The kernel is the project's contribution and the only body-state writer. The PCMF is the target animation architecture; a host may replace it behind the contract. The coupling layer makes the replacement testable and is never a second body writer. Status is defined in [Status](Status.md).
 
 | Layer | Responsibility | Code | Status |
 |---|---|---|---|

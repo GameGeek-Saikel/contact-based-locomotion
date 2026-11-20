@@ -97,7 +97,7 @@ Every transition is classified, and holes are measured rather than assumed absen
 | Metric | Definition |
 |---|---|
 | Hole rate | Stance-limb-ticks with no applied normal impulse while the applied plan expects support and the state is `UnpredictedTransition`, divided by total stance-limb-ticks in the scenario |
-| Hole impulse | Missing normal impulse over one hole event, `|ExpectedNormalImpulse - AppliedNormalImpulse|`, in kg*m/s |
+| Hole impulse | Absolute difference between the expected and applied normal impulse over one hole event, in kg*m/s |
 | Hole duration | Consecutive ticks in one hole event |
 
 A hole record carries limb, start tick, duration, missing normal impulse, peak planned force, state, and reason. A failed plan-confirmed ramp is recorded as a speculative miss; it becomes a hole only if it persists beyond the pre-contact window. Evaluation reports hole rate, maximum hole impulse, and maximum hole duration per scenario against thresholds declared before the run; a missing `ExpectedNormalImpulse` makes the plan invalid. No hole may be silent.

@@ -5,7 +5,7 @@ Terms and abbreviations used in this repository.
 | Term | Meaning |
 |---|---|
 | CBL | Contact-Based Locomotion; the project name |
-| Fully physical body state | Target: position, velocity, facing, and vertical height are produced by the kernel; input and animation never write body state. The kernel is implemented; height/facing are target architecture. |
+| Fully physical body state | Narrow claim: horizontal position and velocity are produced by contact impulses. Vertical height, facing, and collision are accounted kinematic channels, not contact-impulse physics. Input and animation never write body state. |
 | Contact program | Data that defines a movement technique: pattern, turn curve, impulse profile, force site, surface response |
 | Force site | A per-limb point where a contact force may be applied; force, direction, wind-up, follow-through, brake, slip limit. Carried to the PCMF through the contract-v2 force/impulse channel. |
 | LDF | Locomotion Description Format; the locomotion data package |
@@ -49,6 +49,6 @@ Terms and abbreviations used in this repository.
 | Contact plan | Horizon of plant/release ticks, footholds, support schedule, confidence |
 | Contract v2 | Versioned `MotionQueryV2`/`MotionReportV2` fields, capacities, validation, pose transport, determinism |
 | Field asset | Versioned PCMF binary: basis/coefficients, anchors, metric/temperature, patterns, coverage, retarget, checksum |
-| Prediction debt | Predicted minus actual impulse/energy, recorded and repaid/clipped by correction |
-| Status matrix | Single architecture status table in `Status.md` |
+| Prediction debt | Predicted minus actual impulse, recorded and repaid or clipped by correction |
+| Status matrix | Canonical architecture status table in `Status.md` |
 | Borrowed stack | Motion Matching, inertialization, foot IK, foot lock, ground rebase, capsule primitives, and assets used as a comparison baseline; not the target architecture |

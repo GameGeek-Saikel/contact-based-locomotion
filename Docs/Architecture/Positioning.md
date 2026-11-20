@@ -1,6 +1,6 @@
 # Positioning
 
-This page states the target architecture and the claim boundary. It describes the system the project is building; the reference implementation is a comparison baseline, not the design. Status is defined once in [Status](Status.md).
+This page states the target architecture and the claim boundary. It describes the system the project is building; the reference implementation is a comparison baseline, not the design. Status is defined in [Status](Status.md).
 
 ## Target architecture
 
@@ -87,7 +87,7 @@ There is one normative sequence: apply the plan committed at the previous tick, 
 
 ## Performance
 
-The kernel cost is 0.07-0.15 ms/character for common humanoid motion, so 100 characters are 7-15 ms before animation. The PCMF field/solve planning reference is 1.5 ms, plus a planner line; the end-to-end crowd reference must also include coupling, probes, collision, pose apply, and kernel LOD/spatial partition. No 1.5 ms total claim is made; see [Performance budget](../Reference/PerformanceBudget.md). These are planning references, not gates.
+The kernel budget is 0.07-0.15 ms/character for common humanoid motion, which is 7-15 ms for 100 characters before animation. The measured reference is 6.9-7.6 µs per character on the flat scene and 31-38 µs on the course scene; it is an order-of-magnitude range from one host, not a gate. The PCMF field/solve planning reference is 1.5 ms, plus a planner line; the end-to-end crowd reference must also include coupling, probes, collision, pose apply, and kernel LOD or spatial partition. No 1.5 ms total claim is made. See [Performance budget](../Reference/PerformanceBudget.md).
 
 ## How to falsify
 
@@ -107,6 +107,6 @@ The kernel cost is 0.07-0.15 ms/character for common humanoid motion, so 100 cha
 
 - [Claim boundary](ClaimBoundary.md): physical vs accounted.
 - [Phase model](PhaseModel.md), [Contact plan](ContactPlan.md), [Contract v2](ContractV2.md), [Field asset](FieldAsset.md).
-- [Status](Status.md): single status matrix.
+- [Status](Status.md): canonical status matrix.
 - [Kernel](Kernel.md), [Animation](Animation.md), [Motion adaptation](MotionAdaptation.md), [Coupling](Coupling.md), [Latency](Latency.md), [Frame pipeline](FramePipeline.md).
 - [Performance budget](../Reference/PerformanceBudget.md).

@@ -7,7 +7,7 @@ This page lists the acceptance gates for the physics-coupled motion field (PCMF)
 | Requirement | Design response | Gate |
 |---|---|---|
 | Good results from little data | Compact field of at most 20 cycles, 300 key poses, 2 MB; coverage grid | Quality-vs-clips and leave-one-clip-out against the declared quality delta; 95% valid-cell fraction is a planning reference |
-| Future performance reference | Shared field, one FK, one contact pass, no per-tick allocation, LOD and staggered jobs | Planning reference only: field/solve animation CPU p95 about 1.5 ms, p99 about 2.0 ms, plus a 1-2 us planner line, on a named host at a declared LOD; not a gate |
+| Future performance reference | Shared field, one FK, one contact pass, no per-tick allocation, LOD and staggered jobs | Planning reference only: field/solve animation CPU p95 about 1.5 ms, p99 about 2.0 ms, plus a 1-2 µs planner line, on a named host at a declared LOD; not a gate |
 | Physics-authoritative continuity | Committed plan, kernel-predicted force-limited query, kernel contact/force authoritative, phase proposal | Input-off and backend-swap leave kernel state unchanged; a phase proposal cannot veto a valid contact; tick N uses the plan committed at N-1 |
 | Kernel force/impulse feedback | Per-limb normal/tangential force, impulse, load, traction, and slip in contract v2 | A force step changes pose/phase and does not move the body except through kernel force; no oscillation |
 | Quasi-static load model | Upright/yaw-only; per-loaded-limb CoP/support-polygon QP; single support feasible; no CoM/moment equation | CoP inside polygon; no silent load-share fallback; infeasibility holds support, reports `EquilibriumInfeasible`, and replans |
@@ -90,12 +90,12 @@ This page lists the acceptance gates for the physics-coupled motion field (PCMF)
 
 ## Status
 
-The PCMF is specified for a bounded implementation prototype. The kernel is implemented and verified for its current paths; the CoP QP trigger/infeasibility handling, signed braking/regen split, and visible-root composition are specified targets and are not reported as measured. The reference Motion Matching/foot-lock/grounding backend is a comparison baseline and is not evidence for the PCMF. See [Status](Status.md) for the single status matrix.
+The PCMF is specified for a bounded implementation prototype. The kernel is implemented and verified for its current paths; the CoP QP trigger/infeasibility handling, signed braking/regen split, and visible-root composition are specified targets and are not reported as measured. The reference Motion Matching/foot-lock/grounding backend is a comparison baseline and is not evidence for the PCMF. See [Status](Status.md) for the canonical status matrix.
 
 ## Related documents
 
 - [Motion adaptation](MotionAdaptation.md): PCMF representation and computation.
 - [Claim boundary](ClaimBoundary.md): physical vs accounted channels.
 - [Phase model](PhaseModel.md), [contact plan](ContactPlan.md), [contract v2](ContractV2.md), [field asset](FieldAsset.md).
-- [Status](Status.md): status matrix.
+- [Status](Status.md): canonical status matrix.
 - [Performance budget](../Reference/PerformanceBudget.md).
