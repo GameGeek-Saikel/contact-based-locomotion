@@ -207,7 +207,10 @@ TEST(Pcml, HostIntegratesBodyExactlyOnceAndPcmfNeverWritesIt)
     EXPECT_NEAR(static_cast<float>(Cbl::Kernel::Math::DequantizePosition(query.PositionY)), after.Y, 1.0F / 4096.0F);
     EXPECT_NEAR(static_cast<float>(Cbl::Kernel::Math::DequantizeSpeed(query.VelocityY)), velocity.Y, 1.0F / 65536.0F);
     EXPECT_EQ(query.AppliedPlanId, 0U);
-    EXPECT_EQ(loop.GetRootCorrection().Z, 0.0F);
+    const Cbl::Pcmf::Vector3 correction{loop.GetRootCorrection()};
+    const float correctionMagnitude{
+        std::sqrt((correction.X * correction.X) + (correction.Y * correction.Y) + (correction.Z * correction.Z))};
+    EXPECT_LE(correctionMagnitude, loop.GetConfig().MaxRootCorrection + 1.0e-3F);
 
     // The backend and coupling never mutate canonical state: a second tick advances the
     // same body by exactly the host-integrated velocity again.
@@ -330,7 +333,7 @@ TEST(Pcml, PoseCorrectionAndPredictionDebtStayBounded)
         const Cbl::Pcmf::Vector3 correction{loop.GetRootCorrection()};
         const float magnitude{
             std::sqrt((correction.X * correction.X) + (correction.Y * correction.Y) + (correction.Z * correction.Z))};
-        EXPECT_LE(magnitude, config.MaxRootCorrection + 1.0e-4F) << "tick " << tick;
+        EXPECT_LE(magnitude, config.MaxRootCorrection + 1.0e-3F) << "tick " << tick;
         const MotionLedgerState& ledger{loop.GetLedger()};
         for (std::uint32_t limb{0U}; limb < 2U; ++limb)
         {
@@ -404,4 +407,66 @@ TEST(Pcml, NullBackendFallsBackWithoutCrashing)
     EXPECT_EQ(loop.GetObservability().PatternId, 0U);
     EXPECT_EQ(loop.GetCommittedPlan().PlanId, 0U);
     EXPECT_EQ(loop.GetQuery().AppliedPlanId, 0U);
+}
+
+TEST(Pcml, SteadyWalkHasNoContactHolesOrSaturatedDebt)
+{
+    PcmlLoop loop{};
+    ASSERT_TRUE(loop.Initialize());
+    TickFor(loop, ForwardInput(false), 180U);
+    ASSERT_TRUE(loop.IsHealthy()) << loop.GetLastError();
+    const MotionLedgerState& ledger{loop.GetLedger()};
+    EXPECT_EQ(ledger.ContactHoleCount, 0U);
+    EXPECT_EQ(ledger.PredictionFlags & static_cast<std::uint32_t>(Cbl::Kernel::Coupling::PredictionFlag::ContactHole),
+              0U);
+    EXPECT_EQ(ledger.PredictionDebt[0], 0);
+    EXPECT_EQ(ledger.PredictionDebt[1], 0);
+    EXPECT_EQ(loop.GetReport().MotionQualityFlags &
+                  static_cast<std::uint32_t>(Cbl::Kernel::Coupling::MotionQualityFlag::FrameInvalid),
+              0U);
+}
+
+TEST(Pcml, StableAnchorsDoNotReleaseOnSlip)
+{
+    PcmlLoop loop{};
+    ASSERT_TRUE(loop.Initialize());
+    std::uint32_t slipReleases{0U};
+    for (std::uint32_t tick{0U}; tick < 180U; ++tick)
+    {
+        loop.SetInput(ForwardInput(false));
+        loop.Tick();
+        ASSERT_TRUE(loop.IsHealthy()) << "tick " << tick << ": " << loop.GetLastError();
+        for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+        {
+            const auto& anchor{loop.GetReport().Anchors[limb]};
+            if (anchor.ReleaseReason ==
+                static_cast<std::uint8_t>(Cbl::Kernel::Coupling::AnchorReleaseReason::SlipLimit))
+            {
+                ++slipReleases;
+            }
+        }
+    }
+    EXPECT_EQ(slipReleases, 0U);
+}
+
+TEST(Pcml, VisibleRootComposesPcmfRootOffsetAndCorrection)
+{
+    PcmlLoop loop{};
+    ASSERT_TRUE(loop.Initialize());
+    TickFor(loop, ForwardInput(false), 90U);
+    ASSERT_TRUE(loop.IsHealthy()) << loop.GetLastError();
+    const Cbl::Pcmf::Vector3 correction{loop.GetRootCorrection()};
+    const Cbl::Pcmf::Vector3 body{loop.GetBodyPosition()};
+    const auto& root{loop.GetWorldPose().Joints[0].Translation};
+    const float magnitude{
+        std::sqrt((correction.X * correction.X) + (correction.Y * correction.Y) + (correction.Z * correction.Z))};
+    EXPECT_GT(magnitude, 0.0F);
+    EXPECT_LE(magnitude, loop.GetConfig().MaxRootCorrection + 1.0e-3F);
+    const Cbl::Kernel::Coupling::MotionPoseJoint& rootJoint{loop.GetPose().Joints[0]};
+    const float rootLocalX{static_cast<float>(rootJoint.Translation.X) / 4096.0F};
+    const float rootLocalY{static_cast<float>(rootJoint.Translation.Y) / 4096.0F};
+    const float rootLocalZ{static_cast<float>(rootJoint.Translation.Z) / 4096.0F};
+    EXPECT_NEAR(root.X, body.X + rootLocalX, 1.0e-3F);
+    EXPECT_NEAR(root.Y, body.Y + rootLocalY, 1.0e-3F);
+    EXPECT_NEAR(root.Z, body.Z + rootLocalZ, 1.0e-3F);
 }

@@ -33,8 +33,8 @@ leaves the body at rest, and a PCMF pose change cannot move the body.
 
 The HUD reads live query, report, ledger, and PCMF observability. It shows the tick
 kind, applied/proposed plan id with validity/lease, pattern tuple, phase bars,
-contact states, top-k field weights, speed, prediction flags, anchor errors, pose
-correction, debt, holes, and quality flags. The 3D view draws the PCMF skeleton,
+contact states, top-k field weights, speed, per-limb normal force, prediction flags,
+anchor errors, pose root offset, display residual, debt, holes, and quality flags. The 3D view draws the PCMF skeleton,
 joints, sole points, support points, anchors, contact normals, and force arrows.
 
 | Input | Action |
@@ -52,7 +52,7 @@ joints, sole points, support points, anchors, contact normals, and force arrows.
 ```cmd
 CBLDemo --mode pcmf
 CBLDemo --mode pcmf --headless --frames 240 --trace
-CBLDemo --mode pcmf --auto-drive --screenshot Docs/Assets/pcmf-preview.png
+CBLDemo --mode pcmf --hidden --frames 90 --auto-drive --screenshot Docs/Assets/pcmf-preview.png
 CBLDemo --mode pcmf --help
 ```
 
@@ -65,4 +65,19 @@ motion. `--fixed-dt` sets the fixed tick step.
 
 `Test/Demo/PcmlTest.cpp` checks initialization, body motion, PCMF non-ownership of
 the body, plan causality (tick N executes only the plan committed at N-1), lease
-ticks with no draft, bounded correction, teleport fallback, and determinism.
+ticks with no draft, bounded correction and debt, zero contact holes on a steady
+walk, stable anchors (no slip releases), visible-root composition, and determinism.
+Teleport/reset behavior is covered at the PCMF level in `Test/Pcmf/PcmfTests.cpp`.
+
+## Evidence
+
+The committed after image is reproducible with the command above (tick 90 walk,
+1280x720, flat scene). The before image is a capture of the pre-change animation
+preview at `dev` revision `7c9c7b1`:
+
+```cmd
+CBLDemo --mode animation --scene flat --frames 60 --screenshot Docs/Assets/pcmf-preview-before.png
+```
+
+The after mode is diagnostic: it draws the procedural PCMF skeleton and live HUD
+rather than the UAL character used by the fused reference demo.

@@ -111,8 +111,10 @@ namespace
         report.Anchors[1].Valid = (InRight == ContactState::Confirmed) ? 1U : 0U;
         report.Anchors[1].Point = MotionVector{Meters(0.12F), Meters(0.0F), Meters(0.0F)};
         report.Anchors[1].Age = 2U;
-        report.AppliedImpulse[0] = 400;
-        report.AppliedImpulse[1] = 400;
+        report.AppliedImpulse[0] = 0;
+        report.AppliedImpulse[1] = 0;
+        report.AppliedNormalImpulse[0] = 1000;
+        report.AppliedNormalImpulse[1] = 1000;
         return report;
     }
 
@@ -166,7 +168,7 @@ TEST(MotionScheduler, CommittedPlanAppliesOnLaterTicksAndLeaseDoesNotCommit)
     MotionScheduler scheduler{};
     MotionSchedulerConfig config{MakeMotionSchedulerConfig()};
     config.ReplanIntervalTicks = 4U;
-    config.PlanHorizonTicks = 8U;
+    config.PlanHorizonTicks = 12U;
     scheduler.SetConfig(config);
 
     (void)scheduler.BeginTick(0U);
@@ -358,4 +360,107 @@ TEST(MotionScheduler, SameInputSequenceProducesSameLedgerAndPlan)
     const ContactPlan first{run()};
     const ContactPlan second{run()};
     EXPECT_EQ(std::memcmp(&first, &second, sizeof(ContactPlan)), 0);
+}
+
+TEST(MotionScheduler, ConfirmedStanceDoesNotAccrueDebtOrHole)
+{
+    MotionScheduler scheduler{};
+    scheduler.SetConfig(MakeMotionSchedulerConfig());
+    (void)scheduler.BeginTick(0U);
+    const MotionQuery query0{MakeQuery(0U, nullptr, PlanTickKind::Replan)};
+    MotionReport report0{MakeReport(0U, ContactState::Swing, ContactState::Swing)};
+    const ContactPlan draft{MakeDraft(0U, 1U, Meters(0.0F))};
+    AttachDraft(report0, draft);
+    (void)scheduler.Predict(query0);
+    (void)scheduler.Reconcile(query0, report0);
+    ASSERT_TRUE(scheduler.CommitPlan(draft, 0U));
+
+    const MotionStep lease{scheduler.BeginTick(1U)};
+    MotionQuery query{MakeQuery(1U, &scheduler.GetAppliedPlan(), lease.TickKind)};
+    query.Limbs[0].Contact = ContactState::Confirmed;
+    query.Limbs[1].Contact = ContactState::Confirmed;
+    (void)scheduler.Predict(query);
+    MotionReport report{MakeReport(1U, ContactState::Confirmed, ContactState::Confirmed)};
+    report.AppliedNormalImpulse[0] = 428605;
+    report.AppliedNormalImpulse[1] = 428605;
+    const MotionLedgerState& ledger{scheduler.Reconcile(query, report)};
+    EXPECT_EQ(ledger.PredictionDebt[0], 0);
+    EXPECT_EQ(ledger.PredictionDebt[1], 0);
+    EXPECT_EQ(ledger.ContactCorrection[0], 0);
+    EXPECT_EQ(ledger.ContactCorrection[1], 0);
+    EXPECT_EQ(ledger.ContactHoleCount, 0U);
+    EXPECT_EQ(ledger.PredictionFlags & static_cast<std::uint32_t>(PredictionFlag::ContactHole), 0U);
+}
+
+TEST(MotionScheduler, SpeculativeLandingIsNotAContactHole)
+{
+    MotionScheduler scheduler{};
+    MotionSchedulerConfig config{MakeMotionSchedulerConfig()};
+    config.MaxPreContactImpulse = 262144;
+    scheduler.SetConfig(config);
+    (void)scheduler.BeginTick(0U);
+    const MotionQuery query0{MakeQuery(0U, nullptr, PlanTickKind::Replan)};
+    MotionReport report0{MakeReport(0U, ContactState::Swing, ContactState::Swing)};
+    ContactPlan draft{MakeDraft(0U, 1U, Meters(0.0F))};
+    draft.Limbs[0].PlantTick = 1U;
+    draft.Limbs[1].PlantTick = 1U;
+    AttachDraft(report0, draft);
+    (void)scheduler.Predict(query0);
+    (void)scheduler.Reconcile(query0, report0);
+    ASSERT_TRUE(scheduler.CommitPlan(draft, 0U));
+
+    const MotionStep lease{scheduler.BeginTick(1U)};
+    const MotionQuery query{MakeQuery(1U, &scheduler.GetAppliedPlan(), lease.TickKind)};
+    const PredictedReport& predicted{scheduler.Predict(query)};
+    EXPECT_EQ(predicted.Limbs[0].State, ContactState::PlanConfirmedSpeculative);
+    MotionReport report{MakeReport(1U, ContactState::Confirmed, ContactState::Confirmed)};
+    report.AppliedNormalImpulse[0] = 1000;
+    report.AppliedNormalImpulse[1] = 1000;
+    const MotionLedgerState& ledger{scheduler.Reconcile(query, report)};
+    EXPECT_EQ(ledger.ContactHoleCount, 0U);
+    EXPECT_EQ(ledger.PredictionFlags & static_cast<std::uint32_t>(PredictionFlag::ContactHole), 0U);
+}
+
+TEST(MotionScheduler, StaleReportFallsBack)
+{
+    MotionScheduler scheduler{};
+    scheduler.SetConfig(MakeMotionSchedulerConfig());
+    (void)scheduler.BeginTick(0U);
+    const MotionQuery query0{MakeQuery(0U, nullptr, PlanTickKind::Replan)};
+    MotionReport report0{MakeReport(0U, ContactState::Swing, ContactState::Swing)};
+    const ContactPlan draft{MakeDraft(0U, 1U, Meters(0.0F))};
+    AttachDraft(report0, draft);
+    (void)scheduler.Predict(query0);
+    (void)scheduler.Reconcile(query0, report0);
+    ASSERT_TRUE(scheduler.CommitPlan(draft, 0U));
+
+    const MotionStep lease{scheduler.BeginTick(2U)};
+    const MotionQuery query{MakeQuery(2U, &scheduler.GetAppliedPlan(), lease.TickKind)};
+    const PredictedReport& predicted{scheduler.Predict(query)};
+    EXPECT_EQ(predicted.Valid, 0U);
+    EXPECT_EQ(predicted.Limbs[0].Validity, PredictionValidity::Fallback);
+}
+
+TEST(MotionScheduler, CommitRejectsDraftBeyondConfiguredLeaseCap)
+{
+    MotionScheduler scheduler{};
+    MotionSchedulerConfig config{MakeMotionSchedulerConfig()};
+    config.PlanHorizonTicks = 64U;
+    config.MaxLeaseTicks = 8U;
+    scheduler.SetConfig(config);
+    (void)scheduler.BeginTick(0U);
+    const ContactPlan draft{MakeDraft(0U, 1U, Meters(0.0F))};
+    EXPECT_FALSE(scheduler.CommitPlan(draft, 0U));
+}
+
+TEST(MotionContract, QueryPlanIdMustMatchCommittedPlan)
+{
+    ContactPlan plan{MakeDraft(0U, 1U, Meters(0.0F))};
+    plan.PlanId = 7U;
+    plan.State = PlanState::Committed;
+    plan.PlanValidFrom = 1U;
+    plan.PlanValidTo = 9U;
+    MotionQuery query{MakeQuery(1U, &plan, PlanTickKind::Lease)};
+    query.AppliedPlan.PlanId = 6U;
+    EXPECT_EQ(ValidateMotionQuery(query), ContractError::PlanNotExecutable);
 }

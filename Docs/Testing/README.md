@@ -20,7 +20,7 @@ Use `-Preset debug` or `-Preset release` to select another preset. Build output 
 
 ## CTest target granularity
 
-The default build registers 65 CTest entries. The nine GoogleTest binaries contain 642 cases in total. CTest registers one entry per test target; a GoogleTest target runs all its cases in one process, and assertions and failure messages stay in that process. This keeps the CTest list readable and makes each entry a stable gate.
+The default build registers 65 CTest entries. The nine GoogleTest binaries contain 650 cases in total. CTest registers one entry per test target; a GoogleTest target runs all its cases in one process, and assertions and failure messages stay in that process. This keeps the CTest list readable and makes each entry a stable gate.
 
 To isolate a suite or case, pass `--gtest_filter` to the generated test executable under `Build/out/<preset>/Test/`. To register each case as its own CTest entry, set `CBL_GTEST_PER_CASE=ON` in the CMake cache before configuring. The default is one entry per target.
 

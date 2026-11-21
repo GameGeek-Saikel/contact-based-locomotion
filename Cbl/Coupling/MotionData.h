@@ -462,6 +462,9 @@ namespace Cbl::Kernel::Coupling
         /** Propulsion impulse this tick, 1/65536 kg m/s. */
         MotionImpulse Impulse{0};
 
+        /** Applied normal contact impulse this tick, 1/65536 kg m/s. */
+        MotionImpulse NormalImpulse{0};
+
         /** Load share, Q0.15. */
         MotionFraction LoadShare{0U};
 

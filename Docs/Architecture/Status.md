@@ -21,7 +21,7 @@ not measured; "Reference" is a borrowed comparison backend.
 | Contact plan | Prototype plan draft/validate/commit in PCMF + coupling; full planner cadence/terrain gates specified | [Contact plan](ContactPlan.md) |
 | Plan lifecycle and lease | Implemented in the motion scheduler; refresh versus change tested | [Contact plan](ContactPlan.md) |
 | Predicted contact report | Prototype predictor/corrector implemented in the motion scheduler | [Latency](Latency.md), [Contract](Contract.md) |
-| Visible-root composition | Report fields + bounded host pose correction in the preview; full caps/ledger specified | [Motion adaptation](MotionAdaptation.md), [Contract](Contract.md) |
+| Visible-root composition | Preview composes PoseRootOffset + DisplayRootResidual + bounded coupling correction into the visible pose; full caps/ledger specified | [Motion adaptation](MotionAdaptation.md), [Contract](Contract.md) |
 | Motion contract | Fixed-capacity blocks implemented; binary field asset and full validation matrix specified | [Contract](Contract.md) |
 | Determinism scope | Kernel fixed-point implemented; PCMF prototype deterministic for the same input sequence; full decision-record replay specified | [Contract](Contract.md) |
 | PCMF field asset | Specified; the prototype builds a procedural humanoid field | [Field asset](FieldAsset.md) |

@@ -128,6 +128,7 @@ Demo/
 │  ├─ AnimationLab/
 │  │  ├─ Lab/        state, metrics, movement, animation, query, kernel displacement, tuning, probes, recording
 │  │  └─ Visual/     window, render, command line, asset loading, debug panel, interactive loop
+│  ├─ PcmfLab/       minimal PCML loop (Pcml.*) and Visual/ PCMF preview (--mode pcmf)
 │  └─ PhysicsLab/    physics subset: Core (session + headless CLI) and Visual
 └─ Assets/    UAL1/UAL2 and Jog entry supplement (CC0)
 ```
@@ -194,4 +195,8 @@ collapses it; `Ctrl+Q` quits. See [DebugUi.md](DebugUi.md).
 | `CBLDemoPredictionTrackProbe` | `--prediction-track-probe --scene flat`: prediction matches actual displacement over 0.2–1.2 s |
 | `CBLDemoLabTuningTests` | Host-only regression for default overrides, reset, per-leg accessors, and connectivity filtering |
 | `CBLAnimationLab*` | Animation subset probes; names are historical, commands use `CBLDemo --mode animation` |
+| `CBLPcmfPreviewHeadlessSmoke` | `--mode pcmf --headless --frames 10`: pure-animation preview smoke |
+| `CBLPcmlTests` | Minimal PCML loop: body ownership, plan/lease timing, anchors, debt, determinism |
+| `CBLPcmfTests` | PCMF field/pattern/phase/planner/solve/report tests |
+| `CBLMotionCouplingTests` | Motion contract, plan slots, prediction/correction, leases, debt |
 | `CBLPhysicsLabTests` | Deterministic physics subset regression |

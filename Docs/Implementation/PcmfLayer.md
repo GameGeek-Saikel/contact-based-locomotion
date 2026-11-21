@@ -36,8 +36,8 @@ On every tick the backend:
    quality flags.
 
 The applied plan for the current tick comes from the coupling layer. A draft is for
-the next tick and is never applied by the PCMF. Anchors release only on a contact
-loss, committed plan change, reach/support/phase failure, or teleport.
+the next tick and is never applied by the PCMF. Anchors release on contact
+loss, committed plan change, reach/support/phase failure, slip limit, or teleport.
 
 ## Field and pattern
 

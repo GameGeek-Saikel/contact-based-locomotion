@@ -207,4 +207,4 @@ All modes share one `CBLDemo` target and one host support library,
 | Target | Links | Contents |
 |---|---|---|
 | `CBLDemoKit` | SDL3, glad, ImGui, glm | Window, screenshot, debug draw, render, scene |
-| `CBLDemo` | Kit, host adapters, Animation, MotionCoupling, PhysicsLabCore | Fused, animation, and physics modes |
+| `CBLDemo` | Kit, host adapters, Animation, MotionCoupling, Pcml, PhysicsLabCore | Fused, animation, PCMF preview, and physics modes |

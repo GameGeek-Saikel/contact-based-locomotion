@@ -445,18 +445,11 @@ namespace Cbl::Pcmf
                 limbPlan.PlantTick = plan.PlanValidTo;
                 limbPlan.ReleaseTick = plan.PlanValidTo;
             }
-            // Reference the query's contact frame for this limb, when one exists.
-            const std::uint32_t frameCount{std::min(InQuery.ContactFrameCount, Coupling::MaxContactFrames)};
-            for (std::uint32_t frameIndex{0U}; frameIndex < frameCount; ++frameIndex)
-            {
-                if (InQuery.ContactFrames[frameIndex].LimbId == limb)
-                {
-                    limbPlan.ContactFrameBase = static_cast<std::uint8_t>(frameIndex);
-                    limbPlan.ContactFrameCount = 1U;
-                    plan.Footholds[limb][bestIndex].FrameId = InQuery.ContactFrames[frameIndex].FrameId;
-                    break;
-                }
-            }
+            // Do not copy a transient query contact-frame array index into the plan.
+            // Later ticks may have a different per-tick frame set; the plan references
+            // the chosen foothold/support plane, and its own frame block stays empty.
+            limbPlan.ContactFrameBase = 0U;
+            limbPlan.ContactFrameCount = 0U;
             // Bounded pre-contact request for a plant inside the pre-contact window.
             if (hasStance[limb] && (firstStanceTick[limb] <= 1U) &&
                 (InQuery.Limbs[limb].Contact != Coupling::ContactState::Confirmed))

@@ -50,7 +50,7 @@ namespace Cbl::Pcmf
         float Gravity{9.81F};
 
         /** Maximum pre-contact request per limb, contract impulse raw (1/65536). */
-        std::uint32_t MaxPreContactImpulse{2048U};
+        std::uint32_t MaxPreContactImpulse{262144U};
 
         /** Foothold candidate lattice in the support plane, metres. */
         float CandidateLateral{0.06F};

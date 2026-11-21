@@ -695,6 +695,9 @@ namespace
                     observation.DirectionId,
                     observation.TerrainId,
                     observation.PhaseEpoch);
+        ImGui::Text("normal force  L %.0f N  R %.0f N",
+                    static_cast<double>(report.AppliedNormalForce[0]) / 1024.0,
+                    static_cast<double>(report.AppliedNormalForce[1]) / 1024.0);
 
         ImGui::Separator();
         const float bodyPhase{static_cast<float>(observation.BodyPhase) / 32767.0F};
@@ -774,6 +777,13 @@ namespace
                     static_cast<double>(appliedCorrection.X) * 1000.0,
                     static_cast<double>(appliedCorrection.Y) * 1000.0,
                     static_cast<double>(appliedCorrection.Z) * 1000.0);
+        ImGui::Text("pose root (%.1f, %.1f, %.1f) mm  display (%.1f, %.1f, %.1f) mm",
+                    static_cast<double>(report.PoseRootOffset[0]) * 1000.0 / 4096.0,
+                    static_cast<double>(report.PoseRootOffset[1]) * 1000.0 / 4096.0,
+                    static_cast<double>(report.PoseRootOffset[2]) * 1000.0 / 4096.0,
+                    static_cast<double>(report.DisplayRoot.Residual.X) * 1000.0 / 4096.0,
+                    static_cast<double>(report.DisplayRoot.Residual.Y) * 1000.0 / 4096.0,
+                    static_cast<double>(report.DisplayRoot.Residual.Z) * 1000.0 / 4096.0);
         ImGui::Text("contact holes %u  released anchors 0x%X", ledger.ContactHoleCount, InLoop.GetReleasedAnchorMask());
 
         ImGui::Separator();
@@ -883,7 +893,7 @@ namespace Cbl::Demo
         }
 
         Scene::Camera camera{};
-        camera.SetDistance(4.8F);
+        camera.SetDistance(4.2F);
         camera.SetOrbitAngles(-1.65F, 0.18F);
         camera.SetTarget({0.0F, 1.0F, 0.0F});
 

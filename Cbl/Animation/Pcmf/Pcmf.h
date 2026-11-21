@@ -219,7 +219,7 @@ namespace Cbl::Pcmf
         float FootHeight{0.08F};
 
         /** Bounded pre-contact request per limb, contract impulse raw. */
-        std::uint32_t MaxPreContactImpulse{2048U};
+        std::uint32_t MaxPreContactImpulse{262144U};
 
         /** Bounded pelvis shift/crouch and force pose limits. */
         float MaxPelvisShift{0.04F};

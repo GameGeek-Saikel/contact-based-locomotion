@@ -530,8 +530,11 @@ namespace Cbl::Kernel::Coupling
 
         MotionForce AppliedTangentialForce[MaxMotionLimbs]{};
 
-        /** Per-limb applied normal impulse this tick, 1/65536 kg m/s. */
+        /** Per-limb applied propulsion impulse this tick, 1/65536 kg m/s. */
         MotionImpulse AppliedImpulse[MaxMotionLimbs]{};
+
+        /** Per-limb applied normal contact impulse this tick, 1/65536 kg m/s. */
+        MotionImpulse AppliedNormalImpulse[MaxMotionLimbs]{};
 
         /** Per-limb actual contact point used for the anchor correction, 20.12 m. */
         MotionVector AppliedContactPoint[MaxMotionLimbs]{};
@@ -849,7 +852,8 @@ namespace Cbl::Kernel::Coupling
                     continue;
                 }
                 stance = true;
-                if ((InPlan.ExpectedNormalImpulse[limb][tick] <= 0) || (InPlan.ExpectedLoadShare[limb][tick] == 0U))
+                if ((InPlan.ExpectedNormalImpulse[limb][tick] <= 0) || (InPlan.ExpectedLoadShare[limb][tick] == 0U) ||
+                    (InPlan.ExpectedLoadShare[limb][tick] > MotionFractionOne))
                 {
                     return ContractError::InvalidPlan;
                 }
@@ -898,6 +902,10 @@ namespace Cbl::Kernel::Coupling
         }
         if (InQuery.AppliedPlanId != 0U)
         {
+            if (InQuery.AppliedPlan.PlanId != InQuery.AppliedPlanId)
+            {
+                return ContractError::PlanNotExecutable;
+            }
             const ContractError planError{ValidateContactPlan(InQuery.AppliedPlan)};
             if (planError != ContractError::None)
             {

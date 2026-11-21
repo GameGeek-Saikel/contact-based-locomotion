@@ -581,7 +581,7 @@ namespace Cbl::Demo::PcmfLab
 
             query.AppliedPlan = InOutState.Scheduler.GetAppliedPlan();
             query.AppliedPlanId = InStep.AppliedPlanId;
-            query.ProposedPlanId = (InStep.TickKind == PlanTickKind::Replan) ? InStep.AppliedPlanId : 0U;
+            query.ProposedPlanId = 0U;
             query.PlanLeaseTicks = query.AppliedPlan.PlanLeaseTicks;
             query.PlanLeaseRemaining =
                 (query.AppliedPlan.PlanValidTo > InTick)
@@ -614,6 +614,8 @@ namespace Cbl::Demo::PcmfLab
                 Pcmf::Vector3 Centre{};
 
                 std::uint32_t AnchorAge{0U};
+
+                std::uint8_t HasAnchor{0U};
             };
 
             LimbEvidence evidence[Coupling::MaxMotionLimbs]{};
@@ -642,6 +644,7 @@ namespace Cbl::Demo::PcmfLab
                     {
                         limbEvidence.Centre = ToMeters(anchor.Point);
                         limbEvidence.AnchorAge = anchor.Age;
+                        limbEvidence.HasAnchor = 1U;
                     }
                     else if ((planApplied) && (query.AppliedPlanId != 0U))
                     {
@@ -686,7 +689,8 @@ namespace Cbl::Demo::PcmfLab
                 limbData.FootVelocitySource = static_cast<std::uint8_t>(Coupling::FootVelocitySource::ContactProgram);
                 limbData.NormalForce = static_cast<MotionForce>(forcePerLimb);
                 limbData.TangentialForce = 0;
-                limbData.Impulse = static_cast<MotionImpulse>(impulsePerLimb);
+                limbData.Impulse = 0;
+                limbData.NormalImpulse = static_cast<MotionImpulse>(impulsePerLimb);
                 limbData.LoadShare = share;
                 limbData.Traction = limbEvidence.Planted ? friction : 0U;
                 limbData.Windup = 0U;
@@ -699,8 +703,16 @@ namespace Cbl::Demo::PcmfLab
 
                 if (limbEvidence.Planted)
                 {
-                    const Pcmf::Vector3 toe{Pcmf::Add(limbEvidence.Centre, Pcmf::Scale(facing, SoleHalfLength))};
-                    const Pcmf::Vector3 heel{Pcmf::Add(limbEvidence.Centre, Pcmf::Scale(facing, -SoleHalfLength))};
+                    // The stable anchor is the sole contact point. Do not rebuild it as
+                    // "foot centre + toe offset": that would move the anchor by one sole
+                    // half-length every tick and trip the slip release.
+                    const Pcmf::Vector3 toe{limbEvidence.HasAnchor != 0U
+                                                ? limbEvidence.Centre
+                                                : Pcmf::Add(limbEvidence.Centre, Pcmf::Scale(facing, SoleHalfLength))};
+                    const Pcmf::Vector3 heel{
+                        limbEvidence.HasAnchor != 0U
+                            ? Pcmf::Subtract(limbEvidence.Centre, Pcmf::Scale(facing, SoleHalfLength * 2.0F))
+                            : Pcmf::Add(limbEvidence.Centre, Pcmf::Scale(facing, -SoleHalfLength))};
                     const Pcmf::Vector3 points[2]{toe, heel};
                     const std::uint32_t base{contactCount};
                     for (std::uint32_t point{0U}; point < 2U; ++point)
@@ -853,9 +865,18 @@ namespace Cbl::Demo::PcmfLab
             InOutState.ContactPose = Pcmf::Pose{};
             Pcmf::DecodePose(InOutState.Pose, InOutState.ContactPose);
 
-            std::int64_t correction[3]{static_cast<std::int64_t>(InOutState.Ledger.PoseCorrection[0]),
-                                       static_cast<std::int64_t>(InOutState.Ledger.PoseCorrection[1]),
-                                       static_cast<std::int64_t>(InOutState.Ledger.PoseCorrection[2])};
+            // Visible root = canonical body proxy + PoseRootOffset + DisplayRootResidual
+            // + the coupling's bounded PoseCorrection. PoseCorrection is one visible
+            // offset and is never written back to canonical state.
+            std::int64_t correction[3]{static_cast<std::int64_t>(InOutState.Ledger.PoseCorrection[0]) +
+                                           static_cast<std::int64_t>(InOutState.Report.PoseRootOffset[0]) +
+                                           static_cast<std::int64_t>(InOutState.Report.DisplayRoot.Residual.X),
+                                       static_cast<std::int64_t>(InOutState.Ledger.PoseCorrection[1]) +
+                                           static_cast<std::int64_t>(InOutState.Report.PoseRootOffset[1]) +
+                                           static_cast<std::int64_t>(InOutState.Report.DisplayRoot.Residual.Y),
+                                       static_cast<std::int64_t>(InOutState.Ledger.PoseCorrection[2]) +
+                                           static_cast<std::int64_t>(InOutState.Report.PoseRootOffset[2]) +
+                                           static_cast<std::int64_t>(InOutState.Report.DisplayRoot.Residual.Z)};
             const std::int64_t cap{InOutState.RootCorrectionCap};
             const std::uint64_t squared{static_cast<std::uint64_t>(
                 (correction[0] * correction[0]) + (correction[1] * correction[1]) + (correction[2] * correction[2]))};

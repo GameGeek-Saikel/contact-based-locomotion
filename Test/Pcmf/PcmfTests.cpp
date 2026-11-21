@@ -539,7 +539,16 @@ TEST(PcmfPattern, DiscreteSupportHysteresisAndFallbackOrder)
     fastOptions.Speed = 2.2F;
     ASSERT_TRUE(slow.Tick(MakeQuery(slowOptions)));
     ASSERT_TRUE(fast.Tick(MakeQuery(fastOptions)));
-    EXPECT_EQ(slow.Observation().SupportMask & 0x3U, slow.Observation().SupportMask & 0x3U);
+    // The support mask is produced by the discrete pattern, not by the continuous
+    // pose field. Rebuild the observed pattern's windows at the same phase and compare.
+    Pcmf::PatternSelection expectedPattern{};
+    Pcmf::PatternSelector::BuildWindows(static_cast<ContactRegime>(slow.Observation().ContactRegimeId),
+                                        static_cast<GaitDirection>(slow.Observation().DirectionId),
+                                        static_cast<TerrainClass>(slow.Observation().TerrainId),
+                                        2U,
+                                        expectedPattern);
+    const float phase{static_cast<float>(slow.Observation().BodyPhase) / 32767.0F};
+    EXPECT_EQ(slow.Observation().SupportMask & 0x3U, expectedPattern.SupportMask(phase) & 0x3U);
     EXPECT_LE(slow.Observation().SupportMask, 0x3U);
     EXPECT_LE(fast.Observation().SupportMask, 0x3U);
 }

@@ -40,10 +40,10 @@ namespace Cbl::Kernel::Coupling
         MotionAngle MaxPoseCorrectionYaw{4369};
 
         /** Maximum predicted pre-contact impulse per limb, 1/65536 kg m/s. */
-        MotionImpulse MaxPreContactImpulse{2048};
+        MotionImpulse MaxPreContactImpulse{262144};
 
         /** Prediction-debt cap per limb, 1/65536 kg m/s. */
-        MotionImpulse MaxPredictionDebt{8192};
+        MotionImpulse MaxPredictionDebt{524288};
 
         /** Ticks over which prediction debt is repaid. */
         std::uint32_t DebtRepayTicks{4U};
@@ -199,14 +199,9 @@ namespace Cbl::Kernel::Coupling
                         MotionForce InPeakForce,
                         std::uint32_t InReasonBits) noexcept;
 
-        /** Clamp a 20.12 vector to a magnitude cap. */
-        void ClampCorrection() noexcept;
-
         MotionSchedulerConfig Config{};
 
         ContactPlan CommittedPlan{};
-
-        ContactPlan PreviousCommittedPlan{};
 
         /** Plan view returned for the current tick; empty when no plan applies. */
         ContactPlan AppliedPlan{};
@@ -241,9 +236,6 @@ namespace Cbl::Kernel::Coupling
         MotionVector PredictedAnchor[MaxMotionLimbs]{};
 
         std::uint8_t PredictedAnchorValid[MaxMotionLimbs]{};
-
-        /** Per-limb last contact state and anchor. */
-        ContactState LastContactState[MaxMotionLimbs]{};
 
         /** Per-limb active contact-hole index + 1; zero means no open hole. */
         std::uint8_t OpenHole[MaxMotionLimbs]{};

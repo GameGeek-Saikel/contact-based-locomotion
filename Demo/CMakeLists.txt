@@ -203,7 +203,7 @@ else()
 endif()
 
 # ===== 唯一的 Demo 可执行文件 =====
-# 一个二进制、三种模式：--mode fused（默认）| animation | physics。
+# 一个二进制、四种模式：--mode fused（默认）| animation | pcmf | physics。
 # 三个产品曾经各自成目标（CBLDemo / CBLAnimationLab / CBLPhysicsLabVisual），代价是三份
 # 源清单、三套参数解析和三个启动路径；模式移到运行期后只有一个目标。
 if(NOT TARGET CBL::Pcml)
@@ -244,7 +244,7 @@ if(WIN32)
     target_link_libraries(CBLDemo PRIVATE opengl32)
 endif()
 
-# 三种模式的冒烟与探针用例：全部经统一二进制以 --mode animation 运行。
+# 各模式的冒烟与探针用例：统一经 CBLDemo 以 --mode 运行。
     if(CBL_BUILD_TESTS)
         # 逐片段逐腿发力调参的纯宿主侧回归：不加载资产、不开窗口，验证默认值/重置与连接性过滤。
         add_executable(CBLDemoLabTuningTests

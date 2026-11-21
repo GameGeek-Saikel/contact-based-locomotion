@@ -467,6 +467,7 @@ namespace Cbl::Pcmf
             OutReport.AppliedNormalForce[limb] = query.Limbs[limb].NormalForce;
             OutReport.AppliedTangentialForce[limb] = query.Limbs[limb].TangentialForce;
             OutReport.AppliedImpulse[limb] = query.Limbs[limb].Impulse;
+            OutReport.AppliedNormalImpulse[limb] = query.Limbs[limb].NormalImpulse;
             if (solveOutput.Anchors[limb].Valid != 0U)
             {
                 OutReport.AppliedContactPoint[limb] = solveOutput.Anchors[limb].Point;

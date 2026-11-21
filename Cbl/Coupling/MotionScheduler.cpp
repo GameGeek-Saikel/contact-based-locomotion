@@ -105,7 +105,6 @@ namespace Cbl::Kernel::Coupling
     void MotionScheduler::Reset() noexcept
     {
         CommittedPlan = ContactPlan{};
-        PreviousCommittedPlan = ContactPlan{};
         AppliedPlan = ContactPlan{};
         LastActualReport = MotionReport{};
         Predicted = PredictedReport{};
@@ -115,7 +114,6 @@ namespace Cbl::Kernel::Coupling
             PreContactImpulse[limb] = 0;
             PredictedAnchor[limb] = MotionVector{};
             PredictedAnchorValid[limb] = 0U;
-            LastContactState[limb] = ContactState::Swing;
             OpenHole[limb] = 0U;
         }
         CurrentTick = 0U;
@@ -205,13 +203,19 @@ namespace Cbl::Kernel::Coupling
         const bool teleport{HasQueryFlag(InQuery.Flags, QueryFlag::Teleport) ||
                             HasQueryFlag(InQuery.Flags, QueryFlag::Rollback)};
         const bool planApplied{IsPlanValid(CurrentTick) && (InQuery.AppliedPlanId == CommittedPlan.PlanId)};
-        if ((HasLastReport == 0U) || (Bootstrap != 0U) || teleport || (!planApplied))
+        const bool stale{(HasLastReport != 0U) &&
+                         ((InQuery.Tick > (LastReportTick + 1U)) || (InQuery.SnapshotAge > 1U))};
+        if ((HasLastReport == 0U) || (Bootstrap != 0U) || teleport || (!planApplied) || stale)
         {
             Predicted.Valid = 0U;
             Predicted.Flags = static_cast<std::uint32_t>(PredictionFlag::Fallback);
             if (teleport)
             {
                 Ledger.Flags |= static_cast<std::uint32_t>(MotionEvent::Teleport);
+            }
+            if (stale)
+            {
+                Predicted.Flags |= static_cast<std::uint32_t>(PredictionFlag::Fallback);
             }
             for (std::uint32_t limb{0U}; limb < Predicted.LimbCount; ++limb)
             {
@@ -245,11 +249,41 @@ namespace Cbl::Kernel::Coupling
 
             const bool plannedSupport{(plannedMask & (1U << limb)) != 0U};
             const ContactState lastState{LastActualReport.ContactStates[limb]};
+            const ContactState queryContact{InQuery.Limbs[limb].Contact};
             const MotionAnchor& lastAnchor{LastActualReport.Anchors[limb]};
 
+            // The query already contains the current contact evidence. The predictor
+            // serves those channels; it does not have to infer a plant from an older
+            // report. This is what keeps the host reference and the prediction consistent.
             if (plannedSupport)
             {
-                if ((lastState == ContactState::Confirmed) && (lastAnchor.Valid != 0U))
+                if (queryContact == ContactState::Confirmed)
+                {
+                    predicted.State = ContactState::Confirmed;
+                    predicted.Anchor = (lastAnchor.Valid != 0U) ? lastAnchor.Point : CommittedPlan.Limbs[limb].Foothold;
+                    predicted.AnchorAge = (lastAnchor.Valid != 0U) ? (lastAnchor.Age + 1U) : 1U;
+                    predicted.Validity = PredictionValidity::Stable;
+                    PredictedAnchor[limb] = predicted.Anchor;
+                    PredictedAnchorValid[limb] = 1U;
+                }
+                else if (queryContact == ContactState::PlanConfirmedSpeculative)
+                {
+                    predicted.State = ContactState::PlanConfirmedSpeculative;
+                    predicted.Anchor = CommittedPlan.Limbs[limb].Foothold;
+                    predicted.AnchorAge = 1U;
+                    predicted.Validity = PredictionValidity::Stable;
+                    predicted.SupportSpeculative = 1U;
+                    speculative = true;
+                    PredictedAnchor[limb] = predicted.Anchor;
+                    PredictedAnchorValid[limb] = 1U;
+                    if (planIndex < MaxPlanHorizon)
+                    {
+                        const MotionImpulse expected{CommittedPlan.ExpectedNormalImpulse[limb][planIndex]};
+                        PreContactImpulse[limb] =
+                            std::clamp(expected, static_cast<MotionImpulse>(0), Config.MaxPreContactImpulse);
+                    }
+                }
+                else if ((lastState == ContactState::Confirmed) && (lastAnchor.Valid != 0U))
                 {
                     predicted.State = ContactState::Confirmed;
                     predicted.Anchor = lastAnchor.Point;
@@ -260,21 +294,29 @@ namespace Cbl::Kernel::Coupling
                 }
                 else
                 {
-                    const MotionLimbPlan& limbPlan{CommittedPlan.Limbs[limb]};
-                    const bool inPreContact{(CurrentTick >= limbPlan.PlantTick) &&
-                                            ((CurrentTick - limbPlan.PlantTick) <= Config.PreContactTicks)};
+                    // Find the start of the current stance run. A long plan may contain
+                    // several plant/release runs; the first run is not the only one.
+                    std::uint32_t runStart{CurrentTick};
+                    const std::uint32_t planStart{CommittedPlan.PlanValidFrom};
+                    while ((runStart > planStart) &&
+                           ((SupportMaskAt(CommittedPlan, runStart - 1U) & (1U << limb)) != 0U))
+                    {
+                        --runStart;
+                    }
+                    const bool inPreContact{(CurrentTick >= runStart) &&
+                                            ((CurrentTick - runStart) <= Config.PreContactTicks)};
                     if (inPreContact && (planIndex < MaxPlanHorizon))
                     {
                         const MotionImpulse expected{CommittedPlan.ExpectedNormalImpulse[limb][planIndex]};
                         PreContactImpulse[limb] =
                             std::clamp(expected, static_cast<MotionImpulse>(0), Config.MaxPreContactImpulse);
                         predicted.State = ContactState::PlanConfirmedSpeculative;
-                        predicted.Anchor = limbPlan.Foothold;
+                        predicted.Anchor = CommittedPlan.Limbs[limb].Foothold;
                         predicted.AnchorAge = 0U;
                         predicted.Validity = PredictionValidity::Stable;
                         predicted.SupportSpeculative = 1U;
                         speculative = true;
-                        PredictedAnchor[limb] = limbPlan.Foothold;
+                        PredictedAnchor[limb] = predicted.Anchor;
                         PredictedAnchorValid[limb] = 1U;
                     }
                     else
@@ -285,7 +327,7 @@ namespace Cbl::Kernel::Coupling
                     }
                 }
             }
-            else if (lastState == ContactState::Confirmed)
+            else if ((queryContact == ContactState::Confirmed) || (lastState == ContactState::Confirmed))
             {
                 // A loaded kernel contact is authoritative; the plan proposed swing.
                 predicted.State = ContactState::Confirmed;
@@ -294,7 +336,7 @@ namespace Cbl::Kernel::Coupling
                 predicted.Validity = PredictionValidity::Uncertain;
                 predicted.ReasonBits = static_cast<std::uint32_t>(PredictionFlag::PhaseUncertain);
                 PredictedAnchor[limb] = lastAnchor.Point;
-                PredictedAnchorValid[limb] = 1U;
+                PredictedAnchorValid[limb] = (lastAnchor.Valid != 0U) ? 1U : 0U;
             }
             else
             {
@@ -345,7 +387,8 @@ namespace Cbl::Kernel::Coupling
 
         const ContractError queryError{ValidateMotionQuery(InQuery)};
         const ContractError reportError{ValidateMotionReport(InReport)};
-        if ((queryError != ContractError::None) || (reportError != ContractError::None))
+        if ((queryError != ContractError::None) || (reportError != ContractError::None) ||
+            (InReport.Tick != InQuery.Tick))
         {
             next.PredictionFlags |= static_cast<std::uint32_t>(PredictionFlag::Fallback);
             next.Flags |= static_cast<std::uint32_t>(PredictionFlag::Fallback);
@@ -392,8 +435,15 @@ namespace Cbl::Kernel::Coupling
 
             if (Predicted.Valid != 0U)
             {
-                const std::int64_t debt{static_cast<std::int64_t>(Ledger.PredictionDebt[limb]) +
-                                        PreContactImpulse[limb] - InReport.AppliedImpulse[limb]};
+                // Debt is only the speculative/pre-contact prediction error. Ordinary
+                // confirmed stance has no predicted impulse, so it must not accrue debt
+                // against the full normal contact impulse.
+                std::int64_t debt{static_cast<std::int64_t>(Ledger.PredictionDebt[limb])};
+                if (PreContactImpulse[limb] != 0)
+                {
+                    debt += static_cast<std::int64_t>(PreContactImpulse[limb]) -
+                            static_cast<std::int64_t>(InReport.AppliedNormalImpulse[limb]);
+                }
                 const std::int64_t capped{ClampInt64(debt, -Config.MaxPredictionDebt, Config.MaxPredictionDebt)};
                 if (capped != debt)
                 {
@@ -407,7 +457,10 @@ namespace Cbl::Kernel::Coupling
                 Ledger.ContactCorrection[limb] = static_cast<MotionImpulse>(-repay);
             }
 
-            const bool mismatch{(predicted.Validity != PredictionValidity::Fallback) && (actual != predicted.State)};
+            const bool expectedLanding{(predicted.State == ContactState::PlanConfirmedSpeculative) &&
+                                       (actual == ContactState::Confirmed)};
+            const bool mismatch{(predicted.Validity != PredictionValidity::Fallback) && (actual != predicted.State) &&
+                                (!expectedLanding)};
             if (mismatch)
             {
                 Ledger.PredictionFlags |= static_cast<std::uint32_t>(PredictionFlag::ContactHole);
@@ -419,7 +472,7 @@ namespace Cbl::Kernel::Coupling
                 {
                     const MotionImpulse expected{CommittedPlan.ExpectedNormalImpulse[limb][planIndex]};
                     const std::int64_t missing{
-                        Abs64(static_cast<std::int64_t>(expected) - InReport.AppliedImpulse[limb])};
+                        Abs64(static_cast<std::int64_t>(expected) - InReport.AppliedNormalImpulse[limb])};
                     RecordHole(limb,
                                CurrentTick,
                                static_cast<MotionImpulse>(std::min<std::int64_t>(missing, 0x7FFFFFFF)),
@@ -482,10 +535,6 @@ namespace Cbl::Kernel::Coupling
         LastReportTick = InQuery.Tick;
         HasLastReport = 1U;
         Bootstrap = 0U;
-        for (std::uint32_t limb{0U}; limb < MaxMotionLimbs; ++limb)
-        {
-            LastContactState[limb] = InReport.ContactStates[limb];
-        }
         return Ledger;
     }
 
@@ -560,7 +609,7 @@ namespace Cbl::Kernel::Coupling
 
     bool MotionScheduler::CommitPlan(const ContactPlan& InDraft, std::uint32_t InTick) noexcept
     {
-        if ((InDraft.State != PlanState::Draft) && (InDraft.State != PlanState::Committed))
+        if ((CurrentKind != PlanTickKind::Replan) || (InDraft.State != PlanState::Draft))
         {
             return false;
         }
@@ -568,8 +617,10 @@ namespace Cbl::Kernel::Coupling
         {
             return false;
         }
+        const std::uint32_t maxHorizon{
+            std::min(std::max(1U, Config.PlanHorizonTicks), std::max(1U, Config.MaxLeaseTicks))};
         if ((InDraft.PlanValidTo <= InDraft.PlanValidFrom) ||
-            ((InDraft.PlanValidTo - InDraft.PlanValidFrom) > MaxPlanHorizon) ||
+            ((InDraft.PlanValidTo - InDraft.PlanValidFrom) > maxHorizon) ||
             (InDraft.SupportScheduleCount > MaxPlanHorizon))
         {
             return false;
@@ -596,7 +647,6 @@ namespace Cbl::Kernel::Coupling
             next.PlanLeaseTicks = next.PlanValidTo - next.PlanValidFrom;
             next.LeaseRemaining = next.PlanValidTo - InTick;
             NextPlanId = std::max(NextPlanId, next.PlanId + 1U);
-            PreviousCommittedPlan = CommittedPlan;
             CommittedPlan = next;
             Ledger.ProposedPlanId = next.PlanId;
             Ledger.ReleasedAnchorMask = 0U;
@@ -629,7 +679,6 @@ namespace Cbl::Kernel::Coupling
                             static_cast<std::uint32_t>(MotionEvent::AnchorsReleased);
         }
         NextPlanId = std::max(NextPlanId, next.PlanId + 1U);
-        PreviousCommittedPlan = CommittedPlan;
         CommittedPlan = next;
         Ledger.ProposedPlanId = next.PlanId;
         Ledger.Flags |= static_cast<std::uint32_t>(MotionEvent::PlanCommitted);
