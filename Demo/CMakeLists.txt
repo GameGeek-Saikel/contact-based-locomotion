@@ -217,6 +217,7 @@ add_executable(CBLDemo
     App/AnimationLab/Lab/LabAnimation.cpp
     App/AnimationLab/Lab/LabDebugControls.cpp
     App/AnimationLab/Lab/LabFootGrounding.cpp
+    App/AnimationLab/Lab/LabForceConfig.cpp
     App/AnimationLab/Lab/LabKernel.cpp
     App/AnimationLab/Lab/LabMovement.cpp
     App/AnimationLab/Lab/LabProbesContact.cpp
@@ -250,6 +251,7 @@ endif()
         # 逐片段逐腿发力调参的纯宿主侧回归：不加载资产、不开窗口，验证默认值/重置与连接性过滤。
         add_executable(CBLDemoLabTuningTests
             ${CMAKE_SOURCE_DIR}/Test/Demo/LabTuningTest.cpp
+            App/AnimationLab/Lab/LabForceConfig.cpp
             App/AnimationLab/Lab/LabTuning.cpp
         )
         cbl_apply_host_settings(CBLDemoLabTuningTests)

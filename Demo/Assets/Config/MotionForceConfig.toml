@@ -1,0 +1,50 @@
+# CBL designer force data. Values are host inputs consumed by the kernel;
+# arrays are [left_leg, right_leg]. Missing keys keep the implementation default.
+# Range: force_n [-1,100000] N (-1 = speed servo), windup_s [-1,5] s,
+# follow_through_s [0,5] s, direction_deg [-180,180], brake_coefficient [-1,2],
+# slip_limit_m [-1,1] m.
+
+[clips."Walk_Fwd_Loop"]
+force_n = [900.0, 900.0]
+windup_s = [0.08, 0.08]
+follow_through_s = [0.02, 0.02]
+direction_deg = [0.0, 0.0]
+brake_coefficient = [0.7, 0.7]
+slip_limit_m = [0.045, 0.045]
+
+[clips."Walk_Bwd_Loop"]
+force_n = [700.0, 700.0]
+windup_s = [0.10, 0.10]
+direction_deg = [0.0, 0.0]
+slip_limit_m = [0.045, 0.045]
+
+[clips."Walk_L_Loop"]
+force_n = [800.0, 800.0]
+windup_s = [0.08, 0.08]
+direction_deg = [-8.0, -8.0]
+slip_limit_m = [0.045, 0.045]
+
+[clips."Walk_R_Loop"]
+force_n = [800.0, 800.0]
+windup_s = [0.08, 0.08]
+direction_deg = [8.0, 8.0]
+slip_limit_m = [0.045, 0.045]
+
+[clips."Jog_Fwd_Loop"]
+force_n = [1400.0, 1400.0]
+windup_s = [0.06, 0.06]
+follow_through_s = [0.04, 0.04]
+brake_coefficient = [0.65, 0.65]
+slip_limit_m = [0.045, 0.045]
+
+[clips."Jog_Bwd_Loop"]
+force_n = [1100.0, 1100.0]
+windup_s = [0.08, 0.08]
+slip_limit_m = [0.045, 0.045]
+
+[clips."Run_Fwd_Loop"]
+force_n = [1800.0, 1800.0]
+windup_s = [0.05, 0.05]
+follow_through_s = [0.05, 0.05]
+brake_coefficient = [0.60, 0.60]
+slip_limit_m = [0.045, 0.045]

@@ -47,6 +47,7 @@
 #include <AnimationLab/Lab/LabTuning.h>
 #include <AnimationLab/Visual/LabDebugUi.h>
 
+#include <AnimationLab/Lab/LabForceConfig.h>
 #include <AnimationLab/Lab/LabInternal.h>
 
 #include <imgui.h>
@@ -698,6 +699,11 @@ namespace Cbl::Demo::AnimationLab
                     {
                         return false;
                     }
+                    continue;
+                }
+                if ((std::strcmp(argument, "--force-config") == 0) && ((index + 1) < argc))
+                {
+                    OutOptions.ForceConfigPath = argv[++index];
                     continue;
                 }
                 if ((std::strcmp(argument, "--clip-index") == 0) && ((index + 1) < argc))
@@ -1823,6 +1829,29 @@ namespace Cbl::Demo
         }
         // 逐片段调参表在数据库就绪后建一次；之后只 resize 不重建数据库。
         ResetLabClipTuning(app);
+        {
+            const char* forceConfig{options.ForceConfigPath};
+            if (forceConfig == nullptr)
+            {
+                forceConfig = CBL_DEMO_ASSET_DIR "/Config/MotionForceConfig.toml";
+            }
+            std::vector<LabForceConfigEntry> entries{};
+            std::string configError{};
+            if (LoadLabForceConfigFile(forceConfig, entries, configError))
+            {
+                const std::size_t matched{ApplyLabForceConfig(app, entries)};
+                std::printf("force config: %s (%zu entries, %zu matched)\n", forceConfig, entries.size(), matched);
+            }
+            else if (options.ForceConfigPath != nullptr)
+            {
+                std::fprintf(stderr, "force config failed: %s: %s\n", forceConfig, configError.c_str());
+                return 1;
+            }
+            else
+            {
+                std::fprintf(stderr, "force config skipped: %s: %s\n", forceConfig, configError.c_str());
+            }
+        }
         if (app.Settings.ClipShowcase && app.MotionMatchingReady)
         {
             const Anim::MotionDatabase& database{app.MotionRuntime.GetDatabase()};

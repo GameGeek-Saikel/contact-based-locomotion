@@ -343,6 +343,8 @@ namespace Cbl::Demo::AnimationLab
         std::uint32_t ClipShowcaseIndex{0U};
         bool ClipIndexSpecified{false};
         std::string ClipName{};
+        /** 设计师发力配置文件；nullptr 使用默认 Demo/Assets/Config/MotionForceConfig.toml。 */
+        const char* ForceConfigPath{nullptr};
         /** 调试：固定控制帧偏航，便于从侧面看楼梯脚部。 */
         float FixedControlYaw{0.0F};
         bool FixedControlYawSet{false};
