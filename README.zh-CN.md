@@ -91,8 +91,11 @@ ctest --preset dev
 Build\run-demo.bat                          rem 菜单
 Build\run-demo.bat -Mode fused              rem Demo 本体（默认）
 Build\run-demo.bat -Mode physics            rem 真实 UAL 片段物理展示
-Build\run-demo.bat -Mode animation          rem PCMF 纯动画展示
-Build\run-demo.bat -Check                   rem 探针与截图
+Build\run-demo.bat -Mode animation          rem PCMF 融合预设展示
+Build\run-demo.bat -Mode physics -Terrain stairs   rem 启动时切换地形
+Build\run-demo.bat -Mode animation --preset 1      rem Walk→Jog 融合预设
+Build\run-demo.bat -Mode capsule                   rem 胶囊参考
+Build\run-demo.bat -Check                   rem 层冒烟、重定向门禁与截图
 Build\cbl.bat -Task run -Mode fused         rem 脚本化启动
 ```
 
@@ -100,10 +103,10 @@ Build\cbl.bat -Task run -Mode fused         rem 脚本化启动
 |---|---|---|
 | `fused`（默认） | 内核接触/力驱动的 Demo 本体 + 完整 PCMF 场 + 计划/修正；课程地形与调试 HUD | [Demo](Docs/Implementation/Demo.md) |
 | `physics` | 单条真实 UAL 动画自动播放，内核驱动；显示发力、位移、滑移、逐脚载荷，支持动画/地形 UI 切换 | [Demo](Docs/Implementation/Demo.md) |
-| `animation`（`pcmf` 别名） | 不接内核的 PCMF 本体，支持原语混合与合成地形 | [PCMF 展示](Docs/Implementation/PcmfPreview.md) |
+| `animation`（`pcmf` 别名） | 参考身体 + PCMF 融合预设（Walk→Jog、方向扫掠、原地转身）与四种地形 | [PCMF 展示](Docs/Implementation/PcmfPreview.md) |
 | `reference` / `reference-animation` / `capsule` | 借用的 Motion Matching 融合/纯动画参考与胶囊物理参考 | [Animation Lab](Docs/Testing/AnimationLab.md)、[Physics Lab](Docs/Testing/PhysicsLab.md) |
 
-调试面板默认打开，启动语言为英文；`F3` 或 `--debug-language zh` 切换到中文。`F1` 隐藏面板，`F2` 收起面板，`Ctrl+Q` 退出。见 [Debug UI](Docs/Implementation/DebugUi.md)。
+三个展示层共用 PCMF HUD；`F1` 隐藏，`Ctrl+Q` 退出。参考 AnimationLab 模式保留自己的面板（默认英文，`F3` 切中文，`F2` 收起）。见 [Debug UI](Docs/Implementation/DebugUi.md)。
 
 ## 接入
 

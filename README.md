@@ -89,8 +89,11 @@ ctest --preset dev
 Build\run-demo.bat                          rem menu
 Build\run-demo.bat -Mode fused              rem Demo body (default)
 Build\run-demo.bat -Mode physics            rem real UAL clip physics showcase
-Build\run-demo.bat -Mode animation          rem PCMF-only animation showcase
-Build\run-demo.bat -Check                   rem probes and screenshot
+Build\run-demo.bat -Mode animation          rem PCMF blend presets
+Build\run-demo.bat -Mode physics -Terrain stairs   rem terrain selectable at launch
+Build\run-demo.bat -Mode animation --preset 1      rem Walk->Jog blend preset
+Build\run-demo.bat -Mode capsule                   rem capsule reference
+Build\run-demo.bat -Check                   rem layer smoke + retarget gate + screenshot
 Build\cbl.bat -Task run -Mode fused         rem scripted launch
 ```
 
@@ -98,10 +101,10 @@ Build\cbl.bat -Task run -Mode fused         rem scripted launch
 |---|---|---|
 | `fused` (default) | Kernel contact/force body + full PCMF field + plan/correction; course terrain and debug HUD | [Demo](Docs/Implementation/Demo.md) |
 | `physics` | One auto-played UAL clip driven by the kernel; force, displacement, slip, per-foot load, clip/terrain UI | [Demo](Docs/Implementation/Demo.md) |
-| `animation` (`pcmf` alias) | PCMF-only body with primitive blending and synthetic terrain | [PCMF showcase](Docs/Implementation/PcmfPreview.md) |
+| `animation` (`pcmf` alias) | Reference body with PCMF blending presets (Walk→Jog, direction sweep, turn) and four terrains | [PCMF showcase](Docs/Implementation/PcmfPreview.md) |
 | `reference` / `reference-animation` / `capsule` | Borrowed Motion Matching fused/pure-animation reference and capsule-only kernel reference | [Animation Lab](Docs/Testing/AnimationLab.md), [Physics Lab](Docs/Testing/PhysicsLab.md) |
 
-The debug panel opens by default. It starts in English and switches to Chinese with `F3` or `--debug-language zh`. `F1` hides the panel, `F2` collapses it, and `Ctrl+Q` quits. See [Debug UI](Docs/Implementation/DebugUi.md).
+The three showcase layers draw the PCMF HUD; `F1` hides it and `Ctrl+Q` quits. The reference AnimationLab modes keep their own options/animation/performance/physics panel: it starts in English and switches to Chinese with `F3` or `--debug-language zh`; `F2` collapses it. See [Debug UI](Docs/Implementation/DebugUi.md).
 
 ## Integration
 

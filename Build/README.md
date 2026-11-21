@@ -20,7 +20,7 @@ Six scripts, each with one job:
 
 | Script | Purpose |
 |---|---|
-| `run-demo.bat` | Launcher: menu, direct mode selection, animation self-check |
+| `run-demo.bat` | Launcher: menu, direct layer selection, headless demo self-check |
 | `cbl.bat` | Single entry point for build, test, gates, format, lint, artifacts, and run |
 | `build.bat` | Configure, build, and test with MSVC |
 | `build-clang.bat` | clang-cl strict-warning gate |
@@ -31,11 +31,13 @@ Six scripts, each with one job:
 rem Most common: double-click for the menu
 Build\run-demo.bat
 
-rem Or select a mode directly
-Build\run-demo.bat -Mode animation
-Build\run-demo.bat -Mode pcmf
-Build\run-demo.bat -Mode physics -Headless --frames 600
-Build\run-demo.bat -Check                 rem probes and screenshot
+rem Or select a layer directly
+Build\run-demo.bat -Mode fused
+Build\run-demo.bat -Mode physics -Terrain stairs
+Build\run-demo.bat -Mode physics -Headless -Primitive 2
+Build\run-demo.bat -Mode animation --preset 1
+Build\run-demo.bat -Mode capsule
+Build\run-demo.bat -Check                 rem layer smoke + retarget gate + screenshot
 ```
 
 Build and gates:
@@ -47,8 +49,10 @@ Build\cbl.bat -Task format -Fix
 Build\cbl.bat -Task lint
 Build\cbl.bat -Task artifacts   rem reject tracked build outputs
 Build\cbl.bat -Task anim        rem same as run-demo.bat -Check
-Build\cbl.bat -Task run -Mode animation
-Build\cbl.bat -Task run -Mode pcmf
+Build\cbl.bat -Task run -Mode fused
+Build\cbl.bat -Task run -Mode physics --terrain stairs
+Build\cbl.bat -Task run -Mode animation --preset 1
+Build\cbl.bat -Task run -Mode capsule
 ```
 
 ## Batch conventions

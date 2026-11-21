@@ -117,6 +117,11 @@ Build\cbl.bat -Task run -Mode fused --headless --frames 90 --terrain course
 Build\cbl.bat -Task run -Mode physics --headless --frames 90 --terrain stairs
 Build\cbl.bat -Task run -Mode animation --headless --frames 90 --terrain flat --preset 1
 Build\cbl.bat -Task run -Mode animation --headless --frames 120 --align-limit 0.05
+
+rem The launcher adds the layer shortcuts and the smoke suite:
+Build\run-demo.bat -Mode physics -Terrain stairs
+Build\run-demo.bat -Mode animation --preset 1
+Build\run-demo.bat -Check
 ```
 
 `ctest` registers one headless smoke entry per layer, per-animation and
