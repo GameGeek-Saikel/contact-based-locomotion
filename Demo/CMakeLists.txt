@@ -255,6 +255,10 @@ endif()
         target_link_libraries(CBLDemoLabTuningTests PRIVATE CBLDemoSettings)
         cbl_link_googletest(CBLDemoLabTuningTests "demo")
 
+        add_test(NAME CBLPcmfPreviewHeadlessSmoke
+            COMMAND CBLDemo --mode pcmf --headless --frames 10)
+        set_tests_properties(CBLPcmfPreviewHeadlessSmoke PROPERTIES LABELS "pcmf;demo")
+
         add_test(NAME CBLAnimationLabHeadlessSmoke
             COMMAND CBLDemo --mode animation --headless --frames 10)
         set_tests_properties(CBLAnimationLabHeadlessSmoke PROPERTIES LABELS "animation;demo")

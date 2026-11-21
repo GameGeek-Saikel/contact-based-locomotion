@@ -132,13 +132,13 @@ Build\cbl.bat -Task run -Mode animation     rem 脚本化启动
 ## 测试
 
 ```cmd
-Build\cbl.bat -Task test       rem 64 个 CTest 项，642 个 GoogleTest 用例
+Build\cbl.bat -Task test       rem 65 个 CTest 项，642 个 GoogleTest 用例
 Build\cbl.bat -Task gate       rem clang-cl 严格告警
 Build\cbl.bat -Task format     rem clang-format 23.1.2 基线
 Build\cbl.bat -Task lint       rem 源码模式扫描
 ```
 
-CTest 每个测试目标注册一项。64 项覆盖内核、验收、动画、物理、Demo 探针与基准；九个 GoogleTest 二进制共 642 个用例。目标清单、探针矩阵与验收证据见 [Docs/Testing/README.md](Docs/Testing/README.md)。
+CTest 每个测试目标注册一项。65 项覆盖内核、验收、动画、物理、Demo 探针与基准；九个 GoogleTest 二进制共 642 个用例。目标清单、探针矩阵与验收证据见 [Docs/Testing/README.md](Docs/Testing/README.md)。
 
 ## 文档
 
