@@ -1019,7 +1019,7 @@ namespace
             {
                 drive += InLoop.GetKernelNormalForce(foot);
             }
-            ImGui::Text("support contacts %u   load sum %.0f N   phase %.3f",
+            ImGui::Text("contact points %u   load sum %.0f N   phase %.3f",
                         InLoop.GetQuery().ContactPointCount,
                         static_cast<double>(drive),
                         static_cast<double>(InLoop.GetObservability().BodyPhase) / 32767.0);
