@@ -643,6 +643,19 @@ namespace Cbl::Demo::PcmfLab
 
     bool PcmlLoop::Initialize(const PcmlConfig& InConfig) noexcept
     {
+        const Pcmf::Skeleton skeleton{PcmfReference::MakeReferenceSkeleton()};
+        Pcmf::Field field{};
+        if (!PcmfReference::BuildReferenceField(skeleton, Pcmf::FieldSettings{}, field))
+        {
+            return false;
+        }
+        return Initialize(InConfig, skeleton, std::move(field));
+    }
+
+    bool PcmlLoop::Initialize(const PcmlConfig& InConfig,
+                              const Pcmf::Skeleton& InSkeleton,
+                              Pcmf::Field&& InField) noexcept
+    {
         delete Data;
         Data = new State{};
         Data->Config = InConfig;
@@ -663,11 +676,11 @@ namespace Cbl::Demo::PcmfLab
             return false;
         }
 
-        Data->Skeleton = PcmfReference::MakeReferenceSkeleton();
+        Data->Skeleton = InSkeleton;
         if ((Data->Skeleton.JointCount == 0U) || (Data->Skeleton.LimbCount == 0U))
         {
             Data->Failed = 1U;
-            Data->LastErrorText = "reference skeleton is empty";
+            Data->LastErrorText = "host skeleton is empty";
             return false;
         }
 
@@ -678,18 +691,13 @@ namespace Cbl::Demo::PcmfLab
         backendConfig.ProducePlanDraft = 1U;
         backendConfig.EnableAnchors = 1U;
         backendConfig.ForcedPrimitiveId = config.ForcedPrimitiveId;
-        Pcmf::FieldSettings fieldSettings{};
-        fieldSettings.TopK = backendConfig.TopK;
-        fieldSettings.Temperature = backendConfig.Temperature;
-        fieldSettings.PhaseKeys = backendConfig.PhaseKeys;
-        Pcmf::Field field{};
-        if (!PcmfReference::BuildReferenceField(Data->Skeleton, fieldSettings, field))
+        if (!InField.IsInitialized())
         {
             Data->Failed = 1U;
-            Data->LastErrorText = "reference field build failed";
+            Data->LastErrorText = "host PCMF field is not initialized";
             return false;
         }
-        if (!Data->Backend.Initialize(Data->Skeleton, std::move(field), backendConfig))
+        if (!Data->Backend.Initialize(Data->Skeleton, std::move(InField), backendConfig))
         {
             Data->Failed = 1U;
             Data->LastErrorText = "PCMF backend initialization failed";

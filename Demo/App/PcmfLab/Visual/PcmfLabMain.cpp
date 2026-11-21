@@ -1001,13 +1001,6 @@ namespace Cbl::Demo
             scene.BuildCourse();
         }
 
-        Pcml::PcmlLoop loop{};
-        if (!loop.Initialize(MakeConfig(options)))
-        {
-            std::fprintf(stderr, "pcml: initialization failed: %s\n", loop.GetLastError());
-            return 1;
-        }
-
         Core::WindowConfig windowConfig{};
         windowConfig.Title = gShowcaseLayer;
         windowConfig.Width = 1280;
@@ -1025,6 +1018,12 @@ namespace Cbl::Demo
         if (!ualPreview.Initialize(DefaultUalModelPath()))
         {
             std::fprintf(stderr, "pcml: UAL model load failed: %s\n", DefaultUalModelPath());
+            return 1;
+        }
+        Pcml::PcmlLoop loop{};
+        if (!loop.Initialize(MakeConfig(options), ualPreview.GetSkeleton(), ualPreview.TakeField()))
+        {
+            std::fprintf(stderr, "pcml: initialization failed: %s\n", loop.GetLastError());
             return 1;
         }
 
@@ -1193,9 +1192,15 @@ namespace Cbl::Demo
                 std::fprintf(stderr, "pcml: tick failed: %s\n", loop.GetLastError());
             }
 
-            const Math::Vec3 bodyDemo{ToDemo(loop.GetBodyPosition())};
-            camera.SetTarget({bodyDemo.x, bodyDemo.y + 0.10F, bodyDemo.z});
-            ualPreview.Update(loop.GetSpeed(), loop.GetConfig().FixedDeltaSeconds);
+            const Pcmf::Vector3 visibleRoot{
+                loop.GetWorldPose()
+                    .Joints[std::min(loop.GetSkeleton().RootJoint, loop.GetSkeleton().JointCount - 1U)]
+                    .Translation};
+            const Math::Vec3 bodyDemo{ToDemo(visibleRoot)};
+            camera.SetTarget({bodyDemo.x, bodyDemo.y - 0.60F, bodyDemo.z});
+            Pcmf::Pose visiblePose{};
+            Pcmf::DecodePose(loop.GetPose(), visiblePose);
+            ualPreview.Update(visiblePose);
 
             int width{0};
             int height{0};
@@ -1209,7 +1214,7 @@ namespace Cbl::Demo
             const Math::Mat4 viewProjection{camera.GetProjectionMatrix(static_cast<float>(std::max(width, 1)) /
                                                                        static_cast<float>(std::max(height, 1))) *
                                             camera.GetViewMatrix()};
-            ualPreview.Render(loop.GetBodyPosition(), loop.GetBodyYaw(), viewProjection);
+            ualPreview.Render(visibleRoot, loop.GetBodyYaw(), viewProjection);
             draw.BeginFrame();
             draw.SetDepthTestEnabled(false);
             DrawGrid(draw);

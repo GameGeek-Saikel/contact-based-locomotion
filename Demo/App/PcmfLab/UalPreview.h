@@ -4,16 +4,17 @@
 
 /**
  * @file UalPreview.h
- * @brief Real UAL character rendering for the PCMF showcase layers.
+ * @brief UAL-sampled PCMF field and visible UAL character.
  *
- * The host loads the UAL model and its animation clips, selects Idle/Walk/Run by
- * PCMF body speed, and advances the existing AnimationPlayer. The rendered avatar
- * is real UAL data; the PCMF still owns the query, plan, pose report, and coupling
- * correction shown by the debug HUD. This is a display adapter only.
+ * This adapter samples real UAL clips into PCMF field primitives, builds a PCMF
+ * skeleton from the UAL skin hierarchy, and renders the same skeleton back onto the
+ * UAL skinned model. The PCMF pose and the model therefore share one joint mapping:
+ * no separate Motion Matching clip playback is used for the visible avatar.
  */
 
 #pragma once
 
+#include <Cbl/Animation/Pcmf/Field.h>
 #include <Cbl/Animation/Pcmf/Skeleton.h>
 
 #include <Demo/Animation/AnimationPlayer.h>
@@ -31,19 +32,23 @@ namespace Cbl::Demo::PcmfLab
     public:
         UalPreview() = default;
 
-        /** Load UAL glTF and create the skinned model. Requires an active GL context. */
+        /** Load UAL, sample the PCMF field, and create the skinned model. Needs GL. */
         [[nodiscard]] bool Initialize(const char* InModelPath) noexcept;
 
-        /** @return Whether asset, player, and model are ready. */
         [[nodiscard]] bool IsInitialized() const noexcept;
 
-        /** Select Idle/Walk/Run by speed and advance the UAL animation by one tick. */
-        void Update(float InSpeedMetersPerSecond, float InDeltaSeconds) noexcept;
+        /** @return The PCMF skeleton built from the UAL skin hierarchy. */
+        [[nodiscard]] const Pcmf::Skeleton& GetSkeleton() const noexcept;
 
-        /** Draw the skinned character at the PCMF body root. */
+        /** Move the UAL-sampled field into the PCMF backend. */
+        [[nodiscard]] Pcmf::Field TakeField() noexcept;
+
+        /** Apply one PCMF local pose to the UAL skeleton and resolve model matrices. */
+        void Update(const Pcmf::Pose& InPose) noexcept;
+
+        /** Draw the UAL character at the PCMF body root. */
         void Render(const Pcmf::Vector3& InBodyPosition, float InBodyYaw, const Math::Mat4& InViewProjection) noexcept;
 
-        /** @return The loaded asset, for diagnostics. */
         [[nodiscard]] const Asset::GltfAsset& GetAsset() const noexcept;
 
     private:
@@ -51,10 +56,9 @@ namespace Cbl::Demo::PcmfLab
         Animation::AnimationPlayer Player{};
         Render::SkinnedModel Model{};
         std::vector<Math::Mat4> JointMatrices{};
-        std::int32_t IdleClip{-1};
-        std::int32_t WalkClip{-1};
-        std::int32_t RunClip{-1};
-        std::int32_t CurrentClip{-1};
+        std::vector<std::int32_t> JointToNode{};
+        Pcmf::Skeleton SkeletonData{};
+        Pcmf::Field FieldData{};
         float PelvisHeight{0.0F};
         bool Initialized{false};
     };

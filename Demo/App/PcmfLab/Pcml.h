@@ -156,6 +156,11 @@ namespace Cbl::Demo::PcmfLab
          */
         [[nodiscard]] bool Initialize(const PcmlConfig& InConfig = PcmlConfig{}) noexcept;
 
+        /** Initialize with a host-built skeleton/field (for the UAL-sampled PCMF field). */
+        [[nodiscard]] bool Initialize(const PcmlConfig& InConfig,
+                                      const Pcmf::Skeleton& InSkeleton,
+                                      Pcmf::Field&& InField) noexcept;
+
         /** Clear the body, ticks, scheduler, backend, and diagnostics; keep the config. */
         void Reset() noexcept;
 
