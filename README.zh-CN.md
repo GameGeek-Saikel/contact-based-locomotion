@@ -101,7 +101,7 @@ Build\cbl.bat -Task run -Mode fused         rem 脚本化启动
 |---|---|---|
 | `fused`（默认） | 内核接触/力驱动的 Demo 本体 + 完整 PCMF 场 + 计划/修正；课程地形与调试 HUD | [Demo](Docs/Implementation/Demo.md) |
 | `physics` | 单条真实 UAL 动画自动播放，内核驱动在无限平坦/斜坡/楼梯窗口上；显示发力、位移、滑移、逐脚载荷，支持动画/地形 UI 切换 | [Demo](Docs/Implementation/Demo.md) |
-| `animation` | PCMF 运动场层：手动八向/横移、top-k Pose Matching、场混合/过渡，固定宽度且与纯物理一致的 UI，无内核身体 | [PCMF 展示](Docs/Implementation/PcmfPreview.md) |
+| `animation` | PCMF 运动场层：手动八向/横移、top-k Pose Matching、场混合/过渡，与纯物理一致的专用固定尺寸面板，无内核身体 | [PCMF 展示](Docs/Implementation/PcmfPreview.md) |
 
 三个展示层都会在 `Build/out/logs` 下写入 `demo.log`、`input.log` 与 `ticks.csv`（可用 `--log-dir` 改写）。融合/物理 HUD 使用 `F1`、`Ctrl+Q`；第 3 层使用与纯物理一致的固定宽度面板，显示运动场 regime/direction、输入/横移、Pose Matching top-k 与过渡。见 [Debug UI](Docs/Implementation/DebugUi.md) 与 [PCMF 展示](Docs/Implementation/PcmfPreview.md)。
 

@@ -99,7 +99,7 @@ Build\cbl.bat -Task run -Mode fused         rem scripted launch
 |---|---|---|
 | `fused` (default) | Kernel contact/force body + full PCMF field + plan/correction; course terrain and debug HUD | [Demo](Docs/Implementation/Demo.md) |
 | `physics` | One auto-played UAL clip driven by the kernel on infinite flat/slope/stairs windows; force, displacement, slip, per-foot load, clip/terrain UI | [Demo](Docs/Implementation/Demo.md) |
-| `animation` | PCMF motion-field layer: manual 8-way/strafe, top-k pose matching, field blending/transitions, fixed pure-physics-style panel, no kernel body | [PCMF preview](Docs/Implementation/PcmfPreview.md) |
+| `animation` | PCMF motion-field layer: manual 8-way/strafe, top-k pose matching, field blending/transitions, dedicated fixed-size panel, no kernel body | [PCMF preview](Docs/Implementation/PcmfPreview.md) |
 
 All three showcase layers write `demo.log`, `input.log`, and `ticks.csv` under `Build/out/logs` (override with `--log-dir`). The fused/physics HUD uses `F1` and `Ctrl+Q`; layer 3 uses the same fixed-width panel as pure physics, showing the motion-field regime/direction, input/strafe, pose-matching top-k, and transitions. See [Debug UI](Docs/Implementation/DebugUi.md) and [PCMF preview](Docs/Implementation/PcmfPreview.md).
 

@@ -81,11 +81,13 @@ and the phase/contact pattern. There is no kernel body and no contact force
 authority. The layer starts in manual 8-way/strafe mode; `--auto-drive` enables
 the scripted Walk→Jog/direction/turn presets.
 
-The UI is the same fixed-width Pure physics showcase panel: motion-field
+The layer has a dedicated fixed-width Pure animation panel with the same size and
+default ImGui styling as the Pure physics panel: PCMF field status, motion-field
 regime/direction, input and strafe direction, top-k **pose matching** candidates
-with weights and distances, active blend, pattern/phase, and the last dominant
-transition. It does not scale with the window and adds no styling beyond the
-default ImGui widgets. The layer also writes the full per-tick session log.
+with weights and distances, phase, and the last dominant transition. It does not
+scale with the window and adds no colors or custom widgets. The old PCMF debug
+HUD is not drawn for this layer. The layer also writes the full per-tick session
+log.
 
 The borrowed Motion Matching AnimationLab remains an internal test entry point
 (`--mode internal-reference-animation`), not a demo layer.

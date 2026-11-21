@@ -1943,6 +1943,88 @@ namespace
         ImGui::End();
     }
 
+    /**
+     * @brief Dedicated fixed-size pure-animation panel.
+     *
+     * This is not the PCMF debug/HUD panel: it shows the paper's motion-field
+     * behavior for the whole layer (manual/auto movement, pose matching, strafe,
+     * transitions) with the same fixed width and default styling as pure physics.
+     */
+    void DrawPureAnimationPanel(Pcml::PcmlLoop& InLoop, std::uint8_t& InOutTerrain) noexcept
+    {
+        ImGui::SetNextWindowPos(ImVec2(550.0F, 12.0F), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(360.0F, 0.0F), ImGuiCond_FirstUseEver);
+        ImGui::Begin("Pure animation showcase");
+
+        int terrain{(InOutTerrain == 0U) ? 0 : ((InOutTerrain == 2U) ? 1 : ((InOutTerrain == 3U) ? 2 : -1))};
+        if (ImGui::Combo("terrain", &terrain, "flat\0slope\0stairs\0"))
+        {
+            gTerrainRequest = static_cast<std::uint8_t>((terrain == 0) ? 0U : ((terrain == 1) ? 2U : 3U));
+        }
+
+        ImGui::TextUnformatted("field  PCMF motion field (top-k pose match)");
+        ImGui::Text("mode  %s", gAutoDriveEnabled ? "auto-drive preset" : "manual");
+        ImGui::Text("input  forward %.2f  right %.2f  turn %.2f  speed %.2f",
+                    static_cast<double>(gLastInput.MoveForward),
+                    static_cast<double>(gLastInput.MoveRight),
+                    static_cast<double>(gLastInput.Turn),
+                    static_cast<double>(gLastInput.TargetSpeed));
+        ImGui::Text("strafe  %s",
+                    (gLastInput.MoveRight > 0.05F)    ? "right"
+                    : (gLastInput.MoveRight < -0.05F) ? "left"
+                                                      : "centered");
+
+        const Pcmf::PcmfObservability& observation{InLoop.GetObservability()};
+        const Pcmf::FieldPrimitiveInfo active{ActivePrimitiveInfo(InLoop)};
+        char activeName[64]{};
+        PrimitiveLabel(active, activeName, sizeof(activeName));
+        ImGui::Separator();
+        ImGui::Text("animation  %s",
+                    (active.PrimitiveId == 0U && active.Name[0] == '\0') ? "blended field" : activeName);
+        ImGui::Text("phase  body %.2f  L %.2f / R %.2f",
+                    static_cast<double>(observation.BodyPhase) / 32767.0,
+                    static_cast<double>(observation.LimbPhase[0]) / 32767.0,
+                    static_cast<double>(observation.LimbPhase[1]) / 32767.0);
+        ImGui::Text("speed  %.2f m/s   pattern  %s / %s",
+                    static_cast<double>(InLoop.GetSpeed()),
+                    RegimeName(observation.ContactRegimeId),
+                    DirectionName(observation.DirectionId));
+
+        ImGui::Separator();
+        ImGui::TextUnformatted("pose matching");
+        const std::uint32_t weightCount{std::min(observation.WeightCount, Pcmf::MaxDisplayedWeights)};
+        if (weightCount == 0U)
+        {
+            ImGui::TextUnformatted("  (none)");
+        }
+        for (std::uint32_t index{0U}; index < weightCount; ++index)
+        {
+            const Pcmf::FieldWeightView& weight{observation.Weights[index]};
+            const Pcmf::FieldPrimitiveInfo info{InLoop.GetBackend().GetPrimitiveInfo(weight.PrimitiveId)};
+            char label[64]{};
+            PrimitiveLabel(info, label, sizeof(label));
+            ImGui::Text("  %-12s weight %.3f  distance %.3f",
+                        label,
+                        static_cast<double>(weight.Weight) / 32767.0,
+                        static_cast<double>(weight.Distance));
+        }
+
+        ImGui::Separator();
+        ImGui::Text("transition  %s", (gTransition[0] != '\0') ? gTransition : "steady");
+        ImGui::Text(
+            "pattern epoch %u   tick %llu", observation.PhaseEpoch, static_cast<unsigned long long>(InLoop.GetTick()));
+        if (!InLoop.IsHealthy())
+        {
+            ImGui::Text("status  FAILED: %s", InLoop.GetLastError());
+        }
+        else
+        {
+            ImGui::TextUnformatted("status  running");
+        }
+
+        ImGui::End();
+    }
+
     void DrawHud(Pcml::PcmlLoop& InLoop, bool& InOutShowHud, std::uint32_t InRenderedFrames) noexcept
     {
         if (!InOutShowHud)
@@ -2798,8 +2880,18 @@ namespace Cbl::Demo
             ImGui_ImplOpenGL3_NewFrame();
             ImGui_ImplSDL3_NewFrame();
             ImGui::NewFrame();
-            DrawHud(loop, showHud, static_cast<std::uint32_t>(renderedFrames));
-            DrawShowcasePanel(loop, options.Terrain);
+            if (gActiveLayer == Cbl::Demo::ShowcaseLayer::Animation)
+            {
+                if (showHud)
+                {
+                    DrawPureAnimationPanel(loop, options.Terrain);
+                }
+            }
+            else
+            {
+                DrawHud(loop, showHud, static_cast<std::uint32_t>(renderedFrames));
+                DrawShowcasePanel(loop, options.Terrain);
+            }
             if (loop.GetForcedPrimitive() != loggedPrimitive)
             {
                 loggedPrimitive = loop.GetForcedPrimitive();
