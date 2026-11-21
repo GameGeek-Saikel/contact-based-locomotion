@@ -228,9 +228,10 @@ namespace Cbl::Kernel::Coupling
 
         std::uint8_t Bootstrap{1U};
 
-        std::uint8_t Reserved0{0U};
+        /** Explicit padding; never read, but keeps the private state's byte layout stable. */
+        [[maybe_unused]] std::uint8_t Reserved0{0U};
 
-        std::uint8_t Reserved1{0U};
+        [[maybe_unused]] std::uint8_t Reserved1{0U};
 
         /** Prediction anchor per limb, kept for the next correction. */
         MotionVector PredictedAnchor[MaxMotionLimbs]{};

@@ -423,6 +423,9 @@ namespace Cbl::Kernel::Coupling
         /** Contact-phase mask from the applied plan. */
         std::uint16_t ContactMask{0U};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved0{0U};
+
         /** Flags: saturated, unknown, slope. */
         std::uint32_t Flags{0U};
 
@@ -453,6 +456,9 @@ namespace Cbl::Kernel::Coupling
         std::uint8_t CoPValid{0U};
 
         std::uint8_t FootVelocitySource{static_cast<std::uint8_t>(FootVelocitySource::Planner)};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint8_t Reserved0[3]{};
 
         /** Normal/tangential force, 1/1024 N. */
         MotionForce NormalForce{0};
@@ -488,6 +494,9 @@ namespace Cbl::Kernel::Coupling
         /** Authored fraction of the proposed foot velocity, Q0.15. */
         MotionFraction AuthoredFraction{0U};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved1{0U};
+
         /** Limb flags: valid, authority clipped, predicted. */
         std::uint32_t Flags{0U};
     };
@@ -511,6 +520,9 @@ namespace Cbl::Kernel::Coupling
 
         MotionDirection Normal{};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved0{0U};
+
         /** Support-patch slope in the plane frame, 16.16. */
         std::int32_t GradientX{0};
 
@@ -524,10 +536,16 @@ namespace Cbl::Kernel::Coupling
 
         MotionDirection Normal{};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved0{0U};
+
         MotionVector SurfaceVelocity{};
 
         /** Static friction, Q0.15. */
         MotionFraction Friction{0U};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved1{0U};
 
         /** Normal force, 1/1024 N. */
         MotionForce NormalForce{0};
@@ -574,6 +592,9 @@ namespace Cbl::Kernel::Coupling
 
         MotionDirection Normal{};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved0{0U};
+
         std::int32_t GradientX{0};
 
         std::int32_t GradientY{0};
@@ -599,6 +620,9 @@ namespace Cbl::Kernel::Coupling
         /** Chosen-foothold confidence, Q0.15. */
         MotionFraction Confidence{0U};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved0{0U};
+
         /** Swing clearance, 20.12 m. */
         MotionPosition SwingClearance{0};
 
@@ -611,6 +635,9 @@ namespace Cbl::Kernel::Coupling
         MotionVector Point{};
 
         MotionDirection Normal{};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved0{0U};
 
         /** Deterministic score, 16.16; higher is better. */
         std::int32_t Score{0};
@@ -635,6 +662,9 @@ namespace Cbl::Kernel::Coupling
         PlanTickKind TickKind{PlanTickKind::Replan};
 
         PlanState State{PlanState::NoPlan};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved0{0U};
 
         std::uint32_t PlanValidFrom{0U};
 
@@ -807,6 +837,9 @@ namespace Cbl::Kernel::Coupling
         std::int64_t LiftActuatorBudget{0};
 
         std::uint32_t Flags{0U};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint32_t Reserved{0U};
     };
 
     /** Angular momentum ledger summary carried by the report. */
@@ -823,6 +856,9 @@ namespace Cbl::Kernel::Coupling
         std::int64_t YawCap{0};
 
         std::uint32_t Flags{0U};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint32_t Reserved{0U};
     };
 
     /** One classified contact hole. */
@@ -850,6 +886,9 @@ namespace Cbl::Kernel::Coupling
     {
         ContactState State{ContactState::Swing};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint8_t Reserved0[3]{};
+
         MotionVector Anchor{};
 
         std::uint32_t AnchorAge{0U};
@@ -867,6 +906,9 @@ namespace Cbl::Kernel::Coupling
         std::uint8_t SupportSpeculative{0U};
 
         std::uint8_t Reserved{0U};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint8_t Reserved2{0U};
 
         std::uint32_t PlanId{0U};
 
@@ -895,5 +937,8 @@ namespace Cbl::Kernel::Coupling
         std::uint16_t SnapshotAge{0U};
 
         PredictedLimb Limbs[MaxMotionLimbs]{};
+
+        /** Explicit tail padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint32_t Reserved{0U};
     };
 }  // namespace Cbl::Kernel::Coupling

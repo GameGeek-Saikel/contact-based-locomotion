@@ -14,7 +14,9 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstddef>
 #include <cstring>
+#include <new>
 #include <type_traits>
 
 namespace Cbl::Tests
@@ -65,6 +67,36 @@ namespace Cbl::Tests
             plane.Flags = InConfirmed ? static_cast<std::uint32_t>(Coupling::SupportPlaneFlag::Confirmed) : 0U;
             ++InOutQuery.SupportCount;
         }
+
+        /**
+         * @brief 报告默认初始化后仍保留垃圾背景的填充字节偏移。
+         *
+         * 用默认初始化（不带 @c {}）而不是值初始化：值初始化可能把填充清零，掩盖隐式空洞。返回
+         * @c sizeof(T) 表示没有隐式填充。契约对象跨边界逐位传递，任何隐式空洞都会让相同内容比较不等。
+         */
+        template<class T> [[nodiscard]] std::size_t FirstImplicitPaddingByte() noexcept
+        {
+            alignas(T) unsigned char left[sizeof(T)];
+            alignas(T) unsigned char right[sizeof(T)];
+            std::memset(left, 0xCD, sizeof(T));
+            std::memset(right, 0xAB, sizeof(T));
+            ::new (static_cast<void*>(left)) T;
+            ::new (static_cast<void*>(right)) T;
+            for (std::size_t index{0U}; index < sizeof(T); ++index)
+            {
+                if (left[index] != right[index])
+                {
+                    return index;
+                }
+            }
+            return sizeof(T);
+        }
+
+        /** @brief 断言 @p T 没有隐式填充。 */
+        template<class T> void ExpectNoImplicitPadding(const char* InTypeName)
+        {
+            EXPECT_EQ(FirstImplicitPaddingByte<T>(), sizeof(T)) << InTypeName << "：隐式填充会让逐位比较与哈希不稳定";
+        }
     }  // namespace
 
     // ===== 契约布局 =====
@@ -78,6 +110,35 @@ namespace Cbl::Tests
         EXPECT_TRUE(std::is_trivially_copyable_v<Coupling::MotionReportLatch>);
         EXPECT_TRUE(std::is_trivially_copyable_v<Coupling::CouplingConfig>);
         EXPECT_TRUE(std::is_trivially_copyable_v<Coupling::ReconcileResult>);
+    }
+
+    TEST(CouplingContract, MotionContractsHaveNoImplicitPadding)
+    {
+        ExpectNoImplicitPadding<Coupling::MotionQuery>("MotionQuery");
+        ExpectNoImplicitPadding<Coupling::MotionReport>("MotionReport");
+        ExpectNoImplicitPadding<Coupling::ContactPlan>("ContactPlan");
+        ExpectNoImplicitPadding<Coupling::MotionLimbPlan>("MotionLimbPlan");
+        ExpectNoImplicitPadding<Coupling::MotionFootholdCandidate>("MotionFootholdCandidate");
+        ExpectNoImplicitPadding<Coupling::MotionTrajectorySample>("MotionTrajectorySample");
+        ExpectNoImplicitPadding<Coupling::MotionLimb>("MotionLimb");
+        ExpectNoImplicitPadding<Coupling::MotionSupport>("MotionSupport");
+        ExpectNoImplicitPadding<Coupling::MotionContactPoint>("MotionContactPoint");
+        ExpectNoImplicitPadding<Coupling::MotionContactFrame>("MotionContactFrame");
+        ExpectNoImplicitPadding<Coupling::SupportPlane>("SupportPlane");
+        ExpectNoImplicitPadding<Coupling::TrajectorySample>("TrajectorySample");
+        ExpectNoImplicitPadding<Coupling::EnvironmentProxy>("EnvironmentProxy");
+        ExpectNoImplicitPadding<Coupling::FootChannel>("FootChannel");
+        ExpectNoImplicitPadding<Coupling::MotionEnergySummary>("MotionEnergySummary");
+        ExpectNoImplicitPadding<Coupling::MotionAngularSummary>("MotionAngularSummary");
+        ExpectNoImplicitPadding<Coupling::MotionForceResponse>("MotionForceResponse");
+        ExpectNoImplicitPadding<Coupling::MotionContactHole>("MotionContactHole");
+        ExpectNoImplicitPadding<Coupling::MotionLedgerState>("MotionLedgerState");
+        ExpectNoImplicitPadding<Coupling::PredictedLimb>("PredictedLimb");
+        ExpectNoImplicitPadding<Coupling::PredictedReport>("PredictedReport");
+        ExpectNoImplicitPadding<Coupling::MotionPoseBuffer>("MotionPoseBuffer");
+        ExpectNoImplicitPadding<Coupling::MotionPoseJoint>("MotionPoseJoint");
+        ExpectNoImplicitPadding<Coupling::MotionAnchor>("MotionAnchor");
+        ExpectNoImplicitPadding<Coupling::MotionDisplayRoot>("MotionDisplayRoot");
     }
 
     TEST(CouplingContract, CapacityMatchesProbeContract)

@@ -20,8 +20,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <new>
 
 namespace
 {
@@ -30,24 +32,61 @@ namespace
 
     constexpr float Pi{3.14159265358979323846F};
 
+    /**
+     * @brief Rounds to the nearest integer, halfway cases away from zero.
+     *
+     * `std::lround` is not `constexpr` in the C++ standard; MSVC rejects it in a constant expression while
+     * libstdc++ accepts its builtin form. This helper keeps the test helpers usable in constant expressions on
+     * every toolchain.
+     */
+    [[nodiscard]] constexpr long long RoundToNearest(float InValue)
+    {
+        return static_cast<long long>((InValue < 0.0F) ? (InValue - 0.5F) : (InValue + 0.5F));
+    }
+
+    /**
+     * @brief Reports the first padding byte that default-initialisation leaves at its background value.
+     *
+     * Default-initialisation (no braces) keeps the padding bytes from the surrounding storage; value
+     * initialisation can zero them and hide the hole. The observability block is compared byte for byte
+     * by the PCML determinism test, so it must have no implicit padding.
+     */
+    template<class T> [[nodiscard]] std::size_t FirstImplicitPaddingByte() noexcept
+    {
+        alignas(T) unsigned char left[sizeof(T)];
+        alignas(T) unsigned char right[sizeof(T)];
+        std::memset(left, 0xCD, sizeof(T));
+        std::memset(right, 0xAB, sizeof(T));
+        ::new (static_cast<void*>(left)) T;
+        ::new (static_cast<void*>(right)) T;
+        for (std::size_t index{0U}; index < sizeof(T); ++index)
+        {
+            if (left[index] != right[index])
+            {
+                return index;
+            }
+        }
+        return sizeof(T);
+    }
+
     constexpr MotionPosition Meter(float InMeters)
     {
-        return static_cast<MotionPosition>(std::lround(InMeters * 4096.0F));
+        return static_cast<MotionPosition>(RoundToNearest(InMeters * 4096.0F));
     }
 
     constexpr MotionSpeed Speed(float InMetersPerSecond)
     {
-        return static_cast<MotionSpeed>(std::lround(InMetersPerSecond * 65536.0F));
+        return static_cast<MotionSpeed>(RoundToNearest(InMetersPerSecond * 65536.0F));
     }
 
     constexpr MotionAngle Angle(float InRadians)
     {
-        return static_cast<MotionAngle>(std::lround(InRadians * 65536.0F));
+        return static_cast<MotionAngle>(RoundToNearest(InRadians * 65536.0F));
     }
 
     constexpr MotionFraction Fraction(float InValue)
     {
-        return static_cast<MotionFraction>(std::lround(std::clamp(InValue, 0.0F, 1.0F) * 32767.0F));
+        return static_cast<MotionFraction>(RoundToNearest(std::clamp(InValue, 0.0F, 1.0F) * 32767.0F));
     }
 
     [[nodiscard]] float ToMeters(MotionPosition InRaw)
@@ -346,6 +385,12 @@ namespace
         }
     }
 }  // namespace
+
+TEST(PcmfContract, ObservabilityHasNoImplicitPadding)
+{
+    EXPECT_EQ(FirstImplicitPaddingByte<Pcmf::PcmfObservability>(), sizeof(Pcmf::PcmfObservability))
+        << "隐式填充会让 PCML 的逐位确定性比较在无意间读到栈上垃圾";
+}
 
 TEST(PcmfSkeleton, ReferenceCountsBindPoseAndRoundTrip)
 {

@@ -35,6 +35,8 @@ The contract is for an **upright, yaw-only, quasi-static** load model. It has no
 
 This table is the only fixed-point statement. Position and root do not use a `12.4` layout. The 20.12 range covers scene-scale travel, and the 45 mm slip gate spans 184 quanta, so it is resolvable at the transport quantum.
 
+Fixed-layout blocks spell every alignment gap as an explicit `Reserved` member. The query, report, plan, predicted report, and observability blocks are compared and hashed byte for byte; implicit padding would let indeterminate stack bytes make otherwise identical ticks disagree.
+
 ## Query fields
 
 | Block | Field | Type/unit | Frame | Capacity | Invalid |

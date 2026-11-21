@@ -202,6 +202,9 @@ namespace Cbl::Kernel::Coupling
 
         std::int16_t NormalZ{0};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved1{0U};
+
         Math::SpeedScalar VelocityX{};
 
         Math::SpeedScalar VelocityY{};
@@ -215,6 +218,9 @@ namespace Cbl::Kernel::Coupling
         std::uint16_t Channel{0x00FFU};
 
         std::uint32_t Flags{0U};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint32_t Reserved0{0U};
     };
 
     static_assert(Math::IsPodContract<SupportPlane>(), "支撑平面必须可平凡复制且标准布局");
@@ -289,11 +295,17 @@ namespace Cbl::Kernel::Coupling
         /** @ref QueryFlag 的位组合。 */
         std::uint32_t Flags{0U};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint32_t Reserved5{0U};
+
         TrajectorySample Trajectory[MaxTrajectorySamples]{};
 
         SupportPlane Supports[MaxSupportPlanes]{};
 
         std::uint32_t SupportCount{0U};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint32_t Reserved3{0U};
 
         EnvironmentProxy Environment[MaxEnvironmentProxies]{};
 
@@ -326,6 +338,9 @@ namespace Cbl::Kernel::Coupling
         /** Body facing, Q0.15 horizontal unit vector. */
         MotionDirection BodyFacing{};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved6{0U};
+
         MotionAngle BodyYawRate{0};
 
         /** Accounted body height above the support plane, 20.12 m. */
@@ -342,6 +357,9 @@ namespace Cbl::Kernel::Coupling
         std::uint16_t SnapshotAge{0U};
 
         std::uint16_t StyleId{0U};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint32_t Reserved7{0U};
 
         std::uint64_t HostProbeHash{0U};
 
@@ -416,6 +434,9 @@ namespace Cbl::Kernel::Coupling
 
         MotionFraction EnvironmentConfidence{0U};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved8{0U};
+
         /** Requested body speed, 16.16 m/s; a host hint for pattern selection. */
         MotionSpeed WishSpeed{0};
 
@@ -424,6 +445,9 @@ namespace Cbl::Kernel::Coupling
 
         /** Tick kind resolved by the coupling layer for this tick. */
         PlanTickKind TickKind{PlanTickKind::Replan};
+
+        /** Explicit tail padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint8_t Reserved4[3]{};
     };
 
     static_assert(alignof(MotionQuery) == 8U, "downlink query must be 8-byte aligned");
@@ -442,6 +466,9 @@ namespace Cbl::Kernel::Coupling
         std::uint8_t ReleaseReason{0U};
 
         std::uint8_t Flags{0U};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint32_t Reserved0{0U};
 
         /** 世界锚点（推进相所在位置）。 */
         Math::PositionScalar AnchorX{};
@@ -463,6 +490,9 @@ namespace Cbl::Kernel::Coupling
 
         std::int16_t NormalZ{0};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved1{0U};
+
         Math::PositionScalar GroundOffset{};
 
         /** 脚锁混合权重，Q1.15。 */
@@ -470,6 +500,9 @@ namespace Cbl::Kernel::Coupling
 
         /** 逐脚滑移比，Q1.15（1.0 = 与身体同步）。 */
         std::uint16_t SlipRatio{UnitFraction};
+
+        /** Explicit tail padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint32_t Reserved2{0U};
     };
 
     static_assert(Math::HasSizeAndAlign<FootChannel, 80U, 8U>(), "上行通道必须是 80 字节，按 8 字节对齐");

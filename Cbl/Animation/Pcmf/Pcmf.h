@@ -34,6 +34,9 @@ namespace Cbl::Pcmf
 
         Coupling::MotionFraction Weight{0U};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t Reserved{0U};
+
         float Distance{0.0F};
     };
 
@@ -74,6 +77,9 @@ namespace Cbl::Pcmf
 
         std::uint8_t PlanState{0U};
 
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t PlanReserved{0U};
+
         std::uint32_t SupportMask{0U};
 
         std::uint32_t QualityFlags{0U};
@@ -94,6 +100,9 @@ namespace Cbl::Pcmf
         std::uint8_t PatternChanged{0U};
 
         std::uint8_t TransitionActive{0U};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t TransitionReserved{0U};
 
         std::uint32_t TransitionTicksRemaining{0U};
 
@@ -121,6 +130,9 @@ namespace Cbl::Pcmf
         std::uint8_t PlanAccepted{0U};
 
         std::uint8_t PlanExpired{0U};
+
+        /** Explicit padding: keeps the byte-wise contract free of implicit holes. */
+        std::uint16_t PlanReserved2{0U};
 
         std::uint32_t ReleasedAnchorMask{0U};
 

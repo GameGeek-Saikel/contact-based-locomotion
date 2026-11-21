@@ -969,7 +969,7 @@ namespace Cbl::Pcmf
             {
                 const Coupling::MotionLimbPlan& limbPlan{InInput.AppliedPlan->Limbs[limb]};
                 if ((limbPlan.ContactFrameCount > 0U) &&
-                    ((limbPlan.ContactFrameBase + limbPlan.ContactFrameCount) >
+                    ((static_cast<std::uint32_t>(limbPlan.ContactFrameBase) + limbPlan.ContactFrameCount) >
                      std::min(query.ContactFrameCount, Coupling::MaxContactFrames)))
                 {
                     OutOutput.QualityFlags |= static_cast<std::uint32_t>(Coupling::MotionQualityFlag::FrameInvalid);
