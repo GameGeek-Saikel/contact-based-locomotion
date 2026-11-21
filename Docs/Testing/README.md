@@ -179,5 +179,5 @@ Build and gate details are in [BuildGates.md](../Reference/BuildGates.md).
 | `CBLPcmfTests` | Field weights/patterns/phase, plan draft validity and causality, contact solve, force/root invariants, null-backend fallback, terrain queries |
 | `CBLPcmlTests` | PCML loop: reference and kernel body modes, forced primitive, course terrain, plan/lease timing, bounded correction, determinism |
 | `CBLPcmfFusedHeadlessSmoke` | `--mode fused --headless --frames 90 --terrain course`: kernel + PCMF Demo body |
-| `CBLPcmfPhysicsHeadlessSmoke` | `--mode physics --headless --frames 90 --terrain course`: single-primitive kernel showcase |
+| `CBLUalPhysicsHeadlessSmoke` | `--mode physics --headless --frames 90 --scene course --clip Walk_Fwd_Loop`: real UAL clip + kernel showcase |
 | `CBLPcmfAnimationHeadlessSmoke` | `--mode animation --headless --frames 90 --terrain course`: PCMF-only showcase |

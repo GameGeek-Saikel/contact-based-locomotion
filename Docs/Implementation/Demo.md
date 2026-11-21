@@ -7,7 +7,7 @@ who owns displacement.
 | Layer | Command | Body owner | Animation source |
 |---|---|---|---|
 | Demo body (default) | `CBLDemo --mode fused` | Kernel contact/force loop | Full PCMF field |
-| Pure physics | `CBLDemo --mode physics` | Kernel contact/force loop | One PCMF primitive, auto-played |
+| Pure physics | `CBLDemo --mode physics` | Kernel contact/force loop | One UAL animation clip, auto-played |
 | Pure animation | `CBLDemo --mode animation` | Host reference integrator | One PCMF primitive or the blended field |
 
 The borrowed Motion Matching stack remains available as reference material, not
@@ -37,13 +37,14 @@ debt/holes, and quality flags.
 
 ## Layer 2: Pure physics showcase
 
-`--mode physics` forces one reference PCMF primitive and auto-plays it. The
-selected primitive's direction drives the input: Idle stays in place, forward
-walks forward, back walks backward, and strafe primitives move sideways. The
-kernel still owns displacement and contacts, so the HUD reports real kernel
-normal force, per-foot load, displacement, and foot slip while the primitive
-plays. Use the `primitive` combo to switch among all 20 reference primitives and
-`terrain` to switch flat/course at runtime.
+`--mode physics` loads the real UAL model and animation assets (UAL1 plus the
+supplement), then forces one UAL clip at a time. The selected clip's authored
+direction drives the input: Idle stays in place, Walk_Fwd moves forward, Walk_Bwd
+backward, and the L/R clips strafe. The kernel still owns displacement and
+contacts, so the HUD and the `UAL clip showcase` window report real kernel normal
+force, support feet, per-foot load, displacement, and foot slip while the clip
+plays. The `clip` combo switches every loaded UAL clip; `terrain` switches
+flat/full/course at runtime.
 
 ## Layer 3: Pure animation showcase
 
@@ -91,7 +92,9 @@ showcase layers after it:
 |---|---|
 | Before (`dev`, reference) | ![Reference fused demo](../Assets/debug-view.png) |
 | After, Demo body | ![Fused showcase](../Assets/showcase-fused.png) |
-| After, pure physics | ![Physics showcase](../Assets/showcase-physics.png) |
+| Before, physics layer (procedural PCMF) | ![Physics before](../Assets/showcase-physics-before.png) |
+| After, physics layer (real UAL clip) | ![UAL physics showcase](../Assets/showcase-physics.png) |
+| After, Motion Matching reference (real UAL) | ![UAL reference](../Assets/showcase-reference-ual.png) |
 | After, pure animation | ![Animation showcase](../Assets/showcase-animation.png) |
 
 The before image for the pure-animation HUD is
@@ -105,7 +108,8 @@ the prior PCMF preview at the same 1280x720 flat/auto-drive scenario.
 | `W/A/S/D`, `Shift` | Fused body input |
 | Left/right drag, wheel | Orbit/zoom |
 | `T` or `terrain` combo | Flat/course |
-| `primitive` combo | Forced PCMF primitive or blended field |
+| `clip` combo (physics) | Any loaded UAL animation |
+| `primitive` combo (fused/animation) | Forced PCMF primitive or blended field |
 | `F1` | HUD |
 | `R` | Reset |
 | `Ctrl+Q` | Quit |

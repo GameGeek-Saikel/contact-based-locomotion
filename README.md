@@ -27,7 +27,7 @@ The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). C
 - Deterministic kernel: 48-byte quantized canonical state, 60 Hz fixed tick, authority arbitration, contact budget, friction cones, energy projection, support constraint, collide-and-slide, replay hashing, and a stable C ABI.
 - Contract: fixed-capacity `MotionQuery`, `MotionReport`, and `MotionLedger`; authority modes; residual ledger. The target motion extension carries facing/height, per-limb force/impulse, and prediction fields.
 - Morphology-neutral coupling: eight per-limb channels; a six-leg slice through the same budget, solve, and coupling path.
-- Three showcase layers: fused kernel + PCMF Demo body, per-primitive physics showcase, and PCMF-only animation showcase; borrowed reference modes remain available.
+- Three showcase layers: fused kernel + PCMF Demo body, real-UAL clip physics showcase, and PCMF-only animation showcase; borrowed reference modes remain available.
 - C++20, CMake 3.24 or newer, OpenGL 3.3, and a C ABI for C#, GDScript, Rust, and engine plugins.
 
 Known limitations: the PCMF is a bounded humanoid prototype, not a measured production result. The binary field asset, coverage optimizer, quality-vs-clips gate, full terrain matrix, and performance/scale targets remain specified work. Height/facing/collision are accounted, not contact-impulse physical. Kernel fixed-point is bitwise; the PCMF prototype is deterministic for the same input sequence, and full decision-record replay is specified. See [Claim boundary](Docs/Architecture/ClaimBoundary.md) and [Status](Docs/Architecture/Status.md).
@@ -88,7 +88,7 @@ ctest --preset dev
 ```cmd
 Build\run-demo.bat                          rem menu
 Build\run-demo.bat -Mode fused              rem Demo body (default)
-Build\run-demo.bat -Mode physics            rem per-primitive physics showcase
+Build\run-demo.bat -Mode physics            rem real UAL clip physics showcase
 Build\run-demo.bat -Mode animation          rem PCMF-only animation showcase
 Build\run-demo.bat -Check                   rem probes and screenshot
 Build\cbl.bat -Task run -Mode fused         rem scripted launch
@@ -97,7 +97,7 @@ Build\cbl.bat -Task run -Mode fused         rem scripted launch
 | Mode | What runs | Documentation |
 |---|---|---|
 | `fused` (default) | Kernel contact/force body + full PCMF field + plan/correction; course terrain and debug HUD | [Demo](Docs/Implementation/Demo.md) |
-| `physics` | One auto-played PCMF primitive driven by the kernel; force, displacement, slip, per-foot load | [PCMF showcase](Docs/Implementation/PcmfPreview.md) |
+| `physics` | One auto-played UAL clip driven by the kernel; force, displacement, slip, per-foot load, clip/terrain UI | [Demo](Docs/Implementation/Demo.md) |
 | `animation` (`pcmf` alias) | PCMF-only body with primitive blending and synthetic terrain | [PCMF showcase](Docs/Implementation/PcmfPreview.md) |
 | `reference` / `reference-animation` / `capsule` | Borrowed Motion Matching fused/pure-animation reference and capsule-only kernel reference | [Animation Lab](Docs/Testing/AnimationLab.md), [Physics Lab](Docs/Testing/PhysicsLab.md) |
 

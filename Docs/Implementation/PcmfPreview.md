@@ -1,13 +1,12 @@
 # PCMF showcase layers
 
-The PCMF preview now drives three layers of the Demo. All of them run the motion
-contract, the coupling scheduler, and a PCMF backend. Only the Demo body and the
-pure-physics layer run the kernel host character.
+The PCMF loop drives the fused Demo body and the pure-animation showcase. The
+pure-physics showcase is a separate UAL-clip layer driven by the same kernel and
+debug UI; it is documented in [Demo](Demo.md).
 
 | Mode | Body | Animation | Kernel |
 |---|---|---|---|
 | `fused` | kernel contact/force loop | blended PCMF field | yes |
-| `physics` | kernel contact/force loop | one forced PCMF primitive, auto-played | yes |
 | `animation` | host reference integrator | one primitive or blended field, auto-played | no |
 
 `--mode pcmf` is an alias for `--mode animation`.

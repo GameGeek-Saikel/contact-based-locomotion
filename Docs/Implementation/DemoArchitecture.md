@@ -9,7 +9,7 @@ active.
 | Layer | Entry | Body owner | Animation | Dependencies |
 |---|---|---|---|---|
 | Demo body | `CBLDemo --mode fused` (default) | kernel host character | full PCMF field | Kernel + Coupling + PCMF + Host |
-| Pure physics | `CBLDemo --mode physics` | kernel host character | one forced PCMF primitive, auto-played | Kernel + Coupling + PCMF + Host |
+| Pure physics | `CBLDemo --mode physics` | kernel host character | one forced UAL clip, auto-played | Kernel + Host + Animation |
 | Pure animation | `CBLDemo --mode animation` (`pcmf` alias) | host reference integrator | one primitive or blended field, auto-played | Coupling + PCMF |
 
 The borrowed Motion Matching stack is not one of the three layers. It remains

@@ -20,9 +20,6 @@ namespace Cbl::Demo
         /** Demo body: kernel displacement + PCMF + debug terrain. */
         Fused,
 
-        /** Single-primitive physics showcase: kernel forces/displacement/slip. */
-        Physics,
-
         /** PCMF-only animation showcase: blending/presets without the kernel. */
         Animation,
     };
@@ -36,7 +33,7 @@ namespace Cbl::Demo
      *
      * @param InAnimationSubset true = pure-animation reference; false = fused reference.
      */
-    int RunAnimationLab(int argc, char** argv, bool InAnimationSubset = false);
+    int RunAnimationLab(int argc, char** argv, bool InAnimationSubset = false, bool InClipShowcase = false);
 
     /** PCMF showcase loop for one of the three layers. */
     int RunPcmfLab(int argc, char** argv, ShowcaseLayer InLayer);

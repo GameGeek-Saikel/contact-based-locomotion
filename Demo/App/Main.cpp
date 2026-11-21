@@ -137,7 +137,7 @@ int main(int argc, char** argv)
         case RunMode::Animation:
             return Cbl::Demo::RunPcmfLab(argc, argv, Cbl::Demo::ShowcaseLayer::Animation);
         case RunMode::Physics:
-            return Cbl::Demo::RunPcmfLab(argc, argv, Cbl::Demo::ShowcaseLayer::Physics);
+            return Cbl::Demo::RunAnimationLab(argc, argv, false, true);
         case RunMode::Reference:
             return Cbl::Demo::RunAnimationLab(argc, argv, false);
         case RunMode::ReferenceAnimation:

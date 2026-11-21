@@ -157,6 +157,9 @@ namespace Cbl::Demo::AnimationLab
         bool FixedControlYawSet{false};
         /** 逐 tick 记录分段耗时（调试面板的性能页）；不改变 TraceTiming 的 120 tick 汇总。 */
         bool ProfileTick{false};
+        /** 单片段展示：强制 UAL 片段、按片段方向自动播放。 */
+        bool ClipShowcase{false};
+        std::uint32_t ClipShowcaseIndex{0U};
     };
 
     /**
@@ -335,6 +338,11 @@ namespace Cbl::Demo::AnimationLab
         bool ReplayVisual{false};
         /** 逐 tick 打印两脚的接地量（净空/抬脚/静止位移/相位/根偏移）：接地问题的现场数据。 */
         bool TraceGround{false};
+        /** 单片段展示：真实 UAL 模型/动画，逐条播放并自动移动。 */
+        bool ClipShowcase{false};
+        std::uint32_t ClipShowcaseIndex{0U};
+        bool ClipIndexSpecified{false};
+        std::string ClipName{};
         /** 调试：固定控制帧偏航，便于从侧面看楼梯脚部。 */
         float FixedControlYaw{0.0F};
         bool FixedControlYawSet{false};

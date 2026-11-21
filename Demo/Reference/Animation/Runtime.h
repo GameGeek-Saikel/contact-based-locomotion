@@ -63,6 +63,9 @@ namespace Cbl::Anim
         /** 请求下一次搜索并绕过改进阈值；不取消 crossfade。 */
         void RequestSearch() noexcept;
 
+        /** 只允许一个片段索引参与搜索；0xFFFFFFFF 恢复全库。 */
+        void SetForcedClip(std::uint32_t InClip) noexcept;
+
         /** 宿主强制切到数据库中的某一帧（用于 Jog_Enter 这类 one-shot 的显示与推进）。 */
         void SetCurrentFrame(std::uint32_t InFrame) noexcept;
 

@@ -958,30 +958,13 @@ namespace Cbl::Demo
             return 2;
         }
         gShowcaseLayer = "CBL Fused Demo";
-        if (InLayer == ShowcaseLayer::Physics)
-        {
-            gShowcaseLayer = "CBL Physics Showcase";
-        }
-        else if (InLayer == ShowcaseLayer::Animation)
+        if (InLayer == ShowcaseLayer::Animation)
         {
             gShowcaseLayer = "CBL Animation Showcase";
         }
         if (InLayer == ShowcaseLayer::Fused)
         {
             options.KernelBody = true;
-            if (!options.TerrainSpecified)
-            {
-                options.Terrain = 1U;
-            }
-        }
-        else if (InLayer == ShowcaseLayer::Physics)
-        {
-            options.KernelBody = true;
-            options.AutoDrive = true;
-            if (!options.PrimitiveSpecified)
-            {
-                options.ForcedPrimitive = 0;
-            }
             if (!options.TerrainSpecified)
             {
                 options.Terrain = 1U;

@@ -263,9 +263,9 @@ endif()
             COMMAND CBLDemo --mode fused --headless --frames 90 --terrain course)
         set_tests_properties(CBLPcmfFusedHeadlessSmoke PROPERTIES LABELS "pcmf;demo;fused")
 
-        add_test(NAME CBLPcmfPhysicsHeadlessSmoke
-            COMMAND CBLDemo --mode physics --headless --frames 90 --terrain course)
-        set_tests_properties(CBLPcmfPhysicsHeadlessSmoke PROPERTIES LABELS "pcmf;demo;physics")
+        add_test(NAME CBLUalPhysicsHeadlessSmoke
+            COMMAND CBLDemo --mode physics --headless --frames 90 --scene course --clip Walk_Fwd_Loop)
+        set_tests_properties(CBLUalPhysicsHeadlessSmoke PROPERTIES LABELS "ual;demo;physics")
 
         add_test(NAME CBLPcmfAnimationHeadlessSmoke
             COMMAND CBLDemo --mode animation --headless --frames 90 --terrain course)
