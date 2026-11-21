@@ -1197,7 +1197,7 @@ namespace Cbl::Demo
                     .Joints[std::min(loop.GetSkeleton().RootJoint, loop.GetSkeleton().JointCount - 1U)]
                     .Translation};
             const Math::Vec3 bodyDemo{ToDemo(visibleRoot)};
-            camera.SetTarget({bodyDemo.x, bodyDemo.y - 0.60F, bodyDemo.z});
+            camera.SetTarget({bodyDemo.x, bodyDemo.y + 0.20F, bodyDemo.z});
             Pcmf::Pose visiblePose{};
             Pcmf::DecodePose(loop.GetPose(), visiblePose);
             ualPreview.Update(visiblePose);

@@ -243,11 +243,11 @@ namespace Cbl::Demo::PcmfLab
         Player.Evaluate(JointMatrices);
         Model.SetJointMatrices(JointMatrices);
         PelvisHeight = 0.0F;
-        const std::int32_t rootNode{Player.GetRootJointNode()};
         const std::vector<Math::Mat4>& globals{Player.GetNodeGlobals()};
-        if ((rootNode >= 0) && (static_cast<std::size_t>(rootNode) < globals.size()))
+        if (!JointToNode.empty() && (JointToNode[0] >= 0) &&
+            (static_cast<std::size_t>(JointToNode[0]) < globals.size()))
         {
-            PelvisHeight = std::max(0.0F, glm::vec3(globals[static_cast<std::size_t>(rootNode)][3]).y);
+            PelvisHeight = std::max(0.0F, glm::vec3(globals[static_cast<std::size_t>(JointToNode[0])][3]).y);
         }
         Initialized = true;
         return true;
