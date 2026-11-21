@@ -24,7 +24,7 @@ The borrowed animation stack is a comparison baseline. The target animation arch
 | Animation assets | Quaternius Universal Animation Library, CC0 1.0 | UAL1 and UAL2 character and clips | The assets, their style, or their coverage |
 | Runtime libraries | SDL3, glm, cgltf, stb, glad, Dear ImGui, GoogleTest, CNL, xxHash | Window, math, glTF, image, UI, tests, fixed-point, hashing | The libraries; see [Dependencies](Dependencies.md) |
 
-The animation runtime in `Animation/` is a CBL implementation of these published techniques. It is not a vendored copy of a third-party engine. The research notes cite the sources; the demo integration and host adapters are CBL code. The distinction does not make the animation stack a contribution: the techniques and the production workflow are borrowed.
+The animation runtime in `Demo/Reference/Animation/` is a CBL implementation of these published techniques. It is not a vendored copy of a third-party engine. The research notes cite the sources; the demo integration and host adapters are CBL code. The distinction does not make the animation stack a contribution: the techniques and the production workflow are borrowed.
 
 ## What remains CBL's contribution
 
@@ -32,8 +32,8 @@ The animation runtime in `Animation/` is a CBL implementation of these published
 |---|---|---|
 | Fully physical horizontal displacement kernel | `Cbl/Core/Physics`, `Cbl/Core/Contacts`, `Cbl/Core/Locomotion` | Canonical quantized state, authority arbitration, contact budget, friction cone, energy projection, support constraint, collide-and-slide, deterministic step |
 | Designer-facing contact program | LDF schema and `Cbl/Core/Locomotion`, host per-leg overrides | A movement technique is data: pattern, turn curve, impulse profile, support policy, force site |
-| Morphology-neutral coupling contract | `Cbl/Coupling`, `Bridge/`, `Test/Morphology/HexapodTest.cpp` | Eight per-limb channels; a six-leg stance uses the same budget, solve, and latch |
-| Three-layer boundary and ledger | `Cbl/Coupling`, `Bridge/` | One writer per quantity; typed contract; residual accounting; replaceable animation layer |
+| Morphology-neutral coupling contract | `Cbl/Coupling`, `Demo/Reference/Bridge/`, `Test/Morphology/HexapodTest.cpp` | Eight per-limb channels; a six-leg stance uses the same budget, solve, and latch |
+| Three-layer boundary and ledger | `Cbl/Coupling`, `Demo/Reference/Bridge/` | One writer per quantity; typed contract; residual accounting; replaceable animation layer |
 | Prediction and correction design | [Latency](../Architecture/Latency.md) | Target design for removing the one-tick report staleness; not implemented |
 | Motion adaptation design | [Motion adaptation](../Architecture/MotionAdaptation.md) | Target design for one contact-constrained solve; not implemented |
 | Verification and probes | `Test/`, `Demo/App/AnimationLab/Lab/LabProbes*` | State hashes, replay, contact gates, terrain, morphology, and headless probes |

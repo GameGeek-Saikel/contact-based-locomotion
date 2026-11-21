@@ -113,7 +113,7 @@ Build\cbl.bat -Task run -Mode fused --fused-terrain-probe --scene course
 
 ## Display-layer grounding
 
-UAL has flat Walk clips, not stair or slope clips. After Motion Matching, the final display pose passes through a grounding layer implemented in `Animation/FootGrounding.*`. The Demo connects it to `SceneCollision` probes in `Lab/LabFootGrounding.*`. It changes only the display pose; it does not write the query, search, `MotionReport`, or runtime foot-lock state. Flat ground, stairs, and slopes use one path.
+UAL has flat Walk clips, not stair or slope clips. After Motion Matching, the final display pose passes through a grounding layer implemented in `Demo/Reference/Animation/FootGrounding.*`. The Demo connects it to `SceneCollision` probes in `Lab/LabFootGrounding.*`. It changes only the display pose; it does not write the query, search, `MotionReport`, or runtime foot-lock state. Flat ground, stairs, and slopes use one path.
 
 Each foot probes the ball, heel, and sole center. Probes start 0.24 m above the sole and trace 0.60 m down, so higher treads and floating platforms are outside the window. The foot uses the highest reachable support, latches contact, freezes the support plane, rebases the display root, and applies per-foot vertical IK.
 

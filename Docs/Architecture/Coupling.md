@@ -2,7 +2,7 @@
 
 The coupling layer connects the kernel and the PCMF. It owns the typed contract, the fixed tick schedule, prediction and correction, the authority mode, and residual accounting.
 
-It is the third logical layer and a CBL contribution. The contract types live in `Cbl/Coupling` because they are part of the kernel's stable C ABI, but the layer is not a kernel subsystem: it defines the boundary and is tested as a separate contract. The runtime bridge is in `Bridge/`. It writes neither body state nor pose; it can request a bounded pose offset, release anchors, or send a bounded next-step contact/force correction.
+It is the third logical layer and a CBL contribution. The contract types live in `Cbl/Coupling` because they are part of the kernel's stable C ABI, but the layer is not a kernel subsystem: it defines the boundary and is tested as a separate contract. The runtime bridge is in `Demo/Reference/Bridge/`. It writes neither body state nor pose; it can request a bounded pose offset, release anchors, or send a bounded next-step contact/force correction.
 
 ## Contract
 
@@ -60,7 +60,7 @@ Three quantities stay distinct:
 
 ### Transport
 
-Position and root use 1/4096 m (20-bit signed fixed point, 12 fractional bits); speed and surface velocity 1/65536 m/s, angle 1/65536 rad, direction 15-bit fraction, ratios 15-bit fraction, brake authority 1/65536 kg*m/s. Facing is a unit vector. `Bridge/MotionCoupling.*` performs the conversion. A schema version, layout, and capacity checks guard the extension; 8 limbs x 4 sole contact points per limb is the per-point capacity.
+Position and root use 1/4096 m (20-bit signed fixed point, 12 fractional bits); speed and surface velocity 1/65536 m/s, angle 1/65536 rad, direction 15-bit fraction, ratios 15-bit fraction, brake authority 1/65536 kg*m/s. Facing is a unit vector. `Demo/Reference/Bridge/MotionCoupling.*` performs the conversion. A schema version, layout, and capacity checks guard the extension; 8 limbs x 4 sole contact points per limb is the per-point capacity.
 
 ## Timeline
 
@@ -213,6 +213,6 @@ Vertical height is an **accounted support-height plan**, not a contact impulse. 
 | `Cbl/Coupling/MotionScheduler.h` | `MotionScheduler`: plan slots, prediction, correction, leases, debt and contact-hole ledger |
 | `Cbl/Coupling/Coupling.h` | `AnimGaitState`, latch, pose-offset ledger |
 | `Cbl/Coupling/FootSlip.h` | Slip ratio diagnostic |
-| `Bridge/MotionCoupling.*` | Query/report conversion and pose adjustment |
+| `Demo/Reference/Bridge/MotionCoupling.*` | Query/report conversion and pose adjustment |
 
 Tests cover contract layout/version/capacity/validation, pose buffer lifetime, freshness, applied/proposed plan validity, refresh versus change, plan lease, contact-state classification, hole metrics, impulse cap/debt, braking/regen ledger, display-root caps, bounded correction, absolute anchor error, mode hysteresis, external handoff, anchor release, fallback, and replay. See [Motion contract](Contract.md) and [Frame pipeline](FramePipeline.md).

@@ -76,8 +76,8 @@ The contract has eight limb channels. The field is not automatically morphology-
 | Layer | Code | May write | Must not write |
 |---|---|---|---|
 | Kernel | `Cbl/` | Horizontal/contact state; accounted height/facing/collision | Pose, phase |
-| PCMF | `Cbl/Animation/Pcmf/` prototype; reference backend in `Animation/`/`Demo/Animation` | Pose, phase proposal, plan, anchors, report | Body state |
-| Coupling | `Bridge/`, `Cbl/Coupling` | Schedule, prediction, bounded corrections | Body state, pose itself |
+| PCMF | `Cbl/Animation/Pcmf/` prototype; reference backend in `Demo/Reference/Animation`/`Demo/Animation` | Pose, phase proposal, plan, anchors, report | Body state |
+| Coupling | `Demo/Reference/Bridge/`, `Cbl/Coupling` | Schedule, prediction, bounded corrections | Body state, pose itself |
 
 The target module path and the borrowed reference backend are separate. The contract types live in the kernel install tree because they are part of the stable C ABI; the PCMF backend is C++ behind the contract.
 

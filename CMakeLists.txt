@@ -98,7 +98,7 @@ if(CBL_BUILD_TESTS)
 endif()
 
 if(CBL_BUILD_ANIMATION)
-    add_subdirectory(Animation)
+    add_subdirectory(Demo/Reference/Animation)
 endif()
 
 if(CBL_BUILD_KERNEL)
@@ -108,7 +108,7 @@ elseif(CBL_BUILD_PCMF)
 endif()
 
 if(CBL_BUILD_ANIMATION AND CBL_BUILD_KERNEL)
-    add_subdirectory(Bridge)
+    add_subdirectory(Demo/Reference/Bridge)
 endif()
 
 if(CBL_BUILD_KERNEL)
