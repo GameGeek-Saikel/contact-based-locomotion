@@ -24,6 +24,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <new>
 #include <utility>
 
@@ -367,12 +368,13 @@ namespace
         {
             SkeletonData = PcmfReference::MakeReferenceSkeleton();
             Config = InConfig;
-            Pcmf::Field field{};
-            if (!PcmfReference::BuildReferenceField(SkeletonData, FieldSettingsFor(Config), field))
+            // Keep the ~0.6 MB field off the stack: the builder below also has a ~0.6 MB frame.
+            auto field{std::make_unique<Pcmf::Field>()};
+            if (!PcmfReference::BuildReferenceField(SkeletonData, FieldSettingsFor(Config), *field))
             {
                 return false;
             }
-            const bool initialized{Backend.Initialize(SkeletonData, std::move(field), Config)};
+            const bool initialized{Backend.Initialize(SkeletonData, std::move(*field), Config)};
             Pose = MotionPoseBuffer{};
             Pose.Capacity = MaxPoseJoints;
             return initialized;
@@ -460,7 +462,8 @@ TEST(PcmfSkeleton, ReferenceCountsBindPoseAndRoundTrip)
 TEST(PcmfField, WeightsPartitionTopKAndDeterminism)
 {
     const Pcmf::Skeleton skeleton{PcmfReference::MakeReferenceSkeleton()};
-    Pcmf::Field field{};
+    auto fieldStorage{std::make_unique<Pcmf::Field>()};
+    Pcmf::Field& field{*fieldStorage};
     Pcmf::FieldSettings settings{};
     settings.TopK = 4U;
     ASSERT_TRUE(PcmfReference::BuildReferenceField(skeleton, settings, field));
@@ -1042,7 +1045,8 @@ TEST(PcmfIntegration, SchedulerCommitLoopKeepsACommittedPlan)
     Pcmf::Skeleton skeleton{PcmfReference::MakeReferenceSkeleton()};
     Pcmf::PcmfConfig config{};
     config.PlanHorizonTicks = 24U;
-    Pcmf::Field field{};
+    auto fieldStorage{std::make_unique<Pcmf::Field>()};
+    Pcmf::Field& field{*fieldStorage};
     ASSERT_TRUE(PcmfReference::BuildReferenceField(skeleton, FieldSettingsFor(config), field));
     Pcmf::PcmfBackend backend{};
     ASSERT_TRUE(backend.Initialize(skeleton, std::move(field), config));

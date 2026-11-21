@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 
 namespace Cbl::PcmfReference
 {
@@ -485,7 +486,9 @@ namespace Cbl::PcmfReference
             return false;
         }
 
-        FieldPrimitiveData primitives[MaxFieldPrimitives]{};
+        // Twenty primitives are about 0.6 MB. A caller such as a test or the reference loop may already be
+        // several hundred KB deep, so keep the array on the heap rather than in this frame.
+        auto primitives{std::make_unique<FieldPrimitiveData[]>(MaxFieldPrimitives)};
         for (std::uint32_t primitive{0U}; primitive < specCount; ++primitive)
         {
             const PrimitiveSpec& spec{specs[primitive]};
@@ -520,6 +523,6 @@ namespace Cbl::PcmfReference
                     BuildKeyPose(InSkeleton, spec, static_cast<float>(key) / static_cast<float>(keyCount));
             }
         }
-        return OutField.Initialize(InSkeleton, InSettings, primitives, specCount);
+        return OutField.Initialize(InSkeleton, InSettings, primitives.get(), specCount);
     }
 }  // namespace Cbl::PcmfReference

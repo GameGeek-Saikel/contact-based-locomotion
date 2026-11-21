@@ -219,7 +219,14 @@ if "!DETACHED!"=="1" (
     start "" "!EXE!" !RUN_ARGS!
 ) else (
     "!EXE!" !RUN_ARGS!
-    if errorlevel 1 goto :fail
+    set "RUN_EXIT=!ERRORLEVEL!"
+    if not "!RUN_EXIT!"=="0" (
+        echo Demo exited with code !RUN_EXIT!.
+        rem Process exit codes arrive as signed 32-bit values in cmd; accept both spellings.
+        if "!RUN_EXIT!"=="-1073741571" echo The demo crashed with a stack overflow ^(0xC00000FD^).
+        if "!RUN_EXIT!"=="3221225725" echo The demo crashed with a stack overflow ^(0xC00000FD^).
+        goto :fail
+    )
 )
 goto :done
 

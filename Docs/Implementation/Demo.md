@@ -109,6 +109,10 @@ the scheduler. Concrete biped data and host adapters are not in `Cbl/`:
 `Cbl/Animation/Pcmf` evaluates a supplied field; it does not build a humanoid
 matrix.
 
+## Stack budget
+
+The Windows default stack reserve is 1 MB. `Pcmf::Field` is about 0.6 MB and `UalPreview` embeds one; keep both off the stack. `UalPreview`, the field built by `PcmlLoop::Initialize`, and the reference primitive array are heap-allocated for this reason. A stack overflow aborts before the first frame and surfaces as exit code `0xC00000FD` (`-1073741571`).
+
 ## Run and tests
 
 ```bat

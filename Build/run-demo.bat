@@ -193,10 +193,10 @@ if "!IS_LAYER!"=="1" (
     if defined PRIMITIVE echo Note: -Primitive is only used by the three showcase layers.
 )
 
-echo [ Launch ] %EXE% --mode !MODE! !LAYER_ARGS! !APPARGS!
 set "ARGS=--mode !MODE!"
 if "!HEADLESS!"=="1" set "ARGS=!ARGS! --headless"
 set "ARGS=!ARGS! !LAYER_ARGS! !APPARGS!"
+echo [ Launch ] %EXE% !ARGS!
 
 if "!DETACHED!"=="1" (
     start "" "%EXE%" !ARGS!
@@ -205,7 +205,13 @@ if "!DETACHED!"=="1" (
     "%EXE%" !ARGS!
     set "LAUNCH_EXIT=!ERRORLEVEL!"
 )
-if not "!LAUNCH_EXIT!"=="0" goto :fail
+if not "!LAUNCH_EXIT!"=="0" (
+    echo Demo exited with code !LAUNCH_EXIT!.
+    rem Process exit codes arrive as signed 32-bit values in cmd; accept both spellings.
+    if "!LAUNCH_EXIT!"=="-1073741571" echo The demo crashed with a stack overflow ^(0xC00000FD^).
+    if "!LAUNCH_EXIT!"=="3221225725" echo The demo crashed with a stack overflow ^(0xC00000FD^).
+    goto :fail
+)
 goto :done
 
 rem ===== Headless self-check =================================================

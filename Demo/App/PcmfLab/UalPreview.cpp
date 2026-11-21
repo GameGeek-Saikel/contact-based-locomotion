@@ -399,7 +399,9 @@ namespace Cbl::Demo::PcmfLab
         settings.TopK = 4U;
         settings.Temperature = 0.12F;
         settings.PhaseKeys = Pcmf::MaxFieldPhaseKeys;
-        std::array<Pcmf::FieldPrimitiveData, Pcmf::MaxFieldPrimitives> primitives{};
+        // Twenty primitives are about 0.6 MB; a stack array plus a local field would exceed the default
+        // 1 MB Windows stack reserve.
+        std::vector<Pcmf::FieldPrimitiveData> primitives(Pcmf::MaxFieldPrimitives);
         std::uint32_t primitiveCount{0U};
 
         for (const Preset& preset : Presets)
@@ -489,12 +491,10 @@ namespace Cbl::Demo::PcmfLab
             return false;
         }
 
-        Pcmf::Field field{};
-        if (!field.Initialize(SkeletonData, settings, primitives.data(), primitiveCount))
+        if (!FieldData.Initialize(SkeletonData, settings, primitives.data(), primitiveCount))
         {
             return false;
         }
-        FieldData = std::move(field);
         return true;
     }
 
@@ -552,7 +552,7 @@ namespace Cbl::Demo::PcmfLab
         return SkeletonData;
     }
 
-    Pcmf::Field UalPreview::TakeField() noexcept
+    Pcmf::Field&& UalPreview::TakeField() noexcept
     {
         return std::move(FieldData);
     }

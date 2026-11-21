@@ -40,6 +40,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
+#include <memory>
 
 namespace
 {
@@ -57,8 +58,6 @@ namespace
     const char* gShowcaseLayer{"Demo body"};
 
     Cbl::Demo::ShowcaseLayer gActiveLayer{Cbl::Demo::ShowcaseLayer::Fused};
-
-    std::uint8_t gTerrainPreview{0U};
 
     std::uint8_t gTerrainRequest{0xFFU};
     constexpr int32_t DefaultHeadlessFrames{240};
@@ -779,18 +778,20 @@ namespace
     {
         Scene::TestScene scene{};
         BuildRenderScene(InOptions.Terrain, scene);
-        PcmfLab::UalPreview ualPreview{};
+        // UalPreview embeds a PCMF field (about 0.6 MB); keep it on the heap so this frame and the
+        // inlined visual path cannot exceed the default 1 MB Windows stack reserve.
+        auto ualPreview{std::make_unique<PcmfLab::UalPreview>()};
         Pcml::PcmlLoop loop{};
         bool initialized{false};
         if (InOptions.UalField)
         {
-            initialized = ualPreview.InitializeField(DefaultUalModelPath(), DefaultUalSupplementPath());
+            initialized = ualPreview->InitializeField(DefaultUalModelPath(), DefaultUalSupplementPath());
             if (initialized)
             {
                 initialized =
-                    loop.Initialize(MakeConfig(InOptions, ualPreview.GetPelvisHeight(), ualPreview.GetFootHeight()),
-                                    ualPreview.GetSkeleton(),
-                                    ualPreview.TakeField());
+                    loop.Initialize(MakeConfig(InOptions, ualPreview->GetPelvisHeight(), ualPreview->GetFootHeight()),
+                                    ualPreview->GetSkeleton(),
+                                    ualPreview->TakeField());
             }
         }
         else
@@ -804,13 +805,13 @@ namespace
         }
         if (InOptions.UalField)
         {
-            const Pcmf::Skeleton& skeleton{ualPreview.GetSkeleton()};
+            const Pcmf::Skeleton& skeleton{ualPreview->GetSkeleton()};
             std::printf("ual-field: joints=%u root=%u limbs=%u pelvis=%.3f foot=%.3f primitives=%u\n",
                         skeleton.JointCount,
                         skeleton.RootJoint,
                         skeleton.LimbCount,
-                        static_cast<double>(ualPreview.GetPelvisHeight()),
-                        static_cast<double>(ualPreview.GetFootHeight()),
+                        static_cast<double>(ualPreview->GetPelvisHeight()),
+                        static_cast<double>(ualPreview->GetFootHeight()),
                         loop.GetBackend().GetPrimitiveCount());
         }
 
@@ -836,7 +837,7 @@ namespace
                 ((InOptions.TraceAlign && ((frame + 1U) == frames)) || (((frame + 1U) % 30U) == 0U)))
             {
                 std::uint32_t joint{0U};
-                const float error{MeasureSkinAlignment(ualPreview, loop, joint)};
+                const float error{MeasureSkinAlignment(*ualPreview, loop, joint)};
                 if (error > worstAlignment)
                 {
                     worstAlignment = error;
@@ -856,7 +857,7 @@ namespace
                         {
                             const Pcmf::Vector3& expected{loop.GetWorldPose().Joints[debugJoint].Translation};
                             Math::Vec3 actual{};
-                            if (!ualPreview.GetJointDemoPosition(debugJoint, root, loop.GetBodyYaw(), actual))
+                            if (!ualPreview->GetJointDemoPosition(debugJoint, root, loop.GetBodyYaw(), actual))
                             {
                                 continue;
                             }
@@ -1349,19 +1350,20 @@ namespace Cbl::Demo
             return 1;
         }
 
-        PcmfLab::UalPreview ualPreview{};
+        auto ualPreview{std::make_unique<PcmfLab::UalPreview>()};
         Pcml::PcmlLoop loop{};
         bool initialized{false};
         if (options.UalField)
         {
-            if (!ualPreview.Initialize(DefaultUalModelPath(), DefaultUalSupplementPath()))
+            if (!ualPreview->Initialize(DefaultUalModelPath(), DefaultUalSupplementPath()))
             {
                 std::fprintf(stderr, "pcml: UAL model load failed: %s\n", DefaultUalModelPath());
                 return 1;
             }
-            initialized = loop.Initialize(MakeConfig(options, ualPreview.GetPelvisHeight(), ualPreview.GetFootHeight()),
-                                          ualPreview.GetSkeleton(),
-                                          ualPreview.TakeField());
+            initialized =
+                loop.Initialize(MakeConfig(options, ualPreview->GetPelvisHeight(), ualPreview->GetFootHeight()),
+                                ualPreview->GetSkeleton(),
+                                ualPreview->TakeField());
         }
         else
         {
@@ -1449,7 +1451,6 @@ namespace Cbl::Demo
                     else if (event.key.key == SDLK_T)
                     {
                         options.Terrain = static_cast<std::uint8_t>((options.Terrain + 1U) % 4U);
-                        gTerrainPreview = options.Terrain;
                         BuildRenderScene(options.Terrain, scene);
                         (void)sceneRenderer.Initialize(scene);
                         loop.SetTerrain(options.Terrain);
@@ -1482,14 +1483,12 @@ namespace Cbl::Demo
             {
                 options.Terrain = gTerrainRequest;
                 gTerrainRequest = 0xFFU;
-                gTerrainPreview = options.Terrain;
                 BuildRenderScene(options.Terrain, scene);
                 (void)sceneRenderer.Initialize(scene);
                 loop.SetTerrain(options.Terrain);
                 runtimeFailed = false;
                 failureReported = false;
             }
-            gTerrainPreview = options.Terrain;
             const bool* keys{SDL_GetKeyboardState(nullptr)};
             // The showcase layers are auto-driven inside Pcml: the physics layer follows
             // the selected animation, and the animation layer follows its movement preset.
@@ -1533,12 +1532,12 @@ namespace Cbl::Demo
             camera.SetTarget({bodyDemo.x, bodyDemo.y + 0.20F, bodyDemo.z});
             Pcmf::Pose visiblePose{};
             Pcmf::DecodePose(loop.GetPose(), visiblePose);
-            ualPreview.Update(visiblePose);
+            ualPreview->Update(visiblePose);
             if (options.TraceAlign)
             {
                 std::uint32_t worstJoint{0U};
                 const float error{
-                    ualPreview.MeasureAlignment(loop.GetWorldPose(), visibleRoot, loop.GetBodyYaw(), worstJoint)};
+                    ualPreview->MeasureAlignment(loop.GetWorldPose(), visibleRoot, loop.GetBodyYaw(), worstJoint)};
                 std::printf("ual-align: frame=%d worst=%.4f m joint=%u\n",
                             renderedFrames,
                             static_cast<double>(error),
@@ -1557,7 +1556,7 @@ namespace Cbl::Demo
             const Math::Mat4 viewProjection{camera.GetProjectionMatrix(static_cast<float>(std::max(width, 1)) /
                                                                        static_cast<float>(std::max(height, 1))) *
                                             camera.GetViewMatrix()};
-            ualPreview.Render(visibleRoot, loop.GetBodyYaw(), viewProjection);
+            ualPreview->Render(visibleRoot, loop.GetBodyYaw(), viewProjection);
             draw.BeginFrame();
             draw.SetDepthTestEnabled(false);
             DrawGrid(draw);

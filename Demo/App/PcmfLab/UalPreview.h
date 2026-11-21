@@ -59,8 +59,13 @@ namespace Cbl::Demo::PcmfLab
         /** @return The retargeted PCMF skeleton rooted at the pelvis. */
         [[nodiscard]] const Pcmf::Skeleton& GetSkeleton() const noexcept;
 
-        /** Move the UAL-sampled field into the PCMF backend. */
-        [[nodiscard]] Pcmf::Field TakeField() noexcept;
+        /**
+         * @brief Move the UAL-sampled field into the PCMF backend.
+         *
+         * Returns an rvalue reference to the member instead of a value: the field is about 0.6 MB, and a
+         * by-value return would materialise that copy on the caller's stack. Move it immediately.
+         */
+        [[nodiscard]] Pcmf::Field&& TakeField() noexcept;
 
         /** Apply one solved PCMF local pose to the UAL skeleton and resolve model matrices. */
         void Update(const Pcmf::Pose& InPose) noexcept;
@@ -133,7 +138,6 @@ namespace Cbl::Demo::PcmfLab
         std::vector<RetargetJoint> Retarget{};
         Pcmf::Skeleton SkeletonData{};
         Pcmf::Field FieldData{};
-        std::int32_t RootNode{-1};
         std::int32_t PelvisNode{-1};
         std::int32_t RootBoneNode{-1};
         Math::Vec3 PelvisModelOffset{0.0F, 0.9F, 0.0F};

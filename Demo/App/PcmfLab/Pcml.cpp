@@ -20,6 +20,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <utility>
 
 namespace Cbl::Demo::PcmfLab
@@ -722,12 +723,14 @@ namespace Cbl::Demo::PcmfLab
     bool PcmlLoop::Initialize(const PcmlConfig& InConfig) noexcept
     {
         const Pcmf::Skeleton skeleton{PcmfReference::MakeReferenceSkeleton()};
-        Pcmf::Field field{};
-        if (!PcmfReference::BuildReferenceField(skeleton, Pcmf::FieldSettings{}, field))
+        // The field is roughly 0.6 MB; keeping it off the stack matters because MSVC frames are capped at
+        // the default 1 MB reserve and this function also calls the field builder.
+        auto field{std::make_unique<Pcmf::Field>()};
+        if (!PcmfReference::BuildReferenceField(skeleton, Pcmf::FieldSettings{}, *field))
         {
             return false;
         }
-        return Initialize(InConfig, skeleton, std::move(field));
+        return Initialize(InConfig, skeleton, std::move(*field));
     }
 
     bool PcmlLoop::Initialize(const PcmlConfig& InConfig,
