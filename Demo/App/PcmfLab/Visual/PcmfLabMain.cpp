@@ -47,6 +47,8 @@ namespace
     namespace Debug = Cbl::Demo::Debug;
     namespace Math = Cbl::Demo::Math;
     namespace Pcml = Cbl::Demo::PcmfLab;
+
+    namespace PcmfLab = Cbl::Demo::PcmfLab;
     namespace Pcmf = Cbl::Pcmf;
     namespace Scene = Cbl::Demo::Scene;
 
@@ -409,6 +411,7 @@ namespace
         bool Help{false};
         bool AutoDrive{false};
         bool KernelBody{false};
+        bool UalField{false};
         int32_t ForcedPrimitive{-1};
         bool PrimitiveSpecified{false};
         std::uint8_t Terrain{0U};
@@ -430,6 +433,7 @@ namespace
                     "  --trace           print one line per tick\n"
                     "  --auto-drive      deterministic drive (physics/animation layers force it)\n"
                     "  --kernel          use the kernel host backend for body/contact displacement\n"
+                    "  --ual             use the UAL-sampled PCMF field (headless/visual)\n"
                     "  --primitive N      force one reference PCMF primitive (-1 blends; default -1)\n"
                     "  --terrain flat|course  kernel/world terrain preset (default flat)\n"
                     "  --screenshot P    write a PNG before exit; requires a visual run\n"
@@ -468,6 +472,11 @@ namespace
             if (std::strcmp(argument, "--kernel") == 0)
             {
                 OutOptions.KernelBody = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--ual") == 0)
+            {
+                OutOptions.UalField = true;
                 continue;
             }
             if ((std::strcmp(argument, "--primitive") == 0) && ((index + 1) < argc))
@@ -667,11 +676,23 @@ namespace
         {
             scene.BuildCourse();
         }
+        PcmfLab::UalPreview ualPreview{};
         Pcml::PcmlLoop loop{};
-        if (!loop.Initialize(MakeConfig(InOptions)))
+        const bool initialized{
+            InOptions.UalField
+                ? (ualPreview.InitializeField(DefaultUalModelPath()) &&
+                   loop.Initialize(MakeConfig(InOptions), ualPreview.GetSkeleton(), ualPreview.TakeField()))
+                : loop.Initialize(MakeConfig(InOptions))};
+        if (!initialized)
         {
             std::fprintf(stderr, "pcml: initialization failed: %s\n", loop.GetLastError());
             return 1;
+        }
+        if (InOptions.UalField)
+        {
+            const Pcmf::Skeleton& skeleton{ualPreview.GetSkeleton()};
+            std::printf(
+                "ual-field: joints=%u root=%u limbs=%u\n", skeleton.JointCount, skeleton.RootJoint, skeleton.LimbCount);
         }
 
         const std::uint32_t frames{(InOptions.FrameLimit > 0) ? static_cast<std::uint32_t>(InOptions.FrameLimit)

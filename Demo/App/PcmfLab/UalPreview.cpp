@@ -89,7 +89,7 @@ namespace Cbl::Demo::PcmfLab
         }
     }  // namespace
 
-    bool UalPreview::Initialize(const char* InModelPath) noexcept
+    bool UalPreview::InitializeField(const char* InModelPath) noexcept
     {
         if (!Asset::LoadGltf(InModelPath, Asset))
         {
@@ -236,12 +236,6 @@ namespace Cbl::Demo::PcmfLab
             return false;
         }
         FieldData = std::move(field);
-        if (!Model.Initialize(Asset))
-        {
-            return false;
-        }
-        Player.Evaluate(JointMatrices);
-        Model.SetJointMatrices(JointMatrices);
         PelvisHeight = 0.0F;
         const std::vector<Math::Mat4>& globals{Player.GetNodeGlobals()};
         if (!JointToNode.empty() && (JointToNode[0] >= 0) &&
@@ -253,9 +247,30 @@ namespace Cbl::Demo::PcmfLab
         return true;
     }
 
+    bool UalPreview::Initialize(const char* InModelPath) noexcept
+    {
+        if (!InitializeField(InModelPath))
+        {
+            return false;
+        }
+        if (!Model.Initialize(Asset))
+        {
+            return false;
+        }
+        ModelReady = true;
+        Player.Evaluate(JointMatrices);
+        Model.SetJointMatrices(JointMatrices);
+        return true;
+    }
+
     bool UalPreview::IsInitialized() const noexcept
     {
         return Initialized;
+    }
+
+    bool UalPreview::IsFieldReady() const noexcept
+    {
+        return Initialized && FieldData.IsInitialized();
     }
 
     const Pcmf::Skeleton& UalPreview::GetSkeleton() const noexcept
@@ -287,14 +302,17 @@ namespace Cbl::Demo::PcmfLab
             Player.SetNodeLocalRotation(node, Math::Quat{ual.W, ual.X, ual.Y, ual.Z}, JointMatrices);
         }
         Player.EndBatch(JointMatrices);
-        Model.SetJointMatrices(JointMatrices);
+        if (ModelReady)
+        {
+            Model.SetJointMatrices(JointMatrices);
+        }
     }
 
     void UalPreview::Render(const Pcmf::Vector3& InBodyPosition,
                             float InBodyYaw,
                             const Math::Mat4& InViewProjection) noexcept
     {
-        if (!Initialized)
+        if (!Initialized || !ModelReady)
         {
             return;
         }

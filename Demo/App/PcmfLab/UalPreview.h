@@ -32,10 +32,15 @@ namespace Cbl::Demo::PcmfLab
     public:
         UalPreview() = default;
 
+        /** Load UAL and sample the PCMF field without creating a GL model. */
+        [[nodiscard]] bool InitializeField(const char* InModelPath) noexcept;
+
         /** Load UAL, sample the PCMF field, and create the skinned model. Needs GL. */
         [[nodiscard]] bool Initialize(const char* InModelPath) noexcept;
 
         [[nodiscard]] bool IsInitialized() const noexcept;
+
+        [[nodiscard]] bool IsFieldReady() const noexcept;
 
         /** @return The PCMF skeleton built from the UAL skin hierarchy. */
         [[nodiscard]] const Pcmf::Skeleton& GetSkeleton() const noexcept;
@@ -61,5 +66,6 @@ namespace Cbl::Demo::PcmfLab
         Pcmf::Field FieldData{};
         float PelvisHeight{0.0F};
         bool Initialized{false};
+        bool ModelReady{false};
     };
 }  // namespace Cbl::Demo::PcmfLab
