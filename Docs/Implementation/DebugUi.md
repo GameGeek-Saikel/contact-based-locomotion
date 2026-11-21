@@ -20,10 +20,11 @@ Walk->Jog speed blend, direction sweep, turn in place, and forced animation.
 The HUD footer shows the current run's log directory; see
 [Demo](Demo.md#run-logs) for the file contents and self-test options.
 
-## Reference AnimationLab panel
+## Pure Animation Showcase panel
 
-The fused reference demo (`--mode reference`) and `--mode reference-animation`
-run an interactive Dear ImGui debug panel.
+Layer 3 (`--mode animation`) runs the complete Motion Matching/Pose Matching/strafe
+animation stack with this interactive Dear ImGui debug panel. The borrowed
+`--mode internal-reference` aliases are internal test entry points and use the same panel.
 The panel scales with the window's short edge and stays anchored to the top-right
 corner. It reads and writes host-side state only: it is not part of the tick
 order, does not write assets, and with default settings it does not change
@@ -210,7 +211,7 @@ switch back.
 **Restore defaults** (`F4` or the footer button) returns to the startup snapshot:
 
 - All clip overrides return to `LabClipTuning{}`.
-- `LabApp::Settings` returns to startup values, so `--mode reference-animation`,
+- `LabApp::Settings` returns to startup values, so `--mode animation`,
   `--no-foot-grounding`, and similar command-line choices are respected.
 - Kernel settings return to startup values; when ready, the kernel reactivates
   with the startup contact/kinematic mode.

@@ -1,15 +1,16 @@
 # PCMF showcase layers
 
-The PCMF loop drives all three showcase layers. Each selects a different body
-owner and animation source over the same UAL-sampled field; see [Demo](Demo.md).
+The PCMF loop drives the fused and pure-physics layers. Layer 3 is the complete
+Motion Matching animation layer (no PCMF body); the PCMF-only animation layer is
+kept as the internal `--mode pcmf` test entry point. See [Demo](Demo.md).
 
 | Mode | Body | Animation | Kernel |
 |---|---|---|---|
 | `fused` | kernel contact/force loop | blended PCMF field + UAL avatar | yes |
 | `physics` | kernel contact/force loop | one forced UAL animation + UAL avatar | yes |
-| `animation` | host reference integrator | blended field/preset or one forced animation + UAL avatar | no |
+| `pcmf` (internal) | host reference integrator | blended field/preset or one forced animation + UAL avatar | no |
 
-`--mode pcmf` is an alias for `--mode animation`. The UAL field is sampled from
+The UAL field is sampled from
 UAL1 plus the UAL2 animation supplement; the adapter that samples it also owns the
 skin retarget (`Demo/App/PcmfLab/UalPreview.*`), so the skin and the PCMF FK share
 one pose. `--trace-align` reports the worst joint distance and `--align-limit`
@@ -76,10 +77,10 @@ anchors, contact normals, and force arrows.
 ```cmd
 CBLDemo --mode fused
 CBLDemo --mode physics --headless --frames 90 --terrain stairs
-CBLDemo --mode animation --headless --frames 90 --terrain course --preset 2 --trace
+CBLDemo --mode pcmf --headless --frames 90 --terrain course --preset 2 --trace
 CBLDemo --mode fused --hidden --frames 120 --auto-drive --screenshot shot.png
-CBLDemo --mode animation --headless --frames 120 --align-limit 0.05
-CBLDemo --mode animation --help
+CBLDemo --mode pcmf --headless --frames 120 --align-limit 0.05
+CBLDemo --mode pcmf --help
 ```
 
 ## Tests

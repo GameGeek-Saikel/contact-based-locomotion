@@ -10,15 +10,12 @@ rem @file run-demo.bat
 rem @brief Demo launcher; shows a menu when run without arguments.
 rem
 rem One binary. Three showcase layers share the PCML tick and the retargeted UAL
-rem character; the borrowed Motion Matching stack and the capsule lab remain as
-rem reference modes:
+rem character. Only these layers are exposed; the borrowed reference labs remain
+rem internal test entry points.
 rem   Build\run-demo.bat                          menu (Demo body by default)
 rem   Build\run-demo.bat -Mode fused              Demo body: kernel + PCMF + UAL
-rem   Build\run-demo.bat -Mode physics            pure physics: kernel + one animation
-rem   Build\run-demo.bat -Mode animation          pure animation: PCMF blending presets
-rem   Build\run-demo.bat -Mode reference          borrowed Motion Matching, fused
-rem   Build\run-demo.bat -Mode reference-animation borrowed Motion Matching, pure animation
-rem   Build\run-demo.bat -Mode capsule            capsule-only kernel reference
+rem   Build\run-demo.bat -Mode physics            pure physics: kernel + infinite procedural scene
+rem   Build\run-demo.bat -Mode animation          pure animation: complete Motion Matching layer
 rem   Build\run-demo.bat -Check                   smoke + retarget + log self-test + screenshot
 rem
 rem Layer options: -Terrain flat|course|endless-slope|stairs, -Primitive N.
@@ -110,9 +107,9 @@ shift
 goto :parse
 :parsed
 
-if /i not "!MODE!"=="menu" if /i not "!MODE!"=="fused" if /i not "!MODE!"=="animation" if /i not "!MODE!"=="pcmf" if /i not "!MODE!"=="physics" if /i not "!MODE!"=="reference" if /i not "!MODE!"=="reference-animation" if /i not "!MODE!"=="capsule" (
+if /i not "!MODE!"=="menu" if /i not "!MODE!"=="fused" if /i not "!MODE!"=="animation" if /i not "!MODE!"=="physics" (
     echo Unknown Mode: !MODE!
-    echo Valid modes: fused, physics, animation, pcmf, reference, reference-animation, capsule.
+    echo Valid modes: fused, physics, animation.
     exit /b 2
 )
 
@@ -130,31 +127,23 @@ if /i "!MODE!"=="menu" if "!CHECK!"=="0" (
     echo.
     echo   CBL Demo launcher
     echo   ------------------
-    echo    [1] Demo body            Kernel + PCMF + retargeted UAL; full HUD and four terrains
-    echo    [2] Pure physics         Kernel + one selected animation; live force/load/slip
-    echo    [3] Pure animation       PCMF blend presets; reference body, no kernel
-    echo    [4] Reference: MM        Borrowed Motion Matching, fused with the kernel
-    echo    [5] Reference: MM anim   Borrowed Motion Matching, animation only
-    echo    [6] Capsule physics      Capsule-only kernel reference and probes
-    echo    [7] Headless self-check  Layer smoke + retarget gate + screenshot
+    echo    [1] Demo body            Kernel + PCMF + retargeted UAL; full HUD and five terrains
+    echo    [2] Pure physics         Kernel + one selected animation; infinite procedural scene
+    echo    [3] Pure animation       Complete Motion Matching / Pose Matching / strafe layer
     echo    [q] Quit
     echo.
     set "CHOICE="
-    set /p "CHOICE=  Select 1-7 or q (Enter = 1): "
+    set /p "CHOICE=  Select 1-3 or q (Enter = 1): "
     if not defined CHOICE set "CHOICE=1"
     if defined CHOICE set "CHOICE=!CHOICE: =!"
     if /i "!CHOICE!"=="1" set "MODE=fused"
     if /i "!CHOICE!"=="2" set "MODE=physics"
     if /i "!CHOICE!"=="3" set "MODE=animation"
-    if /i "!CHOICE!"=="4" set "MODE=reference"
-    if /i "!CHOICE!"=="5" set "MODE=reference-animation"
-    if /i "!CHOICE!"=="6" set "MODE=capsule"
-    if /i "!CHOICE!"=="7" set "CHECK=1"
     if /i "!CHOICE!"=="q" goto :done
-    if /i not "!CHOICE!"=="1" if /i not "!CHOICE!"=="2" if /i not "!CHOICE!"=="3" if /i not "!CHOICE!"=="4" if /i not "!CHOICE!"=="5" if /i not "!CHOICE!"=="6" if /i not "!CHOICE!"=="7" (
+    if /i not "!CHOICE!"=="1" if /i not "!CHOICE!"=="2" if /i not "!CHOICE!"=="3" (
         if /i not "!CHOICE!"=="q" (
             echo   Invalid choice: !CHOICE!
-            echo   Valid choices: 1-7 or q.
+            echo   Valid choices: 1-3 or q.
             goto :fail
         )
     )
@@ -184,7 +173,7 @@ set "IS_LAYER=0"
 if /i "!MODE!"=="fused" set "IS_LAYER=1"
 if /i "!MODE!"=="physics" set "IS_LAYER=1"
 if /i "!MODE!"=="animation" set "IS_LAYER=1"
-if /i "!MODE!"=="pcmf" set "IS_LAYER=1"
+
 if "!IS_LAYER!"=="1" (
     if defined TERRAIN set "LAYER_ARGS=!LAYER_ARGS! --terrain !TERRAIN!"
     if defined PRIMITIVE set "LAYER_ARGS=!LAYER_ARGS! --primitive !PRIMITIVE!"
@@ -222,13 +211,12 @@ set "CHECK_OUT=%TEMP%\cbl-demo-check-%RANDOM%-%RANDOM%.txt"
 call :CheckCase "Demo body (course)" "--mode fused --headless --frames !FRAMES! --terrain course" "pcml-headless" ""
 call :CheckCase "Pure physics (stairs)" "--mode physics --headless --frames !FRAMES! --terrain stairs" "pcml-headless" ""
 call :CheckCase "Pure physics backward" "--mode physics --headless --frames !FRAMES! --terrain flat --primitive 2" "pcml-headless" ""
-call :CheckCase "Pure animation blend" "--mode animation --headless --frames !FRAMES! --terrain flat --preset 1" "pcml-headless" ""
-call :CheckCase "UAL retarget gate" "--mode animation --headless --frames !FRAMES! --align-limit 0.05" "ual-align-final" ""
+call :CheckCase "Pure animation MM" "--mode animation --headless --frames 60" "HEADLESS_OK" ""
+call :CheckCase "Procedural trail" "--mode physics --headless --frames 120 --terrain procedural" "pcml-headless" ""
+call :CheckCase "UAL retarget gate" "--mode pcmf --headless --frames !FRAMES! --align-limit 0.05" "ual-align-final" ""
 call :CheckCase "Run log self-test" "--mode physics --headless --frames 60 --terrain flat --log-dir Build\out\logs-check --log-selftest" "DEMO_LOG_SELFTEST PASS" ""
 call :CheckCase "Force tuning" "--mode physics --headless --frames 30 --terrain flat --force-config Demo\Assets\Config\MotionForceConfig.toml" "force-config: " ""
 if "!QUICK!"=="0" (
-    call :CheckCase "Reference MM smoke" "--mode reference-animation --headless --frames !FRAMES!" "HEADLESS_OK" ""
-    call :CheckCase "Reference contact probe" "--mode reference --contact-probe --scene full" "CONTACT_OK" ""
 )
 
 if "!NOSHOT!"=="0" call :CheckScreenshot

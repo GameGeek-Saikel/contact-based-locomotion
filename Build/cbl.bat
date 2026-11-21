@@ -17,18 +17,17 @@ rem   Build\cbl.bat -Task all
 rem   Build\cbl.bat -Task anim                    demo layer self-check + screenshot
 rem   Build\cbl.bat -Task run -Mode fused         Demo body (default)
 rem   Build\cbl.bat -Task run -Mode physics       pure physics, one animation at a time
-rem   Build\cbl.bat -Task run -Mode animation     pure animation, PCMF blending presets
-rem   Build\cbl.bat -Task run -Mode capsule       capsule-only kernel reference
+rem   Build\cbl.bat -Task run -Mode animation     pure animation, complete Motion Matching layer
 rem
 rem -Task    configure / build / test / all / gate / format / lint / artifacts / anim / clean / run
 rem -Preset  dev / debug / release (default dev; unused by gate)
 rem -SshGit  download dependencies over SSH on the first configure (use when HTTPS is reset)
 rem -Fix     format task rewrites files in place instead of only checking them
-rem -Mode    demo mode: fused (default), physics, animation, pcmf, reference, reference-animation, capsule
+rem -Mode    demo mode: fused (default), physics, animation
 rem
 rem Other arguments pass through unchanged, for example:
 rem   Build\cbl.bat -Task run -Mode physics -Headless --terrain stairs
-rem   Build\cbl.bat -Task run -Mode animation -Headless --preset 1
+rem   Build\cbl.bat -Task run -Mode animation -Hidden --frames 600
 
 setlocal EnableExtensions EnableDelayedExpansion
 
@@ -104,9 +103,9 @@ if /i not "%PRESET%"=="dev" if /i not "%PRESET%"=="debug" if /i not "%PRESET%"==
     echo Valid presets: dev, debug, release.
     exit /b 2
 )
-if /i not "%MODE%"=="fused" if /i not "%MODE%"=="animation" if /i not "%MODE%"=="pcmf" if /i not "%MODE%"=="physics" if /i not "%MODE%"=="reference" if /i not "%MODE%"=="reference-animation" if /i not "%MODE%"=="capsule" (
+if /i not "%MODE%"=="fused" if /i not "%MODE%"=="animation" if /i not "%MODE%"=="physics" (
     echo Unknown Mode: %MODE%
-    echo Valid modes: fused, animation, pcmf, physics, reference, reference-animation, capsule.
+    echo Valid modes: fused, animation, physics.
     exit /b 2
 )
 

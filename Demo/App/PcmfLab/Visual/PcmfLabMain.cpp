@@ -138,13 +138,15 @@ namespace
                 return "endless-slope";
             case 3U:
                 return "stairs";
+            case 4U:
+                return "procedural";
             case 0U:
             default:
                 return "flat";
         }
     }
 
-    void BuildRenderScene(std::uint8_t InTerrain, Scene::TestScene& OutScene) noexcept
+    void BuildRenderScene(std::uint8_t InTerrain, Scene::TestScene& OutScene, float InCenterY = 0.0F) noexcept
     {
         switch (InTerrain)
         {
@@ -156,6 +158,9 @@ namespace
                 break;
             case 3U:
                 OutScene.BuildStairRun();
+                break;
+            case 4U:
+                OutScene.BuildProcedural(InCenterY);
                 break;
             case 0U:
             default:
@@ -512,36 +517,37 @@ namespace
 
     void PrintUsage() noexcept
     {
-        std::printf("usage: CBLDemo --mode fused|physics|animation [--headless] [--frames N]\n"
-                    "                       [--fixed-dt SECONDS] [--trace]\n"
-                    "                       [--auto-drive] [--kernel] [--primitive N]\n"
-                    "                       [--terrain flat|course|endless-slope|stairs] [--trace-align]\n"
-                    "                       [--screenshot PATH] [--hidden] [--help]\n"
-                    "  --headless        run without a window and print a summary\n"
-                    "  --frames N        stop after N frames/ticks (headless default: %d)\n"
-                    "  --fixed-dt S      fixed tick duration in seconds (default: 1/60)\n"
-                    "  --trace           print one line per tick\n"
-                    "  --auto-drive      deterministic drive (physics/animation layers force it)\n"
-                    "  --kernel          use the kernel host backend for body/contact displacement\n"
-                    "  --ual             use the UAL-sampled PCMF field (headless/visual)\n"
-                    "  --primitive N      force one PCMF animation primitive (-1 blends; default -1)\n"
-                    "  --terrain NAME     flat | course | endless-slope | stairs (default flat)\n"
-                    "  --trace-align     print the UAL/PCMF joint alignment error (UAL layers)\n"
-                    "  --align-limit M   fail the run when the worst alignment error exceeds M metres\n"
-                    "  --preset N        blended-field movement preset (0-3) for the animation layer\n"
-                    "  --camera-yaw RAD  initial orbit yaw (default: 1.65, behind the character)\n"
-                    "  --log-dir PATH    log root (default: <exe>/../../logs)\n"
-                    "  --no-log          disable the automatic session log\n"
-                    "  --log-level L     debug | info | warn | error (default: debug)\n"
-                    "  --log-selftest    validate demo.log/input.log/ticks.csv before exit\n"
-                    "  --force-config P  per-clip force tuning (default: Demo/Assets/Config/MotionForceConfig.toml)\n"
-                    "  --no-force-config disable the per-clip force tuning\n"
-                    "  --screenshot P    write a PNG before exit; requires a visual run\n"
-                    "  --hidden          create a hidden window for capture\n"
-                    "  --help            print this help\n"
-                    "input: W/S forward, A/D strafe, Left/Right turn, Shift run, F1 HUD, R reset,\n"
-                    "       Ctrl+Q quit; drag to orbit, wheel to zoom\n",
-                    DefaultHeadlessFrames);
+        std::printf(
+            "usage: CBLDemo --mode fused|physics|animation [--headless] [--frames N]\n"
+            "                       [--fixed-dt SECONDS] [--trace]\n"
+            "                       [--auto-drive] [--kernel] [--primitive N]\n"
+            "                       [--terrain flat|course|endless-slope|stairs|procedural] [--trace-align]\n"
+            "                       [--screenshot PATH] [--hidden] [--help]\n"
+            "  --headless        run without a window and print a summary\n"
+            "  --frames N        stop after N frames/ticks (headless default: %d)\n"
+            "  --fixed-dt S      fixed tick duration in seconds (default: 1/60)\n"
+            "  --trace           print one line per tick\n"
+            "  --auto-drive      deterministic drive (physics/animation layers force it)\n"
+            "  --kernel          use the kernel host backend for body/contact displacement\n"
+            "  --ual             use the UAL-sampled PCMF field (headless/visual)\n"
+            "  --primitive N      force one PCMF animation primitive (-1 blends; default -1)\n"
+            "  --terrain NAME     flat | course | endless-slope | stairs | procedural (physics default procedural)\n"
+            "  --trace-align     print the UAL/PCMF joint alignment error (UAL layers)\n"
+            "  --align-limit M   fail the run when the worst alignment error exceeds M metres\n"
+            "  --preset N        blended-field movement preset (0-3) for the animation layer\n"
+            "  --camera-yaw RAD  initial orbit yaw (default: 1.65, behind the character)\n"
+            "  --log-dir PATH    log root (default: <exe>/../../logs)\n"
+            "  --no-log          disable the automatic session log\n"
+            "  --log-level L     debug | info | warn | error (default: debug)\n"
+            "  --log-selftest    validate demo.log/input.log/ticks.csv before exit\n"
+            "  --force-config P  per-clip force tuning (default: Demo/Assets/Config/MotionForceConfig.toml)\n"
+            "  --no-force-config disable the per-clip force tuning\n"
+            "  --screenshot P    write a PNG before exit; requires a visual run\n"
+            "  --hidden          create a hidden window for capture\n"
+            "  --help            print this help\n"
+            "input: W/S forward, A/D strafe, Left/Right turn, Shift run, F1 HUD, R reset,\n"
+            "       Ctrl+Q quit; drag to orbit, wheel to zoom\n",
+            DefaultHeadlessFrames);
     }
 
     [[nodiscard]] bool ParseOptions(int argc, char** argv, VisualOptions& OutOptions) noexcept
@@ -714,9 +720,14 @@ namespace
                     OutOptions.Terrain = 3U;
                     OutOptions.TerrainSpecified = true;
                 }
+                else if (std::strcmp(value, "procedural") == 0)
+                {
+                    OutOptions.Terrain = 4U;
+                    OutOptions.TerrainSpecified = true;
+                }
                 else
                 {
-                    std::fprintf(stderr, "--terrain must be flat, course, endless-slope, or stairs\n");
+                    std::fprintf(stderr, "--terrain must be flat, course, endless-slope, stairs, or procedural\n");
                     return false;
                 }
                 continue;
@@ -1492,6 +1503,7 @@ namespace
             const Pcml::PcmlInput input{HeadlessInput(frame, frames)};
             loop.SetInput(input);
             loop.Tick();
+            loop.SetProceduralWindow(loop.GetBodyPosition().Y);
             if (!loop.IsHealthy())
             {
                 InLogger.Error("tick", "tick %u failed: %s", frame, loop.GetLastError());
@@ -1645,7 +1657,7 @@ namespace
         ImGui::Begin(physics ? "Pure physics showcase" : "Pure animation showcase");
 
         int terrain{static_cast<int>(InOutTerrain)};
-        if (ImGui::Combo("terrain", &terrain, "flat\0course\0endless slope\0stairs\0"))
+        if (ImGui::Combo("terrain", &terrain, "flat\0course\0endless slope\0stairs\0procedural\0"))
         {
             gTerrainRequest = static_cast<std::uint8_t>(terrain);
         }
@@ -2056,7 +2068,7 @@ namespace Cbl::Demo
                 options.AutoDrive = true;
                 if (!options.TerrainSpecified)
                 {
-                    options.Terrain = 3U;
+                    options.Terrain = 4U;  // endless procedural trail
                 }
                 if (!options.PrimitiveSpecified)
                 {
@@ -2315,6 +2327,7 @@ namespace Cbl::Demo
         LogStats stats{};
         std::uint32_t lastQuality{0U};
         std::uint64_t lastMouseMotionLogMs{0U};
+        float lastProceduralStart{-1.0e9F};
         std::int32_t loggedPrimitive{loop.GetForcedPrimitive()};
         std::uint8_t loggedPreset{loop.GetAutoDrivePreset()};
         std::uint8_t loggedTerrain{options.Terrain};
@@ -2412,9 +2425,10 @@ namespace Cbl::Demo
                     }
                     else if (event.key.key == SDLK_T)
                     {
-                        options.Terrain = static_cast<std::uint8_t>((options.Terrain + 1U) % 4U);
+                        options.Terrain = static_cast<std::uint8_t>((options.Terrain + 1U) % 5U);
                         logger->Info("input", "action=terrain terrain=%s", TerrainNameFromIndex(options.Terrain));
-                        BuildRenderScene(options.Terrain, scene);
+                        lastProceduralStart = -1.0e9F;
+                        BuildRenderScene(options.Terrain, scene, loop.GetBodyPosition().Y);
                         (void)sceneRenderer.Initialize(scene);
                         loop.SetTerrain(options.Terrain);
                         runtimeFailed = false;
@@ -2447,7 +2461,8 @@ namespace Cbl::Demo
             {
                 options.Terrain = gTerrainRequest;
                 gTerrainRequest = 0xFFU;
-                BuildRenderScene(options.Terrain, scene);
+                lastProceduralStart = -1.0e9F;
+                BuildRenderScene(options.Terrain, scene, loop.GetBodyPosition().Y);
                 (void)sceneRenderer.Initialize(scene);
                 loop.SetTerrain(options.Terrain);
                 runtimeFailed = false;
@@ -2517,6 +2532,17 @@ namespace Cbl::Demo
                 std::fprintf(stderr, "pcml: tick failed: %s\n", loop.GetLastError());
             }
             (void)UpdateForceTuning(loop, *logger, forceEntries);
+            if (options.Terrain == 4U)
+            {
+                loop.SetProceduralWindow(loop.GetBodyPosition().Y);
+                const float start{std::floor(loop.GetBodyPosition().Y)};
+                if (std::fabs(start - lastProceduralStart) >= 2.0F)
+                {
+                    lastProceduralStart = start;
+                    BuildRenderScene(4U, scene, loop.GetBodyPosition().Y);
+                    (void)sceneRenderer.Initialize(scene);
+                }
+            }
 
             const Pcmf::Vector3 visibleRoot{
                 loop.GetWorldPose()

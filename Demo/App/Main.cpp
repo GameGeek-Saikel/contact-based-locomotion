@@ -6,9 +6,10 @@
  * @file Main.cpp
  * @brief Single entry point: selects the fused, physics, or animation showcase layer.
  *
- * The borrowed Motion Matching reference modes remain available behind
- * \c --mode reference and \c --mode reference-animation; \c --mode capsule keeps the
- * capsule-only kernel reference.
+ * The launcher exposes only \c fused, \c physics, and \c animation. The borrowed
+ * reference labs and the PCMF-only animation subset remain internal test entry
+ * points (\c internal-reference, \c internal-reference-animation,
+ * \c internal-capsule, \c pcmf).
  *
  * 拆分产品曾经带来三个可执行文件、三套参数解析与三份 CMake 配方，代价是每个产品都
  * 要单独构建、单独记录启动路径。模式开关把"跑什么"从构建期移到运行期：一个二进制、
@@ -18,10 +19,13 @@
  * 主循环，因此各模式的参数解析保持不变。
  */
 
+#include <Demo/Kit/Log/DemoLog.h>
+
 #include <Modes.h>
 
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace
 {
@@ -29,15 +33,15 @@ namespace
     {
         /** Demo body: kernel + PCMF. */
         Fused,
-        /** Pure animation: PCMF without the kernel. */
+        /** Pure animation: the complete Motion Matching / Pose Matching / strafe layer. */
         Animation,
         /** Pure physics: one PCMF primitive driven by the kernel. */
         Physics,
-        /** Borrowed Motion Matching reference body. */
+        /** Internal: PCMF-only animation layers used by the layer tests. */
+        PcmfAnimation,
+        /** Internal test aliases for the borrowed reference labs; not exposed by the launcher. */
         Reference,
-        /** Borrowed Motion Matching pure-animation reference. */
         ReferenceAnimation,
-        /** Capsule-only kernel physics reference. */
         Capsule,
     };
 
@@ -50,9 +54,7 @@ namespace
             {
                 if ((read + 1) >= InOutArgc)
                 {
-                    std::fprintf(stderr,
-                                 "--mode requires a value: fused | physics | animation | reference | "
-                                 "reference-animation | capsule\n");
+                    std::fprintf(stderr, "--mode requires a value: fused | physics | animation\n");
                     return false;
                 }
                 const char* value{InOutArgv[++read]};
@@ -60,7 +62,7 @@ namespace
                 {
                     OutMode = RunMode::Fused;
                 }
-                else if ((std::strcmp(value, "animation") == 0) || (std::strcmp(value, "pcmf") == 0))
+                else if (std::strcmp(value, "animation") == 0)
                 {
                     OutMode = RunMode::Animation;
                 }
@@ -68,16 +70,24 @@ namespace
                 {
                     OutMode = RunMode::Physics;
                 }
-                else if (std::strcmp(value, "reference") == 0)
+                else if (std::strcmp(value, "pcmf") == 0)
                 {
+                    // Internal PCMF-only animation layer, retained for its focused tests.
+                    OutMode = RunMode::PcmfAnimation;
+                }
+                else if (std::strcmp(value, "internal-reference") == 0)
+                {
+                    // Internal test entry point; not a demo mode.
                     OutMode = RunMode::Reference;
                 }
-                else if (std::strcmp(value, "reference-animation") == 0)
+                else if (std::strcmp(value, "internal-reference-animation") == 0)
                 {
+                    // Internal test entry point for the Motion Matching runtime.
                     OutMode = RunMode::ReferenceAnimation;
                 }
-                else if (std::strcmp(value, "capsule") == 0)
+                else if (std::strcmp(value, "internal-capsule") == 0)
                 {
+                    // Internal test entry point for the capsule lab.
                     OutMode = RunMode::Capsule;
                 }
                 else
@@ -93,6 +103,18 @@ namespace
         InOutArgv[write] = nullptr;
         InOutArgc = write;
         return true;
+    }
+
+    /** @return The launcher command line with the public animation mode restored. */
+    [[nodiscard]] std::string AnimationArguments(int argc, char** argv)
+    {
+        std::string arguments{"--mode animation"};
+        for (int index{1}; index < argc; ++index)
+        {
+            arguments += ' ';
+            arguments += (argv[index] != nullptr) ? argv[index] : "";
+        }
+        return arguments;
     }
 
     /**
@@ -135,6 +157,39 @@ int main(int argc, char** argv)
     switch (mode)
     {
         case RunMode::Animation:
+        {
+            // Layer 3 is the complete Motion Matching / Pose Matching / strafe animation
+            // layer; the PCMF-only variant remains available as the internal pcmf alias.
+            // The lab keeps its own recorder/HUD; this session covers startup/exit so every
+            // public demo run still lands in the automatic log tree.
+            namespace Log = Cbl::Demo::Log;
+            Log::Session session{};
+            Log::SessionOptions options{};
+            options.Mode = "animation-mm";
+            options.Layer = "CBL Pure Animation Showcase";
+            options.Arguments = AnimationArguments(argc, argv);
+            options.ExecutablePath = (argc > 0 && argv[0] != nullptr) ? argv[0] : "";
+            options.Enabled = true;
+            options.CaptureInput = false;
+            const bool logging{session.Begin(options)};
+            if (logging)
+            {
+                session.Info("session", "start mode=animation-mm");
+            }
+            const int result{Cbl::Demo::RunAnimationLab(argc, argv, true)};
+            Log::Summary summary{};
+            summary.Result = (result == 0) ? "PASS" : "FAIL";
+            summary.Note = (result == 0) ? "animation lab completed" : "animation lab failed";
+            if (logging)
+            {
+                session.Finalize(summary);
+                std::printf("DEMO_LOG directory=%s result=%s frames=0 ticks=0\n",
+                            session.GetDirectory().c_str(),
+                            summary.Result);
+            }
+            return result;
+        }
+        case RunMode::PcmfAnimation:
             return Cbl::Demo::RunPcmfLab(argc, argv, Cbl::Demo::ShowcaseLayer::Animation);
         case RunMode::Physics:
             return Cbl::Demo::RunPcmfLab(argc, argv, Cbl::Demo::ShowcaseLayer::Physics);

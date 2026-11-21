@@ -8,8 +8,8 @@ showcase; that layer is `CBLDemo --mode physics` and is documented in
 [Demo](../Implementation/Demo.md). Both capsule modes run inside `CBLDemo` and
 share `CBLPhysicsLabCore`:
 
-- Visual mode (`CBLDemo --mode capsule`): opens a window and draws the capsule, probes, support points, and reference world.
-- Headless mode (`CBLDemo --mode capsule --headless`): fixed-tick CLI for deterministic tests and replay.
+- Visual mode (`CBLDemo --mode internal-capsule`): opens a window and draws the capsule, probes, support points, and reference world.
+- Headless mode (`CBLDemo --mode internal-capsule --headless`): fixed-tick CLI for deterministic tests and replay.
 
 The core links only:
 

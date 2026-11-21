@@ -29,7 +29,7 @@ CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：拥有
 - 耦合层：参考路径的一 tick 闩锁，以及带计划槽、预测、校正、刷新/变更、租约、债务与接触空洞账本的调度器。
 - PCMF 动画层：程序化紧凑场、离散接触模式、相位提案、接触计划草稿、双骨接触求解与逐肢力响应。
 - 形态中立耦合：8 个逐肢通道；六足切片走同一套预算、求解与耦合路径。
-- 三个展示层：融合内核 + PCMF 的 Demo 本体（真实 UAL 模型/动画）、真实 UAL 片段物理展示、PCMF 纯动画展示；借用参考模式仍保留。
+- 三个展示层：融合内核 + PCMF 的 Demo 本体（真实 UAL 模型/动画）、真实 UAL 片段物理展示（程序化无限地形）、完整 Motion Matching 动画展示；借用的参考 Lab 仅作内部测试入口。
 - C++20、CMake 3.24+、OpenGL 3.3，并为 C#、GDScript、Rust 与引擎插件提供 C ABI。
 
 已知限制：PCMF 是有界的人形原型，不是实测生产结果；二进制场资产、覆盖优化、质量-片段门槛、完整地形矩阵与性能/规模化目标仍属待指定工作。高度/朝向/碰撞是记账通道，不是接触冲量物理。内核定点逐位确定；PCMF 原型在同一输入序列下确定，完整决策记录回放仍属待指定工作。详见 [Claim boundary](Docs/Architecture/ClaimBoundary.md) 与 [Status](Docs/Architecture/Status.md)。
@@ -91,22 +91,19 @@ ctest --preset dev
 Build\run-demo.bat                          rem 菜单
 Build\run-demo.bat -Mode fused              rem Demo 本体（默认）
 Build\run-demo.bat -Mode physics            rem 真实 UAL 片段物理展示
-Build\run-demo.bat -Mode animation          rem PCMF 融合预设展示
-Build\run-demo.bat -Mode physics -Terrain stairs   rem 启动时切换地形
-Build\run-demo.bat -Mode animation --preset 1      rem Walk→Jog 融合预设
-Build\run-demo.bat -Mode capsule                   rem 胶囊参考
-Build\run-demo.bat -Check                   rem 层冒烟、重定向门禁与截图
+Build\run-demo.bat -Mode physics -Terrain procedural rem 程序化无限地形
+Build\run-demo.bat -Mode animation --debug-ui       rem 完整 Motion Matching 层
+Build\run-demo.bat -Check                   rem 层冒烟、重定向、日志/发力与截图
 Build\cbl.bat -Task run -Mode fused         rem 脚本化启动
 ```
 
 | 模式 | 内容 | 文档 |
 |---|---|---|
 | `fused`（默认） | 内核接触/力驱动的 Demo 本体 + 完整 PCMF 场 + 计划/修正；课程地形与调试 HUD | [Demo](Docs/Implementation/Demo.md) |
-| `physics` | 单条真实 UAL 动画自动播放，内核驱动；显示发力、位移、滑移、逐脚载荷，支持动画/地形 UI 切换 | [Demo](Docs/Implementation/Demo.md) |
-| `animation`（`pcmf` 别名） | 参考身体 + PCMF 融合预设（Walk→Jog、方向扫掠、原地转身）与四种地形 | [PCMF 展示](Docs/Implementation/PcmfPreview.md) |
-| `reference` / `reference-animation` / `capsule` | 借用的 Motion Matching 融合/纯动画参考与胶囊物理参考 | [Animation Lab](Docs/Testing/AnimationLab.md)、[Physics Lab](Docs/Testing/PhysicsLab.md) |
+| `physics` | 单条真实 UAL 动画自动播放，内核驱动在程序化无限地形上；显示发力、位移、滑移、逐脚载荷，支持动画/地形 UI 切换 | [Demo](Docs/Implementation/Demo.md) |
+| `animation` | 完整 Motion Matching / Pose Matching / Strafe 动画层，包含过渡、调参与 profiling 面板，无内核身体 | [Animation Lab](Docs/Testing/AnimationLab.md) |
 
-每次展示运行会在 `Build/out/logs` 下写入 `demo.log`、`input.log` 与 `ticks.csv`（可用 `--log-dir` 改写）；`--log-selftest` 校验会话文件。三个展示层共用 PCMF HUD；`F1` 隐藏，`Ctrl+Q` 退出。参考 AnimationLab 模式保留自己的面板（默认英文，`F3` 切中文，`F2` 收起）。见 [Debug UI](Docs/Implementation/DebugUi.md)。
+融合层与纯物理层会在 `Build/out/logs` 下写入 `demo.log`、`input.log` 与 `ticks.csv`（可用 `--log-dir` 改写）；第 3 层写入启动/退出会话并保留自己的录制器。融合/物理 HUD 使用 `F1`、`Ctrl+Q`；第 3 层使用完整 AnimationLab 面板（默认英文，`F3` 或 `--debug-language zh` 切中文，`F2` 收起）。见 [Debug UI](Docs/Implementation/DebugUi.md) 与 [Animation Lab](Docs/Testing/AnimationLab.md)。
 
 ## 接入
 
@@ -127,7 +124,7 @@ Build\cbl.bat -Task run -Mode fused         rem 脚本化启动
 | `Cbl/Animation/Pcmf/` | PCMF 原型 |
 | `Demo/Reference/Animation/` | 借用的 Motion Matching/脚锁/接地参考运行时（包含前缀 `Animation/`） |
 | `Demo/Reference/Bridge/` | 内核动画报告到耦合快照的桥（包含前缀 `Bridge/`） |
-| `Demo/` | 参考宿主：共享工具、动画适配器、PCMF 预览与四种 Demo 模式 |
+| `Demo/` | 参考宿主：共享工具、动画适配器与三个展示层；借用的参考 Lab 仅作内部测试入口 |
 | `Test/` | 内核、验收、宿主与框架测试 |
 | `Benchmarks/` | 内核与动画微基准 |
 | `Docs/` | 架构、实现、测试、调研、参考、动画制作与论文 |
@@ -136,13 +133,13 @@ Build\cbl.bat -Task run -Mode fused         rem 脚本化启动
 ## 测试
 
 ```cmd
-Build\cbl.bat -Task test       rem 75 个 CTest 项，656 个 GoogleTest 用例
+Build\cbl.bat -Task test       rem 77 个 CTest 项，656 个 GoogleTest 用例
 Build\cbl.bat -Task gate       rem clang-cl 严格告警
 Build\cbl.bat -Task format     rem clang-format 23.1.2 基线
 Build\cbl.bat -Task lint       rem 源码模式扫描
 ```
 
-CTest 每个测试目标注册一项。75 项覆盖内核、验收、动画、物理、Demo 探针与基准；九个 GoogleTest 二进制共 656 个用例。目标清单、探针矩阵与验收证据见 [Docs/Testing/README.md](Docs/Testing/README.md)。
+CTest 每个测试目标注册一项。77 项覆盖内核、验收、动画、物理、Demo 探针与基准；九个 GoogleTest 二进制共 656 个用例。目标清单、探针矩阵与验收证据见 [Docs/Testing/README.md](Docs/Testing/README.md)。
 
 ## 文档
 
