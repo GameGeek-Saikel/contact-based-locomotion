@@ -50,7 +50,7 @@ The kernel can be hosted with a different animation stack. If replacing the anim
 |---|---|---|---|
 | Physics kernel | Canonical state, authority, contact budget, friction, impulses, energy, collide-and-slide, facing, height | `Cbl/Core/`, `Cbl/Math/` | CBL contribution; core implemented |
 | Coupling layer | Motion contract, plan slots, fixed tick, prediction, correction, lease, debt ledger | `Cbl/Coupling` | CBL contribution; prototype implemented |
-| Animation layer | Compact motion field, discrete pattern, phase proposal, contact-plan draft, contact-constrained solve, force feedback, pose/report | `Cbl/Animation/Pcmf/` | Prototype implemented for a humanoid; borrowed Motion Matching backend remains in `Animation/`/`Demo/Animation` |
+| Animation layer | Compact motion field, discrete pattern, phase proposal, contact-plan draft, contact-constrained solve, force feedback, pose/report | `Cbl/Animation/Pcmf/` | Prototype implemented for a humanoid; borrowed Motion Matching backend remains in `Demo/Reference/Animation`/`Demo/Animation` |
 
 For the design, start with [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md). The claim boundary, target designs, PCMF, and acceptance gates are in [Positioning](Docs/Architecture/Positioning.md), [Latency](Docs/Architecture/Latency.md), [Motion adaptation](Docs/Architecture/MotionAdaptation.md), and [PCMF acceptance gates](Docs/Architecture/AnimationSystemReview.md). The normative long form is the LaTeX paper in [Docs/Paper/](Docs/Paper/README.md).
 
@@ -119,8 +119,9 @@ The debug panel opens by default. It starts in English and switches to Chinese w
 |---|---|
 | `Cbl/` | Engine-agnostic physics kernel, motion contract/scheduler, and PCMF prototype |
 | `Cbl/Coupling/` | Motion contract, latch scheduler, motion scheduler, and ledgers |
-| `Cbl/Animation/Pcmf/` | PCMF prototype; borrowed backend in `Animation/`/`Demo/Animation` |
-| `Bridge/` | Kernel animation report to coupling snapshot bridge |
+| `Cbl/Animation/Pcmf/` | PCMF prototype |
+| `Demo/Reference/Animation/` | Borrowed Motion Matching/foot-lock/grounding reference runtime (include prefix `Animation/`) |
+| `Demo/Reference/Bridge/` | Kernel animation report to coupling snapshot bridge (include prefix `Bridge/`) |
 | `Demo/` | Reference host: shared kit, animation adapter, PCMF preview, and four demo modes |
 | `Test/` | Kernel, acceptance, host, and framework tests |
 | `Benchmarks/` | Kernel and animation micro-benchmarks |

@@ -60,7 +60,7 @@ The checked file set is defined in three places that must stay in sync:
 - `Build\tools\lint_source_patterns.py`
 - The `format` job in `.github/workflows/ci.yml`
 
-Checked directories: `Cbl`, `Animation`, `Bridge`, `Demo`, `Test`, and `Benchmarks`. Checked extensions: `.h`, `.hpp`, `.cpp`, and `.c`.
+Checked directories: `Cbl`, `Demo`, `Test`, and `Benchmarks` (`Demo/Reference` is included through `Demo`). Checked extensions: `.h`, `.hpp`, `.cpp`, and `.c`.
 
 Run `Build\format-check.bat -Fix` to format files in place.
 

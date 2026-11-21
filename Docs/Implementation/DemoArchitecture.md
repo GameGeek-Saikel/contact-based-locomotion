@@ -90,7 +90,7 @@ the contact kernel.
 | Query trajectory | Uses intent velocity, not body or requested velocity. WASD changes go straight to the new wish; camera turns produce a target-driven arc that becomes straight after alignment |
 | Foot lock | Off by default in the fused demo; it turns residual into leg stretch instead of removing the cause |
 | Slip gate | Per plant, the horizontal distance from the current lowest sole contact point to the anchor first recorded when that point is within 12 mm of the support plane, 45 mm per-leg reference. Landing grace is two ticks; a one-tick displacement above 0.30 m counts as a teleport, and a toe/heel roll re-anchors without counting. The force cut and governor read this distance; the radial rate and sole world velocity are diagnostic. Code distance divided by support-foot animation travel (±5% per second) is a separate consistency gate; see [Foot slip metric](../Architecture/SlipMetric.md) |
-| Coupling ledger | `Bridge/MotionCoupling` converts the query and report. `CouplingScheduler` applies the current one-tick latch (target prediction in [Latency](../Architecture/Latency.md)) and reconciles the root residual. In-place clips reconcile by distance curve (horizontal only); root-motion clips reconcile by root delta. Pose offsets write the display root; `ReleaseFootLocks` clears anchors |
+| Coupling ledger | `Demo/Reference/Bridge/MotionCoupling` converts the query and report. `CouplingScheduler` applies the current one-tick latch (target prediction in [Latency](../Architecture/Latency.md)) and reconciles the root residual. In-place clips reconcile by distance curve (horizontal only); root-motion clips reconcile by root delta. Pose offsets write the display root; `ReleaseFootLocks` clears anchors |
 
 Support readout: the Lab sets `SupportProbeRangeRaw` to 0 and takes support point,
 normal, material, and slope from kernel contact through
@@ -121,6 +121,7 @@ accelerate the body.
 Demo/
 ├─ Kit/         shared host support (CBLDemoKit): window, GL wrapper, render, scene, debug draw, shaders
 ├─ Animation/   host animation adapters (AnimationPlayer, MotionAdapter, FootProbeFit)
+├─ Reference/   borrowed Motion Matching/foot-lock/grounding runtime + kernel coupling bridge
 ├─ Asset/       glTF loading (GltfLoader, GltfAsset, SkinnedVertex)
 ├─ App/
 │  ├─ Main.cpp       --mode dispatch; fused is the default
@@ -153,7 +154,7 @@ Include roots:
 | `Lab/LabQuery.cpp` | `MotionQuery` assembly, kernel support plane, trajectory prediction, per-tick MM advance |
 | `Lab/LabAnimation.cpp` | Animation set resolution, facing control, pivot and secondary-anchor policy; anchors and IK use `Animation::FootAnchorLock` |
 | `Lab/LabTick.cpp` | Movement/animation configuration, continuous layer setup, the single `TickLab()` entry |
-| `Lab/LabFootGrounding.*` | Adapter that connects `SceneCollision` vertical queries to `Animation/FootGrounding`; the algorithm has one implementation |
+| `Lab/LabFootGrounding.*` | Adapter that connects `SceneCollision` vertical queries to `Demo/Reference/Animation/FootGrounding`; the algorithm has one implementation |
 | `Lab/LabProbes*.cpp` | Headless probes with the uniform `bool(LabApp&, const Options&)` signature |
 | `Lab/LabProbesContact.cpp` | Fused displacement gate: grounding, terrain friction, foot slip |
 | `Lab/LabRecording.cpp` | Streaming CSV, replay, self-check |

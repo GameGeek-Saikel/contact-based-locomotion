@@ -7,8 +7,8 @@ The kernel is the project's contribution and the only body-state writer. The PCM
 | Layer | Responsibility | Code | Status |
 |---|---|---|---|
 | Kernel | Horizontal/contact state, accounted height/facing/collision, authority, contact budget, friction, impulse, energy | `Cbl/` | Core implemented; motion contract target |
-| PCMF | Pose, phase proposal, contact plan, contact solve, force feedback | `Cbl/Animation/Pcmf/` prototype; reference backend in `Animation/`/`Demo/Animation` | Prototype implemented; full gates specified |
-| Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`, tick order, prediction, correction, fallback | `Cbl/Coupling`; bridge in `Bridge/` | kernel path implemented; motion contract and scheduler layered |
+| PCMF | Pose, phase proposal, contact plan, contact solve, force feedback | `Cbl/Animation/Pcmf/` prototype; reference backend in `Demo/Reference/Animation`/`Demo/Animation` | Prototype implemented; full gates specified |
+| Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`, tick order, prediction, correction, fallback | `Cbl/Coupling`; bridge in `Demo/Reference/Bridge/` | kernel path implemented; motion contract and scheduler layered |
 
 The contract types are installed with the kernel because they are part of the stable C ABI. That is a packaging decision, not a merge of the layers: the coupling layer owns the boundary and is tested as a separate contract. The PCMF is replaceable; the kernel does not include the animation backend.
 

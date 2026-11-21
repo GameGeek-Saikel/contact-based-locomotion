@@ -582,7 +582,8 @@ namespace Cbl::Demo::PcmfLab
             query.AppliedPlan = InOutState.Scheduler.GetAppliedPlan();
             query.AppliedPlanId = InStep.AppliedPlanId;
             query.ProposedPlanId = 0U;
-            query.PlanLeaseTicks = query.AppliedPlan.PlanLeaseTicks;
+            query.PlanLeaseTicks = static_cast<std::uint16_t>(
+                std::min<std::uint32_t>(query.AppliedPlan.PlanLeaseTicks, std::numeric_limits<std::uint16_t>::max()));
             query.PlanLeaseRemaining =
                 (query.AppliedPlan.PlanValidTo > InTick)
                     ? static_cast<std::uint16_t>(std::min<std::uint32_t>(query.AppliedPlan.PlanValidTo - InTick,

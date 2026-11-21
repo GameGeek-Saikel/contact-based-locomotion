@@ -2,7 +2,7 @@
 
 The animation layer is the **physics-coupled motion field (PCMF)**. It consumes the kernel query and produces pose, a phase proposal, anchors, and a report. It does not write body state. The layer summary is below; the full representation, equations, data construction, and validation are in [Motion adaptation](MotionAdaptation.md).
 
-The PCMF prototype module is `Cbl/Animation/Pcmf/`. The borrowed Motion Matching baseline lives in `Animation/`/`Demo/Animation` and is used only to keep the reference demo playable; it is a replaceable backend, not the target architecture. Its implementation notes remain in [Animation runtime](../Implementation/AnimationRuntime.md); they are reference material, not the design.
+The PCMF prototype module is `Cbl/Animation/Pcmf/`. The borrowed Motion Matching baseline lives in `Demo/Reference/Animation`/`Demo/Animation` and is used only to keep the reference demo playable; it is a replaceable backend, not the target architecture. Its implementation notes remain in [Animation runtime](../Implementation/AnimationRuntime.md); they are reference material, not the design.
 
 ## Role
 

@@ -21,7 +21,7 @@ add_library(CBLAnimation STATIC
 add_library(CBL::Animation ALIAS CBLAnimation)
 set_target_properties(CBLAnimation PROPERTIES EXPORT_NAME Animation)
 
-set(CBL_ANIMATION_INCLUDE_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+set(CBL_ANIMATION_INCLUDE_ROOT "${CMAKE_SOURCE_DIR}/Demo/Reference")
 target_compile_features(CBLAnimation PUBLIC cxx_std_20)
 target_include_directories(CBLAnimation PUBLIC
     "$<BUILD_INTERFACE:${CBL_ANIMATION_INCLUDE_ROOT}>"
