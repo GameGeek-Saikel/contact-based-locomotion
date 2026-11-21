@@ -107,7 +107,9 @@ The debug panel opens by default. It starts in English and switches to Chinese w
 
 | Consumer | Entry point |
 |---|---|
-| C++ host | `#include <Cbl/Cbl.h>` |
+| C++ kernel host | `#include <Cbl/Cbl.h>` |
+| Coupling host | `#include <Cbl/Coupling/Contract.h>`, `#include <Cbl/Coupling/MotionScheduler.h>` |
+| PCMF backend | `#include <Cbl/Animation/Pcmf/Pcmf.h>` |
 | C ABI host | `#include <Cbl/Abi/CblAbi.h>` |
 | Engine host | [Host integration](Docs/Reference/HostIntegration.md) |
 

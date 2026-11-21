@@ -109,7 +109,9 @@ Build\cbl.bat -Task run -Mode animation     rem 脚本化启动
 
 | 消费者 | 入口 |
 |---|---|
-| C++ 宿主 | `#include <Cbl/Cbl.h>` |
+| C++ 内核宿主 | `#include <Cbl/Cbl.h>` |
+| 耦合宿主 | `#include <Cbl/Coupling/Contract.h>`、`#include <Cbl/Coupling/MotionScheduler.h>` |
+| PCMF 后端 | `#include <Cbl/Animation/Pcmf/Pcmf.h>` |
 | C ABI 宿主 | `#include <Cbl/Abi/CblAbi.h>` |
 | 引擎宿主 | [Host integration](Docs/Reference/HostIntegration.md) |
 

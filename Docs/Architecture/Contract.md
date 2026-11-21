@@ -7,10 +7,10 @@
 The contract is the only data path between layers. The kernel does not include the PCMF; the PCMF does not include kernel types. A backend implements:
 
 ```text
-Evaluate(const MotionQuery& query, PoseBuffer& pose) -> MotionReport
+bool Evaluate(const MotionQuery& query, MotionPoseBuffer& pose, MotionReport& report)
 ```
 
-`PoseBuffer` is caller-owned, fixed-capacity, and valid for the call. There is no pose handle with a lifetime across a library boundary.
+`MotionPoseBuffer` is caller-owned, fixed-capacity, and valid for the call. There is no pose handle with a lifetime across a library boundary.
 
 The PCMF boundary is **C++-only**. `MotionQuery`/`MotionReport` are standard-layout fixed-capacity types with an explicit schema version and size; no exceptions, RTTI, allocation, or ownership cross the boundary. The stable C ABI subset remains the kernel step/contact/arbitrate/snapshot/hash surface. Cross-language hosts use that subset for the kernel and a C++ shim for the PCMF; the PCMF boundary is not a C ABI, and no C wrapper is provided by this contract.
 
