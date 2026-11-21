@@ -23,7 +23,7 @@ Reports only, never deletes. Exits with code 1 on any violation.
 
 Arguments (both PowerShell and Python spellings are accepted, for example -Root and --root):
     -Root PATH               Repository root. Defaults to the two levels above this script (the parent of Build/tools).
-    -Paths A B ...           Directories to scan, relative to the root. Defaults to Cbl, Animation, Bridge, Demo, Test, Benchmarks.
+    -Paths A B ...           Directories to scan, relative to the root. Defaults to Cbl, Demo, Test, Benchmarks.
                              This directory list and the extensions must match Build/format-check.bat and the
                              format job in .github/workflows/ci.yml exactly. Keep all three in sync.
     -Allow REGEX ...         Regular expression allowlist matched against "relative/path:line: message"; a match is skipped.
@@ -52,7 +52,7 @@ RULES = (
     ),
 )
 
-DEFAULT_PATHS = ("Cbl", "Animation", "Bridge", "Demo", "Test", "Benchmarks")
+DEFAULT_PATHS = ("Cbl", "Demo", "Test", "Benchmarks")
 EXTENSIONS = frozenset({".h", ".hpp", ".cpp", ".c"})
 
 # The specifier check matches the PowerShell version: it counts only when followed by a non-identifier character.

@@ -52,7 +52,7 @@ CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：拥有
 |---|---|---|---|
 | 物理内核 | 规范状态、授权、接触预算、摩擦、冲量、能量、collide-and-slide、朝向、高度 | `Cbl/Core/`、`Cbl/Math/` | CBL 贡献；核心已实现 |
 | 耦合层 | 运动契约、计划槽、固定 tick、预测、校正、租约、债务账本 | `Cbl/Coupling` | CBL 贡献；原型已实现 |
-| 动画层 | 紧凑运动场、离散模式、相位提案、接触计划草稿、接触约束求解、力反馈、姿态/报告 | `Cbl/Animation/Pcmf/` | 人形原型已实现；借用 Motion Matching 后端仍在 `Animation/`/`Demo/Animation` |
+| 动画层 | 紧凑运动场、离散模式、相位提案、接触计划草稿、接触约束求解、力反馈、姿态/报告 | `Cbl/Animation/Pcmf/` | 人形原型已实现；借用 Motion Matching 后端仍在 `Demo/Reference/Animation`/`Demo/Animation` |
 
 设计从 [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md) 开始；主张边界、PCMF 与验收门槛见 [Positioning](Docs/Architecture/Positioning.md)、[Latency](Docs/Architecture/Latency.md)、[Motion adaptation](Docs/Architecture/MotionAdaptation.md)、[PCMF 验收门槛](Docs/Architecture/AnimationSystemReview.md)。规范性长文见 [Docs/Paper/](Docs/Paper/README.md) 的中英 LaTeX 论文。
 
@@ -121,8 +121,9 @@ Build\cbl.bat -Task run -Mode animation     rem 脚本化启动
 |---|---|
 | `Cbl/` | 引擎无关物理内核、运动契约/调度与 PCMF 原型 |
 | `Cbl/Coupling/` | 运动契约、闩锁调度器、运动调度器与账本 |
-| `Cbl/Animation/Pcmf/` | PCMF 原型；借用基线仍在 `Animation/`/`Demo/Animation` |
-| `Bridge/` | 内核动画报告到耦合快照的桥 |
+| `Cbl/Animation/Pcmf/` | PCMF 原型 |
+| `Demo/Reference/Animation/` | 借用的 Motion Matching/脚锁/接地参考运行时（包含前缀 `Animation/`） |
+| `Demo/Reference/Bridge/` | 内核动画报告到耦合快照的桥（包含前缀 `Bridge/`） |
 | `Demo/` | 参考宿主：共享工具、动画适配器、PCMF 预览与四种 Demo 模式 |
 | `Test/` | 内核、验收、宿主与框架测试 |
 | `Benchmarks/` | 内核与动画微基准 |

@@ -216,7 +216,7 @@ namespace Cbl::Kernel::Coupling
 
         std::uint32_t CurrentTick{0U};
 
-        std::uint32_t LastReportTick{0U};
+        std::uint64_t LastReportTick{0U};
 
         std::uint32_t NextPlanId{1U};
 

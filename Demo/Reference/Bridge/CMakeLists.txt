@@ -14,7 +14,7 @@ add_library(CBL::MotionCoupling ALIAS CBLMotionCoupling)
 set_target_properties(CBLMotionCoupling PROPERTIES EXPORT_NAME MotionCoupling)
 target_compile_features(CBLMotionCoupling PUBLIC cxx_std_20)
 target_include_directories(CBLMotionCoupling PUBLIC
-    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>"
+    "$<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}/Demo/Reference>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
 target_link_libraries(CBLMotionCoupling PUBLIC CBL::Animation CBL::Kernel CBL::Coupling)

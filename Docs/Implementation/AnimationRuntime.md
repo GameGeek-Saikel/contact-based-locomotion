@@ -1,6 +1,6 @@
 # Animation runtime
 
-`Animation/` is the engine-independent animation runtime. The demo connects glTF assets, kernel state, support surfaces, and rendering; the runtime does not know SDL, OpenGL, glm, or kernel types.
+`Demo/Reference/Animation/` is the engine-independent animation runtime. The demo connects glTF assets, kernel state, support surfaces, and rendering; the runtime does not know SDL, OpenGL, glm, or kernel types.
 
 **Status: reference backend, not the target animation architecture.** This page describes the borrowed Motion Matching/foot-lock/grounding implementation used to keep the reference demo playable. The target is the [physics-coupled motion field](../Architecture/MotionAdaptation.md); the acceptance gates are in [PCMF acceptance gates](../Architecture/AnimationSystemReview.md). The backend is a comparison baseline, not the project's claimed contribution.
 
@@ -8,14 +8,14 @@
 
 | Path | Contents |
 |---|---|
-| `Animation/Math.h`, `Skeleton.*`, `Pose.*` | Y-up math, joint hierarchy, bind pose, foot chains, pose history, inertialization |
-| `Animation/Types.h` | `MotionQuery`/`MotionReport`/`MotionLedger`, 57-dim features, configuration, quality flags |
-| `Animation/Database.*` | `ClipData`, `MotionDatabase`, `DatabaseBuilder`, AABB, `.cblmm` |
-| `Animation/Search.*` | Feature extraction, cost, environment penalty, AABB/brute force |
-| `Animation/FootAnchor.*`, `FootLock.*` | World anchors and two-bone IK; Pending/Planted/Release/Swing |
-| `Animation/GroundRebase.*`, `FootGrounding.*` | Embed-then-lift rebase; display probing, contact latch, root rebase, per-foot IK |
-| `Animation/RootMotion.*`, `Runtime.*`, `Trajectory.*` | Root ledger, 30 Hz search / 60 Hz pose, forward prediction |
-| `Bridge/MotionCoupling.*` | Kernel <-> animation query/report, pose correction, gait projection |
+| `Demo/Reference/Animation/Math.h`, `Skeleton.*`, `Pose.*` | Y-up math, joint hierarchy, bind pose, foot chains, pose history, inertialization |
+| `Demo/Reference/Animation/Types.h` | `MotionQuery`/`MotionReport`/`MotionLedger`, 57-dim features, configuration, quality flags |
+| `Demo/Reference/Animation/Database.*` | `ClipData`, `MotionDatabase`, `DatabaseBuilder`, AABB, `.cblmm` |
+| `Demo/Reference/Animation/Search.*` | Feature extraction, cost, environment penalty, AABB/brute force |
+| `Demo/Reference/Animation/FootAnchor.*`, `FootLock.*` | World anchors and two-bone IK; Pending/Planted/Release/Swing |
+| `Demo/Reference/Animation/GroundRebase.*`, `FootGrounding.*` | Embed-then-lift rebase; display probing, contact latch, root rebase, per-foot IK |
+| `Demo/Reference/Animation/RootMotion.*`, `Runtime.*`, `Trajectory.*` | Root ledger, 30 Hz search / 60 Hz pose, forward prediction |
+| `Demo/Reference/Bridge/MotionCoupling.*` | Kernel <-> animation query/report, pose correction, gait projection |
 | `Demo/Animation/MotionAdapter.*` | glTF sampling and final pose write-back |
 
 ## Spaces
@@ -96,7 +96,7 @@ Each physics step:
 7. Foot lock, if enabled: world anchor, platform speed, release conditions, two-bone IK, horizontal only.
 8. Evaluate globals once. The demo writes the local pose to `AnimationPlayer`; rendering, probes, and shapes share it.
 
-The runtime supports `GroundRebaseSolver`, but the demo sets `EnableGroundRebase = false` and uses `Animation/FootGrounding` after the final pose. The paths are not stacked. The demo also disables the runtime root ledger in favor of the coupling ledger.
+The runtime supports `GroundRebaseSolver`, but the demo sets `EnableGroundRebase = false` and uses `Demo/Reference/Animation/FootGrounding` after the final pose. The paths are not stacked. The demo also disables the runtime root ledger in favor of the coupling ledger.
 
 ## Root motion
 
@@ -151,7 +151,7 @@ Only `FootPhase::Support` feet participate; a swing foot can hit the ground on a
 
 ## Display grounding
 
-`Animation/FootGrounding.*` runs on the final display pose, after `GetFinalPose()` and before writing `AnimationPlayer`. It writes only display-root translation, ankle rotation, and leg local rotation. It does not move `Movement.Position`, write queries/search/`MotionReport`, or change runtime foot-lock state.
+`Demo/Reference/Animation/FootGrounding.*` runs on the final display pose, after `GetFinalPose()` and before writing `AnimationPlayer`. It writes only display-root translation, ankle rotation, and leg local rotation. It does not move `Movement.Position`, write queries/search/`MotionReport`, or change runtime foot-lock state.
 
 1. Each foot probes ball, heel, and sole mid. The probe starts `ProbeUp = 0.24 m` above the sole and extends `ProbeDown = 0.60 m` down. Points are rigid-body positions rotated by the runtime ankle; adding one sole offset to ball and ankle would produce one point too high and one too low.
 2. Rest displacement is the largest of the three. The foot is rigid; resting on the highest reachable support prevents another point from entering a higher face.

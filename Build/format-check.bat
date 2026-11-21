@@ -117,7 +117,7 @@ set "FILECOUNT=0"
 if defined PATHS (
     for %%P in (!PATHS!) do call :CollectDir "%%P"
 ) else (
-    for %%P in (Cbl Animation Bridge Demo Test Benchmarks) do call :CollectDir "%%P"
+    for %%P in (Cbl Demo Test Benchmarks) do call :CollectDir "%%P"
 )
 for /f %%C in ('type "!FILELIST!" ^| find /c /v ""') do set "FILECOUNT=%%C"
 if "!FILECOUNT!"=="0" (

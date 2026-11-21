@@ -2,7 +2,7 @@
 
 Third-party whitelist and reuse rules for CBL.
 
-This page covers code dependencies. It does not cover borrowed motion techniques such as Motion Matching, inertialization, foot lock, or ground rebase; those are published methods implemented in `Animation/` and are listed in [Borrowed components](BorrowedComponents.md). A source citation is not a contribution claim.
+This page covers code dependencies. It does not cover borrowed motion techniques such as Motion Matching, inertialization, foot lock, or ground rebase; those are published methods implemented in `Demo/Reference/Animation` and are listed in [Borrowed components](BorrowedComponents.md). A source citation is not a contribution claim.
 
 ## Kernel whitelist
 
@@ -31,7 +31,7 @@ Demo and test dependencies compile into their targets. Kernel test targets pass 
 
 ## Animation runtime
 
-`Animation/` depends only on the C++20 standard library. It does not depend on glm, SDL, or the kernel. `Bridge/MotionCoupling` depends only on `Animation/Types.h` and the read-only contracts in `Cbl/Coupling`. No third-party dependency is added.
+`Demo/Reference/Animation/` depends only on the C++20 standard library. It does not depend on glm, SDL, or the kernel. `Demo/Reference/Bridge/MotionCoupling` depends only on `Demo/Reference/Animation/Types.h` and the read-only contracts in `Cbl/Coupling`. No third-party dependency is added.
 
 ## Reuse order
 
