@@ -146,6 +146,7 @@ target_link_libraries(CBLDemoKitSettings INTERFACE
 )
 
 add_library(CBLDemoKit STATIC
+    Kit/Config/MotionForceConfig.cpp
     Kit/Core/Screenshot.cpp
     Kit/Core/Window.cpp
     Kit/Debug/DebugDraw.cpp
@@ -301,6 +302,15 @@ endif()
                     --log-dir "${CMAKE_CURRENT_BINARY_DIR}/logs-test" --log-selftest)
         set_tests_properties(CBLDemoLogSelfTest PROPERTIES LABELS "demo;log"
             PASS_REGULAR_EXPRESSION "DEMO_LOG_SELFTEST PASS")
+
+        # Force tuning: the default MotionForceConfig.toml must load and reach the
+        # per-clip tuning path in the pure-physics showcase.
+        add_test(NAME CBLDemoForceConfig
+            COMMAND CBLDemo --mode physics --headless --frames 30 --terrain flat
+                    --force-config "${CMAKE_SOURCE_DIR}/Demo/Assets/Config/MotionForceConfig.toml"
+                    --log-selftest)
+        set_tests_properties(CBLDemoForceConfig PROPERTIES LABELS "demo;force"
+            PASS_REGULAR_EXPRESSION "force-config: .*entries")
 
         add_test(NAME CBLPcmfAnimationHeadlessSmoke
             COMMAND CBLDemo --mode animation --headless --frames 90 --terrain course)

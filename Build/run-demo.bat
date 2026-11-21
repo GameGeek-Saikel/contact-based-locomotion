@@ -225,6 +225,7 @@ call :CheckCase "Pure physics backward" "--mode physics --headless --frames !FRA
 call :CheckCase "Pure animation blend" "--mode animation --headless --frames !FRAMES! --terrain flat --preset 1" "pcml-headless" ""
 call :CheckCase "UAL retarget gate" "--mode animation --headless --frames !FRAMES! --align-limit 0.05" "ual-align-final" ""
 call :CheckCase "Run log self-test" "--mode physics --headless --frames 60 --terrain flat --log-dir Build\out\logs-check --log-selftest" "DEMO_LOG_SELFTEST PASS" ""
+call :CheckCase "Force tuning" "--mode physics --headless --frames 30 --terrain flat --force-config Demo\Assets\Config\MotionForceConfig.toml" "force-config: " ""
 if "!QUICK!"=="0" (
     call :CheckCase "Reference MM smoke" "--mode reference-animation --headless --frames !FRAMES!" "HEADLESS_OK" ""
     call :CheckCase "Reference contact probe" "--mode reference --contact-probe --scene full" "CONTACT_OK" ""

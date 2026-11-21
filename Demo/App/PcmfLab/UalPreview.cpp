@@ -425,6 +425,7 @@ namespace Cbl::Demo::PcmfLab
             data.Info.Stride = std::max(0.2F, preset.Stride);
             data.Info.PhaseKeyCount = settings.PhaseKeys;
             std::snprintf(data.Info.Name, sizeof(data.Info.Name), "%s", preset.Name);
+            std::snprintf(data.Info.SourceClip, sizeof(data.Info.SourceClip), "%s", preset.Clip);
 
             const float normalizedSpeed{Clamp(preset.Speed / 4.5F, 0.0F, 1.5F)};
             const float signedForward{

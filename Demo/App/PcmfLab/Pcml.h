@@ -41,6 +41,33 @@ namespace Cbl::Demo::PcmfLab
 {
     namespace Coupling = Cbl::Kernel::Coupling;
 
+    /**
+     * @brief Per-clip force tuning resolved from MotionForceConfig.toml.
+     *
+     * The values are host inputs. The simplified Pcml kernel body maps them as:
+     * `force_n` -> body impulse cap, `windup_s` -> drive ramp, `follow_through_s` ->
+     * coast hold, `direction_deg` -> drive direction (mean of both legs),
+     * `brake_coefficient` -> deceleration scale. `slip_limit_m` is used by the demo
+     * as the slip warning/display threshold; the generic host body has no per-clip
+     * kernel slip limit.
+     */
+    struct PcmlForceTuning
+    {
+        std::uint8_t Active{0U};
+
+        float ForceNewtons[2]{-1.0F, -1.0F};
+
+        float WindupSeconds[2]{-1.0F, -1.0F};
+
+        float FollowThroughSeconds[2]{0.0F, 0.0F};
+
+        float DirectionDegrees[2]{0.0F, 0.0F};
+
+        float BrakeCoefficient[2]{-1.0F, -1.0F};
+
+        float SlipLimitMeters[2]{-1.0F, -1.0F};
+    };
+
     /** Host configuration for the preview loop. Values are fixed after Initialize. */
     struct PcmlConfig
     {
@@ -274,6 +301,12 @@ namespace Cbl::Demo::PcmfLab
 
         /** @brief Force one reference field primitive, or -1 to restore blending. */
         void SetForcedPrimitive(std::int32_t InPrimitiveId) noexcept;
+
+        /** @brief Apply the force tuning for the active animation (or clear it with Active=0). */
+        void SetForceTuning(const PcmlForceTuning& InTuning) noexcept;
+
+        /** @return The tuning currently used by the kernel body. */
+        [[nodiscard]] const PcmlForceTuning& GetForceTuning() const noexcept;
 
         /** @return The forced primitive id, or -1 when the field is blended. */
         [[nodiscard]] std::int32_t GetForcedPrimitive() const noexcept;

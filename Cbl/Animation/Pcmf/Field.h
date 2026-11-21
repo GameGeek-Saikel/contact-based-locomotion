@@ -101,6 +101,9 @@ namespace Cbl::Pcmf
 
         /** ASCII primitive name for diagnostics and the showcase UI; may be empty. */
         char Name[40]{};
+
+        /** ASCII authoring source (for example the UAL clip name); may be empty. */
+        char SourceClip[40]{};
     };
 
     /**

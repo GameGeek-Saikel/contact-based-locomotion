@@ -4,194 +4,42 @@
 
 /**
  * @file LabForceConfig.cpp
- * @brief Minimal TOML force-config parser and per-clip application.
+ * @brief Mapping of the shared MotionForceConfig parser onto the reference Lab tuning table.
  */
 
 #include <AnimationLab/Lab/LabForceConfig.h>
 
-#include <algorithm>
-#include <array>
-#include <cctype>
-#include <cmath>
-#include <cstdio>
-#include <cstdlib>
-#include <fstream>
-#include <limits>
-#include <sstream>
+#include <Demo/Kit/Config/MotionForceConfig.h>
+
+#include <cstddef>
+#include <utility>
 
 namespace Cbl::Demo::AnimationLab
 {
     namespace
     {
-        [[nodiscard]] std::string Trim(std::string_view InValue) noexcept
+        [[nodiscard]] std::vector<LabForceConfigEntry> Convert(const std::vector<Config::MotionForceEntry>& InEntries)
         {
-            std::size_t begin{0U};
-            std::size_t end{InValue.size()};
-            while ((begin < end) && std::isspace(static_cast<unsigned char>(InValue[begin])) != 0)
+            std::vector<LabForceConfigEntry> converted{};
+            converted.reserve(InEntries.size());
+            for (const Config::MotionForceEntry& entry : InEntries)
             {
-                ++begin;
-            }
-            while ((end > begin) && std::isspace(static_cast<unsigned char>(InValue[end - 1U])) != 0)
-            {
-                --end;
-            }
-            return std::string{InValue.substr(begin, end - begin)};
-        }
-
-        [[nodiscard]] bool ParseFloat(std::string_view InText, float& OutValue) noexcept
-        {
-            std::string text{Trim(InText)};
-            if (text.empty())
-            {
-                return false;
-            }
-            char* end{nullptr};
-            const double value{std::strtod(text.c_str(), &end)};
-            if ((end == text.c_str()) || (*end != '\0') || !std::isfinite(value))
-            {
-                return false;
-            }
-            OutValue = static_cast<float>(value);
-            return true;
-        }
-
-        [[nodiscard]] bool ParseValues(std::string_view InText, std::array<float, 2>& OutValues) noexcept
-        {
-            const std::string text{Trim(InText)};
-            if (text.empty())
-            {
-                return false;
-            }
-            if (text.front() != '[')
-            {
-                float value{0.0F};
-                if (!ParseFloat(text, value))
+                LabForceConfigEntry output{};
+                output.ClipName = entry.ClipName;
+                for (std::size_t leg{0U}; leg < 2U; ++leg)
                 {
-                    return false;
+                    const Config::MotionForceLeg& source{entry.Legs[leg]};
+                    LabLegTuning& tuning{output.Tuning.Legs[leg]};
+                    tuning.ForceNewtons = source.ForceNewtons;
+                    tuning.WindupSeconds = source.WindupSeconds;
+                    tuning.FollowThroughSeconds = source.FollowThroughSeconds;
+                    tuning.DirectionDegrees = source.DirectionDegrees;
+                    tuning.BrakeCoefficient = source.BrakeCoefficient;
+                    tuning.SlipLimitMeters = source.SlipLimitMeters;
                 }
-                OutValues = {value, value};
-                return true;
+                converted.push_back(std::move(output));
             }
-            if (text.back() != ']')
-            {
-                return false;
-            }
-            const std::string inner{Trim(std::string_view{text}.substr(1U, text.size() - 2U))};
-            const std::size_t comma{inner.find(',')};
-            if (comma == std::string::npos)
-            {
-                float value{0.0F};
-                if (!ParseFloat(inner, value))
-                {
-                    return false;
-                }
-                OutValues = {value, value};
-                return true;
-            }
-            float left{0.0F};
-            float right{0.0F};
-            if (!ParseFloat(std::string_view{inner}.substr(0U, comma), left) ||
-                !ParseFloat(std::string_view{inner}.substr(comma + 1U), right))
-            {
-                return false;
-            }
-            OutValues = {left, right};
-            return true;
-        }
-
-        [[nodiscard]] bool ParseSection(std::string_view InLine, std::string& OutClip) noexcept
-        {
-            const std::string line{Trim(InLine)};
-            if ((line.size() < 4U) || (line.front() != '[') || (line.back() != ']'))
-            {
-                return false;
-            }
-            const std::string inner{Trim(std::string_view{line}.substr(1U, line.size() - 2U))};
-            constexpr std::string_view prefix{"clips."};
-            if (inner.compare(0U, prefix.size(), prefix) != 0)
-            {
-                return false;
-            }
-            std::string name{Trim(std::string_view{inner}.substr(prefix.size()))};
-            if ((name.size() >= 2U) && (name.front() == '"') && (name.back() == '"'))
-            {
-                name = name.substr(1U, name.size() - 2U);
-            }
-            OutClip = name;
-            return !name.empty();
-        }
-
-        [[nodiscard]] bool ApplyKey(LabClipTuning& InOutTuning,
-                                    std::string_view InKey,
-                                    const std::array<float, 2>& InValues,
-                                    std::string& OutError) noexcept
-        {
-            if ((InKey == "force_n") || (InKey == "windup_s") || (InKey == "follow_through_s") ||
-                (InKey == "direction_deg") || (InKey == "brake_coefficient") || (InKey == "slip_limit_m"))
-            {
-                for (std::uint32_t leg{0U}; leg < 2U; ++leg)
-                {
-                    LabLegTuning& tuning{InOutTuning.Legs[leg]};
-                    const float value{InValues[leg]};
-                    if (InKey == "force_n")
-                    {
-                        if ((value < -1.0F) || (value > 100000.0F))
-                        {
-                            OutError = "force_n out of range";
-                            return false;
-                        }
-                        tuning.ForceNewtons = value;
-                    }
-                    else if (InKey == "windup_s")
-                    {
-                        if ((value < -1.0F) || (value > 5.0F))
-                        {
-                            OutError = "windup_s out of range";
-                            return false;
-                        }
-                        tuning.WindupSeconds = value;
-                    }
-                    else if (InKey == "follow_through_s")
-                    {
-                        if ((value < 0.0F) || (value > 5.0F))
-                        {
-                            OutError = "follow_through_s out of range";
-                            return false;
-                        }
-                        tuning.FollowThroughSeconds = value;
-                    }
-                    else if (InKey == "direction_deg")
-                    {
-                        if ((value < -180.0F) || (value > 180.0F))
-                        {
-                            OutError = "direction_deg out of range";
-                            return false;
-                        }
-                        tuning.DirectionDegrees = value;
-                    }
-                    else if (InKey == "brake_coefficient")
-                    {
-                        if ((value < -1.0F) || (value > 2.0F))
-                        {
-                            OutError = "brake_coefficient out of range";
-                            return false;
-                        }
-                        tuning.BrakeCoefficient = value;
-                    }
-                    else
-                    {
-                        if ((value < -1.0F) || (value > 1.0F))
-                        {
-                            OutError = "slip_limit_m out of range";
-                            return false;
-                        }
-                        tuning.SlipLimitMeters = value;
-                    }
-                }
-                return true;
-            }
-            OutError = "unknown key: " + std::string{InKey};
-            return false;
+            return converted;
         }
     }  // namespace
 
@@ -199,61 +47,13 @@ namespace Cbl::Demo::AnimationLab
                              std::vector<LabForceConfigEntry>& OutEntries,
                              std::string& OutError) noexcept
     {
-        OutEntries.clear();
-        OutError.clear();
-        std::size_t lineNumber{0U};
-        std::istringstream stream{std::string{InToml}};
-        std::string raw;
-        std::string currentClip;
-        while (std::getline(stream, raw))
+        std::vector<Config::MotionForceEntry> entries{};
+        if (!Config::ParseMotionForceConfig(InToml, entries, OutError))
         {
-            ++lineNumber;
-            std::string line{Trim(raw)};
-            const std::size_t comment{line.find('#')};
-            if (comment != std::string::npos)
-            {
-                line = Trim(std::string_view{line}.substr(0U, comment));
-            }
-            if (line.empty())
-            {
-                continue;
-            }
-            if (line.front() == '[')
-            {
-                if (!ParseSection(line, currentClip))
-                {
-                    OutError = "line " + std::to_string(lineNumber) + ": expected [clips.\"Name\"]";
-                    return false;
-                }
-                OutEntries.push_back(LabForceConfigEntry{});
-                OutEntries.back().ClipName = currentClip;
-                continue;
-            }
-            const std::size_t equals{line.find('=')};
-            if ((equals == std::string::npos) || currentClip.empty())
-            {
-                OutError = "line " + std::to_string(lineNumber) + ": expected key = value";
-                return false;
-            }
-            const std::string key{Trim(std::string_view{line}.substr(0U, equals))};
-            const std::string value{Trim(std::string_view{line}.substr(equals + 1U))};
-            std::array<float, 2> values{};
-            if (!ParseValues(value, values))
-            {
-                OutError = "line " + std::to_string(lineNumber) + ": invalid value";
-                return false;
-            }
-            if (!ApplyKey(OutEntries.back().Tuning, key, values, OutError))
-            {
-                OutError = "line " + std::to_string(lineNumber) + ": " + OutError;
-                return false;
-            }
-        }
-        if (OutEntries.empty())
-        {
-            OutError = "no [clips.\"Name\"] sections";
+            OutEntries.clear();
             return false;
         }
+        OutEntries = Convert(entries);
         return true;
     }
 
@@ -261,17 +61,14 @@ namespace Cbl::Demo::AnimationLab
                                 std::vector<LabForceConfigEntry>& OutEntries,
                                 std::string& OutError) noexcept
     {
-        OutEntries.clear();
-        OutError.clear();
-        std::ifstream file{InPath, std::ios::binary};
-        if (!file)
+        std::vector<Config::MotionForceEntry> entries{};
+        if (!Config::LoadMotionForceConfigFile(InPath, entries, OutError))
         {
-            OutError = "cannot open force config";
+            OutEntries.clear();
             return false;
         }
-        std::ostringstream buffer;
-        buffer << file.rdbuf();
-        return ParseLabForceConfig(buffer.str(), OutEntries, OutError);
+        OutEntries = Convert(entries);
+        return true;
     }
 
     std::size_t ApplyLabForceConfig(LabApp& InOutApp, const std::vector<LabForceConfigEntry>& InEntries) noexcept
