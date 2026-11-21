@@ -50,11 +50,13 @@
 #include <Cbl/Core/Locomotion/Intent.h>
 #include <Cbl/Core/Locomotion/LocomotionPattern.h>
 
-// ---- Coupling：协同层（契约 / 闩锁 / 对账 / 姿态偏移账，规范 §2.2 / §13.3 / §13.4 / §13.7）----
-#include <Cbl/Core/Coupling/Contract.h>
-#include <Cbl/Core/Coupling/Coupling.h>
-#include <Cbl/Core/Coupling/FootSlip.h>
-#include <Cbl/Core/Coupling/Scheduler.h>
+// ---- Coupling：协同层（运动契约 / 闩锁 / 计划槽 / 预测校正 / 姿态偏移账）----
+#include <Cbl/Coupling/Contract.h>
+#include <Cbl/Coupling/Coupling.h>
+#include <Cbl/Coupling/FootSlip.h>
+#include <Cbl/Coupling/MotionData.h>
+#include <Cbl/Coupling/MotionScheduler.h>
+#include <Cbl/Coupling/Scheduler.h>
 
 // ---- Data：LDF 移动描述格式（schema + 加载期校验 + 二进制烘焙，规范 §15.4）----
 #include <Cbl/Core/Data/Ldf.h>

@@ -4,7 +4,7 @@
 
 /**
  * @file Main.cpp
- * @brief 单一可执行入口：按 \c --mode 选择融合 / 纯动画 / 纯物理主循环。
+ * @brief 单一可执行入口：按 \c --mode 选择融合 / 纯动画 / PCMF 预览 / 纯物理主循环。
  *
  * 拆分产品曾经带来三个可执行文件、三套参数解析与三份 CMake 配方，代价是每个产品都
  * 要单独构建、单独记录启动路径。模式开关把"跑什么"从构建期移到运行期：一个二进制、
@@ -27,6 +27,8 @@ namespace
         Fused,
         /** 纯动画子集：动画 Lab 不驱动内核角色。 */
         Animation,
+        /** PCMF 纯动画预览：最小 PCML 回环。 */
+        Pcmf,
         Physics,
     };
 
@@ -39,7 +41,7 @@ namespace
             {
                 if ((read + 1) >= InOutArgc)
                 {
-                    std::fprintf(stderr, "--mode requires a value: fused | animation | physics\n");
+                    std::fprintf(stderr, "--mode requires a value: fused | animation | pcmf | physics\n");
                     return false;
                 }
                 const char* value{InOutArgv[++read]};
@@ -50,6 +52,10 @@ namespace
                 else if (std::strcmp(value, "animation") == 0)
                 {
                     OutMode = RunMode::Animation;
+                }
+                else if (std::strcmp(value, "pcmf") == 0)
+                {
+                    OutMode = RunMode::Pcmf;
                 }
                 else if (std::strcmp(value, "physics") == 0)
                 {
@@ -111,6 +117,8 @@ int main(int argc, char** argv)
     {
         case RunMode::Animation:
             return Cbl::Demo::RunAnimationLab(argc, argv, true);
+        case RunMode::Pcmf:
+            return Cbl::Demo::RunPcmfLab(argc, argv);
         case RunMode::Physics:
             return RemoveFlag(argc, argv, "--headless") ? Cbl::Demo::RunPhysicsHeadless(argc, argv)
                                                         : Cbl::Demo::RunPhysicsVisual(argc, argv);

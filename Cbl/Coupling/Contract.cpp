@@ -9,7 +9,7 @@
  * 只用整数乘加：朝向是 Q0.15 单位向量，旋转是两次乘加，不引入三角函数与浮点。
  */
 
-#include <Cbl/Core/Coupling/Contract.h>
+#include <Cbl/Coupling/Contract.h>
 
 #include <Cbl/Math/FixedMath.h>
 #include <Cbl/Math/Quanta.h>

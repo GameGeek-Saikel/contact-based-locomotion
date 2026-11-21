@@ -6,9 +6,9 @@ The contact plan is the missing future schedule between the kernel trajectory an
 
 | Input | Source | Content |
 |---|---|---|
-| Body trajectory | Kernel query v2 | Reachable samples, velocity/facing, saturation flags |
-| Support geometry | Kernel query v2 | Support planes, normals, confidence, surface velocity |
-| Height field window | Kernel query v2 | Local heights/footprints/step edges in a bounded window |
+| Body trajectory | Motion query | Reachable samples, velocity/facing, saturation flags |
+| Support geometry | Motion query | Support planes, normals, confidence, surface velocity |
+| Height field window | Motion query | Local heights/footprints/step edges in a bounded window |
 | Phase/pattern | Phase model + PCMF | Selected contact pattern, windows, offsets, phase epoch |
 | Morphology profile | Field/asset | Limb count, reach, foot frame, step/slip scale |
 | Contact confidence | Kernel/plan | Per-sample confidence and invalid flags |
@@ -124,7 +124,7 @@ Flat/slope: project onto the support plane with a small candidate window. Stairs
 
 ## Contract fields
 
-`ContactPlanV2` carries `PlanId`, `PlanState`, `TickKind`, `PlanValidFrom/To`, `PlanLeaseTicks`, `LeaseRemaining`, `MaxLeaseTicks`, `CommitTick`, `AppliedPlanId`, `ProposedPlanId`, `PatternId`, `PhaseEpoch`, per-limb windows/footholds/confidence, support schedule, contact frames, flags, and candidate count. It is fixed-capacity; overflow rejects the plan, not silently truncates support. The plan is validated for finite values, reach, normal, support area, and step height before use.
+`ContactPlan` carries `PlanId`, `PlanState`, `TickKind`, `PlanValidFrom/To`, `PlanLeaseTicks`, `LeaseRemaining`, `MaxLeaseTicks`, `CommitTick`, `AppliedPlanId`, `ProposedPlanId`, `PatternId`, `PhaseEpoch`, per-limb windows/footholds/confidence, support schedule, contact frames, flags, and candidate count. It is fixed-capacity; overflow rejects the plan, not silently truncates support. The plan is validated for finite values, reach, normal, support area, and step height before use.
 
 `PlanDraft` and `CommittedPlan` share the same layout; `PlanState` distinguishes them. `PlanId` is assigned at draft creation and retained if the draft is committed. A rejected draft is never applied and does not change `AppliedPlanId`.
 
@@ -146,4 +146,4 @@ Flat/slope: project onto the support plane with a small candidate window. Stairs
 - [Phase model](PhaseModel.md): windows/pattern.
 - [Latency](Latency.md): prediction validity at transitions.
 - [Motion adaptation](MotionAdaptation.md): field/solve and terrain.
-- [Contract v2](ContractV2.md): plan fields/capacity.
+- [Motion contract](Contract.md): plan fields/capacity.

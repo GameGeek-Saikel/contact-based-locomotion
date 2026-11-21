@@ -1,0 +1,1057 @@
+// CBL - Contact-Based Locomotion (https://github.com/GameGeek-Saikel/contact-based-locomotion)
+// SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+// SPDX-License-Identifier: MIT
+
+/**
+ * @file PcmfLabMain.cpp
+ * @brief PCMF pure-animation preview: the minimal PCML loop plus a debug scene.
+ *
+ * The preview runs the host reference body and the PCMF pose solve at a fixed tick. It
+ * draws only host-side debug geometry: the FK skeleton, soles, anchors, contact points,
+ * support normals, force and aim arrows. The renderer converts kernel coordinates
+ * (X/Y horizontal, Z up) to the demo frame (X/Z horizontal, Y up) at the drawing
+ * boundary; no simulation value uses the demo frame.
+ */
+
+#include <Demo/App/PcmfLab/Pcml.h>
+
+#include <Demo/Kit/Core/Screenshot.h>
+#include <Demo/Kit/Core/Window.h>
+#include <Demo/Kit/Debug/DebugDraw.h>
+#include <Demo/Kit/Math/Types.h>
+#include <Demo/Kit/Render/SceneRenderer.h>
+#include <Demo/Kit/Scene/Camera.h>
+#include <Demo/Kit/Scene/TestScene.h>
+
+#include <SDL3/SDL.h>
+#include <glad/glad.h>
+
+#include <imgui.h>
+#include <backends/imgui_impl_opengl3.h>
+#include <backends/imgui_impl_sdl3.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+
+namespace
+{
+    namespace Coupling = Cbl::Kernel::Coupling;
+    namespace Debug = Cbl::Demo::Debug;
+    namespace Math = Cbl::Demo::Math;
+    namespace Pcml = Cbl::Demo::PcmfLab;
+    namespace Pcmf = Cbl::Pcmf;
+    namespace Scene = Cbl::Demo::Scene;
+
+    constexpr int32_t PanelWidth{520};
+    constexpr int32_t DefaultHeadlessFrames{240};
+    constexpr float GridHalfExtent{20.0F};
+
+    [[nodiscard]] Math::Vec3 ToDemo(const Pcmf::Vector3& InKernel) noexcept
+    {
+        return Math::Vec3{InKernel.X, InKernel.Z, InKernel.Y};
+    }
+
+    [[nodiscard]] Math::Vec3 ToDemo(const Coupling::MotionVector& InRaw) noexcept
+    {
+        return Math::Vec3{static_cast<float>(InRaw.X) / 4096.0F,
+                          static_cast<float>(InRaw.Z) / 4096.0F,
+                          static_cast<float>(InRaw.Y) / 4096.0F};
+    }
+
+    [[nodiscard]] Math::Vec3 ToDemoDirection(const Coupling::MotionDirection& InRaw) noexcept
+    {
+        return Math::Vec3{static_cast<float>(InRaw.X) / 32767.0F,
+                          static_cast<float>(InRaw.Z) / 32767.0F,
+                          static_cast<float>(InRaw.Y) / 32767.0F};
+    }
+
+    [[nodiscard]] const char* TickKindName(Coupling::PlanTickKind InKind) noexcept
+    {
+        return (InKind == Coupling::PlanTickKind::Lease) ? "Lease" : "Replan";
+    }
+
+    [[nodiscard]] const char* PlanStateName(Coupling::PlanState InState) noexcept
+    {
+        switch (InState)
+        {
+            case Coupling::PlanState::NoPlan:
+                return "none";
+            case Coupling::PlanState::Draft:
+                return "draft";
+            case Coupling::PlanState::Committed:
+                return "committed";
+            case Coupling::PlanState::Rejected:
+                return "rejected";
+            default:
+                return "?";
+        }
+    }
+
+    [[nodiscard]] const char* ContactName(Coupling::ContactState InState) noexcept
+    {
+        switch (InState)
+        {
+            case Coupling::ContactState::Swing:
+                return "swing";
+            case Coupling::ContactState::Confirmed:
+                return "confirmed";
+            case Coupling::ContactState::PlanConfirmedSpeculative:
+                return "speculative";
+            case Coupling::ContactState::UnpredictedTransition:
+                return "unpredicted";
+            default:
+                return "?";
+        }
+    }
+
+    [[nodiscard]] const char* ValidityName(Coupling::PredictionValidity InValidity) noexcept
+    {
+        switch (InValidity)
+        {
+            case Coupling::PredictionValidity::Fallback:
+                return "fallback";
+            case Coupling::PredictionValidity::Uncertain:
+                return "uncertain";
+            case Coupling::PredictionValidity::Stable:
+                return "stable";
+            default:
+                return "?";
+        }
+    }
+
+    struct FlagName
+    {
+        std::uint32_t Bit{0U};
+
+        const char* Name{""};
+    };
+
+    void AppendFlagName(char* InOutBuffer,
+                        std::size_t InCapacity,
+                        const FlagName* InFlags,
+                        std::size_t InCount,
+                        std::uint32_t InBits) noexcept
+    {
+        bool first{true};
+        for (std::size_t index{0U}; index < InCount; ++index)
+        {
+            if ((InBits & InFlags[index].Bit) == 0U)
+            {
+                continue;
+            }
+            const std::size_t used{std::strlen(InOutBuffer)};
+            if (used >= (InCapacity - 2U))
+            {
+                return;
+            }
+            std::snprintf(InOutBuffer + used, InCapacity - used, "%s%s", first ? "" : "|", InFlags[index].Name);
+            first = false;
+        }
+        if (first)
+        {
+            const std::size_t used{std::strlen(InOutBuffer)};
+            std::snprintf(InOutBuffer + used, InCapacity - used, "-");
+        }
+    }
+
+    constexpr FlagName QualityFlags[]{
+        {static_cast<std::uint32_t>(Coupling::MotionQualityFlag::SolveFailed), "SolveFailed"},
+        {static_cast<std::uint32_t>(Coupling::MotionQualityFlag::ReachClamped), "ReachClamped"},
+        {static_cast<std::uint32_t>(Coupling::MotionQualityFlag::NoSupport), "NoSupport"},
+        {static_cast<std::uint32_t>(Coupling::MotionQualityFlag::FrameInvalid), "FrameInvalid"},
+        {static_cast<std::uint32_t>(Coupling::MotionQualityFlag::OutOfCoverage), "OutOfCoverage"},
+        {static_cast<std::uint32_t>(Coupling::MotionQualityFlag::DisplayClamped), "DisplayClamped"},
+        {static_cast<std::uint32_t>(Coupling::MotionQualityFlag::ForceClamped), "ForceClamped"},
+        {static_cast<std::uint32_t>(Coupling::MotionQualityFlag::PoseOverflow), "PoseOverflow"},
+        {static_cast<std::uint32_t>(Coupling::MotionQualityFlag::PlanRejected), "PlanRejected"},
+        {static_cast<std::uint32_t>(Coupling::MotionQualityFlag::NullBackend), "NullBackend"},
+    };
+
+    constexpr FlagName PredictionFlags[]{
+        {static_cast<std::uint32_t>(Coupling::PredictionFlag::Predicted), "Predicted"},
+        {static_cast<std::uint32_t>(Coupling::PredictionFlag::Fallback), "Fallback"},
+        {static_cast<std::uint32_t>(Coupling::PredictionFlag::PhaseUncertain), "PhaseUncertain"},
+        {static_cast<std::uint32_t>(Coupling::PredictionFlag::AnchorUncertain), "AnchorUncertain"},
+        {static_cast<std::uint32_t>(Coupling::PredictionFlag::CorrectionClipped), "CorrectionClipped"},
+        {static_cast<std::uint32_t>(Coupling::PredictionFlag::Speculative), "Speculative"},
+        {static_cast<std::uint32_t>(Coupling::PredictionFlag::ContactHole), "ContactHole"},
+        {static_cast<std::uint32_t>(Coupling::PredictionFlag::DebtSaturated), "DebtSaturated"},
+        {static_cast<std::uint32_t>(Coupling::PredictionFlag::DebtUnrepaid), "DebtUnrepaid"},
+    };
+
+    constexpr FlagName LedgerFlags[]{
+        {static_cast<std::uint32_t>(Coupling::MotionEvent::PlanApplied), "PlanApplied"},
+        {static_cast<std::uint32_t>(Coupling::MotionEvent::PlanCommitted), "PlanCommitted"},
+        {static_cast<std::uint32_t>(Coupling::MotionEvent::PlanRefresh), "PlanRefresh"},
+        {static_cast<std::uint32_t>(Coupling::MotionEvent::PlanChanged), "PlanChanged"},
+        {static_cast<std::uint32_t>(Coupling::MotionEvent::LeaseExtended), "LeaseExtended"},
+        {static_cast<std::uint32_t>(Coupling::MotionEvent::LeaseExpired), "LeaseExpired"},
+        {static_cast<std::uint32_t>(Coupling::MotionEvent::AnchorsReleased), "AnchorsReleased"},
+        {static_cast<std::uint32_t>(Coupling::MotionEvent::PredictionFallback), "PredictionFallback"},
+    };
+
+    void DrawGrid(Debug::DebugDraw& InOutDraw) noexcept
+    {
+        constexpr Math::Vec3 gridColor{0.18F, 0.21F, 0.25F};
+        constexpr Math::Vec3 axisColor{0.30F, 0.45F, 0.38F};
+        for (int32_t index{static_cast<int32_t>(-GridHalfExtent)}; index <= static_cast<int32_t>(GridHalfExtent);
+             ++index)
+        {
+            const float offset{static_cast<float>(index)};
+            InOutDraw.AddLine({-GridHalfExtent, 0.002F, offset},
+                              {GridHalfExtent, 0.002F, offset},
+                              (index == 0) ? axisColor : gridColor);
+            InOutDraw.AddLine({offset, 0.002F, -GridHalfExtent},
+                              {offset, 0.002F, GridHalfExtent},
+                              (index == 0) ? axisColor : gridColor);
+        }
+    }
+
+    void DrawSkeleton(Debug::DebugDraw& InOutDraw,
+                      const Pcmf::Skeleton& InSkeleton,
+                      const Pcmf::WorldPose& InWorld) noexcept
+    {
+        constexpr Math::Vec3 boneColor{0.35F, 0.78F, 1.0F};
+        constexpr Math::Vec3 jointColor{0.85F, 0.92F, 1.0F};
+        const std::uint32_t count{std::min({InSkeleton.JointCount, InWorld.JointCount, Pcmf::MaxSkeletonJoints})};
+        for (std::uint32_t index{0U}; index < count; ++index)
+        {
+            const Pcmf::Joint& joint{InSkeleton.Joints[index]};
+            if ((joint.Parent != 0xFFFFFFFFU) && (joint.Parent < count))
+            {
+                InOutDraw.AddLine(ToDemo(InWorld.Joints[joint.Parent].Translation),
+                                  ToDemo(InWorld.Joints[index].Translation),
+                                  boneColor);
+            }
+            InOutDraw.AddCross(ToDemo(InWorld.Joints[index].Translation), 0.030F, jointColor);
+        }
+    }
+
+    void DrawSolesAndFeet(Debug::DebugDraw& InOutDraw,
+                          const Pcmf::Skeleton& InSkeleton,
+                          const Pcmf::WorldPose& InWorld) noexcept
+    {
+        constexpr Math::Vec3 soleColor{0.95F, 0.72F, 0.25F};
+        const std::uint32_t limbs{std::min(InSkeleton.LimbCount, Pcmf::MaxSkeletonLimbs)};
+        for (std::uint32_t limb{0U}; limb < limbs; ++limb)
+        {
+            const Pcmf::LimbChain& chain{InSkeleton.Limbs[limb]};
+            if (chain.AnkleJoint >= InWorld.JointCount)
+            {
+                continue;
+            }
+            const Pcmf::Transform& ankle{InWorld.Joints[chain.AnkleJoint]};
+            Pcmf::Vector3 previous{};
+            for (std::uint32_t point{0U}; point < Pcmf::MaxSolePoints; ++point)
+            {
+                const Pcmf::Vector3 world{
+                    Pcmf::Add(ankle.Translation, Pcmf::Rotate(ankle.Rotation, chain.SolePoints[point]))};
+                InOutDraw.AddCross(ToDemo(world), 0.022F, soleColor);
+                if (point > 0U)
+                {
+                    InOutDraw.AddLine(ToDemo(previous), ToDemo(world), soleColor);
+                }
+                previous = world;
+            }
+        }
+    }
+
+    void DrawContactEvidence(Debug::DebugDraw& InOutDraw,
+                             const Pcml::PcmlLoop& InLoop,
+                             const Pcmf::Skeleton& InSkeleton,
+                             const Pcmf::WorldPose& InWorld) noexcept
+    {
+        constexpr Math::Vec3 anchorColor{0.35F, 1.0F, 0.55F};
+        constexpr Math::Vec3 contactColor{1.0F, 0.90F, 0.20F};
+        constexpr Math::Vec3 normalColor{0.35F, 0.65F, 1.0F};
+        constexpr Math::Vec3 forceColor{1.0F, 0.45F, 0.20F};
+
+        const Coupling::MotionReport& report{InLoop.GetReport()};
+        for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+        {
+            const Coupling::MotionAnchor& anchor{report.Anchors[limb]};
+            if (anchor.Valid == 0U)
+            {
+                continue;
+            }
+            const Math::Vec3 anchorPoint{ToDemo(anchor.Point)};
+            InOutDraw.AddCross(anchorPoint, 0.11F, anchorColor);
+            InOutDraw.AddLine(
+                {anchorPoint.x, 0.02F, anchorPoint.z}, {anchorPoint.x, 0.30F, anchorPoint.z}, anchorColor);
+        }
+
+        const Coupling::MotionQuery& query{InLoop.GetQuery()};
+        for (std::uint32_t index{0U}; index < query.ContactPointCount; ++index)
+        {
+            const Coupling::MotionContactPoint& contact{query.ContactPoints[index]};
+            const Math::Vec3 point{ToDemo(contact.Point)};
+            InOutDraw.AddCross(point, 0.035F, contactColor);
+            const Math::Vec3 normal{ToDemoDirection(contact.Normal)};
+            InOutDraw.AddArrow(point, point + (normal * 0.28F), normalColor, 0.04F);
+        }
+
+        const std::uint32_t supportCount{std::min(query.MotionSupportCount, Coupling::MaxMotionSupports)};
+        for (std::uint32_t limb{0U}; limb < supportCount; ++limb)
+        {
+            const Coupling::MotionSupport& support{query.MotionSupports[limb]};
+            const Math::Vec3 point{ToDemo(support.Point)};
+            const Math::Vec3 normal{ToDemoDirection(support.Normal)};
+            InOutDraw.AddArrow(point, point + (normal * 0.18F), normalColor, 0.035F);
+            if (support.NormalForce > 0)
+            {
+                const float load{static_cast<float>(support.LoadShare) / 32767.0F};
+                const float length{0.16F + (0.34F * std::clamp(load, 0.0F, 1.0F))};
+                InOutDraw.AddArrow({point.x, 0.01F, point.z}, {point.x, 0.01F + length, point.z}, forceColor, 0.05F);
+            }
+        }
+
+        // A foot outline connects the ankle to the sole centre for readability.
+        for (std::uint32_t limb{0U}; limb < std::min(InSkeleton.LimbCount, 2U); ++limb)
+        {
+            const Pcmf::LimbChain& chain{InSkeleton.Limbs[limb]};
+            if (chain.AnkleJoint >= InWorld.JointCount)
+            {
+                continue;
+            }
+            const Pcmf::Transform& ankle{InWorld.Joints[chain.AnkleJoint]};
+            const Pcmf::Vector3 sole{
+                Pcmf::Add(ankle.Translation, Pcmf::Rotate(ankle.Rotation, Pcmf::Vector3{0.0F, 0.11F, -0.08F}))};
+            InOutDraw.AddLine(ToDemo(ankle.Translation), ToDemo(sole), anchorColor);
+        }
+    }
+
+    void DrawBodyAndAim(Debug::DebugDraw& InOutDraw, const Pcml::PcmlLoop& InLoop) noexcept
+    {
+        const Pcmf::Vector3 body{InLoop.GetBodyPosition()};
+        const Math::Vec3 world{ToDemo(body)};
+        const Math::Vec3 visibleRoot{ToDemo(InLoop.GetWorldPose().Joints[0].Translation)};
+        constexpr Math::Vec3 axisX{0.95F, 0.35F, 0.35F};
+        constexpr Math::Vec3 axisY{0.35F, 0.95F, 0.45F};
+        constexpr Math::Vec3 axisZ{0.40F, 0.55F, 1.0F};
+        constexpr Math::Vec3 rootColor{0.95F, 0.95F, 0.95F};
+        constexpr Math::Vec3 aimColor{0.95F, 0.45F, 0.95F};
+
+        InOutDraw.AddCross(world, 0.16F, rootColor);
+        InOutDraw.AddLine(world, world + Math::Vec3{0.55F, 0.0F, 0.0F}, axisX);
+        InOutDraw.AddLine(world, world + Math::Vec3{0.0F, 0.0F, 0.55F}, axisY);
+        InOutDraw.AddLine(world, world + Math::Vec3{0.0F, 0.55F, 0.0F}, axisZ);
+
+        const Pcmf::Vector3 correction{InLoop.GetRootCorrection()};
+        if ((correction.X != 0.0F) || (correction.Y != 0.0F) || (correction.Z != 0.0F))
+        {
+            InOutDraw.AddLine(world, visibleRoot, rootColor);
+        }
+
+        const float aimYaw{InLoop.GetBodyYaw() + (static_cast<float>(InLoop.GetQuery().AimYaw) / 65536.0F)};
+        const Math::Vec3 aim{-std::sin(aimYaw), 0.0F, std::cos(aimYaw)};
+        InOutDraw.AddArrow(
+            {world.x, 0.02F, world.z}, {world.x + (aim.x * 1.2F), 0.02F, world.z + (aim.z * 1.2F)}, aimColor, 0.07F);
+    }
+
+    void DrawPredictionAndFootholds(Debug::DebugDraw& InOutDraw, const Pcml::PcmlLoop& InLoop) noexcept
+    {
+        constexpr Math::Vec3 predictedColor{0.55F, 0.85F, 1.0F};
+        constexpr Math::Vec3 footholdColor{0.95F, 0.85F, 0.30F};
+        const Coupling::PredictedReport& prediction{InLoop.GetPrediction()};
+        const std::uint32_t limbCount{std::min<std::uint32_t>(prediction.LimbCount, Coupling::MaxMotionLimbs)};
+        for (std::uint32_t limb{0U}; limb < limbCount; ++limb)
+        {
+            const Coupling::PredictedLimb& predicted{prediction.Limbs[limb]};
+            if ((predicted.State == Coupling::ContactState::Swing) || (predicted.AnchorAge == 0U))
+            {
+                continue;
+            }
+            InOutDraw.AddCross(ToDemo(predicted.Anchor), 0.06F, predictedColor);
+        }
+
+        const Coupling::ContactPlan& plan{InLoop.GetQuery().AppliedPlan};
+        if (plan.State != Coupling::PlanState::Committed)
+        {
+            return;
+        }
+        for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+        {
+            if ((plan.SupportScheduleCount == 0U) ||
+                (((plan.SupportSchedule[0] & (1U << limb)) == 0U) && (plan.Limbs[limb].PlantTick == 0U)))
+            {
+                continue;
+            }
+            const Math::Vec3 foothold{ToDemo(plan.Limbs[limb].Foothold)};
+            InOutDraw.AddCross(foothold, 0.09F, footholdColor);
+            InOutDraw.AddLine({foothold.x, 0.01F, foothold.z}, {foothold.x, 0.22F, foothold.z}, footholdColor);
+        }
+    }
+
+    struct VisualOptions
+    {
+        bool Headless{false};
+        bool Trace{false};
+        bool Hidden{false};
+        bool Help{false};
+        bool AutoDrive{false};
+        int32_t FrameLimit{0};
+        float FixedDeltaSeconds{1.0F / 60.0F};
+        const char* ScreenshotPath{nullptr};
+    };
+
+    void PrintUsage() noexcept
+    {
+        std::printf("usage: CBLDemo --mode pcmf [--headless] [--frames N] [--fixed-dt SECONDS] [--trace]\n"
+                    "                       [--auto-drive] [--screenshot PATH] [--hidden] [--help]\n"
+                    "  --headless        run without a window and print a summary\n"
+                    "  --frames N        stop after N frames/ticks (headless default: %d)\n"
+                    "  --fixed-dt S      fixed tick duration in seconds (default: 1/60)\n"
+                    "  --trace           print one line per tick\n"
+                    "  --auto-drive      feed a deterministic walk/run/turn script to a visual run\n"
+                    "  --screenshot P    write a PNG before exit; requires a visual run\n"
+                    "  --hidden          create a hidden window for capture\n"
+                    "  --help            print this help\n"
+                    "input: W/S forward, A/D strafe, Left/Right turn, Shift run, F1 HUD, R reset,\n"
+                    "       Ctrl+Q quit; drag to orbit, wheel to zoom\n",
+                    DefaultHeadlessFrames);
+    }
+
+    [[nodiscard]] bool ParseOptions(int argc, char** argv, VisualOptions& OutOptions) noexcept
+    {
+        for (int index{1}; index < argc; ++index)
+        {
+            const char* argument{argv[index]};
+            if (std::strcmp(argument, "--headless") == 0)
+            {
+                OutOptions.Headless = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--trace") == 0)
+            {
+                OutOptions.Trace = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--hidden") == 0)
+            {
+                OutOptions.Hidden = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--auto-drive") == 0)
+            {
+                OutOptions.AutoDrive = true;
+                continue;
+            }
+            if ((std::strcmp(argument, "--help") == 0) || (std::strcmp(argument, "-h") == 0))
+            {
+                OutOptions.Help = true;
+                continue;
+            }
+            if ((std::strcmp(argument, "--frames") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const long parsed{std::strtol(argv[++index], &end, 10)};
+                if ((end == argv[index]) || (*end != '\0') || (parsed < 0L) || (parsed > 1000000L))
+                {
+                    std::fprintf(stderr, "--frames must be a non-negative integer\n");
+                    return false;
+                }
+                OutOptions.FrameLimit = static_cast<int32_t>(parsed);
+                continue;
+            }
+            if ((std::strcmp(argument, "--fixed-dt") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const double parsed{std::strtod(argv[++index], &end)};
+                if ((end == argv[index]) || (*end != '\0') || (!std::isfinite(parsed)) || (parsed <= 0.0) ||
+                    (parsed > 0.5))
+                {
+                    std::fprintf(stderr, "--fixed-dt must be in (0, 0.5]\n");
+                    return false;
+                }
+                OutOptions.FixedDeltaSeconds = static_cast<float>(parsed);
+                continue;
+            }
+            if ((std::strcmp(argument, "--screenshot") == 0) && ((index + 1) < argc))
+            {
+                OutOptions.ScreenshotPath = argv[++index];
+                continue;
+            }
+            std::fprintf(stderr, "unknown or incomplete argument: %s\n", argument);
+            return false;
+        }
+        if (OutOptions.Headless && (OutOptions.ScreenshotPath != nullptr))
+        {
+            std::fprintf(stderr, "--screenshot requires a visual run (remove --headless)\n");
+            return false;
+        }
+        if ((OutOptions.ScreenshotPath != nullptr) && (OutOptions.FrameLimit <= 0))
+        {
+            std::fprintf(stderr, "--screenshot requires --frames N so the capture point is deterministic\n");
+            return false;
+        }
+        return true;
+    }
+
+    [[nodiscard]] Pcml::PcmlConfig MakeConfig(const VisualOptions& InOptions) noexcept
+    {
+        Pcml::PcmlConfig config{};
+        config.FixedDeltaSeconds = InOptions.FixedDeltaSeconds;
+        return config;
+    }
+
+    [[nodiscard]] Pcml::PcmlInput ReadInput(const bool* InKeys) noexcept
+    {
+        Pcml::PcmlInput input{};
+        input.MoveForward = (InKeys[SDL_SCANCODE_W] ? 1.0F : 0.0F) - (InKeys[SDL_SCANCODE_S] ? 1.0F : 0.0F);
+        input.MoveRight = (InKeys[SDL_SCANCODE_D] ? 1.0F : 0.0F) - (InKeys[SDL_SCANCODE_A] ? 1.0F : 0.0F);
+        input.Turn = (InKeys[SDL_SCANCODE_LEFT] ? 1.0F : 0.0F) - (InKeys[SDL_SCANCODE_RIGHT] ? 1.0F : 0.0F);
+        input.Run = (InKeys[SDL_SCANCODE_LSHIFT] || InKeys[SDL_SCANCODE_RSHIFT]) ? static_cast<std::uint8_t>(1U) : 0U;
+        return input;
+    }
+
+    /** Deterministic visual drive: walk, run, then a gentle turn near the end. */
+    [[nodiscard]] Pcml::PcmlInput AutoDriveInput(std::uint64_t InTick) noexcept
+    {
+        Pcml::PcmlInput input{};
+        if (InTick < 90U)
+        {
+            input.MoveForward = 1.0F;
+        }
+        else if (InTick < 180U)
+        {
+            input.MoveForward = 1.0F;
+            input.Run = 1U;
+        }
+        else if (InTick < 240U)
+        {
+            input.MoveForward = 1.0F;
+            input.Turn = 0.35F;
+        }
+        else
+        {
+            input.MoveForward = 0.6F;
+            input.MoveRight = 0.2F;
+            input.Turn = -0.2F;
+        }
+        return input;
+    }
+
+    [[nodiscard]] bool HasManualInput(const bool* InKeys) noexcept
+    {
+        return InKeys[SDL_SCANCODE_W] || InKeys[SDL_SCANCODE_A] || InKeys[SDL_SCANCODE_S] || InKeys[SDL_SCANCODE_D] ||
+               InKeys[SDL_SCANCODE_LEFT] || InKeys[SDL_SCANCODE_RIGHT] || InKeys[SDL_SCANCODE_LSHIFT] ||
+               InKeys[SDL_SCANCODE_RSHIFT];
+    }
+
+    [[nodiscard]] Pcml::PcmlInput HeadlessInput(std::uint32_t InFrame, std::uint32_t InFrames) noexcept
+    {
+        Pcml::PcmlInput input{};
+        input.MoveForward = 1.0F;
+        input.Run = (InFrame >= (InFrames / 2U)) ? static_cast<std::uint8_t>(1U) : 0U;
+        return input;
+    }
+
+    void PrintTraceLine(const Pcml::PcmlLoop& InLoop) noexcept
+    {
+        const Coupling::MotionQuery& query{InLoop.GetQuery()};
+        const Coupling::MotionReport& report{InLoop.GetReport()};
+        const Coupling::MotionLedgerState& ledger{InLoop.GetLedger()};
+        const Pcmf::PcmfObservability& observation{InLoop.GetObservability()};
+        const std::uint32_t contacts{
+            static_cast<std::uint32_t>(report.ContactStates[0] != Coupling::ContactState::Swing) +
+            static_cast<std::uint32_t>(report.ContactStates[1] != Coupling::ContactState::Swing)};
+        std::printf("tick=%llu kind=%s plan=%u/%u pattern=%u/%u/%u/%u phase=%.3f limbs=%.3f,%.3f "
+                    "contacts=%u debt=%d,%d quality=0x%08X\n",
+                    static_cast<unsigned long long>(query.Tick),
+                    TickKindName(InLoop.GetTickKind()),
+                    query.AppliedPlanId,
+                    ledger.ProposedPlanId,
+                    observation.PatternId,
+                    observation.ContactRegimeId,
+                    observation.DirectionId,
+                    observation.TerrainId,
+                    static_cast<double>(observation.BodyPhase) / 32767.0,
+                    static_cast<double>(observation.LimbPhase[0]) / 32767.0,
+                    static_cast<double>(observation.LimbPhase[1]) / 32767.0,
+                    contacts,
+                    ledger.PredictionDebt[0],
+                    ledger.PredictionDebt[1],
+                    report.MotionQualityFlags);
+    }
+
+    [[nodiscard]] int RunHeadless(const VisualOptions& InOptions) noexcept
+    {
+        Pcml::PcmlLoop loop{};
+        if (!loop.Initialize(MakeConfig(InOptions)))
+        {
+            std::fprintf(stderr, "pcml: initialization failed: %s\n", loop.GetLastError());
+            return 1;
+        }
+
+        const std::uint32_t frames{(InOptions.FrameLimit > 0) ? static_cast<std::uint32_t>(InOptions.FrameLimit)
+                                                              : static_cast<std::uint32_t>(DefaultHeadlessFrames)};
+        for (std::uint32_t frame{0U}; frame < frames; ++frame)
+        {
+            loop.SetInput(HeadlessInput(frame, frames));
+            loop.Tick();
+            if (!loop.IsHealthy())
+            {
+                std::fprintf(stderr, "pcml: tick %u failed: %s\n", frame, loop.GetLastError());
+                return 1;
+            }
+            if (InOptions.Trace)
+            {
+                PrintTraceLine(loop);
+            }
+        }
+
+        const Coupling::MotionQuery& query{loop.GetQuery()};
+        const Coupling::MotionReport& report{loop.GetReport()};
+        const Pcmf::PcmfObservability& observation{loop.GetObservability()};
+        const std::uint32_t contacts{
+            static_cast<std::uint32_t>(report.ContactStates[0] != Coupling::ContactState::Swing) +
+            static_cast<std::uint32_t>(report.ContactStates[1] != Coupling::ContactState::Swing)};
+        std::printf("pcml-headless frames=%u body=(%.3f, %.3f, %.3f) yaw=%.4f speed=%.3f pattern=%u/%u/%u/%u "
+                    "plan=%u phase=%.4f contacts=%u quality=0x%08X\n",
+                    frames,
+                    static_cast<double>(loop.GetBodyPosition().X),
+                    static_cast<double>(loop.GetBodyPosition().Y),
+                    static_cast<double>(loop.GetBodyPosition().Z),
+                    static_cast<double>(loop.GetBodyYaw()),
+                    static_cast<double>(loop.GetSpeed()),
+                    observation.PatternId,
+                    observation.ContactRegimeId,
+                    observation.DirectionId,
+                    observation.TerrainId,
+                    query.AppliedPlanId,
+                    static_cast<double>(observation.BodyPhase) / 32767.0,
+                    contacts,
+                    report.MotionQualityFlags);
+        return 0;
+    }
+
+    void DrawHud(const Pcml::PcmlLoop& InLoop, bool& InOutShowHud, std::uint32_t InRenderedFrames) noexcept
+    {
+        if (!InOutShowHud)
+        {
+            return;
+        }
+        const Coupling::MotionQuery& query{InLoop.GetQuery()};
+        const Coupling::MotionReport& report{InLoop.GetReport()};
+        const Coupling::MotionLedgerState& ledger{InLoop.GetLedger()};
+        const Coupling::PredictedReport& prediction{InLoop.GetPrediction()};
+        const Pcmf::PcmfObservability& observation{InLoop.GetObservability()};
+        const Coupling::ContactPlan& applied{query.AppliedPlan};
+
+        ImGui::SetNextWindowPos(ImVec2(12.0F, 12.0F), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(static_cast<float>(PanelWidth), 0.0F), ImGuiCond_FirstUseEver);
+        ImGui::Begin("CBL PCMF Lab", &InOutShowHud);
+        ImGui::Text("frame %u  tick %llu  kind %s  %s",
+                    InRenderedFrames,
+                    static_cast<unsigned long long>(query.Tick),
+                    TickKindName(InLoop.GetTickKind()),
+                    InLoop.IsHealthy() ? "running" : "FAILED");
+        if (!InLoop.IsHealthy())
+        {
+            ImGui::TextColored(ImVec4(1.0F, 0.35F, 0.35F, 1.0F), "error: %s", InLoop.GetLastError());
+        }
+        ImGui::Separator();
+        ImGui::Text("body  pos (%.2f, %.2f, %.2f)  yaw %.3f rad  speed %.2f m/s",
+                    static_cast<double>(InLoop.GetBodyPosition().X),
+                    static_cast<double>(InLoop.GetBodyPosition().Y),
+                    static_cast<double>(InLoop.GetBodyPosition().Z),
+                    static_cast<double>(InLoop.GetBodyYaw()),
+                    static_cast<double>(InLoop.GetSpeed()));
+        float lowestSupport{0.0F};
+        if (query.MotionSupportCount > 0U)
+        {
+            lowestSupport = static_cast<float>(query.MotionSupports[0].Point.Z) / 4096.0F;
+            for (std::uint32_t index{1U}; index < query.MotionSupportCount; ++index)
+            {
+                lowestSupport =
+                    std::min(lowestSupport, static_cast<float>(query.MotionSupports[index].Point.Z) / 4096.0F);
+            }
+        }
+        ImGui::Text("body height %.2f m  pcmf root %.2f m  lowest support %.2f m  contacts %u",
+                    static_cast<double>(InLoop.GetBodyHeight()),
+                    static_cast<double>(observation.RootHeight),
+                    static_cast<double>(lowestSupport),
+                    query.ContactPointCount);
+
+        ImGui::Separator();
+        ImGui::Text("plan  applied %u (%s)  proposed %u  committed %u",
+                    query.AppliedPlanId,
+                    PlanStateName(applied.State),
+                    ledger.ProposedPlanId,
+                    InLoop.GetCommittedPlan().PlanId);
+        ImGui::Text("valid [%u, %u)  lease %u/64  remaining %u  tick kind %s",
+                    applied.PlanValidFrom,
+                    applied.PlanValidTo,
+                    applied.PlanLeaseTicks,
+                    query.PlanLeaseRemaining,
+                    TickKindName(InLoop.GetTickKind()));
+        ImGui::Text("pattern tuple %u/%u/%u/%u  phase epoch %u",
+                    observation.PatternId,
+                    observation.ContactRegimeId,
+                    observation.DirectionId,
+                    observation.TerrainId,
+                    observation.PhaseEpoch);
+        ImGui::Text("normal force  L %.0f N  R %.0f N",
+                    static_cast<double>(report.AppliedNormalForce[0]) / 1024.0,
+                    static_cast<double>(report.AppliedNormalForce[1]) / 1024.0);
+
+        ImGui::Separator();
+        const float bodyPhase{static_cast<float>(observation.BodyPhase) / 32767.0F};
+        char phaseLabel[32]{};
+        std::snprintf(phaseLabel, sizeof(phaseLabel), "body %.3f", static_cast<double>(bodyPhase));
+        ImGui::ProgressBar(bodyPhase, ImVec2(-1.0F, 0.0F), phaseLabel);
+        for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+        {
+            const float phase{static_cast<float>(observation.LimbPhase[limb]) / 32767.0F};
+            const float confidence{static_cast<float>(observation.PhaseConfidence[limb]) / 32767.0F};
+            char label[96]{};
+            std::snprintf(label,
+                          sizeof(label),
+                          "L%u phase %.2f  conf %.2f  %s",
+                          limb,
+                          static_cast<double>(phase),
+                          static_cast<double>(confidence),
+                          ContactName(report.ContactStates[limb]));
+            ImGui::ProgressBar(phase, ImVec2(-1.0F, 0.0F), label);
+        }
+
+        ImGui::Separator();
+        ImGui::TextUnformatted("top-k field weights");
+        const std::uint32_t weightCount{std::min(observation.WeightCount, Pcmf::MaxDisplayedWeights)};
+        if (weightCount == 0U)
+        {
+            ImGui::TextUnformatted("  (none)");
+        }
+        for (std::uint32_t index{0U}; index < weightCount; ++index)
+        {
+            const Pcmf::FieldWeightView& weight{observation.Weights[index]};
+            ImGui::Text("  primitive %u  weight %.3f  distance %.3f",
+                        weight.PrimitiveId,
+                        static_cast<double>(weight.Weight) / 32767.0,
+                        static_cast<double>(weight.Distance));
+        }
+        ImGui::Text("primitive count %u  top-k %u  force response %.3f",
+                    observation.PrimitiveCount,
+                    observation.TopK,
+                    static_cast<double>(observation.ForceResponseScale));
+
+        ImGui::Separator();
+        char predictionFlags[160]{};
+        AppendFlagName(predictionFlags,
+                       sizeof(predictionFlags),
+                       PredictionFlags,
+                       sizeof(PredictionFlags) / sizeof(PredictionFlags[0]),
+                       prediction.Flags);
+        ImGui::Text("prediction  valid %u  flags 0x%08X [%s]", prediction.Valid, prediction.Flags, predictionFlags);
+        for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+        {
+            ImGui::Text("  limb %u  predicted %-12s  validity %s",
+                        limb,
+                        ContactName(prediction.Limbs[limb].State),
+                        ValidityName(prediction.Limbs[limb].Validity));
+        }
+
+        ImGui::Separator();
+        for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+        {
+            ImGui::Text("limb %u  anchor error %.1f mm  debt %+d  repay %+d",
+                        limb,
+                        static_cast<double>(ledger.AnchorError[limb]) * 1000.0 / 4096.0,
+                        ledger.PredictionDebt[limb],
+                        ledger.PredictionRepay[limb]);
+        }
+        const float correctionMillimetres[3]{static_cast<float>(ledger.PoseCorrection[0]) * 1000.0F / 4096.0F,
+                                             static_cast<float>(ledger.PoseCorrection[1]) * 1000.0F / 4096.0F,
+                                             static_cast<float>(ledger.PoseCorrection[2]) * 1000.0F / 4096.0F};
+        const Pcmf::Vector3 appliedCorrection{InLoop.GetRootCorrection()};
+        ImGui::Text("pose correction (%.1f, %.1f, %.1f) mm  yaw %.3f rad",
+                    static_cast<double>(correctionMillimetres[0]),
+                    static_cast<double>(correctionMillimetres[1]),
+                    static_cast<double>(correctionMillimetres[2]),
+                    static_cast<double>(ledger.PoseCorrectionYaw) / 65536.0);
+        ImGui::Text("applied root correction (%.1f, %.1f, %.1f) mm",
+                    static_cast<double>(appliedCorrection.X) * 1000.0,
+                    static_cast<double>(appliedCorrection.Y) * 1000.0,
+                    static_cast<double>(appliedCorrection.Z) * 1000.0);
+        ImGui::Text("pose root (%.1f, %.1f, %.1f) mm  display (%.1f, %.1f, %.1f) mm",
+                    static_cast<double>(report.PoseRootOffset[0]) * 1000.0 / 4096.0,
+                    static_cast<double>(report.PoseRootOffset[1]) * 1000.0 / 4096.0,
+                    static_cast<double>(report.PoseRootOffset[2]) * 1000.0 / 4096.0,
+                    static_cast<double>(report.DisplayRoot.Residual.X) * 1000.0 / 4096.0,
+                    static_cast<double>(report.DisplayRoot.Residual.Y) * 1000.0 / 4096.0,
+                    static_cast<double>(report.DisplayRoot.Residual.Z) * 1000.0 / 4096.0);
+        ImGui::Text("contact holes %u  released anchors 0x%X", ledger.ContactHoleCount, InLoop.GetReleasedAnchorMask());
+
+        ImGui::Separator();
+        char qualityNames[192]{};
+        AppendFlagName(qualityNames,
+                       sizeof(qualityNames),
+                       QualityFlags,
+                       sizeof(QualityFlags) / sizeof(QualityFlags[0]),
+                       report.MotionQualityFlags);
+        ImGui::Text("quality 0x%08X [%s]", report.MotionQualityFlags, qualityNames);
+        char ledgerNames[192]{};
+        AppendFlagName(
+            ledgerNames, sizeof(ledgerNames), LedgerFlags, sizeof(LedgerFlags) / sizeof(LedgerFlags[0]), ledger.Flags);
+        ImGui::Text("ledger flags 0x%08X [%s]", ledger.Flags, ledgerNames);
+        ImGui::Text("contacts %u  frames %u  supports %u",
+                    query.ContactPointCount,
+                    query.ContactFrameCount,
+                    query.MotionSupportCount);
+
+        ImGui::Separator();
+        ImGui::TextWrapped("W/S forward  A/D strafe  Left/Right turn  Shift run");
+        ImGui::TextWrapped("drag orbit  wheel zoom  F1 HUD  R reset  Ctrl+Q quit");
+        if (InLoop.GetTick() == 0U)
+        {
+            ImGui::TextUnformatted("tip: --auto-drive plays a deterministic walk/run/turn script");
+        }
+        ImGui::End();
+    }
+}  // namespace
+
+namespace Cbl::Demo
+{
+    int RunPcmfLab(int argc, char** argv)
+    {
+        VisualOptions options{};
+        if (!ParseOptions(argc, argv, options))
+        {
+            PrintUsage();
+            return 2;
+        }
+        if (options.Help)
+        {
+            PrintUsage();
+            return 0;
+        }
+        if (options.Headless)
+        {
+            return RunHeadless(options);
+        }
+
+        Pcml::PcmlLoop loop{};
+        if (!loop.Initialize(MakeConfig(options)))
+        {
+            std::fprintf(stderr, "pcml: initialization failed: %s\n", loop.GetLastError());
+            return 1;
+        }
+
+        Scene::TestScene scene{};
+        scene.BuildFlat();
+
+        Core::WindowConfig windowConfig{};
+        windowConfig.Title = "CBL PCMF Lab";
+        windowConfig.Width = 1280;
+        windowConfig.Height = 720;
+        windowConfig.Hidden = options.Hidden;
+        windowConfig.VSync = true;
+        Core::Window window{windowConfig};
+        if (!window.IsValid())
+        {
+            std::fprintf(stderr, "pcml: window/OpenGL initialization failed\n");
+            return 1;
+        }
+
+        Render::SceneRenderer sceneRenderer{};
+        if (!sceneRenderer.Initialize(scene))
+        {
+            std::fprintf(stderr, "pcml: scene renderer initialization failed\n");
+            return 1;
+        }
+        Debug::DebugDraw draw{};
+        if (!draw.Initialize())
+        {
+            std::fprintf(stderr, "pcml: debug draw initialization failed\n");
+            return 1;
+        }
+
+        IMGUI_CHECKVERSION();
+        if (ImGui::CreateContext() == nullptr)
+        {
+            std::fprintf(stderr, "pcml: ImGui context creation failed\n");
+            return 1;
+        }
+        ImGui::GetIO().IniFilename = nullptr;
+        ImGui::StyleColorsDark();
+        if (!ImGui_ImplSDL3_InitForOpenGL(window.GetHandle(), SDL_GL_GetCurrentContext()))
+        {
+            std::fprintf(stderr, "pcml: ImGui SDL3 backend initialization failed\n");
+            ImGui::DestroyContext();
+            return 1;
+        }
+        if (!ImGui_ImplOpenGL3_Init())
+        {
+            std::fprintf(stderr, "pcml: ImGui OpenGL3 backend initialization failed\n");
+            ImGui_ImplSDL3_Shutdown();
+            ImGui::DestroyContext();
+            return 1;
+        }
+
+        Scene::Camera camera{};
+        camera.SetDistance(4.2F);
+        camera.SetOrbitAngles(-1.65F, 0.18F);
+        camera.SetTarget({0.0F, 1.0F, 0.0F});
+
+        bool showHud{true};
+        bool running{true};
+        bool runtimeFailed{false};
+        bool failureReported{false};
+        std::int32_t renderedFrames{0};
+        std::uint64_t scriptTick{0U};
+        float accumulator{0.0F};
+        std::uint64_t previousCounter{SDL_GetPerformanceCounter()};
+        const bool deterministicCapture{options.FrameLimit > 0};
+
+        while (running)
+        {
+            SDL_Event event{};
+            while (SDL_PollEvent(&event))
+            {
+                (void)ImGui_ImplSDL3_ProcessEvent(&event);
+                if (event.type == SDL_EVENT_QUIT)
+                {
+                    running = false;
+                }
+                else if ((event.type == SDL_EVENT_KEY_DOWN) && (event.key.repeat == 0))
+                {
+                    const bool control{(event.key.mod & SDL_KMOD_CTRL) != 0};
+                    if ((event.key.key == SDLK_Q) && control)
+                    {
+                        running = false;
+                    }
+                    else if (event.key.key == SDLK_R)
+                    {
+                        loop.Reset();
+                        runtimeFailed = false;
+                        failureReported = false;
+                    }
+                    else if (event.key.key == SDLK_F1)
+                    {
+                        showHud = !showHud;
+                    }
+                }
+                else if ((event.type == SDL_EVENT_MOUSE_MOTION) && (!ImGui::GetIO().WantCaptureMouse) &&
+                         (options.ScreenshotPath == nullptr))
+                {
+                    const SDL_MouseButtonFlags buttons{SDL_GetMouseState(nullptr, nullptr)};
+                    if ((buttons & (SDL_BUTTON_LMASK | SDL_BUTTON_RMASK)) != 0U)
+                    {
+                        camera.Orbit(static_cast<float>(event.motion.xrel) * 0.006F,
+                                     static_cast<float>(event.motion.yrel) * 0.006F);
+                    }
+                }
+                else if ((event.type == SDL_EVENT_MOUSE_WHEEL) && (!ImGui::GetIO().WantCaptureMouse) &&
+                         (options.ScreenshotPath == nullptr))
+                {
+                    camera.Zoom(1.0F + (event.wheel.y * 0.10F));
+                }
+            }
+
+            const bool* keys{SDL_GetKeyboardState(nullptr)};
+            const bool scriptedDrive{options.AutoDrive && (!HasManualInput(keys))};
+            const std::uint32_t maxSteps{deterministicCapture ? 1U : 8U};
+            if (deterministicCapture)
+            {
+                // One fixed tick per rendered frame keeps --frames and the capture tick exact.
+                loop.SetInput(scriptedDrive ? AutoDriveInput(scriptTick) : ReadInput(keys));
+                loop.Tick();
+                ++scriptTick;
+            }
+            else
+            {
+                const std::uint64_t now{SDL_GetPerformanceCounter()};
+                const float deltaSeconds{static_cast<float>(now - previousCounter) /
+                                         static_cast<float>(SDL_GetPerformanceFrequency())};
+                previousCounter = now;
+                accumulator += std::clamp(deltaSeconds, 0.0F, 0.1F);
+                std::uint32_t steps{0U};
+                while ((accumulator >= loop.GetConfig().FixedDeltaSeconds) && (steps < maxSteps))
+                {
+                    accumulator -= loop.GetConfig().FixedDeltaSeconds;
+                    loop.SetInput(scriptedDrive ? AutoDriveInput(scriptTick) : ReadInput(keys));
+                    loop.Tick();
+                    ++scriptTick;
+                    ++steps;
+                }
+            }
+            if (!loop.IsHealthy() && !failureReported)
+            {
+                runtimeFailed = true;
+                failureReported = true;
+                std::fprintf(stderr, "pcml: tick failed: %s\n", loop.GetLastError());
+            }
+
+            const Math::Vec3 bodyDemo{ToDemo(loop.GetBodyPosition())};
+            camera.SetTarget({bodyDemo.x, bodyDemo.y + 0.10F, bodyDemo.z});
+
+            int width{0};
+            int height{0};
+            SDL_GetWindowSizeInPixels(window.GetHandle(), &width, &height);
+            glViewport(0, 0, std::max(width, 1), std::max(height, 1));
+            glClearColor(0.055F, 0.065F, 0.085F, 1.0F);
+            glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glEnable(GL_DEPTH_TEST);
+
+            sceneRenderer.Render(camera, width, height);
+            const Math::Mat4 viewProjection{camera.GetProjectionMatrix(static_cast<float>(std::max(width, 1)) /
+                                                                       static_cast<float>(std::max(height, 1))) *
+                                            camera.GetViewMatrix()};
+            draw.BeginFrame();
+            draw.SetDepthTestEnabled(false);
+            DrawGrid(draw);
+            DrawSkeleton(draw, loop.GetSkeleton(), loop.GetWorldPose());
+            DrawSolesAndFeet(draw, loop.GetSkeleton(), loop.GetWorldPose());
+            DrawContactEvidence(draw, loop, loop.GetSkeleton(), loop.GetWorldPose());
+            DrawPredictionAndFootholds(draw, loop);
+            DrawBodyAndAim(draw, loop);
+            draw.Submit(viewProjection);
+
+            // A capture always shows the live HUD, regardless of F1 state.
+            if (options.ScreenshotPath != nullptr)
+            {
+                showHud = true;
+            }
+            ImGui_ImplOpenGL3_NewFrame();
+            ImGui_ImplSDL3_NewFrame();
+            ImGui::NewFrame();
+            DrawHud(loop, showHud, static_cast<std::uint32_t>(renderedFrames));
+            ImGui::Render();
+            ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+            ++renderedFrames;
+            const bool finish{(options.FrameLimit > 0) && (renderedFrames >= options.FrameLimit)};
+            bool screenshotOk{true};
+            if ((options.ScreenshotPath != nullptr) && finish)
+            {
+                screenshotOk = Core::CaptureScreenshot(options.ScreenshotPath, width, height);
+                if (!screenshotOk)
+                {
+                    std::fprintf(stderr, "pcml: screenshot failed: %s\n", options.ScreenshotPath);
+                }
+            }
+            window.SwapBuffers();
+            if (finish)
+            {
+                running = false;
+            }
+            if ((options.ScreenshotPath != nullptr) && finish && (!screenshotOk || runtimeFailed))
+            {
+                ImGui_ImplOpenGL3_Shutdown();
+                ImGui_ImplSDL3_Shutdown();
+                ImGui::DestroyContext();
+                return 1;
+            }
+        }
+
+        ImGui_ImplOpenGL3_Shutdown();
+        ImGui_ImplSDL3_Shutdown();
+        ImGui::DestroyContext();
+        return runtimeFailed ? 1 : 0;
+    }
+}  // namespace Cbl::Demo

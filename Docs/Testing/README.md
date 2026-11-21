@@ -20,7 +20,7 @@ Use `-Preset debug` or `-Preset release` to select another preset. Build output 
 
 ## CTest target granularity
 
-The default build registers 64 CTest entries. The six GoogleTest binaries contain 612 cases in total. CTest registers one entry per test target; a GoogleTest target runs all its cases in one process, and assertions and failure messages stay in that process. This keeps the CTest list readable and makes each entry a stable gate.
+The default build registers 65 CTest entries. The nine GoogleTest binaries contain 651 cases in total. CTest registers one entry per test target; a GoogleTest target runs all its cases in one process, and assertions and failure messages stay in that process. This keeps the CTest list readable and makes each entry a stable gate.
 
 To isolate a suite or case, pass `--gtest_filter` to the generated test executable under `Build/out/<preset>/Test/`. To register each case as its own CTest entry, set `CBL_GTEST_PER_CASE=ON` in the CMake cache before configuring. The default is one entry per target.
 
@@ -169,3 +169,12 @@ Physics Lab evidence and commands are in [PhysicsLab.md](PhysicsLab.md). Animati
 | Tracked build artifacts | `Build\cbl.bat -Task artifacts` |
 
 Build and gate details are in [BuildGates.md](../Reference/BuildGates.md).
+
+
+## PCMF and PCML
+
+| Suite | Contents |
+|---|---|
+| `CBLMotionCouplingTests` | Motion contract validation, plan slots and causality, prediction/fallback, refresh vs change, lease, debt/correction caps, contact holes, determinism |
+| `CBLPcmfTests` | Field weights/patterns/phase, plan draft validity and causality, contact solve, force/root invariants, null-backend fallback, terrain queries |
+| `CBLPcmlTests` | Minimal PCML loop: body motion, PCMF non-ownership, plan/lease timing, bounded correction, determinism |

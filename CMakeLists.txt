@@ -48,6 +48,7 @@ option(CBL_CHECK_HEADER_SELF_CONTAINMENT
     "为每个头文件生成只包含它的探针源文件并编译（手册 2.2.1）" OFF)
 option(CBL_BUILD_KERNEL "构建引擎无关内核库（CBLKernel）" ON)
 option(CBL_BUILD_ANIMATION "构建引擎无关动画运行时（CBLAnimation）" ON)
+option(CBL_BUILD_PCMF "构建 Cbl 库内的物理耦合运动场（PCMF）" ON)
 option(CBL_BUILD_BENCH "构建内核微基准（CBLKernelBench，需要 CBL_BUILD_KERNEL）" OFF)
 option(CBL_BUILD_PHYSICS_LAB "构建纯物理 headless 测试 Demo（需要 CBL_BUILD_KERNEL）" ON)
 option(CBL_INSTALL "导出 CBL 的 CMake 包配置，供宿主 find_package(CBL) 消费" ON)
@@ -102,6 +103,8 @@ endif()
 
 if(CBL_BUILD_KERNEL)
     add_subdirectory(Cbl)
+elseif(CBL_BUILD_PCMF)
+    message(FATAL_ERROR "CBL_BUILD_PCMF=ON 需要 CBL_BUILD_KERNEL=ON：PCMF 使用协同层契约。")
 endif()
 
 if(CBL_BUILD_ANIMATION AND CBL_BUILD_KERNEL)
@@ -122,6 +125,10 @@ endif()
 
 if(CBL_BUILD_KERNEL AND CBL_BUILD_PHYSICS_LAB)
     add_subdirectory(Demo/App/PhysicsLab)
+endif()
+
+if(CBL_BUILD_PCMF)
+    add_subdirectory(Demo/App/PcmfLab)
 endif()
 
 if(CBL_BUILD_TESTS)

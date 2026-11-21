@@ -1,18 +1,18 @@
-# Contract v2
+# Motion contract
 
-`MotionQueryV2` / `MotionReportV2` are the typed boundary between the kernel and the PCMF. The contract defines the field, capacity, validation, determinism, and transport. It is a target contract; V1 remains a compatibility path.
+`MotionQuery` / `MotionReport` are the typed boundary between the kernel and the PCMF. The contract defines the field, capacity, validation, determinism, and transport. It is a target contract; the kernel layout remains a compatibility path.
 
 ## Scope
 
-The contract is the only data path between layers. The kernel does not include the PCMF; the PCMF does not include kernel types. A backend implements:
+The contract is the only data path between layers. The kernel does not link the PCMF. The PCMF consumes the shared motion contract; the contract header currently includes the kernel scalar aliases for its base block, so the PCMF compiles against those aliases but does not include kernel behavior or call kernel state operations. A backend implements:
 
 ```text
-Evaluate(const MotionQueryV2& query, PoseBuffer& pose) -> MotionReportV2
+bool Evaluate(const MotionQuery& query, MotionPoseBuffer& pose, MotionReport& report)
 ```
 
-`PoseBuffer` is caller-owned, fixed-capacity, and valid for the call. There is no pose handle with a lifetime across a library boundary.
+`MotionPoseBuffer` is caller-owned, fixed-capacity, and valid for the call. There is no pose handle with a lifetime across a library boundary.
 
-The v2 PCMF boundary is **C++-only**. `MotionQueryV2`/`MotionReportV2` are standard-layout fixed-capacity types with an explicit schema version and size; no exceptions, RTTI, allocation, or ownership cross the boundary. The stable C ABI subset remains the kernel step/contact/arbitrate/snapshot/hash surface. Cross-language hosts use that subset for the kernel and a C++ shim for the PCMF; v2 is not a C ABI, and no C wrapper is provided by this contract.
+The PCMF boundary is **C++-only**. `MotionQuery`/`MotionReport` are standard-layout fixed-capacity types with an explicit schema version and size; no exceptions, RTTI, allocation, or ownership cross the boundary. The stable C ABI subset remains the kernel step/contact/arbitrate/snapshot/hash surface. Cross-language hosts use that subset for the kernel and a C++ shim for the PCMF; the PCMF boundary is not a C ABI, and no C wrapper is provided by this contract.
 
 ## Model boundary
 
@@ -33,7 +33,7 @@ The contract is for an **upright, yaw-only, quasi-static** load model. It has no
 | Power budget | 1/1024 W | `B_pos = P_act dt` |
 | Plan and phase time | integer ticks, `u32` | 1 tick |
 
-This table is the only v2 fixed-point statement. Position and root do not use a `12.4` layout. The 20.12 range covers scene-scale travel, and the 45 mm slip gate spans 184 quanta, so it is resolvable at the transport quantum.
+This table is the only fixed-point statement. Position and root do not use a `12.4` layout. The 20.12 range covers scene-scale travel, and the 45 mm slip gate spans 184 quanta, so it is resolvable at the transport quantum.
 
 ## Query fields
 
@@ -88,7 +88,7 @@ The query is solver-authored. `StateTick`/`StateEpoch` prove freshness; `FieldEp
 | Snapshot | `SnapshotAge`, `HostProbeHash`, `SnapshotHash` | u8 ticks / u64 | - | hash mismatch -> fallback |
 | Phase | `PhaseEpoch`, `BodyPhase`, `LimbPhase[L]`, `PhaseConfidence[L]`, `PhaseFlags` | 16-bit fraction | L=8 | conflict -> fallback |
 | Predicted report | per-limb contact state, anchor/foothold, support plane/frame id, phase/confidence, applied plan id/epoch, validity mask, reason bits | fixed | L=8 | whitelist violation rejects |
-| Contact | `ContactState[L]`, `Anchors[L]` (world, age, plant id, release reason enum), contact frame ids, absolute slip, `PerPlantPeakAll`, `PerPlantPeakPostGrace`, `SlipDerate`, `GraceTicksElapsed`, `SlipControlMode`, roll-carry, hole records | fixed | L=8, P_c=32 | invalid anchor releases |
+| Contact | `ContactState[L]`, `Anchors[L]` (world, age, plant id, release reason enum), contact frame ids, absolute slip, `PerPlantPeakAll`, `PerPlantPeakPostGrace`, `SlipDerate`, `GraceTicksElapsed`, `SlipControlMode`, roll-carry, hole records; `AppliedNormalForce`, `AppliedTangentialForce`, `AppliedImpulse` (propulsion), `AppliedNormalImpulse`, `AppliedContactPoint` | fixed | L=8, P_c=32 | invalid anchor releases |
 | Plan | `PlanId`, `PlanState`, `TickKind`, `PlanValidFrom/To`, `PlanLeaseTicks`, `LeaseRemaining`, `MaxLeaseTicks`, `CommitTick`, `PlanFlags`, chosen footholds/confidence, `PlanDraft` schedule | fixed | L=8, K=4, H_plan=64 | rejected plan |
 | Station | `FootVelocitySource`, `AuthorityTag`, authored fraction, clipped interval | 16.16 m/s, 15-bit fraction, enum | L=8 | source/clip mismatch rejects |
 | Force | applied response offsets, phase-rate response, `PreContactImpulseApplied` | 16.16 fixed / 1/65536 kg m/s | L=8 | clipped flag |
@@ -144,7 +144,7 @@ The report carries one `AngularMomentumLedgerSummary` so a validator can audit c
 |---|---|
 | `YawImpulseIn` | 16.16 fixed, 1/65536 kg*m^2/s |
 | `ReactionImpulse` | 16.16 fixed, 1/65536 kg*m^2/s |
-| `ContactTorqueImpulse` | 16.16 fixed; must be 0 in v2 |
+| `ContactTorqueImpulse` | 16.16 fixed; must be 0 in the motion contract |
 | `YawMomentum` | per-tick and cumulative, 1/65536 kg*m^2/s |
 | `YawCap` | 16.16 fixed |
 | `Flags` | `YawCapClipped`, `ReactionAccounted`, `ContactTorqueNonZero` |
@@ -257,7 +257,7 @@ A floating PCMF does not inherit bitwise kernel determinism. The full-system cla
 
 External interaction: gameplay impulses, explosions, montage, clamber, ragdoll, and vehicles use an **external impulse grant** or an explicit authority handoff. The handoff freezes the kernel, records the external authority, and resumes with a state/teleport correction. No silent bypass.
 
-Network reconciliation is out of scope for v2. The contract does not define a wire format, client prediction, or rollback, and makes no network claim; the epochs are reserved as future join keys. External interaction uses the authority-token/freeze-resume state machine in [Coupling](Coupling.md), with a state/teleport correction applied by the kernel.
+Network reconciliation is out of scope for the motion contract. The contract does not define a wire format, client prediction, or rollback, and makes no network claim; the epochs are reserved as future join keys. External interaction uses the authority-token/freeze-resume state machine in [Coupling](Coupling.md), with a state/teleport correction applied by the kernel.
 
 ## Morphology and scale
 
@@ -267,7 +267,7 @@ The contract is morphology-neutral (up to 8 limb channels). The field is not aut
 
 - `schema_version` in every block; unknown version is rejected.
 - Additive fields bump the minor; layout/capacity changes bump the major.
-- The V1 C ABI remains for kernel step/contact/arbitrate/snapshot/hash; it is the stable C ABI subset. The v2 PCMF boundary is C++-only and is not part of that subset. No C wrapper is promised; a host that needs C access uses the kernel C ABI plus a C++ shim for the PCMF.
+- The C ABI remains for kernel step/contact/arbitrate/snapshot/hash; it is the stable C ABI subset. The PCMF boundary is C++-only and is not part of that subset. No C wrapper is promised; a host that needs C access uses the kernel C ABI plus a C++ shim for the PCMF.
 - Capacity changes are major-version changes; additive fields bump the minor.
 - Status is defined in [Status](Status.md).
 
@@ -277,3 +277,17 @@ The contract is morphology-neutral (up to 8 limb channels). The field is not aut
 - [Claim boundary](ClaimBoundary.md): physical vs accounted.
 - [Coupling](Coupling.md): schedule/corrections.
 - [Motion adaptation](MotionAdaptation.md): PCMF.
+
+
+## Implementation
+
+The fixed-capacity motion blocks are implemented in
+`Cbl/Coupling/MotionData.h`; `MotionQuery` and `MotionReport` extend them in
+`Cbl/Coupling/Contract.h`. The pose buffer is `MotionPoseBuffer`, the plan type is
+`ContactPlan`, and the predicted report is `PredictedReport`. The coupling-side
+plan slot, prediction, correction, lease, and debt behavior is implemented by
+`Cbl/Coupling/MotionScheduler.h/.cpp`.
+
+The binary field asset, coverage optimizer, hot-reload epoch swap, and the full
+validation matrix remain specified work. The PCMF prototype uses a procedural
+humanoid field; see [PCMF layer](../Implementation/PcmfLayer.md).

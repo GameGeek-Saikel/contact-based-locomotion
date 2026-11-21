@@ -12,6 +12,36 @@ add_executable(CBLFrameworkTests
 cbl_apply_host_settings(CBLFrameworkTests)
 cbl_link_googletest(CBLFrameworkTests "framework")
 
+# PCMF 动画层测试：只依赖 Cbl 的动画/协同层，不链接 SDL/glTF/渲染。
+if(TARGET CBL::Pcmf)
+    add_executable(CBLPcmfTests
+        Pcmf/PcmfTests.cpp
+    )
+    target_link_libraries(CBLPcmfTests PRIVATE CBL::Pcmf)
+    cbl_apply_host_settings(CBLPcmfTests)
+    cbl_link_googletest(CBLPcmfTests "pcmf")
+endif()
+
+# PCML 宿主回环（纯动画预览）测试：不链接 SDL。
+if(TARGET CBL::Pcml)
+    add_executable(CBLPcmlTests
+        Demo/PcmlTest.cpp
+    )
+    target_link_libraries(CBLPcmlTests PRIVATE CBL::Pcml)
+    cbl_apply_host_settings(CBLPcmlTests)
+    cbl_link_googletest(CBLPcmlTests "pcml")
+endif()
+
+# 协同层调度测试：只依赖协同层契约与调度器，不链接引擎/动画。
+if(TARGET CBL::Coupling)
+    add_executable(CBLMotionCouplingTests
+        Coupling/MotionSchedulerTest.cpp
+    )
+    target_link_libraries(CBLMotionCouplingTests PRIVATE CBL::Coupling)
+    cbl_apply_host_settings(CBLMotionCouplingTests)
+    cbl_link_googletest(CBLMotionCouplingTests "coupling")
+endif()
+
 # 动画运行时测试：只依赖 CBL::Animation，不链接 SDL/glTF/渲染。
 if(TARGET CBL::Animation)
     add_executable(CBLAnimationTests
@@ -126,7 +156,7 @@ if(CBL_BUILD_KERNEL)
     )
 
     # 测试替身与宿主参考几何适配器（Host/Geometry）：两者都是内核测试的私有依赖。
-    target_link_libraries(CBLKernelTests PRIVATE CBL::TestFixtures)
+    target_link_libraries(CBLKernelTests PRIVATE CBL::TestFixtures CBL::Coupling)
     # Test/Fixtures 的宿主场景装配依赖参考几何适配器；Test/Demo 的端到端套件还依赖无引擎宿主后端。
     if(TARGET CBL::HostBackend)
         target_link_libraries(CBLTestFixtures INTERFACE CBL::HostGeometry CBL::HostBackend)

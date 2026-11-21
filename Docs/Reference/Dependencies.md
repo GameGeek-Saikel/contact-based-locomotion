@@ -20,18 +20,18 @@ The repository pins each repository address and tag. `FetchContent` downloads th
 |---|---|---|---|
 | SDL3 | `release-3.4.16` | Zlib | Window, input, OpenGL context |
 | glm | `1.0.3` | MIT | Vectors, matrices, quaternions |
-| cgltf | `v1.15` | MIT | glTF 2.0 |
+| cgltf | `1.15` | MIT | glTF 2.0 |
 | stb | `2c980bb` | MIT or Unlicense | PNG output |
 | glad | `v0.1.36` | MIT or Apache-2.0 | OpenGL loader generation |
-| Dear ImGui | `v1.92.9b` | MIT | Debug HUD |
-| GoogleTest | `v1.18.0` | BSD-3-Clause | Unit tests |
+| Dear ImGui | `1.92.9b` | MIT | Debug HUD |
+| GoogleTest | `1.18.0` | BSD-3-Clause | Unit tests |
 | Universal Animation Library | - | CC0 1.0 | Character model and animations |
 
 Demo and test dependencies compile into their targets. Kernel test targets pass the configure-time dependency check.
 
 ## Animation runtime
 
-`Animation/` depends only on the C++20 standard library. It does not depend on glm, SDL, or the kernel. `Bridge/MotionCoupling` depends only on `Animation/Types.h` and the read-only contracts in `Cbl/Core/Coupling`. No third-party dependency is added.
+`Animation/` depends only on the C++20 standard library. It does not depend on glm, SDL, or the kernel. `Bridge/MotionCoupling` depends only on `Animation/Types.h` and the read-only contracts in `Cbl/Coupling`. No third-party dependency is added.
 
 ## Reuse order
 

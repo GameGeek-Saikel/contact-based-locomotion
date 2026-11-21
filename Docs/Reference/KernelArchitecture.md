@@ -7,7 +7,8 @@ Kernel modules, dependencies, and tick stages.
 | Module | Namespace | Content |
 |---|---|---|
 | `Cbl/Core/Contacts` | `Cbl::Kernel::Contacts` | Snapshots, probes, support, budget, solve, peer coupling, collide-and-slide |
-| `Cbl/Core/Coupling` | `Cbl::Kernel::Coupling` | Quantized contracts (`MotionQuery`, `MotionReport`, `MotionLedger`, `HeightRequest`), `CouplingScheduler`, `AnimGaitState`, `PoseOffsetLedger`, foot-slip ratio |
+| `Cbl/Coupling` | `Cbl::Kernel::Coupling` | Motion contract blocks, `CouplingScheduler` (latch), `MotionScheduler` (plan/predict/correct/lease), `AnimGaitState`, `PoseOffsetLedger`, foot-slip ratio |
+| `Cbl/Animation/Pcmf` | `Cbl::Pcmf` | PCMF prototype: field, pattern, phase, planner, contact solve, pose/report, null backend |
 | `Cbl/Core/Data` | `Cbl::Kernel::Data` | LDF schema, validation, and binary bake |
 | `Cbl/Core/Locomotion` | `Cbl::Kernel::Locomotion` | Authority, input merge, intent, impulse profiles, locomotion patterns |
 | `Cbl/Core/Physics` | `Cbl::Kernel::Physics` | Canonical state, working state, media, energy budget, floating-point and fixed-point integrators |
@@ -19,7 +20,7 @@ Kernel modules, dependencies, and tick stages.
 
 Public entry: `Cbl/Cbl.h`. C ABI entry: `Cbl/Abi/CblAbi.h`.
 
-The kernel builds as `CBLKernel` with the alias `CBL::Kernel`.
+The kernel builds as `CBLKernel` with the alias `CBL::Kernel`. The coupling layer builds as `CBLCoupling` (`CBL::Coupling`); the PCMF animation layer builds as `CBLPcmf` (`CBL::Pcmf`). The kernel does not link the animation backend.
 
 ## Dependencies
 
@@ -29,7 +30,8 @@ The kernel builds as `CBLKernel` with the alias `CBL::Kernel`.
 | `Contacts` | `Math`, `Replay`, `Time`, `Physics` |
 | `Contacts/Solve` | `Locomotion`, `Physics` |
 | `Locomotion` | `Contacts`, `Math`, `Physics` |
-| `Coupling` | `Math` |
+| `Coupling` | `Math` (the scheduler is a sibling layer, not a kernel subsystem) |
+| `Pcmf` | `Coupling` contract; the coupling target carries `Cbl/Math` helpers link-only, so the effective link closure includes the kernel |
 | `Data` | `Locomotion`, `Physics`, `Replay` |
 | `Ecs` | `Physics`, `Locomotion` |
 | `Replay` | `Physics`, `Locomotion`, `Math` |
@@ -43,7 +45,7 @@ Rules:
 - The kernel link closure contains CNL and xxHash.
 - `Math/` is the lowest layer. `Time/` depends only on `Math/`.
 - `Cbl/Host/Geometry` and `Cbl/Host/Backend` are reference adapters. They are built with the kernel and are not installed.
-- The animation runtime and the Coupling bridge live outside `Cbl/`.
+- The borrowed animation runtime and the kernel animation bridge live outside `Cbl/`; the target PCMF animation layer is under `Cbl/Animation/Pcmf`.
 
 ## Tick stages
 

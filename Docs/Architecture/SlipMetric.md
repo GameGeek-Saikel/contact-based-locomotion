@@ -72,7 +72,7 @@ d = 1 - (s - s0) / (s1 - s0)       s0 < s < s1
 d = 0                              s >= s1
 ```
 
-`d` scales reported contact confidence and the planner's safety margin; in v2 slip control is **report-only** and `d` does not scale kernel force. The only allowed responses are derate, anchor release, and replan; there is no closed-loop slip force controller. A multi-point foot frame/plane gradient is used for stairs, ridges, and roll; see [Motion adaptation](MotionAdaptation.md).
+`d` scales reported contact confidence and the planner's safety margin; in the motion contract slip control is **report-only** and `d` does not scale kernel force. The only allowed responses are derate, anchor release, and replan; there is no closed-loop slip force controller. A multi-point foot frame/plane gradient is used for stairs, ridges, and roll; see [Motion adaptation](MotionAdaptation.md).
 
 ## Acceptance cases
 
@@ -89,7 +89,7 @@ d = 0                              s >= s1
 
 ## Contract
 
-The PCMF report carries per-limb `AbsoluteAnchorSlip`, `NormalizedSlip`, `PerPlantPeak`, `SlipDerate`, `GraceTicksElapsed`, `SlipControlMode`, `AnchorAge`, `PlantId`, `ReleaseReason`, reset/reseat counters, and roll-carry distance, plus the contact-frame id/normal/gradient and the morphology profile id. The kernel query/report v2 extension carries these fields; V1's `FootSlipRatio` is a speed ratio and is not a substitute. The root-height policy is lowest support + pelvis, reach-clamped; a higher support does not overextend the lower leg. See [Motion adaptation](MotionAdaptation.md) and [Contract v2](ContractV2.md). The acceptance path is:
+The PCMF report carries per-limb `AbsoluteAnchorSlip`, `NormalizedSlip`, `PerPlantPeak`, `SlipDerate`, `GraceTicksElapsed`, `SlipControlMode`, `AnchorAge`, `PlantId`, `ReleaseReason`, reset/reseat counters, and roll-carry distance, plus the contact-frame id/normal/gradient and the morphology profile id. The kernel query/motion report extension carries these fields; The kernel contract's `FootSlipRatio` is a speed ratio and is not a substitute. The root-height policy is lowest support + pelvis, reach-clamped; a higher support does not overextend the lower leg. See [Motion adaptation](MotionAdaptation.md) and [Motion contract](Contract.md). The acceptance path is:
 
 ```text
 PCMF report slip + anchor state
@@ -101,7 +101,7 @@ PCMF report slip + anchor state
 
 ## Claim boundary
 
-- The target contact gate uses absolute anchor slip; slip rate and sole velocity are diagnostics. Slip control is report-only in v2.
+- The target contact gate uses absolute anchor slip; slip rate and sole velocity are diagnostics. Slip control is report-only in the motion contract.
 - Only support loss or teleport/rollback starts a new plant and resets the anchor. A toe/heel roll is a reseat that carries the accumulated slip; it is not a reset and is counted separately.
 - The code/animation travel ratio is a separate consistency diagnostic; it is not foot slip.
 - The PCMF validation matrix uses this metric for flat, slope, stairs, rough, and moving-platform cases.
@@ -109,6 +109,6 @@ PCMF report slip + anchor state
 ## Related documents
 
 - [Motion adaptation](MotionAdaptation.md): PCMF report and contact solve.
-- [Coupling](Coupling.md): v2 report fields.
+- [Coupling](Coupling.md): motion report fields.
 - [Positioning](Positioning.md): target claim boundary.
 - [Performance budget](../Reference/PerformanceBudget.md): measurement protocol.

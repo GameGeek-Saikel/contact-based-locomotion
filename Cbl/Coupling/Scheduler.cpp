@@ -7,7 +7,7 @@
  * @brief 协同层调度实现：整数定点的闩锁、对账与高度请求。
  */
 
-#include <Cbl/Core/Coupling/Scheduler.h>
+#include <Cbl/Coupling/Scheduler.h>
 
 #include <Cbl/Math/FixedMath.h>
 #include <Cbl/Math/Quantization.h>

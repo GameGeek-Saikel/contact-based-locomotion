@@ -32,8 +32,8 @@ The animation runtime in `Animation/` is a CBL implementation of these published
 |---|---|---|
 | Fully physical horizontal displacement kernel | `Cbl/Core/Physics`, `Cbl/Core/Contacts`, `Cbl/Core/Locomotion` | Canonical quantized state, authority arbitration, contact budget, friction cone, energy projection, support constraint, collide-and-slide, deterministic step |
 | Designer-facing contact program | LDF schema and `Cbl/Core/Locomotion`, host per-leg overrides | A movement technique is data: pattern, turn curve, impulse profile, support policy, force site |
-| Morphology-neutral coupling contract | `Cbl/Core/Coupling`, `Bridge/`, `Test/Morphology/HexapodTest.cpp` | Eight per-limb channels; a six-leg stance uses the same budget, solve, and latch |
-| Three-layer boundary and ledger | `Cbl/Core/Coupling`, `Bridge/` | One writer per quantity; typed contract; residual accounting; replaceable animation layer |
+| Morphology-neutral coupling contract | `Cbl/Coupling`, `Bridge/`, `Test/Morphology/HexapodTest.cpp` | Eight per-limb channels; a six-leg stance uses the same budget, solve, and latch |
+| Three-layer boundary and ledger | `Cbl/Coupling`, `Bridge/` | One writer per quantity; typed contract; residual accounting; replaceable animation layer |
 | Prediction and correction design | [Latency](../Architecture/Latency.md) | Target design for removing the one-tick report staleness; not implemented |
 | Motion adaptation design | [Motion adaptation](../Architecture/MotionAdaptation.md) | Target design for one contact-constrained solve; not implemented |
 | Verification and probes | `Test/`, `Demo/App/AnimationLab/Lab/LabProbes*` | State hashes, replay, contact gates, terrain, morphology, and headless probes |
