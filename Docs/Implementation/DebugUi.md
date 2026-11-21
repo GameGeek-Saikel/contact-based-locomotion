@@ -17,6 +17,8 @@ Each non-fused layer also has a dedicated `Pure physics showcase` or
 
 `T` cycles the terrain. The animation layer exposes four movement presets:
 Walk->Jog speed blend, direction sweep, turn in place, and forced animation.
+The HUD footer shows the current run's log directory; see
+[Demo](Demo.md#run-logs) for the file contents and self-test options.
 
 ## Reference AnimationLab panel
 

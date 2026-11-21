@@ -185,4 +185,5 @@ Build and gate details are in [BuildGates.md](../Reference/BuildGates.md).
 | `CBLUalAnimationBlendPreset` | `--mode animation --headless --frames 180 --preset 1` |
 | `CBLUalAnimationDirectionSweep` | `--mode animation --headless --frames 180 --terrain course --preset 2` |
 | `CBLUalRetargetAlign` | `--mode animation --headless --frames 120 --align-limit 0.05`: skin/FK alignment gate |
+| `CBLDemoLogSelfTest` | `--mode physics --headless --frames 60 --log-selftest`: validates `demo.log`, `input.log`, and `ticks.csv` |
 | `CBLPcmfAnimationHeadlessSmoke` | `--mode animation --headless --frames 90 --terrain course`: PCMF-only showcase |

@@ -134,6 +134,27 @@ alignment gate. `Test/Demo/PcmlTest.cpp` covers reference and kernel body modes,
 forced primitive selection, terrain switching, plan lifecycle, debt/holes,
 anchors, and determinism.
 
+## Run logs
+
+Every showcase run writes a timestamped session next to the build tree
+(`<exe>/../../logs`, which is `Build/out/logs` for the dev preset). Override the
+root with `--log-dir PATH` or `CBL_DEMO_LOG_DIR`. Each session directory contains:
+
+| File | Content |
+|---|---|
+| `demo.log` | Session header, mode/config, info/warning/error lines, per-tick animation/physics data, final summary |
+| `input.log` | Raw SDL key/mouse/window events and a per-tick input snapshot |
+| `ticks.csv` | One structured row per tick (body, force, contacts, slip, phase, quality, health) |
+
+Levels are `debug`, `info`, `warn`, and `error`; `--log-level` filters messages,
+`--no-log` disables the session. Warnings cover PCMF quality flags, UAL/PCMF
+alignment above 0.10 m, foot slip above 0.30 m, and body height outside
+0.20–2.50 m. Errors cover initialization, tick, capture, and alignment-limit
+failures. The end of the run prints `DEMO_LOG directory=... result=PASS|WARN|FAIL`.
+`--log-selftest` reopens the three files, checks the session and summary markers,
+the CSV rows, the input records, and the error count, then prints
+`DEMO_LOG_SELFTEST PASS|FAIL`; CI registers it as `CBLDemoLogSelfTest`.
+
 ## Controls
 
 | Input | Action |
