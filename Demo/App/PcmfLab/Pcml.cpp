@@ -315,7 +315,7 @@ namespace Cbl::Demo::PcmfLab
         // Kernel body mode. The reference-body path leaves these at zero.
         Showcase::TerrainWorld Terrain{};
 
-        Showcase::ProceduralTrail Procedural{};
+        Showcase::InfiniteTrail Infinite{};
 
         Host::Backend::DemoHostCharacter Character{};
 
@@ -934,15 +934,16 @@ namespace Cbl::Demo::PcmfLab
         if (config.UseKernelBody != 0U)
         {
             const std::uint8_t terrainIndex{
-                static_cast<std::uint8_t>(std::min<std::uint8_t>(config.Terrain, static_cast<std::uint8_t>(4U)))};
-            if (terrainIndex == static_cast<std::uint8_t>(Showcase::TerrainPreset::Procedural))
+                static_cast<std::uint8_t>(std::min<std::uint8_t>(config.Terrain, static_cast<std::uint8_t>(3U)))};
+            if (terrainIndex == static_cast<std::uint8_t>(Showcase::TerrainPreset::Course))
             {
-                Showcase::BuildProceduralTrail(Data->BodyPosition.Y, Data->Procedural);
-                Data->Terrain = Data->Procedural.World;
+                Showcase::BuildTerrainWorld(Showcase::TerrainPreset::Course, Data->Terrain);
             }
             else
             {
-                Showcase::BuildTerrainWorld(static_cast<Showcase::TerrainPreset>(terrainIndex), Data->Terrain);
+                Showcase::BuildInfiniteTrail(
+                    static_cast<Showcase::TerrainPreset>(terrainIndex), Data->BodyPosition.Y, Data->Infinite);
+                Data->Terrain = Data->Infinite.World;
             }
             ConfigureKernelProbes(*Data);
             ResetKernelBody(*Data);
@@ -978,10 +979,12 @@ namespace Cbl::Demo::PcmfLab
         Data->Tick = 0U;
         Data->StateEpoch += 1U;
         ResetBody(*Data);
-        if ((Data->Config.Terrain == 4U) && (Data->Config.UseKernelBody != 0U))
+        if ((Data->Config.Terrain != static_cast<std::uint8_t>(Showcase::TerrainPreset::Course)) &&
+            (Data->Config.UseKernelBody != 0U))
         {
-            Showcase::BuildProceduralTrail(Data->BodyPosition.Y, Data->Procedural);
-            Data->Terrain = Data->Procedural.World;
+            Showcase::BuildInfiniteTrail(
+                static_cast<Showcase::TerrainPreset>(Data->Config.Terrain), Data->BodyPosition.Y, Data->Infinite);
+            Data->Terrain = Data->Infinite.World;
         }
         Pcmf::EvaluateFk(Data->Skeleton, Data->ContactPose, Data->BodyPosition, Data->BodyYaw, Data->WorldPose);
         ResetKernelBody(*Data);
@@ -1013,23 +1016,11 @@ namespace Cbl::Demo::PcmfLab
             }
             if (InConfig.Terrain == 2U)
             {
-                // Endless slope: a smooth 2.9 degree incline from y = 2 (the kernel world
-                // approximates it with 5 cm AABB steps for contact support).
-                return std::clamp(0.05F * (InY - 2.0F), 0.0F, 1.20F);
-            }
-            if (InConfig.Terrain == 4U)
-            {
-                return Scene::ProceduralHeight(InY);
+                return Scene::InfiniteHeight(Scene::InfiniteProfile::Slope, InY);
             }
             if (InConfig.Terrain == 3U)
             {
-                // Stairs: 20 steps along +Y, 0.18 m rise and 0.35 m tread, first riser at y = 1.
-                if (InY < 1.0F)
-                {
-                    return 0.0F;
-                }
-                const float step{std::floor((InY - 1.0F) / 0.35F) + 1.0F};
-                return 0.18F * std::min(step, 20.0F);
+                return Scene::InfiniteHeight(Scene::InfiniteProfile::Stairs, InY);
             }
             // Course: stair run x in [2, 6.2], y in [-1.5, 1.5].
             if ((InX >= 2.0F) && (InX <= 6.2F) && (InY >= -1.5F) && (InY <= 1.5F))
@@ -1910,6 +1901,12 @@ namespace Cbl::Demo::PcmfLab
         return (Data != nullptr) ? Data->ForceTuning : empty;
     }
 
+    const PcmlInput& PcmlLoop::GetInput() const noexcept
+    {
+        static const PcmlInput empty{};
+        return (Data != nullptr) ? Data->Input : empty;
+    }
+
     void PcmlLoop::SetAutoDrivePreset(std::uint8_t InPreset) noexcept
     {
         if (Data != nullptr)
@@ -1925,21 +1922,22 @@ namespace Cbl::Demo::PcmfLab
 
     void PcmlLoop::SetTerrain(std::uint8_t InTerrain) noexcept
     {
-        if ((Data == nullptr) || (InTerrain > 4U))
+        if ((Data == nullptr) || (InTerrain > 3U))
         {
             return;
         }
         Data->Config.Terrain = InTerrain;
         if (Data->Config.UseKernelBody != 0U)
         {
-            if (InTerrain == static_cast<std::uint8_t>(Showcase::TerrainPreset::Procedural))
+            if (InTerrain == static_cast<std::uint8_t>(Showcase::TerrainPreset::Course))
             {
-                Showcase::BuildProceduralTrail(Data->BodyPosition.Y, Data->Procedural);
-                Data->Terrain = Data->Procedural.World;
+                Showcase::BuildTerrainWorld(Showcase::TerrainPreset::Course, Data->Terrain);
             }
             else
             {
-                Showcase::BuildTerrainWorld(static_cast<Showcase::TerrainPreset>(InTerrain), Data->Terrain);
+                Showcase::BuildInfiniteTrail(
+                    static_cast<Showcase::TerrainPreset>(InTerrain), Data->BodyPosition.Y, Data->Infinite);
+                Data->Terrain = Data->Infinite.World;
             }
             ConfigureKernelProbes(*Data);
             ResetKernelBody(*Data);
@@ -1947,20 +1945,20 @@ namespace Cbl::Demo::PcmfLab
         Reset();
     }
 
-    void PcmlLoop::SetProceduralWindow(float InBodyY) noexcept
+    void PcmlLoop::SetInfiniteWindow(float InBodyY) noexcept
     {
-        if ((Data == nullptr) || (Data->Config.Terrain != 4U) || (Data->Config.UseKernelBody == 0U))
+        if ((Data == nullptr) || (Data->Config.Terrain == 1U) || (Data->Config.UseKernelBody == 0U))
         {
             return;
         }
-        if (Showcase::AdvanceProceduralTrail(InBodyY, Data->Procedural))
+        if (Showcase::AdvanceInfiniteTrail(InBodyY, Data->Infinite))
         {
-            Data->Terrain = Data->Procedural.World;
+            Data->Terrain = Data->Infinite.World;
         }
     }
 
-    std::int64_t PcmlLoop::GetProceduralStart() const noexcept
+    std::int64_t PcmlLoop::GetInfiniteStart() const noexcept
     {
-        return (Data != nullptr) ? Data->Procedural.StartStep : 0;
+        return (Data != nullptr) ? Data->Infinite.StartStep : 0;
     }
 }  // namespace Cbl::Demo::PcmfLab

@@ -6,10 +6,10 @@
  * @file Main.cpp
  * @brief Single entry point: selects the fused, physics, or animation showcase layer.
  *
- * The launcher exposes only \c fused, \c physics, and \c animation. The borrowed
- * reference labs and the PCMF-only animation subset remain internal test entry
+ * The launcher exposes only \c fused, \c physics, and \c animation (the PCMF
+ * motion-field layer). The borrowed reference labs remain internal test entry
  * points (\c internal-reference, \c internal-reference-animation,
- * \c internal-capsule, \c pcmf).
+ * \c internal-capsule).
  *
  * 拆分产品曾经带来三个可执行文件、三套参数解析与三份 CMake 配方，代价是每个产品都
  * 要单独构建、单独记录启动路径。模式开关把"跑什么"从构建期移到运行期：一个二进制、
@@ -19,13 +19,10 @@
  * 主循环，因此各模式的参数解析保持不变。
  */
 
-#include <Demo/Kit/Log/DemoLog.h>
-
 #include <Modes.h>
 
 #include <cstdio>
 #include <cstring>
-#include <string>
 
 namespace
 {
@@ -33,7 +30,7 @@ namespace
     {
         /** Demo body: kernel + PCMF. */
         Fused,
-        /** Pure animation: the complete Motion Matching / Pose Matching / strafe layer. */
+        /** Pure animation: the PCMF motion-field layer with pose matching and strafe. */
         Animation,
         /** Pure physics: one PCMF primitive driven by the kernel. */
         Physics,
@@ -105,18 +102,6 @@ namespace
         return true;
     }
 
-    /** @return The launcher command line with the public animation mode restored. */
-    [[nodiscard]] std::string AnimationArguments(int argc, char** argv)
-    {
-        std::string arguments{"--mode animation"};
-        for (int index{1}; index < argc; ++index)
-        {
-            arguments += ' ';
-            arguments += (argv[index] != nullptr) ? argv[index] : "";
-        }
-        return arguments;
-    }
-
     /**
      * @brief 从 argv 中摘掉一个无值开关；返回它是否出现过。
      *
@@ -157,39 +142,9 @@ int main(int argc, char** argv)
     switch (mode)
     {
         case RunMode::Animation:
-        {
-            // Layer 3 is the complete Motion Matching / Pose Matching / strafe animation
-            // layer; the PCMF-only variant remains available as the internal pcmf alias.
-            // The lab keeps its own recorder/HUD; this session covers startup/exit so every
-            // public demo run still lands in the automatic log tree.
-            namespace Log = Cbl::Demo::Log;
-            Log::Session session{};
-            Log::SessionOptions options{};
-            options.Mode = "animation-mm";
-            options.Layer = "CBL Pure Animation Showcase";
-            options.Arguments = AnimationArguments(argc, argv);
-            options.ExecutablePath = (argc > 0 && argv[0] != nullptr) ? argv[0] : "";
-            options.Enabled = true;
-            options.CaptureInput = false;
-            const bool logging{session.Begin(options)};
-            if (logging)
-            {
-                session.Info("session", "start mode=animation-mm");
-            }
-            const int result{Cbl::Demo::RunAnimationLab(argc, argv, true)};
-            Log::Summary summary{};
-            summary.Result = (result == 0) ? "PASS" : "FAIL";
-            summary.Note = (result == 0) ? "animation lab completed" : "animation lab failed";
-            if (logging)
-            {
-                session.Finalize(summary);
-                std::printf("DEMO_LOG directory=%s result=%s frames=0 ticks=0\n",
-                            session.GetDirectory().c_str(),
-                            summary.Result);
-            }
-            return result;
-        }
         case RunMode::PcmfAnimation:
+            // Layer 3 is the PCMF motion-field animation layer: manual 8-way
+            // movement/strafe, pose matching, field blending and transitions.
             return Cbl::Demo::RunPcmfLab(argc, argv, Cbl::Demo::ShowcaseLayer::Animation);
         case RunMode::Physics:
             return Cbl::Demo::RunPcmfLab(argc, argv, Cbl::Demo::ShowcaseLayer::Physics);

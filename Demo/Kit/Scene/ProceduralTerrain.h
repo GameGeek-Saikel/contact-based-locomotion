@@ -4,7 +4,7 @@
 
 /**
  * @file ProceduralTerrain.h
- * @brief Deterministic height function shared by the kernel world and the render scene.
+ * @brief Infinite flat, slope, and stair profiles shared by the kernel world and render scene.
  */
 
 #pragma once
@@ -14,23 +14,60 @@
 
 namespace Cbl::Demo::Scene
 {
-    /** Steps kept in the sliding procedural window. */
-    inline constexpr std::uint32_t ProceduralStepCount{24U};
-
-    /** Step tread and half-width, in meters. */
-    inline constexpr float ProceduralTread{1.0F};
-
-    inline constexpr float ProceduralHalfWidth{4.0F};
-
-    /**
-     * @return The procedural world height at \p InY.
-     *
-     * A gentle upward trend plus two low-frequency undulations keeps every 1 m step
-     * walkable while the trail changes shape as the body advances.
-     */
-    [[nodiscard]] inline float ProceduralHeight(float InY) noexcept
+    /** Infinite terrain profiles used by the sliding showcase window. */
+    enum class InfiniteProfile : std::uint8_t
     {
-        const double y{static_cast<double>(InY)};
-        return static_cast<float>((0.05 * y) + (0.22 * std::sin(0.10 * y)) + (0.08 * std::sin(0.27 * y)));
+        Flat = 0U,
+
+        Slope = 1U,
+
+        Stairs = 2U,
+    };
+
+    /** Steps kept in the sliding window; the window is recycled as the body advances. */
+    inline constexpr std::uint32_t InfiniteStepCount{24U};
+
+    /** Half-width of the walkable trail, in meters. */
+    inline constexpr float InfiniteHalfWidth{4.0F};
+
+    /** Tread, slope, and riser of one profile. */
+    struct InfiniteProfileConfig
+    {
+        float Tread{1.0F};
+
+        float Slope{0.0F};
+
+        float Rise{0.0F};
+    };
+
+    /** @return Tread/slope/riser for \p InProfile. */
+    [[nodiscard]] inline InfiniteProfileConfig GetInfiniteProfile(InfiniteProfile InProfile) noexcept
+    {
+        switch (InProfile)
+        {
+            case InfiniteProfile::Slope:
+                return InfiniteProfileConfig{1.0F, 0.0524078F, 0.0F};  // 3 degrees
+            case InfiniteProfile::Stairs:
+                return InfiniteProfileConfig{0.35F, 0.0F, 0.18F};
+            case InfiniteProfile::Flat:
+            default:
+                return InfiniteProfileConfig{};
+        }
+    }
+
+    /** @return The profile height at \p InY (step tops for slope/stairs). */
+    [[nodiscard]] inline float InfiniteHeight(InfiniteProfile InProfile, float InY) noexcept
+    {
+        const InfiniteProfileConfig config{GetInfiniteProfile(InProfile)};
+        switch (InProfile)
+        {
+            case InfiniteProfile::Slope:
+                return config.Slope * InY;
+            case InfiniteProfile::Stairs:
+                return config.Rise * std::floor(InY / config.Tread);
+            case InfiniteProfile::Flat:
+            default:
+                return 0.0F;
+        }
     }
 }  // namespace Cbl::Demo::Scene

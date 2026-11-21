@@ -14,8 +14,8 @@ rem character. Only these layers are exposed; the borrowed reference labs remain
 rem internal test entry points.
 rem   Build\run-demo.bat                          menu (Demo body by default)
 rem   Build\run-demo.bat -Mode fused              Demo body: kernel + PCMF + UAL
-rem   Build\run-demo.bat -Mode physics            pure physics: kernel + infinite procedural scene
-rem   Build\run-demo.bat -Mode animation          pure animation: complete Motion Matching layer
+rem   Build\run-demo.bat -Mode physics            pure physics: kernel + infinite flat/slope/stairs
+rem   Build\run-demo.bat -Mode animation          pure animation: PCMF motion-field layer (pose matching/strafe)
 rem   Build\run-demo.bat -Check                   smoke + retarget + log self-test + screenshot
 rem
 rem Layer options: -Terrain flat|course|endless-slope|stairs, -Primitive N.
@@ -127,9 +127,9 @@ if /i "!MODE!"=="menu" if "!CHECK!"=="0" (
     echo.
     echo   CBL Demo launcher
     echo   ------------------
-    echo    [1] Demo body            Kernel + PCMF + retargeted UAL; full HUD and five terrains
-    echo    [2] Pure physics         Kernel + one selected animation; infinite procedural scene
-    echo    [3] Pure animation       Complete Motion Matching / Pose Matching / strafe layer
+    echo    [1] Demo body            Kernel + PCMF + retargeted UAL; full HUD and four terrains
+    echo    [2] Pure physics         Kernel + one selected animation; infinite flat/slope/stairs
+    echo    [3] Pure animation       PCMF motion field: manual 8-way/strafe, pose matching, transitions
     echo    [q] Quit
     echo.
     set "CHOICE="
@@ -211,8 +211,9 @@ set "CHECK_OUT=%TEMP%\cbl-demo-check-%RANDOM%-%RANDOM%.txt"
 call :CheckCase "Demo body (course)" "--mode fused --headless --frames !FRAMES! --terrain course" "pcml-headless" ""
 call :CheckCase "Pure physics (stairs)" "--mode physics --headless --frames !FRAMES! --terrain stairs" "pcml-headless" ""
 call :CheckCase "Pure physics backward" "--mode physics --headless --frames !FRAMES! --terrain flat --primitive 2" "pcml-headless" ""
-call :CheckCase "Pure animation MM" "--mode animation --headless --frames 60" "HEADLESS_OK" ""
-call :CheckCase "Procedural trail" "--mode physics --headless --frames 120 --terrain procedural" "pcml-headless" ""
+call :CheckCase "Pure animation field" "--mode animation --headless --frames 180 --terrain flat" "pcml-headless" ""
+call :CheckCase "Infinite stairs" "--mode physics --headless --frames 120 --terrain stairs" "pcml-headless" ""
+call :CheckCase "Infinite slope" "--mode physics --headless --frames 120 --terrain slope" "pcml-headless" ""
 call :CheckCase "UAL retarget gate" "--mode pcmf --headless --frames !FRAMES! --align-limit 0.05" "ual-align-final" ""
 call :CheckCase "Run log self-test" "--mode physics --headless --frames 60 --terrain flat --log-dir Build\out\logs-check --log-selftest" "DEMO_LOG_SELFTEST PASS" ""
 call :CheckCase "Force tuning" "--mode physics --headless --frames 30 --terrain flat --force-config Demo\Assets\Config\MotionForceConfig.toml" "force-config: " ""

@@ -82,6 +82,16 @@ namespace
 
     bool gForceConfigLoaded{false};
 
+    bool gAutoDriveEnabled{false};
+
+    Pcml::PcmlInput gLastInput{};
+
+    char gTransition[96]{};
+
+    std::uint32_t gPreviousTopPrimitive{0xFFFFFFFFU};
+
+    char gPreviousTopName[40]{};
+
     std::uint32_t gActiveForceMatches{0U};
 
     bool gSlipBudgetWarned{false};
@@ -135,11 +145,9 @@ namespace
             case 1U:
                 return "course";
             case 2U:
-                return "endless-slope";
+                return "slope";
             case 3U:
                 return "stairs";
-            case 4U:
-                return "procedural";
             case 0U:
             default:
                 return "flat";
@@ -154,15 +162,14 @@ namespace
                 OutScene.BuildCourse();
                 break;
             case 2U:
-                OutScene.BuildEndlessSlope();
+                OutScene.BuildInfinite(Scene::InfiniteProfile::Slope, InCenterY);
                 break;
             case 3U:
-                OutScene.BuildStairRun();
-                break;
-            case 4U:
-                OutScene.BuildProcedural(InCenterY);
+                OutScene.BuildInfinite(Scene::InfiniteProfile::Stairs, InCenterY);
                 break;
             case 0U:
+                OutScene.BuildInfinite(Scene::InfiniteProfile::Flat, InCenterY);
+                break;
             default:
                 OutScene.BuildFlat();
                 break;
@@ -506,6 +513,8 @@ namespace
         Log::Level MinimumLogLevel{Log::Level::Debug};
         float CameraYaw{1.65F};
         std::uint8_t AutoDrivePreset{1U};
+
+        bool AutoDrivePresetSpecified{false};
         int32_t ForcedPrimitive{-1};
         bool PrimitiveSpecified{false};
         std::uint8_t Terrain{0U};
@@ -517,37 +526,36 @@ namespace
 
     void PrintUsage() noexcept
     {
-        std::printf(
-            "usage: CBLDemo --mode fused|physics|animation [--headless] [--frames N]\n"
-            "                       [--fixed-dt SECONDS] [--trace]\n"
-            "                       [--auto-drive] [--kernel] [--primitive N]\n"
-            "                       [--terrain flat|course|endless-slope|stairs|procedural] [--trace-align]\n"
-            "                       [--screenshot PATH] [--hidden] [--help]\n"
-            "  --headless        run without a window and print a summary\n"
-            "  --frames N        stop after N frames/ticks (headless default: %d)\n"
-            "  --fixed-dt S      fixed tick duration in seconds (default: 1/60)\n"
-            "  --trace           print one line per tick\n"
-            "  --auto-drive      deterministic drive (physics/animation layers force it)\n"
-            "  --kernel          use the kernel host backend for body/contact displacement\n"
-            "  --ual             use the UAL-sampled PCMF field (headless/visual)\n"
-            "  --primitive N      force one PCMF animation primitive (-1 blends; default -1)\n"
-            "  --terrain NAME     flat | course | endless-slope | stairs | procedural (physics default procedural)\n"
-            "  --trace-align     print the UAL/PCMF joint alignment error (UAL layers)\n"
-            "  --align-limit M   fail the run when the worst alignment error exceeds M metres\n"
-            "  --preset N        blended-field movement preset (0-3) for the animation layer\n"
-            "  --camera-yaw RAD  initial orbit yaw (default: 1.65, behind the character)\n"
-            "  --log-dir PATH    log root (default: <exe>/../../logs)\n"
-            "  --no-log          disable the automatic session log\n"
-            "  --log-level L     debug | info | warn | error (default: debug)\n"
-            "  --log-selftest    validate demo.log/input.log/ticks.csv before exit\n"
-            "  --force-config P  per-clip force tuning (default: Demo/Assets/Config/MotionForceConfig.toml)\n"
-            "  --no-force-config disable the per-clip force tuning\n"
-            "  --screenshot P    write a PNG before exit; requires a visual run\n"
-            "  --hidden          create a hidden window for capture\n"
-            "  --help            print this help\n"
-            "input: W/S forward, A/D strafe, Left/Right turn, Shift run, F1 HUD, R reset,\n"
-            "       Ctrl+Q quit; drag to orbit, wheel to zoom\n",
-            DefaultHeadlessFrames);
+        std::printf("usage: CBLDemo --mode fused|physics|animation [--headless] [--frames N]\n"
+                    "                       [--fixed-dt SECONDS] [--trace]\n"
+                    "                       [--auto-drive] [--kernel] [--primitive N]\n"
+                    "                       [--terrain flat|course|slope|stairs] [--trace-align]\n"
+                    "                       [--screenshot PATH] [--hidden] [--help]\n"
+                    "  --headless        run without a window and print a summary\n"
+                    "  --frames N        stop after N frames/ticks (headless default: %d)\n"
+                    "  --fixed-dt S      fixed tick duration in seconds (default: 1/60)\n"
+                    "  --trace           print one line per tick\n"
+                    "  --auto-drive      deterministic drive (physics/animation layers force it)\n"
+                    "  --kernel          use the kernel host backend for body/contact displacement\n"
+                    "  --ual             use the UAL-sampled PCMF field (headless/visual)\n"
+                    "  --primitive N      force one PCMF animation primitive (-1 blends; default -1)\n"
+                    "  --terrain NAME     flat | course | slope | stairs (physics default slope)\n"
+                    "  --trace-align     print the UAL/PCMF joint alignment error (UAL layers)\n"
+                    "  --align-limit M   fail the run when the worst alignment error exceeds M metres\n"
+                    "  --preset N        blended-field movement preset (0-3) for the animation layer\n"
+                    "  --camera-yaw RAD  initial orbit yaw (default: 1.65, behind the character)\n"
+                    "  --log-dir PATH    log root (default: <exe>/../../logs)\n"
+                    "  --no-log          disable the automatic session log\n"
+                    "  --log-level L     debug | info | warn | error (default: debug)\n"
+                    "  --log-selftest    validate demo.log/input.log/ticks.csv before exit\n"
+                    "  --force-config P  per-clip force tuning (default: Demo/Assets/Config/MotionForceConfig.toml)\n"
+                    "  --no-force-config disable the per-clip force tuning\n"
+                    "  --screenshot P    write a PNG before exit; requires a visual run\n"
+                    "  --hidden          create a hidden window for capture\n"
+                    "  --help            print this help\n"
+                    "input: W/S forward, A/D strafe, Left/Right turn, Shift run, F1 HUD, R reset,\n"
+                    "       Ctrl+Q quit; drag to orbit, wheel to zoom\n",
+                    DefaultHeadlessFrames);
     }
 
     [[nodiscard]] bool ParseOptions(int argc, char** argv, VisualOptions& OutOptions) noexcept
@@ -682,6 +690,7 @@ namespace
                     return false;
                 }
                 OutOptions.AutoDrivePreset = static_cast<std::uint8_t>(parsed);
+                OutOptions.AutoDrivePresetSpecified = true;
                 continue;
             }
             if ((std::strcmp(argument, "--primitive") == 0) && ((index + 1) < argc))
@@ -710,7 +719,7 @@ namespace
                     OutOptions.Terrain = 1U;
                     OutOptions.TerrainSpecified = true;
                 }
-                else if (std::strcmp(value, "endless-slope") == 0)
+                else if ((std::strcmp(value, "slope") == 0) || (std::strcmp(value, "endless-slope") == 0))
                 {
                     OutOptions.Terrain = 2U;
                     OutOptions.TerrainSpecified = true;
@@ -720,14 +729,9 @@ namespace
                     OutOptions.Terrain = 3U;
                     OutOptions.TerrainSpecified = true;
                 }
-                else if (std::strcmp(value, "procedural") == 0)
-                {
-                    OutOptions.Terrain = 4U;
-                    OutOptions.TerrainSpecified = true;
-                }
                 else
                 {
-                    std::fprintf(stderr, "--terrain must be flat, course, endless-slope, stairs, or procedural\n");
+                    std::fprintf(stderr, "--terrain must be flat, course, slope, or stairs\n");
                     return false;
                 }
                 continue;
@@ -820,6 +824,111 @@ namespace
         input.MoveForward = 1.0F;
         input.Run = (InFrame >= (InFrames / 2U)) ? static_cast<std::uint8_t>(1U) : 0U;
         return input;
+    }
+
+    /** @return A scripted forward/strafe/back/strafe sequence for the motion-field layer. */
+    [[nodiscard]] Pcml::PcmlInput AnimationHeadlessInput(std::uint32_t InFrame, std::uint32_t InFrames) noexcept
+    {
+        Pcml::PcmlInput input{};
+        const float phase{(InFrames > 0U) ? (static_cast<float>(InFrame) / static_cast<float>(InFrames)) : 0.0F};
+        if (phase < 0.25F)
+        {
+            input.MoveForward = 1.0F;
+            input.TargetSpeed = 1.0F;
+        }
+        else if (phase < 0.5F)
+        {
+            input.MoveRight = 1.0F;
+            input.TargetSpeed = 0.8F;
+        }
+        else if (phase < 0.75F)
+        {
+            input.MoveForward = -1.0F;
+            input.TargetSpeed = 0.8F;
+        }
+        else
+        {
+            input.MoveRight = -1.0F;
+            input.TargetSpeed = 0.8F;
+        }
+        input.Run = (phase >= 0.5F) ? 1U : 0U;
+        return input;
+    }
+
+    [[nodiscard]] const char* RegimeName(std::uint32_t InRegime) noexcept
+    {
+        switch (static_cast<Coupling::ContactRegime>(InRegime))
+        {
+            case Coupling::ContactRegime::Walk:
+                return "walk";
+            case Coupling::ContactRegime::Jog:
+                return "jog";
+            case Coupling::ContactRegime::Run:
+                return "run";
+            case Coupling::ContactRegime::Stop:
+                return "stop";
+            case Coupling::ContactRegime::Turn:
+                return "turn";
+            case Coupling::ContactRegime::Flight:
+                return "flight";
+            case Coupling::ContactRegime::Land:
+                return "land";
+            default:
+                return "unknown";
+        }
+    }
+
+    [[nodiscard]] const char* DirectionName(std::uint32_t InDirection) noexcept
+    {
+        switch (static_cast<Coupling::GaitDirection>(InDirection))
+        {
+            case Coupling::GaitDirection::Forward:
+                return "forward";
+            case Coupling::GaitDirection::Back:
+                return "back";
+            case Coupling::GaitDirection::StrafeLeft:
+                return "strafe-left";
+            case Coupling::GaitDirection::StrafeRight:
+                return "strafe-right";
+            case Coupling::GaitDirection::AimLeft:
+                return "aim-left";
+            case Coupling::GaitDirection::AimRight:
+                return "aim-right";
+            default:
+                return "unknown";
+        }
+    }
+
+    /** @brief Update the dominant-pose transition label and the HUD/panel globals. */
+    void UpdateMotionFieldState(const Pcml::PcmlLoop& InLoop) noexcept
+    {
+        const Pcmf::PcmfObservability& observation{InLoop.GetObservability()};
+        if (observation.WeightCount == 0U)
+        {
+            return;
+        }
+        const std::uint32_t top{observation.Weights[0].PrimitiveId};
+        char name[40]{};
+        const Pcmf::FieldPrimitiveInfo info{InLoop.GetBackend().GetPrimitiveInfo(top)};
+        std::snprintf(name, sizeof(name), "%s", (info.Name[0] != '\0') ? info.Name : "primitive");
+        if ((top != gPreviousTopPrimitive) && (gPreviousTopPrimitive != 0xFFFFFFFFU))
+        {
+            std::snprintf(gTransition,
+                          sizeof(gTransition),
+                          "%s -> %s (top weight %.2f)",
+                          gPreviousTopName,
+                          name,
+                          static_cast<double>(observation.Weights[0].Weight) / 32767.0);
+        }
+        gPreviousTopPrimitive = top;
+        std::snprintf(gPreviousTopName, sizeof(gPreviousTopName), "%s", name);
+    }
+
+    void ResetMotionFieldState() noexcept
+    {
+        gPreviousTopPrimitive = 0xFFFFFFFFU;
+        gPreviousTopName[0] = '\0';
+        gTransition[0] = '\0';
     }
 
     [[nodiscard]] const char* ModeName(Cbl::Demo::ShowcaseLayer InLayer) noexcept
@@ -1500,10 +1609,14 @@ namespace
                                                               : static_cast<std::uint32_t>(DefaultHeadlessFrames)};
         for (std::uint32_t frame{0U}; frame < frames; ++frame)
         {
-            const Pcml::PcmlInput input{HeadlessInput(frame, frames)};
+            const Pcml::PcmlInput input{(gActiveLayer == Cbl::Demo::ShowcaseLayer::Animation)
+                                            ? AnimationHeadlessInput(frame, frames)
+                                            : HeadlessInput(frame, frames)};
+            gLastInput = input;
             loop.SetInput(input);
             loop.Tick();
-            loop.SetProceduralWindow(loop.GetBodyPosition().Y);
+            loop.SetInfiniteWindow(loop.GetBodyPosition().Y);
+            UpdateMotionFieldState(loop);
             if (!loop.IsHealthy())
             {
                 InLogger.Error("tick", "tick %u failed: %s", frame, loop.GetLastError());
@@ -1656,10 +1769,23 @@ namespace
         const bool physics{gActiveLayer == Cbl::Demo::ShowcaseLayer::Physics};
         ImGui::Begin(physics ? "Pure physics showcase" : "Pure animation showcase");
 
-        int terrain{static_cast<int>(InOutTerrain)};
-        if (ImGui::Combo("terrain", &terrain, "flat\0course\0endless slope\0stairs\0procedural\0"))
+        if (gActiveLayer == Cbl::Demo::ShowcaseLayer::Fused)
         {
-            gTerrainRequest = static_cast<std::uint8_t>(terrain);
+            int terrain{static_cast<int>(InOutTerrain)};
+            if (ImGui::Combo("terrain", &terrain, "flat\0course\0slope\0stairs\0"))
+            {
+                gTerrainRequest = static_cast<std::uint8_t>(terrain);
+            }
+        }
+        else
+        {
+            // Layer 2/3 only expose the three infinite windows; the finite course is a
+            // fused-demo test scene.
+            int terrain{(InOutTerrain == 0U) ? 0 : ((InOutTerrain == 2U) ? 1 : ((InOutTerrain == 3U) ? 2 : -1))};
+            if (ImGui::Combo("terrain", &terrain, "flat\0slope\0stairs\0"))
+            {
+                gTerrainRequest = static_cast<std::uint8_t>((terrain == 0) ? 0U : ((terrain == 1) ? 2U : 3U));
+            }
         }
 
         const std::uint32_t primitiveCount{InLoop.GetBackend().GetPrimitiveCount()};
@@ -1675,7 +1801,7 @@ namespace
         {
             std::snprintf(current, sizeof(current), "blended field");
         }
-        if (ImGui::BeginCombo("animation", current))
+        if ((physics || gAutoDriveEnabled) && ImGui::BeginCombo("animation", current))
         {
             if (ImGui::Selectable("blended field", forced < 0))
             {
@@ -1698,15 +1824,22 @@ namespace
 
         if (!physics)
         {
-            int preset{static_cast<int>(InLoop.GetAutoDrivePreset())};
-            if (ImGui::Combo(
-                    "movement preset",
-                    &preset,
-                    "forced animation / forward run\0walk -> jog speed blend\0direction sweep\0turn in place\0"))
+            if (gAutoDriveEnabled)
             {
-                InLoop.SetAutoDrivePreset(static_cast<std::uint8_t>(preset));
+                int preset{static_cast<int>(InLoop.GetAutoDrivePreset())};
+                if (ImGui::Combo(
+                        "movement preset",
+                        &preset,
+                        "forced animation / forward run\0walk -> jog speed blend\0direction sweep\0turn in place\0"))
+                {
+                    InLoop.SetAutoDrivePreset(static_cast<std::uint8_t>(preset));
+                }
+                ImGui::TextDisabled("presets drive the blended PCMF field");
             }
-            ImGui::TextDisabled("presets drive the blended PCMF field; select an animation to force one");
+            else
+            {
+                ImGui::TextDisabled("manual: W/S forward, A/D strafe, Left/Right turn");
+            }
         }
 
         ImGui::Separator();
@@ -1740,7 +1873,7 @@ namespace
         }
         ImGui::Text("primitive %d / %u   terrain %s", forced, primitiveCount, TerrainNameFromIndex(InOutTerrain));
 
-        if (gForceConfigPath != nullptr)
+        if ((gForceConfigPath != nullptr) && (gActiveLayer != Cbl::Demo::ShowcaseLayer::Animation))
         {
             ImGui::Separator();
             const std::string path{gForceConfigPath};
@@ -1772,17 +1905,39 @@ namespace
 
         const Pcmf::PcmfObservability& observation{InLoop.GetObservability()};
         const std::uint32_t weightCount{std::min(observation.WeightCount, Pcmf::MaxDisplayedWeights)};
-        if ((!physics) && (weightCount > 0U))
+        if (!physics)
         {
             ImGui::Separator();
-            ImGui::TextUnformatted("active animation blend");
+            ImGui::Text("motion field: %s / %s  (%s)",
+                        RegimeName(observation.ContactRegimeId),
+                        DirectionName(observation.DirectionId),
+                        gAutoDriveEnabled ? "auto-drive" : "manual");
+            ImGui::Text("%s forward %.2f  right %.2f  turn %.2f  speed %.2f",
+                        gAutoDriveEnabled ? "auto input" : "input",
+                        static_cast<double>(gLastInput.MoveForward),
+                        static_cast<double>(gLastInput.MoveRight),
+                        static_cast<double>(gLastInput.Turn),
+                        static_cast<double>(gLastInput.TargetSpeed));
+            ImGui::Text("strafe %s",
+                        (gLastInput.MoveRight > 0.05F)    ? "right"
+                        : (gLastInput.MoveRight < -0.05F) ? "left"
+                                                          : "centered");
+            ImGui::Text("transition: %s", (gTransition[0] != '\0') ? gTransition : "steady");
+        }
+        if (weightCount > 0U)
+        {
+            ImGui::Separator();
+            ImGui::TextUnformatted("pose matching / active field blend");
             for (std::uint32_t index{0U}; index < weightCount; ++index)
             {
                 const Pcmf::FieldWeightView& weight{observation.Weights[index]};
                 const Pcmf::FieldPrimitiveInfo info{InLoop.GetBackend().GetPrimitiveInfo(weight.PrimitiveId)};
                 char label[64]{};
                 PrimitiveLabel(info, label, sizeof(label));
-                ImGui::Text("  %-12s %.3f", label, static_cast<double>(weight.Weight) / 32767.0);
+                ImGui::Text("  %-12s %.3f  dist %.3f",
+                            label,
+                            static_cast<double>(weight.Weight) / 32767.0,
+                            static_cast<double>(weight.Distance));
             }
         }
         ImGui::End();
@@ -1836,7 +1991,7 @@ namespace
                         static_cast<double>(InLoop.GetKernelNormalForce(0)),
                         static_cast<double>(InLoop.GetKernelNormalForce(1)));
         }
-        if (gForceConfigPath != nullptr)
+        if ((gForceConfigPath != nullptr) && (gActiveLayer != Cbl::Demo::ShowcaseLayer::Animation))
         {
             ImGui::Text("force cfg %zu entries%s | active %s",
                         gForceConfigEntries,
@@ -1869,7 +2024,8 @@ namespace
             {
                 std::snprintf(current, sizeof(current), "blended field");
             }
-            if (ImGui::BeginCombo("primitive", current))
+            if (((gActiveLayer != Cbl::Demo::ShowcaseLayer::Animation) || gAutoDriveEnabled) &&
+                ImGui::BeginCombo("primitive", current))
             {
                 if (ImGui::Selectable("blended field", forced < 0))
                 {
@@ -1910,6 +2066,15 @@ namespace
                     static_cast<double>(lowestSupport),
                     query.ContactPointCount);
         ImGui::Text("showcase: %s  |  T terrain  |  R reset  |  F1 HUD", gShowcaseLayer);
+        if (gActiveLayer == Cbl::Demo::ShowcaseLayer::Animation)
+        {
+            ImGui::Text("motion field: %s / %s | input f %.2f r %.2f | %s",
+                        RegimeName(observation.ContactRegimeId),
+                        DirectionName(observation.DirectionId),
+                        static_cast<double>(gLastInput.MoveForward),
+                        static_cast<double>(gLastInput.MoveRight),
+                        (gTransition[0] != '\0') ? gTransition : "steady");
+        }
 
         ImGui::Separator();
         ImGui::Text("plan  applied %u (%s)  proposed %u  committed %u",
@@ -1953,8 +2118,7 @@ namespace
             ImGui::ProgressBar(phase, ImVec2(-1.0F, 0.0F), label);
         }
 
-        ImGui::Separator();
-        ImGui::TextUnformatted("top-k field weights");
+        ImGui::TextUnformatted("pose matching / top-k field weights");
         const std::uint32_t weightCount{std::min(observation.WeightCount, Pcmf::MaxDisplayedWeights)};
         if (weightCount == 0U)
         {
@@ -1963,8 +2127,11 @@ namespace
         for (std::uint32_t index{0U}; index < weightCount; ++index)
         {
             const Pcmf::FieldWeightView& weight{observation.Weights[index]};
-            ImGui::Text("  primitive %u  weight %.3f  distance %.3f",
-                        weight.PrimitiveId,
+            const Pcmf::FieldPrimitiveInfo info{InLoop.GetBackend().GetPrimitiveInfo(weight.PrimitiveId)};
+            char label[64]{};
+            PrimitiveLabel(info, label, sizeof(label));
+            ImGui::Text("  %s  weight %.3f  distance %.3f",
+                        label,
                         static_cast<double>(weight.Weight) / 32767.0,
                         static_cast<double>(weight.Distance));
         }
@@ -2060,6 +2227,7 @@ namespace Cbl::Demo
         }
         gActiveLayer = InLayer;
         gShowcaseLayer = "CBL Fused Demo";
+        gAutoDriveEnabled = false;
         switch (InLayer)
         {
             case ShowcaseLayer::Physics:
@@ -2068,7 +2236,7 @@ namespace Cbl::Demo
                 options.AutoDrive = true;
                 if (!options.TerrainSpecified)
                 {
-                    options.Terrain = 4U;  // endless procedural trail
+                    options.Terrain = 2U;  // infinite slope
                 }
                 if (!options.PrimitiveSpecified)
                 {
@@ -2078,7 +2246,12 @@ namespace Cbl::Demo
             case ShowcaseLayer::Animation:
                 gShowcaseLayer = "CBL Animation Showcase";
                 options.KernelBody = false;
-                options.AutoDrive = true;
+                // The complete motion-field layer starts in manual 8-way/strafe mode;
+                // an explicit preset (or --auto-drive) enables the scripted field.
+                if (options.AutoDrivePresetSpecified)
+                {
+                    options.AutoDrive = true;
+                }
                 break;
             case ShowcaseLayer::Fused:
             default:
@@ -2090,6 +2263,7 @@ namespace Cbl::Demo
                 }
                 break;
         }
+        gAutoDriveEnabled = options.AutoDrive;
         if (options.Help)
         {
             PrintUsage();
@@ -2181,6 +2355,7 @@ namespace Cbl::Demo
         }
         gActiveForceClip[0] = '\0';
         gActiveForceTuning = Pcml::PcmlForceTuning{};
+        ResetMotionFieldState();
         if (options.Headless)
         {
             const int result{RunHeadless(options, *logger, forceEntries, gForceConfigLoaded)};
@@ -2327,7 +2502,7 @@ namespace Cbl::Demo
         LogStats stats{};
         std::uint32_t lastQuality{0U};
         std::uint64_t lastMouseMotionLogMs{0U};
-        float lastProceduralStart{-1.0e9F};
+        float lastInfiniteCenter{-1.0e9F};
         std::int32_t loggedPrimitive{loop.GetForcedPrimitive()};
         std::uint8_t loggedPreset{loop.GetAutoDrivePreset()};
         std::uint8_t loggedTerrain{options.Terrain};
@@ -2419,15 +2594,25 @@ namespace Cbl::Demo
                     else if (event.key.key == SDLK_R)
                     {
                         logger->Info("input", "action=reset");
+                        ResetMotionFieldState();
                         loop.Reset();
                         runtimeFailed = false;
                         failureReported = false;
                     }
                     else if (event.key.key == SDLK_T)
                     {
-                        options.Terrain = static_cast<std::uint8_t>((options.Terrain + 1U) % 5U);
+                        if (gActiveLayer == Cbl::Demo::ShowcaseLayer::Fused)
+                        {
+                            options.Terrain = static_cast<std::uint8_t>((options.Terrain + 1U) % 4U);
+                        }
+                        else
+                        {
+                            options.Terrain = static_cast<std::uint8_t>(
+                                (options.Terrain == 0U) ? 2U : ((options.Terrain == 2U) ? 3U : 0U));
+                        }
                         logger->Info("input", "action=terrain terrain=%s", TerrainNameFromIndex(options.Terrain));
-                        lastProceduralStart = -1.0e9F;
+                        lastInfiniteCenter = -1.0e9F;
+                        ResetMotionFieldState();
                         BuildRenderScene(options.Terrain, scene, loop.GetBodyPosition().Y);
                         (void)sceneRenderer.Initialize(scene);
                         loop.SetTerrain(options.Terrain);
@@ -2461,7 +2646,8 @@ namespace Cbl::Demo
             {
                 options.Terrain = gTerrainRequest;
                 gTerrainRequest = 0xFFU;
-                lastProceduralStart = -1.0e9F;
+                lastInfiniteCenter = -1.0e9F;
+                ResetMotionFieldState();
                 BuildRenderScene(options.Terrain, scene, loop.GetBodyPosition().Y);
                 (void)sceneRenderer.Initialize(scene);
                 loop.SetTerrain(options.Terrain);
@@ -2473,6 +2659,7 @@ namespace Cbl::Demo
             // the selected animation, and the animation layer follows its movement preset.
             // Manual keys remain the fused body's input and are overridden when auto-drive is on.
             const Pcml::PcmlInput input{ReadInput(keys)};
+            gLastInput = input;
             LogInputSnapshot(*logger, static_cast<std::uint64_t>(renderedFrames), input);
             const std::uint32_t maxSteps{deterministicCapture ? 1U : 8U};
             if (deterministicCapture)
@@ -2532,14 +2719,16 @@ namespace Cbl::Demo
                 std::fprintf(stderr, "pcml: tick failed: %s\n", loop.GetLastError());
             }
             (void)UpdateForceTuning(loop, *logger, forceEntries);
-            if (options.Terrain == 4U)
+            gLastInput = loop.GetInput();
+            UpdateMotionFieldState(loop);
+            if (options.Terrain != 1U)
             {
-                loop.SetProceduralWindow(loop.GetBodyPosition().Y);
-                const float start{std::floor(loop.GetBodyPosition().Y)};
-                if (std::fabs(start - lastProceduralStart) >= 2.0F)
+                loop.SetInfiniteWindow(loop.GetBodyPosition().Y);
+                const float center{loop.GetBodyPosition().Y};
+                if (std::fabs(center - lastInfiniteCenter) >= 2.0F)
                 {
-                    lastProceduralStart = start;
-                    BuildRenderScene(4U, scene, loop.GetBodyPosition().Y);
+                    lastInfiniteCenter = center;
+                    BuildRenderScene(options.Terrain, scene, center);
                     (void)sceneRenderer.Initialize(scene);
                 }
             }

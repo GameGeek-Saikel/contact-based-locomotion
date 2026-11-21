@@ -221,32 +221,33 @@ namespace Cbl::Demo::Scene
         Collision.AddTriangle(a, c, b, SurfaceMaterial::Structure);
     }
 
-    void TestScene::BuildProcedural(float InCenterY)
+    void TestScene::BuildInfinite(InfiniteProfile InProfile, float InCenterY)
     {
         SolidGeometry.Reset();
         LineGeometry.Reset();
         Collision = SceneCollision{};
 
-        const std::int64_t start{static_cast<std::int64_t>(std::floor(InCenterY)) - 8};
-        const float base{ProceduralHeight(InCenterY) - 0.5F};
+        const InfiniteProfileConfig config{GetInfiniteProfile(InProfile)};
+        const std::int64_t start{static_cast<std::int64_t>(std::floor(InCenterY / config.Tread)) - 8};
+        const float base{InfiniteHeight(InProfile, InCenterY) - 0.5F};
         Render::AddGroundPatch(SolidGeometry, {0.0F, base, -InCenterY}, 20.0F, 30.0F, {0.18F, 0.20F, 0.23F});
         Render::AddGridLines(LineGeometry, 20.0F, 1.0F, base + 0.01F, {0.22F, 0.25F, 0.30F});
-        for (std::uint32_t index{0U}; index < ProceduralStepCount; ++index)
+        for (std::uint32_t index{0U}; index < InfiniteStepCount; ++index)
         {
             const std::int64_t step{start + static_cast<std::int64_t>(index)};
-            const float y0{static_cast<float>(step) * ProceduralTread};
-            const float y1{y0 + ProceduralTread};
-            const float top{ProceduralHeight(y0)};
+            const float y0{static_cast<float>(step) * config.Tread};
+            const float y1{y0 + config.Tread};
+            const float top{InfiniteHeight(InProfile, y0)};
             const float z0{-y1};
             const float z1{-y0};
             const Math::Vec3 color{(index % 2U) == 0U ? Math::Vec3{0.34F, 0.42F, 0.40F}
                                                       : Math::Vec3{0.30F, 0.37F, 0.36F}};
             Render::AddBox(SolidGeometry,
                            {0.0F, top - 0.1F, (z0 + z1) * 0.5F},
-                           {ProceduralHalfWidth, 0.1F, ProceduralTread * 0.5F},
+                           {InfiniteHalfWidth, 0.1F, config.Tread * 0.5F},
                            color);
             Collision.AddBox(
-                {-ProceduralHalfWidth, top - 0.2F, z0}, {ProceduralHalfWidth, top, z1}, SurfaceMaterial::Structure);
+                {-InfiniteHalfWidth, top - 0.2F, z0}, {InfiniteHalfWidth, top, z1}, SurfaceMaterial::Structure);
         }
     }
 

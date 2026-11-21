@@ -1918,7 +1918,7 @@ namespace Cbl::Demo
         }
 
         Core::WindowConfig windowConfig{};
-        windowConfig.Title = "CBL Pure Animation Showcase";
+        windowConfig.Title = "CBL Animation Lab";
         windowConfig.Width = 1280;
         windowConfig.Height = 720;
         windowConfig.Hidden = options.Hidden;
@@ -2455,10 +2455,8 @@ namespace Cbl::Demo
             char windowTitle[256]{};
             if (!savedRecordingPath.empty() && (SDL_GetTicks() < savedRecordingUntilMs))
             {
-                std::snprintf(windowTitle,
-                              sizeof(windowTitle),
-                              "CBL Pure Animation Showcase | REC SAVED | %s",
-                              savedRecordingName.c_str());
+                std::snprintf(
+                    windowTitle, sizeof(windowTitle), "CBL Animation Lab | REC SAVED | %s", savedRecordingName.c_str());
             }
             else
             {
@@ -2500,22 +2498,21 @@ namespace Cbl::Demo
                     std::snprintf(predictionLabel, sizeof(predictionLabel), "free");
                 }
                 // 标题里带构建时间：截图/录像能直接确认跑的是哪一版可执行文件。
-                std::snprintf(
-                    windowTitle,
-                    sizeof(windowTitle),
-                    "CBL Pure Animation Showcase [%s %s] | %s | keys %s | bv %+.0f cv %+.0f vb %+.0f | cost %.3f | "
-                    "blend %.2f | pred %s%s | REC",
-                    __DATE__,
-                    __TIME__,
-                    CurrentClipName(app),
-                    keyLabel,
-                    static_cast<double>(bodyView),
-                    static_cast<double>(controlView),
-                    static_cast<double>(velocityBody),
-                    static_cast<double>(app.MotionReport.Cost),
-                    static_cast<double>(app.MotionReport.TransitionWeight),
-                    predictionLabel,
-                    app.Movement.Sprint.Active() ? " | RUN" : "");
+                std::snprintf(windowTitle,
+                              sizeof(windowTitle),
+                              "CBL Animation Lab [%s %s] | %s | keys %s | bv %+.0f cv %+.0f vb %+.0f | cost %.3f | "
+                              "blend %.2f | pred %s%s | REC",
+                              __DATE__,
+                              __TIME__,
+                              CurrentClipName(app),
+                              keyLabel,
+                              static_cast<double>(bodyView),
+                              static_cast<double>(controlView),
+                              static_cast<double>(velocityBody),
+                              static_cast<double>(app.MotionReport.Cost),
+                              static_cast<double>(app.MotionReport.TransitionWeight),
+                              predictionLabel,
+                              app.Movement.Sprint.Active() ? " | RUN" : "");
             }
             SDL_SetWindowTitle(window.GetHandle(), windowTitle);
 

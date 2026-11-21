@@ -10,6 +10,7 @@
 #pragma once
 
 #include <Demo/Kit/Render/Mesh.h>
+#include <Demo/Kit/Scene/ProceduralTerrain.h>
 #include <Demo/Kit/Scene/SceneCollision.h>
 
 namespace Cbl::Demo::Scene
@@ -33,8 +34,8 @@ namespace Cbl::Demo::Scene
         /** 纯物理展示：沿 +Z 的 20 级台阶（0.18 m 抬升、0.35 m 进深）。 */
         void BuildStairRun();
 
-        /** 纯物理展示：围绕 \p InCenterY 的滑动程序化台阶窗口。 */
-        void BuildProcedural(float InCenterY);
+        /** 纯物理展示：围绕 \p InCenterY 的无限平坦/斜坡/楼梯窗口。 */
+        void BuildInfinite(InfiniteProfile InProfile, float InCenterY);
 
         /** @return 实心几何（GL_TRIANGLES）。 */
         [[nodiscard]] const Render::MeshData& GetSolidGeometry() const noexcept;

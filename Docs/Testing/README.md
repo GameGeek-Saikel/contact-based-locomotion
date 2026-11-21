@@ -180,11 +180,13 @@ Build and gate details are in [BuildGates.md](../Reference/BuildGates.md).
 | `CBLPcmlTests` | PCML loop: reference and kernel body modes, forced primitive, course terrain, plan/lease timing, bounded correction, determinism |
 | `CBLPcmfFusedHeadlessSmoke` | `--mode fused --headless --frames 90 --terrain course`: kernel + PCMF Demo body |
 | `CBLUalPhysicsHeadlessSmoke` | `--mode physics --headless --frames 90 --terrain stairs`: per-animation kernel showcase |
-| `CBLUalPhysicsEndlessSlope` | `--mode physics --headless --frames 120 --terrain endless-slope --primitive 1` |
+| `CBLUalPhysicsInfiniteSlope` | `--mode physics --headless --frames 120 --terrain slope --primitive 1` |
 | `CBLUalPhysicsWalkBack` | `--mode physics --headless --frames 60 --terrain flat --primitive 2` |
 | `CBLUalAnimationBlendPreset` | `--mode pcmf --headless --frames 180 --preset 1` |
 | `CBLUalAnimationDirectionSweep` | `--mode pcmf --headless --frames 180 --terrain course --preset 2` |
 | `CBLUalRetargetAlign` | `--mode pcmf --headless --frames 120 --align-limit 0.05`: skin/FK alignment gate |
 | `CBLDemoLogSelfTest` | `--mode physics --headless --frames 60 --log-selftest`: validates `demo.log`, `input.log`, and `ticks.csv` |
 | `CBLDemoForceConfig` | `--mode physics --headless --frames 30 --force-config Demo/Assets/Config/MotionForceConfig.toml`: loads the designer force table and reaches the active clip |
+| `CBLDemoAnimationField` | `--mode animation --headless --frames 180 --terrain flat`: PCMF motion-field/pose-matching smoke |
+| `CBLPcmfInfiniteStairs` | `--mode physics --headless --frames 120 --terrain stairs`: infinite stair stream |
 | `CBLPcmfAnimationHeadlessSmoke` | `--mode pcmf --headless --frames 90 --terrain course`: PCMF-only showcase |

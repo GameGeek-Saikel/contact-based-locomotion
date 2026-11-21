@@ -1,14 +1,14 @@
 # PCMF showcase layers
 
-The PCMF loop drives the fused and pure-physics layers. Layer 3 is the complete
-Motion Matching animation layer (no PCMF body); the PCMF-only animation layer is
-kept as the internal `--mode pcmf` test entry point. See [Demo](Demo.md).
+The PCMF loop drives all three showcase layers. The animation layer is the
+complete motion-field showcase: manual 8-way/strafe movement, top-k pose matching,
+and field blending/transitions over the host reference body. See [Demo](Demo.md).
 
 | Mode | Body | Animation | Kernel |
 |---|---|---|---|
 | `fused` | kernel contact/force loop | blended PCMF field + UAL avatar | yes |
 | `physics` | kernel contact/force loop | one forced UAL animation + UAL avatar | yes |
-| `pcmf` (internal) | host reference integrator | blended field/preset or one forced animation + UAL avatar | no |
+| `animation` (`pcmf` alias) | host reference integrator | manual 8-way/strafe field, top-k pose matching, presets | no |
 
 The UAL field is sampled from
 UAL1 plus the UAL2 animation supplement; the adapter that samples it also owns the
@@ -65,7 +65,7 @@ anchors, contact normals, and force arrows.
 | Input | Action |
 |---|---|
 | `W/A/S/D`, `Shift` | Fused body only |
-| `T` or `terrain` combo | flat / course / endless slope / stairs |
+| `T` or `terrain` combo | flat / course / slope / stairs (flat/slope/stairs are infinite) |
 | `animation` combo | Force one animation / blend |
 | `movement preset` combo (animation) | Walk->Jog blend, direction sweep, turn in place, forced animation |
 | `F1` | HUD |

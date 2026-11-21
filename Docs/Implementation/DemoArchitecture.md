@@ -10,11 +10,12 @@ active.
 |---|---|---|---|---|
 | Demo body | `CBLDemo --mode fused` (default) | kernel host character | blended PCMF field | Kernel + Coupling + PCMF + Host |
 | Pure physics | `CBLDemo --mode physics` | kernel host character | one forced UAL animation, auto-played | Kernel + Host + Coupling + PCMF |
-| Pure animation | `CBLDemo --mode animation` | Motion Matching runtime | complete MM database, Pose Matching, strafe, transitions | Animation runtime + Bridge |
+| Pure animation | `CBLDemo --mode animation` | host reference integrator | PCMF field: manual 8-way/strafe, top-k pose matching, blending/transitions | Coupling + PCMF |
 
-The fused and pure-physics layers call the same `Demo/App/PcmfLab` PCML loop.
-Layer 3 is the complete Motion Matching animation layer (no kernel body); the
-PCMF-only animation subset remains the internal `--mode pcmf` test entry point.
+All three layers call the same `Demo/App/PcmfLab` PCML loop. Layer 3 is the
+complete PCMF motion-field layer (no kernel body): manual 8-way/strafe movement,
+top-k pose matching and field blending/transitions. The `pcmf` alias selects the
+same layer.
 
 The borrowed reference labs are not demo modes. They remain internal test entry
 points (`--mode internal-reference`, `--mode internal-reference-animation`,
@@ -226,8 +227,8 @@ terrain, movement-preset selection, and live layer data. `Esc` only collapses it
 | `CBLDemoPredictionTrackProbe` | `--prediction-track-probe --scene flat`: prediction matches actual displacement over 0.2–1.2 s |
 | `CBLDemoLabTuningTests` | Host-only regression for default overrides, reset, per-leg accessors, and connectivity filtering |
 | `CBLAnimationLab*` | Animation subset probes; commands use the internal `CBLDemo --mode internal-reference-animation` alias |
-| `CBLDemoAnimationMM` | `--mode animation --headless --frames 60`: complete Motion Matching layer smoke |
-| `CBLPcmfProceduralTrail` | `--mode physics --headless --frames 120 --terrain procedural`: sliding trail smoke |
+| `CBLDemoAnimationField` | `--mode animation --headless --frames 180 --terrain flat`: PCMF field/pose-matching smoke |
+| `CBLPcmfInfiniteStairs` | `--mode physics --headless --frames 120 --terrain stairs`: infinite stair stream |
 | `CBLPcmfPreviewHeadlessSmoke` | `--mode pcmf --headless --frames 10`: PCMF-only animation smoke |
 | `CBLPcmlTests` | Minimal PCML loop: body ownership, plan/lease timing, anchors, debt, determinism |
 | `CBLPcmfTests` | PCMF field/pattern/phase/planner/solve/report tests |

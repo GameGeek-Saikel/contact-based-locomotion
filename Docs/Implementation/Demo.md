@@ -7,11 +7,11 @@ tree as internal test entry points, not as demo modes.
 | Layer | Command | Body owner | Animation source |
 |---|---|---|---|
 | Demo body (default) | `CBLDemo --mode fused` | Kernel contact/force loop | Blended PCMF field sampled from UAL clips |
-| Pure physics | `CBLDemo --mode physics` | Kernel contact/force loop | One forced UAL animation, auto-played on an endless procedural trail |
-| Pure animation | `CBLDemo --mode animation` | Motion Matching runtime | Complete Motion Matching database, Pose Matching, strafe and transitions |
+| Pure physics | `CBLDemo --mode physics` | Kernel contact/force loop | One forced UAL animation, auto-played on infinite flat/slope/stairs windows |
+| Pure animation | `CBLDemo --mode animation` | Host reference integrator (no kernel) | PCMF field: manual 8-way movement/strafe, top-k pose matching, blending and transitions |
 
-`--mode pcmf` is an internal alias for the PCMF-only animation layer used by its
-focused tests; it is not part of the launcher.
+`--mode pcmf` is an alias for the same animation layer, kept for existing focused
+test commands; the launcher uses `--mode animation`.
 
 ## UAL retarget
 
@@ -47,8 +47,7 @@ support, and contact forces; PCMF owns pose, phase, anchors, and the plan draft.
 The coupling layer is the only plan writer. The rendered avatar is the real UAL
 model; the debug skeleton is the same retargeted pose used by the solver and HUD.
 
-`T` or the `terrain` combo switches `flat`, `course`, `endless slope`, `stairs`,
-and `procedural`. The HUD shows body state, kernel force, displacement, foot load, foot
+`T` or the `terrain` combo switches `flat`, `course`, `slope`, and `stairs`. The HUD shows body state, kernel force, displacement, foot load, foot
 slip, plan/lease, phase, field weights, prediction debt/holes, and quality flags.
 
 ## Layer 2: Pure physics showcase
@@ -59,12 +58,14 @@ Idle stays in place, Walk_Fwd moves forward, Walk_Bwd backward, the L/R clips
 strafe, and the Jog clips run. The PCMF solver still plays the selected animation
 and reports pose/phase; the kernel owns contacts and displacement.
 
-The default terrain is `procedural`: a deterministic rolling trail of 1 m steps
-that streams ahead of the body and recycles the oldest boxes behind it, so the
-character can walk indefinitely without a fixed course edge. The kernel world and
-the rendered scene share the height function in
-`Demo/Kit/Scene/ProceduralTerrain.h`; the visual window follows the body in 2 m
-increments while the kernel window advances every step.
+The default terrain is the infinite **slope**. Flat, slope, and stairs are all
+endless sliding windows: the kernel keeps 24 steps around the body and recycles
+the oldest box behind it, so the character can walk indefinitely without a fixed
+course edge. Flat uses 1 m tiles, the 3 degree slope uses 1 m tiles, and the stairs
+use 0.35 m treads with 0.18 m risers. The kernel world and the rendered scene share
+the profile in `Demo/Kit/Scene/ProceduralTerrain.h`; the visual window follows the
+body in 2 m increments while the kernel window advances every step. The finite
+`course` preset remains for the fused demo.
 
 The `Pure physics showcase` window selects the animation by name, the terrain, and
 shows live data from the kernel: total normal force, per-foot load, displacement
@@ -73,18 +74,21 @@ N` sets the startup animation and `--terrain NAME` the startup terrain.
 
 ## Layer 3: Pure animation showcase
 
-`--mode animation` runs the complete Motion Matching animation layer, not the
-PCMF-only subset. The Motion Matching runtime owns pose selection and transition
-blending; Pose Matching/pose alignment and the strafe movement architecture from
-the reference stack are active. There is no kernel body and no contact force
-authority.
+`--mode animation` is the complete PCMF motion-field layer: the host reference
+integrator drives the body; the PCMF field selects and blends the top-k animation
+primitives from the manual input (speed, forward/lateral velocity, yaw rate, aim)
+and the phase/contact pattern. There is no kernel body and no contact force
+authority. The layer starts in manual 8-way/strafe mode; `--auto-drive` enables
+the scripted Walk→Jog/direction/turn presets.
 
-The layer keeps the AnimationLab tuning/profiling panel: motion database,
-clip/frame selection, pose-matching cost, transition/inertialization controls,
-strafe probes and the full animation detail view. The window title is
-`CBL Pure Animation Showcase`. The PCMF-only blending presets remain available
-to tests through the internal `--mode pcmf` alias and are documented in
-[PcmfPreview](PcmfPreview.md); they are not layer 3.
+The UI is the same fixed-width Pure physics showcase panel: motion-field
+regime/direction, input and strafe direction, top-k **pose matching** candidates
+with weights and distances, active blend, pattern/phase, and the last dominant
+transition. It does not scale with the window and adds no styling beyond the
+default ImGui widgets. The layer also writes the full per-tick session log.
+
+The borrowed Motion Matching AnimationLab remains an internal test entry point
+(`--mode internal-reference-animation`), not a demo layer.
 
 ## Kernel boundary
 
@@ -114,28 +118,26 @@ Build\cbl.bat -Task run
 Build\cbl.bat -Task run -Mode fused --headless --frames 90 --terrain course
 Build\cbl.bat -Task run -Mode physics --headless --frames 90 --terrain stairs
 Build\cbl.bat -Task run -Mode animation --headless --frames 60
-Build\cbl.bat -Task run -Mode animation -DebugUi
+Build\cbl.bat -Task run -Mode animation
 
 rem The launcher adds the layer shortcuts and the smoke suite:
-Build\run-demo.bat -Mode physics -Terrain procedural
+Build\run-demo.bat -Mode physics -Terrain slope
 Build\run-demo.bat -Mode animation
 Build\run-demo.bat -Check
 ```
 
 `ctest` registers one headless smoke entry per layer, per-animation and
-per-terrain physics entries (including the procedural trail), the PCMF-only blend
-presets through the internal `pcmf` alias, a retarget alignment gate, and the
-complete Motion Matching layer smoke. `Test/Demo/PcmlTest.cpp` covers reference and kernel body modes,
+per-terrain physics entries (including the infinite slope and stairs windows),
+the PCMF field preset smoke through the `pcmf` alias, a retarget alignment
+gate, and the PCMF motion-field layer smoke. `Test/Demo/PcmlTest.cpp` covers reference and kernel body modes,
 forced primitive selection, terrain switching, plan lifecycle, debt/holes,
 anchors, and determinism.
 
 ## Run logs
 
-The fused and pure-physics layers write a timestamped session next to the build
-tree (`<exe>/../../logs`, which is `Build/out/logs` for the dev preset). Override
-the root with `--log-dir PATH` or `CBL_DEMO_LOG_DIR`. Layer 3 writes its own
-startup/exit session (`mode=animation-mm`) and keeps the AnimationLab recorder
-and HUD for detailed motion data. Each session directory contains:
+All three showcase layers write a timestamped session next to the build tree
+(`<exe>/../../logs`, which is `Build/out/logs` for the dev preset). Override the
+root with `--log-dir PATH` or `CBL_DEMO_LOG_DIR`. Each session directory contains:
 
 | File | Content |
 |---|---|
@@ -154,9 +156,10 @@ the CSV rows, the input records, and the error count, then prints
 
 ## Force config
 
-`Demo/Assets/Config/MotionForceConfig.toml` is loaded by the fused and pure-physics
-layers at startup. Layer 3 is the Motion Matching animation layer and has no kernel
-body, so it does not consume the force table. `--force-config PATH` selects another file and `--no-force-config` disables it.
+`Demo/Assets/Config/MotionForceConfig.toml` is loaded by the fused, pure-physics, and
+PCMF animation layers at startup. The animation layer has no kernel body, so the
+force table does not drive its motion; the loaded values remain visible in the
+panel/logs. `--force-config PATH` selects another file and `--no-force-config` disables it.
 The active animation is the forced primitive in the pure-physics layer, or the
 top-weight primitive in the fused layer; its authoring `SourceClip` selects
 the matching `[clips."..."]` section. When several top-k clips have entries, the values
@@ -186,17 +189,17 @@ own per-leg tuning table. The simple host body has no per-clip kernel slip limit
 |---|---|
 | `W/A/S/D`, `Shift` | Fused body input |
 | Left/right drag, wheel | Orbit/zoom |
-| `T` or `terrain` combo | flat / course / endless slope / stairs / procedural |
+| `T` or `terrain` combo | flat / course / slope / stairs |
 | `animation` combo | One animation or the blended field |
 | `movement preset` combo (animation) | Blending scenario |
 | `F1` | HUD |
 | `R` | Reset |
 | `Ctrl+Q` | Quit |
 
-The physics layer auto-plays its selected movement on the procedural trail. The
-fused layer accepts input; `--auto-drive` makes the internal PCMF animation layer
-use its preset. Layer 3 uses the Motion Matching input and debug keys documented
-in [Animation Lab](../Testing/AnimationLab.md).
+The physics layer auto-plays its selected movement on the infinite window. The
+fused layer accepts input. Layer 3 starts in manual mode (`W/S` forward/back,
+`A/D` strafe, Left/Right turn, Shift run); `--auto-drive` enables its scripted
+field presets.
 
 ## Visual evidence
 
@@ -207,5 +210,6 @@ assets, and tick.
 | Scenario | Before | After |
 |---|---|---|
 | Demo body | ![before](../Assets/demo-fused-before.png) | ![after](../Assets/demo-fused-after.png) |
-| Pure physics on the procedural trail | ![before](../Assets/demo-procedural-before.png) | ![after](../Assets/demo-procedural-after.png) |
-| Pure animation (full Motion Matching layer) | ![before](../Assets/demo-mm-before.png) | ![after](../Assets/demo-mm-after.png) |
+| Pure physics, infinite slope | ![before](../Assets/demo-infinite-slope-before.png) | ![after](../Assets/demo-infinite-slope-after.png) |
+| Pure physics, infinite stairs | ![before](../Assets/demo-infinite-stairs-before.png) | ![after](../Assets/demo-infinite-stairs-after.png) |
+| Pure animation (PCMF motion field) | ![before](../Assets/demo-field-before.png) | ![after](../Assets/demo-field-after.png) |

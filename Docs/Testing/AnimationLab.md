@@ -4,7 +4,10 @@ This page describes the reference Motion Matching test scene. It is a comparison
 
 ## Purpose
 
-`CBLDemo --mode animation` is layer 3, the complete Motion Matching lab:
+`CBLDemo --mode internal-reference-animation` is the internal complete Motion
+Matching comparison lab. Layer 3 is the PCMF motion field
+([PcmfPreview](../Implementation/PcmfPreview.md)); this lab is not exposed by the
+launcher:
 
 - Loads `UAL1.glb` and merges `UAL2.glb` clips into the same skeleton by node name. Sprint clips are not loaded.
 - Builds a database with 57 features (39 base and 18 environment) and searches it with AABB or brute force.
@@ -12,20 +15,23 @@ This page describes the reference Motion Matching test scene. It is a comparison
 - Uses inertialization for transitions and foot lock for planted feet.
 - Does not use LMM, generative motion, or direction patch assets.
 
-The animation subset integrates input directly. It does not start a kernel character. The default fused Demo runs the same lab with the CBL kernel as the displacement authority. See [Demo.md](../Implementation/Demo.md) and [DemoArchitecture.md](../Implementation/DemoArchitecture.md).
+The animation subset integrates input directly. It does not start a kernel
+character. The internal `--mode internal-reference` fused path runs the same lab
+with the CBL kernel as the displacement authority. See [Demo.md](../Implementation/Demo.md)
+and [DemoArchitecture.md](../Implementation/DemoArchitecture.md).
 
 ## Run
 
 Open the visual lab. Interactive startup defaults to the course scene:
 
 ```cmd
-Build\cbl.bat -Task run -Mode animation
+Build\out\dev\Demo\CBLDemo --mode internal-reference-animation
 ```
 
 Run a headless smoke test without a window:
 
 ```cmd
-Build\cbl.bat -Task run -Mode animation --headless --frames 10
+Build\out\dev\Demo\CBLDemo --mode internal-reference-animation --headless --frames 10
 ```
 
 Select a scene, model, or screenshot:
@@ -161,7 +167,7 @@ CTest targets, full gate wording, and the complete probe list are in [Testing/RE
 | Option | Effect |
 |---|---|
 | `--scene` (`flat`, `full`, `course`) | Select the scene. Interactive default is `course`; probe and headless default is `flat`. |
-| `--contact` / `--no-contact` | Enable or disable kernel displacement. Layer 3 (`--mode animation`) defaults to off. |
+| `--contact` / `--no-contact` | Enable or disable kernel displacement. The animation subset defaults to off. |
 | `--rm` | Use `UAL1_RM` and `UAL2_RM`. Walk and Turn consume `RootDelta`; Run and Jog use input integration. |
 | `--model PATH` / `--supplement PATH` / `--no-supplement` | Select the main asset, the UAL2 supplement, or disable the supplement. |
 | `--no-diagonal` | Fall back to four cardinal Walk clips for search. The continuous layer still uses eight clips. |

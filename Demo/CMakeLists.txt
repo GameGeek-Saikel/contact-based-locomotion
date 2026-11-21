@@ -274,24 +274,24 @@ endif()
 
         # Pure-physics per-animation showcase: every preset must advance indefinitely
         # along its authored direction on the endless slope and flat ground.
-        add_test(NAME CBLUalPhysicsEndlessSlope
-            COMMAND CBLDemo --mode physics --headless --frames 120 --terrain endless-slope --primitive 1)
-        set_tests_properties(CBLUalPhysicsEndlessSlope PROPERTIES LABELS "ual;demo;physics;terrain")
+        add_test(NAME CBLUalPhysicsInfiniteSlope
+            COMMAND CBLDemo --mode physics --headless --frames 120 --terrain slope --primitive 1)
+        set_tests_properties(CBLUalPhysicsInfiniteSlope PROPERTIES LABELS "ual;demo;physics;terrain")
 
         add_test(NAME CBLUalPhysicsWalkBack
             COMMAND CBLDemo --mode physics --headless --frames 60 --terrain flat --primitive 2)
         set_tests_properties(CBLUalPhysicsWalkBack PROPERTIES LABELS "ual;demo;physics")
 
-        # Layer 3 is the complete Motion Matching animation stack.
-        add_test(NAME CBLDemoAnimationMM
-            COMMAND CBLDemo --mode animation --headless --frames 60)
-        set_tests_properties(CBLDemoAnimationMM PROPERTIES LABELS "demo;animation"
-            PASS_REGULAR_EXPRESSION "HEADLESS_OK")
+        # Layer 3 is the PCMF motion-field layer with pose matching and strafe.
+        add_test(NAME CBLDemoAnimationField
+            COMMAND CBLDemo --mode animation --headless --frames 180 --terrain flat)
+        set_tests_properties(CBLDemoAnimationField PROPERTIES LABELS "demo;animation"
+            PASS_REGULAR_EXPRESSION "pcml-headless")
 
-        # Layer 2 streams its procedural trail around the advancing body.
-        add_test(NAME CBLPcmfProceduralTrail
-            COMMAND CBLDemo --mode physics --headless --frames 120 --terrain procedural)
-        set_tests_properties(CBLPcmfProceduralTrail PROPERTIES LABELS "demo;physics;terrain"
+        # Layer 2 streams its infinite stairs window around the advancing body.
+        add_test(NAME CBLPcmfInfiniteStairs
+            COMMAND CBLDemo --mode physics --headless --frames 120 --terrain stairs)
+        set_tests_properties(CBLPcmfInfiniteStairs PROPERTIES LABELS "demo;physics;terrain"
             PASS_REGULAR_EXPRESSION "pcml-headless")
 
         # Pure-animation blending presets: the blended field must run without a kernel.

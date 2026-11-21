@@ -32,14 +32,11 @@ namespace Cbl::Demo::Showcase
         /** Stairs and a ramp on an otherwise flat course. */
         Course = 1U,
 
-        /** A long 10 degree ramp along +Y with a flat approach. */
-        EndlessSlope = 2U,
+        /** Infinite 3 degree slope along +Y. */
+        Slope = 2U,
 
-        /** A 20-step 0.18 m / 0.35 m stair run along +Y. */
+        /** Infinite 0.18 m / 0.35 m stairs along +Y. */
         Stairs = 3U,
-
-        /** A rolling procedural trail that streams new steps ahead of the body. */
-        Procedural = 4U,
     };
 
     /** The immutable reference world plus the material table used by the kernel. */
@@ -55,18 +52,22 @@ namespace Cbl::Demo::Showcase
     /** @return A human-readable preset name. */
     [[nodiscard]] const char* TerrainName(TerrainPreset InPreset) noexcept;
 
-    /** Sliding window state for the procedural trail. */
-    struct ProceduralTrail
+    /** Sliding window state for one infinite profile. */
+    struct InfiniteTrail
     {
         TerrainWorld World{};
+
+        Scene::InfiniteProfile Profile{Scene::InfiniteProfile::Flat};
+
+        Scene::InfiniteProfileConfig Config{};
 
         std::int64_t StartStep{0};
 
         std::uint32_t NextIndex{0U};
     };
 
-    /** @brief Build the initial procedural window around \p InBodyY. */
-    void BuildProceduralTrail(float InBodyY, ProceduralTrail& OutTrail) noexcept;
+    /** @brief Build the initial infinite window for \p InPreset around \p InBodyY. */
+    void BuildInfiniteTrail(TerrainPreset InPreset, float InBodyY, InfiniteTrail& OutTrail) noexcept;
 
     /**
      * @brief Stream new steps ahead when the body advances.
@@ -76,7 +77,7 @@ namespace Cbl::Demo::Showcase
      *
      * @return true when the window moved.
      */
-    [[nodiscard]] bool AdvanceProceduralTrail(float InBodyY, ProceduralTrail& InOutTrail) noexcept;
+    [[nodiscard]] bool AdvanceInfiniteTrail(float InBodyY, InfiniteTrail& InOutTrail) noexcept;
 
     /** @brief Build the reference world for one preset. */
     void BuildTerrainWorld(TerrainPreset InPreset, TerrainWorld& OutWorld) noexcept;

@@ -17,7 +17,7 @@ rem   Build\cbl.bat -Task all
 rem   Build\cbl.bat -Task anim                    demo layer self-check + screenshot
 rem   Build\cbl.bat -Task run -Mode fused         Demo body (default)
 rem   Build\cbl.bat -Task run -Mode physics       pure physics, one animation at a time
-rem   Build\cbl.bat -Task run -Mode animation     pure animation, complete Motion Matching layer
+rem   Build\cbl.bat -Task run -Mode animation     pure animation, PCMF motion-field layer
 rem
 rem -Task    configure / build / test / all / gate / format / lint / artifacts / anim / clean / run
 rem -Preset  dev / debug / release (default dev; unused by gate)

@@ -125,7 +125,7 @@ namespace Cbl::Demo::PcmfLab
         /** Auto-drive preset when no primitive is forced: 0 forward, 1 speed blend, 2 direction sweep, 3 turn. */
         std::uint8_t AutoDrivePreset{1U};
 
-        /** Terrain preset: 0 flat, 1 course, 2 endless slope, 3 stairs, 4 procedural trail. */
+        /** Terrain preset: 0 infinite flat, 1 course, 2 infinite slope, 3 infinite stairs. */
         std::uint8_t Terrain{0U};
 
         std::uint8_t Reserved0{0U};
@@ -308,6 +308,9 @@ namespace Cbl::Demo::PcmfLab
         /** @return The tuning currently used by the kernel body. */
         [[nodiscard]] const PcmlForceTuning& GetForceTuning() const noexcept;
 
+        /** @return The effective input for the last completed tick (including auto-drive). */
+        [[nodiscard]] const PcmlInput& GetInput() const noexcept;
+
         /** @return The forced primitive id, or -1 when the field is blended. */
         [[nodiscard]] std::int32_t GetForcedPrimitive() const noexcept;
 
@@ -321,15 +324,15 @@ namespace Cbl::Demo::PcmfLab
         void SetTerrain(std::uint8_t InTerrain) noexcept;
 
         /**
-         * @brief Stream the procedural trail window around the body.
+         * @brief Stream the infinite terrain window around the body.
          *
-         * Does nothing for the fixed presets. Call once per tick (or frame) before the
+         * Does nothing for the fixed course. Call once per tick (or frame) before the
          * next Tick; the world only changes when the body crosses a step boundary.
          */
-        void SetProceduralWindow(float InBodyY) noexcept;
+        void SetInfiniteWindow(float InBodyY) noexcept;
 
-        /** @return The first step index of the current procedural window. */
-        [[nodiscard]] std::int64_t GetProceduralStart() const noexcept;
+        /** @return The first step index of the current infinite window. */
+        [[nodiscard]] std::int64_t GetInfiniteStart() const noexcept;
 
         /** @brief Opaque implementation state; not part of the preview API. */
         struct State;
