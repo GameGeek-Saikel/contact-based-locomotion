@@ -31,7 +31,7 @@ The kernel builds as `CBLKernel` with the alias `CBL::Kernel`. The coupling laye
 | `Contacts/Solve` | `Locomotion`, `Physics` |
 | `Locomotion` | `Contacts`, `Math`, `Physics` |
 | `Coupling` | `Math` (the scheduler is a sibling layer, not a kernel subsystem) |
-| `Pcmf` | `Coupling` contract; no kernel implementation dependency in its own sources |
+| `Pcmf` | `Coupling` contract; the coupling target carries `Cbl/Math` helpers link-only, so the effective link closure includes the kernel |
 | `Data` | `Locomotion`, `Physics`, `Replay` |
 | `Ecs` | `Physics`, `Locomotion` |
 | `Replay` | `Physics`, `Locomotion`, `Math` |

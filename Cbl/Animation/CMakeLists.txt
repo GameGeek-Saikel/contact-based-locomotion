@@ -22,8 +22,9 @@ target_include_directories(CBLPcmf PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
-# The animation layer consumes the motion contract. It does not link the kernel
-# implementation and it is never linked by the kernel.
+# The animation layer consumes the motion contract. The coupling target currently
+# carries the fixed-point math helpers as a link-only dependency, so the effective
+# closure includes CBLKernel; the kernel itself never links this animation backend.
 target_link_libraries(CBLPcmf PUBLIC CBL::Coupling)
 cbl_apply_kernel_settings(CBLPcmf)
 

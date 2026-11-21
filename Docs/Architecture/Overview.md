@@ -75,7 +75,7 @@ The target has no production one-tick latch. The predictor serves the current re
 - The display stage writes a bounded display-root residual and ledger; visible-root motion cannot write canonical state.
 - The coupling layer transports data, commits the plan slot, and applies bounded corrections; it does not write body state or pose.
 - Cross-layer data is POD, fixed capacity, and validated.
-- The kernel does not link the animation backend. A host may replace the PCMF without changing the kernel contract.
+- The kernel does not link the animation backend. The PCMF includes the shared motion contract (whose base block uses the kernel scalar aliases) but does not include kernel state operations. A host may replace the PCMF without changing the kernel contract.
 - Mode/plan/phase/LOD/prediction decisions are recorded for replay.
 - Authority mode switches use hysteresis; a switch writes one mode/epoch.
 - Borrowed components are comparison only. See [Borrowed components](../Reference/BorrowedComponents.md).

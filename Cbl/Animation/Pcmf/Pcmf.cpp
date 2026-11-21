@@ -219,7 +219,6 @@ namespace Cbl::Pcmf
         PhaseSettings PhaseConfig{};
         PlanSettings PlanConfig{};
         SolveSettings SolveConfig{};
-        Pose HeldPose{};
         Pose PreviousBasePose{};
         Pose TransitionBasePose{};
         Coupling::ContactPlan PreviousPlan{};
@@ -272,7 +271,6 @@ namespace Cbl::Pcmf
         State->PhaseState.Reset();
         State->Planner.Reset();
         State->Solver.Reset();
-        State->HeldPose = MakeBindPose(State->Binding);
         State->PreviousBasePose = MakeBindPose(State->Binding);
         State->TransitionBasePose = MakeBindPose(State->Binding);
         State->PreviousPlan = Coupling::ContactPlan{};

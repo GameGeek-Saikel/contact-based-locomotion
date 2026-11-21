@@ -4,7 +4,7 @@
 
 ## Scope
 
-The contract is the only data path between layers. The kernel does not include the PCMF; the PCMF does not include kernel types. A backend implements:
+The contract is the only data path between layers. The kernel does not link the PCMF. The PCMF consumes the shared motion contract; the contract header currently includes the kernel scalar aliases for its base block, so the PCMF compiles against those aliases but does not include kernel behavior or call kernel state operations. A backend implements:
 
 ```text
 bool Evaluate(const MotionQuery& query, MotionPoseBuffer& pose, MotionReport& report)
