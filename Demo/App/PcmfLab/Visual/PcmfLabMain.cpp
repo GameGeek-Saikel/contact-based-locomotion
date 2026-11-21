@@ -879,7 +879,7 @@ namespace
                 }
             }
         }
-        if (InOptions.UalField && (worstAlignment > 0.0F))
+        if (InOptions.UalField && ((worstAlignment > 0.0F) || (InOptions.AlignLimit > 0.0F)))
         {
             std::printf("ual-align-final: worst=%.4f m joint=%u\n", static_cast<double>(worstAlignment), worstJoint);
             if ((InOptions.AlignLimit > 0.0F) && (worstAlignment > InOptions.AlignLimit))
