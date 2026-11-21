@@ -21,6 +21,7 @@
 #include <Demo/Kit/Core/Screenshot.h>
 #include <Demo/Kit/Core/Window.h>
 #include <Demo/Kit/Debug/DebugDraw.h>
+#include <Demo/Kit/Log/DemoLog.h>
 #include <Demo/Kit/Math/Types.h>
 #include <Demo/Kit/Render/SceneRenderer.h>
 #include <Demo/Kit/Scene/Camera.h>
@@ -41,11 +42,13 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <string>
 
 namespace
 {
     namespace Coupling = Cbl::Kernel::Coupling;
     namespace Debug = Cbl::Demo::Debug;
+    namespace Log = Cbl::Demo::Log;
     namespace Math = Cbl::Demo::Math;
     namespace Pcml = Cbl::Demo::PcmfLab;
 
@@ -60,6 +63,9 @@ namespace
     Cbl::Demo::ShowcaseLayer gActiveLayer{Cbl::Demo::ShowcaseLayer::Fused};
 
     std::uint8_t gTerrainRequest{0xFFU};
+
+    Log::Session* gLog{nullptr};
+
     constexpr int32_t DefaultHeadlessFrames{240};
     constexpr float GridHalfExtent{20.0F};
 
@@ -466,6 +472,10 @@ namespace
         bool UalField{true};
         bool TraceAlign{false};
         float AlignLimit{0.0F};
+        bool LogEnabled{true};
+        bool LogSelfTest{false};
+        const char* LogDirectory{nullptr};
+        Log::Level MinimumLogLevel{Log::Level::Debug};
         float CameraYaw{1.65F};
         std::uint8_t AutoDrivePreset{1U};
         int32_t ForcedPrimitive{-1};
@@ -497,6 +507,10 @@ namespace
                     "  --align-limit M   fail the run when the worst alignment error exceeds M metres\n"
                     "  --preset N        blended-field movement preset (0-3) for the animation layer\n"
                     "  --camera-yaw RAD  initial orbit yaw (default: 1.65, behind the character)\n"
+                    "  --log-dir PATH    log root (default: <exe>/../../logs)\n"
+                    "  --no-log          disable the automatic session log\n"
+                    "  --log-level L     debug | info | warn | error (default: debug)\n"
+                    "  --log-selftest    validate demo.log/input.log/ticks.csv before exit\n"
                     "  --screenshot P    write a PNG before exit; requires a visual run\n"
                     "  --hidden          create a hidden window for capture\n"
                     "  --help            print this help\n"
@@ -572,6 +586,47 @@ namespace
                     return false;
                 }
                 OutOptions.CameraYaw = static_cast<float>(parsed);
+                continue;
+            }
+            if (std::strcmp(argument, "--no-log") == 0)
+            {
+                OutOptions.LogEnabled = false;
+                continue;
+            }
+            if (std::strcmp(argument, "--log-selftest") == 0)
+            {
+                OutOptions.LogSelfTest = true;
+                continue;
+            }
+            if ((std::strcmp(argument, "--log-dir") == 0) && ((index + 1) < argc))
+            {
+                OutOptions.LogDirectory = argv[++index];
+                continue;
+            }
+            if ((std::strcmp(argument, "--log-level") == 0) && ((index + 1) < argc))
+            {
+                const char* value{argv[++index]};
+                if (std::strcmp(value, "debug") == 0)
+                {
+                    OutOptions.MinimumLogLevel = Log::Level::Debug;
+                }
+                else if (std::strcmp(value, "info") == 0)
+                {
+                    OutOptions.MinimumLogLevel = Log::Level::Info;
+                }
+                else if ((std::strcmp(value, "warn") == 0) || (std::strcmp(value, "warning") == 0))
+                {
+                    OutOptions.MinimumLogLevel = Log::Level::Warning;
+                }
+                else if (std::strcmp(value, "error") == 0)
+                {
+                    OutOptions.MinimumLogLevel = Log::Level::Error;
+                }
+                else
+                {
+                    std::fprintf(stderr, "--log-level must be debug, info, warn, or error\n");
+                    return false;
+                }
                 continue;
             }
             if ((std::strcmp(argument, "--preset") == 0) && ((index + 1) < argc))
@@ -719,6 +774,333 @@ namespace
         return input;
     }
 
+    [[nodiscard]] const char* ModeName(Cbl::Demo::ShowcaseLayer InLayer) noexcept
+    {
+        switch (InLayer)
+        {
+            case Cbl::Demo::ShowcaseLayer::Physics:
+                return "physics";
+            case Cbl::Demo::ShowcaseLayer::Animation:
+                return "animation";
+            case Cbl::Demo::ShowcaseLayer::Fused:
+            default:
+                return "fused";
+        }
+    }
+
+    /** @return The command line passed to the layer, with the mode restored. */
+    [[nodiscard]] std::string BuildArguments(int argc, char** argv, Cbl::Demo::ShowcaseLayer InLayer)
+    {
+        std::string arguments{"--mode "};
+        arguments += ModeName(InLayer);
+        for (int index{1}; index < argc; ++index)
+        {
+            arguments += ' ';
+            const std::string value{(argv[index] != nullptr) ? argv[index] : ""};
+            if (value.find(' ') != std::string::npos)
+            {
+                arguments += '"';
+                arguments += value;
+                arguments += '"';
+            }
+            else
+            {
+                arguments += value;
+            }
+        }
+        return arguments;
+    }
+
+    /** Running extremes for the end-of-session summary. */
+    struct LogStats
+    {
+        double MaxSlip{0.0};
+
+        double MaxAlignment{0.0};
+
+        double MinHeight{1.0e9};
+
+        double MaxHeight{-1.0e9};
+
+        double MaxSpeed{0.0};
+
+        double MaxForce{0.0};
+
+        bool Finite{true};
+
+        void Observe(const Pcml::PcmlLoop& InLoop) noexcept
+        {
+            const Pcmf::Vector3& position{InLoop.GetBodyPosition()};
+            const Pcmf::Vector3 velocity{InLoop.GetBodyVelocity()};
+            const bool finite{std::isfinite(position.X) && std::isfinite(position.Y) && std::isfinite(position.Z) &&
+                              std::isfinite(velocity.X) && std::isfinite(velocity.Y) && std::isfinite(velocity.Z) &&
+                              std::isfinite(InLoop.GetBodyYaw()) && std::isfinite(InLoop.GetSpeed())};
+            Finite = Finite && finite;
+            MinHeight = std::min(MinHeight, static_cast<double>(position.Z));
+            MaxHeight = std::max(MaxHeight, static_cast<double>(position.Z));
+            MaxSpeed = std::max(MaxSpeed, static_cast<double>(InLoop.GetSpeed()));
+            MaxSlip = std::max(
+                MaxSlip,
+                std::max(static_cast<double>(InLoop.GetFootSlip(0)), static_cast<double>(InLoop.GetFootSlip(1))));
+            if (InLoop.HasKernel())
+            {
+                MaxForce = std::max(MaxForce, static_cast<double>(InLoop.GetKernelTotalForce()));
+            }
+        }
+    };
+
+    [[nodiscard]] Log::TickRecord MakeTickRecord(const Pcml::PcmlLoop& InLoop,
+                                                 std::uint64_t InFrame,
+                                                 std::uint32_t InTerrain,
+                                                 const char* InMode) noexcept
+    {
+        const Coupling::MotionQuery& query{InLoop.GetQuery()};
+        const Coupling::MotionReport& report{InLoop.GetReport()};
+        const Pcmf::PcmfObservability& observation{InLoop.GetObservability()};
+        Log::TickRecord record{};
+        record.Frame = InFrame;
+        record.Tick = InLoop.GetTick();
+        record.Mode = InMode;
+        record.Terrain = InTerrain;
+        record.Primitive = InLoop.GetForcedPrimitive();
+        record.Preset = InLoop.GetAutoDrivePreset();
+        record.HasKernel = InLoop.HasKernel();
+        const Pcmf::Vector3& position{InLoop.GetBodyPosition()};
+        const Pcmf::Vector3 velocity{InLoop.GetBodyVelocity()};
+        record.PositionX = position.X;
+        record.PositionY = position.Y;
+        record.PositionZ = position.Z;
+        record.VelocityX = velocity.X;
+        record.VelocityY = velocity.Y;
+        record.Yaw = InLoop.GetBodyYaw();
+        record.Speed = InLoop.GetSpeed();
+        if (record.HasKernel)
+        {
+            record.TotalForce = InLoop.GetKernelTotalForce();
+            record.LoadLeft = InLoop.GetKernelNormalForce(0);
+            record.LoadRight = InLoop.GetKernelNormalForce(1);
+        }
+        record.Contacts = query.ContactPointCount;
+        record.Supports = query.MotionSupportCount;
+        record.SlipLeft = InLoop.GetFootSlip(0);
+        record.SlipRight = InLoop.GetFootSlip(1);
+        record.Phase = static_cast<float>(observation.BodyPhase) / 32767.0F;
+        record.Quality = report.MotionQualityFlags;
+        record.Healthy = InLoop.IsHealthy();
+        return record;
+    }
+
+    /** @brief Write one tick to the debug log and CSV and raise threshold warnings. */
+    void LogTick(Log::Session& InLogger,
+                 const Pcml::PcmlLoop& InLoop,
+                 std::uint64_t InFrame,
+                 std::uint32_t InTerrain,
+                 const char* InMode,
+                 LogStats& InOutStats,
+                 std::uint32_t& InOutLastQuality) noexcept
+    {
+        const Log::TickRecord record{MakeTickRecord(InLoop, InFrame, InTerrain, InMode)};
+        InLogger.Debug("tick",
+                       "frame=%llu tick=%llu mode=%s terrain=%u primitive=%d preset=%u kernel=%d "
+                       "pos=(%.3f,%.3f,%.3f) vel=(%.3f,%.3f) yaw=%.4f speed=%.3f "
+                       "force=%.1f load=%.1f/%.1f contacts=%u supports=%u slip=%.4f/%.4f "
+                       "phase=%.4f quality=0x%08X healthy=%d",
+                       static_cast<unsigned long long>(record.Frame),
+                       static_cast<unsigned long long>(record.Tick),
+                       InMode,
+                       record.Terrain,
+                       record.Primitive,
+                       static_cast<unsigned int>(record.Preset),
+                       record.HasKernel ? 1 : 0,
+                       static_cast<double>(record.PositionX),
+                       static_cast<double>(record.PositionY),
+                       static_cast<double>(record.PositionZ),
+                       static_cast<double>(record.VelocityX),
+                       static_cast<double>(record.VelocityY),
+                       static_cast<double>(record.Yaw),
+                       static_cast<double>(record.Speed),
+                       static_cast<double>(record.TotalForce),
+                       static_cast<double>(record.LoadLeft),
+                       static_cast<double>(record.LoadRight),
+                       record.Contacts,
+                       record.Supports,
+                       static_cast<double>(record.SlipLeft),
+                       static_cast<double>(record.SlipRight),
+                       static_cast<double>(record.Phase),
+                       record.Quality,
+                       record.Healthy ? 1 : 0);
+        InLogger.TickCsv(record);
+        InOutStats.Observe(InLoop);
+
+        if (record.Quality != InOutLastQuality)
+        {
+            if (record.Quality != 0U)
+            {
+                char names[192]{};
+                AppendFlagName(
+                    names, sizeof(names), QualityFlags, sizeof(QualityFlags) / sizeof(QualityFlags[0]), record.Quality);
+                InLogger.Warn("quality",
+                              "tick=%llu flags changed 0x%08X -> 0x%08X [%s]",
+                              static_cast<unsigned long long>(record.Tick),
+                              InOutLastQuality,
+                              record.Quality,
+                              names);
+            }
+            InOutLastQuality = record.Quality;
+        }
+
+        if ((record.Tick > 0U) && ((record.Tick % 60U) == 0U))
+        {
+            const double slip{std::max(static_cast<double>(record.SlipLeft), static_cast<double>(record.SlipRight))};
+            if (slip > 0.30)
+            {
+                InLogger.Warn("slip",
+                              "tick=%llu max_foot_slip=%.4f m exceeds 0.30 m",
+                              static_cast<unsigned long long>(record.Tick),
+                              slip);
+            }
+            if ((record.PositionZ < 0.20F) || (record.PositionZ > 2.50F))
+            {
+                InLogger.Warn("body",
+                              "tick=%llu height=%.3f m outside the 0.20..2.50 m window",
+                              static_cast<unsigned long long>(record.Tick),
+                              static_cast<double>(record.PositionZ));
+            }
+        }
+    }
+
+    /** @brief Write the top-k animation weights and phase once every interval. */
+    void LogAnimationWeights(Log::Session& InLogger,
+                             const Pcml::PcmlLoop& InLoop,
+                             std::uint64_t InFrame,
+                             const char* InMode) noexcept
+    {
+        const Pcmf::PcmfObservability& observation{InLoop.GetObservability()};
+        const std::uint32_t count{std::min(observation.WeightCount, Pcmf::MaxDisplayedWeights)};
+        char weights[512]{};
+        std::size_t used{0U};
+        for (std::uint32_t index{0U}; index < count; ++index)
+        {
+            const Pcmf::FieldWeightView& weight{observation.Weights[index]};
+            const Pcmf::FieldPrimitiveInfo info{InLoop.GetBackend().GetPrimitiveInfo(weight.PrimitiveId)};
+            char name[40]{};
+            if (info.Name[0] != '\0')
+            {
+                std::snprintf(name, sizeof(name), "%s", info.Name);
+            }
+            else
+            {
+                std::snprintf(name, sizeof(name), "primitive%u", weight.PrimitiveId);
+            }
+            const int written{std::snprintf(weights + used,
+                                            sizeof(weights) - used,
+                                            "%s%s:%.3f",
+                                            (index == 0U) ? "" : ",",
+                                            name,
+                                            static_cast<double>(weight.Weight) / 32767.0)};
+            if (written <= 0)
+            {
+                break;
+            }
+            used += static_cast<std::size_t>(written);
+            if (used >= (sizeof(weights) - 1U))
+            {
+                break;
+            }
+        }
+        InLogger.Info("anim",
+                      "frame=%llu tick=%llu mode=%s primitive=%d preset=%u phase=%.4f weights=[%s]",
+                      static_cast<unsigned long long>(InFrame),
+                      static_cast<unsigned long long>(InLoop.GetTick()),
+                      InMode,
+                      InLoop.GetForcedPrimitive(),
+                      static_cast<unsigned int>(InLoop.GetAutoDrivePreset()),
+                      static_cast<double>(observation.BodyPhase) / 32767.0,
+                      weights);
+    }
+
+    /** @brief Record one per-tick input snapshot. */
+    void LogInputSnapshot(Log::Session& InLogger, std::uint64_t InFrame, const Pcml::PcmlInput& InInput) noexcept
+    {
+        InLogger.Input(InFrame,
+                       "input forward=%.2f right=%.2f turn=%.2f run=%u sprint=%u target_speed=%.2f",
+                       static_cast<double>(InInput.MoveForward),
+                       static_cast<double>(InInput.MoveRight),
+                       static_cast<double>(InInput.Turn),
+                       static_cast<unsigned int>(InInput.Run),
+                       static_cast<unsigned int>(InInput.Sprint),
+                       static_cast<double>(InInput.TargetSpeed));
+    }
+
+    [[nodiscard]] Log::Summary FailureSummary(const char* InNote) noexcept
+    {
+        Log::Summary summary{};
+        summary.Result = "FAIL";
+        summary.Note = (InNote != nullptr) ? InNote : "failure";
+        return summary;
+    }
+
+    [[nodiscard]] Log::Summary SuccessSummary(const LogStats& InStats,
+                                              const Log::Session& InLogger,
+                                              bool InHealthy,
+                                              std::uint64_t InFrames,
+                                              std::uint64_t InTicks) noexcept
+    {
+        Log::Summary summary{};
+        summary.Frames = InFrames;
+        summary.Ticks = InTicks;
+        summary.MaxSlipMeters = InStats.MaxSlip;
+        summary.MaxAlignmentMeters = InStats.MaxAlignment;
+        summary.MinBodyHeight = (InStats.MaxHeight >= InStats.MinHeight) ? InStats.MinHeight : 0.0;
+        summary.MaxBodyHeight = (InStats.MaxHeight >= InStats.MinHeight) ? InStats.MaxHeight : 0.0;
+        summary.MaxSpeedMetersPerSecond = InStats.MaxSpeed;
+        summary.MaxForceNewtons = InStats.MaxForce;
+        summary.Healthy = InHealthy;
+        summary.Finite = InStats.Finite;
+        const bool failed{!InHealthy || !InStats.Finite || (InLogger.GetErrorCount() > 0U)};
+        const bool warned{(InLogger.GetWarningCount() > 0U) || (InStats.MaxSlip > 0.30) ||
+                          (InStats.MaxAlignment > 0.05)};
+        summary.Result = failed ? "FAIL" : (warned ? "WARN" : "PASS");
+        return summary;
+    }
+
+    /**
+     * @brief Finalize the session, print its location, and optionally run the file self-test.
+     *
+     * @return true when the run is acceptable: logging disabled without a self-test, a
+     *         written session, or a passing self-test.
+     */
+    [[nodiscard]] bool FinishLogging(Log::Session& InLogger, const Log::Summary& InSummary, bool InSelfTest) noexcept
+    {
+        InLogger.Finalize(InSummary);
+        if (InLogger.GetDemoLogPath().empty())
+        {
+            std::printf("DEMO_LOG disabled\n");
+            std::fflush(stdout);
+            return !InSelfTest;
+        }
+        std::printf("DEMO_LOG directory=%s result=%s frames=%llu ticks=%llu warnings=%u errors=%u files=3\n",
+                    InLogger.GetDirectory().c_str(),
+                    InSummary.Result,
+                    static_cast<unsigned long long>(InSummary.Frames),
+                    static_cast<unsigned long long>(InSummary.Ticks),
+                    InLogger.GetWarningCount(),
+                    InLogger.GetErrorCount());
+        std::fflush(stdout);
+        if (!InSelfTest)
+        {
+            return true;
+        }
+        std::string reason{};
+        const bool valid{InLogger.ValidateFiles(reason)};
+        std::printf("DEMO_LOG_SELFTEST %s%s%s\n",
+                    valid ? "PASS" : "FAIL",
+                    valid ? "" : " reason=",
+                    valid ? "" : reason.c_str());
+        std::fflush(stdout);
+        return valid;
+    }
+
     void PrintTraceLine(const Pcml::PcmlLoop& InLoop) noexcept
     {
         const Coupling::MotionQuery& query{InLoop.GetQuery()};
@@ -774,8 +1156,20 @@ namespace
         return InOutPreview.MeasureAlignment(InLoop.GetWorldPose(), root, InLoop.GetBodyYaw(), OutWorstJoint);
     }
 
-    [[nodiscard]] int RunHeadless(const VisualOptions& InOptions) noexcept
+    [[nodiscard]] int RunHeadless(const VisualOptions& InOptions, Log::Session& InLogger) noexcept
     {
+        const char* mode{ModeName(gActiveLayer)};
+        LogStats stats{};
+        std::uint32_t lastQuality{0U};
+        InLogger.Info("headless",
+                      "frames=%d terrain=%s ual=%d primitive=%d preset=%u fixed_dt=%.4f",
+                      InOptions.FrameLimit,
+                      TerrainNameFromIndex(InOptions.Terrain),
+                      InOptions.UalField ? 1 : 0,
+                      InOptions.ForcedPrimitive,
+                      static_cast<unsigned int>(InOptions.AutoDrivePreset),
+                      static_cast<double>(InOptions.FixedDeltaSeconds));
+
         Scene::TestScene scene{};
         BuildRenderScene(InOptions.Terrain, scene);
         // UalPreview embeds a PCMF field (about 0.6 MB); keep it on the heap so this frame and the
@@ -800,7 +1194,9 @@ namespace
         }
         if (!initialized)
         {
+            InLogger.Error("init", "PCMF loop initialization failed: %s", loop.GetLastError());
             std::fprintf(stderr, "pcml: initialization failed: %s\n", loop.GetLastError());
+            (void)FinishLogging(InLogger, FailureSummary("initialization failed"), InOptions.LogSelfTest);
             return 1;
         }
         if (InOptions.UalField)
@@ -813,6 +1209,23 @@ namespace
                         static_cast<double>(ualPreview->GetPelvisHeight()),
                         static_cast<double>(ualPreview->GetFootHeight()),
                         loop.GetBackend().GetPrimitiveCount());
+            InLogger.Info("assets",
+                          "model=%s supplement=%s joints=%u limbs=%u pelvis=%.3f foot=%.3f primitives=%u",
+                          DefaultUalModelPath(),
+                          DefaultUalSupplementPath(),
+                          skeleton.JointCount,
+                          skeleton.LimbCount,
+                          static_cast<double>(ualPreview->GetPelvisHeight()),
+                          static_cast<double>(ualPreview->GetFootHeight()),
+                          loop.GetBackend().GetPrimitiveCount());
+        }
+        else
+        {
+            InLogger.Info("assets",
+                          "reference skeleton root=%u joints=%u primitives=%u",
+                          loop.GetSkeleton().RootJoint,
+                          loop.GetSkeleton().JointCount,
+                          loop.GetBackend().GetPrimitiveCount());
         }
 
         loop.SetAutoDrivePreset(InOptions.AutoDrivePreset);
@@ -822,12 +1235,21 @@ namespace
                                                               : static_cast<std::uint32_t>(DefaultHeadlessFrames)};
         for (std::uint32_t frame{0U}; frame < frames; ++frame)
         {
-            loop.SetInput(HeadlessInput(frame, frames));
+            const Pcml::PcmlInput input{HeadlessInput(frame, frames)};
+            loop.SetInput(input);
             loop.Tick();
             if (!loop.IsHealthy())
             {
+                InLogger.Error("tick", "tick %u failed: %s", frame, loop.GetLastError());
                 std::fprintf(stderr, "pcml: tick %u failed: %s\n", frame, loop.GetLastError());
+                (void)FinishLogging(InLogger, FailureSummary("tick failed"), InOptions.LogSelfTest);
                 return 1;
+            }
+            LogInputSnapshot(InLogger, frame, input);
+            LogTick(InLogger, loop, frame, InOptions.Terrain, mode, stats, lastQuality);
+            if ((frame % 30U) == 0U)
+            {
+                LogAnimationWeights(InLogger, loop, frame, mode);
             }
             if (InOptions.Trace)
             {
@@ -842,6 +1264,16 @@ namespace
                 {
                     worstAlignment = error;
                     worstJoint = joint;
+                }
+                stats.MaxAlignment = std::max(stats.MaxAlignment, static_cast<double>(error));
+                InLogger.Debug("align", "frame=%u worst=%.4f m joint=%u", frame, static_cast<double>(error), joint);
+                if (error > 0.10F)
+                {
+                    InLogger.Warn("align",
+                                  "frame=%u UAL/PCMF worst joint error %.4f m exceeds 0.10 m (joint=%u)",
+                                  frame,
+                                  static_cast<double>(error),
+                                  joint);
                 }
                 if (InOptions.TraceAlign)
                 {
@@ -883,12 +1315,18 @@ namespace
         if (InOptions.UalField && ((worstAlignment > 0.0F) || (InOptions.AlignLimit > 0.0F)))
         {
             std::printf("ual-align-final: worst=%.4f m joint=%u\n", static_cast<double>(worstAlignment), worstJoint);
+            InLogger.Info("align", "final worst=%.4f m joint=%u", static_cast<double>(worstAlignment), worstJoint);
             if ((InOptions.AlignLimit > 0.0F) && (worstAlignment > InOptions.AlignLimit))
             {
+                InLogger.Error("align",
+                               "UAL/PCMF alignment %.4f m exceeds the %.4f m limit",
+                               static_cast<double>(worstAlignment),
+                               static_cast<double>(InOptions.AlignLimit));
                 std::fprintf(stderr,
                              "pcml: UAL/PCMF alignment %.4f m exceeds the %.4f m limit\n",
                              static_cast<double>(worstAlignment),
                              static_cast<double>(InOptions.AlignLimit));
+                (void)FinishLogging(InLogger, FailureSummary("alignment limit exceeded"), InOptions.LogSelfTest);
                 return 1;
             }
         }
@@ -915,7 +1353,9 @@ namespace
                     static_cast<double>(observation.BodyPhase) / 32767.0,
                     contacts,
                     report.MotionQualityFlags);
-        return 0;
+        const Log::Summary summary{SuccessSummary(stats, InLogger, loop.IsHealthy(), frames, loop.GetTick())};
+        const bool logOk{FinishLogging(InLogger, summary, InOptions.LogSelfTest)};
+        return logOk ? 0 : 1;
     }
 
     /** @return The primitive label with its authored name when present. */
@@ -1077,6 +1517,17 @@ namespace
             ImGui::TextColored(ImVec4(1.0F, 0.35F, 0.35F, 1.0F), "error: %s", InLoop.GetLastError());
         }
         ImGui::Separator();
+        if ((gLog != nullptr) && gLog->IsEnabled())
+        {
+            const std::string& directory{gLog->GetDirectory()};
+            const std::size_t separator{directory.find_last_of("/\\")};
+            const std::string session{(separator == std::string::npos) ? directory : directory.substr(separator + 1U)};
+            ImGui::Text("log: %s", session.c_str());
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("%s", directory.c_str());
+            }
+        }
         if (InLoop.HasKernel())
         {
             ImGui::Text("kernel force %.0f N  displacement %.2f m  slip L/R %.3f/%.3f m",
@@ -1329,13 +1780,69 @@ namespace Cbl::Demo
             PrintUsage();
             return 0;
         }
+
+        // Every run gets a session log; --no-log disables it explicitly and
+        // --log-selftest forces it so the file checks cannot silently pass on a stub.
+        if (options.LogSelfTest)
+        {
+            options.LogEnabled = true;
+        }
+        auto logger{std::make_unique<Log::Session>()};
+        Log::SessionOptions logOptions{};
+        logOptions.Mode = ModeName(InLayer);
+        logOptions.Layer = gShowcaseLayer;
+        logOptions.Arguments = BuildArguments(argc, argv, InLayer);
+        logOptions.ExecutablePath = (argc > 0 && argv[0] != nullptr) ? argv[0] : "";
+        if (options.LogDirectory != nullptr)
+        {
+            logOptions.LogDirectory = options.LogDirectory;
+        }
+        logOptions.MinimumLevel = options.MinimumLogLevel;
+        logOptions.Enabled = options.LogEnabled;
+        logOptions.CaptureInput = true;
+        const bool loggingReady{logger->Begin(logOptions)};
+        if (!loggingReady && options.LogSelfTest)
+        {
+            std::fprintf(stderr, "pcml: --log-selftest requires a writable log directory\n");
+            return 1;
+        }
+        if (!loggingReady && options.LogEnabled)
+        {
+            std::fprintf(stderr, "pcml: session logging disabled (could not create the log directory)\n");
+        }
+        gLog = logger.get();
+        if (loggingReady)
+        {
+            std::printf("DEMO_LOG_START directory=%s\n", logger->GetDirectory().c_str());
+            std::fflush(stdout);
+            logger->Info("session",
+                         "start mode=%s layer=%s headless=%d terrain=%s primitive=%d preset=%u ual=%d",
+                         ModeName(InLayer),
+                         gShowcaseLayer,
+                         options.Headless ? 1 : 0,
+                         TerrainNameFromIndex(options.Terrain),
+                         options.ForcedPrimitive,
+                         static_cast<unsigned int>(options.AutoDrivePreset),
+                         options.UalField ? 1 : 0);
+            logger->Info("build", "date=%s time=%s", __DATE__, __TIME__);
+        }
         if (options.Headless)
         {
-            return RunHeadless(options);
+            const int result{RunHeadless(options, *logger)};
+            gLog = nullptr;
+            return result;
         }
 
         Scene::TestScene scene{};
         BuildRenderScene(options.Terrain, scene);
+
+        const auto failVisual = [&](const char* InReason) -> int
+        {
+            logger->Error("init", "%s", InReason);
+            (void)FinishLogging(*logger, FailureSummary(InReason), options.LogSelfTest);
+            gLog = nullptr;
+            return 1;
+        };
 
         Core::WindowConfig windowConfig{};
         windowConfig.Title = gShowcaseLayer;
@@ -1347,8 +1854,13 @@ namespace Cbl::Demo
         if (!window.IsValid())
         {
             std::fprintf(stderr, "pcml: window/OpenGL initialization failed\n");
-            return 1;
+            return failVisual("window/OpenGL initialization failed");
         }
+        logger->Info("window",
+                     "width=%d height=%d hidden=%d vsync=1",
+                     windowConfig.Width,
+                     windowConfig.Height,
+                     options.Hidden ? 1 : 0);
 
         auto ualPreview{std::make_unique<PcmfLab::UalPreview>()};
         Pcml::PcmlLoop loop{};
@@ -1358,7 +1870,7 @@ namespace Cbl::Demo
             if (!ualPreview->Initialize(DefaultUalModelPath(), DefaultUalSupplementPath()))
             {
                 std::fprintf(stderr, "pcml: UAL model load failed: %s\n", DefaultUalModelPath());
-                return 1;
+                return failVisual("UAL model load failed");
             }
             initialized =
                 loop.Initialize(MakeConfig(options, ualPreview->GetPelvisHeight(), ualPreview->GetFootHeight()),
@@ -1372,28 +1884,61 @@ namespace Cbl::Demo
         if (!initialized)
         {
             std::fprintf(stderr, "pcml: initialization failed: %s\n", loop.GetLastError());
+            logger->Error("init", "PCMF loop initialization failed: %s", loop.GetLastError());
+            (void)FinishLogging(*logger, FailureSummary("initialization failed"), options.LogSelfTest);
+            gLog = nullptr;
             return 1;
         }
+        if (options.UalField)
+        {
+            const Pcmf::Skeleton& skeleton{ualPreview->GetSkeleton()};
+            logger->Info("assets",
+                         "model=%s supplement=%s joints=%u limbs=%u pelvis=%.3f foot=%.3f primitives=%u",
+                         DefaultUalModelPath(),
+                         DefaultUalSupplementPath(),
+                         skeleton.JointCount,
+                         skeleton.LimbCount,
+                         static_cast<double>(ualPreview->GetPelvisHeight()),
+                         static_cast<double>(ualPreview->GetFootHeight()),
+                         loop.GetBackend().GetPrimitiveCount());
+        }
+        else
+        {
+            logger->Info("assets",
+                         "reference skeleton root=%u joints=%u primitives=%u",
+                         loop.GetSkeleton().RootJoint,
+                         loop.GetSkeleton().JointCount,
+                         loop.GetBackend().GetPrimitiveCount());
+        }
+        logger->Info("config",
+                     "terrain=%s primitive=%d preset=%u kernel=%d ual=%d fixed_dt=%.4f frames=%d",
+                     TerrainNameFromIndex(options.Terrain),
+                     options.ForcedPrimitive,
+                     static_cast<unsigned int>(options.AutoDrivePreset),
+                     options.KernelBody ? 1 : 0,
+                     options.UalField ? 1 : 0,
+                     static_cast<double>(options.FixedDeltaSeconds),
+                     options.FrameLimit);
 
         loop.SetAutoDrivePreset(options.AutoDrivePreset);
         Render::SceneRenderer sceneRenderer{};
         if (!sceneRenderer.Initialize(scene))
         {
             std::fprintf(stderr, "pcml: scene renderer initialization failed\n");
-            return 1;
+            return failVisual("scene renderer initialization failed");
         }
         Debug::DebugDraw draw{};
         if (!draw.Initialize())
         {
             std::fprintf(stderr, "pcml: debug draw initialization failed\n");
-            return 1;
+            return failVisual("debug draw initialization failed");
         }
 
         IMGUI_CHECKVERSION();
         if (ImGui::CreateContext() == nullptr)
         {
             std::fprintf(stderr, "pcml: ImGui context creation failed\n");
-            return 1;
+            return failVisual("ImGui context creation failed");
         }
         ImGui::GetIO().IniFilename = nullptr;
         ImGui::StyleColorsDark();
@@ -1401,14 +1946,14 @@ namespace Cbl::Demo
         {
             std::fprintf(stderr, "pcml: ImGui SDL3 backend initialization failed\n");
             ImGui::DestroyContext();
-            return 1;
+            return failVisual("ImGui SDL3 backend initialization failed");
         }
         if (!ImGui_ImplOpenGL3_Init())
         {
             std::fprintf(stderr, "pcml: ImGui OpenGL3 backend initialization failed\n");
             ImGui_ImplSDL3_Shutdown();
             ImGui::DestroyContext();
-            return 1;
+            return failVisual("ImGui OpenGL3 backend initialization failed");
         }
 
         Scene::Camera camera{};
@@ -1424,6 +1969,13 @@ namespace Cbl::Demo
         float accumulator{0.0F};
         std::uint64_t previousCounter{SDL_GetPerformanceCounter()};
         const bool deterministicCapture{options.FrameLimit > 0};
+        LogStats stats{};
+        std::uint32_t lastQuality{0U};
+        std::uint64_t lastMouseMotionLogMs{0U};
+        std::int32_t loggedPrimitive{loop.GetForcedPrimitive()};
+        std::uint8_t loggedPreset{loop.GetAutoDrivePreset()};
+        std::uint8_t loggedTerrain{options.Terrain};
+        bool loggedHud{showHud};
 
         while (running)
         {
@@ -1431,8 +1983,73 @@ namespace Cbl::Demo
             while (SDL_PollEvent(&event))
             {
                 (void)ImGui_ImplSDL3_ProcessEvent(&event);
+                const std::uint64_t inputFrame{static_cast<std::uint64_t>(renderedFrames)};
+                switch (event.type)
+                {
+                    case SDL_EVENT_KEY_DOWN:
+                    case SDL_EVENT_KEY_UP:
+                        logger->Input(inputFrame,
+                                      "key %s key=%u scancode=%d mod=0x%X repeat=%d",
+                                      (event.type == SDL_EVENT_KEY_DOWN) ? "down" : "up",
+                                      static_cast<unsigned int>(event.key.key),
+                                      static_cast<int>(event.key.scancode),
+                                      static_cast<unsigned int>(event.key.mod),
+                                      event.key.repeat ? 1 : 0);
+                        break;
+                    case SDL_EVENT_MOUSE_BUTTON_DOWN:
+                    case SDL_EVENT_MOUSE_BUTTON_UP:
+                        logger->Input(inputFrame,
+                                      "mouse %s button=%u clicks=%u x=%.1f y=%.1f",
+                                      (event.type == SDL_EVENT_MOUSE_BUTTON_DOWN) ? "down" : "up",
+                                      static_cast<unsigned int>(event.button.button),
+                                      static_cast<unsigned int>(event.button.clicks),
+                                      static_cast<double>(event.button.x),
+                                      static_cast<double>(event.button.y));
+                        break;
+                    case SDL_EVENT_MOUSE_MOTION:
+                    {
+                        const SDL_MouseButtonFlags buttons{SDL_GetMouseState(nullptr, nullptr)};
+                        const std::uint64_t nowMs{SDL_GetTicks()};
+                        if ((buttons != 0U) && ((nowMs - lastMouseMotionLogMs) >= 50U))
+                        {
+                            logger->Input(inputFrame,
+                                          "mouse motion buttons=0x%X dx=%.1f dy=%.1f x=%.1f y=%.1f",
+                                          static_cast<unsigned int>(buttons),
+                                          static_cast<double>(event.motion.xrel),
+                                          static_cast<double>(event.motion.yrel),
+                                          static_cast<double>(event.motion.x),
+                                          static_cast<double>(event.motion.y));
+                            lastMouseMotionLogMs = nowMs;
+                        }
+                        break;
+                    }
+                    case SDL_EVENT_MOUSE_WHEEL:
+                        logger->Input(inputFrame,
+                                      "mouse wheel x=%.2f y=%.2f",
+                                      static_cast<double>(event.wheel.x),
+                                      static_cast<double>(event.wheel.y));
+                        break;
+                    case SDL_EVENT_WINDOW_RESIZED:
+                        logger->Input(inputFrame,
+                                      "window resized width=%d height=%d",
+                                      static_cast<int>(event.window.data1),
+                                      static_cast<int>(event.window.data2));
+                        break;
+                    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+                    case SDL_EVENT_WINDOW_FOCUS_LOST:
+                        logger->Input(inputFrame,
+                                      "window %s",
+                                      (event.type == SDL_EVENT_WINDOW_FOCUS_GAINED) ? "focus gained" : "focus lost");
+                        break;
+                    case SDL_EVENT_QUIT:
+                        logger->Input(inputFrame, "window quit requested");
+                        break;
+                    default:
+                        break;
+                }
                 if (event.type == SDL_EVENT_QUIT)
                 {
+                    logger->Info("input", "action=quit source=window");
                     running = false;
                 }
                 else if ((event.type == SDL_EVENT_KEY_DOWN) && (event.key.repeat == 0))
@@ -1440,10 +2057,12 @@ namespace Cbl::Demo
                     const bool control{(event.key.mod & SDL_KMOD_CTRL) != 0};
                     if ((event.key.key == SDLK_Q) && control)
                     {
+                        logger->Info("input", "action=quit source=keyboard");
                         running = false;
                     }
                     else if (event.key.key == SDLK_R)
                     {
+                        logger->Info("input", "action=reset");
                         loop.Reset();
                         runtimeFailed = false;
                         failureReported = false;
@@ -1451,6 +2070,7 @@ namespace Cbl::Demo
                     else if (event.key.key == SDLK_T)
                     {
                         options.Terrain = static_cast<std::uint8_t>((options.Terrain + 1U) % 4U);
+                        logger->Info("input", "action=terrain terrain=%s", TerrainNameFromIndex(options.Terrain));
                         BuildRenderScene(options.Terrain, scene);
                         (void)sceneRenderer.Initialize(scene);
                         loop.SetTerrain(options.Terrain);
@@ -1460,6 +2080,7 @@ namespace Cbl::Demo
                     else if (event.key.key == SDLK_F1)
                     {
                         showHud = !showHud;
+                        logger->Info("input", "action=hud visible=%d", showHud ? 1 : 0);
                     }
                 }
                 else if ((event.type == SDL_EVENT_MOUSE_MOTION) && (!ImGui::GetIO().WantCaptureMouse) &&
@@ -1494,12 +2115,25 @@ namespace Cbl::Demo
             // the selected animation, and the animation layer follows its movement preset.
             // Manual keys remain the fused body's input and are overridden when auto-drive is on.
             const Pcml::PcmlInput input{ReadInput(keys)};
+            LogInputSnapshot(*logger, static_cast<std::uint64_t>(renderedFrames), input);
             const std::uint32_t maxSteps{deterministicCapture ? 1U : 8U};
             if (deterministicCapture)
             {
                 // One fixed tick per rendered frame keeps --frames and the capture tick exact.
                 loop.SetInput(input);
                 loop.Tick();
+                LogTick(*logger,
+                        loop,
+                        static_cast<std::uint64_t>(renderedFrames),
+                        options.Terrain,
+                        ModeName(gActiveLayer),
+                        stats,
+                        lastQuality);
+                if ((renderedFrames % 30) == 0)
+                {
+                    LogAnimationWeights(
+                        *logger, loop, static_cast<std::uint64_t>(renderedFrames), ModeName(gActiveLayer));
+                }
             }
             else
             {
@@ -1514,13 +2148,29 @@ namespace Cbl::Demo
                     accumulator -= loop.GetConfig().FixedDeltaSeconds;
                     loop.SetInput(input);
                     loop.Tick();
+                    LogTick(*logger,
+                            loop,
+                            static_cast<std::uint64_t>(renderedFrames),
+                            options.Terrain,
+                            ModeName(gActiveLayer),
+                            stats,
+                            lastQuality);
                     ++steps;
+                }
+                if (((renderedFrames % 30) == 0) && (steps > 0U))
+                {
+                    LogAnimationWeights(
+                        *logger, loop, static_cast<std::uint64_t>(renderedFrames), ModeName(gActiveLayer));
                 }
             }
             if (!loop.IsHealthy() && !failureReported)
             {
                 runtimeFailed = true;
                 failureReported = true;
+                logger->Error("tick",
+                              "tick %llu failed: %s",
+                              static_cast<unsigned long long>(loop.GetTick()),
+                              loop.GetLastError());
                 std::fprintf(stderr, "pcml: tick failed: %s\n", loop.GetLastError());
             }
 
@@ -1533,15 +2183,29 @@ namespace Cbl::Demo
             Pcmf::Pose visiblePose{};
             Pcmf::DecodePose(loop.GetPose(), visiblePose);
             ualPreview->Update(visiblePose);
-            if (options.TraceAlign)
+            if (((renderedFrames % 30) == 0) || options.TraceAlign)
             {
                 std::uint32_t worstJoint{0U};
                 const float error{
                     ualPreview->MeasureAlignment(loop.GetWorldPose(), visibleRoot, loop.GetBodyYaw(), worstJoint)};
-                std::printf("ual-align: frame=%d worst=%.4f m joint=%u\n",
-                            renderedFrames,
-                            static_cast<double>(error),
-                            worstJoint);
+                stats.MaxAlignment = std::max(stats.MaxAlignment, static_cast<double>(error));
+                logger->Debug(
+                    "align", "frame=%d worst=%.4f m joint=%u", renderedFrames, static_cast<double>(error), worstJoint);
+                if (error > 0.10F)
+                {
+                    logger->Warn("align",
+                                 "frame=%d UAL/PCMF worst joint error %.4f m exceeds 0.10 m (joint=%u)",
+                                 renderedFrames,
+                                 static_cast<double>(error),
+                                 worstJoint);
+                }
+                if (options.TraceAlign)
+                {
+                    std::printf("ual-align: frame=%d worst=%.4f m joint=%u\n",
+                                renderedFrames,
+                                static_cast<double>(error),
+                                worstJoint);
+                }
             }
 
             int width{0};
@@ -1577,6 +2241,26 @@ namespace Cbl::Demo
             ImGui::NewFrame();
             DrawHud(loop, showHud, static_cast<std::uint32_t>(renderedFrames));
             DrawShowcasePanel(loop, options.Terrain);
+            if (loop.GetForcedPrimitive() != loggedPrimitive)
+            {
+                loggedPrimitive = loop.GetForcedPrimitive();
+                logger->Info("input", "action=select_primitive primitive=%d", loggedPrimitive);
+            }
+            if (loop.GetAutoDrivePreset() != loggedPreset)
+            {
+                loggedPreset = loop.GetAutoDrivePreset();
+                logger->Info("input", "action=select_preset preset=%u", static_cast<unsigned int>(loggedPreset));
+            }
+            if (options.Terrain != loggedTerrain)
+            {
+                loggedTerrain = options.Terrain;
+                logger->Info("input", "action=terrain terrain=%s", TerrainNameFromIndex(loggedTerrain));
+            }
+            if (showHud != loggedHud)
+            {
+                loggedHud = showHud;
+                logger->Info("input", "action=hud visible=%d", loggedHud ? 1 : 0);
+            }
             ImGui::Render();
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
@@ -1588,7 +2272,12 @@ namespace Cbl::Demo
                 screenshotOk = Core::CaptureScreenshot(options.ScreenshotPath, width, height);
                 if (!screenshotOk)
                 {
+                    logger->Error("capture", "screenshot failed: %s", options.ScreenshotPath);
                     std::fprintf(stderr, "pcml: screenshot failed: %s\n", options.ScreenshotPath);
+                }
+                else
+                {
+                    logger->Info("capture", "screenshot=%s", options.ScreenshotPath);
                 }
             }
             window.SwapBuffers();
@@ -1601,6 +2290,10 @@ namespace Cbl::Demo
                 ImGui_ImplOpenGL3_Shutdown();
                 ImGui_ImplSDL3_Shutdown();
                 ImGui::DestroyContext();
+                const Log::Summary summary{
+                    SuccessSummary(stats, *logger, false, static_cast<std::uint64_t>(renderedFrames), loop.GetTick())};
+                (void)FinishLogging(*logger, summary, options.LogSelfTest);
+                gLog = nullptr;
                 return 1;
             }
         }
@@ -1608,6 +2301,11 @@ namespace Cbl::Demo
         ImGui_ImplOpenGL3_Shutdown();
         ImGui_ImplSDL3_Shutdown();
         ImGui::DestroyContext();
-        return runtimeFailed ? 1 : 0;
+        const bool healthy{!runtimeFailed && loop.IsHealthy()};
+        const Log::Summary summary{
+            SuccessSummary(stats, *logger, healthy, static_cast<std::uint64_t>(renderedFrames), loop.GetTick())};
+        const bool logOk{FinishLogging(*logger, summary, options.LogSelfTest)};
+        gLog = nullptr;
+        return (runtimeFailed || !logOk) ? 1 : 0;
     }
 }  // namespace Cbl::Demo

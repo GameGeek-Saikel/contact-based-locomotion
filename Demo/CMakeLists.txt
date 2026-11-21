@@ -149,6 +149,7 @@ add_library(CBLDemoKit STATIC
     Kit/Core/Screenshot.cpp
     Kit/Core/Window.cpp
     Kit/Debug/DebugDraw.cpp
+    Kit/Log/DemoLog.cpp
     Kit/Render/ImageWriter.cpp
     Kit/Render/Mesh.cpp
     Kit/Render/MeshBuilder.cpp
@@ -293,6 +294,13 @@ endif()
         add_test(NAME CBLUalRetargetAlign
             COMMAND CBLDemo --mode animation --headless --frames 120 --align-limit 0.05)
         set_tests_properties(CBLUalRetargetAlign PROPERTIES LABELS "ual;demo;animation")
+
+        # Run log self-test: demo.log/input.log/ticks.csv must be complete and error-free.
+        add_test(NAME CBLDemoLogSelfTest
+            COMMAND CBLDemo --mode physics --headless --frames 60 --terrain flat
+                    --log-dir "${CMAKE_CURRENT_BINARY_DIR}/logs-test" --log-selftest)
+        set_tests_properties(CBLDemoLogSelfTest PROPERTIES LABELS "demo;log"
+            PASS_REGULAR_EXPRESSION "DEMO_LOG_SELFTEST PASS")
 
         add_test(NAME CBLPcmfAnimationHeadlessSmoke
             COMMAND CBLDemo --mode animation --headless --frames 90 --terrain course)

@@ -106,7 +106,7 @@ Build\cbl.bat -Task run -Mode fused         rem 脚本化启动
 | `animation`（`pcmf` 别名） | 参考身体 + PCMF 融合预设（Walk→Jog、方向扫掠、原地转身）与四种地形 | [PCMF 展示](Docs/Implementation/PcmfPreview.md) |
 | `reference` / `reference-animation` / `capsule` | 借用的 Motion Matching 融合/纯动画参考与胶囊物理参考 | [Animation Lab](Docs/Testing/AnimationLab.md)、[Physics Lab](Docs/Testing/PhysicsLab.md) |
 
-三个展示层共用 PCMF HUD；`F1` 隐藏，`Ctrl+Q` 退出。参考 AnimationLab 模式保留自己的面板（默认英文，`F3` 切中文，`F2` 收起）。见 [Debug UI](Docs/Implementation/DebugUi.md)。
+每次展示运行会在 `Build/out/logs` 下写入 `demo.log`、`input.log` 与 `ticks.csv`（可用 `--log-dir` 改写）；`--log-selftest` 校验会话文件。三个展示层共用 PCMF HUD；`F1` 隐藏，`Ctrl+Q` 退出。参考 AnimationLab 模式保留自己的面板（默认英文，`F3` 切中文，`F2` 收起）。见 [Debug UI](Docs/Implementation/DebugUi.md)。
 
 ## 接入
 
@@ -136,13 +136,13 @@ Build\cbl.bat -Task run -Mode fused         rem 脚本化启动
 ## 测试
 
 ```cmd
-Build\cbl.bat -Task test       rem 73 个 CTest 项，656 个 GoogleTest 用例
+Build\cbl.bat -Task test       rem 74 个 CTest 项，656 个 GoogleTest 用例
 Build\cbl.bat -Task gate       rem clang-cl 严格告警
 Build\cbl.bat -Task format     rem clang-format 23.1.2 基线
 Build\cbl.bat -Task lint       rem 源码模式扫描
 ```
 
-CTest 每个测试目标注册一项。73 项覆盖内核、验收、动画、物理、Demo 探针与基准；九个 GoogleTest 二进制共 656 个用例。目标清单、探针矩阵与验收证据见 [Docs/Testing/README.md](Docs/Testing/README.md)。
+CTest 每个测试目标注册一项。74 项覆盖内核、验收、动画、物理、Demo 探针与基准；九个 GoogleTest 二进制共 656 个用例。目标清单、探针矩阵与验收证据见 [Docs/Testing/README.md](Docs/Testing/README.md)。
 
 ## 文档
 

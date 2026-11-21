@@ -19,7 +19,7 @@ rem   Build\run-demo.bat -Mode animation          pure animation: PCMF blending 
 rem   Build\run-demo.bat -Mode reference          borrowed Motion Matching, fused
 rem   Build\run-demo.bat -Mode reference-animation borrowed Motion Matching, pure animation
 rem   Build\run-demo.bat -Mode capsule            capsule-only kernel reference
-rem   Build\run-demo.bat -Check                   layer smoke + retarget gate + screenshot
+rem   Build\run-demo.bat -Check                   smoke + retarget + log self-test + screenshot
 rem
 rem Layer options: -Terrain flat|course|endless-slope|stairs, -Primitive N.
 rem Any other argument passes through to the demo, for example --preset 1 or
@@ -224,6 +224,7 @@ call :CheckCase "Pure physics (stairs)" "--mode physics --headless --frames !FRA
 call :CheckCase "Pure physics backward" "--mode physics --headless --frames !FRAMES! --terrain flat --primitive 2" "pcml-headless" ""
 call :CheckCase "Pure animation blend" "--mode animation --headless --frames !FRAMES! --terrain flat --preset 1" "pcml-headless" ""
 call :CheckCase "UAL retarget gate" "--mode animation --headless --frames !FRAMES! --align-limit 0.05" "ual-align-final" ""
+call :CheckCase "Run log self-test" "--mode physics --headless --frames 60 --terrain flat --log-dir Build\out\logs-check --log-selftest" "DEMO_LOG_SELFTEST PASS" ""
 if "!QUICK!"=="0" (
     call :CheckCase "Reference MM smoke" "--mode reference-animation --headless --frames !FRAMES!" "HEADLESS_OK" ""
     call :CheckCase "Reference contact probe" "--mode reference --contact-probe --scene full" "CONTACT_OK" ""
@@ -275,7 +276,7 @@ if not "%CASE_REQ%"=="" (
 )
 rem Detail is the last layer/probe diagnostic, falling back to the last non-empty line.
 set "CASE_DETAIL="
-for /f "usebackq delims=" %%L in (`findstr /R /C:"^pcml-headless" /C:"^ual-align-final" /C:"^ANIM_HEADLESS" /C:"^CONTACT_" "!CHECK_OUT!"`) do set "CASE_DETAIL=%%L"
+for /f "usebackq delims=" %%L in (`findstr /R /C:"^pcml-headless" /C:"^ual-align-final" /C:"^DEMO_LOG" /C:"^ANIM_HEADLESS" /C:"^CONTACT_" "!CHECK_OUT!"`) do set "CASE_DETAIL=%%L"
 if not defined CASE_DETAIL (
     for /f "usebackq delims=" %%L in ("!CHECK_OUT!") do if not "%%L"=="" set "CASE_DETAIL=%%L"
 )

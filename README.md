@@ -104,7 +104,7 @@ Build\cbl.bat -Task run -Mode fused         rem scripted launch
 | `animation` (`pcmf` alias) | Reference body with PCMF blending presets (Walk→Jog, direction sweep, turn) and four terrains | [PCMF showcase](Docs/Implementation/PcmfPreview.md) |
 | `reference` / `reference-animation` / `capsule` | Borrowed Motion Matching fused/pure-animation reference and capsule-only kernel reference | [Animation Lab](Docs/Testing/AnimationLab.md), [Physics Lab](Docs/Testing/PhysicsLab.md) |
 
-The three showcase layers draw the PCMF HUD; `F1` hides it and `Ctrl+Q` quits. The reference AnimationLab modes keep their own options/animation/performance/physics panel: it starts in English and switches to Chinese with `F3` or `--debug-language zh`; `F2` collapses it. See [Debug UI](Docs/Implementation/DebugUi.md).
+Every showcase run writes `demo.log`, `input.log`, and `ticks.csv` under `Build/out/logs` (override with `--log-dir`); `--log-selftest` validates the session. The three showcase layers draw the PCMF HUD; `F1` hides it and `Ctrl+Q` quits. The reference AnimationLab modes keep their own options/animation/performance/physics panel: it starts in English and switches to Chinese with `F3` or `--debug-language zh`; `F2` collapses it. See [Debug UI](Docs/Implementation/DebugUi.md).
 
 ## Integration
 
@@ -134,13 +134,13 @@ The three showcase layers draw the PCMF HUD; `F1` hides it and `Ctrl+Q` quits. T
 ## Testing
 
 ```cmd
-Build\cbl.bat -Task test       rem 73 CTest entries, 656 GoogleTest cases
+Build\cbl.bat -Task test       rem 74 CTest entries, 656 GoogleTest cases
 Build\cbl.bat -Task gate       rem clang-cl strict warnings
 Build\cbl.bat -Task format     rem clang-format 23.1.2 baseline
 Build\cbl.bat -Task lint       rem source-pattern scan
 ```
 
-CTest registers one entry per test target. The 73 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the nine GoogleTest binaries contain 656 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
+CTest registers one entry per test target. The 74 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the nine GoogleTest binaries contain 656 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
 
 ## Documentation
 
