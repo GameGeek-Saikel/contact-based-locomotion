@@ -1829,6 +1829,7 @@ namespace Cbl::Demo
         }
         // 逐片段调参表在数据库就绪后建一次；之后只 resize 不重建数据库。
         ResetLabClipTuning(app);
+        if ((options.ForceConfigPath != nullptr) || options.ClipShowcase)
         {
             const char* forceConfig{options.ForceConfigPath};
             if (forceConfig == nullptr)

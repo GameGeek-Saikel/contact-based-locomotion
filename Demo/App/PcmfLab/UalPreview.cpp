@@ -179,6 +179,17 @@ namespace Cbl::Demo::PcmfLab
             limb.SolePoints[1] = Pcmf::Vector3{0.0F, 0.16F, -0.08F};
         }
 
+        const std::int32_t pelvisRootNode{FindNode(Asset, "pelvis")};
+        if ((pelvisRootNode >= 0) && (static_cast<std::size_t>(pelvisRootNode) < nodeToJoint.size()) &&
+            (nodeToJoint[static_cast<std::size_t>(pelvisRootNode)] >= 0))
+        {
+            const std::uint32_t pelvisJoint{
+                static_cast<std::uint32_t>(nodeToJoint[static_cast<std::size_t>(pelvisRootNode)])};
+            SkeletonData.RootJoint = pelvisJoint;
+            SkeletonData.Joints[pelvisJoint].Parent = 0xFFFFFFFFU;
+            SkeletonData.Joints[pelvisJoint].Bind.Translation = Pcmf::Vector3{};
+        }
+
         Pcmf::FieldSettings settings{};
         settings.TopK = 4U;
         settings.Temperature = 0.12F;
@@ -238,10 +249,10 @@ namespace Cbl::Demo::PcmfLab
         FieldData = std::move(field);
         PelvisHeight = 0.0F;
         const std::vector<Math::Mat4>& globals{Player.GetNodeGlobals()};
-        if (!JointToNode.empty() && (JointToNode[0] >= 0) &&
-            (static_cast<std::size_t>(JointToNode[0]) < globals.size()))
+        const std::int32_t pelvisNode{FindNode(Asset, "pelvis")};
+        if ((pelvisNode >= 0) && (static_cast<std::size_t>(pelvisNode) < globals.size()))
         {
-            PelvisHeight = std::max(0.0F, glm::vec3(globals[static_cast<std::size_t>(JointToNode[0])][3]).y);
+            PelvisHeight = std::max(0.0F, glm::vec3(globals[static_cast<std::size_t>(pelvisNode)][3]).y);
         }
         Initialized = true;
         return true;
