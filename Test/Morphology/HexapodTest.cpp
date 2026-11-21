@@ -14,7 +14,7 @@
 #include <Cbl/Core/Contacts/Budget.h>
 #include <Cbl/Core/Contacts/Solve.h>
 #include <Cbl/Core/Contacts/Support.h>
-#include <Cbl/Core/Coupling/Coupling.h>
+#include <Cbl/Coupling/Coupling.h>
 
 #include <Cbl/Tests/ContactSolveSupport.h>
 #include <Cbl/Tests/GeometryGenerators.h>

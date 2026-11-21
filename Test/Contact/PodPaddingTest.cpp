@@ -83,8 +83,20 @@ namespace Cbl::Tests
     TEST(PodPadding, SlideCore)
     {
         // 负向对照：故意带填充的局部类型必须被检出，否则守卫在本编译器上会空转。
-        EXPECT_EQ(FirstDifferingByte<DeliberatelyPadded>(), 1U)
-            << "本编译器在聚合初始化时清零了填充：垃圾背景守卫会失真，需改用其它判据";
+        // 不能对负向类型用 T{}：GCC 15 起聚合值初始化会清零填充，守卫就测不到填充。
+        // 这里用默认初始化再逐字段赋值，保留垃圾背景中的填充字节。
+        alignas(DeliberatelyPadded) unsigned char left[sizeof(DeliberatelyPadded)];
+        alignas(DeliberatelyPadded) unsigned char right[sizeof(DeliberatelyPadded)];
+        std::memset(left, 0xCD, sizeof(DeliberatelyPadded));
+        std::memset(right, 0xAB, sizeof(DeliberatelyPadded));
+        auto* leftPadded{::new (static_cast<void*>(left)) DeliberatelyPadded};
+        auto* rightPadded{::new (static_cast<void*>(right)) DeliberatelyPadded};
+        leftPadded->A = 0U;
+        leftPadded->B = 0U;
+        rightPadded->A = 0U;
+        rightPadded->B = 0U;
+        EXPECT_NE(std::memcmp(left, right, sizeof(DeliberatelyPadded)), 0)
+            << "本编译器在本判据下也测不到隐式填充，需要改用其它判据";
 
         ExpectNoImplicitPadding<Contacts::SlideCommand>("SlideCommand");
         ExpectNoImplicitPadding<Contacts::SweepHit>("SweepHit");

@@ -13,6 +13,7 @@ rem One binary. The default is the fused demo (animation Lab + CBL kernel); the 
 rem   Build\run-demo.bat                    menu (fused by default)
 rem   Build\run-demo.bat -Mode fused        fused demo: animation Lab + kernel locomotion
 rem   Build\run-demo.bat -Mode animation    animation-only subset (input-integrated motion)
+rem   Build\run-demo.bat -Mode pcmf          PCMF pure-animation preview (minimal PCML loop)
 rem   Build\run-demo.bat -Mode physics -Headless --frames 600
 rem   Build\run-demo.bat -Check             probe self-check: animation subset + fused motion gate + screenshot
 rem An incremental build runs before launch.
@@ -86,9 +87,9 @@ shift
 goto :parse
 :parsed
 
-if /i not "!MODE!"=="menu" if /i not "!MODE!"=="fused" if /i not "!MODE!"=="animation" if /i not "!MODE!"=="physics" (
+if /i not "!MODE!"=="menu" if /i not "!MODE!"=="fused" if /i not "!MODE!"=="animation" if /i not "!MODE!"=="pcmf" if /i not "!MODE!"=="physics" (
     echo Unknown Mode: !MODE!
-    echo Valid modes: fused, animation, physics.
+    echo Valid modes: fused, animation, pcmf, physics.
     exit /b 2
 )
 
@@ -108,28 +109,30 @@ if /i "!MODE!"=="menu" if "!CHECK!"=="0" (
     echo   ------------------
     echo    [1] Fused demo       Animation Lab + CBL kernel: grounding gate / material friction / slip gate; default
     echo    [2] Animation Lab    Motion Matching / test terrain; input-integrated motion
-    echo    [3] Physics Lab      Visualization: capsule proxy + contact solve
-    echo    [4] Physics CLI      Headless: scripted scenario + StateHash
-    echo    [5] Probe self-check Animation subset + fused motion gate + screenshot; no window
+    echo    [3] PCMF preview     Pure-animation PCMF: phase / pattern / plan / force HUD
+    echo    [4] Physics Lab      Visualization: capsule proxy + contact solve
+    echo    [5] Physics CLI      Headless: scripted scenario + StateHash
+    echo    [6] Probe self-check Animation subset + fused motion gate + screenshot; no window
     echo    [q] Quit
     echo.
     set "CHOICE="
-    set /p "CHOICE=  Select 1-5 or q (Enter = 1): "
+    set /p "CHOICE=  Select 1-6 or q (Enter = 1): "
     if not defined CHOICE set "CHOICE=1"
     if defined CHOICE set "CHOICE=!CHOICE: =!"
     if /i "!CHOICE!"=="1" set "MODE=fused"
     if /i "!CHOICE!"=="2" set "MODE=animation"
-    if /i "!CHOICE!"=="3" set "MODE=physics"
-    if /i "!CHOICE!"=="4" (
+    if /i "!CHOICE!"=="3" set "MODE=pcmf"
+    if /i "!CHOICE!"=="4" set "MODE=physics"
+    if /i "!CHOICE!"=="5" (
         set "MODE=physics"
         set "HEADLESS=1"
     )
-    if /i "!CHOICE!"=="5" set "CHECK=1"
+    if /i "!CHOICE!"=="6" set "CHECK=1"
     if /i "!CHOICE!"=="q" goto :done
-    if /i not "!CHOICE!"=="1" if /i not "!CHOICE!"=="2" if /i not "!CHOICE!"=="3" if /i not "!CHOICE!"=="4" if /i not "!CHOICE!"=="5" (
+    if /i not "!CHOICE!"=="1" if /i not "!CHOICE!"=="2" if /i not "!CHOICE!"=="3" if /i not "!CHOICE!"=="4" if /i not "!CHOICE!"=="5" if /i not "!CHOICE!"=="6" (
         if /i not "!CHOICE!"=="q" (
             echo   Invalid choice: !CHOICE!
-            echo   Valid choices: 1-5 or q.
+            echo   Valid choices: 1-6 or q.
             goto :fail
         )
     )

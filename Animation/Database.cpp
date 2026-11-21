@@ -24,7 +24,7 @@ namespace
     using namespace Cbl::Anim;
 
     constexpr std::uint32_t Magic{0x4D4D4243U};  // "CBMM"
-    // v2: 6 段轨迹特征（57 维）与随库序列化的 TrajectoryTimes；旧 36 维布局不兼容。
+    // 当前格式：6 段轨迹特征（57 维）与随库序列化的 TrajectoryTimes；旧 36 维布局不兼容。
     // v3: 原地片段 authoring 速度改为步幅估计（Sprint 8.18 → 3.66 m/s），旧库速度字段失效；
     //     Sprint_Enter/Exit 转场按 1× 播放（authoring speed 0）。
     // v9: ContactFrame 增加按实际接触时长归一化的前摇。

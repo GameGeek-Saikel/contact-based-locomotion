@@ -1,6 +1,6 @@
 # Positioning
 
-This page states the target architecture and the claim boundary. It describes the system the project is building; the reference implementation is a comparison baseline, not the design. Status is defined in [Status](Status.md).
+This page states the target architecture and the claim boundary. It describes the system the project is building; a bounded PCMF prototype and the motion scheduler implement part of it, while the borrowed Motion Matching backend remains a comparison baseline, not the design. Status is defined in [Status](Status.md).
 
 ## Target architecture
 
@@ -30,7 +30,7 @@ The target body is **upright, yaw-only, and quasi-static** for load: no CoM offs
 
 | Claim | Status (see [Status](Status.md)) |
 |---|---|
-| A deterministic contact-impulse kernel writes horizontal/contact state | Implemented core; v2 contract target |
+| A deterministic contact-impulse kernel writes horizontal/contact state | Implemented core; motion-contract fields installed |
 | Vertical height/facing/collision are accounted channels | Specified; reference accounting path |
 | Input does not write body state; it proposes phase and a clipped station-foot interval | Target contract |
 | The PCMF is a compact field + one contact solve + force feedback | Specified |
@@ -76,14 +76,14 @@ The contract has eight limb channels. The field is not automatically morphology-
 | Layer | Code | May write | Must not write |
 |---|---|---|---|
 | Kernel | `Cbl/` | Horizontal/contact state; accounted height/facing/collision | Pose, phase |
-| PCMF | `Animation/PCMF/` target; reference backend in `Animation/`/`Demo/Animation` | Pose, phase proposal, plan, anchors, report | Body state |
-| Coupling | `Bridge/`, `Cbl/Core/Coupling` | Schedule, prediction, bounded corrections | Body state, pose itself |
+| PCMF | `Cbl/Animation/Pcmf/` prototype; reference backend in `Animation/`/`Demo/Animation` | Pose, phase proposal, plan, anchors, report | Body state |
+| Coupling | `Bridge/`, `Cbl/Coupling` | Schedule, prediction, bounded corrections | Body state, pose itself |
 
 The target module path and the borrowed reference backend are separate. The contract types live in the kernel install tree because they are part of the stable C ABI; the PCMF backend is C++ behind the contract.
 
 ## Tick order
 
-There is one normative sequence: apply the plan committed at the previous tick, predict the current report, validate it (phase window, anchor/foothold, contact state, confidence, impulse cap), step the kernel, build query v2, evaluate PCMF, correct against the actual report, then branch on `TickKind`: on a `ReplanTick` draft, validate, and commit the next plan; on a `LeaseTick` carry or extend the lease without a draft or commit. The reference latch is a fallback only. See [Frame pipeline](FramePipeline.md) and [Latency](Latency.md).
+There is one normative sequence: apply the plan committed at the previous tick, predict the current report, validate it (phase window, anchor/foothold, contact state, confidence, impulse cap), step the kernel, build motion query, evaluate PCMF, correct against the actual report, then branch on `TickKind`: on a `ReplanTick` draft, validate, and commit the next plan; on a `LeaseTick` carry or extend the lease without a draft or commit. The reference latch is a fallback only. See [Frame pipeline](FramePipeline.md) and [Latency](Latency.md).
 
 ## Performance
 
@@ -106,7 +106,7 @@ The kernel budget is 0.07-0.15 ms/character for common humanoid motion, which is
 ## Related documents
 
 - [Claim boundary](ClaimBoundary.md): physical vs accounted.
-- [Phase model](PhaseModel.md), [Contact plan](ContactPlan.md), [Contract v2](ContractV2.md), [Field asset](FieldAsset.md).
+- [Phase model](PhaseModel.md), [Contact plan](ContactPlan.md), [Motion contract](Contract.md), [Field asset](FieldAsset.md).
 - [Status](Status.md): canonical status matrix.
 - [Kernel](Kernel.md), [Animation](Animation.md), [Motion adaptation](MotionAdaptation.md), [Coupling](Coupling.md), [Latency](Latency.md), [Frame pipeline](FramePipeline.md).
 - [Performance budget](../Reference/PerformanceBudget.md).

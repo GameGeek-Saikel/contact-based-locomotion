@@ -7,7 +7,7 @@ Terms and abbreviations used in this repository.
 | CBL | Contact-Based Locomotion; the project name |
 | Fully physical body state | Narrow claim: horizontal position and velocity are produced by contact impulses. Vertical height, facing, and collision are accounted kinematic channels, not contact-impulse physics. Input and animation never write body state. |
 | Contact program | Data that defines a movement technique: pattern, turn curve, impulse profile, force site, surface response |
-| Force site | A per-limb point where a contact force may be applied; force, direction, wind-up, follow-through, brake, slip limit. Carried to the PCMF through the contract-v2 force/impulse channel. |
+| Force site | A per-limb point where a contact force may be applied; force, direction, wind-up, follow-through, brake, slip limit. Carried to the PCMF through the motion-contract force/impulse channel. |
 | LDF | Locomotion Description Format; the locomotion data package |
 | ECS | Entity-Component-System; the kernel delivery contract |
 | ABI | Application Binary Interface; the stable C facade |
@@ -34,8 +34,8 @@ Terms and abbreviations used in this repository.
 | Prediction / correction | Target schedule: predict the current report, serve it to the kernel, then correct with the actual report |
 | Absolute anchor slip | Distance between the current foot contact point and the contact point captured when support began; a distance, not a speed. Implemented in the demo per-leg force cut and dedicated slip probes; display grounding is a separate speed gate (see [Slip metric](../Architecture/SlipMetric.md)) |
 | Slip ratio | Support-foot displacement or slip speed divided by body displacement or speed; a diagnostic, not the absolute slip |
-| MotionQueryV2 | Downward query: body state + reachable trajectory + per-limb force/contact + supports + environment + aim |
-| MotionReportV2 | Upward report: pose, phase proposal, anchors, actual travel, absolute slip, force response, quality |
+| MotionQuery | Downward query: body state + reachable trajectory + per-limb force/contact + supports + environment + aim |
+| MotionReport | Upward report: pose, phase proposal, anchors, actual travel, absolute slip, force response, quality |
 | MotionLedger | Coupling authority, residual, and event ledger |
 | Kernel / Blended / Decoupled | Coupling authority modes; `Coupled` is removed or bounded in the target contract |
 | Root motion | Root displacement and yaw extracted from an animation clip |
@@ -47,7 +47,7 @@ Terms and abbreviations used in this repository.
 | Phase epoch | Monotonic id for a phase/plan reset/discontinuity |
 | Contact pattern | Discrete per-limb windows/order/duty selected with hysteresis; not fractional support |
 | Contact plan | Horizon of plant/release ticks, footholds, support schedule, confidence |
-| Contract v2 | Versioned `MotionQueryV2`/`MotionReportV2` fields, capacities, validation, pose transport, determinism |
+| Motion contract | Fixed-capacity `MotionQuery`/`MotionReport`/`ContactPlan`/pose blocks, validation, transport, determinism |
 | Field asset | Versioned PCMF binary: basis/coefficients, anchors, metric/temperature, patterns, coverage, retarget, checksum |
 | Prediction debt | Predicted minus actual impulse, recorded and repaid or clipped by correction |
 | Status matrix | Canonical architecture status table in `Status.md` |

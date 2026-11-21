@@ -27,7 +27,7 @@
 #include <Animation/Skeleton.h>
 #include <Animation/Types.h>
 
-#include <Cbl/Core/Coupling/FootSlip.h>
+#include <Cbl/Coupling/FootSlip.h>
 #include <Cbl/Host/Backend/DemoHostCharacter.h>
 #include <Cbl/Host/Backend/FootAnchorSlip.h>
 #include <Cbl/Host/Geometry/ReferenceGeometry.h>

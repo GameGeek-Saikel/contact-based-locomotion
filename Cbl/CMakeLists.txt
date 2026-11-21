@@ -15,9 +15,6 @@ add_library(CBLKernel STATIC
     Core/Contacts/Slide.cpp
     Core/Contacts/Solve.cpp
     Core/Contacts/Support.cpp
-    Core/Coupling/Contract.cpp
-    Core/Coupling/Coupling.cpp
-    Core/Coupling/Scheduler.cpp
     Core/Data/Ldf.cpp
     Ecs/SystemContract.cpp
     Core/Locomotion/Authority.cpp
@@ -61,6 +58,14 @@ endif()
 
 cbl_add_kernel_constraint_check(CBLKernel)
 
+# The coupling layer is a sibling layer, not a kernel subsystem: it owns the motion
+# contract, plan slots, prediction/correction, and ledgers, and is built separately.
+add_subdirectory(Coupling)
+
+if(CBL_BUILD_PCMF)
+    add_subdirectory(Animation)
+endif()
+
 if(CBL_INSTALL)
     # 接口目标没有产物，单独安装且不指定安装目录。
     install(TARGETS CBLKernelSettings EXPORT CBLTargets)
@@ -76,6 +81,8 @@ if(CBL_INSTALL)
         FILES_MATCHING PATTERN "*.h"
         # Host/ 是参考适配器（不安装的静态库），不能混进内核头安装集。
         PATTERN "Host" EXCLUDE
+        PATTERN "Coupling" EXCLUDE
+        PATTERN "Animation" EXCLUDE
         PATTERN "*.hpp"
         PATTERN "*.hxx"
         PATTERN "*.inl")

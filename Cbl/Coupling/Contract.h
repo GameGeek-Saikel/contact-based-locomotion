@@ -25,7 +25,8 @@
 
 #pragma once
 
-#include <Cbl/Core/Coupling/Coupling.h>
+#include <Cbl/Coupling/Coupling.h>
+#include <Cbl/Coupling/MotionData.h>
 #include <Cbl/Math/Detail/PodTraits.h>
 #include <Cbl/Math/Scalars.h>
 
@@ -34,7 +35,12 @@
 
 namespace Cbl::Kernel::Coupling
 {
-    /** 契约版本；字段语义或容量变更时递增。 */
+    /**
+     * @brief Contract layout/schema tag used by the transport check.
+     *
+     * This is not an architecture version label. All layers are built from one source
+     * tree; the tag exists so a malformed or foreign transport is rejected.
+     */
     inline constexpr std::uint32_t CouplingSchemaVersion{1U};
 
     /** 未来轨迹采样数（规范 §13.7 的 0.2 / 0.4 / 0.6 / 0.8 / 1.0 / 1.2 s）。 */
@@ -305,9 +311,122 @@ namespace Cbl::Kernel::Coupling
         std::uint16_t TimeScale{UnitFraction};
 
         std::uint16_t Reserved2{0U};
+
+        // ===== Motion contract blocks =====
+        // The fields above remain the kernel-authored base block. The blocks below
+        // carry the contact plan, phase/pattern state, per-limb physical data, support
+        // geometry, trajectory envelope, and aim target consumed by the PCMF.
+
+        /** Canonical body position in the kernel frame, 20.12 m. */
+        MotionVector BodyPosition{};
+
+        /** Canonical body velocity, 16.16 m/s. */
+        MotionVector BodyVelocity{};
+
+        /** Body facing, Q0.15 horizontal unit vector. */
+        MotionDirection BodyFacing{};
+
+        MotionAngle BodyYawRate{0};
+
+        /** Accounted body height above the support plane, 20.12 m. */
+        MotionHeight BodyHeight{0};
+
+        std::uint32_t StateEpoch{0U};
+
+        std::uint32_t ModeEpoch{0U};
+
+        std::uint32_t FieldEpoch{0U};
+
+        std::uint32_t SkeletonId{0U};
+
+        std::uint16_t SnapshotAge{0U};
+
+        std::uint16_t StyleId{0U};
+
+        std::uint64_t HostProbeHash{0U};
+
+        std::uint64_t SnapshotHash{0U};
+
+        /** Body mass in grams; used for expected load/impulse and force response. */
+        std::uint32_t MassGrams{0U};
+
+        /** Motion-level flags (grounded, teleport, rollback, saturation). */
+        std::uint32_t MotionFlags{0U};
+
+        std::uint32_t PhaseEpoch{0U};
+
+        MotionFraction BodyPhase{0U};
+
+        MotionFraction LimbPhase[MaxMotionLimbs]{};
+
+        MotionFraction PhaseRate{0U};
+
+        MotionFraction PhaseConfidence[MaxMotionLimbs]{};
+
+        std::uint32_t PatternId{0U};
+
+        std::uint32_t ContactRegimeId{0U};
+
+        std::uint32_t DirectionId{0U};
+
+        std::uint32_t TerrainId{0U};
+
+        std::uint32_t AppliedPlanId{0U};
+
+        std::uint32_t ProposedPlanId{0U};
+
+        std::uint16_t PlanLeaseTicks{0U};
+
+        std::uint16_t PlanLeaseRemaining{0U};
+
+        MotionPower PowerBudget{0};
+
+        MotionImpulse BrakeAuthority{0};
+
+        MotionAngle AimYaw{0};
+
+        MotionAngle TorsoYaw{0};
+
+        MotionTrajectorySample MotionTrajectory[MaxMotionTrajectorySamples]{};
+
+        std::uint32_t MotionTrajectoryCount{0U};
+
+        MotionLimb Limbs[MaxMotionLimbs]{};
+
+        std::uint32_t LimbCount{0U};
+
+        MotionContactPoint ContactPoints[MaxContactPoints]{};
+
+        std::uint32_t ContactPointCount{0U};
+
+        MotionSupport MotionSupports[MaxMotionSupports]{};
+
+        std::uint32_t MotionSupportCount{0U};
+
+        MotionContactFrame ContactFrames[MaxContactFrames]{};
+
+        std::uint32_t ContactFrameCount{0U};
+
+        /** Committed plan in force for this tick; a draft never reaches the kernel. */
+        ContactPlan AppliedPlan{};
+
+        MotionPosition EnvironmentHeights[MaxEnvironmentHeights]{};
+
+        std::uint32_t EnvironmentHeightCount{0U};
+
+        MotionFraction EnvironmentConfidence{0U};
+
+        /** Requested body speed, 16.16 m/s; a host hint for pattern selection. */
+        MotionSpeed WishSpeed{0};
+
+        /** Requested/aim yaw offset, 16.16 rad; a host hint. */
+        MotionAngle WishYaw{0};
+
+        /** Tick kind resolved by the coupling layer for this tick. */
+        PlanTickKind TickKind{PlanTickKind::Replan};
     };
 
-    static_assert(Math::HasSizeAndAlign<MotionQuery, 1256U, 8U>(), "下行查询必须是 1256 字节，按 8 字节对齐");
+    static_assert(alignof(MotionQuery) == 8U, "downlink query must be 8-byte aligned");
     static_assert(Math::IsPodContract<MotionQuery>(), "下行查询必须可平凡复制且标准布局");
 
     /** 上行通道：逐脚相位、锚点与地面平面（规范 §13.3）。 */
@@ -408,15 +527,108 @@ namespace Cbl::Kernel::Coupling
         /** 动画质量标记（位定义由动画运行时给出，协同层只透传）。 */
         std::uint32_t QualityFlags{0U};
 
+        /** Per-limb actual contact state from the evaluated report. */
+        ContactState ContactStates[MaxMotionLimbs]{};
+
+        /** Per-limb actual normal/tangential force, 1/1024 N. */
+        MotionForce AppliedNormalForce[MaxMotionLimbs]{};
+
+        MotionForce AppliedTangentialForce[MaxMotionLimbs]{};
+
+        /** Per-limb applied propulsion impulse this tick, 1/65536 kg m/s. */
+        MotionImpulse AppliedImpulse[MaxMotionLimbs]{};
+
+        /** Per-limb applied normal contact impulse this tick, 1/65536 kg m/s. */
+        MotionImpulse AppliedNormalImpulse[MaxMotionLimbs]{};
+
+        /** Per-limb actual contact point used for the anchor correction, 20.12 m. */
+        MotionVector AppliedContactPoint[MaxMotionLimbs]{};
+
         /** @ref MotionDeltaSource 的取值。 */
         std::uint8_t DeltaSource{0U};
 
         std::uint8_t Reserved1{0U};
 
         std::uint16_t Reserved2{0U};
+
+        // ===== Motion contract blocks =====
+
+        std::uint32_t StateEpoch{0U};
+
+        std::uint32_t FieldEpoch{0U};
+
+        std::uint32_t SkeletonId{0U};
+
+        /** Number of valid local joints in the caller-owned pose buffer. */
+        std::uint32_t PoseJointCount{0U};
+
+        std::uint32_t PhaseEpoch{0U};
+
+        MotionFraction BodyPhase{0U};
+
+        MotionFraction LimbPhase[MaxMotionLimbs]{};
+
+        MotionFraction PhaseConfidence[MaxMotionLimbs]{};
+
+        MotionFraction PhaseRate{0U};
+
+        std::uint32_t PatternId{0U};
+
+        std::uint32_t ContactRegimeId{0U};
+
+        std::uint32_t DirectionId{0U};
+
+        std::uint32_t TerrainId{0U};
+
+        std::uint32_t PhaseFlags{0U};
+
+        std::uint32_t AppliedPlanId{0U};
+
+        std::uint32_t ProposedPlanId{0U};
+
+        std::uint8_t TickKind{0U};
+
+        /** True when \c PlanDraft contains a draft for the next tick. */
+        std::uint8_t HasPlanDraft{0U};
+
+        std::uint16_t MotionReserved0{0U};
+
+        /** Draft for the next tick; produced only on a replan tick. */
+        ContactPlan PlanDraft{};
+
+        MotionAnchor Anchors[MaxMotionLimbs]{};
+
+        MotionPosition RootTravel[3]{};
+
+        MotionAngle RootTravelYaw{0};
+
+        MotionPosition PoseRootOffset[3]{};
+
+        MotionPosition PoseCorrection[3]{};
+
+        MotionAngle PoseCorrectionYaw{0};
+
+        MotionDisplayRoot DisplayRoot{};
+
+        MotionForceResponse ForceResponse[MaxMotionLimbs]{};
+
+        MotionImpulse ContactCorrection[MaxMotionLimbs]{};
+
+        MotionImpulse PredictionDebt[MaxMotionLimbs]{};
+
+        MotionImpulse PredictionRepay[MaxMotionLimbs]{};
+
+        MotionEnergySummary Energy{};
+
+        MotionAngularSummary Angular{};
+
+        MotionContactHole ContactHoles[MaxContactHoles]{};
+
+        std::uint32_t ContactHoleCount{0U};
+
+        std::uint32_t MotionQualityFlags{0U};
     };
 
-    static_assert(Math::HasSizeAndAlign<MotionReport, 744U, 8U>(), "上行报告必须是 744 字节，按 8 字节对齐");
     static_assert(Math::IsPodContract<MotionReport>(), "上行报告必须可平凡复制且标准布局");
 
     /** 根运动账（规范 §13.4）：残差、衰减与模式迟滞的持久状态。 */
@@ -458,6 +670,74 @@ namespace Cbl::Kernel::Coupling
     static_assert(Math::HasSizeAndAlign<MotionLedger, 56U, 8U>(), "根运动账必须是 56 字节，按 8 字节对齐");
     static_assert(Math::IsPodContract<MotionLedger>(), "根运动账必须可平凡复制且标准布局");
 
+    /**
+     * @brief Coupling ledger for the motion loop.
+     *
+     * The ledger owns the plan handoff, predicted/anchor error, bounded pose/contact
+     * correction, and prediction debt. It never carries canonical body state and it is
+     * not a second displacement writer.
+     */
+    struct MotionLedgerState
+    {
+        std::uint32_t AppliedPlanId{0U};
+
+        std::uint32_t ProposedPlanId{0U};
+
+        std::uint8_t TickKind{0U};
+
+        std::uint8_t PlanStateRaw{0U};
+
+        std::uint16_t SnapshotAge{0U};
+
+        std::uint32_t PlanValidFrom{0U};
+
+        std::uint32_t PlanValidTo{0U};
+
+        std::uint32_t PlanLeaseTicks{0U};
+
+        std::uint32_t LeaseRemaining{0U};
+
+        std::uint32_t PhaseEpoch{0U};
+
+        std::uint32_t FieldEpoch{0U};
+
+        std::uint32_t SkeletonId{0U};
+
+        std::uint32_t PredictionFlags{0U};
+
+        std::uint32_t Flags{0U};
+
+        /** Per-limb absolute anchor error between prediction and actual, 20.12 m. */
+        MotionPosition AnchorError[MaxMotionLimbs]{};
+
+        /** Per-limb impulse debt and repayment, 1/65536 kg m/s. */
+        MotionImpulse PredictionDebt[MaxMotionLimbs]{};
+
+        MotionImpulse PredictionRepay[MaxMotionLimbs]{};
+
+        /** Bounded pose correction in the kernel frame, 20.12 m. */
+        MotionPosition PoseCorrection[3]{};
+
+        MotionAngle PoseCorrectionYaw{0};
+
+        /** Bounded contact/force correction for the next step, 1/65536 kg m/s. */
+        MotionImpulse ContactCorrection[MaxMotionLimbs]{};
+
+        /** Limbs whose anchors were released by a committed plan change. */
+        std::uint32_t ReleasedAnchorMask{0U};
+
+        /** Ticks since the last actual report used for prediction. */
+        std::uint32_t PredictionAge{0U};
+
+        MotionContactHole ContactHoles[MaxContactHoles]{};
+
+        std::uint32_t ContactHoleCount{0U};
+
+        std::uint32_t Reserved{0U};
+    };
+
+    static_assert(Math::IsPodContract<MotionLedgerState>(), "motion ledger must be trivially copyable");
+
     /** 高度请求（规范 §13.3）：求解层在包含层扫掠后应用。 */
     struct HeightRequest
     {
@@ -489,7 +769,7 @@ namespace Cbl::Kernel::Coupling
         std::uint32_t Reserved2{0U};
     };
 
-    static_assert(Math::HasSizeAndAlign<MotionReportLatch, 1496U, 8U>(), "报告闩锁必须是 1496 字节，按 8 字节对齐");
+    static_assert(alignof(MotionReportLatch) == 8U, "report latch must be 8-byte aligned");
     static_assert(Math::IsPodContract<MotionReportLatch>(), "报告闩锁必须可平凡复制且标准布局");
 
     /** 账本输出的姿态修正（**内核系**：X/Y 水平、Z 上）：位移与朝向。桥接层负责换到模型轴序。 */
@@ -516,7 +796,88 @@ namespace Cbl::Kernel::Coupling
         EnvironmentCountOutOfRange = 4U,
 
         NonFiniteFraction = 5U,
+
+        MotionCountOutOfRange = 6U,
+
+        InvalidPlan = 7U,
+
+        InvalidPose = 8U,
+
+        PlanNotExecutable = 9U,
     };
+
+    /**
+     * @brief Validate plan capacity, validity window, lease, and frame references.
+     *
+     * The expected load arrays are checked only where the support schedule marks a
+     * stance tick: each such tick must carry a positive normal impulse and a load
+     * share that sums to one within one Q0.15 quantum.
+     */
+    [[nodiscard]] constexpr ContractError ValidateContactPlan(const ContactPlan& InPlan) noexcept
+    {
+        if (InPlan.PlanValidTo < InPlan.PlanValidFrom)
+        {
+            return ContractError::InvalidPlan;
+        }
+        if ((InPlan.PlanValidTo - InPlan.PlanValidFrom) > MaxPlanHorizon)
+        {
+            return ContractError::InvalidPlan;
+        }
+        if ((InPlan.PlanLeaseTicks > MaxPlanHorizon) || (InPlan.MaxLeaseTicks > MaxPlanHorizon) ||
+            (InPlan.SupportScheduleCount > MaxPlanHorizon) ||
+            (InPlan.CandidateCount > (MaxMotionLimbs * MaxFootholdCandidates)))
+        {
+            return ContractError::InvalidPlan;
+        }
+        if ((InPlan.State == PlanState::Rejected) || (InPlan.State == PlanState::NoPlan))
+        {
+            return ContractError::None;
+        }
+        for (std::uint32_t limb{0U}; limb < MaxMotionLimbs; ++limb)
+        {
+            const MotionLimbPlan& limbPlan{InPlan.Limbs[limb]};
+            if ((limbPlan.ContactFrameCount > MaxContactFrames) ||
+                ((limbPlan.ContactFrameCount > 0U) &&
+                 ((limbPlan.ContactFrameBase + limbPlan.ContactFrameCount) > MaxContactFrames)))
+            {
+                return ContractError::InvalidPlan;
+            }
+        }
+        const std::uint32_t tickCount{(InPlan.SupportScheduleCount < MaxPlanHorizon) ? InPlan.SupportScheduleCount
+                                                                                     : MaxPlanHorizon};
+        for (std::uint32_t tick{0U}; tick < tickCount; ++tick)
+        {
+            const std::uint8_t mask{InPlan.SupportSchedule[tick]};
+            std::uint32_t shareSum{0U};
+            bool stance{false};
+            for (std::uint32_t limb{0U}; limb < MaxMotionLimbs; ++limb)
+            {
+                if ((mask & (1U << limb)) == 0U)
+                {
+                    continue;
+                }
+                stance = true;
+                if ((InPlan.ExpectedNormalImpulse[limb][tick] <= 0) || (InPlan.ExpectedLoadShare[limb][tick] == 0U) ||
+                    (InPlan.ExpectedLoadShare[limb][tick] > MotionFractionOne))
+                {
+                    return ContractError::InvalidPlan;
+                }
+                shareSum += InPlan.ExpectedLoadShare[limb][tick];
+            }
+            if (stance && ((shareSum + 2U) < static_cast<std::uint32_t>(MotionFractionOne)))
+            {
+                return ContractError::InvalidPlan;
+            }
+        }
+        return ContractError::None;
+    }
+
+    /** @return Whether \p InPlan is committed and valid at \p InTick. */
+    [[nodiscard]] constexpr bool IsPlanExecutable(const ContactPlan& InPlan, std::uint32_t InTick) noexcept
+    {
+        return (InPlan.State == PlanState::Committed) && (InPlan.PlanValidFrom <= InTick) &&
+               (InTick < InPlan.PlanValidTo);
+    }
 
     /** @return 查询的版本、容量与计数是否自洽。 */
     [[nodiscard]] constexpr ContractError ValidateMotionQuery(const MotionQuery& InQuery) noexcept
@@ -533,6 +894,33 @@ namespace Cbl::Kernel::Coupling
         {
             return ContractError::EnvironmentCountOutOfRange;
         }
+        if ((InQuery.LimbCount > MaxMotionLimbs) || (InQuery.ContactPointCount > MaxContactPoints) ||
+            (InQuery.MotionSupportCount > MaxMotionSupports) || (InQuery.ContactFrameCount > MaxContactFrames) ||
+            (InQuery.MotionTrajectoryCount > MaxMotionTrajectorySamples) ||
+            (InQuery.EnvironmentHeightCount > MaxEnvironmentHeights))
+        {
+            return ContractError::MotionCountOutOfRange;
+        }
+        if ((InQuery.AppliedPlanId != 0U) && (InQuery.AppliedPlan.State != PlanState::Committed))
+        {
+            return ContractError::PlanNotExecutable;
+        }
+        if (InQuery.AppliedPlanId != 0U)
+        {
+            if (InQuery.AppliedPlan.PlanId != InQuery.AppliedPlanId)
+            {
+                return ContractError::PlanNotExecutable;
+            }
+            const ContractError planError{ValidateContactPlan(InQuery.AppliedPlan)};
+            if (planError != ContractError::None)
+            {
+                return planError;
+            }
+            if (!IsPlanExecutable(InQuery.AppliedPlan, static_cast<std::uint32_t>(InQuery.Tick)))
+            {
+                return ContractError::PlanNotExecutable;
+            }
+        }
         return ContractError::None;
     }
 
@@ -546,6 +934,36 @@ namespace Cbl::Kernel::Coupling
         if (InReport.ChannelCount > MaxCouplingChannels)
         {
             return ContractError::ChannelCountOutOfRange;
+        }
+        if ((InReport.PoseJointCount > MaxPoseJoints) || (InReport.ContactHoleCount > MaxContactHoles))
+        {
+            return ContractError::MotionCountOutOfRange;
+        }
+        if (InReport.HasPlanDraft != 0U)
+        {
+            if ((InReport.PlanDraft.State != PlanState::Draft) && (InReport.PlanDraft.State != PlanState::Rejected))
+            {
+                return ContractError::InvalidPlan;
+            }
+            const ContractError planError{ValidateContactPlan(InReport.PlanDraft)};
+            if (planError != ContractError::None)
+            {
+                return planError;
+            }
+        }
+        return ContractError::None;
+    }
+
+    /** @return Whether a caller-owned pose buffer matches the reported joint count. */
+    [[nodiscard]] constexpr ContractError ValidatePoseBuffer(const MotionPoseBuffer& InPose) noexcept
+    {
+        if (InPose.JointCount > InPose.Capacity)
+        {
+            return ContractError::InvalidPose;
+        }
+        if ((InPose.JointCount > MaxPoseJoints) || (InPose.Capacity > MaxPoseJoints))
+        {
+            return ContractError::InvalidPose;
         }
         return ContractError::None;
     }

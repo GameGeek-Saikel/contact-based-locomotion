@@ -26,7 +26,7 @@
 #include <Animation/Runtime.h>
 #include <Animation/Trajectory.h>
 
-#include <Cbl/Core/Coupling/Scheduler.h>
+#include <Cbl/Coupling/Scheduler.h>
 #include <Cbl/Core/Locomotion/Authority.h>
 #include <Cbl/Core/Locomotion/InputMerge.h>
 #include <Cbl/Core/Locomotion/Intent.h>

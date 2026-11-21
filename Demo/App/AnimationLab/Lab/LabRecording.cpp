@@ -68,7 +68,7 @@ namespace Cbl::Demo::AnimationLab
     void WriteRecordingHeader(
         std::FILE* InFile, const LabRecordingHeader& InHeader, std::size_t InSamples, bool InCapped, bool InAutomatic)
     {
-        std::fprintf(InFile, "# CBL Animation Lab input recording v2\n");
+        std::fprintf(InFile, "# CBL Animation Lab input recording format=2\n");
         std::fprintf(InFile, "# model=%s\n", InHeader.ModelPath.c_str());
         std::fprintf(InFile, "# supplement=%s\n", InHeader.SupplementPath.c_str());
         std::fprintf(InFile, "# no_supplement=%d\n", InHeader.NoSupplement ? 1 : 0);

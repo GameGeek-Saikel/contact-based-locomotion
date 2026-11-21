@@ -1,6 +1,6 @@
 # Demo architecture
 
-## One executable, three modes
+## One executable, four modes
 
 `CBLDemo` is the only demo executable. The fused demo is the default: the
 animation lab presentation, the Motion Matching runtime, and the CBL kernel
@@ -14,6 +14,7 @@ The fused demo is the reference integration for the kernel. Its Motion Matching/
 | Fused (default) | `CBLDemo` | Animation lab + MM + kernel displacement + grounding gate + material friction + slip gate | Kernel + Animation |
 | Animation subset | `CBLDemo --mode animation` | UAL character, MM, probes, recording; movement integrates input | Animation; the kernel character is not started |
 | Physics subset | `CBLDemo --mode physics` | Capsule proxy and contact solve; `--headless` prints `StateHash` | Kernel + host adapters |
+| PCMF preview | `CBLDemo --mode pcmf` | Pure-animation PCMF pose/phase/plan/force preview through the minimal PCML loop; no kernel character | PCMF + Coupling |
 
 `App/Main.cpp` consumes `--mode` and passes the remaining arguments unchanged to
 the selected loop. `--mode animation` sets contact locomotion to false after
@@ -127,6 +128,7 @@ Demo/
 │  ├─ AnimationLab/
 │  │  ├─ Lab/        state, metrics, movement, animation, query, kernel displacement, tuning, probes, recording
 │  │  └─ Visual/     window, render, command line, asset loading, debug panel, interactive loop
+│  ├─ PcmfLab/       minimal PCML loop (Pcml.*) and Visual/ PCMF preview (--mode pcmf)
 │  └─ PhysicsLab/    physics subset: Core (session + headless CLI) and Visual
 └─ Assets/    UAL1/UAL2 and Jog entry supplement (CC0)
 ```
@@ -193,4 +195,8 @@ collapses it; `Ctrl+Q` quits. See [DebugUi.md](DebugUi.md).
 | `CBLDemoPredictionTrackProbe` | `--prediction-track-probe --scene flat`: prediction matches actual displacement over 0.2–1.2 s |
 | `CBLDemoLabTuningTests` | Host-only regression for default overrides, reset, per-leg accessors, and connectivity filtering |
 | `CBLAnimationLab*` | Animation subset probes; names are historical, commands use `CBLDemo --mode animation` |
+| `CBLPcmfPreviewHeadlessSmoke` | `--mode pcmf --headless --frames 10`: pure-animation preview smoke |
+| `CBLPcmlTests` | Minimal PCML loop: body ownership, plan/lease timing, anchors, debt, determinism |
+| `CBLPcmfTests` | PCMF field/pattern/phase/planner/solve/report tests |
+| `CBLMotionCouplingTests` | Motion contract, plan slots, prediction/correction, leases, debt |
 | `CBLPhysicsLabTests` | Deterministic physics subset regression |

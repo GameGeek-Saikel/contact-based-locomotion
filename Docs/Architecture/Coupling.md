@@ -2,15 +2,15 @@
 
 The coupling layer connects the kernel and the PCMF. It owns the typed contract, the fixed tick schedule, prediction and correction, the authority mode, and residual accounting.
 
-It is the third logical layer and a CBL contribution. The contract types live in `Cbl/Core/Coupling` because they are part of the kernel's stable C ABI, but the layer is not a kernel subsystem: it defines the boundary and is tested as a separate contract. The runtime bridge is in `Bridge/`. It writes neither body state nor pose; it can request a bounded pose offset, release anchors, or send a bounded next-step contact/force correction.
+It is the third logical layer and a CBL contribution. The contract types live in `Cbl/Coupling` because they are part of the kernel's stable C ABI, but the layer is not a kernel subsystem: it defines the boundary and is tested as a separate contract. The runtime bridge is in `Bridge/`. It writes neither body state nor pose; it can request a bounded pose offset, release anchors, or send a bounded next-step contact/force correction.
 
 ## Contract
 
-The contract has a semantic shape and a quantized transport form. `MotionQueryV2` and `MotionReportV2` are fixed-capacity, versioned extensions of the V1 layout. The v2 PCMF boundary is a C++ boundary; the stable C ABI subset remains the kernel step/contact/arbitrate/snapshot/hash surface. The full field table, units, frames, capacities, validation, pose transport, and determinism scope are in [Contract v2](ContractV2.md). The bridge converts axis order, space, and quanta.
+The contract has a semantic shape and a quantized transport form. `MotionQuery` and `MotionReport` are fixed-capacity blocks in the same contract as the kernel layout. The PCMF boundary is a C++ boundary; the stable C ABI subset remains the kernel step/contact/arbitrate/snapshot/hash surface. The full field table, units, frames, capacities, validation, pose transport, and determinism scope are in [Motion contract](Contract.md). The bridge converts axis order, space, and quanta.
 
 ### Downlink query
 
-`MotionQueryV2` carries:
+`MotionQuery` carries:
 
 | Block | Content |
 |---|---|
@@ -33,7 +33,7 @@ The query is solver-authored from the post-step canonical state and the physical
 
 ### Uplink report
 
-`MotionReportV2` carries:
+`MotionReport` carries:
 
 | Block | Content |
 |---|---|
@@ -72,10 +72,10 @@ tick N
   Coupling.Predict(report N-1, applied plan N, state N-1, intent N) -> report N*
   validate N*: plan/phase window, anchor/foothold, contact state, confidence, impulse cap
   Kernel.Step(state N-1, applied plan N, predicted contact N*) -> state N
-  MotionQueryV2 N = solver-authored state + reachable trajectory + force/contact + plan/phase
+  MotionQuery N = solver-authored state + reachable trajectory + force/contact + plan/phase
   PCMF.Evaluate(query N) -> pattern, base pose, contact solve -> pose N
     on ReplanTick: draft plan N+1, validate
-  MotionReportV2 N = actual pose, phase, draft (replan) or none (lease),
+  MotionReport N = actual pose, phase, draft (replan) or none (lease),
                      anchors, travel, slip, display residual
   Coupling.Correct(report N*, report N) -> pose correction + debt/next-step correction
     on ReplanTick: validate draft again and commit N+1 at the boundary
@@ -87,21 +87,30 @@ The kernel sees a predicted current report, not a one-tick-old report, and a com
 
 | Data | Latency |
 |---|---|
-| `MotionReportV2` on the predicted path | 0 ticks (predicted), corrected after evaluation |
-| `MotionReportV2` on the fallback path | 1 tick (last actual) |
+| `MotionReport` on the predicted path | 0 ticks (predicted), corrected after evaluation |
+| `MotionReport` on the fallback path | 1 tick (last actual) |
 | `TickKind` | `Replan` or `Lease`; recorded for every tick |
 | `CommittedPlan` applied by the kernel | 0 ticks relative to its `PlanValidFrom`; committed at the last `ReplanTick`, or leased |
 | `PlanDraft` for the next tick | Not applied; drafted on a `ReplanTick`, committed at that tick boundary |
 | Lease extension | `LeaseTick` only; no draft/commit; `LeaseExtended` in replay |
-| `MotionQueryV2` | 0 ticks |
+| `MotionQuery` | 0 ticks |
 | Contact snapshot | `SnapshotAge = 0` on a current probe/predicted snapshot; otherwise 1 tick (host snapshot) with explicit fallback |
 | `DisplayRootResidual` | Display-only, same tick; replay-recorded |
 
 A plan refresh keeps `PlanId`/`PhaseEpoch`, extends validity, and releases no anchors. A committed plan change releases anchors only for limbs whose support/foothold changed. The first tick, teleport, rollback, mode switch, stale report, contact loss, plan expiry, or a large correction releases anchors, clears the ledger, and uses the last actual report. A contact transition that the committed plan does not contain is an `UnpredictedTransition`; it records a contact hole (rate, impulse, duration), not a hidden impulse. A plan-confirmed transition may use a bounded normal pre-contact ramp.
 
+## Motion scheduler
+
+The target loop uses `MotionScheduler` in the same layer: `BeginTick` resolves the
+current tick kind and the committed plan, `Predict` produces the strict predicted
+report and pre-contact requests, `Reconcile` applies the bounded pose/contact
+correction and updates debt/holes, and `CommitPlan` or `CarryLease` performs the only
+plan-slot write. The one-tick `CouplingScheduler` latch remains the reference/fused-host
+path and is a fallback, not a second plan writer.
+
 ## Scheduler
 
-`CouplingScheduler` is the only execution point. Per tick:
+`CouplingScheduler` is the reference latch execution point. Per tick:
 
 | Step | Call | Semantics |
 |---|---|---|
@@ -126,7 +135,7 @@ Four ledgers stay separate:
 
 | Ledger | Contents | Rule |
 |---|---|---|
-| `MotionLedger` | Prediction flags/age, anchor error, `PoseCorrection`/`PoseRootOffset`, contact/force correction, impulse debt `D`/`J_repay`, applied/proposed plan ids, contact holes, `AngularMomentumLedgerSummary` | Additive and versioned; replay-recorded; debt units are impulse; angular summary closes with zero contact torque |
+| `MotionLedger` | Prediction flags/age, anchor error, `PoseCorrection`/`PoseRootOffset`, contact/force correction, impulse debt `D`/`J_repay`, applied/proposed plan ids, contact holes, `AngularMomentumLedgerSummary` | Additive and replay-recorded; debt units are impulse; angular summary closes with zero contact torque |
 | `EnergyLedger` | Positive actuator work, gravity/external work, `BrakeWork`, `FrictionDissipation`, `ContactImpactLoss`, `RegenStored`, `RegenWorkIn`, `RegenGrant`, lift work, impulse debt | Closure/monotonicity checked; only `BrakeWork` may regenerate; friction/impact never regenerate |
 | `AngularMomentumLedger` | `YawImpulseIn`, `ReactionImpulse`, zero `ContactTorqueImpulse`, per-tick/cumulative `YawMomentum`, caps | Closure checked; reaction accounted, not contact torque |
 | `DisplayRootLedger` | Per-tick and per-plant `DisplayRootResidual`, caps, cumulative residual, release reason | Display-only; never read by canonical state or contact |
@@ -166,7 +175,7 @@ External gameplay impulses, explosions, montage, clamber, ragdoll, and vehicles 
 
 The token carries holder, scope, priority, `StartTick`, `ExpiryTick`, and a state serial. An expired, conflicting, or out-of-scope token is rejected. The external side never writes canonical state directly; it writes a correction that the kernel validates and applies, so there is no silent displacement.
 
-**Network reconciliation is out of scope for v2.** This design does not specify a wire format, client prediction, or rollback, and makes no network claim. The plan/phase/field epochs are reserved as future join keys; they are not evidence of a network model.
+**Network reconciliation is out of scope for the motion contract.** This design does not specify a wire format, client prediction, or rollback, and makes no network claim. The plan/phase/field epochs are reserved as future join keys; they are not evidence of a network model.
 
 ## Height
 
@@ -199,10 +208,11 @@ Vertical height is an **accounted support-height plan**, not a contact impulse. 
 
 | File | Role |
 |---|---|
-| `Cbl/Core/Coupling/Contract.h` | Quantized V1 contract and versioned V2 extension |
-| `Cbl/Core/Coupling/Scheduler.h` | `CouplingScheduler`: predict, serve, latch, reconcile, mode hysteresis |
-| `Cbl/Core/Coupling/Coupling.h` | `AnimGaitState`, latch, pose-offset ledger |
-| `Cbl/Core/Coupling/FootSlip.h` | Slip ratio diagnostic |
+| `Cbl/Coupling/Contract.h` | Quantized kernel layout and the motion-contract blocks (plan, phase, limbs, supports, frames, pose) |
+| `Cbl/Coupling/Scheduler.h` | `CouplingScheduler`: the one-tick latch, serve, reconcile, mode hysteresis |
+| `Cbl/Coupling/MotionScheduler.h` | `MotionScheduler`: plan slots, prediction, correction, leases, debt and contact-hole ledger |
+| `Cbl/Coupling/Coupling.h` | `AnimGaitState`, latch, pose-offset ledger |
+| `Cbl/Coupling/FootSlip.h` | Slip ratio diagnostic |
 | `Bridge/MotionCoupling.*` | Query/report conversion and pose adjustment |
 
-Tests cover contract layout/version/capacity/validation, pose buffer lifetime, freshness, applied/proposed plan validity, refresh versus change, plan lease, contact-state classification, hole metrics, impulse cap/debt, braking/regen ledger, display-root caps, bounded correction, absolute anchor error, mode hysteresis, external handoff, anchor release, fallback, and replay. See [Contract v2](ContractV2.md) and [Frame pipeline](FramePipeline.md).
+Tests cover contract layout/version/capacity/validation, pose buffer lifetime, freshness, applied/proposed plan validity, refresh versus change, plan lease, contact-state classification, hole metrics, impulse cap/debt, braking/regen ledger, display-root caps, bounded correction, absolute anchor error, mode hysteresis, external handoff, anchor release, fallback, and replay. See [Motion contract](Contract.md) and [Frame pipeline](FramePipeline.md).

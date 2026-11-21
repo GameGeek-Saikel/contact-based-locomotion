@@ -401,7 +401,7 @@ namespace Cbl::Anim
          * 支撑脚滑移速度 / 身体水平速度（0 = 完全锁定，无支撑脚时为 0）。
          *
          * 由支撑脚世界锚点的逐 tick 位移测得。规范 §13.6 的累计比值口径是
-         * Cbl/Core/Coupling/FootSlip.h（代码位移 / 动画距离曲线，每秒一次，±5% 报警）；
+         * Cbl/Coupling/FootSlip.h（代码位移 / 动画距离曲线，每秒一次，±5% 报警）；
          * 这里是它的逐 tick 瞬时版本，用于诊断"HUD 里看到的滑步"。
          */
         float FootSlipRatio{0.0F};

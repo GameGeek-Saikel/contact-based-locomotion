@@ -1,6 +1,6 @@
 # PCMF acceptance gates
 
-This page lists the acceptance gates for the physics-coupled motion field (PCMF). The PCMF is specified in [Motion adaptation](MotionAdaptation.md); these gates determine when a prototype is ready for review. No PCMF measurement is claimed here. The kernel is implemented and verified; the PCMF is a target design.
+This page lists the acceptance gates for the physics-coupled motion field (PCMF). The PCMF is specified in [Motion adaptation](MotionAdaptation.md); these gates determine when the prototype is ready for review. No PCMF measurement is claimed here. The kernel is implemented and verified; a bounded humanoid PCMF prototype exists, and these gates are the work remaining before a production claim.
 
 ## Requirements
 
@@ -9,7 +9,7 @@ This page lists the acceptance gates for the physics-coupled motion field (PCMF)
 | Good results from little data | Compact field of at most 20 cycles, 300 key poses, 2 MB; coverage grid | Quality-vs-clips and leave-one-clip-out against the declared quality delta; 95% valid-cell fraction is a planning reference |
 | Future performance reference | Shared field, one FK, one contact pass, no per-tick allocation, LOD and staggered jobs | Planning reference only: field/solve animation CPU p95 about 1.5 ms, p99 about 2.0 ms, plus a 1-2 µs planner line, on a named host at a declared LOD; not a gate |
 | Physics-authoritative continuity | Committed plan, kernel-predicted force-limited query, kernel contact/force authoritative, phase proposal | Input-off and backend-swap leave kernel state unchanged; a phase proposal cannot veto a valid contact; tick N uses the plan committed at N-1 |
-| Kernel force/impulse feedback | Per-limb normal/tangential force, impulse, load, traction, and slip in contract v2 | A force step changes pose/phase and does not move the body except through kernel force; no oscillation |
+| Kernel force/impulse feedback | Per-limb normal/tangential force, impulse, load, traction, and slip in motion contract | A force step changes pose/phase and does not move the body except through kernel force; no oscillation |
 | Quasi-static load model | Upright/yaw-only; per-loaded-limb CoP/support-polygon QP; single support feasible; no CoM/moment equation | CoP inside polygon; no silent load-share fallback; infeasibility holds support, reports `EquilibriumInfeasible`, and replans |
 | Model boundary | No CoM/inertia/pitch/roll/falling/contact torque; vertical height support plan; ballistic flight out of scope | No target path launches or falls; jump/landing flags absent from target tests |
 | Braking and energy | Signed positive budget, separate brake authority, regenerative sink/cap | Quick-stop and downhill stop; brake-only tick does not raise body energy; ledger closes |
@@ -90,12 +90,12 @@ This page lists the acceptance gates for the physics-coupled motion field (PCMF)
 
 ## Status
 
-The PCMF is specified for a bounded implementation prototype. The kernel is implemented and verified for its current paths; the CoP QP trigger/infeasibility handling, signed braking/regen split, and visible-root composition are specified targets and are not reported as measured. The reference Motion Matching/foot-lock/grounding backend is a comparison baseline and is not evidence for the PCMF. See [Status](Status.md) for the canonical status matrix.
+The PCMF is implemented as a bounded humanoid prototype in `Cbl/Animation/Pcmf/`; the data, performance, terrain, and independent-validation gates remain open. The Motion Matching backend is not evidence for it. The kernel is implemented and verified for its current paths; the CoP QP trigger/infeasibility handling, signed braking/regen split, and visible-root composition are specified targets and are not reported as measured. The reference Motion Matching/foot-lock/grounding backend is a comparison baseline and is not evidence for the PCMF. See [Status](Status.md) for the canonical status matrix.
 
 ## Related documents
 
 - [Motion adaptation](MotionAdaptation.md): PCMF representation and computation.
 - [Claim boundary](ClaimBoundary.md): physical vs accounted channels.
-- [Phase model](PhaseModel.md), [contact plan](ContactPlan.md), [contract v2](ContractV2.md), [field asset](FieldAsset.md).
+- [Phase model](PhaseModel.md), [contact plan](ContactPlan.md), [motion contract](Contract.md), [field asset](FieldAsset.md).
 - [Status](Status.md): canonical status matrix.
 - [Performance budget](../Reference/PerformanceBudget.md).

@@ -18,7 +18,7 @@ The kernel remains the only body-displacement writer. The PCMF produces pose, a 
 | 1 | Good results from little data | A compact field of canonical cycles and key poses, selected by continuous weights, not a per-frame database search. Planning reference: at most 20 cycles / 300 key poses / 2 MB and a 95% valid-cell fraction; quality within a declared delta of the baseline. This is not a gate. |
 | 2 | Future performance reference: 100 characters, 1.5 ms field/solve animation CPU | Shared field, no per-character database, one FK, one contact pass, no per-tick allocation, LOD and deterministic job stagger. Planning reference 15 µs/character; not a gate. |
 | 3 | Continuous and physics-authoritative | The kernel state and its force-limited trajectory are the query. The animation phase is a proposal; kernel contact/force is authoritative. One writer per quantity. |
-| 4 | Kernel force/impulse as animation feedback | Contract v2 carries per-limb normal/tangential force, impulse, load share, traction, windup, and slip. They drive pose and phase, never displacement. |
+| 4 | Kernel force/impulse as animation feedback | Motion contract carries per-limb normal/tangential force, impulse, load share, traction, windup, and slip. They drive pose and phase, never displacement. |
 | 5 | Physical terrain response | Support planes, step height, and surface normal enter the field and the contact solve. Foot pitch/roll, body lean, pelvis shift, and reach are constraints, not post-hoc corrections. |
 
 ## Architecture and ownership
@@ -26,9 +26,9 @@ The kernel remains the only body-displacement writer. The PCMF produces pose, a 
 ```text
 input -> contact program / authority
       -> kernel step: body state, contact schedule, per-limb force/impulse
-      -> MotionQuery v2: state + reachable trajectory + force/contact envelope
+      -> MotionMotion query: state + reachable trajectory + force/contact envelope
       -> PCMF: field weights -> base pose -> contact-constrained solve -> pose
-      -> MotionReport v2: phase proposal, anchors, actual root delta, slip, quality
+      -> MotionMotion report: phase proposal, anchors, actual root delta, slip, quality
       -> coupling: predict N*, correct against N, bounded pose/contact correction
       -> display pose
 ```
@@ -317,7 +317,7 @@ The canonical body proxy is the kernel position plus accounted height/facing. It
 
 The residual is produced by one display stage from foot-ground mismatch, step smoothing, and contact roll. It is bounded per tick and per plant by the morphology profile, accumulated in `DisplayRootLedger`, and reported with its caps and flags. If a cap would be exceeded, the residual is clamped and flagged; it is never converted into canonical displacement. The residual cannot write canonical position, velocity, facing, height, query fields, support, contact, or anchors.
 
-Replay records the residual, its per-tick and per-plant ledger, and the caps. The residual is applied after the pose solve and before the shape snapshot. The target has exactly one display-residual stage; stacked display grounding, ground rebase, and `--rm` root-motion offsets are legacy/debug paths, not the target and not acceptance evidence. See [Contract v2](ContractV2.md) and [PCMF acceptance gates](AnimationSystemReview.md).
+Replay records the residual, its per-tick and per-plant ledger, and the caps. The residual is applied after the pose solve and before the shape snapshot. The target has exactly one display-residual stage; stacked display grounding, ground rebase, and `--rm` root-motion offsets are legacy/debug paths, not the target and not acceptance evidence. See [Motion contract](Contract.md) and [PCMF acceptance gates](AnimationSystemReview.md).
 
 ## Data construction
 
@@ -411,7 +411,7 @@ The reference demo currently uses Motion Matching plus foot lock, display ground
 - [Positioning](Positioning.md): claim boundary and target architecture.
 - [Overview](Overview.md): layers and ownership.
 - [Kernel](Kernel.md): physical state, contact, and coupling contract.
-- [Coupling](Coupling.md): query/report v2, schedule, prediction, ledger.
+- [Coupling](Coupling.md): query/motion report, schedule, prediction, ledger.
 - [Latency](Latency.md): predictor-corrector.
 - [Performance budget](../Reference/PerformanceBudget.md): kernel measurements and PCMF budget.
 - [Research: motion matching](../Research/motion-matching.md): algorithm background.

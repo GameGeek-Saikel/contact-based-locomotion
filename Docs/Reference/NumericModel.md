@@ -16,11 +16,11 @@ Most quanta are powers of two. Dequantization by a power-of-two scale is exact i
 | Mass | 1 g | `Math::MassScalar` |
 | Impulse | 1/65536 kg*m/s | `Math::ImpulseScalar` |
 | Power | 1/1024 W | `Math::PowerScalar` |
-| Contact normal force | 1/1024 N | `Contacts::ForceFractionBits = 10`; contract-v2 field and replay |
+| Contact normal force | 1/1024 N | `Contacts::ForceFractionBits = 10`; motion-contract field and replay |
 | Working-layer position | 1/2^24 m | `Math::WorkingPositionScalar` |
 | Relock period | 60 ticks | `Math::RelockPeriodTicks` |
 
-The position and root state are signed 20-bit fixed-point values with 12 fractional bits: quantum `1/4096 m`, range `[-128, 128) m`. This range is sufficient for scene-scale travel and for the 45 mm slip gate (`45 mm = 184` quanta). Contract-v2 transport uses the same 20.12 statement; it does not use a separate `12.4` layout.
+The position and root state are signed 20-bit fixed-point values with 12 fractional bits: quantum `1/4096 m`, range `[-128, 128) m`. This range is sufficient for scene-scale travel and for the 45 mm slip gate (`45 mm = 184` quanta). Motion-contract transport uses the same 20.12 statement; it does not use a separate `12.4` layout.
 
 `BudgetPoint::NormalForceRaw` is a quantized contract/replay view at 1/1024 N. The solver uses the unquantized `ComputeNormalLoadNewtons` value so that rounding does not accumulate into speed drift. The PCMF receives the quantized field; its floating math does not inherit the kernel bitwise guarantee.
 
@@ -34,7 +34,7 @@ The position and root state are signed 20-bit fixed-point values with 12 fractio
 
 ## Determinism scope
 
-The kernel fixed-point path is bitwise on supported platforms. The PCMF uses floating softmax/iterations/pose and is **replay-deterministic by decision record**, not bitwise cross-platform. Replay includes top-k/order, quantized weights/phase, LOD/mode, applied/proposed plan ids and validity, `FieldEpoch`, `SkeletonId`, contact holes, prediction debt, display-root residual, and the energy ledger. See [Contract v2](../Architecture/ContractV2.md) and [Claim boundary](../Architecture/ClaimBoundary.md).
+The kernel fixed-point path is bitwise on supported platforms. The PCMF uses floating softmax/iterations/pose and is **replay-deterministic by decision record**, not bitwise cross-platform. Replay includes top-k/order, quantized weights/phase, LOD/mode, applied/proposed plan ids and validity, `FieldEpoch`, `SkeletonId`, contact holes, prediction debt, display-root residual, and the energy ledger. See [Motion contract](../Architecture/Contract.md) and [Claim boundary](../Architecture/ClaimBoundary.md).
 
 ## Error bounds
 
@@ -186,7 +186,7 @@ The angular ledger is separate from the energy ledger. Yaw is an accounted non-c
 |---|---|
 | `YawImpulseIn` | Signed `tau_act * dt` admitted under turn authority |
 | `ReactionImpulse` | Signed accounted reaction; the virtual sink/source for the yaw controller |
-| `ContactTorqueImpulse` | Fixed zero in v2; kept explicit so a future model cannot add it silently |
+| `ContactTorqueImpulse` | Fixed zero in the motion contract; kept explicit so a future model cannot add it silently |
 | `YawMomentum` | Per-tick value and cumulative sum |
 | `YawCap` | Per-tick and cumulative authority cap |
 

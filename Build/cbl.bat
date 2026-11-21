@@ -15,13 +15,14 @@ rem
 rem Usage:
 rem   Build\cbl.bat -Task all
 rem   Build\cbl.bat -Task anim
+rem   Build\cbl.bat -Task run -Mode pcmf          PCMF pure-animation preview
 rem   Build\cbl.bat -Task run -Mode physics -Headless --frames 600
 rem
 rem -Task    configure / build / test / all / gate / format / lint / artifacts / anim / clean / run
 rem -Preset  dev / debug / release (default dev; unused by gate)
 rem -SshGit  download dependencies over SSH on the first configure (use when HTTPS is reset)
 rem -Fix     format task rewrites files in place instead of only checking them
-rem -Mode    demo mode for the run task: fused (default, animation Lab + CBL kernel), animation, physics
+rem -Mode    demo mode for the run task: fused (default), animation, pcmf, physics
 
 setlocal EnableExtensions EnableDelayedExpansion
 
@@ -97,9 +98,9 @@ if /i not "%PRESET%"=="dev" if /i not "%PRESET%"=="debug" if /i not "%PRESET%"==
     echo Valid presets: dev, debug, release.
     exit /b 2
 )
-if /i not "%MODE%"=="fused" if /i not "%MODE%"=="animation" if /i not "%MODE%"=="physics" (
+if /i not "%MODE%"=="fused" if /i not "%MODE%"=="animation" if /i not "%MODE%"=="pcmf" if /i not "%MODE%"=="physics" (
     echo Unknown Mode: %MODE%
-    echo Valid modes: fused, animation, physics.
+    echo Valid modes: fused, animation, pcmf, physics.
     exit /b 2
 )
 

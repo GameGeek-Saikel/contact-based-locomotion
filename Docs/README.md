@@ -17,7 +17,7 @@ CBL documentation is organized by layer and topic. Start with the [positioning s
 | [Claim boundary](Architecture/ClaimBoundary.md) | Physical horizontal/contact vs accounted height/facing/collision |
 | [Phase model](Architecture/PhaseModel.md) | Phase domain, patterns, windows, events/conflicts |
 | [Contact plan](Architecture/ContactPlan.md) | Footholds, support schedule, failure/fallback |
-| [Contract v2](Architecture/ContractV2.md) | Fields, units, capacities, validation, pose transport, determinism, modes/network |
+| [Motion contract](Architecture/Contract.md) | Fields, units, capacities, validation, pose transport, determinism, modes/network |
 | [Field asset](Architecture/FieldAsset.md) | Field binary format, contact patterns, coverage, hot reload |
 | [Status matrix](Architecture/Status.md) | Canonical status matrix for the architecture |
 | [Motion adaptation](Architecture/MotionAdaptation.md) | Full PCMF specification: representation, equations, data, performance, validation |

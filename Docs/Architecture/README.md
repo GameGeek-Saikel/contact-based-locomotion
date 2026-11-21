@@ -14,7 +14,7 @@ Architecture documents describe how CBL separates displacement, pose, and the co
 | [Claim boundary](ClaimBoundary.md) | Physical horizontal/contact vs accounted height/facing/collision |
 | [Phase model](PhaseModel.md) | Phase domain, patterns, windows, events/conflicts |
 | [Contact plan](ContactPlan.md) | Footholds, support schedule, failure/fallback |
-| [Contract v2](ContractV2.md) | Fields, units, capacities, validation, pose transport, determinism, modes/network |
+| [Motion contract](Contract.md) | Fields, units, capacities, validation, pose transport, determinism, modes/network |
 | [Field asset](FieldAsset.md) | Field binary format, contact patterns, coverage, hot reload |
 | [Status matrix](Status.md) | Canonical status matrix for the architecture |
 | [Motion adaptation](MotionAdaptation.md) | Full PCMF specification: representation, equations, data, performance, validation |

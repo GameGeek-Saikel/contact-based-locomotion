@@ -2,12 +2,12 @@
 
 The animation layer is the **physics-coupled motion field (PCMF)**. It consumes the kernel query and produces pose, a phase proposal, anchors, and a report. It does not write body state. The layer summary is below; the full representation, equations, data construction, and validation are in [Motion adaptation](MotionAdaptation.md).
 
-The target PCMF module is `Animation/PCMF/`. The borrowed Motion Matching baseline lives in `Animation/`/`Demo/Animation` and is used only to keep the reference demo playable; it is a replaceable backend, not the target architecture. Its implementation notes remain in [Animation runtime](../Implementation/AnimationRuntime.md); they are reference material, not the design.
+The PCMF prototype module is `Cbl/Animation/Pcmf/`. The borrowed Motion Matching baseline lives in `Animation/`/`Demo/Animation` and is used only to keep the reference demo playable; it is a replaceable backend, not the target architecture. Its implementation notes remain in [Animation runtime](../Implementation/AnimationRuntime.md); they are reference material, not the design.
 
 ## Role
 
 ```text
-Kernel query v2
+Motion query
   state, reachable trajectory, contact/force, supports, environment, aim
         |
         v
@@ -15,7 +15,7 @@ PCMF
   field weights -> base pose -> contact-constrained solve -> force response
         |
         v
-MotionReport v2
+MotionMotion report
   pose, phase proposal, anchors, root travel, absolute slip, quality
 ```
 
@@ -86,7 +86,7 @@ The interface is per limb. Two, four, six, or eight channels share phase, anchor
 A backend implements one operation:
 
 ```text
-Evaluate(const MotionQueryV2& query, PoseBuffer& pose) -> MotionReportV2
+Evaluate(const MotionQuery& query, PoseBuffer& pose) -> MotionReport
 ```
 
 It has no kernel types, host globals, or direct kernel reads. The bridge is the only translator. Three backends should be testable: PCMF, the borrowed Motion Matching baseline, and a null/pose-hold backend. The null backend has no plan source: it returns a held pose, `PlanState = NoPlan`, phase confidence 0, and no predicted force. The kernel then uses only confirmed contact and still completes the tick; this is an explicit no-plan fallback, not an invented plan. Bootstrap, field swap, and replay restore also start at confidence 0 until contact evidence exists. Swapping backends for the same contact input must not change the kernel state.
@@ -97,4 +97,4 @@ The future planning reference is 15 µs/character and 1.5 ms field/solve animati
 
 ## Status
 
-The PCMF is specified for a bounded implementation prototype; it is not a measured result yet. The Motion Matching backend is a borrowed comparison baseline. The paper and [Status](Status.md) state the same boundary.
+The PCMF is implemented as a bounded humanoid prototype in `Cbl/Animation/Pcmf/`; it is not a measured production result. The binary field asset, coverage/quality gates, full terrain matrix, and performance claims remain specified. The Motion Matching backend is a borrowed comparison baseline. The paper and [Status](Status.md) state the same boundary.

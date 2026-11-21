@@ -34,7 +34,7 @@ Every type is trivially copyable, standard layout, and canonical-serializable.
 
 Stages are declared in order: `Input`, `Intent`, `Authority`, `Impulse`, `Contact`, `Animation`.
 
-The `Animation` stage runs the PCMF predict/validate/evaluate/correct sequence. The host must store `WorkingState` and `PCMFState` in the replay/rollback snapshot; a canonical state alone is not a sufficient statistic. Determinism scope (kernel fixed-point vs PCMF decision replay) is in [Contract v2](../Architecture/ContractV2.md).
+The `Animation` stage runs the PCMF predict/validate/evaluate/correct sequence. The host must store `WorkingState` and `PCMFState` in the replay/rollback snapshot; a canonical state alone is not a sufficient statistic. Determinism scope (kernel fixed-point vs PCMF decision replay) is in [Motion contract](../Architecture/Contract.md).
 
 ## Rules
 

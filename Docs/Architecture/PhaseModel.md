@@ -81,7 +81,7 @@ The null/pose-hold backend produces a held pose with no plan source and a report
 
 ## Contract fields
 
-The v2 contract carries:
+The motion contract carries:
 
 | Field | Meaning |
 |---|---|
@@ -113,5 +113,5 @@ The v2 contract carries:
 
 - [Contact plan](ContactPlan.md): plan that carries the pattern/windows.
 - [Latency](Latency.md): prediction rules using phase age/validity.
-- [Contract v2](ContractV2.md): phase fields.
+- [Motion contract](Contract.md): phase fields.
 - [Motion adaptation](MotionAdaptation.md): field/pattern selection.

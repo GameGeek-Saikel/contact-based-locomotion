@@ -37,7 +37,7 @@ The borrowed display grounding and the `--rm` root-motion path are debug/compari
 
 ### Energy ledger
 
-The energy ledger separates `ActuatorWorkIn` (nonnegative positive work), `GravityWork`, `ContactWork`, `BrakeWork` (non-positive actuator work), `FrictionDissipation`, `ContactImpactLoss`, `RegenStored`, `RegenWorkIn`, `RegenGrant`, `Dissipated`, `LiftWork`, and `LiftActuatorBudget`. Only `BrakeWork` may feed `RegenStored`; friction and impact never regenerate. A `RegenGrant` releases at most `eta * RegenStored` into `RegenWorkIn`, which is not automatically added to `ActuatorWorkIn` or `B_pos`. `B_pos` bounds positive work only; braking is bounded by brake authority and the stopping impulse, not by `B_pos`. A brake-only tick cannot increase body energy. Prediction debt is an impulse with `D_max`, `T_repay`, and `r_max`; `B_pos = 0, D != 0` clips/flags rather than repaying with hidden work. The `AngularMomentumLedger` records `YawImpulseIn`, `ReactionImpulse`, `ContactTorqueImpulse` (zero in v2), `YawMomentum`, and `YawCap`; the reaction is accounted, not a contact torque. See [Numeric model](../Reference/NumericModel.md).
+The energy ledger separates `ActuatorWorkIn` (nonnegative positive work), `GravityWork`, `ContactWork`, `BrakeWork` (non-positive actuator work), `FrictionDissipation`, `ContactImpactLoss`, `RegenStored`, `RegenWorkIn`, `RegenGrant`, `Dissipated`, `LiftWork`, and `LiftActuatorBudget`. Only `BrakeWork` may feed `RegenStored`; friction and impact never regenerate. A `RegenGrant` releases at most `eta * RegenStored` into `RegenWorkIn`, which is not automatically added to `ActuatorWorkIn` or `B_pos`. `B_pos` bounds positive work only; braking is bounded by brake authority and the stopping impulse, not by `B_pos`. A brake-only tick cannot increase body energy. Prediction debt is an impulse with `D_max`, `T_repay`, and `r_max`; `B_pos = 0, D != 0` clips/flags rather than repaying with hidden work. The `AngularMomentumLedger` records `YawImpulseIn`, `ReactionImpulse`, `ContactTorqueImpulse` (zero in the motion contract), `YawMomentum`, and `YawCap`; the reaction is accounted, not a contact torque. See [Numeric model](../Reference/NumericModel.md).
 
 ## Stance boundary
 
@@ -103,7 +103,7 @@ The host is trusted for geometry, support, surface velocity, and load/CoP eviden
 
 - [Phase model](PhaseModel.md): phase algebra used by prediction and contact.
 - [Contact plan](ContactPlan.md): foothold/support schedule.
-- [Contract v2](ContractV2.md): fields, validation, determinism scope.
+- [Motion contract](Contract.md): fields, validation, determinism scope.
 - [Kernel](Kernel.md): stance boundary and contact model.
 - [Motion adaptation](MotionAdaptation.md): PCMF field/solve.
 - [Performance budget](../Reference/PerformanceBudget.md): end-to-end crowd budget.

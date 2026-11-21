@@ -11,8 +11,8 @@
 
 #include <Bridge/MotionCoupling.h>
 
-#include <Cbl/Core/Coupling/Contract.h>
-#include <Cbl/Core/Coupling/Coupling.h>
+#include <Cbl/Coupling/Contract.h>
+#include <Cbl/Coupling/Coupling.h>
 #include <Cbl/Math/Quantization.h>
 
 #include <gtest/gtest.h>

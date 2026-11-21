@@ -18,12 +18,12 @@ render frame
                            contact state; PreContactImpulse is separate
       7. Kernel.Step    -> state N using the applied plan: horizontal/contact
                            state, accounted height/facing
-      8. Query v2       -> state N, reachable trajectory, force/contact,
+      8. Motion query       -> state N, reachable trajectory, force/contact,
                            supports, contact frames, environment, phase/plan, aim
       9. PCMF           -> pattern select -> field weights -> base pose
                            -> contact solve -> pose N
                            on ReplanTick: draft plan N+1 with expected load -> validate
-     10. Report v2      -> phase proposal, draft plan (replan) or none (lease),
+     10. Motion report      -> phase proposal, draft plan (replan) or none (lease),
                            anchors, travel, slip, quality
      11. Coupling       -> correct N* against N; on ReplanTick validate the draft
                            against the corrected report; on LeaseTick carry/extend
@@ -64,10 +64,10 @@ There is no per-character database search. The field weights are O(K) and the po
 | `CommittedPlan` for tick N | Coupling, end of last `ReplanTick` (or lease) | Kernel, tick N |
 | `PlanDraft` for tick N+1 | PCMF, `ReplanTick` N | Validated and committed at the end of the replan tick; kernel N+1 |
 | Lease extension | Coupling, `LeaseTick` N | Kernel N+1; replay |
-| `MotionReportV2 N*` (predicted) | Coupling, tick N | Kernel, tick N |
+| `MotionReport N*` (predicted) | Coupling, tick N | Kernel, tick N |
 | `PhaseEpoch`/pattern | Coupling/PCMF, end of tick N-1 | Kernel/PCMF, tick N |
-| `MotionReportV2 N` (actual) | PCMF, tick N | Correction, commit, and next prediction |
-| `MotionQueryV2` | Kernel, tick N | PCMF, tick N |
+| `MotionReport N` (actual) | PCMF, tick N | Correction, commit, and next prediction |
+| `MotionQuery` | Kernel, tick N | PCMF, tick N |
 | Contact snapshot | Kernel, tick N | Kernel, tick N; `SnapshotAge=0` only on a current probe/predicted snapshot, otherwise age 1 fallback |
 | `DisplayRootResidual` | Display stage, tick N | Render, tick N; replay |
 | Final pose N | PCMF, tick N | Render, tick N |
@@ -107,7 +107,7 @@ Kernel replay frames store the tick, input, state hash, host probe/snapshot hash
 
 ## Reference demo
 
-The reference demo currently runs Motion Matching plus foot lock/display grounding to keep the kernel playable. That pipeline is a comparison baseline, not the target. The target pipeline above is the PCMF; its field, solve, and report replace the search/lock/grounding stages.
+The fused reference demo currently runs Motion Matching plus foot lock/display grounding to keep the kernel playable; that pipeline is a comparison baseline. The PCMF prototype and the `--mode pcmf` pure-animation preview exercise the motion contract, plan slots, prediction/correction, and the pose solve described above. The borrowed baseline is not evidence for the PCMF.
 
 ## Surface velocity
 

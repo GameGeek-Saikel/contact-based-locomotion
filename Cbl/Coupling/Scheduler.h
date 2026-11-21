@@ -23,7 +23,7 @@
 
 #pragma once
 
-#include <Cbl/Core/Coupling/Contract.h>
+#include <Cbl/Coupling/Contract.h>
 
 #include <cstdint>
 

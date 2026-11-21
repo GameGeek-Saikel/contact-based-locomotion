@@ -7,8 +7,8 @@
  * @brief 协同层契约的验收测试：POD 布局、校验、1 tick 闩锁、对账、模式下迟滞与高度请求。
  */
 
-#include <Cbl/Core/Coupling/Contract.h>
-#include <Cbl/Core/Coupling/Scheduler.h>
+#include <Cbl/Coupling/Contract.h>
+#include <Cbl/Coupling/Scheduler.h>
 #include <Cbl/Math/Quantization.h>
 
 #include <gtest/gtest.h>

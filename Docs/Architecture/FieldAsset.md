@@ -109,7 +109,7 @@ The LDF sub-schemas are required for `MorphologyProfile` (contract) and:
 - `ForceSite` (per-limb force, direction, windup, follow-through, brake, slip limit);
 - `Style` (stride, clearance, pelvis, arm swing, torso lean, style anchors).
 
-Per-limb force sites leave host tuning; they are LDF data and are carried to the PCMF through the contract-v2 force channel.
+Per-limb force sites leave host tuning; they are LDF data and are carried to the PCMF through the motion-contract force channel.
 
 ## Contact annotation and provenance
 
@@ -151,5 +151,5 @@ The annotation file is versioned and hashed. The build records the source hash, 
 
 - [Motion adaptation](MotionAdaptation.md): field/solve.
 - [Phase model](PhaseModel.md): pattern/phase.
-- [Contract v2](ContractV2.md): fields/validation.
+- [Motion contract](Contract.md): fields/validation.
 - [LDF schema](../Reference/LdfSchema.md): authoring format.
