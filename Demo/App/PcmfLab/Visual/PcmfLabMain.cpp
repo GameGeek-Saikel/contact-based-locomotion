@@ -14,6 +14,7 @@
  */
 
 #include <Demo/App/PcmfLab/Pcml.h>
+#include <Demo/App/PcmfLab/UalPreview.h>
 
 #include <Modes.h>
 
@@ -76,6 +77,11 @@ namespace
         return Math::Vec3{static_cast<float>(InRaw.X) / 32767.0F,
                           static_cast<float>(InRaw.Z) / 32767.0F,
                           static_cast<float>(InRaw.Y) / 32767.0F};
+    }
+
+    [[nodiscard]] const char* DefaultUalModelPath() noexcept
+    {
+        return CBL_DEMO_ASSET_DIR "/UniversalAnimationLibrary/UAL1.glb";
     }
 
     [[nodiscard]] const char* TickKindName(Coupling::PlanTickKind InKind) noexcept
@@ -1015,6 +1021,13 @@ namespace Cbl::Demo
             return 1;
         }
 
+        PcmfLab::UalPreview ualPreview{};
+        if (!ualPreview.Initialize(DefaultUalModelPath()))
+        {
+            std::fprintf(stderr, "pcml: UAL model load failed: %s\n", DefaultUalModelPath());
+            return 1;
+        }
+
         Render::SceneRenderer sceneRenderer{};
         if (!sceneRenderer.Initialize(scene))
         {
@@ -1182,6 +1195,7 @@ namespace Cbl::Demo
 
             const Math::Vec3 bodyDemo{ToDemo(loop.GetBodyPosition())};
             camera.SetTarget({bodyDemo.x, bodyDemo.y + 0.10F, bodyDemo.z});
+            ualPreview.Update(loop.GetSpeed(), loop.GetConfig().FixedDeltaSeconds);
 
             int width{0};
             int height{0};
@@ -1195,6 +1209,7 @@ namespace Cbl::Demo
             const Math::Mat4 viewProjection{camera.GetProjectionMatrix(static_cast<float>(std::max(width, 1)) /
                                                                        static_cast<float>(std::max(height, 1))) *
                                             camera.GetViewMatrix()};
+            ualPreview.Render(loop.GetBodyPosition(), loop.GetBodyYaw(), viewProjection);
             draw.BeginFrame();
             draw.SetDepthTestEnabled(false);
             DrawGrid(draw);

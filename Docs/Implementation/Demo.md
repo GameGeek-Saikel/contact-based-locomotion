@@ -26,7 +26,9 @@ moved to the reference modes.
 
 The fused layer runs the kernel host backend, builds a motion query from the
 kernel state and contact support, evaluates PCMF, and applies the coupling
-correction to the visible pose. The kernel owns position, velocity, support, and
+correction to the visible pose. The rendered avatar is the real UAL model driven
+by UAL Idle/Walk/Run clips at the PCMF body speed; the cyan debug skeleton shows
+the PCMF pose used by the solver/HUD. The kernel owns position, velocity, support, and
 contact forces; PCMF owns pose, phase, anchors, and the plan draft. The coupling
 layer is the only plan writer.
 
@@ -50,7 +52,9 @@ flat/full/course at runtime.
 
 `--mode animation` uses the host reference body, not the kernel. It auto-plays
 the selected PCMF primitive (or the blended field), so the preview shows phase,
-weights, pose, anchors, and plan behavior without contact forces. `terrain`
+weights, pose, anchors, and plan behavior without contact forces. The visible
+avatar is again the real UAL model/animations; the PCMF state is drawn as the debug
+skeleton. `terrain`
 switches the synthetic support preset and the rendered scene. The HUD is the same
 PCMF diagnostic panel; kernel force rows are absent by design.
 
@@ -91,11 +95,11 @@ showcase layers after it:
 | Revision | Capture |
 |---|---|
 | Before (`dev`, reference) | ![Reference fused demo](../Assets/debug-view.png) |
-| After, Demo body | ![Fused showcase](../Assets/showcase-fused.png) |
+| After, Demo body (real UAL avatar) | ![Fused showcase](../Assets/showcase-fused.png) |
 | Before, physics layer (procedural PCMF) | ![Physics before](../Assets/showcase-physics-before.png) |
 | After, physics layer (real UAL clip) | ![UAL physics showcase](../Assets/showcase-physics.png) |
 | After, Motion Matching reference (real UAL) | ![UAL reference](../Assets/showcase-reference-ual.png) |
-| After, pure animation | ![Animation showcase](../Assets/showcase-animation.png) |
+| After, pure animation (real UAL avatar) | ![Animation showcase](../Assets/showcase-animation.png) |
 
 The before image for the pure-animation HUD is
 [`showcase-animation-before.png`](../Assets/showcase-animation-before.png); it is

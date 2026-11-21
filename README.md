@@ -27,7 +27,7 @@ The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). C
 - Deterministic kernel: 48-byte quantized canonical state, 60 Hz fixed tick, authority arbitration, contact budget, friction cones, energy projection, support constraint, collide-and-slide, replay hashing, and a stable C ABI.
 - Contract: fixed-capacity `MotionQuery`, `MotionReport`, and `MotionLedger`; authority modes; residual ledger. The target motion extension carries facing/height, per-limb force/impulse, and prediction fields.
 - Morphology-neutral coupling: eight per-limb channels; a six-leg slice through the same budget, solve, and coupling path.
-- Three showcase layers: fused kernel + PCMF Demo body, real-UAL clip physics showcase, and PCMF-only animation showcase; borrowed reference modes remain available.
+- Three showcase layers: fused kernel + PCMF Demo body with real UAL avatar, real-UAL clip physics showcase, and PCMF-only animation showcase; borrowed reference modes remain available.
 - C++20, CMake 3.24 or newer, OpenGL 3.3, and a C ABI for C#, GDScript, Rust, and engine plugins.
 
 Known limitations: the PCMF is a bounded humanoid prototype, not a measured production result. The binary field asset, coverage optimizer, quality-vs-clips gate, full terrain matrix, and performance/scale targets remain specified work. Height/facing/collision are accounted, not contact-impulse physical. Kernel fixed-point is bitwise; the PCMF prototype is deterministic for the same input sequence, and full decision-record replay is specified. See [Claim boundary](Docs/Architecture/ClaimBoundary.md) and [Status](Docs/Architecture/Status.md).

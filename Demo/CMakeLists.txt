@@ -230,6 +230,7 @@ add_executable(CBLDemo
     App/AnimationLab/Lab/LabTuning.cpp
     App/PhysicsLab/Visual/PhysicsLabVisualMain.cpp
     App/PhysicsLab/Core/PhysicsLabMain.cpp
+    App/PcmfLab/UalPreview.cpp
     App/PcmfLab/Visual/PcmfLabMain.cpp
     Animation/AnimationPlayer.cpp
     Animation/FootProbeFit.cpp

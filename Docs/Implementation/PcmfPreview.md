@@ -6,8 +6,8 @@ debug UI; it is documented in [Demo](Demo.md).
 
 | Mode | Body | Animation | Kernel |
 |---|---|---|---|
-| `fused` | kernel contact/force loop | blended PCMF field | yes |
-| `animation` | host reference integrator | one primitive or blended field, auto-played | no |
+| `fused` | kernel contact/force loop | blended PCMF field + UAL avatar | yes |
+| `animation` | host reference integrator | PCMF primitive/field + UAL avatar | no |
 
 `--mode pcmf` is an alias for `--mode animation`.
 
