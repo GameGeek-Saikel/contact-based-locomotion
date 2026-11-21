@@ -32,8 +32,8 @@ namespace Cbl::Demo
      * @brief 借用的 Motion Matching 参考 Lab。
      *
      *        The rewritten three showcase layers do not use this entry point; it remains
-     *        as a reference implementation behind \c --mode reference /
-     *        \c --mode reference-animation.
+     *        as a reference implementation behind \c --mode internal-reference /
+     *        \c --mode internal-reference-animation.
      *
      * @param InAnimationSubset true = pure-animation reference; false = fused reference.
      */
@@ -42,9 +42,9 @@ namespace Cbl::Demo
     /** PCMF showcase loop for one of the three layers. */
     int RunPcmfLab(int argc, char** argv, ShowcaseLayer InLayer);
 
-    /** 胶囊参考（`--mode capsule`）· 可视化：只跑内核接触/积分与胶囊代理。 */
+    /** 胶囊参考（`--mode internal-capsule`）· 可视化：只跑内核接触/积分与胶囊代理。 */
     int RunPhysicsVisual(int argc, char** argv);
 
-    /** 胶囊参考（`--mode capsule`）· headless：固定脚本 + StateHash，供确定性回归。 */
+    /** 胶囊参考（`--mode internal-capsule`）· headless：固定脚本 + StateHash，供确定性回归。 */
     int RunPhysicsHeadless(int argc, char** argv);
 }  // namespace Cbl::Demo

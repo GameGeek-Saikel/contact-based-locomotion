@@ -315,6 +315,8 @@ namespace Cbl::Demo::PcmfLab
         // Kernel body mode. The reference-body path leaves these at zero.
         Showcase::TerrainWorld Terrain{};
 
+        Showcase::ProceduralTrail Procedural{};
+
         Host::Backend::DemoHostCharacter Character{};
 
         Host::Backend::DemoHostCharacterConfig HostConfig{};
@@ -932,8 +934,16 @@ namespace Cbl::Demo::PcmfLab
         if (config.UseKernelBody != 0U)
         {
             const std::uint8_t terrainIndex{
-                static_cast<std::uint8_t>(std::min<std::uint8_t>(config.Terrain, static_cast<std::uint8_t>(3U)))};
-            Showcase::BuildTerrainWorld(static_cast<Showcase::TerrainPreset>(terrainIndex), Data->Terrain);
+                static_cast<std::uint8_t>(std::min<std::uint8_t>(config.Terrain, static_cast<std::uint8_t>(4U)))};
+            if (terrainIndex == static_cast<std::uint8_t>(Showcase::TerrainPreset::Procedural))
+            {
+                Showcase::BuildProceduralTrail(Data->BodyPosition.Y, Data->Procedural);
+                Data->Terrain = Data->Procedural.World;
+            }
+            else
+            {
+                Showcase::BuildTerrainWorld(static_cast<Showcase::TerrainPreset>(terrainIndex), Data->Terrain);
+            }
             ConfigureKernelProbes(*Data);
             ResetKernelBody(*Data);
         }
@@ -968,6 +978,11 @@ namespace Cbl::Demo::PcmfLab
         Data->Tick = 0U;
         Data->StateEpoch += 1U;
         ResetBody(*Data);
+        if ((Data->Config.Terrain == 4U) && (Data->Config.UseKernelBody != 0U))
+        {
+            Showcase::BuildProceduralTrail(Data->BodyPosition.Y, Data->Procedural);
+            Data->Terrain = Data->Procedural.World;
+        }
         Pcmf::EvaluateFk(Data->Skeleton, Data->ContactPose, Data->BodyPosition, Data->BodyYaw, Data->WorldPose);
         ResetKernelBody(*Data);
         SeedObservability(Data->Observability);
@@ -1001,6 +1016,10 @@ namespace Cbl::Demo::PcmfLab
                 // Endless slope: a smooth 2.9 degree incline from y = 2 (the kernel world
                 // approximates it with 5 cm AABB steps for contact support).
                 return std::clamp(0.05F * (InY - 2.0F), 0.0F, 1.20F);
+            }
+            if (InConfig.Terrain == 4U)
+            {
+                return Scene::ProceduralHeight(InY);
             }
             if (InConfig.Terrain == 3U)
             {
@@ -1906,17 +1925,42 @@ namespace Cbl::Demo::PcmfLab
 
     void PcmlLoop::SetTerrain(std::uint8_t InTerrain) noexcept
     {
-        if ((Data == nullptr) || (InTerrain > 3U))
+        if ((Data == nullptr) || (InTerrain > 4U))
         {
             return;
         }
         Data->Config.Terrain = InTerrain;
         if (Data->Config.UseKernelBody != 0U)
         {
-            Showcase::BuildTerrainWorld(static_cast<Showcase::TerrainPreset>(InTerrain), Data->Terrain);
+            if (InTerrain == static_cast<std::uint8_t>(Showcase::TerrainPreset::Procedural))
+            {
+                Showcase::BuildProceduralTrail(Data->BodyPosition.Y, Data->Procedural);
+                Data->Terrain = Data->Procedural.World;
+            }
+            else
+            {
+                Showcase::BuildTerrainWorld(static_cast<Showcase::TerrainPreset>(InTerrain), Data->Terrain);
+            }
             ConfigureKernelProbes(*Data);
             ResetKernelBody(*Data);
         }
         Reset();
+    }
+
+    void PcmlLoop::SetProceduralWindow(float InBodyY) noexcept
+    {
+        if ((Data == nullptr) || (Data->Config.Terrain != 4U) || (Data->Config.UseKernelBody == 0U))
+        {
+            return;
+        }
+        if (Showcase::AdvanceProceduralTrail(InBodyY, Data->Procedural))
+        {
+            Data->Terrain = Data->Procedural.World;
+        }
+    }
+
+    std::int64_t PcmlLoop::GetProceduralStart() const noexcept
+    {
+        return (Data != nullptr) ? Data->Procedural.StartStep : 0;
     }
 }  // namespace Cbl::Demo::PcmfLab

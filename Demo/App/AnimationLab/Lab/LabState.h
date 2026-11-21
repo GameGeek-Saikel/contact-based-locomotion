@@ -90,7 +90,7 @@ namespace Cbl::Demo::AnimationLab
          * @brief 是否由 CBL 内核接管位移。
          *
          * true = 融合 Demo：位移权威在内核，接地门控推动、地形材质决定摩擦、逐脚接触
-         * 驱动滑移测量；false = 纯动画子集：沿用输入积分位移（\c --mode reference-animation）。
+         * 驱动滑移测量；false = 纯动画子集：沿用输入积分位移（\c --mode internal-reference-animation）。
          */
         bool ContactLocomotion{true};
         /**
@@ -264,7 +264,7 @@ namespace Cbl::Demo::AnimationLab
         bool FootGrounding{true};
         /** 身体高度按脚部需求跟随时序（下台阶预判下探）；--no-foot-body-follow 关闭。 */
         bool FootBodyFollow{true};
-        /** 融合位移层：默认开启；\c --mode reference-animation 由分发层关掉。 */
+        /** 融合位移层：默认开启；\c --mode internal-reference-animation 由分发层关掉。 */
         bool ContactLocomotion{true};
         /** \c --no-contact-gating：让所有接触（含未知支撑）承担推进，仅用于 A/B。 */
         bool ContactGating{true};

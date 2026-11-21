@@ -27,7 +27,7 @@ The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). C
 - Deterministic kernel: 48-byte quantized canonical state, 60 Hz fixed tick, authority arbitration, contact budget, friction cones, energy projection, support constraint, collide-and-slide, replay hashing, and a stable C ABI.
 - Contract: fixed-capacity `MotionQuery`, `MotionReport`, and `MotionLedger`; authority modes; residual ledger. The target motion extension carries facing/height, per-limb force/impulse, and prediction fields.
 - Morphology-neutral coupling: eight per-limb channels; a six-leg slice through the same budget, solve, and coupling path.
-- Three showcase layers: fused kernel + PCMF Demo body with real UAL avatar, real-UAL clip physics showcase, and PCMF-only animation showcase; borrowed reference modes remain available.
+- Three showcase layers: fused kernel + PCMF Demo body with real UAL avatar, real-UAL clip physics showcase on an endless procedural trail, and the complete Motion Matching animation layer; the borrowed reference labs are internal test entry points.
 - C++20, CMake 3.24 or newer, OpenGL 3.3, and a C ABI for C#, GDScript, Rust, and engine plugins.
 
 Known limitations: the PCMF is a bounded humanoid prototype, not a measured production result. The binary field asset, coverage optimizer, quality-vs-clips gate, full terrain matrix, and performance/scale targets remain specified work. Height/facing/collision are accounted, not contact-impulse physical. Kernel fixed-point is bitwise; the PCMF prototype is deterministic for the same input sequence, and full decision-record replay is specified. See [Claim boundary](Docs/Architecture/ClaimBoundary.md) and [Status](Docs/Architecture/Status.md).
@@ -89,22 +89,19 @@ ctest --preset dev
 Build\run-demo.bat                          rem menu
 Build\run-demo.bat -Mode fused              rem Demo body (default)
 Build\run-demo.bat -Mode physics            rem real UAL clip physics showcase
-Build\run-demo.bat -Mode animation          rem PCMF blend presets
-Build\run-demo.bat -Mode physics -Terrain stairs   rem terrain selectable at launch
-Build\run-demo.bat -Mode animation --preset 1      rem Walk->Jog blend preset
-Build\run-demo.bat -Mode capsule                   rem capsule reference
-Build\run-demo.bat -Check                   rem layer smoke + retarget gate + screenshot
+Build\run-demo.bat -Mode physics -Terrain procedural rem infinite procedural trail
+Build\run-demo.bat -Mode animation --debug-ui       rem full Motion Matching layer
+Build\run-demo.bat -Check                   rem layer smoke + retarget + log/force + screenshot
 Build\cbl.bat -Task run -Mode fused         rem scripted launch
 ```
 
 | Mode | What runs | Documentation |
 |---|---|---|
 | `fused` (default) | Kernel contact/force body + full PCMF field + plan/correction; course terrain and debug HUD | [Demo](Docs/Implementation/Demo.md) |
-| `physics` | One auto-played UAL clip driven by the kernel; force, displacement, slip, per-foot load, clip/terrain UI | [Demo](Docs/Implementation/Demo.md) |
-| `animation` (`pcmf` alias) | Reference body with PCMF blending presets (Walk→Jog, direction sweep, turn) and four terrains | [PCMF showcase](Docs/Implementation/PcmfPreview.md) |
-| `reference` / `reference-animation` / `capsule` | Borrowed Motion Matching fused/pure-animation reference and capsule-only kernel reference | [Animation Lab](Docs/Testing/AnimationLab.md), [Physics Lab](Docs/Testing/PhysicsLab.md) |
+| `physics` | One auto-played UAL clip driven by the kernel on an endless procedural trail; force, displacement, slip, per-foot load, clip/terrain UI | [Demo](Docs/Implementation/Demo.md) |
+| `animation` | Complete Motion Matching / Pose Matching / strafe animation layer with transitions, its own tuning/profiling panel, and no kernel body | [Animation Lab](Docs/Testing/AnimationLab.md) |
 
-Every showcase run writes `demo.log`, `input.log`, and `ticks.csv` under `Build/out/logs` (override with `--log-dir`); `--log-selftest` validates the session. The three showcase layers draw the PCMF HUD; `F1` hides it and `Ctrl+Q` quits. The reference AnimationLab modes keep their own options/animation/performance/physics panel: it starts in English and switches to Chinese with `F3` or `--debug-language zh`; `F2` collapses it. See [Debug UI](Docs/Implementation/DebugUi.md).
+The fused and pure-physics layers write `demo.log`, `input.log`, and `ticks.csv` under `Build/out/logs` (override with `--log-dir`); layer 3 writes a startup/exit session and keeps its own recorder. The fused/physics HUD uses `F1` and `Ctrl+Q`; layer 3 uses the complete AnimationLab panel (starts in English, `F3` or `--debug-language zh` switches to Chinese, `F2` collapses it). See [Debug UI](Docs/Implementation/DebugUi.md) and [Animation Lab](Docs/Testing/AnimationLab.md).
 
 ## Integration
 
@@ -125,7 +122,7 @@ Every showcase run writes `demo.log`, `input.log`, and `ticks.csv` under `Build/
 | `Cbl/Animation/Pcmf/` | PCMF prototype |
 | `Demo/Reference/Animation/` | Borrowed Motion Matching/foot-lock/grounding reference runtime (include prefix `Animation/`) |
 | `Demo/Reference/Bridge/` | Kernel animation report to coupling snapshot bridge (include prefix `Bridge/`) |
-| `Demo/` | Reference host: shared kit, animation adapter, three showcase layers, and borrowed reference modes |
+| `Demo/` | Reference host: shared kit, animation adapter, and the three showcase layers; the borrowed reference labs are internal test entry points |
 | `Test/` | Kernel, acceptance, host, and framework tests |
 | `Benchmarks/` | Kernel and animation micro-benchmarks |
 | `Docs/` | Architecture, implementation, testing, research, reference, animation production, and paper |
@@ -134,13 +131,13 @@ Every showcase run writes `demo.log`, `input.log`, and `ticks.csv` under `Build/
 ## Testing
 
 ```cmd
-Build\cbl.bat -Task test       rem 75 CTest entries, 656 GoogleTest cases
+Build\cbl.bat -Task test       rem 77 CTest entries, 656 GoogleTest cases
 Build\cbl.bat -Task gate       rem clang-cl strict warnings
 Build\cbl.bat -Task format     rem clang-format 23.1.2 baseline
 Build\cbl.bat -Task lint       rem source-pattern scan
 ```
 
-CTest registers one entry per test target. The 75 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the nine GoogleTest binaries contain 656 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
+CTest registers one entry per test target. The 77 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the nine GoogleTest binaries contain 656 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
 
 ## Documentation
 

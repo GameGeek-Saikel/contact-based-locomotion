@@ -4,7 +4,7 @@ This page describes the reference Motion Matching test scene. It is a comparison
 
 ## Purpose
 
-`CBLDemo --mode reference-animation` is the classic Motion Matching lab:
+`CBLDemo --mode animation` is layer 3, the complete Motion Matching lab:
 
 - Loads `UAL1.glb` and merges `UAL2.glb` clips into the same skeleton by node name. Sprint clips are not loaded.
 - Builds a database with 57 features (39 base and 18 environment) and searches it with AABB or brute force.
@@ -161,7 +161,7 @@ CTest targets, full gate wording, and the complete probe list are in [Testing/RE
 | Option | Effect |
 |---|---|
 | `--scene` (`flat`, `full`, `course`) | Select the scene. Interactive default is `course`; probe and headless default is `flat`. |
-| `--contact` / `--no-contact` | Enable or disable kernel displacement. `--mode reference-animation` defaults to off. |
+| `--contact` / `--no-contact` | Enable or disable kernel displacement. Layer 3 (`--mode animation`) defaults to off. |
 | `--rm` | Use `UAL1_RM` and `UAL2_RM`. Walk and Turn consume `RootDelta`; Run and Jog use input integration. |
 | `--model PATH` / `--supplement PATH` / `--no-supplement` | Select the main asset, the UAL2 supplement, or disable the supplement. |
 | `--no-diagonal` | Fall back to four cardinal Walk clips for search. The continuous layer still uses eight clips. |
@@ -183,7 +183,7 @@ The full fused Demo option list is in [Demo.md](../Implementation/Demo.md). Debu
 Build\cbl.bat -Task test
 ```
 
-Animation CTest entries run the real `TickLab()` through `CBLDemo --mode reference-animation`. Fused entries use `CBLDemo` in the default mode. Test names, labels, and gates are in [Testing/README.md](README.md).
+Animation CTest entries run the real `TickLab()` through the internal `CBLDemo --mode internal-reference-animation` alias; layer 3 itself is `--mode animation`. Fused entries use `CBLDemo` in the default mode. Test names, labels, and gates are in [Testing/README.md](README.md).
 
 ## Known limits
 

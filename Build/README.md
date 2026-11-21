@@ -34,11 +34,10 @@ Build\run-demo.bat
 
 rem Or select a layer directly
 Build\run-demo.bat -Mode fused
-Build\run-demo.bat -Mode physics -Terrain stairs
+Build\run-demo.bat -Mode physics -Terrain procedural
 Build\run-demo.bat -Mode physics -Headless -Primitive 2
-Build\run-demo.bat -Mode animation --preset 1
-Build\run-demo.bat -Mode capsule
-Build\run-demo.bat -Check                 rem smoke + retarget + log self-test + capture
+Build\run-demo.bat -Mode animation --debug-ui
+Build\run-demo.bat -Check                 rem smoke + retarget + log/force + capture
 ```
 
 Build and gates:
@@ -51,9 +50,8 @@ Build\cbl.bat -Task lint
 Build\cbl.bat -Task artifacts   rem reject tracked build outputs
 Build\cbl.bat -Task anim        rem same as run-demo.bat -Check (includes the log self-test)
 Build\cbl.bat -Task run -Mode fused
-Build\cbl.bat -Task run -Mode physics --terrain stairs
-Build\cbl.bat -Task run -Mode animation --preset 1
-Build\cbl.bat -Task run -Mode capsule
+Build\cbl.bat -Task run -Mode physics --terrain procedural
+Build\cbl.bat -Task run -Mode animation --debug-ui
 ```
 
 ## Batch conventions

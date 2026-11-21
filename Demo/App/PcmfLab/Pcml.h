@@ -125,7 +125,7 @@ namespace Cbl::Demo::PcmfLab
         /** Auto-drive preset when no primitive is forced: 0 forward, 1 speed blend, 2 direction sweep, 3 turn. */
         std::uint8_t AutoDrivePreset{1U};
 
-        /** Terrain preset for the kernel world: 0 flat, 1 course, 2 endless slope, 3 stairs. */
+        /** Terrain preset: 0 flat, 1 course, 2 endless slope, 3 stairs, 4 procedural trail. */
         std::uint8_t Terrain{0U};
 
         std::uint8_t Reserved0{0U};
@@ -319,6 +319,17 @@ namespace Cbl::Demo::PcmfLab
 
         /** @brief Switch the showcase terrain preset and reset the host body/loop. */
         void SetTerrain(std::uint8_t InTerrain) noexcept;
+
+        /**
+         * @brief Stream the procedural trail window around the body.
+         *
+         * Does nothing for the fixed presets. Call once per tick (or frame) before the
+         * next Tick; the world only changes when the body crosses a step boundary.
+         */
+        void SetProceduralWindow(float InBodyY) noexcept;
+
+        /** @return The first step index of the current procedural window. */
+        [[nodiscard]] std::int64_t GetProceduralStart() const noexcept;
 
         /** @brief Opaque implementation state; not part of the preview API. */
         struct State;

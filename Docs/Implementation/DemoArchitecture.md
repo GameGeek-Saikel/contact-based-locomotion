@@ -10,18 +10,16 @@ active.
 |---|---|---|---|---|
 | Demo body | `CBLDemo --mode fused` (default) | kernel host character | blended PCMF field | Kernel + Coupling + PCMF + Host |
 | Pure physics | `CBLDemo --mode physics` | kernel host character | one forced UAL animation, auto-played | Kernel + Host + Coupling + PCMF |
-| Pure animation | `CBLDemo --mode animation` (`pcmf` alias) | host reference integrator | blended field / forced animation with movement presets | Coupling + PCMF |
+| Pure animation | `CBLDemo --mode animation` | Motion Matching runtime | complete MM database, Pose Matching, strafe, transitions | Animation runtime + Bridge |
 
-All three layers call the same `Demo/App/PcmfLab` PCML loop. `AnimationLab` is now
-only the borrowed Motion Matching reference stack (`--mode reference` and
-`--mode reference-animation`); the live pure-physics showcase is not a flag on
-it.
+The fused and pure-physics layers call the same `Demo/App/PcmfLab` PCML loop.
+Layer 3 is the complete Motion Matching animation layer (no kernel body); the
+PCMF-only animation subset remains the internal `--mode pcmf` test entry point.
 
-The borrowed Motion Matching stack is not one of the three layers. It remains
-available as reference material through `--mode reference` (fused) and
-`--mode reference-animation` (pure animation); `--mode capsule` is the capsule-only
-kernel reference. `App/Main.cpp` consumes `--mode` and passes the remaining
-arguments unchanged.
+The borrowed reference labs are not demo modes. They remain internal test entry
+points (`--mode internal-reference`, `--mode internal-reference-animation`,
+`--mode internal-capsule`);
+`App/Main.cpp` exposes only `fused`, `physics`, and `animation` to the launcher.
 
 The concrete biped skeleton/field and the demo host character are reference data,
 not kernel code: `Demo/Reference/Pcmf/`, `Demo/Reference/Host/`, and
@@ -227,8 +225,10 @@ terrain, movement-preset selection, and live layer data. `Esc` only collapses it
 | `CBLDemoFusedCameraTurnProbe` | `--camera-turn-probe --scene flat`: speed hold, support-foot lateral speed, pivot, Lean |
 | `CBLDemoPredictionTrackProbe` | `--prediction-track-probe --scene flat`: prediction matches actual displacement over 0.2–1.2 s |
 | `CBLDemoLabTuningTests` | Host-only regression for default overrides, reset, per-leg accessors, and connectivity filtering |
-| `CBLAnimationLab*` | Animation subset probes; names are historical, commands use `CBLDemo --mode reference-animation` |
-| `CBLPcmfPreviewHeadlessSmoke` | `--mode pcmf --headless --frames 10`: pure-animation preview smoke |
+| `CBLAnimationLab*` | Animation subset probes; commands use the internal `CBLDemo --mode internal-reference-animation` alias |
+| `CBLDemoAnimationMM` | `--mode animation --headless --frames 60`: complete Motion Matching layer smoke |
+| `CBLPcmfProceduralTrail` | `--mode physics --headless --frames 120 --terrain procedural`: sliding trail smoke |
+| `CBLPcmfPreviewHeadlessSmoke` | `--mode pcmf --headless --frames 10`: PCMF-only animation smoke |
 | `CBLPcmlTests` | Minimal PCML loop: body ownership, plan/lease timing, anchors, debt, determinism |
 | `CBLPcmfTests` | PCMF field/pattern/phase/planner/solve/report tests |
 | `CBLMotionCouplingTests` | Motion contract, plan slots, prediction/correction, leases, debt |

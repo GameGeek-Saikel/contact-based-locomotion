@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <Demo/Kit/Scene/ProceduralTerrain.h>
 #include <Demo/Reference/Host/Geometry/ReferenceGeometry.h>
 
 #include <array>
@@ -36,6 +37,9 @@ namespace Cbl::Demo::Showcase
 
         /** A 20-step 0.18 m / 0.35 m stair run along +Y. */
         Stairs = 3U,
+
+        /** A rolling procedural trail that streams new steps ahead of the body. */
+        Procedural = 4U,
     };
 
     /** The immutable reference world plus the material table used by the kernel. */
@@ -50,6 +54,29 @@ namespace Cbl::Demo::Showcase
 
     /** @return A human-readable preset name. */
     [[nodiscard]] const char* TerrainName(TerrainPreset InPreset) noexcept;
+
+    /** Sliding window state for the procedural trail. */
+    struct ProceduralTrail
+    {
+        TerrainWorld World{};
+
+        std::int64_t StartStep{0};
+
+        std::uint32_t NextIndex{0U};
+    };
+
+    /** @brief Build the initial procedural window around \p InBodyY. */
+    void BuildProceduralTrail(float InBodyY, ProceduralTrail& OutTrail) noexcept;
+
+    /**
+     * @brief Stream new steps ahead when the body advances.
+     *
+     * Existing steps keep their box index and primitive id; only the oldest box is
+     * recycled, so contact state for the rest of the window stays addressable.
+     *
+     * @return true when the window moved.
+     */
+    [[nodiscard]] bool AdvanceProceduralTrail(float InBodyY, ProceduralTrail& InOutTrail) noexcept;
 
     /** @brief Build the reference world for one preset. */
     void BuildTerrainWorld(TerrainPreset InPreset, TerrainWorld& OutWorld) noexcept;
