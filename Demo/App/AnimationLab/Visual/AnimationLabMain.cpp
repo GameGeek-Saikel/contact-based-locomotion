@@ -47,7 +47,10 @@
 #include <AnimationLab/Lab/LabTuning.h>
 #include <AnimationLab/Visual/LabDebugUi.h>
 
+#include <AnimationLab/Lab/LabForceConfig.h>
 #include <AnimationLab/Lab/LabInternal.h>
+
+#include <imgui.h>
 #include <AnimationLab/Lab/LabProbes.h>
 
 namespace Cbl::Demo::AnimationLab
@@ -696,6 +699,36 @@ namespace Cbl::Demo::AnimationLab
                     {
                         return false;
                     }
+                    continue;
+                }
+                if ((std::strcmp(argument, "--force-config") == 0) && ((index + 1) < argc))
+                {
+                    OutOptions.ForceConfigPath = argv[++index];
+                    continue;
+                }
+                if ((std::strcmp(argument, "--clip-index") == 0) && ((index + 1) < argc))
+                {
+                    char* end{nullptr};
+                    const long parsed{std::strtol(argv[++index], &end, 10)};
+                    if ((end == argv[index]) || (*end != '\0') || (parsed < 0L) || (parsed > 4096L))
+                    {
+                        std::fprintf(stderr, "--clip-index must be a non-negative integer\n");
+                        return false;
+                    }
+                    OutOptions.ClipShowcase = true;
+                    OutOptions.ClipShowcaseIndex = static_cast<std::uint32_t>(parsed);
+                    OutOptions.ClipIndexSpecified = true;
+                    continue;
+                }
+                if (std::strcmp(argument, "--clip-showcase") == 0)
+                {
+                    OutOptions.ClipShowcase = true;
+                    continue;
+                }
+                if ((std::strcmp(argument, "--clip") == 0) && ((index + 1) < argc))
+                {
+                    OutOptions.ClipShowcase = true;
+                    OutOptions.ClipName = argv[++index];
                     continue;
                 }
                 if ((std::strcmp(argument, "--frames") == 0) && ((index + 1) < argc))
@@ -1600,7 +1633,7 @@ namespace Cbl::Demo
 {
     using namespace Cbl::Demo::AnimationLab;
 
-    int RunAnimationLab(int argc, char** argv, bool InAnimationSubset)
+    int RunAnimationLab(int argc, char** argv, bool InAnimationSubset, bool InClipShowcase)
     {
         Options options{};
         for (int index{1}; index < argc; ++index)
@@ -1616,12 +1649,18 @@ namespace Cbl::Demo
             PrintUsage();
             return 2;
         }
+        if (InClipShowcase)
+        {
+            options.ClipShowcase = true;
+            options.ContactLocomotion = true;
+            options.Continuous = false;
+        }
         if (!options.DebugUiExplicit)
         {
             // 截图默认不盖面板（文档截图保持干净）；交互运行默认可见，F1 可隐藏。
             options.DebugUi = (options.ScreenshotPath == nullptr) && !options.Hidden;
         }
-        // --mode animation 是 Demo 的纯动画子集：不启动内核角色。显式 --contact 仍可覆盖，
+        // --mode reference-animation 是 Demo 的纯动画子集：不启动内核角色。显式 --contact 仍可覆盖，
         // 用于在同一入口下对比融合档。
         if (InAnimationSubset && !options.ContactExplicit)
         {
@@ -1775,6 +1814,8 @@ namespace Cbl::Demo
         settings.TraceCoupling = options.TraceCoupling;
         settings.TraceTiming = options.TraceTiming;
         settings.TraceMm = options.TraceMm;
+        settings.ClipShowcase = options.ClipShowcase;
+        settings.ClipShowcaseIndex = options.ClipShowcaseIndex;
         settings.MoveTurnRate = options.MoveTurnRate;
         settings.FastTurnRate = options.FastTurnRate;
         settings.FixedControlYaw = options.FixedControlYaw;
@@ -1788,6 +1829,66 @@ namespace Cbl::Demo
         }
         // 逐片段调参表在数据库就绪后建一次；之后只 resize 不重建数据库。
         ResetLabClipTuning(app);
+        if ((options.ForceConfigPath != nullptr) || options.ClipShowcase)
+        {
+            const char* forceConfig{options.ForceConfigPath};
+            if (forceConfig == nullptr)
+            {
+                forceConfig = CBL_DEMO_ASSET_DIR "/Config/MotionForceConfig.toml";
+            }
+            std::vector<LabForceConfigEntry> entries{};
+            std::string configError{};
+            if (LoadLabForceConfigFile(forceConfig, entries, configError))
+            {
+                const std::size_t matched{ApplyLabForceConfig(app, entries)};
+                std::printf("force config: %s (%zu entries, %zu matched)\n", forceConfig, entries.size(), matched);
+            }
+            else if (options.ForceConfigPath != nullptr)
+            {
+                std::fprintf(stderr, "force config failed: %s: %s\n", forceConfig, configError.c_str());
+                return 1;
+            }
+            else
+            {
+                std::fprintf(stderr, "force config skipped: %s: %s\n", forceConfig, configError.c_str());
+            }
+        }
+        if (app.Settings.ClipShowcase && app.MotionMatchingReady)
+        {
+            const Anim::MotionDatabase& database{app.MotionRuntime.GetDatabase()};
+            const auto findClip = [&database](const std::string& InName) noexcept -> std::int32_t
+            {
+                for (std::size_t index{0U}; index < database.Clips.size(); ++index)
+                {
+                    if (database.Clips[index].Name == InName)
+                    {
+                        return static_cast<std::int32_t>(index);
+                    }
+                }
+                return -1;
+            };
+            if (!options.ClipName.empty())
+            {
+                const std::int32_t found{findClip(options.ClipName)};
+                if (found >= 0)
+                {
+                    app.Settings.ClipShowcaseIndex = static_cast<std::uint32_t>(found);
+                }
+            }
+            else if (!options.ClipIndexSpecified)
+            {
+                const std::int32_t walk{findClip("Walk_Fwd_Loop")};
+                if (walk >= 0)
+                {
+                    app.Settings.ClipShowcaseIndex = static_cast<std::uint32_t>(walk);
+                }
+            }
+            if (app.Settings.ClipShowcaseIndex >= database.Clips.size())
+            {
+                app.Settings.ClipShowcaseIndex = 0U;
+            }
+            app.MotionRuntime.SetForcedClip(app.Settings.ClipShowcaseIndex);
+        }
         if (options.RecordSelfTest)
         {
             return RunRecordSelfTest(app) ? 0 : 3;
@@ -1805,7 +1906,7 @@ namespace Cbl::Demo
         }
 
         // 视觉路径默认开启逐 tick 分段采样；探针/headless 不付这份开销。启动快照用于
-        // 面板的“恢复默认”：命令行给出的 --mode animation / --no-foot-grounding 等仍被尊重。
+        // 面板的“恢复默认”：命令行给出的 --mode reference-animation / --no-foot-grounding 等仍被尊重。
         app.Settings.ProfileTick = true;
         app.StartupSettings = app.Settings;
         app.StartupKernelSettings = app.Kernel.Settings;
@@ -2493,6 +2594,73 @@ namespace Cbl::Demo
             {
                 BeginLabDebugUiFrame();
                 DrawLabDebugUi(debugUi, app, moveConfig, wallDelta);
+                if (app.Settings.ClipShowcase && app.MotionMatchingReady)
+                {
+                    const auto& clips{app.MotionRuntime.GetDatabase().Clips};
+                    ImGui::SetNextWindowPos(ImVec2(550.0F, 12.0F), ImGuiCond_FirstUseEver);
+                    ImGui::SetNextWindowSize(ImVec2(320.0F, 0.0F), ImGuiCond_FirstUseEver);
+                    ImGui::Begin("UAL clip showcase");
+                    ImGui::TextUnformatted("real UAL model / one clip at a time");
+                    if (!clips.empty())
+                    {
+                        std::vector<const char*> names{};
+                        names.reserve(clips.size());
+                        for (const auto& clip : clips)
+                        {
+                            names.push_back(clip.Name.c_str());
+                        }
+                        int selected{
+                            static_cast<int>(std::min<std::size_t>(app.Settings.ClipShowcaseIndex, clips.size() - 1U))};
+                        if (ImGui::Combo("clip", &selected, names.data(), static_cast<int>(names.size())))
+                        {
+                            app.Settings.ClipShowcaseIndex = static_cast<std::uint32_t>(selected);
+                            app.MotionRuntime.SetForcedClip(app.Settings.ClipShowcaseIndex);
+                            app.MotionRuntime.CancelTransition();
+                        }
+                        ImGui::Text("position (%.2f, %.2f, %.2f)  speed %.2f m/s",
+                                    static_cast<double>(app.Movement.Position.x),
+                                    static_cast<double>(app.Movement.Position.y),
+                                    static_cast<double>(app.Movement.Position.z),
+                                    static_cast<double>(glm::length(
+                                        Math::Vec3{app.Movement.Velocity.x, 0.0F, app.Movement.Velocity.z})));
+                        const float slip{std::max(app.Kernel.Feet[0].SlipMeters, app.Kernel.Feet[1].SlipMeters)};
+                        float footForce{0.0F};
+                        for (std::uint32_t foot{0U}; foot < app.Kernel.FootCount; ++foot)
+                        {
+                            footForce += app.Kernel.Feet[foot].BodyForceNewtons;
+                        }
+                        ImGui::Text("kernel force %.0f N  support %u/%u feet  contacts %u  slip %.3f m",
+                                    static_cast<double>(footForce),
+                                    app.Kernel.SupportedFootCount,
+                                    app.Kernel.FootCount,
+                                    app.Kernel.ContactCount,
+                                    static_cast<double>(slip));
+                    }
+                    int scene{static_cast<int>(app.SceneKind)};
+                    if (ImGui::Combo("terrain", &scene, "flat\0full\0course\0"))
+                    {
+                        app.SceneKind = static_cast<LabScene>(scene);
+                        switch (app.SceneKind)
+                        {
+                            case LabScene::Full:
+                                app.Scene.Build();
+                                break;
+                            case LabScene::Course:
+                                app.Scene.BuildCourse();
+                                break;
+                            case LabScene::Flat:
+                            default:
+                                app.Scene.BuildFlat();
+                                break;
+                        }
+                        (void)app.SceneRenderer.Initialize(app.Scene);
+                        (void)InitializeLabKernel(app, app.Kernel.Settings);
+                        app.Movement = LabMoveState{};
+                        app.Movement.Position = options.Spawn;
+                        SnapSpawnToGround(app);
+                    }
+                    ImGui::End();
+                }
                 EndLabDebugUiFrame();
             }
 

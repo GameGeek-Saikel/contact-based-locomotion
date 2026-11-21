@@ -477,3 +477,81 @@ TEST(Pcml, VisibleRootComposesPcmfRootOffsetAndCorrection)
     EXPECT_NEAR(root.Y, body.Y + rootLocalY, 1.0e-3F);
     EXPECT_NEAR(root.Z, body.Z + rootLocalZ, 1.0e-3F);
 }
+
+TEST(Pcml, KernelBodyMovesAndBooksForces)
+{
+    PcmlConfig config{};
+    config.UseKernelBody = 1U;
+    config.Terrain = 0U;
+    PcmlLoop loop{};
+    ASSERT_TRUE(loop.Initialize(config)) << loop.GetLastError();
+    ASSERT_TRUE(loop.HasKernel());
+    float peakForce{0.0F};
+    for (std::uint32_t tick{0U}; tick < 120U; ++tick)
+    {
+        loop.SetInput(ForwardInput(false));
+        loop.Tick();
+        ASSERT_TRUE(loop.IsHealthy()) << "tick " << tick << ": " << loop.GetLastError();
+        peakForce = std::max(peakForce, loop.GetKernelTotalForce());
+    }
+    EXPECT_GT(loop.GetBodyPosition().Y, 1.0F);
+    EXPECT_GT(loop.GetKernelDisplacement(), 0.5F);
+    EXPECT_GT(peakForce, 0.0F);
+    EXPECT_TRUE(std::isfinite(loop.GetFootSlip(0)));
+    EXPECT_TRUE(std::isfinite(loop.GetFootSlip(1)));
+}
+
+TEST(Pcml, ForcedPrimitiveSelectsOneFieldEntry)
+{
+    PcmlConfig config{};
+    config.UseKernelBody = 0U;
+    config.AutoDrive = 1U;
+    config.ForcedPrimitiveId = 0;
+    PcmlLoop loop{};
+    ASSERT_TRUE(loop.Initialize(config)) << loop.GetLastError();
+    ASSERT_GT(loop.GetBackend().GetPrimitiveCount(), 0U);
+    const Cbl::Pcmf::FieldPrimitiveInfo info{loop.GetBackend().GetPrimitiveInfo(0U)};
+    EXPECT_EQ(info.PrimitiveId, 0U);
+    loop.Tick();
+    ASSERT_TRUE(loop.IsHealthy()) << loop.GetLastError();
+    const Cbl::Pcmf::PcmfObservability& observation{loop.GetObservability()};
+    ASSERT_GE(observation.WeightCount, 1U);
+    EXPECT_EQ(observation.Weights[0].PrimitiveId, 0U);
+    EXPECT_EQ(observation.Weights[0].Weight, Cbl::Kernel::Coupling::MotionFractionOne);
+    loop.SetForcedPrimitive(-1);
+    EXPECT_EQ(loop.GetForcedPrimitive(), -1);
+}
+
+TEST(Pcml, CourseTerrainKernelInitializesAndWalks)
+{
+    PcmlConfig config{};
+    config.UseKernelBody = 1U;
+    config.Terrain = 1U;
+    PcmlLoop loop{};
+    ASSERT_TRUE(loop.Initialize(config)) << loop.GetLastError();
+    for (std::uint32_t tick{0U}; tick < 120U; ++tick)
+    {
+        loop.SetInput(ForwardInput(false));
+        loop.Tick();
+        ASSERT_TRUE(loop.IsHealthy()) << "tick " << tick << ": " << loop.GetLastError();
+    }
+    EXPECT_GT(loop.GetBodyPosition().Y, 0.5F);
+    EXPECT_TRUE(std::isfinite(loop.GetBodyPosition().Z));
+}
+
+TEST(Pcml, TerrainSwitchResetsBothBodyModes)
+{
+    PcmlConfig config{};
+    config.Terrain = 0U;
+    PcmlLoop loop{};
+    ASSERT_TRUE(loop.Initialize(config)) << loop.GetLastError();
+    TickFor(loop, ForwardInput(false), 30U);
+    loop.SetTerrain(1U);
+    ASSERT_TRUE(loop.IsHealthy()) << loop.GetLastError();
+    EXPECT_EQ(loop.GetConfig().Terrain, 1U);
+    loop.SetInput(ForwardInput(false));
+    loop.Tick();
+    EXPECT_TRUE(loop.IsHealthy()) << loop.GetLastError();
+    loop.SetTerrain(0U);
+    EXPECT_EQ(loop.GetConfig().Terrain, 0U);
+}

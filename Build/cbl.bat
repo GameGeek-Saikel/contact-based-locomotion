@@ -15,14 +15,15 @@ rem
 rem Usage:
 rem   Build\cbl.bat -Task all
 rem   Build\cbl.bat -Task anim
-rem   Build\cbl.bat -Task run -Mode pcmf          PCMF pure-animation preview
-rem   Build\cbl.bat -Task run -Mode physics -Headless --frames 600
+rem   Build\cbl.bat -Task run -Mode animation     PCMF-only animation showcase
+rem   Build\cbl.bat -Task run -Mode physics       per-primitive physics showcase
+rem   Build\cbl.bat -Task run -Mode fused         Demo body (default)
 rem
 rem -Task    configure / build / test / all / gate / format / lint / artifacts / anim / clean / run
 rem -Preset  dev / debug / release (default dev; unused by gate)
 rem -SshGit  download dependencies over SSH on the first configure (use when HTTPS is reset)
 rem -Fix     format task rewrites files in place instead of only checking them
-rem -Mode    demo mode for the run task: fused (default), animation, pcmf, physics
+rem -Mode    demo mode: fused (default), physics, animation, reference, reference-animation, capsule
 
 setlocal EnableExtensions EnableDelayedExpansion
 

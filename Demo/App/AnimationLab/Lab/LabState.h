@@ -90,7 +90,7 @@ namespace Cbl::Demo::AnimationLab
          * @brief 是否由 CBL 内核接管位移。
          *
          * true = 融合 Demo：位移权威在内核，接地门控推动、地形材质决定摩擦、逐脚接触
-         * 驱动滑移测量；false = 纯动画子集：沿用输入积分位移（\c --mode animation）。
+         * 驱动滑移测量；false = 纯动画子集：沿用输入积分位移（\c --mode reference-animation）。
          */
         bool ContactLocomotion{true};
         /**
@@ -157,6 +157,9 @@ namespace Cbl::Demo::AnimationLab
         bool FixedControlYawSet{false};
         /** 逐 tick 记录分段耗时（调试面板的性能页）；不改变 TraceTiming 的 120 tick 汇总。 */
         bool ProfileTick{false};
+        /** 单片段展示：强制 UAL 片段、按片段方向自动播放。 */
+        bool ClipShowcase{false};
+        std::uint32_t ClipShowcaseIndex{0U};
     };
 
     /**
@@ -261,7 +264,7 @@ namespace Cbl::Demo::AnimationLab
         bool FootGrounding{true};
         /** 身体高度按脚部需求跟随时序（下台阶预判下探）；--no-foot-body-follow 关闭。 */
         bool FootBodyFollow{true};
-        /** 融合位移层：默认开启；\c --mode animation 由分发层关掉。 */
+        /** 融合位移层：默认开启；\c --mode reference-animation 由分发层关掉。 */
         bool ContactLocomotion{true};
         /** \c --no-contact-gating：让所有接触（含未知支撑）承担推进，仅用于 A/B。 */
         bool ContactGating{true};
@@ -335,6 +338,13 @@ namespace Cbl::Demo::AnimationLab
         bool ReplayVisual{false};
         /** 逐 tick 打印两脚的接地量（净空/抬脚/静止位移/相位/根偏移）：接地问题的现场数据。 */
         bool TraceGround{false};
+        /** 单片段展示：真实 UAL 模型/动画，逐条播放并自动移动。 */
+        bool ClipShowcase{false};
+        std::uint32_t ClipShowcaseIndex{0U};
+        bool ClipIndexSpecified{false};
+        std::string ClipName{};
+        /** 设计师发力配置文件；nullptr 使用默认 Demo/Assets/Config/MotionForceConfig.toml。 */
+        const char* ForceConfigPath{nullptr};
         /** 调试：固定控制帧偏航，便于从侧面看楼梯脚部。 */
         float FixedControlYaw{0.0F};
         bool FixedControlYawSet{false};

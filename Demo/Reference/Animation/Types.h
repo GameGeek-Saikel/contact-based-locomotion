@@ -523,6 +523,9 @@ namespace Cbl::Anim
         std::uint32_t ExcludedTags{0U};
         /** 取消 turn/打断时强制切换，不再要求 18% 代价改进。 */
         bool ForceSwitch{false};
+
+        /** 只允许该片段索引作为候选；0xFFFFFFFF 表示不限制（Demo 单片段展示）。 */
+        std::uint32_t ForcedClip{0xFFFFFFFFU};
         /**
          * RequiredTags 的强制切换只作用于“当前片段不满足标签”的情况。
          *

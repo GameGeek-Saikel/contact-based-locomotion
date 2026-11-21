@@ -13,7 +13,7 @@
  * 与它内联进来的代码；@c HostBackend 自身的位移层是零分配的，这一点由 A-3 的实测字节数佐证。
  */
 
-#include <Cbl/Host/Backend/DemoHostCharacter.h>
+#include <Demo/Reference/Host/Backend/DemoHostCharacter.h>
 
 #include <Cbl/Math/Quantization.h>
 

@@ -9,7 +9,7 @@
 
 #include <PhysicsLab/Core/PhysicsLab.h>
 
-#include <Cbl/Host/Geometry/ReferenceGeometry.h>
+#include <Demo/Reference/Host/Geometry/ReferenceGeometry.h>
 
 #include <gtest/gtest.h>
 

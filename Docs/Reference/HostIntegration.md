@@ -48,8 +48,8 @@ Constructors: `MakeUnityConvention()`, `MakeGodotConvention()`, and `MakeUnrealC
 
 | Target | Purpose |
 |---|---|
-| `Cbl/Host/Geometry` | Reference geometry queries: ground regions, AABBs, triangles, sphere and box sweeps |
-| `Cbl/Host/Backend` | Engine-independent backend: probe, snapshot, support, solve, containment sweep |
+| `Demo/Reference/Host/Geometry` | Reference geometry queries: ground regions, AABBs, triangles, sphere and box sweeps |
+| `Demo/Reference/Host/Backend` | Engine-independent backend: probe, snapshot, support, solve, containment sweep |
 
 ## Implementation rules
 

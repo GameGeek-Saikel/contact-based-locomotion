@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstddef>
@@ -234,6 +235,7 @@ namespace Cbl::Demo::AnimationLab
         config.Rebase.MaxEmbed = 0.80F;
         config.EnableLongHorizon = false;
         config.EnableGroundRebase = false;
+        config.Search.ForcedClip = InApp.Settings.ClipShowcase ? InApp.Settings.ClipShowcaseIndex : 0xFFFFFFFFU;
         // 融合档打开脚锁：支撑脚钉在世界锚点上，位移与动画步幅的残差由两骨 IK 吸收，
         // 这是“脚不滑”的直接手段。纯动画子集仍关闭——快速换向时脚锁会把
         // 膝盖横向拉出，那条路径先保证腿型；脚锁的单元测试与引擎路径保留。
@@ -415,9 +417,54 @@ namespace Cbl::Demo::AnimationLab
         const bool traceTiming{InOutApp.Settings.TraceTiming};
         InOutApp.TickTiming = LabTickTiming{};
         const std::chrono::steady_clock::time_point tickStart{std::chrono::steady_clock::now()};
+        std::array<bool, SDL_SCANCODE_COUNT> showcaseKeys{};
+        const bool* keys{InKeys};
+        if (InOutApp.Settings.ClipShowcase && InOutApp.MotionMatchingReady)
+        {
+            const Anim::MotionDatabase& database{InOutApp.MotionRuntime.GetDatabase()};
+            const std::uint32_t clip{
+                std::min(InOutApp.Settings.ClipShowcaseIndex,
+                         static_cast<std::uint32_t>(database.Clips.empty() ? 1U : database.Clips.size() - 1U))};
+            InOutApp.MotionRuntime.SetForcedClip(clip);
+            const std::string& rawName{database.Clips.empty() ? std::string{} : database.Clips[clip].Name};
+            std::string name{rawName};
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+            const bool idle{name.find("idle") != std::string::npos};
+            const bool turn{name.find("turn") != std::string::npos};
+            const bool back{(name.find("bwd") != std::string::npos) || (name.find("back") != std::string::npos)};
+            const bool left{(name.find("_l") != std::string::npos) || (name.find("left") != std::string::npos)};
+            const bool right{(name.find("_r") != std::string::npos) || (name.find("right") != std::string::npos)};
+            const bool run{(name.find("jog") != std::string::npos) || (name.find("run") != std::string::npos)};
+            const bool forward{name.find("fwd") != std::string::npos};
+            const bool pureSide{(left || right) && !forward && !back};
+            if (!idle && !turn)
+            {
+                if (forward || (!back && !pureSide))
+                {
+                    showcaseKeys[SDL_SCANCODE_W] = true;
+                }
+                if (back)
+                {
+                    showcaseKeys[SDL_SCANCODE_S] = true;
+                }
+                if (left)
+                {
+                    showcaseKeys[SDL_SCANCODE_A] = true;
+                }
+                if (right)
+                {
+                    showcaseKeys[SDL_SCANCODE_D] = true;
+                }
+            }
+            if (run)
+            {
+                showcaseKeys[SDL_SCANCODE_LSHIFT] = true;
+            }
+            keys = showcaseKeys.data();
+        }
         UpdateControlYaw(
             InOutApp.Movement, InCamera, InDeltaSeconds, InConfig, (hasMoveInput != 0U) || (speed >= 0.20F));
-        StepMovement(InOutApp, InCollision, InKeys, InDeltaSeconds, InConfig);
+        StepMovement(InOutApp, InCollision, keys, InDeltaSeconds, InConfig);
         if (profiling)
         {
             const double movementMicros{MicrosecondsSince(tickStart)};

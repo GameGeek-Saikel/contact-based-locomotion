@@ -1,7 +1,7 @@
 # Contact-Based Locomotion (CBL)
 
 <p align="center">
-  <img src="Docs/Assets/debug-view.png" alt="CBL reference demo" width="100%"/>
+  <img src="Docs/Assets/showcase-fused.png" alt="CBL reference demo" width="100%"/>
 </p>
 
 CBL is an engine-agnostic locomotion architecture with two contributions: a deterministic contact-impulse kernel that owns horizontal/contact body state, and a physics-coupled motion field (PCMF) for animation. Vertical height, facing, and collision are accounted kinematic channels with explicit budgets. The PCMF writes pose, a phase/contact-plan proposal, anchors, and a report; it never writes body state. A typed coupling layer keeps ownership, tick order, prediction, and error accounting explicit.
@@ -27,7 +27,7 @@ The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). C
 - Deterministic kernel: 48-byte quantized canonical state, 60 Hz fixed tick, authority arbitration, contact budget, friction cones, energy projection, support constraint, collide-and-slide, replay hashing, and a stable C ABI.
 - Contract: fixed-capacity `MotionQuery`, `MotionReport`, and `MotionLedger`; authority modes; residual ledger. The target motion extension carries facing/height, per-limb force/impulse, and prediction fields.
 - Morphology-neutral coupling: eight per-limb channels; a six-leg slice through the same budget, solve, and coupling path.
-- Reference demo in four modes: fused (default), animation, PCMF preview, and physics.
+- Three showcase layers: fused kernel + PCMF Demo body with real UAL avatar, real-UAL clip physics showcase, and PCMF-only animation showcase; borrowed reference modes remain available.
 - C++20, CMake 3.24 or newer, OpenGL 3.3, and a C ABI for C#, GDScript, Rust, and engine plugins.
 
 Known limitations: the PCMF is a bounded humanoid prototype, not a measured production result. The binary field asset, coverage optimizer, quality-vs-clips gate, full terrain matrix, and performance/scale targets remain specified work. Height/facing/collision are accounted, not contact-impulse physical. Kernel fixed-point is bitwise; the PCMF prototype is deterministic for the same input sequence, and full decision-record replay is specified. See [Claim boundary](Docs/Architecture/ClaimBoundary.md) and [Status](Docs/Architecture/Status.md).
@@ -50,7 +50,7 @@ The kernel can be hosted with a different animation stack. If replacing the anim
 |---|---|---|---|
 | Physics kernel | Canonical state, authority, contact budget, friction, impulses, energy, collide-and-slide, facing, height | `Cbl/Core/`, `Cbl/Math/` | CBL contribution; core implemented |
 | Coupling layer | Motion contract, plan slots, fixed tick, prediction, correction, lease, debt ledger | `Cbl/Coupling` | CBL contribution; prototype implemented |
-| Animation layer | Compact motion field, discrete pattern, phase proposal, contact-plan draft, contact-constrained solve, force feedback, pose/report | `Cbl/Animation/Pcmf/` | Prototype implemented for a humanoid; borrowed Motion Matching backend remains in `Demo/Reference/Animation`/`Demo/Animation` |
+| Animation layer | Generic compact field, discrete pattern, phase proposal, contact-plan draft, contact-constrained solve, force feedback, pose/report; biped data supplied by the host | `Cbl/Animation/Pcmf/`; reference data in `Demo/Reference/Pcmf/` | Prototype implemented for a humanoid reference; borrowed Motion Matching backend remains in `Demo/Reference/Animation`/`Demo/Animation` |
 
 For the design, start with [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md). The claim boundary, target designs, PCMF, and acceptance gates are in [Positioning](Docs/Architecture/Positioning.md), [Latency](Docs/Architecture/Latency.md), [Motion adaptation](Docs/Architecture/MotionAdaptation.md), and [PCMF acceptance gates](Docs/Architecture/AnimationSystemReview.md). The normative long form is the LaTeX paper in [Docs/Paper/](Docs/Paper/README.md).
 
@@ -87,19 +87,19 @@ ctest --preset dev
 
 ```cmd
 Build\run-demo.bat                          rem menu
-Build\run-demo.bat -Mode animation          rem animation subset
-Build\run-demo.bat -Mode physics            rem physics subset
-Build\run-demo.bat -Mode pcmf               rem PCMF pure-animation preview
+Build\run-demo.bat -Mode fused              rem Demo body (default)
+Build\run-demo.bat -Mode physics            rem real UAL clip physics showcase
+Build\run-demo.bat -Mode animation          rem PCMF-only animation showcase
 Build\run-demo.bat -Check                   rem probes and screenshot
-Build\cbl.bat -Task run -Mode animation     rem scripted launch
+Build\cbl.bat -Task run -Mode fused         rem scripted launch
 ```
 
 | Mode | What runs | Documentation |
 |---|---|---|
-| fused (default) | Animation Lab, Motion Matching, and the CBL kernel: contact gating, material friction, foot-slip gate | [Demo](Docs/Implementation/Demo.md), [Demo architecture](Docs/Implementation/DemoArchitecture.md) |
-| `animation` | Animation subset: UAL1 and UAL2 Motion Matching, foot lock, ground rebase, input-driven movement | [Animation Lab](Docs/Testing/AnimationLab.md) |
-| `pcmf` | Pure-animation PCMF preview through the minimal PCML loop; phase, pattern, plan, anchors, force, and correction HUD | [PCMF preview](Docs/Implementation/PcmfPreview.md) |
-| `physics` | Physics subset: capsule proxy and contact solve; `--headless` prints state hashes | [Physics Lab](Docs/Testing/PhysicsLab.md) |
+| `fused` (default) | Kernel contact/force body + full PCMF field + plan/correction; course terrain and debug HUD | [Demo](Docs/Implementation/Demo.md) |
+| `physics` | One auto-played UAL clip driven by the kernel; force, displacement, slip, per-foot load, clip/terrain UI | [Demo](Docs/Implementation/Demo.md) |
+| `animation` (`pcmf` alias) | PCMF-only body with primitive blending and synthetic terrain | [PCMF showcase](Docs/Implementation/PcmfPreview.md) |
+| `reference` / `reference-animation` / `capsule` | Borrowed Motion Matching fused/pure-animation reference and capsule-only kernel reference | [Animation Lab](Docs/Testing/AnimationLab.md), [Physics Lab](Docs/Testing/PhysicsLab.md) |
 
 The debug panel opens by default. It starts in English and switches to Chinese with `F3` or `--debug-language zh`. `F1` hides the panel, `F2` collapses it, and `Ctrl+Q` quits. See [Debug UI](Docs/Implementation/DebugUi.md).
 
@@ -122,7 +122,7 @@ The debug panel opens by default. It starts in English and switches to Chinese w
 | `Cbl/Animation/Pcmf/` | PCMF prototype |
 | `Demo/Reference/Animation/` | Borrowed Motion Matching/foot-lock/grounding reference runtime (include prefix `Animation/`) |
 | `Demo/Reference/Bridge/` | Kernel animation report to coupling snapshot bridge (include prefix `Bridge/`) |
-| `Demo/` | Reference host: shared kit, animation adapter, PCMF preview, and four demo modes |
+| `Demo/` | Reference host: shared kit, animation adapter, three showcase layers, and borrowed reference modes |
 | `Test/` | Kernel, acceptance, host, and framework tests |
 | `Benchmarks/` | Kernel and animation micro-benchmarks |
 | `Docs/` | Architecture, implementation, testing, research, reference, animation production, and paper |
@@ -131,13 +131,13 @@ The debug panel opens by default. It starts in English and switches to Chinese w
 ## Testing
 
 ```cmd
-Build\cbl.bat -Task test       rem 65 CTest entries, 651 GoogleTest cases
+Build\cbl.bat -Task test       rem 68 CTest entries, 656 GoogleTest cases
 Build\cbl.bat -Task gate       rem clang-cl strict warnings
 Build\cbl.bat -Task format     rem clang-format 23.1.2 baseline
 Build\cbl.bat -Task lint       rem source-pattern scan
 ```
 
-CTest registers one entry per test target. The 65 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the nine GoogleTest binaries contain 651 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
+CTest registers one entry per test target. The 68 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the nine GoogleTest binaries contain 656 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
 
 ## Documentation
 

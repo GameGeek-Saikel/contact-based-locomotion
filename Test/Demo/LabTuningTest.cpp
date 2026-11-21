@@ -10,6 +10,7 @@
  * 并确认未接入运动图的动画资产不会出现在可编辑片段集合里。
  */
 
+#include <AnimationLab/Lab/LabForceConfig.h>
 #include <AnimationLab/Lab/LabTuning.h>
 
 #include <gtest/gtest.h>
@@ -83,5 +84,57 @@ namespace Cbl::Demo::AnimationLab
         EXPECT_FALSE(LabClipTagsConnected(Anim::ToMask(Anim::ClipTag::Crouch) | Anim::ToMask(Anim::ClipTag::Idle)));
         EXPECT_FALSE(LabClipTagsConnected(Anim::ToMask(Anim::ClipTag::Sprint)));
         EXPECT_FALSE(LabClipTagsConnected(0U));
+    }
+    TEST(LabForceConfig, ParsesPerLegParameters)
+    {
+        constexpr std::string_view toml{R"(
+[clips."Walk_Fwd_Loop"]
+force_n = [900.0, 810.0]
+windup_s = [0.08, 0.12]
+follow_through_s = [0.02, 0.03]
+direction_deg = [-4.0, 6.0]
+brake_coefficient = [0.7, 0.6]
+slip_limit_m = [0.045, 0.05]
+)"};
+        std::vector<LabForceConfigEntry> entries{};
+        std::string error{};
+        ASSERT_TRUE(ParseLabForceConfig(toml, entries, error)) << error;
+        ASSERT_EQ(entries.size(), 1U);
+        EXPECT_EQ(entries[0].ClipName, "Walk_Fwd_Loop");
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[0].ForceNewtons, 900.0F);
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[1].ForceNewtons, 810.0F);
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[0].WindupSeconds, 0.08F);
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[1].WindupSeconds, 0.12F);
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[0].FollowThroughSeconds, 0.02F);
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[0].DirectionDegrees, -4.0F);
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[1].BrakeCoefficient, 0.6F);
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[1].SlipLimitMeters, 0.05F);
+    }
+
+    TEST(LabForceConfig, SingleValueAppliesToBothLegs)
+    {
+        constexpr std::string_view toml{R"(
+[clips."Idle_Loop"]
+force_n = 300.0
+windup_s = 0.10
+)"};
+        std::vector<LabForceConfigEntry> entries{};
+        std::string error{};
+        ASSERT_TRUE(ParseLabForceConfig(toml, entries, error)) << error;
+        ASSERT_EQ(entries.size(), 1U);
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[0].ForceNewtons, 300.0F);
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[1].ForceNewtons, 300.0F);
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[0].WindupSeconds, 0.10F);
+        EXPECT_FLOAT_EQ(entries[0].Tuning.Legs[1].WindupSeconds, 0.10F);
+    }
+
+    TEST(LabForceConfig, RejectsUnknownKeysAndOutOfRangeValues)
+    {
+        std::vector<LabForceConfigEntry> entries{};
+        std::string error{};
+        EXPECT_FALSE(ParseLabForceConfig("[clips.\"Walk\"]\nunknown = 1.0\n", entries, error));
+        EXPECT_FALSE(error.empty());
+        EXPECT_FALSE(ParseLabForceConfig("[clips.\"Walk\"]\nforce_n = [1.0, 2.0, 3.0]\n", entries, error));
+        EXPECT_FALSE(ParseLabForceConfig("[clips.\"Walk\"]\nwindup_s = -2.0\n", entries, error));
     }
 }  // namespace Cbl::Demo::AnimationLab

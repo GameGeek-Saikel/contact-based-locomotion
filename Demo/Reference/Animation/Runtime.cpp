@@ -766,6 +766,16 @@ namespace Cbl::Anim
         ForceSwitch = true;
     }
 
+    void MotionRuntime::SetForcedClip(std::uint32_t InClip) noexcept
+    {
+        if (Config.Search.ForcedClip == InClip)
+        {
+            return;
+        }
+        Config.Search.ForcedClip = InClip;
+        CancelTransition();
+    }
+
     void MotionRuntime::CancelTransition() noexcept
     {
         BlendActive = false;

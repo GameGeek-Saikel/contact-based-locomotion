@@ -7,7 +7,7 @@
  * @brief Demo 无引擎宿主后端的实现：世界装配、多探针快照、接触闭环与容纳扫掠。
  */
 
-#include <Cbl/Host/Backend/DemoHostCharacter.h>
+#include <Demo/Reference/Host/Backend/DemoHostCharacter.h>
 
 #include <Cbl/Core/Physics/StateOps.h>
 #include <Cbl/Math/Scalars.h>

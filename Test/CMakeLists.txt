@@ -17,7 +17,7 @@ if(TARGET CBL::Pcmf)
     add_executable(CBLPcmfTests
         Pcmf/PcmfTests.cpp
     )
-    target_link_libraries(CBLPcmfTests PRIVATE CBL::Pcmf)
+    target_link_libraries(CBLPcmfTests PRIVATE CBL::Pcmf CBL::PcmfReference)
     cbl_apply_host_settings(CBLPcmfTests)
     cbl_link_googletest(CBLPcmfTests "pcmf")
 endif()
@@ -155,7 +155,7 @@ if(CBL_BUILD_KERNEL)
         Time/TickClockTest.cpp
     )
 
-    # 测试替身与宿主参考几何适配器（Host/Geometry）：两者都是内核测试的私有依赖。
+    # 测试替身与宿主参考几何适配器（Demo/Reference/Host/Geometry）：两者都是内核测试的私有依赖。
     target_link_libraries(CBLKernelTests PRIVATE CBL::TestFixtures CBL::Coupling)
     # Test/Fixtures 的宿主场景装配依赖参考几何适配器；Test/Demo 的端到端套件还依赖无引擎宿主后端。
     if(TARGET CBL::HostBackend)

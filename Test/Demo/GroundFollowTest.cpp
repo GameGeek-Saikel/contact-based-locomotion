@@ -30,7 +30,7 @@
  *     重力改变、抬升功进账本。
  */
 
-#include <Cbl/Host/Backend/DemoHostCharacter.h>
+#include <Demo/Reference/Host/Backend/DemoHostCharacter.h>
 
 #include <gtest/gtest.h>
 

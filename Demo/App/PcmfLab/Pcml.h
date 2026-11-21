@@ -86,9 +86,21 @@ namespace Cbl::Demo::PcmfLab
         /** When set, evaluate the held-pose null backend instead of the PCMF. */
         std::uint8_t UseNullBackend{0U};
 
+        /** When set, the kernel host backend owns displacement and contacts. */
+        std::uint8_t UseKernelBody{0U};
+
+        /** Auto-drive the selected primitive/preset for the showcase layers. */
+        std::uint8_t AutoDrive{0U};
+
+        /** Terrain preset for the kernel world; 0 = flat, 1 = course. */
+        std::uint8_t Terrain{0U};
+
         std::uint8_t Reserved0{0U};
 
-        std::uint16_t Reserved1{0U};
+        /** -1 = blended PCMF field; otherwise a reference primitive id. */
+        std::int32_t ForcedPrimitiveId{-1};
+
+        std::uint32_t Reserved2{0U};
     };
 
     /**
@@ -143,6 +155,11 @@ namespace Cbl::Demo::PcmfLab
          *         initialize.
          */
         [[nodiscard]] bool Initialize(const PcmlConfig& InConfig = PcmlConfig{}) noexcept;
+
+        /** Initialize with a host-built skeleton/field (for the UAL-sampled PCMF field). */
+        [[nodiscard]] bool Initialize(const PcmlConfig& InConfig,
+                                      const Pcmf::Skeleton& InSkeleton,
+                                      Pcmf::Field&& InField) noexcept;
 
         /** Clear the body, ticks, scheduler, backend, and diagnostics; keep the config. */
         void Reset() noexcept;
@@ -230,6 +247,30 @@ namespace Cbl::Demo::PcmfLab
 
         /** @return Whether the plan draft produced on the last tick was committed. */
         [[nodiscard]] bool LastPlanCommitted() const noexcept;
+
+        /** @return True when the kernel host backend owns this loop's body. */
+        [[nodiscard]] bool HasKernel() const noexcept;
+
+        /** @return Per-limb normal force from the kernel contact budget, newtons. */
+        [[nodiscard]] float GetKernelNormalForce(int InLimb) const noexcept;
+
+        /** @return Total normal contact force in the last kernel step, newtons. */
+        [[nodiscard]] float GetKernelTotalForce() const noexcept;
+
+        /** @return Horizontal kernel displacement from the reset position, metres. */
+        [[nodiscard]] float GetKernelDisplacement() const noexcept;
+
+        /** @return Absolute foot slip from the PCMF anchor, metres. */
+        [[nodiscard]] float GetFootSlip(int InLimb) const noexcept;
+
+        /** @brief Force one reference field primitive, or -1 to restore blending. */
+        void SetForcedPrimitive(std::int32_t InPrimitiveId) noexcept;
+
+        /** @return The forced primitive id, or -1 when the field is blended. */
+        [[nodiscard]] std::int32_t GetForcedPrimitive() const noexcept;
+
+        /** @brief Switch the showcase terrain preset and reset the host body/loop. */
+        void SetTerrain(std::uint8_t InTerrain) noexcept;
 
         /** @brief Opaque implementation state; not part of the preview API. */
         struct State;

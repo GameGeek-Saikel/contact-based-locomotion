@@ -7,7 +7,7 @@
  * @brief 支撑脚绝对滑移判据的验收：距离而非速率、传送不计、换脚重建锚点。
  */
 
-#include <Cbl/Host/Backend/FootAnchorSlip.h>
+#include <Demo/Reference/Host/Backend/FootAnchorSlip.h>
 
 #include <gtest/gtest.h>
 

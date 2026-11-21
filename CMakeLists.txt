@@ -113,14 +113,14 @@ endif()
 
 if(CBL_BUILD_KERNEL)
 
-    # 宿主参考几何适配器：内核的参考适配器，放在 Cbl/Host 下（不安装、不发布）。
+    # 宿主参考几何适配器：内核的参考适配器，放在 Demo/Reference/Host 下（不安装、不发布）。
     # 由 CBL_BUILD_KERNEL 而非 CBL_BUILD_DEMO 门控——宿主一致性套件、验收套件与基准都要用它，
     # 而 CI 的 tests 作业是 CBL_BUILD_DEMO=OFF。
-    add_subdirectory(Cbl/Host/Geometry)
+    add_subdirectory(Demo/Reference/Host/Geometry)
 
     # 无引擎宿主后端：同一门控理由——它把内核接进自带场景，但不依赖窗口与 GPU，
     # 因此 Test/Demo 与基准可以在 CBL_BUILD_DEMO=OFF 的构建里跑同一条闭环。
-    add_subdirectory(Cbl/Host/Backend)
+    add_subdirectory(Demo/Reference/Host/Backend)
 endif()
 
 if(CBL_BUILD_KERNEL AND CBL_BUILD_PHYSICS_LAB)
@@ -128,6 +128,8 @@ if(CBL_BUILD_KERNEL AND CBL_BUILD_PHYSICS_LAB)
 endif()
 
 if(CBL_BUILD_PCMF)
+    # PCMF 参考数据（双足骨架 + 程序化场）属于 Demo/Reference，由测试与 PcmfLab 共用。
+    add_subdirectory(Demo/Reference/Pcmf)
     add_subdirectory(Demo/App/PcmfLab)
 endif()
 

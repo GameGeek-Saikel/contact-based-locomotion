@@ -1,6 +1,6 @@
 # Debug UI
 
-The fused demo and `--mode animation` run an interactive Dear ImGui debug panel.
+The fused demo and `--mode reference-animation` run an interactive Dear ImGui debug panel.
 The panel scales with the window's short edge and stays anchored to the top-right
 corner. It reads and writes host-side state only: it is not part of the tick
 order, does not write assets, and with default settings it does not change
@@ -187,7 +187,7 @@ switch back.
 **Restore defaults** (`F4` or the footer button) returns to the startup snapshot:
 
 - All clip overrides return to `LabClipTuning{}`.
-- `LabApp::Settings` returns to startup values, so `--mode animation`,
+- `LabApp::Settings` returns to startup values, so `--mode reference-animation`,
   `--no-foot-grounding`, and similar command-line choices are respected.
 - Kernel settings return to startup values; when ready, the kernel reactivates
   with the startup contact/kinematic mode.

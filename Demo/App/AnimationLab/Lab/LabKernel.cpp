@@ -22,7 +22,7 @@
 #include <Cbl/Core/Contacts/Budget.h>
 #include <Cbl/Core/Locomotion/ImpulseProfile.h>
 #include <Cbl/Core/Physics/StateOps.h>
-#include <Cbl/Host/Backend/HostInput.h>
+#include <Demo/Reference/Host/Backend/HostInput.h>
 
 #include <algorithm>
 #include <array>

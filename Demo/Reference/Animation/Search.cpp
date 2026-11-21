@@ -293,6 +293,10 @@ namespace Cbl::Anim
             return false;
         }
         const MotionFrame& frame{InDatabase.Frames[InFrame]};
+        if ((InConfig.ForcedClip != 0xFFFFFFFFU) && (frame.ClipIndex != InConfig.ForcedClip))
+        {
+            return false;
+        }
         if ((InConfig.RequiredTags != 0U) && ((frame.Tags & InConfig.RequiredTags) != InConfig.RequiredTags))
         {
             return false;
@@ -536,7 +540,11 @@ namespace Cbl::Anim
             // 转向/one-shot 请求会被当前 Walk 帧挡住，forced 也切不出去。
             const bool currentExcluded{(InFrame == InCurrentFrame) &&
                                        ((InDatabase.Frames[InFrame].Tags & InConfig.ExcludedTags) != 0U)};
-            const bool keepCurrent{(InFrame == InCurrentFrame) && (InConfig.RequiredTags == 0U) && !currentExcluded};
+            const bool currentForced{(InConfig.ForcedClip == 0xFFFFFFFFU) ||
+                                     ((InCurrentFrame < InDatabase.Frames.size()) &&
+                                      (InDatabase.Frames[InCurrentFrame].ClipIndex == InConfig.ForcedClip))};
+            const bool keepCurrent{(InFrame == InCurrentFrame) && (InConfig.RequiredTags == 0U) && !currentExcluded &&
+                                   currentForced};
             if (!keepCurrent && !IsCandidateAllowed(InDatabase, InFrame, context, InConfig))
             {
                 return;

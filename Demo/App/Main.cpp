@@ -4,14 +4,18 @@
 
 /**
  * @file Main.cpp
- * @brief 单一可执行入口：按 \c --mode 选择融合 / 纯动画 / PCMF 预览 / 纯物理主循环。
+ * @brief Single entry point: selects the fused, physics, or animation showcase layer.
+ *
+ * The borrowed Motion Matching reference modes remain available behind
+ * \c --mode reference and \c --mode reference-animation; \c --mode capsule keeps the
+ * capsule-only kernel reference.
  *
  * 拆分产品曾经带来三个可执行文件、三套参数解析与三份 CMake 配方，代价是每个产品都
  * 要单独构建、单独记录启动路径。模式开关把"跑什么"从构建期移到运行期：一个二进制、
  * 一套依赖，用 \c --mode 选择。
  *
  * 模式开关由本文件消费：从 argv 摘掉 \c --mode <值> 之后，把剩余参数原样交给对应
- * 主循环，因此各模式的参数解析保持不变（\c --headless 仍由纯物理模式消费）。
+ * 主循环，因此各模式的参数解析保持不变。
  */
 
 #include <Modes.h>
@@ -23,13 +27,18 @@ namespace
 {
     enum class RunMode
     {
-        /** 融合 Demo（默认）：动画 Lab + CBL 内核位移层。 */
+        /** Demo body: kernel + PCMF. */
         Fused,
-        /** 纯动画子集：动画 Lab 不驱动内核角色。 */
+        /** Pure animation: PCMF without the kernel. */
         Animation,
-        /** PCMF 纯动画预览：最小 PCML 回环。 */
-        Pcmf,
+        /** Pure physics: one PCMF primitive driven by the kernel. */
         Physics,
+        /** Borrowed Motion Matching reference body. */
+        Reference,
+        /** Borrowed Motion Matching pure-animation reference. */
+        ReferenceAnimation,
+        /** Capsule-only kernel physics reference. */
+        Capsule,
     };
 
     [[nodiscard]] bool ConsumeMode(int& InOutArgc, char** InOutArgv, RunMode& OutMode) noexcept
@@ -41,7 +50,9 @@ namespace
             {
                 if ((read + 1) >= InOutArgc)
                 {
-                    std::fprintf(stderr, "--mode requires a value: fused | animation | pcmf | physics\n");
+                    std::fprintf(stderr,
+                                 "--mode requires a value: fused | physics | animation | reference | "
+                                 "reference-animation | capsule\n");
                     return false;
                 }
                 const char* value{InOutArgv[++read]};
@@ -49,17 +60,25 @@ namespace
                 {
                     OutMode = RunMode::Fused;
                 }
-                else if (std::strcmp(value, "animation") == 0)
+                else if ((std::strcmp(value, "animation") == 0) || (std::strcmp(value, "pcmf") == 0))
                 {
                     OutMode = RunMode::Animation;
-                }
-                else if (std::strcmp(value, "pcmf") == 0)
-                {
-                    OutMode = RunMode::Pcmf;
                 }
                 else if (std::strcmp(value, "physics") == 0)
                 {
                     OutMode = RunMode::Physics;
+                }
+                else if (std::strcmp(value, "reference") == 0)
+                {
+                    OutMode = RunMode::Reference;
+                }
+                else if (std::strcmp(value, "reference-animation") == 0)
+                {
+                    OutMode = RunMode::ReferenceAnimation;
+                }
+                else if (std::strcmp(value, "capsule") == 0)
+                {
+                    OutMode = RunMode::Capsule;
                 }
                 else
                 {
@@ -116,14 +135,18 @@ int main(int argc, char** argv)
     switch (mode)
     {
         case RunMode::Animation:
-            return Cbl::Demo::RunAnimationLab(argc, argv, true);
-        case RunMode::Pcmf:
-            return Cbl::Demo::RunPcmfLab(argc, argv);
+            return Cbl::Demo::RunPcmfLab(argc, argv, Cbl::Demo::ShowcaseLayer::Animation);
         case RunMode::Physics:
+            return Cbl::Demo::RunAnimationLab(argc, argv, false, true);
+        case RunMode::Reference:
+            return Cbl::Demo::RunAnimationLab(argc, argv, false);
+        case RunMode::ReferenceAnimation:
+            return Cbl::Demo::RunAnimationLab(argc, argv, true);
+        case RunMode::Capsule:
             return RemoveFlag(argc, argv, "--headless") ? Cbl::Demo::RunPhysicsHeadless(argc, argv)
                                                         : Cbl::Demo::RunPhysicsVisual(argc, argv);
         case RunMode::Fused:
         default:
-            return Cbl::Demo::RunAnimationLab(argc, argv, false);
+            return Cbl::Demo::RunPcmfLab(argc, argv, Cbl::Demo::ShowcaseLayer::Fused);
     }
 }

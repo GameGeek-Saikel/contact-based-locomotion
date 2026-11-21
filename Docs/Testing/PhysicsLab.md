@@ -4,8 +4,8 @@
 
 The Physics Lab is the physics subset of the Demo. It uses the same kernel and host adapters without the animation layer. Both modes run inside `CBLDemo` and share `CBLPhysicsLabCore`:
 
-- Visual mode (`CBLDemo --mode physics`): opens a window and draws the capsule, probes, support points, and reference world.
-- Headless mode (`CBLDemo --mode physics --headless`): fixed-tick CLI for deterministic tests and replay.
+- Visual mode (`CBLDemo --mode capsule`): opens a window and draws the capsule, probes, support points, and reference world.
+- Headless mode (`CBLDemo --mode capsule --headless`): fixed-tick CLI for deterministic tests and replay.
 
 The core links only:
 

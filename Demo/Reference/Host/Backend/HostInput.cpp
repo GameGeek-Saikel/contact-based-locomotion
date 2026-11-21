@@ -7,7 +7,7 @@
  * @brief 输入到意图 / 权威的实现。
  */
 
-#include <Cbl/Host/Backend/HostInput.h>
+#include <Demo/Reference/Host/Backend/HostInput.h>
 
 #include <cmath>
 #include <cstdint>

@@ -10,7 +10,7 @@
  * 顺序在源码里固定，因此同一机器上同一输入逐位相同；进入内核边界的量一律经内核的量化函数。
  */
 
-#include <Cbl/Host/Geometry/ReferenceGeometry.h>
+#include <Demo/Reference/Host/Geometry/ReferenceGeometry.h>
 
 #include <cmath>
 #include <cstdint>

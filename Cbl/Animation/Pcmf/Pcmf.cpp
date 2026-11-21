@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace Cbl::Pcmf
 {
@@ -237,9 +238,9 @@ namespace Cbl::Pcmf
 
     PcmfBackend::~PcmfBackend() = default;
 
-    bool PcmfBackend::Initialize(const Skeleton& InSkeleton, const PcmfConfig& InConfig) noexcept
+    bool PcmfBackend::Initialize(const Skeleton& InSkeleton, Field&& InField, const PcmfConfig& InConfig) noexcept
     {
-        if ((InSkeleton.JointCount == 0U) || (InSkeleton.JointCount > MaxSkeletonJoints))
+        if ((InSkeleton.JointCount == 0U) || (InSkeleton.JointCount > MaxSkeletonJoints) || !InField.IsInitialized())
         {
             return false;
         }
@@ -247,18 +248,28 @@ namespace Cbl::Pcmf
         State->Binding = InSkeleton;
         State->Config = InConfig;
         Configure(InConfig, State->PatternConfig, State->PhaseConfig, State->PlanConfig, State->SolveConfig);
-        FieldSettings fieldSettings{};
-        fieldSettings.TopK = InConfig.TopK;
-        fieldSettings.Temperature = InConfig.Temperature;
-        fieldSettings.PhaseKeys = InConfig.PhaseKeys;
-        if (!State->FieldData.Initialize(InSkeleton, fieldSettings))
-        {
-            State.reset();
-            return false;
-        }
+        State->FieldData = std::move(InField);
         Reset();
         State->Initialized = 1U;
         return true;
+    }
+
+    std::uint32_t PcmfBackend::GetPrimitiveCount() const noexcept
+    {
+        return State ? State->FieldData.GetPrimitiveCount() : 0U;
+    }
+
+    FieldPrimitiveInfo PcmfBackend::GetPrimitiveInfo(std::uint32_t InPrimitiveId) const noexcept
+    {
+        return State ? State->FieldData.GetPrimitiveInfo(InPrimitiveId) : FieldPrimitiveInfo{};
+    }
+
+    void PcmfBackend::SetForcedPrimitive(std::int32_t InPrimitiveId) noexcept
+    {
+        if (State)
+        {
+            State->Config.ForcedPrimitiveId = InPrimitiveId;
+        }
     }
 
     void PcmfBackend::Reset() noexcept
@@ -363,8 +374,21 @@ namespace Cbl::Pcmf
         control = BuildControlPoint(query, pattern, phase);
         Pose fieldPose{};
         FieldWeights weights{};
-        State->FieldData.EvaluatePose(
-            control, static_cast<std::uint32_t>(pattern.Regime), phase.BodyPhase, fieldPose, &weights);
+        const std::int32_t forced{State->Config.ForcedPrimitiveId};
+        if ((forced >= 0) && (static_cast<std::uint32_t>(forced) < State->FieldData.GetPrimitiveCount()))
+        {
+            const std::uint32_t primitive{static_cast<std::uint32_t>(forced)};
+            State->FieldData.EvaluatePrimitivePose(primitive, phase.BodyPhase, fieldPose);
+            weights.Count = 1U;
+            weights.Entries[0].PrimitiveId = primitive;
+            weights.Entries[0].Weight = Coupling::MotionFractionOne;
+            weights.Entries[0].Distance = 0.0F;
+        }
+        else
+        {
+            State->FieldData.EvaluatePose(
+                control, static_cast<std::uint32_t>(pattern.Regime), phase.BodyPhase, fieldPose, &weights);
+        }
 
         const Pose previousBase{State->PreviousBasePose};
         if (teleport || fieldChanged)

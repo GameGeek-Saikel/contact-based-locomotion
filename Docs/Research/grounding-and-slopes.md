@@ -113,7 +113,7 @@ Parameters: `ProbeUp = Support.MaxStepHeight` (same value as the support table e
 
 ## Body ground follow
 
-The host backend `Cbl/Host/Backend/DemoHostCharacter` implements the snap in `DemoGroundFollowConfig`.
+The host backend `Demo/Reference/Host/Backend/DemoHostCharacter` implements the snap in `DemoGroundFollowConfig`.
 It is off by default and on in the fused demo; `--no-ground-follow` restores the old path for A/B. The
 body is an exact piecewise terrain function: continuous on slopes, discrete on treads.
 

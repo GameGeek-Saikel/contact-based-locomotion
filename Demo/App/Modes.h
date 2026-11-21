@@ -14,16 +14,29 @@
 
 namespace Cbl::Demo
 {
-    /**
-     * @brief 动画 Lab：默认是**融合 Demo**（动画 + CBL 内核位移），
-     *        \c --mode animation 时退化为纯动画子集（输入积分位移，不驱动内核角色）。
-     *
-     * @param InAnimationSubset true = 纯动画子集；false = 融合档（默认）。
-     */
-    int RunAnimationLab(int argc, char** argv, bool InAnimationSubset = false);
+    /** The three rewritten showcase layers. */
+    enum class ShowcaseLayer
+    {
+        /** Demo body: kernel displacement + PCMF + debug terrain. */
+        Fused,
 
-    /** PCMF 纯动画预览：最小 PCML 回环，不启动内核角色。 */
-    int RunPcmfLab(int argc, char** argv);
+        /** PCMF-only animation showcase: blending/presets without the kernel. */
+        Animation,
+    };
+
+    /**
+     * @brief 借用的 Motion Matching 参考 Lab。
+     *
+     *        The rewritten three showcase layers do not use this entry point; it remains
+     *        as a reference implementation behind \c --mode reference /
+     *        \c --mode reference-animation.
+     *
+     * @param InAnimationSubset true = pure-animation reference; false = fused reference.
+     */
+    int RunAnimationLab(int argc, char** argv, bool InAnimationSubset = false, bool InClipShowcase = false);
+
+    /** PCMF showcase loop for one of the three layers. */
+    int RunPcmfLab(int argc, char** argv, ShowcaseLayer InLayer);
 
     /** 纯物理模式 · 可视化：只跑内核接触/积分与胶囊代理。 */
     int RunPhysicsVisual(int argc, char** argv);

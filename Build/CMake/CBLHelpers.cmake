@@ -118,7 +118,7 @@ endfunction()
     @param InTarget         生成的 OBJECT 目标名。
     @param InHeaderRoot     头文件根目录：探针按该目录 glob 头文件。
     @param InIncludePrefix  可选。探针 #include 的目录前缀（不带尾斜杠），用于包含根
-                            高于头文件根的场合，例如 Cbl 或 Host/Geometry。
+                            高于头文件根的场合，例如 Cbl 或 Demo/Reference/Host/Geometry。
     @param InSettingsTarget 承载包含目录与编译定义的接口目标。
 #]]
 function(cbl_add_header_self_containment_check InTarget InHeaderRoot InSettingsTarget)

@@ -205,7 +205,7 @@ The coupling layer never writes canonical state. It may apply a bounded pose off
 | Authority arbitration, input merge, impulse profiles | `Cbl/Core/Locomotion` |
 | LDF load and bake | `Cbl/Core/Data` |
 | Coupling contract and scheduler | `Cbl/Coupling` |
-| Host containment and height plan | `Cbl/Host/Backend` |
+| Host containment and height plan | `Demo/Reference/Host/Backend` |
 | Six-leg slice | `Test/Morphology/HexapodTest.cpp` |
 
 The normative kernel model is the LaTeX paper in [the paper directory](../Paper/README.md). For modules and dependencies, see [Kernel architecture](../Reference/KernelArchitecture.md). For quanta and error bounds, see [Numeric model](../Reference/NumericModel.md). For the stable interface, see [C ABI](../Reference/CAbi.md). For the PCMF specification and acceptance gates, see [Motion adaptation](MotionAdaptation.md) and [PCMF acceptance gates](AnimationSystemReview.md). For the claim boundary, phase/plan, contract, field asset, and status, see [Claim boundary](ClaimBoundary.md), [Phase model](PhaseModel.md), [Contact plan](ContactPlan.md), [Motion contract](Contract.md), [Field asset](FieldAsset.md), and [Status](Status.md).

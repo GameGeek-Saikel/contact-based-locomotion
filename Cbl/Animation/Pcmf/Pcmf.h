@@ -14,6 +14,7 @@
 
 #pragma once
 
+#include <Cbl/Animation/Pcmf/Field.h>
 #include <Cbl/Animation/Pcmf/Skeleton.h>
 #include <Cbl/Coupling/Contract.h>
 
@@ -172,13 +173,13 @@ namespace Cbl::Pcmf
         /** Bounded phase correction per tick. */
         float PhaseWarpRate{0.02F};
 
-        /** Number of primitives blended in the field. */
+        /** Field top-k requested when a host builds the field. */
         std::uint32_t TopK{4U};
 
-        /** Softmax temperature in normalized control-space distance. */
+        /** Field softmax temperature; see \ref FieldSettings. */
         float Temperature{0.12F};
 
-        /** Phase keys per primitive. */
+        /** Field phase keys per primitive; see \ref FieldSettings. */
         std::uint32_t PhaseKeys{8U};
 
         /** Pose transition length in ticks after a pattern change. */
@@ -208,6 +209,15 @@ namespace Cbl::Pcmf
 
         /** If true, anchors are seeded from confirmed contacts. */
         std::uint8_t EnableAnchors{1U};
+
+        /**
+         * @brief Force one field primitive for a showcase/diagnostic preview; -1 blends normally.
+         *
+         * This is a read-only debug selection. It does not change contact planning, the
+         * discrete pattern, or the pose solve; it only replaces the field weight vector
+         * with a single primitive at the current phase.
+         */
+        std::int32_t ForcedPrimitiveId{-1};
 
         std::uint16_t Reserved{0U};
 
@@ -301,8 +311,27 @@ namespace Cbl::Pcmf
         PcmfBackend(PcmfBackend&&) = delete;
         PcmfBackend& operator=(PcmfBackend&&) = delete;
 
-        /** Build the compact field and bind the skeleton. */
-        [[nodiscard]] bool Initialize(const Skeleton& InSkeleton, const PcmfConfig& InConfig) noexcept;
+        /**
+         * @brief Bind the skeleton and adopt a caller-built field.
+         *
+         * The field is moved into the backend; the caller builds it from the bind
+         * skeleton and its own field settings.
+         *
+         * @param InSkeleton Bind skeleton; must match the field's bind skeleton.
+         * @param InField Fully built field, moved into the backend.
+         * @param InConfig Backend configuration.
+         * @return false when the skeleton or field is invalid.
+         */
+        [[nodiscard]] bool Initialize(const Skeleton& InSkeleton, Field&& InField, const PcmfConfig& InConfig) noexcept;
+
+        /** @return The number of primitives in the adopted field. */
+        [[nodiscard]] std::uint32_t GetPrimitiveCount() const noexcept;
+
+        /** @return Public description of one field primitive. */
+        [[nodiscard]] FieldPrimitiveInfo GetPrimitiveInfo(std::uint32_t InPrimitiveId) const noexcept;
+
+        /** @brief Select one field primitive for a showcase preview (-1 restores blending). */
+        void SetForcedPrimitive(std::int32_t InPrimitiveId) noexcept;
 
         /** Clear phase, anchors, transitions, and history. */
         void Reset() noexcept;
