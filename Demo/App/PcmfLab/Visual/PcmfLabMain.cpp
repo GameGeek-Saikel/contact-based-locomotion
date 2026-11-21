@@ -18,6 +18,7 @@
 
 #include <Modes.h>
 
+#include <Demo/Kit/Config/MotionForceConfig.h>
 #include <Demo/Kit/Core/Screenshot.h>
 #include <Demo/Kit/Core/Window.h>
 #include <Demo/Kit/Debug/DebugDraw.h>
@@ -35,6 +36,7 @@
 #include <backends/imgui_impl_sdl3.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -43,11 +45,13 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace
 {
     namespace Coupling = Cbl::Kernel::Coupling;
     namespace Debug = Cbl::Demo::Debug;
+    namespace ForceConfig = Cbl::Demo::Config;
     namespace Log = Cbl::Demo::Log;
     namespace Math = Cbl::Demo::Math;
     namespace Pcml = Cbl::Demo::PcmfLab;
@@ -65,6 +69,22 @@ namespace
     std::uint8_t gTerrainRequest{0xFFU};
 
     Log::Session* gLog{nullptr};
+
+    const char* gForceConfigPath{nullptr};
+
+    std::size_t gForceConfigEntries{0U};
+
+    char gActiveForceClip[40]{};
+
+    Pcml::PcmlForceTuning gActiveForceTuning{};
+
+    constexpr const char* DefaultForceConfigPath{CBL_DEMO_ASSET_DIR "/Config/MotionForceConfig.toml"};
+
+    bool gForceConfigLoaded{false};
+
+    std::uint32_t gActiveForceMatches{0U};
+
+    bool gSlipBudgetWarned{false};
 
     constexpr int32_t DefaultHeadlessFrames{240};
     constexpr float GridHalfExtent{20.0F};
@@ -474,6 +494,9 @@ namespace
         float AlignLimit{0.0F};
         bool LogEnabled{true};
         bool LogSelfTest{false};
+        bool ForceConfigEnabled{true};
+        bool ForceConfigSpecified{false};
+        const char* ForceConfigPath{nullptr};
         const char* LogDirectory{nullptr};
         Log::Level MinimumLogLevel{Log::Level::Debug};
         float CameraYaw{1.65F};
@@ -511,6 +534,8 @@ namespace
                     "  --no-log          disable the automatic session log\n"
                     "  --log-level L     debug | info | warn | error (default: debug)\n"
                     "  --log-selftest    validate demo.log/input.log/ticks.csv before exit\n"
+                    "  --force-config P  per-clip force tuning (default: Demo/Assets/Config/MotionForceConfig.toml)\n"
+                    "  --no-force-config disable the per-clip force tuning\n"
                     "  --screenshot P    write a PNG before exit; requires a visual run\n"
                     "  --hidden          create a hidden window for capture\n"
                     "  --help            print this help\n"
@@ -601,6 +626,18 @@ namespace
             if ((std::strcmp(argument, "--log-dir") == 0) && ((index + 1) < argc))
             {
                 OutOptions.LogDirectory = argv[++index];
+                continue;
+            }
+            if (std::strcmp(argument, "--no-force-config") == 0)
+            {
+                OutOptions.ForceConfigEnabled = false;
+                continue;
+            }
+            if ((std::strcmp(argument, "--force-config") == 0) && ((index + 1) < argc))
+            {
+                OutOptions.ForceConfigPath = argv[++index];
+                OutOptions.ForceConfigSpecified = true;
+                OutOptions.ForceConfigEnabled = true;
                 continue;
             }
             if ((std::strcmp(argument, "--log-level") == 0) && ((index + 1) < argc))
@@ -949,9 +986,38 @@ namespace
             InOutLastQuality = record.Quality;
         }
 
+        const Pcml::PcmlForceTuning& tuning{InLoop.GetForceTuning()};
+        float authoredSlipLimit{-1.0F};
+        if (tuning.Active != 0U)
+        {
+            float sum{0.0F};
+            std::uint32_t count{0U};
+            for (const float limit : tuning.SlipLimitMeters)
+            {
+                if (limit >= 0.0F)
+                {
+                    sum += limit;
+                    ++count;
+                }
+            }
+            if (count != 0U)
+            {
+                authoredSlipLimit = sum / static_cast<float>(count);
+            }
+        }
+        const double slip{std::max(static_cast<double>(record.SlipLeft), static_cast<double>(record.SlipRight))};
+        if ((authoredSlipLimit > 0.0F) && !gSlipBudgetWarned && (slip > static_cast<double>(authoredSlipLimit)))
+        {
+            gSlipBudgetWarned = true;
+            InLogger.Warn("slip_budget",
+                          "tick=%llu clip=%s max_foot_slip=%.4f m exceeds the authored %.4f m budget",
+                          static_cast<unsigned long long>(record.Tick),
+                          gActiveForceClip,
+                          slip,
+                          static_cast<double>(authoredSlipLimit));
+        }
         if ((record.Tick > 0U) && ((record.Tick % 60U) == 0U))
         {
-            const double slip{std::max(static_cast<double>(record.SlipLeft), static_cast<double>(record.SlipRight))};
             if (slip > 0.30)
             {
                 InLogger.Warn("slip",
@@ -1101,6 +1167,188 @@ namespace
         return valid;
     }
 
+    /** @return The primitive currently driving the pose (forced primitive or top weight). */
+    [[nodiscard]] Pcmf::FieldPrimitiveInfo ActivePrimitiveInfo(const Pcml::PcmlLoop& InLoop) noexcept
+    {
+        const std::int32_t forced{InLoop.GetForcedPrimitive()};
+        std::uint32_t primitive{0U};
+        if (forced >= 0)
+        {
+            primitive = static_cast<std::uint32_t>(forced);
+        }
+        else
+        {
+            const Pcmf::PcmfObservability& observation{InLoop.GetObservability()};
+            if (observation.WeightCount == 0U)
+            {
+                return Pcmf::FieldPrimitiveInfo{};
+            }
+            primitive = observation.Weights[0].PrimitiveId;
+        }
+        if (primitive >= InLoop.GetBackend().GetPrimitiveCount())
+        {
+            return Pcmf::FieldPrimitiveInfo{};
+        }
+        return InLoop.GetBackend().GetPrimitiveInfo(primitive);
+    }
+
+    /**
+     * @brief Refresh the per-clip force tuning from the active primitive's source clip.
+     *
+     * A forced primitive selects its own clip. In the blended layers the tuning is
+     * the weight-averaged value of every top-k clip that has a MotionForceConfig
+     * entry, which keeps symmetric Walk_L/Walk_R blends from flipping the drive
+     * direction and from logging on every tick.
+     *
+     * @return true when the displayed active source changed.
+     */
+    bool UpdateForceTuning(Pcml::PcmlLoop& InOutLoop,
+                           Log::Session& InLogger,
+                           const std::vector<ForceConfig::MotionForceEntry>& InEntries) noexcept
+    {
+        struct Match
+        {
+            const ForceConfig::MotionForceEntry* Entry{nullptr};
+            float Weight{0.0F};
+        };
+        std::array<Match, Pcmf::MaxDisplayedWeights> matches{};
+        std::uint32_t matchCount{0U};
+        const std::int32_t forced{InOutLoop.GetForcedPrimitive()};
+        Pcmf::FieldPrimitiveInfo topInfo{};
+        if (forced >= 0)
+        {
+            topInfo = ActivePrimitiveInfo(InOutLoop);
+            const char* clip{(topInfo.SourceClip[0] != '\0') ? topInfo.SourceClip : topInfo.Name};
+            const ForceConfig::MotionForceEntry* entry{ForceConfig::FindMotionForceEntry(InEntries, clip)};
+            if (entry != nullptr)
+            {
+                matches[0] = Match{entry, 1.0F};
+                matchCount = 1U;
+            }
+        }
+        else
+        {
+            const Pcmf::PcmfObservability& observation{InOutLoop.GetObservability()};
+            const std::uint32_t weightCount{std::min(observation.WeightCount, Pcmf::MaxDisplayedWeights)};
+            for (std::uint32_t index{0U}; index < weightCount; ++index)
+            {
+                const float weight{static_cast<float>(observation.Weights[index].Weight) / 32767.0F};
+                if (weight <= 0.01F)
+                {
+                    continue;
+                }
+                const Pcmf::FieldPrimitiveInfo info{
+                    InOutLoop.GetBackend().GetPrimitiveInfo(observation.Weights[index].PrimitiveId)};
+                const char* clip{(info.SourceClip[0] != '\0') ? info.SourceClip : info.Name};
+                const ForceConfig::MotionForceEntry* entry{ForceConfig::FindMotionForceEntry(InEntries, clip)};
+                if (entry == nullptr)
+                {
+                    continue;
+                }
+                matches[matchCount] = Match{entry, weight};
+                ++matchCount;
+            }
+            if (matchCount == 0U)
+            {
+                topInfo = ActivePrimitiveInfo(InOutLoop);
+            }
+        }
+
+        if (matchCount == 0U)
+        {
+            const char* clip{(topInfo.SourceClip[0] != '\0') ? topInfo.SourceClip : topInfo.Name};
+            const bool changed{(std::strcmp(clip, gActiveForceClip) != 0) || (gActiveForceMatches != 0U)};
+            std::snprintf(gActiveForceClip, sizeof(gActiveForceClip), "%s", clip);
+            gActiveForceMatches = 0U;
+            gActiveForceTuning = Pcml::PcmlForceTuning{};
+            InOutLoop.SetForceTuning(gActiveForceTuning);
+            if (changed)
+            {
+                gSlipBudgetWarned = false;
+                InLogger.Info("force", "clip=%s entry=none (implementation defaults)", clip);
+            }
+            return changed;
+        }
+
+        float totalWeight{0.0F};
+        for (std::uint32_t index{0U}; index < matchCount; ++index)
+        {
+            totalWeight += matches[index].Weight;
+        }
+        const auto weightedLegs = [&matches, matchCount](auto InMember, std::uint32_t InLeg, float InFallback) noexcept
+        {
+            float sum{0.0F};
+            float weight{0.0F};
+            for (std::uint32_t index{0U}; index < matchCount; ++index)
+            {
+                const float value{matches[index].Entry->Legs[InLeg].*InMember};
+                if (value >= 0.0F)
+                {
+                    sum += value * matches[index].Weight;
+                    weight += matches[index].Weight;
+                }
+            }
+            return (weight > 1.0e-6F) ? (sum / weight) : InFallback;
+        };
+
+        Pcml::PcmlForceTuning tuning{};
+        tuning.Active = 1U;
+        for (std::uint32_t leg{0U}; leg < 2U; ++leg)
+        {
+            tuning.ForceNewtons[leg] = weightedLegs(&ForceConfig::MotionForceLeg::ForceNewtons, leg, -1.0F);
+            tuning.WindupSeconds[leg] = weightedLegs(&ForceConfig::MotionForceLeg::WindupSeconds, leg, -1.0F);
+            tuning.FollowThroughSeconds[leg] =
+                weightedLegs(&ForceConfig::MotionForceLeg::FollowThroughSeconds, leg, 0.0F);
+            tuning.BrakeCoefficient[leg] = weightedLegs(&ForceConfig::MotionForceLeg::BrakeCoefficient, leg, -1.0F);
+            tuning.SlipLimitMeters[leg] = weightedLegs(&ForceConfig::MotionForceLeg::SlipLimitMeters, leg, -1.0F);
+            float direction{0.0F};
+            for (std::uint32_t index{0U}; index < matchCount; ++index)
+            {
+                direction += matches[index].Entry->Legs[leg].DirectionDegrees * matches[index].Weight;
+            }
+            tuning.DirectionDegrees[leg] = (totalWeight > 1.0e-6F) ? (direction / totalWeight) : 0.0F;
+        }
+
+        const char* topClip{matches[0].Entry->ClipName.c_str()};
+        char label[40]{};
+        if (matchCount == 1U)
+        {
+            std::snprintf(label, sizeof(label), "%s", topClip);
+        }
+        else
+        {
+            std::snprintf(label, sizeof(label), "blend(%u)", matchCount);
+        }
+        const bool changed{(std::strcmp(label, gActiveForceClip) != 0) || (gActiveForceMatches != matchCount)};
+        std::snprintf(gActiveForceClip, sizeof(gActiveForceClip), "%s", label);
+        gActiveForceMatches = matchCount;
+        gActiveForceTuning = tuning;
+        InOutLoop.SetForceTuning(tuning);
+        if (changed)
+        {
+            gSlipBudgetWarned = false;
+            InLogger.Info("force",
+                          "clip=%s top=%s matches=%u force=%.0f/%.0f N windup=%.3f/%.3f s "
+                          "follow=%.3f/%.3f s direction=%.1f/%.1f deg brake=%.2f/%.2f slip=%.3f/%.3f m",
+                          label,
+                          matches[0].Entry->ClipName.c_str(),
+                          matchCount,
+                          static_cast<double>(tuning.ForceNewtons[0]),
+                          static_cast<double>(tuning.ForceNewtons[1]),
+                          static_cast<double>(tuning.WindupSeconds[0]),
+                          static_cast<double>(tuning.WindupSeconds[1]),
+                          static_cast<double>(tuning.FollowThroughSeconds[0]),
+                          static_cast<double>(tuning.FollowThroughSeconds[1]),
+                          static_cast<double>(tuning.DirectionDegrees[0]),
+                          static_cast<double>(tuning.DirectionDegrees[1]),
+                          static_cast<double>(tuning.BrakeCoefficient[0]),
+                          static_cast<double>(tuning.BrakeCoefficient[1]),
+                          static_cast<double>(tuning.SlipLimitMeters[0]),
+                          static_cast<double>(tuning.SlipLimitMeters[1]));
+        }
+        return changed;
+    }
+
     void PrintTraceLine(const Pcml::PcmlLoop& InLoop) noexcept
     {
         const Coupling::MotionQuery& query{InLoop.GetQuery()};
@@ -1156,7 +1404,10 @@ namespace
         return InOutPreview.MeasureAlignment(InLoop.GetWorldPose(), root, InLoop.GetBodyYaw(), OutWorstJoint);
     }
 
-    [[nodiscard]] int RunHeadless(const VisualOptions& InOptions, Log::Session& InLogger) noexcept
+    [[nodiscard]] int RunHeadless(const VisualOptions& InOptions,
+                                  Log::Session& InLogger,
+                                  const std::vector<ForceConfig::MotionForceEntry>& InForceEntries,
+                                  bool InForceConfigLoaded) noexcept
     {
         const char* mode{ModeName(gActiveLayer)};
         LogStats stats{};
@@ -1229,6 +1480,9 @@ namespace
         }
 
         loop.SetAutoDrivePreset(InOptions.AutoDrivePreset);
+        (void)UpdateForceTuning(loop, InLogger, InForceEntries);
+        InLogger.Info(
+            "config", "force_config_loaded=%d entries=%zu", InForceConfigLoaded ? 1 : 0, InForceEntries.size());
         float worstAlignment{0.0F};
         std::uint32_t worstJoint{0U};
         const std::uint32_t frames{(InOptions.FrameLimit > 0) ? static_cast<std::uint32_t>(InOptions.FrameLimit)
@@ -1246,6 +1500,7 @@ namespace
                 return 1;
             }
             LogInputSnapshot(InLogger, frame, input);
+            (void)UpdateForceTuning(loop, InLogger, InForceEntries);
             LogTick(InLogger, loop, frame, InOptions.Terrain, mode, stats, lastQuality);
             if ((frame % 30U) == 0U)
             {
@@ -1473,6 +1728,36 @@ namespace
         }
         ImGui::Text("primitive %d / %u   terrain %s", forced, primitiveCount, TerrainNameFromIndex(InOutTerrain));
 
+        if (gForceConfigPath != nullptr)
+        {
+            ImGui::Separator();
+            const std::string path{gForceConfigPath};
+            const std::size_t separator{path.find_last_of("/\\")};
+            const std::string name{(separator == std::string::npos) ? path : path.substr(separator + 1U)};
+            ImGui::Text("force config: %s (%zu entries)%s",
+                        name.c_str(),
+                        gForceConfigEntries,
+                        gForceConfigLoaded ? "" : " [load failed]");
+            if (ImGui::IsItemHovered())
+            {
+                ImGui::SetTooltip("%s%s", gForceConfigPath, gForceConfigLoaded ? "" : " [load failed]");
+            }
+            if (gActiveForceClip[0] != '\0')
+            {
+                ImGui::Text("active clip %s", gActiveForceClip);
+                ImGui::Text("  force %.0f / %.0f N   windup %.2f / %.2f s",
+                            static_cast<double>(gActiveForceTuning.ForceNewtons[0]),
+                            static_cast<double>(gActiveForceTuning.ForceNewtons[1]),
+                            static_cast<double>(gActiveForceTuning.WindupSeconds[0]),
+                            static_cast<double>(gActiveForceTuning.WindupSeconds[1]));
+                ImGui::Text("  brake %.2f / %.2f   slip %.3f / %.3f m",
+                            static_cast<double>(gActiveForceTuning.BrakeCoefficient[0]),
+                            static_cast<double>(gActiveForceTuning.BrakeCoefficient[1]),
+                            static_cast<double>(gActiveForceTuning.SlipLimitMeters[0]),
+                            static_cast<double>(gActiveForceTuning.SlipLimitMeters[1]));
+            }
+        }
+
         const Pcmf::PcmfObservability& observation{InLoop.GetObservability()};
         const std::uint32_t weightCount{std::min(observation.WeightCount, Pcmf::MaxDisplayedWeights)};
         if ((!physics) && (weightCount > 0U))
@@ -1538,6 +1823,24 @@ namespace
             ImGui::Text("kernel foot load L %.0f N  R %.0f N",
                         static_cast<double>(InLoop.GetKernelNormalForce(0)),
                         static_cast<double>(InLoop.GetKernelNormalForce(1)));
+        }
+        if (gForceConfigPath != nullptr)
+        {
+            ImGui::Text("force cfg %zu entries%s | active %s",
+                        gForceConfigEntries,
+                        gForceConfigLoaded ? "" : " [failed]",
+                        (gActiveForceClip[0] != '\0') ? gActiveForceClip : "-");
+            if (gActiveForceClip[0] != '\0')
+            {
+                ImGui::Text("  F %.0f/%.0f N  W %.2f/%.2f s  B %.2f  Slip %.3f/%.3f m",
+                            static_cast<double>(gActiveForceTuning.ForceNewtons[0]),
+                            static_cast<double>(gActiveForceTuning.ForceNewtons[1]),
+                            static_cast<double>(gActiveForceTuning.WindupSeconds[0]),
+                            static_cast<double>(gActiveForceTuning.WindupSeconds[1]),
+                            static_cast<double>(gActiveForceTuning.BrakeCoefficient[0]),
+                            static_cast<double>(gActiveForceTuning.SlipLimitMeters[0]),
+                            static_cast<double>(gActiveForceTuning.SlipLimitMeters[1]));
+            }
         }
         const std::uint32_t primitiveCount{InLoop.GetBackend().GetPrimitiveCount()};
         if (primitiveCount > 0U)
@@ -1826,9 +2129,49 @@ namespace Cbl::Demo
                          options.UalField ? 1 : 0);
             logger->Info("build", "date=%s time=%s", __DATE__, __TIME__);
         }
+
+        // MotionForceConfig.toml: load once for every layer. The per-clip row is
+        // selected whenever the active animation changes.
+        const char* forceConfigPath{(options.ForceConfigPath != nullptr) ? options.ForceConfigPath
+                                                                         : DefaultForceConfigPath};
+        std::vector<ForceConfig::MotionForceEntry> forceEntries{};
+        if (!options.ForceConfigEnabled)
+        {
+            gForceConfigPath = nullptr;
+            gForceConfigEntries = 0U;
+            gForceConfigLoaded = false;
+            std::printf("force-config: disabled\n");
+            logger->Info("config", "force_config=disabled");
+        }
+        else
+        {
+            std::string forceError{};
+            gForceConfigLoaded = ForceConfig::LoadMotionForceConfigFile(forceConfigPath, forceEntries, forceError);
+            gForceConfigPath = forceConfigPath;
+            gForceConfigEntries = forceEntries.size();
+            if (gForceConfigLoaded)
+            {
+                std::printf("force-config: %s (%zu entries)\n", forceConfigPath, forceEntries.size());
+                logger->Info("config", "force_config=%s entries=%zu", forceConfigPath, forceEntries.size());
+            }
+            else
+            {
+                std::fprintf(stderr, "pcml: force config failed: %s: %s\n", forceConfigPath, forceError.c_str());
+                if (options.ForceConfigSpecified)
+                {
+                    logger->Error("config", "force_config failed: %s: %s", forceConfigPath, forceError.c_str());
+                    (void)FinishLogging(*logger, FailureSummary("force config failed"), options.LogSelfTest);
+                    gLog = nullptr;
+                    return 1;
+                }
+                logger->Warn("config", "force_config failed: %s: %s", forceConfigPath, forceError.c_str());
+            }
+        }
+        gActiveForceClip[0] = '\0';
+        gActiveForceTuning = Pcml::PcmlForceTuning{};
         if (options.Headless)
         {
-            const int result{RunHeadless(options, *logger)};
+            const int result{RunHeadless(options, *logger, forceEntries, gForceConfigLoaded)};
             gLog = nullptr;
             return result;
         }
@@ -2173,6 +2516,7 @@ namespace Cbl::Demo
                               loop.GetLastError());
                 std::fprintf(stderr, "pcml: tick failed: %s\n", loop.GetLastError());
             }
+            (void)UpdateForceTuning(loop, *logger, forceEntries);
 
             const Pcmf::Vector3 visibleRoot{
                 loop.GetWorldPose()

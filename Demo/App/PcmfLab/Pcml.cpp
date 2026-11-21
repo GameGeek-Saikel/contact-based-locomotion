@@ -344,6 +344,14 @@ namespace Cbl::Demo::PcmfLab
 
         float FootSlip[Coupling::MaxMotionLimbs]{};
 
+        PcmlForceTuning ForceTuning{};
+
+        float DriveSeconds{0.0F};
+
+        float FollowThroughRemaining{0.0F};
+
+        float PreviousTargetSpeed{0.0F};
+
         ContactPlan AppliedPlan{};
 
         PlanTickKind LastTickKind{PlanTickKind::Replan};
@@ -478,6 +486,9 @@ namespace Cbl::Demo::PcmfLab
             InOutState.StepInput.World = InOutState.Terrain.World;
             InOutState.KernelOrigin = InOutState.BodyPosition;
             InOutState.KernelDisplacement = 0.0F;
+            InOutState.DriveSeconds = 0.0F;
+            InOutState.FollowThroughRemaining = 0.0F;
+            InOutState.PreviousTargetSpeed = 0.0F;
             InOutState.KernelTotalForce = 0.0F;
             for (std::uint32_t limb{0U}; limb < Coupling::MaxMotionLimbs; ++limb)
             {
@@ -681,15 +692,110 @@ namespace Cbl::Demo::PcmfLab
             const float requestedSpeed{(input.TargetSpeed >= 0.0F)
                                            ? std::min(input.TargetSpeed, std::max(config.WalkSpeed, config.RunSpeed))
                                            : (running ? config.RunSpeed : config.WalkSpeed)};
-            const float targetSpeed{requestedSpeed * magnitude};
+            float targetSpeed{requestedSpeed * magnitude};
             const Pcmf::Vector3 forwardAxis{ForwardOf(InOutState.BodyYaw)};
             const Pcmf::Vector3 rightAxis{RightOf(InOutState.BodyYaw)};
-            const Pcmf::Vector3 target{(forwardAxis.X * forward * targetSpeed) + (rightAxis.X * right * targetSpeed),
-                                       (forwardAxis.Y * forward * targetSpeed) + (rightAxis.Y * right * targetSpeed),
-                                       0.0F};
+            Pcmf::Vector3 target{(forwardAxis.X * forward * targetSpeed) + (rightAxis.X * right * targetSpeed),
+                                 (forwardAxis.Y * forward * targetSpeed) + (rightAxis.Y * right * targetSpeed),
+                                 0.0F};
             const float currentSpeed{InOutState.Speed};
-            const float rate{(targetSpeed < currentSpeed) ? config.Deceleration : config.Acceleration};
-            const float maxDelta{rate * dt};
+
+            // MotionForceConfig: the simplified host body maps the authored values as a
+            // drive cap/ramp and deceleration scale. Values are per leg; the body has one
+            // impulse, so direction and brake use the mean of the authored legs.
+            const PcmlForceTuning& tuning{InOutState.ForceTuning};
+            const bool tuned{tuning.Active != 0U};
+            const auto averageValid = [](const float (&InValues)[2], float InFallback) noexcept
+            {
+                float sum{0.0F};
+                std::uint32_t count{0U};
+                for (const float value : InValues)
+                {
+                    if (value >= 0.0F)
+                    {
+                        sum += value;
+                        ++count;
+                    }
+                }
+                return (count != 0U) ? (sum / static_cast<float>(count)) : InFallback;
+            };
+            float directionSum{0.0F};
+            std::uint32_t directionCount{0U};
+            for (const float value : tuning.DirectionDegrees)
+            {
+                if (std::fabs(value) > 1.0e-3F)
+                {
+                    directionSum += value;
+                    ++directionCount;
+                }
+            }
+            if (tuned && (directionCount != 0U))
+            {
+                const float radians{(directionSum / static_cast<float>(directionCount)) * 3.14159265358979323846F /
+                                    180.0F};
+                const float cosine{std::cos(radians)};
+                const float sine{std::sin(radians)};
+                target = Pcmf::Vector3{
+                    (target.X * cosine) - (target.Y * sine), (target.X * sine) + (target.Y * cosine), 0.0F};
+            }
+
+            if ((magnitude > 0.05F) && (targetSpeed > 0.0F))
+            {
+                InOutState.DriveSeconds += dt;
+                InOutState.FollowThroughRemaining = 0.0F;
+            }
+            else
+            {
+                InOutState.DriveSeconds = 0.0F;
+            }
+            const float windup{tuned ? averageValid(tuning.WindupSeconds, -1.0F) : -1.0F};
+            const float windupScale{(tuned && (windup > 0.0F)) ? Clamp(InOutState.DriveSeconds / windup, 0.0F, 1.0F)
+                                                               : 1.0F};
+
+            const float followThrough{tuned ? averageValid(tuning.FollowThroughSeconds, 0.0F) : 0.0F};
+            if ((tuned && (followThrough > 0.0F)) && (targetSpeed <= 0.05F) && (InOutState.PreviousTargetSpeed > 0.05F))
+            {
+                InOutState.FollowThroughRemaining = followThrough;
+            }
+            if ((tuned && (InOutState.FollowThroughRemaining > 0.0F)) && (targetSpeed <= 0.05F) &&
+                (currentSpeed > 0.05F))
+            {
+                const float fraction{Clamp(InOutState.FollowThroughRemaining / followThrough, 0.0F, 1.0F)};
+                const float coastSpeed{currentSpeed * fraction};
+                const float inverse{1.0F / currentSpeed};
+                target = Pcmf::Vector3{InOutState.BodyVelocity.X * inverse * coastSpeed,
+                                       InOutState.BodyVelocity.Y * inverse * coastSpeed,
+                                       0.0F};
+                targetSpeed = coastSpeed;
+                InOutState.FollowThroughRemaining = std::max(0.0F, InOutState.FollowThroughRemaining - dt);
+            }
+
+            const float brake{tuned ? averageValid(tuning.BrakeCoefficient, -1.0F) : -1.0F};
+            float rate{(targetSpeed < currentSpeed) ? config.Deceleration : config.Acceleration};
+            if (tuned && (brake >= 0.0F) && (targetSpeed < currentSpeed))
+            {
+                rate *= Clamp(brake / 0.70F, 0.2F, 2.0F);
+            }
+            float maxDelta{rate * dt};
+            const double massKg{static_cast<double>(config.MassGrams) / 1000.0};
+            float forceSum{0.0F};
+            bool hasForce{false};
+            if (tuned)
+            {
+                for (const float force : tuning.ForceNewtons)
+                {
+                    if (force >= 0.0F)
+                    {
+                        forceSum += force;
+                        hasForce = true;
+                    }
+                }
+            }
+            if (hasForce && (massKg > 1.0e-6))
+            {
+                maxDelta = std::min(maxDelta, static_cast<float>(static_cast<double>(forceSum) / massKg) * dt);
+            }
+
             Pcmf::Vector3 delta{target.X - InOutState.BodyVelocity.X, target.Y - InOutState.BodyVelocity.Y, 0.0F};
             const float deltaLength{std::sqrt((delta.X * delta.X) + (delta.Y * delta.Y))};
             if ((deltaLength > maxDelta) && (deltaLength > 1.0e-6F))
@@ -698,11 +804,15 @@ namespace Cbl::Demo::PcmfLab
                 delta.X *= scale;
                 delta.Y *= scale;
             }
-            const double massKg{static_cast<double>(config.MassGrams) / 1000.0};
+            if ((windupScale < 1.0F) && (targetSpeed > currentSpeed) && (deltaLength > 1.0e-6F))
+            {
+                delta.X *= windupScale;
+                delta.Y *= windupScale;
+            }
             InOutState.StepInput.BaseImpulse = Physics::ImpulseVector{
                 massKg * static_cast<double>(delta.X), massKg * static_cast<double>(delta.Y), 0.0};
             InOutState.StepInput.PowerBudgetWatts = 2000.0;
-            InOutState.StepInput.ProbeOffsetCount = 3U;
+            InOutState.StepInput.ProbeOffsetCount = 4U;
             InOutState.StepInput.ChannelImpulseCount = 0U;
 
             (void)Host::Backend::StepDemoHostCharacter(
@@ -710,6 +820,7 @@ namespace Cbl::Demo::PcmfLab
             SyncBodyFromKernel(InOutState);
             CollectKernelFeet(InOutState);
             InOutState.WishSpeedMps = targetSpeed;
+            InOutState.PreviousTargetSpeed = targetSpeed;
             InOutState.BodyYaw =
                 WrapYaw(InOutState.BodyYaw + (Clamp(input.Turn, -1.0F, 1.0F) * config.TurnRateRadians * dt));
         }
@@ -1764,6 +1875,20 @@ namespace Cbl::Demo::PcmfLab
     std::int32_t PcmlLoop::GetForcedPrimitive() const noexcept
     {
         return (Data != nullptr) ? Data->Config.ForcedPrimitiveId : -1;
+    }
+
+    void PcmlLoop::SetForceTuning(const PcmlForceTuning& InTuning) noexcept
+    {
+        if (Data != nullptr)
+        {
+            Data->ForceTuning = InTuning;
+        }
+    }
+
+    const PcmlForceTuning& PcmlLoop::GetForceTuning() const noexcept
+    {
+        static const PcmlForceTuning empty{};
+        return (Data != nullptr) ? Data->ForceTuning : empty;
     }
 
     void PcmlLoop::SetAutoDrivePreset(std::uint8_t InPreset) noexcept

@@ -48,7 +48,10 @@ each animation separately with live kernel force, displacement, and slip.
 
 When no primitive is forced in the pure-animation layer, `AutoDrivePreset` runs
 one of three blending scenarios: a Walk->Jog speed ramp, a forward/left/back/right
-direction sweep, or turn in place.
+direction sweep, or turn in place. The active primitive's authoring clip selects a
+`MotionForceConfig.toml` row; its force, windup, follow-through, direction and brake
+values feed the kernel body and its slip limit is the HUD/log budget. See
+[Demo](Demo.md#force-config).
 
 ## HUD and controls
 

@@ -155,6 +155,33 @@ failures. The end of the run prints `DEMO_LOG directory=... result=PASS|WARN|FAI
 the CSV rows, the input records, and the error count, then prints
 `DEMO_LOG_SELFTEST PASS|FAIL`; CI registers it as `CBLDemoLogSelfTest`.
 
+## Force config
+
+`Demo/Assets/Config/MotionForceConfig.toml` is loaded by the three showcase layers at
+startup. `--force-config PATH` selects another file and `--no-force-config` disables it.
+The active animation is the forced primitive in the pure-physics layer, or the
+top-weight primitive in the fused/animation layers; its authoring `SourceClip` selects
+the matching `[clips."..."]` section. When several top-k clips have entries, the values
+are weight-averaged, so symmetric `Walk_L`/`Walk_R` blends cancel their direction
+offsets instead of flipping every tick.
+
+| Key | Mapping in the simplified host body |
+|---|---|
+| `force_n` | Upper bound for the body drive impulse (`Σ per-leg force × dt`) |
+| `windup_s` | Drive ramp from the start of a movement episode |
+| `follow_through_s` | Coast hold after the drive target drops to zero |
+| `direction_deg` | Drive direction offset (mean of the two legs; one body impulse) |
+| `brake_coefficient` | Deceleration scale relative to the 0.70 default |
+| `slip_limit_m` | Slip budget shown in the HUD and logged once when the active clip exceeds it |
+
+A missing section keeps the implementation defaults. A malformed default file logs a
+warning and continues; a malformed explicit `--force-config` file fails the run. The
+loading path and active per-clip values appear in the HUD/panel and in the
+`[config]`/`[force]` log lines; `force-config:` is printed on stdout. The reference
+AnimationLab uses the same parser through `Demo/Kit/Config/MotionForceConfig.*` and its
+own per-leg tuning table. The simple host body has no per-clip kernel slip limit, so
+`slip_limit_m` is a display/warning budget rather than a kernel constraint.
+
 ## Controls
 
 | Input | Action |
