@@ -1621,7 +1621,7 @@ namespace Cbl::Demo
             // 截图默认不盖面板（文档截图保持干净）；交互运行默认可见，F1 可隐藏。
             options.DebugUi = (options.ScreenshotPath == nullptr) && !options.Hidden;
         }
-        // --mode animation 是 Demo 的纯动画子集：不启动内核角色。显式 --contact 仍可覆盖，
+        // --mode reference-animation 是 Demo 的纯动画子集：不启动内核角色。显式 --contact 仍可覆盖，
         // 用于在同一入口下对比融合档。
         if (InAnimationSubset && !options.ContactExplicit)
         {
@@ -1805,7 +1805,7 @@ namespace Cbl::Demo
         }
 
         // 视觉路径默认开启逐 tick 分段采样；探针/headless 不付这份开销。启动快照用于
-        // 面板的“恢复默认”：命令行给出的 --mode animation / --no-foot-grounding 等仍被尊重。
+        // 面板的“恢复默认”：命令行给出的 --mode reference-animation / --no-foot-grounding 等仍被尊重。
         app.Settings.ProfileTick = true;
         app.StartupSettings = app.Settings;
         app.StartupKernelSettings = app.Kernel.Settings;

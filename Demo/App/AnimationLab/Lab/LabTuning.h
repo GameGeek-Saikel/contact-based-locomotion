@@ -44,7 +44,7 @@ namespace Cbl::Demo::AnimationLab
      * @brief 恢复启动时的调试状态：片段覆盖、移动模式和内核开关。
      *
      * 启动快照在 LoadLab 之后写入 @c LabApp::StartupSettings / @c StartupKernelSettings；
-     * 因此命令行给出的 c --mode animation、c --no-foot-grounding 等仍然被尊重。
+     * 因此命令行给出的 c --mode reference-animation、c --no-foot-grounding 等仍然被尊重。
      */
     void ResetLabDebugState(LabApp& InOutApp) noexcept;
 

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
 # SPDX-License-Identifier: MIT
 #
-# @file Host/Backend/CMakeLists.txt
+# @file Demo/Reference/Host/Backend/CMakeLists.txt
 # @brief Demo 无引擎宿主后端：把内核接进自带 3D 测试场景，无窗口、无 GPU、无引擎。
 #
 # 独立于 CBL_BUILD_DEMO 的同一理由：CI 的 tests 作业与 sanitizers 作业用
@@ -25,7 +25,7 @@ add_library(CBL::HostBackend ALIAS CBLHostBackend)
 set_target_properties(CBLHostBackend PROPERTIES EXPORT_NAME HostBackend)
 
 cbl_apply_host_settings(CBLHostBackend)
-# 包含根是仓库根：消费者写 <Host/Backend/...>，与 <Host/Geometry/...> 同级。
+# 包含根是仓库根：消费者写 <Demo/Reference/Host/Backend/...>，与 <Demo/Reference/Host/Geometry/...> 同级。
 target_include_directories(CBLHostBackend PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_SOURCE_DIR}>"
 )
@@ -34,5 +34,5 @@ target_link_libraries(CBLHostBackend PUBLIC CBL::Kernel CBL::HostGeometry)
 # 手册 2.2.1：每个公开头文件都要能单独包含并通过编译。
 if(CBL_CHECK_HEADER_SELF_CONTAINMENT)
     cbl_add_header_self_containment_check(
-        CBLHostBackendHeaderProbes "${CMAKE_SOURCE_DIR}/Cbl/Host/Backend" CBLHostBackend Cbl/Host/Backend)
+        CBLHostBackendHeaderProbes "${CMAKE_SOURCE_DIR}/Demo/Reference/Host/Backend" CBLHostBackend Demo/Reference/Host/Backend)
 endif()

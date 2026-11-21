@@ -28,9 +28,9 @@
 #include <Animation/Types.h>
 
 #include <Cbl/Coupling/FootSlip.h>
-#include <Cbl/Host/Backend/DemoHostCharacter.h>
-#include <Cbl/Host/Backend/FootAnchorSlip.h>
-#include <Cbl/Host/Geometry/ReferenceGeometry.h>
+#include <Demo/Reference/Host/Backend/DemoHostCharacter.h>
+#include <Demo/Reference/Host/Backend/FootAnchorSlip.h>
+#include <Demo/Reference/Host/Geometry/ReferenceGeometry.h>
 
 #include <Demo/Kit/Math/Types.h>
 

@@ -7,7 +7,7 @@
  * @brief 参考角色的实现：探针批次装配、快照回填、支撑聚合与 @c StepWithContacts 闭环。
  */
 
-#include <Cbl/Host/Geometry/ReferenceCharacter.h>
+#include <Demo/Reference/Host/Geometry/ReferenceCharacter.h>
 
 #include <Cbl/Math/Scalars.h>
 

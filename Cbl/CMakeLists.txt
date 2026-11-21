@@ -79,8 +79,6 @@ if(CBL_INSTALL)
     install(DIRECTORY "${CMAKE_SOURCE_DIR}/Cbl/"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}/Cbl"
         FILES_MATCHING PATTERN "*.h"
-        # Host/ 是参考适配器（不安装的静态库），不能混进内核头安装集。
-        PATTERN "Host" EXCLUDE
         PATTERN "Coupling" EXCLUDE
         PATTERN "Animation" EXCLUDE
         PATTERN "*.hpp"

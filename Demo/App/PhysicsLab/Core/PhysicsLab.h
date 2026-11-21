@@ -9,8 +9,8 @@
 
 #pragma once
 
-#include <Cbl/Host/Backend/DemoHostCharacter.h>
-#include <Cbl/Host/Geometry/ReferenceGeometry.h>
+#include <Demo/Reference/Host/Backend/DemoHostCharacter.h>
+#include <Demo/Reference/Host/Geometry/ReferenceGeometry.h>
 
 #include <cstdint>
 

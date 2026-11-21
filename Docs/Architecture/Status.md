@@ -36,7 +36,9 @@ not measured; "Reference" is a borrowed comparison backend.
 | Modes/external authority | Specified; authority token and freeze/resume | [Coupling](Coupling.md) |
 | Network reconciliation | Out of scope; no wire/rollback claim | [Coupling](Coupling.md) |
 | Motion Matching/foot-lock backend | Reference/comparison | [Animation runtime](../Implementation/AnimationRuntime.md) |
-| PCMF pure-animation preview | Implemented `--mode pcmf` through the minimal PCML loop | [PCMF preview](../Implementation/PcmfPreview.md) |
+| PCMF preview layers | Implemented `--mode fused`, `physics`, and `animation` (`pcmf` alias) through the PCML loop; kernel-owned layers tested | [PCMF preview](../Implementation/PcmfPreview.md) |
+| Demo showcase layers | Implemented fused Demo body, per-primitive physics showcase, and PCMF-only animation showcase; borrowed reference modes retained | [Demo](../Implementation/Demo.md) |
+| Kernel generic boundary | Reference biped field/skeleton and demo host adapters live under `Demo/Reference/`; `Cbl/Animation/Pcmf` accepts a caller-built field | [Demo](../Implementation/Demo.md), [Kernel architecture](../Reference/KernelArchitecture.md) |
 
 ## Status rules
 

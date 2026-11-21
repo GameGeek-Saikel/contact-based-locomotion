@@ -6,11 +6,11 @@
  * @file Field.h
  * @brief Compact phase-parameterized motion field.
  *
- * The field is built once at initialization. It holds a small set of procedural
- * primitives (walk, jog, run, stop, turn, and strafe families), each with a fixed
- * number of phase keys. Every key is a full local pose. Evaluation blends keys inside
- * a primitive and primitives by a diagonal-metric distance and a top-k softmax; it does
- * not search a pose database and does not allocate.
+ * The field is built once at initialization from caller-authored primitives. Each
+ * primitive carries a fixed number of phase keys, and every key is a full local pose.
+ * Evaluation blends keys inside a primitive and primitives by a diagonal-metric
+ * distance and a top-k softmax; it does not search a pose database and does not
+ * allocate.
  *
  * Contact is not part of the field. The discrete contact pattern owns support; pose
  * weights only ever blend pose values.
@@ -72,7 +72,10 @@ namespace Cbl::Pcmf
         /** Softmax temperature in squared normalized distance. */
         float Temperature{0.12F};
 
-        /** Authored phase keys per primitive; at most \c MaxFieldPhaseKeys. */
+        /**
+         * Requested phase keys per primitive for data builders; at most
+         * \c MaxFieldPhaseKeys. \ref Field::Initialize uses each primitive's \c KeyCount.
+         */
         std::uint32_t PhaseKeys{MaxFieldPhaseKeys};
     };
 
@@ -92,6 +95,24 @@ namespace Cbl::Pcmf
         float SpeedAnchor{0.0F};
 
         float Stride{1.4F};
+    };
+
+    /**
+     * @brief One primitive as build data.
+     *
+     * The array order passed to \ref Field::Initialize defines the primitive id.
+     * Each primitive needs at least two and at most \c MaxFieldPhaseKeys keys; every
+     * key is a full local pose at phase @c key / @c KeyCount.
+     */
+    struct FieldPrimitiveData
+    {
+        FieldPrimitiveInfo Info{};
+
+        ControlPoint Anchor{};
+
+        Pose Keys[MaxFieldPhaseKeys]{};
+
+        std::uint32_t KeyCount{0U};
     };
 
     /** One evaluated weight; displayed in deterministic top-k order. */
@@ -115,16 +136,29 @@ namespace Cbl::Pcmf
     /**
      * @brief Compact motion field.
      *
-     * Initialize once with a bind skeleton. Evaluation is a pure function of the control
-     * point and phase; it is deterministic, allocation-free, and does not read the clock.
+     * Initialize once with a bind skeleton and caller-authored primitives. Evaluation is
+     * a pure function of the control point and phase; it is deterministic,
+     * allocation-free, and does not read the clock.
      */
     class Field
     {
     public:
         Field() = default;
 
-        /** Build the procedural primitives for \p InSkeleton. */
-        [[nodiscard]] bool Initialize(const Skeleton& InSkeleton, const FieldSettings& InSettings) noexcept;
+        /**
+         * @brief Build the field from caller-owned primitives.
+         *
+         * @param InSkeleton Bind skeleton.
+         * @param InSettings Top-k and softmax settings.
+         * @param InPrimitives Primitive array; owned by the caller.
+         * @param InCount Number of primitives, in [1, \c MaxFieldPrimitives].
+         * @return true when the field is built. Malformed skeleton or primitive data
+         *         leaves the field reset.
+         */
+        [[nodiscard]] bool Initialize(const Skeleton& InSkeleton,
+                                      const FieldSettings& InSettings,
+                                      const FieldPrimitiveData* InPrimitives,
+                                      std::uint32_t InCount) noexcept;
 
         /** Clear the built field. */
         void Reset() noexcept;
@@ -175,17 +209,8 @@ namespace Cbl::Pcmf
         void EvaluatePrimitivePose(std::uint32_t InPrimitiveId, float InPhase, Pose& OutPose) const noexcept;
 
     private:
-        /** One authored key: a full local pose. */
-        struct Primitive
-        {
-            FieldPrimitiveInfo Info{};
-
-            ControlPoint Anchor{};
-
-            Pose Keys[MaxFieldPhaseKeys]{};
-
-            std::uint32_t KeyCount{0U};
-        };
+        /** The public build data is also the internal representation. */
+        using Primitive = FieldPrimitiveData;
 
         /** @return Interpolated local pose inside \p InPrimitive at \p InPhase. */
         void InterpolatePrimitive(const Primitive& InPrimitive, float InPhase, Pose& OutPose) const noexcept;
@@ -195,8 +220,6 @@ namespace Cbl::Pcmf
         std::uint32_t PrimitiveCount_{0U};
 
         std::uint32_t TopK_{4U};
-
-        std::uint32_t KeyCount_{MaxFieldPhaseKeys};
 
         float Temperature_{0.12F};
 

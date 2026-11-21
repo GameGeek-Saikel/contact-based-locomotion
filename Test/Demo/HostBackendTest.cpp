@@ -10,8 +10,8 @@
  * 「角色真的被内核驱动」「位置层不穿地」「牵引差异生效」三件事。
  */
 
-#include <Cbl/Host/Backend/DemoHostCharacter.h>
-#include <Cbl/Host/Backend/HostInput.h>
+#include <Demo/Reference/Host/Backend/DemoHostCharacter.h>
+#include <Demo/Reference/Host/Backend/HostInput.h>
 
 #include <gtest/gtest.h>
 

@@ -4,7 +4,7 @@
 
 /**
  * @file Skeleton.h
- * @brief Reference skeleton and pose math for the PCMF layer.
+ * @brief Skeleton and pose math for the PCMF layer.
  *
  * The skeleton is bind data, not a body-state owner. Local poses are computed by the
  * solver and written through the motion contract; the kernel never reads this type.
@@ -21,7 +21,7 @@ namespace Cbl::Pcmf
 {
     namespace Coupling = Cbl::Kernel::Coupling;
 
-    /** Maximum joints in one reference skeleton. */
+    /** Maximum joints in one skeleton. */
     inline constexpr std::uint32_t MaxSkeletonJoints{Coupling::MaxPoseJoints};
 
     /** Maximum per-limb chains. */
@@ -94,7 +94,7 @@ namespace Cbl::Pcmf
         std::uint32_t Flags{0U};
     };
 
-    /** Reference skeleton. */
+    /** Skeleton bind data. */
     struct Skeleton
     {
         std::uint32_t Id{0U};
@@ -167,9 +167,6 @@ namespace Cbl::Pcmf
     [[nodiscard]] Transform Compose(const Transform& InParent, const Transform& InLocal) noexcept;
 
     [[nodiscard]] Transform LocalOf(const Transform& InParent, const Transform& InChild) noexcept;
-
-    /** @return A neutral humanoid reference skeleton (18 joints, 2 limbs). */
-    [[nodiscard]] Skeleton MakeReferenceSkeleton() noexcept;
 
     /** Evaluate one full FK pass into \p OutWorld. */
     void EvaluateFk(const Skeleton& InSkeleton,

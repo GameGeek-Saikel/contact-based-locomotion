@@ -15,6 +15,7 @@
 #include <Cbl/Animation/Pcmf/Skeleton.h>
 #include <Cbl/Animation/Pcmf/Solve.h>
 #include <Cbl/Coupling/MotionScheduler.h>
+#include <Demo/Reference/Pcmf/PcmfReference.h>
 
 #include <gtest/gtest.h>
 
@@ -24,11 +25,13 @@
 #include <cstdint>
 #include <cstring>
 #include <new>
+#include <utility>
 
 namespace
 {
     using namespace Cbl::Kernel::Coupling;
     namespace Pcmf = Cbl::Pcmf;
+    namespace PcmfReference = Cbl::PcmfReference;
 
     constexpr float Pi{3.14159265358979323846F};
 
@@ -337,6 +340,16 @@ namespace
         return query;
     }
 
+    /** @return Field settings derived from the backend configuration. */
+    [[nodiscard]] Pcmf::FieldSettings FieldSettingsFor(const Pcmf::PcmfConfig& InConfig) noexcept
+    {
+        Pcmf::FieldSettings settings{};
+        settings.TopK = InConfig.TopK;
+        settings.Temperature = InConfig.Temperature;
+        settings.PhaseKeys = InConfig.PhaseKeys;
+        return settings;
+    }
+
     /** Backend plus caller-owned pose/report buffers. */
     struct Harness
     {
@@ -352,9 +365,14 @@ namespace
 
         [[nodiscard]] bool Initialize(const Pcmf::PcmfConfig& InConfig = Pcmf::PcmfConfig{})
         {
-            SkeletonData = Pcmf::MakeReferenceSkeleton();
+            SkeletonData = PcmfReference::MakeReferenceSkeleton();
             Config = InConfig;
-            const bool initialized{Backend.Initialize(SkeletonData, Config)};
+            Pcmf::Field field{};
+            if (!PcmfReference::BuildReferenceField(SkeletonData, FieldSettingsFor(Config), field))
+            {
+                return false;
+            }
+            const bool initialized{Backend.Initialize(SkeletonData, std::move(field), Config)};
             Pose = MotionPoseBuffer{};
             Pose.Capacity = MaxPoseJoints;
             return initialized;
@@ -394,7 +412,7 @@ TEST(PcmfContract, ObservabilityHasNoImplicitPadding)
 
 TEST(PcmfSkeleton, ReferenceCountsBindPoseAndRoundTrip)
 {
-    const Pcmf::Skeleton skeleton{Pcmf::MakeReferenceSkeleton()};
+    const Pcmf::Skeleton skeleton{PcmfReference::MakeReferenceSkeleton()};
     EXPECT_EQ(skeleton.JointCount, 18U);
     EXPECT_EQ(skeleton.LimbCount, 2U);
     EXPECT_EQ(skeleton.RootJoint, 0U);
@@ -441,11 +459,11 @@ TEST(PcmfSkeleton, ReferenceCountsBindPoseAndRoundTrip)
 
 TEST(PcmfField, WeightsPartitionTopKAndDeterminism)
 {
-    const Pcmf::Skeleton skeleton{Pcmf::MakeReferenceSkeleton()};
+    const Pcmf::Skeleton skeleton{PcmfReference::MakeReferenceSkeleton()};
     Pcmf::Field field{};
     Pcmf::FieldSettings settings{};
     settings.TopK = 4U;
-    ASSERT_TRUE(field.Initialize(skeleton, settings));
+    ASSERT_TRUE(PcmfReference::BuildReferenceField(skeleton, settings, field));
     EXPECT_LE(field.GetPrimitiveCount(), Pcmf::MaxFieldPrimitives);
     EXPECT_EQ(field.GetTopK(), 4U);
     for (std::uint32_t primitive{0U}; primitive < field.GetPrimitiveCount(); ++primitive)
@@ -890,7 +908,7 @@ TEST(PcmfReport, AuthorityNullBackendDeterminismAndPoseOverflow)
 
     // Null backend holds a bind pose and invents no plan.
     Pcmf::NullPoseBackend nullBackend{};
-    const Pcmf::Skeleton skeleton{Pcmf::MakeReferenceSkeleton()};
+    const Pcmf::Skeleton skeleton{PcmfReference::MakeReferenceSkeleton()};
     ASSERT_TRUE(nullBackend.Initialize(skeleton));
     MotionPoseBuffer nullPose{};
     nullPose.Capacity = MaxPoseJoints;
@@ -1021,11 +1039,13 @@ TEST(PcmfTerrain, FlatSlopeAndStepStayBounded)
 
 TEST(PcmfIntegration, SchedulerCommitLoopKeepsACommittedPlan)
 {
-    Pcmf::Skeleton skeleton{Pcmf::MakeReferenceSkeleton()};
+    Pcmf::Skeleton skeleton{PcmfReference::MakeReferenceSkeleton()};
     Pcmf::PcmfConfig config{};
     config.PlanHorizonTicks = 24U;
+    Pcmf::Field field{};
+    ASSERT_TRUE(PcmfReference::BuildReferenceField(skeleton, FieldSettingsFor(config), field));
     Pcmf::PcmfBackend backend{};
-    ASSERT_TRUE(backend.Initialize(skeleton, config));
+    ASSERT_TRUE(backend.Initialize(skeleton, std::move(field), config));
 
     MotionScheduler scheduler{};
     MotionSchedulerConfig schedulerConfig{};

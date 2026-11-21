@@ -9,15 +9,27 @@
 
 #include <Demo/App/PcmfLab/Pcml.h>
 
+#include <Cbl/Core/Physics/StateOps.h>
 #include <Cbl/Math/Quantization.h>
+#include <Demo/App/Showcase/TerrainWorld.h>
+#include <Demo/Reference/Host/Backend/DemoHostCharacter.h>
+#include <Demo/Reference/Host/Backend/HostInput.h>
+#include <Demo/Reference/Pcmf/PcmfReference.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 namespace Cbl::Demo::PcmfLab
 {
+    namespace Kernel = Cbl::Kernel;
+
+    namespace Physics = Cbl::Kernel::Physics;
+
+    namespace Host = Cbl::Host;
+
     namespace
     {
         using Coupling::ContactPlan;
@@ -130,6 +142,11 @@ namespace Cbl::Demo::PcmfLab
             return static_cast<MotionFraction>(std::lround(static_cast<double>(clamped) * 32767.0));
         }
 
+        [[nodiscard]] MotionDirection ToRawDirection(const Pcmf::Vector3& InNormal) noexcept
+        {
+            return MotionDirection{QuantizeUnit(InNormal.X), QuantizeUnit(InNormal.Y), QuantizeUnit(InNormal.Z)};
+        }
+
         [[nodiscard]] Pcmf::Vector3 ToMeters(const MotionVector& InRaw) noexcept
         {
             return Pcmf::Vector3{DequantizePosition(InRaw.X), DequantizePosition(InRaw.Y), DequantizePosition(InRaw.Z)};
@@ -139,6 +156,21 @@ namespace Cbl::Demo::PcmfLab
         {
             return MotionVector{
                 QuantizePosition(InMeters.X), QuantizePosition(InMeters.Y), QuantizePosition(InMeters.Z)};
+        }
+
+        [[nodiscard]] std::int64_t RawMeters(float InMeters) noexcept
+        {
+            return static_cast<std::int64_t>(std::llround(static_cast<double>(InMeters) * 16777216.0));
+        }
+
+        [[nodiscard]] float MetersFromRaw(std::int64_t InRaw) noexcept
+        {
+            return static_cast<float>(static_cast<double>(InRaw) / 16777216.0);
+        }
+
+        [[nodiscard]] float ComponentQ15(std::int16_t InValue) noexcept
+        {
+            return static_cast<float>(InValue) / 32767.0F;
         }
 
         /** @return The body forward in the kernel frame; yaw 0 faces +Y. */
@@ -245,6 +277,8 @@ namespace Cbl::Demo::PcmfLab
 
         float BodyHeight{0.0F};
 
+        float GroundZ{0.0F};
+
         float Speed{0.0F};
 
         float WishSpeedMps{0.0F};
@@ -274,6 +308,38 @@ namespace Cbl::Demo::PcmfLab
         Pcmf::WorldPose WorldPose{};
 
         Pcmf::PcmfObservability Observability{};
+
+        // Kernel body mode. The reference-body path leaves these at zero.
+        Showcase::TerrainWorld Terrain{};
+
+        Host::Backend::DemoHostCharacter Character{};
+
+        Host::Backend::DemoHostCharacterConfig HostConfig{};
+
+        Host::Backend::DemoStepInput StepInput{};
+
+        struct KernelFoot
+        {
+            bool Supported{false};
+
+            Pcmf::Vector3 Point{};
+
+            Pcmf::Vector3 Normal{0.0F, 0.0F, 1.0F};
+
+            float GroundZ{0.0F};
+
+            float NormalForce{0.0F};
+        };
+
+        KernelFoot KernelFeet[Coupling::MaxMotionLimbs]{};
+
+        float KernelTotalForce{0.0F};
+
+        float KernelDisplacement{0.0F};
+
+        Pcmf::Vector3 KernelOrigin{};
+
+        float FootSlip[Coupling::MaxMotionLimbs]{};
 
         ContactPlan AppliedPlan{};
 
@@ -312,12 +378,261 @@ namespace Cbl::Demo::PcmfLab
             InOutState.BodyVelocity = Pcmf::Vector3{};
             InOutState.BodyYaw = 0.0F;
             InOutState.BodyHeight = InOutState.Config.BodyHeight;
+            InOutState.GroundZ = 0.0F;
             InOutState.Speed = 0.0F;
             InOutState.WishSpeedMps = 0.0F;
             InOutState.RootCorrection = Pcmf::Vector3{};
             InOutState.AppliedRootCorrection[0] = 0;
             InOutState.AppliedRootCorrection[1] = 0;
             InOutState.AppliedRootCorrection[2] = 0;
+        }
+
+        void ConfigureKernelProbes(PcmlLoop::State& InOutState) noexcept
+        {
+            Host::Backend::DemoHostCharacterConfig& config{InOutState.HostConfig};
+            config =
+                Host::Backend::MakeDemoHostCharacterConfig(static_cast<double>(InOutState.Config.MassGrams) / 1000.0);
+            config.ProbeCount = 3U;
+            for (std::uint32_t foot{0U}; foot < 2U; ++foot)
+            {
+                Host::Backend::DemoContactProbe& probe{config.Probes[foot]};
+                probe = Host::Backend::DemoContactProbe{};
+                probe.ProbeIndex = foot;
+                probe.Role = Kernel::Contacts::ProbeRole::Both;
+                probe.Kind = Kernel::Contacts::ContactKind::FootToe;
+                probe.RadiusRaw = RawMeters(0.055F);
+                probe.SkinWidthRaw = 0;
+                probe.BoneNode = -1;
+                probe.Shape = Kernel::Contacts::ShapeKind::Sphere;
+                probe.Offset = Host::Geometry::KernelRaw3{0, 0, 0};
+            }
+            Host::Backend::DemoContactProbe& torso{config.Probes[2]};
+            torso = Host::Backend::DemoContactProbe{};
+            torso.ProbeIndex = 2U;
+            torso.Role = Kernel::Contacts::ProbeRole::Containment;
+            torso.Kind = Kernel::Contacts::ContactKind::Hip;
+            torso.RadiusRaw = RawMeters(0.24F);
+            torso.CapsuleHalfHeightRaw = RawMeters(0.40F);
+            torso.BoneNode = -1;
+            torso.Shape = Kernel::Contacts::ShapeKind::Capsule;
+            torso.Offset = Host::Geometry::KernelRaw3{0, 0, 0};
+
+            config.Pattern.Alpha = 0.0;
+            config.Pattern.MuPattern = 0.9;
+            config.PatternFriction = 0.9;
+            config.Solve.DeltaSeconds = static_cast<double>(InOutState.Config.FixedDeltaSeconds);
+            config.Solve.PowerBudgetWatts = 2000.0;
+            config.SupportProbeRangeRaw = Host::Backend::DefaultSupportProbeRangeRaw;
+            config.Ground.Enabled = true;
+            config.Ground.ProjectSupportNormal = true;
+            config.Ground.WalkableCosRaw = config.Support.MaxSlopeCosRaw;
+            config.Ground.ProbeUpRaw = static_cast<std::int64_t>(config.Support.MaxStepHeight);
+            config.Ground.ProbeDownRaw = Host::Backend::DefaultGroundProbeDownRaw;
+            config.Thrust = Host::Backend::MakeThrustGrant(2000.0, InOutState.Config.RunSpeed);
+        }
+
+        void ResetKernelBody(PcmlLoop::State& InOutState) noexcept
+        {
+            if (InOutState.Config.UseKernelBody == 0U)
+            {
+                return;
+            }
+            Physics::CanonicalStateSpec spec{};
+            spec.PositionX = 0.0;
+            spec.PositionY = 0.0;
+            spec.PositionZ = static_cast<double>(InOutState.Config.BodyHeight);
+            spec.Velocity = Physics::VelocityVector{0.0, 0.0, 0.0};
+            spec.MassKilograms = static_cast<double>(InOutState.Config.MassGrams) / 1000.0;
+            InOutState.Character = Host::Backend::DemoHostCharacter{};
+            InOutState.Character.State = Physics::MakeCanonicalState(spec);
+            Physics::LoadFromCanonical(InOutState.Character.State, InOutState.Character.Working);
+            InOutState.Character.StepIndex = 0U;
+            InOutState.StepInput = Host::Backend::DemoStepInput{};
+            InOutState.StepInput.World = InOutState.Terrain.World;
+            InOutState.KernelOrigin = InOutState.BodyPosition;
+            InOutState.KernelDisplacement = 0.0F;
+            InOutState.KernelTotalForce = 0.0F;
+            for (std::uint32_t limb{0U}; limb < Coupling::MaxMotionLimbs; ++limb)
+            {
+                InOutState.KernelFeet[limb] = PcmlLoop::State::KernelFoot{};
+                InOutState.FootSlip[limb] = 0.0F;
+            }
+        }
+
+        void CollectKernelFeet(PcmlLoop::State& InOutState) noexcept
+        {
+            InOutState.KernelTotalForce = 0.0F;
+            for (std::uint32_t limb{0U}; limb < Coupling::MaxMotionLimbs; ++limb)
+            {
+                InOutState.KernelFeet[limb] = PcmlLoop::State::KernelFoot{};
+            }
+            std::uint32_t planted{0U};
+            for (std::uint32_t index{0U}; index < InOutState.Character.SubBodySupport.Count; ++index)
+            {
+                const Host::Backend::DemoSubBodySupport& entry{InOutState.Character.SubBodySupport.Entries[index]};
+                if ((entry.ProbeIndex >= 2U) || (entry.HasSupport == 0U))
+                {
+                    continue;
+                }
+                PcmlLoop::State::KernelFoot& foot{InOutState.KernelFeet[entry.ProbeIndex]};
+                foot.Supported = true;
+                foot.Point = Pcmf::Vector3{
+                    MetersFromRaw(entry.Point.X), MetersFromRaw(entry.Point.Y), MetersFromRaw(entry.Point.Z)};
+                foot.Normal = Pcmf::Vector3{
+                    ComponentQ15(entry.NormalX), ComponentQ15(entry.NormalY), ComponentQ15(entry.NormalZ)};
+                foot.GroundZ = MetersFromRaw(entry.SupportZRaw);
+                ++planted;
+            }
+            if (planted == 0U)
+            {
+                return;
+            }
+            const float massKg{static_cast<float>(InOutState.Config.MassGrams) / 1000.0F};
+            const float budgetForce{(InOutState.Character.Budget.TotalForceRaw > 0)
+                                        ? static_cast<float>(InOutState.Character.Budget.TotalForceRaw) / 1024.0F
+                                        : (massKg * 9.80665F)};
+            InOutState.KernelTotalForce = budgetForce;
+            const float forcePerFoot{budgetForce / static_cast<float>(planted)};
+            for (std::uint32_t limb{0U}; limb < Coupling::MaxMotionLimbs; ++limb)
+            {
+                InOutState.KernelFeet[limb].NormalForce = InOutState.KernelFeet[limb].Supported ? forcePerFoot : 0.0F;
+            }
+        }
+
+        void SyncBodyFromKernel(PcmlLoop::State& InOutState) noexcept
+        {
+            const Physics::CanonicalState& state{InOutState.Character.State};
+            InOutState.BodyPosition =
+                Pcmf::Vector3{static_cast<float>(Kernel::Math::DequantizePosition(state.PositionX)),
+                              static_cast<float>(Kernel::Math::DequantizePosition(state.PositionY)),
+                              static_cast<float>(Kernel::Math::DequantizePosition(state.PositionZ))};
+            const Physics::VelocityVector velocity{Host::Backend::GetDemoHostVelocity(InOutState.Character)};
+            InOutState.BodyVelocity = Pcmf::Vector3{
+                static_cast<float>(velocity.X), static_cast<float>(velocity.Y), static_cast<float>(velocity.Z)};
+            InOutState.BodyHeight = InOutState.BodyPosition.Z;
+            InOutState.Speed = std::sqrt((InOutState.BodyVelocity.X * InOutState.BodyVelocity.X) +
+                                         (InOutState.BodyVelocity.Y * InOutState.BodyVelocity.Y));
+            if (InOutState.Speed > 0.05F)
+            {
+                InOutState.BodyYaw = std::atan2(-InOutState.BodyVelocity.X, InOutState.BodyVelocity.Y);
+            }
+            const float dx{InOutState.BodyPosition.X - InOutState.KernelOrigin.X};
+            const float dy{InOutState.BodyPosition.Y - InOutState.KernelOrigin.Y};
+            InOutState.KernelDisplacement = std::sqrt((dx * dx) + (dy * dy));
+        }
+
+        void ApplyAutoDrive(PcmlLoop::State& InOutState) noexcept
+        {
+            if (InOutState.Config.AutoDrive == 0U)
+            {
+                return;
+            }
+            if (InOutState.Config.ForcedPrimitiveId >= 0)
+            {
+                const std::uint32_t primitive{static_cast<std::uint32_t>(InOutState.Config.ForcedPrimitiveId)};
+                const Pcmf::FieldPrimitiveInfo info{InOutState.Backend.GetPrimitiveInfo(primitive)};
+                InOutState.Input.MoveForward = 0.0F;
+                InOutState.Input.MoveRight = 0.0F;
+                switch (static_cast<Coupling::GaitDirection>(info.DirectionId))
+                {
+                    case Coupling::GaitDirection::Forward:
+                        InOutState.Input.MoveForward = 1.0F;
+                        break;
+                    case Coupling::GaitDirection::Back:
+                        InOutState.Input.MoveForward = -1.0F;
+                        break;
+                    case Coupling::GaitDirection::StrafeLeft:
+                        InOutState.Input.MoveRight = -1.0F;
+                        break;
+                    case Coupling::GaitDirection::StrafeRight:
+                        InOutState.Input.MoveRight = 1.0F;
+                        break;
+                    case Coupling::GaitDirection::AimLeft:
+                    case Coupling::GaitDirection::AimRight:
+                    default:
+                        break;
+                }
+                InOutState.Input.Run =
+                    (static_cast<Coupling::ContactRegime>(info.RegimeId) == Coupling::ContactRegime::Run) ? 1U : 0U;
+            }
+            else
+            {
+                InOutState.Input.MoveForward = 1.0F;
+                InOutState.Input.MoveRight = 0.0F;
+                InOutState.Input.Run = 1U;
+            }
+        }
+
+        void StepKernelBody(PcmlLoop::State& InOutState) noexcept
+        {
+            const PcmlConfig& config{InOutState.Config};
+            const PcmlInput& input{InOutState.Input};
+            const float dt{config.FixedDeltaSeconds};
+
+            // The probes follow the previous visible pose; the kernel step then resolves contacts.
+            for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+            {
+                const Pcmf::Vector3 sole{SoleCentreWorld(InOutState.Skeleton, InOutState.WorldPose, limb)};
+                const Pcmf::Vector3 offset{Pcmf::Subtract(sole, InOutState.BodyPosition)};
+                Host::Backend::DemoProbePosition& pose{InOutState.StepInput.ProbeOffsets[limb]};
+                pose = Host::Backend::DemoProbePosition{};
+                pose.ProbeIndex = limb;
+                pose.Offset = Host::Geometry::KernelRaw3{RawMeters(offset.X), RawMeters(offset.Y), RawMeters(offset.Z)};
+            }
+            Host::Backend::DemoProbePosition& torso{InOutState.StepInput.ProbeOffsets[2]};
+            torso = Host::Backend::DemoProbePosition{};
+            torso.ProbeIndex = 2U;
+            torso.Offset = Host::Geometry::KernelRaw3{0, 0, 0};
+            InOutState.StepInput.ProbeOffsetCount = 3U;
+            InOutState.StepInput.World = InOutState.Terrain.World;
+
+            float forward{Clamp(input.MoveForward, -1.0F, 1.0F)};
+            float right{Clamp(input.MoveRight, -1.0F, 1.0F)};
+            float magnitude{std::sqrt((forward * forward) + (right * right))};
+            if (magnitude > 1.0F)
+            {
+                forward /= magnitude;
+                right /= magnitude;
+                magnitude = 1.0F;
+            }
+            if (magnitude < 0.05F)
+            {
+                forward = 0.0F;
+                right = 0.0F;
+                magnitude = 0.0F;
+            }
+            const bool running{(input.Run != 0U) || (input.Sprint != 0U)};
+            const float targetSpeed{(running ? config.RunSpeed : config.WalkSpeed) * magnitude};
+            const Pcmf::Vector3 forwardAxis{ForwardOf(InOutState.BodyYaw)};
+            const Pcmf::Vector3 rightAxis{RightOf(InOutState.BodyYaw)};
+            const Pcmf::Vector3 target{(forwardAxis.X * forward * targetSpeed) + (rightAxis.X * right * targetSpeed),
+                                       (forwardAxis.Y * forward * targetSpeed) + (rightAxis.Y * right * targetSpeed),
+                                       0.0F};
+            const float currentSpeed{InOutState.Speed};
+            const float rate{(targetSpeed < currentSpeed) ? config.Deceleration : config.Acceleration};
+            const float maxDelta{rate * dt};
+            Pcmf::Vector3 delta{target.X - InOutState.BodyVelocity.X, target.Y - InOutState.BodyVelocity.Y, 0.0F};
+            const float deltaLength{std::sqrt((delta.X * delta.X) + (delta.Y * delta.Y))};
+            if ((deltaLength > maxDelta) && (deltaLength > 1.0e-6F))
+            {
+                const float scale{maxDelta / deltaLength};
+                delta.X *= scale;
+                delta.Y *= scale;
+            }
+            const double massKg{static_cast<double>(config.MassGrams) / 1000.0};
+            InOutState.StepInput.BaseImpulse = Physics::ImpulseVector{
+                massKg * static_cast<double>(delta.X), massKg * static_cast<double>(delta.Y), 0.0};
+            InOutState.StepInput.PowerBudgetWatts = 2000.0;
+            InOutState.StepInput.ProbeOffsetCount = 3U;
+            InOutState.StepInput.ChannelImpulseCount = 0U;
+
+            (void)Host::Backend::StepDemoHostCharacter(
+                InOutState.Character, InOutState.HostConfig, InOutState.StepInput);
+            SyncBodyFromKernel(InOutState);
+            CollectKernelFeet(InOutState);
+            InOutState.WishSpeedMps = targetSpeed;
+            InOutState.BodyYaw =
+                WrapYaw(InOutState.BodyYaw + (Clamp(input.Turn, -1.0F, 1.0F) * config.TurnRateRadians * dt));
         }
     }  // namespace
 
@@ -348,7 +663,7 @@ namespace Cbl::Demo::PcmfLab
             return false;
         }
 
-        Data->Skeleton = Pcmf::MakeReferenceSkeleton();
+        Data->Skeleton = PcmfReference::MakeReferenceSkeleton();
         if ((Data->Skeleton.JointCount == 0U) || (Data->Skeleton.LimbCount == 0U))
         {
             Data->Failed = 1U;
@@ -362,7 +677,19 @@ namespace Cbl::Demo::PcmfLab
         backendConfig.MaxPoseRootOffset = config.MaxRootCorrection;
         backendConfig.ProducePlanDraft = 1U;
         backendConfig.EnableAnchors = 1U;
-        if (!Data->Backend.Initialize(Data->Skeleton, backendConfig))
+        backendConfig.ForcedPrimitiveId = config.ForcedPrimitiveId;
+        Pcmf::FieldSettings fieldSettings{};
+        fieldSettings.TopK = backendConfig.TopK;
+        fieldSettings.Temperature = backendConfig.Temperature;
+        fieldSettings.PhaseKeys = backendConfig.PhaseKeys;
+        Pcmf::Field field{};
+        if (!PcmfReference::BuildReferenceField(Data->Skeleton, fieldSettings, field))
+        {
+            Data->Failed = 1U;
+            Data->LastErrorText = "reference field build failed";
+            return false;
+        }
+        if (!Data->Backend.Initialize(Data->Skeleton, std::move(field), backendConfig))
         {
             Data->Failed = 1U;
             Data->LastErrorText = "PCMF backend initialization failed";
@@ -394,6 +721,14 @@ namespace Cbl::Demo::PcmfLab
         Data->ContactPose = Pcmf::MakeBindPose(Data->Skeleton);
         ResetBody(*Data);
         Pcmf::EvaluateFk(Data->Skeleton, Data->ContactPose, Data->BodyPosition, Data->BodyYaw, Data->WorldPose);
+        if (config.UseKernelBody != 0U)
+        {
+            Showcase::BuildTerrainWorld((config.Terrain == 0U) ? Showcase::TerrainPreset::Flat
+                                                               : Showcase::TerrainPreset::Course,
+                                        Data->Terrain);
+            ConfigureKernelProbes(*Data);
+            ResetKernelBody(*Data);
+        }
         SeedObservability(Data->Observability);
         Data->Ledger = Data->Scheduler.GetLedger();
         Data->LastErrorCode = ContractError::None;
@@ -426,6 +761,7 @@ namespace Cbl::Demo::PcmfLab
         Data->StateEpoch += 1U;
         ResetBody(*Data);
         Pcmf::EvaluateFk(Data->Skeleton, Data->ContactPose, Data->BodyPosition, Data->BodyYaw, Data->WorldPose);
+        ResetKernelBody(*Data);
         SeedObservability(Data->Observability);
         Data->LastTickKind = PlanTickKind::Replan;
         Data->ReleasedAnchorMask = 0U;
@@ -445,6 +781,27 @@ namespace Cbl::Demo::PcmfLab
 
     namespace
     {
+        /** @return Synthetic support height for the animation-only showcase presets. */
+        [[nodiscard]] float ReferenceGroundHeight(const PcmlConfig& InConfig, float InX, float InY) noexcept
+        {
+            if (InConfig.Terrain == 0U)
+            {
+                return 0.0F;
+            }
+            // Course: stair run x in [2, 6.2], y in [-1.5, 1.5].
+            if ((InX >= 2.0F) && (InX <= 6.2F) && (InY >= -1.5F) && (InY <= 1.5F))
+            {
+                const std::uint32_t step{static_cast<std::uint32_t>((InX - 2.0F) / 0.35F) + 1U};
+                return 0.18F * static_cast<float>(std::min<std::uint32_t>(step, 12U));
+            }
+            // Course: ramp x in [-8, -2], y in [-4, 4], rising toward -2.
+            if ((InX >= -8.0F) && (InX <= -2.0F) && (InY >= -4.0F) && (InY <= 4.0F))
+            {
+                return 1.2F * ((InX + 8.0F) / 6.0F);
+            }
+            return 0.0F;
+        }
+
         /** Integrate the reference body once for the tick; this is the only body writer. */
         void IntegrateBody(PcmlLoop::State& InOutState) noexcept
         {
@@ -511,10 +868,11 @@ namespace Cbl::Demo::PcmfLab
 
             InOutState.BodyPosition.X += InOutState.BodyVelocity.X * deltaSeconds;
             InOutState.BodyPosition.Y += InOutState.BodyVelocity.Y * deltaSeconds;
-            InOutState.BodyPosition.Z = config.BodyHeight;
+            InOutState.GroundZ = ReferenceGroundHeight(config, InOutState.BodyPosition.X, InOutState.BodyPosition.Y);
+            InOutState.BodyPosition.Z = InOutState.GroundZ + config.BodyHeight;
             InOutState.BodyYaw =
                 WrapYaw(InOutState.BodyYaw + (Clamp(input.Turn, -1.0F, 1.0F) * config.TurnRateRadians * deltaSeconds));
-            InOutState.BodyHeight = config.BodyHeight;
+            InOutState.BodyHeight = InOutState.BodyPosition.Z;
             InOutState.Speed = std::sqrt((InOutState.BodyVelocity.X * InOutState.BodyVelocity.X) +
                                          (InOutState.BodyVelocity.Y * InOutState.BodyVelocity.Y));
         }
@@ -625,17 +983,24 @@ namespace Cbl::Demo::PcmfLab
             for (std::uint32_t limb{0U}; limb < query.LimbCount; ++limb)
             {
                 LimbEvidence& limbEvidence{evidence[limb]};
+                const bool kernelContact{(InOutState.Config.UseKernelBody != 0U) &&
+                                         InOutState.KernelFeet[limb].Supported};
                 if (planApplied)
                 {
                     limbEvidence.State =
                         ((supportMask & (1U << limb)) != 0U) ? ContactState::Confirmed : ContactState::Swing;
+                }
+                else if (InOutState.Config.UseKernelBody != 0U)
+                {
+                    limbEvidence.State = kernelContact ? ContactState::Confirmed : ContactState::Swing;
                 }
                 else
                 {
                     limbEvidence.State = InOutState.Report.ContactStates[limb];
                 }
                 limbEvidence.Planted = limbEvidence.State != ContactState::Swing;
-                limbEvidence.Centre = SoleCentreWorld(InOutState.Skeleton, supportWorld, limb);
+                limbEvidence.Centre = kernelContact ? InOutState.KernelFeet[limb].Point
+                                                    : SoleCentreWorld(InOutState.Skeleton, supportWorld, limb);
                 if (limbEvidence.Planted)
                 {
                     ++plantedCount;
@@ -643,16 +1008,42 @@ namespace Cbl::Demo::PcmfLab
                     const Coupling::MotionAnchor& anchor{InOutState.Report.Anchors[limb]};
                     if (anchor.Valid != 0U)
                     {
-                        limbEvidence.Centre = ToMeters(anchor.Point);
+                        const Pcmf::Vector3 anchorPoint{ToMeters(anchor.Point)};
+                        limbEvidence.Centre.X = anchorPoint.X;
+                        limbEvidence.Centre.Y = anchorPoint.Y;
+                        if (InOutState.Config.UseKernelBody == 0U)
+                        {
+                            limbEvidence.Centre.Z = anchorPoint.Z;
+                        }
                         limbEvidence.AnchorAge = anchor.Age;
                         limbEvidence.HasAnchor = 1U;
                     }
                     else if ((planApplied) && (query.AppliedPlanId != 0U))
                     {
-                        limbEvidence.Centre = ToMeters(query.AppliedPlan.Limbs[limb].Foothold);
+                        const Pcmf::Vector3 foothold{ToMeters(query.AppliedPlan.Limbs[limb].Foothold)};
+                        limbEvidence.Centre.X = foothold.X;
+                        limbEvidence.Centre.Y = foothold.Y;
                     }
                 }
-                limbEvidence.Centre.Z = 0.0F;
+                if (InOutState.Config.UseKernelBody != 0U)
+                {
+                    if (kernelContact)
+                    {
+                        limbEvidence.Centre.Z = InOutState.KernelFeet[limb].Point.Z;
+                    }
+                }
+                else
+                {
+                    limbEvidence.Centre.Z = InOutState.GroundZ;
+                }
+            }
+
+            Pcmf::Vector3 limbNormals[Coupling::MaxMotionLimbs]{};
+            for (std::uint32_t limb{0U}; limb < Coupling::MaxMotionLimbs; ++limb)
+            {
+                limbNormals[limb] = ((InOutState.Config.UseKernelBody != 0U) && InOutState.KernelFeet[limb].Supported)
+                                        ? InOutState.KernelFeet[limb].Normal
+                                        : Pcmf::Vector3{0.0F, 0.0F, 1.0F};
             }
 
             const float massKilograms{static_cast<float>(InOutState.Config.MassGrams) / 1000.0F};
@@ -670,7 +1061,6 @@ namespace Cbl::Demo::PcmfLab
             }
 
             const MotionFraction friction{QuantizeFraction(GroundFriction)};
-            const MotionDirection upNormal{0, 0, 32767};
             std::uint32_t contactCount{0U};
             for (std::uint32_t limb{0U}; limb < query.LimbCount; ++limb)
             {
@@ -689,9 +1079,17 @@ namespace Cbl::Demo::PcmfLab
                 limbData.CoPValid = limbEvidence.Planted ? 1U : 0U;
                 limbData.FootVelocitySource = static_cast<std::uint8_t>(Coupling::FootVelocitySource::ContactProgram);
                 limbData.NormalForce = static_cast<MotionForce>(forcePerLimb);
+                limbData.NormalImpulse = static_cast<MotionImpulse>(impulsePerLimb);
+                if ((InOutState.Config.UseKernelBody != 0U) && InOutState.KernelFeet[limb].Supported)
+                {
+                    limbData.NormalForce = static_cast<MotionForce>(
+                        std::lround(static_cast<double>(InOutState.KernelFeet[limb].NormalForce) * 1024.0));
+                    limbData.NormalImpulse = static_cast<MotionImpulse>(
+                        std::lround(static_cast<double>(InOutState.KernelFeet[limb].NormalForce) *
+                                    static_cast<double>(InOutState.Config.FixedDeltaSeconds) * 64.0));
+                }
                 limbData.TangentialForce = 0;
                 limbData.Impulse = 0;
-                limbData.NormalImpulse = static_cast<MotionImpulse>(impulsePerLimb);
                 limbData.LoadShare = share;
                 limbData.Traction = limbEvidence.Planted ? friction : 0U;
                 limbData.Windup = 0U;
@@ -730,7 +1128,7 @@ namespace Cbl::Demo::PcmfLab
                         contact.FrameId = static_cast<std::uint16_t>(contactCount);
                         contact.PlaneId = static_cast<std::uint16_t>(limb);
                         contact.Point = ToRaw(points[point]);
-                        contact.Normal = upNormal;
+                        contact.Normal = ToRawDirection(limbNormals[limb]);
                         contact.GradientX = 0;
                         contact.GradientY = 0;
 
@@ -742,7 +1140,7 @@ namespace Cbl::Demo::PcmfLab
                         frame.FrameId = static_cast<std::uint16_t>(contactCount);
                         frame.PlaneId = static_cast<std::uint16_t>(limb);
                         frame.Point = contact.Point;
-                        frame.Normal = upNormal;
+                        frame.Normal = contact.Normal;
                         frame.GradientX = 0;
                         frame.GradientY = 0;
                         ++contactCount;
@@ -770,10 +1168,15 @@ namespace Cbl::Demo::PcmfLab
                 MotionSupport& support{query.MotionSupports[limb]};
                 support = MotionSupport{};
                 support.Point = centreRaw;
-                support.Normal = upNormal;
+                support.Normal = ToRawDirection(limbNormals[limb]);
                 support.SurfaceVelocity = MotionVector{};
                 support.Friction = friction;
                 support.NormalForce = limbEvidence.Planted ? static_cast<MotionForce>(forcePerLimb) : 0;
+                if ((InOutState.Config.UseKernelBody != 0U) && InOutState.KernelFeet[limb].Supported)
+                {
+                    support.NormalForce = static_cast<MotionForce>(
+                        std::lround(static_cast<double>(InOutState.KernelFeet[limb].NormalForce) * 1024.0));
+                }
                 support.LoadShare = share;
                 support.Traction = limbEvidence.Planted ? friction : 0U;
                 support.CoP = centreRaw;
@@ -790,10 +1193,10 @@ namespace Cbl::Demo::PcmfLab
                 legacy = SupportPlane{};
                 legacy.PointX = centreRaw.X;
                 legacy.PointY = centreRaw.Y;
-                legacy.PointZ = 0;
-                legacy.NormalX = 0;
-                legacy.NormalY = 0;
-                legacy.NormalZ = 32767;
+                legacy.PointZ = centreRaw.Z;
+                legacy.NormalX = support.Normal.X;
+                legacy.NormalY = support.Normal.Y;
+                legacy.NormalZ = support.Normal.Z;
                 legacy.VelocityX = 0;
                 legacy.VelocityY = 0;
                 legacy.VelocityZ = 0;
@@ -921,6 +1324,24 @@ namespace Cbl::Demo::PcmfLab
             Pcmf::DecodePose(InOutState.Pose, visiblePose);
             Pcmf::EvaluateFk(
                 InOutState.Skeleton, visiblePose, InOutState.BodyPosition, InOutState.BodyYaw, InOutState.WorldPose);
+
+            if (InOutState.Config.UseKernelBody != 0U)
+            {
+                for (std::uint32_t limb{0U}; limb < Coupling::MaxMotionLimbs; ++limb)
+                {
+                    InOutState.FootSlip[limb] = 0.0F;
+                    const Coupling::MotionAnchor& anchor{InOutState.Report.Anchors[limb]};
+                    if ((anchor.Valid == 0U) || (limb >= InOutState.Skeleton.LimbCount))
+                    {
+                        continue;
+                    }
+                    const Pcmf::Vector3 sole{SoleCentreWorld(InOutState.Skeleton, InOutState.WorldPose, limb)};
+                    const Pcmf::Vector3 anchored{ToMeters(anchor.Point)};
+                    const float dx{sole.X - anchored.X};
+                    const float dy{sole.Y - anchored.Y};
+                    InOutState.FootSlip[limb] = std::sqrt((dx * dx) + (dy * dy));
+                }
+            }
         }
 
         void Fail(PcmlLoop::State& InOutState, const char* InText, ContractError InError) noexcept
@@ -947,7 +1368,15 @@ namespace Cbl::Demo::PcmfLab
         const MotionStep step{Data->Scheduler.BeginTick(tickIndex)};
         const ContactPlan appliedForTick{Data->Scheduler.GetAppliedPlan()};
 
-        IntegrateBody(*Data);
+        ApplyAutoDrive(*Data);
+        if (Data->Config.UseKernelBody != 0U)
+        {
+            StepKernelBody(*Data);
+        }
+        else
+        {
+            IntegrateBody(*Data);
+        }
 
         const ContractError queryError{BuildQuery(*Data, tickIndex, step)};
         if (queryError != ContractError::None)
@@ -1169,5 +1598,70 @@ namespace Cbl::Demo::PcmfLab
     bool PcmlLoop::LastPlanCommitted() const noexcept
     {
         return (Data != nullptr) && (Data->LastPlanCommitted != 0U);
+    }
+
+    bool PcmlLoop::HasKernel() const noexcept
+    {
+        return (Data != nullptr) && (Data->Config.UseKernelBody != 0U);
+    }
+
+    float PcmlLoop::GetKernelNormalForce(int InLimb) const noexcept
+    {
+        if ((Data == nullptr) || (InLimb < 0) || (InLimb >= static_cast<int>(Coupling::MaxMotionLimbs)))
+        {
+            return 0.0F;
+        }
+        return Data->KernelFeet[static_cast<std::size_t>(InLimb)].NormalForce;
+    }
+
+    float PcmlLoop::GetKernelTotalForce() const noexcept
+    {
+        return (Data != nullptr) ? Data->KernelTotalForce : 0.0F;
+    }
+
+    float PcmlLoop::GetKernelDisplacement() const noexcept
+    {
+        return (Data != nullptr) ? Data->KernelDisplacement : 0.0F;
+    }
+
+    float PcmlLoop::GetFootSlip(int InLimb) const noexcept
+    {
+        if ((Data == nullptr) || (InLimb < 0) || (InLimb >= static_cast<int>(Coupling::MaxMotionLimbs)))
+        {
+            return 0.0F;
+        }
+        return Data->FootSlip[static_cast<std::size_t>(InLimb)];
+    }
+
+    void PcmlLoop::SetForcedPrimitive(std::int32_t InPrimitiveId) noexcept
+    {
+        if ((Data == nullptr) || (InPrimitiveId >= static_cast<std::int32_t>(Data->Backend.GetPrimitiveCount())))
+        {
+            return;
+        }
+        Data->Config.ForcedPrimitiveId = InPrimitiveId;
+        Data->Backend.SetForcedPrimitive(InPrimitiveId);
+    }
+
+    std::int32_t PcmlLoop::GetForcedPrimitive() const noexcept
+    {
+        return (Data != nullptr) ? Data->Config.ForcedPrimitiveId : -1;
+    }
+
+    void PcmlLoop::SetTerrain(std::uint8_t InTerrain) noexcept
+    {
+        if ((Data == nullptr) || (InTerrain > 1U))
+        {
+            return;
+        }
+        Data->Config.Terrain = InTerrain;
+        if (Data->Config.UseKernelBody != 0U)
+        {
+            Showcase::BuildTerrainWorld(
+                (InTerrain == 0U) ? Showcase::TerrainPreset::Flat : Showcase::TerrainPreset::Course, Data->Terrain);
+            ConfigureKernelProbes(*Data);
+            ResetKernelBody(*Data);
+        }
+        Reset();
     }
 }  // namespace Cbl::Demo::PcmfLab

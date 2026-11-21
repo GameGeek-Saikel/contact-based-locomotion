@@ -1,7 +1,7 @@
 # Contact-Based Locomotion (CBL)
 
 <p align="center">
-  <img src="Docs/Assets/debug-view.png" alt="CBL 参考演示" width="100%"/>
+  <img src="Docs/Assets/showcase-fused.png" alt="CBL 参考演示" width="100%"/>
 </p>
 
 CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：拥有水平/接触身体状态的确定性接触冲量内核，以及用于动画的物理耦合运动场（PCMF）。垂直高度、朝向与碰撞是记账运动学通道，各有显式预算。PCMF 写入姿态、相位/接触计划提案、锚点与报告，从不写身体状态。类型化耦合层显式维护所有权、tick 顺序、预测与误差账本。
@@ -29,7 +29,7 @@ CBL 是面向 3D 角色的引擎无关移动架构，包含两项贡献：拥有
 - 耦合层：参考路径的一 tick 闩锁，以及带计划槽、预测、校正、刷新/变更、租约、债务与接触空洞账本的调度器。
 - PCMF 动画层：程序化紧凑场、离散接触模式、相位提案、接触计划草稿、双骨接触求解与逐肢力响应。
 - 形态中立耦合：8 个逐肢通道；六足切片走同一套预算、求解与耦合路径。
-- 参考 Demo 四种模式：融合（默认）、动画、PCMF 预览、物理。
+- 三个展示层：融合内核 + PCMF 的 Demo 本体、逐原语物理展示、PCMF 纯动画展示；借用参考模式仍保留。
 - C++20、CMake 3.24+、OpenGL 3.3，并为 C#、GDScript、Rust 与引擎插件提供 C ABI。
 
 已知限制：PCMF 是有界的人形原型，不是实测生产结果；二进制场资产、覆盖优化、质量-片段门槛、完整地形矩阵与性能/规模化目标仍属待指定工作。高度/朝向/碰撞是记账通道，不是接触冲量物理。内核定点逐位确定；PCMF 原型在同一输入序列下确定，完整决策记录回放仍属待指定工作。详见 [Claim boundary](Docs/Architecture/ClaimBoundary.md) 与 [Status](Docs/Architecture/Status.md)。
@@ -89,19 +89,19 @@ ctest --preset dev
 
 ```cmd
 Build\run-demo.bat                          rem 菜单
-Build\run-demo.bat -Mode animation          rem 动画子集
-Build\run-demo.bat -Mode physics            rem 物理子集
-Build\run-demo.bat -Mode pcmf               rem PCMF 纯动画预览
+Build\run-demo.bat -Mode fused              rem Demo 本体（默认）
+Build\run-demo.bat -Mode physics            rem 逐原语物理展示
+Build\run-demo.bat -Mode animation          rem PCMF 纯动画展示
 Build\run-demo.bat -Check                   rem 探针与截图
-Build\cbl.bat -Task run -Mode animation     rem 脚本化启动
+Build\cbl.bat -Task run -Mode fused         rem 脚本化启动
 ```
 
 | 模式 | 内容 | 文档 |
 |---|---|---|
-| 融合（默认） | 动画 Lab + Motion Matching + CBL 内核：接地门控、材质摩擦、脚滑门禁 | [Demo](Docs/Implementation/Demo.md)、[Demo 架构](Docs/Implementation/DemoArchitecture.md) |
-| `animation` | 动画子集：UAL1/UAL2 Motion Matching、脚锁、地面重基、输入驱动移动 | [Animation Lab](Docs/Testing/AnimationLab.md) |
-| `pcmf` | PCMF 纯动画预览：最小 PCML 回环，实时观察相位、模式、计划、锚点、力与校正 | [PCMF preview](Docs/Implementation/PcmfPreview.md) |
-| `physics` | 物理子集：胶囊代理与接触求解；`--headless` 输出状态哈希 | [Physics Lab](Docs/Testing/PhysicsLab.md) |
+| `fused`（默认） | 内核接触/力驱动的 Demo 本体 + 完整 PCMF 场 + 计划/修正；课程地形与调试 HUD | [Demo](Docs/Implementation/Demo.md) |
+| `physics` | 单条 PCMF 原语自动播放，内核驱动；显示发力、位移、滑移与逐脚载荷 | [PCMF 展示](Docs/Implementation/PcmfPreview.md) |
+| `animation`（`pcmf` 别名） | 不接内核的 PCMF 本体，支持原语混合与合成地形 | [PCMF 展示](Docs/Implementation/PcmfPreview.md) |
+| `reference` / `reference-animation` / `capsule` | 借用的 Motion Matching 融合/纯动画参考与胶囊物理参考 | [Animation Lab](Docs/Testing/AnimationLab.md)、[Physics Lab](Docs/Testing/PhysicsLab.md) |
 
 调试面板默认打开，启动语言为英文；`F3` 或 `--debug-language zh` 切换到中文。`F1` 隐藏面板，`F2` 收起面板，`Ctrl+Q` 退出。见 [Debug UI](Docs/Implementation/DebugUi.md)。
 
@@ -133,13 +133,13 @@ Build\cbl.bat -Task run -Mode animation     rem 脚本化启动
 ## 测试
 
 ```cmd
-Build\cbl.bat -Task test       rem 65 个 CTest 项，651 个 GoogleTest 用例
+Build\cbl.bat -Task test       rem 68 个 CTest 项，656 个 GoogleTest 用例
 Build\cbl.bat -Task gate       rem clang-cl 严格告警
 Build\cbl.bat -Task format     rem clang-format 23.1.2 基线
 Build\cbl.bat -Task lint       rem 源码模式扫描
 ```
 
-CTest 每个测试目标注册一项。65 项覆盖内核、验收、动画、物理、Demo 探针与基准；九个 GoogleTest 二进制共 651 个用例。目标清单、探针矩阵与验收证据见 [Docs/Testing/README.md](Docs/Testing/README.md)。
+CTest 每个测试目标注册一项。68 项覆盖内核、验收、动画、物理、Demo 探针与基准；九个 GoogleTest 二进制共 656 个用例。目标清单、探针矩阵与验收证据见 [Docs/Testing/README.md](Docs/Testing/README.md)。
 
 ## 文档
 

@@ -16,8 +16,8 @@
 #include <Cbl/Tests/RawQuantities.h>
 #include <Cbl/Tests/SlideSupport.h>
 
-#include <Cbl/Host/Geometry/ReferenceCharacter.h>
-#include <Cbl/Host/Geometry/ReferenceGeometry.h>
+#include <Demo/Reference/Host/Geometry/ReferenceCharacter.h>
+#include <Demo/Reference/Host/Geometry/ReferenceGeometry.h>
 
 #include <Cbl/Core/Contacts/Slide.h>
 #include <Cbl/Math/Quantization.h>

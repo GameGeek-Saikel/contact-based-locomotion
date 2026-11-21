@@ -44,7 +44,7 @@ Rules:
 - `Cbl/` compiles and runs the kernel tests without engine dependencies.
 - The kernel link closure contains CNL and xxHash.
 - `Math/` is the lowest layer. `Time/` depends only on `Math/`.
-- `Cbl/Host/Geometry` and `Cbl/Host/Backend` are reference adapters. They are built with the kernel and are not installed.
+- `Demo/Reference/Host/Geometry` and `Demo/Reference/Host/Backend` are reference adapters. They are built with the kernel and are not installed.
 - The borrowed animation runtime and the kernel animation bridge live outside `Cbl/`; the target PCMF animation layer is under `Cbl/Animation/Pcmf`.
 
 ## Tick stages

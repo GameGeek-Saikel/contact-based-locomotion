@@ -14,7 +14,7 @@
 
 #pragma once
 
-#include <Cbl/Host/Geometry/ReferenceGeometry.h>
+#include <Demo/Reference/Host/Geometry/ReferenceGeometry.h>
 
 #include <Cbl/Core/Contacts/Solve.h>
 #include <Cbl/Core/Contacts/Snapshot.h>

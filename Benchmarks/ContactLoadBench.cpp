@@ -11,8 +11,8 @@
  * 才返回非零（3× 为共享 CI 的噪声余量）。输出每行 "BENCH contact.*"。
  */
 
-#include <Cbl/Host/Geometry/ReferenceCharacter.h>
-#include <Cbl/Host/Geometry/ReferenceGeometry.h>
+#include <Demo/Reference/Host/Geometry/ReferenceCharacter.h>
+#include <Demo/Reference/Host/Geometry/ReferenceGeometry.h>
 
 #include <Cbl/Core/Replay/StateHash.h>
 #include <Cbl/Core/Contacts/Snapshot.h>

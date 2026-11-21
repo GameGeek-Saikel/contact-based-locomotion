@@ -1,28 +1,48 @@
 # Demo architecture
 
-## One executable, four modes
+## Three showcase layers
 
-`CBLDemo` is the only demo executable. The fused demo is the default: the
-animation lab presentation, the Motion Matching runtime, and the CBL kernel
-displacement layer run in one loop. The animation and physics labs are subsets of
-the same executable, not separate products.
+`CBLDemo` is one executable. The three rewritten layers share the host kit, assets,
+and fixed tick; they differ in who owns displacement and which animation source is
+active.
 
-The fused demo is the reference integration for the kernel. Its Motion Matching/foot-lock/grounding stack is a borrowed comparison backend, not the target animation architecture. The target is the physics-coupled motion field in [Motion adaptation](../Architecture/MotionAdaptation.md); the acceptance gates are in [PCMF acceptance gates](../Architecture/AnimationSystemReview.md). The one-tick stance latch in the fused order is a baseline; the target predictor-corrector is in [Latency](../Architecture/Latency.md).
+| Layer | Entry | Body owner | Animation | Dependencies |
+|---|---|---|---|---|
+| Demo body | `CBLDemo --mode fused` (default) | kernel host character | full PCMF field | Kernel + Coupling + PCMF + Host |
+| Pure physics | `CBLDemo --mode physics` | kernel host character | one forced PCMF primitive, auto-played | Kernel + Coupling + PCMF + Host |
+| Pure animation | `CBLDemo --mode animation` (`pcmf` alias) | host reference integrator | one primitive or blended field, auto-played | Coupling + PCMF |
 
-| Mode | Entry | Contents | Dependencies |
-|---|---|---|---|
-| Fused (default) | `CBLDemo` | Animation lab + MM + kernel displacement + grounding gate + material friction + slip gate | Kernel + Animation |
-| Animation subset | `CBLDemo --mode animation` | UAL character, MM, probes, recording; movement integrates input | Animation; the kernel character is not started |
-| Physics subset | `CBLDemo --mode physics` | Capsule proxy and contact solve; `--headless` prints `StateHash` | Kernel + host adapters |
-| PCMF preview | `CBLDemo --mode pcmf` | Pure-animation PCMF pose/phase/plan/force preview through the minimal PCML loop; no kernel character | PCMF + Coupling |
+The borrowed Motion Matching stack is not one of the three layers. It remains
+available as reference material through `--mode reference` (fused) and
+`--mode reference-animation` (pure animation); `--mode capsule` is the capsule-only
+kernel reference. `App/Main.cpp` consumes `--mode` and passes the remaining
+arguments unchanged.
 
-`App/Main.cpp` consumes `--mode` and passes the remaining arguments unchanged to
-the selected loop. `--mode animation` sets contact locomotion to false after
-parsing; an explicit `--contact` can override it for comparisons through the same
-entry point. For the physics mode, the dispatcher removes `--headless` before
-calling the physics entry; the animation subset consumes its own `--headless`.
+The concrete biped skeleton/field and the demo host character are reference data,
+not kernel code: `Demo/Reference/Pcmf/`, `Demo/Reference/Host/`, and
+`Demo/Reference/Animation/`. The PCMF backend accepts a caller-built field.
 
-## Fused frame order
+## Showcase loop order
+
+```text
+tick N
+  1. scheduler.BeginTick(N)          resolve tick kind and applied plan
+  2. kernel step or reference step   body owner advances once
+  3. build motion query              kernel support/contact evidence or synthetic supports
+  4. scheduler.Predict               predicted contact channels
+  5. PCMF.Evaluate                   pose, phase, anchors, report, plan draft
+  6. scheduler.Reconcile             bounded correction, debt, holes
+  7. CommitPlan / CarryLease         coupling is the only plan writer
+  8. apply root correction + FK      visible pose; body is never written by PCMF
+```
+
+The kernel path forwards PCMF foot probes into the host backend, which owns
+canonical state, contacts, support, and per-foot loads. The reference path
+integrates the body and synthesizes flat/course supports. The HUD reads the same
+query/report/ledger for all layers.
+
+## Borrowed fused reference frame order
+
 
 ```text
 tick N
@@ -129,7 +149,7 @@ Demo/
 │  ├─ AnimationLab/
 │  │  ├─ Lab/        state, metrics, movement, animation, query, kernel displacement, tuning, probes, recording
 │  │  └─ Visual/     window, render, command line, asset loading, debug panel, interactive loop
-│  ├─ PcmfLab/       minimal PCML loop (Pcml.*) and Visual/ PCMF preview (--mode pcmf)
+│  ├─ PcmfLab/       minimal PCML loop (Pcml.*) and Visual/ PCMF showcase (--mode animation)
 │  └─ PhysicsLab/    physics subset: Core (session + headless CLI) and Visual
 └─ Assets/    UAL1/UAL2 and Jog entry supplement (CC0)
 ```
@@ -140,7 +160,7 @@ Include roots:
 |---|---|---|
 | Published libraries | Repository root | `<Cbl/...>`, `<Animation/...>`, `<Bridge/...>` |
 | Shared host support | Repository root | `<Demo/Kit/...>`, `<Demo/Animation/...>`, `<Demo/Asset/...>` |
-| Host adapters | Repository root | `<Cbl/Host/Backend/...>`, `<Cbl/Host/Geometry/...>` |
+| Host adapters | Repository root | `<Demo/Reference/Host/Backend/...>`, `<Demo/Reference/Host/Geometry/...>` |
 | Executable-private headers | `Demo/App` (target-private) | `<AnimationLab/Lab/...>`, `<PhysicsLab/Core/...>` |
 
 ## Animation lab layering
@@ -195,7 +215,7 @@ collapses it; `Ctrl+Q` quits. See [DebugUi.md](DebugUi.md).
 | `CBLDemoFusedCameraTurnProbe` | `--camera-turn-probe --scene flat`: speed hold, support-foot lateral speed, pivot, Lean |
 | `CBLDemoPredictionTrackProbe` | `--prediction-track-probe --scene flat`: prediction matches actual displacement over 0.2–1.2 s |
 | `CBLDemoLabTuningTests` | Host-only regression for default overrides, reset, per-leg accessors, and connectivity filtering |
-| `CBLAnimationLab*` | Animation subset probes; names are historical, commands use `CBLDemo --mode animation` |
+| `CBLAnimationLab*` | Animation subset probes; names are historical, commands use `CBLDemo --mode reference-animation` |
 | `CBLPcmfPreviewHeadlessSmoke` | `--mode pcmf --headless --frames 10`: pure-animation preview smoke |
 | `CBLPcmlTests` | Minimal PCML loop: body ownership, plan/lease timing, anchors, debt, determinism |
 | `CBLPcmfTests` | PCMF field/pattern/phase/planner/solve/report tests |

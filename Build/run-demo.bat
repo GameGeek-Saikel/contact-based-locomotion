@@ -11,10 +11,10 @@ rem @brief Demo launcher; shows a menu when run without arguments.
 rem
 rem One binary. The default is the fused demo (animation Lab + CBL kernel); the animation and physics Labs are subsets:
 rem   Build\run-demo.bat                    menu (fused by default)
-rem   Build\run-demo.bat -Mode fused        fused demo: animation Lab + kernel locomotion
-rem   Build\run-demo.bat -Mode animation    animation-only subset (input-integrated motion)
-rem   Build\run-demo.bat -Mode pcmf          PCMF pure-animation preview (minimal PCML loop)
-rem   Build\run-demo.bat -Mode physics -Headless --frames 600
+rem   Build\run-demo.bat -Mode fused        Demo body: kernel + PCMF + course terrain
+rem   Build\run-demo.bat -Mode physics      per-primitive physics showcase
+rem   Build\run-demo.bat -Mode animation    PCMF-only animation showcase
+rem   Build\run-demo.bat -Mode reference    borrowed Motion Matching reference
 rem   Build\run-demo.bat -Check             probe self-check: animation subset + fused motion gate + screenshot
 rem An incremental build runs before launch.
 
@@ -89,7 +89,7 @@ goto :parse
 
 if /i not "!MODE!"=="menu" if /i not "!MODE!"=="fused" if /i not "!MODE!"=="animation" if /i not "!MODE!"=="pcmf" if /i not "!MODE!"=="physics" (
     echo Unknown Mode: !MODE!
-    echo Valid modes: fused, animation, pcmf, physics.
+    echo Valid modes: fused, physics, animation, reference, reference-animation, capsule.
     exit /b 2
 )
 
@@ -177,13 +177,13 @@ rem ===== Animation self-check ================================================
 set "RESULT_INDEX=0"
 set "CHECK_OUT=%TEMP%\cbl-anim-check-%RANDOM%-%RANDOM%.txt"
 
-call :CheckCase "Motion Matching smoke" "--mode animation --headless --frames !FRAMES!" "HEADLESS_OK" "mmReady=1"
-call :CheckCase "8-way blend" "--mode animation --headless --native-8-probe --frames !FRAMES!" "NATIVE8_OK" ""
-call :CheckCase "Turn probe" "--mode animation --headless --turn-probe --frames !FRAMES!" "TURN_PROBE_OK" ""
+call :CheckCase "Motion Matching smoke" "--mode reference-animation --headless --frames !FRAMES!" "HEADLESS_OK" "mmReady=1"
+call :CheckCase "8-way blend" "--mode reference-animation --headless --native-8-probe --frames !FRAMES!" "NATIVE8_OK" ""
+call :CheckCase "Turn probe" "--mode reference-animation --headless --turn-probe --frames !FRAMES!" "TURN_PROBE_OK" ""
 if "!QUICK!"=="0" (
-    call :CheckCase "Transition quality" "--mode animation --headless --transition-probe --frames !FRAMES!" "TRANSITION_OK" ""
-    call :CheckCase "Monkey stress test" "--mode animation --headless --monkey --seed 1 --no-diagonal" "MONKEY_OK" ""
-    call :CheckCase "Terrain probe" "--mode animation --headless --terrain-probe --scene course" "TERRAIN_PROBE OK" ""
+    call :CheckCase "Transition quality" "--mode reference-animation --headless --transition-probe --frames !FRAMES!" "TRANSITION_OK" ""
+    call :CheckCase "Monkey stress test" "--mode reference-animation --headless --monkey --seed 1 --no-diagonal" "MONKEY_OK" ""
+    call :CheckCase "Terrain probe" "--mode reference-animation --headless --terrain-probe --scene course" "TERRAIN_PROBE OK" ""
 )
 rem The fused gate is cheap (about 1 s per run), so -Quick does not skip it.
 call :CheckCase "Fused motion gate" "--contact-probe --scene full" "CONTACT_OK" ""
@@ -248,7 +248,7 @@ rem ---- Subroutine: take an offscreen screenshot and check the artifact -------
 set "SHOT=%BUILDDIR%\anim-check.png"
 if exist "%SHOT%" del "%SHOT%" >nul 2>&1
 echo [ Run ] Render screenshot
-"%EXE%" --mode animation --hidden --frames 90 --screenshot "%SHOT%" > "!CHECK_OUT!" 2>&1
+"%EXE%" --mode reference-animation --hidden --frames 90 --screenshot "%SHOT%" > "!CHECK_OUT!" 2>&1
 set "SHOT_OK=0"
 if exist "%SHOT%" (
     set "SHOT_SIZE=0"

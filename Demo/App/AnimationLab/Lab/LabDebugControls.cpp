@@ -14,7 +14,7 @@
 
 #include <Demo/Kit/Scene/SceneCollision.h>
 
-#include <Cbl/Host/Geometry/ReferenceGeometry.h>
+#include <Demo/Reference/Host/Geometry/ReferenceGeometry.h>
 #include <Cbl/Math/Quantization.h>
 
 #include <algorithm>
@@ -153,7 +153,7 @@ namespace Cbl::Demo::AnimationLab
         }
         else
         {
-            // 启动时没装配内核（--mode animation / 装配失败）时不能声称物理位移。
+            // 启动时没装配内核（--mode reference-animation / 装配失败）时不能声称物理位移。
             InOutApp.Settings.ContactLocomotion = false;
         }
     }

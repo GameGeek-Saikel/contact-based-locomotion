@@ -1,83 +1,78 @@
-# PCMF animation preview
+# PCMF showcase layers
 
-`CBLDemo --mode pcmf` is a pure-animation preview. It runs the motion contract,
-the coupling scheduler, and the PCMF backend without starting a kernel character.
-A reference body integrator supplies the body transform; PCMF and coupling never
-write it.
+The PCMF preview now drives three layers of the Demo. All of them run the motion
+contract, the coupling scheduler, and a PCMF backend. Only the Demo body and the
+pure-physics layer run the kernel host character.
 
-The preview exists to observe PCMF behavior in real time: field weights, discrete
-pattern, body/limb phase, contact state, plan slot and lease, prediction validity,
-anchor error, pose correction, prediction debt, and quality flags.
+| Mode | Body | Animation | Kernel |
+|---|---|---|---|
+| `fused` | kernel contact/force loop | blended PCMF field | yes |
+| `physics` | kernel contact/force loop | one forced PCMF primitive, auto-played | yes |
+| `animation` | host reference integrator | one primitive or blended field, auto-played | no |
+
+`--mode pcmf` is an alias for `--mode animation`.
 
 ## Minimal PCML loop
 
-`Demo/App/PcmfLab/Pcml.*` is the minimal physics-coupled motion loop (PCML), a host
-composition, not a fourth layer. Per fixed tick:
+`Demo/App/PcmfLab/Pcml.*` is the host composition. Per fixed tick:
 
 ```text
 BeginTick(N) -> tick kind, applied plan
-host body step N
-build motion query N
+kernel step or reference-body step for N
+build motion query N (kernel support/contact evidence when kernel-owned)
 Predict(query N)
 PCMF.Evaluate(query N, pose N, report N)
 Reconcile(predicted N*, actual N)
 CommitPlan(report.PlanDraft, N) on a replan tick, else CarryLease(N)
 apply the bounded pose correction to the root joint
-one FK -> display pose
+one FK -> visible pose
 ```
 
-The body integrator reads intent; the PCMF reads the resulting query. Input-off
-leaves the body at rest, and a PCMF pose change cannot move the body.
+The kernel path forwards PCMF foot probes into the host contact step and reads
+the resulting canonical state, support table, contact budget, and foot slip. The
+reference path integrates the body and synthesizes flat/course support. PCMF and
+coupling never write either body.
+
+## Primitive selection
+
+`PcmfConfig::ForcedPrimitiveId` forces one field primitive at the current phase;
+`-1` keeps normal blended evaluation. The HUD combo and `--primitive N` use it.
+The auto-drive path reads the primitive's `GaitDirection`/`ContactRegime` from the
+public field description, so selecting Idle, Walk_Fwd, Walk_Bwd, or a strafe
+primitive moves in that primitive's direction. This is how the pure-physics layer
+shows each reference animation separately.
 
 ## HUD and controls
 
-The HUD reads live query, report, ledger, and PCMF observability. It shows the tick
-kind, applied/proposed plan id with validity/lease, pattern tuple, phase bars,
-contact states, top-k field weights, speed, per-limb normal force, prediction flags,
-anchor errors, pose root offset, display residual, debt, holes, and quality flags. The 3D view draws the PCMF skeleton,
-joints, sole points, support points, anchors, contact normals, and force arrows.
+The HUD shows tick/kind, body/kernel state, normal force, displacement, foot slip,
+plan id/state/validity/lease, pattern tuple, phase bars, contact states, top-k
+field weights, prediction validity, anchors, pose/display corrections, debt,
+holes, and quality flags. The 3D view draws the PCMF skeleton, soles, supports,
+anchors, contact normals, and force arrows.
 
 | Input | Action |
 |---|---|
-| `W/A/S/D` | Move wish |
-| `Shift` | Run |
-| Left/right drag | Orbit camera |
-| Wheel | Zoom |
-| `F1` | Toggle HUD |
-| `R` | Reset the loop |
+| `W/A/S/D`, `Shift` | Fused body only |
+| `T` or `terrain` combo | Flat/course |
+| `primitive` combo | Force one primitive / blend |
+| `F1` | HUD |
+| `R` | Reset |
 | `Ctrl+Q` | Quit |
 
 ## Commands
 
 ```cmd
-CBLDemo --mode pcmf
-CBLDemo --mode pcmf --headless --frames 240 --trace
-CBLDemo --mode pcmf --hidden --frames 90 --auto-drive --screenshot Docs/Assets/pcmf-preview.png
-CBLDemo --mode pcmf --help
+CBLDemo --mode fused
+CBLDemo --mode physics --headless --frames 90
+CBLDemo --mode animation --headless --frames 90 --terrain course --trace
+CBLDemo --mode fused --hidden --frames 120 --auto-drive --screenshot shot.png
+CBLDemo --mode animation --help
 ```
-
-`--headless` prints a deterministic summary. `--screenshot` requires a visual run;
-`--hidden` creates an invisible window for capture. `--auto-drive` feeds a
-deterministic walk/run/turn script for visual runs, so a screenshot shows PCMF in
-motion. `--fixed-dt` sets the fixed tick step.
 
 ## Tests
 
-`Test/Demo/PcmlTest.cpp` checks initialization, body motion, PCMF non-ownership of
-the body, plan causality (tick N executes only the plan committed at N-1), lease
-ticks with no draft, bounded correction and debt, zero contact holes on a steady
-walk, stable anchors (no slip releases), visible-root composition, and determinism.
-Teleport/reset behavior is covered at the PCMF level in `Test/Pcmf/PcmfTests.cpp`.
-
-## Evidence
-
-The committed after image is reproducible with the command above (tick 90 walk,
-1280x720, flat scene). The before image is a capture of the pre-change animation
-preview at `dev` revision `7c9c7b1`:
-
-```cmd
-CBLDemo --mode animation --scene flat --frames 60 --screenshot Docs/Assets/pcmf-preview-before.png
-```
-
-The after mode is diagnostic: it draws the procedural PCMF skeleton and live HUD
-rather than the UAL character used by the fused reference demo.
+`Test/Demo/PcmlTest.cpp` covers reference and kernel body modes, forced primitive
+selection, course terrain, plan causality, lease ticks, bounded correction/debt,
+zero contact holes, stable anchors, visible-root composition, and determinism.
+The demo registers `CBLPcmfFusedHeadlessSmoke`, `CBLPcmfPhysicsHeadlessSmoke`,
+and `CBLPcmfAnimationHeadlessSmoke` in addition to the PCMF/PCML unit suites.
