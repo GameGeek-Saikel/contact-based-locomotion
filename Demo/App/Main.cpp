@@ -54,9 +54,7 @@ namespace
             {
                 if ((read + 1) >= InOutArgc)
                 {
-                    std::fprintf(stderr,
-                                 "--mode requires a value: fused | physics | animation | reference | "
-                                 "reference-animation | capsule\n");
+                    std::fprintf(stderr, "--mode requires a value: fused | physics | animation\n");
                     return false;
                 }
                 const char* value{InOutArgv[++read]};
