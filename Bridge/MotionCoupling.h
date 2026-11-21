@@ -17,8 +17,8 @@
 #include <Animation/Pose.h>
 #include <Animation/Types.h>
 
-#include <Cbl/Core/Coupling/Contract.h>
-#include <Cbl/Core/Coupling/Coupling.h>
+#include <Cbl/Coupling/Contract.h>
+#include <Cbl/Coupling/Coupling.h>
 
 namespace Cbl::Bridge
 {

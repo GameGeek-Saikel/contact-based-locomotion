@@ -144,7 +144,7 @@ The body has already advanced using the predicted contact. The correction is app
 
 ### Ledger
 
-`MotionLedger` gains prediction fields in a versioned contract extension:
+`MotionLedger` carries the prediction fields:
 
 | Field | Meaning |
 |---|---|
@@ -162,7 +162,7 @@ The body has already advanced using the predicted contact. The correction is app
 | `DisplayRootResidual` | Display-only offset and cumulative per-plant ledger; never canonical |
 | `PhaseEpoch` / `FieldEpoch` | Phase and field versions used by the prediction |
 
-The existing `MotionLedger` fields stay; the extension is additive and versioned. Replay includes all fields above, including the display residual.
+The existing `MotionLedger` fields stay; the extension is additive and replay-recorded. Replay includes all fields above, including the display residual.
 
 ## Invariants
 

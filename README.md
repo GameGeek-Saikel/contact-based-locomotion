@@ -14,9 +14,9 @@ The reference demo uses Motion Matching, foot lock, and display grounding so tha
 |---|---|---|
 | Where does body movement come from? | Horizontal/contact movement comes from contact impulses after authority, contact budget, friction cone, power budget, and collision. The kernel also owns accounted height/facing/collision channels; no root motion, input integration, or scripted translation writes body state. | Kernel core implemented; height/facing/collision accounted |
 | How does a designer build a movement technique? | As a contact program: locomotion pattern, turn curve, impulse profile, per-limb force site, surface response. The kernel produces the motion; balance is explicit and testable. | Target design; kernel data path exists |
-| Does it only work for humanoids? | The contract has eight per-limb channels; a six-leg stance uses the same budget, support, solve, and coupling path. Gait is data, not a species branch. | Kernel boundary implemented; PCMF target |
-| What about the one-tick delay? | The target predicts the current report from the last actual report, serves it to the kernel, and corrects against the actual report after the pose is evaluated. | Target design |
-| What about the animation stack? | The target is a compact physics-coupled motion field (PCMF): a continuous field of phase-parameterized primitives plus one contact-constrained solve and per-limb force feedback. | Design specified; prototype gates apply |
+| Does it only work for humanoids? | The contract has eight per-limb channels; a six-leg stance uses the same budget, support, solve, and coupling path. Gait is data, not a species branch. | Kernel boundary implemented; PCMF prototype is humanoid |
+| What about the one-tick delay? | The coupling layer predicts the current report from the last actual report, serves it to the kernel, and corrects against the actual report after the pose is evaluated. | Motion scheduler prototype implemented; full latency matrix specified |
+| What about the animation stack? | A compact physics-coupled motion field (PCMF): a continuous field of phase-parameterized primitives plus one contact-constrained solve and per-limb force feedback. | Prototype implemented; gates apply |
 | Why not a learned model? | The displacement layer has no network, training data, or inference. Cost is fixed per tick and scales with contacts, not with a model. | Measured for the kernel |
 | What about performance? | PCMF performance and scaling are future work. No current character-count or frame-time requirement is enforced, and no PCMF benchmark is claimed. | Future work; not measured |
 
@@ -25,12 +25,12 @@ The full claim boundary is in [Positioning](Docs/Architecture/Positioning.md). C
 ## What is implemented
 
 - Deterministic kernel: 48-byte quantized canonical state, 60 Hz fixed tick, authority arbitration, contact budget, friction cones, energy projection, support constraint, collide-and-slide, replay hashing, and a stable C ABI.
-- Contract: fixed-capacity `MotionQuery`, `MotionReport`, and `MotionLedger`; authority modes; residual ledger. The target v2 extension carries facing/height, per-limb force/impulse, and prediction fields.
+- Contract: fixed-capacity `MotionQuery`, `MotionReport`, and `MotionLedger`; authority modes; residual ledger. The target motion extension carries facing/height, per-limb force/impulse, and prediction fields.
 - Morphology-neutral coupling: eight per-limb channels; a six-leg slice through the same budget, solve, and coupling path.
-- Reference demo in three modes: fused (default), animation, and physics.
+- Reference demo in four modes: fused (default), animation, PCMF preview, and physics.
 - C++20, CMake 3.24 or newer, OpenGL 3.3, and a C ABI for C#, GDScript, Rust, and engine plugins.
 
-Known limitations: the PCMF is a specified target, not a measured result. Performance and scaling are future work; no character-count or frame-time requirement is enforced. Height/facing/collision are accounted, not contact-impulse physical. Kernel fixed-point is bitwise; the closed PCMF loop is decision-replay deterministic. See [Claim boundary](Docs/Architecture/ClaimBoundary.md) and [Status](Docs/Architecture/Status.md).
+Known limitations: the PCMF is a bounded humanoid prototype, not a measured production result. The binary field asset, coverage optimizer, quality-vs-clips gate, full terrain matrix, and performance/scale targets remain specified work. Height/facing/collision are accounted, not contact-impulse physical. Kernel fixed-point is bitwise; the PCMF prototype is deterministic for the same input sequence, and full decision-record replay is specified. See [Claim boundary](Docs/Architecture/ClaimBoundary.md) and [Status](Docs/Architecture/Status.md).
 
 ## Demo stack: borrowed
 
@@ -48,9 +48,9 @@ The kernel can be hosted with a different animation stack. If replacing the anim
 
 | Layer | Responsibility | Code | Status |
 |---|---|---|---|
-| Physics kernel | Canonical state, authority, contact budget, friction, impulses, energy, collide-and-slide, facing, height | `Cbl/` | CBL contribution; core implemented, v2 contract target |
-| PCMF | Compact motion field, contact-constrained solve, force feedback, pose/report | `Animation/PCMF/` target; reference backend in `Animation/`/`Demo/Animation` | Target architecture |
-| Coupling and bridge | `MotionQueryV2` / `MotionReportV2` / `MotionLedger`, fixed tick, prediction, correction, ledger | `Cbl/Core/Coupling` and `Bridge/` | Contract implemented; v2 target |
+| Physics kernel | Canonical state, authority, contact budget, friction, impulses, energy, collide-and-slide, facing, height | `Cbl/Core/`, `Cbl/Math/` | CBL contribution; core implemented |
+| Coupling layer | Motion contract, plan slots, fixed tick, prediction, correction, lease, debt ledger | `Cbl/Coupling` | CBL contribution; prototype implemented |
+| Animation layer | Compact motion field, discrete pattern, phase proposal, contact-plan draft, contact-constrained solve, force feedback, pose/report | `Cbl/Animation/Pcmf/` | Prototype implemented for a humanoid; borrowed Motion Matching backend remains in `Animation/`/`Demo/Animation` |
 
 For the design, start with [Docs/Architecture/Overview.md](Docs/Architecture/Overview.md). The claim boundary, target designs, PCMF, and acceptance gates are in [Positioning](Docs/Architecture/Positioning.md), [Latency](Docs/Architecture/Latency.md), [Motion adaptation](Docs/Architecture/MotionAdaptation.md), and [PCMF acceptance gates](Docs/Architecture/AnimationSystemReview.md). The normative long form is the LaTeX paper in [Docs/Paper/](Docs/Paper/README.md).
 
@@ -89,6 +89,7 @@ ctest --preset dev
 Build\run-demo.bat                          rem menu
 Build\run-demo.bat -Mode animation          rem animation subset
 Build\run-demo.bat -Mode physics            rem physics subset
+Build\run-demo.bat -Mode pcmf               rem PCMF pure-animation preview
 Build\run-demo.bat -Check                   rem probes and screenshot
 Build\cbl.bat -Task run -Mode animation     rem scripted launch
 ```
@@ -97,6 +98,7 @@ Build\cbl.bat -Task run -Mode animation     rem scripted launch
 |---|---|---|
 | fused (default) | Animation Lab, Motion Matching, and the CBL kernel: contact gating, material friction, foot-slip gate | [Demo](Docs/Implementation/Demo.md), [Demo architecture](Docs/Implementation/DemoArchitecture.md) |
 | `animation` | Animation subset: UAL1 and UAL2 Motion Matching, foot lock, ground rebase, input-driven movement | [Animation Lab](Docs/Testing/AnimationLab.md) |
+| `pcmf` | Pure-animation PCMF preview through the minimal PCML loop; phase, pattern, plan, anchors, force, and correction HUD | [PCMF preview](Docs/Implementation/PcmfPreview.md) |
 | `physics` | Physics subset: capsule proxy and contact solve; `--headless` prints state hashes | [Physics Lab](Docs/Testing/PhysicsLab.md) |
 
 The debug panel opens by default. It starts in English and switches to Chinese with `F3` or `--debug-language zh`. `F1` hides the panel, `F2` collapses it, and `Ctrl+Q` quits. See [Debug UI](Docs/Implementation/DebugUi.md).
@@ -113,10 +115,11 @@ The debug panel opens by default. It starts in English and switches to Chinese w
 
 | Path | Content |
 |---|---|
-| `Cbl/` | Engine-agnostic kernel library; the installed target |
-| `Animation/PCMF/` | PCMF target; borrowed backend in `Animation/`/`Demo/Animation` |
-| `Bridge/` | `MotionReport` to `AnimGaitState` coupling bridge |
-| `Demo/` | Reference host: shared kit, animation adapter, and three demo modes |
+| `Cbl/` | Engine-agnostic physics kernel, motion contract/scheduler, and PCMF prototype |
+| `Cbl/Coupling/` | Motion contract, latch scheduler, motion scheduler, and ledgers |
+| `Cbl/Animation/Pcmf/` | PCMF prototype; borrowed backend in `Animation/`/`Demo/Animation` |
+| `Bridge/` | Kernel animation report to coupling snapshot bridge |
+| `Demo/` | Reference host: shared kit, animation adapter, PCMF preview, and four demo modes |
 | `Test/` | Kernel, acceptance, host, and framework tests |
 | `Benchmarks/` | Kernel and animation micro-benchmarks |
 | `Docs/` | Architecture, implementation, testing, research, reference, animation production, and paper |
@@ -125,13 +128,13 @@ The debug panel opens by default. It starts in English and switches to Chinese w
 ## Testing
 
 ```cmd
-Build\cbl.bat -Task test       rem 64 CTest entries, 612 GoogleTest cases
+Build\cbl.bat -Task test       rem 64 CTest entries, 642 GoogleTest cases
 Build\cbl.bat -Task gate       rem clang-cl strict warnings
 Build\cbl.bat -Task format     rem clang-format 23.1.2 baseline
 Build\cbl.bat -Task lint       rem source-pattern scan
 ```
 
-CTest registers one entry per test target. The 64 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the six GoogleTest binaries contain 612 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
+CTest registers one entry per test target. The 64 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the nine GoogleTest binaries contain 642 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
 
 ## Documentation
 
@@ -144,7 +147,7 @@ CTest registers one entry per test target. The 64 entries cover the kernel, acce
 | Claim boundary | [Docs/Architecture/ClaimBoundary.md](Docs/Architecture/ClaimBoundary.md) |
 | Phase model | [Docs/Architecture/PhaseModel.md](Docs/Architecture/PhaseModel.md) |
 | Contact plan | [Docs/Architecture/ContactPlan.md](Docs/Architecture/ContactPlan.md) |
-| Contract v2 | [Docs/Architecture/ContractV2.md](Docs/Architecture/ContractV2.md) |
+| Motion contract | [Docs/Architecture/Contract.md](Docs/Architecture/Contract.md) |
 | Field asset | [Docs/Architecture/FieldAsset.md](Docs/Architecture/FieldAsset.md) |
 | Status matrix | [Docs/Architecture/Status.md](Docs/Architecture/Status.md) |
 | Motion adaptation | [Docs/Architecture/MotionAdaptation.md](Docs/Architecture/MotionAdaptation.md) |

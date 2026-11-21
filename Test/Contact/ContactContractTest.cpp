@@ -1123,7 +1123,7 @@ namespace Cbl::Tests
         EXPECT_EQ(batch.PositionX[1], 16777216);
         EXPECT_EQ(batch.PreviousPositionX[1], -16777216);
 
-        // Box：逐轴半长与姿态（Q0.15 四元数）是 v2 新增的字段，默认全零 ⇒ 轴对齐盒。
+        // Box：逐轴半长与姿态（Q0.15 四元数）是新增字段，默认全零 ⇒ 轴对齐盒。
         batch.ShapeKinds[0] = ShapeKind::Box;
         batch.BoxHalfExtentsX[0] = 1048576;
         batch.BoxHalfExtentsY[0] = 2097152;

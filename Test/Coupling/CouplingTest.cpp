@@ -8,8 +8,8 @@
  */
 
 #include <Cbl/Core/Contacts/ProbeRequest.h>
-#include <Cbl/Core/Coupling/Coupling.h>
-#include <Cbl/Core/Coupling/FootSlip.h>
+#include <Cbl/Coupling/Coupling.h>
+#include <Cbl/Coupling/FootSlip.h>
 
 #include <gtest/gtest.h>
 

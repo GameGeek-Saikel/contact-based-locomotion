@@ -7,7 +7,7 @@
  * @brief 协同层的实现：姿态偏移账。
  */
 
-#include <Cbl/Core/Coupling/Coupling.h>
+#include <Cbl/Coupling/Coupling.h>
 
 #include <cmath>
 

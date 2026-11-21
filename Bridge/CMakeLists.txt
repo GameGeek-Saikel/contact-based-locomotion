@@ -17,7 +17,7 @@ target_include_directories(CBLMotionCoupling PUBLIC
     "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/..>"
     "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
 )
-target_link_libraries(CBLMotionCoupling PUBLIC CBL::Animation CBL::Kernel)
+target_link_libraries(CBLMotionCoupling PUBLIC CBL::Animation CBL::Kernel CBL::Coupling)
 cbl_apply_host_settings(CBLMotionCoupling)
 
 if(CBL_INSTALL AND TARGET CBL::Kernel)

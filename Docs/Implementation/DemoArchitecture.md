@@ -1,6 +1,6 @@
 # Demo architecture
 
-## One executable, three modes
+## One executable, four modes
 
 `CBLDemo` is the only demo executable. The fused demo is the default: the
 animation lab presentation, the Motion Matching runtime, and the CBL kernel
@@ -14,6 +14,7 @@ The fused demo is the reference integration for the kernel. Its Motion Matching/
 | Fused (default) | `CBLDemo` | Animation lab + MM + kernel displacement + grounding gate + material friction + slip gate | Kernel + Animation |
 | Animation subset | `CBLDemo --mode animation` | UAL character, MM, probes, recording; movement integrates input | Animation; the kernel character is not started |
 | Physics subset | `CBLDemo --mode physics` | Capsule proxy and contact solve; `--headless` prints `StateHash` | Kernel + host adapters |
+| PCMF preview | `CBLDemo --mode pcmf` | Pure-animation PCMF pose/phase/plan/force preview through the minimal PCML loop; no kernel character | PCMF + Coupling |
 
 `App/Main.cpp` consumes `--mode` and passes the remaining arguments unchanged to
 the selected loop. `--mode animation` sets contact locomotion to false after

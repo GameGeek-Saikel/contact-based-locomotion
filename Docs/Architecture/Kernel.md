@@ -2,7 +2,7 @@
 
 The kernel is the only body-state writer. It consumes the previous canonical state, the current intent/grants, and the predicted/current contact plan, and produces the canonical state for the current tick.
 
-**Status: CBL contribution; core implemented, v2 contract target.** The target body is **upright, yaw-only, and quasi-static** for load. Horizontal/contact displacement is contact-impulse physical. Vertical height, facing, collision, and display are **accounted channels** with explicit writers/budgets. There is no CoM offset in the dynamics, no inertia tensor, no pitch/roll, no falling/recovery, and no contact torque. Balance is load distribution over the support polygon, not a rigid-body dynamics result. Ballistic flight, jump, fall, and landing impulse are out of scope; the reference gravity/airborne path is a debug path. The kernel is not a general rigid-body simulator. See [Claim boundary](ClaimBoundary.md), [Status](Status.md), [Positioning](Positioning.md), and [Borrowed components](../Reference/BorrowedComponents.md).
+**Status: CBL contribution; core implemented, motion-contract target.** The target body is **upright, yaw-only, and quasi-static** for load. Horizontal/contact displacement is contact-impulse physical. Vertical height, facing, collision, and display are **accounted channels** with explicit writers/budgets. There is no CoM offset in the dynamics, no inertia tensor, no pitch/roll, no falling/recovery, and no contact torque. Balance is load distribution over the support polygon, not a rigid-body dynamics result. Ballistic flight, jump, fall, and landing impulse are out of scope; the reference gravity/airborne path is a debug path. The kernel is not a general rigid-body simulator. See [Claim boundary](ClaimBoundary.md), [Status](Status.md), [Positioning](Positioning.md), and [Borrowed components](../Reference/BorrowedComponents.md).
 
 ## Model boundary
 
@@ -111,7 +111,7 @@ subject to  sum_l (N_l n_l + t_l)_z = m g
 
 A feasible distribution always exists for a supported upright body with non-negative normal loads and a support polygon containing the CoP; the kernel fails closed only when no such distribution exists. On infeasibility it keeps confirmed support, produces no propulsion from unresolved contacts, reports `EquilibriumInfeasible`, and requests a replan/fallback after `K_infeasible` ticks rather than stalling all movement by default. `LoadShare` (`f_l^z / m g`) and `CoP` are contract fields and are validated inside the polygon.
 
-Contact torque is not modeled; there is no contact-torque field and no angular momentum equation in the load solve. Yaw is an accounted non-contact channel with its own controller and ledger. See [Numeric model](../Reference/NumericModel.md) and [Contract v2](ContractV2.md).
+Contact torque is not modeled; there is no contact-torque field and no angular momentum equation in the load solve. Yaw is an accounted non-contact channel with its own controller and ledger. See [Numeric model](../Reference/NumericModel.md) and [Motion contract](Contract.md).
 
 ## Energy and brake authority
 
@@ -136,7 +136,7 @@ The kernel is geometry-free and trusts the host for geometry queries, support cl
 | Probe/snapshot identity | Host probe id and snapshot hash match the query; a mismatch rejects the snapshot |
 | Load/CoP | CoP inside the support polytope; otherwise the host evidence is rejected |
 
-The kernel does not reconstruct physics from a malformed host. A missing or out-of-envelope evidence set rejects the affected contact/plan, produces no propulsion from it, keeps the last confirmed support, and sets a quality flag. Host probe/snapshot hashes are part of the replay bundle. The supported envelope is 8 limbs x 4 sole points, a bounded probe count, and the morphology profile's reach/footprint limits; a host that exceeds it is out of contract. See [Contract v2](ContractV2.md) and [Claim boundary](ClaimBoundary.md).
+The kernel does not reconstruct physics from a malformed host. A missing or out-of-envelope evidence set rejects the affected contact/plan, produces no propulsion from it, keeps the last confirmed support, and sets a quality flag. Host probe/snapshot hashes are part of the replay bundle. The supported envelope is 8 limbs x 4 sole points, a bounded probe count, and the morphology profile's reach/footprint limits; a host that exceeds it is out of contract. See [Motion contract](Contract.md) and [Claim boundary](ClaimBoundary.md).
 
 ## Contact program
 
@@ -147,14 +147,14 @@ A movement technique is selected by data, not by a code branch:
 | `LocomotionPattern` | `Cbl/Core/Locomotion/LocomotionPattern.h` | Contact-driven or non-contact regime, balance constraint, posture and angular freedom, target speed, force/power envelope, traction, contact gate, support policy |
 | `TurnConstraint` | Inside the pattern | Acceleration curve `a(v) = A0 + A1 v + A2 v²`, pivot acceleration and speed, yaw-rate cap |
 | `ImpulseProfile` | `Cbl/Core/Locomotion/ImpulseProfile.h` | Force cap, charge, minimum hold, target speed, release policy, budget owner, phase mask |
-| Per-limb force site | LDF `ForceSite`; carried in contract v2 | Force, direction, wind-up, follow-through, brake coefficient, slip limit |
+| Per-limb force site | LDF `ForceSite`; carried in motion contract | Force, direction, wind-up, follow-through, brake coefficient, slip limit |
 | Medium and surface | LDF media and host material table | Gravity, buoyancy, drag, friction, resistance |
 
 The solver contains no species branch. Adding a movement technique is a data change; adding a morphology is a channel-count and asset change. Per-limb force sites are contact-program data and are carried to the PCMF through the contract; a unified authoring tool and runtime hot reload are future work.
 
 ## Morphology
 
-The coupling contract carries up to eight per-limb channels. The contact budget, support frame, and solve iterate contacts; they do not know whether the channels are legs, arms, or something else. Contract neutrality is not field neutrality: a topology/retarget map and scaled gates are required for a non-humanoid PCMF. See [Contract v2](ContractV2.md). `Test/Morphology/HexapodTest.cpp` runs a six-leg **static stance** through the same budget, support, solve, and coupling path; it is not a dynamic gait result. `LocomotionPattern::MakeHexapodPattern` is data: six force points, support-polygon balance, full posture and angular freedom.
+The coupling contract carries up to eight per-limb channels. The contact budget, support frame, and solve iterate contacts; they do not know whether the channels are legs, arms, or something else. Contract neutrality is not field neutrality: a topology/retarget map and scaled gates are required for a non-humanoid PCMF. See [Motion contract](Contract.md). `Test/Morphology/HexapodTest.cpp` runs a six-leg **static stance** through the same budget, support, solve, and coupling path; it is not a dynamic gait result. `LocomotionPattern::MakeHexapodPattern` is data: six force points, support-polygon balance, full posture and angular freedom.
 
 The limit is asset-side: the reference demo has humanoid animation. A non-humanoid production still needs retargeting, contact annotation, and a pose source for that body.
 
@@ -168,13 +168,13 @@ The limit is asset-side: the reference demo has humanoid animation. A non-humano
 | K4 | The friction angle decides whether the character stands or slides. | Contact budget and slope acceptance |
 | K5 | The kernel link closure contains CNL and xxHash. | Configure-time dependency check |
 | K6 | State layout and the C ABI are stable. | POD assertions, C ABI tests |
-| K7 | The kernel fixed-point path is bitwise; the closed-loop PCMF is replay-deterministic, not bitwise. | [Contract v2](ContractV2.md); [Claim boundary](ClaimBoundary.md) |
-| K8 | Three or more loaded limbs, materially different normals, or an analytic CoP outside the polygon use the per-limb CoP QP; single support is always feasible; infeasibility holds support and reports. | `ContactEquilibrium` tests; target trigger in v2 |
+| K7 | The kernel fixed-point path is bitwise; the closed-loop PCMF is replay-deterministic, not bitwise. | [Motion contract](Contract.md); [Claim boundary](ClaimBoundary.md) |
+| K8 | Three or more loaded limbs, materially different normals, or an analytic CoP outside the polygon use the per-limb CoP QP; single support is always feasible; infeasibility holds support and reports. | `ContactEquilibrium` tests; target trigger in the motion contract |
 | K9 | The active energy budget bounds positive work only; braking removes energy under separate brake authority and books to the energy ledger. | `EnergyBudgetTest`; target braking rule |
 
 ## Coupling interface
 
-The target is a versioned `MotionQueryV2` / `MotionReportV2` contract. The V1 layout remains readable for compatibility; new fields live in a fixed-capacity extension with a schema version and layout checks.
+The target is one `MotionQuery` / `MotionReport` motion contract. The kernel fields remain the base block; phase, plan, support, force, and pose data live in fixed-capacity blocks with schema and layout checks.
 
 Downlink:
 
@@ -193,7 +193,7 @@ Uplink:
 - Display: `DisplayRootResidual`, cumulative per-tick/per-plant ledger, caps, flags. Display-only; never canonical.
 - Corrections: bounded pose correction, next-step contact/force correction, prediction flags/age, contact-state and contact-hole records, prediction debt, energy ledger, quality flags.
 
-The coupling layer never writes canonical state. It may apply a bounded pose offset, a bounded display-root residual, and a bounded next-step contact/force correction; these pass authority and energy checks. The predictor serves the current report against the applied plan and caps predicted impulse; the actual report corrects it. Phase and contact-plan fields are defined in [Phase model](PhaseModel.md) and [Contact plan](ContactPlan.md); the full field table, capacities, validation, and determinism scope are in [Contract v2](ContractV2.md). See [Coupling](Coupling.md) and [Latency](Latency.md).
+The coupling layer never writes canonical state. It may apply a bounded pose offset, a bounded display-root residual, and a bounded next-step contact/force correction; these pass authority and energy checks. The predictor serves the current report against the applied plan and caps predicted impulse; the actual report corrects it. Phase and contact-plan fields are defined in [Phase model](PhaseModel.md) and [Contact plan](ContactPlan.md); the full field table, capacities, validation, and determinism scope are in [Motion contract](Contract.md). See [Coupling](Coupling.md) and [Latency](Latency.md).
 
 ## Implementation
 
@@ -204,8 +204,8 @@ The coupling layer never writes canonical state. It may apply a bounded pose off
 | Collide-and-slide, steps, teleport | `Cbl/Core/Contacts/Slide.h` |
 | Authority arbitration, input merge, impulse profiles | `Cbl/Core/Locomotion` |
 | LDF load and bake | `Cbl/Core/Data` |
-| Coupling contract and scheduler | `Cbl/Core/Coupling` |
+| Coupling contract and scheduler | `Cbl/Coupling` |
 | Host containment and height plan | `Cbl/Host/Backend` |
 | Six-leg slice | `Test/Morphology/HexapodTest.cpp` |
 
-The normative kernel model is the LaTeX paper in [the paper directory](../Paper/README.md). For modules and dependencies, see [Kernel architecture](../Reference/KernelArchitecture.md). For quanta and error bounds, see [Numeric model](../Reference/NumericModel.md). For the stable interface, see [C ABI](../Reference/CAbi.md). For the PCMF specification and acceptance gates, see [Motion adaptation](MotionAdaptation.md) and [PCMF acceptance gates](AnimationSystemReview.md). For the claim boundary, phase/plan, contract, field asset, and status, see [Claim boundary](ClaimBoundary.md), [Phase model](PhaseModel.md), [Contact plan](ContactPlan.md), [Contract v2](ContractV2.md), [Field asset](FieldAsset.md), and [Status](Status.md).
+The normative kernel model is the LaTeX paper in [the paper directory](../Paper/README.md). For modules and dependencies, see [Kernel architecture](../Reference/KernelArchitecture.md). For quanta and error bounds, see [Numeric model](../Reference/NumericModel.md). For the stable interface, see [C ABI](../Reference/CAbi.md). For the PCMF specification and acceptance gates, see [Motion adaptation](MotionAdaptation.md) and [PCMF acceptance gates](AnimationSystemReview.md). For the claim boundary, phase/plan, contract, field asset, and status, see [Claim boundary](ClaimBoundary.md), [Phase model](PhaseModel.md), [Contact plan](ContactPlan.md), [Motion contract](Contract.md), [Field asset](FieldAsset.md), and [Status](Status.md).

@@ -12,6 +12,7 @@ The fused demo is the integration reference for the kernel. Its Motion Matching,
 | Fused (default) | `Build\cbl.bat -Task run` | Animation lab + Motion Matching + kernel displacement, surface table, foot-slip gate |
 | Animation subset | `Build\cbl.bat -Task run -Mode animation` | UAL character, Motion Matching, probes, recording; movement integrates input and does not drive a kernel character |
 | Physics subset | `Build\cbl.bat -Task run -Mode physics` | Capsule proxy and contact solve; add `--headless` for the fixed-script CLI |
+| PCMF preview | `Build\cbl.bat -Task run -Mode pcmf` | Pure-animation PCMF preview through the minimal PCML loop; see [PCMF preview](PcmfPreview.md) |
 
 `App/Main.cpp` consumes `--mode` and passes the remaining arguments unchanged.
 `--mode animation` clears contact locomotion after parsing; an explicit `--contact`
@@ -24,6 +25,7 @@ Build\cbl.bat -Task run
 Build\cbl.bat -Task run -Mode animation --headless --frames 10
 Build\cbl.bat -Task run -Mode physics --headless --frames 600
 Build\cbl.bat -Task run -Mode physics --scenario walk
+Build\cbl.bat -Task run -Mode pcmf --headless --frames 240
 Build\out\dev\Demo\CBLDemo.exe --contact-probe --scene full
 ```
 

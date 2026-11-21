@@ -26,6 +26,11 @@ file(GLOB_RECURSE kernel_sources
     "${CBL_KERNEL_ROOT}/*.cxx"
     "${CBL_KERNEL_ROOT}/*.c")
 
+# The PCMF animation layer lives under Cbl/ but is floating-point and uses trig by design;
+# the fixed-point kernel constraints do not apply to it. It has its own build/tests and is
+# never linked into the kernel target.
+list(FILTER kernel_sources EXCLUDE REGEX "/Cbl/Animation/")
+
 list(LENGTH kernel_sources source_count)
 if(source_count EQUAL 0)
     message(FATAL_ERROR "内核源文件为空：${CBL_KERNEL_ROOT}")

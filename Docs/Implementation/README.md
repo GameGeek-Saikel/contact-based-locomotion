@@ -13,6 +13,7 @@ Build\cbl.bat -Task format -Fix
 Build\cbl.bat -Task lint
 Build\cbl.bat -Task run
 Build\cbl.bat -Task run -Mode animation
+Build\cbl.bat -Task run -Mode pcmf
 Build\cbl.bat -Task run -Mode physics --scenario walk
 ```
 
@@ -35,7 +36,7 @@ Toolchain discovery, non-interactive Git, and the network preflight are shared i
 | `run` | Build, then start `CBLDemo` |
 | `clean` | Remove `Build/out` |
 
-`-Preset dev|debug|release` selects the CMake preset. `-Mode fused|animation|physics`
+`-Preset dev|debug|release` selects the CMake preset. `-Mode fused|animation|pcmf|physics`
 selects the demo mode; `fused` is the default. `-Detached` starts the demo in a
 separate process. `-SshGit` configures dependencies through SSH when HTTPS to
 GitHub is not available.
@@ -62,7 +63,8 @@ Python 3; the demo generates its glad loader at configure time.
 | `CBL_BUILD_TESTS` | `ON` | Build tests |
 | `CBL_GTEST_PER_CASE` | `OFF` | Register each GoogleTest case as a separate CTest entry |
 | `CBL_BUILD_KERNEL` | `ON` | Build `CBLKernel` |
-| `CBL_BUILD_ANIMATION` | `ON` | Build the engine-independent `CBLAnimation` runtime |
+| `CBL_BUILD_ANIMATION` | `ON` | Build the borrowed engine-independent `CBLAnimation` runtime |
+| `CBL_BUILD_PCMF` | `ON` | Build the PCMF animation layer in `Cbl/Animation/Pcmf` and its demo preview |
 | `CBL_BUILD_DEMO` | `ON` | Build `CBLDemo`; requires the kernel and animation targets |
 | `CBL_BUILD_PHYSICS_LAB` | `ON` | Build `CBL::PhysicsLabCore` |
 | `CBL_BUILD_BENCH` | `OFF` | Build micro-benchmarks |
@@ -73,6 +75,8 @@ Python 3; the demo generates its glad loader at configure time.
 
 | Document | Contents |
 |---|---|
+| [PCMF layer](PcmfLayer.md) | Prototype modules, field, phase, planner, solve, force feedback, tests |
+| [PCMF preview](PcmfPreview.md) | `--mode pcmf`, minimal PCML loop, HUD, commands |
 | [Animation runtime](AnimationRuntime.md) | Database, search, pose pipeline, root motion, foot lock, grounding, demo integration, replay |
 | [Demo](Demo.md) | Run the demo, controls, command-line options, scenes |
 | [Demo architecture](DemoArchitecture.md) | Modes, fused tick order, displacement layer, source layout |

@@ -33,6 +33,7 @@ Build\run-demo.bat
 
 rem Or select a mode directly
 Build\run-demo.bat -Mode animation
+Build\run-demo.bat -Mode pcmf
 Build\run-demo.bat -Mode physics -Headless --frames 600
 Build\run-demo.bat -Check                 rem probes and screenshot
 ```
@@ -47,6 +48,7 @@ Build\cbl.bat -Task lint
 Build\cbl.bat -Task artifacts   rem reject tracked build outputs
 Build\cbl.bat -Task anim        rem same as run-demo.bat -Check
 Build\cbl.bat -Task run -Mode animation
+Build\cbl.bat -Task run -Mode pcmf
 ```
 
 ## Batch conventions

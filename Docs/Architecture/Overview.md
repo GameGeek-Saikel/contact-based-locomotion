@@ -6,9 +6,9 @@ The kernel is the project's contribution and the only body-state writer. The PCM
 
 | Layer | Responsibility | Code | Status |
 |---|---|---|---|
-| Kernel | Horizontal/contact state, accounted height/facing/collision, authority, contact budget, friction, impulse, energy | `Cbl/` | Core implemented; contract v2 target |
-| PCMF | Pose, phase proposal, contact plan, contact solve, force feedback | `Animation/PCMF/` target; reference backend in `Animation/`/`Demo/Animation` | Specified |
-| Coupling | `MotionQueryV2` / `MotionReportV2` / `MotionLedger`, tick order, prediction, correction, fallback | `Cbl/Core/Coupling`; bridge in `Bridge/` | V1 implemented; v2 specified |
+| Kernel | Horizontal/contact state, accounted height/facing/collision, authority, contact budget, friction, impulse, energy | `Cbl/` | Core implemented; motion contract target |
+| PCMF | Pose, phase proposal, contact plan, contact solve, force feedback | `Cbl/Animation/Pcmf/` prototype; reference backend in `Animation/`/`Demo/Animation` | Prototype implemented; full gates specified |
+| Coupling | `MotionQuery` / `MotionReport` / `MotionLedger`, tick order, prediction, correction, fallback | `Cbl/Coupling`; bridge in `Bridge/` | kernel path implemented; motion contract and scheduler layered |
 
 The contract types are installed with the kernel because they are part of the stable C ABI. That is a packaging decision, not a merge of the layers: the coupling layer owns the boundary and is tested as a separate contract. The PCMF is replaceable; the kernel does not include the animation backend.
 
@@ -47,13 +47,13 @@ tick N
   validate N*: phase window, anchor/foothold, contact state, confidence;
   PreContactImpulse is a separate request
   Kernel.Step(state N-1, applied plan N, predicted contact N*) -> state N
-  MotionQueryV2 = { state N, reachable trajectory, contact/force,
+  MotionQuery = { state N, reachable trajectory, contact/force,
                     supports, contact frames, environment, applied/proposed plan,
                     field/skeleton epoch, aim }
   PCMF: select contact pattern -> field weights -> base pose
         -> contact solve -> pose N
         on ReplanTick: draft plan N+1 -> validate
-  MotionReportV2 N = pose, phase proposal, draft/lease, anchors, travel, slip, visible root,
+  MotionReport N = pose, phase proposal, draft/lease, anchors, travel, slip, visible root,
                      display residual
   Correct(predicted N*, actual N):
     pose correction before snapshot; contact/force correction next tick;
@@ -74,7 +74,7 @@ The target has no production one-tick latch. The predictor serves the current re
 - The PCMF writes pose, anchors, phase proposal, plan draft, and report; only the committed plan is executable, and it never writes canonical state.
 - The display stage writes a bounded display-root residual and ledger; visible-root motion cannot write canonical state.
 - The coupling layer transports data, commits the plan slot, and applies bounded corrections; it does not write body state or pose.
-- Cross-layer data is POD, fixed capacity, versioned, and validated.
+- Cross-layer data is POD, fixed capacity, and validated.
 - The kernel does not link the animation backend. A host may replace the PCMF without changing the kernel contract.
 - Mode/plan/phase/LOD/prediction decisions are recorded for replay.
 - Authority mode switches use hysteresis; a switch writes one mode/epoch.
@@ -84,6 +84,6 @@ The target has no production one-tick latch. The predictor serves the current re
 ## Related documents
 
 - [Claim boundary](ClaimBoundary.md), [Status](Status.md).
-- [Phase model](PhaseModel.md), [Contact plan](ContactPlan.md), [Contract v2](ContractV2.md), [Field asset](FieldAsset.md).
+- [Phase model](PhaseModel.md), [Contact plan](ContactPlan.md), [Motion contract](Contract.md), [Field asset](FieldAsset.md).
 - [Kernel](Kernel.md), [Animation](Animation.md), [Motion adaptation](MotionAdaptation.md), [Coupling](Coupling.md), [Latency](Latency.md), [Frame pipeline](FramePipeline.md).
 - [Performance budget](../Reference/PerformanceBudget.md).

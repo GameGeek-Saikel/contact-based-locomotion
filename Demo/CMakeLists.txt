@@ -197,7 +197,7 @@ endif()
 # 动画运行时 + 协同桥：Demo 是参考宿主，运行时本体在 Animation/；协同桥（Bridge/）把
 # 动画查询/报告与内核契约互转，融合档每 tick 走一次对账（--trace-coupling 可观测）。
 if(TARGET CBL::MotionCoupling)
-    target_link_libraries(CBLDemoSettings INTERFACE CBL::MotionCoupling)
+    target_link_libraries(CBLDemoSettings INTERFACE CBL::MotionCoupling CBL::Coupling)
 else()
     message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL::MotionCoupling（CBL_BUILD_ANIMATION 与 CBL_BUILD_KERNEL）。")
 endif()
@@ -206,6 +206,10 @@ endif()
 # 一个二进制、三种模式：--mode fused（默认）| animation | physics。
 # 三个产品曾经各自成目标（CBLDemo / CBLAnimationLab / CBLPhysicsLabVisual），代价是三份
 # 源清单、三套参数解析和三个启动路径；模式移到运行期后只有一个目标。
+if(NOT TARGET CBL::Pcml)
+    message(FATAL_ERROR "CBL_BUILD_DEMO=ON 需要 CBL_BUILD_PCMF=ON：--mode pcmf 与最小 PCML 回环由 Demo 链接。")
+endif()
+
 add_executable(CBLDemo
     App/Main.cpp
     App/AnimationLab/Visual/AnimationLabMain.cpp
@@ -226,6 +230,7 @@ add_executable(CBLDemo
     App/AnimationLab/Lab/LabTuning.cpp
     App/PhysicsLab/Visual/PhysicsLabVisualMain.cpp
     App/PhysicsLab/Core/PhysicsLabMain.cpp
+    App/PcmfLab/Visual/PcmfLabMain.cpp
     Animation/AnimationPlayer.cpp
     Animation/FootProbeFit.cpp
     Animation/MotionAdapter.cpp
@@ -233,7 +238,7 @@ add_executable(CBLDemo
 )
 
 cbl_apply_host_settings(CBLDemo)
-target_link_libraries(CBLDemo PRIVATE CBLDemoSettings CBL::PhysicsLabCore)
+target_link_libraries(CBLDemo PRIVATE CBLDemoSettings CBL::PhysicsLabCore CBL::Pcml)
 
 if(WIN32)
     target_link_libraries(CBLDemo PRIVATE opengl32)

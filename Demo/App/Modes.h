@@ -4,9 +4,9 @@
 
 /**
  * @file Modes.h
- * @brief Demo 的三种运行模式入口。
+ * @brief Demo 的运行模式入口。
  *
- * 一个可执行文件、三种模式：共用同一套宿主支撑（Kit）、同一份资产、同一个构建目标。
+ * 一个可执行文件、四种模式：共用同一套宿主支撑（Kit）、同一份资产、同一个构建目标。
  * 模式只选择“跑哪条主循环”，不改变链接与依赖——纯动画模式仍然链接内核，只是不启动它。
  */
 
@@ -21,6 +21,9 @@ namespace Cbl::Demo
      * @param InAnimationSubset true = 纯动画子集；false = 融合档（默认）。
      */
     int RunAnimationLab(int argc, char** argv, bool InAnimationSubset = false);
+
+    /** PCMF 纯动画预览：最小 PCML 回环，不启动内核角色。 */
+    int RunPcmfLab(int argc, char** argv);
 
     /** 纯物理模式 · 可视化：只跑内核接触/积分与胶囊代理。 */
     int RunPhysicsVisual(int argc, char** argv);
