@@ -2594,7 +2594,13 @@ namespace Cbl::Demo
                                     static_cast<double>(glm::length(
                                         Math::Vec3{app.Movement.Velocity.x, 0.0F, app.Movement.Velocity.z})));
                         const float slip{std::max(app.Kernel.Feet[0].SlipMeters, app.Kernel.Feet[1].SlipMeters)};
-                        ImGui::Text("kernel support %u/%u feet  contacts %u  slip %.3f m",
+                        float footForce{0.0F};
+                        for (std::uint32_t foot{0U}; foot < app.Kernel.FootCount; ++foot)
+                        {
+                            footForce += app.Kernel.Feet[foot].BodyForceNewtons;
+                        }
+                        ImGui::Text("kernel force %.0f N  support %u/%u feet  contacts %u  slip %.3f m",
+                                    static_cast<double>(footForce),
                                     app.Kernel.SupportedFootCount,
                                     app.Kernel.FootCount,
                                     app.Kernel.ContactCount,
