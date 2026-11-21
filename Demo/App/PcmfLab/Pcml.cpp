@@ -305,6 +305,8 @@ namespace Cbl::Demo::PcmfLab
 
         Pcmf::Pose ContactPose{};
 
+        Pcmf::Pose InitialContactPose{};
+
         Pcmf::WorldPose WorldPose{};
 
         Pcmf::PcmfObservability Observability{};
@@ -697,6 +699,11 @@ namespace Cbl::Demo::PcmfLab
             Data->LastErrorText = "host PCMF field is not initialized";
             return false;
         }
+        Pcmf::Pose initialContactPose{Pcmf::MakeBindPose(Data->Skeleton)};
+        if (InField.GetPrimitiveCount() > 0U)
+        {
+            InField.EvaluatePrimitivePose(0U, 0.0F, initialContactPose);
+        }
         if (!Data->Backend.Initialize(Data->Skeleton, std::move(InField), backendConfig))
         {
             Data->Failed = 1U;
@@ -726,7 +733,8 @@ namespace Cbl::Demo::PcmfLab
         Data->Pose = MotionPoseBuffer{};
         Data->Pose.Capacity = Coupling::MaxPoseJoints;
         Data->Pose.SkeletonId = Data->Skeleton.Id;
-        Data->ContactPose = Pcmf::MakeBindPose(Data->Skeleton);
+        Data->InitialContactPose = initialContactPose;
+        Data->ContactPose = initialContactPose;
         ResetBody(*Data);
         Pcmf::EvaluateFk(Data->Skeleton, Data->ContactPose, Data->BodyPosition, Data->BodyYaw, Data->WorldPose);
         if (config.UseKernelBody != 0U)
@@ -763,7 +771,7 @@ namespace Cbl::Demo::PcmfLab
         Data->Pose = MotionPoseBuffer{};
         Data->Pose.Capacity = Coupling::MaxPoseJoints;
         Data->Pose.SkeletonId = Data->Skeleton.Id;
-        Data->ContactPose = Pcmf::MakeBindPose(Data->Skeleton);
+        Data->ContactPose = Data->InitialContactPose;
         Data->AppliedPlan = ContactPlan{};
         Data->Tick = 0U;
         Data->StateEpoch += 1U;
