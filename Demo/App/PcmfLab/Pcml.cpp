@@ -423,8 +423,8 @@ namespace Cbl::Demo::PcmfLab
             config.Solve.DeltaSeconds = static_cast<double>(InOutState.Config.FixedDeltaSeconds);
             config.Solve.PowerBudgetWatts = 2000.0;
             config.SupportProbeRangeRaw = Host::Backend::DefaultSupportProbeRangeRaw;
-            config.Ground.Enabled = true;
-            config.Ground.ProjectSupportNormal = true;
+            config.Ground.Enabled = false;
+            config.Ground.ProjectSupportNormal = false;
             config.Ground.WalkableCosRaw = config.Support.MaxSlopeCosRaw;
             config.Ground.ProbeUpRaw = static_cast<std::int64_t>(config.Support.MaxStepHeight);
             config.Ground.ProbeDownRaw = Host::Backend::DefaultGroundProbeDownRaw;
@@ -1037,7 +1037,10 @@ namespace Cbl::Demo::PcmfLab
                 {
                     if (kernelContact)
                     {
-                        limbEvidence.Centre.Z = InOutState.KernelFeet[limb].Point.Z;
+                        // The kernel body origin is the pelvis in this host. Derive the
+                        // support plane from that origin instead of feeding the PCMF
+                        // foot height back into the next solve.
+                        limbEvidence.Centre.Z = InOutState.BodyPosition.Z - InOutState.Config.BodyHeight;
                     }
                 }
                 else
