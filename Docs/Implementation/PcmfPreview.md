@@ -73,5 +73,5 @@ CBLDemo --mode animation --help
 `Test/Demo/PcmlTest.cpp` covers reference and kernel body modes, forced primitive
 selection, course terrain, plan causality, lease ticks, bounded correction/debt,
 zero contact holes, stable anchors, visible-root composition, and determinism.
-The demo registers `CBLPcmfFusedHeadlessSmoke`, `CBLPcmfPhysicsHeadlessSmoke`,
+The demo registers `CBLPcmfFusedHeadlessSmoke`, `CBLUalPhysicsHeadlessSmoke`,
 and `CBLPcmfAnimationHeadlessSmoke` in addition to the PCMF/PCML unit suites.

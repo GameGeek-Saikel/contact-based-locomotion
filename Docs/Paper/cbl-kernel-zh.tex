@@ -779,7 +779,7 @@ PCMF 是已指定的设计；本文不主张已测得 PCMF 结果。本节说明
 
 内核位于 \texttt{Cbl/}。\texttt{Core/Contacts} 包含快照、探针、支撑、预算、均衡求解与滑动；\texttt{Core/Locomotion} 包含权威、输入归并、意图、冲量档与移动模式；\texttt{Core/Physics} 包含规范状态、工作状态、介质、能量预算与积分器；\texttt{Core/Coupling} 包含契约与调度；\texttt{Math} 包含量子、量化与定点算术；\texttt{Abi} 包含稳定 C 外观；\texttt{Ecs} 包含组件与系统契约。
 
-PCMF 原型位于 \texttt{Cbl/Animation/Pcmf/}；运动契约与调度位于 \texttt{Cbl/Coupling}；动画桥位于 \texttt{Demo/Reference/Bridge/}。内核与耦合层是 CBL 贡献。参考 Motion Matching/脚锁/接地后端是借用的对比实现。Demo 是参考宿主，不属于安装库；它提供共享窗口与场景工具、动画播放器，以及融合（默认）、逐原语物理、PCMF 纯动画三个展示层，另保留借用参考模式。
+PCMF 原型位于 \texttt{Cbl/Animation/Pcmf/}；运动契约与调度位于 \texttt{Cbl/Coupling}；动画桥位于 \texttt{Demo/Reference/Bridge/}。内核与耦合层是 CBL 贡献。参考 Motion Matching/脚锁/接地后端是借用的对比实现。Demo 是参考宿主，不属于安装库；它提供共享窗口与场景工具、动画播放器，以及融合（默认）、真实 UAL 片段物理、PCMF 纯动画三个展示层，另保留借用参考模式。
 
 \subsection{工件与可复现性}
 
