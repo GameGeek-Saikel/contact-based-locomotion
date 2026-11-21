@@ -267,8 +267,32 @@ endif()
         set_tests_properties(CBLPcmfFusedHeadlessSmoke PROPERTIES LABELS "pcmf;demo;fused")
 
         add_test(NAME CBLUalPhysicsHeadlessSmoke
-            COMMAND CBLDemo --mode physics --headless --frames 90 --scene course --clip Walk_Fwd_Loop)
+            COMMAND CBLDemo --mode physics --headless --frames 90 --terrain stairs)
         set_tests_properties(CBLUalPhysicsHeadlessSmoke PROPERTIES LABELS "ual;demo;physics")
+
+        # Pure-physics per-animation showcase: every preset must advance indefinitely
+        # along its authored direction on the endless slope and flat ground.
+        add_test(NAME CBLUalPhysicsEndlessSlope
+            COMMAND CBLDemo --mode physics --headless --frames 120 --terrain endless-slope --primitive 1)
+        set_tests_properties(CBLUalPhysicsEndlessSlope PROPERTIES LABELS "ual;demo;physics;terrain")
+
+        add_test(NAME CBLUalPhysicsWalkBack
+            COMMAND CBLDemo --mode physics --headless --frames 60 --terrain flat --primitive 2)
+        set_tests_properties(CBLUalPhysicsWalkBack PROPERTIES LABELS "ual;demo;physics")
+
+        # Pure-animation blending presets: the blended field must run without a kernel.
+        add_test(NAME CBLUalAnimationBlendPreset
+            COMMAND CBLDemo --mode animation --headless --frames 180 --terrain flat --preset 1)
+        set_tests_properties(CBLUalAnimationBlendPreset PROPERTIES LABELS "ual;demo;animation")
+
+        add_test(NAME CBLUalAnimationDirectionSweep
+            COMMAND CBLDemo --mode animation --headless --frames 180 --terrain course --preset 2)
+        set_tests_properties(CBLUalAnimationDirectionSweep PROPERTIES LABELS "ual;demo;animation")
+
+        # Retarget gate: the rendered UAL skin and the PCMF FK must describe the same pose.
+        add_test(NAME CBLUalRetargetAlign
+            COMMAND CBLDemo --mode animation --headless --frames 120 --align-limit 0.05)
+        set_tests_properties(CBLUalRetargetAlign PROPERTIES LABELS "ual;demo;animation")
 
         add_test(NAME CBLPcmfAnimationHeadlessSmoke
             COMMAND CBLDemo --mode animation --headless --frames 90 --terrain course)

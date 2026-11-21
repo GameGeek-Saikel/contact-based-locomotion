@@ -5,15 +5,17 @@ The physics-coupled motion field (PCMF) is implemented as a bounded prototype in
 and produces pose, a phase proposal, anchors, a contact-plan draft on replan ticks,
 and a report. It never writes canonical body state and never commits a plan.
 
-This is not a measured production result. The field is procedural and humanoid; the
-binary field asset, coverage optimizer, quality-vs-clips gate, and 100-character
-performance target remain specified work. See [Status](../Architecture/Status.md).
+This is not a measured production result. The reference field is procedural and
+humanoid; the demo field is sampled from the real UAL clips by
+`Demo/App/PcmfLab/UalPreview.*`. The binary field asset, coverage optimizer,
+quality-vs-clips gate, and 100-character performance target remain specified work.
+See [Status](../Architecture/Status.md).
 
 ## Modules
 
 | File | Responsibility |
 |---|---|
-| `Skeleton.h/.cpp` | Reference 18-joint humanoid, local pose, FK, pose encode/decode |
+| `Skeleton.h/.cpp` | Generic skeleton/pose data, local pose, FK, pose encode/decode. Bind data and the concrete morphotype are caller-owned |
 | `Field.h/.cpp` | Compact phase-parameterized primitive set and top-k weights |
 | `Pattern.h/.cpp` | Discrete contact-regime/direction/terrain pattern and hysteresis |
 | `Phase.h/.cpp` | Body/limb phase, bounded warp, confidence, epoch |
@@ -41,8 +43,10 @@ loss, committed plan change, reach/support/phase failure, slip limit, or telepor
 
 ## Field and pattern
 
-The prototype builds up to 20 primitives from the reference gait families (walk,
-jog, run, stop, turn, strafe) at eight phase keys. Primitive weights use a diagonal
+The reference builder (`Demo/Reference/Pcmf/ReferenceField.*`) builds up to 20
+primitives from the reference gait families (walk, jog, run, stop, turn, strafe)
+at eight phase keys. The showcase builder samples UAL clips into the same generic
+primitive data. The solve and the field only see generic primitives. Primitive weights use a diagonal
 normalized control metric and a temperature-scaled softmax with a fixed top-k. The
 contact pattern is discrete: pose weights never turn support into a fractional
 contact. The pattern tuple is composed from regime, direction/aim, and terrain, with

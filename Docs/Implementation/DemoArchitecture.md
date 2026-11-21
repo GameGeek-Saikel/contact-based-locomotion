@@ -8,9 +8,14 @@ active.
 
 | Layer | Entry | Body owner | Animation | Dependencies |
 |---|---|---|---|---|
-| Demo body | `CBLDemo --mode fused` (default) | kernel host character | full PCMF field | Kernel + Coupling + PCMF + Host |
-| Pure physics | `CBLDemo --mode physics` | kernel host character | one forced UAL clip, auto-played | Kernel + Host + Animation |
-| Pure animation | `CBLDemo --mode animation` (`pcmf` alias) | host reference integrator | one primitive or blended field, auto-played | Coupling + PCMF |
+| Demo body | `CBLDemo --mode fused` (default) | kernel host character | blended PCMF field | Kernel + Coupling + PCMF + Host |
+| Pure physics | `CBLDemo --mode physics` | kernel host character | one forced UAL animation, auto-played | Kernel + Host + Coupling + PCMF |
+| Pure animation | `CBLDemo --mode animation` (`pcmf` alias) | host reference integrator | blended field / forced animation with movement presets | Coupling + PCMF |
+
+All three layers call the same `Demo/App/PcmfLab` PCML loop. `AnimationLab` is now
+only the borrowed Motion Matching reference stack (`--mode reference` and
+`--mode reference-animation`); the live pure-physics showcase is not a flag on
+it.
 
 The borrowed Motion Matching stack is not one of the three layers. It remains
 available as reference material through `--mode reference` (fused) and
@@ -20,7 +25,10 @@ arguments unchanged.
 
 The concrete biped skeleton/field and the demo host character are reference data,
 not kernel code: `Demo/Reference/Pcmf/`, `Demo/Reference/Host/`, and
-`Demo/Reference/Animation/`. The PCMF backend accepts a caller-built field.
+`Demo/Reference/Animation/`. The PCMF backend accepts a caller-built field. The
+showcase field is sampled from the real UAL clips in
+`Demo/App/PcmfLab/UalPreview.*`; that adapter also owns the UAL retarget, so the
+visible skin and the PCMF FK share one pose.
 
 ## Showcase loop order
 
@@ -149,8 +157,9 @@ Demo/
 │  ├─ AnimationLab/
 │  │  ├─ Lab/        state, metrics, movement, animation, query, kernel displacement, tuning, probes, recording
 │  │  └─ Visual/     window, render, command line, asset loading, debug panel, interactive loop
-│  ├─ PcmfLab/       minimal PCML loop (Pcml.*) and Visual/ PCMF showcase (--mode animation)
-│  └─ PhysicsLab/    physics subset: Core (session + headless CLI) and Visual
+│  ├─ PcmfLab/       PCML loop (Pcml.*), UAL sampling/retarget (UalPreview.*), and
+│  │                 the fused / pure-physics / pure-animation showcase UI
+│  └─ PhysicsLab/    capsule-only reference subset (Visual + headless CLI)
 └─ Assets/    UAL1/UAL2 and Jog entry supplement (CC0)
 ```
 
@@ -195,8 +204,11 @@ switches. With default settings these writes are identity, so simulation is
 bit-identical with or without the panel. Probes and headless runs do not
 initialize ImGui and pay no sampling or draw cost.
 
-The panel has options, animation, performance, and physics pages. `Esc` only
-collapses it; `Ctrl+Q` quits. See [DebugUi.md](DebugUi.md).
+The reference AnimationLab panel has options, animation, performance, and physics
+pages. The three showcase layers use the PCMF HUD plus a dedicated
+`Pure physics showcase` / `Pure animation showcase` window for animation,
+terrain, movement-preset selection, and live layer data. `Esc` only collapses it;
+`Ctrl+Q` quits. See [DebugUi.md](DebugUi.md).
 
 ## Build options
 

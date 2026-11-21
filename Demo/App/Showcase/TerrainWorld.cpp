@@ -10,6 +10,7 @@
 #include <Demo/App/Showcase/TerrainWorld.h>
 
 #include <array>
+#include <cmath>
 
 namespace Cbl::Demo::Showcase
 {
@@ -46,6 +47,64 @@ namespace Cbl::Demo::Showcase
                       0,
                       0U);
             OutWorld.GroundCount = 1U;
+        }
+
+        void BuildEndlessSlope(TerrainWorld& OutWorld) noexcept
+        {
+            AddGround(OutWorld.World,
+                      RawFromMeters(-50.0),
+                      RawFromMeters(50.0),
+                      RawFromMeters(-50.0),
+                      RawFromMeters(50.0),
+                      0,
+                      0U);
+            OutWorld.GroundCount = 1U;
+            // A gentle endless ramp along +Y. The kernel contact and ground-follow paths
+            // support AABB supports; triangle meshes do not sustain foot contact in the
+            // host backend, so the ramp is built as 24 shallow 1 m steps (2.9 degrees)
+            // while the render scene shows the equivalent smooth incline.
+            constexpr std::uint32_t stepCount{24U};
+            constexpr double startY{2.0};
+            constexpr double tread{1.0};
+            constexpr double rise{0.05};
+            constexpr double halfWidth{4.0};
+            for (std::uint32_t step{0U}; step < stepCount; ++step)
+            {
+                const double y0{startY + (static_cast<double>(step) * tread)};
+                const double y1{y0 + tread};
+                const double top{rise * static_cast<double>(step + 1U)};
+                (void)HostGeometry::AddBox(
+                    OutWorld.World,
+                    HostGeometry::KernelRaw3{RawFromMeters(-halfWidth), RawFromMeters(y0), 0},
+                    HostGeometry::KernelRaw3{RawFromMeters(halfWidth), RawFromMeters(y1), RawFromMeters(top)},
+                    41U + step,
+                    0U,
+                    static_cast<std::uint16_t>(Kernel::Contacts::SurfaceFlag::SupportCapable));
+            }
+        }
+
+        void BuildStairs(TerrainWorld& OutWorld) noexcept
+        {
+            BuildFlat(OutWorld);
+            // 20 steps along +Y: 0.18 m rise, 0.35 m tread. The first riser is at y = 1 m.
+            constexpr std::uint32_t stepCount{20U};
+            constexpr double startY{1.0};
+            constexpr double tread{0.35};
+            constexpr double rise{0.18};
+            constexpr double halfWidth{1.6};
+            for (std::uint32_t step{0U}; step < stepCount; ++step)
+            {
+                const double y0{startY + (static_cast<double>(step) * tread)};
+                const double y1{y0 + tread};
+                const double top{rise * static_cast<double>(step + 1U)};
+                (void)HostGeometry::AddBox(
+                    OutWorld.World,
+                    HostGeometry::KernelRaw3{RawFromMeters(-halfWidth), RawFromMeters(y0), 0},
+                    HostGeometry::KernelRaw3{RawFromMeters(halfWidth), RawFromMeters(y1), RawFromMeters(top)},
+                    10U + step,
+                    0U,
+                    static_cast<std::uint16_t>(Kernel::Contacts::SurfaceFlag::SupportCapable));
+            }
         }
 
         void BuildCourse(TerrainWorld& OutWorld) noexcept
@@ -86,20 +145,39 @@ namespace Cbl::Demo::Showcase
 
     const char* TerrainName(TerrainPreset InPreset) noexcept
     {
-        return (InPreset == TerrainPreset::Course) ? "course" : "flat";
+        switch (InPreset)
+        {
+            case TerrainPreset::Course:
+                return "course";
+            case TerrainPreset::EndlessSlope:
+                return "endless-slope";
+            case TerrainPreset::Stairs:
+                return "stairs";
+            case TerrainPreset::Flat:
+            default:
+                return "flat";
+        }
     }
 
     void BuildTerrainWorld(TerrainPreset InPreset, TerrainWorld& OutWorld) noexcept
     {
         OutWorld = TerrainWorld{};
         OutWorld.MaterialFriction.fill(0.9F);
-        if (InPreset == TerrainPreset::Course)
+        switch (InPreset)
         {
-            BuildCourse(OutWorld);
-        }
-        else
-        {
-            BuildFlat(OutWorld);
+            case TerrainPreset::Course:
+                BuildCourse(OutWorld);
+                break;
+            case TerrainPreset::EndlessSlope:
+                BuildEndlessSlope(OutWorld);
+                break;
+            case TerrainPreset::Stairs:
+                BuildStairs(OutWorld);
+                break;
+            case TerrainPreset::Flat:
+            default:
+                BuildFlat(OutWorld);
+                break;
         }
         for (std::uint32_t material{0U}; material < OutWorld.MaterialFriction.size(); ++material)
         {

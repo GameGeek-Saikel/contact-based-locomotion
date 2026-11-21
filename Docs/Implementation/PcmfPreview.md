@@ -1,15 +1,19 @@
 # PCMF showcase layers
 
-The PCMF loop drives the fused Demo body and the pure-animation showcase. The
-pure-physics showcase is a separate UAL-clip layer driven by the same kernel and
-debug UI; it is documented in [Demo](Demo.md).
+The PCMF loop drives all three showcase layers. Each selects a different body
+owner and animation source over the same UAL-sampled field; see [Demo](Demo.md).
 
 | Mode | Body | Animation | Kernel |
 |---|---|---|---|
 | `fused` | kernel contact/force loop | blended PCMF field + UAL avatar | yes |
-| `animation` | host reference integrator | PCMF primitive/field + UAL avatar | no |
+| `physics` | kernel contact/force loop | one forced UAL animation + UAL avatar | yes |
+| `animation` | host reference integrator | blended field/preset or one forced animation + UAL avatar | no |
 
-`--mode pcmf` is an alias for `--mode animation`.
+`--mode pcmf` is an alias for `--mode animation`. The UAL field is sampled from
+UAL1 plus the UAL2 animation supplement; the adapter that samples it also owns the
+skin retarget (`Demo/App/PcmfLab/UalPreview.*`), so the skin and the PCMF FK share
+one pose. `--trace-align` reports the worst joint distance and `--align-limit`
+turns it into a test gate.
 
 ## Minimal PCML loop
 
@@ -35,11 +39,16 @@ coupling never write either body.
 ## Primitive selection
 
 `PcmfConfig::ForcedPrimitiveId` forces one field primitive at the current phase;
-`-1` keeps normal blended evaluation. The HUD combo and `--primitive N` use it.
-The auto-drive path reads the primitive's `GaitDirection`/`ContactRegime` from the
-public field description, so selecting Idle, Walk_Fwd, Walk_Bwd, or a strafe
-primitive moves in that primitive's direction. This is how the pure-physics layer
-shows each reference animation separately.
+`-1` keeps normal blended evaluation. The HUD combo, the showcase panel, and
+`--primitive N` use it. The auto-drive path reads the primitive's
+`GaitDirection`/`ContactRegime`/`SpeedAnchor` from the public field description,
+so selecting Idle, Walk_Fwd, Walk_Bwd, or a strafe primitive moves in that
+primitive's authored direction and speed. This is how the pure-physics layer shows
+each animation separately with live kernel force, displacement, and slip.
+
+When no primitive is forced in the pure-animation layer, `AutoDrivePreset` runs
+one of three blending scenarios: a Walk->Jog speed ramp, a forward/left/back/right
+direction sweep, or turn in place.
 
 ## HUD and controls
 
@@ -52,8 +61,9 @@ anchors, contact normals, and force arrows.
 | Input | Action |
 |---|---|
 | `W/A/S/D`, `Shift` | Fused body only |
-| `T` or `terrain` combo | Flat/course |
-| `primitive` combo | Force one primitive / blend |
+| `T` or `terrain` combo | flat / course / endless slope / stairs |
+| `animation` combo | Force one animation / blend |
+| `movement preset` combo (animation) | Walk->Jog blend, direction sweep, turn in place, forced animation |
 | `F1` | HUD |
 | `R` | Reset |
 | `Ctrl+Q` | Quit |
@@ -62,9 +72,10 @@ anchors, contact normals, and force arrows.
 
 ```cmd
 CBLDemo --mode fused
-CBLDemo --mode physics --headless --frames 90
-CBLDemo --mode animation --headless --frames 90 --terrain course --trace
+CBLDemo --mode physics --headless --frames 90 --terrain stairs
+CBLDemo --mode animation --headless --frames 90 --terrain course --preset 2 --trace
 CBLDemo --mode fused --hidden --frames 120 --auto-drive --screenshot shot.png
+CBLDemo --mode animation --headless --frames 120 --align-limit 0.05
 CBLDemo --mode animation --help
 ```
 

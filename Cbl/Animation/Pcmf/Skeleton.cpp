@@ -194,7 +194,8 @@ namespace Cbl::Pcmf
             pose.Joints[index].Translation = InSkeleton.Joints[index].Bind.Translation;
             pose.Joints[index].Rotation = InSkeleton.Joints[index].Bind.Rotation;
         }
-        pose.RootPosition = Vector3{0.0F, 0.0F, 0.95F};
+        // The bind pose carries no host body height: the caller owns RootPosition.
+        pose.RootPosition = Vector3{};
         pose.RootYaw = 0.0F;
         return pose;
     }

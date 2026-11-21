@@ -190,6 +190,64 @@ namespace Cbl::Demo::Scene
         BuildCourseGeometry(SolidGeometry, LineGeometry, Collision);
     }
 
+    void TestScene::BuildEndlessSlope()
+    {
+        SolidGeometry.Reset();
+        LineGeometry.Reset();
+        Collision = SceneCollision{};
+
+        constexpr float HalfWidth{4.0F};
+        constexpr float FlatLength{20.0F};
+        constexpr float SlopeLength{24.0F};
+        constexpr float SlopeStart{2.0F};
+        constexpr float Rise{0.05F};  // 2.9 degrees: 1 m tread, 5 cm rise
+        constexpr float TopHeight{Rise * SlopeLength};
+
+        Render::AddGroundPatch(
+            SolidGeometry, {0.0F, 0.0F, FlatLength * 0.5F}, HalfWidth, FlatLength * 0.5F, {0.34F, 0.37F, 0.40F});
+        Render::AddGridLines(LineGeometry, 40.0F, 1.0F, GroundLineHeight, {0.22F, 0.25F, 0.30F});
+        Collision.AddGroundRegion(-40.0F, 40.0F, 0.0F, 40.0F, 0.0F, SurfaceMaterial::Asphalt);
+
+        // Kernel +Y maps to demo -Z: the ramp and its collision triangles share the same
+        // corners, ascending toward -Z.
+        const Math::Vec3 a{-HalfWidth, 0.0F, -SlopeStart};
+        const Math::Vec3 b{HalfWidth, 0.0F, -SlopeStart};
+        const Math::Vec3 c{HalfWidth, TopHeight, -(SlopeStart + SlopeLength)};
+        const Math::Vec3 d{-HalfWidth, TopHeight, -(SlopeStart + SlopeLength)};
+        constexpr Math::Vec3 slopeNormal{0.0F, 0.99875F, 0.0500F};
+        Render::AddQuad(SolidGeometry, a, d, c, b, slopeNormal, {0.62F, 0.60F, 0.56F});
+        Collision.AddTriangle(a, d, c, SurfaceMaterial::Structure);
+        Collision.AddTriangle(a, c, b, SurfaceMaterial::Structure);
+    }
+
+    void TestScene::BuildStairRun()
+    {
+        SolidGeometry.Reset();
+        LineGeometry.Reset();
+        Collision = SceneCollision{};
+
+        constexpr int32_t StepCount{20};
+        constexpr float StartZ{1.0F};
+        constexpr float Tread{0.35F};
+        constexpr float Rise{0.18F};
+        constexpr float HalfWidth{1.6F};
+
+        Render::AddGroundPatch(SolidGeometry, {0.0F, 0.0F, 5.0F}, 8.0F, 10.0F, {0.34F, 0.37F, 0.40F});
+        Render::AddGridLines(LineGeometry, 20.0F, 1.0F, GroundLineHeight, {0.22F, 0.25F, 0.30F});
+        Collision.AddGroundRegion(-8.0F, 8.0F, 0.0F, 20.0F, 0.0F, SurfaceMaterial::Asphalt);
+        for (int32_t step{0}; step < StepCount; ++step)
+        {
+            const float z0{-(StartZ + (static_cast<float>(step) * Tread))};
+            const float top{static_cast<float>(step + 1) * Rise};
+            Render::AddBox(SolidGeometry,
+                           {0.0F, top * 0.5F, z0 - (Tread * 0.5F)},
+                           {HalfWidth, top * 0.5F, Tread * 0.5F},
+                           ColorStructure);
+            Collision.AddBox(
+                Math::Vec3{-HalfWidth, 0.0F, z0 - Tread}, Math::Vec3{HalfWidth, top, z0}, SurfaceMaterial::Structure);
+        }
+    }
+
     const Render::MeshData& TestScene::GetSolidGeometry() const noexcept
     {
         return SolidGeometry;

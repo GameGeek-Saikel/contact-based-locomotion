@@ -32,7 +32,7 @@ namespace Cbl::Pcmf
     inline constexpr std::uint32_t MaxFieldPhaseKeys{8U};
 
     /** Control dimensions of the field metric. */
-    inline constexpr std::uint32_t MaxControlDimensions{8U};
+    inline constexpr std::uint32_t MaxControlDimensions{9U};
 
     /** Maximum primitives blended at one evaluation. */
     inline constexpr std::uint32_t MaxFieldBlendWeights{8U};
@@ -55,6 +55,9 @@ namespace Cbl::Pcmf
         LoadAsymmetry = 6U,
 
         PhaseRate = 7U,
+
+        /** Signed body speed along the facing axis; negative walks backward. */
+        ForwardVelocity = 8U,
     };
 
     /** Normalized query point in control space. */
@@ -95,6 +98,9 @@ namespace Cbl::Pcmf
         float SpeedAnchor{0.0F};
 
         float Stride{1.4F};
+
+        /** ASCII primitive name for diagnostics and the showcase UI; may be empty. */
+        char Name[40]{};
     };
 
     /**

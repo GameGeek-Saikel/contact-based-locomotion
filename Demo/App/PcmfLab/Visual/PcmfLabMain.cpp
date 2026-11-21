@@ -56,34 +56,87 @@ namespace
 
     const char* gShowcaseLayer{"Demo body"};
 
+    Cbl::Demo::ShowcaseLayer gActiveLayer{Cbl::Demo::ShowcaseLayer::Fused};
+
     std::uint8_t gTerrainPreview{0U};
 
     std::uint8_t gTerrainRequest{0xFFU};
     constexpr int32_t DefaultHeadlessFrames{240};
     constexpr float GridHalfExtent{20.0F};
 
+    /**
+     * @brief Kernel Z-up to demo Y-up.
+     *
+     * This is the inverse of the kernel's `M = R_x(90)` view change, so kernel +Y
+     * (body forward) becomes demo **-Z**. The UAL avatar renders with `yaw + pi`, which
+     * faces the same -Z; both sides of the debug overlay therefore agree in all three
+     * axes. Using `(X, Z, Y)` instead mirrors the forward axis and leaves the avatar
+     * walking opposite to the debug skeleton.
+     */
     [[nodiscard]] Math::Vec3 ToDemo(const Pcmf::Vector3& InKernel) noexcept
     {
-        return Math::Vec3{InKernel.X, InKernel.Z, InKernel.Y};
+        return Math::Vec3{InKernel.X, InKernel.Z, -InKernel.Y};
     }
 
     [[nodiscard]] Math::Vec3 ToDemo(const Coupling::MotionVector& InRaw) noexcept
     {
         return Math::Vec3{static_cast<float>(InRaw.X) / 4096.0F,
                           static_cast<float>(InRaw.Z) / 4096.0F,
-                          static_cast<float>(InRaw.Y) / 4096.0F};
+                          -static_cast<float>(InRaw.Y) / 4096.0F};
     }
 
     [[nodiscard]] Math::Vec3 ToDemoDirection(const Coupling::MotionDirection& InRaw) noexcept
     {
         return Math::Vec3{static_cast<float>(InRaw.X) / 32767.0F,
                           static_cast<float>(InRaw.Z) / 32767.0F,
-                          static_cast<float>(InRaw.Y) / 32767.0F};
+                          -static_cast<float>(InRaw.Y) / 32767.0F};
     }
 
     [[nodiscard]] const char* DefaultUalModelPath() noexcept
     {
         return CBL_DEMO_ASSET_DIR "/UniversalAnimationLibrary/UAL1.glb";
+    }
+
+    /** UAL2 supplies the Walk_Fwd/Bwd/L/R family that UAL1 does not author. */
+    [[nodiscard]] const char* DefaultUalSupplementPath() noexcept
+    {
+        return CBL_DEMO_ASSET_DIR "/UniversalAnimationLibrary2/UAL2.glb";
+    }
+
+    [[nodiscard]] const char* TerrainNameFromIndex(std::uint8_t InTerrain) noexcept
+    {
+        switch (InTerrain)
+        {
+            case 1U:
+                return "course";
+            case 2U:
+                return "endless-slope";
+            case 3U:
+                return "stairs";
+            case 0U:
+            default:
+                return "flat";
+        }
+    }
+
+    void BuildRenderScene(std::uint8_t InTerrain, Scene::TestScene& OutScene) noexcept
+    {
+        switch (InTerrain)
+        {
+            case 1U:
+                OutScene.BuildCourse();
+                break;
+            case 2U:
+                OutScene.BuildEndlessSlope();
+                break;
+            case 3U:
+                OutScene.BuildStairRun();
+                break;
+            case 0U:
+            default:
+                OutScene.BuildFlat();
+                break;
+        }
     }
 
     [[nodiscard]] const char* TickKindName(Coupling::PlanTickKind InKind) noexcept
@@ -411,7 +464,11 @@ namespace
         bool Help{false};
         bool AutoDrive{false};
         bool KernelBody{false};
-        bool UalField{false};
+        bool UalField{true};
+        bool TraceAlign{false};
+        float AlignLimit{0.0F};
+        float CameraYaw{1.65F};
+        std::uint8_t AutoDrivePreset{1U};
         int32_t ForcedPrimitive{-1};
         bool PrimitiveSpecified{false};
         std::uint8_t Terrain{0U};
@@ -425,7 +482,8 @@ namespace
     {
         std::printf("usage: CBLDemo --mode fused|physics|animation [--headless] [--frames N]\n"
                     "                       [--fixed-dt SECONDS] [--trace]\n"
-                    "                       [--auto-drive] [--kernel] [--primitive N] [--terrain flat|course]\n"
+                    "                       [--auto-drive] [--kernel] [--primitive N]\n"
+                    "                       [--terrain flat|course|endless-slope|stairs] [--trace-align]\n"
                     "                       [--screenshot PATH] [--hidden] [--help]\n"
                     "  --headless        run without a window and print a summary\n"
                     "  --frames N        stop after N frames/ticks (headless default: %d)\n"
@@ -434,8 +492,12 @@ namespace
                     "  --auto-drive      deterministic drive (physics/animation layers force it)\n"
                     "  --kernel          use the kernel host backend for body/contact displacement\n"
                     "  --ual             use the UAL-sampled PCMF field (headless/visual)\n"
-                    "  --primitive N      force one reference PCMF primitive (-1 blends; default -1)\n"
-                    "  --terrain flat|course  kernel/world terrain preset (default flat)\n"
+                    "  --primitive N      force one PCMF animation primitive (-1 blends; default -1)\n"
+                    "  --terrain NAME     flat | course | endless-slope | stairs (default flat)\n"
+                    "  --trace-align     print the UAL/PCMF joint alignment error (UAL layers)\n"
+                    "  --align-limit M   fail the run when the worst alignment error exceeds M metres\n"
+                    "  --preset N        blended-field movement preset (0-3) for the animation layer\n"
+                    "  --camera-yaw RAD  initial orbit yaw (default: 1.65, behind the character)\n"
                     "  --screenshot P    write a PNG before exit; requires a visual run\n"
                     "  --hidden          create a hidden window for capture\n"
                     "  --help            print this help\n"
@@ -479,6 +541,52 @@ namespace
                 OutOptions.UalField = true;
                 continue;
             }
+            if (std::strcmp(argument, "--no-ual") == 0)
+            {
+                OutOptions.UalField = false;
+                continue;
+            }
+            if (std::strcmp(argument, "--trace-align") == 0)
+            {
+                OutOptions.TraceAlign = true;
+                continue;
+            }
+            if ((std::strcmp(argument, "--align-limit") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const double parsed{std::strtod(argv[++index], &end)};
+                if ((end == argv[index]) || (*end != '\0') || (!std::isfinite(parsed)) || (parsed < 0.0))
+                {
+                    std::fprintf(stderr, "--align-limit must be a non-negative number of metres\n");
+                    return false;
+                }
+                OutOptions.AlignLimit = static_cast<float>(parsed);
+                continue;
+            }
+            if ((std::strcmp(argument, "--camera-yaw") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const double parsed{std::strtod(argv[++index], &end)};
+                if ((end == argv[index]) || (*end != '\0') || (!std::isfinite(parsed)))
+                {
+                    std::fprintf(stderr, "--camera-yaw must be a finite number of radians\n");
+                    return false;
+                }
+                OutOptions.CameraYaw = static_cast<float>(parsed);
+                continue;
+            }
+            if ((std::strcmp(argument, "--preset") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const long parsed{std::strtol(argv[++index], &end, 10)};
+                if ((end == argv[index]) || (*end != '\0') || (parsed < 0L) || (parsed > 3L))
+                {
+                    std::fprintf(stderr, "--preset must be in [0, 3]\n");
+                    return false;
+                }
+                OutOptions.AutoDrivePreset = static_cast<std::uint8_t>(parsed);
+                continue;
+            }
             if ((std::strcmp(argument, "--primitive") == 0) && ((index + 1) < argc))
             {
                 char* end{nullptr};
@@ -503,10 +611,21 @@ namespace
                 else if (std::strcmp(value, "course") == 0)
                 {
                     OutOptions.Terrain = 1U;
+                    OutOptions.TerrainSpecified = true;
+                }
+                else if (std::strcmp(value, "endless-slope") == 0)
+                {
+                    OutOptions.Terrain = 2U;
+                    OutOptions.TerrainSpecified = true;
+                }
+                else if (std::strcmp(value, "stairs") == 0)
+                {
+                    OutOptions.Terrain = 3U;
+                    OutOptions.TerrainSpecified = true;
                 }
                 else
                 {
-                    std::fprintf(stderr, "--terrain must be flat or course\n");
+                    std::fprintf(stderr, "--terrain must be flat, course, endless-slope, or stairs\n");
                     return false;
                 }
                 continue;
@@ -562,7 +681,9 @@ namespace
         return true;
     }
 
-    [[nodiscard]] Pcml::PcmlConfig MakeConfig(const VisualOptions& InOptions) noexcept
+    [[nodiscard]] Pcml::PcmlConfig MakeConfig(const VisualOptions& InOptions,
+                                              float InPelvisHeight,
+                                              float InFootHeight) noexcept
     {
         Pcml::PcmlConfig config{};
         config.FixedDeltaSeconds = InOptions.FixedDeltaSeconds;
@@ -570,6 +691,14 @@ namespace
         config.AutoDrive = InOptions.AutoDrive ? 1U : 0U;
         config.ForcedPrimitiveId = InOptions.ForcedPrimitive;
         config.Terrain = InOptions.Terrain;
+        if (InPelvisHeight > 0.3F)
+        {
+            config.BodyHeight = InPelvisHeight;
+        }
+        if (InFootHeight > 0.0F)
+        {
+            config.FootHeight = InFootHeight;
+        }
         return config;
     }
 
@@ -581,40 +710,6 @@ namespace
         input.Turn = (InKeys[SDL_SCANCODE_LEFT] ? 1.0F : 0.0F) - (InKeys[SDL_SCANCODE_RIGHT] ? 1.0F : 0.0F);
         input.Run = (InKeys[SDL_SCANCODE_LSHIFT] || InKeys[SDL_SCANCODE_RSHIFT]) ? static_cast<std::uint8_t>(1U) : 0U;
         return input;
-    }
-
-    /** Deterministic visual drive: walk, run, then a gentle turn near the end. */
-    [[nodiscard]] Pcml::PcmlInput AutoDriveInput(std::uint64_t InTick) noexcept
-    {
-        Pcml::PcmlInput input{};
-        if (InTick < 90U)
-        {
-            input.MoveForward = 1.0F;
-        }
-        else if (InTick < 180U)
-        {
-            input.MoveForward = 1.0F;
-            input.Run = 1U;
-        }
-        else if (InTick < 240U)
-        {
-            input.MoveForward = 1.0F;
-            input.Turn = 0.35F;
-        }
-        else
-        {
-            input.MoveForward = 0.6F;
-            input.MoveRight = 0.2F;
-            input.Turn = -0.2F;
-        }
-        return input;
-    }
-
-    [[nodiscard]] bool HasManualInput(const bool* InKeys) noexcept
-    {
-        return InKeys[SDL_SCANCODE_W] || InKeys[SDL_SCANCODE_A] || InKeys[SDL_SCANCODE_S] || InKeys[SDL_SCANCODE_D] ||
-               InKeys[SDL_SCANCODE_LEFT] || InKeys[SDL_SCANCODE_RIGHT] || InKeys[SDL_SCANCODE_LSHIFT] ||
-               InKeys[SDL_SCANCODE_RSHIFT];
     }
 
     [[nodiscard]] Pcml::PcmlInput HeadlessInput(std::uint32_t InFrame, std::uint32_t InFrames) noexcept
@@ -665,24 +760,43 @@ namespace
         }
     }
 
+    /** @return The worst UAL/PCMF joint distance after mapping the decoded pose to the skin. */
+    [[nodiscard]] float MeasureSkinAlignment(PcmfLab::UalPreview& InOutPreview,
+                                             const Pcml::PcmlLoop& InLoop,
+                                             std::uint32_t& OutWorstJoint) noexcept
+    {
+        Pcmf::Pose visiblePose{};
+        Pcmf::DecodePose(InLoop.GetPose(), visiblePose);
+        InOutPreview.Update(visiblePose);
+        const Pcmf::Vector3 root{
+            InLoop.GetWorldPose()
+                .Joints[std::min(InLoop.GetSkeleton().RootJoint, InLoop.GetSkeleton().JointCount - 1U)]
+                .Translation};
+        return InOutPreview.MeasureAlignment(InLoop.GetWorldPose(), root, InLoop.GetBodyYaw(), OutWorstJoint);
+    }
+
     [[nodiscard]] int RunHeadless(const VisualOptions& InOptions) noexcept
     {
         Scene::TestScene scene{};
-        if (InOptions.Terrain == 0U)
+        BuildRenderScene(InOptions.Terrain, scene);
+        PcmfLab::UalPreview ualPreview{};
+        Pcml::PcmlLoop loop{};
+        bool initialized{false};
+        if (InOptions.UalField)
         {
-            scene.BuildFlat();
+            initialized = ualPreview.InitializeField(DefaultUalModelPath(), DefaultUalSupplementPath());
+            if (initialized)
+            {
+                initialized =
+                    loop.Initialize(MakeConfig(InOptions, ualPreview.GetPelvisHeight(), ualPreview.GetFootHeight()),
+                                    ualPreview.GetSkeleton(),
+                                    ualPreview.TakeField());
+            }
         }
         else
         {
-            scene.BuildCourse();
+            initialized = loop.Initialize(MakeConfig(InOptions, 0.0F, 0.0F));
         }
-        PcmfLab::UalPreview ualPreview{};
-        Pcml::PcmlLoop loop{};
-        const bool initialized{
-            InOptions.UalField
-                ? (ualPreview.InitializeField(DefaultUalModelPath()) &&
-                   loop.Initialize(MakeConfig(InOptions), ualPreview.GetSkeleton(), ualPreview.TakeField()))
-                : loop.Initialize(MakeConfig(InOptions))};
         if (!initialized)
         {
             std::fprintf(stderr, "pcml: initialization failed: %s\n", loop.GetLastError());
@@ -691,10 +805,18 @@ namespace
         if (InOptions.UalField)
         {
             const Pcmf::Skeleton& skeleton{ualPreview.GetSkeleton()};
-            std::printf(
-                "ual-field: joints=%u root=%u limbs=%u\n", skeleton.JointCount, skeleton.RootJoint, skeleton.LimbCount);
+            std::printf("ual-field: joints=%u root=%u limbs=%u pelvis=%.3f foot=%.3f primitives=%u\n",
+                        skeleton.JointCount,
+                        skeleton.RootJoint,
+                        skeleton.LimbCount,
+                        static_cast<double>(ualPreview.GetPelvisHeight()),
+                        static_cast<double>(ualPreview.GetFootHeight()),
+                        loop.GetBackend().GetPrimitiveCount());
         }
 
+        loop.SetAutoDrivePreset(InOptions.AutoDrivePreset);
+        float worstAlignment{0.0F};
+        std::uint32_t worstJoint{0U};
         const std::uint32_t frames{(InOptions.FrameLimit > 0) ? static_cast<std::uint32_t>(InOptions.FrameLimit)
                                                               : static_cast<std::uint32_t>(DefaultHeadlessFrames)};
         for (std::uint32_t frame{0U}; frame < frames; ++frame)
@@ -709,6 +831,64 @@ namespace
             if (InOptions.Trace)
             {
                 PrintTraceLine(loop);
+            }
+            if (InOptions.UalField &&
+                ((InOptions.TraceAlign && ((frame + 1U) == frames)) || (((frame + 1U) % 30U) == 0U)))
+            {
+                std::uint32_t joint{0U};
+                const float error{MeasureSkinAlignment(ualPreview, loop, joint)};
+                if (error > worstAlignment)
+                {
+                    worstAlignment = error;
+                    worstJoint = joint;
+                }
+                if (InOptions.TraceAlign)
+                {
+                    std::printf(
+                        "ual-align: frame=%u worst=%.4f m joint=%u\n", frame, static_cast<double>(error), joint);
+                    if ((frame + 1U) == frames)
+                    {
+                        const Pcmf::Vector3 root{
+                            loop.GetWorldPose()
+                                .Joints[std::min(loop.GetSkeleton().RootJoint, loop.GetSkeleton().JointCount - 1U)]
+                                .Translation};
+                        for (std::uint32_t debugJoint{0U}; debugJoint < loop.GetSkeleton().JointCount; ++debugJoint)
+                        {
+                            const Pcmf::Vector3& expected{loop.GetWorldPose().Joints[debugJoint].Translation};
+                            Math::Vec3 actual{};
+                            if (!ualPreview.GetJointDemoPosition(debugJoint, root, loop.GetBodyYaw(), actual))
+                            {
+                                continue;
+                            }
+                            const Math::Vec3 target{ToDemo(expected)};
+                            const float distance{glm::length(actual - target)};
+                            if ((debugJoint < 4U) || (distance > 0.10F))
+                            {
+                                std::printf("  joint=%u ual=(%.3f,%.3f,%.3f) pcmf=(%.3f,%.3f,%.3f) d=%.3f\n",
+                                            debugJoint,
+                                            static_cast<double>(actual.x),
+                                            static_cast<double>(actual.y),
+                                            static_cast<double>(actual.z),
+                                            static_cast<double>(target.x),
+                                            static_cast<double>(target.y),
+                                            static_cast<double>(target.z),
+                                            static_cast<double>(distance));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (InOptions.UalField && (worstAlignment > 0.0F))
+        {
+            std::printf("ual-align-final: worst=%.4f m joint=%u\n", static_cast<double>(worstAlignment), worstJoint);
+            if ((InOptions.AlignLimit > 0.0F) && (worstAlignment > InOptions.AlignLimit))
+            {
+                std::fprintf(stderr,
+                             "pcml: UAL/PCMF alignment %.4f m exceeds the %.4f m limit\n",
+                             static_cast<double>(worstAlignment),
+                             static_cast<double>(InOptions.AlignLimit));
+                return 1;
             }
         }
 
@@ -735,6 +915,139 @@ namespace
                     contacts,
                     report.MotionQualityFlags);
         return 0;
+    }
+
+    /** @return The primitive label with its authored name when present. */
+    const char* PrimitiveLabel(const Pcmf::FieldPrimitiveInfo& InInfo, char* InBuffer, std::size_t InSize) noexcept
+    {
+        if (InInfo.Name[0] != '\0')
+        {
+            std::snprintf(InBuffer, InSize, "%s", InInfo.Name);
+        }
+        else
+        {
+            std::snprintf(InBuffer, InSize, "primitive %u", InInfo.PrimitiveId);
+        }
+        return InBuffer;
+    }
+
+    /**
+     * @brief The dedicated layer panel: animation/terrain selection and live layer data.
+     *
+     * Pure physics shows the kernel force, displacement, and slip for the selected
+     * animation. Pure animation shows the blended field weights and movement presets.
+     */
+    void DrawShowcasePanel(Pcml::PcmlLoop& InLoop, std::uint8_t& InOutTerrain) noexcept
+    {
+        if (gActiveLayer == Cbl::Demo::ShowcaseLayer::Fused)
+        {
+            return;
+        }
+        ImGui::SetNextWindowPos(ImVec2(550.0F, 12.0F), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(360.0F, 0.0F), ImGuiCond_FirstUseEver);
+        const bool physics{gActiveLayer == Cbl::Demo::ShowcaseLayer::Physics};
+        ImGui::Begin(physics ? "Pure physics showcase" : "Pure animation showcase");
+
+        int terrain{static_cast<int>(InOutTerrain)};
+        if (ImGui::Combo("terrain", &terrain, "flat\0course\0endless slope\0stairs\0"))
+        {
+            gTerrainRequest = static_cast<std::uint8_t>(terrain);
+        }
+
+        const std::uint32_t primitiveCount{InLoop.GetBackend().GetPrimitiveCount()};
+        const std::int32_t forced{InLoop.GetForcedPrimitive()};
+        char current[64]{};
+        if ((forced >= 0) && (static_cast<std::uint32_t>(forced) < primitiveCount))
+        {
+            const Pcmf::FieldPrimitiveInfo info{
+                InLoop.GetBackend().GetPrimitiveInfo(static_cast<std::uint32_t>(forced))};
+            std::snprintf(current, sizeof(current), "%s", PrimitiveLabel(info, current, sizeof(current)));
+        }
+        else
+        {
+            std::snprintf(current, sizeof(current), "blended field");
+        }
+        if (ImGui::BeginCombo("animation", current))
+        {
+            if (ImGui::Selectable("blended field", forced < 0))
+            {
+                InLoop.SetForcedPrimitive(-1);
+            }
+            for (std::uint32_t primitive{0U}; primitive < primitiveCount; ++primitive)
+            {
+                const Pcmf::FieldPrimitiveInfo info{InLoop.GetBackend().GetPrimitiveInfo(primitive)};
+                char label[64]{};
+                PrimitiveLabel(info, label, sizeof(label));
+                char entry[96]{};
+                std::snprintf(entry, sizeof(entry), "%02u  %s", primitive, label);
+                if (ImGui::Selectable(entry, forced == static_cast<std::int32_t>(primitive)))
+                {
+                    InLoop.SetForcedPrimitive(static_cast<std::int32_t>(primitive));
+                }
+            }
+            ImGui::EndCombo();
+        }
+
+        if (!physics)
+        {
+            int preset{static_cast<int>(InLoop.GetAutoDrivePreset())};
+            if (ImGui::Combo(
+                    "movement preset",
+                    &preset,
+                    "forced animation / forward run\0walk -> jog speed blend\0direction sweep\0turn in place\0"))
+            {
+                InLoop.SetAutoDrivePreset(static_cast<std::uint8_t>(preset));
+            }
+            ImGui::TextDisabled("presets drive the blended PCMF field; select an animation to force one");
+        }
+
+        ImGui::Separator();
+        if (InLoop.HasKernel())
+        {
+            ImGui::Text("force %.0f N   foot load L %.0f N / R %.0f N",
+                        static_cast<double>(InLoop.GetKernelTotalForce()),
+                        static_cast<double>(InLoop.GetKernelNormalForce(0)),
+                        static_cast<double>(InLoop.GetKernelNormalForce(1)));
+            ImGui::Text("displacement %.2f m   speed %.2f m/s",
+                        static_cast<double>(InLoop.GetKernelDisplacement()),
+                        static_cast<double>(InLoop.GetSpeed()));
+            ImGui::Text("foot slip L %.3f m   R %.3f m",
+                        static_cast<double>(InLoop.GetFootSlip(0)),
+                        static_cast<double>(InLoop.GetFootSlip(1)));
+            float drive{0.0F};
+            for (std::uint32_t foot{0U}; foot < 2U; ++foot)
+            {
+                drive += InLoop.GetKernelNormalForce(foot);
+            }
+            ImGui::Text("contact points %u   load sum %.0f N   phase %.3f",
+                        InLoop.GetQuery().ContactPointCount,
+                        static_cast<double>(drive),
+                        static_cast<double>(InLoop.GetObservability().BodyPhase) / 32767.0);
+        }
+        else
+        {
+            ImGui::Text("reference body   speed %.2f m/s   phase %.3f",
+                        static_cast<double>(InLoop.GetSpeed()),
+                        static_cast<double>(InLoop.GetObservability().BodyPhase) / 32767.0);
+        }
+        ImGui::Text("primitive %d / %u   terrain %s", forced, primitiveCount, TerrainNameFromIndex(InOutTerrain));
+
+        const Pcmf::PcmfObservability& observation{InLoop.GetObservability()};
+        const std::uint32_t weightCount{std::min(observation.WeightCount, Pcmf::MaxDisplayedWeights)};
+        if ((!physics) && (weightCount > 0U))
+        {
+            ImGui::Separator();
+            ImGui::TextUnformatted("active animation blend");
+            for (std::uint32_t index{0U}; index < weightCount; ++index)
+            {
+                const Pcmf::FieldWeightView& weight{observation.Weights[index]};
+                const Pcmf::FieldPrimitiveInfo info{InLoop.GetBackend().GetPrimitiveInfo(weight.PrimitiveId)};
+                char label[64]{};
+                PrimitiveLabel(info, label, sizeof(label));
+                ImGui::Text("  %-12s %.3f", label, static_cast<double>(weight.Weight) / 32767.0);
+            }
+        }
+        ImGui::End();
     }
 
     void DrawHud(Pcml::PcmlLoop& InLoop, bool& InOutShowHud, std::uint32_t InRenderedFrames) noexcept
@@ -783,12 +1096,7 @@ namespace
             {
                 const Pcmf::FieldPrimitiveInfo info{
                     InLoop.GetBackend().GetPrimitiveInfo(static_cast<std::uint32_t>(forced))};
-                std::snprintf(current,
-                              sizeof(current),
-                              "primitive %d (regime %u dir %u)",
-                              forced,
-                              info.RegimeId,
-                              info.DirectionId);
+                std::snprintf(current, sizeof(current), "%s", PrimitiveLabel(info, current, sizeof(current)));
             }
             else
             {
@@ -804,8 +1112,7 @@ namespace
                 {
                     const Pcmf::FieldPrimitiveInfo info{InLoop.GetBackend().GetPrimitiveInfo(primitive)};
                     char label[64]{};
-                    std::snprintf(
-                        label, sizeof(label), "%u  regime %u  dir %u", primitive, info.RegimeId, info.DirectionId);
+                    PrimitiveLabel(info, label, sizeof(label));
                     if (ImGui::Selectable(label, forced == static_cast<std::int32_t>(primitive)))
                     {
                         InLoop.SetForcedPrimitive(static_cast<std::int32_t>(primitive));
@@ -968,7 +1275,7 @@ namespace
         ImGui::TextWrapped("drag orbit  wheel zoom  F1 HUD  R reset  Ctrl+Q quit");
         if (InLoop.GetTick() == 0U)
         {
-            ImGui::TextUnformatted("tip: --auto-drive plays a deterministic walk/run/turn script");
+            ImGui::TextUnformatted("tip: --auto-drive uses the layer's movement preset");
         }
         ImGui::End();
     }
@@ -984,23 +1291,37 @@ namespace Cbl::Demo
             PrintUsage();
             return 2;
         }
+        gActiveLayer = InLayer;
         gShowcaseLayer = "CBL Fused Demo";
-        if (InLayer == ShowcaseLayer::Animation)
+        switch (InLayer)
         {
-            gShowcaseLayer = "CBL Animation Showcase";
-        }
-        if (InLayer == ShowcaseLayer::Fused)
-        {
-            options.KernelBody = true;
-            if (!options.TerrainSpecified)
-            {
-                options.Terrain = 1U;
-            }
-        }
-        else
-        {
-            options.KernelBody = false;
-            options.AutoDrive = true;
+            case ShowcaseLayer::Physics:
+                gShowcaseLayer = "CBL Physics Showcase";
+                options.KernelBody = true;
+                options.AutoDrive = true;
+                if (!options.TerrainSpecified)
+                {
+                    options.Terrain = 3U;
+                }
+                if (!options.PrimitiveSpecified)
+                {
+                    options.ForcedPrimitive = 1;  // Walk_Fwd: the first per-animation entry
+                }
+                break;
+            case ShowcaseLayer::Animation:
+                gShowcaseLayer = "CBL Animation Showcase";
+                options.KernelBody = false;
+                options.AutoDrive = true;
+                break;
+            case ShowcaseLayer::Fused:
+            default:
+                gShowcaseLayer = "CBL Fused Demo";
+                options.KernelBody = true;
+                if (!options.TerrainSpecified)
+                {
+                    options.Terrain = 1U;
+                }
+                break;
         }
         if (options.Help)
         {
@@ -1013,14 +1334,7 @@ namespace Cbl::Demo
         }
 
         Scene::TestScene scene{};
-        if (options.Terrain == 0U)
-        {
-            scene.BuildFlat();
-        }
-        else
-        {
-            scene.BuildCourse();
-        }
+        BuildRenderScene(options.Terrain, scene);
 
         Core::WindowConfig windowConfig{};
         windowConfig.Title = gShowcaseLayer;
@@ -1036,18 +1350,30 @@ namespace Cbl::Demo
         }
 
         PcmfLab::UalPreview ualPreview{};
-        if (!ualPreview.Initialize(DefaultUalModelPath()))
-        {
-            std::fprintf(stderr, "pcml: UAL model load failed: %s\n", DefaultUalModelPath());
-            return 1;
-        }
         Pcml::PcmlLoop loop{};
-        if (!loop.Initialize(MakeConfig(options), ualPreview.GetSkeleton(), ualPreview.TakeField()))
+        bool initialized{false};
+        if (options.UalField)
+        {
+            if (!ualPreview.Initialize(DefaultUalModelPath(), DefaultUalSupplementPath()))
+            {
+                std::fprintf(stderr, "pcml: UAL model load failed: %s\n", DefaultUalModelPath());
+                return 1;
+            }
+            initialized = loop.Initialize(MakeConfig(options, ualPreview.GetPelvisHeight(), ualPreview.GetFootHeight()),
+                                          ualPreview.GetSkeleton(),
+                                          ualPreview.TakeField());
+        }
+        else
+        {
+            initialized = loop.Initialize(MakeConfig(options, 0.0F, 0.0F));
+        }
+        if (!initialized)
         {
             std::fprintf(stderr, "pcml: initialization failed: %s\n", loop.GetLastError());
             return 1;
         }
 
+        loop.SetAutoDrivePreset(options.AutoDrivePreset);
         Render::SceneRenderer sceneRenderer{};
         if (!sceneRenderer.Initialize(scene))
         {
@@ -1085,7 +1411,7 @@ namespace Cbl::Demo
 
         Scene::Camera camera{};
         camera.SetDistance(4.2F);
-        camera.SetOrbitAngles(-1.65F, 0.18F);
+        camera.SetOrbitAngles(options.CameraYaw, 0.18F);
         camera.SetTarget({0.0F, 1.0F, 0.0F});
 
         bool showHud{true};
@@ -1093,7 +1419,6 @@ namespace Cbl::Demo
         bool runtimeFailed{false};
         bool failureReported{false};
         std::int32_t renderedFrames{0};
-        std::uint64_t scriptTick{0U};
         float accumulator{0.0F};
         std::uint64_t previousCounter{SDL_GetPerformanceCounter()};
         const bool deterministicCapture{options.FrameLimit > 0};
@@ -1123,16 +1448,9 @@ namespace Cbl::Demo
                     }
                     else if (event.key.key == SDLK_T)
                     {
-                        options.Terrain = (options.Terrain == 0U) ? 1U : 0U;
+                        options.Terrain = static_cast<std::uint8_t>((options.Terrain + 1U) % 4U);
                         gTerrainPreview = options.Terrain;
-                        if (options.Terrain == 0U)
-                        {
-                            scene.BuildFlat();
-                        }
-                        else
-                        {
-                            scene.BuildCourse();
-                        }
+                        BuildRenderScene(options.Terrain, scene);
                         (void)sceneRenderer.Initialize(scene);
                         loop.SetTerrain(options.Terrain);
                         runtimeFailed = false;
@@ -1165,14 +1483,7 @@ namespace Cbl::Demo
                 options.Terrain = gTerrainRequest;
                 gTerrainRequest = 0xFFU;
                 gTerrainPreview = options.Terrain;
-                if (options.Terrain == 0U)
-                {
-                    scene.BuildFlat();
-                }
-                else
-                {
-                    scene.BuildCourse();
-                }
+                BuildRenderScene(options.Terrain, scene);
                 (void)sceneRenderer.Initialize(scene);
                 loop.SetTerrain(options.Terrain);
                 runtimeFailed = false;
@@ -1180,14 +1491,16 @@ namespace Cbl::Demo
             }
             gTerrainPreview = options.Terrain;
             const bool* keys{SDL_GetKeyboardState(nullptr)};
-            const bool scriptedDrive{options.AutoDrive && (!HasManualInput(keys))};
+            // The showcase layers are auto-driven inside Pcml: the physics layer follows
+            // the selected animation, and the animation layer follows its movement preset.
+            // Manual keys remain the fused body's input and are overridden when auto-drive is on.
+            const Pcml::PcmlInput input{ReadInput(keys)};
             const std::uint32_t maxSteps{deterministicCapture ? 1U : 8U};
             if (deterministicCapture)
             {
                 // One fixed tick per rendered frame keeps --frames and the capture tick exact.
-                loop.SetInput(scriptedDrive ? AutoDriveInput(scriptTick) : ReadInput(keys));
+                loop.SetInput(input);
                 loop.Tick();
-                ++scriptTick;
             }
             else
             {
@@ -1200,9 +1513,8 @@ namespace Cbl::Demo
                 while ((accumulator >= loop.GetConfig().FixedDeltaSeconds) && (steps < maxSteps))
                 {
                     accumulator -= loop.GetConfig().FixedDeltaSeconds;
-                    loop.SetInput(scriptedDrive ? AutoDriveInput(scriptTick) : ReadInput(keys));
+                    loop.SetInput(input);
                     loop.Tick();
-                    ++scriptTick;
                     ++steps;
                 }
             }
@@ -1222,6 +1534,16 @@ namespace Cbl::Demo
             Pcmf::Pose visiblePose{};
             Pcmf::DecodePose(loop.GetPose(), visiblePose);
             ualPreview.Update(visiblePose);
+            if (options.TraceAlign)
+            {
+                std::uint32_t worstJoint{0U};
+                const float error{
+                    ualPreview.MeasureAlignment(loop.GetWorldPose(), visibleRoot, loop.GetBodyYaw(), worstJoint)};
+                std::printf("ual-align: frame=%d worst=%.4f m joint=%u\n",
+                            renderedFrames,
+                            static_cast<double>(error),
+                            worstJoint);
+            }
 
             int width{0};
             int height{0};
@@ -1255,6 +1577,7 @@ namespace Cbl::Demo
             ImGui_ImplSDL3_NewFrame();
             ImGui::NewFrame();
             DrawHud(loop, showHud, static_cast<std::uint32_t>(renderedFrames));
+            DrawShowcasePanel(loop, options.Terrain);
             ImGui::Render();
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
