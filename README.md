@@ -131,13 +131,13 @@ The debug panel opens by default. It starts in English and switches to Chinese w
 ## Testing
 
 ```cmd
-Build\cbl.bat -Task test       rem 68 CTest entries, 656 GoogleTest cases
+Build\cbl.bat -Task test       rem 73 CTest entries, 656 GoogleTest cases
 Build\cbl.bat -Task gate       rem clang-cl strict warnings
 Build\cbl.bat -Task format     rem clang-format 23.1.2 baseline
 Build\cbl.bat -Task lint       rem source-pattern scan
 ```
 
-CTest registers one entry per test target. The 68 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the nine GoogleTest binaries contain 656 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
+CTest registers one entry per test target. The 73 entries cover the kernel, acceptance, animation, physics, demo probes, and benchmarks; the nine GoogleTest binaries contain 656 cases. For the target list, probe matrix, and acceptance evidence, see [Docs/Testing/README.md](Docs/Testing/README.md).
 
 ## Documentation
 

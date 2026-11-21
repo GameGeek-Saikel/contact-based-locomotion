@@ -500,6 +500,11 @@ namespace Cbl::PcmfReference
             entry.KeyCount = keyCount;
             entry.Anchor.Values[static_cast<std::uint32_t>(ControlDimension::Speed)] =
                 spec.Speed / MetersPerSecondScale;
+            entry.Anchor.Values[static_cast<std::uint32_t>(ControlDimension::ForwardVelocity)] =
+                ((spec.Direction == Coupling::GaitDirection::Forward)
+                     ? (spec.Speed / MetersPerSecondScale)
+                     : ((spec.Direction == Coupling::GaitDirection::Back) ? (-spec.Speed / MetersPerSecondScale)
+                                                                          : 0.0F));
             entry.Anchor.Values[static_cast<std::uint32_t>(ControlDimension::YawRate)] = spec.YawRate / YawRateScale;
             entry.Anchor.Values[static_cast<std::uint32_t>(ControlDimension::LateralVelocity)] =
                 spec.Lateral / LateralScale;

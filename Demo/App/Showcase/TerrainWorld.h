@@ -30,6 +30,12 @@ namespace Cbl::Demo::Showcase
 
         /** Stairs and a ramp on an otherwise flat course. */
         Course = 1U,
+
+        /** A long 10 degree ramp along +Y with a flat approach. */
+        EndlessSlope = 2U,
+
+        /** A 20-step 0.18 m / 0.35 m stair run along +Y. */
+        Stairs = 3U,
     };
 
     /** The immutable reference world plus the material table used by the kernel. */

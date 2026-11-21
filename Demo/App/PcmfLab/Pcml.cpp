@@ -394,13 +394,17 @@ namespace Cbl::Demo::PcmfLab
             Host::Backend::DemoHostCharacterConfig& config{InOutState.HostConfig};
             config =
                 Host::Backend::MakeDemoHostCharacterConfig(static_cast<double>(InOutState.Config.MassGrams) / 1000.0);
-            config.ProbeCount = 3U;
+            config.ProbeCount = 4U;
             for (std::uint32_t foot{0U}; foot < 2U; ++foot)
             {
                 Host::Backend::DemoContactProbe& probe{config.Probes[foot]};
                 probe = Host::Backend::DemoContactProbe{};
                 probe.ProbeIndex = foot;
-                probe.Role = Kernel::Contacts::ProbeRole::Both;
+                // Foot probes only contact. The containment envelope must not follow the
+                // animated feet: their vertical motion would make ground follow track the
+                // pose instead of the terrain. A fixed stand probe (below) owns the sole
+                // plane used by the envelope.
+                probe.Role = Kernel::Contacts::ProbeRole::ContactProbe;
                 probe.Kind = Kernel::Contacts::ContactKind::FootToe;
                 probe.RadiusRaw = RawMeters(0.055F);
                 probe.SkinWidthRaw = 0;
@@ -419,17 +423,37 @@ namespace Cbl::Demo::PcmfLab
             torso.Shape = Kernel::Contacts::ShapeKind::Capsule;
             torso.Offset = Host::Geometry::KernelRaw3{0, 0, 0};
 
+            // Fixed sole plane: a small sphere whose bottom sits `BodyHeight` below the
+            // body root. The envelope then snaps the body to the terrain without reading
+            // the animated pose.
+            Host::Backend::DemoContactProbe& stand{config.Probes[3]};
+            stand = Host::Backend::DemoContactProbe{};
+            stand.ProbeIndex = 3U;
+            stand.Role = Kernel::Contacts::ProbeRole::Containment;
+            stand.Kind = Kernel::Contacts::ContactKind::FootToe;
+            stand.RadiusRaw = RawMeters(0.05F);
+            stand.SkinWidthRaw = 0;
+            stand.BoneNode = -1;
+            stand.Shape = Kernel::Contacts::ShapeKind::Sphere;
+            stand.Offset = Host::Geometry::KernelRaw3{0, 0, 0};
+
             config.Pattern.Alpha = 0.0;
             config.Pattern.MuPattern = 0.9;
             config.PatternFriction = 0.9;
             config.Solve.DeltaSeconds = static_cast<double>(InOutState.Config.FixedDeltaSeconds);
             config.Solve.PowerBudgetWatts = 2000.0;
             config.SupportProbeRangeRaw = Host::Backend::DefaultSupportProbeRangeRaw;
-            config.Ground.Enabled = false;
-            config.Ground.ProjectSupportNormal = false;
+            // The showcase must follow slopes and steps; without ground follow the
+            // canonical capsule only gets an unconstrained normal impulse and floats.
+            config.Ground.Enabled = true;
+            config.Ground.ProjectSupportNormal = true;
             config.Ground.WalkableCosRaw = config.Support.MaxSlopeCosRaw;
-            config.Ground.ProbeUpRaw = static_cast<std::int64_t>(config.Support.MaxStepHeight);
-            config.Ground.ProbeDownRaw = Host::Backend::DefaultGroundProbeDownRaw;
+            // The animated showcase has no rigid capsule: the fixed stand probe represents
+            // the sole plane, so the envelope may need to recover a few centimetres of
+            // penetration after a fast boundary frame. Keep the window wider than one
+            // stair height while staying below the 0.45 m obstacle wall.
+            config.Ground.ProbeUpRaw = RawMeters(0.35F);
+            config.Ground.ProbeDownRaw = RawMeters(0.55F);
             config.Thrust = Host::Backend::MakeThrustGrant(2000.0, InOutState.Config.RunSpeed);
         }
 
@@ -514,10 +538,8 @@ namespace Cbl::Demo::PcmfLab
             InOutState.BodyHeight = InOutState.BodyPosition.Z;
             InOutState.Speed = std::sqrt((InOutState.BodyVelocity.X * InOutState.BodyVelocity.X) +
                                          (InOutState.BodyVelocity.Y * InOutState.BodyVelocity.Y));
-            if (InOutState.Speed > 0.05F)
-            {
-                InOutState.BodyYaw = std::atan2(-InOutState.BodyVelocity.X, InOutState.BodyVelocity.Y);
-            }
+            // The body yaw is the intent facing. Deriving it from velocity would turn a
+            // backward walk into a 180 degree spin and immediately reverse the drive.
             const float dx{InOutState.BodyPosition.X - InOutState.KernelOrigin.X};
             const float dy{InOutState.BodyPosition.Y - InOutState.KernelOrigin.Y};
             InOutState.KernelDisplacement = std::sqrt((dx * dx) + (dy * dy));
@@ -529,39 +551,86 @@ namespace Cbl::Demo::PcmfLab
             {
                 return;
             }
+            const auto preset{static_cast<std::uint8_t>(InOutState.Config.AutoDrivePreset)};
+            if ((InOutState.Config.ForcedPrimitiveId < 0) && (preset != 0U))
+            {
+                const float seconds{static_cast<float>(InOutState.Tick) * InOutState.Config.FixedDeltaSeconds};
+                InOutState.Input.MoveForward = 0.0F;
+                InOutState.Input.MoveRight = 0.0F;
+                InOutState.Input.Turn = 0.0F;
+                InOutState.Input.Run = 0U;
+                InOutState.Input.TargetSpeed = -1.0F;
+                if (preset == 1U)
+                {
+                    // Walk -> Jog speed ramp: the blended field moves its weight from the
+                    // Walk family to the Jog family as the target speed rises.
+                    const float cycle{0.5F - (0.5F * std::cos((2.0F * 3.14159265F * seconds) / 8.0F))};
+                    InOutState.Input.MoveForward = 1.0F;
+                    InOutState.Input.TargetSpeed = 0.80F + (2.20F * cycle);
+                    InOutState.Input.Run = (InOutState.Input.TargetSpeed > 1.60F) ? 1U : 0U;
+                }
+                else if (preset == 2U)
+                {
+                    // Direction sweep: forward -> left -> back -> right, blending the
+                    // authored walk direction clips through the field.
+                    const float angle{2.0F * 3.14159265F * seconds / 10.0F};
+                    InOutState.Input.MoveForward = std::cos(angle);
+                    InOutState.Input.MoveRight = std::sin(angle);
+                    InOutState.Input.TargetSpeed = 1.60F;
+                    InOutState.Input.Run = 1U;
+                }
+                else
+                {
+                    // Turn in place: the PCMF keeps the body planted and blends the turn
+                    // family against the idle pose.
+                    InOutState.Input.Turn = 0.65F;
+                    InOutState.Input.TargetSpeed = 0.0F;
+                }
+                return;
+            }
             if (InOutState.Config.ForcedPrimitiveId >= 0)
             {
                 const std::uint32_t primitive{static_cast<std::uint32_t>(InOutState.Config.ForcedPrimitiveId)};
                 const Pcmf::FieldPrimitiveInfo info{InOutState.Backend.GetPrimitiveInfo(primitive)};
+                const auto regime{static_cast<Coupling::ContactRegime>(info.RegimeId)};
                 InOutState.Input.MoveForward = 0.0F;
                 InOutState.Input.MoveRight = 0.0F;
-                switch (static_cast<Coupling::GaitDirection>(info.DirectionId))
+                if (regime == Coupling::ContactRegime::Stop)
                 {
-                    case Coupling::GaitDirection::Forward:
-                        InOutState.Input.MoveForward = 1.0F;
-                        break;
-                    case Coupling::GaitDirection::Back:
-                        InOutState.Input.MoveForward = -1.0F;
-                        break;
-                    case Coupling::GaitDirection::StrafeLeft:
-                        InOutState.Input.MoveRight = -1.0F;
-                        break;
-                    case Coupling::GaitDirection::StrafeRight:
-                        InOutState.Input.MoveRight = 1.0F;
-                        break;
-                    case Coupling::GaitDirection::AimLeft:
-                    case Coupling::GaitDirection::AimRight:
-                    default:
-                        break;
+                    // Idle keeps the body planted even though the field direction is Forward.
+                }
+                else
+                {
+                    switch (static_cast<Coupling::GaitDirection>(info.DirectionId))
+                    {
+                        case Coupling::GaitDirection::Forward:
+                            InOutState.Input.MoveForward = 1.0F;
+                            break;
+                        case Coupling::GaitDirection::Back:
+                            InOutState.Input.MoveForward = -1.0F;
+                            break;
+                        case Coupling::GaitDirection::StrafeLeft:
+                            InOutState.Input.MoveRight = -1.0F;
+                            break;
+                        case Coupling::GaitDirection::StrafeRight:
+                            InOutState.Input.MoveRight = 1.0F;
+                            break;
+                        case Coupling::GaitDirection::AimLeft:
+                        case Coupling::GaitDirection::AimRight:
+                        default:
+                            break;
+                    }
                 }
                 InOutState.Input.Run =
-                    (static_cast<Coupling::ContactRegime>(info.RegimeId) == Coupling::ContactRegime::Run) ? 1U : 0U;
+                    ((regime == Coupling::ContactRegime::Run) || (regime == Coupling::ContactRegime::Jog)) ? 1U : 0U;
+                InOutState.Input.TargetSpeed = info.SpeedAnchor;
             }
             else
             {
                 InOutState.Input.MoveForward = 1.0F;
                 InOutState.Input.MoveRight = 0.0F;
                 InOutState.Input.Run = 1U;
+                InOutState.Input.TargetSpeed = InOutState.Config.RunSpeed;
             }
         }
 
@@ -585,7 +654,11 @@ namespace Cbl::Demo::PcmfLab
             torso = Host::Backend::DemoProbePosition{};
             torso.ProbeIndex = 2U;
             torso.Offset = Host::Geometry::KernelRaw3{0, 0, 0};
-            InOutState.StepInput.ProbeOffsetCount = 3U;
+            Host::Backend::DemoProbePosition& stand{InOutState.StepInput.ProbeOffsets[3]};
+            stand = Host::Backend::DemoProbePosition{};
+            stand.ProbeIndex = 3U;
+            stand.Offset = Host::Geometry::KernelRaw3{0, 0, RawMeters(0.05F - InOutState.Config.BodyHeight)};
+            InOutState.StepInput.ProbeOffsetCount = 4U;
             InOutState.StepInput.World = InOutState.Terrain.World;
 
             float forward{Clamp(input.MoveForward, -1.0F, 1.0F)};
@@ -604,7 +677,10 @@ namespace Cbl::Demo::PcmfLab
                 magnitude = 0.0F;
             }
             const bool running{(input.Run != 0U) || (input.Sprint != 0U)};
-            const float targetSpeed{(running ? config.RunSpeed : config.WalkSpeed) * magnitude};
+            const float requestedSpeed{(input.TargetSpeed >= 0.0F)
+                                           ? std::min(input.TargetSpeed, std::max(config.WalkSpeed, config.RunSpeed))
+                                           : (running ? config.RunSpeed : config.WalkSpeed)};
+            const float targetSpeed{requestedSpeed * magnitude};
             const Pcmf::Vector3 forwardAxis{ForwardOf(InOutState.BodyYaw)};
             const Pcmf::Vector3 rightAxis{RightOf(InOutState.BodyYaw)};
             const Pcmf::Vector3 target{(forwardAxis.X * forward * targetSpeed) + (rightAxis.X * right * targetSpeed),
@@ -690,6 +766,8 @@ namespace Cbl::Demo::PcmfLab
         backendConfig.NominalStride = std::max(0.2F, config.WalkSpeed);
         backendConfig.PlanHorizonTicks = std::min(config.PlanHorizonTicks, Coupling::MaxPlanHorizon);
         backendConfig.MaxPoseRootOffset = config.MaxRootCorrection;
+        backendConfig.PelvisHeight = config.BodyHeight;
+        backendConfig.FootHeight = config.FootHeight;
         backendConfig.ProducePlanDraft = 1U;
         backendConfig.EnableAnchors = 1U;
         backendConfig.ForcedPrimitiveId = config.ForcedPrimitiveId;
@@ -739,9 +817,9 @@ namespace Cbl::Demo::PcmfLab
         Pcmf::EvaluateFk(Data->Skeleton, Data->ContactPose, Data->BodyPosition, Data->BodyYaw, Data->WorldPose);
         if (config.UseKernelBody != 0U)
         {
-            Showcase::BuildTerrainWorld((config.Terrain == 0U) ? Showcase::TerrainPreset::Flat
-                                                               : Showcase::TerrainPreset::Course,
-                                        Data->Terrain);
+            const std::uint8_t terrainIndex{
+                static_cast<std::uint8_t>(std::min<std::uint8_t>(config.Terrain, static_cast<std::uint8_t>(3U)))};
+            Showcase::BuildTerrainWorld(static_cast<Showcase::TerrainPreset>(terrainIndex), Data->Terrain);
             ConfigureKernelProbes(*Data);
             ResetKernelBody(*Data);
         }
@@ -804,6 +882,22 @@ namespace Cbl::Demo::PcmfLab
             {
                 return 0.0F;
             }
+            if (InConfig.Terrain == 2U)
+            {
+                // Endless slope: a smooth 2.9 degree incline from y = 2 (the kernel world
+                // approximates it with 5 cm AABB steps for contact support).
+                return std::clamp(0.05F * (InY - 2.0F), 0.0F, 1.20F);
+            }
+            if (InConfig.Terrain == 3U)
+            {
+                // Stairs: 20 steps along +Y, 0.18 m rise and 0.35 m tread, first riser at y = 1.
+                if (InY < 1.0F)
+                {
+                    return 0.0F;
+                }
+                const float step{std::floor((InY - 1.0F) / 0.35F) + 1.0F};
+                return 0.18F * std::min(step, 20.0F);
+            }
             // Course: stair run x in [2, 6.2], y in [-1.5, 1.5].
             if ((InX >= 2.0F) && (InX <= 6.2F) && (InY >= -1.5F) && (InY <= 1.5F))
             {
@@ -842,7 +936,9 @@ namespace Cbl::Demo::PcmfLab
             }
 
             const bool running{(input.Run != 0U) || (input.Sprint != 0U)};
-            const float speedLimit{running ? config.RunSpeed : config.WalkSpeed};
+            const float speedLimit{(input.TargetSpeed >= 0.0F)
+                                       ? std::min(input.TargetSpeed, std::max(config.WalkSpeed, config.RunSpeed))
+                                       : (running ? config.RunSpeed : config.WalkSpeed)};
             const float targetSpeed{speedLimit * magnitude};
             InOutState.WishSpeedMps = targetSpeed;
 
@@ -1667,17 +1763,29 @@ namespace Cbl::Demo::PcmfLab
         return (Data != nullptr) ? Data->Config.ForcedPrimitiveId : -1;
     }
 
+    void PcmlLoop::SetAutoDrivePreset(std::uint8_t InPreset) noexcept
+    {
+        if (Data != nullptr)
+        {
+            Data->Config.AutoDrivePreset = InPreset;
+        }
+    }
+
+    std::uint8_t PcmlLoop::GetAutoDrivePreset() const noexcept
+    {
+        return (Data != nullptr) ? Data->Config.AutoDrivePreset : 0U;
+    }
+
     void PcmlLoop::SetTerrain(std::uint8_t InTerrain) noexcept
     {
-        if ((Data == nullptr) || (InTerrain > 1U))
+        if ((Data == nullptr) || (InTerrain > 3U))
         {
             return;
         }
         Data->Config.Terrain = InTerrain;
         if (Data->Config.UseKernelBody != 0U)
         {
-            Showcase::BuildTerrainWorld(
-                (InTerrain == 0U) ? Showcase::TerrainPreset::Flat : Showcase::TerrainPreset::Course, Data->Terrain);
+            Showcase::BuildTerrainWorld(static_cast<Showcase::TerrainPreset>(InTerrain), Data->Terrain);
             ConfigureKernelProbes(*Data);
             ResetKernelBody(*Data);
         }

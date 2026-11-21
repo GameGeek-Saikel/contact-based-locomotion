@@ -88,12 +88,15 @@ namespace Cbl::Pcmf
             const float facingX{static_cast<float>(InQuery.BodyFacing.X) / FractionOne};
             const float facingY{static_cast<float>(InQuery.BodyFacing.Y) / FractionOne};
             const float speed{std::sqrt((velocityX * velocityX) + (velocityY * velocityY))};
+            const float forward{(velocityX * facingX) + (velocityY * facingY)};
             const float lateral{(velocityX * facingY) - (velocityY * facingX)};
             const float aim{WrapPi(static_cast<float>(InQuery.AimYaw) / 65536.0F)};
             const float normalForce[2]{static_cast<float>(InQuery.Limbs[0].NormalForce) / 1024.0F,
                                        static_cast<float>(InQuery.Limbs[1].NormalForce) / 1024.0F};
             const float forceSum{normalForce[0] + normalForce[1] + 1.0F};
             point.Values[static_cast<std::uint32_t>(ControlDimension::Speed)] = Clamp(speed / 4.5F, -1.5F, 1.5F);
+            point.Values[static_cast<std::uint32_t>(ControlDimension::ForwardVelocity)] =
+                Clamp(forward / 4.5F, -1.5F, 1.5F);
             point.Values[static_cast<std::uint32_t>(ControlDimension::YawRate)] =
                 Clamp(static_cast<float>(InQuery.BodyYawRate) / 65536.0F / 2.0F, -2.0F, 2.0F);
             point.Values[static_cast<std::uint32_t>(ControlDimension::LateralVelocity)] =

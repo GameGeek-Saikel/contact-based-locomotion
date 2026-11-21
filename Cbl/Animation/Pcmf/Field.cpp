@@ -17,7 +17,7 @@ namespace Cbl::Pcmf
     namespace
     {
         /** Diagonal metric per control dimension; larger values are stiffer. */
-        constexpr float ControlMetric[MaxControlDimensions]{3.0F, 1.4F, 1.2F, 1.0F, 0.6F, 0.5F, 0.3F, 0.8F};
+        constexpr float ControlMetric[MaxControlDimensions]{3.0F, 1.4F, 1.2F, 1.0F, 0.6F, 0.5F, 0.3F, 0.8F, 3.0F};
 
         [[nodiscard]] float Clamp(float InValue, float InMin, float InMax) noexcept
         {

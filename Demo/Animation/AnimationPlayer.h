@@ -146,9 +146,19 @@ namespace Cbl::Demo::Animation
         /** @return 骨架的根关节节点下标；没有骨架时为 −1。 */
         [[nodiscard]] int32_t GetRootJointNode() noexcept;
 
-    private:
+        /** @brief 把全部节点复位到绑定姿势（不解算）；配合批处理可一次写完整帧姿势。 */
         void ResetToBindPose() noexcept;
 
+        /**
+         * @brief 给某个节点**写本地平移**并重新解算。
+         *
+         * 与 @ref SetNodeLocalRotation 同一套路径；批处理中只写节点，解算留到 @ref EndBatch。
+         */
+        void SetNodeLocalTranslation(int32_t InNode,
+                                     const Math::Vec3& InTranslation,
+                                     std::vector<Math::Mat4>& OutJointMatrices) noexcept;
+
+    private:
         void ApplyCurrentClip() noexcept;
 
         void ResolveAllGlobals() noexcept;

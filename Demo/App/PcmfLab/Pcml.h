@@ -65,6 +65,9 @@ namespace Cbl::Demo::PcmfLab
         /** Pelvis height above the z = 0 support plane, metres. */
         float BodyHeight{0.95F};
 
+        /** Ankle height above the sole plane, metres; set from the host skeleton. */
+        float FootHeight{0.08F};
+
         /** Hard cap for the visible pose-root correction, metres. */
         float MaxRootCorrection{0.12F};
 
@@ -92,7 +95,10 @@ namespace Cbl::Demo::PcmfLab
         /** Auto-drive the selected primitive/preset for the showcase layers. */
         std::uint8_t AutoDrive{0U};
 
-        /** Terrain preset for the kernel world; 0 = flat, 1 = course. */
+        /** Auto-drive preset when no primitive is forced: 0 forward, 1 speed blend, 2 direction sweep, 3 turn. */
+        std::uint8_t AutoDrivePreset{1U};
+
+        /** Terrain preset for the kernel world: 0 flat, 1 course, 2 endless slope, 3 stairs. */
         std::uint8_t Terrain{0U};
 
         std::uint8_t Reserved0{0U};
@@ -127,6 +133,9 @@ namespace Cbl::Demo::PcmfLab
 
         /** Yaw input in [-1, 1]; positive turns left (counter-clockwise around +Z). */
         float Turn{0.0F};
+
+        /** Explicit target speed in m/s; negative selects the walk/run tier. */
+        float TargetSpeed{-1.0F};
     };
 
     /**
@@ -268,6 +277,12 @@ namespace Cbl::Demo::PcmfLab
 
         /** @return The forced primitive id, or -1 when the field is blended. */
         [[nodiscard]] std::int32_t GetForcedPrimitive() const noexcept;
+
+        /** @brief Select the blended-field auto-drive preset used when no primitive is forced. */
+        void SetAutoDrivePreset(std::uint8_t InPreset) noexcept;
+
+        /** @return The blended-field auto-drive preset. */
+        [[nodiscard]] std::uint8_t GetAutoDrivePreset() const noexcept;
 
         /** @brief Switch the showcase terrain preset and reset the host body/loop. */
         void SetTerrain(std::uint8_t InTerrain) noexcept;

@@ -1,6 +1,27 @@
 # Debug UI
 
-The fused demo and `--mode reference-animation` run an interactive Dear ImGui debug panel.
+## Showcase layers
+
+All three showcase layers draw the PCMF HUD: tick/kind, body and kernel state,
+normal force, displacement, foot slip, plan/lease, pattern, phase, field
+weights, anchors, prediction debt/holes, and quality flags. The fused HUD adds
+kernel force rows; the pure-animation layer omits them by design.
+
+Each non-fused layer also has a dedicated `Pure physics showcase` or
+`Pure animation showcase` window:
+
+| Window | Controls | Live data |
+|---|---|---|
+| Pure physics | animation by name, terrain | total normal force, per-foot load, displacement, speed, support contacts, per-foot slip |
+| Pure animation | movement preset, animation, terrain | reference speed/phase, active top-k animation names and weights |
+
+`T` cycles the terrain. The animation layer exposes four movement presets:
+Walk->Jog speed blend, direction sweep, turn in place, and forced animation.
+
+## Reference AnimationLab panel
+
+The fused reference demo (`--mode reference`) and `--mode reference-animation`
+run an interactive Dear ImGui debug panel.
 The panel scales with the window's short edge and stays anchored to the top-right
 corner. It reads and writes host-side state only: it is not part of the tick
 order, does not write assets, and with default settings it does not change

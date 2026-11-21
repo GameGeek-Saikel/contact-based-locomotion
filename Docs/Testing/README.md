@@ -179,5 +179,10 @@ Build and gate details are in [BuildGates.md](../Reference/BuildGates.md).
 | `CBLPcmfTests` | Field weights/patterns/phase, plan draft validity and causality, contact solve, force/root invariants, null-backend fallback, terrain queries |
 | `CBLPcmlTests` | PCML loop: reference and kernel body modes, forced primitive, course terrain, plan/lease timing, bounded correction, determinism |
 | `CBLPcmfFusedHeadlessSmoke` | `--mode fused --headless --frames 90 --terrain course`: kernel + PCMF Demo body |
-| `CBLUalPhysicsHeadlessSmoke` | `--mode physics --headless --frames 90 --scene course --clip Walk_Fwd_Loop`: real UAL clip + kernel showcase |
+| `CBLUalPhysicsHeadlessSmoke` | `--mode physics --headless --frames 90 --terrain stairs`: per-animation kernel showcase |
+| `CBLUalPhysicsEndlessSlope` | `--mode physics --headless --frames 120 --terrain endless-slope --primitive 1` |
+| `CBLUalPhysicsWalkBack` | `--mode physics --headless --frames 60 --terrain flat --primitive 2` |
+| `CBLUalAnimationBlendPreset` | `--mode animation --headless --frames 180 --preset 1` |
+| `CBLUalAnimationDirectionSweep` | `--mode animation --headless --frames 180 --terrain course --preset 2` |
+| `CBLUalRetargetAlign` | `--mode animation --headless --frames 120 --align-limit 0.05`: skin/FK alignment gate |
 | `CBLPcmfAnimationHeadlessSmoke` | `--mode animation --headless --frames 90 --terrain course`: PCMF-only showcase |

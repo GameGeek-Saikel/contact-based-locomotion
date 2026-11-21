@@ -1,8 +1,12 @@
-# Physics lab
+# Capsule physics lab
 
 ## Purpose
 
-The Physics Lab is the physics subset of the Demo. It uses the same kernel and host adapters without the animation layer. Both modes run inside `CBLDemo` and share `CBLPhysicsLabCore`:
+The capsule lab is the **reference** physics subset of the Demo: the kernel and
+host adapters without the UAL/PCMF animation layer. It is not the pure-physics
+showcase; that layer is `CBLDemo --mode physics` and is documented in
+[Demo](../Implementation/Demo.md). Both capsule modes run inside `CBLDemo` and
+share `CBLPhysicsLabCore`:
 
 - Visual mode (`CBLDemo --mode capsule`): opens a window and draws the capsule, probes, support points, and reference world.
 - Headless mode (`CBLDemo --mode capsule --headless`): fixed-tick CLI for deterministic tests and replay.
@@ -39,21 +43,21 @@ Build\cbl.bat -Task build
 Open the visual lab:
 
 ```cmd
-Build\cbl.bat -Task run -Mode physics
+Build\cbl.bat -Task run -Mode capsule
 ```
 
 Select a scenario or world:
 
 ```cmd
-Build\cbl.bat -Task run -Mode physics --scenario walk
-Build\cbl.bat -Task run -Mode physics --scenario stairs
-Build\cbl.bat -Task run -Mode physics --scenario slope --world slope
+Build\cbl.bat -Task run -Mode capsule --scenario walk
+Build\cbl.bat -Task run -Mode capsule --scenario stairs
+Build\cbl.bat -Task run -Mode capsule --scenario slope --world slope
 ```
 
 Run headless:
 
 ```cmd
-Build\cbl.bat -Task run -Mode physics --headless --scenario walk --frames 600 --hash-every 60
+Build\cbl.bat -Task run -Mode capsule --headless --scenario walk --frames 600 --hash-every 60
 ```
 
 ## Visual controls
@@ -117,7 +121,7 @@ Build\cbl.bat -Task test
 Visual smoke test:
 
 ```cmd
-Build\cbl.bat -Task run -Mode physics --scenario walk --frames 30 --hidden --screenshot Build/out/dev/physics-lab.png
+Build\cbl.bat -Task run -Mode capsule --scenario walk --frames 30 --hidden --screenshot Build/out/dev/physics-lab.png
 ```
 
 ## Constraints
@@ -129,7 +133,7 @@ CMake checks these link closures at configure time:
 
 ## Current limits
 
-- The character is a pure physics capsule with static foot probes. It does not follow an animation skeleton; detailed foot contact remains the responsibility of the main Demo.
+- The character is a pure physics capsule with static foot probes. It does not follow an animation skeleton; the animated showcase layers are `--mode fused`, `--mode physics`, and `--mode animation`.
 - The slope world is covered by a mesh query test. It has no dedicated slope-walk acceptance gate.
 - The lab does not implement network transport. It provides deterministic sessions with a fixed tick, fixed input, and `StateHash`.
 - Visual mode draws reference geometry wireframes and the capsule. It does not draw a character skin.

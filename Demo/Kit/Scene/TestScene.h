@@ -27,6 +27,12 @@ namespace Cbl::Demo::Scene
         /** 构建动画 Lab 的测试地形：墙、低障碍、楼梯、坡、高台与窄梁。 */
         void BuildCourse();
 
+        /** 纯物理展示：沿 +Z 的 10 度长坡与平坦引道。 */
+        void BuildEndlessSlope();
+
+        /** 纯物理展示：沿 +Z 的 20 级台阶（0.18 m 抬升、0.35 m 进深）。 */
+        void BuildStairRun();
+
         /** @return 实心几何（GL_TRIANGLES）。 */
         [[nodiscard]] const Render::MeshData& GetSolidGeometry() const noexcept;
 

@@ -432,6 +432,23 @@ namespace Cbl::Demo::Animation
         return true;
     }
 
+    void AnimationPlayer::SetNodeLocalTranslation(int32_t InNode,
+                                                  const Math::Vec3& InTranslation,
+                                                  std::vector<Math::Mat4>& OutJointMatrices) noexcept
+    {
+        if ((BoundAsset == nullptr) || (InNode < 0) || (InNode >= static_cast<std::int32_t>(Nodes.size())))
+        {
+            return;
+        }
+        Nodes[static_cast<std::size_t>(InNode)].Translation = InTranslation;
+        if (BatchDepth > 0U)
+        {
+            return;
+        }
+        ResolveAllGlobals();
+        BuildJointMatrices(OutJointMatrices);
+    }
+
     void AnimationPlayer::SetNodeLocalRotation(int32_t InNode,
                                                const Math::Quat& InRotation,
                                                std::vector<Math::Mat4>& OutJointMatrices) noexcept

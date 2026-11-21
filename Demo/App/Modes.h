@@ -6,8 +6,9 @@
  * @file Modes.h
  * @brief Demo 的运行模式入口。
  *
- * 一个可执行文件、四种模式：共用同一套宿主支撑（Kit）、同一份资产、同一个构建目标。
- * 模式只选择“跑哪条主循环”，不改变链接与依赖——纯动画模式仍然链接内核，只是不启动它。
+ * 一个可执行文件、三种展示层与三种参考模式：共用同一套宿主支撑（Kit）、同一份资产、
+ * 同一个构建目标。模式只选择“跑哪条主循环”，不改变链接与依赖——纯动画模式仍然链接内核，
+ * 只是不启动它。
  */
 
 #pragma once
@@ -22,6 +23,9 @@ namespace Cbl::Demo
 
         /** PCMF-only animation showcase: blending/presets without the kernel. */
         Animation,
+
+        /** Pure physics showcase: kernel displacement + one forced UAL animation. */
+        Physics,
     };
 
     /**
@@ -38,9 +42,9 @@ namespace Cbl::Demo
     /** PCMF showcase loop for one of the three layers. */
     int RunPcmfLab(int argc, char** argv, ShowcaseLayer InLayer);
 
-    /** 纯物理模式 · 可视化：只跑内核接触/积分与胶囊代理。 */
+    /** 胶囊参考（`--mode capsule`）· 可视化：只跑内核接触/积分与胶囊代理。 */
     int RunPhysicsVisual(int argc, char** argv);
 
-    /** 纯物理模式 · headless：固定脚本 + StateHash，供确定性回归。 */
+    /** 胶囊参考（`--mode capsule`）· headless：固定脚本 + StateHash，供确定性回归。 */
     int RunPhysicsHeadless(int argc, char** argv);
 }  // namespace Cbl::Demo
