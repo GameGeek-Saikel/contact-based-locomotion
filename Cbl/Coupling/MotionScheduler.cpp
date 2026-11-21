@@ -278,7 +278,9 @@ namespace Cbl::Kernel::Coupling
                     PredictedAnchorValid[limb] = 1U;
                     if (planIndex < MaxPlanHorizon)
                     {
-                        const MotionImpulse expected{CommittedPlan.ExpectedNormalImpulse[limb][planIndex]};
+                        const MotionImpulse committed{CommittedPlan.PreContactImpulse[limb]};
+                        const MotionImpulse expected{
+                            committed != 0 ? committed : CommittedPlan.ExpectedNormalImpulse[limb][planIndex]};
                         PreContactImpulse[limb] =
                             std::clamp(expected, static_cast<MotionImpulse>(0), Config.MaxPreContactImpulse);
                     }
@@ -307,7 +309,9 @@ namespace Cbl::Kernel::Coupling
                                             ((CurrentTick - runStart) <= Config.PreContactTicks)};
                     if (inPreContact && (planIndex < MaxPlanHorizon))
                     {
-                        const MotionImpulse expected{CommittedPlan.ExpectedNormalImpulse[limb][planIndex]};
+                        const MotionImpulse committed{CommittedPlan.PreContactImpulse[limb]};
+                        const MotionImpulse expected{
+                            committed != 0 ? committed : CommittedPlan.ExpectedNormalImpulse[limb][planIndex]};
                         PreContactImpulse[limb] =
                             std::clamp(expected, static_cast<MotionImpulse>(0), Config.MaxPreContactImpulse);
                         predicted.State = ContactState::PlanConfirmedSpeculative;

@@ -464,3 +464,32 @@ TEST(MotionContract, QueryPlanIdMustMatchCommittedPlan)
     query.AppliedPlan.PlanId = 6U;
     EXPECT_EQ(ValidateMotionQuery(query), ContractError::PlanNotExecutable);
 }
+
+TEST(MotionScheduler, SpeculativeLandingBooksBoundedDebtAndCorrection)
+{
+    MotionScheduler scheduler{};
+    MotionSchedulerConfig config{MakeMotionSchedulerConfig()};
+    config.MaxPreContactImpulse = 262144;
+    scheduler.SetConfig(config);
+    (void)scheduler.BeginTick(0U);
+    const MotionQuery query0{MakeQuery(0U, nullptr, PlanTickKind::Replan)};
+    MotionReport report0{MakeReport(0U, ContactState::Swing, ContactState::Swing)};
+    ContactPlan draft{MakeDraft(0U, 1U, Meters(0.0F))};
+    draft.Limbs[0].PlantTick = 1U;
+    draft.Limbs[1].PlantTick = 1U;
+    AttachDraft(report0, draft);
+    (void)scheduler.Predict(query0);
+    (void)scheduler.Reconcile(query0, report0);
+    ASSERT_TRUE(scheduler.CommitPlan(draft, 0U));
+
+    const MotionStep lease{scheduler.BeginTick(1U)};
+    const MotionQuery query{MakeQuery(1U, &scheduler.GetAppliedPlan(), lease.TickKind)};
+    (void)scheduler.Predict(query);
+    MotionReport report{MakeReport(1U, ContactState::Confirmed, ContactState::Confirmed)};
+    report.AppliedNormalImpulse[0] = 428605;
+    report.AppliedNormalImpulse[1] = 428605;
+    const MotionLedgerState& ledger{scheduler.Reconcile(query, report)};
+    EXPECT_LT(ledger.PredictionDebt[0], 0);
+    EXPECT_LE(std::abs(static_cast<std::int64_t>(ledger.PredictionDebt[0])), config.MaxPredictionDebt);
+    EXPECT_EQ(ledger.ContactCorrection[0], static_cast<MotionImpulse>(-ledger.PredictionRepay[0]));
+}

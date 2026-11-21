@@ -35,7 +35,12 @@
 
 namespace Cbl::Kernel::Coupling
 {
-    /** 契约版本；字段语义或容量变更时递增。 */
+    /**
+     * @brief Contract layout/schema tag used by the transport check.
+     *
+     * This is not an architecture version label. All layers are built from one source
+     * tree; the tag exists so a malformed or foreign transport is rejected.
+     */
     inline constexpr std::uint32_t CouplingSchemaVersion{1U};
 
     /** 未来轨迹采样数（规范 §13.7 的 0.2 / 0.4 / 0.6 / 0.8 / 1.0 / 1.2 s）。 */

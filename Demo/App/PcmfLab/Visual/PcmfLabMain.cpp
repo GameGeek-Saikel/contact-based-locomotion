@@ -672,8 +672,9 @@ namespace
                     std::min(lowestSupport, static_cast<float>(query.MotionSupports[index].Point.Z) / 4096.0F);
             }
         }
-        ImGui::Text("root height %.2f m  lowest support %.2f m  contact points %u",
+        ImGui::Text("body height %.2f m  pcmf root %.2f m  lowest support %.2f m  contacts %u",
                     static_cast<double>(InLoop.GetBodyHeight()),
+                    static_cast<double>(observation.RootHeight),
                     static_cast<double>(lowestSupport),
                     query.ContactPointCount);
 

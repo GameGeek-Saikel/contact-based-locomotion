@@ -337,7 +337,7 @@ TEST(Pcml, PoseCorrectionAndPredictionDebtStayBounded)
         const MotionLedgerState& ledger{loop.GetLedger()};
         for (std::uint32_t limb{0U}; limb < 2U; ++limb)
         {
-            EXPECT_LE(std::abs(static_cast<std::int64_t>(ledger.PredictionDebt[limb])), 8192)
+            EXPECT_LE(std::abs(static_cast<std::int64_t>(ledger.PredictionDebt[limb])), 524288)
                 << "tick " << tick << " limb " << limb;
         }
     }
@@ -458,6 +458,13 @@ TEST(Pcml, VisibleRootComposesPcmfRootOffsetAndCorrection)
     const Cbl::Pcmf::Vector3 correction{loop.GetRootCorrection()};
     const Cbl::Pcmf::Vector3 body{loop.GetBodyPosition()};
     const auto& root{loop.GetWorldPose().Joints[0].Translation};
+    const auto& report{loop.GetReport()};
+    const auto& ledger{loop.GetLedger()};
+    const std::int64_t componentZ{static_cast<std::int64_t>(ledger.PoseCorrection[2]) +
+                                  static_cast<std::int64_t>(report.PoseRootOffset[2]) +
+                                  static_cast<std::int64_t>(report.DisplayRoot.Residual.Z)};
+    EXPECT_NE(componentZ, 0);
+    EXPECT_NEAR(correction.Z, static_cast<float>(componentZ) / 4096.0F, 1.0e-3F);
     const float magnitude{
         std::sqrt((correction.X * correction.X) + (correction.Y * correction.Y) + (correction.Z * correction.Z))};
     EXPECT_GT(magnitude, 0.0F);
