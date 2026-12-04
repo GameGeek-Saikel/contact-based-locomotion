@@ -1,65 +1,50 @@
 # Contact-Based Locomotion (CBL)
 
 <p align="center">
-  <img src="Docs/Assets/showcase-fused.png" alt="CBL reference demo" width="100%"/>
+  <img src="Docs/Assets/readme/demo-pure-physics.png" alt="Pure physics: one authored clip driven by the CBL kernel on flat ground" width="100%"/>
 </p>
 
-CBL is an engine-agnostic locomotion architecture. A movement designer authors one signed contact row per animation,
-contact part, and contact index: an onset, a forward impulse in newton-seconds, a signed curve over the delivery
-window, and, for a brake row, a reverse share and split. A deterministic kernel resolves the active rows, the
-contact load, the friction cone, the positive power budget, the transition brake, and collision into horizontal body
-displacement. A physics-coupled motion field generates pose whose phase follows the achieved speed.
+CBL is an engine-agnostic locomotion architecture. A movement designer writes one signed contact row per animation,
+part, and contact index: a friction demand, an onset, a forward impulse in newton-seconds, and a signed delivery
+curve. A deterministic kernel resolves the load, the friction cone, the power budget, gravity, and collision, then
+integrates the delivered impulse into horizontal body displacement. The animation supplies pose; it never writes
+body state and never authors a force.
 
-The kernel is the only body writer. The animation never writes body state and never authors a force. The designer
-authors the contact; the body speed is the integral of the delivered net impulse, not a target the controller servos
-toward.
+Body speed is the integral of the delivered net impulse, not a target that a controller servos toward.
+
+## What works today
+
+| Surface | State | Scope |
+|---|---|---|
+| [CBL Parameter Studio](Tools/README.md) | Implemented | Import a UAL clip, analyze contact windows, foot paths, and root motion, author the rows, generate and check the drive bank, and preview the CBL replay against a measured ghost. |
+| Demo, Pure physics | Implemented | `--mode physics` plays one authored clip at a time on flat ground. The kernel owns displacement and contacts; the clip supplies the visible pose. |
+| Fused and PCMF-only layers | In the tree | `--mode fused` and `--mode animation` still build and run, but they are outside the documented surface of this README. |
 
 ## Model
 
 | Question | CBL answer |
 |---|---|
-| Where does body movement come from? | The signed contact impulse of the active rows, after load, the cone, the power budget, gravity, and collision. No target speed. |
-| How does a designer build a technique? | Per animation, part, and contact index: friction, onset, impulse, curve, brake, and split. |
-| Which row runs? | The PCMF selects the active animations and Q16 weights; the contact plan supplies the contact index and release tick; the coupling commits one DriveDirective. |
+| Where does movement come from? | The delivered contact impulse after load, the friction cone, the power budget, gravity, and collision. No target speed. |
+| What does the designer author? | Per animation, part, and contact index: friction, onset, impulse, curve, brake, and split. |
+| Which row runs? | The forced clip's contact plan. Its detected windows open and release the plants; the coupling commits one directive per tick. |
 | Where does the push point? | The row's authored impulse vector in character coordinates, rotated by the body facing. It is not the input direction. |
-| How does the body stop? | The transition brake: one medium gravity on a grounded no-input or intent-direction-change tick, distributed by load, capped at the body momentum, and served before the drive. |
-| What about height, facing, collision? | Accounted channels with one writer and one budget each. Height is a support plan with lift work; facing is an angular ledger; collision slide is accounted. |
-| What about the animation? | Pose, phase, the contact plan, anchors, and the proposed directive. It reads the kernel force; it never writes it. |
+| How does the body stop? | The transition brake: one medium gravity on a grounded no-input tick, distributed by load and capped at body momentum. |
+| What does the animation do? | Pose and the proposed contact plan. It reads the kernel force; it never writes it. |
 
-The model is in [Drive model](Docs/Architecture/DriveModel.md); the authoring surface is
-[Locomotion profile](Docs/Reference/LocomotionProfile.md); the numbers are in
+The full model is in [Drive model](Docs/Architecture/DriveModel.md); the numbers are in
 [Drive numbers](Docs/Architecture/DriveNumbers.md).
 
-## Architecture
+## Screenshots
 
-| Layer | Responsibility | Code |
-|---|---|---|
-| Kernel | Canonical state, directive resolution, contact budget and load, friction cone, drive, transition brake, power, collision, accounted height and facing, energy ledger | Cbl/Core, Cbl/Math |
-| Coupling | Contract, directive slot, prediction, correction, plan and motion ledgers | Cbl/Coupling |
-| Animation | Field, phase, pattern, contact plan, pose, force feedback, proposed directive | Cbl/Animation/Pcmf |
+| Studio | Pure physics |
+|---|---|
+| ![Studio overview](Docs/Assets/readme/studio-overview-en.png) | ![Pure physics readouts](Docs/Assets/readme/demo-pure-physics-readout.png) |
+| Analyze, author, and preview one clip. | Kernel force, foot load, displacement, speed, slip, contacts, and the committed directive. |
 
-The kernel does not link the animation backend. A host may replace the animation behind the contract without changing
-the kernel; see [Host integration](Docs/Reference/HostIntegration.md).
-
-## Data
-
-| Document | Owner | Content |
-|---|---|---|
-| LocomotionProfile.toml | Movement designer | One signed contact row per animation, part, and contact index: friction, onset, impulse, curve, brake, and split. |
-| ProjectConfig.toml | Technical artist / technical director | Character, world, analysis settings, and the animation/part/contact binding. |
-
-The bake turns the two documents into one fixed-capacity DriveBank. The kernel never parses a file and never sees a
-name; see [Drive bank](Docs/Reference/LdfSchema.md). Stride, cadence, stance window, and clip entry speed are runtime
-measures, not authoring fields.
-
-## The tick
-
-    input -> intent -> directive -> contact -> resolve rows -> plants -> transition brake
-          -> drive share -> cone -> gravity -> power -> forced -> integrate -> slide -> facing -> write
-          -> query -> predict -> animation -> report -> correct -> commit -> snapshot
-
-The directive for tick N is committed at the end of N-1. The animation at N proposes N+1. The kernel never reads a
-predicted contact or a drafted directive. See [Frame pipeline](Docs/Architecture/FramePipeline.md).
+| Contact curves | Debug overlays |
+|---|---|
+| ![Contact curves](Docs/Assets/readme/studio-curves-en.png) | ![Debug overlays](Docs/Assets/readme/studio-debug-en.png) |
+| Foot path and root speed across the clip. | Contact projection decals, foot trails, slip, and authored drive impulse. |
 
 ## Build
 
@@ -68,7 +53,7 @@ predicted contact or a drafted directive. See [Frame pipeline](Docs/Architecture
     Build\cbl.bat -Task all
 
 Build\cbl.bat is the supported Windows entry point. Tasks: configure, build, test, all, gate, format, lint, artifacts,
-anim, clean, and run. The scripts under Build are plain batch files.
+anim, clean, and run.
 
 Manual CMake, from the repository root:
 
@@ -76,43 +61,31 @@ Manual CMake, from the repository root:
     cmake --build --preset dev
     ctest --preset dev
 
-## Run the demo
+## Run Pure physics
 
-    Build\run-demo.bat                          rem menu
-    Build\run-demo.bat -Mode fused              rem kernel body plus PCMF
-    Build\run-demo.bat -Mode physics            rem kernel-only physics, one clip at a time
-    Build\run-demo.bat -Mode physics -Terrain slope
-    Build\run-demo.bat -Mode animation          rem PCMF motion-field layer
-    Build\run-demo.bat -Check                   rem layer smoke, retarget, log and force check, screenshots
+    Build\run-demo.bat -Mode physics
 
-The physics layer exposes the 26 Studio demo clips under their full SourceClip names. A loop enters at the body
-ground speed measured from the clip contact windows; a one-shot starts at rest. The PCMF field keeps 20 locomotion
-states and the showcase also exposes the turns and the three Jog_Fwd_Enter clips. See [Demo](Docs/Implementation/Demo.md).
-
-All layers write demo.log, input.log, and ticks.csv under Build/out/logs; override with --log-dir.
+The layer starts on flat ground with Walk_Fwd_Loop. The physics panel selects one of the authored clips; every
+selection restarts that clip at its first frame. A loop enters at the body-ground speed measured from its contact
+windows; a one-shot starts at rest. The panel reports kernel force, foot load, displacement, speed, slip, and the
+committed directive. F1 toggles the HUD, R resets, and Ctrl+Q quits.
 
 ## Studio
 
-Tools is the CBL Parameter Studio: it analyzes a UAL clip, authors the contact rows, generates and checks the bank,
-and previews the CBL replay with the measured reference as a ghost. See [Studio](Tools/README.md).
+    cd Tools
+    npm install
+    npm run dev
 
-## Integration
-
-| Consumer | Entry point |
-|---|---|
-| C++ kernel host | #include &lt;Cbl/Cbl.h&gt; |
-| Coupling host | #include &lt;Cbl/Coupling/Contract.h&gt; |
-| PCMF backend | #include &lt;Cbl/Animation/Pcmf/Pcmf.h&gt; |
-| C ABI host | #include &lt;Cbl/Abi/CblAbi.h&gt; |
-| Engine host | [Host integration](Docs/Reference/HostIntegration.md) |
+The Studio analyzes a UAL clip, authors the contact rows, generates and checks the drive bank, and previews the CBL
+replay. See [Studio](Tools/README.md).
 
 ## Verification
 
-The build and tests are the evidence. In the current tree:
-
-- CBL builds with Build\cbl.bat -Task build.
-- CTest registers 79 entries; three demo probes are known failures and one probe is skipped. See [Known failures](Docs/Testing/KnownFailures.md).
-- The Studio passes typecheck, unit tests, the production build, the isolation check, and the CBL preview end-to-end test. See [Testing](Docs/Testing/README.md).
+- Build\cbl.bat -Task build builds the kernel, the coupling, the tests, and the demo.
+- CTest registers 80 entries; three fused-layer probes are known failures and one probe is skipped. The pure-physics
+  probes pass. See [Known failures](Docs/Testing/KnownFailures.md).
+- The Studio passes typecheck, unit tests, the production build, the isolation check, and the CBL preview end-to-end
+  test. See [Testing](Docs/Testing/README.md).
 
 ## Repository layout
 
@@ -129,8 +102,8 @@ The build and tests are the evidence. In the current tree:
 ## Documentation
 
 The pages describe the current architecture only: the per-animation drive rows, the directive, the signed curve, the
-body-level transition brake, the corrected energy ledger, and the fixed-point drive path. The current tree is the
-reference. Start with [Documentation](Docs/README.md).
+body-level transition brake, and the fixed-point drive path. The current tree is the reference. Start with
+[Documentation](Docs/README.md).
 
 ## License
 
