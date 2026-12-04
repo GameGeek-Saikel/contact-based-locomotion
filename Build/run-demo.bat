@@ -12,7 +12,7 @@ rem
 rem One binary. Three showcase layers share the PCML tick and the retargeted UAL
 rem character. Only these layers are exposed; the borrowed reference labs remain
 rem internal test entry points.
-rem   Build\run-demo.bat                          menu (Demo body by default)
+rem   Build\run-demo.bat                          menu (pure physics by default)
 rem   Build\run-demo.bat -Mode fused              Demo body: kernel + PCMF + UAL
 rem   Build\run-demo.bat -Mode physics            pure physics: kernel + infinite flat/slope/stairs
 rem   Build\run-demo.bat -Mode animation          pure animation: PCMF motion-field layer (pose matching/strafe)
@@ -133,8 +133,8 @@ if /i "!MODE!"=="menu" if "!CHECK!"=="0" (
     echo    [q] Quit
     echo.
     set "CHOICE="
-    set /p "CHOICE=  Select 1-3 or q (Enter = 1): "
-    if not defined CHOICE set "CHOICE=1"
+    set /p "CHOICE=  Select 1-3 or q (Enter = 2): "
+    if not defined CHOICE set "CHOICE=2"
     if defined CHOICE set "CHOICE=!CHOICE: =!"
     if /i "!CHOICE!"=="1" set "MODE=fused"
     if /i "!CHOICE!"=="2" set "MODE=physics"

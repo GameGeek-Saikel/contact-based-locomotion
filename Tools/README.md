@@ -74,6 +74,19 @@ Jog_Fwd_Enter。物理展示和 Studio 都使用完整 SourceClip 名称。
 单元测试覆盖分析、接触拟合、自动参数、驱动回放、曲线、保存与本地化；Playwright 覆盖 CBL 预览对 authored
 impulse 的响应。
 
+## 发布包与 CC0 资产
+
+    npm run build && npm run build:standalone && npm run release
+
+`release/locomotion-parameter-studio-<版本>.zip` 默认带上 `Demo/Assets` 的 CC0 资产（UAL1、UAL2 与 Jog
+入场补充包，含 `_RM` 转向源），并附带英文包内文档 `packaging/README.md` 与 `packaging/README-FIRST.txt`；
+解压后与 `locomotion-studio.html` 同级：
+
+- 用 `Run-Studio.bat` 启动时页面在 `http://127.0.0.1` 下，“加载演示资产”按相对路径直接读取
+  `Demo/Assets`，自动合并 26 个 Studio 片段。
+- 双击 `locomotion-studio.html`（`file:` 协议）时浏览器禁止读取同级文件；点“加载演示资产”会弹出文件夹
+  选择，选中解压后的 Studio 文件夹即可读取同一批 GLB。取消选择则回到手动导入。
+
 ## 本地化
 
 界面文本在 Tools/src/locales 的 en-US 与 zh-CN cliff 文件中；新增键后运行类型检查，生成的声明在

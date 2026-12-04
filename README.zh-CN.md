@@ -55,6 +55,9 @@ CBL 是一个与引擎无关的移动架构。移动设计师按动画、肢体�
 Build\cbl.bat 是 Windows 上的入口。任务：configure、build、test、all、gate、format、lint、artifacts、anim、
 clean、run。
 
+Build\package-megagrants.ps1 构建 release 预设与 Studio，把 Win64 演示与 Studio 上传包写到
+Build/out/megagrants。
+
 手动 CMake，从仓库根开始：
 
     cmake --preset dev
@@ -81,7 +84,7 @@ CBL 以固定 60 Hz 内核 tick 运行，目标帧预算为 16.7 ms；动画、�
 
     Build\run-demo.bat -Mode physics
 
-该层以 Walk_Fwd_Loop 在平地上启动。物理面板选择任一创作片段；每次选择都会从片段第一帧重新开始。循环片段以
+省略 `--mode` 时 CBLDemo.exe 直接进入该层。该层以 Walk_Fwd_Loop 在平地上启动。物理面板选择任一创作片段；每次选择都会从片段第一帧重新开始。循环片段以
 接触窗口测得的地面身体速度入场，一次性片段从静止开始。面板显示内核力、足底载荷、位移、速度、滑移与已提交
 指令。F1 开关 HUD，R 重置，Ctrl+Q 退出。
 
@@ -91,7 +94,7 @@ CBL 以固定 60 Hz 内核 tick 运行，目标帧预算为 16.7 ms；动画、�
     npm install
     npm run dev
 
-工作台分析 UAL 片段、编写接触行、生成并检查驱动档案库，并预览 CBL 回放。见 [Studio](Tools/README.md)。
+工作台分析 UAL 片段、编写接触行、生成并检查驱动档案库，并预览 CBL 回放。发布包随附 CC0 演示资产：启动器直接读取，双击 HTML 时选中解压文件夹即可。见 [Studio](Tools/README.md)。
 
 ## 验证
 

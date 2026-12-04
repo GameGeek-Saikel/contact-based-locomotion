@@ -1903,8 +1903,8 @@ type: description
 status: final
 
 <asset-log-demo-file-mode>
-source: "Single-file mode cannot read Demo/Assets, so automatic loading is skipped; import the UAL files manually."
-target: "单文件模式无法读取 Demo/Assets，跳过自动加载；请手动导入 UAL 文件。"
+source: "The local-file protocol cannot fetch Demo/Assets; choose the extracted Studio folder in the folder picker instead."
+target: "本地文件协议无法直接读取 Demo/Assets；请在弹窗中选择解压后的 Studio 文件夹。"
 type: sentence
 status: final
 

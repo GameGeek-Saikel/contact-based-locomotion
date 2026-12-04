@@ -23,7 +23,7 @@ rem -Task    configure / build / test / all / gate / format / lint / artifacts /
 rem -Preset  dev / debug / release (default dev; unused by gate)
 rem -SshGit  download dependencies over SSH on the first configure (use when HTTPS is reset)
 rem -Fix     format task rewrites files in place instead of only checking them
-rem -Mode    demo mode: fused (default), physics, animation
+rem -Mode    demo mode: physics (default), fused, animation
 rem
 rem Other arguments pass through unchanged, for example:
 rem   Build\cbl.bat -Task run -Mode physics -Headless --terrain stairs
@@ -35,7 +35,7 @@ set "TASK=all"
 set "PRESET=dev"
 set "SSHGIT=0"
 set "FIX=0"
-set "MODE=fused"
+set "MODE=physics"
 set "HEADLESS=0"
 set "DETACHED=0"
 set "NOPAUSE=0"

@@ -58,6 +58,9 @@ The homepage banner is 2560 x 1440. The four screenshots below use 1280 x 720 fi
 Build\cbl.bat is the supported Windows entry point. Tasks: configure, build, test, all, gate, format, lint, artifacts,
 anim, clean, and run.
 
+Build\package-megagrants.ps1 builds the release preset and the Studio, then writes the Win64 demo and Studio upload
+archives under Build/out/megagrants.
+
 Manual CMake, from the repository root:
 
     cmake --preset dev
@@ -85,7 +88,8 @@ scene. The full protocol is in [Performance budget](Docs/Reference/PerformanceBu
 
     Build\run-demo.bat -Mode physics
 
-The layer starts on flat ground with Walk_Fwd_Loop. The physics panel selects one of the authored clips; every
+CBLDemo.exe starts this layer when `--mode` is omitted. The layer starts on flat ground with Walk_Fwd_Loop. The
+physics panel selects one of the authored clips; every
 selection restarts that clip at its first frame. A loop enters at the body-ground speed measured from its contact
 windows; a one-shot starts at rest. The panel reports kernel force, foot load, displacement, speed, slip, and the
 committed directive. F1 toggles the HUD, R resets, and Ctrl+Q quits.
@@ -97,7 +101,8 @@ committed directive. F1 toggles the HUD, R resets, and Ctrl+Q quits.
     npm run dev
 
 The Studio analyzes a UAL clip, authors the contact rows, generates and checks the drive bank, and previews the CBL
-replay. See [Studio](Tools/README.md).
+replay. Its release package bundles the CC0 demo assets; the loopback launcher loads them directly, and a
+double-clicked file asks for the extracted folder once. See [Studio](Tools/README.md).
 
 ## Verification
 

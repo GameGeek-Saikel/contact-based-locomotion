@@ -12,7 +12,7 @@ reference labs are separate test entry points.
 
 ## Run
 
-Build and start the default layer:
+Build and start the default layer (pure physics):
 
     Build\cbl.bat -Task run
 
@@ -28,9 +28,19 @@ The launcher adds an incremental build, layer arguments, and the self-check:
     Build\run-demo.bat -Mode animation
     Build\run-demo.bat -Check
 
--Mode accepts fused, physics, and animation. The fused layer starts on the finite course; the physics layer starts on
-endless flat ground with primitive 1, Walk_Fwd_Loop; the animation layer starts manual on flat. Pass --terrain or
---primitive to open the physics layer on another terrain or animation.
+Pure physics is the default: `CBLDemo.exe` without `--mode` starts it. -Mode accepts fused, physics, and animation.
+The fused layer starts on the finite course; the physics layer starts on endless flat ground with primitive 1,
+Walk_Fwd_Loop; the animation layer starts manual on flat. Pass --terrain or --primitive to open the physics layer on
+another terrain or animation.
+
+## Asset root and release packages
+
+The host resolves the asset root at run time: the `CBL_ASSET_DIR` environment variable, then `Demo/Assets` next to the
+executable, then the build-time source tree. A source build keeps reading the checkout; a packaged build runs from any
+folder and still finds its GLBs.
+
+Build\package-megagrants.ps1 builds the release preset and the Studio, then writes the Win64 demo and Studio upload
+archives under Build/out/megagrants with their SHA-256 manifest.
 
 ## Physics layer
 
@@ -168,7 +178,7 @@ See [Debug UI](DebugUi.md) for the readouts and their meaning.
 
 | Flag | Argument | Role |
 |---|---|---|
-| --mode | fused, physics, animation | Select the layer |
+| --mode | physics (default), fused, animation | Select the layer |
 | --primitive | index | Forced physics primitive; 1 is Walk_Fwd_Loop, 0..25 selects the showcase |
 | --ground-medium | index | Baked ground medium; 0 is the default no-clip medium, 1 dry asphalt, 2 wet asphalt, 3 ice |
 | --auto-drive | - | Run the animation layer's scripted field pattern |

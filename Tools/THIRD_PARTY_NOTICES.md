@@ -37,7 +37,8 @@ It bundles the following third-party packages. Each remains under its own licens
 - Three.js ships its official loaders (GLTFLoader, FBXLoader, OrbitControls, SkeletonUtils, MeshoptDecoder)
   inside the package; they are bundled from `node_modules`, never fetched from a CDN.
 - The demo bundle reads Universal Animation Library packs (UAL1, UAL2, and the Jog entry supplement)
-  from `Demo/Assets`. Those packs are CC0 1.0 and are not bundled or redistributed with this tool.
+  from `Demo/Assets`. Those packs are CC0 1.0; the source tree keeps them out of the build, and the
+  release archive ships them under `Demo/Assets` so the Studio works without a separate download.
 - No fonts, images, or other assets are downloaded from external hosts at runtime.
 - The exact versions installed are pinned in `package-lock.json`. Full license texts ship inside each
   package under `node_modules/<package>/LICENSE`.

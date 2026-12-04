@@ -9,6 +9,9 @@
 !/Build/*.ps1
 !/Build/*.bat
 !/Build/README.md
+# Release package templates (demo readme and launcher) live next to the packaging script.
+!/Build/packaging
+!/Build/packaging/**
 /out/
 /cmake-build-*/
 *.obj

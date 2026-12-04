@@ -17,6 +17,7 @@
 #include <Demo/App/PcmfLab/UalPreview.h>
 #include <Demo/Animation/ClipAnalysis.h>
 
+#include <Common/AssetRoot.h>
 #include <Modes.h>
 
 #include <Cbl/Math/Quantization.h>
@@ -73,7 +74,7 @@ namespace
 
     Log::Session* gLog{nullptr};
 
-    constexpr const char* DefaultDriveAssetsDirectory{CBL_DEMO_ASSET_DIR "/Config"};
+    const std::string DefaultDriveAssetsDirectory{Cbl::Demo::AssetRoot() + "/Config"};
 
     const char* gDriveAssetsDirectory{nullptr};
 
@@ -165,19 +166,22 @@ namespace
 
     [[nodiscard]] const char* DefaultUalModelPath() noexcept
     {
-        return CBL_DEMO_ASSET_DIR "/UniversalAnimationLibrary/UAL1.glb";
+        static const std::string path{Cbl::Demo::AssetRoot() + "/UniversalAnimationLibrary/UAL1.glb"};
+        return path.c_str();
     }
 
     /** UAL2 supplies the Walk_Fwd/Bwd/L/R family that UAL1 does not author. */
     [[nodiscard]] const char* DefaultUalSupplementPath() noexcept
     {
-        return CBL_DEMO_ASSET_DIR "/UniversalAnimationLibrary2/UAL2.glb";
+        static const std::string path{Cbl::Demo::AssetRoot() + "/UniversalAnimationLibrary2/UAL2.glb"};
+        return path.c_str();
     }
 
     /** Expanded supplies the Jog_Fwd_Enter transition family. */
     [[nodiscard]] const char* DefaultUalExpandedPath() noexcept
     {
-        return CBL_DEMO_ASSET_DIR "/AiExpandedAssets/UAL_Expanded.glb";
+        static const std::string path{Cbl::Demo::AssetRoot() + "/AiExpandedAssets/UAL_Expanded.glb"};
+        return path.c_str();
     }
 
     [[nodiscard]] const char* TerrainNameFromIndex(std::uint8_t InTerrain) noexcept
@@ -2903,8 +2907,8 @@ namespace Cbl::Demo
         // Drive authoring assets: the loop loads the locomotion profile, the binding, and the
         // project tuning once and reports the first load error. The directory can be overridden
         // for gates and for authored data checks.
-        gDriveAssetsDirectory =
-            (options.DriveAssetsDirectory != nullptr) ? options.DriveAssetsDirectory : DefaultDriveAssetsDirectory;
+        gDriveAssetsDirectory = (options.DriveAssetsDirectory != nullptr) ? options.DriveAssetsDirectory
+                                                                          : DefaultDriveAssetsDirectory.c_str();
         ResetMotionFieldState();
         if (options.Headless)
         {

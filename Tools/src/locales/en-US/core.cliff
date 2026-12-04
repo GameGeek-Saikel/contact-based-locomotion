@@ -1569,7 +1569,7 @@ type: description
 status: initial
 
 <asset-log-demo-file-mode>
-source: "Single-file mode cannot read Demo/Assets, so automatic loading is skipped; import the UAL files manually."
+source: "The local-file protocol cannot fetch Demo/Assets; choose the extracted Studio folder in the folder picker instead."
 type: sentence
 status: initial
 

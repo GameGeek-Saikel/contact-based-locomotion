@@ -131,9 +131,8 @@ namespace
 
 int main(int argc, char** argv)
 {
-    // 默认 = 融合 Demo：动画 Lab 的呈现与 Motion Matching + CBL 内核位移权威。
-    // 动画与物理两种 Lab 是 Demo 的子集，用 --mode 选择。
-    RunMode mode{RunMode::Fused};
+    // 默认 = 纯物理：目前只有纯物理层能完整交互，融合与纯动画层用 --mode 选择。
+    RunMode mode{RunMode::Physics};
     if (!ConsumeMode(argc, argv, mode))
     {
         return 1;

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * Build the release zip: the single-file app, the static build, and the required documents.
+ * Build the release zip: the single-file app, the static build, the CC0 demo assets, and the
+ * required documents.
  *
  * The zip writer is dependency-free so the release step stays portable and deterministic.
  */
@@ -33,6 +34,15 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
+// The CC0 demo packs ship with the archive. A served archive resolves them through the same
+// relative path the app already uses; a single-file page can import them by hand.
+const demoAssets = path.resolve(root, "..", "Demo", "Assets");
+if (!existsSync(demoAssets)) {
+  console.error("Release needs the CC0 demo assets. Missing: " + demoAssets);
+  console.error("Run: git lfs pull");
+  process.exit(1);
+}
+
 async function walk(relativeDir, output) {
   const absolute = path.join(root, relativeDir);
   const entries = await readdir(absolute, { withFileTypes: true });
@@ -41,19 +51,42 @@ async function walk(relativeDir, output) {
     if (entry.isDirectory()) {
       await walk(relative, output);
     } else if (entry.isFile()) {
-      output.push(relative);
+      output.push({ absolute: path.join(root, relative), name: relative });
     }
   }
 }
 
-const files = [];
-await walk("dist", files);
-files.push("dist-standalone/locomotion-studio.html", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md");
+async function walkAbsolute(absoluteDir, namePrefix, output) {
+  const entries = await readdir(absoluteDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const absolute = path.join(absoluteDir, entry.name);
+    const name = namePrefix + "/" + entry.name;
+    if (entry.isDirectory()) {
+      await walkAbsolute(absolute, name, output);
+    } else if (entry.isFile()) {
+      output.push({ absolute, name });
+    }
+  }
+}
 
+const entries = [];
+await walk("dist", entries);
+// The package ships an English manual; the repository README stays the Chinese developer page.
+entries.push({ absolute: path.join(root, "packaging", "README.md"), name: "README.md" });
+for (const file of ["LICENSE", "THIRD_PARTY_NOTICES.md"]) {
+  entries.push({ absolute: path.join(root, file), name: file });
+}
+// The launcher serves the extracted folder on loopback, so the bundled packs load by default.
+for (const file of ["README-FIRST.txt", "Run-Studio.bat", "Serve-Studio.ps1"]) {
+  entries.push({ absolute: path.join(root, "packaging", file), name: file });
+}
+
+const standalone = path.join(root, "dist-standalone", "locomotion-studio.html");
 // The single-file app also sits at the archive root so extracting and double-clicking the
 // obvious file works without hunting inside dist-standalone.
-const entries = files.map((relative) => ({ relative, name: relative.split(path.sep).join("/") }));
-entries.push({ relative: "dist-standalone/locomotion-studio.html", name: "locomotion-studio.html" });
+entries.push({ absolute: standalone, name: "dist-standalone/locomotion-studio.html" });
+entries.push({ absolute: standalone, name: "locomotion-studio.html" });
+await walkAbsolute(demoAssets, "Demo/Assets", entries);
 
 // Fixed timestamp so the same inputs produce the same archive.
 const DOS_TIME = 0;
@@ -85,7 +118,7 @@ let offset = 0;
 
 for (const entry of entries) {
   const name = entry.name;
-  const raw = await readFile(path.join(root, entry.relative));
+  const raw = await readFile(entry.absolute);
   const nameBuffer = Buffer.from(name, "utf8");
   const deflated = deflateRawSync(raw, { level: 9 });
   const useDeflate = deflated.length < raw.length;

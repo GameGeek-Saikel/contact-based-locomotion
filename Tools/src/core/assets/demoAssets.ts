@@ -6,6 +6,7 @@ import { commitLoadedAsset } from "./importFlow";
 import { DEMO_BUNDLE_NAME } from "./demoClips";
 import type { DemoSource } from "./demoClips";
 import { t } from "../../i18n";
+import { isLocalFilePage, matchDemoFiles, pickDemoFolder } from "./demoAssetFiles";
 
 /** One source file of the demo bundle. Paths are relative to Demo/Assets. */
 export interface DemoAssetSpec {
@@ -179,31 +180,52 @@ export function replaceDemoClips(
 
 let activeDemoLoad: AbortController | null = null;
 
+/** Reads one bundle file; a served page requests it, a local page asks for the folder once. */
+type DemoFileSource = (spec: Pick<DemoAssetSpec, "file" | "path">) => Promise<File>;
+
 /**
- * Load the demo UAL bundle from the repository-relative Demo/Assets directory.
+ * Load the demo UAL bundle from the page-relative Demo/Assets directory.
  *
- * The files are intentionally not bundled with the tool: when the directory is absent, for
- * example in a single-file build opened over the local-file protocol, the call logs one line and leaves the
- * studio empty for a manual import.
+ * A served page requests the six GLBs. A page opened over the local-file protocol cannot fetch
+ * sibling files, so it asks for the extracted package folder and reads the same six files from
+ * the selection; cancelling the folder picker leaves the studio empty for a manual import.
  */
 export async function loadDemoAssets(): Promise<boolean> {
   if (activeDemoLoad !== null) return false;
   const store = useStudioStore.getState();
   if (typeof window === "undefined") return false;
-  if (window.location.protocol === "file" + ":") {
-    store.log("info", "asset", t("asset-log-demo-file-mode"));
-    return false;
-  }
 
   const controller = new AbortController();
   activeDemoLoad = controller;
   const names = [...DEMO_ASSETS, ...DEMO_TURN_ASSETS].map((spec) => spec.file);
   try {
+    let source: DemoFileSource;
+    if (isLocalFilePage()) {
+      store.log("info", "asset", t("asset-log-demo-file-mode"));
+      const selected = await pickDemoFolder();
+      if (controller.signal.aborted) return false;
+      if (selected.length === 0) return false;
+      const matched = matchDemoFiles(selected, [...DEMO_ASSETS, ...DEMO_TURN_ASSETS]);
+      const primaryPath = DEMO_ASSETS[0]?.path ?? "";
+      if (!matched.has(primaryPath)) {
+        const message = t("asset-log-demo-not-found", { message: "Demo/Assets" });
+        store.log("info", "asset", message);
+        store.notice("error", message);
+        return false;
+      }
+      source = (spec) => {
+        const file = matched.get(spec.path);
+        return file === undefined ? Promise.reject(new Error(spec.file)) : Promise.resolve(file);
+      };
+    } else {
+      source = (spec) => fetchDemoAssetFile(spec, controller.signal);
+    }
+
     store.log("info", "asset", t("asset-log-demo-loading", { name: DEMO_BUNDLE_NAME }));
     const files: File[] = [];
     for (const spec of DEMO_ASSETS) {
       if (controller.signal.aborted) return false;
-      files.push(await fetchDemoAssetFile(spec, controller.signal));
+      files.push(await source(spec));
     }
     if (controller.signal.aborted) return false;
 
@@ -246,7 +268,7 @@ export async function loadDemoAssets(): Promise<boolean> {
     for (const spec of DEMO_TURN_ASSETS) {
       if (controller.signal.aborted) return false;
       try {
-        const file = await fetchDemoAssetFile(spec, controller.signal);
+        const file = await source(spec);
         const outcome = await loadAssetFiles({
           files: [file],
           upAxis: useStudioStore.getState().settings.upAxis,
@@ -293,6 +315,7 @@ export async function loadDemoAssets(): Promise<boolean> {
     if (controller.signal.aborted) return false;
     const message = error instanceof Error ? error.message : String(error);
     store.log("info", "asset", t("asset-log-demo-not-found", { message }));
+    store.notice("error", t("asset-log-demo-not-found", { message }));
     return false;
   } finally {
     if (activeDemoLoad === controller) activeDemoLoad = null;
