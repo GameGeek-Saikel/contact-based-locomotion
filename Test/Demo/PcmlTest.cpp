@@ -12,6 +12,7 @@
 
 #include <Demo/App/Showcase/TerrainWorld.h>
 #include <Demo/Kit/Scene/ProceduralTerrain.h>
+#include <Demo/Reference/Pcmf/PcmfReference.h>
 
 #include <Cbl/Math/Quantization.h>
 
@@ -48,6 +49,21 @@ namespace
     constexpr float FixedDeltaSeconds{1.0F / 60.0F};
     constexpr float WalkSpeed{1.4F};
     constexpr float RunSpeed{4.6F};
+
+    /** @return One named walk primitive for the kernel-only test loop. */
+    [[nodiscard]] std::vector<Cbl::Pcmf::FieldPrimitiveInfo> MakeWalkPrimitiveTable()
+    {
+        Cbl::Pcmf::FieldPrimitiveInfo info{};
+        info.PrimitiveId = 0U;
+        info.RegimeId = static_cast<std::uint32_t>(Cbl::Kernel::Coupling::ContactRegime::Walk);
+        info.DirectionId = static_cast<std::uint32_t>(Cbl::Kernel::Coupling::GaitDirection::Forward);
+        info.SpeedAnchor = 1.0F;
+        info.Stride = 1.4F;
+        info.VelocityX = 1.0F;
+        std::snprintf(info.Name, sizeof(info.Name), "%s", "Walk_Fwd_Loop");
+        std::snprintf(info.SourceClip, sizeof(info.SourceClip), "%s", "Walk_Fwd_Loop");
+        return std::vector<Cbl::Pcmf::FieldPrimitiveInfo>{info};
+    }
 
     [[nodiscard]] PcmlInput ForwardInput(bool InRun = false) noexcept
     {
@@ -688,15 +704,16 @@ TEST(Pcml, HostPoseKeepsItsOwnRootWithoutTheSolveCorrection)
     }
 }
 
-TEST(Pcml, InfiniteSlopeIsAThirtyDegreeTriangleMesh)
+TEST(Pcml, InfiniteSlopeIsAnEighteenDegreeTriangleMesh)
 {
     namespace Scene = Cbl::Demo::Scene;
     namespace Showcase = Cbl::Demo::Showcase;
 
     constexpr double DegreesToRadians{0.017453292519943295};
     constexpr double RawToMeters{1.0 / 16777216.0};
-    const double expectedSlope{std::tan(30.0 * DegreesToRadians)};
+    constexpr double expectedSlope{0.33};
 
+    EXPECT_NEAR(std::tan(Scene::InfiniteSlopeDegrees * DegreesToRadians), expectedSlope, 2.0e-4);
     EXPECT_NEAR(Scene::GetInfiniteProfile(Scene::InfiniteProfile::Slope).Slope, expectedSlope, 1.0e-5);
     EXPECT_NEAR(Scene::InfiniteHeight(Scene::InfiniteProfile::Slope, 12.0F), expectedSlope * 12.0, 1.0e-4);
 
@@ -719,7 +736,7 @@ TEST(Pcml, InfiniteSlopeIsAThirtyDegreeTriangleMesh)
         const double cy{static_cast<double>(triangle.C.Y) * RawToMeters};
         const double cz{static_cast<double>(triangle.C.Z) * RawToMeters};
 
-        // Every vertex lies on the same 30 degree plane z = tan(30) * x (L forward).
+        // Every vertex lies on the same 18.26 degree plane z = 0.33 * x (L forward).
         EXPECT_NEAR(az, expectedSlope * ax, 1.0e-4);
         EXPECT_NEAR(bz, expectedSlope * bx, 1.0e-4);
         EXPECT_NEAR(cz, expectedSlope * cx, 1.0e-4);
@@ -745,6 +762,35 @@ TEST(Pcml, InfiniteSlopeIsAThirtyDegreeTriangleMesh)
     EXPECT_EQ(trail.World.World.TriangleCount, Scene::InfiniteStepCount * 2U);
 }
 
+TEST(Pcml, InfiniteTrailsCoverLateralEightWayMovement)
+{
+    namespace Showcase = Cbl::Demo::Showcase;
+    Showcase::InfiniteTrail slope{};
+    Showcase::BuildInfiniteTrail(Showcase::TerrainPreset::Slope, 0.0F, slope);
+    ASSERT_EQ(slope.World.World.MeshCount, 1U);
+    double minY{1.0e30};
+    double maxY{-1.0e30};
+    for (std::uint32_t index{0U}; index < slope.World.World.TriangleCount; ++index)
+    {
+        const auto& triangle{slope.World.World.Triangles[index]};
+        minY = std::min({minY,
+                         static_cast<double>(triangle.A.Y) / 16777216.0,
+                         static_cast<double>(triangle.B.Y) / 16777216.0,
+                         static_cast<double>(triangle.C.Y) / 16777216.0});
+        maxY = std::max({maxY,
+                         static_cast<double>(triangle.A.Y) / 16777216.0,
+                         static_cast<double>(triangle.B.Y) / 16777216.0,
+                         static_cast<double>(triangle.C.Y) / 16777216.0});
+    }
+    EXPECT_LE(minY, -100.0);
+    EXPECT_GE(maxY, 100.0);
+
+    Showcase::InfiniteTrail stairs{};
+    Showcase::BuildInfiniteTrail(Showcase::TerrainPreset::Stairs, 0.0F, stairs);
+    ASSERT_GT(stairs.World.World.BoxCount, 0U);
+    EXPECT_LE(static_cast<double>(stairs.World.World.Boxes[0].Min.Y) / 16777216.0, -100.0);
+    EXPECT_GE(static_cast<double>(stairs.World.World.Boxes[0].Max.Y) / 16777216.0, 100.0);
+}
 TEST(Pcml, InfiniteStairsShareExactTreadBoundaries)
 {
     namespace Scene = Cbl::Demo::Scene;
@@ -1287,4 +1333,365 @@ TEST(Pcml, LateralMirrorFlipsTheAuthoredRowIntoTheReflectedHostFrame)
     const Cbl::Kernel::Drive::StepResult mirroredStep{runOneTick(mirrored)};
     EXPECT_NEAR(authoredStep.Drive.DriveY, 8.0, 0.1);
     EXPECT_NEAR(mirroredStep.Drive.DriveY, -8.0, 0.1);
+}
+
+TEST(Pcml, FootPlantingLandsOnSlopeAndTilts)
+{
+    Cbl::Demo::Showcase::InfiniteTrail trail{};
+    Cbl::Demo::Showcase::BuildInfiniteTrail(Cbl::Demo::Showcase::TerrainPreset::Slope, 0.0F, trail);
+    const Cbl::Pcmf::Skeleton skeleton{Cbl::PcmfReference::MakeReferenceSkeleton()};
+
+    Cbl::Demo::PcmfLab::FootPlantConfig config{};
+    config.SoleThickness[0] = 0.02F;
+    config.SoleThickness[1] = 0.02F;
+    Cbl::Demo::PcmfLab::FootPlanting planting{};
+    ASSERT_TRUE(planting.Initialize(skeleton, config));
+
+    Cbl::Pcmf::Pose pose{Cbl::Pcmf::MakeBindPose(skeleton)};
+    const Cbl::Pcmf::Vector3 body{0.0F, 0.0F, 0.95F};
+    for (std::uint32_t tick{0U}; tick < 90U; ++tick)
+    {
+        planting.Update(pose, body, 0.0F, {1.0F, 0.0F, 0.0F}, trail.World.World, 0x03U, FixedDeltaSeconds);
+    }
+
+    const double normalLength{std::sqrt(1.0 + (0.33 * 0.33))};
+    const Cbl::Pcmf::Vector3 expectedNormal{
+        static_cast<float>(-0.33 / normalLength), 0.0F, static_cast<float>(1.0 / normalLength)};
+    for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+    {
+        const Cbl::Demo::PcmfLab::FootPlantSample& sample{planting.GetSample(limb)};
+        EXPECT_EQ(sample.HasGround, 1U) << "limb " << limb;
+        EXPECT_NEAR(sample.Gap, config.Skin, 0.03F) << "limb " << limb;
+        EXPECT_NEAR(sample.Slope, static_cast<float>(std::atan(0.33)), 0.02F) << "limb " << limb;
+        EXPECT_LT(sample.Tilt, 0.15F) << "limb " << limb;
+        EXPECT_GT(sample.KneeBend, 0.0F) << "limb " << limb;
+        EXPECT_NEAR(sample.Normal.X, expectedNormal.X, 0.02F) << "limb " << limb;
+        EXPECT_NEAR(sample.Normal.Y, expectedNormal.Y, 0.02F) << "limb " << limb;
+        EXPECT_NEAR(sample.Normal.Z, expectedNormal.Z, 0.02F) << "limb " << limb;
+    }
+
+    Cbl::Pcmf::WorldPose world{};
+    Cbl::Pcmf::EvaluateFk(skeleton, pose, body, 0.0F, world);
+    for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+    {
+        const Cbl::Pcmf::LimbChain& chain{skeleton.Limbs[limb]};
+        ASSERT_LT(chain.AnkleJoint, world.JointCount);
+        const Cbl::Pcmf::Vector3 footUp{
+            Cbl::Pcmf::Rotate(world.Joints[chain.AnkleJoint].Rotation, Cbl::Pcmf::Vector3{0.0F, 0.0F, 1.0F})};
+        EXPECT_GT(Cbl::Pcmf::Dot(footUp, expectedNormal), 0.94F) << "limb " << limb;
+    }
+}
+
+TEST(Pcml, KernelOnlySlopeFootContactIsMeasured)
+{
+    PcmlConfig config{};
+    config.UseKernelBody = 1U;
+    config.KernelOnly = 1U;
+    config.AutoDrive = 1U;
+    config.ForcedPrimitiveId = 1;
+    config.Terrain = 2U;
+    PcmlLoop loop{};
+    ASSERT_TRUE(
+        loop.InitializeKernelOnly(config, Cbl::PcmfReference::MakeReferenceSkeleton(), MakeWalkPrimitiveTable()))
+        << loop.GetLastError();
+
+    for (std::uint32_t tick{0U}; tick < 30U; ++tick)
+    {
+        loop.Tick();
+        ASSERT_TRUE(loop.IsHealthy()) << "tick " << tick << ": " << loop.GetLastError();
+    }
+    float bestGap{1.0e9F};
+    float bestNormal{1.0F};
+    for (int limb{0}; limb < 2; ++limb)
+    {
+        const Cbl::Demo::PcmfLab::PcmlFootContact contact{loop.GetFootContact(limb)};
+        if (contact.HasGround != 0U)
+        {
+            bestGap = std::min(bestGap, std::fabs(contact.Gap));
+            bestNormal = std::min(bestNormal, contact.Normal.Z);
+        }
+    }
+    EXPECT_LT(bestGap, 0.08F);
+    EXPECT_NEAR(bestNormal, static_cast<float>(1.0 / std::sqrt(1.0 + (0.33 * 0.33))), 0.02F);
+}
+
+TEST(Pcml, ClipSupportDutyIsTheUnionOfTheContactWindows)
+{
+    ClipContactSet walk{};
+    walk.DurationS = 1.3333F;
+    walk.Loop = true;
+    walk.Count[0] = 1U;
+    walk.Windows[0][0] = ClipContact{0.0F, 0.6667F};
+    walk.Count[1] = 1U;
+    walk.Windows[1][0] = ClipContact{0.6667F, 1.3333F};
+    EXPECT_NEAR(Cbl::Demo::PcmfLab::ComputeSupportDuty(walk), 1.0F, 1.0e-4F);
+
+    ClipContactSet run{};
+    run.DurationS = 1.0F;
+    run.Loop = true;
+    run.Count[0] = 1U;
+    run.Windows[0][0] = ClipContact{0.0F, 0.30F};
+    run.Count[1] = 1U;
+    run.Windows[1][0] = ClipContact{0.50F, 0.80F};
+    EXPECT_NEAR(Cbl::Demo::PcmfLab::ComputeSupportDuty(run), 0.60F, 1.0e-4F);
+
+    ClipContactSet overlap{};
+    overlap.DurationS = 1.0F;
+    overlap.Count[0] = 1U;
+    overlap.Windows[0][0] = ClipContact{0.1F, 0.7F};
+    overlap.Count[1] = 1U;
+    overlap.Windows[1][0] = ClipContact{0.4F, 0.9F};
+    EXPECT_NEAR(Cbl::Demo::PcmfLab::ComputeSupportDuty(overlap), 0.80F, 1.0e-4F);
+}
+
+TEST(Pcml, WalkKeepsGroundSupportOnThirtyThreePercent)
+{
+    PcmlConfig config{};
+    config.UseKernelBody = 1U;
+    config.KernelOnly = 1U;
+    config.AutoDrive = 1U;
+    config.ForcedPrimitiveId = 0;
+    config.Terrain = 2U;
+    PcmlLoop loop{};
+    ASSERT_TRUE(
+        loop.InitializeKernelOnly(config, Cbl::PcmfReference::MakeReferenceSkeleton(), MakeWalkPrimitiveTable()))
+        << loop.GetLastError();
+    loop.SetForcedPrimitive(0);
+
+    ClipContactSet set{};
+    set.DurationS = 1.3333F;
+    set.Loop = true;
+    set.Count[0] = 1U;
+    set.Windows[0][0] = ClipContact{0.0F, 0.6667F};
+    set.Count[1] = 1U;
+    set.Windows[1][0] = ClipContact{0.6667F, 1.3333F};
+    loop.SetClipContacts(set);
+    ASSERT_NEAR(loop.GetSupportDuty(), 1.0F, 1.0e-4F);
+
+    const float startX{loop.GetBodyPosition().X};
+    for (std::uint32_t tick{0U}; tick < 600U; ++tick)
+    {
+        loop.SetInput(ForwardInput(false));
+        loop.Tick();
+        ASSERT_TRUE(loop.IsHealthy()) << "tick " << tick << ": " << loop.GetLastError();
+        if (tick >= 30U)
+        {
+            EXPECT_GT(loop.GetSupportForce(), 200.0) << "support lost at tick " << tick;
+        }
+    }
+    EXPECT_NEAR(loop.GetSupportDuty(), 1.0F, 1.0e-4F);
+    EXPECT_GT(loop.GetSpeed(), 0.20F);
+    EXPECT_GT(loop.GetBodyPosition().X - startX, 1.0F);
+}
+
+TEST(Pcml, FlatFootPlantingHasNoSingleTickSnap)
+{
+    PcmlConfig config{};
+    config.UseKernelBody = 1U;
+    config.KernelOnly = 1U;
+    config.AutoDrive = 1U;
+    config.ForcedPrimitiveId = 0;
+    config.Terrain = 0U;
+    PcmlLoop loop{};
+    ASSERT_TRUE(
+        loop.InitializeKernelOnly(config, Cbl::PcmfReference::MakeReferenceSkeleton(), MakeWalkPrimitiveTable()))
+        << loop.GetLastError();
+
+    ClipContactSet set{};
+    set.DurationS = 1.3333F;
+    set.Loop = true;
+    set.Count[0] = 1U;
+    set.Windows[0][0] = ClipContact{0.0F, 0.6667F};
+    set.Count[1] = 1U;
+    set.Windows[1][0] = ClipContact{0.6667F, 1.3333F};
+    loop.SetClipContacts(set);
+
+    Cbl::Pcmf::Vector3 previous[2]{};
+    bool havePrevious[2]{false, false};
+    float worst{0.0F};
+    for (std::uint32_t tick{0U}; tick < 180U; ++tick)
+    {
+        loop.SetInput(ForwardInput(false));
+        loop.Tick();
+        ASSERT_TRUE(loop.IsHealthy()) << "tick " << tick << ": " << loop.GetLastError();
+        for (int limb{0}; limb < 2; ++limb)
+        {
+            const Cbl::Demo::PcmfLab::PcmlFootContact contact{loop.GetFootContact(limb)};
+            if (havePrevious[limb])
+            {
+                const float dx{contact.Sole.X - previous[limb].X};
+                const float dy{contact.Sole.Y - previous[limb].Y};
+                const float dz{contact.Sole.Z - previous[limb].Z};
+                worst = std::max(worst, std::sqrt((dx * dx) + (dy * dy) + (dz * dz)));
+            }
+            previous[limb] = contact.Sole;
+            havePrevious[limb] = true;
+        }
+    }
+    EXPECT_LT(worst, 0.06F);
+}
+TEST(Pcml, JogOnSlopeDoesNotPenetrateTheTerrain)
+{
+    PcmlConfig config{};
+    config.UseKernelBody = 1U;
+    config.AutoDrive = 1U;
+    config.ForcedPrimitiveId = 9;
+    config.Terrain = 2U;
+    PcmlLoop loop{};
+    ASSERT_TRUE(loop.Initialize(config)) << loop.GetLastError();
+    ASSERT_LT(9, static_cast<int>(loop.GetPrimitiveCount()));
+
+    float worstGap{1.0F};
+    for (std::uint32_t tick{0U}; tick < 120U; ++tick)
+    {
+        loop.SetInput(ForwardInput(false));
+        loop.Tick();
+        ASSERT_TRUE(loop.IsHealthy()) << "tick " << tick << ": " << loop.GetLastError();
+        for (int limb{0}; limb < 2; ++limb)
+        {
+            const Cbl::Demo::PcmfLab::PcmlFootContact contact{loop.GetFootContact(limb)};
+            if (contact.HasGround != 0U)
+            {
+                worstGap = std::min(worstGap, contact.Gap);
+            }
+        }
+    }
+    EXPECT_GT(worstGap, -0.012F);
+    const Cbl::Pcmf::Vector3 velocity{loop.GetBodyVelocity()};
+    EXPECT_GT(std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)), 0.50F)
+        << "a jog with enough real stance time must keep climbing the slope";
+}
+TEST(Pcml, BackwardDownhillSpeedStaysBounded)
+{
+    PcmlConfig config{};
+    config.UseKernelBody = 1U;
+    config.AutoDrive = 1U;
+    config.ForcedPrimitiveId = 14;
+    config.Terrain = 2U;
+    PcmlLoop loop{};
+    ASSERT_TRUE(loop.Initialize(config)) << loop.GetLastError();
+
+    float peakSpeed{0.0F};
+    for (std::uint32_t tick{0U}; tick < 900U; ++tick)
+    {
+        loop.SetInput(ForwardInput(false));
+        loop.Tick();
+        ASSERT_TRUE(loop.IsHealthy()) << "tick " << tick << ": " << loop.GetLastError();
+        const Cbl::Pcmf::Vector3 velocity{loop.GetBodyVelocity()};
+        peakSpeed = std::max(peakSpeed, std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y)));
+    }
+    EXPECT_LT(peakSpeed, 8.0F) << "the downhill speed cap must prevent unbounded acceleration";
+}
+TEST(Pcml, SlopeNormalLoadIsBelowTheFlatLoad)
+{
+    const auto runForce = [](std::uint8_t InTerrain)
+    {
+        PcmlConfig config{};
+        config.UseKernelBody = 1U;
+        config.KernelOnly = 1U;
+        config.AutoDrive = 1U;
+        config.ForcedPrimitiveId = 1;
+        config.Terrain = InTerrain;
+        PcmlLoop loop{};
+        EXPECT_TRUE(
+            loop.InitializeKernelOnly(config, Cbl::PcmfReference::MakeReferenceSkeleton(), MakeWalkPrimitiveTable()))
+            << loop.GetLastError();
+        for (std::uint32_t tick{0U}; tick < 20U; ++tick)
+        {
+            loop.Tick();
+            EXPECT_TRUE(loop.IsHealthy()) << loop.GetLastError();
+        }
+        return loop.GetKernelTotalForce();
+    };
+    const float flat{runForce(0U)};
+    const float slope{runForce(2U)};
+    EXPECT_GT(flat, 700.0F);
+    EXPECT_NEAR(slope, flat * static_cast<float>(1.0 / std::sqrt(1.0 + (0.33 * 0.33))), 25.0F);
+}
+
+TEST(Pcml, InfiniteTrailStreamsBackwardDownhill)
+{
+    Cbl::Demo::Showcase::InfiniteTrail flat{};
+    Cbl::Demo::Showcase::BuildInfiniteTrail(Cbl::Demo::Showcase::TerrainPreset::Flat, 0.0F, flat);
+    const std::int64_t initialStart{flat.StartStep};
+    ASSERT_TRUE(Cbl::Demo::Showcase::AdvanceInfiniteTrail(-40.0F, flat));
+    EXPECT_LT(flat.StartStep, initialStart);
+    EXPECT_LE(flat.StartStep, static_cast<std::int64_t>(std::floor(-40.0F)));
+    EXPECT_EQ(flat.World.World.BoxCount, Cbl::Demo::Scene::InfiniteStepCount);
+    bool containsBody{false};
+    for (std::uint32_t index{0U}; index < flat.World.World.BoxCount; ++index)
+    {
+        const auto& box{flat.World.World.Boxes[index]};
+        const float minX{static_cast<float>(static_cast<double>(box.Min.X) / 16777216.0)};
+        const float maxX{static_cast<float>(static_cast<double>(box.Max.X) / 16777216.0)};
+        if ((minX <= -40.0F) && (-40.0F <= maxX))
+        {
+            containsBody = true;
+        }
+    }
+    EXPECT_TRUE(containsBody);
+
+    Cbl::Demo::Showcase::InfiniteTrail slope{};
+    Cbl::Demo::Showcase::BuildInfiniteTrail(Cbl::Demo::Showcase::TerrainPreset::Slope, 0.0F, slope);
+    ASSERT_TRUE(Cbl::Demo::Showcase::AdvanceInfiniteTrail(-120.0F, slope));
+    EXPECT_LE(slope.StartStep, static_cast<std::int64_t>(std::floor(-120.0F)));
+    EXPECT_GT(slope.World.World.TriangleCount, 0U);
+}
+
+TEST(Pcml, InfiniteSlopeKeepsTheBodyOnTheSurfaceDownhill)
+{
+    PcmlConfig config{};
+    config.UseKernelBody = 1U;
+    config.KernelOnly = 1U;
+    config.AutoDrive = 1U;
+    config.ForcedPrimitiveId = 1;
+    config.Terrain = 2U;
+    PcmlLoop loop{};
+    ASSERT_TRUE(
+        loop.InitializeKernelOnly(config, Cbl::PcmfReference::MakeReferenceSkeleton(), MakeWalkPrimitiveTable()))
+        << loop.GetLastError();
+    const std::int64_t initialStart{loop.GetInfiniteStart()};
+    for (std::uint32_t tick{0U}; tick < 600U; ++tick)
+    {
+        loop.Tick();
+        loop.SetInfiniteWindow(loop.GetBodyPosition().X);
+        ASSERT_TRUE(loop.IsHealthy()) << "tick " << tick << ": " << loop.GetLastError();
+    }
+    const float x{loop.GetBodyPosition().X};
+    const float ground{Cbl::Demo::Scene::InfiniteHeight(Cbl::Demo::Scene::InfiniteProfile::Slope, x)};
+    const float height{loop.GetBodyPosition().Z - ground};
+    EXPECT_LT(loop.GetInfiniteStart(), initialStart);
+    EXPECT_GT(height, 0.4F) << "body sank into the slope";
+    EXPECT_LT(height, 1.5F) << "body left the slope and kept flying at x=" << x;
+}
+
+TEST(Pcml, SlopeSwitchKeepsTheBodyOnTheSurfaceDownhill)
+{
+    PcmlConfig config{};
+    config.UseKernelBody = 1U;
+    config.KernelOnly = 1U;
+    config.AutoDrive = 1U;
+    config.ForcedPrimitiveId = 1;
+    config.Terrain = 0U;
+    PcmlLoop loop{};
+    ASSERT_TRUE(
+        loop.InitializeKernelOnly(config, Cbl::PcmfReference::MakeReferenceSkeleton(), MakeWalkPrimitiveTable()))
+        << loop.GetLastError();
+    for (std::uint32_t tick{0U}; tick < 10U; ++tick)
+    {
+        loop.Tick();
+        loop.SetInfiniteWindow(loop.GetBodyPosition().X);
+    }
+    loop.SetTerrain(2U);
+    for (std::uint32_t tick{0U}; tick < 600U; ++tick)
+    {
+        loop.Tick();
+        loop.SetInfiniteWindow(loop.GetBodyPosition().X);
+        ASSERT_TRUE(loop.IsHealthy()) << "tick " << tick << ": " << loop.GetLastError();
+    }
+    const float x{loop.GetBodyPosition().X};
+    const float ground{Cbl::Demo::Scene::InfiniteHeight(Cbl::Demo::Scene::InfiniteProfile::Slope, x)};
+    const float height{loop.GetBodyPosition().Z - ground};
+    EXPECT_GT(height, 0.4F) << "body sank into the slope";
+    EXPECT_LT(height, 1.5F) << "body left the slope and kept flying at x=" << x;
 }

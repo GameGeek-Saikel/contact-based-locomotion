@@ -49,9 +49,9 @@ namespace Cbl::Kernel::Drive
     inline constexpr std::uint64_t BankMagic{0x45564952444C4243ULL};
 
     /** Bank format tag. */
-    inline constexpr std::uint32_t BankFormat{1U};
+    inline constexpr std::uint32_t BankFormat{2U};
 
-    /** Character properties; the only source of inertia and turn limits. */
+    /** Character properties; the only source of inertia, turn limits, and ground strength. */
     struct Character
     {
         /** Mass, quantum 1 g. */
@@ -65,9 +65,15 @@ namespace Cbl::Kernel::Drive
 
         /** Explicit padding. */
         std::uint32_t Reserved{0U};
+
+        /** Maximum support force against gravity, body-weight multiples; zero disables it. */
+        double MaxForceBodyWeights{0.0};
+
+        /** First-order loading time of the support force, seconds; zero applies it in one tick. */
+        double ForceRiseSeconds{0.0};
     };
 
-    static_assert(Math::HasSizeAndAlign<Character, 16U, 4U>(), "the character block is 16 bytes");
+    static_assert(Math::HasSizeAndAlign<Character, 32U, 8U>(), "the character block is 32 bytes");
     static_assert(Math::IsPodContract<Character>(), "the character block must be trivially copyable");
 
     /** One baked drive row. */

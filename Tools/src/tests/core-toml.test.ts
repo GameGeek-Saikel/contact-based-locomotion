@@ -41,6 +41,9 @@ describe("CBL profile TOML", () => {
     expect(text).toContain('format = "cbl.profile"');
     expect(text).toContain("[character]");
     expect(text).toContain("mass");
+    expect(text).toContain("[character.left]");
+    expect(text).toContain("max_force  = 3.0");
+    expect(text).toContain("force_rise = 0.08");
     expect(text).toContain('[anim."Walk_Fwd_Loop".left.0]');
     expect(text).toContain("friction   = 0.38");
     expect(text).toContain("onset");
@@ -71,6 +74,10 @@ describe("CBL profile TOML", () => {
   it("round-trips every profile value", () => {
     const profile = createDefaultProfile();
     profile.character.mass = 92.5;
+    profile.character.maxForceLeft = 2.2;
+    profile.character.maxForceRight = 2.4;
+    profile.character.forceRiseLeft = 0.15;
+    profile.character.forceRiseRight = 0.18;
     const walk = profile.animations.find((animation) => animation.animId === "Walk_Fwd_Loop");
     if (walk === undefined) throw new Error("missing walk");
     walk.contacts[0]!.friction = 0.42;
@@ -81,6 +88,10 @@ describe("CBL profile TOML", () => {
     const parsedProfile = parsed.parsed;
     expect(parsedProfile).toBeDefined();
     expect(parsedProfile?.character.mass).toBeCloseTo(92.5, 4);
+    expect(parsedProfile?.character.maxForceLeft).toBeCloseTo(2.2, 4);
+    expect(parsedProfile?.character.maxForceRight).toBeCloseTo(2.4, 4);
+    expect(parsedProfile?.character.forceRiseLeft).toBeCloseTo(0.15, 4);
+    expect(parsedProfile?.character.forceRiseRight).toBeCloseTo(0.18, 4);
     const parsedWalk = parsedProfile?.entries.find((entry) => entry.animId === "Walk_Fwd_Loop");
     expect(parsedWalk?.contacts[0]?.friction).toBeCloseTo(0.42, 4);
     expect(parsedWalk?.contacts[0]?.impulse[0]).toBeCloseTo(20, 4);

@@ -9,7 +9,7 @@ byte-comparable.
 | Block | Content |
 |---|---|
 | Header | Magic, format tag, counts, content hash |
-| Character | Mass and turn limits |
+| Character | Mass, turn limits, and the ground-strength capability |
 | Rows | One row per animation, part, and contact index: identifiers, timing, quantized impulse, curve samples, friction demand, limb channel |
 | Media | Gravity, buoyancy, damping, static and kinetic friction per medium |
 | Externals | Preset impulse, offset, onset, duration, curve samples |
@@ -33,6 +33,8 @@ Character
   MassGram               uint32, 1 g
   TurnLatAccelRaw        int32, 1/1024 m/s^2
   PivotYawRateRaw        int32, 1/65536 rad/s
+  MaxForceBodyWeights    double, body-weight force ceiling; 0 disables
+  ForceRiseSeconds       double, first-order loading time, s
 
 Row[RowCount]
   AnimId                 uint32, nonzero, numeric
@@ -63,8 +65,8 @@ Policy
   TickRate, StepsPerSecond
 ```
 
-The fields are stored in a fixed order with explicit padding; the loader validates the sizes before reading. The exact
-byte offsets are frozen by static assertions in the implementation.
+The current format tag is 2. The fields are stored in a fixed order with explicit padding; the loader validates the
+sizes before reading. The exact byte offsets are frozen by static assertions in the implementation.
 
 ## 3. Row identity and order
 
@@ -110,6 +112,7 @@ The bake rejects the bank when:
 - an impulse component is non-finite or the up component is nonzero on a contact row;
 - a curve sample lies outside `[-1, 1]`, `sample[0] != 0`, or `sample[16] <= 0`;
 - a friction demand is zero or not finite;
+- the character mass or turn limits are invalid, or `max_force_bw` / `force_rise_time` is negative or non-finite;
 - a media or policy value is out of range;
 - two rows share a key;
 - the content hash does not match.

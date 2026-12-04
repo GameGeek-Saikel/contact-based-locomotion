@@ -179,6 +179,7 @@ extern "C"
         step.GroundNormalX = input->Intent.GroundNormalX;
         step.GroundNormalY = input->Intent.GroundNormalY;
         step.GroundNormalZ = input->Intent.GroundNormalZ;
+        step.SupportDuty = input->Intent.SupportDuty;
         step.ExternalImpulse = Cbl::Kernel::Physics::ImpulseVector{
             input->Intent.ExternalImpulseX, input->Intent.ExternalImpulseY, input->Intent.ExternalImpulseZ};
         step.ExternalOffset = Cbl::Kernel::Physics::ImpulseVector{
@@ -229,6 +230,7 @@ extern "C"
             summary.Delivered = result.Drive.Limbs[limb].Delivered;
             summary.NormalLoadRaw = result.Drive.Limbs[limb].NormalLoadRaw;
             summary.Traction = result.Drive.Limbs[limb].Traction;
+            summary.SupportForceRaw = result.Drive.Limbs[limb].SupportForceRaw;
             summary.Lambda = result.Drive.Limbs[limb].Lambda;
             summary.TransmissionQ16 = result.Drive.Limbs[limb].TransmissionQ16;
         }
@@ -245,6 +247,8 @@ extern "C"
         output->Ledger.LiftWork = result.Ledger.LiftWork;
         output->Ledger.LiftActuatorBudget = result.Ledger.LiftActuatorBudget;
         output->Ledger.Flags = result.Ledger.Flags;
+        output->SupportForceNewtons = result.SupportForceNewtons;
+        output->SupportTargetNewtons = result.SupportTargetNewtons;
         output->Flags = result.Flags;
         return CblStatus_Ok;
     }

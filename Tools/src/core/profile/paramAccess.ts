@@ -71,6 +71,18 @@ export function readParam(view: ParamAnimationView, specId: string, context: Par
       return profile.character.turnAccel;
     case "character.pivotRate":
       return profile.character.pivotRate;
+    case "character.maxForceLeft":
+      return profile.character.maxForceLeft;
+    case "character.maxForceRight":
+      return profile.character.maxForceRight;
+    case "character.forceRiseLeft":
+      return profile.character.forceRiseLeft;
+    case "character.forceRiseRight":
+      return profile.character.forceRiseRight;
+    case "character.peakPowerLeft":
+      return profile.character.peakPowerLeft;
+    case "character.peakPowerRight":
+      return profile.character.peakPowerRight;
     case "contact.onset":
       return contact?.onset ?? null;
     case "contact.impulseForward":
@@ -156,6 +168,24 @@ export function applyParam(view: ParamAnimationView, specId: string, context: Pa
       return true;
     case "character.pivotRate":
       profile.character.pivotRate = value;
+      return true;
+    case "character.maxForceLeft":
+      profile.character.maxForceLeft = value;
+      return true;
+    case "character.maxForceRight":
+      profile.character.maxForceRight = value;
+      return true;
+    case "character.forceRiseLeft":
+      profile.character.forceRiseLeft = value;
+      return true;
+    case "character.forceRiseRight":
+      profile.character.forceRiseRight = value;
+      return true;
+    case "character.peakPowerLeft":
+      profile.character.peakPowerLeft = value;
+      return true;
+    case "character.peakPowerRight":
+      profile.character.peakPowerRight = value;
       return true;
     case "contact.onset":
       if (contact === undefined) return false;

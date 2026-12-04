@@ -62,6 +62,41 @@ source: "pivot_rate. Low-speed in-place turn limit; at 0 the character can only 
 type: description
 status: initial
 
+<profile-param-max-force-desc>
+source: "max_force. Maximum support force of this limb, as a multiple of m g; 0 disables it."
+type: description
+status: initial
+
+<character-limb-left>
+source: "Left limb"
+status: initial
+
+<character-limb-right>
+source: "Right limb"
+status: initial
+
+<profile-param-max-force>
+source: "Max force"
+status: initial
+
+<profile-param-force-rise>
+source: "Force rise"
+status: initial
+
+<profile-param-peak-power>
+source: "Peak power"
+status: initial
+
+<profile-param-force-rise-desc>
+source: "force_rise. First-order loading time of this limb's support force, s; 0 applies it in one tick."
+type: description
+status: initial
+
+<profile-param-peak-power-desc>
+source: "peak_power. Peak mechanical power of this limb per kilogram of body mass; 0 disables its support power cap."
+type: description
+status: initial
+
 <profile-param-contact-onset>
 source: "Onset"
 status: initial
@@ -586,6 +621,33 @@ status: initial
 
 <check-character-pivot-message>
 source: "pivot_rate cannot be less than 0; it is currently {value}."
+type: sentence
+status: initial
+
+<check-character-strength-title>
+source: "Invalid ground strength"
+status: initial
+
+<check-character-strength-message>
+source: "max_force cannot be less than 0; it is currently {value}."
+type: sentence
+status: initial
+
+<check-character-rise-time-title>
+source: "Invalid strength rise time"
+status: initial
+
+<check-character-rise-time-message>
+source: "force_rise cannot be less than 0; it is currently {value}."
+type: sentence
+status: initial
+
+<check-character-leg-power-title>
+source: "Invalid limb peak power"
+status: initial
+
+<check-character-leg-power-message>
+source: "peak_power cannot be less than 0; it is currently {value}."
 type: sentence
 status: initial
 

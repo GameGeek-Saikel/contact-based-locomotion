@@ -100,3 +100,5 @@ Docs/Paper/*.pdf
 Docs/Paper/*.synctex.gz
 Docs/Paper/*.toc
 Docs/Paper/*.xdv
+
+Docs/megagrants/

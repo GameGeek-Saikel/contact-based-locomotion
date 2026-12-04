@@ -263,6 +263,24 @@ shape = [1.0]
 )TOML";
 }  // namespace
 
+TEST(DriveBankLoader, BakesTheCharacterStrengthFromTheProfile)
+{
+    std::string profile{ProfileText};
+    const std::string pivotLine{"pivot_rate = 143.2"};
+    const std::size_t pivotAt{profile.find(pivotLine)};
+    ASSERT_NE(pivotAt, std::string::npos);
+    profile.replace(pivotAt, pivotLine.size(), "pivot_rate = 143.2\nmax_force_bw = 2.5\nforce_rise_time = 0.12");
+
+    const auto direct{Cbl::Demo::Config::LoadDriveBank(profile, BindingText, TuningText)};
+    ASSERT_TRUE(direct.Ok) << direct.Error;
+    EXPECT_DOUBLE_EQ(direct.Bank.Character.MaxForceBodyWeights, 2.5);
+    EXPECT_DOUBLE_EQ(direct.Bank.Character.ForceRiseSeconds, 0.12);
+
+    const auto project{Cbl::Demo::Config::LoadDriveBankFromProject(ProjectText, profile)};
+    ASSERT_TRUE(project.Ok) << project.Error;
+    EXPECT_DOUBLE_EQ(project.Bank.Character.MaxForceBodyWeights, 2.5);
+    EXPECT_DOUBLE_EQ(project.Bank.Character.ForceRiseSeconds, 0.12);
+}
 TEST(DriveBankLoader, ProjectAndProfileMatchTheLegacyThreeDocuments)
 {
     const auto legacy = Cbl::Demo::Config::LoadDriveBank(ProfileText, BindingText, TuningText);

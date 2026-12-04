@@ -8,6 +8,7 @@
  */
 
 #include <Cbl/Core/Drive/Step.h>
+#include <Cbl/Core/Drive/Support.h>
 
 #include <algorithm>
 #include <cmath>
@@ -153,6 +154,11 @@ namespace Cbl::Kernel::Drive
             result.Flags |= static_cast<std::uint32_t>(StepFlag::InvalidInput);
             return result;
         }
+        if (!std::isfinite(InInput.SupportDuty) || (InInput.SupportDuty < 0.0) || (InInput.SupportDuty > 1.0))
+        {
+            result.Flags |= static_cast<std::uint32_t>(StepFlag::InvalidInput);
+            return result;
+        }
 
         ResolvedRow rows[MaxLimbs]{};
         ResolveRows(bank, InInput.Directive, rows);
@@ -211,6 +217,48 @@ namespace Cbl::Kernel::Drive
             result.Flags |= static_cast<std::uint32_t>(StepFlag::SlopeGravity);
         }
 
+        SupportInput supportInput{};
+        supportInput.MassKilograms = mass;
+        supportInput.GravityMps2 = media.GravityMps2;
+        if (InInput.HasGroundNormal != 0U)
+        {
+            supportInput.NormalX = InInput.GroundNormalX;
+            supportInput.NormalY = InInput.GroundNormalY;
+            supportInput.NormalZ = InInput.GroundNormalZ;
+        }
+        supportInput.SupportDuty = InInput.SupportDuty;
+        supportInput.MaxForceBodyWeights = bank.Character.MaxForceBodyWeights;
+        supportInput.ForceRiseSeconds = bank.Character.ForceRiseSeconds;
+        for (std::uint32_t limb{0U}; limb < MaxLimbs; ++limb)
+        {
+            supportInput.MaxLimbPowerWatts[limb] = InInput.MaxLimbPowerWatts[limb];
+            supportInput.MaxLimbForceNewtons[limb] = InInput.MaxLimbForceNewtons[limb];
+            supportInput.LimbForceRiseSeconds[limb] = InInput.LimbForceRiseSeconds[limb];
+        }
+        supportInput.BodySpeedMps = InInput.BodySpeedMps;
+        supportInput.DeltaSeconds = delta;
+        supportInput.PreviousForceNewtons = InInput.Memory.SupportForceNewtons;
+        for (std::uint32_t limb{0U}; limb < MaxLimbs; ++limb)
+        {
+            const double driveX{static_cast<double>(plantResult.DriveX[limb]) * Math::ImpulseQuantum};
+            const double driveY{static_cast<double>(plantResult.DriveY[limb]) * Math::ImpulseQuantum};
+            supportInput.RowForceNewtons[limb] = std::sqrt(driveX * driveX + driveY * driveY) / delta;
+            supportInput.Loads[limb] =
+                (InInput.HasSupportLoads != 0U) ? InInput.SupportLoads[limb] : InInput.Loads[limb];
+        }
+        const SupportResult support{ComputeSupport(supportInput)};
+        result.SupportForceNewtons = support.ForceNewtons;
+        result.SupportTargetNewtons = support.TargetNewtons;
+        if (HasSupportFlag(support.Flags, SupportFlag::Active))
+        {
+            result.SupportActive = 1U;
+            result.Flags |= static_cast<std::uint32_t>(StepFlag::SupportAssist);
+        }
+        if (HasSupportFlag(support.Flags, SupportFlag::Limited))
+        {
+            result.Flags |= static_cast<std::uint32_t>(StepFlag::SupportLimited);
+        }
+
         ResolveInput resolveInput{};
         resolveInput.Plants = plantResult;
         resolveInput.VelocityX = brakeInput.VelocityX;
@@ -227,6 +275,8 @@ namespace Cbl::Kernel::Drive
             resolveInput.FrictionDemandQ16[limb] = rows[limb].FrictionQ16;
             resolveInput.BrakeX[limb] = brake.ImpulseX[limb];
             resolveInput.BrakeY[limb] = brake.ImpulseY[limb];
+            resolveInput.SupportX[limb] = support.ImpulseX[limb];
+            resolveInput.SupportY[limb] = support.ImpulseY[limb];
         }
         result.Drive = ResolveDrive(resolveInput);
         result.Ledger = result.Drive.Ledger;
@@ -311,6 +361,7 @@ namespace Cbl::Kernel::Drive
 
         result.Memory.PrevIntentX = InInput.IntentDirX;
         result.Memory.PrevIntentY = InInput.IntentDirY;
+        result.Memory.SupportForceNewtons = support.ForceNewtons;
         result.Memory.PrevMovementHeld = InInput.MovementHeld;
         result.Memory.Primed = 1U;
         return result;

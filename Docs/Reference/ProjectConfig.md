@@ -51,6 +51,9 @@ key = value, finite numbers, double-quoted strings, and number arrays.
 | turn_accel | m/s^2 | Lateral acceleration limit of the turn |
 | pivot_rate | deg/s | Maximum turn-in-place yaw rate |
 
+The character's per-limb ground strength (`max_force`, `force_rise`, `peak_power`) is authored in
+[Locomotion profile](LocomotionProfile.md); this table carries body identity and turn limits only.
+
 ### 3.2 tuning
 
 tick_rate_hz, steps_per_second, max_step_height_m, max_slope_cos, stop_speed_mps, and slip_limit_m. The stop and slip
@@ -93,7 +96,7 @@ does not declare.
 |---|---|
 | Stride, measured speed | The host measures the body-ground speed from the clip contact windows with the Studio's duration-weighted sole-centroid mean; a five-sample median removes the heel-to-toe roll, so a backward plant does not overstate the floor. The field primitive keeps its stride and the measured value. |
 | Cadence limit, stance window | Neutral bake defaults (8 Hz, 1.0 s); the clip analysis supplies the contact windows, not these two values. |
-| Loop entry | The measured clip speed. A steady loop's net impulse is zero, so it holds the entered speed; a one-shot starts at rest. |
+| Loop entry | The measured clip speed. A steady loop's net impulse is zero; on a walkable slope the character strength supplies the gravity balance, so the loop holds the entered speed. A one-shot starts at rest. |
 | Clip contacts | The host's analysis of the played clip with the analysis settings. |
 
 LocomotionProfile rows use the animation, part, and contact-index keys; the project supplies the identity and the
@@ -111,9 +114,10 @@ parts. A profile row whose animation or part is absent is a load error.
 | Report | The slip ratio uses the field stride. |
 
 The pure-physics layer is kernel-only: it loads the clip player, the drive bank, and the detected contact windows,
-and runs the kernel drive step plus the raw clip pose. It does not run the PCMF solve, the coupling scheduler, the
-plan, the anchors, or a pose correction. The fused and animation layers build the PCMF binding view from the same
-baked data.
+and runs the kernel drive step plus the raw clip pose. It derives the played action's support duty from those windows;
+the kernel uses that duty with the character strength to cancel gravity on a supported gait. It does not run the PCMF
+solve, the coupling scheduler, the plan, the anchors, or a pose correction. The fused and animation layers build the
+PCMF binding view from the same baked data.
 
 ## 6. Load rules
 

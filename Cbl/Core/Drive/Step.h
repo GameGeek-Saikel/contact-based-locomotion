@@ -34,6 +34,9 @@ namespace Cbl::Kernel::Drive
         /** Previous unit intent Y. */
         double PrevIntentY{0.0};
 
+        /** Ramped strength-limited support force carried across ticks, N. */
+        double SupportForceNewtons{0.0};
+
         /** One while previous movement input was held. */
         std::uint8_t PrevMovementHeld{0U};
 
@@ -45,6 +48,7 @@ namespace Cbl::Kernel::Drive
     };
 
     static_assert(Math::IsPodContract<DriveMemory>(), "the drive memory must be trivially copyable");
+    static_assert(Math::HasSizeAndAlign<DriveMemory, 32U, 8U>(), "the drive memory is 32 bytes");
 
     /** Step flag bits. */
     enum class StepFlag : std::uint32_t
@@ -59,6 +63,8 @@ namespace Cbl::Kernel::Drive
         ClosureMismatch = 1U << 6U,
         YawCapClipped = 1U << 7U,
         OffsetIgnored = 1U << 8U,
+        SupportAssist = 1U << 9U,
+        SupportLimited = 1U << 10U,
     };
 
     /** One step input. */
@@ -93,6 +99,24 @@ namespace Cbl::Kernel::Drive
 
         /** Per-limb contact loads. */
         Contacts::PlantLoad Loads[MaxLimbs]{};
+
+        /** Per-limb loads used only by the support channel; zero falls back to Loads. */
+        Contacts::PlantLoad SupportLoads[MaxLimbs]{};
+
+        /** One when SupportLoads is populated. */
+        std::uint8_t HasSupportLoads{0U};
+
+        /** Peak mechanical power per limb, W; zero disables that limb's cap. */
+        double MaxLimbPowerWatts[MaxLimbs]{};
+
+        /** Maximum support force per limb, N; zero falls back to the global bank cap. */
+        double MaxLimbForceNewtons[MaxLimbs]{};
+
+        /** Per-limb support loading time, s; zero uses the bank fallback. */
+        double LimbForceRiseSeconds[MaxLimbs]{};
+
+        /** Body horizontal speed, m/s. */
+        double BodySpeedMps{0.0};
 
         /** Unit intent direction. */
         double IntentDirX{0.0};
@@ -130,6 +154,9 @@ namespace Cbl::Kernel::Drive
         double GroundNormalX{0.0};
         double GroundNormalY{0.0};
         double GroundNormalZ{1.0};
+
+        /** Loaded-stance fraction of the active action's cycle, [0, 1]; zero disables the support assist. */
+        double SupportDuty{0.0};
 
         /** World external impulse, kg m/s. */
         Physics::ImpulseVector ExternalImpulse{};
@@ -172,6 +199,20 @@ namespace Cbl::Kernel::Drive
 
         /** Accounted facing result. */
         Locomotion::FacingResult Facing{};
+
+        /** Strength-limited support force before the cone, N. */
+        double SupportForceNewtons{0.0};
+
+        /** Requested support force before the strength and row caps, N. */
+        double SupportTargetNewtons{0.0};
+
+        /** One when the support channel delivered a non-zero force. */
+        std::uint8_t SupportActive{0U};
+
+        /** Explicit padding. */
+        std::uint8_t Reserved0{0U};
+        std::uint16_t Reserved1{0U};
+        std::uint32_t Reserved2{0U};
 
         /** Combined work ledger. */
         EnergyLedger Ledger{};

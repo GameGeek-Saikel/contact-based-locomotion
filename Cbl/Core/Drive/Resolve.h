@@ -29,6 +29,8 @@ namespace Cbl::Kernel::Drive
         GripDemand = 1U << 4U,
         InvalidInput = 1U << 5U,
         BrakeClipped = 1U << 6U,
+        SupportAssist = 1U << 7U,
+        SupportClipped = 1U << 8U,
     };
 
     /** Per-limb drive evidence. */
@@ -63,6 +65,9 @@ namespace Cbl::Kernel::Drive
 
         /** Tangential impulse the cone allows, 1/65536 kg m/s. */
         std::int32_t Traction{0};
+
+        /** Support force handed to the cone this tick, N * 1024. */
+        std::int32_t SupportForceRaw{0};
 
         /** Cone lambda, [0, 1]. */
         double Lambda{1.0};
@@ -109,6 +114,10 @@ namespace Cbl::Kernel::Drive
         /** Transition-brake impulse per limb, kg m/s. */
         double BrakeX[MaxLimbs]{};
         double BrakeY[MaxLimbs]{};
+
+        /** Strength-limited support impulse per limb, kg m/s. */
+        double SupportX[MaxLimbs]{};
+        double SupportY[MaxLimbs]{};
     };
 
     static_assert(Math::IsPodContract<ResolveInput>(), "the resolve input must be trivially copyable");
@@ -123,6 +132,10 @@ namespace Cbl::Kernel::Drive
         /** Post-cone transition-brake impulse, kg m/s. */
         double BrakeX{0.0};
         double BrakeY{0.0};
+
+        /** Support impulse handed to the cone, kg m/s. */
+        double SupportX{0.0};
+        double SupportY{0.0};
 
         /** Gravity impulse, kg m/s. */
         double GravityX{0.0};

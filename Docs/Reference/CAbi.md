@@ -10,17 +10,19 @@ result summary are explicit. The ABI is matched by struct size, not by a compati
 |---|---|
 | `CblDriveDirective` | The committed active IDs, Q16 weights, contact indices, release ticks, plan window |
 | `CblDriveLoad` | One per-limb normal load and friction pair |
-| `CblDriveIntent` | Direction, facing, magnitude, turn, ground normal, external impulse, delta, tick |
+| `CblDriveIntent` | Direction, facing, magnitude, turn, ground normal, support duty, external impulse, delta, tick |
 | `CblDriveCoreInput` | Canonical state, fixed working state, bank bytes, directive, plant blob, memory blob, facing blob, loads, intent |
-| `CblDriveCoreResult` | State, working, applied directive, plant blob, memory, facing, per-limb summary, ledger, flags |
+| `CblDriveCoreResult` | State, working, applied directive, plant blob, memory, facing, support force, per-limb summary, ledger, flags |
 | `CblDriveClose` | One plant close: limb, flags, plant id, undelivered impulse, transmission |
 | `CblFixedWorkingState` | The 96-byte 1/2^24 working layer |
 | `CblDriveLimbSummary` | Plant id, contact index, clock, remaining and delivered impulse, load, traction, lambda, transmission |
 | `CblDriveLedger` | Twelve work rows and the closure flags |
 
-The bank is opaque: `cbl_drive_bank_bytes()` returns its byte size, and a host passes the baked bytes. The plant set,
-drive memory, and facing state are fixed-size byte blobs sized by `CBL_DRIVE_PLANT_SET_BYTES`,
-`CBL_DRIVE_MEMORY_BYTES`, and `CBL_DRIVE_FACING_BYTES`. The host owns all of them.
+The bank is opaque: `cbl_drive_bank_bytes()` returns its byte size, and a host passes the baked bytes; it includes the
+character strength block (`max_force_bw`, `force_rise_time`). The plant set, drive memory, and facing state are fixed-size
+byte blobs sized by `CBL_DRIVE_PLANT_SET_BYTES`, `CBL_DRIVE_MEMORY_BYTES`, and `CBL_DRIVE_FACING_BYTES`. The host owns
+all of them. `CblDriveIntent.SupportDuty` is the action's loaded-stance fraction; zero disables the strength support.
+The memory blob carries the ramped support force across ticks.
 
 `CblDriveCoreResult.CloseCount` and `Closes[]` report the plants that closed this tick, including the
 `ImpulseShort` / `WindupMiss` flags and the undelivered impulse. `PlantFlags` is the aggregate close mask.

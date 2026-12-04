@@ -119,6 +119,30 @@ function checkCharacter(input: LoadCheckInput): LoadCheckItem[] {
     const text = texts("character-pivot", { value: num(character.pivotRate) });
     items.push(item("character.pivot", "error", scope, text.title, text.message));
   }
+  if (!finite(character.maxForceLeft) || character.maxForceLeft < 0) {
+    const text = texts("character-strength", { value: num(character.maxForceLeft) });
+    items.push(item("character.maxForceLeft", "error", scope, text.title, text.message));
+  }
+  if (!finite(character.maxForceRight) || character.maxForceRight < 0) {
+    const text = texts("character-strength", { value: num(character.maxForceRight) });
+    items.push(item("character.maxForceRight", "error", scope, text.title, text.message));
+  }
+  if (!finite(character.forceRiseLeft) || character.forceRiseLeft < 0) {
+    const text = texts("character-rise-time", { value: num(character.forceRiseLeft) });
+    items.push(item("character.forceRiseLeft", "error", scope, text.title, text.message));
+  }
+  if (!finite(character.forceRiseRight) || character.forceRiseRight < 0) {
+    const text = texts("character-rise-time", { value: num(character.forceRiseRight) });
+    items.push(item("character.forceRiseRight", "error", scope, text.title, text.message));
+  }
+  if (!finite(character.peakPowerLeft) || character.peakPowerLeft < 0) {
+    const text = texts("character-leg-power", { value: num(character.peakPowerLeft) });
+    items.push(item("character.peakPowerLeft", "error", scope, text.title, text.message));
+  }
+  if (!finite(character.peakPowerRight) || character.peakPowerRight < 0) {
+    const text = texts("character-leg-power", { value: num(character.peakPowerRight) });
+    items.push(item("character.peakPowerRight", "error", scope, text.title, text.message));
+  }
   return items;
 }
 

@@ -54,6 +54,63 @@ root plus the clip pelvis motion, lifted by the retarget sole plane so the mesh,
 floor. The skin and the camera follow that root. Slope gravity, the contact cone, and the energy ledger act on top
 of it. The layer reports the kernel plants and a host lowest-sole slip.
 
+Each tick the host probes the reference world under both mesh soles. A loaded stance foot is pinned to its touchdown
+point, the sole is tilted to the terrain normal, and a two-bone IK places the ankle so the boot, not the bone plane,
+rests on the surface. The knee remembers the authored knee facing from the raw clip, not the pelvis yaw or the travel
+direction. Its lateral coordinate is solved in the authored knee plane and the thigh roll keeps local forward on that
+same direction, so a lateral or diagonal step changes the foot position but not the knee facing. On a slope the
+authored knee can sit behind the hip-ankle line; preserving that side would solve a reverse bend. The probe uses the retargeted
+mesh-to-bone sole offset, and the tilt is rate-limited. The toe and heel are probed separately from the centre. A
+toe-first contact follows the toe without pinning the centre; the stance anchor is created only when both ends are
+down, so the boot rolls into the slope instead of being pulled down by its midpoint. This also keeps a stair edge or
+cross-slope from leaving half of the boot buried while the centre looks clear. Flat ground does not slide the planted
+sole to follow the body; if
+the leg reaches its limit there, the foot releases into a smooth swing instead. On a slope, a reach-limited
+stance may slide the sole target a few millimetres along the plane toward the hip instead of clamping the ankle
+upward, so the boot stays grounded. When the body overruns the anchor, the foot drops the pin and follows the surface
+under the animated position for the rest of that stance. The pose correction is first-order eased in and out, so a
+contact does not snap the boot onto the ground and a release does not snap it back to the authored swing. A swing foot
+only corrects penetration, and a sole, toe, or heel already below the surface is lifted in that tick rather than
+waiting for the blend, because a fast run can otherwise stay buried for its whole short stance. A reach-clamped stance
+keeps the IK pose with the knee on the body-forward pole instead of restoring the authored backward pose, whose knee
+can hyperextend. The HUD reports the probe hit, the lock or follow state, the sole
+gap, the terrain slope, and the foot-to-surface alignment per limb.
+
+The plant load is the true normal load: `N = m g cos(theta)` from the support-plane normal, split by the measured
+foot normals. The drive cone, the friction capacity, and the HUD use that load, and the slope gravity channel uses
+the same normal. The detected contact window is the contact program: a scheduled stance keeps its leg load even
+when the probe momentarily reports a gap, so the gravity support cannot drop out and send the body downhill. The
+foot adapter still applies the anchor or surface follow; the slope-normal fallback supplies the load until the probe
+returns. A swing window drives nothing.
+
+The render pass blends the previous and current fixed-tick pose, root, body, and yaw by the accumulator fraction.
+A display faster than 60 Hz therefore interpolates between simulation ticks instead of repeating the last pose; a
+deterministic capture with one tick per frame disables the blend.
+
+The pure-physics host derives the played action's support duty from its detected contact windows and passes it to the
+kernel. The support ramp can preload in flight because its force is not applied until a plant is loaded; a short
+Jog stance therefore starts near the authored per-limb `force_rise` target instead of starting from zero. With each
+limb's `max_force`, the kernel adds the strength-limited up-slope support. For a short-duty gait the support load is
+extended by the measured toe/heel contact, and each limb's `peak_power` caps that limb's delivered force at its peak
+power for the current speed; zero disables the cap. A downhill governor clamps only the down-slope velocity component
+to `max(reference walk, reference run) * (1 + 0.5 sin(theta))`, so gravity cannot run the body away without bound.
+The support force is applied only during loaded plants. Flat ground gets zero support; a 33 percent slope keeps the walk's flat speed within the
+strength and friction limits; a weaker character or a slippery medium decelerates and falls through the ordinary
+integration. The strength is a character capability, not a per-animation slope parameter.
+
+The foot adapter does not author force. A level walk loop stays on a walkable incline because the profile strength
+support carries the tangential gravity through the loaded stance; the rows keep authoring the gait. If the strength
+or friction cannot pay the demand, the foot contact and row set cannot hide it and the body slides. The probe, anchor,
+and tilt fix the contact geometry and the normal load, not the row set.
+
+The endless trail window streams along the forward axis in both directions, so a downhill slide cannot leave the
+kernel geometry. Its height depends only on that forward coordinate, so the lateral half-width is a wide half-space:
+strafing, diagonal, and eight-way movement stay on the same slope or stair profile without a second streaming axis.
+The slope grid is generated across the full lateral half-width, so its longitudinal lines do not stop at a narrow
+center strip.
+The slope ground-follow window spans more than one tick of the demo's fastest descent; a stair-sized window would
+declare a fast slide airborne and freeze the vertical channel, which reads as a takeoff.
+
 The host groups the detected windows into logical stances: a loop's head fragment (starts at zero) and tail fragment
 (ends at the clip duration) are one wrapped stance. It schedules the previous copy at its elapsed curve share and the
 current copy at its anchor on one half-open tick grid, so the row spreads over the whole stance and the seam does not

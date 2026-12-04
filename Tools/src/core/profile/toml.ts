@@ -113,6 +113,22 @@ export function serializeProfileToml(
   lines.push("turn_accel = " + formatTomlNumber(character.turnAccel));
   lines.push("pivot_rate = " + formatTomlNumber(character.pivotRate));
   lines.push("");
+  for (const limb of ["left", "right"] as const) {
+    lines.push("[character." + limb + "]");
+    lines.push(
+      "max_force  = " +
+        formatTomlNumber(limb === "left" ? character.maxForceLeft : character.maxForceRight),
+    );
+    lines.push(
+      "force_rise = " +
+        formatTomlNumber(limb === "left" ? character.forceRiseLeft : character.forceRiseRight),
+    );
+    lines.push(
+      "peak_power = " +
+        formatTomlNumber(limb === "left" ? character.peakPowerLeft : character.peakPowerRight),
+    );
+    lines.push("");
+  }
 
   for (const animation of profile.animations) {
     for (const contact of sortedContacts(animation.contacts)) {
@@ -143,6 +159,8 @@ export function serializeProfileToml(
 // ---------------------------------------------------------------------------------------
 
 const CHARACTER_KEYS = new Set(["mass", "turn_accel", "pivot_rate"]);
+const CHARACTER_LIMB_KEYS = new Set(["max_force", "force_rise", "peak_power"]);
+const CHARACTER_REQUIRED_KEYS = new Set(["mass", "turn_accel", "pivot_rate"]);
 const CONTACT_KEYS = new Set([
   "friction",
   "onset",
@@ -179,8 +197,9 @@ interface ParseTables {
 }
 
 interface TableRef {
-  kind: "root" | "character" | "contact" | "external" | "unknown";
+  kind: "root" | "character" | "characterLimb" | "contact" | "external" | "unknown";
   animId?: string;
+  limbId?: string;
   part?: string;
   contactIndex?: number;
   externalName?: string;
@@ -254,6 +273,9 @@ function resolveTable(raw: string): TableRef {
   if (raw === "character") return { kind: "character", raw };
   const parts = splitTablePath(raw);
   if (parts === null) return { kind: "unknown", raw };
+  if (parts[0] === "character" && parts.length === 2 && (parts[1] === "left" || parts[1] === "right")) {
+    return { kind: "characterLimb", limbId: parts[1], raw };
+  }
   if (parts[0] === "anim" && parts.length === 4) {
     const animId = parts[1] ?? "";
     const part = parts[2] ?? "";
@@ -375,6 +397,19 @@ export function parseProfileToml(text: string): ParseProfileResult {
       continue;
     }
 
+    if (current.kind === "characterLimb") {
+      if (!CHARACTER_LIMB_KEYS.has(key)) {
+        errors.push(t("toml-error-character-key", { line: lineNumber, key }));
+        continue;
+      }
+      if (typeof value !== "number") {
+        errors.push(t("toml-error-character-number", { line: lineNumber, key }));
+        continue;
+      }
+      tables.character[(current.limbId ?? "") + "." + key] = value;
+      continue;
+    }
+
     if (current.kind === "contact") {
       if (!CONTACT_KEYS.has(key)) {
         errors.push(t("toml-error-contact-key", { line: lineNumber, key }));
@@ -439,7 +474,7 @@ export function parseProfileToml(text: string): ParseProfileResult {
   }
 
   if (tables.format === null) errors.push(t("toml-error-missing-format"));
-  for (const key of CHARACTER_KEYS) {
+  for (const key of CHARACTER_REQUIRED_KEYS) {
     if (tables.character[key] === undefined) errors.push(t("toml-error-missing-character", { key }));
   }
   if (errors.length > 0) return { ok: false, errors };
@@ -523,6 +558,12 @@ export function parseProfileToml(text: string): ParseProfileResult {
         mass: tables.character["mass"] ?? 80,
         turnAccel: tables.character["turn_accel"] ?? 4,
         pivotRate: tables.character["pivot_rate"] ?? 180,
+        maxForceLeft: tables.character["left.max_force"] ?? 0,
+        maxForceRight: tables.character["right.max_force"] ?? 0,
+        forceRiseLeft: tables.character["left.force_rise"] ?? 0,
+        forceRiseRight: tables.character["right.force_rise"] ?? 0,
+        peakPowerLeft: tables.character["left.peak_power"] ?? 0,
+        peakPowerRight: tables.character["right.peak_power"] ?? 0,
       },
       entries,
       externals,

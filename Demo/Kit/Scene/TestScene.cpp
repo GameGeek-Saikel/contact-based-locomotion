@@ -70,7 +70,7 @@ namespace
      *
      * The top face uses the same height function as the kernel mesh. Side and end faces
      * close the wedge so the render never shows the hollow, stepped approximation that
-     * a stack of thin boxes produced. Lines drawn on the incline make the 30 degree
+     * a stack of thin boxes produced. Lines drawn on the incline make the 18.26 degree
      * surface readable from the orbit camera.
      */
     void AddInfiniteSlope(
@@ -138,10 +138,12 @@ namespace
                         sideColor);
 
         constexpr float GridLift{0.005F};
+        constexpr float LaneSpacing{1.0F};
         const Math::Vec3 gridColor{ColorInfiniteSlope * 0.22F};
-        for (int32_t lane{-4}; lane <= 4; ++lane)
+        const int32_t laneCount{static_cast<int32_t>(halfWidth / LaneSpacing)};
+        for (int32_t lane{-laneCount}; lane <= laneCount; ++lane)
         {
-            const float x{static_cast<float>(lane)};
+            const float x{static_cast<float>(lane) * LaneSpacing};
             Render::AddLine(InOutLines, {x, nearTop + GridLift, nearZ}, {x, farTop + GridLift, farZ}, gridColor);
         }
         const int32_t crossLines{static_cast<int32_t>(std::lround(InYEnd - InYStart))};
@@ -437,7 +439,7 @@ namespace Cbl::Demo::Scene
         }
         // The flat base must outrun the free orbit and the zoom-out. At 20 m the patch edge
         // reads as a horizon; 128 m keeps it outside the view at the maximum showcase zoom.
-        constexpr float InfiniteRenderGroundHalfSize{128.0F};
+        constexpr float InfiniteRenderGroundHalfSize{Scene::InfiniteHalfWidth};
         Render::AddGroundPatch(SolidGeometry,
                                {0.0F, base, -InCenterY},
                                InfiniteRenderGroundHalfSize,

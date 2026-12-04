@@ -110,6 +110,18 @@ export interface CharacterProfile {
   turnAccel: number;
   /** Maximum turn-in-place yaw rate, deg/s. */
   pivotRate: number;
+  /** Maximum support force of the left limb, body-weight multiples; 0 disables it. */
+  maxForceLeft: number;
+  /** Maximum support force of the right limb, body-weight multiples; 0 disables it. */
+  maxForceRight: number;
+  /** First-order support loading time of the left limb, s; 0 applies in one tick. */
+  forceRiseLeft: number;
+  /** First-order support loading time of the right limb, s; 0 applies in one tick. */
+  forceRiseRight: number;
+  /** Peak mechanical power of the left limb, W/kg; 0 disables its support power cap. */
+  peakPowerLeft: number;
+  /** Peak mechanical power of the right limb, W/kg; 0 disables its support power cap. */
+  peakPowerRight: number;
 }
 
 /** One procedural `[external.<name>]` force program. */

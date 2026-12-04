@@ -36,6 +36,8 @@
 
 #include <Demo/App/PcmfLab/ClipContacts.h>
 
+#include <Demo/App/PcmfLab/FootPlanting.h>
+
 #include <Demo/Kit/Config/DriveBankLoader.h>
 
 #include <Cbl/Animation/Pcmf/Pcmf.h>
@@ -123,6 +125,21 @@ namespace Cbl::Demo::PcmfLab
         /** Terrain preset: 0 infinite flat, 1 course, 2 infinite slope, 3 infinite stairs. */
         std::uint8_t Terrain{0U};
 
+        /**
+         * When set, the kernel-only host pose probes the terrain under each foot and solves
+         * a stance anchor, a slope tilt, and a two-bone leg IK before the visible FK.
+         */
+        std::uint8_t EnableFootPlanting{1U};
+
+        /** Foot probe sphere radius, metres; the probe bottom represents the mesh sole. */
+        float FootProbeRadius{0.020F};
+
+        /** Vertical mesh-sole offset below the bone sole plane, metres, per limb. */
+        float FootSoleThickness[2]{0.0F, 0.0F};
+
+        /** Static body lowering on a slope, metres of drop per unit of slope tangent. */
+        float SlopeCrouchMeters{0.12F};
+
         std::uint8_t Reserved0{0U};
 
         /** -1 = blended PCMF field; otherwise a reference primitive id. */
@@ -181,6 +198,71 @@ namespace Cbl::Demo::PcmfLab
          * movement input and the run tier. A scripted drive sets it directly.
          */
         float LadderMagnitude{-1.0F};
+    };
+
+    /** One foot's probing and planting result for the last completed tick. */
+    struct PcmlFootContact
+    {
+        /** One when the drive plant of the limb is loaded. */
+        std::uint8_t Loaded{0U};
+
+        /** One when the terrain probe found a walkable surface. */
+        std::uint8_t HasGround{0U};
+
+        /** One while the sole is pinned to a world anchor. */
+        std::uint8_t Planted{0U};
+
+        /** One while the sole follows the surface under the animated foot without an anchor. */
+        std::uint8_t Following{0U};
+
+        /** One when the loaded foot is geometrically in contact this tick. */
+        std::uint8_t Contact{0U};
+
+        /** One when the IK or the anchor clamp changed the requested target. */
+        std::uint8_t Clamped{0U};
+
+        /** One when a loaded foot released its anchor because the body overran it. */
+        std::uint8_t Released{0U};
+
+        /** Terrain hit point under the mesh sole, world metres. */
+        Pcmf::Vector3 Point{};
+
+        /** Actual mesh sole centre after the IK, world metres. */
+        Pcmf::Vector3 Sole{};
+
+        /** Terrain normal, unit length. */
+        Pcmf::Vector3 Normal{0.0F, 0.0F, 1.0F};
+
+        /** World stance anchor; zero while none is held. */
+        Pcmf::Vector3 Anchor{};
+
+        /** Signed mesh-sole gap to the support plane, metres; positive is above. */
+        float Gap{0.0F};
+
+        /** Signed toe and heel gaps before correction, metres. */
+        float ToeGap{0.0F};
+
+        float HeelGap{0.0F};
+
+        /** One when the toe or heel is inside the contact window. */
+        std::uint8_t ToeContact{0U};
+
+        std::uint8_t HeelContact{0U};
+
+        /** Vertical swing correction applied this tick, metres. */
+        float Lift{0.0F};
+
+        /** Angle between the foot up axis and the support normal, radians; zero is flush. */
+        float Tilt{0.0F};
+
+        /** Terrain incline, radians; zero is level ground. */
+        float Slope{0.0F};
+
+        /** Authored mesh-sole vertical speed, m/s; positive is rising. */
+        float Rise{0.0F};
+
+        /** Signed sagittal knee bend, metres^2; positive is a forward knee, negative is hyperextension. */
+        float KneeBend{0.0F};
     };
 
     /**
@@ -393,6 +475,12 @@ namespace Cbl::Demo::PcmfLab
         /** @return Total normal contact force in the last kernel step, newtons. */
         [[nodiscard]] float GetKernelTotalForce() const noexcept;
 
+        /** @return The loaded-stance fraction of the played clip, [0, 1]. */
+        [[nodiscard]] float GetSupportDuty() const noexcept;
+
+        /** @return The strength-limited support force of the last drive tick, N. */
+        [[nodiscard]] double GetSupportForce() const noexcept;
+
         /** @return Horizontal kernel displacement from the reset position, metres. */
         [[nodiscard]] float GetKernelDisplacement() const noexcept;
 
@@ -401,6 +489,9 @@ namespace Cbl::Demo::PcmfLab
          *         kernel-only mode.
          */
         [[nodiscard]] float GetFootSlip(int InLimb) const noexcept;
+
+        /** @return The terrain probe and foot planting result of one limb. */
+        [[nodiscard]] PcmlFootContact GetFootContact(int InLimb) const noexcept;
 
         /** @brief Force one reference field primitive, or -1 to restore blending. */
         void SetForcedPrimitive(std::int32_t InPrimitiveId) noexcept;

@@ -106,6 +106,7 @@ extern "C"
         double GroundNormalX;
         double GroundNormalY;
         double GroundNormalZ;
+        double SupportDuty;
         double ExternalImpulseX;
         double ExternalImpulseY;
         double ExternalImpulseZ;
@@ -155,6 +156,8 @@ extern "C"
         int32_t Delivered;
         int32_t NormalLoadRaw;
         int32_t Traction;
+        int32_t SupportForceRaw;
+        int32_t Reserved2;
         double Lambda;
         uint16_t TransmissionQ16;
         uint16_t Reserved1;
@@ -209,6 +212,8 @@ extern "C"
         uint32_t PlantFlags;
         CblDriveLimbSummary Limbs[CBL_DRIVE_MAX_LIMBS];
         CblDriveLedger Ledger;
+        double SupportForceNewtons;
+        double SupportTargetNewtons;
         uint32_t Flags;
         uint32_t Reserved1;
     } CblDriveCoreResult;

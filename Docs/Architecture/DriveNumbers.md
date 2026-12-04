@@ -101,7 +101,7 @@ more than its load share, and the sum cannot exceed the stopping impulse.
 
 ## 5. Actuator work (accounting only)
 
-The drive delivers the authored impulse in full; no power value limits it. The ledger still measures the work of a
+The drive delivers the authored impulse in full; no power value limits it. The support channel has a separate per-limb peak-power cap. The ledger still measures the work of a
 tick:
 
 ```text

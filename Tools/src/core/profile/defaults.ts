@@ -111,7 +111,7 @@ export function createDefaultAnimation(animId: string, role: ClipRole): Animatio
 export function createDefaultProfile(): LocomotionProfile {
   return {
     format: "cbl.profile",
-    character: { mass: 80, turnAccel: 4, pivotRate: 180 },
+    character: { mass: 80, turnAccel: 4, pivotRate: 180, maxForceLeft: 3, maxForceRight: 3, forceRiseLeft: 0.08, forceRiseRight: 0.08, peakPowerLeft: 14.6, peakPowerRight: 14.6 },
     animations: [
       createDefaultAnimation("Idle_Loop", "idle"),
       createDefaultAnimation("Walk_Fwd_Loop", "walk"),

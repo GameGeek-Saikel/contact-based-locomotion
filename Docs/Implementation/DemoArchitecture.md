@@ -9,7 +9,7 @@ not part of the CBL demo layers.
 |---|---|---|---|---|
 | Fused | --mode fused | Kernel drive step | Kernel contact and budget | Blended PCMF field sampled from UAL |
 | Physics showcase | --mode physics | Kernel drive step | Clip contact windows and host probes | Field primitive table plus full showcase table; no PCMF field |
-| PCMF-only | --mode animation | Host reference integrator | Previous report and synthetic ground | Blended field, manual or preset |
+| Pure animation | --mode animation | Host reference integrator | Host foot probes and synthetic ground | Blended field, manual or preset |
 
 The three layers share Demo/App/PcmfLab/Pcml.*, the fixed tick, the terrain builder, the clip player, and the log.
 The fused and animation layers share the UAL-sampled PCMF field; the physics layer builds the field primitive table
@@ -25,7 +25,7 @@ The fused layer runs the full loop: the kernel writes the body, the PCMF propose
 coupling predicts, corrects, and commits. The physics layer runs a reduced kernel-only tick: it builds the clip
 player, the drive bank, and the detected contact windows, and steps the kernel body with the raw clip pose; the PCMF
 solve, the scheduler, the plan, the anchors, and the pose correction stay off. The animation layer runs the field
-with a host reference integrator and no kernel body.
+with a host reference integrator and no kernel body; its foot planting and slope tilt now hold slopes and stairs.
 
 ## Body ownership
 
@@ -47,6 +47,13 @@ Studio clips under their full SourceClip names, adding the three remaining turn 
 clips. The Expanded supplement loads with UAL1 and UAL2. The detected contact windows open and release the plants;
 the kernel drive step owns displacement. The visible pose is the asset clip at its own clip time, with the authored
 pelvis translation lifted by the retarget sole plane. The layer reports the kernel plants and a host lowest-sole slip.
+A host-side foot adapter probes the mesh sole, pins a loaded stance to its touchdown point, tilts the sole to the
+terrain normal, and solves a two-bone leg IK. When the body overruns the anchor the foot follows the surface instead.
+The plant load is the true slope normal `m g cos(theta)`, so the cone and the friction capacity shrink on an incline.
+Each limb's `max_force`, `force_rise`, and `peak_power` cap the support channel; a downhill governor bounds only the
+down-slope velocity so gravity cannot run the body away. The endless trail window streams in both directions, and the
+slope ground-follow window covers more than one tick of a full-speed descent, so a downhill slide never leaves the
+kernel geometry or freezes the vertical channel.
 
 ## Files
 

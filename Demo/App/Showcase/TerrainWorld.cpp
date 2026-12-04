@@ -7,7 +7,7 @@
  * @brief Deterministic showcase terrain without a render-kit dependency.
  *
  * Flat and stairs are endless sliding box windows; the slope is a continuous
- * 30 degree triangle mesh clipped to the same window, so it is a real incline rather
+ * 18.26 degree triangle mesh clipped to the same window, so it is a real incline rather
  * than a finely stepped staircase. The course preset is the finite test course used
  * by the fused demo.
  */
@@ -226,6 +226,28 @@ namespace Cbl::Demo::Showcase
     {
         const double tread{static_cast<double>(InOutTrail.Config.Tread)};
         const std::int64_t target{static_cast<std::int64_t>(std::floor(static_cast<double>(InBodyX) / tread)) - 8};
+        if (target < InOutTrail.StartStep)
+        {
+            // The body can descend the slope backwards. The window is anchored at the body,
+            // so a backward move rebuilds it at the new anchor instead of leaving the body
+            // outside the geometry (which reads as a takeoff: no contact, no ground follow).
+            InOutTrail.StartStep = target;
+            if (InOutTrail.Profile == Scene::InfiniteProfile::Slope)
+            {
+                BuildSlopeWindow(InOutTrail);
+            }
+            else
+            {
+                InOutTrail.World.World.BoxCount = Scene::InfiniteStepCount;
+                InOutTrail.World.GroundCount = Scene::InfiniteStepCount;
+                for (std::uint32_t index{0U}; index < Scene::InfiniteStepCount; ++index)
+                {
+                    SetStepBox(InOutTrail, index, target + static_cast<std::int64_t>(index));
+                }
+                InOutTrail.NextIndex = 0U;
+            }
+            return true;
+        }
         if (target <= InOutTrail.StartStep)
         {
             return false;

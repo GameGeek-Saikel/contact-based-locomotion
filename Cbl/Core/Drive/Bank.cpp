@@ -78,7 +78,9 @@ namespace Cbl::Kernel::Drive
         }
 
         if (!(Math::DequantizeMass(InBank.Character.Mass) > 0.0) || (InBank.Character.TurnLatAccelRaw < 0) ||
-            (cnl::to_rep<Math::YawRateScalar>{}(InBank.Character.PivotYawRate) < 0))
+            (cnl::to_rep<Math::YawRateScalar>{}(InBank.Character.PivotYawRate) < 0) ||
+            !std::isfinite(InBank.Character.MaxForceBodyWeights) || !(InBank.Character.MaxForceBodyWeights >= 0.0) ||
+            !std::isfinite(InBank.Character.ForceRiseSeconds) || !(InBank.Character.ForceRiseSeconds >= 0.0))
         {
             result.Flags |= static_cast<std::uint32_t>(BankFlag::Character);
             return result;

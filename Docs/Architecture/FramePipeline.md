@@ -15,22 +15,23 @@ tick N
   5  Resolve         active rows and weights -> one ResolvedRow per limb
   6  Plants          open, advance, enable, close; sample onset, net impulse, curve
   7  Brake           transition brake on a grounded no-input or intent-direction-change tick
-  8  Demand          signed curve share per plant
-  9  Cone            one resultant per plant; brake first, drive scaled
- 10  Gravity         slope tangential impulse with a confirmed contact
- 11  Forced          external impulse and its yaw term
- 12  Integrate       v += (J_brake + J_drive + J_gravity + J_forced) / m;
-                     drive as a sustained impulse: p += 0.5 * (v0 + v1) * dt
- 13  Slide           collide and slide; normal removal; lift work on a riser
- 14  Facing          accounted yaw rate from the turn channel
- 15  Write           quantized state, plant counters, energy and angular ledgers, report
- 16  Query           state N, support and contact, applied directive, aim, contact frames
- 17  Predict         report channels the applied directive supports for tick N*
- 18  Animation eval  pattern select -> pose N; propose directive N+1
- 19  Report          pose, phase proposal, anchors, force echo, proposed directive
- 20  Correct         predicted and actual report; bounded pose correction; debt ledger
- 21  Commit          validate the proposed directive for N+1 and commit it
- 22  Snapshot        quantized state, contact snapshot N, report, directive slots, display residual
+  8  Support         strength-limited up-slope force, ramped and distributed by load
+  9  Demand          signed curve share per plant
+ 10  Cone            one resultant per plant; brake first, then support and drive scaled
+ 11  Gravity         slope tangential impulse with a confirmed contact
+ 12  Forced          external impulse and its yaw term
+ 13  Integrate       v += (J_brake + J_support + J_drive + J_gravity + J_forced) / m;
+                     drive and support as sustained impulses: p += 0.5 * (v0 + v1) * dt
+ 14  Slide           collide and slide; normal removal; lift work on a riser
+ 15  Facing          accounted yaw rate from the turn channel
+ 16  Write           quantized state, plant counters, energy and angular ledgers, report
+ 17  Query           state N, support and contact, applied directive, aim, contact frames
+ 18  Predict         report channels the applied directive supports for tick N*
+ 19  Animation eval  pattern select -> pose N; propose directive N+1
+ 20  Report          pose, phase proposal, anchors, force echo, proposed directive
+ 21  Correct         predicted and actual report; bounded pose correction; debt ledger
+ 22  Commit          validate the proposed directive for N+1 and commit it
+ 23  Snapshot        quantized state, contact snapshot N, report, directive slots, display residual
 ```
 
 Stages 1 to 16 are the kernel order; stages 17 to 22 are query, prediction, animation, report, and coupling; stage 23
@@ -39,10 +40,11 @@ position and velocity. The animation owns pose, the phase proposal, the contact 
 proposed directive. The coupling owns the directive slot, prediction, correction, and the ledger, and is never a second
 body writer.
 
-Stage 12 splits the impulse channels by when they act. The drive is a **sustained** impulse: a plant spreads its
-authored row over the whole tick, so the velocity takes the full `dv = J_drive / m` and the position takes the
-trapezoid share `0.5 * dv * dt` for the drive channel. The brake, the slope gravity, and the external impulse stay
-instantaneous at the tick boundary and keep the full `v_after * dt` contribution. Both parts run through the same
+Stage 13 splits the impulse channels by when they act. The drive and the ground-strength support are **sustained**
+impulses: a plant spreads its authored row and the support force over the whole tick, so the velocity takes the full
+`dv = (J_drive + J_support) / m` and the position takes the trapezoid share `0.5 * dv * dt` for those channels. The
+brake, the slope gravity, and the external impulse stay instantaneous at the tick boundary and keep the full
+`v_after * dt` contribution. Both parts run through the same
 fixed working layer, so the split is fixed-point deterministic and allocates nothing. The rule is the one the Studio
 replay uses (`Tools/src/core/simulation/drivePreview.ts`), so a one-shot tick-by-tick position matches the kernel.
 

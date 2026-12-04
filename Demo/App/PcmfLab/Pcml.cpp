@@ -108,6 +108,12 @@ namespace Cbl::Demo::PcmfLab
 
         /** Defined below with the reference body helpers; declared for the kernel step. */
         void Fail(PcmlLoop::State& InOutState, const char* InText, ContractError InError) noexcept;
+
+        /** Defined with the kernel ground helpers; declared for the load fallback. */
+        [[nodiscard]] bool KernelGroundNormal(const PcmlLoop::State& InState,
+                                              double& OutX,
+                                              double& OutY,
+                                              double& OutZ) noexcept;
         [[nodiscard]] float Clamp(float InValue, float InMin, float InMax) noexcept
         {
             return std::clamp(InValue, InMin, InMax);
@@ -378,6 +384,18 @@ namespace Cbl::Demo::PcmfLab
 
         std::uint32_t ClipStanceCount{0U};
 
+        /** Loaded-stance fraction of the played clip, supplied to the drive support channel. */
+        float SupportDuty{0.0F};
+
+        /** Peak mechanical power per limb, W/kg of body mass; zero disables that limb's cap. */
+        std::array<float, Drive::MaxLimbs> LegPeakPowerWPerKg{};
+
+        /** Maximum support force per limb, body-weight multiples. */
+        std::array<float, Drive::MaxLimbs> MaxForceBodyWeights{};
+
+        /** First-order support loading time per limb, seconds. */
+        std::array<float, Drive::MaxLimbs> ForceRiseSeconds{};
+
         /** One while a logical stance is open on the limb, and the stance start it was opened for. */
         std::uint8_t ActiveClipStanceValid[Drive::MaxLimbs]{};
 
@@ -461,6 +479,15 @@ namespace Cbl::Demo::PcmfLab
         };
 
         KernelFoot KernelFeet[Coupling::MaxMotionLimbs]{};
+
+        /** Terrain probing, stance anchor, slope tilt, and two-bone IK of the host pose. */
+        FootPlanting Feet{};
+
+        /** Current static slope crouch used by the fixed stand probe, metres. */
+        float SupportCrouch{0.0F};
+
+        /** One after the foot planting pass has produced a real support measurement. */
+        std::uint8_t FootLoadsMeasured{0U};
 
         /** Baked per-animation drive bank. */
         Drive::Bank Bank{};
@@ -756,6 +783,12 @@ namespace Cbl::Demo::PcmfLab
                 MirrorBankLateral(InOutState.Bank);
             }
             InOutState.Analysis = loaded.Analysis;
+            for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
+            {
+                InOutState.LegPeakPowerWPerKg[limb] = static_cast<float>(loaded.LegPeakPowerWattsPerKilogram[limb]);
+                InOutState.MaxForceBodyWeights[limb] = static_cast<float>(loaded.MaxForceBodyWeights[limb]);
+                InOutState.ForceRiseSeconds[limb] = static_cast<float>(loaded.ForceRiseSeconds[limb]);
+            }
             InOutState.Animations = loaded.Animations;
             InOutState.MediaNames.clear();
             InOutState.MediaNames.reserve(loaded.Media.size());
@@ -850,7 +883,8 @@ namespace Cbl::Demo::PcmfLab
                 // plane used by the envelope.
                 probe.Role = Kernel::Contacts::ProbeRole::ContactProbe;
                 probe.Kind = Kernel::Contacts::ContactKind::FootToe;
-                probe.RadiusRaw = RawMeters(0.055F);
+                probe.RadiusRaw =
+                    RawMeters((InOutState.Config.KernelOnly != 0U) ? InOutState.Config.FootProbeRadius : 0.055F);
                 probe.SkinWidthRaw = 0;
                 probe.BoneNode = -1;
                 probe.Shape = Kernel::Contacts::ShapeKind::Sphere;
@@ -894,11 +928,17 @@ namespace Cbl::Demo::PcmfLab
             // the sole plane, so the envelope may need to recover a few centimetres of
             // penetration after a fast boundary frame. Keep the window wider than one
             // stair height while staying below the 0.45 m obstacle wall.
-            config.Ground.ProbeUpRaw = RawMeters(0.35F);
-            config.Ground.ProbeDownRaw = RawMeters(0.55F);
+            // The pure-physics slope can accelerate without a terminal speed: at 60 Hz a
+            // 36 m/s descent already drops 0.35 m per tick. Keep the slope window wider than
+            // one tick of that fall, otherwise the ground follow declares the body airborne
+            // and the vertical channel never recovers. Flat and stair terrain keep the
+            // step-sized window so a ledge still reads as a ledge.
+            const bool endlessSlope{InOutState.Config.KernelOnly != 0U && InOutState.Config.Terrain == 2U};
+            config.Ground.ProbeUpRaw = RawMeters(endlessSlope ? 1.20F : 0.35F);
+            config.Ground.ProbeDownRaw = RawMeters(endlessSlope ? 1.80F : 0.55F);
             // The kernel drive step descends slopes at the driven speed, so the airborne
             // landing tolerance must cover one tick of slope descent, not one stair edge.
-            config.Ground.LandToleranceRaw = RawMeters(0.30F);
+            config.Ground.LandToleranceRaw = RawMeters(endlessSlope ? 1.00F : 0.30F);
             config.Thrust = Host::Backend::MakeThrustGrant(InOutState.Config.ReferenceRunSpeed);
 
             // Foot probes 0 and 1 carry limbs 0 and 1; containment probes carry no plant.
@@ -907,6 +947,17 @@ namespace Cbl::Demo::PcmfLab
             InOutState.ProbeToLimb[2] = 0xFFU;
             InOutState.ProbeToLimb[3] = 0xFFU;
             InOutState.ProbeToLimbCount = 2U;
+        }
+
+        /** @return The terrain probe and IK configuration of the host pose adapter. */
+        [[nodiscard]] FootPlantConfig MakeFootPlantConfig(const PcmlConfig& InConfig) noexcept
+        {
+            FootPlantConfig config{};
+            config.Enabled = InConfig.EnableFootPlanting;
+            config.ProbeRadius = InConfig.FootProbeRadius;
+            config.SoleThickness[0] = std::max(0.0F, InConfig.FootSoleThickness[0]);
+            config.SoleThickness[1] = std::max(0.0F, InConfig.FootSoleThickness[1]);
+            return config;
         }
 
         /**
@@ -1095,6 +1146,9 @@ namespace Cbl::Demo::PcmfLab
             InOutState.KernelOrigin = InOutState.BodyPosition;
             InOutState.KernelDisplacement = 0.0F;
             InOutState.KernelTotalForce = 0.0F;
+            InOutState.Feet.Reset();
+            InOutState.SupportCrouch = 0.0F;
+            InOutState.FootLoadsMeasured = 0U;
             const std::uint32_t limbCount{
                 std::max<std::uint32_t>(1U, std::min<std::uint32_t>(InOutState.Skeleton.LimbCount, Drive::MaxLimbs))};
             InOutState.DrivePlants = Drive::MakePlantSet(limbCount);
@@ -1149,16 +1203,73 @@ namespace Cbl::Demo::PcmfLab
             {
                 return;
             }
+
+            // The normal load of a slope is m g cos(theta), not m g: the tangential gravity
+            // component is carried by the drive rows, not by the normal contact. Split the
+            // true total by the measured foot normals so a foot on a step and a foot on the
+            // slope each carry their own share. This is the load the cone uses.
+            double normalX{0.0};
+            double normalY{0.0};
+            double normalZ{1.0};
+            bool haveNormal{KernelGroundNormal(InOutState, normalX, normalY, normalZ)};
+            if (!haveNormal)
+            {
+                normalX = 0.0;
+                normalY = 0.0;
+                normalZ = 0.0;
+                double weight{0.0};
+                for (std::uint32_t limb{0U}; limb < Coupling::MaxMotionLimbs; ++limb)
+                {
+                    if (!InOutState.KernelFeet[limb].Supported)
+                    {
+                        continue;
+                    }
+                    const double z{std::clamp(static_cast<double>(InOutState.KernelFeet[limb].Normal.Z), 0.0, 1.0)};
+                    normalX += static_cast<double>(InOutState.KernelFeet[limb].Normal.X) * z;
+                    normalY += static_cast<double>(InOutState.KernelFeet[limb].Normal.Y) * z;
+                    normalZ += z;
+                    weight += z;
+                }
+                if (weight > 1.0e-9)
+                {
+                    normalX /= weight;
+                    normalY /= weight;
+                    normalZ /= weight;
+                    haveNormal = true;
+                }
+                else
+                {
+                    normalX = 0.0;
+                    normalY = 0.0;
+                    normalZ = 1.0;
+                }
+            }
+            const double nz{std::clamp(normalZ, 0.0, 1.0)};
             const float massKg{static_cast<float>(Kernel::Math::DequantizeMass(InOutState.Bank.Character.Mass))};
-            const float budgetForce{(InOutState.Character.Budget.TotalForceRaw > 0)
-                                        ? static_cast<float>(InOutState.Character.Budget.TotalForceRaw) / 1024.0F
-                                        : (massKg * 9.80665F)};
-            InOutState.KernelTotalForce = budgetForce;
-            const float forcePerFoot{budgetForce / static_cast<float>(planted)};
+            const double gravity{InOutState.GravityMps2};
+            const double totalNormal{static_cast<double>(massKg) * gravity * nz};
+            double normalWeight{0.0};
             for (std::uint32_t limb{0U}; limb < Coupling::MaxMotionLimbs; ++limb)
             {
-                InOutState.KernelFeet[limb].NormalForce = InOutState.KernelFeet[limb].Supported ? forcePerFoot : 0.0F;
+                if (InOutState.KernelFeet[limb].Supported)
+                {
+                    normalWeight += std::clamp(static_cast<double>(InOutState.KernelFeet[limb].Normal.Z), 0.0, 1.0);
+                }
             }
+            float totalForce{0.0F};
+            for (std::uint32_t limb{0U}; limb < Coupling::MaxMotionLimbs; ++limb)
+            {
+                if (!InOutState.KernelFeet[limb].Supported)
+                {
+                    continue;
+                }
+                const double weight{std::clamp(static_cast<double>(InOutState.KernelFeet[limb].Normal.Z), 0.0, 1.0)};
+                const double share{(normalWeight > 1.0e-9) ? (weight / normalWeight)
+                                                           : (1.0 / static_cast<double>(planted))};
+                InOutState.KernelFeet[limb].NormalForce = static_cast<float>(totalNormal * share);
+                totalForce += InOutState.KernelFeet[limb].NormalForce;
+            }
+            InOutState.KernelTotalForce = totalForce;
         }
 
         void SyncBodyFromKernel(PcmlLoop::State& InOutState) noexcept
@@ -1268,13 +1379,47 @@ namespace Cbl::Demo::PcmfLab
             OutX = 0.0;
             OutY = 0.0;
             OutZ = 1.0;
-            if ((InState.Config.UseKernelBody == 0U) || (InState.Character.Ground.Grounded == 0U))
+            if (InState.Config.UseKernelBody == 0U)
             {
                 return false;
             }
-            double x{ComponentQ15(InState.Character.Ground.NormalX)};
-            double y{ComponentQ15(InState.Character.Ground.NormalY)};
-            double z{ComponentQ15(InState.Character.Ground.NormalZ)};
+            double x{0.0};
+            double y{0.0};
+            double z{1.0};
+            if (InState.Character.Ground.Grounded != 0U)
+            {
+                x = ComponentQ15(InState.Character.Ground.NormalX);
+                y = ComponentQ15(InState.Character.Ground.NormalY);
+                z = ComponentQ15(InState.Character.Ground.NormalZ);
+            }
+            else
+            {
+                // The body probe owns the support plane while it is grounded. When it is not,
+                // a confirmed foot plane is still valid slope evidence for the drive.
+                double weight{0.0};
+                x = 0.0;
+                y = 0.0;
+                z = 0.0;
+                for (std::uint32_t limb{0U}; limb < Coupling::MaxMotionLimbs; ++limb)
+                {
+                    if (!InState.KernelFeet[limb].Supported)
+                    {
+                        continue;
+                    }
+                    const double cz{std::clamp(static_cast<double>(InState.KernelFeet[limb].Normal.Z), 0.0, 1.0)};
+                    x += static_cast<double>(InState.KernelFeet[limb].Normal.X) * cz;
+                    y += static_cast<double>(InState.KernelFeet[limb].Normal.Y) * cz;
+                    z += cz;
+                    weight += cz;
+                }
+                if (!(weight > 0.0))
+                {
+                    return false;
+                }
+                x /= weight;
+                y /= weight;
+                z /= weight;
+            }
             const double length{std::sqrt((x * x) + (y * y) + (z * z))};
             if (!(length > 1.0e-9))
             {
@@ -1458,11 +1603,37 @@ namespace Cbl::Demo::PcmfLab
             const PcmlInput& input{InOutState.Input};
             const std::uint32_t tick{static_cast<std::uint32_t>(InOutState.Tick)};
 
-            // The probes follow the previous visible pose. The same offsets are used by the host
-            // contact pass at the end of the tick, so the probe geometry has one source.
+            double groundNormalX{0.0};
+            double groundNormalY{0.0};
+            double groundNormalZ{1.0};
+            const bool hasGroundNormal{KernelGroundNormal(InOutState, groundNormalX, groundNormalY, groundNormalZ)};
+            float crouchTarget{0.0F};
+            if ((InOutState.Config.KernelOnly != 0U) && hasGroundNormal && (groundNormalZ > 1.0e-3))
+            {
+                const double tangent{std::sqrt((groundNormalX * groundNormalX) + (groundNormalY * groundNormalY)) /
+                                     groundNormalZ};
+                crouchTarget = static_cast<float>(
+                    std::clamp(static_cast<double>(InOutState.Config.SlopeCrouchMeters) * tangent, 0.0, 0.12));
+            }
+            const float crouchStep{1.2F * InOutState.Config.FixedDeltaSeconds};
+            InOutState.SupportCrouch += std::clamp(crouchTarget - InOutState.SupportCrouch, -crouchStep, crouchStep);
+            const float supportCrouch{InOutState.SupportCrouch};
+
+            // The probes follow the previous visible pose. The sphere bottom is the mesh sole,
+            // not the ankle bone: the pure-physics boot touches the terrain where the skin ends.
+            const bool feetReady{InOutState.Feet.IsInitialized()};
             for (std::uint32_t limb{0U}; limb < 2U; ++limb)
             {
-                const Pcmf::Vector3 sole{SoleCentreWorld(InOutState.Skeleton, InOutState.WorldPose, limb)};
+                Pcmf::Vector3 sole{};
+                if ((InOutState.Config.KernelOnly != 0U) && feetReady)
+                {
+                    sole = InOutState.Feet.GetMeshSoleWorld(limb, InOutState.WorldPose);
+                    sole.Z += InOutState.Config.FootProbeRadius;
+                }
+                else
+                {
+                    sole = SoleCentreWorld(InOutState.Skeleton, InOutState.WorldPose, limb);
+                }
                 const Pcmf::Vector3 offset{Pcmf::Subtract(sole, InOutState.BodyPosition)};
                 Host::Backend::DemoProbePosition& pose{InOutState.StepInput.ProbeOffsets[limb]};
                 pose = Host::Backend::DemoProbePosition{};
@@ -1476,7 +1647,8 @@ namespace Cbl::Demo::PcmfLab
             Host::Backend::DemoProbePosition& stand{InOutState.StepInput.ProbeOffsets[3]};
             stand = Host::Backend::DemoProbePosition{};
             stand.ProbeIndex = 3U;
-            stand.Offset = Host::Geometry::KernelRaw3{0, 0, RawMeters(0.05F - InOutState.Config.BodyHeight)};
+            stand.Offset =
+                Host::Geometry::KernelRaw3{0, 0, RawMeters(0.05F - (InOutState.Config.BodyHeight - supportCrouch))};
             InOutState.StepInput.ProbeOffsetCount = 4U;
             InOutState.StepInput.World = InOutState.Terrain.World;
 
@@ -1586,6 +1758,8 @@ namespace Cbl::Demo::PcmfLab
             // window because no release tick is supplied.
             std::uint32_t pureAnimId{0U};
             std::uint8_t activeContact[2]{0U, 0U};
+            std::uint32_t pureStanceMask{0U};
+            bool pureContactProgram{false};
             // One while a one-shot clip has reached its end and the loop holds the last frame.
             bool primitiveEnded{false};
             if (InOutState.Config.ForcedPrimitiveId >= 0)
@@ -1718,17 +1892,31 @@ namespace Cbl::Demo::PcmfLab
                         support[limb] = (InOutState.PureStanceArmed[limb] != 0U) && scheduled[limb];
                     }
                     const std::uint32_t supportCount{(support[0] ? 1U : 0U) + (support[1] ? 1U : 0U)};
+                    pureStanceMask = (support[0] ? 1U : 0U) | (support[1] ? 2U : 0U);
                     const double massKg{Kernel::Math::DequantizeMass(InOutState.Bank.Character.Mass)};
-                    const double weight{massKg * InOutState.GravityMps2};
+                    const double trueNormal{massKg * InOutState.GravityMps2 * std::clamp(groundNormalZ, 0.0, 1.0)};
                     for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
                     {
                         loads[limb] = Contacts::PlantLoad{};
                         if ((limb < 2U) && support[limb])
                         {
-                            loads[limb].Loaded = 1U;
-                            loads[limb].NormalSumNewtons = weight / static_cast<double>(std::max(supportCount, 1U));
-                            loads[limb].MuStatic = InOutState.MuStatic;
-                            loads[limb].MuKinetic = InOutState.MuKinetic;
+                            const bool measured{InOutState.FootLoadsMeasured != 0U};
+                            // The detected contact window is the support program. A probe gap
+                            // inside a scheduled stance must not remove the leg load: dropping
+                            // it also removes the gravity support and lets the body fall, which
+                            // then makes the next stance miss. Use the measured normal when the
+                            // foot is on the surface and the slope-normal fallback otherwise.
+                            if ((!measured) || InOutState.KernelFeet[limb].Supported || contactsValid)
+                            {
+                                loads[limb].Loaded = 1U;
+                                loads[limb].NormalSumNewtons =
+                                    ((measured) && InOutState.KernelFeet[limb].Supported &&
+                                     (InOutState.KernelFeet[limb].NormalForce > 0.0F))
+                                        ? static_cast<double>(InOutState.KernelFeet[limb].NormalForce)
+                                        : (trueNormal / static_cast<double>(std::max(supportCount, 1U)));
+                                loads[limb].MuStatic = InOutState.MuStatic;
+                                loads[limb].MuKinetic = InOutState.MuKinetic;
+                            }
                         }
                         InOutState.KernelLoads[limb] = loads[limb];
                     }
@@ -1737,6 +1925,7 @@ namespace Cbl::Demo::PcmfLab
                         releaseMask = 0U;
                     }
                     pureAnimId = drive.AnimId;
+                    pureContactProgram = true;
                 }
             }
 
@@ -1759,11 +1948,6 @@ namespace Cbl::Demo::PcmfLab
             }
 
             const ResolvedIntent intent{ResolveIntent(InOutState)};
-
-            double normalX{0.0};
-            double normalY{0.0};
-            double normalZ{1.0};
-            const bool hasGroundNormal{KernelGroundNormal(InOutState, normalX, normalY, normalZ)};
 
             const bool jog{(input.Run != 0U) || (input.Sprint != 0U)};
             const std::uint32_t selectedAnim{jog ? InOutState.JogAnimId : InOutState.WalkAnimId};
@@ -1811,16 +1995,54 @@ namespace Cbl::Demo::PcmfLab
             driveInput.TurnRequest = static_cast<double>(Clamp(input.Turn, -1.0F, 1.0F));
             driveInput.MovementHeld = intent.MovementHeld;
             driveInput.HasGroundNormal = hasGroundNormal ? 1U : 0U;
-            driveInput.GroundNormalX = normalX;
-            driveInput.GroundNormalY = normalY;
-            driveInput.GroundNormalZ = normalZ;
+            driveInput.GroundNormalX = groundNormalX;
+            driveInput.GroundNormalY = groundNormalY;
+            driveInput.GroundNormalZ = groundNormalZ;
+            double supportDuty{static_cast<double>(InOutState.SupportDuty)};
+            if (!(supportDuty > 0.0) && scheduleValid && (appliedPlan.SupportScheduleCount > 0U))
+            {
+                std::uint32_t supportedTicks{0U};
+                for (std::uint32_t index{0U}; index < appliedPlan.SupportScheduleCount; ++index)
+                {
+                    supportedTicks += (appliedPlan.SupportSchedule[index] != 0U) ? 1U : 0U;
+                }
+                supportDuty =
+                    static_cast<double>(supportedTicks) / static_cast<double>(appliedPlan.SupportScheduleCount);
+            }
+            driveInput.SupportDuty = supportDuty;
             driveInput.Tick = tick;
             driveInput.StepIndex = InOutState.Character.StepIndex;
+            driveInput.HasSupportLoads = 1U;
+            const double bodyMass{Kernel::Math::DequantizeMass(InOutState.Bank.Character.Mass)};
             for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
             {
                 driveInput.Loads[limb] = loads[limb];
+                driveInput.SupportLoads[limb] = loads[limb];
                 driveInput.PlantStartShareQ16[limb] = startShares[limb];
+                if ((limb < 2U) && InOutState.Feet.IsInitialized())
+                {
+                    const FootPlantSample& foot{InOutState.Feet.GetSample(limb)};
+                    const bool actualContact{(foot.Contact != 0U) || (foot.ToeContact != 0U) ||
+                                             (foot.HeelContact != 0U)};
+                    if ((InOutState.SupportDuty > 0.0F) && (InOutState.SupportDuty < 0.50F) && actualContact &&
+                        (driveInput.SupportLoads[limb].Loaded == 0U))
+                    {
+                        driveInput.SupportLoads[limb].Loaded = 1U;
+                        driveInput.SupportLoads[limb].NormalSumNewtons = bodyMass * 9.81 * 0.5;
+                    }
+                }
             }
+            for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
+            {
+                driveInput.MaxLimbPowerWatts[limb] =
+                    static_cast<double>(InOutState.LegPeakPowerWPerKg[limb]) * bodyMass;
+                driveInput.MaxLimbForceNewtons[limb] =
+                    static_cast<double>(InOutState.MaxForceBodyWeights[limb]) * bodyMass * 9.81;
+                driveInput.LimbForceRiseSeconds[limb] = static_cast<double>(InOutState.ForceRiseSeconds[limb]);
+            }
+            driveInput.BodySpeedMps =
+                static_cast<double>(std::sqrt((InOutState.BodyVelocity.X * InOutState.BodyVelocity.X) +
+                                              (InOutState.BodyVelocity.Y * InOutState.BodyVelocity.Y)));
             driveInput.ActiveMedia =
                 static_cast<std::uint8_t>(std::min<std::uint32_t>(InOutState.ActiveMedia, Drive::MaxMedia - 1U));
             const Drive::StepResult drive{Drive::StepDrive(driveInput)};
@@ -1861,18 +2083,150 @@ namespace Cbl::Demo::PcmfLab
             const Physics::CanonicalState hostState{InOutState.Character.State};
             Physics::CanonicalState finalState{driveState};
             finalState.PositionZ = hostState.PositionZ;
+            // A downhill fall must not become an unbounded speed source. Cap only the
+            // component that runs down the support plane; lateral and uphill motion stay
+            // untouched. The cap scales gently with grade and uses the character's own
+            // authored walk/run speeds as the baseline.
+            const double surfaceHorizontal{
+                std::sqrt((groundNormalX * groundNormalX) + (groundNormalY * groundNormalY))};
+            if (hasGroundNormal && (surfaceHorizontal > 0.05))
+            {
+                const double downX{groundNormalX / surfaceHorizontal};
+                const double downY{groundNormalY / surfaceHorizontal};
+                const Physics::VelocityVector velocity{Physics::GetVelocity(finalState)};
+                const double downhill{(velocity.X * downX) + (velocity.Y * downY)};
+                const double baseSpeed{
+                    std::max(InOutState.Config.ReferenceWalkSpeed, InOutState.Config.ReferenceRunSpeed)};
+                const double maxDownhill{static_cast<double>(baseSpeed) * (1.0 + (0.5 * surfaceHorizontal))};
+                if (downhill > maxDownhill)
+                {
+                    const double excess{downhill - maxDownhill};
+                    finalState = Physics::SetVelocity(finalState,
+                                                      Physics::VelocityVector{velocity.X - (downX * excess),
+                                                                              velocity.Y - (downY * excess),
+                                                                              velocity.Z});
+                }
+            }
             InOutState.Character.State = finalState;
             Physics::LoadFromCanonical(finalState, InOutState.Character.Working);
             CollectKernelFeet(InOutState);
 
-            float totalForce{0.0F};
-            for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
+            // The contact pass measured the current foot planes. Re-seat the scheduled plant
+            // loads on those planes so the HUD and the next cone see the true normal force.
+            if (InOutState.Config.ForcedPrimitiveId >= 0)
             {
-                totalForce += static_cast<float>(InOutState.KernelLoads[limb].NormalSumNewtons);
+                const double fallbackNormal{Kernel::Math::DequantizeMass(InOutState.Bank.Character.Mass) *
+                                            InOutState.GravityMps2 * std::clamp(groundNormalZ, 0.0, 1.0)};
+                std::uint32_t supportCount{0U};
+                for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+                {
+                    supportCount += (loads[limb].Loaded != 0U) ? 1U : 0U;
+                }
+                for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
+                {
+                    if ((limb < 2U) && (loads[limb].Loaded != 0U))
+                    {
+                        loads[limb].NormalSumNewtons =
+                            ((InOutState.KernelFeet[limb].Supported) &&
+                             (InOutState.KernelFeet[limb].NormalForce > 0.0F))
+                                ? static_cast<double>(InOutState.KernelFeet[limb].NormalForce)
+                                : (fallbackNormal / static_cast<double>(std::max(supportCount, 1U)));
+                        InOutState.KernelLoads[limb] = loads[limb];
+                    }
+                    else if (limb >= 2U)
+                    {
+                        InOutState.KernelLoads[limb] = loads[limb];
+                    }
+                }
+            }
+            float totalForce{InOutState.KernelTotalForce};
+            if (pureContactProgram)
+            {
+                totalForce = 0.0F;
+                for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
+                {
+                    totalForce += static_cast<float>(InOutState.KernelLoads[limb].NormalSumNewtons);
+                }
             }
             InOutState.KernelTotalForce = totalForce;
             InOutState.BodyYaw = static_cast<float>(std::remainder(drive.Facing.State.YawRadians, TwoPi));
             SyncBodyFromKernel(InOutState);
+
+            if ((InOutState.Config.KernelOnly != 0U) && (InOutState.Config.EnableFootPlanting != 0U) &&
+                (InOutState.OverridePoseValid != 0U) && InOutState.Feet.IsInitialized())
+            {
+                std::uint32_t loadedMask{0U};
+                for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+                {
+                    if (((pureStanceMask & (1U << limb)) != 0U) || (loads[limb].Loaded != 0U))
+                    {
+                        loadedMask |= (1U << limb);
+                    }
+                }
+                // The knee is locked to the pelvis facing, not to the travel direction. A
+                // lateral or diagonal step changes where the foot lands, but must not rotate
+                // the knee out of the hip's sagittal plane.
+                const Pcmf::Vector3 poleHint{std::cos(InOutState.BodyYaw), std::sin(InOutState.BodyYaw), 0.0F};
+                InOutState.Feet.Update(InOutState.OverridePose,
+                                       InOutState.BodyPosition,
+                                       InOutState.BodyYaw,
+                                       poleHint,
+                                       InOutState.Terrain.World,
+                                       loadedMask,
+                                       InOutState.Config.FixedDeltaSeconds);
+
+                // The contact pass above sampled the previous visible pose. Re-seat the
+                // support evidence on the pose the solver just planted, so the HUD and the
+                // next plant load read the foot the player sees.
+                double totalNormal{static_cast<double>(Kernel::Math::DequantizeMass(InOutState.Bank.Character.Mass)) *
+                                   InOutState.GravityMps2 * std::clamp(groundNormalZ, 0.0, 1.0)};
+                double normalWeight{0.0};
+                std::uint32_t contactCount{0U};
+                const bool forced{InOutState.Config.ForcedPrimitiveId >= 0};
+                for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+                {
+                    const FootPlantSample& sample{InOutState.Feet.GetSample(limb)};
+                    const bool stance{(!forced) || ((pureStanceMask & (1U << limb)) != 0U) ||
+                                      (loads[limb].Loaded != 0U)};
+                    const bool contact{stance && (sample.Contact != 0U)};
+                    if (contact)
+                    {
+                        normalWeight += std::clamp(static_cast<double>(sample.Normal.Z), 0.0, 1.0);
+                        ++contactCount;
+                    }
+                }
+                double normalSum{0.0};
+                for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+                {
+                    const FootPlantSample& sample{InOutState.Feet.GetSample(limb)};
+                    const bool stance{(!forced) || ((pureStanceMask & (1U << limb)) != 0U) ||
+                                      (loads[limb].Loaded != 0U)};
+                    const bool contact{stance && (sample.Contact != 0U)};
+                    InOutState.KernelLoads[limb] = loads[limb];
+                    if (!contact)
+                    {
+                        InOutState.KernelLoads[limb].NormalSumNewtons = 0.0;
+                        InOutState.KernelFeet[limb].Supported = false;
+                        InOutState.KernelFeet[limb].NormalForce = 0.0F;
+                        continue;
+                    }
+                    const double weight{std::clamp(static_cast<double>(sample.Normal.Z), 0.0, 1.0)};
+                    const double share{(normalWeight > 1.0e-9) ? (weight / normalWeight)
+                                                               : (1.0 / static_cast<double>(contactCount))};
+                    InOutState.KernelLoads[limb].Loaded = 1U;
+                    InOutState.KernelLoads[limb].NormalSumNewtons = totalNormal * share;
+                    InOutState.KernelFeet[limb].Supported = true;
+                    InOutState.KernelFeet[limb].Point = sample.Point;
+                    InOutState.KernelFeet[limb].Normal = sample.Normal;
+                    InOutState.KernelFeet[limb].GroundZ = sample.Point.Z;
+                    InOutState.KernelFeet[limb].NormalForce =
+                        static_cast<float>(InOutState.KernelLoads[limb].NormalSumNewtons);
+                    normalSum += InOutState.KernelLoads[limb].NormalSumNewtons;
+                }
+                InOutState.KernelTotalForce = static_cast<float>(normalSum);
+
+                InOutState.FootLoadsMeasured = 1U;
+            }
         }
 
     }  // namespace
@@ -1929,6 +2283,10 @@ namespace Cbl::Demo::PcmfLab
                                IsFinite(config.ReferenceTurnRateRadians) && (config.ReferenceTurnRateRadians >= 0.0F) &&
                                IsFinite(config.BodyHeight) && (config.BodyHeight > 0.0F) &&
                                IsFinite(config.MaxRootCorrection) && (config.MaxRootCorrection >= 0.0F) &&
+                               IsFinite(config.FootProbeRadius) && (config.FootProbeRadius > 0.0F) &&
+                               IsFinite(config.FootSoleThickness[0]) && (config.FootSoleThickness[0] >= 0.0F) &&
+                               IsFinite(config.FootSoleThickness[1]) && (config.FootSoleThickness[1] >= 0.0F) &&
+                               IsFinite(config.SlopeCrouchMeters) && (config.SlopeCrouchMeters >= 0.0F) &&
                                (config.ReplanIntervalTicks > 0U) && (config.PlanHorizonTicks > 0U)};
         if (!validConfig)
         {
@@ -2070,6 +2428,10 @@ namespace Cbl::Demo::PcmfLab
         {
             Pcmf::EncodePose(Data->ContactPose, Data->Pose);
             Data->Pose.SkeletonId = Data->Skeleton.Id;
+            // A kernel-only host that supplies no clip still has a visible pose: the initial
+            // contact pose. Keep it as the host pose so the foot adapter has a pose to plant.
+            Data->OverridePose = Data->ContactPose;
+            Data->OverridePoseValid = 1U;
         }
         ResetBody(*Data);
         Pcmf::EvaluateFk(Data->Skeleton, Data->ContactPose, Data->BodyPosition, Data->BodyYaw, Data->WorldPose);
@@ -2088,6 +2450,12 @@ namespace Cbl::Demo::PcmfLab
                 Data->Terrain = Data->Infinite.World;
             }
             ConfigureKernelProbes(*Data);
+            if (!Data->Feet.Initialize(Data->Skeleton, MakeFootPlantConfig(config)))
+            {
+                Data->Failed = 1U;
+                Data->LastErrorText = "foot planting initialization failed";
+                return false;
+            }
             ResetKernelBody(*Data);
         }
         SeedObservability(Data->Observability);
@@ -2134,8 +2502,13 @@ namespace Cbl::Demo::PcmfLab
         {
             Pcmf::EncodePose(Data->ContactPose, Data->Pose);
             Data->Pose.SkeletonId = Data->Skeleton.Id;
+            Data->OverridePose = Data->InitialContactPose;
+            Data->OverridePoseValid = 1U;
         }
         Data->AppliedPlan = ContactPlan{};
+        Data->Feet.Reset();
+        Data->SupportCrouch = 0.0F;
+        Data->FootLoadsMeasured = 0U;
         Data->Tick = 0U;
         Data->PrimitiveStartTick = 0U;
         Data->PrimitiveHoldTick = 0U;
@@ -2209,6 +2582,7 @@ namespace Cbl::Demo::PcmfLab
         }
         Data->ClipContacts = normalized;
         Data->ClipStanceCount = BuildClipStances(Data->ClipContacts, Data->ClipStances, 2U * MaxClipContacts);
+        Data->SupportDuty = ComputeSupportDuty(Data->ClipContacts);
         for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
         {
             Data->ActiveClipStanceValid[limb] = 0U;
@@ -3297,13 +3671,22 @@ namespace Cbl::Demo::PcmfLab
         Data->DriveWorking = Physics::FixedWorkingState{};
         Data->DriveMemory = Drive::DriveMemory{};
         Data->Drive = Drive::StepResult{};
+        Data->Feet.Reset();
         for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
         {
+            Data->KernelLoads[limb] = Contacts::PlantLoad{};
+            if (limb < Coupling::MaxMotionLimbs)
+            {
+                Data->KernelFeet[limb] = PcmlLoop::State::KernelFoot{};
+                Data->FootSlip[limb] = 0.0F;
+                Data->KernelSlip[limb].Reset();
+            }
             Data->ActiveClipStanceValid[limb] = 0U;
             Data->ActiveClipStanceStartS[limb] = 0.0F;
             Data->PureStanceArmed[limb] = 0U;
             Data->PureStanceSupport[limb] = 0U;
         }
+        Data->FootLoadsMeasured = 0U;
         SeedEntryVelocity(*Data);
     }
 
@@ -3342,6 +3725,16 @@ namespace Cbl::Demo::PcmfLab
         return (Data != nullptr) ? Data->KernelTotalForce : 0.0F;
     }
 
+    float PcmlLoop::GetSupportDuty() const noexcept
+    {
+        return (Data != nullptr) ? Data->SupportDuty : 0.0F;
+    }
+
+    double PcmlLoop::GetSupportForce() const noexcept
+    {
+        return (Data != nullptr) ? Data->Drive.SupportForceNewtons : 0.0;
+    }
+
     float PcmlLoop::GetKernelDisplacement() const noexcept
     {
         return (Data != nullptr) ? Data->KernelDisplacement : 0.0F;
@@ -3354,6 +3747,38 @@ namespace Cbl::Demo::PcmfLab
             return 0.0F;
         }
         return Data->FootSlip[static_cast<std::size_t>(InLimb)];
+    }
+
+    PcmlFootContact PcmlLoop::GetFootContact(int InLimb) const noexcept
+    {
+        PcmlFootContact result{};
+        if ((Data == nullptr) || (InLimb < 0) || (InLimb >= static_cast<int>(Pcmf::MaxSkeletonLimbs)))
+        {
+            return result;
+        }
+        const FootPlantSample& sample{Data->Feet.GetSample(static_cast<std::uint32_t>(InLimb))};
+        result.Loaded = sample.Loaded;
+        result.HasGround = sample.HasGround;
+        result.Planted = sample.Planted;
+        result.Following = sample.Following;
+        result.Contact = sample.Contact;
+        result.Clamped = sample.Clamped;
+        result.Released = sample.Released;
+        result.Point = sample.Point;
+        result.Sole = sample.Sole;
+        result.Normal = sample.Normal;
+        result.Anchor = sample.Anchor;
+        result.Gap = sample.Gap;
+        result.ToeGap = sample.ToeGap;
+        result.HeelGap = sample.HeelGap;
+        result.ToeContact = sample.ToeContact;
+        result.HeelContact = sample.HeelContact;
+        result.Lift = sample.Lift;
+        result.Tilt = sample.Tilt;
+        result.Slope = sample.Slope;
+        result.Rise = sample.Rise;
+        result.KneeBend = sample.KneeBend;
+        return result;
     }
 
     void PcmlLoop::SetForcedPrimitive(std::int32_t InPrimitiveId) noexcept
@@ -3390,6 +3815,7 @@ namespace Cbl::Demo::PcmfLab
         Data->DrivePlants = Drive::MakePlantSet(limbCount);
         Data->DriveMemory = Drive::DriveMemory{};
         Data->Directive = Drive::Directive{};
+        Data->Feet.Reset();
         for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
         {
             Data->KernelLoads[limb] = Contacts::PlantLoad{};
@@ -3401,10 +3827,12 @@ namespace Cbl::Demo::PcmfLab
             Data->PureStanceSupport[limb] = 0U;
             if (limb < Coupling::MaxMotionLimbs)
             {
+                Data->KernelFeet[limb] = PcmlLoop::State::KernelFoot{};
                 Data->FootSlip[limb] = 0.0F;
                 Data->KernelSlip[limb].Reset();
             }
         }
+        Data->FootLoadsMeasured = 0U;
         SeedEntryVelocity(*Data);
     }
 
@@ -3462,6 +3890,7 @@ namespace Cbl::Demo::PcmfLab
                 Data->Terrain = Data->Infinite.World;
             }
             ConfigureKernelProbes(*Data);
+            (void)Data->Feet.Initialize(Data->Skeleton, MakeFootPlantConfig(Data->Config));
             ResetKernelBody(*Data);
         }
         Reset();

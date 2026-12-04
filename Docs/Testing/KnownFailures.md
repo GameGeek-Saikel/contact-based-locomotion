@@ -4,7 +4,7 @@ The current CTest suite has 80 entries. Three demo probes are known failures; on
 
 | Test | Current failure |
 |---|---|
-| CBLDemoFusedTerrainProbe | A 32 degree slope idle slides 0.9 m; a stair sprint keeps no contact. |
+| CBLDemoFusedTerrainProbe | The 32 degree slope idle now passes; a downhill sprint exceeds its speed gate and the stair sprint keeps no contact. |
 | CBLDemoPredictionTrackProbe | Run error 1.28 m, run-brake 0.91 m, run-turn 0.62 m; the run gate is 0.20 m. |
 | CBLDemoFusedRunSteerProbe | WA to WD slip p95 3.11 m/s against the 1.30 m/s gate. |
 

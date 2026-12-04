@@ -26,6 +26,7 @@ add_library(CBLKernel STATIC
     Core/Drive/Resolve.cpp
     Core/Drive/ResolvedRow.cpp
     Core/Drive/Step.cpp
+    Core/Drive/Support.cpp
     Core/Drive/TransitionBrake.cpp
     Ecs/SystemContract.cpp
     Core/Locomotion/Authority.cpp

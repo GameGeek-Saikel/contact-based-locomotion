@@ -8,6 +8,7 @@
 
 format = "cbl.project"
 
+# Per-limb ground strength (`max_force`, `force_rise`, `peak_power`) is authored in [character.<limb>].
 [character]
 mass       = 80.0
 turn_accel = 4.0

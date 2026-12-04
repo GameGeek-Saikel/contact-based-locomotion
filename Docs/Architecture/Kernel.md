@@ -46,15 +46,16 @@ validated inside the polygon.
 
 ## The friction cone
 
-The transition brake and the drive act on the same loaded contacts, so they consume one friction budget. The cone runs
-once per plant on their resultant, and the brake is served first:
+The transition brake, the ground-strength support, and the drive act on the same loaded contacts, so they consume one
+friction budget. The cone runs once per plant on their resultant, and the brake is served first:
 
 ```text
 cap = mu_s * N_i * dt          sticking
 cap = mu_k * N_i * dt          sliding
 1  the brake share is clipped to cap
-2  the drive is scaled by the largest lambda in [0,1] with |J_brake + lambda * J_drive| <= cap
-3  (1 - lambda) * J_drive is reported as FrictionClip and never reaches the body
+2  the support and drive are scaled by the largest lambda in [0,1] with
+   |J_brake + lambda * (J_support + J_drive)| <= cap
+3  (1 - lambda) * (J_support + J_drive) is reported as FrictionClip and never reaches the body
 ```
 
 Static friction does no work; it transmits the push. A sliding point delivers at the kinetic cap, dissipates the sliding
@@ -64,8 +65,9 @@ demand back inside the static cone, with hysteresis.
 ## Impulse delivery and the energy ledger
 
 The drive delivers the authored signed impulse in full. The only limits on a row are the friction cone and the slope
-gravity; no actuator power budget exists, so no power or energy value scales, clips, or gates an impulse. A non-finite
-input fails closed.
+gravity; the automatic ground-strength support is additionally limited by each limb's `max_force`, `force_rise`,
+`peak_power` at the current speed, the row-force headroom, and the same cone. No actuator power budget exists for the
+authored drive, so no power or energy value scales, clips, or gates a row impulse. A non-finite input fails closed.
 
 The positive lobe's work books `ActuatorWorkIn`. The ledger measures; it never limits.
 
@@ -125,7 +127,7 @@ support, produces no propulsion from the rejected contact, and sets a quality fl
 | K6 | State layout and the C ABI are fixed by the build | POD assertions, C ABI tests |
 | K7 | The fixed-point drive path is bitwise; the PCMF is replay-deterministic by decision record | Golden vectors, replay |
 | K8 | Multi-limb load uses the CoP QP; single support is always feasible; infeasibility holds support | `ContactEquilibrium` tests |
-| K9 | The authored impulse is delivered in full; only the cone and slope gravity limit it | Energy gate |
+| K9 | The authored impulse is delivered in full; only the cone and slope gravity limit it. The automatic support force is strength- and cone-limited | Energy gate, support tests |
 | K10 | No kernel path reads a speed setpoint; every velocity change comes from an impulse | Source scan gate G9 |
 | K11 | Tick N runs only the directive committed at the end of N-1 | Directive slot and replay |
 | K12 | The energy ledger closes within its documented quantum residual | Energy gate G12 |

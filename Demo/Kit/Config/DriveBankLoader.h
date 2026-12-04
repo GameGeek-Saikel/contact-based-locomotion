@@ -13,6 +13,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -52,7 +53,6 @@ namespace Cbl::Demo::Config
 
         /** Stance window, s. */
         double StanceSeconds{0.0};
-
     };
 
     /**
@@ -108,6 +108,15 @@ namespace Cbl::Demo::Config
         /** Medium rows in bank order; the first is the default. */
         std::vector<DriveMediaInfo> Media{};
 
+        /** Peak mechanical power per limb, W/kg of body mass; zero disables that limb's cap. */
+        std::array<double, Kernel::Drive::MaxLimbs> LegPeakPowerWattsPerKilogram{};
+
+        /** Maximum support force per limb, body-weight multiples; zero disables that limb's cap. */
+        std::array<double, Kernel::Drive::MaxLimbs> MaxForceBodyWeights{};
+
+        /** First-order support loading time per limb, seconds. */
+        std::array<double, Kernel::Drive::MaxLimbs> ForceRiseSeconds{};
+
         /** Analysis settings from the tuning document; defaults when the table is absent. */
         AnalysisSettings Analysis{};
 
@@ -145,8 +154,7 @@ namespace Cbl::Demo::Config
      * carries the contact rows. A Phase-1 project may still carry the `[anim.<id>.bake]` measures;
      * they are folded into the binding view until the bake derives them from the clip analysis.
      */
-    [[nodiscard]] DriveBankLoadResult LoadDriveBankFromProject(std::string_view InProject,
-                                                               std::string_view InProfile);
+    [[nodiscard]] DriveBankLoadResult LoadDriveBankFromProject(std::string_view InProject, std::string_view InProfile);
 
     /** @brief Read and bake a project and a profile from files. */
     [[nodiscard]] DriveBankLoadResult LoadDriveBankFromProjectFiles(const char* InProjectPath,

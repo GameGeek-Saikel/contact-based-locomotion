@@ -70,6 +70,87 @@ namespace Cbl::Demo::PcmfLab
     };
 
     /**
+     * @brief Compute the loaded-stance fraction of one clip cycle.
+     *
+     * The duty is the union of both feet's windows over one cycle divided by the clip duration.
+     * It is the fraction of the cycle with at least one plant, so a walk is near one and a run is
+     * near its stance duty. The kernel uses it to distribute the cycle gravity demand over the
+     * loaded support phases.
+     *
+     * @return The duty in [0, 1]; zero when the clip has no duration or no contact.
+     */
+    inline float ComputeSupportDuty(const ClipContactSet& InContacts) noexcept
+    {
+        const float duration{InContacts.DurationS};
+        if (!(duration > 1.0e-6F))
+        {
+            return 0.0F;
+        }
+        struct Interval
+        {
+            float Start;
+            float End;
+        };
+        Interval intervals[2U * 2U * MaxClipContacts]{};
+        std::uint32_t count{0U};
+        for (std::uint32_t foot{0U}; foot < 2U; ++foot)
+        {
+            const std::uint32_t windows{std::min<std::uint32_t>(InContacts.Count[foot], MaxClipContacts)};
+            for (std::uint32_t index{0U}; index < windows; ++index)
+            {
+                const ClipContact& window{InContacts.Windows[foot][index]};
+                if (window.EndS < window.StartS)
+                {
+                    if (count + 2U <= 2U * 2U * MaxClipContacts)
+                    {
+                        intervals[count++] = Interval{0.0F, std::clamp(window.EndS, 0.0F, duration)};
+                        intervals[count++] = Interval{std::clamp(window.StartS, 0.0F, duration), duration};
+                    }
+                    continue;
+                }
+                const float low{std::clamp(window.StartS, 0.0F, duration)};
+                const float high{std::clamp(window.EndS, 0.0F, duration)};
+                if ((high > low) && (count < 2U * 2U * MaxClipContacts))
+                {
+                    intervals[count++] = Interval{low, high};
+                }
+            }
+        }
+        if (count == 0U)
+        {
+            return 0.0F;
+        }
+        for (std::uint32_t index{1U}; index < count; ++index)
+        {
+            const Interval value{intervals[index]};
+            std::uint32_t current{index};
+            while ((current > 0U) && (intervals[current - 1U].Start > value.Start))
+            {
+                intervals[current] = intervals[current - 1U];
+                --current;
+            }
+            intervals[current] = value;
+        }
+        float covered{0.0F};
+        float start{intervals[0].Start};
+        float end{intervals[0].End};
+        for (std::uint32_t index{1U}; index < count; ++index)
+        {
+            if (intervals[index].Start <= end)
+            {
+                end = std::max(end, intervals[index].End);
+            }
+            else
+            {
+                covered += end - start;
+                start = intervals[index].Start;
+                end = intervals[index].End;
+            }
+        }
+        covered += end - start;
+        return std::clamp(covered / duration, 0.0F, 1.0F);
+    }
+    /**
      * @brief Build the logical stances of one clip.
      *
      * A loop's head fragment (starts at zero) and tail fragment (ends at the clip duration) are

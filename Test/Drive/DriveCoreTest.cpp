@@ -411,6 +411,140 @@ TEST(DriveCore, RowDirectionUsesTheLeftHandedRight)
     EXPECT_NEAR(turnedRight.Y, 0.0, 0.02);
 }
 
+TEST(DriveCore, StrengthSupportCancelsSlopeGravity)
+{
+    constexpr double slopeTangent{0.33};
+    const double normalLength{std::sqrt(1.0 + (slopeTangent * slopeTangent))};
+    const double sine{slopeTangent / normalLength};
+    const double cosine{1.0 / normalLength};
+    const double delta{1.0 / 60.0};
+
+    const auto step = [&](double InStrength)
+    {
+        Bank bank{MakeBank()};
+        bank.Rows[0].ImpulseX = 0;
+        bank.Rows[0].ImpulseY = 0;
+        bank.Character.MaxForceBodyWeights = InStrength;
+        bank.Character.ForceRiseSeconds = 0.0;
+
+        StepInput input{};
+        input.BankPtr = &bank;
+        input.Directive = MakeDirective();
+        input.Plants = MakePlantSet(1U);
+        input.Delta = TickDelta{1U, 60U};
+        input.State =
+            Cbl::Kernel::Physics::SetVelocity(MakeState(), Cbl::Kernel::Physics::VelocityVector{1.0, 0.0, 0.0});
+        input.Loads[0].Loaded = 1U;
+        input.Loads[0].NormalSumNewtons = Mass * 9.81 * cosine;
+        input.Loads[0].MuStatic = 1.0;
+        input.Loads[0].MuKinetic = 1.0;
+        input.MovementHeld = 1U;
+        input.IntentDirX = 1.0;
+        input.IntentMagnitude = 1.0;
+        input.HasGroundNormal = 1U;
+        input.GroundNormalX = -slopeTangent / normalLength;
+        input.GroundNormalZ = cosine;
+        input.SupportDuty = 1.0;
+        return StepDrive(input);
+    };
+
+    const StepResult assisted{step(3.0)};
+    EXPECT_NEAR(assisted.SupportForceNewtons, Mass * 9.81 * sine, 1.0);
+    EXPECT_NEAR(assisted.Drive.SupportX, Mass * 9.81 * sine * delta, 0.05);
+    EXPECT_NEAR(GetVelocity(assisted.Step.State).X, 1.0, 0.002);
+
+    const StepResult unassisted{step(0.0)};
+    EXPECT_NEAR(GetVelocity(unassisted.Step.State).X, 1.0 - (9.81 * sine * delta), 0.002);
+
+    const StepResult weak{step(0.1)};
+    EXPECT_NEAR(weak.SupportForceNewtons, Mass * 9.81 * 0.1, 1.0);
+    EXPECT_LT(GetVelocity(weak.Step.State).X, 0.99);
+    EXPECT_TRUE((weak.Flags & static_cast<std::uint32_t>(StepFlag::SupportLimited)) != 0U);
+}
+
+TEST(DriveCore, StrengthPowerCapsTheSupportForce)
+{
+    constexpr double slopeTangent{0.33};
+    const double normalLength{std::sqrt(1.0 + (slopeTangent * slopeTangent))};
+    const double cosine{1.0 / normalLength};
+
+    Bank bank{MakeBank()};
+    bank.Rows[0].ImpulseX = 0;
+    bank.Rows[0].ImpulseY = 0;
+    bank.Character.MaxForceBodyWeights = 3.0;
+    bank.Character.ForceRiseSeconds = 0.0;
+
+    StepInput input{};
+    input.BankPtr = &bank;
+    input.Directive = MakeDirective();
+    input.Plants = MakePlantSet(1U);
+    input.Delta = TickDelta{1U, 60U};
+    input.State = Cbl::Kernel::Physics::SetVelocity(MakeState(), Cbl::Kernel::Physics::VelocityVector{1.0, 0.0, 0.0});
+    input.Loads[0].Loaded = 1U;
+    input.Loads[0].NormalSumNewtons = Mass * 9.81 * cosine;
+    input.Loads[0].MuStatic = 1.0;
+    input.Loads[0].MuKinetic = 1.0;
+    input.MovementHeld = 1U;
+    input.IntentDirX = 1.0;
+    input.IntentMagnitude = 1.0;
+    input.HasGroundNormal = 1U;
+    input.GroundNormalX = -slopeTangent / normalLength;
+    input.GroundNormalZ = cosine;
+    input.SupportDuty = 1.0;
+    input.MaxLimbPowerWatts[0] = 100.0;
+    input.MaxLimbPowerWatts[1] = 100.0;
+    input.BodySpeedMps = 1.0;
+
+    const StepResult result{StepDrive(input)};
+    EXPECT_NEAR(result.SupportForceNewtons, 100.0, 0.1);
+    EXPECT_TRUE((result.Flags & static_cast<std::uint32_t>(StepFlag::SupportLimited)) != 0U);
+}
+TEST(DriveCore, StrengthRiseTimeRampsTheSupportForce)
+{
+    constexpr double slopeTangent{0.33};
+    const double normalLength{std::sqrt(1.0 + (slopeTangent * slopeTangent))};
+    const double sine{slopeTangent / normalLength};
+    const double cosine{1.0 / normalLength};
+
+    Bank bank{MakeBank()};
+    bank.Rows[0].ImpulseX = 0;
+    bank.Rows[0].ImpulseY = 0;
+    bank.Character.MaxForceBodyWeights = 3.0;
+    bank.Character.ForceRiseSeconds = 0.08;
+
+    StepInput input{};
+    input.BankPtr = &bank;
+    input.Directive = MakeDirective();
+    input.Plants = MakePlantSet(1U);
+    input.Delta = TickDelta{1U, 60U};
+    input.State = Cbl::Kernel::Physics::SetVelocity(MakeState(), Cbl::Kernel::Physics::VelocityVector{1.0, 0.0, 0.0});
+    input.Loads[0].Loaded = 1U;
+    input.Loads[0].NormalSumNewtons = Mass * 9.81 * cosine;
+    input.Loads[0].MuStatic = 1.0;
+    input.Loads[0].MuKinetic = 1.0;
+    input.MovementHeld = 1U;
+    input.IntentDirX = 1.0;
+    input.IntentMagnitude = 1.0;
+    input.HasGroundNormal = 1U;
+    input.GroundNormalX = -slopeTangent / normalLength;
+    input.GroundNormalZ = cosine;
+    input.SupportDuty = 1.0;
+
+    const StepResult first{StepDrive(input)};
+    EXPECT_GT(first.SupportForceNewtons, 0.0);
+    EXPECT_LT(first.SupportForceNewtons, Mass * 9.81 * sine);
+    EXPECT_NEAR(first.SupportForceNewtons, Mass * 9.81 * sine * (1.0 / 60.0) / (0.08 + (1.0 / 60.0)), 1.0);
+
+    input.State = first.Step.State;
+    input.Working = first.Step.Working;
+    input.Plants = first.Plants;
+    input.Memory = first.Memory;
+    input.Facing = first.Facing.State;
+    input.Tick = 1U;
+    input.Directive.Tick = 1U;
+    const StepResult second{StepDrive(input)};
+    EXPECT_GT(second.SupportForceNewtons, first.SupportForceNewtons);
+}
 TEST(DriveCore, TransitionBrakeIsCappedAndDistributed)
 {
     Cbl::Kernel::Drive::BrakeInput input{};

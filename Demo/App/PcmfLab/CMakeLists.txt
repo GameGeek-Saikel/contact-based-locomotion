@@ -6,6 +6,7 @@
 # @brief Host-side minimal PCML loop; no window, GPU, or engine dependency.
 
 add_library(CBLPcml STATIC
+    FootPlanting.cpp
     Pcml.cpp
     # Host-side bake of the per-animation profile, binding, and tuning into the drive bank.
     "${CMAKE_SOURCE_DIR}/Demo/Kit/Config/DriveBankLoader.cpp"

@@ -20,7 +20,7 @@ import { makeInterval, makeSeries } from "./analysis-fixtures";
 function makeProfile(): LocomotionProfile {
   return {
     format: "cbl.profile",
-    character: { mass: 80, turnAccel: 4, pivotRate: 180 },
+    character: { mass: 80, turnAccel: 4, pivotRate: 180, maxForceLeft: 3, maxForceRight: 3, forceRiseLeft: 0.08, forceRiseRight: 0.08, peakPowerLeft: 14.6, peakPowerRight: 14.6 },
     animations: [{
       id: "walk-anim",
       animId: "Walk_Fwd_Loop",

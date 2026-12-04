@@ -345,10 +345,51 @@ namespace Cbl::Demo::Config
                 OutError = "project: missing [character]";
                 return false;
             }
-            OutProfile.Tables.push_back(*character);
+            Table mergedCharacter{*character};
+            if (const Table* profileCharacter{FindTable(InProfile, {"character"})})
+            {
+                for (const char* key : {"max_force_bw",
+                                        "max_force_left",
+                                        "max_force_right",
+                                        "force_rise_time",
+                                        "peak_power_left",
+                                        "peak_power_right"})
+                {
+                    const std::string* value{FindValue(*profileCharacter, key)};
+                    if (value == nullptr)
+                    {
+                        continue;
+                    }
+                    bool replaced{false};
+                    for (auto& entry : mergedCharacter.Values)
+                    {
+                        if (entry.first == key)
+                        {
+                            entry.second = *value;
+                            replaced = true;
+                            break;
+                        }
+                    }
+                    if (!replaced)
+                    {
+                        mergedCharacter.Values.emplace_back(key, *value);
+                    }
+                }
+            }
+            OutProfile.Tables.push_back(std::move(mergedCharacter));
             for (const Table& table : InProfile.Tables)
             {
-                if (table.Path.empty() || (table.Path[0] == "character"))
+                if (table.Path.empty())
+                {
+                    continue;
+                }
+                if ((table.Path.size() == 2U) && (table.Path[0] == "character") &&
+                    ((table.Path[1] == "left") || (table.Path[1] == "right")))
+                {
+                    OutProfile.Tables.push_back(table);
+                    continue;
+                }
+                if (table.Path[0] == "character")
                 {
                     continue;
                 }
@@ -682,6 +723,24 @@ namespace Cbl::Demo::Config
             {
                 OutError = "missing key " + std::string(InKey);
                 return false;
+            }
+            if (!ParseNumber(*value, OutValue))
+            {
+                OutError = "invalid number for key " + std::string(InKey);
+                return false;
+            }
+            return true;
+        }
+
+        [[nodiscard]] bool ReadOptionalNumber(const Table& InTable,
+                                              std::string_view InKey,
+                                              double& OutValue,
+                                              std::string& OutError)
+        {
+            const std::string* value{FindValue(InTable, InKey)};
+            if (value == nullptr)
+            {
+                return true;
             }
             if (!ParseNumber(*value, OutValue))
             {
@@ -1051,14 +1110,91 @@ namespace Cbl::Demo::Config
         double mass{0.0};
         double turnAccel{0.0};
         double pivotRateDeg{0.0};
+        double maxForceBw{0.0};
+        double forceRiseTime{0.0};
+        std::array<double, Kernel::Drive::MaxLimbs> legPeakPowerWPerKg{};
+        std::array<double, Kernel::Drive::MaxLimbs> maxForcePerLimb{};
+        std::array<double, Kernel::Drive::MaxLimbs> forceRisePerLimb{};
         {
             std::string error{};
             if (!ReadNumber(*characterTable, "mass", mass, error) ||
                 !ReadNumber(*characterTable, "turn_accel", turnAccel, error) ||
-                !ReadNumber(*characterTable, "pivot_rate", pivotRateDeg, error))
+                !ReadNumber(*characterTable, "pivot_rate", pivotRateDeg, error) ||
+                !ReadOptionalNumber(*characterTable, "max_force_bw", maxForceBw, error) ||
+                !ReadOptionalNumber(*characterTable, "force_rise_time", forceRiseTime, error))
             {
                 result.Error = "character: " + error;
                 return result;
+            }
+            if (!ReadOptionalNumber(*characterTable, "peak_power_left", legPeakPowerWPerKg[0U], error) ||
+                !ReadOptionalNumber(*characterTable, "peak_power_right", legPeakPowerWPerKg[1U], error))
+            {
+                result.Error = "character: " + error;
+                return result;
+            }
+            for (double power : legPeakPowerWPerKg)
+            {
+                if (!(power >= 0.0) || !std::isfinite(power))
+                {
+                    result.Error = "character: peak_power_<limb> must be finite and non-negative";
+                    return result;
+                }
+            }
+            if (!ReadOptionalNumber(*characterTable, "max_force_left", maxForcePerLimb[0U], error) ||
+                !ReadOptionalNumber(*characterTable, "max_force_right", maxForcePerLimb[1U], error))
+            {
+                result.Error = "character: " + error;
+                return result;
+            }
+            const bool hasPerLimbForce{(FindValue(*characterTable, "max_force_left") != nullptr) ||
+                                       (FindValue(*characterTable, "max_force_right") != nullptr)};
+            if (!hasPerLimbForce && (maxForceBw > 0.0))
+            {
+                maxForcePerLimb.fill(maxForceBw);
+            }
+            for (double force : maxForcePerLimb)
+            {
+                if (!(force >= 0.0) || !std::isfinite(force))
+                {
+                    result.Error = "character: max_force_<limb> must be finite and non-negative";
+                    return result;
+                }
+                maxForceBw = std::max(maxForceBw, force);
+            }
+            forceRisePerLimb.fill(forceRiseTime);
+            for (const auto& [name, index] :
+                 {std::pair<const char*, std::size_t>{"left", 0U}, std::pair<const char*, std::size_t>{"right", 1U}})
+            {
+                const Table* limb{FindTable(profile, {"character", name})};
+                if (limb == nullptr)
+                {
+                    continue;
+                }
+                if (!ReadOptionalNumber(*limb, "max_force", maxForcePerLimb[index], error) ||
+                    !ReadOptionalNumber(*limb, "peak_power", legPeakPowerWPerKg[index], error))
+                {
+                    result.Error = "character " + std::string{name} + ": " + error;
+                    return result;
+                }
+                if (FindValue(*limb, "force_rise") != nullptr)
+                {
+                    if (!ReadOptionalNumber(*limb, "force_rise", forceRisePerLimb[index], error))
+                    {
+                        result.Error = "character " + std::string{name} + ": " + error;
+                        return result;
+                    }
+                }
+                else
+                {
+                    forceRisePerLimb[index] = forceRiseTime;
+                }
+                if (!(maxForcePerLimb[index] >= 0.0) || !(legPeakPowerWPerKg[index] >= 0.0) ||
+                    !(forceRisePerLimb[index] >= 0.0))
+                {
+                    result.Error = "character " + std::string{name} + ": values must be non-negative";
+                    return result;
+                }
+                maxForceBw = std::max(maxForceBw, maxForcePerLimb[index]);
             }
         }
 
@@ -1078,6 +1214,16 @@ namespace Cbl::Demo::Config
         bank.Character.Mass = Kernel::Math::QuantizeMass(mass);
         bank.Character.TurnLatAccelRaw = static_cast<std::int32_t>(std::llround(turnAccel * 1024.0));
         bank.Character.PivotYawRate = Kernel::Math::QuantizeYawRate(pivotRateDeg * 3.14159265358979323846 / 180.0);
+        bank.Character.MaxForceBodyWeights = maxForceBw;
+        double bankForceRise{0.0};
+        for (double rise : forceRisePerLimb)
+        {
+            bankForceRise = std::max(bankForceRise, rise);
+        }
+        bank.Character.ForceRiseSeconds = bankForceRise;
+        result.LegPeakPowerWattsPerKilogram = legPeakPowerWPerKg;
+        result.MaxForceBodyWeights = maxForcePerLimb;
+        result.ForceRiseSeconds = forceRisePerLimb;
         bank.MediaCount = static_cast<std::uint16_t>(media.size());
         for (std::size_t index{0U}; index < media.size(); ++index)
         {

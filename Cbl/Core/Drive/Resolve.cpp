@@ -42,7 +42,8 @@ namespace Cbl::Kernel::Drive
             {
                 if (!std::isfinite(InInput.Loads[limb].NormalSumNewtons) ||
                     !std::isfinite(InInput.Loads[limb].MuStatic) || !std::isfinite(InInput.Loads[limb].MuKinetic) ||
-                    !std::isfinite(InInput.BrakeX[limb]) || !std::isfinite(InInput.BrakeY[limb]))
+                    !std::isfinite(InInput.BrakeX[limb]) || !std::isfinite(InInput.BrakeY[limb]) ||
+                    !std::isfinite(InInput.SupportX[limb]) || !std::isfinite(InInput.SupportY[limb]))
                 {
                     return false;
                 }
@@ -129,6 +130,9 @@ namespace Cbl::Kernel::Drive
                                        static_cast<double>(plant.DeliveredY) * plant.DeliveredY +
                                        static_cast<double>(plant.DeliveredZ) * plant.DeliveredZ)));
             report.NormalLoadRaw = QuantizeForceRaw(load.NormalSumNewtons);
+            report.SupportForceRaw = QuantizeForceRaw(std::sqrt(InInput.SupportX[limb] * InInput.SupportX[limb] +
+                                                                InInput.SupportY[limb] * InInput.SupportY[limb]) /
+                                                      delta);
             if (const PlantCloseRecord* close{FindClose(InInput.Plants, limb)})
             {
                 report.TransmissionQ16 = close->TransmissionQ16;
@@ -147,8 +151,8 @@ namespace Cbl::Kernel::Drive
             }
 
             Contacts::DriveConeInput coneInput{};
-            coneInput.DriveX = rawDriveX;
-            coneInput.DriveY = rawDriveY;
+            coneInput.DriveX = rawDriveX + InInput.SupportX[limb];
+            coneInput.DriveY = rawDriveY + InInput.SupportY[limb];
             coneInput.AbsorptionX = InInput.BrakeX[limb];
             coneInput.AbsorptionY = InInput.BrakeY[limb];
             coneInput.Load = load;
@@ -161,6 +165,8 @@ namespace Cbl::Kernel::Drive
             driveY += cone.DriveY;
             brakeX += cone.AbsorptionX;
             brakeY += cone.AbsorptionY;
+            result.SupportX += InInput.SupportX[limb];
+            result.SupportY += InInput.SupportY[limb];
             report.Lambda = cone.Lambda;
             const double mu{load.Sliding != 0U ? load.MuKinetic : load.MuStatic};
             const double traction{std::max(0.0, mu * load.NormalSumNewtons * delta)};
@@ -169,6 +175,16 @@ namespace Cbl::Kernel::Drive
             if (Contacts::HasConeFlag(cone.Flags, Contacts::ConeFlag::FrictionClip))
             {
                 report.Flags |= static_cast<std::uint32_t>(DriveFlag::FrictionClip);
+                if ((InInput.SupportX[limb] != 0.0) || (InInput.SupportY[limb] != 0.0))
+                {
+                    report.Flags |= static_cast<std::uint32_t>(DriveFlag::SupportClipped);
+                    result.Flags |= static_cast<std::uint32_t>(DriveFlag::SupportClipped);
+                }
+            }
+            if ((InInput.SupportX[limb] != 0.0) || (InInput.SupportY[limb] != 0.0))
+            {
+                report.Flags |= static_cast<std::uint32_t>(DriveFlag::SupportAssist);
+                result.Flags |= static_cast<std::uint32_t>(DriveFlag::SupportAssist);
             }
             if (Contacts::HasConeFlag(cone.Flags, Contacts::ConeFlag::AbsorbClipped))
             {

@@ -224,15 +224,17 @@ is a kernel term.
 
 ## 9. The contact cone
 
-The transition brake and the drive act on the same loaded contacts, so they consume one friction budget. The cone is
-applied once per plant, to their resultant, and the brake is served first:
+The transition brake, the ground-strength support impulse, and the authored drive act on the same loaded contacts,
+so they consume one friction budget. The cone is applied once per plant, to their resultant, and the brake is served
+first:
 
 ```text
 cap_i = mu_s * N_i * dt               sticking
 cap_i = mu_k * N_i * dt               sliding
 1  the brake share is clipped to cap_i
-2  the drive is scaled by the largest lambda in [0,1] with |J_brake,i + lambda * J_drive,i| <= cap_i
-3  (1 - lambda) * J_drive,i is reported as FrictionClip and never reaches the body
+2  the support and drive share is scaled by the largest lambda in [0,1] with
+   |J_brake,i + lambda * (J_support,i + J_drive,i)| <= cap_i
+3  (1 - lambda) * (J_support,i + J_drive,i) is reported as FrictionClip and never reaches the body
 ```
 
 `N_i` is the load of the plant: the loaded sole points of the limb, summed. The cap is computed once per plant and
@@ -263,15 +265,51 @@ not integrated. Linear damping books to `DampingWork`; it is never hidden.
 
 On level ground a steady loop balances to zero net impulse. On a slope the same loop also has to cancel the gravity
 impulse over the cycle, `m * g * sin(theta) * T_cycle` up-slope, or the body gains speed by that impulse over the mass
-each cycle. The profile has no slope parameter: a descent row authors the up-slope net with its shape, and
-the project tuning sets which slopes are walkable. The transition brake holds a descent with no movement input:
-`a_b = g` exceeds `g * sin(theta)` for every slope the model accepts.
+each cycle. The transition brake holds a descent with no movement input: `a_b = g` exceeds `g * sin(theta)` for every
+slope the model accepts.
+
+### 10.1 Ground strength
+
+A character does not need a different slope row for every grade. The kernel bank keeps scalar fallback caps, while
+the host supplies per-limb capabilities:
+
+```text
+F_max_i = max_force_i * m * g                maximum support force of limb i, N
+Tau_i   = force_rise_i                       first-order loading time of limb i, s
+P_peak_i = peak_power_i * m                 peak mechanical power of limb i, W
+```
+
+`max_force_i = 0`, `P_peak_i = 0`, or `SupportDuty = 0` disables the corresponding bound. The host supplies
+`SupportDuty`, the fraction of the action's cycle with at least one loaded plant, and may extend the support load
+with measured short-duty contact. The kernel derives the demand each tick:
+
+```text
+theta        = angle between the support normal and +Z
+F_gravity    = m * g * sin(theta)
+F_target     = min(F_max_i / share_i, F_gravity / SupportDuty, P_peak_i / (v * share_i))
+F_support   += (F_target - F_support) * dt / (Tau_i + dt)
+F_support    = min(F_support, max(0, F_max - row force))
+```
+
+The minimum is over loaded limbs; `share_i` is the limb's normal-load share. Per-limb `F_max_i` and `Tau_i` are
+weighted through that share. When the host has no per-limb capability, the scalar bank values act as fallback.
+The force direction is the up-slope horizontal tangent, `-(normal_x, normal_y) / |normal_h|`. It is distributed over the
+loaded plants by normal load. The support impulse is added to the drive before the cone, so it shares the friction
+budget with the brake and the authored row: the cone may clip it, and if the resulting cycle impulse is below gravity
+the body decelerates and falls by the ordinary integration. There is no authored angle and no separate fall branch.
+
+On flat ground `sin(theta) = 0`, so the support force is zero and every row behaves exactly as before. On a walkable
+slope the row set keeps its flat net; the support force pays the gravity term; a run with `SupportDuty < 1` gets a
+larger force during its shorter support phase. The maximum sustainable grade is an output of `F_max`, `Tau`, the action's
+support duty, the row force, and the cone, not a profile parameter.
 
 ## 11. Impulse delivery
 
-The drive delivers the authored signed impulse in full. The only limits on a row are the friction cone (§9) and the
-slope gravity (§10). There is no actuator power budget: no power or energy value scales, clips, or gates an impulse.
-A huge authored impulse, even `1e14 kg m/s`, reaches the body unchanged when the cone does not bind.
+The authored row delivers its signed impulse in full. Its only limits are the friction cone (§9) and the slope gravity
+(§10). The automatic support impulse is additionally capped by the per-limb `max_force`, `force_rise`, the limb's
+`peak_power` at the current speed, the row force headroom, and the same cone. There is no actuator power budget for the
+authored drive: no power or energy value scales, clips, or gates an authored row impulse. A huge authored impulse, even
+`1e14 kg m/s`, reaches the body unchanged when the cone does not bind; the support term never replaces the authored net.
 
 `J_drive . v + |J_drive|^2 / (2m)` still books to `ActuatorWorkIn`. The energy ledger measures; it never limits.
 
@@ -309,6 +347,9 @@ Every body channel books its work in a fixed quantum of `1/1024 J`. The ledger h
 | `DampingWork` | `<= 0` | Medium linear damping work |
 | `RegenStored`, `RegenWorkIn` | `>= 0` | Separate regeneration rows; not in the body closure |
 | `LiftWork`, `LiftActuatorBudget` | `>= 0` | Separate height-plan rows; not in the body closure |
+
+The ground-strength support impulse is part of the drive resultant, so it books with the drive: positive work in
+`ActuatorWorkIn`, negative work in `ContactWork`. It does not add a ledger row.
 
 The body closure is:
 
@@ -374,18 +415,19 @@ The angular ledger closes: `delta YawMomentum = YawImpulseIn + ReactionImpulse +
  5  resolve        the active rows blend into one ResolvedRow per limb
  6  plants         open, advance, enable, close; sample onset, net impulse, and curve
  7  brake          the transition brake, distributed by normal load
- 8  demand         the signed curve share per plant
- 9  cone           one resultant per plant; brake first, drive scaled
-10  gravity        the slope impulse with a confirmed contact
-11  forced         the external impulse and its yaw term
-12  integrate      v += (J_brake + J_drive + J_gravity + J_forced)/m;
-                   drive is sustained: p += 0.5 * (v0 + v1) * dt
-13  slide          collide and slide
-14  facing         the accounted turn channel
-15  write          quantized state, plant counters, energy and angular ledgers, report
+ 8  support        the strength-limited up-slope force, ramped and distributed by load
+ 9  demand         the signed curve share per plant
+10  cone           one resultant per plant; brake first, then support and drive scaled
+11  gravity        the slope impulse with a confirmed contact
+12  forced         the external impulse and its yaw term
+13  integrate      v += (J_brake + J_support + J_drive + J_gravity + J_forced)/m;
+                   drive and support are sustained: p += 0.5 * (v0 + v1) * dt
+14  slide          collide and slide
+15  facing         the accounted turn channel
+16  write          quantized state, plant counters, energy and angular ledgers, report
 ```
 
-Stages 8 and 9 run inside the contact solve: the cone needs `N_i`, and `N_i` needs the load solution. The order is part
+Stages 8 to 10 run inside the contact solve: the support force needs the load, and the cone needs both. The order is part
 of the contract; reordering changes the result for the same input. The drive direction uses the accounted facing at the
 start of the tick; the facing write at stage 15 applies to the next tick. The external impulse's yaw lever uses the
 same start-of-tick facing.
@@ -407,6 +449,9 @@ impulse the cone allows this tick, beside the plant record.
 | Per-limb | `Transmission` | Every plant close: delivered net over authored net, Q0.15 |
 | Drive step | `TransitionBrake` | Impulse quanta the transition brake served this tick |
 | Drive step | `BrakeClipped` | The friction cap removed part of the transition brake |
+| Drive step | `SupportAssist` | The strength support channel was active this tick |
+| Drive step | `SupportLimited` | The strength or row-force headroom clipped the support target |
+| Per-limb | `SupportClipped` | The friction cone removed part of the support share |
 | Drive step | `ClippedWork` | The cone removed drive; a diagnostic, not a ledger row |
 | Phase | `CadenceClamped` | The phase reaches the binding's maximum cadence |
 | Facing | `TurnSlip` | The requested turn exceeds what friction supports |

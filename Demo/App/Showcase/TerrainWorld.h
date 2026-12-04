@@ -32,7 +32,7 @@ namespace Cbl::Demo::Showcase
         /** Stairs and a ramp on an otherwise flat course. */
         Course = 1U,
 
-        /** Infinite 30 degree slope along +X (L forward). */
+        /** Infinite 18.26 degree slope along +X (L forward), a 33 percent grade. */
         Slope = 2U,
 
         /** Infinite 0.18 m / 0.35 m stairs along +X (L forward). */

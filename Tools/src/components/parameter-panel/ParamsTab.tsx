@@ -4,7 +4,7 @@ import type { ActionResult } from "../../state/studioStore";
 import type { ParamContext, ParamAnimationView } from "../../core/profile/paramAccess";
 import { readParam } from "../../core/profile/paramAccess";
 import { PARAM_GROUPS, PARAM_SPECS } from "../../core/profile/params";
-import type { ParamGroupId } from "../../core/profile/params";
+import type { ParamGroupId, ParamSpec } from "../../core/profile/params";
 import { Collapsible } from "../common/Collapsible";
 import { ExternalCard } from "./ExternalCard";
 import { ParamRow } from "./ParamRow";
@@ -50,23 +50,54 @@ export function ParamsTab({ analysisReady }: ParamsTabProps): React.JSX.Element 
     store.setLeftTab("generate");
   };
 
+  const renderSpecRows = (specs: readonly ParamSpec[]): React.JSX.Element => (
+    <>
+      {specs.map((spec) => (
+        <ParamRow
+          key={spec.id}
+          view={view}
+          spec={spec}
+          context={{}}
+          value={readParam(view, spec.id, {})}
+          analysisReady={analysisReady}
+          onCommit={commit}
+        />
+      ))}
+    </>
+  );
+
   const renderGenericRows = (group: ParamGroupId): React.JSX.Element => {
     const specs = PARAM_SPECS.filter(
-      (spec) => spec.group === group && spec.perAnimation !== true && spec.perExternal !== true,
+      (spec) =>
+        spec.group === group &&
+        spec.perAnimation !== true &&
+        spec.perExternal !== true &&
+        (group !== "character" || spec.side === undefined),
     );
+    return renderSpecRows(specs);
+  };
+
+  const renderCharacterGroup = (): React.JSX.Element => {
+    const body = PARAM_SPECS.filter((spec) => spec.group === "character" && spec.side === undefined);
     return (
       <>
-        {specs.map((spec) => (
-          <ParamRow
-            key={spec.id}
-            view={view}
-            spec={spec}
-            context={{}}
-            value={readParam(view, spec.id, {})}
-            analysisReady={analysisReady}
-            onCommit={commit}
-          />
-        ))}
+        {renderSpecRows(body)}
+        {(["left", "right"] as const).map((side) => {
+          const specs = PARAM_SPECS.filter(
+            (spec) => spec.group === "character" && spec.side === side,
+          );
+          return (
+            <Collapsible
+              key={side}
+              className={"pp-foot-group pp-foot-group--" + side}
+              title={t("character-limb-" + side)}
+              storageKey={"pp-character-limb-" + side}
+              defaultOpen
+            >
+              {renderSpecRows(specs)}
+            </Collapsible>
+          );
+        })}
       </>
     );
   };
@@ -88,6 +119,9 @@ export function ParamsTab({ analysisReady }: ParamsTabProps): React.JSX.Element 
         );
       }
       return <AnimationCard key={animation.id} animation={animation} view={view} commit={commit} />;
+    }
+    if (group === "character") {
+      return renderCharacterGroup();
     }
     if (group === "external") {
       return (

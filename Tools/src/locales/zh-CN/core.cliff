@@ -74,6 +74,49 @@ target: "pivot_rate。低速原地转向上限；为 0 时只能靠 a_lat / v �
 type: description
 status: final
 
+<profile-param-max-force-desc>
+source: "max_force. Maximum support force of this limb, as a multiple of m g; 0 disables it."
+target: "max_force。该肢体最大支撑力，以 m g 的倍数表示；为 0 时关闭。"
+type: description
+status: final
+
+<character-limb-left>
+source: "Left limb"
+target: "左肢体"
+status: final
+
+<character-limb-right>
+source: "Right limb"
+target: "右肢体"
+status: final
+
+<profile-param-max-force>
+source: "Max force"
+target: "最大支撑力"
+status: final
+
+<profile-param-force-rise>
+source: "Force rise"
+target: "发力建立时间"
+status: final
+
+<profile-param-peak-power>
+source: "Peak power"
+target: "峰值功率"
+status: final
+
+<profile-param-force-rise-desc>
+source: "force_rise. First-order loading time of this limb's support force, s; 0 applies it in one tick."
+target: "force_rise。该肢体支撑力的一阶建立时间；为 0 时在单 tick 内到位。"
+type: description
+status: final
+
+<profile-param-peak-power-desc>
+source: "peak_power. Peak mechanical power of this limb per kilogram of body mass; 0 disables its support power cap."
+target: "peak_power。该肢体每千克体重的峰值机械功率；为 0 时关闭其支撑功率上限。"
+type: description
+status: final
+
 <profile-param-contact-onset>
 source: "Onset"
 target: "前摇"
@@ -714,6 +757,39 @@ status: final
 <check-character-pivot-message>
 source: "pivot_rate cannot be less than 0; it is currently {value}."
 target: "pivot_rate 不能小于 0，当前是 {value}。"
+type: sentence
+status: final
+
+<check-character-strength-title>
+source: "Invalid ground strength"
+target: "地面发力能力非法"
+status: final
+
+<check-character-strength-message>
+source: "max_force cannot be less than 0; it is currently {value}."
+target: "max_force 不能小于 0，当前是 {value}。"
+type: sentence
+status: final
+
+<check-character-rise-time-title>
+source: "Invalid strength rise time"
+target: "发力建立时间非法"
+status: final
+
+<check-character-rise-time-message>
+source: "force_rise cannot be less than 0; it is currently {value}."
+target: "force_rise 不能小于 0，当前是 {value}。"
+type: sentence
+status: final
+
+<check-character-leg-power-title>
+source: "Invalid limb peak power"
+target: "肢体峰值功率无效"
+status: final
+
+<check-character-leg-power-message>
+source: "peak_power cannot be less than 0; it is currently {value}."
+target: "peak_power 不能小于 0，当前是 {value}。"
 type: sentence
 status: final
 

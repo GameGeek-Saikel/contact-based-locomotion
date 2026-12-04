@@ -14,10 +14,13 @@ per-limb state; anchor error and prediction debt; pose and display correction; c
 quality and ledger flags; and contact, support, and frame counts.
 
 The physics layer draws the reduced header, body, directive, kernel, and quality blocks. It does not compute the plan,
-pattern, field, prediction, or correction rows. The Pure physics window adds the full SourceClip name, terrain, the
+pattern, field, prediction, or correction rows. The Pure physics and Pure animation panels are pinned to the top-right
+corner of the ImGui work area; a saved window position cannot restore a centered layout. The Pure physics window adds the full SourceClip name, terrain, the
 ground-medium combo with the active friction coefficient, total
-normal force, per-foot load, displacement, body speed, support contacts, per-foot slip, and the same directive and
-plant readout.
+normal force, per-foot load, displacement, body speed, support contacts, per-foot slip, the strength support force
+against its target and the action's support duty, and the same directive and plant readout. Each foot also reports whether the terrain probe hit, whether the stance anchor holds (`lock`), follows
+the surface under the animated foot (`follow`), is still loaded but off the surface (`air`), or is free, plus the
+mesh-sole gap, the terrain slope, and the foot-to-surface alignment angle.
 
 The animation layer draws the dedicated Pure animation panel instead of the HUD: mode, input, strafe, active
 animation, body and limb phase, body speed, pattern, top-k weights, the last dominant transition, the phase epoch, and

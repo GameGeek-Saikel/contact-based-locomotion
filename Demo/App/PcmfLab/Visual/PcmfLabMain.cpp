@@ -111,6 +111,58 @@ namespace
                           static_cast<float>(InRaw.Z) / 32767.0F};
     }
 
+    /** @brief Shortest-arc quaternion interpolation for the visual tick blend. */
+    [[nodiscard]] Pcmf::Quaternion SlerpVisual(const Pcmf::Quaternion& InFrom,
+                                               const Pcmf::Quaternion& InTo,
+                                               float InAlpha) noexcept
+    {
+        Pcmf::Quaternion to{InTo};
+        float cosine{(InFrom.X * to.X) + (InFrom.Y * to.Y) + (InFrom.Z * to.Z) + (InFrom.W * to.W)};
+        if (cosine < 0.0F)
+        {
+            to = Pcmf::Quaternion{-to.X, -to.Y, -to.Z, -to.W};
+            cosine = -cosine;
+        }
+        if (cosine > 0.9995F)
+        {
+            return Pcmf::Normalize(Pcmf::Quaternion{InFrom.X + ((to.X - InFrom.X) * InAlpha),
+                                                    InFrom.Y + ((to.Y - InFrom.Y) * InAlpha),
+                                                    InFrom.Z + ((to.Z - InFrom.Z) * InAlpha),
+                                                    InFrom.W + ((to.W - InFrom.W) * InAlpha)});
+        }
+        const float angle{std::acos(cosine)};
+        const float sine{std::sin(angle)};
+        const float scaleFrom{std::sin((1.0F - InAlpha) * angle) / sine};
+        const float scaleTo{std::sin(InAlpha * angle) / sine};
+        return Pcmf::Normalize(Pcmf::Quaternion{(InFrom.X * scaleFrom) + (to.X * scaleTo),
+                                                (InFrom.Y * scaleFrom) + (to.Y * scaleTo),
+                                                (InFrom.Z * scaleFrom) + (to.Z * scaleTo),
+                                                (InFrom.W * scaleFrom) + (to.W * scaleTo)});
+    }
+
+    /** @brief Interpolate two local poses for a display frame between fixed ticks. */
+    [[nodiscard]] Pcmf::Pose BlendVisualPose(const Pcmf::Pose& InFrom, const Pcmf::Pose& InTo, float InAlpha) noexcept
+    {
+        Pcmf::Pose out{InTo};
+        out.JointCount = std::min(InFrom.JointCount, InTo.JointCount);
+        for (std::uint32_t joint{0U}; joint < out.JointCount; ++joint)
+        {
+            const Pcmf::JointPose& from{InFrom.Joints[joint]};
+            const Pcmf::JointPose& to{InTo.Joints[joint]};
+            out.Joints[joint].Translation =
+                Pcmf::Vector3{from.Translation.X + ((to.Translation.X - from.Translation.X) * InAlpha),
+                              from.Translation.Y + ((to.Translation.Y - from.Translation.Y) * InAlpha),
+                              from.Translation.Z + ((to.Translation.Z - from.Translation.Z) * InAlpha)};
+            out.Joints[joint].Rotation = SlerpVisual(from.Rotation, to.Rotation, InAlpha);
+        }
+        out.RootPosition =
+            Pcmf::Vector3{InFrom.RootPosition.X + ((InTo.RootPosition.X - InFrom.RootPosition.X) * InAlpha),
+                          InFrom.RootPosition.Y + ((InTo.RootPosition.Y - InFrom.RootPosition.Y) * InAlpha),
+                          InFrom.RootPosition.Z + ((InTo.RootPosition.Z - InFrom.RootPosition.Z) * InAlpha)};
+        out.RootYaw = InFrom.RootYaw + (std::remainder(InTo.RootYaw - InFrom.RootYaw, 6.283185307179586F) * InAlpha);
+        return out;
+    }
+
     [[nodiscard]] const char* DefaultUalModelPath() noexcept
     {
         return CBL_DEMO_ASSET_DIR "/UniversalAnimationLibrary/UAL1.glb";
@@ -357,26 +409,38 @@ namespace
             // is the contact evidence, drawn as a vertical force arrow at the visible sole.
             for (std::uint32_t limb{0U}; limb < std::min(InSkeleton.LimbCount, 2U); ++limb)
             {
+                const Pcml::PcmlFootContact contact{InLoop.GetFootContact(static_cast<int>(limb))};
+                const Pcmf::LimbChain& chain{InSkeleton.Limbs[limb]};
+                Math::Vec3 point{ToDemo(contact.Point)};
+                if (chain.AnkleJoint < InWorld.JointCount)
+                {
+                    const Pcmf::Transform& ankle{InWorld.Joints[chain.AnkleJoint]};
+                    Pcmf::Vector3 sole{};
+                    for (std::uint32_t index{0U}; index < Pcmf::MaxSolePoints; ++index)
+                    {
+                        sole = Pcmf::Add(sole, Pcmf::Rotate(ankle.Rotation, chain.SolePoints[index]));
+                    }
+                    sole = Pcmf::Scale(sole, 1.0F / static_cast<float>(Pcmf::MaxSolePoints));
+                    point = ToDemo(Pcmf::Add(ankle.Translation, sole));
+                }
+                if (contact.HasGround != 0U)
+                {
+                    const Math::Vec3 normal{ToDemo(contact.Normal)};
+                    InOutDraw.AddCross(point, 0.035F, contactColor);
+                    InOutDraw.AddArrow(point, point + (normal * 0.22F), normalColor, 0.035F);
+                }
+                if (contact.Planted != 0U)
+                {
+                    const Math::Vec3 anchor{ToDemo(contact.Anchor)};
+                    InOutDraw.AddCross({anchor.x, anchor.y, point.z + 0.02F}, 0.08F, anchorColor);
+                }
                 const float load{InLoop.GetKernelNormalForce(static_cast<int>(limb))};
                 if (!(load > 0.0F))
                 {
                     continue;
                 }
-                const Pcmf::LimbChain& chain{InSkeleton.Limbs[limb]};
-                if (chain.AnkleJoint >= InWorld.JointCount)
-                {
-                    continue;
-                }
-                const Pcmf::Transform& ankle{InWorld.Joints[chain.AnkleJoint]};
-                Pcmf::Vector3 sole{};
-                for (std::uint32_t point{0U}; point < Pcmf::MaxSolePoints; ++point)
-                {
-                    sole = Pcmf::Add(sole, Pcmf::Rotate(ankle.Rotation, chain.SolePoints[point]));
-                }
-                sole = Pcmf::Scale(sole, 1.0F / static_cast<float>(Pcmf::MaxSolePoints));
-                const Math::Vec3 point{ToDemo(Pcmf::Add(ankle.Translation, sole))};
                 const float length{0.16F + (0.34F * std::clamp(load / 800.0F, 0.0F, 1.0F))};
-                InOutDraw.AddArrow({point.x, point.y, 0.01F}, {point.x, point.y, 0.01F + length}, forceColor, 0.05F);
+                InOutDraw.AddArrow(point, {point.x, point.y, point.z + length}, forceColor, 0.05F);
             }
             return;
         }
@@ -435,11 +499,14 @@ namespace
         }
     }
 
-    void DrawBodyAndAim(Debug::DebugDraw& InOutDraw, const Pcml::PcmlLoop& InLoop) noexcept
+    void DrawBodyAndAim(Debug::DebugDraw& InOutDraw,
+                        const Pcml::PcmlLoop& InLoop,
+                        const Pcmf::Vector3& InBody,
+                        const Pcmf::Vector3& InVisibleRoot,
+                        float InBodyYaw) noexcept
     {
-        const Pcmf::Vector3 body{InLoop.GetBodyPosition()};
-        const Math::Vec3 world{ToDemo(body)};
-        const Math::Vec3 visibleRoot{ToDemo(InLoop.GetWorldPose().Joints[0].Translation)};
+        const Math::Vec3 world{ToDemo(InBody)};
+        const Math::Vec3 visibleRoot{ToDemo(InVisibleRoot)};
         constexpr Math::Vec3 axisX{0.95F, 0.35F, 0.35F};
         constexpr Math::Vec3 axisY{0.35F, 0.95F, 0.45F};
         constexpr Math::Vec3 axisZ{0.40F, 0.55F, 1.0F};
@@ -457,10 +524,11 @@ namespace
             InOutDraw.AddLine(world, visibleRoot, rootColor);
         }
 
-        const float aimYaw{InLoop.GetBodyYaw() + (static_cast<float>(InLoop.GetQuery().AimYaw) / 65536.0F)};
+        const float aimYaw{InBodyYaw + (static_cast<float>(InLoop.GetQuery().AimYaw) / 65536.0F)};
         const Math::Vec3 aim{std::cos(aimYaw), std::sin(aimYaw), 0.0F};
+        const float aimZ{world.z + 0.02F};
         InOutDraw.AddArrow(
-            {world.x, world.y, 0.02F}, {world.x + (aim.x * 1.2F), world.y + (aim.y * 1.2F), 0.02F}, aimColor, 0.07F);
+            {world.x, world.y, aimZ}, {world.x + (aim.x * 1.2F), world.y + (aim.y * 1.2F), aimZ}, aimColor, 0.07F);
     }
 
     void DrawPredictionAndFootholds(Debug::DebugDraw& InOutDraw, const Pcml::PcmlLoop& InLoop) noexcept
@@ -960,7 +1028,9 @@ namespace
 
     [[nodiscard]] Pcml::PcmlConfig MakeConfig(const VisualOptions& InOptions,
                                               float InPelvisHeight,
-                                              float InFootHeight) noexcept
+                                              float InFootHeight,
+                                              float InSoleThicknessLeft = 0.0F,
+                                              float InSoleThicknessRight = 0.0F) noexcept
     {
         Pcml::PcmlConfig config{};
         config.FixedDeltaSeconds = InOptions.FixedDeltaSeconds;
@@ -985,6 +1055,8 @@ namespace
         {
             config.FootHeight = InFootHeight;
         }
+        config.FootSoleThickness[0] = InSoleThicknessLeft;
+        config.FootSoleThickness[1] = InSoleThicknessRight;
         return config;
     }
 
@@ -1517,7 +1589,7 @@ namespace
         if (InLoop.HasKernel())
         {
             std::printf("  kernel pos=(%.3f, %.3f, %.3f) vel=(%.3f, %.3f) yaw=%.3f disp=%.3f force=%.0f "
-                        "load=%.0f,%.0f\n",
+                        "load=%.0f,%.0f support=%.0f/%.0f duty=%.2f\n",
                         static_cast<double>(InLoop.GetBodyPosition().X),
                         static_cast<double>(InLoop.GetBodyPosition().Y),
                         static_cast<double>(InLoop.GetBodyPosition().Z),
@@ -1527,7 +1599,20 @@ namespace
                         static_cast<double>(InLoop.GetKernelDisplacement()),
                         static_cast<double>(InLoop.GetKernelTotalForce()),
                         static_cast<double>(InLoop.GetKernelNormalForce(0)),
-                        static_cast<double>(InLoop.GetKernelNormalForce(1)));
+                        static_cast<double>(InLoop.GetKernelNormalForce(1)),
+                        static_cast<double>(InLoop.GetSupportForce()),
+                        static_cast<double>(InLoop.GetDrive().SupportTargetNewtons),
+                        static_cast<double>(InLoop.GetSupportDuty()));
+            const Pcmf::WorldPose& world{InLoop.GetWorldPose()};
+            if (world.JointCount > 0U)
+            {
+                const std::uint32_t rootIndex{std::min(InLoop.GetSkeleton().RootJoint, world.JointCount - 1U)};
+                std::printf("  visible root=(%.3f, %.3f, %.3f)\n",
+                            static_cast<double>(world.Joints[rootIndex].Translation.X),
+                            static_cast<double>(world.Joints[rootIndex].Translation.Y),
+                            static_cast<double>(world.Joints[rootIndex].Translation.Z));
+            }
+            std::printf("  terrain start=%lld\n", static_cast<long long>(InLoop.GetInfiniteStart()));
             const Drive::Directive& directive{InLoop.GetDriveDirective()};
             const Drive::PlantSet& plants{InLoop.GetDrivePlants()};
             const Drive::StepResult& drive{InLoop.GetDrive()};
@@ -1559,6 +1644,43 @@ namespace
                         static_cast<double>(query.MotionSupports[0].Normal.X) / 32767.0,
                         static_cast<double>(query.MotionSupports[0].Normal.Y) / 32767.0,
                         static_cast<double>(query.MotionSupports[0].Normal.Z) / 32767.0);
+            for (int foot{0}; foot < 2; ++foot)
+            {
+                const Pcml::PcmlFootContact contact{InLoop.GetFootContact(foot)};
+                std::printf("  foot%s probe=%u contact=%u planted=%u follow=%u gap=%+.3f toeC=%u toe=%+.3f "
+                            "heelC=%u heel=%+.3f rise=%+.2f kneeB=%+.3f "
+                            "slope=%.3f align=%.3f clamped=%u released=%u "
+                            "normal=(%.3f,%.3f,%.3f) sole=(%.3f,%.3f,%.3f) point=(%.3f,%.3f,%.3f) "
+                            "anchor=(%.3f,%.3f,%.3f)\n",
+                            (foot == 0) ? "L" : "R",
+                            static_cast<unsigned int>(contact.HasGround),
+                            static_cast<unsigned int>(contact.Contact),
+                            static_cast<unsigned int>(contact.Planted),
+                            static_cast<unsigned int>(contact.Following),
+                            static_cast<double>(contact.Gap),
+                            static_cast<unsigned int>(contact.ToeContact),
+                            static_cast<double>(contact.ToeGap),
+                            static_cast<unsigned int>(contact.HeelContact),
+                            static_cast<double>(contact.HeelGap),
+                            static_cast<double>(contact.Rise),
+                            static_cast<double>(contact.KneeBend),
+                            static_cast<double>(contact.Slope),
+                            static_cast<double>(contact.Tilt),
+                            static_cast<unsigned int>(contact.Clamped),
+                            static_cast<unsigned int>(contact.Released),
+                            static_cast<double>(contact.Normal.X),
+                            static_cast<double>(contact.Normal.Y),
+                            static_cast<double>(contact.Normal.Z),
+                            static_cast<double>(contact.Sole.X),
+                            static_cast<double>(contact.Sole.Y),
+                            static_cast<double>(contact.Sole.Z),
+                            static_cast<double>(contact.Point.X),
+                            static_cast<double>(contact.Point.Y),
+                            static_cast<double>(contact.Point.Z),
+                            static_cast<double>(contact.Anchor.X),
+                            static_cast<double>(contact.Anchor.Y),
+                            static_cast<double>(contact.Anchor.Z));
+            }
         }
     }
 
@@ -1798,10 +1920,13 @@ namespace
                     // The host derives the contact windows and the ground velocity in memory with
                     // the same analysis the Studio runs; no Studio export is read.
                     (void)ualPreview->DetectClipContacts(MakeContactSettings(loop.GetAnalysisSettings()));
-                    initialized = loop.InitializeKernelOnly(
-                        MakeConfig(InOptions, ualPreview->GetPelvisHeight(), ualPreview->GetFootHeight()),
-                        ualPreview->GetSkeleton(),
-                        ualPreview->GetShowcaseInfos());
+                    initialized = loop.InitializeKernelOnly(MakeConfig(InOptions,
+                                                                       ualPreview->GetPelvisHeight(),
+                                                                       ualPreview->GetFootHeight(),
+                                                                       ualPreview->GetMeshSoleOffset(0U),
+                                                                       ualPreview->GetMeshSoleOffset(1U)),
+                                                            ualPreview->GetSkeleton(),
+                                                            ualPreview->GetShowcaseInfos());
                     if (initialized && (InOptions.ClipAnalysisDumpPath != nullptr))
                     {
                         (void)WriteClipAnalysisDump(
@@ -1815,10 +1940,13 @@ namespace
                     DefaultUalModelPath(), DefaultUalSupplementPath(), DefaultUalExpandedPath());
                 if (initialized)
                 {
-                    initialized = loop.Initialize(
-                        MakeConfig(InOptions, ualPreview->GetPelvisHeight(), ualPreview->GetFootHeight()),
-                        ualPreview->GetSkeleton(),
-                        ualPreview->TakeField());
+                    initialized = loop.Initialize(MakeConfig(InOptions,
+                                                             ualPreview->GetPelvisHeight(),
+                                                             ualPreview->GetFootHeight(),
+                                                             ualPreview->GetMeshSoleOffset(0U),
+                                                             ualPreview->GetMeshSoleOffset(1U)),
+                                                  ualPreview->GetSkeleton(),
+                                                  ualPreview->TakeField());
                     (void)ualPreview->DetectClipContacts(MakeContactSettings(loop.GetAnalysisSettings()));
                 }
             }
@@ -2072,10 +2200,17 @@ namespace
         {
             return;
         }
-        ImGui::SetNextWindowPos(ImVec2(550.0F, 12.0F), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(360.0F, 0.0F), ImGuiCond_FirstUseEver);
+        // Keep the showcase pinned to the work-area corner even when a saved imgui.ini
+        // or a previous drag would otherwise restore a centered position.
+        const ImGuiViewport* viewport{ImGui::GetMainViewport()};
+        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 12.0F, viewport->WorkPos.y + 12.0F),
+                                ImGuiCond_Always,
+                                ImVec2(1.0F, 0.0F));
+        ImGui::SetNextWindowSize(ImVec2(360.0F, 0.0F), ImGuiCond_Always);
         const bool physics{gActiveLayer == Cbl::Demo::ShowcaseLayer::Physics};
-        ImGui::Begin(physics ? "Pure physics showcase" : "Pure animation showcase");
+        ImGui::Begin(physics ? "Pure physics showcase" : "Pure animation showcase",
+                     nullptr,
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize);
 
         if (gActiveLayer == Cbl::Demo::ShowcaseLayer::Fused)
         {
@@ -2185,6 +2320,37 @@ namespace
             ImGui::Text("foot slip L %.3f m   R %.3f m",
                         static_cast<double>(InLoop.GetFootSlip(0)),
                         static_cast<double>(InLoop.GetFootSlip(1)));
+            for (int foot{0}; foot < 2; ++foot)
+            {
+                const Pcml::PcmlFootContact contact{InLoop.GetFootContact(foot)};
+                char align[40]{};
+                if ((contact.Planted != 0U) || (contact.Following != 0U))
+                {
+                    std::snprintf(
+                        align, sizeof(align), "align %.1f deg", static_cast<double>(contact.Tilt) * 57.2957795);
+                }
+                else
+                {
+                    std::snprintf(align, sizeof(align), "%s", "swing");
+                }
+                ImGui::Text("foot %s  probe %s  stance %s  gap %+.3f m",
+                            (foot == 0) ? "L" : "R",
+                            (contact.HasGround != 0U) ? "hit" : "miss",
+                            (contact.Planted != 0U)
+                                ? "lock"
+                                : ((contact.Following != 0U) ? "follow" : ((contact.Loaded != 0U) ? "air" : "free")),
+                            static_cast<double>(contact.Gap));
+                ImGui::Text("      toe %s %+.3f  heel %s %+.3f",
+                            (contact.ToeContact != 0U) ? "down" : "air",
+                            static_cast<double>(contact.ToeGap),
+                            (contact.HeelContact != 0U) ? "down" : "air",
+                            static_cast<double>(contact.HeelGap));
+                ImGui::Text("      slope %.1f deg  %s%s%s",
+                            static_cast<double>(contact.Slope) * 57.2957795,
+                            align,
+                            (contact.Clamped != 0U) ? "  clamp" : "",
+                            (contact.Released != 0U) ? "  overrun" : "");
+            }
             float drive{0.0F};
             for (std::uint32_t foot{0U}; foot < 2U; ++foot)
             {
@@ -2263,9 +2429,12 @@ namespace
      */
     void DrawPureAnimationPanel(Pcml::PcmlLoop& InLoop, std::uint8_t& InOutTerrain) noexcept
     {
-        ImGui::SetNextWindowPos(ImVec2(550.0F, 12.0F), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(360.0F, 0.0F), ImGuiCond_FirstUseEver);
-        ImGui::Begin("Pure animation showcase");
+        const ImGuiViewport* viewport{ImGui::GetMainViewport()};
+        ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 12.0F, viewport->WorkPos.y + 12.0F),
+                                ImGuiCond_Always,
+                                ImVec2(1.0F, 0.0F));
+        ImGui::SetNextWindowSize(ImVec2(360.0F, 0.0F), ImGuiCond_Always);
+        ImGui::Begin("Pure animation showcase", nullptr, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize);
 
         int terrain{(InOutTerrain == 0U) ? 0 : ((InOutTerrain == 2U) ? 1 : ((InOutTerrain == 3U) ? 2 : -1))};
         if (ImGui::Combo("terrain", &terrain, "flat\0slope\0stairs\0"))
@@ -2759,10 +2928,13 @@ namespace Cbl::Demo
                     return failVisual("UAL clip model load failed");
                 }
                 (void)ualPreview->DetectClipContacts(MakeContactSettings(loop.GetAnalysisSettings()));
-                initialized = loop.InitializeKernelOnly(
-                    MakeConfig(options, ualPreview->GetPelvisHeight(), ualPreview->GetFootHeight()),
-                    ualPreview->GetSkeleton(),
-                    ualPreview->GetShowcaseInfos());
+                initialized = loop.InitializeKernelOnly(MakeConfig(options,
+                                                                   ualPreview->GetPelvisHeight(),
+                                                                   ualPreview->GetFootHeight(),
+                                                                   ualPreview->GetMeshSoleOffset(0U),
+                                                                   ualPreview->GetMeshSoleOffset(1U)),
+                                                        ualPreview->GetSkeleton(),
+                                                        ualPreview->GetShowcaseInfos());
                 if (initialized)
                 {
                     if (options.ClipAnalysisDumpPath != nullptr)
@@ -2780,10 +2952,13 @@ namespace Cbl::Demo
                     std::fprintf(stderr, "pcml: UAL model load failed: %s\n", DefaultUalModelPath());
                     return failVisual("UAL model load failed");
                 }
-                initialized =
-                    loop.Initialize(MakeConfig(options, ualPreview->GetPelvisHeight(), ualPreview->GetFootHeight()),
-                                    ualPreview->GetSkeleton(),
-                                    ualPreview->TakeField());
+                initialized = loop.Initialize(MakeConfig(options,
+                                                         ualPreview->GetPelvisHeight(),
+                                                         ualPreview->GetFootHeight(),
+                                                         ualPreview->GetMeshSoleOffset(0U),
+                                                         ualPreview->GetMeshSoleOffset(1U)),
+                                              ualPreview->GetSkeleton(),
+                                              ualPreview->TakeField());
                 (void)ualPreview->DetectClipContacts(MakeContactSettings(loop.GetAnalysisSettings()));
             }
         }
@@ -2902,6 +3077,12 @@ namespace Cbl::Demo
         std::uint8_t loggedPreset{loop.GetAutoDrivePreset()};
         std::uint8_t loggedTerrain{options.Terrain};
         bool loggedHud{showHud};
+        Pcmf::Pose previousVisualPose{};
+        Pcmf::Vector3 previousVisualRoot{};
+        Pcmf::Vector3 previousVisualBody{};
+        float previousVisualYaw{0.0F};
+        bool havePreviousVisual{false};
+        float visualAlpha{1.0F};
 
         while (running)
         {
@@ -3079,6 +3260,7 @@ namespace Cbl::Demo
                     LogAnimationWeights(
                         *logger, loop, static_cast<std::uint64_t>(renderedFrames), ModeName(gActiveLayer));
                 }
+                visualAlpha = 1.0F;
             }
             else
             {
@@ -3088,9 +3270,20 @@ namespace Cbl::Demo
                 previousCounter = now;
                 accumulator += std::clamp(deltaSeconds, 0.0F, 0.1F);
                 std::uint32_t steps{0U};
+                Pcmf::Pose lastStepPreviousPose{};
+                Pcmf::Vector3 lastStepPreviousRoot{};
+                Pcmf::Vector3 lastStepPreviousBody{};
+                float lastStepPreviousYaw{0.0F};
                 while ((accumulator >= loop.GetConfig().FixedDeltaSeconds) && (steps < maxSteps))
                 {
                     accumulator -= loop.GetConfig().FixedDeltaSeconds;
+                    const Pcmf::WorldPose& stepPreviousWorld{loop.GetWorldPose()};
+                    const std::uint32_t stepRootIndex{
+                        std::min(loop.GetSkeleton().RootJoint, loop.GetSkeleton().JointCount - 1U)};
+                    lastStepPreviousRoot = stepPreviousWorld.Joints[stepRootIndex].Translation;
+                    lastStepPreviousBody = loop.GetBodyPosition();
+                    lastStepPreviousYaw = loop.GetBodyYaw();
+                    Pcmf::DecodePose(loop.GetPose(), lastStepPreviousPose);
                     applyRawAssetPose();
                     loop.SetInput(input);
                     loop.Tick();
@@ -3107,6 +3300,15 @@ namespace Cbl::Demo
                 {
                     LogAnimationWeights(
                         *logger, loop, static_cast<std::uint64_t>(renderedFrames), ModeName(gActiveLayer));
+                }
+                visualAlpha = std::clamp(accumulator / loop.GetConfig().FixedDeltaSeconds, 0.0F, 1.0F);
+                if (steps > 0U)
+                {
+                    previousVisualPose = lastStepPreviousPose;
+                    previousVisualRoot = lastStepPreviousRoot;
+                    previousVisualBody = lastStepPreviousBody;
+                    previousVisualYaw = lastStepPreviousYaw;
+                    havePreviousVisual = true;
                 }
             }
             if (!loop.IsHealthy() && !failureReported)
@@ -3125,7 +3327,10 @@ namespace Cbl::Demo
             {
                 loop.SetInfiniteWindow(loop.GetBodyPosition().X);
                 const float center{loop.GetBodyPosition().X};
-                if (std::fabs(center - lastInfiniteCenter) >= 2.0F)
+                // The scene owns 64 m ahead and 8 m behind. Rebuilding it every 2 m rebuilt
+                // thousands of grid lines several times per second; refresh only when the
+                // body approaches the trailing edge of that window.
+                if (std::fabs(center - lastInfiniteCenter) >= 16.0F)
                 {
                     lastInfiniteCenter = center;
                     BuildRenderScene(options.Terrain, scene, center);
@@ -3137,19 +3342,40 @@ namespace Cbl::Demo
                 loop.GetWorldPose()
                     .Joints[std::min(loop.GetSkeleton().RootJoint, loop.GetSkeleton().JointCount - 1U)]
                     .Translation};
-            // A host-owned clip pose bobs with its authored pelvis motion. The camera follows the
-            // body root so the bob reads on screen and the ground stays put.
-            const Pcmf::Vector3 cameraRoot{loop.HasPoseOverride() ? loop.GetBodyPosition() : visibleRoot};
-            const Math::Vec3 bodyDemo{ToDemo(cameraRoot)};
-            camera.SetTarget({bodyDemo.x, bodyDemo.y, bodyDemo.z + 0.20F + options.CameraTargetLift});
+            const Pcmf::Vector3 currentBody{loop.GetBodyPosition()};
+            const float currentYaw{loop.GetBodyYaw()};
             Pcmf::Pose visiblePose{};
             Pcmf::DecodePose(loop.GetPose(), visiblePose);
-            ualPreview->Update(visiblePose);
+            Pcmf::Pose renderPose{visiblePose};
+            Pcmf::Vector3 renderRoot{visibleRoot};
+            Pcmf::Vector3 renderBody{currentBody};
+            float renderYaw{currentYaw};
+            if (havePreviousVisual && (visualAlpha < 1.0F))
+            {
+                renderPose = BlendVisualPose(previousVisualPose, visiblePose, visualAlpha);
+                renderRoot =
+                    Pcmf::Vector3{previousVisualRoot.X + ((visibleRoot.X - previousVisualRoot.X) * visualAlpha),
+                                  previousVisualRoot.Y + ((visibleRoot.Y - previousVisualRoot.Y) * visualAlpha),
+                                  previousVisualRoot.Z + ((visibleRoot.Z - previousVisualRoot.Z) * visualAlpha)};
+                renderBody =
+                    Pcmf::Vector3{previousVisualBody.X + ((currentBody.X - previousVisualBody.X) * visualAlpha),
+                                  previousVisualBody.Y + ((currentBody.Y - previousVisualBody.Y) * visualAlpha),
+                                  previousVisualBody.Z + ((currentBody.Z - previousVisualBody.Z) * visualAlpha)};
+                renderYaw = previousVisualYaw +
+                            (std::remainder(currentYaw - previousVisualYaw, 6.283185307179586F) * visualAlpha);
+            }
+            Pcmf::WorldPose renderWorld{};
+            Pcmf::EvaluateFk(loop.GetSkeleton(), renderPose, renderBody, renderYaw, renderWorld);
+            // A host-owned clip pose bobs with its authored pelvis motion. The camera follows the
+            // body root so the bob reads on screen and the ground stays put.
+            const Pcmf::Vector3 cameraRoot{loop.HasPoseOverride() ? renderBody : renderRoot};
+            const Math::Vec3 bodyDemo{ToDemo(cameraRoot)};
+            camera.SetTarget({bodyDemo.x, bodyDemo.y, bodyDemo.z + 0.20F + options.CameraTargetLift});
+            ualPreview->Update(renderPose);
             if (((renderedFrames % 30) == 0) || options.TraceAlign)
             {
                 std::uint32_t worstJoint{0U};
-                const float error{
-                    ualPreview->MeasureAlignment(loop.GetWorldPose(), visibleRoot, loop.GetBodyYaw(), worstJoint)};
+                const float error{ualPreview->MeasureAlignment(renderWorld, renderRoot, renderYaw, worstJoint)};
                 stats.MaxAlignment = std::max(stats.MaxAlignment, static_cast<double>(error));
                 logger->Debug(
                     "align", "frame=%d worst=%.4f m joint=%u", renderedFrames, static_cast<double>(error), worstJoint);
@@ -3182,16 +3408,16 @@ namespace Cbl::Demo
             const Math::Mat4 viewProjection{camera.GetProjectionMatrix(static_cast<float>(std::max(width, 1)) /
                                                                        static_cast<float>(std::max(height, 1))) *
                                             camera.GetViewMatrix()};
-            ualPreview->Render(visibleRoot, loop.GetBodyYaw(), viewProjection);
+            ualPreview->Render(renderRoot, renderYaw, viewProjection);
             draw.BeginFrame();
             draw.SetDepthTestEnabled(false);
             if (!options.HideDebug)
             {
-                DrawSkeleton(draw, loop.GetSkeleton(), loop.GetWorldPose());
-                DrawSolesAndFeet(draw, loop.GetSkeleton(), loop.GetWorldPose());
-                DrawContactEvidence(draw, loop, loop.GetSkeleton(), loop.GetWorldPose());
+                DrawSkeleton(draw, loop.GetSkeleton(), renderWorld);
+                DrawSolesAndFeet(draw, loop.GetSkeleton(), renderWorld);
+                DrawContactEvidence(draw, loop, loop.GetSkeleton(), renderWorld);
                 DrawPredictionAndFootholds(draw, loop);
-                DrawBodyAndAim(draw, loop);
+                DrawBodyAndAim(draw, loop, renderBody, renderRoot, renderYaw);
             }
             draw.Submit(viewProjection);
 
@@ -3202,6 +3428,22 @@ namespace Cbl::Demo
             }
             ImGui_ImplOpenGL3_NewFrame();
             ImGui_ImplSDL3_NewFrame();
+            // Keep ImGui's logical layout mapped to the real framebuffer on high-DPI displays.
+            // The OpenGL viewport uses pixel size, so a missing framebuffer scale lays the UI
+            // out at logical coordinates inside a larger framebuffer and leaves a pinned
+            // right edge looking centered.
+            int windowWidth{0};
+            int windowHeight{0};
+            int pixelWidth{0};
+            int pixelHeight{0};
+            if (SDL_GetWindowSize(window.GetHandle(), &windowWidth, &windowHeight) && (windowWidth > 0) &&
+                (windowHeight > 0) && SDL_GetWindowSizeInPixels(window.GetHandle(), &pixelWidth, &pixelHeight) &&
+                (pixelWidth > 0) && (pixelHeight > 0))
+            {
+                ImGui::GetIO().DisplayFramebufferScale =
+                    ImVec2(static_cast<float>(pixelWidth) / static_cast<float>(windowWidth),
+                           static_cast<float>(pixelHeight) / static_cast<float>(windowHeight));
+            }
             ImGui::NewFrame();
             if (!options.HideUi)
             {
