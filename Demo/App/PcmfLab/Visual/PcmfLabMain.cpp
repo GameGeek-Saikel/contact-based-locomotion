@@ -515,7 +515,10 @@ namespace
         const char* LogDirectory{nullptr};
         Log::Level MinimumLogLevel{Log::Level::Debug};
         float CameraYaw{3.14159265F};
+        float CameraPitch{0.18F};
         float CameraDistance{4.2F};
+        /** Extra camera target height above the body; lifts the subject below the panels. Capture-only. */
+        float CameraTargetLift{0.0F};
         std::uint8_t AutoDrivePreset{1U};
 
         bool AutoDrivePresetSpecified{false};
@@ -528,6 +531,12 @@ namespace
         float FixedDeltaSeconds{1.0F / 60.0F};
         const char* ScreenshotPath{nullptr};
         const char* ClipAnalysisDumpPath{nullptr};
+        /** Hide the HUD and the showcase panel; the world overlays stay. Capture-only. */
+        bool HideUi{false};
+        /** Hide the left HUD only, keeping the showcase panel. Capture-only. */
+        bool HideHud{false};
+        /** Hide the skeleton, contact evidence, and foothold overlays. Capture-only. */
+        bool HideDebug{false};
     };
 
     void PrintUsage() noexcept
@@ -552,13 +561,18 @@ namespace
                     "  --align-limit M   fail the run when the worst alignment error exceeds M metres\n"
                     "  --preset N        blended-field movement preset (0-3) for the animation layer\n"
                     "  --camera-yaw RAD  initial orbit yaw (default: 3.14159, behind +X)\n"
+                    "  --camera-pitch RAD  initial orbit elevation (default: 0.18)\n"
                     "  --camera-distance M  initial orbit distance (default: 4.2)\n"
+                    "  --camera-target-lift M  raise the orbit target above the body (capture framing)\n"
                     "  --log-dir PATH    log root (default: <exe>/../../logs)\n"
                     "  --no-log          disable the automatic session log\n"
                     "  --log-level L     debug | info | warn | error (default: debug)\n"
                     "  --log-selftest    validate demo.log/input.log/ticks.csv before exit\n"
                     "  --drive-assets P  drive authoring directory (default: Demo/Assets/Config)\n"
                     "  --screenshot P    write a PNG before exit; requires a visual run\n"
+                    "  --hide-ui         hide the HUD and showcase panel (clean capture)\n"
+                    "  --hide-hud        hide the left HUD, keep the showcase panel\n"
+                    "  --hide-debug      hide skeleton and contact overlays (clean capture)\n"
                     "  --dump-clip-analysis P  write the Studio contact analysis of every showcase clip\n"
                     "  --hidden          create a hidden window for capture\n"
                     "  --help            print this help\n"
@@ -636,6 +650,18 @@ namespace
                 OutOptions.CameraYaw = static_cast<float>(parsed);
                 continue;
             }
+            if ((std::strcmp(argument, "--camera-pitch") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const double parsed{std::strtod(argv[++index], &end)};
+                if ((end == argv[index]) || (*end != '\0') || (!std::isfinite(parsed)))
+                {
+                    std::fprintf(stderr, "--camera-pitch must be a finite number of radians\n");
+                    return false;
+                }
+                OutOptions.CameraPitch = static_cast<float>(parsed);
+                continue;
+            }
             if ((std::strcmp(argument, "--camera-distance") == 0) && ((index + 1) < argc))
             {
                 char* end{nullptr};
@@ -646,6 +672,18 @@ namespace
                     return false;
                 }
                 OutOptions.CameraDistance = static_cast<float>(parsed);
+                continue;
+            }
+            if ((std::strcmp(argument, "--camera-target-lift") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const double parsed{std::strtod(argv[++index], &end)};
+                if ((end == argv[index]) || (*end != '\0') || (!std::isfinite(parsed)))
+                {
+                    std::fprintf(stderr, "--camera-target-lift must be a finite number of metres\n");
+                    return false;
+                }
+                OutOptions.CameraTargetLift = static_cast<float>(parsed);
                 continue;
             }
             if (std::strcmp(argument, "--no-log") == 0)
@@ -796,6 +834,21 @@ namespace
             if ((std::strcmp(argument, "--screenshot") == 0) && ((index + 1) < argc))
             {
                 OutOptions.ScreenshotPath = argv[++index];
+                continue;
+            }
+            if (std::strcmp(argument, "--hide-ui") == 0)
+            {
+                OutOptions.HideUi = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--hide-hud") == 0)
+            {
+                OutOptions.HideHud = true;
+                continue;
+            }
+            if (std::strcmp(argument, "--hide-debug") == 0)
+            {
+                OutOptions.HideDebug = true;
                 continue;
             }
             if ((std::strcmp(argument, "--dump-clip-analysis") == 0) && ((index + 1) < argc))
@@ -2830,10 +2883,10 @@ namespace Cbl::Demo
         Scene::Camera camera{};
         camera.SetFrame(Scene::CameraFrame::ZUp);
         camera.SetDistance(options.CameraDistance);
-        camera.SetOrbitAngles(options.CameraYaw, 0.18F);
+        camera.SetOrbitAngles(options.CameraYaw, options.CameraPitch);
         camera.SetTarget({0.0F, 0.0F, 1.0F});
 
-        bool showHud{true};
+        bool showHud{!(options.HideUi || options.HideHud)};
         bool running{true};
         bool runtimeFailed{false};
         bool failureReported{false};
@@ -2941,7 +2994,7 @@ namespace Cbl::Demo
                         // Reset the free orbit too; otherwise a zoomed-out side view hides the
                         // L-forward grid behind a misleading diagonal and a distant ground edge.
                         camera.SetDistance(options.CameraDistance);
-                        camera.SetOrbitAngles(options.CameraYaw, 0.18F);
+                        camera.SetOrbitAngles(options.CameraYaw, options.CameraPitch);
                         runtimeFailed = false;
                         failureReported = false;
                     }
@@ -3088,7 +3141,7 @@ namespace Cbl::Demo
             // body root so the bob reads on screen and the ground stays put.
             const Pcmf::Vector3 cameraRoot{loop.HasPoseOverride() ? loop.GetBodyPosition() : visibleRoot};
             const Math::Vec3 bodyDemo{ToDemo(cameraRoot)};
-            camera.SetTarget({bodyDemo.x, bodyDemo.y, bodyDemo.z + 0.20F});
+            camera.SetTarget({bodyDemo.x, bodyDemo.y, bodyDemo.z + 0.20F + options.CameraTargetLift});
             Pcmf::Pose visiblePose{};
             Pcmf::DecodePose(loop.GetPose(), visiblePose);
             ualPreview->Update(visiblePose);
@@ -3132,32 +3185,41 @@ namespace Cbl::Demo
             ualPreview->Render(visibleRoot, loop.GetBodyYaw(), viewProjection);
             draw.BeginFrame();
             draw.SetDepthTestEnabled(false);
-            DrawSkeleton(draw, loop.GetSkeleton(), loop.GetWorldPose());
-            DrawSolesAndFeet(draw, loop.GetSkeleton(), loop.GetWorldPose());
-            DrawContactEvidence(draw, loop, loop.GetSkeleton(), loop.GetWorldPose());
-            DrawPredictionAndFootholds(draw, loop);
-            DrawBodyAndAim(draw, loop);
+            if (!options.HideDebug)
+            {
+                DrawSkeleton(draw, loop.GetSkeleton(), loop.GetWorldPose());
+                DrawSolesAndFeet(draw, loop.GetSkeleton(), loop.GetWorldPose());
+                DrawContactEvidence(draw, loop, loop.GetSkeleton(), loop.GetWorldPose());
+                DrawPredictionAndFootholds(draw, loop);
+                DrawBodyAndAim(draw, loop);
+            }
             draw.Submit(viewProjection);
 
-            // A capture always shows the live HUD, regardless of F1 state.
-            if (options.ScreenshotPath != nullptr)
+            // A capture shows the live HUD unless --hide-ui asks for a clean frame.
+            if ((options.ScreenshotPath != nullptr) && !options.HideUi)
             {
                 showHud = true;
             }
             ImGui_ImplOpenGL3_NewFrame();
             ImGui_ImplSDL3_NewFrame();
             ImGui::NewFrame();
-            if (gActiveLayer == Cbl::Demo::ShowcaseLayer::Animation)
+            if (!options.HideUi)
             {
-                if (showHud)
+                if (gActiveLayer == Cbl::Demo::ShowcaseLayer::Animation)
                 {
-                    DrawPureAnimationPanel(loop, options.Terrain);
+                    if (showHud)
+                    {
+                        DrawPureAnimationPanel(loop, options.Terrain);
+                    }
                 }
-            }
-            else
-            {
-                DrawHud(loop, showHud, static_cast<std::uint32_t>(renderedFrames));
-                DrawShowcasePanel(loop, options.Terrain);
+                else
+                {
+                    if (!options.HideHud)
+                    {
+                        DrawHud(loop, showHud, static_cast<std::uint32_t>(renderedFrames));
+                    }
+                    DrawShowcasePanel(loop, options.Terrain);
+                }
             }
             if (loop.GetForcedPrimitive() != loggedPrimitive)
             {

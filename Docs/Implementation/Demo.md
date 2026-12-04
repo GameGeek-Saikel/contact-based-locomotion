@@ -130,6 +130,11 @@ See [Debug UI](DebugUi.md) for the readouts and their meaning.
 | --log-level | debug, info, warn, error | Minimum demo.log level |
 | --log-selftest | - | Validate the three session files before exit |
 | --screenshot | path | Capture before exit; requires --frames and a visual run |
+| --hide-ui | - | Hide the HUD and the showcase panel for a clean capture |
+| --hide-hud | - | Hide the left HUD and keep the showcase panel |
+| --hide-debug | - | Hide the skeleton, contact evidence, and foothold overlays |
+| --camera-pitch | radians | Initial orbit elevation (capture framing; default 0.18) |
+| --camera-target-lift | m | Raise the orbit target above the body (capture framing) |
 | --dump-clip-analysis | path | Write the Studio contact analysis of every showcase clip as a `cbl.contact-analysis` TOML |
 | --hidden | - | Create a hidden window for capture |
 | --help | - | Print the full flag list |
