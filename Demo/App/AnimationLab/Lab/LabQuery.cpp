@@ -232,7 +232,8 @@ namespace Cbl::Demo::AnimationLab
             // prediction; the design rate remains the fallback when the kernel is not active.
             if (InApp.Kernel.Active && (InApp.Kernel.PropulsionAccelMps2 > 0.05))
             {
-                const float deliveredAccel{std::clamp(static_cast<float>(InApp.Kernel.PropulsionAccelMps2), 0.5F, 30.0F)};
+                const float deliveredAccel{
+                    std::clamp(static_cast<float>(InApp.Kernel.PropulsionAccelMps2), 0.5F, 30.0F)};
                 prediction.AccelerationMps2 = deliveredAccel;
                 prediction.DecelerationMps2 = deliveredAccel;
             }

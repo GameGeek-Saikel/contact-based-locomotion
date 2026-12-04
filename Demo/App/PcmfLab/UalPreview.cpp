@@ -784,8 +784,8 @@ namespace Cbl::Demo::PcmfLab
         // Twenty primitives are about 0.6 MB; a stack array plus a local field would exceed the default
         // 1 MB Windows stack reserve.
         std::vector<Pcmf::FieldPrimitiveData> primitives(Pcmf::MaxFieldPrimitives);
-        const std::uint32_t primitiveCount{static_cast<std::uint32_t>(
-            std::min<std::size_t>(PrimitiveClips.size(), Pcmf::MaxFieldPrimitives))};
+        const std::uint32_t primitiveCount{
+            static_cast<std::uint32_t>(std::min<std::size_t>(PrimitiveClips.size(), Pcmf::MaxFieldPrimitives))};
         for (std::uint32_t primitive{0U}; primitive < primitiveCount; ++primitive)
         {
             const std::int32_t clip{PrimitiveClips[primitive]};
@@ -806,8 +806,7 @@ namespace Cbl::Demo::PcmfLab
             const float signedLateral{Clamp(info.VelocityY / 4.5F, -1.5F, 1.5F)};
             data.Anchor.Values[static_cast<std::uint32_t>(Pcmf::ControlDimension::Speed)] = normalizedSpeed;
             data.Anchor.Values[static_cast<std::uint32_t>(Pcmf::ControlDimension::ForwardVelocity)] = signedForward;
-            data.Anchor.Values[static_cast<std::uint32_t>(Pcmf::ControlDimension::LateralVelocity)] =
-                signedLateral;
+            data.Anchor.Values[static_cast<std::uint32_t>(Pcmf::ControlDimension::LateralVelocity)] = signedLateral;
             data.Anchor.Values[static_cast<std::uint32_t>(Pcmf::ControlDimension::YawRate)] =
                 (regime == Coupling::ContactRegime::Turn) ? Clamp(info.SpeedAnchor * 0.3F, -1.5F, 1.5F) : 0.0F;
             data.Anchor.Values[static_cast<std::uint32_t>(Pcmf::ControlDimension::AimOffset)] = 0.0F;
@@ -948,7 +947,7 @@ namespace Cbl::Demo::PcmfLab
         return Asset.Animations[static_cast<std::size_t>(InClip)].Duration;
     }
 
-        bool UalPreview::DetectClipContacts(const ContactDetectSettings& InSettings) noexcept
+    bool UalPreview::DetectClipContacts(const ContactDetectSettings& InSettings) noexcept
     {
         ClipContacts.assign(Asset.Animations.size(), std::array<std::vector<ClipContact>, 2>{});
         MotionSampleRateHz = static_cast<float>(std::max(InSettings.SampleRateHz, 1U));
@@ -1019,7 +1018,6 @@ namespace Cbl::Demo::PcmfLab
         return ok;
     }
 
-
     bool UalPreview::MeasureClipMotion() noexcept
     {
         struct Motion
@@ -1036,8 +1034,8 @@ namespace Cbl::Demo::PcmfLab
             float HeelZ{0.0F};
             float ToeZ{0.0F};
         };
-        const auto soleWorld = [this](std::int32_t InClip, float InTimeS, std::uint32_t InLimb,
-                                      SoleSample& OutSample) noexcept -> bool
+        const auto soleWorld =
+            [this](std::int32_t InClip, float InTimeS, std::uint32_t InLimb, SoleSample& OutSample) noexcept -> bool
         {
             const float duration{GetClipDuration(InClip)};
             if (!(duration > 0.0F))
@@ -1051,8 +1049,7 @@ namespace Cbl::Demo::PcmfLab
             {
                 return false;
             }
-            pose.Joints[0].Translation =
-                Pcmf::Vector3{rootOffset.X, rootOffset.Y, rootOffset.Z + GetSolePlaneHeight()};
+            pose.Joints[0].Translation = Pcmf::Vector3{rootOffset.X, rootOffset.Y, rootOffset.Z + GetSolePlaneHeight()};
             Pcmf::WorldPose world{};
             Pcmf::EvaluateFk(SkeletonData, pose, Pcmf::Vector3{0.0F, 0.0F, PelvisHeight}, 0.0F, world);
             const Pcmf::LimbChain& chain{SkeletonData.Limbs[InLimb]};
@@ -1085,9 +1082,8 @@ namespace Cbl::Demo::PcmfLab
          * per-frame sole-centroid speeds, cleaned by a five-sample median, so this measurement
          * uses the same contact mean. The body velocity direction stays the endpoint estimate.
          */
-        const auto contactMeanSpeed = [this, &soleWorld](std::int32_t InClip,
-                                                         const ClipContact& InWindow,
-                                                         std::uint32_t InLimb) -> double
+        const auto contactMeanSpeed =
+            [this, &soleWorld](std::int32_t InClip, const ClipContact& InWindow, std::uint32_t InLimb) -> double
         {
             const double duration{static_cast<double>(InWindow.EndS) - static_cast<double>(InWindow.StartS)};
             if (!(duration > 1.0e-6))
@@ -1095,8 +1091,8 @@ namespace Cbl::Demo::PcmfLab
                 return 0.0;
             }
             const double rate{std::max(static_cast<double>(MotionSampleRateHz), 1.0)};
-            const std::uint32_t sampleCount{static_cast<std::uint32_t>(
-                std::max<long>(3L, std::lround(duration * rate) + 1L))};
+            const std::uint32_t sampleCount{
+                static_cast<std::uint32_t>(std::max<long>(3L, std::lround(duration * rate) + 1L))};
             std::vector<double> x(sampleCount, 0.0);
             std::vector<double> y(sampleCount, 0.0);
             std::vector<double> times(sampleCount, 0.0);
@@ -1150,8 +1146,8 @@ namespace Cbl::Demo::PcmfLab
                 continue;
             }
             const bool loop{IsLoopClipName(Asset.Animations[static_cast<std::size_t>(clip)].Name.c_str())};
-            const double frameSeconds{static_cast<double>(
-                InferSourceFrameSeconds(Asset.Animations[static_cast<std::size_t>(clip)]))};
+            const double frameSeconds{
+                static_cast<double>(InferSourceFrameSeconds(Asset.Animations[static_cast<std::size_t>(clip)]))};
             double sumX{0.0};
             double sumY{0.0};
             double sumWeight{0.0};
@@ -1168,8 +1164,7 @@ namespace Cbl::Demo::PcmfLab
             {
                 for (const ClipContact& window : ClipContacts[static_cast<std::size_t>(clip)][limb])
                 {
-                    const double windowSeconds{
-                        static_cast<double>(window.EndS) - static_cast<double>(window.StartS)};
+                    const double windowSeconds{static_cast<double>(window.EndS) - static_cast<double>(window.StartS)};
                     // Trim the landing and lift-off roll, as the Studio speed profile does: the
                     // ankle's middle-stance translation is the body speed, while the edges carry
                     // heel-to-toe rotation.
@@ -1193,8 +1188,9 @@ namespace Cbl::Demo::PcmfLab
                     const double heelVy{-(static_cast<double>(end.Heel.Y) - static_cast<double>(start.Heel.Y)) / delta};
                     const double toeVx{-(static_cast<double>(end.Toe.X) - static_cast<double>(start.Toe.X)) / delta};
                     const double toeVy{-(static_cast<double>(end.Toe.Y) - static_cast<double>(start.Toe.Y)) / delta};
-                    const bool flat{(std::fabs(static_cast<double>(start.HeelZ) - static_cast<double>(start.ToeZ)) <= 0.02) &&
-                                    (std::fabs(static_cast<double>(end.HeelZ) - static_cast<double>(end.ToeZ)) <= 0.02)};
+                    const bool flat{
+                        (std::fabs(static_cast<double>(start.HeelZ) - static_cast<double>(start.ToeZ)) <= 0.02) &&
+                        (std::fabs(static_cast<double>(end.HeelZ) - static_cast<double>(end.ToeZ)) <= 0.02)};
                     const bool heelLower{(start.HeelZ + end.HeelZ) <= (start.ToeZ + end.ToeZ)};
                     const double vx{flat ? ((heelVx + toeVx) * 0.5) : (heelLower ? heelVx : toeVx)};
                     const double vy{flat ? ((heelVy + toeVy) * 0.5) : (heelLower ? heelVy : toeVy)};
@@ -1287,7 +1283,6 @@ namespace Cbl::Demo::PcmfLab
         }
         return true;
     }
-
 
     bool UalPreview::InitializeClips(const char* InModelPath,
                                      const char* InSupplementPath,

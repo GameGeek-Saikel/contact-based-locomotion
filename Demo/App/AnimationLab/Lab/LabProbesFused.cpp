@@ -1345,9 +1345,8 @@ namespace Cbl::Demo::AnimationLab
             const std::string scenarioName{scenario.Name};
             const bool stopSpikeScenario{(scenarioName == "walk_stop") || (scenarioName == "run_stop")};
             const float displayAccelerationFactor{stopSpikeScenario ? 2.0F : 1.20F};
-            const bool accelerationOk{
-                worstDisplayAcceleration <
-                std::max(200.0F, (worstRuntimeAcceleration * displayAccelerationFactor) + 40.0F)};
+            const bool accelerationOk{worstDisplayAcceleration <
+                                      std::max(200.0F, (worstRuntimeAcceleration * displayAccelerationFactor) + 40.0F)};
             const bool runtimeAccelerationOk{worstRuntimeAcceleration < 700.0F};
             // 趾/跟骨在 5.5 m/s 的冲刺里单帧本来就能走 0.14 m；这里的门禁只拦
             // “整段姿态瞬移”（>0.22 m），细粒度由上面的显示/运行时加速度对比负责。

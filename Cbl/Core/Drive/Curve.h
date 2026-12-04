@@ -20,7 +20,7 @@ namespace Cbl::Kernel::Drive
 
     /** @return The cumulative value at Q16 normalized time @p InSQ16. */
     [[nodiscard]] std::int32_t EvaluateCurve(const std::int32_t (&InSamples)[CurveSampleCount],
-                                            std::uint32_t InSQ16) noexcept;
+                                             std::uint32_t InSQ16) noexcept;
 
     /**
      * @brief The signed gross curve increment over [s0, s1).
@@ -28,13 +28,13 @@ namespace Cbl::Kernel::Drive
      * @return Q16 increment in [-65536, 65536]; negative on a reverse lobe or a trailing brake.
      */
     [[nodiscard]] std::int32_t CurveDelta(const std::int32_t (&InSamples)[CurveSampleCount],
-                                         std::uint32_t InS0Q16,
-                                         std::uint32_t InS1Q16) noexcept;
+                                          std::uint32_t InS0Q16,
+                                          std::uint32_t InS1Q16) noexcept;
 
     /** @return The normalized time Q16 for a tick inside [enable, release). */
     [[nodiscard]] std::uint32_t CurveTimeQ16(std::uint32_t InTick,
-                                            std::uint32_t InEnableTick,
-                                            std::uint32_t InReleaseTick) noexcept;
+                                             std::uint32_t InEnableTick,
+                                             std::uint32_t InReleaseTick) noexcept;
 
     /**
      * @brief The normalized time Q16 with a host-supplied start share.

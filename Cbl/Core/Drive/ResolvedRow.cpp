@@ -55,8 +55,8 @@ namespace Cbl::Kernel::Drive
                 {
                     continue;
                 }
-                const Row* row{FindRow(InBank, InDirective.ActiveAnimId[active], static_cast<std::uint8_t>(limb),
-                                       out.ContactIndex)};
+                const Row* row{FindRow(
+                    InBank, InDirective.ActiveAnimId[active], static_cast<std::uint8_t>(limb), out.ContactIndex)};
                 if (row == nullptr)
                 {
                     out.Flags |= static_cast<std::uint16_t>(ResolvedFlag::MissingRow);
@@ -66,8 +66,7 @@ namespace Cbl::Kernel::Drive
                 {
                     break;
                 }
-                const std::uint16_t rowIndex{
-                    static_cast<std::uint16_t>(static_cast<std::size_t>(row - InBank.Rows))};
+                const std::uint16_t rowIndex{static_cast<std::uint16_t>(static_cast<std::size_t>(row - InBank.Rows))};
                 out.RowIndex[rowCount] = rowIndex;
                 out.RowWeightQ16[rowCount] = weight;
                 ++rowCount;
@@ -111,12 +110,12 @@ namespace Cbl::Kernel::Drive
             if (endShare > 0)
             {
                 const double grossScale{65536.0 / static_cast<double>(endShare)};
-                out.GrossImpulseX = static_cast<std::int32_t>(
-                    std::llround(std::clamp(netX * grossScale, -2147483648.0, 2147483647.0)));
-                out.GrossImpulseY = static_cast<std::int32_t>(
-                    std::llround(std::clamp(netY * grossScale, -2147483648.0, 2147483647.0)));
-                out.GrossImpulseZ = static_cast<std::int32_t>(
-                    std::llround(std::clamp(netZ * grossScale, -2147483648.0, 2147483647.0)));
+                out.GrossImpulseX =
+                    static_cast<std::int32_t>(std::llround(std::clamp(netX * grossScale, -2147483648.0, 2147483647.0)));
+                out.GrossImpulseY =
+                    static_cast<std::int32_t>(std::llround(std::clamp(netY * grossScale, -2147483648.0, 2147483647.0)));
+                out.GrossImpulseZ =
+                    static_cast<std::int32_t>(std::llround(std::clamp(netZ * grossScale, -2147483648.0, 2147483647.0)));
             }
             out.FrictionQ16 = friction;
             if (weightSum < 65536U)

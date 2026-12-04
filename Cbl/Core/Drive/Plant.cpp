@@ -24,8 +24,7 @@ namespace Cbl::Kernel::Drive
             const std::int64_t numerator{static_cast<std::int64_t>(InValue) * InShareQ16};
             const std::int64_t rounded{(numerator >= 0) ? ((numerator + 32768) / 65536)
                                                         : ((numerator - 32768) / 65536)};
-            return static_cast<std::int32_t>(
-                std::clamp<std::int64_t>(rounded, -2147483647LL, 2147483647LL));
+            return static_cast<std::int32_t>(std::clamp<std::int64_t>(rounded, -2147483647LL, 2147483647LL));
         }
 
         [[nodiscard]] std::uint16_t TransmissionQ16(const PlantState& InPlant) noexcept
@@ -150,8 +149,7 @@ namespace Cbl::Kernel::Drive
             {
                 if (plant.PlantId != 0U)
                 {
-                    ClosePlant(result.Set, limb, result,
-                               static_cast<std::uint16_t>(PlantFlag::ContactIndexChanged));
+                    ClosePlant(result.Set, limb, result, static_cast<std::uint16_t>(PlantFlag::ContactIndexChanged));
                 }
                 OpenPlant(result.Set, limb, InInput.Tick, row, InInput);
             }
@@ -215,10 +213,10 @@ namespace Cbl::Kernel::Drive
                 }
                 else
                 {
-                    const std::uint32_t s0{CurveTimeSeededQ16(InInput.Tick, plant.EnableTick,
-                                                              plant.ReleaseTick, plant.StartShareQ16)};
-                    const std::uint32_t s1{CurveTimeSeededQ16(InInput.Tick + 1U, plant.EnableTick,
-                                                              plant.ReleaseTick, plant.StartShareQ16)};
+                    const std::uint32_t s0{
+                        CurveTimeSeededQ16(InInput.Tick, plant.EnableTick, plant.ReleaseTick, plant.StartShareQ16)};
+                    const std::uint32_t s1{CurveTimeSeededQ16(
+                        InInput.Tick + 1U, plant.EnableTick, plant.ReleaseTick, plant.StartShareQ16)};
                     // The gross lobe follows the signed curve delta, so a negative tail is a real
                     // reverse impulse. The net counter only reports the remaining total; a curve
                     // that returns to the net mid-window keeps delivering its tail.

@@ -38,9 +38,7 @@ namespace Cbl::Kernel::Drive
         return static_cast<std::int32_t>(std::clamp<std::int64_t>(g1 - g0, -65536, 65536));
     }
 
-    std::uint32_t CurveTimeQ16(std::uint32_t InTick,
-                               std::uint32_t InEnableTick,
-                               std::uint32_t InReleaseTick) noexcept
+    std::uint32_t CurveTimeQ16(std::uint32_t InTick, std::uint32_t InEnableTick, std::uint32_t InReleaseTick) noexcept
     {
         return CurveTimeSeededQ16(InTick, InEnableTick, InReleaseTick, 0U);
     }
@@ -62,8 +60,7 @@ namespace Cbl::Kernel::Drive
             return CurveOneQ16;
         }
         const std::uint64_t span{static_cast<std::uint64_t>(CurveOneQ16 - base)};
-        const std::uint64_t scaled{(span * static_cast<std::uint64_t>(elapsed)) /
-                                   static_cast<std::uint64_t>(window)};
+        const std::uint64_t scaled{(span * static_cast<std::uint64_t>(elapsed)) / static_cast<std::uint64_t>(window)};
         return static_cast<std::uint32_t>(static_cast<std::uint64_t>(base) + scaled);
     }
 

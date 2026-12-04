@@ -15,11 +15,10 @@ namespace Cbl::Kernel::Drive
 {
     namespace
     {
-        constexpr std::uint16_t KnownFlags{static_cast<std::uint16_t>(DirectiveFlag::Valid) |
-                                          static_cast<std::uint16_t>(DirectiveFlag::Bootstrap) |
-                                          static_cast<std::uint16_t>(DirectiveFlag::Lease) |
-                                          static_cast<std::uint16_t>(DirectiveFlag::Refresh) |
-                                          static_cast<std::uint16_t>(DirectiveFlag::Rejected)};
+        constexpr std::uint16_t KnownFlags{
+            static_cast<std::uint16_t>(DirectiveFlag::Valid) | static_cast<std::uint16_t>(DirectiveFlag::Bootstrap) |
+            static_cast<std::uint16_t>(DirectiveFlag::Lease) | static_cast<std::uint16_t>(DirectiveFlag::Refresh) |
+            static_cast<std::uint16_t>(DirectiveFlag::Rejected)};
 
         constexpr std::uint32_t MaxPlanHorizon{64U};
     }  // namespace
@@ -68,13 +67,11 @@ namespace Cbl::Kernel::Drive
         for (std::uint32_t limb{0U}; limb < InDirective.LimbCount; ++limb)
         {
             const std::uint32_t bit{1U << limb};
-            if (((InDirective.ContactValidMask & bit) != 0U) &&
-                (InDirective.ContactIndex[limb] >= MaxContactIndices))
+            if (((InDirective.ContactValidMask & bit) != 0U) && (InDirective.ContactIndex[limb] >= MaxContactIndices))
             {
                 return DirectiveError::ContactIndex;
             }
-            if (((InDirective.ReleaseValidMask & bit) != 0U) &&
-                (InDirective.ReleaseTick[limb] <= InDirective.Tick))
+            if (((InDirective.ReleaseValidMask & bit) != 0U) && (InDirective.ReleaseTick[limb] <= InDirective.Tick))
             {
                 return DirectiveError::ReleaseTick;
             }
