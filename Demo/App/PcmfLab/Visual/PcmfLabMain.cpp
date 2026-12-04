@@ -597,6 +597,8 @@ namespace
         bool TerrainSpecified{false};
         int32_t FrameLimit{0};
         float FixedDeltaSeconds{1.0F / 60.0F};
+        int WindowWidth{1280};
+        int WindowHeight{720};
         const char* ScreenshotPath{nullptr};
         const char* ClipAnalysisDumpPath{nullptr};
         /** Hide the HUD and the showcase panel; the world overlays stay. Capture-only. */
@@ -613,11 +615,13 @@ namespace
                     "                       [--fixed-dt SECONDS] [--trace]\n"
                     "                       [--auto-drive] [--kernel] [--primitive N] [--ground-medium N]\n"
                     "                       [--terrain flat|course|slope|stairs] [--trace-align]\n"
-                    "                       [--screenshot PATH] [--hidden] [--help]\n"
+                    "                       [--width N] [--height N] [--screenshot PATH] [--hidden] [--help]\n"
                     "                       [--dump-clip-analysis PATH]\n"
                     "  --headless        run without a window and print a summary\n"
                     "  --frames N        stop after N frames/ticks (headless default: %d)\n"
                     "  --fixed-dt S      fixed tick duration in seconds (default: 1/60)\n"
+                    "  --width N         window/capture width (default: 1280)\n"
+                    "  --height N        window/capture height (default: 720)\n"
                     "  --trace           print one line per tick\n"
                     "  --auto-drive      deterministic drive (physics/animation layers force it)\n"
                     "  --kernel          use the kernel host backend for body/contact displacement\n"
@@ -897,6 +901,30 @@ namespace
                     return false;
                 }
                 OutOptions.FixedDeltaSeconds = static_cast<float>(parsed);
+                continue;
+            }
+            if ((std::strcmp(argument, "--width") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const long parsed{std::strtol(argv[++index], &end, 10)};
+                if ((end == argv[index]) || (*end != '\0') || (parsed < 320L) || (parsed > 8192L))
+                {
+                    std::fprintf(stderr, "--width must be in [320, 8192]\n");
+                    return false;
+                }
+                OutOptions.WindowWidth = static_cast<int>(parsed);
+                continue;
+            }
+            if ((std::strcmp(argument, "--height") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const long parsed{std::strtol(argv[++index], &end, 10)};
+                if ((end == argv[index]) || (*end != '\0') || (parsed < 240L) || (parsed > 8192L))
+                {
+                    std::fprintf(stderr, "--height must be in [240, 8192]\n");
+                    return false;
+                }
+                OutOptions.WindowHeight = static_cast<int>(parsed);
                 continue;
             }
             if ((std::strcmp(argument, "--screenshot") == 0) && ((index + 1) < argc))
@@ -2898,8 +2926,8 @@ namespace Cbl::Demo
 
         Core::WindowConfig windowConfig{};
         windowConfig.Title = gShowcaseLayer;
-        windowConfig.Width = 1280;
-        windowConfig.Height = 720;
+        windowConfig.Width = options.WindowWidth;
+        windowConfig.Height = options.WindowHeight;
         windowConfig.Hidden = options.Hidden;
         windowConfig.VSync = true;
         Core::Window window{windowConfig};

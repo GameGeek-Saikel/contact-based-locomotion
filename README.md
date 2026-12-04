@@ -1,5 +1,9 @@
 # Contact-Based Locomotion (CBL)
 
+<p align="center">
+  <img src="Docs/Assets/readme/demo-home-2560.png" alt="Pure physics on a slope, 2560 x 1440" width="100%"/>
+</p>
+
 CBL is an engine-agnostic locomotion architecture. A movement designer writes one signed contact row per animation,
 part, and contact index: a friction demand, an onset, a forward impulse in newton-seconds, and a signed delivery
 curve. A deterministic kernel resolves the load, the friction cone, the support power cap, gravity, and collision, then
@@ -33,7 +37,7 @@ The full model is in [Drive model](Docs/Architecture/DriveModel.md); the numbers
 
 ## Screenshots
 
-All screenshots use 1280 x 720 files and display at 640 x 360; the two demo images keep the full showcase debug UI.
+The homepage banner is 2560 x 1440. The four screenshots below use 1280 x 720 files and display at 640 x 360; the two demo images keep the full showcase debug UI.
 
 | Flat ground | Slope |
 |---|---|

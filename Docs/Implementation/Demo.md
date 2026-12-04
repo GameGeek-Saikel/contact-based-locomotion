@@ -182,6 +182,8 @@ See [Debug UI](DebugUi.md) for the readouts and their meaning.
 | --no-ual | - | Use the procedural reference skeleton and field |
 | --drive-bank | path | Bank source directory with ProjectConfig.toml and LocomotionProfile.toml; default Demo/Assets/Config |
 | --fixed-dt | seconds | Fixed host delta |
+| --width | pixels | Window and capture width; default 1280 |
+| --height | pixels | Window and capture height; default 720 |
 | --log-dir | path | Log root |
 | --no-log | - | Disable the session |
 | --log-level | debug, info, warn, error | Minimum demo.log level |
