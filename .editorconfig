@@ -1,0 +1,42 @@
+# CBL - Contact-Based Locomotion (https://github.com/GameGeek-Saikel/contact-based-locomotion)
+# SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+# SPDX-License-Identifier: MIT
+#
+# @file .editorconfig
+# @brief 跨编辑器的基础排版约定，与《C++ 开发手册》2.9 节一致。
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+
+# 批处理文件必须 CRLF（见 .gitattributes）：cmd 的标签与跳转按行解析，混用 LF 可能出错。
+[*.{cmd,bat}]
+end_of_line = crlf
+indent_size = 4
+
+[*.{h,hpp,c,cc,cpp,cxx,inl}]
+indent_size = 4
+max_line_length = 120
+
+[*.{cmake,txt}]
+indent_size = 4
+
+[CMakeLists.txt]
+indent_size = 4
+
+[*.{json,yml,yaml}]
+indent_size = 2
+
+[*.{md,markdown}]
+trim_trailing_whitespace = false
+
+[*.py]
+indent_size = 4
+
+[*.ps1]
+indent_size = 4

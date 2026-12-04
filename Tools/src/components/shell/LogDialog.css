@@ -1,0 +1,222 @@
+/* Run log dialog: a search and filter toolbar over one table of timestamped
+   messages. The counts live in the filter panel, never on the surface. */
+
+.log-dialog {
+  width: min(800px, calc(100vw - 32px));
+  height: min(620px, calc(100vh - 64px));
+}
+
+/* ---------------------------------------------------------------------------------------
+   Toolbar: the search field, the filter button, and the clear action.
+   --------------------------------------------------------------------------------------- */
+
+.log-dialog__toolbar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-bottom: 1px solid var(--c-line);
+  flex: 0 0 auto;
+}
+
+.log-dialog__search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-3);
+  background: var(--c-surface-2);
+  color: var(--c-text-faint);
+  transition: border-color 100ms ease, background 100ms ease;
+}
+
+.log-dialog__search:focus-within {
+  border-color: var(--c-accent-line);
+  background: var(--c-surface-3);
+}
+
+.log-dialog__search-icon { display: inline-flex; flex: 0 0 auto; }
+
+.log-dialog__search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--c-text);
+  font-size: var(--fs-12);
+}
+
+.log-dialog__search-input:focus,
+.log-dialog__search-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.log-dialog__search-input::placeholder { color: var(--c-text-faint); }
+
+.log-dialog__search-input::-webkit-search-cancel-button { filter: invert(0.6); }
+
+.log-dialog__filter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-3);
+  background: var(--c-surface-2);
+  color: var(--c-text-muted);
+  transition: background 100ms ease, border-color 100ms ease, color 100ms ease;
+}
+
+.log-dialog__filter-btn:hover {
+  border-color: var(--c-line-strong);
+  background: var(--c-surface-3);
+  color: var(--c-text);
+}
+
+.log-dialog__filter-btn[aria-expanded="true"] {
+  border-color: var(--c-accent-line);
+  background: var(--c-accent-dim);
+  color: var(--c-accent-strong);
+}
+
+.log-dialog__clear { height: 32px; flex: 0 0 auto; }
+
+/* ---------------------------------------------------------------------------------------
+   Filter panel: level checkboxes with their counts, one category select, and the total.
+   --------------------------------------------------------------------------------------- */
+
+.log-dialog__filter {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: var(--sp-2);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 224px;
+  padding: 5px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-3);
+  background: var(--c-surface-2);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+}
+
+.log-dialog__filter-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: var(--radius-2);
+  color: var(--c-text-muted);
+  font-size: var(--fs-12);
+  cursor: pointer;
+  user-select: none;
+}
+
+.log-dialog__filter-option:hover {
+  background: var(--c-surface-3);
+  color: var(--c-text);
+}
+
+.log-dialog__filter-option input { accent-color: var(--c-accent); }
+
+.log-dialog__filter-option--select {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  cursor: default;
+}
+
+.log-dialog__filter-label { color: var(--c-text-faint); font-size: var(--fs-11); }
+
+.log-dialog__filter-option--select .ctl-field-select { width: 100%; height: 24px; }
+
+
+.log-dialog__filter-sep {
+  height: 1px;
+  background: var(--c-line);
+}
+
+.log-dialog__filter-summary {
+  margin: 0;
+  padding: 4px 6px 2px;
+  border-top: 1px solid var(--c-line);
+  color: var(--c-text-faint);
+  font-size: 10px;
+}
+
+/* ---------------------------------------------------------------------------------------
+   Table: one header row and one row per message. The level colors the row edge so a
+   scan down the list finds failures without reading a label.
+   --------------------------------------------------------------------------------------- */
+
+.log-dialog__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.log-dialog__table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--fs-12);
+}
+
+.log-dialog__table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  height: 28px;
+  padding: 0 var(--sp-2);
+  border-bottom: 1px solid var(--c-line);
+  border-right: 1px solid var(--c-line);
+  background: var(--c-surface-2);
+  color: var(--c-text-muted);
+  font-size: var(--fs-11);
+  font-weight: 500;
+  text-align: left;
+}
+
+.log-dialog__table thead th:last-child { border-right: 0; }
+
+.log-dialog__table thead th:nth-child(1) { width: 92px; }
+.log-dialog__table thead th:nth-child(2) { width: 84px; }
+.log-dialog__table thead th:nth-child(3) { width: 84px; }
+
+.log-dialog__table tbody td {
+  padding: 5px var(--sp-2);
+  border-bottom: 1px solid rgba(36, 48, 64, 0.45);
+  border-right: 1px solid rgba(36, 48, 64, 0.3);
+  vertical-align: top;
+}
+
+.log-dialog__table tbody td:last-child { border-right: 0; }
+
+.log-dialog__table tbody tr:hover td { background: rgba(255, 255, 255, 0.018); }
+
+.log-dialog__table tbody tr[data-level="error"] td:first-child { box-shadow: inset 2px 0 0 var(--c-error); }
+.log-dialog__table tbody tr[data-level="warn"] td:first-child { box-shadow: inset 2px 0 0 var(--c-warn); }
+.log-dialog__table tbody tr[data-level="success"] td:first-child { box-shadow: inset 2px 0 0 var(--c-ok); }
+.log-dialog__table tbody tr[data-level="info"] td:first-child { box-shadow: inset 2px 0 0 var(--c-info); }
+
+.log-dialog__time { color: var(--c-text-faint); font-size: var(--fs-11); white-space: nowrap; }
+
+.log-dialog__level { color: var(--c-text-muted); font-size: var(--fs-11); white-space: nowrap; }
+
+.log-dialog__category { color: var(--c-text-muted); white-space: nowrap; }
+
+.log-dialog__message { color: var(--c-text); line-height: 1.5; overflow-wrap: anywhere; }
+
+.log-dialog__empty-cell { padding: 0; }

@@ -1,0 +1,2490 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: zh-CN
+title: "CBL Parameter Studio 核心数据文案"
+
+[profile]
+type: label
+
+<profile-group-character>
+source: "Character"
+target: "角色"
+status: final
+
+<profile-group-character-desc>
+source: "Character data: mass and turn limits."
+target: "角色数据：质量与转向上限。"
+type: description
+status: final
+
+<profile-group-animation>
+source: "Animation parameters"
+target: "动画参数"
+status: final
+
+<profile-group-animation-desc>
+source: "The contact rows of the current animation, grouped by left and right foot; each contact edits friction, onset, impulse vector, and shape."
+target: "当前动画按左右脚分组的接触行；每一段接触编辑摩擦、前摇、冲量向量和形状。"
+type: description
+status: final
+
+<profile-group-external>
+source: "External impulses"
+target: "外部冲量"
+status: final
+
+<profile-group-external-desc>
+source: "Programmatic external force programs: whole-body impulse, delay, delivery window, and shape; independent of animations, contact parts, and contact segments."
+target: "程序化的外部力程序：整体冲量、延迟、发放窗口和形状；独立于动画、接触部位和接触段。"
+type: description
+status: final
+
+<profile-param-character-mass>
+source: "Mass"
+target: "质量"
+status: final
+
+<profile-param-character-mass-desc>
+source: "mass. The only source of inertia and weight; changing it also changes the velocity change, the friction normal load, and the cone limit of the design checks."
+target: "mass。惯性和重量的唯一来源；改质量会同时改变速度变化、摩擦法向载荷与设计检查的锥上限。"
+type: description
+status: final
+
+<profile-param-turn-accel>
+source: "Turn lateral acceleration limit"
+target: "转向横向加速度上限"
+status: final
+
+<profile-param-turn-accel-desc>
+source: "turn_accel. Curvature limit: yaw = min(a_lat / v, pivot); a larger value means a tighter turn radius."
+target: "turn_accel。曲率上限：yaw = min(a_lat / v, pivot)，越大转弯半径越小。"
+type: description
+status: final
+
+<profile-param-pivot-rate>
+source: "Pivot yaw rate limit"
+target: "枢轴偏航角速度上限"
+status: final
+
+<profile-param-pivot-rate-desc>
+source: "pivot_rate. Low-speed in-place turn limit; at 0 the character can only turn through a_lat / v."
+target: "pivot_rate。低速原地转向上限；为 0 时只能靠 a_lat / v 转。"
+type: description
+status: final
+
+<profile-param-contact-onset>
+source: "Onset"
+target: "前摇"
+status: final
+
+<profile-param-contact-onset-desc>
+source: "onset. Delay from touchdown to the start of impulse delivery; it must be shorter than the binding stance window, or loading is refused."
+target: "onset。触地后到开始发放冲量的延迟；必须短于绑定的支撑窗口，否则载入被拒绝。"
+type: description
+status: final
+
+<profile-param-impulse-forward>
+source: "Impulse forward"
+target: "冲量 前"
+status: final
+
+<profile-param-impulse-forward-desc>
+source: "The forward component of impulse. The whole-body impulse acts at the model center; foot contacts only deliver it and enforce friction."
+target: "impulse 的前向分量。整体冲量作用在模型中心，脚部接触只负责发放与摩擦约束。"
+type: description
+status: final
+
+<profile-param-impulse-right>
+source: "Impulse right"
+target: "冲量 右"
+status: final
+
+<profile-param-impulse-right-desc>
+source: "The right component of impulse. The animation intent is carried by the impulse vector; symmetric gaits usually write the same vector on both legs."
+target: "impulse 的右向分量。动画意图由冲量向量表达，对称步态两条腿通常写同一个向量。"
+type: description
+status: final
+
+<profile-param-impulse-up>
+source: "Impulse up"
+target: "冲量 上"
+status: final
+
+<profile-param-impulse-up-desc>
+source: "The vertical component of impulse. Contact drive must keep it at zero until the vertical channel exists."
+target: "impulse 的竖直分量。接触驱动的竖直分量在垂直通道建立前必须为零。"
+type: description
+status: final
+
+<profile-param-friction>
+source: "Friction"
+target: "摩擦"
+status: final
+
+<profile-param-friction-desc>
+source: "friction. The absolute minimum static friction coefficient the row needs to deliver its authored value in full: tangential contact force / the actual CBL plant normal load. The studio first solves the impulse with the sole at rest against the ground, then back-computes from the analysed friction demand and a 0.98 load margin; a written value below the requirement only warns."
+target: "friction。该接触行按编写值完整交付所需的绝对最低静摩擦系数：接触点切向力 / CBL plant 的实际法向载荷。工作室先按脚底相对地面绝对静止求解冲量，再按分析摩擦需求与 0.98 载荷余量反算；写入值低于所需值时只警告。"
+type: description
+status: final
+
+<profile-param-stride>
+source: "Stride"
+target: "步幅"
+status: final
+
+<profile-param-stride-desc>
+source: "Binding stride_m, the travel of one full cycle, taken from the ball point travel of the in-place animation. Used by the stride · cadence speed cap and the phase rate."
+target: "绑定 stride_m，一个完整周期的行程，来自原地动画的球点行程。用于速度上限 stride · cadence 与 phase rate。"
+type: description
+status: final
+
+<profile-param-cadence>
+source: "Maximum cadence"
+target: "最大步频"
+status: final
+
+<profile-param-cadence-desc>
+source: "Binding cadence_max_hz, the fastest credible cycle frequency the asset can play; above it playback slides."
+target: "绑定 cadence_max_hz，资产能播放的最快可信周期频率；超过它会滑步。"
+type: description
+status: final
+
+<profile-param-stance>
+source: "Stance window"
+target: "支撑窗口"
+status: final
+
+<profile-param-stance-desc>
+source: "Binding stance_window_s, the contact duration of one plant; it sets the delivery window, the mean force, and the peak force."
+target: "绑定 stance_window_s，一次 plant 的接触时长；决定交付窗口、平均力与峰值力。"
+type: description
+status: final
+
+<profile-param-sole-points>
+source: "Sole sample points"
+target: "脚底采样点"
+status: final
+
+<profile-unit-sole-points>
+source: "points"
+target: "个"
+status: final
+
+<profile-param-sole-points-desc>
+source: "Binding sole_point_count, the number of sole points each limb carries on a contact frame, from 1 to 4."
+target: "绑定 sole_point_count，接触帧每个 limb 携带的脚底点数，1 到 4。"
+type: description
+status: final
+
+<profile-param-max-foot-lift>
+source: "Maximum foot lift"
+target: "最大抬脚高度"
+status: final
+
+<profile-param-max-foot-lift-desc>
+source: "Highest sole point in the swing phase; the analysis reports the measured value and this field stores the target the designer adopts."
+target: "摆动相脚底离地最高点；分析会给出实测值，这里保存设计师采用的目标。"
+type: description
+status: final
+
+<profile-param-foot-clearance>
+source: "Foot ground clearance"
+target: "脚部离地间隙"
+status: final
+
+<profile-param-foot-clearance-desc>
+source: "Minimum ground clearance the swing phase should keep; below it the preview and the curves flag a scuffing risk."
+target: "摆动相希望保持的最小离地高度；低于它时预览与曲线会提示蹭地风险。"
+type: description
+status: final
+
+<profile-param-jump-height>
+source: "Jump height"
+target: "跳跃高度"
+status: final
+
+<profile-param-jump-height-desc>
+source: "Design jump height; cross-check it against the takeoff speed (h = v² / 2g)."
+target: "设计跳跃高度；可用起跳速度反推（h = v² / 2g）交叉检查。"
+type: description
+status: final
+
+<profile-param-takeoff-speed>
+source: "Takeoff speed"
+target: "起跳速度"
+status: final
+
+<profile-param-takeoff-speed-desc>
+source: "Vertical speed at takeoff; the analysis can estimate it from the airborne segment."
+target: "起跳时的竖直速度；分析腾空段可给出估算值。"
+type: description
+status: final
+
+<profile-param-air-control>
+source: "Air control factor"
+target: "空中控制系数"
+status: final
+
+<profile-param-air-control-desc>
+source: "Share of horizontal acceleration available in the air, from 0 to 1; a design record only."
+target: "空中时可施加的水平加速度比例，0 到 1，只作为设计记录。"
+type: description
+status: final
+
+<profile-param-coyote-time>
+source: "Coyote time"
+target: "Coyote Time"
+status: final
+
+<profile-param-coyote-time-desc>
+source: "Grace period after leaving an edge during which a jump is still allowed."
+target: "离开边缘后仍允许起跳的宽限时间。"
+type: description
+status: final
+
+<profile-param-jump-buffer>
+source: "Jump buffer"
+target: "Jump Buffer"
+status: final
+
+<profile-param-jump-buffer-desc>
+source: "Input buffer time for pressing jump before landing."
+target: "落地前提前按跳的输入缓存时间。"
+type: description
+status: final
+
+<profile-param-left-sole-offset>
+source: "Left sole offset"
+target: "左脚底偏移"
+status: final
+
+<profile-param-left-sole-offset-desc>
+source: "Vertical offset added to the heel and toe probes in the bone fallback; skinned probes use the vertices directly and ignore it."
+target: "骨骼回退方案中叠加到脚跟/脚尖探针的竖直偏移；蒙皮探针直接使用顶点，不受它影响。"
+type: description
+status: final
+
+<profile-param-right-sole-offset>
+source: "Right sole offset"
+target: "右脚底偏移"
+status: final
+
+<profile-param-right-sole-offset-desc>
+source: "Vertical offset added to the heel and toe probes in the bone fallback; skinned probes use the vertices directly and ignore it."
+target: "骨骼回退方案中叠加到脚跟/脚尖探针的竖直偏移；蒙皮探针直接使用顶点，不受它影响。"
+type: description
+status: final
+
+<profile-param-pelvis-offset>
+source: "Pelvis offset"
+target: "骨盆调整量"
+status: final
+
+<profile-param-pelvis-offset-desc>
+source: "Vertical offset of the whole character in the preview, used to check grounding and penetration; it does not change the analysis."
+target: "预览中角色整体的竖直偏移，用于检查贴地与穿地；不改变分析。"
+type: description
+status: final
+
+<profile-param-left-contact-offset>
+source: "Left contact offset"
+target: "左脚接地偏移"
+status: final
+
+<profile-param-left-contact-offset-desc>
+source: "Offset added to the left contact point height; a positive value makes the contact test more permissive. Used by the analysis and the preview."
+target: "叠加到左脚接触点高度上的偏移；正值让接触判定更宽松。参与分析与预览。"
+type: description
+status: final
+
+<profile-param-right-contact-offset>
+source: "Right contact offset"
+target: "右脚接地偏移"
+status: final
+
+<profile-param-right-contact-offset-desc>
+source: "Offset added to the right contact point height; a positive value makes the contact test more permissive. Used by the analysis and the preview."
+target: "叠加到右脚接触点高度上的偏移；正值让接触判定更宽松。参与分析与预览。"
+type: description
+status: final
+
+<profile-param-root-motion-scale>
+source: "Root motion scale"
+target: "Root Motion 缩放"
+status: final
+
+<profile-param-root-motion-scale-desc>
+source: "Root displacement multiplier shown in the preview; the analysis always uses the raw root motion data."
+target: "预览中显示的根位移倍率；分析始终使用原始根运动数据。"
+type: description
+status: final
+
+<profile-param-clip-playback-scale>
+source: "Clip playback speed scale"
+target: "动画播放速度缩放"
+status: final
+
+<profile-param-clip-playback-scale-desc>
+source: "Playback speed multiplier of the preview, shared with the timeline speed; the analysis always samples at the original duration."
+target: "预览播放速度倍率，与时间轴上的播放速度一致；分析总按原始时长采样。"
+type: description
+status: final
+
+<profile-param-external-impulse>
+source: "External impulse"
+target: "外部冲量"
+status: final
+
+<profile-param-external-impulse-desc>
+source: "The three character-space components of impulse (forward / right / up). The whole-body impulse acts at the model center."
+target: "impulse 的角色坐标三分量（前 / 右 / 上）。整体冲量作用在模型中心。"
+type: description
+status: final
+
+<profile-param-external-offset>
+source: "Lever arm"
+target: "力臂"
+status: final
+
+<profile-param-external-offset-desc>
+source: "The three character-space components of offset (forward / right / up); the vertical component is ignored."
+target: "offset 的角色坐标三分量（前 / 右 / 上）；竖直分量被忽略。"
+type: description
+status: final
+
+<profile-param-external-onset>
+source: "External force delay"
+target: "外部力延迟"
+status: final
+
+<profile-param-external-onset-desc>
+source: "onset. Delay between the trigger and the application."
+target: "onset。触发到施加的延迟。"
+type: description
+status: final
+
+<profile-param-external-duration>
+source: "Delivery window"
+target: "发放窗口"
+status: final
+
+<profile-param-external-duration-desc>
+source: "duration. 0 applies the impulse within one tick; a positive value spreads it over that window along the shape."
+target: "duration。0 表示一个 tick 内施加完；正值表示在该窗口内按形状散布。"
+type: description
+status: final
+
+<profile-foot-left>
+source: "left foot"
+target: "左脚"
+status: final
+
+<profile-foot-right>
+source: "right foot"
+target: "右脚"
+status: final
+
+<profile-param-error-finite>
+source: "Enter a finite number."
+target: "请输入有限数值。"
+type: sentence
+status: final
+
+<profile-param-error-range>
+source: "The allowed range is {min} to {max} {unit}."
+target: "允许范围是 {min} 到 {max} {unit}。"
+type: sentence
+status: final
+
+<profile-param-error-range-no-unit>
+source: "The allowed range is {min} to {max}."
+target: "允许范围是 {min} 到 {max}。"
+type: sentence
+status: final
+
+<profile-param-error-integer>
+source: "This parameter must be an integer."
+target: "此参数必须是整数。"
+type: sentence
+status: final
+
+<profile-shape-error-length>
+source: "A shape needs {min} to {max} samples."
+target: "形状需要 {min} 到 {max} 个采样。"
+type: sentence
+status: final
+
+<profile-shape-error-range>
+source: "Sample {sample} is outside [{low}, 1]."
+target: "第 {sample} 个采样超出 [{low}, 1]。"
+type: sentence
+status: final
+
+<profile-shape-error-last>
+source: "The last sample must be greater than 0."
+target: "末采样必须大于 0。"
+type: sentence
+status: final
+
+<profile-shape-error-order>
+source: "Sample {sample} must stay below the last sample."
+target: "第 {sample} 个采样必须小于末采样。"
+type: sentence
+status: final
+
+<profile-derived-operating-speed>
+source: "Operating speed"
+target: "运行速度"
+status: final
+
+<profile-derived-operating-speed-desc>
+source: "Operating speed measured by the analysis or implied by the loop profile; shows N/A without an analysis result."
+target: "分析实测或循环 profile 给出的运行速度；没有分析结果时显示 N/A。"
+type: description
+status: final
+
+<profile-derived-cycle-net-impulse>
+source: "Net impulse per cycle"
+target: "循环净冲量"
+status: final
+
+<profile-derived-cycle-net-impulse-desc>
+source: "Vector sum of the contact impulses over one cycle; a loop should be close to 0, and a non-zero value means the speed drifts."
+target: "一个周期接触冲量的矢量和；循环应接近 0，非零表示速度会漂移。"
+type: description
+status: final
+
+<profile-derived-speed-cap>
+source: "Playable speed cap"
+target: "可播放速度上限"
+status: final
+
+<profile-derived-speed-cap-desc>
+source: "stride · cadence_max; above it the animation slides, so loading is refused."
+target: "stride · cadence_max，超过它动画会滑步，载入被拒绝。"
+type: description
+status: final
+
+<profile-derived-theoretical-speed>
+source: "Theoretical speed (stride × cadence)"
+target: "理论速度（步幅×步频）"
+status: final
+
+<profile-derived-theoretical-speed-desc>
+source: "stride · cadence_max, the same source as the playable speed cap; shown next to the operating speed to judge whether the design value is playable by the animation."
+target: "stride · cadence_max，与可播放速度上限同源；放在运行速度旁边用于判断设计值能否被动画播放。"
+type: description
+status: final
+
+<profile-derived-cap-headroom>
+source: "Headroom to the speed cap"
+target: "距速度上限余量"
+status: final
+
+<profile-derived-cap-headroom-desc>
+source: "The playable speed cap minus the operating speed; a negative value means the operating speed is above the cap and playback slides."
+target: "可播放速度上限减去运行速度；为负表示运行速度超过可播放上限，播放会滑步。"
+type: description
+status: final
+
+<profile-derived-phase-rate>
+source: "Phase rate"
+target: "相位频率"
+status: final
+
+<profile-derived-phase-rate-desc>
+source: "phase rate = operating speed / stride, clamped above cadence_max."
+target: "phase rate = 运行速度 / stride，超过 cadence_max 时被夹住。"
+type: description
+status: final
+
+<profile-derived-delta-v>
+source: "Speed gain per plant"
+target: "每 plant 速度增量"
+status: final
+
+<profile-derived-delta-v-desc>
+source: "Δv = |J| / m, the change in body speed after one contact."
+target: "Δv = |J| / m，一次接触之后身体速度的变化。"
+type: description
+status: final
+
+<profile-derived-acceleration>
+source: "Mean contact-window acceleration"
+target: "接触窗口平均加速度"
+status: final
+
+<profile-derived-acceleration-desc>
+source: "Mean force / mass, acting over the delivery window after the onset."
+target: "平均力 / 质量，作用在前摇之后的交付窗口内。"
+type: description
+status: final
+
+<profile-derived-peak-force>
+source: "Peak contact force"
+target: "峰值接触力"
+status: final
+
+<profile-derived-peak-force-desc>
+source: "Peak force of the per-tick drive envelope; this is the envelope the contact point must transmit, and the studio checks it against the row friction, the CBL plant load, and a 0.98 margin."
+target: "每 tick 驱动包络的峰值力；接触点要传递的是这个包络，工作室按该行 friction、CBL plant 载荷与 0.98 余量检查。"
+type: description
+status: final
+
+<profile-derived-mean-force>
+source: "Mean force"
+target: "平均力"
+status: final
+
+<profile-derived-mean-force-desc>
+source: "|J| / (stance − onset), the mean thrust within the delivery window."
+target: "|J| / (stance − onset)，交付窗口内的平均推力。"
+type: description
+status: final
+
+<profile-derived-cone-use>
+source: "Static friction cone use"
+target: "静摩擦容量占用"
+status: final
+
+<profile-derived-cone-use-desc>
+source: "Peak contact force / (row friction · m · g), on the nominal flat single-support load; the limit is 0.98."
+target: "峰值接触力 / (该行 friction · m · g)，按平地单支撑名义载荷；上限是 0.98。"
+type: description
+status: final
+
+<profile-derived-required-friction>
+source: "Required minimum static friction"
+target: "所需最低静摩擦系数"
+status: final
+
+<profile-derived-required-friction-desc>
+source: "The absolute minimum static friction coefficient this row needs to deliver in full; the studio computes it from the analysed friction demand and a 0.98 load margin on the CBL plant's load share."
+target: "该行完整交付所需的绝对最低静摩擦系数；工作室按分析摩擦需求与 CBL plant 受载份额下的 0.98 载荷余量计算。"
+type: description
+status: final
+
+<profile-derived-delivery-window>
+source: "Delivery window"
+target: "交付窗口"
+status: final
+
+<profile-derived-delivery-window-desc>
+source: "stance − onset; shows N/A when the onset is not shorter than the stance, because the drive window is empty."
+target: "stance − onset；前摇不短于 stance 时显示 N/A，驱动窗口为空。"
+type: description
+status: final
+
+<profile-derived-power-draw>
+source: "Design power draw"
+target: "设计功耗"
+status: final
+
+<profile-derived-power-draw-desc>
+source: "Positive-lobe drive work / (stance − onset); a warning appears when the project power budget is below 1.3×."
+target: "正瓣驱动功 / (stance − onset)；项目功率预算低于 1.3 倍时会有警告。"
+type: description
+status: final
+
+<profile-derived-turn-radius>
+source: "Steady-state turn radius"
+target: "稳态转弯半径"
+status: final
+
+<profile-derived-turn-radius-desc>
+source: "R = max(v² / a_lat, v / ω_pivot), derived from the character turn limits and the operating speed."
+target: "R = max(v² / a_lat, v / ω_pivot)，由角色转向上限与运行速度推导。"
+type: description
+status: final
+
+<profile-derived-jump-height-from-takeoff>
+source: "Height from takeoff speed"
+target: "由起跳速度反推高度"
+status: final
+
+<profile-derived-jump-height-from-takeoff-desc>
+source: "h = v² / (2g), using the gravity of the analysis settings; for cross-checking the design value only."
+target: "h = v² / (2g)，用分析设置里的重力，只用于交叉检查设计值。"
+type: description
+status: final
+
+<profile-derived-contact-threshold>
+source: "Effective contact height threshold"
+target: "实际接地高度阈值"
+status: final
+
+<profile-derived-contact-threshold-desc>
+source: "Contact height tolerance + this foot's contact offset; the analysis uses this value to decide contact."
+target: "接触高度容差 + 该脚接地偏移；分析用这个值判定接触。"
+type: description
+status: final
+
+[check]
+type: label
+
+<check-profile-empty-title>
+source: "Empty profile"
+target: "档案为空"
+status: final
+
+<check-profile-empty-message>
+source: "At least one animation contact row is required."
+target: "至少需要一条动画接触行。"
+type: sentence
+status: final
+
+<check-profile-animation-count-title>
+source: "Too many animations"
+target: "动画过多"
+status: final
+
+<check-profile-animation-count-message>
+source: "The profile has {count} animations; the tool limit is {limit}."
+target: "档案有 {count} 条动画，工具上限是 {limit} 条。"
+type: sentence
+status: final
+
+<check-animation-id-title>
+source: "Invalid animation ID"
+target: "动画 ID 非法"
+status: final
+
+<check-animation-id-message>
+source: "The animation ID “{id}” cannot be empty and cannot contain control characters, quotes, or backslashes."
+target: "动画 ID “{id}” 不能为空，且不能包含控制字符、引号或反斜杠。"
+type: sentence
+status: final
+
+<check-animation-duplicate-title>
+source: "Duplicate animation ID"
+target: "动画 ID 重复"
+status: final
+
+<check-animation-duplicate-message>
+source: "The animation ID “{id}” appears more than once; keep IDs unique to avoid ambiguous drive selection."
+target: "动画 ID “{id}” 出现多次；建议保持唯一，避免驱动选择歧义。"
+type: sentence
+status: final
+
+<check-profile-contact-count-title>
+source: "Too many contact rows"
+target: "接触行过多"
+status: final
+
+<check-profile-contact-count-message>
+source: "The profile has {count} contact rows; the tool limit is {limit}."
+target: "档案有 {count} 条接触行，工具上限是 {limit} 条。"
+type: sentence
+status: final
+
+<check-contact-label>
+source: "{anim} · {foot} contact {index}"
+target: "{anim} · {foot} 接触 {index}"
+status: final
+
+<check-character-mass-title>
+source: "Invalid mass"
+target: "质量非法"
+status: final
+
+<check-character-mass-message>
+source: "mass must be greater than 0; it is currently {value}."
+target: "mass 必须大于 0，当前是 {value}。"
+type: sentence
+status: final
+
+<check-character-lat-accel-title>
+source: "Invalid turn acceleration"
+target: "转向横向加速度非法"
+status: final
+
+<check-character-lat-accel-message>
+source: "turn_accel must be greater than 0; it is currently {value}."
+target: "turn_accel 必须大于 0，当前是 {value}。"
+type: sentence
+status: final
+
+<check-character-pivot-title>
+source: "Invalid pivot rate"
+target: "枢轴偏航角速度非法"
+status: final
+
+<check-character-pivot-message>
+source: "pivot_rate cannot be less than 0; it is currently {value}."
+target: "pivot_rate 不能小于 0，当前是 {value}。"
+type: sentence
+status: final
+
+<check-binding-pattern-title>
+source: "Empty pattern regime"
+target: "模式体系为空"
+status: final
+
+<check-binding-pattern-message>
+source: "The binding must declare a pattern regime for animation {anim}."
+target: "绑定必须为动画 {anim} 提供一个 pattern regime。"
+type: sentence
+status: final
+
+<check-binding-stride-title>
+source: "Invalid stride"
+target: "步幅非法"
+status: final
+
+<check-binding-stride-message>
+source: "The binding stride must be greater than 0 m; it is currently {value} m."
+target: "绑定步幅必须大于 0 m，当前是 {value} m。"
+type: sentence
+status: final
+
+<check-binding-cadence-title>
+source: "Invalid maximum cadence"
+target: "最大步频非法"
+status: final
+
+<check-binding-cadence-message>
+source: "The binding maximum cadence must be greater than 0 Hz; it is currently {value} Hz."
+target: "绑定最大步频必须大于 0 Hz，当前是 {value} Hz。"
+type: sentence
+status: final
+
+<check-binding-stance-title>
+source: "Invalid stance window"
+target: "支撑窗口非法"
+status: final
+
+<check-binding-stance-message>
+source: "The binding stance window must be greater than 0 s; it is currently {value} s."
+target: "绑定支撑窗口必须大于 0 s，当前是 {value} s。"
+type: sentence
+status: final
+
+<check-binding-sole-points-title>
+source: "Invalid sole point count"
+target: "脚底采样点非法"
+status: final
+
+<check-binding-sole-points-message>
+source: "The sole point count must be an integer from {min} to {max}; it is currently {value}."
+target: "脚底采样点必须是 {min} 到 {max} 的整数，当前是 {value}。"
+type: sentence
+status: final
+
+<check-binding-stance-ticks-title>
+source: "Stance window shorter than one tick"
+target: "支撑窗口不足一拍"
+status: final
+
+<check-binding-stance-ticks-message>
+source: "A {window} s stance window is shorter than one physics tick at {rate} Hz."
+target: "{window} s 的支撑窗口在 {rate} Hz 下不足一个物理拍。"
+type: sentence
+status: final
+
+<check-contact-index-title>
+source: "Invalid contact index"
+target: "接触序号非法"
+status: final
+
+<check-contact-index-message>
+source: "The contact_index of {label} must be an integer starting at 0."
+target: "{label} 的 contact_index 必须是从 0 开始的整数。"
+type: sentence
+status: final
+
+<check-contact-index-missing-title>
+source: "Contact index not in the binding"
+target: "接触序号不在绑定中"
+status: final
+
+<check-contact-index-missing-message>
+source: "The contact_index of {label} is not among the contact indices the binding declares for this animation."
+target: "{label} 的 contact_index 不在绑定为该动画声明的接触序号列表中。"
+type: sentence
+status: final
+
+<check-contact-duplicate-title>
+source: "Duplicate contact row"
+target: "接触行重复"
+status: final
+
+<check-contact-duplicate-message>
+source: "{label} appears more than once in the animation; keep rows unique so the same contact is not applied twice."
+target: "{label} 在动画中重复；建议保持唯一，避免同一接触行被重复应用。"
+type: sentence
+status: final
+
+<check-contact-shape-title>
+source: "Invalid shape"
+target: "无效形状"
+status: final
+
+<check-contact-shape-message>
+source: "{label}: {error}"
+target: "{label}：{error}"
+type: sentence
+status: final
+
+<check-contact-onset-title>
+source: "Invalid onset"
+target: "前摇非法"
+status: final
+
+<check-contact-onset-message>
+source: "The onset of {label} cannot be less than 0 s; it is currently {value} s."
+target: "{label} onset 不能小于 0 s，当前是 {value} s。"
+type: sentence
+status: final
+
+<check-contact-impulse-finite-title>
+source: "Impulse contains a non-finite value"
+target: "冲量含非有限数"
+status: final
+
+<check-contact-impulse-finite-message>
+source: "Every component of the {label} impulse must be finite."
+target: "{label} impulse 的每个分量都必须是有限数。"
+type: sentence
+status: final
+
+<check-contact-up-reserved-title>
+source: "Contact drive has a vertical component"
+target: "接触驱动竖直分量非零"
+status: final
+
+<check-contact-up-reserved-message>
+source: "The vertical impulse component of {label} must be 0 until the vertical channel exists."
+target: "{label} 的 impulse 竖直分量在垂直通道建立前必须为 0。"
+type: sentence
+status: final
+
+<check-contact-friction-title>
+source: "Invalid minimum static friction"
+target: "最低静摩擦系数非法"
+status: final
+
+<check-contact-friction-message>
+source: "The friction of {label} must be greater than 0; it is currently {value}."
+target: "{label} 的 friction 必须大于 0，当前是 {value}。"
+type: sentence
+status: final
+
+<check-contact-onset-vs-stance-title>
+source: "Onset not shorter than the stance window"
+target: "前摇不短于支撑窗口"
+status: final
+
+<check-contact-onset-vs-stance-message>
+source: "The {onset} s onset of {label} must be shorter than the {stance} s stance window; otherwise the drive window is empty and the onset consumes the whole stance."
+target: "{label} 前摇 {onset} s 必须小于支撑窗口 {stance} s；否则驱动窗口为空，前摇会吃掉整个支撑期。"
+type: sentence
+status: final
+
+<check-friction-below-minimum-title>
+source: "Minimum static friction below the requirement"
+target: "最低静摩擦系数低于所需"
+status: final
+
+<check-friction-below-minimum-message>
+source: "The friction of {label} is {friction}, below the required minimum {required}; the contact force envelope of this row exceeds the surface it declares, so raise it to {required}."
+target: "{label} 的 friction = {friction} 低于所需最小值 {required}；该行的接触力包络超过它声明的表面，建议提高到 {required}。"
+type: sentence
+status: final
+
+<check-cadence-speed-cap-title>
+source: "Operating speed above the cadence cap"
+target: "运行速度超出步频上限"
+status: final
+
+<check-cadence-speed-cap-message>
+source: "The {speed} m/s operating speed of {label} exceeds stride · cadence = {cap} m/s, so playback slides; lower the impulse or raise the stride or cadence."
+target: "{label} 运行速度 {speed} m/s 超过 stride·cadence = {cap} m/s，播放会滑步；建议降低冲量或提高步幅/步频。"
+type: sentence
+status: final
+
+<check-tick-onset-overflow-title>
+source: "Onset overflows the tick counter"
+target: "前摇溢出"
+status: final
+
+<check-tick-onset-overflow-message>
+source: "The {onset} s onset of {label} is {ticks} ticks at {rate} Hz, above the 16-bit limit."
+target: "{label} 前摇 {onset} s 在 {rate} Hz 下是 {ticks} 拍，超过 16 位上限。"
+type: sentence
+status: final
+
+<check-cycle-net-impulse-title>
+source: "Non-zero net impulse per cycle"
+target: "循环净冲量非零"
+status: final
+
+<check-cycle-net-impulse-message>
+source: "The contacts of animation {anim} net {net} N·s; a loop with a nonzero net drifts in speed every cycle. Balance it with a reverse lobe on a support row or with a negative row."
+target: "动画 {anim} 的接触冲量净值为 {net} N·s；循环净冲量不为零会让速度逐周期漂移。用支撑行上的反向瓣或一条负向行把净值配平。"
+type: sentence
+status: final
+
+<check-animation-no-contacts-title>
+source: "Empty animation"
+target: "空动画"
+status: final
+
+<check-animation-no-contacts-message>
+source: "Animation “{anim}” has no contact rows and does not drive anything."
+target: "动画 “{anim}” 没有接触行，不参与驱动。"
+type: sentence
+status: final
+
+<check-external-count-title>
+source: "Too many external force programs"
+target: "外部力程序过多"
+status: final
+
+<check-external-count-message>
+source: "There are {count} programs; the limit is {limit}."
+target: "有 {count} 个程序，上限是 {limit} 个。"
+type: sentence
+status: final
+
+<check-external-name-title>
+source: "Invalid preset name"
+target: "预设名非法"
+status: final
+
+<check-external-name-message>
+source: "The preset name “{name}” contains invalid characters."
+target: "预设名 “{name}” 含非法字符。"
+type: sentence
+status: final
+
+<check-external-duplicate-title>
+source: "Duplicate preset name"
+target: "预设名重复"
+status: final
+
+<check-external-duplicate-message>
+source: "The preset name “{name}” appears more than once; keep names unique."
+target: "预设名 “{name}” 重复；建议保持唯一。"
+type: sentence
+status: final
+
+<check-external-finite-title>
+source: "Preset contains a non-finite value"
+target: "预设含非有限数"
+status: final
+
+<check-external-finite-message>
+source: "Every component of impulse and offset must be finite."
+target: "impulse 和 offset 的每个分量都必须是有限数。"
+type: sentence
+status: final
+
+<check-external-onset-title>
+source: "Invalid external force delay"
+target: "外部力延迟非法"
+status: final
+
+<check-external-onset-message>
+source: "onset cannot be less than 0 s; it is currently {value} s."
+target: "onset 不能小于 0 s，当前是 {value} s。"
+type: sentence
+status: final
+
+<check-external-duration-title>
+source: "Invalid external force window"
+target: "外部力窗口非法"
+status: final
+
+<check-external-duration-message>
+source: "duration cannot be less than 0 s; it is currently {value} s."
+target: "duration 不能小于 0 s，当前是 {value} s。"
+type: sentence
+status: final
+
+<check-external-shape-title>
+source: "Invalid shape"
+target: "无效形状"
+status: final
+
+<check-external-shape-message>
+source: "{error}"
+target: "{error}"
+type: sentence
+status: final
+
+[toml]
+type: label
+
+<toml-error-bracket>
+source: "Line {line}: the table header is missing its closing bracket."
+target: "第 {line} 行：表头缺少右方括号。"
+type: sentence
+status: final
+
+<toml-error-unknown-table>
+source: "Line {line}: unknown table [{table}]."
+target: "第 {line} 行：未知的表 [{table}]。"
+type: sentence
+status: final
+
+<toml-error-duplicate-contact>
+source: "Line {line}: duplicate contact table [{table}]."
+target: "第 {line} 行：重复的接触表 [{table}]。"
+type: sentence
+status: final
+
+<toml-error-unparsable>
+source: "Line {line}: cannot parse “{text}”."
+target: "第 {line} 行：无法解析 “{text}”。"
+type: sentence
+status: final
+
+<toml-error-invalid-value>
+source: "Line {line}: the value is not a valid number, string, or number array."
+target: "第 {line} 行：值不是合法数字、字符串或数字数组。"
+type: sentence
+status: final
+
+<toml-error-root-key>
+source: "Line {line}: only the format key is allowed at the root; found “{key}”."
+target: "第 {line} 行：根级只允许 format 键，发现 “{key}”。"
+type: sentence
+status: final
+
+<toml-error-format-type>
+source: "Line {line}: format must be a string."
+target: "第 {line} 行：format 必须是字符串。"
+type: sentence
+status: final
+
+<toml-error-format-tag>
+source: "Line {line}: the file type tag is not supported."
+target: "第 {line} 行：文件类型标记不支持。"
+type: sentence
+status: final
+
+<toml-error-character-key>
+source: "Line {line}: character does not allow the key “{key}”."
+target: "第 {line} 行：character 不允许键 “{key}”。"
+type: sentence
+status: final
+
+<toml-error-character-number>
+source: "Line {line}: character.{key} must be a number."
+target: "第 {line} 行：character.{key} 必须是数字。"
+type: sentence
+status: final
+
+<toml-error-contact-key>
+source: "Line {line}: contact does not allow the key “{key}”."
+target: "第 {line} 行：contact 不允许键 “{key}”。"
+type: sentence
+status: final
+
+<toml-error-contact-animation>
+source: "Line {line}: the contact table is missing the animation ID."
+target: "第 {line} 行：contact 表缺少动画 ID。"
+type: sentence
+status: final
+
+<toml-error-shape-array>
+source: "Line {line}: shape must be an array of numbers."
+target: "第 {line} 行：shape 必须是数值数组。"
+type: sentence
+status: final
+
+<toml-error-impulse-array>
+source: "Line {line}: impulse must be an array of 3 numbers."
+target: "第 {line} 行：impulse 必须是 3 个数字的数组。"
+type: sentence
+status: final
+
+<toml-error-number>
+source: "Line {line}: {key} must be a number."
+target: "第 {line} 行：{key} 必须是数字。"
+type: sentence
+status: final
+
+<toml-error-external-key>
+source: "Line {line}: external does not allow the key “{key}”."
+target: "第 {line} 行：external 不允许键 “{key}”。"
+type: sentence
+status: final
+
+<toml-error-external-vector>
+source: "Line {line}: {key} must be an array of 3 numbers."
+target: "第 {line} 行：{key} 必须是 3 个数字的数组。"
+type: sentence
+status: final
+
+<toml-error-missing-format>
+source: "The file type tag is missing."
+target: "缺少文件类型标记。"
+type: sentence
+status: final
+
+<toml-error-missing-character>
+source: "character.{key} is missing."
+target: "缺少 character.{key}。"
+type: sentence
+status: final
+
+<toml-error-contact-part>
+source: "The contact rows of animation {anim} are missing a valid contact part."
+target: "动画 {anim} 的接触行缺少合法接触部位。"
+type: sentence
+status: final
+
+<toml-error-contact-index>
+source: "The contact rows of animation {anim} are missing a valid contact index."
+target: "动画 {anim} 的接触行缺少合法接触序号。"
+type: sentence
+status: final
+
+<toml-error-contact-fields>
+source: "{part}.{index} of animation {anim} is missing friction, onset, or impulse."
+target: "动画 {anim} 的 {part}.{index} 缺少 friction、onset 或 impulse 之一。"
+type: sentence
+status: final
+
+<toml-error-contact-friction>
+source: "{part}.{index} of animation {anim}: friction must be a finite number greater than 0."
+target: "动画 {anim} 的 {part}.{index}：friction 必须是大于 0 的有限数。"
+type: sentence
+status: final
+
+<toml-error-contact-shape>
+source: "{part}.{index} of animation {anim}: {error}"
+target: "动画 {anim} 的 {part}.{index}：{error}"
+type: sentence
+status: final
+
+<toml-error-external-vectors>
+source: "The impulse or offset of external preset {name} must be an array of 3 numbers."
+target: "外部预设 {name} 的 impulse 或 offset 必须是 3 个数字的数组。"
+type: sentence
+status: final
+
+<toml-error-external-shape>
+source: "External preset {name}: {error}"
+target: "外部力 {name}：{error}"
+type: sentence
+status: final
+
+[suggest]
+type: label
+
+<suggest-stride-source-root-motion>
+source: "root-motion"
+target: "根运动"
+type: sentence
+status: final
+
+<suggest-stride-source-in-place>
+source: "in-place"
+target: "原地估算"
+type: sentence
+status: final
+
+<suggest-stride-label>
+source: "{anim} stride"
+target: "{anim} 步幅"
+type: sentence
+status: final
+
+<suggest-stride-basis>
+source: "Measured {source} stride {value} m"
+target: "实测{source}步幅 {value} m"
+type: sentence
+status: final
+
+<suggest-cadence-label>
+source: "{anim} maximum cadence"
+target: "{anim} 最大步频"
+type: sentence
+status: final
+
+<suggest-cadence-basis>
+source: "Measured cycle frequency {value} cycles/min"
+target: "实测周期频率 {value} 周/分"
+type: sentence
+status: final
+
+<suggest-stance-label>
+source: "{anim} stance window"
+target: "{anim} 支撑窗口"
+type: sentence
+status: final
+
+<suggest-stance-basis>
+source: "Mean single contact time of both feet {value} s"
+target: "左右脚平均单次触地时长 {value} s"
+type: sentence
+status: final
+
+<suggest-sole-points-label>
+source: "{anim} sole sample points"
+target: "{anim} 脚底采样点"
+type: sentence
+status: final
+
+<suggest-sole-points-basis>
+source: "Skinned sole vertex sampling used {count, plural, one {# point} other {# points}} per foot"
+target: "蒙皮脚底顶点采样用了每只脚 {count} 个点"
+type: sentence
+status: final
+
+<suggest-turn-accel-label>
+source: "Turn lateral acceleration limit"
+target: "转向横向加速度上限"
+type: sentence
+status: final
+
+<suggest-turn-accel-basis>
+source: "P95 speed {speed} m/s × maximum yaw rate {yaw} rad/s"
+target: "P95 速度 {speed} m/s × 最大偏航角速度 {yaw} rad/s"
+type: sentence
+status: final
+
+<suggest-pivot-label>
+source: "Pivot yaw rate limit"
+target: "枢轴偏航角速度上限"
+type: sentence
+status: final
+
+<suggest-pivot-basis>
+source: "Measured maximum yaw rate {value} deg/s"
+target: "实测最大偏航角速度 {value} deg/s"
+type: sentence
+status: final
+
+<suggest-foot-lift-label>
+source: "Maximum foot lift"
+target: "最大抬脚高度"
+type: sentence
+status: final
+
+<suggest-foot-lift-basis>
+source: "Measured highest sole point in swing {value} m"
+target: "实测摆动相脚底最高点 {value} m"
+type: sentence
+status: final
+
+<suggest-jump-height-label>
+source: "Jump height"
+target: "跳跃高度"
+type: sentence
+status: final
+
+<suggest-jump-height-basis>
+source: "Measured height from the airborne yaw rate {value} m"
+target: "实测腾空对角速度估算高度 {value} m"
+type: sentence
+status: final
+
+<suggest-takeoff-label>
+source: "Takeoff speed"
+target: "起跳速度"
+type: sentence
+status: final
+
+<suggest-takeoff-basis>
+source: "Measured vertical takeoff speed {value} m/s"
+target: "实测起跳竖直速度 {value} m/s"
+type: sentence
+status: final
+
+[session]
+type: label
+
+<session-archive-untitled>
+source: "Untitled archive"
+target: "未命名存档"
+status: final
+
+<session-archive-missing>
+source: "The archive does not exist or cannot be read."
+target: "存档不存在或无法读取。"
+type: sentence
+status: final
+
+<session-parse-failed>
+source: "Failed to parse the file: {message}"
+target: "文件解析失败：{message}"
+type: sentence
+status: final
+
+<session-invalid-document>
+source: "The file content is not valid session data."
+target: "文件内容不是有效的会话数据。"
+type: sentence
+status: final
+
+<session-missing-schema>
+source: "The version tag is missing, so the file version cannot be confirmed."
+target: "缺少版本标记，无法确认文件版本。"
+type: sentence
+status: final
+
+<session-unsupported-version>
+source: "The version is not supported; export again from the current studio and import that file."
+target: "版本不受支持，请从当前工作台重新导出后再导入。"
+type: sentence
+status: final
+
+<session-issue>
+source: "{path}: {message}"
+target: "{path}：{message}"
+type: sentence
+status: final
+
+<session-list-separator>
+source: "; "
+target: "；"
+status: final
+
+[settings]
+type: label
+
+<settings-unit-frames>
+source: "frames"
+target: "帧"
+status: final
+
+<settings-unit-sample-frames>
+source: "sample frames"
+target: "采样帧"
+status: final
+
+<settings-unit-meters-per-unit>
+source: "m/unit"
+target: "m/单位"
+status: final
+
+<settings-label-gravity>
+source: "Gravity"
+target: "重力加速度"
+status: final
+
+<settings-desc-gravity>
+source: "Used by the center-of-mass acceleration and the ground reaction force estimate; changing it also changes the force estimate and the cone limit of the design checks."
+target: "质心加速度与地面反作用力估算使用；改它会同时改变力估算和设计检查的锥上限。"
+type: description
+status: final
+
+<settings-label-contact-height-tolerance>
+source: "Contact distance tolerance"
+target: "贴地距离容差"
+status: final
+
+<settings-desc-contact-height-tolerance>
+source: "The heel and toe probes count as grounded when they are no higher than the world ground plus this tolerance; the exit uses the same threshold times the hysteresis factor."
+target: "脚跟/脚尖探针不高于世界地面加该容差时判定接地；退出使用同一阈值的滞回系数。"
+type: description
+status: final
+
+<settings-label-penetration-tolerance>
+source: "Penetration threshold"
+target: "穿模阈值"
+status: final
+
+<settings-desc-penetration-tolerance>
+source: "When the lowest sole point is deeper than this below world ground Z=0, a penetration warning is reported and the preview shows the penetration in red; the default is 0 m, so any penetration is reported."
+target: "脚底最低点低于世界地面 Z=0 的深度超过该值时报告穿模警告并显示红色穿模预览；默认 0 m，任何穿透都报告。"
+type: description
+status: final
+
+<settings-label-contact-min-frames>
+source: "Minimum grounded frames"
+target: "接地最小连续帧"
+status: final
+
+<settings-desc-contact-min-frames>
+source: "Number of consecutive sampling frames that must satisfy the condition to enter and to leave contact, which damps jitter."
+target: "进入与退出接触都需要连续满足条件的采样帧数，用来抑制抖动。"
+type: description
+status: final
+
+<settings-label-contact-mode>
+source: "Contact mode"
+target: "接地模式"
+status: final
+
+<settings-desc-contact-mode>
+source: "0 = both the heel and the toe probe must touch for a load-bearing contact; 1 = either probe touching counts as visual contact."
+target: "0 = 脚跟与脚尖双探针都接触才算可发力接地；1 = 任一探针接触即算视觉接地。"
+type: description
+status: final
+
+<settings-label-contact-exit-factor>
+source: "Contact exit hysteresis"
+target: "接地退出滞回系数"
+status: final
+
+<settings-desc-contact-exit-factor>
+source: "Exit threshold = entry threshold × this factor; a larger value makes the contact edge less likely to flicker."
+target: "退出阈值 = 进入阈值 × 该系数；越大越不容易在接触边缘来回跳。"
+type: description
+status: final
+
+<settings-label-sample-rate>
+source: "Analysis sample rate"
+target: "分析采样率"
+status: final
+
+<settings-desc-sample-rate>
+source: "The analysis always samples the clip at this frequency; higher is more expensive and resolves contact events more finely."
+target: "分析固定按该频率采样剪辑；越高越贵，接地事件越精细。"
+type: description
+status: final
+
+<settings-label-smoothing-frames>
+source: "Smoothing window"
+target: "平滑窗口"
+status: final
+
+<settings-desc-smoothing-frames>
+source: "Moving-average window over speed, acceleration, and center of mass; larger is smoother but erases spikes."
+target: "对速度、加速度、质心做移动平均的窗口；越大越平滑，但会抹掉尖峰。"
+type: description
+status: final
+
+<settings-label-slip-threshold>
+source: "Slip threshold"
+target: "打滑阈值"
+status: final
+
+<settings-desc-slip-threshold>
+source: "A sole whose horizontal displacement during contact exceeds this is marked as slipping."
+target: "接触期间脚底水平位移超过它时标记为打滑。"
+type: description
+status: final
+
+<settings-label-unit-scale>
+source: "Unit scale"
+target: "单位缩放"
+status: final
+
+<settings-desc-unit-scale>
+source: "Scale applied to the model after loading; changing it rescales the preview and the analysis together."
+target: "加载后施加到模型上的缩放；修改会让预览与分析一起改变尺寸。"
+type: description
+status: final
+
+<settings-label-up-axis>
+source: "Up axis"
+target: "上轴"
+status: final
+
+<settings-desc-up-axis>
+source: "0 = Y-up, 1 = Z-up; a Y-up asset is rotated to Z-up (X forward / Y right / Z up) before display and sampling."
+target: "0 = Y-up，1 = Z-up；Y-up 资产会旋转到 Z-up（X 前 / Y 右 / Z 上）再显示与采样。"
+type: description
+status: final
+
+<settings-label-root-motion-mode>
+source: "Root motion mode"
+target: "Root Motion 模式"
+status: final
+
+<settings-desc-root-motion-mode>
+source: "0 = auto, 1 = root motion, 2 = in place. Affects only the preview display and the slip accounting."
+target: "0 = 自动，1 = 根运动，2 = 原地。只影响预览显示与打滑口径。"
+type: description
+status: final
+
+<settings-label-mu-static>
+source: "Static friction coefficient"
+target: "静摩擦系数"
+status: final
+
+<settings-desc-mu-static>
+source: "mu_s. The contact static friction the project tuning provides; used to judge whether a turn exceeds mu·g."
+target: "mu_s。项目调校提供的接触静摩擦；用于判断转向是否超出 mu·g。"
+type: description
+status: final
+
+<settings-label-mu-kinetic>
+source: "Kinetic friction coefficient"
+target: "动摩擦系数"
+status: final
+
+<settings-desc-mu-kinetic>
+source: "mu_k. The friction after slipping, which cannot exceed the static friction."
+target: "mu_k。打滑后的动摩擦，不能高于静摩擦。"
+type: description
+status: final
+
+<settings-label-tick-rate>
+source: "Physics tick rate"
+target: "物理拍频"
+status: final
+
+<settings-desc-tick-rate>
+source: "Fixed step frequency; converts the windup and the stance window into whole ticks for the overflow check."
+target: "固定步长频率；把 windup 与支撑窗口换算成整数拍，用于溢出检查。"
+type: description
+status: final
+
+[generate]
+type: label
+
+<generate-fit-mode-pinned>
+source: "pinned per frame"
+target: "逐帧钉住"
+status: final
+
+<generate-fit-mode-variance>
+source: "minimum variance"
+target: "方差最小"
+status: final
+
+<generate-side-left>
+source: "left"
+target: "左"
+status: final
+
+<generate-side-right>
+source: "right"
+target: "右"
+status: final
+
+<generate-fit-per-foot>
+source: "{side} {slip} mm"
+target: "{side} {slip} mm"
+status: final
+
+<generate-fit-report>
+source: "Fit {mode}: maximum keyframe slip {slip} mm ({perFoot}), accumulated sole slip {visible} mm, body displacement relative error {error}%, target {target} mm."
+target: "拟合 {mode}：最大关键帧滑移 {slip} mm（{perFoot}），整体位移相对误差 {error}%，目标 {target} mm。"
+type: sentence
+status: final
+
+<generate-notice-need-asset>
+source: "Import an asset before generating animation parameters."
+target: "请先导入资产后再自动计算动画参数。"
+type: sentence
+status: final
+
+<generate-error-missing-bones>
+source: "Required bones are missing, so generation cannot run: {names}."
+target: "缺少必要骨骼，无法自动计算：{names}。"
+type: sentence
+status: final
+
+<generate-log-skipped-missing-bones>
+source: "Generation skipped: required bones are missing: {names}."
+target: "自动计算已跳过：缺少必要骨骼 {names}。"
+type: sentence
+status: final
+
+<generate-log-start>
+source: "Generating parameters for {count, plural, one {# animation} other {# animations}}."
+target: "开始自动计算 {count} 个动画的参数。"
+type: sentence
+status: final
+
+<generate-log-skipped-no-clip>
+source: "Generation skipped {clip}: the current asset has no such clip."
+target: "自动计算跳过 {clip}：当前资产没有该剪辑。"
+type: sentence
+status: final
+
+<generate-log-skipped-incomplete>
+source: "Generation skipped {clip}: {reason}."
+target: "自动计算跳过 {clip}：{reason}。"
+type: sentence
+status: final
+
+<generate-reason-analysis-incomplete>
+source: "the analysis did not finish"
+target: "分析未完成"
+type: sentence
+status: final
+
+<generate-loop-loop>
+source: "loop"
+target: "循环"
+status: final
+
+<generate-loop-once>
+source: "one-shot"
+target: "一次性"
+status: final
+
+<generate-rows>
+source: "{count, plural, one {# contact row} other {# contact rows}}"
+target: "{count} 条接触行"
+status: final
+
+<generate-log-done>
+source: "Generated {clip} ({mode}): wrote {rows}."
+target: "自动计算 {clip}（{mode}）：写入 {rows}。"
+type: sentence
+status: final
+
+<generate-log-done-merged>
+source: "Generated {clip} ({mode}): wrote {rows}, loop-wrapped stances merged."
+target: "自动计算 {clip}（{mode}）：写入 {rows}，首尾相接的支撑已合并。"
+type: sentence
+status: final
+
+<generate-log-failed>
+source: "Generation failed {clip}: {message}"
+target: "自动计算失败 {clip}：{message}"
+type: sentence
+status: final
+
+<generate-cancelled>
+source: "Generation cancelled; kept {count, plural, one {# completed animation} other {# completed animations}}."
+target: "已取消自动计算，保留 {count} 个已完成动画。"
+type: sentence
+status: final
+
+<generate-log-finished-partial>
+source: "Generation finished: {completed} completed, {failed} failed, {elapsed} s elapsed."
+target: "自动计算结束：完成 {completed} 个，失败 {failed} 个，耗时 {elapsed} s。"
+type: sentence
+status: final
+
+<generate-notice-finished-partial>
+source: "Generation finished: {completed} completed, {failed} failed."
+target: "自动计算完成 {completed} 个动画，失败 {failed} 个。"
+type: sentence
+status: final
+
+<generate-log-finished>
+source: "Generation finished: {count, plural, one {# animation} other {# animations}}, {elapsed} s elapsed."
+target: "自动计算完成：共 {count} 个动画，耗时 {elapsed} s。"
+type: sentence
+status: final
+
+<generate-notice-finished>
+source: "Generated parameters for {count, plural, one {# animation} other {# animations}}."
+target: "已自动计算 {count} 个动画的参数。"
+type: sentence
+status: final
+
+<generate-fit-suffix>
+source: " {fit}"
+target: "{fit}"
+status: final
+
+<generate-list-separator>
+source: ", "
+target: "、"
+status: final
+
+[asset]
+type: label
+
+<asset-list-separator>
+source: ", "
+target: "、"
+status: final
+
+<asset-associate-need-primary>
+source: "Import the primary asset before associating animation assets."
+target: "请先导入主资产，再关联动画资产。"
+type: sentence
+status: final
+
+<asset-log-associate-start>
+source: "Associating animation assets: {names}"
+target: "开始关联动画资产：{names}"
+type: sentence
+status: final
+
+<asset-notice-associate-failed>
+source: "Failed to associate animation assets: {message}"
+target: "关联动画资产失败：{message}"
+type: sentence
+status: final
+
+<asset-log-associate-failed>
+source: "Failed to associate animation assets: {message}"
+target: "关联动画资产失败：{message}"
+type: sentence
+status: final
+
+<asset-error-skeleton-mismatch>
+source: "Association failed: the skeleton does not match the current asset."
+target: "关联失败：骨架与当前资产不匹配。"
+type: sentence
+status: final
+
+<asset-notice-no-new-clips>
+source: "The asset has no new animation clips to associate."
+target: "该资产没有新的动画剪辑可关联。"
+type: sentence
+status: final
+
+<asset-notice-associated>
+source: "Associated animation asset {name} ({count, plural, one {# new clip} other {# new clips}})."
+target: "已关联动画资产：{name}（新增 {count} 个剪辑）"
+type: sentence
+status: final
+
+<asset-log-associated>
+source: "Associated animation asset {name}, {count, plural, one {# new clip} other {# new clips}}."
+target: "已关联动画资产：{name}，新增 {count} 个剪辑。"
+type: sentence
+status: final
+
+<asset-notice-association-removed>
+source: "Removed animation association {name}."
+target: "已移除关联动画：{name}"
+type: sentence
+status: final
+
+<asset-log-association-removed>
+source: "Removed animation association {name} ({count, plural, one {# clip} other {# clips}})."
+target: "已移除关联动画：{name}（{count} 个剪辑）。"
+type: sentence
+status: final
+
+<asset-confirm-unsaved-import>
+source: "Some parameter edits are not autosaved yet. Continuing imports the new asset and keeps working from its parameter state. Continue?"
+target: "当前有尚未自动保存的参数修改。继续导入新资产会以新资产的参数状态继续，确定继续？"
+type: sentence
+status: final
+
+<asset-log-import-start>
+source: "Import started: {names}"
+target: "开始导入：{names}"
+type: sentence
+status: final
+
+<asset-error-import-failed>
+source: "Import failed: {message}"
+target: "导入失败：{message}"
+type: sentence
+status: final
+
+<asset-done-imported>
+source: "Import complete"
+target: "导入完成"
+type: sentence
+status: final
+
+<asset-notice-session-applied>
+source: "Applied the parameters and bone mapping saved for this asset."
+target: "已套用该资产保存过的参数与骨骼映射。"
+type: sentence
+status: final
+
+<asset-log-reset-params>
+source: "The new asset has no saved parameters, so the motion parameters were reset to their defaults."
+target: "新资产没有已保存参数，已重置移动参数为默认值。"
+type: sentence
+status: final
+
+<asset-clip-count>
+source: "{count, plural, one {# clip} other {# clips}}"
+target: "{count} 个动画"
+status: final
+
+<asset-bone-count>
+source: "{count, plural, one {# bone} other {# bones}}"
+target: "{count} 根骨骼"
+status: final
+
+<asset-log-elapsed>
+source: ", {ms} ms elapsed"
+target: "，耗时 {ms} ms"
+status: final
+
+<asset-log-loaded>
+source: "{label}: {name} ({clips}, {bones}{elapsed})."
+target: "{label}：{name}（{clips}，{bones}{elapsed}）。"
+type: sentence
+status: final
+
+<asset-notice-no-clips>
+source: "The asset has no animation clips, so only the static model is available."
+target: "资产没有动画剪辑，只能查看静态模型。"
+type: sentence
+status: final
+
+<asset-demo-ual1-desc>
+source: "Default character with the Idle, eight-way Jog, Lean, and Turn90 clips"
+target: "默认角色与 Idle、Jog 八向、Lean、Turn90 剪辑"
+type: description
+status: final
+
+<asset-demo-ual2-desc>
+source: "Eight-way Walk and Turn180 clips"
+target: "Walk 八向与 Turn180 剪辑"
+type: description
+status: final
+
+<asset-demo-expanded-desc>
+source: "Jog start and diagonal start clips"
+target: "Jog 起步与斜向起步剪辑"
+type: description
+status: final
+
+<asset-log-demo-file-mode>
+source: "Single-file mode cannot read Demo/Assets, so automatic loading is skipped; import the UAL files manually."
+target: "单文件模式无法读取 Demo/Assets，跳过自动加载；请手动导入 UAL 文件。"
+type: sentence
+status: final
+
+<asset-log-demo-loading>
+source: "Loading demo assets: {name}…"
+target: "正在加载 Demo 资产：{name}…"
+type: sentence
+status: final
+
+<asset-notice-demo-parse-failed>
+source: "Failed to parse the demo asset: {message}"
+target: "Demo 资产解析失败：{message}"
+type: sentence
+status: final
+
+<asset-warning-turn-source-failed>
+source: "The root-motion turn source {file} failed to parse; the in-place turn clips are kept."
+target: "根运动转向源 {file} 解析失败，保留原地转向片段。"
+type: sentence
+status: final
+
+<asset-warning-turn-source-unavailable>
+source: "The root-motion turn source {file} is unavailable ({message}); the in-place turn clips are kept."
+target: "根运动转向源 {file} 不可用（{message}），保留原地转向片段。"
+type: sentence
+status: final
+
+<asset-done-demo-loaded>
+source: "Demo assets loaded"
+target: "Demo 资产加载完成"
+type: sentence
+status: final
+
+<asset-log-demo-not-found>
+source: "Demo assets were not found ({message}); automatic loading is skipped."
+target: "未找到 Demo 资产（{message}），跳过自动加载。"
+type: sentence
+status: final
+
+<asset-warning-multiple-primaries>
+source: "Multiple primary files were selected; imported {primary} by the .glb > .gltf > .fbx priority and ignored {ignored}."
+target: "同时选择了多个主文件，已按 .glb > .gltf > .fbx 的优先级导入 {primary}，忽略 {ignored}。"
+type: sentence
+status: final
+
+<asset-error-cancelled>
+source: "Import cancelled."
+target: "导入已取消。"
+type: sentence
+status: final
+
+<asset-error-read-file>
+source: "Failed to read the file: {name}"
+target: "读取文件失败：{name}"
+type: sentence
+status: final
+
+<asset-error-glb-incomplete>
+source: "The GLB file is incomplete."
+target: "GLB 文件不完整。"
+type: sentence
+status: final
+
+<asset-error-glb-magic>
+source: "The GLB magic number does not match; the file may be corrupt."
+target: "GLB 魔数不匹配，文件可能已损坏。"
+type: sentence
+status: final
+
+<asset-error-glb-version>
+source: "Unsupported GLB version {version}."
+target: "不支持的 GLB 版本 {version}。"
+type: sentence
+status: final
+
+<asset-error-glb-truncated>
+source: "The GLB file is truncated."
+target: "GLB 文件被截断。"
+type: sentence
+status: final
+
+<asset-error-glb-no-json>
+source: "The GLB file has no JSON chunk."
+target: "GLB 缺少 JSON 区块。"
+type: sentence
+status: final
+
+<asset-error-gltf-json>
+source: "The file content is not glTF JSON."
+target: "文件内容不是 glTF JSON。"
+type: sentence
+status: final
+
+<asset-error-gltf-asset-version-missing>
+source: "glTF asset.version is missing."
+target: "缺少 glTF asset.version。"
+type: sentence
+status: final
+
+<asset-error-gltf-version>
+source: "Unsupported glTF version {version}; this tool only reads glTF 2.0."
+target: "不支持的 glTF 版本 {version}，本工具只读取 glTF 2.0。"
+type: sentence
+status: final
+
+<asset-missing-kind-buffer>
+source: "buffer"
+target: "缓冲区"
+status: final
+
+<asset-missing-kind-image>
+source: "texture"
+target: "贴图"
+status: final
+
+<asset-missing-kind-file>
+source: "file"
+target: "文件"
+status: final
+
+<asset-missing-label>
+source: "{name} ({kind})"
+target: "{name}（{kind}）"
+status: final
+
+<asset-missing-more>
+source: " and {count} more files"
+target: " 等 {count} 个文件"
+status: final
+
+<asset-missing-report>
+source: "Missing: {labels}{suffix}. {hint}"
+target: "缺失：{labels}{suffix}。{hint}"
+type: sentence
+status: final
+
+<asset-missing-hint-remote>
+source: "A remote URL was detected. The tool runs fully offline and issues no network requests; download the resources locally and select them with the primary file."
+target: "检测到远程 URL。工具运行时完全离线，不会发起网络请求；请把资源下载到本地后与主文件一起选择。"
+type: sentence
+status: final
+
+<asset-missing-hint-local>
+source: "Select every file of the same asset together and try again."
+target: "请把同一资产的所有文件一起选择后重试。"
+type: sentence
+status: final
+
+<asset-compression-draco>
+source: "Draco mesh compression (KHR_draco_mesh_compression)"
+target: "Draco 网格压缩（KHR_draco_mesh_compression）"
+status: final
+
+<asset-compression-ktx2>
+source: "KTX2/Basis textures (KHR_texture_basisu)"
+target: "KTX2/Basis 贴图（KHR_texture_basisu）"
+status: final
+
+<asset-error-unsupported-decoder>
+source: "The asset uses a decoder this build does not support: {names}."
+target: "资产使用了本构建不支持的解码器：{names}。"
+type: sentence
+status: final
+
+<asset-error-unsupported-decoder-detail>
+source: "This build only bundles the Meshopt decoder, not the Draco and KTX2 decoders. Export an uncompressed glTF/GLB: disable Draco mesh compression, convert KTX2 textures to PNG/JPEG, and try again."
+target: "当前构建只内置 Meshopt 解码器，不含 Draco 与 KTX2 解码器。请导出未压缩的 glTF/GLB：关闭 Draco 网格压缩，并把 KTX2 贴图改为 PNG/JPEG 后重试。"
+type: description
+status: final
+
+<asset-material-unnamed>
+source: "Unnamed material"
+target: "未命名材质"
+status: final
+
+<asset-mesh-unnamed>
+source: "Unnamed mesh"
+target: "未命名网格"
+status: final
+
+<asset-clip-unnamed>
+source: "Animation {index}"
+target: "动画 {index}"
+status: final
+
+<asset-error-empty-scene>
+source: "The asset has no meshes or bones, so it cannot be previewed."
+target: "资产中没有网格或骨骼，无法预览。"
+type: sentence
+status: final
+
+<asset-warning-unit-inferred>
+source: "Inferred the unit scale from the bounding box as {scale} m/unit; override it in the debug panel if it is wrong."
+target: "已按包围盒推断单位缩放为 {scale} m/单位；如不正确请在调试面板覆盖。"
+type: sentence
+status: final
+
+<asset-warning-up-axis-inferred>
+source: "Inferred the source up axis from the bounding box as {axis}-up; override it in the debug panel if it is wrong."
+target: "已按包围盒推断来源上轴为 {axis}-up；如不正确请在调试面板覆盖。"
+type: sentence
+status: final
+
+<asset-error-gltf-parse>
+source: "glTF parsing failed."
+target: "glTF 解析失败。"
+type: sentence
+status: final
+
+<asset-error-unsupported-compression>
+source: "The asset uses a compression format this build does not support."
+target: "资产使用了本构建不支持的压缩格式。"
+type: sentence
+status: final
+
+<asset-error-missing-dependencies>
+source: "Failed to read a dependency file; retry after adding the missing files."
+target: "依赖文件读取失败，补全文件后可重试。"
+type: sentence
+status: final
+
+<asset-error-parse-failed>
+source: "Cannot parse the asset; the file may be corrupt or in an unsupported format."
+target: "无法解析该资产，文件可能已损坏或格式不受支持。"
+type: sentence
+status: final
+
+<asset-error-parse-failed-short>
+source: "Asset parsing failed."
+target: "资产解析失败。"
+type: sentence
+status: final
+
+<asset-error-no-files>
+source: "No readable files were received."
+target: "没有收到可读取的文件。"
+type: sentence
+status: final
+
+<asset-error-unsupported-format>
+source: "Unsupported file format. Choose a .glb, .gltf, or .fbx file; for glTF you can also select .bin files and textures."
+target: "不支持的文件格式。请选择 .glb、.gltf 或 .fbx 文件；glTF 可同时选择 .bin 与贴图。"
+type: sentence
+status: final
+
+<asset-error-missing-count>
+source: "{count, plural, one {# dependency file is missing} other {# dependency files are missing}}; add them and retry."
+target: "缺少 {count} 个依赖文件，补充后可重试。"
+type: sentence
+status: final
+
+<asset-warning-fbx-textures-missing>
+source: "The FBX references {count} missing external textures; transparent placeholders replace them: {names}{suffix}."
+target: "FBX 引用的 {count} 个外部贴图缺失，已用透明占位贴图代替：{names}{suffix}。"
+type: sentence
+status: final
+
+<asset-missing-more-suffix>
+source: " and {count} more"
+target: " 等"
+status: final
+
+[unit]
+type: label
+
+<unit-note-z-up>
+source: "The lowest point of the bounding box sits on the Z origin plane, so the source is inferred as Z-up."
+target: "包围盒最低点落在 Z 轴原点平面，推断来源为 Z-up。"
+type: sentence
+status: final
+
+<unit-note-empty-y-up>
+source: "The scene has nothing measurable, so it is treated as Y-up."
+target: "场景没有可测量内容，按 Y-up 处理。"
+type: sentence
+status: final
+
+<unit-note-fbx-unit-default>
+source: "The FBX unit cannot be inferred from the bounding box, so meters are assumed; override the unit scale in the debug panel."
+target: "无法从包围盒推断 FBX 单位，按米处理；可在调试面板覆盖单位缩放。"
+type: sentence
+status: final
+
+<unit-note-fbx-unit>
+source: "Inferred the unit from the bounding box height {height} as {scale} m/unit."
+target: "按包围盒高度 {height} 推断单位为 {scale} m/单位。"
+type: sentence
+status: final
+
+[store]
+type: label
+
+<store-rig-reason-no-asset>
+source: "No asset is loaded yet."
+target: "尚未加载资产。"
+type: sentence
+status: final
+
+<store-sole-note-not-estimated>
+source: "Sole points are not estimated yet."
+target: "尚未估算脚底点。"
+type: sentence
+status: final
+
+<store-error-autosave>
+source: "Failed to write the archive."
+target: "存档写入失败。"
+type: sentence
+status: final
+
+<store-log-unit-scale>
+source: "Applied unit scale {scale} m/unit to the model."
+target: "单位缩放已应用到模型：{scale} m/单位"
+type: sentence
+status: final
+
+<store-log-up-axis>
+source: "Switched the up axis to {axis}-up and re-normalized the model."
+target: "上轴已切换为 {axis}-up 并重新归一化模型。"
+type: sentence
+status: final
+
+<store-error-finite>
+source: "Enter a finite number."
+target: "请输入有限数值。"
+type: sentence
+status: final
+
+<store-error-range>
+source: "The value is outside the allowed range {min} to {max}."
+target: "超出允许范围 {min} 到 {max}。"
+type: sentence
+status: final
+
+<store-error-integer>
+source: "This parameter must be an integer."
+target: "此参数必须是整数。"
+type: sentence
+status: final
+
+<store-log-new-archive>
+source: "Created a new untitled archive."
+target: "已新建未命名存档。"
+type: sentence
+status: final
+
+<store-notice-asset-removed>
+source: "Removed the current asset."
+target: "已移除当前资产。"
+type: sentence
+status: final
+
+<store-log-asset-removed>
+source: "Removed the current asset and its animation assets."
+target: "当前资产与关联动画已移除。"
+type: sentence
+status: final
+
+<store-analysis-preparing>
+source: "Preparing analysis…"
+target: "准备分析…"
+type: sentence
+status: final
+
+<store-rig-reason-cleared>
+source: "Mapping cleared manually."
+target: "已手动清除映射。"
+type: sentence
+status: final
+
+<store-rig-reason-manual>
+source: "Set manually."
+target: "手动指定。"
+type: sentence
+status: final
+
+<store-error-unknown-analysis-setting>
+source: "Unknown analysis setting: {id}"
+target: "未知的分析设置：{id}"
+type: sentence
+status: final
+
+<store-error-unknown-tuning>
+source: "Unknown project tuning item: {id}"
+target: "未知的项目调校项：{id}"
+type: sentence
+status: final
+
+<store-error-unknown-param>
+source: "Unknown parameter: {id}"
+target: "未知参数：{id}"
+type: sentence
+status: final
+
+<store-error-param-not-writable>
+source: "The parameter cannot be written; check that an animation or preset is selected."
+target: "该参数无法写入，请检查是否选中了动画或预设。"
+type: sentence
+status: final
+
+<store-error-profile-name-invalid>
+source: "A preset name may only contain letters, digits, underscores, and hyphens."
+target: "预设名只能是字母、数字、下划线和连字符。"
+type: sentence
+status: final
+
+<store-error-profile-name-exists>
+source: "The preset name already exists."
+target: "预设名已存在。"
+type: sentence
+status: final
+
+<store-rig-reason-session-restore>
+source: "Restored from the session file."
+target: "从会话文件恢复。"
+type: sentence
+status: final
+
+<store-log-archive-restored>
+source: "Restored archive: {name}"
+target: "已恢复存档：{name}"
+type: sentence
+status: final
+
+<store-error-migrate-session>
+source: "Could not migrate the previous session."
+target: "无法迁移上次会话。"
+type: sentence
+status: final
+
+<store-log-session-migrated>
+source: "Migrated the previous session to an archive: {name}"
+target: "已将上次会话迁移为存档：{name}"
+type: sentence
+status: final
+
+<store-log-archive-for-asset>
+source: "The current asset uses its own archive: {name}"
+target: "当前资产使用独立存档：{name}"
+type: sentence
+status: final
+
+<store-error-archive-write>
+source: "Failed to write the archive: {message}"
+target: "存档写入失败：{message}"
+type: sentence
+status: final
+
+<store-error-storage-unavailable>
+source: "Browser storage is unavailable."
+target: "浏览器存储不可用。"
+type: sentence
+status: final
+
+<store-message-archive-saved>
+source: "Saved archive: {name}"
+target: "已保存存档：{name}"
+type: sentence
+status: final
+
+<store-error-archive-name-empty>
+source: "Enter an archive name."
+target: "请输入存档名称。"
+type: sentence
+status: final
+
+<store-log-archive-saved-as>
+source: "Saved as archive: {name}"
+target: "已另存为存档：{name}"
+type: sentence
+status: final
+
+<store-message-archive-saved-as>
+source: "Saved as: {name}"
+target: "已另存为：{name}"
+type: sentence
+status: final
+
+<store-error-archive-missing>
+source: "The archive does not exist or is corrupted."
+target: "存档不存在或已损坏。"
+type: sentence
+status: final
+
+<store-message-archive-opened-other>
+source: "Opened archive {name}. It belongs to another asset; import that asset to continue."
+target: "已打开存档：{name}。该存档来自另一资产，请导入对应资产后继续。"
+type: sentence
+status: final
+
+<store-message-archive-opened>
+source: "Opened archive: {name}"
+target: "已打开存档：{name}"
+type: sentence
+status: final
+
+<store-error-rename-failed>
+source: "Rename failed."
+target: "重命名失败。"
+type: sentence
+status: final
+
+<store-log-archive-renamed>
+source: "Renamed the archive to: {name}"
+target: "存档已重命名为：{name}"
+type: sentence
+status: final
+
+<store-message-archive-renamed>
+source: "Renamed to: {name}"
+target: "已重命名为：{name}"
+type: sentence
+status: final
+
+<store-error-delete-failed>
+source: "Delete failed."
+target: "删除失败。"
+type: sentence
+status: final
+
+<store-message-archive-deleted>
+source: "The archive was deleted."
+target: "存档已删除。"
+type: sentence
+status: final
+
+<store-message-archive-deleted-named>
+source: "Deleted archive: {name}"
+target: "已删除存档：{name}"
+type: sentence
+status: final
+
+<store-message-exported-archive>
+source: "Exported the archive file."
+target: "已导出存档文件。"
+type: sentence
+status: final
+
+<store-log-exported-archive>
+source: "Archive file exported: {name}"
+target: "存档文件已导出：{name}"
+type: sentence
+status: final
+
+<store-notice-select-animation>
+source: "Check at least one animation in the export tab first."
+target: "请先在导出页勾选至少一个动画。"
+type: sentence
+status: final
+
+<store-message-exported-profile>
+source: "Exported the motion profile file."
+target: "已导出移动数据配置文件。"
+type: sentence
+status: final
+
+<store-message-exported-profile-with-errors>
+source: "Exported the file; the design checks report {count} problems (advisory only)."
+target: "已导出文件，设计检查有 {count} 个问题（仅提示）。"
+type: sentence
+status: final
+
+<store-log-exported-profile>
+source: "Exported the motion profile file: {name}"
+target: "移动数据配置文件已导出：{name}"
+type: sentence
+status: final
+
+<store-error-select-animations>
+source: "Check the animations to export first."
+target: "请先勾选要导出的动画。"
+type: sentence
+status: final
+
+<store-error-write-file>
+source: "Cannot write the file: {error}"
+target: "无法写入文件：{error}"
+type: sentence
+status: final
+
+<store-notice-profile-copied>
+source: "Copied the motion profile file to the clipboard."
+target: "移动数据配置文件已复制到剪贴板。"
+type: sentence
+status: final
+
+<store-error-clipboard>
+source: "The browser denied the clipboard write; export a file instead."
+target: "浏览器拒绝了剪贴板写入，请改用导出文件。"
+type: sentence
+status: final
+
+<store-message-exported-session>
+source: "Exported the studio session."
+target: "已导出工作台会话。"
+type: sentence
+status: final
+
+<store-log-exported-session>
+source: "Studio session exported: {name}"
+target: "工作台会话已导出：{name}"
+type: sentence
+status: final
+
+<store-notice-session-copied>
+source: "Copied the studio session to the clipboard."
+target: "工作台会话已复制到剪贴板。"
+type: sentence
+status: final
+
+<store-error-read-file>
+source: "Cannot read the file."
+target: "无法读取文件。"
+type: sentence
+status: final
+
+<store-error-restored-not-saved>
+source: "The parameters were restored, but the local archive could not be written: {message}"
+target: "参数已恢复，但无法写入本地存档：{message}"
+type: sentence
+status: final
+
+<store-log-imported-archive>
+source: "Imported archive: {name} (from {file})"
+target: "已导入存档：{name}（来源 {file}）"
+type: sentence
+status: final
+
+<store-message-imported-archive>
+source: "Imported archive: {name}"
+target: "已导入存档：{name}"
+type: sentence
+status: final
+
+<store-log-imported-profile>
+source: "Imported the motion profile: {file}"
+target: "已导入移动数据配置文件：{file}"
+type: sentence
+status: final
+
+<store-log-cleared-local>
+source: "Local data cleared."
+target: "本地数据已清除。"
+type: sentence
+status: final
+
+[lib]
+type: label
+
+<lib-unit-steps-per-minute>
+source: "steps/min"
+target: "步/分"
+status: final
+
+<profile-shape-error-monotonic>
+source: "External sample {sample} must not decrease."
+target: "外部力的第 {sample} 个采样不能递减。"
+type: sentence
+status: final

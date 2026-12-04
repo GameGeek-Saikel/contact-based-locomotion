@@ -1,0 +1,72 @@
+/* Design tokens. One place for color, type, spacing, and elevation. */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces: cold slate, so the warm impulse accent stays the only warmth in the chrome. */
+  --c-bg: #0b0f14;
+  --c-surface: #111720;
+  --c-surface-2: #161e29;
+  --c-surface-3: #1c2532;
+  --c-line: #243040;
+  --c-line-strong: #33445a;
+
+  /* Text */
+  --c-text: #d9e1ec;
+  --c-text-muted: #93a1b5;
+  --c-text-faint: #62718a;
+
+  /* Chrome accent: the impulse amber. It marks the profile artifact and primary actions. */
+  --c-accent: #f0b23c;
+  --c-accent-strong: #ffc85c;
+  --c-accent-dim: rgba(240, 178, 60, 0.16);
+  --c-accent-line: rgba(240, 178, 60, 0.42);
+
+  /* Semantic state */
+  --c-ok: #68c98b;
+  --c-warn: #e8a13c;
+  --c-error: #ec6a6a;
+  --c-info: #6fa8dc;
+
+  /* Data colors for the timeline and readout charts. Fixed: these never change with the theme. */
+  --c-data-left: #35c4d7;
+  --c-data-right: #f08a3c;
+  --c-data-grf: #f5c04a;
+  --c-data-support: #a98bf0;
+  --c-data-root: #5b9ff0;
+  --c-data-penetration: #ef5350;
+
+  /* Axis swatches for vector controls; they echo the red / green / blue viewport axes. */
+  --c-axis-x: #ff5a5a;
+  --c-axis-y: #5ed97a;
+  --c-axis-z: #5b9dff;
+
+  /* Type */
+  --font-ui: "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-15: 15px;
+  --fs-16: 16px;
+  --fs-18: 18px;
+
+  /* Spacing: 8px system, with a 4px half-step for dense tables. */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+
+  --radius-1: 2px;
+  --radius-2: 4px;
+  --radius-3: 6px;
+
+  --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.03) inset;
+  --focus-ring: 0 0 0 1px var(--c-accent-strong), 0 0 0 3px rgba(240, 178, 60, 0.18);
+
+  --topbar-height: 64px;
+  --statusbar-height: 26px;
+  --splitter-size: 5px;
+}

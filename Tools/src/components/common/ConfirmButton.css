@@ -1,0 +1,7 @@
+/* Armed state for two-step destructive actions. */
+.ctl-confirm { display: inline-flex; }
+
+.ctl-confirm--armed .btn {
+  outline: 1px solid var(--c-error);
+  outline-offset: 1px;
+}

@@ -1,0 +1,52 @@
+/* Horizontal progress and meter bars. */
+.ctl-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.ctl-progress-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  font-size: var(--fs-11);
+  color: var(--c-text-muted);
+}
+
+.ctl-progress-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ctl-progress-value { color: var(--c-text); }
+.ctl-progress-value--over { color: var(--c-error); }
+
+.ctl-progress-track {
+  position: relative;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--c-surface-3);
+  overflow: hidden;
+}
+
+.ctl-progress--compact .ctl-progress-track { height: 4px; }
+
+.ctl-progress-fill {
+  height: 100%;
+  border-radius: inherit;
+  transition: width 120ms linear;
+}
+
+.ctl-progress-fill--accent { background: var(--c-accent); }
+.ctl-progress-fill--info { background: var(--c-info); }
+.ctl-progress-fill--ok { background: var(--c-ok); }
+.ctl-progress-fill--warn { background: var(--c-warn); }
+.ctl-progress-fill--error { background: var(--c-error); }
+
+.ctl-progress-limit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--c-text);
+  opacity: 0.65;
+}

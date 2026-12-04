@@ -1,0 +1,57 @@
+/* Disclosure sections used for groups inside the side panels. */
+.ctl-collapse {
+  border-bottom: 1px solid var(--c-line);
+}
+
+.ctl-collapse-heading { font-size: inherit; }
+
+.ctl-collapse-head-row {
+  display: flex;
+  align-items: center;
+  background: var(--c-surface-2);
+  min-height: 26px;
+}
+
+.ctl-collapse-head-row:hover { background: var(--c-surface-3); }
+
+.ctl-collapse-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 26px;
+  padding: 0 var(--sp-1);
+  border: 0;
+  background: transparent;
+  color: var(--c-text-muted);
+  text-align: left;
+  font-size: var(--fs-11);
+  letter-spacing: 0.04em;
+}
+
+.ctl-collapse-head:hover { color: var(--c-text); }
+
+.ctl-collapse-caret {
+  display: inline-grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  transition: transform 120ms ease;
+  color: var(--c-text-faint);
+}
+
+.ctl-collapse-caret--open { transform: rotate(90deg); }
+
+.ctl-collapse-title { font-weight: 600; color: var(--c-text); }
+
+
+
+.ctl-collapse-desc {
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) calc(var(--sp-1) + 17px);
+  color: var(--c-text-faint);
+  font-size: var(--fs-11);
+  line-height: 1.45;
+}
+
+.ctl-collapse-body { padding: var(--sp-1) 0 var(--sp-2); }

@@ -1,0 +1,11 @@
+/* New archive save/discard/cancel dialog. */
+
+.new-archive-dialog {
+  width: min(480px, calc(100vw - 32px));
+}
+
+.new-archive-dialog__error {
+  margin: 0;
+  color: var(--c-error);
+  font-size: var(--fs-11);
+}

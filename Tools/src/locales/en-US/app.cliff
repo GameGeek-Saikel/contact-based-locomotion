@@ -1,0 +1,22 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: en-US
+title: "CBL Parameter Studio application metadata"
+
+[app]
+type: label
+
+<app-title>
+source: "CBL Parameter Studio"
+status: initial
+
+<app-description>
+source: "Analyze locomotion animation and author CBL locomotion profiles."
+type: description
+status: initial
+
+<app-missing-root>
+source: "Missing the #root container."
+status: initial

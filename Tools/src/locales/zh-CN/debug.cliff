@@ -1,0 +1,1068 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: zh-CN
+title: "CBL Parameter Studio 调试面板文案"
+
+[debug.tabs]
+type: label
+
+<debug-tab-generate>
+source: "Generate"
+target: "生成"
+status: final
+
+<debug-tab-generate-hint>
+source: "Choose animations and compute their parameters automatically"
+target: "选择动画并自动计算动画参数"
+type: description
+status: final
+
+<debug-tab-analysis>
+source: "Analysis"
+target: "分析"
+status: final
+
+<debug-tab-analysis-hint>
+source: "Analysis status, contact events, key metrics, warnings, and curves"
+target: "分析状态、接地事件、关键指标、警告与曲线"
+type: description
+status: final
+
+<debug-tab-settings>
+source: "Settings"
+target: "设置"
+status: final
+
+<debug-tab-settings-hint>
+source: "Bone mapping, contact calibration, analysis thresholds, and project tuning"
+target: "骨骼映射、接地校准、分析阈值与项目调校"
+type: description
+status: final
+
+<debug-tabs-label>
+source: "Debug panel tabs"
+target: "调试面板标签页"
+status: final
+
+[debug.status]
+type: label
+
+<debug-confidence-high>
+source: "High"
+target: "高"
+status: final
+
+<debug-confidence-medium>
+source: "Medium"
+target: "中"
+status: final
+
+<debug-confidence-low>
+source: "Low"
+target: "低"
+status: final
+
+<debug-log-level-error>
+source: "Error"
+target: "错误"
+status: final
+
+<debug-log-level-warn>
+source: "Warning"
+target: "警告"
+status: final
+
+<debug-log-level-success>
+source: "Success"
+target: "成功"
+status: final
+
+<debug-log-level-info>
+source: "Info"
+target: "信息"
+status: final
+
+<debug-log-category-asset>
+source: "Asset"
+target: "资产"
+status: final
+
+<debug-log-category-analysis>
+source: "Analysis"
+target: "分析"
+status: final
+
+<debug-log-category-settings>
+source: "Settings"
+target: "设置"
+status: final
+
+<debug-log-category-export>
+source: "Export"
+target: "导出"
+status: final
+
+<debug-log-category-persistence>
+source: "Persistence"
+target: "持久化"
+status: final
+
+<debug-log-category-app>
+source: "App"
+target: "应用"
+status: final
+
+<debug-list-separator>
+source: ", "
+target: "、"
+status: final
+
+[debug.import]
+type: label
+
+<debug-import-choose>
+source: "Choose Asset Files"
+target: "选择资产文件"
+status: final
+
+<debug-import-busy>
+source: "Working…"
+target: "处理中…"
+status: final
+
+<debug-import-demo>
+source: "Load Demo Assets"
+target: "加载 Demo 资产"
+status: final
+
+[analysis]
+type: label
+
+<analysis-ui-summary-info>
+source: "Confidence, sampling basis, and timing all come from this analysis. Point at any row to see its definition and limits; click the confidence to open the run log."
+target: "置信度、采样口径与耗时都来自本次分析；指向任意行查看定义与限制，点击置信度打开运行日志。"
+type: description
+status: final
+
+<analysis-ui-contacts-info>
+source: "Grouped by foot. Click a contact interval to jump to that moment on the timeline. Slippage of unstable contacts appears in the hover tip."
+target: "按左右脚分组；点击接地区间跳到时间轴对应时刻。不稳定接地的滑移量在悬停提示中。"
+type: description
+status: final
+
+<analysis-ui-gait-info>
+source: "Jump and flight events. Click an event to jump to that moment."
+target: "跳跃与腾空事件；点击事件跳到对应时刻。"
+type: description
+status: final
+
+<analysis-ui-metrics-info>
+source: "Grouped by metric. Point at any row to see its calculation and limits. N/A means the data is insufficient for a trustworthy calculation."
+target: "按指标组排列；指向任意行查看计算定义与限制。N/A 表示数据不足以可信计算。"
+type: description
+status: final
+
+<analysis-ui-loading-asset>
+source: "Reading the asset…"
+target: "正在读取资产…"
+status: final
+
+<analysis-ui-loading-file>
+source: "Reading {file}"
+target: "正在读取 {file}"
+status: final
+
+<analysis-ui-loading-note>
+source: "The current animation is analyzed automatically once the import finishes."
+target: "导入完成后会自动分析当前动画。"
+type: description
+status: final
+
+<analysis-ui-import-failed-title>
+source: "Asset import failed"
+target: "资产导入失败"
+status: final
+
+<analysis-ui-import-failed-hint>
+source: "No asset is available right now; a failed import does not damage saved parameters. Retry after adding the missing files."
+target: "当前没有可用资产；导入失败不会破坏已保存的参数。可补齐缺失文件后重试。"
+type: description
+status: final
+
+<analysis-ui-no-asset-title>
+source: "No asset imported"
+target: "尚未导入资产"
+status: final
+
+<analysis-ui-no-asset-description>
+source: "Importing an FBX, glTF, or GLB animation asset starts the analysis automatically."
+target: "导入 FBX、glTF 或 GLB 动画资产后，分析会自动开始。"
+type: description
+status: final
+
+<analysis-ui-no-asset-hint>
+source: "Multi-file glTF (.gltf + .bin + textures) is supported; you can also load the demo assets from the top toolbar."
+target: "支持多文件 glTF（.gltf + .bin + 贴图）；也可以从顶部工具栏加载 Demo 资产。"
+type: description
+status: final
+
+<analysis-ui-no-clips-title>
+source: "The asset has no animation clips"
+target: "资产没有动画剪辑"
+status: final
+
+<analysis-ui-no-clips-description>
+source: "The current asset holds only a static model; the analysis needs a clip with skeletal animation."
+target: "当前资产只有静态模型；分析需要带骨骼动画的剪辑。"
+type: description
+status: final
+
+<analysis-ui-no-clips-hint>
+source: "Choose an asset that contains animation, or check the clip list on the timeline."
+target: "请选择包含动画的资产，或在时间轴中确认动画列表。"
+type: description
+status: final
+
+<analysis-ui-missing-bones-title>
+source: "Cannot analyze: required bones are missing"
+target: "无法分析：缺少必要骨骼"
+status: final
+
+<analysis-ui-missing-bones-description>
+source: "Unmapped: {bones}. The analysis needs the root bone and both feet."
+target: "未映射：{bones}。分析需要根骨骼与左右脚。"
+type: description
+status: final
+
+<analysis-ui-missing-bones-hint>
+source: "The preview still works. Assign the bones on the Settings tab; the analysis runs again after any change."
+target: "预览仍可正常使用。请到「设置」页手动指定骨骼，修改后会自动重新分析。"
+type: description
+status: final
+
+<analysis-ui-go-to-settings>
+source: "Go to Settings"
+target: "前往设置"
+status: final
+
+<analysis-ui-no-clip-title>
+source: "No animation selected"
+target: "未选择动画"
+status: final
+
+<analysis-ui-no-clip-description>
+source: "Select an animation clip on the bottom timeline and the analysis starts automatically."
+target: "在底部时间轴选择一个动画剪辑后，分析会自动开始。"
+type: description
+status: final
+
+<analysis-ui-no-clip-hint>
+source: "You can also re-import the asset to trigger its default animation."
+target: "也可以重新导入资产以触发默认动画。"
+type: description
+status: final
+
+<analysis-ui-loop-mode-auto>
+source: "Automatic"
+target: "自动判断"
+status: final
+
+<analysis-ui-loop-mode-loop>
+source: "Loop"
+target: "循环"
+status: final
+
+<analysis-ui-loop-mode-once>
+source: "Once"
+target: "单次"
+status: final
+
+<analysis-ui-loop-hint-pending>
+source: "Automatic detection has not finished. Choosing a mode re-analyzes immediately and updates the preview."
+target: "自动判断尚未完成。选择后立即按所选模式重新分析并更新预览。"
+type: description
+status: final
+
+<analysis-ui-loop-hint-manual>
+source: "Automatic: {auto}. Currently set manually: {manual}."
+target: "自动判断：{auto}。当前手动设为：{manual}。"
+type: description
+status: final
+
+<analysis-ui-loop-hint-auto>
+source: "Automatic: {auto} (confidence {confidence})."
+target: "自动判断：{auto}（置信度 {confidence}）。"
+type: description
+status: final
+
+<analysis-ui-loop-evidence>
+source: "Evidence:"
+target: "依据："
+status: final
+
+<analysis-ui-expired>
+source: "Analysis settings or the bone mapping changed, so the old result expired; recomputing."
+target: "分析设置或骨骼映射已改变，旧结果已过期；正在重新计算。"
+type: sentence
+status: final
+
+<analysis-ui-idle>
+source: "Waiting for automatic analysis."
+target: "等待自动分析。"
+type: sentence
+status: final
+
+<analysis-ui-confidence-no-reasons>
+source: "The analysis gave no specific reason."
+target: "分析没有给出具体原因。"
+type: description
+status: final
+
+<analysis-ui-confidence-sources>
+source: "Confidence sources:"
+target: "置信度来源："
+status: final
+
+<analysis-ui-confidence-source-line>
+source: "· {reason}"
+target: "· {reason}"
+status: final
+
+<analysis-ui-confidence-open-log>
+source: "Open the run log ({count, plural, one {# warning} other {# warnings}})."
+target: "点击打开运行日志（{count} 条警告）。"
+type: description
+status: final
+
+<analysis-ui-summary-title>
+source: "Summary"
+target: "摘要"
+status: final
+
+<analysis-ui-confidence-label>
+source: "Confidence"
+target: "置信度"
+status: final
+
+<analysis-ui-clip-label>
+source: "Animation"
+target: "动画"
+status: final
+
+<analysis-ui-clip-hint>
+source: "The animation clip this analysis used; the animation ID is the profile key."
+target: "当前分析使用的动画剪辑；动画 ID 就是档案键。"
+type: description
+status: final
+
+<analysis-ui-loop-type-label>
+source: "Animation type"
+target: "动画类型"
+status: final
+
+<analysis-ui-duration-label>
+source: "Duration"
+target: "时长"
+status: final
+
+<analysis-ui-duration-hint>
+source: "Animation clip duration; the analysis samples evenly from 0 to the duration."
+target: "动画剪辑时长；分析在 0 到时长之间均匀采样。"
+type: description
+status: final
+
+<analysis-ui-sample-count-label>
+source: "Sample frames"
+target: "采样帧数"
+status: final
+
+<analysis-ui-sample-count-hint>
+source: "Analysis sample frames = round(duration × sample rate) + 1."
+target: "分析采样帧数 = round(时长 × 采样率) + 1。"
+type: description
+status: final
+
+<analysis-ui-effective-rate-label>
+source: "Effective sample rate"
+target: "有效采样率"
+status: final
+
+<analysis-ui-effective-rate-hint>
+source: "Effective sample rate = (sample frames − 1) / duration."
+target: "有效采样率 = (采样帧数 − 1) / 时长。"
+type: description
+status: final
+
+<analysis-ui-timings-label>
+source: "Sampling / processing"
+target: "采样 / 处理"
+status: final
+
+<analysis-ui-timings-hint>
+source: "Separate durations for sampling and post-processing."
+target: "采样与后处理各自的耗时。"
+type: description
+status: final
+
+<analysis-ui-total-time-label>
+source: "Total time"
+target: "总耗时"
+status: final
+
+<analysis-ui-total-time-worker>
+source: "{time} ms · Worker"
+target: "{time} ms · Worker"
+status: final
+
+<analysis-ui-total-time-main>
+source: "{time} ms · Main thread"
+target: "{time} ms · 主线程"
+status: final
+
+<analysis-ui-total-time-hint>
+source: "Total duration of this analysis; Worker means post-processing ran on a worker thread."
+target: "本次分析的总耗时；Worker 表示后处理在工作线程中运行。"
+type: description
+status: final
+
+<analysis-ui-ground-label>
+source: "Ground"
+target: "地面"
+status: final
+
+<analysis-ui-ground-value>
+source: "World origin · 0.000 m"
+target: "世界原点 · 0.000 m"
+status: final
+
+<analysis-ui-ground-hint>
+source: "Analysis and preview share one fixed ground plane: world origin Z = 0."
+target: "分析与预览共用固定地面：世界原点 Z = 0。"
+type: description
+status: final
+
+<analysis-ui-sole-probe-label>
+source: "Sole probes"
+target: "脚底探针"
+status: final
+
+<analysis-ui-sole-probe-value>
+source: "Heel + toe"
+target: "脚跟 + 脚尖"
+status: final
+
+<analysis-ui-sole-probe-hint>
+source: "Two probes, heel and forefoot; only both touching counts as a loadable contact."
+target: "脚跟与前掌两个探针；双探针都接触才判定为可发力接地。"
+type: description
+status: final
+
+<analysis-ui-root-motion-detected>
+source: "Root motion"
+target: "根运动"
+status: final
+
+<analysis-ui-in-place>
+source: "In place"
+target: "原地循环"
+status: final
+
+<analysis-ui-root-motion-hint>
+source: "Decided by horizontal root bone displacement; in-place clips have the root displacement removed in the preview, while the analysis still uses the raw data."
+target: "按根骨骼水平位移判定；原地循环在预览中移除根位移，分析仍用原始数据。"
+type: description
+status: final
+
+<analysis-ui-started-at-label>
+source: "Analysis started"
+target: "分析开始"
+status: final
+
+<analysis-ui-started-at-hint>
+source: "Local time when this analysis started."
+target: "本次分析开始时的本地时间。"
+type: description
+status: final
+
+<analysis-ui-algorithm-version-label>
+source: "Algorithm version"
+target: "算法版本"
+status: final
+
+<analysis-ui-algorithm-version-hint>
+source: "Analysis algorithm version; a version change can alter the metrics."
+target: "分析算法版本；版本变化可能改变指标。"
+type: description
+status: final
+
+<analysis-ui-settings-hash-label>
+source: "Settings hash"
+target: "设置哈希"
+status: final
+
+<analysis-ui-settings-hash-hint>
+source: "Hash of the settings and bone mapping, used to tell whether the analysis result expired."
+target: "设置与骨骼映射的哈希，用于判断分析结果是否过期。"
+type: description
+status: final
+
+<analysis-ui-optional-bones-label>
+source: "Optional bones"
+target: "可选骨骼"
+status: final
+
+<analysis-ui-optional-bones-value>
+source: "{count} unmapped"
+target: "{count} 项未映射"
+status: final
+
+<analysis-ui-optional-bones-hint>
+source: "Unmapped: {bones}. Missing them reduces the accuracy of the center of mass and toe contacts."
+target: "未映射：{bones}。缺少它们会降低质心与脚趾接触的精度。"
+type: description
+status: final
+
+<analysis-ui-contacts-title>
+source: "Contact events"
+target: "接地事件"
+status: final
+
+<analysis-ui-contact-interval-label>
+source: "Contact intervals"
+target: "接地区间"
+status: final
+
+<analysis-ui-not-detected>
+source: "Not detected"
+target: "未检测到"
+status: final
+
+<analysis-ui-contact-none-hint>
+source: "No stable contact intervals; check the ground height and the sole probes."
+target: "没有稳定的接地区间；检查地面高度与脚底探针。"
+type: description
+status: final
+
+<analysis-ui-contact-none-foot-hint>
+source: "This foot has no stable contact interval."
+target: "该脚没有稳定的接地区间。"
+type: description
+status: final
+
+<analysis-ui-foot-left>
+source: "Left foot"
+target: "左脚"
+status: final
+
+<analysis-ui-foot-right>
+source: "Right foot"
+target: "右脚"
+status: final
+
+<analysis-ui-contact-wrapped-hint>
+source: "Wrapped contact: this stance passes the clip end and continues into the next loop, counted as one contact."
+target: "跨循环接地：这段支撑跨过片段末尾后继续到下个循环，按一段接触计算。"
+type: description
+status: final
+
+<analysis-ui-contact-hint>
+source: "Click to jump to {start}. Mean sole height {height} m, slip {slip} m."
+target: "点击跳到 {start}。平均脚底高度 {height} m，滑移 {slip} m。"
+type: description
+status: final
+
+<analysis-ui-gait-title>
+source: "Jumps and flight"
+target: "跳跃与腾空"
+status: final
+
+<analysis-ui-event-label>
+source: "Event"
+target: "事件"
+status: final
+
+<analysis-ui-gait-none-hint>
+source: "The current animation has no jump or flight events."
+target: "当前动画没有跳跃或腾空事件。"
+type: description
+status: final
+
+<analysis-ui-seek-hint>
+source: "Click to jump to {time}."
+target: "点击跳到 {time}。"
+type: description
+status: final
+
+<analysis-ui-remaining-events>
+source: "Remaining events"
+target: "其余事件"
+status: final
+
+<analysis-ui-remaining-events-value>
+source: "{count, plural, one {# event} other {# events}}"
+target: "{count} 个"
+status: final
+
+<analysis-ui-remaining-events-hint>
+source: "Only the first 24 events are listed; all events are still drawn on the timeline."
+target: "最多显示前 24 个事件；完整事件仍会绘制在时间轴上。"
+type: description
+status: final
+
+<analysis-ui-metrics-title>
+source: "Key metrics"
+target: "关键指标"
+status: final
+
+[generate]
+type: label
+
+<generate-ui-scope-label>
+source: "Generation scope"
+target: "生成范围"
+status: final
+
+<generate-ui-search-placeholder>
+source: "Search animations…"
+target: "搜索动画…"
+status: final
+
+<generate-ui-search-label>
+source: "Search generation animations"
+target: "搜索生成动画"
+status: final
+
+<generate-ui-filter-label>
+source: "Filter generation animations"
+target: "筛选生成动画"
+status: final
+
+<generate-ui-filter-title>
+source: "Filter animations (showing {visible} / {total})"
+target: "筛选动画（当前显示 {visible} / {total}）"
+status: final
+
+<generate-ui-filter-group>
+source: "Generation filters"
+target: "生成筛选"
+status: final
+
+<generate-ui-only-demo>
+source: "Demo only ({count})"
+target: "仅 Demo（{count}）"
+status: final
+
+<generate-ui-only-selected>
+source: "Selected only ({count})"
+target: "仅已勾选（{count}）"
+status: final
+
+<generate-ui-filter-summary>
+source: "Showing {visible} / {total}"
+target: "显示 {visible} / {total}"
+status: final
+
+<generate-ui-select-all-label>
+source: "Select all generation animations"
+target: "全选生成动画"
+status: final
+
+<generate-ui-select-all-title>
+source: "Select or clear all currently filtered results"
+target: "全选或取消全选当前筛选结果"
+status: final
+
+<generate-ui-column-name>
+source: "Animation name"
+target: "动画名称"
+status: final
+
+<generate-ui-column-time>
+source: "Animation time"
+target: "动画时间"
+status: final
+
+<generate-ui-no-clips>
+source: "The current asset has no animation clips."
+target: "当前资产没有动画剪辑。"
+type: sentence
+status: final
+
+<generate-ui-no-asset>
+source: "No animated asset has been imported yet."
+target: "还没有导入带动画的资产。"
+type: sentence
+status: final
+
+<generate-ui-no-match>
+source: "No animations match."
+target: "没有匹配的动画。"
+type: sentence
+status: final
+
+<generate-ui-select-clip>
+source: "Generate {name}"
+target: "生成 {name}"
+status: final
+
+<generate-ui-clip-tracks>
+source: "{name} · {count, plural, one {# track} other {# tracks}}"
+target: "{name} · {count} 轨"
+status: final
+
+<generate-ui-preparing>
+source: "Preparing the computation…"
+target: "正在准备计算…"
+status: final
+
+<generate-ui-computing>
+source: "Computing {name}"
+target: "正在计算 {name}"
+status: final
+
+<generate-ui-action-cancel-hint>
+source: "Cancel this automatic computation; clips that already finished keep their results."
+target: "取消本次自动计算，已完成的动画保留结果。"
+type: description
+status: final
+
+<generate-ui-action-empty-hint>
+source: "Select at least one animation to compute parameters for."
+target: "请先勾选要计算参数的动画。"
+type: description
+status: final
+
+<generate-ui-action-run-hint>
+source: "Analyze the selected animations in order and write contact rows from the results; existing contact parameters are overwritten."
+target: "按顺序分析所选动画，按分析结果写入接触行；已有接触参数会被覆盖。"
+type: description
+status: final
+
+<generate-ui-cancel>
+source: "Cancel"
+target: "取消"
+status: final
+
+<generate-ui-run>
+source: "Compute Animation Parameters"
+target: "自动计算动画参数"
+status: final
+
+[rig]
+type: label
+
+<rig-ui-slot-info>
+source: "Automatic matching and its confidence come from alias matching after name normalization; a manual override applies immediately. Changing any mapping marks the old analysis expired and re-analyzes automatically, while the preview stays available. Missing required bones disables the analysis; missing optional bones only reduce the accuracy of toe contacts and the center-of-mass estimate."
+target: "自动匹配依据与置信度来自命名规范化后的别名匹配；手动覆盖会立刻生效。修改任一映射后，旧分析会立即标记为过期并自动重新分析，预览保持可用。缺少必需骨骼会禁用分析；缺少可选骨骼只会降低脚趾接触与质心估算的精度。"
+type: description
+status: final
+
+<rig-ui-sole-info>
+source: "At bind pose, calibrate the lowest sole points of the heel and forefoot into the foot/toe bone local space; they follow the bone every frame. Both probes touching counts as a loadable contact, either one touching as visual contact. When it fails, fall back to the foot/toe bone position plus an adjustable offset."
+target: "绑定姿势下把脚跟、前掌的最低脚底点校准到脚骨/趾骨局部空间；每帧随骨骼变换。双探针都接触为可发力接地，任一接触为视觉接地。失败时回退到脚骨/趾骨位置加可调偏移。"
+type: description
+status: final
+
+<rig-ui-source-auto>
+source: "Automatic match"
+target: "自动匹配"
+status: final
+
+<rig-ui-source-manual>
+source: "Manual"
+target: "手动指定"
+status: final
+
+<rig-ui-source-unmapped>
+source: "Unmapped"
+target: "未映射"
+status: final
+
+<rig-ui-required-bone>
+source: "Required bone"
+target: "必需骨骼"
+status: final
+
+<rig-ui-optional-bone>
+source: "Optional bone"
+target: "可选骨骼"
+status: final
+
+<rig-ui-source>
+source: "Source: {source}"
+target: "来源：{source}"
+status: final
+
+<rig-ui-confidence>
+source: "Confidence: {confidence}"
+target: "置信度：{confidence}"
+status: final
+
+<rig-ui-candidates>
+source: "Candidates: {candidates}"
+target: "候选：{candidates}"
+status: final
+
+<rig-ui-foot-left>
+source: "Left foot"
+target: "左脚"
+status: final
+
+<rig-ui-foot-right>
+source: "Right foot"
+target: "右脚"
+status: final
+
+<rig-ui-reset-sole-offset>
+source: "Reset the {foot} fallback offset to the measured {value}"
+target: "重置「{foot}回退偏移」为实测值 {value}"
+status: final
+
+<rig-ui-effective-probe>
+source: "Effective probe for analysis: {note}"
+target: "分析实际探针：{note}"
+status: final
+
+<rig-ui-heel-probe>
+source: "Heel probe"
+target: "脚跟探针"
+status: final
+
+<rig-ui-heel-probe-hint>
+source: "The heel probe rides on the foot bone, calibrated from the bone-local coordinates measured at bind pose, and follows the bone every frame; it works with the toe probe to judge whole-foot contact."
+target: "脚跟探针挂在脚骨上，用绑定姿势下测得的脚骨局部坐标标定，每帧随骨骼变换；与脚尖探针配合判断整脚接地。"
+type: description
+status: final
+
+<rig-ui-toe-probe>
+source: "Forefoot probe"
+target: "前掌探针"
+status: final
+
+<rig-ui-toe-probe-hint>
+source: "The forefoot probe rides on the forefoot/toe bone, calibrated the same way as the heel probe and using the lowest sole point; only both probes touching counts as a loadable contact."
+target: "前掌探针挂在前掌/趾骨上，标定方式与脚跟探针相同，取脚底最低点；两个探针都接触才判定为可发力接地。"
+type: description
+status: final
+
+<rig-ui-fallback-offset>
+source: "Fallback offset"
+target: "回退偏移"
+status: final
+
+<rig-ui-no-sole-param>
+source: "The parameter catalog has no sole offset entry."
+target: "参数目录里没有脚底偏移项。"
+type: sentence
+status: final
+
+<rig-ui-unmapped-option>
+source: "— Unmapped —"
+target: "— 未映射 —"
+status: final
+
+<rig-ui-bone-from-session>
+source: "{name} (from session)"
+target: "{name}（来自会话）"
+status: final
+
+<rig-ui-missing-required-lead>
+source: "Missing required bones:"
+target: "缺少必要骨骼："
+status: final
+
+<rig-ui-missing-required-detail>
+source: " {bones}. Analysis is disabled; assign them below."
+target: "{bones}。分析已禁用，请在下方指定。"
+type: description
+status: final
+
+<rig-ui-missing-optional>
+source: "Optional bones unmapped: {bones}."
+target: "可选骨骼未映射：{bones}。"
+type: sentence
+status: final
+
+<rig-ui-mapping-title>
+source: "Mapping"
+target: "映射"
+status: final
+
+<rig-ui-mapping-empty>
+source: "Import an asset with skeletal animation and the root bone, hips, and both feet are matched here automatically."
+target: "导入带骨骼动画的资产后，这里会自动匹配根骨骼、髋部与双脚。"
+type: description
+status: final
+
+<rig-ui-mapping-static>
+source: "The current asset is a static mesh, so no bone mapping can be built; the preview still works."
+target: "当前资产是静态网格，无法建立骨骼映射；预览仍可使用。"
+type: description
+status: final
+
+<rig-ui-sole-title>
+source: "Contact calibration"
+target: "接地校准"
+status: final
+
+<rig-ui-sole-empty>
+source: "After an asset is imported, the heel and forefoot sole probes are estimated here."
+target: "导入资产后，这里会估算脚跟与前掌的脚底探针。"
+type: description
+status: final
+
+[metric]
+type: label
+
+<metric-view-speed>
+source: "Root speed"
+target: "根速度"
+status: final
+
+<metric-view-accel>
+source: "Root acceleration"
+target: "根加速度"
+status: final
+
+<metric-view-height>
+source: "Foot height"
+target: "脚高度"
+status: final
+
+<metric-view-friction>
+source: "Friction demand"
+target: "摩擦需求"
+status: final
+
+<metric-view-fallback>
+source: "Analysis curve"
+target: "分析曲线"
+status: final
+
+<metric-series-left-foot>
+source: "Left foot"
+target: "左脚"
+status: final
+
+<metric-series-right-foot>
+source: "Right foot"
+target: "右脚"
+status: final
+
+<metric-series-label>
+source: "{label} ({unit})"
+target: "{label}（{unit}）"
+status: final
+
+<metric-series-separator>
+source: ", "
+target: "、"
+status: final
+
+<metric-chart-label>
+source: "{view} curve: {series}; {count, plural, one {# sample} other {# samples}}."
+target: "{view}曲线：{series}，共 {count} 个采样。"
+type: description
+status: final
+
+<metric-no-data>
+source: "No sample data to plot."
+target: "没有可绘制的采样数据。"
+type: sentence
+status: final
+
+[settings]
+type: label
+
+<settings-ui-analysis-info>
+source: "These values belong to the analysis and preview and are not written to the motion profile. Changing one re-runs the analysis automatically and first marks the old result expired; automatic contact rows that were not edited manually refresh with the new analysis."
+target: "这些值属于分析与预览，不写入移动数据配置文件。修改后分析会自动重新计算，旧结果先标记为过期；未手动修改的自动接触行会随新分析刷新。"
+type: description
+status: final
+
+<settings-ui-tuning-info>
+source: "Tuning values from the motion system; they drive design checks and warnings only and change neither the analysis algorithm nor the automatic contact parameters. Invalid values are rejected in place with a reason and are never written to state."
+target: "来自移动系统的调校值，只用于设计检查与警告，不改变分析算法和自动接触参数。非法值会被就地拒绝并显示原因，不会写入状态。"
+type: description
+status: final
+
+<settings-ui-up-axis-label>
+source: "Up axis"
+target: "上轴"
+status: final
+
+<settings-ui-up-axis-description>
+source: "The asset up axis; Y-up assets are rotated to Z-up (X forward / Y right / Z up) before display and sampling."
+target: "资产的上轴；Y-up 资产会被旋转到 Z-up（X 前 / Y 右 / Z 上）再显示与采样。"
+type: description
+status: final
+
+<settings-ui-contact-mode-label>
+source: "Contact mode"
+target: "接地模式"
+status: final
+
+<settings-ui-contact-mode-description>
+source: "Both probes: the heel and toe must both touch to enter a loadable contact. Either probe: any touch counts as visual contact."
+target: "双探针：脚跟与脚尖都接触才进入可发力接地；任一探针：任一点接触即算视觉接地。"
+type: description
+status: final
+
+<settings-ui-contact-mode-both>
+source: "Both probes touching"
+target: "双探针都接触"
+status: final
+
+<settings-ui-contact-mode-any>
+source: "Either probe touching"
+target: "任一探针接触"
+status: final
+
+<settings-ui-root-motion-mode-label>
+source: "Root Motion mode"
+target: "Root Motion 模式"
+status: final
+
+<settings-ui-root-motion-mode-description>
+source: "Automatic decides by root displacement. Root motion keeps the displacement; in-place removes it in the preview while the analysis still uses the raw data."
+target: "自动按根位移判断；根运动保留位移，原地模式在预览中移除根位移，分析仍用原始数据。"
+type: description
+status: final
+
+<settings-ui-root-motion-mode-auto>
+source: "Automatic"
+target: "自动判断"
+status: final
+
+<settings-ui-root-motion-mode-root>
+source: "Root motion"
+target: "根运动"
+status: final
+
+<settings-ui-root-motion-mode-in-place>
+source: "In place"
+target: "原地"
+status: final
+
+<settings-ui-reset-label>
+source: "Reset \"{label}\" to the default"
+target: "重置「{label}」为默认值"
+status: final
+
+<settings-ui-value-rejected>
+source: "The value was not accepted."
+target: "数值未被接受。"
+type: sentence
+status: final
+
+<settings-ui-analysis-title>
+source: "Analysis thresholds"
+target: "分析阈值"
+status: final
+
+<settings-ui-tuning-title>
+source: "Project tuning"
+target: "项目调校"
+status: final

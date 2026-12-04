@@ -1,0 +1,23 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-standalone/
+release/
+
+# Test output
+test-results/
+playwright-report/
+blob-report/
+coverage/
+
+# Local scratch
+*.local
+*.log
+.DS_Store
+Thumbs.db
+
+# Developer scratch output
+temp-shots*/
+Tools-lead-shots/

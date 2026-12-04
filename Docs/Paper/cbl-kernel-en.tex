@@ -1,0 +1,1202 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,array}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{siunitx}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  citecolor=blue!50!black,
+  urlcolor=blue!50!black,
+  pdftitle={Contact-Based Locomotion: A Contact-Impulse Kernel and Physics-Coupled Motion Field for Upright Character Movement},
+  pdfauthor={Saikel-Orado-Liu},
+  pdfkeywords={character animation, locomotion, contact simulation, motion matching, motion field, deterministic simulation}
+}
+
+\graphicspath{{../Assets/}}
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{0pt}
+\setlength{\emergencystretch}{3em}
+\captionsetup{font=small,labelfont=bf}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible
+}
+
+\title{Contact-Based Locomotion: A Contact-Impulse Kernel and Physics-Coupled Motion Field for Upright Character Movement}
+\author{Saikel-Orado-Liu}
+\date{2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Animation-first character locomotion is mature: Motion Matching selects poses, a capsule controller integrates input, and root motion, warping, foot IK, and display grounding hide the mismatch. In that stack the movement designer authors a target speed, and the body reaches it because a controller servos toward it. This paper specifies an alternative in which the designer authors the contact instead. A movement technique is a per-animation contact table of per-part contact rows: a minimum static friction coefficient, an onset that delays the drive after landing, the forward lobe of a signed whole-body contact impulse in newton-seconds, and a signed delivery shape over the window. The shape is a short cumulative curve: it first pushes opposite the authored direction and then along it, so the net contact impulse is the last sample times the authored forward lobe. The animation ID carries the gait and direction; the PCMF weight matrix selects and blends animations. Speed is not authored and not servoed: it is the integral of the net contact impulse, and a steady loop is a row set whose signed lobes cancel to a zero net cycle, which the studio derives and balances. A deterministic contact-impulse kernel owns horizontal displacement after authority, contact budget, load, friction, power, and collision, and keeps vertical height, facing, and collision as accounted channels with explicit writers and budgets. The kernel also serves a transition brake that the profile does not author: at one $g$ of the medium it decelerates the body when the movement input is absent with a loaded contact and when the movement state changes, before the drive, without regenerating, and without consuming the positive power budget. A physics-coupled motion field owns pose, a phase proposal, a contact plan whose release ticks supply the drive window, and per-limb force feedback that never writes displacement. A predictor--corrector removes the one-tick report staleness while keeping the kernel the only body writer. The kernel is implemented and verified for quantized state, impulse integration, the positive energy budget, the current load path, replay, and host consistency. The signed drive model—per-animation contact rows, the signed shape, and the loop balance—is specified here and implemented in the design-side solver and the studio tools. The kernel implements signed row delivery; the transition brake and the cone that serves it first are contract targets and are not implemented in this tree. The conformance gates are defined and have no measured result yet. The paper gives the equations, order, accounting, and gates, reports no measured animation-quality or performance result, and does not claim the borrowed Motion Matching, foot-lock, or grounding stack.
+\end{abstract}
+
+\vspace{0.5em}
+\noindent\textbf{Keywords:} character animation, locomotion, contact impulse, friction cone, motion matching,
+motion field, deterministic simulation
+
+% ---- generated rewrite: keep preamble and bibliography from the original file ----
+\section{Introduction}
+
+A character controller answers a deceptively simple question: where is the body after this tick? Modern engines
+answer with an animation-first stack \cite{ueposesearch,unity,godot}. Motion Matching selects a pose from a large
+database \cite{clavet2016}; a capsule controller integrates input and resolves slopes, steps, and collisions;
+root motion, warping, and distance matching align the clip; foot IK, foot lock, and display grounding keep the
+foot near the surface. These components are mature, widely deployed, and commodity. This paper does not claim
+them.
+
+That stack answers a different question from the one a movement designer asks. The designer asks what the character is capable of: how hard a walk pushes, how much of a contact brakes and how much drives, how long a limb waits after landing before it pushes. In an animation-first stack those quantities exist only as consequences of clip selection, playback rate, and controller constants. The designer's number is a target speed, and the body reaches it because a controller servos toward it.
+
+This paper takes the opposite position. A designer authors, per animation, per contact part, and per contact segment, a signed contact impulse: the forward lobe of the whole-body impulse of one contact in newton-seconds, an onset that delays it after landing, and a sampled shape over the delivery window. The shape is a short signed cumulative curve: it can give a little impulse back before it pushes, and the net contact impulse is its last sample times the forward lobe. Speed is not authored and not servoed: it is the integral of the net contact impulse, and a steady loop is a row set whose signed lobes cancel over the cycle. Every other quantity a designer cares about follows by arithmetic: the drive peak force is the shape's peak factor times the impulse over the window, a reverse lobe is a negative share of the same impulse, a released input stops the body at the kernel's one-$g$ transition brake, and a descent is a row set that carries the slope's gravity impulse.
+
+Two consequences make this more than a convenience. First, the physical account closes. A contact can only
+deliver what static friction transmits, so the friction cone, the load solution, and the positive power budget
+become the only things that stand between the authored impulse and the body, and each of them is measured and
+reported. Second, the animation loses the ability to steer displacement. If the body speed is the integral of
+the contact model, the phase of the animation must follow it, not the other way around. That inversion is the
+structural claim of the paper.
+
+The paper makes four contributions.
+
+\begin{enumerate}
+  \item A designer data contract for movement: a per-animation, per-contact-part, per-contact-segment signed impulse profile with a friction minimum, an onset, a forward lobe, and a sampled shape that can carry a reverse lobe, balanced so that a steady loop nets to zero (Section~\ref{sec:drivecontract}).
+  \item A drive model that turns that contract into velocity with one contact clock, a signed delivery counter, one friction cone that serves the kernel brake first, and an explicit accounting of every clipped impulse, together with the kernel transition brake that decelerates the body at one $g$ on input loss and state change (Section~\ref{sec:drive}).
+  \item A kernel that owns horizontal displacement and the accounted height, facing, and collision channels, with quantized state, deterministic replay, a load solution with a support-polygon constraint, and a positive energy budget that never weakens the brake (Section~\ref{sec:kernel}).
+  \item A physics-coupled motion field (PCMF) whose phase rate is derived from the achieved speed, whose contact plan supplies the drive window, and whose per-limb force feedback shapes pose without writing displacement (Section~\ref{sec:animation}).
+\end{enumerate}
+
+The work is deliberately narrow. The body is upright, yaw-only, and quasi-static for load. There is no pitch, roll, falling, landing impulse, or contact torque. Ballistic flight is out of scope: without a contact the body carries its horizontal momentum and the vertical channel is accounted. The kernel is implemented and verified by unit and acceptance tests for the contact solve, the one-resultant cone, the drive-only power budget, collision, quantization, replay, the plant counters, and the PCMF matrix blend. The signed rows, the loop balance, and the transition brake are specified here: the design-side solver and the studio tools implement the rows, the shape fit, and the balance, and the kernel implements the signed row delivery, while the transition brake remains a contract target that the C++ kernel in this tree does not implement. The drive conformance gates are defined and have no measured result; this paper says so wherever it matters and reports no animation-quality or performance result.
+
+Section~\ref{sec:positioning} fixes the claim boundary. Section~\ref{sec:related} places the work against
+animation-first controllers, physics-based character animation, and Motion Matching. Sections~\ref{sec:architecture}
+through~\ref{sec:drive} give the data contract and the drive model. Section~\ref{sec:kernel} gives the kernel
+model. Sections~\ref{sec:animation} and~\ref{sec:latency} give the animation layer and the predictor--corrector.
+Sections~\ref{sec:adaptation} through~\ref{sec:evaluation} give construction, implementation, and evaluation.
+Section~\ref{sec:limitations} states what the work does not establish.
+
+\section{Positioning}
+\label{sec:positioning}
+
+\subsection{Claim boundary}
+
+CBL claims the displacement kernel, the designer data contract, the coupling contract, the morphology-neutral
+channel model, and the PCMF design. It does not claim Motion Matching, inertialization, foot IK, foot lock,
+ground rebase, capsule movement, or the animation assets.
+
+\begin{table}[htbp]
+\centering
+\caption{Physical and accounted channels. Each accounted channel names its writer and its budget.}
+\label{tab:accounted}
+\begin{tabular}{@{}L{0.18\linewidth}L{0.16\linewidth}L{0.34\linewidth}L{0.24\linewidth}@{}}
+\toprule
+Channel & Class & Writer and budget & Failure mode \\
+\midrule
+Horizontal position/velocity & Physical & Kernel; signed drive impulse, transition brake, contact cone, power budget & No contact, clipped drive \\
+Contact force and impulse & Physical & Kernel; load solution and friction cone & Infeasible CoP, sliding \\
+Vertical height & Accounted & Kernel height plan; lift work $mg\Delta h$ & Missing support holds or falls back \\
+Facing & Accounted & Kernel yaw controller; $\Delta L=\tau\Delta t$, yaw cap & Turn above friction is reported \\
+Collision slide & Accounted & Kernel; normal removal and kinematic slide & Blocked sweep \\
+Skeleton pose & Animation & PCMF; bounded pose correction & Correction cap \\
+Phase, contact plan, anchors & Animation & PCMF proposal; coupling commits the plan & Rejected draft, expired lease \\
+Visible root & Display & Pose correction plus display residual; one ledger & Cap exceed clamps and flags \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:accounted} is the whole claim. Horizontal displacement is contact-impulse physical: it changes only
+through an impulse that a contact transmitted. Height, facing, collision, and display are accounted: the design
+names the writer, the budget, and the behaviour when the budget is exceeded. The boundary is honest about what it
+is not: the load model is quasi-static and vertical, so balance is a support-polygon constraint on the load
+distribution and not a rigid-body solve.
+
+Two negative claims matter as much as the positive ones. The animation cannot write body state, and it cannot
+author force. The designer authors the drive through the profile; the animation proposes phase, contact, and
+anchors. A host that lets a clip change the body velocity has left the contract.
+
+\subsection{Borrowed components}
+
+The reference demo borrows Motion Matching \cite{clavet2016,tlou2,ueposesearch}, inertialization
+\cite{bollo2018}, foot lock and foot IK, and display grounding to be playable. None of them is evidence for the
+architecture: the kernel and the coupling contract must build and test without them, and if replacing the
+animation layer breaks a kernel test, the boundary is wrong.
+
+\subsection{Non-goals}
+
+The work does not target ballistic flight, jump, fall, landing impulse, contact torque, pitch or roll, walking on
+a moving platform as a claimed result, network reconciliation, or a wire format. It does not claim that the PCMF
+acceptance gates are met, and it reports no crowd or frame-time measurement for the animation layer.
+
+\section{Related work}
+\label{sec:related}
+
+\textbf{Animation-first controllers.} The dominant stack couples a capsule controller to an animation graph
+\cite{ueposesearch,unreal,godot}. The controller integrates input into velocity with acceleration limits and
+collision sweeps; the animation graph selects clips by speed and heading; foot IK and grounding keep the display
+pose near the surface. The design is productive and the components are commoditized. Its consequence is that
+displacement is authored twice, once as a controller target and once as clip motion, and the two are reconciled
+by playback rate and warping. CBL removes the first authoring and makes the second follow the first.
+
+\textbf{Motion Matching and learned motion.} Motion Matching selects poses from a database by a nearest-neighbour
+query on a feature vector \cite{clavet2016,tlou2,ueposesearch}. Learned variants compress the database or replace
+it with a network \cite{holden2020}. Later work extends the query with environment and future trajectory
+information \cite{envmm,longhorizon}. All of these answer which pose to show; none of them decides the body
+velocity, which remains a controller concern. The PCMF studied here is a compact alternative to the database: a
+continuous field evaluated by $O(K)$ weights with no per-character search. It is orthogonal to the drive model
+and can be replaced behind the contract.
+
+\textbf{Physics-based character animation.} Physics-based methods simulate a character against torques
+\cite{deepmimic} or learn reusable skill embeddings \cite{ase}. DReCon couples a data-driven pose model to a
+simulated body \cite{drecon}. These works target a full rigid-body character with a centre of mass, an inertia
+tensor, and contact torque. CBL deliberately does not: it keeps the horizontal/contact channel physical, keeps
+the load model quasi-static, and leaves the vertical channel accounted. The trade removes falling, jumping, and
+landing impulses, and in exchange the model is cheap, deterministic, and analytically checkable.
+
+\textbf{Contact solvers and determinism.} Complementarity formulations and LCP solvers model contact as an
+optimization \cite{anitescu1997,baraff1994}. CBL does not solve a global velocity-level LCP; it uses a static
+load solution with a support-polygon constraint and a per-point friction cone, which is enough for an upright
+body with a small contact set. Kinematic sweeps follow standard practice \cite{ericsson2004}. Deterministic
+simulation with fixed-point state, tick-indexed clocks, and replay hashing is standard in networked games; CBL
+applies it to the displacement channel so that a contact program reproduces bitwise.
+
+\textbf{Code versus data-driven displacement.} The relation between a controller and a learned displacement model
+is discussed by Holden \cite{holdendisplacement}. CBL takes a third position: displacement is neither a script
+nor a learned output, but the integral of designer-authored contact impulses under friction, load, and power.
+
+\section{Architecture}
+\label{sec:architecture}
+
+\subsection{Layers and ownership}
+
+\begin{table}[htbp]
+\centering
+\caption{The three layers. One writer per quantity.}
+\label{tab:layers}
+\begin{tabular}{@{}L{0.13\linewidth}L{0.40\linewidth}L{0.22\linewidth}L{0.15\linewidth}@{}}
+\toprule
+Layer & Responsibility & Code & Status \\
+\midrule
+Kernel & Horizontal/contact state; accounted height, facing, collision; authority, load, cone, power, slide & \texttt{Cbl/Core}, \texttt{Cbl/Math} & Core implemented \\
+Coupling & \texttt{MotionQuery}, \texttt{MotionReport}, ledger, plan slot, prediction, correction & \texttt{Cbl/Coupling} & Prototype \\
+Animation & PCMF: field, phase and contact plan, contact solve, report, pose & \texttt{Cbl/Animation/Pcmf} & Prototype \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The kernel is the only body-state writer. The animation is the only pose writer. The coupling layer transports,
+predicts, corrects, and commits the plan slot; it never becomes a second body writer (Table~\ref{tab:layers}).
+The contract types live in \texttt{Cbl/Coupling} for packaging only: the kernel builds and tests without the
+animation backend.
+
+\subsection{Data sources}
+
+The architecture separates three kinds of authored data, and each has exactly one owner.
+
+\begin{table}[htbp]
+\centering
+\caption{The three data sources. The designer file holds no speed and no bone name; the animation ID is its key.}
+\label{tab:datasources}
+\begin{tabular}{@{}L{0.17\linewidth}L{0.15\linewidth}L{0.58\linewidth}@{}}
+\toprule
+Source & Owner & Content \\
+\midrule
+Locomotion profile & Movement designer & \texttt{mass}, \texttt{turn\_accel}, \texttt{pivot\_rate}; per-animation, per-part, per-contact-segment \texttt{onset}, \texttt{impulse}, \texttt{shape}; external programs \\
+Binding & Technical artist & Animation to pattern regime, part to limb channel, stride, maximum cadence, stance window, sole point count \\
+Project tuning & Technical director & Friction, gravity, medium, step and slope limits, tick rate, power budget, slip threshold, stop speed \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The separation is what makes a movement technique portable. A designer change alters how hard a walk pushes; a
+binding change alters the animation identity, contact parts, and timing of the walk; a PCMF change alters which
+animation is selected and how it is blended. None of the three can silently absorb the others' authority, and a
+value that appears in none of them does not exist.
+
+\subsection{The designer contract}
+\label{sec:drivecontract}
+
+A movement technique is data. The file declares a character with its \texttt{mass}, \texttt{turn\_accel}, and \texttt{pivot\_rate}, and for each animation, contact part, and contact segment it declares the row's minimum static friction coefficient (\texttt{friction}), how long the part waits after landing (\emph{onset}), the forward lobe of the whole-body contact impulse (\emph{impulse}, a vector in newton-seconds whose up component is zero), and the signed delivery \emph{shape} over the window. The shape is a short cumulative curve sampled at equal normalized times: its positive increments sum to one, its last sample is the net share and lies in $(0,1]$, and the curve may rise above that sample and fall back, so a row can take impulse back at the start or the end of its window. The authored \texttt{impulse} is the gross forward lobe, not the net contact impulse; the net is the last sample times it. The animation ID carries the gait and the direction; the PCMF weight matrix selects and blends animations. The profile defines only the contact rows: it holds no speed, no bone name, and no per-row brake rate, and any unknown key is a load error.
+
+The contract is calibrated. Each contact row declares \texttt{friction}, its minimum static friction coefficient $\mu_{\mathrm{s,min}}$, at which the authored drive envelope is delivered as written: flat ground, no resistance, no power clip, and a 2\% margin on the cone. The studio first assumes the sole is absolutely static relative to the ground and solves the impulse; it then derives the coefficient from the solved drive envelope and the plant's actual normal load. The analysis curve supplies the measured friction demand over the same load as a lower bound and cross-check. On that surface the delivered envelope equals the authored one, so a designer can reason about the feel without simulating. A larger value only asks for a grippier surface than the row needs; a lower value leaves the row sliding on the surface it claims, and the studio reports the mismatch. The declaration is a requirement, not a material: the runtime resolves the actual contact against the project's friction, and a lower surface delivers less push and reports the loss.
+
+The envelope is the per-tick drive force of the row, both lobes included, and it is checked against the plant's own load:
+\begin{equation}
+  \mu_{\mathrm{s,min}} = \max\left(
+    \mu_{\mathrm{demand}},
+    \max_k\frac{\lvert J_{\mathrm{drive},k}\rvert}{0.98\,N_k\,\Delta t}
+  \right),
+  \label{eq:loadcheck}
+\end{equation}
+where $J_{\mathrm{drive},k}$ is the signed drive impulse of the tick, so the absolute value takes the reverse lobe at its own magnitude, $N_k$ is the plant's actual normal load from the CBL contact budget, and $\mu_{\mathrm{demand}}$ is the analysis curve's grounded friction demand over the same load. The signed shape is one envelope, not two channels: the peak of the envelope, not a sum of channels, is the force the contact has to transmit. The kernel transition brake is a runtime model, not a row value, and is not part of this coefficient. The binding supplies the stance window, the movement profile supplies the onset and the shape, and the project supplies the tick rate.
+
+\subsection{Morphology}
+
+The coupling contract carries up to eight per-limb channels. The contact budget, the support frame, and the solve
+iterate contacts; they do not know whether the channels are legs, arms, or something else. A six-leg stance runs
+through the same budget, support, solve, and coupling path, and the pattern table supplies six force points and a
+support-polygon balance as data. Dynamic multi-leg gait and retarget validation are future work.
+
+The limit is asset-side. A non-humanoid production still needs a skeleton, a motion prior, contact annotation,
+and a retargeting map. The kernel and the per-limb contract do not need a species branch.
+
+\subsection{Frame pipeline}
+\label{sec:pipeline}
+
+One tick executes the following stages in a fixed order:
+
+\begin{enumerate}
+  \item Sample devices and merge them into a normalized input snapshot.
+  \item Resolve the input into a \texttt{MotionIntent}: unit direction, selected animation, turn request in
+        $[-1,1]$, and the movement-held bit.
+  \item Arbitrate authority grants into one order.
+  \item Apply the committed contact plan for tick $N$, committed at the end of $N-1$.
+  \item Evaluate animation selection, the PCMF matrix weights, and the release rule; open, advance, and close plants.
+  \item Solve the drive: the signed impulse and the counter per plant, one cone with the brake first, gravity, power, forced impulse.
+  \item Integrate, collide and slide, and update the accounted height and facing channels.
+  \item Quantize and write back; build \texttt{MotionQuery}.
+  \item Evaluate the PCMF: select the pattern, evaluate the field, solve contacts, write pose and report.
+  \item Check the draft plan $N+1$ against the supported targets and commit it as fallback.
+  \item Refresh or extend the lease, note the remaining holes, and record the ledger row.
+\end{enumerate}
+
+
+\subsection{Authority}
+
+Input produces a \texttt{MotionIntent} and a traction request. It does not write body state; it influences the
+horizontal channel through the drive and through the contract, and the drive channel requires an open authority
+gate. An \texttt{AuthorityGrant} carries linear and angular ownership, propulsion rights, a positive power budget,
+and a channel gate mask. Arbitration sorts grants by descending priority and then by ascending action identifier,
+so the order is deterministic and independent of registration order.
+
+
+\section{The drive model}
+\label{sec:drive}
+
+This section defines how the authored impulse becomes velocity. It is the only place where horizontal velocity is
+produced.
+
+\subsection{Contact programs and plants}
+
+A movement technique is a contact program: the PCMF matrix selects, per contact segment, how long the part waits after landing and the signed impulse it delivers, and the friction, load, and power layers decide how much of that impulse reaches the body. The solver contains no species branch, and a new technique is a data change.
+
+A \emph{plant} is one continuous confirmation of a limb's contact, from the first loaded tick to the loss of contact. Each plant owns a limb clock and a signed delivery counter. The plant is the unit of the whole model: the delivery is per plant, the counter is per plant, and the report is per plant.
+
+\subsection{The contact clock and windows}
+
+\begin{lstlisting}
+first loaded tick   plant id = next; ticks = 0; delivered = 0; enabled = false
+each tick           ticks += 1; enabled = enabled or (ticks > onset ticks)
+                    u = clamp((ticks - onset ticks) / window ticks, 0, 1)
+                    target = round(|impulse| * G(u) / qJ)
+                    J_tick = (target - delivered) * qJ; delivered = target
+plant loss          report an onset miss if not enabled;
+                    ImpulseShort if delivered < round(|impulse| * G(1) / qJ)
+\end{lstlisting}
+
+Here $q_J = 1/65536\,\mathrm{kg\,m/s}$ is the impulse quantum. The counter is an integer of that quantum, and the target is the quantized signed cumulative $J\,G(u)$ at the tick end: the share is the difference between consecutive targets, so the sum telescopes to $\operatorname{round}(J\,G(1)/q_J)$ and no quantum is lost or gained. $G(1)$ is the net share, so the plant delivers the net impulse; because the positive increments sum to one, the forward lobe is delivered at its authored gross. The shape is the whole schedule: a reverse lobe comes first and the forward lobe after it, and the plant books both. The onset delays the whole schedule, not only the forward lobe; before it the plant carries no drive. A plant that ends with a short counter reports \texttt{ImpulseShort}, and a plant that ends before its onset reports an onset miss.
+
+\subsection{The signed delivery shape}
+
+The shape is the signed schedule of one contact over its delivery window. It is authored as $L$ samples at equal normalized times,
+\begin{equation}
+  G(0)=0,\qquad G(i/L)=\sigma_i\ (i=1,\dots,L),\qquad G(1)=\sigma_L\in(0,1],
+  \label{eq:shape}
+\end{equation}
+with $G$ linear between samples. The samples are relative: the bake scales them so the positive increments sum to one, which makes $J$ the gross forward lobe and $\sigma_L$ the net share. The curve may rise above its last sample and fall back; the runtime delivers the gross increment $J(G(u_1)-G(u_0))$ each tick, so a trailing negative increment is a real reverse impulse and a shape that reaches its end value early does not flush the remainder.
+
+A negative increment is a reverse lobe: the row gives impulse back before it pushes. The lowest sample sets the reverse extent, and the positive increments sum to the forward lobe. The per-tick share is the increment of the cumulative, $J_{\mathrm{tick},k}=J\,(G(u_{k+1})-G(u_k))$ with $u_k$ the normalized tick end, so a reverse lobe is negative along the authored direction, and the net contact impulse over the window is $G(1)J$. The shape replaces a vocabulary of named curves: a constant delivery is $[1]$, a delayed ramp is $[0.25,0.5,0.75,1]$, and a stance that gives back a fifth of its lobe and then pushes is $[-0.2,0,0.5,0.8]$. Four samples resolve three turns and sixteen land exactly on the baked grid.
+
+The peak factor of a shape is its largest increment over the mean increment; it enters the reported peak force and the row's friction envelope. The last sample is strictly positive, so a row always nets a push along its authored direction; a stance that carries force without changing the speed is written with a small net and balanced against an opposing row in the cycle. The plant's counter is the quantized cumulative target: the sum over the plant is the net impulse within one quantum. A plan change that shortens the window re-targets the same cumulative, so the outstanding part is flushed at the release tick; one that extends the window spreads it further; neither changes the total. Spreading the forward lobe over the remaining ticks, instead of following the cumulative, would over-deliver as the window shrinks.
+
+\subsection{The loop balance}
+
+A steady loop is continuous motion, not a speed change: over one cycle the signed contact impulses must cancel. On level ground, at constant speed and with no resistance,
+\begin{equation}
+  \sum_{c\in\mathrm{cycle}} G_c(1)\,J_c\,\hat u_c = 0,
+  \label{eq:loopbalance}
+\end{equation}
+where $c$ runs over the contact rows of the cycle, $\hat u_c$ is the row's authored direction, and $G_c(1)$ is its net share. A row with a small net carries force with little speed change, and a row that must slow the body authors its impulse against the travel direction; the cycle balances vectorially. On a slope the sum must instead carry the gravity impulse $m g\sin\theta\,T_{\mathrm{cycle}}$ up the slope, so a level walk row accelerates down it.
+
+The studio derives the shape from the animation instead of fitting a named curve. A per-frame inversion pins every loaded contact point and reads the body motion that keeps it still; a least-squares pass joins those demands into one trajectory, holding the body speed through flight and closing a loop's seam; the row's cumulative is the integral of the acceleration the trajectory needs, sampled at four to six points, and a reverse lobe appears wherever the body must slow. Row sets are replayed and scored on the visible sole slip, with the per-limb spread breaking ties. A loop whose rows leave a net is balanced by giving the support rows a deeper reverse lobe, so the body keeps its measured coasting speed. A one-shot keeps its shape, because its net is the transition itself. The derivation is a motion fit, not a physics acceptance: the studio preview is debug only (Section~\ref{sec:tools}).
+
+\subsection{The kernel transition brake}
+\label{sec:brake}
+
+The kernel adds a deceleration the profile does not author. It is served when the movement input is absent while a contact is loaded, and when the movement state changes: a stop, or a direction change. Its deceleration is $a_b=1.0\,g_{\mathrm{medium}}$, which is $9.81\,\mathrm{m/s^2}$ at the default medium. The profile authors the push; the brake belongs to the runtime and is not a row value, a shape sample, or a term of the row's friction.
+
+With no movement input the drop is opposite the velocity and capped by it,
+\begin{equation}
+  \Delta v_b=-\min\bigl(\lVert v\rVert,\ a_b\Delta t\bigr)\,\hat v,
+  \qquad T_{\mathrm{stop}}=\frac{\lVert v\rVert}{a_b},
+  \qquad d_{\mathrm{stop}}=\frac{\lVert v\rVert^2}{2a_b}.
+  \label{eq:brakestop}
+\end{equation}
+The speed falls linearly at one $g$ while a contact is loaded, so the stop takes $v/a_b$ of loaded contact, not of wall time: a swing or flight tick carries the horizontal momentum. The drop is capped by the speed, so the brake can stop the body but cannot reverse it.
+
+On a movement state change the kernel retires the component of the old direction that the new direction does not keep,
+\begin{equation}
+  r=\hat u_{\mathrm{old}}-(\hat u_{\mathrm{old}}\cdot\hat u_{\mathrm{new}})\,\hat u_{\mathrm{new}},
+  \qquad
+  \Delta v_b=-\min\bigl(\lvert v\cdot\hat r\rvert,\ w\,a_b\Delta t\bigr)\,\hat r,
+  \label{eq:brakechange}
+\end{equation}
+with $w\in(0,1]$ the state-change weight, one at the default. The retired component is orthogonal to the new direction, so the brake removes it without touching the speed along the new intent, and the body cannot reverse. This is the ``acceleration absorption'' that a diagonal change needs: the old momentum is retired, and the new direction starts from what the old one kept.
+
+The brake is served before the drive in the cone (Section~\ref{sec:cone}), books \texttt{ContactWork}, never regenerates, and is never scaled by the positive power budget. It needs a loaded contact: without one the body carries its horizontal momentum.
+
+At the default one $g$ the drop is $0.981\,\mathrm{m/s}$ per $100\,\mathrm{ms}$, and a stop from $8\,\mathrm{m/s}$ takes $0.815\,\mathrm{s}$ over $3.26\,\mathrm{m}$ of loaded contact (Table~\ref{tab:stops}). A reference ladder that runs from $8$ to $1\,\mathrm{m/s}$ in $100\,\mathrm{ms}$ steps uses a rounded $10\,\mathrm{m/s^2}$, or $1.019\,g$; the one-$g$ numbers here are the default, not that rounded table. The studio preview replays one animation's continuous motion and does not serve the brake, so a stop or a reversal is not visible in it. The C++ kernel in this tree does not implement the brake: it is a contract target for the kernel, and this paper does not claim that the kernel was changed.
+
+\begin{table}[htbp]
+\centering
+\caption{No-input stop at the default one $g$ ($a_b=9.81\,\mathrm{m/s^2}$). The time and distance are loaded-contact values.}
+\label{tab:stops}
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+Speed (m/s) & Drop per $100\,\mathrm{ms}$ (m/s) & Stop time (s) & Stop distance (m) \\
+\midrule
+8 & 0.981 & 0.815 & 3.26 \\
+4 & 0.981 & 0.408 & 0.815 \\
+2 & 0.981 & 0.204 & 0.204 \\
+1 & 0.981 & 0.102 & 0.051 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Animation selection and the release rule}
+
+The PCMF matrix supplies a weight for each active animation, and the weights sum to one. A plant maps to
+$(\mathit{animation},\ \mathit{part},\ \mathit{contact\ index})$, and the active rows blend as
+$\sum_a w_a v_a$. A row that an active animation does not carry weighs zero and the remaining weights are not
+renormalized; if no active animation carries the row, the plant drives nothing. The host owns two decisions that the matrix does not. While the movement input is held, the drive is enabled. On release, the drive is withdrawn, the kernel's transition brake decelerates the body while a contact is loaded, and the last driving animation is held so the decelerating gait keeps proposing contact; below the project stop speed the host selects the rest animation, which lists no contact rows. The stop is the kernel brake's, not the row's: the row authors the push, and the no-input brake is the runtime model of Section~\ref{sec:brake}. Holding the last driving animation is not input hysteresis: it is the difference between an input that is zero and a body that has stopped.
+
+\subsection{One friction cone}
+\label{sec:cone}
+
+On each loaded tick the kernel transition brake and the drive share act on the same plant, so they consume one friction budget: $\sum_k N_k$ is the plant's loaded sole-point normal load, not a single point. The cone is applied once to their per-tick resultant, and the transition brake is served first. With $J_b$ the transition-brake impulse and $d=J_{\mathrm{tick}}\hat u$ the drive share,
+\begin{equation}
+  \lambda = \frac{-(J_b\cdot d) + \sqrt{(J_b\cdot d)^2 + \lVert d\rVert^2\,(C^2-\lVert J_b\rVert^2)}}{\lVert d\rVert^2},
+  \qquad C = \mu_s \sum_k N_k \Delta t,
+  \label{eq:cone}
+\end{equation}
+clamped to $[0,1]$; $\lambda=0$ when the brake alone exceeds $C$, in which case the brake is clipped to the cone and reported as \texttt{BrakeClipped}, the drive delivers nothing, and $(1-\lambda)d$ is reported as \texttt{FrictionClip}. A sticking point obeys the static cone; a sliding point delivers at the kinetic cone opposite the slip direction and books the slip on the anchor. Stick returns only when the slip is zero and the demand is back inside the static cone, with hysteresis to avoid stick--slip chatter.
+
+The order is load-bearing. Clipping the two terms independently would allow twice the cone on one point. Scaling them together would let the drive starve the brake, and a lower friction coefficient would then raise the speed. With the brake first, a lower coefficient removes drive, so the speed falls, which is the qualitative behaviour a designer expects and can verify. The resultant is the vector sum of the per-tick impulses, not the sum of their peak magnitudes. In a steady loop the kernel brake is absent and the row's own lobes carry the balance; the cone then sees the signed drive, whose two lobes are the single envelope the row's \texttt{friction} covers.
+
+\subsection{Slope, gravity, and medium}
+
+While at least one contact is confirmed, the slope contributes its tangential impulse through the gravity channel:
+\begin{equation}
+  J_{\mathrm{gravity}} = m\,g\,\sin\theta\,\Delta t
+  \label{eq:gravity}
+\end{equation}
+along the down-slope tangent. It books to \texttt{GravityWork}. Without a contact the horizontal momentum is
+carried: flight is out of scope and the vertical channel is accounted. The medium supplies gravity, buoyancy,
+linear damping, quadratic drag, and the friction coefficients; the drive path passes the linear damping to the
+integrator, and the quadratic drag coefficient is carried as data but not integrated in this tree.
+
+The profile has no slope parameter, so descent behaviour is a consequence of the rows rather than a setting. A steady loop balances its signed contact impulses against the gravity impulse over the cycle, so a level walk row accelerates down a slope: a walk state is not a descent state. A descent is a row set whose net carries $m g\sin\theta\,T_{\mathrm{cycle}}$ up the slope, and the project's walkable slope limit bounds which slopes the state can hold. Releasing the input on a slope serves the transition brake, which removes $a_b\Delta t$ per loaded tick against the velocity and stops the body even while gravity keeps adding its down-slope impulse. No terminal descent speed is derived: the speed is the integral of the signed rows and the gravity impulse, not a fixed point of the two.
+
+\subsection{Positive power budget}
+
+Let $L=J_{\mathrm{drive}}\cdot v$, $Q=\lVert J_{\mathrm{drive}}\rVert^2/(2m)$, and $B=P_{\mathrm{act}}\Delta t$.
+The drive is scaled by
+\begin{equation}
+  \alpha = \frac{-L+\sqrt{L^2+4QB}}{2Q}
+  \label{eq:alpha}
+\end{equation}
+when $L+Q>B$, and by one otherwise. Only the drive is scaled: the transition brake and gravity are never weakened for lack of budget, because the brake removes energy and gravity is not actuator work. The budget bounds positive work, not the magnitude of the energy change, so it never forbids a stop.
+
+A fixed impulse does more work at a higher speed, so the budget also caps speed. That is a desirable guard and a
+bad tuner: a budget under the design draw silently makes the character slower than the file says, so the load
+warns when the budget is under $1.3$ times the design draw and the report tags a clipped tick.
+
+\subsection{Forced impulse and facing}
+
+An external impulse program bypasses contact, friction, and the medium, and bypasses the power budget because it
+is not the character's power. Its authored fields are the \texttt{impulse} vector, the lever arm \texttt{offset},
+the \texttt{onset} delay, the \texttt{duration} of the delivery window, and the non-negative \texttt{shape}
+over the window. A \texttt{duration} of zero applies the whole impulse in one
+tick. It
+does not bypass the ledger:
+\begin{equation}
+  \Delta v = \frac{J_{\mathrm{ext}}}{m},\qquad \Delta L = \bigl(o\times J_{\mathrm{ext}}\bigr)_z,
+\qquad I_{zz}=0.15\,\mathrm{m}^2\, m .
+  \label{eq:forced}
+\end{equation}
+Here $o$ is the authored \texttt{offset} vector. The coefficient carries units of $\mathrm{m}^2$: it is a squared
+radius of gyration, so $I_{zz}$ is an inertia. The vertical component of $o$ is ignored and reported. The angular impulse enters the yaw ledger under the
+yaw cap. The kernel frame is left-handed: $+X$ forward, $+Y$ right, $+Z$ up, with gravity along $-Z$; yaw is the $z$ component, and the sign follows the yaw-ledger convention.
+
+Facing is an accounted channel. Its rate follows the achieved speed,
+\begin{equation}
+  \omega = \min\Bigl(\frac{a_{\mathrm{lat}}}{\max(\lVert v\rVert,v_\varepsilon)},\ \omega_{\mathrm{pivot}}\Bigr),
+  \qquad R=\max\Bigl(\frac{\lVert v\rVert^2}{a_{\mathrm{lat}}},\ \frac{\lVert v\rVert}{\omega_{\mathrm{pivot}}}\Bigr),
+  \label{eq:turnlimit}
+\end{equation}
+where $a_{\mathrm{lat}}$ is the authored \texttt{turn\_accel} and $\omega_{\mathrm{pivot}}$ is the authored
+\texttt{pivot\_rate} converted from degrees per second to radians per second.
+The channel never consumes the cone and never changes speed. The channel does not rotate the velocity vector: a change
+of travel direction is produced by the drive along the new intent, inside the cone, so a hard turn skids and the
+skid is measured. A turn above what $\mu g$ could support raises \texttt{TurnSlip} as a diagnostic.
+
+
+\section{Kernel model}
+\label{sec:kernel}
+
+\subsection{Canonical state and units}
+
+\texttt{CanonicalState} is a 48-byte value type holding position, velocity, orientation, angular velocity, and
+reserved fields. The working state inside a step keeps higher precision and the residual feedback term, so the
+quantized boundary does not accumulate error.
+
+\begin{table}[htbp]
+\centering
+\caption{Boundary quanta and error bounds.}
+\label{tab:quanta}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Quantity & Quantum & Bound \\
+\midrule
+Position & $1/4096\,\mathrm{m}$ & one half-quantum per conversion \\
+Speed & $1/65536\,\mathrm{m/s}$ & one half-quantum per conversion \\
+Direction & 15-bit fraction per axis & axis error accumulates with length \\
+Angular speed & $1/65536\,\mathrm{rad/s}$ & one half-quantum \\
+Mass & $1\,\mathrm{g}$ & exact in the supported range \\
+Impulse & $1/65536\,\mathrm{kg\,m/s}$ & one half-quantum; the signed delivery counter \\
+Normal force and load & $1/1024\,\mathrm{N}$ & motion contract field \\
+Power & $1/1024\,\mathrm{W}$ & one half-quantum \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The solver uses unquantized \texttt{double} normal force, because quantizing the solver load made light characters drift; the contract field stays quantized for the host and the PCMF. The delivery counter is an integer of the impulse quantum, which is what makes the curve rule of Section~\ref{sec:drive} exactly conserving. The reverse lobe is a negative share of the same counter, and the kernel brake is a separate impulse.
+
+\subsection{Impulse integration}
+
+The horizontal velocity changes by the four ordered channels of the drive model, and the medium acts as damping
+rather than as an impulse:
+\begin{equation}
+  v' = v + \frac{J_{\mathrm{drive}} + J_{\mathrm{brake}} + J_{\mathrm{gravity}} + J_{\mathrm{forced}}}{m},
+  \qquad v' \leftarrow \frac{v'}{1 + k\,\Delta t},
+  \label{eq:integrate}
+\end{equation}
+where $k$ is the medium's linear damping and $J_{\mathrm{brake}}$ is the per-tick transition brake of Section~\ref{sec:brake}, summed over the loaded plants and computed from the pre-tick speed. Position uses the trapezoidal rule,
+\begin{equation}
+  p' = p + \tfrac12 (v+v')\,\Delta t,
+  \label{eq:position}
+\end{equation}
+which equals $p + v\Delta t + \tfrac12 a\Delta t^2$ under constant acceleration and therefore matches the analytic
+solution. The implicit damping path $v' = v/(1+k\Delta t)$ keeps second-order position accuracy.
+
+\subsection{Energy projection and dissipation}
+
+The kinetic-energy change of an impulse is $\Delta E = J\cdot v + \lVert J\rVert^2/(2m)$, and the per-tick
+positive budget is
+\begin{equation}
+  B_{\mathrm{pos}} = \max(0,P_{\mathrm{act}})\,\Delta t \ge 0 .
+  \label{eq:budget}
+\end{equation}
+$B_{\mathrm{pos}}$ bounds the positive work the active solve may add. It is not a bound on $\lvert\Delta E\rvert$ and does not limit the transition brake: a negative-work impulse removes energy and consumes no positive budget. This is why a high-speed stop is allowed even when the budget is small, and it is the rule the drive model relies on when the input is released.
+
+The drive model fixes the order of the stages: animation selection, plants, cone with the brake first, slope gravity, drive-only power, forced impulse, integration, slide, facing, write. The brake never adds positive work. Dissipation and actuator braking are separate: friction and contact impact are always dissipative, and only
+actuator brake work may regenerate,
+\begin{equation}
+  E_{\mathrm{brake}}=\max(0,-\texttt{BrakeWork}),\qquad
+  E_{\mathrm{regen}}=\min(E_{\mathrm{brake}},E_{\mathrm{regen,cap}}),
+  \label{eq:regen}
+\end{equation}
+with $E_{\mathrm{diss}}$ the sum of the non-regenerated brake loss, friction dissipation, and contact impact loss.
+\texttt{RegenStored} is accounting only; a regeneration grant releases at most $\eta E_{\mathrm{regen}}$ into a
+separate source and is never added to $B_{\mathrm{pos}}$.
+
+\begin{table}[htbp]
+\centering
+\caption{Energy ledger. The transition brake moves energy out of the body and does not consume the positive budget.}
+\label{tab:energyledger}
+\begin{tabular}{@{}L{0.36\linewidth}L{0.56\linewidth}@{}}
+\toprule
+Field & Sign and meaning \\
+\midrule
+\texttt{ActuatorWorkIn} & $\ge 0$; positive work admitted under $B_{\mathrm{pos}}$, excluding regeneration \\
+\texttt{GravityWork}, \texttt{ContactWork} & Signed; the slope gravity impulse and the kernel transition brake book here \\
+\texttt{BrakeWork} & $\le 0$; actuator brake only; the only source that may regenerate \\
+\texttt{FrictionDissipation}, \texttt{ContactImpactLoss} & $\ge 0$; never regenerated \\
+\texttt{RegenStored}, \texttt{RegenWorkIn} & $\ge 0$; the brake retention and the granted regeneration source \\
+\texttt{LiftWork}, \texttt{LiftActuatorBudget} & Booked height-plan work and its budget \\
+\texttt{Flags} & \texttt{BudgetClipped}, \texttt{RegenClipped}, \texttt{InvalidInput}, \texttt{DebtUnrepaid}, \texttt{ClosureMismatch} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Rows count work quanta of $1/1024\,\mathrm{J}$; the body closure is
+$\Delta K = \texttt{ActuatorWorkIn} + \texttt{GravityWork} + \texttt{ContactWork} + \texttt{BrakeWork} -
+\texttt{FrictionDissipation} - \texttt{ContactImpactLoss}$ within one work quantum.
+
+An angular ledger records \texttt{YawImpulseIn}, \texttt{ReactionImpulse}, a zero \texttt{ContactTorqueImpulse},
+per-tick and cumulative \texttt{YawMomentum}, and \texttt{YawCap}; closure is checked within one quantum. The
+reaction term is an accounted sink or source for the yaw controller, not a modeled contact torque. The vertical
+channel draws from a separate lift budget.
+
+Prediction debt is an impulse with $D_{\max}$, $T_{\mathrm{repay}}=4$ ticks, and a dimensionless $r_{\max}=0.25$: $J_{\mathrm{repay}}=\min(\lvert D\rvert/T_{\mathrm{repay}}, r_{\max}\lvert J_{\mathrm{tick}}\rvert)$, where $J_{\mathrm{tick}}$ is the plant's per-tick signed drive impulse. If $B_{\mathrm{pos}}=0$ and $D\neq0$, the correction is clipped or carried and flagged.
+
+\subsection{Contact budget and load}
+
+Contact, containment, and medium are separate layers. The contact layer classifies ground, support, propulsion,
+and friction; containment prevents penetration; the medium supplies gravity, buoyancy, drag, and resistance.
+
+Let $C_{\mathrm{limb}}$ be the number of loaded limbs and $C_{\mathrm{pt}}$ the number of loaded sole points;
+they are separate. The load model is quasi-static and vertical, with no centre-of-mass term and no moment
+equation. The analytic candidate for a loaded limb is
+\begin{equation}
+  N_l = \frac{mg}{C_{\mathrm{limb}}}\cos\theta_l ,
+  \label{eq:load}
+\end{equation}
+and single support is always feasible with $N=mg\cos\theta$ and slope tangentials inside the friction cone. The
+candidate is accepted only when the centre of pressure lies inside the support polygon:
+\begin{equation}
+  f_l = N_l n_l + t_l,\qquad p_{\mathrm{CoP}} = \sum_l \frac{f_l^z}{mg}p_l,\qquad
+  \frac{\operatorname{dist}(p_{\mathrm{CoP}},\mathcal{P})}{r_{\mathrm{in}}} \le \varepsilon_{\mathrm{CoP}},
+  \label{eq:cop}
+\end{equation}
+with $\varepsilon_{\mathrm{CoP}}=0.05$ and a $2\,\mathrm{mm}$ floor.
+
+Sole points share the limb load by geometry; they are not independent optimization variables, and the model adds
+no landing impulse: there is no $\max(0,-v_n)$ term anywhere in the load path.
+
+The tangential demand is not an acceleration: it is the drive impulse of Section~\ref{sec:drive}, and the plant's loaded points provide its normal capacity. The cone is enforced once per plant on the per-tick resultant of the drive share and the transition-brake impulse, with the brake served first; there is no second per-point cone and no separate total pre-check.
+
+\subsection{Load equilibrium}
+\label{sec:equilibrium}
+
+The per-loaded-limb optimization is mandatory when $C_{\mathrm{limb}}\ge3$, when the normals differ by more than
+\texttt{NormalDeviationTol}, or when the analytic centre of pressure leaves the polygon:
+\begin{equation}
+\begin{aligned}
+  \min_{N_l,t_l}\quad & \sum_l \bigl[w_n (N_l-N_l^0)^2 + w_t\lVert t_l\rVert^2\bigr] \\
+  \text{s.t.}\quad & \sum_l (N_l n_l + t_l)_z = mg, \\
+  & p_{\mathrm{CoP}} \in \mathcal{P},\qquad N_l \ge 0,\qquad \lVert t_l\rVert \le \mu_{s,l}N_l .
+\end{aligned}
+\label{eq:equilibrium}
+\end{equation}
+The problem has no moment equation and no centre-of-mass term; only loaded limbs are variables, ordered by
+contact-point id and then limb id, so the result is deterministic. On infeasibility or non-convergence the kernel
+does not fabricate balance: it holds confirmed support, produces no propulsion from unresolved contacts, reports
+\texttt{EquilibriumInfeasible}, and requests a replan after a bounded number of ticks.
+
+\subsection{Collide-and-slide and time}
+
+Collision resolution is kinematic. The body is swept against the collision snapshot, the blocking normal removes
+the inward velocity component, and the remaining motion slides along the surface. Step handling is a separate
+probe: walkable surfaces and low obstacles within the step height do not block the horizontal sweep. Teleports are
+explicit and bypass the sweep.
+
+The physics rate defaults to $60\,\mathrm{Hz}$ and is configurable, at least $1\,\mathrm{Hz}$; the submission rate
+supports 20, 60, 64, and $128\,\mathrm{tps}$.
+The integrator consumes integer tick indices and converts ticks to time by quotient and remainder, so large tick
+counts do not overflow. The drive rate does not depend on the submission rate, because both the delivery window
+and the limb clock are counted in physics ticks.
+
+\subsection{Determinism and replay}
+
+The fixed-point path is bitwise reproducible across platforms and is guarded by golden vectors; the
+floating-point path is reproducible for the same binary and platform. The replay bundle includes state hashes,
+frame bytes, host probe and snapshot hashes, the field and skeleton epoch, the plan slots, the plant counters, and
+the ledgers. The step function is pure with respect to its input snapshot, and every ordering that affects
+tie-breaking uses the action identifier rather than registration order.
+
+
+\section{Animation layer: physics-coupled motion field}
+\label{sec:animation}
+
+The PCMF replaces the retrieve-then-repair pipeline with a compact continuous field and one contact-constrained
+solve. It owns pose, the phase proposal, the contact plan, the anchors, and the report. It never writes
+displacement, and its phase follows the speed the kernel achieved.
+
+\subsection{Design properties}
+
+The field is compact and shared: $O(K)$ weights and an $O(Jd)$ pose decode, with no per-character database search.
+Contact patterns are discrete, so pose weights never blend support bits into fractional contact. The kernel
+contact and load stay authoritative; the phase and the plan are proposals. Force feedback shapes pose and phase
+but never displacement. Terrain data enters the representation and the solve rather than being repaired after the
+fact. These are design properties, not measured performance targets.
+
+\subsection{Field representation}
+
+A query maps to a normalized control point
+\begin{equation}
+  z = \bigl[v_b,\ \omega,\ v_{\mathrm{lat}},\ \dot\phi,\ \phi,\ n_s,\ h_s,\ e_{\mathrm{path}},\ a_{\mathrm{aim}},
+  \ \lambda_1,\ldots,\lambda_L,\ f_1,\ldots,f_L,\ s\bigr],
+  \label{eq:control}
+\end{equation}
+with body speed, yaw rate, lateral velocity, phase rate, phase, support normal, step height, future path samples,
+aim yaw, per-limb load share, per-limb drive and brake summary, and style. Each dimension uses a fixed
+normalization stored with the field.
+
+Primitive $i$ is $\Phi_i(\phi)=(P_i(\phi),c_i(\phi),r_i(\phi),a_i)$, a phase-parameterized pose, a discrete
+contact schedule, a root and limb target trajectory, and a style anchor. The pose is stored in a compact basis
+$B\in\mathbb{R}^{J\times d}$ with $d\ll J$:
+\begin{equation}
+  P_i(\phi)=B\,C_i(\phi)+\bar P .
+  \label{eq:basis}
+\end{equation}
+Weights are a top-$k$ soft assignment,
+\begin{equation}
+  w_i(z)=\frac{\exp\!\bigl(-\lVert W(z-z_i)\rVert_2^2/\tau\bigr)}
+  {\sum_{j\in\mathcal{N}_k}\exp\!\bigl(-\lVert W(z-z_j)\rVert_2^2/\tau\bigr)},
+  \label{eq:weights}
+\end{equation}
+smoothed over a short window and phase-warped so a phase change does not switch the pose discontinuously. The base
+pose and targets are
+\begin{equation}
+  P^0=\sum_i w_iP_i(\phi),\qquad r^0=\sum_i w_i r_i(\phi),\qquad c=\operatorname{contact}(p_t).
+  \label{eq:blend}
+\end{equation}
+The contact pattern $p_t$ is selected from a small discrete set with hysteresis, so pose weights never multiply
+support bits into fractional contact.
+
+\subsection{Phase, contact pattern, and contact plan}
+\label{sec:phaseplan}
+
+Phase is a normalized contact clock, not a pose-frame index. The contract carries the phase epoch, the body and
+per-limb phase, the phase rate, contact-window bounds, the pattern id, and confidence. The phase rate is the
+achieved body speed over the binding's stride,
+\begin{equation}
+  \dot\phi = \frac{\lVert v\rVert}{\text{stride}},\qquad \dot\phi \le \dot\phi_{\max},
+  \label{eq:phaserate}
+\end{equation}
+and a request above the clip's maximum cadence is clamped and reported as \texttt{CadenceClamped}. This is the
+inversion the drive model requires: the animation follows the speed, and it says so when it cannot. A limb's
+support window is $[\text{plant}_l,\text{release}_l)$; double support, landing, and liftoff are first-class
+states. The estimator corrects toward confirmed kernel contact, and warp is monotonic within an epoch and bounded.
+A phase proposal cannot veto a valid kernel contact: if the proposal says swing and the kernel has a loaded
+contact, the kernel keeps the contact and the mismatch is reported.
+
+The field composes a discrete contact pattern from three axes: contact regime (walk, jog, run, turn, stop, flight),
+direction and aim, and terrain (flat, slope, stair, rough, moving). The pattern id is the tuple; an incompatible
+tuple falls back to the nearest compatible one, with hysteresis on each axis. The contact program and this tuple
+are the single producer of the contact window that the drive reads.
+
+A contact plan supplies what the immediate state cannot: a horizon, per-limb plant and release ticks, foothold
+candidates, contact frames, swing clearance, confidence, and a plan id. The release tick is what the drive model
+reads as $T_{\mathrm{rem}}$, so the plan is part of the drive contract and not only a pose decision. The planner
+projects the reachable trajectory through the selected pattern, generates a small candidate set around each nominal
+landing point, rejects slopes, edges, and reach violations, and selects with hysteresis. The kernel confirms
+contact from geometry and load; the plan cannot invent support.
+
+The plan uses two slots. \texttt{PlanDraft} is produced from query $N$ for tick $N+1$ and has no authority. The
+coupling layer is the sole committer: it validates the draft against the corrected report and promotes it at the
+end of tick $N$. A \emph{replan tick} drafts and commits; every other tick is a \emph{lease tick} with no draft
+and no commit, only a carried or extended lease. A refresh keeps the plan id and the epoch and releases no
+anchors; a change commits a new id, increments the epoch, and releases anchors only for limbs whose support
+schedule, foothold, or frame changed.
+
+\subsection{Kernel-predicted query}
+
+The query is generated by the kernel after the canonical write. It carries the current state, a reachable trajectory, per-limb contact, the delivered signed impulse and its counter, the per-tick transition brake, load, traction, and slip, the support planes, the environment height and step data, an aim target, and the mode and epoch. It is not reconstructed from an input target, and it contains no target speed.
+
+The reachable trajectory integrates the physical envelope of the current plant rather than an acceleration request:
+\begin{equation}
+  v_{k+1}=\operatorname{clip}\bigl(v_k+(J_k+A_k)/m,\ v_{\min},\ v_{\max}\bigr),
+  \label{eq:reachable}
+\end{equation}
+with $J_k$ the signed impulse a plant could still deliver at sample $k$ and $A_k$ the transition brake the loaded plants would apply at that sample, zero while the movement input is held. The drive sample is bounded by the friction capacity, the remaining power budget, and the remaining signed impulse. A sample that hits a bound is flagged \texttt{Saturated}, and the PCMF receives the reachable state rather than an impossible target.
+
+\subsection{Contact-constrained solve}
+
+The solve variables are joint offsets $\Delta q$, foot targets $y_l$, and torso and aim yaw $\psi$. There is no
+independent root offset; a bounded pose correction is applied after the solve. The objective is
+\begin{equation}
+\begin{aligned}
+  \min_{\Delta q,\{y_l\},\psi}\quad
+  &\lVert W_p(P(\Delta q)-P^0)\rVert^2 + \lambda_a\sum_l\lVert y_l-a_l\rVert^2 \\
+  &+\lambda_s\sum_l\bigl(n_l^{\top}(y_l-p_l)\bigr)^2 + \lambda_h(h-h_s)^2 \\
+  &+\lambda_\psi\lVert\psi-\psi_{\mathrm{aim}}\rVert^2 + \lambda_f\lVert F(\Delta q)-F_{\mathrm{target}}\rVert^2 ,
+\end{aligned}
+\label{eq:contactsolve}
+\end{equation}
+subject to joint limits, foot reach, the anchor residual on a planted contact, and the lowest-support root height.
+The force target $F_{\mathrm{target}}$ is the per-limb drive and normal load the kernel reported, so the pose
+responds to the physical state rather than to an input speed.
+
+\subsection{Force feedback}
+
+Per-limb force and impulse shape pose and phase but never displacement. A force step changes the pose and the
+phase response and changes no canonical position or velocity, because the only path from force to velocity is the
+kernel's own contact solve. The feedback receives a low-pass summary of the per-limb normal load, the delivered drive impulse, and the transition brake, so a contact that is clipped by the cone reads as a weaker push, and a release reads as a posture that pulls back.
+
+The loop is discrete and its gains are chosen by design, not measured: a scalar loop gain of at most $0.5$, a phase
+margin of at least $45^\circ$, a gain margin of at least $6\,\mathrm{dB}$, and a delay margin of at least two
+ticks, with a two-tick force and phase filter, a four-tick phase-offset filter, a force dead zone at $2\%$ of body
+weight, and a phase dead zone at $1\%$ of the cycle. Saturating prediction debt freezes the phase offset.
+
+\subsection{Report and coupling}
+
+The report carries the phase proposal, the draft or lease, the anchors, the travel, the slip, the visible root,
+the display residual, the per-plant drive and brake summary, and the quality flags. The coupling layer
+predicts the current report from the last real one, corrects it against the actual one, and keeps the kernel the
+only body writer.
+
+\section{Latency: predictor--corrector}
+\label{sec:latency}
+
+The animation evaluates after the kernel step, so the contact state it consumes for the current tick cannot come
+from the current report. Instead of latching the previous report, the coupling layer predicts the current report,
+serves it to the animation, and corrects against the actual report after the pose is evaluated.
+
+The impulse drive model removes most of the loop. In a design whose body speed follows an animated foot velocity,
+the kernel would need the animation's proposal before it could step, and the staleness would be a displacement
+error. Here a plant exists only when the kernel's own probe confirms it, so the prediction never feeds body state.
+It feeds the animation's contact consistency, the pose correction, and the debt and hole ledgers. What remains is
+a presentation problem, and it is bounded.
+
+\subsection{Target schedule}
+
+On a replan tick the plan for $N$ was committed at the end of $N-1$; on a lease tick it is carried. The kernel
+steps, the query is built, the predictor runs, the animation evaluates, and the coupling corrects and commits at
+the boundary. The order is part of the contract.
+
+\subsection{Prediction}
+
+The predictor is a pure function of the last real report, the current state, the applied plan, and the tick
+delta. Its output is a strict whitelist: contact state, phase confidence, and an expected normal impulse. It
+carries no pose, travel, slip, force, display, energy, or angular data. A support channel is predicted only when
+the plan is valid, the phase window contains the tick, the anchor or planned foothold is valid, and confidence
+passes. Predicted contact is \emph{confirmed}, \emph{plan-confirmed speculative}, or \emph{unpredicted}.
+
+A plan-confirmed speculative plant may use a bounded pre-contact normal ramp with no tangential propulsion. The
+ramp is a request: it is booked as prediction debt, reported, and repaid; it is not a drive impulse and never
+enters the integrator as authored force. That distinction matters under this drive model, where a delivered
+impulse must belong to a confirmed plant.
+
+\subsection{Correction}
+
+After the pose is evaluated, the actual report corrects the prediction: the pose offset is clamped and filtered,
+the contact and force correction is carried to the next tick, and the debt is repaid at one quarter of the
+per-tick drive impulse until it clears. A contact that the plan expected and the kernel did not confirm becomes a hole with a
+rate, an impulse, and a duration.
+
+\subsection{Invariants}
+
+\begin{table}[htbp]
+\centering
+\caption{Latency invariants.}
+\label{tab:latencyinvariants}
+\begin{tabular}{@{}L{0.07\linewidth}L{0.83\linewidth}@{}}
+\toprule
+Id & Invariant \\
+\midrule
+L1 & The predictor is a pure function of explicit inputs. \\
+L2 & The kernel remains the only writer of canonical state; prediction and correction never write it. \\
+L3 & Predicted support and pre-contact impulse are capped; prediction cannot add net positive work. \\
+L4 & A speculative plant carries no tangential drive; only a confirmed plant delivers authored impulse. \\
+L5 & A rejected draft never replaces a valid committed plan. \\
+L6 & Pose correction and display residual are bounded and applied before the snapshot. \\
+L7 & The same inputs produce the same state hash. \\
+L8 & Tick $N$ executes the plan committed at the end of $N-1$. \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\section{PCMF construction and validation}
+\label{sec:adaptation}
+
+\subsection{Data construction}
+
+Each primitive is a canonical cycle or a key pose with a phase interval. A clip becomes a primitive by resampling
+on the phase clock, annotating contact per limb and sole point, extracting the root and limb targets, and
+projecting the pose onto the shared basis. The phase clock comes from the contact annotation, so the phase is a
+contact clock and not a frame index. Clips that do not share the annotation are not merged into one primitive.
+
+The basis, the coefficients, and the control anchors are shared across characters. A character supplies a
+retarget map and a skeleton scale; the field itself does not carry per-character pose data.
+
+\subsection{Contract and capacity}
+
+The field is a fixed binary asset with a magic tag, a header, the basis and coefficients, the control anchors, the
+metric and temperature, the discrete contact patterns, coverage metadata, the topology and retarget map, the skeleton
+id, the contact-frame definitions, and a checksum. Malformed or truncated assets are rejected rather than partially
+loaded. Capacities are fixed: eight limbs, four sole points per limb, 32 contact frames, eight support planes, 64 plan
+ticks of horizon, and four foothold candidates per limb.
+
+\subsection{Terrain and morphology}
+
+Support normal, step height, and the future ground path enter the field and the solve. On a slope the support plane
+tilts; on a stair the tread is the support plane and the swing arc clears the edge; on rough ground the solve
+prefers the lowest support. A moving platform is a validation class, not a separate clip set. The display root is a
+bounded residual above the canonical proxy and is applied by exactly one display stage.
+
+\subsection{Validation}
+
+The design gates are data coverage, force causality, terrain response, and determinism. Coverage asks whether the
+field can reach the states the game asks for; force causality asks whether a change in delivered impulse changes
+pose and phase and never displacement; terrain response asks whether the same technique reads on flat, slope, stair,
+and rough ground; determinism asks whether a recorded decision sequence replays. None of these is reported as a
+measured result in this paper.
+
+\subsection{Reference baseline}
+
+The reference demo uses Motion Matching, foot lock, and display grounding so that the kernel can be played and
+tested. That pipeline is a comparison baseline, not the CBL architecture, and it does not define the field, the
+query, or any performance number.
+
+\section{Implementation}
+\label{sec:implementation}
+
+\subsection{Modules}
+
+The kernel is \texttt{Cbl/}: \texttt{Core/Contacts} holds snapshots, probes, support, the budget, the solve, load
+equilibrium, and slide; \texttt{Core/Locomotion} holds authority, input merge, intent, and the drive tables;
+\texttt{Core/Physics} holds the canonical state, the working state, media, the energy budget, and the floating and
+fixed-point integrators; \texttt{Core/Time} holds the tick clock and the step schedule; \texttt{Core/Data} holds
+the profile and binding records and the profile bank; \texttt{Core/Replay} holds hashing and frames; \texttt{Math} holds quanta and fixed-point
+arithmetic; \texttt{Abi} holds the stable C surface. The coupling layer is \texttt{Cbl/Coupling}. The animation
+layer is \texttt{Cbl/Animation/Pcmf}. The kernel does not link the animation backend.
+
+\subsection{Artifacts and reproducibility}
+
+Builds are pinned by CMake presets. The fixed-point path is guarded by golden vectors; the replay bundle records
+the state hash, the input, the host probe and snapshot hashes, the plan slots, the plant counters, and the ledgers.
+A recorded bundle reproduces the same state sequence on the same build, and the fixed-point path reproduces it
+bitwise across supported platforms.
+
+\subsection{C ABI and description format}
+
+A stable C surface exports the kernel step, the contact solve, arbitration, the snapshot, and hashing, with
+fixed-size POD types, and the drive surface: profile validation, plant-set and plant-load construction, and the drive
+step. The drive-step result mirror is byte-complete: it mirrors the kernel result field for field and ends with an
+explicit reserved tail word, so the envelope relies on no implicit padding. The ABI is one fixed contract matched to the headers it was compiled against; a host built
+against a different header set is a different contract, and there is no negotiation layer. The baked profile bank
+carries the per-animation contact rows derived from the designer profile, plus the external presets, the media,
+and the contact policy, in a block identified by a fixed magic tag and a content hash. The ABI cannot express a
+target speed: there is no such field.
+
+\subsection{Kernel cost}
+
+The kernel cost is bounded per tick by the number of contacts, not by a database or a model. The measured ranges
+cover the step, the contact solve, and the slide on the reference scenes; they are not a crowd or frame-time claim,
+and the animation layer has no measured cost in this paper.
+
+\subsection{The tools and the transition-brake target}
+\label{sec:tools}
+
+The transition brake is a contract target for \texttt{Cbl/Core/Locomotion}, and the cone that serves it first is a contract target for the contact solve. The C++ kernel in this tree does not implement either: this paper specifies them and does not claim that the kernel brake or cone was changed. Updating the kernel is a pending contract target, and the tests that cover the current drive path are not evidence for it.
+
+The studio's auto-calculation derives the shape from the animation's planted sole track and balances a loop's net to zero; it does not solve the transition brake. Its CBL preview is a debug-only replay of one animation's continuous motion on flat ground with no resistance and no power clip. The preview has no stop, no reverse, and no transition brake; it is a visual debug view, not a calibrated physics acceptance.
+
+\section{Evaluation}
+\label{sec:evaluation}
+
+\subsection{Method}
+
+The kernel is evaluated by unit and acceptance tests over scenarios with known answers: level walking, a slope at the friction angle, a step, a stop from speed, a push from rest, and a six-leg static stance. The drive channel is evaluated by the conformance gates of the drive-numbers page: loop balance, the net impulse total, mass scaling, friction monotonicity, window independence, onset, release, determinism, the absence of a setpoint, and the phase rate; the transition brake adds a stop-time and stop-distance gate.
+
+\subsection{Claim to evidence}
+
+\begin{table}[htbp]
+\centering
+\caption{Claim to evidence. A claim is listed as measured only where a test or a scenario exists.}
+\label{tab:claimevidence}
+\begin{tabular}{@{}L{0.42\linewidth}L{0.48\linewidth}@{}}
+\toprule
+Claim & Evidence \\
+\midrule
+Deterministic quantized state and replay & Golden vectors, replay and rollback tests \\
+Contact-impulse displacement with a friction cone & Contact, slide, and analytic scenario tests \\
+Positive budget bounds added work and never blocks a stop & Energy budget tests \\
+Single support is always feasible; multi-contact uses the CoP problem & Load and equilibrium tests \\
+A steady loop's signed contact impulses balance to zero net & Specified; the design-side solver fits and balances the rows; conformance gates defined, not measured \\
+The transition brake stops from $v$ in $v/a_b$ and never reverses the body & Contract target; not in the kernel or the preview; no measurement \\
+Phase follows achieved speed and clamps at maximum cadence & Implemented; gate defined, not measured \\
+Animation cannot write body state & Contract tests on the null backend, review of the host path \\
+PCMF quality and performance & Not claimed; design gates in the animation review \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Mathematical properties}
+
+\begin{table}[htbp]
+\centering
+\caption{Properties and their status.}
+\label{tab:properties}
+\begin{tabular}{@{}L{0.07\linewidth}L{0.60\linewidth}L{0.23\linewidth}@{}}
+\toprule
+Id & Property & Status \\
+\midrule
+C1 & Quantized state round-trips within one half-quantum & Implemented \\
+C2 & The step is a pure function of its input snapshot & Implemented \\
+C3 & Trapezoidal position equals the analytic solution under constant acceleration & Implemented \\
+C4 & The positive budget bounds added work and leaves negative work untouched & Implemented \\
+C5 & The signed delivery over a plant equals the net impulse $G(1)J$ within one quantum & Runs in the design solver \\
+C6 & A deeper reverse lobe never raises the net impulse of a row & Runs in the design solver \\
+C7 & One cone per loaded tick on the plant resultant, transition brake first, is monotone in friction & Contract target \\
+C8 & The turn channel changes no speed & Implemented \\
+C9 & The load solution is deterministic in a fixed order & Implemented \\
+C10 & Infeasible load holds support and produces no propulsion & Implemented \\
+C11 & Phase rate equals speed over stride and clamps at the maximum cadence & Implemented \\
+C12 & The fixed-point path is bitwise across supported platforms & Implemented \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Contact scenarios and threats}
+
+The scenario matrix covers flat ground, a slope at and above the friction angle, a single step, a stop from a range of speeds, and a six-leg static stance. The threats are the ones a small model invites: the load is quasi-static, so a dynamic landing is outside the claim; the host supplies geometry and evidence, so a malformed world produces no propulsion rather than a physically consistent one; the drive conformance gates have no measured result yet, and the transition brake has no fixture, so every speed and stop claim in this paper is a property of the model and not a measurement.
+
+\section{Limitations}
+\label{sec:limitations}
+
+\begin{enumerate}
+  \item The physical claim is horizontal and contact. There is no centre of mass in the dynamics, no inertia
+        tensor, no pitch or roll, no falling or recovery, and no contact torque.
+  \item Ballistic flight, jump, fall, and landing impulse are out of scope. Without a contact the horizontal
+        momentum is carried and the vertical channel is accounted.
+  \item The signed drive model, the release rule, and the phase feedback are specified and unit-tested in the design-side solver; the kernel transition brake is a contract target, and the conformance gates are defined with no gate result reported.
+  \item The C++ kernel in this tree does not implement the transition brake, and the studio preview does not replay it. This paper specifies the target and does not claim that the kernel was changed.
+  \item The animation layer is a bounded prototype. No PCMF quality or performance result is claimed, and no
+        acceptance gate is reported as met.
+  \item The studio preview is a debug replay of one animation's continuous motion; it has no stop, no reverse, and
+        no transition brake, and it is not a calibrated physics acceptance.
+  \item The profile has no slope parameter. A steady loop must carry the slope's gravity impulse in its signed rows, so a level walk is not a descent; a row set that does not carry it accelerates down the slope, and no terminal descent speed is derived.
+  \item A drive without a target speed has no disturbance rejection: on a slope, the speed follows the signed rows and the gravity impulse, and the model cannot hold a commanded speed. This is a deliberate trade.
+  \item The load model has no moment equation, and a global velocity-level complementarity solve is not in the
+        tree. The static and kinetic cone split runs per plant and is unit-tested.
+  \item The kernel trusts the host for geometry, surface velocity, and load evidence inside a declared envelope;
+        it validates the envelope and rejects malformed evidence, and it does not reconstruct a world.
+  \item Fixed-point determinism is bitwise for the kernel; the closed loop is replay-deterministic by decision
+        record, not bitwise.
+  \item The six-leg result validates a static stance through the same budget, support, solve, and coupling path.
+        It does not validate a dynamic gait or a rendered non-humanoid character.
+  \item No learned-motion baseline is measured, and the performance claim is limited to the measured kernel cost.
+\end{enumerate}
+
+\section{Conclusion}
+
+CBL makes horizontal displacement a physical result of contact impulses that a movement designer authored, and it makes the animation follow the resulting speed instead of steering it. The designer writes, per animation, per contact part, and per contact segment, a friction minimum, an onset, the forward lobe of a signed contact impulse, and the shape that schedules it, including the reverse lobe of a support row; the kernel resolves contact, load, friction, power, and collision, serves its own one-$g$ transition brake on input loss and state change, and reports every clipped impulse. Speed is the integral of the signed contact impulse, and phase is speed over stride.
+
+The consequence is a smaller and more testable contract. There is no target speed to tune, no servo to stabilise,
+and no clip whose playback decides how fast the body moves; the animation ID selects the contact row, and the PCMF
+matrix blends rows during a transition. The model is narrow on purpose: upright, yaw-only, and
+quasi-static, with accounted height, facing, and collision. Inside that boundary the accounting closes, the
+falsification cases are cheap, and a designer can compute the feel before simulating it. Outside it, the paper says
+what it does not claim.
+
+\clearpage
+\appendix
+
+\section{Falsification cases}
+
+\begin{table}[H]
+\centering
+\caption{Design falsification cases.}
+\label{tab:falsification}
+\begin{tabular}{@{}L{0.42\linewidth}L{0.48\linewidth}@{}}
+\toprule
+Case & Expected \\
+\midrule
+2x the animation's foot speed at fixed friction and power & Body speed does not change; only anchors, slip, and phase change \\
+Split or extend a plan window & Delivered impulse within one quantum of the net impulse $G(1)J$ \\
+Shorten a stance below the onset & No drive delivery; an onset miss is reported; the kernel brake is unchanged \\
+Lower the friction coefficient & The loop speed never rises; inside the cone it does not change \\
+Release the input at high speed & The transition brake stops the body at one $g$; the power budget does not weaken it \\
+A support shape with a deep reverse lobe in a loop & The row's net shrinks; the body keeps its coasting speed and the row still carries force \\
+A state change to a diagonal & Only the retired component is braked; the speed along the new direction is untouched \\
+Inject a host surface velocity & No energy gain; dissipation accounted; no fabricated support \\
+Forced load problem infeasible & \texttt{EquilibriumInfeasible}; support held; no propulsion; replan \\
+Nonzero debt with a zero budget & No hidden work; debt clipped or carried and flagged \\
+Change the pattern & One contact-window producer; no double support from two sources \\
+Change the LOD & Applied plan and lease explicit; no stale force presented as current \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\section{Default parameters}
+
+\begin{table}[htbp]
+\centering
+\caption{Default parameters. Project-tuning values live outside the designer file.}
+\label{tab:defaults}
+\begin{tabular}{@{}L{0.36\linewidth}L{0.54\linewidth}@{}}
+\toprule
+Parameter & Default \\
+\midrule
+Physics rate & $60\,\mathrm{Hz}$ \\
+Submission rate & 60 ticks per second; 20, 60, 64, and 128 supported \\
+Maximum step height & $0.22\,\mathrm{m}$ \\
+Maximum walkable slope & $\cos45^\circ$ \\
+Contact skin & $6\,\mathrm{mm}$ \\
+Containment skin & $6\,\mathrm{mm}$ \\
+Relock period & 60 ticks \\
+Contact hysteresis & 2 frames \\
+Foot-slip band & $\pm5\%$ \\
+Anchor slip threshold & $0.08\,\mathrm{m}$ \\
+Stop speed & $0.05\,\mathrm{m/s}$ \\
+Friction minimum & per-row $\mu_{\mathrm{s,min}}$; flat, no medium, no power clip; the row's drive envelope only \\
+Shape samples & 1 to 16 values in $[-1,1]$; the last in $(0,1]$ and above every earlier one \\
+Shape normalization & the positive increments sum to one; the net is the last sample times $J$ \\
+Transition brake & $1.0\,g$ of the medium; $9.81\,\mathrm{m/s^2}$ default \\
+State-change weight & one at the default \\
+Squared radius of gyration & $0.15\,\mathrm{m}^2$ \\
+Work quantum & $1/1024\,\mathrm{J}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{thebibliography}{25}
+\raggedright
+
+\bibitem{anitescu1997}
+M.~Anitescu and F.~A. Potra.
+\newblock Formulating dynamic multi-rigid-body contact problems with friction as solvable linear complementarity problems.
+\newblock \emph{Nonlinear Dynamics}, 14(3):231--247, 1997.
+\newblock \href{https://doi.org/10.1023/A:1008292328909}{doi:10.1023/A:1008292328909}.
+
+\bibitem{baraff1994}
+D.~Baraff.
+\newblock Fast contact force computation for nonpenetrating rigid bodies.
+\newblock In \emph{Proceedings of SIGGRAPH}, pages 23--34, 1994.
+\newblock \href{https://doi.org/10.1145/192161.192168}{doi:10.1145/192161.192168}.
+
+\bibitem{bollo2018}
+D.~Bollo.
+\newblock Inertialization: high-performance animation transitions in Gears of War.
+\newblock In \emph{Proceedings of the Game Developers Conference (GDC)}, 2018.
+
+\bibitem{clavet2016}
+S.~Clavet.
+\newblock Motion Matching and the road to next-gen animation.
+\newblock In \emph{Proceedings of the Game Developers Conference (GDC)}, 2016.
+
+\bibitem{rapier}
+Dimforge.
+\newblock Rapier: 2D and 3D physics engines.
+\newblock \url{https://rapier.rs}, 2024. Accessed: November 2026.
+
+\bibitem{ueposesearch}
+Epic Games.
+\newblock Motion Matching in Unreal Engine.
+\newblock \url{https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine}, 2025. Accessed: November 2026.
+
+\bibitem{unreal}
+Epic Games.
+\newblock Unreal Engine: walkable slope and motion warping.
+\newblock \url{https://dev.epicgames.com/documentation}, 2024. Accessed: November 2026.
+
+\bibitem{ericsson2004}
+C.~Ericson.
+\newblock \emph{Real-Time Collision Detection}.
+\newblock Morgan Kaufmann, 2004.
+
+\bibitem{godot}
+Godot Engine contributors.
+\newblock AnimationTree and CharacterBody3D documentation.
+\newblock \url{https://docs.godotengine.org/en/stable/}, 2025. Accessed: November 2026.
+
+\bibitem{gtest}
+Google.
+\newblock GoogleTest.
+\newblock \url{https://github.com/google/googletest}, 2024. Accessed: November 2026.
+
+\bibitem{horizon}
+R.~Oud.
+\newblock Evolving the Horizon series: animating believable robots and characters.
+\newblock Game Developers Conference (GDC), 2022.
+\newblock \url{https://gdcvault.com/play/1027894/Evolving-the-Horizon-Series-Animating}. Accessed: November 2026.
+
+\bibitem{holdendisplacement}
+D.~Holden.
+\newblock Code vs data-driven displacement.
+\newblock \url{https://theorangeduck.com/page/code-vs-data-driven-displacement}, 2024. Accessed: November 2026.
+
+\bibitem{drecon}
+D.~Holden, T.~Komura, and J.~Saito.
+\newblock DReCon: data-driven responsive control of physics-based characters.
+\newblock \emph{ACM Transactions on Graphics}, 38(6), 2019.
+
+\bibitem{holden2020}
+D.~Holden, O.~Kanoun, M.~Perepichka, and T.~Popa.
+\newblock Learned Motion Matching.
+\newblock \emph{ACM Transactions on Graphics}, 39(4), 2020.
+\newblock \href{https://doi.org/10.1145/3386569.3392440}{doi:10.1145/3386569.3392440}.
+
+\bibitem{longhorizon}
+J.~Lee, T.~Kwon, and Y.~Lee.
+\newblock Interactive character path-following using long-horizon Motion Matching with revised future queries.
+\newblock \emph{IEEE Access}, 11:9942--9956, 2023.
+\newblock \href{https://doi.org/10.1109/ACCESS.2023.3240589}{doi:10.1109/ACCESS.2023.3240589}.
+
+\bibitem{cnl}
+J.~McFarlane.
+\newblock Compositional Numeric Library (CNL).
+\newblock \url{https://github.com/johnmcfarlane/cnl}, 2024. Accessed: November 2026.
+
+\bibitem{tlou2}
+Naughty Dog.
+\newblock Motion Matching in The Last of Us Part II.
+\newblock GDC 2021.
+\newblock \url{https://www.naughtydog.com/blog/naughty_dog_at_gdc_2021}. Accessed: November 2026.
+
+\bibitem{deepmimic}
+X.~B. Peng, P.~Abbeel, S.~Levine, and M.~van de Panne.
+\newblock DeepMimic: example-guided deep reinforcement learning of physics-based character skills.
+\newblock \emph{ACM Transactions on Graphics}, 37(4), 2018.
+
+\bibitem{ase}
+X.~B. Peng, Y.~Guo, L.~Halper, S.~Levine, and S.~Fidler.
+\newblock ASE: large-scale reusable adversarial skill embeddings for physically simulated characters.
+\newblock \emph{ACM Transactions on Graphics}, 41(4), 2022.
+
+\bibitem{envmm}
+J.~L. Ponton, S.~Andrews, C.~Andujar, and N.~Pelechano.
+\newblock Environment-aware Motion Matching.
+\newblock \emph{ACM Transactions on Graphics}, 44(6):1--18, 2025.
+\newblock \href{https://doi.org/10.1145/3763334}{doi:10.1145/3763334}.
+
+\bibitem{rdr2}
+T.~Kleanthous.
+\newblock Making the believable horses of Red Dead Redemption II.
+\newblock Game Developers Conference (GDC), 2020.
+\newblock \url{https://gdconf.com/article/hoof-it-to-gdc-and-see-how-red-dead-redemption-2-s-horses-were-brought-to-life/}. Accessed: November 2026.
+
+\bibitem{jolt}
+J.~Rundberg.
+\newblock Jolt Physics: character virtual.
+\newblock \url{https://github.com/jrouwe/JoltPhysics}, 2024. Accessed: November 2026.
+
+\bibitem{cblrepo}
+Saikel-Orado-Liu.
+\newblock Contact-Based Locomotion (CBL): reference implementation and design documents.
+\newblock \url{https://github.com/GameGeek-Saikel/contact-based-locomotion}, 2026. Accessed: November 2026.
+
+\bibitem{unity}
+Unity Technologies.
+\newblock Character Controller.
+\newblock \url{https://docs.unity3d.com}, 2024. Accessed: November 2026.
+
+\bibitem{source}
+Valve Corporation.
+\newblock Source surface properties.
+\newblock \url{https://developer.valvesoftware.com}, 2024. Accessed: November 2026.
+
+\end{thebibliography}
+
+\end{document}

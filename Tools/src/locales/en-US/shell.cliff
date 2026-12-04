@@ -1,0 +1,869 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: en-US
+title: "CBL Parameter Studio shell strings"
+
+[common]
+type: label
+
+<common-language>
+source: "Language"
+status: initial
+
+<common-select-language>
+source: "Select language"
+status: initial
+
+<common-close>
+source: "Close"
+status: initial
+
+<common-cancel>
+source: "Cancel"
+status: initial
+
+[menu]
+type: label
+
+<menu-title>
+source: "Main menu"
+status: initial
+
+<menu-file-label>
+source: "File"
+status: initial
+
+<menu-asset-label>
+source: "Asset"
+status: initial
+
+<menu-window-label>
+source: "Window"
+status: initial
+
+<menu-help-label>
+source: "Help"
+status: initial
+
+<menu-asset-file>
+source: "Choose asset files"
+status: initial
+
+<menu-associate-file>
+source: "Choose animation assets to associate"
+status: initial
+
+<menu-profile-file>
+source: "Choose a motion profile"
+status: initial
+
+<menu-session-file>
+source: "Choose a studio session"
+status: initial
+
+[menu.file]
+type: label
+
+<menu-file-new>
+source: "New"
+status: initial
+
+<menu-file-open>
+source: "Open…"
+status: initial
+
+<menu-file-save>
+source: "Save"
+status: initial
+
+<menu-file-save-as>
+source: "Save As…"
+status: initial
+
+<menu-file-profile-group>
+source: "Motion profile"
+status: initial
+
+<menu-file-import-profile>
+source: "Import Motion Profile…"
+status: initial
+
+<menu-file-export-profile>
+source: "Export Motion Profile…"
+status: initial
+
+<menu-file-copy-profile>
+source: "Copy Motion Profile"
+status: initial
+
+<menu-file-session-group>
+source: "Studio session"
+status: initial
+
+<menu-file-import-session>
+source: "Import Studio Session…"
+status: initial
+
+<menu-file-export-session>
+source: "Export Studio Session…"
+status: initial
+
+<menu-file-copy-session>
+source: "Copy Studio Session"
+status: initial
+
+<menu-file-clear-data>
+source: "Clear Local Data…"
+status: initial
+
+<menu-file-save-ok>
+source: "Archive saved."
+type: sentence
+status: initial
+
+<menu-file-save-failed>
+source: "Failed to save the archive."
+type: sentence
+status: initial
+
+<menu-file-imported-session>
+source: "Archive imported."
+type: sentence
+status: initial
+
+<menu-file-import-session-failed>
+source: "Failed to import the archive."
+type: sentence
+status: initial
+
+<menu-file-imported-profile>
+source: "Motion profile imported: {name}"
+type: sentence
+status: initial
+
+<menu-file-import-profile-failed>
+source: "Failed to import the motion profile."
+type: sentence
+status: initial
+
+<menu-file-copy-failed>
+source: "Copy failed."
+type: sentence
+status: initial
+
+<menu-file-clear-confirm>
+source: "Clear all local archives? The current in-memory parameters stay."
+type: sentence
+status: initial
+
+<menu-file-cleared>
+source: "Local data cleared. Re-import an asset to continue; the in-memory parameters are unchanged."
+type: sentence
+status: initial
+
+[menu.asset]
+type: label
+
+<menu-asset-import>
+source: "Import Asset…"
+status: initial
+
+<menu-asset-demo>
+source: "Load Demo Assets"
+status: initial
+
+<menu-asset-associate>
+source: "Associate Animation Assets…"
+status: initial
+
+<menu-asset-remove-group>
+source: "Remove Animation Assets"
+status: initial
+
+<menu-asset-none>
+source: "No animation assets"
+status: initial
+
+<menu-asset-association>
+source: "{name} ({count} clips)"
+status: initial
+
+<menu-asset-remove-all>
+source: "Remove All Animation Assets"
+status: initial
+
+<menu-asset-remove-current>
+source: "Remove Current Asset"
+status: initial
+
+<menu-asset-remove-confirm>
+source: "Remove the current asset and all its animation assets? In-memory parameters stay."
+type: sentence
+status: initial
+
+[menu.window]
+type: label
+
+<menu-window-debug-panel>
+source: "Debug and Data Panel"
+status: initial
+
+<menu-window-parameter-panel>
+source: "Locomotion Parameter Panel"
+status: initial
+
+<menu-window-timeline>
+source: "Timeline"
+status: initial
+
+<menu-window-reset-layout>
+source: "Reset Window Layout"
+status: initial
+
+[menu.help]
+type: label
+
+<menu-help-log>
+source: "Run Log…"
+status: initial
+
+<menu-help-shortcuts>
+source: "Keyboard Shortcuts…"
+status: initial
+
+<menu-help-guide>
+source: "Help Guide…"
+status: initial
+
+<menu-help-about>
+source: "About CBL Parameter Studio…"
+status: initial
+
+[start]
+type: label
+
+<start-dialog-label>
+source: "Start"
+status: initial
+
+<start-eyebrow>
+source: "CBL Locomotion Parameter Studio"
+status: initial
+
+<start-title>
+source: "Start a locomotion profile"
+status: initial
+
+<start-body-lead>
+source: "Each animation maps to one set of left and right leg parameters:"
+type: description
+status: initial
+
+<start-body-separator>
+source: ", "
+type: description
+status: initial
+
+<start-body-tail>
+source: ". Load the demo assets or import your own animation."
+type: description
+status: initial
+
+<start-file-label>
+source: "Choose animation files"
+status: initial
+
+<start-loading>
+source: "Loading…"
+status: initial
+
+<start-load-demo>
+source: "Load Demo Assets"
+status: initial
+
+<start-import>
+source: "Import Animation Files"
+status: initial
+
+<start-skip>
+source: "Skip"
+status: initial
+
+<start-hint-lead>
+source: "The demo reads UAL1, UAL2, and UAL_Expanded from "
+type: description
+status: initial
+
+<start-hint-middle>
+source: " in the repository, and uses each turn's "
+type: description
+status: initial
+
+<start-hint-tail>
+source: " root-rotation source."
+type: description
+status: initial
+
+[shell]
+type: label
+
+<shell-left-panel>
+source: "Debug and data panel"
+status: initial
+
+<shell-right-panel>
+source: "Locomotion parameter panel"
+status: initial
+
+<shell-viewport>
+source: "3D preview viewport"
+status: initial
+
+<shell-expand-debug>
+source: "Expand debug panel"
+status: initial
+
+<shell-expand-parameters>
+source: "Expand parameter panel"
+status: initial
+
+<shell-resize-left>
+source: "Resize debug panel"
+status: initial
+
+<shell-resize-right>
+source: "Resize parameter panel"
+status: initial
+
+<shell-resize-timeline>
+source: "Resize timeline"
+status: initial
+
+<shell-webgl-title>
+source: "WebGL 2 is unavailable."
+status: initial
+
+<shell-webgl-body>
+source: "The preview cannot render; parameter editing, analysis, and export still work. Update the browser or enable hardware acceleration."
+type: description
+status: initial
+
+<shell-booting>
+source: "Loading the studio…"
+type: sentence
+status: initial
+
+[status]
+type: label
+
+<status-saving>
+source: "Saving"
+status: initial
+
+<status-saved>
+source: "Saved"
+status: initial
+
+<status-ready>
+source: "Ready"
+status: initial
+
+<status-title-saving>
+source: "Parameter changes are being written to the current archive"
+status: initial
+
+<status-title-saved>
+source: "Parameters saved to the archive: {name}"
+status: initial
+
+<status-title-ready>
+source: "No parameter changes to save yet"
+status: initial
+
+<status-version-title>
+source: "Studio version"
+status: initial
+
+[archive]
+type: label
+
+<archive-save-as-failed>
+source: "Failed to save as."
+type: sentence
+status: initial
+
+<archive-open-failed>
+source: "Failed to open the archive."
+type: sentence
+status: initial
+
+<archive-renamed>
+source: "Renamed."
+type: sentence
+status: initial
+
+<archive-rename-failed>
+source: "Failed to rename."
+type: sentence
+status: initial
+
+<archive-delete-confirm>
+source: "Delete the archive “{name}”? This cannot be undone."
+type: sentence
+status: initial
+
+<archive-deleted>
+source: "Archive deleted."
+type: sentence
+status: initial
+
+<archive-delete-failed>
+source: "Failed to delete the archive."
+type: sentence
+status: initial
+
+<archive-exported>
+source: "Current archive file exported."
+type: sentence
+status: initial
+
+<archive-status-dirty>
+source: "Unsaved changes"
+status: initial
+
+<archive-status-unsaved>
+source: "Not yet written to local storage"
+status: initial
+
+<archive-status-saved>
+source: "Saved {time}"
+status: initial
+
+<archive-title>
+source: "Current archive: {name}"
+status: initial
+
+<archive-title-dirty>
+source: "Current archive: {name} (unsaved changes)"
+status: initial
+
+<archive-manager>
+source: "Archive Manager"
+status: initial
+
+<archive-eyebrow>
+source: "Archive"
+status: initial
+
+<archive-save-as-title>
+source: "Save As"
+status: initial
+
+<archive-current-label>
+source: "Current archive"
+status: initial
+
+<archive-save>
+source: "Save"
+status: initial
+
+<archive-name-label>
+source: "Name"
+status: initial
+
+<archive-new-name-aria>
+source: "New archive name"
+status: initial
+
+<archive-save-as>
+source: "Save As"
+status: initial
+
+<archive-name-hint>
+source: "The name is used only in the archive list and exported files."
+type: description
+status: initial
+
+<archive-file-aria>
+source: "Choose an archive file"
+status: initial
+
+<archive-import-file>
+source: "Import Archive File"
+status: initial
+
+<archive-export-file>
+source: "Export Archive File"
+status: initial
+
+<archive-list-aria>
+source: "Local archives"
+status: initial
+
+<archive-list-title>
+source: "Local archives"
+status: initial
+
+<archive-list-empty>
+source: "No local archives yet. Editing parameters creates one automatically, or use Save As."
+type: description
+status: initial
+
+<archive-rename-aria>
+source: "Rename archive {name}"
+status: initial
+
+<archive-confirm>
+source: "OK"
+status: initial
+
+<archive-open-aria>
+source: "Open archive {name}"
+status: initial
+
+<archive-row-meta>
+source: "{asset} · {time}"
+status: initial
+
+<archive-no-asset>
+source: "No asset"
+status: initial
+
+<archive-rename>
+source: "Rename"
+status: initial
+
+<archive-delete-aria>
+source: "Delete archive {name}"
+status: initial
+
+<archive-delete>
+source: "Delete"
+status: initial
+
+<archive-new-label>
+source: "New Archive"
+status: initial
+
+<archive-new-eyebrow>
+source: "File"
+status: initial
+
+<archive-new-title>
+source: "New Archive"
+status: initial
+
+<archive-new-prompt>
+source: "The current archive has unsaved changes. Save them before creating a new archive?"
+type: sentence
+status: initial
+
+<archive-new-discard-note>
+source: "Choosing Don't Save discards the in-memory changes; the current asset is not removed."
+type: description
+status: initial
+
+<archive-new-discard>
+source: "Don't Save"
+status: initial
+
+<archive-new-save>
+source: "Save and Create"
+status: initial
+
+[help]
+type: label
+
+<help-title>
+source: "Help"
+status: initial
+
+<help-tabs-aria>
+source: "Help topics"
+status: initial
+
+<help-tab-shortcuts>
+source: "Shortcuts"
+status: initial
+
+<help-tab-guide>
+source: "Help Guide"
+status: initial
+
+<help-tab-about>
+source: "About"
+status: initial
+
+<help-column-keys>
+source: "Keys"
+status: initial
+
+<help-column-action>
+source: "Action"
+status: initial
+
+<help-key-space>
+source: "Space"
+status: initial
+
+<help-shortcut-play>
+source: "Play / pause"
+status: initial
+
+<help-shortcut-step>
+source: "Step back / forward one frame (30 fps)"
+status: initial
+
+<help-shortcut-jump>
+source: "Jump 10 frames"
+status: initial
+
+<help-shortcut-ends>
+source: "Jump to the start / end"
+status: initial
+
+<help-shortcut-clips>
+source: "Previous / next clip"
+status: initial
+
+<help-shortcut-reset-angle>
+source: "Reset the camera angle"
+status: initial
+
+<help-shortcut-reset-distance>
+source: "Reset the camera distance"
+status: initial
+
+<help-shortcut-new>
+source: "New archive"
+status: initial
+
+<help-shortcut-open>
+source: "Open an archive"
+status: initial
+
+<help-shortcut-save>
+source: "Save the current archive"
+status: initial
+
+<help-shortcut-export>
+source: "Export the motion profile"
+status: initial
+
+<help-guide-assets-title>
+source: "1. Prepare assets"
+status: initial
+
+<help-guide-assets-body>
+source: "Import the main asset from the Asset menu, or load the three demo assets. To add animations, use Associate Animation Assets: it merges clips from the same skeleton into the current character, and each association can be removed separately."
+type: description
+status: initial
+
+<help-guide-inspect-title>
+source: "2. Inspect the animation"
+status: initial
+
+<help-guide-inspect-body>
+source: "Pick a clip on the timeline and step through it to check ground contact and motion. The Analysis tab in the left panel shows analysis results; the Settings tab holds the skeleton mapping, foot-point estimation, analysis thresholds, and project calibration. The run log is under Help > Run Log…."
+type: description
+status: initial
+
+<help-guide-preview-body>
+source: "The preview is Z-up (X forward / Y right / Z up). On the mini axis indicator in the bottom-left corner, positive directions are solid spheres and negative directions are hollow rings; click X / Y / Z to enter the front, left, and top views. Dragging in an orthographic view returns to perspective. In the free view, drag with the left button to orbit, drag with the middle or right button to pan the camera in the screen plane (which changes vertical height), and scroll to zoom. The two icon-only buttons in the top-right corner of the preview (R / F) reset the camera angle and distance. The three-line menu toggles the reference axes, model orientation, ground grid, orthographic view, flat lighting, and bones. The reference axes and ground grid do not affect the bottom-left axis indicator; model orientation shows the forward / right / up axes at the model center, and bones use Blender-style octahedra. The grid button cycles the ground grid resolution (1 / 0.5 / 0.25 / 0.1 m); the four icons show progressively finer divisions, with the default 0.5 m on the subdivided icon and the 1 m step on the single-cell icon. Major lines every 1 m are brighter and thicker. The top-left corner of the preview shows the name of the clip being played."
+type: description
+status: initial
+
+<help-guide-parameters-title>
+source: "3. Edit locomotion parameters"
+status: initial
+
+<help-guide-parameters-body>
+source: "The Parameters tab on the right edits the contact rows of the current clip. Design checks appear on the Export tab as hints only: they never disable export and are not a precondition for running CBL. Checks are written into the file header as comments only."
+type: description
+status: initial
+
+<help-guide-save-title>
+source: "4. Save and export"
+status: initial
+
+<help-guide-save-body>
+source: "The File menu handles New, Open, Save, and Save As. Motion profiles and studio sessions can each be imported, exported, or copied. Archives are saved automatically in browser local storage and do not contain asset binaries."
+type: description
+status: initial
+
+<help-about-version>
+source: "CBL Locomotion Parameter Studio {version}. Analysis results are estimates from animation kinematics, not force-plate data; force and friction readings are labeled as estimates."
+type: description
+status: initial
+
+<help-about-privacy>
+source: "The tool runs fully offline: assets are read through the File API and are never uploaded, sent over the network, or measured by telemetry. The current archive is saved in browser local storage; clearing local data deletes every archive."
+type: description
+status: initial
+
+[log]
+type: label
+
+<log-title>
+source: "Run Log"
+status: initial
+
+<log-search-placeholder>
+source: "Search the log…"
+status: initial
+
+<log-search-aria>
+source: "Search the log"
+status: initial
+
+<log-filter-aria>
+source: "Filter the log"
+status: initial
+
+<log-filter-title>
+source: "Filter the log (showing {visible} / {total})"
+status: initial
+
+<log-clear-title>
+source: "Clear all log entries"
+status: initial
+
+<log-clear>
+source: "Clear"
+status: initial
+
+<log-filter-group>
+source: "Log filters"
+status: initial
+
+<log-category-label>
+source: "Category"
+status: initial
+
+<log-level-count>
+source: "{level} ({count})"
+status: initial
+
+<log-category-aria>
+source: "Filter the log by category"
+status: initial
+
+<log-category-all>
+source: "All"
+status: initial
+
+<log-visible-count>
+source: "Showing {visible} / {total}"
+status: initial
+
+<log-column-time>
+source: "Time"
+status: initial
+
+<log-column-level>
+source: "Level"
+status: initial
+
+<log-column-message>
+source: "Message"
+status: initial
+
+<log-empty-title>
+source: "No log entries"
+status: initial
+
+<log-empty-description>
+source: "Importing assets, analysis, and export leave timestamped entries here."
+type: description
+status: initial
+
+<log-empty-filtered>
+source: "No entries match the current search and filters."
+type: description
+status: initial
+
+[notice]
+type: label
+
+<notice-dismiss>
+source: "Dismiss notification"
+status: initial
+
+[error]
+type: label
+
+<error-title>
+source: "The interface failed to render"
+status: initial
+
+<error-body>
+source: "Your parameters were not changed. Reload the page to restore the last autosaved parameters."
+type: description
+status: initial
+
+<error-reload>
+source: "Reload Page"
+status: initial
+
+[ui]
+type: label
+
+<ui-confirm-hint>
+source: "Click again to confirm, or press Esc to cancel"
+status: initial
+
+<ui-table-empty>
+source: "No rows to show."
+type: sentence
+status: initial
+
+<ui-table-collapse-detail>
+source: "Collapse details for {key}"
+status: initial
+
+<ui-table-expand-detail>
+source: "Expand details for {key}"
+status: initial
+
+<ui-number-rejected>
+source: "The value was not accepted."
+type: sentence
+status: initial
+
+<ui-number-na-aria>
+source: "{label}: no value available"
+status: initial
+
+<ui-number-slider-aria>
+source: "{label} slider"
+status: initial
+
+<ui-progress-limit-title>
+source: "Limit {value}"
+status: initial
+
+<ui-number-required>
+source: "Enter a numeric value."
+type: sentence
+status: initial
+
+<ui-number-finite>
+source: "Enter a finite number."
+type: sentence
+status: initial
+
+<ui-number-integer>
+source: "This parameter must be an integer."
+type: sentence
+status: initial
+
+<ui-number-range>
+source: "Enter a value from {min} to {max}{unit}."
+type: sentence
+status: initial
+
+<ui-field-range>
+source: "Range {min}–{max}{unit}, step {step}"
+status: initial

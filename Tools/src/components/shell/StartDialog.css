@@ -1,0 +1,67 @@
+.start-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(5, 8, 12, 0.82);
+  backdrop-filter: blur(6px);
+}
+
+.start-dialog-card {
+  width: min(620px, 100%);
+  padding: 28px 32px 24px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-3);
+  background: var(--c-surface-2);
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.7);
+}
+
+.start-dialog-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.start-dialog-eyebrow {
+  color: var(--c-accent-strong);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.start-dialog-title {
+  margin: 10px 0 8px;
+  color: var(--c-text);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.start-dialog-body {
+  margin: 0 0 20px;
+  color: var(--c-text-muted);
+  font-size: var(--fs-13);
+  line-height: 1.7;
+}
+
+.start-dialog-body code,
+.start-dialog-hint code {
+  color: var(--c-accent-strong);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.start-dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.start-dialog-hint {
+  margin: 16px 0 0;
+  color: var(--c-text-faint);
+  font-size: var(--fs-11);
+}

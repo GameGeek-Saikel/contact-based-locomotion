@@ -1,0 +1,1277 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: en-US
+title: "CBL Parameter Studio analysis strings"
+
+[analysis]
+type: label
+
+<analysis-list-separator>
+source: ", "
+status: initial
+
+<analysis-cancelled>
+source: "Analysis cancelled."
+status: initial
+
+<analysis-status-error>
+source: "Error-level warnings are present; some metrics are unavailable."
+status: initial
+
+<analysis-status-no-contact>
+source: "No stable ground contact was detected; contact and gait metrics are unavailable."
+status: initial
+
+<analysis-status-low-confidence>
+source: "Confidence is low: {reason}"
+status: initial
+
+<analysis-status-low-confidence-fallback>
+source: "see the warning list."
+status: initial
+
+<analysis-status-missing-optional>
+source: "Some optional bones are missing; related metrics use fallback estimates."
+status: initial
+
+<analysis-clip-not-found>
+source: "Animation clip not found: {name}"
+status: initial
+
+<analysis-clip-zero-duration>
+source: "The animation duration is 0, so it cannot be analyzed."
+status: initial
+
+<analysis-progress-processing>
+source: "Computing contact, gait, center of mass, and force estimates…"
+status: initial
+
+<analysis-progress-assembling>
+source: "Assembling the analysis result…"
+status: initial
+
+<analysis-progress-done>
+source: "Analysis complete"
+status: initial
+
+<analysis-foot-left>
+source: "Left foot"
+status: initial
+
+<analysis-foot-right>
+source: "Right foot"
+status: initial
+
+<analysis-note-stride-ground-unavailable>
+source: "The in-place virtual ground speed is unavailable, so the stride cannot be estimated."
+status: initial
+
+<analysis-note-stride-insufficient>
+source: "There are too few adjacent contact intervals on the same foot to measure the stride."
+status: initial
+
+<analysis-note-slip-unavailable>
+source: "In-place mode cannot reliably estimate the virtual ground speed: {reason}. Slip metrics are N/A."
+status: initial
+
+<analysis-note-slip-reason-unknown>
+source: "reason unknown"
+status: initial
+
+<analysis-note-support-unavailable>
+source: "No grounded sample can form a support polygon: fewer than 3 contact points, or no contact was detected."
+status: initial
+
+<analysis-note-jump-unavailable>
+source: "No flight meeting the conditions was detected: at least 0.12 s airborne and the COM rises at least 0.10 m."
+status: initial
+
+<analysis-note-force>
+source: "Note: estimate from COM kinematics (F = m·(a_com − g)), not measured force-plate data."
+status: initial
+
+[analysis.confidence]
+type: label
+
+<analysis-confidence-required-bones>
+source: "The required bones (root and both feet) are mapped."
+status: initial
+
+<analysis-confidence-sampling>
+source: "{count} valid samples at an effective sample rate of {rate} Hz."
+status: initial
+
+<analysis-confidence-alternation>
+source: "{count} contact events detected, {alternating} of them alternating between feet."
+status: initial
+
+<analysis-confidence-clean-motion>
+source: "No severe ground penetration or abnormal speed was found."
+status: initial
+
+<analysis-confidence-missing-bones>
+source: "Missing bone mappings: {bones}."
+status: initial
+
+<analysis-confidence-no-contacts>
+source: "No contact events were detected; contact, gait, and slip metrics are unavailable."
+status: initial
+
+<analysis-confidence-not-alternating>
+source: "Contact events do not alternate between feet; gait confidence is limited."
+status: initial
+
+<analysis-confidence-bone-offset-sole>
+source: "The sole contact point uses the bone-offset fallback (approximate)."
+status: initial
+
+<analysis-confidence-in-place-slip>
+source: "In-place mode cannot reliably separate the virtual ground speed; slip metrics are unavailable."
+status: initial
+
+<analysis-confidence-few-com-bones>
+source: "Few bones are available for the COM; COM and force estimates are less accurate."
+status: initial
+
+<analysis-confidence-warning-count>
+source: "There {count, plural, one {is # warning} other {are # warnings}}."
+status: initial
+
+<analysis-confidence-insufficient>
+source: "The data does not support a confidence explanation."
+status: initial
+
+[analysis.loop]
+type: label
+
+<analysis-loop-name-loop>
+source: "The name contains a loop word."
+status: initial
+
+<analysis-loop-name-once>
+source: "The name contains a transition or one-shot word."
+status: initial
+
+<analysis-loop-pose-heading>
+source: "The boundary local poses match, but the heading changed by {degrees}°, so this is not loop evidence."
+status: initial
+
+<analysis-loop-pose-range>
+source: "The boundary pose difference is about {percent}% of the pose amplitude."
+status: initial
+
+<analysis-loop-pose-step>
+source: "The boundary pose difference is about {frames} frames of motion."
+status: initial
+
+<analysis-loop-periodicity>
+source: "Foot-height periodicity is {correlation}, covering about {cycles} cycles."
+status: initial
+
+<analysis-loop-yaw>
+source: "The boundary heading difference is {degrees}°."
+status: initial
+
+<analysis-loop-root-speed>
+source: "The boundary root speed difference is about {percent}%."
+status: initial
+
+<analysis-loop-weak-motion>
+source: "No repeated touchdown inside the clip; the transition name decides."
+status: initial
+
+<analysis-loop-boundary-phase>
+source: "The boundary contact phases differ and the clip has no repeated touchdown sequence."
+status: initial
+
+<analysis-loop-no-evidence>
+source: "There is not enough motion evidence; only the name and defaults decide."
+status: initial
+
+<analysis-loop-mode-loop>
+source: "Loop"
+status: initial
+
+<analysis-loop-mode-once>
+source: "One-shot"
+status: initial
+
+<analysis-loop-auto-reason>
+source: "{mode}: decided from the boundary pose, root heading, speed, foot periodicity, and contact sequence."
+status: initial
+
+<analysis-loop-manual-reason>
+source: "Manually marked as {manual}; the automatic result is {auto}."
+status: initial
+
+[analysis.sampler]
+type: label
+
+<analysis-sample-sole-skinned-note>
+source: "Heel probe {heel}; toe probe {toe}. The local points rotate with the bone; the remaining sample points only feed the support polygon and slip."
+status: initial
+
+<analysis-sample-sole-fallback-no-vertices>
+source: "No skinned vertices influenced by the foot or toe bone were found; falling back to bone positions."
+status: initial
+
+<analysis-sample-sole-fallback-used>
+source: "Using the bone-position fallback."
+status: initial
+
+<analysis-sample-sole-fallback-note>
+source: "{label} sole probe: {reason} Heel {heel} / toe {toe} + vertical offset {offset} m (approximate)."
+status: initial
+
+<analysis-sample-progress-clone>
+source: "Cloning the skeleton and resolving the mapping…"
+status: initial
+
+<analysis-sample-progress-probes>
+source: "Choosing the heel and toe probes…"
+status: initial
+
+<analysis-sample-progress-sample>
+source: "Sampling frame {index}/{count}…"
+status: initial
+
+<analysis-sample-progress-done>
+source: "Sampling complete: {count} frames."
+status: initial
+
+<analysis-sample-missing-required>
+source: "Cannot analyze: the required bones are missing from the model copy ({bones}). Check the rig mapping."
+status: initial
+
+[analysis.slip]
+type: label
+
+<analysis-slip-no-samples>
+source: "No valid sample frames."
+status: initial
+
+<analysis-slip-no-support-candidates>
+source: "No usable support candidate frames."
+status: initial
+
+<analysis-slip-support-few>
+source: "Too few support candidate frames ({count} < {minimum} frames)."
+status: initial
+
+<analysis-slip-support-speed-invalid>
+source: "The support candidate frame speed is invalid."
+status: initial
+
+<analysis-slip-support-unstable>
+source: "The support foot horizontal speed is unstable (median residual {residual} m/s)."
+status: initial
+
+<analysis-slip-refine-few>
+source: "Too few contact frames ({count} < {minimum} points)."
+status: initial
+
+<analysis-slip-contact-speed-invalid>
+source: "The contact frame speed is invalid."
+status: initial
+
+<analysis-slip-contact-inconsistent>
+source: "Sole contact-point speeds disagree (median residual {residual} m/s)."
+status: initial
+
+<analysis-slip-contact-frames-short>
+source: "Too few contact frames."
+status: initial
+
+<analysis-slip-duration-short>
+source: "The contact duration is too short."
+status: initial
+
+<analysis-slip-no-horizontal-motion>
+source: "The contact point has no horizontal motion."
+status: initial
+
+<analysis-slip-pin-few-pairs>
+source: "Too few valid frame pairs."
+status: initial
+
+<analysis-slip-pin-invalid>
+source: "The contact point speed is invalid."
+status: initial
+
+<analysis-slip-pin-inconsistent>
+source: "Contact point speeds disagree (median residual {residual} m/s)."
+status: initial
+
+<analysis-slip-patch-inconsistent>
+source: "Sole centroid speeds disagree (median residual {residual} m/s)."
+status: initial
+
+[analysis.runner]
+type: label
+
+<analysis-run-missing-bones-failure>
+source: "Missing required bones: {bones}. Map them in the rig mapping and try again."
+status: initial
+
+<analysis-run-missing-bones-log>
+source: "Required bones are missing; analysis is unavailable: {bones}"
+status: initial
+
+<analysis-run-done>
+source: "Analysis complete: {clip}, {samples} samples, confidence {confidence}, {warnings}."
+status: initial
+
+<analysis-run-warning-detail>
+source: "Analysis warning [{code}]: {message} {detail}"
+status: initial
+
+<analysis-run-warning-plain>
+source: "Analysis warning [{code}]: {message}"
+status: initial
+
+<analysis-run-failed>
+source: "Analysis failed: {message}"
+status: initial
+
+<analysis-run-confidence-high>
+source: "high"
+status: initial
+
+<analysis-run-confidence-medium>
+source: "medium"
+status: initial
+
+<analysis-run-confidence-low>
+source: "low"
+status: initial
+
+<analysis-run-no-warnings>
+source: "no warnings"
+status: initial
+
+<analysis-run-warning-summary>
+source: "warnings: {total} (errors {errors}, warnings {warnings}, info {info})"
+status: initial
+
+[analysis.worker]
+type: label
+
+<analysis-worker-timeout>
+source: "The post-process worker timed out."
+status: initial
+
+<analysis-worker-failed>
+source: "The post-process worker failed."
+status: initial
+
+<analysis-worker-deserialize>
+source: "The post-process worker message could not be deserialized."
+status: initial
+
+<analysis-worker-empty-series>
+source: "The post-process worker returned an empty series."
+status: initial
+
+[warnings]
+type: label
+
+<warn-list-separator>
+source: ", "
+status: initial
+
+<warn-missing-required>
+source: "Missing required bones: {bones}. Analysis is unavailable."
+status: initial
+
+<warn-missing-optional>
+source: "Missing optional bones: {bones}. Related metrics use fallback estimates."
+status: initial
+
+<warn-missing-optional-detail>
+source: "Without the hips, the COM lacks a torso representative point; without the toes, the support polygon and sole points are sparser."
+status: initial
+
+<warn-no-stable-contact>
+source: "No stable ground contact was detected."
+status: initial
+
+<warn-no-stable-contact-detail>
+source: "Increase the contact height tolerance or check the sole sample points, then try again."
+status: initial
+
+<warn-foot-penetration>
+source: "Foot penetration: the lowest sole point is {depth} m below the ground, beyond the {limit} m penetration tolerance."
+status: initial
+
+<warn-foot-penetration-detail>
+source: "Check the ground height mode, the sole offset, or the unit scale."
+status: initial
+
+<warn-contact-slip>
+source: "Contact slip exceeds the limit: peak sole slip during contact is {slip} m, beyond the {limit} m threshold."
+status: initial
+
+<warn-contact-slip-detail-project>
+source: "This already exceeds the project slip limit of {limit} m; PCMF will release the anchor."
+status: initial
+
+<warn-contact-slip-detail-check>
+source: "Check the animation's stance design, contact height, or sole offset."
+status: initial
+
+<warn-contact-yaw>
+source: "{foot} rotates {degrees}° around the vertical axis during contact, averaging {rate} °/s."
+status: initial
+
+<warn-contact-yaw-detail>
+source: "Rotation is a pose turn, not a linear displacement; a contact impulse only compensates translation. The turn channel should carry the turn, or the animation's foot heading should be corrected."
+status: initial
+
+<warn-com-outside-support>
+source: "The center of mass stays outside the support polygon for a long time: {seconds} s during low-speed contact."
+status: initial
+
+<warn-com-outside-support-detail>
+source: "When balancing, the COM projection should stay inside the grounded support polygon."
+status: initial
+
+<warn-acceleration-spike>
+source: "Abnormal horizontal acceleration: peak root horizontal acceleration is {peak} m/s², beyond {limit} m/s² (2g)."
+status: initial
+
+<warn-acceleration-spike-detail>
+source: "This may be a sampling jump, a loop seam, or an abnormal animation curve."
+status: initial
+
+<warn-friction-high>
+source: "Friction demand is high: estimated peak required friction coefficient is {friction}, beyond the project static friction coefficient {limit}."
+status: initial
+
+<warn-friction-high-detail>
+source: "The horizontal force comes from COM kinematics; the normal load uses the CBL plant load share. Lowering acceleration or turn rate reduces the demand."
+status: initial
+
+<warn-clip-too-short>
+source: "Clip is short: {duration} s with only {count} samples, so statistics are unstable."
+status: initial
+
+<warn-in-place-loop>
+source: "The clip may be an in-place loop: root horizontal displacement is below 0.05 m."
+status: initial
+
+<warn-in-place-transition>
+source: "In-place transition clip: root horizontal displacement is below 0.05 m."
+status: initial
+
+<warn-in-place-detail>
+source: "Stride and slip compensate relative to the estimated virtual ground speed; force Root Motion mode in the auxiliary physics settings if needed."
+status: initial
+
+<warn-root-motion-mismatch>
+source: "Root motion disagrees with foot motion: mean root speed is {root} m/s, while stride × cycle frequency implies {implied} m/s."
+status: initial
+
+<warn-root-motion-mismatch-detail>
+source: "Check the root displacement curve, foot contact detection, or the stride definition."
+status: initial
+
+<warn-sample-spike-invalid>
+source: "Sampled data contains non-finite values, so some metrics cannot be computed."
+status: initial
+
+<warn-sample-spike-jump>
+source: "The trajectory has an abnormal jump: peak single-frame root horizontal speed is {speed} m/s."
+status: initial
+
+<warn-sample-spike-detail>
+source: "This may be a loop seam in the clip or a root bone keyframe jump."
+status: initial
+
+<warn-unit-scale>
+source: "Mean COM height {height} m is outside the plausible human range; the unit or scale is likely wrong."
+status: initial
+
+<warn-unit-scale-detail>
+source: "Check the unit scale and up-axis settings, and whether the asset is normalized to meters."
+status: initial
+
+<warn-degenerate-skeleton>
+source: "Too few skeleton bones are usable for the COM estimate; the COM falls back to a single-point approximation."
+status: initial
+
+<warn-degenerate-skeleton-detail>
+source: "Check the bone mapping, especially the hips and spine bones."
+status: initial
+
+[readouts]
+type: label
+
+<readout-group-root>
+source: "Root motion"
+status: initial
+
+<readout-group-contact>
+source: "Contact"
+status: initial
+
+<readout-group-gait>
+source: "Gait"
+status: initial
+
+<readout-group-foot>
+source: "Foot"
+status: initial
+
+<readout-group-com>
+source: "Center of mass"
+status: initial
+
+<readout-group-force>
+source: "Force estimate"
+status: initial
+
+<readout-group-jump>
+source: "Jump"
+status: initial
+
+<readout-unit-contacts>
+source: "contacts"
+status: initial
+
+<readout-unit-frames>
+source: "frames"
+status: initial
+
+<readout-unit-steps-per-minute>
+source: "steps/min"
+status: initial
+
+<readout-unit-cycles-per-minute>
+source: "cycles/min"
+status: initial
+
+<readout-root-duration-label>
+source: "Clip duration"
+status: initial
+
+<readout-root-duration-def>
+source: "Duration of the current animation clip; the analysis samples it uniformly over [0, duration]."
+status: initial
+
+<readout-root-sample-count-label>
+source: "Sample count"
+status: initial
+
+<readout-root-sample-count-def>
+source: "Analysis sample count = round(duration × configured sample rate) + 1."
+status: initial
+
+<readout-root-effective-sample-rate-label>
+source: "Effective sample rate"
+status: initial
+
+<readout-root-effective-sample-rate-def>
+source: "Effective sample rate = (sample count − 1) / duration; it differs from the configured rate by at most half a sample interval."
+status: initial
+
+<readout-root-horizontal-displacement-label>
+source: "Root horizontal displacement"
+status: initial
+
+<readout-root-horizontal-displacement-def>
+source: "Horizontal (XY) distance between the first and last root samples, used to tell root motion from in-place clips."
+status: initial
+
+<readout-root-forward-displacement-label>
+source: "Displacement along travel"
+status: initial
+
+<readout-root-forward-displacement-def>
+source: "Projection of the root horizontal displacement onto the travel direction; N/A without a clear travel direction."
+status: initial
+
+<readout-root-forward-displacement-note>
+source: "Root displacement is too small to determine the travel direction."
+status: initial
+
+<readout-root-mean-speed-label>
+source: "Mean speed"
+status: initial
+
+<readout-root-mean-speed-def>
+source: "Mean root horizontal speed; speed comes from central differences and a moving average inside the smoothing window."
+status: initial
+
+<readout-root-median-speed-label>
+source: "Median speed"
+status: initial
+
+<readout-root-median-speed-def>
+source: "Median root horizontal speed, suitable as a steady-state speed suggestion."
+status: initial
+
+<readout-root-p95-speed-label>
+source: "P95 speed"
+status: initial
+
+<readout-root-p95-speed-def>
+source: "95th percentile of the root horizontal speed, suitable as a sprint speed suggestion."
+status: initial
+
+<readout-root-max-speed-label>
+source: "Max speed"
+status: initial
+
+<readout-root-max-speed-def>
+source: "Largest root horizontal speed."
+status: initial
+
+<readout-root-max-acceleration-label>
+source: "Max acceleration"
+status: initial
+
+<readout-root-max-acceleration-def>
+source: "Largest positive root horizontal acceleration along the travel direction; without a travel direction, the horizontal acceleration magnitude."
+status: initial
+
+<readout-root-max-deceleration-label>
+source: "Max deceleration"
+status: initial
+
+<readout-root-max-deceleration-def>
+source: "Largest negative root horizontal acceleration magnitude along the travel direction; N/A without a travel direction."
+status: initial
+
+<readout-root-max-deceleration-note>
+source: "There is no clear travel direction, so acceleration and deceleration cannot be told apart."
+status: initial
+
+<readout-root-mean-acceleration-label>
+source: "Mean acceleration"
+status: initial
+
+<readout-root-mean-acceleration-def>
+source: "Mean root horizontal acceleration magnitude, reflecting the overall motion intensity."
+status: initial
+
+<readout-root-max-yaw-rate-label>
+source: "Max turn rate"
+status: initial
+
+<readout-root-max-yaw-rate-def>
+source: "Largest absolute root bone yaw rate; solved from the world heading, then central-differenced and smoothed."
+status: initial
+
+<readout-root-mean-yaw-rate-label>
+source: "Mean turn rate"
+status: initial
+
+<readout-root-mean-yaw-rate-def>
+source: "Mean absolute root bone yaw rate."
+status: initial
+
+<readout-contact-left-count-label>
+source: "Left foot contact count"
+status: initial
+
+<readout-contact-left-count-def>
+source: "Number of detected left-foot contact intervals; both entry and exit need consecutive frames. In a loop, one stance joined across the seam counts once."
+status: initial
+
+<readout-contact-right-count-label>
+source: "Right foot contact count"
+status: initial
+
+<readout-contact-right-count-def>
+source: "Number of detected right-foot contact intervals; both entry and exit need consecutive frames. In a loop, one stance joined across the seam counts once."
+status: initial
+
+<readout-contact-left-contact-time-label>
+source: "Left foot contact time"
+status: initial
+
+<readout-contact-left-contact-time-def>
+source: "Sum of all left-foot contact interval durations."
+status: initial
+
+<readout-contact-right-contact-time-label>
+source: "Right foot contact time"
+status: initial
+
+<readout-contact-right-contact-time-def>
+source: "Sum of all right-foot contact interval durations."
+status: initial
+
+<readout-contact-left-stance-ratio-label>
+source: "Left stance ratio"
+status: initial
+
+<readout-contact-left-stance-ratio-def>
+source: "Left contact time / clip duration; summed interval endpoints may overlap slightly."
+status: initial
+
+<readout-contact-right-stance-ratio-label>
+source: "Right stance ratio"
+status: initial
+
+<readout-contact-right-stance-ratio-def>
+source: "Right contact time / clip duration; summed interval endpoints may overlap slightly."
+status: initial
+
+<readout-contact-left-swing-ratio-label>
+source: "Left swing ratio"
+status: initial
+
+<readout-contact-left-swing-ratio-def>
+source: "Swing ratio = 1 − left stance ratio; derived directly from contact detection."
+status: initial
+
+<readout-contact-right-swing-ratio-label>
+source: "Right swing ratio"
+status: initial
+
+<readout-contact-right-swing-ratio-def>
+source: "Swing ratio = 1 − right stance ratio; derived directly from contact detection."
+status: initial
+
+<readout-contact-double-support-label>
+source: "Double support time"
+status: initial
+
+<readout-contact-double-support-def>
+source: "Sampled time with both feet in contact, accumulated at the sample interval."
+status: initial
+
+<readout-contact-flight-label>
+source: "Flight time"
+status: initial
+
+<readout-contact-flight-def>
+source: "Sampled time with neither foot in contact; jump flight also counts."
+status: initial
+
+<readout-contact-grounded-ratio-label>
+source: "Grounded sample ratio"
+status: initial
+
+<readout-contact-grounded-ratio-def>
+source: "Samples with at least one foot in contact / total samples."
+status: initial
+
+<readout-gait-step-frequency-label>
+source: "Step frequency"
+status: initial
+
+<readout-gait-step-frequency-def>
+source: "Converted from the mean interval between adjacent contact events (both feet): 60 / mean interval. In-place mode counts cyclic contact phases; support phases split by noise are merged first, and contacts that are too short do not count as gait events."
+status: initial
+
+<readout-gait-cycle-frequency-label>
+source: "Cycle frequency"
+status: initial
+
+<readout-gait-cycle-frequency-def>
+source: "Full-cycle frequency between adjacent contacts of the same foot: 60 / mean cycle duration."
+status: initial
+
+<readout-gait-stride-length-label>
+source: "Stride length"
+status: initial
+
+<readout-gait-stride-length-def>
+source: "Displacement between adjacent contacts of the same foot: root motion uses the root horizontal displacement; in-place mode projects the landing onto the ground at the estimated virtual ground speed (estimate)."
+status: initial
+
+<readout-gait-stride-length-note>
+source: "In-place estimate: the virtual ground is assumed to move at the mean speed over the contact."
+status: initial
+
+<readout-gait-step-length-label>
+source: "Step length"
+status: initial
+
+<readout-gait-step-length-def>
+source: "Half the stride, the distance between consecutive landings; in-place mode is also an estimate."
+status: initial
+
+<readout-gait-step-length-note>
+source: "In-place estimate: stride / 2."
+status: initial
+
+<readout-gait-step-length-definition-note>
+source: "Definition: stride / 2."
+status: initial
+
+<readout-gait-stance-ratio-label>
+source: "Stance ratio"
+status: initial
+
+<readout-gait-stance-ratio-def>
+source: "Mean of the left and right stance ratios; when one foot lacks data, the available foot decides."
+status: initial
+
+<readout-gait-stance-duration-delta-label>
+source: "Stance duration difference"
+status: initial
+
+<readout-gait-stance-duration-delta-def>
+source: "Absolute difference between the mean single-contact durations of the two feet, used to check symmetry."
+status: initial
+
+<readout-gait-step-length-delta-label>
+source: "Step length difference"
+status: initial
+
+<readout-gait-step-length-delta-def>
+source: "Absolute difference between the single-step lengths of the two feet, used to check symmetry."
+status: initial
+
+<readout-gait-step-length-delta-note>
+source: "At least one foot has fewer than two contact intervals, so step lengths cannot be compared."
+status: initial
+
+<readout-gait-phase-offset-label>
+source: "Phase offset"
+status: initial
+
+<readout-gait-phase-offset-def>
+source: "Phase difference between the two feet at contact start as a share of the full cycle; an ideal left-right alternation is 50%."
+status: initial
+
+<readout-foot-max-lift-label>
+source: "Max foot lift"
+status: initial
+
+<readout-foot-max-lift-def>
+source: "Largest height of the sole contact point above the analysis ground during swing."
+status: initial
+
+<readout-foot-contact-height-mean-label>
+source: "Mean contact height"
+status: initial
+
+<readout-foot-contact-height-mean-def>
+source: "Mean height of the sole contact point above the analysis ground during contact, reflecting how well the foot hugs the floor."
+status: initial
+
+<readout-foot-contact-height-p95-label>
+source: "Contact height P95"
+status: initial
+
+<readout-foot-contact-height-p95-def>
+source: "95th percentile of the sole contact point height during contact."
+status: initial
+
+<readout-foot-max-slip-label>
+source: "Max slip distance"
+status: initial
+
+<readout-foot-max-slip-def>
+source: "Largest horizontal slip distance of the sole relative to the ground over all contact intervals; root motion measures it directly, and in-place mode compensates relative to the estimated virtual ground speed (estimate)."
+status: initial
+
+<readout-foot-total-slip-label>
+source: "Total slip distance"
+status: initial
+
+<readout-foot-total-slip-def>
+source: "Sum of the sole horizontal slip distances over all contact intervals."
+status: initial
+
+<readout-foot-slip-ratio-label>
+source: "Slip ratio"
+status: initial
+
+<readout-foot-slip-ratio-def>
+source: "Total slip distance / stride length; N/A when the stride is unavailable."
+status: initial
+
+<readout-foot-max-slip-speed-label>
+source: "Max slip speed"
+status: initial
+
+<readout-foot-max-slip-speed-def>
+source: "Largest sole horizontal slip speed during contact."
+status: initial
+
+<readout-foot-min-clearance-label>
+source: "Swing clearance"
+status: initial
+
+<readout-foot-min-clearance-def>
+source: "Minimum height above the contact tolerance (that foot's tolerance + contact offset) during swing; 0 means the foot never left the tolerance in the whole swing (dragging), and N/A means there were no swing samples."
+status: initial
+
+<readout-foot-min-clearance-note>
+source: "There are no non-contact samples."
+status: initial
+
+<readout-foot-max-contact-yaw-label>
+source: "Max contact yaw"
+status: initial
+
+<readout-foot-max-contact-yaw-def>
+source: "Net rotation of the foot around the world vertical axis inside one contact interval, from a rigid-motion fit of the sole points (or the heel and toe probes when no sole point exists). Rotation is a pose turn, not a linear displacement; a contact impulse cannot compensate it."
+status: initial
+
+<readout-foot-max-contact-yaw-note>
+source: "No sole or probe stiffness data is available."
+status: initial
+
+<readout-foot-max-contact-yaw-rate-label>
+source: "Max contact yaw rate"
+status: initial
+
+<readout-foot-max-contact-yaw-rate-def>
+source: "Largest median yaw rate of the foot around the world vertical axis inside one contact interval; used to decide whether the stance needs the turn channel."
+status: initial
+
+<readout-foot-max-contact-yaw-rate-note>
+source: "No sole or probe stiffness data is available."
+status: initial
+
+<readout-com-height-min-label>
+source: "Lowest COM height"
+status: initial
+
+<readout-com-height-min-def>
+source: "Minimum height of the COM trajectory; the COM is a fixed weighted average of bone positions (approximate)."
+status: initial
+
+<readout-com-height-max-label>
+source: "Highest COM height"
+status: initial
+
+<readout-com-height-max-def>
+source: "Maximum height of the COM trajectory; the COM is approximate."
+status: initial
+
+<readout-com-height-mean-label>
+source: "Mean COM height"
+status: initial
+
+<readout-com-height-mean-def>
+source: "Mean height of the COM trajectory; the COM is approximate."
+status: initial
+
+<readout-com-max-acceleration-label>
+source: "Max COM acceleration"
+status: initial
+
+<readout-com-max-acceleration-def>
+source: "Largest COM acceleration magnitude, from central differences and low-pass smoothing, excluding gravity."
+status: initial
+
+<readout-com-outside-support-label>
+source: "COM outside support"
+status: initial
+
+<readout-com-outside-support-def>
+source: "Share of grounded samples with a constructible support polygon whose COM horizontal projection lies outside it; the polygon is built from every sole sample point of the grounded feet plus near-ground points within the adhesion distance; flight and degenerate supports do not count."
+status: initial
+
+<readout-force-max-vertical-grf-label>
+source: "Max estimated vertical GRF"
+status: initial
+
+<readout-force-max-vertical-grf-def>
+source: "Largest estimated vertical ground reaction force during contact; flight does not count. {note}"
+status: initial
+
+<readout-force-mean-vertical-grf-label>
+source: "Mean estimated vertical GRF"
+status: initial
+
+<readout-force-mean-vertical-grf-def>
+source: "Mean estimated vertical GRF over grounded samples. {note}"
+status: initial
+
+<readout-force-max-resultant-grf-label>
+source: "Max estimated resultant GRF"
+status: initial
+
+<readout-force-max-resultant-grf-def>
+source: "Largest estimated resultant GRF (including the horizontal component) during contact. {note}"
+status: initial
+
+<readout-force-max-friction-required-label>
+source: "Max required friction coefficient"
+status: initial
+
+<readout-force-max-friction-required-def>
+source: "Whole-clip maximum of the friction demand μ = |F_horizontal| / N_plant, where N_plant = m·g / grounded foot count; flight samples are 0. {note}"
+status: initial
+
+<readout-force-mean-friction-required-label>
+source: "Mean required friction coefficient"
+status: initial
+
+<readout-force-mean-friction-required-def>
+source: "Mean friction demand over all samples, including the 0 values in flight. {note}"
+status: initial
+
+<readout-force-max-friction-required-grounded-label>
+source: "Max grounded friction coefficient"
+status: initial
+
+<readout-force-max-friction-required-grounded-def>
+source: "Largest friction demand over grounded samples only, with the normal load on the CBL plant share; compare it with the project static friction coefficient. {note}"
+status: initial
+
+<readout-jump-detected-label>
+source: "Jump detection"
+status: initial
+
+<readout-jump-detected-def>
+source: "A jump is identified when the feet stay off the ground for at least 0.12 s, the COM rises at least 0.10 m, and a landing is visible inside the clip."
+status: initial
+
+<readout-jump-detected-yes>
+source: "Detected"
+status: initial
+
+<readout-jump-detected-no>
+source: "Not detected"
+status: initial
+
+<readout-jump-detected-note>
+source: "The jump detection conditions are not met."
+status: initial
+
+<readout-jump-takeoff-time-label>
+source: "Takeoff time"
+status: initial
+
+<readout-jump-takeoff-time-def>
+source: "Detected jump takeoff time (time of the first airborne sample)."
+status: initial
+
+<readout-jump-land-time-label>
+source: "Landing time"
+status: initial
+
+<readout-jump-land-time-def>
+source: "Detected jump landing time (time of the last airborne sample)."
+status: initial
+
+<readout-jump-flight-time-label>
+source: "Flight time"
+status: initial
+
+<readout-jump-flight-time-def>
+source: "Jump flight time = landing time − takeoff time."
+status: initial
+
+<readout-jump-peak-com-height-label>
+source: "Peak COM height"
+status: initial
+
+<readout-jump-peak-com-height-def>
+source: "World height of the highest COM point during flight (Z-up, meters)."
+status: initial
+
+<readout-jump-height-label>
+source: "Estimated jump height"
+status: initial
+
+<readout-jump-height-def>
+source: "Maximum rise of the COM above its takeoff height during flight (estimate)."
+status: initial
+
+<readout-jump-height-note>
+source: "Estimate: peak COM height − takeoff COM height."
+status: initial
+
+<readout-jump-takeoff-speed-label>
+source: "Estimated takeoff speed"
+status: initial
+
+<readout-jump-takeoff-speed-def>
+source: "Estimated takeoff vertical speed g·T/2, where T is the flight time."
+status: initial
+
+<readout-jump-takeoff-speed-note>
+source: "Estimate: gravity × flight time / 2."
+status: initial
+
+[bones]
+type: label
+
+<bone-root>
+source: "Root bone"
+status: initial
+
+<bone-hips>
+source: "Hips"
+status: initial
+
+<bone-left-foot>
+source: "Left foot"
+status: initial
+
+<bone-right-foot>
+source: "Right foot"
+status: initial
+
+<bone-left-toe>
+source: "Left toe"
+status: initial
+
+<bone-right-toe>
+source: "Right toe"
+status: initial
+
+[rig]
+type: label
+
+<rig-sole-missing-bone>
+source: "{foot} bone mapping is missing, so the sole point is unavailable; map the foot bone first."
+status: initial
+
+<rig-sole-skinned-note>
+source: "Sole sample points: the lowest {count} skinned vertices influenced by {bones} (lowest bind height {height} m). The analysis splits them into heel and toe probes along the foot forward axis. The fallback offset {offset} m is used only when the bone fallback applies."
+status: initial
+
+<rig-sole-fallback-no-vertices>
+source: "No skinned vertices influenced by {bones} were found"
+status: initial
+
+<rig-sole-fallback-invalid-scale>
+source: "Invalid unit scale"
+status: initial
+
+<rig-sole-fallback-note>
+source: "{reason}; falling back to heel and toe probes at the foot/toe bone position plus a {offset} m vertical offset (approximate result)."
+status: initial
+
+<rig-automap-no-match>
+source: "No bone with a matching name was found."
+status: initial
+
+<rig-automap-exact-match>
+source: "The name exactly matches a common alias."
+status: initial
+
+<rig-automap-fragment-match>
+source: "The name contains a common alias fragment."
+status: initial
+
+<rig-automap-weak-match>
+source: "The name only weakly matches a fragment; confirm it manually."
+status: initial
+
+<rig-automap-duplicate>
+source: "Candidate bone {bone} is already assigned to {owner}; choose one manually."
+status: initial
+
+<rig-automap-root-fallback>
+source: "No root bone matched by name; using the topmost bone of the skeleton instead. Confirm it manually."
+status: initial
+
+<rig-automap-hips-fallback>
+source: "There is no dedicated hips bone; using the root bone for now."
+status: initial
+
+<rig-sole-list-and>
+source: " and "
+status: initial
+
+<rig-sole-list-or>
+source: " or "
+status: initial
+
+[gait]
+type: label
+
+<gait-event-contact-start>
+source: "{foot} touchdown"
+status: initial
+
+<gait-event-contact-end>
+source: "{foot} lift-off"
+status: initial
+
+<gait-event-double-support>
+source: "Double support"
+status: initial
+
+<gait-event-flight>
+source: "Flight"
+status: initial
+
+<gait-event-cycle>
+source: "Gait cycle"
+status: initial
+
+<gait-event-turn>
+source: "Turn"
+status: initial
+
+<gait-event-jump-takeoff>
+source: "Takeoff"
+status: initial
+
+<gait-event-jump-land>
+source: "Landing"
+status: initial
+
+[debug]
+type: label
+
+<rig-debug-initial-contact-decal-label>
+source: "Contact projection decal"
+status: initial
+
+<rig-debug-initial-contact-decal-hint>
+source: "At every touchdown, projects the whole foot model downward into a ground decal; the decal scrolls with the ground and is re-stamped each step."
+status: initial
+
+<rig-debug-foot-trajectory-label>
+source: "Foot trajectory"
+status: initial
+
+<rig-debug-foot-trajectory-hint>
+source: "The spatial arc the sole traces over the whole animation; reads the toe bone attachment point, with colors distinguishing left and right."
+status: initial
+
+<rig-debug-slip-trajectory-label>
+source: "Sole slip"
+status: initial
+
+<rig-debug-slip-trajectory-hint>
+source: "Slip trajectory of the currently grounded sole relative to the fixed ground, drawn in red; the accumulated slip for this stance appears next to the foot."
+status: initial
+
+<rig-debug-floor-penetration-label>
+source: "Floor penetration"
+status: initial
+
+<rig-debug-floor-penetration-hint>
+source: "Body parts below the ground are overlaid in red and always drawn on top."
+status: initial
+
+<rig-debug-drive-impulse-label>
+source: "Drive impulse"
+status: initial
+
+<rig-debug-drive-impulse-hint>
+source: "Drive vector for the current stance; the arrow is anchored at the model center, its length scales at 1 N·s = 0.005 m, the head size is fixed, the impulse magnitude is labeled next to the arrow, and the left foot is cyan while the right foot is orange."
+status: initial
+
+<rig-debug-body-velocity-label>
+source: "Body velocity"
+status: initial
+
+<rig-debug-body-velocity-hint>
+source: "Shows the live body velocity solved by the CBL replay at the model center; the arrow points in the world direction and its length scales at 0.16 m/(m/s)."
+status: initial
+
+<rig-debug-original-animation-label>
+source: "Original animation ghost"
+status: initial
+
+<rig-debug-original-animation-hint>
+source: "Overlays the original animation as a translucent ghost on the CBL replay character; it shows the pose the authored clip holds at the same time and is independent of CBL parameters."
+status: initial

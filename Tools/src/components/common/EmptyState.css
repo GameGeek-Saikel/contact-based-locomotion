@@ -1,0 +1,30 @@
+/* Empty, loading, and failure placeholders. */
+.ctl-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-5) var(--sp-3);
+  text-align: center;
+  color: var(--c-text-muted);
+}
+
+.ctl-empty--compact { padding: var(--sp-3) var(--sp-2); }
+
+.ctl-empty-icon { color: var(--c-line-strong); }
+
+.ctl-empty-title {
+  color: var(--c-text);
+  font-size: var(--fs-12);
+  font-weight: 600;
+}
+
+.ctl-empty-desc { font-size: var(--fs-11); line-height: 1.55; }
+.ctl-empty-hint { font-size: var(--fs-11); color: var(--c-text-faint); line-height: 1.5; }
+
+.ctl-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-1);
+}

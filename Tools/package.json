@@ -1,0 +1,48 @@
+{
+  "name": "cbl-parameter-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "CBL Parameter Studio: analyze locomotion animation and author CBL locomotion profiles.",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "npm run typecheck && vite build",
+    "build:standalone": "npm run typecheck && vite build --mode standalone && node scripts/build-standalone.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "e2e": "playwright test",
+    "check:isolation": "node scripts/check-isolation.mjs",
+    "verify": "npm run typecheck && npm run test && npm run build && npm run check:isolation",
+    "release": "node scripts/make-release.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@cliff-format/core": "^0.2.0",
+    "@cliff-format/i18n": "^0.2.0",
+    "immer": "^11.2.10",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0",
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "@cliff-format/vite": "^0.2.0",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "jsdom": "^27.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.8",
+    "vite-plugin-singlefile": "^2.3.0",
+    "vitest": "^5.1.1"
+  }
+}

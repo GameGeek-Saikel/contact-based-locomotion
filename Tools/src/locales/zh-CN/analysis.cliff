@@ -1,0 +1,1585 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: zh-CN
+title: "CBL Parameter Studio 分析文案"
+
+[analysis]
+type: label
+
+<analysis-list-separator>
+source: ", "
+target: "、"
+status: final
+
+<analysis-cancelled>
+source: "Analysis cancelled."
+target: "分析已取消。"
+status: final
+
+<analysis-status-error>
+source: "Error-level warnings are present; some metrics are unavailable."
+target: "存在错误级警告，部分指标不可用。"
+status: final
+
+<analysis-status-no-contact>
+source: "No stable ground contact was detected; contact and gait metrics are unavailable."
+target: "未检测到稳定接地，接地与步态指标不可用。"
+status: final
+
+<analysis-status-low-confidence>
+source: "Confidence is low: {reason}"
+target: "数据置信度低：{reason}"
+status: final
+
+<analysis-status-low-confidence-fallback>
+source: "see the warning list."
+target: "原因见警告列表。"
+status: final
+
+<analysis-status-missing-optional>
+source: "Some optional bones are missing; related metrics use fallback estimates."
+target: "部分可选骨骼缺失，相关指标使用回退估算。"
+status: final
+
+<analysis-clip-not-found>
+source: "Animation clip not found: {name}"
+target: "找不到动画片段：{name}"
+status: final
+
+<analysis-clip-zero-duration>
+source: "The animation duration is 0, so it cannot be analyzed."
+target: "动画时长为 0，无法分析。"
+status: final
+
+<analysis-progress-processing>
+source: "Computing contact, gait, center of mass, and force estimates…"
+target: "计算接触、步态、质心与力估算…"
+status: final
+
+<analysis-progress-assembling>
+source: "Assembling the analysis result…"
+target: "组装分析结果…"
+status: final
+
+<analysis-progress-done>
+source: "Analysis complete"
+target: "分析完成"
+status: final
+
+<analysis-foot-left>
+source: "Left foot"
+target: "左脚"
+status: final
+
+<analysis-foot-right>
+source: "Right foot"
+target: "右脚"
+status: final
+
+<analysis-note-stride-ground-unavailable>
+source: "The in-place virtual ground speed is unavailable, so the stride cannot be estimated."
+target: "原地模式虚拟地面速度不可用，步幅无法估算。"
+status: final
+
+<analysis-note-stride-insufficient>
+source: "There are too few adjacent contact intervals on the same foot to measure the stride."
+target: "同一只脚的相邻接地区间不足，无法测量步幅。"
+status: final
+
+<analysis-note-slip-unavailable>
+source: "In-place mode cannot reliably estimate the virtual ground speed: {reason}. Slip metrics are N/A."
+target: "原地模式无法可靠估计虚拟地面速度：{reason}。打滑指标为 N/A。"
+status: final
+
+<analysis-note-slip-reason-unknown>
+source: "reason unknown"
+target: "原因未知"
+status: final
+
+<analysis-note-support-unavailable>
+source: "No grounded sample can form a support polygon: fewer than 3 contact points, or no contact was detected."
+target: "没有可构造支撑多边形的接地采样：接触点少于 3 个或未检测到接地。"
+status: final
+
+<analysis-note-jump-unavailable>
+source: "No flight meeting the conditions was detected: at least 0.12 s airborne and the COM rises at least 0.10 m."
+target: "未检测到满足条件的腾空：连续离地 ≥ 0.12 s 且质心上升 ≥ 0.10 m。"
+status: final
+
+<analysis-note-force>
+source: "Note: estimate from COM kinematics (F = m·(a_com − g)), not measured force-plate data."
+target: "标注：基于质心运动学（F = m·(a_com − g)）的估算值，不是测力台实测数据。"
+status: final
+
+[analysis.confidence]
+type: label
+
+<analysis-confidence-required-bones>
+source: "The required bones (root and both feet) are mapped."
+target: "必要骨骼（根骨骼与左右脚）齐全。"
+status: final
+
+<analysis-confidence-sampling>
+source: "{count} valid samples at an effective sample rate of {rate} Hz."
+target: "有效采样 {count} 帧，「有效采样率」{rate} Hz。"
+status: final
+
+<analysis-confidence-alternation>
+source: "{count} contact events detected, {alternating} of them alternating between feet."
+target: "检测到 {count} 次接地事件，其中 {alternating} 次左右交替。"
+status: final
+
+<analysis-confidence-clean-motion>
+source: "No severe ground penetration or abnormal speed was found."
+target: "未发现严重穿地或异常速度。"
+status: final
+
+<analysis-confidence-missing-bones>
+source: "Missing bone mappings: {bones}."
+target: "缺少骨骼映射：{bones}。"
+status: final
+
+<analysis-confidence-no-contacts>
+source: "No contact events were detected; contact, gait, and slip metrics are unavailable."
+target: "没有检测到接地事件，接地、步态与打滑指标不可用。"
+status: final
+
+<analysis-confidence-not-alternating>
+source: "Contact events do not alternate between feet; gait confidence is limited."
+target: "接地事件未形成左右交替，步态指标置信度有限。"
+status: final
+
+<analysis-confidence-bone-offset-sole>
+source: "The sole contact point uses the bone-offset fallback (approximate)."
+target: "脚底接触点使用了骨骼偏移回退方案（近似值）。"
+status: final
+
+<analysis-confidence-in-place-slip>
+source: "In-place mode cannot reliably separate the virtual ground speed; slip metrics are unavailable."
+target: "原地模式无法可靠分离虚拟地面速度，打滑指标不可用。"
+status: final
+
+<analysis-confidence-few-com-bones>
+source: "Few bones are available for the COM; COM and force estimates are less accurate."
+target: "质心可用骨骼较少，质心与力估算精度有限。"
+status: final
+
+<analysis-confidence-warning-count>
+source: "There {count, plural, one {is # warning} other {are # warnings}}."
+target: "存在 {count} 条警告。"
+status: final
+
+<analysis-confidence-insufficient>
+source: "The data does not support a confidence explanation."
+target: "数据不足以给出置信度说明。"
+status: final
+
+[analysis.loop]
+type: label
+
+<analysis-loop-name-loop>
+source: "The name contains a loop word."
+target: "名称含循环类词。"
+status: final
+
+<analysis-loop-name-once>
+source: "The name contains a transition or one-shot word."
+target: "名称含过渡或一次性词。"
+status: final
+
+<analysis-loop-pose-heading>
+source: "The boundary local poses match, but the heading changed by {degrees}°, so this is not loop evidence."
+target: "首尾局部姿态相同，但朝向改变了 {degrees}°，不计为循环证据。"
+status: final
+
+<analysis-loop-pose-range>
+source: "The boundary pose difference is about {percent}% of the pose amplitude."
+target: "首尾姿态差约 {percent}% 的姿态幅度。"
+status: final
+
+<analysis-loop-pose-step>
+source: "The boundary pose difference is about {frames} frames of motion."
+target: "首尾姿态差约 {frames} 帧的运动量。"
+status: final
+
+<analysis-loop-periodicity>
+source: "Foot-height periodicity is {correlation}, covering about {cycles} cycles."
+target: "足部高度周期相关 {correlation}，覆盖约 {cycles} 个周期。"
+status: final
+
+<analysis-loop-yaw>
+source: "The boundary heading difference is {degrees}°."
+target: "首尾朝向差 {degrees}°。"
+status: final
+
+<analysis-loop-root-speed>
+source: "The boundary root speed difference is about {percent}%."
+target: "首尾根速度差约 {percent}%。"
+status: final
+
+<analysis-loop-weak-motion>
+source: "No repeated touchdown inside the clip; the transition name decides."
+target: "片段内没有重复落地，按过渡名称判断。"
+status: final
+
+<analysis-loop-boundary-phase>
+source: "The boundary contact phases differ and the clip has no repeated touchdown sequence."
+target: "首尾接地相位不同，片段内也没有重复的落地序列。"
+status: final
+
+<analysis-loop-no-evidence>
+source: "There is not enough motion evidence; only the name and defaults decide."
+target: "没有足够的运动特征，仅按名称与默认值判断。"
+status: final
+
+<analysis-loop-mode-loop>
+source: "Loop"
+target: "循环"
+status: final
+
+<analysis-loop-mode-once>
+source: "One-shot"
+target: "一次性"
+status: final
+
+<analysis-loop-auto-reason>
+source: "{mode}: decided from the boundary pose, root heading, speed, foot periodicity, and contact sequence."
+target: "{mode}：综合首尾姿态、根朝向、速度、足部周期与接地序列判断。"
+status: final
+
+<analysis-loop-manual-reason>
+source: "Manually marked as {manual}; the automatic result is {auto}."
+target: "手动标记为{manual}动画；自动判断为{auto}。"
+status: final
+
+[analysis.sampler]
+type: label
+
+<analysis-sample-sole-skinned-note>
+source: "Heel probe {heel}; toe probe {toe}. The local points rotate with the bone; the remaining sample points only feed the support polygon and slip."
+target: "脚跟探针 {heel}；脚尖探针 {toe}。局部点随骨骼旋转，其余采样点只用于支撑面与打滑。"
+status: final
+
+<analysis-sample-sole-fallback-no-vertices>
+source: "No skinned vertices influenced by the foot or toe bone were found; falling back to bone positions."
+target: "未找到受脚/趾骨影响的蒙皮顶点，回退到骨骼位置。"
+status: final
+
+<analysis-sample-sole-fallback-used>
+source: "Using the bone-position fallback."
+target: "使用骨骼位置回退方案。"
+status: final
+
+<analysis-sample-sole-fallback-note>
+source: "{label} sole probe: {reason} Heel {heel} / toe {toe} + vertical offset {offset} m (approximate)."
+target: "{label}脚底探针：{reason}脚跟 {heel} / 脚尖 {toe} + 垂直偏移 {offset} m（近似值）。"
+status: final
+
+<analysis-sample-progress-clone>
+source: "Cloning the skeleton and resolving the mapping…"
+target: "克隆骨架并解析映射…"
+status: final
+
+<analysis-sample-progress-probes>
+source: "Choosing the heel and toe probes…"
+target: "选择脚跟与脚尖探针…"
+status: final
+
+<analysis-sample-progress-sample>
+source: "Sampling frame {index}/{count}…"
+target: "采样 {index}/{count} 帧…"
+status: final
+
+<analysis-sample-progress-done>
+source: "Sampling complete: {count} frames."
+target: "采样完成，共 {count} 帧。"
+status: final
+
+<analysis-sample-missing-required>
+source: "Cannot analyze: the required bones are missing from the model copy ({bones}). Check the rig mapping."
+target: "无法分析：在模型副本中找不到必要骨骼（{bones}）。请检查骨骼映射。"
+status: final
+
+[analysis.slip]
+type: label
+
+<analysis-slip-no-samples>
+source: "No valid sample frames."
+target: "没有有效采样帧"
+status: final
+
+<analysis-slip-no-support-candidates>
+source: "No usable support candidate frames."
+target: "没有可用的支撑候选帧"
+status: final
+
+<analysis-slip-support-few>
+source: "Too few support candidate frames ({count} < {minimum} frames)."
+target: "支撑候选帧不足（{count} < {minimum} 帧）"
+status: final
+
+<analysis-slip-support-speed-invalid>
+source: "The support candidate frame speed is invalid."
+target: "支撑候选帧速度无效"
+status: final
+
+<analysis-slip-support-unstable>
+source: "The support foot horizontal speed is unstable (median residual {residual} m/s)."
+target: "支撑脚水平速度不稳定（中位残差 {residual} m/s）"
+status: final
+
+<analysis-slip-refine-few>
+source: "Too few contact frames ({count} < {minimum} points)."
+target: "接地帧不足（{count} < {minimum} 点）"
+status: final
+
+<analysis-slip-contact-speed-invalid>
+source: "The contact frame speed is invalid."
+target: "接地帧速度无效"
+status: final
+
+<analysis-slip-contact-inconsistent>
+source: "Sole contact-point speeds disagree (median residual {residual} m/s)."
+target: "脚底接地点速度不一致（中位残差 {residual} m/s）"
+status: final
+
+<analysis-slip-contact-frames-short>
+source: "Too few contact frames."
+target: "接触帧不足"
+status: final
+
+<analysis-slip-duration-short>
+source: "The contact duration is too short."
+target: "接触时长不足"
+status: final
+
+<analysis-slip-no-horizontal-motion>
+source: "The contact point has no horizontal motion."
+target: "接触点没有水平运动"
+status: final
+
+<analysis-slip-pin-few-pairs>
+source: "Too few valid frame pairs."
+target: "有效帧对不足"
+status: final
+
+<analysis-slip-pin-invalid>
+source: "The contact point speed is invalid."
+target: "接触点速度无效"
+status: final
+
+<analysis-slip-pin-inconsistent>
+source: "Contact point speeds disagree (median residual {residual} m/s)."
+target: "接触点速度不一致（中位残差 {residual} m/s）"
+status: final
+
+<analysis-slip-patch-inconsistent>
+source: "Sole centroid speeds disagree (median residual {residual} m/s)."
+target: "脚底质心速度不一致（中位残差 {residual} m/s）"
+status: final
+
+[analysis.runner]
+type: label
+
+<analysis-run-missing-bones-failure>
+source: "Missing required bones: {bones}. Map them in the rig mapping and try again."
+target: "缺少必要骨骼：{bones}。请在骨骼映射中指定后重试。"
+status: final
+
+<analysis-run-missing-bones-log>
+source: "Required bones are missing; analysis is unavailable: {bones}"
+target: "缺少必要骨骼，分析不可用：{bones}"
+status: final
+
+<analysis-run-done>
+source: "Analysis complete: {clip}, {samples} samples, confidence {confidence}, {warnings}."
+target: "分析完成：{clip}，{samples} 采样，置信度 {confidence}，{warnings}。"
+status: final
+
+<analysis-run-warning-detail>
+source: "Analysis warning [{code}]: {message} {detail}"
+target: "分析警告 [{code}]：{message} {detail}"
+status: final
+
+<analysis-run-warning-plain>
+source: "Analysis warning [{code}]: {message}"
+target: "分析警告 [{code}]：{message}"
+status: final
+
+<analysis-run-failed>
+source: "Analysis failed: {message}"
+target: "分析失败：{message}"
+status: final
+
+<analysis-run-confidence-high>
+source: "high"
+target: "高"
+status: final
+
+<analysis-run-confidence-medium>
+source: "medium"
+target: "中"
+status: final
+
+<analysis-run-confidence-low>
+source: "low"
+target: "低"
+status: final
+
+<analysis-run-no-warnings>
+source: "no warnings"
+target: "无警告"
+status: final
+
+<analysis-run-warning-summary>
+source: "warnings: {total} (errors {errors}, warnings {warnings}, info {info})"
+target: "警告 {total} 条（错误 {errors}、警告 {warnings}、信息 {info}）"
+status: final
+
+[analysis.worker]
+type: label
+
+<analysis-worker-timeout>
+source: "The post-process worker timed out."
+target: "后处理 Worker 超时。"
+status: final
+
+<analysis-worker-failed>
+source: "The post-process worker failed."
+target: "后处理 Worker 运行失败。"
+status: final
+
+<analysis-worker-deserialize>
+source: "The post-process worker message could not be deserialized."
+target: "后处理 Worker 消息无法反序列化。"
+status: final
+
+<analysis-worker-empty-series>
+source: "The post-process worker returned an empty series."
+target: "后处理 Worker 返回了空系列。"
+status: final
+
+[warnings]
+type: label
+
+<warn-list-separator>
+source: ", "
+target: "、"
+status: final
+
+<warn-missing-required>
+source: "Missing required bones: {bones}. Analysis is unavailable."
+target: "缺少必要骨骼：{bones}，无法分析。"
+status: final
+
+<warn-missing-optional>
+source: "Missing optional bones: {bones}. Related metrics use fallback estimates."
+target: "缺少可选骨骼：{bones}，相关指标为回退估算。"
+status: final
+
+<warn-missing-optional-detail>
+source: "Without the hips, the COM lacks a torso representative point; without the toes, the support polygon and sole points are sparser."
+target: "髋部缺失时质心缺少躯干代表点；脚趾缺失时支撑多边形与脚底点较少。"
+status: final
+
+<warn-no-stable-contact>
+source: "No stable ground contact was detected."
+target: "未检测到稳定接地。"
+status: final
+
+<warn-no-stable-contact-detail>
+source: "Increase the contact height tolerance or check the sole sample points, then try again."
+target: "可增大贴地距离容差或检查脚底采样点后重试。"
+status: final
+
+<warn-foot-penetration>
+source: "Foot penetration: the lowest sole point is {depth} m below the ground, beyond the {limit} m penetration tolerance."
+target: "脚部穿透地面：脚底最低点低于地面 {depth} m，超过穿模阈值 {limit} m。"
+status: final
+
+<warn-foot-penetration-detail>
+source: "Check the ground height mode, the sole offset, or the unit scale."
+target: "检查地面高度模式、脚底偏移或单位缩放。"
+status: final
+
+<warn-contact-slip>
+source: "Contact slip exceeds the limit: peak sole slip during contact is {slip} m, beyond the {limit} m threshold."
+target: "接地打滑超限：接地期间脚底最大滑移 {slip} m，超过阈值 {limit} m。"
+status: final
+
+<warn-contact-slip-detail-project>
+source: "This already exceeds the project slip limit of {limit} m; PCMF will release the anchor."
+target: "已超过项目打滑上限 {limit} m，PCMF 会释放锚点。"
+status: final
+
+<warn-contact-slip-detail-check>
+source: "Check the animation's stance design, contact height, or sole offset."
+target: "检查动画的支撑相设计、接触高度或脚底偏移。"
+status: final
+
+<warn-contact-yaw>
+source: "{foot} rotates {degrees}° around the vertical axis during contact, averaging {rate} °/s."
+target: "{foot}接地期间绕竖轴旋转 {degrees}°，平均 {rate} °/s。"
+status: final
+
+<warn-contact-yaw-detail>
+source: "Rotation is a pose turn, not a linear displacement; a contact impulse only compensates translation. The turn channel should carry the turn, or the animation's foot heading should be corrected."
+target: "旋转是姿态转动，不是线性位移；接触冲量只能补偿平移。转向应由转向通道承担，或修正动画的脚部朝向。"
+status: final
+
+<warn-com-outside-support>
+source: "The center of mass stays outside the support polygon for a long time: {seconds} s during low-speed contact."
+target: "质心长时间位于支撑面外：低速接地期间共 {seconds} s。"
+status: final
+
+<warn-com-outside-support-detail>
+source: "When balancing, the COM projection should stay inside the grounded support polygon."
+target: "保持平衡时质心投影应位于接地支撑多边形内。"
+status: final
+
+<warn-acceleration-spike>
+source: "Abnormal horizontal acceleration: peak root horizontal acceleration is {peak} m/s², beyond {limit} m/s² (2g)."
+target: "水平加速度异常：根水平加速度峰值 {peak} m/s²，超过 {limit} m/s²（2g）。"
+status: final
+
+<warn-acceleration-spike-detail>
+source: "This may be a sampling jump, a loop seam, or an abnormal animation curve."
+target: "可能是采样跳变、循环断点或动画曲线异常。"
+status: final
+
+<warn-friction-high>
+source: "Friction demand is high: estimated peak required friction coefficient is {friction}, beyond the project static friction coefficient {limit}."
+target: "摩擦需求过高：估算所需摩擦系数峰值 {friction}，超过项目静摩擦系数 {limit}。"
+status: final
+
+<warn-friction-high-detail>
+source: "The horizontal force comes from COM kinematics; the normal load uses the CBL plant load share. Lowering acceleration or turn rate reduces the demand."
+target: "水平力来自质心运动学；法向载荷取 CBL plant 的受载份额。降低加减速或转向角速度可减少需求。"
+status: final
+
+<warn-clip-too-short>
+source: "Clip is short: {duration} s with only {count} samples, so statistics are unstable."
+target: "动画过短：时长 {duration} s，只有 {count} 个采样，统计不稳定。"
+status: final
+
+<warn-in-place-loop>
+source: "The clip may be an in-place loop: root horizontal displacement is below 0.05 m."
+target: "动画可能为原地循环：根水平位移不足 0.05 m。"
+status: final
+
+<warn-in-place-transition>
+source: "In-place transition clip: root horizontal displacement is below 0.05 m."
+target: "原地过渡剪辑：根水平位移不足 0.05 m。"
+status: final
+
+<warn-in-place-detail>
+source: "Stride and slip compensate relative to the estimated virtual ground speed; force Root Motion mode in the auxiliary physics settings if needed."
+target: "步幅与打滑使用估计的虚拟地面速度做相对补偿；可在辅助物理参数中强制 Root Motion 模式。"
+status: final
+
+<warn-root-motion-mismatch>
+source: "Root motion disagrees with foot motion: mean root speed is {root} m/s, while stride × cycle frequency implies {implied} m/s."
+target: "Root Motion 与脚部运动不一致：根平均速度 {root} m/s，步幅×周期频率推算 {implied} m/s。"
+status: final
+
+<warn-root-motion-mismatch-detail>
+source: "Check the root displacement curve, foot contact detection, or the stride definition."
+target: "检查根位移曲线、脚部接地检测或步幅定义。"
+status: final
+
+<warn-sample-spike-invalid>
+source: "Sampled data contains non-finite values, so some metrics cannot be computed."
+target: "采样数据包含非有限值，部分指标无法计算。"
+status: final
+
+<warn-sample-spike-jump>
+source: "The trajectory has an abnormal jump: peak single-frame root horizontal speed is {speed} m/s."
+target: "轨迹存在异常跳变：单帧根水平位移速度峰值 {speed} m/s。"
+status: final
+
+<warn-sample-spike-detail>
+source: "This may be a loop seam in the clip or a root bone keyframe jump."
+target: "可能是剪辑循环断点或根骨骼关键帧跳变。"
+status: final
+
+<warn-unit-scale>
+source: "Mean COM height {height} m is outside the plausible human range; the unit or scale is likely wrong."
+target: "质心平均高度 {height} m 超出人体合理范围，单位或缩放疑似错误。"
+status: final
+
+<warn-unit-scale-detail>
+source: "Check the unit scale and up-axis settings, and whether the asset is normalized to meters."
+target: "检查单位缩放与上轴设置，以及资产是否已按米归一化。"
+status: final
+
+<warn-degenerate-skeleton>
+source: "Too few skeleton bones are usable for the COM estimate; the COM falls back to a single-point approximation."
+target: "骨架可用于质心估算的骨骼不足，质心退化为单点近似。"
+status: final
+
+<warn-degenerate-skeleton-detail>
+source: "Check the bone mapping, especially the hips and spine bones."
+target: "检查骨骼映射，尤其是髋部与脊柱骨骼。"
+status: final
+
+[readouts]
+type: label
+
+<readout-group-root>
+source: "Root motion"
+target: "根运动"
+status: final
+
+<readout-group-contact>
+source: "Contact"
+target: "接地"
+status: final
+
+<readout-group-gait>
+source: "Gait"
+target: "步态"
+status: final
+
+<readout-group-foot>
+source: "Foot"
+target: "脚部"
+status: final
+
+<readout-group-com>
+source: "Center of mass"
+target: "质心"
+status: final
+
+<readout-group-force>
+source: "Force estimate"
+target: "力估算"
+status: final
+
+<readout-group-jump>
+source: "Jump"
+target: "跳跃"
+status: final
+
+<readout-unit-contacts>
+source: "contacts"
+target: "次"
+status: final
+
+<readout-unit-frames>
+source: "frames"
+target: "帧"
+status: final
+
+<readout-unit-steps-per-minute>
+source: "steps/min"
+target: "步/分"
+status: final
+
+<readout-unit-cycles-per-minute>
+source: "cycles/min"
+target: "周/分"
+status: final
+
+<readout-root-duration-label>
+source: "Clip duration"
+target: "动画时长"
+status: final
+
+<readout-root-duration-def>
+source: "Duration of the current animation clip; the analysis samples it uniformly over [0, duration]."
+target: "当前动画剪辑的时长，分析在 [0, 时长] 上均匀采样。"
+status: final
+
+<readout-root-sample-count-label>
+source: "Sample count"
+target: "采样帧数"
+status: final
+
+<readout-root-sample-count-def>
+source: "Analysis sample count = round(duration × configured sample rate) + 1."
+target: "分析采样帧数 = round(时长 × 设置采样率) + 1。"
+status: final
+
+<readout-root-effective-sample-rate-label>
+source: "Effective sample rate"
+target: "有效采样率"
+status: final
+
+<readout-root-effective-sample-rate-def>
+source: "Effective sample rate = (sample count − 1) / duration; it differs from the configured rate by at most half a sample interval."
+target: "有效采样率 = (采样帧数 − 1) / 时长；与设置采样率相差不超过半个采样间隔。"
+status: final
+
+<readout-root-horizontal-displacement-label>
+source: "Root horizontal displacement"
+target: "根水平位移"
+status: final
+
+<readout-root-horizontal-displacement-def>
+source: "Horizontal (XY) distance between the first and last root samples, used to tell root motion from in-place clips."
+target: "根骨骼第一个与最后一个采样点的水平（XY）距离，用于判断根运动或原地。"
+status: final
+
+<readout-root-forward-displacement-label>
+source: "Displacement along travel"
+target: "沿行进方向位移"
+status: final
+
+<readout-root-forward-displacement-def>
+source: "Projection of the root horizontal displacement onto the travel direction; N/A without a clear travel direction."
+target: "根水平位移在行进方向上的投影；没有明确行进方向时为 N/A。"
+status: final
+
+<readout-root-forward-displacement-note>
+source: "Root displacement is too small to determine the travel direction."
+target: "根位移不足，无法确定行进方向。"
+status: final
+
+<readout-root-mean-speed-label>
+source: "Mean speed"
+target: "平均速度"
+status: final
+
+<readout-root-mean-speed-def>
+source: "Mean root horizontal speed; speed comes from central differences and a moving average inside the smoothing window."
+target: "根水平速度的平均值；速度由中心差分并在平滑窗口内移动平均。"
+status: final
+
+<readout-root-median-speed-label>
+source: "Median speed"
+target: "中位速度"
+status: final
+
+<readout-root-median-speed-def>
+source: "Median root horizontal speed, suitable as a steady-state speed suggestion."
+target: "根水平速度的中位数，适合作为稳态速度建议。"
+status: final
+
+<readout-root-p95-speed-label>
+source: "P95 speed"
+target: "P95 速度"
+status: final
+
+<readout-root-p95-speed-def>
+source: "95th percentile of the root horizontal speed, suitable as a sprint speed suggestion."
+target: "根水平速度的 95 分位数，适合作为冲刺速度建议。"
+status: final
+
+<readout-root-max-speed-label>
+source: "Max speed"
+target: "最大速度"
+status: final
+
+<readout-root-max-speed-def>
+source: "Largest root horizontal speed."
+target: "根水平速度的最大值。"
+status: final
+
+<readout-root-max-acceleration-label>
+source: "Max acceleration"
+target: "最大加速度"
+status: final
+
+<readout-root-max-acceleration-def>
+source: "Largest positive root horizontal acceleration along the travel direction; without a travel direction, the horizontal acceleration magnitude."
+target: "根水平加速度在行进方向上的最大正值；无行进方向时取水平加速度模长。"
+status: final
+
+<readout-root-max-deceleration-label>
+source: "Max deceleration"
+target: "最大减速度"
+status: final
+
+<readout-root-max-deceleration-def>
+source: "Largest negative root horizontal acceleration magnitude along the travel direction; N/A without a travel direction."
+target: "根水平加速度在行进方向上的最大负值幅度；无行进方向时为 N/A。"
+status: final
+
+<readout-root-max-deceleration-note>
+source: "There is no clear travel direction, so acceleration and deceleration cannot be told apart."
+target: "没有明确行进方向，无法区分加速与减速。"
+status: final
+
+<readout-root-mean-acceleration-label>
+source: "Mean acceleration"
+target: "平均加速度"
+status: final
+
+<readout-root-mean-acceleration-def>
+source: "Mean root horizontal acceleration magnitude, reflecting the overall motion intensity."
+target: "根水平加速度模长的平均值，反映整体运动强度。"
+status: final
+
+<readout-root-max-yaw-rate-label>
+source: "Max turn rate"
+target: "最大转向角速度"
+status: final
+
+<readout-root-max-yaw-rate-def>
+source: "Largest absolute root bone yaw rate; solved from the world heading, then central-differenced and smoothed."
+target: "根骨骼偏航角速度绝对值的最大值；由世界朝向解算后中心差分并平滑。"
+status: final
+
+<readout-root-mean-yaw-rate-label>
+source: "Mean turn rate"
+target: "平均转向角速度"
+status: final
+
+<readout-root-mean-yaw-rate-def>
+source: "Mean absolute root bone yaw rate."
+target: "根骨骼偏航角速度绝对值的平均值。"
+status: final
+
+<readout-contact-left-count-label>
+source: "Left foot contact count"
+target: "左脚接地次数"
+status: final
+
+<readout-contact-left-count-def>
+source: "Number of detected left-foot contact intervals; both entry and exit need consecutive frames. In a loop, one stance joined across the seam counts once."
+target: "检测到的左脚接地区间数量；进入与退出都需满足连续帧数。循环动画首尾相连的同一段支撑按 1 次计。"
+status: final
+
+<readout-contact-right-count-label>
+source: "Right foot contact count"
+target: "右脚接地次数"
+status: final
+
+<readout-contact-right-count-def>
+source: "Number of detected right-foot contact intervals; both entry and exit need consecutive frames. In a loop, one stance joined across the seam counts once."
+target: "检测到的右脚接地区间数量；进入与退出都需满足连续帧数。循环动画首尾相连的同一段支撑按 1 次计。"
+status: final
+
+<readout-contact-left-contact-time-label>
+source: "Left foot contact time"
+target: "左脚接地时长"
+status: final
+
+<readout-contact-left-contact-time-def>
+source: "Sum of all left-foot contact interval durations."
+target: "左脚所有接地区间时长之和。"
+status: final
+
+<readout-contact-right-contact-time-label>
+source: "Right foot contact time"
+target: "右脚接地时长"
+status: final
+
+<readout-contact-right-contact-time-def>
+source: "Sum of all right-foot contact interval durations."
+target: "右脚所有接地区间时长之和。"
+status: final
+
+<readout-contact-left-stance-ratio-label>
+source: "Left stance ratio"
+target: "左脚支撑相占比"
+status: final
+
+<readout-contact-left-stance-ratio-def>
+source: "Left contact time / clip duration; summed interval endpoints may overlap slightly."
+target: "左脚接地总时长 / 动画时长；累加区间端点可能产生轻微重叠。"
+status: final
+
+<readout-contact-right-stance-ratio-label>
+source: "Right stance ratio"
+target: "右脚支撑相占比"
+status: final
+
+<readout-contact-right-stance-ratio-def>
+source: "Right contact time / clip duration; summed interval endpoints may overlap slightly."
+target: "右脚接地总时长 / 动画时长；累加区间端点可能产生轻微重叠。"
+status: final
+
+<readout-contact-left-swing-ratio-label>
+source: "Left swing ratio"
+target: "左脚摆动相占比"
+status: final
+
+<readout-contact-left-swing-ratio-def>
+source: "Swing ratio = 1 − left stance ratio; derived directly from contact detection."
+target: "摆动相占比 = 1 − 左脚支撑相占比；由接地检测直接推导。"
+status: final
+
+<readout-contact-right-swing-ratio-label>
+source: "Right swing ratio"
+target: "右脚摆动相占比"
+status: final
+
+<readout-contact-right-swing-ratio-def>
+source: "Swing ratio = 1 − right stance ratio; derived directly from contact detection."
+target: "摆动相占比 = 1 − 右脚支撑相占比；由接地检测直接推导。"
+status: final
+
+<readout-contact-double-support-label>
+source: "Double support time"
+target: "双脚支撑时长"
+status: final
+
+<readout-contact-double-support-def>
+source: "Sampled time with both feet in contact, accumulated at the sample interval."
+target: "双脚同时接地的采样时长，按采样间隔累加。"
+status: final
+
+<readout-contact-flight-label>
+source: "Flight time"
+target: "腾空时长"
+status: final
+
+<readout-contact-flight-def>
+source: "Sampled time with neither foot in contact; jump flight also counts."
+target: "双脚同时离地的采样时长；跳跃腾空也计入。"
+status: final
+
+<readout-contact-grounded-ratio-label>
+source: "Grounded sample ratio"
+target: "接地采样占比"
+status: final
+
+<readout-contact-grounded-ratio-def>
+source: "Samples with at least one foot in contact / total samples."
+target: "至少一只脚接地的采样数 / 总采样数。"
+status: final
+
+<readout-gait-step-frequency-label>
+source: "Step frequency"
+target: "步频"
+status: final
+
+<readout-gait-step-frequency-def>
+source: "Converted from the mean interval between adjacent contact events (both feet): 60 / mean interval. In-place mode counts cyclic contact phases; support phases split by noise are merged first, and contacts that are too short do not count as gait events."
+target: "相邻触地事件（左右脚合计）平均间隔换算：60 / 平均间隔；原地模式按循环触地相位统计，被噪声拆分的支撑相会先合并、过短接触不计入步态事件。"
+status: final
+
+<readout-gait-cycle-frequency-label>
+source: "Cycle frequency"
+target: "周期频率"
+status: final
+
+<readout-gait-cycle-frequency-def>
+source: "Full-cycle frequency between adjacent contacts of the same foot: 60 / mean cycle duration."
+target: "同一只脚相邻两次触地的完整周期频率：60 / 平均周期时长。"
+status: final
+
+<readout-gait-stride-length-label>
+source: "Stride length"
+target: "步幅"
+status: final
+
+<readout-gait-stride-length-def>
+source: "Displacement between adjacent contacts of the same foot: root motion uses the root horizontal displacement; in-place mode projects the landing onto the ground at the estimated virtual ground speed (estimate)."
+target: "同一只脚相邻两次触地之间的位移：根运动模式取根水平位移；原地模式按估计的虚拟地面速度把落点投影到地面后测量（估算值）。"
+status: final
+
+<readout-gait-stride-length-note>
+source: "In-place estimate: the virtual ground is assumed to move at the mean speed over the contact."
+target: "原地模式估算值：假设虚拟地面按接触期平均水平速度移动。"
+status: final
+
+<readout-gait-step-length-label>
+source: "Step length"
+target: "步长"
+status: final
+
+<readout-gait-step-length-def>
+source: "Half the stride, the distance between consecutive landings; in-place mode is also an estimate."
+target: "步幅的一半，即连续两次落脚之间的距离；原地模式同为估算值。"
+status: final
+
+<readout-gait-step-length-note>
+source: "In-place estimate: stride / 2."
+target: "原地模式估算值：步幅 / 2。"
+status: final
+
+<readout-gait-step-length-definition-note>
+source: "Definition: stride / 2."
+target: "定义：步幅 / 2。"
+status: final
+
+<readout-gait-stance-ratio-label>
+source: "Stance ratio"
+target: "支撑相占比"
+status: final
+
+<readout-gait-stance-ratio-def>
+source: "Mean of the left and right stance ratios; when one foot lacks data, the available foot decides."
+target: "左右脚支撑相占比的平均值；单脚缺数据时取可用脚。"
+status: final
+
+<readout-gait-stance-duration-delta-label>
+source: "Stance duration difference"
+target: "左右支撑时长差"
+status: final
+
+<readout-gait-stance-duration-delta-def>
+source: "Absolute difference between the mean single-contact durations of the two feet, used to check symmetry."
+target: "左右脚单次平均接地时长的绝对差，用于检查对称性。"
+status: final
+
+<readout-gait-step-length-delta-label>
+source: "Step length difference"
+target: "左右步长差"
+status: final
+
+<readout-gait-step-length-delta-def>
+source: "Absolute difference between the single-step lengths of the two feet, used to check symmetry."
+target: "左右脚单步步长的绝对差，用于检查对称性。"
+status: final
+
+<readout-gait-step-length-delta-note>
+source: "At least one foot has fewer than two contact intervals, so step lengths cannot be compared."
+target: "至少一只脚没有两个接地区间，无法对比步长。"
+status: final
+
+<readout-gait-phase-offset-label>
+source: "Phase offset"
+target: "左右相位差"
+status: final
+
+<readout-gait-phase-offset-def>
+source: "Phase difference between the two feet at contact start as a share of the full cycle; an ideal left-right alternation is 50%."
+target: "左右脚触地起点的相位差占完整周期的比例；理想左右交替为 50%。"
+status: final
+
+<readout-foot-max-lift-label>
+source: "Max foot lift"
+target: "最大抬脚高度"
+status: final
+
+<readout-foot-max-lift-def>
+source: "Largest height of the sole contact point above the analysis ground during swing."
+target: "摆动过程中脚底接触点高于分析地面的最大值。"
+status: final
+
+<readout-foot-contact-height-mean-label>
+source: "Mean contact height"
+target: "接地高度均值"
+status: final
+
+<readout-foot-contact-height-mean-def>
+source: "Mean height of the sole contact point above the analysis ground during contact, reflecting how well the foot hugs the floor."
+target: "接地期间脚底接触点相对分析地面的平均高度，反映贴地精度。"
+status: final
+
+<readout-foot-contact-height-p95-label>
+source: "Contact height P95"
+target: "接地高度 P95"
+status: final
+
+<readout-foot-contact-height-p95-def>
+source: "95th percentile of the sole contact point height during contact."
+target: "接地期间脚底接触点高度的 95 分位数。"
+status: final
+
+<readout-foot-max-slip-label>
+source: "Max slip distance"
+target: "最大打滑距离"
+status: final
+
+<readout-foot-max-slip-def>
+source: "Largest horizontal slip distance of the sole relative to the ground over all contact intervals; root motion measures it directly, and in-place mode compensates relative to the estimated virtual ground speed (estimate)."
+target: "所有接地区间中脚底相对地面的水平滑移距离最大值；根运动模式直接测量，原地模式按估计的虚拟地面速度做相对补偿（估算值）。"
+status: final
+
+<readout-foot-total-slip-label>
+source: "Total slip distance"
+target: "总打滑距离"
+status: final
+
+<readout-foot-total-slip-def>
+source: "Sum of the sole horizontal slip distances over all contact intervals."
+target: "所有接地区间脚底水平滑移距离之和。"
+status: final
+
+<readout-foot-slip-ratio-label>
+source: "Slip ratio"
+target: "打滑比例"
+status: final
+
+<readout-foot-slip-ratio-def>
+source: "Total slip distance / stride length; N/A when the stride is unavailable."
+target: "总打滑距离 / 步幅；步幅不可用时为 N/A。"
+status: final
+
+<readout-foot-max-slip-speed-label>
+source: "Max slip speed"
+target: "最大打滑速度"
+status: final
+
+<readout-foot-max-slip-speed-def>
+source: "Largest sole horizontal slip speed during contact."
+target: "接地期间脚底水平滑移速度的最大值。"
+status: final
+
+<readout-foot-min-clearance-label>
+source: "Swing clearance"
+target: "摆动离地间隙"
+status: final
+
+<readout-foot-min-clearance-def>
+source: "Minimum height above the contact tolerance (that foot's tolerance + contact offset) during swing; 0 means the foot never left the tolerance in the whole swing (dragging), and N/A means there were no swing samples."
+target: "摆动相中脚底离开贴地容差（该脚容差+接地偏移）后的最小离地高度；0 表示整个摆动相都没有离开容差（拖脚），没有任何摆动采样时为 N/A。"
+status: final
+
+<readout-foot-min-clearance-note>
+source: "There are no non-contact samples."
+target: "没有任何非接地采样。"
+status: final
+
+<readout-foot-max-contact-yaw-label>
+source: "Max contact yaw"
+target: "接地脚最大旋转角"
+status: final
+
+<readout-foot-max-contact-yaw-def>
+source: "Net rotation of the foot around the world vertical axis inside one contact interval, from a rigid-motion fit of the sole points (or the heel and toe probes when no sole point exists). Rotation is a pose turn, not a linear displacement; a contact impulse cannot compensate it."
+target: "单个接地区间内脚部绕世界竖轴的净旋转角；由脚底点（无脚底点时用脚跟与脚尖探针）的刚体运动拟合得到。旋转是姿态转动，不是线性位移，接触冲量无法补偿。"
+status: final
+
+<readout-foot-max-contact-yaw-note>
+source: "No sole or probe stiffness data is available."
+target: "没有可用的脚底或探针刚度数据。"
+status: final
+
+<readout-foot-max-contact-yaw-rate-label>
+source: "Max contact yaw rate"
+target: "接地脚最大旋转速度"
+status: final
+
+<readout-foot-max-contact-yaw-rate-def>
+source: "Largest median yaw rate of the foot around the world vertical axis inside one contact interval; used to decide whether the stance needs the turn channel."
+target: "单个接地区间内脚部绕世界竖轴旋转角速度的中位数最大值；用于判断支撑相是否需要转向通道承担。"
+status: final
+
+<readout-foot-max-contact-yaw-rate-note>
+source: "No sole or probe stiffness data is available."
+target: "没有可用的脚底或探针刚度数据。"
+status: final
+
+<readout-com-height-min-label>
+source: "Lowest COM height"
+target: "质心最低高度"
+status: final
+
+<readout-com-height-min-def>
+source: "Minimum height of the COM trajectory; the COM is a fixed weighted average of bone positions (approximate)."
+target: "质心轨迹高度的最小值；质心为固定骨骼权重的加权平均（近似值）。"
+status: final
+
+<readout-com-height-max-label>
+source: "Highest COM height"
+target: "质心最高高度"
+status: final
+
+<readout-com-height-max-def>
+source: "Maximum height of the COM trajectory; the COM is approximate."
+target: "质心轨迹高度的最大值；质心为近似值。"
+status: final
+
+<readout-com-height-mean-label>
+source: "Mean COM height"
+target: "质心平均高度"
+status: final
+
+<readout-com-height-mean-def>
+source: "Mean height of the COM trajectory; the COM is approximate."
+target: "质心轨迹高度的平均值；质心为近似值。"
+status: final
+
+<readout-com-max-acceleration-label>
+source: "Max COM acceleration"
+target: "质心最大加速度"
+status: final
+
+<readout-com-max-acceleration-def>
+source: "Largest COM acceleration magnitude, from central differences and low-pass smoothing, excluding gravity."
+target: "质心加速度模长的最大值；由中心差分与低通平滑得到，不含重力。"
+status: final
+
+<readout-com-outside-support-label>
+source: "COM outside support"
+target: "质心支撑面外占比"
+status: final
+
+<readout-com-outside-support-def>
+source: "Share of grounded samples with a constructible support polygon whose COM horizontal projection lies outside it; the polygon is built from every sole sample point of the grounded feet plus near-ground points within the adhesion distance; flight and degenerate supports do not count."
+target: "在可构造支撑多边形的接地采样中，质心水平投影位于支撑多边形外的比例；支撑多边形由接地脚的全部脚底采样点与贴地吸附距离内的近地脚采样点构成；腾空与退化支撑不计入。"
+status: final
+
+<readout-force-max-vertical-grf-label>
+source: "Max estimated vertical GRF"
+target: "最大竖向估算 GRF"
+status: final
+
+<readout-force-max-vertical-grf-def>
+source: "Largest estimated vertical ground reaction force during contact; flight does not count. {note}"
+target: "接地期间估算竖向地面反作用力的最大值；腾空不计。{note}"
+status: final
+
+<readout-force-mean-vertical-grf-label>
+source: "Mean estimated vertical GRF"
+target: "平均竖向估算 GRF"
+status: final
+
+<readout-force-mean-vertical-grf-def>
+source: "Mean estimated vertical GRF over grounded samples. {note}"
+target: "接地采样竖向估算 GRF 的平均值。{note}"
+status: final
+
+<readout-force-max-resultant-grf-label>
+source: "Max estimated resultant GRF"
+target: "最大估算 GRF 合力"
+status: final
+
+<readout-force-max-resultant-grf-def>
+source: "Largest estimated resultant GRF (including the horizontal component) during contact. {note}"
+target: "接地期间估算 GRF 合力（含水平分量）的最大值。{note}"
+status: final
+
+<readout-force-max-friction-required-label>
+source: "Max required friction coefficient"
+target: "最大所需摩擦系数"
+status: final
+
+<readout-force-max-friction-required-def>
+source: "Whole-clip maximum of the friction demand μ = |F_horizontal| / N_plant, where N_plant = m·g / grounded foot count; flight samples are 0. {note}"
+target: "摩擦需求 μ = |F_horizontal| / N_plant 的全片段最大值，N_plant = m·g / 接地脚数；腾空采样为 0。{note}"
+status: final
+
+<readout-force-mean-friction-required-label>
+source: "Mean required friction coefficient"
+target: "平均所需摩擦系数"
+status: final
+
+<readout-force-mean-friction-required-def>
+source: "Mean friction demand over all samples, including the 0 values in flight. {note}"
+target: "全采样摩擦需求的平均值（包含腾空 0 值）。{note}"
+status: final
+
+<readout-force-max-friction-required-grounded-label>
+source: "Max grounded friction coefficient"
+target: "接地最大所需摩擦系数"
+status: final
+
+<readout-force-max-friction-required-grounded-def>
+source: "Largest friction demand over grounded samples only, with the normal load on the CBL plant share; compare it with the project static friction coefficient. {note}"
+target: "仅接地采样的摩擦需求最大值，法向载荷取 CBL plant 受载份额；与项目静摩擦系数比较。{note}"
+status: final
+
+<readout-jump-detected-label>
+source: "Jump detection"
+target: "跳跃识别"
+status: final
+
+<readout-jump-detected-def>
+source: "A jump is identified when the feet stay off the ground for at least 0.12 s, the COM rises at least 0.10 m, and a landing is visible inside the clip."
+target: "连续离地 ≥ 0.12 s、质心上升 ≥ 0.10 m 且片段内看到落地时识别为跳跃。"
+status: final
+
+<readout-jump-detected-yes>
+source: "Detected"
+target: "已识别"
+status: final
+
+<readout-jump-detected-no>
+source: "Not detected"
+target: "未识别"
+status: final
+
+<readout-jump-detected-note>
+source: "The jump detection conditions are not met."
+target: "未满足跳跃识别条件。"
+status: final
+
+<readout-jump-takeoff-time-label>
+source: "Takeoff time"
+target: "起跳时刻"
+status: final
+
+<readout-jump-takeoff-time-def>
+source: "Detected jump takeoff time (time of the first airborne sample)."
+target: "识别到的跳跃离地时刻（第一个离地采样时间）。"
+status: final
+
+<readout-jump-land-time-label>
+source: "Landing time"
+target: "落地时刻"
+status: final
+
+<readout-jump-land-time-def>
+source: "Detected jump landing time (time of the last airborne sample)."
+target: "识别到的跳跃落地时刻（最后一个离地采样时间）。"
+status: final
+
+<readout-jump-flight-time-label>
+source: "Flight time"
+target: "腾空时间"
+status: final
+
+<readout-jump-flight-time-def>
+source: "Jump flight time = landing time − takeoff time."
+target: "跳跃腾空时间 = 落地时刻 − 起跳时刻。"
+status: final
+
+<readout-jump-peak-com-height-label>
+source: "Peak COM height"
+target: "质心最高点"
+status: final
+
+<readout-jump-peak-com-height-def>
+source: "World height of the highest COM point during flight (Z-up, meters)."
+target: "腾空期间质心最高点的世界高度（Z-up，米）。"
+status: final
+
+<readout-jump-height-label>
+source: "Estimated jump height"
+target: "估算跳跃高度"
+status: final
+
+<readout-jump-height-def>
+source: "Maximum rise of the COM above its takeoff height during flight (estimate)."
+target: "腾空期间质心相对起跳高度的最大上升量（估算值）。"
+status: final
+
+<readout-jump-height-note>
+source: "Estimate: peak COM height − takeoff COM height."
+target: "估算值：质心最高点 − 起跳质心高度。"
+status: final
+
+<readout-jump-takeoff-speed-label>
+source: "Estimated takeoff speed"
+target: "估算起跳速度"
+status: final
+
+<readout-jump-takeoff-speed-def>
+source: "Estimated takeoff vertical speed g·T/2, where T is the flight time."
+target: "起跳竖直速度估算值 g·T/2，T 为腾空时间。"
+status: final
+
+<readout-jump-takeoff-speed-note>
+source: "Estimate: gravity × flight time / 2."
+target: "估算值：重力 × 腾空时间 / 2。"
+status: final
+
+[bones]
+type: label
+
+<bone-root>
+source: "Root bone"
+target: "根骨骼"
+status: final
+
+<bone-hips>
+source: "Hips"
+target: "髋部"
+status: final
+
+<bone-left-foot>
+source: "Left foot"
+target: "左脚"
+status: final
+
+<bone-right-foot>
+source: "Right foot"
+target: "右脚"
+status: final
+
+<bone-left-toe>
+source: "Left toe"
+target: "左脚趾"
+status: final
+
+<bone-right-toe>
+source: "Right toe"
+target: "右脚趾"
+status: final
+
+[rig]
+type: label
+
+<rig-sole-missing-bone>
+source: "{foot} bone mapping is missing, so the sole point is unavailable; map the foot bone first."
+target: "缺少{foot}骨骼映射，脚底点不可用；请先在骨骼映射中指定脚骨骼。"
+status: final
+
+<rig-sole-skinned-note>
+source: "Sole sample points: the lowest {count} skinned vertices influenced by {bones} (lowest bind height {height} m). The analysis splits them into heel and toe probes along the foot forward axis. The fallback offset {offset} m is used only when the bone fallback applies."
+target: "脚底采样点：受 {bones} 影响的蒙皮顶点中最低的 {count} 个（绑定位姿最低 {height} m）；分析时沿脚前向分成脚跟/脚尖双探针。回退偏移 {offset} m 仅在骨骼回退时使用。"
+status: final
+
+<rig-sole-fallback-no-vertices>
+source: "No skinned vertices influenced by {bones} were found"
+target: "没有找到受 {bones} 影响的蒙皮顶点"
+status: final
+
+<rig-sole-fallback-invalid-scale>
+source: "Invalid unit scale"
+target: "单位缩放无效"
+status: final
+
+<rig-sole-fallback-note>
+source: "{reason}; falling back to heel and toe probes at the foot/toe bone position plus a {offset} m vertical offset (approximate result)."
+target: "{reason}，回退为脚骨/趾骨位置加竖直偏移 {offset} m 的脚跟/脚尖探针（近似结果）。"
+status: final
+
+<rig-automap-no-match>
+source: "No bone with a matching name was found."
+target: "没有找到名称匹配的骨骼。"
+status: final
+
+<rig-automap-exact-match>
+source: "The name exactly matches a common alias."
+target: "名称与常用别名完全匹配。"
+status: final
+
+<rig-automap-fragment-match>
+source: "The name contains a common alias fragment."
+target: "名称包含常用别名片段。"
+status: final
+
+<rig-automap-weak-match>
+source: "The name only weakly matches a fragment; confirm it manually."
+target: "名称片段弱匹配，请人工确认。"
+status: final
+
+<rig-automap-duplicate>
+source: "Candidate bone {bone} is already assigned to {owner}; choose one manually."
+target: "候选骨骼 {bone} 已分配给 {owner}，请人工指定。"
+status: final
+
+<rig-automap-root-fallback>
+source: "No root bone matched by name; using the topmost bone of the skeleton instead. Confirm it manually."
+target: "没有名称匹配的根骨骼，改用骨架最顶层骨骼，请人工确认。"
+status: final
+
+<rig-automap-hips-fallback>
+source: "There is no dedicated hips bone; using the root bone for now."
+target: "没有独立的髋部骨骼，暂用根骨骼。"
+status: final
+
+<rig-sole-list-and>
+source: " and "
+target: " 与 "
+status: final
+
+<rig-sole-list-or>
+source: " or "
+target: " 或 "
+status: final
+
+[gait]
+type: label
+
+<gait-event-contact-start>
+source: "{foot} touchdown"
+target: "{foot}触地"
+status: final
+
+<gait-event-contact-end>
+source: "{foot} lift-off"
+target: "{foot}离地"
+status: final
+
+<gait-event-double-support>
+source: "Double support"
+target: "双脚支撑"
+status: final
+
+<gait-event-flight>
+source: "Flight"
+target: "腾空"
+status: final
+
+<gait-event-cycle>
+source: "Gait cycle"
+target: "步态周期"
+status: final
+
+<gait-event-turn>
+source: "Turn"
+target: "转向"
+status: final
+
+<gait-event-jump-takeoff>
+source: "Takeoff"
+target: "起跳"
+status: final
+
+<gait-event-jump-land>
+source: "Landing"
+target: "落地"
+status: final
+
+[debug]
+type: label
+
+<rig-debug-initial-contact-decal-label>
+source: "Contact projection decal"
+target: "接地投影贴花"
+status: final
+
+<rig-debug-initial-contact-decal-hint>
+source: "At every touchdown, projects the whole foot model downward into a ground decal; the decal scrolls with the ground and is re-stamped each step."
+target: "每次触地时把整个脚部模型向下投影成地面贴花；贴花随地面滚动，每一步重新盖印。"
+status: final
+
+<rig-debug-foot-trajectory-label>
+source: "Foot trajectory"
+target: "足端运动轨迹"
+status: final
+
+<rig-debug-foot-trajectory-hint>
+source: "The spatial arc the sole traces over the whole animation; reads the toe bone attachment point, with colors distinguishing left and right."
+target: "足底在整段动画中划出的空间弧线，固定读取脚尖骨骼绑定点，颜色区分左右脚。"
+status: final
+
+<rig-debug-slip-trajectory-label>
+source: "Sole slip"
+target: "足底滑移"
+status: final
+
+<rig-debug-slip-trajectory-hint>
+source: "Slip trajectory of the currently grounded sole relative to the fixed ground, drawn in red; the accumulated slip for this stance appears next to the foot."
+target: "当前接地脚的脚底相对固定地面的滑移轨迹，红色线段；脚旁显示本次支撑累计滑移距离。"
+status: final
+
+<rig-debug-floor-penetration-label>
+source: "Floor penetration"
+target: "地板穿模"
+status: final
+
+<rig-debug-floor-penetration-hint>
+source: "Body parts below the ground are overlaid in red and always drawn on top."
+target: "地面以下的身体部分用红色覆盖，并始终绘制在最上层。"
+status: final
+
+<rig-debug-drive-impulse-label>
+source: "Drive impulse"
+target: "发力冲量"
+status: final
+
+<rig-debug-drive-impulse-hint>
+source: "Drive vector for the current stance; the arrow is anchored at the model center, its length scales at 1 N·s = 0.005 m, the head size is fixed, the impulse magnitude is labeled next to the arrow, and the left foot is cyan while the right foot is orange."
+target: "当前接地段的发力向量；箭头锚定在模型中心，箭身长度按 1 N·s = 0.005 m 缩放，箭头大小固定，箭头旁标注冲量大小，左脚青色、右脚橙色。"
+status: final
+
+<rig-debug-body-velocity-label>
+source: "Body velocity"
+target: "身体速度"
+status: final
+
+<rig-debug-body-velocity-hint>
+source: "Shows the live body velocity solved by the CBL replay at the model center; the arrow points in the world direction and its length scales at 0.16 m/(m/s)."
+target: "在模型中心显示 CBL 重放解算出的实时身体速度；箭头方向为世界方向，长度按 0.16 m/(m/s) 缩放。"
+status: final
+
+<rig-debug-original-animation-label>
+source: "Original animation ghost"
+target: "原始动画虚影"
+status: final
+
+<rig-debug-original-animation-hint>
+source: "Overlays the original animation as a translucent ghost on the CBL replay character; it shows the pose the authored clip holds at the same time and is independent of CBL parameters."
+target: "在 CBL 回放角色上叠加原始动画的半透明虚影，显示同一时刻原始片段的姿态，不随 CBL 参数变化。"
+status: final

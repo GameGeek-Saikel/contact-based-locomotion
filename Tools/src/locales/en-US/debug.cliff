@@ -1,0 +1,874 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: en-US
+title: "CBL Parameter Studio debug panel strings"
+
+[debug.tabs]
+type: label
+
+<debug-tab-generate>
+source: "Generate"
+status: initial
+
+<debug-tab-generate-hint>
+source: "Choose animations and compute their parameters automatically"
+type: description
+status: initial
+
+<debug-tab-analysis>
+source: "Analysis"
+status: initial
+
+<debug-tab-analysis-hint>
+source: "Analysis status, contact events, key metrics, warnings, and curves"
+type: description
+status: initial
+
+<debug-tab-settings>
+source: "Settings"
+status: initial
+
+<debug-tab-settings-hint>
+source: "Bone mapping, contact calibration, analysis thresholds, and project tuning"
+type: description
+status: initial
+
+<debug-tabs-label>
+source: "Debug panel tabs"
+status: initial
+
+[debug.status]
+type: label
+
+<debug-confidence-high>
+source: "High"
+status: initial
+
+<debug-confidence-medium>
+source: "Medium"
+status: initial
+
+<debug-confidence-low>
+source: "Low"
+status: initial
+
+<debug-log-level-error>
+source: "Error"
+status: initial
+
+<debug-log-level-warn>
+source: "Warning"
+status: initial
+
+<debug-log-level-success>
+source: "Success"
+status: initial
+
+<debug-log-level-info>
+source: "Info"
+status: initial
+
+<debug-log-category-asset>
+source: "Asset"
+status: initial
+
+<debug-log-category-analysis>
+source: "Analysis"
+status: initial
+
+<debug-log-category-settings>
+source: "Settings"
+status: initial
+
+<debug-log-category-export>
+source: "Export"
+status: initial
+
+<debug-log-category-persistence>
+source: "Persistence"
+status: initial
+
+<debug-log-category-app>
+source: "App"
+status: initial
+
+<debug-list-separator>
+source: ", "
+status: initial
+
+[debug.import]
+type: label
+
+<debug-import-choose>
+source: "Choose Asset Files"
+status: initial
+
+<debug-import-busy>
+source: "Working…"
+status: initial
+
+<debug-import-demo>
+source: "Load Demo Assets"
+status: initial
+
+[analysis]
+type: label
+
+<analysis-ui-summary-info>
+source: "Confidence, sampling basis, and timing all come from this analysis. Point at any row to see its definition and limits; click the confidence to open the run log."
+type: description
+status: initial
+
+<analysis-ui-contacts-info>
+source: "Grouped by foot. Click a contact interval to jump to that moment on the timeline. Slippage of unstable contacts appears in the hover tip."
+type: description
+status: initial
+
+<analysis-ui-gait-info>
+source: "Jump and flight events. Click an event to jump to that moment."
+type: description
+status: initial
+
+<analysis-ui-metrics-info>
+source: "Grouped by metric. Point at any row to see its calculation and limits. N/A means the data is insufficient for a trustworthy calculation."
+type: description
+status: initial
+
+<analysis-ui-loading-asset>
+source: "Reading the asset…"
+status: initial
+
+<analysis-ui-loading-file>
+source: "Reading {file}"
+status: initial
+
+<analysis-ui-loading-note>
+source: "The current animation is analyzed automatically once the import finishes."
+type: description
+status: initial
+
+<analysis-ui-import-failed-title>
+source: "Asset import failed"
+status: initial
+
+<analysis-ui-import-failed-hint>
+source: "No asset is available right now; a failed import does not damage saved parameters. Retry after adding the missing files."
+type: description
+status: initial
+
+<analysis-ui-no-asset-title>
+source: "No asset imported"
+status: initial
+
+<analysis-ui-no-asset-description>
+source: "Importing an FBX, glTF, or GLB animation asset starts the analysis automatically."
+type: description
+status: initial
+
+<analysis-ui-no-asset-hint>
+source: "Multi-file glTF (.gltf + .bin + textures) is supported; you can also load the demo assets from the top toolbar."
+type: description
+status: initial
+
+<analysis-ui-no-clips-title>
+source: "The asset has no animation clips"
+status: initial
+
+<analysis-ui-no-clips-description>
+source: "The current asset holds only a static model; the analysis needs a clip with skeletal animation."
+type: description
+status: initial
+
+<analysis-ui-no-clips-hint>
+source: "Choose an asset that contains animation, or check the clip list on the timeline."
+type: description
+status: initial
+
+<analysis-ui-missing-bones-title>
+source: "Cannot analyze: required bones are missing"
+status: initial
+
+<analysis-ui-missing-bones-description>
+source: "Unmapped: {bones}. The analysis needs the root bone and both feet."
+type: description
+status: initial
+
+<analysis-ui-missing-bones-hint>
+source: "The preview still works. Assign the bones on the Settings tab; the analysis runs again after any change."
+type: description
+status: initial
+
+<analysis-ui-go-to-settings>
+source: "Go to Settings"
+status: initial
+
+<analysis-ui-no-clip-title>
+source: "No animation selected"
+status: initial
+
+<analysis-ui-no-clip-description>
+source: "Select an animation clip on the bottom timeline and the analysis starts automatically."
+type: description
+status: initial
+
+<analysis-ui-no-clip-hint>
+source: "You can also re-import the asset to trigger its default animation."
+type: description
+status: initial
+
+<analysis-ui-loop-mode-auto>
+source: "Automatic"
+status: initial
+
+<analysis-ui-loop-mode-loop>
+source: "Loop"
+status: initial
+
+<analysis-ui-loop-mode-once>
+source: "Once"
+status: initial
+
+<analysis-ui-loop-hint-pending>
+source: "Automatic detection has not finished. Choosing a mode re-analyzes immediately and updates the preview."
+type: description
+status: initial
+
+<analysis-ui-loop-hint-manual>
+source: "Automatic: {auto}. Currently set manually: {manual}."
+type: description
+status: initial
+
+<analysis-ui-loop-hint-auto>
+source: "Automatic: {auto} (confidence {confidence})."
+type: description
+status: initial
+
+<analysis-ui-loop-evidence>
+source: "Evidence:"
+status: initial
+
+<analysis-ui-expired>
+source: "Analysis settings or the bone mapping changed, so the old result expired; recomputing."
+type: sentence
+status: initial
+
+<analysis-ui-idle>
+source: "Waiting for automatic analysis."
+type: sentence
+status: initial
+
+<analysis-ui-confidence-no-reasons>
+source: "The analysis gave no specific reason."
+type: description
+status: initial
+
+<analysis-ui-confidence-sources>
+source: "Confidence sources:"
+status: initial
+
+<analysis-ui-confidence-source-line>
+source: "· {reason}"
+status: initial
+
+<analysis-ui-confidence-open-log>
+source: "Open the run log ({count, plural, one {# warning} other {# warnings}})."
+type: description
+status: initial
+
+<analysis-ui-summary-title>
+source: "Summary"
+status: initial
+
+<analysis-ui-confidence-label>
+source: "Confidence"
+status: initial
+
+<analysis-ui-clip-label>
+source: "Animation"
+status: initial
+
+<analysis-ui-clip-hint>
+source: "The animation clip this analysis used; the animation ID is the profile key."
+type: description
+status: initial
+
+<analysis-ui-loop-type-label>
+source: "Animation type"
+status: initial
+
+<analysis-ui-duration-label>
+source: "Duration"
+status: initial
+
+<analysis-ui-duration-hint>
+source: "Animation clip duration; the analysis samples evenly from 0 to the duration."
+type: description
+status: initial
+
+<analysis-ui-sample-count-label>
+source: "Sample frames"
+status: initial
+
+<analysis-ui-sample-count-hint>
+source: "Analysis sample frames = round(duration × sample rate) + 1."
+type: description
+status: initial
+
+<analysis-ui-effective-rate-label>
+source: "Effective sample rate"
+status: initial
+
+<analysis-ui-effective-rate-hint>
+source: "Effective sample rate = (sample frames − 1) / duration."
+type: description
+status: initial
+
+<analysis-ui-timings-label>
+source: "Sampling / processing"
+status: initial
+
+<analysis-ui-timings-hint>
+source: "Separate durations for sampling and post-processing."
+type: description
+status: initial
+
+<analysis-ui-total-time-label>
+source: "Total time"
+status: initial
+
+<analysis-ui-total-time-worker>
+source: "{time} ms · Worker"
+status: initial
+
+<analysis-ui-total-time-main>
+source: "{time} ms · Main thread"
+status: initial
+
+<analysis-ui-total-time-hint>
+source: "Total duration of this analysis; Worker means post-processing ran on a worker thread."
+type: description
+status: initial
+
+<analysis-ui-ground-label>
+source: "Ground"
+status: initial
+
+<analysis-ui-ground-value>
+source: "World origin · 0.000 m"
+status: initial
+
+<analysis-ui-ground-hint>
+source: "Analysis and preview share one fixed ground plane: world origin Z = 0."
+type: description
+status: initial
+
+<analysis-ui-sole-probe-label>
+source: "Sole probes"
+status: initial
+
+<analysis-ui-sole-probe-value>
+source: "Heel + toe"
+status: initial
+
+<analysis-ui-sole-probe-hint>
+source: "Two probes, heel and forefoot; only both touching counts as a loadable contact."
+type: description
+status: initial
+
+<analysis-ui-root-motion-detected>
+source: "Root motion"
+status: initial
+
+<analysis-ui-in-place>
+source: "In place"
+status: initial
+
+<analysis-ui-root-motion-hint>
+source: "Decided by horizontal root bone displacement; in-place clips have the root displacement removed in the preview, while the analysis still uses the raw data."
+type: description
+status: initial
+
+<analysis-ui-started-at-label>
+source: "Analysis started"
+status: initial
+
+<analysis-ui-started-at-hint>
+source: "Local time when this analysis started."
+type: description
+status: initial
+
+<analysis-ui-algorithm-version-label>
+source: "Algorithm version"
+status: initial
+
+<analysis-ui-algorithm-version-hint>
+source: "Analysis algorithm version; a version change can alter the metrics."
+type: description
+status: initial
+
+<analysis-ui-settings-hash-label>
+source: "Settings hash"
+status: initial
+
+<analysis-ui-settings-hash-hint>
+source: "Hash of the settings and bone mapping, used to tell whether the analysis result expired."
+type: description
+status: initial
+
+<analysis-ui-optional-bones-label>
+source: "Optional bones"
+status: initial
+
+<analysis-ui-optional-bones-value>
+source: "{count} unmapped"
+status: initial
+
+<analysis-ui-optional-bones-hint>
+source: "Unmapped: {bones}. Missing them reduces the accuracy of the center of mass and toe contacts."
+type: description
+status: initial
+
+<analysis-ui-contacts-title>
+source: "Contact events"
+status: initial
+
+<analysis-ui-contact-interval-label>
+source: "Contact intervals"
+status: initial
+
+<analysis-ui-not-detected>
+source: "Not detected"
+status: initial
+
+<analysis-ui-contact-none-hint>
+source: "No stable contact intervals; check the ground height and the sole probes."
+type: description
+status: initial
+
+<analysis-ui-contact-none-foot-hint>
+source: "This foot has no stable contact interval."
+type: description
+status: initial
+
+<analysis-ui-foot-left>
+source: "Left foot"
+status: initial
+
+<analysis-ui-foot-right>
+source: "Right foot"
+status: initial
+
+<analysis-ui-contact-wrapped-hint>
+source: "Wrapped contact: this stance passes the clip end and continues into the next loop, counted as one contact."
+type: description
+status: initial
+
+<analysis-ui-contact-hint>
+source: "Click to jump to {start}. Mean sole height {height} m, slip {slip} m."
+type: description
+status: initial
+
+<analysis-ui-gait-title>
+source: "Jumps and flight"
+status: initial
+
+<analysis-ui-event-label>
+source: "Event"
+status: initial
+
+<analysis-ui-gait-none-hint>
+source: "The current animation has no jump or flight events."
+type: description
+status: initial
+
+<analysis-ui-seek-hint>
+source: "Click to jump to {time}."
+type: description
+status: initial
+
+<analysis-ui-remaining-events>
+source: "Remaining events"
+status: initial
+
+<analysis-ui-remaining-events-value>
+source: "{count, plural, one {# event} other {# events}}"
+status: initial
+
+<analysis-ui-remaining-events-hint>
+source: "Only the first 24 events are listed; all events are still drawn on the timeline."
+type: description
+status: initial
+
+<analysis-ui-metrics-title>
+source: "Key metrics"
+status: initial
+
+[generate]
+type: label
+
+<generate-ui-scope-label>
+source: "Generation scope"
+status: initial
+
+<generate-ui-search-placeholder>
+source: "Search animations…"
+status: initial
+
+<generate-ui-search-label>
+source: "Search generation animations"
+status: initial
+
+<generate-ui-filter-label>
+source: "Filter generation animations"
+status: initial
+
+<generate-ui-filter-title>
+source: "Filter animations (showing {visible} / {total})"
+status: initial
+
+<generate-ui-filter-group>
+source: "Generation filters"
+status: initial
+
+<generate-ui-only-demo>
+source: "Demo only ({count})"
+status: initial
+
+<generate-ui-only-selected>
+source: "Selected only ({count})"
+status: initial
+
+<generate-ui-filter-summary>
+source: "Showing {visible} / {total}"
+status: initial
+
+<generate-ui-select-all-label>
+source: "Select all generation animations"
+status: initial
+
+<generate-ui-select-all-title>
+source: "Select or clear all currently filtered results"
+status: initial
+
+<generate-ui-column-name>
+source: "Animation name"
+status: initial
+
+<generate-ui-column-time>
+source: "Animation time"
+status: initial
+
+<generate-ui-no-clips>
+source: "The current asset has no animation clips."
+type: sentence
+status: initial
+
+<generate-ui-no-asset>
+source: "No animated asset has been imported yet."
+type: sentence
+status: initial
+
+<generate-ui-no-match>
+source: "No animations match."
+type: sentence
+status: initial
+
+<generate-ui-select-clip>
+source: "Generate {name}"
+status: initial
+
+<generate-ui-clip-tracks>
+source: "{name} · {count, plural, one {# track} other {# tracks}}"
+status: initial
+
+<generate-ui-preparing>
+source: "Preparing the computation…"
+status: initial
+
+<generate-ui-computing>
+source: "Computing {name}"
+status: initial
+
+<generate-ui-action-cancel-hint>
+source: "Cancel this automatic computation; clips that already finished keep their results."
+type: description
+status: initial
+
+<generate-ui-action-empty-hint>
+source: "Select at least one animation to compute parameters for."
+type: description
+status: initial
+
+<generate-ui-action-run-hint>
+source: "Analyze the selected animations in order and write contact rows from the results; existing contact parameters are overwritten."
+type: description
+status: initial
+
+<generate-ui-cancel>
+source: "Cancel"
+status: initial
+
+<generate-ui-run>
+source: "Compute Animation Parameters"
+status: initial
+
+[rig]
+type: label
+
+<rig-ui-slot-info>
+source: "Automatic matching and its confidence come from alias matching after name normalization; a manual override applies immediately. Changing any mapping marks the old analysis expired and re-analyzes automatically, while the preview stays available. Missing required bones disables the analysis; missing optional bones only reduce the accuracy of toe contacts and the center-of-mass estimate."
+type: description
+status: initial
+
+<rig-ui-sole-info>
+source: "At bind pose, calibrate the lowest sole points of the heel and forefoot into the foot/toe bone local space; they follow the bone every frame. Both probes touching counts as a loadable contact, either one touching as visual contact. When it fails, fall back to the foot/toe bone position plus an adjustable offset."
+type: description
+status: initial
+
+<rig-ui-source-auto>
+source: "Automatic match"
+status: initial
+
+<rig-ui-source-manual>
+source: "Manual"
+status: initial
+
+<rig-ui-source-unmapped>
+source: "Unmapped"
+status: initial
+
+<rig-ui-required-bone>
+source: "Required bone"
+status: initial
+
+<rig-ui-optional-bone>
+source: "Optional bone"
+status: initial
+
+<rig-ui-source>
+source: "Source: {source}"
+status: initial
+
+<rig-ui-confidence>
+source: "Confidence: {confidence}"
+status: initial
+
+<rig-ui-candidates>
+source: "Candidates: {candidates}"
+status: initial
+
+<rig-ui-foot-left>
+source: "Left foot"
+status: initial
+
+<rig-ui-foot-right>
+source: "Right foot"
+status: initial
+
+<rig-ui-reset-sole-offset>
+source: "Reset the {foot} fallback offset to the measured {value}"
+status: initial
+
+<rig-ui-effective-probe>
+source: "Effective probe for analysis: {note}"
+status: initial
+
+<rig-ui-heel-probe>
+source: "Heel probe"
+status: initial
+
+<rig-ui-heel-probe-hint>
+source: "The heel probe rides on the foot bone, calibrated from the bone-local coordinates measured at bind pose, and follows the bone every frame; it works with the toe probe to judge whole-foot contact."
+type: description
+status: initial
+
+<rig-ui-toe-probe>
+source: "Forefoot probe"
+status: initial
+
+<rig-ui-toe-probe-hint>
+source: "The forefoot probe rides on the forefoot/toe bone, calibrated the same way as the heel probe and using the lowest sole point; only both probes touching counts as a loadable contact."
+type: description
+status: initial
+
+<rig-ui-fallback-offset>
+source: "Fallback offset"
+status: initial
+
+<rig-ui-no-sole-param>
+source: "The parameter catalog has no sole offset entry."
+type: sentence
+status: initial
+
+<rig-ui-unmapped-option>
+source: "— Unmapped —"
+status: initial
+
+<rig-ui-bone-from-session>
+source: "{name} (from session)"
+status: initial
+
+<rig-ui-missing-required-lead>
+source: "Missing required bones:"
+status: initial
+
+<rig-ui-missing-required-detail>
+source: " {bones}. Analysis is disabled; assign them below."
+type: description
+status: initial
+
+<rig-ui-missing-optional>
+source: "Optional bones unmapped: {bones}."
+type: sentence
+status: initial
+
+<rig-ui-mapping-title>
+source: "Mapping"
+status: initial
+
+<rig-ui-mapping-empty>
+source: "Import an asset with skeletal animation and the root bone, hips, and both feet are matched here automatically."
+type: description
+status: initial
+
+<rig-ui-mapping-static>
+source: "The current asset is a static mesh, so no bone mapping can be built; the preview still works."
+type: description
+status: initial
+
+<rig-ui-sole-title>
+source: "Contact calibration"
+status: initial
+
+<rig-ui-sole-empty>
+source: "After an asset is imported, the heel and forefoot sole probes are estimated here."
+type: description
+status: initial
+
+[metric]
+type: label
+
+<metric-view-speed>
+source: "Root speed"
+status: initial
+
+<metric-view-accel>
+source: "Root acceleration"
+status: initial
+
+<metric-view-height>
+source: "Foot height"
+status: initial
+
+<metric-view-friction>
+source: "Friction demand"
+status: initial
+
+<metric-view-fallback>
+source: "Analysis curve"
+status: initial
+
+<metric-series-left-foot>
+source: "Left foot"
+status: initial
+
+<metric-series-right-foot>
+source: "Right foot"
+status: initial
+
+<metric-series-label>
+source: "{label} ({unit})"
+status: initial
+
+<metric-series-separator>
+source: ", "
+status: initial
+
+<metric-chart-label>
+source: "{view} curve: {series}; {count, plural, one {# sample} other {# samples}}."
+type: description
+status: initial
+
+<metric-no-data>
+source: "No sample data to plot."
+type: sentence
+status: initial
+
+[settings]
+type: label
+
+<settings-ui-analysis-info>
+source: "These values belong to the analysis and preview and are not written to the motion profile. Changing one re-runs the analysis automatically and first marks the old result expired; automatic contact rows that were not edited manually refresh with the new analysis."
+type: description
+status: initial
+
+<settings-ui-tuning-info>
+source: "Tuning values from the motion system; they drive design checks and warnings only and change neither the analysis algorithm nor the automatic contact parameters. Invalid values are rejected in place with a reason and are never written to state."
+type: description
+status: initial
+
+<settings-ui-up-axis-label>
+source: "Up axis"
+status: initial
+
+<settings-ui-up-axis-description>
+source: "The asset up axis; Y-up assets are rotated to Z-up (X forward / Y right / Z up) before display and sampling."
+type: description
+status: initial
+
+<settings-ui-contact-mode-label>
+source: "Contact mode"
+status: initial
+
+<settings-ui-contact-mode-description>
+source: "Both probes: the heel and toe must both touch to enter a loadable contact. Either probe: any touch counts as visual contact."
+type: description
+status: initial
+
+<settings-ui-contact-mode-both>
+source: "Both probes touching"
+status: initial
+
+<settings-ui-contact-mode-any>
+source: "Either probe touching"
+status: initial
+
+<settings-ui-root-motion-mode-label>
+source: "Root Motion mode"
+status: initial
+
+<settings-ui-root-motion-mode-description>
+source: "Automatic decides by root displacement. Root motion keeps the displacement; in-place removes it in the preview while the analysis still uses the raw data."
+type: description
+status: initial
+
+<settings-ui-root-motion-mode-auto>
+source: "Automatic"
+status: initial
+
+<settings-ui-root-motion-mode-root>
+source: "Root motion"
+status: initial
+
+<settings-ui-root-motion-mode-in-place>
+source: "In place"
+status: initial
+
+<settings-ui-reset-label>
+source: "Reset \"{label}\" to the default"
+status: initial
+
+<settings-ui-value-rejected>
+source: "The value was not accepted."
+type: sentence
+status: initial
+
+<settings-ui-analysis-title>
+source: "Analysis thresholds"
+status: initial
+
+<settings-ui-tuning-title>
+source: "Project tuning"
+status: initial

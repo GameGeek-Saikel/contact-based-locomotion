@@ -1,0 +1,110 @@
+/* Application menu bar under the archive title. */
+
+.menubar {
+  grid-column: 2;
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  height: 32px;
+  padding: 0 var(--sp-3) var(--sp-1) 0;
+  background: transparent;
+  min-width: 0;
+}
+
+.menubar__menus {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+.menubar__item {
+  height: 24px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--c-text-muted);
+  font-size: var(--fs-12);
+  white-space: nowrap;
+}
+
+.menubar__item:first-child {
+  padding-left: 0;
+}
+
+.menubar__item:hover,
+.menubar__item--open {
+  background: var(--c-surface-2);
+  color: var(--c-text);
+}
+
+.menu-popup {
+  position: fixed;
+  z-index: 95;
+  width: 236px;
+  padding: 4px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-2);
+  background: var(--c-surface);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+}
+
+.menu-popup__item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--c-text);
+  font-size: var(--fs-12);
+  text-align: left;
+}
+
+.menu-popup__item:hover:not(:disabled) {
+  background: var(--c-surface-3);
+}
+
+.menu-popup__item:disabled {
+  color: var(--c-text-faint);
+  opacity: 0.6;
+}
+
+.menu-popup__check {
+  flex: 0 0 14px;
+  width: 14px;
+  color: var(--c-accent);
+  font-size: var(--fs-11);
+  text-align: center;
+}
+
+.menu-popup__label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.menu-popup__shortcut {
+  flex: 0 0 auto;
+  color: var(--c-text-faint);
+  font-size: var(--fs-11);
+}
+
+.menu-popup__separator {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--c-line);
+}
+
+.menu-popup__group {
+  padding: 5px 10px 2px;
+  font-size: var(--fs-11);
+  color: var(--c-text-faint);
+}

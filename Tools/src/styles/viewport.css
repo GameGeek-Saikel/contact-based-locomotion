@@ -1,0 +1,502 @@
+/* Viewport chrome: canvas stage, empty state, banners, fallback, and drop veil. */
+
+.viewport-root {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  user-select: none;
+  container-type: inline-size;
+}
+
+.viewport-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.viewport-stage canvas,
+.viewport-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+/* ---------- Debug preview labels ---------- */
+.viewport-debug-labels {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.viewport-debug-label {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 4px 9px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: var(--radius-2);
+  background: rgba(6, 10, 15, 0.92);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+  color: var(--c-text);
+  font-family: var(--font-mono);
+  font-size: var(--fs-15);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8);
+  will-change: transform;
+}
+
+/* ---------- Current animation label ---------- */
+.viewport-clip-label {
+  position: absolute;
+  top: var(--sp-3);
+  left: var(--sp-3);
+  z-index: 3;
+  max-width: calc(100% - 168px);
+  color: rgba(226, 235, 245, 0.72);
+  font-family: var(--font-ui);
+  font-size: var(--fs-18);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
+.viewport-clip-label__name {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* On a narrow preview, drop the label under the top-right tools so it stays readable. */
+@container (max-width: 520px) {
+  .viewport-clip-label {
+    top: calc(var(--sp-3) + 34px);
+    max-width: calc(100% - 24px);
+    font-size: var(--fs-15);
+  }
+}
+
+/* ---------- Camera reset tool ---------- */
+.viewport-top-tools {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  z-index: 3;
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.viewport-camera-tools {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.viewport-tool-btn {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-2);
+  background: rgba(13, 18, 25, 0.82);
+  color: var(--c-text-muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.viewport-tool-btn:hover:not(:disabled) {
+  background: rgba(22, 30, 41, 0.94);
+  color: var(--c-text);
+}
+
+.viewport-tool-btn:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.viewport-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* ---------- Viewport options menu ---------- */
+.viewport-view-menu {
+  position: relative;
+}
+
+.viewport-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 168px;
+  padding: 4px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-2);
+  background: var(--c-surface);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5);
+}
+
+.viewport-menu__item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--c-text);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  text-align: left;
+  cursor: pointer;
+}
+
+.viewport-menu__item:hover {
+  background: var(--c-surface-3);
+}
+
+.viewport-menu__check {
+  flex: 0 0 14px;
+  width: 14px;
+  color: var(--c-accent);
+  font-size: var(--fs-11);
+  text-align: center;
+}
+
+/* ---------- Navigation gizmo ---------- */
+.viewport-gizmo {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 104px;
+  height: 104px;
+  z-index: 3;
+  pointer-events: none;
+  user-select: none;
+}
+
+.viewport-gizmo-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.viewport-gizmo-line {
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.viewport-gizmo-negative {
+  stroke-width: 2;
+}
+
+.viewport-gizmo-axis {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid rgba(8, 12, 17, 0.92);
+  border-radius: 50%;
+  background: var(--gizmo-color);
+  color: #081018;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.viewport-gizmo-axis:hover,
+.viewport-gizmo-axis[data-active="true"] {
+  outline: 2px solid rgba(255, 255, 255, 0.85);
+  outline-offset: 1px;
+}
+
+/* ---------- Empty state ---------- */
+.viewport-empty {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  padding: var(--sp-4);
+  overflow-y: auto;
+  background:
+    radial-gradient(ellipse at 50% 34%, rgba(240, 178, 60, 0.06), transparent 60%),
+    repeating-linear-gradient(90deg, transparent 0 47px, rgba(255, 255, 255, 0.014) 47px 48px),
+    repeating-linear-gradient(0deg, transparent 0 47px, rgba(255, 255, 255, 0.014) 47px 48px);
+}
+
+.viewport-empty-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  width: min(560px, 100%);
+  padding: var(--sp-5);
+  border: 1px dashed var(--c-line-strong);
+  border-radius: var(--radius-3);
+  background: rgba(13, 18, 25, 0.94);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+}
+
+.empty-eyebrow {
+  font-size: var(--fs-11);
+  letter-spacing: 0.08em;
+  color: var(--c-accent);
+}
+
+.empty-title {
+  font-size: var(--fs-18);
+}
+
+.empty-hint {
+  color: var(--c-text-muted);
+  line-height: 1.6;
+}
+
+.empty-formats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.empty-formats li {
+  padding: 2px 6px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-1);
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--c-text-muted);
+}
+
+.empty-actions {
+  display: flex;
+  gap: var(--sp-2);
+}
+
+.empty-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.empty-progress-line {
+  font-size: var(--fs-11);
+  color: var(--c-text-muted);
+}
+
+.empty-progress-track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--c-surface-3);
+  overflow: hidden;
+}
+
+.empty-progress-fill {
+  height: 100%;
+  background: var(--c-accent);
+  transition: width 120ms ease-out;
+}
+
+.empty-error {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid rgba(236, 106, 106, 0.45);
+  border-left-width: 3px;
+  border-radius: var(--radius-2);
+  background: rgba(60, 18, 18, 0.35);
+}
+
+.empty-error-title {
+  color: #f3a7a7;
+}
+
+.empty-error-detail {
+  font-size: var(--fs-11);
+  color: var(--c-text-muted);
+  word-break: break-word;
+}
+
+.empty-error-subtitle {
+  font-size: var(--fs-11);
+  color: var(--c-text-muted);
+}
+
+.empty-error-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.empty-error-list {
+  margin: 0;
+  padding-left: var(--sp-4);
+  font-size: var(--fs-11);
+  color: var(--c-text);
+}
+
+.empty-foot {
+  font-size: var(--fs-11);
+  color: var(--c-text-faint);
+}
+
+/* ---------- WebGL fallback ---------- */
+.viewport-fallback {
+  position: absolute;
+  inset: var(--sp-4);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  align-content: center;
+  justify-content: center;
+  padding: var(--sp-5);
+  border: 1px solid rgba(236, 106, 106, 0.4);
+  border-radius: var(--radius-3);
+  background: rgba(16, 20, 26, 0.96);
+  max-width: 620px;
+  margin: auto;
+  height: fit-content;
+}
+
+.viewport-fallback-title {
+  font-size: var(--fs-15);
+  color: var(--c-error);
+}
+
+.viewport-fallback-body {
+  color: var(--c-text-muted);
+  word-break: break-word;
+}
+
+.viewport-fallback-list {
+  margin: 0;
+  padding-left: var(--sp-4);
+  color: var(--c-text-muted);
+  font-size: var(--fs-12);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* ---------- Banners ---------- */
+.viewport-banner {
+  position: absolute;
+  left: 50%;
+  top: var(--sp-2);
+  transform: translateX(-50%);
+  z-index: 4;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  width: min(560px, calc(100% - 32px));
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-2);
+  background: rgba(17, 23, 32, 0.96);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+}
+
+.viewport-banner-dot {
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: var(--c-info);
+}
+
+.viewport-banner[data-level="warn"] .viewport-banner-dot {
+  background: var(--c-warn);
+}
+
+.viewport-banner[data-level="error"] .viewport-banner-dot {
+  background: var(--c-error);
+}
+
+.viewport-banner-body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.viewport-banner-title {
+  font-size: var(--fs-12);
+}
+
+.viewport-banner-detail {
+  margin-top: 2px;
+  font-size: var(--fs-11);
+  color: var(--c-text-muted);
+  word-break: break-word;
+}
+
+/* Compact helper shared by viewport banners. */
+.btn--small {
+  height: 22px;
+  padding: 0 var(--sp-2);
+  font-size: var(--fs-11);
+}
+
+.viewport-banner-close {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--c-text-faint);
+}
+
+.viewport-banner-close:hover {
+  color: var(--c-text);
+  background: var(--c-surface-3);
+}
+
+/* ---------- Drop veil ---------- */
+.viewport-drop-veil {
+  position: absolute;
+  inset: var(--sp-2);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  border: 2px dashed var(--c-accent);
+  border-radius: var(--radius-3);
+  background: rgba(240, 178, 60, 0.07);
+  pointer-events: none;
+}
+
+.viewport-drop-title {
+  font-size: var(--fs-15);
+  color: var(--c-accent-strong);
+}
+
+.viewport-drop-hint {
+  font-size: var(--fs-12);
+  color: var(--c-text-muted);
+}

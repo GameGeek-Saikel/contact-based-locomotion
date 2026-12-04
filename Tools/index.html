@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23121a24'/%3E%3Cpath d='M0 0h16L0 16z' fill='%23f0b23c'/%3E%3Cpath d='M16 16H1L16 1z' fill='%233a4c63'/%3E%3C/svg%3E"
+    />
+    <meta name="description" content="CBL Parameter Studio: analyze locomotion animation and author CBL locomotion profiles." />
+    <title>CBL Parameter Studio</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0b0e12; }
+      #boot { position: fixed; inset: 0; display: grid; place-items: center; color: #8b96a5;
+        font: 12px/1.6 "Segoe UI", system-ui, sans-serif; letter-spacing: 0.04em; }
+      .file-guard { max-width: 640px; padding: 32px 36px; border: 1px solid #263140;
+        border-radius: 6px; background: #111720; color: #d9e1ec;
+        font: 13px/1.7 "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif; letter-spacing: 0; }
+      .file-guard h1 { margin: 0 0 10px; font-size: 17px; color: #f0b23c; }
+      .file-guard p { margin: 0 0 10px; }
+      .file-guard ol { margin: 0 0 12px; padding-left: 20px; }
+      .file-guard li { margin: 4px 0; }
+      .file-guard code { font-family: "Cascadia Mono", Consolas, monospace; color: #ffc85c; }
+      .file-guard a { color: #ffc85c; }
+      .file-guard .hint { color: #93a1b5; font-size: 12px; }
+      a.file-guard-cta { display: inline-block; margin: 6px 0 12px; padding: 6px 14px;
+        border: 1px solid rgba(240, 178, 60, 0.42); border-radius: 4px;
+        background: rgba(240, 178, 60, 0.16); color: #ffc85c; text-decoration: none; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <div id="boot">Loading the studio…</div>
+    <noscript>This tool requires JavaScript and WebGL 2.</noscript>
+    <script>
+      // Double-click guard. index.html is the Vite dev/build entry and cannot run from
+      // the local filesystem; the distributable is dist-standalone/locomotion-studio.html. When someone
+      // opens this file directly, explain what to open instead of leaving a blank screen.
+      (function () {
+        if (location.protocol !== "file:") return;
+        function explain() {
+          var root = document.getElementById("root");
+          if (root !== null && root.childElementCount > 0) return;
+          var host = document.getElementById("boot");
+          if (host === null) return;
+          var prefix = /\/(?:dist|dist-standalone)\/[^/]+$/.test(location.pathname) ? "../" : "./";
+          var target = prefix + "dist-standalone/locomotion-studio.html";
+          host.innerHTML =
+            '<div class="file-guard">' +
+            '<h1>This file cannot run from the local filesystem</h1>' +
+            '<p><code>index.html</code> is the development and build entry. Its scripts must be compiled and served by Vite. ' +
+            'When opened directly, the browser blocks module scripts for CORS reasons and the page stays on “Loading”.</p>' +
+            '<p>To use the tool, open the single-file build below:</p>' +
+            '<a class="file-guard-cta" href="' + target + '">Open dist-standalone/locomotion-studio.html</a>' +
+            '<ol>' +
+            '<li>If the file is missing, run <code>npm ci</code> and <code>npm run build:standalone</code> in <code>Tools/</code>.</li>' +
+            '<li>The <code>locomotion-studio.html</code> at the root of the extracted release zip ' +
+            '(<code>release/locomotion-parameter-studio-*.zip</code>) also opens directly.</li>' +
+            '<li>For development, run <code>npm run dev</code> and open the http address printed in the terminal.</li>' +
+            '</ol>' +
+            '<p class="hint">The single-file build inlines every script, style, and worker. It needs no server and makes no network requests; import the UAL files from Demo/Assets with the import button.</p>' +
+            '</div>';
+          host.style.cssText = "position:static;display:block;padding:48px 24px;";
+          document.body.style.overflow = "auto";
+        }
+        window.addEventListener("load", function () { setTimeout(explain, 60); });
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

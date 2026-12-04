@@ -1,0 +1,79 @@
+# CBL - Contact-Based Locomotion (https://github.com/GameGeek-Saikel/contact-based-locomotion)
+# SPDX-FileCopyrightText: 2026 Saikel-Orado-Liu aka GameGeek-Saikel
+# SPDX-License-Identifier: MIT
+#
+# @file .clang-format
+# @brief 依据《C++ 开发手册》2.9 节代码格式化规则生成的配置。
+---
+Language: Cpp
+BasedOnStyle: LLVM
+Standard: c++20
+
+# 手册 2.9.3：4 空格缩进、禁止 Tab。
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+ContinuationIndentWidth: 4
+
+# 手册 2.9.1：每行至多 120 字符（软限制）。
+ColumnLimit: 120
+
+# 禁止自动重排注释：clang-format 按字符数而非显示宽度计算，
+# 中文注释的实际显示宽度是字符数的两倍，重排会破坏手工换行；
+# 且 /** */ 文档块的行结构（空行分段、@param 对齐）有意义。
+ReflowComments: false
+
+# 手册 2.9.19：public/protected/private 不缩进。
+AccessModifierOffset: -4
+
+# 手册的命名空间收尾示例写作 "}  // namespace X"（两个空格）。
+SpacesBeforeTrailingComments: 2
+
+# 手册 2.9.7：Allman 大括号。
+BreakBeforeBraces: Allman
+
+# 手册 2.9.12：指针与引用符号靠近类型。
+PointerAlignment: Left
+ReferenceAlignment: Pointer
+DerivePointerAlignment: false
+
+# 手册 2.9.23：命名空间内容额外缩进。
+NamespaceIndentation: All
+FixNamespaceComments: true
+
+# 手册 2.9.4：统一使用 {} 初始化。
+Cpp11BracedListStyle: true
+SpaceBeforeCpp11BracedList: false
+
+# 分支与循环一律加大括号（手册 2.9.11）。
+InsertBraces: true
+AllowShortBlocksOnASingleLine: Never
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortCaseLabelsOnASingleLine: false
+
+# 手册 2.9.16：构造初始化列表换行时每成员一行。
+PackConstructorInitializers: Never
+BreakConstructorInitializers: BeforeColon
+
+# 长签名优先在左括号后断行，避免返回类型与函数名被拆散。
+PenaltyReturnTypeOnItsOwnLine: 1000
+
+# 参数不紧凑堆叠，便于审查。
+BinPackArguments: false
+BinPackParameters: false
+AlignAfterOpenBracket: Align
+
+# 手册 2.9.6：switch 的 case 缩进一级。
+IndentCaseLabels: true
+IndentCaseBlocks: false
+
+# 包含顺序由人工按手册 2.2.6 维护，格式化器不重排。
+SortIncludes: Never
+IncludeBlocks: Preserve
+
+# 手册 2.9.26：模板尖括号内不留空格。
+SpaceAfterTemplateKeyword: false
+SpaceBeforeParens: ControlStatements
+...

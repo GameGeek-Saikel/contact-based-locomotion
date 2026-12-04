@@ -1,0 +1,720 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: en-US
+title: "CBL Parameter Studio timeline, viewport, and debug preview strings"
+
+[timeline.rail]
+type: label
+
+<timeline-rail-label>
+source: "Animation selection rail"
+status: initial
+
+<timeline-rail-search-placeholder>
+source: "Search animations…"
+status: initial
+
+<timeline-rail-search-label>
+source: "Search animations"
+status: initial
+
+<timeline-rail-filter-label>
+source: "Filter animations"
+status: initial
+
+<timeline-rail-filter-title>
+source: "Filter animations (showing {shown} of {total})"
+status: initial
+
+<timeline-rail-filter-group>
+source: "Animation filters"
+status: initial
+
+<timeline-rail-demo-only>
+source: "Demo only"
+status: initial
+
+<timeline-rail-showing>
+source: "Showing {shown} of {total}"
+status: initial
+
+<timeline-rail-list-label>
+source: "Animation list"
+status: initial
+
+<timeline-rail-empty-no-clips>
+source: "The current asset has no animation clips."
+type: sentence
+status: initial
+
+<timeline-rail-empty-no-match>
+source: "No animation names match."
+type: sentence
+status: initial
+
+<timeline-clip-summary>
+source: "{name} · {duration} s · {count, plural, one {# track} other {# tracks}}"
+status: initial
+
+<timeline-clip-summary-source>
+source: "{name} · {duration} s · {count, plural, one {# track} other {# tracks}} · {source}"
+status: initial
+
+[timeline.region]
+type: label
+
+<timeline-region-label>
+source: "Timeline and playback controls"
+status: initial
+
+<timeline-resize-rail>
+source: "Resize the animation rail"
+status: initial
+
+<timeline-rail-disabled-loading>
+source: "Importing the asset…"
+status: initial
+
+<timeline-rail-disabled-empty>
+source: "No asset imported yet"
+status: initial
+
+<timeline-rail-disabled-no-clips>
+source: "The current asset has no animation clips"
+status: initial
+
+[timeline.tracks]
+type: label
+
+<timeline-lane-left>
+source: "Left foot"
+status: initial
+
+<timeline-lane-right>
+source: "Right foot"
+status: initial
+
+<timeline-seek-label>
+source: "Timeline position"
+status: initial
+
+<timeline-value-text>
+source: "{timecode}, {milliseconds} ms"
+status: initial
+
+<timeline-zero-time>
+source: "0 ms"
+status: initial
+
+<timeline-tooltip-sub>
+source: "Frame {frame} · {milliseconds} ms"
+status: initial
+
+<timeline-stale>
+source: "The analysis data is stale; reanalyzing…"
+type: sentence
+status: initial
+
+<timeline-keyboard-help>
+source: "The timeline is keyboard operable: Left and Right step one frame, Shift steps ten frames, Home jumps to the start, End jumps to the end, and Space plays or pauses."
+type: description
+status: initial
+
+<timeline-contact-summary>
+source: "Left foot: {left, plural, one {# contact} other {# contacts}}; right foot: {right, plural, one {# contact} other {# contacts}}."
+type: sentence
+status: initial
+
+[timeline.notice]
+type: label
+
+<timeline-notice-no-clip-title>
+source: "No animation selected"
+status: initial
+
+<timeline-notice-no-clip-detail>
+source: "Choose an animation in the animation list at the far left of the timeline."
+type: sentence
+status: initial
+
+<timeline-notice-no-clip-empty-detail>
+source: "Import an asset or load the demo assets to show the animation timeline here."
+type: sentence
+status: initial
+
+<timeline-notice-zero-duration-title>
+source: "Zero-length animation"
+status: initial
+
+<timeline-notice-zero-duration-detail>
+source: "This animation is 0 s long, so seeking and playback are unavailable."
+type: sentence
+status: initial
+
+<timeline-notice-no-contact-title>
+source: "No contact data"
+status: initial
+
+<timeline-notice-pending-detail>
+source: "Left and right foot contact intervals appear when the analysis finishes."
+type: sentence
+status: initial
+
+<timeline-notice-running-detail>
+source: "Analysis is running; left and right foot contact intervals appear when it finishes."
+type: sentence
+status: initial
+
+<timeline-notice-failed-detail>
+source: "Analysis failed: {reason}. Check the debug panel."
+type: sentence
+status: initial
+
+<timeline-notice-unknown-reason>
+source: "unknown reason"
+status: initial
+
+<timeline-notice-expired-detail>
+source: "The current analysis result is stale; reanalyzing."
+type: sentence
+status: initial
+
+<timeline-notice-waiting-detail>
+source: "Waiting for the analysis result of {clip}."
+type: sentence
+status: initial
+
+<timeline-marker-contact-start>
+source: "Contact"
+status: initial
+
+<timeline-marker-contact-end>
+source: "Lift-off"
+status: initial
+
+[timeline.playback]
+type: label
+
+<playback-controls-label>
+source: "Playback controls"
+status: initial
+
+<playback-reverse>
+source: "Reverse"
+status: initial
+
+<playback-reverse-on>
+source: "Reverse playback is on; click to resume forward playback"
+status: initial
+
+<playback-reverse-off>
+source: "Reverse: play from the end to the start"
+status: initial
+
+<playback-jump-start>
+source: "Jump to start"
+status: initial
+
+<playback-jump-start-title>
+source: "Jump to start (Home)"
+status: initial
+
+<playback-step-back>
+source: "Previous frame"
+status: initial
+
+<playback-step-back-title>
+source: "Previous frame (←)"
+status: initial
+
+<playback-play>
+source: "Play"
+status: initial
+
+<playback-play-title>
+source: "Play (Space)"
+status: initial
+
+<playback-pause>
+source: "Pause"
+status: initial
+
+<playback-pause-title>
+source: "Pause (Space)"
+status: initial
+
+<playback-step-forward>
+source: "Next frame"
+status: initial
+
+<playback-step-forward-title>
+source: "Next frame (→)"
+status: initial
+
+<playback-jump-end>
+source: "Jump to end"
+status: initial
+
+<playback-jump-end-title>
+source: "Jump to end (End)"
+status: initial
+
+<playback-loop-mode-label>
+source: "Playback mode: {mode}"
+status: initial
+
+<playback-loop-mode-title>
+source: "{hint}; click to switch to {mode}"
+status: initial
+
+<timeline-loop-once>
+source: "Single pass"
+status: initial
+
+<timeline-loop-loop>
+source: "Loop"
+status: initial
+
+<timeline-loop-pingpong>
+source: "Ping-pong"
+status: initial
+
+<timeline-loop-once-hint>
+source: "Single pass: stops at the end and holds the final pose"
+status: initial
+
+<timeline-loop-loop-hint>
+source: "Loop: returns seamlessly to the start"
+status: initial
+
+<timeline-loop-pingpong-hint>
+source: "Ping-pong: reverses at either end"
+status: initial
+
+<timeline-timecode-label>
+source: "Timecode, {fps} fps"
+status: initial
+
+<playback-speed>
+source: "Playback speed"
+status: initial
+
+<playback-speed-slider>
+source: "Playback speed slider"
+status: initial
+
+<playback-speed-preset>
+source: "Playback speed {speed}×"
+status: initial
+
+<playback-speed-title>
+source: "Playback speed {speed}×"
+status: initial
+
+[viewport.stage]
+type: label
+
+<viewport-stage-label>
+source: "3D character preview canvas"
+status: initial
+
+<viewport-context-lost-log>
+source: "WebGL context lost; preview rendering stopped."
+type: sentence
+status: initial
+
+<viewport-context-lost-notice>
+source: "WebGL context lost; the 3D preview stopped, but the import and analysis results are kept."
+type: sentence
+status: initial
+
+<viewport-renderer-init-failed-log>
+source: "Failed to initialize the preview renderer: {message}"
+type: sentence
+status: initial
+
+<viewport-renderer-unavailable>
+source: "Cannot create the WebGL renderer: {message}"
+type: sentence
+status: initial
+
+<viewport-fallback-message>
+source: "The browser did not provide a WebGL 2 context, so the 3D preview cannot be drawn."
+type: sentence
+status: initial
+
+<viewport-error-missing-files>
+source: "{message} Missing files: {names}"
+type: sentence
+status: initial
+
+<viewport-list-separator>
+source: ", "
+status: initial
+
+<viewport-importing>
+source: "Importing the asset…"
+status: initial
+
+<viewport-importing-file>
+source: "Importing {file} · {percent}%"
+status: initial
+
+<viewport-import-phase>
+source: "Phase: {phase}"
+status: initial
+
+<viewport-phase-reading>
+source: "Reading"
+status: initial
+
+<viewport-phase-parsing>
+source: "Parsing"
+status: initial
+
+<viewport-phase-preparing>
+source: "Preparing"
+status: initial
+
+<viewport-phase-done>
+source: "Done"
+status: initial
+
+<viewport-previous-import-failed>
+source: "The previous import failed; the current asset is unchanged"
+type: sentence
+status: initial
+
+<viewport-retry-with-files>
+source: "Retry with the missing files"
+status: initial
+
+<viewport-no-clips-title>
+source: "The asset has no animation clips"
+status: initial
+
+<viewport-no-clips-detail>
+source: "You can inspect the static model; analysis, the timeline, and other features that depend on analysis need animation. Import another asset to replace it."
+type: description
+status: initial
+
+<viewport-drop-title>
+source: "Drop to import the asset"
+status: initial
+
+<viewport-drop-hint>
+source: "FBX / glTF / GLB · Select dependency files such as .bin and textures at the same time"
+status: initial
+
+<viewport-choose-files>
+source: "Choose asset files"
+status: initial
+
+<viewport-banner-dismiss>
+source: "Dismiss this banner"
+status: initial
+
+<viewport-clip-label>
+source: "Current preview animation: {name}"
+status: initial
+
+<viewport-reset-angle>
+source: "Reset camera angle"
+status: initial
+
+<viewport-reset-angle-title>
+source: "Reset camera angle: restore the default view direction and keep the current distance (R)"
+status: initial
+
+<viewport-reset-distance>
+source: "Reset camera distance"
+status: initial
+
+<viewport-reset-distance-title>
+source: "Reset camera distance: restore the default viewing distance and keep the current angle (F)"
+status: initial
+
+[viewport.empty]
+type: label
+
+<viewport-empty-eyebrow>
+source: "CBL Locomotion Parameter Studio"
+status: initial
+
+<viewport-empty-title>
+source: "Drop an FBX / glTF / GLB asset into the preview"
+status: initial
+
+<viewport-empty-hint>
+source: "You can select several files at once: glTF dependencies such as .bin files and textures are mapped as virtual files in the browser and are never uploaded to a server. The studio loads UAL1 + UAL2 + UAL_Expanded from Demo/Assets at startup; import manually if the directory is missing."
+type: description
+status: initial
+
+<viewport-empty-formats>
+source: "Supported formats"
+status: initial
+
+<viewport-empty-format-gltf>
+source: ".gltf + .bin + textures"
+status: initial
+
+<viewport-empty-format-fbx>
+source: "Common FBX units and Y/Z up axes are detected automatically"
+status: initial
+
+<viewport-empty-choose-files>
+source: "Choose asset files"
+status: initial
+
+<viewport-empty-load-demo>
+source: "Load Demo Assets"
+status: initial
+
+<viewport-empty-importing>
+source: "Importing…"
+status: initial
+
+<viewport-empty-progress>
+source: "{phase} {file} · {percent}%"
+status: initial
+
+<viewport-empty-import-failed>
+source: "Import failed: {message}"
+type: sentence
+status: initial
+
+<viewport-empty-missing>
+source: "{count, plural, one {# dependency file is missing:} other {# dependency files are missing:}}"
+status: initial
+
+<viewport-empty-missing-detail>
+source: "({kind}, referenced by {referencedBy})"
+status: initial
+
+<viewport-empty-retry>
+source: "Retry with the missing files"
+status: initial
+
+<viewport-empty-foot>
+source: "Runs offline · Files stay on this machine · Analysis results are reproducible estimates"
+type: description
+status: initial
+
+[viewport.fallback]
+type: label
+
+<viewport-fallback-title>
+source: "3D preview unavailable"
+status: initial
+
+<viewport-fallback-browser>
+source: "Use the latest Edge or Chrome with hardware acceleration enabled."
+type: sentence
+status: initial
+
+<viewport-fallback-tools>
+source: "You can still use Import Asset or Load Demo Assets in the top toolbar; automatic analysis, parameter editing, export, and import keep working because the numeric results do not depend on WebGL."
+type: description
+status: initial
+
+<viewport-fallback-refresh>
+source: "Refresh the page to recreate the preview once WebGL is available again."
+type: sentence
+status: initial
+
+[viewport.debug]
+type: label
+
+<viewport-debug-running>
+source: "Available when the analysis finishes."
+type: sentence
+status: initial
+
+<viewport-debug-expired>
+source: "Updated after reanalysis."
+type: sentence
+status: initial
+
+<viewport-debug-needs-analysis>
+source: "Requires an analysis result for the current animation."
+type: sentence
+status: initial
+
+<viewport-debug-no-contact>
+source: "The current animation has no ground contacts."
+type: sentence
+status: initial
+
+<viewport-debug-collapse-hint>
+source: "Click to collapse the debug preview options."
+type: sentence
+status: initial
+
+<viewport-debug-closed-hint>
+source: "Debug previews are off. Click to choose the layers to show."
+type: sentence
+status: initial
+
+<viewport-debug-enabled-hint>
+source: "Debug previews: {layers}. Click to expand all debug previews."
+type: sentence
+status: initial
+
+<viewport-debug-off>
+source: "Debug previews are off."
+type: sentence
+status: initial
+
+<viewport-debug-off-label>
+source: "Off"
+status: initial
+
+<viewport-debug-expanded-label>
+source: "Debug previews; click to collapse"
+status: initial
+
+<viewport-debug-expand-label>
+source: "Expand debug previews"
+status: initial
+
+<viewport-debug-title>
+source: "Debug previews"
+status: initial
+
+<viewport-debug-enabled-summary>
+source: "Enabled debug previews"
+status: initial
+
+<viewport-debug-options>
+source: "Debug preview options"
+status: initial
+
+[viewport.chart]
+type: label
+
+<chart-root-speed>
+source: "Root speed"
+status: initial
+
+<chart-available-after-analysis>
+source: "Available after the analysis finishes"
+status: initial
+
+<chart-collapse>
+source: "Collapse analysis charts"
+status: initial
+
+<chart-expand>
+source: "Expand analysis charts: root speed, root acceleration, foot height, and friction demand"
+status: initial
+
+<chart-title>
+source: "Analysis charts"
+status: initial
+
+<chart-previous>
+source: "Previous chart"
+status: initial
+
+<chart-next>
+source: "Next chart"
+status: initial
+
+[viewport.menu]
+type: label
+
+<viewport-view-options>
+source: "Preview options"
+status: initial
+
+<viewport-view-world-axes>
+source: "Reference axes"
+status: initial
+
+<viewport-view-world-axes-title>
+source: "Show the X / Y / Z reference axes of the preview world"
+status: initial
+
+<viewport-view-model-axes>
+source: "Model orientation"
+status: initial
+
+<viewport-view-model-axes-title>
+source: "Show the forward, right, and up axes of the model at its center"
+status: initial
+
+<viewport-view-ground-grid>
+source: "Ground grid"
+status: initial
+
+<viewport-view-ground-grid-title>
+source: "Show the ground grid"
+status: initial
+
+<viewport-view-orthographic>
+source: "Orthographic view"
+status: initial
+
+<viewport-view-orthographic-title>
+source: "Switch between perspective and orthographic projection"
+status: initial
+
+<viewport-view-unlit>
+source: "Unlit"
+status: initial
+
+<viewport-view-unlit-title>
+source: "Turn off lighting and shadows to inspect the model as flat colors"
+status: initial
+
+<viewport-view-bones>
+source: "Bones"
+status: initial
+
+<viewport-view-bones-title>
+source: "Show the character skeleton"
+status: initial
+
+<viewport-grid-title>
+source: "Ground grid: {size} m (click to switch)"
+status: initial
+
+<viewport-grid-toggle>
+source: "Change the ground grid resolution"
+status: initial
+
+[viewport.slip]
+type: label
+
+<viewport-slip-unavailable>
+source: "Slip N/A"
+status: initial
+
+<viewport-slip-mm>
+source: "Slip {distance} mm"
+status: initial
+
+<viewport-slip-cm>
+source: "Slip {distance} cm"
+status: initial
+
+[gizmo]
+type: label
+
+<gizmo-label>
+source: "View orientation"
+status: initial
+
+<gizmo-axis-x>
+source: "X-axis front view"
+status: initial
+
+<gizmo-axis-y>
+source: "Y-axis left view"
+status: initial
+
+<gizmo-axis-z>
+source: "Z-axis top view"
+status: initial

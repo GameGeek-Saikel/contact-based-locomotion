@@ -1,0 +1,20 @@
+/* Trailing reset control shared by the property rows of both panels. */
+
+.ctl-reset {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--c-text-faint);
+  cursor: pointer;
+}
+
+/* Hover only tints the glyph so the button never grows a visible frame. */
+.ctl-reset:hover { color: var(--c-accent); background: transparent; }
+
+.ctl-reset:focus-visible { outline: none; box-shadow: var(--focus-ring); }

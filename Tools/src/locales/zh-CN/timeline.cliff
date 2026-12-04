@@ -1,0 +1,880 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: zh-CN
+title: "CBL Parameter Studio 时间轴、视口与调试预览文案"
+
+[timeline.rail]
+type: label
+
+<timeline-rail-label>
+source: "Animation selection rail"
+target: "动画选择栏"
+status: final
+
+<timeline-rail-search-placeholder>
+source: "Search animations…"
+target: "搜索动画…"
+status: final
+
+<timeline-rail-search-label>
+source: "Search animations"
+target: "搜索动画"
+status: final
+
+<timeline-rail-filter-label>
+source: "Filter animations"
+target: "筛选动画"
+status: final
+
+<timeline-rail-filter-title>
+source: "Filter animations (showing {shown} of {total})"
+target: "筛选动画（当前显示 {shown} / {total}）"
+status: final
+
+<timeline-rail-filter-group>
+source: "Animation filters"
+target: "动画筛选"
+status: final
+
+<timeline-rail-demo-only>
+source: "Demo only"
+target: "仅 Demo"
+status: final
+
+<timeline-rail-showing>
+source: "Showing {shown} of {total}"
+target: "显示 {shown} / {total}"
+status: final
+
+<timeline-rail-list-label>
+source: "Animation list"
+target: "动画列表"
+status: final
+
+<timeline-rail-empty-no-clips>
+source: "The current asset has no animation clips."
+target: "当前资产没有动画剪辑。"
+type: sentence
+status: final
+
+<timeline-rail-empty-no-match>
+source: "No animation names match."
+target: "没有匹配的动画名称。"
+type: sentence
+status: final
+
+<timeline-clip-summary>
+source: "{name} · {duration} s · {count, plural, one {# track} other {# tracks}}"
+target: "{name} · {duration} s · {count} 轨"
+status: final
+
+<timeline-clip-summary-source>
+source: "{name} · {duration} s · {count, plural, one {# track} other {# tracks}} · {source}"
+target: "{name} · {duration} s · {count} 轨 · {source}"
+status: final
+
+[timeline.region]
+type: label
+
+<timeline-region-label>
+source: "Timeline and playback controls"
+target: "时间轴与播放控制"
+status: final
+
+<timeline-resize-rail>
+source: "Resize the animation rail"
+target: "调整动画栏宽度"
+status: final
+
+<timeline-rail-disabled-loading>
+source: "Importing the asset…"
+target: "资产导入中…"
+status: final
+
+<timeline-rail-disabled-empty>
+source: "No asset imported yet"
+target: "尚未导入资产"
+status: final
+
+<timeline-rail-disabled-no-clips>
+source: "The current asset has no animation clips"
+target: "当前资产没有动画剪辑"
+status: final
+
+[timeline.tracks]
+type: label
+
+<timeline-lane-left>
+source: "Left foot"
+target: "左脚"
+status: final
+
+<timeline-lane-right>
+source: "Right foot"
+target: "右脚"
+status: final
+
+<timeline-seek-label>
+source: "Timeline position"
+target: "时间轴定位"
+status: final
+
+<timeline-value-text>
+source: "{timecode}, {milliseconds} ms"
+target: "{timecode}，{milliseconds} 毫秒"
+status: final
+
+<timeline-zero-time>
+source: "0 ms"
+target: "0 毫秒"
+status: final
+
+<timeline-tooltip-sub>
+source: "Frame {frame} · {milliseconds} ms"
+target: "第 {frame} 帧 · {milliseconds} ms"
+status: final
+
+<timeline-stale>
+source: "The analysis data is stale; reanalyzing…"
+target: "分析数据已过期，正在重新分析…"
+type: sentence
+status: final
+
+<timeline-keyboard-help>
+source: "The timeline is keyboard operable: Left and Right step one frame, Shift steps ten frames, Home jumps to the start, End jumps to the end, and Space plays or pauses."
+target: "时间轴可用键盘操作：左右方向键单帧步进，按住 Shift 一次 10 帧，Home 跳到开头，End 跳到结尾，空格播放或暂停。"
+type: description
+status: final
+
+<timeline-contact-summary>
+source: "Left foot: {left, plural, one {# contact} other {# contacts}}; right foot: {right, plural, one {# contact} other {# contacts}}."
+target: "左脚接地 {left} 段，右脚接地 {right} 段。"
+type: sentence
+status: final
+
+[timeline.notice]
+type: label
+
+<timeline-notice-no-clip-title>
+source: "No animation selected"
+target: "未选择动画"
+status: final
+
+<timeline-notice-no-clip-detail>
+source: "Choose an animation in the animation list at the far left of the timeline."
+target: "在时间轴最左侧的动画列表中选择一段动画。"
+type: sentence
+status: final
+
+<timeline-notice-no-clip-empty-detail>
+source: "Import an asset or load the demo assets to show the animation timeline here."
+target: "导入资产或加载 Demo 资产后，这里显示动画时间轴。"
+type: sentence
+status: final
+
+<timeline-notice-zero-duration-title>
+source: "Zero-length animation"
+target: "零时长动画"
+status: final
+
+<timeline-notice-zero-duration-detail>
+source: "This animation is 0 s long, so seeking and playback are unavailable."
+target: "该动画时长为 0 秒，无法定位时间或播放。"
+type: sentence
+status: final
+
+<timeline-notice-no-contact-title>
+source: "No contact data"
+target: "暂无接地数据"
+status: final
+
+<timeline-notice-pending-detail>
+source: "Left and right foot contact intervals appear when the analysis finishes."
+target: "分析完成后显示左右脚接地区间。"
+type: sentence
+status: final
+
+<timeline-notice-running-detail>
+source: "Analysis is running; left and right foot contact intervals appear when it finishes."
+target: "分析进行中，完成后显示左右脚接地区间。"
+type: sentence
+status: final
+
+<timeline-notice-failed-detail>
+source: "Analysis failed: {reason}. Check the debug panel."
+target: "分析失败：{reason}。可在调试面板查看。"
+type: sentence
+status: final
+
+<timeline-notice-unknown-reason>
+source: "unknown reason"
+target: "未知原因"
+status: final
+
+<timeline-notice-expired-detail>
+source: "The current analysis result is stale; reanalyzing."
+target: "当前分析结果已过期，正在重新分析。"
+type: sentence
+status: final
+
+<timeline-notice-waiting-detail>
+source: "Waiting for the analysis result of {clip}."
+target: "正在等待「{clip}」的分析结果。"
+type: sentence
+status: final
+
+<timeline-marker-contact-start>
+source: "Contact"
+target: "触地"
+status: final
+
+<timeline-marker-contact-end>
+source: "Lift-off"
+target: "离地"
+status: final
+
+[timeline.playback]
+type: label
+
+<playback-controls-label>
+source: "Playback controls"
+target: "播放控制"
+status: final
+
+<playback-reverse>
+source: "Reverse"
+target: "倒放"
+status: final
+
+<playback-reverse-on>
+source: "Reverse playback is on; click to resume forward playback"
+target: "倒放已开启，点击恢复正向播放"
+status: final
+
+<playback-reverse-off>
+source: "Reverse: play from the end to the start"
+target: "倒放：从结尾向开头播放"
+status: final
+
+<playback-jump-start>
+source: "Jump to start"
+target: "跳到开头"
+status: final
+
+<playback-jump-start-title>
+source: "Jump to start (Home)"
+target: "跳到开头 (Home)"
+status: final
+
+<playback-step-back>
+source: "Previous frame"
+target: "上一帧"
+status: final
+
+<playback-step-back-title>
+source: "Previous frame (←)"
+target: "上一帧 (←)"
+status: final
+
+<playback-play>
+source: "Play"
+target: "播放"
+status: final
+
+<playback-play-title>
+source: "Play (Space)"
+target: "播放 (空格)"
+status: final
+
+<playback-pause>
+source: "Pause"
+target: "暂停"
+status: final
+
+<playback-pause-title>
+source: "Pause (Space)"
+target: "暂停 (空格)"
+status: final
+
+<playback-step-forward>
+source: "Next frame"
+target: "下一帧"
+status: final
+
+<playback-step-forward-title>
+source: "Next frame (→)"
+target: "下一帧 (→)"
+status: final
+
+<playback-jump-end>
+source: "Jump to end"
+target: "跳到结尾"
+status: final
+
+<playback-jump-end-title>
+source: "Jump to end (End)"
+target: "跳到结尾 (End)"
+status: final
+
+<playback-loop-mode-label>
+source: "Playback mode: {mode}"
+target: "播放模式：{mode}"
+status: final
+
+<playback-loop-mode-title>
+source: "{hint}; click to switch to {mode}"
+target: "{hint}；点击切换为{mode}"
+status: final
+
+<timeline-loop-once>
+source: "Single pass"
+target: "单次"
+status: final
+
+<timeline-loop-loop>
+source: "Loop"
+target: "循环"
+status: final
+
+<timeline-loop-pingpong>
+source: "Ping-pong"
+target: "乒乓"
+status: final
+
+<timeline-loop-once-hint>
+source: "Single pass: stops at the end and holds the final pose"
+target: "单次播放：到结尾停止并保持最后姿态"
+status: final
+
+<timeline-loop-loop-hint>
+source: "Loop: returns seamlessly to the start"
+target: "循环播放：无缝回到开头"
+status: final
+
+<timeline-loop-pingpong-hint>
+source: "Ping-pong: reverses at either end"
+target: "乒乓播放：到端点后反向"
+status: final
+
+<timeline-timecode-label>
+source: "Timecode, {fps} fps"
+target: "时间码，{fps} 帧每秒"
+status: final
+
+<playback-speed>
+source: "Playback speed"
+target: "播放速度"
+status: final
+
+<playback-speed-slider>
+source: "Playback speed slider"
+target: "播放速度滑块"
+status: final
+
+<playback-speed-preset>
+source: "Playback speed {speed}×"
+target: "播放速度 {speed} 倍"
+status: final
+
+<playback-speed-title>
+source: "Playback speed {speed}×"
+target: "播放速度 {speed}×"
+status: final
+
+[viewport.stage]
+type: label
+
+<viewport-stage-label>
+source: "3D character preview canvas"
+target: "三维角色预览画布"
+status: final
+
+<viewport-context-lost-log>
+source: "WebGL context lost; preview rendering stopped."
+target: "WebGL 上下文丢失，已停止预览渲染。"
+type: sentence
+status: final
+
+<viewport-context-lost-notice>
+source: "WebGL context lost; the 3D preview stopped, but the import and analysis results are kept."
+target: "WebGL 上下文丢失，3D 预览已停止；导入与分析结果仍然保留。"
+type: sentence
+status: final
+
+<viewport-renderer-init-failed-log>
+source: "Failed to initialize the preview renderer: {message}"
+target: "预览渲染器初始化失败：{message}"
+type: sentence
+status: final
+
+<viewport-renderer-unavailable>
+source: "Cannot create the WebGL renderer: {message}"
+target: "无法创建 WebGL 渲染器：{message}"
+type: sentence
+status: final
+
+<viewport-fallback-message>
+source: "The browser did not provide a WebGL 2 context, so the 3D preview cannot be drawn."
+target: "浏览器没有提供 WebGL 2 上下文，无法绘制三维预览。"
+type: sentence
+status: final
+
+<viewport-error-missing-files>
+source: "{message} Missing files: {names}"
+target: "{message} 缺少文件：{names}"
+type: sentence
+status: final
+
+<viewport-list-separator>
+source: ", "
+target: "、"
+status: final
+
+<viewport-importing>
+source: "Importing the asset…"
+target: "正在导入资产…"
+status: final
+
+<viewport-importing-file>
+source: "Importing {file} · {percent}%"
+target: "正在导入 {file} · {percent}%"
+status: final
+
+<viewport-import-phase>
+source: "Phase: {phase}"
+target: "阶段：{phase}"
+status: final
+
+<viewport-phase-reading>
+source: "Reading"
+target: "读取"
+status: final
+
+<viewport-phase-parsing>
+source: "Parsing"
+target: "解析"
+status: final
+
+<viewport-phase-preparing>
+source: "Preparing"
+target: "准备"
+status: final
+
+<viewport-phase-done>
+source: "Done"
+target: "完成"
+status: final
+
+<viewport-previous-import-failed>
+source: "The previous import failed; the current asset is unchanged"
+target: "上次导入失败，当前资产保持不变"
+type: sentence
+status: final
+
+<viewport-retry-with-files>
+source: "Retry with the missing files"
+target: "补充文件后重试"
+status: final
+
+<viewport-no-clips-title>
+source: "The asset has no animation clips"
+target: "资产没有动画剪辑"
+status: final
+
+<viewport-no-clips-detail>
+source: "You can inspect the static model; analysis, the timeline, and other features that depend on analysis need animation. Import another asset to replace it."
+target: "可以查看静态模型；分析、时间轴和依赖分析结果的功能需要动画。可重新导入其他资产。"
+type: description
+status: final
+
+<viewport-drop-title>
+source: "Drop to import the asset"
+target: "松开以导入资产"
+status: final
+
+<viewport-drop-hint>
+source: "FBX / glTF / GLB · Select dependency files such as .bin and textures at the same time"
+target: "FBX / glTF / GLB · 可一次选中 .bin、贴图等依赖文件"
+status: final
+
+<viewport-choose-files>
+source: "Choose asset files"
+target: "选择资产文件"
+status: final
+
+<viewport-banner-dismiss>
+source: "Dismiss this banner"
+target: "关闭此提示"
+status: final
+
+<viewport-clip-label>
+source: "Current preview animation: {name}"
+target: "当前预览动画：{name}"
+status: final
+
+<viewport-reset-angle>
+source: "Reset camera angle"
+target: "归位镜头角度"
+status: final
+
+<viewport-reset-angle-title>
+source: "Reset camera angle: restore the default view direction and keep the current distance (R)"
+target: "归位镜头角度：恢复默认观察方向，保留当前距离（R）"
+status: final
+
+<viewport-reset-distance>
+source: "Reset camera distance"
+target: "归位镜头距离"
+status: final
+
+<viewport-reset-distance-title>
+source: "Reset camera distance: restore the default viewing distance and keep the current angle (F)"
+target: "归位镜头距离：恢复默认观察距离，保留当前角度（F）"
+status: final
+
+[viewport.empty]
+type: label
+
+<viewport-empty-eyebrow>
+source: "CBL Locomotion Parameter Studio"
+target: "CBL 移动参数工作台"
+status: final
+
+<viewport-empty-title>
+source: "Drop an FBX / glTF / GLB asset into the preview"
+target: "拖放 FBX / glTF / GLB 资产到预览区"
+status: final
+
+<viewport-empty-hint>
+source: "You can select several files at once: glTF dependencies such as .bin files and textures are mapped as virtual files in the browser and are never uploaded to a server. The studio loads UAL1 + UAL2 + UAL_Expanded from Demo/Assets at startup; import manually if the directory is missing."
+target: "支持一次选择多个文件：glTF 的 .bin、贴图等依赖会在浏览器内建立虚拟文件映射，不会上传到任何服务器。启动时会从仓库 Demo/Assets 自动加载 UAL1 + UAL2 + UAL_Expanded；目录不存在时请手动导入。"
+type: description
+status: final
+
+<viewport-empty-formats>
+source: "Supported formats"
+target: "支持的格式"
+status: final
+
+<viewport-empty-format-gltf>
+source: ".gltf + .bin + textures"
+target: ".gltf + .bin + 贴图"
+status: final
+
+<viewport-empty-format-fbx>
+source: "Common FBX units and Y/Z up axes are detected automatically"
+target: "FBX 常见单位与 Y/Z 上轴自动适配"
+status: final
+
+<viewport-empty-choose-files>
+source: "Choose asset files"
+target: "选择资产文件"
+status: final
+
+<viewport-empty-load-demo>
+source: "Load Demo Assets"
+target: "加载 Demo 资产"
+status: final
+
+<viewport-empty-importing>
+source: "Importing…"
+target: "正在导入…"
+status: final
+
+<viewport-empty-progress>
+source: "{phase} {file} · {percent}%"
+target: "{phase} {file} · {percent}%"
+status: final
+
+<viewport-empty-import-failed>
+source: "Import failed: {message}"
+target: "导入失败：{message}"
+type: sentence
+status: final
+
+<viewport-empty-missing>
+source: "{count, plural, one {# dependency file is missing:} other {# dependency files are missing:}}"
+target: "缺少 {count} 个依赖文件："
+status: final
+
+<viewport-empty-missing-detail>
+source: "({kind}, referenced by {referencedBy})"
+target: "（{kind}，由 {referencedBy} 引用）"
+status: final
+
+<viewport-empty-retry>
+source: "Retry with the missing files"
+target: "补充缺失文件后重试"
+status: final
+
+<viewport-empty-foot>
+source: "Runs offline · Files stay on this machine · Analysis results are reproducible estimates"
+target: "离线运行 · 文件不离开本机 · 分析结果是可复现的估算值"
+type: description
+status: final
+
+[viewport.fallback]
+type: label
+
+<viewport-fallback-title>
+source: "3D preview unavailable"
+target: "3D 预览不可用"
+status: final
+
+<viewport-fallback-browser>
+source: "Use the latest Edge or Chrome with hardware acceleration enabled."
+target: "请使用最新版 Edge 或 Chrome，并启用硬件加速。"
+type: sentence
+status: final
+
+<viewport-fallback-tools>
+source: "You can still use Import Asset or Load Demo Assets in the top toolbar; automatic analysis, parameter editing, export, and import keep working because the numeric results do not depend on WebGL."
+target: "可使用顶部工具栏的「导入资产」或「加载 Demo 资产」；自动分析、参数编辑、导出与导入仍然可用，数值结果不依赖 WebGL。"
+type: description
+status: final
+
+<viewport-fallback-refresh>
+source: "Refresh the page to recreate the preview once WebGL is available again."
+target: "刷新页面会在 WebGL 恢复后重新创建预览。"
+type: sentence
+status: final
+
+[viewport.debug]
+type: label
+
+<viewport-debug-running>
+source: "Available when the analysis finishes."
+target: "分析完成后可用。"
+type: sentence
+status: final
+
+<viewport-debug-expired>
+source: "Updated after reanalysis."
+target: "重新分析后更新。"
+type: sentence
+status: final
+
+<viewport-debug-needs-analysis>
+source: "Requires an analysis result for the current animation."
+target: "需要当前动画的分析结果。"
+type: sentence
+status: final
+
+<viewport-debug-no-contact>
+source: "The current animation has no ground contacts."
+target: "当前动画没有接地。"
+type: sentence
+status: final
+
+<viewport-debug-collapse-hint>
+source: "Click to collapse the debug preview options."
+target: "点击收起调试预览选项。"
+type: sentence
+status: final
+
+<viewport-debug-closed-hint>
+source: "Debug previews are off. Click to choose the layers to show."
+target: "调试预览已关闭。点击选择要显示的调试图层。"
+type: sentence
+status: final
+
+<viewport-debug-enabled-hint>
+source: "Debug previews: {layers}. Click to expand all debug previews."
+target: "调试预览：{layers}。点击展开全部调试预览。"
+type: sentence
+status: final
+
+<viewport-debug-off>
+source: "Debug previews are off."
+target: "调试预览已关闭。"
+type: sentence
+status: final
+
+<viewport-debug-off-label>
+source: "Off"
+target: "已关闭"
+status: final
+
+<viewport-debug-expanded-label>
+source: "Debug previews; click to collapse"
+target: "调试预览，点击收起"
+status: final
+
+<viewport-debug-expand-label>
+source: "Expand debug previews"
+target: "展开调试预览"
+status: final
+
+<viewport-debug-title>
+source: "Debug previews"
+target: "调试预览"
+status: final
+
+<viewport-debug-enabled-summary>
+source: "Enabled debug previews"
+target: "已启用的调试预览"
+status: final
+
+<viewport-debug-options>
+source: "Debug preview options"
+target: "调试预览项"
+status: final
+
+[viewport.chart]
+type: label
+
+<chart-root-speed>
+source: "Root speed"
+target: "根速度"
+status: final
+
+<chart-available-after-analysis>
+source: "Available after the analysis finishes"
+target: "分析完成后可用"
+status: final
+
+<chart-collapse>
+source: "Collapse analysis charts"
+target: "收起分析曲线"
+status: final
+
+<chart-expand>
+source: "Expand analysis charts: root speed, root acceleration, foot height, and friction demand"
+target: "展开分析曲线：根速度、根加速度、脚高度与摩擦需求"
+status: final
+
+<chart-title>
+source: "Analysis charts"
+target: "分析曲线"
+status: final
+
+<chart-previous>
+source: "Previous chart"
+target: "上一张曲线"
+status: final
+
+<chart-next>
+source: "Next chart"
+target: "下一张曲线"
+status: final
+
+[viewport.menu]
+type: label
+
+<viewport-view-options>
+source: "Preview options"
+target: "预览选项"
+status: final
+
+<viewport-view-world-axes>
+source: "Reference axes"
+target: "参考轴"
+status: final
+
+<viewport-view-world-axes-title>
+source: "Show the X / Y / Z reference axes of the preview world"
+target: "显示预览世界中的 X / Y / Z 参考轴"
+status: final
+
+<viewport-view-model-axes>
+source: "Model orientation"
+target: "模型方向"
+status: final
+
+<viewport-view-model-axes-title>
+source: "Show the forward, right, and up axes of the model at its center"
+target: "在模型中心显示模型的前 / 右 / 上方向轴"
+status: final
+
+<viewport-view-ground-grid>
+source: "Ground grid"
+target: "地面网格"
+status: final
+
+<viewport-view-ground-grid-title>
+source: "Show the ground grid"
+target: "显示地面网格"
+status: final
+
+<viewport-view-orthographic>
+source: "Orthographic view"
+target: "正交视图"
+status: final
+
+<viewport-view-orthographic-title>
+source: "Switch between perspective and orthographic projection"
+target: "切换透视 / 正交投影"
+status: final
+
+<viewport-view-unlit>
+source: "Unlit"
+target: "无光照"
+status: final
+
+<viewport-view-unlit-title>
+source: "Turn off lighting and shadows to inspect the model as flat colors"
+target: "关闭光照与阴影，以平色检查模型"
+status: final
+
+<viewport-view-bones>
+source: "Bones"
+target: "骨骼"
+status: final
+
+<viewport-view-bones-title>
+source: "Show the character skeleton"
+target: "显示角色骨骼"
+status: final
+
+<viewport-grid-title>
+source: "Ground grid: {size} m (click to switch)"
+target: "地面网格：{size} m（点击切换）"
+status: final
+
+<viewport-grid-toggle>
+source: "Change the ground grid resolution"
+target: "切换地面网格分辨率"
+status: final
+
+[viewport.slip]
+type: label
+
+<viewport-slip-unavailable>
+source: "Slip N/A"
+target: "滑移 N/A"
+status: final
+
+<viewport-slip-mm>
+source: "Slip {distance} mm"
+target: "滑移 {distance} mm"
+status: final
+
+<viewport-slip-cm>
+source: "Slip {distance} cm"
+target: "滑移 {distance} cm"
+status: final
+
+[gizmo]
+type: label
+
+<gizmo-label>
+source: "View orientation"
+target: "视角坐标"
+status: final
+
+<gizmo-axis-x>
+source: "X-axis front view"
+target: "X 轴正视图"
+status: final
+
+<gizmo-axis-y>
+source: "Y-axis left view"
+target: "Y 轴左视图"
+status: final
+
+<gizmo-axis-z>
+source: "Z-axis top view"
+target: "Z 轴顶视图"
+status: final

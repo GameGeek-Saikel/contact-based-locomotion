@@ -1,0 +1,102 @@
+# ===== 构建系统目录 =====
+# Build/ 沿用 JoltPhysics 的布局：CMakeLists.txt、CMakePresets.json、CMake 模块与
+# 构建脚本都在 Build/ 下，生成物也在 Build/ 下。因此不能用整目录忽略，只能逐项保留。
+/Build/*
+# CMakeLists.txt 与 CMakePresets.json 在仓库根（CMake 约定），Build/ 只留构建辅助与生成物。
+!/Build/CMake
+!/Build/lib
+!/Build/tools
+!/Build/*.ps1
+!/Build/*.bat
+!/Build/README.md
+/out/
+/cmake-build-*/
+*.obj
+*.o
+*.a
+*.exe
+*.dll
+*.so
+*.dylib
+*.lib
+*.exp
+*.pdb
+*.ilk
+*.idb
+*.ipdb
+*.iobj
+*.gch
+*.pch
+*.log
+*.tlog
+*.recipe
+*.stackdump
+__pycache__/
+*.pyc
+
+# ===== CMake =====
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+CPackConfig.cmake
+CPackSourceConfig.cmake
+Testing/
+# 文档目录里也有 Testing/ 子目录；不要把它当作 CMake 构建产物忽略。
+!Docs/Testing/
+!Docs/Testing/**
+_deps/
+install/
+compile_commands.json
+CMakeUserPresets.json
+
+# ===== Visual Studio / IDE =====
+.vs/
+*.user
+*.suo
+*.sln.docstates
+.idea/
+*.iml
+.vscode/
+*.code-workspace
+.vsconfig
+
+# ===== 覆盖率 / 性能分析 =====
+*.gcda
+*.gcno
+*.gcov
+*.profraw
+*.profdata
+*.trace
+
+# ===== 操作系统 =====
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# ===== 第三方运行时状态 =====
+# Dear ImGui 的窗口布局。程序已关闭该持久化（见 DebugOverlay::Initialize），
+# 这里保留规则以防历史产物或未来重新启用时被误提交。
+imgui.ini
+
+# ===== 本项目：烘焙产物 / 本地采集数据 =====
+/data/bake/out/
+/debug/capture/
+*.cblcap
+# --record-selftest 默认写到仓库根；被测链路会重新生成，不纳入版本控制。
+/anim-record-selftest.csv
+/anim-record-selftest.csv.summary.txt
+
+# ===== LaTeX 构建产物 =====
+# 论文只提交 .tex 源码；PDF 与辅助文件由本地 TeX 构建生成。
+Docs/Paper/*.aux
+Docs/Paper/*.bbl
+Docs/Paper/*.blg
+Docs/Paper/*.fdb_latexmk
+Docs/Paper/*.fls
+Docs/Paper/*.log
+Docs/Paper/*.out
+Docs/Paper/*.pdf
+Docs/Paper/*.synctex.gz
+Docs/Paper/*.toc
+Docs/Paper/*.xdv

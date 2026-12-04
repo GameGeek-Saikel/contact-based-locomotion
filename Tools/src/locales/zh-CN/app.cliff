@@ -1,0 +1,25 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: zh-CN
+title: "CBL Parameter Studio 应用元数据"
+
+[app]
+type: label
+
+<app-title>
+source: "CBL Parameter Studio"
+target: "CBL 移动参数工作台"
+status: final
+
+<app-description>
+source: "Analyze locomotion animation and author CBL locomotion profiles."
+target: "分析移动动画并编写 CBL 移动数据配置文件。"
+type: description
+status: final
+
+<app-missing-root>
+source: "Missing the #root container."
+target: "缺少 #root 容器。"
+status: final

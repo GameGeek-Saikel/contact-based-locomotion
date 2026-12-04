@@ -1,0 +1,86 @@
+/* Help dialog: tabs, shortcut table, guide, and about copy. */
+
+.help-dialog {
+  width: min(660px, calc(100vw - 32px));
+}
+
+.help-dialog__tabs {
+  display: flex;
+  gap: var(--sp-1);
+  padding: var(--sp-2) var(--sp-4) 0;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.help-dialog__tab {
+  height: 28px;
+  padding: 0 var(--sp-3);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--c-text-muted);
+  font-size: var(--fs-12);
+}
+
+.help-dialog__tab:hover {
+  color: var(--c-text);
+}
+
+.help-dialog__tab--active {
+  color: var(--c-accent);
+  border-bottom-color: var(--c-accent);
+}
+
+.help-dialog__keys {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-12);
+}
+
+.help-dialog__keys th,
+.help-dialog__keys td {
+  padding: 5px 0;
+  border-bottom: 1px solid var(--c-line);
+  text-align: left;
+  font-weight: 400;
+}
+
+.help-dialog__keys thead th {
+  color: var(--c-text-faint);
+  font-size: var(--fs-11);
+}
+
+.help-dialog__keys tbody th {
+  width: 150px;
+  color: var(--c-accent);
+}
+
+.help-dialog__guide {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.help-dialog__guide h3 {
+  margin: 0 0 3px;
+  font-size: var(--fs-13);
+  color: var(--c-text);
+}
+
+.help-dialog__guide p,
+.help-dialog__about p {
+  margin: 0;
+  font-size: var(--fs-12);
+  line-height: 1.6;
+  color: var(--c-text-muted);
+}
+
+.help-dialog__about {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+
+.help-dialog__about code {
+  color: var(--c-accent);
+  font-family: var(--font-mono);
+}

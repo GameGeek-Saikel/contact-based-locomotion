@@ -1,0 +1,247 @@
+/* Bottom-right debug preview control: top toggle row plus a vertical enabled-layer strip. */
+
+.viewport-debug {
+  position: absolute;
+  right: var(--sp-3);
+  bottom: var(--sp-3);
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  width: var(--viewport-debug-collapsed-width, max-content);
+  max-width: calc(100% - 24px);
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-2);
+  background: rgba(13, 18, 25, 0.82);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  pointer-events: auto;
+  transition:
+    width 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 180ms ease,
+    box-shadow 220ms ease;
+}
+
+.viewport-debug[data-expanded="true"] {
+  width: 252px;
+  background: rgba(13, 18, 25, 0.94);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.46);
+}
+
+/* The expand control is its own top row. */
+.viewport-debug__toggle {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-text-muted);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+}
+
+.viewport-debug[data-expanded="true"] .viewport-debug__toggle {
+  justify-content: flex-start;
+  gap: 8px;
+  height: 28px;
+  padding: 0 7px 0 9px;
+}
+
+.viewport-debug__toggle:hover {
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--c-text);
+}
+
+.viewport-debug__toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.viewport-debug__bar-icon {
+  display: grid;
+  flex: 0 0 18px;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+
+.viewport-debug__bar-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viewport-debug__bar-chevron {
+  display: grid;
+  flex: 0 0 12px;
+  place-items: center;
+  color: var(--c-text-faint);
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.viewport-debug[data-expanded="true"] .viewport-debug__bar-chevron {
+  transform: rotate(180deg);
+}
+
+/* Collapsed summary: one row per enabled layer, stacked vertically. */
+.viewport-debug__enabled {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.viewport-debug__chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  min-width: 0;
+}
+
+.viewport-debug__chip .viewport-debug__bar-label {
+  flex: 0 1 auto;
+  max-width: 140px;
+}
+
+.viewport-debug__off {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.viewport-debug__off .viewport-debug__bar-label {
+  flex: 0 0 auto;
+}
+
+/* Summary and option list swap through the same grid-row transition. */
+.viewport-debug__summary,
+.viewport-debug__body {
+  display: grid;
+  flex: 0 0 auto;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 140ms ease,
+    visibility 0s linear 220ms;
+}
+
+.viewport-debug__summary[data-visible="false"] {
+  max-height: 0;
+  overflow: hidden;
+}
+
+.viewport-debug__summary[data-visible="true"],
+.viewport-debug__body[data-visible="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows 220ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 180ms ease 40ms,
+    visibility 0s;
+}
+
+.viewport-debug__summary-inner {
+  display: flex;
+  align-items: center;
+  min-height: 0;
+  padding: 4px 7px 4px 9px;
+  border-top: 1px solid var(--c-line);
+  transform: translateY(-4px);
+  overflow: hidden;
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+}
+
+.viewport-debug__summary[data-visible="true"] .viewport-debug__summary-inner {
+  transform: translateY(0);
+}
+
+.viewport-debug__body-inner {
+  min-height: 0;
+  overflow: hidden;
+  transform: translateY(-4px);
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.viewport-debug__body[data-visible="true"] .viewport-debug__body-inner {
+  transform: translateY(0);
+}
+
+.viewport-debug__options {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 0 4px 4px;
+  border-top: 1px solid var(--c-line);
+}
+
+/* Rows share the top-row icon and chevron columns: icon left, check right. */
+.viewport-debug__options .viewport-menu__item {
+  padding: 0 3px 0 5px;
+}
+
+.viewport-debug__item-icon {
+  display: grid;
+  flex: 0 0 18px;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+
+.viewport-debug__option-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Hidden content used to measure the natural width of the enabled-layer text. */
+.viewport-debug__measure-content {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: -1;
+  display: flex;
+  align-items: center;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+  font-family: var(--font-ui);
+  font-size: var(--fs-12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewport-debug,
+  .viewport-debug__summary,
+  .viewport-debug__body,
+  .viewport-debug__summary-inner,
+  .viewport-debug__body-inner,
+  .viewport-debug__bar-chevron {
+    transition: none;
+  }
+}
+
+/* On very narrow previews, lift the control above the bottom-left navigation gizmo. */
+@container (max-width: 430px) {
+  .viewport-debug {
+    right: var(--sp-2);
+    bottom: calc(var(--sp-3) + 104px);
+  }
+}

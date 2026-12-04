@@ -1,0 +1,1062 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: zh-CN
+title: "CBL Parameter Studio 界面外壳文案"
+
+[common]
+type: label
+
+<common-language>
+source: "Language"
+target: "语言"
+status: final
+
+<common-select-language>
+source: "Select language"
+target: "选择语言"
+status: final
+
+<common-close>
+source: "Close"
+target: "关闭"
+status: final
+
+<common-cancel>
+source: "Cancel"
+target: "取消"
+status: final
+
+[menu]
+type: label
+
+<menu-title>
+source: "Main menu"
+target: "主菜单"
+status: final
+
+<menu-file-label>
+source: "File"
+target: "文件"
+status: final
+
+<menu-asset-label>
+source: "Asset"
+target: "资产"
+status: final
+
+<menu-window-label>
+source: "Window"
+target: "窗口"
+status: final
+
+<menu-help-label>
+source: "Help"
+target: "帮助"
+status: final
+
+<menu-asset-file>
+source: "Choose asset files"
+target: "选择资产文件"
+status: final
+
+<menu-associate-file>
+source: "Choose animation assets to associate"
+target: "选择要关联的动画资产"
+status: final
+
+<menu-profile-file>
+source: "Choose a motion profile"
+target: "选择移动数据配置文件"
+status: final
+
+<menu-session-file>
+source: "Choose a studio session"
+target: "选择工作台会话"
+status: final
+
+[menu.file]
+type: label
+
+<menu-file-new>
+source: "New"
+target: "新建"
+status: final
+
+<menu-file-open>
+source: "Open…"
+target: "打开…"
+status: final
+
+<menu-file-save>
+source: "Save"
+target: "保存"
+status: final
+
+<menu-file-save-as>
+source: "Save As…"
+target: "另存为…"
+status: final
+
+<menu-file-profile-group>
+source: "Motion profile"
+target: "移动数据配置文件"
+status: final
+
+<menu-file-import-profile>
+source: "Import Motion Profile…"
+target: "导入移动数据配置文件…"
+status: final
+
+<menu-file-export-profile>
+source: "Export Motion Profile…"
+target: "导出移动数据配置文件…"
+status: final
+
+<menu-file-copy-profile>
+source: "Copy Motion Profile"
+target: "复制移动数据配置文件"
+status: final
+
+<menu-file-session-group>
+source: "Studio session"
+target: "工作台会话"
+status: final
+
+<menu-file-import-session>
+source: "Import Studio Session…"
+target: "导入工作台会话…"
+status: final
+
+<menu-file-export-session>
+source: "Export Studio Session…"
+target: "导出工作台会话…"
+status: final
+
+<menu-file-copy-session>
+source: "Copy Studio Session"
+target: "复制工作台会话"
+status: final
+
+<menu-file-clear-data>
+source: "Clear Local Data…"
+target: "清除本地数据…"
+status: final
+
+<menu-file-save-ok>
+source: "Archive saved."
+target: "存档已保存。"
+type: sentence
+status: final
+
+<menu-file-save-failed>
+source: "Failed to save the archive."
+target: "存档保存失败。"
+type: sentence
+status: final
+
+<menu-file-imported-session>
+source: "Archive imported."
+target: "已导入存档。"
+type: sentence
+status: final
+
+<menu-file-import-session-failed>
+source: "Failed to import the archive."
+target: "导入存档失败。"
+type: sentence
+status: final
+
+<menu-file-imported-profile>
+source: "Motion profile imported: {name}"
+target: "已导入移动数据配置文件：{name}"
+type: sentence
+status: final
+
+<menu-file-import-profile-failed>
+source: "Failed to import the motion profile."
+target: "导入移动数据配置文件失败。"
+type: sentence
+status: final
+
+<menu-file-copy-failed>
+source: "Copy failed."
+target: "复制失败。"
+type: sentence
+status: final
+
+<menu-file-clear-confirm>
+source: "Clear all local archives? The current in-memory parameters stay."
+target: "清除全部本地存档？当前内存中的参数保持不变。"
+type: sentence
+status: final
+
+<menu-file-cleared>
+source: "Local data cleared. Re-import an asset to continue; the in-memory parameters are unchanged."
+target: "已清除本地保存的数据。重新导入资产后可继续工作；当前内存中的参数保持不变。"
+type: sentence
+status: final
+
+[menu.asset]
+type: label
+
+<menu-asset-import>
+source: "Import Asset…"
+target: "导入资产…"
+status: final
+
+<menu-asset-demo>
+source: "Load Demo Assets"
+target: "加载 Demo 资产"
+status: final
+
+<menu-asset-associate>
+source: "Associate Animation Assets…"
+target: "关联动画资产…"
+status: final
+
+<menu-asset-remove-group>
+source: "Remove Animation Assets"
+target: "移除动画资产"
+status: final
+
+<menu-asset-none>
+source: "No animation assets"
+target: "无关联动画资产"
+status: final
+
+<menu-asset-association>
+source: "{name} ({count} clips)"
+target: "{name}（{count} 个剪辑）"
+status: final
+
+<menu-asset-remove-all>
+source: "Remove All Animation Assets"
+target: "全部移除关联动画"
+status: final
+
+<menu-asset-remove-current>
+source: "Remove Current Asset"
+target: "移除当前资产"
+status: final
+
+<menu-asset-remove-confirm>
+source: "Remove the current asset and all its animation assets? In-memory parameters stay."
+target: "移除当前资产及其全部关联动画？当前内存中的参数会保留。"
+type: sentence
+status: final
+
+[menu.window]
+type: label
+
+<menu-window-debug-panel>
+source: "Debug and Data Panel"
+target: "调试与数据面板"
+status: final
+
+<menu-window-parameter-panel>
+source: "Locomotion Parameter Panel"
+target: "移动参数面板"
+status: final
+
+<menu-window-timeline>
+source: "Timeline"
+target: "时间轴"
+status: final
+
+<menu-window-reset-layout>
+source: "Reset Window Layout"
+target: "重置窗口布局"
+status: final
+
+[menu.help]
+type: label
+
+<menu-help-log>
+source: "Run Log…"
+target: "运行日志…"
+status: final
+
+<menu-help-shortcuts>
+source: "Keyboard Shortcuts…"
+target: "快捷键…"
+status: final
+
+<menu-help-guide>
+source: "Help Guide…"
+target: "帮助文档…"
+status: final
+
+<menu-help-about>
+source: "About CBL Parameter Studio…"
+target: "关于 CBL Parameter Studio…"
+status: final
+
+[start]
+type: label
+
+<start-dialog-label>
+source: "Start"
+target: "开始"
+status: final
+
+<start-eyebrow>
+source: "CBL Locomotion Parameter Studio"
+target: "CBL 移动参数工作台"
+status: final
+
+<start-title>
+source: "Start a locomotion profile"
+target: "开始一个移动档案"
+status: final
+
+<start-body-lead>
+source: "Each animation maps to one set of left and right leg parameters:"
+target: "一个动画对应一套左右腿参数：前摇"
+type: description
+status: final
+
+<start-body-separator>
+source: ", "
+target: "、"
+type: description
+status: final
+
+<start-body-tail>
+source: ". Load the demo assets or import your own animation."
+target: "。先选择 Demo 资产，或导入自己的动画。"
+type: description
+status: final
+
+<start-file-label>
+source: "Choose animation files"
+target: "选择动画文件"
+status: final
+
+<start-loading>
+source: "Loading…"
+target: "载入中…"
+status: final
+
+<start-load-demo>
+source: "Load Demo Assets"
+target: "载入 Demo 资产"
+status: final
+
+<start-import>
+source: "Import Animation Files"
+target: "导入动画文件"
+status: final
+
+<start-skip>
+source: "Skip"
+target: "跳过"
+status: final
+
+<start-hint-lead>
+source: "The demo reads UAL1, UAL2, and UAL_Expanded from "
+target: "Demo 从仓库 "
+type: description
+status: final
+
+<start-hint-middle>
+source: " in the repository, and uses each turn's "
+target: " 读取 UAL1、UAL2、UAL_Expanded，并为四个转向读取对应的 "
+type: description
+status: final
+
+<start-hint-tail>
+source: " root-rotation source."
+target: " 根旋转源。"
+type: description
+status: final
+
+[shell]
+type: label
+
+<shell-left-panel>
+source: "Debug and data panel"
+target: "调试与数据面板"
+status: final
+
+<shell-right-panel>
+source: "Locomotion parameter panel"
+target: "移动参数面板"
+status: final
+
+<shell-viewport>
+source: "3D preview viewport"
+target: "三维预览视口"
+status: final
+
+<shell-expand-debug>
+source: "Expand debug panel"
+target: "展开调试面板"
+status: final
+
+<shell-expand-parameters>
+source: "Expand parameter panel"
+target: "展开参数面板"
+status: final
+
+<shell-resize-left>
+source: "Resize debug panel"
+target: "调整调试面板宽度"
+status: final
+
+<shell-resize-right>
+source: "Resize parameter panel"
+target: "调整参数面板宽度"
+status: final
+
+<shell-resize-timeline>
+source: "Resize timeline"
+target: "调整时间轴高度"
+status: final
+
+<shell-webgl-title>
+source: "WebGL 2 is unavailable."
+target: "WebGL 2 不可用。"
+status: final
+
+<shell-webgl-body>
+source: "The preview cannot render; parameter editing, analysis, and export still work. Update the browser or enable hardware acceleration."
+target: "预览无法绘制；参数编辑、分析、导出仍然可用。请更新浏览器或启用硬件加速。"
+type: description
+status: final
+
+<shell-booting>
+source: "Loading the studio…"
+target: "正在载入工作台…"
+type: sentence
+status: final
+
+[status]
+type: label
+
+<status-saving>
+source: "Saving"
+target: "保存中"
+status: final
+
+<status-saved>
+source: "Saved"
+target: "已保存"
+status: final
+
+<status-ready>
+source: "Ready"
+target: "就绪"
+status: final
+
+<status-title-saving>
+source: "Parameter changes are being written to the current archive"
+target: "参数改动正在写入当前存档"
+status: final
+
+<status-title-saved>
+source: "Parameters saved to the archive: {name}"
+target: "参数已保存到存档：{name}"
+status: final
+
+<status-title-ready>
+source: "No parameter changes to save yet"
+target: "尚无可保存的参数改动"
+status: final
+
+<status-version-title>
+source: "Studio version"
+target: "工作台版本"
+status: final
+
+[archive]
+type: label
+
+<archive-save-as-failed>
+source: "Failed to save as."
+target: "另存为失败。"
+type: sentence
+status: final
+
+<archive-open-failed>
+source: "Failed to open the archive."
+target: "无法打开存档。"
+type: sentence
+status: final
+
+<archive-renamed>
+source: "Renamed."
+target: "已重命名。"
+type: sentence
+status: final
+
+<archive-rename-failed>
+source: "Failed to rename."
+target: "重命名失败。"
+type: sentence
+status: final
+
+<archive-delete-confirm>
+source: "Delete the archive “{name}”? This cannot be undone."
+target: "删除存档“{name}”？此操作不可撤销。"
+type: sentence
+status: final
+
+<archive-deleted>
+source: "Archive deleted."
+target: "存档已删除。"
+type: sentence
+status: final
+
+<archive-delete-failed>
+source: "Failed to delete the archive."
+target: "删除失败。"
+type: sentence
+status: final
+
+<archive-exported>
+source: "Current archive file exported."
+target: "已导出当前存档文件。"
+type: sentence
+status: final
+
+<archive-status-dirty>
+source: "Unsaved changes"
+target: "有未保存改动"
+status: final
+
+<archive-status-unsaved>
+source: "Not yet written to local storage"
+target: "尚未写入本地存储"
+status: final
+
+<archive-status-saved>
+source: "Saved {time}"
+target: "已保存 {time}"
+status: final
+
+<archive-title>
+source: "Current archive: {name}"
+target: "当前存档：{name}"
+status: final
+
+<archive-title-dirty>
+source: "Current archive: {name} (unsaved changes)"
+target: "当前存档：{name}（有未保存改动）"
+status: final
+
+<archive-manager>
+source: "Archive Manager"
+target: "存档管理"
+status: final
+
+<archive-eyebrow>
+source: "Archive"
+target: "存档"
+status: final
+
+<archive-save-as-title>
+source: "Save As"
+target: "另存为"
+status: final
+
+<archive-current-label>
+source: "Current archive"
+target: "当前存档"
+status: final
+
+<archive-save>
+source: "Save"
+target: "保存"
+status: final
+
+<archive-name-label>
+source: "Name"
+target: "名称"
+status: final
+
+<archive-new-name-aria>
+source: "New archive name"
+target: "新存档名称"
+status: final
+
+<archive-save-as>
+source: "Save As"
+target: "另存为"
+status: final
+
+<archive-name-hint>
+source: "The name is used only in the archive list and exported files."
+target: "名称只用于存档列表与导出文件。"
+type: description
+status: final
+
+<archive-file-aria>
+source: "Choose an archive file"
+target: "选择存档文件"
+status: final
+
+<archive-import-file>
+source: "Import Archive File"
+target: "导入存档文件"
+status: final
+
+<archive-export-file>
+source: "Export Archive File"
+target: "导出存档文件"
+status: final
+
+<archive-list-aria>
+source: "Local archives"
+target: "本地存档列表"
+status: final
+
+<archive-list-title>
+source: "Local archives"
+target: "本地存档"
+status: final
+
+<archive-list-empty>
+source: "No local archives yet. Editing parameters creates one automatically, or use Save As."
+target: "还没有本地存档。修改参数会自动创建，或使用“另存为”。"
+type: description
+status: final
+
+<archive-rename-aria>
+source: "Rename archive {name}"
+target: "重命名存档 {name}"
+status: final
+
+<archive-confirm>
+source: "OK"
+target: "确定"
+status: final
+
+<archive-open-aria>
+source: "Open archive {name}"
+target: "打开存档 {name}"
+status: final
+
+<archive-row-meta>
+source: "{asset} · {time}"
+target: "{asset} · {time}"
+status: final
+
+<archive-no-asset>
+source: "No asset"
+target: "无资产"
+status: final
+
+<archive-rename>
+source: "Rename"
+target: "重命名"
+status: final
+
+<archive-delete-aria>
+source: "Delete archive {name}"
+target: "删除存档 {name}"
+status: final
+
+<archive-delete>
+source: "Delete"
+target: "删除"
+status: final
+
+<archive-new-label>
+source: "New Archive"
+target: "新建存档"
+status: final
+
+<archive-new-eyebrow>
+source: "File"
+target: "文件"
+status: final
+
+<archive-new-title>
+source: "New Archive"
+target: "新建存档"
+status: final
+
+<archive-new-prompt>
+source: "The current archive has unsaved changes. Save them before creating a new archive?"
+target: "当前存档有未保存的改动。新建前要保存这些改动吗？"
+type: sentence
+status: final
+
+<archive-new-discard-note>
+source: "Choosing Don't Save discards the in-memory changes; the current asset is not removed."
+target: "选择“不保存”会丢弃当前内存中的改动；当前资产不会被移除。"
+type: description
+status: final
+
+<archive-new-discard>
+source: "Don't Save"
+target: "不保存"
+status: final
+
+<archive-new-save>
+source: "Save and Create"
+target: "保存并新建"
+status: final
+
+[help]
+type: label
+
+<help-title>
+source: "Help"
+target: "帮助"
+status: final
+
+<help-tabs-aria>
+source: "Help topics"
+target: "帮助主题"
+status: final
+
+<help-tab-shortcuts>
+source: "Shortcuts"
+target: "快捷键"
+status: final
+
+<help-tab-guide>
+source: "Help Guide"
+target: "帮助文档"
+status: final
+
+<help-tab-about>
+source: "About"
+target: "关于"
+status: final
+
+<help-column-keys>
+source: "Keys"
+target: "按键"
+status: final
+
+<help-column-action>
+source: "Action"
+target: "动作"
+status: final
+
+<help-key-space>
+source: "Space"
+target: "空格"
+status: final
+
+<help-shortcut-play>
+source: "Play / pause"
+target: "播放 / 暂停"
+status: final
+
+<help-shortcut-step>
+source: "Step back / forward one frame (30 fps)"
+target: "单帧后退 / 前进（30 fps）"
+status: final
+
+<help-shortcut-jump>
+source: "Jump 10 frames"
+target: "按 10 帧跳转"
+status: final
+
+<help-shortcut-ends>
+source: "Jump to the start / end"
+target: "跳到开头 / 结尾"
+status: final
+
+<help-shortcut-clips>
+source: "Previous / next clip"
+target: "上一 / 下一段动画"
+status: final
+
+<help-shortcut-reset-angle>
+source: "Reset the camera angle"
+target: "归位镜头角度"
+status: final
+
+<help-shortcut-reset-distance>
+source: "Reset the camera distance"
+target: "归位镜头距离"
+status: final
+
+<help-shortcut-new>
+source: "New archive"
+target: "新建存档"
+status: final
+
+<help-shortcut-open>
+source: "Open an archive"
+target: "打开存档"
+status: final
+
+<help-shortcut-save>
+source: "Save the current archive"
+target: "保存当前存档"
+status: final
+
+<help-shortcut-export>
+source: "Export the motion profile"
+target: "导出移动数据配置文件"
+status: final
+
+<help-guide-assets-title>
+source: "1. Prepare assets"
+target: "1. 准备资产"
+status: final
+
+<help-guide-assets-body>
+source: "Import the main asset from the Asset menu, or load the three demo assets. To add animations, use Associate Animation Assets: it merges clips from the same skeleton into the current character, and each association can be removed separately."
+target: "在“资产”菜单导入主资产，或加载 Demo 三资产。需要补充动画时使用“关联动画资产”，它会把同骨架的剪辑合并到当前角色；关联包可以单独移除。"
+type: description
+status: final
+
+<help-guide-inspect-title>
+source: "2. Inspect the animation"
+target: "2. 检查动画"
+status: final
+
+<help-guide-inspect-body>
+source: "Pick a clip on the timeline and step through it to check ground contact and motion. The Analysis tab in the left panel shows analysis results; the Settings tab holds the skeleton mapping, foot-point estimation, analysis thresholds, and project calibration. The run log is under Help > Run Log…."
+target: "在时间轴上选择剪辑、逐帧检查接地与运动；左侧面板的「分析」页显示分析结果，「设置」页包含骨骼映射、脚底点估算、分析阈值与项目调校；运行日志在“帮助”菜单的“运行日志…”中。"
+type: description
+status: final
+
+<help-guide-preview-body>
+source: "The preview is Z-up (X forward / Y right / Z up). On the mini axis indicator in the bottom-left corner, positive directions are solid spheres and negative directions are hollow rings; click X / Y / Z to enter the front, left, and top views. Dragging in an orthographic view returns to perspective. In the free view, drag with the left button to orbit, drag with the middle or right button to pan the camera in the screen plane (which changes vertical height), and scroll to zoom. The two icon-only buttons in the top-right corner of the preview (R / F) reset the camera angle and distance. The three-line menu toggles the reference axes, model orientation, ground grid, orthographic view, flat lighting, and bones. The reference axes and ground grid do not affect the bottom-left axis indicator; model orientation shows the forward / right / up axes at the model center, and bones use Blender-style octahedra. The grid button cycles the ground grid resolution (1 / 0.5 / 0.25 / 0.1 m); the four icons show progressively finer divisions, with the default 0.5 m on the subdivided icon and the 1 m step on the single-cell icon. Major lines every 1 m are brighter and thicker. The top-left corner of the preview shows the name of the clip being played."
+target: "预览使用 Z-up（X 前 / Y 右 / Z 上）。左下角微缩坐标盘正方向为实心球、负方向为空心圆环，点击 X / Y / Z 分别进入正视图、左视图、顶视图；在正交视图中拖动会回到透视；自由视角下左键拖动旋转，中键或右键拖动在屏幕平面内平移摄像机（可改变垂直高度），滚轮缩放。预览右上角的两个纯图标按钮（R / F）分别归位镜头角度和距离；三个杠菜单可勾选参考轴、模型方向、地面网格、正交视图、无光照和骨骼；参考轴和地面网格不影响左下角坐标盘，模型方向在模型中心显示前 / 右 / 上方向轴，骨骼使用 Blender 风格八面体。网格图标按钮循环切换地面网格分辨率（1 / 0.5 / 0.25 / 0.1 m），四档图标分别是口、田、九宫格、四宫格；默认 0.5 m 为田字格，1 m 档是口字格，每 1 m 的主线更亮更粗。预览左上角显示当前正在播放的动画名。"
+type: description
+status: final
+
+<help-guide-parameters-title>
+source: "3. Edit locomotion parameters"
+target: "3. 编辑移动参数"
+status: final
+
+<help-guide-parameters-body>
+source: "The Parameters tab on the right edits the contact rows of the current clip. Design checks appear on the Export tab as hints only: they never disable export and are not a precondition for running CBL. Checks are written into the file header as comments only."
+target: "右侧“参数”页编辑当前动画的接触行；设计检查在“导出”页只作提示，不会禁用导出，也不作为 CBL 运行前的门槛；检查项只以注释写入文件头。"
+type: description
+status: final
+
+<help-guide-save-title>
+source: "4. Save and export"
+target: "4. 保存与导出"
+status: final
+
+<help-guide-save-body>
+source: "The File menu handles New, Open, Save, and Save As. Motion profiles and studio sessions can each be imported, exported, or copied. Archives are saved automatically in browser local storage and do not contain asset binaries."
+target: "“文件”菜单负责新建、打开、保存、另存为；移动数据配置文件与工作台会话都可以导入、导出或复制。存档自动保存在浏览器本地，不包含资产二进制。"
+type: description
+status: final
+
+<help-about-version>
+source: "CBL Locomotion Parameter Studio {version}. Analysis results are estimates from animation kinematics, not force-plate data; force and friction readings are labeled as estimates."
+target: "CBL 移动参数工作台 {version}。分析结果基于动画运动学的估算，不是测力台数据；力与摩擦读数均标注为估算。"
+type: description
+status: final
+
+<help-about-privacy>
+source: "The tool runs fully offline: assets are read through the File API and are never uploaded, sent over the network, or measured by telemetry. The current archive is saved in browser local storage; clearing local data deletes every archive."
+target: "工具完全离线运行：资产通过 File API 读取，不上传、不联网、无遥测。当前存档保存在浏览器本地存储，清除本地数据会删除全部存档。"
+type: description
+status: final
+
+[log]
+type: label
+
+<log-title>
+source: "Run Log"
+target: "运行日志"
+status: final
+
+<log-search-placeholder>
+source: "Search the log…"
+target: "搜索日志…"
+status: final
+
+<log-search-aria>
+source: "Search the log"
+target: "搜索日志"
+status: final
+
+<log-filter-aria>
+source: "Filter the log"
+target: "筛选日志"
+status: final
+
+<log-filter-title>
+source: "Filter the log (showing {visible} / {total})"
+target: "筛选日志（当前显示 {visible} / {total}）"
+status: final
+
+<log-clear-title>
+source: "Clear all log entries"
+target: "清空全部日志"
+status: final
+
+<log-clear>
+source: "Clear"
+target: "清空"
+status: final
+
+<log-filter-group>
+source: "Log filters"
+target: "日志筛选"
+status: final
+
+<log-category-label>
+source: "Category"
+target: "分类"
+status: final
+
+<log-level-count>
+source: "{level} ({count})"
+target: "{level}（{count}）"
+status: final
+
+<log-category-aria>
+source: "Filter the log by category"
+target: "按分类筛选日志"
+status: final
+
+<log-category-all>
+source: "All"
+target: "全部"
+status: final
+
+<log-visible-count>
+source: "Showing {visible} / {total}"
+target: "显示 {visible} / {total}"
+status: final
+
+<log-column-time>
+source: "Time"
+target: "时间"
+status: final
+
+<log-column-level>
+source: "Level"
+target: "级别"
+status: final
+
+<log-column-message>
+source: "Message"
+target: "消息"
+status: final
+
+<log-empty-title>
+source: "No log entries"
+target: "暂无日志"
+status: final
+
+<log-empty-description>
+source: "Importing assets, analysis, and export leave timestamped entries here."
+target: "导入资产、分析或导出操作会在这里留下带时间戳的记录。"
+type: description
+status: final
+
+<log-empty-filtered>
+source: "No entries match the current search and filters."
+target: "没有匹配当前搜索与筛选条件的记录。"
+type: description
+status: final
+
+[notice]
+type: label
+
+<notice-dismiss>
+source: "Dismiss notification"
+target: "关闭通知"
+status: final
+
+[error]
+type: label
+
+<error-title>
+source: "The interface failed to render"
+target: "界面渲染出错"
+status: final
+
+<error-body>
+source: "Your parameters were not changed. Reload the page to restore the last autosaved parameters."
+target: "当前参数没有被修改。刷新页面可以恢复上次自动保存的参数。"
+type: description
+status: final
+
+<error-reload>
+source: "Reload Page"
+target: "刷新页面"
+status: final
+
+[ui]
+type: label
+
+<ui-confirm-hint>
+source: "Click again to confirm, or press Esc to cancel"
+target: "再次点击以确认，按 Esc 取消"
+status: final
+
+<ui-table-empty>
+source: "No rows to show."
+target: "没有可显示的行。"
+type: sentence
+status: final
+
+<ui-table-collapse-detail>
+source: "Collapse details for {key}"
+target: "收起 {key} 详情"
+status: final
+
+<ui-table-expand-detail>
+source: "Expand details for {key}"
+target: "展开 {key} 详情"
+status: final
+
+<ui-number-rejected>
+source: "The value was not accepted."
+target: "数值未被接受。"
+type: sentence
+status: final
+
+<ui-number-na-aria>
+source: "{label}: no value available"
+target: "{label}：无可用值"
+status: final
+
+<ui-number-slider-aria>
+source: "{label} slider"
+target: "{label} 滑块"
+status: final
+
+<ui-progress-limit-title>
+source: "Limit {value}"
+target: "上限 {value}"
+status: final
+
+<ui-number-required>
+source: "Enter a numeric value."
+target: "请输入数值。"
+type: sentence
+status: final
+
+<ui-number-finite>
+source: "Enter a finite number."
+target: "请输入有限数值。"
+type: sentence
+status: final
+
+<ui-number-integer>
+source: "This parameter must be an integer."
+target: "此参数必须是整数。"
+type: sentence
+status: final
+
+<ui-number-range>
+source: "Enter a value from {min} to {max}{unit}."
+target: "超出允许范围 {min} 到 {max}{unit}。"
+type: sentence
+status: final
+
+<ui-field-range>
+source: "Range {min}–{max}{unit}, step {step}"
+target: "范围 {min}–{max}{unit}，步进 {step}"
+status: final

@@ -1,0 +1,290 @@
+# CBL project configuration: project-wide settings plus the animation-to-contact binding.
+# The contact rows live in LocomotionProfile.toml; this file holds no drive values.
+#
+# The binding identity is [anim."<id>".part.<part>]. Stride and speed come from the field
+# primitive table; cadence and stance use neutral bake defaults until the clip analysis
+# supplies them. The loop entry speed is the field primitive's speed anchor, not an authored
+# measure.
+
+format = "cbl.project"
+
+[character]
+mass       = 80.0
+turn_accel = 4.0
+pivot_rate = 180.0
+
+# CBL drive-model authoring data: project tuning supplied by the technical director.
+# Fixed format tag; the file carries no extra identifier field.
+# Runtime settings plus the medium and contact policy that the bake copies into the profile bank.
+
+[tuning]
+# Submission and physics rates; both are 60 Hz in the demo today.
+tick_rate_hz = 60
+steps_per_second = 60
+# Rest-state handoff speed; below it the ladder returns to idle.
+stop_speed_mps = 0.05
+# Anchor release distance of the PCMF.
+slip_limit_m = 0.08
+# Walkable step height and walkable slope cosine (cos 45 deg).
+max_step_height_m = 0.22
+max_slope_cos = 0.7071067811865476
+
+# Ground media baked into the bank; the first table is the default. The demo defaults to a
+# no-clip debug ground (99999). Pure Physics can switch the active row at run time.
+[medium.ground]
+gravity_mps2 = 9.81
+buoyancy = 0.0
+linear_drag_per_s = 0.0
+quadratic_drag_per_m = 0.0
+mu_static = 99999.0
+mu_kinetic = 99999.0
+
+[medium.dry_asphalt]
+gravity_mps2 = 9.81
+buoyancy = 0.0
+linear_drag_per_s = 0.0
+quadratic_drag_per_m = 0.0
+mu_static = 0.9
+mu_kinetic = 0.9
+
+[medium.wet_asphalt]
+gravity_mps2 = 9.81
+buoyancy = 0.0
+linear_drag_per_s = 0.0
+quadratic_drag_per_m = 0.0
+mu_static = 0.55
+mu_kinetic = 0.45
+
+[medium.ice]
+gravity_mps2 = 9.81
+buoyancy = 0.0
+linear_drag_per_s = 0.0
+quadratic_drag_per_m = 0.0
+mu_static = 0.1
+mu_kinetic = 0.05
+
+# Analysis settings mirrored from the Studio project. The host's contact detection uses them to
+# decide the landing and lift-off frames the drive opens its plants on; absent keys keep the
+# Studio defaults.
+[analysis]
+contact_mode               = "any"
+contact_height_tolerance_m = 0.005
+contact_exit_factor        = 1.0
+contact_min_frames         = 2
+sample_rate_hz             = 120
+smoothing_frames           = 5
+left_contact_offset_m      = 0.0
+right_contact_offset_m     = 0.0
+
+# CBL per-animation drive binding generated for the studio profile.
+# The profile is keyed by animation, part, and contact index; this file supplies identity and contact parts.
+
+[anim."Walk_Fwd_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Walk_Fwd_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Jog_Bwd_L_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Bwd_L_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Jog_Bwd_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Bwd_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Jog_Bwd_R_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Bwd_R_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Jog_Fwd_L_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Fwd_L_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Jog_Fwd_LeanL_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Fwd_LeanL_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Jog_Fwd_LeanR_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Fwd_LeanR_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Jog_Fwd_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Fwd_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Jog_Fwd_R_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Fwd_R_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Jog_Left_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Left_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Jog_Right_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Right_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Walk_Bwd_L_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Walk_Bwd_L_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Walk_Bwd_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Walk_Bwd_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Walk_Bwd_R_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Walk_Bwd_R_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Walk_Fwd_L_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Walk_Fwd_L_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Walk_Fwd_R_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Walk_Fwd_R_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Walk_L_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Walk_L_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Walk_R_Loop".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Walk_R_Loop".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0]
+
+[anim."Jog_Fwd_Enter".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Fwd_Enter".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0, 1]
+
+[anim."Jog_Fwd_L_Enter".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Fwd_L_Enter".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0, 1]
+
+[anim."Jog_Fwd_R_Enter".part.left]
+bone = "foot_l"
+limb = 0
+contact_indices = [0]
+
+[anim."Jog_Fwd_R_Enter".part.right]
+bone = "foot_r"
+limb = 1
+contact_indices = [0, 1]

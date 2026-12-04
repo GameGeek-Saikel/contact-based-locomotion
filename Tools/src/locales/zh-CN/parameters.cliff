@@ -1,0 +1,653 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: zh-CN
+title: "CBL 移动参数工作台参数面板文案"
+
+[param]
+type: label
+
+<param-tab-label>
+source: "Parameters"
+target: "参数"
+status: final
+
+<param-tab-hint>
+source: "Profile character, animation contacts, and external impulses"
+target: "移动数据配置文件的角色、动画接触行与外部冲量"
+type: description
+status: final
+
+<param-tabs-aria>
+source: "Parameter panel tabs"
+target: "参数面板标签页"
+status: final
+
+<param-name-rejected>
+source: "The name was not accepted."
+target: "名称未被接受。"
+type: sentence
+status: final
+
+<param-adopt>
+source: "Apply"
+target: "采纳"
+status: final
+
+<param-adopt-hint>
+source: "Apply this suggestion (it never overwrites automatically)"
+target: "写入该建议值（不会自动覆盖）"
+type: description
+status: final
+
+<param-adopt-ok>
+source: "Suggestion applied."
+target: "已采纳建议值。"
+type: sentence
+status: final
+
+<param-adopt-rejected>
+source: "The suggestion was not accepted."
+target: "建议值未被接受。"
+type: sentence
+status: final
+
+<param-suggest-label>
+source: "Suggestion"
+target: "建议"
+status: final
+
+<param-suggest-basis>
+source: "Basis: {basis}"
+target: "依据：{basis}"
+type: sentence
+status: final
+
+<param-delta-same>
+source: "Same as current"
+target: "与当前一致"
+status: final
+
+<param-blocked-no-analysis>
+source: "No analysis result is available, so the suggestion cannot be applied."
+target: "没有可用的分析结果，不能采纳建议。"
+type: sentence
+status: final
+
+<param-blocked-no-value>
+source: "This row has no value to write."
+target: "当前行没有可写入的值。"
+type: sentence
+status: final
+
+<param-blocked-out-of-range>
+source: "The suggested value is out of range: {reason}"
+target: "建议值超出允许范围：{reason}"
+type: sentence
+status: final
+
+<param-reset-default>
+source: "Reset “{label}” to {value}"
+target: "重置「{label}」为默认值 {value}"
+status: final
+
+<param-scope-profile>
+source: "Profile"
+target: "档案"
+status: final
+
+<param-scope-animation>
+source: "Animation {animation}"
+target: "动画 {animation}"
+status: final
+
+<param-scope-contact>
+source: "Animation {animation} · contact {index} · {foot}"
+target: "动画 {animation} · 接触 {index} · {foot}"
+status: final
+
+<param-scope-external>
+source: "Preset {name}"
+target: "预设 {name}"
+status: final
+
+<param-foot-left>
+source: "left foot"
+target: "左脚"
+status: final
+
+<param-foot-right>
+source: "right foot"
+target: "右脚"
+status: final
+
+<param-dismiss>
+source: "Close"
+target: "关闭"
+status: final
+
+[shape]
+type: label
+
+<shape-field-label>
+source: "Shape"
+target: "形状"
+status: final
+
+<shape-field-hint>
+source: "Signed cumulative delivery over the window; the total impulse is unchanged, only the timing inside the window moves. A sample below zero gives impulse back, before the push or at the end of the window."
+target: "窗口上的带符号累积交付；总冲量不变，只改变窗口内的时序。低于零的采样表示反向冲量，可以出现在正向推之前或窗口末端。"
+type: description
+status: final
+
+<shape-add>
+source: "+ Sample"
+target: "＋采样"
+status: final
+
+<shape-add-hint>
+source: "Insert a sample in the last segment; the curve does not change."
+target: "在末段插入一个采样；曲线保持不变。"
+status: final
+
+<shape-remove>
+source: "− Sample"
+target: "－采样"
+status: final
+
+<shape-remove-hint>
+source: "Remove the sample before the end."
+target: "删除末点之前的那个采样。"
+status: final
+
+<shape-reset>
+source: "Reset"
+target: "重置"
+status: final
+
+<shape-sample-label>
+source: "Sample {index}"
+target: "采样 {index}"
+status: final
+
+<shape-sample-aria>
+source: "Sample {index} of {count}"
+target: "第 {index} 个采样，共 {count} 个"
+status: final
+
+<shape-preview-aria>
+source: "Signed delivery cumulative"
+target: "带符号交付累积曲线"
+status: final
+
+type: label
+
+[vector]
+type: label
+
+<vector-axis-hint>
+source: "Axis {axis}"
+target: "{axis} 轴"
+status: final
+
+<vector-axis-hint-direction>
+source: "Axis {axis} ({direction})"
+target: "{axis} 轴（{direction}）"
+status: final
+
+<vector-axis-description>
+source: "Axis {axis}. {description}"
+target: "{axis} 轴。{description}"
+type: description
+status: final
+
+<vector-axis-x-direction>
+source: "forward"
+target: "前向"
+status: final
+
+<vector-axis-y-direction>
+source: "right"
+target: "右向"
+status: final
+
+<vector-axis-z-direction>
+source: "up"
+target: "竖直"
+status: final
+
+<vector-toggle-collapse>
+source: "Collapse component parameters"
+target: "收起分量参数"
+status: final
+
+<vector-toggle-expand>
+source: "Expand component parameters"
+target: "展开分量参数"
+status: final
+
+<vector-reset-default>
+source: "Reset “{label}” to its default"
+target: "重置「{label}」为默认值"
+status: final
+
+<vector-components-label>
+source: "{label} components"
+target: "{label} 分量"
+status: final
+
+[anim]
+type: label
+
+<anim-card-label>
+source: "Animation {animation}"
+target: "动画 {animation}"
+status: final
+
+<anim-foot-left>
+source: "Left foot"
+target: "左脚"
+status: final
+
+<anim-foot-right>
+source: "Right foot"
+target: "右脚"
+status: final
+
+<anim-foot-aria>
+source: "{animation} {foot}"
+target: "{animation} {foot}"
+status: final
+
+<anim-contact-title>
+source: "Contact {index}"
+target: "接触 {index}"
+status: final
+
+<anim-contact-aria>
+source: "{animation} {foot}, contact {index}"
+target: "{animation} {foot} 接触 {index}"
+status: final
+
+<anim-impulse-label>
+source: "Impulse"
+target: "冲量"
+status: final
+
+<anim-note-import>
+source: "After importing an animation, select it on the Generate tab and calculate the contacts automatically."
+target: "导入动画后，到「生成」页勾选并自动计算当前动画的接触行。"
+type: sentence
+status: final
+
+<anim-note-no-contacts>
+source: "The current animation has no contacts yet. Switching animations does not create parameters; select animations on the Generate tab and calculate them automatically."
+target: "当前动画还没有接触行。切换动画不会创建参数；请到「生成」页勾选后自动计算。"
+type: sentence
+status: final
+
+<anim-go-generate>
+source: "Go to Generate"
+target: "前往生成"
+status: final
+
+<anim-dismiss>
+source: "Close"
+target: "关闭"
+status: final
+
+[external]
+type: label
+
+<external-card-label>
+source: "External force program {name}"
+target: "外部力程序 {name}"
+status: final
+
+<external-remove>
+source: "Delete preset"
+target: "删除预设"
+status: final
+
+<external-remove-confirm>
+source: "Confirm delete"
+target: "确认删除"
+status: final
+
+<external-name-label>
+source: "Preset name"
+target: "预设名"
+status: final
+
+<external-name-hint>
+source: "Becomes the profile table name; use only letters, digits, underscores, and hyphens."
+target: "写入档案表名，只能是字母、数字、下划线和连字符。"
+type: description
+status: final
+
+<external-impulse-label>
+source: "Total impulse"
+target: "整体冲量"
+status: final
+
+<external-lever-label>
+source: "Lever arm"
+target: "力臂"
+status: final
+
+<external-added>
+source: "Added an external force program."
+target: "已添加一个外部力程序。"
+type: sentence
+status: final
+
+<external-empty>
+source: "No external force programs. An external force program is procedural and independent of animations, contact parts, and contact segments; the presets may stay empty."
+target: "没有外部力程序。外部力程序是程序化的，独立于动画、接触部位和接触段；可以不写任何预设备用。"
+type: description
+status: final
+
+<external-limit>
+source: "The limit is 8 external force programs."
+target: "外部力程序上限是 8 个。"
+type: sentence
+status: final
+
+<external-add-hint>
+source: "Add an external force program with zero impulse"
+target: "添加一个零冲量的外部力程序"
+status: final
+
+<external-add>
+source: "Add preset"
+target: "添加预设"
+status: final
+
+[export]
+type: label
+
+<export-tab-label>
+source: "Export"
+target: "导出"
+status: final
+
+<export-tab-hint>
+source: "Export the motion profile, choose the export scope, and review recent exports"
+target: "导出移动数据配置文件、选择导出范围与查看最近导出"
+type: description
+status: final
+
+<export-scope-label>
+source: "Export scope"
+target: "导出范围"
+status: final
+
+<export-search-placeholder>
+source: "Search animations…"
+target: "搜索动画…"
+status: final
+
+<export-search-label>
+source: "Search animations to export"
+target: "搜索导出动画"
+status: final
+
+<export-filter-label>
+source: "Filter animations to export"
+target: "筛选导出动画"
+status: final
+
+<export-filter-title>
+source: "Filter animations ({visible} of {total} shown)"
+target: "筛选动画（当前显示 {visible} / {total}）"
+status: final
+
+<export-filter-group>
+source: "Export filters"
+target: "导出筛选"
+status: final
+
+<export-filter-demo>
+source: "Demo only ({count})"
+target: "仅 Demo（{count}）"
+status: final
+
+<export-filter-selected>
+source: "Selected only ({count})"
+target: "仅已勾选（{count}）"
+status: final
+
+<export-filter-summary>
+source: "{visible} of {total} shown"
+target: "显示 {visible} / {total}"
+status: final
+
+<export-select-all-label>
+source: "Select all animations to export"
+target: "全选导出动画"
+status: final
+
+<export-select-all-hint>
+source: "Select or clear all filtered animations"
+target: "全选或取消全选当前筛选结果"
+status: final
+
+<export-column-animation>
+source: "Animation"
+target: "动画名称"
+status: final
+
+<export-column-contacts>
+source: "Contacts"
+target: "接触行"
+status: final
+
+<export-empty>
+source: "No animations to export yet."
+target: "还没有可导出的动画。"
+type: sentence
+status: final
+
+<export-no-match>
+source: "No animations match the filter."
+target: "没有匹配的动画。"
+type: sentence
+status: final
+
+<export-blocked-select>
+source: "Select at least one animation to export."
+target: "请先勾选要导出的动画。"
+type: sentence
+status: final
+
+<export-check-hint-errors>
+source: "Design checks found {count, plural, one {# issue} other {# issues}}; you can still export."
+target: "设计检查有 {count} 个问题，仍可导出"
+type: sentence
+status: final
+
+<export-check-hint-warnings>
+source: "Design checks found {count, plural, one {# warning} other {# warnings}}; you can still export."
+target: "设计检查有 {count} 个警告，仍可导出"
+type: sentence
+status: final
+
+<export-check-hint-clean>
+source: "Export the motion profile."
+target: "导出移动数据配置文件"
+type: sentence
+status: final
+
+<export-failed>
+source: "Failed to export."
+target: "导出失败。"
+type: sentence
+status: final
+
+<export-done>
+source: "Exported to {path}."
+target: "已导出到：{path}"
+type: sentence
+status: final
+
+<export-done-issues>
+source: "Exported to {path} ({count, plural, one {# design issue} other {# design issues}}, advisory only)."
+target: "已导出到：{path}（设计检查有 {count} 个问题，仅提示）"
+type: sentence
+status: final
+
+<export-no-folder-support>
+source: "This browser cannot choose a folder."
+target: "当前浏览器不支持选择文件夹。"
+type: sentence
+status: final
+
+<export-picker-failed>
+source: "Failed to open the folder picker."
+target: "无法打开文件夹选择器。"
+type: sentence
+status: final
+
+<export-name-required>
+source: "Enter an export name."
+target: "请输入导出名称。"
+type: sentence
+status: final
+
+<export-write-failed>
+source: "Failed to write the file: {reason}"
+target: "无法写入文件：{reason}"
+type: sentence
+status: final
+
+<export-copied>
+source: "Motion profile copied to the clipboard."
+target: "移动数据配置文件已复制到剪贴板。"
+type: sentence
+status: final
+
+<export-copy-failed>
+source: "Copy failed."
+target: "复制失败。"
+type: sentence
+status: final
+
+<export-checkline-errors>
+source: "Design checks: {count, plural, one {# issue} other {# issues}}"
+target: "设计检查：{count} 个问题"
+type: sentence
+status: final
+
+<export-checkline-warnings>
+source: "Design checks: {count, plural, one {# warning} other {# warnings}}"
+target: "设计检查：{count} 个警告"
+type: sentence
+status: final
+
+<export-checkline-errors-warnings>
+source: "Design checks: {errors, plural, one {# issue} other {# issues}} · {warnings, plural, one {# warning} other {# warnings}}"
+target: "设计检查：{errors} 个问题 · {warnings} 个警告"
+type: sentence
+status: final
+
+<export-checkline-hint>
+source: "Advisory only; export is unaffected"
+target: "仅提示，不影响导出"
+status: final
+
+<export-view>
+source: "View"
+target: "查看"
+status: final
+
+<export-field-name>
+source: "Name"
+target: "名称"
+status: final
+
+<export-name-label>
+source: "Export name"
+target: "导出名称"
+status: final
+
+<export-field-path>
+source: "Path"
+target: "路径"
+status: final
+
+<export-choose-path>
+source: "Choose an export path"
+target: "选择导出路径"
+status: final
+
+<export-choose-folder>
+source: "Choose a folder…"
+target: "选择文件夹…"
+status: final
+
+<export-dismiss>
+source: "Close"
+target: "关闭"
+status: final
+
+<export-busy>
+source: "Exporting…"
+target: "导出中…"
+status: final
+
+<export-action>
+source: "Export file"
+target: "导出文件"
+status: final
+
+<export-copying>
+source: "Copying…"
+target: "复制中…"
+status: final
+
+<export-copy>
+source: "Copy contents"
+target: "复制内容"
+status: final
+
+<export-copy-hint>
+source: "Copy the motion profile to the clipboard"
+target: "复制移动数据配置文件到剪贴板"
+status: final
+
+<export-checks-title>
+source: "Design checks"
+target: "设计检查"
+status: final
+
+<export-checks-eyebrow>
+source: "CBL Locomotion Parameter Studio"
+target: "CBL 移动参数工作台"
+status: final
+
+<export-checks-heading>
+source: "Design checks"
+target: "设计检查"
+status: final
+
+<export-checks-intro>
+source: "These items are advisory: they do not block export, and they are not a runtime gate. CBL runs the exported parameters; this list points out contacts that may slip, overload, or have a long onset so you can review them. Currently {selected, plural, one {# animation} other {# animations}} selected: {errors, plural, one {# issue} other {# issues}}, {warnings, plural, one {# warning} other {# warnings}}, and {infos, plural, one {# info} other {# infos}}."
+target: "以下项目只作提示，不影响导出，也不作为运行前的门槛。CBL 会按导出的参数执行；这里列出可能滑步、过载或前摇过长的位置，供设计时参考。当前勾选 {selected} 个动画，共 {errors} 个问题、{warnings} 个警告、{infos} 条提示。"
+type: description
+status: final
+
+<export-severity-error>
+source: "Issue"
+target: "问题"
+status: final
+
+<export-severity-warning>
+source: "Warning"
+target: "警告"
+status: final
+
+<export-severity-info>
+source: "Note"
+target: "提示"
+status: final

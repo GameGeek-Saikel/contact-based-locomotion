@@ -1,0 +1,2059 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: en-US
+title: "CBL Parameter Studio core data strings"
+
+[profile]
+type: label
+
+<profile-group-character>
+source: "Character"
+status: initial
+
+<profile-group-character-desc>
+source: "Character data: mass and turn limits."
+type: description
+status: initial
+
+<profile-group-animation>
+source: "Animation parameters"
+status: initial
+
+<profile-group-animation-desc>
+source: "The contact rows of the current animation, grouped by left and right foot; each contact edits friction, onset, impulse vector, and shape."
+type: description
+status: initial
+
+<profile-group-external>
+source: "External impulses"
+status: initial
+
+<profile-group-external-desc>
+source: "Programmatic external force programs: whole-body impulse, delay, delivery window, and shape; independent of animations, contact parts, and contact segments."
+type: description
+status: initial
+
+<profile-param-character-mass>
+source: "Mass"
+status: initial
+
+<profile-param-character-mass-desc>
+source: "mass. The only source of inertia and weight; changing it also changes the velocity change, the friction normal load, and the cone limit of the design checks."
+type: description
+status: initial
+
+<profile-param-turn-accel>
+source: "Turn lateral acceleration limit"
+status: initial
+
+<profile-param-turn-accel-desc>
+source: "turn_accel. Curvature limit: yaw = min(a_lat / v, pivot); a larger value means a tighter turn radius."
+type: description
+status: initial
+
+<profile-param-pivot-rate>
+source: "Pivot yaw rate limit"
+status: initial
+
+<profile-param-pivot-rate-desc>
+source: "pivot_rate. Low-speed in-place turn limit; at 0 the character can only turn through a_lat / v."
+type: description
+status: initial
+
+<profile-param-contact-onset>
+source: "Onset"
+status: initial
+
+<profile-param-contact-onset-desc>
+source: "onset. Delay from touchdown to the start of impulse delivery; it must be shorter than the binding stance window, or loading is refused."
+type: description
+status: initial
+
+<profile-param-impulse-forward>
+source: "Impulse forward"
+status: initial
+
+<profile-param-impulse-forward-desc>
+source: "The forward component of impulse. The whole-body impulse acts at the model center; foot contacts only deliver it and enforce friction."
+type: description
+status: initial
+
+<profile-param-impulse-right>
+source: "Impulse right"
+status: initial
+
+<profile-param-impulse-right-desc>
+source: "The right component of impulse. The animation intent is carried by the impulse vector; symmetric gaits usually write the same vector on both legs."
+type: description
+status: initial
+
+<profile-param-impulse-up>
+source: "Impulse up"
+status: initial
+
+<profile-param-impulse-up-desc>
+source: "The vertical component of impulse. Contact drive must keep it at zero until the vertical channel exists."
+type: description
+status: initial
+
+<profile-param-friction>
+source: "Friction"
+status: initial
+
+<profile-param-friction-desc>
+source: "friction. The absolute minimum static friction coefficient the row needs to deliver its authored value in full: tangential contact force / the actual CBL plant normal load. The studio first solves the impulse with the sole at rest against the ground, then back-computes from the analysed friction demand and a 0.98 load margin; a written value below the requirement only warns."
+type: description
+status: initial
+
+<profile-param-stride>
+source: "Stride"
+status: initial
+
+<profile-param-stride-desc>
+source: "Binding stride_m, the travel of one full cycle, taken from the ball point travel of the in-place animation. Used by the stride · cadence speed cap and the phase rate."
+type: description
+status: initial
+
+<profile-param-cadence>
+source: "Maximum cadence"
+status: initial
+
+<profile-param-cadence-desc>
+source: "Binding cadence_max_hz, the fastest credible cycle frequency the asset can play; above it playback slides."
+type: description
+status: initial
+
+<profile-param-stance>
+source: "Stance window"
+status: initial
+
+<profile-param-stance-desc>
+source: "Binding stance_window_s, the contact duration of one plant; it sets the delivery window, the mean force, and the peak force."
+type: description
+status: initial
+
+<profile-param-sole-points>
+source: "Sole sample points"
+status: initial
+
+<profile-unit-sole-points>
+source: "points"
+status: initial
+
+<profile-param-sole-points-desc>
+source: "Binding sole_point_count, the number of sole points each limb carries on a contact frame, from 1 to 4."
+type: description
+status: initial
+
+<profile-param-max-foot-lift>
+source: "Maximum foot lift"
+status: initial
+
+<profile-param-max-foot-lift-desc>
+source: "Highest sole point in the swing phase; the analysis reports the measured value and this field stores the target the designer adopts."
+type: description
+status: initial
+
+<profile-param-foot-clearance>
+source: "Foot ground clearance"
+status: initial
+
+<profile-param-foot-clearance-desc>
+source: "Minimum ground clearance the swing phase should keep; below it the preview and the curves flag a scuffing risk."
+type: description
+status: initial
+
+<profile-param-jump-height>
+source: "Jump height"
+status: initial
+
+<profile-param-jump-height-desc>
+source: "Design jump height; cross-check it against the takeoff speed (h = v² / 2g)."
+type: description
+status: initial
+
+<profile-param-takeoff-speed>
+source: "Takeoff speed"
+status: initial
+
+<profile-param-takeoff-speed-desc>
+source: "Vertical speed at takeoff; the analysis can estimate it from the airborne segment."
+type: description
+status: initial
+
+<profile-param-air-control>
+source: "Air control factor"
+status: initial
+
+<profile-param-air-control-desc>
+source: "Share of horizontal acceleration available in the air, from 0 to 1; a design record only."
+type: description
+status: initial
+
+<profile-param-coyote-time>
+source: "Coyote time"
+status: initial
+
+<profile-param-coyote-time-desc>
+source: "Grace period after leaving an edge during which a jump is still allowed."
+type: description
+status: initial
+
+<profile-param-jump-buffer>
+source: "Jump buffer"
+status: initial
+
+<profile-param-jump-buffer-desc>
+source: "Input buffer time for pressing jump before landing."
+type: description
+status: initial
+
+<profile-param-left-sole-offset>
+source: "Left sole offset"
+status: initial
+
+<profile-param-left-sole-offset-desc>
+source: "Vertical offset added to the heel and toe probes in the bone fallback; skinned probes use the vertices directly and ignore it."
+type: description
+status: initial
+
+<profile-param-right-sole-offset>
+source: "Right sole offset"
+status: initial
+
+<profile-param-right-sole-offset-desc>
+source: "Vertical offset added to the heel and toe probes in the bone fallback; skinned probes use the vertices directly and ignore it."
+type: description
+status: initial
+
+<profile-param-pelvis-offset>
+source: "Pelvis offset"
+status: initial
+
+<profile-param-pelvis-offset-desc>
+source: "Vertical offset of the whole character in the preview, used to check grounding and penetration; it does not change the analysis."
+type: description
+status: initial
+
+<profile-param-left-contact-offset>
+source: "Left contact offset"
+status: initial
+
+<profile-param-left-contact-offset-desc>
+source: "Offset added to the left contact point height; a positive value makes the contact test more permissive. Used by the analysis and the preview."
+type: description
+status: initial
+
+<profile-param-right-contact-offset>
+source: "Right contact offset"
+status: initial
+
+<profile-param-right-contact-offset-desc>
+source: "Offset added to the right contact point height; a positive value makes the contact test more permissive. Used by the analysis and the preview."
+type: description
+status: initial
+
+<profile-param-root-motion-scale>
+source: "Root motion scale"
+status: initial
+
+<profile-param-root-motion-scale-desc>
+source: "Root displacement multiplier shown in the preview; the analysis always uses the raw root motion data."
+type: description
+status: initial
+
+<profile-param-clip-playback-scale>
+source: "Clip playback speed scale"
+status: initial
+
+<profile-param-clip-playback-scale-desc>
+source: "Playback speed multiplier of the preview, shared with the timeline speed; the analysis always samples at the original duration."
+type: description
+status: initial
+
+<profile-param-external-impulse>
+source: "External impulse"
+status: initial
+
+<profile-param-external-impulse-desc>
+source: "The three character-space components of impulse (forward / right / up). The whole-body impulse acts at the model center."
+type: description
+status: initial
+
+<profile-param-external-offset>
+source: "Lever arm"
+status: initial
+
+<profile-param-external-offset-desc>
+source: "The three character-space components of offset (forward / right / up); the vertical component is ignored."
+type: description
+status: initial
+
+<profile-param-external-onset>
+source: "External force delay"
+status: initial
+
+<profile-param-external-onset-desc>
+source: "onset. Delay between the trigger and the application."
+type: description
+status: initial
+
+<profile-param-external-duration>
+source: "Delivery window"
+status: initial
+
+<profile-param-external-duration-desc>
+source: "duration. 0 applies the impulse within one tick; a positive value spreads it over that window along the shape."
+type: description
+status: initial
+
+<profile-foot-left>
+source: "left foot"
+status: initial
+
+<profile-foot-right>
+source: "right foot"
+status: initial
+
+<profile-param-error-finite>
+source: "Enter a finite number."
+type: sentence
+status: initial
+
+<profile-param-error-range>
+source: "The allowed range is {min} to {max} {unit}."
+type: sentence
+status: initial
+
+<profile-param-error-range-no-unit>
+source: "The allowed range is {min} to {max}."
+type: sentence
+status: initial
+
+<profile-param-error-integer>
+source: "This parameter must be an integer."
+type: sentence
+status: initial
+
+<profile-shape-error-length>
+source: "A shape needs {min} to {max} samples."
+type: sentence
+status: initial
+
+<profile-shape-error-range>
+source: "Sample {sample} is outside [{low}, 1]."
+type: sentence
+status: initial
+
+<profile-shape-error-last>
+source: "The last sample must be greater than 0."
+type: sentence
+status: initial
+
+<profile-shape-error-order>
+source: "Sample {sample} must stay below the last sample."
+type: sentence
+status: initial
+
+<profile-derived-operating-speed>
+source: "Operating speed"
+status: initial
+
+<profile-derived-operating-speed-desc>
+source: "Operating speed measured by the analysis or implied by the loop profile; shows N/A without an analysis result."
+type: description
+status: initial
+
+<profile-derived-cycle-net-impulse>
+source: "Net impulse per cycle"
+status: initial
+
+<profile-derived-cycle-net-impulse-desc>
+source: "Vector sum of the contact impulses over one cycle; a loop should be close to 0, and a non-zero value means the speed drifts."
+type: description
+status: initial
+
+<profile-derived-speed-cap>
+source: "Playable speed cap"
+status: initial
+
+<profile-derived-speed-cap-desc>
+source: "stride · cadence_max; above it the animation slides, so loading is refused."
+type: description
+status: initial
+
+<profile-derived-theoretical-speed>
+source: "Theoretical speed (stride × cadence)"
+status: initial
+
+<profile-derived-theoretical-speed-desc>
+source: "stride · cadence_max, the same source as the playable speed cap; shown next to the operating speed to judge whether the design value is playable by the animation."
+type: description
+status: initial
+
+<profile-derived-cap-headroom>
+source: "Headroom to the speed cap"
+status: initial
+
+<profile-derived-cap-headroom-desc>
+source: "The playable speed cap minus the operating speed; a negative value means the operating speed is above the cap and playback slides."
+type: description
+status: initial
+
+<profile-derived-phase-rate>
+source: "Phase rate"
+status: initial
+
+<profile-derived-phase-rate-desc>
+source: "phase rate = operating speed / stride, clamped above cadence_max."
+type: description
+status: initial
+
+<profile-derived-delta-v>
+source: "Speed gain per plant"
+status: initial
+
+<profile-derived-delta-v-desc>
+source: "Δv = |J| / m, the change in body speed after one contact."
+type: description
+status: initial
+
+<profile-derived-acceleration>
+source: "Mean contact-window acceleration"
+status: initial
+
+<profile-derived-acceleration-desc>
+source: "Mean force / mass, acting over the delivery window after the onset."
+type: description
+status: initial
+
+<profile-derived-peak-force>
+source: "Peak contact force"
+status: initial
+
+<profile-derived-peak-force-desc>
+source: "Peak force of the per-tick drive envelope; this is the envelope the contact point must transmit, and the studio checks it against the row friction, the CBL plant load, and a 0.98 margin."
+type: description
+status: initial
+
+<profile-derived-mean-force>
+source: "Mean force"
+status: initial
+
+<profile-derived-mean-force-desc>
+source: "|J| / (stance − onset), the mean thrust within the delivery window."
+type: description
+status: initial
+
+<profile-derived-cone-use>
+source: "Static friction cone use"
+status: initial
+
+<profile-derived-cone-use-desc>
+source: "Peak contact force / (row friction · m · g), on the nominal flat single-support load; the limit is 0.98."
+type: description
+status: initial
+
+<profile-derived-required-friction>
+source: "Required minimum static friction"
+status: initial
+
+<profile-derived-required-friction-desc>
+source: "The absolute minimum static friction coefficient this row needs to deliver in full; the studio computes it from the analysed friction demand and a 0.98 load margin on the CBL plant's load share."
+type: description
+status: initial
+
+<profile-derived-delivery-window>
+source: "Delivery window"
+status: initial
+
+<profile-derived-delivery-window-desc>
+source: "stance − onset; shows N/A when the onset is not shorter than the stance, because the drive window is empty."
+type: description
+status: initial
+
+<profile-derived-power-draw>
+source: "Design power draw"
+status: initial
+
+<profile-derived-power-draw-desc>
+source: "Positive-lobe drive work / (stance − onset); a warning appears when the project power budget is below 1.3×."
+type: description
+status: initial
+
+<profile-derived-turn-radius>
+source: "Steady-state turn radius"
+status: initial
+
+<profile-derived-turn-radius-desc>
+source: "R = max(v² / a_lat, v / ω_pivot), derived from the character turn limits and the operating speed."
+type: description
+status: initial
+
+<profile-derived-jump-height-from-takeoff>
+source: "Height from takeoff speed"
+status: initial
+
+<profile-derived-jump-height-from-takeoff-desc>
+source: "h = v² / (2g), using the gravity of the analysis settings; for cross-checking the design value only."
+type: description
+status: initial
+
+<profile-derived-contact-threshold>
+source: "Effective contact height threshold"
+status: initial
+
+<profile-derived-contact-threshold-desc>
+source: "Contact height tolerance + this foot's contact offset; the analysis uses this value to decide contact."
+type: description
+status: initial
+
+[check]
+type: label
+
+<check-profile-empty-title>
+source: "Empty profile"
+status: initial
+
+<check-profile-empty-message>
+source: "At least one animation contact row is required."
+type: sentence
+status: initial
+
+<check-profile-animation-count-title>
+source: "Too many animations"
+status: initial
+
+<check-profile-animation-count-message>
+source: "The profile has {count} animations; the tool limit is {limit}."
+type: sentence
+status: initial
+
+<check-animation-id-title>
+source: "Invalid animation ID"
+status: initial
+
+<check-animation-id-message>
+source: "The animation ID “{id}” cannot be empty and cannot contain control characters, quotes, or backslashes."
+type: sentence
+status: initial
+
+<check-animation-duplicate-title>
+source: "Duplicate animation ID"
+status: initial
+
+<check-animation-duplicate-message>
+source: "The animation ID “{id}” appears more than once; keep IDs unique to avoid ambiguous drive selection."
+type: sentence
+status: initial
+
+<check-profile-contact-count-title>
+source: "Too many contact rows"
+status: initial
+
+<check-profile-contact-count-message>
+source: "The profile has {count} contact rows; the tool limit is {limit}."
+type: sentence
+status: initial
+
+<check-contact-label>
+source: "{anim} · {foot} contact {index}"
+status: initial
+
+<check-character-mass-title>
+source: "Invalid mass"
+status: initial
+
+<check-character-mass-message>
+source: "mass must be greater than 0; it is currently {value}."
+type: sentence
+status: initial
+
+<check-character-lat-accel-title>
+source: "Invalid turn acceleration"
+status: initial
+
+<check-character-lat-accel-message>
+source: "turn_accel must be greater than 0; it is currently {value}."
+type: sentence
+status: initial
+
+<check-character-pivot-title>
+source: "Invalid pivot rate"
+status: initial
+
+<check-character-pivot-message>
+source: "pivot_rate cannot be less than 0; it is currently {value}."
+type: sentence
+status: initial
+
+<check-binding-pattern-title>
+source: "Empty pattern regime"
+status: initial
+
+<check-binding-pattern-message>
+source: "The binding must declare a pattern regime for animation {anim}."
+type: sentence
+status: initial
+
+<check-binding-stride-title>
+source: "Invalid stride"
+status: initial
+
+<check-binding-stride-message>
+source: "The binding stride must be greater than 0 m; it is currently {value} m."
+type: sentence
+status: initial
+
+<check-binding-cadence-title>
+source: "Invalid maximum cadence"
+status: initial
+
+<check-binding-cadence-message>
+source: "The binding maximum cadence must be greater than 0 Hz; it is currently {value} Hz."
+type: sentence
+status: initial
+
+<check-binding-stance-title>
+source: "Invalid stance window"
+status: initial
+
+<check-binding-stance-message>
+source: "The binding stance window must be greater than 0 s; it is currently {value} s."
+type: sentence
+status: initial
+
+<check-binding-sole-points-title>
+source: "Invalid sole point count"
+status: initial
+
+<check-binding-sole-points-message>
+source: "The sole point count must be an integer from {min} to {max}; it is currently {value}."
+type: sentence
+status: initial
+
+<check-binding-stance-ticks-title>
+source: "Stance window shorter than one tick"
+status: initial
+
+<check-binding-stance-ticks-message>
+source: "A {window} s stance window is shorter than one physics tick at {rate} Hz."
+type: sentence
+status: initial
+
+<check-contact-index-title>
+source: "Invalid contact index"
+status: initial
+
+<check-contact-index-message>
+source: "The contact_index of {label} must be an integer starting at 0."
+type: sentence
+status: initial
+
+<check-contact-index-missing-title>
+source: "Contact index not in the binding"
+status: initial
+
+<check-contact-index-missing-message>
+source: "The contact_index of {label} is not among the contact indices the binding declares for this animation."
+type: sentence
+status: initial
+
+<check-contact-duplicate-title>
+source: "Duplicate contact row"
+status: initial
+
+<check-contact-duplicate-message>
+source: "{label} appears more than once in the animation; keep rows unique so the same contact is not applied twice."
+type: sentence
+status: initial
+
+<check-contact-shape-title>
+source: "Invalid shape"
+status: initial
+
+<check-contact-shape-message>
+source: "{label}: {error}"
+type: sentence
+status: initial
+
+<check-contact-onset-title>
+source: "Invalid onset"
+status: initial
+
+<check-contact-onset-message>
+source: "The onset of {label} cannot be less than 0 s; it is currently {value} s."
+type: sentence
+status: initial
+
+<check-contact-impulse-finite-title>
+source: "Impulse contains a non-finite value"
+status: initial
+
+<check-contact-impulse-finite-message>
+source: "Every component of the {label} impulse must be finite."
+type: sentence
+status: initial
+
+<check-contact-up-reserved-title>
+source: "Contact drive has a vertical component"
+status: initial
+
+<check-contact-up-reserved-message>
+source: "The vertical impulse component of {label} must be 0 until the vertical channel exists."
+type: sentence
+status: initial
+
+<check-contact-friction-title>
+source: "Invalid minimum static friction"
+status: initial
+
+<check-contact-friction-message>
+source: "The friction of {label} must be greater than 0; it is currently {value}."
+type: sentence
+status: initial
+
+<check-contact-onset-vs-stance-title>
+source: "Onset not shorter than the stance window"
+status: initial
+
+<check-contact-onset-vs-stance-message>
+source: "The {onset} s onset of {label} must be shorter than the {stance} s stance window; otherwise the drive window is empty and the onset consumes the whole stance."
+type: sentence
+status: initial
+
+<check-friction-below-minimum-title>
+source: "Minimum static friction below the requirement"
+status: initial
+
+<check-friction-below-minimum-message>
+source: "The friction of {label} is {friction}, below the required minimum {required}; the contact force envelope of this row exceeds the surface it declares, so raise it to {required}."
+type: sentence
+status: initial
+
+<check-cadence-speed-cap-title>
+source: "Operating speed above the cadence cap"
+status: initial
+
+<check-cadence-speed-cap-message>
+source: "The {speed} m/s operating speed of {label} exceeds stride · cadence = {cap} m/s, so playback slides; lower the impulse or raise the stride or cadence."
+type: sentence
+status: initial
+
+<check-tick-onset-overflow-title>
+source: "Onset overflows the tick counter"
+status: initial
+
+<check-tick-onset-overflow-message>
+source: "The {onset} s onset of {label} is {ticks} ticks at {rate} Hz, above the 16-bit limit."
+type: sentence
+status: initial
+
+<check-cycle-net-impulse-title>
+source: "Non-zero net impulse per cycle"
+status: initial
+
+<check-cycle-net-impulse-message>
+source: "The contacts of animation {anim} net {net} N·s; a loop with a nonzero net drifts in speed every cycle. Balance it with a reverse lobe on a support row or with a negative row."
+type: sentence
+status: initial
+
+<check-animation-no-contacts-title>
+source: "Empty animation"
+status: initial
+
+<check-animation-no-contacts-message>
+source: "Animation “{anim}” has no contact rows and does not drive anything."
+type: sentence
+status: initial
+
+<check-external-count-title>
+source: "Too many external force programs"
+status: initial
+
+<check-external-count-message>
+source: "There are {count} programs; the limit is {limit}."
+type: sentence
+status: initial
+
+<check-external-name-title>
+source: "Invalid preset name"
+status: initial
+
+<check-external-name-message>
+source: "The preset name “{name}” contains invalid characters."
+type: sentence
+status: initial
+
+<check-external-duplicate-title>
+source: "Duplicate preset name"
+status: initial
+
+<check-external-duplicate-message>
+source: "The preset name “{name}” appears more than once; keep names unique."
+type: sentence
+status: initial
+
+<check-external-finite-title>
+source: "Preset contains a non-finite value"
+status: initial
+
+<check-external-finite-message>
+source: "Every component of impulse and offset must be finite."
+type: sentence
+status: initial
+
+<check-external-onset-title>
+source: "Invalid external force delay"
+status: initial
+
+<check-external-onset-message>
+source: "onset cannot be less than 0 s; it is currently {value} s."
+type: sentence
+status: initial
+
+<check-external-duration-title>
+source: "Invalid external force window"
+status: initial
+
+<check-external-duration-message>
+source: "duration cannot be less than 0 s; it is currently {value} s."
+type: sentence
+status: initial
+
+<check-external-shape-title>
+source: "Invalid shape"
+status: initial
+
+<check-external-shape-message>
+source: "{error}"
+type: sentence
+status: initial
+
+[toml]
+type: label
+
+<toml-error-bracket>
+source: "Line {line}: the table header is missing its closing bracket."
+type: sentence
+status: initial
+
+<toml-error-unknown-table>
+source: "Line {line}: unknown table [{table}]."
+type: sentence
+status: initial
+
+<toml-error-duplicate-contact>
+source: "Line {line}: duplicate contact table [{table}]."
+type: sentence
+status: initial
+
+<toml-error-unparsable>
+source: "Line {line}: cannot parse “{text}”."
+type: sentence
+status: initial
+
+<toml-error-invalid-value>
+source: "Line {line}: the value is not a valid number, string, or number array."
+type: sentence
+status: initial
+
+<toml-error-root-key>
+source: "Line {line}: only the format key is allowed at the root; found “{key}”."
+type: sentence
+status: initial
+
+<toml-error-format-type>
+source: "Line {line}: format must be a string."
+type: sentence
+status: initial
+
+<toml-error-format-tag>
+source: "Line {line}: the file type tag is not supported."
+type: sentence
+status: initial
+
+<toml-error-character-key>
+source: "Line {line}: character does not allow the key “{key}”."
+type: sentence
+status: initial
+
+<toml-error-character-number>
+source: "Line {line}: character.{key} must be a number."
+type: sentence
+status: initial
+
+<toml-error-contact-key>
+source: "Line {line}: contact does not allow the key “{key}”."
+type: sentence
+status: initial
+
+<toml-error-contact-animation>
+source: "Line {line}: the contact table is missing the animation ID."
+type: sentence
+status: initial
+
+<toml-error-shape-array>
+source: "Line {line}: shape must be an array of numbers."
+type: sentence
+status: initial
+
+<toml-error-impulse-array>
+source: "Line {line}: impulse must be an array of 3 numbers."
+type: sentence
+status: initial
+
+<toml-error-number>
+source: "Line {line}: {key} must be a number."
+type: sentence
+status: initial
+
+<toml-error-external-key>
+source: "Line {line}: external does not allow the key “{key}”."
+type: sentence
+status: initial
+
+<toml-error-external-vector>
+source: "Line {line}: {key} must be an array of 3 numbers."
+type: sentence
+status: initial
+
+<toml-error-missing-format>
+source: "The file type tag is missing."
+type: sentence
+status: initial
+
+<toml-error-missing-character>
+source: "character.{key} is missing."
+type: sentence
+status: initial
+
+<toml-error-contact-part>
+source: "The contact rows of animation {anim} are missing a valid contact part."
+type: sentence
+status: initial
+
+<toml-error-contact-index>
+source: "The contact rows of animation {anim} are missing a valid contact index."
+type: sentence
+status: initial
+
+<toml-error-contact-fields>
+source: "{part}.{index} of animation {anim} is missing friction, onset, or impulse."
+type: sentence
+status: initial
+
+<toml-error-contact-friction>
+source: "{part}.{index} of animation {anim}: friction must be a finite number greater than 0."
+type: sentence
+status: initial
+
+<toml-error-contact-shape>
+source: "{part}.{index} of animation {anim}: {error}"
+type: sentence
+status: initial
+
+<toml-error-external-vectors>
+source: "The impulse or offset of external preset {name} must be an array of 3 numbers."
+type: sentence
+status: initial
+
+<toml-error-external-shape>
+source: "External preset {name}: {error}"
+type: sentence
+status: initial
+
+[suggest]
+type: label
+
+<suggest-stride-source-root-motion>
+source: "root-motion"
+type: sentence
+status: initial
+
+<suggest-stride-source-in-place>
+source: "in-place"
+type: sentence
+status: initial
+
+<suggest-stride-label>
+source: "{anim} stride"
+type: sentence
+status: initial
+
+<suggest-stride-basis>
+source: "Measured {source} stride {value} m"
+type: sentence
+status: initial
+
+<suggest-cadence-label>
+source: "{anim} maximum cadence"
+type: sentence
+status: initial
+
+<suggest-cadence-basis>
+source: "Measured cycle frequency {value} cycles/min"
+type: sentence
+status: initial
+
+<suggest-stance-label>
+source: "{anim} stance window"
+type: sentence
+status: initial
+
+<suggest-stance-basis>
+source: "Mean single contact time of both feet {value} s"
+type: sentence
+status: initial
+
+<suggest-sole-points-label>
+source: "{anim} sole sample points"
+type: sentence
+status: initial
+
+<suggest-sole-points-basis>
+source: "Skinned sole vertex sampling used {count, plural, one {# point} other {# points}} per foot"
+type: sentence
+status: initial
+
+<suggest-turn-accel-label>
+source: "Turn lateral acceleration limit"
+type: sentence
+status: initial
+
+<suggest-turn-accel-basis>
+source: "P95 speed {speed} m/s × maximum yaw rate {yaw} rad/s"
+type: sentence
+status: initial
+
+<suggest-pivot-label>
+source: "Pivot yaw rate limit"
+type: sentence
+status: initial
+
+<suggest-pivot-basis>
+source: "Measured maximum yaw rate {value} deg/s"
+type: sentence
+status: initial
+
+<suggest-foot-lift-label>
+source: "Maximum foot lift"
+type: sentence
+status: initial
+
+<suggest-foot-lift-basis>
+source: "Measured highest sole point in swing {value} m"
+type: sentence
+status: initial
+
+<suggest-jump-height-label>
+source: "Jump height"
+type: sentence
+status: initial
+
+<suggest-jump-height-basis>
+source: "Measured height from the airborne yaw rate {value} m"
+type: sentence
+status: initial
+
+<suggest-takeoff-label>
+source: "Takeoff speed"
+type: sentence
+status: initial
+
+<suggest-takeoff-basis>
+source: "Measured vertical takeoff speed {value} m/s"
+type: sentence
+status: initial
+
+[session]
+type: label
+
+<session-archive-untitled>
+source: "Untitled archive"
+status: initial
+
+<session-archive-missing>
+source: "The archive does not exist or cannot be read."
+type: sentence
+status: initial
+
+<session-parse-failed>
+source: "Failed to parse the file: {message}"
+type: sentence
+status: initial
+
+<session-invalid-document>
+source: "The file content is not valid session data."
+type: sentence
+status: initial
+
+<session-missing-schema>
+source: "The version tag is missing, so the file version cannot be confirmed."
+type: sentence
+status: initial
+
+<session-unsupported-version>
+source: "The version is not supported; export again from the current studio and import that file."
+type: sentence
+status: initial
+
+<session-issue>
+source: "{path}: {message}"
+type: sentence
+status: initial
+
+<session-list-separator>
+source: "; "
+status: initial
+
+[settings]
+type: label
+
+<settings-unit-frames>
+source: "frames"
+status: initial
+
+<settings-unit-sample-frames>
+source: "sample frames"
+status: initial
+
+<settings-unit-meters-per-unit>
+source: "m/unit"
+status: initial
+
+<settings-label-gravity>
+source: "Gravity"
+status: initial
+
+<settings-desc-gravity>
+source: "Used by the center-of-mass acceleration and the ground reaction force estimate; changing it also changes the force estimate and the cone limit of the design checks."
+type: description
+status: initial
+
+<settings-label-contact-height-tolerance>
+source: "Contact distance tolerance"
+status: initial
+
+<settings-desc-contact-height-tolerance>
+source: "The heel and toe probes count as grounded when they are no higher than the world ground plus this tolerance; the exit uses the same threshold times the hysteresis factor."
+type: description
+status: initial
+
+<settings-label-penetration-tolerance>
+source: "Penetration threshold"
+status: initial
+
+<settings-desc-penetration-tolerance>
+source: "When the lowest sole point is deeper than this below world ground Z=0, a penetration warning is reported and the preview shows the penetration in red; the default is 0 m, so any penetration is reported."
+type: description
+status: initial
+
+<settings-label-contact-min-frames>
+source: "Minimum grounded frames"
+status: initial
+
+<settings-desc-contact-min-frames>
+source: "Number of consecutive sampling frames that must satisfy the condition to enter and to leave contact, which damps jitter."
+type: description
+status: initial
+
+<settings-label-contact-mode>
+source: "Contact mode"
+status: initial
+
+<settings-desc-contact-mode>
+source: "0 = both the heel and the toe probe must touch for a load-bearing contact; 1 = either probe touching counts as visual contact."
+type: description
+status: initial
+
+<settings-label-contact-exit-factor>
+source: "Contact exit hysteresis"
+status: initial
+
+<settings-desc-contact-exit-factor>
+source: "Exit threshold = entry threshold × this factor; a larger value makes the contact edge less likely to flicker."
+type: description
+status: initial
+
+<settings-label-sample-rate>
+source: "Analysis sample rate"
+status: initial
+
+<settings-desc-sample-rate>
+source: "The analysis always samples the clip at this frequency; higher is more expensive and resolves contact events more finely."
+type: description
+status: initial
+
+<settings-label-smoothing-frames>
+source: "Smoothing window"
+status: initial
+
+<settings-desc-smoothing-frames>
+source: "Moving-average window over speed, acceleration, and center of mass; larger is smoother but erases spikes."
+type: description
+status: initial
+
+<settings-label-slip-threshold>
+source: "Slip threshold"
+status: initial
+
+<settings-desc-slip-threshold>
+source: "A sole whose horizontal displacement during contact exceeds this is marked as slipping."
+type: description
+status: initial
+
+<settings-label-unit-scale>
+source: "Unit scale"
+status: initial
+
+<settings-desc-unit-scale>
+source: "Scale applied to the model after loading; changing it rescales the preview and the analysis together."
+type: description
+status: initial
+
+<settings-label-up-axis>
+source: "Up axis"
+status: initial
+
+<settings-desc-up-axis>
+source: "0 = Y-up, 1 = Z-up; a Y-up asset is rotated to Z-up (X forward / Y right / Z up) before display and sampling."
+type: description
+status: initial
+
+<settings-label-root-motion-mode>
+source: "Root motion mode"
+status: initial
+
+<settings-desc-root-motion-mode>
+source: "0 = auto, 1 = root motion, 2 = in place. Affects only the preview display and the slip accounting."
+type: description
+status: initial
+
+<settings-label-mu-static>
+source: "Static friction coefficient"
+status: initial
+
+<settings-desc-mu-static>
+source: "mu_s. The contact static friction the project tuning provides; used to judge whether a turn exceeds mu·g."
+type: description
+status: initial
+
+<settings-label-mu-kinetic>
+source: "Kinetic friction coefficient"
+status: initial
+
+<settings-desc-mu-kinetic>
+source: "mu_k. The friction after slipping, which cannot exceed the static friction."
+type: description
+status: initial
+
+<settings-label-tick-rate>
+source: "Physics tick rate"
+status: initial
+
+<settings-desc-tick-rate>
+source: "Fixed step frequency; converts the windup and the stance window into whole ticks for the overflow check."
+type: description
+status: initial
+
+[generate]
+type: label
+
+<generate-fit-mode-pinned>
+source: "pinned per frame"
+status: initial
+
+<generate-fit-mode-variance>
+source: "minimum variance"
+status: initial
+
+<generate-side-left>
+source: "left"
+status: initial
+
+<generate-side-right>
+source: "right"
+status: initial
+
+<generate-fit-per-foot>
+source: "{side} {slip} mm"
+status: initial
+
+<generate-fit-report>
+source: "Fit {mode}: maximum keyframe slip {slip} mm ({perFoot}), accumulated sole slip {visible} mm, body displacement relative error {error}%, target {target} mm."
+type: sentence
+status: initial
+
+<generate-notice-need-asset>
+source: "Import an asset before generating animation parameters."
+type: sentence
+status: initial
+
+<generate-error-missing-bones>
+source: "Required bones are missing, so generation cannot run: {names}."
+type: sentence
+status: initial
+
+<generate-log-skipped-missing-bones>
+source: "Generation skipped: required bones are missing: {names}."
+type: sentence
+status: initial
+
+<generate-log-start>
+source: "Generating parameters for {count, plural, one {# animation} other {# animations}}."
+type: sentence
+status: initial
+
+<generate-log-skipped-no-clip>
+source: "Generation skipped {clip}: the current asset has no such clip."
+type: sentence
+status: initial
+
+<generate-log-skipped-incomplete>
+source: "Generation skipped {clip}: {reason}."
+type: sentence
+status: initial
+
+<generate-reason-analysis-incomplete>
+source: "the analysis did not finish"
+type: sentence
+status: initial
+
+<generate-loop-loop>
+source: "loop"
+status: initial
+
+<generate-loop-once>
+source: "one-shot"
+status: initial
+
+<generate-rows>
+source: "{count, plural, one {# contact row} other {# contact rows}}"
+status: initial
+
+<generate-log-done>
+source: "Generated {clip} ({mode}): wrote {rows}."
+type: sentence
+status: initial
+
+<generate-log-done-merged>
+source: "Generated {clip} ({mode}): wrote {rows}, loop-wrapped stances merged."
+type: sentence
+status: initial
+
+<generate-log-failed>
+source: "Generation failed {clip}: {message}"
+type: sentence
+status: initial
+
+<generate-cancelled>
+source: "Generation cancelled; kept {count, plural, one {# completed animation} other {# completed animations}}."
+type: sentence
+status: initial
+
+<generate-log-finished-partial>
+source: "Generation finished: {completed} completed, {failed} failed, {elapsed} s elapsed."
+type: sentence
+status: initial
+
+<generate-notice-finished-partial>
+source: "Generation finished: {completed} completed, {failed} failed."
+type: sentence
+status: initial
+
+<generate-log-finished>
+source: "Generation finished: {count, plural, one {# animation} other {# animations}}, {elapsed} s elapsed."
+type: sentence
+status: initial
+
+<generate-notice-finished>
+source: "Generated parameters for {count, plural, one {# animation} other {# animations}}."
+type: sentence
+status: initial
+
+<generate-fit-suffix>
+source: " {fit}"
+status: initial
+
+<generate-list-separator>
+source: ", "
+status: initial
+
+[asset]
+type: label
+
+<asset-list-separator>
+source: ", "
+status: initial
+
+<asset-associate-need-primary>
+source: "Import the primary asset before associating animation assets."
+type: sentence
+status: initial
+
+<asset-log-associate-start>
+source: "Associating animation assets: {names}"
+type: sentence
+status: initial
+
+<asset-notice-associate-failed>
+source: "Failed to associate animation assets: {message}"
+type: sentence
+status: initial
+
+<asset-log-associate-failed>
+source: "Failed to associate animation assets: {message}"
+type: sentence
+status: initial
+
+<asset-error-skeleton-mismatch>
+source: "Association failed: the skeleton does not match the current asset."
+type: sentence
+status: initial
+
+<asset-notice-no-new-clips>
+source: "The asset has no new animation clips to associate."
+type: sentence
+status: initial
+
+<asset-notice-associated>
+source: "Associated animation asset {name} ({count, plural, one {# new clip} other {# new clips}})."
+type: sentence
+status: initial
+
+<asset-log-associated>
+source: "Associated animation asset {name}, {count, plural, one {# new clip} other {# new clips}}."
+type: sentence
+status: initial
+
+<asset-notice-association-removed>
+source: "Removed animation association {name}."
+type: sentence
+status: initial
+
+<asset-log-association-removed>
+source: "Removed animation association {name} ({count, plural, one {# clip} other {# clips}})."
+type: sentence
+status: initial
+
+<asset-confirm-unsaved-import>
+source: "Some parameter edits are not autosaved yet. Continuing imports the new asset and keeps working from its parameter state. Continue?"
+type: sentence
+status: initial
+
+<asset-log-import-start>
+source: "Import started: {names}"
+type: sentence
+status: initial
+
+<asset-error-import-failed>
+source: "Import failed: {message}"
+type: sentence
+status: initial
+
+<asset-done-imported>
+source: "Import complete"
+type: sentence
+status: initial
+
+<asset-notice-session-applied>
+source: "Applied the parameters and bone mapping saved for this asset."
+type: sentence
+status: initial
+
+<asset-log-reset-params>
+source: "The new asset has no saved parameters, so the motion parameters were reset to their defaults."
+type: sentence
+status: initial
+
+<asset-clip-count>
+source: "{count, plural, one {# clip} other {# clips}}"
+status: initial
+
+<asset-bone-count>
+source: "{count, plural, one {# bone} other {# bones}}"
+status: initial
+
+<asset-log-elapsed>
+source: ", {ms} ms elapsed"
+status: initial
+
+<asset-log-loaded>
+source: "{label}: {name} ({clips}, {bones}{elapsed})."
+type: sentence
+status: initial
+
+<asset-notice-no-clips>
+source: "The asset has no animation clips, so only the static model is available."
+type: sentence
+status: initial
+
+<asset-demo-ual1-desc>
+source: "Default character with the Idle, eight-way Jog, Lean, and Turn90 clips"
+type: description
+status: initial
+
+<asset-demo-ual2-desc>
+source: "Eight-way Walk and Turn180 clips"
+type: description
+status: initial
+
+<asset-demo-expanded-desc>
+source: "Jog start and diagonal start clips"
+type: description
+status: initial
+
+<asset-log-demo-file-mode>
+source: "Single-file mode cannot read Demo/Assets, so automatic loading is skipped; import the UAL files manually."
+type: sentence
+status: initial
+
+<asset-log-demo-loading>
+source: "Loading demo assets: {name}…"
+type: sentence
+status: initial
+
+<asset-notice-demo-parse-failed>
+source: "Failed to parse the demo asset: {message}"
+type: sentence
+status: initial
+
+<asset-warning-turn-source-failed>
+source: "The root-motion turn source {file} failed to parse; the in-place turn clips are kept."
+type: sentence
+status: initial
+
+<asset-warning-turn-source-unavailable>
+source: "The root-motion turn source {file} is unavailable ({message}); the in-place turn clips are kept."
+type: sentence
+status: initial
+
+<asset-done-demo-loaded>
+source: "Demo assets loaded"
+type: sentence
+status: initial
+
+<asset-log-demo-not-found>
+source: "Demo assets were not found ({message}); automatic loading is skipped."
+type: sentence
+status: initial
+
+<asset-warning-multiple-primaries>
+source: "Multiple primary files were selected; imported {primary} by the .glb > .gltf > .fbx priority and ignored {ignored}."
+type: sentence
+status: initial
+
+<asset-error-cancelled>
+source: "Import cancelled."
+type: sentence
+status: initial
+
+<asset-error-read-file>
+source: "Failed to read the file: {name}"
+type: sentence
+status: initial
+
+<asset-error-glb-incomplete>
+source: "The GLB file is incomplete."
+type: sentence
+status: initial
+
+<asset-error-glb-magic>
+source: "The GLB magic number does not match; the file may be corrupt."
+type: sentence
+status: initial
+
+<asset-error-glb-version>
+source: "Unsupported GLB version {version}."
+type: sentence
+status: initial
+
+<asset-error-glb-truncated>
+source: "The GLB file is truncated."
+type: sentence
+status: initial
+
+<asset-error-glb-no-json>
+source: "The GLB file has no JSON chunk."
+type: sentence
+status: initial
+
+<asset-error-gltf-json>
+source: "The file content is not glTF JSON."
+type: sentence
+status: initial
+
+<asset-error-gltf-asset-version-missing>
+source: "glTF asset.version is missing."
+type: sentence
+status: initial
+
+<asset-error-gltf-version>
+source: "Unsupported glTF version {version}; this tool only reads glTF 2.0."
+type: sentence
+status: initial
+
+<asset-missing-kind-buffer>
+source: "buffer"
+status: initial
+
+<asset-missing-kind-image>
+source: "texture"
+status: initial
+
+<asset-missing-kind-file>
+source: "file"
+status: initial
+
+<asset-missing-label>
+source: "{name} ({kind})"
+status: initial
+
+<asset-missing-more>
+source: " and {count} more files"
+status: initial
+
+<asset-missing-report>
+source: "Missing: {labels}{suffix}. {hint}"
+type: sentence
+status: initial
+
+<asset-missing-hint-remote>
+source: "A remote URL was detected. The tool runs fully offline and issues no network requests; download the resources locally and select them with the primary file."
+type: sentence
+status: initial
+
+<asset-missing-hint-local>
+source: "Select every file of the same asset together and try again."
+type: sentence
+status: initial
+
+<asset-compression-draco>
+source: "Draco mesh compression (KHR_draco_mesh_compression)"
+status: initial
+
+<asset-compression-ktx2>
+source: "KTX2/Basis textures (KHR_texture_basisu)"
+status: initial
+
+<asset-error-unsupported-decoder>
+source: "The asset uses a decoder this build does not support: {names}."
+type: sentence
+status: initial
+
+<asset-error-unsupported-decoder-detail>
+source: "This build only bundles the Meshopt decoder, not the Draco and KTX2 decoders. Export an uncompressed glTF/GLB: disable Draco mesh compression, convert KTX2 textures to PNG/JPEG, and try again."
+type: description
+status: initial
+
+<asset-material-unnamed>
+source: "Unnamed material"
+status: initial
+
+<asset-mesh-unnamed>
+source: "Unnamed mesh"
+status: initial
+
+<asset-clip-unnamed>
+source: "Animation {index}"
+status: initial
+
+<asset-error-empty-scene>
+source: "The asset has no meshes or bones, so it cannot be previewed."
+type: sentence
+status: initial
+
+<asset-warning-unit-inferred>
+source: "Inferred the unit scale from the bounding box as {scale} m/unit; override it in the debug panel if it is wrong."
+type: sentence
+status: initial
+
+<asset-warning-up-axis-inferred>
+source: "Inferred the source up axis from the bounding box as {axis}-up; override it in the debug panel if it is wrong."
+type: sentence
+status: initial
+
+<asset-error-gltf-parse>
+source: "glTF parsing failed."
+type: sentence
+status: initial
+
+<asset-error-unsupported-compression>
+source: "The asset uses a compression format this build does not support."
+type: sentence
+status: initial
+
+<asset-error-missing-dependencies>
+source: "Failed to read a dependency file; retry after adding the missing files."
+type: sentence
+status: initial
+
+<asset-error-parse-failed>
+source: "Cannot parse the asset; the file may be corrupt or in an unsupported format."
+type: sentence
+status: initial
+
+<asset-error-parse-failed-short>
+source: "Asset parsing failed."
+type: sentence
+status: initial
+
+<asset-error-no-files>
+source: "No readable files were received."
+type: sentence
+status: initial
+
+<asset-error-unsupported-format>
+source: "Unsupported file format. Choose a .glb, .gltf, or .fbx file; for glTF you can also select .bin files and textures."
+type: sentence
+status: initial
+
+<asset-error-missing-count>
+source: "{count, plural, one {# dependency file is missing} other {# dependency files are missing}}; add them and retry."
+type: sentence
+status: initial
+
+<asset-warning-fbx-textures-missing>
+source: "The FBX references {count} missing external textures; transparent placeholders replace them: {names}{suffix}."
+type: sentence
+status: initial
+
+<asset-missing-more-suffix>
+source: " and {count} more"
+status: initial
+
+[unit]
+type: label
+
+<unit-note-z-up>
+source: "The lowest point of the bounding box sits on the Z origin plane, so the source is inferred as Z-up."
+type: sentence
+status: initial
+
+<unit-note-empty-y-up>
+source: "The scene has nothing measurable, so it is treated as Y-up."
+type: sentence
+status: initial
+
+<unit-note-fbx-unit-default>
+source: "The FBX unit cannot be inferred from the bounding box, so meters are assumed; override the unit scale in the debug panel."
+type: sentence
+status: initial
+
+<unit-note-fbx-unit>
+source: "Inferred the unit from the bounding box height {height} as {scale} m/unit."
+type: sentence
+status: initial
+
+[store]
+type: label
+
+<store-rig-reason-no-asset>
+source: "No asset is loaded yet."
+type: sentence
+status: initial
+
+<store-sole-note-not-estimated>
+source: "Sole points are not estimated yet."
+type: sentence
+status: initial
+
+<store-error-autosave>
+source: "Failed to write the archive."
+type: sentence
+status: initial
+
+<store-log-unit-scale>
+source: "Applied unit scale {scale} m/unit to the model."
+type: sentence
+status: initial
+
+<store-log-up-axis>
+source: "Switched the up axis to {axis}-up and re-normalized the model."
+type: sentence
+status: initial
+
+<store-error-finite>
+source: "Enter a finite number."
+type: sentence
+status: initial
+
+<store-error-range>
+source: "The value is outside the allowed range {min} to {max}."
+type: sentence
+status: initial
+
+<store-error-integer>
+source: "This parameter must be an integer."
+type: sentence
+status: initial
+
+<store-log-new-archive>
+source: "Created a new untitled archive."
+type: sentence
+status: initial
+
+<store-notice-asset-removed>
+source: "Removed the current asset."
+type: sentence
+status: initial
+
+<store-log-asset-removed>
+source: "Removed the current asset and its animation assets."
+type: sentence
+status: initial
+
+<store-analysis-preparing>
+source: "Preparing analysis…"
+type: sentence
+status: initial
+
+<store-rig-reason-cleared>
+source: "Mapping cleared manually."
+type: sentence
+status: initial
+
+<store-rig-reason-manual>
+source: "Set manually."
+type: sentence
+status: initial
+
+<store-error-unknown-analysis-setting>
+source: "Unknown analysis setting: {id}"
+type: sentence
+status: initial
+
+<store-error-unknown-tuning>
+source: "Unknown project tuning item: {id}"
+type: sentence
+status: initial
+
+<store-error-unknown-param>
+source: "Unknown parameter: {id}"
+type: sentence
+status: initial
+
+<store-error-param-not-writable>
+source: "The parameter cannot be written; check that an animation or preset is selected."
+type: sentence
+status: initial
+
+<store-error-profile-name-invalid>
+source: "A preset name may only contain letters, digits, underscores, and hyphens."
+type: sentence
+status: initial
+
+<store-error-profile-name-exists>
+source: "The preset name already exists."
+type: sentence
+status: initial
+
+<store-rig-reason-session-restore>
+source: "Restored from the session file."
+type: sentence
+status: initial
+
+<store-log-archive-restored>
+source: "Restored archive: {name}"
+type: sentence
+status: initial
+
+<store-error-migrate-session>
+source: "Could not migrate the previous session."
+type: sentence
+status: initial
+
+<store-log-session-migrated>
+source: "Migrated the previous session to an archive: {name}"
+type: sentence
+status: initial
+
+<store-log-archive-for-asset>
+source: "The current asset uses its own archive: {name}"
+type: sentence
+status: initial
+
+<store-error-archive-write>
+source: "Failed to write the archive: {message}"
+type: sentence
+status: initial
+
+<store-error-storage-unavailable>
+source: "Browser storage is unavailable."
+type: sentence
+status: initial
+
+<store-message-archive-saved>
+source: "Saved archive: {name}"
+type: sentence
+status: initial
+
+<store-error-archive-name-empty>
+source: "Enter an archive name."
+type: sentence
+status: initial
+
+<store-log-archive-saved-as>
+source: "Saved as archive: {name}"
+type: sentence
+status: initial
+
+<store-message-archive-saved-as>
+source: "Saved as: {name}"
+type: sentence
+status: initial
+
+<store-error-archive-missing>
+source: "The archive does not exist or is corrupted."
+type: sentence
+status: initial
+
+<store-message-archive-opened-other>
+source: "Opened archive {name}. It belongs to another asset; import that asset to continue."
+type: sentence
+status: initial
+
+<store-message-archive-opened>
+source: "Opened archive: {name}"
+type: sentence
+status: initial
+
+<store-error-rename-failed>
+source: "Rename failed."
+type: sentence
+status: initial
+
+<store-log-archive-renamed>
+source: "Renamed the archive to: {name}"
+type: sentence
+status: initial
+
+<store-message-archive-renamed>
+source: "Renamed to: {name}"
+type: sentence
+status: initial
+
+<store-error-delete-failed>
+source: "Delete failed."
+type: sentence
+status: initial
+
+<store-message-archive-deleted>
+source: "The archive was deleted."
+type: sentence
+status: initial
+
+<store-message-archive-deleted-named>
+source: "Deleted archive: {name}"
+type: sentence
+status: initial
+
+<store-message-exported-archive>
+source: "Exported the archive file."
+type: sentence
+status: initial
+
+<store-log-exported-archive>
+source: "Archive file exported: {name}"
+type: sentence
+status: initial
+
+<store-notice-select-animation>
+source: "Check at least one animation in the export tab first."
+type: sentence
+status: initial
+
+<store-message-exported-profile>
+source: "Exported the motion profile file."
+type: sentence
+status: initial
+
+<store-message-exported-profile-with-errors>
+source: "Exported the file; the design checks report {count} problems (advisory only)."
+type: sentence
+status: initial
+
+<store-log-exported-profile>
+source: "Exported the motion profile file: {name}"
+type: sentence
+status: initial
+
+<store-error-select-animations>
+source: "Check the animations to export first."
+type: sentence
+status: initial
+
+<store-error-write-file>
+source: "Cannot write the file: {error}"
+type: sentence
+status: initial
+
+<store-notice-profile-copied>
+source: "Copied the motion profile file to the clipboard."
+type: sentence
+status: initial
+
+<store-error-clipboard>
+source: "The browser denied the clipboard write; export a file instead."
+type: sentence
+status: initial
+
+<store-message-exported-session>
+source: "Exported the studio session."
+type: sentence
+status: initial
+
+<store-log-exported-session>
+source: "Studio session exported: {name}"
+type: sentence
+status: initial
+
+<store-notice-session-copied>
+source: "Copied the studio session to the clipboard."
+type: sentence
+status: initial
+
+<store-error-read-file>
+source: "Cannot read the file."
+type: sentence
+status: initial
+
+<store-error-restored-not-saved>
+source: "The parameters were restored, but the local archive could not be written: {message}"
+type: sentence
+status: initial
+
+<store-log-imported-archive>
+source: "Imported archive: {name} (from {file})"
+type: sentence
+status: initial
+
+<store-message-imported-archive>
+source: "Imported archive: {name}"
+type: sentence
+status: initial
+
+<store-log-imported-profile>
+source: "Imported the motion profile: {file}"
+type: sentence
+status: initial
+
+<store-log-cleared-local>
+source: "Local data cleared."
+type: sentence
+status: initial
+
+[lib]
+type: label
+
+<lib-unit-steps-per-minute>
+source: "steps/min"
+status: initial
+
+<profile-shape-error-monotonic>
+source: "External sample {sample} must not decrease."
+type: sentence
+status: initial

@@ -1,0 +1,16 @@
+/* Hover hint: the portal bubble that FieldHint opens for a whole row. */
+
+.ctl-tip-pop {
+  position: fixed;
+  z-index: 120;
+  padding: 6px 8px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-2);
+  background: #0d131b;
+  color: var(--c-text);
+  font-size: var(--fs-11);
+  line-height: 1.5;
+  white-space: pre-line;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}

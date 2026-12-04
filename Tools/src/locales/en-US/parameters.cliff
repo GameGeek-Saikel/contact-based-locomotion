@@ -1,0 +1,535 @@
+CLIFF 1.1
+namespace: cbl-studio
+clan: studio
+source-language: en-US
+target-language: en-US
+title: "CBL Parameter Studio parameter panel strings"
+
+[param]
+type: label
+
+<param-tab-label>
+source: "Parameters"
+status: initial
+
+<param-tab-hint>
+source: "Profile character, animation contacts, and external impulses"
+type: description
+status: initial
+
+<param-tabs-aria>
+source: "Parameter panel tabs"
+status: initial
+
+<param-name-rejected>
+source: "The name was not accepted."
+type: sentence
+status: initial
+
+<param-adopt>
+source: "Apply"
+status: initial
+
+<param-adopt-hint>
+source: "Apply this suggestion (it never overwrites automatically)"
+type: description
+status: initial
+
+<param-adopt-ok>
+source: "Suggestion applied."
+type: sentence
+status: initial
+
+<param-adopt-rejected>
+source: "The suggestion was not accepted."
+type: sentence
+status: initial
+
+<param-suggest-label>
+source: "Suggestion"
+status: initial
+
+<param-suggest-basis>
+source: "Basis: {basis}"
+type: sentence
+status: initial
+
+<param-delta-same>
+source: "Same as current"
+status: initial
+
+<param-blocked-no-analysis>
+source: "No analysis result is available, so the suggestion cannot be applied."
+type: sentence
+status: initial
+
+<param-blocked-no-value>
+source: "This row has no value to write."
+type: sentence
+status: initial
+
+<param-blocked-out-of-range>
+source: "The suggested value is out of range: {reason}"
+type: sentence
+status: initial
+
+<param-reset-default>
+source: "Reset “{label}” to {value}"
+status: initial
+
+<param-scope-profile>
+source: "Profile"
+status: initial
+
+<param-scope-animation>
+source: "Animation {animation}"
+status: initial
+
+<param-scope-contact>
+source: "Animation {animation} · contact {index} · {foot}"
+status: initial
+
+<param-scope-external>
+source: "Preset {name}"
+status: initial
+
+<param-foot-left>
+source: "left foot"
+status: initial
+
+<param-foot-right>
+source: "right foot"
+status: initial
+
+<param-dismiss>
+source: "Close"
+status: initial
+
+[shape]
+type: label
+
+<shape-field-label>
+source: "Shape"
+status: initial
+
+<shape-field-hint>
+source: "Signed cumulative delivery over the window; the total impulse is unchanged, only the timing inside the window moves. A sample below zero gives impulse back, before the push or at the end of the window."
+type: description
+status: initial
+
+<shape-add>
+source: "+ Sample"
+status: initial
+
+<shape-add-hint>
+source: "Insert a sample in the last segment; the curve does not change."
+status: initial
+
+<shape-remove>
+source: "− Sample"
+status: initial
+
+<shape-remove-hint>
+source: "Remove the sample before the end."
+status: initial
+
+<shape-reset>
+source: "Reset"
+status: initial
+
+<shape-sample-label>
+source: "Sample {index}"
+status: initial
+
+<shape-sample-aria>
+source: "Sample {index} of {count}"
+status: initial
+
+<shape-preview-aria>
+source: "Signed delivery cumulative"
+status: initial
+
+type: label
+
+[vector]
+type: label
+
+<vector-axis-hint>
+source: "Axis {axis}"
+status: initial
+
+<vector-axis-hint-direction>
+source: "Axis {axis} ({direction})"
+status: initial
+
+<vector-axis-description>
+source: "Axis {axis}. {description}"
+type: description
+status: initial
+
+<vector-axis-x-direction>
+source: "forward"
+status: initial
+
+<vector-axis-y-direction>
+source: "right"
+status: initial
+
+<vector-axis-z-direction>
+source: "up"
+status: initial
+
+<vector-toggle-collapse>
+source: "Collapse component parameters"
+status: initial
+
+<vector-toggle-expand>
+source: "Expand component parameters"
+status: initial
+
+<vector-reset-default>
+source: "Reset “{label}” to its default"
+status: initial
+
+<vector-components-label>
+source: "{label} components"
+status: initial
+
+[anim]
+type: label
+
+<anim-card-label>
+source: "Animation {animation}"
+status: initial
+
+<anim-foot-left>
+source: "Left foot"
+status: initial
+
+<anim-foot-right>
+source: "Right foot"
+status: initial
+
+<anim-foot-aria>
+source: "{animation} {foot}"
+status: initial
+
+<anim-contact-title>
+source: "Contact {index}"
+status: initial
+
+<anim-contact-aria>
+source: "{animation} {foot}, contact {index}"
+status: initial
+
+<anim-impulse-label>
+source: "Impulse"
+status: initial
+
+<anim-note-import>
+source: "After importing an animation, select it on the Generate tab and calculate the contacts automatically."
+type: sentence
+status: initial
+
+<anim-note-no-contacts>
+source: "The current animation has no contacts yet. Switching animations does not create parameters; select animations on the Generate tab and calculate them automatically."
+type: sentence
+status: initial
+
+<anim-go-generate>
+source: "Go to Generate"
+status: initial
+
+<anim-dismiss>
+source: "Close"
+status: initial
+
+[external]
+type: label
+
+<external-card-label>
+source: "External force program {name}"
+status: initial
+
+<external-remove>
+source: "Delete preset"
+status: initial
+
+<external-remove-confirm>
+source: "Confirm delete"
+status: initial
+
+<external-name-label>
+source: "Preset name"
+status: initial
+
+<external-name-hint>
+source: "Becomes the profile table name; use only letters, digits, underscores, and hyphens."
+type: description
+status: initial
+
+<external-impulse-label>
+source: "Total impulse"
+status: initial
+
+<external-lever-label>
+source: "Lever arm"
+status: initial
+
+<external-added>
+source: "Added an external force program."
+type: sentence
+status: initial
+
+<external-empty>
+source: "No external force programs. An external force program is procedural and independent of animations, contact parts, and contact segments; the presets may stay empty."
+type: description
+status: initial
+
+<external-limit>
+source: "The limit is 8 external force programs."
+type: sentence
+status: initial
+
+<external-add-hint>
+source: "Add an external force program with zero impulse"
+status: initial
+
+<external-add>
+source: "Add preset"
+status: initial
+
+[export]
+type: label
+
+<export-tab-label>
+source: "Export"
+status: initial
+
+<export-tab-hint>
+source: "Export the motion profile, choose the export scope, and review recent exports"
+type: description
+status: initial
+
+<export-scope-label>
+source: "Export scope"
+status: initial
+
+<export-search-placeholder>
+source: "Search animations…"
+status: initial
+
+<export-search-label>
+source: "Search animations to export"
+status: initial
+
+<export-filter-label>
+source: "Filter animations to export"
+status: initial
+
+<export-filter-title>
+source: "Filter animations ({visible} of {total} shown)"
+status: initial
+
+<export-filter-group>
+source: "Export filters"
+status: initial
+
+<export-filter-demo>
+source: "Demo only ({count})"
+status: initial
+
+<export-filter-selected>
+source: "Selected only ({count})"
+status: initial
+
+<export-filter-summary>
+source: "{visible} of {total} shown"
+status: initial
+
+<export-select-all-label>
+source: "Select all animations to export"
+status: initial
+
+<export-select-all-hint>
+source: "Select or clear all filtered animations"
+status: initial
+
+<export-column-animation>
+source: "Animation"
+status: initial
+
+<export-column-contacts>
+source: "Contacts"
+status: initial
+
+<export-empty>
+source: "No animations to export yet."
+type: sentence
+status: initial
+
+<export-no-match>
+source: "No animations match the filter."
+type: sentence
+status: initial
+
+<export-blocked-select>
+source: "Select at least one animation to export."
+type: sentence
+status: initial
+
+<export-check-hint-errors>
+source: "Design checks found {count, plural, one {# issue} other {# issues}}; you can still export."
+type: sentence
+status: initial
+
+<export-check-hint-warnings>
+source: "Design checks found {count, plural, one {# warning} other {# warnings}}; you can still export."
+type: sentence
+status: initial
+
+<export-check-hint-clean>
+source: "Export the motion profile."
+type: sentence
+status: initial
+
+<export-failed>
+source: "Failed to export."
+type: sentence
+status: initial
+
+<export-done>
+source: "Exported to {path}."
+type: sentence
+status: initial
+
+<export-done-issues>
+source: "Exported to {path} ({count, plural, one {# design issue} other {# design issues}}, advisory only)."
+type: sentence
+status: initial
+
+<export-no-folder-support>
+source: "This browser cannot choose a folder."
+type: sentence
+status: initial
+
+<export-picker-failed>
+source: "Failed to open the folder picker."
+type: sentence
+status: initial
+
+<export-name-required>
+source: "Enter an export name."
+type: sentence
+status: initial
+
+<export-write-failed>
+source: "Failed to write the file: {reason}"
+type: sentence
+status: initial
+
+<export-copied>
+source: "Motion profile copied to the clipboard."
+type: sentence
+status: initial
+
+<export-copy-failed>
+source: "Copy failed."
+type: sentence
+status: initial
+
+<export-checkline-errors>
+source: "Design checks: {count, plural, one {# issue} other {# issues}}"
+type: sentence
+status: initial
+
+<export-checkline-warnings>
+source: "Design checks: {count, plural, one {# warning} other {# warnings}}"
+type: sentence
+status: initial
+
+<export-checkline-errors-warnings>
+source: "Design checks: {errors, plural, one {# issue} other {# issues}} · {warnings, plural, one {# warning} other {# warnings}}"
+type: sentence
+status: initial
+
+<export-checkline-hint>
+source: "Advisory only; export is unaffected"
+status: initial
+
+<export-view>
+source: "View"
+status: initial
+
+<export-field-name>
+source: "Name"
+status: initial
+
+<export-name-label>
+source: "Export name"
+status: initial
+
+<export-field-path>
+source: "Path"
+status: initial
+
+<export-choose-path>
+source: "Choose an export path"
+status: initial
+
+<export-choose-folder>
+source: "Choose a folder…"
+status: initial
+
+<export-dismiss>
+source: "Close"
+status: initial
+
+<export-busy>
+source: "Exporting…"
+status: initial
+
+<export-action>
+source: "Export file"
+status: initial
+
+<export-copying>
+source: "Copying…"
+status: initial
+
+<export-copy>
+source: "Copy contents"
+status: initial
+
+<export-copy-hint>
+source: "Copy the motion profile to the clipboard"
+status: initial
+
+<export-checks-title>
+source: "Design checks"
+status: initial
+
+<export-checks-eyebrow>
+source: "CBL Locomotion Parameter Studio"
+status: initial
+
+<export-checks-heading>
+source: "Design checks"
+status: initial
+
+<export-checks-intro>
+source: "These items are advisory: they do not block export, and they are not a runtime gate. CBL runs the exported parameters; this list points out contacts that may slip, overload, or have a long onset so you can review them. Currently {selected, plural, one {# animation} other {# animations}} selected: {errors, plural, one {# issue} other {# issues}}, {warnings, plural, one {# warning} other {# warnings}}, and {infos, plural, one {# info} other {# infos}}."
+type: description
+status: initial
+
+<export-severity-error>
+source: "Issue"
+status: initial
+
+<export-severity-warning>
+source: "Warning"
+status: initial
+
+<export-severity-info>
+source: "Note"
+status: initial

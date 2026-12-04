@@ -1,0 +1,969 @@
+% !TEX program = xelatex
+\documentclass[UTF8,10pt,a4paper]{ctexart}
+
+\usepackage{iftex}
+\RequireXeTeX
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,array}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{caption}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+\usepackage{float}
+
+\hypersetup{
+ colorlinks=true,
+ linkcolor=blue!50!black,
+ citecolor=blue!50!black,
+ urlcolor=blue!50!black,
+ pdftitle={基于接触的移动：接触冲量内核与直立角色的物理耦合运动场},
+ pdfauthor={Saikel-Orado-Liu},
+ pdfkeywords={角色动画, 移动控制, 接触仿真, Motion Matching, 运动场, 确定性仿真}
+}
+
+\graphicspath{{../Assets/}}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{0.15em}
+\setlength{\emergencystretch}{3em}
+\captionsetup{font=small,labelfont=bf}
+
+\lstset{
+ basicstyle=\ttfamily\small,
+ breaklines=true,
+ frame=single,
+ columns=fullflexible
+}
+
+\title{基于接触的移动：\\ 接触冲量内核与直立角色的物理耦合运动场}
+\author{Saikel-Orado-Liu}
+\date{2026年}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+动画优先的角色移动已经成熟：Motion Matching 选择姿态，胶囊控制器积分输入，根运动、warping、脚部 IK 与显示层接地共同掩盖失配。在这套栈里，移动设计师创作的是一个目标速度，身体之所以达到它，是因为控制器伺服逼近它。本文指定一种替代方案：由设计师创作接触本身。一项移动技巧是逐动画、逐接触部位的接触行：该行的最低静摩擦系数、延迟落地之后驱动的 \texttt{onset}、以牛顿·秒计且竖直分量为零的带符号整体接触冲量的正向瓣，以及驱动窗口上的带符号交付 \texttt{shape}。形状是一条短的累积曲线：它先逆着创作方向推动、再顺着它推动，因此净接触冲量是最末采样乘以创作正向瓣。动画 ID 自带步态与方向；PCMF 权重矩阵选择并混合动画。每个接触行声明自己的最低静摩擦系数 $\mu_{\mathrm{s,min}}$：工作室先按脚底相对地面绝对静止求解冲量，再根据求解出的驱动包络与接触段的实际法向载荷反算该系数，并以分析曲线在同一接触段受载份额下的摩擦需求作为下限；在该表面（平地、无阻力、无功率削波）上创作包络与被交付的包络相等，而更低的地面会把损失报告出来；逐行的 \texttt{friction} 不含内核过渡制动。速度既不被创作也不被伺服：它是净接触冲量的积分，而稳态循环是一组在循环内净冲量为零的行，由工作室反解并配平；动画相位跟随已达到的速度，并在无法跟随时报告。一个确定性的接触冲量内核在授权、接触预算、载荷、摩擦、功率与碰撞之后拥有水平位移，并把垂直高度、朝向与碰撞保持为具有显式写入方与预算的记账通道。一个物理耦合运动场拥有姿态、相位提案、其释放 tick 提供驱动窗口的接触计划，以及从不写入位移的逐肢力反馈。一个预测—校正器消除一个 tick 的报告滞后，同时保持内核为唯一身体写入方。内核已在量化状态、冲量积分、正向能量预算、当前载荷路径、回放与宿主一致性方面实现并验证。内核还提供一个档案不创作的过渡制动：以介质的一个 $g$，在移动输入缺失且有受载接触时、以及移动状态变化时，在驱动之前让身体减速，不回馈、也不消耗正向功率预算。带符号的驱动模型——逐动画接触行、带符号形状与循环平衡——在此给出，并由设计侧求解器、工作室工具与本树内核实现；内核过渡制动与服务它优先的摩擦锥是契约目标：本树内核不实现它们，本文不主张内核制动或摩擦锥已被改动。驱动模型——逐动画接触行、逐肢接触段、带符号交付计数、仅作用于驱动的功率预算与记账朝向——在设计侧已有单元测试。其一致性门槛已定义，尚无实测结果。本文给出方程、顺序、记账与门槛，不报告任何实测的动画质量或性能结果，也不主张借用的 Motion Matching、脚锁或接地栈。
+\end{abstract}
+
+\vspace{0.5em}
+\noindent\textbf{关键词：}角色动画；移动控制；接触冲量；摩擦锥；Motion Matching；运动场；确定性仿真
+
+% ---- 生成式改写：前导与参考文献保留自原文件 ----
+\section{引言}
+
+角色控制器要回答一个看似简单的问题：本 tick 之后身体在哪里？现代引擎用动画优先的栈来回答 \cite{ueposesearch,unity,godot}。Motion Matching 从大型数据库中选取姿态 \cite{clavet2016}；胶囊控制器积分输入，并求解坡面、台阶与碰撞；根运动、warping 与 distance matching 使片段对齐；脚部 IK、脚锁与显示层接地使脚贴近表面。这些组件成熟、部署广泛，且已是通用商品。本文不主张它们。
+
+这套栈回答的，是不同于移动设计师所提问题的另一个问题。设计师问的是角色能做什么：一次行走推得多重，一次接触制动多少、驱动多少，一条肢体在落地之后要等多久才开始推动。在动画优先的栈里，这些量只作为片段选择、播放速率与控制器常数的后果而存在。设计师给出的数字是一个目标速度，身体之所以达到它，是因为控制器伺服逼近它。
+
+本文采取相反的立场。设计师按动画、按接触部位、按接触段创作一个带符号接触冲量：一次接触整体冲量的正向瓣，单位为牛顿·秒；一个延迟它在落地之后开始的 \texttt{onset}；以及驱动窗口上的一条采样形状。形状是一条短的带符号累积曲线：它可以先退回一点冲量再推动，而净接触冲量是其最末采样乘以正向瓣。速度既不被创作也不被伺服：它是净接触冲量的积分，而稳态循环是一组带符号瓣在循环内相互抵消的行。设计师在意的其余每个量都由算术推出：驱动峰值力是形状峰值因子乘以冲量除以窗口，反向瓣是同一冲量的负份额，松开输入让身体在内核的一 $g$ 过渡制动下停下，而下降是一组承载坡面重力冲量的行。
+
+有两个后果使这不只是一种便利。第一，物理账目闭合。一次接触只能交付静摩擦所传递的东西，于是摩擦锥、载荷解与正向功率预算成为创作冲量与身体之间唯一挡着的东西，而且其中每一项都被测量并报告。第二，动画失去了操纵位移的能力。如果身体速度是接触模型的积分，动画的相位就必须跟随它，而不是反过来。这一倒置是本文的结构性主张。
+
+本文有四项贡献。
+
+\begin{enumerate}
+  \item 移动的设计师数据契约：逐动画、逐接触部位、逐接触段的带符号冲量档案，带摩擦下限、onset、正向瓣与可携带反向瓣的采样形状，并配平使稳态循环净冲量为零（第~\ref{sec:drivecontract} 节）。
+  \item 把该契约变成速度的驱动模型：一个接触时钟、一个带符号交付计数器、一个先满足内核制动的摩擦锥，并对每个被裁剪的冲量显式记账；外加在输入丢失与状态变化时以一个 $g$ 让身体减速的内核过渡制动（第~\ref{sec:drive} 节）。
+  \item 一个拥有水平位移以及记账的高度、朝向与碰撞通道的内核：量化状态、确定性回放、带支撑多边形约束的载荷解，以及从不削弱过渡制动的正向能量预算（第~\ref{sec:kernel} 节）。
+  \item 物理耦合运动场（PCMF）：其相位速率由已达到的速度导出，其接触计划提供驱动窗口，其逐肢力反馈在不写位移的前提下塑造姿态（第~\ref{sec:animation} 节）。
+\end{enumerate}
+
+本工作被有意做窄。身体直立、仅偏航，载荷准静态。没有俯仰、横滚、跌倒、落地冲量或接触力矩。弹道飞行不在范围内：没有接触时身体携带其水平动量，垂直通道是记账的。内核通过单元与验收测试在接触求解、单合力摩擦锥、仅作用于驱动的功率预算、碰撞、量化、回放、接触段计数器与 PCMF 矩阵混合上实现并验证。带符号行、循环平衡与过渡制动在此给出：设计侧求解器与工作室工具实现行、形状拟合与配平，本树内核实现带符号行交付，而内核过渡制动仍是 C++ 内核在本树中不实现的契约目标。驱动一致性门槛已定义，尚无实测结果；本文在每处要紧之处都这样说明，并且不报告任何动画质量或性能结果。
+
+第~\ref{sec:positioning} 节确定主张边界。第~\ref{sec:related} 节把本工作对照动画优先控制器、物理驱动角色动画与 Motion Matching 来定位。第~\ref{sec:architecture} 至第~\ref{sec:drive} 节给出数据契约与驱动模型。第~\ref{sec:kernel} 节给出内核模型。第~\ref{sec:animation} 与第~\ref{sec:latency} 节给出动画层与预测—校正器。第~\ref{sec:adaptation} 至第~\ref{sec:evaluation} 节给出构建、实现与评估。第~\ref{sec:limitations} 节说明本工作未确立的内容。
+
+\section{定位}
+\label{sec:positioning}
+
+\subsection{主张边界}
+
+CBL 主张位移内核、设计师数据契约、耦合契约、形态中立通道模型与 PCMF 设计。它不主张 Motion Matching、inertialization、脚部 IK、脚锁、地面重基、胶囊移动或动画资产。
+
+\begin{table}[htbp]
+\centering
+\caption{物理通道与记账通道。每个记账通道都指明其写入方与预算。}
+\label{tab:accounted}
+\begin{tabular}{@{}L{0.18\linewidth}L{0.16\linewidth}L{0.34\linewidth}L{0.24\linewidth}@{}}
+\toprule
+通道 & 类别 & 写入方与预算 & 失效模式 \\
+\midrule
+水平位置/速度 & 物理 & 内核；带符号驱动冲量、过渡制动、摩擦锥、功率预算 & 无接触、驱动被裁剪 \\
+接触力与冲量 & 物理 & 内核；载荷解与摩擦锥 & CoP 不可行、滑移 \\
+垂直高度 & 记账 & 内核高度计划；抬升功 $mg\Delta h$ & 缺少支撑时保持或回退 \\
+朝向 & 记账 & 内核偏航控制器；$\Delta L=\tau\Delta t$，偏航上限 & 超出摩擦的转向被报告 \\
+碰撞滑动 & 记账 & 内核；法向移除与运动学滑动 & 扫掠被阻挡 \\
+骨架姿态 & 动画 & PCMF；有界姿态校正 & 校正上限 \\
+相位、接触计划、锚点 & 动画 & PCMF 提案；耦合层提交计划 & 草稿被拒、租约过期 \\
+可见根 & 显示 & 姿态校正加显示残差；单一账本 & 超限被钳制并标记 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+表~\ref{tab:accounted} 就是全部主张。水平位移是接触冲量物理的：它只通过接触所传递的冲量改变。高度、朝向、碰撞与显示是记账的：设计指明写入方、预算，以及预算被超出时的行为。这一边界诚实地说明它不是什么：载荷模型是准静态且竖向的，因此平衡是对载荷分配的支撑多边形约束，而不是刚体求解。
+
+两个否定性主张与肯定性主张同等重要。动画不能写身体状态，也不能创作力。设计师通过档案创作驱动；动画提出相位、接触与锚点。一个让片段改变身体速度的宿主已经离开了契约。
+
+\subsection{借用组件}
+
+参考 Demo 借用 Motion Matching \cite{clavet2016,tlou2,ueposesearch}、inertialization \cite{bollo2018}、脚锁与脚部 IK，以及显示层接地，以便可玩。它们中没有一个能作为该架构的证据：内核与耦合契约必须能在没有它们的情况下构建与测试；如果替换动画层会破坏某项内核测试，那么边界就是错的。
+
+\subsection{非目标}
+
+本工作不以弹道飞行、跳跃、下落、落地冲量、接触力矩、俯仰或横滚、把在移动平台上行走作为可主张结果、网络调和或线格式为目标。它不主张 PCMF 的验收门槛已经达到，也不报告动画层的群体或帧时间测量。
+
+\section{相关工作}
+\label{sec:related}
+
+\textbf{动画优先的控制器。} 主流栈把胶囊控制器耦合到动画图 \cite{ueposesearch,unreal,godot}。控制器把输入积分为速度，并带加速度上限与碰撞扫掠；动画图按速度与朝向选择片段；脚部 IK 与接地使显示姿态贴近表面。该设计富有成效，各组件也已商品化。其后果是位移被创作两次：一次作为控制器目标，一次作为片段运动，而两者靠播放速率与 warping 调和。CBL 去掉第一种创作，并让第二种跟随第一种。
+
+\textbf{Motion Matching 与学习式运动。} Motion Matching 通过对特征向量的最近邻查询从数据库中选取姿态 \cite{clavet2016,tlou2,ueposesearch}。学习式变体压缩数据库，或用网络替代它 \cite{holden2020}。后续工作用环境与未来轨迹信息扩展查询 \cite{envmm,longhorizon}。所有这些回答的都是要显示哪个姿态；没有一个决定身体速度，速度仍是控制器的事。本文研究的 PCMF 是数据库的紧凑替代：一个由 $O(K)$ 个权重求值的连续场，没有逐角色搜索。它与驱动模型正交，并且可以在契约之后被替换。
+
+\textbf{物理驱动的角色动画。} 物理驱动方法针对力矩仿真角色 \cite{deepmimic}，或学习可复用的技能嵌入 \cite{ase}。DReCon 把数据驱动的姿态模型耦合到被仿真的身体 \cite{drecon}。这些工作面向具备质心、惯性张量与接触力矩的完整刚体角色。CBL 有意不这样做：它保持水平/接触通道为物理的，保持载荷模型为准静态的，并把垂直通道留作记账。这一取舍去掉了跌倒、跳跃与落地冲量，换来的模型是廉价的、确定的、且可解析检查的。
+
+\textbf{接触求解器与确定性。} 互补性表述与 LCP 求解器把接触建模为优化问题 \cite{anitescu1997,baraff1994}。CBL 不求解全局速度级 LCP；它使用带支撑多边形约束的静载荷解与逐点摩擦锥，这对接触集很小的直立身体已经足够。运动学扫掠遵循标准做法 \cite{ericsson2004}。定点状态、按 tick 索引的时钟与回放哈希的确定性仿真在网络游戏中是标准做法；CBL 把它应用于位移通道，使一个接触程序可以逐位复现。
+
+\textbf{代码与数据驱动位移。} Holden 讨论了控制器与学习式位移模型之间的关系 \cite{holdendisplacement}。CBL 采取第三种立场：位移既不是脚本也不是学习输出，而是在摩擦、载荷与功率之下由设计师创作的接触冲量的积分。
+
+\section{架构}
+\label{sec:architecture}
+
+\subsection{分层与所有权}
+
+\begin{table}[htbp]
+\centering
+\caption{三个层。每个量只有一个写入方。}
+\label{tab:layers}
+\begin{tabular}{@{}L{0.13\linewidth}L{0.40\linewidth}L{0.22\linewidth}L{0.15\linewidth}@{}}
+\toprule
+层 & 职责 & 代码 & 状态 \\
+\midrule
+内核 & 水平/接触状态；记账的高度、朝向、碰撞；授权、载荷、摩擦锥、功率、滑动 & \texttt{Cbl/Core}、\texttt{Cbl/Math} & 在树中运行 \\
+耦合 & \texttt{MotionQuery}、\texttt{MotionReport}、账本、计划槽、驱动计划视图、预测、校正 & \texttt{Cbl/Coupling} & 在树中运行（有界预测器） \\
+动画 & PCMF：场、相位与接触计划、接触求解、报告、姿态 & \texttt{Cbl/Animation/Pcmf} & 在树中运行（有界原型） \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+内核是唯一的身体状态写入方。动画是唯一的姿态写入方。耦合层传输、预测、校正并提交计划槽；它从不成为第二个身体写入方（表~\ref{tab:layers}）。契约类型放在 \texttt{Cbl/Coupling} 中只是为了打包：内核在没有动画后端的情况下也能构建与测试。
+
+\subsection{数据来源}
+
+该架构区分三类创作数据，每一类恰好只有一个所有者。
+
+\begin{table}[htbp]
+\centering
+\caption{三个数据来源。设计师文件不包含速度、不包含骨骼名；动画 ID 是它的键。}
+\label{tab:datasources}
+\begin{tabular}{@{}L{0.17\linewidth}L{0.15\linewidth}L{0.58\linewidth}@{}}
+\toprule
+来源 & 所有者 & 内容 \\
+\midrule
+移动档 & 移动设计师 & \texttt{mass}、\texttt{turn\_accel}、\texttt{pivot\_rate}；逐动画、逐接触部位、逐接触段的 \texttt{onset}、\texttt{impulse}、\texttt{shape}；外部程序 \\
+绑定档 & 技术美术 & 动画到 pattern regime、接触部位到肢体通道、步幅、最大节奏、支撑窗、脚底点数 \\
+项目调参 & 技术总监 & 摩擦、重力、介质、台阶与坡度限制、tick 频率、功率预算、滑移阈值、停止速度 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+正是这种分离使一项移动技巧可移植。设计师的改动改变一次行走推得多重；绑定档的改动改变动画身份、接触部位与时间；PCMF 的改动改变当前选哪条动画以及如何混合。三者中没有一个能悄悄吸收他人的权限，而一个在三者中都不出现的值并不存在。
+
+\subsection{设计师契约}
+\label{sec:drivecontract}
+
+一项移动技巧是数据。文件声明一个角色，带 \texttt{mass}、\texttt{turn\_accel} 与 \texttt{pivot\_rate}，并对每条动画、每个接触部位、每个接触段给出该行的最低静摩擦系数 \texttt{friction}、该部位在落地之后等待多久（\emph{onset}）、一次接触整体冲量的正向瓣（\emph{impulse}，竖直分量为零的牛顿·秒向量）、以及驱动窗口上的带符号交付 \emph{shape}。形状是一条在等距归一化时间上采样的短累积曲线：其正向增量之和为一，最末采样是净份额且在 $(0,1]$ 内，曲线可以高于最末采样后再回落，因此一行可以在窗口前端或末端退回冲量。创作的 \texttt{impulse} 是毛正向瓣，而不是净接触冲量；净冲量是最末采样乘以它。动画 ID 自带步态与方向；PCMF 权重矩阵选择并混合动画。档案只定义接触行：它不含速度、不含骨骼名、也不含逐行制动速率，任何未知键都是加载错误。
+
+该契约是标定过的。每个接触行声明 \texttt{friction}，即它的最低静摩擦系数 $\mu_{\mathrm{s,min}}$：在该系数下，创作的驱动包络按原样交付——平地、无阻力、无功率削波，并留出摩擦锥上 2\% 的余量。工作室先按脚底相对地面绝对静止求解冲量，再根据求解出的驱动包络与接触段的实际法向载荷反算该系数；分析曲线在同一受载份额下的摩擦需求作为下限与交叉校验。在该表面上交付包络等于创作包络，因此设计师不必仿真就能推断手感。声明得更大只表示这一行要求更抓地的表面；声明得更低时，这一行会在它声称的表面上滑移，工作室报告这一不一致。这个值是对地面的要求，不是材料值：运行时的摩擦由项目提供，更低的地面交付更少的推动并报告损失。
+
+包络是该行的逐 tick 驱动力，包含两个瓣，并对照接触段自身的载荷检查：
+\begin{equation}
+  \mu_{\mathrm{s,min}} = \max\left(
+    \mu_{\mathrm{demand}},
+    \max_k\frac{\lvert J_{\mathrm{drive},k}\rvert}{0.98\,N_k\,\Delta t}
+  \right),
+  \label{eq:loadcheck}
+\end{equation}
+其中 $J_{\mathrm{drive},k}$ 是该 tick 的带符号驱动冲量，绝对值因此把反向瓣按自身大小计入；$N_k$ 是该接触段从 CBL 接触预算得到的实际法向载荷，$\mu_{\mathrm{demand}}$ 是分析曲线在同一载荷下的接地摩擦需求。带符号形状是同一个包络而不是两个通道：接触要传递的是包络的峰值，而不是通道之和。内核过渡制动是运行时模型，不是行值，也不属于这个系数。绑定档提供支撑窗，移动档提供 onset 与形状，项目提供 tick 频率。
+
+\subsection{形态}
+
+耦合契约携带至多八个逐肢通道。接触预算、支撑坐标系与求解都遍历接触；它们不知道这些通道是腿、手臂还是别的什么。六足站姿走同一套预算、支撑、求解与耦合路径，而模式表以数据提供六个力作用点与支撑多边形平衡。动态多足步态与重定向验证是后续工作。
+
+限制在资产一侧。非人形生产仍然需要骨架、运动先验、接触标注与重定向映射。内核与逐肢契约不需要物种分支。
+
+\subsection{帧流水线}
+\label{sec:pipeline}
+
+一个 tick 按固定顺序执行以下阶段：
+
+\begin{enumerate}
+  \item 采样设备并合并为规范化输入快照。
+  \item 把输入解析为 \texttt{MotionIntent}：单位方向、所选动画、$[-1,1]$ 的转向请求与移动保持位。
+  \item 把各项授权授予仲裁为一个顺序。
+  \item 应用 tick $N$ 的已提交接触计划，该计划在 $N-1$ 末尾提交。
+  \item 求值动画选择、PCMF 矩阵权重与松开规则；开启、推进并关闭接触段。
+  \item 求解驱动：逐接触段的带符号冲量与计数器、一个先满足制动的摩擦锥、重力、功率、外力冲量。
+  \item 积分、碰撞与滑动，并更新记账的高度与朝向通道。
+  \item 量化并写回；构建 \texttt{MotionQuery}。
+  \item 求值 PCMF：选择模式、求值场、求解接触、写入姿态与报告。
+  \item 对照受支撑的目标校验计划草稿 $N+1$，并将其作为回退提交。
+  \item 刷新或延长租约，记录剩余空洞，并写入账本行。
+\end{enumerate}
+
+\subsection{授权}
+
+输入产生一个 \texttt{MotionIntent} 与一个牵引请求。它不写身体状态；它通过驱动并且通过契约影响水平通道，而驱动通道要求一个打开的授权门。\texttt{AuthorityGrant} 携带线性与角所有权、推进权、正向功率预算以及通道门掩码。仲裁先按优先级降序、再按动作标识升序排序授予，因此顺序是确定的，且与注册顺序无关。
+
+\section{驱动模型}
+\label{sec:drive}
+
+本节定义创作冲量如何变成速度。这是唯一产生水平速度的地方。
+
+\subsection{接触程序与接触段}
+
+一项移动技巧是一个接触程序：PCMF 矩阵按接触段选择该部位在落地之后等待多久、交付哪个带符号冲量，而摩擦、载荷与功率层决定这份冲量中有多少到达身体。求解器不含物种分支，新增一项技巧是一次数据改动。
+
+\emph{接触段}是一条肢体接触的一次连续确认，从第一个受载 tick 到接触丢失。每个接触段拥有一个肢体时钟与一个带符号交付计数器。接触段是整个模型的单位：交付按接触段进行，计数器逐接触段，报告也是逐接触段的。
+
+\subsection{接触时钟与窗口}
+
+\begin{lstlisting}
+first loaded tick   plant id = next; ticks = 0; delivered = 0; enabled = false
+each tick           ticks += 1; enabled = enabled or (ticks > onset ticks)
+                    u = clamp((ticks - onset ticks) / window ticks, 0, 1)
+                    target = round(|impulse| * G(u) / qJ)
+                    J_tick = (target - delivered) * qJ; delivered = target
+plant loss          report an onset miss if not enabled;
+                    ImpulseShort if delivered < round(|impulse| * G(1) / qJ)
+\end{lstlisting}
+
+这里 $q_J = 1/65536\,\mathrm{kg\,m/s}$ 是冲量量子。计数器是以上述量子为单位的整数，目标是在 tick 末尾取量化后的带符号累积 $J\,G(u)$：份额是相邻目标之差，因此求和望远镜式地收敛到 $\operatorname{round}(J\,G(1)/q_J)$，既不丢失也不增加量子。$G(1)$ 是净份额，接触段因此交付净冲量；由于正向增量之和为一，正向瓣按其创作的毛值交付。形状就是整个时序：反向瓣先出现，正向瓣在后，接触段把两者都记账。onset 延迟整个时序，而不只是正向瓣；在它之前接触段没有驱动。结束时计数器不足的接触段报告 \texttt{ImpulseShort}，在 onset 之前就结束的接触段报告一次 onset 未命中。
+
+\subsection{带符号交付形状}
+
+形状是一次接触在其驱动窗口上的带符号时序。它写成等距归一化时间上的 $L$ 个采样，
+\begin{equation}
+  G(0)=0,\qquad G(i/L)=\sigma_i\ (i=1,\dots,L),\qquad G(1)=\sigma_L\in(0,1],
+  \label{eq:shape}
+\end{equation}
+采样之间线性。采样是相对的：烘焙把它们缩放到正向增量之和为一，因此 $J$ 是毛正向瓣、$\sigma_L$ 是净份额。曲线可以高于最末采样后再回落；运行时每个 tick 交付毛增量 $J(G(u_1)-G(u_0))$，因此末端负增量是真正的反向冲量，提前到达终值的形状也不会把整段剩余在一个 tick 内冲掉。
+
+负增量是反向瓣：该行先退回冲量再推动。最低采样给出反向幅度，正向增量之和给出正向瓣。逐 tick 份额是累积的增量 $J_{\mathrm{tick},k}=J\,(G(u_{k+1})-G(u_k))$，其中 $u_k$ 是归一化 tick 末端，因此反向瓣沿创作方向为负，窗口上的净接触冲量为 $G(1)J$。形状取代了命名曲线的词汇表：匀速交付是 $[1]$，延迟爬升是 $[0.25,0.5,0.75,1]$，而一个先退回五分之一再推动的支撑段是 $[-0.2,0,0.5,0.8]$。四个采样可分辨三次转折，十六个采样正好落在烘焙网格上。
+
+形状的峰值因子是最大增量除以平均增量；它进入报告的峰值力与该行的摩擦包络。最末采样严格为正，因此每一行都沿其创作方向净推一次；一个只承载力、不改变速度的支撑段写成很小的净值，并由循环中反向的一行配平。接触段的计数器是量化后的累积目标：一个接触段上的求和在一个量子之内等于净冲量。缩短窗口的计划改动会重定同一累积目标，因此在释放 tick 冲掉未交付部分；延长窗口的改动把它摊得更开；两者都不改变总量。按剩余 tick 摊开正向瓣、而不是跟随累积，会在窗口缩小时超交付。
+
+\subsection{循环平衡}
+
+稳态循环是连续运动，而不是速度变化：在一个循环上，带符号接触冲量必须相互抵消。在平地、匀速且无阻力时，
+\begin{equation}
+  \sum_{c\in\mathrm{cycle}} G_c(1)\,J_c\,\hat u_c = 0,
+  \label{eq:loopbalance}
+\end{equation}
+其中 $c$ 遍历循环中的接触行，$\hat u_c$ 是该行的创作方向，$G_c(1)$ 是其净份额。净份额很小的行以很小的速度变化承载力，而必须让身体减速的行把冲量写在行进方向的反侧；循环在向量上配平。在坡面上，求和必须改为把重力冲量 $m g\sin\theta\,T_{\mathrm{cycle}}$ 沿上坡方向承载，因此一个在平地配平的行走行会在下坡加速。
+
+工作室从动画反解形状，而不是拟合一条命名曲线。逐帧反解把每个受载接触点钉住，并读出让它保持不动的身体运动；一次最小二乘把那些需求汇成一条轨迹，在飞行段保持身体速度并在循环接缝处闭合；该行的累积就是轨迹所需加速度的积分，采样为四到六个点，而身体必须在何处减速，反向瓣就出现在何处。行组按可见足底滑移重放并评分，逐肢的离散度作为并列时的判据。若各行的净冲量在循环中留下余额，就给支撑行一个更深的反向瓣来配平，使身体保持其测得的滑行速度。单次动作保留它的形状，因为它的净冲量就是过渡本身。该反解是运动拟合，不是物理验收：工作室预览仅是调试用途（第~\ref{sec:tools} 节）。
+
+\subsection{内核过渡制动}
+\label{sec:brake}
+
+内核加入一个档案不创作的减速度。它在移动输入缺失且有受载接触时被服务，也在移动状态变化（停止、方向改变）时被服务。其减速度为 $a_b=1.0\,g_{\mathrm{medium}}$，在默认介质下为 $9.81\,\mathrm{m/s^2}$。档案创作推动；制动属于运行时，不是行值、不是形状采样，也不是该行 \texttt{friction} 的一项。
+
+无移动输入时，跌幅与速度方向相反并以速度为上限，
+\begin{equation}
+  \Delta v_b=-\min\bigl(\lVert v\rVert,\ a_b\Delta t\bigr)\,\hat v,
+  \qquad T_{\mathrm{stop}}=\frac{\lVert v\rVert}{a_b},
+  \qquad d_{\mathrm{stop}}=\frac{\lVert v\rVert^2}{2a_b}.
+  \label{eq:brakestop}
+\end{equation}
+只要有受载接触，速度就以一个 $g$ 线性下降，因此停止耗用的是 $v/a_b$ 的受载接触时间，而不是墙钟时间：摆动或飞行 tick 携带水平动量。跌幅以速度为上限，因此制动能让身体停下，却不能让它反向。
+
+移动状态变化时，内核退掉旧方向中新方向不保留的分量，
+\begin{equation}
+  r=\hat u_{\mathrm{old}}-(\hat u_{\mathrm{old}}\cdot\hat u_{\mathrm{new}})\,\hat u_{\mathrm{new}},
+  \qquad
+  \Delta v_b=-\min\bigl(\lvert v\cdot\hat r\rvert,\ w\,a_b\Delta t\bigr)\,\hat r,
+  \label{eq:brakechange}
+\end{equation}
+其中 $w\in(0,1]$ 是状态变化权重，默认为一。被退掉的分量与新区间正交，因此制动移除它而不触碰沿新意图的速度，身体也不会反向。这就是对角变化所需的“加速度吸收”：旧动量被退掉，新方向从旧方向保留的部分开始。
+
+制动在摩擦锥中先于驱动被服务（第~\ref{sec:cone} 节），记入 \texttt{ContactWork}，从不回馈，也从不被正向功率预算缩放。它需要受载接触：没有接触时身体携带其水平动量。
+
+在默认的一个 $g$ 下，跌幅为每 $100\,\mathrm{ms}$ $0.981\,\mathrm{m/s}$，从 $8\,\mathrm{m/s}$ 停下需要 $0.815\,\mathrm{s}$、$3.26\,\mathrm{m}$ 的受载接触（表~\ref{tab:stops}）。一张以 $100\,\mathrm{ms}$ 为步长从 $8$ 走到 $1\,\mathrm{m/s}$ 的参考阶梯表用的是取整的 $10\,\mathrm{m/s^2}$，即 $1.019\,g$；这里的一 $g$ 数字是默认值，不是那张取整表。工作室预览重放一条动画的连续运动，不服务该制动，因此停止或反向在其中不可见。本树中的 C++ 内核不实现该制动：它是内核的契约目标，本文不主张内核已被改动。
+
+\begin{table}[htbp]
+\centering
+\caption{默认一个 $g$（$a_b=9.81\,\mathrm{m/s^2}$）下的无输入停止。时间与距离是受载接触上的值。}
+\label{tab:stops}
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+速度 (m/s) & 每 $100\,\mathrm{ms}$ 跌幅 (m/s) & 停止时间 (s) & 停止距离 (m) \\
+\midrule
+8 & 0.981 & 0.815 & 3.26 \\
+4 & 0.981 & 0.408 & 0.815 \\
+2 & 0.981 & 0.204 & 0.204 \\
+1 & 0.981 & 0.102 & 0.051 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{动画选择与松开规则}
+
+PCMF 矩阵给每条活动动画一个权重，权重之和为一。一个支撑期映射到（动画、接触部位、接触段），活动行按 $\sum_a w_a v_a$ 混合。活动动画不携带的行权重视为零，且不重新归一化；没有活动动画携带该行时，该支撑期不驱动。宿主拥有两个矩阵不做的决定。移动输入被按住期间，驱动是启用的。松开时驱动被收回，内核过渡制动在有受载接触时让身体减速，最后一条驱动动画保持，使减速中的步态继续提出接触；低于项目停止速度时，宿主选择待机动画，而待机动画不列出任何接触行。停止是内核制动的，而不是行的：行创作推动，无输入制动是第~\ref{sec:brake} 节的运行时模型。保持最后一条驱动动画不是输入迟滞：它是“输入为零”与“身体已经停下”之间的区别。
+
+\subsection{单一摩擦锥}
+\label{sec:cone}
+
+每个受载 tick 上，内核过渡制动与驱动份额作用在同一个接触段上，因此它们消耗一份摩擦预算：$\sum_k N_k$ 是该接触段所有受载脚掌点的法向载荷之和，而不是单点。摩擦锥逐 tick 作用于它们的合力一次，且过渡制动先被满足。设 $J_b$ 为过渡制动冲量、$d=J_{\mathrm{tick}}\hat u$ 为驱动份额，
+\begin{equation}
+  \lambda = \frac{-(J_b\cdot d) + \sqrt{(J_b\cdot d)^2 + \lVert d\rVert^2\,(C^2-\lVert J_b\rVert^2)}}{\lVert d\rVert^2},
+  \qquad C = \mu_s \sum_k N_k \Delta t,
+  \label{eq:cone}
+\end{equation}
+并钳制到 $[0,1]$；当制动单独超过 $C$ 时 $\lambda=0$，此时制动被钳制到摩擦锥并报告 \texttt{BrakeClipped}，驱动不交付，$(1-\lambda)d$ 被报告为 \texttt{FrictionClip}。粘着点遵守静摩擦锥；滑动点在滑移方向相反的动摩擦锥处交付，并把滑移记到锚点上。只有当滑移为零、且需求回到静摩擦锥之内时粘着才恢复，并带迟滞以避免粘着—滑动抖动。
+
+这个顺序是承重的。独立裁剪两项会让一个点获得两倍的摩擦锥。把两者一起缩放则会让驱动挤占制动，更低摩擦系数反而会提高速度。让制动排在前时，更低的系数移除的是驱动，于是速度下降，这正是设计师所预期、也能够验证的定性行为。该合力是逐 tick 冲量的向量和，而不是两者峰值模长之和。稳态循环中内核制动不出现，由行自身的两瓣承载平衡；摩擦锥此时看到的是带符号驱动，而它的两瓣正是该行 \texttt{friction} 覆盖的同一个包络。
+
+\subsection{坡度、重力与介质}
+
+只要至少有一个接触被确认，坡面就通过重力通道贡献其切向冲量：
+\begin{equation}
+  J_{\mathrm{gravity}} = m\,g\,\sin\theta\,\Delta t
+  \label{eq:gravity}
+\end{equation}
+沿下坡切向。它记入 \texttt{GravityWork}。没有接触时水平动量被携带：飞行不在范围内，垂直通道是记账的。介质提供重力、浮力、线性阻尼、二次阻力与摩擦系数；驱动路径把线性阻尼交给积分器，二次阻力系数作为数据携带，但本树中不参与积分。
+
+档案没有坡度参数，因此下降行为是行的一个结果而不是一个设置。稳态循环把它的带符号接触冲量与循环上的重力冲量配平，因此一个在平地配平的行走行会在下坡加速：行走状态不是下降状态。下降是一组其净冲量沿上坡承载 $m g\sin\theta\,T_{\mathrm{cycle}}$ 的行，而项目的可行走坡度上限界定该状态能维持哪些坡面。在坡面上松开输入时，过渡制动按每个受载 tick 移除 $a_b\Delta t$ 并逆着速度作用，即使重力继续加入下坡冲量也能让身体停下。不导出终端下降速度：速度是带符号行与重力冲量的积分，而不是两者的不动点。
+
+\subsection{正向功率预算}
+
+设 $L=J_{\mathrm{drive}}\cdot v$、$Q=\lVert J_{\mathrm{drive}}\rVert^2/(2m)$、$B=P_{\mathrm{act}}\Delta t$。驱动按下面的系数缩放
+\begin{equation}
+  \alpha = \frac{-L+\sqrt{L^2+4QB}}{2Q}
+  \label{eq:alpha}
+\end{equation}
+当 $L+Q>B$ 时如此缩放，否则系数为一。只有驱动被缩放：过渡制动与重力从不因预算不足而被削弱，因为制动移除能量，而重力不是执行器功。预算界定的是正向功，不是能量变化的大小，因此它从不禁止停止。
+
+固定的冲量在更高速度下做更多功，因此预算也限制速度。这是一个可取的防护，却是一个糟糕的调节器：低于设计消耗的预算会让角色悄悄慢于文件所说的速度，因此当预算低于设计消耗的 $1.3$ 倍时加载会警告，报告会标记被裁剪的 tick。
+
+\subsection{外力冲量与朝向}
+
+外部冲量程序绕过接触、摩擦与介质，也绕过功率预算，因为它不是角色的功率。其创作字段是 \texttt{impulse} 向量、力臂 \texttt{offset}、\texttt{onset} 延迟、发放窗口 \texttt{duration}，以及窗口上的非负 \texttt{shape}。\texttt{duration} 为零表示在一个 tick 内施加完。但它不绕过账本：
+\begin{equation}
+  \Delta v = \frac{J_{\mathrm{ext}}}{m},\qquad \Delta L = \bigl(o\times J_{\mathrm{ext}}\bigr)_z,
+\qquad I_{zz}=0.15\,\mathrm{m}^2\, m .
+  \label{eq:forced}
+\end{equation}
+这里 $o$ 是创作的 \texttt{offset} 向量。该系数带有 $\mathrm{m}^2$ 的单位：它是回转半径的平方，因此 $I_{zz}$ 是一个惯量。$o$ 的垂直分量被忽略并报告。角冲量在偏航上限之下进入偏航账本。内核帧是左手系：$+X$ 前、$+Y$ 右、$+Z$ 上，重力沿 $-Z$；偏航轴是 $z$，符号由偏航账本的约定给出。
+
+朝向是记账通道。其速率跟随已达到的速度，
+\begin{equation}
+  \omega = \min\Bigl(\frac{a_{\mathrm{lat}}}{\max(\lVert v\rVert,v_\varepsilon)},\ \omega_{\mathrm{pivot}}\Bigr),
+  \qquad R=\max\Bigl(\frac{\lVert v\rVert^2}{a_{\mathrm{lat}}},\ \frac{\lVert v\rVert}{\omega_{\mathrm{pivot}}}\Bigr),
+  \label{eq:turnlimit}
+\end{equation}
+其中 $a_{\mathrm{lat}}$ 是创作的 \texttt{turn\_accel}，$\omega_{\mathrm{pivot}}$ 是创作的 \texttt{pivot\_rate}，已由度每秒换算为弧度每秒。该通道从不消耗摩擦锥，也从不改变速度。该通道不旋转速度向量：行进方向的改变由沿新意图的驱动在摩擦锥内产生，因此急转会打滑，而打滑被测量。超出 $\mu g$ 所能支撑的转向，会作为一种诊断触发 \texttt{TurnSlip}。
+
+\section{内核模型}
+\label{sec:kernel}
+
+\subsection{规范状态与单位}
+
+\texttt{CanonicalState} 是一个 48 字节的值类型，持有位置、速度、朝向、角速度与保留字段。一步之内的工作状态保留更高精度与残差反馈项，因此量化的边界不会累积误差。
+
+\begin{table}[htbp]
+\centering
+\caption{边界量子与误差界。}
+\label{tab:quanta}
+\begin{tabular}{@{}lll@{}}
+\toprule
+量 & 量子 & 界 \\
+\midrule
+位置 & $1/4096\,\mathrm{m}$ & 每次转换一个半量子 \\
+速度 & $1/65536\,\mathrm{m/s}$ & 每次转换一个半量子 \\
+方向 & 每轴 15 位小数 & 轴误差随长度累积 \\
+角速度 & $1/65536\,\mathrm{rad/s}$ & 一个半量子 \\
+质量 & $1\,\mathrm{g}$ & 在支持范围内精确 \\
+冲量 & $1/65536\,\mathrm{kg\,m/s}$ & 一个半量子；带符号交付计数器 \\
+法向力与载荷 & $1/1024\,\mathrm{N}$ & 运动契约字段 \\
+功率 & $1/1024\,\mathrm{W}$ & 一个半量子 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+求解器使用未量化的 \texttt{double} 法向力，因为量化求解器载荷会让轻角色漂移；面向宿主与 PCMF 的契约字段仍保持量化。交付计数器是以冲量量子为单位的整数，这正是使第~\ref{sec:drive} 节的形状规则精确守恒的原因。反向瓣是同一计数器的负份额，而内核制动是一个独立冲量。
+
+\subsection{冲量积分}
+
+水平速度按驱动模型的四个有序通道变化，介质以阻尼形式作用而不是作为冲量：
+\begin{equation}
+  v' = v + \frac{J_{\mathrm{drive}} + J_{\mathrm{brake}} + J_{\mathrm{gravity}} + J_{\mathrm{forced}}}{m},
+  \qquad v' \leftarrow \frac{v'}{1 + k\,\Delta t},
+  \label{eq:integrate}
+\end{equation}
+其中 $k$ 是介质的线性阻尼，$J_{\mathrm{brake}}$ 是第~\ref{sec:brake} 节的逐 tick 过渡制动，按受载接触段求和并由 tick 前的速度求得。位置使用梯形规则，
+\begin{equation}
+  p' = p + \tfrac12 (v+v')\,\Delta t,
+  \label{eq:position}
+\end{equation}
+它在恒定加速度下等于 $p + v\Delta t + \tfrac12 a\Delta t^2$，因此与解析解一致。隐式阻尼路径 $v' = v/(1+k\Delta t)$ 保持二阶位置精度。
+
+\subsection{能量投影与耗散}
+
+一个冲量引起的动能变化是 $\Delta E = J\cdot v + \lVert J\rVert^2/(2m)$，而每 tick 的正向预算为
+\begin{equation}
+  B_{\mathrm{pos}} = \max(0,P_{\mathrm{act}})\,\Delta t \ge 0 .
+  \label{eq:budget}
+\end{equation}
+$B_{\mathrm{pos}}$ 界定主动求解可以加入的正向功。它不是对 $\lvert\Delta E\rvert$ 的界，也不限制过渡制动：负功冲量移除能量，且不消耗正向预算。这就是为什么即便预算很小也允许高速停止，也是驱动模型在输入被松开时所依赖的规则。
+
+驱动模型固定了阶段顺序：动画选择、接触段、先满足制动的单合力摩擦锥、坡面重力、仅作用于驱动的功率、外力冲量、积分、滑动、朝向、写回。制动从不加入正向功。耗散与执行器制动是分开的：摩擦与接触冲击总是耗散的，只有执行器制动功可以回馈，
+\begin{equation}
+  E_{\mathrm{brake}}=\max(0,-\texttt{BrakeWork}),\qquad
+  E_{\mathrm{regen}}=\min(E_{\mathrm{brake}},E_{\mathrm{regen,cap}}),
+  \label{eq:regen}
+\end{equation}
+其中 $E_{\mathrm{diss}}$ 是未回馈的制动损失、摩擦耗散与接触冲击损失之和。\texttt{RegenStored} 仅是记账；一次回馈授予至多把 $\eta E_{\mathrm{regen}}$ 释放到一个独立来源，且从不加入 $B_{\mathrm{pos}}$。
+
+\begin{table}[htbp]
+\centering
+\caption{能量账本。过渡制动把能量移出身体，且不消耗正向预算。}
+\label{tab:energyledger}
+\begin{tabular}{@{}L{0.36\linewidth}L{0.56\linewidth}@{}}
+\toprule
+字段 & 符号与含义 \\
+\midrule
+\texttt{ActuatorWorkIn} & $\ge 0$；在 $B_{\mathrm{pos}}$ 之下准入的正向功，不含回馈 \\
+\texttt{GravityWork}, \texttt{ContactWork} & 有符号；坡面重力冲量与内核过渡制动记入此处 \\
+\texttt{BrakeWork} & $\le 0$；仅执行器制动；唯一可以回馈的来源 \\
+\texttt{FrictionDissipation}, \texttt{ContactImpactLoss} & $\ge 0$；从不回馈 \\
+\texttt{RegenStored}, \texttt{RegenWorkIn} & $\ge 0$；制动保留量与授予的回馈来源 \\
+\texttt{LiftWork}, \texttt{LiftActuatorBudget} & 记账的高度计划功及其预算 \\
+\texttt{Flags} & \texttt{BudgetClipped}、\texttt{RegenClipped}、\texttt{InvalidInput}、\texttt{DebtUnrepaid}、\texttt{ClosureMismatch} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+各行以 $1/1024\,\mathrm{J}$ 的功量子计数；身体闭合为
+$\Delta K = \texttt{ActuatorWorkIn} + \texttt{GravityWork} + \texttt{ContactWork} + \texttt{BrakeWork} -
+\texttt{FrictionDissipation} - \texttt{ContactImpactLoss}$，误差在一个功量子之内。
+
+角账本记录 \texttt{YawImpulseIn}、\texttt{ReactionImpulse}、恒为零的 \texttt{ContactTorqueImpulse}、每 tick 与累计的 \texttt{YawMomentum}，以及 \texttt{YawCap}；闭合性在一个量子之内校验。反作用项是偏航控制器的一个记账汇或源，而不是被建模的接触力矩。垂直通道从一个独立的抬升预算取用。
+
+预测债务是一个冲量，带 $D_{\max}$、$T_{\mathrm{repay}}=4$ 个 tick 与无量纲的 $r_{\max}=0.25$，其每 tick 偿付为 $J_{\mathrm{repay}}=\min(\lvert D\rvert/T_{\mathrm{repay}}, r_{\max}\lvert J_{\mathrm{tick}}\rvert)$，其中 $J_{\mathrm{tick}}$ 是该接触段的逐 tick 带符号驱动冲量。若 $B_{\mathrm{pos}}=0$ 且 $D\neq0$，校正被裁剪或被携带并标记。
+
+\subsection{接触预算与载荷}
+
+接触、包含与介质是彼此分开的层。接触层对地面、支撑、推进与摩擦分类；包含防止穿透；介质提供重力、浮力、阻力与阻抗。
+
+设 $C_{\mathrm{limb}}$ 为受载肢数、$C_{\mathrm{pt}}$ 为受载脚掌点数；两者是分开的。载荷模型是准静态且竖向的，既无质心项也无力矩方程。受载肢的解析候选为
+\begin{equation}
+  N_l = \frac{mg}{C_{\mathrm{limb}}}\cos\theta_l ,
+  \label{eq:load}
+\end{equation}
+并且单支撑总是可行的，$N=mg\cos\theta$ 且坡面切向位于摩擦锥之内。只有当压力中心位于支撑多边形之内时该候选才被接受：
+\begin{equation}
+  f_l = N_l n_l + t_l,\qquad p_{\mathrm{CoP}} = \sum_l \frac{f_l^z}{mg}p_l,\qquad
+  \frac{\operatorname{dist}(p_{\mathrm{CoP}},\mathcal{P})}{r_{\mathrm{in}}} \le \varepsilon_{\mathrm{CoP}},
+  \label{eq:cop}
+\end{equation}
+其中 $\varepsilon_{\mathrm{CoP}}=0.05$，并有 $2\,\mathrm{mm}$ 的下限。
+
+脚掌点按几何分担肢体载荷；它们不是独立的优化变量，模型也不含落地冲量：载荷路径中没有 $\max(0,-v_n)$ 项。
+
+切向需求不是加速度：它是第~\ref{sec:drive} 节的驱动冲量，接触段的受载点提供其法向容量。摩擦锥逐受载 tick 对驱动份额与过渡制动冲量的合力执行一次，且制动先被满足；不存在第二次逐点摩擦锥，也没有单独的总量预检。
+
+\subsection{载荷均衡}
+\label{sec:equilibrium}
+
+当 $C_{\mathrm{limb}}\ge3$、当法向差异超过 \texttt{NormalDeviationTol}、或当解析压力中心离开多边形时，逐受载肢的优化是强制的：
+\begin{equation}
+\begin{aligned}
+  \min_{N_l,t_l}\quad & \sum_l \bigl[w_n (N_l-N_l^0)^2 + w_t\lVert t_l\rVert^2\bigr] \\
+  \text{s.t.}\quad & \sum_l (N_l n_l + t_l)_z = mg, \\
+  & p_{\mathrm{CoP}} \in \mathcal{P},\qquad N_l \ge 0,\qquad \lVert t_l\rVert \le \mu_{s,l}N_l .
+\end{aligned}
+\label{eq:equilibrium}
+\end{equation}
+该问题没有力矩方程也没有质心项；只有受载肢是变量，按接触点 id 再按肢体 id 排序，因此结果是确定的。在不可行或不收敛时，内核不虚构平衡：它保持已确认的支撑，从未求解的接触产生零推进，报告 \texttt{EquilibriumInfeasible}，并在有界数量的 tick 之后请求重规划。
+
+\subsection{碰撞滑动与时间}
+
+碰撞求解是运动学的。身体对碰撞快照做扫掠，阻挡法向移除向内的速度分量，剩余运动沿表面滑动。台阶处理是一个独立探针：可行走表面以及台阶高度之内的低矮障碍不阻挡水平扫掠。传送是显式的，绕过扫掠。
+
+物理频率默认为 $60\,\mathrm{Hz}$ 且可配置，至少 $1\,\mathrm{Hz}$；提交率支持 20、60、64 与 $128\,\mathrm{tps}$。积分器使用整数 tick 索引，并用商与余数把 tick 转换为时间，因此很大的 tick 计数也不会溢出。驱动速率不依赖提交率，因为交付窗口与肢体时钟都以物理 tick 计数。
+
+\subsection{确定性与回放}
+
+定点路径可跨平台逐位复现，并由黄金向量守护；浮点路径对同一二进制与平台可复现。回放包包含状态哈希、帧字节、宿主探针与快照哈希、场与骨架纪元、计划槽、接触段计数器与各账本。步进函数对其输入快照是纯的，而每一处影响平局判定的排序都使用动作标识而不是注册顺序。
+
+\section{动画层：物理耦合运动场}
+\label{sec:animation}
+
+PCMF 用一个紧凑的连续场与一次接触约束求解，取代“先检索再修补”的流水线。它拥有姿态、相位提案、接触计划、锚点与报告。它从不写位移，其相位跟随内核已达到的速度。
+
+\subsection{设计性质}
+
+场是紧凑且共享的：$O(K)$ 个权重与一次 $O(Jd)$ 的姿态解码，没有逐角色数据库搜索。接触模式是离散的，因此姿态权重从不把支撑位混成小数接触。内核接触与载荷保持主导；相位与计划是提案。力反馈塑造姿态与相位，但从不变位移。地形数据进入表示与求解，而不是事后被修补。这些是设计性质，不是实测的性能目标。
+
+\subsection{场表示}
+
+一个查询映射到一个规范化控制点
+\begin{equation}
+  z = \bigl[v_b,\ \omega,\ v_{\mathrm{lat}},\ \dot\phi,\ \phi,\ n_s,\ h_s,\ e_{\mathrm{path}},\ a_{\mathrm{aim}},
+  \ \lambda_1,\ldots,\lambda_L,\ f_1,\ldots,f_L,\ s\bigr],
+  \label{eq:control}
+\end{equation}
+其中包含身体速度、偏航速率、侧向速度、相位速率、相位、支撑法向、台阶高度、未来路径采样、瞄准偏航、逐肢载荷份额、逐肢驱动与制动摘要，以及风格。每一维都使用随场一起存储的固定规范化。
+
+基元 $i$ 是 $\Phi_i(\phi)=(P_i(\phi),c_i(\phi),r_i(\phi),a_i)$：一个相位参数化姿态、一个离散接触时序、一条根与肢体的目标轨迹，以及一个风格锚点。姿态存储在一个紧凑基 $B\in\mathbb{R}^{J\times d}$ 中，$d\ll J$：
+\begin{equation}
+  P_i(\phi)=B\,C_i(\phi)+\bar P .
+  \label{eq:basis}
+\end{equation}
+权重是一个 top-$k$ 软分配，
+\begin{equation}
+  w_i(z)=\frac{\exp\!\bigl(-\lVert W(z-z_i)\rVert_2^2/\tau\bigr)}
+  {\sum_{j\in\mathcal{N}_k}\exp\!\bigl(-\lVert W(z-z_j)\rVert_2^2/\tau\bigr)},
+  \label{eq:weights}
+\end{equation}
+它在一个短窗口上平滑并做相位扭曲，使相位变化不会让姿态不连续地切换。基础姿态与目标为
+\begin{equation}
+  P^0=\sum_i w_iP_i(\phi),\qquad r^0=\sum_i w_i r_i(\phi),\qquad c=\operatorname{contact}(p_t).
+  \label{eq:blend}
+\end{equation}
+接触模式 $p_t$ 从一个小的离散集合中带迟滞地选择，因此姿态权重从不把支撑位乘成小数接触。
+
+\subsection{相位、接触模式与接触计划}
+\label{sec:phaseplan}
+
+相位是一个规范化的接触时钟，而不是姿态帧索引。契约携带相位纪元、身体与逐肢相位、相位速率、接触窗口的界、模式 id 与置信度。相位速率是已达到的身体速度除以绑定档的步幅，
+\begin{equation}
+  \dot\phi = \frac{\lVert v\rVert}{\text{stride}},\qquad \dot\phi \le \dot\phi_{\max},
+  \label{eq:phaserate}
+\end{equation}
+而高于片段最大节奏的请求被钳制并报告为 \texttt{CadenceClamped}。这正是驱动模型所要求的倒置：动画跟随速度，并在无法跟随时这样说明。一条肢体的支撑窗口是 $[\text{plant}_l,\text{release}_l)$；双支撑、落地与离地都是一等状态。估计器向已确认的内核接触校正，而扭曲在一个纪元之内单调且有界。相位提案不能否决有效的内核接触：如果提案说是摆动而内核有受载接触，内核保留该接触，并报告失配。
+
+场从三个轴组合出一个离散接触模式：接触机制（行走、慢跑、奔跑、转向、停止、飞行）、方向与瞄准，以及地形（平地、坡面、楼梯、崎岖、移动）。模式 id 就是该元组；不兼容的元组回退到最近的可兼容元组，每个轴都带迟滞。接触程序与这个元组是驱动所读取的接触窗口的唯一生产者。
+
+接触计划提供即时状态无法提供的东西：一个时域、逐肢的接触段与释放 tick、落脚点候选、接触坐标系、摆动净空、置信度，以及一个计划 id。释放 tick 正是驱动模型读作 $T_{\mathrm{rem}}$ 的量，因此计划是驱动契约的一部分，而不只是一个姿态决定。规划器在选定模式下投影可达轨迹，围绕每个名义落点生成一个小候选集，拒绝坡面、边缘与可达性违规，并带迟滞地选择。内核从几何与载荷确认接触；计划不能凭空造出支撑。
+
+计划使用两个槽。\texttt{PlanDraft} 由查询 $N$ 为 tick $N+1$ 生成，没有权限。耦合层是唯一的提交者：它用校正后的报告校验草稿，并在 tick $N$ 末尾将其晋升。\emph{重规划 tick} 起草并提交；其余每个 tick 都是\emph{租约 tick}，不起草、不提交，只携带或延长租约。刷新保持计划 id 与纪元，且不释放任何锚点；变更提交新 id、递增纪元，并且只为支撑时序、落脚点或坐标系发生改变的肢体释放锚点。
+
+\subsection{内核预测查询}
+
+查询由内核在规范写回之后生成。它携带当前状态、一条可达轨迹、逐肢接触、已交付的带符号冲量与计数器、逐 tick 过渡制动、载荷、牵引与滑移、支撑平面、环境高度与台阶数据、一个瞄准目标，以及模式与纪元。它不是从输入目标重建的，也不包含任何目标速度。
+
+可达轨迹积分的是当前接触段的物理包络，而不是一个加速度请求：
+\begin{equation}
+  v_{k+1}=\operatorname{clip}\bigl(v_k+(J_k+A_k)/m,\ v_{\min},\ v_{\max}\bigr),
+  \label{eq:reachable}
+\end{equation}
+其中 $J_k$ 是接触段在采样 $k$ 处仍可能交付的带符号冲量，$A_k$ 是受载接触段在该采样处会施加的过渡制动，移动输入被按住时为零。驱动采样受摩擦容量、剩余功率预算与剩余带符号冲量约束。触及边界的采样被标记为 \texttt{Saturated}，而 PCMF 收到的是可达状态，而不是一个不可能的目标。
+
+\subsection{接触约束求解}
+
+求解变量是关节偏移 $\Delta q$、脚部目标 $y_l$，以及躯干与瞄准偏航 $\psi$。不存在独立的根偏移；一个有界的姿态校正在求解之后施加。目标函数为
+\begin{equation}
+\begin{aligned}
+  \min_{\Delta q,\{y_l\},\psi}\quad
+  &\lVert W_p(P(\Delta q)-P^0)\rVert^2 + \lambda_a\sum_l\lVert y_l-a_l\rVert^2 \\
+  &+\lambda_s\sum_l\bigl(n_l^{\top}(y_l-p_l)\bigr)^2 + \lambda_h(h-h_s)^2 \\
+  &+\lambda_\psi\lVert\psi-\psi_{\mathrm{aim}}\rVert^2 + \lambda_f\lVert F(\Delta q)-F_{\mathrm{target}}\rVert^2 ,
+\end{aligned}
+\label{eq:contactsolve}
+\end{equation}
+约束于关节限位、脚部可达、已着地接触上的锚点残差，以及最低支撑处的根高度。力目标 $F_{\mathrm{target}}$ 是内核报告的逐肢驱动与法向载荷，因此姿态响应的是物理状态，而不是输入速度。
+
+\subsection{力反馈}
+
+逐肢力与冲量塑造姿态与相位，但从不变位移。一次力的阶跃改变姿态与相位响应，而不改变任何规范位置或速度，因为从力到速度的唯一路径是内核自己的接触求解。反馈接收逐肢法向载荷、已交付驱动冲量与过渡制动的低通摘要，因此被摩擦锥裁剪的接触读起来是更弱的推动，而松开输入读起来是回拉的姿态。
+
+该回路是离散的，其增益按设计选定而非实测：标量回路增益至多 $0.5$，相位裕度至少 $45^\circ$，增益裕度至少 $6\,\mathrm{dB}$，延迟裕度至少两个 tick，并带两 tick 的力与相位滤波、四 tick 的相位偏移滤波、体重 $2\%$ 的力死区与周期 $1\%$ 的相位死区。预测债务饱和时冻结相位偏移。
+
+\subsection{报告与耦合}
+
+报告携带相位提案、草稿或租约、锚点、行程、滑移、可见根、显示残差、逐接触段的驱动与制动摘要，以及质量标记。耦合层从上一个真实报告预测当前报告，用实际报告校正它，并保持内核为唯一身体写入方。
+
+\section{延迟：预测—校正器}
+\label{sec:latency}
+
+动画在内核步进之后求值，所以它这一 tick 需要的接触状态不可能来自本 tick 的报告。耦合层不锁存上一份报告，而是预测本 tick 的报告、交给动画，并在姿态求值之后用真实报告校正。
+
+冲量驱动模型消掉了其中大部分回路。若身体速度跟随动画脚速，内核必须在步进前拿到动画的提议，报告陈旧就直接是位移误差。而在这里，接触段只在上下文探针确认时存在，预测从不进入身体状态：它服务动画的接触一致性、姿态校正，以及债务与空洞账本。剩下的只是表观问题，而且有界。
+
+\subsection{目标时序}
+
+在重规划 tick 上，第 $N$ tick 的计划在 $N-1$ tick 末尾已提交；在租约 tick 上它被沿用。内核步进、构建查询、运行预测器、动画求值，耦合层在边界处校正并提交。顺序属于契约。
+
+\subsection{预测}
+
+预测器是上一个真实报告、当前状态、已应用计划与 tick 增量的纯函数。其输出是一个严格的白名单：接触状态、相位置信度，以及一个期望法向冲量。它不携带姿态、行程、滑移、力、显示、能量或角数据。只有当计划有效、相位窗口包含该 tick、锚点或计划落脚点有效、且置信度通过时，支撑通道才被预测。预测接触是\emph{已确认}、\emph{计划确认推测}或\emph{未预测}。
+
+计划确认的推测接触段可以使用一个有界的接触前法向斜坡，不带切向推进。该斜坡是一个请求：它被记为预测债务、被报告并被偿付；它不是驱动冲量，也从不作为创作力进入积分器。在驱动模型下这一区分很重要：在这里，已交付的冲量必须属于一个已确认的接触段。
+
+\subsection{校正}
+
+在姿态求值之后，实际报告校正预测：姿态偏移被钳制并滤波，接触与力的校正被携带到下一个 tick，债务以逐 tick 驱动冲量的四分之一偿付直到清零。计划预期而内核未确认的接触变成一个空洞，带发生率、冲量与持续时间。
+
+\subsection{不变量}
+
+\begin{table}[htbp]
+\centering
+\caption{延迟不变量。}
+\label{tab:latencyinvariants}
+\begin{tabular}{@{}L{0.07\linewidth}L{0.83\linewidth}@{}}
+\toprule
+编号 & 不变量 \\
+\midrule
+L1 & 预测器是显式输入的纯函数。 \\
+L2 & 内核仍是规范状态的唯一写入方；预测与校正从不写它。 \\
+L3 & 预测的支撑与接触前冲量有上限；预测不能加入净正向功。 \\
+L4 & 推测接触段不带切向驱动；只有已确认的接触段交付创作冲量。 \\
+L5 & 被拒绝的草稿从不替代有效的已提交计划。 \\
+L6 & 姿态校正与显示残差有界，并在快照之前施加。 \\
+L7 & 相同的输入产生相同的状态哈希。 \\
+L8 & tick $N$ 执行在 $N-1$ 末尾提交的计划。 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{PCMF 构建与验证}
+\label{sec:adaptation}
+
+\subsection{数据构建}
+
+每个基元是一个规范周期，或一个带相位区间的关键姿态。一个片段通过以下步骤成为基元：在相位时钟上重采样，逐肢与逐脚掌点标注接触，提取根与肢体目标，并把姿态投影到共享基上。相位时钟来自接触标注，因此相位是接触时钟而不是帧索引。不共享该标注的片段不会被合并成一个基元。
+
+基、系数与控制锚点在角色之间共享。一个角色提供重定向映射与骨架缩放；场本身不携带逐角色姿态数据。
+
+\subsection{契约与容量}
+
+场是一个固定二进制资产，包含 magic、头部、基与系数、控制锚点、度量与温度、离散接触模式、覆盖元数据、拓扑与重定向映射、骨架 id、接触坐标系定义，以及校验和。格式错误或被截断的资产被拒绝，而不是被部分加载。容量是固定的：八条肢体、每条肢体四个脚掌点、32 个接触坐标系、八个支撑平面、64 个计划 tick 的时域，以及每条肢体四个落脚点候选。
+
+\subsection{地形与形态}
+
+支撑法向、台阶高度与未来地面路径进入场与求解。在坡面上支撑平面倾斜；在楼梯上踏面就是支撑平面，摆动弧线避开边缘；在崎岖地面上求解偏好最低的支撑。移动平台是一个验证类别，而不是独立的片段集。显示根是规范代理点之上的一个有界残差，并且恰好由一个显示阶段施加。
+
+\subsection{验证}
+
+设计门槛是数据覆盖、力因果性、地形响应与确定性。覆盖问的是场能否达到游戏所要求的状态；力因果性问的是已交付冲量的变化是否改变姿态与相位、而从不改变位移；地形响应问的是同一项技巧在平地、坡面、楼梯与崎岖地面上读起来是否一致；确定性问的是一段被记录的决定序列能否重放。这些在本文中没有一个被作为实测结果报告。
+
+\subsection{参考基线}
+
+参考 Demo 使用 Motion Matching、脚锁与显示层接地，使内核可玩、可测。那条流水线是对比基线，不是 CBL 架构；它不定义场、查询或任何性能数字。
+
+\section{实现}
+\label{sec:implementation}
+
+\subsection{模块}
+
+内核是 \texttt{Cbl/}：\texttt{Core/Contacts} 持有快照、探针、支撑、预算、求解、载荷均衡与滑动；\texttt{Core/Locomotion} 持有授权、输入合并、意图与驱动表；\texttt{Core/Physics} 持有规范状态、工作状态、介质、能量预算以及浮点与定点积分器；\texttt{Core/Time} 持有 tick 时钟与步进调度；\texttt{Core/Data} 持有移动档与绑定记录以及档案库；\texttt{Core/Replay} 持有哈希与帧；\texttt{Math} 持有量子与定点算术；\texttt{Abi} 持有稳定的 C 表面。耦合层是 \texttt{Cbl/Coupling}。动画层是 \texttt{Cbl/Animation/Pcmf}。内核不链接动画后端。
+
+\subsection{产物与可复现性}
+
+构建由 CMake preset 固定。定点路径由黄金向量守护；回放包记录状态哈希、输入、宿主探针与快照哈希、计划槽、接触段计数器与各账本。一份被记录的回放包在同一构建上复现相同的状态序列，而定点路径在受支持的平台上逐位复现它。
+
+\subsection{C ABI 与描述格式}
+
+一个稳定的 C 表面导出内核步进、接触求解、仲裁、快照与哈希，使用定长 POD 类型，并导出驱动表面：档案校验、接触段集合与逐肢载荷构造，以及驱动步。驱动步结果镜像逐字段对应内核结果，并以显式保留尾字结束，因此信封不依赖隐式填充。ABI 是一份与其编译头文件匹配的固定契约；用不同头文件构建的宿主是另一份契约，没有协商层。烘焙档案库携带由设计师档案导出的驱动状态行与驱动作用点行，外加外部预设、介质与接触策略，放在以固定 magic 与内容哈希标识的块中。ABI 无法表达目标速度：不存在这样的字段。
+
+\subsection{内核成本}
+
+内核成本每 tick 由接触数量界定，而不由数据库或模型界定。实测区间覆盖参考场景上的步进、接触求解与滑动；它们不是群体或帧时间主张，而动画层在本文中没有实测成本。
+
+\subsection{工具与过渡制动目标}
+\label{sec:tools}
+
+过渡制动是 \texttt{Cbl/Core/Locomotion} 的契约目标，而先服务它的摩擦锥是接触求解的契约目标。本树中的 C++ 内核两者都不实现：本文给出它们，不主张内核制动或摩擦锥已被改动。内核更新是待办的契约目标，覆盖当前驱动路径的测试也不是它们的证据。
+
+工作室的自动计算从动画的落足轨迹反解形状，并把循环的净冲量配平到零；它不求解过渡制动。其 CBL 预览是在平地、无阻力且无功率削波的条件下对一条动画连续运动的仅调试用重放。预览没有停止、没有反向，也没有过渡制动；它是可视调试视图，而不是标定的物理验收。
+
+\section{评估}
+\label{sec:evaluation}
+
+\subsection{方法}
+
+内核通过在答案已知的场景上的单元测试与验收测试来评估：水平行走、处于摩擦角上的坡面、一个台阶、从速度停止、从静止推动，以及六足静态站姿。驱动通道通过驱动数值页的一致性门槛来评估：循环平衡、净冲量总量、质量缩放、摩擦单调性、窗口无关性、onset、松开、确定性、设定点的缺失，以及相位速率；过渡制动另有停止时间与停止距离门槛。
+
+\subsection{主张与证据}
+
+\begin{table}[htbp]
+\centering
+\caption{主张与证据。只有当存在测试或场景时，主张才被列为实测。}
+\label{tab:claimevidence}
+\begin{tabular}{@{}L{0.42\linewidth}L{0.48\linewidth}@{}}
+\toprule
+主张 & 证据 \\
+\midrule
+确定性量化状态与回放 & 黄金向量、回放与回滚测试 \\
+带摩擦锥的接触冲量位移 & 接触、滑动与解析场景测试 \\
+正向预算界定加入的功，且从不阻止停止 & 能量预算测试 \\
+单支撑总是可行；多接触使用 CoP 问题 & 载荷与均衡测试 \\
+稳态循环的带符号接触冲量配平为零净冲量 & 已给出；设计侧求解器拟合并配平行；一致性门槛已定义，未实测 \\
+过渡制动在 $v/a_b$ 内停下且从不反转身体 & 契约目标；内核与预览都不实现；无实测 \\
+相位跟随已达到的速度，并在最大节奏处钳制 & 已实现；门槛已定义，未实测 \\
+动画不能写身体状态 & 空后端上的契约测试、宿主路径审查 \\
+PCMF 的质量与性能 & 未主张；设计门槛见动画评审 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{数学性质}
+
+\begin{table}[htbp]
+\centering
+\caption{性质及其状态。}
+\label{tab:properties}
+\begin{tabular}{@{}L{0.07\linewidth}L{0.60\linewidth}L{0.23\linewidth}@{}}
+\toprule
+编号 & 性质 & 状态 \\
+\midrule
+C1 & 量化状态在一个半量子之内往返 & 已实现 \\
+C2 & 步进是其输入快照的纯函数 & 已实现 \\
+C3 & 梯形位置在恒定加速度下等于解析解 & 已实现 \\
+C4 & 正向预算界定加入的功，且不触及负功 & 已实现 \\
+C5 & 一个接触段上的带符号交付在一个量子之内等于净冲量 $G(1)J$ & 设计侧运行 \\
+C6 & 更深的反向瓣从不提高一行的净冲量 & 设计侧运行 \\
+C7 & 逐受载 tick 对接触段合力一个摩擦锥、过渡制动优先，对摩擦单调 & 契约目标 \\
+C8 & 转向通道不改变速度 & 已实现 \\
+C9 & 载荷解在固定顺序下是确定的 & 已实现 \\
+C10 & 不可行载荷保持支撑，且不产生推进 & 已实现 \\
+C11 & 相位速率等于速度除以步幅，并在最大节奏处钳制 & 已实现 \\
+C12 & 定点路径在受支持的平台上逐位一致 & 已实现 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{接触场景与威胁}
+
+场景矩阵覆盖平地、处于及高于摩擦角的坡面、单个台阶、从一系列速度停止，以及六足静态站姿。威胁是一个小模型所招致的那几种：载荷是准静态的，因此动态落地在主张之外；几何与证据由宿主提供，因此畸形的世界产生的是零推进，而不是物理上一致的结果；驱动一致性门槛尚无实测结果，过渡制动也没有夹具，因此本文的每一条速度与停止主张都是模型的属性，而不是测量。
+
+\section{局限}
+\label{sec:limitations}
+
+\begin{enumerate}
+  \item 物理主张是水平且接触的。动力学中没有质心、没有惯性张量、没有俯仰或横滚、没有跌倒或恢复，也没有接触力矩。
+  \item 弹道飞行、跳跃、下落与落地冲量不在范围内。没有接触时水平动量被携带，垂直通道是记账的。
+  \item 带符号驱动模型、松开规则与相位反馈已给出，并在设计侧求解器中有单元测试；内核过渡制动是契约目标，一致性门槛已定义，未报告任何门槛结果。
+  \item 本树中的 C++ 内核不实现过渡制动，工作室预览也不重放它。本文给出目标，不主张内核已被改动。
+  \item 动画层是一个有界原型。不主张任何 PCMF 质量或性能结果，也不报告任何验收门槛已达到。
+  \item 工作室预览是对一条动画连续运动的仅调试用重放；它没有停止、没有反向，也没有过渡制动，不是标定的物理验收。
+  \item 档案没有坡度参数。稳态循环必须在其带符号行中承载坡面的重力冲量，因此平地行走不是下降；不承载它的行集会在下坡加速，且不导出终端下降速度。
+  \item 没有目标速度的驱动没有扰动抑制：在坡面上，速度跟随带符号行与重力冲量，而模型无法保持一个被指令的速度。这是有意的取舍。
+  \item 载荷模型没有力矩方程，也没有实现全局速度级互补求解。静摩擦锥与动摩擦锥的划分逐接触段运行并有单元测试。
+  \item 内核在声明的包络之内，信任宿主提供几何、表面速度与载荷证据；它校验包络并拒绝畸形证据，且不重建一个世界。
+  \item 定点确定性对内核对是逐位的；闭环按决定记录是回放确定的，而不是逐位的。
+  \item 六足结果通过同一套预算、支撑、求解与耦合路径验证了一个静态站姿。它不验证动态步态，也不验证被渲染的非人形角色。
+  \item 没有测量任何学习式运动基线，性能主张限于实测的内核成本。
+\end{enumerate}
+
+\section{结论}
+
+CBL 把水平位移变成移动设计师所创作接触冲量的物理结果，并让动画跟随由此得到的速度，而不是去操纵它。设计师按动画、按接触部位、按接触段，在一个已标定的单位里写下摩擦下限、onset、带符号接触冲量的正向瓣与排布它的形状（包括支撑行的反向瓣）；内核求解接触、载荷、摩擦、功率与碰撞，在输入丢失与状态变化时施加自己的一 $g$ 过渡制动，并报告每一个被裁剪的冲量。速度是带符号接触冲量的积分，相位是速度除以步幅。
+
+其后果是一个更小、更可测试的契约。没有需要调节的目标速度，没有需要稳定的伺服，也没有哪个片段的播放决定身体移动多快；动画 ID 选择接触行，PCMF 矩阵在过渡中混合这些行。模型被有意做窄：直立、仅偏航、准静态，高度、朝向与碰撞是记账的。在这一边界之内，记账闭合、证伪用例廉价，设计师可以在仿真之前算出感觉。在边界之外，本文说明它不主张什么。
+
+\clearpage
+\appendix
+
+\section{证伪用例}
+
+\begin{table}[H]
+\centering
+\caption{设计证伪用例。}
+\label{tab:falsification}
+\begin{tabular}{@{}L{0.42\linewidth}L{0.48\linewidth}@{}}
+\toprule
+用例 & 期望 \\
+\midrule
+在固定摩擦与功率下，把动画创作的脚速放大 2 倍 & 身体速度不变；只有锚点、滑移与相位改变 \\
+拆分或延长一个计划窗口 & 交付冲量在净冲量 $G(1)J$ 的一个量子之内 \\
+把站姿缩短到 onset 之下 & 无驱动交付；报告一次 onset 未命中；内核制动不变 \\
+降低摩擦系数 & 循环速度从不上升；在摩擦锥之内它不变 \\
+在高速下松开输入 & 过渡制动以一个 $g$ 让身体停下；功率预算不削弱它 \\
+循环中一个带深反向瓣的支撑形状 & 该行净冲量变小；身体保持其滑行速度，而该行仍承载力 \\
+把状态变化改为对角 & 只有被退掉的分量被制动；沿新方向的速度不受影响 \\
+注入一个宿主表面速度 & 无能量增益；耗散记账；不虚构支撑 \\
+强制的载荷问题不可行 & \texttt{EquilibriumInfeasible}；支撑保持；无推进；重规划 \\
+预算为零而债务非零 & 无隐藏功；债务被裁剪或携带并标记 \\
+改变模式 & 单一接触窗口生产者；不存在来自两个来源的双支撑 \\
+改变 LOD & 已应用计划与租约显式；不把过期的力当作当前力呈现 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+
+\section{默认参数}
+
+\begin{table}[htbp]
+\centering
+\caption{默认参数。项目调参的值位于设计师文件之外。}
+\label{tab:defaults}
+\begin{tabular}{@{}L{0.36\linewidth}L{0.54\linewidth}@{}}
+\toprule
+参数 & 默认值 \\
+\midrule
+物理频率 & $60\,\mathrm{Hz}$ \\
+提交率 & 每秒 60 tick；支持 20、60、64 与 128 \\
+最大台阶高度 & $0.22\,\mathrm{m}$ \\
+最大可行走坡度 & $\cos45^\circ$ \\
+接触间隙 & $6\,\mathrm{mm}$ \\
+包含间隙 & $6\,\mathrm{mm}$ \\
+重锁周期 & 60 tick \\
+接触迟滞 & 2 帧 \\
+脚滑区间 & $\pm5\%$ \\
+锚点滑移阈值 & $0.08\,\mathrm{m}$ \\
+停止速度 & $0.05\,\mathrm{m/s}$ \\
+摩擦下限 & 逐行 $\mu_{\mathrm{s,min}}$；平地、无介质、无功率削波；仅该行驱动包络 \\
+形状采样 & 1 到 16 个值，各在 $[-1,1]$；末点在 $(0,1]$ 且高于每个更早采样 \\
+形状归一化 & 正向增量之和为一；净冲量为最末采样乘以 $J$ \\
+过渡制动 & 介质的一个 $g$；默认 $9.81\,\mathrm{m/s^2}$ \\
+状态变化权重 & 默认一 \\
+回转半径平方 & $0.15\,\mathrm{m}^2$ \\
+功量子 & $1/1024\,\mathrm{J}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{thebibliography}{25}
+\raggedright
+
+\bibitem{anitescu1997}
+M.~Anitescu and F.~A. Potra.
+\newblock Formulating dynamic multi-rigid-body contact problems with friction as solvable linear complementarity problems.
+\newblock \emph{Nonlinear Dynamics}, 14(3):231--247, 1997.
+\newblock \href{https://doi.org/10.1023/A:1008292328909}{doi:10.1023/A:1008292328909}.
+
+\bibitem{baraff1994}
+D.~Baraff.
+\newblock Fast contact force computation for nonpenetrating rigid bodies.
+\newblock In \emph{Proceedings of SIGGRAPH}, pages 23--34, 1994.
+\newblock \href{https://doi.org/10.1145/192161.192168}{doi:10.1145/192161.192168}.
+
+\bibitem{bollo2018}
+D.~Bollo.
+\newblock Inertialization: high-performance animation transitions in Gears of War.
+\newblock In \emph{Proceedings of the Game Developers Conference (GDC)}, 2018.
+
+\bibitem{clavet2016}
+S.~Clavet.
+\newblock Motion Matching and the road to next-gen animation.
+\newblock In \emph{Proceedings of the Game Developers Conference (GDC)}, 2016.
+
+\bibitem{rapier}
+Dimforge.
+\newblock Rapier: 2D and 3D physics engines.
+\newblock \url{https://rapier.rs}, 2024. Accessed: November 2026.
+
+\bibitem{ueposesearch}
+Epic Games.
+\newblock Motion Matching in Unreal Engine.
+\newblock \url{https://dev.epicgames.com/documentation/en-us/unreal-engine/motion-matching-in-unreal-engine}, 2025. Accessed: November 2026.
+
+\bibitem{unreal}
+Epic Games.
+\newblock Unreal Engine: walkable slope and motion warping.
+\newblock \url{https://dev.epicgames.com/documentation}, 2024. Accessed: November 2026.
+
+\bibitem{ericsson2004}
+C.~Ericson.
+\newblock \emph{Real-Time Collision Detection}.
+\newblock Morgan Kaufmann, 2004.
+
+\bibitem{godot}
+Godot Engine contributors.
+\newblock AnimationTree and CharacterBody3D documentation.
+\newblock \url{https://docs.godotengine.org/en/stable/}, 2025. Accessed: November 2026.
+
+\bibitem{gtest}
+Google.
+\newblock GoogleTest.
+\newblock \url{https://github.com/google/googletest}, 2024. Accessed: November 2026.
+
+\bibitem{horizon}
+R.~Oud.
+\newblock Evolving the Horizon series: animating believable robots and characters.
+\newblock Game Developers Conference (GDC), 2022.
+\newblock \url{https://gdcvault.com/play/1027894/Evolving-the-Horizon-Series-Animating}. Accessed: November 2026.
+
+\bibitem{holdendisplacement}
+D.~Holden.
+\newblock Code vs data-driven displacement.
+\newblock \url{https://theorangeduck.com/page/code-vs-data-driven-displacement}, 2024. Accessed: November 2026.
+
+\bibitem{drecon}
+D.~Holden, T.~Komura, and J.~Saito.
+\newblock DReCon: data-driven responsive control of physics-based characters.
+\newblock \emph{ACM Transactions on Graphics}, 38(6), 2019.
+
+\bibitem{holden2020}
+D.~Holden, O.~Kanoun, M.~Perepichka, and T.~Popa.
+\newblock Learned Motion Matching.
+\newblock \emph{ACM Transactions on Graphics}, 39(4), 2020.
+\newblock \href{https://doi.org/10.1145/3386569.3392440}{doi:10.1145/3386569.3392440}.
+
+\bibitem{longhorizon}
+J.~Lee, T.~Kwon, and Y.~Lee.
+\newblock Interactive character path-following using long-horizon Motion Matching with revised future queries.
+\newblock \emph{IEEE Access}, 11:9942--9956, 2023.
+\newblock \href{https://doi.org/10.1109/ACCESS.2023.3240589}{doi:10.1109/ACCESS.2023.3240589}.
+
+\bibitem{cnl}
+J.~McFarlane.
+\newblock Compositional Numeric Library (CNL).
+\newblock \url{https://github.com/johnmcfarlane/cnl}, 2024. Accessed: November 2026.
+
+\bibitem{tlou2}
+Naughty Dog.
+\newblock Motion Matching in The Last of Us Part II.
+\newblock GDC 2021.
+\newblock \url{https://www.naughtydog.com/blog/naughty_dog_at_gdc_2021}. Accessed: November 2026.
+
+\bibitem{deepmimic}
+X.~B. Peng, P.~Abbeel, S.~Levine, and M.~van de Panne.
+\newblock DeepMimic: example-guided deep reinforcement learning of physics-based character skills.
+\newblock \emph{ACM Transactions on Graphics}, 37(4), 2018.
+
+\bibitem{ase}
+X.~B. Peng, Y.~Guo, L.~Halper, S.~Levine, and S.~Fidler.
+\newblock ASE: large-scale reusable adversarial skill embeddings for physically simulated characters.
+\newblock \emph{ACM Transactions on Graphics}, 41(4), 2022.
+
+\bibitem{envmm}
+J.~L. Ponton, S.~Andrews, C.~Andujar, and N.~Pelechano.
+\newblock Environment-aware Motion Matching.
+\newblock \emph{ACM Transactions on Graphics}, 44(6):1--18, 2025.
+\newblock \href{https://doi.org/10.1145/3763334}{doi:10.1145/3763334}.
+
+\bibitem{rdr2}
+T.~Kleanthous.
+\newblock Making the believable horses of Red Dead Redemption II.
+\newblock Game Developers Conference (GDC), 2020.
+\newblock \url{https://gdconf.com/article/hoof-it-to-gdc-and-see-how-red-dead-redemption-2-s-horses-were-brought-to-life/}. Accessed: November 2026.
+
+\bibitem{jolt}
+J.~Rundberg.
+\newblock Jolt Physics: character virtual.
+\newblock \url{https://github.com/jrouwe/JoltPhysics}, 2024. Accessed: November 2026.
+
+\bibitem{cblrepo}
+Saikel-Orado-Liu.
+\newblock Contact-Based Locomotion (CBL): reference implementation and design documents.
+\newblock \url{https://github.com/GameGeek-Saikel/contact-based-locomotion}, 2026. Accessed: November 2026.
+
+\bibitem{unity}
+Unity Technologies.
+\newblock Character Controller.
+\newblock \url{https://docs.unity3d.com}, 2024. Accessed: November 2026.
+
+\bibitem{source}
+Valve Corporation.
+\newblock Source surface properties.
+\newblock \url{https://developer.valvesoftware.com}, 2024. Accessed: November 2026.
+
+\end{thebibliography}
+
+\end{document}

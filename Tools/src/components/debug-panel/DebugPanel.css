@@ -1,0 +1,750 @@
+/* Left debug panel: the same flat inspector as the right parameter panel.
+   Tabs sit on the top edge, every section is a full-bleed band, every row is a
+   label and control pair, and hairlines are the only chrome. Explanations live in
+   hover tips so no section reads as prose. */
+
+.dbg {
+  /* One tab or band, and the caret gutter that aligns group and row text. */
+  --dbg-row-height: 32px;
+  --dbg-text-indent: 32px;
+  /* Empty trailing lane; it keeps the control edge on the same line as the parameter rows. */
+  --dbg-action-lane: 30px;
+  --dbg-hairline: 1px solid rgba(36, 48, 64, 0.45);
+
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--c-surface);
+}
+
+.dbg .ctl-tabs { height: var(--dbg-row-height); }
+
+.dbg-body { background: var(--c-bg); }
+
+/* Tabs with their own scroll region own the panel height; the body never scrolls. */
+.dbg-body--locked { overflow: hidden; }
+
+.dbg-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: 0;
+  background: var(--c-bg);
+}
+
+/* ---------------------------------------------------------------------------------------
+   Bands: sub-section labels, notes, progress, and action rows. Each spans the panel, so
+   the tab reads as one column of rows instead of a stack of cards.
+   --------------------------------------------------------------------------------------- */
+
+.dbg-band {
+  padding: 4px var(--sp-2);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.dbg-note {
+  margin: 0;
+  padding: 3px var(--sp-2);
+  color: var(--c-text-muted);
+  font-size: var(--fs-11);
+  line-height: 1.5;
+}
+
+.dbg-note--warn { color: var(--c-warn); }
+.dbg-note--error { color: var(--c-error); }
+.dbg-note.faint { color: var(--c-text-faint); }
+
+.dbg-alert {
+  margin: 0;
+  padding: 4px var(--sp-2);
+  border-bottom: 1px solid var(--c-line);
+  border-left: 2px solid var(--c-line-strong);
+  color: var(--c-text);
+  font-size: var(--fs-11);
+  line-height: 1.5;
+}
+
+.dbg-alert--error { border-left-color: var(--c-error); background: rgba(236, 106, 106, 0.08); }
+
+/* ---------------------------------------------------------------------------------------
+   Disclosure groups. The header fills the square text gutter at the panel edge, so group
+   titles and row labels share one left edge.
+   --------------------------------------------------------------------------------------- */
+
+.dbg .ctl-collapse {
+  border: 0;
+  background: transparent;
+}
+
+.dbg .ctl-collapse-head-row {
+  min-height: var(--dbg-row-height);
+  border-radius: var(--radius-2);
+  background: var(--c-surface-2);
+}
+
+.dbg .ctl-collapse-head-row:hover { background: var(--c-surface-3); }
+
+.dbg .ctl-collapse-head {
+  gap: 0;
+  min-height: var(--dbg-row-height);
+  padding: 0 var(--sp-4) 0 0;
+  font-size: var(--fs-14);
+  letter-spacing: 0.01em;
+}
+
+.dbg .ctl-collapse-caret {
+  flex: 0 0 var(--dbg-text-indent);
+  width: var(--dbg-text-indent);
+  height: var(--dbg-row-height);
+  border-radius: var(--radius-1);
+}
+
+.dbg .ctl-collapse-caret svg { width: 14px; height: 14px; }
+
+.dbg .ctl-collapse-head:hover .ctl-collapse-caret { color: var(--c-accent); }
+
+/* Section explanations are hover tips, never paragraphs. */
+.dbg .ctl-collapse-desc { display: none; }
+
+.dbg .ctl-collapse-body { padding: var(--sp-1) 0 var(--sp-2); }
+
+/* ---------------------------------------------------------------------------------------
+   Nested groups inside 接地校准 and 关键指标. They repeat the parameter panel's nesting: one
+   step of indent, a guide line at the layer edge, and a band that starts at the indent. Foot
+   groups add a data-color strip that ties them to their timeline lanes.
+   --------------------------------------------------------------------------------------- */
+
+.dbg .dbg-nested-group {
+  --dbg-nest-offset: 8px;
+
+  position: relative;
+  border-bottom: 1px solid var(--c-line);
+}
+
+.dbg .dbg-nested-group:first-of-type { border-top: 1px solid var(--c-line); }
+
+/* Guide line at the left edge of the nested layer. */
+.dbg .dbg-nested-group::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--dbg-nest-offset);
+  width: 1px;
+  background: var(--c-line-strong);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.dbg .dbg-nested-group > .ctl-collapse-heading > .ctl-collapse-head-row {
+  position: relative;
+  min-height: var(--dbg-row-height);
+  border-radius: 0;
+  /* The band starts at the indent, but its separator below spans the whole row. */
+  background: linear-gradient(
+    to right,
+    transparent var(--dbg-nest-offset),
+    var(--c-surface-2) var(--dbg-nest-offset)
+  );
+  box-shadow: inset 0 -1px 0 var(--c-line);
+}
+
+.dbg .dbg-nested-group > .ctl-collapse-heading > .ctl-collapse-head-row:hover {
+  background: linear-gradient(
+    to right,
+    transparent var(--dbg-nest-offset),
+    var(--c-surface-3) var(--dbg-nest-offset)
+  );
+}
+
+/* A narrow data-color strip ties each foot to its timeline lane; metric groups leave it empty. */
+.dbg .dbg-nested-group > .ctl-collapse-heading > .ctl-collapse-head-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--dbg-nest-offset) + 1px);
+  width: 2px;
+  z-index: 1;
+}
+
+.dbg .dbg-nested-group--left > .ctl-collapse-heading > .ctl-collapse-head-row::before {
+  background: var(--c-data-left);
+}
+
+.dbg .dbg-nested-group--right > .ctl-collapse-heading > .ctl-collapse-head-row::before {
+  background: var(--c-data-right);
+}
+
+.dbg .dbg-nested-group > .ctl-collapse-heading .ctl-collapse-head {
+  gap: 0;
+  min-height: var(--dbg-row-height);
+  padding: 0 var(--sp-2) 0 var(--dbg-nest-offset);
+  font-size: var(--fs-13);
+}
+
+.dbg .dbg-nested-group > .ctl-collapse-heading .ctl-collapse-caret {
+  flex: 0 0 var(--dbg-text-indent);
+  width: var(--dbg-text-indent);
+  height: var(--dbg-row-height);
+}
+
+.dbg .dbg-nested-group > .ctl-collapse-heading .ctl-collapse-caret svg {
+  width: 12px;
+  height: 12px;
+}
+
+.dbg .dbg-nested-group > .ctl-collapse-body { padding: 0; }
+
+/* The nested layer's own border closes the last row. */
+.dbg .dbg-nested-group > .ctl-collapse-body > .ctl-field:last-child { border-bottom: 0; }
+
+/* ---------------------------------------------------------------------------------------
+   Property rows. One label on the left and one control on the right, the same grid the
+   right panel uses, so both panels keep one rhythm.
+   --------------------------------------------------------------------------------------- */
+
+.dbg .ctl-field {
+  display: grid;
+  /* Label, control, and the trailing lane the parameter rows reserve for their reset. */
+  grid-template-columns: minmax(104px, 50%) minmax(0, 1fr) var(--dbg-action-lane);
+  align-items: center;
+  gap: var(--sp-2);
+  min-height: var(--dbg-row-height);
+  /* Rows start at the group title, plus one step per nested layer. */
+  padding: var(--sp-1) 0 var(--sp-1) calc(var(--dbg-text-indent) + var(--dbg-nest-offset, 0px));
+  border-bottom: var(--dbg-hairline);
+}
+
+/*
+ * Column rule for the reset lane, painted per row so group headers and notes stay unruled.
+ * It is the same rule the parameter rows carry.
+ */
+.dbg .ctl-field {
+  background-image: linear-gradient(
+    to right,
+    transparent calc(100% - 31px),
+    var(--c-line) calc(100% - 31px),
+    var(--c-line) calc(100% - 30px),
+    transparent calc(100% - 30px)
+  );
+}
+
+.dbg .ctl-field:hover { background-color: rgba(255, 255, 255, 0.018); }
+.dbg .ctl-field--compact { padding: var(--sp-1) 0 var(--sp-1) var(--dbg-text-indent); }
+
+.dbg .ctl-field-label-row {
+  min-height: 0;
+  gap: 4px;
+  overflow: hidden;
+}
+
+.dbg .ctl-field-label { font-size: var(--fs-12); color: var(--c-text-muted); }
+
+.dbg .ctl-field-input-row {
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+
+.dbg .ctl-field-input {
+  width: 100%;
+  max-width: 120px;
+  height: 22px;
+  font-size: var(--fs-11);
+  text-align: left;
+  /* Values scrub horizontally on drag, matching the parameter panel. */
+  cursor: ew-resize;
+}
+
+.dbg .ctl-field-input:focus {
+  cursor: text;
+}
+
+/* Read-only value in a property row, right-aligned like the text an input holds. */
+.dbg .dbg-value {
+  grid-column: 2;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+  color: var(--c-text);
+  font-size: var(--fs-11);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+
+/* Read-only rows carry values, not controls: no reset lane and no trailing rule. */
+.dbg .ctl-field.dbg-value-row {
+  grid-template-columns: minmax(104px, 50%) minmax(0, 1fr);
+  background-image: none;
+}
+
+.dbg .dbg-value-row .dbg-value { padding-right: var(--sp-2); }
+
+/* A status row tints the whole band and its text. */
+.dbg .dbg-value-row[data-tone="success"] {
+  background-color: rgba(104, 201, 139, 0.16);
+  color: #b7efc8;
+  box-shadow: inset 2px 0 0 currentColor;
+}
+
+.dbg .dbg-value-row[data-tone="warn"] {
+  background-color: rgba(232, 161, 60, 0.17);
+  color: #f6d09a;
+  box-shadow: inset 2px 0 0 currentColor;
+}
+
+.dbg .dbg-value-row[data-tone="error"] {
+  background-color: rgba(236, 106, 106, 0.18);
+  color: #f7b3b3;
+  box-shadow: inset 2px 0 0 currentColor;
+}
+
+.dbg .dbg-value-row[data-tone="success"]:hover { background-color: rgba(104, 201, 139, 0.22); }
+.dbg .dbg-value-row[data-tone="warn"]:hover { background-color: rgba(232, 161, 60, 0.24); }
+.dbg .dbg-value-row[data-tone="error"]:hover { background-color: rgba(236, 106, 106, 0.25); }
+
+.dbg .dbg-value-row[data-tone] .ctl-field-label,
+.dbg .dbg-value-row[data-tone] .dbg-value { color: inherit; }
+
+.dbg .dbg-value-row[data-tone] .dbg-value { font-weight: 600; }
+
+/* A whole row that seeks the timeline; it keeps the grid, hairline, and hover of a field. */
+.dbg .dbg-row-button {
+  width: 100%;
+  border: 0;
+  border-bottom: var(--dbg-hairline);
+  background-color: transparent;
+  color: var(--c-text);
+  font: inherit;
+  text-align: left;
+  appearance: none;
+  cursor: pointer;
+}
+
+.dbg .dbg-row-button:focus-visible {
+  outline: 2px solid var(--c-accent);
+  outline-offset: -2px;
+}
+
+
+/* Values ride inside one input box; the unit sits at its right edge, as on the right panel. */
+.dbg .ctl-field-input-box {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  max-width: 150px;
+  height: 22px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-1);
+  background: var(--c-bg);
+  overflow: hidden;
+}
+
+.dbg .ctl-field-input-box:focus-within { border-color: var(--c-accent); }
+
+.dbg .ctl-field-input-box:has(input[aria-invalid="true"]) { border-color: var(--c-error); }
+
+.dbg .ctl-field-input-box .ctl-field-input {
+  flex: 1 1 auto;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  height: 20px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.dbg .ctl-field-input-box .ctl-field-input:focus-visible { box-shadow: none; }
+
+.dbg .ctl-field-unit-inline {
+  flex: 0 0 auto;
+  padding: 0 6px 0 2px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-11);
+  color: var(--c-text-faint);
+  pointer-events: none;
+}
+
+/* A row is one line; sliders and range hints belong to the wider inspector only. */
+.dbg .ctl-field-slider,
+.dbg .ctl-field-range { display: none; }
+
+.dbg .ctl-field-select { width: 100%; height: 22px; }
+
+/* Trailing reset column: every row reserves it, so controls keep one right edge. */
+.dbg .ctl-field-action {
+  grid-column: 3;
+  grid-row: 1;
+  align-self: center;
+  justify-self: end;
+  display: inline-flex;
+  padding-right: var(--sp-1);
+  background-image: none;
+}
+
+.dbg .ctl-field-error,
+.dbg .ctl-field-na-box { grid-column: 2; margin: 0; }
+
+.dbg .ctl-field--na .ctl-field-na-box { justify-content: flex-end; }
+
+.dbg-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--c-info);
+  font-size: var(--fs-11);
+  font-family: var(--font-mono);
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+.dbg-link:hover { color: var(--c-accent); }
+
+/* Bone slots share the property row grid; a missing required slot marks its label. */
+.dbg-slot--missing .ctl-field-label { color: var(--c-error); }
+
+.dbg-slot--missing:hover { background: rgba(236, 106, 106, 0.06); }
+
+/* Analysis chart: one canvas fills the panel; the legend is drawn inside it. */
+
+.dbg-chart {
+  display: flex;
+  padding: 4px 6px 6px;
+}
+
+.dbg-chart-canvas {
+  display: block;
+  width: 100%;
+  height: clamp(220px, 36vh, 300px);
+  border-radius: var(--radius-1);
+}
+
+
+/* ---------------------------------------------------------------------------------------
+   Generation tab.
+   The scope is a table with one row per animation. It mirrors the export tab, but the meta
+   column shows the clip duration because an animation has no generated contact rows yet.
+   --------------------------------------------------------------------------------------- */
+
+.dbg-generate {
+  height: 100%;
+  min-height: 0;
+  gap: 0;
+  padding: 0;
+  background: var(--c-bg);
+}
+
+.dbg-generate .dbg-gen-scope {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.dbg-generate .dbg-gen-tools {
+  flex: 0 0 auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-bottom: 1px solid var(--c-line);
+}
+
+.dbg-generate .dbg-gen-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-3);
+  background: var(--c-surface-2);
+  color: var(--c-text-faint);
+  transition: border-color 100ms ease, background 100ms ease;
+}
+
+.dbg-generate .dbg-gen-search:focus-within {
+  border-color: var(--c-accent-line);
+  background: var(--c-surface-3);
+}
+
+.dbg-generate .dbg-gen-search-icon {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+.dbg-generate .dbg-gen-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 22px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--c-text);
+  font-size: var(--fs-12);
+}
+
+.dbg-generate .dbg-gen-search-input:focus,
+.dbg-generate .dbg-gen-search-input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.dbg-generate .dbg-gen-search-input::placeholder {
+  color: var(--c-text-faint);
+}
+
+.dbg-generate .dbg-gen-search-input::-webkit-search-cancel-button {
+  filter: invert(0.6);
+}
+
+.dbg-generate .dbg-gen-search-input:disabled {
+  cursor: not-allowed;
+}
+
+.dbg-generate .dbg-gen-filter-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--c-line);
+  border-radius: var(--radius-3);
+  background: var(--c-surface-2);
+  color: var(--c-text-muted);
+  transition: background 100ms ease, border-color 100ms ease, color 100ms ease;
+}
+
+.dbg-generate .dbg-gen-filter-btn:hover:not(:disabled) {
+  border-color: var(--c-line-strong);
+  background: var(--c-surface-3);
+  color: var(--c-text);
+}
+
+.dbg-generate .dbg-gen-filter-btn[aria-expanded="true"] {
+  border-color: var(--c-accent-line);
+  background: var(--c-accent-dim);
+  color: var(--c-accent-strong);
+}
+
+.dbg-generate .dbg-gen-filter-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dbg-generate .dbg-gen-filter {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: var(--sp-2);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 184px;
+  padding: 5px;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-3);
+  background: var(--c-surface-2);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55);
+}
+
+.dbg-generate .dbg-gen-filter-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: var(--radius-2);
+  color: var(--c-text-muted);
+  font-size: var(--fs-12);
+  cursor: pointer;
+  user-select: none;
+}
+
+.dbg-generate .dbg-gen-filter-option:hover {
+  background: var(--c-surface-3);
+  color: var(--c-text);
+}
+
+.dbg-generate .dbg-gen-filter-option input {
+  accent-color: var(--c-accent);
+}
+
+.dbg-generate .dbg-gen-filter-option input:disabled {
+  cursor: not-allowed;
+}
+
+
+.dbg-generate .dbg-gen-filter-summary {
+  margin: 0;
+  padding: 4px 6px 2px;
+  border-top: 1px solid var(--c-line);
+  color: var(--c-text-faint);
+  font-size: 10px;
+}
+
+.dbg-generate .dbg-gen-head,
+.dbg-generate .dbg-gen-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 64px;
+  gap: 0;
+  align-items: stretch;
+  min-height: var(--dbg-row-height);
+}
+
+.dbg-generate .dbg-gen-head {
+  flex: 0 0 auto;
+  /* Match the list scrollbar gutter so the header and rows keep one column grid. */
+  padding-right: 10px;
+  border-bottom: 1px solid var(--c-line);
+  background: var(--c-surface-2);
+}
+
+.dbg-generate .dbg-gen-head-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--dbg-row-height);
+  padding: 0 var(--sp-2);
+  border-right: 1px solid var(--c-line);
+  color: var(--c-text-muted);
+  font-size: var(--fs-11);
+}
+
+.dbg-generate .dbg-gen-head-cell:last-child { border-right: 0; }
+
+.dbg-generate .dbg-gen-head-cell--check {
+  justify-content: center;
+  padding: 0;
+}
+
+.dbg-generate .dbg-gen-head-cell--time {
+  justify-content: center;
+  padding: 0 6px;
+  border-right: 0;
+}
+
+.dbg-generate .dbg-gen-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  list-style: none;
+}
+
+.dbg-generate .dbg-gen-row {
+  padding: 0;
+  border-bottom: 1px solid var(--c-line);
+  cursor: pointer;
+}
+
+.dbg-generate .dbg-gen-row:hover {
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.dbg-generate .dbg-gen-row:has(.dbg-gen-check:disabled) {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.dbg-generate .dbg-gen-cell {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--dbg-row-height);
+  padding: 0 var(--sp-2);
+  border-right: 1px solid var(--c-line);
+}
+
+.dbg-generate .dbg-gen-cell:last-child { border-right: 0; }
+
+.dbg-generate .dbg-gen-cell--check {
+  justify-content: center;
+  padding: 0;
+}
+
+.dbg-generate .dbg-gen-name {
+  overflow: hidden;
+  color: var(--c-text);
+  font-size: var(--fs-12);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dbg-generate .dbg-gen-cell--time {
+  justify-content: center;
+  padding: 0 4px;
+  border-right: 0;
+  color: var(--c-text-muted);
+  font-size: var(--fs-11);
+  white-space: nowrap;
+}
+
+.dbg-generate .dbg-gen-check {
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-1);
+  background: var(--c-bg);
+  cursor: pointer;
+}
+
+.dbg-generate .dbg-gen-check:checked {
+  border-color: var(--c-accent-line);
+  background-color: var(--c-accent-dim);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 8.5l3 3 6-7' fill='none' stroke='%23ffc85c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-size: 12px 12px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+
+.dbg-generate .dbg-gen-check:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.dbg-generate .dbg-gen-check:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.dbg-generate .dbg-note {
+  flex: 0 0 auto;
+  padding: 4px var(--sp-2);
+}
+
+.dbg-generate .dbg-gen-footer {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-top: 1px solid var(--c-line);
+  background: var(--c-surface);
+}
+
+.dbg-generate .dbg-gen-action {
+  width: 100%;
+  height: 32px;
+  border-radius: var(--radius-1);
+}
+
+/* Empty, loading, and failure placeholders keep their own component styling. */

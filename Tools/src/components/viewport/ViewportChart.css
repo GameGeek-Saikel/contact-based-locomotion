@@ -1,0 +1,166 @@
+/* Floating analysis chart below the preview toolbar. Collapsed, it is one icon button. */
+
+.viewport-chart {
+  position: absolute;
+  top: calc(var(--sp-3) + 34px);
+  right: var(--sp-3);
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  width: 28px;
+  max-height: calc(100% - 58px);
+  pointer-events: none;
+  transition: width 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.viewport-chart[data-expanded="true"] {
+  width: min(320px, calc(100% - 24px));
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-2);
+  background: rgba(13, 18, 25, 0.95);
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.viewport-chart__toggle {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--c-line-strong);
+  border-radius: var(--radius-2);
+  background: rgba(13, 18, 25, 0.82);
+  color: var(--c-text-muted);
+  cursor: pointer;
+  pointer-events: auto;
+  user-select: none;
+}
+
+.viewport-chart__toggle:hover:not(:disabled) {
+  background: rgba(22, 30, 41, 0.94);
+  color: var(--c-text);
+}
+
+.viewport-chart__toggle:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.viewport-chart__toggle:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.viewport-chart__head {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 4px 0 9px;
+  border-bottom: 1px solid var(--c-line);
+  background: rgba(16, 22, 30, 0.96);
+  pointer-events: auto;
+}
+
+.viewport-chart__icon {
+  display: grid;
+  flex: 0 0 18px;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+}
+
+.viewport-chart__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--c-text);
+  font-size: var(--fs-12);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The collapse control stays at the far right of the header. */
+.viewport-chart__return {
+  display: grid;
+  flex: 0 0 20px;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-left: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--c-text-muted);
+  cursor: pointer;
+}
+
+.viewport-chart__return:hover {
+  background: var(--c-surface-3);
+  color: var(--c-text);
+}
+
+.viewport-chart__return:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.viewport-chart__body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  background: rgba(13, 18, 25, 0.95);
+  pointer-events: auto;
+}
+
+/* View switching occupies its own row at the bottom of the panel. */
+.viewport-chart__footer {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  height: 28px;
+  padding: 0 6px;
+  border-top: 1px solid var(--c-line);
+  background: rgba(16, 22, 30, 0.96);
+  pointer-events: auto;
+}
+
+.viewport-chart__step {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: transparent;
+  color: var(--c-text-muted);
+  cursor: pointer;
+}
+
+.viewport-chart__step:hover {
+  background: var(--c-surface-3);
+  color: var(--c-text);
+}
+
+.viewport-chart__step:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.viewport-chart__view-label {
+  flex: 1 1 auto;
+  color: var(--c-text);
+  font-size: var(--fs-11);
+  text-align: center;
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .viewport-chart { transition: none; }
+}
