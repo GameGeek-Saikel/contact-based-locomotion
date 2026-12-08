@@ -1,11 +1,11 @@
 # Data formats
 
-CBL has one authoring pair and one runtime bank. The pair is human-readable TOML; the bank is
-a POD block baked from the pair. Units are SI: meters, seconds, kilograms, newtons, and N s.
+CBL has one authoring pair and one runtime bank. The pair is human-readable TOML; the bank is a
+POD block baked from the pair. Units are SI: meters, seconds, kilograms, newtons, and N s.
 
 ## `LocomotionProfile.toml`
 
-Format tag: `cbl.profile`. The profile owns the rows.
+Format tag: `cbl.profile`. The profile owns the contact rows.
 
 ```toml
 format = "cbl.profile"
@@ -32,14 +32,18 @@ shape    = [0.0081, -0.4516, -0.3027, 0.1261]
 | `friction` | coefficient | Positive; a design demand, not the runtime cone |
 | `onset` | s | `0 <= onset < stance` |
 | `impulse` | N s | Character frame: forward, right, up; up is zero for a contact row |
-| `shape` | cumulative | Signed samples; first sample is 0; last sample is the net share |
+| `shape` | relative cumulative | Signed samples; the bake scales positive increments to one |
+
+The bake samples the authored shape over 16 intervals and stores 17 Q16 values. It sets runtime
+sample 0 to zero, so the kernel curve always integrates the full net share. The row net is the
+last runtime sample times `impulse`.
 
 `max_force` is a body-weight multiple, `force_rise` is seconds, and `peak_power` is W per kg.
-`shape` is authored at 16 intervals in the Studio; the bake resamples it to 17 samples.
 
 ## `ProjectConfig.toml`
 
-Format tag: `cbl.project`. It owns character, world, tuning, medium, analysis, and binding.
+Format tag: `cbl.project`. It owns character, tuning, media, analysis, and the animation-to-limb
+binding.
 
 ```toml
 format = "cbl.project"
@@ -78,8 +82,8 @@ contact_indices = [0]
 | `[character]`, `[character.<limb>]` | Mass, turn limits, per-limb strength |
 | `[tuning]` | Tick rate, stop speed, slip limit, step height, slope cosine |
 | `[medium.<name>]` | Gravity, drag, buoyancy, static and kinetic friction |
-| `[analysis]` | Contact detection settings copied into the host and the Studio |
-| `[anim."<id>".part.<part>]` | Bone, limb channel, contact indices |
+| `[analysis]` | Contact detection settings shared with the Studio |
+| `[anim."<id>".part.<part>]` | Bone, limb channel, and contact indices |
 
 ## Drive bank
 
@@ -103,6 +107,7 @@ The host and the Studio can write the detected clips for a per-clip diff:
 
 ```toml
 format = "cbl.contact-analysis"
+
 [meta]
 version = 1
 source = "UAL1+UAL2+UAL_Expanded"

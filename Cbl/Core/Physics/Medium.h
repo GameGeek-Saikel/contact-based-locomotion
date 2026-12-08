@@ -61,7 +61,7 @@ namespace Cbl::Kernel::Physics
          * 介质切换宽限窗口，单位 s（规范 §6.1 的 \c transition）。
          *
          * **当前只作为数据**：切换去抖需要宿主持有"上一介质"的窗口状态，内核不引入持久状态
-         * （ImplementationNotes §9）；窗口逻辑落在宿主介质栈上。
+         * （Kernel.md）；窗口逻辑落在宿主介质栈上。
          */
         double TransitionSeconds{0.0};
     };

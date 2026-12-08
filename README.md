@@ -108,20 +108,19 @@ CBL replay against a measured ghost. See [Studio](Tools/README.md).
 | Workload | Result | Share of 16.7 ms frame |
 |---|---|---|
 | Frame budget, 60 Hz | 16.7 ms | 100% |
-| Drive step, prevalidated bank | 2.014 µs | 0.012% |
-| Contact load, per actor | 9.456 µs per actor tick | 0.057% |
-| Contact load, 64 actors combined | 0.605 ms per tick | 3.6% |
-| Host move | 6 µs, 0 B allocated | 0.036% |
+| Drive step, prevalidated bank | 1.55 µs | 0.009% |
+| Contact load, per actor | 7.72 µs per actor tick | 0.046% |
+| Contact load, 64 actors combined | 0.494 ms per tick | 3.0% |
+| Host move | 5.9 µs, 0 B allocated | 0.035% |
 | Contact budget | 0.150 ms per actor tick | 0.90% |
-| Physics startup, one clip | 384 ms | one-time |
 | CTest | 38 passed | — |
 | Studio unit tests | 419 passed, 1 skipped | — |
 
 Measured on the development host (Windows, MSVC 19.51, RelWithDebInfo). Re-measure on the
 target CPU. These figures cover kernel and host compute; rendering and skinning are outside
-this budget. The contact budget is 0.150 ms per actor tick; the measured load is 6.3% of it.
-Per-actor steady-state work is about 0.1% of a 60 Hz frame. The combined 64-actor contact
-load is 0.605 ms per tick, 3.6% of the frame.
+this budget. The contact budget is 0.150 ms per actor tick; the measured load is 5.1% of it.
+Per-actor steady-state work is under 0.1% of a 60 Hz frame. The combined 64-actor contact
+load is 0.494 ms per tick, 3.0% of the frame.
 
 ## Verification
 

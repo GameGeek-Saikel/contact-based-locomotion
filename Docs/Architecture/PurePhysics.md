@@ -1,8 +1,8 @@
 # Pure physics
 
 `CBLDemo --mode physics` is the supported product. It plays one UAL clip at a time, hands the
-clip pose to the host, and lets the kernel own horizontal displacement. There is no target
-speed and no animation-driven root motion in the body channel.
+clip pose to the host, and lets the kernel own horizontal displacement. There is no target speed
+and no animation-driven root motion in the body channel.
 
 ## Composition
 
@@ -21,12 +21,12 @@ speed and no animation-driven root motion in the body channel.
 
 ## Startup
 
-1. Load `UAL1.glb`, merge UAL2 and UAL_Expanded by node name.
+1. Load `UAL1.glb`, merge `UAL2` and `UAL_Expanded` by node name.
 2. Build the retargeted kernel skeleton and the clip/primitive table.
 3. Load `LocomotionProfile.toml` and `ProjectConfig.toml` through `DriveBankLoader`.
 4. Validate the bank once and cache `BankPrevalidated`.
-5. Read the analysis settings from `ProjectTuning.toml`.
-6. Create the kernel-only loop. No PCMF field, backend, or scheduler is initialized.
+5. Read the analysis settings from `ProjectConfig.toml`.
+6. Create the kernel-only loop. No PCMF field, backend, or coupling scheduler is initialized.
 
 Clip analysis is lazy. The first selected clip is analyzed before its first tick; later
 selections reuse the cached result. The physics loop does not analyze all 26 clips at startup.
@@ -43,9 +43,20 @@ selections reuse the cached result. The physics loop does not analyze all 26 cli
 6  at display rate, blend the previous and current target and re-solve both legs
 ```
 
-The body position is the kernel's. The visible pelvis root follows the kernel position plus
-the accounted height and the pose correction. The clip's authored pelvis translation stays on
-the skin; it does not move the body.
+The body position is the kernel's. The visible pelvis root follows the kernel position plus the
+accounted height and the pose correction. The clip's authored pelvis translation stays on the
+skin; it does not move the body.
+
+## Clip analysis
+
+The analyzer samples the retargeted skeleton and measures:
+
+- contact windows and a continuous plantedness curve per foot;
+- foot lift and stance reach, used for the landing approach and the body height;
+- loop entry speed and velocity from the closed orbit.
+
+The host and the Studio share the analysis rules, so a per-clip diff is possible. The analysis
+is data: the grounding stage consumes its schedule and measurements, not a clip-name branch.
 
 ## Contact grounding
 
@@ -53,22 +64,47 @@ The grounding stage owns the vertical channel of the visible character:
 
 - It calibrates heel, toe, and toe-tip probes from the skinned sole at the A/T pose.
 - It groups contacts into support planes and picks the plane nearest the sole.
-- A stance boot is locked to its world anchor; the leg solve aims the ankle at the target
-  and keeps the knee on the authored side.
-- A stair stance uses the tread normal and the tread corridor. A fast gait uses the macro
-  nosing plane so the pelvis does not sink a flight into the steps.
-- Only travel aligned with the stair axis uses discrete one-tread-per-step planning. The
-  classifier is `|vx| > 0.05` and `|vx| > 1.25 |vy|`; the travel fallback uses the same ratio.
-  A diagonal gait keeps the authored feet and uses the fixed nosing plane as its support; a
-  pure lateral gait keeps the tread plan without forcing a step. This prevents a diagonal
-  step from putting the two boots on incompatible treads and crouching the body.
-- A free swing target is capped at the clip's own measured foot lift. If a below-hip target
-  would still put the knee above the hip, the leg solve drops the upward pole component.
-  The audit reports this as `kneeabove`.
-- A ballistic flight integrates the host's vertical arc toward the next landing height; the
+- A stance boot is locked to a world anchor. The leg solve aims the ankle at the target and
+  keeps the knee plane continuous.
+- A free foot approaches its predicted landing. The clip schedule supplies the time, the authored
+  sole supplies the world velocity, and the probe plane supplies the landing height.
+- A stair stance uses the tread normal and the tread corridor. A fast gait uses the macro nosing
+  plane so the pelvis does not sink a flight into the steps.
+- Every clip uses the same foothold and contact-arbiter path on stairs. There is no clip-name or
+  direction branch: diagonal and lateral travel still produce a real per-foot contact plan.
+- A below-hip target projects an upward pole onto the horizontal plane before the solve. The
+  audit reports the resulting fact as `kneeabove`.
+- A ballistic flight integrates the host's vertical arc toward the next landing height. The
   kernel keeps the horizontal momentum.
-- The last-resort pass re-queries the skinned foot box and lifts any boot that still ends a
-  tick inside a surface.
+- The last-resort pass re-queries the skinned foot box and lifts any boot that still ends a tick
+  inside a surface.
+
+### Knee plane
+
+The two-bone solve leaves one degree of freedom: the rotation of the knee plane, or swivel
+angle, about the hip--ankle axis. For hip `H`, ankle target `T`, thigh `a`, and shin `b`:
+
+```text
+u = normalize(T - H)
+d = |T - H|
+x = (a^2 - b^2 + d^2) / (2d)
+r = sqrt(a^2 - x^2)
+K = H + x u + r v
+```
+
+`v` is the unit bend direction on the circle around `u`. The solve reads `v` from three data
+facts:
+
+1. The authored knee hinge is the joint axis. It stays defined at full extension, where the knee
+   offset `K - H` vanishes.
+2. The authored knee offset corrects the hinge. Its weight ramps with the measured offset length
+   instead of switching at a threshold.
+3. The previous drawn side is the continuity fact. A hint on the far side of the leg is ignored,
+   and the plane turns toward the remaining data at `MaxKneePlaneRateRadPerSec`.
+
+The stair path samples the drawn side after the solve, not the authored pose, so the next tick
+inherits the pose the player saw. This is the swivel-angle parameterization described by Tolani
+et al. (2000), "Real-time inverse kinematics techniques for anthropomorphic limbs".
 
 ## Terrain
 
@@ -79,9 +115,9 @@ The grounding stage owns the vertical channel of the visible character:
 | `stairs` | Endless 0.18 m treads | Stair grounding, macro plane, tread corridor |
 | `course` | Finite mixed course | Edge fall and terrain transitions |
 
-The infinite slope and stairs stream around the body. Their height depends only on the
-forward coordinate, so lateral movement stays on the same profile. The render window is wider
-than the kernel window and rebuilds after the body moves 16 m forward or 8 m backward.
+The infinite slope and stairs stream around the body. Their height depends only on the forward
+coordinate, so lateral movement stays on the same profile. The render window is wider than the
+kernel window and rebuilds after the body moves 16 m forward or 8 m backward.
 
 ## Flags
 
@@ -125,10 +161,16 @@ The contact audit line adds the acceptance metrics (`clearance`, `hover`, `stuck
 `targetgap`, `bodystep`, `bodystall`, `stride`, `travel`, and `verdict`). A probe passes only
 when its `verdict` is `pass`.
 
+The knee-plane regression probe is `CBLDemoKneeContinuityStairsBackLeft`. It runs
+`--terrain stairs --primitive 7 --frames 600` and gates `kneestep` and `kneeswaps` without
+claiming the whole contact verdict for that clip.
+
 ## Limits
 
-- The body is upright and yaw-only. The pure-physics layer does not claim general ragdoll
-  physics.
+- The body is upright and yaw-only. The pure-physics layer does not claim general ragdoll physics.
 - The clip pose is presentation. The kernel owns horizontal displacement; the host owns the
   vertical arc and the foot anchors.
+- The knee-plane filter bounds how fast the plane turns. It does not change the foothold. A
+  trailing boot held on an upper tread can still produce a deep high-knee pose; the audit reports
+  it as `kneeabove`.
 - The fused and animation layers share the binary but are not acceptance-tested.

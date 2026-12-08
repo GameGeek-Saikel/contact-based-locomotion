@@ -58,6 +58,7 @@ namespace
         input.Hip = InHip;
         input.AnkleTarget = InAnkleTarget;
         input.HingeAxis = Pcmf::Rotate(InThigh, Pcmf::Vector3{0.0F, 1.0F, 0.0F});
+        input.KneeHinge = input.HingeAxis;
         input.AuthoredKnee = Pcmf::Subtract(AuthoredKnee(InHip, InThigh), InHip);
         input.ThighLength = ThighLength;
         input.ShinLength = ShinLength;
@@ -279,6 +280,88 @@ TEST(LegIk, SmallPoleOffsetsAreNoise)
     Pcmf::LegIkResult result{};
     ASSERT_TRUE(Pcmf::SolveLegIk(input, result));
     EXPECT_GT(result.Knee.X, 0.10F) << "a two millimetre pole offset chose the knee side";
+}
+
+TEST(LegIk, PlaneStepLimitKeepsTheKneeContinuous)
+{
+    // A weak authored pole near full extension points sixty degrees away from the previous
+    // drawn side. Without a budget that is a 0.2 m knee step in one frame; with one, the knee
+    // turns toward the data at the caller's angular rate instead of snapping across the leg.
+    Pcmf::LegIkInput input{};
+    input.Hip = Pcmf::Vector3{0.0F, 0.0F, 0.9F};
+    input.AnkleTarget = Pcmf::Vector3{0.0F, 0.0F, 0.1F};
+    input.HingeAxis = Pcmf::Vector3{0.0F, 1.0F, 0.0F};
+    input.ThighLength = ThighLength;
+    input.ShinLength = ShinLength;
+    input.ReachScale = 0.985F;
+    input.Pole = Pcmf::Vector3{0.20F, 0.0F, 0.0F};
+
+    Pcmf::LegIkResult previous{};
+    ASSERT_TRUE(Pcmf::SolveLegIk(input, previous));
+    const Pcmf::Vector3 axis{Pcmf::Normalize(Pcmf::Subtract(input.AnkleTarget, input.Hip))};
+    Pcmf::Vector3 previousSide{Pcmf::Subtract(previous.Knee, input.Hip)};
+    previousSide = Pcmf::Subtract(previousSide, Pcmf::Scale(axis, Pcmf::Dot(previousSide, axis)));
+    previousSide = Pcmf::Normalize(previousSide);
+
+    constexpr float WeakAngle{1.04719755F};
+    input.Pole = Pcmf::Vector3{0.025F * std::cos(WeakAngle), 0.025F * std::sin(WeakAngle), 0.0F};
+    input.SideLock = previousSide;
+    input.MaxPlaneStepRadians = 0.167F;
+    Pcmf::LegIkResult limited{};
+    ASSERT_TRUE(Pcmf::SolveLegIk(input, limited));
+    Pcmf::Vector3 limitedSide{Pcmf::Subtract(limited.Knee, input.Hip)};
+    limitedSide = Pcmf::Subtract(limitedSide, Pcmf::Scale(axis, Pcmf::Dot(limitedSide, axis)));
+    limitedSide = Pcmf::Normalize(limitedSide);
+    EXPECT_GT(Pcmf::Dot(limitedSide, previousSide), std::cos(0.20F));
+    EXPECT_LT(Pcmf::Length(Pcmf::Subtract(limited.Knee, previous.Knee)), 0.05F);
+
+    // The budget is a rate, not a lock: feeding the drawn side back converges to the data.
+    for (std::uint32_t step{0U}; step < 40U; ++step)
+    {
+        input.SideLock = limitedSide;
+        ASSERT_TRUE(Pcmf::SolveLegIk(input, limited));
+        limitedSide = Pcmf::Subtract(limited.Knee, input.Hip);
+        limitedSide = Pcmf::Subtract(limitedSide, Pcmf::Scale(axis, Pcmf::Dot(limitedSide, axis)));
+        limitedSide = Pcmf::Normalize(limitedSide);
+    }
+    const Pcmf::Vector3 poleDir{Pcmf::Normalize(input.Pole)};
+    EXPECT_GT(Pcmf::Dot(limitedSide, poleDir), 0.99F);
+}
+
+TEST(LegIk, PlaneStepLimitNeverCrossesTheLeg)
+{
+    Pcmf::LegIkInput input{};
+    input.Hip = Pcmf::Vector3{0.0F, 0.0F, 0.9F};
+    input.AnkleTarget = Pcmf::Vector3{0.0F, 0.0F, 0.1F};
+    input.HingeAxis = Pcmf::Vector3{0.0F, 1.0F, 0.0F};
+    input.ThighLength = ThighLength;
+    input.ShinLength = ShinLength;
+    input.ReachScale = 0.985F;
+    input.Pole = Pcmf::Vector3{-1.0F, 0.0F, 0.0F};
+    input.SideLock = Pcmf::Vector3{1.0F, 0.0F, 0.0F};
+    input.MaxPlaneStepRadians = 0.500F;
+
+    Pcmf::LegIkResult result{};
+    ASSERT_TRUE(Pcmf::SolveLegIk(input, result));
+    EXPECT_GT(result.Knee.X, 0.10F) << "a crossed pole flipped the knee through the leg";
+}
+
+TEST(LegIk, KneeHingeCarriesThePlaneWhenThePoleIsDegenerate)
+{
+    // The pole has no length and the hip's lateral axis points the wrong way. The knee joint's
+    // own hinge is the pose fact that still defines the plane, so the knee must stay forward.
+    Pcmf::LegIkInput input{};
+    input.Hip = Pcmf::Vector3{0.0F, 0.0F, 0.9F};
+    input.AnkleTarget = Pcmf::Vector3{0.0F, 0.0F, 0.1F};
+    input.HingeAxis = Pcmf::Vector3{0.0F, -1.0F, 0.0F};
+    input.KneeHinge = Pcmf::Vector3{0.0F, 1.0F, 0.0F};
+    input.ThighLength = ThighLength;
+    input.ShinLength = ShinLength;
+    input.ReachScale = 0.985F;
+
+    Pcmf::LegIkResult result{};
+    ASSERT_TRUE(Pcmf::SolveLegIk(input, result));
+    EXPECT_GT(result.Knee.X, 0.10F) << "the knee hinge lost the authored bend plane";
 }
 
 TEST(LegIk, SideLockIsAnOffsetNotThePreviousKneePosition)

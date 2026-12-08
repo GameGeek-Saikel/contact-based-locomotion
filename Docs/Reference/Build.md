@@ -75,8 +75,8 @@ If GitHub is reachable only through a mirror, pass it once to the entry point:
 Build\cbl.bat -Task all -Mirror https://ghproxy.net/https://github.com
 ```
 
-The same value can be set for the session as `CBL_GIT_MIRROR`; `run-demo.bat` and
-`cbl.bat` read it. A build with no configured preset now configures first, then builds.
+The same value can be set for the session as `CBL_GIT_MIRROR`; `run-demo.bat` and `cbl.bat`
+read it. A build with no configured preset configures first, then builds.
 
 ## Tests
 
@@ -85,10 +85,14 @@ ctest --test-dir Build/out/dev --output-on-failure
 ```
 
 The current suite registers 38 entries. It covers the kernel, drive, contact, host adapter,
-PCMF, coupling, the pure-physics probes, the runtime self-check, and the benchmarks. The
-demo probes are grouped by behaviour; the contact audit has six focused entries instead of
-one per clip: flat walk, slope walk, stairs walk, stairs jog, backward-left diagonal, and lateral
-stairs. The two stair entries also gate `kneeabove=0`. Benchmarks are included in the dev preset.
+PCMF, coupling, the pure-physics probes, the runtime self-check, and the benchmarks. The demo
+probes are grouped by behaviour. The contact audit has focused entries for flat walk, slope
+walk, stairs walk, stairs jog, and lateral stairs; those entries gate `verdict=pass`, and the
+lateral stairs entry also gates `kneeabove=0`.
+
+`CBLDemoKneeContinuityStairsBackLeft` runs the backward-left walk on stairs and gates the
+knee-plane continuity metrics (`kneestep`, `kneeswaps`) without claiming the whole contact
+verdict for that clip.
 
 Run one entry:
 
@@ -110,8 +114,8 @@ Benchmarks print `BENCH key=value` lines. They disable hard gates by default; pa
 
 ## Dependencies without network
 
-The first configure clones the pinned dependencies. If GitHub is unreachable, point CMake at
-a local checkout:
+The first configure clones the pinned dependencies. If GitHub is unreachable, point CMake at a
+local checkout:
 
 ```bash
 cmake --preset dev \
@@ -137,6 +141,6 @@ cmake --preset dev \
 
 ## Output
 
-All generated files live under `Build/out/<preset>`. The directory is ignored by Git. The
-demo writes session logs under `Build/out/logs/<timestamp>-<mode>`: `demo.log`, `input.log`,
-and `ticks.csv`.
+All generated files live under `Build/out/<preset>`. The directory is ignored by Git. The demo
+writes session logs under `Build/out/logs/<timestamp>-<mode>`: `demo.log`, `input.log`, and
+`ticks.csv`.

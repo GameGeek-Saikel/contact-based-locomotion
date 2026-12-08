@@ -258,7 +258,7 @@ namespace Cbl::Demo::PcmfLab
      */
     struct PcmlInput
     {
-        /** Forward/right wish in [-1, 1]; forward is the body-frame +Y. */
+        /** Forward/right wish in [-1, 1]; forward is the body-frame +X at yaw zero. */
         float MoveForward{0.0F};
 
         float MoveRight{0.0F};
@@ -367,7 +367,7 @@ namespace Cbl::Demo::PcmfLab
         /** @return The horizontal body velocity in the kernel frame, m/s. */
         [[nodiscard]] Pcmf::Vector3 GetBodyVelocity() const noexcept;
 
-        /** @return The body yaw in radians; +Y is zero and positive turns left. */
+        /** @return The body yaw in radians; +X is zero and positive turns left. */
         [[nodiscard]] float GetBodyYaw() const noexcept;
 
         /** @return The body height above the z = 0 support plane, metres. */

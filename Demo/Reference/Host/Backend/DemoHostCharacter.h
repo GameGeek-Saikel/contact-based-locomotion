@@ -470,7 +470,7 @@ namespace Cbl::Host::Backend
     /**
      * @brief 逐子体支撑去抖所需的**连续命中帧数**（规范 §9.7:676 的 @c debounce(nFrames = 2)）。
      *
-     * 与内核的 @c HysteresisSteps（接触预算参与集的两帧确认，ImplementationNotes §9）不是同一件事：
+     * 与内核的 @c HysteresisSteps（接触预算参与集的两帧确认，Kernel.md）不是同一件事：
      * 这里判的是**每个子体脚下的支撑面**，因此状态只能落在宿主——内核不引入持久状态。
      */
     inline constexpr std::uint32_t SupportDebounceFrames{2U};
@@ -605,7 +605,7 @@ namespace Cbl::Host::Backend
         /**
          * §9.7 的 @c slopeOK：支撑法线是否满足 @c normal·up ≥ @c MaxSlopeCosRaw（cos45° = 23170）。
          *
-         * @c up 取内核 +Z（与 @c SupportContext::Up 全零的回退一致，ImplementationNotes §5）；命中法线
+         * @c up 取内核 +Z（与 @c SupportContext::Up 全零的回退一致，Kernel.md）；命中法线
          * 来自**宿主向下查询**（§9.7:673 的权威来源）。无支撑面时为 0。
          */
         std::uint8_t SlopeOK{0U};
@@ -782,7 +782,7 @@ namespace Cbl::Host::Backend
          * 逐子体支撑表（规范 §9.7 的逐脚地面判定）：@ref StepDemoHostCharacter 每一步重建一次。
          *
          * 表同时**承载去抖状态**（@c HitStreak / @c Confirmed）：内核不引入持久状态
-         * （ImplementationNotes §9），逐子体支撑的帧确认只能由宿主跨帧保存。
+         * （Kernel.md），逐子体支撑的帧确认只能由宿主跨帧保存。
          */
         DemoSubBodySupportTable SubBodySupport{};
 
@@ -790,7 +790,7 @@ namespace Cbl::Host::Backend
          * @brief 地面跟随状态（跨步保持）：上一步是否站在地上与上一次的支撑面读数。
          *
          * @c Grounded 是**下一步**决定"水平扫掠是否放过可站立面"的依据，因此必须跨步保持；
-         * 内核不引入持久状态（ImplementationNotes §9），与 @c SubBodySupport 的去抖状态同理。
+         * 内核不引入持久状态（Kernel.md），与 @c SubBodySupport 的去抖状态同理。
          */
         DemoGroundState Ground{};
     };

@@ -1288,11 +1288,6 @@ namespace Cbl::Demo::PcmfLab
         return reach;
     }
 
-    std::int32_t UalPreview::GetPrimitiveClip(std::uint32_t InPrimitiveIndex) const noexcept
-    {
-        return (InPrimitiveIndex < PrimitiveClips.size()) ? PrimitiveClips[InPrimitiveIndex] : -1;
-    }
-
     std::uint32_t UalPreview::GetPrimitiveCount() const noexcept
     {
         return static_cast<std::uint32_t>(PrimitiveInfos.size());
@@ -1302,11 +1297,6 @@ namespace Cbl::Demo::PcmfLab
     {
         static const Pcmf::FieldPrimitiveInfo empty{};
         return (InPrimitiveIndex < PrimitiveInfos.size()) ? PrimitiveInfos[InPrimitiveIndex] : empty;
-    }
-
-    const std::vector<Pcmf::FieldPrimitiveInfo>& UalPreview::GetPrimitiveInfos() const noexcept
-    {
-        return PrimitiveInfos;
     }
 
     std::int32_t UalPreview::GetShowcaseClip(std::uint32_t InShowcaseIndex) const noexcept
@@ -1574,11 +1564,6 @@ namespace Cbl::Demo::PcmfLab
     bool UalPreview::IsInitialized() const noexcept
     {
         return Initialized;
-    }
-
-    bool UalPreview::IsFieldReady() const noexcept
-    {
-        return Initialized && FieldData.IsInitialized();
     }
 
     const Pcmf::Skeleton& UalPreview::GetSkeleton() const noexcept

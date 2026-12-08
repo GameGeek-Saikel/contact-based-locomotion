@@ -249,7 +249,7 @@ namespace Cbl::Demo::PcmfLab
             return Pcmf::Vector3{std::cos(InYaw), std::sin(InYaw), 0.0F};
         }
 
-        /** @return The body right in the kernel L frame; yaw 0 faces +Y. */
+        /** @return The body right in the kernel L frame; yaw 0 faces +X, so right is +Y. */
         [[nodiscard]] Pcmf::Vector3 RightOf(float InYaw) noexcept
         {
             return Pcmf::Vector3{-std::sin(InYaw), std::cos(InYaw), 0.0F};

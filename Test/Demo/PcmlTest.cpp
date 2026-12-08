@@ -2645,6 +2645,7 @@ TEST(Pcml, ContactGroundingSolveVisualLegMatchesTheTarget)
                                                                      Cbl::Pcmf::Vector3{},
                                                                      Cbl::Pcmf::Vector3{1.0F, 0.0F, 0.0F},
                                                                      0.985F,
+                                                                     0.0F,
                                                                      clampM));
     Cbl::Pcmf::WorldPose solved{};
     Cbl::Pcmf::EvaluateFk(skeleton, pose, body, 0.0F, solved);

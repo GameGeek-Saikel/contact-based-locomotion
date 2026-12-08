@@ -8,15 +8,15 @@
 
   <text x="60" y="160" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="13" fill="#9a9aa6">Frame budget 16.7 ms</text>
   <rect x="60" y="172" width="1080" height="36" rx="6" fill="#1b1b22" stroke="#2b2b34"/>
-  <rect x="60" y="172" width="38.9" height="36" rx="6" fill="#e08a3c"/>
-  <text x="112" y="196" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="13.5" fill="#e08a3c">64 actors contact load 0.605 ms · 3.6%</text>
+  <rect x="60" y="172" width="32.4" height="36" rx="6" fill="#e08a3c"/>
+  <text x="112" y="196" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="13.5" fill="#e08a3c">64 actors contact load 0.494 ms · 3.0%</text>
 
   <rect x="60" y="250" width="345" height="96" rx="5" fill="#131318" stroke="#2b2b34"/>
-  <text x="80" y="294" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="30" font-weight="700" fill="#e08a3c">0.057%</text>
+  <text x="80" y="294" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="30" font-weight="700" fill="#e08a3c">0.046%</text>
   <text x="80" y="320" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="12" fill="#9a9aa6">per actor / frame</text>
 
   <rect x="420" y="250" width="345" height="96" rx="5" fill="#131318" stroke="#2b2b34"/>
-  <text x="440" y="294" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="30" font-weight="700" fill="#5b9bd5">2.01 µs</text>
+  <text x="440" y="294" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="30" font-weight="700" fill="#5b9bd5">1.55 µs</text>
   <text x="440" y="320" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="12" fill="#9a9aa6">drive step</text>
 
   <rect x="780" y="250" width="360" height="96" rx="5" fill="#131318" stroke="#2b2b34"/>

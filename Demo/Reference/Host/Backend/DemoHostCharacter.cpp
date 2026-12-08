@@ -758,7 +758,7 @@ namespace Cbl::Host::Backend
                                                DemoSubBodySupportTable& OutTable) noexcept
     {
         // 去抖要读"上一帧"，而调用方通常把同一个表既当 InPrevious 又当 OutTable（状态就存在表里，
-        // 内核不引入持久状态，见 ImplementationNotes §9）。因此**先**整块复制上一帧，再清空输出表。
+        // 内核不引入持久状态，见 Kernel.md）。因此**先**整块复制上一帧，再清空输出表。
         const DemoSubBodySupportTable previousTable{InPrevious};
         OutTable = DemoSubBodySupportTable{};
 

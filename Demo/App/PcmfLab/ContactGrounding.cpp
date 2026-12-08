@@ -321,7 +321,6 @@ namespace Cbl::Demo::PcmfLab
             return Pcmf::Vector3{centre.X, centre.Y, lowestZ};
         }
 
-        /** @return The plane height at one horizontal position, metres. */
         /** @return The deepest overlap of a skinned-foot AABB with the world, metres. */
         [[nodiscard]] float MeasureFootBoxPenetration(const Host::Geometry::ReferenceWorld& InWorld,
                                                       const Pcmf::LimbChain& InChain,
@@ -374,6 +373,7 @@ namespace Cbl::Demo::PcmfLab
             return deepest;
         }
 
+        /** @return The plane height at one horizontal position, metres. */
         [[nodiscard]] float PlaneHeightAt(const Pcmf::Vector3& InPoint,
                                           const Pcmf::Vector3& InNormal,
                                           float InX,
@@ -381,59 +381,6 @@ namespace Cbl::Demo::PcmfLab
         {
             const float normalZ{(std::fabs(InNormal.Z) > 1.0e-4F) ? InNormal.Z : 1.0e-4F};
             return InPoint.Z - (((InX - InPoint.X) * InNormal.X) + ((InY - InPoint.Y) * InNormal.Y)) / normalZ;
-        }
-
-        /**
-         * @brief Find the walkable surface nearest a sole point.
-         *
-         * Phase 1 reports each probe's hit and grouped plane. A free foot uses the surface
-         * nearest its sole, which is the tread the boot would meet; a landing prediction wants
-         * the same surface, because the authored foot is above it and must descend to it.
-         *
-         * @param InContact Phase-1 limb evidence.
-         * @param InSole Lowest sole point of the drawn foot, world, metres.
-         * @param OutPoint A point on the chosen surface, world, metres.
-         * @param OutNormal The chosen surface normal, unit.
-         * @return True when a walkable surface was found near the sole.
-         */
-        [[nodiscard]] bool FindLocalGroundPlane(const GroundLimbContact& InContact,
-                                                const Pcmf::Vector3& InSole,
-                                                Pcmf::Vector3& OutPoint,
-                                                Pcmf::Vector3& OutNormal) noexcept
-        {
-            float bestDistance{1.0e30F};
-            bool found{false};
-            for (std::uint32_t probe{0U}; probe < GroundProbeCount; ++probe)
-            {
-                const GroundProbeSample& sample{InContact.Probes[probe]};
-                if ((sample.Hit == 0U) || (sample.Walkable == 0U))
-                {
-                    continue;
-                }
-                Pcmf::Vector3 point{sample.Point};
-                Pcmf::Vector3 normal{sample.Normal};
-                if ((sample.Plane >= 0) && (static_cast<std::uint32_t>(sample.Plane) < InContact.PlaneCount))
-                {
-                    point = InContact.PlaneCentre[static_cast<std::uint32_t>(sample.Plane)];
-                    normal = InContact.PlaneNormal[static_cast<std::uint32_t>(sample.Plane)];
-                }
-                const float planeZ{PlaneHeightAt(point, normal, InSole.X, InSole.Y)};
-                if ((planeZ < (InSole.Z - 0.45F)) || (planeZ > (InSole.Z + 0.25F)))
-                {
-                    continue;
-                }
-                // A nosing hit is a transient face, not the surface a boot rests on: prefer a
-                // more horizontal plane when two candidates are close to the sole.
-                const float distance{std::fabs(planeZ - InSole.Z) + (0.250F * (1.0F - normal.Z))};
-                if (!found || (distance < bestDistance))
-                {
-                    bestDistance = distance;
-                    OutPoint = point;
-                    OutNormal = normal;
-                    found = true;
-                }
-            }
-            return found;
         }
 
         /** @return The foot rotation with its local up aligned to the support normal. */
@@ -494,6 +441,7 @@ namespace Cbl::Demo::PcmfLab
                                     const Pcmf::Vector3& InSideLock,
                                     const Pcmf::Vector3& InFallbackSide,
                                     float InMaxReachScale,
+                                    float InMaxPlaneStepRadians,
                                     float& OutClampM) noexcept
         {
             OutClampM = 0.0F;
@@ -510,25 +458,25 @@ namespace Cbl::Demo::PcmfLab
             input.Hip = hip.Translation;
             input.AnkleTarget = InAnkleTarget;
             input.HingeAxis = Pcmf::Rotate(hip.Rotation, Pcmf::Vector3{0.0F, 1.0F, 0.0F});
+            // The knee joint's own lateral axis is the plane's best-conditioned authored fact. It
+            // stays defined at full extension, where the knee offset used by the pole vanishes.
+            input.KneeHinge = Pcmf::Rotate(knee.Rotation, Pcmf::Vector3{0.0F, 1.0F, 0.0F});
             input.ThighLength = Pcmf::Length(Pcmf::Subtract(knee.Translation, hip.Translation));
             input.ShinLength = Pcmf::Length(Pcmf::Subtract(ankle.Translation, knee.Translation));
             input.AuthoredKnee = Pcmf::Subtract(knee.Translation, hip.Translation);
             // A foot below the hip must bend the knee downward. The authored pole can point up
-            // after a stair clearance lift or a fast swing; using it then puts the knee above
-            // the hip, which is the visible fold. Project the pole to the horizontal plane for
-            // that target, and fall back to the character forward when the projection vanishes.
+            // after a stair clearance lift; using it then puts the knee above the hip. Project
+            // only the pole, and only for a clearly below-hip target; the previous knee side
+            // stays untouched so the swing plane cannot flip left/right.
             Pcmf::Vector3 pole{InPole};
             if ((InAnkleTarget.Z < (hip.Translation.Z - 0.05F)) && (pole.Z > 0.0F))
             {
                 pole.Z = 0.0F;
-                if (Pcmf::Length(pole) < 0.02F)
-                {
-                    pole = InFallbackSide;
-                }
             }
             input.Pole = pole;
             input.SideLock = InSideLock;
             input.FallbackSide = InFallbackSide;
+            input.MaxPlaneStepRadians = std::max(0.0F, InMaxPlaneStepRadians);
             input.ReachScale = InMaxReachScale;
             Pcmf::LegIkResult result{};
             if (!Pcmf::SolveLegIk(input, result))
@@ -608,6 +556,11 @@ namespace Cbl::Demo::PcmfLab
                 ReferenceNormal = Pcmf::Scale(ReferenceNormal, 1.0F / length);
                 ReferenceOffset /= length;
             }
+            // Keep the tuning copy equal to the normalized plane. Hosts read the config back
+            // after a medium or terrain switch; a stale copy would disagree with the solver.
+            Config.ReferenceNormal = ReferenceNormal;
+            Config.ReferenceOffset = ReferenceOffset;
+            Config.UseReferencePlane = UseReferencePlane;
         }
         Initialized = 0U;
         HasHeld = 0U;
@@ -1500,28 +1453,10 @@ namespace Cbl::Demo::PcmfLab
             result.Contact = (strongestProbe >= 0) ? 1U : 0U;
             result.Normal = state.HasFootPlane != 0U ? state.FootNormal : state.LandingNormal;
             result.AuthoredSole = authoredSole;
-            result.ContactRole = static_cast<std::uint8_t>(state.Decision.Role);
-            result.RejectMask = state.Decision.RejectMask;
-            const GroundLimbContact& probeContact{InGround.Limbs[limb]};
-            result.ContactProbes = static_cast<std::uint8_t>(std::min(probeContact.ContactCount, GroundProbeCount));
-            result.SupportProbes = (probeContact.PlaneCount > 0U) ? probeContact.PlaneSize[probeContact.PrimaryPlane]
-                                                                  : static_cast<std::uint8_t>(0U);
-            result.CanAnchor = state.Decision.CanAnchor;
-            result.CanLoad = state.Decision.CanLoad;
-            result.SupportWeight = state.Decision.SupportWeight;
-            result.ObservedTread = state.Observation.Tread;
-            result.ContactGapM = state.Observation.GapM;
-            result.ContactStrength = state.Observation.ContactWeight;
-            result.ContactCorridorM = (state.Plan.Valid != 0U)
-                                          ? Pcmf::Length(Pcmf::Subtract(state.Observation.Point, state.Plan.Foothold))
-                                          : 0.0F;
-            result.SupportToleranceM = state.Plan.SupportToleranceM;
+            FillContactDiagnostics(result, state, InGround.Limbs[limb]);
         }
 
         // ===== 2. Body height: support-weighted average of the support planes. =====
-        // The stand height is per clip when the host measured the animation's own stance reach:
-        // a walk and a run do not sit at the same pelvis height, and forcing the walk value on a
-        // run folds its authored leg extension into a crouch.
         // The stand height is per clip when the host baked the animation's own stance reach: a
         // walk and a run do not sit at the same pelvis height, and forcing the walk value on a
         // run folds the authored leg extension into a crouch.
@@ -1601,7 +1536,7 @@ namespace Cbl::Demo::PcmfLab
             // anchor held the pelvis at one height for a whole stance and then jumped a step at
             // the transfer, which is the slope walk stall. Keep the cap only for a path that
             // explicitly installs a reference plane (the reference skeleton).
-            if ((Config.UseReferencePlane != 0U) && (state.PlantWeight > 0.25F) && (state.HasSupportPlane != 0U) &&
+            if ((UseReferencePlane != 0U) && (state.PlantWeight > 0.25F) && (state.HasSupportPlane != 0U) &&
                 (StraightReach[limb] > 1.0e-3F))
             {
                 const Pcmf::Vector3 footPoint{(state.HasAnchor != 0U) ? state.Anchor : point};
@@ -2243,32 +2178,10 @@ namespace Cbl::Demo::PcmfLab
             Pcmf::Vector3 pole{};
             if (authoredReachLength > 1.0e-5F)
             {
-                const Pcmf::Vector3 authoredSide{
-                    Reject(Pcmf::Subtract(world.Joints[chain.KneeJoint].Translation, currentHip),
-                           Pcmf::Scale(authoredReach, 1.0F / authoredReachLength))};
-                const float authoredLength{Pcmf::Length(authoredSide)};
-                if (authoredLength > 1.0e-4F)
-                {
-                    const Pcmf::Vector3 authoredDir{Pcmf::Scale(authoredSide, 1.0F / authoredLength)};
-                    if (state.HasPole == 0U)
-                    {
-                        state.PoleDir = authoredDir;
-                        state.HasPole = 1U;
-                    }
-                    else
-                    {
-                        const float cosine{Clamp(Pcmf::Dot(state.PoleDir, authoredDir), -1.0F, 1.0F)};
-                        if (cosine >= 0.0F)
-                        {
-                            const float angle{std::acos(cosine)};
-                            const float maxAngle{Config.MaxKneePoleRateRadPerSec * delta};
-                            const float alpha{((maxAngle > 0.0F) && (angle > maxAngle)) ? (maxAngle / angle) : 1.0F};
-                            state.PoleDir = Pcmf::Normalize(
-                                Pcmf::Add(Pcmf::Scale(state.PoleDir, 1.0F - alpha), Pcmf::Scale(authoredDir, alpha)));
-                        }
-                    }
-                    pole = Pcmf::Scale(state.PoleDir, std::max(authoredLength, 1.0e-3F));
-                }
+                // The solve applies the knee-plane continuity budget, so it gets the raw authored
+                // side. Filtering it here too would lag a legitimate authored turn twice.
+                pole = Reject(Pcmf::Subtract(world.Joints[chain.KneeJoint].Translation, currentHip),
+                              Pcmf::Scale(authoredReach, 1.0F / authoredReachLength));
             }
             const Pcmf::Vector3 drawnAnkle{
                 (state.HasLastAnkleWorld != 0U) ? state.LastAnkleWorld : world.Joints[chain.AnkleJoint].Translation};
@@ -2366,6 +2279,7 @@ namespace Cbl::Demo::PcmfLab
                           sideLock,
                           forwardSide,
                           Config.MaxReachScale,
+                          Config.MaxKneePlaneRateRadPerSec * delta,
                           clampM))
             {
                 if (state.HasLastSolve != 0U)
@@ -2478,6 +2392,7 @@ namespace Cbl::Demo::PcmfLab
                              sideLock,
                              forwardSide,
                              Config.MaxReachScale,
+                             Config.MaxKneePlaneRateRadPerSec * delta,
                              clampM))
                 {
                     state.TargetAnkle = corrected;
@@ -2547,63 +2462,7 @@ namespace Cbl::Demo::PcmfLab
                 }
                 const Pcmf::Vector3 footUp{Pcmf::Rotate(ankle.Rotation, Pcmf::Vector3{0.0F, 0.0F, 1.0F})};
                 result.FootPitch = std::acos(Clamp(Pcmf::Dot(footUp, diagnosticNormal), -1.0F, 1.0F));
-                if ((chain.KneeJoint < finalWorld.JointCount) && (chain.HipJoint < finalWorld.JointCount))
-                {
-                    const Pcmf::Vector3 drawnHip{finalWorld.Joints[chain.HipJoint].Translation};
-                    const Pcmf::Vector3 drawnKnee{finalWorld.Joints[chain.KneeJoint].Translation};
-                    const Pcmf::Vector3 drawnReach{Pcmf::Subtract(ankle.Translation, drawnHip)};
-                    const float drawnReachLength{Pcmf::Length(drawnReach)};
-                    Pcmf::Vector3 drawnSide{};
-                    float drawnSideLength{0.0F};
-                    if (drawnReachLength > 1.0e-5F)
-                    {
-                        const Pcmf::Vector3 drawnAxis{Pcmf::Scale(drawnReach, 1.0F / drawnReachLength)};
-                        drawnSide = Reject(Pcmf::Subtract(drawnKnee, drawnHip), drawnAxis);
-                        drawnSideLength = Pcmf::Length(drawnSide);
-                        // Keep the offset, not the position: the next tick projects this offset
-                        // off its own hip-ankle line, so a moving hip cannot rotate the knee plane.
-                        if (drawnSideLength > 0.005F)
-                        {
-                            state.KneeSide = drawnSide;
-                            state.HasKneeSide = 1U;
-                        }
-                    }
-                    if ((drawnSideLength > 0.005F) && (chain.KneeJoint < authored.JointCount) &&
-                        (chain.HipJoint < authored.JointCount) && (chain.AnkleJoint < authored.JointCount))
-                    {
-                        const Pcmf::Vector3 authoredHip{authored.Joints[chain.HipJoint].Translation};
-                        const Pcmf::Vector3 authoredReach{
-                            Pcmf::Subtract(authored.Joints[chain.AnkleJoint].Translation, authoredHip)};
-                        const float authoredReachLength{Pcmf::Length(authoredReach)};
-                        if (authoredReachLength > 1.0e-5F)
-                        {
-                            const Pcmf::Vector3 authoredAxis{Pcmf::Scale(authoredReach, 1.0F / authoredReachLength)};
-                            const Pcmf::Vector3 authoredSide{
-                                Reject(Pcmf::Subtract(authored.Joints[chain.KneeJoint].Translation, authoredHip),
-                                       authoredAxis)};
-                            const float authoredSideLength{Pcmf::Length(authoredSide)};
-                            // A straight authored knee has no side to compare against. Requiring
-                            // two centimetres keeps the report a pose fact instead of noise.
-                            if (authoredSideLength > 0.020F)
-                            {
-                                const float cosine{
-                                    Clamp(Pcmf::Dot(Pcmf::Scale(drawnSide, 1.0F / drawnSideLength),
-                                                    Pcmf::Scale(authoredSide, 1.0F / authoredSideLength)),
-                                          -1.0F,
-                                          1.0F)};
-                                result.KneeSideError = std::acos(cosine);
-                                result.KneeSwapped = (cosine < 0.0F) ? 1U : 0U;
-                            }
-                        }
-                    }
-                    result.KneeAboveHip =
-                        ((ankle.Translation.Z < (drawnHip.Z - 0.02F)) && (drawnKnee.Z > (drawnHip.Z + 0.01F))) ? 1U
-                                                                                                               : 0U;
-                    state.LastFlexionRad = FlexionForReach(Pcmf::Length(Pcmf::Subtract(ankle.Translation, drawnHip)),
-                                                           Pcmf::Length(Pcmf::Subtract(drawnKnee, drawnHip)),
-                                                           Pcmf::Length(Pcmf::Subtract(ankle.Translation, drawnKnee)));
-                    state.HasLastFlexion = 1U;
-                }
+                ReportDrawnKnee(chain, finalWorld, authored, result, state);
             }
             // Report the clearance of the drawn sole against the surface it belongs to. The
             // support plane is the boot's own contact frame, so this is the floating distance the
@@ -2669,6 +2528,7 @@ namespace Cbl::Demo::PcmfLab
                                           const Pcmf::Vector3& InSideLock,
                                           const Pcmf::Vector3& InFallbackSide,
                                           float InMaxReachScale,
+                                          float InMaxPlaneStepRadians,
                                           float& OutClampM) noexcept
     {
         OutClampM = 0.0F;
@@ -2709,7 +2569,94 @@ namespace Cbl::Demo::PcmfLab
                         sideLock,
                         InFallbackSide,
                         InMaxReachScale,
+                        InMaxPlaneStepRadians,
                         OutClampM);
+    }
+
+    void ContactGrounding::ReportDrawnKnee(const Pcmf::LimbChain& InChain,
+                                           const Pcmf::WorldPose& InFinalWorld,
+                                           const Pcmf::WorldPose& InAuthored,
+                                           ContactLimbResult& OutResult,
+                                           LimbState& InOutState) noexcept
+    {
+        const std::uint32_t ankleJoint{InChain.AnkleJoint};
+        if ((ankleJoint >= InFinalWorld.JointCount) || (InChain.HipJoint >= InFinalWorld.JointCount) ||
+            (InChain.KneeJoint >= InFinalWorld.JointCount))
+        {
+            return;
+        }
+        const Pcmf::Vector3 drawnHip{InFinalWorld.Joints[InChain.HipJoint].Translation};
+        const Pcmf::Vector3 drawnKnee{InFinalWorld.Joints[InChain.KneeJoint].Translation};
+        const Pcmf::Vector3 drawnAnkle{InFinalWorld.Joints[ankleJoint].Translation};
+        const Pcmf::Vector3 drawnReach{Pcmf::Subtract(drawnAnkle, drawnHip)};
+        const float drawnReachLength{Pcmf::Length(drawnReach)};
+        Pcmf::Vector3 drawnSide{};
+        float drawnSideLength{0.0F};
+        if (drawnReachLength > 1.0e-5F)
+        {
+            const Pcmf::Vector3 drawnAxis{Pcmf::Scale(drawnReach, 1.0F / drawnReachLength)};
+            drawnSide = Reject(Pcmf::Subtract(drawnKnee, drawnHip), drawnAxis);
+            drawnSideLength = Pcmf::Length(drawnSide);
+            // Keep the offset, not the position: the next tick projects this offset off its own
+            // hip-ankle line, so a moving hip cannot rotate the knee plane.
+            if (drawnSideLength > 0.005F)
+            {
+                InOutState.KneeSide = drawnSide;
+                InOutState.HasKneeSide = 1U;
+            }
+        }
+        OutResult.KneeAboveHip =
+            ((drawnAnkle.Z < (drawnHip.Z - 0.02F)) && (drawnKnee.Z > (drawnHip.Z + 0.01F))) ? 1U : 0U;
+        if ((drawnSideLength > 0.005F) && (InChain.KneeJoint < InAuthored.JointCount) &&
+            (InChain.HipJoint < InAuthored.JointCount) && (ankleJoint < InAuthored.JointCount))
+        {
+            const Pcmf::Vector3 authoredHip{InAuthored.Joints[InChain.HipJoint].Translation};
+            const Pcmf::Vector3 authoredReach{Pcmf::Subtract(InAuthored.Joints[ankleJoint].Translation, authoredHip)};
+            const float authoredReachLength{Pcmf::Length(authoredReach)};
+            if (authoredReachLength > 1.0e-5F)
+            {
+                const Pcmf::Vector3 authoredAxis{Pcmf::Scale(authoredReach, 1.0F / authoredReachLength)};
+                const Pcmf::Vector3 authoredSide{Reject(
+                    Pcmf::Subtract(InAuthored.Joints[InChain.KneeJoint].Translation, authoredHip), authoredAxis)};
+                const float authoredSideLength{Pcmf::Length(authoredSide)};
+                // A straight authored knee has no side to compare against. Requiring two
+                // centimetres keeps the report a pose fact instead of noise.
+                if (authoredSideLength > 0.020F)
+                {
+                    const float cosine{Clamp(Pcmf::Dot(Pcmf::Scale(drawnSide, 1.0F / drawnSideLength),
+                                                       Pcmf::Scale(authoredSide, 1.0F / authoredSideLength)),
+                                             -1.0F,
+                                             1.0F)};
+                    OutResult.KneeSideError = std::acos(cosine);
+                    OutResult.KneeSwapped = (cosine < 0.0F) ? 1U : 0U;
+                }
+            }
+        }
+        InOutState.LastFlexionRad = FlexionForReach(Pcmf::Length(Pcmf::Subtract(drawnAnkle, drawnHip)),
+                                                    Pcmf::Length(Pcmf::Subtract(drawnKnee, drawnHip)),
+                                                    Pcmf::Length(Pcmf::Subtract(drawnAnkle, drawnKnee)));
+        InOutState.HasLastFlexion = 1U;
+    }
+
+    void ContactGrounding::FillContactDiagnostics(ContactLimbResult& OutResult,
+                                                  const LimbState& InState,
+                                                  const GroundLimbContact& InContact) noexcept
+    {
+        OutResult.ContactRole = static_cast<std::uint8_t>(InState.Decision.Role);
+        OutResult.RejectMask = InState.Decision.RejectMask;
+        OutResult.ContactProbes = static_cast<std::uint8_t>(std::min(InContact.ContactCount, GroundProbeCount));
+        OutResult.SupportProbes =
+            (InContact.PlaneCount > 0U) ? InContact.PlaneSize[InContact.PrimaryPlane] : static_cast<std::uint8_t>(0U);
+        OutResult.CanAnchor = InState.Decision.CanAnchor;
+        OutResult.CanLoad = InState.Decision.CanLoad;
+        OutResult.SupportWeight = InState.Decision.SupportWeight;
+        OutResult.ObservedTread = InState.Observation.Tread;
+        OutResult.ContactGapM = InState.Observation.GapM;
+        OutResult.ContactStrength = InState.Observation.ContactWeight;
+        OutResult.ContactCorridorM =
+            (InState.Plan.Valid != 0U) ? Pcmf::Length(Pcmf::Subtract(InState.Observation.Point, InState.Plan.Foothold))
+                                       : 0.0F;
+        OutResult.SupportToleranceM = InState.Plan.SupportToleranceM;
     }
 
     void ContactGrounding::UpdateStairs(Pcmf::Pose& InOutPose,
@@ -2757,18 +2704,9 @@ namespace Cbl::Demo::PcmfLab
         // reference velocity is the intent, so its X component selects forward/back, and a
         // near-zero X leaves the current tread alone.
         constexpr float AxisThresholdMps{0.05F};
-        constexpr float AxisAlignedRatio{1.25F};
         const float velocityMagnitude{
             std::sqrt((InBodyVelocity.X * InBodyVelocity.X) + (InBodyVelocity.Y * InBodyVelocity.Y))};
-        const float axisSpeed{std::fabs(InBodyVelocity.X)};
-        const float lateralSpeed{std::fabs(InBodyVelocity.Y)};
-        // The discrete tread plan is an axis-aligned traversal. A diagonal walk (for example
-        // Walk_Bwd_L_Loop) has a lateral component comparable to the stair axis; forcing one
-        // tread per step then places the two boots on incompatible treads, crouches the body to
-        // keep the trailing boot reachable, and folds the free knee. Treat it as a lateral
-        // stance: the macro plane owns the height and the authored pose owns the feet.
-        const bool axisAligned{(axisSpeed > AxisThresholdMps) && (axisSpeed > (AxisAlignedRatio * lateralSpeed))};
-        if (axisAligned)
+        if (std::fabs(InBodyVelocity.X) > AxisThresholdMps)
         {
             StepDirection = (InBodyVelocity.X > 0.0F) ? 1 : -1;
         }
@@ -2778,12 +2716,10 @@ namespace Cbl::Demo::PcmfLab
         }
         else if (HasLastPlanBody != 0U)
         {
-            const float travelX{InBodyPosition.X - LastPlanBody.X};
-            const float travelY{InBodyPosition.Y - LastPlanBody.Y};
-            if ((std::fabs(travelX) > AxisThresholdMps) &&
-                (std::fabs(travelX) > (AxisAlignedRatio * std::fabs(travelY))))
+            const float travel{InBodyPosition.X - LastPlanBody.X};
+            if (std::fabs(travel) > AxisThresholdMps)
             {
-                StepDirection = (travelX > 0.0F) ? 1 : -1;
+                StepDirection = (travel > 0.0F) ? 1 : -1;
             }
             else
             {
@@ -2797,11 +2733,6 @@ namespace Cbl::Demo::PcmfLab
         LastPlanBody = InBodyPosition;
         HasLastPlanBody = 1U;
         OutResult.StepDirection = StepDirection;
-        // A diagonal gait is not an axis-aligned stair traversal. Keep the macro body plane
-        // and the probe planes, but do not invent a discrete tread foothold: the authored
-        // feet are already on two different treads, and a one-tread plan folds the swing leg.
-        const bool diagonalStairStance{(StepDirection == 0) && (axisSpeed > AxisThresholdMps) &&
-                                       (lateralSpeed > AxisThresholdMps)};
         // A discrete tread is a useful foothold only while the gait's step lands within one
         // tread. A fast gait crosses several treads per step; snapping its front boot to a single
         // tread centre folds the knee because the body has already passed the tread. Treat the
@@ -2834,18 +2765,16 @@ namespace Cbl::Demo::PcmfLab
             Pcmf::Vector3 FootNormal{0.0F, 0.0F, 1.0F};
             Pcmf::Vector3 LandingPoint{};
             Pcmf::Vector3 LandingNormal{0.0F, 0.0F, 1.0F};
-            Pcmf::Vector3 FreeAnkle{};
             Pcmf::Vector3 TargetAnkle{};
             Pcmf::Quaternion TargetFoot{};
             std::uint8_t HasPlane{0U};
             std::uint8_t HasLanding{0U};
-            std::uint8_t SupportProbes{0U};
             std::uint8_t ContactProbes{0U};
             std::int8_t Strongest{-1};
         };
         LimbEval eval[GroundProbeLimbCount]{};
 
-        // ===== 1. Continuous evidence: clip curve x probe contact x plane hypotheses. ===== H2
+        // ===== 1. Continuous evidence: clip curve x probe contact x plane hypotheses. =====
         for (std::uint32_t limb{0U}; limb < limbCount; ++limb)
         {
             if (LimbValid[limb] == 0U)
@@ -3169,282 +3098,260 @@ namespace Cbl::Demo::PcmfLab
             state.PredictWeight += (preWeightTarget - state.PredictWeight) * ExpAlpha(20.0F, delta);
             eval[limb].Pre = Clamp(state.PredictWeight, 0.0F, 1.0F);
 
-            if (diagonalStairStance)
+            // The foothold is a plan, not a support fact. It is created before the visible
+            // stance so the boot can descend to the planned tread while it is still swinging,
+            // and it survives the whole stance. The contact arbiter below decides whether the
+            // measured contact may anchor or load; hitting a riser must not.
+            const bool planningFoothold{(stance >= 0.01F) ||
+                                        (toStance <= (Config.LandingLookaheadSeconds * landingTimeScale))};
+            if (!planningFoothold)
             {
                 state.HasFoothold = 0U;
-                state.HasAnchor = 0U;
-                state.SuctionLatched = 0U;
-                state.LockTarget = 0.0F;
-                state.LockWeight = 0.0F;
-                state.PredictWeight = 0.0F;
-                state.Plan = FootContactPlan{};
-                state.Observation = FootObservation{};
-                state.Decision = FootContactDecision{};
-                eval[limb].Pre = 0.0F;
+            }
+            if (macroFoot && (Config.TreadPitchM > 1.0e-3F) && planningFoothold && (state.HasFoothold == 0U))
+            {
+                Pcmf::Vector3 planCentre{soleCentre};
+                if (chain.FootBoxValid != 0U)
+                {
+                    planCentre = Pcmf::Add(ankle.Translation, Pcmf::Rotate(ankle.Rotation, chain.FootBoxCenter));
+                }
+                const float planeZ{
+                    (ReferenceOffset - (ReferenceNormal.X * planCentre.X) - (ReferenceNormal.Y * planCentre.Y)) /
+                    ReferenceNormal.Z};
+                const Pcmf::Vector3 centre{planCentre.X, planCentre.Y, planeZ + Config.Skin};
+                state.FootholdTread = -1;
+                state.FootholdPoint = Pcmf::Vector3{centre.X, centre.Y, planeZ};
+                state.FootholdNormal = Pcmf::Vector3{0.0F, 0.0F, 1.0F};
+                state.FootholdAnchor = Pcmf::Subtract(
+                    centre,
+                    chain.FootBoxValid != 0U ? Pcmf::Rotate(ankle.Rotation, chain.FootBoxCenter) : Pcmf::Vector3{});
+                state.HasFoothold = 1U;
+            }
+            if ((Config.TreadPitchM > 1.0e-3F) && (Config.TreadRiseM > 1.0e-4F) && !macroFoot && planningFoothold &&
+                (state.HasFoothold == 0U))
+            {
+                Pcmf::Vector3 planCentre{soleCentre};
+                Pcmf::Vector3 planOffset{Pcmf::Subtract(soleCentre, ankle.Translation)};
+                float planHalfX{soleHalfSpanX};
+                if (chain.FootBoxValid != 0U)
+                {
+                    planOffset = Pcmf::Rotate(ankle.Rotation, chain.FootBoxCenter);
+                    planCentre = Pcmf::Add(ankle.Translation, planOffset);
+                    planHalfX = chain.FootBoxHalfExtents.X;
+                }
+                const float pitch{Config.TreadPitchM};
+                // During swing the boot is behind its landing. Lead the plan by the authored
+                // sole velocity so the tread is the one the boot is heading for.
+                const float planX{(stance < 0.5F) ? (planCentre.X + (state.FootVelocity.X * Config.LandingLeadSeconds))
+                                                  : planCentre.X};
+                float tread{std::floor(planX / pitch)};
+                const std::uint32_t otherLimb{1U - limb};
+                // Only a settled stance foot constrains the next tread. A fast gait can travel
+                // several treads in one step; forcing the other foot's tread plus one would pull
+                // the swing boot metres behind its authored landing and fold the front leg. The
+                // two-probe condition is the evidence that the other foot has actually settled.
+                if ((Limbs[otherLimb].HasFoothold != 0U) && (Limbs[otherLimb].ContactProbes >= 2U) &&
+                    (StepDirection != 0))
+                {
+                    const float otherTread{static_cast<float>(Limbs[otherLimb].FootholdTread)};
+                    if (((StepDirection > 0) && (tread <= otherTread)) ||
+                        ((StepDirection < 0) && (tread >= otherTread)))
+                    {
+                        tread = otherTread + static_cast<float>(StepDirection);
+                    }
+                }
+                const float planeZ{tread * Config.TreadRiseM};
+                const float rear{tread * pitch};
+                const float front{rear + pitch};
+                const float halfSpan{planHalfX + std::max(0.0F, Config.TreadMarginM)};
+                const float low{rear + halfSpan};
+                const float high{front - halfSpan};
+                float centreX{(low <= high) ? Clamp(planX, low, high) : (rear + (0.5F * pitch))};
+                if (low <= high)
+                {
+                    // Centre the whole boot on the tread. The old travel-side bias put the toe on
+                    // the nosing and left only a single leaf contact; a two-probe stance needs the
+                    // sole outline inside the tread.
+                    centreX = Clamp((0.5F * (low + high)), low, high);
+                }
+                const Pcmf::Vector3 centre{centreX, planCentre.Y, planeZ + Config.Skin};
+                state.FootholdTread = static_cast<std::int32_t>(tread);
+                state.FootholdPoint = Pcmf::Vector3{centreX, planCentre.Y, planeZ};
+                state.FootholdNormal = Pcmf::Vector3{0.0F, 0.0F, 1.0F};
+                // The foothold is the footbox centre on the tread, so the ankle that puts the
+                // footbox there is the centre minus the footbox offset. Store that ankle as the
+                // diagnostic anchor; the target recomputes it from the current foot rotation so
+                // the boot can roll without the target following the lowest-sole argmin.
+                state.FootholdAnchor = Pcmf::Subtract(
+                    centre,
+                    chain.FootBoxValid != 0U ? Pcmf::Rotate(ankle.Rotation, chain.FootBoxCenter) : Pcmf::Vector3{});
+                state.HasFoothold = 1U;
             }
 
-            if (!diagonalStairStance)
+            state.Plan = FootContactPlan{};
+            state.Observation = FootObservation{};
+            state.Decision = FootContactDecision{};
+            float planSoleGap{0.0F};
+            if (state.HasFoothold != 0U)
             {
-                // The foothold is a plan, not a support fact. It is created before the visible
-                // stance so the boot can descend to the planned tread while it is still swinging,
-                // and it survives the whole stance. The contact arbiter below decides whether the
-                // measured contact may anchor or load; hitting a riser must not.
-                const bool planningFoothold{(stance >= 0.01F) ||
-                                            (toStance <= (Config.LandingLookaheadSeconds * landingTimeScale))};
-                if (!planningFoothold)
+                state.Plan.Valid = 1U;
+                state.Plan.Tread = state.FootholdTread;
+                state.Plan.Foothold = state.FootholdPoint;
+                state.Plan.Normal = state.FootholdNormal;
+                state.Plan.PlantPhase = 0.0F;
+                state.Plan.LiftPhase = ((InData != nullptr) && (InData[limb].HasSchedule != 0U))
+                                           ? std::max(0.05F, InData[limb].LiftPhase)
+                                           : 1.0F;
+                state.Plan.PreloadLead = std::max(0.0F, Config.PreloadLeadSeconds);
+                state.Plan.ReleaseLag = std::max(0.0F, Config.ReleaseLagSeconds);
+                // A stair foothold is a tread region, not a point. The 80 mm point corridor
+                // belongs to continuous terrain; on a tread the data boundary is the tread
+                // itself, so the foot may stand anywhere inside it and still be support.
+                state.Plan.SupportToleranceM =
+                    std::max(std::max(0.0F, Config.SupportToleranceM),
+                             (0.6F * std::max(0.0F, Config.TreadPitchM)) + std::max(0.0F, Config.TreadMarginM));
+                state.Plan.RequireTwoProbes = 1U;
+                // A backward step-down lands toe-first on the lower tread; the strong single
+                // toe contact is the support witness there. A forward climb keeps the two-probe
+                // rule so the step cadence and the leading boot stay authored.
+                state.Plan.AllowStrongSingle = ((StepDirection <= 0) || macroFoot) ? 1U : 0U;
+
+                Pcmf::Vector3 observedPoint{state.FootholdPoint};
+                Pcmf::Vector3 observedNormal{state.FootholdNormal};
+                float observedContactWeight{0.0F};
+                std::int32_t observedTread{state.FootholdTread};
+                std::uint8_t supportProbes{0U};
+                int32_t supportPlane{-1};
+                for (std::uint32_t plane{0U}; (plane < contact.PlaneCount) && (plane < GroundProbeCount); ++plane)
                 {
-                    state.HasFoothold = 0U;
+                    if ((contact.PlaneSize[plane] >= 2U) &&
+                        IsWalkableNormal(contact.PlaneNormal[plane], Config.WalkableCos) &&
+                        ((supportPlane < 0) || (contact.PlaneSize[plane] > supportProbes)))
+                    {
+                        supportPlane = static_cast<int32_t>(plane);
+                        supportProbes = contact.PlaneSize[plane];
+                    }
                 }
-                if (macroFoot && (Config.TreadPitchM > 1.0e-3F) && planningFoothold && (state.HasFoothold == 0U))
+                if (supportPlane >= 0)
                 {
-                    Pcmf::Vector3 planCentre{soleCentre};
-                    if (chain.FootBoxValid != 0U)
+                    const std::uint32_t plane{static_cast<std::uint32_t>(supportPlane)};
+                    observedPoint = contact.PlaneCentre[plane];
+                    observedNormal = contact.PlaneNormal[plane];
+                    observedContactWeight = eval[limb].Contact;
+                    if (Config.TreadPitchM > 1.0e-3F)
                     {
-                        planCentre = Pcmf::Add(ankle.Translation, Pcmf::Rotate(ankle.Rotation, chain.FootBoxCenter));
+                        observedTread =
+                            static_cast<std::int32_t>(std::floor(contact.PlaneCentre[plane].X / Config.TreadPitchM));
                     }
-                    const float planeZ{
-                        (ReferenceOffset - (ReferenceNormal.X * planCentre.X) - (ReferenceNormal.Y * planCentre.Y)) /
-                        ReferenceNormal.Z};
-                    const Pcmf::Vector3 centre{planCentre.X, planCentre.Y, planeZ + Config.Skin};
-                    state.FootholdTread = -1;
-                    state.FootholdPoint = Pcmf::Vector3{centre.X, centre.Y, planeZ};
-                    state.FootholdNormal = Pcmf::Vector3{0.0F, 0.0F, 1.0F};
-                    state.FootholdAnchor = Pcmf::Subtract(
-                        centre,
-                        chain.FootBoxValid != 0U ? Pcmf::Rotate(ankle.Rotation, chain.FootBoxCenter) : Pcmf::Vector3{});
-                    state.HasFoothold = 1U;
                 }
-                if ((Config.TreadPitchM > 1.0e-3F) && (Config.TreadRiseM > 1.0e-4F) && !macroFoot && planningFoothold &&
-                    (state.HasFoothold == 0U))
+                else if (eval[limb].Strongest >= 0)
                 {
-                    Pcmf::Vector3 planCentre{soleCentre};
-                    Pcmf::Vector3 planOffset{Pcmf::Subtract(soleCentre, ankle.Translation)};
-                    float planHalfX{soleHalfSpanX};
-                    if (chain.FootBoxValid != 0U)
+                    const GroundProbeSample& observedProbe{
+                        contact.Probes[static_cast<std::uint32_t>(eval[limb].Strongest)]};
+                    observedNormal = observedProbe.Normal;
+                    observedContactWeight = eval[limb].Contact;
+                    if (Config.TreadPitchM > 1.0e-3F)
                     {
-                        planOffset = Pcmf::Rotate(ankle.Rotation, chain.FootBoxCenter);
-                        planCentre = Pcmf::Add(ankle.Translation, planOffset);
-                        planHalfX = chain.FootBoxHalfExtents.X;
+                        observedTread =
+                            static_cast<std::int32_t>(std::floor(observedProbe.Point.X / Config.TreadPitchM));
                     }
-                    const float pitch{Config.TreadPitchM};
-                    // During swing the boot is behind its landing. Lead the plan by the authored
-                    // sole velocity so the tread is the one the boot is heading for.
-                    const float planX{(stance < 0.5F)
-                                          ? (planCentre.X + (state.FootVelocity.X * Config.LandingLeadSeconds))
-                                          : planCentre.X};
-                    float tread{std::floor(planX / pitch)};
-                    const std::uint32_t otherLimb{1U - limb};
-                    // Only a settled stance foot constrains the next tread. A fast gait can travel
-                    // several treads in one step; forcing the other foot's tread plus one would pull
-                    // the swing boot metres behind its authored landing and fold the front leg. The
-                    // two-probe condition is the evidence that the other foot has actually settled.
-                    if ((Limbs[otherLimb].HasFoothold != 0U) && (Limbs[otherLimb].ContactProbes >= 2U) &&
-                        (StepDirection != 0))
+                    // Measure the corridor on the observed plane under the drawn sole. The raw
+                    // probe point sits under the heel or toe, so comparing it with a foothold at
+                    // the boot centre would reject a valid tread by foot length alone. A riser
+                    // still fails on its normal, and a wrong tread on the height at the same XY.
+                    if (observedNormal.Z > 0.7F)
                     {
-                        const float otherTread{static_cast<float>(Limbs[otherLimb].FootholdTread)};
-                        if (((StepDirection > 0) && (tread <= otherTread)) ||
-                            ((StepDirection < 0) && (tread >= otherTread)))
-                        {
-                            tread = otherTread + static_cast<float>(StepDirection);
-                        }
-                    }
-                    const float planeZ{tread * Config.TreadRiseM};
-                    const float rear{tread * pitch};
-                    const float front{rear + pitch};
-                    const float halfSpan{planHalfX + std::max(0.0F, Config.TreadMarginM)};
-                    const float low{rear + halfSpan};
-                    const float high{front - halfSpan};
-                    float centreX{(low <= high) ? Clamp(planX, low, high) : (rear + (0.5F * pitch))};
-                    if (low <= high)
-                    {
-                        // Centre the whole boot on the tread. The old travel-side bias put the toe on
-                        // the nosing and left only a single leaf contact; a two-probe stance needs the
-                        // sole outline inside the tread.
-                        centreX = Clamp((0.5F * (low + high)), low, high);
-                    }
-                    const Pcmf::Vector3 centre{centreX, planCentre.Y, planeZ + Config.Skin};
-                    state.FootholdTread = static_cast<std::int32_t>(tread);
-                    state.FootholdPoint = Pcmf::Vector3{centreX, planCentre.Y, planeZ};
-                    state.FootholdNormal = Pcmf::Vector3{0.0F, 0.0F, 1.0F};
-                    // The foothold is the footbox centre on the tread, so the ankle that puts the
-                    // footbox there is the centre minus the footbox offset. Store that ankle as the
-                    // diagnostic anchor; the target recomputes it from the current foot rotation so
-                    // the boot can roll without the target following the lowest-sole argmin.
-                    state.FootholdAnchor = Pcmf::Subtract(
-                        centre,
-                        chain.FootBoxValid != 0U ? Pcmf::Rotate(ankle.Rotation, chain.FootBoxCenter) : Pcmf::Vector3{});
-                    state.HasFoothold = 1U;
-                }
-
-                state.Plan = FootContactPlan{};
-                state.Observation = FootObservation{};
-                state.Decision = FootContactDecision{};
-                float planSoleGap{0.0F};
-                if (state.HasFoothold != 0U)
-                {
-                    state.Plan.Valid = 1U;
-                    state.Plan.Tread = state.FootholdTread;
-                    state.Plan.Foothold = state.FootholdPoint;
-                    state.Plan.Normal = state.FootholdNormal;
-                    state.Plan.PlantPhase = 0.0F;
-                    state.Plan.LiftPhase = ((InData != nullptr) && (InData[limb].HasSchedule != 0U))
-                                               ? std::max(0.05F, InData[limb].LiftPhase)
-                                               : 1.0F;
-                    state.Plan.PreloadLead = std::max(0.0F, Config.PreloadLeadSeconds);
-                    state.Plan.ReleaseLag = std::max(0.0F, Config.ReleaseLagSeconds);
-                    // A stair foothold is a tread region, not a point. The 80 mm point corridor
-                    // belongs to continuous terrain; on a tread the data boundary is the tread
-                    // itself, so the foot may stand anywhere inside it and still be support.
-                    state.Plan.SupportToleranceM =
-                        std::max(std::max(0.0F, Config.SupportToleranceM),
-                                 (0.6F * std::max(0.0F, Config.TreadPitchM)) + std::max(0.0F, Config.TreadMarginM));
-                    state.Plan.RequireTwoProbes = 1U;
-                    // A backward step-down lands toe-first on the lower tread; the strong single
-                    // toe contact is the support witness there. A forward climb keeps the two-probe
-                    // rule so the step cadence and the leading boot stay authored.
-                    state.Plan.AllowStrongSingle = ((StepDirection <= 0) || macroFoot) ? 1U : 0U;
-
-                    Pcmf::Vector3 observedPoint{state.FootholdPoint};
-                    Pcmf::Vector3 observedNormal{state.FootholdNormal};
-                    float observedContactWeight{0.0F};
-                    std::int32_t observedTread{state.FootholdTread};
-                    std::uint8_t supportProbes{0U};
-                    int32_t supportPlane{-1};
-                    for (std::uint32_t plane{0U}; (plane < contact.PlaneCount) && (plane < GroundProbeCount); ++plane)
-                    {
-                        if ((contact.PlaneSize[plane] >= 2U) &&
-                            IsWalkableNormal(contact.PlaneNormal[plane], Config.WalkableCos) &&
-                            ((supportPlane < 0) || (contact.PlaneSize[plane] > supportProbes)))
-                        {
-                            supportPlane = static_cast<int32_t>(plane);
-                            supportProbes = contact.PlaneSize[plane];
-                        }
-                    }
-                    if (supportPlane >= 0)
-                    {
-                        const std::uint32_t plane{static_cast<std::uint32_t>(supportPlane)};
-                        observedPoint = contact.PlaneCentre[plane];
-                        observedNormal = contact.PlaneNormal[plane];
-                        observedContactWeight = eval[limb].Contact;
-                        if (Config.TreadPitchM > 1.0e-3F)
-                        {
-                            observedTread = static_cast<std::int32_t>(
-                                std::floor(contact.PlaneCentre[plane].X / Config.TreadPitchM));
-                        }
-                    }
-                    else if (eval[limb].Strongest >= 0)
-                    {
-                        const GroundProbeSample& observedProbe{
-                            contact.Probes[static_cast<std::uint32_t>(eval[limb].Strongest)]};
-                        observedNormal = observedProbe.Normal;
-                        observedContactWeight = eval[limb].Contact;
-                        if (Config.TreadPitchM > 1.0e-3F)
-                        {
-                            observedTread =
-                                static_cast<std::int32_t>(std::floor(observedProbe.Point.X / Config.TreadPitchM));
-                        }
-                        // Measure the corridor on the observed plane under the drawn sole. The raw
-                        // probe point sits under the heel or toe, so comparing it with a foothold at
-                        // the boot centre would reject a valid tread by foot length alone. A riser
-                        // still fails on its normal, and a wrong tread on the height at the same XY.
-                        if (observedNormal.Z > 0.7F)
-                        {
-                            observedPoint = Pcmf::Vector3{
-                                authoredSole.X,
-                                authoredSole.Y,
-                                PlaneHeightAt(observedProbe.Point, observedNormal, authoredSole.X, authoredSole.Y)};
-                        }
-                        else
-                        {
-                            observedPoint = observedProbe.Point;
-                        }
-                        supportProbes = (contact.PlaneCount > 0U) ? contact.PlaneSize[contact.PrimaryPlane] : 0U;
-                    }
-                    else if ((contact.BootHit != 0U) && IsWalkableNormal(contact.BootNormal, Config.WalkableCos))
-                    {
-                        observedPoint = contact.BootPoint;
-                        observedNormal = contact.BootNormal;
-                        observedContactWeight = 0.0F;
-                        if (Config.TreadPitchM > 1.0e-3F)
-                        {
-                            observedTread =
-                                static_cast<std::int32_t>(std::floor(contact.BootPoint.X / Config.TreadPitchM));
-                        }
-                        supportProbes = 1U;
-                    }
-
-                    // When the boot lands on the neighbouring tread, adopt that tread for this stance;
-                    // the next swing still plans one step ahead. This is a data correction (the foot's
-                    // actual contact), not a forced support.
-                    const std::int32_t treadDelta{observedTread - state.FootholdTread};
-                    if (!macroFoot && (state.StanceWeight > 0.5F) && ((treadDelta == 1) || (treadDelta == -1)) &&
-                        (Config.TreadPitchM > 1.0e-3F))
-                    {
-                        state.FootholdTread = observedTread;
-                        state.FootholdPoint =
-                            Pcmf::Vector3{observedPoint.X, observedPoint.Y, observedTread * Config.TreadRiseM};
-                        state.FootholdNormal = Pcmf::Vector3{0.0F, 0.0F, 1.0F};
-                        state.FootholdAnchor = state.FootholdPoint;
-                        state.Plan.Tread = observedTread;
-                        state.Plan.Foothold = state.FootholdPoint;
-                        state.Plan.Normal = state.FootholdNormal;
-                    }
-                    planSoleGap =
-                        Pcmf::Dot(state.Plan.Normal, Pcmf::Subtract(authoredSole, state.Plan.Foothold)) - Config.Skin;
-                    state.Observation.Point = observedPoint;
-                    state.Observation.Normal = observedNormal;
-                    state.Observation.Tread = observedTread;
-                    state.Observation.SupportProbes = supportProbes;
-                    state.Observation.ContactProbes =
-                        static_cast<std::uint8_t>(std::min(contact.ContactCount, GroundProbeCount));
-                    // The boot column is a second, independent contact measurement. A fast toe or
-                    // ball plant can be the only probe that reaches the tread; the column confirms the
-                    // boot is standing on it instead of grazing a nosing.
-                    state.Observation.BootConfirmed =
-                        ((contact.BootHit != 0U) && (contact.BootGap <= Config.ContactZeroGapM)) ? 1U : 0U;
-                    state.Observation.GapM = planSoleGap;
-                    state.Observation.Phase = ((InData != nullptr) && (InData[limb].HasSchedule != 0U))
-                                                  ? InData[limb].Phase
-                                                  : ((stance > 0.5F) ? 0.5F : -1.0e3F);
-                    state.Observation.ContactWeight = observedContactWeight;
-                    state.Observation.HasContact =
-                        ((observedContactWeight > Config.ContactWeightFloor) || (planSoleGap <= Config.PreloadGapM))
-                            ? 1U
-                            : 0U;
-                    eval[limb].SupportProbes = supportProbes;
-                    eval[limb].ContactProbes =
-                        static_cast<std::uint8_t>(std::min(contact.ContactCount, GroundProbeCount));
-                    state.ContactProbes = eval[limb].ContactProbes;
-                    state.Decision = ArbitrateFootContact(state.Plan, state.Observation);
-
-                    // The plan owns the target and the body-height plane. Only the arbiter may turn
-                    // it into a support fact: a support role anchors and loads; a preload descends;
-                    // a swing blocker only reports the collision.
-                    eval[limb].SupportPoint = state.FootholdPoint;
-                    eval[limb].SupportNormal = state.FootholdNormal;
-                    eval[limb].FootPoint = state.FootholdPoint;
-                    eval[limb].FootNormal = state.FootholdNormal;
-                    eval[limb].HasPlane = 1U;
-                    eval[limb].LandingPoint = state.FootholdPoint;
-                    eval[limb].LandingNormal = state.FootholdNormal;
-                    eval[limb].HasLanding = 1U;
-                    eval[limb].LandingGap = planSoleGap;
-                    if (state.Decision.CanAnchor != 0U)
-                    {
-                        eval[limb].Contact = std::max(eval[limb].Contact, 0.5F);
-                        eval[limb].Pre = 0.0F;
-                        state.PredictWeight = 0.0F;
-                        state.Anchor = state.FootholdAnchor;
-                        state.HasAnchor = 1U;
-                        state.SuctionLatched = 1U;
-                        state.HasSupportPlane = 1U;
-                        state.HasFootPlane = 1U;
+                        observedPoint = Pcmf::Vector3{
+                            authoredSole.X,
+                            authoredSole.Y,
+                            PlaneHeightAt(observedProbe.Point, observedNormal, authoredSole.X, authoredSole.Y)};
                     }
                     else
                     {
-                        state.SuctionLatched = 0U;
-                        state.HasAnchor = 0U;
+                        observedPoint = observedProbe.Point;
                     }
+                    supportProbes = (contact.PlaneCount > 0U) ? contact.PlaneSize[contact.PrimaryPlane] : 0U;
+                }
+                else if ((contact.BootHit != 0U) && IsWalkableNormal(contact.BootNormal, Config.WalkableCos))
+                {
+                    observedPoint = contact.BootPoint;
+                    observedNormal = contact.BootNormal;
+                    observedContactWeight = 0.0F;
+                    if (Config.TreadPitchM > 1.0e-3F)
+                    {
+                        observedTread = static_cast<std::int32_t>(std::floor(contact.BootPoint.X / Config.TreadPitchM));
+                    }
+                    supportProbes = 1U;
+                }
+
+                // When the boot lands on the neighbouring tread, adopt that tread for this stance;
+                // the next swing still plans one step ahead. This is a data correction (the foot's
+                // actual contact), not a forced support.
+                const std::int32_t treadDelta{observedTread - state.FootholdTread};
+                if (!macroFoot && (state.StanceWeight > 0.5F) && ((treadDelta == 1) || (treadDelta == -1)) &&
+                    (Config.TreadPitchM > 1.0e-3F))
+                {
+                    state.FootholdTread = observedTread;
+                    state.FootholdPoint =
+                        Pcmf::Vector3{observedPoint.X, observedPoint.Y, observedTread * Config.TreadRiseM};
+                    state.FootholdNormal = Pcmf::Vector3{0.0F, 0.0F, 1.0F};
+                    state.FootholdAnchor = state.FootholdPoint;
+                    state.Plan.Tread = observedTread;
+                    state.Plan.Foothold = state.FootholdPoint;
+                    state.Plan.Normal = state.FootholdNormal;
+                }
+                planSoleGap =
+                    Pcmf::Dot(state.Plan.Normal, Pcmf::Subtract(authoredSole, state.Plan.Foothold)) - Config.Skin;
+                state.Observation.Point = observedPoint;
+                state.Observation.Normal = observedNormal;
+                state.Observation.Tread = observedTread;
+                state.Observation.SupportProbes = supportProbes;
+                state.Observation.ContactProbes =
+                    static_cast<std::uint8_t>(std::min(contact.ContactCount, GroundProbeCount));
+                // The boot column is a second, independent contact measurement. A fast toe or
+                // ball plant can be the only probe that reaches the tread; the column confirms the
+                // boot is standing on it instead of grazing a nosing.
+                state.Observation.BootConfirmed =
+                    ((contact.BootHit != 0U) && (contact.BootGap <= Config.ContactZeroGapM)) ? 1U : 0U;
+                state.Observation.GapM = planSoleGap;
+                state.Observation.Phase = ((InData != nullptr) && (InData[limb].HasSchedule != 0U))
+                                              ? InData[limb].Phase
+                                              : ((stance > 0.5F) ? 0.5F : -1.0e3F);
+                state.Observation.ContactWeight = observedContactWeight;
+                state.Observation.HasContact =
+                    ((observedContactWeight > Config.ContactWeightFloor) || (planSoleGap <= Config.PreloadGapM)) ? 1U
+                                                                                                                 : 0U;
+                eval[limb].ContactProbes = static_cast<std::uint8_t>(std::min(contact.ContactCount, GroundProbeCount));
+                state.ContactProbes = eval[limb].ContactProbes;
+                state.Decision = ArbitrateFootContact(state.Plan, state.Observation);
+
+                // The plan owns the target and the body-height plane. Only the arbiter may turn
+                // it into a support fact: a support role anchors and loads; a preload descends;
+                // a swing blocker only reports the collision.
+                eval[limb].SupportPoint = state.FootholdPoint;
+                eval[limb].SupportNormal = state.FootholdNormal;
+                eval[limb].FootPoint = state.FootholdPoint;
+                eval[limb].FootNormal = state.FootholdNormal;
+                eval[limb].HasPlane = 1U;
+                eval[limb].LandingPoint = state.FootholdPoint;
+                eval[limb].LandingNormal = state.FootholdNormal;
+                eval[limb].HasLanding = 1U;
+                eval[limb].LandingGap = planSoleGap;
+                if (state.Decision.CanAnchor != 0U)
+                {
+                    eval[limb].Contact = std::max(eval[limb].Contact, 0.5F);
+                    eval[limb].Pre = 0.0F;
+                    state.PredictWeight = 0.0F;
+                    state.Anchor = state.FootholdAnchor;
+                    state.HasAnchor = 1U;
+                    state.SuctionLatched = 1U;
+                    state.HasSupportPlane = 1U;
+                    state.HasFootPlane = 1U;
+                }
+                else
+                {
+                    state.SuctionLatched = 0U;
+                    state.HasAnchor = 0U;
                 }
             }
             // A foot that has left the ground must release its anchor. The stair lock is
@@ -3503,68 +3410,6 @@ namespace Cbl::Demo::PcmfLab
             state.LandingNormal = eval[limb].LandingNormal;
             state.LandingGap = eval[limb].LandingGap;
             state.Straddled = 0U;
-        }
-
-        // A diagonal stance keeps the authored feet on their probe planes and uses the fixed
-        // nosing plane as the support fact. A discrete tread foothold would place one boot on a
-        // tread it is crossing, and the body-height cap would crouch to keep both reaches valid.
-        // The macro plane is continuous across the flight, so it is the correct support for a
-        // stance that is not aligned with the stair axis. The drive still receives a load for the
-        // scheduled stance; the feet are not anchored, so the authored foot motion stays intact.
-        if (diagonalStairStance && (UseReferencePlane != 0U) && (std::fabs(ReferenceNormal.Z) > 1.0e-4F))
-        {
-            const float macroBodyZ{
-                (ReferenceOffset - (ReferenceNormal.X * InBodyPosition.X) - (ReferenceNormal.Y * InBodyPosition.Y)) /
-                ReferenceNormal.Z};
-            for (std::uint32_t limb{0U}; limb < limbCount; ++limb)
-            {
-                if (LimbValid[limb] == 0U)
-                {
-                    continue;
-                }
-                LimbState& state{Limbs[limb]};
-                const float stance{Clamp(eval[limb].Stance, 0.0F, 1.0F)};
-                const Pcmf::Vector3 sole{eval[limb].AuthoredSole};
-                const float solePlaneZ{(ReferenceOffset - (ReferenceNormal.X * sole.X) - (ReferenceNormal.Y * sole.Y)) /
-                                       ReferenceNormal.Z};
-                const Pcmf::Vector3 footPoint{sole.X, sole.Y, solePlaneZ};
-                eval[limb].SupportPoint = Pcmf::Vector3{InBodyPosition.X, InBodyPosition.Y, macroBodyZ};
-                eval[limb].SupportNormal = Pcmf::Vector3{0.0F, 0.0F, 1.0F};
-                eval[limb].FootPoint = footPoint;
-                eval[limb].FootNormal = Pcmf::Vector3{0.0F, 0.0F, 1.0F};
-                eval[limb].HasPlane = 1U;
-                eval[limb].LandingPoint = footPoint;
-                eval[limb].LandingNormal = Pcmf::Vector3{0.0F, 0.0F, 1.0F};
-                eval[limb].HasLanding = 1U;
-                eval[limb].LandingGap = sole.Z - solePlaneZ - Config.Skin;
-                eval[limb].Contact = std::max(eval[limb].Contact, stance);
-                state.HasFoothold = 0U;
-                state.HasAnchor = 0U;
-                state.SuctionLatched = 0U;
-                state.HasSupportPlane = 1U;
-                state.HasFootPlane = 1U;
-                state.HasLandingPlane = 1U;
-                state.SupportPoint = eval[limb].SupportPoint;
-                state.SupportNormal = eval[limb].SupportNormal;
-                state.FootPoint = eval[limb].FootPoint;
-                state.FootNormal = eval[limb].FootNormal;
-                state.LandingPoint = eval[limb].LandingPoint;
-                state.LandingNormal = eval[limb].LandingNormal;
-                state.LandingGap = eval[limb].LandingGap;
-                state.PlantWeight = stance;
-                state.PredictWeight = 0.0F;
-                state.LockWeight = 0.0F;
-                state.LockTarget = 0.0F;
-                eval[limb].Lock = 0.0F;
-                state.Plan = FootContactPlan{};
-                state.Decision = FootContactDecision{};
-                if (stance > 0.5F)
-                {
-                    state.Decision.Role = FootContactRole::Support;
-                    state.Decision.CanLoad = 1U;
-                    state.Decision.SupportWeight = 1.0F;
-                }
-            }
         }
 
         // A foothold the clip schedules is also a reach fact for the body. The pelvis cannot stay
@@ -3636,7 +3481,7 @@ namespace Cbl::Demo::PcmfLab
             plannedReachBodyCap = forwardCapMax;
         }
 
-        // ===== 2. Body height: softmin over the current support facts. ===== H2
+        // ===== 2. Body height: softmin over the current support facts. =====
         // A staircase is a discretised slope for the body. Its fixed reference plane through the
         // nosings is the continuous height authority: a tread boundary is a foot fact, not a
         // body-target jump. The plane also sets the climb rate the rate limiter must allow, or a
@@ -3829,7 +3674,7 @@ namespace Cbl::Demo::PcmfLab
             HeldBodyZ = InBodyPosition.Z;
             HasHeld = 0U;
         }
-        // ===== 3. Foot targets: weighted blend of authored, anchor, and landing. ===== H2
+        // ===== 3. Foot targets: weighted blend of authored, anchor, and landing. =====
         const Pcmf::Vector3 bodyAfter{InBodyPosition.X, InBodyPosition.Y, OutResult.BodyZ};
         const float bodyShift{OutResult.BodyZ - InBodyPosition.Z};
         Pcmf::WorldPose world{};
@@ -3852,7 +3697,6 @@ namespace Cbl::Demo::PcmfLab
             const float thickness{std::max(0.0F, Config.SoleThickness[limb])};
             Pcmf::Vector3 freeAnkle{authoredAnkle.Translation};
             freeAnkle.Z += bodyShift;
-            eval[limb].FreeAnkle = freeAnkle;
             Pcmf::Quaternion desiredFoot{authoredAnkle.Rotation};
             const bool alignForStep{(eval[limb].Stance > 0.5F) || (eval[limb].Plant > 0.05F) ||
                                     (eval[limb].Pre > 0.05F)};
@@ -4007,22 +3851,6 @@ namespace Cbl::Demo::PcmfLab
                     target = Pcmf::Add(target, Pcmf::Scale(eval[limb].FootNormal, Config.Skin - clearance));
                 }
             }
-            // A free boot may clear a riser, but its sole must not be raised above the clip's
-            // own measured lift. A stair plan or clearance guard can otherwise lift a swing
-            // boot half a metre above the authored arc, which puts the knee above the hip and
-            // folds the leg. The cap applies only to an unanchored, unplanted foot; a stance or
-            // a landing approach keeps its exact target. The final box correction below still
-            // runs, so this cap cannot leave the skinned foot inside a riser.
-            if ((InData != nullptr) && (InData[limb].HasSchedule != 0U) && (InData[limb].FootLiftM > 0.0F) &&
-                (lockWeight <= 0.05F) && (eval[limb].Stance <= 0.5F) && (eval[limb].Pre <= 0.50F))
-            {
-                const float maxSoleZ{freeAnkle.Z + lowest.Z + InData[limb].FootLiftM + Config.Skin};
-                const float liftedSoleZ{target.Z + lowest.Z};
-                if (liftedSoleZ > maxSoleZ)
-                {
-                    target.Z -= (liftedSoleZ - maxSoleZ);
-                }
-            }
             if (InWorld != nullptr)
             {
                 Pcmf::Transform targetAnkle{};
@@ -4077,6 +3905,7 @@ namespace Cbl::Demo::PcmfLab
                           sideLock,
                           forwardSide,
                           Config.MaxReachScale,
+                          Config.MaxKneePlaneRateRadPerSec * delta,
                           clampM))
             {
                 eval[limb].TargetAnkle = target;
@@ -4086,23 +3915,9 @@ namespace Cbl::Demo::PcmfLab
             state.TargetAnkle = target;
             state.Correction = Pcmf::Subtract(target, authoredAnkle.Translation);
             state.HasLastSolve = 1U;
-            if ((chain.KneeJoint < world.JointCount) && (chain.HipJoint < world.JointCount))
-            {
-                const Pcmf::Vector3 drawnSide{Pcmf::Subtract(world.Joints[chain.KneeJoint].Translation,
-                                                             world.Joints[chain.HipJoint].Translation)};
-                const Pcmf::Vector3 axis{
-                    Pcmf::Subtract(world.Joints[ankleJoint].Translation, world.Joints[chain.HipJoint].Translation)};
-                const float axisLength{Pcmf::Length(axis)};
-                if ((axisLength > 1.0e-5F) && (Pcmf::Length(drawnSide) > 0.005F))
-                {
-                    state.KneeSide = Reject(drawnSide, Pcmf::Scale(axis, 1.0F / axisLength));
-                    state.HasKneeSide = 1U;
-                }
-            }
         }
 
-        // ===== 4. Report the drawn pose after the leg solves. ===== H2
-        // ===== 3b. Whole-foot OBB correction: the leg solve can push the skinned foot
+        // ===== 4. Whole-foot OBB correction: the leg solve can push the skinned foot
         // volume into a riser even when the sole points are clear. Re-query the drawn foot and
         // lift the ankle target until the full box is outside the stair.
         if (InWorld != nullptr)
@@ -4159,6 +3974,7 @@ namespace Cbl::Demo::PcmfLab
                                  sideLock,
                                  forwardSide,
                                  Config.MaxReachScale,
+                                 Config.MaxKneePlaneRateRadPerSec * delta,
                                  clampM))
                     {
                         state.TargetAnkle = target;
@@ -4173,6 +3989,7 @@ namespace Cbl::Demo::PcmfLab
             }
         }
 
+        // ===== 5. Report the drawn pose after the leg solves. =====
         Pcmf::WorldPose finalWorld{};
         Pcmf::EvaluateFk(Skeleton, InOutPose, bodyAfter, InBodyYaw, finalWorld);
         for (std::uint32_t limb{0U}; limb < limbCount; ++limb)
@@ -4196,22 +4013,7 @@ namespace Cbl::Demo::PcmfLab
             result.Anchored = ((eval[limb].Lock > 0.5F) && (state.Decision.CanAnchor != 0U)) ? 1U : 0U;
             result.Swing = (result.Anchored != 0U) ? 0U : 1U;
             result.Suction = (state.SuctionLatched != 0U) ? 1U : 0U;
-            result.ContactRole = static_cast<std::uint8_t>(state.Decision.Role);
-            result.RejectMask = state.Decision.RejectMask;
-            const GroundLimbContact& probeContact{InGround.Limbs[limb]};
-            result.ContactProbes = static_cast<std::uint8_t>(std::min(probeContact.ContactCount, GroundProbeCount));
-            result.SupportProbes = (probeContact.PlaneCount > 0U) ? probeContact.PlaneSize[probeContact.PrimaryPlane]
-                                                                  : static_cast<std::uint8_t>(0U);
-            result.CanAnchor = state.Decision.CanAnchor;
-            result.CanLoad = state.Decision.CanLoad;
-            result.SupportWeight = state.Decision.SupportWeight;
-            result.ObservedTread = state.Observation.Tread;
-            result.ContactGapM = state.Observation.GapM;
-            result.ContactStrength = state.Observation.ContactWeight;
-            result.ContactCorridorM = (state.Plan.Valid != 0U)
-                                          ? Pcmf::Length(Pcmf::Subtract(state.Observation.Point, state.Plan.Foothold))
-                                          : 0.0F;
-            result.SupportToleranceM = state.Plan.SupportToleranceM;
+            FillContactDiagnostics(result, state, InGround.Limbs[limb]);
             result.Straddled = 0U;
             result.Probe = eval[limb].Strongest;
             result.PlanePoint = eval[limb].FootPoint;
@@ -4231,15 +4033,9 @@ namespace Cbl::Demo::PcmfLab
                 result.Ankle = ankle.Translation;
                 result.Sole = sole;
                 result.SoleOffset = Pcmf::Subtract(sole, ankle.Translation);
+                ReportDrawnKnee(chain, finalWorld, authored, result, state);
                 result.Foot = state.TargetFoot;
                 result.FootDraw = ankle.Rotation;
-                if ((chain.HipJoint < finalWorld.JointCount) && (chain.KneeJoint < finalWorld.JointCount))
-                {
-                    const Pcmf::Vector3 hip{finalWorld.Joints[chain.HipJoint].Translation};
-                    const Pcmf::Vector3 knee{finalWorld.Joints[chain.KneeJoint].Translation};
-                    result.KneeAboveHip =
-                        ((ankle.Translation.Z < (hip.Z - 0.02F)) && (knee.Z > (hip.Z + 0.01F))) ? 1U : 0U;
-                }
                 result.FootholdTread = (state.HasFoothold != 0U) ? state.FootholdTread : 0;
                 if ((Config.TreadPitchM > 1.0e-3F) && (Config.TreadRiseM > 1.0e-4F))
                 {
@@ -4364,10 +4160,16 @@ namespace Cbl::Demo::PcmfLab
             ReferenceNormal = Pcmf::Vector3{0.0F, 0.0F, 1.0F};
             ReferenceOffset = 0.0F;
             UseReferencePlane = 0U;
+            Config.ReferenceNormal = ReferenceNormal;
+            Config.ReferenceOffset = ReferenceOffset;
+            Config.UseReferencePlane = UseReferencePlane;
             return;
         }
         ReferenceNormal = Pcmf::Scale(InNormal, 1.0F / length);
         ReferenceOffset = InOffset / length;
         UseReferencePlane = 1U;
+        Config.ReferenceNormal = ReferenceNormal;
+        Config.ReferenceOffset = ReferenceOffset;
+        Config.UseReferencePlane = UseReferencePlane;
     }
 }  // namespace Cbl::Demo::PcmfLab

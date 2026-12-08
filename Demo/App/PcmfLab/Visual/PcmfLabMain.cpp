@@ -1278,19 +1278,6 @@ namespace
                 std::fprintf(file, "end = %.6f\n", static_cast<double>(window.EndS));
             }
 
-            // TEMPORARY VERIFICATION: print the baked plantedness curve of the two walk loops.
-            if ((std::strcmp(name, "Walk_Fwd_Loop") == 0) || (std::strcmp(name, "Walk_Bwd_Loop") == 0))
-            {
-                for (std::uint32_t foot{0U}; foot < 2U; ++foot)
-                {
-                    std::printf("plantweight %s foot=%u:", name, static_cast<unsigned int>(foot));
-                    for (std::uint32_t sample{0U}; sample < Cbl::Demo::Animation::ClipPlantWeightSamples; ++sample)
-                    {
-                        std::printf(" %.2f", static_cast<double>(result.PlantWeight[foot][sample]));
-                    }
-                    std::printf("\n");
-                }
-            }
             ++written;
         }
         std::fclose(file);
@@ -4688,6 +4675,8 @@ namespace Cbl::Demo
                                                                  side,
                                                                  fallbackSide,
                                                                  maxReach,
+                                                                 loop.GetGroundingConfig().MaxKneePlaneRateRadPerSec *
+                                                                     frameSeconds,
                                                                  clampM);
                 }
             }

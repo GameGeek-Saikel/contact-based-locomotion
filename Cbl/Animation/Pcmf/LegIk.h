@@ -6,11 +6,12 @@
  * @file LegIk.h
  * @brief Analytic two-bone leg solve with a hinge-consistent knee.
  *
- * The hip-ankle axis leaves the leg one degree of freedom: the angle of the knee plane about
- * that axis. The authored knee supplies it; the previous drawn side is the continuity fallback
- * when the authored knee lies on the axis. Its lateral axis is the knee hinge, so the plane
- * follows the animation instead of the body facing or the travel direction. Both bones then
- * share the hinge axis, which makes the knee local rotation a single-axis rotation.
+ * The hip-ankle axis leaves the leg one degree of freedom: the swivel angle of the knee plane
+ * about that axis. The authored knee hinge supplies the plane and stays defined at full
+ * extension; the authored knee offset corrects it while that offset is measurable; the previous
+ * drawn side is the continuity fact. The solve blends these facts and budgets the plane's
+ * rotation, so a changing foot target cannot flip the knee across the leg. Both bones share the
+ * hinge axis, which makes the knee local rotation a single-axis rotation.
  *
  * The solve is a pure function of its input. It reads no pose history, keeps no state, and
  * allocates nothing.
@@ -31,7 +32,7 @@ namespace Cbl::Pcmf
         /** Desired ankle position; the solve clamps it to the leg reach. */
         Vector3 AnkleTarget{};
 
-        /** Authored thigh lateral axis; the knee plane is perpendicular to it. */
+        /** Fallback lateral axis, used only when no knee hinge, pole, or side lock defines the plane. */
         Vector3 HingeAxis{};
 
         /** Authored knee offset from the hip; its side of the bend axis picks the solve branch. */
@@ -48,6 +49,16 @@ namespace Cbl::Pcmf
         Vector3 Pole{};
 
         /**
+         * Authored knee hinge axis in world space; zero disables it.
+         *
+         * This is the knee joint's own lateral axis, not the hip's. A joint hinge stays defined
+         * when the knee is straight, while a knee offset collapses to zero there and its
+         * direction becomes noise. The solve uses it as the plane reference when the pole is
+         * weak, so a near-straight leg keeps the authored bend plane instead of inventing one.
+         */
+        Vector3 KneeHinge{};
+
+        /**
          * Optional previous knee side offset in world space, metres.
          *
          * The caller stores the previous solve's knee minus hip, projected off the previous
@@ -60,6 +71,16 @@ namespace Cbl::Pcmf
          * the pole degenerates near full extension.
          */
         Vector3 SideLock{};
+
+        /**
+         * Largest knee-plane rotation this solve may apply, radians; zero disables the limit.
+         *
+         * The knee plane is the swivel angle about the hip-ankle axis. The caller sets this from
+         * the tick duration so the plane cannot jump from one side of the leg to the other in a
+         * single frame. It is a continuity budget, not a pose threshold: every positive value
+         * still converges to the data.
+         */
+        float MaxPlaneStepRadians{0.0F};
 
         /**
          * Optional fallback knee side in world space, any length.

@@ -4,24 +4,24 @@ The drive is the only authored force in CBL. A designer writes one signed contac
 animation, limb, and contact index. The kernel turns the active rows into a per-limb plant and
 delivers the row's signed impulse over the contact window.
 
-## The row
+## Row
 
 | Field | Unit | Meaning |
 |---|---|---|
-| `friction` | Q16.16 | Minimum static friction the row demands; a report, not the runtime cone |
+| `friction` | coefficient | Minimum static friction the row demands; a report, not the runtime cone |
 | `onset` | s | Delay after the first loaded tick before delivery starts |
 | `impulse` | N s | Forward lobe in character coordinates: forward, right, up (up is zero) |
 | `shape` | cumulative | Signed curve samples over the delivery window |
 
-The row net is `G(1) * impulse`. A shape may take impulse back before it pushes or as a
-trailing brake. Positive increments normalize to one; the last sample is the net share.
+The row net is `G(1) * impulse`. A shape may take impulse back before it pushes or as a trailing
+brake. Positive increments normalize to one; the last sample is the net share.
 
 ## Bank
 
 The bake maps authoring names to numeric ids and writes a `Drive::Bank`: character limits,
 media rows, external presets, policy, and at most 256 rows. The kernel reads the bank once.
 `ValidateBank` checks magic, format, bounds, duplicates, and row validity. The host caches the
-validated result and sets `StepInput::BankPrevalidated`; the step then checks only the header.
+validated result and sets `StepInput::BankPrevalidated`; the step then checks the header only.
 
 ## Directive
 
@@ -62,16 +62,16 @@ each drive tick     deliver round(gross * (G(s_next) - G(s_now)))
 plant loss          report WindupMiss or ImpulseShort
 ```
 
-One clock, one window, one signed counter per plant. The host converts onset to whole ticks
-with `ceil(onset * steps_per_second)`. The last tick flushes the remainder, so rounding cannot
-strand a quantum.
+One clock, one window, one signed counter per plant. The host converts onset to whole ticks with
+`ceil(onset * steps_per_second)`. The last tick flushes the remainder, so rounding cannot strand
+a quantum.
 
 ## Curve and direction
 
 ```text
 G(0)     = 0
-G(i/L)   = shape[i - 1]
-G(1)     = shape[L - 1]
+G(i/L)   = curve sample at i/L
+G(1)     = row net share
 gross    = net / G(1)
 J_tick   = round(gross * (G(s_next) - G(s_now)))
 ```
@@ -87,9 +87,9 @@ animation and the phase.
 
 ## Friction cone
 
-The brake is served first. The support and drive are scaled by one lambda per plant. A row
-whose demand exceeds the material reports `GripDemand`; the runtime cone still uses the
-project medium.
+The brake is served first. The support and drive are scaled by one lambda per plant. A row whose
+demand exceeds the material reports `GripDemand`; the runtime cone still uses the project
+medium.
 
 ## Ground-strength support
 
@@ -121,3 +121,14 @@ ground because `sin(theta) = 0`.
 | G11 | The transition brake stops from 8 m/s in 0.815 s at 1 g |
 | G12 | The ledger closes within its documented quantum |
 | G13 | Multi-plant braking never reverses the body |
+
+## Source map
+
+| Path | Content |
+|---|---|
+| `Cbl/Core/Drive/Bank.*` | Bank layout, validation, media, policy |
+| `Cbl/Core/Drive/Directive.*` | Committed directives and validation |
+| `Cbl/Core/Drive/Resolve.*`, `ResolvedRow.*` | Active-row blend into per-limb rows |
+| `Cbl/Core/Drive/Plant.*`, `Curve.*` | Plant clock, window, and signed delivery |
+| `Cbl/Core/Drive/TransitionBrake.*`, `Support.*` | Brake and ground-strength support |
+| `Cbl/Core/Drive/Step.*`, `Energy.*` | Ordered step, integration, and ledger |

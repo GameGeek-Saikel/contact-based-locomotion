@@ -50,7 +50,7 @@ Speed is an outcome, not a setpoint. A pure-physics host samples one clip, probe
 soles, anchors the stance feet, and solves the legs; the clip supplies pose, never body state. A
 browser studio analyzes clips, fits the rows, bakes the bank, and previews the replay. The paper
 states the model, the kernel order, the host pipeline, and the measured limits: 38 passing CTest
-entries, a 2.0 microsecond drive step, and a 9.5 microsecond contact-load step per actor on the
+entries, a 1.55 microsecond drive step, and a 7.7 microsecond contact-load step per actor on the
 development host. The fused and animation layers are experimental and are not claimed.
 \end{abstract}
 
@@ -235,28 +235,21 @@ around the body; their height depends only on the forward coordinate, so lateral
 on the same profile. A fast stair gait uses the macro nosing plane for the pelvis and the foot
 placement; a discrete tread snap would fold the front leg.
 
-\subsection{Stair traversal and knee validity}
+\subsection{Stair traversal}
 
-The stair plan is a support decision, not an implicit consequence of the terrain. Let
-$v_x$ and $v_y$ be the horizontal body velocity. Travel is axis-aligned when
-\begin{equation}
-|v_x| > 0.05 \ \text{m/s} \quad\text{and}\quad |v_x| > 1.25 |v_y|.
-\end{equation}
-An axis-aligned gait plans one discrete tread per step. A diagonal gait does not: it uses the
-fixed nosing plane
-\begin{equation}
-z_m(x,y) = \frac{r - n_x x - n_y y}{n_z}
-\end{equation}
-as its support, keeps the authored feet, and grants the scheduled stance a load without an
-anchor. A pure lateral gait keeps the tread plan but does not force a step. The ratio is also
-used by the travel fallback when the velocity is below the threshold.
+The stair plan is a support decision, not an implicit consequence of the terrain. Every clip,
+regardless of travel direction, goes through the same foothold, contact-arbiter, and anchor
+path. There is no clip-name or direction branch. A diagonal or lateral stride must therefore
+produce a real per-foot contact plan; if it cannot, the arbiter refuses support instead of
+granting a scheduled load without an anchor.
 
-Two further guards keep the leg out of the folded pose. A free swing target is capped at the
-clip's measured foot lift: the sole may not rise above
-$z_{\mathrm{authored}} + \mathrm{lift} + \mathrm{skin}$. If the ankle target is below the hip,
-the leg solve projects an upward authored knee pole onto the horizontal plane before the
-two-bone solve. The headless audit reports both the result as 	exttt{kneeabove} and the
-target-to-ankle gap as 	exttt{targetgap}.
+One general knee-plane rule keeps the plane continuous. The solve parameterizes the
+knee plane by its swivel angle about the hip--ankle axis and reads that angle from the authored
+knee hinge, the length-weighted authored knee offset, and the previous drawn side. The plane
+turns toward the data at a bounded angular rate and never crosses the leg, so a stair target
+that moves the foot in one tick cannot throw the knee sideways. If the ankle target is below the
+hip, an upward pole is first projected onto the horizontal plane. The headless audit reports the
+resulting fact as \texttt{kneeabove} and the target-to-ankle gap as \texttt{targetgap}.
 
 \section{Studio}
 
@@ -285,12 +278,10 @@ suite, PCMF suite, coupling suite, pure-physics probes, self-check, and benchmar
 \toprule
 Workload & Command & Result \\
 \midrule
-Drive step, prevalidated bank & \texttt{--drive-only} & \SI{2.014}{\micro\second} \\
-Drive step, per-tick validation & \texttt{--drive-only} & \SI{2.283}{\micro\second} \\
-Contact load, 64 actors & \texttt{--contact-only} & \SI{9.456}{\micro\second} \\
-Host move & \texttt{--host-only} & \SI{6}{\micro\second}, 0 B \\
-Physics startup, one clip & \texttt{--mode physics} & \SI{384}{\milli\second} \\
-Physics startup, all 26 clips & \texttt{--dump-clip-analysis} & \SI{496}{\milli\second} \\
+Drive step, prevalidated bank & \texttt{--drive-only} & \SI{1.55}{\micro\second} \\
+Drive step, per-tick validation & \texttt{--drive-only} & \SI{1.69}{\micro\second} \\
+Contact load, 64 actors & \texttt{--contact-only} & \SI{7.72}{\micro\second} \\
+Host move & \texttt{--host-only} & \SI{5.9}{\micro\second}, 0 B \\
 CTest entries & \texttt{ctest --preset dev} & 38 passed \\
 Studio unit suite & \texttt{npm test} & 419 passed, 1 skipped \\
 \bottomrule
@@ -298,10 +289,9 @@ Studio unit suite & \texttt{npm test} & 419 passed, 1 skipped \\
 \end{table}
 
 The contact budget is \SI{0.150}{\milli\second} per actor tick; the measured contact step is
-6.3\% of it. The drive step is not the dominant demo cost: clip sampling, probes, and leg IK are
-host-side. A 3000-frame diagonal stair probe reports \texttt{kneeabove=0}, no unsupported stance,
-and a \SI{19}{\milli\metre} target-to-ankle gap; the lateral stair probe passes under the same
-audit. The numbers are measurements, not CI gates; re-measure on the target CPU.
+5.1\% of it. The drive step is not the dominant demo cost: clip sampling, probes, and leg IK are
+host-side. The lateral stair probe passes the same contact audit used by the fore/aft probes.
+The numbers are measurements, not CI gates; re-measure on the target CPU.
 
 \section{Limitations}
 
@@ -311,10 +301,8 @@ model is not a general rigid-body simulator.
 
 The fused and animation layers are experimental. They build and start, but they are not part of
 the acceptance suite and are not claimed as evidence for the architecture. The demo's
-pure-physics probes cover flat, slope, stairs, jog, strafe, one-shot, clip-switch, and diagonal
-and lateral stair behaviour; they do not establish animation quality or perceptual realism.
-Diagonal stair support is the macro nosing plane, not a discrete tread contact; it is a support
-abstraction with a bounded target gap, not a claim of exact step placement.
+pure-physics probes cover flat, slope, stairs, jog, strafe, one-shot, clip-switch, and lateral
+stair behaviour; they do not establish animation quality or perceptual realism.
 
 The transition brake and the ground-strength support are implemented and tested, but their
 parameters are character capabilities, not universal constants. A weaker character or a slippery
@@ -327,7 +315,7 @@ and contact index. A deterministic kernel resolves the row into a plant, deliver
 friction cone, brakes the body at one gravity when the input retires, and integrates horizontal
 displacement. The animation supplies pose and a contact proposal; it never writes body state. The
 pure-physics host closes the loop on flat, slope, and stair terrain with measured foot anchors and
-a 2.0 microsecond drive step. The studio closes the authoring loop from clip analysis to bank bake
+a 1.55 microsecond drive step. The studio closes the authoring loop from clip analysis to bank bake
 and replay.
 
 \begin{thebibliography}{9}

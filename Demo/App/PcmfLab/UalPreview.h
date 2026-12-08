@@ -17,8 +17,8 @@
  * becomes the PCMF body-root joint; the UAL root node keeps its bind frame while the
  * pelvis removes that bind root rotation from the composed world delta. Local transforms convert with
  * `q_pcmf = F * A_parent * q_ual * A_joint^-1 * F^-1`, where `A` is the kernel-frame bind
- * world rotation and `F` is a 180 degree yaw that turns the UAL facing (-Y) into the
- * kernel facing (+Y).
+ * world rotation and `F` is a 180 degree yaw that turns the UAL facing (-X) into the
+ * kernel facing (+X).
  */
 
 #pragma once
@@ -77,8 +77,6 @@ namespace Cbl::Demo::PcmfLab
 
         [[nodiscard]] bool IsInitialized() const noexcept;
 
-        [[nodiscard]] bool IsFieldReady() const noexcept;
-
         /** @return The retargeted PCMF skeleton rooted at the pelvis. */
         [[nodiscard]] const Pcmf::Skeleton& GetSkeleton() const noexcept;
 
@@ -114,17 +112,11 @@ namespace Cbl::Demo::PcmfLab
                                           Pcmf::Pose& OutPose,
                                           Pcmf::Vector3* OutRootOffset = nullptr) noexcept;
 
-        /** @return The asset clip behind one field primitive, or -1 when there is none. */
-        [[nodiscard]] std::int32_t GetPrimitiveClip(std::uint32_t InPrimitiveIndex) const noexcept;
-
         /** @return The number of primitives the clip table exposes. */
         [[nodiscard]] std::uint32_t GetPrimitiveCount() const noexcept;
 
         /** @return The primitive identity and measures at one index; empty when out of range. */
         [[nodiscard]] const Pcmf::FieldPrimitiveInfo& GetPrimitiveInfo(std::uint32_t InPrimitiveIndex) const noexcept;
-
-        /** @return The primitive table in field order. */
-        [[nodiscard]] const std::vector<Pcmf::FieldPrimitiveInfo>& GetPrimitiveInfos() const noexcept;
 
         /** @return The asset clip behind one showcase animation, or -1 when there is none. */
         [[nodiscard]] std::int32_t GetShowcaseClip(std::uint32_t InShowcaseIndex) const noexcept;

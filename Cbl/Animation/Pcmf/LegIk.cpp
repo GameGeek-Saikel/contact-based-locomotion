@@ -21,6 +21,37 @@ namespace Cbl::Pcmf
         {
             return Subtract(InValue, Scale(InAxis, Dot(InValue, InAxis)));
         }
+
+        /** @return The hermite smoothstep of @p InValue between the two edges. */
+        [[nodiscard]] float SmoothStep(float InEdge0, float InEdge1, float InValue) noexcept
+        {
+            const float span{InEdge1 - InEdge0};
+            if (std::fabs(span) < 1.0e-6F)
+            {
+                return (InValue >= InEdge1) ? 1.0F : 0.0F;
+            }
+            const float t{std::clamp((InValue - InEdge0) / span, 0.0F, 1.0F)};
+            return t * t * (3.0F - (2.0F * t));
+        }
+
+        /** @return The unit direction between two unit directions on a circle, @p InAlpha from the first. */
+        [[nodiscard]] Vector3 SlerpDirection(const Vector3& InFrom, const Vector3& InTo, float InAlpha) noexcept
+        {
+            const float cosine{std::clamp(Dot(InFrom, InTo), -1.0F, 1.0F)};
+            if (cosine > 0.9999F)
+            {
+                return InTo;
+            }
+            const float angle{std::acos(cosine)};
+            const float sine{std::sin(angle)};
+            if (!(sine > 1.0e-6F))
+            {
+                return InTo;
+            }
+            const float fromWeight{std::sin((1.0F - InAlpha) * angle) / sine};
+            const float toWeight{std::sin(InAlpha * angle) / sine};
+            return Normalize(Add(Scale(InFrom, fromWeight), Scale(InTo, toWeight)));
+        }
     }  // namespace
 
     bool SolveLegIk(const LegIkInput& InInput, LegIkResult& OutResult) noexcept
@@ -64,8 +95,15 @@ namespace Cbl::Pcmf
         const Vector3 hipToAnkle{Scale(axis, 1.0F / distance)};
 
         // The knee plane holds the hip, the knee, and the ankle, so its normal is also the axis
-        // both bones rotate about. The authored pole supplies the plane; the previous side is the
-        // continuity fallback when that pole lies on the hip-ankle line.
+        // both bones rotate about. Its orientation is the swivel angle about the hip-ankle axis.
+        // Three data facts can supply it, in order of conditioning:
+        //   1. The authored knee hinge. A joint axis stays defined when the knee is straight.
+        //   2. The authored pole. It is the knee offset, so it collapses near full extension and
+        //      its direction is noise there; its confidence ramps continuously with its length.
+        //   3. The previous drawn side, which is the continuity fact, not a pose target.
+        // A hard switch between them is what throws a knee a quarter of a metre sideways in one
+        // tick on a staircase. This solve blends the candidates and never lets the plane rotate
+        // farther than the caller's step budget, so the knee position is continuous.
         Vector3 hinge{Reject(InInput.HingeAxis, hipToAnkle)};
         if (Length(hinge) < 1.0e-4F)
         {
@@ -81,55 +119,94 @@ namespace Cbl::Pcmf
         }
         hinge = Normalize(hinge);
 
-        // The knee is a full circle height off the hip-ankle line, so a hint only has to be a
-        // couple of centimetres off that line to choose the side reliably. A smaller hint is
-        // floating-point noise: using it threw the knee a quarter of a metre backwards on a
-        // staircase. Scale the floor with the leg length so the rule holds for other rigs.
+        // The knee is a full circle height off the hip-ankle line. A hint only has to be a couple
+        // of centimetres off that line to choose a side; below that it is floating-point noise.
+        // Scale the floor with the leg length so the rule holds for other rigs.
         const float minimumSide{std::max(0.010F, 0.02F * (thigh + shin))};
+        const float fullSide{std::max(minimumSide * 3.0F, 0.04F * (thigh + shin))};
         const Vector3 pole{Reject(InInput.Pole, hipToAnkle)};
         const Vector3 sideLock{Reject(InInput.SideLock, hipToAnkle)};
+        const Vector3 kneeHinge{Reject(InInput.KneeHinge, hipToAnkle)};
         const Vector3 fallback{Reject(InInput.FallbackSide, hipToAnkle)};
         const float poleSide{Length(pole)};
         const float lockSide{Length(sideLock)};
+        const float kneeHingeSide{Length(kneeHinge)};
         const float fallbackSide{Length(fallback)};
         const bool hasFallback{fallbackSide > 0.10F};
         const Vector3 fallbackDir{hasFallback ? Scale(fallback, 1.0F / fallbackSide) : Vector3{}};
+        const Vector3 poleDir{(poleSide > minimumSide) ? Scale(pole, 1.0F / poleSide) : Vector3{}};
+        const Vector3 lockDir{(lockSide > minimumSide) ? Scale(sideLock, 1.0F / lockSide) : Vector3{}};
+        const bool hasPole{poleSide > minimumSide};
+        const bool hasLock{lockSide > minimumSide};
+        const float poleWeight{SmoothStep(minimumSide, fullSide, poleSide)};
+        const float hingeWeight{SmoothStep(minimumSide, fullSide, kneeHingeSide)};
 
-        // Priority: the authored pole is the pose fact; the previous side covers a degenerate
-        // pole and a pole that has crossed the line. The old order put the previous side first,
-        // so the authored knee plane was never read after the first tick and the side slowly
-        // walked backwards as the hip passed over a planted foot. The opposite-side check is the
-        // other extreme: without it, a pole that becomes valid on the far side after a straight
-        // leg snaps the knee across the leg in one tick.
-        //
-        // The fallback side is the character's forward direction, so it is also a sanity check:
-        // near full extension the projected authored pole is a few millimetres long and can point
-        // backwards although the authored knee is forward. A knee does not hyperextend, so a hint
-        // in the back hemisphere is noise, not a pose.
-        const auto usable = [&fallbackDir, hasFallback, minimumSide](float InLength, const Vector3& InSide) noexcept
+        // The knee hinge's sign is arbitrary: the left and right rigs may point their local Y in
+        // opposite directions. Orient its bend toward the strongest available authored fact.
+        Vector3 hingeBend{};
+        if (hingeWeight > 0.0F)
         {
-            if (InLength < minimumSide)
+            hingeBend = Normalize(Cross(hipToAnkle, kneeHinge));
+            const Vector3 reference{hasPole ? poleDir : (hasLock ? lockDir : fallbackDir)};
+            if ((hasPole || hasLock || hasFallback) && (Dot(hingeBend, reference) < 0.0F))
             {
-                return false;
+                hingeBend = Scale(hingeBend, -1.0F);
             }
-            return !hasFallback || (Dot(Scale(InSide, 1.0F / InLength), fallbackDir) > -0.10F);
-        };
-        Vector3 bend{};
-        const bool poleUsable{usable(poleSide, pole)};
-        const bool lockUsable{usable(lockSide, sideLock)};
-        if (poleUsable && (!lockUsable || (Dot(pole, sideLock) >= 0.0F)))
-        {
-            bend = Scale(pole, 1.0F / poleSide);
-            hinge = Normalize(Cross(bend, hipToAnkle));
         }
-        else if (lockUsable)
+
+        // The hinge is the best-conditioned plane fact; the pole corrects it while the pole is
+        // measurably off the leg. Both are authored, so a blend cannot leave the authored pose.
+        Vector3 bend{};
+        bool haveBend{false};
+        if (hingeWeight > 0.0F)
         {
-            bend = Scale(sideLock, 1.0F / lockSide);
-            hinge = Normalize(Cross(bend, hipToAnkle));
+            bend = ((poleWeight > 0.0F) && (Dot(hingeBend, poleDir) > 0.0F))
+                       ? SlerpDirection(hingeBend, poleDir, poleWeight)
+                       : hingeBend;
+            haveBend = true;
+        }
+        else if (hasPole)
+        {
+            bend = poleDir;
+            haveBend = true;
+        }
+        else if (hasLock)
+        {
+            bend = lockDir;
+            haveBend = true;
         }
         else if (hasFallback)
         {
             bend = fallbackDir;
+            haveBend = true;
+        }
+
+        // A knee does not hyperextend: a hint on the far side of the leg from the previous drawn
+        // side is a topology change, not a pose update, and is ignored. Within the same
+        // hemisphere the plane turns toward the hint at the caller's angular budget. This is the
+        // swivel-angle filter; it keeps every input continuous even when the target ankle steps.
+        if (hasLock)
+        {
+            const float cosine{std::clamp(Dot(lockDir, bend), -1.0F, 1.0F)};
+            if (cosine < 0.0F)
+            {
+                bend = lockDir;
+            }
+            else if (InInput.MaxPlaneStepRadians > 0.0F)
+            {
+                const float angle{std::acos(cosine)};
+                if (angle > InInput.MaxPlaneStepRadians)
+                {
+                    const Vector3 turn{Cross(hipToAnkle, lockDir)};
+                    const float sign{(Dot(turn, bend) >= 0.0F) ? 1.0F : -1.0F};
+                    bend = Normalize(Add(Scale(lockDir, std::cos(InInput.MaxPlaneStepRadians)),
+                                         Scale(turn, sign * std::sin(InInput.MaxPlaneStepRadians))));
+                }
+            }
+        }
+
+        if (haveBend)
+        {
             hinge = Normalize(Cross(bend, hipToAnkle));
         }
         else

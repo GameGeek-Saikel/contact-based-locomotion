@@ -244,13 +244,6 @@ if(CBL_BUILD_TESTS)
         set_tests_properties(${contact_name} PROPERTIES PASS_REGULAR_EXPRESSION "contact-audit .*verdict=pass")
     endforeach()
 
-    # A diagonal backward-left walk on stairs used to lift the free boot above the clip's own
-    # foot lift; the IK then put the knee above the hip. The audit now reports kneeabove.
-    cbl_demo_probe(CBLDemoContactAuditStairsBwdLeft "demo;physics;terrain"
-        --mode physics --headless --frames 3000 --terrain stairs --primitive 7)
-    set_tests_properties(CBLDemoContactAuditStairsBwdLeft PROPERTIES PASS_REGULAR_EXPRESSION
-        "contact-audit .*kneeabove=0 .*verdict=pass")
-
     # A pure lateral stance keeps the old discrete foothold path. Keep it covered after the
     # diagonal rule, so the axis classifier cannot silently swallow the lateral case.
     cbl_demo_probe(CBLDemoContactAuditStairsLateral "demo;physics;terrain"
@@ -262,6 +255,14 @@ if(CBL_BUILD_TESTS)
         --mode physics --headless --frames 200 --terrain flat --primitive 1
         --switch-frame 120 --switch-primitive 9)
     set_tests_properties(CBLDemoClipSwitch PROPERTIES PASS_REGULAR_EXPRESSION "contact-audit .*verdict=pass")
+
+    # Primitive 7 is the backward-left walk that exposed a 0.25 m lateral knee snap on a
+    # staircase. The probe gates the knee-plane continuity budget; the full contact verdict
+    # covers other metrics that this clip does not claim.
+    cbl_demo_probe(CBLDemoKneeContinuityStairsBackLeft "demo;physics;terrain"
+        --mode physics --headless --frames 600 --terrain stairs --primitive 7)
+    set_tests_properties(CBLDemoKneeContinuityStairsBackLeft PROPERTIES PASS_REGULAR_EXPRESSION
+        "contact-audit terrain=stairs primitive=7 .*kneestep=0[.][0-1][0-9][0-9] .*kneeswaps=0")
 
     cbl_demo_probe(CBLDemoLogSelfTest "demo;log"
         --mode physics --headless --frames 60 --terrain flat

@@ -27,10 +27,12 @@ Start dialog -> Demo/Assets or manual import
 | `core/generate/` | Sequential clip analysis, contact fit, bucket solve, auto parameters |
 | `core/profile/` | Parameter specs, derivation, checks, TOML, shape math |
 | `core/simulation/` | Debug CBL replay on a fixed floor |
+| `core/runtime/`, `core/world/`, `core/timeline/` | Runtime state, world frame, and timeline layout |
 | `core/render/`, `components/viewport/` | Three.js stage, cameras, gizmo, debug overlays, chart |
 | `core/debug/` | Contact decals, foot trajectory, drive impulse, body velocity, slip |
 | `core/session/` | Versioned session schema, archives, autosave, import/export |
 | `state/` | Studio store, playback store, effects, events |
+| `workers/` | Off-main-thread analysis jobs |
 | `i18n/`, `locales/` | CLIFF resources and the React provider |
 
 ## Analysis
@@ -45,34 +47,34 @@ A stance also carries a rigid-motion fit: translation, yaw rate, and the lowest 
 centroid; a rolling foot by its lowest point. A zero pivot is valid.
 
 One-shot transition clips relax the loop-only balance and friction warnings. A one-shot
-in-place clip is not one treadmill, so its slip pass measures against a per-sample ground
-built from the loaded feet's pivot velocities.
+in-place clip is not one treadmill, so its slip pass measures against a per-sample ground built
+from the loaded feet's pivot velocities.
 
 ## Generation
 
-The generator turns the measured pin displacement into one impulse curve per row. Each
-delivery window is split into 8, 12, or 16 buckets. A unit impulse in one bucket is a step in
-the cumulative shape, so the body response is linear in the bucket impulses. One weighted least
+The generator turns the measured pin displacement into one impulse curve per row. Each delivery
+window is split into 8, 12, or 16 buckets. A unit impulse in one bucket is a step in the
+cumulative shape, so the body response is linear in the bucket impulses. One weighted least
 squares solves every bucket of every row against every pin of every contact.
 
 A loop's zero-net closure is an exact constraint; its measured cycle displacement is a soft
-target. A one-shot fixes its measured entry speed. The solver runs a constrained candidate
-whose suffix sums stay positive and a free candidate that may brake at the end. The selection
-minimizes `maxSlip + 0.5 * visibleSlip + 0.25 * spread(perLimbMaxSlip)`.
+target. A one-shot fixes its measured entry speed. The solver runs a constrained candidate whose
+suffix sums stay positive and a free candidate that may brake at the end. The selection minimizes
+`maxSlip + 0.5 * visibleSlip + 0.25 * spread(perLimbMaxSlip)`.
 
 Generated values are rounded to two decimals; the catalog step is 0.01 N s. They become the
 animation's reset defaults. A manual contact or shape edit clears the automatic flag.
 
 ## Preview
 
-`core/simulation/drivePreview.ts` replays the authored rows through the CBL plant map on a
-flat preview ground. Each plant opens on its analyzed contact, waits for its onset, then
-delivers its signed curve share. The holder follows the replay body; the original-animation
-ghost follows the measured reference. The clip keeps its authored playback time: impulse
-changes never change pose timing.
+`core/simulation/drivePreview.ts` replays the authored rows through the CBL plant map on a flat
+preview ground. Each plant opens on its analyzed contact, waits for its onset, then delivers its
+signed curve share. The holder follows the replay body; the original-animation ghost follows the
+measured reference. The clip keeps its authored playback time: impulse changes never change pose
+timing.
 
-Seven debug layers are registered: contact projection decal, foot trajectory, foot slip,
-floor penetration, drive impulse, body velocity, and the original animation ghost.
+Seven debug layers are registered: contact projection decal, foot trajectory, foot slip, floor
+penetration, drive impulse, body velocity, and the original animation ghost.
 
 ## UI
 
@@ -86,10 +88,9 @@ floor penetration, drive impulse, body velocity, and the original animation ghos
 
 ## Export
 
-The export tab writes `LocomotionProfile.toml` (`cbl.profile`) and
-`ProjectConfig.toml` (`cbl.project`). The session JSON is separate and versioned; it carries
-the editor state, not runtime data. The drive bank is baked by the C++ host from the two TOML
-files.
+The export tab writes `LocomotionProfile.toml` (`cbl.profile`) and `ProjectConfig.toml`
+(`cbl.project`). The session JSON is separate and versioned; it carries the editor state, not
+runtime data. The C++ host bakes the drive bank from the two TOML files.
 
 ## Verification
 
@@ -102,5 +103,5 @@ npm run build
 npm run check:isolation
 ```
 
-The unit suite has 16 files and 419 passing cases (one skipped). The end-to-end CBL preview
-test runs the production bundle against the demo assets.
+The unit suite has 16 files and 419 passing cases (one skipped). The end-to-end CBL preview test
+runs the production bundle against the demo assets.

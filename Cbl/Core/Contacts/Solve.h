@@ -331,7 +331,7 @@ namespace Cbl::Kernel::Contacts
      *   法向与切向**同形**：`J_d = min(J_hold + m·max(0, −v_d), cap_d)`；法向的 `J_hold = N_k·dt`、
      *   容量是执行器上限，切向的 `J_hold = 0`、容量是摩擦锥。**法向也会吸收入射动量**
      *   （`m·max(0, −v_n)` 按静力预算份额分摊），分离时（`v_n ≥ 0`）不吸收。详见
-     *   [ImplementationNotes.md](../../../Docs/Architecture/Kernel.md) §2。
+     *   [Kernel.md](../../../Docs/Architecture/Kernel.md) §2。
      *
      * @ref ContactSolveResult::JInt = 两条通道之和，交给 @c Physics::Step。
      *
@@ -360,7 +360,7 @@ namespace Cbl::Kernel::Contacts
      * - @c JPassive → @c StepInput::SustainedImpulse（**持续**冲量，位置只拿半量 `½·(J/m)·dt`）。
      *
      * 被动约束反力是**力**，混进瞬时通道会每步多算 `½·(J/m)·dt`——静止支撑下正好是 `½·g·dt²`
-     * （1/60 s 下 1.36 mm/步），角色会浮起来。详见 [ImplementationNotes.md](../../../Docs/Architecture/Kernel.md) §2.1。
+     * （1/60 s 下 1.36 mm/步），角色会浮起来。详见 [Kernel.md](../../../Docs/Architecture/Kernel.md) §2.1。
      *
      * @param InSolve 其 @c Config.Budget.MassKilograms、@c Config.DeltaSeconds 与 @c Velocity 会被
      *                @p InStep 覆盖，保证与积分器读到的是同一份速度与质量。

@@ -17,9 +17,8 @@ friction cone, collision slide, accounted facing, and the energy ledger.
 | Work | `Physics::WorkScalar` | 1/1024 J |
 | Working position | `Physics::FixedWorkingState` | 1/2^24 m |
 
-The canonical state is value-semantic. The fixed working layer carries the extra precision
-between quantizations. `Physics::Step` and `Drive::StepDrive` are pure functions of their
-inputs.
+The canonical state is value-semantic. The fixed working layer carries extra precision between
+quantizations. `Physics::FixedStep` and `Drive::StepDrive` are pure functions of their inputs.
 
 ## Contact budget
 
@@ -31,10 +30,10 @@ body weight along its normal:
 N_k = m g cos(theta_k) * s_k        sum_k s_k = 1
 ```
 
-One or two loaded limbs with a common normal take the analytic share when its center of
-pressure lies inside the support polygon. Three or more limbs, mixed normals, or a CoP outside
-the polygon take the per-limb CoP solve. Single support is always feasible. An infeasible
-distribution holds confirmed support, produces no propulsion, and reports
+One or two loaded limbs with a common normal use the analytic share when the center of pressure
+lies inside the support polygon. Three or more limbs, mixed normals, or a center outside the
+polygon use the per-limb center-of-pressure solve. Single support is always feasible. An
+infeasible distribution holds confirmed support, produces no propulsion, and reports
 `EquilibriumInfeasible`.
 
 ## Friction cone
@@ -70,8 +69,9 @@ it as `ClippedWork`.
 9  advance facing and book the energy ledger
 ```
 
-The drive is a sustained impulse: the velocity takes `dv = J/m` and the position takes the
-trapezoid share `0.5 * dv * dt`. The brake and an external impulse are tick-start impulses.
+The drive is a sustained impulse: velocity takes `dv = J/m` and position takes the trapezoid
+share `0.5 * dv * dt`. The brake and an external impulse are tick-start impulses. Slope gravity
+uses the sustained channel so it cancels support without a downhill half-tick bias.
 
 ## Transition brake
 
@@ -84,24 +84,24 @@ intent direction change   r    = u_old - (u_old . u_new) u_new
 ```
 
 It is distributed by normal load, capped at `m|v|`, served before the drive in the same cone,
-books `ContactWork`, and never regenerates.
+booked to `ContactWork`, and never regenerates.
 
 ## Collision and facing
 
-`Contacts::Slide` is a collide-and-slide state machine over host sweeps: send a sweep, take
-the hit, remove the normal component, project the tangent, repeat up to eight times. A step
-hit lifts along the up axis and retries once. The kernel never passes silently through geometry.
+`Contacts::Slide` is a collide-and-slide loop over host sweeps: send a sweep, take the hit,
+remove the normal component, project the tangent, and repeat up to eight times. A step hit lifts
+along the up axis and retries once. The kernel never passes silently through geometry.
 
-Facing is an accounted channel: `dL = tau dt`, capped by `YawCap`. It never changes speed.
-A change of travel direction comes from the row impulse inside the cone; the retired component
-is removed by the transition brake.
+Facing is an accounted channel: `dL = tau dt`, capped by `YawCap`. It never changes speed. A
+change of travel direction comes from the row impulse inside the cone; the retired component is
+removed by the transition brake.
 
 ## Height and display
 
-Vertical height is not a contact-impulse channel. The host supplies a support plane and a
-landing target. The kernel's height plan books lift work `m g delta_h`; the pure-physics host
-integrates a ballistic arc while no support is held. The display root is a render-only
-residual and cannot write canonical state.
+Vertical height is not a contact-impulse channel. The host supplies a support plane and a landing
+target. The kernel's height plan books lift work `m g delta_h`; the pure-physics host integrates
+a ballistic arc while no support is held. The display root is a render-only residual and cannot
+write canonical state.
 
 ## Energy ledger
 
@@ -120,7 +120,7 @@ limits an authored row. Only the cone and slope gravity limit the drive.
 
 | # | Invariant |
 |---|---|
-| K1 | Same input sequence and committed directives produce the same state |
+| K1 | The same input sequence and committed directives produce the same state |
 | K2 | State has value semantics; the step is a pure function |
 | K3 | The tick rate is fixed; submission and render rates are independent |
 | K4 | The friction angle decides whether the character stands or slides |

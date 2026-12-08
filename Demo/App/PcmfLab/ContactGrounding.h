@@ -238,9 +238,6 @@ namespace Cbl::Demo::PcmfLab
         /** Height acceleration limit for a support change, m/s^2. */
         float MaxHeightAccelerationMps2{8.00F};
 
-        /** Support weight below which phase 2 hands the vertical channel back to the kernel. */
-        float SupportWeightFloor{0.080F};
-
         /** Time the reference path keeps its last support plane between plants, seconds. */
         float SupportHoldSeconds{0.180F};
 
@@ -296,8 +293,8 @@ namespace Cbl::Demo::PcmfLab
         /** Largest target-foot angular movement per second, rad/s. */
         float MaxFootAngularRateRadPerSec{8.00F};
 
-        /** Largest knee-plane pole rotation per second, rad/s. */
-        float MaxKneePoleRateRadPerSec{10.00F};
+        /** Largest knee-plane swivel rotation per second, rad/s. */
+        float MaxKneePlaneRateRadPerSec{10.00F};
 
         /** Maximum foot tilt away from the authored orientation, radians. */
         float MaxAlignRadians{0.85F};
@@ -740,6 +737,7 @@ namespace Cbl::Demo::PcmfLab
          * @param InSideLock Knee continuity side, world; zero falls back to the pole.
          * @param InFallbackSide Character forward side, world.
          * @param InMaxReachScale IK reach fraction.
+         * @param InMaxPlaneStepRadians Largest knee-plane rotation for this display frame.
          * @param OutClampM Amount the reach clamp removed, metres.
          * @return True when the leg was solved.
          */
@@ -753,6 +751,7 @@ namespace Cbl::Demo::PcmfLab
                                                  const Pcmf::Vector3& InSideLock,
                                                  const Pcmf::Vector3& InFallbackSide,
                                                  float InMaxReachScale,
+                                                 float InMaxPlaneStepRadians,
                                                  float& OutClampM) noexcept;
 
     private:
@@ -973,13 +972,26 @@ namespace Cbl::Demo::PcmfLab
 
             /** One when @ref LastFlexionRad carries a drawn pose. */
             std::uint8_t HasLastFlexion{0U};
-
-            /** Rate-limited authored knee side direction, world; a 180 degree flip is never allowed. */
-            Pcmf::Vector3 PoleDir{};
-
-            /** One when @ref PoleDir carries a pole. */
-            std::uint8_t HasPole{0U};
         };
+
+        /**
+         * @brief Record the drawn knee side, flexion, and diagnostics for one limb.
+         *
+         * The continuity state is the pose that was drawn, not the authored pose the solve
+         * started from: feeding the authored side back rotates the next plane about the leg.
+         * The diagnostics compare the drawn side with the authored side only when both define a
+         * measurable side, so a near-straight knee is not reported as an error.
+         */
+        void ReportDrawnKnee(const Pcmf::LimbChain& InChain,
+                             const Pcmf::WorldPose& InFinalWorld,
+                             const Pcmf::WorldPose& InAuthored,
+                             ContactLimbResult& OutResult,
+                             LimbState& InOutState) noexcept;
+
+        /** @brief Copy the per-tick contact plan, observation, and arbitration into the result. */
+        void FillContactDiagnostics(ContactLimbResult& OutResult,
+                                    const LimbState& InState,
+                                    const GroundLimbContact& InContact) noexcept;
 
         Pcmf::Skeleton Skeleton{};
 
@@ -989,7 +1001,7 @@ namespace Cbl::Demo::PcmfLab
         Pcmf::Vector3 ReferenceNormal{0.0F, 0.0F, 1.0F};
         float ReferenceOffset{0.0F};
 
-        /** One when @ref ReferenceNormal/@ref ReferenceOffset are active. */
+        /** One when @ref ReferenceNormal/@ref ReferenceOffset are active. Mirrors Config. */
         std::uint8_t UseReferencePlane{0U};
 
         LimbState Limbs[GroundProbeLimbCount]{};
