@@ -125,9 +125,13 @@ namespace Cbl::Kernel::Drive
     /** One drive-resolution result. */
     struct ResolveResult
     {
-        /** Post-cone drive impulse, kg m/s. */
+        /** Post-cone drive impulse, support force included, kg m/s. */
         double DriveX{0.0};
         double DriveY{0.0};
+
+        /** Post-cone authored row impulse, support force excluded, kg m/s. */
+        double RowX{0.0};
+        double RowY{0.0};
 
         /** Post-cone transition-brake impulse, kg m/s. */
         double BrakeX{0.0};

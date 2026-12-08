@@ -25,7 +25,6 @@
 
 #pragma once
 
-#include <Cbl/Coupling/Coupling.h>
 #include <Cbl/Coupling/MotionData.h>
 #include <Cbl/Math/Detail/PodTraits.h>
 #include <Cbl/Math/Scalars.h>
@@ -35,6 +34,9 @@
 
 namespace Cbl::Kernel::Coupling
 {
+    /** Maximum per-limb coupling channels. */
+    inline constexpr std::uint32_t MaxCouplingChannels{8U};
+
     // The fixed contract layout is identified by the build itself: all layers are compiled from
     // one source tree, so the query and the report carry no layout tag and validation never
     // compares one. A block that does not match the compiled layout is rejected by the capacity
@@ -51,9 +53,6 @@ namespace Cbl::Kernel::Coupling
 
     /** Q1.15 的 1.0：16 位无符号分数量的满值。 */
     inline constexpr std::uint16_t UnitFraction{32767U};
-
-    /** Q1.15 的分母；比例项统一按它缩放，1.0 可被精确表示。 */
-    inline constexpr std::int64_t FractionDenominator{static_cast<std::int64_t>(UnitFraction)};
 
     /**
      * @brief 位移权威模式（规范 §13.2）。
@@ -757,6 +756,16 @@ namespace Cbl::Kernel::Coupling
 
     static_assert(alignof(MotionReportLatch) == 8U, "report latch must be 8-byte aligned");
     static_assert(Math::IsPodContract<MotionReportLatch>(), "报告闩锁必须可平凡复制且标准布局");
+
+    /** 三维姿态偏移，单位 m。 */
+    struct PoseOffset
+    {
+        double X{0.0};
+
+        double Y{0.0};
+
+        double Z{0.0};
+    };
 
     /** 账本输出的姿态修正（**内核系**：X/Y 水平、Z 上）：位移与朝向。桥接层负责换到模型轴序。 */
     struct PoseAdjustment

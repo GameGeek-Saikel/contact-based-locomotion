@@ -32,8 +32,11 @@ const labels = {
   },
 }[locale];
 
+const viewport = (process.env.CBL_STUDIO_VIEWPORT ?? "1440x900")
+  .split("x")
+  .map((value) => Number.parseInt(value, 10));
 const browser = await chromium.launch({ channel: "msedge" });
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width: viewport[0], height: viewport[1] }, deviceScaleFactor: 1 });
 const errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
 page.on("console", (message) => {

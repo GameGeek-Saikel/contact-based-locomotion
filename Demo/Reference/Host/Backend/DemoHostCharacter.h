@@ -398,7 +398,7 @@ namespace Cbl::Host::Backend
     // @c RootFixed | @c BoneAttached，并要求取非默认值时按 §14.1 记录实测成本与理由。本仓库的取值是：
     // Demo 的 @c stand（**默认**）用 **1** 个包含体（根固定躯干胶囊）+ 4 个跟骨骼的**接触**探针，
     // 两层几何分开（vNext Stage 5 把那 2 个根固定合并脚盒移出了包含层，理由与实测见
-    // Docs/Reference/KernelArchitecture.md 第 31、40 条与 Docs/Reference/KernelArchitecture.md §22.4）。
+    // See Docs/Architecture/Kernel.md for the contact, load, and support model.
     // `--both-feet` 实验档才把四个趾 / 跟盒切成 @c Both（包含体 5、有意偏离）；
     // `DemoStandAssemblyInput::ContainmentFootBoxes` 保留 Stage 5 之前的根固定合并盒作为**回退开关**。
     //
@@ -426,7 +426,7 @@ namespace Cbl::Host::Backend
      * 在 worst-case 帧间位移之上留 **1.3 mm** 余量。
      *
      * @note 它只约束**接触层**（Overlap 查询）的信号连续性；**包含组**按自身形状尺度的 10% 取、决定
-     *       允许的静止互穿上限，两层可以不同值（见 [Docs/Reference/KernelArchitecture.md](../../../Docs/Reference/KernelArchitecture.md)
+     *       允许的静止互穿上限，两层可以不同值（见 [Docs/Architecture/Kernel.md](../../../Docs/Architecture/Kernel.md)
      *       §22）。只有同一个子体 @c role = @c Both 时，两层才要求读同一个值。
      */
     inline constexpr std::int64_t MinimumFootSkinRaw{HostGeometry::RawLength(8, 1000)};
@@ -923,6 +923,22 @@ namespace Cbl::Host::Backend
 
         std::uint32_t ProbeOffsetCount{0U};
 
+        /**
+         * @brief 外部支撑高度（世界 Z），1/2^24 m：调用方按承重脚反解身体应该多高。
+         *
+         * Valid = 1 时地面跟随直接落到该高度，**不再用身体中心探针决定竖直**；探针仍跑，
+         * 只作为接触证据。法线同源（承重脚法线的加权和），用于速度投影与坡度重力。
+         * Valid = 0 时逐位退回探针吸附，行为与旧实现一致。
+         *
+         * 它把"身体多高"的唯一权威交给调用方：竖直不再是地面跟随的猜测，而是承重脚
+         * 在地形上的最小二乘解（见 @c DemoHostGroundFollow）。
+         */
+        std::uint8_t SupportHeightValid{0U};
+        std::int64_t SupportHeightRaw{0};
+        std::int16_t SupportNormalX{0};
+        std::int16_t SupportNormalY{0};
+        std::int16_t SupportNormalZ{32767};
+
         /** 已仲裁的主动冲量（由意图与牵引混合算出），kg·m/s。 */
         Physics::ImpulseVector BaseImpulse{};
 
@@ -1039,7 +1055,7 @@ namespace Cbl::Host::Backend
      * 它就是 `Demo/Animation/FootProbeFit` 的拟合产物。把它做成公开的**纯数据**接口，
      * 是为了让 Demo 与测试装配出**同一份** @c stand 形状组——此前宿主内联装配、测试另抄一份
      * 手写配置，两者已经漂移（测试锁的还是 Stage 5 之前的 3 个包含体），这正是 R7 / R8 无法自动化的
-     * 直接原因（见 [Docs/Reference/KernelArchitecture.md](../../../Docs/Reference/KernelArchitecture.md) §6.2）。
+     * 直接原因（见 [Docs/Architecture/Kernel.md](../../../Docs/Architecture/Kernel.md) §6.2）。
      *
      * 空间约定：@c LocalCenter / @c HalfExtents / @c LocalRotation* 是**骨骼局部 / 盒局部**量；
      * @c ModelCenter 是绑定姿势下的**模型空间**盒心，只被 @c ContainmentFootBoxes 回退档的合并盒使用。

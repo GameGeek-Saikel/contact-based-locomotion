@@ -1837,7 +1837,35 @@ namespace Cbl::Host::Backend
         // 反向做法（给身体加低通）在上坡等于让胶囊沉进坡面：包含层的可站立面判据与探针法线同时
         // 失效，抬步判据又把下一个踢面量成墙（实测 5.5 m/s 上 32° 坡时 0.16 m 的上下抖动）。
         std::int64_t finalZ{slideResult.Position.Z};
-        if (follow.Enabled)
+        if (follow.Enabled && (InInput.SupportHeightValid != 0U))
+        {
+            // 竖直的唯一权威：调用方已经把身体高度解出来了（承重脚在地形上的最小二乘）。
+            // 这里只做约束落位与记账，不再拿身体中心探针去猜。探针仍会被接触层用到，
+            // 所以包含组的下包络照常取。
+            const HostGeometry::KernelRaw3 after{
+                slideResult.Position.X, slideResult.Position.Y, InInput.SupportHeightRaw};
+            const std::int64_t footBottom{ContainmentBottomRaw(InConfig, InInput, after)};
+            const std::int64_t applied{InInput.SupportHeightRaw - finalZ};
+            finalZ = InInput.SupportHeightRaw;
+            ground.FootBottomZRaw = footBottom;
+            ground.HasProbe = 1U;
+            ground.Walkable = 1U;
+            ground.Steep = 0U;
+            ground.Grounded = 1U;
+            ground.SurfaceZRaw = footBottom;
+            ground.SnapDeltaRaw = applied;
+            ground.AppliedDeltaRaw = applied;
+            ground.FollowZRaw = finalZ;
+            ground.NormalX = InInput.SupportNormalX;
+            ground.NormalY = InInput.SupportNormalY;
+            ground.NormalZ = InInput.SupportNormalZ;
+            if (applied > 0)
+            {
+                ground.SupportLiftWorkJoules += static_cast<float>(InConfig.MassKilograms * InConfig.Gravity *
+                                                                   Contacts::DequantizeContactPosition(applied));
+            }
+        }
+        else if (follow.Enabled)
         {
             const HostGeometry::KernelRaw3 after{slideResult.Position.X, slideResult.Position.Y, finalZ};
             // 抬步的 @c StepDescend 已经改过 Z ⇒ 用扫掠后的位置重新取一次下包络。

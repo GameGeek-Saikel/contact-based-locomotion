@@ -495,6 +495,9 @@ export function buildAutoParameters(input: AutoParametersInput): AutoParametersR
           cycleTarget,
           initialVelocity,
           direction: travelWorldDirection,
+          // The speed-smooth term is calibrated on the walk role; jog and one-shot rows keep the
+          // slip-first score so their support/air phases are not reshaped by a body-speed term.
+          speedSmooth: role === "walk",
         })
       : solveOneShotContacts({
           analysis,

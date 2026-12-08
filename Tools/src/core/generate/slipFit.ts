@@ -101,6 +101,8 @@ export interface SlipFitInput {
   targetSlipM?: number;
   /** Exact replays the fit may spend. */
   maxEvaluations?: number;
+  /** Add the body-speed smoothness term; the walk role opts in, jog and one-shot fits do not. */
+  speedSmooth?: boolean;
 }
 
 /** Fitted values of one row. */
@@ -140,6 +142,8 @@ export interface SlipFitReport {
   meanSlipM: number;
   /** Largest accumulated sole residual over one stance under the replay, m. */
   visibleSlipM: number;
+  /** Largest deviation of the replay body speed from its cycle-start speed, m/s. */
+  maxSpeedDeviationMps: number;
   /** Largest probe slip the measured reference body path leaves by itself, m. */
   sourceMaxSlipM: number;
   /** Whole-body displacement relative error, unitless. */
@@ -217,6 +221,8 @@ interface FitCandidate {
   variance: number;
   /** Joint score plus the distance still above the slip target. */
   searchScore: number;
+  /** Largest deviation of the replay body speed from its cycle-start speed, m/s. */
+  maxSpeedDeviationMps: number;
 }
 
 /** Empty binding the fit passes to the preview replay; the replay reads only the contacts. */
@@ -880,6 +886,7 @@ function evaluateRows(
   initialVelocity: [number, number],
   cycleTarget: [number, number] | null,
   targetSlipM: number,
+  speedWeight: number,
 ): FitCandidate | null {
   const animation: AnimationProfile = {
     id: "fit",
@@ -941,6 +948,7 @@ function evaluateRows(
   const bodyRelativeError = cycleTarget !== null && targetLength > 1e-6
     ? Math.hypot(cycleDisplacement[0] - cycleTarget[0], cycleDisplacement[1] - cycleTarget[1]) / targetLength
     : 0;
+  const maxSpeedDeviationMps = track.maxSpeedDeviationMps;
   const closureMps = Math.hypot(
     track.finalVelocity[0] - track.initialVelocity[0],
     track.finalVelocity[1] - track.initialVelocity[1],
@@ -977,7 +985,9 @@ function evaluateRows(
     feasible,
     jointScore,
     variance,
-    searchScore: jointScore + 2 * Math.max(0, maxSlipM - targetSlipM),
+    searchScore: jointScore + 2 * Math.max(0, maxSlipM - targetSlipM) +
+      speedWeight * maxSpeedDeviationMps,
+    maxSpeedDeviationMps,
   };
 }
 
@@ -996,6 +1006,14 @@ const MIN_ROW_IMPULSE_N = 1;
 const SPREAD_WEIGHT = 0.25;
 /** Weight of the accumulated visible slip in the candidate score, m per m. */
 const VISIBLE_WEIGHT = 2;
+/**
+ * Weight of the body-speed deviation in the candidate score, m per m/s.
+ *
+ * The flat/slope showcase reads a large per-tick speed swing as stutter even when the slip gates
+ * pass. The bucket fit already replays the closed orbit, so the deviation is free to measure; this
+ * term lets a smoother row set win when its slip is close. It is a soft trade, not a speed gate.
+ */
+const SPEED_DEVIATION_WEIGHT = 0.02;
 
 /** Per-bucket impulse response of one candidate onset set. */
 interface BucketBasis {
@@ -1500,6 +1518,7 @@ function fitBucketCandidate(
   }
   if (fitted.length === 0) return null;
   const initial: [number, number] = input.initialVelocity;
+  const speedWeight = input.speedSmooth === true ? SPEED_DEVIATION_WEIGHT : 0;
   const candidate = evaluateRows(
     analysis,
     mass,
@@ -1510,6 +1529,7 @@ function fitBucketCandidate(
     initial,
     input.cycleTarget,
     input.targetSlipM ?? DEFAULT_TARGET_SLIP_M,
+    speedWeight,
   );
   if (candidate === null) return null;
   return { rows: fitted, initial, candidate };
@@ -1525,10 +1545,11 @@ function limbSpread(contacts: readonly SlipContactReport[]): number {
 }
 
 /** Candidate score: keyframe slip, accumulated sole slip, then the per-limb spread. */
-function bucketScore(candidate: FitCandidate): number {
+function bucketScore(candidate: FitCandidate, speedWeight: number): number {
   return candidate.maxSlipM +
     VISIBLE_WEIGHT * candidate.visibleSlipM +
-    SPREAD_WEIGHT * limbSpread(candidate.contacts);
+    SPREAD_WEIGHT * limbSpread(candidate.contacts) +
+    speedWeight * candidate.maxSpeedDeviationMps;
 }
 
 /**
@@ -1541,6 +1562,7 @@ function bucketScore(candidate: FitCandidate): number {
  */
 function fitBucketRows(input: SlipFitInput): SlipFitResult | null {
   if (!(input.mass > 0)) return null;
+  const speedWeight = input.speedSmooth === true ? SPEED_DEVIATION_WEIGHT : 0;
   const rows = input.rows.filter((row) => row.target.keyframes.length > 0);
   if (rows.length === 0) return null;
   const targets = rows.map((row) => row.target);
@@ -1570,11 +1592,13 @@ function fitBucketRows(input: SlipFitInput): SlipFitResult | null {
       ? Math.max(0.02, targetLength * 0.1)
       : Math.max(0.02, targetLength * 0.03);
     if (cycleError > cycleLimit) return;
-    const score = bucketScore(candidate.candidate);
-    const bestScore = best === null ? Number.POSITIVE_INFINITY : bucketScore(best.candidate);
+      const score = bucketScore(candidate.candidate, speedWeight);
+      const bestScore = best === null ? Number.POSITIVE_INFINITY : bucketScore(best.candidate, speedWeight);
     if (score < bestScore) best = candidate;
     if (candidate.candidate.maxSlipM <= targetSlipM) {
-      const pinnedScore = pinned === null ? Number.POSITIVE_INFINITY : bucketScore(pinned.candidate);
+      const pinnedScore = pinned === null
+        ? Number.POSITIVE_INFINITY
+        : bucketScore(pinned.candidate, speedWeight);
       if (score < pinnedScore) pinned = candidate;
     }
   };
@@ -1616,6 +1640,7 @@ function fitBucketRows(input: SlipFitInput): SlipFitResult | null {
       maxSlipM: selected.candidate.maxSlipM,
       meanSlipM: selected.candidate.meanSlipM,
       visibleSlipM: selected.candidate.visibleSlipM,
+      maxSpeedDeviationMps: selected.candidate.maxSpeedDeviationMps,
       sourceMaxSlipM,
       bodyRelativeError: selected.candidate.bodyRelativeError,
       contacts: selected.candidate.contacts,
@@ -1630,8 +1655,9 @@ function reportSpread(report: SlipFitReport): number {
 }
 
 /** Candidate score shared by the bucket and legacy solvers. */
-function reportScore(report: SlipFitReport): number {
-  return report.maxSlipM + VISIBLE_WEIGHT * report.visibleSlipM + SPREAD_WEIGHT * reportSpread(report);
+function reportScore(report: SlipFitReport, speedWeight: number): number {
+  return report.maxSlipM + VISIBLE_WEIGHT * report.visibleSlipM + SPREAD_WEIGHT * reportSpread(report) +
+    speedWeight * report.maxSpeedDeviationMps;
 }
 
 /**
@@ -1652,7 +1678,8 @@ export function fitSlipRows(input: SlipFitInput): SlipFitResult | null {
   // A row set that meets the per-keyframe target wins over one that does not, even if the latter
   // has a smaller accumulated path; the target is the contract, the visible path is the tie-break.
   if (directPinned !== legacyPinned) return directPinned ? direct : legacy;
-  return reportScore(direct.report) <= reportScore(legacy.report) ? direct : legacy;
+  const speedWeight = input.speedSmooth === true ? SPEED_DEVIATION_WEIGHT : 0;
+  return reportScore(direct.report, speedWeight) <= reportScore(legacy.report, speedWeight) ? direct : legacy;
 }
 
 /** Outcome of one attempted structure set. */
@@ -1678,6 +1705,7 @@ function fitSlipRowsLegacy(input: SlipFitInput): SlipFitResult | null {
   if (rows.length === 0) return null;
   const tickRateHz = input.tickRateHz ?? SLIP_FIT_TICK_RATE_HZ;
   const targetSlipM = input.targetSlipM ?? DEFAULT_TARGET_SLIP_M;
+  const speedWeight = input.speedSmooth === true ? SPEED_DEVIATION_WEIGHT : 0;
   const maxEvaluations = Math.max(1, input.maxEvaluations ?? MAX_EVALUATIONS);
   const reference = buildReferenceBodyTrack(analysis, input.direction ?? null);
   const targets = rows.map((row) => row.target);
@@ -1719,7 +1747,7 @@ function fitSlipRowsLegacy(input: SlipFitInput): SlipFitResult | null {
     // the legacy equations solve. A row set that only works from the solved speed is not a cycle.
     const evalInitial: [number, number] = input.initialVelocity;
     const candidate = evaluateRows(
-      analysis, mass, loop, tickRateHz, fitted, targets, evalInitial, input.cycleTarget, targetSlipM,
+      analysis, mass, loop, tickRateHz, fitted, targets, evalInitial, input.cycleTarget, targetSlipM, speedWeight,
     );
     if (candidate === null) return null;
     const structuresCopy = normalized.map((structure) => ({
@@ -1858,6 +1886,7 @@ function fitSlipRowsLegacy(input: SlipFitInput): SlipFitResult | null {
       maxSlipM: selected.candidate.maxSlipM,
       meanSlipM: selected.candidate.meanSlipM,
       visibleSlipM: selected.candidate.visibleSlipM,
+      maxSpeedDeviationMps: selected.candidate.maxSpeedDeviationMps,
       sourceMaxSlipM,
       bodyRelativeError: selected.candidate.bodyRelativeError,
       contacts: selected.candidate.contacts,

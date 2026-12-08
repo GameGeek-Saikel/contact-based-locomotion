@@ -3,13 +3,11 @@
 # SPDX-License-Identifier: MIT
 #
 # @file Cbl/CMakeLists.txt
-# @brief 引擎无关内核库：规范化状态、量化、时间、积分与 ECS 契约。
+# @brief 引擎无关内核库：规范化状态、量化、时间、积分与驱动。
 
 # 头文件与实现同目录：每个模块的 .h 与 .cpp 并排放置，搬走一个功能只需要移动一个目录。
 # 包含根是本源码目录（Cbl/），因此构建期与安装期写的是同一行 #include <Cbl/...>。
 add_library(CBLKernel STATIC
-    Abi/CblAbi.cpp
-    Abi/CblDriveAbi.cpp
     Core/Contacts/Budget.cpp
     Core/Contacts/Cone.cpp
     Core/Contacts/Equilibrium.cpp
@@ -28,7 +26,6 @@ add_library(CBLKernel STATIC
     Core/Drive/Step.cpp
     Core/Drive/Support.cpp
     Core/Drive/TransitionBrake.cpp
-    Ecs/SystemContract.cpp
     Core/Locomotion/Authority.cpp
     Core/Locomotion/Facing.cpp
     Core/Locomotion/ForcedMomentum.cpp

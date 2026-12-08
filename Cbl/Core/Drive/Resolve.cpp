@@ -163,6 +163,12 @@ namespace Cbl::Kernel::Drive
 
             driveX += cone.DriveX;
             driveY += cone.DriveY;
+            // Keep the authored row separate from the support force. The host's contact-force
+            // layer must not split the climb support a second time, so it consumes only this
+            // row. The cone scales the combined drive by lambda, so the row carries the same
+            // clip the whole resultant received.
+            result.RowX += rawDriveX * cone.Lambda;
+            result.RowY += rawDriveY * cone.Lambda;
             brakeX += cone.AbsorptionX;
             brakeY += cone.AbsorptionY;
             result.SupportX += InInput.SupportX[limb];

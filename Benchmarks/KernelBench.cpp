@@ -462,6 +462,9 @@ namespace Cbl::Kernel::Bench
      * @return 恒为 0：可容忍失败的 smoke。
      */
     int RunHostBackendBench(bool InStandGroup, bool InFlatTerrain);
+
+    /** @return The drive-step microbenchmark; always zero. */
+    int RunDriveBench() noexcept;
 }  // namespace Cbl::Kernel::Bench
 
 int main(int argc, char** argv)
@@ -473,6 +476,7 @@ int main(int argc, char** argv)
     bool HostStandGroup{false};
     bool HostFlatTerrain{false};
     bool EnforceContactGate{false};
+    bool DriveOnly{false};
     for (int index = 1; index < argc; ++index)
     {
         if (std::strcmp(argv[index], "--contact-only") == 0)
@@ -499,12 +503,20 @@ int main(int argc, char** argv)
         {
             EnforceContactGate = true;
         }
+        if (std::strcmp(argv[index], "--drive-only") == 0)
+        {
+            DriveOnly = true;
+        }
     }
 
     // 宿主侧闭环基准（A-1..A-4）单独成组：它测的是整条移动链路，不与内核单步基准混口径。
     if (HostOnly)
     {
         return RunHostBackendBench(HostStandGroup, HostFlatTerrain);
+    }
+    if (DriveOnly)
+    {
+        return RunDriveBench();
     }
 
     const int ContactExit{RunContactLoadBench(EnforceContactGate)};

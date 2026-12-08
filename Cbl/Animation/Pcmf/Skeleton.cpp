@@ -120,6 +120,49 @@ namespace Cbl::Pcmf
         return Quaternion{0.0F, 0.0F, std::sin(half), std::cos(half)};
     }
 
+    Quaternion FromBasis(const Vector3& InX, const Vector3& InY, const Vector3& InZ) noexcept
+    {
+        const Vector3 x{Normalize(InX)};
+        const Vector3 y{Normalize(InY)};
+        const Vector3 z{Normalize(InZ)};
+        if ((Length(x) <= 1.0e-6F) || (Length(y) <= 1.0e-6F) || (Length(z) <= 1.0e-6F))
+        {
+            return Quaternion{};
+        }
+        const float m00{x.X};
+        const float m01{y.X};
+        const float m02{z.X};
+        const float m10{x.Y};
+        const float m11{y.Y};
+        const float m12{z.Y};
+        const float m20{x.Z};
+        const float m21{y.Z};
+        const float m22{z.Z};
+        const float trace{m00 + m11 + m22};
+        Quaternion result{};
+        if (trace > 0.0F)
+        {
+            const float scale{std::sqrt(trace + 1.0F) * 2.0F};
+            result = Quaternion{(m21 - m12) / scale, (m02 - m20) / scale, (m10 - m01) / scale, 0.25F * scale};
+        }
+        else if ((m00 > m11) && (m00 > m22))
+        {
+            const float scale{std::sqrt(1.0F + m00 - m11 - m22) * 2.0F};
+            result = Quaternion{0.25F * scale, (m01 + m10) / scale, (m02 + m20) / scale, (m21 - m12) / scale};
+        }
+        else if (m11 > m22)
+        {
+            const float scale{std::sqrt(1.0F + m11 - m00 - m22) * 2.0F};
+            result = Quaternion{(m01 + m10) / scale, 0.25F * scale, (m12 + m21) / scale, (m02 - m20) / scale};
+        }
+        else
+        {
+            const float scale{std::sqrt(1.0F + m22 - m00 - m11) * 2.0F};
+            result = Quaternion{(m02 + m20) / scale, (m12 + m21) / scale, 0.25F * scale, (m10 - m01) / scale};
+        }
+        return Normalize(result);
+    }
+
     Vector3 Rotate(const Quaternion& InRotation, const Vector3& InValue) noexcept
     {
         const Quaternion q{Normalize(InRotation)};

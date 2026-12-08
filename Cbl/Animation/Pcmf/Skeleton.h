@@ -30,6 +30,9 @@ namespace Cbl::Pcmf
     /** Maximum sole points per foot. */
     inline constexpr std::uint32_t MaxSolePoints{4U};
 
+    /** Phase-1 contact probes per foot: heel, ball, and toe. */
+    inline constexpr std::uint32_t ContactProbeCount{3U};
+
     /** Three-component float vector in the kernel frame. */
     struct Vector3
     {
@@ -70,6 +73,25 @@ namespace Cbl::Pcmf
         std::uint32_t Flags{0U};
     };
 
+    /**
+     * @brief One phase-1 contact probe calibrated against the skinned foot.
+     *
+     * The probe point follows @c Bone. @c Joint names the anatomical joint the probe
+     * represents (the ankle, ball, or ball-leaf joint) and is used for contact identity and
+     * debug drawing, not for the transform.
+     */
+    struct ContactProbeAnchor
+    {
+        /** Bone that carries the probe point. */
+        std::uint32_t Bone{0U};
+
+        /** Anatomical joint the probe represents. */
+        std::uint32_t Joint{0U};
+
+        /** Probe point in @c Bone local space, metres. */
+        Vector3 Local{};
+    };
+
     /** One leg chain: hip, knee, ankle, and toe. */
     struct LimbChain
     {
@@ -90,6 +112,20 @@ namespace Cbl::Pcmf
 
         /** Sole points in the foot local frame. */
         Vector3 SolePoints[MaxSolePoints]{};
+
+        /** Full visible-foot AABB in the ankle local frame, metres. */
+        Vector3 FootBoxCenter{};
+
+        Vector3 FootBoxHalfExtents{};
+
+        /** One when @ref FootBoxCenter and @ref FootBoxHalfExtents carry the skinned foot volume. */
+        std::uint8_t FootBoxValid{0U};
+
+        /** Calibrated heel, ball, and toe probes in the PCMF bind frame. */
+        ContactProbeAnchor ContactProbes[ContactProbeCount]{};
+
+        /** One when @c ContactProbes were calibrated from the skinned mesh. */
+        std::uint8_t ContactProbesValid{0U};
 
         std::uint32_t Flags{0U};
     };
@@ -159,6 +195,13 @@ namespace Cbl::Pcmf
     [[nodiscard]] Quaternion FromAxisAngle(const Vector3& InAxis, float InRadians) noexcept;
 
     [[nodiscard]] Quaternion FromYaw(float InRadians) noexcept;
+
+    /**
+     * @brief Build the rotation whose local X, Y, and Z map to the given world axes.
+     *
+     * The axes are normalized before use. A degenerate set returns the identity rotation.
+     */
+    [[nodiscard]] Quaternion FromBasis(const Vector3& InX, const Vector3& InY, const Vector3& InZ) noexcept;
 
     [[nodiscard]] Vector3 Rotate(const Quaternion& InRotation, const Vector3& InValue) noexcept;
 

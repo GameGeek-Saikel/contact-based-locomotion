@@ -58,6 +58,23 @@ namespace Cbl::Kernel::Drive
             {
                 return result;
             }
+            // A ground normal is a plane, not a contact. Without a loaded sole the body is in
+            // flight: gravity still acts vertically, but it has no support tangent to project
+            // onto and no down-slope impulse may be booked. The paper gates this channel on a
+            // confirmed contact for the same reason.
+            bool anyLoaded{false};
+            for (std::uint32_t limb{0U}; limb < MaxLimbs; ++limb)
+            {
+                if ((InInput.Loads[limb].Loaded != 0U) && (InInput.Loads[limb].NormalSumNewtons > 0.0))
+                {
+                    anyLoaded = true;
+                    break;
+                }
+            }
+            if (!anyLoaded)
+            {
+                return result;
+            }
             double nx{InInput.GroundNormalX};
             double ny{InInput.GroundNormalY};
             double nz{InInput.GroundNormalZ};
@@ -132,7 +149,15 @@ namespace Cbl::Kernel::Drive
             return result;
         }
         const Bank& bank{*InInput.BankPtr};
-        if (ValidateBank(bank).Flags != 0U)
+        if (InInput.BankPrevalidated != 0U)
+        {
+            if ((bank.Magic != BankMagic) || (bank.Format != BankFormat))
+            {
+                result.Flags |= static_cast<std::uint32_t>(StepFlag::InvalidBank);
+                return result;
+            }
+        }
+        else if (ValidateBank(bank).Flags != 0U)
         {
             result.Flags |= static_cast<std::uint32_t>(StepFlag::InvalidBank);
             return result;
@@ -285,10 +310,14 @@ namespace Cbl::Kernel::Drive
         // whole tick, so the position must take the trapezoid's half-tick share (0.5 * dv * dt)
         // instead of a tick-start kick (dv * dt). The integrator already carries that channel:
         // Physics::StepInput::SustainedImpulse adds dv = J/m to the velocity and lets the
-        // position average the velocity before and after the step. Brake, slope gravity, and the
-        // external impulse remain instantaneous, exactly as before.
-        double instantX{result.Drive.BrakeX + result.Drive.GravityX};
-        double instantY{result.Drive.BrakeY + result.Drive.GravityY};
+        // position average the velocity before and after the step.
+        //
+        // Slope gravity is an acceleration over the whole tick, not an instantaneous impulse.
+        // It must use the same sustained channel as the support that cancels it; otherwise the
+        // velocity cancels while the position keeps a half-tick downhill bias every tick. The
+        // brake and the external impulse remain true tick-start impulses.
+        double instantX{result.Drive.BrakeX};
+        double instantY{result.Drive.BrakeY};
         const double k0{0.5 * mass *
                         (brakeInput.VelocityX * brakeInput.VelocityX + brakeInput.VelocityY * brakeInput.VelocityY)};
         double forcedX{0.0};
@@ -323,7 +352,8 @@ namespace Cbl::Kernel::Drive
         fixed.Working = InInput.Working;
         fixed.Delta = InInput.Delta;
         fixed.Impulse = Physics::ImpulseVector{instantX, instantY, 0.0};
-        fixed.SustainedImpulse = Physics::ImpulseVector{result.Drive.DriveX, result.Drive.DriveY, 0.0};
+        fixed.SustainedImpulse = Physics::ImpulseVector{
+            result.Drive.DriveX + result.Drive.GravityX, result.Drive.DriveY + result.Drive.GravityY, 0.0};
         fixed.Medium.Gravity = 0.0;
         fixed.Medium.LinearDamping = media.LinearDragPerSecond;
         fixed.StepIndex = InInput.StepIndex;

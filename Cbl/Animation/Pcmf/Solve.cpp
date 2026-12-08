@@ -74,48 +74,6 @@ namespace Cbl::Pcmf
             return Normalize(Quaternion{axis.X, axis.Y, axis.Z, 1.0F + alignment});
         }
 
-        /** @return A rotation whose local X/Y/Z map to right/forward/up. */
-        [[nodiscard]] Quaternion FromBasis(const Vector3& InRight,
-                                           const Vector3& InForward,
-                                           const Vector3& InUp) noexcept
-        {
-            const Vector3 right{Normalize(InRight)};
-            const Vector3 forward{Normalize(InForward)};
-            const Vector3 up{Normalize(InUp)};
-            const float m00{right.X};
-            const float m01{forward.X};
-            const float m02{up.X};
-            const float m10{right.Y};
-            const float m11{forward.Y};
-            const float m12{up.Y};
-            const float m20{right.Z};
-            const float m21{forward.Z};
-            const float m22{up.Z};
-            const float trace{m00 + m11 + m22};
-            Quaternion result{};
-            if (trace > 0.0F)
-            {
-                const float scale{std::sqrt(trace + 1.0F) * 2.0F};
-                result = Quaternion{(m21 - m12) / scale, (m02 - m20) / scale, (m10 - m01) / scale, 0.25F * scale};
-            }
-            else if ((m00 > m11) && (m00 > m22))
-            {
-                const float scale{std::sqrt(1.0F + m00 - m11 - m22) * 2.0F};
-                result = Quaternion{0.25F * scale, (m01 + m10) / scale, (m02 + m20) / scale, (m21 - m12) / scale};
-            }
-            else if (m11 > m22)
-            {
-                const float scale{std::sqrt(1.0F + m11 - m00 - m22) * 2.0F};
-                result = Quaternion{(m01 + m10) / scale, 0.25F * scale, (m12 + m21) / scale, (m02 - m20) / scale};
-            }
-            else
-            {
-                const float scale{std::sqrt(1.0F + m22 - m00 - m11) * 2.0F};
-                result = Quaternion{(m02 + m20) / scale, (m12 + m21) / scale, 0.25F * scale, (m10 - m01) / scale};
-            }
-            return Normalize(result);
-        }
-
         void AddLocalRotation(Pose& InOutPose, std::uint32_t InJoint, const Vector3& InAxis, float InRadians) noexcept
         {
             if (InJoint >= InOutPose.JointCount)

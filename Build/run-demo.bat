@@ -35,6 +35,8 @@ set "NOPAUSE=0"
 set "TERRAIN="
 set "PRIMITIVE="
 set "PARAMCOUNT=0"
+set "MIRROR="
+if defined CBL_GIT_MIRROR set "MIRROR=%CBL_GIT_MIRROR%"
 set APPARGS=
 
 :parse
@@ -73,6 +75,12 @@ if /i "%~1"=="-Detached" (
 )
 if /i "%~1"=="-NoPause" (
     set "NOPAUSE=1"
+    shift
+    goto :parse
+)
+if /i "%~1"=="-Mirror" (
+    set "MIRROR=%~2"
+    shift
     shift
     goto :parse
 )
@@ -149,9 +157,13 @@ if /i "!MODE!"=="menu" if "!CHECK!"=="0" (
     )
 )
 
-rem ---- Build (incremental) --------------------------------------------------
-echo [ Build ] Incremental build
-call "%SCRIPT_DIR%build.bat" -Action Build -Preset dev -NoPause
+rem ---- Build (configure when the tree is new, otherwise incremental) ---------
+set "BUILD_ACTION=Build"
+if not exist "%BUILDDIR%\CMakeCache.txt" set "BUILD_ACTION=All"
+echo [ Build ] !BUILD_ACTION! build
+set "BUILD_ARGS=-Action !BUILD_ACTION! -Preset dev -NoPause"
+if defined MIRROR set "BUILD_ARGS=!BUILD_ARGS! -Mirror !MIRROR!"
+call "%SCRIPT_DIR%build.bat" !BUILD_ARGS!
 if errorlevel 1 (
     echo Build failed; cannot launch the demo.
     goto :fail

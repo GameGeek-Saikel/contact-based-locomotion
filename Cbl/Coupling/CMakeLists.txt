@@ -7,8 +7,6 @@
 
 add_library(CBLCoupling STATIC
     Contract.cpp
-    Coupling.cpp
-    Scheduler.cpp
     MotionScheduler.cpp
 )
 add_library(CBL::Coupling ALIAS CBLCoupling)

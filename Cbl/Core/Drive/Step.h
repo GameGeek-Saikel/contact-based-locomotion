@@ -82,6 +82,10 @@ namespace Cbl::Kernel::Drive
         /** Baked bank. */
         const Bank* BankPtr{nullptr};
 
+        /** One when the host validated the bank after its last edit; the step then skips the
+            O(row count squared) duplicate scan and checks only the header. */
+        std::uint8_t BankPrevalidated{0U};
+
         /** Committed directive. */
         Directive Directive{};
 

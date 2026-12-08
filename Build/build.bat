@@ -23,8 +23,10 @@ setlocal EnableExtensions
 set "ACTION=All"
 set "PRESET=dev"
 set "SSHGIT=0"
+set "MIRROR="
 set "NOPAUSE=0"
 set "PARAMCOUNT=0"
+if not defined MIRROR if defined CBL_GIT_MIRROR set "MIRROR=%CBL_GIT_MIRROR%"
 
 :parse
 if "%~1"=="" goto :parsed
@@ -46,13 +48,19 @@ if /i "%~1"=="-SshGit" (
     shift
     goto :parse
 )
+if /i "%~1"=="-Mirror" (
+    set "MIRROR=%~2"
+    shift
+    shift
+    goto :parse
+)
 if /i "%~1"=="-NoPause" (
     set "NOPAUSE=1"
     shift
     goto :parse
 )
 echo Unknown argument: %~1
-echo Usage: build.bat -Action Configure^|Build^|Test^|All^|Clean -Preset dev^|debug^|release [-SshGit] [-NoPause]
+echo Usage: build.bat -Action Configure^|Build^|Test^|All^|Clean -Preset dev^|debug^|release [-SshGit] [-Mirror URL] [-NoPause]
 exit /b 2
 :parsed
 
@@ -80,6 +88,11 @@ if errorlevel 1 (
 set "REPO=%CD%"
 set "PRESET_DIR=%REPO%\Build\out\%PRESET%"
 
+rem A build or test without a configured preset first configures it. This is the launcher's
+rem path after a clean checkout or after Build/out was removed.
+if not exist "%PRESET_DIR%\CMakeCache.txt" if /i "%ACTION%"=="Build" set "ACTION=All"
+if not exist "%PRESET_DIR%\CMakeCache.txt" if /i "%ACTION%"=="Test" set "ACTION=All"
+
 if /i "%ACTION%"=="Clean" (
     if exist "%REPO%\Build\out" (
         rmdir /s /q "%REPO%\Build\out"
@@ -96,7 +109,7 @@ call "%SCRIPT_DIR%lib\CblToolchain.bat" :SetGitNonInteractive
 
 rem Restricted-network hint: printed only when no cache exists and dependencies must be downloaded.
 if "%SSHGIT%"=="0" if not exist "%PRESET_DIR%\CMakeCache.txt" (
-    echo Note: the first configure downloads dependencies. If GitHub HTTPS is unreachable, add -SshGit.
+    echo Note: the first configure downloads dependencies. If GitHub HTTPS is unreachable, add -SshGit or -Mirror URL.
 )
 
 call "%SCRIPT_DIR%lib\CblToolchain.bat" :FindVcVars64
@@ -118,9 +131,14 @@ set "EXTRA_ARGS="
 if "%SSHGIT%"=="1" (
     set "EXTRA_ARGS=-DCBL_GOOGLETEST_REPOSITORY=git@github.com:google/googletest.git -DCBL_SDL3_REPOSITORY=git@github.com:libsdl-org/SDL.git -DCBL_CGLTF_REPOSITORY=git@github.com:jkuhlmann/cgltf.git -DCBL_GLM_REPOSITORY=git@github.com:g-truc/glm.git -DCBL_STB_REPOSITORY=git@github.com:nothings/stb.git -DCBL_IMGUI_REPOSITORY=git@github.com:ocornut/imgui.git -DCBL_CNL_REPOSITORY=git@github.com:johnmcfarlane/cnl.git -DCBL_XXHASH_REPOSITORY=git@github.com:Cyan4973/xxHash.git -DCBL_GLAD_REPOSITORY=git@github.com:Dav1dde/glad.git"
 )
-
 rem Delay expansion is required from here to read variables inside blocks.
 setlocal EnableDelayedExpansion
+
+if defined MIRROR (
+    if "!MIRROR:~-1!"=="/" set "MIRROR=!MIRROR:~0,-1!"
+    set "EXTRA_ARGS=-DCBL_GOOGLETEST_REPOSITORY=!MIRROR!/google/googletest.git -DCBL_SDL3_REPOSITORY=!MIRROR!/libsdl-org/SDL.git -DCBL_CGLTF_REPOSITORY=!MIRROR!/jkuhlmann/cgltf.git -DCBL_GLM_REPOSITORY=!MIRROR!/g-truc/glm.git -DCBL_STB_REPOSITORY=!MIRROR!/nothings/stb.git -DCBL_IMGUI_REPOSITORY=!MIRROR!/ocornut/imgui.git -DCBL_CNL_REPOSITORY=!MIRROR!/johnmcfarlane/cnl.git -DCBL_XXHASH_REPOSITORY=!MIRROR!/Cyan4973/xxHash.git -DCBL_GLAD_REPOSITORY=!MIRROR!/Dav1dde/glad.git"
+    echo Dependency mirror: !MIRROR!
+)
 
 if /i "!ACTION!"=="Configure" goto :do_configure
 if /i "!ACTION!"=="All" goto :do_configure

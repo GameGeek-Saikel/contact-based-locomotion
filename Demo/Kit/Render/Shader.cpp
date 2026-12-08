@@ -78,6 +78,15 @@ namespace Cbl::Demo::Render
 
     bool Shader::Build(const char* InVertexSource, const char* InFragmentSource) noexcept
     {
+        // A rebuild replaces the live program. Delete the previous one first; assigning over
+        // Program leaked the old GL object every time a scene was re-initialized.
+        if (Program != 0)
+        {
+            glDeleteProgram(Program);
+            Program = 0;
+        }
+        UniformLocations.clear();
+
         const uint32_t VertexStage{CompileStage(GL_VERTEX_SHADER, InVertexSource)};
         if (VertexStage == 0)
         {

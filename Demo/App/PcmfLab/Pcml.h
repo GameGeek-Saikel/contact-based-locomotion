@@ -36,7 +36,11 @@
 
 #include <Demo/App/PcmfLab/ClipContacts.h>
 
-#include <Demo/App/PcmfLab/FootPlanting.h>
+#include <Demo/App/PcmfLab/GroundContact.h>
+
+#include <Demo/App/PcmfLab/ContactGrounding.h>
+
+#include <Demo/App/PcmfLab/ContactForce.h>
 
 #include <Demo/Kit/Config/DriveBankLoader.h>
 
@@ -55,6 +59,55 @@
 namespace Cbl::Demo::PcmfLab
 {
     namespace Coupling = Cbl::Kernel::Coupling;
+
+    /** Geometry and support behaviour of the ground the character stands on. */
+    struct GroundModelConfig
+    {
+        /** Ground-follow probe window above the body, metres. */
+        float ProbeUpM{0.35F};
+
+        /** Ground-follow probe window below the body, metres. */
+        float ProbeDownM{0.55F};
+
+        /** Vertical tolerance for a landing during ground follow, metres. */
+        float LandToleranceM{0.30F};
+
+        /** Smallest discrete step the climb limit admits, metres; zero for continuous ground. */
+        float MinClimbStepM{0.0F};
+
+        /** Discrete tread pitch and rise, metres; zero disables tread snapping. */
+        float TreadPitchM{0.0F};
+        float TreadRiseM{0.0F};
+
+        /** Ticks the body holds its last support height across a support gap. */
+        std::uint32_t SupportHoldTicks{6U};
+
+        /** One when the body height follows the stair macro grade with a feed-forward term. */
+        std::uint8_t StairHeightFollow{0U};
+
+        /** One when loaded limbs follow the phase-2 arbiter instead of the clip contact program. */
+        std::uint8_t UseArbiterLoad{1U};
+
+        /** One when phase 3 projects the authored drive row onto the support plane. */
+        std::uint8_t ProjectDriveRow{0U};
+
+        /** One when the body-centre column caps the support-weighted body height. */
+        std::uint8_t UseBodyColumnHeight{1U};
+
+        /** Time constant of the stance-height filter above the support plane, seconds. */
+        float StanceHeightFilterSeconds{1.0F};
+
+        /** Optional fixed reference plane through nosings. */
+        std::uint8_t UseReferencePlane{0U};
+        Pcmf::Vector3 ReferenceNormal{0.0F, 0.0F, 1.0F};
+        float ReferenceOffset{0.0F};
+
+        /** One when the host ground-follow height is rate-limited by the stair grade. */
+        std::uint8_t LimitHostHeightRate{0U};
+
+        /** One when peak power caps the climb speed on a graded surface. */
+        std::uint8_t ApplyGradePowerLimit{0U};
+    };
 
     /** Host configuration for the preview loop. Values are fixed after Initialize. */
     struct PcmlConfig
@@ -109,6 +162,15 @@ namespace Cbl::Demo::PcmfLab
         std::uint8_t MirrorLateralDrive{0U};
 
         /**
+         * When set, a foot anchor the leg cannot reach fades the pose lock instead of holding it.
+         *
+         * Enable for a retargeted rig whose clip reaches full stance-leg extension mid-stance; the
+         * horizontal reach clamp would otherwise slide the planted boot. The reference skeleton
+         * keeps the anchor and lets the clamp own the limb.
+         */
+        std::uint8_t ReleaseUnreachablePoseLock{0U};
+
+        /**
          * When set with UseKernelBody, the tick runs the kernel body only.
          *
          * The PCMF solve, the coupling scheduler, the plan, the anchors, and the pose
@@ -122,14 +184,16 @@ namespace Cbl::Demo::PcmfLab
         /** Auto-drive preset when no primitive is forced: 0 forward run, 1 walk-jog blend, 2 direction sweep, 3 turn. */
         std::uint8_t AutoDrivePreset{1U};
 
-        /** Terrain preset: 0 infinite flat, 1 course, 2 infinite slope, 3 infinite stairs. */
-        std::uint8_t Terrain{0U};
+        /** Scene preset: 0 infinite flat, 1 course, 2 infinite slope, 3 infinite stairs. Scene building only. */
+        std::uint8_t ScenePreset{0U};
 
         /**
-         * When set, the kernel-only host pose probes the terrain under each foot and solves
-         * a stance anchor, a slope tilt, and a two-bone leg IK before the visible FK.
+         * Ground geometry and support behaviour consumed by the physics path.
+         *
+         * A production host fills this from its collision/navmesh query. The demo fills it from
+         * the scene preset; the physics stage never reads the scene preset.
          */
-        std::uint8_t EnableFootPlanting{1U};
+        GroundModelConfig Ground{};
 
         /** Foot probe sphere radius, metres; the probe bottom represents the mesh sole. */
         float FootProbeRadius{0.020F};
@@ -137,8 +201,26 @@ namespace Cbl::Demo::PcmfLab
         /** Vertical mesh-sole offset below the bone sole plane, metres, per limb. */
         float FootSoleThickness[2]{0.0F, 0.0F};
 
+        /**
+         * Walk cap on the final target-ankle movement, m/s.
+         *
+         * The loop applies this cap to a walk and zeroes it (disabled) when the selected
+         * primitive is a jog or another measured fast clip. A primitive switch re-applies the
+         * choice, so a walk-to-jog switch does not keep the walk rate.
+         */
+        float MaxTargetSpeedMps{0.0F};
+
         /** Static body lowering on a slope, metres of drop per unit of slope tangent. */
         float SlopeCrouchMeters{0.12F};
+
+        /** Clearance kept below the clip's measured foot lift when it limits a step, metres. */
+        float StairStepMarginM{0.020F};
+
+        /** Forward speed the stair bootstrap impulse tries to sustain, m/s. */
+        float StairAssistTargetSpeed{0.70F};
+
+        /** Fraction of the forward-speed deficit applied as a host impulse each tick. */
+        float StairAssistGain{0.050F};
 
         std::uint8_t Reserved0{0U};
 
@@ -198,71 +280,6 @@ namespace Cbl::Demo::PcmfLab
          * movement input and the run tier. A scripted drive sets it directly.
          */
         float LadderMagnitude{-1.0F};
-    };
-
-    /** One foot's probing and planting result for the last completed tick. */
-    struct PcmlFootContact
-    {
-        /** One when the drive plant of the limb is loaded. */
-        std::uint8_t Loaded{0U};
-
-        /** One when the terrain probe found a walkable surface. */
-        std::uint8_t HasGround{0U};
-
-        /** One while the sole is pinned to a world anchor. */
-        std::uint8_t Planted{0U};
-
-        /** One while the sole follows the surface under the animated foot without an anchor. */
-        std::uint8_t Following{0U};
-
-        /** One when the loaded foot is geometrically in contact this tick. */
-        std::uint8_t Contact{0U};
-
-        /** One when the IK or the anchor clamp changed the requested target. */
-        std::uint8_t Clamped{0U};
-
-        /** One when a loaded foot released its anchor because the body overran it. */
-        std::uint8_t Released{0U};
-
-        /** Terrain hit point under the mesh sole, world metres. */
-        Pcmf::Vector3 Point{};
-
-        /** Actual mesh sole centre after the IK, world metres. */
-        Pcmf::Vector3 Sole{};
-
-        /** Terrain normal, unit length. */
-        Pcmf::Vector3 Normal{0.0F, 0.0F, 1.0F};
-
-        /** World stance anchor; zero while none is held. */
-        Pcmf::Vector3 Anchor{};
-
-        /** Signed mesh-sole gap to the support plane, metres; positive is above. */
-        float Gap{0.0F};
-
-        /** Signed toe and heel gaps before correction, metres. */
-        float ToeGap{0.0F};
-
-        float HeelGap{0.0F};
-
-        /** One when the toe or heel is inside the contact window. */
-        std::uint8_t ToeContact{0U};
-
-        std::uint8_t HeelContact{0U};
-
-        /** Vertical swing correction applied this tick, metres. */
-        float Lift{0.0F};
-
-        /** Angle between the foot up axis and the support normal, radians; zero is flush. */
-        float Tilt{0.0F};
-
-        /** Terrain incline, radians; zero is level ground. */
-        float Slope{0.0F};
-
-        /** Authored mesh-sole vertical speed, m/s; positive is rising. */
-        float Rise{0.0F};
-
-        /** Signed sagittal knee bend, metres^2; positive is a forward knee, negative is hyperextension. */
-        float KneeBend{0.0F};
     };
 
     /**
@@ -356,6 +373,13 @@ namespace Cbl::Demo::PcmfLab
         /** @return The body height above the z = 0 support plane, metres. */
         [[nodiscard]] float GetBodyHeight() const noexcept;
 
+        /**
+         * @return The calibrated pelvis height above the support plane, metres.
+         *
+         * Falls back to the configured body height before the grounding stage is initialized.
+         */
+        [[nodiscard]] float GetStandHeight() const noexcept;
+
         /** @return The horizontal body speed in m/s. */
         [[nodiscard]] float GetSpeed() const noexcept;
 
@@ -408,6 +432,12 @@ namespace Cbl::Demo::PcmfLab
 
         /** @return The primitive identity at one index; empty when out of range. */
         [[nodiscard]] const Pcmf::FieldPrimitiveInfo& GetPrimitiveInfo(std::uint32_t InPrimitiveId) const noexcept;
+
+        /** Update one primitive identity after the host re-measured its clip. */
+        void SetPrimitiveInfo(std::uint32_t InPrimitiveId, const Pcmf::FieldPrimitiveInfo& InInfo) noexcept;
+
+        /** Re-seed the body velocity from the selected primitive's measured entry motion. */
+        void ReseedEntryVelocity() noexcept;
 
         /** @return The tick kind resolved by the coupling layer for the last tick. */
         [[nodiscard]] Coupling::PlanTickKind GetTickKind() const noexcept;
@@ -478,6 +508,9 @@ namespace Cbl::Demo::PcmfLab
         /** @return The loaded-stance fraction of the played clip, [0, 1]. */
         [[nodiscard]] float GetSupportDuty() const noexcept;
 
+        /** @return One when the forced primitive's own contact program ran this tick. */
+        [[nodiscard]] std::uint8_t GetPureContactProgram() const noexcept;
+
         /** @return The strength-limited support force of the last drive tick, N. */
         [[nodiscard]] double GetSupportForce() const noexcept;
 
@@ -490,8 +523,39 @@ namespace Cbl::Demo::PcmfLab
          */
         [[nodiscard]] float GetFootSlip(int InLimb) const noexcept;
 
-        /** @return The terrain probe and foot planting result of one limb. */
-        [[nodiscard]] PcmlFootContact GetFootContact(int InLimb) const noexcept;
+        /** @return The bone-anchored ground probes and their plane grouping for the last tick. */
+        [[nodiscard]] const GroundContactSample& GetGroundContact() const noexcept;
+
+        /** @return The active reference world used by the ground probes. */
+        [[nodiscard]] const Host::Geometry::ReferenceWorld& GetReferenceWorld() const noexcept;
+
+        /** Evaluate the calibrated probes on a supplied world pose for display. */
+        [[nodiscard]] bool EvaluateGroundProbes(
+            const Pcmf::WorldPose& InWorld,
+            GroundProbePose (&Out)[GroundProbeLimbCount][GroundProbeCount]) const noexcept;
+
+        /** @return The phase-2 anchors, leg targets, and the body Z applied on the last tick. */
+        [[nodiscard]] const ContactGroundingResult& GetContactGrounding() const noexcept;
+
+        /** @return The phase-2 tuning, for a host that re-solves a leg at display time. */
+        [[nodiscard]] const ContactGroundingConfig& GetGroundingConfig() const noexcept;
+
+        /** @return The phase-3 impulse split, absorption, and friction result of the last tick. */
+        [[nodiscard]] const ContactForceResult& GetContactForce() const noexcept;
+
+        /** @return The measured swing-foot clearance of the played clip, metres. */
+        [[nodiscard]] float GetAnimatedFootLiftM() const noexcept;
+
+        /** @return The largest riser the played clip can clear, metres. */
+        [[nodiscard]] float GetClimbLimitM() const noexcept;
+
+        /**
+         * @return The played clip's phase in cycles, [0, 1).
+         *
+         * The phase is the clip time base: it advances at the clip's natural rate. The host
+         * samples the clip pose at this phase and the contact windows use the same phase.
+         */
+        [[nodiscard]] float GetClipPhase() const noexcept;
 
         /** @brief Force one reference field primitive, or -1 to restore blending. */
         void SetForcedPrimitive(std::int32_t InPrimitiveId) noexcept;
@@ -525,8 +589,11 @@ namespace Cbl::Demo::PcmfLab
         /** @return The blended-field auto-drive preset. */
         [[nodiscard]] std::uint8_t GetAutoDrivePreset() const noexcept;
 
-        /** @brief Switch the showcase terrain preset and reset the host body/loop. */
-        void SetTerrain(std::uint8_t InTerrain) noexcept;
+        /** @brief Switch the showcase scene preset and reset the host body/loop. */
+        void SetScenePreset(std::uint8_t InScenePreset) noexcept;
+
+        /** Replace the physics ground model; the scene preset is unchanged. */
+        void SetGroundModel(const GroundModelConfig& InGround) noexcept;
 
         /**
          * @brief Stream the infinite terrain window around the body.

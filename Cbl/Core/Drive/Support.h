@@ -133,7 +133,7 @@ namespace Cbl::Kernel::Drive
     /**
      * @brief Compute one tick of the strength-limited gravity support.
      *
-     * The target is `m g sin(theta) / duty` when a plant is loaded, capped by
+     * The target is `m g sin(theta)` when a plant is loaded, capped by
      * `max_force_bw m g` and by the headroom left after the authored row force. The force is
      * first-order ramped and distributed over the loaded plants by their normal load. During
      * unloaded flight the same ramp preloads the memory force; it is not applied until a plant is

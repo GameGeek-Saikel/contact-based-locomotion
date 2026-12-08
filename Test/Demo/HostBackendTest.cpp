@@ -126,7 +126,7 @@ namespace Cbl::Tests
          * 保留旧几何，只为 §9.7 的逐子体量（@c stepMax / @c stepDown / @c proxyBottom* /
          * @c VerticalHalfRaw）提供一组**多形状、可手算**的输入；这些用例关心的是量的定义式，不是实机
          * 装配。把"测试锁的 stand"与"实机装配的 stand"分开，正是本轮解耦的一部分
-         * （见 [Docs/Reference/KernelArchitecture.md](../../Docs/Reference/KernelArchitecture.md) §6.2）。
+         * （见 [Docs/Architecture/Kernel.md](../../Docs/Architecture/Kernel.md) 的宿主模型）。
          */
         [[nodiscard]] DemoHostCharacterConfig MakeSyntheticStandConfig() noexcept
         {
@@ -335,7 +335,7 @@ namespace Cbl::Tests
 
     // 场景盒体（台阶 / 坡 / 障碍）必须和地面进**同一个**参考世界：内核站在盒体顶面上，而不是穿过它
     // 落到地面。Demo 的物理查询世界正是靠这条重载把 @c SceneCollision 的台阶装进去的
-    // （见 Docs/Reference/KernelArchitecture.md §20）——本用例锁住"盒体真的参与碰撞"与"图元编号连续"。
+    // （见 Docs/Architecture/Kernel.md 的碰撞与滑动模型）——本用例锁住"盒体真的参与碰撞"与"图元编号连续"。
     TEST(HostBackend, WorldBuilderPlacesSceneBoxesAlongsideGround)
     {
         constexpr std::int64_t PlatformTopRaw{RawLength(1, 2)};  // 0.5 m 高台
@@ -419,7 +419,7 @@ namespace Cbl::Tests
     //
     // 它保护的是 vNext Stage 5（包含体 3 → 1 + 包含层 skin 钉为 6 mm）的行为：此前只有手工实测，
     // 没有自动化守卫。可测性的前提正是把探针装配抽进 @ref Host::Backend::BuildDemoStandProbes
-    // （见 [Docs/Reference/KernelArchitecture.md](../../Docs/Reference/KernelArchitecture.md) §6.2）。
+    // （见 [Docs/Architecture/Kernel.md](../../Docs/Architecture/Kernel.md) 的宿主模型）。
     TEST(HostBackend, DemoStandFlatRestHeightMatchesTheIronLaw)
     {
         const DemoGroundRegion region{MakeFlatRegion()};
@@ -772,7 +772,7 @@ namespace Cbl::Tests
     // Demo 的 stand 形状组是 **1 个包含体**（规范 §9.3：包含层只装躯干体积，脚是接触层的只读查询）：
     // 每条 Slide 命令只对 1 个子体扫一次，因此 ShapeSweepCount == SweepCount。这条锁的正是
     // 「包含组 = 1 个凸体」，同时锁住**接触探针不参与包含层**——两层几何是分开的（接触必须跟骨骼，
-    // 包含必须根固定；依据 §19 的判别实验与 vNext Stage 5，见 Docs/Reference/KernelArchitecture.md 第 31、40 条）。
+    // 包含必须根固定；见 Docs/Architecture/Kernel.md 的包含与宿主模型。
     TEST(HostBackend, StandShapeGroupSweepsOneShapePerSlideCommand)
     {
         const DemoGroundRegion region{MakeFlatRegion()};

@@ -20,8 +20,10 @@
 #include <Cbl/Core/Physics/StateOps.h>
 #include <Cbl/Core/Time/TickConfig.h>
 #include <Cbl/Math/Quantization.h>
+#include <Cbl/Math/Quanta.h>
 #include <Demo/App/Showcase/TerrainWorld.h>
 #include <Demo/Kit/Config/DriveBankLoader.h>
+#include <Demo/Kit/Scene/ProceduralTerrain.h>
 #include <Demo/Reference/Host/Backend/DemoHostCharacter.h>
 #include <Demo/Reference/Host/Backend/FootAnchorSlip.h>
 #include <Demo/Reference/Host/Backend/HostInput.h>
@@ -91,6 +93,16 @@ namespace Cbl::Demo::PcmfLab
 
         /** Ladder magnitude of the walk node on the three-state demo ladder (idle, walk, run). */
         constexpr float WalkLadderMagnitude{0.5F};
+
+        /**
+         * @brief Maximum vertical speed of the stair support height, m/s.
+         *
+         * A weight transfer to the leading tread changes the target by one or two risers at
+         * once. The first-order filter would then move the body root 8 cm in its first tick,
+         * which reads as a pop even though the transfer is real. Bound only the stairs; a
+         * slope's support follows the same continuous plane and needs no clamp.
+         */
+        constexpr float MaxStairSupportRateMps{3.00F};
 
         /** Ladder magnitude of the Jog family; it is the run node's animation set. */
         constexpr float JogLadderMagnitude{1.0F};
@@ -387,6 +399,12 @@ namespace Cbl::Demo::PcmfLab
         /** Loaded-stance fraction of the played clip, supplied to the drive support channel. */
         float SupportDuty{0.0F};
 
+        /** One when the forced primitive's own contact program ran this tick. */
+        std::uint8_t PureContactProgram{0U};
+
+        /** One when the forced loop has a valid closed-orbit reference for velocity updates. */
+        std::uint8_t VelocityStable{0U};
+
         /** Peak mechanical power per limb, W/kg of body mass; zero disables that limb's cap. */
         std::array<float, Drive::MaxLimbs> LegPeakPowerWPerKg{};
 
@@ -404,6 +422,9 @@ namespace Cbl::Demo::PcmfLab
         Pcmf::Vector3 BodyPosition{};
 
         Pcmf::Vector3 BodyVelocity{};
+
+        /** Vertical contact velocity, m/s. A support clears it; no support lets gravity own it. */
+        float VerticalVelocity{0.0F};
 
         float BodyYaw{0.0F};
 
@@ -480,8 +501,17 @@ namespace Cbl::Demo::PcmfLab
 
         KernelFoot KernelFeet[Coupling::MaxMotionLimbs]{};
 
-        /** Terrain probing, stance anchor, slope tilt, and two-bone IK of the host pose. */
-        FootPlanting Feet{};
+        /** Bone-anchored ground probes and support-plane grouping; a read-only fact layer. */
+        GroundContact GroundProbes{};
+
+        /** Phase 2: anchors contacting feet and writes the body height from them. */
+        ContactGrounding Grounding{};
+
+        /** Last phase-2 result, for the trace and the HUD. */
+        ContactGroundingResult GroundingResult{};
+
+        /** Last phase-3 result, for the trace and the HUD. */
+        ContactForceResult ForceResult{};
 
         /** Current static slope crouch used by the fixed stand probe, metres. */
         float SupportCrouch{0.0F};
@@ -489,8 +519,45 @@ namespace Cbl::Demo::PcmfLab
         /** One after the foot planting pass has produced a real support measurement. */
         std::uint8_t FootLoadsMeasured{0U};
 
+        /** Measured swing-foot clearance of the played clip and the resulting climb limit, metres. */
+        float StairAnimatedLiftM{0.0F};
+        float StairClimbLimitM{0.22F};
+
+        /**
+         * @brief 身体高度与支撑法线：竖直的唯一权威。
+         *
+         * 平地和连续斜坡取身体中心探针的面高加 BodyHeight；楼梯再叠加承重脚规则：动画给出
+         * 脚到骨盆的竖直距离，地形给出脚底下的面高，两者相减就是这只脚要求的身高。换脚时
+         * 目标跳一级台阶，用 force_rise 一阶过渡摊成连续上升。
+         */
+        float SupportZ{0.0F};
+        float SupportNX{0.0F};
+        float SupportNY{0.0F};
+        float SupportNZ{1.0F};
+        std::uint8_t SupportValid{0U};
+
+        /** One after the first support solve; the first target starts from the body height. */
+        std::uint8_t SupportInitialized{0U};
+
+        /** Measured tread under the current stance anchor, metres; zero off the stairs. */
+        float SupportTread{0.0F};
+
+        /** Clip phase in cycles; wraps for a loop and clamps at one for a one-shot. */
+        float ClipPhase{0.0F};
+
+        /** Cycles per second the clip phase advanced on the last tick. */
+        float ClipPhaseRate{0.0F};
+
+        /** Authored body speed of the played clip, m/s; the stair cadence scales it. */
+        float ClipReferenceSpeed{0.0F};
+        /** 无锚点的连续 tick 数：短腾空保持身高，超时交回重力（防止旧高度把身体挂住）。 */
+        std::uint32_t SupportHoldTicks{0U};
+
         /** Baked per-animation drive bank. */
         Drive::Bank Bank{};
+
+        /** One after the loader validated the bank and any host edit kept it valid. */
+        std::uint8_t BankValidated{0U};
 
         /** Per-limb plants of the new drive core. */
         Drive::PlantSet DrivePlants{};
@@ -556,6 +623,16 @@ namespace Cbl::Demo::PcmfLab
         Pcmf::Pose OverridePose{};
 
         std::uint8_t OverridePoseValid{0U};
+
+        /** Pose phase 2 corrected on the previous tick; phase 1 probes this pose. */
+        Pcmf::Pose PreviousCorrectedPose{};
+
+        std::uint8_t PreviousCorrectedPoseValid{0U};
+
+        /** Body placement that pose was drawn at; phase 1 places its probes there, not here. */
+        Pcmf::Vector3 PreviousCorrectedBody{};
+
+        float PreviousCorrectedYaw{0.0F};
 
         /** Pure-physics stance edge: a plant may only open at the first tick of a stance. */
         std::uint8_t PureStanceArmed[Drive::MaxLimbs]{};
@@ -782,6 +859,7 @@ namespace Cbl::Demo::PcmfLab
                 // frame; the forward lobe, the curve, and the contact windows are unchanged.
                 MirrorBankLateral(InOutState.Bank);
             }
+            InOutState.BankValidated = 1U;
             InOutState.Analysis = loaded.Analysis;
             for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
             {
@@ -928,17 +1006,12 @@ namespace Cbl::Demo::PcmfLab
             // the sole plane, so the envelope may need to recover a few centimetres of
             // penetration after a fast boundary frame. Keep the window wider than one
             // stair height while staying below the 0.45 m obstacle wall.
-            // The pure-physics slope can accelerate without a terminal speed: at 60 Hz a
-            // 36 m/s descent already drops 0.35 m per tick. Keep the slope window wider than
-            // one tick of that fall, otherwise the ground follow declares the body airborne
-            // and the vertical channel never recovers. Flat and stair terrain keep the
-            // step-sized window so a ledge still reads as a ledge.
-            const bool endlessSlope{InOutState.Config.KernelOnly != 0U && InOutState.Config.Terrain == 2U};
-            config.Ground.ProbeUpRaw = RawMeters(endlessSlope ? 1.20F : 0.35F);
-            config.Ground.ProbeDownRaw = RawMeters(endlessSlope ? 1.80F : 0.55F);
-            // The kernel drive step descends slopes at the driven speed, so the airborne
-            // landing tolerance must cover one tick of slope descent, not one stair edge.
-            config.Ground.LandToleranceRaw = RawMeters(endlessSlope ? 1.00F : 0.30F);
+            // The host supplies the ground-follow window from the actual support geometry. A
+            // steep support needs a deeper probe window than a flat tread; the physics path does
+            // not infer that from a terrain label.
+            config.Ground.ProbeUpRaw = RawMeters(InOutState.Config.Ground.ProbeUpM);
+            config.Ground.ProbeDownRaw = RawMeters(InOutState.Config.Ground.ProbeDownM);
+            config.Ground.LandToleranceRaw = RawMeters(InOutState.Config.Ground.LandToleranceM);
             config.Thrust = Host::Backend::MakeThrustGrant(InOutState.Config.ReferenceRunSpeed);
 
             // Foot probes 0 and 1 carry limbs 0 and 1; containment probes carry no plant.
@@ -949,15 +1022,44 @@ namespace Cbl::Demo::PcmfLab
             InOutState.ProbeToLimbCount = 2U;
         }
 
-        /** @return The terrain probe and IK configuration of the host pose adapter. */
-        [[nodiscard]] FootPlantConfig MakeFootPlantConfig(const PcmlConfig& InConfig) noexcept
+        /**
+         * @brief Apply the played clip's measured foot lift to the host limits.
+         *
+         * The animation sets the largest riser its swing foot can clear. The kernel probe window,
+         * the slide step height, and the foot planting swing lift read the same limit, so a step
+         * taller than the clip is a hard stop instead of a hidden snap.
+         */
+        void ApplyClimbLimits(PcmlLoop::State& InOutState) noexcept
         {
-            FootPlantConfig config{};
-            config.Enabled = InConfig.EnableFootPlanting;
-            config.ProbeRadius = InConfig.FootProbeRadius;
-            config.SoleThickness[0] = std::max(0.0F, InConfig.FootSoleThickness[0]);
-            config.SoleThickness[1] = std::max(0.0F, InConfig.FootSoleThickness[1]);
-            return config;
+            const float left{InOutState.ClipContacts.FootLiftM[0]};
+            const float right{InOutState.ClipContacts.FootLiftM[1]};
+            float lift{0.0F};
+            if ((left > 0.02F) && (right > 0.02F))
+            {
+                lift = std::min(left, right);
+            }
+            else
+            {
+                lift = std::max(left, right);
+            }
+            if (!(lift > 0.02F) || !std::isfinite(lift))
+            {
+                lift = InOutState.MaxStepHeightMeters;
+            }
+            const float margin{std::clamp(InOutState.Config.StairStepMarginM, 0.0F, 0.10F)};
+            // A discrete stair is a step the leg can reach, not a step the whole sole must clear.
+            // The authored swing lift is the flat swing arc; a real boot rolls over the nosing
+            // with the toe raised, so a 0.18 m riser is climbable even when the lowest sole point
+            // only rises 0.10 m. Keep the clip limit for the kernel swing arc, but never below
+            // one actual riser plus a small margin.
+            const float terrainStep{InOutState.Config.Ground.MinClimbStepM};
+            const float limit{std::clamp(std::max(lift - margin, terrainStep), 0.04F, InOutState.MaxStepHeightMeters)};
+            InOutState.StairAnimatedLiftM = lift;
+            InOutState.StairClimbLimitM = limit;
+            InOutState.HostConfig.Support.MaxStepHeight = static_cast<std::uint32_t>(std::clamp<std::int64_t>(
+                RawMeters(limit), 0, static_cast<std::int64_t>(std::numeric_limits<std::uint32_t>::max())));
+            InOutState.HostConfig.Ground.ProbeUpRaw = RawMeters(InOutState.Config.Ground.ProbeUpM);
+            InOutState.HostConfig.Ground.ProbeDownRaw = RawMeters(InOutState.Config.Ground.ProbeDownM);
         }
 
         /**
@@ -1072,6 +1174,9 @@ namespace Cbl::Demo::PcmfLab
             float SpeedMps{0.0F};
 
             bool Loop{true};
+
+            /** One when the clip analysis produced a closed-orbit reference for this loop. */
+            bool VelocityStable{false};
         };
 
         /**
@@ -1098,6 +1203,7 @@ namespace Cbl::Demo::PcmfLab
             const Pcmf::FieldPrimitiveInfo info{*infoPtr};
             drive.SpeedMps = info.SpeedAnchor;
             drive.Loop = (info.SourceClip[0] == '\0') || IsLoopClipName(info.SourceClip);
+            drive.VelocityStable = (info.ReferenceValid != 0U);
             for (const Config::DriveAnimationInfo& animation : InState.Animations)
             {
                 if (animation.Name == info.SourceClip)
@@ -1109,6 +1215,33 @@ namespace Cbl::Demo::PcmfLab
             }
             drive.StrideMeters = std::max(0.2, static_cast<double>(info.Stride));
             return drive;
+        }
+
+        /**
+         * @brief Apply the final-target cap that belongs to the selected primitive.
+         *
+         * A walk keeps the host's walk cap; a jog or any measured fast clip disables the cap so
+         * the free swing is not dragged behind the body. Called on initialization and on every
+         * primitive switch, so a walk-to-jog switch does not keep the walk cap.
+         */
+        void ApplyTargetSpeedCap(PcmlLoop::State& InOutState, std::int32_t InPrimitiveId) noexcept
+        {
+            // A host cap at or below 3 m/s is the walk cap that the fast/slow split manages. A
+            // larger value (the default 8, or zero) means the host left the cap open; do not
+            // reinterpret it, or the reference rigs change behavior on initialization.
+            if (!(InOutState.Config.MaxTargetSpeedMps > 0.0F) || (InOutState.Config.MaxTargetSpeedMps > 3.0F))
+            {
+                return;
+            }
+            if ((InPrimitiveId < 0) || (InPrimitiveId >= static_cast<std::int32_t>(InOutState.Primitives.size())))
+            {
+                return;
+            }
+            const Pcmf::FieldPrimitiveInfo& info{InOutState.Primitives[static_cast<std::size_t>(InPrimitiveId)]};
+            const float speed{std::sqrt((info.VelocityX * info.VelocityX) + (info.VelocityY * info.VelocityY))};
+            const bool fast{(info.RegimeId == static_cast<std::uint32_t>(Coupling::ContactRegime::Jog)) ||
+                            (speed > 2.5F)};
+            InOutState.Grounding.SetTargetSpeedCap(fast ? 0.0F : InOutState.Config.MaxTargetSpeedMps);
         }
 
         /** @brief Set the forced clip's entry velocity; one-shots and idle start at rest. */
@@ -1124,6 +1257,15 @@ namespace Cbl::Demo::PcmfLab
             Physics::LoadFromCanonical(InOutState.Character.State, InOutState.Character.Working);
         }
 
+        [[nodiscard]] bool SweepSupportWide(const Host::Geometry::ReferenceWorld& InWorld,
+                                            float InX,
+                                            float InY,
+                                            float InZ,
+                                            float& OutSurfaceZ,
+                                            float& OutNormalX,
+                                            float& OutNormalY,
+                                            float& OutNormalZ) noexcept;
+
         void ResetKernelBody(PcmlLoop::State& InOutState) noexcept
         {
             if (InOutState.Config.UseKernelBody == 0U)
@@ -1133,7 +1275,25 @@ namespace Cbl::Demo::PcmfLab
             Physics::CanonicalStateSpec spec{};
             spec.PositionX = 0.0;
             spec.PositionY = 0.0;
-            spec.PositionZ = static_cast<double>(InOutState.Config.BodyHeight);
+            // Start where phase 2 will hold the body, so the layer does not settle from the bind
+            // pelvis height down to its stand height over the first second.
+            const bool grounded{(InOutState.Config.KernelOnly != 0U) && InOutState.Grounding.IsInitialized() &&
+                                (InOutState.Grounding.GetStandHeight() > 0.0F)};
+            const float standHeight{grounded ? InOutState.Grounding.GetStandHeight() : InOutState.Config.BodyHeight};
+            // The stand height is relative to the support under the reset position, not to world
+            // zero. A stairs reset that starts at the flat stand height begins a whole riser
+            // below its tread, and the first plant then yanks the body up.
+            float supportZ{0.0F};
+            float supportNX{0.0F};
+            float supportNY{0.0F};
+            float supportNZ{1.0F};
+            const bool hasSupport{SweepSupportWide(
+                InOutState.Terrain.World, 0.0F, 0.0F, standHeight, supportZ, supportNX, supportNY, supportNZ)};
+            const float startHeight{hasSupport ? (supportZ + standHeight) : standHeight};
+            spec.PositionZ = static_cast<double>(startHeight);
+            InOutState.BodyPosition = Pcmf::Vector3{0.0F, 0.0F, startHeight};
+            InOutState.BodyHeight = startHeight;
+            InOutState.VerticalVelocity = 0.0F;
             spec.Velocity = Physics::VelocityVector{0.0, 0.0, 0.0};
             spec.MassKilograms = Kernel::Math::DequantizeMass(InOutState.Bank.Character.Mass);
             InOutState.Character = Host::Backend::DemoHostCharacter{};
@@ -1146,9 +1306,30 @@ namespace Cbl::Demo::PcmfLab
             InOutState.KernelOrigin = InOutState.BodyPosition;
             InOutState.KernelDisplacement = 0.0F;
             InOutState.KernelTotalForce = 0.0F;
-            InOutState.Feet.Reset();
+            InOutState.GroundProbes.Reset();
+            InOutState.PreviousCorrectedPose = Pcmf::Pose{};
+            InOutState.PreviousCorrectedPoseValid = 0U;
+            InOutState.Grounding.Reset();
+            InOutState.GroundingResult = ContactGroundingResult{};
+            // The reset body already sits at the stand height, so the host contact pass must
+            // hold it on the first tick instead of re-seating it on its own support rule.
+            InOutState.GroundingResult.Support =
+                ((InOutState.Config.KernelOnly != 0U) && (InOutState.Grounding.IsInitialized() != 0)) ? 1U : 0U;
+            InOutState.ForceResult = ContactForceResult{};
             InOutState.SupportCrouch = 0.0F;
             InOutState.FootLoadsMeasured = 0U;
+            InOutState.SupportZ = InOutState.BodyPosition.Z;
+            InOutState.SupportNX = 0.0F;
+            InOutState.SupportNY = 0.0F;
+            InOutState.SupportNZ = 1.0F;
+            InOutState.SupportValid = 0U;
+            InOutState.SupportInitialized = 0U;
+            InOutState.SupportTread = 0.0F;
+            InOutState.VelocityStable = 0U;
+            InOutState.ClipPhase = 0.0F;
+            InOutState.ClipPhaseRate = 0.0F;
+            InOutState.ClipReferenceSpeed = 0.0F;
+            InOutState.SupportHoldTicks = 0U;
             const std::uint32_t limbCount{
                 std::max<std::uint32_t>(1U, std::min<std::uint32_t>(InOutState.Skeleton.LimbCount, Drive::MaxLimbs))};
             InOutState.DrivePlants = Drive::MakePlantSet(limbCount);
@@ -1598,6 +1779,233 @@ namespace Cbl::Demo::PcmfLab
                                                                       std::numeric_limits<std::uint32_t>::max()));
         }
 
+        /** @brief 从脚底向下探一次支撑面；命中且法线朝上时返回面高与法线。 */
+        [[nodiscard]] bool SweepSupportAt(const Host::Geometry::ReferenceWorld& InWorld,
+                                          float InX,
+                                          float InY,
+                                          float InZ,
+                                          float& OutSurfaceZ,
+                                          float& OutNormalX,
+                                          float& OutNormalY,
+                                          float& OutNormalZ) noexcept
+        {
+            constexpr float Up{0.35F};
+            constexpr float Down{0.60F};
+            const Host::Geometry::KernelRaw3 from{RawMeters(InX), RawMeters(InY), RawMeters(InZ + Up)};
+            const Host::Geometry::KernelRaw3 to{RawMeters(InX), RawMeters(InY), RawMeters(InZ - Down)};
+            const Contacts::SweepHit hit{Host::Geometry::SweepSphere(InWorld, from, to, RawMeters(0.02F))};
+            if ((hit.HasHit == 0U) || (hit.NormalZ <= 0))
+            {
+                return false;
+            }
+            OutSurfaceZ = MetersFromRaw(hit.HitPoint.Z);
+            OutNormalX = ComponentQ15(hit.NormalX);
+            OutNormalY = ComponentQ15(hit.NormalY);
+            OutNormalZ = ComponentQ15(hit.NormalZ);
+            return true;
+        }
+
+        /**
+         * @brief Sweep a wider vertical window for the tread under the body.
+         *
+         * The narrow foot probe assumes the sole is near the surface. A body that has fallen one
+         * step behind starts below the tread, so its own body-root sweep must start far enough
+         * above to see the surface that can recover it.
+         */
+        [[nodiscard]] bool SweepSupportWide(const Host::Geometry::ReferenceWorld& InWorld,
+                                            float InX,
+                                            float InY,
+                                            float InZ,
+                                            float& OutSurfaceZ,
+                                            float& OutNormalX,
+                                            float& OutNormalY,
+                                            float& OutNormalZ) noexcept
+        {
+            constexpr float Up{1.20F};
+            constexpr float Down{2.20F};
+            const Host::Geometry::KernelRaw3 from{RawMeters(InX), RawMeters(InY), RawMeters(InZ + Up)};
+            const Host::Geometry::KernelRaw3 to{RawMeters(InX), RawMeters(InY), RawMeters(InZ - Down)};
+            const Contacts::SweepHit hit{Host::Geometry::SweepSphere(InWorld, from, to, RawMeters(0.02F))};
+            if ((hit.HasHit == 0U) || (hit.NormalZ <= 0))
+            {
+                return false;
+            }
+            OutSurfaceZ = MetersFromRaw(hit.HitPoint.Z);
+            OutNormalX = ComponentQ15(hit.NormalX);
+            OutNormalY = ComponentQ15(hit.NormalY);
+            OutNormalZ = ComponentQ15(hit.NormalZ);
+            return true;
+        }
+
+        /**
+         * @brief Measure the tread that contains a support anchor, metres.
+         *
+         * Walks backwards and forwards along the facing until the surface leaves the anchor's
+         * tread by a riser, and returns the two distances added. Flat ground and slopes have no
+         * edge in range and return zero, so the caller keeps the natural clip cadence there.
+         */
+        [[nodiscard]] float MeasureTread(const Host::Geometry::ReferenceWorld& InWorld,
+                                         const Pcmf::Vector3& InAnchor,
+                                         float InForwardX,
+                                         float InForwardY,
+                                         float& OutBackEdge,
+                                         float& OutForwardEdge) noexcept
+        {
+            constexpr float Step{0.04F};
+            constexpr float Limit{0.80F};
+            constexpr float Riser{0.10F};
+            float backEdge{0.0F};
+            float previous{InAnchor.Z};
+            for (float back{Step}; back <= Limit; back += Step)
+            {
+                float surfaceZ{0.0F};
+                float nx{0.0F};
+                float ny{0.0F};
+                float nz{1.0F};
+                if (!SweepSupportAt(InWorld,
+                                    InAnchor.X - (InForwardX * back),
+                                    InAnchor.Y - (InForwardY * back),
+                                    InAnchor.Z,
+                                    surfaceZ,
+                                    nx,
+                                    ny,
+                                    nz))
+                {
+                    break;
+                }
+                // A tread edge is a jump between two neighbouring probes. A slope changes by
+                // Step * grade (0.013 m on a 33 percent grade), far below a riser, so the same
+                // test leaves slopes alone.
+                if (std::fabs(surfaceZ - previous) >= Riser)
+                {
+                    backEdge = back - (0.5F * Step);
+                    break;
+                }
+                previous = surfaceZ;
+            }
+            float forwardEdge{0.0F};
+            previous = InAnchor.Z;
+            for (float forward{Step}; forward <= Limit; forward += Step)
+            {
+                float surfaceZ{0.0F};
+                float nx{0.0F};
+                float ny{0.0F};
+                float nz{1.0F};
+                if (!SweepSupportAt(InWorld,
+                                    InAnchor.X + (InForwardX * forward),
+                                    InAnchor.Y + (InForwardY * forward),
+                                    InAnchor.Z,
+                                    surfaceZ,
+                                    nx,
+                                    ny,
+                                    nz))
+                {
+                    break;
+                }
+                if (std::fabs(surfaceZ - previous) >= Riser)
+                {
+                    forwardEdge = forward - (0.5F * Step);
+                    break;
+                }
+                previous = surfaceZ;
+            }
+            const float tread{backEdge + forwardEdge};
+            OutBackEdge = backEdge;
+            OutForwardEdge = forwardEdge;
+            return ((tread > 0.15F) && (tread < 1.20F)) ? tread : 0.0F;
+        }
+        /**
+         * @brief Resolve the body height from the support under the body and the loaded feet.
+         *
+         * Flat ground and a continuous slope take the wide probe under the body plus
+         * @c BodyHeight, so the pelvis height is constant on flat and follows the surface on a
+         * slope. A staircase adds the foot rule: the tread under each loaded foot, projected
+         * under the body with the authored foot-to-root offset removed, is a candidate
+         *
+         *     B_l = 锚点面高（投影到身体 XY）− o_l(φ),   o_l = 动画脚底 − 身体根
+         *     B   = min_l B_l
+         *
+         * and a lateral or stationary stance may take the lower tread. A forward or backward
+         * stair gait keeps the tread under the body centre so the trailing boot swings. A
+         * scheduled stance whose boot has not reached the surface is not a support; the body
+         * holds or uses the other foot until the visible boot plants.
+         *
+         * 换脚时目标会跳一级台阶，用 Profile 的 force_rise 一阶过渡摊成连续上升，楼梯上再
+         * 限制 3 m/s；那就是承重转移时间，不是新参数，也不是状态机。
+         */
+        /**
+         * @brief Fused-layer body height from the wide probe under the body.
+         *
+         * The pure-physics path owns its height in ContactGrounding. This fallback keeps the
+         * fused layer on the surface with the same first-order filter and stair rate limit.
+         */
+        void UpdateSupportHeight(PcmlLoop::State& InOutState, const Pcmf::Vector3& InBodyAfter) noexcept
+        {
+            InOutState.SupportValid = 0U;
+            float centerZ{0.0F};
+            float centerNX{0.0F};
+            float centerNY{0.0F};
+            float centerNZ{1.0F};
+            const bool hasCenter{SweepSupportWide(InOutState.Terrain.World,
+                                                  InBodyAfter.X,
+                                                  InBodyAfter.Y,
+                                                  InBodyAfter.Z,
+                                                  centerZ,
+                                                  centerNX,
+                                                  centerNY,
+                                                  centerNZ) &&
+                                 (centerNZ >= InOutState.MaxSlopeCos)};
+            if (!hasCenter)
+            {
+                ++InOutState.SupportHoldTicks;
+                const std::uint32_t holdTicks{InOutState.Config.Ground.SupportHoldTicks};
+                if ((InOutState.SupportInitialized != 0U) && (InOutState.SupportHoldTicks <= holdTicks) &&
+                    (std::fabs(InOutState.SupportZ - InOutState.BodyPosition.Z) <=
+                     (InOutState.StairClimbLimitM + 0.10F)))
+                {
+                    InOutState.SupportValid = 1U;
+                }
+                return;
+            }
+            InOutState.SupportHoldTicks = 0U;
+            const float target{centerZ + InOutState.Config.BodyHeight};
+            const float delta{std::max(0.0F, InOutState.Config.FixedDeltaSeconds)};
+            const float rise{std::max(InOutState.ForceRiseSeconds[0], 0.02F)};
+            const float alpha{(rise > 0.0F) ? (delta / (rise + delta)) : 1.0F};
+            if (InOutState.SupportInitialized == 0U)
+            {
+                InOutState.SupportZ = InOutState.BodyPosition.Z;
+                InOutState.SupportInitialized = 1U;
+            }
+            const float previous{InOutState.SupportZ};
+            float next{previous + ((target - previous) * alpha)};
+            if ((InOutState.Config.Ground.StairHeightFollow != 0U) && (InOutState.Config.Ground.TreadPitchM > 1.0e-3F))
+            {
+                const float grade{InOutState.Config.Ground.TreadRiseM /
+                                  std::max(InOutState.Config.Ground.TreadPitchM, 1.0e-3F)};
+                const float dx{InBodyAfter.X - InOutState.BodyPosition.X};
+                const float dy{InBodyAfter.Y - InOutState.BodyPosition.Y};
+                const float horizontal{std::sqrt((dx * dx) + (dy * dy))};
+                const float demand{(delta > 0.0F) ? ((horizontal / delta) * grade) : 0.0F};
+                const float feedForward{demand * 1.25F * delta};
+                const float maxStep{std::max(MaxStairSupportRateMps, demand * 1.25F) * delta};
+                if (target > previous)
+                {
+                    next = previous + std::min(target - previous, std::max((target - previous) * alpha, feedForward));
+                }
+                else if (target < previous)
+                {
+                    next = previous - std::min(previous - target, std::max((previous - target) * alpha, feedForward));
+                }
+                next = std::clamp(next, previous - maxStep, previous + maxStep);
+            }
+            InOutState.SupportZ = next;
+            InOutState.SupportNX = centerNX;
+            InOutState.SupportNY = centerNY;
+            InOutState.SupportNZ = centerNZ;
+            InOutState.SupportValid = 1U;
+        }
+
         void StepKernelBody(PcmlLoop::State& InOutState) noexcept
         {
             const PcmlInput& input{InOutState.Input};
@@ -1606,12 +2014,42 @@ namespace Cbl::Demo::PcmfLab
             double groundNormalX{0.0};
             double groundNormalY{0.0};
             double groundNormalZ{1.0};
-            const bool hasGroundNormal{KernelGroundNormal(InOutState, groundNormalX, groundNormalY, groundNormalZ)};
+            double bodyNormalX{0.0};
+            double bodyNormalY{0.0};
+            double bodyNormalZ{1.0};
+            bool hasGroundNormal{KernelGroundNormal(InOutState, groundNormalX, groundNormalY, groundNormalZ)};
+            // 上一帧由承重脚解出的支撑面法线：斜坡就是坡面法线，楼梯就是踏面法线。
+            // 它比"身体中心探针"更准：站在踏面上时中心探针可能已经越过踢面。
+            if ((InOutState.SupportValid != 0U) && (InOutState.SupportNZ > 0.2F))
+            {
+                groundNormalX = InOutState.SupportNX;
+                groundNormalY = InOutState.SupportNY;
+                groundNormalZ = InOutState.SupportNZ;
+                hasGroundNormal = true;
+            }
+            bodyNormalX = groundNormalX;
+            bodyNormalY = groundNormalY;
+            bodyNormalZ = groundNormalZ;
+            // A reference plane is a discrete tread/nosing plane, not the local support normal.
+            // The body height still follows it for the climb feed-forward, but the drive, load,
+            // and phase 3 read the reference normal; otherwise the normal load is m g cos(theta)
+            // and the support channel spends force down a slope that does not exist under the
+            // boot.
+            if (InOutState.Config.Ground.UseReferencePlane != 0U)
+            {
+                bodyNormalX = static_cast<double>(InOutState.Config.Ground.ReferenceNormal.X);
+                bodyNormalY = static_cast<double>(InOutState.Config.Ground.ReferenceNormal.Y);
+                bodyNormalZ = static_cast<double>(InOutState.Config.Ground.ReferenceNormal.Z);
+                groundNormalX = 0.0;
+                groundNormalY = 0.0;
+                groundNormalZ = 1.0;
+                hasGroundNormal = true;
+            }
             float crouchTarget{0.0F};
             if ((InOutState.Config.KernelOnly != 0U) && hasGroundNormal && (groundNormalZ > 1.0e-3))
             {
-                const double tangent{std::sqrt((groundNormalX * groundNormalX) + (groundNormalY * groundNormalY)) /
-                                     groundNormalZ};
+                const double tangent{std::sqrt((bodyNormalX * bodyNormalX) + (bodyNormalY * bodyNormalY)) /
+                                     std::max(1.0e-6, bodyNormalZ)};
                 crouchTarget = static_cast<float>(
                     std::clamp(static_cast<double>(InOutState.Config.SlopeCrouchMeters) * tangent, 0.0, 0.12));
             }
@@ -1619,20 +2057,17 @@ namespace Cbl::Demo::PcmfLab
             InOutState.SupportCrouch += std::clamp(crouchTarget - InOutState.SupportCrouch, -crouchStep, crouchStep);
             const float supportCrouch{InOutState.SupportCrouch};
 
-            // The probes follow the previous visible pose. The sphere bottom is the mesh sole,
-            // not the ankle bone: the pure-physics boot touches the terrain where the skin ends.
-            const bool feetReady{InOutState.Feet.IsInitialized()};
+            // The probes follow the previous visible pose. The pure-physics contact probe is
+            // lifted by its radius so its bottom, not its centre, is the mesh sole.
             for (std::uint32_t limb{0U}; limb < 2U; ++limb)
             {
-                Pcmf::Vector3 sole{};
-                if ((InOutState.Config.KernelOnly != 0U) && feetReady)
+                Pcmf::Vector3 sole{SoleCentreWorld(InOutState.Skeleton, InOutState.WorldPose, limb)};
+                if (InOutState.Config.KernelOnly != 0U)
                 {
-                    sole = InOutState.Feet.GetMeshSoleWorld(limb, InOutState.WorldPose);
-                    sole.Z += InOutState.Config.FootProbeRadius;
-                }
-                else
-                {
-                    sole = SoleCentreWorld(InOutState.Skeleton, InOutState.WorldPose, limb);
+                    // The skeleton sole plane sits one mesh thickness above the visible boot; the
+                    // contact probe must start at the mesh sole, not at the bone plane.
+                    sole.Z +=
+                        InOutState.Config.FootProbeRadius - std::max(0.0F, InOutState.Config.FootSoleThickness[limb]);
                 }
                 const Pcmf::Vector3 offset{Pcmf::Subtract(sole, InOutState.BodyPosition)};
                 Host::Backend::DemoProbePosition& pose{InOutState.StepInput.ProbeOffsets[limb]};
@@ -1693,6 +2128,7 @@ namespace Cbl::Demo::PcmfLab
             }
             std::uint32_t releaseTicks[Drive::MaxLimbs]{};
             std::uint32_t releaseMask{0U};
+            std::uint32_t releaseSoonMask{0U};
             std::uint16_t startShares[Drive::MaxLimbs]{};
             for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
             {
@@ -1769,6 +2205,11 @@ namespace Cbl::Demo::PcmfLab
                                                 : 60.0};
                 const bool jogInput{(InOutState.Input.Run != 0U) || (InOutState.Input.Sprint != 0U)};
                 PrimitiveDrive drive{ResolvePrimitiveDrive(InOutState)};
+                InOutState.VelocityStable = drive.VelocityStable ? 1U : 0U;
+                if (drive.SpeedMps > 0.0F)
+                {
+                    InOutState.ClipReferenceSpeed = drive.SpeedMps;
+                }
                 if (drive.AnimId == 0U)
                 {
                     drive.AnimId = jogInput ? InOutState.JogAnimId : InOutState.WalkAnimId;
@@ -1795,15 +2236,23 @@ namespace Cbl::Demo::PcmfLab
                     if (contactsValid)
                     {
                         releaseMask = 0U;
+                        releaseSoonMask = 0U;
                         const double duration{static_cast<double>(contacts.DurationS)};
-                        const double elapsed{static_cast<double>(elapsedTicks) *
+                        // The clip phase is the time base, not the wall tick: on stairs the phase
+                        // advances at speed / (two treads), so the contact windows stay on the
+                        // animation the pose is sampled from.
+                        const std::uint32_t clipTicks{static_cast<std::uint32_t>(
+                            std::max(0.0,
+                                     std::round(static_cast<double>(InOutState.ClipPhase) * duration /
+                                                static_cast<double>(InOutState.Config.FixedDeltaSeconds))))};
+                        const double elapsed{static_cast<double>(clipTicks) *
                                              static_cast<double>(InOutState.Config.FixedDeltaSeconds)};
                         // A one-shot has no cycle to wrap: once its clip time reaches the clip
                         // duration the loop holds the last frame. No plant may open or re-arm on
                         // that frozen pose, and the ending tick must not advance the body (the
                         // rest lock below zeroes the velocity before the step). A loop wraps, so
                         // only a non-loop clip can end.
-                        primitiveEnded = (!contacts.Loop) && (elapsed >= duration);
+                        primitiveEnded = (!contacts.Loop) && (InOutState.ClipPhase >= (1.0F - 1.0e-5F));
                         if (primitiveEnded)
                         {
                             if (InOutState.PrimitiveHoldTick == 0U)
@@ -1823,7 +2272,7 @@ namespace Cbl::Demo::PcmfLab
                             if (!FindActiveClipStance(InOutState.ClipStances,
                                                       InOutState.ClipStanceCount,
                                                       static_cast<std::uint8_t>(limb),
-                                                      elapsedTicks,
+                                                      clipTicks,
                                                       stepsPerSecond,
                                                       elapsed,
                                                       duration,
@@ -1835,23 +2284,40 @@ namespace Cbl::Demo::PcmfLab
                             }
                             scheduled[limb] = true;
                             activeContact[limb] = stance.ContactIndex;
-                            // The stance carries its half-open tick window; the plant captures the
-                            // absolute release tick from it. The window is reported in primitive
-                            // ticks, so shift it onto the loop's absolute tick grid.
-                            const std::int64_t relativeEnd{static_cast<std::int64_t>(stance.EndTick) -
-                                                           static_cast<std::int64_t>(elapsedTicks)};
+                            // The stance window is clip time. The phase can run faster than the
+                            // wall clock on stairs, so convert the remaining clip ticks to wall
+                            // ticks; without that the plant releases early and truncates its lobe.
+                            const float phaseRate{(InOutState.ClipPhaseRate > 0.0F)
+                                                      ? InOutState.ClipPhaseRate
+                                                      : (1.0F / static_cast<float>(duration))};
+                            const float speedup{std::max(0.10F, phaseRate * static_cast<float>(duration))};
+                            const std::int64_t remainingClipTicks{static_cast<std::int64_t>(stance.EndTick) -
+                                                                  static_cast<std::int64_t>(clipTicks)};
+                            // A stance with one clip tick left can be less than one wall tick away
+                            // once the phase runs faster than the wall clock; the directive rejects
+                            // a release at or before the current tick, so keep one tick of margin.
+                            const std::int64_t relativeEnd{std::max<std::int64_t>(
+                                1,
+                                static_cast<std::int64_t>(std::lround(static_cast<double>(remainingClipTicks) /
+                                                                      static_cast<double>(speedup))))};
                             releaseTicks[limb] = static_cast<std::uint32_t>(
                                 std::max<std::int64_t>(1, static_cast<std::int64_t>(tick) + relativeEnd));
                             releaseMask |= (1U << limb);
+                            if (relativeEnd <= 4)
+                            {
+                                releaseSoonMask |= (1U << limb);
+                            }
                             if ((InOutState.ActiveClipStanceValid[limb] == 0U) ||
                                 (InOutState.ActiveClipStanceStartS[limb] != stance.StartS))
                             {
                                 InOutState.ActiveClipStanceValid[limb] = 1U;
                                 InOutState.ActiveClipStanceStartS[limb] = stance.StartS;
-                                // A stance that started before the visible cycle is seeded at its
-                                // elapsed curve share; a normal stance starts at zero.
-                                startShares[limb] = ClipStanceStartShareQ16(stance, elapsedTicks);
                             }
+                            // The row is phase-locked to the clip stance, not to the tick the
+                            // plant happened to open. A plant that opens late or reopens after a
+                            // support gap resumes at the current stance share; the missed head is
+                            // a reported shortfall.
+                            startShares[limb] = ClipStanceStartShareQ16(stance, clipTicks);
                         }
                     }
                     else
@@ -1871,6 +2337,8 @@ namespace Cbl::Demo::PcmfLab
                     // already mid-stance, and a plant opened there has a truncated window whose lobe
                     // nets a one-time impulse; those partial stances stay unloaded instead.
                     bool support[2]{false, false};
+                    const std::uint8_t previousSupport[2]{InOutState.PureStanceSupport[0],
+                                                          InOutState.PureStanceSupport[1]};
                     for (std::uint32_t limb{0U}; limb < 2U; ++limb)
                     {
                         if (contactsValid)
@@ -1891,34 +2359,67 @@ namespace Cbl::Demo::PcmfLab
                         InOutState.PureStanceSupport[limb] = scheduled[limb] ? 1U : 0U;
                         support[limb] = (InOutState.PureStanceArmed[limb] != 0U) && scheduled[limb];
                     }
-                    const std::uint32_t supportCount{(support[0] ? 1U : 0U) + (support[1] ? 1U : 0U)};
                     pureStanceMask = (support[0] ? 1U : 0U) | (support[1] ? 2U : 0U);
+
                     const double massKg{Kernel::Math::DequantizeMass(InOutState.Bank.Character.Mass)};
                     const double trueNormal{massKg * InOutState.GravityMps2 * std::clamp(groundNormalZ, 0.0, 1.0)};
-                    for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
+                    if (InOutState.Config.Ground.UseArbiterLoad != 0U)
                     {
-                        loads[limb] = Contacts::PlantLoad{};
-                        if ((limb < 2U) && support[limb])
+                        // Stage 3a: the clip window is the intent, the previous tick's phase-2
+                        // arbitration is the support fact. Loaded follows the arbiter and the
+                        // normal load is the share it grants. A new stance's first tick is
+                        // bootstrapped from the clip intent because the decision is one tick old.
+                        bool canLoad[2]{false, false};
+                        double loadShare[2]{0.0, 0.0};
+                        double loadShareSum{0.0};
+                        for (std::uint32_t limb{0U}; limb < 2U; ++limb)
                         {
-                            const bool measured{InOutState.FootLoadsMeasured != 0U};
-                            // The detected contact window is the support program. A probe gap
-                            // inside a scheduled stance must not remove the leg load: dropping
-                            // it also removes the gravity support and lets the body fall, which
-                            // then makes the next stance miss. Use the measured normal when the
-                            // foot is on the surface and the slope-normal fallback otherwise.
-                            if ((!measured) || InOutState.KernelFeet[limb].Supported || contactsValid)
+                            const ContactLimbResult& evidence{InOutState.GroundingResult.Limbs[limb]};
+                            const bool stanceStart{support[limb] && (previousSupport[limb] == 0U)};
+                            canLoad[limb] = support[limb] && ((evidence.CanLoad != 0U) || stanceStart);
+                            if (canLoad[limb])
+                            {
+                                loadShare[limb] = static_cast<double>(
+                                    (evidence.SupportWeight > 0.0F) ? std::max(evidence.SupportWeight, 0.15F) : 1.0F);
+                                loadShareSum += loadShare[limb];
+                            }
+                        }
+                        for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
+                        {
+                            loads[limb] = Contacts::PlantLoad{};
+                            if ((limb < 2U) && canLoad[limb] && (loadShareSum > 1.0e-9))
                             {
                                 loads[limb].Loaded = 1U;
-                                loads[limb].NormalSumNewtons =
-                                    ((measured) && InOutState.KernelFeet[limb].Supported &&
-                                     (InOutState.KernelFeet[limb].NormalForce > 0.0F))
-                                        ? static_cast<double>(InOutState.KernelFeet[limb].NormalForce)
-                                        : (trueNormal / static_cast<double>(std::max(supportCount, 1U)));
+                                loads[limb].NormalSumNewtons = trueNormal * (loadShare[limb] / loadShareSum);
                                 loads[limb].MuStatic = InOutState.MuStatic;
                                 loads[limb].MuKinetic = InOutState.MuKinetic;
                             }
+                            InOutState.KernelLoads[limb] = loads[limb];
                         }
-                        InOutState.KernelLoads[limb] = loads[limb];
+                    }
+                    else
+                    {
+                        const std::uint32_t supportCount{(support[0] ? 1U : 0U) + (support[1] ? 1U : 0U)};
+                        for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
+                        {
+                            loads[limb] = Contacts::PlantLoad{};
+                            if ((limb < 2U) && support[limb])
+                            {
+                                const bool measured{InOutState.FootLoadsMeasured != 0U};
+                                if ((!measured) || InOutState.KernelFeet[limb].Supported || contactsValid)
+                                {
+                                    loads[limb].Loaded = 1U;
+                                    loads[limb].NormalSumNewtons =
+                                        ((measured) && InOutState.KernelFeet[limb].Supported &&
+                                         (InOutState.KernelFeet[limb].NormalForce > 0.0F))
+                                            ? static_cast<double>(InOutState.KernelFeet[limb].NormalForce)
+                                            : (trueNormal / static_cast<double>(std::max(supportCount, 1U)));
+                                    loads[limb].MuStatic = InOutState.MuStatic;
+                                    loads[limb].MuKinetic = InOutState.MuKinetic;
+                                }
+                            }
+                            InOutState.KernelLoads[limb] = loads[limb];
+                        }
                     }
                     if (!contactsValid)
                     {
@@ -1928,6 +2429,7 @@ namespace Cbl::Demo::PcmfLab
                     pureContactProgram = true;
                 }
             }
+            InOutState.PureContactProgram = pureContactProgram ? 1U : 0U;
 
             // One-shot hold: the clip has ended, so the body comes to rest on its last frame.
             // Zero the velocity and the carry layers before the step, so the ending tick cannot
@@ -1983,6 +2485,7 @@ namespace Cbl::Demo::PcmfLab
             driveInput.Working = InOutState.DriveWorking;
             driveInput.Delta = InOutState.HostConfig.Delta;
             driveInput.BankPtr = &InOutState.Bank;
+            driveInput.BankPrevalidated = InOutState.BankValidated;
             driveInput.Directive = directive;
             driveInput.Plants = InOutState.DrivePlants;
             driveInput.Memory = InOutState.DriveMemory;
@@ -2019,25 +2522,13 @@ namespace Cbl::Demo::PcmfLab
                 driveInput.Loads[limb] = loads[limb];
                 driveInput.SupportLoads[limb] = loads[limb];
                 driveInput.PlantStartShareQ16[limb] = startShares[limb];
-                if ((limb < 2U) && InOutState.Feet.IsInitialized())
-                {
-                    const FootPlantSample& foot{InOutState.Feet.GetSample(limb)};
-                    const bool actualContact{(foot.Contact != 0U) || (foot.ToeContact != 0U) ||
-                                             (foot.HeelContact != 0U)};
-                    if ((InOutState.SupportDuty > 0.0F) && (InOutState.SupportDuty < 0.50F) && actualContact &&
-                        (driveInput.SupportLoads[limb].Loaded == 0U))
-                    {
-                        driveInput.SupportLoads[limb].Loaded = 1U;
-                        driveInput.SupportLoads[limb].NormalSumNewtons = bodyMass * 9.81 * 0.5;
-                    }
-                }
             }
             for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
             {
                 driveInput.MaxLimbPowerWatts[limb] =
                     static_cast<double>(InOutState.LegPeakPowerWPerKg[limb]) * bodyMass;
                 driveInput.MaxLimbForceNewtons[limb] =
-                    static_cast<double>(InOutState.MaxForceBodyWeights[limb]) * bodyMass * 9.81;
+                    static_cast<double>(InOutState.MaxForceBodyWeights[limb]) * bodyMass * InOutState.GravityMps2;
                 driveInput.LimbForceRiseSeconds[limb] = static_cast<double>(InOutState.ForceRiseSeconds[limb]);
             }
             driveInput.BodySpeedMps =
@@ -2063,12 +2554,95 @@ namespace Cbl::Demo::PcmfLab
             InOutState.LadderStateId = jog ? 2U : 1U;
             InOutState.BodyYaw = static_cast<float>(std::remainder(drive.Facing.State.YawRadians, TwoPi));
 
+            // 竖直的唯一权威：平地和斜坡取身体下方的支撑面，楼梯再叠加承重脚的踏面规则。
+            // 平地 h 恒定、斜坡 h 随位置变化、楼梯 h 分段常数。
+            const bool contactGrounding{InOutState.Config.KernelOnly != 0U};
+            Physics::CanonicalState forceAdjusted{drive.Step.State};
+            bool forceApplied{false};
+            // Phase 3 projects only the cone-resolved authored row. The drive's slope gravity
+            // and strength-limited support are the single climb authority and are never split
+            // here; on stairs both channels read the same macro plane.
+            if (contactGrounding && (InOutState.Config.Ground.ProjectDriveRow != 0U))
+            {
+                ContactForceInput forceInput{};
+                forceInput.DriveX = static_cast<float>(drive.Drive.RowX);
+                forceInput.DriveY = static_cast<float>(drive.Drive.RowY);
+                forceInput.Normal = Pcmf::Vector3{static_cast<float>(groundNormalX),
+                                                  static_cast<float>(groundNormalY),
+                                                  static_cast<float>(groundNormalZ)};
+                const ContactForceResult force{ResolveContactForce(forceInput)};
+                InOutState.ForceResult = force;
+                if (std::fabs(force.DeltaX) + std::fabs(force.DeltaY) > 1.0e-9F)
+                {
+                    const double massKg{Kernel::Math::DequantizeMass(InOutState.Bank.Character.Mass)};
+                    Physics::VelocityVector velocity{Physics::GetVelocity(forceAdjusted)};
+                    velocity.X += static_cast<double>(force.DeltaX) / massKg;
+                    velocity.Y += static_cast<double>(force.DeltaY) / massKg;
+                    forceAdjusted = Physics::SetVelocity(forceAdjusted, velocity);
+                    Physics::LoadFromCanonical(forceAdjusted, InOutState.DriveWorking);
+                    forceApplied = true;
+                }
+            }
+            else
+            {
+                InOutState.ForceResult = ContactForceResult{};
+            }
+            // The body plane handed to the host is the same plane the drive and phase 3 read.
+            // The foot plane stays in the grounding result for ankle height and alignment.
+            const bool useReferenceNormal{InOutState.Config.Ground.UseReferencePlane != 0U};
+            const double supportNormalX{useReferenceNormal
+                                            ? static_cast<double>(InOutState.Config.Ground.ReferenceNormal.X)
+                                            : static_cast<double>(InOutState.SupportNX)};
+            const double supportNormalY{useReferenceNormal
+                                            ? static_cast<double>(InOutState.Config.Ground.ReferenceNormal.Y)
+                                            : static_cast<double>(InOutState.SupportNY)};
+            const double supportNormalZ{useReferenceNormal
+                                            ? static_cast<double>(InOutState.Config.Ground.ReferenceNormal.Z)
+                                            : static_cast<double>(InOutState.SupportNZ)};
+            if (!contactGrounding)
+            {
+                const Pcmf::Vector3 nextBody{
+                    static_cast<float>(Kernel::Math::DequantizePosition(drive.Step.State.PositionX)),
+                    static_cast<float>(Kernel::Math::DequantizePosition(drive.Step.State.PositionY)),
+                    InOutState.BodyPosition.Z};
+                UpdateSupportHeight(InOutState, nextBody);
+                InOutState.StepInput.SupportHeightValid = InOutState.SupportValid;
+                if (InOutState.SupportValid != 0U)
+                {
+                    InOutState.StepInput.SupportHeightRaw = RawMeters(InOutState.SupportZ);
+                    InOutState.StepInput.SupportNormalX =
+                        static_cast<std::int16_t>(std::lround(supportNormalX * 32767.0));
+                    InOutState.StepInput.SupportNormalY =
+                        static_cast<std::int16_t>(std::lround(supportNormalY * 32767.0));
+                    InOutState.StepInput.SupportNormalZ =
+                        static_cast<std::int16_t>(std::lround(supportNormalZ * 32767.0));
+                }
+            }
+            else
+            {
+                // Phase 2 is the body-height authority: the centre-tread solve must not run
+                // ahead of the anchored foot, or the visible rebase becomes a display offset.
+                // While phase 2 holds a support plane, keep the host contact pass at the current
+                // body height so its ground follow cannot snap a whole riser before phase 2 runs.
+                // With no support fact it must fall back to the ground follow: holding the height
+                // there would freeze the body above the surface and no foot could ever land.
+                InOutState.SupportValid = 0U;
+                InOutState.StepInput.SupportHeightValid = InOutState.GroundingResult.Support;
+                if (InOutState.StepInput.SupportHeightValid != 0U)
+                {
+                    InOutState.StepInput.SupportHeightRaw = RawMeters(InOutState.BodyPosition.Z);
+                }
+                InOutState.StepInput.SupportNormalX = static_cast<std::int16_t>(std::lround(supportNormalX * 32767.0));
+                InOutState.StepInput.SupportNormalY = static_cast<std::int16_t>(std::lround(supportNormalY * 32767.0));
+                InOutState.StepInput.SupportNormalZ = static_cast<std::int16_t>(std::lround(supportNormalZ * 32767.0));
+            }
+
             // Drive::StepDrive is the only body integrator: its state is the canonical body
             // position and velocity. The host contact pass then runs from that state with a zero
             // velocity so its own integration does not move the probe origin: it samples the
             // support height at the driven position, keeps the collision and support evidence,
             // and produces the next tick's contact budget. Its own integration is not applied.
-            Physics::CanonicalState driveState{drive.Step.State};
+            Physics::CanonicalState driveState{forceApplied ? forceAdjusted : drive.Step.State};
             driveState.YawRate = Kernel::Math::QuantizeYawRate(drive.Facing.State.YawRate);
             Physics::CanonicalState hostStart{driveState};
             hostStart = Physics::SetVelocity(hostStart, Physics::VelocityVector{0.0, 0.0, 0.0});
@@ -2083,6 +2657,60 @@ namespace Cbl::Demo::PcmfLab
             const Physics::CanonicalState hostState{InOutState.Character.State};
             Physics::CanonicalState finalState{driveState};
             finalState.PositionZ = hostState.PositionZ;
+            // The kernel ground follow snaps to the step under the body. When the support solve
+            // has no anchor for a few ticks (a fast turn or a clipped landing), that snap is a
+            // 0.2-0.7 m body teleport. The stair support is already rate-limited; bound the
+            // host fallback with the same speed so an unanchored tick cannot bypass it.
+            if (InOutState.Config.Ground.LimitHostHeightRate != 0U)
+            {
+                const double currentZ{static_cast<double>(InOutState.BodyPosition.Z)};
+                const double grade{static_cast<double>(InOutState.Config.Ground.TreadRiseM) /
+                                   static_cast<double>(std::max(InOutState.Config.Ground.TreadPitchM, 1.0e-3F))};
+                const double speed{std::sqrt(
+                    (static_cast<double>(InOutState.BodyVelocity.X) * static_cast<double>(InOutState.BodyVelocity.X)) +
+                    (static_cast<double>(InOutState.BodyVelocity.Y) * static_cast<double>(InOutState.BodyVelocity.Y)))};
+                const double demand{speed * grade * 1.25};
+                const double maxStep{std::max(static_cast<double>(MaxStairSupportRateMps), demand) *
+                                     static_cast<double>(std::max(0.0F, InOutState.Config.FixedDeltaSeconds))};
+                const double hostZ{Kernel::Math::DequantizePosition(hostState.PositionZ)};
+                finalState.PositionZ =
+                    Kernel::Math::QuantizePosition(std::clamp(hostZ, currentZ - maxStep, currentZ + maxStep));
+            }
+            // A staircase is a discretised slope. Climbing it costs m g (rise/tread) v watts
+            // along the stair axis, so the character's peak power is a speed ceiling on the
+            // forward component. This is a capability limit, not a tuned value: a walk (1 m/s)
+            // is far below it and keeps its speed, a jog (5.9 m/s) is at the limit and loses the
+            // excess, and a lateral step has no stair-axis component and keeps its lateral force.
+            if ((InOutState.Config.KernelOnly != 0U) && (InOutState.Config.Ground.ApplyGradePowerLimit != 0U))
+            {
+                const Physics::VelocityVector velocity{Physics::GetVelocity(finalState)};
+                if (velocity.X > 0.0)
+                {
+                    const double grade{static_cast<double>(InOutState.Config.Ground.TreadRiseM) /
+                                       static_cast<double>(std::max(InOutState.Config.Ground.TreadPitchM, 1.0e-3F))};
+                    const double massKg{Kernel::Math::DequantizeMass(InOutState.Bank.Character.Mass)};
+                    double totalPowerWatts{0.0};
+                    double totalForceNewtons{0.0};
+                    for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+                    {
+                        totalPowerWatts += static_cast<double>(InOutState.LegPeakPowerWPerKg[limb]) * massKg;
+                        totalForceNewtons +=
+                            static_cast<double>(InOutState.MaxForceBodyWeights[limb]) * massKg * InOutState.GravityMps2;
+                    }
+                    const double climbForce{massKg * InOutState.GravityMps2 * grade};
+                    if ((climbForce > 1.0e-9) && (totalPowerWatts > 0.0))
+                    {
+                        const double powerCap{totalPowerWatts / climbForce};
+                        const double forceCap{(totalForceNewtons > 0.0) ? (totalForceNewtons / climbForce) : powerCap};
+                        const double cap{std::min(powerCap, forceCap)};
+                        if (velocity.X > cap)
+                        {
+                            finalState =
+                                Physics::SetVelocity(finalState, Physics::VelocityVector{cap, velocity.Y, velocity.Z});
+                        }
+                    }
+                }
+            }
             // A downhill fall must not become an unbounded speed source. Cap only the
             // component that runs down the support plane; lateral and uphill motion stay
             // untouched. The cap scales gently with grade and uses the character's own
@@ -2105,6 +2733,23 @@ namespace Cbl::Demo::PcmfLab
                                                       Physics::VelocityVector{velocity.X - (downX * excess),
                                                                               velocity.Y - (downY * excess),
                                                                               velocity.Z});
+                }
+            }
+            // A stepped descent must not become a speed source either: the authored clip speed is
+            // the ceiling on a tread, so the drive's row/window artefacts cannot roll the
+            // character down a staircase. The cap comes from the clip, not from a tuning knob.
+            if ((InOutState.SupportTread > 0.05F) && (InOutState.ClipReferenceSpeed > 0.05F))
+            {
+                const Physics::VelocityVector velocity{Physics::GetVelocity(finalState)};
+                const double speed{std::sqrt((velocity.X * velocity.X) + (velocity.Y * velocity.Y))};
+                const double limit{static_cast<double>(InOutState.ClipReferenceSpeed) * 1.12};
+                // Only a descent needs this bound; an ascent is already limited by the
+                // drive's slope gravity and support, and a low authored reference would throttle it.
+                if ((velocity.X < -0.05) && (speed > limit))
+                {
+                    const double scale{limit / speed};
+                    finalState = Physics::SetVelocity(
+                        finalState, Physics::VelocityVector{velocity.X * scale, velocity.Y * scale, velocity.Z});
                 }
             }
             InOutState.Character.State = finalState;
@@ -2152,8 +2797,49 @@ namespace Cbl::Demo::PcmfLab
             InOutState.BodyYaw = static_cast<float>(std::remainder(drive.Facing.State.YawRadians, TwoPi));
             SyncBodyFromKernel(InOutState);
 
-            if ((InOutState.Config.KernelOnly != 0U) && (InOutState.Config.EnableFootPlanting != 0U) &&
-                (InOutState.OverridePoseValid != 0U) && InOutState.Feet.IsInitialized())
+            // Phase 1 probes the pose the player saw: the pose phase 2 drew last tick, placed at
+            // the body it was drawn at. Probing the authored clip pose instead left the probes a
+            // whole riser off the drawn boot on a staircase, so they could not say which tread the
+            // boot stands on. The clip schedule still owns the release, so a planted boot that
+            // reports contact with itself cannot hold a plant open past its window.
+            const bool hostClipPose{(InOutState.ClipContacts.DurationS > 0.0F) && (InOutState.OverridePoseValid != 0U)};
+            if (InOutState.Config.KernelOnly != 0U)
+            {
+                Pcmf::Pose probePose{};
+                Pcmf::Vector3 probeBody{InOutState.BodyPosition};
+                float probeYaw{InOutState.BodyYaw};
+                if (InOutState.PreviousCorrectedPoseValid != 0U)
+                {
+                    probePose = InOutState.PreviousCorrectedPose;
+                    probeBody = InOutState.PreviousCorrectedBody;
+                    probeYaw = InOutState.PreviousCorrectedYaw;
+                }
+                else if (hostClipPose)
+                {
+                    probePose = InOutState.OverridePose;
+                }
+                else
+                {
+                    Pcmf::DecodePose(InOutState.Pose, probePose);
+                }
+                // The boot column is swept at the sole phase 2 drew last tick: that is where the
+                // boot the player saw rests, and it is the one place a staircase cannot straddle.
+                Pcmf::Vector3 bootSoles[GroundProbeLimbCount]{};
+                for (std::uint32_t limb{0U}; limb < GroundProbeLimbCount; ++limb)
+                {
+                    bootSoles[limb] = InOutState.GroundingResult.Limbs[limb].Sole;
+                }
+                InOutState.GroundProbes.Update(InOutState.Skeleton,
+                                               probePose,
+                                               probeBody,
+                                               probeYaw,
+                                               InOutState.Terrain.World,
+                                               InOutState.Tick,
+                                               (InOutState.PreviousCorrectedPoseValid != 0U) ? bootSoles : nullptr);
+            }
+
+            if ((InOutState.Config.KernelOnly != 0U) && (InOutState.OverridePoseValid != 0U) &&
+                InOutState.Grounding.IsInitialized())
             {
                 std::uint32_t loadedMask{0U};
                 for (std::uint32_t limb{0U}; limb < 2U; ++limb)
@@ -2163,69 +2849,331 @@ namespace Cbl::Demo::PcmfLab
                         loadedMask |= (1U << limb);
                     }
                 }
-                // The knee is locked to the pelvis facing, not to the travel direction. A
-                // lateral or diagonal step changes where the foot lands, but must not rotate
-                // the knee out of the hip's sagittal plane.
-                const Pcmf::Vector3 poleHint{std::cos(InOutState.BodyYaw), std::sin(InOutState.BodyYaw), 0.0F};
-                InOutState.Feet.Update(InOutState.OverridePose,
-                                       InOutState.BodyPosition,
-                                       InOutState.BodyYaw,
-                                       poleHint,
-                                       InOutState.Terrain.World,
-                                       loadedMask,
-                                       InOutState.Config.FixedDeltaSeconds);
-
-                // The contact pass above sampled the previous visible pose. Re-seat the
-                // support evidence on the pose the solver just planted, so the HUD and the
-                // next plant load read the foot the player sees.
-                double totalNormal{static_cast<double>(Kernel::Math::DequantizeMass(InOutState.Bank.Character.Mass)) *
-                                   InOutState.GravityMps2 * std::clamp(groundNormalZ, 0.0, 1.0)};
-                double normalWeight{0.0};
-                std::uint32_t contactCount{0U};
-                const bool forced{InOutState.Config.ForcedPrimitiveId >= 0};
-                for (std::uint32_t limb{0U}; limb < 2U; ++limb)
+                // The clip schedule and the phase-1 foot column own the pure-physics height. The
+                // old lateral/stationary stair override switched on a speed threshold, so it is
+                // gone; phase 2 reports no support when no column plane is available and the host
+                // fallback takes over.
+                // A one-shot that reached its end holds its last pose: the body height is
+                // frozen at the final frame instead of following a foot column down a staircase
+                // after the clip has stopped feeding it a stance.
+                const float bodyHeightOverride{primitiveEnded ? InOutState.BodyPosition.Z : -1.0F};
+                // The baked clip schedule is phase 2's primary stance signal: the stance weight
+                // says whether the clip wants this foot planted, and the time to the next stance
+                // says how soon it lands. Both are data, not a state.
+                const bool hasClipSchedule{InOutState.ClipContacts.DurationS > 0.0F};
+                ContactLimbData clipData[GroundProbeLimbCount]{};
+                if (hasClipSchedule)
                 {
-                    const FootPlantSample& sample{InOutState.Feet.GetSample(limb)};
-                    const bool stance{(!forced) || ((pureStanceMask & (1U << limb)) != 0U) ||
-                                      (loads[limb].Loaded != 0U)};
-                    const bool contact{stance && (sample.Contact != 0U)};
-                    if (contact)
+                    const double stepsPerSecond{(InOutState.Config.FixedDeltaSeconds > 0.0F)
+                                                    ? (1.0 / static_cast<double>(InOutState.Config.FixedDeltaSeconds))
+                                                    : 60.0};
+                    const double clipDuration{static_cast<double>(InOutState.ClipContacts.DurationS)};
+                    const std::uint32_t clipTicks{static_cast<std::uint32_t>(std::max(
+                        0.0, std::round(static_cast<double>(InOutState.ClipPhase) * clipDuration * stepsPerSecond)))};
+                    const double clipElapsed{static_cast<double>(clipTicks) * stepsPerSecond};
+                    for (std::uint32_t limb{0U}; limb < GroundProbeLimbCount; ++limb)
                     {
-                        normalWeight += std::clamp(static_cast<double>(sample.Normal.Z), 0.0, 1.0);
-                        ++contactCount;
+                        bool inStance{false};
+                        clipData[limb].HasSchedule = 1U;
+                        clipData[limb].StanceWeight =
+                            primitiveEnded ? 0.0F
+                                           : SampleClipPlantWeight(InOutState.ClipContacts, limb, InOutState.ClipPhase);
+                        clipData[limb].SecondsToStance =
+                            primitiveEnded ? 1.0e3F
+                                           : SecondsToNextClipStance(
+                                                 InOutState.ClipContacts, limb, InOutState.ClipPhase, inStance);
+                        clipData[limb].StanceReachM = InOutState.ClipContacts.StanceReachM;
+                        clipData[limb].FootLiftM = InOutState.ClipContacts.FootLiftM[limb];
+                        // The arbiter needs a signed time from the planned plant. Inside a
+                        // stance it is the elapsed stance time; before the next stance it is
+                        // negative. The stance duration is the release lag's scale.
+                        float liftPhase{0.20F};
+                        for (std::uint32_t index{0U}; index < InOutState.ClipStanceCount; ++index)
+                        {
+                            const ClipStance& stance{InOutState.ClipStances[index]};
+                            if (stance.Foot == limb)
+                            {
+                                liftPhase = std::max(liftPhase, stance.EndS - stance.StartS);
+                            }
+                        }
+                        ClipStance active{};
+                        if (!primitiveEnded && FindActiveClipStance(InOutState.ClipStances,
+                                                                    InOutState.ClipStanceCount,
+                                                                    static_cast<std::uint8_t>(limb),
+                                                                    clipTicks,
+                                                                    stepsPerSecond,
+                                                                    clipElapsed,
+                                                                    clipDuration,
+                                                                    InOutState.ClipContacts.Loop,
+                                                                    active))
+                        {
+                            clipData[limb].Phase = static_cast<float>(
+                                (static_cast<double>(clipTicks) - static_cast<double>(active.StartTick)) /
+                                stepsPerSecond);
+                            clipData[limb].LiftPhase =
+                                std::max(0.05F,
+                                         static_cast<float>((static_cast<double>(active.EndTick) -
+                                                             static_cast<double>(active.StartTick)) /
+                                                            stepsPerSecond));
+                        }
+                        else
+                        {
+                            // The row's release tail lives after the contact window. Carry the
+                            // last stance's end time as a positive phase through the release lag;
+                            // switch to the next stance's negative preload only when it is near.
+                            float lastEnd{-1.0e30F};
+                            float lastLift{liftPhase};
+                            if (!primitiveEnded)
+                            {
+                                for (std::uint32_t index{0U}; index < InOutState.ClipStanceCount; ++index)
+                                {
+                                    const ClipStance& stance{InOutState.ClipStances[index]};
+                                    if ((stance.Foot != limb) || !(stance.EndS > stance.StartS))
+                                    {
+                                        continue;
+                                    }
+                                    double end{static_cast<double>(stance.EndS)};
+                                    if (InOutState.ClipContacts.Loop)
+                                    {
+                                        while (end > clipElapsed)
+                                        {
+                                            end -= clipDuration;
+                                        }
+                                        while ((end + clipDuration) <= clipElapsed)
+                                        {
+                                            end += clipDuration;
+                                        }
+                                    }
+                                    if ((end <= clipElapsed) && (static_cast<float>(end) > lastEnd))
+                                    {
+                                        lastEnd = static_cast<float>(end);
+                                        lastLift = stance.EndS - stance.StartS;
+                                    }
+                                }
+                            }
+                            const float sinceEnd{(lastEnd > -1.0e29F) ? (static_cast<float>(clipElapsed) - lastEnd)
+                                                                      : -1.0F};
+                            if (!primitiveEnded && (sinceEnd >= 0.0F) && (sinceEnd <= 0.12F) &&
+                                (clipData[limb].SecondsToStance > 0.12F))
+                            {
+                                clipData[limb].Phase = lastLift + sinceEnd;
+                                clipData[limb].LiftPhase = std::max(0.05F, lastLift);
+                            }
+                            else
+                            {
+                                clipData[limb].Phase = primitiveEnded ? -1.0e3F : -clipData[limb].SecondsToStance;
+                                clipData[limb].LiftPhase = std::max(0.05F, lastLift);
+                            }
+                        }
                     }
                 }
-                double normalSum{0.0};
+                float stairReferenceX{0.0F};
+                float stairReferenceY{0.0F};
+                (void)EntryVelocity(InOutState, stairReferenceX, stairReferenceY);
+                InOutState.Grounding.Update(InOutState.OverridePose,
+                                            InOutState.BodyPosition,
+                                            InOutState.BodyYaw,
+                                            InOutState.GroundProbes.GetSample(),
+                                            loadedMask,
+                                            InOutState.Config.FixedDeltaSeconds,
+                                            bodyHeightOverride,
+                                            InOutState.GroundingResult,
+                                            hasClipSchedule ? clipData : nullptr,
+                                            hasClipSchedule ? 1U : 0U,
+                                            1U,
+                                            &InOutState.Terrain.World,
+                                            Pcmf::Vector3{stairReferenceX, stairReferenceY, 0.0F});
+                // Phase 2 owns the body height from the anchored foot. Commit it to the
+                // canonical state so the next drive step, the probes, and the host contact
+                // pass all read the corrected body rather than a display-only offset.
+                const float bodyZ{InOutState.GroundingResult.BodyZ};
+                if (std::isfinite(bodyZ) && (std::fabs(bodyZ - InOutState.BodyPosition.Z) > 1.0e-6F))
+                {
+                    InOutState.BodyPosition.Z = bodyZ;
+                    InOutState.BodyHeight = bodyZ;
+                    InOutState.Character.State.PositionZ = Kernel::Math::QuantizePosition(bodyZ);
+                    Physics::LoadFromCanonical(InOutState.Character.State, InOutState.Character.Working);
+                }
+                InOutState.SupportZ = bodyZ;
+                // A stage that owns the height also owns the vertical velocity. Carry it into
+                // the canonical state so the next tick and the kernel handoff continue the same
+                // arc instead of restarting the fall from rest. A stage that reports no support
+                // leaves the kernel's own fall velocity untouched.
+                if (InOutState.GroundingResult.Support != 0U)
+                {
+                    InOutState.VerticalVelocity = InOutState.GroundingResult.VerticalVelocity;
+                    Physics::VelocityVector velocity{Physics::GetVelocity(InOutState.Character.State)};
+                    if ((std::fabs(InOutState.VerticalVelocity) > 1.0e-6F) || (InOutState.VelocityStable == 0U))
+                    {
+                        velocity.Z = static_cast<double>(InOutState.VerticalVelocity);
+                        InOutState.Character.State = Physics::SetVelocity(InOutState.Character.State, velocity);
+                    }
+                    else
+                    {
+                        // Clear the vertical channel without re-quantizing the horizontal
+                        // direction; SetVelocity's Q0.15 round trip is a per-tick speed sink.
+                        InOutState.Character.State = Physics::SetHorizontalVelocity(
+                            InOutState.Character.State, Physics::VelocityVector{velocity.X, velocity.Y, 0.0});
+                    }
+                    Physics::LoadFromCanonical(InOutState.Character.State, InOutState.Character.Working);
+                }
+                bool haveSupportNormal{false};
+                if (InOutState.Config.Ground.UseBodyColumnHeight != 0U)
+                {
+                    float centerZ{0.0F};
+                    float centerNX{0.0F};
+                    float centerNY{0.0F};
+                    float centerNZ{1.0F};
+                    if (SweepSupportWide(InOutState.Terrain.World,
+                                         InOutState.BodyPosition.X,
+                                         InOutState.BodyPosition.Y,
+                                         InOutState.BodyPosition.Z,
+                                         centerZ,
+                                         centerNX,
+                                         centerNY,
+                                         centerNZ))
+                    {
+                        InOutState.SupportNX = centerNX;
+                        InOutState.SupportNY = centerNY;
+                        InOutState.SupportNZ = centerNZ;
+                        haveSupportNormal = true;
+                    }
+                }
+                float supportNX{0.0F};
+                float supportNY{0.0F};
+                float supportNZ{0.0F};
                 for (std::uint32_t limb{0U}; limb < 2U; ++limb)
                 {
-                    const FootPlantSample& sample{InOutState.Feet.GetSample(limb)};
-                    const bool stance{(!forced) || ((pureStanceMask & (1U << limb)) != 0U) ||
-                                      (loads[limb].Loaded != 0U)};
-                    const bool contact{stance && (sample.Contact != 0U)};
-                    InOutState.KernelLoads[limb] = loads[limb];
-                    if (!contact)
+                    if (InOutState.GroundingResult.Limbs[limb].Anchored != 0U)
                     {
-                        InOutState.KernelLoads[limb].NormalSumNewtons = 0.0;
-                        InOutState.KernelFeet[limb].Supported = false;
-                        InOutState.KernelFeet[limb].NormalForce = 0.0F;
-                        continue;
+                        supportNX += InOutState.GroundingResult.Limbs[limb].Normal.X;
+                        supportNY += InOutState.GroundingResult.Limbs[limb].Normal.Y;
+                        supportNZ += InOutState.GroundingResult.Limbs[limb].Normal.Z;
                     }
-                    const double weight{std::clamp(static_cast<double>(sample.Normal.Z), 0.0, 1.0)};
-                    const double share{(normalWeight > 1.0e-9) ? (weight / normalWeight)
-                                                               : (1.0 / static_cast<double>(contactCount))};
-                    InOutState.KernelLoads[limb].Loaded = 1U;
-                    InOutState.KernelLoads[limb].NormalSumNewtons = totalNormal * share;
-                    InOutState.KernelFeet[limb].Supported = true;
-                    InOutState.KernelFeet[limb].Point = sample.Point;
-                    InOutState.KernelFeet[limb].Normal = sample.Normal;
-                    InOutState.KernelFeet[limb].GroundZ = sample.Point.Z;
-                    InOutState.KernelFeet[limb].NormalForce =
-                        static_cast<float>(InOutState.KernelLoads[limb].NormalSumNewtons);
-                    normalSum += InOutState.KernelLoads[limb].NormalSumNewtons;
                 }
-                InOutState.KernelTotalForce = static_cast<float>(normalSum);
+                const float supportLength{
+                    std::sqrt((supportNX * supportNX) + (supportNY * supportNY) + (supportNZ * supportNZ))};
+                if (!haveSupportNormal && (supportLength > 1.0e-6F))
+                {
+                    InOutState.SupportNX = supportNX / supportLength;
+                    InOutState.SupportNY = supportNY / supportLength;
+                    InOutState.SupportNZ = supportNZ / supportLength;
+                }
+                else if (!haveSupportNormal)
+                {
+                    InOutState.SupportNX = 0.0F;
+                    InOutState.SupportNY = 0.0F;
+                    InOutState.SupportNZ = 1.0F;
+                }
+                InOutState.SupportValid = (InOutState.GroundingResult.Support != 0U) ? 1U : 0U;
+                InOutState.SupportInitialized = 1U;
+                if (InOutState.Config.Ground.TreadPitchM > 1.0e-3F)
+                {
+                    // Keep the tread cap that bounds a stepped descent; phase 3 does not yet
+                    // model a downhill terminal speed on its own.
+                    InOutState.SupportTread = InOutState.Config.Ground.TreadPitchM;
+                }
+                // The clip contact program still supplies the normal load; phase 2 only
+                // corrects the foot geometry and the body height.
+                InOutState.FootLoadsMeasured = 0U;
+            }
 
-                InOutState.FootLoadsMeasured = 1U;
+            // The vertical channel is a contact constraint, not a state machine. The phase-2
+            // support result is the contact fact for this tick: a support plane or a host ground
+            // hit holds the body and clears the vertical velocity; no support lets gravity
+            // integrate the body down. A lost support fact therefore cannot leave the character
+            // hovering above a staircase on a stale support plane.
+            if (InOutState.Config.KernelOnly != 0U)
+            {
+                const float delta{std::max(0.0F, InOutState.Config.FixedDeltaSeconds)};
+                const bool hasSupport{(InOutState.GroundingResult.Support != 0U) ||
+                                      (InOutState.Character.Ground.Grounded != 0U)};
+                if (hasSupport)
+                {
+                    InOutState.VerticalVelocity = 0.0F;
+                }
+                else if (delta > 0.0F)
+                {
+                    // Gravity is the only vertical authority when no contact fact exists. The body
+                    // falls from its current vertical velocity, and the terrain is a one-sided
+                    // constraint: it stops penetration but never pulls the body up or holds it on
+                    // a stale plane. A lost support fact therefore always falls, on every terrain.
+                    InOutState.VerticalVelocity -= static_cast<float>(InOutState.GravityMps2) * delta;
+                    const float previousZ{InOutState.BodyPosition.Z};
+                    float nextZ{previousZ + (InOutState.VerticalVelocity * delta)};
+                    float surfaceZ{0.0F};
+                    float normalX{0.0F};
+                    float normalY{0.0F};
+                    float normalZ{0.0F};
+                    if (SweepSupportWide(InOutState.Terrain.World,
+                                         InOutState.BodyPosition.X,
+                                         InOutState.BodyPosition.Y,
+                                         nextZ,
+                                         surfaceZ,
+                                         normalX,
+                                         normalY,
+                                         normalZ) &&
+                        (normalZ >= InOutState.MaxSlopeCos))
+                    {
+                        const float stanceReach{(InOutState.ClipContacts.StanceReachM > 0.0F)
+                                                    ? InOutState.ClipContacts.StanceReachM
+                                                    : InOutState.Grounding.GetStandHeight()};
+                        const float bodyStand{(stanceReach > 0.0F) ? stanceReach : InOutState.Config.BodyHeight};
+                        const float floorZ{surfaceZ + bodyStand};
+                        if (nextZ <= floorZ)
+                        {
+                            nextZ = floorZ;
+                            InOutState.VerticalVelocity = 0.0F;
+                            InOutState.SupportZ = surfaceZ;
+                        }
+                    }
+                    if (std::fabs(nextZ - previousZ) > 1.0e-6F)
+                    {
+                        InOutState.BodyPosition.Z = nextZ;
+                        InOutState.BodyHeight = nextZ;
+                        InOutState.BodyVelocity.Z = InOutState.VerticalVelocity;
+                        InOutState.Character.State.PositionZ =
+                            Kernel::Math::QuantizePosition(static_cast<double>(nextZ));
+                    }
+                    Physics::VelocityVector velocity{Physics::GetVelocity(InOutState.Character.State)};
+                    velocity.Z = static_cast<double>(InOutState.VerticalVelocity);
+                    InOutState.Character.State = Physics::SetVelocity(InOutState.Character.State, velocity);
+                    Physics::LoadFromCanonical(InOutState.Character.State, InOutState.Character.Working);
+                }
+            }
+
+            // Phase 1 reads this pose on the next tick, after phase 2 has applied the terrain
+            // correction to the current authored pose.
+            if (InOutState.OverridePoseValid != 0U)
+            {
+                InOutState.PreviousCorrectedPose = InOutState.OverridePose;
+                InOutState.PreviousCorrectedPoseValid = 1U;
+                InOutState.PreviousCorrectedBody = InOutState.BodyPosition;
+                InOutState.PreviousCorrectedYaw = InOutState.BodyYaw;
+            }
+
+            // Advance the clip phase from the achieved speed and the measured tread. One tread
+            // per step means phaseRate = speed / (2 * tread) cycles per second, so the authored
+            // stride lands on consecutive treads without a foothold clamp. Off the stairs the
+            // tread is zero and the clip keeps its natural rate.
+            if (InOutState.ClipContacts.DurationS > 0.0F)
+            {
+                const float duration{InOutState.ClipContacts.DurationS};
+                const float naturalRate{1.0F / duration};
+                float rate{naturalRate};
+                // The clip keeps its authored rate. The stair grade is carried by the force
+                // channel; slowing the phase as well made the stance windows feed back into the
+                // speed and the body stalled. Phase and grade are separate controls.
+                InOutState.ClipPhaseRate = rate;
+                InOutState.ClipPhase += std::max(0.0F, InOutState.Config.FixedDeltaSeconds) * rate;
+                if (InOutState.ClipContacts.Loop)
+                {
+                    InOutState.ClipPhase -= std::floor(InOutState.ClipPhase);
+                }
+                else
+                {
+                    InOutState.ClipPhase = std::min(1.0F, InOutState.ClipPhase);
+                }
             }
         }
 
@@ -2287,6 +3235,9 @@ namespace Cbl::Demo::PcmfLab
                                IsFinite(config.FootSoleThickness[0]) && (config.FootSoleThickness[0] >= 0.0F) &&
                                IsFinite(config.FootSoleThickness[1]) && (config.FootSoleThickness[1] >= 0.0F) &&
                                IsFinite(config.SlopeCrouchMeters) && (config.SlopeCrouchMeters >= 0.0F) &&
+                               IsFinite(config.StairStepMarginM) && (config.StairStepMarginM >= 0.0F) &&
+                               IsFinite(config.StairAssistTargetSpeed) && (config.StairAssistTargetSpeed >= 0.0F) &&
+                               IsFinite(config.StairAssistGain) && (config.StairAssistGain >= 0.0F) &&
                                (config.ReplanIntervalTicks > 0U) && (config.PlanHorizonTicks > 0U)};
         if (!validConfig)
         {
@@ -2438,7 +3389,7 @@ namespace Cbl::Demo::PcmfLab
         if (config.UseKernelBody != 0U)
         {
             const std::uint8_t terrainIndex{
-                static_cast<std::uint8_t>(std::min<std::uint8_t>(config.Terrain, static_cast<std::uint8_t>(3U)))};
+                static_cast<std::uint8_t>(std::min<std::uint8_t>(config.ScenePreset, static_cast<std::uint8_t>(3U)))};
             if (terrainIndex == static_cast<std::uint8_t>(Showcase::TerrainPreset::Course))
             {
                 Showcase::BuildTerrainWorld(Showcase::TerrainPreset::Course, Data->Terrain);
@@ -2450,12 +3401,52 @@ namespace Cbl::Demo::PcmfLab
                 Data->Terrain = Data->Infinite.World;
             }
             ConfigureKernelProbes(*Data);
-            if (!Data->Feet.Initialize(Data->Skeleton, MakeFootPlantConfig(config)))
-            {
-                Data->Failed = 1U;
-                Data->LastErrorText = "foot planting initialization failed";
-                return false;
-            }
+            ApplyClimbLimits(*Data);
+            GroundProbeConfig probeConfig{};
+            probeConfig.ProbeRadius = config.FootProbeRadius;
+            probeConfig.MaxStepM = Data->MaxStepHeightMeters;
+            // The probes ride the drawn boot, which the correction keeps out of every surface, so
+            // a deep "penetration" is a probe sphere grazing a stair nosing rather than the pose
+            // sitting under the next tread. A shallow band keeps that corner out of the contact
+            // set; the boot column and the last-resort guard still lift a boot that is really in.
+            probeConfig.MaxPenetrationM = 0.020F;
+            probeConfig.SoleThickness[0] = std::max(0.0F, config.FootSoleThickness[0]);
+            probeConfig.SoleThickness[1] = std::max(0.0F, config.FootSoleThickness[1]);
+            (void)Data->GroundProbes.Initialize(Data->Skeleton, probeConfig);
+            ContactGroundingConfig groundingConfig{};
+            groundingConfig.MaxStepM = Data->MaxStepHeightMeters;
+            groundingConfig.ReleaseUnreachablePoseLock = config.ReleaseUnreachablePoseLock;
+            groundingConfig.MaxTargetSpeedMps = config.MaxTargetSpeedMps;
+            // The host supplies the tread, reference plane, and body-column policy. The physics
+            // path does not infer them from a terrain label.
+            groundingConfig.TreadPitchM = config.Ground.TreadPitchM;
+            groundingConfig.TreadRiseM = config.Ground.TreadRiseM;
+            groundingConfig.ReferenceNormal = config.Ground.ReferenceNormal;
+            groundingConfig.ReferenceOffset = config.Ground.ReferenceOffset;
+            groundingConfig.UseReferencePlane = config.Ground.UseReferencePlane;
+            // The flight arc is the stage's only gravity integrator. It must read the active
+            // medium, not the header default, so a project with a different gravity keeps the
+            // arc and the kernel drive on one value.
+            groundingConfig.GravityMps2 = static_cast<float>(Data->GravityMps2);
+            groundingConfig.SoleThickness[0] = std::max(0.0F, config.FootSoleThickness[0]);
+            groundingConfig.SoleThickness[1] = std::max(0.0F, config.FootSoleThickness[1]);
+
+            // The pelvis keeps a calibrated stand height above the support-weight plane; the
+            // clip's own leg roll is absorbed by the footbase IK instead of dragging the body.
+            groundingConfig.MaxBodyStepM = 0.06F;
+            // The target correction has two budgets: the foot plane is the anchor slip (80 mm),
+            // the foot normal is the step onto the tread (one climbable step). The 3D cap is only
+            // a safety. A single 3D cap made a riser consume the horizontal budget on stairs.
+            groundingConfig.MaxTangentOffsetM = 0.080F;
+            groundingConfig.MaxNormalOffsetM = Data->MaxStepHeightMeters;
+            groundingConfig.MaxOffsetM = 0.300F;
+            // The host's ground model decides whether the body column caps the height and
+            // whether the stance height is filtered. A continuous surface keeps the clip's own
+            // root bob; a discrete tread keeps the instantaneous tread height.
+            groundingConfig.UseBodyColumnHeight = config.Ground.UseBodyColumnHeight;
+            groundingConfig.StanceHeightFilterSeconds = config.Ground.StanceHeightFilterSeconds;
+            (void)Data->Grounding.Initialize(Data->Skeleton, groundingConfig);
+            ApplyTargetSpeedCap(*Data, config.ForcedPrimitiveId);
             ResetKernelBody(*Data);
         }
         SeedObservability(Data->Observability);
@@ -2506,7 +3497,6 @@ namespace Cbl::Demo::PcmfLab
             Data->OverridePoseValid = 1U;
         }
         Data->AppliedPlan = ContactPlan{};
-        Data->Feet.Reset();
         Data->SupportCrouch = 0.0F;
         Data->FootLoadsMeasured = 0U;
         Data->Tick = 0U;
@@ -2514,11 +3504,11 @@ namespace Cbl::Demo::PcmfLab
         Data->PrimitiveHoldTick = 0U;
         Data->StateEpoch += 1U;
         ResetBody(*Data);
-        if ((Data->Config.Terrain != static_cast<std::uint8_t>(Showcase::TerrainPreset::Course)) &&
+        if ((Data->Config.ScenePreset != static_cast<std::uint8_t>(Showcase::TerrainPreset::Course)) &&
             (Data->Config.UseKernelBody != 0U))
         {
             Showcase::BuildInfiniteTrail(
-                static_cast<Showcase::TerrainPreset>(Data->Config.Terrain), Data->BodyPosition.X, Data->Infinite);
+                static_cast<Showcase::TerrainPreset>(Data->Config.ScenePreset), Data->BodyPosition.X, Data->Infinite);
             Data->Terrain = Data->Infinite.World;
         }
         Pcmf::EvaluateFk(Data->Skeleton, Data->ContactPose, Data->BodyPosition, Data->BodyYaw, Data->WorldPose);
@@ -2553,9 +3543,19 @@ namespace Cbl::Demo::PcmfLab
         {
             normalized.Count[limb] =
                 static_cast<std::uint8_t>(std::min<std::uint32_t>(normalized.Count[limb], MaxClipContacts));
+            normalized.FootLiftM[limb] =
+                (std::isfinite(normalized.FootLiftM[limb]) && (normalized.FootLiftM[limb] > 0.0F))
+                    ? std::min(normalized.FootLiftM[limb], 1.0F)
+                    : 0.0F;
         }
+        normalized.StanceReachM = (std::isfinite(normalized.StanceReachM) && (normalized.StanceReachM > 0.0F))
+                                      ? std::min(normalized.StanceReachM, 2.0F)
+                                      : 0.0F;
         bool same{(Data->ClipContacts.DurationS == normalized.DurationS) &&
-                  (Data->ClipContacts.Loop == normalized.Loop)};
+                  (Data->ClipContacts.StanceReachM == normalized.StanceReachM) &&
+                  (Data->ClipContacts.Loop == normalized.Loop) &&
+                  (Data->ClipContacts.FootLiftM[0] == normalized.FootLiftM[0]) &&
+                  (Data->ClipContacts.FootLiftM[1] == normalized.FootLiftM[1])};
         if (same)
         {
             for (std::uint32_t limb{0U}; (limb < 2U) && same; ++limb)
@@ -2590,6 +3590,7 @@ namespace Cbl::Demo::PcmfLab
             Data->PureStanceArmed[limb] = 0U;
             Data->PureStanceSupport[limb] = 0U;
         }
+        ApplyClimbLimits(*Data);
     }
 
     namespace
@@ -2598,15 +3599,15 @@ namespace Cbl::Demo::PcmfLab
         /** @return Synthetic support height for the animation-only showcase presets. */
         [[nodiscard]] float ReferenceGroundHeight(const PcmlConfig& InConfig, float InX, float InY) noexcept
         {
-            if (InConfig.Terrain == 0U)
+            if (InConfig.ScenePreset == 0U)
             {
                 return 0.0F;
             }
-            if (InConfig.Terrain == 2U)
+            if (InConfig.ScenePreset == 2U)
             {
                 return Scene::InfiniteHeight(Scene::InfiniteProfile::Slope, InX);
             }
-            if (InConfig.Terrain == 3U)
+            if (InConfig.ScenePreset == 3U)
             {
                 return Scene::InfiniteHeight(Scene::InfiniteProfile::Stairs, InX);
             }
@@ -2722,7 +3723,7 @@ namespace Cbl::Demo::PcmfLab
             query.PositionZ = Kernel::Math::QuantizePosition(static_cast<double>(InOutState.BodyPosition.Z));
             query.VelocityX = Kernel::Math::QuantizeSpeed(static_cast<double>(InOutState.BodyVelocity.X));
             query.VelocityY = Kernel::Math::QuantizeSpeed(static_cast<double>(InOutState.BodyVelocity.Y));
-            query.VelocityZ = Kernel::Math::QuantizeSpeed(0.0);
+            query.VelocityZ = Kernel::Math::QuantizeSpeed(static_cast<double>(InOutState.BodyVelocity.Z));
             query.FacingX = QuantizeUnit(facing.X);
             query.FacingY = QuantizeUnit(facing.Y);
             query.YawRate = Kernel::Math::QuantizeAngle(static_cast<double>(yawRate));
@@ -3475,6 +4476,16 @@ namespace Cbl::Demo::PcmfLab
         return (Data != nullptr) ? Data->BodyHeight : 0.0F;
     }
 
+    float PcmlLoop::GetStandHeight() const noexcept
+    {
+        if (Data == nullptr)
+        {
+            return 0.0F;
+        }
+        const float stand{Data->Grounding.GetStandHeight()};
+        return (stand > 0.0F) ? stand : Data->Config.BodyHeight;
+    }
+
     float PcmlLoop::GetSpeed() const noexcept
     {
         return (Data != nullptr) ? Data->Speed : 0.0F;
@@ -3554,6 +4565,22 @@ namespace Cbl::Demo::PcmfLab
         static const Pcmf::FieldPrimitiveInfo empty{};
         return ((Data != nullptr) && (InPrimitiveId < Data->Primitives.size())) ? Data->Primitives[InPrimitiveId]
                                                                                 : empty;
+    }
+
+    void PcmlLoop::SetPrimitiveInfo(std::uint32_t InPrimitiveId, const Pcmf::FieldPrimitiveInfo& InInfo) noexcept
+    {
+        if ((Data != nullptr) && (InPrimitiveId < Data->Primitives.size()))
+        {
+            Data->Primitives[InPrimitiveId] = InInfo;
+        }
+    }
+
+    void PcmlLoop::ReseedEntryVelocity() noexcept
+    {
+        if (Data != nullptr)
+        {
+            SeedEntryVelocity(*Data);
+        }
     }
     const Pcmf::PcmfBackend& PcmlLoop::GetBackend() const noexcept
     {
@@ -3653,6 +4680,11 @@ namespace Cbl::Demo::PcmfLab
         const std::uint32_t previous{Data->ActiveMedia};
         ApplyGroundMedium(*Data, (InMedium < 0) ? 0U : static_cast<std::uint32_t>(InMedium));
         Data->Config.GroundMedium = static_cast<std::int32_t>(Data->ActiveMedia);
+        // One medium change must reach every gravity consumer: the host budget, the drive force
+        // cap, and the phase-2 flight arc. Rebuild the host config and hand the new value to the
+        // arc before the contact state is reopened.
+        ConfigureKernelProbes(*Data);
+        Data->Grounding.SetGravityMps2(static_cast<float>(Data->GravityMps2));
         if ((Data->Config.KernelOnly == 0U) || (Data->ActiveMedia == previous))
         {
             return;
@@ -3671,7 +4703,17 @@ namespace Cbl::Demo::PcmfLab
         Data->DriveWorking = Physics::FixedWorkingState{};
         Data->DriveMemory = Drive::DriveMemory{};
         Data->Drive = Drive::StepResult{};
-        Data->Feet.Reset();
+        Data->SupportZ = Data->BodyPosition.Z;
+        Data->SupportNX = 0.0F;
+        Data->SupportNY = 0.0F;
+        Data->SupportNZ = 1.0F;
+        Data->SupportValid = 0U;
+        Data->SupportInitialized = 0U;
+        Data->SupportTread = 0.0F;
+        Data->ClipPhase = 0.0F;
+        Data->ClipPhaseRate = 0.0F;
+        Data->ClipReferenceSpeed = 0.0F;
+        Data->SupportHoldTicks = 0U;
         for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
         {
             Data->KernelLoads[limb] = Contacts::PlantLoad{};
@@ -3730,6 +4772,11 @@ namespace Cbl::Demo::PcmfLab
         return (Data != nullptr) ? Data->SupportDuty : 0.0F;
     }
 
+    std::uint8_t PcmlLoop::GetPureContactProgram() const noexcept
+    {
+        return (Data != nullptr) ? Data->PureContactProgram : 0U;
+    }
+
     double PcmlLoop::GetSupportForce() const noexcept
     {
         return (Data != nullptr) ? Data->Drive.SupportForceNewtons : 0.0;
@@ -3749,36 +4796,55 @@ namespace Cbl::Demo::PcmfLab
         return Data->FootSlip[static_cast<std::size_t>(InLimb)];
     }
 
-    PcmlFootContact PcmlLoop::GetFootContact(int InLimb) const noexcept
+    const GroundContactSample& PcmlLoop::GetGroundContact() const noexcept
     {
-        PcmlFootContact result{};
-        if ((Data == nullptr) || (InLimb < 0) || (InLimb >= static_cast<int>(Pcmf::MaxSkeletonLimbs)))
-        {
-            return result;
-        }
-        const FootPlantSample& sample{Data->Feet.GetSample(static_cast<std::uint32_t>(InLimb))};
-        result.Loaded = sample.Loaded;
-        result.HasGround = sample.HasGround;
-        result.Planted = sample.Planted;
-        result.Following = sample.Following;
-        result.Contact = sample.Contact;
-        result.Clamped = sample.Clamped;
-        result.Released = sample.Released;
-        result.Point = sample.Point;
-        result.Sole = sample.Sole;
-        result.Normal = sample.Normal;
-        result.Anchor = sample.Anchor;
-        result.Gap = sample.Gap;
-        result.ToeGap = sample.ToeGap;
-        result.HeelGap = sample.HeelGap;
-        result.ToeContact = sample.ToeContact;
-        result.HeelContact = sample.HeelContact;
-        result.Lift = sample.Lift;
-        result.Tilt = sample.Tilt;
-        result.Slope = sample.Slope;
-        result.Rise = sample.Rise;
-        result.KneeBend = sample.KneeBend;
-        return result;
+        static const GroundContactSample empty{};
+        return (Data != nullptr) ? Data->GroundProbes.GetSample() : empty;
+    }
+
+    const Host::Geometry::ReferenceWorld& PcmlLoop::GetReferenceWorld() const noexcept
+    {
+        static const Host::Geometry::ReferenceWorld empty{};
+        return (Data != nullptr) ? Data->Terrain.World : empty;
+    }
+
+    bool PcmlLoop::EvaluateGroundProbes(const Pcmf::WorldPose& InWorld,
+                                        GroundProbePose (&Out)[GroundProbeLimbCount][GroundProbeCount]) const noexcept
+    {
+        return (Data != nullptr) ? Data->GroundProbes.EvaluateProbes(InWorld, Out) : false;
+    }
+
+    const ContactGroundingResult& PcmlLoop::GetContactGrounding() const noexcept
+    {
+        static const ContactGroundingResult empty{};
+        return (Data != nullptr) ? Data->GroundingResult : empty;
+    }
+
+    const ContactGroundingConfig& PcmlLoop::GetGroundingConfig() const noexcept
+    {
+        static const ContactGroundingConfig empty{};
+        return (Data != nullptr) ? Data->Grounding.GetConfig() : empty;
+    }
+
+    const ContactForceResult& PcmlLoop::GetContactForce() const noexcept
+    {
+        static const ContactForceResult empty{};
+        return (Data != nullptr) ? Data->ForceResult : empty;
+    }
+
+    float PcmlLoop::GetAnimatedFootLiftM() const noexcept
+    {
+        return (Data != nullptr) ? Data->StairAnimatedLiftM : 0.0F;
+    }
+
+    float PcmlLoop::GetClimbLimitM() const noexcept
+    {
+        return (Data != nullptr) ? Data->StairClimbLimitM : 0.0F;
+    }
+
+    float PcmlLoop::GetClipPhase() const noexcept
+    {
+        return (Data != nullptr) ? Data->ClipPhase : 0.0F;
     }
 
     void PcmlLoop::SetForcedPrimitive(std::int32_t InPrimitiveId) noexcept
@@ -3800,10 +4866,15 @@ namespace Cbl::Demo::PcmfLab
             return;
         }
         Data->Config.ForcedPrimitiveId = InPrimitiveId;
+        ApplyTargetSpeedCap(*Data, InPrimitiveId);
         // The clip phase restarts at the selection tick: every primitive, loop or one-shot,
         // plays from its first frame when it is selected instead of inheriting the layer clock.
         Data->PrimitiveStartTick = Data->Tick;
         Data->PrimitiveHoldTick = 0U;
+        Data->ClipPhase = 0.0F;
+        Data->ClipPhaseRate = 0.0F;
+        Data->ClipReferenceSpeed = 0.0F;
+        Data->SupportTread = 0.0F;
         if (Data->Config.KernelOnly == 0U)
         {
             Data->Backend.SetForcedPrimitive(InPrimitiveId);
@@ -3815,7 +4886,6 @@ namespace Cbl::Demo::PcmfLab
         Data->DrivePlants = Drive::MakePlantSet(limbCount);
         Data->DriveMemory = Drive::DriveMemory{};
         Data->Directive = Drive::Directive{};
-        Data->Feet.Reset();
         for (std::uint32_t limb{0U}; limb < Drive::MaxLimbs; ++limb)
         {
             Data->KernelLoads[limb] = Contacts::PlantLoad{};
@@ -3831,6 +4901,27 @@ namespace Cbl::Demo::PcmfLab
                 Data->FootSlip[limb] = 0.0F;
                 Data->KernelSlip[limb].Reset();
             }
+        }
+        if (Data->Config.UseKernelBody != 0U)
+        {
+            // Switching the selected clip is a new contact intent, not a continuation of the old
+            // foothold plan. The grounding stage still holds the previous tread/foothold/anchor;
+            // clearing it is what lets the newly selected strafe clip ask for a lateral stance.
+            Data->Grounding.Reset();
+            Data->GroundingResult = ContactGroundingResult{};
+            Data->GroundingResult.BodyZ = Data->BodyPosition.Z;
+            Data->GroundingResult.SupportZ = Data->BodyPosition.Z;
+            Data->GroundingResult.Support =
+                (Data->Config.KernelOnly != 0U) && (Data->Grounding.IsInitialized() != 0) ? 1U : 0U;
+            Data->SupportValid = 0U;
+            Data->SupportInitialized = 0U;
+            Data->SupportZ = Data->BodyPosition.Z;
+            Data->SupportNX = 0.0F;
+            Data->SupportNY = 0.0F;
+            Data->SupportNZ = 1.0F;
+            Data->ForceResult = ContactForceResult{};
+            Data->GroundProbes.Reset();
+            Data->PreviousCorrectedPoseValid = 0U;
         }
         Data->FootLoadsMeasured = 0U;
         SeedEntryVelocity(*Data);
@@ -3870,27 +4961,48 @@ namespace Cbl::Demo::PcmfLab
         return (Data != nullptr) ? Data->Config.AutoDrivePreset : 0U;
     }
 
-    void PcmlLoop::SetTerrain(std::uint8_t InTerrain) noexcept
+    void PcmlLoop::SetScenePreset(std::uint8_t InScenePreset) noexcept
     {
-        if ((Data == nullptr) || (InTerrain > 3U))
+        if ((Data == nullptr) || (InScenePreset > 3U))
         {
             return;
         }
-        Data->Config.Terrain = InTerrain;
+        Data->Config.ScenePreset = InScenePreset;
         if (Data->Config.UseKernelBody != 0U)
         {
-            if (InTerrain == static_cast<std::uint8_t>(Showcase::TerrainPreset::Course))
+            if (InScenePreset == static_cast<std::uint8_t>(Showcase::TerrainPreset::Course))
             {
                 Showcase::BuildTerrainWorld(Showcase::TerrainPreset::Course, Data->Terrain);
             }
             else
             {
                 Showcase::BuildInfiniteTrail(
-                    static_cast<Showcase::TerrainPreset>(InTerrain), Data->BodyPosition.X, Data->Infinite);
+                    static_cast<Showcase::TerrainPreset>(InScenePreset), Data->BodyPosition.X, Data->Infinite);
                 Data->Terrain = Data->Infinite.World;
             }
             ConfigureKernelProbes(*Data);
-            (void)Data->Feet.Initialize(Data->Skeleton, MakeFootPlantConfig(Data->Config));
+            ApplyClimbLimits(*Data);
+            ResetKernelBody(*Data);
+        }
+        Reset();
+    }
+
+    void PcmlLoop::SetGroundModel(const GroundModelConfig& InGround) noexcept
+    {
+        if (Data == nullptr)
+        {
+            return;
+        }
+        Data->Config.Ground = InGround;
+        if (Data->Config.UseKernelBody != 0U)
+        {
+            ConfigureKernelProbes(*Data);
+            ApplyClimbLimits(*Data);
+            Data->Grounding.SetBodyColumnHeight(InGround.UseBodyColumnHeight);
+            Data->Grounding.SetTreadGeometry(InGround.TreadPitchM, InGround.TreadRiseM);
+            Data->Grounding.SetStanceHeightFilterSeconds(InGround.StanceHeightFilterSeconds);
+            Data->Grounding.SetReferencePlane(
+                InGround.ReferenceNormal, InGround.ReferenceOffset, InGround.UseReferencePlane);
             ResetKernelBody(*Data);
         }
         Reset();
@@ -3898,7 +5010,7 @@ namespace Cbl::Demo::PcmfLab
 
     void PcmlLoop::SetInfiniteWindow(float InBodyY) noexcept
     {
-        if ((Data == nullptr) || (Data->Config.Terrain == 1U) || (Data->Config.UseKernelBody == 0U))
+        if ((Data == nullptr) || (Data->Config.ScenePreset == 1U) || (Data->Config.UseKernelBody == 0U))
         {
             return;
         }

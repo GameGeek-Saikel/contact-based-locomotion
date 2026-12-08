@@ -451,6 +451,10 @@ TEST(DriveCore, StrengthSupportCancelsSlopeGravity)
     const StepResult assisted{step(3.0)};
     EXPECT_NEAR(assisted.SupportForceNewtons, Mass * 9.81 * sine, 1.0);
     EXPECT_NEAR(assisted.Drive.SupportX, Mass * 9.81 * sine * delta, 0.05);
+    // The row and the support are separate readouts: a host phase that splits the contact
+    // impulse must consume the row, never the support that cancels this slope's gravity.
+    EXPECT_NEAR(assisted.Drive.RowX, 0.0, 1.0e-9);
+    EXPECT_NEAR(assisted.Drive.DriveX, assisted.Drive.SupportX, 0.05);
     EXPECT_NEAR(GetVelocity(assisted.Step.State).X, 1.0, 0.002);
 
     const StepResult unassisted{step(0.0)};
@@ -460,6 +464,59 @@ TEST(DriveCore, StrengthSupportCancelsSlopeGravity)
     EXPECT_NEAR(weak.SupportForceNewtons, Mass * 9.81 * 0.1, 1.0);
     EXPECT_LT(GetVelocity(weak.Step.State).X, 0.99);
     EXPECT_TRUE((weak.Flags & static_cast<std::uint32_t>(StepFlag::SupportLimited)) != 0U);
+}
+
+TEST(DriveCore, SlopeGravityUsesTheSustainedChannel)
+{
+    // A slope gravity impulse that cancels against support must cancel in position as well
+    // as in velocity. When gravity is integrated as a tick-start impulse while support is
+    // sustained, the body keeps a half-tick downhill displacement every tick with zero
+    // velocity: the slope idle ratchet.
+    constexpr double slopeTangent{0.33};
+    const double normalLength{std::sqrt(1.0 + (slopeTangent * slopeTangent))};
+    const double sine{slopeTangent / normalLength};
+    const double cosine{1.0 / normalLength};
+    constexpr double delta{1.0 / 60.0};
+
+    const auto step = [&](double InStrength)
+    {
+        Bank bank{MakeBank()};
+        bank.Rows[0].ImpulseX = 0;
+        bank.Rows[0].ImpulseY = 0;
+        bank.Character.MaxForceBodyWeights = InStrength;
+        bank.Character.ForceRiseSeconds = 0.0;
+
+        StepInput input{};
+        input.BankPtr = &bank;
+        input.Directive = MakeDirective();
+        input.Plants = MakePlantSet(1U);
+        input.Delta = TickDelta{1U, 60U};
+        input.State = MakeState();
+        input.Loads[0].Loaded = 1U;
+        input.Loads[0].NormalSumNewtons = Mass * 9.81 * cosine;
+        input.Loads[0].MuStatic = 1.0;
+        input.Loads[0].MuKinetic = 1.0;
+        input.MovementHeld = 0U;
+        input.HasGroundNormal = 1U;
+        input.GroundNormalX = -slopeTangent / normalLength;
+        input.GroundNormalZ = cosine;
+        input.SupportDuty = 1.0;
+        return StepDrive(input);
+    };
+
+    const StepResult falling{step(0.0)};
+    const double fallingVelocity{Cbl::Kernel::Physics::GetVelocity(falling.Step.State).X};
+    const double fallingPosition{Cbl::Kernel::Math::DequantizePosition(falling.Step.State.PositionX)};
+    EXPECT_NEAR(fallingVelocity, -9.81 * sine * delta, 1.0e-3);
+    // Sustained gravity takes the trapezoid's half-tick share, not the full-tick kick.
+    // The position is quantized to 1/4096 m, so allow one position quantum of rounding;
+    // an instantaneous gravity channel would be a full tick away (about 5e-4 m).
+    EXPECT_NEAR(fallingPosition, 0.5 * fallingVelocity * delta, 1.0e-4);
+
+    const StepResult supported{step(3.0)};
+    EXPECT_NEAR(Cbl::Kernel::Physics::GetVelocity(supported.Step.State).X, 0.0, 1.0e-3);
+    EXPECT_NEAR(Cbl::Kernel::Math::DequantizePosition(supported.Step.State.PositionX), 0.0, 1.0e-5)
+        << "support and gravity must cancel in position, not only in velocity";
 }
 
 TEST(DriveCore, StrengthPowerCapsTheSupportForce)

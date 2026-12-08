@@ -61,10 +61,6 @@ namespace
     constexpr Math::Vec3 ColorInfiniteStairs{0.74F, 0.34F, 0.22F};
     constexpr Math::Vec3 ColorInfiniteGrid{0.16F, 0.21F, 0.29F};
 
-    /** Far edge drawn ahead of the body; the kernel window itself stays 24 steps long. */
-    constexpr float InfiniteRenderSlopeAheadMeters{64.0F};
-    constexpr std::uint32_t InfiniteRenderStairAhead{64U};
-
     /**
      * @brief Append the infinite slope as one watertight inclined wedge.
      *
@@ -93,13 +89,16 @@ namespace
         {
             const float y0{InYStart + static_cast<float>(index)};
             const float y1{InYStart + static_cast<float>(index + 1)};
+            // Absolute band parity keeps the stripe pattern fixed to the world when a rebuild
+            // moves the window by a non-even number of metres.
+            const std::int64_t band{static_cast<std::int64_t>(std::floor(y0))};
             Render::AddQuad(InOutMesh,
                             {-halfWidth, config.Slope * y0, -y0},
                             {halfWidth, config.Slope * y0, -y0},
                             {halfWidth, config.Slope * y1, -y1},
                             {-halfWidth, config.Slope * y1, -y1},
                             topNormal,
-                            ((index % 2) == 0) ? ColorInfiniteSlope : darkerBand);
+                            ((band % 2) == 0) ? ColorInfiniteSlope : darkerBand);
         }
         Render::AddQuad(InOutMesh,
                         {-halfWidth, InBaseY, nearZ},
@@ -185,7 +184,11 @@ namespace
             const float z0{-(nextStep * tread)};
             const float z1{-(step * tread)};
             const float top{rise * step};
-            const bool alternate{(index % 2U) == 1U};
+            // Colour by the absolute step, not by the window index: a rebuild can shift the
+            // window by an odd number of treads, and a window-relative parity would then swap
+            // every tread colour in one frame.
+            const std::int64_t absoluteStep{InStartStep + static_cast<std::int64_t>(index)};
+            const bool alternate{(absoluteStep % 2) != 0};
             const Math::Vec3 treadColor{alternate ? (ColorInfiniteStairs * 0.86F) : ColorInfiniteStairs};
 
             Render::AddQuad(InOutMesh,
@@ -247,6 +250,46 @@ namespace
                         {halfWidth, InBaseY, nearZ},
                         {0.0F, -1.0F, 0.0F},
                         sideColor);
+    }
+
+    /**
+     * @brief Draw the longitudinal one-metre grid lines on the infinite stair surface.
+     *
+     * A flat grid has two axes. On stairs the transverse lines are already the tread and riser
+     * edges, so only the longitudinal lines are needed: they run forward along the stairs at
+     * every metre across the width, following the tread and climbing each riser.
+     */
+    void AddInfiniteStairGrid(Render::MeshData& InOutLines,
+                              std::int64_t InStartStep,
+                              std::uint32_t InStepCount) noexcept
+    {
+        const Scene::InfiniteProfileConfig config{Scene::GetInfiniteProfile(Scene::InfiniteProfile::Stairs)};
+        const float tread{config.Tread};
+        const float rise{config.Rise};
+        constexpr float SpacingMeters{1.0F};
+        constexpr float GridHalfSpan{128.0F};
+        constexpr float MarkerLift{0.00001F};
+        constexpr float RiserOffset{0.00001F};
+        const Math::Vec3 color{0.02F, 0.02F, 0.02F};
+        const std::int64_t firstRun{static_cast<std::int64_t>(std::ceil(-GridHalfSpan / SpacingMeters))};
+        const std::int64_t lastRun{static_cast<std::int64_t>(std::floor(GridHalfSpan / SpacingMeters))};
+        for (std::int64_t meter{firstRun}; meter <= lastRun; ++meter)
+        {
+            const float x{static_cast<float>(meter) * SpacingMeters};
+            for (std::uint32_t index{0U}; index < InStepCount; ++index)
+            {
+                const std::int64_t step{InStartStep + static_cast<std::int64_t>(index)};
+                const float zNear{-(static_cast<float>(step) * tread)};
+                const float zFar{-(static_cast<float>(step + 1) * tread)};
+                const float top{rise * static_cast<float>(step)};
+                const float nextTop{rise * static_cast<float>(step + 1)};
+                Render::AddLine(InOutLines, {x, top + MarkerLift, zNear}, {x, top + MarkerLift, zFar}, color);
+                Render::AddLine(InOutLines,
+                                {x, top + MarkerLift, zFar + RiserOffset},
+                                {x, nextTop + MarkerLift, zFar + RiserOffset},
+                                color);
+            }
+        }
     }
 }  // namespace
 
@@ -424,7 +467,7 @@ namespace Cbl::Demo::Scene
         Collision = SceneCollision{};
 
         const InfiniteProfileConfig config{GetInfiniteProfile(InProfile)};
-        const std::int64_t start{static_cast<std::int64_t>(std::floor(InCenterY / config.Tread)) - 8};
+        const std::int64_t start{InfiniteRenderStartStep(InProfile, InCenterY)};
         const float yStart{static_cast<float>(start) * config.Tread};
         // Flat ground is the visible surface for the flat preset, but only a backdrop
         // below the first tread for the slope and stair presets.
@@ -445,16 +488,25 @@ namespace Cbl::Demo::Scene
                                InfiniteRenderGroundHalfSize,
                                InfiniteRenderGroundHalfSize,
                                ColorInfiniteFlat);
+        // Snap the grid to whole meters so a rebuild at a new anchor leaves every overlapping
+        // line at the same world coordinate. An unsnapped grid slides with the body and reads as
+        // the ground lagging behind the character.
+        const float gridCenter{std::floor(InCenterY)};
         Render::AddGridLinesAt(
-            LineGeometry, 0.0F, -InCenterY, InfiniteRenderGroundHalfSize, 1.0F, base + 0.01F, ColorInfiniteGrid);
+            LineGeometry, 0.0F, -gridCenter, InfiniteRenderGroundHalfSize, 1.0F, base + 0.01F, ColorInfiniteGrid);
 
         switch (InProfile)
         {
             case InfiniteProfile::Slope:
-                AddInfiniteSlope(SolidGeometry, LineGeometry, yStart, yStart + InfiniteRenderSlopeAheadMeters, base);
+                AddInfiniteSlope(SolidGeometry,
+                                 LineGeometry,
+                                 yStart,
+                                 yStart + InfiniteRenderBehindMeters + InfiniteRenderAheadMeters,
+                                 base);
                 break;
             case InfiniteProfile::Stairs:
-                AddInfiniteStairs(SolidGeometry, start, InfiniteRenderStairAhead, base);
+                AddInfiniteStairs(SolidGeometry, start, InfiniteRenderStepCount(InProfile), base);
+                AddInfiniteStairGrid(LineGeometry, start, InfiniteRenderStepCount(InProfile));
                 break;
             case InfiniteProfile::Flat:
             default:

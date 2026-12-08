@@ -16,6 +16,7 @@ cbl_link_googletest(CBLFrameworkTests "framework")
 if(TARGET CBL::Pcmf)
     add_executable(CBLPcmfTests
         Pcmf/PcmfTests.cpp
+        Pcmf/LegIkTest.cpp
     )
     target_link_libraries(CBLPcmfTests PRIVATE CBL::Pcmf CBL::PcmfReference)
     cbl_apply_host_settings(CBLPcmfTests)
@@ -40,26 +41,6 @@ if(TARGET CBL::Coupling)
     target_link_libraries(CBLMotionCouplingTests PRIVATE CBL::Coupling)
     cbl_apply_host_settings(CBLMotionCouplingTests)
     cbl_link_googletest(CBLMotionCouplingTests "coupling")
-endif()
-
-# 动画运行时测试：只依赖 CBL::Animation，不链接 SDL/glTF/渲染。
-if(TARGET CBL::Animation)
-    add_executable(CBLAnimationTests
-        Animation/AnimationTests.cpp
-        Animation/FootAnchorTest.cpp
-        Animation/FootGroundingTest.cpp
-    )
-    target_include_directories(CBLAnimationTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/Fixtures")
-    target_link_libraries(CBLAnimationTests PRIVATE CBL::Animation)
-    if(TARGET CBL::MotionCoupling)
-        target_sources(CBLAnimationTests PRIVATE Animation/CouplingBridgeTest.cpp)
-        target_link_libraries(CBLAnimationTests PRIVATE CBL::MotionCoupling)
-    endif()
-    cbl_apply_host_settings(CBLAnimationTests)
-    if(MSVC)
-        target_compile_definitions(CBLAnimationTests PRIVATE _CRT_SECURE_NO_WARNINGS)
-    endif()
-    cbl_link_googletest(CBLAnimationTests "animation")
 endif()
 
 # §5.2 D5 的配置期形式：内核测试目标（含其全部传递依赖）不得链接任何引擎 / 图形库。
@@ -112,7 +93,6 @@ if(CBL_BUILD_KERNEL)
         Drive/DriveBankLoaderTest.cpp
         Drive/DriveCoreHostTest.cpp
         Drive/DriveConformanceTest.cpp
-        Capi/CblDriveAbiTest.cpp
         "${CMAKE_SOURCE_DIR}/Demo/Kit/Config/DriveBankLoader.cpp"
     )
     target_link_libraries(CBLDriveCoreTests PRIVATE CBL::Kernel)
@@ -126,7 +106,6 @@ if(CBL_BUILD_KERNEL)
         Contact/EquilibriumSolverTest.cpp
         Contact/ImpulseSolveTest.cpp
         Contact/PeerCouplingTest.cpp
-        Contact/PodPaddingTest.cpp
         Contact/SlideTest.cpp
         Contact/SupportFrameTest.cpp
         Consistency/ErrorBudgetTest.cpp
@@ -135,14 +114,9 @@ if(CBL_BUILD_KERNEL)
         Consistency/ReplayTest.cpp
         Consistency/RollbackTest.cpp
         Consistency/TickRateMatrixTest.cpp
-        Coupling/CouplingContractTest.cpp
-        Coupling/CouplingTest.cpp
         Demo/FootAnchorSlipTest.cpp
         Demo/GroundFollowTest.cpp
         Demo/HostBackendTest.cpp
-        Ecs/ComponentSchemaTest.cpp
-        Ecs/ConformanceKitTest.cpp
-        Ecs/SystemTableTest.cpp
         Fixed/FixedMathTest.cpp
         Fixed/QuantizationTest.cpp
         Framework/KernelDependencyTest.cpp
@@ -159,7 +133,6 @@ if(CBL_BUILD_KERNEL)
         Locomotion/InputMergeTest.cpp
         Reference/ImpulseProfileTest.cpp
         Reference/LocomotionPatternTest.cpp
-        Morphology/HexapodTest.cpp
         State/CanonicalStateTest.cpp
         Time/StepScheduleTest.cpp
         Time/TickClockTest.cpp
@@ -194,7 +167,7 @@ if(CBL_BUILD_KERNEL)
     add_test(NAME GtestSuites
         COMMAND "${CMAKE_COMMAND}"
             "-DCBL_GTEST_BINARIES=$<TARGET_FILE:CBLKernelTests>|$<TARGET_FILE:CBLAcceptanceTests>"
-            "-DCBL_REQUIRED_SUITES=InputMerge|ImpulseProfile|LocomotionPattern|ForcedMomentum|FootAnchorSlip|HostBackend|HostAdversarial|HostAnalytic|HostReplay|HostConvention|HostInvariant|CouplingContract|GoldenVector|Robustness|SearcherAttack|SpecAcceptance"
+            "-DCBL_REQUIRED_SUITES=InputMerge|ImpulseProfile|LocomotionPattern|ForcedMomentum|FootAnchorSlip|HostBackend|HostAdversarial|HostAnalytic|HostReplay|HostConvention|HostInvariant|GoldenVector|Robustness|SearcherAttack|SpecAcceptance"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/CMake/CheckGtestSuites.cmake"
     )
     set_tests_properties(GtestSuites PROPERTIES LABELS "kernel;constraints")

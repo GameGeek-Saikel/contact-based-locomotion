@@ -100,7 +100,12 @@ namespace Cbl::Kernel::Drive
         }
 
         const double gravityDemand{InInput.MassKilograms * InInput.GravityMps2 * horizontal};
-        const double requested{gravityDemand / InInput.SupportDuty};
+        // The slope gravity channel is gated on a loaded contact, and this support is applied only
+        // while a plant is loaded. Both therefore share the same loaded windows, and balancing
+        // them needs the same force, not the gravity divided by the duty. Dividing by the duty
+        // was correct only when gravity was booked on every tick; with contact-gated gravity it
+        // over-drives a flight-heavy gait up the slope.
+        const double requested{gravityDemand};
         const double headroom{std::max(0.0, maxForce - rowForce)};
         double target{std::min(requested, headroom)};
         double perLimbForce{std::numeric_limits<double>::infinity()};

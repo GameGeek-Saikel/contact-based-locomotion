@@ -60,9 +60,7 @@ namespace Cbl::Demo::Render
         Mesh(Mesh&&) = delete;
         Mesh& operator=(Mesh&&) = delete;
 
-        /**
-         * 每次调用都会新建 GL 对象并覆盖成员句柄；重复上传会泄漏上一次的 VAO/VBO/EBO。
-         */
+        /** 重新上传会先释放上一次的 VAO/VBO/EBO，再创建新的 GL 对象。 */
         [[nodiscard]] bool Upload(const MeshUploadDesc& InDesc) noexcept;
 
         /** 使用静态顶点布局上传程序化几何。 */

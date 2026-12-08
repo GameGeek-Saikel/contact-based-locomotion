@@ -3587,6 +3587,7 @@ namespace
     using Cbl::Demo::Animation::ClipAnalysisResult;
     using Cbl::Demo::Animation::ClipAnalysisSettings;
     using Cbl::Demo::Animation::ClipContactWindow;
+    using Cbl::Demo::Animation::ClipPlantWeightSamples;
     using Cbl::Demo::Animation::ClipSoleProbe;
 
     /** Studio-frame horizontal velocity of every sole point, packed like the sole points. */
@@ -3630,6 +3631,83 @@ namespace
         OutProbe.Local[1] = static_cast<float>(InAnchor.Local.Y);
         OutProbe.Local[2] = static_cast<float>(InAnchor.Local.Z);
         OutProbe.Valid = InAnchor.Valid;
+    }
+
+    /**
+     * @brief Bake one foot's plantedness curve from the sampled sole heights.
+     *
+     * The curve multiplies a height gate with the detected contact windows, resamples the product
+     * to one value per phase sample, and smooths it with a 3-tap `[0.25, 0.5, 0.25]` kernel. A loop
+     * clip resamples on a circular series whose period excludes the duplicated last sample and
+     * smooths with wrapped neighbours, so the curve is continuous across the seam; a one-shot
+     * clamps at both ends.
+     *
+     * @param InHeights Signed lowest-sole height above the clip ground per sample, metres.
+     * @param InFlags Per-sample contact flags: non-zero inside a detected contact range.
+     * @param InSampleCount Number of analysis samples.
+     * @param InLoop True when the clip is a steady loop.
+     * @param InEntryHeightM Contact decision height of the foot, metres: EnterHeightM plus the
+     *        foot's contact offset.
+     * @param InFootLiftM Measured swing-foot clearance of the foot, metres.
+     * @param OutCurve Baked curve, one value per phase sample.
+     */
+    void BakePlantWeightCurve(const std::vector<float>& InHeights,
+                              const std::vector<std::uint8_t>& InFlags,
+                              std::int32_t InSampleCount,
+                              bool InLoop,
+                              double InEntryHeightM,
+                              double InFootLiftM,
+                              float (&OutCurve)[ClipPlantWeightSamples]) noexcept
+    {
+        for (float& value : OutCurve)
+        {
+            value = 0.0F;
+        }
+        if (InSampleCount < 2)
+        {
+            return;
+        }
+        // A low sole outside every detected range is still swing: the window gate wins.
+        const double entryHeight{InEntryHeightM};
+        const double exitHeight{entryHeight + std::max(0.02, 0.40 * InFootLiftM)};
+        const double heightSpan{exitHeight - entryHeight};
+        std::vector<float> source{};
+        source.reserve(static_cast<std::size_t>(InSampleCount));
+        for (std::int32_t sample{0}; sample < InSampleCount; ++sample)
+        {
+            const std::size_t index{static_cast<std::size_t>(sample)};
+            const double height{static_cast<double>(InHeights[index])};
+            const double gate{std::clamp((exitHeight - height) / heightSpan, 0.0, 1.0)};
+            source.push_back((InFlags[index] != 0U) ? static_cast<float>(gate) : 0.0F);
+        }
+        // Resample at phase k / samples. The source runs over the clip in equal steps, so phase p
+        // maps to the source position p * (sampleCount - 1). A loop's last sample repeats the
+        // first phase, so its circular period is sampleCount - 1.
+        const double lastSource{static_cast<double>(InSampleCount - 1)};
+        const std::int32_t period{InSampleCount - 1};
+        std::vector<float> resampled(ClipPlantWeightSamples, 0.0F);
+        for (std::uint32_t sample{0U}; sample < ClipPlantWeightSamples; ++sample)
+        {
+            const double phase{static_cast<double>(sample) / static_cast<double>(ClipPlantWeightSamples)};
+            const double position{phase * lastSource};
+            const std::int32_t before{static_cast<std::int32_t>(std::floor(position))};
+            const std::int32_t after{InLoop ? ((before + 1) % period) : std::min(before + 1, period)};
+            const double fraction{position - static_cast<double>(before)};
+            const double low{static_cast<double>(source[static_cast<std::size_t>(before)])};
+            const double high{static_cast<double>(source[static_cast<std::size_t>(after)])};
+            resampled[sample] = static_cast<float>(low + ((high - low) * fraction));
+        }
+        for (std::uint32_t sample{0U}; sample < ClipPlantWeightSamples; ++sample)
+        {
+            const std::uint32_t previous{InLoop ? ((sample + ClipPlantWeightSamples - 1U) % ClipPlantWeightSamples)
+                                                : ((sample > 0U) ? (sample - 1U) : 0U)};
+            const std::uint32_t next{InLoop ? ((sample + 1U) % ClipPlantWeightSamples)
+                                            : std::min(sample + 1U, ClipPlantWeightSamples - 1U)};
+            const double value{(0.25 * static_cast<double>(resampled[previous])) +
+                               (0.5 * static_cast<double>(resampled[sample])) +
+                               (0.25 * static_cast<double>(resampled[next]))};
+            OutCurve[sample] = static_cast<float>(std::clamp(value, 0.0, 1.0));
+        }
     }
 
     /** @brief Run the Studio contact analysis pipeline for one clip. */
@@ -3730,6 +3808,17 @@ namespace
                     static_cast<float>(std::min(hoverMin, pair.SkinMinY));
                 decisionHeight[foot][static_cast<std::size_t>(index)] =
                     static_cast<float>(bothMode ? std::max(pair.HeelY, pair.ToeY) : hoverMin);
+            }
+        }
+
+        // The animation's foot clearance is the peak of the lowest sole point over the cycle.
+        // The host compares it with a step riser: a step taller than this cannot be cleared.
+        float maxFootLift[2]{0.0F, 0.0F};
+        for (std::uint32_t foot{0U}; foot < 2U; ++foot)
+        {
+            for (const float height : footHeight[foot])
+            {
+                maxFootLift[foot] = std::max(maxFootLift[foot], height);
             }
         }
 
@@ -3906,6 +3995,19 @@ namespace
             }
         }
 
+        // Bake the per-foot plantedness curve from the trimmed flags. The flags mark exactly the
+        // samples of the windows the result reports, so the curve and the windows agree.
+        for (std::uint32_t foot{0U}; foot < 2U; ++foot)
+        {
+            BakePlantWeightCurve(footHeight[foot],
+                                 flags[foot],
+                                 sampleCount,
+                                 InSettings.Loop,
+                                 stableInput.EnterHeights[foot],
+                                 static_cast<double>(maxFootLift[foot]),
+                                 OutResult.PlantWeight[foot]);
+        }
+
         if (!rootMotion && !contacts.empty())
         {
             std::vector<GroundPin> pins{};
@@ -4024,6 +4126,8 @@ namespace
         OutResult.ReferenceVelocityX = static_cast<float>(referenceX);
         OutResult.ReferenceVelocityY = static_cast<float>(referenceY);
         OutResult.ReferenceValid = referenceValid;
+        OutResult.MaxFootLiftM[0] = maxFootLift[0];
+        OutResult.MaxFootLiftM[1] = maxFootLift[1];
         OutResult.Valid = true;
 
         if (OutDiagnostics != nullptr)

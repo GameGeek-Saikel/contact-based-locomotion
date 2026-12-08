@@ -10,6 +10,10 @@
  * sole height with the analysis settings, two consecutive frames to enter and to leave. The
  * drive opens a plant on the detected landing frame and closes it on the lift-off frame, so a
  * row's onset is measured from the frame the foot really lands.
+ *
+ * The set also carries a baked plantedness curve per limb over the clip phase. The continuous
+ * grounding weights read the curve instead of the boolean window test; the windows remain the
+ * source of the plant schedule.
  */
 
 #pragma once
@@ -23,6 +27,9 @@ namespace Cbl::Demo::PcmfLab
 {
     /** Maximum contact windows one limb can report for one clip. */
     inline constexpr std::uint32_t MaxClipContacts{8U};
+
+    /** Number of phase samples in one baked plantedness curve. */
+    inline constexpr std::uint32_t ClipPlantWeightSamples{64U};
 
     /** One detected foot contact window, seconds from the clip start. */
     struct ClipContact
@@ -40,6 +47,35 @@ namespace Cbl::Demo::PcmfLab
 
         /** True when the clip is a steady loop and its wrapped stance crosses the seam. */
         bool Loop{false};
+
+        /** Measured swing-foot clearance of the clip, per limb, metres; zero when unknown. */
+        float FootLiftM[2]{0.0F, 0.0F};
+
+        /**
+         * Authored stance reach of the clip, metres.
+         *
+         * The largest body-root-to-lowest-sole distance over the clip's contact frames: the body
+         * height the animation expects when its stance boot is on the ground. Phase 2 uses it as
+         * the body height above the support plane. Zero when the host has no measurement.
+         */
+        float StanceReachM{0.0F};
+
+        /**
+         * Baked plantedness curve per limb, in [0, 1].
+         *
+         * Entry `k` is the plantedness at the phase `k / ClipPlantWeightSamples`; @ref
+         * SampleClipPlantWeight reads an arbitrary phase with linear interpolation. All zero when
+         * @ref HasPlantWeight is false.
+         */
+        float PlantWeight[2][ClipPlantWeightSamples]{};
+
+        /**
+         * True when @ref PlantWeight of the limb holds a baked curve.
+         *
+         * A limb without a curve falls back to the rectangular contact windows in @ref
+         * SampleClipPlantWeight.
+         */
+        bool HasPlantWeight[2]{false, false};
 
         std::uint8_t Count[2]{0U, 0U};
 
@@ -150,6 +186,177 @@ namespace Cbl::Demo::PcmfLab
         covered += end - start;
         return std::clamp(covered / duration, 0.0F, 1.0F);
     }
+
+    /**
+     * @brief Test one clip time against the contact windows of one limb.
+     *
+     * A window whose end precedes its start covers the clip end and the clip start; the analysis
+     * reports such a seam-crossing stance as two windows, so this form only appears in hand-built
+     * sets.
+     *
+     * @param InContacts Contact set of the clip.
+     * @param InFoot Limb index: 0 left, 1 right.
+     * @param InTimeS Clip time, seconds.
+     * @return true when @p InTimeS lies in one of the limb's windows.
+     */
+    [[nodiscard]] inline bool IsClipTimeInContact(const ClipContactSet& InContacts,
+                                                  std::uint32_t InFoot,
+                                                  float InTimeS) noexcept
+    {
+        const float duration{InContacts.DurationS};
+        if ((InFoot >= 2U) || !(duration > 1.0e-6F))
+        {
+            return false;
+        }
+        const std::uint32_t count{std::min<std::uint32_t>(InContacts.Count[InFoot], MaxClipContacts)};
+        for (std::uint32_t index{0U}; index < count; ++index)
+        {
+            const ClipContact& window{InContacts.Windows[InFoot][index]};
+            const float start{std::clamp(window.StartS, 0.0F, duration)};
+            const float end{std::clamp(window.EndS, 0.0F, duration)};
+            if (end >= start)
+            {
+                if ((InTimeS >= start) && (InTimeS < end))
+                {
+                    return true;
+                }
+            }
+            else if ((InTimeS >= start) || (InTimeS < end))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * @brief Baked plantedness of one limb at one clip phase.
+     *
+     * The baked curve is a texture of ClipPlantWeightSamples entries: entry `k` sits at the phase
+     * `k / ClipPlantWeightSamples`. The lookup interpolates linearly between neighbouring entries.
+     * A loop wraps the phase into [0, 1) and the last-to-first entry, so the curve is continuous
+     * across the seam; a one-shot clamps the phase to [0, 1] and holds the last entry at the clip
+     * end. A limb without a baked curve falls back to the rectangular windows: the sample is 1
+     * inside a window and 0 outside.
+     *
+     * @param InContacts Contact set of the clip being played.
+     * @param InFoot Limb index: 0 left, 1 right.
+     * @param InPhase Clip phase in turns.
+     * @return Plantedness in [0, 1].
+     */
+    [[nodiscard]] inline float SampleClipPlantWeight(const ClipContactSet& InContacts,
+                                                     std::uint32_t InFoot,
+                                                     float InPhase) noexcept
+    {
+        const float duration{InContacts.DurationS};
+        if ((InFoot >= 2U) || !(duration > 1.0e-6F))
+        {
+            return 0.0F;
+        }
+        float phase{InPhase};
+        if (InContacts.Loop)
+        {
+            phase -= std::floor(phase);
+        }
+        else
+        {
+            phase = std::clamp(phase, 0.0F, 1.0F);
+        }
+        if (!InContacts.HasPlantWeight[InFoot])
+        {
+            return IsClipTimeInContact(InContacts, InFoot, phase * duration) ? 1.0F : 0.0F;
+        }
+        const float scaled{phase * static_cast<float>(ClipPlantWeightSamples)};
+        std::uint32_t before{ClipPlantWeightSamples - 1U};
+        float fraction{0.0F};
+        if (scaled < static_cast<float>(ClipPlantWeightSamples))
+        {
+            before = std::min(static_cast<std::uint32_t>(scaled), ClipPlantWeightSamples - 1U);
+            fraction = scaled - static_cast<float>(before);
+        }
+        const std::uint32_t after{InContacts.Loop ? ((before + 1U) % ClipPlantWeightSamples)
+                                                  : std::min(before + 1U, ClipPlantWeightSamples - 1U)};
+        const float low{InContacts.PlantWeight[InFoot][before]};
+        const float high{InContacts.PlantWeight[InFoot][after]};
+        return std::clamp(low + ((high - low) * fraction), 0.0F, 1.0F);
+    }
+
+    /**
+     * @brief Time from one clip phase to the next stance of one limb.
+     *
+     * The value is the landing lookahead of the continuous grounding weights: the time until the
+     * limb next enters one of its contact windows.
+     *
+     * - A phase inside a window returns 0 and sets @p OutInStance.
+     * - A loop repeats its window pattern every clip duration, so the time is the smallest
+     *   positive `(StartS - phase * DurationS) mod DurationS` over the limb's windows.
+     * - A one-shot returns the distance to the next window start, or the remaining duration when
+     *   no window starts after the phase.
+     *
+     * @param InContacts Contact set of the clip being played.
+     * @param InFoot Limb index: 0 left, 1 right.
+     * @param InPhase Clip phase in turns; a loop wraps it, a one-shot clamps it to [0, 1].
+     * @param OutInStance Set to true when the phase is inside a window.
+     * @return Time to the next stance in [0, DurationS]; equal to the clip duration when the limb
+     *         has no window, and 0 when inside a window or when the clip has no duration.
+     */
+    [[nodiscard]] inline float SecondsToNextClipStance(const ClipContactSet& InContacts,
+                                                       std::uint32_t InFoot,
+                                                       float InPhase,
+                                                       bool& OutInStance) noexcept
+    {
+        OutInStance = false;
+        const float duration{InContacts.DurationS};
+        if ((InFoot >= 2U) || !(duration > 1.0e-6F))
+        {
+            return 0.0F;
+        }
+        float phase{InPhase};
+        if (InContacts.Loop)
+        {
+            phase -= std::floor(phase);
+        }
+        else
+        {
+            phase = std::clamp(phase, 0.0F, 1.0F);
+        }
+        const float timeS{phase * duration};
+        if (IsClipTimeInContact(InContacts, InFoot, timeS))
+        {
+            OutInStance = true;
+            return 0.0F;
+        }
+        const std::uint32_t count{std::min<std::uint32_t>(InContacts.Count[InFoot], MaxClipContacts)};
+        const double durationS{static_cast<double>(duration)};
+        if (InContacts.Loop)
+        {
+            double best{durationS};
+            for (std::uint32_t index{0U}; index < count; ++index)
+            {
+                const double start{
+                    static_cast<double>(std::clamp(InContacts.Windows[InFoot][index].StartS, 0.0F, duration))};
+                double delta{std::fmod(start - static_cast<double>(timeS), durationS)};
+                if (delta < 0.0)
+                {
+                    delta += durationS;
+                }
+                best = std::min(best, delta);
+            }
+            return static_cast<float>(best);
+        }
+        double best{durationS - static_cast<double>(timeS)};
+        for (std::uint32_t index{0U}; index < count; ++index)
+        {
+            const double start{
+                static_cast<double>(std::clamp(InContacts.Windows[InFoot][index].StartS, 0.0F, duration))};
+            if (start > static_cast<double>(timeS))
+            {
+                best = std::min(best, start - static_cast<double>(timeS));
+            }
+        }
+        return static_cast<float>(std::max(best, 0.0));
+    }
+
     /**
      * @brief Build the logical stances of one clip.
      *

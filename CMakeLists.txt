@@ -47,10 +47,8 @@ option(CBL_BUILD_DEMO "构建 3D 测试场景 Demo" ON)
 option(CBL_CHECK_HEADER_SELF_CONTAINMENT
     "为每个头文件生成只包含它的探针源文件并编译（手册 2.2.1）" OFF)
 option(CBL_BUILD_KERNEL "构建引擎无关内核库（CBLKernel）" ON)
-option(CBL_BUILD_ANIMATION "构建引擎无关动画运行时（CBLAnimation）" ON)
 option(CBL_BUILD_PCMF "构建 Cbl 库内的物理耦合运动场（PCMF）" ON)
 option(CBL_BUILD_BENCH "构建内核微基准（CBLKernelBench，需要 CBL_BUILD_KERNEL）" OFF)
-option(CBL_BUILD_PHYSICS_LAB "构建纯物理 headless 测试 Demo（需要 CBL_BUILD_KERNEL）" ON)
 option(CBL_INSTALL "导出 CBL 的 CMake 包配置，供宿主 find_package(CBL) 消费" ON)
 option(CBL_DISABLE_RTTI "在内核目标上关闭 RTTI（手册 5.2）" ON)
 option(CBL_STRICT_FP "在内核目标上钉死浮点纪律：关闭 FMA 收缩与快速数学" ON)
@@ -97,18 +95,10 @@ if(CBL_BUILD_TESTS)
     enable_testing()
 endif()
 
-if(CBL_BUILD_ANIMATION)
-    add_subdirectory(Demo/Reference/Animation)
-endif()
-
 if(CBL_BUILD_KERNEL)
     add_subdirectory(Cbl)
 elseif(CBL_BUILD_PCMF)
     message(FATAL_ERROR "CBL_BUILD_PCMF=ON 需要 CBL_BUILD_KERNEL=ON：PCMF 使用协同层契约。")
-endif()
-
-if(CBL_BUILD_ANIMATION AND CBL_BUILD_KERNEL)
-    add_subdirectory(Demo/Reference/Bridge)
 endif()
 
 if(CBL_BUILD_KERNEL)
@@ -116,8 +106,7 @@ if(CBL_BUILD_KERNEL)
     # 无引擎的 per-animation 驱动宿主：加载新格式资产并跑固定步，不链接 SDL/PCMF。
     add_subdirectory(Demo/App/DriveCoreHost)
 
-    # 参考牵引模型：内部对比实验台使用的唯一非内核实现，公开 Demo 三层不链接它。
-    # 它只依赖内核接口，不依赖引擎，也不是架构证据。
+    # 参考牵引模型：宿主后端用于建立对照步态；公开 Demo 三层只读内核接口。
     add_subdirectory(Demo/Reference/Locomotion)
 
     # 宿主参考几何适配器：内核的参考适配器，放在 Demo/Reference/Host 下（不安装、不发布）。
@@ -128,10 +117,6 @@ if(CBL_BUILD_KERNEL)
     # 无引擎宿主后端：同一门控理由——它把内核接进自带场景，但不依赖窗口与 GPU，
     # 因此 Test/Demo 与基准可以在 CBL_BUILD_DEMO=OFF 的构建里跑同一条闭环。
     add_subdirectory(Demo/Reference/Host/Backend)
-endif()
-
-if(CBL_BUILD_KERNEL AND CBL_BUILD_PHYSICS_LAB)
-    add_subdirectory(Demo/App/PhysicsLab)
 endif()
 
 if(CBL_BUILD_PCMF)

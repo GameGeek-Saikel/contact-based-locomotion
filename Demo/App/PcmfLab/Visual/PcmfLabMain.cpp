@@ -13,8 +13,11 @@
  * matrix, and no simulation or debug value uses a second frame.
  */
 
+#include <Demo/App/PcmfLab/GroundModel.h>
 #include <Demo/App/PcmfLab/Pcml.h>
 #include <Demo/App/PcmfLab/UalPreview.h>
+
+#include <Demo/Reference/Host/Geometry/ReferenceGeometry.h>
 #include <Demo/Animation/ClipAnalysis.h>
 
 #include <Common/AssetRoot.h>
@@ -64,13 +67,17 @@ namespace
     namespace Pcmf = Cbl::Pcmf;
     namespace Scene = Cbl::Demo::Scene;
 
-    constexpr int32_t PanelWidth{520};
+    constexpr int32_t PanelWidth{580};
 
     const char* gShowcaseLayer{"Demo body"};
 
     Cbl::Demo::ShowcaseLayer gActiveLayer{Cbl::Demo::ShowcaseLayer::Fused};
 
     std::uint8_t gTerrainRequest{0xFFU};
+
+    /** First-order camera follow target; removes the stair bob from the camera without hiding it on the model. */
+    Math::Vec3 gSmoothedCameraTarget{};
+    std::uint8_t gHasSmoothedCameraTarget{0U};
 
     Log::Session* gLog{nullptr};
 
@@ -79,6 +86,9 @@ namespace
     const char* gDriveAssetsDirectory{nullptr};
 
     bool gAutoDriveEnabled{false};
+
+    /** Draw the phase-1 ground probes over the rendered character. */
+    bool gShowGroundProbes{true};
 
     Pcml::PcmlInput gLastInput{};
 
@@ -164,6 +174,20 @@ namespace
         return out;
     }
 
+    /** @brief Cubic Hermite between two tick values with their endpoint velocities. */
+    [[nodiscard]] float HermiteVisual(
+        float InFrom, float InTo, float InFromVelocity, float InToVelocity, float InTickSeconds, float InAlpha) noexcept
+    {
+        const float alpha2{InAlpha * InAlpha};
+        const float alpha3{alpha2 * InAlpha};
+        const float fromWeight{(2.0F * alpha3) - (3.0F * alpha2) + 1.0F};
+        const float fromTangentWeight{alpha3 - (2.0F * alpha2) + InAlpha};
+        const float toWeight{(-2.0F * alpha3) + (3.0F * alpha2)};
+        const float toTangentWeight{alpha3 - alpha2};
+        return (fromWeight * InFrom) + (fromTangentWeight * InTickSeconds * InFromVelocity) + (toWeight * InTo) +
+               (toTangentWeight * InTickSeconds * InToVelocity);
+    }
+
     [[nodiscard]] const char* DefaultUalModelPath() noexcept
     {
         static const std::string path{Cbl::Demo::AssetRoot() + "/UniversalAnimationLibrary/UAL1.glb"};
@@ -171,6 +195,41 @@ namespace
     }
 
     /** UAL2 supplies the Walk_Fwd/Bwd/L/R family that UAL1 does not author. */
+
+    /** @return The deepest overlap of a skinned-foot box with the reference world, metres. */
+    [[nodiscard]] float MeasureRenderFootBox(const Cbl::Host::Geometry::ReferenceWorld& InWorld,
+                                             const Pcmf::LimbChain& InChain,
+                                             const Pcmf::Transform& InAnkle) noexcept
+    {
+        if ((InChain.FootBoxValid == 0U) || (InChain.FootBoxHalfExtents.X <= 1.0e-4F) ||
+            (InChain.FootBoxHalfExtents.Y <= 1.0e-4F) || (InChain.FootBoxHalfExtents.Z <= 1.0e-4F))
+        {
+            return 0.0F;
+        }
+        constexpr double RawScale{16777216.0};
+        const auto raw = [](float InMeters) noexcept
+        { return static_cast<std::int64_t>(std::llround(static_cast<double>(InMeters) * RawScale)); };
+        const Pcmf::Vector3 centre{
+            Pcmf::Add(InAnkle.Translation, Pcmf::Rotate(InAnkle.Rotation, InChain.FootBoxCenter))};
+        Cbl::Host::Geometry::RefOrientedBox box{};
+        box.Center = Cbl::Host::Geometry::KernelRaw3{raw(centre.X), raw(centre.Y), raw(centre.Z)};
+        box.HalfExtents = Cbl::Host::Geometry::KernelRaw3{
+            raw(InChain.FootBoxHalfExtents.X), raw(InChain.FootBoxHalfExtents.Y), raw(InChain.FootBoxHalfExtents.Z)};
+        box.OrientationX = static_cast<std::int16_t>(std::lround(static_cast<double>(InAnkle.Rotation.X) * 32767.0));
+        box.OrientationY = static_cast<std::int16_t>(std::lround(static_cast<double>(InAnkle.Rotation.Y) * 32767.0));
+        box.OrientationZ = static_cast<std::int16_t>(std::lround(static_cast<double>(InAnkle.Rotation.Z) * 32767.0));
+        box.OrientationW = static_cast<std::int16_t>(std::lround(static_cast<double>(InAnkle.Rotation.W) * 32767.0));
+        Cbl::Host::Geometry::RefContactBuffer contacts{};
+        Cbl::Host::Geometry::OverlapOrientedBox(InWorld, box, contacts);
+        float deepest{0.0F};
+        for (std::uint32_t index{0U}; index < contacts.Count; ++index)
+        {
+            deepest = std::max(
+                deepest, static_cast<float>(static_cast<double>(contacts.Contacts[index].Penetration) / RawScale));
+        }
+        return deepest;
+    }
+
     [[nodiscard]] const char* DefaultUalSupplementPath() noexcept
     {
         static const std::string path{Cbl::Demo::AssetRoot() + "/UniversalAnimationLibrary2/UAL2.glb"};
@@ -353,7 +412,6 @@ namespace
                       const Pcmf::WorldPose& InWorld) noexcept
     {
         constexpr Math::Vec3 boneColor{0.35F, 0.78F, 1.0F};
-        constexpr Math::Vec3 jointColor{0.85F, 0.92F, 1.0F};
         const std::uint32_t count{std::min({InSkeleton.JointCount, InWorld.JointCount, Pcmf::MaxSkeletonJoints})};
         for (std::uint32_t index{0U}; index < count; ++index)
         {
@@ -364,7 +422,50 @@ namespace
                                   ToDemo(InWorld.Joints[index].Translation),
                                   boneColor);
             }
-            InOutDraw.AddCross(ToDemo(InWorld.Joints[index].Translation), 0.030F, jointColor);
+        }
+    }
+
+    /**
+     * @brief Draw every skeleton joint as a white screen-space dot.
+     *
+     * The line renderer has no point primitive, and a cross at every joint turns the body into
+     * a web. A small filled circle is the whole marker; probe joints are drawn later on top.
+     */
+    void DrawSkeletonDots(const Pcmf::Skeleton& InSkeleton,
+                          const Pcmf::WorldPose& InWorld,
+                          const Math::Mat4& InViewProjection)
+    {
+        const ImVec2 display{ImGui::GetIO().DisplaySize};
+        if ((display.x <= 0.0F) || (display.y <= 0.0F))
+        {
+            return;
+        }
+        ImDrawList* drawList{ImGui::GetForegroundDrawList()};
+        const std::uint32_t count{std::min({InSkeleton.JointCount, InWorld.JointCount, Pcmf::MaxSkeletonJoints})};
+        for (std::uint32_t index{0U}; index < count; ++index)
+        {
+            const Pcmf::Vector3& point{InWorld.Joints[index].Translation};
+            const Math::Vec4 clip{InViewProjection * Math::Vec4{point.X, point.Y, point.Z, 1.0F}};
+            if (!(clip.w > 1.0e-5F))
+            {
+                continue;
+            }
+            const float inverseW{1.0F / clip.w};
+            const ImVec2 screen{((clip.x * inverseW) * 0.5F + 0.5F) * display.x,
+                                (1.0F - ((clip.y * inverseW) * 0.5F + 0.5F)) * display.y};
+            // Finger and toe links are a few centimetres long; a smaller dot keeps the hand
+            // readable while the major joints keep the full-size marker.
+            float radius{2.8F};
+            const Pcmf::Joint& joint{InSkeleton.Joints[index]};
+            if ((joint.Parent != 0xFFFFFFFFU) && (joint.Parent < count))
+            {
+                const Pcmf::Vector3 offset{Pcmf::Subtract(point, InWorld.Joints[joint.Parent].Translation)};
+                if (Pcmf::Length(offset) < 0.035F)
+                {
+                    radius = 1.6F;
+                }
+            }
+            drawList->AddCircleFilled(screen, radius, IM_COL32(240, 244, 250, 235), 8);
         }
     }
 
@@ -397,6 +498,81 @@ namespace
         }
     }
 
+    /** @return The display colour of one probe. */
+    [[nodiscard]] constexpr Math::Vec3 ProbeColor(std::uint32_t InProbe) noexcept
+    {
+        return (InProbe == 0U) ? Math::Vec3{1.0F, 0.20F, 0.20F}
+                               : ((InProbe == 1U) ? Math::Vec3{1.0F, 0.25F, 1.0F} : Math::Vec3{0.20F, 1.0F, 1.0F});
+    }
+
+    /** Draw the probe dots, the joint-to-sole link, and the left-foot labels. */
+    void DrawProbeOverlay(const Pcml::GroundProbePose (&InProbes)[Pcml::GroundProbeLimbCount][Pcml::GroundProbeCount],
+                          const Math::Mat4& InViewProjection)
+    {
+        const ImVec2 display{ImGui::GetIO().DisplaySize};
+        if ((display.x <= 0.0F) || (display.y <= 0.0F))
+        {
+            return;
+        }
+        ImDrawList* drawList{ImGui::GetForegroundDrawList()};
+        const auto project = [&display, &InViewProjection](const Pcmf::Vector3& InPoint, ImVec2& Out) noexcept
+        {
+            const Math::Vec4 clip{InViewProjection * Math::Vec4{InPoint.X, InPoint.Y, InPoint.Z, 1.0F}};
+            if (!(clip.w > 1.0e-5F))
+            {
+                return false;
+            }
+            const float inverseW{1.0F / clip.w};
+            Out = ImVec2{((clip.x * inverseW) * 0.5F + 0.5F) * display.x,
+                         (1.0F - ((clip.y * inverseW) * 0.5F + 0.5F)) * display.y};
+            return true;
+        };
+        // Label one foot only: both feet carry the same three probes, and two label sets overlap
+        // whenever the feet pass close to each other. The dots still mark both feet.
+        constexpr std::uint32_t LabelLimb{0U};
+        for (std::uint32_t limb{0U}; limb < Pcml::GroundProbeLimbCount; ++limb)
+        {
+            for (std::uint32_t probe{0U}; probe < Pcml::GroundProbeCount; ++probe)
+            {
+                ImVec2 joint{};
+                ImVec2 origin{};
+                if (!project(InProbes[limb][probe].Joint, joint) || !project(InProbes[limb][probe].Origin, origin))
+                {
+                    continue;
+                }
+                const ImU32 color{ImGui::ColorConvertFloat4ToU32(
+                    ImVec4(ProbeColor(probe).x, ProbeColor(probe).y, ProbeColor(probe).z, 1.0F))};
+                drawList->AddLine(joint, origin, color, 1.5F);
+                drawList->AddCircleFilled(joint, 6.5F, color, 12);
+                drawList->AddCircle(joint, 6.5F, IM_COL32(8, 12, 20, 220), 12, 1.5F);
+                drawList->AddCircleFilled(origin, 3.2F, color, 10);
+                if (limb != LabelLimb)
+                {
+                    continue;
+                }
+                const char* name{(probe == 0U) ? "ankle" : ((probe == 1U) ? "ball" : "leaf")};
+                char label[16]{};
+                std::snprintf(label, sizeof(label), "L %s", name);
+                const ImVec2 textSize{ImGui::CalcTextSize(label)};
+                const ImVec2 offset{(probe == 0U)
+                                        ? ImVec2(-textSize.x * 0.5F, -textSize.y - 16.0F)
+                                        : ((probe == 1U) ? ImVec2(16.0F, -textSize.y - 4.0F) : ImVec2(16.0F, 8.0F))};
+                const ImVec2 position{
+                    std::clamp(joint.x + offset.x, 2.0F, std::max(2.0F, display.x - textSize.x - 2.0F)),
+                    std::clamp(joint.y + offset.y, 2.0F, std::max(2.0F, display.y - textSize.y - 2.0F))};
+                const ImVec2 leaderStart{(offset.x < 0.0F)
+                                             ? ImVec2(position.x + textSize.x, position.y + (textSize.y * 0.5F))
+                                             : ImVec2(position.x, position.y + (textSize.y * 0.5F))};
+                drawList->AddLine(leaderStart, joint, color, 1.0F);
+                drawList->AddRectFilled(ImVec2(position.x - 3.0F, position.y - 2.0F),
+                                        ImVec2(position.x + textSize.x + 3.0F, position.y + textSize.y + 2.0F),
+                                        IM_COL32(10, 16, 26, 200),
+                                        4.0F);
+                drawList->AddText(position, color, label);
+            }
+        }
+    }
+
     void DrawContactEvidence(Debug::DebugDraw& InOutDraw,
                              const Pcml::PcmlLoop& InLoop,
                              const Pcmf::Skeleton& InSkeleton,
@@ -411,33 +587,20 @@ namespace
         {
             // The coupling query is empty in kernel-only mode; the drive's per-limb normal load
             // is the contact evidence, drawn as a vertical force arrow at the visible sole.
+            const Pcml::ContactGroundingResult& grounding{InLoop.GetContactGrounding()};
             for (std::uint32_t limb{0U}; limb < std::min(InSkeleton.LimbCount, 2U); ++limb)
             {
-                const Pcml::PcmlFootContact contact{InLoop.GetFootContact(static_cast<int>(limb))};
-                const Pcmf::LimbChain& chain{InSkeleton.Limbs[limb]};
-                Math::Vec3 point{ToDemo(contact.Point)};
-                if (chain.AnkleJoint < InWorld.JointCount)
+                const Pcml::ContactLimbResult& contact{grounding.Limbs[limb]};
+                if (contact.Anchored == 0U)
                 {
-                    const Pcmf::Transform& ankle{InWorld.Joints[chain.AnkleJoint]};
-                    Pcmf::Vector3 sole{};
-                    for (std::uint32_t index{0U}; index < Pcmf::MaxSolePoints; ++index)
-                    {
-                        sole = Pcmf::Add(sole, Pcmf::Rotate(ankle.Rotation, chain.SolePoints[index]));
-                    }
-                    sole = Pcmf::Scale(sole, 1.0F / static_cast<float>(Pcmf::MaxSolePoints));
-                    point = ToDemo(Pcmf::Add(ankle.Translation, sole));
+                    continue;
                 }
-                if (contact.HasGround != 0U)
-                {
-                    const Math::Vec3 normal{ToDemo(contact.Normal)};
-                    InOutDraw.AddCross(point, 0.035F, contactColor);
-                    InOutDraw.AddArrow(point, point + (normal * 0.22F), normalColor, 0.035F);
-                }
-                if (contact.Planted != 0U)
-                {
-                    const Math::Vec3 anchor{ToDemo(contact.Anchor)};
-                    InOutDraw.AddCross({anchor.x, anchor.y, point.z + 0.02F}, 0.08F, anchorColor);
-                }
+                const Math::Vec3 point{ToDemo(contact.Ankle)};
+                const Math::Vec3 normal{ToDemo(contact.Normal)};
+                InOutDraw.AddCross(point, 0.035F, contactColor);
+                InOutDraw.AddArrow(point, point + (normal * 0.22F), normalColor, 0.035F);
+                const Math::Vec3 anchor{ToDemo(contact.Anchor)};
+                InOutDraw.AddCross({anchor.x, anchor.y, point.z + 0.02F}, 0.08F, anchorColor);
                 const float load{InLoop.GetKernelNormalForce(static_cast<int>(limb))};
                 if (!(load > 0.0F))
                 {
@@ -511,16 +674,8 @@ namespace
     {
         const Math::Vec3 world{ToDemo(InBody)};
         const Math::Vec3 visibleRoot{ToDemo(InVisibleRoot)};
-        constexpr Math::Vec3 axisX{0.95F, 0.35F, 0.35F};
-        constexpr Math::Vec3 axisY{0.35F, 0.95F, 0.45F};
-        constexpr Math::Vec3 axisZ{0.40F, 0.55F, 1.0F};
         constexpr Math::Vec3 rootColor{0.95F, 0.95F, 0.95F};
         constexpr Math::Vec3 aimColor{0.95F, 0.45F, 0.95F};
-
-        InOutDraw.AddCross(world, 0.16F, rootColor);
-        InOutDraw.AddLine(world, world + Math::Vec3{0.55F, 0.0F, 0.0F}, axisX);
-        InOutDraw.AddLine(world, world + Math::Vec3{0.0F, 0.0F, 0.55F}, axisY);
-        InOutDraw.AddLine(world, world + Math::Vec3{0.0F, 0.55F, 0.0F}, axisZ);
 
         const Pcmf::Vector3 correction{InLoop.GetRootCorrection()};
         if ((correction.X != 0.0F) || (correction.Y != 0.0F) || (correction.Z != 0.0F))
@@ -532,7 +687,7 @@ namespace
         const Math::Vec3 aim{std::cos(aimYaw), std::sin(aimYaw), 0.0F};
         const float aimZ{world.z + 0.02F};
         InOutDraw.AddArrow(
-            {world.x, world.y, aimZ}, {world.x + (aim.x * 1.2F), world.y + (aim.y * 1.2F), aimZ}, aimColor, 0.07F);
+            {world.x, world.y, aimZ}, {world.x + (aim.x * 0.85F), world.y + (aim.y * 0.85F), aimZ}, aimColor, 0.06F);
     }
 
     void DrawPredictionAndFootholds(Debug::DebugDraw& InOutDraw, const Pcml::PcmlLoop& InLoop) noexcept
@@ -591,20 +746,29 @@ namespace
         float CameraDistance{4.2F};
         /** Extra camera target height above the body; lifts the subject below the panels. Capture-only. */
         float CameraTargetLift{0.0F};
+
         std::uint8_t AutoDrivePreset{1U};
 
         bool AutoDrivePresetSpecified{false};
         int32_t ForcedPrimitive{-1};
         bool PrimitiveSpecified{false};
+        int32_t SwitchPrimitive{-1};
+        std::uint32_t SwitchFrame{0U};
         int32_t GroundMedium{0};
         std::uint8_t Terrain{0U};
         bool TerrainSpecified{false};
         int32_t FrameLimit{0};
+        /** Visual-run capture point in rendered display frames; -1 disables. */
+        int32_t CaptureFrame{-1};
+        /** Display frame cap in Hz; a multiple of the tick rate keeps the interpolation grid uniform. */
+        int32_t FrameCapHz{120};
         float FixedDeltaSeconds{1.0F / 60.0F};
         int WindowWidth{1280};
         int WindowHeight{720};
         const char* ScreenshotPath{nullptr};
         const char* ClipAnalysisDumpPath{nullptr};
+        /** Print each showcase primitive's measured speed, velocity, and reference seed. */
+        bool DumpClipMotion{false};
         /** Hide the HUD and the showcase panel; the world overlays stay. Capture-only. */
         bool HideUi{false};
         /** Hide the left HUD only, keeping the showcase panel. Capture-only. */
@@ -619,10 +783,12 @@ namespace
                     "                       [--fixed-dt SECONDS] [--trace]\n"
                     "                       [--auto-drive] [--kernel] [--primitive N] [--ground-medium N]\n"
                     "                       [--terrain flat|course|slope|stairs] [--trace-align]\n"
-                    "                       [--width N] [--height N] [--screenshot PATH] [--hidden] [--help]\n"
+                    "                       [--width N] [--height N] [--frame-cap HZ] [--screenshot PATH]\n"
+                    "                       [--capture-frame N] [--hidden] [--help]\n"
                     "                       [--dump-clip-analysis PATH]\n"
                     "  --headless        run without a window and print a summary\n"
                     "  --frames N        stop after N frames/ticks (headless default: %d)\n"
+                    "  --frame-cap HZ    display frame cap (0 disables; default: 120 = 2 frames/tick)\n"
                     "  --fixed-dt S      fixed tick duration in seconds (default: 1/60)\n"
                     "  --width N         window/capture width (default: 1280)\n"
                     "  --height N        window/capture height (default: 720)\n"
@@ -646,10 +812,12 @@ namespace
                     "  --log-selftest    validate demo.log/input.log/ticks.csv before exit\n"
                     "  --drive-assets P  drive authoring directory (default: Demo/Assets/Config)\n"
                     "  --screenshot P    write a PNG before exit; requires a visual run\n"
+                    "  --capture-frame N capture at visual display frame N instead of --frames\n"
                     "  --hide-ui         hide the HUD and showcase panel (clean capture)\n"
                     "  --hide-hud        hide the left HUD, keep the showcase panel\n"
                     "  --hide-debug      hide skeleton and contact overlays (clean capture)\n"
                     "  --dump-clip-analysis P  write the Studio contact analysis of every showcase clip\n"
+                    "  --dump-clip-motion      print each primitive's speed, velocity, and reference seed\n"
                     "  --hidden          create a hidden window for capture\n"
                     "  --help            print this help\n"
                     "input: W/S forward, A/D strafe, Left/Right turn, Shift run, F1 HUD, R reset,\n"
@@ -835,6 +1003,30 @@ namespace
                 OutOptions.PrimitiveSpecified = true;
                 continue;
             }
+            if ((std::strcmp(argument, "--switch-primitive") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const long parsed{std::strtol(argv[++index], &end, 10)};
+                if ((end == argv[index]) || (*end != '\0') || (parsed < 0L) || (parsed > 64L))
+                {
+                    std::fprintf(stderr, "--switch-primitive must be in [0, 64]\n");
+                    return false;
+                }
+                OutOptions.SwitchPrimitive = static_cast<int32_t>(parsed);
+                continue;
+            }
+            if ((std::strcmp(argument, "--switch-frame") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const long parsed{std::strtol(argv[++index], &end, 10)};
+                if ((end == argv[index]) || (*end != '\0') || (parsed < 0L))
+                {
+                    std::fprintf(stderr, "--switch-frame must be >= 0\n");
+                    return false;
+                }
+                OutOptions.SwitchFrame = static_cast<std::uint32_t>(parsed);
+                continue;
+            }
             if ((std::strcmp(argument, "--ground-medium") == 0) && ((index + 1) < argc))
             {
                 char* end{nullptr};
@@ -892,6 +1084,30 @@ namespace
                     return false;
                 }
                 OutOptions.FrameLimit = static_cast<int32_t>(parsed);
+                continue;
+            }
+            if ((std::strcmp(argument, "--capture-frame") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const long parsed{std::strtol(argv[++index], &end, 10)};
+                if ((end == argv[index]) || (*end != '\0') || (parsed < 0L) || (parsed > 1000000L))
+                {
+                    std::fprintf(stderr, "--capture-frame must be in [0, 1000000]\n");
+                    return false;
+                }
+                OutOptions.CaptureFrame = static_cast<int32_t>(parsed);
+                continue;
+            }
+            if ((std::strcmp(argument, "--frame-cap") == 0) && ((index + 1) < argc))
+            {
+                char* end{nullptr};
+                const long parsed{std::strtol(argv[++index], &end, 10)};
+                if ((end == argv[index]) || (*end != '\0') || (parsed < 0L) || (parsed > 1000L))
+                {
+                    std::fprintf(stderr, "--frame-cap must be in [0, 1000]\n");
+                    return false;
+                }
+                OutOptions.FrameCapHz = static_cast<int32_t>(parsed);
                 continue;
             }
             if ((std::strcmp(argument, "--fixed-dt") == 0) && ((index + 1) < argc))
@@ -956,6 +1172,11 @@ namespace
                 OutOptions.ClipAnalysisDumpPath = argv[++index];
                 continue;
             }
+            if (std::strcmp(argument, "--dump-clip-motion") == 0)
+            {
+                OutOptions.DumpClipMotion = true;
+                continue;
+            }
             std::fprintf(stderr, "unknown or incomplete argument: %s\n", argument);
             return false;
         }
@@ -964,9 +1185,14 @@ namespace
             std::fprintf(stderr, "--screenshot requires a visual run (remove --headless)\n");
             return false;
         }
-        if ((OutOptions.ScreenshotPath != nullptr) && (OutOptions.FrameLimit <= 0))
+        if ((OutOptions.ScreenshotPath != nullptr) && (OutOptions.FrameLimit <= 0) && (OutOptions.CaptureFrame < 0))
         {
-            std::fprintf(stderr, "--screenshot requires --frames N so the capture point is deterministic\n");
+            std::fprintf(stderr, "--screenshot requires --frames N (deterministic) or --capture-frame N (visual)\n");
+            return false;
+        }
+        if ((OutOptions.CaptureFrame >= 0) && (OutOptions.ScreenshotPath == nullptr))
+        {
+            std::fprintf(stderr, "--capture-frame requires --screenshot PATH\n");
             return false;
         }
         return true;
@@ -1051,6 +1277,20 @@ namespace
                 std::fprintf(file, "start = %.6f\n", static_cast<double>(window.StartS));
                 std::fprintf(file, "end = %.6f\n", static_cast<double>(window.EndS));
             }
+
+            // TEMPORARY VERIFICATION: print the baked plantedness curve of the two walk loops.
+            if ((std::strcmp(name, "Walk_Fwd_Loop") == 0) || (std::strcmp(name, "Walk_Bwd_Loop") == 0))
+            {
+                for (std::uint32_t foot{0U}; foot < 2U; ++foot)
+                {
+                    std::printf("plantweight %s foot=%u:", name, static_cast<unsigned int>(foot));
+                    for (std::uint32_t sample{0U}; sample < Cbl::Demo::Animation::ClipPlantWeightSamples; ++sample)
+                    {
+                        std::printf(" %.2f", static_cast<double>(result.PlantWeight[foot][sample]));
+                    }
+                    std::printf("\n");
+                }
+            }
             ++written;
         }
         std::fclose(file);
@@ -1070,6 +1310,19 @@ namespace
         // The UAL clips are retargeted through a lateral reflection, so the authored rows'
         // lateral lobe must be mirrored into the demo body frame.
         config.MirrorLateralDrive = InOptions.UalField ? 1U : 0U;
+        // The retargeted UAL rig can reach full stance-leg extension mid-stance; fade the pose
+        // anchor there instead of letting the reach clamp slide the planted boot. This is a
+        // property of the retargeted rig, not of the scene: a game supplies it with its character
+        // rig. The reference skeleton keeps its anchor and the clamp behavior.
+        config.ReleaseUnreachablePoseLock =
+            ((gActiveLayer == Cbl::Demo::ShowcaseLayer::Physics) && InOptions.UalField) ? 1U : 0U;
+        // The walk cap is the host default; the loop zeroes it for a fast primitive at
+        // initialization and at every primitive switch, so a walk-to-jog switch does not keep the
+        // walk cap and drag the jog's fast swing behind the body.
+        config.MaxTargetSpeedMps = 2.4F;
+        // The boot roll is deliberately not capped: a slower flatten leaves the toe on the plane
+        // and the heel above it for the whole stance, which reads as tiptoe walking. The target
+        // cap and the display follower smooth the foot without changing its contact.
         // The pure-physics layer is the kernel body plus the raw clip; it does not run the
         // PCMF solve, the coupling scheduler, the plan, or the pose correction.
         config.KernelOnly =
@@ -1077,8 +1330,18 @@ namespace
         config.AutoDrive = InOptions.AutoDrive ? 1U : 0U;
         config.ForcedPrimitiveId = InOptions.ForcedPrimitive;
         config.GroundMedium = InOptions.GroundMedium;
-        config.Terrain = InOptions.Terrain;
+        config.ScenePreset = InOptions.Terrain;
+        config.Ground = Cbl::Demo::PcmfLab::MakeGroundModel(InOptions.Terrain);
         config.DriveAssetsDirectory = InOptions.DriveAssetsDirectory;
+        // The pure-physics layer uses the Walk rows re-baked for the retargeted UAL character.
+        // The internal reference skeleton keeps the repository profile it was calibrated on; the
+        // two rigs have different limb axes, so one row set cannot serve both.
+        if ((config.DriveAssetsDirectory == nullptr) && (gActiveLayer == Cbl::Demo::ShowcaseLayer::Physics) &&
+            InOptions.UalField)
+        {
+            static const std::string ualConfig{Cbl::Demo::AssetRoot() + "/Config/Ual"};
+            config.DriveAssetsDirectory = ualConfig.c_str();
+        }
         if (InPelvisHeight > 0.3F)
         {
             config.BodyHeight = InPelvisHeight;
@@ -1089,6 +1352,7 @@ namespace
         }
         config.FootSoleThickness[0] = InSoleThicknessLeft;
         config.FootSoleThickness[1] = InSoleThicknessRight;
+        config.StairStepMarginM = 0.05F;
         return config;
     }
 
@@ -1594,6 +1858,20 @@ namespace
         return InLoop.GetPrimitiveInfo(primitive);
     }
 
+    /** @return A fixed-width gap string; a miss prints no number instead of a false zero. */
+    [[nodiscard]] const char* ProbeGapText(const Pcml::GroundProbeSample& InProbe, char (&OutText)[16]) noexcept
+    {
+        if (InProbe.Hit == 0U)
+        {
+            std::snprintf(OutText, sizeof(OutText), "   -");
+        }
+        else
+        {
+            std::snprintf(OutText, sizeof(OutText), "%+.3f", static_cast<double>(InProbe.Gap));
+        }
+        return OutText;
+    }
+
     void PrintTraceLine(const Pcml::PcmlLoop& InLoop) noexcept
     {
         const Coupling::MotionQuery& query{InLoop.GetQuery()};
@@ -1621,7 +1899,7 @@ namespace
         if (InLoop.HasKernel())
         {
             std::printf("  kernel pos=(%.3f, %.3f, %.3f) vel=(%.3f, %.3f) yaw=%.3f disp=%.3f force=%.0f "
-                        "load=%.0f,%.0f support=%.0f/%.0f duty=%.2f\n",
+                        "load=%.0f,%.0f support=%.0f/%.0f duty=%.2f pure=%u\n",
                         static_cast<double>(InLoop.GetBodyPosition().X),
                         static_cast<double>(InLoop.GetBodyPosition().Y),
                         static_cast<double>(InLoop.GetBodyPosition().Z),
@@ -1634,7 +1912,8 @@ namespace
                         static_cast<double>(InLoop.GetKernelNormalForce(1)),
                         static_cast<double>(InLoop.GetSupportForce()),
                         static_cast<double>(InLoop.GetDrive().SupportTargetNewtons),
-                        static_cast<double>(InLoop.GetSupportDuty()));
+                        static_cast<double>(InLoop.GetSupportDuty()),
+                        static_cast<unsigned int>(InLoop.GetPureContactProgram()));
             const Pcmf::WorldPose& world{InLoop.GetWorldPose()};
             if (world.JointCount > 0U)
             {
@@ -1676,43 +1955,146 @@ namespace
                         static_cast<double>(query.MotionSupports[0].Normal.X) / 32767.0,
                         static_cast<double>(query.MotionSupports[0].Normal.Y) / 32767.0,
                         static_cast<double>(query.MotionSupports[0].Normal.Z) / 32767.0);
+            const Pcml::GroundContactSample& ground{InLoop.GetGroundContact()};
             for (int foot{0}; foot < 2; ++foot)
             {
-                const Pcml::PcmlFootContact contact{InLoop.GetFootContact(foot)};
-                std::printf("  foot%s probe=%u contact=%u planted=%u follow=%u gap=%+.3f toeC=%u toe=%+.3f "
-                            "heelC=%u heel=%+.3f rise=%+.2f kneeB=%+.3f "
-                            "slope=%.3f align=%.3f clamped=%u released=%u "
-                            "normal=(%.3f,%.3f,%.3f) sole=(%.3f,%.3f,%.3f) point=(%.3f,%.3f,%.3f) "
-                            "anchor=(%.3f,%.3f,%.3f)\n",
+                const Pcml::GroundLimbContact& limb{ground.Limbs[foot]};
+                const Pcml::GroundProbeSample& heel{limb.Probes[0]};
+                const Pcml::GroundProbeSample& ball{limb.Probes[1]};
+                const Pcml::GroundProbeSample& toe{limb.Probes[2]};
+                char heelGap[16]{};
+                char ballGap[16]{};
+                char toeGap[16]{};
+                std::printf("  gcontact %s hit=%u planes=%u same=%u mixed=%u walk=%u climb=%u step=%.3f "
+                            "n=(%.2f,%.2f,%.2f) heel=(%u,%d,%s) ball=(%u,%d,%s) toe=(%u,%d,%s)\n",
                             (foot == 0) ? "L" : "R",
-                            static_cast<unsigned int>(contact.HasGround),
-                            static_cast<unsigned int>(contact.Contact),
-                            static_cast<unsigned int>(contact.Planted),
-                            static_cast<unsigned int>(contact.Following),
-                            static_cast<double>(contact.Gap),
-                            static_cast<unsigned int>(contact.ToeContact),
-                            static_cast<double>(contact.ToeGap),
-                            static_cast<unsigned int>(contact.HeelContact),
-                            static_cast<double>(contact.HeelGap),
-                            static_cast<double>(contact.Rise),
-                            static_cast<double>(contact.KneeBend),
-                            static_cast<double>(contact.Slope),
-                            static_cast<double>(contact.Tilt),
-                            static_cast<unsigned int>(contact.Clamped),
-                            static_cast<unsigned int>(contact.Released),
-                            static_cast<double>(contact.Normal.X),
-                            static_cast<double>(contact.Normal.Y),
-                            static_cast<double>(contact.Normal.Z),
-                            static_cast<double>(contact.Sole.X),
-                            static_cast<double>(contact.Sole.Y),
-                            static_cast<double>(contact.Sole.Z),
-                            static_cast<double>(contact.Point.X),
-                            static_cast<double>(contact.Point.Y),
-                            static_cast<double>(contact.Point.Z),
-                            static_cast<double>(contact.Anchor.X),
-                            static_cast<double>(contact.Anchor.Y),
-                            static_cast<double>(contact.Anchor.Z));
+                            static_cast<unsigned int>(limb.HitCount),
+                            static_cast<unsigned int>(limb.PlaneCount),
+                            static_cast<unsigned int>(limb.SamePlane),
+                            static_cast<unsigned int>(limb.Mixed),
+                            static_cast<unsigned int>(limb.Walkable),
+                            static_cast<unsigned int>(limb.Climbable),
+                            static_cast<double>(limb.StepRise),
+                            static_cast<double>(limb.Normal.X),
+                            static_cast<double>(limb.Normal.Y),
+                            static_cast<double>(limb.Normal.Z),
+                            static_cast<unsigned int>(heel.Hit),
+                            static_cast<int>(heel.Plane),
+                            ProbeGapText(heel, heelGap),
+                            static_cast<unsigned int>(ball.Hit),
+                            static_cast<int>(ball.Plane),
+                            ProbeGapText(ball, ballGap),
+                            static_cast<unsigned int>(toe.Hit),
+                            static_cast<int>(toe.Plane),
+                            ProbeGapText(toe, toeGap));
             }
+            const Pcml::ContactGroundingResult& grounding{InLoop.GetContactGrounding()};
+            std::printf("  grounding rebase=%+.3f bodyZ=%.3f support=%+.3f stand=%.3f reach=%.3f phase=%.3f step=%d\n",
+                        static_cast<double>(grounding.RootRebase),
+                        static_cast<double>(grounding.BodyZ),
+                        static_cast<double>(grounding.SupportZ),
+                        static_cast<double>(grounding.BodyZ - grounding.SupportZ),
+                        static_cast<double>(grounding.Limbs[0].StanceReach),
+                        static_cast<double>(InLoop.GetClipPhase()),
+                        grounding.StepDirection);
+            for (int foot{0}; foot < 2; ++foot)
+            {
+                const Pcml::ContactLimbResult& limb{grounding.Limbs[foot]};
+                std::printf("  gnd %s set=%u contact=%u load=%u role=%s rej=0x%04X canA=%u canL=%u sw=%.2f otread=%d "
+                            "ptread=%d "
+                            "cgap=%+.3f corr=%.3f cw=%.2f "
+                            "swing=%u ka=%u probe=%d probes=%u pp=%u stance=%.2f plant=%.2f "
+                            "lock=%.2f suction=%u strd=%u lrel=%u "
+                            "pred=%.2f gap=%+.3f auth=%+.3f clamp=%u tgt=%+.3f ank=%+.3f "
+                            "plane=(%.2f,%.2f,%.2f) pz=%+.3f n=(%.2f,%.2f,%.2f) "
+                            "anchor=(%.2f,%.2f,%.2f) sole=(%.2f,%.2f,%.2f) authSole=(%.2f,%.2f,%.2f) "
+                            "pc=%+.3f desired=(%.3f,%.3f,%.3f) target=(%.3f,%.3f,%.3f) "
+                            "soleoff=(%.3f,%.3f,%.3f) slipM/T/N=%.4f/%.4f/%.4f "
+                            "lslipM/T/N=%.4f/%.4f/%.4f pitch=%.1f slew=%u/%.4f "
+                            "limit=%.2f foot=(%.3f,%.3f,%.3f,%.3f)\n",
+                            (foot == 0) ? "L" : "R",
+                            static_cast<unsigned int>(limb.Anchored),
+                            static_cast<unsigned int>(limb.Contact),
+                            static_cast<unsigned int>(limb.Loaded),
+                            Pcml::FootContactRoleName(static_cast<Pcml::FootContactRole>(limb.ContactRole)),
+                            static_cast<unsigned int>(limb.RejectMask),
+                            static_cast<unsigned int>(limb.CanAnchor),
+                            static_cast<unsigned int>(limb.CanLoad),
+                            static_cast<double>(limb.SupportWeight),
+                            static_cast<int>(limb.ObservedTread),
+                            static_cast<int>(limb.FootholdTread),
+                            static_cast<double>(limb.ContactGapM),
+                            static_cast<double>(limb.ContactCorridorM),
+                            static_cast<double>(limb.ContactStrength),
+                            static_cast<unsigned int>(limb.Swing),
+                            static_cast<unsigned int>(limb.KneeAboveHip),
+                            static_cast<int>(limb.Probe),
+                            static_cast<unsigned int>(limb.ContactProbes),
+                            static_cast<unsigned int>(limb.SupportProbes),
+                            static_cast<double>(limb.StanceWeight),
+                            static_cast<double>(limb.Blend),
+                            static_cast<double>(limb.LockWeight),
+                            static_cast<unsigned int>(limb.Suction),
+                            static_cast<unsigned int>(limb.Straddled),
+                            static_cast<unsigned int>(limb.LockReleaseReason),
+                            static_cast<double>(limb.PredictWeight),
+                            static_cast<double>(limb.Gap),
+                            static_cast<double>(limb.AuthoredClearance),
+                            static_cast<unsigned int>(limb.Clamped),
+                            static_cast<double>(limb.TargetAnkle.Z),
+                            static_cast<double>(limb.Ankle.Z),
+                            static_cast<double>(limb.PlanePoint.X),
+                            static_cast<double>(limb.PlanePoint.Y),
+                            static_cast<double>(limb.PlanePoint.Z),
+                            static_cast<double>(limb.PlaneHeight),
+                            static_cast<double>(limb.Normal.X),
+                            static_cast<double>(limb.Normal.Y),
+                            static_cast<double>(limb.Normal.Z),
+                            static_cast<double>(limb.Anchor.X),
+                            static_cast<double>(limb.Anchor.Y),
+                            static_cast<double>(limb.Anchor.Z),
+                            static_cast<double>(limb.Sole.X),
+                            static_cast<double>(limb.Sole.Y),
+                            static_cast<double>(limb.Sole.Z),
+                            static_cast<double>(limb.AuthoredSole.X),
+                            static_cast<double>(limb.AuthoredSole.Y),
+                            static_cast<double>(limb.AuthoredSole.Z),
+                            static_cast<double>(limb.ProbeClearance),
+                            static_cast<double>(limb.DesiredAnkle.X),
+                            static_cast<double>(limb.DesiredAnkle.Y),
+                            static_cast<double>(limb.DesiredAnkle.Z),
+                            static_cast<double>(limb.TargetAnkle.X),
+                            static_cast<double>(limb.TargetAnkle.Y),
+                            static_cast<double>(limb.TargetAnkle.Z),
+                            static_cast<double>(limb.SoleOffset.X),
+                            static_cast<double>(limb.SoleOffset.Y),
+                            static_cast<double>(limb.SoleOffset.Z),
+                            static_cast<double>(limb.AnchorSlipM),
+                            static_cast<double>(limb.AnchorSlipTangent),
+                            static_cast<double>(limb.AnchorSlipNormal),
+                            static_cast<double>(limb.LockSlipM),
+                            static_cast<double>(limb.LockSlipTangent),
+                            static_cast<double>(limb.LockSlipNormal),
+                            static_cast<double>(limb.FootPitch * 57.2957795F),
+                            static_cast<unsigned int>(limb.SlewLimited),
+                            static_cast<double>(limb.SlewExcessM),
+                            static_cast<double>(limb.SlewLimitMps),
+                            static_cast<double>(limb.FootDraw.X),
+                            static_cast<double>(limb.FootDraw.Y),
+                            static_cast<double>(limb.FootDraw.Z),
+                            static_cast<double>(limb.FootDraw.W));
+            }
+            const Pcml::ContactForceResult& force{InLoop.GetContactForce()};
+            std::printf("  contact-force active=%u absorbed=%.2f tangent=%.2f input=%.2f "
+                        "applied=(%.2f,%.2f) delta=(%.2f,%.2f)\n",
+                        static_cast<unsigned int>(force.Active),
+                        static_cast<double>(force.AbsorbedImpulse),
+                        static_cast<double>(force.TangentImpulse),
+                        static_cast<double>(force.InputImpulse),
+                        static_cast<double>(force.AppliedX),
+                        static_cast<double>(force.AppliedY),
+                        static_cast<double>(force.DeltaX),
+                        static_cast<double>(force.DeltaY));
         }
     }
 
@@ -1826,6 +2208,7 @@ namespace
      *
      * The windows are the host's own detection of the played clip, using the Studio analysis rule
      * and settings. The drive then opens each plant on the frame the foot really lands.
+     * The baked plantedness curve is copied with the windows for the continuous grounding weights.
      */
     void SyncClipContacts(Pcml::PcmlLoop& InOutLoop,
                           Cbl::Demo::PcmfLab::UalPreview& InPreview,
@@ -1835,9 +2218,21 @@ namespace
         if (InPrimitive >= 0)
         {
             const std::int32_t clip{InPreview.GetShowcaseClip(static_cast<std::uint32_t>(InPrimitive))};
+            const float previousSpeed{InOutLoop.GetPrimitiveInfo(static_cast<std::uint32_t>(InPrimitive)).SpeedAnchor};
+            (void)InPreview.EnsureClipContacts(clip);
+            InOutLoop.SetPrimitiveInfo(static_cast<std::uint32_t>(InPrimitive),
+                                       InPreview.GetShowcaseInfo(static_cast<std::uint32_t>(InPrimitive)));
+            const float measuredSpeed{InPreview.GetShowcaseInfo(static_cast<std::uint32_t>(InPrimitive)).SpeedAnchor};
+            if ((previousSpeed <= 0.0F) && (measuredSpeed > 0.0F))
+            {
+                // The first analysis of a clip arrives after the loop seeded its body from an
+                // empty primitive table. Seed that entry motion now, once per clip.
+                InOutLoop.ReseedEntryVelocity();
+            }
             set.DurationS = InPreview.GetClipDuration(clip);
             set.Loop =
                 Pcml::IsLoopClipName(InPreview.GetShowcaseInfo(static_cast<std::uint32_t>(InPrimitive)).SourceClip);
+            set.StanceReachM = InPreview.GetClipStanceReach(clip);
             for (std::uint32_t limb{0U}; limb < 2U; ++limb)
             {
                 const std::vector<Pcml::ClipContact>& windows{InPreview.GetClipContacts(clip, limb)};
@@ -1847,6 +2242,13 @@ namespace
                 {
                     set.Windows[limb][index] = windows[index];
                 }
+                set.FootLiftM[limb] = InPreview.GetClipFootLift(clip, limb);
+                const std::array<float, Pcml::ClipPlantWeightSamples>& curve{InPreview.GetClipPlantWeight(clip, limb)};
+                for (std::uint32_t sample{0U}; sample < Pcml::ClipPlantWeightSamples; ++sample)
+                {
+                    set.PlantWeight[limb][sample] = curve[sample];
+                }
+                set.HasPlantWeight[limb] = InPreview.HasClipPlantWeight(clip, limb);
             }
         }
         InOutLoop.SetClipContacts(set);
@@ -1865,15 +2267,55 @@ namespace
      *
      * @param InOutPhase Optional out-parameter: the applied clip phase, or a negative value when no
      *                   clip pose was applied.
+     * @param OutRawPose Optional out-parameter: the authored pose before phase 2 corrects it.
+     * @param OutLoop Optional out-parameter: one when the applied clip loops.
      */
+    [[nodiscard]] bool SampleAssetPoseAtPhase(Pcml::PcmlLoop& InOutLoop,
+                                              Cbl::Demo::PcmfLab::UalPreview& InPreview,
+                                              float InPhase,
+                                              Pcmf::Pose& OutPose) noexcept
+    {
+        const std::int32_t primitive{InOutLoop.GetForcedPrimitive()};
+        if (primitive < 0)
+        {
+            return false;
+        }
+        const std::int32_t clip{InPreview.GetShowcaseClip(static_cast<std::uint32_t>(primitive))};
+        const float duration{InPreview.GetClipDuration(clip)};
+        if (!(duration > 0.0F))
+        {
+            return false;
+        }
+        Pcmf::Pose rawPose{};
+        Pcmf::Vector3 rootOffset{};
+        if (!InPreview.SampleClipPose(clip, InPhase, rawPose, &rootOffset))
+        {
+            return false;
+        }
+        rawPose.Joints[0].Translation =
+            Pcmf::Vector3{rootOffset.X, rootOffset.Y, rootOffset.Z + InPreview.GetSolePlaneHeight()};
+        OutPose = rawPose;
+        return true;
+    }
+
     void ApplyRawAssetPose(Pcml::PcmlLoop& InOutLoop,
                            Cbl::Demo::PcmfLab::UalPreview& InPreview,
                            bool InEnabled,
-                           float* InOutPhase = nullptr) noexcept
+                           float* InOutPhase = nullptr,
+                           Pcmf::Pose* OutRawPose = nullptr,
+                           bool* OutLoop = nullptr) noexcept
     {
         if (InOutPhase != nullptr)
         {
             *InOutPhase = -1.0F;
+        }
+        if (OutLoop != nullptr)
+        {
+            *OutLoop = false;
+        }
+        if (OutRawPose != nullptr)
+        {
+            *OutRawPose = Pcmf::Pose{};
         }
         if (!InEnabled)
         {
@@ -1893,29 +2335,25 @@ namespace
         {
             return;
         }
-        // A primitive selected mid-run starts at its own first frame. Measuring the phase from the
-        // layer clock would land a one-shot on its clamped last frame and freeze it there.
-        const std::uint64_t primitiveTick{(InOutLoop.GetTick() > InOutLoop.GetPrimitiveStartTick())
-                                              ? (InOutLoop.GetTick() - InOutLoop.GetPrimitiveStartTick())
-                                              : 0U};
-        const double elapsed{static_cast<double>(primitiveTick) *
-                             static_cast<double>(InOutLoop.GetConfig().FixedDeltaSeconds)};
-        const bool loop{Cbl::Demo::PcmfLab::IsLoopClipName(info.SourceClip)};
-        const double phase{loop ? elapsed / static_cast<double>(duration)
-                                : std::min(elapsed / static_cast<double>(duration), 1.0 - 1.0e-6)};
+        if (OutLoop != nullptr)
+        {
+            *OutLoop = Pcml::IsLoopClipName(info.SourceClip);
+        }
+        // The loop owns the clip phase: it advances at the natural rate until a tread is
+        // measured, then at speed / (2 * tread). Sampling from the tick count would ignore
+        // that and desync the pose from the contact program.
+        const double phase{static_cast<double>(InOutLoop.GetClipPhase())};
         if (InOutPhase != nullptr)
         {
             *InOutPhase = static_cast<float>(phase);
         }
         Pcmf::Pose rawPose{};
-        Pcmf::Vector3 rootOffset{};
-        if (InPreview.SampleClipPose(clip, static_cast<float>(phase), rawPose, &rootOffset))
+        if (SampleAssetPoseAtPhase(InOutLoop, InPreview, static_cast<float>(phase), rawPose))
         {
-            // Place the authored pelvis, and lift by the retarget sole plane so the mesh bottom,
-            // not the bone plane, meets the floor.
-            rawPose.Joints[0].Translation =
-                Pcmf::Vector3{rootOffset.X, rootOffset.Y, rootOffset.Z + InPreview.GetSolePlaneHeight()};
-
+            if (OutRawPose != nullptr)
+            {
+                *OutRawPose = rawPose;
+            }
             InOutLoop.SetPoseOverride(rawPose);
         }
     }
@@ -1949,9 +2387,6 @@ namespace
                     DefaultUalModelPath(), DefaultUalSupplementPath(), DefaultUalExpandedPath());
                 if (initialized)
                 {
-                    // The host derives the contact windows and the ground velocity in memory with
-                    // the same analysis the Studio runs; no Studio export is read.
-                    (void)ualPreview->DetectClipContacts(MakeContactSettings(loop.GetAnalysisSettings()));
                     initialized = loop.InitializeKernelOnly(MakeConfig(InOptions,
                                                                        ualPreview->GetPelvisHeight(),
                                                                        ualPreview->GetFootHeight(),
@@ -1959,6 +2394,15 @@ namespace
                                                                        ualPreview->GetMeshSoleOffset(1U)),
                                                             ualPreview->GetSkeleton(),
                                                             ualPreview->GetShowcaseInfos());
+                    // The host derives the contact windows and the ground velocity in memory with
+                    // the same analysis the Studio runs; no Studio export is read. The loop loads
+                    // the project analysis settings, so detect only after it is initialized.
+                    if (initialized)
+                    {
+                        // Detection is lazy: the first selected clip is analyzed before its
+                        // first tick, and every later selection reuses the cached result.
+                        ualPreview->SetContactSettings(MakeContactSettings(loop.GetAnalysisSettings()));
+                    }
                     if (initialized && (InOptions.ClipAnalysisDumpPath != nullptr))
                     {
                         (void)WriteClipAnalysisDump(
@@ -2009,6 +2453,25 @@ namespace
                         static_cast<double>(ualPreview->GetPelvisHeight()),
                         static_cast<double>(ualPreview->GetFootHeight()),
                         loop.GetPrimitiveCount());
+            if (InOptions.DumpClipMotion)
+            {
+                for (std::uint32_t index{0U}; index < ualPreview->GetShowcaseCount(); ++index)
+                {
+                    const Pcmf::FieldPrimitiveInfo& info{ualPreview->GetShowcaseInfo(index)};
+                    std::printf("clip-motion primitive=%u clip=%s speed=%.3f vel=(%.3f,%.3f) "
+                                "refValid=%u ref=(%.3f,%.3f) direction=%u regime=%u\n",
+                                static_cast<unsigned int>(index),
+                                info.SourceClip,
+                                static_cast<double>(info.SpeedAnchor),
+                                static_cast<double>(info.VelocityX),
+                                static_cast<double>(info.VelocityY),
+                                static_cast<unsigned int>(info.ReferenceValid),
+                                static_cast<double>(info.ReferenceVelocityX),
+                                static_cast<double>(info.ReferenceVelocityY),
+                                static_cast<unsigned int>(info.DirectionId),
+                                static_cast<unsigned int>(info.RegimeId));
+                }
+            }
             InLogger.Info("assets",
                           "model=%s supplement=%s expanded=%s joints=%u limbs=%u pelvis=%.3f foot=%.3f primitives=%u",
                           DefaultUalModelPath(),
@@ -2040,6 +2503,112 @@ namespace
         // forced clip advanced from its first frame and reached its hold frame.
         float firstClipPhase{-1.0F};
         float lastClipPhase{-1.0F};
+        // Contact audit: the acceptance metrics of the foot correction. They are reported even
+        // without --trace so a CTest probe can gate the three artifacts numerically.
+        float auditWorstClearance{0.0F};
+        float auditBodyStep{0.0F};
+        // A folded leg is a target the IK cannot reach: the ankle stays near the hip while the
+        // target is on the ground. The jog screenshot exposed this; gate it so a pose cannot
+        // pass on travel and contact counts alone.
+        std::uint32_t auditClamped{0U};
+        float auditWorstTargetGap{0.0F};
+        // Smoothness diagnostics: the body step ratio inside the gait, and the largest one-tick
+        // change of the pose-only lock weight, target ankle, and target foot. They are diagnostic;
+        // the target-to-ankle gap below is a gate, because a held gap is a folded leg.
+        float auditTickDxMin{1.0e30F};
+        float auditTickDxMax{0.0F};
+        float auditLockSnap{0.0F};
+        float auditTargetStep{0.0F};
+        float auditFootRotStep{0.0F};
+        float auditPrevLock[2]{0.0F, 0.0F};
+        std::uint8_t auditPrevLockValid[2]{0U, 0U};
+        Pcmf::Vector3 auditPrevTarget[2]{};
+        std::uint8_t auditPrevTargetValid[2]{0U, 0U};
+        Pcmf::Quaternion auditPrevFoot[2]{};
+        std::uint8_t auditPrevFootValid[2]{0U, 0U};
+        float auditPrevBodyZ{loop.GetBodyPosition().Z};
+        std::uint32_t auditHoverTicks{0U};
+        std::uint32_t auditStuckTicks{0U};
+        std::uint32_t auditStanceTicks{0U};
+        // Diagnostic floors of the foot correction: the largest drawn-sole clearance over its
+        // support plane during a stance window (the floating distance), and the largest vertical
+        // step of the drawn sole between two stance ticks (the pop). Both are reported so a
+        // regression shows a number even when the verdict still passes.
+        float auditStanceLift{0.0F};
+        float auditSoleStep{0.0F};
+        float auditSoleStepAll{0.0F};
+        // Largest forward ankle reach ahead of the body. A flat walk's authored stride is the
+        // clip's own reach; a landing descent or a reach clamp that pulls the swing boot back
+        // shows up here even while every contact metric still passes.
+        float auditStride{0.0F};
+        // Largest clearance of a boot the clip schedules as stance to the surface actually below
+        // it. `lift` measures against the planned plane, so a boot hoisted onto the wrong tread
+        // reports zero; this is the terrain fact and is direction free.
+        float auditStanceBootFloat{0.0F};
+        std::uint32_t auditBootFloatRun{0U};
+        std::uint32_t auditBootFloatWorstRun{0U};
+        // Ticks from the clip's stance start until the boot column actually reaches its surface.
+        // This is the visible post-animation hover: the foot should probe the ground during the
+        // swing, so a stance that opens in the air for many ticks is the regression.
+        std::uint32_t auditLandingLatencyMax{0U};
+        std::uint32_t auditLandingLatencyFrame{0U};
+        int auditLandingLatencyFoot{-1};
+        std::uint32_t auditStanceStartFrame[2]{0U, 0U};
+        std::uint32_t auditStanceLatencyDone[2]{0U, 0U};
+        std::uint8_t auditStancePrev[2]{0U, 0U};
+        // Largest distance between a boot the pose lock claims and its world anchor. A boot that
+        // re-anchors every tick keeps the lock but is being dragged; this is the sliding plant.
+        float auditLockSlip{0.0F};
+        float auditFootPenetration{0.0F};
+        float auditFootPenetrationStance{0.0F};
+        float auditFootPenetrationSwing{0.0F};
+        float auditFootBoxPenetration{0.0F};
+        float auditFootBoxStance{0.0F};
+        float auditFootBoxSwing{0.0F};
+        Pcmf::Vector3 auditPrevSole[2]{};
+        std::uint8_t auditPrevSoleValid[2]{0U, 0U};
+        std::uint8_t auditPrevSupport[2]{0U, 0U};
+        Pcmf::Vector3 auditPrevSoleAll[2]{};
+        std::uint8_t auditPrevSoleAllValid[2]{0U, 0U};
+        // A stance knee is the joint the foot anchor and the leg solve must agree on. A snap in
+        // the knee plane (a degenerate pole near full extension) moves the knee a hand's width
+        // even when the sole stays on its plane, so measure it next to the sole step.
+        float auditKneeStep{0.0F};
+        Pcmf::Vector3 auditPrevKnee[2]{};
+        std::uint8_t auditPrevKneeValid[2]{0U, 0U};
+        // The knee must stay on the authored side of the leg. A plane that drifts around the
+        // hip-ankle axis keeps the sole on its plane and the knee step small, so the step gate
+        // alone cannot see a knee that gradually folds backwards over a stance.
+        float auditKneeSideError{0.0F};
+        std::uint32_t auditKneeSwaps{0U};
+        // A knee above the hip is not a valid walk pose, even when the sole is planted and
+        // the knee-side check passes: it is the visible fold this audit exists to catch.
+        std::uint32_t auditKneeAbove{0U};
+        // Arbiter acceptance counters. A swing blocker must never hold an anchor or a load, a
+        // support role must have real contact, and a preload must stay inside the foothold
+        // corridor. The Stage 3 load gate reads the previous tick's decision, so a role change may
+        // keep one tick of the old load; the counter requires the decision to be non-loadable for
+        // two consecutive ticks before counting a load-without-support.
+        std::uint32_t auditSwingAnchored{0U};
+        std::uint32_t auditSupportNoContact{0U};
+        std::uint32_t auditLoadWithoutSupport{0U};
+        std::uint32_t auditPreloadOutside{0U};
+        std::uint32_t auditSupportGap{0U};
+        std::uint32_t auditSingleProbeSupport{0U};
+        std::uint8_t auditPrevCanLoad[2]{0U, 0U};
+        float auditPrevStanceWeight[2]{0.0F, 0.0F};
+        // A body that advances without changing height is sliding up a slope, not climbing it.
+        // The body-step gate only sees the largest change, so a long plateau (a whole stance
+        // pinned to one anchor) passes it. Count the longest stall separately.
+        std::uint32_t auditBodyStall{0U};
+        std::uint32_t auditBodyStallRun{0U};
+        Pcmf::Vector3 auditPrevBody{};
+        std::uint8_t auditPrevBodyValid{0U};
+        // The host enters the clip on its own first frame and the body settles onto the terrain
+        // over the first ticks. Measuring from zero would report that entry as a gait artifact.
+        constexpr std::uint32_t AuditSettleFrames{20U};
+        const Pcmf::Vector3 auditStartPosition{loop.GetBodyPosition()};
+        bool auditFirst{true};
         for (std::uint32_t frame{0U}; frame < frames; ++frame)
         {
             const Pcml::PcmlInput input{(gActiveLayer == Cbl::Demo::ShowcaseLayer::Animation)
@@ -2057,8 +2626,245 @@ namespace
                 lastClipPhase = clipPhase;
             }
             loop.SetInput(input);
+            if ((InOptions.SwitchPrimitive >= 0) && (frame == InOptions.SwitchFrame))
+            {
+                loop.SetForcedPrimitive(InOptions.SwitchPrimitive);
+            }
             loop.Tick();
             loop.SetInfiniteWindow(loop.GetBodyPosition().X);
+            {
+                const Pcml::ContactGroundingResult& audited{loop.GetContactGrounding()};
+                const Pcmf::Vector3 body{loop.GetBodyPosition()};
+                const float bodyZ{body.Z};
+                auditBodyStep = auditFirst ? 0.0F : std::max(auditBodyStep, std::fabs(bodyZ - auditPrevBodyZ));
+                auditPrevBodyZ = bodyZ;
+                if ((auditPrevBodyValid != 0U) && (frame >= AuditSettleFrames))
+                {
+                    const float dx{body.X - auditPrevBody.X};
+                    const float dy{body.Y - auditPrevBody.Y};
+                    const float tickDistance{std::sqrt((dx * dx) + (dy * dy))};
+                    const bool moving{std::sqrt((dx * dx) + (dy * dy)) > 0.001F};
+                    if (tickDistance > 1.0e-4F)
+                    {
+                        auditTickDxMin = std::min(auditTickDxMin, tickDistance);
+                        auditTickDxMax = std::max(auditTickDxMax, tickDistance);
+                    }
+                    if (moving && (std::fabs(bodyZ - auditPrevBody.Z) < 0.0005F))
+                    {
+                        ++auditBodyStallRun;
+                        auditBodyStall = std::max(auditBodyStall, auditBodyStallRun);
+                    }
+                    else
+                    {
+                        auditBodyStallRun = 0U;
+                    }
+                }
+                auditPrevBody = body;
+                auditPrevBodyValid = 1U;
+                auditFirst = false;
+                if (frame >= AuditSettleFrames)
+                {
+                    const Pcmf::WorldPose& auditWorld{loop.GetWorldPose()};
+                    const Pcmf::Skeleton& auditSkeleton{loop.GetSkeleton()};
+                    for (int foot{0}; foot < 2; ++foot)
+                    {
+                        const Pcmf::LimbChain& strideChain{auditSkeleton.Limbs[static_cast<std::uint32_t>(foot)]};
+                        if (strideChain.AnkleJoint < auditWorld.JointCount)
+                        {
+                            auditStride =
+                                std::max(auditStride, auditWorld.Joints[strideChain.AnkleJoint].Translation.X - body.X);
+                        }
+                        const Pcml::ContactLimbResult& limb{audited.Limbs[foot]};
+                        const PcmfLab::GroundLimbContact& auditedBoot{
+                            loop.GetGroundContact().Limbs[static_cast<std::uint32_t>(foot)]};
+                        if ((limb.StanceWeight > 0.5F) && (limb.LockWeight > 0.9F))
+                        {
+                            auditLockSlip = std::max(auditLockSlip, limb.AnchorSlipM);
+                        }
+                        const bool stanceNow{limb.StanceWeight > 0.5F};
+                        const bool bootOnSurface{auditedBoot.BootHit != 0U && auditedBoot.BootGap <= 0.05F};
+                        if (stanceNow && (auditStancePrev[foot] == 0U))
+                        {
+                            auditStanceStartFrame[foot] = frame;
+                            auditStanceLatencyDone[foot] = bootOnSurface ? 1U : 0U;
+                        }
+                        if (stanceNow && (auditStanceLatencyDone[foot] == 0U) && bootOnSurface)
+                        {
+                            const std::uint32_t latency{frame - auditStanceStartFrame[foot]};
+                            if (latency > auditLandingLatencyMax)
+                            {
+                                auditLandingLatencyMax = latency;
+                                auditLandingLatencyFrame = frame;
+                                auditLandingLatencyFoot = foot;
+                            }
+                            auditStanceLatencyDone[foot] = 1U;
+                        }
+                        auditStancePrev[foot] = stanceNow ? 1U : 0U;
+                        if ((limb.StanceWeight > 0.5F) && (auditedBoot.BootHit != 0U))
+                        {
+                            auditStanceBootFloat = std::max(auditStanceBootFloat, auditedBoot.BootGap);
+                            if (auditedBoot.BootGap > 0.25F)
+                            {
+                                ++auditBootFloatRun;
+                                auditBootFloatWorstRun = std::max(auditBootFloatWorstRun, auditBootFloatRun);
+                            }
+                            else
+                            {
+                                auditBootFloatRun = 0U;
+                            }
+                        }
+                        else
+                        {
+                            auditBootFloatRun = 0U;
+                        }
+                        if (auditPrevLockValid[foot] != 0U)
+                        {
+                            auditLockSnap = std::max(auditLockSnap, std::fabs(limb.LockWeight - auditPrevLock[foot]));
+                        }
+                        auditPrevLock[foot] = limb.LockWeight;
+                        auditPrevLockValid[foot] = 1U;
+                        if (auditPrevTargetValid[foot] != 0U)
+                        {
+                            auditTargetStep = std::max(
+                                auditTargetStep, Pcmf::Length(Pcmf::Subtract(limb.TargetAnkle, auditPrevTarget[foot])));
+                        }
+                        auditPrevTarget[foot] = limb.TargetAnkle;
+                        auditPrevTargetValid[foot] = 1U;
+                        if (auditPrevFootValid[foot] != 0U)
+                        {
+                            const float dot{
+                                Pcmf::Dot(
+                                    Pcmf::Vector3{auditPrevFoot[foot].X, auditPrevFoot[foot].Y, auditPrevFoot[foot].Z},
+                                    Pcmf::Vector3{limb.Foot.X, limb.Foot.Y, limb.Foot.Z}) +
+                                (auditPrevFoot[foot].W * limb.Foot.W)};
+                            auditFootRotStep =
+                                std::max(auditFootRotStep, 2.0F * std::acos(std::clamp(std::fabs(dot), 0.0F, 1.0F)));
+                        }
+                        auditPrevFoot[foot] = limb.Foot;
+                        auditPrevFootValid[foot] = 1U;
+                        const Pcml::FootContactRole role{static_cast<Pcml::FootContactRole>(limb.ContactRole)};
+                        if ((role == Pcml::FootContactRole::SwingBlocker) && (limb.Anchored != 0U))
+                        {
+                            ++auditSwingAnchored;
+                        }
+                        if ((role == Pcml::FootContactRole::Support) && (limb.ContactStrength <= 0.0F))
+                        {
+                            ++auditSupportNoContact;
+                        }
+                        if ((role == Pcml::FootContactRole::Support) && (limb.ContactProbes < 2U) &&
+                            (limb.BootConfirmed == 0U) && (limb.ContactStrength < 0.5F))
+                        {
+                            ++auditSingleProbeSupport;
+                        }
+                        if ((role == Pcml::FootContactRole::Preload) &&
+                            (limb.ContactCorridorM > limb.SupportToleranceM))
+                        {
+                            ++auditPreloadOutside;
+                        }
+                        // The first tick of a new stance is bootstrapped from the clip intent
+                        // because the contact decision is one tick old; it is not a load without
+                        // support. A persistent load while the arbiter refuses support is.
+                        const bool stanceStart{(auditPrevStanceWeight[foot] < 0.5F) && (limb.StanceWeight >= 0.5F)};
+                        if (!stanceStart && (loop.GetKernelNormalForce(foot) > 1.0F) && (limb.CanLoad == 0U) &&
+                            (auditPrevCanLoad[foot] == 0U))
+                        {
+                            ++auditLoadWithoutSupport;
+                        }
+                        if ((limb.StanceWeight > 0.5F) && (limb.CanLoad == 0U))
+                        {
+                            ++auditSupportGap;
+                        }
+                        auditPrevCanLoad[foot] = limb.CanLoad;
+                        auditPrevStanceWeight[foot] = limb.StanceWeight;
+                        auditWorstClearance = std::min(auditWorstClearance, limb.ProbeClearance);
+                        if (limb.Clamped != 0U)
+                        {
+                            ++auditClamped;
+                        }
+                        auditWorstTargetGap =
+                            std::max(auditWorstTargetGap, Pcmf::Length(Pcmf::Subtract(limb.TargetAnkle, limb.Ankle)));
+                        auditFootPenetration = std::max(auditFootPenetration, limb.FootPenetrationM);
+                        auditFootBoxPenetration = std::max(auditFootBoxPenetration, limb.FootBoxPenetrationM);
+                        if (limb.StanceWeight > 0.5F)
+                        {
+                            auditFootBoxStance = std::max(auditFootBoxStance, limb.FootBoxPenetrationM);
+                        }
+                        else
+                        {
+                            auditFootBoxSwing = std::max(auditFootBoxSwing, limb.FootBoxPenetrationM);
+                        }
+                        if (limb.StanceWeight > 0.5F)
+                        {
+                            auditFootPenetrationStance = std::max(auditFootPenetrationStance, limb.FootPenetrationM);
+                        }
+                        else
+                        {
+                            auditFootPenetrationSwing = std::max(auditFootPenetrationSwing, limb.FootPenetrationM);
+                        }
+                        if (auditPrevSoleAllValid[foot] != 0U)
+                        {
+                            auditSoleStepAll = std::max(
+                                auditSoleStepAll, Pcmf::Length(Pcmf::Subtract(limb.Sole, auditPrevSoleAll[foot])));
+                        }
+                        auditPrevSoleAll[foot] = limb.Sole;
+                        auditPrevSoleAllValid[foot] = 1U;
+                        if (limb.KneeAboveHip != 0U)
+                        {
+                            ++auditKneeAbove;
+                        }
+                        if ((limb.StanceWeight > 0.5F) && (limb.Blend < 0.5F))
+                        {
+                            ++auditHoverTicks;
+                        }
+                        if ((limb.StanceWeight < 0.2F) && (limb.Blend > 0.5F))
+                        {
+                            ++auditStuckTicks;
+                        }
+                        if (limb.StanceWeight > 0.5F)
+                        {
+                            ++auditStanceTicks;
+                            // The lift is the floating distance of a boot the correction has
+                            // actually anchored. The plant weight is the contact; the lock weight
+                            // is the world anchor, and a released anchor is expected to follow the
+                            // authored pose instead of hovering on the support plane.
+                            if (limb.LockWeight > 0.9F)
+                            {
+                                auditStanceLift = std::max(auditStanceLift, limb.Gap);
+                                auditKneeSideError = std::max(auditKneeSideError, limb.KneeSideError);
+                                auditKneeSwaps += (limb.KneeSwapped != 0U) ? 1U : 0U;
+                            }
+                            const bool supported{
+                                (limb.ContactRole == static_cast<std::uint8_t>(Pcml::FootContactRole::Support)) ||
+                                (limb.ContactRole == static_cast<std::uint8_t>(Pcml::FootContactRole::Release))};
+                            if ((auditPrevSoleValid[foot] != 0U) && supported && auditPrevSupport[foot])
+                            {
+                                auditSoleStep = std::max(auditSoleStep, std::fabs(limb.Sole.Z - auditPrevSole[foot].Z));
+                            }
+                            auditPrevSole[foot] = limb.Sole;
+                            auditPrevSoleValid[foot] = 1U;
+                            auditPrevSupport[foot] = supported;
+                            const Pcmf::LimbChain& chain{auditSkeleton.Limbs[static_cast<std::uint32_t>(foot)]};
+                            if (chain.KneeJoint < auditWorld.JointCount)
+                            {
+                                const Pcmf::Vector3 knee{auditWorld.Joints[chain.KneeJoint].Translation};
+                                if (auditPrevKneeValid[foot] != 0U)
+                                {
+                                    const float kneeStep{Pcmf::Length(Pcmf::Subtract(knee, auditPrevKnee[foot]))};
+                                    auditKneeStep = std::max(auditKneeStep, kneeStep);
+                                }
+                                auditPrevKnee[foot] = knee;
+                                auditPrevKneeValid[foot] = 1U;
+                            }
+                        }
+                        else
+                        {
+                            auditPrevSoleValid[foot] = 0U;
+                            auditPrevSupport[foot] = 0U;
+                            auditPrevKneeValid[foot] = 0U;
+                        }
+                    }
+                }
+            }
             UpdateMotionFieldState(loop);
             if (!loop.IsHealthy())
             {
@@ -2181,6 +2987,178 @@ namespace
                         static_cast<unsigned long long>(loop.GetPrimitiveHoldTick()),
                         static_cast<double>(loop.GetSpeed()));
         }
+        {
+            // Acceptance thresholds of the foot correction. A probe gates on the verdict instead
+            // of parsing the numbers: penetration is the strict contract, and hover, stuck, lift,
+            // and sole step are bounded so a visible artifact fails the run rather than hiding in
+            // the average. The sole-step and knee-step gates catch the two leg snaps: the old
+            // argmin heel/toe selection moved a planted boot about 100 mm in one tick, and a
+            // knee plane that crossed its hip-ankle line flipped the knee about 0.6 m in one tick.
+            constexpr float PenetrationLimitM{-0.050F};
+            constexpr float FootPenetrationLimitM{0.005F};
+            constexpr float FootBoxPenetrationLimitM{0.005F};
+            constexpr float BodyStepLimitM{0.090F};
+            constexpr float StanceLiftLimitM{0.100F};
+            constexpr float SoleStepLimitM{0.055F};
+            constexpr float KneeStepLimitM{0.200F};
+            constexpr float KneeSideLimitRadians{1.0472F};
+            constexpr float TravelTolerance{0.10F};
+            const float stanceCount{static_cast<float>(std::max(auditStanceTicks, 1U))};
+            const bool penetrationOk{auditWorstClearance >= PenetrationLimitM};
+            const bool footPenetrationOk{auditFootPenetration <= FootPenetrationLimitM};
+            const bool footBoxPenetrationOk{auditFootBoxPenetration <= FootBoxPenetrationLimitM};
+            const bool hoverOk{static_cast<float>(auditHoverTicks) <= (0.35F * stanceCount)};
+            const bool stuckOk{auditStuckTicks <= std::max<std::uint32_t>(8U, frames / 50U)};
+            const bool bodyStepOk{auditBodyStep <= BodyStepLimitM};
+            const bool liftOk{auditStanceLift <= StanceLiftLimitM};
+            // The Clamped bit is a transient reach/safety clamp and fires on normal stance
+            // transfers; the folded-leg failure is a large target-to-ankle gap held for ticks.
+            const bool clampOk{auditWorstTargetGap <= 0.15F};
+            // A fore/aft walk keeps the clip's authored reach. The landing descent and the reach
+            // clamp used to pull the forward swing boot back by about 30 mm while every contact
+            // metric still passed; the stride is that authored step's forward extreme. The check
+            // follows the clip's own direction, not a terrain or primitive index, so a backward
+            // walk on a staircase is covered by the same rule.
+            bool foreAftWalk{false};
+            if ((forcedPrimitive >= 0) && (static_cast<std::uint32_t>(forcedPrimitive) < loop.GetPrimitiveCount()))
+            {
+                const Pcmf::FieldPrimitiveInfo info{loop.GetPrimitiveInfo(static_cast<std::uint32_t>(forcedPrimitive))};
+                // The clip's own direction is the stride axis: forward and back walk the facing
+                // axis, while strafes and aims do not. Speed separates a walk from a jog.
+                foreAftWalk = Pcml::IsLoopClipName(info.SourceClip) &&
+                              (info.DirectionId <= static_cast<std::uint8_t>(Coupling::GaitDirection::Back)) &&
+                              (info.SpeedAnchor > 0.30F) && (info.SpeedAnchor < 2.50F);
+            }
+            constexpr float MinWalkStrideM{0.288F};
+            const bool strideAudit{foreAftWalk && (InOptions.SwitchPrimitive < 0)};
+            const bool strideOk{!strideAudit || (auditStride >= MinWalkStrideM)};
+            // A step-down naturally holds a boot above the next tread for a few ticks; the old
+            // backward hoist held its stance boot two risers above the stairs for a whole stance.
+            // Gate the sustained float, not a one-tick edge/argmin transient. The run metric
+            // counts consecutive evaluated stance ticks above one 0.18 m riser + margin.
+            constexpr float BootFloatHardLimitM{0.450F};
+            constexpr std::uint32_t BootFloatRunLimit{8U};
+            const bool bootFloatOk{(auditStanceBootFloat <= BootFloatHardLimitM) &&
+                                   (auditBootFloatWorstRun <= BootFloatRunLimit)};
+            // A pose lock whose boot sits this far from its anchor is being dragged, not planted.
+            constexpr float LockSlipLimitM{0.260F};
+            const bool lockSlipOk{auditLockSlip <= LockSlipLimitM};
+            // A fast swing target may move quickly, but a target-ankle step over 0.4 m in one
+            // tick is a snap, not a swing. The staircase front-leg fold was exactly this: the
+            // discrete tread plan moved the boot a whole stride in one tick when the body had
+            // already crossed the tread. The macro foot path for fast gaits keeps it under 0.30 m.
+            constexpr float TargetStepLimitM{0.40F};
+            const bool targetStepOk{(InOptions.SwitchPrimitive >= 0) || (auditTargetStep <= TargetStepLimitM)};
+            // The stance window must not open in the air for a visible pause. The foot probes the
+            // ground during the swing; 15 evaluated ticks (0.25 s) is the outer bound.
+            constexpr std::uint32_t LandingLatencyLimitTicks{15U};
+            // Lateral strafes plant with a different toe/edge mix; the latency gate is for the
+            // fore/aft stairs where a post-stance hover reads as a skipped step.
+            const bool landingLatencyAudit{(InOptions.SwitchPrimitive < 0) &&
+                                           (loop.GetContactGrounding().StepDirection != 0)};
+            const bool landingLatencyOk{!landingLatencyAudit || (auditLandingLatencyMax <= LandingLatencyLimitTicks)};
+            const bool soleStepOk{auditSoleStep <= SoleStepLimitM};
+            const bool kneeStepOk{auditKneeStep <= KneeStepLimitM};
+            const bool kneeSideOk{auditKneeSideError <= KneeSideLimitRadians};
+            const bool kneeAboveOk{auditKneeAbove == 0U};
+            // Travel audit: on level ground a steady loop must cover the clip's measured ground
+            // speed. The body velocity follows the clip's measured seed, so a mismatched seed or
+            // a wrong mirror shows up here instead of only as foot skate.
+            const Pcmf::Vector3 endPosition{loop.GetBodyPosition()};
+            const float travelSeconds{static_cast<float>(frames) * InOptions.FixedDeltaSeconds};
+            const float travelSpeed{(travelSeconds > 1.0e-4F) ? (std::hypot(endPosition.X - auditStartPosition.X,
+                                                                            endPosition.Y - auditStartPosition.Y) /
+                                                                 travelSeconds)
+                                                              : 0.0F};
+            float expectedSpeed{0.0F};
+            bool travelAudit{false};
+            if ((forcedPrimitive >= 0) && (static_cast<std::uint32_t>(forcedPrimitive) < loop.GetPrimitiveCount()))
+            {
+                const Pcmf::FieldPrimitiveInfo info{loop.GetPrimitiveInfo(static_cast<std::uint32_t>(forcedPrimitive))};
+                if ((InOptions.Terrain == 0U) && Pcml::IsLoopClipName(info.SourceClip) && (info.SpeedAnchor > 0.10F))
+                {
+                    expectedSpeed = info.SpeedAnchor;
+                    travelAudit = true;
+                }
+            }
+            // A switch probe enters on one clip and leaves on another, so its average travel
+            // cannot match either clip's single speed. The pose and contact gates still apply.
+            const bool switching{(InOptions.SwitchPrimitive >= 0)};
+            const bool travelOk{!travelAudit || switching ||
+                                (std::fabs(travelSpeed - expectedSpeed) <= (TravelTolerance * expectedSpeed))};
+            // Stage 3 arbiter acceptance: a swing blocker is never anchored, a support role has
+            // real contact, a preload stays in the corridor, and no plant carries a load while
+            // the arbiter refuses support (apart from the one-tick stance-start bootstrap). The
+            // staircase still uses the clip contact program until its tail/phase data is fixed.
+            const bool loadOk{(InOptions.Terrain == 3U) || (auditLoadWithoutSupport == 0U)};
+            // A stair stance needs two probes in the same plane. Continuous terrain keeps its
+            // boot-column support, so the gate is scoped to the stair path.
+            const bool singleOk{(InOptions.Terrain != 3U) || (auditSingleProbeSupport == 0U)};
+            const bool arbiterOk{(auditSwingAnchored == 0U) && (auditSupportNoContact == 0U) &&
+                                 (auditPreloadOutside == 0U) && loadOk && singleOk};
+            const bool auditOk{penetrationOk && footPenetrationOk && footBoxPenetrationOk && hoverOk && stuckOk &&
+                               bodyStepOk && liftOk && soleStepOk && kneeStepOk && kneeSideOk && travelOk &&
+                               arbiterOk && clampOk && strideOk && bootFloatOk && lockSlipOk && targetStepOk &&
+                               landingLatencyOk && kneeAboveOk};
+            std::printf("contact-audit terrain=%s primitive=%d frames=%u stance=%u hover=%u stuck=%u "
+                        "clearance=%+.3f footpen=%.3f footbox=%.3f fbstance=%.3f fbswing=%.3f fpstance=%.3f "
+                        "fpswing=%.3f lift=%.3f bootfloat=%.3f bootfloatrun=%u landinglatency=%u "
+                        "lockslip=%.3f llframe=%u llfoot=%d solestep=%.3f "
+                        "soleall=%.3f stride=%.3f kneestep=%.3f "
+                        "kneeside=%.1f kneeswaps=%u kneeabove=%u "
+                        "swinganchor=%u supportnocontact=%u singlesupport=%u loadnosupport=%u preloadout=%u "
+                        "supportgap=%u "
+                        "step=%d "
+                        "dxratio=%.2f locksnap=%.3f targetstep=%.3f footrot=%.1f "
+                        "clamped=%u targetgap=%.3f "
+                        "bodystep=%.3f bodystall=%u travel=%.3f expected=%.3f "
+                        "verdict=%s\n",
+                        TerrainNameFromIndex(InOptions.Terrain),
+                        InOptions.ForcedPrimitive,
+                        frames,
+                        auditStanceTicks,
+                        auditHoverTicks,
+                        auditStuckTicks,
+                        static_cast<double>(auditWorstClearance),
+                        static_cast<double>(auditFootPenetration),
+                        static_cast<double>(auditFootBoxPenetration),
+                        static_cast<double>(auditFootBoxStance),
+                        static_cast<double>(auditFootBoxSwing),
+                        static_cast<double>(auditFootPenetrationStance),
+                        static_cast<double>(auditFootPenetrationSwing),
+                        static_cast<double>(auditStanceLift),
+                        static_cast<double>(auditStanceBootFloat),
+                        auditBootFloatWorstRun,
+                        auditLandingLatencyMax,
+                        static_cast<double>(auditLockSlip),
+                        auditLandingLatencyFrame,
+                        auditLandingLatencyFoot,
+                        static_cast<double>(auditSoleStep),
+                        static_cast<double>(auditSoleStepAll),
+                        static_cast<double>(auditStride),
+                        static_cast<double>(auditKneeStep),
+                        static_cast<double>(auditKneeSideError * 57.2957795F),
+                        auditKneeSwaps,
+                        auditKneeAbove,
+                        auditSwingAnchored,
+                        auditSupportNoContact,
+                        auditSingleProbeSupport,
+                        auditLoadWithoutSupport,
+                        auditPreloadOutside,
+                        auditSupportGap,
+                        loop.GetContactGrounding().StepDirection,
+                        (auditTickDxMin > 1.0e-4F) ? (auditTickDxMax / auditTickDxMin) : 0.0F,
+                        static_cast<double>(auditLockSnap),
+                        static_cast<double>(auditTargetStep),
+                        static_cast<double>(auditFootRotStep * 57.2957795F),
+                        auditClamped,
+                        static_cast<double>(auditWorstTargetGap),
+                        static_cast<double>(auditBodyStep),
+                        auditBodyStall,
+                        static_cast<double>(travelSpeed),
+                        static_cast<double>(expectedSpeed),
+                        auditOk ? "pass" : "fail");
+        }
         std::printf("pcml-headless frames=%u terrain=%s primitive=%d anim=%s clip=%s body=(%.3f, %.3f, %.3f) "
                     "yaw=%.4f speed=%.3f pattern=%u/%u/%u/%u plan=%u phase=%.4f contacts=%u quality=0x%08X\n",
                     frames,
@@ -2238,7 +3216,7 @@ namespace
         ImGui::SetNextWindowPos(ImVec2(viewport->WorkPos.x + viewport->WorkSize.x - 12.0F, viewport->WorkPos.y + 12.0F),
                                 ImGuiCond_Always,
                                 ImVec2(1.0F, 0.0F));
-        ImGui::SetNextWindowSize(ImVec2(360.0F, 0.0F), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(440.0F, 0.0F), ImGuiCond_Always);
         const bool physics{gActiveLayer == Cbl::Demo::ShowcaseLayer::Physics};
         ImGui::Begin(physics ? "Pure physics showcase" : "Pure animation showcase",
                      nullptr,
@@ -2317,6 +3295,9 @@ namespace
                 }
                 ImGui::TextDisabled("mu %.3f", static_cast<double>(InLoop.GetGroundMuStatic()));
             }
+            ImGui::Text("step limit %.3f m  clip lift %.3f m",
+                        static_cast<double>(InLoop.GetClimbLimitM()),
+                        static_cast<double>(InLoop.GetAnimatedFootLiftM()));
         }
 
         if (!physics)
@@ -2352,37 +3333,67 @@ namespace
             ImGui::Text("foot slip L %.3f m   R %.3f m",
                         static_cast<double>(InLoop.GetFootSlip(0)),
                         static_cast<double>(InLoop.GetFootSlip(1)));
+            const Pcml::ContactGroundingResult& grounding{InLoop.GetContactGrounding()};
             for (int foot{0}; foot < 2; ++foot)
             {
-                const Pcml::PcmlFootContact contact{InLoop.GetFootContact(foot)};
-                char align[40]{};
-                if ((contact.Planted != 0U) || (contact.Following != 0U))
-                {
-                    std::snprintf(
-                        align, sizeof(align), "align %.1f deg", static_cast<double>(contact.Tilt) * 57.2957795);
-                }
-                else
-                {
-                    std::snprintf(align, sizeof(align), "%s", "swing");
-                }
-                ImGui::Text("foot %s  probe %s  stance %s  gap %+.3f m",
+                const Pcml::ContactLimbResult& limb{grounding.Limbs[foot]};
+                ImGui::Text("foot %s  %s  contact %s  loaded %s  swing %s  plant %.2f",
                             (foot == 0) ? "L" : "R",
-                            (contact.HasGround != 0U) ? "hit" : "miss",
-                            (contact.Planted != 0U)
-                                ? "lock"
-                                : ((contact.Following != 0U) ? "follow" : ((contact.Loaded != 0U) ? "air" : "free")),
-                            static_cast<double>(contact.Gap));
-                ImGui::Text("      toe %s %+.3f  heel %s %+.3f",
-                            (contact.ToeContact != 0U) ? "down" : "air",
-                            static_cast<double>(contact.ToeGap),
-                            (contact.HeelContact != 0U) ? "down" : "air",
-                            static_cast<double>(contact.HeelGap));
-                ImGui::Text("      slope %.1f deg  %s%s%s",
-                            static_cast<double>(contact.Slope) * 57.2957795,
-                            align,
-                            (contact.Clamped != 0U) ? "  clamp" : "",
-                            (contact.Released != 0U) ? "  overrun" : "");
+                            (limb.Anchored != 0U) ? "anchor" : "free",
+                            (limb.Contact != 0U) ? "yes" : "no",
+                            (limb.Loaded != 0U) ? "yes" : "no",
+                            (limb.Swing != 0U) ? "yes" : "no",
+                            static_cast<double>(limb.Blend));
+                ImGui::Text("      stance %.2f  predict %.2f  probe %d  clamp %u",
+                            static_cast<double>(limb.StanceWeight),
+                            static_cast<double>(limb.PredictWeight),
+                            static_cast<int>(limb.Probe),
+                            static_cast<unsigned int>(limb.Clamped));
+                ImGui::Text("      clearance %+.3f  probe clearance %+.3f",
+                            static_cast<double>(limb.Gap),
+                            static_cast<double>(limb.ProbeClearance));
+                ImGui::Text("      knee side %+.0f deg%s",
+                            static_cast<double>(limb.KneeSideError * 57.2957795F),
+                            (limb.KneeSwapped != 0U) ? "  swapped" : "");
+                ImGui::Text("      target %+.3f  ankle %+.3f",
+                            static_cast<double>(limb.TargetAnkle.Z),
+                            static_cast<double>(limb.Ankle.Z));
+                ImGui::Text("      slew %u  excess %.3f m  limit %.2f m/s",
+                            static_cast<unsigned int>(limb.SlewLimited),
+                            static_cast<double>(limb.SlewExcessM),
+                            static_cast<double>(limb.SlewLimitMps));
+                ImGui::Text("      slip %.3f m  tangent %.3f  pitch %.0f deg",
+                            static_cast<double>(limb.AnchorSlipM),
+                            static_cast<double>(limb.AnchorSlipTangent),
+                            static_cast<double>(limb.FootPitch * 57.2957795F));
+                ImGui::Text("      lock %.2f  suction %u  strd %u  lrel %u  slip %.3f m",
+                            static_cast<double>(limb.LockWeight),
+                            static_cast<unsigned int>(limb.Suction),
+                            static_cast<unsigned int>(limb.Straddled),
+                            static_cast<unsigned int>(limb.LockReleaseReason),
+                            static_cast<double>(limb.LockSlipM));
             }
+            ImGui::Checkbox("ground probes", &gShowGroundProbes);
+            if (gShowGroundProbes)
+            {
+                ImGui::TextColored(ImVec4(1.0F, 0.20F, 0.20F, 1.0F), "  heel  foot/ankle bone");
+                ImGui::TextColored(ImVec4(1.0F, 0.25F, 1.0F, 1.0F), "  ball  foot bone @ ball joint");
+                ImGui::TextColored(ImVec4(0.20F, 1.0F, 1.0F, 1.0F), "  toe   ball bone @ ball-leaf joint");
+                ImGui::TextDisabled("  white dots = skeleton joints");
+                ImGui::TextDisabled("  colored dots = probes (joint / sole)");
+                ImGui::TextDisabled("  probes: previous corrected pose");
+                ImGui::TextDisabled("  labels: left foot; right mirrors");
+                ImGui::TextDisabled("  hides sole/contact overlays");
+            }
+            const Pcml::ContactForceResult& force{InLoop.GetContactForce()};
+            ImGui::Text("contact force  absorbed %.2f  tangent %.2f",
+                        static_cast<double>(force.AbsorbedImpulse),
+                        static_cast<double>(force.TangentImpulse));
+            ImGui::Text("               applied %.2f/%.2f  delta %.2f/%.2f",
+                        static_cast<double>(force.AppliedX),
+                        static_cast<double>(force.AppliedY),
+                        static_cast<double>(force.DeltaX),
+                        static_cast<double>(force.DeltaY));
             float drive{0.0F};
             for (std::uint32_t foot{0U}; foot < 2U; ++foot)
             {
@@ -2550,9 +3561,23 @@ namespace
         const Pcmf::PcmfObservability& observation{InLoop.GetObservability()};
         const Coupling::ContactPlan& applied{query.AppliedPlan};
 
+        // The pure-physics HUD is short. Let it fit its text instead of reserving a fixed
+        // 580 x 660 panel with empty space on the right and below. The fused/animation HUDs keep
+        // the fixed panel because their readout is long and scrolls.
+        const bool compactHud{InLoop.GetConfig().KernelOnly != 0U};
         ImGui::SetNextWindowPos(ImVec2(12.0F, 12.0F), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(static_cast<float>(PanelWidth), 660.0F), ImGuiCond_FirstUseEver);
-        ImGui::Begin(gShowcaseLayer, &InOutShowHud);
+        if (compactHud)
+        {
+            ImGui::SetNextWindowSizeConstraints(ImVec2(360.0F, 0.0F),
+                                                ImVec2(540.0F, std::numeric_limits<float>::max()));
+            ImGui::SetNextWindowSize(ImVec2(0.0F, 0.0F), ImGuiCond_Always);
+            ImGui::Begin(gShowcaseLayer, &InOutShowHud, ImGuiWindowFlags_AlwaysAutoResize);
+        }
+        else
+        {
+            ImGui::SetNextWindowSize(ImVec2(static_cast<float>(PanelWidth), 660.0F), ImGuiCond_FirstUseEver);
+            ImGui::Begin(gShowcaseLayer, &InOutShowHud);
+        }
         ImGui::Text("frame %u  tick %llu  kind %s  %s",
                     InRenderedFrames,
                     static_cast<unsigned long long>(query.Tick),
@@ -2605,7 +3630,10 @@ namespace
                         (gTransition[0] != '\0') ? gTransition : "steady");
         }
         ImGui::Separator();
-        ImGui::BeginChild("hud-readout", ImVec2(0.0F, 0.0F), ImGuiChildFlags_None);
+        if (!compactHud)
+        {
+            ImGui::BeginChild("hud-readout", ImVec2(0.0F, 0.0F), ImGuiChildFlags_None);
+        }
         if (!InLoop.IsHealthy())
         {
             ImGui::TextColored(ImVec4(1.0F, 0.35F, 0.35F, 1.0F), "error: %s", InLoop.GetLastError());
@@ -2652,7 +3680,10 @@ namespace
         if (InLoop.GetConfig().KernelOnly != 0U)
         {
             ImGui::Text("body height %.2f m  kernel-only", static_cast<double>(InLoop.GetBodyHeight()));
-            ImGui::EndChild();
+            if (!compactHud)
+            {
+                ImGui::EndChild();
+            }
             ImGui::End();
             return;
         }
@@ -2796,7 +3827,10 @@ namespace
         {
             ImGui::TextUnformatted("tip: --auto-drive uses the layer's movement preset");
         }
-        ImGui::EndChild();
+        if (!compactHud)
+        {
+            ImGui::EndChild();
+        }
         ImGui::End();
     }
 }  // namespace
@@ -2940,11 +3974,15 @@ namespace Cbl::Demo
             std::fprintf(stderr, "pcml: window/OpenGL initialization failed\n");
             return failVisual("window/OpenGL initialization failed");
         }
+        int swapInterval{-1};
+        (void)SDL_GL_GetSwapInterval(&swapInterval);
         logger->Info("window",
-                     "width=%d height=%d hidden=%d vsync=1",
+                     "width=%d height=%d hidden=%d vsync=1 swap_interval=%d frame_cap=%d",
                      windowConfig.Width,
                      windowConfig.Height,
-                     options.Hidden ? 1 : 0);
+                     options.Hidden ? 1 : 0,
+                     swapInterval,
+                     options.FrameCapHz);
 
         auto ualPreview{std::make_unique<PcmfLab::UalPreview>()};
         Pcml::PcmlLoop loop{};
@@ -2959,7 +3997,6 @@ namespace Cbl::Demo
                     std::fprintf(stderr, "pcml: UAL clip model load failed: %s\n", DefaultUalModelPath());
                     return failVisual("UAL clip model load failed");
                 }
-                (void)ualPreview->DetectClipContacts(MakeContactSettings(loop.GetAnalysisSettings()));
                 initialized = loop.InitializeKernelOnly(MakeConfig(options,
                                                                    ualPreview->GetPelvisHeight(),
                                                                    ualPreview->GetFootHeight(),
@@ -2969,6 +4006,7 @@ namespace Cbl::Demo
                                                         ualPreview->GetShowcaseInfos());
                 if (initialized)
                 {
+                    ualPreview->SetContactSettings(MakeContactSettings(loop.GetAnalysisSettings()));
                     if (options.ClipAnalysisDumpPath != nullptr)
                     {
                         (void)WriteClipAnalysisDump(
@@ -3050,7 +4088,8 @@ namespace Cbl::Demo
         // time and hands the pose to the loop, so the visible animation is the authored one and the
         // PCMF contacts never warp it. Every other layer keeps the solved pose.
         const bool rawAssetPose{(gActiveLayer == ShowcaseLayer::Physics) && options.UalField};
-        const auto applyRawAssetPose = [&]() { ApplyRawAssetPose(loop, *ualPreview, rawAssetPose); };
+        const auto applyRawAssetPose = [&](Pcmf::Pose* OutRawPose, float* OutPhase, bool* OutLoop)
+        { ApplyRawAssetPose(loop, *ualPreview, rawAssetPose, OutPhase, OutRawPose, OutLoop); };
         Render::SceneRenderer sceneRenderer{};
         sceneRenderer.SetFrame(true);
         if (!sceneRenderer.Initialize(scene))
@@ -3100,21 +4139,44 @@ namespace Cbl::Demo
         std::int32_t renderedFrames{0};
         float accumulator{0.0F};
         std::uint64_t previousCounter{SDL_GetPerformanceCounter()};
+        const std::uint64_t performanceFrequency{
+            std::max<std::uint64_t>(static_cast<std::uint64_t>(1U), SDL_GetPerformanceFrequency())};
+        std::uint64_t nextFrameCounter{previousCounter};
         const bool deterministicCapture{options.FrameLimit > 0};
         LogStats stats{};
         std::uint32_t lastQuality{0U};
         std::uint64_t lastMouseMotionLogMs{0U};
         float lastInfiniteCenter{-1.0e9F};
         std::int32_t loggedPrimitive{loop.GetForcedPrimitive()};
+        std::int32_t visualPrimitive{loop.GetForcedPrimitive()};
         std::uint8_t loggedPreset{loop.GetAutoDrivePreset()};
         std::uint8_t loggedTerrain{options.Terrain};
         bool loggedHud{showHud};
         Pcmf::Pose previousVisualPose{};
-        Pcmf::Vector3 previousVisualRoot{};
         Pcmf::Vector3 previousVisualBody{};
+        Pcmf::Vector3 previousVisualVelocity{};
+        Pcmf::Vector3 currentVisualVelocity{};
+        bool havePreviousVisualVelocity{false};
         float previousVisualYaw{0.0F};
         bool havePreviousVisual{false};
         float visualAlpha{1.0F};
+        float frameSeconds{1.0F / 60.0F};
+        Pcmf::Pose previousRawPose{};
+        Pcmf::Pose currentRawPose{};
+        bool havePreviousRaw{false};
+        bool haveCurrentRaw{false};
+        float previousRawPhase{0.0F};
+        float currentRawPhase{0.0F};
+        bool havePreviousRawPhase{false};
+        bool haveCurrentRawPhase{false};
+        bool rawPhaseLoops{false};
+        Pcml::ContactGroundingResult previousGrounding{};
+        Pcml::ContactGroundingResult currentGrounding{};
+        bool havePreviousGrounding{false};
+        bool haveCurrentGrounding{false};
+        Pcmf::Quaternion visualFoot[2]{};
+        Pcmf::Vector3 visualAnkle[2]{};
+        bool haveVisualFoot[2]{false, false};
 
         while (running)
         {
@@ -3208,6 +4270,16 @@ namespace Cbl::Demo
                         // L-forward grid behind a misleading diagonal and a distant ground edge.
                         camera.SetDistance(options.CameraDistance);
                         camera.SetOrbitAngles(options.CameraYaw, options.CameraPitch);
+                        havePreviousVisual = false;
+                        havePreviousRaw = false;
+                        haveCurrentRaw = false;
+                        havePreviousRawPhase = false;
+                        haveCurrentRawPhase = false;
+                        havePreviousGrounding = false;
+                        haveCurrentGrounding = false;
+                        haveVisualFoot[0] = false;
+                        haveVisualFoot[1] = false;
+                        visualPrimitive = loop.GetForcedPrimitive();
                         runtimeFailed = false;
                         failureReported = false;
                     }
@@ -3227,7 +4299,17 @@ namespace Cbl::Demo
                         ResetMotionFieldState();
                         BuildRenderScene(options.Terrain, scene, loop.GetBodyPosition().X);
                         (void)sceneRenderer.Initialize(scene);
-                        loop.SetTerrain(options.Terrain);
+                        loop.SetScenePreset(options.Terrain);
+                        loop.SetGroundModel(Cbl::Demo::PcmfLab::MakeGroundModel(options.Terrain));
+                        havePreviousVisual = false;
+                        havePreviousRaw = false;
+                        haveCurrentRaw = false;
+                        havePreviousRawPhase = false;
+                        haveCurrentRawPhase = false;
+                        havePreviousGrounding = false;
+                        haveCurrentGrounding = false;
+                        haveVisualFoot[0] = false;
+                        haveVisualFoot[1] = false;
                         runtimeFailed = false;
                         failureReported = false;
                     }
@@ -3262,9 +4344,33 @@ namespace Cbl::Demo
                 ResetMotionFieldState();
                 BuildRenderScene(options.Terrain, scene, loop.GetBodyPosition().X);
                 (void)sceneRenderer.Initialize(scene);
-                loop.SetTerrain(options.Terrain);
+                loop.SetScenePreset(options.Terrain);
+                loop.SetGroundModel(Cbl::Demo::PcmfLab::MakeGroundModel(options.Terrain));
+                havePreviousVisual = false;
+                havePreviousRaw = false;
+                haveCurrentRaw = false;
+                havePreviousRawPhase = false;
+                haveCurrentRawPhase = false;
+                havePreviousGrounding = false;
+                haveCurrentGrounding = false;
+                haveVisualFoot[0] = false;
+                haveVisualFoot[1] = false;
+                visualPrimitive = loop.GetForcedPrimitive();
                 runtimeFailed = false;
                 failureReported = false;
+            }
+            if (loop.GetForcedPrimitive() != visualPrimitive)
+            {
+                visualPrimitive = loop.GetForcedPrimitive();
+                havePreviousVisual = false;
+                havePreviousRaw = false;
+                haveCurrentRaw = false;
+                havePreviousRawPhase = false;
+                haveCurrentRawPhase = false;
+                havePreviousGrounding = false;
+                haveCurrentGrounding = false;
+                haveVisualFoot[0] = false;
+                haveVisualFoot[1] = false;
             }
             const bool* keys{SDL_GetKeyboardState(nullptr)};
             // The showcase layers are auto-driven inside Pcml: the physics layer follows
@@ -3277,8 +4383,14 @@ namespace Cbl::Demo
             if (deterministicCapture)
             {
                 // One fixed tick per rendered frame keeps --frames and the capture tick exact.
-                applyRawAssetPose();
+                applyRawAssetPose(nullptr, nullptr, nullptr);
                 loop.SetInput(input);
+                if ((options.SwitchPrimitive >= 0) &&
+                    (renderedFrames == static_cast<std::uint64_t>(options.SwitchFrame)))
+                {
+                    loop.SetForcedPrimitive(options.SwitchPrimitive);
+                    applyRawAssetPose(nullptr, nullptr, nullptr);
+                }
                 loop.Tick();
                 LogTick(*logger,
                         loop,
@@ -3293,6 +4405,7 @@ namespace Cbl::Demo
                         *logger, loop, static_cast<std::uint64_t>(renderedFrames), ModeName(gActiveLayer));
                 }
                 visualAlpha = 1.0F;
+                frameSeconds = loop.GetConfig().FixedDeltaSeconds;
             }
             else
             {
@@ -3300,25 +4413,61 @@ namespace Cbl::Demo
                 const float deltaSeconds{static_cast<float>(now - previousCounter) /
                                          static_cast<float>(SDL_GetPerformanceFrequency())};
                 previousCounter = now;
-                accumulator += std::clamp(deltaSeconds, 0.0F, 0.1F);
+                const float frameDelta{std::clamp(deltaSeconds, 0.0F, 0.1F)};
+                frameSeconds = frameDelta;
+                accumulator += frameDelta;
                 std::uint32_t steps{0U};
                 Pcmf::Pose lastStepPreviousPose{};
-                Pcmf::Vector3 lastStepPreviousRoot{};
                 Pcmf::Vector3 lastStepPreviousBody{};
+                Pcmf::Vector3 lastStepPreviousVelocity{};
                 float lastStepPreviousYaw{0.0F};
+                Pcmf::Vector3 lastStepCurrentVelocity{};
+                Pcmf::Pose lastStepPreviousRaw{};
+                Pcmf::Pose lastStepCurrentRaw{};
+                float lastStepPreviousPhase{currentRawPhase};
+                float lastStepCurrentPhase{-1.0F};
+                bool lastStepPreviousPhaseValid{haveCurrentRawPhase};
+                bool lastStepCurrentPhaseValid{false};
+                bool lastStepCurrentLoop{false};
+                float previousStepPhase{currentRawPhase};
+                bool previousStepPhaseValid{haveCurrentRawPhase};
+                Pcml::ContactGroundingResult lastStepPreviousGrounding{};
+                Pcml::ContactGroundingResult lastStepCurrentGrounding{};
+                bool lastStepPreviousRawValid{haveCurrentRaw};
+                bool lastStepCurrentRawValid{haveCurrentRaw};
+                bool lastStepPreviousGroundingValid{haveCurrentGrounding};
+                Pcmf::Pose previousStepRaw{currentRawPose};
+                Pcml::ContactGroundingResult previousStepGrounding{currentGrounding};
                 while ((accumulator >= loop.GetConfig().FixedDeltaSeconds) && (steps < maxSteps))
                 {
                     accumulator -= loop.GetConfig().FixedDeltaSeconds;
-                    const Pcmf::WorldPose& stepPreviousWorld{loop.GetWorldPose()};
-                    const std::uint32_t stepRootIndex{
-                        std::min(loop.GetSkeleton().RootJoint, loop.GetSkeleton().JointCount - 1U)};
-                    lastStepPreviousRoot = stepPreviousWorld.Joints[stepRootIndex].Translation;
                     lastStepPreviousBody = loop.GetBodyPosition();
+                    lastStepPreviousVelocity = loop.GetBodyVelocity();
                     lastStepPreviousYaw = loop.GetBodyYaw();
                     Pcmf::DecodePose(loop.GetPose(), lastStepPreviousPose);
-                    applyRawAssetPose();
+                    lastStepPreviousRaw = previousStepRaw;
+                    lastStepPreviousRawValid = (steps > 0U) || haveCurrentRaw;
+                    lastStepPreviousPhase = previousStepPhase;
+                    lastStepPreviousPhaseValid = previousStepPhaseValid;
+                    lastStepPreviousGrounding = previousStepGrounding;
+                    lastStepPreviousGroundingValid = (steps > 0U) || haveCurrentGrounding;
+                    Pcmf::Pose stepRawPose{};
+                    float stepPhase{-1.0F};
+                    bool stepPhaseLoop{false};
+                    applyRawAssetPose(&stepRawPose, &stepPhase, &stepPhaseLoop);
                     loop.SetInput(input);
                     loop.Tick();
+                    lastStepCurrentVelocity = loop.GetBodyVelocity();
+                    lastStepCurrentRaw = stepRawPose;
+                    lastStepCurrentRawValid = stepRawPose.JointCount > 0U;
+                    lastStepCurrentPhase = stepPhase;
+                    lastStepCurrentPhaseValid = stepPhase >= 0.0F;
+                    lastStepCurrentLoop = stepPhaseLoop;
+                    lastStepCurrentGrounding = loop.GetContactGrounding();
+                    previousStepRaw = stepRawPose;
+                    previousStepPhase = stepPhase;
+                    previousStepPhaseValid = lastStepCurrentPhaseValid;
+                    previousStepGrounding = lastStepCurrentGrounding;
                     LogTick(*logger,
                             loop,
                             static_cast<std::uint64_t>(renderedFrames),
@@ -3337,9 +4486,39 @@ namespace Cbl::Demo
                 if (steps > 0U)
                 {
                     previousVisualPose = lastStepPreviousPose;
-                    previousVisualRoot = lastStepPreviousRoot;
                     previousVisualBody = lastStepPreviousBody;
                     previousVisualYaw = lastStepPreviousYaw;
+                    if (lastStepCurrentRawValid)
+                    {
+                        currentRawPose = lastStepCurrentRaw;
+                        haveCurrentRaw = true;
+                        if (lastStepPreviousRawValid)
+                        {
+                            previousRawPose = lastStepPreviousRaw;
+                            havePreviousRaw = true;
+                        }
+                    }
+                    if (lastStepPreviousGroundingValid)
+                    {
+                        previousGrounding = lastStepPreviousGrounding;
+                        havePreviousGrounding = true;
+                    }
+                    currentGrounding = lastStepCurrentGrounding;
+                    haveCurrentGrounding = true;
+                    if (lastStepCurrentPhaseValid)
+                    {
+                        currentRawPhase = lastStepCurrentPhase;
+                        haveCurrentRawPhase = true;
+                        rawPhaseLoops = lastStepCurrentLoop;
+                        if (lastStepPreviousPhaseValid)
+                        {
+                            previousRawPhase = lastStepPreviousPhase;
+                            havePreviousRawPhase = true;
+                        }
+                    }
+                    previousVisualVelocity = lastStepPreviousVelocity;
+                    currentVisualVelocity = lastStepCurrentVelocity;
+                    havePreviousVisualVelocity = true;
                     havePreviousVisual = true;
                 }
             }
@@ -3359,10 +4538,11 @@ namespace Cbl::Demo
             {
                 loop.SetInfiniteWindow(loop.GetBodyPosition().X);
                 const float center{loop.GetBodyPosition().X};
-                // The scene owns 64 m ahead and 8 m behind. Rebuilding it every 2 m rebuilt
-                // thousands of grid lines several times per second; refresh only when the
-                // body approaches the trailing edge of that window.
-                if (std::fabs(center - lastInfiniteCenter) >= 16.0F)
+                // The scene keeps a wide margin on both sides and refreshes only after a coarse
+                // move, because rebuilding it every frame re-creates thousands of grid lines.
+                // The render margins in ProceduralTerrain.h keep the generated edge well behind
+                // the body between two rebuilds, so a backward walk never outruns the stairs.
+                if (Scene::InfiniteRenderNeedsRebuild(lastInfiniteCenter, center))
                 {
                     lastInfiniteCenter = center;
                     BuildRenderScene(options.Terrain, scene, center);
@@ -3370,39 +4550,313 @@ namespace Cbl::Demo
                 }
             }
 
-            const Pcmf::Vector3 visibleRoot{
-                loop.GetWorldPose()
-                    .Joints[std::min(loop.GetSkeleton().RootJoint, loop.GetSkeleton().JointCount - 1U)]
-                    .Translation};
             const Pcmf::Vector3 currentBody{loop.GetBodyPosition()};
             const float currentYaw{loop.GetBodyYaw()};
             Pcmf::Pose visiblePose{};
             Pcmf::DecodePose(loop.GetPose(), visiblePose);
             Pcmf::Pose renderPose{visiblePose};
-            Pcmf::Vector3 renderRoot{visibleRoot};
+            Pcmf::Vector3 renderRoot{};
             Pcmf::Vector3 renderBody{currentBody};
             float renderYaw{currentYaw};
+            const float tickSeconds{loop.GetConfig().FixedDeltaSeconds};
+            Pcmf::Vector3 visualTargets[2]{};
+            Pcmf::Quaternion visualFeet[2]{};
             if (havePreviousVisual && (visualAlpha < 1.0F))
             {
                 renderPose = BlendVisualPose(previousVisualPose, visiblePose, visualAlpha);
-                renderRoot =
-                    Pcmf::Vector3{previousVisualRoot.X + ((visibleRoot.X - previousVisualRoot.X) * visualAlpha),
-                                  previousVisualRoot.Y + ((visibleRoot.Y - previousVisualRoot.Y) * visualAlpha),
-                                  previousVisualRoot.Z + ((visibleRoot.Z - previousVisualRoot.Z) * visualAlpha)};
-                renderBody =
-                    Pcmf::Vector3{previousVisualBody.X + ((currentBody.X - previousVisualBody.X) * visualAlpha),
-                                  previousVisualBody.Y + ((currentBody.Y - previousVisualBody.Y) * visualAlpha),
-                                  previousVisualBody.Z + ((currentBody.Z - previousVisualBody.Z) * visualAlpha)};
+                if (havePreviousVisualVelocity && (tickSeconds > 1.0e-6F))
+                {
+                    // A linear body blend keeps the per-tick position exact but leaves a velocity
+                    // step at every tick; with the authored row profile that step reads as a
+                    // 60 Hz lurch. Match the endpoint velocities instead: the tick positions and
+                    // the kernel velocities are both known, so a cubic Hermite is C1 and keeps
+                    // the same displacement over the tick. Z stays linear because the support
+                    // height is a phase-2 constraint, not a ballistic velocity.
+                    renderBody =
+                        Pcmf::Vector3{HermiteVisual(previousVisualBody.X,
+                                                    currentBody.X,
+                                                    previousVisualVelocity.X,
+                                                    currentVisualVelocity.X,
+                                                    tickSeconds,
+                                                    visualAlpha),
+                                      HermiteVisual(previousVisualBody.Y,
+                                                    currentBody.Y,
+                                                    previousVisualVelocity.Y,
+                                                    currentVisualVelocity.Y,
+                                                    tickSeconds,
+                                                    visualAlpha),
+                                      previousVisualBody.Z + ((currentBody.Z - previousVisualBody.Z) * visualAlpha)};
+                }
+                else
+                {
+                    renderBody =
+                        Pcmf::Vector3{previousVisualBody.X + ((currentBody.X - previousVisualBody.X) * visualAlpha),
+                                      previousVisualBody.Y + ((currentBody.Y - previousVisualBody.Y) * visualAlpha),
+                                      previousVisualBody.Z + ((currentBody.Z - previousVisualBody.Z) * visualAlpha)};
+                }
                 renderYaw = previousVisualYaw +
                             (std::remainder(currentYaw - previousVisualYaw, 6.283185307179586F) * visualAlpha);
             }
+            // The tick pose already carries the phase-2 latch and plane state. Blending those
+            // output poses leaves a one- or two-tick correction ramp, which reads as a 30 Hz step
+            // on a slope. The pure-physics layer instead blends the authored clip pose and the
+            // grounding targets, then runs one display-frame leg solve per limb. Stairs keep the
+            // tick solve because their foothold plan is a discrete tread, and deterministic
+            // captures keep the exact tick pose so --frames stays reproducible.
+            const bool visualGrounding{!deterministicCapture && (gActiveLayer == Cbl::Demo::ShowcaseLayer::Physics) &&
+                                       loop.HasPoseOverride() && (options.Terrain != 3U) && havePreviousRaw &&
+                                       haveCurrentRaw && havePreviousGrounding && haveCurrentGrounding &&
+                                       havePreviousRawPhase && haveCurrentRawPhase && (visualAlpha < 1.0F)};
+            if (visualGrounding)
+            {
+                // Sample the authored clip at the display phase instead of blending two tick poses.
+                // The phase advances with the tick, so the upper body keeps its authored angular
+                // velocity even when a tick boundary falls between two display frames.
+                float phaseDelta{currentRawPhase - previousRawPhase};
+                if (rawPhaseLoops && (phaseDelta < 0.0F))
+                {
+                    phaseDelta += 1.0F;
+                }
+                float renderPhase{previousRawPhase + (phaseDelta * visualAlpha)};
+                if (rawPhaseLoops)
+                {
+                    renderPhase -= std::floor(renderPhase);
+                }
+                Pcmf::Pose sampledPose{};
+                if (SampleAssetPoseAtPhase(loop, *ualPreview, renderPhase, sampledPose))
+                {
+                    renderPose = sampledPose;
+                }
+                else
+                {
+                    renderPose = BlendVisualPose(previousRawPose, currentRawPose, visualAlpha);
+                }
+                Pcmf::WorldPose visualWorld{};
+                Pcmf::EvaluateFk(loop.GetSkeleton(), renderPose, renderBody, renderYaw, visualWorld);
+                const Pcmf::Vector3 fallbackSide{std::cos(renderYaw), std::sin(renderYaw), 0.0F};
+                const float maxReach{loop.GetGroundingConfig().MaxReachScale};
+                const std::uint32_t limbCount{
+                    std::min<std::uint32_t>(loop.GetSkeleton().LimbCount, Pcml::GroundProbeLimbCount)};
+                for (std::uint32_t limb{0U}; limb < limbCount; ++limb)
+                {
+                    const Pcml::ContactLimbResult& from{previousGrounding.Limbs[limb]};
+                    const Pcml::ContactLimbResult& to{currentGrounding.Limbs[limb]};
+                    Pcmf::Vector3 target{Pcmf::Add(Pcmf::Scale(from.TargetAnkle, 1.0F - visualAlpha),
+                                                   Pcmf::Scale(to.TargetAnkle, visualAlpha))};
+                    // A linear target blend plus the render-rate follower below is smoother than a
+                    // velocity-matched cubic here: when the tick target steps at a contact seam,
+                    // the cubic's endpoint slopes overshoot the step instead of spreading it.
+                    Pcmf::Quaternion foot{SlerpVisual(from.Foot, to.Foot, visualAlpha)};
+                    // The clip's authored foot can step a hand's width at a contact seam: the
+                    // swing target arrives faster than the leg can follow, and the sole point
+                    // flips from toe to heel as the foot flattens. A render-rate follower spreads
+                    // that step over several display frames. It changes only the visible pose;
+                    // the tick target, the contact audit, and the plant state stay exact.
+                    const bool visualWalk{loop.GetGroundingConfig().MaxTargetSpeedMps > 0.0F};
+                    const float footFollow{1.0F -
+                                           std::exp(-std::max(frameSeconds, 1.0e-5F) / (visualWalk ? 0.050F : 0.012F))};
+                    const float ankleFollow{
+                        1.0F - std::exp(-std::max(frameSeconds, 1.0e-5F) / (visualWalk ? 0.050F : 0.008F))};
+                    if (!haveVisualFoot[limb])
+                    {
+                        visualAnkle[limb] = target;
+                        visualFoot[limb] = foot;
+                        haveVisualFoot[limb] = true;
+                    }
+                    else
+                    {
+                        visualAnkle[limb] = Pcmf::Add(Pcmf::Scale(visualAnkle[limb], 1.0F - ankleFollow),
+                                                      Pcmf::Scale(target, ankleFollow));
+                        visualFoot[limb] = SlerpVisual(visualFoot[limb], foot, footFollow);
+                    }
+                    target = visualAnkle[limb];
+                    foot = visualFoot[limb];
+                    visualTargets[limb] = target;
+                    visualFeet[limb] = foot;
+                    const Pcmf::Vector3 pole{
+                        Pcmf::Add(Pcmf::Scale(from.Pole, 1.0F - visualAlpha), Pcmf::Scale(to.Pole, visualAlpha))};
+                    const Pcmf::Vector3 side{Pcmf::Add(Pcmf::Scale(from.SideLock, 1.0F - visualAlpha),
+                                                       Pcmf::Scale(to.SideLock, visualAlpha))};
+                    float clampM{0.0F};
+                    (void)Pcml::ContactGrounding::SolveVisualLeg(renderPose,
+                                                                 loop.GetSkeleton(),
+                                                                 limb,
+                                                                 visualWorld,
+                                                                 target,
+                                                                 foot,
+                                                                 pole,
+                                                                 side,
+                                                                 fallbackSide,
+                                                                 maxReach,
+                                                                 clampM);
+                }
+            }
             Pcmf::WorldPose renderWorld{};
             Pcmf::EvaluateFk(loop.GetSkeleton(), renderPose, renderBody, renderYaw, renderWorld);
-            // A host-owned clip pose bobs with its authored pelvis motion. The camera follows the
-            // body root so the bob reads on screen and the ground stays put.
-            const Pcmf::Vector3 cameraRoot{loop.HasPoseOverride() ? renderBody : renderRoot};
-            const Math::Vec3 bodyDemo{ToDemo(cameraRoot)};
-            camera.SetTarget({bodyDemo.x, bodyDemo.y, bodyDemo.z + 0.20F + options.CameraTargetLift});
+            if (renderWorld.JointCount > 0U)
+            {
+                const std::uint32_t rootJoint{std::min(loop.GetSkeleton().RootJoint, renderWorld.JointCount - 1U)};
+                renderRoot = renderWorld.Joints[rootJoint].Translation;
+            }
+            if (options.Trace && (gActiveLayer == Cbl::Demo::ShowcaseLayer::Physics) && haveCurrentGrounding &&
+                havePreviousGrounding && (renderedFrames < 240))
+            {
+                const Pcmf::LimbChain& traceChain{loop.GetSkeleton().Limbs[0]};
+                const Pcml::ContactLimbResult& traceLimb{currentGrounding.Limbs[0]};
+                if (traceChain.AnkleJoint < renderWorld.JointCount)
+                {
+                    const Pcmf::Vector3& ankle{renderWorld.Joints[traceChain.AnkleJoint].Translation};
+                    const Pcmf::Vector3& knee{renderWorld.Joints[traceChain.KneeJoint].Translation};
+                    const Pcmf::Vector3& pelvis{renderWorld.Joints[loop.GetSkeleton().RootJoint].Translation};
+                    const Pcmf::Vector3& spine{
+                        renderWorld.Joints[std::min<std::uint32_t>(1U, renderWorld.JointCount - 1U)].Translation};
+                    const Pcmf::Vector3& lastJoint{renderWorld.Joints[renderWorld.JointCount - 1U].Translation};
+                    const Pcmf::Quaternion& drawnFoot{renderWorld.Joints[traceChain.AnkleJoint].Rotation};
+                    const Pcmf::Quaternion& drawnSpine{
+                        renderWorld.Joints[std::min<std::uint32_t>(1U, renderWorld.JointCount - 1U)].Rotation};
+                    const Pcmf::Vector3 traceTarget{visualGrounding ? visualTargets[0] : traceLimb.TargetAnkle};
+                    const Pcmf::Quaternion traceFoot{visualGrounding ? visualFeet[0] : traceLimb.Foot};
+                    std::printf("render frame=%d tick=%llu a=%.3f body=(%.4f,%.4f,%.4f) "
+                                "root=(%.4f,%.4f,%.4f) pelvis=(%.4f,%.4f,%.4f) "
+                                "spine=(%.4f,%.4f,%.4f) lastJoint=(%.4f,%.4f,%.4f) "
+                                "kneeL=(%.4f,%.4f,%.4f) ankleL=(%.4f,%.4f,%.4f) "
+                                "targetCurL=(%.4f,%.4f,%.4f) targetVisL=(%.4f,%.4f,%.4f) "
+                                "footTargetL=(%.3f,%.3f,%.3f,%.3f) "
+                                "footDrawnL=(%.3f,%.3f,%.3f,%.3f) spineDrawn=(%.3f,%.3f,%.3f,%.3f) lockL=%.3f "
+                                "reasonL=%u suctionL=%u anchL=%u contactL=%u swingL=%u blendL=%.2f "
+                                "stanceL=%.2f gapL=%.3f anchorSlipL=%.3f lockSlipL=%.3f "
+                                "vg=%d raw=%d/%d gnd=%d/%d ph=%d/%d\n",
+                                renderedFrames,
+                                static_cast<unsigned long long>(loop.GetTick()),
+                                static_cast<double>(visualAlpha),
+                                static_cast<double>(renderBody.X),
+                                static_cast<double>(renderBody.Y),
+                                static_cast<double>(renderBody.Z),
+                                static_cast<double>(renderRoot.X),
+                                static_cast<double>(renderRoot.Y),
+                                static_cast<double>(renderRoot.Z),
+                                static_cast<double>(pelvis.X),
+                                static_cast<double>(pelvis.Y),
+                                static_cast<double>(pelvis.Z),
+                                static_cast<double>(spine.X),
+                                static_cast<double>(spine.Y),
+                                static_cast<double>(spine.Z),
+                                static_cast<double>(lastJoint.X),
+                                static_cast<double>(lastJoint.Y),
+                                static_cast<double>(lastJoint.Z),
+                                static_cast<double>(knee.X),
+                                static_cast<double>(knee.Y),
+                                static_cast<double>(knee.Z),
+                                static_cast<double>(ankle.X),
+                                static_cast<double>(ankle.Y),
+                                static_cast<double>(ankle.Z),
+                                static_cast<double>(traceLimb.TargetAnkle.X),
+                                static_cast<double>(traceLimb.TargetAnkle.Y),
+                                static_cast<double>(traceLimb.TargetAnkle.Z),
+                                static_cast<double>(traceTarget.X),
+                                static_cast<double>(traceTarget.Y),
+                                static_cast<double>(traceTarget.Z),
+                                static_cast<double>(traceFoot.X),
+                                static_cast<double>(traceFoot.Y),
+                                static_cast<double>(traceFoot.Z),
+                                static_cast<double>(traceFoot.W),
+                                static_cast<double>(drawnFoot.X),
+                                static_cast<double>(drawnFoot.Y),
+                                static_cast<double>(drawnFoot.Z),
+                                static_cast<double>(drawnFoot.W),
+                                static_cast<double>(drawnSpine.X),
+                                static_cast<double>(drawnSpine.Y),
+                                static_cast<double>(drawnSpine.Z),
+                                static_cast<double>(drawnSpine.W),
+                                static_cast<double>(traceLimb.LockWeight),
+                                static_cast<unsigned int>(traceLimb.LockReleaseReason),
+                                static_cast<unsigned int>(traceLimb.Suction),
+                                static_cast<unsigned int>(traceLimb.Anchored),
+                                static_cast<unsigned int>(traceLimb.Contact),
+                                static_cast<unsigned int>(traceLimb.Swing),
+                                static_cast<double>(traceLimb.Blend),
+                                static_cast<double>(traceLimb.StanceWeight),
+                                static_cast<double>(traceLimb.Gap),
+                                static_cast<double>(traceLimb.AnchorSlipM),
+                                static_cast<double>(traceLimb.LockSlipM),
+                                visualGrounding ? 1 : 0,
+                                havePreviousRaw ? 1 : 0,
+                                haveCurrentRaw ? 1 : 0,
+                                havePreviousGrounding ? 1 : 0,
+                                haveCurrentGrounding ? 1 : 0,
+                                havePreviousRawPhase ? 1 : 0,
+                                haveCurrentRawPhase ? 1 : 0);
+                }
+            }
+            {
+                float renderFootBox{0.0F};
+                for (std::uint32_t limb{0U}; limb < loop.GetSkeleton().LimbCount; ++limb)
+                {
+                    const Pcmf::LimbChain& chain{loop.GetSkeleton().Limbs[limb]};
+                    const std::uint32_t ankleJoint{chain.AnkleJoint};
+                    if (ankleJoint >= renderWorld.JointCount)
+                    {
+                        continue;
+                    }
+                    renderFootBox =
+                        std::max(renderFootBox,
+                                 MeasureRenderFootBox(loop.GetReferenceWorld(), chain, renderWorld.Joints[ankleJoint]));
+                }
+                if ((renderFootBox > 0.005F) && ((renderedFrames % 30) == 0))
+                {
+                    std::printf(
+                        "render-footbox frame=%d pen=%.3f\n", renderedFrames, static_cast<double>(renderFootBox));
+                }
+            }
+            // The pure-physics camera follows the terrain under the body on the endless flat,
+            // slope, and stair windows, not the animated pelvis root. The authored pelvis
+            // translation and the gait bob are motion of the character; following them moved the
+            // whole world up and down every step. A target at a fixed stand height above the
+            // surface keeps the ground steady and lets the bob read on the skin. The staircase
+            // uses its macro line through the tread tops: following the step function itself
+            // moved the camera one riser per tread and read as a jump at every edge. The finite
+            // course keeps the body follow because it has no analytic ground height, and the
+            // fused and animation layers keep their root follow.
+            const bool followGround{(loop.GetConfig().KernelOnly != 0U) && (options.Terrain != 1U)};
+            const Math::Vec3 bodyDemo{ToDemo(renderBody)};
+            Math::Vec3 desiredTarget{bodyDemo.x, bodyDemo.y, bodyDemo.z + 0.20F + options.CameraTargetLift};
+            if (followGround)
+            {
+                float groundZ{0.0F};
+                if (options.Terrain == 2U)
+                {
+                    groundZ = Scene::InfiniteMacroHeight(Scene::InfiniteProfile::Slope, bodyDemo.x);
+                }
+                else if (options.Terrain == 3U)
+                {
+                    groundZ = Scene::InfiniteMacroHeight(Scene::InfiniteProfile::Stairs, bodyDemo.x);
+                }
+                desiredTarget.z = groundZ + loop.GetStandHeight() + 0.20F + options.CameraTargetLift;
+            }
+            else if (!loop.HasPoseOverride())
+            {
+                const Math::Vec3 rootDemo{ToDemo(renderRoot)};
+                desiredTarget.x = rootDemo.x;
+                desiredTarget.y = rootDemo.y;
+                desiredTarget.z = rootDemo.z + 0.20F + options.CameraTargetLift;
+            }
+            if (gHasSmoothedCameraTarget == 0U)
+            {
+                gSmoothedCameraTarget = desiredTarget;
+                gHasSmoothedCameraTarget = 1U;
+            }
+            else
+            {
+                // The camera is a render-frame filter. Using the fixed tick here made its time
+                // constant depend on the display rate: at 240 Hz it followed every tick's body
+                // bob, at 60 Hz it smoothed the same bob. The render delta keeps one wall-clock
+                // response and one visible amount of smoothing on every display.
+                const float alpha{1.0F - std::exp(-std::max(frameSeconds, 1.0e-5F) / 0.12F)};
+                gSmoothedCameraTarget.x += (desiredTarget.x - gSmoothedCameraTarget.x) * alpha;
+                gSmoothedCameraTarget.y += (desiredTarget.y - gSmoothedCameraTarget.y) * alpha;
+                gSmoothedCameraTarget.z += (desiredTarget.z - gSmoothedCameraTarget.z) * alpha;
+            }
+            camera.SetTarget(gSmoothedCameraTarget);
             ualPreview->Update(renderPose);
             if (((renderedFrames % 30) == 0) || options.TraceAlign)
             {
@@ -3440,14 +4894,19 @@ namespace Cbl::Demo
             const Math::Mat4 viewProjection{camera.GetProjectionMatrix(static_cast<float>(std::max(width, 1)) /
                                                                        static_cast<float>(std::max(height, 1))) *
                                             camera.GetViewMatrix()};
+            Pcml::GroundProbePose visibleProbes[Pcml::GroundProbeLimbCount][Pcml::GroundProbeCount]{};
+            const bool haveVisibleProbes{loop.EvaluateGroundProbes(renderWorld, visibleProbes)};
             ualPreview->Render(renderRoot, renderYaw, viewProjection);
             draw.BeginFrame();
             draw.SetDepthTestEnabled(false);
             if (!options.HideDebug)
             {
                 DrawSkeleton(draw, loop.GetSkeleton(), renderWorld);
-                DrawSolesAndFeet(draw, loop.GetSkeleton(), renderWorld);
-                DrawContactEvidence(draw, loop, loop.GetSkeleton(), renderWorld);
+                if (!gShowGroundProbes)
+                {
+                    DrawSolesAndFeet(draw, loop.GetSkeleton(), renderWorld);
+                    DrawContactEvidence(draw, loop, loop.GetSkeleton(), renderWorld);
+                }
                 DrawPredictionAndFootholds(draw, loop);
                 DrawBodyAndAim(draw, loop, renderBody, renderRoot, renderYaw);
             }
@@ -3477,6 +4936,14 @@ namespace Cbl::Demo
                            static_cast<float>(pixelHeight) / static_cast<float>(windowHeight));
             }
             ImGui::NewFrame();
+            if (!options.HideDebug)
+            {
+                DrawSkeletonDots(loop.GetSkeleton(), renderWorld, viewProjection);
+                if (gShowGroundProbes && haveVisibleProbes)
+                {
+                    DrawProbeOverlay(visibleProbes, viewProjection);
+                }
+            }
             if (!options.HideUi)
             {
                 if (gActiveLayer == Cbl::Demo::ShowcaseLayer::Animation)
@@ -3519,7 +4986,8 @@ namespace Cbl::Demo
             ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
             ++renderedFrames;
-            const bool finish{(options.FrameLimit > 0) && (renderedFrames >= options.FrameLimit)};
+            const bool captureFrame{(options.CaptureFrame >= 0) && (renderedFrames >= options.CaptureFrame)};
+            const bool finish{((options.FrameLimit > 0) && (renderedFrames >= options.FrameLimit)) || captureFrame};
             bool screenshotOk{true};
             if ((options.ScreenshotPath != nullptr) && finish)
             {
@@ -3535,6 +5003,27 @@ namespace Cbl::Demo
                 }
             }
             window.SwapBuffers();
+            // A display rate that is not a multiple of the tick rate samples a 60 Hz simulation on a
+            // 2/3-frame grid. Cap to a tick multiple (120 Hz default) so every tick spans the same
+            // number of display frames; the deterministic capture path is exempt so --frames stays
+            // one tick per frame.
+            if (!deterministicCapture && !finish && (options.FrameCapHz > 0))
+            {
+                const std::uint64_t interval{
+                    std::max<std::uint64_t>(static_cast<std::uint64_t>(1U),
+                                            performanceFrequency / static_cast<std::uint64_t>(options.FrameCapHz))};
+                nextFrameCounter += interval;
+                const std::uint64_t now{SDL_GetPerformanceCounter()};
+                if (now < nextFrameCounter)
+                {
+                    const std::uint64_t remaining{nextFrameCounter - now};
+                    SDL_DelayPrecise((remaining * 1000000000ULL) / performanceFrequency);
+                }
+                else
+                {
+                    nextFrameCounter = now;
+                }
+            }
             if (finish)
             {
                 running = false;

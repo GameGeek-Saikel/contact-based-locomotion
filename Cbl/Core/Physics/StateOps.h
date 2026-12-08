@@ -79,6 +79,17 @@ namespace Cbl::Kernel::Physics
      */
     [[nodiscard]] CanonicalState SetVelocity(const CanonicalState& InState, const VelocityVector& InVelocity) noexcept;
 
+    /**
+     * @brief 只写水平速度并清零竖直分量，不缩短输入的水平向量。
+     *
+     * @ref SetVelocity 把方向量化为 Q0.15 后直接用输入模长作为速率。纯轴向的单位方向无法精确
+     * 表示（32767/32768），重建出的向量比输入短约 `|v| / 32768`。地面约束每个 tick 都要清零竖直
+     * 速度，若走 @ref SetVelocity，这个缩短会逐 tick 累积成可测的速率衰减。本入口按量化后的方向
+     * 长度补偿速率，使 `speed * direction` 在一个速率量子内等于输入的水平向量。
+     */
+    [[nodiscard]] CanonicalState SetHorizontalVelocity(const CanonicalState& InState,
+                                                       const VelocityVector& InVelocity) noexcept;
+
     [[nodiscard]] VelocityVector GetVelocity(const CanonicalState& InState) noexcept;
 
     /**

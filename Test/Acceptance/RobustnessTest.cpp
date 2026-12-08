@@ -392,7 +392,7 @@ namespace Cbl::Tests
             //
             // 本行原先断言 Σ N_k == m·g，即"不含 cos(theta)"的旧口径——在 45° / 30° 两个非平坦场景里
             // 那等于要求法向托底过量 1/cos(theta) 倍，既是 D-1 的表现也是它的回归锁被写成错误方向的原因
-            // （见 Docs/Reference/KernelArchitecture.md §29）。
+            // （见 Docs/Architecture/Kernel.md 的接触与负载模型）。
             const double nx{static_cast<double>(TestCase.NormalX)};
             const double nz{static_cast<double>(TestCase.NormalZ)};
             const double length{std::sqrt((nx * nx) + (nz * nz))};

@@ -563,13 +563,26 @@ namespace Cbl::Pcmf
             facingX /= facingLength;
             facingY /= facingLength;
         }
-        const float forward{(velocityX * facingX) + (velocityY * facingY)};
+        // Direction selection must be able to start a lateral walk from rest. Body velocity is
+        // feedback, not intent: at rest it is zero, so a strafe input would select Forward and
+        // never create the lateral velocity that would change the choice. Use the query intent
+        // while the body is nearly stationary, then hand back to the measured velocity.
+        const float intentMagnitude{static_cast<float>(InQuery.IntentMagnitude) / 32768.0F};
+        float directionX{velocityX};
+        float directionY{velocityY};
+        const bool intentDrives{(speed < 0.15F) && (intentMagnitude > 0.10F)};
+        if (intentDrives)
+        {
+            directionX = static_cast<float>(InQuery.IntentDirection.X) / 32767.0F;
+            directionY = static_cast<float>(InQuery.IntentDirection.Y) / 32767.0F;
+        }
+        const float forward{(directionX * facingX) + (directionY * facingY)};
         // The clip tags use the source's lateral convention: the left family (Walk_L, Jog_Left)
         // travels +Y here and is tagged StrafeLeft. Keep the sign aligned with the clip table in
         // Demo/Animation/MotionAdapter.cpp; flipping it selects the opposite clip.
-        const float lateral{(velocityX * facingY) - (velocityY * facingX)};
+        const float lateral{(directionX * facingY) - (directionY * facingX)};
 
-        if (speed < 0.15F)
+        if ((speed < 0.15F) && !intentDrives)
         {
             if (InAimOffset >= (InSettings.AimTurnAngle * 0.8F))
             {

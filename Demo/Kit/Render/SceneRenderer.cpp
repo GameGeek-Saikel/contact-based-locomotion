@@ -43,7 +43,10 @@ namespace Cbl::Demo::Render
 
     bool SceneRenderer::Initialize(const Scene::TestScene& InScene) noexcept
     {
-        if (!SurfaceShader.Build(Shaders::SceneVertexSource, Shaders::SceneFragmentSource))
+        // The scene geometry is streamed and rebuilt every few metres; the shader source is
+        // static. Build it once and only re-upload the meshes on a scene rebuild. Recompiling and
+        // relinking the program in the render loop was a periodic multi-millisecond hitch.
+        if (!SurfaceShader.IsValid() && !SurfaceShader.Build(Shaders::SceneVertexSource, Shaders::SceneFragmentSource))
         {
             return false;
         }
@@ -78,6 +81,12 @@ namespace Cbl::Demo::Render
         SurfaceShader.SetVector3("LightDirection", LightX, ZUp ? -LightZ : LightY, ZUp ? LightY : LightZ);
 
         SolidMesh.Draw();
+        // Pull the debug lines one depth unit toward the camera. The stair grid sits 0.01 mm
+        // above the tread, which is inside the depth-buffer resolution and flickers without a
+        // bias; the geometric offset stays negligible instead of being inflated for z-fighting.
+        glEnable(GL_POLYGON_OFFSET_LINE);
+        glPolygonOffset(-1.0F, -1.0F);
         LineMesh.Draw();
+        glDisable(GL_POLYGON_OFFSET_LINE);
     }
 }  // namespace Cbl::Demo::Render

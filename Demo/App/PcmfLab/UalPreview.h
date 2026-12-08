@@ -151,6 +151,38 @@ namespace Cbl::Demo::PcmfLab
         [[nodiscard]] const std::vector<ClipContact>& GetClipContacts(std::int32_t InClip,
                                                                       std::uint32_t InLimb) const noexcept;
 
+        /**
+         * @brief Measured swing-foot clearance of one clip and limb, metres.
+         *
+         * The analysis samples the lowest sole point over the cycle; its peak is how high the
+         * animation can lift that foot. A stepped surface whose riser exceeds this value cannot
+         * be cleared by the clip.
+         */
+        [[nodiscard]] float GetClipFootLift(std::int32_t InClip, std::uint32_t InLimb) const noexcept;
+
+        /**
+         * @brief Authored stance reach of one clip, metres.
+         *
+         * The largest body-root-to-lowest-sole distance over the clip's contact frames: the body
+         * height the animation expects when its stance boot is on the ground. The pure-physics
+         * correction uses it as the body height above the support plane, so the authored leg
+         * extension survives instead of being folded into a crouch calibrated for a walk.
+         */
+        [[nodiscard]] float GetClipStanceReach(std::int32_t InClip) const noexcept;
+
+        /**
+         * @brief Baked plantedness curve of one clip and limb.
+         *
+         * Entry `k` is the plantedness at the clip phase `k / ClipPlantWeightSamples`; see
+         * @ref ClipContactSet::PlantWeight for the bake. The curve is all zero when the analysis has
+         * not run for the clip; @ref HasClipPlantWeight reports whether it holds data.
+         */
+        [[nodiscard]] const std::array<float, ClipPlantWeightSamples>& GetClipPlantWeight(
+            std::int32_t InClip, std::uint32_t InLimb) const noexcept;
+
+        /** @return True when @ref GetClipPlantWeight holds a baked curve for that clip and limb. */
+        [[nodiscard]] bool HasClipPlantWeight(std::int32_t InClip, std::uint32_t InLimb) const noexcept;
+
         /** @return How far the retarget sole plane sits above the skinned sole, metres. */
         [[nodiscard]] float GetMeshSoleOffset(std::uint32_t InLimb) const noexcept;
 
@@ -161,6 +193,12 @@ namespace Cbl::Demo::PcmfLab
          * settings; the drive opens its plants on the windows this produces.
          */
         [[nodiscard]] bool DetectClipContacts(const ContactDetectSettings& InSettings) noexcept;
+
+        /** Store the detection settings without analyzing every clip. */
+        void SetContactSettings(const ContactDetectSettings& InSettings) noexcept;
+
+        /** Analyze one clip on first use; repeated calls return the cached result. */
+        [[nodiscard]] bool EnsureClipContacts(std::int32_t InClip) noexcept;
 
         /** Draw the UAL character at the PCMF body root. */
         void Render(const Pcmf::Vector3& InBodyPosition, float InBodyYaw, const Math::Mat4& InViewProjection) noexcept;
@@ -232,10 +270,37 @@ namespace Cbl::Demo::PcmfLab
 
         [[nodiscard]] bool BuildRetargetSkeleton(std::int32_t InRootNode, std::int32_t InPelvisNode) noexcept;
 
+        /**
+         * @brief Recalibrate the phase-1 probe anchors at the A/T reference pose.
+         *
+         * The bind mesh can differ from the visible foot shape. When the asset carries an
+         * c A_TPose clip, skin the foot at that pose and store the joint-relative sole offset;
+         * without the clip the bind calibration from @ref BuildRetargetSkeleton remains.
+         */
+        [[nodiscard]] bool CalibrateContactProbes() noexcept;
+
         [[nodiscard]] bool BuildPrimitiveTable() noexcept;
 
-        /** Measure each showcase clip's body-ground velocity from its detected contact windows. */
-        [[nodiscard]] bool MeasureClipMotion() noexcept;
+        /** Analyze one showcase clip and write its contacts, lift, reach, and measured motion. */
+        [[nodiscard]] bool AnalyzeShowcaseClip(std::uint32_t InShowcaseIndex) noexcept;
+
+        /**
+         * @brief Measure the visual swing-foot clearance of one clip.
+         *
+         * The analysis lift is relative to the authored root and omits the clip's pelvis bob
+         * and the retarget sole plane. This samples the same pose the showcase plays, adds the
+         * authored pelvis translation, and returns the highest mesh-sole point over the cycle.
+         */
+        [[nodiscard]] std::array<float, 2> MeasureClipFootLift(std::int32_t InClip) noexcept;
+
+        /**
+         * @brief Measure the body height a clip expects when its stance boot is on the ground.
+         *
+         * Samples the same pose the showcase plays and keeps the largest root-to-lowest-sole
+         * depth over the frames inside a detected contact window. The result is the clip's own
+         * stance reach, independent of the global stand calibration.
+         */
+        [[nodiscard]] float MeasureClipStanceReach(std::int32_t InClip) noexcept;
 
         [[nodiscard]] bool BuildField() noexcept;
 
@@ -260,8 +325,23 @@ namespace Cbl::Demo::PcmfLab
         /** Detected contact windows per asset clip and limb. */
         std::vector<std::array<std::vector<ClipContact>, 2>> ClipContacts{};
 
-        /** Analysis sample rate used by the contact detection, Hz; feeds the speed measurement. */
-        float MotionSampleRateHz{120.0F};
+        /** Detection settings captured by \ref SetContactSettings. */
+        ContactDetectSettings DetectSettings{};
+
+        /** One after the detection settings are stored. */
+        std::uint8_t DetectActive{0U};
+
+        /** Measured swing-foot clearance per asset clip and limb, metres. */
+        std::vector<std::array<float, 2>> ClipFootLift{};
+
+        /** Authored stance reach per asset clip, metres. */
+        std::vector<float> ClipStanceReach{};
+
+        /** Baked plantedness curve per asset clip, limb, and phase sample. */
+        std::vector<std::array<std::array<float, ClipPlantWeightSamples>, 2>> ClipPlantWeight{};
+
+        /** True when the baked plantedness curve of one asset clip and limb holds data. */
+        std::vector<std::array<std::uint8_t, 2>> ClipPlantWeightValid{};
 
         /** Retarget sole plane above the skinned sole, metres, per limb. */
         float MeshSoleOffset[2]{0.0F, 0.0F};

@@ -653,7 +653,7 @@ namespace Cbl::Host::Geometry
      *
      * 球 / 胶囊（按轴线采样）与三角汤没有 OBB 解析式，回退到 @ref BoxCircumscribedSphereRadiusRaw
      * 的外接球扫掠——这是**保守近似**，理由与边界写进
-     * [Docs/Reference/KernelArchitecture.md](../../../Docs/Reference/KernelArchitecture.md) §16。Demo 的静态世界全是 AABB，
+     * [Docs/Architecture/Kernel.md](../../../Docs/Architecture/Kernel.md) §16。Demo 的静态世界全是 AABB，
      * 因此参考场景不会触发这条回退。
      *
      * @param InBox 起点处的定向盒；半长任一非正时返回「未命中」（退化形状不产生扫掠），

@@ -1,0 +1,26 @@
+<svg width="1200" height="380" viewBox="0 0 1200 380" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="cbl-perf-title cbl-perf-desc">
+  <title id="cbl-perf-title">CBL 实测性能</title>
+  <desc id="cbl-perf-desc">开发主机上相对 16.7 ms 帧的逐 tick 开销。</desc>
+  <rect width="1200" height="380" fill="#0c0c0e"/>
+  <text x="60" y="64" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="38" font-weight="700" fill="#ececef" letter-spacing="0.4">实测性能</text>
+  <text x="60" y="96" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="18" fill="#9a9aa6">60 Hz 帧预算 16.7 ms；仅内核与宿主计算</text>
+  <line x1="60" y1="118" x2="1140" y2="118" stroke="#26262e"/>
+
+  <text x="60" y="160" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="13" fill="#9a9aa6">帧预算 16.7 ms</text>
+  <rect x="60" y="172" width="1080" height="36" rx="6" fill="#1b1b22" stroke="#2b2b34"/>
+  <rect x="60" y="172" width="38.9" height="36" rx="6" fill="#e08a3c"/>
+  <text x="112" y="196" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="13.5" fill="#e08a3c">64 角色接触负载 0.605 ms · 3.6%</text>
+
+  <rect x="60" y="250" width="345" height="96" rx="5" fill="#131318" stroke="#2b2b34"/>
+  <text x="80" y="294" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="30" font-weight="700" fill="#e08a3c">0.057%</text>
+  <text x="80" y="320" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="12" fill="#9a9aa6">单角色占帧</text>
+
+  <rect x="420" y="250" width="345" height="96" rx="5" fill="#131318" stroke="#2b2b34"/>
+  <text x="440" y="294" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="30" font-weight="700" fill="#5b9bd5">2.01 µs</text>
+  <text x="440" y="320" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="12" fill="#9a9aa6">驱动步</text>
+
+  <rect x="780" y="250" width="360" height="96" rx="5" fill="#131318" stroke="#2b2b34"/>
+  <text x="800" y="294" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="30" font-weight="700" fill="#7fb069">0 B</text>
+  <text x="800" y="320" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="12" fill="#9a9aa6">稳态分配</text>
+
+</svg>

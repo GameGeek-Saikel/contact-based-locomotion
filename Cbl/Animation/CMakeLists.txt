@@ -11,6 +11,7 @@ add_library(CBLPcmf STATIC
     Pcmf/Pattern.cpp
     Pcmf/Phase.cpp
     Pcmf/Planner.cpp
+    Pcmf/LegIk.cpp
     Pcmf/Solve.cpp
     Pcmf/Pcmf.cpp
 )

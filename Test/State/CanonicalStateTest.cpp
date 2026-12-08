@@ -73,6 +73,23 @@ namespace Cbl::Tests
         EXPECT_DOUBLE_EQ(Math::DequantizeDirectionAxis(state.DirectionZ), 0.0);
     }
 
+    TEST(CanonicalState, HorizontalVelocityRoundTripDoesNotDecay)
+    {
+        // A ground constraint clears the vertical velocity every tick. The Q0.15 direction cannot
+        // represent a pure axis exactly, so a plain SetVelocity round trip shortens the horizontal
+        // vector by speed/32768 per tick. Ten thousand ticks is a 0.33 m/s sink at walk speed.
+        CanonicalState state{MakeWalkingState(1.07, 0.0, 0.0, 80.0)};
+        for (std::uint32_t tick{0U}; tick < 10000U; ++tick)
+        {
+            const VelocityVector velocity{Physics::GetVelocity(state)};
+            state = Physics::SetHorizontalVelocity(state, VelocityVector{velocity.X, velocity.Y, 0.0});
+        }
+        const VelocityVector velocity{Physics::GetVelocity(state)};
+        EXPECT_NEAR(velocity.X, 1.07, 2.0 * Math::SpeedQuantum);
+        EXPECT_NEAR(velocity.Y, 0.0, 2.0 * Math::SpeedQuantum);
+        EXPECT_NEAR(velocity.Z, 0.0, 2.0 * Math::SpeedQuantum);
+    }
+
     TEST(CanonicalState, ClampSpeedCapsAtMaximum)
     {
         const CanonicalState state{MakeWalkingState(6.0, 0.0, 0.0, 80.0)};

@@ -1,127 +1,99 @@
-# System overview
+# Architecture overview
 
-CBL is a data-driven locomotion architecture. A designer authors one contact row per animation, contact part, and contact
-index; a deterministic kernel turns the active rows into a body impulse; the animation layer proposes pose and the next
-drive directive. One layer owns each quantity, and one data model describes the drive.
+CBL separates displacement, pose, and the contract between them. The kernel owns horizontal
+body motion; the host owns geometry, pose, and the visible root; the coupling owns the
+directive slot between a pose proposal and the kernel.
 
-## Three layers
+## Layers
 
-| Layer | Owns | Code | Reads |
+| Layer | Owns | Code | Status |
 |---|---|---|---|
-| Kernel | Horizontal position and velocity, contact and load, drive, transition brake, cone, collision, accounted height and facing, the energy ledger | `Cbl/Core`, `Cbl/Math` | The `DriveBank`, the committed `DriveDirective`, host contact evidence |
-| Coupling | The typed contract, the directive slot, prediction, correction, the plan and motion ledgers | `Cbl/Coupling` | `MotionQuery`, `MotionReport` |
-| Animation | Pose, phase, the contact plan, anchors, the next directive proposal | `Cbl/Animation/Pcmf` | `MotionQuery`, the kernel's per-limb force echo |
+| Kernel | Position, velocity, contact load, drive, brake, cone, collision, facing, energy | `Cbl/Core`, `Cbl/Math` | Supported |
+| Coupling | Motion contract, directive slot, plan slot, prediction, correction, ledgers | `Cbl/Coupling` | Used by the PCMF and the showcase |
+| PCMF | Pose, phase, field blend, anchors, proposed directive | `Cbl/Animation/Pcmf` | Used by the fused and animation layers |
+| Host | Clip sampling, probes, grounding, terrain, render, input | `Demo/App`, `Demo/Kit`, `Demo/Animation` | Pure physics is supported |
+| Studio | Analysis, row authoring, bank bake, replay, export | `Tools` | Supported |
 
-The kernel is the only writer of horizontal position, horizontal velocity, contact state, and the energy ledger. The
-animation is the only writer of pose. The coupling writes neither; it validates, commits the directive, predicts the
-report, and corrects the same-tick pose. A host may replace the animation behind the contract without changing the
-kernel.
+The pure-physics showcase is the only demo surface with an acceptance suite. The fused and
+animation layers build and start, but they are experimental: their probes are not part of the
+supported contract and are not advertised as passing.
 
 ## One data model
 
-A drive row is keyed by `(animation, part, contact index)`. The row carries the forward lobe of a signed whole-body
-contact impulse, the onset after contact, the sampled signed shape over the delivery window, and the row's minimum
-static friction demand. The row is data; the kernel has no state table and no second drive channel.
+A drive row is keyed by `(animation, part, contact index)`. It carries the forward lobe of a
+signed whole-body contact impulse, an onset, a sampled signed curve, and a minimum friction
+demand. The row is data; the kernel has no clip name, bone name, or target speed.
 
 | Source | Owner | Content |
 |---|---|---|
-| Locomotion profile | Movement designer | Per animation, part, and contact index: `friction`, `onset`, `impulse`, and `shape` |
-| Project config | Technical artist and technical director | Character, world, analysis, animation identity, and part-to-limb/contact binding |
+| `LocomotionProfile.toml` | Movement designer | Per animation, limb, and contact index: `friction`, `onset`, `impulse`, `shape` |
+| `ProjectConfig.toml` | Technical artist | Character, world, analysis, medium, binding |
+| `Binding.toml` | Bake input | Animation identity, part-to-limb map, contact indices |
+| `ProjectTuning.toml` | Technical director | Tick rate, gravity, medium, policy |
 
-A value that appears in neither document does not exist. The profile is the only designer surface and is normative
-as written; see [Locomotion profile](../Reference/LocomotionProfile.md). The binding never adds a drive value; see
-[Project config](../Reference/ProjectConfig.md). Stride, cadence, stance window, and loop speed are derived at bake
-time from the field primitive table and the clip analysis; they are not authored sources.
+Stride, cadence, stance window, and loop entry speed are measured by the clip analysis at bake
+time. They are not authored values.
 
-## The kernel input
-
-The kernel reads two data blocks every tick:
-
-- A `DriveBank`, baked from the two documents. A row carries numeric animation, part, and contact-index identifiers,
-  the stance and onset windows in ticks, the quantized impulse vector, the sampled cumulative curve, the friction
-  demand, and the limb channel. The bank has no text and no asset names.
-- A committed `DriveDirective`. It names the active animation identifiers, their Q16 weights, the active contact index
-  for each limb, and the release tick of each plant. The animation proposes the directive; the coupling commits it; the
-  kernel consumes only a committed directive.
-
-The kernel resolves the active rows into one `ResolvedRow` per limb and advances the plants. It also reads the input
-snapshot and the intent (direction, magnitude, movement-input presence, turn request) for the transition brake, the
-facing channel, and the intent comparison. It never reads a clip name, a bone name, a float animation weight, or a
-target speed.
-
-## The tick
+## The pure-physics tick
 
 ```text
-tick N
-  1  input          the host's windowed samples merge into one InputSnapshot
-  2  intent         unit direction, magnitude, movement-input presence, turn request
-  3  directive      apply the DriveDirective committed at the end of N-1
-  4  contact        the host probe evidence becomes the contact budget and the per-limb load
-  5  resolve        the active rows blend into one ResolvedRow per limb
-  6  plants         open, advance, enable, close; sample onset, net impulse, and curve
-  7  brake          the transition brake on a no-input or intent-direction-change tick
-  8  demand         the signed curve share per plant
-  9  cone           one resultant per plant; brake first, drive scaled
- 10  gravity        the slope impulse with a confirmed contact
- 11  forced         the external impulse and its yaw term
- 12  integrate      v += (J_brake + J_drive + J_gravity + J_forced) / m;
-                     drive is sustained: p += 0.5 * (v0 + v1) * dt
- 13  slide          collide and slide
- 14  facing         the accounted turn channel
- 15  write          quantized state, plant counters, energy and angular ledgers, report
- 16  query          state N, contact, support, the applied directive, aim
- 18  predict        the report channels the committed directive supports for this tick
- 19  animation      pose N; propose the drive directive for N+1
- 20  report         pose, phase, anchors, per-limb force echo, proposed directive
- 21  correct        the predicted report against the actual one
- 22  commit         validate and commit the directive for N+1
- 23  snapshot       quantized state, contact evidence hash, report, ledgers
+frame
+  1  host samples the selected UAL clip at the current phase
+  2  host analyzes the clip once, then caches its contact windows and motion
+  3  host builds the intent and advances the kernel body
+  4  kernel updates contact load, plants, brake, cone, gravity, and fixed state
+  5  host grounds the feet, solves the legs, and writes the visible pose
+  6  host applies the display root and renders
 ```
 
-The directive is causal: tick N runs the directive committed at the end of N-1. The animation at N proposes N+1; the
-coupling validates it against the corrected report and commits it at the tick boundary. The animation never commits,
-and the kernel never sees a draft.
+Inside the kernel step (step 3 to 4):
 
-## Design rules
+```text
+1  input          windowed samples -> InputSnapshot
+2  intent         unit direction, magnitude, movement presence, turn request
+3  directive      the committed DriveDirective for this tick
+4  contact        host probe evidence -> contact budget and per-limb load
+5  resolve        active rows -> one ResolvedRow per limb
+6  plants         open, advance, enable, close; sample onset, net impulse, curve
+7  brake          transition brake, distributed by load
+8  support        strength-limited up-slope force
+9  demand         signed curve share per plant
+10  cone          one resultant per plant; brake first, drive scaled
+11  gravity       slope impulse with confirmed contact
+12  integrate     v += (J_brake + J_support + J_drive + J_gravity) / m
+13  slide         collide and slide
+14  facing        accounted turn channel
+15  write         quantized state, plants, ledgers, report
+```
 
-- Input writes no body state. It produces an `InputSnapshot` and a `MotionIntent`.
-- The kernel is the only body writer; the animation is the only pose writer; the coupling is the only directive
-  committer.
-- The drive is a per-row signed contact impulse. Speed is the integral of the delivered net impulse; no path holds a
-  speed setpoint.
-- The drive direction is the row's impulse vector rotated by the body facing into the kernel frame, not the intent
-  direction. The intent selects and phases the animation; the row decides where the contact pushes.
-- The transition brake is a body-level model, not a row. It runs at one medium gravity on a grounded no-input tick or
-  an intent-direction change, is distributed over the loaded plants by normal load, is capped by `m|v|`, and is
-  served before the drive in the same cone.
-- One friction cone runs per plant on the resultant of the brake and the drive. The brake is served first; the drive
-  is scaled by the largest admitted lambda.
-- The row's `friction` is an authoring demand. The runtime cone uses the project material's `mu_s` and `mu_k`; a
-  demand above the material reports a grip flag.
-- The drive delivers the authored impulse in full. Only the friction cone and the slope gravity limit a row; the
-  energy ledger measures and never limits.
-- The energy ledger books every source and loss in channel order and closes within the documented work quantum. The
-  cone clip is reported as a shortfall, not booked as dissipation.
-- The committed directive is authoritative input. A draft, a client-local selection, or a predicted contact never
-  reaches the kernel.
-- The kernel has no names, text, pose, engine types, or per-character policy. Cross-layer data is a fixed-capacity POD
-  block, validated at the boundary.
-- The authoritative drive path is fixed-point and bitwise across supported platforms. The PCMF is floating; it affects
-  pose and the proposed directive, and its decisions are recorded for replay.
-- The height, facing, collision slide, and display root are accounted channels with one writer and one budget each.
+## Ownership rules
 
-## What is not in the model
+- Input writes no body state; it produces an `InputSnapshot` and a `MotionIntent`.
+- The kernel is the only writer of horizontal position, horizontal velocity, contact state,
+  and the energy ledger.
+- The host owns the vertical channel, foot anchors, and the visible root. The kernel owns the
+  horizontal channel that the anchor solve must follow.
+- The coupling commits a directive; the animation only proposes one.
+- The drive direction is the row's impulse vector rotated by facing, not the input direction.
+- Speed is the integral of the delivered net impulse. No path holds a speed setpoint.
 
-The model has no target speed, no speed servo, no second drive channel, no gait table, no animation state machine in
-the kernel, no clip event or gameplay tag in the kernel, no pitch or roll, no falling or landing impulse, no ballistic
-flight, and no contact torque. The body is upright and yaw-only; the load is quasi-static and vertical. See
-[Claim boundary](ClaimBoundary.md) for the physical and accounted channels.
+## Repository layout
 
-## Related documents
+| Path | Content |
+|---|---|
+| `Cbl` | Kernel, coupling contract, PCMF |
+| `Demo` | Supported pure-physics showcase, animation helpers, assets, and reference host |
+| `Tools` | CBL Parameter Studio |
+| `Test` | Kernel, drive, contact, host, and acceptance tests |
+| `Benchmarks` | Kernel, contact, host, and drive microbenchmarks |
+| `Build` | CMake modules, batch entry points, and generated output |
+| `Docs` | This documentation and the paper |
 
-- [Drive model](DriveModel.md), [Drive numbers](DriveNumbers.md): the drive channel, the curve, the brake, and the gates.
-- [Kernel](Kernel.md): authority, contact, load, cone, collision, and facing.
-- [Frame pipeline](FramePipeline.md): the normative tick order.
-- [Motion contract](Contract.md), [Coupling](Coupling.md): the directive slot, query, report, prediction, and correction.
-- [Locomotion profile](../Reference/LocomotionProfile.md) and [Project config](../Reference/ProjectConfig.md): the authoring surfaces.
-- [Numeric model](../Reference/NumericModel.md): quanta, fixed point, and the ledger.
+## Current boundaries
+
+- The body is upright and yaw-only. The kernel has no pitch, roll, or contact torque.
+- Horizontal displacement is contact-impulse physical. Height, facing, collision slide, and
+  the display root are accounted channels with explicit writers and budgets.
+- Ballistic flight, jump, and landing are host-side height behavior in the pure-physics
+  demo, not kernel forces.
+- The fused and animation layers are not acceptance-tested. Do not cite them as evidence.

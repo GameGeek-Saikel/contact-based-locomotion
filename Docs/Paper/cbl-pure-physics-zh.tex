@@ -1,0 +1,292 @@
+\documentclass[UTF8,10pt,a4paper]{ctexart}
+
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,array}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{siunitx}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\hypersetup{
+  unicode=true,
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  citecolor=blue!50!black,
+  urlcolor=blue!50!black,
+  pdftitle={基于接触的移动：面向纯物理角色动画的带符号接触冲量内核},
+  pdfauthor={Saikel-Orado-Liu},
+  pdfkeywords={角色动画, 移动, 接触仿真, 摩擦锥, 确定性仿真}
+}
+
+\graphicspath{{../Assets/}}
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{0pt}
+\captionsetup{font=small,labelfont=bf}
+
+\title{基于接触的移动：面向纯物理角色动画的\\带符号接触冲量内核}
+\author{Saikel-Orado-Liu}
+\date{2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+以动画为先的角色移动已经成熟：Motion Matching 选择姿势，控制器积分输入，根运动、扭曲、
+脚部 IK 与显示接地掩盖不匹配。在这套栈里，移动设计师编写目标速度，身体靠控制器伺服到该
+速度。本文采取相反立场。一个移动技术是一张逐动画的带符号接触行表：最小静摩擦系数、起始
+延迟、以牛顿秒计的整体接触冲量前瓣，以及接触窗口上的带符号发放曲线。确定性内核把活动行
+解析为逐肢 plant，发放带符号冲量，执行一重力过渡制动，对制动、地面强度支撑与驱动施加同一
+摩擦锥，并积分水平位移。速度是结果，不是设定值。纯物理宿主采样一个片段，探测蒙皮鞋底，
+锚定支撑脚并求解腿部；片段只提供姿势，不写身体状态。浏览器工作台分析片段、拟合接触行、
+烘焙驱动库并预览回放。本文给出模型、内核顺序、宿主流水线与实测边界：38 个 CTest 项通过，
+驱动步约 2.0 微秒，接触负载步每个角色约 9.5 微秒。融合层与动画层是实验性的，本文不作主张。
+\end{abstract}
+
+\noindent\textbf{关键词：}角色动画，移动，接触冲量，摩擦锥，确定性仿真
+
+\section{引言}
+
+角色控制器只回答一个问题：这一 tick 之后身体在哪里？现代引擎用动画先行的栈回答
+\cite{ue5,unity,godot}。Motion Matching 从数据库中选择姿势 \cite{clavet2016}；胶囊控制器
+积分输入并处理斜坡、台阶与碰撞；根运动、扭曲与距离匹配对齐片段；脚部 IK、脚锁与显示接地
+让脚靠近表面。这些组件已经成熟。本文不主张它们。
+
+设计师问的是另一个问题：角色能做到什么？走路推多大力？一次接触里多少用于制动、多少用于
+驱动？肢体落地后等多久才发力？在动画先行的栈里，这些量是片段选择、播放率与控制器常数的
+结果。设计师填写的数字是目标速度。
+
+本文把接触变成被编写的量。设计师按动画、肢体与接触索引编写一条带符号接触冲量：以牛顿秒
+计的前瓣、落地后的起始延迟，以及窗口上的采样带符号曲线。曲线可以在推之前或支撑末段收回
+冲量。身体速度是已发放净冲量的积分，不是控制器伺服的目标。稳定循环是一组在一个周期内
+带符号瓣相互抵消的接触行。
+
+本文的贡献是：
+\begin{enumerate}
+  \item 一份带符号接触行契约：每个动画、肢体、接触索引包含摩擦需求、起始延迟、前瓣与
+        采样曲线。
+  \item 一个定点驱动内核：每个肢体一个 plant、一个时钟、一个窗口，对制动与驱动合力施加
+        一个摩擦锥，并维护闭合的能量账本。
+  \item 一个纯物理宿主：采样片段、接地、解腿，让内核在平地、斜坡与楼梯上拥有水平位移。
+  \item 一个工作台：分析片段、拟合接触行、烘焙驱动库并预览回放。
+\end{enumerate}
+
+工作范围刻意收窄。身体直立且只偏航。内核没有俯仰、滚转或接触力矩。竖直高度是宿主的记账
+通道；纯物理宿主在腾空时积分弹道弧。融合层与动画层是实验性的。
+
+\section{相关工作}
+
+Motion Matching \cite{clavet2016} 根据轨迹与特征选择最佳姿势。Inertialization
+\cite{bollo2018} 在没有长混合的情况下消除过渡断点。脚部 IK 与脚锁让支撑脚留在地面；显示
+接地掩盖动画根与身体之间的残差。CBL 使用同一套姿势侧工具，但把位移的编写权移到接触模型。
+
+基于物理的角色动画通常使用刚体或降维模型加跟踪控制器。CBL 更小：一个水平接触冲量、一个
+竖直记账通道与一个摩擦锥。本文不主张通用物理，只主张一个小型、确定性的接触模型足以让编写
+的接触行成为移动来源，同时动画保留其编写的时间与姿势。
+
+\section{模型与主张边界}
+
+内核拥有水平位置、水平速度、接触负载、驱动、过渡制动、摩擦锥、碰撞滑动、记账朝向与能量
+账本。宿主拥有几何、片段采样、脚部探针、竖直通道与可见根。协同层拥有姿势提议与内核之间的
+指令槽。
+
+\begin{table}[htbp]
+\centering
+\caption{物理通道与记账通道。}
+\label{tab:zh-channels}
+\begin{tabular}{@{}L{0.22\linewidth}L{0.16\linewidth}L{0.34\linewidth}L{0.20\linewidth}@{}}
+\toprule
+通道 & 类别 & 写入者与预算 & 失败 \\
+\midrule
+水平位置与速度 & 物理 & 内核；带符号行、制动、支撑、单一摩擦锥 & 无 plant 即无驱动 \\
+接触负载 & 物理 & 内核；接触预算与支撑多边形 & 不可行负载保持支撑 \\
+竖直高度 & 记账 & 宿主；支撑平面与弹道弧 & 无支撑即下落 \\
+朝向 & 记账 & 内核；偏航冲量受上限约束 & 上限裁剪被报告 \\
+碰撞滑动 & 记账 & 内核；法向去除，最多八次扫掠 & 阻塞扫掠 \\
+骨骼姿势 & 表现 & 宿主与 PCMF；有界修正 & 修正上限 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+表~\ref{tab:zh-channels} 是边界。水平位移是接触冲量物理。高度、朝向、碰撞与显示是记账的：
+每个通道都写明写入者、预算与后备行为。负载模型是准静态且竖直的；平衡是支撑多边形约束，
+不是刚体求解。
+
+\section{编写数据}
+
+一行由（动画、肢体、接触索引）键控。它包含：
+\begin{itemize}
+  \item \texttt{friction}：该行要求的最小静摩擦系数。它是报告与设计检查；运行时摩擦锥使用
+        项目介质。
+  \item \texttt{onset}：首个承载 tick 之后到开始发放的延迟，单位为秒。
+  \item \texttt{impulse}：角色坐标系下的前瓣，单位为牛顿秒。
+  \item \texttt{shape}：发放窗口上的采样带符号累积曲线。
+\end{itemize}
+
+行净冲量为 $G(1)\cdot J$，其中 $G(1)$ 是曲线末样本。曲线从零开始，可以高于末样本再回落，
+其正增量之和归一化为一。反向瓣是负增量；该行在推之前或支撑末段收回冲量。
+
+烘焙把名字映射为数字 id，并写出固定容量的驱动库。内核只读一次并在加载时验证。宿主设置
+预验证标志；驱动步只检查魔数与格式，不再扫描整张表。这去掉了每 tick 的 $O(n^2)$ 重复键
+扫描。
+
+\section{内核驱动}
+
+\subsection{解析与 plant}
+
+对每个肢体，内核混合活动行：
+\begin{equation}
+J_{\mathrm{net}} = \sum_i w_i G_i(1) J_i, \qquad
+G(s) = \sum_i w_i G_i(s),
+\end{equation}
+起始延迟与窗口按权重混合。缺失行贡献零，剩余权重不重新归一化。plant 在首个承载 tick
+捕获解析后的行。
+
+一个 plant 有一个时钟、一个窗口与一个有符号计数器。启用 tick 是时钟首次达到起始延迟的
+tick。在该 tick 内核采样净冲量与曲线。每个驱动 tick 发放带符号曲线增量：
+\begin{equation}
+gross = \frac{J_{\mathrm{net}}}{G(1)}, \qquad
+J_k = \mathrm{round}\bigl(gross\,(G(s_{k+1})-G(s_k))\bigr).
+\end{equation}
+最后一个 tick 清空余量，舍入不会留下一个量子。plant 在启用前关闭报告
+\texttt{WindupMiss}；带着余量关闭报告 \texttt{ImpulseShort}。
+
+世界冲量是行向量按记账朝向旋转，而不是输入方向：
+\begin{equation}
+J_{\mathrm{world}} = J_f (\cos\psi,\sin\psi) + J_r (-\sin\psi,\cos\psi).
+\end{equation}
+
+\subsection{过渡制动}
+
+内核在一个介质重力下减速，只在接触承载时，在无移动输入或意图方向改变时：
+\begin{equation}
+\text{无输入：}\quad \Delta v = \min(|v|, a_b\Delta t),
+\end{equation}
+\begin{equation}
+\text{方向改变：}\quad
+r = u_{\mathrm{old}} - (u_{\mathrm{old}}\cdot u_{\mathrm{new}})u_{\mathrm{new}},\quad
+\Delta v = \min(|v\cdot \hat r|, w a_b\Delta t).
+\end{equation}
+制动按法向负载分配，上限为 $m|v|$，在同一摩擦锥里先于驱动被服务，记入接触功，且从不回馈。
+
+\subsection{摩擦锥与积分}
+
+制动、强度受限的上坡支撑与驱动每个 plant 共用一个摩擦锥。制动先被裁剪；支撑与驱动按最大
+$\lambda\in[0,1]$ 缩放，使合力留在静摩擦或动摩擦上限内。被裁剪的冲量不进入身体，作为缺口
+报告，而不是记作耗散。
+
+驱动是持续冲量：速度取 $\Delta v = J/m$，位置取梯形份额 $\tfrac12\Delta v\,\Delta t$。
+制动与外部冲量是 tick 起始冲量。能量账本按通道顺序记账，并在每个 tick 检查闭合。
+
+\section{纯物理宿主}
+
+受支持的产品是 Demo 的纯物理层。它一次播放一个 UAL 片段 \cite{ual}。宿主：
+\begin{enumerate}
+  \item 加载片段并构建重定向后的内核骨架；
+  \item 分析所选片段的接触窗口、着地权重曲线、脚抬升与支撑跨度；
+  \item 在循环相位采样片段姿势并交给回环；
+  \item 探测蒙皮鞋底，把接触分组为支撑平面，锚定支撑脚，解腿并写身体高度；
+  \item 推进内核身体；内核拥有水平位移；
+  \item 在显示帧率插值可见根并重新解两条腿。
+\end{enumerate}
+
+片段分析是惰性的：首个所选片段在第一个 tick 前分析，后续选择复用缓存。首次分析到达时，
+回环用分析出的闭合轨道重新播种入场速度。宿主使用与工作台相同的分析规则与设置，因此可以
+逐片段对比。
+
+地形是平地、有限混合场地、无限斜坡或无限楼梯。斜坡与楼梯围绕身体流式生成；其高度只依赖前向
+坐标，因此横向移动仍在同一剖面上。快速楼梯步态对骨盆与脚部放置使用宏观鼻线平面；离散踏面
+吸附会折叠前腿。
+
+\subsection{楼梯通行与膝的有效性}
+
+楼梯计划是支撑决策，不是地形的隐式结果。设 $v_x$、$v_y$ 为水平身体速度，满足
+\begin{equation}
+|v_x| > 0.05\ \text{m/s} \quad\text{且}\quad |v_x| > 1.25|v_y|
+\end{equation}
+时才按轴对齐处理。轴对齐步态每步规划一个离散踏面；斜向步态不这样做，它使用固定鼻线平面
+\begin{equation}
+z_m(x,y) = \frac{r - n_x x - n_y y}{n_z}
+\end{equation}
+作为支撑，保留编写脚位，并给计划支撑提供载荷而不锚定。纯横向步态保留踏面计划，但不强制
+迈步。速度低于阈值时，位移回退使用同一比例。
+
+另有两道保护。自由摆动目标以片段实测抬脚高度为上限：鞋底不得高于
+$z_{\mathrm{authored}} + \mathrm{lift} + \mathrm{skin}$。当踝目标低于髋时，腿部求解先把上向
+的编写膝极投影到水平面，再做双骨求解。无头审计把结果报告为 \texttt{kneeabove}，把目标到
+踝的差距报告为 \texttt{targetgap}。
+
+\section{工作台}
+
+参数工作台是浏览器应用。它导入 GLB、映射骨架、估计鞋底、采样片段、检测接触、测量滑移与
+地面速度，并推导默认接触行。生成器把每个接触窗口切成 8、12 或 16 个桶，对全部桶与全部行
+求解一个加权最小二乘系统，并在正后缀约束候选与可在末段制动的自由候选之间选择。选择目标
+最小化最大逐关键帧滑移，并对可见滑移与逐肢分布加罚。
+
+预览在平地上通过 CBL plant 映射回放编写的行。holder 跟随回放身体；ghost 跟随实测参考。
+片段保留其编写播放时间。预览是调试视图，不是物理验收。
+
+\section{评估}
+
+开发主机为 Windows，MSVC 19.51，RelWithDebInfo 构建。表~\ref{tab:zh-eval} 列出实测结果。
+内核、驱动、接触、宿主、PCMF、协同、纯物理探针、自检与基准全部通过。
+
+\begin{table}[htbp]
+\centering
+\caption{开发主机实测结果，2026-12。}
+\label{tab:zh-eval}
+\begin{tabular}{@{}L{0.44\linewidth}L{0.24\linewidth}L{0.22\linewidth}@{}}
+\toprule
+工作负载 & 命令 & 结果 \\
+\midrule
+驱动步，预验证驱动库 & \texttt{--drive-only} & \SI{2.014}{\micro\second} \\
+驱动步，每 tick 验证 & \texttt{--drive-only} & \SI{2.283}{\micro\second} \\
+接触负载，64 角色 & \texttt{--contact-only} & \SI{9.456}{\micro\second} \\
+宿主移动 & \texttt{--host-only} & \SI{6}{\micro\second}，0 B \\
+物理启动，单片段 & \texttt{--mode physics} & \SI{384}{\milli\second} \\
+物理启动，26 片段 & \texttt{--dump-clip-analysis} & \SI{496}{\milli\second} \\
+CTest 项 & \texttt{ctest --preset dev} & 38 通过 \\
+工作台单元套件 & \texttt{npm test} & 419 通过，1 跳过 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+接触预算为每角色 tick \SI{0.150}{\milli\second}；实测接触步是其 6.3\%。驱动步不是 Demo 的
+主要成本：片段采样、探针与腿部 IK 在宿主侧。3000 帧斜向楼梯探针报告
+\texttt{kneeabove=0}、无未支撑 stance，目标到踝差距为 \SI{19}{\milli\metre}；横向楼梯探针
+在同一审计下通过。这些数字是测量值，不是 CI 门槛；请在目标 CPU 上重新测量。
+
+\section{局限}
+
+身体直立且只偏航。内核没有俯仰、滚转或接触力矩。竖直高度由宿主记账；纯物理宿主在腾空时
+使用弹道弧。模型不是通用刚体仿真器。
+
+融合层与动画层是实验性的。它们可以构建并启动，但不在验收套件内，也不作为架构证据。纯物理
+探针覆盖平地、斜坡、楼梯、慢跑、横移、一次性片段、片段切换以及斜向与横向楼梯；它们不建立
+动画质量或感知真实感。斜向楼梯支撑使用宏观鼻线平面，而不是离散踏面接触；它是带目标差距
+上限的支撑抽象，不是精确踏面放置的承诺。
+
+过渡制动与地面强度支撑已经实现并测试，但它们的参数是角色能力，不是通用常数。更弱的角色或
+更滑的介质会通过普通积分减速并倒下。
+
+\section{结论}
+
+CBL 把接触变成被编写的量。设计师按动画、肢体与接触索引编写带符号行。确定性内核把行解析为
+plant，在单一摩擦锥下发放，在输入退休时以一重力制动，并积分水平位移。动画提供姿势与接触
+提议，从不写身体状态。纯物理宿主在平地、斜坡与楼梯上闭合回环，使用实测脚锚点与 2.0 微秒
+驱动步。工作台从片段分析到驱动库烘焙与回放闭合编写回环。
+
+\begin{thebibliography}{9}
+\bibitem{ue5} Epic Games. \emph{Unreal Engine 5 Documentation}. \url{https://dev.epicgames.com/documentation/}.
+\bibitem{unity} Unity Technologies. \emph{Unity Manual}. \url{https://docs.unity3d.com/}.
+\bibitem{godot} Godot Engine. \emph{Godot Documentation}. \url{https://docs.godotengine.org/}.
+\bibitem{clavet2016} S. Clavet. \emph{Motion Matching: A Data-Driven Animation Technique}. GDC, 2016.
+\bibitem{bollo2018} D. Bollo. \emph{Inertialization: High-Performance Animation Transitions}. GDC, 2018.
+\bibitem{ual} Quang Phan. \emph{Universal Animation Library}. \url{https://github.com/quangvm0305/Universal-Animation-Library}.
+\end{thebibliography}
+
+\end{document}

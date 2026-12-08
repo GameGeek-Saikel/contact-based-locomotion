@@ -111,6 +111,29 @@ namespace Cbl::Kernel::Physics
         return velocity;
     }
 
+    CanonicalState SetHorizontalVelocity(const CanonicalState& InState, const VelocityVector& InVelocity) noexcept
+    {
+        CanonicalState state{InState};
+        const double speed{std::sqrt((InVelocity.X * InVelocity.X) + (InVelocity.Y * InVelocity.Y))};
+        if (!std::isfinite(speed) || (speed <= 0.0))
+        {
+            state.Speed = Math::QuantizeSpeed(0.0);
+            state.DirectionX = cnl::from_rep<Math::DirectionAxisScalar, std::int16_t>{}(DirectionForwardRaw);
+            state.DirectionY = Math::DirectionAxisScalar{};
+            state.DirectionZ = Math::DirectionAxisScalar{};
+            return state;
+        }
+        state.DirectionX = Math::QuantizeDirectionAxis(InVelocity.X / speed);
+        state.DirectionY = Math::QuantizeDirectionAxis(InVelocity.Y / speed);
+        state.DirectionZ = Math::DirectionAxisScalar{};
+        state = NormalizeDirection(state);
+        const double length{std::sqrt(
+            (Math::DequantizeDirectionAxis(state.DirectionX) * Math::DequantizeDirectionAxis(state.DirectionX)) +
+            (Math::DequantizeDirectionAxis(state.DirectionY) * Math::DequantizeDirectionAxis(state.DirectionY)))};
+        state.Speed = Math::QuantizeSpeed((length > 1.0e-9) ? (speed / length) : 0.0);
+        return state;
+    }
+
     CanonicalState ClampSpeed(const CanonicalState& InState, double InMaxSpeed) noexcept
     {
         CanonicalState clamped{InState};

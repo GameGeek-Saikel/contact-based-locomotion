@@ -76,6 +76,24 @@ namespace Cbl::Demo::Render
             return false;
         }
 
+        // Upload replaces the live buffers. Release the previous set first; the old code
+        // created new GL objects over the handles and leaked one VAO/VBO/EBO per scene rebuild.
+        if (IndexBuffer != 0)
+        {
+            glDeleteBuffers(1, &IndexBuffer);
+            IndexBuffer = 0;
+        }
+        if (VertexBuffer != 0)
+        {
+            glDeleteBuffers(1, &VertexBuffer);
+            VertexBuffer = 0;
+        }
+        if (VertexArray != 0)
+        {
+            glDeleteVertexArrays(1, &VertexArray);
+            VertexArray = 0;
+        }
+
         PrimitiveMode = InDesc.PrimitiveMode;
         IndexCount = static_cast<int32_t>(InDesc.IndexCount);
 

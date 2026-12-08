@@ -62,19 +62,12 @@
 #include <Cbl/Core/Locomotion/InputSnapshot.h>
 #include <Cbl/Core/Locomotion/Intent.h>
 
-// ---- Coupling：协同层（运动契约 / 闩锁 / 计划槽 / 预测校正 / 姿态偏移账）----
+// ---- Coupling：协同层（运动契约 / 计划槽 / 预测校正 / 姿态偏移账）----
 #include <Cbl/Coupling/Contract.h>
-#include <Cbl/Coupling/Coupling.h>
-#include <Cbl/Coupling/FootSlip.h>
 #include <Cbl/Coupling/MotionData.h>
 #include <Cbl/Coupling/MotionScheduler.h>
-#include <Cbl/Coupling/Scheduler.h>
 
 // ---- Replay：稳定哈希与回放帧 ----
 #include <Cbl/Core/Replay/HashBytes.h>
 #include <Cbl/Core/Replay/ReplayFrame.h>
 #include <Cbl/Core/Replay/StateHash.h>
-
-// ---- Ecs：组件与系统契约 ----
-#include <Cbl/Ecs/ComponentContract.h>
-#include <Cbl/Ecs/SystemContract.h>

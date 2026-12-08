@@ -15,6 +15,7 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_CXX_STANDARD": "20",
         "CBL_BUILD_TESTS": "ON",
+        "CBL_BUILD_BENCH": "ON",
         "CBL_WARNINGS_AS_ERRORS": "ON",
         "CBL_CHECK_HEADER_SELF_CONTAINMENT": "ON",
         "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
@@ -28,8 +29,6 @@
       "cacheVariables": {
         "CBL_BUILD_DEMO": "OFF",
         "CBL_BUILD_PCMF": "OFF",
-        "CBL_BUILD_ANIMATION": "OFF",
-        "CBL_BUILD_PHYSICS_LAB": "OFF",
         "CBL_BUILD_BENCH": "OFF"
       }
     },

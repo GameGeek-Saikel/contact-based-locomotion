@@ -24,6 +24,9 @@
 
 namespace Cbl::Demo::Animation
 {
+    /** Number of phase samples in one baked per-foot plantedness curve. */
+    inline constexpr std::uint32_t ClipPlantWeightSamples{64U};
+
     /** Contact detection settings; mirrors the project analysis table and the Studio defaults. */
     struct ClipAnalysisSettings
     {
@@ -107,6 +110,35 @@ namespace Cbl::Demo::Animation
         /** True when @ref ReferenceVelocityX and @ref ReferenceVelocityY are usable. */
         bool ReferenceValid{false};
 
+        /**
+         * @brief Maximum sole height above the clip ground, per foot, metres.
+         *
+         * This is the measured swing-foot clearance: the highest lowest-sole point over the
+         * cycle. A stepped surface can only be climbed when its riser is below this value, so
+         * the host uses it as the animation's step-height limit.
+         */
+        float MaxFootLiftM[2]{0.0F, 0.0F};
+
+        /**
+         * @brief Baked plantedness of each foot over clip phase, in [0, 1].
+         *
+         * Entry `k` is the plantedness at the phase `k / ClipPlantWeightSamples`; a host reads an
+         * arbitrary phase with linear interpolation. The bake multiplies two gates:
+         *
+         * - The height gate is `clamp((hOff - h) / (hOff - hOn), 0, 1)`, where `h` is the signed
+         *   lowest-sole height above the clip ground in metres, `hOn = EnterHeightM +
+         *   ContactOffsetM[foot]`, and `hOff = hOn + max(0.02 m, 0.40 * MaxFootLiftM[foot])`.
+         *   A sole at or below `hOn` reads 1; a sole at or above `hOff` reads 0.
+         * - The window gate is 1 at every sample inside a detected contact range and 0 outside.
+         *   It wins over the height gate: a low sole outside every range still reads 0.
+         *
+         * The product resamples to @ref ClipPlantWeightSamples phases and smooths with a 3-tap
+         * `[0.25, 0.5, 0.25]` kernel. A loop clip resamples on a circular series whose period is
+         * one wrapped clip and smooths with wrapped neighbours, so the curve is continuous across
+         * the seam; a one-shot clamps at both ends.
+         */
+        float PlantWeight[2][ClipPlantWeightSamples]{};
+
         /** True when the clip could be sampled and analysed. */
         bool Valid{false};
     };
@@ -152,7 +184,8 @@ namespace Cbl::Demo::Animation
      * The clip is sampled between zero and its duration at the settings sample rate; the sole
      * probes come from the bind-pose skinned sole selection. Contact edges are snapped to the
      * authored source frame grid inferred from the clip keys, and the ground velocity is the shared
-     * pin velocity of the detected plants.
+     * pin velocity of the detected plants. The result also carries the baked per-foot plantedness
+     * curve the host reads at run time.
      *
      * @param InAsset Source asset; it must hold a skinned mesh, a skeleton, and the clip.
      * @param InClip Animation index into @p InAsset.

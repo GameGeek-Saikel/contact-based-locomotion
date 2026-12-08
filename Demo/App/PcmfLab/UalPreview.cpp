@@ -31,6 +31,10 @@ namespace Cbl::Demo::PcmfLab
 {
     namespace Coupling = Cbl::Kernel::Coupling;
 
+    // The analysis bakes the curve; the demo stores it. Both ends must agree on the phase count.
+    static_assert(Animation::ClipPlantWeightSamples == ClipPlantWeightSamples,
+                  "the analysis and the demo must bake the same number of plantedness phase samples.");
+
     namespace
     {
         /** Demo Y-up to kernel L. */
@@ -123,6 +127,45 @@ namespace Cbl::Demo::PcmfLab
                 }
             }
             return vertices;
+        }
+
+        /**
+         * @brief Lowest bind-pose skin vertex in a vertical column around one joint.
+         *
+         * The column is the joint's horizontal footprint. The returned point keeps the joint's
+         * X/Y and takes the lowest skin Z in the column, which is the sole under that joint.
+         * When the column is empty the nearest vertex in XY supplies the height.
+         */
+        [[nodiscard]] Pcmf::Vector3 SkinSoleBelow(const std::vector<Pcmf::Vector3>& InVertices,
+                                                  const Pcmf::Vector3& InJoint,
+                                                  float InRadius) noexcept
+        {
+            const float radiusSquared{InRadius * InRadius};
+            bool found{false};
+            float lowest{InJoint.Z};
+            float nearestDistance{1.0e30F};
+            float nearestHeight{InJoint.Z};
+            for (const Pcmf::Vector3& vertex : InVertices)
+            {
+                const float dx{vertex.X - InJoint.X};
+                const float dy{vertex.Y - InJoint.Y};
+                const float distanceSquared{(dx * dx) + (dy * dy)};
+                if (distanceSquared < nearestDistance)
+                {
+                    nearestDistance = distanceSquared;
+                    nearestHeight = vertex.Z;
+                }
+                if ((distanceSquared <= radiusSquared) && (!found || (vertex.Z < lowest)))
+                {
+                    lowest = vertex.Z;
+                    found = true;
+                }
+            }
+            if (!found)
+            {
+                lowest = nearestHeight;
+            }
+            return Pcmf::Vector3{InJoint.X, InJoint.Y, lowest};
         }
 
         /** @brief Dominant authored key interval of a clip, seconds; zero when keys are irregular. */
@@ -638,6 +681,11 @@ namespace Cbl::Demo::PcmfLab
                 RetargetFrame(), Pcmf::Subtract(worldPosition[static_cast<std::size_t>(ballNode)], ankleWorld))};
             const char* leafName{(limb == 0U) ? "ball_leaf_l" : "ball_leaf_r"};
             const std::int32_t leafNode{FindNode(Asset, leafName)};
+            const std::int32_t leafJoint{((leafNode >= 0) && (static_cast<std::size_t>(leafNode) < nodeToJoint.size()))
+                                             ? nodeToJoint[static_cast<std::size_t>(leafNode)]
+                                             : -1};
+            const Pcmf::Vector3 leafWorld{(leafJoint >= 0) ? worldPosition[static_cast<std::size_t>(leafNode)]
+                                                           : worldPosition[static_cast<std::size_t>(ballNode)]};
             Pcmf::Vector3 toeTip{ballOffset};
             if ((leafNode >= 0) && (static_cast<std::size_t>(leafNode) < nodeCount))
             {
@@ -662,6 +710,21 @@ namespace Cbl::Demo::PcmfLab
             const std::vector<Pcmf::Vector3> vertices{CollectFootVertices(Asset, ankleNode, ballNode)};
             if (!vertices.empty())
             {
+                Pcmf::Vector3 boxMin{1.0e30F, 1.0e30F, 1.0e30F};
+                Pcmf::Vector3 boxMax{-1.0e30F, -1.0e30F, -1.0e30F};
+                for (const Pcmf::Vector3& vertex : vertices)
+                {
+                    const Pcmf::Vector3 local{Pcmf::Rotate(RetargetFrame(), Pcmf::Subtract(vertex, ankleWorld))};
+                    boxMin.X = std::min(boxMin.X, local.X);
+                    boxMin.Y = std::min(boxMin.Y, local.Y);
+                    boxMin.Z = std::min(boxMin.Z, local.Z);
+                    boxMax.X = std::max(boxMax.X, local.X);
+                    boxMax.Y = std::max(boxMax.Y, local.Y);
+                    boxMax.Z = std::max(boxMax.Z, local.Z);
+                }
+                chain.FootBoxCenter = Pcmf::Scale(Pcmf::Add(boxMin, boxMax), 0.5F);
+                chain.FootBoxHalfExtents = Pcmf::Scale(Pcmf::Subtract(boxMax, boxMin), 0.5F);
+                chain.FootBoxValid = 1U;
                 float lowestVertex{vertices[0].Z};
                 for (const Pcmf::Vector3& vertex : vertices)
                 {
@@ -712,6 +775,40 @@ namespace Cbl::Demo::PcmfLab
                     Probes[limb].Toe = Pcmf::Rotate(RetargetFrame(), Pcmf::Subtract(toe, toeWorld));
                     Probes[limb].Tip = Pcmf::Rotate(RetargetFrame(), Pcmf::Subtract(hasTip ? tip : toe, toeWorld));
                     Probes[limb].Valid = true;
+                    // The sole footprint must use the skinned contact vertices, not the ball
+                    // leaf tip: the leaf can sit several centimetres ahead of the visible toe
+                    // and behind the visible heel. Keep the retarget plane Z (calibrated by
+                    // MeshSoleOffset) and replace only the fore/aft extent.
+                    const Pcmf::Vector3 toeAnkle{Pcmf::Rotate(RetargetFrame(), Pcmf::Subtract(toe, ankleWorld))};
+                    const Pcmf::Vector3 heelAnkle{Pcmf::Rotate(RetargetFrame(), Pcmf::Subtract(heel, ankleWorld))};
+                    // Keep the retarget-plane thickness in the stored point: GroundContact
+                    // subtracts MeshSoleOffset when it resolves the sole. The toe and heel
+                    // heights are now their own mesh contacts, not one shared sole plane.
+                    const float toeZ{toeAnkle.Z + MeshSoleOffset[limb]};
+                    const float heelZ{heelAnkle.Z + MeshSoleOffset[limb]};
+                    chain.SolePoints[0].X = toeAnkle.X;
+                    chain.SolePoints[1].X = toeAnkle.X;
+                    chain.SolePoints[2].X = heelAnkle.X;
+                    chain.SolePoints[3].X = heelAnkle.X;
+                    chain.SolePoints[0].Z = toeZ;
+                    chain.SolePoints[1].Z = toeZ;
+                    chain.SolePoints[2].Z = heelZ;
+                    chain.SolePoints[3].Z = heelZ;
+                    // Bind-pose fallback for the phase-1 probes. CalibrateContactProbes
+                    // overwrites these from the A_TPose skin when the asset provides it.
+                    const Pcmf::Vector3 ankleSole{SkinSoleBelow(vertices, ankleWorld, 0.060F)};
+                    const Pcmf::Vector3 ballSole{SkinSoleBelow(vertices, toeWorld, 0.060F)};
+                    const Pcmf::Vector3 toeSole{SkinSoleBelow(vertices, leafWorld, 0.050F)};
+                    const Pcmf::Quaternion frame{RetargetFrame()};
+                    chain.ContactProbes[0] = Pcmf::ContactProbeAnchor{
+                        ankles[limb], ankles[limb], Pcmf::Rotate(frame, Pcmf::Subtract(ankleSole, ankleWorld))};
+                    chain.ContactProbes[1] = Pcmf::ContactProbeAnchor{
+                        ankles[limb], toes[limb], Pcmf::Rotate(frame, Pcmf::Subtract(ballSole, ankleWorld))};
+                    chain.ContactProbes[2] =
+                        Pcmf::ContactProbeAnchor{toes[limb],
+                                                 (leafJoint >= 0) ? static_cast<std::uint32_t>(leafJoint) : toes[limb],
+                                                 Pcmf::Rotate(frame, Pcmf::Subtract(toeSole, toeWorld))};
+                    chain.ContactProbesValid = 1U;
                 }
             }
             if (limb == 0U)
@@ -724,6 +821,169 @@ namespace Cbl::Demo::PcmfLab
         if (SkeletonData.LimbCount == 0U)
         {
             return false;
+        }
+        return true;
+    }
+
+    bool UalPreview::CalibrateContactProbes() noexcept
+    {
+        const auto findReferenceClip = [this]() noexcept -> std::int32_t
+        {
+            for (const char* name : {"A_TPose", "T_TPose", "A_Pose", "T_Pose"})
+            {
+                const std::int32_t clip{Asset.FindAnimation(name)};
+                if (clip >= 0)
+                {
+                    return clip;
+                }
+            }
+            return -1;
+        };
+        const std::int32_t referenceClip{findReferenceClip()};
+        if ((referenceClip < 0) || (SkeletonData.JointCount == 0U) || (Retarget.empty()))
+        {
+            return true;
+        }
+        Pcmf::Pose referencePose{};
+        if (!SampleClipPose(referenceClip, 0.0F, referencePose))
+        {
+            return true;
+        }
+        Pcmf::WorldPose referenceWorld{};
+        Pcmf::EvaluateFk(SkeletonData, referencePose, Pcmf::Vector3{}, 0.0F, referenceWorld);
+        const std::vector<Math::Mat4>& nodeGlobals{Player.GetNodeGlobals()};
+        const std::vector<int32_t>& skinJoints{Asset.Skin.JointNodes};
+        if (nodeGlobals.size() < Asset.NodeParents.size())
+        {
+            return true;
+        }
+
+        const std::int32_t footNodes[6]{FindNode(Asset, "foot_l"),
+                                        FindNode(Asset, "foot_r"),
+                                        FindNode(Asset, "ball_l"),
+                                        FindNode(Asset, "ball_r"),
+                                        FindNode(Asset, "ball_leaf_l"),
+                                        FindNode(Asset, "ball_leaf_r")};
+        std::vector<Pcmf::Vector3> vertices{};
+        vertices.reserve(Asset.Vertices.size());
+        for (const Asset::SkinnedVertex& vertex : Asset.Vertices)
+        {
+            bool influenced{false};
+            for (std::uint32_t slot{0U}; slot < 4U; ++slot)
+            {
+                if (!(vertex.JointWeights[slot] > 0.15F))
+                {
+                    continue;
+                }
+                const std::int32_t joint{static_cast<std::int32_t>(vertex.JointIndices[slot] + 0.5F)};
+                if ((joint < 0) || (static_cast<std::size_t>(joint) >= skinJoints.size()))
+                {
+                    continue;
+                }
+                const std::int32_t node{skinJoints[static_cast<std::size_t>(joint)]};
+                for (const std::int32_t footNode : footNodes)
+                {
+                    if ((footNode >= 0) && (node == footNode))
+                    {
+                        influenced = true;
+                        break;
+                    }
+                }
+                if (influenced)
+                {
+                    break;
+                }
+            }
+            if (!influenced)
+            {
+                continue;
+            }
+            Math::Vec4 skinned{0.0F};
+            for (std::uint32_t slot{0U}; slot < 4U; ++slot)
+            {
+                const float weight{vertex.JointWeights[slot]};
+                if (!(weight > 0.0F))
+                {
+                    continue;
+                }
+                const std::int32_t joint{static_cast<std::int32_t>(vertex.JointIndices[slot] + 0.5F)};
+                if ((joint < 0) || (static_cast<std::size_t>(joint) >= JointMatrices.size()))
+                {
+                    continue;
+                }
+                const Math::Vec4 position{vertex.Position.x, vertex.Position.y, vertex.Position.z, 1.0F};
+                skinned += (JointMatrices[static_cast<std::size_t>(joint)] * position) * weight;
+            }
+            vertices.push_back(ToKernel(Math::Vec3{skinned.x, skinned.y, skinned.z}));
+        }
+        if (vertices.empty())
+        {
+            return true;
+        }
+        std::printf("ual-probes: reference=%s skinned-vertices=%zu\n",
+                    Asset.Animations[static_cast<std::size_t>(referenceClip)].Name.c_str(),
+                    vertices.size());
+
+        const Pcmf::Quaternion frame{RetargetFrame()};
+        const auto jointOffset = [&frame](const Pcmf::Vector3& InSole,
+                                          const Pcmf::Vector3& InAnchor,
+                                          const Pcmf::Quaternion& InDelta) noexcept
+        {
+            const Pcmf::Vector3 offset{Pcmf::Rotate(frame, Pcmf::Subtract(InSole, InAnchor))};
+            return Pcmf::Rotate(Inverse(InDelta), offset);
+        };
+        for (std::uint32_t limb{0U}; limb < SkeletonData.LimbCount; ++limb)
+        {
+            Pcmf::LimbChain& chain{SkeletonData.Limbs[limb]};
+            const std::int32_t ankleNode{Retarget[chain.AnkleJoint].Node};
+            const std::int32_t ballNode{Retarget[chain.ToeJoint].Node};
+            const char* leafName{(limb == 0U) ? "ball_leaf_l" : "ball_leaf_r"};
+            const std::int32_t leafNode{FindNode(Asset, leafName)};
+            if ((ankleNode < 0) || (ballNode < 0) || (static_cast<std::size_t>(ankleNode) >= nodeGlobals.size()) ||
+                (static_cast<std::size_t>(ballNode) >= nodeGlobals.size()))
+            {
+                continue;
+            }
+            const Math::Vec3 ankleModel{nodeGlobals[static_cast<std::size_t>(ankleNode)][3][0],
+                                        nodeGlobals[static_cast<std::size_t>(ankleNode)][3][1],
+                                        nodeGlobals[static_cast<std::size_t>(ankleNode)][3][2]};
+            const Math::Vec3 ballModel{nodeGlobals[static_cast<std::size_t>(ballNode)][3][0],
+                                       nodeGlobals[static_cast<std::size_t>(ballNode)][3][1],
+                                       nodeGlobals[static_cast<std::size_t>(ballNode)][3][2]};
+            const bool hasLeaf{(leafNode >= 0) && (static_cast<std::size_t>(leafNode) < nodeGlobals.size())};
+            const Math::Vec3 leafModel{hasLeaf ? Math::Vec3{nodeGlobals[static_cast<std::size_t>(leafNode)][3][0],
+                                                            nodeGlobals[static_cast<std::size_t>(leafNode)][3][1],
+                                                            nodeGlobals[static_cast<std::size_t>(leafNode)][3][2]}
+                                               : ballModel};
+            const Pcmf::Vector3 ankleKernel{ToKernel(ankleModel)};
+            const Pcmf::Vector3 ballKernel{ToKernel(ballModel)};
+            const Pcmf::Vector3 leafKernel{ToKernel(leafModel)};
+            const Pcmf::Vector3 heelSole{SkinSoleBelow(vertices, ankleKernel, 0.060F)};
+            const Pcmf::Vector3 ballSole{SkinSoleBelow(vertices, ballKernel, 0.060F)};
+            const Pcmf::Vector3 toeSole{SkinSoleBelow(vertices, leafKernel, 0.050F)};
+            const Pcmf::Quaternion ankleDelta{referenceWorld.Joints[chain.AnkleJoint].Rotation};
+            const Pcmf::Quaternion ballDelta{referenceWorld.Joints[chain.ToeJoint].Rotation};
+            std::int32_t leafJoint{-1};
+            if (hasLeaf)
+            {
+                for (std::uint32_t joint{0U}; joint < SkeletonData.JointCount; ++joint)
+                {
+                    if (Retarget[joint].Node == leafNode)
+                    {
+                        leafJoint = static_cast<std::int32_t>(joint);
+                        break;
+                    }
+                }
+            }
+            chain.ContactProbes[0] = Pcmf::ContactProbeAnchor{
+                chain.AnkleJoint, chain.AnkleJoint, jointOffset(heelSole, ankleKernel, ankleDelta)};
+            chain.ContactProbes[1] = Pcmf::ContactProbeAnchor{
+                chain.AnkleJoint, chain.ToeJoint, jointOffset(ballSole, ankleKernel, ankleDelta)};
+            chain.ContactProbes[2] =
+                Pcmf::ContactProbeAnchor{chain.ToeJoint,
+                                         (leafJoint >= 0) ? static_cast<std::uint32_t>(leafJoint) : chain.ToeJoint,
+                                         jointOffset(toeSole, ballKernel, ballDelta)};
+            chain.ContactProbesValid = 1U;
         }
         return true;
     }
@@ -896,6 +1156,138 @@ namespace Cbl::Demo::PcmfLab
         return true;
     }
 
+    std::array<float, 2> UalPreview::MeasureClipFootLift(std::int32_t InClip) noexcept
+    {
+        std::array<float, 2> lift{0.0F, 0.0F};
+        const float duration{GetClipDuration(InClip)};
+        if (!(duration > 1.0e-4F) || (SkeletonData.JointCount == 0U) || (SkeletonData.LimbCount == 0U))
+        {
+            return lift;
+        }
+        constexpr float SampleRateHz{120.0F};
+        const std::uint32_t sampleCount{
+            static_cast<std::uint32_t>(std::max(2.0F, std::floor((duration * SampleRateHz) + 0.5F) + 1.0F))};
+        for (std::uint32_t sample{0U}; sample < sampleCount; ++sample)
+        {
+            const float phase{static_cast<float>(sample) / static_cast<float>(sampleCount)};
+            Pcmf::Pose pose{};
+            Pcmf::Vector3 rootOffset{};
+            if (!SampleClipPose(InClip, phase, pose, &rootOffset))
+            {
+                continue;
+            }
+            pose.Joints[0].Translation = Pcmf::Vector3{rootOffset.X, rootOffset.Y, rootOffset.Z + GetSolePlaneHeight()};
+            Pcmf::WorldPose world{};
+            Pcmf::EvaluateFk(SkeletonData, pose, Pcmf::Vector3{0.0F, 0.0F, PelvisHeight}, 0.0F, world);
+            for (std::uint32_t limb{0U}; limb < std::min<std::uint32_t>(2U, SkeletonData.LimbCount); ++limb)
+            {
+                const Pcmf::LimbChain& chain{SkeletonData.Limbs[limb]};
+                if (chain.AnkleJoint >= world.JointCount)
+                {
+                    continue;
+                }
+                Pcmf::Vector3 soleLocal{};
+                float points{0.0F};
+                for (std::uint32_t point{0U}; point < Pcmf::MaxSolePoints; ++point)
+                {
+                    soleLocal = Pcmf::Add(soleLocal, chain.SolePoints[point]);
+                    points += 1.0F;
+                }
+                if (points > 0.0F)
+                {
+                    soleLocal = Pcmf::Scale(soleLocal, 1.0F / points);
+                }
+                soleLocal.Z -= std::max(0.0F, GetMeshSoleOffset(limb));
+                const Pcmf::Transform& ankle{world.Joints[chain.AnkleJoint]};
+                const Pcmf::Vector3 sole{Pcmf::Add(ankle.Translation, Pcmf::Rotate(ankle.Rotation, soleLocal))};
+                lift[limb] = std::max(lift[limb], sole.Z);
+            }
+        }
+        return lift;
+    }
+
+    float UalPreview::MeasureClipStanceReach(std::int32_t InClip) noexcept
+    {
+        const float duration{GetClipDuration(InClip)};
+        if (!(duration > 1.0e-4F) || (SkeletonData.JointCount == 0U) || (SkeletonData.LimbCount == 0U))
+        {
+            return 0.0F;
+        }
+        const std::size_t clipIndex{static_cast<std::size_t>(InClip)};
+        if (clipIndex >= ClipContacts.size())
+        {
+            return 0.0F;
+        }
+        const auto inWindow = [this, clipIndex](std::uint32_t InLimb, float InTimeS) noexcept
+        {
+            for (const ClipContact& window : ClipContacts[clipIndex][InLimb])
+            {
+                if ((InTimeS >= window.StartS) && (InTimeS < window.EndS))
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        constexpr float SampleRateHz{120.0F};
+        const std::uint32_t sampleCount{
+            static_cast<std::uint32_t>(std::max(2.0F, std::floor((duration * SampleRateHz) + 0.5F) + 1.0F))};
+        float reach{0.0F};
+        const std::uint32_t limbCount{std::min<std::uint32_t>(2U, SkeletonData.LimbCount)};
+        for (std::uint32_t sample{0U}; sample < sampleCount; ++sample)
+        {
+            const float phase{static_cast<float>(sample) / static_cast<float>(sampleCount)};
+            const float timeS{phase * duration};
+            std::uint32_t plantedMask{0U};
+            for (std::uint32_t limb{0U}; limb < limbCount; ++limb)
+            {
+                if (inWindow(limb, timeS))
+                {
+                    plantedMask |= (1U << limb);
+                }
+            }
+            if (plantedMask == 0U)
+            {
+                continue;
+            }
+            Pcmf::Pose pose{};
+            Pcmf::Vector3 rootOffset{};
+            if (!SampleClipPose(InClip, phase, pose, &rootOffset))
+            {
+                continue;
+            }
+            pose.Joints[0].Translation = Pcmf::Vector3{rootOffset.X, rootOffset.Y, rootOffset.Z + GetSolePlaneHeight()};
+            Pcmf::WorldPose world{};
+            Pcmf::EvaluateFk(SkeletonData, pose, Pcmf::Vector3{0.0F, 0.0F, PelvisHeight}, 0.0F, world);
+            for (std::uint32_t limb{0U}; limb < limbCount; ++limb)
+            {
+                if ((plantedMask & (1U << limb)) == 0U)
+                {
+                    continue;
+                }
+                const Pcmf::LimbChain& chain{SkeletonData.Limbs[limb]};
+                if (chain.AnkleJoint >= world.JointCount)
+                {
+                    continue;
+                }
+                const Pcmf::Transform& ankle{world.Joints[chain.AnkleJoint]};
+                float lowest{ankle.Translation.Z};
+                if (Probes[limb].Valid && (chain.ToeJoint < world.JointCount))
+                {
+                    const Pcmf::Transform& ball{world.Joints[chain.ToeJoint]};
+                    lowest = std::min(lowest,
+                                      Pcmf::Add(ankle.Translation, Pcmf::Rotate(ankle.Rotation, Probes[limb].Heel)).Z);
+                    lowest =
+                        std::min(lowest, Pcmf::Add(ball.Translation, Pcmf::Rotate(ball.Rotation, Probes[limb].Toe)).Z);
+                    lowest =
+                        std::min(lowest, Pcmf::Add(ball.Translation, Pcmf::Rotate(ball.Rotation, Probes[limb].Tip)).Z);
+                }
+                reach = std::max(reach, PelvisHeight - lowest);
+            }
+        }
+        return reach;
+    }
+
     std::int32_t UalPreview::GetPrimitiveClip(std::uint32_t InPrimitiveIndex) const noexcept
     {
         return (InPrimitiveIndex < PrimitiveClips.size()) ? PrimitiveClips[InPrimitiveIndex] : -1;
@@ -947,339 +1339,156 @@ namespace Cbl::Demo::PcmfLab
         return Asset.Animations[static_cast<std::size_t>(InClip)].Duration;
     }
 
+    void UalPreview::SetContactSettings(const ContactDetectSettings& InSettings) noexcept
+    {
+        DetectSettings = InSettings;
+        DetectActive = 1U;
+        ClipContacts.assign(Asset.Animations.size(), std::array<std::vector<ClipContact>, 2>{});
+        ClipFootLift.assign(Asset.Animations.size(), std::array<float, 2>{0.0F, 0.0F});
+        ClipStanceReach.assign(Asset.Animations.size(), 0.0F);
+        ClipPlantWeight.assign(Asset.Animations.size(), std::array<std::array<float, ClipPlantWeightSamples>, 2>{});
+        ClipPlantWeightValid.assign(Asset.Animations.size(), std::array<std::uint8_t, 2>{0U, 0U});
+    }
+
     bool UalPreview::DetectClipContacts(const ContactDetectSettings& InSettings) noexcept
     {
-        ClipContacts.assign(Asset.Animations.size(), std::array<std::vector<ClipContact>, 2>{});
-        MotionSampleRateHz = static_cast<float>(std::max(InSettings.SampleRateHz, 1U));
-        Animation::ClipAnalysisSettings settings{};
-        settings.EnterHeightM = InSettings.EnterHeightM;
-        settings.ExitFactor = InSettings.ExitFactor;
-        settings.MinFrames = InSettings.MinFrames;
-        settings.SampleRateHz = InSettings.SampleRateHz;
-        settings.ContactOffsetM[0] = InSettings.ContactOffsetM[0];
-        settings.ContactOffsetM[1] = InSettings.ContactOffsetM[1];
-        settings.BothFeet = InSettings.BothFeet;
+        SetContactSettings(InSettings);
         bool ok{true};
-        for (std::uint32_t index{0U}; index < ShowcaseInfos.size(); ++index)
+        for (const std::int32_t clip : ShowcaseClips)
         {
-            const std::int32_t clip{ShowcaseClips[index]};
-            if ((clip < 0) || (static_cast<std::size_t>(clip) >= ClipContacts.size()))
-            {
-                continue;
-            }
-            // The Studio classifies contact mode by the clip name, the same _Loop convention the
-            // demo uses for the playback and the plant schedule.
-            settings.Loop = IsLoopClipName(ShowcaseInfos[index].SourceClip);
-            Animation::ClipAnalysisResult result{};
-            if (!Animation::AnalyzeClip(Asset, clip, settings, result))
-            {
-                ok = false;
-                continue;
-            }
-            for (const Animation::ClipContactWindow& window : result.Contacts)
-            {
-                if (window.Foot < 2U)
-                {
-                    ClipContacts[static_cast<std::size_t>(clip)][window.Foot].push_back(
-                        ClipContact{window.StartS, window.EndS});
-                }
-            }
-            // The analysis runs in the Studio frame (+X forward, +Y right, +Z up). The demo poses
-            // the UAL skeleton through a reflection and a 180 degree yaw, so its visible body
-            // travels opposite the measured ground with the lateral axis mirrored. The plant
-            // windows and the speed magnitude are frame invariant.
-            const float velocityX{-result.GroundVelocityX};
-            const float velocityY{result.GroundVelocityY};
-            // The reference seed is a body velocity in the Studio frame; the demo body is the
-            // same body with its lateral axis reflected, so the seed maps (vx, -vy). A missing
-            // reference leaves the info invalid and the drive falls back to the shared ground.
-            const float referenceVelocityX{result.ReferenceValid ? result.ReferenceVelocityX : 0.0F};
-            const float referenceVelocityY{result.ReferenceValid ? -result.ReferenceVelocityY : 0.0F};
-            const std::uint8_t referenceValid{result.ReferenceValid ? 1U : 0U};
-            ShowcaseInfos[index].SpeedAnchor = result.SpeedMps;
-            ShowcaseInfos[index].VelocityX = velocityX;
-            ShowcaseInfos[index].VelocityY = velocityY;
-            ShowcaseInfos[index].ReferenceVelocityX = referenceVelocityX;
-            ShowcaseInfos[index].ReferenceVelocityY = referenceVelocityY;
-            ShowcaseInfos[index].ReferenceValid = referenceValid;
-            for (Pcmf::FieldPrimitiveInfo& info : PrimitiveInfos)
-            {
-                if (std::strcmp(info.SourceClip, ShowcaseInfos[index].SourceClip) == 0)
-                {
-                    info.SpeedAnchor = result.SpeedMps;
-                    info.VelocityX = velocityX;
-                    info.VelocityY = velocityY;
-                    info.ReferenceVelocityX = referenceVelocityX;
-                    info.ReferenceVelocityY = referenceVelocityY;
-                    info.ReferenceValid = referenceValid;
-                }
-            }
+            ok = EnsureClipContacts(clip) && ok;
         }
         return ok;
     }
 
-    bool UalPreview::MeasureClipMotion() noexcept
+    bool UalPreview::EnsureClipContacts(std::int32_t InClip) noexcept
     {
-        struct Motion
+        const std::size_t clipIndex{static_cast<std::size_t>(InClip)};
+        if ((InClip < 0) || (clipIndex >= ClipPlantWeightValid.size()))
         {
-            float Speed{0.0F};
-            float VelocityX{0.0F};
-            float VelocityY{0.0F};
-        };
-        std::vector<Motion> motions(Asset.Animations.size(), Motion{});
-        struct SoleSample
+            return false;
+        }
+        if (ClipPlantWeightValid[clipIndex][0] != 0U)
         {
-            Pcmf::Vector3 Heel{};
-            Pcmf::Vector3 Toe{};
-            float HeelZ{0.0F};
-            float ToeZ{0.0F};
-        };
-        const auto soleWorld =
-            [this](std::int32_t InClip, float InTimeS, std::uint32_t InLimb, SoleSample& OutSample) noexcept -> bool
-        {
-            const float duration{GetClipDuration(InClip)};
-            if (!(duration > 0.0F))
-            {
-                return false;
-            }
-            const float phase{std::min(std::max(InTimeS / duration, 0.0F), 1.0F - 1.0e-6F)};
-            Pcmf::Pose pose{};
-            Pcmf::Vector3 rootOffset{};
-            if (!SampleClipPose(InClip, phase, pose, &rootOffset))
-            {
-                return false;
-            }
-            pose.Joints[0].Translation = Pcmf::Vector3{rootOffset.X, rootOffset.Y, rootOffset.Z + GetSolePlaneHeight()};
-            Pcmf::WorldPose world{};
-            Pcmf::EvaluateFk(SkeletonData, pose, Pcmf::Vector3{0.0F, 0.0F, PelvisHeight}, 0.0F, world);
-            const Pcmf::LimbChain& chain{SkeletonData.Limbs[InLimb]};
-            if ((chain.AnkleJoint >= world.JointCount) || (chain.ToeJoint >= world.JointCount))
-            {
-                return false;
-            }
-            const Pcmf::Transform& ankle{world.Joints[chain.AnkleJoint]};
-            const Pcmf::Transform& ball{world.Joints[chain.ToeJoint]};
-            if (Probes[InLimb].Valid)
-            {
-                OutSample.Heel = Pcmf::Add(ankle.Translation, Pcmf::Rotate(ankle.Rotation, Probes[InLimb].Heel));
-                OutSample.Toe = Pcmf::Add(ball.Translation, Pcmf::Rotate(ball.Rotation, Probes[InLimb].Toe));
-            }
-            else
-            {
-                OutSample.Heel = ankle.Translation;
-                OutSample.Toe = ball.Translation;
-            }
-            OutSample.HeelZ = OutSample.Heel.Z;
-            OutSample.ToeZ = OutSample.Toe.Z;
             return true;
-        };
-
-        /**
-         * @brief Duration-weighted mean sole-centroid speed over one contact window, m/s.
-         *
-         * A least-median pin follows the fastest part of the heel-to-toe roll and overstates the
-         * floor on backward plants. The Studio analysis replaces that pin with the mean of the
-         * per-frame sole-centroid speeds, cleaned by a five-sample median, so this measurement
-         * uses the same contact mean. The body velocity direction stays the endpoint estimate.
-         */
-        const auto contactMeanSpeed =
-            [this, &soleWorld](std::int32_t InClip, const ClipContact& InWindow, std::uint32_t InLimb) -> double
+        }
+        if (DetectActive == 0U)
         {
-            const double duration{static_cast<double>(InWindow.EndS) - static_cast<double>(InWindow.StartS)};
-            if (!(duration > 1.0e-6))
-            {
-                return 0.0;
-            }
-            const double rate{std::max(static_cast<double>(MotionSampleRateHz), 1.0)};
-            const std::uint32_t sampleCount{
-                static_cast<std::uint32_t>(std::max<long>(3L, std::lround(duration * rate) + 1L))};
-            std::vector<double> x(sampleCount, 0.0);
-            std::vector<double> y(sampleCount, 0.0);
-            std::vector<double> times(sampleCount, 0.0);
-            for (std::uint32_t index{0U}; index < sampleCount; ++index)
-            {
-                const double t{static_cast<double>(InWindow.StartS) +
-                               (duration * static_cast<double>(index) / static_cast<double>(sampleCount - 1U))};
-                SoleSample sample{};
-                if (!soleWorld(InClip, static_cast<float>(t), InLimb, sample))
-                {
-                    return 0.0;
-                }
-                x[index] = (static_cast<double>(sample.Heel.X) + static_cast<double>(sample.Toe.X)) * 0.5;
-                y[index] = (static_cast<double>(sample.Heel.Y) + static_cast<double>(sample.Toe.Y)) * 0.5;
-                times[index] = t;
-            }
-            std::vector<double> speeds{};
-            speeds.reserve(sampleCount);
-            for (std::uint32_t index{0U}; index < sampleCount; ++index)
-            {
-                const std::uint32_t before{(index == 0U) ? 0U : (index - 1U)};
-                const std::uint32_t after{((index + 1U) < sampleCount) ? (index + 1U) : (sampleCount - 1U)};
-                const double span{times[after] - times[before]};
-                if (!(span > 1.0e-9))
-                {
-                    continue;
-                }
-                speeds.push_back(std::hypot((x[after] - x[before]) / span, (y[after] - y[before]) / span));
-            }
-            if (speeds.empty())
-            {
-                return 0.0;
-            }
-            std::vector<double> window{};
-            double total{0.0};
-            for (std::size_t index{0U}; index < speeds.size(); ++index)
-            {
-                const std::size_t first{(index >= 2U) ? (index - 2U) : 0U};
-                const std::size_t last{std::min(speeds.size(), index + 3U)};
-                window.assign(speeds.begin() + first, speeds.begin() + last);
-                std::sort(window.begin(), window.end());
-                total += window[window.size() / 2U];
-            }
-            return total / static_cast<double>(speeds.size());
-        };
-
-        for (const std::int32_t clip : ShowcaseClips)
+            SetContactSettings(ContactDetectSettings{});
+        }
+        for (std::uint32_t index{0U}; index < ShowcaseClips.size(); ++index)
         {
-            if ((clip < 0) || (static_cast<std::size_t>(clip) >= ClipContacts.size()))
+            if (ShowcaseClips[index] == InClip)
             {
-                continue;
-            }
-            const bool loop{IsLoopClipName(Asset.Animations[static_cast<std::size_t>(clip)].Name.c_str())};
-            const double frameSeconds{
-                static_cast<double>(InferSourceFrameSeconds(Asset.Animations[static_cast<std::size_t>(clip)]))};
-            double sumX{0.0};
-            double sumY{0.0};
-            double sumWeight{0.0};
-            double refinedSum{0.0};
-            double refinedWeight{0.0};
-            double maxSpeed{0.0};
-            double maxX{0.0};
-            double maxY{0.0};
-            double firstSpeed{0.0};
-            double firstX{0.0};
-            double firstY{0.0};
-            double firstStart{std::numeric_limits<double>::infinity()};
-            for (std::uint32_t limb{0U}; limb < 2U; ++limb)
-            {
-                for (const ClipContact& window : ClipContacts[static_cast<std::size_t>(clip)][limb])
-                {
-                    const double windowSeconds{static_cast<double>(window.EndS) - static_cast<double>(window.StartS)};
-                    // Trim the landing and lift-off roll, as the Studio speed profile does: the
-                    // ankle's middle-stance translation is the body speed, while the edges carry
-                    // heel-to-toe rotation.
-                    const double trim{
-                        std::min(windowSeconds * 0.25, (frameSeconds > 0.0) ? (4.0 * frameSeconds) : 0.0)};
-                    const double startTime{static_cast<double>(window.StartS) + trim};
-                    const double endTime{static_cast<double>(window.EndS) - trim};
-                    const double delta{endTime - startTime};
-                    if (!(delta > 1.0e-4))
-                    {
-                        continue;
-                    }
-                    SoleSample start{};
-                    SoleSample end{};
-                    if (!soleWorld(clip, static_cast<float>(startTime), limb, start) ||
-                        !soleWorld(clip, static_cast<float>(endTime), limb, end))
-                    {
-                        continue;
-                    }
-                    const double heelVx{-(static_cast<double>(end.Heel.X) - static_cast<double>(start.Heel.X)) / delta};
-                    const double heelVy{-(static_cast<double>(end.Heel.Y) - static_cast<double>(start.Heel.Y)) / delta};
-                    const double toeVx{-(static_cast<double>(end.Toe.X) - static_cast<double>(start.Toe.X)) / delta};
-                    const double toeVy{-(static_cast<double>(end.Toe.Y) - static_cast<double>(start.Toe.Y)) / delta};
-                    const bool flat{
-                        (std::fabs(static_cast<double>(start.HeelZ) - static_cast<double>(start.ToeZ)) <= 0.02) &&
-                        (std::fabs(static_cast<double>(end.HeelZ) - static_cast<double>(end.ToeZ)) <= 0.02)};
-                    const bool heelLower{(start.HeelZ + end.HeelZ) <= (start.ToeZ + end.ToeZ)};
-                    const double vx{flat ? ((heelVx + toeVx) * 0.5) : (heelLower ? heelVx : toeVx)};
-                    const double vy{flat ? ((heelVy + toeVy) * 0.5) : (heelLower ? heelVy : toeVy)};
-                    const double speed{std::sqrt((vx * vx) + (vy * vy))};
-                    sumX += vx * delta;
-                    sumY += vy * delta;
-                    sumWeight += delta;
-                    const double meanSpeed{contactMeanSpeed(clip, window, limb)};
-                    if (meanSpeed > 0.0)
-                    {
-                        refinedSum += meanSpeed * windowSeconds;
-                        refinedWeight += windowSeconds;
-                    }
-                    if (speed > maxSpeed)
-                    {
-                        maxSpeed = speed;
-                        maxX = vx;
-                        maxY = vy;
-                    }
-                    if (window.StartS < firstStart)
-                    {
-                        firstStart = window.StartS;
-                        firstSpeed = speed;
-                        firstX = vx;
-                        firstY = vy;
-                    }
-                }
-            }
-            Motion& motion{motions[static_cast<std::size_t>(clip)]};
-            if (sumWeight > 0.0)
-            {
-                double averageX{sumX / sumWeight};
-                double averageY{sumY / sumWeight};
-                double averageSpeed{std::sqrt((averageX * averageX) + (averageY * averageY))};
-                // Backward plants read slow or fast depending on the heel-to-toe roll, so a loop
-                // inside the walk band adopts the contact mean at the endpoint direction. The
-                // acceptance band keeps a fast jog on its endpoint estimate.
-                if (loop && (refinedWeight > 0.0) && (averageSpeed > 0.05) && (averageSpeed <= 2.0))
-                {
-                    const double refinedSpeed{refinedSum / refinedWeight};
-                    const double share{refinedSpeed / averageSpeed};
-                    if ((refinedSpeed > 0.05) && (share >= 0.62) && (share <= 1.2))
-                    {
-                        const double scale{refinedSpeed / averageSpeed};
-                        averageX *= scale;
-                        averageY *= scale;
-                        averageSpeed = refinedSpeed;
-                    }
-                }
-                if (loop)
-                {
-                    motion.Speed = static_cast<float>(averageSpeed);
-                    motion.VelocityX = static_cast<float>(averageX);
-                    motion.VelocityY = static_cast<float>(averageY);
-                }
-                else
-                {
-                    // A one-shot has no steady speed: report its fastest plant for the input
-                    // direction and its first plant for the entry speed.
-                    motion.Speed = static_cast<float>(std::max(maxSpeed, firstSpeed));
-                    motion.VelocityX = static_cast<float>((maxSpeed > 0.0) ? maxX : firstX);
-                    motion.VelocityY = static_cast<float>((maxSpeed > 0.0) ? maxY : firstY);
-                }
+                return AnalyzeShowcaseClip(index);
             }
         }
+        return false;
+    }
 
-        for (std::uint32_t index{0U}; index < ShowcaseInfos.size(); ++index)
+    bool UalPreview::AnalyzeShowcaseClip(std::uint32_t InShowcaseIndex) noexcept
+    {
+        if (InShowcaseIndex >= ShowcaseInfos.size())
         {
-            const std::int32_t clip{ShowcaseClips[index]};
-            if ((clip < 0) || (static_cast<std::size_t>(clip) >= motions.size()))
-            {
-                continue;
-            }
-            const Motion& motion{motions[static_cast<std::size_t>(clip)]};
-            ShowcaseInfos[index].SpeedAnchor = motion.Speed;
-            ShowcaseInfos[index].VelocityX = motion.VelocityX;
-            ShowcaseInfos[index].VelocityY = motion.VelocityY;
+            return false;
         }
-        for (std::uint32_t index{0U}; index < PrimitiveInfos.size(); ++index)
+        const std::int32_t clip{ShowcaseClips[InShowcaseIndex]};
+        const std::size_t clipIndex{static_cast<std::size_t>(clip)};
+        if ((clip < 0) || (clipIndex >= ClipContacts.size()))
         {
-            const std::int32_t clip{PrimitiveClips[index]};
-            if ((clip < 0) || (static_cast<std::size_t>(clip) >= motions.size()))
+            return false;
+        }
+        Animation::ClipAnalysisSettings settings{};
+        settings.EnterHeightM = DetectSettings.EnterHeightM;
+        settings.ExitFactor = DetectSettings.ExitFactor;
+        settings.MinFrames = DetectSettings.MinFrames;
+        settings.SampleRateHz = DetectSettings.SampleRateHz;
+        settings.ContactOffsetM[0] = DetectSettings.ContactOffsetM[0];
+        settings.ContactOffsetM[1] = DetectSettings.ContactOffsetM[1];
+        settings.BothFeet = DetectSettings.BothFeet;
+        // The Studio classifies contact mode by the clip name, the same _Loop convention the
+        // demo uses for the playback and the plant schedule.
+        settings.Loop = IsLoopClipName(ShowcaseInfos[InShowcaseIndex].SourceClip);
+        Animation::ClipAnalysisResult result{};
+        if (!Animation::AnalyzeClip(Asset, clip, settings, result))
+        {
+            return false;
+        }
+        // The analysis lift is relative to the authored root. The showcase plays the clip with
+        // its authored pelvis translation and the retarget sole plane, so measure the same
+        // visible sole the player sees; that is the height a step may ask the clip to clear.
+        ClipFootLift[clipIndex] = MeasureClipFootLift(clip);
+        for (std::uint32_t foot{0U}; foot < 2U; ++foot)
+        {
+            std::array<float, ClipPlantWeightSamples>& curve{ClipPlantWeight[clipIndex][foot]};
+            for (std::uint32_t sample{0U}; sample < ClipPlantWeightSamples; ++sample)
             {
-                continue;
+                curve[sample] = result.PlantWeight[foot][sample];
             }
-            const Motion& motion{motions[static_cast<std::size_t>(clip)]};
-            PrimitiveInfos[index].SpeedAnchor = motion.Speed;
-            PrimitiveInfos[index].VelocityX = motion.VelocityX;
-            PrimitiveInfos[index].VelocityY = motion.VelocityY;
+            ClipPlantWeightValid[clipIndex][foot] = 1U;
+        }
+        ClipContacts[clipIndex][0].clear();
+        ClipContacts[clipIndex][1].clear();
+        for (const Animation::ClipContactWindow& window : result.Contacts)
+        {
+            if (window.Foot < 2U)
+            {
+                ClipContacts[clipIndex][window.Foot].push_back(ClipContact{window.StartS, window.EndS});
+            }
+        }
+        ClipStanceReach[clipIndex] = MeasureClipStanceReach(clip);
+        // The analysis runs in the Studio frame (+X forward, +Y right, +Z up). The demo poses the
+        // UAL skeleton through a reflection and a 180 degree yaw, so its visible body travels
+        // opposite the measured ground with the lateral axis mirrored. The plant windows and the
+        // speed magnitude are frame invariant.
+        const float velocityX{-result.GroundVelocityX};
+        const float velocityY{result.GroundVelocityY};
+        // The reference seed is a body velocity in the Studio frame; the demo body is the same
+        // body with its lateral axis reflected, so the seed maps (vx, -vy). A missing reference
+        // leaves the info invalid and the drive falls back to the shared ground.
+        float referenceVelocityX{result.ReferenceValid ? result.ReferenceVelocityX : 0.0F};
+        float referenceVelocityY{result.ReferenceValid ? -result.ReferenceVelocityY : 0.0F};
+        std::uint8_t referenceValid{result.ReferenceValid ? 1U : 0U};
+        // The closed-orbit seed must agree with the clip's own measured ground velocity. A loop
+        // whose seed disagrees drives the body at the wrong speed and every stance skates; the
+        // host refuses such a seed instead of trusting one number over the other. One-shots keep
+        // their authored entry seed: their first plant is not the steady speed by design.
+        if (IsLoopClipName(ShowcaseInfos[InShowcaseIndex].SourceClip) && (referenceValid != 0U))
+        {
+            const float velocityLength{std::hypot(velocityX, velocityY)};
+            const float referenceLength{std::hypot(referenceVelocityX, referenceVelocityY)};
+            bool consistent{velocityLength > 0.05F};
+            if (consistent)
+            {
+                const float ratio{referenceLength / velocityLength};
+                const float dot{(referenceVelocityX * velocityX) + (referenceVelocityY * velocityY)};
+                consistent = (ratio >= 0.90F) && (ratio <= 1.10F) && (dot > 0.0F) &&
+                             ((dot / (referenceLength * velocityLength)) >= 0.90F);
+            }
+            if (!consistent)
+            {
+                referenceVelocityX = 0.0F;
+                referenceVelocityY = 0.0F;
+                referenceValid = 0U;
+            }
+        }
+        ShowcaseInfos[InShowcaseIndex].SpeedAnchor = result.SpeedMps;
+        ShowcaseInfos[InShowcaseIndex].VelocityX = velocityX;
+        ShowcaseInfos[InShowcaseIndex].VelocityY = velocityY;
+        ShowcaseInfos[InShowcaseIndex].ReferenceVelocityX = referenceVelocityX;
+        ShowcaseInfos[InShowcaseIndex].ReferenceVelocityY = referenceVelocityY;
+        ShowcaseInfos[InShowcaseIndex].ReferenceValid = referenceValid;
+        for (Pcmf::FieldPrimitiveInfo& info : PrimitiveInfos)
+        {
+            if (std::strcmp(info.SourceClip, ShowcaseInfos[InShowcaseIndex].SourceClip) == 0)
+            {
+                info.SpeedAnchor = result.SpeedMps;
+                info.VelocityX = velocityX;
+                info.VelocityY = velocityY;
+                info.ReferenceVelocityX = referenceVelocityX;
+                info.ReferenceVelocityY = referenceVelocityY;
+                info.ReferenceValid = referenceValid;
+            }
         }
         return true;
     }
@@ -1298,14 +1507,10 @@ namespace Cbl::Demo::PcmfLab
             std::fprintf(stderr, "UalPreview: retarget skeleton build failed\n");
             return false;
         }
+        (void)CalibrateContactProbes();
         if (!BuildPrimitiveTable())
         {
             std::fprintf(stderr, "UalPreview: primitive table build failed\n");
-            return false;
-        }
-        if (!DetectClipContacts(ContactDetectSettings{}))
-        {
-            std::fprintf(stderr, "UalPreview: clip contact detection failed\n");
             return false;
         }
         Player.SetClip(-1);
@@ -1492,6 +1697,44 @@ namespace Cbl::Demo::PcmfLab
             return empty;
         }
         return ClipContacts[static_cast<std::size_t>(InClip)][InLimb];
+    }
+
+    float UalPreview::GetClipStanceReach(std::int32_t InClip) const noexcept
+    {
+        if ((InClip < 0) || (static_cast<std::size_t>(InClip) >= ClipStanceReach.size()))
+        {
+            return 0.0F;
+        }
+        return ClipStanceReach[static_cast<std::size_t>(InClip)];
+    }
+
+    float UalPreview::GetClipFootLift(std::int32_t InClip, std::uint32_t InLimb) const noexcept
+    {
+        if ((InClip < 0) || (static_cast<std::size_t>(InClip) >= ClipFootLift.size()) || (InLimb >= 2U))
+        {
+            return 0.0F;
+        }
+        return ClipFootLift[static_cast<std::size_t>(InClip)][InLimb];
+    }
+
+    const std::array<float, ClipPlantWeightSamples>& UalPreview::GetClipPlantWeight(std::int32_t InClip,
+                                                                                    std::uint32_t InLimb) const noexcept
+    {
+        static const std::array<float, ClipPlantWeightSamples> empty{};
+        if ((InClip < 0) || (static_cast<std::size_t>(InClip) >= ClipPlantWeight.size()) || (InLimb >= 2U))
+        {
+            return empty;
+        }
+        return ClipPlantWeight[static_cast<std::size_t>(InClip)][InLimb];
+    }
+
+    bool UalPreview::HasClipPlantWeight(std::int32_t InClip, std::uint32_t InLimb) const noexcept
+    {
+        if ((InClip < 0) || (static_cast<std::size_t>(InClip) >= ClipPlantWeightValid.size()) || (InLimb >= 2U))
+        {
+            return false;
+        }
+        return ClipPlantWeightValid[static_cast<std::size_t>(InClip)][InLimb] != 0U;
     }
 
     float UalPreview::GetMeshSoleOffset(std::uint32_t InLimb) const noexcept

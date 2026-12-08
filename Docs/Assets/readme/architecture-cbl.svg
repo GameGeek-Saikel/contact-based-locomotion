@@ -1,0 +1,48 @@
+<svg width="1200" height="400" viewBox="0 0 1200 400" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="cbl-arch-title cbl-arch-desc">
+  <title id="cbl-arch-title">CBL architecture</title>
+  <desc id="cbl-arch-desc">Authoring, pure-physics runtime, CBL kernel, and acceptance feedback.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#6f6f7c"/>
+    </marker>
+  </defs>
+  <rect width="1200" height="400" fill="#0c0c0e"/>
+  <text x="60" y="64" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="38" font-weight="700" fill="#ececef" letter-spacing="0.4">Contact-Based Locomotion</text>
+  <text x="60" y="96" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="18" fill="#9a9aa6">Signed contact rows · deterministic kernel · pure-physics host</text>
+  <line x1="60" y1="118" x2="1140" y2="118" stroke="#26262e"/>
+  <text x="60" y="146" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="13" font-weight="600" fill="#e08a3c" letter-spacing="1.2">Author</text>
+  <text x="410" y="146" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="13" font-weight="600" fill="#5b9bd5" letter-spacing="1.2">Runtime</text>
+  <text x="820" y="146" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="13" font-weight="600" fill="#7fb069" letter-spacing="1.2">Verify</text>
+
+  <rect x="60" y="160" width="300" height="200" rx="5" fill="#131318" stroke="#2b2b34"/>
+  <rect x="60" y="160" width="300" height="3" rx="1.5" fill="#e08a3c"/>
+  <text x="80" y="190" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="18" font-weight="600" fill="#ececef">Parameter Studio</text>
+  <text x="80" y="220" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="14.5" fill="#c8c8d2">Import a UAL clip</text>
+  <text x="80" y="248" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="14.5" fill="#c8c8d2">Fit signed contact rows</text>
+  <text x="80" y="276" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="14.5" fill="#c8c8d2">Bake the drive bank</text>
+
+  <rect x="410" y="160" width="350" height="96" rx="5" fill="#131318" stroke="#2b2b34"/>
+  <rect x="410" y="160" width="350" height="3" rx="1.5" fill="#5b9bd5"/>
+  <text x="430" y="190" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="18" font-weight="600" fill="#ececef">Pure-physics host</text>
+  <text x="430" y="218" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="14.5" fill="#c8c8d2">Sample clip · probe soles</text>
+  <text x="430" y="242" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="14.5" fill="#c8c8d2">Anchor stance · solve legs</text>
+
+  <rect x="410" y="272" width="350" height="88" rx="5" fill="#131318" stroke="#2b2b34"/>
+  <rect x="410" y="272" width="350" height="3" rx="1.5" fill="#5b9bd5"/>
+  <text x="430" y="302" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="18" font-weight="600" fill="#ececef">CBL kernel</text>
+  <text x="430" y="330" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="14.5" fill="#c8c8d2">Resolve rows → plants → cone</text>
+  <text x="430" y="352" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="14.5" fill="#c8c8d2">Brake → integrate displacement</text>
+
+  <rect x="820" y="160" width="320" height="200" rx="5" fill="#131318" stroke="#2b2b34"/>
+  <rect x="820" y="160" width="320" height="3" rx="1.5" fill="#7fb069"/>
+  <text x="840" y="190" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="18" font-weight="600" fill="#ececef">Acceptance</text>
+  <text x="840" y="220" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="14.5" fill="#c8c8d2">38 CTest entries</text>
+  <text x="840" y="248" font-family="Segoe UI, 'Microsoft YaHei', 'Noto Sans SC', Helvetica, sans-serif" font-size="14.5" fill="#c8c8d2">kneeabove = 0</text>
+  <rect x="840" y="280" width="76" height="24" rx="12" fill="#7fb069" fill-opacity="0.14" stroke="#7fb069" stroke-opacity="0.45"/>
+  <text x="878" y="297" font-family="Consolas, 'Microsoft YaHei', monospace" font-size="11" font-weight="600" fill="#9bc98a" text-anchor="middle">PASS</text>
+
+  <path d="M360 260 C382 260 388 208 410 208" fill="none" stroke="#6f6f7c" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <line x1="585" y1="256" x2="585" y2="272" stroke="#3a3a44" stroke-width="1.4"/>
+  <line x1="760" y1="204" x2="820" y2="204" stroke="#6f6f7c" stroke-width="1.4" marker-end="url(#arrow)"/>
+  <line x1="760" y1="316" x2="820" y2="316" stroke="#6f6f7c" stroke-width="1.4" marker-end="url(#arrow)"/>
+</svg>

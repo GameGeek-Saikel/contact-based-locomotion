@@ -22,6 +22,7 @@ rem
 rem -Task    configure / build / test / all / gate / format / lint / artifacts / anim / clean / run
 rem -Preset  dev / debug / release (default dev; unused by gate)
 rem -SshGit  download dependencies over SSH on the first configure (use when HTTPS is reset)
+rem -Mirror  dependency mirror URL, for example https://ghproxy.net/https://github.com
 rem -Fix     format task rewrites files in place instead of only checking them
 rem -Mode    demo mode: physics (default), fused, animation
 rem
@@ -34,6 +35,8 @@ setlocal EnableExtensions EnableDelayedExpansion
 set "TASK=all"
 set "PRESET=dev"
 set "SSHGIT=0"
+set "MIRROR="
+if defined CBL_GIT_MIRROR set "MIRROR=%CBL_GIT_MIRROR%"
 set "FIX=0"
 set "MODE=physics"
 set "HEADLESS=0"
@@ -59,6 +62,12 @@ if /i "%~1"=="-Preset" (
 )
 if /i "%~1"=="-SshGit" (
     set "SSHGIT=1"
+    shift
+    goto :parse
+)
+if /i "%~1"=="-Mirror" (
+    set "MIRROR=%~2"
+    shift
     shift
     goto :parse
 )
@@ -139,6 +148,7 @@ if /i "!TASK!"=="all" set "BUILD_ACTION=All"
 if /i "!TASK!"=="clean" set "BUILD_ACTION=Clean"
 set "BUILD_ARGS=-Action !BUILD_ACTION! -Preset !PRESET! -NoPause"
 if "!SSHGIT!"=="1" if /i not "!BUILD_ACTION!"=="Clean" set "BUILD_ARGS=!BUILD_ARGS! -SshGit"
+if defined MIRROR if /i not "!BUILD_ACTION!"=="Clean" set "BUILD_ARGS=!BUILD_ARGS! -Mirror !MIRROR!"
 call "%SCRIPT_DIR%build.bat" !BUILD_ARGS!
 if errorlevel 1 goto :fail
 goto :done
@@ -204,7 +214,9 @@ goto :done
 
 rem ---- Build and launch the demo ---------------------------------------------
 :task_run
-call "%SCRIPT_DIR%build.bat" -Action Build -Preset !PRESET! -NoPause
+set "RUN_BUILD_ARGS=-Action Build -Preset !PRESET! -NoPause"
+if defined MIRROR set "RUN_BUILD_ARGS=!RUN_BUILD_ARGS! -Mirror !MIRROR!"
+call "%SCRIPT_DIR%build.bat" !RUN_BUILD_ARGS!
 if errorlevel 1 goto :fail
 set "EXE=%REPO%\Build\out\!PRESET!\Demo\CBLDemo.exe"
 if not exist "!EXE!" (

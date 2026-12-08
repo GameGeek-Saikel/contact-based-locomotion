@@ -1,0 +1,342 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=25mm]{geometry}
+\usepackage{amsmath,amssymb,booktabs,array}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{siunitx}
+
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!50!black,
+  citecolor=blue!50!black,
+  urlcolor=blue!50!black,
+  pdftitle={Contact-Based Locomotion: A Signed Contact-Impulse Kernel for Pure-Physics Character Animation},
+  pdfauthor={Saikel-Orado-Liu},
+  pdfkeywords={character animation, locomotion, contact simulation, friction cone, deterministic simulation}
+}
+
+\graphicspath{{../Assets/}}
+\setlength{\parindent}{1.2em}
+\setlength{\parskip}{0pt}
+\captionsetup{font=small,labelfont=bf}
+
+\title{Contact-Based Locomotion: A Signed Contact-Impulse Kernel\\for Pure-Physics Character Animation}
+\author{Saikel-Orado-Liu}
+\date{2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Animation-first character locomotion is mature: Motion Matching selects poses, a controller
+integrates input, and root motion, warping, foot IK, and display grounding hide the mismatch.
+In that stack the movement designer authors a target speed, and the body reaches it because a
+controller servos toward it. This paper takes the opposite position. A movement technique is a
+per-animation table of signed contact rows: a minimum static friction coefficient, an onset, the
+forward lobe of a whole-body contact impulse in newton-seconds, and a signed delivery curve over
+the contact window. A deterministic kernel resolves the active rows into per-limb plants,
+delivers the signed impulse, serves a one-gravity transition brake, applies one friction cone to
+the brake, the ground-strength support, and the drive, and integrates horizontal displacement.
+Speed is an outcome, not a setpoint. A pure-physics host samples one clip, probes the skinned
+soles, anchors the stance feet, and solves the legs; the clip supplies pose, never body state. A
+browser studio analyzes clips, fits the rows, bakes the bank, and previews the replay. The paper
+states the model, the kernel order, the host pipeline, and the measured limits: 38 passing CTest
+entries, a 2.0 microsecond drive step, and a 9.5 microsecond contact-load step per actor on the
+development host. The fused and animation layers are experimental and are not claimed.
+\end{abstract}
+
+\noindent\textbf{Keywords:} character animation, locomotion, contact impulse, friction cone,
+deterministic simulation
+
+\section{Introduction}
+
+A character controller answers one question: where is the body after this tick? Modern engines
+answer with an animation-first stack \cite{ue5,unity,godot}. Motion Matching selects a pose from
+a database \cite{clavet2016}; a capsule controller integrates input and resolves slopes, steps,
+and collisions; root motion, warping, and distance matching align the clip; foot IK, foot lock,
+and display grounding keep the foot near the surface. These components are mature. This paper
+does not claim them.
+
+The designer asks a different question: what is the character capable of? How hard does a walk
+push? How much of a contact brakes and how much drives? How long does a limb wait after landing
+before it pushes? In an animation-first stack those quantities are consequences of clip
+selection, playback rate, and controller constants. The designer's number is a target speed.
+
+This paper makes the contact the authored quantity. A designer writes, per animation, per limb,
+and per contact index, a signed contact impulse: the forward lobe in newton-seconds, an onset
+after landing, and a sampled signed curve over the window. The curve can give impulse back before
+it pushes or at the end of the stance. Body speed is the integral of the delivered net impulse,
+not a value a controller servos toward. A steady loop is a row set whose signed lobes cancel over
+the cycle.
+
+The contributions are:
+\begin{enumerate}
+  \item A signed contact-row contract for one animation, one limb, and one contact index, with a
+        friction demand, an onset, a forward lobe, and a sampled curve.
+  \item A fixed-point drive kernel with one plant per limb, one clock, one window, one friction
+        cone on the brake and drive resultant, and an energy ledger that closes.
+  \item A pure-physics host that samples a clip, grounds the feet, solves the legs, and lets the
+        kernel own horizontal displacement on flat, slope, and stair terrain.
+  \item A studio that analyzes clips, fits the rows, bakes the bank, and previews the replay.
+\end{enumerate}
+
+The work is deliberately narrow. The body is upright and yaw-only. The kernel has no pitch,
+roll, or contact torque. Vertical height is an accounted host channel; the pure-physics host
+integrates a ballistic arc during flight. The fused and animation layers are experimental.
+
+\section{Related work}
+
+Motion Matching \cite{clavet2016} selects the best pose for a trajectory and a set of features.
+Inertialization \cite{bollo2018} removes the discontinuity at a transition without a long blend.
+Foot IK and foot lock keep a planted foot on the ground; display grounding hides the residual
+between the animation root and the body. CBL uses the same pose-side tools, but it moves the
+authorship of displacement to a contact model.
+
+Physics-based character animation commonly uses a rigid-body or a reduced model with a tracking
+controller. CBL is smaller: a horizontal contact impulse, a vertical accounted channel, and a
+friction cone. The claim is not general physics. The claim is that a small, deterministic contact
+model is enough to make authored contact rows the source of locomotion, while the animation keeps
+its authored timing and pose.
+
+\section{Model and claim boundary}
+
+The kernel owns horizontal position, horizontal velocity, contact load, the drive, the transition
+brake, the friction cone, collision slide, accounted facing, and the energy ledger. The host owns
+geometry, clip sampling, foot probes, the vertical channel, and the visible root. The coupling owns
+the directive slot between a pose proposal and the kernel.
+
+\begin{table}[htbp]
+\centering
+\caption{Physical and accounted channels.}
+\label{tab:channels}
+\begin{tabular}{@{}L{0.22\linewidth}L{0.16\linewidth}L{0.34\linewidth}L{0.20\linewidth}@{}}
+\toprule
+Channel & Class & Writer and budget & Failure \\
+\midrule
+Horizontal position and velocity & Physical & Kernel; signed row, brake, support, one cone & No plant gives no drive \\
+Contact load & Physical & Kernel; budget and support polygon & Infeasible load holds support \\
+Vertical height & Accounted & Host; support plane and flight arc & No support falls \\
+Facing & Accounted & Kernel; yaw impulse under a cap & Cap clip is reported \\
+Collision slide & Accounted & Kernel; normal removal, up to eight sweeps & Blocked sweep \\
+Skeleton pose & Presentation & Host and PCMF; bounded correction & Correction cap \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:channels} is the boundary. Horizontal displacement is contact-impulse physical.
+Height, facing, collision, and display are accounted: each names its writer, its budget, and its
+fallback. The load model is quasi-static and vertical; balance is a support-polygon constraint,
+not a rigid-body solve.
+
+\section{Authoring data}
+
+A row is keyed by $(animation, limb, contact\ index)$. It carries:
+\begin{itemize}
+  \item \texttt{friction}: the minimum static coefficient the row demands. It is a report and a
+        design check; the runtime cone uses the project medium.
+  \item \texttt{onset}: the delay after the first loaded tick before delivery starts, in seconds.
+  \item \texttt{impulse}: the forward lobe in character coordinates, in newton-seconds.
+  \item \texttt{shape}: a sampled signed cumulative curve over the delivery window.
+\end{itemize}
+
+The row net is $G(1)\cdot J$ where $G(1)$ is the last curve sample. The shape starts at zero,
+may rise above its final sample and fall back, and its positive increments sum to one. A reverse
+lobe is a negative increment; the row takes impulse back before the push or as a trailing brake.
+
+The bake maps names to numeric ids and writes a fixed-capacity bank. The kernel reads the bank
+once and validates it at load. The host sets a prevalidated flag; the step then checks only the
+magic and format, not the full table. This removes an $O(n^2)$ duplicate scan from every tick.
+
+\section{Kernel drive}
+
+\subsection{Resolution and plants}
+
+For each limb the kernel blends the active rows:
+\begin{equation}
+J_{\mathrm{net}} = \sum_i w_i G_i(1) J_i, \qquad
+G(s) = \sum_i w_i G_i(s),
+\end{equation}
+with the onset and window blended by weight. A missing row contributes zero; the remaining
+weights are not renormalized. The plant captures the resolved rows at its first loaded tick.
+
+A plant has one clock, one window, and one signed counter. The enable tick is the first tick whose
+clock reaches the onset. At that tick the kernel samples the net impulse and the curve. Each drive
+tick delivers the signed curve increment:
+\begin{equation}
+gross = \frac{J_{\mathrm{net}}}{G(1)}, \qquad
+J_k = \mathrm{round}\bigl(gross\,(G(s_{k+1})-G(s_k))\bigr).
+\end{equation}
+The last tick flushes the remainder, so rounding cannot strand a quantum. A plant that closes
+before the enable tick reports \texttt{WindupMiss}; a plant that closes with a remainder reports
+\texttt{ImpulseShort}.
+
+The world impulse is the row vector rotated by the accounted facing, not the input direction:
+\begin{equation}
+J_{\mathrm{world}} = J_f (\cos\psi,\sin\psi) + J_r (-\sin\psi,\cos\psi).
+\end{equation}
+
+\subsection{Transition brake}
+
+The kernel removes speed at one medium gravity, only while a contact is loaded, when no movement
+input is held or when the intent direction changes:
+\begin{equation}
+\mathrm{no\ input:}\quad \Delta v = \min(|v|, a_b\Delta t),
+\end{equation}
+\begin{equation}
+\mathrm{direction\ change:}\quad
+r = u_{\mathrm{old}} - (u_{\mathrm{old}}\cdot u_{\mathrm{new}})u_{\mathrm{new}},\quad
+\Delta v = \min(|v\cdot \hat r|, w a_b\Delta t).
+\end{equation}
+The brake is distributed by normal load, capped at $m|v|$, served before the drive in the same
+cone, booked to contact work, and never regenerated.
+
+\subsection{Cone and integration}
+
+The brake, the strength-limited up-slope support, and the drive share one cone per plant. The
+brake is clipped first; the support and drive are scaled by the largest $\lambda\in[0,1]$ that
+keeps the resultant inside the static or kinetic cap. A clipped impulse never reaches the body
+and is reported as a shortfall, not booked as dissipation.
+
+The drive is a sustained impulse: the velocity takes $\Delta v = J/m$ and the position takes the
+trapezoid share $\tfrac12\Delta v\,\Delta t$. The brake and an external impulse are tick-start
+impulses. The energy ledger books channels in order and checks closure every tick.
+
+\section{Pure-physics host}
+
+The supported product is the pure-physics layer of the demo. It plays one UAL clip at a time
+\cite{ual}. The host:
+\begin{enumerate}
+  \item loads the clip and builds a retargeted kernel skeleton;
+  \item analyzes the selected clip for contact windows, a plantedness curve, foot lift, and
+        stance reach;
+  \item samples the clip pose at the loop phase and hands it to the loop;
+  \item probes the skinned soles, groups the contacts into support planes, anchors the stance
+        feet, solves the legs, and writes the body height;
+  \item advances the kernel body; the kernel owns horizontal displacement;
+  \item interpolates the visible root and re-solves the legs at display rate.
+\end{enumerate}
+
+Clip analysis is lazy: the first selected clip is analyzed before its first tick, and later
+selections reuse the cache. The loop re-seeds the entry velocity from the analyzed closed orbit
+when the first analysis arrives. The host uses the same analysis rules and settings as the
+studio, so a per-clip diff is possible.
+
+The terrain is flat, a course, an endless slope, or endless stairs. The slope and stairs stream
+around the body; their height depends only on the forward coordinate, so lateral movement stays
+on the same profile. A fast stair gait uses the macro nosing plane for the pelvis and the foot
+placement; a discrete tread snap would fold the front leg.
+
+\subsection{Stair traversal and knee validity}
+
+The stair plan is a support decision, not an implicit consequence of the terrain. Let
+$v_x$ and $v_y$ be the horizontal body velocity. Travel is axis-aligned when
+\begin{equation}
+|v_x| > 0.05 \ \text{m/s} \quad\text{and}\quad |v_x| > 1.25 |v_y|.
+\end{equation}
+An axis-aligned gait plans one discrete tread per step. A diagonal gait does not: it uses the
+fixed nosing plane
+\begin{equation}
+z_m(x,y) = \frac{r - n_x x - n_y y}{n_z}
+\end{equation}
+as its support, keeps the authored feet, and grants the scheduled stance a load without an
+anchor. A pure lateral gait keeps the tread plan but does not force a step. The ratio is also
+used by the travel fallback when the velocity is below the threshold.
+
+Two further guards keep the leg out of the folded pose. A free swing target is capped at the
+clip's measured foot lift: the sole may not rise above
+$z_{\mathrm{authored}} + \mathrm{lift} + \mathrm{skin}$. If the ankle target is below the hip,
+the leg solve projects an upward authored knee pole onto the horizontal plane before the
+two-bone solve. The headless audit reports both the result as 	exttt{kneeabove} and the
+target-to-ankle gap as 	exttt{targetgap}.
+
+\section{Studio}
+
+The Parameter Studio is a browser application. It imports a GLB, maps the rig, estimates the
+soles, samples the clip, detects contacts, measures slip and ground velocity, and derives the
+default rows. The generator splits each contact window into 8, 12, or 16 buckets, solves one
+weighted least-squares system for all buckets and all rows, and selects between a constrained
+positive-suffix candidate and a free candidate that may brake at the end. The selection minimizes
+the largest per-keyframe slip with penalties on visible slip and per-limb spread.
+
+The preview replays the authored rows through the CBL plant map on a flat ground. The holder
+follows the replay body; the ghost follows the measured reference. The clip keeps its authored
+playback time. The preview is a debug view, not a physics acceptance.
+
+\section{Evaluation}
+
+The development host is a Windows machine with MSVC 19.51 and a RelWithDebInfo build. Table
+\ref{tab:eval} lists the measured results. The kernel suite, drive suite, contact suite, host
+suite, PCMF suite, coupling suite, pure-physics probes, self-check, and benchmarks all pass.
+
+\begin{table}[htbp]
+\centering
+\caption{Measured results on the development host, 2026-12.}
+\label{tab:eval}
+\begin{tabular}{@{}L{0.44\linewidth}L{0.24\linewidth}L{0.22\linewidth}@{}}
+\toprule
+Workload & Command & Result \\
+\midrule
+Drive step, prevalidated bank & \texttt{--drive-only} & \SI{2.014}{\micro\second} \\
+Drive step, per-tick validation & \texttt{--drive-only} & \SI{2.283}{\micro\second} \\
+Contact load, 64 actors & \texttt{--contact-only} & \SI{9.456}{\micro\second} \\
+Host move & \texttt{--host-only} & \SI{6}{\micro\second}, 0 B \\
+Physics startup, one clip & \texttt{--mode physics} & \SI{384}{\milli\second} \\
+Physics startup, all 26 clips & \texttt{--dump-clip-analysis} & \SI{496}{\milli\second} \\
+CTest entries & \texttt{ctest --preset dev} & 38 passed \\
+Studio unit suite & \texttt{npm test} & 419 passed, 1 skipped \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The contact budget is \SI{0.150}{\milli\second} per actor tick; the measured contact step is
+6.3\% of it. The drive step is not the dominant demo cost: clip sampling, probes, and leg IK are
+host-side. A 3000-frame diagonal stair probe reports \texttt{kneeabove=0}, no unsupported stance,
+and a \SI{19}{\milli\metre} target-to-ankle gap; the lateral stair probe passes under the same
+audit. The numbers are measurements, not CI gates; re-measure on the target CPU.
+
+\section{Limitations}
+
+The body is upright and yaw-only. The kernel has no pitch, roll, or contact torque. Vertical
+height is accounted by the host; the pure-physics host uses a ballistic arc during flight. The
+model is not a general rigid-body simulator.
+
+The fused and animation layers are experimental. They build and start, but they are not part of
+the acceptance suite and are not claimed as evidence for the architecture. The demo's
+pure-physics probes cover flat, slope, stairs, jog, strafe, one-shot, clip-switch, and diagonal
+and lateral stair behaviour; they do not establish animation quality or perceptual realism.
+Diagonal stair support is the macro nosing plane, not a discrete tread contact; it is a support
+abstraction with a bounded target gap, not a claim of exact step placement.
+
+The transition brake and the ground-strength support are implemented and tested, but their
+parameters are character capabilities, not universal constants. A weaker character or a slippery
+medium decelerates and falls through the ordinary integration.
+
+\section{Conclusion}
+
+CBL makes the contact the authored quantity. A designer writes a signed row per animation, limb,
+and contact index. A deterministic kernel resolves the row into a plant, delivers it under one
+friction cone, brakes the body at one gravity when the input retires, and integrates horizontal
+displacement. The animation supplies pose and a contact proposal; it never writes body state. The
+pure-physics host closes the loop on flat, slope, and stair terrain with measured foot anchors and
+a 2.0 microsecond drive step. The studio closes the authoring loop from clip analysis to bank bake
+and replay.
+
+\begin{thebibliography}{9}
+\bibitem{ue5} Epic Games. \emph{Unreal Engine 5 Documentation}. \url{https://dev.epicgames.com/documentation/}.
+\bibitem{unity} Unity Technologies. \emph{Unity Manual}. \url{https://docs.unity3d.com/}.
+\bibitem{godot} Godot Engine. \emph{Godot Documentation}. \url{https://docs.godotengine.org/}.
+\bibitem{clavet2016} S. Clavet. \emph{Motion Matching: A Data-Driven Animation Technique}. GDC, 2016.
+\bibitem{bollo2018} D. Bollo. \emph{Inertialization: High-Performance Animation Transitions}. GDC, 2018.
+\bibitem{ual} Quang Phan. \emph{Universal Animation Library}. \url{https://github.com/quangvm0305/Universal-Animation-Library}.
+\end{thebibliography}
+
+\end{document}

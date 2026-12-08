@@ -124,7 +124,7 @@ endfunction()
 function(cbl_add_header_self_containment_check InTarget InHeaderRoot InSettingsTarget)
     # 第四个参数可选：探针里 #include 的前缀，缺省表示包含根就是头文件根。
     set(include_prefix "${ARGV3}")
-    # 前缀按目录形式传入（不带尾斜杠），这里补上，避免拼成 CblAbi/... 这种错路径。
+    # 前缀按目录形式传入（不带尾斜杠），这里补上，避免拼成 Cbl/Core/... 这种错路径。
     if(include_prefix)
         set(include_prefix "${include_prefix}/")
     endif()
@@ -235,23 +235,12 @@ function(cbl_apply_kernel_settings InTarget)
         endif()
     endif()
 
-    # 严格别名：内核的 C ABI 门面（Cbl/Abi/CblAbi.cpp）用布局冻结的零拷贝重解释
-    # （CblCollisionSnapshot ↔ CollisionSnapshotT<64, 512>）以避免逐接触 38 KB 拷贝。
-    # 按标准，通过「另一种类型的左值」访问对象落在严格别名规则之外（只有 char/byte 例外），
-    # 在 -O2 + -fstrict-aliasing 下理论上可被误优化；显式关闭该优化把「理论上」变成「确定不动」。
-    # 代价仅是放弃基于类型别名的优化，远小于静态布局映射被误编译的风险。
-    #
-    # 判据按**编译器 ID** 而不是 CMake 的 MSVC 变量：clang-cl 会把 MSVC 置为真（前端仿真），
-    # 但它走的是 LLVM 的 TBAA，同样需要关；真正的 cl.exe 不做同类别名优化，不加也不接受该开关。
-    if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(${InTarget} PRIVATE -fno-strict-aliasing)
-    endif()
 endfunction()
 
 # 内核约束门禁：校验链接依赖落在白名单内，并注册静态检查测试。
 #
 # 白名单只有经认证的第三方实现（CNL、xxHash）与内核自身的设置目标；
-# 其他依赖必须先进入 Docs/Reference/Dependencies.md 的白名单。
+# 其他依赖必须先进入 Docs/Reference/Build.md 的白名单。
 #
 # 只看目标自身的 LINK_LIBRARIES 不够：CBLKernelSettings 是 INTERFACE 目标，它 PUBLIC 传播出去的
 # 接口依赖（INTERFACE_LINK_LIBRARIES）同样会进最终链接。在设置目标上挂一个新的第三方依赖就能整条

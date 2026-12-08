@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: MIT
 #
 # @file Demo/Reference/Locomotion/CMakeLists.txt
-# @brief Reference-only traction model kept for the internal comparison labs.
+# @brief Reference-only traction model used by the host backend for comparison gait.
 #
-# This library holds the host force model the internal AnimationLab and PhysicsLab used before the
-# drive model. It is a comparison backend: the public Demo layers never link it, it is not evidence
-# for the architecture, and the kernel does not contain it. It has no engine dependency.
+# This library holds a host force model that predates the drive rows. The host backend links it to
+# build a comparison gait; the pure-physics layer uses the kernel rows. It is not evidence for the
+# architecture, and the kernel does not contain it.
 
 if(NOT TARGET CBL::Kernel)
     message(FATAL_ERROR "CBL::ReferenceImpulse needs CBL_BUILD_KERNEL=ON.")
